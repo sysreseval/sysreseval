@@ -11,8 +11,9 @@ LABEL org.opencontainers.image.authors="SysResEval"
 # trap daemon, tools, MIB files), Nagios 4 with its Apache interface, the monitoring plugins and
 # NRPE, Prometheus with its node / blackbox / SNMP exporters and Alertmanager, the TLS driver of
 # rsyslog, softflowd and nfdump, on top of the init13 image so that the daemons run under a genuine
-# systemd (systemctl restart, journalctl).  The configuration files are those of the Debian
-# packages: the students start from them.  Declare the machines like the init ones:
+# systemd (systemctl restart, journalctl).  Since 1.37, the telemetry of the MQTT lab: the
+# Mosquitto broker and clients, paho-mqtt and the libcoap tools.  The configuration files are those
+# of the Debian packages: the students start from them.  Declare the machines like the init ones:
 #
 #   _machine_specs = {
 #        'monitor': {"privileged": True,
@@ -100,6 +101,32 @@ RUN rm -f /etc/systemd/system/multi-user.target.wants/snmpd.service \
     /etc/systemd/system/multi-user.target.wants/nfdump.service \
  && systemctl enable prometheus-node-exporter >/dev/null 2>&1 \
  && systemctl disable prometheus-node-exporter >/dev/null 2>&1
+
+# MQTT and CoAP (the MQTT lab, lab/sre/_DRAFT_misc/mqtt.py; added in 1.37): the Mosquitto 2.0 broker
+# and its clients (mosquitto_pub / _sub / _rr, mosquitto_passwd), python3-paho-mqtt (the lab's
+# simulated devices and the grader's probe, lib/mqtt_probe.py) and the libcoap 4.3 tools.  A layer
+# of its own after the others, so that a build on a host that built 1.36 reuses the layers above
+# (about 3 MB more).  Like the other daemons, mosquitto does not start by itself (its systemd link
+# goes, the /etc/rc*.d ones stay: see above).  libcoap3-bin only ships suffixed programs
+# (coap-client-openssl, -gnutls, -notls...): coap-client, coap-server and coap-rd are linked to the
+# OpenSSL builds when Debian's alternatives do not provide them.
+RUN apt-get update && apt-get install -y \
+    mosquitto \
+    mosquitto-clients \
+    python3-paho-mqtt \
+    libcoap3-bin \
+ && apt-get clean \
+ && rm -rf /tmp/* /var/lib/apt/lists/* /var/tmp/* \
+ && rm -f /etc/systemd/system/multi-user.target.wants/mosquitto.service \
+ && for tool in client server rd; do \
+        command -v coap-$tool >/dev/null || ln -s /usr/bin/coap-$tool-openssl /usr/local/bin/coap-$tool; \
+    done \
+ && systemctl enable mosquitto >/dev/null 2>&1 \
+ && systemctl disable mosquitto >/dev/null 2>&1 \
+ && mosquitto -h | head -1 | grep -q "mosquitto version 2\." \
+ && command -v mosquitto_rr >/dev/null \
+ && python3 -c "import paho.mqtt.client" \
+ && coap-client -h 2>&1 | grep -qi "coap-client"
 
 WORKDIR /
 

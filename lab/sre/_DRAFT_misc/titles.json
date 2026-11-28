@@ -25,6 +25,7 @@
     "mail2.py": 52,
     "mpls-vpn.py": 139,
     "mpls.py": 120,
+    "mqtt.py": 90,
     "multicast.py": 174,
     "nagios.py": 71,
     "netflow.py": 32,
@@ -319,6 +320,10 @@
   "voip.py": {
     "en": "VoIP: SIP and RTP with Asterisk",
     "fr": "Voix sur IP : SIP et RTP avec Asterisk"
+  },
+  "mqtt.py": {
+    "en": "MQTT: IoT messaging with Mosquitto (and CoAP)",
+    "fr": "MQTT : messagerie IoT avec Mosquitto (et CoAP)"
   },
   "@subtitle monitoring": {
     "en": "Monitoring and logging",

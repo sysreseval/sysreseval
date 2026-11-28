@@ -17,6 +17,8 @@ NAMESPACE ?= sysreseval
 VERSION_proxy13 := 1.37
 # devops13 1.37: k3s (the binary, its air-gap images, traefik/whoami) for the Kubernetes lab, after 1.36 was published
 VERSION_devops13 := 1.37
+# monitoring13 1.37: Mosquitto, its clients, paho-mqtt and the libcoap tools for the MQTT lab, after 1.36 was published
+VERSION_monitoring13 := 1.37
 
 IMAGES := base13 init13 netdev13 identity13 proxy13 monitoring13 voip13 scan13 nsm13 devops13 base12 init12
 
