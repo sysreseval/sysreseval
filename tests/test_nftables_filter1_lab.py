@@ -970,7 +970,7 @@ def test_texts_and_instructor_fragments(lab, data, tmp_pub_dir):
     assert 'section 2 des' in resolved_questions[3] and 'sections 6 et\n8 des Informations' in resolved_questions[7]
     assert 'section 8 des Informations' in resolved_questions[8] and 'section 9 des Informations' in resolved_questions[9]
     assert 'section 7\ndes Informations' in resolved_questions[10] and 'section 10 des Informations' in resolved_questions[11]
-    assert 'section 8.3 des\nInformations' in resolved_questions[12]
+    assert 'section 8.3 des Informations' in resolved_questions[12]
     assert 'section 10.2 des Informations' in resolved_questions[13] and 'section 10.3 des Informations' in resolved_questions[14]
     with_instructor = [q for q in questions if has_instructor(_text(q.description))]
     assert len(with_instructor) == 15

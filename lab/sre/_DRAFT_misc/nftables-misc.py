@@ -1076,14 +1076,24 @@ Vous configurez le pare-feu de **`srv`**, et de `srv` seulement, dans sa chaîne
 """)
             + addressing
             + tr("""
-**Les ports du TP**, tous en TCP sur `srv` : **{ssh}** (SSH, réservé à `admin`), **{http}** (HTTP,
-ouvert à tous sauf à la liste noire), **{rej}** (à **rejeter**) et **{drp}** (à **détruire**).
+**Les ports du TP**, tous en TCP sur `srv` :
+
+- **{ssh}** : SSH, réservé à `admin` ;
+- **{http}** : HTTP, ouvert à tous sauf à la liste noire ;
+- **{rej}** : à **rejeter** ;
+- **{drp}** : à **détruire**.
 
 **Déjà en place** (ne pas modifier) : les adresses. Le jeu de règles nftables de `srv` est vide au
-départ : tout passe. Sur `srv`, un service écoute sur chacun des ports du TP : un serveur HTTP sur
-le port {http} (`curl` affiche `SERVER=srv` et `CLIENT_IP=`, l'adresse du client) et, sur les ports
-{ssh}, {rej} et {drp}, un petit service TCP qui envoie une ligne puis ferme la connexion (à tester
-avec `nc`). Dans vos commandes, désignez les machines par leurs adresses (tableau ci-dessus).
+départ : tout passe.
+
+Sur `srv`, un service écoute sur chacun des ports du TP :
+
+- un serveur HTTP sur le port {http} (`curl` affiche `SERVER=srv` et `CLIENT_IP=`, l'adresse du
+  client) ;
+- sur les ports {ssh}, {rej} et {drp}, un petit service TCP qui envoie une ligne puis ferme la
+  connexion (à tester avec `nc`).
+
+Dans vos commandes, désignez les machines par leurs adresses (tableau ci-dessus).
 
 **Le socle.** Tout le TP se fait sur `srv`, dans une chaîne `input` de politique `drop`, avec un
 filtrage à états : commencez par là (section @@ref:base@@ des Informations), puis ajoutez les
@@ -1107,31 +1117,42 @@ Règles valables pour tout le TP :
 - l'évaluation lit le jeu de règles **chargé** sur `srv` (`nft list ruleset`), pas un fichier :
   des règles tapées avec `nft` suffisent (elles sont volatiles), mais un fichier rechargé d'un bloc
   est plus sûr (méthode conseillée plus bas) ;
-- ce jeu de règles est **recopié sur une machine cachée identique** à `srv` (même adresse), où des
-  services écoutent sur les ports {ssh}, {http}, {rej} et {drp}, et que l'évaluation sonde par des
-  connexions TCP depuis des copies cachées de `admin`, `user` et `bad` : `bad` ne doit pas
-  atteindre le port {http} et `user` doit l'atteindre ; `admin` doit atteindre le port {ssh} et
-  `user` non ; depuis `user`, le port {rej} doit être refusé immédiatement et le port {drp} rester
-  sans réponse. Elle cherche aussi dans le jeu de règles un ensemble nommé, une limitation de
-  débit (`limit`) et un compteur ou une journalisation (`counter`, `log`). Rien n'est acquis sans
-  règle : une connexion qui doit aboutir ne compte que si la chaîne `input` a la politique `drop`,
-  et une connexion qui doit échouer ne compte que si son témoin aboutit (`bad` bloqué alors que
-  `user` atteint le port {http}, `user` sans SSH alors que `admin` l'a, port {drp} détruit alors
-  que le port {http} reste ouvert à `user`). Seul compte ce que dit **le jeu de règles chargé sur
-  `srv`**, pas l'état de ses services ni ce que vous faites sur les autres machines ;
 - pour tester sans attendre, donnez un délai court à vos commandes : `curl -m 3 http://ADRESSE:PORT/`,
   `nc -vz -w 3 ADRESSE PORT` (section @@ref:testing@@ des Informations).
+
+**Ce que fait l'évaluation.** Le jeu de règles est **recopié sur une machine cachée identique** à
+`srv` (même adresse), où des services écoutent sur les ports {ssh}, {http}, {rej} et {drp}.
+L'évaluation la sonde par des connexions TCP depuis des copies cachées de `admin`, `user` et
+`bad` :
+
+- `bad` ne doit pas atteindre le port {http} et `user` doit l'atteindre ;
+- `admin` doit atteindre le port {ssh} et `user` non ;
+- depuis `user`, le port {rej} doit être refusé immédiatement et le port {drp} rester sans réponse.
+
+Elle cherche aussi dans le jeu de règles un ensemble nommé, une limitation de débit (`limit`) et un
+compteur ou une journalisation (`counter`, `log`).
+
+Rien n'est acquis sans règle : une connexion qui doit aboutir ne compte que si la chaîne `input` a
+la politique `drop`, et une connexion qui doit échouer ne compte que si son témoin aboutit (`bad`
+bloqué alors que `user` atteint le port {http}, `user` sans SSH alors que `admin` l'a, port {drp}
+détruit alors que le port {http} reste ouvert à `user`). Seul compte ce que dit **le jeu de règles
+chargé sur `srv`**, pas l'état de ses services ni ce que vous faites sur les autres machines.
 """).format(ssh=SSH_PORT, http=HTTP_PORT, rej=REJECT_PORT, drp=DROP_PORT)
             + tr("""
 **Méthode conseillée : le pare-feu dans un fichier.** Plutôt que de taper les règles une à une,
 écrivez le pare-feu de `srv` dans **`/etc/nftables.conf`**, complétez-le de question en question et
-rechargez-le d'un bloc : plus de guillemets pour le shell, ni de handle à chercher pour placer une
-règle (on l'écrit à sa place), et des commentaires (`#`) pour s'y retrouver. Le fichier existe
-déjà : le paquet Debian y a mis un squelette, une table `inet filter` aux chaînes vides `input`,
-`forward` et `output`. Remplacez-le par le socle de la section @@ref:nft-files@@ des Informations
-(`flush ruleset` en tête, puis la table `inet filter` et sa chaîne `input`), puis ajoutez-y les
-ensembles et les règles des questions. Après chaque modification (`nano /etc/nftables.conf`, ou
-`vim`) :
+rechargez-le d'un bloc. Vous y gagnez :
+
+- plus de guillemets pour le shell ;
+- plus de handle à chercher pour placer une règle : on l'écrit à sa place ;
+- des commentaires (`#`) pour s'y retrouver.
+
+Le fichier existe déjà : le paquet Debian y a mis un squelette, une table `inet filter` aux chaînes
+vides `input`, `forward` et `output`. Remplacez-le par le socle de la
+section @@ref:nft-files@@ des Informations (`flush ruleset` en tête, puis la table `inet filter` et
+sa chaîne `input`), puis ajoutez-y les ensembles et les règles des questions.
+
+Après chaque modification (`nano /etc/nftables.conf`, ou `vim`) :
 
 ```
 nft -c -f /etc/nftables.conf      # vérifie sans rien changer ; aucun message : correct
@@ -1187,8 +1208,9 @@ aussi.
             hash="413ca79d34b9b10e",
             description=tr("""
 Créez un **ensemble nommé** `liste_noire` (`type ipv4_addr`) contenant l'adresse
-de **`bad`** ({_arg0}) et **détruisez** tout trafic provenant de ses membres. Les
-autres machines gardent un accès HTTP (port {_arg1}) normal à `srv`.
+de **`bad`** ({_arg0}), puis **détruisez** tout trafic provenant de ses membres.
+
+Les autres machines gardent un accès HTTP (port {_arg1}) normal à `srv`.
 """).format(_arg0=d.ips.bad.ip, _arg1=HTTP_PORT)
             + instructor(tr("""
 **Solution.** Sur `srv`, dans `/etc/nftables.conf` : le socle (politique `drop`, règle à états,
@@ -1233,9 +1255,10 @@ politique `drop`) et `ensembles_nommes` (1 point : le texte de `nft list ruleset
             title=tr("Liste blanche SSH (ensemble nommé)"),
             hash="298a27408cad4aba",
             description=tr("""
-Créez un ensemble nommé `admins` contenant l'adresse de **`admin`** ({_arg0}) et
-n'autorisez le **SSH** (port {_arg1}) que depuis les membres de cet ensemble. Le
-SSH depuis `user` doit être refusé.
+Créez un ensemble nommé `admins` contenant l'adresse de **`admin`** ({_arg0}), puis
+n'autorisez le **SSH** (port {_arg1}) que depuis les membres de cet ensemble.
+
+Le SSH depuis `user` doit être refusé.
 """).format(_arg0=d.ips.admin.ip, _arg1=SSH_PORT)
             + instructor(tr("""
 **Solution.** L'ensemble `admins` et la règle qui n'ouvre le SSH qu'à ses membres (`…` : les
@@ -3067,14 +3090,24 @@ three machines that are the three sources of your tests: **`admin`**, **`user`**
 You configure the firewall of **`srv`**, and of `srv` only, in its `input` chain.
 """,
     """
-**Les ports du TP**, tous en TCP sur `srv` : **{ssh}** (SSH, réservé à `admin`), **{http}** (HTTP,
-ouvert à tous sauf à la liste noire), **{rej}** (à **rejeter**) et **{drp}** (à **détruire**).
+**Les ports du TP**, tous en TCP sur `srv` :
+
+- **{ssh}** : SSH, réservé à `admin` ;
+- **{http}** : HTTP, ouvert à tous sauf à la liste noire ;
+- **{rej}** : à **rejeter** ;
+- **{drp}** : à **détruire**.
 
 **Déjà en place** (ne pas modifier) : les adresses. Le jeu de règles nftables de `srv` est vide au
-départ : tout passe. Sur `srv`, un service écoute sur chacun des ports du TP : un serveur HTTP sur
-le port {http} (`curl` affiche `SERVER=srv` et `CLIENT_IP=`, l'adresse du client) et, sur les ports
-{ssh}, {rej} et {drp}, un petit service TCP qui envoie une ligne puis ferme la connexion (à tester
-avec `nc`). Dans vos commandes, désignez les machines par leurs adresses (tableau ci-dessus).
+départ : tout passe.
+
+Sur `srv`, un service écoute sur chacun des ports du TP :
+
+- un serveur HTTP sur le port {http} (`curl` affiche `SERVER=srv` et `CLIENT_IP=`, l'adresse du
+  client) ;
+- sur les ports {ssh}, {rej} et {drp}, un petit service TCP qui envoie une ligne puis ferme la
+  connexion (à tester avec `nc`).
+
+Dans vos commandes, désignez les machines par leurs adresses (tableau ci-dessus).
 
 **Le socle.** Tout le TP se fait sur `srv`, dans une chaîne `input` de politique `drop`, avec un
 filtrage à états : commencez par là (section @@ref:base@@ des Informations), puis ajoutez les
@@ -3098,30 +3131,45 @@ Règles valables pour tout le TP :
 - l'évaluation lit le jeu de règles **chargé** sur `srv` (`nft list ruleset`), pas un fichier :
   des règles tapées avec `nft` suffisent (elles sont volatiles), mais un fichier rechargé d'un bloc
   est plus sûr (méthode conseillée plus bas) ;
-- ce jeu de règles est **recopié sur une machine cachée identique** à `srv` (même adresse), où des
-  services écoutent sur les ports {ssh}, {http}, {rej} et {drp}, et que l'évaluation sonde par des
-  connexions TCP depuis des copies cachées de `admin`, `user` et `bad` : `bad` ne doit pas
-  atteindre le port {http} et `user` doit l'atteindre ; `admin` doit atteindre le port {ssh} et
-  `user` non ; depuis `user`, le port {rej} doit être refusé immédiatement et le port {drp} rester
-  sans réponse. Elle cherche aussi dans le jeu de règles un ensemble nommé, une limitation de
-  débit (`limit`) et un compteur ou une journalisation (`counter`, `log`). Rien n'est acquis sans
-  règle : une connexion qui doit aboutir ne compte que si la chaîne `input` a la politique `drop`,
-  et une connexion qui doit échouer ne compte que si son témoin aboutit (`bad` bloqué alors que
-  `user` atteint le port {http}, `user` sans SSH alors que `admin` l'a, port {drp} détruit alors
-  que le port {http} reste ouvert à `user`). Seul compte ce que dit **le jeu de règles chargé sur
-  `srv`**, pas l'état de ses services ni ce que vous faites sur les autres machines ;
 - pour tester sans attendre, donnez un délai court à vos commandes : `curl -m 3 http://ADRESSE:PORT/`,
   `nc -vz -w 3 ADRESSE PORT` (section @@ref:testing@@ des Informations).
+
+**Ce que fait l'évaluation.** Le jeu de règles est **recopié sur une machine cachée identique** à
+`srv` (même adresse), où des services écoutent sur les ports {ssh}, {http}, {rej} et {drp}.
+L'évaluation la sonde par des connexions TCP depuis des copies cachées de `admin`, `user` et
+`bad` :
+
+- `bad` ne doit pas atteindre le port {http} et `user` doit l'atteindre ;
+- `admin` doit atteindre le port {ssh} et `user` non ;
+- depuis `user`, le port {rej} doit être refusé immédiatement et le port {drp} rester sans réponse.
+
+Elle cherche aussi dans le jeu de règles un ensemble nommé, une limitation de débit (`limit`) et un
+compteur ou une journalisation (`counter`, `log`).
+
+Rien n'est acquis sans règle : une connexion qui doit aboutir ne compte que si la chaîne `input` a
+la politique `drop`, et une connexion qui doit échouer ne compte que si son témoin aboutit (`bad`
+bloqué alors que `user` atteint le port {http}, `user` sans SSH alors que `admin` l'a, port {drp}
+détruit alors que le port {http} reste ouvert à `user`). Seul compte ce que dit **le jeu de règles
+chargé sur `srv`**, pas l'état de ses services ni ce que vous faites sur les autres machines.
 """: """
-**The ports of the lab**, all TCP on `srv`: **{ssh}** (SSH, reserved for `admin`), **{http}** (HTTP,
-open to all except the blacklist), **{rej}** (to be **rejected**) and **{drp}** (to be **dropped**).
+**The ports of the lab**, all TCP on `srv`:
+
+- **{ssh}**: SSH, reserved for `admin`;
+- **{http}**: HTTP, open to all except the blacklist;
+- **{rej}**: to be **rejected**;
+- **{drp}**: to be **dropped**.
 
 **Already in place** (do not change): the addresses. The nftables ruleset of `srv` is empty at the
-start: everything goes through. On `srv`, a service listens on each of the ports of the lab: an
-HTTP server on port {http} (`curl` prints `SERVER=srv` and `CLIENT_IP=`, the address of the
-client) and, on ports {ssh}, {rej} and {drp}, a small TCP service that sends one line then closes
-the connection (to be tested with `nc`). In your commands, refer to the machines by their
-addresses (table above).
+start: everything goes through.
+
+On `srv`, a service listens on each of the ports of the lab:
+
+- an HTTP server on port {http} (`curl` prints `SERVER=srv` and `CLIENT_IP=`, the address of the
+  client);
+- on ports {ssh}, {rej} and {drp}, a small TCP service that sends one line then closes the
+  connection (to be tested with `nc`).
+
+In your commands, refer to the machines by their addresses (table above).
 
 **The base.** The whole lab is done on `srv`, in an `input` chain with a `drop` policy, with
 stateful filtering: start there (section @@ref:base@@ of the Informations tab), then add the rules
@@ -3144,30 +3192,41 @@ Rules for the whole lab:
 - the evaluation reads the ruleset **loaded** on `srv` (`nft list ruleset`), not a file: rules
   typed with `nft` are enough (they are volatile), but a file reloaded in one go is safer
   (recommended method below);
-- this ruleset is **copied onto a hidden machine identical** to `srv` (same address), where
-  services listen on ports {ssh}, {http}, {rej} and {drp}, and which the evaluation probes with TCP
-  connections from hidden copies of `admin`, `user` and `bad`: `bad` must not reach port {http}
-  and `user` must reach it; `admin` must reach port {ssh} and `user` must not; from `user`, port
-  {rej} must be refused immediately and port {drp} must stay without a reply. It also looks in the
-  ruleset for a named set, a rate limit (`limit`) and a counter or a log (`counter`, `log`).
-  Nothing is earned without a rule: a connection that must succeed only counts if the `input`
-  chain has the `drop` policy, and a connection that must fail only counts if its control
-  succeeds (`bad` blocked while `user` reaches port {http}, `user` without SSH while `admin` has
-  it, port {drp} dropped while port {http} stays open to `user`). Only what **the ruleset loaded on
-  `srv`** says counts, not the state of its services nor what you do on the other machines;
 - to test without waiting, give your commands a short timeout: `curl -m 3 http://ADDRESS:PORT/`,
   `nc -vz -w 3 ADDRESS PORT` (section @@ref:testing@@ of the Informations tab).
+
+**What the evaluation does.** The ruleset is **copied onto a hidden machine identical** to `srv`
+(same address), where services listen on ports {ssh}, {http}, {rej} and {drp}. The evaluation
+probes it with TCP connections from hidden copies of `admin`, `user` and `bad`:
+
+- `bad` must not reach port {http} and `user` must reach it;
+- `admin` must reach port {ssh} and `user` must not;
+- from `user`, port {rej} must be refused immediately and port {drp} must stay without a reply.
+
+It also looks in the ruleset for a named set, a rate limit (`limit`) and a counter or a log
+(`counter`, `log`).
+
+Nothing is earned without a rule: a connection that must succeed only counts if the `input` chain
+has the `drop` policy, and a connection that must fail only counts if its control succeeds (`bad`
+blocked while `user` reaches port {http}, `user` without SSH while `admin` has it, port {drp}
+dropped while port {http} stays open to `user`). Only what **the ruleset loaded on `srv`** says
+counts, not the state of its services nor what you do on the other machines.
 """,
     """
 **Méthode conseillée : le pare-feu dans un fichier.** Plutôt que de taper les règles une à une,
 écrivez le pare-feu de `srv` dans **`/etc/nftables.conf`**, complétez-le de question en question et
-rechargez-le d'un bloc : plus de guillemets pour le shell, ni de handle à chercher pour placer une
-règle (on l'écrit à sa place), et des commentaires (`#`) pour s'y retrouver. Le fichier existe
-déjà : le paquet Debian y a mis un squelette, une table `inet filter` aux chaînes vides `input`,
-`forward` et `output`. Remplacez-le par le socle de la section @@ref:nft-files@@ des Informations
-(`flush ruleset` en tête, puis la table `inet filter` et sa chaîne `input`), puis ajoutez-y les
-ensembles et les règles des questions. Après chaque modification (`nano /etc/nftables.conf`, ou
-`vim`) :
+rechargez-le d'un bloc. Vous y gagnez :
+
+- plus de guillemets pour le shell ;
+- plus de handle à chercher pour placer une règle : on l'écrit à sa place ;
+- des commentaires (`#`) pour s'y retrouver.
+
+Le fichier existe déjà : le paquet Debian y a mis un squelette, une table `inet filter` aux chaînes
+vides `input`, `forward` et `output`. Remplacez-le par le socle de la
+section @@ref:nft-files@@ des Informations (`flush ruleset` en tête, puis la table `inet filter` et
+sa chaîne `input`), puis ajoutez-y les ensembles et les règles des questions.
+
+Après chaque modification (`nano /etc/nftables.conf`, ou `vim`) :
 
 ```
 nft -c -f /etc/nftables.conf      # vérifie sans rien changer ; aucun message : correct
@@ -3190,12 +3249,18 @@ nft -a list ruleset               # ce qui est réellement chargé (avec les han
 """: """
 **Recommended method: the firewall in a file.** Rather than typing the rules one by one, write the
 firewall of `srv` in **`/etc/nftables.conf`**, complete it question after question and reload it in
-one go: no more quotes for the shell, no handle to look up to place a rule (you write it where it
-belongs), and comments (`#`) to find your way around. The file already exists: the Debian package
-put a skeleton in it, an `inet filter` table with empty `input`, `forward` and `output` chains.
-Replace it with the base of section @@ref:nft-files@@ of the Informations tab (`flush ruleset` at
-the head, then the `inet filter` table and its `input` chain), then add the sets and the rules of
-the questions to it. After each change (`nano /etc/nftables.conf`, or `vim`):
+one go. What you gain:
+
+- no more quotes for the shell;
+- no handle to look up to place a rule: you write it where it belongs;
+- comments (`#`) to find your way around.
+
+The file already exists: the Debian package put a skeleton in it, an `inet filter` table with empty
+`input`, `forward` and `output` chains. Replace it with the base of section @@ref:nft-files@@ of the
+Informations tab (`flush ruleset` at the head, then the `inet filter` table and its `input` chain),
+then add the sets and the rules of the questions to it.
+
+After each change (`nano /etc/nftables.conf`, or `vim`):
 
 ```
 nft -c -f /etc/nftables.conf      # checks without changing anything; no message: correct
@@ -3267,12 +3332,14 @@ if their control succeeds. An empty ruleset is worth 0, and so is a `drop` polic
     "Liste noire (ensemble nommé)": "Blacklist (named set)",
     """
 Créez un **ensemble nommé** `liste_noire` (`type ipv4_addr`) contenant l'adresse
-de **`bad`** ({_arg0}) et **détruisez** tout trafic provenant de ses membres. Les
-autres machines gardent un accès HTTP (port {_arg1}) normal à `srv`.
+de **`bad`** ({_arg0}), puis **détruisez** tout trafic provenant de ses membres.
+
+Les autres machines gardent un accès HTTP (port {_arg1}) normal à `srv`.
 """: """
 Create a **named set** `liste_noire` (`type ipv4_addr`) containing the address
-of **`bad`** ({_arg0}) and **drop** all the traffic coming from its members. The
-other machines keep normal HTTP access (port {_arg1}) to `srv`.
+of **`bad`** ({_arg0}), then **drop** all the traffic coming from its members.
+
+The other machines keep normal HTTP access (port {_arg1}) to `srv`.
 """,
     """
 **Solution.** Sur `srv`, dans `/etc/nftables.conf` : le socle (politique `drop`, règle à états,
@@ -3340,13 +3407,15 @@ or `@`).
 """,
     "Liste blanche SSH (ensemble nommé)": "SSH whitelist (named set)",
     """
-Créez un ensemble nommé `admins` contenant l'adresse de **`admin`** ({_arg0}) et
-n'autorisez le **SSH** (port {_arg1}) que depuis les membres de cet ensemble. Le
-SSH depuis `user` doit être refusé.
+Créez un ensemble nommé `admins` contenant l'adresse de **`admin`** ({_arg0}), puis
+n'autorisez le **SSH** (port {_arg1}) que depuis les membres de cet ensemble.
+
+Le SSH depuis `user` doit être refusé.
 """: """
-Create a named set `admins` containing the address of **`admin`** ({_arg0}) and
-allow **SSH** (port {_arg1}) only from the members of this set. SSH from `user`
-must be refused.
+Create a named set `admins` containing the address of **`admin`** ({_arg0}), then
+allow **SSH** (port {_arg1}) only from the members of this set.
+
+SSH from `user` must be refused.
 """,
     """
 **Solution.** L'ensemble `admins` et la règle qui n'ouvre le SSH qu'à ses membres (`…` : les

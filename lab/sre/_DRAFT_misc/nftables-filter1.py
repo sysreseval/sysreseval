@@ -1888,14 +1888,17 @@ pour vos tests. Les questions 1 à 9 n'utilisent que `m2`, `m3` et `ext1`.
 """)
             + addressing
             + tr("""
-Déjà en place (ne pas modifier) : les adresses, la route par défaut de toutes les machines vers
-`gw`, le routage sur `gw`, les noms dans `/etc/hosts` (`m1`, `m2`, `m3`, `gw`, `gw_ext`,
-`gw_guest`, `ext1`, `ext2`, `ext3`, `guest1`). Il n'y a pas de DNS. Sur **chaque** machine tourne
-un **serveur de test** HTTP (ports TCP **80**, **8080** et **8888**) et UDP (ports **530** et
-**630**) qui répond par son nom, les adresses et ports des deux bouts et le TTL du paquet reçu
-(`curl http://m2/`, `curl http://ext1:8080/`, `echo bonjour | nc -u -w 1 m2 530` ;
-section @@ref:testing@@ des Informations). Le jeu de règles nftables de toutes les machines est
-vide au départ.
+**Déjà en place** (ne pas modifier) :
+
+- les adresses, la route par défaut de toutes les machines vers `gw` et le routage sur `gw` ;
+- les noms dans `/etc/hosts` (`m1`, `m2`, `m3`, `gw`, `gw_ext`, `gw_guest`, `ext1`, `ext2`,
+  `ext3`, `guest1`) ; il n'y a pas de DNS ;
+- sur **chaque** machine, un **serveur de test** HTTP (ports TCP **80**, **8080** et **8888**) et
+  UDP (ports **530** et **630**) qui répond par son nom, les adresses et ports des deux bouts et
+  le TTL du paquet reçu (`curl http://m2/`, `curl http://ext1:8080/`,
+  `echo bonjour | nc -u -w 1 m2 530` ; section @@ref:testing@@ des Informations).
+
+Le jeu de règles nftables de toutes les machines est vide au départ.
 
 Règles valables pour tout le TP :
 
@@ -1917,11 +1920,15 @@ Règles valables pour tout le TP :
 
 **Méthode conseillée : le pare-feu dans un fichier.** Plutôt que de taper les règles une à une,
 écrivez le pare-feu de `m1` dans **`/etc/nftables.conf`**, complétez-le de question en question et
-rechargez-le d'un bloc (section @@ref:nft-files@@ des Informations) : plus de guillemets pour le
-shell, ni de handle à chercher pour placer une règle (on l'écrit à sa place), et des commentaires
-(`#`) pour s'y retrouver. Le fichier existe déjà : le paquet Debian y a mis un squelette, une table
-`inet filter` aux chaînes vides `input`, `forward` et `output`. Remplacez-le à partir de la
-question 2 (la question 1 observe `m1` sans pare-feu) en gardant cette forme :
+rechargez-le d'un bloc (section @@ref:nft-files@@ des Informations). Vous y gagnez :
+
+- plus de guillemets pour le shell ;
+- plus de handle à chercher pour placer une règle : on l'écrit à sa place ;
+- des commentaires (`#`) pour s'y retrouver.
+
+Le fichier existe déjà : le paquet Debian y a mis un squelette, une table `inet filter` aux
+chaînes vides `input`, `forward` et `output`. Remplacez-le à partir de la question 2 (la
+question 1 observe `m1` sans pare-feu) en gardant cette forme :
 
 ```
 #!/usr/sbin/nft -f
@@ -2011,12 +2018,19 @@ noyau (pas de `CAP_SYSLOG`) : la question 9 journalise vers nflog (`log … grou
             title=tr("Tests avant le pare-feu"),
             hash="f98bfc4ef14ed62a",
             description=tr("""
-Depuis `m1`, vérifiez que tout fonctionne : les serveurs de test de `m2` (`{m2}`), `m3` (`{m3}`)
-et `ext1` (`{ext1}`, à travers `gw`) en HTTP (`curl http://m2/`, `curl http://m3:8080/`,
-`curl http://ext1/`) et en UDP (`echo bonjour | nc -u -w 1 m2 530`, `echo bonjour | nc -u -w 1
-ext1 630`), et les `ping` vers `m2` et `ext1`. Lisez les lignes `TTL=` et `CLIENT_IP=` des
-réponses. Faites les mêmes essais depuis `m2` vers `m1` (`curl http://m1/`…). Sur `m1`, affichez
-les ports en écoute (`ss -tulnp`) et l'état du pare-feu (`nft list ruleset`).
+Depuis `m1`, vérifiez que tout fonctionne avec les serveurs de test de `m2` (`{m2}`), `m3`
+(`{m3}`) et `ext1` (`{ext1}`, à travers `gw`) :
+
+- en HTTP : `curl http://m2/`, `curl http://m3:8080/`, `curl http://ext1/` ;
+- en UDP : `echo bonjour | nc -u -w 1 m2 530`, `echo bonjour | nc -u -w 1 ext1 630` ;
+- avec `ping` vers `m2` et `ext1`.
+
+Lisez les lignes `TTL=` et `CLIENT_IP=` des réponses.
+
+Faites ensuite les mêmes essais depuis `m2` vers `m1` (`curl http://m1/`…).
+
+Enfin, sur `m1`, affichez les ports en écoute (`ss -tulnp`) et l'état du pare-feu
+(`nft list ruleset`).
 """).format(m2=m2.ip, m3=m3.ip, ext1=ext1.ip)
             + tr("""
 - `TTL=` dans la réponse de `m2` : @@{ttl_lan:[0-9]+}@@
@@ -2060,11 +2074,19 @@ ruleset` n'affiche rien : le jeu de règles est vide, tout passe. `ss -tulnp` mo
             hash="260e3ca2383cb788",
             description=tr("""
 Sur `m1`, créez une table **`filter`** de la famille **`inet`** et, dedans, une chaîne de base
-**`input`** de type `filter`, accrochée au hook `input`, de priorité 0 et de politique **`drop`**
-(section @@ref:structure@@ des Informations). Vérifiez avec `nft list ruleset`, puis que plus rien
-n'entre : depuis `m2`, `curl -m 3 http://m1/` et `ping -c 2 -W 1 m1` échouent. Refaites alors les
-essais de la question 1 **depuis `m1`** (`curl -m 3 http://m2/`, `echo bonjour | nc -u -w 1 m2
-530`, `ping -c 2 -W 1 m2`) : ils échouent aussi. Pourquoi ?
+**`input`** (section @@ref:structure@@ des Informations) :
+
+- de type `filter`, accrochée au hook `input` ;
+- de priorité 0 ;
+- de politique **`drop`**.
+
+Vérifiez :
+
+- avec `nft list ruleset`, que la table et sa chaîne sont en place ;
+- que plus rien n'entre : depuis `m2`, `curl -m 3 http://m1/` et `ping -c 2 -W 1 m1` échouent.
+
+Refaites alors les essais de la question 1 **depuis `m1`** (`curl -m 3 http://m2/`,
+`echo bonjour | nc -u -w 1 m2 530`, `ping -c 2 -W 1 m2`) : ils échouent aussi. Pourquoi ?
 """)
             + tr("""
 - pourquoi `m1` ne joint-elle plus `m2`, alors que seule la chaîne `input` filtre ? @@{why:>les requêtes de m1 partent (output n'est pas filtré) mais les réponses de m2 arrivent dans input et sont détruites : la connexion n'aboutit pas>>>replies_dropped|la politique drop s'applique à toutes les chaînes, output comprise>>>all_chains|m2 ne reçoit plus les requêtes de m1>>>no_requests|la table inet ne gère pas IPv4>>>inet_ipv6}@@
@@ -2114,10 +2136,13 @@ essais de la question 1 **depuis `m1`** (`curl -m 3 http://m2/`, `echo bonjour |
             hash="2d39d3b4e7e4d2e2",
             description=tr("""
 Sur `m1`, essayez `curl -m 3 http://127.0.0.1/` : le serveur de test de `m1` elle-même ne répond
-plus, car les paquets locaux passent par `output` **puis** par `input`, via l'interface `lo`
-(section @@ref:hooks@@ des Informations). Ajoutez à la chaîne `input` une règle acceptant tout ce
-qui arrive par l'interface **`lo`** (critère `iif`, section @@ref:selectors@@), et vérifiez que
-`curl http://127.0.0.1/` et `curl http://localhost:8080/` fonctionnent de nouveau.
+plus. En effet, les paquets locaux passent par `output` **puis** par `input`, via l'interface
+`lo` (section @@ref:hooks@@ des Informations).
+
+Ajoutez à la chaîne `input` une règle acceptant tout ce qui arrive par l'interface **`lo`**
+(critère `iif`, section @@ref:selectors@@).
+
+Vérifiez que `curl http://127.0.0.1/` et `curl http://localhost:8080/` fonctionnent de nouveau.
 """)
             + instructor(tr("""
 **Solution.** Sur `m1` :
@@ -2156,9 +2181,12 @@ tête : sans elle, les services locaux (bases de données, résolveur, X11…) n
             description=tr("""
 Ajoutez à la chaîne `input` de `m1` une règle acceptant les paquets ICMP de type **`echo-reply`**
 (les réponses aux `ping`, critère `icmp type` ; `nft describe icmp type` liste les types).
-Vérifiez que `m1` peut de nouveau pinguer `m2` (`{m2}`) et `ext1` (`{ext1}`), mais que `m2` ne
-peut toujours pas pinguer `m1` : ses requêtes (`echo-request`) sont détruites. Observez-les avec
-`tcpdump -n -i eth0 icmp` sur `m1`.
+
+Vérifiez que :
+
+- `m1` peut de nouveau pinguer `m2` (`{m2}`) et `ext1` (`{ext1}`) ;
+- `m2` ne peut toujours pas pinguer `m1` : ses requêtes (`echo-request`) sont détruites.
+  Observez-les avec `tcpdump -n -i eth0 icmp` sur `m1`.
 """).format(m2=m2.ip, ext1=ext1.ip)
             + instructor(tr("""
 **Solution.** Sur `m1` :
@@ -2204,11 +2232,19 @@ réponse est `established`), mais la règle explicite reste.
             hash="3282e30672aee614",
             description=tr("""
 `ext1` (`{ext1}`) joue le rôle d'un serveur de l'extérieur que `m1` interroge en UDP (comme un
-serveur DNS). Ajoutez à la chaîne `input` de `m1` une règle acceptant **tous les paquets UDP venant
-de `ext1`** (critères `ip saddr` et `meta l4proto`). Vérifiez que `echo bonjour | nc -u -w 1 ext1
-530` (et 630) fonctionne depuis `m1`, alors que `echo bonjour | nc -u -w 1 m2 530` ne fonctionne
-toujours pas : la réponse de `m2` est un paquet UDP venant de `m2`. Puis, **depuis `ext1`**, essayez
-`echo bonjour | nc -u -w 1 m1 530` : `ext1` obtient-elle une réponse du serveur UDP de `m1` ?
+serveur DNS).
+
+Ajoutez à la chaîne `input` de `m1` une règle acceptant **tous les paquets UDP venant de `ext1`**
+(critères `ip saddr` et `meta l4proto`).
+
+Vérifiez depuis `m1` que :
+
+- `echo bonjour | nc -u -w 1 ext1 530` (et 630) fonctionne ;
+- `echo bonjour | nc -u -w 1 m2 530` ne fonctionne toujours pas : la réponse de `m2` est un
+  paquet UDP venant de `m2`.
+
+Puis, **depuis `ext1`**, essayez `echo bonjour | nc -u -w 1 m1 530` : `ext1` obtient-elle une
+réponse du serveur UDP de `m1` ?
 """).format(ext1=ext1.ip)
             + tr("""
 - depuis `ext1`, `nc -u m1 530` obtient-il une réponse ? @@{ext1_queries:>oui : la règle accepte tout datagramme UDP venant de ext1, requête ou réponse, elle ne distingue pas le sens de l'échange>>>yes_stateless|non : seules les réponses aux requêtes de m1 passent>>>answers_only|non : ext1 est dans un autre réseau IP, ses paquets sont routés et détruits par gw>>>other_network|oui, mais seulement sur le port 630>>>only_630}@@
@@ -2266,8 +2302,10 @@ bonne réponse au besoin « recevoir les réponses à mes requêtes » ; celle-c
             hash="29afd008751f17ac",
             description=tr("""
 Ajoutez à la chaîne `input` de `m1` une règle **rejetant** (`reject`) tous les paquets venant de
-`m2` (`{m2}`) ; ceux de `m3` (`{m3}`) restent détruits par la politique `drop`. Comparez, en lisant
-les messages d'erreur et le temps de réponse (section @@ref:testing@@ des Informations) :
+`m2` (`{m2}`) ; ceux de `m3` (`{m3}`) restent détruits par la politique `drop`.
+
+Comparez, en lisant les messages d'erreur et le temps de réponse (section @@ref:testing@@ des
+Informations) :
 
 - depuis `m2` : `curl -m 5 http://m1/` ;
 - depuis `m3` : `curl -m 5 http://m1/` ;
@@ -2339,12 +2377,23 @@ part vers `m2`, pas vers le processus `curl`), celui de `m3` est détruit.
             description=tr("""
 Insérez **en première position** de la chaîne `input` de `m1` la règle à états
 `ct state established,related accept` (`nft insert rule …`, sections @@ref:conntrack@@ et
-@@ref:nft-cli@@ des Informations). Vérifiez que `m1` peut de nouveau tout initier : `curl -m 3
-http://m2/`, `curl -m 3 http://m3:8080/`, `curl -m 3 http://ext1/`, `echo bonjour | nc -u -w 1 m2
-530`, `ping -c 2 -W 1 m3` ; mais que `m2` et `m3` ne peuvent toujours rien initier vers `m1`
-(`curl -m 5 http://m1/` : refusé pour `m2`, délai pour `m3` ; `echo bonjour | nc -u -w 1 m1 530`
-depuis `m3` : pas de réponse). Pourquoi la règle de la question 5 n'est-elle plus nécessaire pour
-les réponses de `ext1`, et pourquoi reste-t-elle gênante ?
+@@ref:nft-cli@@ des Informations).
+
+Vérifiez que `m1` peut de nouveau tout initier :
+
+- `curl -m 3 http://m2/`, `curl -m 3 http://m3:8080/`, `curl -m 3 http://ext1/` ;
+- `echo bonjour | nc -u -w 1 m2 530` ;
+- `ping -c 2 -W 1 m3`.
+
+Vérifiez aussi que `m2` et `m3` ne peuvent toujours rien initier vers `m1` :
+
+- `curl -m 5 http://m1/` : refusé pour `m2`, délai pour `m3` ;
+- `echo bonjour | nc -u -w 1 m1 530` depuis `m3` : pas de réponse.
+
+Pour finir, réfléchissez à la règle de la question 5 :
+
+- pourquoi n'est-elle plus nécessaire pour les réponses de `ext1` ?
+- pourquoi reste-t-elle gênante ?
 """)
             + instructor(tr("""
 **Solution.** Sur `m1` :
@@ -2397,15 +2446,20 @@ qu'elle accepte aussi ses requêtes ; on la garde pour l'évaluation.
             hash="081281e9d06d1f58",
             description=tr("""
 Vérifiez depuis `m1` que son propre serveur de test répond sur les ports 80 et 8080
-(`curl http://127.0.0.1/`, `curl http://127.0.0.1:8080/`). Autorisez à présent les connexions TCP
-entrantes vers le port **{open}** de `m1`, depuis n'importe où, et vérifiez depuis `m2`, `m3` et
-`ext1` que `curl -m 5 http://m1:{open}/` répond alors que `curl -m 5 http://m1/` (port {closed})
-échoue toujours.
+(`curl http://127.0.0.1/`, `curl http://127.0.0.1:8080/`).
+
+Autorisez à présent les connexions TCP entrantes vers le port **{open}** de `m1`, depuis n'importe
+où. Vérifiez depuis `m2`, `m3` et `ext1` que :
+
+- `curl -m 5 http://m1:{open}/` répond ;
+- `curl -m 5 http://m1/` (port {closed}) échoue toujours.
 
 Attention à **l'ordre des règles** : si la règle du port {open} est ajoutée en fin de chaîne, elle
-vient **après** la règle `reject` de la question 6 et `m2` reste refusée. Placez-la avant, avec
-`nft insert rule` (en tête) ou `nft -a list ruleset` puis `nft insert rule inet filter input
-handle N …` (section @@ref:nft-cli@@ des Informations).
+vient **après** la règle `reject` de la question 6 et `m2` reste refusée. Placez-la avant :
+
+- avec `nft insert rule` (en tête) ;
+- ou avec `nft -a list ruleset` puis `nft insert rule inet filter input handle N …`
+  (section @@ref:nft-cli@@ des Informations).
 """).format(open=OPEN_PORT, closed=CLOSED_PORT)
             + instructor(tr("""
 **Solution.** Sur `m1`, en tête de chaîne :
@@ -2452,22 +2506,26 @@ sans réponse pour `m3` et `ext1`.
             hash="6a195a54c0888cf1",
             description=tr("""
 **(a)** Ajoutez en fin de chaîne `input` une règle qui **journalise** les paquets qui vont être
-détruits : `log prefix "input drop: " group {group}` (section @@ref:logging@@ des Informations ; dans le
-shell, protégez toute la règle par des apostrophes à cause des guillemets du préfixe). Sur `m1`,
-lancez `tcpdump -n -i nflog:{group}` et, depuis `m3`, `curl -m 3 http://m1/` : les SYN détruits
-apparaissent. Pourquoi les paquets de `m2` n'y sont-ils pas ?
+détruits : `log prefix "input drop: " group {group}` (section @@ref:logging@@ des Informations).
+Dans le shell, protégez toute la règle par des apostrophes à cause des guillemets du préfixe.
+
+Sur `m1`, lancez `tcpdump -n -i nflog:{group}` et, depuis `m3`, `curl -m 3 http://m1/` : les SYN
+détruits apparaissent. Pourquoi les paquets de `m2` n'y sont-ils pas ?
 
 **(b)** Créez une chaîne nommée **`{chain}`** (sans hook) contenant une règle `log` suivie d'une
 règle `drop` (ou `counter drop`).
 
 **(c)** Remplacez la règle `log` de la chaîne `input` par un saut vers `{chain}` (`jump {chain}`),
 en **dernière règle** : supprimez l'ancienne avec `nft -a list ruleset` et `nft delete rule inet
-filter input handle N`. Vérifiez que les paquets de `m3` sont toujours journalisés puis détruits.
+filter input handle N`.
+
+Vérifiez que les paquets de `m3` sont toujours journalisés puis détruits.
 
 **(d)** Pour que `m1` ne soit pas submergée par les journaux, limitez la journalisation à **{rate}
-paquets par minute** (`limit rate {rate}/minute` devant `log`, dans la règle de `{chain}`). Depuis
-`m3`, `ping -c 20 -i 0.2 m1` : combien de lignes `tcpdump` affiche-t-il ? Le compteur de la règle
-`drop`, lui, compte tout (`nft list ruleset`).
+paquets par minute** (`limit rate {rate}/minute` devant `log`, dans la règle de `{chain}`).
+
+Depuis `m3`, lancez `ping -c 20 -i 0.2 m1` : combien de lignes `tcpdump` affiche-t-il ? Le compteur
+de la règle `drop`, lui, compte tout (`nft list ruleset`).
 """).format(group=NFLOG_GROUP, chain=LOG_CHAIN, rate=LOG_RATE)
             + tr("""
 - où lit-on les paquets journalisés par `log … group 0` ? @@{where_logs:>avec tcpdump -n -i nflog:0 sur m1 (ou le démon ulogd) ; sans group, dans le journal du noyau d'une vraie machine (dmesg, journalctl -k)>>>nflog|dans /var/log/syslog de m3, la machine qui émet>>>syslog_m3|dans la sortie de nft list ruleset, sous la règle log>>>ruleset|nulle part : log ne fait rien sans verdict>>>nowhere}@@
@@ -2537,18 +2595,21 @@ rien **initier**.
 
 **(a)** Ajoutez à la table `inet filter` une chaîne de base **`output`** (type `filter`, hook
 `output`, priorité 0, politique **`accept`** pour l'instant) et, dedans, une règle qui **détruit**
-tout ce que `m1` envoie à `ext2` (critère `ip daddr`). Depuis `m1`, essayez `curl -m 5
-http://ext2/` et `ping -c 2 -W 1 ext2` ; avec `tcpdump -n -i eth0 host ext2`, voit-on partir un
-paquet ?
+tout ce que `m1` envoie à `ext2` (critère `ip daddr`).
+
+Depuis `m1`, essayez `curl -m 5 http://ext2/` et `ping -c 2 -W 1 ext2`. Avec
+`tcpdump -n -i eth0 host ext2`, voit-on partir un paquet ?
 
 **(b)** Remplacez `drop` par **`reject`** dans cette règle (`nft -a list ruleset` puis `nft replace
 rule …`, ou `nft flush chain inet filter output` puis ajoutez-la de nouveau), et refaites les deux
 essais.
 
 **(c)** Depuis `ext2`, essayez `curl -m 5 http://m1:{open}/` : le port {open}, ouvert à tous depuis
-la question 8, ne répond plus à `ext2`. Insérez **en tête** de la chaîne `output` la règle à états
-`ct state established,related accept`, et refaites l'essai : `ext2` est de nouveau servie, alors
-que `m1` ne peut toujours rien initier vers elle.
+la question 8, ne répond plus à `ext2`.
+
+Insérez **en tête** de la chaîne `output` la règle à états `ct state established,related accept`,
+et refaites l'essai : `ext2` est de nouveau servie, alors que `m1` ne peut toujours rien initier
+vers elle.
 
 **(d)** `m1` ne doit plus émettre que ce qui est prévu. Ajoutez à la fin de la chaîne `output` les
 règles qui acceptent :
@@ -2560,14 +2621,22 @@ règles qui acceptent :
   {{ {udp0}, {udp1} }}` : dans le shell, toute la règle entre apostrophes) ;
 
 puis une dernière règle **`reject`** sans critère, pour que les programmes de `m1` soient prévenus
-aussitôt de ce qui leur est interdit. **Ensuite seulement**, passez la politique de la chaîne à
-**`drop`** : on déclare la chaîne de nouveau, à l'identique, avec `policy drop`.
+aussitôt de ce qui leur est interdit.
 
-Vérifiez que **tout ce qui marchait marche encore** : depuis `m1`, `curl http://127.0.0.1:{open}/`,
-`ping -c 2 -W 1` vers `m2` et `ext1`, `curl -m 3 http://m2/`, `curl -m 3 http://ext1/`, `echo
-bonjour | nc -u -w 1 ext1 {udp0}`, `echo bonjour | nc -u -w 1 m3 {udp0}` ; depuis `m3` et `ext1`,
-`curl -m 5 http://m1:{open}/` ; depuis `m2`, `curl -m 5 http://m1/`, toujours refusé aussitôt. Et
-que le reste est refusé : depuis `m1`, `curl -m 5 http://m3:{open}/` et `curl -m 5 http://ext2/`.
+**Ensuite seulement**, passez la politique de la chaîne à **`drop`** : on déclare la chaîne de
+nouveau, à l'identique, avec `policy drop`.
+
+Vérifiez que **tout ce qui marchait marche encore** :
+
+- depuis `m1` : `curl http://127.0.0.1:{open}/`, `ping -c 2 -W 1` vers `m2` et `ext1`,
+  `curl -m 3 http://m2/`, `curl -m 3 http://ext1/`, `echo bonjour | nc -u -w 1 ext1 {udp0}`,
+  `echo bonjour | nc -u -w 1 m3 {udp0}` ;
+- depuis `m3` et `ext1` : `curl -m 5 http://m1:{open}/` ;
+- depuis `m2` : `curl -m 5 http://m1/`, toujours refusé aussitôt.
+
+Vérifiez aussi que le reste est refusé : depuis `m1`, `curl -m 5 http://m3:{open}/` et
+`curl -m 5 http://ext2/`.
+
 C'est le jeu de règles final qui est évalué : une chaîne `output` incomplète défait ce que
 vérifient les questions précédentes.
 """).format(forbidden=forbidden.ip, open=OPEN_PORT, closed=CLOSED_PORT, udp0=UDP_PORTS[0], udp1=UDP_PORTS[1])
@@ -2699,12 +2768,16 @@ ajoutez-y l'adresse de `ext3` (`nft add element`).
 
 **(b)** Ajoutez à la chaîne `input` une règle qui **détruit** ce qui vient d'une adresse de
 l'ensemble (`ip saddr @{name} drop`). Où faut-il la placer pour que `ext3` n'atteigne plus le port
-{open} ? Vérifiez depuis `ext3` (`curl -m 5 http://m1:{open}/`), puis depuis `ext1` que le port
-répond toujours.
+{open} ?
+
+Vérifiez depuis `ext3` (`curl -m 5 http://m1:{open}/`), puis depuis `ext1` que le port répond
+toujours.
 
 **(c)** Sans toucher à la règle, ajoutez à l'ensemble le réseau `guest` **entier** (`{net}`) et
-vérifiez depuis `guest1`. Affichez l'ensemble (`nft list set inet filter {name}`) ; retirez puis
-remettez un élément (`nft delete element`, `nft add element`).
+vérifiez depuis `guest1`.
+
+Affichez ensuite l'ensemble (`nft list set inet filter {name}`), puis retirez et remettez un
+élément (`nft delete element`, `nft add element`).
 """).format(host=blocked_host.ip, net=blocked_net, open=OPEN_PORT, name=BLOCK_SET)
             + tr("""
 - sans le drapeau `interval`, l'ajout d'un réseau à l'ensemble : @@{no_interval:>est refusé par nft (« You must add 'flags interval' to your set declaration ») : sans ce drapeau, un ensemble ne contient que des valeurs isolées>>>refused|ajoute une à une toutes les adresses du réseau>>>expanded|n'ajoute que l'adresse du réseau>>>network_address}@@
@@ -2780,16 +2853,22 @@ Un ensemble ne contient pas forcément des adresses. Toutes les machines servent
 test sur le port TCP **{set_port}**, que la chaîne `output` de `m1` refuse pour l'instant (depuis
 `m1` : `curl -m 5 http://m3:{set_port}/`).
 
-**(a)** Créez un ensemble **`{name}`** de ports (`type inet_service`) contenant le port {closed},
-puis **remplacez**, dans la chaîne `output`, la règle `tcp dport {closed} accept` par `tcp dport
-@{name} accept` : `nft -a list chain inet filter output` donne le handle de la règle, `nft replace
-rule inet filter output handle N …` la remplace sur place (section @@ref:nft-edit@@ des
-Informations). Rien ne doit avoir changé : `curl -m 3 http://m3/` répond, `curl -m 5
-http://m3:{set_port}/` et `curl -m 5 http://m3:{open}/` sont refusés.
+**(a)** Créez un ensemble **`{name}`** de ports (`type inet_service`) contenant le port {closed}.
+
+Puis **remplacez**, dans la chaîne `output`, la règle `tcp dport {closed} accept` par
+`tcp dport @{name} accept` (section @@ref:nft-edit@@ des Informations) :
+
+- `nft -a list chain inet filter output` donne le handle de la règle ;
+- `nft replace rule inet filter output handle N …` la remplace sur place.
+
+Rien ne doit avoir changé : `curl -m 3 http://m3/` répond, `curl -m 5 http://m3:{set_port}/` et
+`curl -m 5 http://m3:{open}/` sont refusés.
 
 **(b)** Autorisez maintenant le port {set_port} **sans toucher aux règles**, en ajoutant un élément
-à l'ensemble. Vérifiez : `curl -m 3 http://m3:{set_port}/` répond, `curl -m 5 http://m3:{open}/`
-est toujours refusé.
+à l'ensemble.
+
+Vérifiez : `curl -m 3 http://m3:{set_port}/` répond, `curl -m 5 http://m3:{open}/` est toujours
+refusé.
 """).format(set_port=SET_PORT, closed=CLOSED_PORT, open=OPEN_PORT, name=PORT_SET)
             + tr("""
 - pour autoriser le port 8888, il a fallu modifier : @@{rules_changed:>seulement le contenu de l'ensemble (nft add element) : la règle qui le consulte n'a pas changé>>>element_only|la règle de la chaîne output, remplacée une seconde fois>>>rule|toute la chaîne output, vidée puis réécrite>>>whole_chain}@@
@@ -2853,11 +2932,18 @@ section @@ref:named-sets@@ des Informations).
 **(a)** Créez l'ensemble **`{name}`** (`type ipv4_addr . inet_service`) et ajoutez-y les deux
 couples : `{first_address} . {first_port}` et `{second_address} . {second_port}`.
 
-**(b)** Ajoutez à la chaîne `input` la règle `ip saddr . tcp dport @{name} accept`. Attention à sa
-place : ajoutée en fin de chaîne, elle viendrait après `jump logdrop` et ne verrait jamais un
-paquet. Vérifiez : depuis `{first}`, `curl -m 3 http://m1/` répond et `curl -m 5
-http://m1:{second_port}/` échoue ; depuis `{second}`, `curl -m 3 http://m1:{second_port}/` répond
-et `curl -m 5 http://m1/` échoue toujours ; depuis `ext1`, les deux échouent.
+**(b)** Ajoutez à la chaîne `input` la règle `ip saddr . tcp dport @{name} accept`.
+
+Attention à sa place : ajoutée en fin de chaîne, elle viendrait après `jump logdrop` et ne verrait
+jamais un paquet.
+
+Vérifiez :
+
+- depuis `{first}` : `curl -m 3 http://m1/` répond et `curl -m 5 http://m1:{second_port}/` échoue ;
+- depuis `{second}` : `curl -m 3 http://m1:{second_port}/` répond et `curl -m 5 http://m1/`
+  échoue toujours.
+
+Depuis `ext1`, les deux échouent.
 """).format(first=first_machine, first_address=first_address, first_port=first_port, second=second_machine,
             second_address=second_address, second_port=second_port, name=ALLOW_SET)
             + tr("""
@@ -2929,14 +3015,22 @@ alimentent l'ensemble (section @@ref:dynamic-sets@@ des Informations).
 **(a)** Créez l'ensemble **`{name}`** : `type ipv4_addr`, drapeaux `dynamic,timeout`, délai
 `timeout {seconds}s`.
 
-**(b)** Insérez en tête de la chaîne `input` la règle qui, pour un paquet TCP destiné au port
-{trap}, **ajoute son adresse source à l'ensemble** puis le détruit (`tcp dport {trap} add @{name}
-{{ ip saddr }} drop` : dans le shell, toute la règle entre apostrophes) ; puis, en tête elle aussi,
-la règle qui détruit tout ce qui vient d'une adresse de l'ensemble (`ip saddr @{name} drop`).
+**(b)** Insérez en tête de la chaîne `input` :
 
-**(c)** Depuis `m3` : `curl -m 3 http://m1:{open}/` (répond), `nc -v -w 2 m1 {trap}`, puis de
-nouveau `curl -m 5 http://m1:{open}/`. Sur `m1`, `nft list set inet filter {name}` montre l'adresse
-de `m3` et le délai qui lui reste (`expires`). Attendez une minute et recommencez.
+- la règle qui, pour un paquet TCP destiné au port {trap}, **ajoute son adresse source à
+  l'ensemble** puis le détruit (`tcp dport {trap} add @{name} {{ ip saddr }} drop` : dans le
+  shell, toute la règle entre apostrophes) ;
+- puis, en tête elle aussi, la règle qui détruit tout ce qui vient d'une adresse de l'ensemble
+  (`ip saddr @{name} drop`).
+
+**(c)** Testez depuis `m3` :
+
+1. `curl -m 3 http://m1:{open}/` (répond) ;
+2. `nc -v -w 2 m1 {trap}` ;
+3. de nouveau `curl -m 5 http://m1:{open}/`.
+
+Sur `m1`, `nft list set inet filter {name}` montre l'adresse de `m3` et le délai qui lui reste
+(`expires`). Attendez une minute et recommencez.
 """).format(trap=TRAP_PORT, seconds=BAN_SECONDS, open=OPEN_PORT, name=BAN_SET)
             + tr("""
 - après `nc -v -w 2 m1 23` depuis `m3`, `curl -m 5 http://m1:8080/` depuis `m3` : @@{ban_effect:>échoue pendant 60 secondes, puis répond de nouveau : l'adresse de m3 est dans l'ensemble, d'où elle disparaît toute seule à la fin du délai>>>banned_then_back|répond : seul le port 23 est concerné>>>only_trap|ne répond plus jamais : il faut retirer l'adresse à la main>>>forever}@@
@@ -5545,14 +5639,17 @@ and to a network `guest`, the guest network, where `guest1` is. You configure th
 Questions 1 to 9 only use `m2`, `m3` and `ext1`.
 """,
     """
-Déjà en place (ne pas modifier) : les adresses, la route par défaut de toutes les machines vers
-`gw`, le routage sur `gw`, les noms dans `/etc/hosts` (`m1`, `m2`, `m3`, `gw`, `gw_ext`,
-`gw_guest`, `ext1`, `ext2`, `ext3`, `guest1`). Il n'y a pas de DNS. Sur **chaque** machine tourne
-un **serveur de test** HTTP (ports TCP **80**, **8080** et **8888**) et UDP (ports **530** et
-**630**) qui répond par son nom, les adresses et ports des deux bouts et le TTL du paquet reçu
-(`curl http://m2/`, `curl http://ext1:8080/`, `echo bonjour | nc -u -w 1 m2 530` ;
-section @@ref:testing@@ des Informations). Le jeu de règles nftables de toutes les machines est
-vide au départ.
+**Déjà en place** (ne pas modifier) :
+
+- les adresses, la route par défaut de toutes les machines vers `gw` et le routage sur `gw` ;
+- les noms dans `/etc/hosts` (`m1`, `m2`, `m3`, `gw`, `gw_ext`, `gw_guest`, `ext1`, `ext2`,
+  `ext3`, `guest1`) ; il n'y a pas de DNS ;
+- sur **chaque** machine, un **serveur de test** HTTP (ports TCP **80**, **8080** et **8888**) et
+  UDP (ports **530** et **630**) qui répond par son nom, les adresses et ports des deux bouts et
+  le TTL du paquet reçu (`curl http://m2/`, `curl http://ext1:8080/`,
+  `echo bonjour | nc -u -w 1 m2 530` ; section @@ref:testing@@ des Informations).
+
+Le jeu de règles nftables de toutes les machines est vide au départ.
 
 Règles valables pour tout le TP :
 
@@ -5574,11 +5671,15 @@ Règles valables pour tout le TP :
 
 **Méthode conseillée : le pare-feu dans un fichier.** Plutôt que de taper les règles une à une,
 écrivez le pare-feu de `m1` dans **`/etc/nftables.conf`**, complétez-le de question en question et
-rechargez-le d'un bloc (section @@ref:nft-files@@ des Informations) : plus de guillemets pour le
-shell, ni de handle à chercher pour placer une règle (on l'écrit à sa place), et des commentaires
-(`#`) pour s'y retrouver. Le fichier existe déjà : le paquet Debian y a mis un squelette, une table
-`inet filter` aux chaînes vides `input`, `forward` et `output`. Remplacez-le à partir de la
-question 2 (la question 1 observe `m1` sans pare-feu) en gardant cette forme :
+rechargez-le d'un bloc (section @@ref:nft-files@@ des Informations). Vous y gagnez :
+
+- plus de guillemets pour le shell ;
+- plus de handle à chercher pour placer une règle : on l'écrit à sa place ;
+- des commentaires (`#`) pour s'y retrouver.
+
+Le fichier existe déjà : le paquet Debian y a mis un squelette, une table `inet filter` aux
+chaînes vides `input`, `forward` et `output`. Remplacez-le à partir de la question 2 (la
+question 1 observe `m1` sans pare-feu) en gardant cette forme :
 
 ```
 #!/usr/sbin/nft -f
@@ -5617,14 +5718,17 @@ nft -a list ruleset               # ce qui est réellement chargé (avec les han
 - déjà commencé à la main ? `{ echo 'flush ruleset'; nft -s list ruleset; } > /etc/nftables.conf`
   transforme le jeu de règles en place en fichier.
 """: """
-Already in place (do not modify): the addresses, the default route of every machine through `gw`,
-routing on `gw`, the names in `/etc/hosts` (`m1`, `m2`, `m3`, `gw`, `gw_ext`, `gw_guest`, `ext1`,
-`ext2`, `ext3`, `guest1`). There is no DNS. On **every** machine runs an HTTP (TCP ports **80**,
-**8080** and **8888**) and UDP (ports **530** and **630**) **test server** that answers with its
-name, the addresses and ports of both ends and the TTL of the packet received
-(`curl http://m2/`, `curl http://ext1:8080/`, `echo bonjour | nc -u -w 1 m2 530`;
-section @@ref:testing@@ of the Informations tab). The nftables ruleset of every machine is empty at
-the start.
+**Already in place** (do not modify):
+
+- the addresses, the default route of every machine through `gw` and routing on `gw`;
+- the names in `/etc/hosts` (`m1`, `m2`, `m3`, `gw`, `gw_ext`, `gw_guest`, `ext1`, `ext2`,
+  `ext3`, `guest1`); there is no DNS;
+- on **every** machine, an HTTP (TCP ports **80**, **8080** and **8888**) and UDP (ports **530**
+  and **630**) **test server** that answers with its name, the addresses and ports of both ends and
+  the TTL of the packet received (`curl http://m2/`, `curl http://ext1:8080/`,
+  `echo bonjour | nc -u -w 1 m2 530`; section @@ref:testing@@ of the Informations tab).
+
+The nftables ruleset of every machine is empty at the start.
 
 Rules for the whole lab:
 
@@ -5645,11 +5749,15 @@ Rules for the whole lab:
 
 **Recommended method: the firewall in a file.** Rather than typing the rules one by one, write the
 firewall of `m1` in **`/etc/nftables.conf`**, complete it question after question and reload it in
-one go (section @@ref:nft-files@@ of the Informations tab): no more quotes for the shell, no handle to
-look up to place a rule (you write it in its place), and comments (`#`) to find your way. The file
-already exists: the Debian package put a skeleton in it, an `inet filter` table with empty chains
-`input`, `forward` and `output`. Replace it from question 2 onwards (question 1 observes `m1`
-without a firewall), keeping this form:
+one go (section @@ref:nft-files@@ of the Informations tab). What you gain:
+
+- no more quotes for the shell;
+- no handle to look up to place a rule: you write it in its place;
+- comments (`#`) to find your way.
+
+The file already exists: the Debian package put a skeleton in it, an `inet filter` table with empty
+chains `input`, `forward` and `output`. Replace it from question 2 onwards (question 1 observes
+`m1` without a firewall), keeping this form:
 
 ```
 #!/usr/sbin/nft -f
@@ -5763,19 +5871,33 @@ through. An evaluation takes about twenty seconds (the probes the firewall must 
     "Partie 1 — Avant le pare-feu (question 1)": "Part 1 — Before the firewall (question 1)",
     "Tests avant le pare-feu": "Tests before the firewall",
     """
-Depuis `m1`, vérifiez que tout fonctionne : les serveurs de test de `m2` (`{m2}`), `m3` (`{m3}`)
-et `ext1` (`{ext1}`, à travers `gw`) en HTTP (`curl http://m2/`, `curl http://m3:8080/`,
-`curl http://ext1/`) et en UDP (`echo bonjour | nc -u -w 1 m2 530`, `echo bonjour | nc -u -w 1
-ext1 630`), et les `ping` vers `m2` et `ext1`. Lisez les lignes `TTL=` et `CLIENT_IP=` des
-réponses. Faites les mêmes essais depuis `m2` vers `m1` (`curl http://m1/`…). Sur `m1`, affichez
-les ports en écoute (`ss -tulnp`) et l'état du pare-feu (`nft list ruleset`).
+Depuis `m1`, vérifiez que tout fonctionne avec les serveurs de test de `m2` (`{m2}`), `m3`
+(`{m3}`) et `ext1` (`{ext1}`, à travers `gw`) :
+
+- en HTTP : `curl http://m2/`, `curl http://m3:8080/`, `curl http://ext1/` ;
+- en UDP : `echo bonjour | nc -u -w 1 m2 530`, `echo bonjour | nc -u -w 1 ext1 630` ;
+- avec `ping` vers `m2` et `ext1`.
+
+Lisez les lignes `TTL=` et `CLIENT_IP=` des réponses.
+
+Faites ensuite les mêmes essais depuis `m2` vers `m1` (`curl http://m1/`…).
+
+Enfin, sur `m1`, affichez les ports en écoute (`ss -tulnp`) et l'état du pare-feu
+(`nft list ruleset`).
 """: """
-From `m1`, check that everything works: the test servers of `m2` (`{m2}`), `m3` (`{m3}`) and
-`ext1` (`{ext1}`, through `gw`) in HTTP (`curl http://m2/`, `curl http://m3:8080/`,
-`curl http://ext1/`) and in UDP (`echo bonjour | nc -u -w 1 m2 530`, `echo bonjour | nc -u -w 1
-ext1 630`), and the `ping` to `m2` and `ext1`. Read the `TTL=` and `CLIENT_IP=` lines of the
-answers. Do the same tries from `m2` to `m1` (`curl http://m1/`…). On `m1`, show the listening
-ports (`ss -tulnp`) and the state of the firewall (`nft list ruleset`).
+From `m1`, check that everything works with the test servers of `m2` (`{m2}`), `m3` (`{m3}`)
+and `ext1` (`{ext1}`, through `gw`):
+
+- in HTTP: `curl http://m2/`, `curl http://m3:8080/`, `curl http://ext1/`;
+- in UDP: `echo bonjour | nc -u -w 1 m2 530`, `echo bonjour | nc -u -w 1 ext1 630`;
+- with `ping` to `m2` and `ext1`.
+
+Read the `TTL=` and `CLIENT_IP=` lines of the answers.
+
+Then do the same tries from `m2` to `m1` (`curl http://m1/`…).
+
+Finally, on `m1`, show the listening ports (`ss -tulnp`) and the state of the firewall
+(`nft list ruleset`).
 """,
     """
 - `TTL=` dans la réponse de `m2` : @@{ttl_lan:[0-9]+}@@
@@ -5811,18 +5933,34 @@ ruleset` shows nothing: the ruleset is empty, everything gets through. `ss -tuln
     "Politique par défaut": "Default policy",
     """
 Sur `m1`, créez une table **`filter`** de la famille **`inet`** et, dedans, une chaîne de base
-**`input`** de type `filter`, accrochée au hook `input`, de priorité 0 et de politique **`drop`**
-(section @@ref:structure@@ des Informations). Vérifiez avec `nft list ruleset`, puis que plus rien
-n'entre : depuis `m2`, `curl -m 3 http://m1/` et `ping -c 2 -W 1 m1` échouent. Refaites alors les
-essais de la question 1 **depuis `m1`** (`curl -m 3 http://m2/`, `echo bonjour | nc -u -w 1 m2
-530`, `ping -c 2 -W 1 m2`) : ils échouent aussi. Pourquoi ?
+**`input`** (section @@ref:structure@@ des Informations) :
+
+- de type `filter`, accrochée au hook `input` ;
+- de priorité 0 ;
+- de politique **`drop`**.
+
+Vérifiez :
+
+- avec `nft list ruleset`, que la table et sa chaîne sont en place ;
+- que plus rien n'entre : depuis `m2`, `curl -m 3 http://m1/` et `ping -c 2 -W 1 m1` échouent.
+
+Refaites alors les essais de la question 1 **depuis `m1`** (`curl -m 3 http://m2/`,
+`echo bonjour | nc -u -w 1 m2 530`, `ping -c 2 -W 1 m2`) : ils échouent aussi. Pourquoi ?
 """: """
 On `m1`, create a table **`filter`** of the **`inet`** family and, in it, a base chain **`input`**
-of type `filter`, attached to the `input` hook, with priority 0 and policy **`drop`** (section
-@@ref:structure@@ of the Informations tab). Check with `nft list ruleset`, then that nothing gets in
-any more: from `m2`, `curl -m 3 http://m1/` and `ping -c 2 -W 1 m1` fail. Then do the tries of
-question 1 again **from `m1`** (`curl -m 3 http://m2/`, `echo bonjour | nc -u -w 1 m2
-530`, `ping -c 2 -W 1 m2`): they fail too. Why?
+(section @@ref:structure@@ of the Informations tab):
+
+- of type `filter`, attached to the `input` hook;
+- with priority 0;
+- with policy **`drop`**.
+
+Check:
+
+- with `nft list ruleset`, that the table and its chain are in place;
+- that nothing gets in any more: from `m2`, `curl -m 3 http://m1/` and `ping -c 2 -W 1 m1` fail.
+
+Then do the tries of question 1 again **from `m1`** (`curl -m 3 http://m2/`,
+`echo bonjour | nc -u -w 1 m2 530`, `ping -c 2 -W 1 m2`): they fail too. Why?
 """,
     """
 - pourquoi `m1` ne joint-elle plus `m2`, alors que seule la chaîne `input` filtre ? @@{why:>les requêtes de m1 partent (output n'est pas filtré) mais les réponses de m2 arrivent dans input et sont détruites : la connexion n'aboutit pas>>>replies_dropped|la politique drop s'applique à toutes les chaînes, output comprise>>>all_chains|m2 ne reçoit plus les requêtes de m1>>>no_requests|la table inet ne gère pas IPv4>>>inet_ipv6}@@
@@ -5865,16 +6003,22 @@ back, `curl` and `nc` time out, `ping` loses everything.
     "Filtrage par interface : la boucle locale": "Filtering by interface: the loopback",
     """
 Sur `m1`, essayez `curl -m 3 http://127.0.0.1/` : le serveur de test de `m1` elle-même ne répond
-plus, car les paquets locaux passent par `output` **puis** par `input`, via l'interface `lo`
-(section @@ref:hooks@@ des Informations). Ajoutez à la chaîne `input` une règle acceptant tout ce
-qui arrive par l'interface **`lo`** (critère `iif`, section @@ref:selectors@@), et vérifiez que
-`curl http://127.0.0.1/` et `curl http://localhost:8080/` fonctionnent de nouveau.
+plus. En effet, les paquets locaux passent par `output` **puis** par `input`, via l'interface
+`lo` (section @@ref:hooks@@ des Informations).
+
+Ajoutez à la chaîne `input` une règle acceptant tout ce qui arrive par l'interface **`lo`**
+(critère `iif`, section @@ref:selectors@@).
+
+Vérifiez que `curl http://127.0.0.1/` et `curl http://localhost:8080/` fonctionnent de nouveau.
 """: """
-On `m1`, try `curl -m 3 http://127.0.0.1/`: the test server of `m1` itself no longer answers,
-because local packets go through `output` **then** through `input`, via the `lo` interface
-(section @@ref:hooks@@ of the Informations tab). Add to the `input` chain a rule accepting everything
-that arrives through the **`lo`** interface (selector `iif`, section @@ref:selectors@@), and check
-that `curl http://127.0.0.1/` and `curl http://localhost:8080/` work again.
+On `m1`, try `curl -m 3 http://127.0.0.1/`: the test server of `m1` itself no longer answers.
+Indeed, local packets go through `output` **then** through `input`, via the `lo` interface
+(section @@ref:hooks@@ of the Informations tab).
+
+Add to the `input` chain a rule accepting everything that arrives through the **`lo`** interface
+(selector `iif`, section @@ref:selectors@@).
+
+Check that `curl http://127.0.0.1/` and `curl http://localhost:8080/` work again.
 """,
     """
 **Solution.** Sur `m1` :
@@ -5906,14 +6050,21 @@ without it, local services (databases, resolver, X11…) can no longer reach eac
     """
 Ajoutez à la chaîne `input` de `m1` une règle acceptant les paquets ICMP de type **`echo-reply`**
 (les réponses aux `ping`, critère `icmp type` ; `nft describe icmp type` liste les types).
-Vérifiez que `m1` peut de nouveau pinguer `m2` (`{m2}`) et `ext1` (`{ext1}`), mais que `m2` ne
-peut toujours pas pinguer `m1` : ses requêtes (`echo-request`) sont détruites. Observez-les avec
-`tcpdump -n -i eth0 icmp` sur `m1`.
+
+Vérifiez que :
+
+- `m1` peut de nouveau pinguer `m2` (`{m2}`) et `ext1` (`{ext1}`) ;
+- `m2` ne peut toujours pas pinguer `m1` : ses requêtes (`echo-request`) sont détruites.
+  Observez-les avec `tcpdump -n -i eth0 icmp` sur `m1`.
 """: """
 Add to the `input` chain of `m1` a rule accepting the ICMP packets of type **`echo-reply`** (the
-replies to `ping`, selector `icmp type`; `nft describe icmp type` lists the types). Check that
-`m1` can ping `m2` (`{m2}`) and `ext1` (`{ext1}`) again, but that `m2` still cannot ping `m1`: its
-requests (`echo-request`) are dropped. Observe them with `tcpdump -n -i eth0 icmp` on `m1`.
+replies to `ping`, selector `icmp type`; `nft describe icmp type` lists the types).
+
+Check that:
+
+- `m1` can ping `m2` (`{m2}`) and `ext1` (`{ext1}`) again;
+- `m2` still cannot ping `m1`: its requests (`echo-request`) are dropped. Observe them with
+  `tcpdump -n -i eth0 icmp` on `m1`.
 """,
     """
 **Solution.** Sur `m1` :
@@ -5949,18 +6100,34 @@ make `m1` pingable; the stateful rule of question 7 will also accept the `echo-r
     "Filtrage par protocole et adresse source : UDP": "Filtering by protocol and source address: UDP",
     """
 `ext1` (`{ext1}`) joue le rôle d'un serveur de l'extérieur que `m1` interroge en UDP (comme un
-serveur DNS). Ajoutez à la chaîne `input` de `m1` une règle acceptant **tous les paquets UDP venant
-de `ext1`** (critères `ip saddr` et `meta l4proto`). Vérifiez que `echo bonjour | nc -u -w 1 ext1
-530` (et 630) fonctionne depuis `m1`, alors que `echo bonjour | nc -u -w 1 m2 530` ne fonctionne
-toujours pas : la réponse de `m2` est un paquet UDP venant de `m2`. Puis, **depuis `ext1`**, essayez
-`echo bonjour | nc -u -w 1 m1 530` : `ext1` obtient-elle une réponse du serveur UDP de `m1` ?
+serveur DNS).
+
+Ajoutez à la chaîne `input` de `m1` une règle acceptant **tous les paquets UDP venant de `ext1`**
+(critères `ip saddr` et `meta l4proto`).
+
+Vérifiez depuis `m1` que :
+
+- `echo bonjour | nc -u -w 1 ext1 530` (et 630) fonctionne ;
+- `echo bonjour | nc -u -w 1 m2 530` ne fonctionne toujours pas : la réponse de `m2` est un
+  paquet UDP venant de `m2`.
+
+Puis, **depuis `ext1`**, essayez `echo bonjour | nc -u -w 1 m1 530` : `ext1` obtient-elle une
+réponse du serveur UDP de `m1` ?
 """: """
 `ext1` (`{ext1}`) plays the part of a server of the outside that `m1` queries over UDP (like a DNS
-server). Add to the `input` chain of `m1` a rule accepting **all the UDP packets coming from
-`ext1`** (selectors `ip saddr` and `meta l4proto`). Check that `echo bonjour | nc -u -w 1 ext1
-530` (and 630) works from `m1`, whereas `echo bonjour | nc -u -w 1 m2 530` still does not work:
-the reply of `m2` is a UDP packet coming from `m2`. Then, **from `ext1`**, try
-`echo bonjour | nc -u -w 1 m1 530`: does `ext1` get an answer from the UDP server of `m1`?
+server).
+
+Add to the `input` chain of `m1` a rule accepting **all the UDP packets coming from `ext1`**
+(selectors `ip saddr` and `meta l4proto`).
+
+Check from `m1` that:
+
+- `echo bonjour | nc -u -w 1 ext1 530` (and 630) works;
+- `echo bonjour | nc -u -w 1 m2 530` still does not work: the reply of `m2` is a UDP packet
+  coming from `m2`.
+
+Then, **from `ext1`**, try `echo bonjour | nc -u -w 1 m1 530`: does `ext1` get an answer from the
+UDP server of `m1`?
 """,
     """
 - depuis `ext1`, `nc -u m1 530` obtient-il une réponse ? @@{ext1_queries:>oui : la règle accepte tout datagramme UDP venant de ext1, requête ou réponse, elle ne distingue pas le sens de l'échange>>>yes_stateless|non : seules les réponses aux requêtes de m1 passent>>>answers_only|non : ext1 est dans un autre réseau IP, ses paquets sont routés et détruits par gw>>>other_network|oui, mais seulement sur le port 630>>>only_630}@@
@@ -6006,8 +6173,10 @@ answer to the need "receive the replies to my requests"; this one opens more tha
     "Différence entre drop et reject": "Difference between drop and reject",
     """
 Ajoutez à la chaîne `input` de `m1` une règle **rejetant** (`reject`) tous les paquets venant de
-`m2` (`{m2}`) ; ceux de `m3` (`{m3}`) restent détruits par la politique `drop`. Comparez, en lisant
-les messages d'erreur et le temps de réponse (section @@ref:testing@@ des Informations) :
+`m2` (`{m2}`) ; ceux de `m3` (`{m3}`) restent détruits par la politique `drop`.
+
+Comparez, en lisant les messages d'erreur et le temps de réponse (section @@ref:testing@@ des
+Informations) :
 
 - depuis `m2` : `curl -m 5 http://m1/` ;
 - depuis `m3` : `curl -m 5 http://m1/` ;
@@ -6017,8 +6186,10 @@ Pendant l'essai depuis `m2`, capturez sur `m2` avec `tcpdump -n -i eth0 'icmp or
 que reçoit `m2` de `m1` ?
 """: """
 Add to the `input` chain of `m1` a rule **rejecting** (`reject`) all the packets coming from `m2`
-(`{m2}`); those of `m3` (`{m3}`) are still dropped by the `drop` policy. Compare, reading the
-error messages and the response time (section @@ref:testing@@ of the Informations tab):
+(`{m2}`); those of `m3` (`{m3}`) are still dropped by the `drop` policy.
+
+Compare, reading the error messages and the response time (section @@ref:testing@@ of the
+Informations tab):
 
 - from `m2`: `curl -m 5 http://m1/`;
 - from `m3`: `curl -m 5 http://m1/`;
@@ -6086,21 +6257,43 @@ to `m2`, not to the `curl` process), that of `m3` is dropped.
     """
 Insérez **en première position** de la chaîne `input` de `m1` la règle à états
 `ct state established,related accept` (`nft insert rule …`, sections @@ref:conntrack@@ et
-@@ref:nft-cli@@ des Informations). Vérifiez que `m1` peut de nouveau tout initier : `curl -m 3
-http://m2/`, `curl -m 3 http://m3:8080/`, `curl -m 3 http://ext1/`, `echo bonjour | nc -u -w 1 m2
-530`, `ping -c 2 -W 1 m3` ; mais que `m2` et `m3` ne peuvent toujours rien initier vers `m1`
-(`curl -m 5 http://m1/` : refusé pour `m2`, délai pour `m3` ; `echo bonjour | nc -u -w 1 m1 530`
-depuis `m3` : pas de réponse). Pourquoi la règle de la question 5 n'est-elle plus nécessaire pour
-les réponses de `ext1`, et pourquoi reste-t-elle gênante ?
+@@ref:nft-cli@@ des Informations).
+
+Vérifiez que `m1` peut de nouveau tout initier :
+
+- `curl -m 3 http://m2/`, `curl -m 3 http://m3:8080/`, `curl -m 3 http://ext1/` ;
+- `echo bonjour | nc -u -w 1 m2 530` ;
+- `ping -c 2 -W 1 m3`.
+
+Vérifiez aussi que `m2` et `m3` ne peuvent toujours rien initier vers `m1` :
+
+- `curl -m 5 http://m1/` : refusé pour `m2`, délai pour `m3` ;
+- `echo bonjour | nc -u -w 1 m1 530` depuis `m3` : pas de réponse.
+
+Pour finir, réfléchissez à la règle de la question 5 :
+
+- pourquoi n'est-elle plus nécessaire pour les réponses de `ext1` ?
+- pourquoi reste-t-elle gênante ?
 """: """
 Insert **in first position** of the `input` chain of `m1` the stateful rule
 `ct state established,related accept` (`nft insert rule …`, sections @@ref:conntrack@@ and
-@@ref:nft-cli@@ of the Informations tab). Check that `m1` can initiate everything again: `curl -m 3
-http://m2/`, `curl -m 3 http://m3:8080/`, `curl -m 3 http://ext1/`, `echo bonjour | nc -u -w 1 m2
-530`, `ping -c 2 -W 1 m3`; but that `m2` and `m3` still cannot initiate anything to `m1`
-(`curl -m 5 http://m1/`: refused for `m2`, timeout for `m3`; `echo bonjour | nc -u -w 1 m1 530`
-from `m3`: no answer). Why is the rule of question 5 no longer needed for the replies of `ext1`,
-and why is it still a nuisance?
+@@ref:nft-cli@@ of the Informations tab).
+
+Check that `m1` can initiate everything again:
+
+- `curl -m 3 http://m2/`, `curl -m 3 http://m3:8080/`, `curl -m 3 http://ext1/`;
+- `echo bonjour | nc -u -w 1 m2 530`;
+- `ping -c 2 -W 1 m3`.
+
+Check also that `m2` and `m3` still cannot initiate anything to `m1`:
+
+- `curl -m 5 http://m1/`: refused for `m2`, timeout for `m3`;
+- `echo bonjour | nc -u -w 1 m1 530` from `m3`: no answer.
+
+Finally, think about the rule of question 5:
+
+- why is it no longer needed for the replies of `ext1`?
+- why is it still a nuisance?
 """,
     """
 **Solution.** Sur `m1` :
@@ -6143,25 +6336,36 @@ because it also accepts its requests; it is kept for the evaluation.
     "Filtrage par protocole et port : ouvrir un service": "Filtering by protocol and port: opening a service",
     """
 Vérifiez depuis `m1` que son propre serveur de test répond sur les ports 80 et 8080
-(`curl http://127.0.0.1/`, `curl http://127.0.0.1:8080/`). Autorisez à présent les connexions TCP
-entrantes vers le port **{open}** de `m1`, depuis n'importe où, et vérifiez depuis `m2`, `m3` et
-`ext1` que `curl -m 5 http://m1:{open}/` répond alors que `curl -m 5 http://m1/` (port {closed})
-échoue toujours.
+(`curl http://127.0.0.1/`, `curl http://127.0.0.1:8080/`).
+
+Autorisez à présent les connexions TCP entrantes vers le port **{open}** de `m1`, depuis n'importe
+où. Vérifiez depuis `m2`, `m3` et `ext1` que :
+
+- `curl -m 5 http://m1:{open}/` répond ;
+- `curl -m 5 http://m1/` (port {closed}) échoue toujours.
 
 Attention à **l'ordre des règles** : si la règle du port {open} est ajoutée en fin de chaîne, elle
-vient **après** la règle `reject` de la question 6 et `m2` reste refusée. Placez-la avant, avec
-`nft insert rule` (en tête) ou `nft -a list ruleset` puis `nft insert rule inet filter input
-handle N …` (section @@ref:nft-cli@@ des Informations).
+vient **après** la règle `reject` de la question 6 et `m2` reste refusée. Placez-la avant :
+
+- avec `nft insert rule` (en tête) ;
+- ou avec `nft -a list ruleset` puis `nft insert rule inet filter input handle N …`
+  (section @@ref:nft-cli@@ des Informations).
 """: """
 Check from `m1` that its own test server answers on ports 80 and 8080
-(`curl http://127.0.0.1/`, `curl http://127.0.0.1:8080/`). Now allow the incoming TCP connections
-to port **{open}** of `m1`, from anywhere, and check from `m2`, `m3` and `ext1` that
-`curl -m 5 http://m1:{open}/` answers whereas `curl -m 5 http://m1/` (port {closed}) still fails.
+(`curl http://127.0.0.1/`, `curl http://127.0.0.1:8080/`).
+
+Now allow the incoming TCP connections to port **{open}** of `m1`, from anywhere. Check from `m2`,
+`m3` and `ext1` that:
+
+- `curl -m 5 http://m1:{open}/` answers;
+- `curl -m 5 http://m1/` (port {closed}) still fails.
 
 Mind **the order of the rules**: if the rule of port {open} is added at the end of the chain, it
-comes **after** the `reject` rule of question 6 and `m2` is still refused. Place it before, with
-`nft insert rule` (at the top) or `nft -a list ruleset` then `nft insert rule inet filter input
-handle N …` (section @@ref:nft-cli@@ of the Informations tab).
+comes **after** the `reject` rule of question 6 and `m2` is still refused. Place it before:
+
+- with `nft insert rule` (at the top);
+- or with `nft -a list ruleset` then `nft insert rule inet filter input handle N …`
+  (section @@ref:nft-cli@@ of the Informations tab).
 """,
     """
 **Solution.** Sur `m1`, en tête de chaîne :
@@ -6199,40 +6403,48 @@ without an answer for `m3` and `ext1`.
     "Journal des paquets et chaîne nommée": "Packet log and named chain",
     """
 **(a)** Ajoutez en fin de chaîne `input` une règle qui **journalise** les paquets qui vont être
-détruits : `log prefix "input drop: " group {group}` (section @@ref:logging@@ des Informations ; dans le
-shell, protégez toute la règle par des apostrophes à cause des guillemets du préfixe). Sur `m1`,
-lancez `tcpdump -n -i nflog:{group}` et, depuis `m3`, `curl -m 3 http://m1/` : les SYN détruits
-apparaissent. Pourquoi les paquets de `m2` n'y sont-ils pas ?
+détruits : `log prefix "input drop: " group {group}` (section @@ref:logging@@ des Informations).
+Dans le shell, protégez toute la règle par des apostrophes à cause des guillemets du préfixe.
+
+Sur `m1`, lancez `tcpdump -n -i nflog:{group}` et, depuis `m3`, `curl -m 3 http://m1/` : les SYN
+détruits apparaissent. Pourquoi les paquets de `m2` n'y sont-ils pas ?
 
 **(b)** Créez une chaîne nommée **`{chain}`** (sans hook) contenant une règle `log` suivie d'une
 règle `drop` (ou `counter drop`).
 
 **(c)** Remplacez la règle `log` de la chaîne `input` par un saut vers `{chain}` (`jump {chain}`),
 en **dernière règle** : supprimez l'ancienne avec `nft -a list ruleset` et `nft delete rule inet
-filter input handle N`. Vérifiez que les paquets de `m3` sont toujours journalisés puis détruits.
+filter input handle N`.
+
+Vérifiez que les paquets de `m3` sont toujours journalisés puis détruits.
 
 **(d)** Pour que `m1` ne soit pas submergée par les journaux, limitez la journalisation à **{rate}
-paquets par minute** (`limit rate {rate}/minute` devant `log`, dans la règle de `{chain}`). Depuis
-`m3`, `ping -c 20 -i 0.2 m1` : combien de lignes `tcpdump` affiche-t-il ? Le compteur de la règle
-`drop`, lui, compte tout (`nft list ruleset`).
+paquets par minute** (`limit rate {rate}/minute` devant `log`, dans la règle de `{chain}`).
+
+Depuis `m3`, lancez `ping -c 20 -i 0.2 m1` : combien de lignes `tcpdump` affiche-t-il ? Le compteur
+de la règle `drop`, lui, compte tout (`nft list ruleset`).
 """: """
 **(a)** Add at the end of the `input` chain a rule that **logs** the packets about to be dropped:
-`log prefix "input drop: " group {group}` (section @@ref:logging@@ of the Informations tab; in the
-shell, protect the whole rule with single quotes because of the double quotes of the prefix). On
-`m1`, run `tcpdump -n -i nflog:{group}` and, from `m3`, `curl -m 3 http://m1/`: the dropped SYNs
-appear. Why are the packets of `m2` not there?
+`log prefix "input drop: " group {group}` (section @@ref:logging@@ of the Informations tab). In
+the shell, protect the whole rule with single quotes because of the double quotes of the prefix.
+
+On `m1`, run `tcpdump -n -i nflog:{group}` and, from `m3`, `curl -m 3 http://m1/`: the dropped
+SYNs appear. Why are the packets of `m2` not there?
 
 **(b)** Create a named chain **`{chain}`** (without a hook) containing a `log` rule followed by a
 `drop` rule (or `counter drop`).
 
 **(c)** Replace the `log` rule of the `input` chain with a jump to `{chain}` (`jump {chain}`), as
 the **last rule**: delete the old one with `nft -a list ruleset` and `nft delete rule inet
-filter input handle N`. Check that the packets of `m3` are still logged then dropped.
+filter input handle N`.
+
+Check that the packets of `m3` are still logged then dropped.
 
 **(d)** So that `m1` is not flooded by the logs, limit logging to **{rate} packets per minute**
-(`limit rate {rate}/minute` in front of `log`, in the rule of `{chain}`). From `m3`,
-`ping -c 20 -i 0.2 m1`: how many lines does `tcpdump` show? The counter of the `drop` rule, for
-its part, counts everything (`nft list ruleset`).
+(`limit rate {rate}/minute` in front of `log`, in the rule of `{chain}`).
+
+From `m3`, run `ping -c 20 -i 0.2 m1`: how many lines does `tcpdump` show? The counter of the
+`drop` rule, for its part, counts everything (`nft list ruleset`).
 """,
     """
 - où lit-on les paquets journalisés par `log … group 0` ? @@{where_logs:>avec tcpdump -n -i nflog:0 sur m1 (ou le démon ulogd) ; sans group, dans le journal du noyau d'une vraie machine (dmesg, journalctl -k)>>>nflog|dans /var/log/syslog de m3, la machine qui émet>>>syslog_m3|dans la sortie de nft list ruleset, sous la règle log>>>ruleset|nulle part : log ne fait rien sans verdict>>>nowhere}@@
@@ -6295,18 +6507,21 @@ rien **initier**.
 
 **(a)** Ajoutez à la table `inet filter` une chaîne de base **`output`** (type `filter`, hook
 `output`, priorité 0, politique **`accept`** pour l'instant) et, dedans, une règle qui **détruit**
-tout ce que `m1` envoie à `ext2` (critère `ip daddr`). Depuis `m1`, essayez `curl -m 5
-http://ext2/` et `ping -c 2 -W 1 ext2` ; avec `tcpdump -n -i eth0 host ext2`, voit-on partir un
-paquet ?
+tout ce que `m1` envoie à `ext2` (critère `ip daddr`).
+
+Depuis `m1`, essayez `curl -m 5 http://ext2/` et `ping -c 2 -W 1 ext2`. Avec
+`tcpdump -n -i eth0 host ext2`, voit-on partir un paquet ?
 
 **(b)** Remplacez `drop` par **`reject`** dans cette règle (`nft -a list ruleset` puis `nft replace
 rule …`, ou `nft flush chain inet filter output` puis ajoutez-la de nouveau), et refaites les deux
 essais.
 
 **(c)** Depuis `ext2`, essayez `curl -m 5 http://m1:{open}/` : le port {open}, ouvert à tous depuis
-la question 8, ne répond plus à `ext2`. Insérez **en tête** de la chaîne `output` la règle à états
-`ct state established,related accept`, et refaites l'essai : `ext2` est de nouveau servie, alors
-que `m1` ne peut toujours rien initier vers elle.
+la question 8, ne répond plus à `ext2`.
+
+Insérez **en tête** de la chaîne `output` la règle à états `ct state established,related accept`,
+et refaites l'essai : `ext2` est de nouveau servie, alors que `m1` ne peut toujours rien initier
+vers elle.
 
 **(d)** `m1` ne doit plus émettre que ce qui est prévu. Ajoutez à la fin de la chaîne `output` les
 règles qui acceptent :
@@ -6318,14 +6533,22 @@ règles qui acceptent :
   {{ {udp0}, {udp1} }}` : dans le shell, toute la règle entre apostrophes) ;
 
 puis une dernière règle **`reject`** sans critère, pour que les programmes de `m1` soient prévenus
-aussitôt de ce qui leur est interdit. **Ensuite seulement**, passez la politique de la chaîne à
-**`drop`** : on déclare la chaîne de nouveau, à l'identique, avec `policy drop`.
+aussitôt de ce qui leur est interdit.
 
-Vérifiez que **tout ce qui marchait marche encore** : depuis `m1`, `curl http://127.0.0.1:{open}/`,
-`ping -c 2 -W 1` vers `m2` et `ext1`, `curl -m 3 http://m2/`, `curl -m 3 http://ext1/`, `echo
-bonjour | nc -u -w 1 ext1 {udp0}`, `echo bonjour | nc -u -w 1 m3 {udp0}` ; depuis `m3` et `ext1`,
-`curl -m 5 http://m1:{open}/` ; depuis `m2`, `curl -m 5 http://m1/`, toujours refusé aussitôt. Et
-que le reste est refusé : depuis `m1`, `curl -m 5 http://m3:{open}/` et `curl -m 5 http://ext2/`.
+**Ensuite seulement**, passez la politique de la chaîne à **`drop`** : on déclare la chaîne de
+nouveau, à l'identique, avec `policy drop`.
+
+Vérifiez que **tout ce qui marchait marche encore** :
+
+- depuis `m1` : `curl http://127.0.0.1:{open}/`, `ping -c 2 -W 1` vers `m2` et `ext1`,
+  `curl -m 3 http://m2/`, `curl -m 3 http://ext1/`, `echo bonjour | nc -u -w 1 ext1 {udp0}`,
+  `echo bonjour | nc -u -w 1 m3 {udp0}` ;
+- depuis `m3` et `ext1` : `curl -m 5 http://m1:{open}/` ;
+- depuis `m2` : `curl -m 5 http://m1/`, toujours refusé aussitôt.
+
+Vérifiez aussi que le reste est refusé : depuis `m1`, `curl -m 5 http://m3:{open}/` et
+`curl -m 5 http://ext2/`.
+
 C'est le jeu de règles final qui est évalué : une chaîne `output` incomplète défait ce que
 vérifient les questions précédentes.
 """: """
@@ -6336,16 +6559,19 @@ Informations tab). `ext2` (`{forbidden}`) is a machine of the outside to which `
 
 **(a)** Add to the `inet filter` table a base chain **`output`** (type `filter`, hook `output`,
 priority 0, policy **`accept`** for now) and, in it, a rule that **drops** everything `m1` sends
-to `ext2` (selector `ip daddr`). From `m1`, try `curl -m 5 http://ext2/` and
-`ping -c 2 -W 1 ext2`; with `tcpdump -n -i eth0 host ext2`, do you see a packet leave?
+to `ext2` (selector `ip daddr`).
+
+From `m1`, try `curl -m 5 http://ext2/` and `ping -c 2 -W 1 ext2`. With
+`tcpdump -n -i eth0 host ext2`, do you see a packet leave?
 
 **(b)** Replace `drop` with **`reject`** in this rule (`nft -a list ruleset` then `nft replace
 rule …`, or `nft flush chain inet filter output` then add it again), and do both tries again.
 
 **(c)** From `ext2`, try `curl -m 5 http://m1:{open}/`: port {open}, open to everybody since
-question 8, no longer answers `ext2`. Insert **at the top** of the `output` chain the stateful rule
-`ct state established,related accept`, and try again: `ext2` is served again, whereas `m1` still
-cannot initiate anything to it.
+question 8, no longer answers `ext2`.
+
+Insert **at the top** of the `output` chain the stateful rule `ct state established,related accept`,
+and try again: `ext2` is served again, whereas `m1` still cannot initiate anything to it.
 
 **(d)** `m1` must now only send what is planned. Add at the end of the `output` chain the rules
 that accept:
@@ -6357,15 +6583,23 @@ that accept:
   {{ {udp0}, {udp1} }}`: in the shell, the whole rule between single quotes);
 
 then a last **`reject`** rule without a selector, so that the programs of `m1` are told at once
-what is forbidden to them. **Only then**, switch the policy of the chain to **`drop`**: the chain
-is declared again, identically, with `policy drop`.
+what is forbidden to them.
 
-Check that **everything that worked still works**: from `m1`, `curl http://127.0.0.1:{open}/`,
-`ping -c 2 -W 1` to `m2` and `ext1`, `curl -m 3 http://m2/`, `curl -m 3 http://ext1/`, `echo
-bonjour | nc -u -w 1 ext1 {udp0}`, `echo bonjour | nc -u -w 1 m3 {udp0}`; from `m3` and `ext1`,
-`curl -m 5 http://m1:{open}/`; from `m2`, `curl -m 5 http://m1/`, still refused at once. And that
-the rest is refused: from `m1`, `curl -m 5 http://m3:{open}/` and `curl -m 5 http://ext2/`. It is
-the final ruleset that is evaluated: an incomplete `output` chain undoes what the earlier
+**Only then**, switch the policy of the chain to **`drop`**: the chain is declared again,
+identically, with `policy drop`.
+
+Check that **everything that worked still works**:
+
+- from `m1`: `curl http://127.0.0.1:{open}/`, `ping -c 2 -W 1` to `m2` and `ext1`,
+  `curl -m 3 http://m2/`, `curl -m 3 http://ext1/`, `echo bonjour | nc -u -w 1 ext1 {udp0}`,
+  `echo bonjour | nc -u -w 1 m3 {udp0}`;
+- from `m3` and `ext1`: `curl -m 5 http://m1:{open}/`;
+- from `m2`: `curl -m 5 http://m1/`, still refused at once.
+
+Check also that the rest is refused: from `m1`, `curl -m 5 http://m3:{open}/` and
+`curl -m 5 http://ext2/`.
+
+It is the final ruleset that is evaluated: an incomplete `output` chain undoes what the earlier
 questions check.
 """,
     """
@@ -6504,12 +6738,16 @@ ajoutez-y l'adresse de `ext3` (`nft add element`).
 
 **(b)** Ajoutez à la chaîne `input` une règle qui **détruit** ce qui vient d'une adresse de
 l'ensemble (`ip saddr @{name} drop`). Où faut-il la placer pour que `ext3` n'atteigne plus le port
-{open} ? Vérifiez depuis `ext3` (`curl -m 5 http://m1:{open}/`), puis depuis `ext1` que le port
-répond toujours.
+{open} ?
+
+Vérifiez depuis `ext3` (`curl -m 5 http://m1:{open}/`), puis depuis `ext1` que le port répond
+toujours.
 
 **(c)** Sans toucher à la règle, ajoutez à l'ensemble le réseau `guest` **entier** (`{net}`) et
-vérifiez depuis `guest1`. Affichez l'ensemble (`nft list set inet filter {name}`) ; retirez puis
-remettez un élément (`nft delete element`, `nft add element`).
+vérifiez depuis `guest1`.
+
+Affichez ensuite l'ensemble (`nft list set inet filter {name}`), puis retirez et remettez un
+élément (`nft delete element`, `nft add element`).
 """: """
 `ext3` (`{host}`) and all the machines of the `guest` network (`{net}`, where `guest1` is) must no
 longer get anything from `m1`, not even its port {open}. Rather than one rule per address, we use
@@ -6522,10 +6760,13 @@ address of `ext3` to it (`nft add element`).
 
 **(b)** Add to the `input` chain a rule that **drops** what comes from an address of the set
 (`ip saddr @{name} drop`). Where must it be placed so that `ext3` no longer reaches port {open}?
+
 Check from `ext3` (`curl -m 5 http://m1:{open}/`), then from `ext1` that the port still answers.
 
 **(c)** Without touching the rule, add the **whole** `guest` network (`{net}`) to the set and check
-from `guest1`. Show the set (`nft list set inet filter {name}`); remove then put back an element
+from `guest1`.
+
+Then show the set (`nft list set inet filter {name}`), and remove then put back an element
 (`nft delete element`, `nft add element`).
 """,
     """
@@ -6588,29 +6829,40 @@ Un ensemble ne contient pas forcément des adresses. Toutes les machines servent
 test sur le port TCP **{set_port}**, que la chaîne `output` de `m1` refuse pour l'instant (depuis
 `m1` : `curl -m 5 http://m3:{set_port}/`).
 
-**(a)** Créez un ensemble **`{name}`** de ports (`type inet_service`) contenant le port {closed},
-puis **remplacez**, dans la chaîne `output`, la règle `tcp dport {closed} accept` par `tcp dport
-@{name} accept` : `nft -a list chain inet filter output` donne le handle de la règle, `nft replace
-rule inet filter output handle N …` la remplace sur place (section @@ref:nft-edit@@ des
-Informations). Rien ne doit avoir changé : `curl -m 3 http://m3/` répond, `curl -m 5
-http://m3:{set_port}/` et `curl -m 5 http://m3:{open}/` sont refusés.
+**(a)** Créez un ensemble **`{name}`** de ports (`type inet_service`) contenant le port {closed}.
+
+Puis **remplacez**, dans la chaîne `output`, la règle `tcp dport {closed} accept` par
+`tcp dport @{name} accept` (section @@ref:nft-edit@@ des Informations) :
+
+- `nft -a list chain inet filter output` donne le handle de la règle ;
+- `nft replace rule inet filter output handle N …` la remplace sur place.
+
+Rien ne doit avoir changé : `curl -m 3 http://m3/` répond, `curl -m 5 http://m3:{set_port}/` et
+`curl -m 5 http://m3:{open}/` sont refusés.
 
 **(b)** Autorisez maintenant le port {set_port} **sans toucher aux règles**, en ajoutant un élément
-à l'ensemble. Vérifiez : `curl -m 3 http://m3:{set_port}/` répond, `curl -m 5 http://m3:{open}/`
-est toujours refusé.
+à l'ensemble.
+
+Vérifiez : `curl -m 3 http://m3:{set_port}/` répond, `curl -m 5 http://m3:{open}/` est toujours
+refusé.
 """: """
 A set does not necessarily contain addresses. All the machines also serve their test page on TCP
 port **{set_port}**, which the `output` chain of `m1` refuses for now (from `m1`:
 `curl -m 5 http://m3:{set_port}/`).
 
-**(a)** Create a set **`{name}`** of ports (`type inet_service`) containing port {closed}, then
-**replace**, in the `output` chain, the rule `tcp dport {closed} accept` with `tcp dport
-@{name} accept`: `nft -a list chain inet filter output` gives the handle of the rule, `nft replace
-rule inet filter output handle N …` replaces it in place (section @@ref:nft-edit@@ of the
-Informations tab). Nothing must have changed: `curl -m 3 http://m3/` answers, `curl -m 5
-http://m3:{set_port}/` and `curl -m 5 http://m3:{open}/` are refused.
+**(a)** Create a set **`{name}`** of ports (`type inet_service`) containing port {closed}.
+
+Then **replace**, in the `output` chain, the rule `tcp dport {closed} accept` with
+`tcp dport @{name} accept` (section @@ref:nft-edit@@ of the Informations tab):
+
+- `nft -a list chain inet filter output` gives the handle of the rule;
+- `nft replace rule inet filter output handle N …` replaces it in place.
+
+Nothing must have changed: `curl -m 3 http://m3/` answers, `curl -m 5 http://m3:{set_port}/` and
+`curl -m 5 http://m3:{open}/` are refused.
 
 **(b)** Now allow port {set_port} **without touching the rules**, by adding an element to the set.
+
 Check: `curl -m 3 http://m3:{set_port}/` answers, `curl -m 5 http://m3:{open}/` is still refused.
 """,
     """
@@ -6667,11 +6919,18 @@ section @@ref:named-sets@@ des Informations).
 **(a)** Créez l'ensemble **`{name}`** (`type ipv4_addr . inet_service`) et ajoutez-y les deux
 couples : `{first_address} . {first_port}` et `{second_address} . {second_port}`.
 
-**(b)** Ajoutez à la chaîne `input` la règle `ip saddr . tcp dport @{name} accept`. Attention à sa
-place : ajoutée en fin de chaîne, elle viendrait après `jump logdrop` et ne verrait jamais un
-paquet. Vérifiez : depuis `{first}`, `curl -m 3 http://m1/` répond et `curl -m 5
-http://m1:{second_port}/` échoue ; depuis `{second}`, `curl -m 3 http://m1:{second_port}/` répond
-et `curl -m 5 http://m1/` échoue toujours ; depuis `ext1`, les deux échouent.
+**(b)** Ajoutez à la chaîne `input` la règle `ip saddr . tcp dport @{name} accept`.
+
+Attention à sa place : ajoutée en fin de chaîne, elle viendrait après `jump logdrop` et ne verrait
+jamais un paquet.
+
+Vérifiez :
+
+- depuis `{first}` : `curl -m 3 http://m1/` répond et `curl -m 5 http://m1:{second_port}/` échoue ;
+- depuis `{second}` : `curl -m 3 http://m1:{second_port}/` répond et `curl -m 5 http://m1/`
+  échoue toujours.
+
+Depuis `ext1`, les deux échouent.
 """: """
 Port {first_port} of `m1` is open to nobody, nor is its port {second_port}. We want to open port
 {first_port} to `{first}` (`{first_address}`) and port {second_port} to `{second}`
@@ -6682,11 +6941,18 @@ Informations tab).
 **(a)** Create the set **`{name}`** (`type ipv4_addr . inet_service`) and add the two pairs to it:
 `{first_address} . {first_port}` and `{second_address} . {second_port}`.
 
-**(b)** Add to the `input` chain the rule `ip saddr . tcp dport @{name} accept`. Mind its place:
-added at the end of the chain, it would come after `jump logdrop` and would never see a packet.
-Check: from `{first}`, `curl -m 3 http://m1/` answers and `curl -m 5
-http://m1:{second_port}/` fails; from `{second}`, `curl -m 3 http://m1:{second_port}/` answers and
-`curl -m 5 http://m1/` still fails; from `ext1`, both fail.
+**(b)** Add to the `input` chain the rule `ip saddr . tcp dport @{name} accept`.
+
+Mind its place: added at the end of the chain, it would come after `jump logdrop` and would never
+see a packet.
+
+Check:
+
+- from `{first}`: `curl -m 3 http://m1/` answers and `curl -m 5 http://m1:{second_port}/` fails;
+- from `{second}`: `curl -m 3 http://m1:{second_port}/` answers and `curl -m 5 http://m1/` still
+  fails.
+
+From `ext1`, both fail.
 """,
     """
 - depuis `ext2`, `curl -m 5 http://m1:8888/` : @@{pair_missing:>attend puis abandonne : le couple (ext2, 8888) n'est pas dans l'ensemble, seul (ext2, 80) y est ; le paquet finit dans logdrop>>>timeout|la page s'affiche : l'adresse de ext2 est dans l'ensemble>>>works|échoue immédiatement : la règle reject de la question 6 s'applique>>>refused}@@
@@ -6745,14 +7011,22 @@ alimentent l'ensemble (section @@ref:dynamic-sets@@ des Informations).
 **(a)** Créez l'ensemble **`{name}`** : `type ipv4_addr`, drapeaux `dynamic,timeout`, délai
 `timeout {seconds}s`.
 
-**(b)** Insérez en tête de la chaîne `input` la règle qui, pour un paquet TCP destiné au port
-{trap}, **ajoute son adresse source à l'ensemble** puis le détruit (`tcp dport {trap} add @{name}
-{{ ip saddr }} drop` : dans le shell, toute la règle entre apostrophes) ; puis, en tête elle aussi,
-la règle qui détruit tout ce qui vient d'une adresse de l'ensemble (`ip saddr @{name} drop`).
+**(b)** Insérez en tête de la chaîne `input` :
 
-**(c)** Depuis `m3` : `curl -m 3 http://m1:{open}/` (répond), `nc -v -w 2 m1 {trap}`, puis de
-nouveau `curl -m 5 http://m1:{open}/`. Sur `m1`, `nft list set inet filter {name}` montre l'adresse
-de `m3` et le délai qui lui reste (`expires`). Attendez une minute et recommencez.
+- la règle qui, pour un paquet TCP destiné au port {trap}, **ajoute son adresse source à
+  l'ensemble** puis le détruit (`tcp dport {trap} add @{name} {{ ip saddr }} drop` : dans le
+  shell, toute la règle entre apostrophes) ;
+- puis, en tête elle aussi, la règle qui détruit tout ce qui vient d'une adresse de l'ensemble
+  (`ip saddr @{name} drop`).
+
+**(c)** Testez depuis `m3` :
+
+1. `curl -m 3 http://m1:{open}/` (répond) ;
+2. `nc -v -w 2 m1 {trap}` ;
+3. de nouveau `curl -m 5 http://m1:{open}/`.
+
+Sur `m1`, `nft list set inet filter {name}` montre l'adresse de `m3` et le délai qui lui reste
+(`expires`). Attendez une minute et recommencez.
 """: """
 Nobody has any reason to connect to TCP port {trap} (telnet) of `m1`: whoever tries is exploring
 the machine. We want to **ban them for {seconds} seconds**: during that time, everything coming
@@ -6762,14 +7036,22 @@ from their address is dropped, even to port {open}. It is the rules themselves t
 **(a)** Create the set **`{name}`**: `type ipv4_addr`, flags `dynamic,timeout`, timeout
 `timeout {seconds}s`.
 
-**(b)** Insert at the top of the `input` chain the rule that, for a TCP packet addressed to port
-{trap}, **adds its source address to the set** then drops it (`tcp dport {trap} add @{name}
-{{ ip saddr }} drop`: in the shell, the whole rule between single quotes); then, also at the top,
-the rule that drops everything coming from an address of the set (`ip saddr @{name} drop`).
+**(b)** Insert at the top of the `input` chain:
 
-**(c)** From `m3`: `curl -m 3 http://m1:{open}/` (answers), `nc -v -w 2 m1 {trap}`, then
-`curl -m 5 http://m1:{open}/` again. On `m1`, `nft list set inet filter {name}` shows the address
-of `m3` and the time it has left (`expires`). Wait a minute and try again.
+- the rule that, for a TCP packet addressed to port {trap}, **adds its source address to the set**
+  then drops it (`tcp dport {trap} add @{name} {{ ip saddr }} drop`: in the shell, the whole rule
+  between single quotes);
+- then, also at the top, the rule that drops everything coming from an address of the set
+  (`ip saddr @{name} drop`).
+
+**(c)** Test from `m3`:
+
+1. `curl -m 3 http://m1:{open}/` (answers);
+2. `nc -v -w 2 m1 {trap}`;
+3. `curl -m 5 http://m1:{open}/` again.
+
+On `m1`, `nft list set inet filter {name}` shows the address of `m3` and the time it has left
+(`expires`). Wait a minute and try again.
 """,
     """
 - après `nc -v -w 2 m1 23` depuis `m3`, `curl -m 5 http://m1:8080/` depuis `m3` : @@{ban_effect:>échoue pendant 60 secondes, puis répond de nouveau : l'adresse de m3 est dans l'ensemble, d'où elle disparaît toute seule à la fin du délai>>>banned_then_back|répond : seul le port 23 est concerné>>>only_trap|ne répond plus jamais : il faut retirer l'adresse à la main>>>forever}@@

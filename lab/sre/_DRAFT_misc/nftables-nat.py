@@ -1308,14 +1308,21 @@ vous configurez sur un routeur ne change rien aux autres parties.
 """)
             + sites
             + tr("""
-**Déjà en place** (ne pas modifier) : les adresses ; le routage sur les six routeurs
-(`net.ipv4.ip_forward=1`) ; sur chaque machine d'un site, une route par défaut par le routeur du
-site. **Comme sur le véritable Internet, `ext1` et `ext2` n'ont aucune route vers les réseaux
-privés** : ils ne connaissent que `wan`. Le jeu de règles nftables de `r1`, `r3` et `r4` est vide.
-Celui de `r2`, `r5` et `r6` contient déjà quelques règles, présentées au début de leur partie et
-écrites dans leur fichier `{conf_file}` : si vous les perdez, `nft -f {conf_file}` les recharge
-(et efface celles que vous n'y avez pas écrites). `r2` porte deux adresses publiques sur `eth1`. Dans vos commandes,
-désignez les machines par leurs adresses (tableau ci-dessus).
+**Déjà en place** (ne pas modifier) :
+
+- les adresses ;
+- le routage sur les six routeurs (`net.ipv4.ip_forward=1`) ;
+- sur chaque machine d'un site, une route par défaut par le routeur du site.
+
+**Comme sur le véritable Internet, `ext1` et `ext2` n'ont aucune route vers les réseaux
+privés** : ils ne connaissent que `wan`.
+
+Le jeu de règles nftables de `r1`, `r3` et `r4` est vide. Celui de `r2`, `r5` et `r6` contient
+déjà quelques règles, présentées au début de leur partie et écrites dans leur fichier
+`{conf_file}` : si vous les perdez, `nft -f {conf_file}` les recharge (et efface celles que vous
+n'y avez pas écrites). `r2` porte deux adresses publiques sur `eth1`.
+
+Dans vos commandes, désignez les machines par leurs adresses (tableau ci-dessus).
 
 **Les serveurs de test** répondent par leur nom et par les adresses des deux bouts de la
 connexion, telles qu'ils les voient : `SERVER=`, `SERVER_IP=`, `SERVER_PORT=`, `CLIENT_IP=`,
@@ -1330,13 +1337,19 @@ connexion, telles qu'ils les voient : `SERVER=`, `SERVER_IP=`, `SERVER_PORT=`, `
 | `srv6` | {intranet} | `intranet` : un service interne, qui n'est pas publié |
 
 **Pour tester.** `curl -s -m 5 http://ADRESSE:PORT/ ; echo "code $?"` affiche la réponse du
-serveur puis le code de retour de `curl` : **0** avec une réponse, **7** pour un échec immédiat
-(connexion refusée), **28** quand le délai de 5 secondes est dépassé (aucune réponse). Chaque
-`curl` ouvre une nouvelle connexion : c'est ce qu'il faut pour essayer une règle (section
-@@ref:ct-consequences@@). `tcpdump -n -i eth0 tcp` (ou `-i eth1`) montre ce qui circule d'un côté
-d'un routeur (section @@ref:capture@@) ; les réseaux de la maquette sont des concentrateurs
-(*hubs*) : une machine y voit aussi les paquets destinés à ses voisines. La commande `conntrack`
-n'est pas installée sur les machines du TP.
+serveur puis le code de retour de `curl` :
+
+- **0** avec une réponse ;
+- **7** pour un échec immédiat (connexion refusée) ;
+- **28** quand le délai de 5 secondes est dépassé (aucune réponse).
+
+Chaque `curl` ouvre une nouvelle connexion : c'est ce qu'il faut pour essayer une règle (section
+@@ref:ct-consequences@@).
+
+`tcpdump -n -i eth0 tcp` (ou `-i eth1`) montre ce qui circule d'un côté d'un routeur (section
+@@ref:capture@@) ; les réseaux de la maquette sont des concentrateurs (*hubs*) : une machine y
+voit aussi les paquets destinés à ses voisines. La commande `conntrack` n'est pas installée sur
+les machines du TP.
 
 Règles valables pour tout le TP :
 
@@ -1356,14 +1369,21 @@ Règles valables pour tout le TP :
             + tr("""
 **Méthode conseillée : les règles de chaque routeur dans son fichier.** Plutôt que de taper les
 règles une à une, écrivez celles de `rN` dans **son** fichier `/etc/nftables.conf` et rechargez-le
-d'un bloc (section @@ref:nft-cli@@ des Informations) : plus de guillemets pour le shell, ni de
-handle à chercher pour placer une règle (on l'écrit à sa place, avant ou après celles qui sont
-données), et des commentaires (`#`) pour s'y retrouver. Sur `r2`, `r5` et `r6`, ce fichier contient
-déjà les règles données : complétez-le. Sur `r1`, `r3` et `r4`, il contient le squelette mis par le
-paquet Debian, une table `inet filter` aux chaînes vides, qui ne filtre rien : remplacez-le par un
-fichier de la même forme que celui de `r2` (`flush ruleset` en tête, puis vos tables,
-`table ip nat { … }`). Après chaque modification (`nano /etc/nftables.conf`, ou `vim`), sur le
-routeur concerné :
+d'un bloc (section @@ref:nft-cli@@ des Informations). Vous y gagnez :
+
+- plus de guillemets pour le shell ;
+- plus de handle à chercher pour placer une règle : on l'écrit à sa place, avant ou après celles
+  qui sont données ;
+- des commentaires (`#`) pour s'y retrouver.
+
+Selon le routeur :
+
+- sur `r2`, `r5` et `r6`, ce fichier contient déjà les règles données : complétez-le ;
+- sur `r1`, `r3` et `r4`, il contient le squelette mis par le paquet Debian, une table
+  `inet filter` aux chaînes vides, qui ne filtre rien : remplacez-le par un fichier de la même
+  forme que celui de `r2` (`flush ruleset` en tête, puis vos tables, `table ip nat { … }`).
+
+Après chaque modification (`nano /etc/nftables.conf`, ou `vim`), sur le routeur concerné :
 
 ```
 nft -c -f /etc/nftables.conf      # vérifie sans rien changer ; aucun message : correct
@@ -1442,10 +1462,13 @@ Barème de la partie : `masquerade` 6, `masquerade_scope` 3, formulaires `q_with
 **(b)** Sur `pc1`, interrogez le serveur d'Internet :
 `curl -s -m 5 http://{ext1}:{svc}/ ; echo "code $?"`.
 
-**(c)** Lisez la capture. Les paquets de `pc1` arrivent-ils à `ext1` ? Sous quelle adresse
-source ? `ext1` leur répond-il ? Affichez sa table de routage (`ip route`) : connaît-il un chemin
-vers `{lan}` ? C'est la situation de toute machine d'Internet devant une adresse privée (section
-@@ref:why@@).
+**(c)** Lisez la capture et répondez :
+
+- les paquets de `pc1` arrivent-ils à `ext1` ? Sous quelle adresse source ?
+- `ext1` leur répond-il ?
+- affichez sa table de routage (`ip route`) : connaît-il un chemin vers `{lan}` ?
+
+C'est la situation de toute machine d'Internet devant une adresse privée (section @@ref:why@@).
 """).format(svc=SVC_PORT, ext1=ext1, lan=lan[1])
             + tr("""
 - Adresse source des paquets que reçoit `ext1` : @@{src_seen:[0-9.]+}@@
@@ -1492,9 +1515,12 @@ au hook `postrouting` (section @@ref:nat-table@@) ;
 précédente. `ext1` répond maintenant (`code 0`).
 
 Ce qui **entre** dans `lan1` ne doit pas être traduit : l'évaluation vérifie aussi qu'une machine
-d'Internet qui atteint `pc1` est vue par `pc1` sous sa propre adresse. Pour l'essayer vous-même :
-sur `ext2`, `ip route add {lan} via {wan}` (un voisin de `r1` qui s'ajoute une route vers le
-réseau privé), puis `curl -s -m 5 http://{pc1}/` : `CLIENT_IP` doit être `{ext2}`, pas `{gw}`.
+d'Internet qui atteint `pc1` est vue par `pc1` sous sa propre adresse.
+
+Pour l'essayer vous-même, sur `ext2` :
+
+- `ip route add {lan} via {wan}` (un voisin de `r1` qui s'ajoute une route vers le réseau privé) ;
+- puis `curl -s -m 5 http://{pc1}/` : `CLIENT_IP` doit être `{ext2}`, pas `{gw}`.
 """).format(lan=lan[1], wan=wan[1], pc1=host["pc1"], ext2=ext2, gw=gw[1])
             + instructor(tr("""
 **Solution.** Sur `r1` :
@@ -1543,9 +1569,10 @@ sans aucun critère, qui traduit aussi ce qui entre (`pc1` voit alors `ext2` sou
 `ext1`.
 
 **(b)** Sur `r1`, capturez des deux côtés du routeur, dans deux terminaux :
-`tcpdump -n -i eth0 tcp port {svc}` et `tcpdump -n -i eth1 tcp port {svc}`. Refaites la requête
-et comparez, dans les deux captures, le premier paquet de la connexion (`Flags [S]`) : c'est le
-même paquet, avant et après sa traduction (section @@ref:capture@@).
+`tcpdump -n -i eth0 tcp port {svc}` et `tcpdump -n -i eth1 tcp port {svc}`.
+
+Refaites la requête et comparez, dans les deux captures, le premier paquet de la connexion
+(`Flags [S]`) : c'est le même paquet, avant et après sa traduction (section @@ref:capture@@).
 
 **(c)** Les réponses de `ext1` arrivent à l'adresse de `r1` et parviennent pourtant à `pc1`.
 Quelle règle avez-vous écrite pour elles (section @@ref:first-packet@@) ?
@@ -1620,18 +1647,24 @@ Barème de la partie : `static_in` 5, `static_out` 5, `static_scope` 2, formulai
             title=tr("Ce qui entre : dnat"),
             hash="42fbd7f3106002eb",
             description=tr("""
-**(a)** L'état de départ : sur `r2`, `ip -4 addr show dev eth1` (les deux adresses) et `nft list
-ruleset`. Depuis `ext2`, `curl -s -m 5 http://{public2}/ ; echo "code $?"` : échec immédiat, rien
-n'écoute sur le port 80 de `r2`. `ping -c 1 {public2}` aboutit, lui : c'est `r2` qui répond
-(`ttl=64`), l'adresse est la sienne.
+**(a)** L'état de départ, sur `r2` : `ip -4 addr show dev eth1` (les deux adresses) et
+`nft list ruleset`.
+
+Puis, depuis `ext2` :
+
+- `curl -s -m 5 http://{public2}/ ; echo "code $?"` : échec immédiat, rien n'écoute sur le port 80
+  de `r2` ;
+- `ping -c 1 {public2}` aboutit, lui : c'est `r2` qui répond (`ttl=64`), l'adresse est la sienne.
 
 **(b)** Dans la table `ip nat` de `r2`, créez une chaîne de base de type `nat` accrochée au hook
 `prerouting`, et la règle qui envoie à `srv2` (`{srv2}`) **tout ce qui est destiné à
 `{public2}`** : critère `ip daddr`, action `dnat to` sans port ni protocole (section
 @@ref:dnat-to@@).
 
-**(c)** Vérifiez depuis `ext2` : le même `curl` renvoie `SERVER=srv2`. Le `ping` affiche
-maintenant `ttl=63` : c'est `srv2` qui répond, un routeur plus loin.
+**(c)** Vérifiez depuis `ext2` :
+
+- le même `curl` renvoie `SERVER=srv2` ;
+- le `ping` affiche maintenant `ttl=63` : c'est `srv2` qui répond, un routeur plus loin.
 """).format(public2=public2, srv2=host["srv2"])
             + instructor(tr("""
 **Solution.** Sur `r2` : `{chain}` puis `{rule}`, soit dans la table `{table}` :
@@ -1669,9 +1702,11 @@ ce qui vise `{wan}`) ; la règle écrite dans la chaîne `postrouting`.
 
 **(b)** Dans la chaîne `postrouting` **existante**, ajoutez la règle qui fait sortir `srv2` sous
 son adresse publique : `snat to {public2}` pour ce qui vient de `{srv2}` et sort par `eth1`
-(section @@ref:snat-to@@). Dans une chaîne `nat`, **la première règle qui convient décide**
-(section @@ref:nat-rules@@) : la vôtre doit être évaluée **avant** la règle `masquerade`. `nft add
-rule` l'ajouterait après ; utilisez `nft insert rule`, qui place la règle en tête de la chaîne.
+(section @@ref:snat-to@@).
+
+Dans une chaîne `nat`, **la première règle qui convient décide** (section @@ref:nat-rules@@) : la
+vôtre doit être évaluée **avant** la règle `masquerade`. `nft add rule` l'ajouterait après ;
+utilisez `nft insert rule`, qui place la règle en tête de la chaîne.
 
 **(c)** Vérifiez l'ordre (`nft list ruleset`), puis refaites la requête depuis `srv2` et depuis
 `pc2`.
@@ -1769,9 +1804,11 @@ n'écoute sur le port {fwd} de `r3`.
 `prerouting` (priorité `dstnat`) et la règle de redirection de port : ce qui **arrive par `eth1`**
 sur le port TCP {fwd} est envoyé au **port 80 de `web3`** (`{web3}`) (section @@ref:dnat-to@@).
 
-**(c)** Refaites la requête depuis `ext2` et lisez la réponse. Sur `web3`, `tcpdump -n -i eth0 tcp
-port 80` montre la connexion telle qu'elle lui arrive. Par où la réponse de `web3` repart-elle, et
-sous quelle adresse source `ext2` la reçoit-il (section @@ref:return-path@@) ?
+**(c)** Refaites la requête depuis `ext2` et lisez la réponse. Sur `web3`,
+`tcpdump -n -i eth0 tcp port 80` montre la connexion telle qu'elle lui arrive.
+
+Par où la réponse de `web3` repart-elle, et sous quelle adresse source `ext2` la reçoit-il
+(section @@ref:return-path@@) ?
 """).format(wan=wan[3], fwd=FWD_PORT, web3=host["web3"])
             + tr("""
 - `SERVER_IP=` dans la réponse reçue par `ext2` : @@{server_ip:[0-9.]+}@@
@@ -1824,8 +1861,10 @@ la règle de la question précédente est en place : ce que `r3` émet lui-même
 
 **(b)** Ajoutez à la table `ip nat` une chaîne de base de type `nat` accrochée au hook
 **`output`**, de priorité `-100`, et dans cette chaîne la règle qui redirige vers le port 80 de
-`web3` ce qui est destiné au port TCP {fwd} de `{wan}`. Le critère est ici l'adresse visée (`ip
-daddr`) : un paquet émis par la machine n'a pas d'interface d'entrée.
+`web3` ce qui est destiné au port TCP {fwd} de `{wan}`.
+
+Le critère est ici l'adresse visée (`ip daddr`) : un paquet émis par la machine n'a pas
+d'interface d'entrée.
 
 **(c)** Refaites le `curl` sur `r3` : `SERVER=web3`. Sous quelle adresse `web3` voit-il `r3` ?
 """).format(wan=wan[3], fwd=FWD_PORT)
@@ -1870,16 +1909,21 @@ chaîne `prerouting`, désignez **l'adresse visée** (`ip daddr {wan}`) au lieu 
 remplaçant la règle de la question 3.1 ou en en ajoutant une seconde.
 
 **(c)** Sur `pc3`, lancez `tcpdump -n -i eth0 tcp` dans un second terminal et refaites la requête :
-cette fois le délai est dépassé (`code 28`). Dans la capture, `pc3` s'adresse à `{wan}.{fwd}` ; de
-quelle adresse vient la réponse qu'il reçoit (`Flags [S.]`), et qu'en fait-il (`Flags [R]`) ? (Le
-réseau étant un concentrateur, la capture montre aussi la copie du paquet que `r3` fait suivre à
-`web3`.)
+cette fois le délai est dépassé (`code 28`). Le réseau étant un concentrateur, la capture montre
+aussi la copie du paquet que `r3` fait suivre à `web3`.
+
+Dans la capture, `pc3` s'adresse à `{wan}.{fwd}` :
+
+- de quelle adresse vient la réponse qu'il reçoit (`Flags [S.]`) ?
+- qu'en fait-il (`Flags [R]`) ?
 
 **(d)** Obligez `web3` à répondre à `r3` : dans une chaîne de base de type `nat` accrochée au hook
 `postrouting`, ajoutez une règle `masquerade` pour les connexions qui **viennent de `lan3`**
-(`{lan}`) et **vont au port 80 de `web3`** (`{web3}`). Refaites la requête depuis `pc3` :
-`SERVER=web3` ; lisez `CLIENT_IP`. Vérifiez enfin, depuis `ext2`, que `web3` voit toujours un
-client d'Internet sous sa vraie adresse.
+(`{lan}`) et **vont au port 80 de `web3`** (`{web3}`).
+
+Refaites la requête depuis `pc3` : `SERVER=web3` ; lisez `CLIENT_IP`.
+
+Vérifiez enfin, depuis `ext2`, que `web3` voit toujours un client d'Internet sous sa vraie adresse.
 """).format(wan=wan[3], fwd=FWD_PORT, lan=lan[3], web3=host["web3"])
             + tr("""
 - À l'étape (c), adresse source de la réponse `Flags [S.]` que reçoit `pc3` : @@{reply_src:[0-9.]+}@@
@@ -1967,20 +2011,24 @@ Barème de la partie : `load_balancing` 9, formulaires `q_balancing_typed` 1 et 
             description=tr("""
 **(a)** Sur `r4`, créez une table `ip nat`, une chaîne de base `prerouting` de type `nat`, et une
 règle `dnat to numgen inc mod 2 map {{ … }}` pour ce qui arrive par `eth1` sur le port TCP {vip} :
-un **tourniquet strict** (`inc`) entre `{web4a}` et `{web4b}` (section @@ref:numgen@@). Entourez
-d'apostrophes ce qui suit `nft` : le shell interpréterait les accolades.
+un **tourniquet strict** (`inc`) entre `{web4a}` et `{web4b}` (section @@ref:numgen@@).
+
+Entourez d'apostrophes ce qui suit `nft` : le shell interpréterait les accolades.
 
 **(b)** Depuis `ext2`, envoyez huit requêtes :
-`for i in 1 2 3 4 5 6 7 8; do curl -s -m 5 http://{wan}/ | grep SERVER=; done`. `web4a` et `web4b`
-doivent alterner.
+`for i in 1 2 3 4 5 6 7 8; do curl -s -m 5 http://{wan}/ | grep SERVER=; done`.
 
-**(c)** Lisez `CLIENT_IP=` dans une réponse complète de `web4b`. Tous les paquets d'une même
-requête vont-ils au même serveur (section @@ref:lb-limits@@) ?
+`web4a` et `web4b` doivent alterner.
+
+**(c)** Lisez `CLIENT_IP=` dans une réponse complète de `web4b`.
+
+Tous les paquets d'une même requête vont-ils au même serveur (section @@ref:lb-limits@@) ?
 
 **(d)** Facultatif : remplacez `numgen inc mod 2` par `jhash ip saddr mod 2` et refaites l'étape
-(b) depuis `ext2`, puis depuis `ext1` : que constatez-vous (section @@ref:jhash@@) ? **Remettez
-ensuite le tourniquet** : l'évaluation envoie huit requêtes d'un même client et attend des
-réponses des deux serveurs.
+(b) depuis `ext2`, puis depuis `ext1` : que constatez-vous (section @@ref:jhash@@) ?
+
+**Remettez ensuite le tourniquet** : l'évaluation envoie huit requêtes d'un même client et attend
+des réponses des deux serveurs.
 """).format(vip=VIP_PORT, web4a=host["web4a"], web4b=host["web4b"], wan=wan[4])
             + tr("""
 - La répartition se fait : @@{unit:>paquet par paquet>>>packet|connexion par connexion>>>connection|octet par octet>>>byte}@@
@@ -2079,9 +2127,10 @@ port 80 qui **arrivent par `eth0`**, quelle que soit leur destination (section
 @@ref:redirect-to@@).
 
 **(c)** Refaites la requête depuis `pc5` et lisez `SERVER=`, `SERVER_IP=` et `SERVER_PORT=` :
-`pc5` croit toujours parler à `{ext1}` (section @@ref:transparent-proxy@@). Depuis `ext2`,
-`curl -s -m 5 http://{wan}/ ; echo "code $?"` doit échouer (`code 7`) : le proxy n'est pas offert
-à Internet.
+`pc5` croit toujours parler à `{ext1}` (section @@ref:transparent-proxy@@).
+
+Depuis `ext2`, `curl -s -m 5 http://{wan}/ ; echo "code $?"` doit échouer (`code 7`) : le proxy
+n'est pas offert à Internet.
 """).format(ext1=ext1, proxy=PROXY_PORT, wan=wan[5])
             + tr("""
 - À l'étape (a), `CLIENT_IP=` dans la réponse de `ext1` : @@{client_before:[0-9.]+}@@
@@ -2138,9 +2187,10 @@ alors `SERVER=proxy` en visant `{wan}`) ; `oifname` n'a pas de sens en `prerouti
 
 **(b)** Le poste `admin` ne doit pas passer par le proxy. Dans une chaîne `nat`, une règle
 `accept` dispense de traduction les connexions qu'elle désigne (section @@ref:nat-rules@@), à
-condition d'être évaluée avant la règle qui traduit. Ajoutez une règle `accept` pour le HTTP qui
-arrive par `eth0` avec l'adresse source `{admin}`, à la bonne place : `nft add rule` ajoute en fin
-de chaîne, `nft insert rule` en tête.
+condition d'être évaluée avant la règle qui traduit.
+
+Ajoutez une règle `accept` pour le HTTP qui arrive par `eth0` avec l'adresse source `{admin}`, à la
+bonne place : `nft add rule` ajoute en fin de chaîne, `nft insert rule` en tête.
 
 **(c)** Vérifiez l'ordre des règles (`nft -a list table ip nat`), puis refaites la requête depuis
 `admin` et depuis `pc5`.
@@ -2226,14 +2276,17 @@ formulaires `q_intrusion_typed` 1, `q_intrusion` 1 et `q_forward` 2.
             title=tr("Entrer malgré le NAT"),
             hash="d1bcefc3caf82168",
             description=tr("""
-**(a)** Ce qui fonctionne déjà : depuis `ext2`, `curl -s -m 5 http://{wan}:{fwd}/` (le service
-publié répond) ; depuis `srv6`, `curl -s -m 5 http://{ext1}:{svc}/` (`srv6` sort sous l'adresse de
-`r6`).
+**(a)** Ce qui fonctionne déjà :
+
+- depuis `ext2`, `curl -s -m 5 http://{wan}:{fwd}/` : le service publié répond ;
+- depuis `srv6`, `curl -s -m 5 http://{ext1}:{svc}/` : `srv6` sort sous l'adresse de `r6`.
 
 **(b)** Jouez le voisin indélicat, celui qui partage avec `r6` le réseau du fournisseur d'accès.
-Sur `ext2`, ajoutez une route vers le réseau privé à travers `r6` : `ip route add {lan} via
-{wan}`. Puis visez directement l'adresse privée : `curl -s -m 5 http://{srv6}:{intranet}/` et
-`ping -c 1 {srv6}`.
+Sur `ext2` :
+
+- ajoutez une route vers le réseau privé à travers `r6` : `ip route add {lan} via {wan}` ;
+- puis visez directement l'adresse privée : `curl -s -m 5 http://{srv6}:{intranet}/` et
+  `ping -c 1 {srv6}`.
 
 **(c)** Qui a répondu ? `r6` est un routeur : il fait suivre ce paquet comme un autre, et aucune
 règle de traduction ne s'y oppose (section @@ref:not-a-firewall@@).
@@ -2286,10 +2339,15 @@ Sur `r6`, **sans toucher à la table `ip nat`**, créez une table `ip filter` et
 ce qui revient au même ici, celles qui vont à l'adresse et au port que la chaîne `forward` **voit**
 pour ce service (section @@ref:what-forward-sees@@).
 
-Vérifiez avec de **nouvelles** connexions (une connexion ou un `ping` commencés avant le filtre
-restent acceptés, comme « établis ») : depuis `ext2`, `curl -s -m 5 http://{srv6}:{intranet}/` et
-`ping -c 1 -W 2 {srv6}` n'aboutissent plus ; `curl -s -m 5 http://{wan}:{fwd}/` répond toujours ;
-depuis `srv6`, `curl -s -m 5 http://{ext1}:{svc}/` aussi.
+Vérifiez :
+
+- depuis `ext2`, `curl -s -m 5 http://{srv6}:{intranet}/` et `ping -c 1 -W 2 {srv6}`
+  n'aboutissent plus ;
+- depuis `ext2`, `curl -s -m 5 http://{wan}:{fwd}/` répond toujours ;
+- depuis `srv6`, `curl -s -m 5 http://{ext1}:{svc}/` aussi.
+
+Faites ces essais avec de **nouvelles** connexions : une connexion ou un `ping` commencés avant le
+filtre restent acceptés, comme « établis ».
 """).format(srv6=host["srv6"], intranet=INTRANET_PORT, wan=wan[6], fwd=FWD_PORT, ext1=ext1, svc=SVC_PORT)
             + tr("""
 - Pour une connexion de `ext2` au port publié de `r6`, adresse de destination que voit la chaîne `forward` : @@{forward_daddr:[0-9.]+}@@
@@ -3982,14 +4040,21 @@ the six parts are **independent**. Do them in any order you like; what you confi
 router changes nothing in the other parts.
 """,
     """
-**Déjà en place** (ne pas modifier) : les adresses ; le routage sur les six routeurs
-(`net.ipv4.ip_forward=1`) ; sur chaque machine d'un site, une route par défaut par le routeur du
-site. **Comme sur le véritable Internet, `ext1` et `ext2` n'ont aucune route vers les réseaux
-privés** : ils ne connaissent que `wan`. Le jeu de règles nftables de `r1`, `r3` et `r4` est vide.
-Celui de `r2`, `r5` et `r6` contient déjà quelques règles, présentées au début de leur partie et
-écrites dans leur fichier `{conf_file}` : si vous les perdez, `nft -f {conf_file}` les recharge
-(et efface celles que vous n'y avez pas écrites). `r2` porte deux adresses publiques sur `eth1`. Dans vos commandes,
-désignez les machines par leurs adresses (tableau ci-dessus).
+**Déjà en place** (ne pas modifier) :
+
+- les adresses ;
+- le routage sur les six routeurs (`net.ipv4.ip_forward=1`) ;
+- sur chaque machine d'un site, une route par défaut par le routeur du site.
+
+**Comme sur le véritable Internet, `ext1` et `ext2` n'ont aucune route vers les réseaux
+privés** : ils ne connaissent que `wan`.
+
+Le jeu de règles nftables de `r1`, `r3` et `r4` est vide. Celui de `r2`, `r5` et `r6` contient
+déjà quelques règles, présentées au début de leur partie et écrites dans leur fichier
+`{conf_file}` : si vous les perdez, `nft -f {conf_file}` les recharge (et efface celles que vous
+n'y avez pas écrites). `r2` porte deux adresses publiques sur `eth1`.
+
+Dans vos commandes, désignez les machines par leurs adresses (tableau ci-dessus).
 
 **Les serveurs de test** répondent par leur nom et par les adresses des deux bouts de la
 connexion, telles qu'ils les voient : `SERVER=`, `SERVER_IP=`, `SERVER_PORT=`, `CLIENT_IP=`,
@@ -4004,13 +4069,19 @@ connexion, telles qu'ils les voient : `SERVER=`, `SERVER_IP=`, `SERVER_PORT=`, `
 | `srv6` | {intranet} | `intranet` : un service interne, qui n'est pas publié |
 
 **Pour tester.** `curl -s -m 5 http://ADRESSE:PORT/ ; echo "code $?"` affiche la réponse du
-serveur puis le code de retour de `curl` : **0** avec une réponse, **7** pour un échec immédiat
-(connexion refusée), **28** quand le délai de 5 secondes est dépassé (aucune réponse). Chaque
-`curl` ouvre une nouvelle connexion : c'est ce qu'il faut pour essayer une règle (section
-@@ref:ct-consequences@@). `tcpdump -n -i eth0 tcp` (ou `-i eth1`) montre ce qui circule d'un côté
-d'un routeur (section @@ref:capture@@) ; les réseaux de la maquette sont des concentrateurs
-(*hubs*) : une machine y voit aussi les paquets destinés à ses voisines. La commande `conntrack`
-n'est pas installée sur les machines du TP.
+serveur puis le code de retour de `curl` :
+
+- **0** avec une réponse ;
+- **7** pour un échec immédiat (connexion refusée) ;
+- **28** quand le délai de 5 secondes est dépassé (aucune réponse).
+
+Chaque `curl` ouvre une nouvelle connexion : c'est ce qu'il faut pour essayer une règle (section
+@@ref:ct-consequences@@).
+
+`tcpdump -n -i eth0 tcp` (ou `-i eth1`) montre ce qui circule d'un côté d'un routeur (section
+@@ref:capture@@) ; les réseaux de la maquette sont des concentrateurs (*hubs*) : une machine y
+voit aussi les paquets destinés à ses voisines. La commande `conntrack` n'est pas installée sur
+les machines du TP.
 
 Règles valables pour tout le TP :
 
@@ -4027,14 +4098,21 @@ Règles valables pour tout le TP :
 - une traduction est décidée au premier paquet d'une connexion : après avoir changé une règle,
   refaites une requête.
 """: """
-**Already in place** (do not modify): the addresses; routing on the six routers
-(`net.ipv4.ip_forward=1`); on each machine of a site, a default route through the router of the
-site. **As on the real Internet, `ext1` and `ext2` have no route to the private
-networks**: they only know `wan`. The nftables ruleset of `r1`, `r3` and `r4` is empty. That of
-`r2`, `r5` and `r6` already holds a few rules, presented at the start of their part and written
-in their file `{conf_file}`: if you lose them, `nft -f {conf_file}` reloads them (and erases the
-ones you did not write there). `r2` carries two public addresses on `eth1`. In your commands,
-refer to the machines by their addresses (table above).
+**Already in place** (do not modify):
+
+- the addresses;
+- routing on the six routers (`net.ipv4.ip_forward=1`);
+- on each machine of a site, a default route through the router of the site.
+
+**As on the real Internet, `ext1` and `ext2` have no route to the private networks**: they only
+know `wan`.
+
+The nftables ruleset of `r1`, `r3` and `r4` is empty. That of `r2`, `r5` and `r6` already holds a
+few rules, presented at the start of their part and written in their file `{conf_file}`: if you
+lose them, `nft -f {conf_file}` reloads them (and erases the ones you did not write there). `r2`
+carries two public addresses on `eth1`.
+
+In your commands, refer to the machines by their addresses (table above).
 
 **The test servers** answer with their name and with the addresses of both ends of the
 connection, as they see them: `SERVER=`, `SERVER_IP=`, `SERVER_PORT=`, `CLIENT_IP=`,
@@ -4049,13 +4127,18 @@ connection, as they see them: `SERVER=`, `SERVER_IP=`, `SERVER_PORT=`, `CLIENT_I
 | `srv6` | {intranet} | `intranet`: an internal service, which is not published |
 
 **To test.** `curl -s -m 5 http://ADDRESS:PORT/ ; echo "code $?"` prints the answer of the
-server then the exit code of `curl`: **0** with an answer, **7** for an immediate failure
-(connection refused), **28** when the 5-second time-out is exceeded (no answer). Each
-`curl` opens a new connection: this is what is needed to try a rule (section
-@@ref:ct-consequences@@). `tcpdump -n -i eth0 tcp` (or `-i eth1`) shows what travels on one side
-of a router (section @@ref:capture@@); the networks of the setup are *hubs*: a machine also sees
-on them the packets destined to its neighbours. The `conntrack` command is not installed on the
-machines of the lab.
+server then the exit code of `curl`:
+
+- **0** with an answer;
+- **7** for an immediate failure (connection refused);
+- **28** when the 5-second time-out is exceeded (no answer).
+
+Each `curl` opens a new connection: this is what is needed to try a rule (section
+@@ref:ct-consequences@@).
+
+`tcpdump -n -i eth0 tcp` (or `-i eth1`) shows what travels on one side of a router (section
+@@ref:capture@@); the networks of the setup are *hubs*: a machine also sees on them the packets
+destined to its neighbours. The `conntrack` command is not installed on the machines of the lab.
 
 Rules for the whole lab:
 
@@ -4075,14 +4158,21 @@ Rules for the whole lab:
     """
 **Méthode conseillée : les règles de chaque routeur dans son fichier.** Plutôt que de taper les
 règles une à une, écrivez celles de `rN` dans **son** fichier `/etc/nftables.conf` et rechargez-le
-d'un bloc (section @@ref:nft-cli@@ des Informations) : plus de guillemets pour le shell, ni de
-handle à chercher pour placer une règle (on l'écrit à sa place, avant ou après celles qui sont
-données), et des commentaires (`#`) pour s'y retrouver. Sur `r2`, `r5` et `r6`, ce fichier contient
-déjà les règles données : complétez-le. Sur `r1`, `r3` et `r4`, il contient le squelette mis par le
-paquet Debian, une table `inet filter` aux chaînes vides, qui ne filtre rien : remplacez-le par un
-fichier de la même forme que celui de `r2` (`flush ruleset` en tête, puis vos tables,
-`table ip nat { … }`). Après chaque modification (`nano /etc/nftables.conf`, ou `vim`), sur le
-routeur concerné :
+d'un bloc (section @@ref:nft-cli@@ des Informations). Vous y gagnez :
+
+- plus de guillemets pour le shell ;
+- plus de handle à chercher pour placer une règle : on l'écrit à sa place, avant ou après celles
+  qui sont données ;
+- des commentaires (`#`) pour s'y retrouver.
+
+Selon le routeur :
+
+- sur `r2`, `r5` et `r6`, ce fichier contient déjà les règles données : complétez-le ;
+- sur `r1`, `r3` et `r4`, il contient le squelette mis par le paquet Debian, une table
+  `inet filter` aux chaînes vides, qui ne filtre rien : remplacez-le par un fichier de la même
+  forme que celui de `r2` (`flush ruleset` en tête, puis vos tables, `table ip nat { … }`).
+
+Après chaque modification (`nano /etc/nftables.conf`, ou `vim`), sur le routeur concerné :
 
 ```
 nft -c -f /etc/nftables.conf      # vérifie sans rien changer ; aucun message : correct
@@ -4106,13 +4196,21 @@ nft list ruleset                  # ce qui est réellement chargé
 """: """
 **Recommended method: the rules of each router in its file.** Rather than typing the rules one
 by one, write those of `rN` in **its** file `/etc/nftables.conf` and reload it in one go (section
-@@ref:nft-cli@@ of the Informations tab): no more quotes for the shell, no handle to look for to
-place a rule (you write it in its place, before or after the given ones), and comments (`#`) to
-find your way around. On `r2`, `r5` and `r6`, this file already holds the given rules: complete
-it. On `r1`, `r3` and `r4`, it holds the skeleton installed by the Debian package, an `inet
-filter` table with empty chains, which filters nothing: replace it with a file of the same form
-as that of `r2` (`flush ruleset` at the head, then your tables, `table ip nat { … }`). After each
-change (`nano /etc/nftables.conf`, or `vim`), on the router concerned:
+@@ref:nft-cli@@ of the Informations tab). What you gain:
+
+- no more quotes for the shell;
+- no handle to look for to place a rule: you write it in its place, before or after the given
+  ones;
+- comments (`#`) to find your way around.
+
+Depending on the router:
+
+- on `r2`, `r5` and `r6`, this file already holds the given rules: complete it;
+- on `r1`, `r3` and `r4`, it holds the skeleton installed by the Debian package, an
+  `inet filter` table with empty chains, which filters nothing: replace it with a file of the same
+  form as that of `r2` (`flush ruleset` at the head, then your tables, `table ip nat { … }`).
+
+After each change (`nano /etc/nftables.conf`, or `vim`), on the router concerned:
 
 ```
 nft -c -f /etc/nftables.conf      # checks without changing anything; no message: correct
@@ -4205,19 +4303,26 @@ Marking scheme of the part: `masquerade` 6, `masquerade_scope` 3, forms `q_witho
 **(b)** Sur `pc1`, interrogez le serveur d'Internet :
 `curl -s -m 5 http://{ext1}:{svc}/ ; echo "code $?"`.
 
-**(c)** Lisez la capture. Les paquets de `pc1` arrivent-ils à `ext1` ? Sous quelle adresse
-source ? `ext1` leur répond-il ? Affichez sa table de routage (`ip route`) : connaît-il un chemin
-vers `{lan}` ? C'est la situation de toute machine d'Internet devant une adresse privée (section
-@@ref:why@@).
+**(c)** Lisez la capture et répondez :
+
+- les paquets de `pc1` arrivent-ils à `ext1` ? Sous quelle adresse source ?
+- `ext1` leur répond-il ?
+- affichez sa table de routage (`ip route`) : connaît-il un chemin vers `{lan}` ?
+
+C'est la situation de toute machine d'Internet devant une adresse privée (section @@ref:why@@).
 """: """
 **(a)** On `ext1`, start a capture: `tcpdump -n -i eth0 tcp port {svc}`.
 
 **(b)** On `pc1`, query the Internet server:
 `curl -s -m 5 http://{ext1}:{svc}/ ; echo "code $?"`.
 
-**(c)** Read the capture. Do the packets of `pc1` reach `ext1`? With which source address? Does
-`ext1` answer them? Display its routing table (`ip route`): does it know a path to `{lan}`? This
-is the situation of any Internet machine facing a private address (section @@ref:why@@).
+**(c)** Read the capture and answer:
+
+- do the packets of `pc1` reach `ext1`? With which source address?
+- does `ext1` answer them?
+- display its routing table (`ip route`): does it know a path to `{lan}`?
+
+This is the situation of any Internet machine facing a private address (section @@ref:why@@).
 """,
     """
 - Adresse source des paquets que reçoit `ext1` : @@{src_seen:[0-9.]+}@@
@@ -4262,9 +4367,12 @@ au hook `postrouting` (section @@ref:nat-table@@) ;
 précédente. `ext1` répond maintenant (`code 0`).
 
 Ce qui **entre** dans `lan1` ne doit pas être traduit : l'évaluation vérifie aussi qu'une machine
-d'Internet qui atteint `pc1` est vue par `pc1` sous sa propre adresse. Pour l'essayer vous-même :
-sur `ext2`, `ip route add {lan} via {wan}` (un voisin de `r1` qui s'ajoute une route vers le
-réseau privé), puis `curl -s -m 5 http://{pc1}/` : `CLIENT_IP` doit être `{ext2}`, pas `{gw}`.
+d'Internet qui atteint `pc1` est vue par `pc1` sous sa propre adresse.
+
+Pour l'essayer vous-même, sur `ext2` :
+
+- `ip route add {lan} via {wan}` (un voisin de `r1` qui s'ajoute une route vers le réseau privé) ;
+- puis `curl -s -m 5 http://{pc1}/` : `CLIENT_IP` doit être `{ext2}`, pas `{gw}`.
 """: """
 On **`r1`**:
 
@@ -4279,9 +4387,13 @@ section @@ref:masquerade@@) for the connections that **come from `lan1`** (`{lan
 `ext1` now answers (`code 0`).
 
 What **comes into** `lan1` must not be translated: the evaluation also checks that an Internet
-machine that reaches `pc1` is seen by `pc1` under its own address. To try it yourself: on `ext2`,
-`ip route add {lan} via {wan}` (a neighbour of `r1` that adds itself a route to the private
-network), then `curl -s -m 5 http://{pc1}/`: `CLIENT_IP` must be `{ext2}`, not `{gw}`.
+machine that reaches `pc1` is seen by `pc1` under its own address.
+
+To try it yourself, on `ext2`:
+
+- `ip route add {lan} via {wan}` (a neighbour of `r1` that adds itself a route to the private
+  network);
+- then `curl -s -m 5 http://{pc1}/`: `CLIENT_IP` must be `{ext2}`, not `{gw}`.
 """,
     """
 **Solution.** Sur `r1` :
@@ -4334,9 +4446,10 @@ without any match, which also translates what comes in (`pc1` then sees `ext2` u
 `ext1`.
 
 **(b)** Sur `r1`, capturez des deux côtés du routeur, dans deux terminaux :
-`tcpdump -n -i eth0 tcp port {svc}` et `tcpdump -n -i eth1 tcp port {svc}`. Refaites la requête
-et comparez, dans les deux captures, le premier paquet de la connexion (`Flags [S]`) : c'est le
-même paquet, avant et après sa traduction (section @@ref:capture@@).
+`tcpdump -n -i eth0 tcp port {svc}` et `tcpdump -n -i eth1 tcp port {svc}`.
+
+Refaites la requête et comparez, dans les deux captures, le premier paquet de la connexion
+(`Flags [S]`) : c'est le même paquet, avant et après sa traduction (section @@ref:capture@@).
 
 **(c)** Les réponses de `ext1` arrivent à l'adresse de `r1` et parviennent pourtant à `pc1`.
 Quelle règle avez-vous écrite pour elles (section @@ref:first-packet@@) ?
@@ -4345,9 +4458,10 @@ Quelle règle avez-vous écrite pour elles (section @@ref:first-packet@@) ?
 `ext1`.
 
 **(b)** On `r1`, capture on both sides of the router, in two terminals:
-`tcpdump -n -i eth0 tcp port {svc}` and `tcpdump -n -i eth1 tcp port {svc}`. Make the request
-again and compare, in the two captures, the first packet of the connection (`Flags [S]`): it is
-the same packet, before and after its translation (section @@ref:capture@@).
+`tcpdump -n -i eth0 tcp port {svc}` and `tcpdump -n -i eth1 tcp port {svc}`.
+
+Make the request again and compare, in the two captures, the first packet of the connection
+(`Flags [S]`): it is the same packet, before and after its translation (section @@ref:capture@@).
 
 **(c)** The replies of `ext1` arrive at the address of `r1` and yet reach `pc1`. Which rule did
 you write for them (section @@ref:first-packet@@)?
@@ -4433,31 +4547,44 @@ Marking scheme of the part: `static_in` 5, `static_out` 5, `static_scope` 2, for
 """,
     "Ce qui entre : dnat": "What comes in: dnat",
     """
-**(a)** L'état de départ : sur `r2`, `ip -4 addr show dev eth1` (les deux adresses) et `nft list
-ruleset`. Depuis `ext2`, `curl -s -m 5 http://{public2}/ ; echo "code $?"` : échec immédiat, rien
-n'écoute sur le port 80 de `r2`. `ping -c 1 {public2}` aboutit, lui : c'est `r2` qui répond
-(`ttl=64`), l'adresse est la sienne.
+**(a)** L'état de départ, sur `r2` : `ip -4 addr show dev eth1` (les deux adresses) et
+`nft list ruleset`.
+
+Puis, depuis `ext2` :
+
+- `curl -s -m 5 http://{public2}/ ; echo "code $?"` : échec immédiat, rien n'écoute sur le port 80
+  de `r2` ;
+- `ping -c 1 {public2}` aboutit, lui : c'est `r2` qui répond (`ttl=64`), l'adresse est la sienne.
 
 **(b)** Dans la table `ip nat` de `r2`, créez une chaîne de base de type `nat` accrochée au hook
 `prerouting`, et la règle qui envoie à `srv2` (`{srv2}`) **tout ce qui est destiné à
 `{public2}`** : critère `ip daddr`, action `dnat to` sans port ni protocole (section
 @@ref:dnat-to@@).
 
-**(c)** Vérifiez depuis `ext2` : le même `curl` renvoie `SERVER=srv2`. Le `ping` affiche
-maintenant `ttl=63` : c'est `srv2` qui répond, un routeur plus loin.
+**(c)** Vérifiez depuis `ext2` :
+
+- le même `curl` renvoie `SERVER=srv2` ;
+- le `ping` affiche maintenant `ttl=63` : c'est `srv2` qui répond, un routeur plus loin.
 """: """
-**(a)** The starting state: on `r2`, `ip -4 addr show dev eth1` (the two addresses) and `nft list
-ruleset`. From `ext2`, `curl -s -m 5 http://{public2}/ ; echo "code $?"`: immediate failure,
-nothing listens on port 80 of `r2`. `ping -c 1 {public2}`, on the other hand, succeeds: it is
-`r2` that answers (`ttl=64`), the address is its own.
+**(a)** The starting state, on `r2`: `ip -4 addr show dev eth1` (the two addresses) and
+`nft list ruleset`.
+
+Then, from `ext2`:
+
+- `curl -s -m 5 http://{public2}/ ; echo "code $?"`: immediate failure, nothing listens on port
+  80 of `r2`;
+- `ping -c 1 {public2}`, on the other hand, succeeds: it is `r2` that answers (`ttl=64`), the
+  address is its own.
 
 **(b)** In the `ip nat` table of `r2`, create a base chain of type `nat` attached to the
 `prerouting` hook, and the rule that sends to `srv2` (`{srv2}`) **everything destined to
 `{public2}`**: match `ip daddr`, action `dnat to` without port or protocol (section
 @@ref:dnat-to@@).
 
-**(c)** Check from `ext2`: the same `curl` returns `SERVER=srv2`. The `ping` now shows
-`ttl=63`: it is `srv2` that answers, one router further away.
+**(c)** Check from `ext2`:
+
+- the same `curl` returns `SERVER=srv2`;
+- the `ping` now shows `ttl=63`: it is `srv2` that answers, one router further away.
 """,
     """
 **Solution.** Sur `r2` : `{chain}` puis `{rule}`, soit dans la table `{table}` :
@@ -4500,9 +4627,11 @@ Pitfalls: `iifname "eth1"` without `ip daddr` (everything arriving from the Inte
 
 **(b)** Dans la chaîne `postrouting` **existante**, ajoutez la règle qui fait sortir `srv2` sous
 son adresse publique : `snat to {public2}` pour ce qui vient de `{srv2}` et sort par `eth1`
-(section @@ref:snat-to@@). Dans une chaîne `nat`, **la première règle qui convient décide**
-(section @@ref:nat-rules@@) : la vôtre doit être évaluée **avant** la règle `masquerade`. `nft add
-rule` l'ajouterait après ; utilisez `nft insert rule`, qui place la règle en tête de la chaîne.
+(section @@ref:snat-to@@).
+
+Dans une chaîne `nat`, **la première règle qui convient décide** (section @@ref:nat-rules@@) : la
+vôtre doit être évaluée **avant** la règle `masquerade`. `nft add rule` l'ajouterait après ;
+utilisez `nft insert rule`, qui place la règle en tête de la chaîne.
 
 **(c)** Vérifiez l'ordre (`nft list ruleset`), puis refaites la requête depuis `srv2` et depuis
 `pc2`.
@@ -4512,9 +4641,11 @@ rule` l'ajouterait après ; utilisez `nft insert rule`, qui place la règle en t
 
 **(b)** In the **existing** `postrouting` chain, add the rule that lets `srv2` out under its
 public address: `snat to {public2}` for what comes from `{srv2}` and leaves through `eth1`
-(section @@ref:snat-to@@). In a `nat` chain, **the first rule that fits decides**
-(section @@ref:nat-rules@@): yours must be evaluated **before** the `masquerade` rule. `nft add
-rule` would add it after; use `nft insert rule`, which places the rule at the head of the chain.
+(section @@ref:snat-to@@).
+
+In a `nat` chain, **the first rule that fits decides** (section @@ref:nat-rules@@): yours must be
+evaluated **before** the `masquerade` rule. `nft add rule` would add it after; use
+`nft insert rule`, which places the rule at the head of the chain.
 
 **(c)** Check the order (`nft list ruleset`), then make the request again from `srv2` and from
 `pc2`.
@@ -4622,9 +4753,11 @@ n'écoute sur le port {fwd} de `r3`.
 `prerouting` (priorité `dstnat`) et la règle de redirection de port : ce qui **arrive par `eth1`**
 sur le port TCP {fwd} est envoyé au **port 80 de `web3`** (`{web3}`) (section @@ref:dnat-to@@).
 
-**(c)** Refaites la requête depuis `ext2` et lisez la réponse. Sur `web3`, `tcpdump -n -i eth0 tcp
-port 80` montre la connexion telle qu'elle lui arrive. Par où la réponse de `web3` repart-elle, et
-sous quelle adresse source `ext2` la reçoit-il (section @@ref:return-path@@) ?
+**(c)** Refaites la requête depuis `ext2` et lisez la réponse. Sur `web3`,
+`tcpdump -n -i eth0 tcp port 80` montre la connexion telle qu'elle lui arrive.
+
+Par où la réponse de `web3` repart-elle, et sous quelle adresse source `ext2` la reçoit-il
+(section @@ref:return-path@@) ?
 """: """
 **(a)** From `ext2`: `curl -s -m 5 http://{wan}:{fwd}/ ; echo "code $?"`. Immediate failure:
 nothing listens on port {fwd} of `r3`.
@@ -4633,9 +4766,11 @@ nothing listens on port {fwd} of `r3`.
 `prerouting` hook (priority `dstnat`) and the port forwarding rule: what **arrives through
 `eth1`** on TCP port {fwd} is sent to **port 80 of `web3`** (`{web3}`) (section @@ref:dnat-to@@).
 
-**(c)** Make the request again from `ext2` and read the answer. On `web3`, `tcpdump -n -i eth0 tcp
-port 80` shows the connection as it reaches it. Which way does the reply of `web3` go back, and
-with which source address does `ext2` receive it (section @@ref:return-path@@)?
+**(c)** Make the request again from `ext2` and read the answer. On `web3`,
+`tcpdump -n -i eth0 tcp port 80` shows the connection as it reaches it.
+
+Which way does the reply of `web3` go back, and with which source address does `ext2` receive it
+(section @@ref:return-path@@)?
 """,
     """
 - `SERVER_IP=` dans la réponse reçue par `ext2` : @@{server_ip:[0-9.]+}@@
@@ -4695,8 +4830,10 @@ la règle de la question précédente est en place : ce que `r3` émet lui-même
 
 **(b)** Ajoutez à la table `ip nat` une chaîne de base de type `nat` accrochée au hook
 **`output`**, de priorité `-100`, et dans cette chaîne la règle qui redirige vers le port 80 de
-`web3` ce qui est destiné au port TCP {fwd} de `{wan}`. Le critère est ici l'adresse visée (`ip
-daddr`) : un paquet émis par la machine n'a pas d'interface d'entrée.
+`web3` ce qui est destiné au port TCP {fwd} de `{wan}`.
+
+Le critère est ici l'adresse visée (`ip daddr`) : un paquet émis par la machine n'a pas
+d'interface d'entrée.
 
 **(c)** Refaites le `curl` sur `r3` : `SERVER=web3`. Sous quelle adresse `web3` voit-il `r3` ?
 """: """
@@ -4706,8 +4843,10 @@ though the rule of the previous question is in place: what `r3` sends itself doe
 
 **(b)** Add to the `ip nat` table a base chain of type `nat` attached to the **`output`** hook,
 of priority `-100`, and in this chain the rule that redirects to port 80 of `web3` what is
-destined to TCP port {fwd} of `{wan}`. The match is here the address aimed at (`ip daddr`): a
-packet sent by the machine has no input interface.
+destined to TCP port {fwd} of `{wan}`.
+
+The match is here the address aimed at (`ip daddr`): a packet sent by the machine has no input
+interface.
 
 **(c)** Run the `curl` on `r3` again: `SERVER=web3`. Under which address does `web3` see `r3`?
 """,
@@ -4757,16 +4896,21 @@ chaîne `prerouting`, désignez **l'adresse visée** (`ip daddr {wan}`) au lieu 
 remplaçant la règle de la question 3.1 ou en en ajoutant une seconde.
 
 **(c)** Sur `pc3`, lancez `tcpdump -n -i eth0 tcp` dans un second terminal et refaites la requête :
-cette fois le délai est dépassé (`code 28`). Dans la capture, `pc3` s'adresse à `{wan}.{fwd}` ; de
-quelle adresse vient la réponse qu'il reçoit (`Flags [S.]`), et qu'en fait-il (`Flags [R]`) ? (Le
-réseau étant un concentrateur, la capture montre aussi la copie du paquet que `r3` fait suivre à
-`web3`.)
+cette fois le délai est dépassé (`code 28`). Le réseau étant un concentrateur, la capture montre
+aussi la copie du paquet que `r3` fait suivre à `web3`.
+
+Dans la capture, `pc3` s'adresse à `{wan}.{fwd}` :
+
+- de quelle adresse vient la réponse qu'il reçoit (`Flags [S.]`) ?
+- qu'en fait-il (`Flags [R]`) ?
 
 **(d)** Obligez `web3` à répondre à `r3` : dans une chaîne de base de type `nat` accrochée au hook
 `postrouting`, ajoutez une règle `masquerade` pour les connexions qui **viennent de `lan3`**
-(`{lan}`) et **vont au port 80 de `web3`** (`{web3}`). Refaites la requête depuis `pc3` :
-`SERVER=web3` ; lisez `CLIENT_IP`. Vérifiez enfin, depuis `ext2`, que `web3` voit toujours un
-client d'Internet sous sa vraie adresse.
+(`{lan}`) et **vont au port 80 de `web3`** (`{web3}`).
+
+Refaites la requête depuis `pc3` : `SERVER=web3` ; lisez `CLIENT_IP`.
+
+Vérifiez enfin, depuis `ext2`, que `web3` voit toujours un client d'Internet sous sa vraie adresse.
 """: """
 `pc3` wants to reach the server through its public address, like everyone else (section
 @@ref:hairpin@@).
@@ -4780,16 +4924,21 @@ designate **the address aimed at** (`ip daddr {wan}`) instead of the interface, 
 rule of question 3.1 or by adding a second one.
 
 **(c)** On `pc3`, run `tcpdump -n -i eth0 tcp` in a second terminal and make the request again:
-this time the time-out is exceeded (`code 28`). In the capture, `pc3` talks to `{wan}.{fwd}`;
-from which address does the reply it receives (`Flags [S.]`) come, and what does it do with it
-(`Flags [R]`)? (The network being a hub, the capture also shows the copy of the packet that `r3`
-forwards to `web3`.)
+this time the time-out is exceeded (`code 28`). The network being a hub, the capture also shows
+the copy of the packet that `r3` forwards to `web3`.
+
+In the capture, `pc3` talks to `{wan}.{fwd}`:
+
+- from which address does the reply it receives (`Flags [S.]`) come?
+- what does it do with it (`Flags [R]`)?
 
 **(d)** Force `web3` to answer `r3`: in a base chain of type `nat` attached to the `postrouting`
 hook, add a `masquerade` rule for the connections that **come from `lan3`** (`{lan}`) and **go
-to port 80 of `web3`** (`{web3}`). Make the request again from `pc3`: `SERVER=web3`; read
-`CLIENT_IP`. Finally check, from `ext2`, that `web3` still sees an Internet client under its
-real address.
+to port 80 of `web3`** (`{web3}`).
+
+Make the request again from `pc3`: `SERVER=web3`; read `CLIENT_IP`.
+
+Finally check, from `ext2`, that `web3` still sees an Internet client under its real address.
 """,
     """
 - À l'étape (c), adresse source de la réponse `Flags [S.]` que reçoit `pc3` : @@{reply_src:[0-9.]+}@@
@@ -4890,37 +5039,45 @@ Marking scheme of the part: `load_balancing` 9, forms `q_balancing_typed` 1 and 
     """
 **(a)** Sur `r4`, créez une table `ip nat`, une chaîne de base `prerouting` de type `nat`, et une
 règle `dnat to numgen inc mod 2 map {{ … }}` pour ce qui arrive par `eth1` sur le port TCP {vip} :
-un **tourniquet strict** (`inc`) entre `{web4a}` et `{web4b}` (section @@ref:numgen@@). Entourez
-d'apostrophes ce qui suit `nft` : le shell interpréterait les accolades.
+un **tourniquet strict** (`inc`) entre `{web4a}` et `{web4b}` (section @@ref:numgen@@).
+
+Entourez d'apostrophes ce qui suit `nft` : le shell interpréterait les accolades.
 
 **(b)** Depuis `ext2`, envoyez huit requêtes :
-`for i in 1 2 3 4 5 6 7 8; do curl -s -m 5 http://{wan}/ | grep SERVER=; done`. `web4a` et `web4b`
-doivent alterner.
+`for i in 1 2 3 4 5 6 7 8; do curl -s -m 5 http://{wan}/ | grep SERVER=; done`.
 
-**(c)** Lisez `CLIENT_IP=` dans une réponse complète de `web4b`. Tous les paquets d'une même
-requête vont-ils au même serveur (section @@ref:lb-limits@@) ?
+`web4a` et `web4b` doivent alterner.
+
+**(c)** Lisez `CLIENT_IP=` dans une réponse complète de `web4b`.
+
+Tous les paquets d'une même requête vont-ils au même serveur (section @@ref:lb-limits@@) ?
 
 **(d)** Facultatif : remplacez `numgen inc mod 2` par `jhash ip saddr mod 2` et refaites l'étape
-(b) depuis `ext2`, puis depuis `ext1` : que constatez-vous (section @@ref:jhash@@) ? **Remettez
-ensuite le tourniquet** : l'évaluation envoie huit requêtes d'un même client et attend des
-réponses des deux serveurs.
+(b) depuis `ext2`, puis depuis `ext1` : que constatez-vous (section @@ref:jhash@@) ?
+
+**Remettez ensuite le tourniquet** : l'évaluation envoie huit requêtes d'un même client et attend
+des réponses des deux serveurs.
 """: """
 **(a)** On `r4`, create an `ip nat` table, a base chain `prerouting` of type `nat`, and a
 rule `dnat to numgen inc mod 2 map {{ … }}` for what arrives through `eth1` on TCP port {vip}:
-a **strict round robin** (`inc`) between `{web4a}` and `{web4b}` (section @@ref:numgen@@). Put
-what follows `nft` between single quotes: the shell would interpret the braces.
+a **strict round robin** (`inc`) between `{web4a}` and `{web4b}` (section @@ref:numgen@@).
+
+Put what follows `nft` between single quotes: the shell would interpret the braces.
 
 **(b)** From `ext2`, send eight requests:
-`for i in 1 2 3 4 5 6 7 8; do curl -s -m 5 http://{wan}/ | grep SERVER=; done`. `web4a` and `web4b`
-must alternate.
+`for i in 1 2 3 4 5 6 7 8; do curl -s -m 5 http://{wan}/ | grep SERVER=; done`.
 
-**(c)** Read `CLIENT_IP=` in a complete answer of `web4b`. Do all the packets of a given request
-go to the same server (section @@ref:lb-limits@@)?
+`web4a` and `web4b` must alternate.
+
+**(c)** Read `CLIENT_IP=` in a complete answer of `web4b`.
+
+Do all the packets of a given request go to the same server (section @@ref:lb-limits@@)?
 
 **(d)** Optional: replace `numgen inc mod 2` with `jhash ip saddr mod 2` and repeat step
-(b) from `ext2`, then from `ext1`: what do you notice (section @@ref:jhash@@)? **Then put the
-round robin back**: the evaluation sends eight requests from a single client and expects
-answers from both servers.
+(b) from `ext2`, then from `ext1`: what do you notice (section @@ref:jhash@@)?
+
+**Then put the round robin back**: the evaluation sends eight requests from a single client and
+expects answers from both servers.
 """,
     """
 - La répartition se fait : @@{unit:>paquet par paquet>>>packet|connexion par connexion>>>connection|octet par octet>>>byte}@@
@@ -5032,9 +5189,10 @@ port 80 qui **arrivent par `eth0`**, quelle que soit leur destination (section
 @@ref:redirect-to@@).
 
 **(c)** Refaites la requête depuis `pc5` et lisez `SERVER=`, `SERVER_IP=` et `SERVER_PORT=` :
-`pc5` croit toujours parler à `{ext1}` (section @@ref:transparent-proxy@@). Depuis `ext2`,
-`curl -s -m 5 http://{wan}/ ; echo "code $?"` doit échouer (`code 7`) : le proxy n'est pas offert
-à Internet.
+`pc5` croit toujours parler à `{ext1}` (section @@ref:transparent-proxy@@).
+
+Depuis `ext2`, `curl -s -m 5 http://{wan}/ ; echo "code $?"` doit échouer (`code 7`) : le proxy
+n'est pas offert à Internet.
 """: """
 **(a)** Before changing anything: from `pc5`, `curl -s -m 5 http://{ext1}/`. Who answers, and
 under which address does `ext1` see `pc5`?
@@ -5045,9 +5203,10 @@ connections to port 80 that **arrive through `eth0`**, whatever their destinatio
 @@ref:redirect-to@@).
 
 **(c)** Make the request again from `pc5` and read `SERVER=`, `SERVER_IP=` and `SERVER_PORT=`:
-`pc5` still believes it is talking to `{ext1}` (section @@ref:transparent-proxy@@). From `ext2`,
-`curl -s -m 5 http://{wan}/ ; echo "code $?"` must fail (`code 7`): the proxy is not offered
-to the Internet.
+`pc5` still believes it is talking to `{ext1}` (section @@ref:transparent-proxy@@).
+
+From `ext2`, `curl -s -m 5 http://{wan}/ ; echo "code $?"` must fail (`code 7`): the proxy is not
+offered to the Internet.
 """,
     """
 - À l'étape (a), `CLIENT_IP=` dans la réponse de `ext1` : @@{client_before:[0-9.]+}@@
@@ -5107,9 +5266,10 @@ then gets `SERVER=proxy` when aiming at `{wan}`); `oifname` has no meaning in `p
 
 **(b)** Le poste `admin` ne doit pas passer par le proxy. Dans une chaîne `nat`, une règle
 `accept` dispense de traduction les connexions qu'elle désigne (section @@ref:nat-rules@@), à
-condition d'être évaluée avant la règle qui traduit. Ajoutez une règle `accept` pour le HTTP qui
-arrive par `eth0` avec l'adresse source `{admin}`, à la bonne place : `nft add rule` ajoute en fin
-de chaîne, `nft insert rule` en tête.
+condition d'être évaluée avant la règle qui traduit.
+
+Ajoutez une règle `accept` pour le HTTP qui arrive par `eth0` avec l'adresse source `{admin}`, à la
+bonne place : `nft add rule` ajoute en fin de chaîne, `nft insert rule` en tête.
 
 **(c)** Vérifiez l'ordre des règles (`nft -a list table ip nat`), puis refaites la requête depuis
 `admin` et depuis `pc5`.
@@ -5119,9 +5279,10 @@ for `pc5`.
 
 **(b)** The `admin` host must not go through the proxy. In a `nat` chain, an `accept` rule
 exempts from translation the connections it designates (section @@ref:nat-rules@@), provided it
-is evaluated before the rule that translates. Add an `accept` rule for the HTTP that arrives
-through `eth0` with the source address `{admin}`, in the right place: `nft add rule` adds at the
-end of the chain, `nft insert rule` at the head.
+is evaluated before the rule that translates.
+
+Add an `accept` rule for the HTTP that arrives through `eth0` with the source address `{admin}`,
+in the right place: `nft add rule` adds at the end of the chain, `nft insert rule` at the head.
 
 **(c)** Check the order of the rules (`nft -a list table ip nat`), then make the request again
 from `admin` and from `pc5`.
@@ -5217,26 +5378,32 @@ forms `q_intrusion_typed` 1, `q_intrusion` 1 and `q_forward` 2.
 """,
     "Entrer malgré le NAT": "Getting in despite NAT",
     """
-**(a)** Ce qui fonctionne déjà : depuis `ext2`, `curl -s -m 5 http://{wan}:{fwd}/` (le service
-publié répond) ; depuis `srv6`, `curl -s -m 5 http://{ext1}:{svc}/` (`srv6` sort sous l'adresse de
-`r6`).
+**(a)** Ce qui fonctionne déjà :
+
+- depuis `ext2`, `curl -s -m 5 http://{wan}:{fwd}/` : le service publié répond ;
+- depuis `srv6`, `curl -s -m 5 http://{ext1}:{svc}/` : `srv6` sort sous l'adresse de `r6`.
 
 **(b)** Jouez le voisin indélicat, celui qui partage avec `r6` le réseau du fournisseur d'accès.
-Sur `ext2`, ajoutez une route vers le réseau privé à travers `r6` : `ip route add {lan} via
-{wan}`. Puis visez directement l'adresse privée : `curl -s -m 5 http://{srv6}:{intranet}/` et
-`ping -c 1 {srv6}`.
+Sur `ext2` :
+
+- ajoutez une route vers le réseau privé à travers `r6` : `ip route add {lan} via {wan}` ;
+- puis visez directement l'adresse privée : `curl -s -m 5 http://{srv6}:{intranet}/` et
+  `ping -c 1 {srv6}`.
 
 **(c)** Qui a répondu ? `r6` est un routeur : il fait suivre ce paquet comme un autre, et aucune
 règle de traduction ne s'y oppose (section @@ref:not-a-firewall@@).
 """: """
-**(a)** What already works: from `ext2`, `curl -s -m 5 http://{wan}:{fwd}/` (the published
-service answers); from `srv6`, `curl -s -m 5 http://{ext1}:{svc}/` (`srv6` goes out under the
-address of `r6`).
+**(a)** What already works:
+
+- from `ext2`, `curl -s -m 5 http://{wan}:{fwd}/`: the published service answers;
+- from `srv6`, `curl -s -m 5 http://{ext1}:{svc}/`: `srv6` goes out under the address of `r6`.
 
 **(b)** Play the unscrupulous neighbour, the one who shares the network of the Internet service
-provider with `r6`. On `ext2`, add a route to the private network through `r6`: `ip route add
-{lan} via {wan}`. Then aim directly at the private address: `curl -s -m 5 http://{srv6}:{intranet}/`
-and `ping -c 1 {srv6}`.
+provider with `r6`. On `ext2`:
+
+- add a route to the private network through `r6`: `ip route add {lan} via {wan}`;
+- then aim directly at the private address: `curl -s -m 5 http://{srv6}:{intranet}/` and
+  `ping -c 1 {srv6}`.
 
 **(c)** Who answered? `r6` is a router: it forwards this packet like any other, and no
 translation rule stands in the way (section @@ref:not-a-firewall@@).
@@ -5287,10 +5454,15 @@ Sur `r6`, **sans toucher à la table `ip nat`**, créez une table `ip filter` et
 ce qui revient au même ici, celles qui vont à l'adresse et au port que la chaîne `forward` **voit**
 pour ce service (section @@ref:what-forward-sees@@).
 
-Vérifiez avec de **nouvelles** connexions (une connexion ou un `ping` commencés avant le filtre
-restent acceptés, comme « établis ») : depuis `ext2`, `curl -s -m 5 http://{srv6}:{intranet}/` et
-`ping -c 1 -W 2 {srv6}` n'aboutissent plus ; `curl -s -m 5 http://{wan}:{fwd}/` répond toujours ;
-depuis `srv6`, `curl -s -m 5 http://{ext1}:{svc}/` aussi.
+Vérifiez :
+
+- depuis `ext2`, `curl -s -m 5 http://{srv6}:{intranet}/` et `ping -c 1 -W 2 {srv6}`
+  n'aboutissent plus ;
+- depuis `ext2`, `curl -s -m 5 http://{wan}:{fwd}/` répond toujours ;
+- depuis `srv6`, `curl -s -m 5 http://{ext1}:{svc}/` aussi.
+
+Faites ces essais avec de **nouvelles** connexions : une connexion ou un `ping` commencés avant le
+filtre restent acceptés, comme « établis ».
 """: """
 On `r6`, **without touching the `ip nat` table**, create an `ip filter` table and a base chain
 `forward` of type `filter` (priority `filter`) whose **policy is `drop`** (section
@@ -5304,10 +5476,15 @@ On `r6`, **without touching the `ip nat` table**, create an `ip filter` table an
 or, which amounts to the same thing here, those that go to the address and port that the
 `forward` chain **sees** for this service (section @@ref:what-forward-sees@@).
 
-Check with **new** connections (a connection or a `ping` started before the filter remain
-accepted, as "established"): from `ext2`, `curl -s -m 5 http://{srv6}:{intranet}/` and
-`ping -c 1 -W 2 {srv6}` no longer succeed; `curl -s -m 5 http://{wan}:{fwd}/` still answers;
-from `srv6`, `curl -s -m 5 http://{ext1}:{svc}/` does too.
+Check:
+
+- from `ext2`, `curl -s -m 5 http://{srv6}:{intranet}/` and `ping -c 1 -W 2 {srv6}` no longer
+  succeed;
+- from `ext2`, `curl -s -m 5 http://{wan}:{fwd}/` still answers;
+- from `srv6`, `curl -s -m 5 http://{ext1}:{svc}/` does too.
+
+Make these tries with **new** connections: a connection or a `ping` started before the filter
+remain accepted, as "established".
 """,
     """
 - Pour une connexion de `ext2` au port publié de `r6`, adresse de destination que voit la chaîne `forward` : @@{forward_daddr:[0-9.]+}@@

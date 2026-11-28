@@ -1351,8 +1351,10 @@ pare-feux : celui de la machine **`ext1`** (questions 2 à 4), puis celui de **`
 """)
             + addressing
             + tr("""
-Déjà en place (ne pas modifier) : les adresses, la route par défaut de chaque machine vers
-`router`, le routage sur `router`. Les services :
+**Déjà en place** (ne pas modifier) : les adresses, la route par défaut de chaque machine vers
+`router` et le routage sur `router`.
+
+**Les services** :
 
 - sur **toutes** les machines, un **serveur web de test** sur les ports TCP **80** et **8080**
   (`curl http://dmz1/`, `curl http://dmz1:8080/`) : il répond par son nom, l'adresse du client tel
@@ -1365,10 +1367,14 @@ Déjà en place (ne pas modifier) : les adresses, la route par défaut de chaque
   une bannière `220 …` puis ferme la connexion (`nc -v -w 3 ext2 25`).
 
 **Les noms passent par le DNS** : `/etc/hosts` ne connaît que la machine elle-même, et
-`/etc/resolv.conf` désigne le serveur DNS de chaque machine : `ext2` pour `ext1`, `int1` et
-`int2` ; `dmz1` pour `router` ; eux-mêmes pour `ext2`, `dmz1` et `dmz2`. Quand un pare-feu bloque
-le DNS, toute commande qui utilise un nom échoue (`Could not resolve host`) : c'est voulu. En cas
-de doute, testez avec les adresses du tableau.
+`/etc/resolv.conf` désigne le serveur DNS de chaque machine :
+
+- `ext2` pour `ext1`, `int1` et `int2` ;
+- `dmz1` pour `router` ;
+- eux-mêmes pour `ext2`, `dmz1` et `dmz2`.
+
+Quand un pare-feu bloque le DNS, toute commande qui utilise un nom échoue
+(`Could not resolve host`) : c'est voulu. En cas de doute, testez avec les adresses du tableau.
 
 Règles valables pour tout le TP :
 
@@ -1391,9 +1397,13 @@ Règles valables pour tout le TP :
 écrivez chaque pare-feu dans le fichier **`/etc/nftables.conf` de sa machine**, `ext1` ou `router`,
 complétez-le de question en question et rechargez-le d'un bloc (section @@ref:files@@ des
 Informations, qui l'appelle `/root/firewall.nft` : le nom importe peu, `/etc/nftables.conf` est
-celui que Debian charge au démarrage). Plus de guillemets pour le shell, ni de handle à chercher
-pour placer une règle (on l'écrit à sa place), et des commentaires (`#`) pour s'y retrouver. Le
-fichier existe déjà sur chaque machine : le paquet Debian y a mis un squelette, une table
+celui que Debian charge au démarrage). Vous y gagnez :
+
+- plus de guillemets pour le shell ;
+- plus de handle à chercher pour placer une règle : on l'écrit à sa place ;
+- des commentaires (`#`) pour s'y retrouver.
+
+Le fichier existe déjà sur chaque machine : le paquet Debian y a mis un squelette, une table
 `inet filter` aux chaînes vides `input`, `forward` et `output`. Remplacez-le à partir de la
 question 2 (la question 1 observe les machines sans pare-feu) en gardant cette forme :
 
@@ -1551,10 +1561,14 @@ n'acceptez que le trafic retour de ces connexions ;
 
 **(e)** `ext1` réponde aux `ping` venus des autres machines et puisse elle-même en émettre.
 
-Testez après chaque règle : `nft list ruleset`, puis depuis `ext1` `curl -m 3 http://ext2/`,
-`curl -m 3 http://dmz1:8080/`, `ping -c 2 -W 1 dmz1` ; depuis `ext2`, `ping -c 2 -W 1 ext1`
-(accepté) et `curl -m 3 http://ext1/` (bloqué : aucun service n'est encore ouvert). Tant que (c)
-n'est pas faite, les noms ne sont plus résolus sur `ext1` : pourquoi ?
+Testez après chaque règle :
+
+- `nft list ruleset` ;
+- depuis `ext1` : `curl -m 3 http://ext2/`, `curl -m 3 http://dmz1:8080/`, `ping -c 2 -W 1 dmz1` ;
+- depuis `ext2` : `ping -c 2 -W 1 ext1` (accepté) et `curl -m 3 http://ext1/` (bloqué : aucun
+  service n'est encore ouvert).
+
+Tant que (c) n'est pas faite, les noms ne sont plus résolus sur `ext1` : pourquoi ?
 """).format(ext2=ext2.ip, dmz1=dmz1.ip)
             + instructor(tr("""
 **Solution.** Sur `ext1` :
@@ -1629,9 +1643,12 @@ mais pas (c) : elle accepterait les réponses de n'importe quel serveur DNS.
 **(b)** le serveur SSH (port {ssh}) doit être accessible depuis les machines du **réseau interne**
 (`{net_int}`) et d'elles seules.
 
-Testez : `curl -m 3 http://ext1/` depuis `ext2` et `int1` (réponse), `curl -m 3 http://ext1:{alt}/`
-(délai) ; `nc -v -w 3 ext1 {ssh}` ou `ssh root@ext1` depuis `int1` (la bannière `SSH-2.0-…` ou
-l'invite du mot de passe), puis depuis `ext2` et `dmz1` (délai).
+Testez :
+
+- le web : `curl -m 3 http://ext1/` depuis `ext2` et `int1` (réponse),
+  `curl -m 3 http://ext1:{alt}/` (délai) ;
+- le SSH : `nc -v -w 3 ext1 {ssh}` ou `ssh root@ext1` depuis `int1` (la bannière `SSH-2.0-…` ou
+  l'invite du mot de passe), puis depuis `ext2` et `dmz1` (délai).
 """).format(http=HTTP_PORT, alt=ALT_PORT, ssh=SSH_PORT, net_int=d.nets.int)
             + instructor(tr("""
 **Solution.** Sur `ext1` :
@@ -1686,14 +1703,17 @@ On veut contrôler le courrier **émis** par `ext1` (port TCP {mail}). Un faux s
 écoute sur `ext2`, `dmz1` et `dmz2` : `nc -v -w 5 ext2 {mail}` affiche sa bannière `220 …`.
 
 **(a)** Ajoutez à la table de `ext1` une chaîne de base **`output`** (politique `accept`) et une
-règle qui **détruit** les paquets TCP sortant vers le port {mail}. Testez avec `nc -v -w 5 ext2
-{mail}` et `nc -v -w 5 dmz1 {mail}` : que voit le programme ?
+règle qui **détruit** les paquets TCP sortant vers le port {mail}.
+
+Testez avec `nc -v -w 5 ext2 {mail}` et `nc -v -w 5 dmz1 {mail}` : que voit le programme ?
 
 **(b)** Remplacez `drop` par **`reject`** dans cette règle (`nft -a list ruleset` puis `nft replace
 rule …`, ou videz la chaîne) et refaites les tests (section @@ref:verdicts@@ des Informations).
 
 **(c)** Autorisez à présent les connexions vers le port {mail} de **`ext2`** (`{ext2}`) et d'elle
-seule ; les autres restent refusées par `reject`. Attention à l'ordre des règles.
+seule ; les autres restent refusées par `reject`.
+
+Attention à l'ordre des règles.
 """).format(mail=MAIL_PORT, ext2=ext2.ip)
             + tr("""
 - avec `drop`, `nc -v -w 5 dmz1 25` : @@{with_drop:>attend puis abandonne au bout du délai : le SYN est détruit avant de quitter ext1, rien ne revient>>>timeout|échoue immédiatement, « Connection refused »>>>refused|affiche la bannière 220>>>works}@@
@@ -1786,10 +1806,13 @@ ouvrir des connexions TCP vers les machines de l'extérieur ;
 **(f)** on puisse ouvrir une connexion SSH sur `router` **uniquement depuis `int1`** (`{int1}`) :
 exigez à la fois l'interface d'entrée et l'adresse source (section @@ref:selectors@@).
 
-Testez chaque point, et son contraire : `ping -c 2 -W 1 {r_int}` depuis `int1`, `ping -c 2 -W 1
-{r_ext}` depuis `ext2` ; `nc -v -w 3 {r_int} 22` depuis `int1` puis `int2`. Vérifiez aussi que ces
-règles ne changent rien à ce qui **traverse** le routeur : `curl -m 3 http://ext2/` depuis `int1`
-fonctionne toujours.
+Testez chaque point, et son contraire :
+
+- `ping -c 2 -W 1 {r_int}` depuis `int1`, `ping -c 2 -W 1 {r_ext}` depuis `ext2` ;
+- `nc -v -w 3 {r_int} 22` depuis `int1` puis `int2`.
+
+Vérifiez aussi que ces règles ne changent rien à ce qui **traverse** le routeur :
+`curl -m 3 http://ext2/` depuis `int1` fonctionne toujours.
 """).format(dmz1=dmz1.ip, int1=int1.ip, r_int=r_int.ip, r_ext=r_ext.ip)
             + instructor(tr("""
 **Solution.** Sur `router` :
@@ -1878,17 +1901,19 @@ de la chaîne **`forward`** (section @@ref:forward@@ des Informations).
 
 **(a)** Vérifiez que les machines des trois zones se joignent encore (`ping`, `curl`).
 
-**(b)** Ajoutez à la table de `router` une chaîne de base `forward` de politique **`drop`** et
-vérifiez que plus rien ne traverse le routeur, alors que `router` lui-même joint toujours ses
+**(b)** Ajoutez à la table de `router` une chaîne de base `forward` de politique **`drop`**.
+Vérifiez que plus rien ne traverse le routeur, alors que `router` lui-même joint toujours ses
 voisins.
 
 **(c)** Autorisez les machines de la zone interne à pinguer celles de la DMZ, mais pas celles de
 l'extérieur. Les machines de la DMZ et de l'extérieur ne doivent pouvoir pinguer personne à travers
 le routeur.
 
-**(d)** Autorisez les machines de la zone interne à interroger **leur serveur DNS par défaut**
-(`ext2`, `{ext2}`, en UDP), et lui seul à l'extérieur, et à ouvrir des connexions **HTTP** (port
-TCP {http}, pas {alt}) vers les machines de l'extérieur.
+**(d)** Autorisez les machines de la zone interne :
+
+- à interroger **leur serveur DNS par défaut** (`ext2`, `{ext2}`, en UDP), et lui seul à
+  l'extérieur ;
+- à ouvrir des connexions **HTTP** (port TCP {http}, pas {alt}) vers les machines de l'extérieur.
 
 **(e)** Seules les communications **ouvertes par la zone interne** doivent traverser le routeur
 vers elle. Si vous avez laissé revenir les réponses par des règles sans état (`icmp type
@@ -1901,12 +1926,14 @@ web de **`dmz1`** (`{dmz1}`) sur le port {http}, et rien d'autre dans la DMZ.
 **(g)** Autorisez **`dmz2`** (`{dmz2}`), et elle seule dans la DMZ, à interroger en UDP les
 serveurs DNS de l'extérieur.
 
-**(h)** Autorisez les machines de la zone interne à interroger en UDP le serveur DNS de `dmz2`,
-puis faites de `dmz2` le serveur DNS par défaut de **`int1`** (`/etc/resolv.conf`) et testez.
+**(h)** Autorisez les machines de la zone interne à interroger en UDP le serveur DNS de `dmz2`.
+Puis faites de `dmz2` le serveur DNS par défaut de **`int1`** (`/etc/resolv.conf`) et testez.
 
 Après chaque point, testez ce qui doit passer **et** ce qui doit rester bloqué (un autre port, un
-autre serveur, l'autre sens). `tcpdump` sur `router` et des `counter` sur les règles disent où un
-paquet s'arrête (section @@ref:testing@@).
+autre serveur, l'autre sens).
+
+`tcpdump` sur `router` et des `counter` sur les règles disent où un paquet s'arrête
+(section @@ref:testing@@).
 """).format(ext2=ext2.ip, dmz1=dmz1.ip, dmz2=dmz2.ip, http=HTTP_PORT, alt=ALT_PORT)
             + tr("""
 - pour laisser revenir les réponses HTTP sans suivi de connexion, on écrirait `iifname eth0 oifname eth2 tcp sport 80 accept`. Que permet cette règle à une machine de l'extérieur ? @@{stateless_hole:>d'ouvrir une connexion vers n'importe quel port TCP d'une machine interne, pourvu qu'elle utilise 80 comme port source>>>any_port|rien de plus : seules les réponses à une requête interne ont 80 pour port source>>>nothing|d'interroger le port 80 des machines internes, et lui seul>>>port_80|de traverser le routeur dans les deux sens, sur tous les ports>>>everything}@@
@@ -2028,12 +2055,16 @@ nftables peut remplir un ensemble **depuis le trafic** et en faire expirer les �
 {cmds}```
 
 Les deux `insert` placent ces règles **en tête** de la chaîne `forward`, la seconde avant la
-première. À quoi sert ce dispositif ? Testez-le :
+première.
+
+Testez ce dispositif :
 
 1. depuis `int1`, `curl -m 3 http://{ext1}/` répond ;
 2. depuis `ext1`, `nc -v -w 2 {int1} {ssh}` (une tentative de connexion SSH vers la zone interne) ;
 3. depuis `int1`, de nouveau `curl -m 3 http://{ext1}/`, puis `curl -m 3 http://{ext2}/` ;
 4. sur `router`, `nft list set inet filter {set}` ; attendez une minute et recommencez l'étape 3.
+
+À quoi sert-il ?
 """).format(cmds=_lines(self.net_scheme.cmds_router_ban()), ext1=ext1.ip, ext2=ext2.ip, int1=int1.ip, ssh=SSH_PORT,
             set=BAN_SET)
             + tr("""
@@ -4084,8 +4115,10 @@ Before installing anything, quickly check that:
 Read the `TTL=` and `CLIENT_IP=` lines of the answers of the web servers.
 """,
         """
-Déjà en place (ne pas modifier) : les adresses, la route par défaut de chaque machine vers
-`router`, le routage sur `router`. Les services :
+**Déjà en place** (ne pas modifier) : les adresses, la route par défaut de chaque machine vers
+`router` et le routage sur `router`.
+
+**Les services** :
 
 - sur **toutes** les machines, un **serveur web de test** sur les ports TCP **80** et **8080**
   (`curl http://dmz1/`, `curl http://dmz1:8080/`) : il répond par son nom, l'adresse du client tel
@@ -4098,10 +4131,14 @@ Déjà en place (ne pas modifier) : les adresses, la route par défaut de chaque
   une bannière `220 …` puis ferme la connexion (`nc -v -w 3 ext2 25`).
 
 **Les noms passent par le DNS** : `/etc/hosts` ne connaît que la machine elle-même, et
-`/etc/resolv.conf` désigne le serveur DNS de chaque machine : `ext2` pour `ext1`, `int1` et
-`int2` ; `dmz1` pour `router` ; eux-mêmes pour `ext2`, `dmz1` et `dmz2`. Quand un pare-feu bloque
-le DNS, toute commande qui utilise un nom échoue (`Could not resolve host`) : c'est voulu. En cas
-de doute, testez avec les adresses du tableau.
+`/etc/resolv.conf` désigne le serveur DNS de chaque machine :
+
+- `ext2` pour `ext1`, `int1` et `int2` ;
+- `dmz1` pour `router` ;
+- eux-mêmes pour `ext2`, `dmz1` et `dmz2`.
+
+Quand un pare-feu bloque le DNS, toute commande qui utilise un nom échoue
+(`Could not resolve host`) : c'est voulu. En cas de doute, testez avec les adresses du tableau.
 
 Règles valables pour tout le TP :
 
@@ -4119,8 +4156,10 @@ Règles valables pour tout le TP :
 - pour tester sans attendre, utilisez des délais courts : `curl -m 3 …`, `ping -c 2 -W 1 …`,
   `dig … +time=1 +tries=1`, `nc -v -w 3 …`.
 """: """
-Already in place (do not change): the addresses, the default route of each machine via `router`,
-routing on `router`. The services:
+**Already in place** (do not change): the addresses, the default route of each machine via
+`router` and routing on `router`.
+
+**The services**:
 
 - on **every** machine, a **test web server** on TCP ports **80** and **8080**
   (`curl http://dmz1/`, `curl http://dmz1:8080/`): it answers with its name, the address of the
@@ -4134,10 +4173,14 @@ routing on `router`. The services:
   then closes the connection (`nc -v -w 3 ext2 25`).
 
 **Names go through the DNS**: `/etc/hosts` only knows the machine itself, and `/etc/resolv.conf`
-names the DNS server of each machine: `ext2` for `ext1`, `int1` and `int2`; `dmz1` for `router`;
-themselves for `ext2`, `dmz1` and `dmz2`. When a firewall blocks the DNS, every command given a
-name fails (`Could not resolve host`): this is intended. When in doubt, test with the addresses
-of the table.
+names the DNS server of each machine:
+
+- `ext2` for `ext1`, `int1` and `int2`;
+- `dmz1` for `router`;
+- themselves for `ext2`, `dmz1` and `dmz2`.
+
+When a firewall blocks the DNS, every command given a name fails (`Could not resolve host`): this
+is intended. When in doubt, test with the addresses of the table.
 
 Rules for the whole lab:
 
@@ -4158,9 +4201,13 @@ Rules for the whole lab:
 écrivez chaque pare-feu dans le fichier **`/etc/nftables.conf` de sa machine**, `ext1` ou `router`,
 complétez-le de question en question et rechargez-le d'un bloc (section @@ref:files@@ des
 Informations, qui l'appelle `/root/firewall.nft` : le nom importe peu, `/etc/nftables.conf` est
-celui que Debian charge au démarrage). Plus de guillemets pour le shell, ni de handle à chercher
-pour placer une règle (on l'écrit à sa place), et des commentaires (`#`) pour s'y retrouver. Le
-fichier existe déjà sur chaque machine : le paquet Debian y a mis un squelette, une table
+celui que Debian charge au démarrage). Vous y gagnez :
+
+- plus de guillemets pour le shell ;
+- plus de handle à chercher pour placer une règle : on l'écrit à sa place ;
+- des commentaires (`#`) pour s'y retrouver.
+
+Le fichier existe déjà sur chaque machine : le paquet Debian y a mis un squelette, une table
 `inet filter` aux chaînes vides `input`, `forward` et `output`. Remplacez-le à partir de la
 question 2 (la question 1 observe les machines sans pare-feu) en gardant cette forme :
 
@@ -4206,11 +4253,15 @@ nft -a list ruleset               # ce qui est réellement chargé (avec les han
 each firewall in the file **`/etc/nftables.conf` of its machine**, `ext1` or `router`, complete it
 question after question and reload it in one go (section @@ref:files@@ of the Informations, which
 calls it `/root/firewall.nft`: the name hardly matters, `/etc/nftables.conf` is the one Debian
-loads at boot). No more quoting for the shell, no handle to look up to place a rule (you write it
-where it belongs), and comments (`#`) to find your way. The file already exists on each machine:
-the Debian package put a skeleton there, a table `inet filter` with empty chains `input`,
-`forward` and `output`. Replace it from question 2 on (question 1 looks at the machines without a
-firewall), keeping this shape:
+loads at boot). What you gain:
+
+- no more quoting for the shell;
+- no handle to look up to place a rule: you write it where it belongs;
+- comments (`#`) to find your way.
+
+The file already exists on each machine: the Debian package put a skeleton there, a table
+`inet filter` with empty chains `input`, `forward` and `output`. Replace it from question 2 on
+(question 1 looks at the machines without a firewall), keeping this shape:
 
 ```
 #!/usr/sbin/nft -f
@@ -4256,17 +4307,19 @@ de la chaîne **`forward`** (section @@ref:forward@@ des Informations).
 
 **(a)** Vérifiez que les machines des trois zones se joignent encore (`ping`, `curl`).
 
-**(b)** Ajoutez à la table de `router` une chaîne de base `forward` de politique **`drop`** et
-vérifiez que plus rien ne traverse le routeur, alors que `router` lui-même joint toujours ses
+**(b)** Ajoutez à la table de `router` une chaîne de base `forward` de politique **`drop`**.
+Vérifiez que plus rien ne traverse le routeur, alors que `router` lui-même joint toujours ses
 voisins.
 
 **(c)** Autorisez les machines de la zone interne à pinguer celles de la DMZ, mais pas celles de
 l'extérieur. Les machines de la DMZ et de l'extérieur ne doivent pouvoir pinguer personne à travers
 le routeur.
 
-**(d)** Autorisez les machines de la zone interne à interroger **leur serveur DNS par défaut**
-(`ext2`, `{ext2}`, en UDP), et lui seul à l'extérieur, et à ouvrir des connexions **HTTP** (port
-TCP {http}, pas {alt}) vers les machines de l'extérieur.
+**(d)** Autorisez les machines de la zone interne :
+
+- à interroger **leur serveur DNS par défaut** (`ext2`, `{ext2}`, en UDP), et lui seul à
+  l'extérieur ;
+- à ouvrir des connexions **HTTP** (port TCP {http}, pas {alt}) vers les machines de l'extérieur.
 
 **(e)** Seules les communications **ouvertes par la zone interne** doivent traverser le routeur
 vers elle. Si vous avez laissé revenir les réponses par des règles sans état (`icmp type
@@ -4279,28 +4332,31 @@ web de **`dmz1`** (`{dmz1}`) sur le port {http}, et rien d'autre dans la DMZ.
 **(g)** Autorisez **`dmz2`** (`{dmz2}`), et elle seule dans la DMZ, à interroger en UDP les
 serveurs DNS de l'extérieur.
 
-**(h)** Autorisez les machines de la zone interne à interroger en UDP le serveur DNS de `dmz2`,
-puis faites de `dmz2` le serveur DNS par défaut de **`int1`** (`/etc/resolv.conf`) et testez.
+**(h)** Autorisez les machines de la zone interne à interroger en UDP le serveur DNS de `dmz2`.
+Puis faites de `dmz2` le serveur DNS par défaut de **`int1`** (`/etc/resolv.conf`) et testez.
 
 Après chaque point, testez ce qui doit passer **et** ce qui doit rester bloqué (un autre port, un
-autre serveur, l'autre sens). `tcpdump` sur `router` et des `counter` sur les règles disent où un
-paquet s'arrête (section @@ref:testing@@).
+autre serveur, l'autre sens).
+
+`tcpdump` sur `router` et des `counter` sur les règles disent où un paquet s'arrête
+(section @@ref:testing@@).
 """: """
 What remains is to filter the packets that **cross** `router`, from one zone to another: this is
 the job of the **`forward`** chain (section @@ref:forward@@ of the Informations).
 
 **(a)** Check that the machines of the three zones still reach each other (`ping`, `curl`).
 
-**(b)** Add to the table of `router` a base chain `forward` with the policy **`drop`** and check
+**(b)** Add to the table of `router` a base chain `forward` with the policy **`drop`**. Check
 that nothing crosses the router any more, while `router` itself still reaches its neighbours.
 
 **(c)** Allow the machines of the internal zone to ping those of the DMZ, but not those of the
 outside. The machines of the DMZ and of the outside must not be able to ping anybody across the
 router.
 
-**(d)** Allow the machines of the internal zone to query **their default DNS server** (`ext2`,
-`{ext2}`, in UDP), and only that one outside, and to open **HTTP** connections (TCP port {http},
-not {alt}) to the machines of the outside.
+**(d)** Allow the machines of the internal zone:
+
+- to query **their default DNS server** (`ext2`, `{ext2}`, in UDP), and only that one outside;
+- to open **HTTP** connections (TCP port {http}, not {alt}) to the machines of the outside.
 
 **(e)** Only the communications **opened by the internal zone** may cross the router towards it.
 If you let the replies come back with stateless rules (`icmp type echo-reply`, `udp sport 53`,
@@ -4313,12 +4369,14 @@ If you let the replies come back with stateless rules (`icmp type echo-reply`, `
 **(g)** Allow **`dmz2`** (`{dmz2}`), and only it in the DMZ, to query in UDP the DNS servers of
 the outside.
 
-**(h)** Allow the machines of the internal zone to query in UDP the DNS server of `dmz2`, then
+**(h)** Allow the machines of the internal zone to query in UDP the DNS server of `dmz2`. Then
 make `dmz2` the default DNS server of **`int1`** (`/etc/resolv.conf`) and test.
 
 After each point, test what must pass **and** what must stay blocked (another port, another
-server, the other direction). `tcpdump` on `router` and `counter` statements on the rules tell
-where a packet stops (section @@ref:testing@@).
+server, the other direction).
+
+`tcpdump` on `router` and `counter` statements on the rules tell where a packet stops
+(section @@ref:testing@@).
 """,
         """
 Lisez l'onglet **Informations** : il présente les zones d'un réseau, les trois chaînes de filtrage
@@ -4357,10 +4415,13 @@ ouvrir des connexions TCP vers les machines de l'extérieur ;
 **(f)** on puisse ouvrir une connexion SSH sur `router` **uniquement depuis `int1`** (`{int1}`) :
 exigez à la fois l'interface d'entrée et l'adresse source (section @@ref:selectors@@).
 
-Testez chaque point, et son contraire : `ping -c 2 -W 1 {r_int}` depuis `int1`, `ping -c 2 -W 1
-{r_ext}` depuis `ext2` ; `nc -v -w 3 {r_int} 22` depuis `int1` puis `int2`. Vérifiez aussi que ces
-règles ne changent rien à ce qui **traverse** le routeur : `curl -m 3 http://ext2/` depuis `int1`
-fonctionne toujours.
+Testez chaque point, et son contraire :
+
+- `ping -c 2 -W 1 {r_int}` depuis `int1`, `ping -c 2 -W 1 {r_ext}` depuis `ext2` ;
+- `nc -v -w 3 {r_int} 22` depuis `int1` puis `int2`.
+
+Vérifiez aussi que ces règles ne changent rien à ce qui **traverse** le routeur :
+`curl -m 3 http://ext2/` depuis `int1` fonctionne toujours.
 """: """
 Now for **`router`**. Create there a table `inet filter` and its base chain **`input`**, which
 filters the packets addressed to the router itself (section @@ref:hooks@@ of the Informations),
@@ -4381,37 +4442,47 @@ connections to the machines of the outside;
 **(f)** an SSH connection to `router` can be opened **from `int1` only** (`{int1}`): require both
 the input interface and the source address (section @@ref:selectors@@).
 
-Test each point, and its opposite: `ping -c 2 -W 1 {r_int}` from `int1`, `ping -c 2 -W 1 {r_ext}`
-from `ext2`; `nc -v -w 3 {r_int} 22` from `int1` then `int2`. Also check that these rules change
-nothing to what **crosses** the router: `curl -m 3 http://ext2/` from `int1` still works.
+Test each point, and its opposite:
+
+- `ping -c 2 -W 1 {r_int}` from `int1`, `ping -c 2 -W 1 {r_ext}` from `ext2`;
+- `nc -v -w 3 {r_int} 22` from `int1` then `int2`.
+
+Also check that these rules change nothing to what **crosses** the router:
+`curl -m 3 http://ext2/` from `int1` still works.
 """,
         """
 On veut contrôler le courrier **émis** par `ext1` (port TCP {mail}). Un faux serveur de courrier
 écoute sur `ext2`, `dmz1` et `dmz2` : `nc -v -w 5 ext2 {mail}` affiche sa bannière `220 …`.
 
 **(a)** Ajoutez à la table de `ext1` une chaîne de base **`output`** (politique `accept`) et une
-règle qui **détruit** les paquets TCP sortant vers le port {mail}. Testez avec `nc -v -w 5 ext2
-{mail}` et `nc -v -w 5 dmz1 {mail}` : que voit le programme ?
+règle qui **détruit** les paquets TCP sortant vers le port {mail}.
+
+Testez avec `nc -v -w 5 ext2 {mail}` et `nc -v -w 5 dmz1 {mail}` : que voit le programme ?
 
 **(b)** Remplacez `drop` par **`reject`** dans cette règle (`nft -a list ruleset` puis `nft replace
 rule …`, ou videz la chaîne) et refaites les tests (section @@ref:verdicts@@ des Informations).
 
 **(c)** Autorisez à présent les connexions vers le port {mail} de **`ext2`** (`{ext2}`) et d'elle
-seule ; les autres restent refusées par `reject`. Attention à l'ordre des règles.
+seule ; les autres restent refusées par `reject`.
+
+Attention à l'ordre des règles.
 """: """
 The mail **sent** by `ext1` (TCP port {mail}) is to be controlled. A fake mail server listens on
 `ext2`, `dmz1` and `dmz2`: `nc -v -w 5 ext2 {mail}` prints its `220 …` banner.
 
 **(a)** Add to the table of `ext1` a base chain **`output`** (policy `accept`) and a rule that
-**drops** the TCP packets leaving for port {mail}. Test with `nc -v -w 5 ext2 {mail}` and
-`nc -v -w 5 dmz1 {mail}`: what does the program see?
+**drops** the TCP packets leaving for port {mail}.
+
+Test with `nc -v -w 5 ext2 {mail}` and `nc -v -w 5 dmz1 {mail}`: what does the program see?
 
 **(b)** Replace `drop` by **`reject`** in this rule (`nft -a list ruleset` then `nft replace
 rule …`, or flush the chain) and run the tests again (section @@ref:verdicts@@ of the
 Informations).
 
 **(c)** Now allow the connections to port {mail} of **`ext2`** (`{ext2}`) and of it only; the
-others stay refused by `reject`. Mind the order of the rules.
+others stay refused by `reject`.
+
+Mind the order of the rules.
 """,
         """
 Sur **`ext1`**, créez une table `inet filter` et sa chaîne de base **`input`** (section
@@ -4432,10 +4503,14 @@ n'acceptez que le trafic retour de ces connexions ;
 
 **(e)** `ext1` réponde aux `ping` venus des autres machines et puisse elle-même en émettre.
 
-Testez après chaque règle : `nft list ruleset`, puis depuis `ext1` `curl -m 3 http://ext2/`,
-`curl -m 3 http://dmz1:8080/`, `ping -c 2 -W 1 dmz1` ; depuis `ext2`, `ping -c 2 -W 1 ext1`
-(accepté) et `curl -m 3 http://ext1/` (bloqué : aucun service n'est encore ouvert). Tant que (c)
-n'est pas faite, les noms ne sont plus résolus sur `ext1` : pourquoi ?
+Testez après chaque règle :
+
+- `nft list ruleset` ;
+- depuis `ext1` : `curl -m 3 http://ext2/`, `curl -m 3 http://dmz1:8080/`, `ping -c 2 -W 1 dmz1` ;
+- depuis `ext2` : `ping -c 2 -W 1 ext1` (accepté) et `curl -m 3 http://ext1/` (bloqué : aucun
+  service n'est encore ouvert).
+
+Tant que (c) n'est pas faite, les noms ne sont plus résolus sur `ext1` : pourquoi ?
 """: """
 On **`ext1`**, create a table `inet filter` and its base chain **`input`** (section
 @@ref:ruleset@@ of the Informations), so that:
@@ -4455,10 +4530,14 @@ return traffic of these connections;
 
 **(e)** `ext1` answers the `ping` of the other machines and can ping them.
 
-Test after each rule: `nft list ruleset`, then from `ext1` `curl -m 3 http://ext2/`,
-`curl -m 3 http://dmz1:8080/`, `ping -c 2 -W 1 dmz1`; from `ext2`, `ping -c 2 -W 1 ext1`
-(accepted) and `curl -m 3 http://ext1/` (blocked: no service is open yet). Until (c) is done,
-names are no longer resolved on `ext1`: why?
+Test after each rule:
+
+- `nft list ruleset`;
+- from `ext1`: `curl -m 3 http://ext2/`, `curl -m 3 http://dmz1:8080/`, `ping -c 2 -W 1 dmz1`;
+- from `ext2`: `ping -c 2 -W 1 ext1` (accepted) and `curl -m 3 http://ext1/` (blocked: no service
+  is open yet).
+
+Until (c) is done, names are no longer resolved on `ext1`: why?
 """,
         """
 `ext1` est aussi un serveur. Complétez sa chaîne `input` :
@@ -4469,9 +4548,12 @@ names are no longer resolved on `ext1`: why?
 **(b)** le serveur SSH (port {ssh}) doit être accessible depuis les machines du **réseau interne**
 (`{net_int}`) et d'elles seules.
 
-Testez : `curl -m 3 http://ext1/` depuis `ext2` et `int1` (réponse), `curl -m 3 http://ext1:{alt}/`
-(délai) ; `nc -v -w 3 ext1 {ssh}` ou `ssh root@ext1` depuis `int1` (la bannière `SSH-2.0-…` ou
-l'invite du mot de passe), puis depuis `ext2` et `dmz1` (délai).
+Testez :
+
+- le web : `curl -m 3 http://ext1/` depuis `ext2` et `int1` (réponse),
+  `curl -m 3 http://ext1:{alt}/` (délai) ;
+- le SSH : `nc -v -w 3 ext1 {ssh}` ou `ssh root@ext1` depuis `int1` (la bannière `SSH-2.0-…` ou
+  l'invite du mot de passe), puis depuis `ext2` et `dmz1` (délai).
 """: """
 `ext1` is also a server. Complete its `input` chain:
 
@@ -4481,9 +4563,12 @@ port {alt} stays closed);
 **(b)** the SSH server (port {ssh}) must be reachable from the machines of the **internal
 network** (`{net_int}`) and from them only.
 
-Test: `curl -m 3 http://ext1/` from `ext2` and `int1` (an answer), `curl -m 3 http://ext1:{alt}/`
-(a timeout); `nc -v -w 3 ext1 {ssh}` or `ssh root@ext1` from `int1` (the banner `SSH-2.0-…` or
-the password prompt), then from `ext2` and `dmz1` (a timeout).
+Test:
+
+- the web: `curl -m 3 http://ext1/` from `ext2` and `int1` (an answer),
+  `curl -m 3 http://ext1:{alt}/` (a timeout);
+- SSH: `nc -v -w 3 ext1 {ssh}` or `ssh root@ext1` from `int1` (the banner `SSH-2.0-…` or the
+  password prompt), then from `ext2` and `dmz1` (a timeout).
 """,
         """
 nftables peut remplir un ensemble **depuis le trafic** et en faire expirer les éléments (section
@@ -4493,12 +4578,16 @@ nftables peut remplir un ensemble **depuis le trafic** et en faire expirer les �
 {cmds}```
 
 Les deux `insert` placent ces règles **en tête** de la chaîne `forward`, la seconde avant la
-première. À quoi sert ce dispositif ? Testez-le :
+première.
+
+Testez ce dispositif :
 
 1. depuis `int1`, `curl -m 3 http://{ext1}/` répond ;
 2. depuis `ext1`, `nc -v -w 2 {int1} {ssh}` (une tentative de connexion SSH vers la zone interne) ;
 3. depuis `int1`, de nouveau `curl -m 3 http://{ext1}/`, puis `curl -m 3 http://{ext2}/` ;
 4. sur `router`, `nft list set inet filter {set}` ; attendez une minute et recommencez l'étape 3.
+
+À quoi sert-il ?
 """: """
 nftables can fill a set **from the traffic** and make its elements expire (section @@ref:sets@@
 of the Informations). On `router`, without removing anything of question 6:
@@ -4507,13 +4596,17 @@ of the Informations). On `router`, without removing anything of question 6:
 {cmds}```
 
 The two `insert` put these rules **at the head** of the `forward` chain, the second one before
-the first. What is this device for? Test it:
+the first.
+
+Test this device:
 
 1. from `int1`, `curl -m 3 http://{ext1}/` answers;
 2. from `ext1`, `nc -v -w 2 {int1} {ssh}` (an attempt to open an SSH connection to the internal
    zone);
 3. from `int1`, again `curl -m 3 http://{ext1}/`, then `curl -m 3 http://{ext2}/`;
 4. on `router`, `nft list set inet filter {set}`; wait one minute and do step 3 again.
+
+What is it for?
 """,
         """
 | zone | réseau | interface de `router` | machines |
