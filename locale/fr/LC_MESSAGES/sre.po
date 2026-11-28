@@ -606,8 +606,11 @@ msgid "also report the progress as JSON lines on stderr (for the web agent)"
 msgstr ""
 "écrire aussi la progression en lignes JSON sur stderr (pour l'agent web)"
 
-msgid "pull the images for this container engine only (by default for every engine this host allows)"
-msgstr "télécharger les images pour ce moteur de conteneurs seulement (par défaut pour tous les moteurs que cette machine autorise)"
+msgid "pull the images for this container engine only; the option may be given several times (by default for every engine this host allows)"
+msgstr "télécharger les images pour ce moteur de conteneurs seulement ; l'option peut être donnée plusieurs fois (par défaut pour tous les moteurs que cette machine autorise)"
+
+msgid "pull an image only when no engine of this host has it: an image the store of an engine lacks is copied from the store of another engine, and an image it has is left as it is"
+msgstr "ne télécharger une image que si aucun moteur de cette machine ne l'a : une image absente du stockage local d'un moteur est copiée depuis celui d'un autre moteur, et une image qu'il a est laissée telle quelle"
 
 msgid "lab .py file(s) or director(ies) to scan recursively"
 msgstr "fichiers projets sre (.py) ou répertoires à parcourir récursivement"

@@ -425,11 +425,23 @@ class PodmanEngine(Engine):
             kwargs.setdefault("stdin", subprocess.DEVNULL)
         kwargs.setdefault("stdout", subprocess.PIPE)
         kwargs.setdefault("stderr", subprocess.PIPE)
+        return self._as_the_account(subprocess.run, argv, environment, kwargs)
+
+    def start(self, argv: list[str], environment: dict | None = None, **kwargs) -> subprocess.Popen:
+        """Start an external command as the account, like :meth:`run`, and give it back
+        running: for an output too large to be captured (an image written out of the store),
+        which the caller reads or hands to another command.  stdin is empty by default."""
+        kwargs.setdefault("stdin", subprocess.DEVNULL)
+        return self._as_the_account(subprocess.Popen, argv, environment, kwargs)
+
+    def _as_the_account(self, launch, argv: list[str], environment: dict | None, kwargs: dict):
+        """*launch* (``subprocess.run`` or ``subprocess.Popen``) of *argv* with the identity,
+        the environment and the working directory of the account."""
         env = {**self._environment(), **(environment or {})}
         identity = self._identity()
         try:
             try:
-                return subprocess.run(argv, env=env, cwd=params.podman_dir, **identity, **kwargs)
+                return launch(argv, env=env, cwd=params.podman_dir, **identity, **kwargs)
             except PermissionError:
                 if "extra_groups" not in identity:
                     raise
@@ -438,7 +450,7 @@ class PodmanEngine(Engine):
                 # it was lowered between the choice above and the start of the command, which
                 # could then not drop the groups of root.  Nothing was run; the other form
                 # starts from either state.
-                return subprocess.run(argv, env=env, cwd=params.podman_dir, **self._identity(lowered=True), **kwargs)
+                return launch(argv, env=env, cwd=params.podman_dir, **self._identity(lowered=True), **kwargs)
         except OSError as e:
             raise EngineError(f"cannot run {argv[0]}: {e.strerror or e} ({params.podman_setup_hint})") from None
 
@@ -1236,4 +1248,23 @@ class PodmanEngine(Engine):
             result = self.podman(["pull", qualified_image(image)], stderr=subprocess.STDOUT)
         except EngineError as e:
             return False, str(e)    # an image that could not be pulled, like any other: the caller goes on
+        return result.returncode == 0, (result.stdout or b"").decode(errors="replace")
+
+    def has_image(self, image):
+        try:
+            return self.podman(["image", "exists", qualified_image(image)]).returncode == 0
+        except EngineError:     # the engine is not set up on this host: its store holds nothing
+            return False
+
+    def open_image_archive(self, image, errors):
+        self._ensure_namespace()
+        # the format Docker loads; on a pipe Podman writes the archive to its standard output
+        return self.start(["podman", "save", "--format", "docker-archive", qualified_image(image)],
+                          stdout=subprocess.PIPE, stderr=errors)
+
+    def load_image_archive(self, stream):
+        try:
+            result = self.podman(["load"], stdin=stream, stderr=subprocess.STDOUT)
+        except EngineError as e:
+            return False, str(e)
         return result.returncode == 0, (result.stdout or b"").decode(errors="replace")

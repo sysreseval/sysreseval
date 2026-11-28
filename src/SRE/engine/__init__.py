@@ -11,6 +11,7 @@ allows (``params.host_allowed_engines()``, the default one first) and recorded i
 by host, ``params.container_engine_by_host``).
 """
 import os
+import tempfile
 import threading
 
 from .. import params
@@ -101,3 +102,52 @@ def engine_names_in_use() -> tuple:
         if name is not None and name not in names:
             names.append(name)
     return tuple(names)
+
+
+def image_sources(image: str, but: str | None = None, unreachable: set | None = None) -> list:
+    """The names of the engines, other than *but* (the default engine of the host without a
+    name), whose store on this host holds *image*: those the host allows first, in its order,
+    then the other engines SRE knows.  **Allowed or not**: a store is only read here, nothing
+    is run with its engine, and a host that changed its engine keeps the images of the one of
+    before.  An engine that is not installed, or whose store does not answer, holds nothing;
+    its name is added to *unreachable* (a set the caller keeps, so that it is asked once)."""
+    try:
+        target = but if but is not None else params.host_container_engine()
+        allowed = list(params.host_allowed_engines())
+    except ValueError as e:
+        raise EngineError(str(e)) from None
+    sources = []
+    for name in allowed + [name for name in params.container_engines if name not in allowed]:
+        if name == target or (unreachable is not None and name in unreachable):
+            continue
+        try:
+            if get_engine(name).has_image(image):
+                sources.append(name)
+        except EngineError:
+            if unreachable is not None:
+                unreachable.add(name)
+    return sources
+
+
+def copy_image(image: str, source: Engine, target: Engine) -> tuple:
+    """Copy *image* from the store of *source* into the store of *target*, on this host: the
+    archive one engine writes is read by the other as it comes, nothing goes to the disk.
+    ``(whether it succeeded, what the failing side said)``; nothing is raised."""
+    with tempfile.TemporaryFile() as errors:
+        try:
+            writing = source.open_image_archive(image, errors)
+        except (EngineError, OSError) as e:
+            return False, str(e)
+        try:
+            loaded, said = target.load_image_archive(writing.stdout)
+        except (EngineError, OSError) as e:
+            loaded, said = False, str(e)
+        finally:
+            writing.stdout.close()      # a load that stopped early: the writer ends on its closed pipe
+            status = writing.wait()
+        if not loaded:
+            return False, said
+        if status != 0:
+            errors.seek(0)
+            return False, errors.read().decode(errors='replace').strip() or f"exit status {status}"
+        return True, said

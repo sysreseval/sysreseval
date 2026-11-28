@@ -204,7 +204,7 @@ The postinst of `sysreseval-agent` creates the `sreweb-x11` user of the virtual 
 | `restart_command` | none | how the agent restarts itself on `sre-web-tool restart` (`POST /v1/restart`): by default `systemctl restart` of its own unit, read from `/proc/self/cgroup`; a command for an agent run otherwise (refused, 409, when neither applies) |
 | `[timeouts]` | `start = 900`, `eval = 600`, `state = 600`, `stop = 300`, `list = 30`, `report = 600`, `save = 900`, `restore = 900` | seconds, per `sre` command (`report`: the spreadsheet / PDF reports of the Archives page, built by `sre report` on this host; `export`, the timeout of the former Kathara export, is still accepted) |
 | `[display]` | `enabled = false` | one virtual X desktop per project whose lab has an `x11_host` machine, shown in the Display tab (see *The Display tab* below): `user` (`sreweb-x11`, the unprivileged account the X processes run as), `xvnc_command` (`Xvnc`, TigerVNC), `window_manager_command` (`openbox`, `""` = none), `geometry` (`1280x800`), `depth` (`24`), `frame_rate` (`30`), `first_display` / `last_display` (`10` / `99`: display `:N` listens on TCP port 6000+N for the containers), `runtime_dir` (`/run/sre-agent`: the RFB sockets and X authority files), `start_timeout` (`10` s for the X server to come up) |
-| `[preload]` | `at_start = false` | the Docker images of the labs pulled by the agent (`sre preload-images`) when the portal gives the host its turn (see *Pre-loading the images* below): `at_start` (the agent asks for a preload each time it starts; `sre-web-tool preload` asks by hand in any case), `paths` (the lab files and directories scanned; default: the lab directories of the installation), `timeout` (`"2h"`: a preload still running after this long is stopped) |
+| `[preload]` | `at_start = false` | the Docker images of the labs pulled by the agent (`sre preload-images`) when the portal gives the host its turn (see *Pre-loading the images* below): `at_start` (the agent asks for a preload each time it starts; `sre-web-tool preload` asks by hand in any case), `paths` (the lab files and directories scanned; default: the lab directories of the installation), `timeout` (`"2h"`: a preload still running after this long is stopped), `from_other_stores` (`false`; `true`: the agent runs the preload with `--from-other-stores`, so that on a host with several container engines an image is downloaded once and copied from one store to the other) |
 | `[usage]` | `interval = "15s"` | what the running projects use, measured by the agent for the portal (*The load of a host* below): `interval` (the time between two measures; `0` = none), `docker_socket` (the socket of the Docker daemon the containers are listed on; default: the one of the host), `cgroup_root` (`/sys/fs/cgroup`: where the cgroups, version 2, of the containers are read), `meminfo` (`/proc/meminfo`: where the memory of the host is read) |
 | `[saves]` | off (no `dir`) | the saved projects (*Saved projects* below): `dir` (the directory every pool host mounts; nothing is saved without it), `user` (`sre`: the account every access to the directory runs as), `max_size_mb` (`512`: a project whose save is larger is not saved), `min_free_mb` (`2048`: no save below this much free space, in the directory and where `sre save` builds its archive), `max_concurrent` (`1`: saves running at once on the host), `timeout` (`30s`: one access to the directory) |
 
@@ -1752,11 +1752,14 @@ agents pull and the portal lets **a few hosts at a time** do it:
 - the portal *gives turns*: at every poll, as many waiting hosts as `[pool] max_preloads` (2)
   leaves free get `POST /v1/preload/start`, the one that waited longest first; the agent then
   runs `sre preload-images --progress` on its lab directories (`[preload] paths`) and reports
-  the image it pulls. A request by hand goes through the same queue: the number of hosts
+  the image it pulls (with `[preload] from_other_stores = true`, `--from-other-stores` too: the
+  registry is then asked only for the images no container engine of the host has, the others
+  are copied from one store of the host to the other or left as they are). A request by hand goes through the same queue: the number of hosts
   downloading never exceeds `max_preloads`, whoever asked;
 - every host that asks takes a turn, even with every image already there: its `docker pull`s
   only check the registry, a few seconds, and an image pushed again under the same tag is
-  fetched.
+  fetched (not with `from_other_stores`: an image a store of the host has is then left as it
+  is, and such a preload asks the registry nothing).
 
 `sre-web-tool list` shows `(preload queued)`, `(preload 2/5)` or `(preload failed)` after the
 state, the Pool page the same as flags (the image being pulled, or the error, as tooltip), and

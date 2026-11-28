@@ -6,7 +6,7 @@ import warnings
 from pathlib import Path
 
 from .. import params
-from ..engine import allowed_engine_names, get_engine
+from ..engine import allowed_engine_names, copy_image, get_engine, image_sources
 from ..params import SRE
 from ..progress import emit_preload
 from ..utils import user_not_allowed, error_quit
@@ -156,16 +156,48 @@ def _pull_image(image: str, engine_name: str | None = None) -> bool:
     return True
 
 
+def _copy_image(image: str, source_name: str, engine_name: str | None = None) -> bool:
+    """Copy a single image from the store of the engine *source_name* of this host into the
+    store of *engine_name* (the default engine of the host without a name).  True when the
+    store then holds the image, False otherwise (the caller pulls it)."""
+    target_name = engine_name if engine_name is not None else params.host_container_engine()
+    print(f"  copying {image} from {source_name} to {target_name} …", flush=True)
+    target = get_engine(engine_name)
+    copied, output = copy_image(image, get_engine(source_name), target)
+    if copied and not target.has_image(image):
+        copied, output = False, f"the store of {target_name} does not hold the image after the copy"
+    if not copied:
+        print(f"  ERROR copying {image} from {source_name} to {target_name}:\n{output}", file=sys.stderr)
+    return copied
+
+
+def _found_on_this_host(image: str, engine_name: str | None, unreachable: set) -> bool:
+    """`--from-other-stores`: whether the store of the engine has *image* without asking the
+    registry: it already holds it (left as it is: a pull would download again the layers of an
+    image that came by a copy), or the store of another engine of this host gave it (the first
+    that has it and whose copy works).  False when no store of the host has the image or no
+    copy worked: the image is then pulled, as without the option."""
+    if get_engine(engine_name).has_image(image):
+        where = f" ({engine_name})" if engine_name else ""
+        print(f"  {image}{where}: already there", flush=True)
+        return True
+    return any(_copy_image(image, source_name, engine_name)
+               for source_name in image_sources(image, engine_name, unreachable))
+
+
 def _engines_to_preload() -> list:
-    """The engines whose store gets the images: the one named with `--engine`, which the host
-    must allow, else every engine the host allows.  `[None]` for a host with one engine and no
-    name given: the default engine, named nowhere in the output."""
+    """The engines whose store gets the images: those named with `--engine` (once or several
+    times, in the order given; the host must allow each), else every engine the host allows.
+    `[None]` for a host with one engine and no name given: the default engine, named nowhere
+    in the output."""
     allowed = allowed_engine_names()
     asked = getattr(SRE.args, 'engine', None)
-    if asked is not None:
-        if asked not in allowed:
-            error_quit(f"this host does not allow the engine {asked} (it allows: {', '.join(allowed)})")
-        return [asked]
+    if asked:
+        names = list(dict.fromkeys([asked] if isinstance(asked, str) else asked))
+        for name in names:
+            if name not in allowed:
+                error_quit(f"this host does not allow the engine {name} (it allows: {', '.join(allowed)})")
+        return names
     return [None] if len(allowed) == 1 else list(allowed)
 
 
@@ -178,6 +210,8 @@ def action_preload_images():
     random_delay = SRE.args.random_delay
     paths = SRE.args.paths
     progress = SRE.args.progress
+    # the registry is only asked for the images no store of this host has
+    from_other_stores = getattr(SRE.args, 'from_other_stores', False) is True
     engines = _engines_to_preload()
 
     py_files = _collect_py_files(paths)
@@ -203,9 +237,12 @@ def action_preload_images():
         time.sleep(delay)
 
     errors = 0
+    unreachable = set()     # the engines whose store did not answer: asked once
     for current, (engine_name, image) in enumerate(pulls, 1):
         if progress:
             emit_preload("pull", image=image, current=current, total=len(pulls))
+        if from_other_stores and _found_on_this_host(image, engine_name, unreachable):
+            continue
         if not (_pull_image(image) if engine_name is None else _pull_image(image, engine_name)):
             errors += 1
             if progress:

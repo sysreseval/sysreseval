@@ -594,8 +594,11 @@ msgstr ""
 "den Fortschritt zusätzlich als JSON-Zeilen auf stderr melden (für den Web-"
 "Agenten)"
 
-msgid "pull the images for this container engine only (by default for every engine this host allows)"
-msgstr "die Images nur für diese Container-Engine herunterladen (standardmäßig für jede Engine, die dieser Rechner erlaubt)"
+msgid "pull the images for this container engine only; the option may be given several times (by default for every engine this host allows)"
+msgstr "die Images nur für diese Container-Engine herunterladen; die Option kann mehrfach angegeben werden (standardmäßig für jede Engine, die dieser Rechner erlaubt)"
+
+msgid "pull an image only when no engine of this host has it: an image the store of an engine lacks is copied from the store of another engine, and an image it has is left as it is"
+msgstr "ein Image nur dann herunterladen, wenn keine Engine dieses Rechners es hat: ein Image, das im lokalen Image-Speicher einer Engine fehlt, wird aus dem einer anderen Engine kopiert, und ein vorhandenes bleibt unverändert"
 
 msgid "lab .py file(s) or director(ies) to scan recursively"
 msgstr "rekursiv zu durchsuchende Labordatei(en) (.py) oder Verzeichnis(se)"

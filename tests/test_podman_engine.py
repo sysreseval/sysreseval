@@ -467,6 +467,26 @@ class TestEffectiveUidChangedByAnotherThread:
         assert (starts[1]['user'], starts[1]['group']) == (1100, 988) and 'extra_groups' not in starts[1]
         assert starts[1]['input'] == b'data' and starts[1]['env'] == starts[0]['env']
 
+    def test_a_command_given_back_running_has_the_same_identity(self, as_root):
+        """`start()`: the environment, the directory and the identity of `run()`, and the same
+        second form when the groups of root could not be dropped."""
+        starts = []
+
+        def popen(argv, **kwargs):
+            starts.append((argv, kwargs))
+            if 'extra_groups' in kwargs:
+                raise PermissionError(1, 'Operation not permitted')
+            return 'running'
+
+        with patch.object(podman_engine.subprocess, 'Popen', side_effect=popen):
+            assert PodmanEngine().start(['podman', 'save', 'x'], stdout=subprocess.PIPE) == 'running'
+        (first, one), (second, two) = starts
+        assert first == second == ['podman', 'save', 'x']
+        assert (one['user'], one['group'], one['extra_groups']) == (1100, 988, [])
+        assert (two['user'], two['group']) == (1100, 988) and 'extra_groups' not in two
+        assert two['stdin'] == subprocess.DEVNULL and two['stdout'] == subprocess.PIPE
+        assert two['cwd'] == params.podman_dir and two['env'] == one['env'] and two['env']['HOME'] == params.podman_dir
+
     def test_a_refusal_in_the_other_form_is_an_error(self, as_root):
         with patch.object(podman_engine.subprocess, 'run', side_effect=PermissionError(1, 'Operation not permitted')) as run:
             with pytest.raises(EngineError, match="cannot run podman: Operation not permitted"):
@@ -2202,6 +2222,42 @@ class TestImages:
             raise EngineError("cannot make the user namespace of Podman for sre: no user manager")
         monkeypatch.setattr(engine, 'podman', refuses)
         assert engine.pull_image(IMAGE) == (False, "cannot make the user namespace of Podman for sre: no user manager")
+
+    @pytest.mark.parametrize('returncode, held', [(0, True), (1, False)])
+    def test_has_image(self, engine, returncode, held):
+        engine.run.reply('podman', 'image', 'exists', returncode=returncode)
+        assert engine.has_image(IMAGE) is held
+        assert engine.run.commands == [['podman', 'image', 'exists', f'docker.io/{IMAGE}']]
+
+    def test_a_host_where_podman_cannot_run_holds_no_image(self, engine, monkeypatch):
+        def refuses(arguments, **kwargs):
+            raise EngineError("cannot make the user namespace of Podman for sre: no user manager")
+        monkeypatch.setattr(engine, 'podman', refuses)
+        assert engine.has_image(IMAGE) is False
+
+    def test_open_image_archive(self, engine):
+        """The archive Docker loads, written on the standard output of a command of the
+        account that is given back running."""
+        started = []
+        engine.start = lambda argv, environment=None, **kwargs: (started.append((argv, kwargs)), 'running')[1]
+        errors = object()
+        assert engine.open_image_archive(IMAGE, errors) == 'running'
+        assert started == [(['podman', 'save', '--format', 'docker-archive', f'docker.io/{IMAGE}'],
+                            {'stdout': subprocess.PIPE, 'stderr': errors})]
+
+    @pytest.mark.parametrize('returncode, loaded', [(0, True), (125, False)])
+    def test_load_image_archive(self, engine, returncode, loaded):
+        engine.run.reply('podman', 'load', returncode=returncode, stdout=b'Loaded image: docker.io/x\n')
+        stream = object()
+        assert engine.load_image_archive(stream) == (loaded, 'Loaded image: docker.io/x\n')
+        (call,) = engine.run.calls
+        assert call.argv == ['podman', 'load'] and call.kwargs == {'stdin': stream, 'stderr': subprocess.STDOUT}
+
+    def test_a_load_where_podman_cannot_run(self, engine, monkeypatch):
+        def refuses(arguments, **kwargs):
+            raise EngineError("cannot run podman: No such file or directory")
+        monkeypatch.setattr(engine, 'podman', refuses)
+        assert engine.load_image_archive(object()) == (False, "cannot run podman: No such file or directory")
 
     def test_nothing_to_capture_at_start_up(self, engine):
         assert engine.capture_root_privileges() is None and engine.run.calls == []

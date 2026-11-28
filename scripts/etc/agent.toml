@@ -118,10 +118,14 @@ user = "sreweb-x11"
 # hand, whatever at_start says.  With at_start, leave sre-preload-images.service disabled on the
 # host: both would pull.  paths: the lab files and directories scanned (default: the lab
 # directories of the installation); timeout: a preload still running after this long is stopped.
+# from_other_stores: on a host with several container engines, each with an image store of its
+# own, an image the store of one lacks is copied from the store of another that has it instead
+# of being downloaded again (the store of an engine the host no longer allows counts too).
 [preload]
 at_start = false
 # paths = ["/opt/sre/lab"]
 # timeout = "2h"
+# from_other_stores = false
 # What the running projects use, measured by this agent for the portal: their containers, the
 # memory and the processor time of each (read in its cgroup, version 2), and the processors the
 # whole host uses.  The portal learns from these figures what a project of each lab costs

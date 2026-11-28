@@ -552,6 +552,21 @@ class TestPreload:
                 assert (await preload_of(h))['state'] == 'pending' and h.calls() == []   # waits for its turn
         run(go())
 
+    def test_the_other_stores_first_when_the_configuration_says_so(self, tmp_path):
+        """``[preload] from_other_stores``: the agent adds the option of `sre preload-images`
+        that takes an image from another store of the host before downloading it."""
+        async def go():
+            async with Harness(tmp_path, mock_env={'MOCK_PRELOAD_IMAGES': json.dumps(['debian:12'])},
+                               preload={'paths': [str(tmp_path)], 'from_other_stores': True}) as h:
+                resp = await h.client.post('/v1/preload/request', headers=self.PORTAL)
+                assert resp.status == 200
+                assert (await h.client.post('/v1/preload/start', headers=self.PORTAL)).status == 200
+                done = await preload_until(h, lambda p: p['state'] != 'running')
+                assert done['state'] == 'done' and done['total'] == 1
+                privileged_call(h.entries()[0], ['preload-images', '--progress', '--from-other-stores', '--',
+                                                 str(tmp_path)], 'root')
+        run(go())
+
     def test_at_start_waits_for_its_turn_then_runs(self, tmp_path):
         images = ['debian:12', 'sysreseval/base:1.0', 'sysreseval/routing-frr:1.0']
         async def go():

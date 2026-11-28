@@ -38,6 +38,7 @@ def mock_sre_args():
     mock.instructor_mode = False
     mock.debug_web_project = False     # getattr(mock, name, False) would give a truthy child mock
     mock.engine = None                 # `--engine`: a child mock would be taken for the name of an engine
+    mock.from_other_stores = False     # `sre preload-images --from-other-stores`
     mock.update_web = False            # `sre re-eval --update-web` would write under /var/lib/sre
     params.SRE.args = mock
     yield mock

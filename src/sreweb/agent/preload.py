@@ -28,6 +28,9 @@ from ..config import PreloadConfig
 log = logging.getLogger('sreweb.agent')
 
 PRELOAD_COMMAND = 'preload-images'
+PROGRESS_OPTION = '--progress'
+#: ``[preload] from_other_stores``: an image is copied from another store of the host first.
+FROM_OTHER_STORES_OPTION = '--from-other-stores'
 PRELOAD_USER = 'root'           # the LOGNAME of the privileged call: no user is behind a preload
 #: The ``status`` of the ``preload`` events of ``sre preload-images --progress`` (``SRE/progress.py``).
 EVENT_START = 'start'
@@ -144,7 +147,8 @@ class Preloader:
             return PRELOAD_FAILED, "no lab directory to scan"
         log.info("preload of the images of %s", ', '.join(self.paths))
         try:
-            run = await self.runner.stream(PRELOAD_USER, sre_args(PRELOAD_COMMAND, *self.paths, options=['--progress']),
+            options = [PROGRESS_OPTION] + ([FROM_OTHER_STORES_OPTION] if self.cfg.from_other_stores else [])
+            run = await self.runner.stream(PRELOAD_USER, sre_args(PRELOAD_COMMAND, *self.paths, options=options),
                                            privileged=True, timeout=self.cfg.timeout)
         except OSError as e:
             return PRELOAD_FAILED, f"cannot run sre: {e}"

@@ -84,11 +84,21 @@ class TestParsing:
         result = sre_cli(['start', 'mylab'])
         assert result.args.instructor_mode is False and result.args.debug_web_project is False
 
-    @pytest.mark.parametrize('command', [['start', 'mylab'], ['restore', '-'], ['preload-images', 'labs']])
-    def test_the_engine_option(self, sre_cli, command):
+    @pytest.mark.parametrize('command, value', [(['start', 'mylab'], 'podman'), (['restore', '-'], 'podman'),
+                                                (['preload-images', 'labs'], ['podman'])])
+    def test_the_engine_option(self, sre_cli, command, value):
         result = sre_cli([command[0], '--engine', 'podman', *command[1:]])
-        assert result.code == 0 and result.args.engine == 'podman'
+        assert result.code == 0 and result.args.engine == value
         assert sre_cli(command).args.engine is None
+
+    def test_the_engines_and_the_other_stores_of_a_preload(self, sre_cli):
+        """`--engine` once per engine whose store gets the images; the stores of the other
+        engines of the host are only looked at when asked."""
+        result = sre_cli(['preload-images', '--engine', 'kathara', '--engine', 'podman', '--from-other-stores', 'labs'])
+        assert result.code == 0 and result.events[-1] == 'action_preload_images'
+        assert result.args.engine == ['kathara', 'podman'] and result.args.from_other_stores is True
+        assert sre_cli(['preload-images', 'labs']).args.from_other_stores is False
+        assert sre_cli(['preload-images', '--engine', 'lxc', 'labs']).code == 2
 
     def test_an_engine_option_that_names_no_engine(self, sre_cli, capsys):
         result = sre_cli(['start', '--engine', 'lxc', 'mylab'])

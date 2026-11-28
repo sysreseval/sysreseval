@@ -1077,6 +1077,13 @@ class TestPreloadImages:
         assert "Found 1 image(s) across 1 file(s):" in out and f"  pulling {params.default_docker_image} …" in out
         assert "All 1 image(s) preloaded successfully." in out
 
+    def test_the_options_of_the_real_command_are_accepted(self, pub):
+        """The engines served and the other stores first: the fake has one store and pulls."""
+        completed = run_mock(pub, 'preload-images', '--progress', '--engine', 'kathara', '--engine', 'podman',
+                             '--from-other-stores', str(pub), user=False)
+        assert completed.returncode == 0 and [event['status'] for event in events(completed)] == ['start', 'pull']
+        assert run_mock(pub, 'preload-images', '--engine', 'lxc', str(pub), user=False).returncode == 2
+
     def test_progress_events(self, pub):
         images = ['debian:12', 'sysreseval/routing-frr:1.0', 'alpine:3']
         completed = run_mock(pub, 'preload-images', '--progress', str(pub), user=False,

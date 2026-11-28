@@ -1146,6 +1146,8 @@ def build_parser() -> argparse.ArgumentParser:
     parser_preload = subparsers.add_parser('preload-images')
     parser_preload.add_argument('--random-delay', type=int, default=0, metavar='seconds')
     parser_preload.add_argument('--progress', action='store_true')
+    parser_preload.add_argument('--engine', action='append', default=None, choices=params.container_engines)
+    parser_preload.add_argument('--from-other-stores', action='store_true', dest='from_other_stores')
     parser_preload.add_argument('paths', nargs='+', metavar='file_or_dir')
     return parser
 

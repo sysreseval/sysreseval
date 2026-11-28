@@ -6,6 +6,8 @@ project is chosen when it is created (``choose_engine``), recorded in its origin
 by every later command (``engine_of_project``).
 """
 import json
+import subprocess
+import sys
 from types import SimpleNamespace
 
 import pytest
@@ -283,3 +285,115 @@ class TestTheEnginesAHostWideCommandGoesOver:
         host(default=PODMAN)
         monkeypatch.setattr(params, 'sre_projects_dir', str(tmp_path / 'missing'))
         assert engine_package.engine_names_in_use() == (PODMAN,)
+
+
+class _Store:
+    """An engine as the copy of an image sees it: a store that writes an image out as the
+    output of a real command, and one that loads what it is given."""
+
+    def __init__(self, program='import sys; sys.stdout.buffer.write(b"archive of " + sys.argv[1].encode())',
+                 loads=True, reads=True, cannot_start=None):
+        self.program, self.loads, self.reads, self.cannot_start = program, loads, reads, cannot_start
+        self.loaded = None
+
+    def open_image_archive(self, image, errors):
+        if self.cannot_start is not None:
+            raise self.cannot_start
+        return subprocess.Popen([sys.executable, '-c', self.program, image], stdin=subprocess.DEVNULL,
+                                stdout=subprocess.PIPE, stderr=errors)
+
+    def load_image_archive(self, stream):
+        if self.reads:
+            self.loaded = stream.read()
+        return self.loads, 'what the load said'
+
+
+class TestCopyOfAnImage:
+    """`copy_image()`: the archive one engine writes is read by the other as it comes."""
+
+    def test_the_archive_goes_from_one_store_to_the_other(self):
+        target = _Store()
+        assert engine_package.copy_image('debian:13', _Store(), target) == (True, 'what the load said')
+        assert target.loaded == b'archive of debian:13'
+
+    def test_a_writer_that_fails(self):
+        """An archive cut short may have been loaded all the same: the copy failed."""
+        source = _Store('import sys; sys.stderr.write("Error: no such image\\n"); sys.exit(3)')
+        assert engine_package.copy_image('debian:13', source, _Store()) == (False, 'Error: no such image')
+        silent = _Store('import sys; sys.exit(4)')
+        assert engine_package.copy_image('debian:13', silent, _Store()) == (False, 'exit status 4')
+
+    def test_a_load_that_fails(self):
+        assert engine_package.copy_image('debian:13', _Store(), _Store(loads=False)) == (False, 'what the load said')
+
+    def test_a_load_that_stops_before_the_end_does_not_wait_for_the_writer(self):
+        """More than a pipe holds: the writer ends on its closed pipe, the copy returns."""
+        source = _Store('import sys; sys.stdout.buffer.write(b"x" * (4 << 20))')
+        assert engine_package.copy_image('debian:13', source, _Store(loads=False, reads=False)) == (
+            False, 'what the load said')
+
+    @pytest.mark.parametrize('error', [EngineError('cannot run podman: not set up'),
+                                       FileNotFoundError(2, 'No such file or directory', 'docker')])
+    def test_a_writer_that_cannot_be_started(self, error):
+        target = _Store()
+        ok, said = engine_package.copy_image('debian:13', _Store(cannot_start=error), target)
+        assert ok is False and said == str(error) and target.loaded is None
+
+    def test_a_load_that_raises(self):
+        class Broken(_Store):
+            def load_image_archive(self, stream):
+                raise EngineError('cannot run podman: not set up')
+        assert engine_package.copy_image('debian:13', _Store(), Broken()) == (False, 'cannot run podman: not set up')
+
+
+class TestTheStoresThatHaveAnImage:
+    """`image_sources()`: the other engines of the host whose store holds an image, allowed
+    there or not."""
+
+    @pytest.fixture
+    def stores(self, monkeypatch):
+        """``stores[name]`` = the images of the store of that engine, or an `EngineError` for
+        an engine that is not installed; ``stores.asked`` = the engines asked, in order."""
+        held = {KATHARA: {'debian:13'}, PODMAN: {'debian:13', 'alpine:3'}}
+        asked = []
+
+        def get_engine(name=None):
+            asked.append(name)
+            if isinstance(held[name], Exception):
+                raise held[name]
+            return SimpleNamespace(has_image=lambda image: image in held[name])
+        monkeypatch.setattr(engine_package, 'get_engine', get_engine)
+        return SimpleNamespace(held=held, asked=asked)
+
+    def test_the_other_engines_that_have_it(self, host, stores):
+        host(default=PODMAN, allowed=(PODMAN, KATHARA))
+        assert engine_package.image_sources('debian:13', PODMAN) == [KATHARA]
+        assert engine_package.image_sources('debian:13', KATHARA) == [PODMAN]
+        assert engine_package.image_sources('alpine:3', PODMAN) == []
+        assert engine_package.image_sources('never:1', KATHARA) == []
+
+    def test_without_a_name_the_default_engine_is_the_one_served(self, host, stores):
+        host(default=PODMAN, allowed=(PODMAN, KATHARA))
+        assert engine_package.image_sources('debian:13') == [KATHARA]
+        assert stores.asked == [KATHARA]
+
+    def test_an_engine_the_host_does_not_allow_is_a_source(self, host, stores):
+        """A host switched from Docker to Podman: its Docker store still has the images."""
+        host(default=PODMAN)
+        assert params.host_allowed_engines() == (PODMAN,)
+        assert engine_package.image_sources('debian:13', PODMAN) == [KATHARA]
+
+    def test_an_engine_that_is_not_installed_holds_nothing_and_is_asked_once(self, host, stores):
+        host(default=PODMAN, allowed=(PODMAN, KATHARA))
+        stores.held[KATHARA] = EngineError('the Kathara engine is asked for on this host and it is not installed')
+        unreachable = set()
+        assert engine_package.image_sources('debian:13', PODMAN, unreachable) == []
+        assert unreachable == {KATHARA} and stores.asked == [KATHARA]
+        assert engine_package.image_sources('alpine:3', PODMAN, unreachable) == []
+        assert stores.asked == [KATHARA]            # not asked again
+        assert engine_package.image_sources('debian:13', PODMAN) == []      # nothing to keep: asked each time
+
+    def test_parameters_that_name_no_engine(self, host, stores):
+        host(default='lxc')
+        with pytest.raises(EngineError, match='not a container engine'):
+            engine_package.image_sources('debian:13')

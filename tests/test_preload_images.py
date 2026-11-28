@@ -56,9 +56,9 @@ def pulls(monkeypatch):
     return pull
 
 
-def run(paths, *, progress=False, random_delay=0, user=False, engine=None):
+def run(paths, *, progress=False, random_delay=0, user=False, engine=None, from_other_stores=False):
     SRE.args = SimpleNamespace(paths=[str(p) for p in paths], progress=progress, random_delay=random_delay,
-                               user=user, debug=False, engine=engine)
+                               user=user, debug=False, engine=engine, from_other_stores=from_other_stores)
     preload_images.action_preload_images()
 
 
@@ -270,12 +270,23 @@ class TestEveryEngineOfTheHost:
         assert [step['current'] for step in steps if step['status'] == 'pull'] == list(range(1, 2 * len(EXPECTED) + 1))
 
     def test_one_engine_asked_for(self, lab_dir, pulls, two_engines):
-        run([lab_dir], engine='kathara')
+        run([lab_dir], engine=['kathara'])
         assert pulls.asked == [('kathara', image) for image in EXPECTED]
+
+    def test_several_engines_asked_for(self, lab_dir, pulls, two_engines):
+        """In the order given (the first one pulls what the second could copy), each once."""
+        run([lab_dir], engine=['kathara', 'podman', 'kathara'])
+        assert pulls.asked == [('kathara', image) for image in EXPECTED] + [('podman', image) for image in EXPECTED]
+
+    def test_one_of_the_engines_asked_for_is_not_allowed(self, lab_dir, pulls, capsys):
+        with pytest.raises(SystemExit) as exit_info:
+            run([lab_dir], engine=['kathara', 'podman'])
+        assert exit_info.value.code == 1 and pulls.asked == []
+        assert "this host does not allow the engine podman (it allows: kathara)" in capsys.readouterr().err
 
     def test_an_engine_the_host_does_not_allow(self, lab_dir, pulls, capsys):
         with pytest.raises(SystemExit) as exit_info:
-            run([lab_dir], engine='podman')
+            run([lab_dir], engine=['podman'])
         assert exit_info.value.code == 1 and pulls.asked == []
         assert "this host does not allow the engine podman (it allows: kathara)" in capsys.readouterr().err
 
@@ -291,3 +302,185 @@ class TestEveryEngineOfTheHost:
         assert preload_images._pull_image('debian:12', 'podman') and preload_images._pull_image('debian:12')
         assert asked == ['podman', None]
         assert capsys.readouterr().out == "  pulling debian:12 (podman) …\n  pulling debian:12 …\n"
+
+
+class FakeHost:
+    """The image stores of a host, one per engine SRE knows, behind the three things the
+    command asks of the engine package: an engine by name (`has_image`, `pull_image`), the
+    other stores that have an image, a copy from one store to another.  Everything asked is
+    kept in ``done``, in order."""
+
+    def __init__(self, monkeypatch, **stores):
+        self.stores = {name: set(images) for name, images in stores.items()}
+        self.done = []
+        self.failing_pulls, self.failing_copies, self.not_installed, self.copies_nothing = set(), set(), set(), False
+        monkeypatch.setattr(preload_images, 'get_engine', self.engine)
+        monkeypatch.setattr(preload_images, 'image_sources', self.sources)
+        monkeypatch.setattr(preload_images, 'copy_image', self.copy)
+
+    def engine(self, name=None):
+        name = name or params.host_container_engine()
+        host = self
+
+        class Engine:
+            def has_image(self, image):
+                host.done.append(('has', name, image))
+                return image in host.stores[name]
+
+            def pull_image(self, image):
+                host.done.append(('pull', name, image))
+                if (name, image) in host.failing_pulls:
+                    return False, 'manifest unknown'
+                host.stores[name].add(image)
+                return True, 'pulled'
+        Engine.name = name
+        return Engine()
+
+    def sources(self, image, but=None, unreachable=None):
+        target = but or params.host_container_engine()
+        found = []
+        for name in self.stores:
+            if name == target or name in unreachable:
+                continue
+            if name in self.not_installed:
+                self.done.append(('not installed', name))
+                unreachable.add(name)
+            elif image in self.stores[name]:
+                found.append(name)
+        return found
+
+    def copy(self, image, source, target):
+        self.done.append(('copy', source.name, target.name, image))
+        if (source.name, image) in self.failing_copies:
+            return False, 'Error: reading the archive'
+        if not self.copies_nothing:
+            self.stores[target.name].add(image)
+        return True, 'Loaded image'
+
+    def of(self, *kinds):
+        return [step for step in self.done if step[0] in kinds]
+
+
+class TestFromOtherStores:
+    """`--from-other-stores`: an image the store of an engine lacks is copied from the store of
+    another engine of the host when one has it, and pulled otherwise."""
+
+    ONE, OTHER = 'debian:12', 'alpine:3.20'
+
+    @pytest.fixture
+    def lab(self, tmp_path):
+        """A lab file naming two images (and the default one, which every lab file gets)."""
+        (tmp_path / 'lab.py').write_text('specs = {"a": {"image": "debian:12"}, "b": {"image": "alpine:3.20"}}\n')
+        return tmp_path
+
+    @pytest.fixture
+    def both_allowed(self, monkeypatch):
+        monkeypatch.setattr(params, 'container_engine', params.container_engine_podman)
+        monkeypatch.setattr(params, 'container_engines_allowed', ('podman', 'kathara'))
+
+    @property
+    def images(self):
+        return sorted({self.ONE, self.OTHER, params.default_docker_image})
+
+    def test_without_the_option_no_store_is_asked_anything(self, lab, both_allowed, monkeypatch):
+        """The command of before: one pull per engine and image, whatever the stores hold."""
+        host = FakeHost(monkeypatch, podman=[], kathara=self.images)
+        run([lab])
+        assert host.done == [('pull', 'podman', image) for image in self.images] + [
+            ('pull', 'kathara', image) for image in self.images]
+
+    def test_an_image_another_store_has_is_copied_and_not_pulled(self, lab, both_allowed, monkeypatch, capsys):
+        host = FakeHost(monkeypatch, podman=[], kathara=[self.ONE])
+        run([lab], engine=['podman'], from_other_stores=True)
+        assert host.of('copy', 'pull') == [
+            ('pull', 'podman', self.OTHER),                     # nobody has it: the registry
+            ('copy', 'kathara', 'podman', self.ONE),            # no pull after the copy
+            ('pull', 'podman', params.default_docker_image)]
+        assert host.stores['podman'] == set(self.images)
+        out = capsys.readouterr().out
+        assert f"  copying {self.ONE} from kathara to podman …\n" in out
+        assert f"  pulling {self.OTHER} (podman) …\n" in out and f"pulling {self.ONE}" not in out
+        assert "All 3 image(s) preloaded successfully." in out
+
+    def test_an_image_the_store_already_has_is_left_as_it_is(self, lab, both_allowed, monkeypatch, capsys):
+        """The registry is not asked: a pull would download again the layers of an image that
+        came by a copy.  Nothing is copied either, whatever the other store holds."""
+        host = FakeHost(monkeypatch, podman=self.images, kathara=self.images)
+        run([lab], from_other_stores=True, progress=True)
+        assert host.of('copy', 'pull') == []
+        captured = capsys.readouterr()
+        assert f"  {self.ONE} (podman): already there\n" in captured.out
+        assert f"  {self.ONE} (kathara): already there\n" in captured.out
+        assert "All 3 image(s) preloaded successfully." in captured.out
+        # each of them is a step for the agent all the same
+        assert [step['current'] for step in events(captured.err) if step['status'] == 'pull'] == [1, 2, 3, 4, 5, 6]
+
+    def test_an_image_nobody_has_is_pulled_once_and_copied(self, lab, both_allowed, monkeypatch):
+        """The first engine downloads it, the second takes it from the first."""
+        host = FakeHost(monkeypatch, podman=[], kathara=[])
+        run([lab], from_other_stores=True)
+        assert host.of('copy', 'pull') == [('pull', 'podman', image) for image in self.images] + [
+            ('copy', 'podman', 'kathara', image) for image in self.images]
+        assert host.stores['kathara'] == host.stores['podman'] == set(self.images)
+
+    def test_a_copy_that_fails_is_followed_by_the_pull(self, lab, both_allowed, monkeypatch, capsys):
+        host = FakeHost(monkeypatch, podman=[], kathara=self.images)
+        host.failing_copies.add(('kathara', self.ONE))
+        run([lab], engine=['podman'], from_other_stores=True, progress=True)
+        assert host.of('copy', 'pull')[1:3] == [('copy', 'kathara', 'podman', self.ONE), ('pull', 'podman', self.ONE)]
+        captured = capsys.readouterr()
+        assert f"  ERROR copying {self.ONE} from kathara to podman:\nError: reading the archive\n" in captured.err
+        # the image is there in the end: no error step for the agent
+        assert [step['status'] for step in events(captured.err)] == ['start', 'pull', 'pull', 'pull']
+
+    def test_a_copy_that_leaves_nothing_in_the_store_is_a_failed_copy(self, lab, both_allowed, monkeypatch, capsys):
+        """An archive loaded under another name: the store is asked again, then the registry."""
+        host = FakeHost(monkeypatch, podman=[], kathara=[self.ONE])
+        host.copies_nothing = True
+        run([lab], engine=['podman'], from_other_stores=True)
+        assert ('pull', 'podman', self.ONE) in host.done
+        assert "the store of podman does not hold the image after the copy" in capsys.readouterr().err
+
+    def test_neither_copied_nor_pulled_is_an_error(self, lab, both_allowed, monkeypatch, capsys):
+        host = FakeHost(monkeypatch, podman=[], kathara=[self.ONE])
+        host.failing_copies.add(('kathara', self.ONE))
+        host.failing_pulls.add(('podman', self.ONE))
+        with pytest.raises(SystemExit) as exit_info:
+            run([lab], engine=['podman'], from_other_stores=True, progress=True)
+        assert exit_info.value.code == 1
+        steps = events(capsys.readouterr().err)
+        assert [step for step in steps if step['status'] == 'error'] == [
+            {'phase': 'preload', 'status': 'error', 'image': self.ONE}]
+
+    def test_a_store_the_host_does_not_allow_is_used(self, lab, monkeypatch, capsys):
+        """A host with one engine (named nowhere in the output of before): the store of the
+        engine it had gives its images."""
+        monkeypatch.setattr(params, 'container_engine', params.container_engine_podman)
+        host = FakeHost(monkeypatch, podman=[self.OTHER], kathara=self.images)
+        run([lab], from_other_stores=True)
+        assert host.of('copy', 'pull') == [('copy', 'kathara', 'podman', image)
+                                           for image in self.images if image != self.OTHER]
+        out = capsys.readouterr().out
+        assert f"  copying {self.ONE} from kathara to podman …\n" in out
+        assert f"  {self.OTHER}: already there\n" in out        # the engine of such a host is named nowhere
+
+    def test_an_engine_that_is_not_installed_is_asked_once(self, lab, both_allowed, monkeypatch):
+        host = FakeHost(monkeypatch, podman=[], kathara=self.images)
+        host.not_installed.add('kathara')
+        run([lab], engine=['podman'], from_other_stores=True)
+        assert host.of('not installed') == [('not installed', 'kathara')]
+        assert host.of('copy', 'pull') == [('pull', 'podman', image) for image in self.images]
+
+    def test_the_steps_told_to_the_agent_keep_their_form(self, lab, both_allowed, monkeypatch, capsys):
+        host = FakeHost(monkeypatch, podman=[], kathara=self.images)
+        run([lab], engine=['podman'], from_other_stores=True, progress=True)
+        assert host.of('pull') == []
+        assert events(capsys.readouterr().err) == [{'phase': 'preload', 'status': 'start', 'total': 3}] + [
+            {'phase': 'preload', 'status': 'pull', 'image': image, 'current': n, 'total': 3}
+            for n, image in enumerate(self.images, 1)]
+
+    def test_only_the_value_true_turns_it_on(self, lab, both_allowed, monkeypatch):
+        """An argument object that answers anything (a mock) does not ask for copies."""
+        host = FakeHost(monkeypatch, podman=[], kathara=self.images)
+        run([lab], engine=['podman'], from_other_stores=object())
+        assert host.of('copy', 'has') == []

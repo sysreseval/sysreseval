@@ -247,6 +247,22 @@ class KatharaEngine(Engine):
         )
         return result.returncode == 0, result.stdout.decode(errors='replace')
 
+    def has_image(self, image):
+        try:
+            result = subprocess.run(['docker', 'image', 'inspect', '--format', '{{.Id}}', image],
+                                    stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+        except OSError:     # no docker command on this host
+            return False
+        return result.returncode == 0
+
+    def open_image_archive(self, image, errors):
+        return subprocess.Popen(['docker', 'save', image],
+                                stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=errors)
+
+    def load_image_archive(self, stream):
+        result = subprocess.run(['docker', 'load'], stdin=stream, stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
+        return result.returncode == 0, result.stdout.decode(errors='replace')
+
     def register_progress_handlers(self, pull, deploy):
         from Kathara.event.EventDispatcher import EventDispatcher
         dispatcher = EventDispatcher.get_instance()

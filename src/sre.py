@@ -244,10 +244,14 @@ def parse_args():
                                 help=_('wait a random delay of 0 to N seconds before pulling'))
     parser_preload.add_argument('--progress', action='store_true',
                                 help=_('also report the progress as JSON lines on stderr (for the web agent)'))
-    parser_preload.add_argument('--engine', metavar='engine', dest='engine', default=None,
+    parser_preload.add_argument('--engine', metavar='engine', dest='engine', default=None, action='append',
                                 choices=params.container_engines,
-                                help=_('pull the images for this container engine only (by default for every '
-                                       'engine this host allows)'))
+                                help=_('pull the images for this container engine only; the option may be given '
+                                       'several times (by default for every engine this host allows)'))
+    parser_preload.add_argument('--from-other-stores', action='store_true', dest='from_other_stores',
+                                help=_('pull an image only when no engine of this host has it: an image the '
+                                       'store of an engine lacks is copied from the store of another engine, '
+                                       'and an image it has is left as it is'))
     parser_preload.add_argument('paths', nargs='+', metavar='file_or_dir',
                                 help=_('lab .py file(s) or director(ies) to scan recursively'))
 

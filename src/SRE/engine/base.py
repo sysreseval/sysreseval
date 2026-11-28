@@ -257,6 +257,25 @@ class Engine(ABC):
         """Download *image*: ``(whether it succeeded, the output of the download)``."""
 
     @abstractmethod
+    def has_image(self, image: str) -> bool:
+        """Whether the store of the engine holds *image*.  False too when the store cannot be
+        asked (the programs of the engine are not there, the caller may not reach it)."""
+
+    @abstractmethod
+    def open_image_archive(self, image: str, errors):
+        """Start writing *image* out of the store as a Docker archive (what ``docker save``
+        writes: every engine loads it): the running command, a ``subprocess.Popen`` whose
+        ``stdout`` is the archive; what it says goes to the file *errors*.  The caller reads
+        the archive (or hands it to :meth:`load_image_archive` of another engine), closes it
+        and waits for the command.  An :class:`EngineError` or an ``OSError`` when the command
+        cannot be started."""
+
+    @abstractmethod
+    def load_image_archive(self, stream) -> tuple[bool, str]:
+        """Load into the store the image of the Docker archive read from *stream* (a file with
+        a descriptor, a pipe): ``(whether it succeeded, what the load said)``."""
+
+    @abstractmethod
     def register_progress_handlers(self, pull, deploy):
         """Have the engine report the downloads of a deployment to *pull* (``started()``,
         ``progress(progress=...)``, ``ended()``) and the start of the machines to *deploy*

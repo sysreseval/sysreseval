@@ -1342,12 +1342,17 @@ class PreloadConfig:
     paths: list = field(default_factory=list)   # the lab files / directories scanned; empty = the lab
                                                 # directories of the installation
     timeout: float = 7200.0           # a preload still running after this long is stopped (failed)
+    # an image the store of an engine lacks is copied from the store of another engine of the
+    # host when one has it, instead of being downloaded (`sre preload-images --from-other-stores`)
+    from_other_stores: bool = False
 
 
 def _check_preload(p: PreloadConfig, path: str):
     where = f"{path}: preload."
     if not isinstance(p.at_start, bool):
         raise ConfigError(f"{where}at_start must be true or false")
+    if not isinstance(p.from_other_stores, bool):
+        raise ConfigError(f"{where}from_other_stores must be true or false")
     if not isinstance(p.paths, list) or not all(isinstance(x, str) and x.startswith('/') for x in p.paths):
         raise ConfigError(f"{where}paths must be a list of absolute paths")
     if p.timeout <= 0:

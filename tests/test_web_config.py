@@ -786,17 +786,22 @@ class TestAgentConfig:
         its own timeout (not one of ``[timeouts]``, which a restart of the agent waits for)."""
         cfg = agent_config_from_dict({'token': 't' * 32}, sre_exe='/x', state_dir='/y')
         assert cfg.preload.at_start is False and cfg.preload.paths == [] and cfg.preload.timeout == 7200.0
+        assert cfg.preload.from_other_stores is False       # the images are downloaded, as before
         assert 'preload' not in cfg.timeouts and 'preload-images' not in cfg.timeouts
         p = agent_config_from_dict({'token': 't' * 32, 'preload': {
             'at_start': True, 'paths': ['/opt/sre/lab', '/srv/labs/x.py'], 'timeout': '45m'}},
             sre_exe='/x', state_dir='/y').preload
         assert p.at_start is True and p.paths == ['/opt/sre/lab', '/srv/labs/x.py'] and p.timeout == 2700.0
+        assert agent_config_from_dict({'token': 't' * 32, 'preload': {'from_other_stores': True}},
+                                      sre_exe='/x', state_dir='/y').preload.from_other_stores is True
         with pytest.raises(ValueError, match=r'\[preload\] must be a table'):
             agent_config_from_dict({'token': 't' * 32, 'preload': True}, sre_exe='/x', state_dir='/y')
 
     @pytest.mark.parametrize('preload, fragment', [
         ({'foo': 1}, 'unknown key'),
         ({'at_start': 'yes'}, 'at_start'),
+        ({'from_other_stores': 'yes'}, 'from_other_stores'),
+        ({'from_other_stores': 1}, 'from_other_stores'),
         ({'paths': '/opt/sre/lab'}, 'paths'),
         ({'paths': ['lab']}, 'paths'),
         ({'paths': [1]}, 'paths'),

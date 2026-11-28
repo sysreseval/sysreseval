@@ -340,6 +340,55 @@ class TestImagesAndProgress:
         assert commands == [(['docker', 'pull', 'sysreseval/base13:1'],
                              {'stdout': kathara_engine.subprocess.PIPE, 'stderr': kathara_engine.subprocess.STDOUT})]
 
+    @pytest.mark.parametrize('returncode, held', [(0, True), (1, False)])
+    def test_has_image(self, engine, monkeypatch, returncode, held):
+        commands = []
+
+        def run(command, **kwargs):
+            commands.append((command, kwargs))
+            return SimpleNamespace(returncode=returncode)
+
+        monkeypatch.setattr(kathara_engine.subprocess, 'run', run)
+        assert engine.has_image('sysreseval/base13:1') is held
+        nothing = kathara_engine.subprocess.DEVNULL
+        assert commands == [(['docker', 'image', 'inspect', '--format', '{{.Id}}', 'sysreseval/base13:1'],
+                             {'stdin': nothing, 'stdout': nothing, 'stderr': nothing})]
+
+    def test_a_host_without_the_docker_command_holds_no_image(self, engine, monkeypatch):
+        def run(command, **kwargs):
+            raise FileNotFoundError(2, 'No such file or directory', 'docker')
+
+        monkeypatch.setattr(kathara_engine.subprocess, 'run', run)
+        assert engine.has_image('debian:13') is False
+
+    def test_open_image_archive(self, engine, monkeypatch):
+        started = []
+
+        def popen(command, **kwargs):
+            started.append((command, kwargs))
+            return 'the running command'
+
+        monkeypatch.setattr(kathara_engine.subprocess, 'Popen', popen)
+        errors = object()
+        assert engine.open_image_archive('debian:13', errors) == 'the running command'
+        assert started == [(['docker', 'save', 'debian:13'],
+                            {'stdin': kathara_engine.subprocess.DEVNULL, 'stdout': kathara_engine.subprocess.PIPE,
+                             'stderr': errors})]
+
+    @pytest.mark.parametrize('returncode, loaded', [(0, True), (1, False)])
+    def test_load_image_archive(self, engine, monkeypatch, returncode, loaded):
+        commands = []
+
+        def run(command, **kwargs):
+            commands.append((command, kwargs))
+            return SimpleNamespace(returncode=returncode, stdout=b'Loaded image: debian:13\n')
+
+        monkeypatch.setattr(kathara_engine.subprocess, 'run', run)
+        stream = object()
+        assert engine.load_image_archive(stream) == (loaded, 'Loaded image: debian:13\n')
+        assert commands == [(['docker', 'load'], {'stdin': stream, 'stdout': kathara_engine.subprocess.PIPE,
+                                                  'stderr': kathara_engine.subprocess.STDOUT})]
+
     def test_register_progress_handlers(self, engine, monkeypatch):
         module = MagicMock()
         monkeypatch.setitem(sys.modules, 'Kathara.event.EventDispatcher', module)
