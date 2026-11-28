@@ -2160,7 +2160,7 @@ the rate loses nothing, so measure with three times the rate (≤ 1.33 times the
 `ofproto/trace` refuses `tp_src` / `tp_dst` after `udp` (`prerequisites not met`) while `add-flow` takes them:
 `udp_dst` / `tcp_dst` work in both; a flow refused by the switch (`ipv4_dst` without `eth_type`) makes the REST call
 succeed and comes back as an ERROR (`OFPBMC_BAD_PREREQ`); `osken-manager` also listens on 6633. Example:
-`lab/sre/_DRAFT_misc/sdn.py`.
+`lab/sre/_DRAFT_misc/sdn1.py`.
 
 Verified for Open vSwitch without controller (s17, 2026-11-25, `netdev13:1.36`): a tunnel port takes a `tag`
 like any port (VLAN local ↔ VNI without any flow), the kernel loads `vxlan` and `geneve` by itself (OVS creates

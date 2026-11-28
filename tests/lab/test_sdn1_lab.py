@@ -361,12 +361,11 @@ class TestLab:
                     assert f['choices'][0] != answers[f['name']], f['name']
 
     def test_hashes_are_new(self, lab):
-        """Random question hashes, none of them taken from sdn.py (whose questions they replace)."""
+        """Random question hashes, none of them shared with sdn2.py."""
         def hashes(path):
             return set(re.findall(r'hash="([0-9a-f]{16})"', path.read_text()))
         mine = hashes(_LAB_PATH)
         assert len(mine) == 12
-        assert not mine & hashes(_LAB_PATH.with_name('sdn.py'))
         assert not mine & hashes(_LAB_PATH.with_name('sdn2.py'))
 
 

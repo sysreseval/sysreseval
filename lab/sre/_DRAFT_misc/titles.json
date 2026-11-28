@@ -47,7 +47,6 @@
     "rip.py": 30,
     "rsyslog.py": 43,
     "scan-hardening.py": 61,
-    "sdn.py": 23,
     "sdn1.py": 28,
     "sdn2.py": 22,
     "sdwan.py": 53,
@@ -183,10 +182,6 @@
   "evpn-mpls.py": {
     "en": "EVPN and MPLS: data centre interconnection",
     "fr": "EVPN et MPLS : interconnexion de data centres"
-  },
-  "sdn.py": {
-    "en": "SDN: Open vSwitch, OpenFlow and controllers",
-    "fr": "SDN : Open vSwitch, OpenFlow et contrôleurs"
   },
   "sdn1.py": {
     "en": "SDN 1: Open vSwitch, OpenFlow and controllers",

@@ -1,4 +1,5 @@
-"""Open vSwitch / OpenFlow helpers of the SDN lab (``lab/sre/_DRAFT_misc/sdn.py``).
+"""Open vSwitch / OpenFlow helpers of the SDN labs (``lab/sre/_DRAFT_misc/sdn1.py``, ``sdn2.py``,
+``openvswitch.py``).
 
 The switches and controllers run the image ``sysreseval/netdev13`` (``images/netdev13/Dockerfile``):
 Debian 13's Open vSwitch 3.5 (kernel datapath: the module ``openvswitch`` of the host, loaded by the

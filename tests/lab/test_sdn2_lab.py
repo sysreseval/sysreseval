@@ -376,7 +376,6 @@ class TestLab:
             return set(re.findall(r'hash="([0-9a-f]{16})"', path.read_text()))
         mine = hashes(_LAB_PATH)
         assert len(mine) == 10
-        assert not mine & hashes(_LAB_PATH.with_name('sdn.py'))
         assert not mine & hashes(_LAB_PATH.with_name('sdn1.py'))
 
 

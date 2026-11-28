@@ -1,8 +1,9 @@
-"""Tests of lib/sdn.py (Open vSwitch / OpenFlow helpers of the SDN lab).
+"""Tests of lib/sdn.py (Open vSwitch / OpenFlow helpers of the SDN labs).
 
 The fixtures of tests/mock_data/sdn/ are outputs captured on s17 (2026-11-24, Open vSwitch 3.5.0, OS-Ken
-3.0.1, iperf3 3.18), extracted from the real evaluations of tests/mock_data/sdn/lab/ (``ovs_state_*``,
-``flows_*``, ``meters_*``, ``trace_*``, ``iperf_udp_final.json``) or run by hand (``ofctl_show_sw2.txt``).
+3.0.1, iperf3 3.18), extracted from the real evaluations of the former SDN lab sdn.py (removed on 2026-11-28
+with its evaluations: sdn1.py holds its parts) (``ovs_state_*``, ``flows_*``, ``meters_*``, ``trace_*``,
+``iperf_udp_final.json``) or run by hand (``ofctl_show_sw2.txt``).
 Those of tests/mock_data/sdn/ovs/ come from the evaluations of the Open vSwitch lab
 (tests/mock_data/openvswitch/lab/, s17, 2026-11-25, image netdev13:1.36), but ``*_tor2_no_partner.txt``, run
 by hand on its switch tor2 before the other end had its bond.
