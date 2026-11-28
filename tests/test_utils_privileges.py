@@ -100,3 +100,75 @@ class TestTheHelpers:
         utils_privileges.gain_privileges_if_needed(lab(True))
         utils_privileges.drop_privileges_permanently_if_not_needed(lab(True))
         assert as_root == []
+
+
+@pytest.fixture
+def ids(monkeypatch):
+    """The process is root: the calls that change its ids and its groups are recorded, not made
+    (`refuse` names one that the kernel refuses)."""
+    calls, refuse = [], set()
+
+    def recorded(name):
+        def call(value):
+            if name in refuse:
+                raise PermissionError(1, 'Operation not permitted')
+            calls.append((name, value))
+        return call
+    monkeypatch.setattr(utils_privileges.os, 'getuid', lambda: 0)
+    for name in ('seteuid', 'setgroups', 'setgid', 'setuid'):
+        monkeypatch.setattr(utils_privileges.os, name, recorded(name))
+    monkeypatch.setattr(utils_privileges.params, 'sre_uid', 1100)
+    monkeypatch.setattr(utils_privileges.params, 'docker_gid', 988)
+    return SimpleNamespace(calls=calls, refuse=refuse)
+
+
+#: Becoming the sre account for good: the effective uid raised first (it may have been lowered,
+#: and the calls after it need the rights of root), no supplementary group kept, then the group
+#: and at last the uid (after which nothing more could be changed).
+FOR_GOOD = [('seteuid', 0), ('setgroups', []), ('setgid', 988), ('setuid', 1100)]
+
+
+class TestNoGroupOfRootIsKept:
+    """`setgid()` and `setuid()` leave the supplementary groups as they are: a process that
+    gives up root with them alone keeps the groups root had (group 0 under sudo) and reads or
+    writes what those groups may.  Both places that become the sre account drop them."""
+
+    def test_the_permanent_drop(self, ids):
+        utils_privileges.drop_privileges_permanently()
+        assert ids.calls == FOR_GOOD
+
+    def test_the_permanent_drop_of_a_lab_that_needs_no_root(self, ids, engine):
+        engine(False)
+        utils_privileges.drop_privileges_permanently_if_not_needed(lab(True))
+        assert ids.calls == FOR_GOOD
+
+    def test_the_child_of_a_host_command(self, ids):
+        utils_privileges.preexec_drop_to_sre()
+        assert ids.calls == FOR_GOOD
+
+    @pytest.mark.parametrize('refused, message', [
+        ('setgroups', 'cannot drop the supplementary groups'),
+        ('setgid', 'cannot drop gid to 988'),
+        ('setuid', 'cannot drop uid to 1100')])
+    def test_a_refused_step_ends_the_command(self, ids, refused, message):
+        """Nothing goes on with part of root's rights: the command ends, and no later step is
+        tried."""
+        ids.refuse.add(refused)
+        with pytest.raises(SystemExit) as e:
+            utils_privileges.drop_privileges_permanently()
+        assert message in str(e.value)
+        assert ids.calls == FOR_GOOD[:[name for name, _ in FOR_GOOD].index(refused)]
+
+    def test_a_refused_step_in_the_child_keeps_the_command_from_running(self, ids):
+        """`subprocess` turns an exception of its preexec function into an error of the start:
+        the host command is not run with the ids it had."""
+        ids.refuse.add('setgroups')
+        with pytest.raises(PermissionError):
+            utils_privileges.preexec_drop_to_sre()
+        assert ids.calls == [('seteuid', 0)]
+
+    def test_nothing_for_a_process_that_is_not_root(self, ids, monkeypatch):
+        monkeypatch.setattr(utils_privileges.os, 'getuid', lambda: 1100)
+        utils_privileges.drop_privileges_permanently()
+        utils_privileges.preexec_drop_to_sre()
+        assert ids.calls == []

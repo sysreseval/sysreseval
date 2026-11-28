@@ -24,10 +24,19 @@ def set_sudo_uid_for_username(username: str) -> None:
 
 
 def _drop_permanently():
-    """Permanently drop root (real + effective + saved uid/gid). Exits on failure."""
+    """Permanently drop root (real + effective + saved uid/gid, and the supplementary groups).
+    Exits on failure."""
     # sre.py may have already lowered the effective uid; restore it briefly so
-    # setgid() has CAP_SETGID, then drop everything permanently via setuid().
+    # setgroups() and setgid() have CAP_SETGID, then drop everything permanently via setuid().
     os.seteuid(0)
+    # The supplementary groups survive setgid() and setuid(): without this the process, and the
+    # code of a lab it then runs, kept the groups of root (group 0 under sudo) and what they
+    # may read or write.  None is kept: the account works with docker_gid alone, as the
+    # commands of the Podman engine and of the web agent do (extra_groups=[]).
+    try:
+        os.setgroups([])
+    except OSError as e:
+        sys.exit(f"sre: fatal: cannot drop the supplementary groups: {e}")
     try:
         os.setgid(params.docker_gid)
     except OSError as e:
@@ -78,8 +87,15 @@ def preexec_drop_to_sre():
     """preexec_fn for subprocess.run: drop to sre uid/gid in the child process.
 
     Called after fork() but before exec(), so it only affects the child.
-    Guarantees host commands never run as root even in privileged projects.
+    Guarantees host commands never run as root even in privileged projects, nor with a group
+    of root: the supplementary groups are dropped as in `_drop_permanently()`.
+
+    The parent may have lowered its effective uid (the evaluations of `sre eval-all` do): the
+    child raises its own first, since the three calls below need the rights of root.  Without
+    that, setgid() was refused there and the command was not run at all.
     """
     if os.getuid() == 0:
+        os.seteuid(0)
+        os.setgroups([])
         os.setgid(params.docker_gid)
         os.setuid(params.sre_uid)
