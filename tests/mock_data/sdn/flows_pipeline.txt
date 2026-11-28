@@ -1,0 +1,13 @@
+OFPST_FLOW reply (OF1.3) (xid=0x2):
+ cookie=0x0, duration=1078.460s, table=0, n_packets=10, n_bytes=980, priority=100,ip,in_port=20,dl_src=02:53:44:e4:de:5e,nw_src=172.27.94.194 actions=goto_table:1
+ cookie=0x0, duration=1078.460s, table=0, n_packets=10, n_bytes=600, priority=100,arp,in_port=20,dl_src=02:53:44:e4:de:5e,arp_spa=172.27.94.194 actions=goto_table:1
+ cookie=0x0, duration=1078.460s, table=0, n_packets=10, n_bytes=980, priority=100,ip,in_port=36,dl_src=02:53:44:54:f6:a1,nw_src=172.27.94.166 actions=goto_table:1
+ cookie=0x0, duration=1078.460s, table=0, n_packets=10, n_bytes=600, priority=100,arp,in_port=36,dl_src=02:53:44:54:f6:a1,arp_spa=172.27.94.166 actions=goto_table:1
+ cookie=0x0, duration=1078.460s, table=0, n_packets=10, n_bytes=980, priority=100,ip,in_port=30,dl_src=02:53:44:23:84:c1,nw_src=172.27.94.33 actions=goto_table:1
+ cookie=0x0, duration=1078.460s, table=0, n_packets=10, n_bytes=600, priority=100,arp,in_port=30,dl_src=02:53:44:23:84:c1,arp_spa=172.27.94.33 actions=goto_table:1
+ cookie=0x0, duration=1078.460s, table=0, n_packets=0, n_bytes=0, priority=0 actions=drop
+ cookie=0x0, duration=1078.460s, table=1, n_packets=18, n_bytes=1460, priority=100,dl_dst=02:53:44:e4:de:5e actions=output:20
+ cookie=0x0, duration=1078.460s, table=1, n_packets=17, n_bytes=1400, priority=100,dl_dst=02:53:44:54:f6:a1 actions=output:36
+ cookie=0x0, duration=1078.459s, table=1, n_packets=19, n_bytes=1520, priority=100,dl_dst=02:53:44:23:84:c1 actions=output:30
+ cookie=0x0, duration=1078.459s, table=1, n_packets=6, n_bytes=360, priority=50,dl_dst=ff:ff:ff:ff:ff:ff actions=FLOOD
+ cookie=0x0, duration=1078.459s, table=1, n_packets=0, n_bytes=0, priority=0 actions=drop

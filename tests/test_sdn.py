@@ -376,3 +376,69 @@ class TestConntrackTraceCapture:
         queued = flows[0]
         assert queued.actions == ['set_queue:1', 'NORMAL'] and queued.outputs() == ['NORMAL']
         assert queued.fields()['ipv4_src'] == '192.168.222.84' and queued.priority == 100
+
+
+class TestGroupsPipelineSsl:
+    """The helpers of the labs sdn1.py / sdn2.py: groups, pipelines, traces through a group, get-ssl.
+
+    ``groups_*``, ``flows_pipeline.txt``, ``flows_lb_select.txt``, ``trace_ff_*`` and ``get_ssl_sw.txt`` come from
+    the final evaluation of tests/mock_data/sdn2/lab/ (s13, 2026-11-28, image netdev13:1.36): sw2, sw1, sw3a (the
+    traces of steps 1 and 3: both links up, then link3p down) and sw5."""
+
+    def test_select_group(self):
+        groups = sdn.parse_groups(_fixture('groups_select.txt'))
+        assert list(groups) == [1]
+        group = groups[1]
+        assert group.type == 'select' and len(group.buckets) == 2
+        first, second = group.buckets
+        assert first.actions == ['set_field:02:53:44:77:cb:e6->eth_dst', 'set_field:172.26.102.212->ip_dst',
+                                 'output:16']
+        assert first.outputs() == ['16'] and second.outputs() == ['33']
+        assert first.watch_port is None and first.weight is None
+
+    def test_fast_failover_group(self):
+        group = sdn.parse_groups(_fixture('groups_ff.txt'))[1]
+        assert group.type == 'fast_failover'
+        assert [(b.watch_port, b.outputs()) for b in group.buckets] == [('47', ['47']), ('40', ['40'])]
+
+    def test_group_forms(self):
+        groups = sdn.parse_groups(' group_id=3,type=all,bucket=bucket_id:0,weight:100,actions=output:1,output:2\n'
+                                  ' group_id=4,type=indirect\n'
+                                  'OFPST_GROUP_DESC reply (OF1.3) (xid=0x2):\n')
+        assert groups[3].type == 'all' and groups[3].buckets[0].bucket_id == 0
+        assert groups[3].buckets[0].weight == 100 and groups[3].buckets[0].outputs() == ['1', '2']
+        assert groups[4].type == 'indirect' and groups[4].buckets == []
+        assert sdn.parse_groups('') == {}
+        assert sdn.groups_cmd('br0') == 'ovs-ofctl -O OpenFlow13 --no-names dump-groups br0'
+
+    def test_flow_groups_and_rewrites(self):
+        flows = sdn.parse_flows(_fixture('flows_lb_select.txt'))
+        assert flows[0].groups() == [1] and flows[0].outputs() == []
+        assert flows[0].fields()['ipv4_dst'] == '172.26.102.54'
+        assert flows[1].outputs() == ['15'] and flows[1].groups() == []
+        assert flows[1].actions[:2] == ['set_field:02:53:44:f2:bf:a3->eth_src', 'set_field:172.26.102.54->ip_src']
+        assert flows[-1].outputs() == ['NORMAL'] and flows[-1].priority == 0
+
+    def test_pipeline(self):
+        flows = sdn.parse_flows(_fixture('flows_pipeline.txt'))
+        assert [f.goto_tables() for f in flows if f.table == 0] == [[1]] * 6 + [[]]
+        table1 = [f for f in flows if f.table == 1]
+        assert [f.outputs() for f in table1] == [['20'], ['36'], ['30'], ['FLOOD'], []]
+        assert sdn.table_miss(flows, 1).drops and sdn.table_miss(flows, 0).drops
+        assert flows[1].fields()['eth_type'] == 0x0806 and flows[1].match['arp_spa'] == '172.27.94.194'
+
+    def test_trace_through_a_group(self):
+        primary = sdn.parse_trace(_fixture('trace_ff_primary.txt'))
+        assert primary.outputs() == ['47'] and primary.buckets() == [0] and primary.forwarded
+        backup = sdn.parse_trace(_fixture('trace_ff_backup.txt'))
+        assert backup.outputs() == ['40'] and backup.buckets() == [1] and backup.datapath_actions == '3'
+        assert sdn.parse_trace('').outputs() == [] and sdn.parse_trace('').buckets() == []
+
+    def test_get_ssl(self):
+        ssl = sdn.parse_get_ssl(_fixture('get_ssl_sw.txt'))
+        assert ssl.configured and not ssl.bootstrap
+        assert ssl.ca_cert == '/etc/openvswitch/pki/cacert.pem'
+        assert ssl.private_key == '/etc/openvswitch/pki/sw5-privkey.pem'
+        assert not sdn.parse_get_ssl('').configured
+        partial = sdn.parse_get_ssl('Private key: /k.pem\nCertificate: /c.pem\nCA Certificate: \nBootstrap: true\n')
+        assert not partial.configured and partial.bootstrap and partial.ca_cert is None

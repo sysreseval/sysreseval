@@ -13,7 +13,7 @@ flows to observe and to filter through the bridges).  Fixture
 """
 import shlex
 from pathlib import Path
-from typing import Any, Dict
+from typing import Any, Dict, List
 
 from SRE.lib_sre import Grade0, NetScheme0
 from firewall import http_field
@@ -77,6 +77,39 @@ def get_http_echo(grade: Grade0, src: str, host, port: int = 80, step: int = 1, 
     request failed or until the tests have run)."""
     out, code = grade.test(src, http_echo_cmd(host, port, timeout), step=step, timeout=timeout + 5, allow_error=True)
     return parse_http_echo(out if code == 0 else '')
+
+
+#: the line that ends each answer of :func:`http_echo_burst_cmd`
+ECHO_BURST_END = '==SRE-ECHO=='
+ECHO_BURST_DIR = '/tmp/sre_echo_burst'
+
+
+def http_echo_burst_cmd(host, port: int = 80, count: int = 12, timeout: int = 3) -> str:
+    """*count* ``curl`` requests of the echo page sent **at once** (one connection each, so as many
+    source ports: what a load balancer spreads), then their answers in order, each followed by a
+    line :data:`ECHO_BURST_END` (nothing before it for a failed request).  At most *timeout*
+    seconds in all, where *count* calls of :func:`get_http_echo` in one step run one after the
+    other (the commands of a machine at a step form one batch)."""
+    url = f"http://{str(host).split('/')[0]}:{int(port)}/?burst="
+    return (f"rm -rf {ECHO_BURST_DIR}; mkdir -p {ECHO_BURST_DIR}; for i in $(seq {int(count)}); do "
+            f"curl -s -m {int(timeout)} \"{url}$i\" > {ECHO_BURST_DIR}/$i & done; wait; "
+            f"for i in $(seq {int(count)}); do cat {ECHO_BURST_DIR}/$i; echo; echo {ECHO_BURST_END}; done; "
+            f"rm -rf {ECHO_BURST_DIR}")
+
+
+def parse_http_echo_burst(text: str) -> List[Dict[str, Any]]:
+    """The answers of :func:`http_echo_burst_cmd`, in order (:func:`parse_http_echo` of each;
+    every field empty for a failed request; an empty list without output)."""
+    return [parse_http_echo(chunk) for chunk in (text or '').split(ECHO_BURST_END)[:-1]]
+
+
+def get_http_echo_burst(grade: Grade0, src: str, host, port: int = 80, count: int = 12, step: int = 1,
+                        timeout: int = 3) -> List[Dict[str, Any]]:
+    """The answers of *count* simultaneous requests of the echo page of ``host:port`` from *src*
+    (:func:`http_echo_burst_cmd`), parsed; an empty list until the tests have run."""
+    out, _ = grade.test(src, http_echo_burst_cmd(host, port, count, timeout), step=step, timeout=timeout + 10,
+                        allow_error=True)
+    return parse_http_echo_burst(out)
 
 
 def get_udp_echo(grade: Grade0, src: str, host, port: int = 530, step: int = 1, timeout: int = 2) -> Dict[str, Any]:

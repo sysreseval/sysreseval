@@ -1,0 +1,2 @@
+OFPST_GROUP_DESC reply (OF1.3) (xid=0x2):
+ group_id=1,type=select,bucket=actions=set_field:02:53:44:77:cb:e6->eth_dst,set_field:172.26.102.212->ip_dst,output:16,bucket=actions=set_field:02:53:44:77:63:86->eth_dst,set_field:172.26.102.29->ip_dst,output:33

@@ -19,6 +19,9 @@ Grade side::
     flows = get_flows(grade, 'sw3', 'br0')       # [Flow(table, priority, match, actions, n_packets...)]
     trace = get_trace(grade, 'sw2', 'br0', 'in_port=3,tcp,nw_src=...')   # trace.dropped
     meters = get_meters(grade, 'sw4a', 'br0')    # {meter_id: Meter(flags, bands)}
+    groups = get_groups(grade, 'sw2', 'br0')     # {group_id: Group(type, buckets[Bucket(actions, watch_port)])}
+    trace.outputs(); trace.buckets()             # the output:N ports and the buckets a trace went through
+    ssl = get_ssl(grade, 'sw5')                  # SslConfig(private_key, certificate, ca_cert).configured
 
 The formats were captured on s17 (Open vSwitch 3.5.0, OS-Ken 3.0.1, 2026-11-24): ``tests/mock_data/sdn/``.
 """
@@ -591,6 +594,15 @@ class Flow:
     def meter_ids(self) -> List[int]:
         return [i for i in (_int(a.split(":", 1)[1]) for a in self.actions if a.startswith("meter:")) if i is not None]
 
+    def goto_tables(self) -> List[int]:
+        """The tables of the ``goto_table:N`` instructions (``resubmit(,N)`` is not one)."""
+        return [i for i in (_int(a.split(":", 1)[1]) for a in self.actions if a.startswith("goto_table:"))
+                if i is not None]
+
+    def groups(self) -> List[int]:
+        """The groups of the ``group:N`` actions."""
+        return [i for i in (_int(a.split(":", 1)[1]) for a in self.actions if a.startswith("group:")) if i is not None]
+
 
 def parse_flow_line(line: str) -> Optional[Flow]:
     text = line.strip()
@@ -661,6 +673,15 @@ class Trace:
     @property
     def forwarded(self) -> bool:
         return self.datapath_actions is not None and self.datapath_actions.strip() != "drop"
+
+    def outputs(self) -> List[str]:
+        """The OpenFlow ports of the ``output:N`` actions the trace went through, in order (the
+        ``Datapath actions:`` line names datapath ports, which are other numbers)."""
+        return re.findall(r"\boutput:(\d+)", self.text)
+
+    def buckets(self) -> List[int]:
+        """The group buckets the trace chose (``-> using bucket N``), in order."""
+        return [int(n) for n in re.findall(r"-> using bucket (\d+)", self.text)]
 
 
 def parse_trace(text: str) -> Trace:
@@ -755,6 +776,113 @@ def get_meters(grade: Grade0, machine: str, bridge: str = "br0", step: int = 1) 
     out, _ = grade.test(machine, f"ovs-ofctl -O OpenFlow13 dump-meters {bridge}", step=step, timeout=15,
                         allow_error=True)
     return parse_meters(out)
+
+
+#: group types as ovs-ofctl prints them → their OpenFlow names
+GROUP_TYPES = {"ff": "fast_failover"}
+
+
+def _action_outputs(actions: Sequence[str]) -> List[str]:
+    return Flow(actions=list(actions)).outputs()
+
+
+@dataclass
+class Bucket:
+    actions: List[str] = field(default_factory=list)
+    watch_port: Optional[str] = None  # as printed: a number, or a reserved name
+    weight: Optional[int] = None
+    bucket_id: Optional[int] = None
+
+    def outputs(self) -> List[str]:
+        """The output targets of the bucket's actions (the forms of :meth:`Flow.outputs`)."""
+        return _action_outputs(self.actions)
+
+
+@dataclass
+class Group:
+    group_id: int
+    type: str = ""  # all, select, indirect, fast_failover (ovs-ofctl prints ff)
+    buckets: List[Bucket] = field(default_factory=list)
+    text: str = ""
+
+
+def parse_groups(text: str) -> Dict[int, Group]:
+    """``ovs-ofctl -O OpenFlow13 dump-groups <br>`` → ``{group_id: Group}``.
+
+    A line is ``group_id=7,type=select,bucket=actions=...,bucket=watch_port:31,actions=output:31``
+    (OVS 3.5); the actions of a bucket come after its ``actions=``."""
+    groups: Dict[int, Group] = {}
+    for line in (text or "").splitlines():
+        line = line.strip()
+        if not line.startswith("group_id="):
+            continue
+        head, *buckets = line.split(",bucket=")
+        fields = dict(item.partition("=")[::2] for item in head.split(","))
+        group_id = _int(fields.get("group_id"))
+        if group_id is None:
+            continue
+        kind = fields.get("type", "")
+        group = Group(group_id=group_id, type=GROUP_TYPES.get(kind, kind), text=line)
+        for raw in buckets:
+            props, sep, actions = raw.partition("actions=")
+            if not sep:
+                props, actions = raw, ""
+            bucket = Bucket(actions=[a for a in _split_top(actions) if a])
+            for item in props.split(","):
+                key, _, value = item.partition(":")
+                if key == "watch_port":
+                    bucket.watch_port = value
+                elif key == "weight":
+                    bucket.weight = _int(value)
+                elif key == "bucket_id":
+                    bucket.bucket_id = _int(value)
+            group.buckets.append(bucket)
+        groups[group_id] = group
+    return groups
+
+
+def groups_cmd(bridge: str = "br0") -> str:
+    return f"ovs-ofctl -O OpenFlow13 --no-names dump-groups {bridge}"
+
+
+def get_groups(grade: Grade0, machine: str, bridge: str = "br0", step: int = 1) -> Dict[int, Group]:
+    out, _ = grade.test(machine, groups_cmd(bridge), step=step, timeout=15, allow_error=True)
+    return parse_groups(out)
+
+
+@dataclass
+class SslConfig:
+    private_key: Optional[str] = None
+    certificate: Optional[str] = None
+    ca_cert: Optional[str] = None
+    bootstrap: bool = False
+
+    @property
+    def configured(self) -> bool:
+        """A private key, a certificate and a CA certificate are set."""
+        return bool(self.private_key and self.certificate and self.ca_cert)
+
+
+def parse_get_ssl(text: str) -> SslConfig:
+    """``ovs-vsctl get-ssl`` → :class:`SslConfig` (empty when the switch has no SSL record: the
+    command then prints nothing)."""
+    keys = {"Private key": "private_key", "Certificate": "certificate", "CA Certificate": "ca_cert"}
+    config = SslConfig()
+    for line in (text or "").splitlines():
+        name, sep, value = line.partition(":")
+        if not sep:
+            continue
+        name, value = name.strip(), value.strip()
+        if name in keys:
+            setattr(config, keys[name], value or None)
+        elif name == "Bootstrap":
+            config.bootstrap = value == "true"
+    return config
+
+
+def get_ssl(grade: Grade0, machine: str, step: int = 1) -> SslConfig:
+    out, _ = grade.test(machine, "ovs-vsctl --timeout=3 get-ssl", step=step, timeout=10, allow_error=True)
+    return parse_get_ssl(out)
 
 
 def parse_ofctl_show(text: str) -> Dict[str, Any]:

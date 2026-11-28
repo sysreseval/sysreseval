@@ -48,6 +48,8 @@
     "rsyslog.py": 43,
     "scan-hardening.py": 61,
     "sdn.py": 23,
+    "sdn1.py": 28,
+    "sdn2.py": 22,
     "sdwan.py": 53,
     "snmp.py": 84,
     "ssh2.py": 11,
@@ -185,6 +187,14 @@
   "sdn.py": {
     "en": "SDN: Open vSwitch, OpenFlow and controllers",
     "fr": "SDN : Open vSwitch, OpenFlow et contrôleurs"
+  },
+  "sdn1.py": {
+    "en": "SDN 1: Open vSwitch, OpenFlow and controllers",
+    "fr": "SDN 1 : Open vSwitch, OpenFlow et contrôleurs"
+  },
+  "sdn2.py": {
+    "en": "SDN 2: pipelines, groups and controller applications",
+    "fr": "SDN 2 : pipelines, groupes et applications de contrôle"
   },
   "openvswitch.py": {
     "en": "Open vSwitch: VLANs, bonding, tunnels, stateful firewall and QoS",

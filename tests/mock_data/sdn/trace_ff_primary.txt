@@ -1,0 +1,13 @@
+Flow: icmp,in_port=45,vlan_tci=0x0000,dl_src=02:53:44:ab:c9:b2,dl_dst=02:53:44:a7:65:00,nw_src=192.168.218.79,nw_dst=192.168.218.221,nw_tos=0,nw_ecn=0,nw_ttl=0,nw_frag=no,icmp_type=8,icmp_code=0
+
+bridge("br0")
+-------------
+ 0. in_port=45, priority 100
+    group:1
+     -> using bucket 0
+    bucket 0
+            output:47
+
+Final flow: unchanged
+Megaflow: recirc_id=0,eth,ip,in_port=45,nw_frag=no
+Datapath actions: 2

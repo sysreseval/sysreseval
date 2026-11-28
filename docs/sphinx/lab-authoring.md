@@ -2121,6 +2121,8 @@ from sdn import (ovs_start_cmd, ovs_bridge_cmd, osken_start_cmd, rest_cmd, get_o
 from sdn import (ovs_bond_cmd, ovs_tunnel_cmd, ovs_internal_port_cmd, ovs_mirror_cmd, ovs_policing_cmd,
                  ovs_qos_cmd, OVS_TABLES_FULL, get_bond_show, parse_bond_show, get_lacp_show, parse_lacp_show,
                  get_conntrack, parse_conntrack, capture_start_cmd, capture_read_cmd, count_icmp_echo)
+# groups, pipelines, TLS (the SDN 2 lab)
+from sdn import get_groups, parse_groups, groups_cmd, get_ssl, parse_get_ssl
 ```
 
 The switches and controllers run the image `sysreseval/netdev13` (`images/netdev13/Dockerfile`, base13 + FRR, Open
@@ -2146,6 +2148,9 @@ API: `/stats/switches`, `/stats/flow/<dpid>`, `/stats/flowentry/add`, `/stats/me
 | `get_conntrack(grade, m)` / `parse_conntrack(text)` | `ovs-appctl dpctl/dump-conntrack` → `ConnEntry(proto, orig, reply, state, zone)`, `matches(src=, dst=, dport=, sport=)` |
 | `trace_flow(..., sport=, tcp_flags=0x012)`, `get_trace(..., ct_next=['trk,new'])` | the exact TCP flags of a traced segment; the state the connection tracking gives the packet after each `ct()` (`--ct-next`): the last `Datapath actions:` line is still the verdict |
 | `capture_start_cmd(name, iface, bpf)` / `capture_read_cmd(name, bpf)`, `count_icmp_echo(text, a, b)` | a background `tcpdump -U -w` started in one step of the evaluation and read in a later one (the steps run one after the other, the machines of a step at the same time) |
+| `get_groups(grade, m, br)` / `parse_groups(text)` | `ovs-ofctl -O OpenFlow13 --no-names dump-groups` → `{group_id: Group(type, buckets)}`, `type` `all` / `select` / `indirect` / `fast_failover` (OVS prints `ff`), `Bucket(actions, watch_port, weight, bucket_id)` with `outputs()` |
+| `Flow.goto_tables()` / `Flow.groups()`, `Trace.outputs()` / `Trace.buckets()` | the targets of `goto_table:N` / `group:N`; the OpenFlow ports of the `output:N` a trace went through (its `Datapath actions:` line names datapath ports) and the buckets it chose (`-> using bucket N`) |
+| `get_ssl(grade, m)` / `parse_get_ssl(text)` | `ovs-vsctl get-ssl` → `SslConfig(private_key, certificate, ca_cert, bootstrap)`, `configured` when the three files are set |
 
 Verified on Debian 13 (s17, 2026-11-24): the kernel datapath works in a non-privileged Kathara container (caps
 `NET_ADMIN`, `SYS_ADMIN`...) and on its VDE interfaces, one `ovs-system` datapath per network namespace; `ovs-ctl`
@@ -2170,6 +2175,25 @@ disabled (two unbonded links facing it make no loop); `ingress_policing_rate` (a
 `linux-htb` queue limit a 3 s UDP iperf3 to 1.01 and 0.97 times their rates; with `tag` and `trunks` and no
 `vlan_mode` the port is an access port (`ignoring trunks in favor of implicit vlan` in the log). Example:
 `lab/sre/_DRAFT_misc/openvswitch.py`.
+
+Verified for groups, remote management and controller applications (s13, 2026-11-28, `netdev13:1.36`):
+`ovs-vsctl --db=tcp:<switch>:6640` from a machine running no Open vSwitch daemon creates a bridge, its ports
+(`ofport_request`) and a passive controller `ptcp:P` in one transaction once the switch has `set-manager
+ptcp:6640:<address>`, and `ovs-ofctl -O OpenFlow13 ... tcp:<switch>:P` then programs the bridge (a passive
+controller row stays `is_connected: false` without a client); a `select` group spreads separate connections by
+a symmetric L4 hash (`hash(sym_l4(0)),recirc` in the datapath: 12 connections to a virtual IP rewritten by two
+buckets went 7 / 5) and keeps a connection on its bucket; a `fast_failover` group switches over as soon as `ip
+link set ethX down` runs in the switch's container (`config: PORT_DOWN`, `state: LINK_DOWN`, no ping lost), and
+`ofproto/trace` names the bucket (`-> bucket 0: not live due to port 31`, `-> using bucket 1`); `osken-manager`
+loads an application from a file path (`osken-manager /root/apps/app.py`); OS-Ken 3.0.1 builds its TLS server
+with `ssl.SSLContext` (works on Python 3.13), `--ctl-privkey` / `--ctl-cert` turn both its ports (6653, 6633) into
+TLS and `--ca-certs` makes it require the switch's certificate; certificates made by `ovs-pki` or by `lib/tls.py`
+(`generate_server_cert_pem` for the controller, `generate_client_cert_pem` for the switch) connect a switch
+configured by `ovs-vsctl set-ssl` + `ssl:` target. An `ingress_policing_rate` of 2 Mbit/s on two links between two
+switches keeps a loop of FLOOD entries small (one looping ARP: about 3000 packets per second per port). The
+commands of one machine at one step run one after the other: `server_echo_helpers.get_http_echo_burst()` sends
+*count* requests at once (one command), where *count* `get_http_echo()` would wait for each timeout in turn.
+Examples: `lab/sre/_DRAFT_misc/sdn1.py`, `lab/sre/_DRAFT_misc/sdn2.py`.
 
 ### SD-WAN helpers (from `/opt/sre/lib/sdwan.py` and `/opt/sre/lib/sdwan_agent.py`)
 

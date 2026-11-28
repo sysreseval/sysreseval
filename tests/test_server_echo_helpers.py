@@ -12,8 +12,8 @@ sys.path.insert(0, str(Path(__file__).parent.parent / 'lib'))
 
 import server_echo  # noqa: E402
 from server_echo_helpers import (  # noqa: E402
-    ECHO_PATH, ECHO_PID_FILE, echo_start_cmd, get_http_echo, get_udp_echo, http_echo_cmd, install_echo_server,
-    parse_http_echo, udp_echo_cmd,
+    ECHO_BURST_END, ECHO_PATH, ECHO_PID_FILE, echo_start_cmd, get_http_echo, get_http_echo_burst, get_udp_echo,
+    http_echo_burst_cmd, http_echo_cmd, install_echo_server, parse_http_echo, parse_http_echo_burst, udp_echo_cmd,
 )
 
 MOCK = Path(__file__).parent / 'mock_data' / 'vlan'
@@ -165,3 +165,20 @@ def test_server_echo_script_is_self_contained():
     assert source.startswith("#!/usr/bin/env python3") and "if __name__ == '__main__':" in source
     assert all(f"import {mod}" in source for mod in ('socket', 'struct', 'threading'))
     assert 'from SRE' not in source and 'import bridging' not in source and 'server_echo_helpers' not in source.split('"""')[2]
+
+
+def test_http_echo_burst():
+    """Requests sent at once by one command (the commands of a machine at one step run in turn), the answers
+    in order; the burst output below is the shape the command prints, the pages are the fixture's."""
+    cmd = http_echo_burst_cmd('10.0.0.9/24', 80, count=3, timeout=2)
+    assert cmd.count('curl -s -m 2 "http://10.0.0.9:80/?burst=$i"') == 1 and '& done; wait;' in cmd
+    assert cmd.startswith('rm -rf /tmp/sre_echo_burst; mkdir -p') and cmd.endswith('rm -rf /tmp/sre_echo_burst')
+    page = fixture('echo_m3_ext1.txt')
+    out = f"{page}\n{ECHO_BURST_END}\n\n{ECHO_BURST_END}\n{page.replace('ext1', 'ext2')}\n{ECHO_BURST_END}\n"
+    answers = parse_http_echo_burst(out)
+    assert [a['server'] for a in answers] == ['ext1', '', 'ext2'] and answers[0]['client_port'] == '52198'
+    assert parse_http_echo_burst('') == []
+    grade = make_grade({cmd: (out, 0)})
+    assert [a['server'] for a in get_http_echo_burst(grade, 'c1', '10.0.0.9/24', 80, count=3, timeout=2)] == \
+        ['ext1', '', 'ext2']
+    assert grade.test.call_args[1]['timeout'] == 12 and grade.test.call_args[1]['allow_error'] is True

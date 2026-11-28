@@ -1,0 +1,2 @@
+OFPST_GROUP_DESC reply (OF1.3) (xid=0x2):
+ group_id=1,type=ff,bucket=watch_port:47,actions=output:47,bucket=watch_port:40,actions=output:40

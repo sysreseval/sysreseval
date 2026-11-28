@@ -1,0 +1,4 @@
+Private key: /etc/openvswitch/pki/sw5-privkey.pem
+Certificate: /etc/openvswitch/pki/sw5-cert.pem
+CA Certificate: /etc/openvswitch/pki/cacert.pem
+Bootstrap: false
