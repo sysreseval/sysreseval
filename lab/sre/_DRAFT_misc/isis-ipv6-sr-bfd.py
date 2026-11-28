@@ -45,7 +45,8 @@ default_language = 'fr'
 tr = make_tr(default_language)
 
 title = tr("IS-IS : IPv6 multi-topologie, segment routing et BFD",
-           en="IS-IS: IPv6 multi-topology, segment routing and BFD")
+           en="IS-IS: IPv6 multi-topology, segment routing and BFD",
+           de="IS-IS: IPv6-Multi-Topologie, Segment Routing und BFD")
 shared_path = True
 allow_self_grade = True
 no_mark_on_self_grade = True
@@ -761,25 +762,29 @@ compte les destinations protégées.
             self.cmd(r, "systemctl start frr", step=3)
 
     @sre_state(user_allowed=False, description=tr("Partie 1 : solution (IPv6 et multi-topologie)",
-                                                    en="Part 1: solution (IPv6 and multi-topology)"))
+                                                    en="Part 1: solution (IPv6 and multi-topology)",
+                                                    de="Teil 1: Lösung (IPv6 und Multi-Topologie)"))
     def solve_mt(self):
         self._apply(self.solution_ipv6())
         self._apply(self.solution_topology(), step=2)
         self.cmd('mt_r1', f"sleep {CONVERGE_WAIT}", step=3)
 
     @sre_state(user_allowed=False, description=tr("Partie 2 : solution (segment routing)",
-                                                    en="Part 2: solution (segment routing)"))
+                                                    en="Part 2: solution (segment routing)",
+                                                    de="Teil 2: Lösung (Segment Routing)"))
     def solve_sr(self):
         self._apply(self.solution_sr())
         self.cmd('sr_r1', f"sleep {CONVERGE_WAIT}", step=2)
 
-    @sre_state(user_allowed=False, description=tr("Partie 3 : solution (BFD)", en="Part 3: solution (BFD)"))
+    @sre_state(user_allowed=False, description=tr("Partie 3 : solution (BFD)", en="Part 3: solution (BFD)",
+                                                    de="Teil 3: Lösung (BFD)"))
     def solve_bfd(self):
         self.cmd(BRIDGE, UNCUT_CMD)
         self._apply(self.solution_bfd())
         self.cmd('bfd_r1', f"sleep {CONVERGE_WAIT}", step=2)
 
-    @sre_state(user_allowed=False, description=tr("Bonus : solution (TI-LFA)", en="Bonus: solution (TI-LFA)"))
+    @sre_state(user_allowed=False, description=tr("Bonus : solution (TI-LFA)", en="Bonus: solution (TI-LFA)",
+                                                    de="Bonus: Lösung (TI-LFA)"))
     def solve_tilfa(self):
         self._apply(self.solution_tilfa())
         self.cmd('tl_r1', f"sleep {CONVERGE_WAIT}", step=2)
@@ -847,7 +852,7 @@ def _vtysh_text(solution: Dict[str, List[str]]) -> Dict[str, str]:
                 depth += 1
         blocks.append((router, "\n".join(body + ["end", "write"])))
     return {lang: "\n\n".join(f"`{router}`{colon}\n\n```\n{body}\n```" for router, body in blocks)
-            for lang, colon in (('fr', " :"), ('en', ":"))}
+            for lang, colon in (('fr', " :"), ('en', ":"), ('de', ":"))}
 
 
 def _by_language(text: TranslatedText, **values) -> TranslatedText:
@@ -959,7 +964,7 @@ class Grade(Grade0):
         # one table per language (its cells are tr() texts)
         site_rows = {lang: "\n".join(f"| {part.resolve(lang)} | `{site}_*` | {machines.resolve(lang)} |"
                                      for site, part, machines in sites)
-                     for lang in ('fr', 'en')}
+                     for lang in ('fr', 'en', 'de')}
         members: Dict[str, List[str]] = {n: [] for n in list(LINKS) + LANS}
         for r, nets in ROUTER_IFACES.items():
             for i, n in enumerate(nets):
@@ -2422,4 +2427,943 @@ both interfaces), `tl_repair` (2: backup through `tl_r4`, stack ending with the 
     "route de secours vers tl_r3": "backup route to tl_r3",
     "protection de nœud": "node protection",
     "secours par tl_r4 vers le prefix-SID de tl_r3": "backup through tl_r4 to the prefix-SID of tl_r3",
+}, 'de': {
+    "IS-IS : IPv6 multi-topologie, segment routing et BFD": "IS-IS: IPv6-Multi-Topologie, Segment Routing und BFD",
+    """
+**Sommaire**
+""": """
+**Inhalt**
+""",
+    "Rappels sur IS-IS": "Wiederholung: IS-IS",
+    """
+IS-IS est un protocole de routage à état de liens : chaque routeur (*IS*) décrit ses voisins et ses
+préfixes dans des **LSP** inondées à tout le domaine, et calcule ses routes avec l'algorithme SPF.
+Il est transporté directement dans les trames Ethernet (pas dans IP) et ses PDU sont des listes de
+**TLV** : une fonction nouvelle est un TLV de plus. Un routeur est identifié par son **NET**, par
+exemple `49.0001.0100.0003.1002.00` : l'aire `49.0001`, le **system-id** `0100.0003.1002`, le
+sélecteur `00`. Dans ce TP, tous les routeurs sont au niveau 2 d'une seule aire par site et les liens
+entre routeurs sont point à point (`isis network point-to-point`).
+
+```
+router isis CORE
+ net 49.0001.0100.0003.1002.00
+ is-type level-2-only
+interface eth1
+ ip router isis CORE
+ isis network point-to-point
+```
+
+| commande | ce qu'elle montre |
+|----------|-------------------|
+| `show isis neighbor [detail]` | les adjacences (avec l'état BFD dans `detail`) |
+| `show isis interface [detail]` | les interfaces : métrique, temporisateurs |
+| `show isis database [detail]` | les LSP et leur contenu (TLV) |
+| `show isis route` | les routes IPv4 et IPv6 calculées par IS-IS |
+| `show isis topology` | les arbres des plus courts chemins, par famille |
+| `show ip route`, `show ipv6 route` | les routes de zebra, avec leurs labels |
+""": """
+IS-IS ist ein Link-State-Routingprotokoll: Jeder Router (*IS*) beschreibt seine Nachbarn und seine
+Präfixe in **LSPs**, die in die gesamte Domäne geflutet werden, und berechnet seine Routen mit dem
+SPF-Algorithmus. Es wird direkt in Ethernet-Frames transportiert (nicht in IP), und seine PDUs sind
+Listen von **TLVs**: Eine neue Funktion ist ein TLV mehr. Ein Router wird durch seinen **NET**
+identifiziert, zum Beispiel `49.0001.0100.0003.1002.00`: die Area `49.0001`, die **System-ID**
+`0100.0003.1002`, der Selektor `00`. In diesem Labor befinden sich alle Router auf Level 2 einer
+einzigen Area pro Standort, und die Links zwischen den Routern sind Punkt-zu-Punkt-Links
+(`isis network point-to-point`).
+
+```
+router isis CORE
+ net 49.0001.0100.0003.1002.00
+ is-type level-2-only
+interface eth1
+ ip router isis CORE
+ isis network point-to-point
+```
+
+| Befehl | was er zeigt |
+|----------|-------------------|
+| `show isis neighbor [detail]` | die Nachbarschaften (mit dem BFD-Zustand in `detail`) |
+| `show isis interface [detail]` | die Interfaces: Metrik, Timer |
+| `show isis database [detail]` | die LSPs und ihr Inhalt (TLVs) |
+| `show isis route` | die von IS-IS berechneten IPv4- und IPv6-Routen |
+| `show isis topology` | die Bäume der kürzesten Pfade, pro Adressfamilie |
+| `show ip route`, `show ipv6 route` | die Routen von zebra, mit ihren Labels |
+""",
+    "IS-IS et IPv6": "IS-IS und IPv6",
+    """
+IPv6 n'a pas demandé de nouvelle version d'IS-IS (contrairement à OSPF, remplacé par OSPFv3 pour
+IPv6) : quelques TLV de plus suffisent (RFC 5308).
+
+| TLV | contenu |
+|-----|---------|
+| 129 | protocoles supportés : NLPID `0xCC` (IPv4) et `0x8E` (IPv6) |
+| 232 | adresses IPv6 de l'interface (dans les IIH : l'adresse **lien-local**) |
+| 236 | préfixes IPv6 (*IPv6 reachability*) |
+
+- Les prochains sauts des routes IPv6 sont les adresses **lien-local** des voisins (`fe80::…`),
+  apprises dans les IIH.
+- Dans FRR, `ipv6 router isis NOM` sur chaque interface (à côté de `ip router isis NOM`) ; les
+  routeurs doivent relayer IPv6 (`net.ipv6.conf.all.forwarding=1`, déjà fait).
+- `show isis route` affiche les deux familles ; `ip -6 route` les routes IPv6 installées
+  (`proto isis`).
+""": """
+Für IPv6 war keine neue Version von IS-IS nötig (anders als bei OSPF, das für IPv6 durch OSPFv3
+ersetzt wurde): Einige zusätzliche TLVs genügen (RFC 5308).
+
+| TLV | Inhalt |
+|-----|---------|
+| 129 | unterstützte Protokolle: NLPID `0xCC` (IPv4) und `0x8E` (IPv6) |
+| 232 | IPv6-Adressen des Interfaces (in den IIHs: die **Link-Local**-Adresse) |
+| 236 | IPv6-Präfixe (*IPv6 reachability*) |
+
+- Die Next Hops der IPv6-Routen sind die **Link-Local**-Adressen der Nachbarn (`fe80::…`), die aus
+  den IIHs gelernt werden.
+- In FRR kommt `ipv6 router isis NAME` auf jedes Interface (neben `ip router isis NAME`); die
+  Router müssen IPv6 weiterleiten (`net.ipv6.conf.all.forwarding=1`, bereits erledigt).
+- `show isis route` zeigt beide Adressfamilien, `ip -6 route` die installierten IPv6-Routen
+  (`proto isis`).
+""",
+    "Topologie unique et multi-topologie": "Einzeltopologie und Multi-Topologie",
+    """
+Par défaut IS-IS est en **topologie unique** (*single topology*) : un seul graphe sert au calcul
+des routes IPv4 et IPv6. Cela suppose que **tous les liens** portent les deux protocoles. Si un lien
+ne porte que IPv4, un routeur peut choisir pour IPv6 un chemin qui passe par ce lien : le routeur
+suivant, qui ne peut pas l'emprunter, renvoie le paquet par ailleurs, parfois vers celui qui le lui
+a envoyé — une **boucle** ou un **trou noir** pour IPv6, alors qu'un autre chemin, plus long,
+aurait fonctionné.
+
+La **multi-topologie** (MT, RFC 5120) donne à chaque famille son propre graphe et son propre calcul
+SPF. Chaque topologie a un identifiant (MT ID) : 0 pour IPv4 unicast, **2 pour IPv6 unicast**. Les
+TLV changent :
+
+| TLV | contenu |
+|-----|---------|
+| 229 | topologies du routeur (dans les IIH et les LSP) |
+| 222 | voisins IS d'une topologie (*MT IS reachability*) |
+| 237 | préfixes IPv6 de la topologie IPv6 (*MT IPv6 reachability*) |
+
+Un voisin ne compte dans la topologie IPv6 que si IPv6 fonctionne avec lui sur ce lien : un lien
+sans IPv6 disparaît du graphe IPv6 et le calcul IPv6 passe par ailleurs, sans toucher aux routes
+IPv4. Dans FRR :
+
+```
+router isis CORE
+ topology ipv6-unicast
+```
+
+à faire sur **tous** les routeurs. `show isis topology` affiche alors deux arbres différents et
+`show isis database detail` les TLV `MT`.
+""": """
+Standardmäßig arbeitet IS-IS mit **Einzeltopologie** (*single topology*): Ein einziger Graph dient
+zur Berechnung der IPv4- und der IPv6-Routen. Das setzt voraus, dass **alle Links** beide Protokolle
+transportieren. Transportiert ein Link nur IPv4, kann ein Router für IPv6 einen Pfad über diesen
+Link wählen: Der nächste Router, der ihn nicht benutzen kann, schickt das Paket woandershin,
+manchmal zurück zu dem Router, der es ihm geschickt hat — eine **Schleife** oder ein **Blackhole**
+für IPv6, obwohl ein anderer, längerer Pfad funktioniert hätte.
+
+Die **Multi-Topologie** (MT, RFC 5120) gibt jeder Adressfamilie ihren eigenen Graphen und ihre
+eigene SPF-Berechnung. Jede Topologie hat eine Kennung (MT ID): 0 für IPv4 Unicast, **2 für IPv6
+Unicast**. Die TLVs ändern sich:
+
+| TLV | Inhalt |
+|-----|---------|
+| 229 | Topologien des Routers (in den IIHs und den LSPs) |
+| 222 | IS-Nachbarn einer Topologie (*MT IS reachability*) |
+| 237 | IPv6-Präfixe der IPv6-Topologie (*MT IPv6 reachability*) |
+
+Ein Nachbar zählt nur dann zur IPv6-Topologie, wenn IPv6 mit ihm auf diesem Link funktioniert: Ein
+Link ohne IPv6 verschwindet aus dem IPv6-Graphen, und die IPv6-Berechnung nimmt einen anderen Weg,
+ohne die IPv4-Routen zu berühren. In FRR:
+
+```
+router isis CORE
+ topology ipv6-unicast
+```
+
+auf **allen** Routern einzurichten. `show isis topology` zeigt dann zwei verschiedene Bäume und
+`show isis database detail` die `MT`-TLVs.
+""",
+    "Le segment routing avec IS-IS": "Segment Routing mit IS-IS",
+    """
+Le **segment routing** (RFC 8402) est un routage par la source : le routeur d'entrée écrit le
+chemin dans le paquet sous forme de **segments**, et le cœur ne garde aucun état par chemin. En
+**SR-MPLS**, un segment est un label MPLS, et il n'y a **pas de LDP** : les labels sont annoncés par
+l'IGP, ici IS-IS (RFC 8667).
+
+- Chaque routeur réserve un bloc de labels, le **SRGB** (*SR Global Block*), qu'il annonce dans le
+  TLV **242** (*Router Capability*), sous-TLV *SR-Capabilities*. FRR prend 16000 à 23999 par défaut.
+- Un **prefix-SID** désigne un préfixe, en général l'adresse de bouclage d'un routeur, par un
+  **index** unique dans le domaine, annoncé dans le sous-TLV *Prefix-SID* (**3**) du TLV 135 qui
+  porte le préfixe.
+- Le label à utiliser vers un préfixe est **le SRGB du prochain saut + l'index** : avec le même
+  SRGB partout, c'est le même label tout le long du chemin ; un routeur qui a son propre SRGB reçoit
+  des labels différents, et son voisin en amont en tient compte.
+- Le routeur d'entrée impose le label et l'envoie au prochain saut du plus court chemin ; chaque
+  routeur échange le label contre celui du routeur suivant.
+- **PHP** : l'avant-dernier routeur retire le label et le dernier n'a plus qu'une recherche IP. Avec
+  le drapeau **no-PHP** (`no-php-flag`), il l'échange contre le label du dernier routeur, qui le
+  retire lui-même ; avec `explicit-null`, contre le label 0.
+- IS-IS annonce aussi des **adjacency-SID** (un label local par voisin, pris dans le SRLB, 15000 à
+  15999 dans FRR) qui forcent le passage par un lien précis.
+
+```
+router isis CORE
+ segment-routing on
+ segment-routing global-block 17000 24999
+ segment-routing prefix 10.0.31.1/32 index 1
+```
+
+`show isis segment-routing node` affiche le SRGB de chaque routeur, `show isis database detail`
+les prefix-SID, `show mpls table` et `ip -f mpls route` les labels installés, `ip route` les labels
+imposés (`encap mpls 17004`), `tcpdump -nei ethX mpls` les labels qui passent.
+
+### @@sec:mpls-linux@@ MPLS sous Linux
+
+Le noyau commute les labels quand `net.mpls.platform_labels` (taille de la table des labels, 0 par
+défaut) est assez grand et que `net.mpls.conf.<interface>.input=1` sur les interfaces qui reçoivent
+des paquets étiquetés : c'est déjà fait sur les sites `sr` et `tl`. Un label se lit dans `ip -f mpls
+route` : `17004 as to 30004 via inet 10.0.32.6 dev eth1` est un échange, `17004 via inet …` un
+retrait vers un voisin, `17004 dev lo` un retrait avant livraison locale.
+""": """
+**Segment Routing** (RFC 8402) ist Source Routing: Der Eingangsrouter schreibt den Pfad in Form von
+**Segmenten** in das Paket, und der Kern des Netzes hält keinen Zustand pro Pfad. Bei **SR-MPLS** ist
+ein Segment ein MPLS-Label, und es gibt **kein LDP**: Die Labels werden vom IGP angekündigt, hier
+von IS-IS (RFC 8667).
+
+- Jeder Router reserviert einen Label-Block, den **SRGB** (*SR Global Block*), den er im TLV **242**
+  (*Router Capability*), Sub-TLV *SR-Capabilities*, ankündigt. FRR verwendet standardmäßig 16000 bis
+  23999.
+- Eine **Prefix-SID** bezeichnet ein Präfix, meist die Loopback-Adresse eines Routers, durch einen
+  in der Domäne eindeutigen **Index**, der im Sub-TLV *Prefix-SID* (**3**) des TLV 135 angekündigt
+  wird, das das Präfix trägt.
+- Das Label in Richtung eines Präfixes ist **der SRGB des Next Hop + der Index**: Mit demselben SRGB
+  überall ist es entlang des ganzen Pfades dasselbe Label; ein Router mit eigenem SRGB erhält andere
+  Labels, und sein Upstream-Nachbar berücksichtigt das.
+- Der Eingangsrouter setzt das Label auf und schickt das Paket an den Next Hop des kürzesten Pfades;
+  jeder Router tauscht das Label gegen das des nächsten Routers aus.
+- **PHP**: Der vorletzte Router entfernt das Label, und dem letzten bleibt nur noch ein IP-Lookup.
+  Mit dem Flag **no-PHP** (`no-php-flag`) tauscht er es gegen das Label des letzten Routers aus, der
+  es selbst entfernt; mit `explicit-null` gegen das Label 0.
+- IS-IS kündigt auch **Adjacency-SIDs** an (ein lokales Label pro Nachbar, aus dem SRLB genommen,
+  15000 bis 15999 in FRR), die den Weg über einen bestimmten Link erzwingen.
+
+```
+router isis CORE
+ segment-routing on
+ segment-routing global-block 17000 24999
+ segment-routing prefix 10.0.31.1/32 index 1
+```
+
+`show isis segment-routing node` zeigt den SRGB jedes Routers, `show isis database detail` die
+Prefix-SIDs, `show mpls table` und `ip -f mpls route` die installierten Labels, `ip route` die
+aufgesetzten Labels (`encap mpls 17004`), `tcpdump -nei ethX mpls` die vorbeikommenden Labels.
+
+### @@sec:mpls-linux@@ MPLS unter Linux
+
+Der Kernel vermittelt Labels, wenn `net.mpls.platform_labels` (Größe der Label-Tabelle,
+standardmäßig 0) groß genug ist und `net.mpls.conf.<interface>.input=1` auf den Interfaces gesetzt
+ist, die gelabelte Pakete empfangen: Das ist an den Standorten `sr` und `tl` bereits erledigt. Ein
+Label liest man in `ip -f mpls route`: `17004 as to 30004 via inet 10.0.32.6 dev eth1` ist ein
+Austausch, `17004 via inet …` ein Entfernen in Richtung eines Nachbarn, `17004 dev lo` ein Entfernen
+vor der lokalen Zustellung.
+""",
+    "Détecter les pannes : temporisateurs et BFD": "Ausfälle erkennen: Timer und BFD",
+    """
+Un routeur IS-IS découvre la panne d'un voisin de deux façons :
+
+- **coupure franche** (l'interface passe *down*) : il le sait immédiatement, retire l'adjacence,
+  inonde une nouvelle LSP ; tous recalculent leurs routes en moins d'une seconde ;
+- **panne silencieuse** (l'interface reste *up* mais le voisin ne répond plus : un commutateur ou
+  un équipement de transmission entre les deux, un processus bloqué) : seule l'absence d'IIH la
+  révèle, au bout du *holding time* — **30 s** par défaut dans FRR (un IIH toutes les 3 s,
+  multiplicateur 10). Pendant tout ce temps le trafic part vers un voisin qui ne répond plus.
+
+On peut réduire les temporisateurs d'IS-IS (`isis hello-interval 1` et `isis hello-multiplier 3`
+en mode interface : 3 s). Ils s'appliquent à l'émission : c'est le voisin qui en profite. Descendre
+sous la seconde avec des IIH n'est pas raisonnable : ce sont de grosses trames (remplies jusqu'à la
+MTU), traitées par le démon.
+
+Une fois la panne détectée, il faut encore inonder les LSP et recalculer les routes. FRR espace les
+générations d'une même LSP de 30 s au plus (`lsp-gen-interval`, mode `router isis`) et les calculs
+SPF d'une seconde (`spf-interval`) : un réseau qui doit converger vite règle `lsp-gen-interval 1`,
+sans quoi les routeurs voisins de la panne peuvent se renvoyer le trafic le temps que leurs LSP
+soient régénérées.
+
+### @@sec:bfd@@ BFD
+
+**BFD** (*Bidirectional Forwarding Detection*, RFC 5880 ; RFC 5881 pour un saut) est un protocole
+léger qui ne fait qu'une chose : vérifier, plusieurs fois par seconde, qu'un voisin répond.
+
+- Une **session** BFD relie deux adresses ; elle est demandée par un protocole client (ici IS-IS,
+  pour chaque adjacence), qui est prévenu dès qu'elle tombe et retire alors l'adjacence sans
+  attendre le *holding time*.
+- Les paquets de contrôle voyagent en **UDP**, port **3784** (un saut), par le même chemin que le
+  trafic.
+- Chaque extrémité annonce l'intervalle minimal auquel elle veut **recevoir** (`receive-interval`)
+  et auquel elle peut **émettre** (`transmit-interval`) ; l'intervalle réel dans un sens est le plus
+  grand des deux. La session tombe quand rien n'est arrivé pendant **multiplicateur × intervalle**
+  (*detection time*) : avec 3 × 300 ms, une panne est vue en 900 ms.
+- Le mode *echo* (des paquets que le voisin renvoie sans les traiter) permet des intervalles encore
+  plus courts ; il n'est pas utilisé ici.
+
+Dans FRR, `bfdd` (activé dans `/etc/frr/daemons`) gère les sessions, et un **profil** regroupe les
+réglages (FRR n'écrit pas dans la configuration les valeurs par défaut : multiplicateur 3,
+intervalles de 300 ms) :
+
+```
+bfd
+ profile FAST
+  detect-multiplier 3
+  receive-interval 300
+  transmit-interval 300
+ exit
+exit
+interface eth1
+ isis bfd
+ isis bfd profile FAST
+```
+
+`show bfd peers` affiche les sessions (`Status: up`) et les intervalles des deux extrémités ;
+`show isis neighbor detail` indique `BFD is active, status Up` pour chaque adjacence protégée.
+""": """
+Ein IS-IS-Router bemerkt den Ausfall eines Nachbarn auf zwei Arten:
+
+- **harte Unterbrechung** (das Interface geht auf *down*): Er weiß es sofort, entfernt die
+  Nachbarschaft, flutet eine neue LSP; alle berechnen ihre Routen in weniger als einer Sekunde neu;
+- **stiller Ausfall** (das Interface bleibt *up*, aber der Nachbar antwortet nicht mehr: ein Switch
+  oder ein Übertragungsgerät zwischen den beiden, ein hängender Prozess): Nur das Ausbleiben der IIHs
+  verrät ihn, nach Ablauf der *holding time* — **30 s** standardmäßig in FRR (ein IIH alle 3 s,
+  Multiplikator 10). Während dieser ganzen Zeit geht der Verkehr zu einem Nachbarn, der nicht mehr
+  antwortet.
+
+Man kann die Timer von IS-IS verkürzen (`isis hello-interval 1` und `isis hello-multiplier 3` im
+Interface-Modus: 3 s). Sie gelten für das Senden: Der Nachbar profitiert davon. Mit IIHs unter eine
+Sekunde zu gehen, ist nicht vernünftig: Es sind große Frames (bis zur MTU aufgefüllt), die vom
+Daemon verarbeitet werden.
+
+Ist der Ausfall erkannt, müssen noch die LSPs geflutet und die Routen neu berechnet werden. FRR
+lässt zwischen zwei Generierungen derselben LSP bis zu 30 s Abstand (`lsp-gen-interval`, Modus
+`router isis`) und zwischen zwei SPF-Berechnungen eine Sekunde (`spf-interval`): Ein Netz, das
+schnell konvergieren muss, stellt `lsp-gen-interval 1` ein, sonst können sich die dem Ausfall
+benachbarten Router den Verkehr gegenseitig zuschieben, bis ihre LSPs neu generiert sind.
+
+### @@sec:bfd@@ BFD
+
+**BFD** (*Bidirectional Forwarding Detection*, RFC 5880; RFC 5881 für einen einzelnen Hop) ist ein
+leichtgewichtiges Protokoll, das nur eines tut: mehrmals pro Sekunde prüfen, ob ein Nachbar
+antwortet.
+
+- Eine BFD-**Sitzung** verbindet zwei Adressen; sie wird von einem Client-Protokoll angefordert
+  (hier IS-IS, für jede Nachbarschaft), das benachrichtigt wird, sobald sie abbricht, und dann die
+  Nachbarschaft entfernt, ohne die *holding time* abzuwarten.
+- Die Kontrollpakete werden über **UDP**, Port **3784** (ein Hop), auf demselben Pfad wie der
+  Verkehr transportiert.
+- Jede Seite kündigt das minimale Intervall an, in dem sie **empfangen** will (`receive-interval`)
+  und in dem sie **senden** kann (`transmit-interval`); das tatsächliche Intervall in einer Richtung
+  ist das größere der beiden. Die Sitzung bricht ab, wenn während **Multiplikator × Intervall**
+  (*detection time*) nichts angekommen ist: Mit 3 × 300 ms wird ein Ausfall in 900 ms erkannt.
+- Der *echo*-Modus (Pakete, die der Nachbar zurückschickt, ohne sie zu verarbeiten) erlaubt noch
+  kürzere Intervalle; er wird hier nicht verwendet.
+
+In FRR verwaltet `bfdd` (aktiviert in `/etc/frr/daemons`) die Sitzungen, und ein **Profil** fasst
+die Einstellungen zusammen (FRR schreibt die Standardwerte nicht in die Konfiguration: Multiplikator
+3, Intervalle von 300 ms):
+
+```
+bfd
+ profile FAST
+  detect-multiplier 3
+  receive-interval 300
+  transmit-interval 300
+ exit
+exit
+interface eth1
+ isis bfd
+ isis bfd profile FAST
+```
+
+`show bfd peers` zeigt die Sitzungen (`Status: up`) und die Intervalle beider Seiten;
+`show isis neighbor detail` meldet `BFD is active, status Up` für jede geschützte Nachbarschaft.
+""",
+    "Protection rapide : TI-LFA": "Fast Reroute: TI-LFA",
+    """
+Après une panne, il faut la détecter, inonder les LSP et recalculer : quelques centaines de
+millisecondes au mieux. La **protection rapide** calcule d'avance un chemin de secours pour chaque
+destination et l'utilise dès que la panne est vue, avant la reconvergence.
+
+**TI-LFA** (*Topology Independent Loop-Free Alternate*) utilise le segment routing pour qu'un
+secours existe quelle que soit la topologie : le routeur protégé calcule le chemin que prendra le
+réseau **après** la panne, et pousse la pile de labels qui y mène (un ou plusieurs SID, puis le
+prefix-SID de la destination). La protection de **lien** contourne le lien en panne, la protection
+de **nœud** (`node-protection`) contourne aussi le routeur voisin. Dans FRR, sur les interfaces à
+protéger :
+
+```
+interface eth0
+ isis fast-reroute ti-lfa level-2 node-protection
+```
+
+`show ip route` (json : `backupNexthops`) affiche les prochains sauts de secours avec leurs
+labels ; zebra les garde prêts sans les installer dans le noyau. `show isis fast-reroute summary`
+compte les destinations protégées.
+""": """
+Nach einem Ausfall muss er erkannt werden, müssen die LSPs geflutet und die Routen neu berechnet
+werden: bestenfalls einige hundert Millisekunden. **Fast Reroute** (schneller Schutz) berechnet im
+Voraus einen Backup-Pfad für jedes Ziel und verwendet ihn, sobald der Ausfall erkannt ist, noch vor
+der Rekonvergenz.
+
+**TI-LFA** (*Topology Independent Loop-Free Alternate*) nutzt Segment Routing, damit unabhängig von
+der Topologie ein Backup existiert: Der geschützte Router berechnet den Pfad, den das Netz **nach**
+dem Ausfall nehmen wird, und setzt den Label-Stack auf, der dorthin führt (eine oder mehrere SIDs,
+dann die Prefix-SID des Ziels). Der Schutz des **Links** umgeht den ausgefallenen Link, der Schutz
+des **Knotens** (`node-protection`) umgeht auch den Nachbarrouter. In FRR, auf den zu schützenden
+Interfaces:
+
+```
+interface eth0
+ isis fast-reroute ti-lfa level-2 node-protection
+```
+
+`show ip route` (json: `backupNexthops`) zeigt die Backup-Next-Hops mit ihren Labels; zebra hält sie
+bereit, ohne sie im Kernel zu installieren. `show isis fast-reroute summary` zählt die geschützten
+Ziele.
+""",
+    "Partie 1 : solution (IPv6 et multi-topologie)": "Teil 1: Lösung (IPv6 und Multi-Topologie)",
+    "Partie 2 : solution (segment routing)": "Teil 2: Lösung (Segment Routing)",
+    "Partie 3 : solution (BFD)": "Teil 3: Lösung (BFD)",
+    "Bonus : solution (TI-LFA)": "Bonus: Lösung (TI-LFA)",
+    "1 — IPv6 et multi-topologie": "1 — IPv6 und Multi-Topologie",
+    "`mt_r1` à `mt_r4`, les hôtes `mt_h1` et `mt_h4`": "`mt_r1` bis `mt_r4`, die Hosts `mt_h1` und `mt_h4`",
+    "2 — segment routing": "2 — Segment Routing",
+    "`sr_r1` à `sr_r4`": "`sr_r1` bis `sr_r4`",
+    "3 — BFD": "3 — BFD",
+    "`bfd_r1` à `bfd_r4`, les hôtes `bfd_h1` et `bfd_h4`, le pont `bfd_sw` (sans terminal)": "`bfd_r1` bis `bfd_r4`, die Hosts `bfd_h1` und `bfd_h4`, die Bridge `bfd_sw` (ohne Terminal)",
+    "bonus — TI-LFA": "Bonus — TI-LFA",
+    "`tl_r1` (les trois autres routeurs n'ont pas de terminal)": "`tl_r1` (die drei anderen Router haben kein Terminal)",
+    "Organisation du TP": "Aufbau des Labors",
+    """
+Lisez l'onglet **Informations** : il rappelle IS-IS, puis présente IPv6 et la multi-topologie, le
+segment routing, BFD et TI-LFA, avec leur configuration dans FRR.
+
+**Le réseau.** Il est fait de **quatre sites indépendants**, un par partie. Chaque site a sa couleur
+sur le schéma :
+
+| partie | site | machines |
+|--------|------|----------|
+{site_rows}
+
+- Les routeurs font tourner **FRRouting** (FRR) avec `isisd` (et `bfdd` sur le site `bfd`) :
+  configurez-les avec `vtysh`. **IS-IS (IPv4) fonctionne déjà partout** : niveau 2, une aire par
+  site, liens point à point, interfaces de bouclage annoncées. Le processus s'appelle **`{name}`**.
+- Toutes les adresses sont en place ; le site `mt` est en double pile IPv4 / IPv6, sauf le lien
+  `mt_l14` (IPv4 seulement). Les modules MPLS du noyau sont chargés et MPLS est activé sur les
+  interfaces des routeurs des sites `sr` et `tl`.
+- Les fichiers `/etc/hosts` contiennent les noms : `sr_r2-eth1` désigne l'adresse de l'interface
+  `eth1` de `sr_r2`, `sr_r2-lo` son adresse de bouclage.
+
+**Plan d'adressage.** Les liens entre routeurs sont des /30 (des /64 en IPv6), les réseaux des
+hôtes des /24.
+
+| réseau | préfixes | interfaces |
+|--------|----------|------------|
+{addressing}
+
+**Valeurs propres à votre instance.**
+
+- Partie 2 : SRGB de `sr_r1`, `sr_r2` et `sr_r4` : **{srgb} à {srgb_end}** ; SRGB de `sr_r3` :
+  **{srgb3} à {srgb3_end}** ; index des prefix-SID des interfaces de bouclage : `sr_r1` **{i1}**,
+  `sr_r2` **{i2}**, `sr_r3` **{i3}**, `sr_r4` **{i4}**.
+- Partie 3 : profil BFD **`{profile}`** : intervalles de réception et d'émission **{interval} ms**,
+  multiplicateur **{mult}**.
+
+**Consignes.**
+
+- Les parties sont **indépendantes** : faites-les dans l'ordre que vous voulez. Une partie terminée
+  rapporte tous ses points, quel que soit l'état des autres.
+- Enregistrez la configuration de FRR (`write` dans `vtysh`).
+- Un nouveau préfixe ou un nouveau SID peut mettre jusqu'à 30 s à être annoncé (FRR espace les
+  générations d'une même LSP).
+
+**Évaluation.** Chaque évaluation lit vos réponses, la configuration et l'état d'IS-IS et de BFD,
+les tables de routage et de labels, et envoie du trafic. **Sur le site `bfd`, elle coupe le pont
+`bfd_sw` pendant {cut} s** (aucune trame ne passe, les interfaces restent actives) et mesure la durée
+de la coupure vue par `bfd_h1`, qui envoie un `ping` à `bfd_h4` toutes les {step} s. Elle dure une
+quinzaine de secondes.
+""": """
+Lesen Sie den Reiter **Informationen**: Er wiederholt die Grundlagen von IS-IS und stellt dann IPv6
+und die Multi-Topologie, Segment Routing, BFD und TI-LFA vor, mit ihrer Konfiguration in FRR.
+
+**Das Netz.** Es besteht aus **vier unabhängigen Standorten**, einem pro Teil. Jeder Standort hat
+seine eigene Farbe im Schema:
+
+| Teil | Standort | Maschinen |
+|--------|------|----------|
+{site_rows}
+
+- Auf den Routern läuft **FRRouting** (FRR) mit `isisd` (und `bfdd` am Standort `bfd`):
+  Konfigurieren Sie sie mit `vtysh`. **IS-IS (IPv4) funktioniert bereits überall**: Level 2, eine
+  Area pro Standort, Punkt-zu-Punkt-Links, Loopback-Interfaces angekündigt. Der Prozess heißt
+  **`{name}`**.
+- Alle Adressen sind eingerichtet; der Standort `mt` ist Dual-Stack IPv4 / IPv6, außer dem Link
+  `mt_l14` (nur IPv4). Die MPLS-Module des Kernels sind geladen, und MPLS ist auf den Interfaces der
+  Router der Standorte `sr` und `tl` aktiviert.
+- Die Dateien `/etc/hosts` enthalten die Namen: `sr_r2-eth1` bezeichnet die Adresse des Interfaces
+  `eth1` von `sr_r2`, `sr_r2-lo` seine Loopback-Adresse.
+
+**Adressplan.** Die Links zwischen den Routern sind /30-Netze (/64-Netze in IPv6), die Netze der
+Hosts /24-Netze.
+
+| Netz | Präfixe | Interfaces |
+|--------|----------|------------|
+{addressing}
+
+**Werte Ihrer Instanz.**
+
+- Teil 2: SRGB von `sr_r1`, `sr_r2` und `sr_r4`: **{srgb} bis {srgb_end}**; SRGB von `sr_r3`:
+  **{srgb3} bis {srgb3_end}**; Indizes der Prefix-SIDs der Loopback-Interfaces: `sr_r1` **{i1}**,
+  `sr_r2` **{i2}**, `sr_r3` **{i3}**, `sr_r4` **{i4}**.
+- Teil 3: BFD-Profil **`{profile}`**: Empfangs- und Sendeintervall **{interval} ms**, Multiplikator
+  **{mult}**.
+
+**Hinweise.**
+
+- Die Teile sind **unabhängig**: Bearbeiten Sie sie in beliebiger Reihenfolge. Ein abgeschlossener
+  Teil bringt alle seine Punkte, unabhängig vom Zustand der anderen.
+- Speichern Sie die Konfiguration von FRR (`write` in `vtysh`).
+- Es kann bis zu 30 s dauern, bis ein neues Präfix oder eine neue SID angekündigt ist (FRR lässt
+  zwischen den Generierungen derselben LSP Abstand).
+
+**Bewertung.** Jede Bewertung liest Ihre Antworten, die Konfiguration und den Zustand von IS-IS und
+BFD, die Routing- und Label-Tabellen und sendet Verkehr. **Am Standort `bfd` unterbricht sie die
+Bridge `bfd_sw` für {cut} s** (kein Frame kommt durch, die Interfaces bleiben aktiv) und misst die
+Dauer der Unterbrechung aus Sicht von `bfd_h1`, das alle {step} s einen `ping` an `bfd_h4` schickt.
+Sie dauert etwa fünfzehn Sekunden.
+""",
+    """
+**Pour l'enseignant.** Chaque question se termine par sa solution pour les valeurs de cette
+instance. Les états `solve_mt`, `solve_sr`, `solve_bfd` et `solve_tilfa` (onglet *Appliquer une
+configuration*) appliquent la solution d'une seule partie et remplissent ses formulaires. L'état
+`final` les applique toutes, attend {wait} s (régénération des LSP, sessions BFD) puis remplit tous
+les formulaires : une évaluation lancée dès son retour donne tous les points, bonus compris.
+""": """
+**Für die Lehrkraft.** Jede Frage endet mit ihrer Lösung für die Werte dieser Instanz. Die Zustände
+`solve_mt`, `solve_sr`, `solve_bfd` und `solve_tilfa` (Reiter *Konfiguration anwenden*) wenden die
+Lösung eines einzigen Teils an und füllen dessen Formulare aus. Der Zustand `final` wendet sie alle
+an, wartet {wait} s (Neugenerierung der LSPs, BFD-Sitzungen) und füllt dann alle Formulare aus: Eine
+Bewertung, die direkt nach seinem Ende gestartet wird, ergibt alle Punkte, einschließlich Bonus.
+""",
+    "Partie 1 — IPv6 et multi-topologie (site mt)": "Teil 1 — IPv6 und Multi-Topologie (Standort mt)",
+    "IPv6 et multi-topologie": "IPv6 und Multi-Topologie",
+    """
+Les routeurs `mt_r1`, `mt_r2`, `mt_r3` et `mt_r4` forment un carré (liens `mt_l12`, `mt_l23`,
+`mt_l34` et `mt_l14`) ; l'hôte `mt_h1` est derrière `mt_r1`, l'hôte `mt_h4` derrière `mt_r4`. IS-IS
+route déjà IPv4 ; la métrique de `mt_l34` est {m34}. Le lien `mt_l14` passe par un vieil équipement
+qui ne transporte que IPv4 : ses interfaces n'ont pas d'IPv6 du tout (sections @@ref:ipv6@@ et
+@@ref:topology@@).
+
+1. Vérifiez que `mt_h1` joint `mt_h4` en IPv4 (`traceroute -n`) mais pas en IPv6.
+2. Activez IPv6 dans IS-IS sur les quatre routeurs, sur toutes les interfaces qui ont IPv6 (y
+   compris les interfaces de bouclage et les réseaux des hôtes). Regardez les routes IPv6 (`show
+   isis route`, `ip -6 route`) de chaque routeur vers `mt_lan4`, puis essayez `ping` et
+   `traceroute -n` de `mt_h1` vers l'adresse IPv6 de `mt_h4`. Expliquez ce que vous voyez.
+3. Passez les quatre routeurs en **multi-topologie** IPv6, puis regardez à nouveau les routes
+   IPv6 et IPv4, `show isis topology`, et le trafic entre les hôtes.
+""": """
+Die Router `mt_r1`, `mt_r2`, `mt_r3` und `mt_r4` bilden ein Quadrat (Links `mt_l12`, `mt_l23`,
+`mt_l34` und `mt_l14`); der Host `mt_h1` liegt hinter `mt_r1`, der Host `mt_h4` hinter `mt_r4`.
+IS-IS routet bereits IPv4; die Metrik von `mt_l34` ist {m34}. Der Link `mt_l14` läuft über ein
+altes Gerät, das nur IPv4 transportiert: Die Interfaces dieses Links haben überhaupt kein IPv6
+(Abschnitte @@ref:ipv6@@ und @@ref:topology@@).
+
+1. Prüfen Sie, dass `mt_h1` den Host `mt_h4` über IPv4 erreicht (`traceroute -n`), aber nicht über
+   IPv6.
+2. Aktivieren Sie IPv6 in IS-IS auf den vier Routern, auf allen Interfaces, die IPv6 haben
+   (einschließlich der Loopback-Interfaces und der Netze der Hosts). Sehen Sie sich die IPv6-Routen
+   (`show isis route`, `ip -6 route`) jedes Routers zu `mt_lan4` an und versuchen Sie dann `ping`
+   und `traceroute -n` von `mt_h1` zur IPv6-Adresse von `mt_h4`. Erklären Sie, was Sie sehen.
+3. Stellen Sie die vier Router auf IPv6-**Multi-Topologie** um und sehen Sie sich dann erneut die
+   IPv6- und IPv4-Routen, `show isis topology` und den Verkehr zwischen den Hosts an.
+""",
+    """
+**Solution.** D'abord IPv6 dans IS-IS :
+
+{ipv6}
+
+puis la multi-topologie, sur les quatre routeurs :
+
+{topology}
+
+En topologie unique, `mt_r2` calcule sur un graphe qui contient `mt_l14` : son meilleur chemin vers
+`mt_lan4` passe par `mt_r1` puis `mt_l14` (coût 30, contre 40 par `mt_r3`). Mais `mt_r1` ne peut pas
+envoyer d'IPv6 sur `mt_l14` (son voisin n'y a pas d'adresse IPv6) : il passe par `mt_r2`. Les paquets
+IPv6 tournent entre `mt_r1` et `mt_r2` jusqu'à épuisement de leur *hop limit* (`traceroute` le
+montre). En multi-topologie, `mt_l14` n'existe pas dans le graphe IPv6 : `mt_r2` passe par
+`mt_r3`, et IPv4 garde le lien direct.
+
+Évaluation : `mt_ipv6_ifaces` (8 : 2 par routeur, IPv6 dans IS-IS sur ses interfaces IPv6),
+`mt_prefixes` (4 : routes IPv6 d'IS-IS de `mt_r1` vers `mt_lan4` et `mt_r4-lo`, de `mt_r4` vers
+`mt_lan1`), `mt_topology` (4 : un point par routeur), `mt_r2_path` (4 : route IPv6 de `mt_r2` vers
+`mt_lan4` par `mt_r3` seulement), `mt_r2_lo` (2 : de même vers `mt_r4-lo`), `mt_ipv4_kept` (2 : IPv4
+de `mt_r1` vers `mt_lan4` toujours par `mt_l14`, compté avec la multi-topologie de `mt_r1`),
+`mt_ping6` (4).
+""": """
+**Lösung.** Zuerst IPv6 in IS-IS:
+
+{ipv6}
+
+dann die Multi-Topologie, auf den vier Routern:
+
+{topology}
+
+Bei Einzeltopologie rechnet `mt_r2` auf einem Graphen, der `mt_l14` enthält: Sein bester Pfad zu
+`mt_lan4` führt über `mt_r1` und dann `mt_l14` (Kosten 30, gegenüber 40 über `mt_r3`). Aber `mt_r1`
+kann kein IPv6 über `mt_l14` senden (sein Nachbar hat dort keine IPv6-Adresse): Er schickt es über
+`mt_r2`. Die IPv6-Pakete kreisen zwischen `mt_r1` und `mt_r2`, bis ihr *hop limit* erschöpft ist
+(`traceroute` zeigt es). Bei Multi-Topologie existiert `mt_l14` im IPv6-Graphen nicht: `mt_r2` geht
+über `mt_r3`, und IPv4 behält den direkten Link.
+
+Bewertung: `mt_ipv6_ifaces` (8: 2 pro Router, IPv6 in IS-IS auf seinen IPv6-Interfaces),
+`mt_prefixes` (4: IPv6-Routen von IS-IS von `mt_r1` zu `mt_lan4` und `mt_r4-lo`, von `mt_r4` zu
+`mt_lan1`), `mt_topology` (4: ein Punkt pro Router), `mt_r2_path` (4: IPv6-Route von `mt_r2` zu
+`mt_lan4` nur über `mt_r3`), `mt_r2_lo` (2: ebenso zu `mt_r4-lo`), `mt_ipv4_kept` (2: IPv4 von
+`mt_r1` zu `mt_lan4` weiterhin über `mt_l14`, gezählt zusammen mit der Multi-Topologie von
+`mt_r1`), `mt_ping6` (4).
+""",
+    "Observations sur le site mt": "Beobachtungen zum Standort mt",
+    """
+- NLPID qui annonce IPv6 dans le TLV 129 (en hexadécimal) : @@{nlpid:[0-9a-fA-Fx]+}@@
+- identifiant de la topologie IPv6 unicast (MT ID) : @@{mt_id:[0-9]+}@@
+- TLV des préfixes IPv6 en topologie unique : @@{tlv_st:[0-9]+}@@  et en multi-topologie :
+  @@{tlv_mt:[0-9]+}@@
+- en topologie unique, les paquets IPv6 de `mt_h1` vers `mt_h4` :
+  @@{single:>tournent entre mt_r1 et mt_r2>>>loop|passent par mt_l14>>>l14|passent par mt_r3>>>r3|sont jetés par mt_h4>>>dropped}@@
+- prochain saut des routes IPv6 d'IS-IS :
+  @@{nexthop:>l'adresse lien-local du voisin>>>link_local|l'adresse globale du voisin>>>global|l'adresse IPv4 du voisin>>>ipv4}@@
+""": """
+- NLPID, der IPv6 im TLV 129 ankündigt (hexadezimal): @@{nlpid:[0-9a-fA-Fx]+}@@
+- Kennung der IPv6-Unicast-Topologie (MT ID): @@{mt_id:[0-9]+}@@
+- TLV der IPv6-Präfixe bei Einzeltopologie: @@{tlv_st:[0-9]+}@@  und bei Multi-Topologie:
+  @@{tlv_mt:[0-9]+}@@
+- bei Einzeltopologie die IPv6-Pakete von `mt_h1` zu `mt_h4`:
+  @@{single:>kreisen zwischen mt_r1 und mt_r2>>>loop|laufen über mt_l14>>>l14|laufen über mt_r3>>>r3|werden von mt_h4 verworfen>>>dropped}@@
+- Next Hop der IPv6-Routen von IS-IS:
+  @@{nexthop:>die Link-Local-Adresse des Nachbarn>>>link_local|die globale Adresse des Nachbarn>>>global|die IPv4-Adresse des Nachbarn>>>ipv4}@@
+""",
+    """
+**Solution.** **`0x8E`** ; MT ID **2** ; TLV **236** et **237** ; ils **tournent entre `mt_r1` et
+`mt_r2`** ; **l'adresse lien-local du voisin**.
+
+Évaluation : `mt_q_nlpid`, `mt_q_mt_id`, `mt_q_tlv_st`, `mt_q_tlv_mt` (1 chacun) et, pour l'enseignant
+seulement, `mt_q_single`, `mt_q_nexthop` (1 chacun).
+""": """
+**Lösung.** **`0x8E`**; MT ID **2**; TLV **236** und **237**; sie **kreisen zwischen `mt_r1` und
+`mt_r2`**; **die Link-Local-Adresse des Nachbarn**.
+
+Bewertung: `mt_q_nlpid`, `mt_q_mt_id`, `mt_q_tlv_st`, `mt_q_tlv_mt` (je 1) und, nur für die
+Lehrkraft, `mt_q_single`, `mt_q_nexthop` (je 1).
+""",
+    "IPv6 dans IS-IS sur les interfaces IPv6": "IPv6 in IS-IS auf den IPv6-Interfaces",
+    "préfixes IPv6 appris par IS-IS": "von IS-IS gelernte IPv6-Präfixe",
+    "multi-topologie IPv6 sur les quatre routeurs": "IPv6-Multi-Topologie auf den vier Routern",
+    "IPv6 de mt_r2 vers mt_lan4 par mt_r3": "IPv6 von mt_r2 zu mt_lan4 über mt_r3",
+    "IPv6 de mt_r2 vers mt_r4-lo par mt_r3": "IPv6 von mt_r2 zu mt_r4-lo über mt_r3",
+    "IPv4 garde le lien mt_l14": "IPv4 behält den Link mt_l14",
+    "mt_h1 et mt_h4 se joignent en IPv6": "mt_h1 und mt_h4 erreichen einander über IPv6",
+    "NLPID d'IPv6": "NLPID von IPv6",
+    "MT ID d'IPv6": "MT ID von IPv6",
+    "TLV des préfixes IPv6": "TLV der IPv6-Präfixe",
+    "TLV des préfixes IPv6 en multi-topologie": "TLV der IPv6-Präfixe bei Multi-Topologie",
+    "effet de la topologie unique": "Wirkung der Einzeltopologie",
+    "prochain saut IPv6": "IPv6-Next-Hop",
+    "Partie 2 — segment routing (site sr)": "Teil 2 — Segment Routing (Standort sr)",
+    """
+Les routeurs `sr_r1`, `sr_r2`, `sr_r3` et `sr_r4` forment une ligne (liens `sr_l12`, `sr_l23`,
+`sr_l34`). IS-IS fonctionne et MPLS est activé dans les noyaux ; il n'y a pas de LDP (sections
+@@ref:sr@@ et @@ref:mpls-linux@@).
+
+1. Activez le segment routing dans IS-IS sur les quatre routeurs, avec le SRGB et l'index de
+   prefix-SID donnés dans l'organisation du TP (`sr_r3` n'a pas le même SRGB que les autres).
+2. Observez `show isis segment-routing node`, `show isis database detail`, `show mpls table`,
+   `ip -f mpls route` et `ip route` sur chaque routeur. Calculez les labels utilisés de `sr_r1`
+   vers `sr_r4`, lien par lien, et comparez.
+3. `sr_r4` veut recevoir avec leur label les paquets qui lui sont destinés : annoncez son
+   prefix-SID **sans PHP**. Qu'est-ce qui change sur `sr_r3` ?
+4. Depuis `sr_r1`, faites un `ping` de l'interface de bouclage de `sr_r4` **depuis sa propre
+   interface de bouclage** (`ping -I {lo1} {lo4}`) et regardez les labels sur chaque lien
+   (`tcpdump -nei eth0 mpls`).
+""": """
+Die Router `sr_r1`, `sr_r2`, `sr_r3` und `sr_r4` bilden eine Kette (Links `sr_l12`, `sr_l23`,
+`sr_l34`). IS-IS funktioniert, und MPLS ist in den Kerneln aktiviert; es gibt kein LDP (Abschnitte
+@@ref:sr@@ und @@ref:mpls-linux@@).
+
+1. Aktivieren Sie Segment Routing in IS-IS auf den vier Routern, mit dem SRGB und dem
+   Prefix-SID-Index, die unter „Aufbau des Labors“ angegeben sind (`sr_r3` hat nicht denselben SRGB
+   wie die anderen).
+2. Beobachten Sie `show isis segment-routing node`, `show isis database detail`, `show mpls table`,
+   `ip -f mpls route` und `ip route` auf jedem Router. Berechnen Sie die Labels, die von `sr_r1` zu
+   `sr_r4` verwendet werden, Link für Link, und vergleichen Sie.
+3. `sr_r4` möchte die an ihn gerichteten Pakete mit ihrem Label empfangen: Kündigen Sie seine
+   Prefix-SID **ohne PHP** an. Was ändert sich auf `sr_r3`?
+4. Senden Sie auf `sr_r1` einen `ping` an das Loopback-Interface von `sr_r4`, **von seinem eigenen
+   Loopback-Interface aus** (`ping -I {lo1} {lo4}`), und sehen Sie sich die Labels auf jedem Link an
+   (`tcpdump -nei eth0 mpls`).
+""",
+    """
+**Solution.**
+
+{solution}
+
+Le label se calcule avec le SRGB du routeur **suivant** : `sr_r1` impose {srgb} + {i4} = **{l_r1}**
+pour joindre `sr_r4` ; `sr_r2` l'échange contre {srgb3} + {i4} = **{l_r2}** (le SRGB de `sr_r3`) ;
+sans PHP, `sr_r3` l'échange contre {srgb} + {i4} = **{l_r1}** (le SRGB de `sr_r4`), que `sr_r4`
+retire (`dev lo`). Avec le PHP, `sr_r3` retirait le label.
+
+Évaluation : `sr_enabled` (4 : un point par routeur), `sr_srgb` (4 : un point par routeur),
+`sr_index` (4 : un point par prefix-SID), `sr_r2_swap` (3 : l'échange de `sr_r2`), `sr_no_php` (3 :
+l'échange de `sr_r3` (2), le retrait par `sr_r4` (1)), `sr_r1_push` (4 : la route de `sr_r1` vers
+`sr_r4`), `sr_ping` (4 : ping entre les interfaces de bouclage, avec des paquets étiquetés reçus par
+`sr_r2` et `sr_r3`).
+""": """
+**Lösung.**
+
+{solution}
+
+Das Label wird mit dem SRGB des **nächsten** Routers berechnet: `sr_r1` setzt {srgb} + {i4} =
+**{l_r1}** auf, um `sr_r4` zu erreichen; `sr_r2` tauscht es gegen {srgb3} + {i4} = **{l_r2}** aus
+(der SRGB von `sr_r3`); ohne PHP tauscht `sr_r3` es gegen {srgb} + {i4} = **{l_r1}** aus (der SRGB
+von `sr_r4`), das `sr_r4` entfernt (`dev lo`). Mit PHP entfernte `sr_r3` das Label.
+
+Bewertung: `sr_enabled` (4: ein Punkt pro Router), `sr_srgb` (4: ein Punkt pro Router),
+`sr_index` (4: ein Punkt pro Prefix-SID), `sr_r2_swap` (3: der Austausch durch `sr_r2`), `sr_no_php`
+(3: der Austausch durch `sr_r3` (2), das Entfernen durch `sr_r4` (1)), `sr_r1_push` (4: die Route
+von `sr_r1` zu `sr_r4`), `sr_ping` (4: Ping zwischen den Loopback-Interfaces, mit gelabelten
+Paketen, die `sr_r2` und `sr_r3` empfangen).
+""",
+    "Les labels du segment routing": "Die Labels des Segment Routing",
+    """
+Calculez-les avant de les observer :
+
+- label imposé par `sr_r1` aux paquets vers l'interface de bouclage de `sr_r4` : @@{push4:[0-9]+}@@
+- label de ces paquets sur le lien `sr_l23` (de `sr_r2` vers `sr_r3`) : @@{label_l23:[0-9]+}@@
+- label de ces paquets sur le lien `sr_l34`, une fois le PHP refusé par `sr_r4` :
+  @@{label_l34:[0-9]+}@@
+- label imposé par `sr_r1` aux paquets vers l'interface de bouclage de `sr_r3` : @@{push3:[0-9]+}@@
+- TLV dans lequel un routeur annonce son SRGB : @@{capability:[0-9]+}@@  et sous-TLV qui porte un
+  prefix-SID : @@{subtlv:[0-9]+}@@
+- sans PHP :
+  @@{no_php:>le dernier routeur reçoit un label et le retire>>>last_pops|l'avant-dernier routeur retire le label>>>penultimate_pops|le premier routeur n'impose plus de label>>>no_push|le label 3 circule jusqu'au dernier routeur>>>implicit_null}@@
+""": """
+Berechnen Sie sie, bevor Sie sie beobachten:
+
+- Label, das `sr_r1` den Paketen zum Loopback-Interface von `sr_r4` aufsetzt: @@{push4:[0-9]+}@@
+- Label dieser Pakete auf dem Link `sr_l23` (von `sr_r2` zu `sr_r3`): @@{label_l23:[0-9]+}@@
+- Label dieser Pakete auf dem Link `sr_l34`, sobald `sr_r4` PHP abgelehnt hat:
+  @@{label_l34:[0-9]+}@@
+- Label, das `sr_r1` den Paketen zum Loopback-Interface von `sr_r3` aufsetzt: @@{push3:[0-9]+}@@
+- TLV, in dem ein Router seinen SRGB ankündigt: @@{capability:[0-9]+}@@  und Sub-TLV, das eine
+  Prefix-SID trägt: @@{subtlv:[0-9]+}@@
+- ohne PHP:
+  @@{no_php:>der letzte Router empfängt ein Label und entfernt es>>>last_pops|der vorletzte Router entfernt das Label>>>penultimate_pops|der erste Router setzt kein Label mehr auf>>>no_push|das Label 3 wird bis zum letzten Router transportiert>>>implicit_null}@@
+""",
+    """
+**Solution.** **{push4}**, **{label_l23}**, **{label_l34}**, **{push3}** (voir la question
+précédente) ; TLV **242** (*Router Capability*), sous-TLV **3** ; **le dernier routeur reçoit un label et
+le retire**.
+
+Évaluation : `sr_q_push4`, `sr_q_label_l23`, `sr_q_label_l34`, `sr_q_push3`, `sr_q_capability`,
+`sr_q_subtlv` (1 chacun) et, pour l'enseignant seulement, `sr_q_no_php` (1).
+""": """
+**Lösung.** **{push4}**, **{label_l23}**, **{label_l34}**, **{push3}** (siehe die vorige Frage);
+TLV **242** (*Router Capability*), Sub-TLV **3**; **der letzte Router empfängt ein Label und
+entfernt es**.
+
+Bewertung: `sr_q_push4`, `sr_q_label_l23`, `sr_q_label_l34`, `sr_q_push3`, `sr_q_capability`,
+`sr_q_subtlv` (je 1) und, nur für die Lehrkraft, `sr_q_no_php` (1).
+""",
+    "segment routing actif sur les quatre routeurs": "Segment Routing auf den vier Routern aktiv",
+    "SRGB donnés": "vorgegebene SRGBs",
+    "prefix-SID des interfaces de bouclage": "Prefix-SIDs der Loopback-Interfaces",
+    "sr_r2 : échange vers le SRGB de sr_r3": "sr_r2: Austausch zum SRGB von sr_r3",
+    "pas de PHP pour sr_r4": "kein PHP für sr_r4",
+    "sr_r1 : label imposé vers sr_r4": "sr_r1: aufgesetztes Label zu sr_r4",
+    "ping étiqueté entre les interfaces de bouclage": "gelabelter Ping zwischen den Loopback-Interfaces",
+    "valeur du segment routing": "Wert des Segment Routing",
+    "effet du drapeau no-PHP": "Wirkung des no-PHP-Flags",
+    "Partie 3 — BFD (site bfd)": "Teil 3 — BFD (Standort bfd)",
+    "Détecter les pannes avec BFD": "Ausfälle mit BFD erkennen",
+    """
+Les routeurs `bfd_r1`, `bfd_r2`, `bfd_r3` et `bfd_r4` forment un carré ; l'hôte `bfd_h1` est derrière
+`bfd_r1`, l'hôte `bfd_h4` derrière `bfd_r4`. Le lien `bfd_l12` entre `bfd_r1` et `bfd_r2` passe par
+`bfd_sw`, un pont de l'opérateur (sans terminal) : quand il tombe en panne, les interfaces des
+routeurs restent actives. Les métriques ({backup} sur `bfd_l13` et `bfd_l34`) font passer le trafic
+par `bfd_l12` et `bfd_r2` ; le chemin par `bfd_r3` sert de secours. Les quatre routeurs régénèrent
+leurs LSP sans attendre : `lsp-gen-interval 1` est déjà configuré (section @@ref:detection@@).
+
+1. Lancez `ping -i 0.2 bfd_h4` depuis `bfd_h1`, puis une évaluation : elle coupe `bfd_sw` pendant
+   {cut} s. Combien de temps le trafic est-il interrompu ? Regardez `show isis neighbor` sur `bfd_r1`
+   pendant la coupure : l'adjacence avec `bfd_r2` tombe-t-elle ?
+2. Sur `bfd_r1` et `bfd_r2`, créez le profil BFD **`{profile}`** (réception et émission toutes les
+   **{interval} ms**, multiplicateur **{mult}**) et protégez avec lui l'adjacence IS-IS du lien
+   `bfd_l12` (section @@ref:bfd@@). Vérifiez la session (`show bfd peers`) et `show isis neighbor
+   detail`, puis recommencez la mesure.
+3. Pour comparer, réglez les temporisateurs d'IS-IS du lien `bfd_l34`, à ses deux extrémités : un
+   IIH par seconde, multiplicateur 3. Regardez le temps restant affiché par `show isis neighbor`
+   sur `bfd_r3`.
+""": """
+Die Router `bfd_r1`, `bfd_r2`, `bfd_r3` und `bfd_r4` bilden ein Quadrat; der Host `bfd_h1` liegt
+hinter `bfd_r1`, der Host `bfd_h4` hinter `bfd_r4`. Der Link `bfd_l12` zwischen `bfd_r1` und
+`bfd_r2` läuft über `bfd_sw`, eine Bridge des Providers (ohne Terminal): Wenn sie ausfällt, bleiben
+die Interfaces der Router aktiv. Die Metriken ({backup} auf `bfd_l13` und `bfd_l34`) leiten den
+Verkehr über `bfd_l12` und `bfd_r2`; der Pfad über `bfd_r3` dient als Backup. Die vier Router
+generieren ihre LSPs ohne Wartezeit neu: `lsp-gen-interval 1` ist bereits konfiguriert (Abschnitt
+@@ref:detection@@).
+
+1. Starten Sie `ping -i 0.2 bfd_h4` auf `bfd_h1` und dann eine Bewertung: Sie unterbricht `bfd_sw`
+   für {cut} s. Wie lange ist der Verkehr unterbrochen? Sehen Sie sich während der Unterbrechung
+   `show isis neighbor` auf `bfd_r1` an: Bricht die Nachbarschaft zu `bfd_r2` ab?
+2. Erstellen Sie auf `bfd_r1` und `bfd_r2` das BFD-Profil **`{profile}`** (Empfang und Senden alle
+   **{interval} ms**, Multiplikator **{mult}**) und schützen Sie damit die IS-IS-Nachbarschaft des
+   Links `bfd_l12` (Abschnitt @@ref:bfd@@). Prüfen Sie die Sitzung (`show bfd peers`) und
+   `show isis neighbor detail` und wiederholen Sie dann die Messung.
+3. Stellen Sie zum Vergleich die Timer von IS-IS auf dem Link `bfd_l34` an seinen beiden Enden ein:
+   ein IIH pro Sekunde, Multiplikator 3. Sehen Sie sich die verbleibende Zeit an, die
+   `show isis neighbor` auf `bfd_r3` anzeigt.
+""",
+    """
+**Solution.**
+
+{solution}
+
+Sans BFD, la coupure de {cut} s est plus courte que le *holding time* (30 s) : l'adjacence ne tombe
+pas et le trafic est perdu pendant toute la coupure. Avec BFD, la session tombe au bout de
+{mult} × {interval} = {detection} ms, IS-IS retire l'adjacence et le trafic passe par `bfd_r3` en moins
+d'une seconde ; il revient par `bfd_r2` quand l'adjacence se reforme, après la coupure.
+
+Évaluation : `bfd_profile` (2 : le profil de chaque routeur), `bfd_isis` (2 : `isis bfd` sur chaque
+interface), `bfd_up` (4 : la session vue de chaque côté), `bfd_timers` (4 : intervalles et
+multiplicateur négociés, de chaque côté), `bfd_isis_neighbor` (2 : BFD actif sur l'adjacence vue par
+`bfd_r1`), `bfd_failover` (8 : coupure mesurée de moins de {max_outage:g} s, comptée avec la session
+BFD), `bfd_hello` (4 : temporisateurs de `bfd_l34`, 2 par extrémité).
+""": """
+**Lösung.**
+
+{solution}
+
+Ohne BFD ist die Unterbrechung von {cut} s kürzer als die *holding time* (30 s): Die Nachbarschaft
+bricht nicht ab, und der Verkehr geht während der gesamten Unterbrechung verloren. Mit BFD bricht
+die Sitzung nach {mult} × {interval} = {detection} ms ab, IS-IS entfernt die Nachbarschaft, und der
+Verkehr läuft in weniger als einer Sekunde über `bfd_r3`; er kehrt über `bfd_r2` zurück, wenn sich
+die Nachbarschaft nach der Unterbrechung wieder aufbaut.
+
+Bewertung: `bfd_profile` (2: das Profil jedes Routers), `bfd_isis` (2: `isis bfd` auf jedem
+Interface), `bfd_up` (4: die Sitzung von jeder Seite aus gesehen), `bfd_timers` (4: ausgehandelte
+Intervalle und Multiplikator, auf jeder Seite), `bfd_isis_neighbor` (2: BFD aktiv auf der
+Nachbarschaft aus Sicht von `bfd_r1`), `bfd_failover` (8: gemessene Unterbrechung von weniger als
+{max_outage:g} s, gezählt zusammen mit der BFD-Sitzung), `bfd_hello` (4: Timer von `bfd_l34`, 2 pro
+Ende).
+""",
+    "Observations sur le site bfd": "Beobachtungen zum Standort bfd",
+    """
+- port UDP des paquets de contrôle BFD : @@{{port:[0-9]+}}@@
+- temps de détection d'une panne par la session BFD de `bfd_r1`, en millisecondes :
+  @@{{detection:[0-9]+}}@@
+- *holding time* par défaut d'une adjacence IS-IS dans FRR, en secondes : @@{{hold:[0-9]+}}@@
+- durée de l'interruption du trafic, en secondes, quand `bfd_sw` est coupé pendant {cut} s, sans
+  BFD : @@{{outage:[0-9]+}}@@
+- temps restant maximal de l'adjacence avec `bfd_r4` affiché par `bfd_r3`, une fois les
+  temporisateurs de `bfd_l34` réglés : @@{{fast_hold:[0-9]+}}@@
+- pendant la coupure du pont, l'interface `eth1` de `bfd_r1` est :
+  @@{{interface:>active (up)>>>up|inactive (down)>>>down|sans adresse>>>no_address}}@@
+- pendant la coupure, avec BFD, le trafic de `bfd_h1` vers `bfd_h4` passe par :
+  @@{{path:>bfd_r3>>>r3|bfd_r2>>>r2|nulle part>>>nowhere}}@@
+""": """
+- UDP-Port der BFD-Kontrollpakete: @@{{port:[0-9]+}}@@
+- Zeit, in der die BFD-Sitzung von `bfd_r1` einen Ausfall erkennt, in Millisekunden:
+  @@{{detection:[0-9]+}}@@
+- standardmäßige *holding time* einer IS-IS-Nachbarschaft in FRR, in Sekunden: @@{{hold:[0-9]+}}@@
+- Dauer der Verkehrsunterbrechung in Sekunden, wenn `bfd_sw` für {cut} s unterbrochen wird, ohne
+  BFD: @@{{outage:[0-9]+}}@@
+- maximale verbleibende Zeit der Nachbarschaft zu `bfd_r4`, die `bfd_r3` anzeigt, sobald die Timer
+  von `bfd_l34` eingestellt sind: @@{{fast_hold:[0-9]+}}@@
+- während der Unterbrechung der Bridge ist das Interface `eth1` von `bfd_r1`:
+  @@{{interface:>aktiv (up)>>>up|inaktiv (down)>>>down|ohne Adresse>>>no_address}}@@
+- während der Unterbrechung, mit BFD, läuft der Verkehr von `bfd_h1` zu `bfd_h4` über:
+  @@{{path:>bfd_r3>>>r3|bfd_r2>>>r2|nirgendwo>>>nowhere}}@@
+""",
+    """
+**Solution.** **3784** ; **{detection}** ms ({mult} × {interval}) ; **30** s ; **{cut}** s (toute
+la coupure : l'adjacence ne tombe pas) ; **3** s ; **active (up)** ; **`bfd_r3`**.
+
+Évaluation : `bfd_q_port`, `bfd_q_detection`, `bfd_q_hold`, `bfd_q_outage`, `bfd_q_fast_hold` (1
+chacun) et, pour l'enseignant seulement, `bfd_q_interface`, `bfd_q_path` (1 chacun).
+""": """
+**Lösung.** **3784**; **{detection}** ms ({mult} × {interval}); **30** s; **{cut}** s (die gesamte
+Unterbrechung: Die Nachbarschaft bricht nicht ab); **3** s; **aktiv (up)**; **`bfd_r3`**.
+
+Bewertung: `bfd_q_port`, `bfd_q_detection`, `bfd_q_hold`, `bfd_q_outage`, `bfd_q_fast_hold` (je 1)
+und, nur für die Lehrkraft, `bfd_q_interface`, `bfd_q_path` (je 1).
+""",
+    "profil BFD": "BFD-Profil",
+    "BFD demandé par IS-IS sur bfd_l12": "BFD von IS-IS auf bfd_l12 angefordert",
+    "session BFD établie": "BFD-Sitzung aufgebaut",
+    "temporisateurs BFD": "BFD-Timer",
+    "IS-IS client de la session BFD": "IS-IS als Client der BFD-Sitzung",
+    "trafic rétabli en moins de 3 s après une panne silencieuse": "Verkehr in weniger als 3 s nach einem stillen Ausfall wiederhergestellt",
+    "temporisateurs d'IS-IS de bfd_l34": "IS-IS-Timer von bfd_l34",
+    "valeur de BFD ou d'IS-IS": "Wert von BFD oder IS-IS",
+    "état de l'interface pendant la panne": "Zustand des Interfaces während des Ausfalls",
+    "chemin de secours": "Backup-Pfad",
+    "Bonus — TI-LFA (site tl)": "Bonus — TI-LFA (Standort tl)",
+    "Protection TI-LFA (bonus)": "TI-LFA-Schutz (Bonus)",
+    """
+Les routeurs `tl_r1`, `tl_r2`, `tl_r3` et `tl_r4` forment un carré (métriques IS-IS : {metrics}).
+IS-IS et le segment routing y fonctionnent (SRGB par défaut, 16000 à 23999 ; l'index du prefix-SID
+de `tl_rN` est N). Seul `tl_r1` a un terminal ; il joint `tl_r3` par `tl_r2` (section @@ref:tilfa@@).
+
+1. Regardez la route de `tl_r1` vers l'interface de bouclage de `tl_r3` (`show ip route {r3}`).
+2. Activez sur les deux interfaces de `tl_r1` la protection TI-LFA **de nœud** au niveau 2 : le
+   secours doit éviter `tl_r2` tout entier.
+3. Regardez à nouveau la route : par où passe le secours, avec quels labels ? `show isis
+   fast-reroute summary` compte les destinations protégées.
+""": """
+Die Router `tl_r1`, `tl_r2`, `tl_r3` und `tl_r4` bilden ein Quadrat (IS-IS-Metriken: {metrics}).
+IS-IS und Segment Routing laufen dort (Standard-SRGB, 16000 bis 23999; der Prefix-SID-Index von
+`tl_rN` ist N). Nur `tl_r1` hat ein Terminal; er erreicht `tl_r3` über `tl_r2` (Abschnitt
+@@ref:tilfa@@).
+
+1. Sehen Sie sich die Route von `tl_r1` zum Loopback-Interface von `tl_r3` an
+   (`show ip route {r3}`).
+2. Aktivieren Sie auf beiden Interfaces von `tl_r1` den **Knotenschutz** von TI-LFA auf Level 2:
+   Der Backup-Pfad muss `tl_r2` vollständig umgehen.
+3. Sehen Sie sich die Route erneut an: Wo verläuft der Backup-Pfad, mit welchen Labels?
+   `show isis fast-reroute summary` zählt die geschützten Ziele.
+""",
+    """
+**Solution.**
+
+{solution}
+
+Le secours vers `{r3}` part vers `tl_r4` (`{eth}`) ; sa pile de labels se termine par le prefix-SID
+de `tl_r3` (16003). Le calcul est fait d'avance : zebra garde le secours prêt sans l'installer dans le
+noyau.
+
+Évaluation (bonus) : `tl_backup` (3 : une route de secours vers `tl_r3`), `tl_node` (1 : protection
+de nœud sur les deux interfaces), `tl_repair` (2 : secours par `tl_r4`, pile terminée par le
+prefix-SID de `tl_r3`).
+""": """
+**Lösung.**
+
+{solution}
+
+Der Backup-Pfad zu `{r3}` geht in Richtung `tl_r4` (`{eth}`); sein Label-Stack endet mit der
+Prefix-SID von `tl_r3` (16003). Die Berechnung erfolgt im Voraus: zebra hält den Backup-Pfad
+bereit, ohne ihn im Kernel zu installieren.
+
+Bewertung (Bonus): `tl_backup` (3: eine Backup-Route zu `tl_r3`), `tl_node` (1: Knotenschutz auf
+beiden Interfaces), `tl_repair` (2: Backup über `tl_r4`, Stack endet mit der Prefix-SID von
+`tl_r3`).
+""",
+    "route de secours vers tl_r3": "Backup-Route zu tl_r3",
+    "protection de nœud": "Knotenschutz",
+    "secours par tl_r4 vers le prefix-SID de tl_r3": "Backup über tl_r4 zur Prefix-SID von tl_r3",
 }}

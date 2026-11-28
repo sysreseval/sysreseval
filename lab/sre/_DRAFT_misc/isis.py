@@ -43,7 +43,7 @@ from frr import (
 default_language = 'fr'
 tr = make_tr(default_language)
 
-title = tr("IS-IS : routage dynamique", en="IS-IS: dynamic routing")
+title = tr("IS-IS : routage dynamique", en="IS-IS: dynamic routing", de="IS-IS: dynamisches Routing")
 shared_path = True
 allow_self_grade = True
 no_mark_on_self_grade = True
@@ -862,37 +862,43 @@ Documentation : [FRR — IS-IS](https://docs.frrouting.org/en/latest/isisd.html)
             self.cmd(r, "systemctl start frr", step=2)
 
     @sre_state(user_allowed=False, description=tr("Partie 1 : solution (premier domaine)",
-                                                  en="Part 1: solution (first domain)"))
+                                                  en="Part 1: solution (first domain)",
+                                                  de="Teil 1: Lösung (erste Domäne)"))
     def solve_basics(self):
         self._apply_vtysh(self.solution_basics())
         self.cmd('bas_r3', f"sleep {CONVERGE_WAIT}", step=2)
 
     @sre_state(user_allowed=False, description=tr("Partie 2 : solution (niveaux et aires)",
-                                                  en="Part 2: solution (levels and areas)"))
+                                                  en="Part 2: solution (levels and areas)",
+                                                  de="Teil 2: Lösung (Levels und Areas)"))
     def solve_levels(self):
         self._apply_vtysh(self.solution_levels())
         self.cmd('lvl_r1', f"sleep {CONVERGE_WAIT}", step=2)
 
     @sre_state(user_allowed=False, description=tr("Partie 3 : solution (DIS, métriques, surcharge)",
-                                                  en="Part 3: solution (DIS, metrics, overload)"))
+                                                  en="Part 3: solution (DIS, metrics, overload)",
+                                                  de="Teil 3: Lösung (DIS, Metriken, Overload)"))
     def solve_lan(self):
         self._apply_vtysh(self.solution_lan())
         self.cmd('lan_r1', f"sleep {CONVERGE_WAIT}", step=2)
 
     @sre_state(user_allowed=False, description=tr("Partie 4 : solution (authentification)",
-                                                  en="Part 4: solution (authentication)"))
+                                                  en="Part 4: solution (authentication)",
+                                                  de="Teil 4: Lösung (Authentifizierung)"))
     def solve_auth(self):
         self._apply_vtysh(self.solution_auth())
         self.cmd('auth_r1', f"sleep {CONVERGE_WAIT}", step=2)
 
     @sre_state(user_allowed=False, description=tr("Partie 5 : solution (dépannage)",
-                                                  en="Part 5: solution (troubleshooting)"))
+                                                  en="Part 5: solution (troubleshooting)",
+                                                  de="Teil 5: Lösung (Fehlersuche)"))
     def solve_fix(self):
         self._apply_fix()
         self.cmd('fix_r1', f"sleep {CONVERGE_WAIT}", step=2)
 
     @sre_state(user_allowed=False, description=tr("Bonus : solution (routes externes)",
-                                                  en="Bonus: solution (external routes)"))
+                                                  en="Bonus: solution (external routes)",
+                                                  de="Bonus: Lösung (externe Routen)"))
     def solve_external(self):
         self._apply_vtysh(self.solution_external())
         self.cmd('ext_r1', f"sleep {CONVERGE_WAIT}", step=2)
@@ -942,7 +948,7 @@ def _vtysh_text(solution: Dict[str, List[str]]) -> Dict[str, str]:
                 depth += 1
         blocks.append((router, "\n".join(body + ["end", "write"])))
     return {lang: "\n\n".join(f"`{router}`{colon}\n\n```\n{text}\n```" for router, text in blocks)
-            for lang, colon in (('fr', " :"), ('en', ":"))}
+            for lang, colon in (('fr', " :"), ('en', ":"), ('de', ":"))}
 
 
 def _by_language(text: TranslatedText, **values) -> TranslatedText:
@@ -1047,8 +1053,18 @@ class Grade(Grade0):
                     'fix': ("5 — troubleshooting", "`fix_r1` to `fix_r4`, the hosts `fix_h1` and `fix_h4`"),
                     'ext': ("bonus — external routes", "`ext_r1`, `ext_r2`, the host `ext_h2`, `ext_isp` "
                                                        "(no terminal)")}
+        sites_de = {'bas': ("1 — erste Domäne", "`bas_r1` bis `bas_r4`, die Hosts `bas_h1` und `bas_h4`"),
+                    'lvl': ("2 — Levels und Areas", "`lvl_r1` bis `lvl_r5`, die Hosts `lvl_h1` und `lvl_h5`"),
+                    'lan': ("3 — DIS, Metriken, Overload", "`lan_r1` bis `lan_r4`, die Hosts `lan_h2` und `lan_h4`"),
+                    'auth': ("4 — Authentifizierung", "`auth_r1`, `auth_r2` (ohne Terminal), die Hosts `auth_h1` "
+                                                      "und `auth_h2`"),
+                    'fix': ("5 — Fehlersuche", "`fix_r1` bis `fix_r4`, die Hosts `fix_h1` und `fix_h4`"),
+                    'ext': ("Bonus — externe Routen", "`ext_r1`, `ext_r2`, der Host `ext_h2`, `ext_isp` "
+                                                      "(ohne Terminal)")}
         site_rows = {'fr': "\n".join(f"| {part} | `{site}_*` | {machines} |" for site, part, machines in sites),
                      'en': "\n".join(f"| {sites_en[site][0]} | `{site}_*` | {sites_en[site][1]} |"
+                                      for site, _part, _machines in sites),
+                     'de': "\n".join(f"| {sites_de[site][0]} | `{site}_*` | {sites_de[site][1]} |"
                                       for site, _part, _machines in sites)}
         members: Dict[str, List[str]] = {n: [] for n in list(LINKS) + LANS}
         for r, nets in ROUTER_IFACES.items():
@@ -1667,7 +1683,9 @@ lui).
         causes = {'fr': "aires différentes>>>area|types de réseau différents>>>network|MTU différentes>>>mtu|"
                         "mots de passe différents>>>password|bit de surcharge>>>overload",
                   'en': "different areas>>>area|different network types>>>network|different MTUs>>>mtu|"
-                        "different passwords>>>password|overload bit>>>overload"}
+                        "different passwords>>>password|overload bit>>>overload",
+                  'de': "verschiedene Areas>>>area|verschiedene Netztypen>>>network|verschiedene MTUs>>>mtu|"
+                        "verschiedene Passwörter>>>password|Overload-Bit>>>overload"}
         q5 = self.question_form(
             section=self.section(1),
             title=tr("Les causes des pannes"),
@@ -3055,4 +3073,1304 @@ Grading (bonus): `ext_static` (2: IS-IS route of `ext_r2` to `{public}`), `ext_d
     "route vers le réseau externe annoncée": "route to the external network announced",
     "route par défaut annoncée": "default route announced",
     "ext_h2 joint internet": "ext_h2 reaches internet",
+}, 'de': {
+    "IS-IS : routage dynamique": "IS-IS: dynamisches Routing",
+    """
+**Sommaire**
+""": """
+**Inhalt**
+""",
+    "Principe d'IS-IS": "Grundprinzip von IS-IS",
+    """
+**IS-IS** (*Intermediate System to Intermediate System*, norme ISO/IEC 10589, étendue à IP par la
+RFC 1195) est, comme OSPF, un protocole de routage **intérieur** (IGP) à **état de liens** : chaque
+routeur décrit ses voisins et ses préfixes dans des **LSP** (*Link State PDU*), les LSP sont
+**inondées** à tous les routeurs, chacun possède la même base de données (LSDB) et calcule ses
+routes avec l'algorithme de **Dijkstra** (SPF). Le vocabulaire vient de l'OSI : un routeur est un
+**IS** (*Intermediate System*), un hôte un **ES** (*End System*), un paquet une **PDU**.
+
+Deux particularités le distinguent d'OSPF :
+
+- IS-IS **n'est pas transporté par IP** : ses PDU sont posées directement dans des trames Ethernet
+  (encapsulation LLC 802.2, SAP `0xFE`, premier octet de la PDU `0x83`), envoyées à des adresses
+  MAC multicast. Un routeur IS-IS n'a pas besoin d'adresse IP pour trouver ses voisins, et une
+  machine d'un autre réseau ne peut pas lui envoyer de PDU ;
+- ses PDU sont des listes de **TLV** (*Type, Length, Value*) : ajouter une fonction (IPv6,
+  métriques larges, segment routing…) consiste à définir un TLV, que les routeurs plus anciens
+  ignorent. IS-IS n'a pas eu besoin d'une nouvelle version pour IPv6.
+
+Il est très utilisé par les opérateurs (cœurs de réseau, avec MPLS) et dans les centres de données.
+
+| | OSPF (v2) | IS-IS |
+|---|---|---|
+| transport | IP, protocole 89 | trames de niveau 2 (LLC) |
+| identifiant | router-id (32 bits) | system-id (48 bits), dans le NET |
+| hiérarchie | aires autour de l'aire 0, ABR à cheval sur deux aires | niveaux 1 et 2, frontière des aires sur les liens |
+| réseau à diffusion | DR et BDR, élection non préemptive | DIS, élection préemptive, sans secours |
+| métrique par défaut | référence ÷ bande passante | 10 sur toutes les interfaces |
+| extensions | nouveaux types de LSA, OSPFv3 pour IPv6 | nouveaux TLV, même protocole pour IPv6 |
+| temporisateurs | identiques aux deux extrémités | chacun annonce le délai qu'il impose |
+""": """
+**IS-IS** (*Intermediate System to Intermediate System*, Norm ISO/IEC 10589, durch RFC 1195 auf IP
+erweitert) ist wie OSPF ein **internes** Routingprotokoll (IGP) nach dem **Link-State**-Verfahren:
+Jeder Router beschreibt seine Nachbarn und seine Präfixe in **LSPs** (*Link State PDU*), die LSPs
+werden an alle Router **geflutet**, jeder besitzt dieselbe Datenbank (LSDB) und berechnet seine
+Routen mit dem **Dijkstra**-Algorithmus (SPF). Das Vokabular stammt aus der OSI-Welt: Ein Router ist
+ein **IS** (*Intermediate System*), ein Host ein **ES** (*End System*), ein Paket eine **PDU**.
+
+Zwei Besonderheiten unterscheiden es von OSPF:
+
+- IS-IS **wird nicht über IP transportiert**: Seine PDUs liegen direkt in Ethernet-Frames
+  (LLC-802.2-Kapselung, SAP `0xFE`, erstes Byte der PDU `0x83`) und werden an Multicast-MAC-Adressen
+  gesendet. Ein IS-IS-Router braucht keine IP-Adresse, um seine Nachbarn zu finden, und eine
+  Maschine aus einem anderen Netz kann ihm keine PDU schicken;
+- seine PDUs sind Listen von **TLVs** (*Type, Length, Value*): Eine Funktion hinzuzufügen (IPv6,
+  Wide-Metriken, Segment Routing…) bedeutet, ein TLV zu definieren, das ältere Router ignorieren.
+  IS-IS brauchte für IPv6 keine neue Version.
+
+Es ist bei Providern (Kernnetze, mit MPLS) und in Rechenzentren sehr verbreitet.
+
+| | OSPF (v2) | IS-IS |
+|---|---|---|
+| Transport | IP, Protokoll 89 | Layer-2-Frames (LLC) |
+| Kennung | Router-ID (32 Bit) | System-ID (48 Bit), im NET |
+| Hierarchie | Areas um Area 0 herum, ABRs in zwei Areas zugleich | Level 1 und 2, Area-Grenze auf den Links |
+| Broadcast-Netz | DR und BDR, nicht präemptive Wahl | DIS, präemptive Wahl, ohne Backup |
+| Default-Metrik | Referenz ÷ Bandbreite | 10 auf allen Interfaces |
+| Erweiterungen | neue LSA-Typen, OSPFv3 für IPv6 | neue TLVs, dasselbe Protokoll für IPv6 |
+| Timer | an beiden Enden identisch | jeder kündigt die Frist an, die er vorgibt |
+""",
+    "Adresses : le NET": "Adressen: das NET",
+    """
+Un routeur IS-IS est identifié par son **NET** (*Network Entity Title*), une adresse OSI (NSAP)
+écrite en hexadécimal par groupes séparés de points :
+
+```
+49.0001.0100.0003.1002.00
+\\_____/ \\____________/ \\/
+  aire     system-id   NSEL
+```
+
+- **l'aire** (*area address*, 1 à 13 octets) : ici `49.0001`. Son premier octet est l'**AFI** ;
+  `49` désigne des adresses **privées** (l'équivalent de la RFC 1918), utilisées par presque tous
+  les réseaux IS-IS ;
+- **le system-id** (6 octets) : l'identifiant **unique** du routeur dans le domaine, l'équivalent
+  du router-id d'OSPF ;
+- **le NSEL** (1 octet) : toujours `00` pour un routeur.
+
+Une convention répandue fabrique le system-id à partir de l'adresse de l'interface de bouclage :
+chaque octet est écrit sur trois chiffres décimaux, puis les douze chiffres sont regroupés par
+quatre : `10.0.31.2` → `010.000.031.002` → `0100.0003.1002`.
+
+Un routeur peut avoir jusqu'à trois NET, avec le même system-id et des aires différentes (pour
+renuméroter ou fusionner des aires sans coupure). Les commandes de FRR affichent les routeurs par
+leur nom (TLV *dynamic hostname*) quand ils l'annoncent, sinon par leur system-id.
+""": """
+Ein IS-IS-Router wird durch sein **NET** (*Network Entity Title*) identifiziert, eine OSI-Adresse
+(NSAP), hexadezimal geschrieben, in durch Punkte getrennten Gruppen:
+
+```
+49.0001.0100.0003.1002.00
+\\_____/ \\____________/ \\/
+  Area     system-id   NSEL
+```
+
+- **die Area** (*area address*, 1 bis 13 Byte): hier `49.0001`. Ihr erstes Byte ist der **AFI**;
+  `49` bezeichnet **private** Adressen (das Gegenstück zu RFC 1918), die fast alle IS-IS-Netze
+  verwenden;
+- **die System-ID** (6 Byte): die **eindeutige** Kennung des Routers in der Domäne, das Gegenstück
+  zur Router-ID von OSPF;
+- **der NSEL** (1 Byte): bei einem Router immer `00`.
+
+Eine verbreitete Konvention bildet die System-ID aus der Adresse des Loopback-Interfaces: Jedes
+Byte wird mit drei Dezimalziffern geschrieben, dann werden die zwölf Ziffern in Vierergruppen
+zusammengefasst: `10.0.31.2` → `010.000.031.002` → `0100.0003.1002`.
+
+Ein Router kann bis zu drei NETs haben, mit derselben System-ID und verschiedenen Areas (um Areas
+ohne Unterbrechung umzunummerieren oder zusammenzulegen). Die Befehle von FRR zeigen die Router mit
+ihrem Namen an (TLV *dynamic hostname*), wenn sie ihn ankündigen, sonst mit ihrer System-ID.
+""",
+    "PDU, TLV et inondation": "PDUs, TLVs und Flooding",
+    """
+| PDU | rôle |
+|-----|------|
+| **IIH** (*IS-IS Hello*) | découverte des voisins et maintien des adjacences : sur un réseau à diffusion un type par niveau (L1, L2), sur un lien point à point un seul |
+| **LSP** (*Link State PDU*) | description d'un routeur : ses voisins avec la métrique, ses préfixes, ses aires, son nom… Identifiée par son **LSP-ID** : `system-id.pseudo-nœud-fragment`, par exemple `0100.0003.1002.00-00` |
+| **CSNP** (*Complete Sequence Numbers PDU*) | la liste de toutes les LSP connues (identifiant, numéro de séquence), pour comparer les bases |
+| **PSNP** (*Partial SNP*) | demande d'une LSP manquante, ou accusé de réception d'une LSP sur un lien point à point |
+
+Une LSP porte un numéro de séquence (la plus récente l'emporte) et une durée de vie restante
+(1200 s au plus) ; son auteur la rafraîchit avant qu'elle n'expire, et la régénère quand quelque
+chose change (FRR attend jusqu'à 30 s entre deux générations d'une même LSP : un nouveau préfixe
+peut mettre ce temps à apparaître chez les voisins). `show isis database` affiche la base :
+la colonne `ATT/P/OL` donne trois bits de la LSP (sections @@ref:att@@ et @@ref:overload@@).
+
+| TLV | contenu |
+|-----|---------|
+| 1 | adresses d'aire |
+| 10 | authentification |
+| 22 | voisins IS avec leur métrique (*extended IS reachability*) |
+| 129 | protocoles supportés (NLPID : `0xCC` pour IPv4, `0x8E` pour IPv6) |
+| 132 | adresses IPv4 de l'interface |
+| 135 | préfixes IPv4 avec leur métrique (*extended IP reachability*) |
+| 137 | nom du routeur (*dynamic hostname*) |
+| 240 | état de l'adjacence sur un lien point à point (*three-way handshake*) |
+""": """
+| PDU | Rolle |
+|-----|------|
+| **IIH** (*IS-IS Hello*) | Erkennen der Nachbarn und Aufrechterhalten der Nachbarschaften: auf einem Broadcast-Netz ein Typ pro Level (L1, L2), auf einem Punkt-zu-Punkt-Link nur einer |
+| **LSP** (*Link State PDU*) | Beschreibung eines Routers: seine Nachbarn mit der Metrik, seine Präfixe, seine Areas, sein Name… Identifiziert durch ihre **LSP-ID**: `system-id.pseudonode-fragment`, zum Beispiel `0100.0003.1002.00-00` |
+| **CSNP** (*Complete Sequence Numbers PDU*) | die Liste aller bekannten LSPs (Kennung, Sequenznummer), um die Datenbanken zu vergleichen |
+| **PSNP** (*Partial SNP*) | Anforderung einer fehlenden LSP oder Empfangsbestätigung einer LSP auf einem Punkt-zu-Punkt-Link |
+
+Eine LSP trägt eine Sequenznummer (die neueste gewinnt) und eine verbleibende Lebensdauer
+(höchstens 1200 s); ihr Urheber frischt sie auf, bevor sie abläuft, und erzeugt sie neu, wenn sich
+etwas ändert (FRR wartet bis zu 30 s zwischen zwei Generierungen derselben LSP: Ein neues Präfix
+kann so lange brauchen, bis es bei den Nachbarn erscheint). `show isis database` zeigt die
+Datenbank an: Die Spalte `ATT/P/OL` gibt drei Bits der LSP an (Abschnitte @@ref:att@@ und
+@@ref:overload@@).
+
+| TLV | Inhalt |
+|-----|---------|
+| 1 | Area-Adressen |
+| 10 | Authentifizierung |
+| 22 | IS-Nachbarn mit ihrer Metrik (*extended IS reachability*) |
+| 129 | unterstützte Protokolle (NLPID: `0xCC` für IPv4, `0x8E` für IPv6) |
+| 132 | IPv4-Adressen des Interfaces |
+| 135 | IPv4-Präfixe mit ihrer Metrik (*extended IP reachability*) |
+| 137 | Name des Routers (*dynamic hostname*) |
+| 240 | Zustand der Nachbarschaft auf einem Punkt-zu-Punkt-Link (*three-way handshake*) |
+""",
+    "Adjacences": "Nachbarschaften (Adjazenzen)",
+    """
+Chaque interface où IS-IS est actif envoie des **IIH** à une adresse MAC multicast :
+`01:80:c2:00:00:14` (IIH de niveau 1 sur un réseau à diffusion), `01:80:c2:00:00:15` (niveau 2),
+`09:00:2b:00:00:05` (lien point à point). Deux routeurs forment une **adjacence** quand leurs IIH
+sont compatibles : niveaux compatibles, une aire commune pour le niveau 1, même type de réseau,
+même authentification, et des IIH qui passent. Sur un lien point à point, l'état passe de `Down` à
+`Initializing` (j'entends le voisin) puis `Up` (il m'entend aussi).
+
+### @@sec:timers@@ Temporisateurs
+
+FRR envoie un IIH toutes les **3 s** (`isis hello-interval`) et déclare un voisin mort au bout de
+`hello-interval × hello-multiplier` = 3 × 10 = **30 s** sans IIH. Ce délai (*holding time*) est
+annoncé dans chaque IIH : c'est le voisin qui l'impose, et les deux extrémités n'ont pas besoin des
+mêmes réglages (au contraire d'OSPF). `show isis neighbor` affiche le temps restant.
+
+### @@sec:padding@@ Remplissage des IIH
+
+IS-IS remplit ses IIH jusqu'à la MTU de l'interface (*hello padding* : avec une MTU de 1500, des
+trames de 1500 octets). Une interface dont la MTU est plus petite jette ces trames : le routeur qui
+a la petite MTU ne voit pas son voisin. Un écart de MTU est ainsi détecté dès la formation de
+l'adjacence, avant qu'il ne coupe le trafic. Il apparaît **d'un seul côté** : le routeur qui a la
+grande MTU reçoit les IIH (plus petites) de son voisin et l'affiche `Initializing` (ou le garde
+`Up` si l'adjacence existait quand la MTU a changé), l'autre ne voit rien. Vérifiez toujours une
+adjacence des deux côtés.
+""": """
+Jedes Interface, auf dem IS-IS aktiv ist, sendet **IIHs** an eine Multicast-MAC-Adresse:
+`01:80:c2:00:00:14` (Level-1-IIHs auf einem Broadcast-Netz), `01:80:c2:00:00:15` (Level 2),
+`09:00:2b:00:00:05` (Punkt-zu-Punkt-Link). Zwei Router bilden eine **Nachbarschaft**, wenn ihre
+IIHs zueinander passen: kompatible Levels, eine gemeinsame Area für Level 1, derselbe Netztyp,
+dieselbe Authentifizierung, und IIHs, die durchkommen. Auf einem Punkt-zu-Punkt-Link geht der
+Zustand von `Down` über `Initializing` (ich höre den Nachbarn) zu `Up` (er hört mich auch).
+
+### @@sec:timers@@ Timer
+
+FRR sendet alle **3 s** ein IIH (`isis hello-interval`) und erklärt einen Nachbarn nach
+`hello-interval × hello-multiplier` = 3 × 10 = **30 s** ohne IIH für tot. Diese Frist (*holding
+time*) wird in jedem IIH angekündigt: Der Nachbar gibt sie vor, und die beiden Enden brauchen nicht
+dieselben Einstellungen (anders als bei OSPF). `show isis neighbor` zeigt die verbleibende Zeit an.
+
+### @@sec:padding@@ Padding der IIHs
+
+IS-IS füllt seine IIHs bis zur MTU des Interfaces auf (*hello padding*: bei einer MTU von 1500
+Frames von 1500 Byte). Ein Interface mit kleinerer MTU verwirft diese Frames: Der Router mit der
+kleinen MTU sieht seinen Nachbarn nicht. Eine abweichende MTU wird so schon beim Aufbau der
+Nachbarschaft erkannt, bevor sie den Verkehr unterbricht. Sie zeigt sich **nur auf einer Seite**:
+Der Router mit der großen MTU empfängt die (kleineren) IIHs seines Nachbarn und zeigt ihn als
+`Initializing` an (oder behält ihn als `Up`, wenn die Nachbarschaft schon bestand, als sich die MTU
+änderte), der andere sieht nichts. Prüfen Sie eine Nachbarschaft immer auf beiden Seiten.
+""",
+    "Niveaux et aires": "Levels und Areas",
+    """
+Un domaine IS-IS a une hiérarchie à **deux niveaux** :
+
+- le **niveau 1** (L1) : le routage à l'intérieur d'une **aire** ; un routeur L1 ne connaît que
+  les routeurs et les préfixes de son aire ;
+- le **niveau 2** (L2) : le routage entre les aires, la **dorsale** (*backbone*). L'ensemble des
+  routeurs L2 doit être **connexe**.
+
+Chaque routeur a un type (`is-type`) : `level-1`, `level-2-only` ou `level-1-2` (la valeur par
+défaut de FRR). Un routeur L1/L2 tient **deux bases**, une par niveau, et fait deux calculs SPF ; il
+remplit le rôle de l'ABR d'OSPF. Différence essentielle avec OSPF : **un routeur appartient tout
+entier à une aire, la frontière entre les aires passe sur les liens**.
+
+| adjacence | condition |
+|-----------|-----------|
+| niveau 1 | les deux routeurs font du L1 et ont **au moins une aire en commun** |
+| niveau 2 | les deux routeurs font du L2, **quelles que soient leurs aires** |
+
+Un routeur L1 et un routeur L1/L2 d'aires différentes ne forment donc **aucune** adjacence. Sur un
+routeur L1/L2, `isis circuit-type level-1 | level-2-only | level-1-2` (mode interface) limite les
+niveaux d'une interface : inutile d'envoyer des IIH de niveau 1 à un routeur qui ne fait que du
+niveau 2, ou l'inverse.
+
+### @@sec:att@@ Le bit ATT et la route par défaut
+
+Un routeur L1 ne connaît pas les autres aires. Un routeur L1/L2 relié au niveau 2 positionne le
+bit **ATT** (*attached*) dans sa LSP de niveau 1 (la norme le demande quand il joint une autre aire ;
+FRR le fait dès qu'il a une adjacence de niveau 2). Les routeurs L1 de l'aire installent alors une
+**route par défaut** vers le routeur L1/L2 le plus proche, avec pour métrique la distance jusqu'à
+lui. C'est l'équivalent d'une aire *totally stubby* d'OSPF, et c'est le fonctionnement normal d'une
+aire IS-IS.
+
+Un routeur L1 qui a plusieurs sorties prend la plus proche, pas forcément celle qui mène au
+meilleur chemin vers la destination. Pour l'éviter, un routeur L1/L2 peut injecter des préfixes L2
+choisis dans le niveau 1 (*route leaking*, RFC 5302, avec un bit *up/down* qui empêche les
+boucles) ; FRR ne le propose pas.
+
+### @@sec:l1-to-l2@@ Les préfixes d'une aire au niveau 2
+
+Dans l'autre sens, la norme veut qu'un routeur L1/L2 annonce au niveau 2 les préfixes qu'il a
+appris au niveau 1 : le niveau 2 connaît ainsi toutes les aires. **FRR ne le fait pas** : un
+routeur L1/L2 n'annonce au niveau 2 que ses propres réseaux, et les réseaux des routeurs de niveau
+1 sont injoignables depuis les autres aires. Il faut lui faire annoncer les préfixes de son aire, de
+préférence sous la forme d'un **résumé** : une route statique sans issue (`blackhole`) vers un
+préfixe qui couvre toute l'aire, redistribuée au niveau 2 (section @@ref:external@@) :
+
+```
+ip route 10.0.36.0/22 blackhole
+router isis CORE
+ redistribute ipv4 static level-2
+```
+
+Les routeurs de niveau 2 lui envoient alors tout le trafic destiné à l'aire, et il l'achemine avec
+ses routes de niveau 1, plus précises (la route `blackhole` ne sert qu'aux adresses de l'aire qui
+n'existent pas). Le plan d'adressage doit s'y prêter : les réseaux d'une aire contigus, dans un
+préfixe qui ne contient rien d'autre. Une route statique vers un seul réseau, par le routeur de
+niveau 1 qui y mène, convient aussi.
+""": """
+Eine IS-IS-Domäne hat eine Hierarchie mit **zwei Levels**:
+
+- **Level 1** (L1): das Routing innerhalb einer **Area**; ein L1-Router kennt nur die Router und
+  die Präfixe seiner Area;
+- **Level 2** (L2): das Routing zwischen den Areas, der **Backbone**. Die Gesamtheit der L2-Router
+  muss **zusammenhängend** sein.
+
+Jeder Router hat einen Typ (`is-type`): `level-1`, `level-2-only` oder `level-1-2` (der
+Standardwert von FRR). Ein L1/L2-Router hält **zwei Datenbanken**, eine pro Level, und führt
+zwei SPF-Berechnungen durch; er übernimmt die Rolle des ABR von OSPF. Wesentlicher Unterschied zu OSPF: **Ein
+Router gehört vollständig zu einer Area, die Grenze zwischen den Areas verläuft auf den Links**.
+
+| Nachbarschaft | Bedingung |
+|-----------|-----------|
+| Level 1 | beide Router sprechen L1 und haben **mindestens eine gemeinsame Area** |
+| Level 2 | beide Router sprechen L2, **unabhängig von ihren Areas** |
+
+Ein L1-Router und ein L1/L2-Router aus verschiedenen Areas bilden also **überhaupt keine**
+Nachbarschaft. Auf einem L1/L2-Router beschränkt `isis circuit-type level-1 | level-2-only |
+level-1-2` (Interface-Modus) die Levels eines Interfaces: Es ist sinnlos, Level-1-IIHs an einen
+Router zu senden, der nur Level 2 spricht, oder umgekehrt.
+
+### @@sec:att@@ Das ATT-Bit und die Default-Route
+
+Ein L1-Router kennt die anderen Areas nicht. Ein L1/L2-Router mit Anbindung an Level 2 setzt das
+**ATT**-Bit (*attached*) in seiner Level-1-LSP (die Norm verlangt das, wenn er eine andere Area
+erreicht; FRR tut es, sobald er eine Level-2-Nachbarschaft hat). Die L1-Router der Area
+installieren dann eine **Default-Route** zum nächstgelegenen L1/L2-Router, mit der Entfernung zu
+ihm als Metrik. Das ist das Gegenstück zu einer *totally stubby* Area von OSPF und der normale
+Betrieb einer IS-IS-Area.
+
+Ein L1-Router mit mehreren Ausgängen nimmt den nächstgelegenen, nicht unbedingt den, der zum
+besten Pfad zum Ziel führt. Um das zu vermeiden, kann ein L1/L2-Router ausgewählte L2-Präfixe in
+Level 1 einspeisen (*route leaking*, RFC 5302, mit einem *up/down*-Bit, das Schleifen verhindert);
+FRR bietet das nicht an.
+
+### @@sec:l1-to-l2@@ Die Präfixe einer Area in Level 2
+
+In der anderen Richtung verlangt die Norm, dass ein L1/L2-Router die in Level 1 gelernten Präfixe
+in Level 2 ankündigt: So kennt Level 2 alle Areas. **FRR tut das nicht**: Ein L1/L2-Router kündigt
+in Level 2 nur seine eigenen Netze an, und die Netze der Level-1-Router sind aus den anderen Areas
+nicht erreichbar. Man muss ihn die Präfixe seiner Area ankündigen lassen, vorzugsweise als
+**Zusammenfassung**: eine statische Route ins Leere (`blackhole`) zu einem Präfix, das die ganze
+Area abdeckt, in Level 2 redistribuiert (Abschnitt @@ref:external@@):
+
+```
+ip route 10.0.36.0/22 blackhole
+router isis CORE
+ redistribute ipv4 static level-2
+```
+
+Die Level-2-Router schicken ihm dann den gesamten Verkehr für die Area, und er leitet ihn mit
+seinen genaueren Level-1-Routen weiter (die `blackhole`-Route dient nur den Adressen der Area, die
+nicht existieren). Der Adressplan muss sich dafür eignen: die Netze einer Area zusammenhängend, in
+einem Präfix, das nichts anderes enthält. Eine statische Route zu einem einzelnen Netz über den
+Level-1-Router, der dorthin führt, funktioniert ebenfalls.
+""",
+    "Réseaux à diffusion : le DIS": "Broadcast-Netze: der DIS",
+    """
+Sur un réseau à diffusion où se trouvent plusieurs routeurs, IS-IS élit un **DIS** (*Designated
+Intermediate System*), un par niveau :
+
+- l'élection se fait sur la **priorité** de l'interface (`isis priority N [level-1 | level-2]`,
+  de 0 à 127, **64** par défaut), puis sur l'adresse MAC (SNPA) la plus grande ;
+- elle est **préemptive** : un routeur qui arrive avec une meilleure priorité devient DIS aussitôt
+  (au contraire du DR d'OSPF), et il n'y a pas de DIS de secours ;
+- **tous** les routeurs du réseau forment une adjacence avec tous les autres (pas d'équivalent des
+  `DROther` restés en `2-Way` dans OSPF) ;
+- le DIS crée un **pseudo-nœud** qui représente le réseau : une LSP dont l'octet de pseudo-nœud du
+  LSP-ID n'est pas nul (`r2.4d-00` : le DIS est `r2`), qui liste les routeurs du réseau avec une
+  métrique **0**. Chaque routeur du réseau ne déclare qu'un voisin pour ce réseau : le pseudo-nœud ;
+- le DIS envoie un **CSNP** toutes les **10 s** : les autres comparent avec leur base et demandent
+  par PSNP les LSP qui leur manquent.
+
+Sur un lien qui ne relie que **deux** routeurs, l'élection et le pseudo-nœud ne servent à rien :
+`isis network point-to-point` (aux **deux** extrémités) en fait un lien point à point — adjacence
+plus rapide, base plus simple. Les deux extrémités doivent avoir le même type de réseau : un IIH
+point à point reçu sur une interface à diffusion (ou l'inverse) est ignoré.
+""": """
+Auf einem Broadcast-Netz mit mehreren Routern wählt IS-IS einen **DIS** (*Designated Intermediate
+System*), einen pro Level:
+
+- die Wahl erfolgt nach der **Priorität** des Interfaces (`isis priority N [level-1 | level-2]`,
+  von 0 bis 127, standardmäßig **64**), dann nach der größten MAC-Adresse (SNPA);
+- sie ist **präemptiv**: Ein Router, der mit einer besseren Priorität hinzukommt, wird sofort DIS
+  (anders als der DR von OSPF), und es gibt keinen Backup-DIS;
+- **alle** Router des Netzes bilden eine Nachbarschaft mit allen anderen (kein Gegenstück zu den
+  in `2-Way` verbliebenen `DROther` von OSPF);
+- der DIS erzeugt einen **Pseudonode**, der das Netz darstellt: eine LSP, deren Pseudonode-Byte in
+  der LSP-ID nicht null ist (`r2.4d-00`: der DIS ist `r2`) und die die Router des Netzes mit der
+  Metrik **0** auflistet. Jeder Router des Netzes meldet für dieses Netz nur einen Nachbarn: den
+  Pseudonode;
+- der DIS sendet alle **10 s** ein **CSNP**: Die anderen vergleichen es mit ihrer Datenbank und
+  fordern die ihnen fehlenden LSPs per PSNP an.
+
+Auf einem Link, der nur **zwei** Router verbindet, sind Wahl und Pseudonode nutzlos:
+`isis network point-to-point` (an **beiden** Enden) macht daraus einen Punkt-zu-Punkt-Link —
+schnellere Nachbarschaft, einfachere Datenbank. Beide Enden müssen denselben Netztyp haben: Ein
+Punkt-zu-Punkt-IIH, das auf einem Broadcast-Interface empfangen wird (oder umgekehrt), wird
+ignoriert.
+""",
+    "Métriques": "Metriken",
+    """
+Le **coût** d'un chemin est la somme des métriques des interfaces de sortie traversées, plus la
+métrique avec laquelle le préfixe de destination est annoncé (10 pour un réseau connecté). FRR
+donne la métrique **10** à toute interface, quelle que soit sa vitesse : `isis metric N
+[level-1 | level-2]` (mode interface) la change, sur une extrémité seulement — chaque sens d'un lien
+a sa métrique.
+
+| style | TLV | métrique d'une interface | métrique d'un chemin |
+|-------|-----|--------------------------|----------------------|
+| `narrow` (ISO 10589 d'origine) | 2 et 128 | 6 bits : **1 à 63** | 1023 au plus |
+| `wide` (RFC 5305) | 22 et 135 | 24 bits : jusqu'à 16 777 215 | 32 bits |
+
+FRR utilise le style **wide** par défaut (`metric-style wide` en mode `router isis` ; `transition`
+émet les deux) : il refuse de passer en `narrow` tant qu'une interface a une métrique supérieure à
+63. Tous les routeurs d'un domaine doivent comprendre le même style. À coût égal, une route a
+plusieurs prochains sauts (ECMP). `show isis route` affiche le coût de chaque route ; dans le noyau
+(`ip route`), les routes d'IS-IS portent `proto isis` et une métrique 20 sans rapport avec le coût.
+""": """
+Die **Kosten** eines Pfades sind die Summe der Metriken der durchlaufenen ausgehenden Interfaces
+plus die Metrik, mit der das Zielpräfix angekündigt wird (10 für ein direkt verbundenes Netz). FRR
+gibt jedem Interface die Metrik **10**, unabhängig von seiner Geschwindigkeit: `isis metric N
+[level-1 | level-2]` (Interface-Modus) ändert sie, nur an einem Ende — jede Richtung eines Links
+hat ihre eigene Metrik.
+
+| Stil | TLV | Metrik eines Interfaces | Metrik eines Pfades |
+|-------|-----|--------------------------|----------------------|
+| `narrow` (ursprüngliche ISO 10589) | 2 und 128 | 6 Bit: **1 bis 63** | höchstens 1023 |
+| `wide` (RFC 5305) | 22 und 135 | 24 Bit: bis 16.777.215 | 32 Bit |
+
+FRR verwendet standardmäßig den Stil **wide** (`metric-style wide` im Modus `router isis`;
+`transition` sendet beide): Es weigert sich, auf `narrow` umzustellen, solange ein Interface eine
+Metrik über 63 hat. Alle Router einer Domäne müssen denselben Stil verstehen. Bei gleichen Kosten
+hat eine Route mehrere Next Hops (ECMP). `show isis route` zeigt die Kosten jeder Route an; im
+Kernel (`ip route`) tragen die IS-IS-Routen `proto isis` und eine Metrik von 20, die nichts mit den
+Kosten zu tun hat.
+""",
+    "Le bit de surcharge": "Das Overload-Bit",
+    """
+Un routeur qui positionne le bit **OL** (*overload*) dans sa LSP (`set-overload-bit`, mode
+`router isis`) n'est plus utilisé **comme transit** : les autres routeurs calculent leurs chemins
+sans passer par lui. Ses propres préfixes (interface de bouclage, réseaux connectés) restent
+joignables. On s'en sert pour retirer un routeur du trafic avant une maintenance, ou à son démarrage
+le temps que BGP ait convergé (`set-overload-bit on-startup N`). Oublié après la maintenance, il
+coupe tous les chemins qui passaient par ce routeur, alors que toutes les adjacences sont `Up`.
+""": """
+Ein Router, der das **OL**-Bit (*overload*) in seiner LSP setzt (`set-overload-bit`, Modus
+`router isis`), wird nicht mehr **als Transit** genutzt: Die anderen Router berechnen ihre Pfade,
+ohne über ihn zu gehen. Seine eigenen Präfixe (Loopback-Interface, direkt verbundene Netze) bleiben
+erreichbar. Man verwendet es, um einen Router vor einer Wartung aus dem Verkehr zu nehmen, oder
+beim Start, bis BGP konvergiert ist (`set-overload-bit on-startup N`). Nach der Wartung vergessen,
+unterbricht es alle Pfade, die über diesen Router liefen, obwohl alle Nachbarschaften `Up` sind.
+""",
+    "Authentification": "Authentifizierung",
+    """
+IS-IS peut signer ses PDU avec un mot de passe, en clair (`clear`, lisible dans les trames) ou avec
+**HMAC-MD5** (`md5`, RFC 5304), dans le TLV 10. Trois réglages indépendants :
+
+| réglage (FRR) | mode | protège |
+|---------------|------|---------|
+| `isis password md5 SECRET` | interface | les **IIH** de l'interface : sans le bon mot de passe, pas d'adjacence |
+| `area-password md5 SECRET` | `router isis` | les **LSP, CSNP et PSNP de niveau 1** (toute l'aire) |
+| `domain-password md5 SECRET` | `router isis` | les **LSP, CSNP et PSNP de niveau 2** (tout le domaine) |
+
+- Un routeur qui a un mot de passe rejette les PDU qui n'ont pas le bon. Un routeur **sans** mot de
+  passe accepte les PDU signées : il voit son voisin (`Initializing`), qui, lui, ne le voit pas.
+- Un routeur qui a un `domain-password` rejette les LSP de niveau 2 non signées : l'adjacence peut
+  être `Up` des deux côtés alors que les bases ne se synchronisent pas, et des routes manquent.
+""": """
+IS-IS kann seine PDUs mit einem Passwort signieren, im Klartext (`clear`, in den Frames lesbar)
+oder mit **HMAC-MD5** (`md5`, RFC 5304), im TLV 10. Drei unabhängige Einstellungen:
+
+| Einstellung (FRR) | Modus | schützt |
+|---------------|------|---------|
+| `isis password md5 SECRET` | Interface | die **IIHs** des Interfaces: ohne das richtige Passwort keine Nachbarschaft |
+| `area-password md5 SECRET` | `router isis` | die **LSPs, CSNPs und PSNPs von Level 1** (die ganze Area) |
+| `domain-password md5 SECRET` | `router isis` | die **LSPs, CSNPs und PSNPs von Level 2** (die ganze Domäne) |
+
+- Ein Router mit Passwort verwirft die PDUs, die nicht das richtige tragen. Ein Router **ohne**
+  Passwort akzeptiert signierte PDUs: Er sieht seinen Nachbarn (`Initializing`), der ihn aber nicht
+  sieht.
+- Ein Router mit `domain-password` verwirft unsignierte Level-2-LSPs: Die Nachbarschaft kann auf
+  beiden Seiten `Up` sein, während sich die Datenbanken nicht synchronisieren, und es fehlen Routen.
+""",
+    "Routes externes": "Externe Routen",
+    """
+Un routeur IS-IS peut annoncer des routes venues d'ailleurs (routes statiques, réseaux connectés
+hors IS-IS, autre protocole) :
+
+```
+router isis CORE
+ redistribute ipv4 static level-2            # les routes statiques de FRR (« ip route … » dans vtysh)
+ redistribute ipv4 connected level-2         # les réseaux connectés qui ne sont pas dans IS-IS
+ default-information originate ipv4 level-2  # une route par défaut, s'il en a une
+```
+
+Les préfixes redistribués sont annoncés dans le TLV 135 comme les autres (avec la métrique 0 par
+défaut, `metric N` pour la changer). `redistribute` n'annonce jamais la route par défaut : c'est le
+rôle de `default-information originate` (`always` pour l'annoncer même sans route par défaut).
+`redistribute ipv4 static` ne concerne que les routes statiques déclarées dans FRR, pas celles
+ajoutées par `ip route add` (des routes du noyau).
+""": """
+Ein IS-IS-Router kann Routen ankündigen, die von anderswo stammen (statische Routen, direkt
+verbundene Netze außerhalb von IS-IS, ein anderes Protokoll):
+
+```
+router isis CORE
+ redistribute ipv4 static level-2            # die statischen Routen von FRR („ip route …“ in vtysh)
+ redistribute ipv4 connected level-2         # die direkt verbundenen Netze, die nicht in IS-IS sind
+ default-information originate ipv4 level-2  # eine Default-Route, falls er eine hat
+```
+
+Die redistribuierten Präfixe werden wie die anderen im TLV 135 angekündigt (standardmäßig mit der
+Metrik 0, `metric N`, um sie zu ändern). `redistribute` kündigt nie die Default-Route an: Das ist
+die Aufgabe von `default-information originate` (`always`, um sie auch ohne Default-Route
+anzukündigen). `redistribute ipv4 static` betrifft nur die in FRR deklarierten statischen Routen,
+nicht die mit `ip route add` hinzugefügten (Kernel-Routen).
+""",
+    "FRR et vtysh": "FRR und vtysh",
+    """
+**FRRouting** (FRR) est une suite de démons de routage pour Linux : `zebra` installe dans le noyau
+les routes choisies, `isisd` est le démon d'IS-IS (activé dans `/etc/frr/daemons` sur les routeurs
+du TP). On le configure avec **`vtysh`** :
+
+```
+vtysh
+configure terminal
+ router isis CORE                        # le processus IS-IS, nommé CORE
+  net 49.0001.0100.0003.1002.00
+  is-type level-2-only
+  exit
+ interface eth1
+  ip router isis CORE                    # IS-IS sur cette interface (le nom du processus)
+  isis network point-to-point
+  exit
+ interface lo
+  ip router isis CORE
+  isis passive                           # annoncée, mais aucun IIH envoyé
+  exit
+ end
+write                                    # sauvegarde dans /etc/frr/frr.conf
+```
+
+Une interface **passive** est annoncée dans IS-IS mais n'émet aucun IIH : c'est le réglage de
+l'interface de bouclage et des réseaux d'hôtes. Une commande se supprime en la préfixant par `no`.
+Une commande peut aussi être passée depuis le shell : `vtysh -c "show isis neighbor"`.
+
+| commande | ce qu'elle montre |
+|----------|-------------------|
+| `show isis summary` | system-id, NET, compteurs de PDU |
+| `show isis interface [detail]` | les interfaces : type, niveaux, métrique, priorité, DIS, temporisateurs |
+| `show isis neighbor [detail]` | les adjacences : niveau, état, temps restant, aires, DIS |
+| `show isis database [detail]` | la base : les LSP et leurs bits ATT/P/OL, leur contenu avec `detail` |
+| `show isis route` | les routes calculées, avec leur coût |
+| `show isis topology` | l'arbre des plus courts chemins |
+| `show ip route` | les routes de zebra (`I` pour IS-IS, distance 115) |
+| `clear isis neighbor` | relance les adjacences |
+
+Documentation : [FRR — IS-IS](https://docs.frrouting.org/en/latest/isisd.html).
+""": """
+**FRRouting** (FRR) ist eine Sammlung von Routing-Daemons für Linux: `zebra` installiert die
+gewählten Routen im Kernel, `isisd` ist der Daemon von IS-IS (auf den Routern des Labors in
+`/etc/frr/daemons` aktiviert). Man konfiguriert ihn mit **`vtysh`**:
+
+```
+vtysh
+configure terminal
+ router isis CORE                        # der IS-IS-Prozess, namens CORE
+  net 49.0001.0100.0003.1002.00
+  is-type level-2-only
+  exit
+ interface eth1
+  ip router isis CORE                    # IS-IS auf diesem Interface (der Name des Prozesses)
+  isis network point-to-point
+  exit
+ interface lo
+  ip router isis CORE
+  isis passive                           # angekündigt, aber kein IIH gesendet
+  exit
+ end
+write                                    # speichert in /etc/frr/frr.conf
+```
+
+Ein **passives** Interface wird in IS-IS angekündigt, sendet aber kein IIH: Das ist die Einstellung
+für das Loopback-Interface und die Host-Netze. Ein Befehl wird entfernt, indem man ihm `no`
+voranstellt. Ein Befehl kann auch aus der Shell abgesetzt werden: `vtysh -c "show isis neighbor"`.
+
+| Befehl | was er zeigt |
+|----------|-------------------|
+| `show isis summary` | System-ID, NET, PDU-Zähler |
+| `show isis interface [detail]` | die Interfaces: Typ, Levels, Metrik, Priorität, DIS, Timer |
+| `show isis neighbor [detail]` | die Nachbarschaften: Level, Zustand, verbleibende Zeit, Areas, DIS |
+| `show isis database [detail]` | die Datenbank: die LSPs und ihre Bits ATT/P/OL, mit `detail` ihr Inhalt |
+| `show isis route` | die berechneten Routen mit ihren Kosten |
+| `show isis topology` | der Baum der kürzesten Pfade |
+| `show ip route` | die Routen von zebra (`I` für IS-IS, Distanz 115) |
+| `clear isis neighbor` | baut die Nachbarschaften neu auf |
+
+Dokumentation: [FRR — IS-IS](https://docs.frrouting.org/en/latest/isisd.html).
+""",
+    "Diagnostic": "Diagnose",
+    """
+- `tcpdump -nei ethX isis` : les PDU IS-IS d'une interface (type, system-id, niveau, longueur) ;
+- `ip route`, `traceroute -n IP` : les routes installées et le chemin réellement suivi ;
+- `/var/log/frr/frr.log` : le journal des démons.
+
+| symptôme | causes à vérifier |
+|----------|-------------------|
+| aucun voisin | IS-IS pas activé sur l'interface (`ip router isis`), interface passive, niveaux incompatibles, aires différentes pour le niveau 1, types de réseau différents (le journal dit `p2p hello on non p2p circuit`), mot de passe |
+| voisin vu d'un seul côté (`Initializing`) | MTU différentes (remplissage des IIH), mot de passe configuré d'un seul côté |
+| voisins `Up` mais routes manquantes | préfixe non annoncé (interface hors IS-IS), `domain-password` / `area-password` différents, LSP pas encore régénérée |
+| trafic qui contourne un routeur | métriques, bit de surcharge (`OL` dans `show isis database`) |
+| un routeur L1 ne joint pas les autres aires | pas de routeur L1/L2 relié au niveau 2 dans l'aire (pas de bit ATT), préfixes de l'aire non annoncés au niveau 2 |
+""": """
+- `tcpdump -nei ethX isis`: die IS-IS-PDUs eines Interfaces (Typ, System-ID, Level, Länge);
+- `ip route`, `traceroute -n IP`: die installierten Routen und der tatsächlich genommene Pfad;
+- `/var/log/frr/frr.log`: das Log der Daemons.
+
+| Symptom | zu prüfende Ursachen |
+|----------|-------------------|
+| kein Nachbar | IS-IS auf dem Interface nicht aktiviert (`ip router isis`), passives Interface, inkompatible Levels, verschiedene Areas für Level 1, verschiedene Netztypen (das Log meldet `p2p hello on non p2p circuit`), Passwort |
+| Nachbar nur auf einer Seite sichtbar (`Initializing`) | verschiedene MTUs (Padding der IIHs), Passwort nur auf einer Seite konfiguriert |
+| Nachbarn `Up`, aber Routen fehlen | Präfix nicht angekündigt (Interface außerhalb von IS-IS), verschiedene `domain-password` / `area-password`, LSP noch nicht neu erzeugt |
+| Verkehr, der einen Router umgeht | Metriken, Overload-Bit (`OL` in `show isis database`) |
+| ein L1-Router erreicht die anderen Areas nicht | kein L1/L2-Router mit Anbindung an Level 2 in der Area (kein ATT-Bit), Präfixe der Area nicht in Level 2 angekündigt |
+""",
+    "Partie 1 : solution (premier domaine)": "Teil 1: Lösung (erste Domäne)",
+    "Partie 2 : solution (niveaux et aires)": "Teil 2: Lösung (Levels und Areas)",
+    "Partie 3 : solution (DIS, métriques, surcharge)": "Teil 3: Lösung (DIS, Metriken, Overload)",
+    "Partie 4 : solution (authentification)": "Teil 4: Lösung (Authentifizierung)",
+    "Partie 5 : solution (dépannage)": "Teil 5: Lösung (Fehlersuche)",
+    "Bonus : solution (routes externes)": "Bonus: Lösung (externe Routen)",
+    "Organisation du TP": "Aufbau des Labors",
+    """
+Lisez l'onglet **Informations** : il présente IS-IS (NET, PDU, adjacences, niveaux et aires, DIS,
+métriques, surcharge, authentification), sa configuration avec FRR et les commandes de diagnostic.
+
+**Le réseau.** Il est fait de **six sites indépendants**, un par partie. Chaque site a sa couleur
+sur le schéma :
+
+| partie | site | machines |
+|--------|------|----------|
+{site_rows}
+
+- Les routeurs font tourner **FRRouting** (FRR), avec le démon `isisd` activé : configurez-les avec
+  `vtysh`. Le processus IS-IS s'appelle **`{name}`** partout (`router isis {name}`, `ip router isis
+  {name}`).
+- Toutes les adresses sont en place, y compris les adresses des interfaces de bouclage (`lo`, une
+  /32 par routeur), ainsi que la route par défaut des hôtes. Les routeurs n'ont aucune route
+  statique : seul IS-IS les renseigne.
+- Les fichiers `/etc/hosts` contiennent les noms : `bas_r2-eth1` désigne l'adresse de l'interface
+  `eth1` de `bas_r2`, `bas_r2-lo` son adresse de bouclage, `bas_h4` l'hôte.
+- **Convention de ce TP** : le system-id de chaque routeur est fabriqué à partir de son adresse de
+  bouclage (section @@ref:net@@), et le NSEL vaut `00`.
+
+**Plan d'adressage.** Les liens entre routeurs sont des /30, les réseaux des hôtes (et `lan_seg`)
+des /24.
+
+| réseau | préfixe | interfaces |
+|--------|---------|------------|
+{addressing}
+
+**Consignes.**
+
+- Les parties sont **indépendantes** : faites-les dans l'ordre que vous voulez. Une partie terminée
+  rapporte tous ses points, quel que soit l'état des autres.
+- Enregistrez la configuration de FRR (`write` dans `vtysh`).
+- Une adjacence se forme en quelques secondes ; un nouveau préfixe peut mettre jusqu'à 30 s à être
+  annoncé (section @@ref:pdus@@).
+
+**Évaluation.** Chaque évaluation lit vos réponses, l'état d'IS-IS sur les routeurs (adjacences,
+interfaces, base de données, configuration), les tables de routage, et lance des `ping` entre les
+hôtes.
+""": """
+Lesen Sie den Reiter **Informationen**: Er stellt IS-IS vor (NET, PDUs, Nachbarschaften, Levels und
+Areas, DIS, Metriken, Overload, Authentifizierung), seine Konfiguration mit FRR und die
+Diagnosebefehle.
+
+**Das Netz.** Es besteht aus **sechs unabhängigen Standorten**, einer pro Teil. Jeder Standort hat
+seine eigene Farbe auf dem Schema:
+
+| Teil | Standort | Maschinen |
+|--------|------|----------|
+{site_rows}
+
+- Auf den Routern läuft **FRRouting** (FRR) mit aktiviertem Daemon `isisd`: Konfigurieren Sie sie
+  mit `vtysh`. Der IS-IS-Prozess heißt überall **`{name}`** (`router isis {name}`, `ip router isis
+  {name}`).
+- Alle Adressen sind eingerichtet, einschließlich der Adressen der Loopback-Interfaces (`lo`, eine
+  /32 pro Router), ebenso die Default-Route der Hosts. Die Router haben keine statische Route: Nur
+  IS-IS füllt ihre Tabellen.
+- Die Dateien `/etc/hosts` enthalten die Namen: `bas_r2-eth1` bezeichnet die Adresse des Interfaces
+  `eth1` von `bas_r2`, `bas_r2-lo` seine Loopback-Adresse, `bas_h4` den Host.
+- **Konvention dieses Labors**: Die System-ID jedes Routers wird aus seiner Loopback-Adresse gebildet
+  (Abschnitt @@ref:net@@), und der NSEL ist `00`.
+
+**Adressplan.** Die Links zwischen Routern sind /30-Netze, die Host-Netze (und `lan_seg`)
+/24-Netze.
+
+| Netz | Präfix | Interfaces |
+|--------|---------|------------|
+{addressing}
+
+**Hinweise.**
+
+- Die Teile sind **unabhängig**: Bearbeiten Sie sie in beliebiger Reihenfolge. Ein abgeschlossener
+  Teil bringt alle seine Punkte, unabhängig vom Zustand der anderen.
+- Speichern Sie die Konfiguration von FRR (`write` in `vtysh`).
+- Eine Nachbarschaft bildet sich in wenigen Sekunden; ein neues Präfix kann bis zu 30 s brauchen,
+  bis es angekündigt wird (Abschnitt @@ref:pdus@@).
+
+**Bewertung.** Jede Bewertung liest Ihre Antworten, den Zustand von IS-IS auf den Routern
+(Nachbarschaften, Interfaces, Datenbank, Konfiguration) und die Routingtabellen und führt `ping`s
+zwischen den Hosts aus.
+""",
+    """
+**Pour l'enseignant.** Chaque question se termine par sa solution pour les valeurs de cette
+instance. Les états `solve_basics`, `solve_levels`, `solve_lan`, `solve_auth`, `solve_fix` et
+`solve_external` (onglet *Appliquer une configuration*) appliquent la solution d'une seule partie et
+remplissent ses formulaires. L'état `final` les applique toutes, attend {wait} s (régénération des
+LSP) puis remplit tous les formulaires : une évaluation lancée dès son retour donne tous les points,
+bonus compris.
+
+Les pannes du site `fix` : `fix_r1` configuré dans l'aire `{wrong}` au lieu de `{area}` (niveau 1
+seulement : aucune adjacence avec `fix_r2`) ; `fix_r3` sans `isis network point-to-point` vers
+`fix_r2` ; MTU de {mtu} sur l'interface de `fix_r4` vers `fix_r3` ; `set-overload-bit` laissé sur
+`fix_r3`.
+""": """
+**Für die Lehrkraft.** Jede Frage endet mit ihrer Lösung für die Werte dieser Instanz. Die Zustände
+`solve_basics`, `solve_levels`, `solve_lan`, `solve_auth`, `solve_fix` und `solve_external` (Reiter
+*Konfiguration anwenden*) wenden die Lösung eines einzigen Teils an und füllen seine Formulare aus.
+Der Zustand `final` wendet sie alle an, wartet {wait} s (Neuerzeugung der LSPs) und füllt dann alle
+Formulare aus: Eine Bewertung, die direkt nach seinem Abschluss gestartet wird, bringt alle Punkte,
+Bonus inbegriffen.
+
+Die Fehler des Standorts `fix`: `fix_r1` in der Area `{wrong}` statt `{area}` konfiguriert (nur
+Level 1: keine Nachbarschaft mit `fix_r2`); `fix_r3` ohne `isis network point-to-point` zu
+`fix_r2`; MTU von {mtu} auf dem Interface von `fix_r4` zu `fix_r3`; `set-overload-bit` auf `fix_r3`
+stehen gelassen.
+""",
+    "Partie 1 — premier domaine IS-IS (site bas)": "Teil 1 — erste IS-IS-Domäne (Standort bas)",
+    "Premier domaine IS-IS": "Erste IS-IS-Domäne",
+    """
+Les routeurs `bas_r1`, `bas_r2`, `bas_r3` et `bas_r4` forment un carré (liens `bas_l12`,
+`bas_l23`, `bas_l34` et `bas_l14`) ; l'hôte `bas_h1` est derrière `bas_r1`, l'hôte `bas_h4` derrière
+`bas_r4`. Tout le site est dans l'aire **`{area}`**, au **niveau 2 seulement**.
+
+1. **Découverte.** `bas_r1` et `bas_r2` sont déjà configurés. Sur `bas_r1`, regardez la
+   configuration (`show running-config`), puis `show isis summary`, `show isis interface detail`,
+   `show isis neighbor detail`, `show isis database` et `show isis route` (sections @@ref:net@@ à
+   @@ref:adjacency@@). Observez les trames avec `tcpdump -nei eth1` : adresses, encapsulation,
+   longueur.
+2. **Configuration.** Configurez IS-IS sur `bas_r3` et `bas_r4` sur le modèle de `bas_r1` : NET
+   dans l'aire `{area}` avec le system-id tiré de l'adresse de bouclage, niveau 2 seulement, liens
+   entre routeurs en **point à point**, interface de bouclage et réseau de `bas_h4` **passifs**
+   (section @@ref:frr@@).
+3. Vérifiez les adjacences (des deux côtés), la base de données, les routes de `bas_r2` vers le
+   réseau `bas_lan4` (combien de prochains sauts ?), et que `bas_h1` joint `bas_h4`.
+""": """
+Die Router `bas_r1`, `bas_r2`, `bas_r3` und `bas_r4` bilden ein Quadrat (Links `bas_l12`,
+`bas_l23`, `bas_l34` und `bas_l14`); der Host `bas_h1` liegt hinter `bas_r1`, der Host `bas_h4`
+hinter `bas_r4`. Der ganze Standort ist in der Area **`{area}`**, **nur auf Level 2**.
+
+1. **Erkundung.** `bas_r1` und `bas_r2` sind bereits konfiguriert. Sehen Sie sich auf `bas_r1` die
+   Konfiguration an (`show running-config`), dann `show isis summary`, `show isis interface detail`,
+   `show isis neighbor detail`, `show isis database` und `show isis route` (Abschnitte @@ref:net@@
+   bis @@ref:adjacency@@). Beobachten Sie die Frames mit `tcpdump -nei eth1`: Adressen, Kapselung,
+   Länge.
+2. **Konfiguration.** Konfigurieren Sie IS-IS auf `bas_r3` und `bas_r4` nach dem Vorbild von
+   `bas_r1`: NET in der Area `{area}` mit der aus der Loopback-Adresse abgeleiteten System-ID, nur
+   Level 2, Links zwischen Routern als **Punkt-zu-Punkt**, Loopback-Interface und Netz von `bas_h4`
+   **passiv** (Abschnitt @@ref:frr@@).
+3. Prüfen Sie die Nachbarschaften (auf beiden Seiten), die Datenbank, die Routen von `bas_r2` zum
+   Netz `bas_lan4` (wie viele Next Hops?) und dass `bas_h1` `bas_h4` erreicht.
+""",
+    """
+**Solution.**
+
+{solution}
+
+`bas_r2` atteint `bas_lan4` ({lan4}) par deux chemins de même coût, 30 (10 jusqu'à `bas_r1` ou
+`bas_r3`, 10 jusqu'à `bas_r4`, 10 pour le préfixe) : sa route a deux prochains sauts.
+
+Évaluation : `bas_adj_r3`, `bas_adj_r4` (2 chacun : les deux adjacences de niveau 2 du routeur),
+`bas_net` (2 : le NET de chaque routeur), `bas_level2` (1), `bas_p2p` (2), `bas_passive` (1 :
+`lo` des deux routeurs et `eth0` de `bas_r4`), `bas_loopbacks` (1 : `bas_r1` a une route IS-IS vers les
+deux adresses de bouclage), `bas_ping` (3), `bas_ecmp` (2 : deux prochains sauts sur `bas_r2`).
+""": """
+**Lösung.**
+
+{solution}
+
+`bas_r2` erreicht `bas_lan4` ({lan4}) über zwei Pfade mit denselben Kosten, 30 (10 bis `bas_r1`
+oder `bas_r3`, 10 bis `bas_r4`, 10 für das Präfix): Seine Route hat zwei Next Hops.
+
+Bewertung: `bas_adj_r3`, `bas_adj_r4` (je 2: die beiden Level-2-Nachbarschaften des Routers),
+`bas_net` (2: das NET jedes Routers), `bas_level2` (1), `bas_p2p` (2), `bas_passive` (1: `lo` der
+beiden Router und `eth0` von `bas_r4`), `bas_loopbacks` (1: `bas_r1` hat eine IS-IS-Route zu beiden
+Loopback-Adressen), `bas_ping` (3), `bas_ecmp` (2: zwei Next Hops auf `bas_r2`).
+""",
+    "Observations sur le site bas": "Beobachtungen zum Standort bas",
+    """
+- system-id de `bas_r3` (format `xxxx.xxxx.xxxx`) : @@{sysid:[0-9a-fA-F.]+}@@
+- premier octet du NET qui indique une adresse privée : @@{afi:[0-9]+}@@
+- délai (en secondes) au bout duquel `bas_r1` déclare `bas_r2` mort s'il ne reçoit plus rien :
+  @@{hold:[0-9]+}@@
+- coût de la route de `bas_r1` vers le réseau `bas_lan4` (`show isis route`) : @@{metric:[0-9]+}@@
+- une PDU IS-IS est transportée dans :
+  @@{transport:>une trame Ethernet (LLC), sans IP>>>llc|un paquet IP, protocole 89>>>ip89|un datagramme UDP, port 520>>>udp520|un segment TCP, port 179>>>tcp179}@@
+- adresse MAC de destination des IIH sur un lien point à point :
+  @@{mac:>09:00:2b:00:00:05>>>09:00:2b:00:00:05|01:80:c2:00:00:14>>>01:80:c2:00:00:14|01:80:c2:00:00:15>>>01:80:c2:00:00:15|ff:ff:ff:ff:ff:ff>>>ff:ff:ff:ff:ff:ff}@@
+""": """
+- System-ID von `bas_r3` (Format `xxxx.xxxx.xxxx`): @@{sysid:[0-9a-fA-F.]+}@@
+- erstes Byte des NET, das eine private Adresse anzeigt: @@{afi:[0-9]+}@@
+- Frist (in Sekunden), nach der `bas_r1` `bas_r2` für tot erklärt, wenn es nichts mehr empfängt:
+  @@{hold:[0-9]+}@@
+- Kosten der Route von `bas_r1` zum Netz `bas_lan4` (`show isis route`): @@{metric:[0-9]+}@@
+- eine IS-IS-PDU wird transportiert in:
+  @@{transport:>einem Ethernet-Frame (LLC), ohne IP>>>llc|einem IP-Paket, Protokoll 89>>>ip89|einem UDP-Datagramm, Port 520>>>udp520|einem TCP-Segment, Port 179>>>tcp179}@@
+- Ziel-MAC-Adresse der IIHs auf einem Punkt-zu-Punkt-Link:
+  @@{mac:>09:00:2b:00:00:05>>>09:00:2b:00:00:05|01:80:c2:00:00:14>>>01:80:c2:00:00:14|01:80:c2:00:00:15>>>01:80:c2:00:00:15|ff:ff:ff:ff:ff:ff>>>ff:ff:ff:ff:ff:ff}@@
+""",
+    """
+**Solution.** System-id de `bas_r3` : **`{sysid}`** (adresse de bouclage `{lo}`) ; **49** ;
+**30** s (IIH toutes les 3 s, multiplicateur 10 : `Expires in` dans `show isis neighbor detail`,
+`Holdtime` dans `show isis neighbor`) ; coût **20** (10 jusqu'à `bas_r4` + 10 pour le préfixe) ;
+**une trame Ethernet (LLC)** (`tcpdump` : `LLC, dsap OSI (0xfe)`, `OSI NLPID IS-IS (0x83)`) ;
+**`09:00:2b:00:00:05`**.
+
+Évaluation : `bas_q_sysid`, `bas_q_afi`, `bas_q_hold`, `bas_q_metric` (1 chacun) et, pour l'enseignant
+seulement (choix dans une liste), `bas_q_transport`, `bas_q_mac` (1 chacun).
+""": """
+**Lösung.** System-ID von `bas_r3`: **`{sysid}`** (Loopback-Adresse `{lo}`); **49**; **30** s (alle
+3 s ein IIH, Multiplikator 10: `Expires in` in `show isis neighbor detail`, `Holdtime` in
+`show isis neighbor`); Kosten **20** (10 bis `bas_r4` + 10 für das Präfix); **ein Ethernet-Frame
+(LLC)** (`tcpdump`: `LLC, dsap OSI (0xfe)`, `OSI NLPID IS-IS (0x83)`); **`09:00:2b:00:00:05`**.
+
+Bewertung: `bas_q_sysid`, `bas_q_afi`, `bas_q_hold`, `bas_q_metric` (je 1) und, nur für die
+Lehrkraft (Auswahl aus einer Liste), `bas_q_transport`, `bas_q_mac` (je 1).
+""",
+    "adjacences de bas_r3 avec bas_r2 et bas_r4": "Nachbarschaften von bas_r3 mit bas_r2 und bas_r4",
+    "adjacences de bas_r4 avec bas_r3 et bas_r1": "Nachbarschaften von bas_r4 mit bas_r3 und bas_r1",
+    "NET de bas_r3 et de bas_r4": "NET von bas_r3 und von bas_r4",
+    "bas_r3 et bas_r4 au niveau 2 seulement": "bas_r3 und bas_r4 nur auf Level 2",
+    "liens point à point sur bas_r3 et bas_r4": "Punkt-zu-Punkt-Links auf bas_r3 und bas_r4",
+    "interfaces passives de bas_r3 et bas_r4": "passive Interfaces von bas_r3 und bas_r4",
+    "adresses de bouclage de bas_r3 et bas_r4 annoncées": "Loopback-Adressen von bas_r3 und bas_r4 angekündigt",
+    "bas_h1 et bas_h4 se joignent": "bas_h1 und bas_h4 erreichen einander",
+    "deux chemins de même coût de bas_r2 vers bas_lan4": "zwei Pfade mit denselben Kosten von bas_r2 zu bas_lan4",
+    "system-id de bas_r3": "System-ID von bas_r3",
+    "AFI des adresses privées": "AFI der privaten Adressen",
+    "délai de détection d'un voisin": "Frist bis zur Erkennung eines ausgefallenen Nachbarn",
+    "coût d'une route": "Kosten einer Route",
+    "transport d'IS-IS": "Transport von IS-IS",
+    "adresse MAC des IIH point à point": "MAC-Adresse der Punkt-zu-Punkt-IIHs",
+    "Partie 2 — niveaux et aires (site lvl)": "Teil 2 — Levels und Areas (Standort lvl)",
+    """
+Les routeurs `lvl_r1` à `lvl_r5` forment une ligne ; l'hôte `lvl_h1` est derrière `lvl_r1`,
+l'hôte `lvl_h5` derrière `lvl_r5`. Le site compte trois aires (section @@ref:levels@@) :
+
+| routeur | aire | type | état au départ |
+|---------|------|------|----------------|
+| `lvl_r1` | `{a}` | niveau 1 | rien de configuré |
+| `lvl_r2` | `{a}` | niveaux 1 et 2 | rien de configuré |
+| `lvl_r3` | `{b}` | niveau 2 seulement | configuré |
+| `lvl_r4` | `{c}` | niveaux 1 et 2 | configuré |
+| `lvl_r5` | `{c}` | niveau 1 | configuré |
+
+Les réseaux de l'aire `{a}` sont tous dans `{block_a}`, ceux de l'aire `{c}` dans `{block_c}`.
+
+1. Sur `lvl_r5`, regardez la base de données (`show isis database`), les routes (`show isis route`,
+   `ip route`) et les bits `ATT/P/OL` : comment `lvl_r5` joint-il les autres aires ? Sur `lvl_r4`,
+   regardez la configuration (`show running-config`) : comment l'aire `{c}` est-elle annoncée au
+   niveau 2 (section @@ref:l1-to-l2@@) ?
+2. Configurez `lvl_r1` (niveau 1, aire `{a}`) et `lvl_r2` (niveaux 1 et 2, aire `{a}`) : NET tirés
+   des adresses de bouclage, liens point à point, interfaces de bouclage et réseau de `lvl_h1`
+   passifs. Sur `lvl_r2`, limitez l'interface vers `lvl_r1` au **niveau 1** et l'interface vers
+   `lvl_r3` au **niveau 2** (`isis circuit-type`).
+3. Comme `lvl_r4` pour l'aire `{c}`, faites annoncer par `lvl_r2` au niveau 2 le résumé de l'aire
+   `{a}`.
+4. Vérifiez le niveau des adjacences de `lvl_r2`, les deux bases de `lvl_r2`, la table de routage
+   de `lvl_r1` (que sait-il de l'aire `{c}` ?), celle de `lvl_r3`, et que `lvl_h1` joint `lvl_h5`.
+""": """
+Die Router `lvl_r1` bis `lvl_r5` bilden eine Kette; der Host `lvl_h1` liegt hinter `lvl_r1`, der
+Host `lvl_h5` hinter `lvl_r5`. Der Standort umfasst drei Areas (Abschnitt @@ref:levels@@):
+
+| Router | Area | Typ | Zustand zu Beginn |
+|---------|------|------|----------------|
+| `lvl_r1` | `{a}` | Level 1 | nichts konfiguriert |
+| `lvl_r2` | `{a}` | Level 1 und 2 | nichts konfiguriert |
+| `lvl_r3` | `{b}` | nur Level 2 | konfiguriert |
+| `lvl_r4` | `{c}` | Level 1 und 2 | konfiguriert |
+| `lvl_r5` | `{c}` | Level 1 | konfiguriert |
+
+Die Netze der Area `{a}` liegen alle in `{block_a}`, die der Area `{c}` in `{block_c}`.
+
+1. Sehen Sie sich auf `lvl_r5` die Datenbank (`show isis database`), die Routen (`show isis route`,
+   `ip route`) und die Bits `ATT/P/OL` an: Wie erreicht `lvl_r5` die anderen Areas? Sehen Sie sich
+   auf `lvl_r4` die Konfiguration an (`show running-config`): Wie wird die Area `{c}` in Level 2
+   angekündigt (Abschnitt @@ref:l1-to-l2@@)?
+2. Konfigurieren Sie `lvl_r1` (Level 1, Area `{a}`) und `lvl_r2` (Level 1 und 2, Area `{a}`): NETs
+   aus den Loopback-Adressen abgeleitet, Punkt-zu-Punkt-Links, Loopback-Interfaces und Netz von
+   `lvl_h1` passiv. Beschränken Sie auf `lvl_r2` das Interface zu `lvl_r1` auf **Level 1** und das
+   Interface zu `lvl_r3` auf **Level 2** (`isis circuit-type`).
+3. Lassen Sie, wie `lvl_r4` für die Area `{c}`, `lvl_r2` die Zusammenfassung der Area `{a}` in
+   Level 2 ankündigen.
+4. Prüfen Sie das Level der Nachbarschaften von `lvl_r2`, die beiden Datenbanken von `lvl_r2`, die
+   Routingtabelle von `lvl_r1` (was weiß er über die Area `{c}`?), die von `lvl_r3` und dass
+   `lvl_h1` `lvl_h5` erreicht.
+""",
+    """
+**Solution.**
+
+{solution}
+
+`lvl_r1` (niveau 1) n'a, en dehors de son aire, qu'une route par défaut vers `lvl_r2`, installée à
+cause du bit ATT de la LSP de niveau 1 de `lvl_r2`. `lvl_r2` et `lvl_r3` forment une adjacence de
+niveau 2 bien que leurs aires diffèrent. FRR n'annonce pas au niveau 2 les préfixes appris au niveau
+1 : sans le résumé redistribué par `lvl_r2`, `lvl_r3` et `lvl_r4` ne connaissent pas `lvl_lan1`, et
+les réponses de `lvl_h5` se perdent.
+
+Évaluation : `lvl_r1_config` (2 : type et NET), `lvl_r2_config` (2 : type et NET), `lvl_adj_l1` (2 :
+`lvl_r1` – `lvl_r2` au niveau 1 seulement, vu des deux côtés), `lvl_adj_l2` (2 : `lvl_r2` – `lvl_r3` au
+niveau 2 seulement, vu des deux côtés), `lvl_circuit_type` (2), `lvl_summary` (2 : route IS-IS de
+`lvl_r3` vers `{block_a}` par `lvl_r2`), `lvl_default` (3 : route par défaut d'IS-IS sur `lvl_r1` vers
+`lvl_r2`), `lvl_l1_only` (1 : pas de route précise vers `lvl_lan5` sur `lvl_r1`, compté avec la route
+par défaut), `lvl_ping` (3).
+""": """
+**Lösung.**
+
+{solution}
+
+`lvl_r1` (Level 1) hat außerhalb seiner Area nur eine Default-Route zu `lvl_r2`, die wegen des
+ATT-Bits in der Level-1-LSP von `lvl_r2` installiert wird. `lvl_r2` und `lvl_r3` bilden eine
+Level-2-Nachbarschaft, obwohl ihre Areas verschieden sind. FRR kündigt die in Level 1 gelernten
+Präfixe nicht in Level 2 an: Ohne die von `lvl_r2` redistribuierte Zusammenfassung kennen `lvl_r3`
+und `lvl_r4` `lvl_lan1` nicht, und die Antworten von `lvl_h5` gehen verloren.
+
+Bewertung: `lvl_r1_config` (2: Typ und NET), `lvl_r2_config` (2: Typ und NET), `lvl_adj_l1` (2:
+`lvl_r1` – `lvl_r2` nur auf Level 1, von beiden Seiten gesehen), `lvl_adj_l2` (2: `lvl_r2` –
+`lvl_r3` nur auf Level 2, von beiden Seiten gesehen), `lvl_circuit_type` (2), `lvl_summary` (2:
+IS-IS-Route von `lvl_r3` zu `{block_a}` über `lvl_r2`), `lvl_default` (3: IS-IS-Default-Route auf
+`lvl_r1` zu `lvl_r2`), `lvl_l1_only` (1: keine spezifische Route zu `lvl_lan5` auf `lvl_r1`,
+zusammen mit der Default-Route gezählt), `lvl_ping` (3).
+""",
+    "Observations sur le site lvl": "Beobachtungen zum Standort lvl",
+    """
+- bit de la LSP de niveau 1 de `lvl_r2` qui fait installer à `lvl_r1` une route par défaut :
+  @@{bit:>ATT>>>att|P>>>p|OL>>>ol}@@
+- nombre de bases de données (une par niveau) que tient `lvl_r2` : @@{databases:[0-9]+}@@
+- nombre de LSP dans la base de niveau 2 de `lvl_r2` (aucun pseudo-nœud sur ce site) :
+  @@{l2_lsps:[0-9]+}@@
+- coût de la route par défaut de `lvl_r1` (`show isis route`) : @@{default_metric:[0-9]+}@@
+- deux routeurs de niveau 1 d'aires différentes forment une adjacence :
+  @@{l1_areas:>oui>>>yes|non>>>no|seulement sur un lien point à point>>>p2p}@@
+""": """
+- Bit der Level-1-LSP von `lvl_r2`, das `lvl_r1` eine Default-Route installieren lässt:
+  @@{bit:>ATT>>>att|P>>>p|OL>>>ol}@@
+- Anzahl der Datenbanken (eine pro Level), die `lvl_r2` führt: @@{databases:[0-9]+}@@
+- Anzahl der LSPs in der Level-2-Datenbank von `lvl_r2` (kein Pseudonode an diesem Standort):
+  @@{l2_lsps:[0-9]+}@@
+- Kosten der Default-Route von `lvl_r1` (`show isis route`): @@{default_metric:[0-9]+}@@
+- zwei Level-1-Router aus verschiedenen Areas bilden eine Nachbarschaft:
+  @@{l1_areas:>ja>>>yes|nein>>>no|nur auf einem Punkt-zu-Punkt-Link>>>p2p}@@
+""",
+    """
+**Solution.** **ATT** ; **2** bases ; **3** LSP de niveau 2 (`lvl_r2`, `lvl_r3`, `lvl_r4` : les
+routeurs de niveau 2) ; coût **10** (la distance jusqu'à `lvl_r2`) ; **non**.
+
+Évaluation : `lvl_q_databases`, `lvl_q_l2_lsps`, `lvl_q_default_metric` (1 chacun) et, pour
+l'enseignant seulement, `lvl_q_bit`, `lvl_q_l1_areas` (1 chacun).
+""": """
+**Lösung.** **ATT**; **2** Datenbanken; **3** Level-2-LSPs (`lvl_r2`, `lvl_r3`, `lvl_r4`: die
+Level-2-Router); Kosten **10** (die Entfernung bis `lvl_r2`); **nein**.
+
+Bewertung: `lvl_q_databases`, `lvl_q_l2_lsps`, `lvl_q_default_metric` (je 1) und, nur für die
+Lehrkraft, `lvl_q_bit`, `lvl_q_l1_areas` (je 1).
+""",
+    "type et NET de lvl_r1": "Typ und NET von lvl_r1",
+    "type et NET de lvl_r2": "Typ und NET von lvl_r2",
+    "adjacence de niveau 1 entre lvl_r1 et lvl_r2": "Level-1-Nachbarschaft zwischen lvl_r1 und lvl_r2",
+    "adjacence de niveau 2 entre lvl_r2 et lvl_r3": "Level-2-Nachbarschaft zwischen lvl_r2 und lvl_r3",
+    "niveaux des interfaces de lvl_r2": "Levels der Interfaces von lvl_r2",
+    "l'aire de lvl_r1 et lvl_r2 annoncée au niveau 2": "die Area von lvl_r1 und lvl_r2 in Level 2 angekündigt",
+    "route par défaut de lvl_r1 vers lvl_r2": "Default-Route von lvl_r1 zu lvl_r2",
+    "lvl_r1 ne connaît pas les préfixes des autres aires": "lvl_r1 kennt die Präfixe der anderen Areas nicht",
+    "lvl_h1 et lvl_h5 se joignent": "lvl_h1 und lvl_h5 erreichen einander",
+    "bases d'un routeur L1/L2": "Datenbanken eines L1/L2-Routers",
+    "LSP de niveau 2": "Level-2-LSPs",
+    "coût de la route par défaut": "Kosten der Default-Route",
+    "bit ATT": "ATT-Bit",
+    "niveau 1 et aires": "Level 1 und Areas",
+    "Partie 3 — DIS, métriques et surcharge (site lan)": "Teil 3 — DIS, Metriken und Overload (Standort lan)",
+    "DIS, métriques et surcharge": "DIS, Metriken und Overload",
+    """
+`lan_r1`, `lan_r2` et `lan_r3` partagent le réseau à diffusion `lan_seg` ; `lan_r4` est relié à
+`lan_r1` (lien `lan_l14`) et à `lan_r3` (lien `lan_l34`). L'hôte `lan_h2` est derrière `lan_r2`,
+l'hôte `lan_h4` derrière `lan_r4`. IS-IS fonctionne déjà partout (aire `{area}`, niveau 2).
+
+1. **Le DIS** (section @@ref:dis@@). Sur `lan_r2`, trouvez le DIS de `lan_seg` (`show isis
+   interface detail`, `show isis neighbor detail`) et le pseudo-nœud dans la base. Faites de
+   `lan_r3` le DIS de `lan_seg` en donnant à son interface la priorité **{prio}**. Que devient le
+   pseudo-nœud ?
+2. **Les métriques** (section @@ref:metrics@@). Combien `lan_r2` a-t-il de chemins vers
+   `lan_lan4` ? Donnez au lien `lan_l14` la métrique **{metric}**, à ses **deux** extrémités, puis
+   regardez à nouveau les routes de `lan_r1` et de `lan_r2` vers `lan_lan4`.
+3. **La surcharge** (section @@ref:overload@@). `lan_r1` doit partir en maintenance : mettez-le en
+   surcharge. Vérifiez dans la base de `lan_r2` le bit `OL`, et que `lan_h4` joint encore
+   l'adresse de bouclage de `lan_r1`.
+""": """
+`lan_r1`, `lan_r2` und `lan_r3` teilen sich das Broadcast-Netz `lan_seg`; `lan_r4` ist mit
+`lan_r1` (Link `lan_l14`) und mit `lan_r3` (Link `lan_l34`) verbunden. Der Host `lan_h2` liegt
+hinter `lan_r2`, der Host `lan_h4` hinter `lan_r4`. IS-IS läuft bereits überall (Area `{area}`,
+Level 2).
+
+1. **Der DIS** (Abschnitt @@ref:dis@@). Ermitteln Sie auf `lan_r2` den DIS von `lan_seg` (`show isis
+   interface detail`, `show isis neighbor detail`) und den Pseudonode in der Datenbank. Machen Sie
+   `lan_r3` zum DIS von `lan_seg`, indem Sie seinem Interface die Priorität **{prio}** geben. Was
+   wird aus dem Pseudonode?
+2. **Die Metriken** (Abschnitt @@ref:metrics@@). Wie viele Pfade hat `lan_r2` zu `lan_lan4`? Geben
+   Sie dem Link `lan_l14` die Metrik **{metric}**, an **beiden** Enden, und sehen Sie sich dann die
+   Routen von `lan_r1` und von `lan_r2` zu `lan_lan4` erneut an.
+3. **Der Overload** (Abschnitt @@ref:overload@@). `lan_r1` muss in die Wartung: Versetzen Sie ihn in
+   den Overload-Zustand. Prüfen Sie in der Datenbank von `lan_r2` das Bit `OL` und dass `lan_h4`
+   die Loopback-Adresse von `lan_r1` noch erreicht.
+""",
+    """
+**Solution.**
+
+{solution}
+
+Au départ `lan_r1` est le DIS (priorité {r1prio}) ; avec la priorité {prio}, `lan_r3` le devient
+aussitôt (élection préemptive) : le pseudo-nœud `lan_r1.xx-00` est purgé, `lan_r3.yy-00` le
+remplace. Avant le changement de métrique, `lan_r2` a deux chemins de coût 30 vers `lan_lan4` (par
+`lan_r1` et par `lan_r3`) ; ensuite, `lan_r1` lui-même passe par `lan_seg` et `lan_r3` (coût 30,
+contre {via_l14} par `lan_l14`). La surcharge de `lan_r1` ne change rien à ses propres préfixes.
+
+Évaluation : `lan_dis` (3), `lan_priority` (2), `lan_metric` (2 : une extrémité chacun),
+`lan_r1_path` (2 : `lan_r1` vers `lan_lan4` par `lan_r3`), `lan_r2_path` (2 : un seul chemin, par
+`lan_r3`), `lan_overload` (3 : bit OL de la LSP de `lan_r1` dans la base de `lan_r2`),
+`lan_overload_own` (1 : `lan_h4` joint `lan_r1-lo`, compté avec le bit OL).
+""": """
+**Lösung.**
+
+{solution}
+
+Zu Beginn ist `lan_r1` der DIS (Priorität {r1prio}); mit der Priorität {prio} wird `lan_r3` sofort
+DIS (präemptive Wahl): Der Pseudonode `lan_r1.xx-00` wird per Purge gelöscht, `lan_r3.yy-00` ersetzt
+ihn. Vor der Metrikänderung hat `lan_r2` zwei Pfade mit Kosten 30 zu `lan_lan4` (über `lan_r1` und
+über `lan_r3`); danach geht `lan_r1` selbst über `lan_seg` und `lan_r3` (Kosten 30, gegenüber
+{via_l14} über `lan_l14`). Der Overload von `lan_r1` ändert nichts an seinen eigenen Präfixen.
+
+Bewertung: `lan_dis` (3), `lan_priority` (2), `lan_metric` (2: je ein Ende), `lan_r1_path` (2:
+`lan_r1` zu `lan_lan4` über `lan_r3`), `lan_r2_path` (2: ein einziger Pfad, über `lan_r3`),
+`lan_overload` (3: OL-Bit der LSP von `lan_r1` in der Datenbank von `lan_r2`), `lan_overload_own`
+(1: `lan_h4` erreicht `lan_r1-lo`, zusammen mit dem OL-Bit gezählt).
+""",
+    "Observations sur le site lan": "Beobachtungen zum Standort lan",
+    """
+- intervalle (en secondes) entre deux CSNP du DIS : @@{csnp:[0-9]+}@@
+- un routeur qui arrive avec une meilleure priorité devient DIS sans attendre :
+  @@{preemptive:>oui>>>yes|non, il faut relancer IS-IS sur le DIS>>>no|seulement au niveau 1>>>level1}@@
+- métrique, dans la LSP du pseudo-nœud, des liens vers les routeurs du réseau : @@{pseudonode:[0-9]+}@@
+- coût de la route de `lan_r1` vers `lan_lan4` après le changement de métrique : @@{metric:[0-9]+}@@
+- plus grande métrique d'interface possible avec `metric-style narrow` : @@{narrow:[0-9]+}@@
+""": """
+- Intervall (in Sekunden) zwischen zwei CSNPs des DIS: @@{csnp:[0-9]+}@@
+- ein Router, der mit einer besseren Priorität hinzukommt, wird ohne Wartezeit DIS:
+  @@{preemptive:>ja>>>yes|nein, IS-IS muss auf dem DIS neu gestartet werden>>>no|nur auf Level 1>>>level1}@@
+- Metrik der Links zu den Routern des Netzes in der LSP des Pseudonodes: @@{pseudonode:[0-9]+}@@
+- Kosten der Route von `lan_r1` zu `lan_lan4` nach der Metrikänderung: @@{metric:[0-9]+}@@
+- größtmögliche Interface-Metrik mit `metric-style narrow`: @@{narrow:[0-9]+}@@
+""",
+    """
+**Solution.** **10** s ; **oui** ; **0** ; **30** (`lan_seg` 10 + `lan_l34` 10 + préfixe 10) ;
+**63** (6 bits).
+
+Évaluation : `lan_q_csnp`, `lan_q_pseudonode`, `lan_q_metric`, `lan_q_narrow` (1 chacun) et, pour
+l'enseignant seulement, `lan_q_preemptive` (1).
+""": """
+**Lösung.** **10** s; **ja**; **0**; **30** (`lan_seg` 10 + `lan_l34` 10 + Präfix 10); **63**
+(6 Bit).
+
+Bewertung: `lan_q_csnp`, `lan_q_pseudonode`, `lan_q_metric`, `lan_q_narrow` (je 1) und, nur für die
+Lehrkraft, `lan_q_preemptive` (1).
+""",
+    "lan_r3 est le DIS de lan_seg": "lan_r3 ist der DIS von lan_seg",
+    "priorité de lan_r3": "Priorität von lan_r3",
+    "métrique de lan_l14": "Metrik von lan_l14",
+    "lan_r1 joint lan_lan4 par lan_r3": "lan_r1 erreicht lan_lan4 über lan_r3",
+    "un seul chemin de lan_r2 vers lan_lan4": "ein einziger Pfad von lan_r2 zu lan_lan4",
+    "lan_r1 en surcharge": "lan_r1 im Overload-Zustand",
+    "lan_r1 reste joignable en surcharge": "lan_r1 bleibt im Overload-Zustand erreichbar",
+    "intervalle des CSNP": "Intervall der CSNPs",
+    "métrique du pseudo-nœud": "Metrik des Pseudonodes",
+    "coût après le changement de métrique": "Kosten nach der Metrikänderung",
+    "métrique narrow maximale": "maximale Narrow-Metrik",
+    "élection préemptive": "präemptive Wahl",
+    "Partie 4 — authentification (site auth)": "Teil 4 — Authentifizierung (Standort auth)",
+    """
+`auth_r1` et `auth_r2` sont reliés par le lien `auth_l12` ; l'hôte `auth_h1` est derrière
+`auth_r1`, l'hôte `auth_h2` derrière `auth_r2`. IS-IS est configuré sur les deux routeurs (aire
+`{area}`, niveau 2), mais `auth_r2`, géré par une autre équipe (pas de terminal), exige une
+authentification (section @@ref:auth@@) :
+
+- les IIH du lien `auth_l12` sont signés avec HMAC-MD5 et le mot de passe **`{hello}`** ;
+- les LSP, CSNP et PSNP de niveau 2 sont signées avec HMAC-MD5 et le mot de passe **`{domain}`**.
+
+1. Regardez les voisins de `auth_r1` : que voit-il de `auth_r2` ? Pourquoi `auth_h1` ne joint-il pas
+   `auth_h2` ?
+2. Configurez l'authentification des IIH sur l'interface de `auth_r1`, puis vérifiez à nouveau le
+   voisinage et la base de données de `auth_r1`. Que manque-t-il encore ?
+3. Configurez le mot de passe des PDU de niveau 2 et vérifiez que `auth_h1` joint `auth_h2`.
+""": """
+`auth_r1` und `auth_r2` sind über den Link `auth_l12` verbunden; der Host `auth_h1` liegt hinter
+`auth_r1`, der Host `auth_h2` hinter `auth_r2`. IS-IS ist auf beiden Routern konfiguriert (Area
+`{area}`, Level 2), aber `auth_r2`, der von einem anderen Team verwaltet wird (kein Terminal),
+verlangt eine Authentifizierung (Abschnitt @@ref:auth@@):
+
+- die IIHs des Links `auth_l12` werden mit HMAC-MD5 und dem Passwort **`{hello}`** signiert;
+- die LSPs, CSNPs und PSNPs von Level 2 werden mit HMAC-MD5 und dem Passwort **`{domain}`**
+  signiert.
+
+1. Sehen Sie sich die Nachbarn von `auth_r1` an: Was sieht er von `auth_r2`? Warum erreicht
+   `auth_h1` `auth_h2` nicht?
+2. Konfigurieren Sie die Authentifizierung der IIHs auf dem Interface von `auth_r1` und prüfen Sie
+   dann erneut die Nachbarschaft und die Datenbank von `auth_r1`. Was fehlt noch?
+3. Konfigurieren Sie das Passwort der Level-2-PDUs und prüfen Sie, dass `auth_h1` `auth_h2`
+   erreicht.
+""",
+    """
+**Solution.**
+
+{solution}
+
+Au départ, `auth_r1` (sans mot de passe) accepte les IIH signés de `auth_r2` et l'affiche
+`Initializing`, mais `auth_r2` rejette les IIH non signés de `auth_r1` : il ne le voit pas. Avec le seul
+mot de passe des IIH, l'adjacence est `Up` des deux côtés et `auth_r1` apprend les préfixes de
+`auth_r2`, mais `auth_r2` rejette les LSP non signées de `auth_r1` : il n'a pas de route vers
+`auth_lan1`.
+
+Évaluation : `auth_adj` (4 : l'adjacence vue par `auth_r2`), `auth_lsdb` (3 : `auth_r2` a une route
+IS-IS vers `auth_lan1`), `auth_md5` (2 : les deux mots de passe en `md5` sur `auth_r1`), `auth_ping`
+(1).
+""": """
+**Lösung.**
+
+{solution}
+
+Zu Beginn akzeptiert `auth_r1` (ohne Passwort) die signierten IIHs von `auth_r2` und zeigt ihn als
+`Initializing` an, aber `auth_r2` verwirft die unsignierten IIHs von `auth_r1`: Er sieht ihn nicht.
+Mit dem Passwort der IIHs allein ist die Nachbarschaft auf beiden Seiten `Up` und `auth_r1` lernt
+die Präfixe von `auth_r2`, aber `auth_r2` verwirft die unsignierten LSPs von `auth_r1`: Er hat
+keine Route zu `auth_lan1`.
+
+Bewertung: `auth_adj` (4: die Nachbarschaft aus Sicht von `auth_r2`), `auth_lsdb` (3: `auth_r2`
+hat eine IS-IS-Route zu `auth_lan1`), `auth_md5` (2: beide Passwörter als `md5` auf `auth_r1`),
+`auth_ping` (1).
+""",
+    "Observations sur le site auth": "Beobachtungen zum Standort auth",
+    """
+- numéro du TLV qui porte l'authentification : @@{tlv:[0-9]+}@@
+- `domain-password` protège :
+  @@{domain:>les LSP, CSNP et PSNP de niveau 2>>>l2_lsp_snp|les IIH de toutes les interfaces>>>iih|les LSP de niveau 1>>>l1_lsp|tout le trafic IP entre les routeurs>>>ip}@@
+""": """
+- Nummer des TLV, das die Authentifizierung trägt: @@{tlv:[0-9]+}@@
+- `domain-password` schützt:
+  @@{domain:>die LSPs, CSNPs und PSNPs von Level 2>>>l2_lsp_snp|die IIHs aller Interfaces>>>iih|die LSPs von Level 1>>>l1_lsp|den gesamten IP-Verkehr zwischen den Routern>>>ip}@@
+""",
+    """
+**Solution.** TLV **10** ; **les LSP, CSNP et PSNP de niveau 2**.
+
+Évaluation : `auth_q_tlv` (1) et, pour l'enseignant seulement, `auth_q_domain` (1).
+""": """
+**Lösung.** TLV **10**; **die LSPs, CSNPs und PSNPs von Level 2**.
+
+Bewertung: `auth_q_tlv` (1) und, nur für die Lehrkraft, `auth_q_domain` (1).
+""",
+    "adjacence vue par auth_r2": "Nachbarschaft aus Sicht von auth_r2",
+    "auth_r2 accepte les LSP de auth_r1": "auth_r2 akzeptiert die LSPs von auth_r1",
+    "mots de passe md5 sur auth_r1": "md5-Passwörter auf auth_r1",
+    "auth_h1 et auth_h2 se joignent": "auth_h1 und auth_h2 erreichen einander",
+    "TLV d'authentification": "Authentifizierungs-TLV",
+    "rôle de domain-password": "Rolle von domain-password",
+    "Partie 5 — dépannage (site fix)": "Teil 5 — Fehlersuche (Standort fix)",
+    "Dépannage": "Fehlersuche",
+    """
+Les routeurs `fix_r1` à `fix_r4` forment une ligne ; l'hôte `fix_h1` est derrière `fix_r1`, l'hôte
+`fix_h4` derrière `fix_r4`. Le plan prévu : toute la ligne dans l'aire **`{area}`**, `fix_r1` au
+niveau 1, `fix_r2` aux niveaux 1 et 2, `fix_r3` et `fix_r4` au niveau 2, des liens point à point.
+`fix_r2` annonce au niveau 2 le réseau de `fix_h1` (une route statique redistribuée, section
+@@ref:l1-to-l2@@).
+
+Ce site a été livré avec **quatre pannes** : `fix_h1` ne joint pas `fix_h4`. Trouvez-les et
+corrigez-les, sans changer le plan (section @@ref:diagnostic@@). Pour chaque lien, vérifiez
+l'adjacence **des deux côtés** (`show isis neighbor`) ; lisez la configuration (`show
+running-config`), les interfaces (`show isis interface detail`, `ip link`), la base de données, et le
+journal `/var/log/frr/frr.log`.
+""": """
+Die Router `fix_r1` bis `fix_r4` bilden eine Kette; der Host `fix_h1` liegt hinter `fix_r1`, der
+Host `fix_h4` hinter `fix_r4`. Der vorgesehene Plan: die ganze Kette in der Area **`{area}`**,
+`fix_r1` auf Level 1, `fix_r2` auf Level 1 und 2, `fix_r3` und `fix_r4` auf Level 2,
+Punkt-zu-Punkt-Links. `fix_r2` kündigt das Netz von `fix_h1` in Level 2 an (eine redistribuierte
+statische Route, Abschnitt @@ref:l1-to-l2@@).
+
+Dieser Standort wurde mit **vier Fehlern** ausgeliefert: `fix_h1` erreicht `fix_h4` nicht. Finden
+und beheben Sie sie, ohne den Plan zu ändern (Abschnitt @@ref:diagnostic@@). Prüfen Sie für jeden
+Link die Nachbarschaft **auf beiden Seiten** (`show isis neighbor`); lesen Sie die Konfiguration
+(`show running-config`), die Interfaces (`show isis interface detail`, `ip link`), die Datenbank
+und das Log `/var/log/frr/frr.log`.
+""",
+    """
+**Solution.**
+
+{solution}
+
+`fix_r4` : `{mtu_cmd}` (la MTU revient à 1500). Les pannes : aire `{wrong}` sur `fix_r1`
+(niveau 1 : aucune adjacence avec `fix_r2`, d'une autre aire) ; type de réseau à diffusion sur
+`fix_r3` vers `fix_r2` (`p2p hello on non p2p circuit` dans le journal) ; MTU de {mtu} sur `fix_r4`
+(les IIH de 1500 octets de `fix_r3` sont jetés : `fix_r3` voit `fix_r4` `Initializing`, `fix_r4` ne
+voit rien) ;
+`set-overload-bit` sur `fix_r3`, routeur de transit (adjacences `Up`, mais aucun chemin ne passe par
+lui).
+
+Évaluation : `fix_adj_12`, `fix_adj_23`, `fix_adj_34` (4 chacun : l'adjacence vue des deux côtés),
+`fix_overload` (3 : la LSP de `fix_r3` sans bit OL), `fix_ping` (3).
+""": """
+**Lösung.**
+
+{solution}
+
+`fix_r4`: `{mtu_cmd}` (die MTU kehrt auf 1500 zurück). Die Fehler: Area `{wrong}` auf `fix_r1`
+(Level 1: keine Nachbarschaft mit `fix_r2`, der in einer anderen Area liegt); Broadcast-Netztyp auf
+`fix_r3` zu `fix_r2` (`p2p hello on non p2p circuit` im Log); MTU von {mtu} auf `fix_r4` (die
+1500-Byte-IIHs von `fix_r3` werden verworfen: `fix_r3` sieht `fix_r4` als `Initializing`, `fix_r4`
+sieht nichts);
+`set-overload-bit` auf `fix_r3`, einem Transitrouter (Nachbarschaften `Up`, aber kein Pfad geht über
+ihn).
+
+Bewertung: `fix_adj_12`, `fix_adj_23`, `fix_adj_34` (je 4: die Nachbarschaft von beiden Seiten
+gesehen), `fix_overload` (3: die LSP von `fix_r3` ohne OL-Bit), `fix_ping` (3).
+""",
+    "Les causes des pannes": "Die Ursachen der Fehler",
+    """
+- cause de l'absence d'adjacence entre `fix_r1` et `fix_r2` : @@{{f12:>{causes}}}@@
+- cause de l'absence d'adjacence entre `fix_r2` et `fix_r3` : @@{{f23:>{causes}}}@@
+- cause de l'adjacence vue d'un seul côté entre `fix_r3` et `fix_r4` : @@{{f34:>{causes}}}@@
+- cause de l'absence de chemin à travers `fix_r3` une fois les adjacences rétablies :
+  @@{{transit:>{causes}}}@@
+""": """
+- Ursache der fehlenden Nachbarschaft zwischen `fix_r1` und `fix_r2`: @@{{f12:>{causes}}}@@
+- Ursache der fehlenden Nachbarschaft zwischen `fix_r2` und `fix_r3`: @@{{f23:>{causes}}}@@
+- Ursache der nur auf einer Seite sichtbaren Nachbarschaft zwischen `fix_r3` und `fix_r4`: @@{{f34:>{causes}}}@@
+- Ursache des fehlenden Pfades über `fix_r3`, sobald die Nachbarschaften wiederhergestellt sind:
+  @@{{transit:>{causes}}}@@
+""",
+    """
+**Solution.** Aires différentes ; types de réseau différents ; MTU différentes ; bit de surcharge.
+
+Évaluation, pour l'enseignant seulement : `fix_q_12`, `fix_q_23`, `fix_q_34`, `fix_q_transit` (1
+chacun).
+""": """
+**Lösung.** Verschiedene Areas; verschiedene Netztypen; verschiedene MTUs; Overload-Bit.
+
+Bewertung, nur für die Lehrkraft: `fix_q_12`, `fix_q_23`, `fix_q_34`, `fix_q_transit` (je 1).
+""",
+    "adjacence fix_r1 – fix_r2": "Nachbarschaft fix_r1 – fix_r2",
+    "adjacence fix_r2 – fix_r3": "Nachbarschaft fix_r2 – fix_r3",
+    "adjacence fix_r3 – fix_r4": "Nachbarschaft fix_r3 – fix_r4",
+    "fix_r3 n'est plus en surcharge": "fix_r3 nicht mehr im Overload-Zustand",
+    "fix_h1 et fix_h4 se joignent": "fix_h1 und fix_h4 erreichen einander",
+    "cause de la panne fix_r1 – fix_r2": "Ursache des Fehlers fix_r1 – fix_r2",
+    "cause de la panne fix_r2 – fix_r3": "Ursache des Fehlers fix_r2 – fix_r3",
+    "cause de la panne fix_r3 – fix_r4": "Ursache des Fehlers fix_r3 – fix_r4",
+    "cause de l'absence de transit": "Ursache des fehlenden Transits",
+    "Bonus — routes externes (site ext)": "Bonus — externe Routen (Standort ext)",
+    "Routes externes (bonus)": "Externe Routen (Bonus)",
+    """
+`ext_r1` et `ext_r2` forment un petit domaine IS-IS (aire `{area}`, niveau 2) ; l'hôte `ext_h2` est
+derrière `ext_r2`. `ext_r1` est aussi relié, par le réseau `ext_wan` (hors IS-IS), au routeur
+`ext_isp` d'un fournisseur d'accès, derrière lequel se trouve le serveur `internet` ({server}).
+`ext_r1` a deux routes statiques dans FRR : vers `{public}` et une route par défaut, toutes deux
+par `ext_isp`.
+
+Faites annoncer par `ext_r1`, au niveau 2, sa route statique vers `{public}` et une route par
+défaut (section @@ref:external@@), puis vérifiez les routes de `ext_r2` et que `ext_h2` joint
+`internet`.
+""": """
+`ext_r1` und `ext_r2` bilden eine kleine IS-IS-Domäne (Area `{area}`, Level 2); der Host `ext_h2`
+liegt hinter `ext_r2`. `ext_r1` ist außerdem über das Netz `ext_wan` (außerhalb von IS-IS) mit dem
+Router `ext_isp` eines Internetanbieters verbunden, hinter dem sich der Server `internet`
+({server}) befindet. `ext_r1` hat zwei statische Routen in FRR: zu `{public}` und eine
+Default-Route, beide über `ext_isp`.
+
+Lassen Sie `ext_r1` in Level 2 seine statische Route zu `{public}` und eine Default-Route
+ankündigen (Abschnitt @@ref:external@@), und prüfen Sie dann die Routen von `ext_r2` und dass
+`ext_h2` `internet` erreicht.
+""",
+    """
+**Solution.**
+
+{solution}
+
+`redistribute ipv4 static` n'annonce que `{public}` : la route par défaut demande
+`default-information originate`.
+
+Évaluation (bonus) : `ext_static` (2 : route IS-IS de `ext_r2` vers `{public}`), `ext_default`
+(2 : route par défaut IS-IS sur `ext_r2`), `ext_ping` (2 : `ext_h2` joint `internet`).
+""": """
+**Lösung.**
+
+{solution}
+
+`redistribute ipv4 static` kündigt nur `{public}` an: Die Default-Route erfordert
+`default-information originate`.
+
+Bewertung (Bonus): `ext_static` (2: IS-IS-Route von `ext_r2` zu `{public}`), `ext_default` (2:
+IS-IS-Default-Route auf `ext_r2`), `ext_ping` (2: `ext_h2` erreicht `internet`).
+""",
+    "route vers le réseau externe annoncée": "Route zum externen Netz angekündigt",
+    "route par défaut annoncée": "Default-Route angekündigt",
+    "ext_h2 joint internet": "ext_h2 erreicht internet",
 }}

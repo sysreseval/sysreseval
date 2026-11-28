@@ -909,9 +909,10 @@ class TestTexts:
         assert not any(has_instructor(_text(q.description)) for q in grade.get_questions_ordered())
 
     def test_translations(self, lab, data, tmp_pub_dir):
-        """The texts are French with every one translated in _TRANSLATIONS['en'] (the markup kept: checked for
-        every lab of the directory by test_draft_misc_translations.py), the instructor texts included."""
-        assert set(lab._TRANSLATIONS) == {'en'} and lab.default_language == 'fr'
+        """The texts are French with every one translated in _TRANSLATIONS['en'] and _TRANSLATIONS['de'] (the
+        markup kept: checked for every lab of the directory by test_draft_misc_translations.py), the instructor
+        texts included."""
+        assert set(lab._TRANSLATIONS) == {'en', 'de'} and lab.default_language == 'fr'
         english = lab._TRANSLATIONS['en']
         assert set(english) == _tr_literals() and all(english.values())
         assert set(_instructor_literals()) <= set(english)
@@ -919,6 +920,9 @@ class TestTexts:
                    for v in english.values()) == QUESTIONS
         assert _text(lab.title, 'en') == "Route redistribution: exchanging routes between RIP, OSPF, BGP and static routes"
         assert _text(lab.NetScheme.solve_dual._sre_state_description, 'en') == "Part 3: solution (two points, tags)"
+        assert set(lab._TRANSLATIONS['de']) == set(english) and all(lab._TRANSLATIONS['de'].values())
+        assert _text(lab.title, 'de') == "Redistribution: Routen zwischen RIP, OSPF, BGP und statischen Routen austauschen"
+        assert _text(lab.NetScheme.solve_dual._sre_state_description, 'de') == "Teil 3: Lösung (zwei Punkte, Tags)"
         g1, ns1 = _simulate(lab, data, tmp_pub_dir, instructor_mode=True)
         for q in g1.get_questions_ordered():
             fr, en = _text(q.description, 'fr'), _text(q.description, 'en')
@@ -929,12 +933,21 @@ class TestTexts:
             assert 'à configurer' not in en and ' sans terminal' not in en and '` :\n' not in en, _text(q.title)
             assert "{'" not in en and not re.search(r"(?<!\{)\{[a-z_0-9]+\}(?!\})", en), _text(q.title)
             markdown_to_html(en, show_instructor=True)
+            de = _text(q.description, 'de')
+            assert has_instructor(de) and de not in (fr, en), _text(q.title)
+            assert '**Lösung.**' in de or '**Für die Lehrkraft.**' in de, _text(q.title)
+            assert 'à configurer' not in de and ' sans terminal' not in de and '` :\n' not in de, _text(q.title)
+            assert "{'" not in de and not re.search(r"(?<!\{)\{[a-z_0-9]+\}(?!\})", de), _text(q.title)
         organisation = _text(g1.get_questions_ordered()[0].description, 'en')
         assert "| 3 — RIP and OSPF, two redistribution points | `dual_*` |" in organisation
         assert f"| `fix_srv` | `{ns1.net('fix_srv')}` | `lo` of `fix_gw` (`.1`) |" in organisation
         solution = g1.get_questions_ordered()[1].description
         assert "`stat_asbr` :\n\n```\n" in _text(solution, 'fr')
         assert "`stat_asbr`:\n\n```\n" in _text(solution, 'en')
+        organisation_de = _text(g1.get_questions_ordered()[0].description, 'de')
+        assert "| 3 — RIP und OSPF, zwei Redistributionspunkte | `dual_*` |" in organisation_de
+        assert f"| `fix_srv` | `{ns1.net('fix_srv')}` | `lo` von `fix_gw` (`.1`) |" in organisation_de
+        assert "`stat_asbr`:\n\n```\n" in _text(solution, 'de')
 
     def test_english_identifiers(self, lab, data):
         """Machines, networks, states, data fields, grade elements, part keys and form fields are English."""

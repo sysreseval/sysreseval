@@ -49,7 +49,7 @@ from frr import (
 default_language = 'fr'
 tr = make_tr(default_language)
 
-title = tr("OSPFv3 et BGP : routage IPv6", en="OSPFv3 and BGP: IPv6 routing")
+title = tr("OSPFv3 et BGP : routage IPv6", en="OSPFv3 and BGP: IPv6 routing", de="OSPFv3 und BGP: IPv6-Routing")
 shared_path = True
 allow_self_grade = True
 no_mark_on_self_grade = True
@@ -1027,47 +1027,55 @@ une route BGP apprise d'un voisin direct passe par sa link-local.
             self.cmd(r, "systemctl start frr", step=2)
 
     @sre_state(user_allowed=False, description=tr("Partie 1 : solution (OSPFv3, une zone)",
-                                                  en="Part 1: solution (OSPFv3, one area)"))
+                                                  en="Part 1: solution (OSPFv3, one area)",
+                                                  de="Teil 1: Lösung (OSPFv3, eine Area)"))
     def solve_ospf(self):
         self._apply(self.solution_ospf())
         self.cmd('o1_r1', f"sleep {OSPF_WAIT}", step=2)
 
     @sre_state(user_allowed=False, description=tr("Partie 2 : solution (OSPFv3, plusieurs zones)",
-                                                  en="Part 2: solution (OSPFv3, several areas)"))
+                                                  en="Part 2: solution (OSPFv3, several areas)",
+                                                  de="Teil 2: Lösung (OSPFv3, mehrere Areas)"))
     def solve_areas(self):
         self._apply(self.solution_areas())
         self.cmd('o2_r0', f"sleep {OSPF_WAIT}", step=2)
 
-    @sre_state(user_allowed=False, description=tr("Partie 3 : solution (eBGP)", en="Part 3: solution (eBGP)"))
+    @sre_state(user_allowed=False, description=tr("Partie 3 : solution (eBGP)", en="Part 3: solution (eBGP)",
+                                                  de="Teil 3: Lösung (eBGP)"))
     def solve_ebgp(self):
         self._apply(self.solution_ebgp())
         self.cmd('eb_r1', f"sleep {BGP_WAIT}", step=2)
 
-    @sre_state(user_allowed=False, description=tr("Partie 4 : solution (iBGP)", en="Part 4: solution (iBGP)"))
+    @sre_state(user_allowed=False, description=tr("Partie 4 : solution (iBGP)", en="Part 4: solution (iBGP)",
+                                                  de="Teil 4: Lösung (iBGP)"))
     def solve_ibgp(self):
         self._apply_ibgp()
         self.cmd('ib_r1', f"sleep {BGP_WAIT}", step=2)
 
     @sre_state(user_allowed=False, description=tr("Partie 5 : solution (politiques BGP)",
-                                                  en="Part 5: solution (BGP policies)"))
+                                                  en="Part 5: solution (BGP policies)",
+                                                  de="Teil 5: Lösung (BGP-Policies)"))
     def solve_policy(self):
         self._apply_policy()
         self.cmd('po_r1', f"sleep {BGP_WAIT}", step=2)
 
     @sre_state(user_allowed=False, description=tr("Partie 6 : solution (dépannage)",
-                                                  en="Part 6: solution (troubleshooting)"))
+                                                  en="Part 6: solution (troubleshooting)",
+                                                  de="Teil 6: Lösung (Fehlersuche)"))
     def solve_fix(self):
         self._apply_fix()
         self.cmd('fix_r1', f"sleep {OSPF_WAIT}", step=2)
 
     @sre_state(user_allowed=False, description=tr("Partie 7 : solution (BGP unnumbered, bonus)",
-                                                  en="Part 7: solution (BGP unnumbered, bonus)"))
+                                                  en="Part 7: solution (BGP unnumbered, bonus)",
+                                                  de="Teil 7: Lösung (BGP unnumbered, Bonus)"))
     def solve_unnumbered(self):
         self._apply(self.solution_unnumbered())
         self.cmd('un_r1', f"sleep {BGP_WAIT}", step=2)
 
     @sre_state(user_allowed=False, description=tr("Partie 8 : solution (authentification OSPFv3, bonus)",
-                                                  en="Part 8: solution (OSPFv3 authentication, bonus)"))
+                                                  en="Part 8: solution (OSPFv3 authentication, bonus)",
+                                                  de="Teil 8: Lösung (OSPFv3-Authentifizierung, Bonus)"))
     def solve_auth(self):
         self._apply(self.solution_auth())
         self.cmd('au_r1', f"sleep {OSPF_WAIT}", step=2)
@@ -1138,7 +1146,7 @@ def _vtysh_text(solution: Dict[str, List[str]]) -> Dict[str, str]:
     for router, cmds in solution.items():
         blocks.append((router, "\n".join(["configure terminal"] + [f" {c}" for c in cmds] + ["end", "write"])))
     return {lang: "\n\n".join(f"`{router}`{colon}\n\n```\n{body}\n```" for router, body in blocks)
-            for lang, colon in (('fr', " :"), ('en', ":"))}
+            for lang, colon in (('fr', " :"), ('en', ":"), ('de', ":"))}
 
 
 def _by_language(text: TranslatedText, **values) -> TranslatedText:
@@ -3605,4 +3613,1555 @@ configured on `eth0` of `au_r1`).
 """,
     "voisinage authentifié Full": "authenticated adjacency Full",
     "trailer d'authentification configuré": "authentication trailer configured",
+}, 'de': {
+    "OSPFv3 et BGP : routage IPv6": "OSPFv3 und BGP: IPv6-Routing",
+    """
+**Sommaire**
+""": """
+**Inhalt**
+""",
+    "IPv6 et le routage dynamique": "IPv6 und dynamisches Routing",
+    """
+Les protocoles de routage d'IPv6 reprennent ceux d'IPv4 (OSPF, BGP, RIP, IS-IS), avec quelques
+changements qui se voient dès les premières commandes :
+
+- **Les routeurs se parlent en adresses link-local** (`fe80::/10`). Chaque interface en a une,
+  construite à partir de son adresse MAC (EUI-64) ou au hasard, toujours présente même sans
+  adresse globale. Un routeur OSPFv3 émet ses paquets depuis sa link-local, et le **prochain
+  saut** d'une route apprise est une link-local, qui n'a de sens qu'avec l'interface :
+  `via fe80::53:52ff:fe12:3456 dev eth1`. Une renumérotation des préfixes globaux ne casse donc
+  pas le routage.
+- **Le router-id reste un nombre de 32 bits**, écrit comme une adresse IPv4 (`1.0.0.1`), en
+  OSPFv3 comme en BGP. Il identifie le routeur, il n'est pas une adresse. FRR le prend d'habitude
+  dans les adresses IPv4 du routeur ; sur un routeur **purement IPv6** il n'y en a pas : il faut
+  le configurer à la main (`ospf6 router-id`, `bgp router-id`), unique dans le domaine. Sans
+  router-id, OSPFv3 ne démarre pas et une session BGP ne s'établit pas.
+- **Multicast** : OSPFv3 envoie ses *Hello* à `ff02::5` (*AllSPFRouters*) et le DR et le BDR
+  écoutent aussi `ff02::6` (*AllDRouters*), à portée lien.
+- Les routeurs doivent relayer les paquets IPv6 : `net.ipv6.conf.all.forwarding=1` (déjà actif
+  sur les routeurs du TP).
+
+**Plan d'adressage.** Les adresses du TP sont prises dans `3fff::/20`, le bloc réservé à la
+documentation par la RFC 9637 (2024), qui joue ici le rôle de l'espace public : en vrai, il faut
+le filtrer comme `2001:db8::/32`. L'usage est d'attribuer un **/48 par site** (ou par
+organisation), un **/64 par réseau** (même un lien entre deux routeurs, par simplicité) et un
+**/128 par adresse de bouclage**.
+""": """
+Die Routing-Protokolle von IPv6 übernehmen die von IPv4 (OSPF, BGP, RIP, IS-IS), mit einigen
+Änderungen, die schon bei den ersten Befehlen sichtbar werden:
+
+- **Die Router sprechen über Link-Local-Adressen miteinander** (`fe80::/10`). Jedes Interface hat
+  eine, gebildet aus seiner MAC-Adresse (EUI-64) oder zufällig, und immer vorhanden, auch ohne
+  globale Adresse. Ein OSPFv3-Router sendet seine Pakete von seiner Link-Local-Adresse aus, und der
+  **Next Hop** einer gelernten Route ist eine Link-Local-Adresse, die nur zusammen mit dem
+  Interface einen Sinn ergibt: `via fe80::53:52ff:fe12:3456 dev eth1`. Eine Umnummerierung der
+  globalen Präfixe bricht das Routing also nicht.
+- **Die Router-ID bleibt eine 32-Bit-Zahl**, geschrieben wie eine IPv4-Adresse (`1.0.0.1`), in
+  OSPFv3 wie in BGP. Sie identifiziert den Router, sie ist keine Adresse. FRR nimmt sie gewöhnlich
+  aus den IPv4-Adressen des Routers; auf einem **reinen IPv6**-Router gibt es keine: Sie muss von
+  Hand konfiguriert werden (`ospf6 router-id`, `bgp router-id`), eindeutig in der Domäne. Ohne
+  Router-ID startet OSPFv3 nicht, und eine BGP-Sitzung kommt nicht zustande.
+- **Multicast**: OSPFv3 sendet seine *Hello*-Pakete an `ff02::5` (*AllSPFRouters*), und DR und
+  BDR hören zusätzlich auf `ff02::6` (*AllDRouters*), beide mit Geltungsbereich Link.
+- Die Router müssen IPv6-Pakete weiterleiten: `net.ipv6.conf.all.forwarding=1` (auf den Routern
+  des Labors bereits aktiv).
+
+**Adressplan.** Die Adressen des Labors stammen aus `3fff::/20`, dem von RFC 9637 (2024) für die
+Dokumentation reservierten Block, der hier die Rolle des öffentlichen Adressraums spielt: In der
+Praxis muss er wie `2001:db8::/32` gefiltert werden. Üblich ist es, **ein /48 pro Standort** (oder
+pro Organisation), **ein /64 pro Netz** (der Einfachheit halber auch für einen Link zwischen zwei
+Routern) und **ein /128 pro Loopback-Adresse** zu vergeben.
+""",
+    "OSPFv3": "OSPFv3",
+    """
+OSPFv3 (RFC 5340) est OSPF pour IPv6 : même algorithme (chaque routeur connaît la carte de sa
+zone et calcule les plus courts chemins avec Dijkstra), mêmes zones, mêmes états de voisinage.
+Ce qui change :
+
+| | OSPFv2 (IPv4) | OSPFv3 (IPv6) |
+|---|---|---|
+| transport | IPv4, protocole 89 | IPv6, en-tête suivant 89, source link-local |
+| fonctionne | par sous-réseau | par lien (plusieurs préfixes par lien possibles) |
+| voisin identifié par | son adresse sur le réseau partagé | son router-id |
+| adresses dans les LSA Router / Network | oui | non : des LSA à part portent les préfixes |
+| authentification | dans l'en-tête | IPsec ou *trailer* (section @@ref:ospfv3-auth@@) |
+| plusieurs instances par lien | non | oui (*Instance ID*) |
+
+**Les LSA.** OSPFv3 sépare la **topologie** (qui est relié à qui) des **préfixes** : un
+changement d'adresse ne relance pas le calcul de la topologie.
+
+| type | nom | portée | contenu |
+|------|-----|--------|---------|
+| 0x2001 | Router-LSA | zone | les liens du routeur (voisins, réseaux de transit), ses bits B (ABR) et E (ASBR) |
+| 0x2002 | Network-LSA | zone | émise par le DR : les routeurs attachés au réseau |
+| 0x2003 | Inter-Area-Prefix-LSA | zone | émise par un ABR : un préfixe d'une autre zone |
+| 0x2004 | Inter-Area-Router-LSA | zone | émise par un ABR : un ASBR d'une autre zone |
+| 0x4005 | AS-External-LSA | domaine | émise par un ASBR : une route externe |
+| 0x2007 | NSSA-LSA | zone | route externe dans une zone NSSA |
+| 0x0008 | Link-LSA | lien | la link-local du routeur et les préfixes qu'il a sur ce lien |
+| 0x2009 | Intra-Area-Prefix-LSA | zone | les préfixes d'un routeur ou d'un réseau de transit de la zone |
+
+**Voisinage.** Deux routeurs deviennent voisins s'ils sont d'accord sur la zone, les intervalles
+*Hello* / *Dead* (10 s / 40 s par défaut), le type de zone et l'*Instance ID*. Les états
+successifs : `Down`, `Init` (j'entends l'autre, il ne m'a pas encore cité), `2-Way` (`Twoway` :
+on se voit tous les deux), puis, pour les routeurs qui doivent synchroniser leurs bases,
+`ExStart` (négociation de l'échange), `Exchange` (description des bases, paquets DD), `Loading`
+(demande des LSA manquantes) et `Full`. Les paquets DD portent le **MTU** de l'interface : un
+voisin dont le MTU diffère est refusé et le voisinage reste bloqué en `ExStart` / `Exchange`
+(sauf `ipv6 ospf6 mtu-ignore` des deux côtés).
+
+**DR et BDR.** Sur un réseau multipoint (type `BROADCAST`, celui des interfaces Ethernet), les
+routeurs élisent un routeur désigné (DR) et un secours (BDR), avec qui seuls ils forment un
+voisinage `Full` ; avant l'élection, une interface reste dans l'état `Waiting` pendant un
+intervalle *Dead* (40 s). Sur un lien entre deux routeurs, `ipv6 ospf6 network point-to-point`
+supprime l'élection et l'attente.
+
+**Coût.** Chaque interface a un coût (par défaut la bande passante de référence divisée par
+celle de l'interface : **10** sur les interfaces du TP) ; le coût d'un chemin est la somme des
+coûts des interfaces de **sortie** traversées, et chaque routeur calcule ses chemins seul : pour
+un trajet symétrique, il faut le même coût aux deux bouts d'un lien.
+
+**Interface passive.** Une interface passive est annoncée (son préfixe est dans les LSA) mais
+n'envoie pas de *Hello* : c'est ce qu'on veut sur un réseau d'hôtes, où aucun routeur ne doit
+s'inviter.
+""": """
+OSPFv3 (RFC 5340) ist OSPF für IPv6: derselbe Algorithmus (jeder Router kennt die Karte seiner
+Area und berechnet die kürzesten Pfade mit Dijkstra), dieselben Areas, dieselben
+Nachbarschaftszustände. Was sich ändert:
+
+| | OSPFv2 (IPv4) | OSPFv3 (IPv6) |
+|---|---|---|
+| Transport | IPv4, Protokoll 89 | IPv6, Next Header 89, Link-Local-Quelladresse |
+| arbeitet | pro Subnetz | pro Link (mehrere Präfixe pro Link möglich) |
+| Nachbar identifiziert durch | seine Adresse im gemeinsamen Netz | seine Router-ID |
+| Adressen in den Router- / Network-LSAs | ja | nein: eigene LSAs tragen die Präfixe |
+| Authentifizierung | im Header | IPsec oder *Trailer* (Abschnitt @@ref:ospfv3-auth@@) |
+| mehrere Instanzen pro Link | nein | ja (*Instance ID*) |
+
+**Die LSAs.** OSPFv3 trennt die **Topologie** (wer mit wem verbunden ist) von den **Präfixen**:
+Eine Adressänderung stößt keine neue Berechnung der Topologie an.
+
+| Typ | Name | Geltungsbereich | Inhalt |
+|------|-----|--------|---------|
+| 0x2001 | Router-LSA | Area | die Links des Routers (Nachbarn, Transitnetze), seine Bits B (ABR) und E (ASBR) |
+| 0x2002 | Network-LSA | Area | vom DR erzeugt: die an das Netz angeschlossenen Router |
+| 0x2003 | Inter-Area-Prefix-LSA | Area | von einem ABR erzeugt: ein Präfix einer anderen Area |
+| 0x2004 | Inter-Area-Router-LSA | Area | von einem ABR erzeugt: ein ASBR einer anderen Area |
+| 0x4005 | AS-External-LSA | Domäne | von einem ASBR erzeugt: eine externe Route |
+| 0x2007 | NSSA-LSA | Area | externe Route in einer NSSA |
+| 0x0008 | Link-LSA | Link | die Link-Local-Adresse des Routers und die Präfixe, die er auf diesem Link hat |
+| 0x2009 | Intra-Area-Prefix-LSA | Area | die Präfixe eines Routers oder eines Transitnetzes der Area |
+
+**Nachbarschaft.** Zwei Router werden Nachbarn, wenn sie sich über die Area, die *Hello*- /
+*Dead*-Intervalle (standardmäßig 10 s / 40 s), den Area-Typ und die *Instance ID* einig sind. Die
+aufeinanderfolgenden Zustände: `Down`, `Init` (ich höre den anderen, er hat mich noch nicht
+genannt), `2-Way` (`Twoway`: wir sehen uns beide), dann, für die Router, die ihre Datenbanken
+synchronisieren müssen, `ExStart` (Aushandlung des Austauschs), `Exchange` (Beschreibung der
+Datenbanken, DD-Pakete), `Loading` (Anforderung der fehlenden LSAs) und `Full`. Die DD-Pakete
+tragen die **MTU** des Interfaces: Ein Nachbar mit abweichender MTU wird abgewiesen, und die
+Nachbarschaft bleibt in `ExStart` / `Exchange` hängen (außer mit `ipv6 ospf6 mtu-ignore` auf
+beiden Seiten).
+
+**DR und BDR.** In einem Multi-Access-Netz (Typ `BROADCAST`, der der Ethernet-Interfaces) wählen
+die Router einen Designated Router (DR) und einen Backup (BDR), mit denen allein sie eine
+`Full`-Nachbarschaft bilden; vor der Wahl bleibt ein Interface ein *Dead*-Intervall lang (40 s)
+im Zustand `Waiting`. Auf einem Link zwischen zwei Routern entfallen mit
+`ipv6 ospf6 network point-to-point` die Wahl und das Warten.
+
+**Kosten.** Jedes Interface hat Kosten (standardmäßig die Referenzbandbreite geteilt durch die des
+Interfaces: **10** auf den Interfaces des Labors); die Kosten eines Pfades sind die Summe der
+Kosten der durchlaufenen **ausgehenden** Interfaces, und jeder Router berechnet seine Pfade allein:
+Für einen symmetrischen Weg braucht es an beiden Enden eines Links dieselben Kosten.
+
+**Passives Interface.** Ein passives Interface wird angekündigt (sein Präfix steht in den LSAs),
+sendet aber keine *Hello*-Pakete: Das will man in einem Netz von Hosts, in dem sich kein Router
+einklinken darf.
+""",
+    "Zones, ABR, résumés, zones terminales": "Areas, ABR, Zusammenfassungen, Stub-Areas",
+    """
+Un domaine OSPF se découpe en **zones** autour de la zone **0** (*backbone*) : chaque zone ne
+connaît le détail que de sa propre topologie, ce qui limite la taille des bases et le coût des
+calculs. Un **ABR** (*Area Border Router*) a des interfaces dans la zone 0 et dans une autre
+zone ; il résume chaque zone pour les autres avec des **Inter-Area-Prefix-LSA** (un préfixe et
+un coût, sans topologie).
+
+- **Résumé** : `area 1 range 3fff:x:y:10::/60` sur l'ABR remplace, dans les autres zones, tous
+  les préfixes de la zone 1 compris dans ce /60 par **une seule** Inter-Area-Prefix-LSA. Pour que
+  le résumé marche, le plan d'adressage doit le permettre : tous les réseaux de la zone dans un
+  même bloc.
+- **Zone terminale** (*stub*) : une zone qui n'a qu'une sortie n'a pas besoin des routes
+  externes (AS-External-LSA) : `area 1 stub`, sur **tous** les routeurs de la zone (le type de
+  zone fait partie des conditions du voisinage), et l'ABR y injecte à la place une **route par
+  défaut** (`::/0`, une Inter-Area-Prefix-LSA). `area 1 stub no-summary` (zone *totally stubby*,
+  sur l'ABR) supprime aussi les préfixes des autres zones : il ne reste que la route par défaut.
+- **NSSA** : une zone terminale qui a quand même son propre ASBR (NSSA-LSA, traduites en
+  AS-External-LSA par l'ABR).
+""": """
+Eine OSPF-Domäne wird in **Areas** rund um die Area **0** (*Backbone*) aufgeteilt: Jede Area kennt
+nur die Einzelheiten ihrer eigenen Topologie, was die Größe der Datenbanken und den Rechenaufwand
+begrenzt. Ein **ABR** (*Area Border Router*) hat Interfaces in der Area 0 und in einer anderen
+Area; er fasst jede Area für die anderen mit **Inter-Area-Prefix-LSAs** zusammen (ein Präfix und
+Kosten, ohne Topologie).
+
+- **Zusammenfassung**: `area 1 range 3fff:x:y:10::/60` auf dem ABR ersetzt in den anderen Areas
+  alle in diesem /60 enthaltenen Präfixe der Area 1 durch **eine einzige** Inter-Area-Prefix-LSA.
+  Damit die Zusammenfassung funktioniert, muss der Adressplan sie zulassen: alle Netze der Area in
+  demselben Block.
+- **Stub-Area** (*stub*): Eine Area mit nur einem Ausgang braucht die externen Routen
+  (AS-External-LSA) nicht: `area 1 stub`, auf **allen** Routern der Area (der Area-Typ gehört zu
+  den Bedingungen der Nachbarschaft), und der ABR speist dort stattdessen eine **Default-Route**
+  ein (`::/0`, eine Inter-Area-Prefix-LSA). `area 1 stub no-summary` (*Totally-Stubby*-Area, auf
+  dem ABR) unterdrückt auch die Präfixe der anderen Areas: Es bleibt nur die Default-Route.
+- **NSSA**: eine Stub-Area, die trotzdem ihren eigenen ASBR hat (NSSA-LSAs, vom ABR in
+  AS-External-LSAs übersetzt).
+""",
+    "Routes externes": "Externe Routen",
+    """
+Un routeur qui injecte dans OSPF des routes venues d'ailleurs (réseaux connectés hors OSPF,
+routes statiques, BGP) est un **ASBR** (bit E de sa Router-LSA) ; chaque route devient une
+**AS-External-LSA**, diffusée dans tout le domaine sauf les zones terminales.
+
+- `redistribute connected` (ou `static`, `kernel`, `bgp`) dans `router ospf6` ;
+- type de métrique : **E2** par défaut (le coût externe seul, le même partout), **E1** (coût
+  externe + coût interne jusqu'à l'ASBR) avec `metric-type 1` ;
+- `default-information originate` annonce une route par défaut externe si le routeur en a une ;
+  avec `always`, même sans.
+
+Dans `show ipv6 ospf6 route`, la deuxième colonne donne le type : `IA` (*intra-area*), `IE`
+(*inter-area*), `E1`, `E2`.
+""": """
+Ein Router, der von anderswo stammende Routen in OSPF einspeist (verbundene Netze außerhalb von
+OSPF, statische Routen, BGP), ist ein **ASBR** (Bit E seiner Router-LSA); jede Route wird zu einer
+**AS-External-LSA**, die in der ganzen Domäne außer in den Stub-Areas verbreitet wird.
+
+- `redistribute connected` (oder `static`, `kernel`, `bgp`) in `router ospf6`;
+- Metriktyp: standardmäßig **E2** (nur die externen Kosten, überall dieselben), **E1** (externe
+  Kosten + interne Kosten bis zum ASBR) mit `metric-type 1`;
+- `default-information originate` kündigt eine externe Default-Route an, wenn der Router eine hat;
+  mit `always` auch ohne.
+
+In `show ipv6 ospf6 route` gibt die zweite Spalte den Typ an: `IA` (*intra-area*), `IE`
+(*inter-area*), `E1`, `E2`.
+""",
+    "Authentification": "Authentifizierung",
+    """
+L'en-tête d'OSPFv3 n'a plus de champ d'authentification : la RFC 5340 comptait sur **IPsec**
+(AH ou ESP, RFC 4552), lourd à déployer. La **RFC 7166** ajoute un **trailer d'authentification**
+à la fin des paquets OSPFv3 : un identifiant de clé (*key ID*), un numéro de séquence (contre le
+rejeu) et un HMAC du paquet (SHA-1, SHA-256, SHA-384, SHA-512) calculé avec une clé partagée.
+
+Avec FRR, sur chaque interface du lien :
+
+```
+interface eth0
+ ipv6 ospf6 authentication key-id 7 hash-algo hmac-sha-256 key UneCleSecrete
+```
+
+(ou `ipv6 ospf6 authentication keychain NOM` avec un trousseau de clés). Un routeur qui exige
+le trailer **ignore** les paquets sans trailer ou mal signés : le voisinage ne se forme pas, ou
+tombe au bout de l'intervalle *Dead*. `show ipv6 ospf6 interface` montre le type
+d'authentification et le nombre de paquets rejetés. La clé est en clair dans la configuration.
+""": """
+Der OSPFv3-Header hat kein Authentifizierungsfeld mehr: RFC 5340 setzte auf **IPsec** (AH oder
+ESP, RFC 4552), das aufwendig einzurichten ist. **RFC 7166** fügt am Ende der OSPFv3-Pakete einen
+**Authentifizierungs-Trailer** hinzu: eine Schlüsselkennung (*key ID*), eine Sequenznummer (gegen
+Replay-Angriffe) und einen HMAC des Pakets (SHA-1, SHA-256, SHA-384, SHA-512), berechnet mit einem
+gemeinsamen Schlüssel.
+
+Mit FRR, auf jedem Interface des Links:
+
+```
+interface eth0
+ ipv6 ospf6 authentication key-id 7 hash-algo hmac-sha-256 key EinGeheimerSchluessel
+```
+
+(oder `ipv6 ospf6 authentication keychain NAME` mit einem Schlüsselbund). Ein Router, der den
+Trailer verlangt, **ignoriert** die Pakete ohne Trailer oder mit falscher Signatur: Die
+Nachbarschaft bildet sich nicht oder bricht nach Ablauf des *Dead*-Intervalls zusammen.
+`show ipv6 ospf6 interface` zeigt den Authentifizierungstyp und die Zahl der abgewiesenen Pakete.
+Der Schlüssel steht im Klartext in der Konfiguration.
+""",
+    "OSPFv3 avec FRR": "OSPFv3 mit FRR",
+    """
+Le démon d'OSPFv3 est **`ospf6d`** (activé dans `/etc/frr/daemons` sur les routeurs qui en ont
+besoin). On le configure dans `vtysh`, comme le reste de FRR : `configure terminal`, les
+commandes, `end`, puis `write` pour enregistrer.
+
+```
+router ospf6
+ ospf6 router-id 1.0.0.1
+ area 1 stub
+ area 1 range 3fff:x:y:10::/60
+ redistribute connected
+ default-information originate always
+exit
+interface eth0
+ ipv6 ospf6 area 0
+ ipv6 ospf6 passive
+ ipv6 ospf6 cost 40
+ ipv6 ospf6 network point-to-point
+exit
+```
+
+Une interface entre dans OSPFv3 par `ipv6 ospf6 area N` **dans son bloc `interface`** (il n'y a
+pas de commande `network` comme en OSPFv2 : OSPFv3 annonce tous les préfixes de l'interface).
+**Un changement de router-id ne prend effet qu'après `clear ipv6 ospf6 process`.**
+
+| commande | ce qu'elle montre |
+|----------|-------------------|
+| `show ipv6 ospf6` | router-id, zones (et leur type), interfaces de chaque zone |
+| `show ipv6 ospf6 interface [ethX]` | zone, coût, état (DR, BDR, `Waiting`...), passive, MTU, authentification |
+| `show ipv6 ospf6 neighbor` | voisins (par router-id), état, interface |
+| `show ipv6 ospf6 database` | la base de LSA (`Rtr`, `Net`, `INP` = Intra-Area-Prefix, `IAP` = Inter-Area-Prefix, `ASE`, `Lnk`) |
+| `show ipv6 ospf6 route` | les routes calculées, avec leur type et leur prochain saut |
+| `show ipv6 ospf6 border-routers` | les ABR (bit B) et ASBR (bit E) connus |
+| `show ipv6 route` | la table de routage de zebra (`O` = OSPFv3, `B` = BGP, `C` = connecté) |
+
+La plupart des `show` acceptent `json` en dernier mot.
+""": """
+Der Daemon von OSPFv3 ist **`ospf6d`** (in `/etc/frr/daemons` auf den Routern aktiviert, die ihn
+brauchen). Er wird wie der Rest von FRR in `vtysh` konfiguriert: `configure terminal`, die Befehle,
+`end`, dann `write` zum Speichern.
+
+```
+router ospf6
+ ospf6 router-id 1.0.0.1
+ area 1 stub
+ area 1 range 3fff:x:y:10::/60
+ redistribute connected
+ default-information originate always
+exit
+interface eth0
+ ipv6 ospf6 area 0
+ ipv6 ospf6 passive
+ ipv6 ospf6 cost 40
+ ipv6 ospf6 network point-to-point
+exit
+```
+
+Ein Interface wird mit `ipv6 ospf6 area N` **in seinem `interface`-Block** in OSPFv3 aufgenommen
+(es gibt keinen `network`-Befehl wie bei OSPFv2: OSPFv3 kündigt alle Präfixe des Interfaces an).
+**Eine Änderung der Router-ID wird erst nach `clear ipv6 ospf6 process` wirksam.**
+
+| Befehl | was er zeigt |
+|----------|-------------------|
+| `show ipv6 ospf6` | Router-ID, Areas (und ihr Typ), Interfaces jeder Area |
+| `show ipv6 ospf6 interface [ethX]` | Area, Kosten, Zustand (DR, BDR, `Waiting`...), passiv, MTU, Authentifizierung |
+| `show ipv6 ospf6 neighbor` | Nachbarn (nach Router-ID), Zustand, Interface |
+| `show ipv6 ospf6 database` | die LSA-Datenbank (`Rtr`, `Net`, `INP` = Intra-Area-Prefix, `IAP` = Inter-Area-Prefix, `ASE`, `Lnk`) |
+| `show ipv6 ospf6 route` | die berechneten Routen, mit ihrem Typ und ihrem Next Hop |
+| `show ipv6 ospf6 border-routers` | die bekannten ABR (Bit B) und ASBR (Bit E) |
+| `show ipv6 route` | die Routingtabelle von zebra (`O` = OSPFv3, `B` = BGP, `C` = verbunden) |
+
+Die meisten `show`-Befehle akzeptieren `json` als letztes Wort.
+""",
+    "BGP multiprotocole": "Multiprotokoll-BGP",
+    """
+BGP-4 ne transportait que des préfixes IPv4. Les **extensions multiprotocoles** (MP-BGP,
+RFC 4760) lui font transporter d'autres familles d'adresses, chacune repérée par un couple
+**AFI / SAFI** (*Address Family Identifier* / *Subsequent AFI*) :
+
+| AFI / SAFI | famille |
+|-----------|---------|
+| 1 / 1 | IPv4 unicast |
+| 2 / 1 | IPv6 unicast |
+| 1 / 2, 2 / 2 | IPv4, IPv6 multicast (RPF) |
+| 1 / 128, 2 / 128 | VPN IPv4, VPN IPv6 (MPLS L3VPN) |
+| 25 / 70 | EVPN |
+
+- À l'ouverture de la session, chaque routeur annonce dans son OPEN la capacité
+  *Multiprotocol* pour chaque famille qu'il veut échanger ; une famille n'est échangée que si les
+  deux l'annoncent.
+- Les préfixes d'une autre famille qu'IPv4 voyagent dans l'attribut **MP_REACH_NLRI** (type 14 :
+  AFI, SAFI, **prochain saut**, préfixes), leurs retraits dans **MP_UNREACH_NLRI** (type 15) ;
+  les champs NLRI et NEXT_HOP de BGP-4 ne servent qu'à IPv4.
+- **Le prochain saut IPv6** (RFC 2545) est une adresse globale, suivie de la **link-local** du
+  routeur quand le voisin est sur le même lien (32 octets en tout). Le routeur qui reçoit la
+  route installe la link-local dans le noyau : `via fe80::… dev eth1`.
+- La **famille est indépendante du transport** : une session TCP sur IPv6 peut transporter des
+  préfixes IPv4 et inversement.
+
+**Avec FRR**, une famille se configure dans un bloc `address-family`. Par défaut, chaque voisin
+est activé en IPv4 unicast seulement : sur un réseau IPv6, on désactive ce défaut avec
+`no bgp default ipv4-unicast` et on **active** chaque voisin dans la famille IPv6 :
+
+```
+router bgp 65010
+ bgp router-id 3.0.0.1
+ no bgp default ipv4-unicast
+ neighbor 3fff:x:y:c1::1 remote-as 65100
+ address-family ipv6 unicast
+  network 3fff:x:300::/48
+  neighbor 3fff:x:y:c1::1 activate
+  neighbor 3fff:x:y:c1::1 route-map ALL in
+  neighbor 3fff:x:y:c1::1 route-map ALL out
+ exit-address-family
+exit
+```
+
+Un voisin activé dans **aucune** famille reste `Idle` : la session ne démarre même pas.
+""": """
+BGP-4 transportierte nur IPv4-Präfixe. Die **Multiprotokoll-Erweiterungen** (MP-BGP, RFC 4760)
+lassen es weitere Adressfamilien transportieren, jede durch ein Paar **AFI / SAFI** (*Address
+Family Identifier* / *Subsequent AFI*) gekennzeichnet:
+
+| AFI / SAFI | Familie |
+|-----------|---------|
+| 1 / 1 | IPv4 unicast |
+| 2 / 1 | IPv6 unicast |
+| 1 / 2, 2 / 2 | IPv4, IPv6 multicast (RPF) |
+| 1 / 128, 2 / 128 | VPN IPv4, VPN IPv6 (MPLS L3VPN) |
+| 25 / 70 | EVPN |
+
+- Beim Öffnen der Sitzung kündigt jeder Router in seiner OPEN-Nachricht die Capability
+  *Multiprotocol* für jede Familie an, die er austauschen will; eine Familie wird nur ausgetauscht,
+  wenn beide sie ankündigen.
+- Die Präfixe einer anderen Familie als IPv4 reisen im Attribut **MP_REACH_NLRI** (Typ 14: AFI,
+  SAFI, **Next Hop**, Präfixe), zurückgezogen werden sie in **MP_UNREACH_NLRI** (Typ 15); die
+  Felder NLRI und NEXT_HOP von BGP-4 dienen nur IPv4.
+- **Der IPv6-Next-Hop** (RFC 2545) ist eine globale Adresse, gefolgt von der **Link-Local-Adresse**
+  des Routers, wenn der Nachbar am selben Link liegt (insgesamt 32 Bytes). Der Router, der die
+  Route empfängt, installiert die Link-Local-Adresse im Kernel: `via fe80::… dev eth1`.
+- Die **Familie ist unabhängig vom Transport**: Eine TCP-Sitzung über IPv6 kann IPv4-Präfixe
+  transportieren und umgekehrt.
+
+**Mit FRR** wird eine Familie in einem `address-family`-Block konfiguriert. Standardmäßig wird
+jeder Nachbar nur in IPv4 unicast aktiviert: In einem IPv6-Netz schaltet man diese Voreinstellung
+mit `no bgp default ipv4-unicast` ab und **aktiviert** jeden Nachbarn in der IPv6-Familie:
+
+```
+router bgp 65010
+ bgp router-id 3.0.0.1
+ no bgp default ipv4-unicast
+ neighbor 3fff:x:y:c1::1 remote-as 65100
+ address-family ipv6 unicast
+  network 3fff:x:300::/48
+  neighbor 3fff:x:y:c1::1 activate
+  neighbor 3fff:x:y:c1::1 route-map ALL in
+  neighbor 3fff:x:y:c1::1 route-map ALL out
+ exit-address-family
+exit
+```
+
+Ein in **keiner** Familie aktivierter Nachbar bleibt `Idle`: Die Sitzung startet nicht einmal.
+""",
+    "eBGP": "eBGP",
+    """
+- La session eBGP se monte en général entre les adresses des deux routeurs sur le lien qui les
+  relie (TTL 1 par défaut).
+- **RFC 8212** : FRR n'échange rien avec un voisin eBGP tant qu'il n'a pas de politique en
+  entrée et en sortie (état `(Policy)` dans `show bgp ipv6 unicast summary`). Une politique
+  « tout accepter » suffit : `route-map ALL permit 10`, appliquée en `in` et en `out`.
+- **`network P`** annonce le préfixe P **s'il est dans la table de routage** (*import-check*).
+  Pour annoncer son /48 alors qu'on n'a que des /64, on installe une route vers le trou noir :
+  `ipv6 route 3fff:x:300::/48 blackhole` (les /64, plus précis, restent utilisés pour les
+  paquets ; le /48 ne sert qu'aux adresses non attribuées). Un préfixe sans route apparaît dans
+  `show bgp ipv6 unicast P` comme `inaccessible, import-check enabled` et n'est pas annoncé.
+- On annonce son **agrégat** (/48), pas le détail de ses réseaux.
+""": """
+- Die eBGP-Sitzung wird in der Regel zwischen den Adressen der beiden Router auf dem Link
+  aufgebaut, der sie verbindet (standardmäßig TTL 1).
+- **RFC 8212**: FRR tauscht mit einem eBGP-Nachbarn nichts aus, solange keine Policy für die
+  eingehende und die ausgehende Richtung gesetzt ist (Zustand `(Policy)` in
+  `show bgp ipv6 unicast summary`). Eine Policy „alles annehmen“ genügt: `route-map ALL permit 10`,
+  angewendet als `in` und als `out`.
+- **`network P`** kündigt das Präfix P an, **wenn es in der Routingtabelle steht** (*import-check*).
+  Um sein /48 anzukündigen, obwohl man nur /64 hat, installiert man eine Route ins Leere
+  (Blackhole): `ipv6 route 3fff:x:300::/48 blackhole` (die spezifischeren /64 werden für die
+  Pakete weiterhin verwendet; das /48 dient nur den nicht vergebenen Adressen). Ein Präfix ohne
+  Route erscheint in `show bgp ipv6 unicast P` als `inaccessible, import-check enabled` und wird
+  nicht angekündigt.
+- Man kündigt sein **Aggregat** (/48) an, nicht die Einzelheiten seiner Netze.
+""",
+    "iBGP": "iBGP",
+    """
+Dans un AS qui a plusieurs routeurs BGP, ceux-ci échangent les routes externes en **iBGP**
+(même numéro d'AS des deux côtés). Trois règles en découlent :
+
+- **Pas de relais iBGP → iBGP** : une route apprise d'un voisin iBGP n'est pas réannoncée à un
+  autre voisin iBGP (l'AS_PATH ne change pas dans l'AS : rien ne détecterait une boucle). Chaque
+  routeur doit donc avoir une session avec **chacun** des autres (**maillage complet** :
+  n(n-1)/2 sessions pour n routeurs), ou passer par des **réflecteurs de routes**.
+- **Sessions entre adresses de bouclage** : une adresse de bouclage (`/128` sur `lo`) ne tombe
+  avec aucune interface ; tant que l'IGP (ici OSPFv3) trouve un chemin, la session tient.
+  `neighbor X update-source lo` fait partir la session de la boucle locale. L'IGP doit annoncer
+  les adresses de bouclage.
+- **Le prochain saut ne change pas en iBGP** : une route apprise en eBGP est transmise en iBGP
+  avec le prochain saut d'origine (l'adresse du voisin externe, sur un lien que l'IGP ne connaît
+  souvent pas). **`next-hop-self`** sur le routeur de bordure remplace ce prochain saut par sa
+  propre adresse (celle de `update-source`, donc sa boucle), que tous les routeurs savent
+  joindre.
+
+L'IGP ne transporte que les préfixes internes (liens, boucles, réseaux d'hôtes), jamais la
+table Internet : **tout routeur traversé par le trafic vers l'extérieur doit connaître les routes
+externes**, donc parler BGP, même s'il n'a aucun voisin externe.
+""": """
+In einem AS mit mehreren BGP-Routern tauschen diese die externen Routen über **iBGP** aus
+(dieselbe AS-Nummer auf beiden Seiten). Daraus ergeben sich drei Regeln:
+
+- **Keine Weitergabe iBGP → iBGP**: Eine von einem iBGP-Nachbarn gelernte Route wird nicht an
+  einen anderen iBGP-Nachbarn weiter angekündigt (der AS_PATH ändert sich innerhalb des AS nicht:
+  Nichts würde eine Schleife erkennen). Jeder Router muss daher eine Sitzung mit **jedem** der
+  anderen haben (**Full Mesh**: n(n-1)/2 Sitzungen für n Router) oder über **Route Reflectors**
+  gehen.
+- **Sitzungen zwischen Loopback-Adressen**: Eine Loopback-Adresse (`/128` auf `lo`) fällt mit
+  keinem Interface aus; solange das IGP (hier OSPFv3) einen Pfad findet, hält die Sitzung.
+  `neighbor X update-source lo` lässt die Sitzung von der lokalen Loopback ausgehen. Das IGP muss
+  die Loopback-Adressen ankündigen.
+- **Der Next Hop ändert sich in iBGP nicht**: Eine über eBGP gelernte Route wird über iBGP mit
+  dem ursprünglichen Next Hop weitergegeben (der Adresse des externen Nachbarn, auf einem Link,
+  den das IGP oft nicht kennt). **`next-hop-self`** auf dem Border-Router ersetzt diesen Next Hop
+  durch seine eigene Adresse (die von `update-source`, also seine Loopback), die alle Router
+  erreichen können.
+
+Das IGP transportiert nur die internen Präfixe (Links, Loopbacks, Host-Netze), niemals die
+Internet-Tabelle: **Jeder Router, den der Verkehr nach außen durchquert, muss die externen Routen
+kennen**, also BGP sprechen, auch wenn er keinen externen Nachbarn hat.
+""",
+    "Politiques de routage": "Routing-Policies",
+    """
+**Choix du meilleur chemin** (pour un même préfixe, FRR compare les chemins dans cet ordre et
+s'arrête au premier critère qui les départage) :
+
+1. le plus grand **weight** (local au routeur, propre à FRR / Cisco) ;
+2. la plus grande **local-preference** (100 par défaut ; transmise en iBGP, commune à tout l'AS) ;
+3. une route d'origine locale (`network`, `redistribute`, agrégat) ;
+4. l'**AS_PATH le plus court** ;
+5. l'origine (IGP < EGP < incomplete) ;
+6. le plus petit **MED** (comparé seulement entre chemins venant du même AS voisin) ;
+7. eBGP plutôt qu'iBGP ;
+8. le plus petit coût IGP jusqu'au prochain saut ;
+9. le chemin le plus ancien, puis le plus petit router-id...
+
+**Leviers.** Pour choisir par où **sort** le trafic, on agit sur les routes **reçues** :
+`set local-preference 200` sur celles d'un fournisseur fait préférer ce fournisseur par tout
+l'AS. Pour influencer par où le trafic **entre**, on agit sur ses **annonces** : `set as-path
+prepend 65030 65030` rallonge l'AS_PATH annoncé à un fournisseur, et le reste de l'Internet
+préfère alors l'autre chemin (le MED, lui, ne s'adresse qu'aux routeurs d'un même AS voisin).
+
+**Listes de préfixes IPv6** : `ipv6 prefix-list NOM seq N permit|deny PRÉFIXE [ge X] [le Y]`
+(un préfixe correspond s'il est dans PRÉFIXE et si sa longueur est entre `ge` et `le` ; sans
+`ge` ni `le`, il doit être exactement PRÉFIXE ; refus implicite à la fin). Une **route-map** est
+une suite d'entrées numérotées `permit` / `deny`, chacune avec ses conditions (`match ipv6
+address prefix-list NOM`) et ses actions (`set ...`) ; une route qui ne correspond à aucune
+entrée est refusée. Une route-map s'applique à un voisin dans sa famille :
+`neighbor X route-map NOM in|out`. Après une modification, `clear bgp ipv6 unicast * soft`
+(ou `clear bgp ipv6 unicast X soft in|out`) fait réévaluer les routes sans couper la session.
+
+**Filtrer ce qu'on reçoit.** On n'accepte pas les **bogons**, ces préfixes qui n'ont rien à
+faire sur l'Internet : adresses uniques locales `fc00::/7`, documentation `2001:db8::/32` (et
+`3fff::/20`), link-local `fe80::/10`, multicast `ff00::/8`, et en général tout ce qui n'est pas
+dans l'espace unicast global `2000::/3`. On refuse aussi les préfixes **trop longs** : l'usage
+est de ne pas accepter plus précis qu'un **/48** en IPv6 (`le 48`), pour limiter la taille de la
+table et les détournements par préfixe plus spécifique.
+
+**Ne pas devenir un AS de transit.** Un client relié à deux fournisseurs ne doit annoncer à
+chacun que **ses propres préfixes** : s'il réannonce à B les routes apprises de A, B peut faire
+passer par lui le trafic destiné à A. Un filtre en sortie qui n'autorise que son /48 l'empêche.
+""": """
+**Wahl des besten Pfades** (für dasselbe Präfix vergleicht FRR die Pfade in dieser Reihenfolge
+und hält beim ersten Kriterium an, das sie unterscheidet):
+
+1. das höchste **weight** (lokal auf dem Router, eine Eigenheit von FRR / Cisco);
+2. die höchste **local-preference** (standardmäßig 100; über iBGP weitergegeben, im ganzen AS
+   gleich);
+3. eine lokal erzeugte Route (`network`, `redistribute`, Aggregat);
+4. der **kürzeste AS_PATH**;
+5. der Ursprung (IGP < EGP < incomplete);
+6. der niedrigste **MED** (nur zwischen Pfaden verglichen, die aus demselben Nachbar-AS kommen);
+7. eBGP vor iBGP;
+8. die niedrigsten IGP-Kosten bis zum Next Hop;
+9. der älteste Pfad, dann die kleinste Router-ID...
+
+**Stellschrauben.** Um zu wählen, wo der Verkehr das AS **verlässt**, wirkt man auf die
+**empfangenen** Routen: `set local-preference 200` auf denen eines Providers lässt das ganze AS
+diesen Provider bevorzugen. Um zu beeinflussen, wo der Verkehr **hereinkommt**, wirkt man auf die
+eigenen **Ankündigungen**: `set as-path prepend 65030 65030` verlängert den einem Provider
+angekündigten AS_PATH, und der Rest des Internets bevorzugt dann den anderen Pfad (der MED
+dagegen richtet sich nur an die Router ein und desselben Nachbar-AS).
+
+**IPv6-Präfixlisten**: `ipv6 prefix-list NAME seq N permit|deny PRÄFIX [ge X] [le Y]` (ein Präfix
+passt, wenn es in PRÄFIX liegt und seine Länge zwischen `ge` und `le` liegt; ohne `ge` und `le`
+muss es genau PRÄFIX sein; am Ende steht ein implizites Ablehnen). Eine **Route-Map** ist eine
+Folge nummerierter Einträge `permit` / `deny`, jeder mit seinen Bedingungen
+(`match ipv6 address prefix-list NAME`) und seinen Aktionen (`set ...`); eine Route, die zu keinem
+Eintrag passt, wird abgelehnt. Eine Route-Map wird auf einen Nachbarn in seiner Familie
+angewendet: `neighbor X route-map NAME in|out`. Nach einer Änderung lässt
+`clear bgp ipv6 unicast * soft` (oder `clear bgp ipv6 unicast X soft in|out`) die Routen neu
+bewerten, ohne die Sitzung zu unterbrechen.
+
+**Filtern, was man empfängt.** Man akzeptiert keine **Bogons**, also Präfixe, die im Internet
+nichts zu suchen haben: Unique Local Addresses `fc00::/7`, Dokumentation `2001:db8::/32` (und
+`3fff::/20`), Link-Local `fe80::/10`, Multicast `ff00::/8` und allgemein alles, was nicht im
+globalen Unicast-Adressraum `2000::/3` liegt. Man lehnt auch **zu lange** Präfixe ab: Üblich ist
+es, in IPv6 nichts Spezifischeres als ein **/48** anzunehmen (`le 48`), um die Größe der Tabelle
+und Hijacking durch spezifischere Präfixe zu begrenzen.
+
+**Kein Transit-AS werden.** Ein mit zwei Providern verbundener Kunde darf jedem nur **seine
+eigenen Präfixe** ankündigen: Kündigt er B die von A gelernten Routen an, kann B den für A
+bestimmten Verkehr über ihn leiten. Ein ausgehender Filter, der nur sein /48 erlaubt, verhindert
+das.
+""",
+    "BGP sans adresse (unnumbered)": "BGP ohne Adressen (unnumbered)",
+    """
+Puisque chaque interface IPv6 a une link-local, deux routeurs voisins peuvent monter leur
+session BGP **sans aucune adresse globale sur le lien** : c'est le BGP *unnumbered*, très
+utilisé dans les centres de données.
+
+```
+router bgp 65050
+ bgp router-id 7.0.0.1
+ no bgp default ipv4-unicast
+ neighbor eth0 interface remote-as external
+ address-family ipv6 unicast
+  neighbor eth0 activate
+  ...
+```
+
+- `neighbor eth0 interface` : le voisin est désigné par l'interface ; FRR apprend son adresse
+  link-local par les annonces de routeur (RA) que zebra active sur cette interface ;
+- `remote-as external` (ou `internal`) : n'importe quel AS autre que le sien (ou le même), sans
+  avoir à le connaître ;
+- la session et les prochains sauts sont des link-local ; dans `show bgp ipv6 unicast summary`,
+  le voisin s'appelle `eth0`.
+
+Le même mécanisme permet, avec l'extension *extended next hop* (RFC 8950), d'annoncer des
+préfixes **IPv4** avec un prochain saut IPv6 : un cœur de réseau sans aucune adresse IPv4.
+""": """
+Da jedes IPv6-Interface eine Link-Local-Adresse hat, können zwei benachbarte Router ihre
+BGP-Sitzung **ohne jede globale Adresse auf dem Link** aufbauen: Das ist *unnumbered* BGP, das in
+Rechenzentren weit verbreitet ist.
+
+```
+router bgp 65050
+ bgp router-id 7.0.0.1
+ no bgp default ipv4-unicast
+ neighbor eth0 interface remote-as external
+ address-family ipv6 unicast
+  neighbor eth0 activate
+  ...
+```
+
+- `neighbor eth0 interface`: Der Nachbar wird über das Interface bezeichnet; FRR lernt seine
+  Link-Local-Adresse aus den Router Advertisements (RA), die zebra auf diesem Interface
+  aktiviert;
+- `remote-as external` (oder `internal`): ein beliebiges anderes AS als das eigene (oder
+  dasselbe), ohne es kennen zu müssen;
+- die Sitzung und die Next Hops sind Link-Local-Adressen; in `show bgp ipv6 unicast summary`
+  heißt der Nachbar `eth0`.
+
+Derselbe Mechanismus erlaubt mit der Erweiterung *extended next hop* (RFC 8950), **IPv4**-Präfixe
+mit einem IPv6-Next-Hop anzukündigen: ein Kernnetz ganz ohne IPv4-Adresse.
+""",
+    "BGP avec FRR": "BGP mit FRR",
+    """
+Le démon BGP est **`bgpd`**. Les commandes utiles, dans `vtysh` :
+
+| commande | ce qu'elle montre |
+|----------|-------------------|
+| `show bgp ipv6 unicast summary` | les voisins actifs en IPv6 : état (`Established`, `Active`, `Idle`...), `(Policy)`, préfixes reçus / envoyés |
+| `show bgp summary` | toutes les familles |
+| `show bgp neighbors X` | le détail d'une session : familles négociées, temporisateurs, politiques, prochains sauts envoyés |
+| `show bgp ipv6 unicast` | la table BGP : `*` valide, `>` meilleur, `i` appris en iBGP, prochain saut, AS_PATH |
+| `show bgp ipv6 unicast P` | les chemins de P en détail (prochains sauts global et link-local, attributs, raison du choix) |
+| `show bgp ipv6 unicast neighbors X advertised-routes` | ce qui est annoncé à X, après la politique de sortie |
+| `show bgp ipv6 unicast neighbors X routes` | ce qui est accepté de X |
+| `show ipv6 route` | la table de zebra (`B` = BGP) |
+
+Dans le noyau (`ip -6 route`), les routes de bgpd ont `proto bgp`, celles d'ospf6d `proto ospf` ;
+une route BGP apprise d'un voisin direct passe par sa link-local.
+""": """
+Der BGP-Daemon ist **`bgpd`**. Die nützlichen Befehle, in `vtysh`:
+
+| Befehl | was er zeigt |
+|----------|-------------------|
+| `show bgp ipv6 unicast summary` | die in IPv6 aktiven Nachbarn: Zustand (`Established`, `Active`, `Idle`...), `(Policy)`, empfangene / gesendete Präfixe |
+| `show bgp summary` | alle Familien |
+| `show bgp neighbors X` | die Einzelheiten einer Sitzung: ausgehandelte Familien, Timer, Policies, gesendete Next Hops |
+| `show bgp ipv6 unicast` | die BGP-Tabelle: `*` gültig, `>` bester, `i` über iBGP gelernt, Next Hop, AS_PATH |
+| `show bgp ipv6 unicast P` | die Pfade von P im Detail (globaler und Link-Local-Next-Hop, Attribute, Grund der Wahl) |
+| `show bgp ipv6 unicast neighbors X advertised-routes` | was X angekündigt wird, nach der ausgehenden Policy |
+| `show bgp ipv6 unicast neighbors X routes` | was von X angenommen wird |
+| `show ipv6 route` | die Tabelle von zebra (`B` = BGP) |
+
+Im Kernel (`ip -6 route`) haben die Routen von bgpd `proto bgp`, die von ospf6d `proto ospf`;
+eine von einem direkten Nachbarn gelernte BGP-Route läuft über dessen Link-Local-Adresse.
+""",
+    "Diagnostic": "Diagnose",
+    """
+| symptôme | causes à vérifier |
+|----------|-------------------|
+| `show ipv6 ospf6` ne montre rien, ou un router-id `0.0.0.0` | `router ospf6` absent, pas de router-id sur un routeur sans IPv4, `ospf6d` non activé |
+| aucun voisin OSPFv3 sur une interface | interface hors OSPFv3 (pas de `ipv6 ospf6 area`), passive, zones différentes, intervalles *Hello* / *Dead* différents, zone terminale d'un côté seulement, authentification d'un côté seulement ou clés différentes, **router-id identique** des deux côtés (`Duplicate Router-ID` dans `/var/log/frr/frr.log`) |
+| voisin bloqué en `Init` | l'autre n'accepte pas nos *Hello* (authentification, filtre) |
+| voisin bloqué en `ExStart` / `Exchange` | **MTU différents** (`MTU mismatch` dans le journal) |
+| voisin en `Twoway` depuis moins de 40 s | élection du DR en attente (`Waiting`) : patience |
+| route OSPFv3 absente | interface d'origine hors OSPF, zone terminale (pas d'externes), résumé `range` |
+| session BGP `Idle` | voisin activé dans aucune famille, `remote-as` faux, router-id absent |
+| session BGP `Active` / `Connect` | pas de route vers le voisin, mauvaise adresse, TCP 179 filtré, `update-source` d'un seul côté |
+| session `Established` mais `(Policy)` | voisin eBGP sans route-map en entrée et en sortie (RFC 8212) |
+| préfixe non annoncé | pas de route exacte dans la RIB (*import-check*), filtre de sortie |
+| route BGP présente mais `inaccessible` | prochain saut inconnu de l'IGP (`next-hop-self` manquant) |
+| les paquets se perdent au milieu de l'AS | un routeur traversé n'a pas les routes BGP |
+""": """
+| Symptom | zu prüfende Ursachen |
+|----------|-------------------|
+| `show ipv6 ospf6` zeigt nichts oder eine Router-ID `0.0.0.0` | `router ospf6` fehlt, keine Router-ID auf einem Router ohne IPv4, `ospf6d` nicht aktiviert |
+| kein OSPFv3-Nachbar auf einem Interface | Interface außerhalb von OSPFv3 (kein `ipv6 ospf6 area`), passiv, verschiedene Areas, verschiedene *Hello*- / *Dead*-Intervalle, Stub-Area nur auf einer Seite, Authentifizierung nur auf einer Seite oder verschiedene Schlüssel, **identische Router-ID** auf beiden Seiten (`Duplicate Router-ID` in `/var/log/frr/frr.log`) |
+| Nachbar hängt in `Init` | der andere akzeptiert unsere *Hello*-Pakete nicht (Authentifizierung, Filter) |
+| Nachbar hängt in `ExStart` / `Exchange` | **verschiedene MTUs** (`MTU mismatch` im Log) |
+| Nachbar seit weniger als 40 s in `Twoway` | DR-Wahl steht noch aus (`Waiting`): Geduld |
+| OSPFv3-Route fehlt | Ursprungs-Interface außerhalb von OSPF, Stub-Area (keine externen Routen), Zusammenfassung `range` |
+| BGP-Sitzung `Idle` | Nachbar in keiner Familie aktiviert, falsches `remote-as`, Router-ID fehlt |
+| BGP-Sitzung `Active` / `Connect` | keine Route zum Nachbarn, falsche Adresse, TCP 179 gefiltert, `update-source` nur auf einer Seite |
+| Sitzung `Established`, aber `(Policy)` | eBGP-Nachbar ohne eingehende und ausgehende Route-Map (RFC 8212) |
+| Präfix nicht angekündigt | keine exakte Route in der RIB (*import-check*), ausgehender Filter |
+| BGP-Route vorhanden, aber `inaccessible` | Next Hop dem IGP unbekannt (`next-hop-self` fehlt) |
+| Pakete gehen mitten im AS verloren | einem durchquerten Router fehlen die BGP-Routen |
+""",
+    "Outils": "Werkzeuge",
+    """
+- `ping o1_h3` ou `ping 3fff:…` (la commande `ping` traite IPv4 et IPv6), `ping -I <adresse
+  source> <destination>` pour choisir la source (une adresse de bouclage par exemple) ;
+- `traceroute -n <destination>` : les routeurs traversés ;
+- `ip -6 route`, `ip -6 route get <destination>` (la route choisie : prochain saut et interface) ;
+- `ip -6 neigh` (le cache des voisins : link-local et MAC), `ip -6 addr`, `ip link` (MTU) ;
+- `tcpdump -ni eth0 ip6 proto 89` (OSPFv3), `tcpdump -ni eth0 tcp port 179` (BGP),
+  `tcpdump -ni eth0 icmp6` ;
+- les fichiers `/etc/hosts` contiennent les noms des machines et des interfaces des routeurs.
+""": """
+- `ping o1_h3` oder `ping 3fff:…` (der Befehl `ping` behandelt IPv4 und IPv6),
+  `ping -I <Quelladresse> <Ziel>`, um die Quelle zu wählen (zum Beispiel eine Loopback-Adresse);
+- `traceroute -n <Ziel>`: die durchquerten Router;
+- `ip -6 route`, `ip -6 route get <Ziel>` (die gewählte Route: Next Hop und Interface);
+- `ip -6 neigh` (der Nachbar-Cache: Link-Local- und MAC-Adressen), `ip -6 addr`, `ip link` (MTU);
+- `tcpdump -ni eth0 ip6 proto 89` (OSPFv3), `tcpdump -ni eth0 tcp port 179` (BGP),
+  `tcpdump -ni eth0 icmp6`;
+- die Dateien `/etc/hosts` enthalten die Namen der Maschinen und der Router-Interfaces.
+""",
+    "Partie 1 : solution (OSPFv3, une zone)": "Teil 1: Lösung (OSPFv3, eine Area)",
+    "Partie 2 : solution (OSPFv3, plusieurs zones)": "Teil 2: Lösung (OSPFv3, mehrere Areas)",
+    "Partie 3 : solution (eBGP)": "Teil 3: Lösung (eBGP)",
+    "Partie 4 : solution (iBGP)": "Teil 4: Lösung (iBGP)",
+    "Partie 5 : solution (politiques BGP)": "Teil 5: Lösung (BGP-Policies)",
+    "Partie 6 : solution (dépannage)": "Teil 6: Lösung (Fehlersuche)",
+    "Partie 7 : solution (BGP unnumbered, bonus)": "Teil 7: Lösung (BGP unnumbered, Bonus)",
+    "Partie 8 : solution (authentification OSPFv3, bonus)": "Teil 8: Lösung (OSPFv3-Authentifizierung, Bonus)",
+    "1 — OSPFv3, une zone": "1 — OSPFv3, eine Area",
+    "`o1_r1`, `o1_r2`, `o1_r3` (triangle), les hôtes `o1_h1` et `o1_h3`": "`o1_r1`, `o1_r2`, `o1_r3` (Dreieck), die Hosts `o1_h1` und `o1_h3`",
+    "2 — OSPFv3, plusieurs zones": "2 — OSPFv3, mehrere Areas",
+    "`o2_r0` (zone 0), `o2_abr`, `o2_r1` (zone 1), l'hôte `o2_h1`, le serveur `o2_srv` (réseau extérieur)": "`o2_r0` (Area 0), `o2_abr`, `o2_r1` (Area 1), der Host `o2_h1`, der Server `o2_srv` (externes Netz)",
+    "`eb_r1` (AS 65010), le fournisseur `eb_isp`, l'hôte `eb_h`, le serveur `eb_srv`": "`eb_r1` (AS 65010), der Provider `eb_isp`, der Host `eb_h`, der Server `eb_srv`",
+    "`ib_r1`, `ib_r2`, `ib_r3` (AS 65020), le fournisseur `ib_isp`, `ib_h`, `ib_srv`": "`ib_r1`, `ib_r2`, `ib_r3` (AS 65020), der Provider `ib_isp`, `ib_h`, `ib_srv`",
+    "5 — politiques": "5 — Policies",
+    "`po_r1` (AS 65030), les fournisseurs `po_ispa` et `po_ispb`, l'Internet `po_inet`, `po_h`, `po_srv`": "`po_r1` (AS 65030), die Provider `po_ispa` und `po_ispb`, das Internet `po_inet`, `po_h`, `po_srv`",
+    "6 — dépannage": "6 — Fehlersuche",
+    "`fix_r1`, `fix_r2` (AS 65040), le fournisseur `fix_isp`, `fix_h`, `fix_srv`": "`fix_r1`, `fix_r2` (AS 65040), der Provider `fix_isp`, `fix_h`, `fix_srv`",
+    "8 — authentification OSPFv3 (bonus)": "8 — OSPFv3-Authentifizierung (Bonus)",
+    "aucune adresse globale": "keine globale Adresse",
+    "Organisation du TP": "Aufbau des Labors",
+    """
+Lisez l'onglet **Informations** : il présente le routage IPv6 avec OSPFv3 et BGP, et leur
+configuration avec FRR.
+
+**Le réseau.** Il est **uniquement IPv6** (aucune adresse IPv4) et fait de **huit sites
+indépendants**, un par partie. Chaque site a sa couleur sur le schéma :
+
+| partie | site | machines |
+|--------|------|----------|
+{site_rows}
+
+- Les routeurs font tourner **FRRouting** (FRR) : configurez-les avec `vtysh`. Les démons
+  utiles (`ospf6d`, `bgpd`) sont déjà activés.
+- Toutes les adresses sont en place, ainsi que la route par défaut des hôtes.
+- Les routeurs des fournisseurs et les voisins déjà configurés (`eb_isp`, `ib_isp`, `po_ispa`,
+  `po_ispb`, `po_inet`, `fix_isp`, `un_r2`, `au_r2`) n'ont pas de terminal.
+- Les fichiers `/etc/hosts` contiennent les noms : `o1_r2-eth1` désigne l'adresse de
+  l'interface `eth1` d'`o1_r2`, `ib_r1-lo` l'adresse de bouclage d'`ib_r1`, `o1_h3` l'hôte.
+
+**Plan d'adressage.** Les préfixes de votre instance sont pris dans `{instance}` (un /32 du bloc
+de documentation `3fff::/20`) ; le troisième groupe d'un préfixe indique son AS ou son site.
+Une interface de routeur a l'identifiant indiqué entre parenthèses dans son réseau.
+
+| réseau | préfixe | interfaces |
+|--------|---------|------------|
+{addressing}
+
+Préfixes (/48) des AS et des sites : `o1` `{as_o1}`, `o2` `{as_o2}`, `eb` (AS 65010) `{as_eb}`,
+`eb_isp` `{as_eb_isp}`, `ib` (AS 65020) `{as_ib}`, `ib_isp` `{as_ib_isp}`, `po` (AS 65030)
+`{as_po}`, ISP A `{as_po_ispa}`, ISP B `{as_po_ispb}`, l'Internet `{as_po_inet}`, `fix`
+(AS 65040) `{as_fix}`, `fix_isp` `{as_fix_isp}`.
+
+**Router-id et numéros d'AS** (à utiliser tels quels) :
+
+| routeur | router-id | AS |
+|---------|-----------|----|
+{id_rows}
+
+**Valeurs propres à votre instance** : coût du lien `o1_l13` (partie 1) : **{o1_cost}** ;
+authentification d'`au_r2` (partie 8) : identifiant de clé **{au_key_id}**, clé **`{au_key}`**.
+
+**Consignes.**
+
+- Les parties sont **indépendantes** : faites-les dans l'ordre que vous voulez. Une partie
+  terminée rapporte tous ses points, quel que soit l'état des autres.
+- Enregistrez la configuration des routeurs (`write` dans `vtysh`).
+- OSPFv3 n'est pas instantané : sur un réseau Ethernet, un voisinage met **environ 45 s** à
+  devenir `Full` (élection du DR) ; une session BGP s'établit en quelques secondes, mais FRR
+  n'échange rien avec un voisin eBGP sans politique (RFC 8212).
+
+**Évaluation.** Chaque évaluation lit vos réponses, l'état d'OSPFv3 et de BGP sur les routeurs
+(voisins, routes, tables BGP, ce qui est annoncé) et la table de routage du noyau, et fait des
+`ping` entre les hôtes de chaque site. Elle dure une dizaine de secondes.
+""": """
+Lesen Sie den Reiter **Informationen**: Er stellt das IPv6-Routing mit OSPFv3 und BGP sowie
+deren Konfiguration mit FRR vor.
+
+**Das Netz.** Es ist **reines IPv6** (keine IPv4-Adresse) und besteht aus **acht unabhängigen
+Standorten**, einem pro Teil. Jeder Standort hat im Schema seine eigene Farbe:
+
+| Teil | Standort | Maschinen |
+|--------|------|----------|
+{site_rows}
+
+- Auf den Routern läuft **FRRouting** (FRR): Konfigurieren Sie sie mit `vtysh`. Die benötigten
+  Daemons (`ospf6d`, `bgpd`) sind bereits aktiviert.
+- Alle Adressen sind eingerichtet, ebenso die Default-Route der Hosts.
+- Die Router der Provider und die bereits konfigurierten Nachbarn (`eb_isp`, `ib_isp`, `po_ispa`,
+  `po_ispb`, `po_inet`, `fix_isp`, `un_r2`, `au_r2`) haben kein Terminal.
+- Die Dateien `/etc/hosts` enthalten die Namen: `o1_r2-eth1` bezeichnet die Adresse des Interfaces
+  `eth1` von `o1_r2`, `ib_r1-lo` die Loopback-Adresse von `ib_r1`, `o1_h3` den Host.
+
+**Adressplan.** Die Präfixe Ihrer Instanz stammen aus `{instance}` (ein /32 des
+Dokumentationsblocks `3fff::/20`); die dritte Gruppe eines Präfixes gibt sein AS oder seinen
+Standort an. Ein Router-Interface hat in seinem Netz die in Klammern angegebene Kennung.
+
+| Netz | Präfix | Interfaces |
+|--------|---------|------------|
+{addressing}
+
+Präfixe (/48) der AS und der Standorte: `o1` `{as_o1}`, `o2` `{as_o2}`, `eb` (AS 65010) `{as_eb}`,
+`eb_isp` `{as_eb_isp}`, `ib` (AS 65020) `{as_ib}`, `ib_isp` `{as_ib_isp}`, `po` (AS 65030)
+`{as_po}`, ISP A `{as_po_ispa}`, ISP B `{as_po_ispb}`, das Internet `{as_po_inet}`, `fix`
+(AS 65040) `{as_fix}`, `fix_isp` `{as_fix_isp}`.
+
+**Router-IDs und AS-Nummern** (unverändert zu verwenden):
+
+| Router | Router-ID | AS |
+|---------|-----------|----|
+{id_rows}
+
+**Werte Ihrer Instanz**: Kosten des Links `o1_l13` (Teil 1): **{o1_cost}**; Authentifizierung
+von `au_r2` (Teil 8): Schlüsselkennung **{au_key_id}**, Schlüssel **`{au_key}`**.
+
+**Hinweise.**
+
+- Die Teile sind **unabhängig**: Bearbeiten Sie sie in beliebiger Reihenfolge. Ein
+  abgeschlossener Teil bringt alle seine Punkte, unabhängig vom Zustand der anderen.
+- Speichern Sie die Konfiguration der Router (`write` in `vtysh`).
+- OSPFv3 wirkt nicht sofort: In einem Ethernet-Netz braucht eine Nachbarschaft **etwa 45 s**, bis
+  sie `Full` ist (DR-Wahl); eine BGP-Sitzung kommt in wenigen Sekunden zustande, aber FRR tauscht
+  mit einem eBGP-Nachbarn ohne Policy nichts aus (RFC 8212).
+
+**Bewertung.** Jede Bewertung liest Ihre Antworten, den Zustand von OSPFv3 und BGP auf den
+Routern (Nachbarn, Routen, BGP-Tabellen, was angekündigt wird) und die Routingtabelle des Kernels
+und führt `ping` zwischen den Hosts jedes Standorts aus. Sie dauert etwa zehn Sekunden.
+""",
+    """
+**Pour l'enseignant.** Chaque question se termine par sa solution pour les valeurs de cette
+instance. Les états `solve_ospf`, `solve_areas`, `solve_ebgp`, `solve_ibgp`, `solve_policy`,
+`solve_fix`, `solve_unnumbered` et `solve_auth` (onglet *Appliquer une configuration*)
+appliquent la solution d'une seule partie et remplissent ses formulaires. L'état `final` les
+applique toutes, attend {wait} s (élection des DR d'OSPFv3) puis remplit tous les formulaires :
+une évaluation lancée dès son retour donne tous les points, bonus compris.
+
+Les pannes du site `fix` : MTU d'`eth0` d'`fix_r2` à {mtu} (voisinage bloqué en `ExStart`),
+router-id d'`fix_r2` égal à celui d'`fix_r1` (`6.0.0.1` : aucun voisin, `Duplicate Router-ID`),
+voisin `fix_isp` non activé en IPv6 unicast sur `fix_r1` (`Idle`), `network {fix48}` sans route
+dans la RIB (*import-check*). ISP B envoie à `po_r1` trois préfixes à filtrer : `{ula}`, `{doc}`
+et `{long}`.
+""": """
+**Für die Lehrkraft.** Jede Frage endet mit ihrer Lösung für die Werte dieser Instanz. Die
+Zustände `solve_ospf`, `solve_areas`, `solve_ebgp`, `solve_ibgp`, `solve_policy`, `solve_fix`,
+`solve_unnumbered` und `solve_auth` (Reiter *Konfiguration anwenden*) wenden die Lösung eines
+einzigen Teils an und füllen dessen Formulare aus. Der Zustand `final` wendet sie alle an, wartet
+{wait} s (Wahl der DRs von OSPFv3) und füllt dann alle Formulare aus: Eine Bewertung, die gleich
+nach seiner Rückkehr gestartet wird, ergibt alle Punkte, Bonus inbegriffen.
+
+Die Fehler des Standorts `fix`: MTU von `eth0` von `fix_r2` auf {mtu} (Nachbarschaft hängt in
+`ExStart`), Router-ID von `fix_r2` gleich der von `fix_r1` (`6.0.0.1`: kein Nachbar,
+`Duplicate Router-ID`), Nachbar `fix_isp` auf `fix_r1` nicht in IPv6 unicast aktiviert (`Idle`),
+`network {fix48}` ohne Route in der RIB (*import-check*). ISP B sendet `po_r1` drei zu filternde
+Präfixe: `{ula}`, `{doc}` und `{long}`.
+""",
+    "Partie 1 — OSPFv3 dans une zone (site o1)": "Teil 1 — OSPFv3 in einer Area (Standort o1)",
+    "OSPFv3 dans une zone": "OSPFv3 in einer Area",
+    """
+Les trois routeurs `o1_r1`, `o1_r2` et `o1_r3` forment un triangle (liens `o1_l12`, `o1_l13`,
+`o1_l23`) ; l'hôte `o1_h1` est sur le réseau `o1_lan1` d'`o1_r1`, l'hôte `o1_h3` sur le réseau
+`o1_lan3` d'`o1_r3`. Aucun routeur ne fait encore d'OSPF (sections @@ref:ospfv3@@ et
+@@ref:frr-ospf6@@).
+
+1. Sur chaque routeur, configurez OSPFv3 dans la zone 0 sur toutes ses interfaces, avec le
+   router-id donné dans l'organisation du TP. Suivez la formation des voisinages
+   (`show ipv6 ospf6 neighbor`, `show ipv6 ospf6 interface`) jusqu'à l'état `Full`.
+2. Regardez les routes (`show ipv6 ospf6 route`, `ip -6 route`) : quelles sont les adresses des
+   prochains sauts ? Vérifiez que `o1_h1` joint `o1_h3`.
+3. Les réseaux `o1_lan1` et `o1_lan3` n'ont aucun autre routeur : rendez ces deux interfaces
+   **passives**.
+4. Donnez au lien `o1_l13` le coût **{cost}**, à ses deux extrémités. Par où passe maintenant le
+   trafic d'`o1_h1` vers `o1_h3`, et le retour (`traceroute`) ?
+5. Observez la base de données (`show ipv6 ospf6 database`) et les paquets OSPFv3
+   (`tcpdump -ni eth1 ip6 proto 89` sur `o1_r1`).
+""": """
+Die drei Router `o1_r1`, `o1_r2` und `o1_r3` bilden ein Dreieck (Links `o1_l12`, `o1_l13`,
+`o1_l23`); der Host `o1_h1` liegt im Netz `o1_lan1` von `o1_r1`, der Host `o1_h3` im Netz
+`o1_lan3` von `o1_r3`. Noch kein Router macht OSPF (Abschnitte @@ref:ospfv3@@ und
+@@ref:frr-ospf6@@).
+
+1. Konfigurieren Sie auf jedem Router OSPFv3 in der Area 0 auf allen seinen Interfaces, mit der
+   unter „Aufbau des Labors“ angegebenen Router-ID. Verfolgen Sie die Bildung der Nachbarschaften
+   (`show ipv6 ospf6 neighbor`, `show ipv6 ospf6 interface`) bis zum Zustand `Full`.
+2. Sehen Sie sich die Routen an (`show ipv6 ospf6 route`, `ip -6 route`): Welche Adressen haben
+   die Next Hops? Prüfen Sie, dass `o1_h1` den Host `o1_h3` erreicht.
+3. Die Netze `o1_lan1` und `o1_lan3` haben keinen anderen Router: Machen Sie diese beiden
+   Interfaces **passiv**.
+4. Geben Sie dem Link `o1_l13` an seinen beiden Enden die Kosten **{cost}**. Welchen Weg nimmt nun
+   der Verkehr von `o1_h1` zu `o1_h3`, und welchen der Rückweg (`traceroute`)?
+5. Beobachten Sie die Datenbank (`show ipv6 ospf6 database`) und die OSPFv3-Pakete
+   (`tcpdump -ni eth1 ip6 proto 89` auf `o1_r1`).
+""",
+    """
+**Solution.**
+
+{solution}
+
+Les prochains sauts sont les adresses link-local des voisins. Avec le coût {cost} sur `o1_l13`,
+`o1_r1` joint `o1_lan3` par `o1_r2` (10 + 10 < {cost}) et `o1_r3` joint `o1_lan1` par `o1_r2`.
+
+Évaluation : `o1_router_id_o1_r1`, `o1_router_id_o1_r2`, `o1_router_id_o1_r3` (1 chacun),
+`o1_adjacencies` (3 : un point par voisinage `Full`), `o1_passive` (2 : un point par réseau
+d'hôtes, dans OSPFv3 et passif), `o1_routes` (2 : routes OSPF des deux réseaux d'hôtes via une
+link-local), `o1_cost` (2 : le coût aux deux bouts, puis le chemin par `o1_r2` dans les deux
+sens), `o1_ping` (2).
+""": """
+**Lösung.**
+
+{solution}
+
+Die Next Hops sind die Link-Local-Adressen der Nachbarn. Mit den Kosten {cost} auf `o1_l13`
+erreicht `o1_r1` das Netz `o1_lan3` über `o1_r2` (10 + 10 < {cost}), und `o1_r3` erreicht
+`o1_lan1` über `o1_r2`.
+
+Bewertung: `o1_router_id_o1_r1`, `o1_router_id_o1_r2`, `o1_router_id_o1_r3` (je 1),
+`o1_adjacencies` (3: ein Punkt pro `Full`-Nachbarschaft), `o1_passive` (2: ein Punkt pro
+Host-Netz, in OSPFv3 und passiv), `o1_routes` (2: OSPF-Routen der beiden Host-Netze über eine
+Link-Local-Adresse), `o1_cost` (2: die Kosten an beiden Enden, dann der Pfad über `o1_r2` in
+beiden Richtungen), `o1_ping` (2).
+""",
+    "Observations sur le site o1": "Beobachtungen zum Standort o1",
+    """
+- adresse du prochain saut d'`o1_r1` vers `o1_lan3`, une fois le coût en place :
+  @@{nexthop:[0-9a-zA-Z:%./]+}@@
+- adresse de destination des *Hello* d'OSPFv3 : @@{hello_group:[0-9a-fA-F:]+}@@
+- type de LSA qui porte le préfixe d'`o1_lan3` dans la zone :
+  @@{lsa:>Router-LSA>>>router|Network-LSA>>>network|Link-LSA>>>link|Intra-Area-Prefix-LSA>>>intra-area-prefix|Inter-Area-Prefix-LSA>>>inter-area-prefix|AS-External-LSA>>>as-external}@@
+""": """
+- Adresse des Next Hops von `o1_r1` in Richtung `o1_lan3`, sobald die Kosten gesetzt sind:
+  @@{nexthop:[0-9a-zA-Z:%./]+}@@
+- Zieladresse der *Hello*-Pakete von OSPFv3: @@{hello_group:[0-9a-fA-F:]+}@@
+- LSA-Typ, der das Präfix von `o1_lan3` innerhalb der Area trägt:
+  @@{lsa:>Router-LSA>>>router|Network-LSA>>>network|Link-LSA>>>link|Intra-Area-Prefix-LSA>>>intra-area-prefix|Inter-Area-Prefix-LSA>>>inter-area-prefix|AS-External-LSA>>>as-external}@@
+""",
+    """
+**Solution.** Le prochain saut est la link-local d'`o1_r2` sur `o1_l12` : **`{nexthop}`**. Les
+*Hello* vont à **`ff02::5`** (*AllSPFRouters*). Le préfixe d'un réseau d'hôtes est porté par
+l'**Intra-Area-Prefix-LSA** d'`o1_r3` (les Router-LSA d'OSPFv3 ne contiennent plus d'adresse).
+
+Évaluation : `o1_q_nexthop`, `o1_q_hello_group` (1 chacun) ; pour l'enseignant seulement :
+`o1_q_lsa` (1).
+""": """
+**Lösung.** Der Next Hop ist die Link-Local-Adresse von `o1_r2` auf `o1_l12`: **`{nexthop}`**.
+Die *Hello*-Pakete gehen an **`ff02::5`** (*AllSPFRouters*). Das Präfix eines Host-Netzes wird von
+der **Intra-Area-Prefix-LSA** von `o1_r3` getragen (die Router-LSAs von OSPFv3 enthalten keine
+Adresse mehr).
+
+Bewertung: `o1_q_nexthop`, `o1_q_hello_group` (je 1); nur für die Lehrkraft: `o1_q_lsa` (1).
+""",
+    "router-id OSPFv3 donné": "vorgegebene OSPFv3-Router-ID",
+    "voisinages OSPFv3 Full sur les trois liens": "OSPFv3-Nachbarschaften Full auf den drei Links",
+    "réseaux d'hôtes annoncés, interfaces passives": "Host-Netze angekündigt, passive Interfaces",
+    "routes OSPFv3 des réseaux d'hôtes, via une link-local": "OSPFv3-Routen der Host-Netze, über eine Link-Local-Adresse",
+    "coût du lien o1_l13, chemin par o1_r2": "Kosten des Links o1_l13, Pfad über o1_r2",
+    "o1_h1 joint o1_h3": "o1_h1 erreicht o1_h3",
+    "prochain saut link-local": "Link-Local-Next-Hop",
+    "groupe des Hello d'OSPFv3": "Gruppe der OSPFv3-Hello-Pakete",
+    "LSA des préfixes": "LSA der Präfixe",
+    "Partie 2 — OSPFv3 dans plusieurs zones (site o2)": "Teil 2 — OSPFv3 in mehreren Areas (Standort o2)",
+    "Zones, résumé, zone terminale, routes externes": "Areas, Zusammenfassung, Stub-Area, externe Routen",
+    """
+Le site `o2` a deux zones : la **zone 0** entre `o2_r0` et `o2_abr` (lien `o2_l0`), la **zone 1**
+entre `o2_abr` et `o2_r1` (lien `o2_l1`) avec les réseaux `o2_lan1a` (l'hôte `o2_h1`) et
+`o2_lan1b` d'`o2_r1`. Le réseau `o2_ext` d'`o2_r0` (le serveur `o2_srv`) représente un réseau
+extérieur : il ne doit **pas** être dans OSPF (sections @@ref:ospfv3-areas@@ et
+@@ref:ospfv3-external@@).
+
+1. Configurez OSPFv3 avec les router-id donnés : `o2_r0` dans la zone 0 sur `o2_l0` seulement,
+   `o2_abr` dans les zones 0 et 1, `o2_r1` dans la zone 1 sur ses trois interfaces (ses réseaux
+   d'hôtes passifs). Regardez la table d'`o2_r0`.
+2. Faites annoncer `o2_ext` par `o2_r0` comme **route externe**, sans mettre son interface dans
+   OSPF.
+3. **Résumez** la zone 1 : `o2_r0` ne doit plus voir qu'un seul préfixe, le plus long possible,
+   pour les trois réseaux de la zone 1.
+4. Faites de la zone 1 une **zone terminale** (*stub*). Comparez la table d'`o2_r1` avant et
+   après. `o2_h1` doit toujours joindre `o2_srv`.
+""": """
+Der Standort `o2` hat zwei Areas: die **Area 0** zwischen `o2_r0` und `o2_abr` (Link `o2_l0`),
+die **Area 1** zwischen `o2_abr` und `o2_r1` (Link `o2_l1`) mit den Netzen `o2_lan1a` (der Host
+`o2_h1`) und `o2_lan1b` von `o2_r1`. Das Netz `o2_ext` von `o2_r0` (der Server `o2_srv`) stellt
+ein externes Netz dar: Es darf **nicht** in OSPF sein (Abschnitte @@ref:ospfv3-areas@@ und
+@@ref:ospfv3-external@@).
+
+1. Konfigurieren Sie OSPFv3 mit den vorgegebenen Router-IDs: `o2_r0` in der Area 0 nur auf
+   `o2_l0`, `o2_abr` in den Areas 0 und 1, `o2_r1` in der Area 1 auf seinen drei Interfaces (seine
+   Host-Netze passiv). Sehen Sie sich die Tabelle von `o2_r0` an.
+2. Lassen Sie `o2_r0` das Netz `o2_ext` als **externe Route** ankündigen, ohne sein Interface in
+   OSPF aufzunehmen.
+3. **Fassen Sie** die Area 1 **zusammen**: `o2_r0` darf für die drei Netze der Area 1 nur noch ein
+   einziges Präfix sehen, das längstmögliche.
+4. Machen Sie die Area 1 zu einer **Stub-Area** (*stub*). Vergleichen Sie die Tabelle von `o2_r1`
+   vorher und nachher. `o2_h1` muss `o2_srv` weiterhin erreichen.
+""",
+    """
+**Solution.**
+
+{solution}
+
+Les trois réseaux de la zone 1 tiennent dans **`{area1}`**. `o2_r0` voit ce /60 (`IE`), `o2_abr`
+voit `o2_ext` en `E2` ; dans la zone terminale, `o2_r1` n'a plus de route externe mais une route
+par défaut (`::/0`, `IE`) injectée par `o2_abr`.
+
+Évaluation : `o2_adjacencies` (2), `o2_abr` (2 : zones 0 et 1 sur les bonnes interfaces),
+`o2_range` (3 : le /60 et aucun des trois /64 dans la table d'`o2_r0`), `o2_external` (2 :
+`o2_ext` externe sur `o2_abr`), `o2_stub` (3 : zone terminale des deux côtés, route par défaut,
+plus de route externe sur `o2_r1`), `o2_ping` (2).
+""": """
+**Lösung.**
+
+{solution}
+
+Die drei Netze der Area 1 passen in **`{area1}`**. `o2_r0` sieht dieses /60 (`IE`), `o2_abr` sieht
+`o2_ext` als `E2`; in der Stub-Area hat `o2_r1` keine externe Route mehr, sondern eine von
+`o2_abr` eingespeiste Default-Route (`::/0`, `IE`).
+
+Bewertung: `o2_adjacencies` (2), `o2_abr` (2: Areas 0 und 1 auf den richtigen Interfaces),
+`o2_range` (3: das /60 und keines der drei /64 in der Tabelle von `o2_r0`), `o2_external` (2:
+`o2_ext` extern auf `o2_abr`), `o2_stub` (3: Stub-Area auf beiden Seiten, Default-Route, keine
+externe Route mehr auf `o2_r1`), `o2_ping` (2).
+""",
+    "Observations sur le site o2": "Beobachtungen zum Standort o2",
+    """
+- préfixe qui résume la zone 1 : @@{range:[0-9a-fA-F:/]+}@@
+- LSA qui porte ce résumé dans la zone 0 :
+  @@{summary_lsa:>Router-LSA>>>router|Intra-Area-Prefix-LSA>>>intra-area-prefix|Inter-Area-Prefix-LSA>>>inter-area-prefix|Inter-Area-Router-LSA>>>inter-area-router|AS-External-LSA>>>as-external}@@
+- ce qu'une zone terminale reçoit à la place des routes externes :
+  @@{stub_gets:>une route par défaut>>>default|rien>>>nothing|les routes externes résumées>>>summarized|les routes de la zone 0 seulement>>>backbone}@@
+""": """
+- Präfix, das die Area 1 zusammenfasst: @@{range:[0-9a-fA-F:/]+}@@
+- LSA, die diese Zusammenfassung in der Area 0 trägt:
+  @@{summary_lsa:>Router-LSA>>>router|Intra-Area-Prefix-LSA>>>intra-area-prefix|Inter-Area-Prefix-LSA>>>inter-area-prefix|Inter-Area-Router-LSA>>>inter-area-router|AS-External-LSA>>>as-external}@@
+- was eine Stub-Area anstelle der externen Routen erhält:
+  @@{stub_gets:>eine Default-Route>>>default|nichts>>>nothing|die externen Routen, zusammengefasst>>>summarized|nur die Routen der Area 0>>>backbone}@@
+""",
+    """
+**Solution.** **`{area1}`** ; une **Inter-Area-Prefix-LSA** émise par `o2_abr` ; une **route par
+défaut** (`::/0`).
+
+Évaluation : `o2_q_range` (1) ; pour l'enseignant seulement : `o2_q_summary_lsa`, `o2_q_stub`
+(1 chacun).
+""": """
+**Lösung.** **`{area1}`**; eine von `o2_abr` erzeugte **Inter-Area-Prefix-LSA**; eine
+**Default-Route** (`::/0`).
+
+Bewertung: `o2_q_range` (1); nur für die Lehrkraft: `o2_q_summary_lsa`, `o2_q_stub` (je 1).
+""",
+    "voisinages OSPFv3 Full dans les deux zones": "OSPFv3-Nachbarschaften Full in beiden Areas",
+    "o2_abr est un ABR entre les zones 0 et 1": "o2_abr ist ein ABR zwischen den Areas 0 und 1",
+    "la zone 1 résumée par un /60": "Area 1 durch ein /60 zusammengefasst",
+    "o2_ext annoncé comme route externe": "o2_ext als externe Route angekündigt",
+    "zone 1 terminale : une route par défaut, aucune route externe": "Area 1 als Stub-Area: eine Default-Route, keine externe Route",
+    "o2_h1 joint o2_srv": "o2_h1 erreicht o2_srv",
+    "préfixe du résumé": "Präfix der Zusammenfassung",
+    "question de cours sur les zones": "Theoriefrage zu den Areas",
+    "Partie 3 — eBGP en IPv6 (site eb)": "Teil 3 — eBGP über IPv6 (Standort eb)",
+    "eBGP multiprotocole avec un fournisseur": "Multiprotokoll-eBGP mit einem Provider",
+    """
+Votre AS {as_eb} (`eb_r1`, le réseau `eb_lan` et l'hôte `eb_h`) a reçu le préfixe `{eb48}`. Son
+fournisseur `eb_isp` (AS {as_isp}, déjà configuré) vous attend sur le lien `eb_link` : `eb_r1` y
+a l'adresse `{r1_link}`, `eb_isp` l'adresse `{isp_link}`. Derrière lui se trouve le serveur
+`eb_srv` (`{srv}`). Sections @@ref:mpbgp@@ et @@ref:ebgp@@.
+
+1. Configurez BGP sur `eb_r1` : AS {as_eb}, router-id `{rid}`, le voisin `eb_isp` activé dans la
+   **seule** famille IPv6 unicast, une politique « tout accepter » en entrée et en sortie.
+2. Annoncez le préfixe `{eb48}` de votre AS (et lui seul).
+3. Vérifiez : `show bgp ipv6 unicast summary`, `show bgp ipv6 unicast`, `ip -6 route`, puis
+   `ping eb_srv` depuis `eb_h`.
+4. Regardez le détail de la route reçue d'`eb_isp` (`show bgp ipv6 unicast <préfixe>`) : quels
+   sont ses prochains sauts ? Lequel est installé dans le noyau ?
+""": """
+Ihr AS {as_eb} (`eb_r1`, das Netz `eb_lan` und der Host `eb_h`) hat das Präfix `{eb48}` erhalten.
+Sein Provider `eb_isp` (AS {as_isp}, bereits konfiguriert) erwartet Sie auf dem Link `eb_link`:
+`eb_r1` hat dort die Adresse `{r1_link}`, `eb_isp` die Adresse `{isp_link}`. Hinter ihm befindet
+sich der Server `eb_srv` (`{srv}`). Abschnitte @@ref:mpbgp@@ und @@ref:ebgp@@.
+
+1. Konfigurieren Sie BGP auf `eb_r1`: AS {as_eb}, Router-ID `{rid}`, der Nachbar `eb_isp`
+   **nur** in der Familie IPv6 unicast aktiviert, eine Policy „alles annehmen“ für die eingehende
+   und die ausgehende Richtung.
+2. Kündigen Sie das Präfix `{eb48}` Ihres AS an (und nur dieses).
+3. Prüfen Sie: `show bgp ipv6 unicast summary`, `show bgp ipv6 unicast`, `ip -6 route`, dann
+   `ping eb_srv` von `eb_h` aus.
+4. Sehen Sie sich die Einzelheiten der von `eb_isp` empfangenen Route an
+   (`show bgp ipv6 unicast <Präfix>`): Welche Next Hops hat sie? Welcher davon wird im Kernel
+   installiert?
+""",
+    """
+**Solution.**
+
+{solution}
+
+Sans la route vers le trou noir, le `network` reste `inaccessible, import-check enabled` et
+n'est pas annoncé ; sans route-map, la session est `(Policy)`. La route d'`eb_isp` porte deux
+prochains sauts : `{isp_link}` (global) et `{isp_ll}` (link-local), et c'est la link-local qui
+est installée dans le noyau.
+
+Évaluation : `eb_router_id` (1), `eb_session` (3 : session établie en IPv6 unicast, vue par
+`eb_isp`), `eb_policy` (1 : des préfixes reçus, pas de `(Policy)`), `eb_announce` (3 : `eb_isp`
+a `{eb48}` avec l'AS_PATH `{as_eb}`), `eb_kernel` (2 : route BGP dans le noyau via une
+link-local), `eb_ping` (3).
+""": """
+**Lösung.**
+
+{solution}
+
+Ohne die Route ins Leere (Blackhole) bleibt das `network` `inaccessible, import-check enabled`
+und wird nicht angekündigt; ohne Route-Map ist die Sitzung `(Policy)`. Die Route von `eb_isp`
+trägt zwei Next Hops: `{isp_link}` (global) und `{isp_ll}` (Link-Local), und im Kernel wird die
+Link-Local-Adresse installiert.
+
+Bewertung: `eb_router_id` (1), `eb_session` (3: Sitzung in IPv6 unicast aufgebaut, von `eb_isp`
+gesehen), `eb_policy` (1: Präfixe empfangen, kein `(Policy)`), `eb_announce` (3: `eb_isp` hat
+`{eb48}` mit dem AS_PATH `{as_eb}`), `eb_kernel` (2: BGP-Route im Kernel über eine
+Link-Local-Adresse), `eb_ping` (3).
+""",
+    "Observations sur le site eb": "Beobachtungen zum Standort eb",
+    """
+- AFI / SAFI de la famille IPv6 unicast (sous la forme `AFI/SAFI`) : @@{afi_safi:[0-9 /]+}@@
+- attribut BGP qui transporte les préfixes IPv6 :
+  @@{attribute:>NEXT_HOP>>>next_hop|MP_REACH_NLRI>>>mp_reach_nlri|AS_PATH>>>as_path|COMMUNITIES>>>communities|ORIGINATOR_ID>>>originator_id}@@
+- prochain saut **global** de la route d'`eb_isp` reçue par `eb_r1` : @@{nh_global:[0-9a-zA-Z:%./]+}@@
+- prochain saut **link-local** de cette route : @@{nh_ll:[0-9a-zA-Z:%./]+}@@
+""": """
+- AFI / SAFI der Familie IPv6 unicast (in der Form `AFI/SAFI`): @@{afi_safi:[0-9 /]+}@@
+- BGP-Attribut, das die IPv6-Präfixe transportiert:
+  @@{attribute:>NEXT_HOP>>>next_hop|MP_REACH_NLRI>>>mp_reach_nlri|AS_PATH>>>as_path|COMMUNITIES>>>communities|ORIGINATOR_ID>>>originator_id}@@
+- **globaler** Next Hop der von `eb_r1` empfangenen Route von `eb_isp`: @@{nh_global:[0-9a-zA-Z:%./]+}@@
+- **Link-Local**-Next-Hop dieser Route: @@{nh_ll:[0-9a-zA-Z:%./]+}@@
+""",
+    """
+**Solution.** **2/1** ; **MP_REACH_NLRI** (attribut 14) ; **`{nh_global}`** et **`{nh_ll}`**.
+
+Évaluation : `eb_q_afi_safi`, `eb_q_nh_global`, `eb_q_nh_ll` (1 chacun) ; pour l'enseignant
+seulement : `eb_q_attribute` (1).
+""": """
+**Lösung.** **2/1**; **MP_REACH_NLRI** (Attribut 14); **`{nh_global}`** und **`{nh_ll}`**.
+
+Bewertung: `eb_q_afi_safi`, `eb_q_nh_global`, `eb_q_nh_ll` (je 1); nur für die Lehrkraft:
+`eb_q_attribute` (1).
+""",
+    "router-id BGP donné": "vorgegebene BGP-Router-ID",
+    "session eBGP établie en IPv6 unicast": "eBGP-Sitzung in IPv6 unicast aufgebaut",
+    "politique en place : des préfixes reçus": "Policy gesetzt: Präfixe empfangen",
+    "le /48 de l'AS annoncé au fournisseur": "das /48 des AS dem Provider angekündigt",
+    "route BGP dans le noyau, via une link-local": "BGP-Route im Kernel, über eine Link-Local-Adresse",
+    "eb_h joint eb_srv": "eb_h erreicht eb_srv",
+    "AFI / SAFI d'IPv6 unicast": "AFI / SAFI von IPv6 unicast",
+    "attribut MP_REACH_NLRI": "Attribut MP_REACH_NLRI",
+    "prochain saut global": "globaler Next Hop",
+    "Partie 4 — iBGP entre adresses de bouclage (site ib)": "Teil 4 — iBGP zwischen Loopback-Adressen (Standort ib)",
+    "iBGP : maillage complet et next-hop-self": "iBGP: Full Mesh und next-hop-self",
+    """
+L'AS {as_ib} a trois routeurs en ligne : `ib_r1` (bordure, relié au fournisseur `ib_isp`, AS
+{as_isp}), `ib_r2` et `ib_r3` (le réseau `ib_lan` et l'hôte `ib_h`). OSPFv3 tourne déjà entre
+eux et annonce leurs adresses de bouclage (`ib_r1-lo` `{lo1}`, `ib_r2-lo` `{lo2}`, `ib_r3-lo`
+`{lo3}`) ; la session eBGP d'`ib_r1` avec `ib_isp` est en place et annonce `{ib48}`. Pourtant
+`ib_h` ne joint pas `ib_srv` (`{srv}`). Section @@ref:ibgp@@.
+
+1. Regardez les tables BGP et les tables de routage des trois routeurs : lequel connaît la
+   route vers `ib_srv` ?
+2. Montez le **maillage complet** iBGP entre les trois routeurs, **entre leurs adresses de
+   bouclage**, en IPv6 unicast seulement (router-id donnés). Regardez sur `ib_r3` la route
+   reçue : son prochain saut, est-elle utilisable ?
+3. Corrigez avec `next-hop-self` sur `ib_r1`, puis vérifiez `ping ib_srv` depuis `ib_h`.
+""": """
+Das AS {as_ib} hat drei hintereinander geschaltete Router: `ib_r1` (Border-Router, mit dem Provider
+`ib_isp` verbunden, AS {as_isp}), `ib_r2` und `ib_r3` (das Netz `ib_lan` und der Host `ib_h`).
+OSPFv3 läuft bereits zwischen ihnen und kündigt ihre Loopback-Adressen an (`ib_r1-lo` `{lo1}`,
+`ib_r2-lo` `{lo2}`, `ib_r3-lo` `{lo3}`); die eBGP-Sitzung von `ib_r1` mit `ib_isp` steht und
+kündigt `{ib48}` an. Trotzdem erreicht `ib_h` den Server `ib_srv` (`{srv}`) nicht. Abschnitt
+@@ref:ibgp@@.
+
+1. Sehen Sie sich die BGP-Tabellen und die Routingtabellen der drei Router an: Welcher kennt die
+   Route zu `ib_srv`?
+2. Bauen Sie das iBGP-**Full-Mesh** zwischen den drei Routern auf, **zwischen ihren
+   Loopback-Adressen**, nur in IPv6 unicast (vorgegebene Router-IDs). Sehen Sie sich auf `ib_r3`
+   die empfangene Route an: Welchen Next Hop hat sie, ist sie verwendbar?
+3. Korrigieren Sie das mit `next-hop-self` auf `ib_r1` und prüfen Sie dann `ping ib_srv` von
+   `ib_h` aus.
+""",
+    """
+**Solution.**
+
+{solution}
+
+Sans `next-hop-self`, `ib_r3` reçoit la route de `{isp48}` avec le prochain saut `{nh_before}`
+(l'adresse d'`ib_isp` sur `ib_link`, lien qu'OSPFv3 ne connaît pas) : la route est
+`inaccessible`. Avec, le prochain saut est la boucle d'`ib_r1` (`{lo1}`), jointe par OSPFv3.
+`ib_r2` doit avoir la route aussi : c'est lui qui relaie les paquets d'`ib_r3` vers `ib_r1`.
+
+Évaluation : `ib_session_ib_r1_ib_r2`, `ib_session_ib_r1_ib_r3`, `ib_session_ib_r2_ib_r3`
+(1 chacune : session iBGP établie entre les adresses de bouclage, active en IPv6),
+`ib_next_hop_self` (3 : sur `ib_r3`, le prochain saut est la boucle d'`ib_r1`), `ib_r2_route`
+(2 : route BGP dans le noyau d'`ib_r2`), `ib_ping` (3).
+""": """
+**Lösung.**
+
+{solution}
+
+Ohne `next-hop-self` empfängt `ib_r3` die Route von `{isp48}` mit dem Next Hop `{nh_before}` (der
+Adresse von `ib_isp` auf `ib_link`, einem Link, den OSPFv3 nicht kennt): Die Route ist
+`inaccessible`. Mit `next-hop-self` ist der Next Hop die Loopback von `ib_r1` (`{lo1}`), die über
+OSPFv3 erreicht wird. `ib_r2` muss die Route ebenfalls haben: Er leitet die Pakete von `ib_r3` zu
+`ib_r1` weiter.
+
+Bewertung: `ib_session_ib_r1_ib_r2`, `ib_session_ib_r1_ib_r3`, `ib_session_ib_r2_ib_r3` (je 1:
+iBGP-Sitzung zwischen den Loopback-Adressen aufgebaut, in IPv6 aktiv), `ib_next_hop_self` (3: auf
+`ib_r3` ist der Next Hop die Loopback von `ib_r1`), `ib_r2_route` (2: BGP-Route im Kernel von
+`ib_r2`), `ib_ping` (3).
+""",
+    "Questions sur le site ib": "Fragen zum Standort ib",
+    """
+- on monte les sessions iBGP entre adresses de bouclage parce qu'une telle adresse :
+  @@{why_loopback:>ne tombe avec aucune interface : la session survit à la panne d'un lien>>>survives_link_failure|accélère l'établissement de la session>>>faster|dispense de la politique de la RFC 8212>>>rfc8212|est imposée par le protocole en iBGP>>>mandatory}@@
+- prochain saut de la route d'`ib_isp` vue par `ib_r3` **sans** `next-hop-self` :
+  @@{nh_before:[0-9a-zA-Z:%./]+}@@
+- `ib_r2`, qui n'a aucun voisin externe, doit parler BGP parce que :
+  @@{why_r2:>il est traversé par le trafic vers l'extérieur et OSPFv3 ne transporte pas les routes externes>>>transit_router|il doit annoncer le /48 de l'AS>>>announce|il est le réflecteur de routes de l'AS>>>reflector|la session entre ib_r1 et ib_r3 passe par lui>>>session_path}@@
+- nombre de sessions iBGP d'un maillage complet de 10 routeurs : @@{mesh10:[0-9]+}@@
+""": """
+- Man baut die iBGP-Sitzungen zwischen Loopback-Adressen auf, weil eine solche Adresse:
+  @@{why_loopback:>mit keinem Interface ausfällt: Die Sitzung übersteht den Ausfall eines Links>>>survives_link_failure|den Aufbau der Sitzung beschleunigt>>>faster|von der Policy der RFC 8212 befreit>>>rfc8212|vom Protokoll in iBGP vorgeschrieben ist>>>mandatory}@@
+- Next Hop der Route von `ib_isp`, wie `ib_r3` sie **ohne** `next-hop-self` sieht:
+  @@{nh_before:[0-9a-zA-Z:%./]+}@@
+- `ib_r2`, der keinen externen Nachbarn hat, muss BGP sprechen, weil:
+  @@{why_r2:>der Verkehr nach außen ihn durchquert und OSPFv3 die externen Routen nicht transportiert>>>transit_router|er das /48 des AS ankündigen muss>>>announce|er der Route Reflector des AS ist>>>reflector|die Sitzung zwischen ib_r1 und ib_r3 über ihn läuft>>>session_path}@@
+- Zahl der iBGP-Sitzungen eines Full Mesh aus 10 Routern: @@{mesh10:[0-9]+}@@
+""",
+    """
+**Solution.** Une adresse de bouclage **ne tombe avec aucune interface** ; **`{nh_before}`** ;
+**`ib_r2` est traversé** par le trafic et OSPFv3 ne connaît pas les routes externes ;
+10 × 9 / 2 = **45** sessions.
+
+Évaluation : `ib_q_nh_before`, `ib_q_mesh` (1 chacun) ; pour l'enseignant seulement :
+`ib_q_why_loopback`, `ib_q_why_r2` (1 chacun).
+""": """
+**Lösung.** Eine Loopback-Adresse **fällt mit keinem Interface aus**; **`{nh_before}`**;
+**`ib_r2` wird** vom Verkehr **durchquert**, und OSPFv3 kennt die externen Routen nicht;
+10 × 9 / 2 = **45** Sitzungen.
+
+Bewertung: `ib_q_nh_before`, `ib_q_mesh` (je 1); nur für die Lehrkraft: `ib_q_why_loopback`,
+`ib_q_why_r2` (je 1).
+""",
+    "session iBGP entre adresses de bouclage": "iBGP-Sitzung zwischen Loopback-Adressen",
+    "next-hop-self : prochain saut = boucle d'ib_r1": "next-hop-self: Next Hop = Loopback von ib_r1",
+    "ib_r2 a la route externe": "ib_r2 hat die externe Route",
+    "ib_h joint ib_srv": "ib_h erreicht ib_srv",
+    "prochain saut sans next-hop-self": "Next Hop ohne next-hop-self",
+    "taille d'un maillage complet": "Größe eines Full Mesh",
+    "question de cours sur iBGP": "Theoriefrage zu iBGP",
+    "Partie 5 — Politiques BGP (site po)": "Teil 5 — BGP-Policies (Standort po)",
+    "Deux fournisseurs : préférences, prepend, transit, bogons": "Zwei Provider: Präferenzen, Prepend, Transit, Bogons",
+    """
+L'AS {as_po} (`po_r1`, le réseau `po_lan` et l'hôte `po_h`, le préfixe `{po48}`) a deux
+fournisseurs : `po_ispa` (ISP A, AS {as_a}) et `po_ispb` (ISP B, AS {as_b}), reliés tous deux à
+« l'Internet » `po_inet` (AS {as_inet}, le serveur `po_srv`, le préfixe `{inet48}`). Les sessions
+de `po_r1` sont en place, avec quatre route-maps vides qui acceptent tout : `ISPA-IN`,
+`ISPA-OUT`, `ISPB-IN` et `ISPB-OUT`. Section @@ref:policies@@.
+
+Objectifs, à atteindre en complétant ces route-maps (et des listes de préfixes) :
+
+1. **Trafic sortant par ISP A** : `po_r1` doit préférer les routes d'ISP A, avec une
+   local-preference de {lp}. Aujourd'hui il préfère ISP B pour joindre `{inet48}` : pourquoi ?
+2. **Trafic entrant par ISP A** : l'Internet doit joindre `{po48}` par ISP A. Annoncez votre
+   préfixe à ISP B avec votre numéro d'AS ajouté **deux fois** de plus (prepend).
+3. **Pas de transit** : n'annoncez à chaque fournisseur que `{po48}`. Que fait `po_r1`
+   aujourd'hui des routes apprises d'ISP A ?
+4. **Bogons** : n'acceptez des fournisseurs que des préfixes de `2000::/3` de longueur au plus
+   /48, à l'exception de ceux de `2001:db8::/32`. ISP B vous envoie en ce moment des préfixes qui
+   ne passent pas ce filtre : lesquels ?
+
+Après chaque modification : `clear bgp ipv6 unicast * soft`, puis `show bgp ipv6 unicast` et
+`show bgp ipv6 unicast neighbors <adresse d'un ISP> advertised-routes`.
+""": """
+Das AS {as_po} (`po_r1`, das Netz `po_lan` und der Host `po_h`, das Präfix `{po48}`) hat zwei
+Provider: `po_ispa` (ISP A, AS {as_a}) und `po_ispb` (ISP B, AS {as_b}), beide mit „dem Internet“
+`po_inet` verbunden (AS {as_inet}, der Server `po_srv`, das Präfix `{inet48}`). Die Sitzungen von
+`po_r1` stehen, mit vier leeren Route-Maps, die alles annehmen: `ISPA-IN`, `ISPA-OUT`, `ISPB-IN`
+und `ISPB-OUT`. Abschnitt @@ref:policies@@.
+
+Ziele, die Sie durch Ergänzen dieser Route-Maps (und mit Präfixlisten) erreichen sollen:
+
+1. **Ausgehender Verkehr über ISP A**: `po_r1` muss die Routen von ISP A bevorzugen, mit einer
+   local-preference von {lp}. Derzeit bevorzugt er ISP B, um `{inet48}` zu erreichen: Warum?
+2. **Eingehender Verkehr über ISP A**: Das Internet muss `{po48}` über ISP A erreichen. Kündigen
+   Sie Ihr Präfix ISP B mit Ihrer AS-Nummer an, die **zweimal** zusätzlich vorangestellt ist
+   (Prepend).
+3. **Kein Transit**: Kündigen Sie jedem Provider nur `{po48}` an. Was macht `po_r1` derzeit mit
+   den von ISP A gelernten Routen?
+4. **Bogons**: Nehmen Sie von den Providern nur Präfixe aus `2000::/3` mit einer Länge von
+   höchstens /48 an, ausgenommen die aus `2001:db8::/32`. ISP B sendet Ihnen gerade Präfixe, die
+   diesen Filter nicht passieren: Welche?
+
+Nach jeder Änderung: `clear bgp ipv6 unicast * soft`, dann `show bgp ipv6 unicast` und
+`show bgp ipv6 unicast neighbors <Adresse eines ISP> advertised-routes`.
+""",
+    """
+**Solution.**
+
+{solution}
+
+ISP A ajoute son AS une fois à toutes ses annonces : sans local-preference, le chemin par ISP B
+est plus court. Sans filtre de sortie, `po_r1` réannonce à chaque fournisseur les routes de
+l'autre (transit). ISP B envoie `{ula}` (adresses uniques locales), `{doc}` (documentation) et
+`{long}` (plus long qu'un /48).
+
+Évaluation : `po_local_pref` (3 : meilleur chemin vers `{inet48}` par ISP A, local-preference
+au-dessus de 100), `po_prepend` (3 : `po_inet` passe par ISP A, le chemin par ISP B a l'AS
+{as_po} trois fois), `po_no_transit_a`, `po_no_transit_b` (2 chacun : seul `{po48}` est
+annoncé), `po_bogons` (3 : aucun des trois préfixes dans la table, `{inet48}` toujours reçu des
+deux fournisseurs).
+""": """
+**Lösung.**
+
+{solution}
+
+ISP A fügt allen seinen Ankündigungen einmal sein AS hinzu: Ohne local-preference ist der Pfad
+über ISP B kürzer. Ohne ausgehenden Filter kündigt `po_r1` jedem Provider die Routen des anderen
+an (Transit). ISP B sendet `{ula}` (Unique Local Addresses), `{doc}` (Dokumentation) und `{long}`
+(länger als ein /48).
+
+Bewertung: `po_local_pref` (3: bester Pfad zu `{inet48}` über ISP A, local-preference über 100),
+`po_prepend` (3: `po_inet` geht über ISP A, der Pfad über ISP B enthält das AS {as_po} dreimal),
+`po_no_transit_a`, `po_no_transit_b` (je 2: nur `{po48}` wird angekündigt), `po_bogons` (3: keines
+der drei Präfixe in der Tabelle, `{inet48}` weiterhin von beiden Providern empfangen).
+""",
+    "Questions sur le site po": "Fragen zum Standort po",
+    """
+- critère examiné **en premier** pour départager deux chemins :
+  @@{{decision:>la local-preference>>>local_pref|la longueur de l'AS_PATH>>>as_path|le MED>>>med|le router-id>>>router_id}}@@
+- AS_PATH de `{po48}` reçu par `po_inet` **par ISP B**, une fois le prepend en place (numéros
+  séparés par des espaces) : @@{{path_b:[0-9 ]+}}@@
+- on refuse les préfixes plus longs qu'un /48 :
+  @@{{why_long:>pour limiter la taille de la table et les détournements par préfixe plus spécifique>>>table_hijack|parce qu'un /64 n'est pas routable>>>not_routable|parce que BGP ne peut pas transporter un /64>>>bgp_limit|pour économiser la bande passante des sessions>>>bandwidth}}@@
+- le MED aurait-il pu remplacer le prepend pour attirer le trafic de l'Internet par ISP A ?
+  @@{{med:>non : le MED n'est comparé qu'entre chemins venant d'un même AS voisin>>>neighbor_as|oui, il a le même effet>>>same|oui, mais seulement en iBGP>>>ibgp}}@@
+""": """
+- **zuerst** geprüftes Kriterium, um zwischen zwei Pfaden zu entscheiden:
+  @@{{decision:>die local-preference>>>local_pref|die Länge des AS_PATH>>>as_path|der MED>>>med|die Router-ID>>>router_id}}@@
+- AS_PATH von `{po48}`, wie `po_inet` es **über ISP B** empfängt, sobald das Prepend gesetzt ist
+  (Nummern durch Leerzeichen getrennt): @@{{path_b:[0-9 ]+}}@@
+- Man lehnt Präfixe ab, die länger als ein /48 sind:
+  @@{{why_long:>um die Größe der Tabelle und Hijacking durch spezifischere Präfixe zu begrenzen>>>table_hijack|weil ein /64 nicht routbar ist>>>not_routable|weil BGP kein /64 transportieren kann>>>bgp_limit|um die Bandbreite der Sitzungen zu sparen>>>bandwidth}}@@
+- Hätte der MED das Prepend ersetzen können, um den Verkehr aus dem Internet über ISP A zu ziehen?
+  @@{{med:>nein: Der MED wird nur zwischen Pfaden verglichen, die aus demselben Nachbar-AS kommen>>>neighbor_as|ja, er hat dieselbe Wirkung>>>same|ja, aber nur in iBGP>>>ibgp}}@@
+""",
+    """
+**Solution.** La **local-preference** (avant la longueur de l'AS_PATH) ; **`{path_b}`** ; pour
+**limiter la table et les détournements** ; **non**, le MED ne départage que des chemins venant
+d'un même AS voisin.
+
+Évaluation : `po_q_path_b` (2) ; pour l'enseignant seulement : `po_q_decision`, `po_q_why_long`,
+`po_q_med` (1 chacun).
+""": """
+**Lösung.** Die **local-preference** (vor der Länge des AS_PATH); **`{path_b}`**; um **die
+Tabelle und Hijacking zu begrenzen**; **nein**, der MED entscheidet nur zwischen Pfaden, die aus
+demselben Nachbar-AS kommen.
+
+Bewertung: `po_q_path_b` (2); nur für die Lehrkraft: `po_q_decision`, `po_q_why_long`,
+`po_q_med` (je 1).
+""",
+    "trafic sortant par ISP A (local-preference)": "ausgehender Verkehr über ISP A (local-preference)",
+    "trafic entrant par ISP A (prepend vers ISP B)": "eingehender Verkehr über ISP A (Prepend in Richtung ISP B)",
+    "seul le préfixe de l'AS est annoncé au fournisseur": "nur das Präfix des AS wird dem Provider angekündigt",
+    "bogons et préfixes trop longs refusés": "Bogons und zu lange Präfixe abgelehnt",
+    "AS_PATH après le prepend": "AS_PATH nach dem Prepend",
+    "question de cours sur les politiques": "Theoriefrage zu den Policies",
+    "Partie 6 — Dépannage (site fix)": "Teil 6 — Fehlersuche (Standort fix)",
+    "Quatre pannes": "Vier Fehler",
+    """
+L'AS {as_fix} a deux routeurs reliés par `fix_l12`, avec OSPFv3 entre eux : `fix_r1` (bordure,
+relié au fournisseur `fix_isp`, AS {as_isp}) et `fix_r2` (le réseau `fix_lan` et l'hôte `fix_h`).
+`fix_r1` annonce une route par défaut dans OSPFv3 et doit annoncer `{fix48}` à `fix_isp`. Tout
+est configuré... mais `fix_h` ne joint pas `fix_srv` (`{srv}`).
+
+**Quatre pannes** se cachent sur `fix_r1` et `fix_r2` (rien n'est à corriger sur `fix_isp`).
+Trouvez-les et corrigez-les, en gardant les router-id donnés (`fix_r1` : `{rid1}`, `fix_r2` :
+`{rid2}`). Les journaux de FRR (`/var/log/frr/frr.log`) et la section @@ref:diagnostic@@
+aident ; une panne peut en cacher une autre.
+""": """
+Das AS {as_fix} hat zwei über `fix_l12` verbundene Router, mit OSPFv3 zwischen ihnen: `fix_r1`
+(Border-Router, mit dem Provider `fix_isp` verbunden, AS {as_isp}) und `fix_r2` (das Netz
+`fix_lan` und der Host `fix_h`). `fix_r1` kündigt in OSPFv3 eine Default-Route an und muss
+`{fix48}` an `fix_isp` ankündigen. Alles ist konfiguriert... aber `fix_h` erreicht `fix_srv`
+(`{srv}`) nicht.
+
+**Vier Fehler** verstecken sich auf `fix_r1` und `fix_r2` (auf `fix_isp` ist nichts zu
+korrigieren). Finden und beheben Sie sie und behalten Sie dabei die vorgegebenen Router-IDs bei
+(`fix_r1`: `{rid1}`, `fix_r2`: `{rid2}`). Die Logs von FRR (`/var/log/frr/frr.log`) und der
+Abschnitt @@ref:diagnostic@@ helfen; ein Fehler kann einen anderen verdecken.
+""",
+    """
+**Solution.** Sur `fix_r2` : `ip link set dev eth0 mtu 1500` (le MTU était {mtu} : voisinage
+bloqué en `ExStart`, `MTU mismatch` dans le journal ; `ipv6 ospf6 mtu-ignore` des deux côtés
+marche aussi), puis :
+
+{solution}
+
+et `clear ipv6 ospf6 process` sur `fix_r2` (son router-id était celui d'`fix_r1` : aucun voisin,
+`Duplicate Router-ID` dans le journal). Sur `fix_r1`, le voisin n'était activé dans aucune
+famille (session `Idle`) et `{fix48}` n'avait pas de route dans la RIB (*import-check*).
+
+Évaluation : `fix_mtu` (2 : MTU égaux, ou `mtu-ignore` des deux côtés), `fix_router_id` (2 :
+router-id distincts), `fix_adjacency` (2 : voisinage `Full`), `fix_activate` (3 : `fix_r1` reçoit
+les routes de `fix_isp`), `fix_network` (2 : `fix_isp` reçoit `{fix48}`), `fix_ping` (3).
+""": """
+**Lösung.** Auf `fix_r2`: `ip link set dev eth0 mtu 1500` (die MTU war {mtu}: Nachbarschaft hängt
+in `ExStart`, `MTU mismatch` im Log; `ipv6 ospf6 mtu-ignore` auf beiden Seiten funktioniert
+auch), dann:
+
+{solution}
+
+und `clear ipv6 ospf6 process` auf `fix_r2` (seine Router-ID war die von `fix_r1`: kein Nachbar,
+`Duplicate Router-ID` im Log). Auf `fix_r1` war der Nachbar in keiner Familie aktiviert (Sitzung
+`Idle`), und `{fix48}` hatte keine Route in der RIB (*import-check*).
+
+Bewertung: `fix_mtu` (2: gleiche MTUs oder `mtu-ignore` auf beiden Seiten), `fix_router_id` (2:
+verschiedene Router-IDs), `fix_adjacency` (2: `Full`-Nachbarschaft), `fix_activate` (3: `fix_r1`
+empfängt die Routen von `fix_isp`), `fix_network` (2: `fix_isp` empfängt `{fix48}`), `fix_ping` (3).
+""",
+    "Symptômes": "Symptome",
+    """
+- état d'un voisinage OSPFv3 entre deux interfaces de MTU différents :
+  @@{mtu_state:>Init>>>init|2-Way>>>twoway|ExStart / Exchange>>>exstart|Loading>>>loading|Full>>>full}@@
+- état d'une session BGP dont le voisin n'est activé dans aucune famille :
+  @@{not_activated:>Idle>>>idle|Active>>>active|Established, sans préfixe échangé>>>established|OpenConfirm>>>openconfirm}@@
+""": """
+- Zustand einer OSPFv3-Nachbarschaft zwischen zwei Interfaces mit verschiedenen MTUs:
+  @@{mtu_state:>Init>>>init|2-Way>>>twoway|ExStart / Exchange>>>exstart|Loading>>>loading|Full>>>full}@@
+- Zustand einer BGP-Sitzung, deren Nachbar in keiner Familie aktiviert ist:
+  @@{not_activated:>Idle>>>idle|Active>>>active|Established, ohne ausgetauschte Präfixe>>>established|OpenConfirm>>>openconfirm}@@
+""",
+    """
+**Solution.** **ExStart / Exchange** ; **Idle**.
+
+Évaluation, pour l'enseignant seulement : `fix_q_mtu_state`, `fix_q_not_activated` (1 chacun).
+""": """
+**Lösung.** **ExStart / Exchange**; **Idle**.
+
+Bewertung, nur für die Lehrkraft: `fix_q_mtu_state`, `fix_q_not_activated` (je 1).
+""",
+    "MTU cohérents sur fix_l12": "konsistente MTUs auf fix_l12",
+    "router-id distincts": "verschiedene Router-IDs",
+    "voisinage OSPFv3 Full": "OSPFv3-Nachbarschaft Full",
+    "fix_r1 reçoit les routes du fournisseur": "fix_r1 empfängt die Routen des Providers",
+    "le /48 de l'AS est annoncé": "das /48 des AS wird angekündigt",
+    "fix_h joint fix_srv": "fix_h erreicht fix_srv",
+    "symptôme d'une panne": "Symptom eines Fehlers",
+    "Partie 7 — BGP unnumbered (site un, bonus)": "Teil 7 — BGP unnumbered (Standort un, Bonus)",
+    "BGP sans adresse globale (bonus)": "BGP ohne globale Adresse (Bonus)",
+    """
+`un_r1` (AS {as1}) et `un_r2` (AS {as2}, déjà configuré) sont reliés par `un_link`, un lien
+**sans adresse globale** : leurs interfaces n'ont que leur link-local. Chacun a une adresse de
+bouclage : `un_r1` `{lo1}`, `un_r2` `{lo2}`. Section @@ref:unnumbered@@.
+
+Configurez sur `un_r1` une session BGP *unnumbered* avec `un_r2` (router-id `{rid}`), en IPv6
+unicast, et annoncez l'adresse de bouclage d'`un_r1`. Vérifiez avec
+`ping -I {lo1} {lo2}` depuis `un_r1`.
+""": """
+`un_r1` (AS {as1}) und `un_r2` (AS {as2}, bereits konfiguriert) sind über `un_link` verbunden,
+einen Link **ohne globale Adresse**: Ihre Interfaces haben nur ihre Link-Local-Adresse. Jeder der
+beiden hat eine Loopback-Adresse: `un_r1` `{lo1}`, `un_r2` `{lo2}`. Abschnitt @@ref:unnumbered@@.
+
+Konfigurieren Sie auf `un_r1` eine *unnumbered* BGP-Sitzung mit `un_r2` (Router-ID `{rid}`), in
+IPv6 unicast, und kündigen Sie die Loopback-Adresse von `un_r1` an. Prüfen Sie mit
+`ping -I {lo1} {lo2}` von `un_r1` aus.
+""",
+    """
+**Solution.**
+
+{solution}
+
+Évaluation (bonus) : `un_session` (1 : session établie avec le voisin `eth0`, sans adresse
+globale sur le lien), `un_route` (1 : la boucle d'`un_r2` apprise en BGP, via une link-local),
+`un_ping` (1 : ping entre les deux boucles).
+""": """
+**Lösung.**
+
+{solution}
+
+Bewertung (Bonus): `un_session` (1: Sitzung mit dem Nachbarn `eth0` aufgebaut, ohne globale
+Adresse auf dem Link), `un_route` (1: die Loopback von `un_r2` über BGP gelernt, über eine
+Link-Local-Adresse), `un_ping` (1: Ping zwischen den beiden Loopbacks).
+""",
+    "session BGP unnumbered établie": "unnumbered BGP-Sitzung aufgebaut",
+    "boucle d'un_r2 apprise en BGP": "Loopback von un_r2 über BGP gelernt",
+    "ping entre les boucles": "Ping zwischen den Loopbacks",
+    "Partie 8 — Authentification OSPFv3 (site au, bonus)": "Teil 8 — OSPFv3-Authentifizierung (Standort au, Bonus)",
+    "Trailer d'authentification (bonus)": "Authentifizierungs-Trailer (Bonus)",
+    """
+`au_r2` (déjà configuré) fait OSPFv3 dans la zone 0 sur `au_link` et exige le trailer
+d'authentification de la RFC 7166 : identifiant de clé **{key_id}**, algorithme
+**HMAC-SHA-256**, clé **`{key}`**. Configurez OSPFv3 sur `au_r1` (router-id `{rid}`, zone 0 sur
+`eth0`) pour former un voisinage `Full` avec `au_r2`. Que montre `show ipv6 ospf6 neighbor`
+avant que l'authentification soit en place ? Section @@ref:ospfv3-auth@@.
+""": """
+`au_r2` (bereits konfiguriert) betreibt OSPFv3 in der Area 0 auf `au_link` und verlangt den
+Authentifizierungs-Trailer von RFC 7166: Schlüsselkennung **{key_id}**, Algorithmus
+**HMAC-SHA-256**, Schlüssel **`{key}`**. Konfigurieren Sie OSPFv3 auf `au_r1` (Router-ID `{rid}`,
+Area 0 auf `eth0`), um eine `Full`-Nachbarschaft mit `au_r2` zu bilden. Was zeigt
+`show ipv6 ospf6 neighbor`, bevor die Authentifizierung eingerichtet ist? Abschnitt
+@@ref:ospfv3-auth@@.
+""",
+    """
+**Solution.**
+
+{solution}
+
+Sans le trailer, `au_r1` voit `au_r2` en `Init` (il reçoit ses *Hello*), et `au_r2` ignore les
+siens.
+
+Évaluation (bonus) : `au_adjacency` (2 : voisinage `Full`), `au_auth` (1 : authentification
+configurée sur `eth0` d'`au_r1`).
+""": """
+**Lösung.**
+
+{solution}
+
+Ohne den Trailer sieht `au_r1` den Router `au_r2` in `Init` (er empfängt dessen *Hello*-Pakete),
+und `au_r2` ignoriert die von `au_r1`.
+
+Bewertung (Bonus): `au_adjacency` (2: `Full`-Nachbarschaft), `au_auth` (1: Authentifizierung auf
+`eth0` von `au_r1` konfiguriert).
+""",
+    "voisinage authentifié Full": "authentifizierte Nachbarschaft Full",
+    "trailer d'authentification configuré": "Authentifizierungs-Trailer konfiguriert",
 }}

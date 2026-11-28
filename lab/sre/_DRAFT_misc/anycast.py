@@ -32,7 +32,7 @@ the reference solution of one part, ``final`` all of them.
 import random
 from dataclasses import dataclass
 from ipaddress import IPv4Address, IPv4Interface, IPv4Network
-from typing import Dict, List, Optional
+from typing import Callable, Dict, List, Optional, Union
 
 from SRE import params
 from SRE.common import TranslatedText
@@ -52,7 +52,8 @@ default_language = 'fr'
 tr = make_tr(default_language)
 
 title = tr("Anycast : un service annoncé depuis plusieurs sites (OSPF et BGP)",
-           en="Anycast: one service announced from several sites (OSPF and BGP)")
+           en="Anycast: one service announced from several sites (OSPF and BGP)",
+           de="Anycast: ein Dienst, der von mehreren Standorten aus angekündigt wird (OSPF und BGP)")
 shared_path = True
 allow_self_grade = True
 no_mark_on_self_grade = True
@@ -1004,8 +1005,9 @@ Documentation : [FRR — OSPF](https://docs.frrouting.org/en/latest/ospfd.html),
     def health_script(self, lang: str = 'fr') -> str:
         """The health check script; *lang* only changes its comment (what the solution texts show)."""
         s = self.s_ospf
-        comment = (f"{HEALTH_SCRIPT}: only announce the service address while unbound answers" if lang == 'en'
-                   else f"{HEALTH_SCRIPT} : n'annoncer l'adresse du service que tant qu'unbound répond")
+        comment = {'fr': f"{HEALTH_SCRIPT} : n'annoncer l'adresse du service que tant qu'unbound répond",
+                   'en': f"{HEALTH_SCRIPT}: only announce the service address while unbound answers",
+                   'de': f"{HEALTH_SCRIPT}: die Dienstadresse nur ankündigen, solange unbound antwortet"}[lang]
         return f"""#!/bin/sh
 # {comment}
 SERVICE={s}
@@ -1143,55 +1145,64 @@ WantedBy=multi-user.target
             self.cmd(m, "systemctl start frr", step=2)
 
     @sre_state(user_allowed=False, description=tr("Partie 1 : solution (instance la plus proche)",
-                                                  en="Part 1: solution (nearest instance)"))
+                                                  en="Part 1: solution (nearest instance)",
+                                                  de="Teil 1: Lösung (nächstgelegene Instanz)"))
     def solve_near(self):
         self._apply(self.solution_near())
         self._wait_ospf(('near',))
 
     @sre_state(user_allowed=False, description=tr("Partie 2 : solution (principale et secours)",
-                                                  en="Part 2: solution (primary and backup)"))
+                                                  en="Part 2: solution (primary and backup)",
+                                                  de="Teil 2: Lösung (primär und Backup)"))
     def solve_prim(self):
         self._apply(self.solution_prim())
         self._wait_ospf(('prim',))
 
     @sre_state(user_allowed=False, description=tr("Partie 3 : solution (health check)",
-                                                  en="Part 3: solution (health check)"))
+                                                  en="Part 3: solution (health check)",
+                                                  de="Teil 3: Lösung (Health Check)"))
     def solve_hc(self):
         self._apply(self.solution_hc())
         self._wait_ospf(('hc',))
 
     @sre_state(user_allowed=False, description=tr("Partie 4 : solution (dépannage OSPF)",
-                                                  en="Part 4: solution (OSPF troubleshooting)"))
+                                                  en="Part 4: solution (OSPF troubleshooting)",
+                                                  de="Teil 4: Lösung (OSPF-Fehlersuche)"))
     def solve_ofix(self):
         self._apply(self.solution_ofix())
         self._wait_ospf(('ofix',))
 
     @sre_state(user_allowed=False, description=tr("Partie 5 : solution (BGP)",
-                                                  en="Part 5: solution (BGP)"))
+                                                  en="Part 5: solution (BGP)",
+                                                  de="Teil 5: Lösung (BGP)"))
     def solve_bgp(self):
         self._apply(self.solution_bgp())
         self.cmd('bgp_ca', f"sleep {BGP_WAIT}", step=2)
 
     @sre_state(user_allowed=False, description=tr("Partie 6 : solution (ingénierie du trafic)",
-                                                  en="Part 6: solution (traffic engineering)"))
+                                                  en="Part 6: solution (traffic engineering)",
+                                                  de="Teil 6: Lösung (Traffic Engineering)"))
     def solve_te(self):
         self._apply(self.solution_te())
         self.cmd('te_cb', f"sleep {BGP_WAIT}", step=2)
 
     @sre_state(user_allowed=False, description=tr("Partie 7 : solution (dépannage BGP)",
-                                                  en="Part 7: solution (BGP troubleshooting)"))
+                                                  en="Part 7: solution (BGP troubleshooting)",
+                                                  de="Teil 7: Lösung (BGP-Fehlersuche)"))
     def solve_bfix(self):
         self._apply(self.solution_bfix())
         self.cmd('bfix_ca', f"sleep {BGP_WAIT}", step=2)
 
     @sre_state(user_allowed=False, description=tr("Bonus : solution (BFD)",
-                                                  en="Bonus: solution (BFD)"))
+                                                  en="Bonus: solution (BFD)",
+                                                  de="Bonus: Lösung (BFD)"))
     def solve_bfd(self):
         self._apply(self.solution_bfd())
         self._wait_ospf(('bfd',))
 
     @sre_state(user_allowed=False, description=tr("Bonus : solution (ECMP par flux)",
-                                                  en="Bonus: solution (per-flow ECMP)"))
+                                                  en="Bonus: solution (per-flow ECMP)",
+                                                  de="Bonus: Lösung (ECMP pro Flow)"))
     def solve_ecmp(self):
         self._apply(self.solution_ecmp())
         self._wait_ospf(('ecmp',))
@@ -1226,8 +1237,8 @@ def _int(s):
 
 def _solution_text(solution: Dict[str, list], lang: str = 'fr') -> str:
     """The reference solution of a part, machine by machine: shell commands, vtysh sessions,
-    files (``machine :`` in French, ``machine:`` in English)."""
-    colon = ":" if lang == 'en' else " :"
+    files (``machine :`` in French, ``machine:`` in English and German)."""
+    colon = " :" if lang == 'fr' else ":"
     blocks = []
     for m, items in solution.items():
         parts = []
@@ -1246,10 +1257,11 @@ def _solution_text(solution: Dict[str, list], lang: str = 'fr') -> str:
     return "\n\n".join(blocks)
 
 
-def _solution_texts(solution: Dict[str, list], solution_en: Optional[Dict[str, list]] = None) -> Dict[str, str]:
-    """The solution text of each language (a value of _by_language()); *solution_en*: the solution
-    whose files carry English comments, when it differs."""
-    return {'fr': _solution_text(solution), 'en': _solution_text(solution_en or solution, 'en')}
+def _solution_texts(solution: Union[Dict[str, list], Callable[[str], Dict[str, list]]]) -> Dict[str, str]:
+    """The solution text of each language (a value of _by_language()); *solution*: the solution, or a
+    function of the language giving it when its files carry comments in that language."""
+    return {lang: _solution_text(solution(lang) if callable(solution) else solution, lang)
+            for lang in ('fr', 'en', 'de')}
 
 
 def _by_language(text: TranslatedText, **values) -> TranslatedText:
@@ -1368,9 +1380,23 @@ class Grade(Grade0):
                      "terminal"),
                     ("bonus — BFD", "`bfd_r1`, `bfd_dns1`, `bfd_dns2`"),
                     ("bonus — per-flow ECMP", "`ecmp_r1`, `ecmp_dns1`, `ecmp_dns2`, the client `ecmp_c1`")]
-        site_rows = {'fr': "\n".join(f"| {part} | `{site}_*` | {machines} |" for site, part, machines in sites),
-                     'en': "\n".join(f"| {part} | `{site}_*` | {machines} |"
-                                     for (site, _part, _machines), (part, machines) in zip(sites, sites_en))}
+        sites_de = [("1 — OSPF: die nächstgelegene Instanz", "`near_r1` bis `near_r3`, `near_dns1`, `near_dns2`"),
+                    ("2 — OSPF: primär und Backup", "`prim_r1`, `prim_r2`, `prim_dns1`, `prim_dns2`"),
+                    ("3 — OSPF: Health Check", "`hc_r1`, `hc_r2`, `hc_dns1`, `hc_dns2`"),
+                    ("4 — OSPF: Fehlersuche", "`ofix_r1` bis `ofix_r3`, `ofix_dns1`, `ofix_dns2`"),
+                    ("5 — BGP: ein Präfix, zwei Standorte",
+                     "`bgp_dns1`, `bgp_dns2`, die Clients `bgp_ca`, `bgp_cb`; `bgp_ispa`, `bgp_ispb` ohne Terminal"),
+                    ("6 — BGP: Traffic Engineering",
+                     "`te_dns1` bis `te_dns3`, die Clients `te_cb`, `te_cc`; `te_ispa` bis `te_ispc` ohne Terminal"),
+                    ("7 — BGP: Fehlersuche",
+                     "`bfix_dns1`, `bfix_dns2`, die Clients `bfix_ca`, `bfix_cb`; `bfix_ispa`, `bfix_ispb` ohne "
+                     "Terminal"),
+                    ("Bonus — BFD", "`bfd_r1`, `bfd_dns1`, `bfd_dns2`"),
+                    ("Bonus — ECMP pro Flow", "`ecmp_r1`, `ecmp_dns1`, `ecmp_dns2`, der Client `ecmp_c1`")]
+        site_rows = {'fr': "\n".join(f"| {part} | `{site}_*` | {machines} |" for site, part, machines in sites)}
+        for lang, translated in (('en', sites_en), ('de', sites_de)):
+            site_rows[lang] = "\n".join(f"| {part} | `{site}_*` | {machines} |"
+                                         for (site, _part, _machines), (part, machines) in zip(sites, translated))
         members: Dict[str, List[str]] = {n: [] for n in list(LINKS) + LANS}
         for m, nets in ROUTER_IFACES.items():
             for i, n in enumerate(nets):
@@ -1692,8 +1718,7 @@ retire le lien de sa LSA de routeur, et `hc_r1` passe par `hc_r2` vers `hc_dns2`
 une fois débloqué), `hc_withdraw2` (3 : `hc_r2` passe par `hc_r1` quand unbound est arrêté sur
 `hc_dns2`), `hc_failover2` (2), `hc_return2` (2) ; les retours ne comptent qu'après la bascule
 correspondante.
-"""), solution=_solution_texts({'hc_dns1': ns.solution_hc()['hc_dns1']},
-                               {'hc_dns1': ns.solution_hc('en')['hc_dns1']}))),
+"""), solution=_solution_texts(lambda lang: {'hc_dns1': ns.solution_hc(lang)['hc_dns1']}))),
         )
         cheat_hc = {'anycast': 'flapping', 'frozen': 'query', 'lsa': '5'}
         q3 = self.question_form(
@@ -1791,6 +1816,9 @@ instance, route à deux prochains sauts).
         causes_en = ("duplicate router-id>>>rid|mistyped service address>>>address|answers sent from the unicast "
                      "address>>>source|rogue instance without the service>>>rogue|different OSPF areas>>>area|"
                      "different MTUs>>>mtu")
+        causes_de = ("doppelte Router-ID>>>rid|falsch eingegebene Dienstadresse>>>address|Antworten von der "
+                     "Unicast-Adresse aus gesendet>>>source|unerwünschte Instanz ohne Dienst>>>rogue|"
+                     "unterschiedliche OSPF-Areas>>>area|unterschiedliche MTUs>>>mtu")
         q4 = self.question_form(
             section=self.section(1),
             title=tr("Les causes des pannes"),
@@ -1801,7 +1829,7 @@ instance, route à deux prochains sauts).
 - une fois `ofix_r3` routé vers `ofix_dns2`, cause de ses requêtes sans réponse alors que `tcpdump`
   montre les réponses : @@{{r3:>{causes}}}@@
 - cause des requêtes sans réponse depuis `ofix_r2` : @@{{r2:>{causes}}}@@
-"""), causes={'fr': causes, 'en': causes_en})
+"""), causes={'fr': causes, 'en': causes_en, 'de': causes_de})
             + instructor(tr("""
 **Solution.** Router-id dupliqué ; adresse du service mal saisie ; réponses envoyées depuis
 l'adresse unicast ; instance parasite sans service.
@@ -2076,6 +2104,9 @@ requêtes partent dans la route `blackhole`).
         bcauses_en = ("no outbound policy (ebgp-requires-policy)>>>policy|prefix too long, filtered by the "
                       "operator>>>long|network without a matching route>>>importcheck|service address missing from "
                       "the instance>>>noaddr|wrong AS number for the neighbour>>>asn|session not established>>>session")
+        bcauses_de = ("keine ausgehende Policy (ebgp-requires-policy)>>>policy|Präfix zu lang, vom Provider "
+                      "gefiltert>>>long|network ohne passende Route>>>importcheck|Dienstadresse fehlt auf der "
+                      "Instanz>>>noaddr|falsche AS-Nummer des Nachbarn>>>asn|Sitzung nicht aufgebaut>>>session")
         q7 = self.question_form(
             section=self.section(1),
             title=tr("Les causes des pannes"),
@@ -2088,7 +2119,7 @@ requêtes partent dans la route `blackhole`).
   @@{{d2send:>{causes}}}@@
 - une fois l'annonce rétablie, cause des requêtes de `bfix_cb` restées sans réponse :
   @@{{d2answer:>{causes}}}@@
-"""), causes={'fr': bcauses, 'en': bcauses_en})
+"""), causes={'fr': bcauses, 'en': bcauses_en, 'de': bcauses_de})
             + instructor(tr("""
 **Solution.** Pas de politique de sortie ; préfixe trop long ; `network` sans route
 correspondante ; adresse du service absente de l'instance.
@@ -3849,4 +3880,1664 @@ Evaluation (bonus): `ecmp_policy` (2: `net.ipv4.fib_multipath_hash_policy` = 1 o
 """,
     "empreinte ECMP calculée sur les ports": "ECMP hash computed on the ports",
     "les requêtes de ecmp_c1 servies par les deux instances": "the queries of ecmp_c1 served by both instances",
+}, 'de': {
+    "Anycast : un service annoncé depuis plusieurs sites (OSPF et BGP)": "Anycast: ein Dienst, der von mehreren Standorten aus angekündigt wird (OSPF und BGP)",
+    """
+**Sommaire**
+""": """
+**Inhalt**
+""",
+    "L'anycast": "Anycast",
+    """
+Une adresse IP désigne d'ordinaire **une** interface : c'est l'**unicast**. Le **broadcast**
+désigne toutes les machines d'un réseau, le **multicast** tous les membres d'un groupe. L'**anycast**
+désigne **n'importe laquelle** d'un ensemble de machines : la même adresse est configurée sur
+plusieurs serveurs, à des endroits différents du réseau, et chaque paquet est livré à **un seul**
+d'entre eux, celui que le **routage** juge le plus proche.
+
+| mode | destinataires d'un paquet |
+|------|---------------------------|
+| unicast | une interface |
+| broadcast | toutes les machines du réseau local |
+| multicast | les membres d'un groupe |
+| anycast | **une** des machines qui portent l'adresse, la plus proche |
+
+En IPv4, rien ne distingue une adresse anycast d'une adresse unicast : c'est une adresse unicast
+ordinaire, simplement **annoncée depuis plusieurs endroits** par un protocole de routage (OSPF
+dans un domaine, BGP sur Internet). Aucun protocole nouveau, aucune modification des clients : le
+client envoie ses paquets à une adresse, et les routeurs, qui connaissent plusieurs chemins vers
+elle, choisissent comme d'habitude le meilleur. Chaque copie du serveur est une **instance**.
+L'architecture est décrite par la RFC 4786 (*Operation of Anycast Services*) et la RFC 7094. IPv6
+définit en plus des adresses anycast propres (RFC 4291, par exemple l'adresse *subnet-router*
+d'un préfixe), mais en pratique on y fait de l'anycast comme en IPv4.
+
+« Le plus proche » s'entend **au sens du routage** : le plus petit coût OSPF dans un domaine, la
+meilleure route BGP (souvent le chemin d'AS le plus court) sur Internet. Ce n'est pas forcément
+l'instance la plus proche en kilomètres ni la moins chargée.
+""": """
+Eine IP-Adresse bezeichnet normalerweise **ein** Interface: Das ist **Unicast**. **Broadcast**
+bezeichnet alle Maschinen eines Netzes, **Multicast** alle Mitglieder einer Gruppe. **Anycast**
+bezeichnet **irgendeine** aus einer Menge von Maschinen: Dieselbe Adresse ist auf mehreren Servern
+an verschiedenen Stellen des Netzes konfiguriert, und jedes Paket wird an **genau einen** von ihnen
+zugestellt, an denjenigen, den das **Routing** für den nächstgelegenen hält.
+
+| Modus | Empfänger eines Pakets |
+|------|---------------------------|
+| Unicast | ein Interface |
+| Broadcast | alle Maschinen des lokalen Netzes |
+| Multicast | die Mitglieder einer Gruppe |
+| Anycast | **eine** der Maschinen, die die Adresse tragen, die nächstgelegene |
+
+In IPv4 unterscheidet nichts eine Anycast-Adresse von einer Unicast-Adresse: Es ist eine
+gewöhnliche Unicast-Adresse, die lediglich von einem Routingprotokoll **von mehreren Stellen aus
+angekündigt** wird (OSPF innerhalb einer Domäne, BGP im Internet). Kein neues Protokoll, keine
+Änderung an den Clients: Der Client schickt seine Pakete an eine Adresse, und die Router, die
+mehrere Wege zu ihr kennen, wählen wie üblich den besten. Jede Kopie des Servers ist eine
+**Instanz**. Die Architektur ist in RFC 4786 (*Operation of Anycast Services*) und RFC 7094
+beschrieben. IPv6 definiert zusätzlich eigene Anycast-Adressen (RFC 4291, zum Beispiel die
+*Subnet-Router*-Adresse eines Präfixes), aber in der Praxis wird Anycast dort wie in IPv4
+betrieben.
+
+„Der nächstgelegene“ ist **im Sinne des Routings** gemeint: die niedrigsten OSPF-Kosten innerhalb
+einer Domäne, die beste BGP-Route (oft der kürzeste AS-Pfad) im Internet. Das ist nicht unbedingt
+die in Kilometern nächstgelegene Instanz und auch nicht die am wenigsten ausgelastete.
+""",
+    "Usages": "Einsatzgebiete",
+    """
+- **DNS** : les 13 noms des serveurs racine (`a` à `m.root-servers.net`) sont servis par plus de
+  1900 instances dans le monde ; les résolveurs publics `1.1.1.1`, `8.8.8.8` ou `9.9.9.9` sont des
+  adresses anycast ; de nombreux serveurs faisant autorité aussi. Le DNS s'y prête bien : un échange
+  est une question et une réponse en UDP.
+- **CDN** et grands services web : l'utilisateur est servi par le centre le plus proche.
+- **Résistance aux attaques par déni de service** : le trafic d'une attaque se répartit entre les
+  instances au lieu de converger sur une seule ; une instance saturée n'affecte que sa région.
+- **AS112** (RFC 7534) : des serveurs anycast répondent aux requêtes inverses des adresses privées
+  (`10.in-addr.arpa`…) qui fuient sur Internet.
+- **Autres** : serveurs NTP, relais 6to4 `192.88.99.1` (abandonné, RFC 7526), point de rendez-vous
+  multicast (*anycast RP*, RFC 4610), puits (*sinkhole*) qui attirent un trafic indésirable.
+
+La **passerelle anycast** (*anycast gateway*) d'un réseau EVPN est autre chose : la même adresse
+de passerelle (et la même adresse MAC) sur tous les commutateurs d'accès d'un même réseau local,
+pour que chaque hôte trouve sa passerelle sur le commutateur où il est branché.
+""": """
+- **DNS**: Die 13 Namen der Root-Server (`a` bis `m.root-servers.net`) werden von mehr als
+  1900 Instanzen weltweit bedient; die öffentlichen Resolver `1.1.1.1`, `8.8.8.8` oder `9.9.9.9`
+  sind Anycast-Adressen, ebenso viele autoritative Server. DNS eignet sich gut dafür: Ein Austausch
+  besteht aus einer Frage und einer Antwort über UDP.
+- **CDN** und große Webdienste: Der Nutzer wird vom nächstgelegenen Rechenzentrum bedient.
+- **Widerstandsfähigkeit gegen Denial-of-Service-Angriffe**: Der Verkehr eines Angriffs verteilt
+  sich auf die Instanzen, statt auf einer einzigen zusammenzulaufen; eine überlastete Instanz
+  betrifft nur ihre Region.
+- **AS112** (RFC 7534): Anycast-Server beantworten die Reverse-Anfragen zu privaten Adressen
+  (`10.in-addr.arpa`…), die ins Internet durchsickern.
+- **Weitere**: NTP-Server, 6to4-Relays `192.88.99.1` (aufgegeben, RFC 7526), Multicast-Rendezvous-Point
+  (*anycast RP*, RFC 4610), Senken (*sinkhole*), die unerwünschten Verkehr anziehen.
+
+Das **Anycast-Gateway** (*anycast gateway*) eines EVPN-Netzes ist etwas anderes: dieselbe
+Gateway-Adresse (und dieselbe MAC-Adresse) auf allen Access-Switches desselben lokalen Netzes,
+damit jeder Host sein Gateway auf dem Switch findet, an dem er angeschlossen ist.
+""",
+    "Le service et ses instances": "Der Dienst und seine Instanzen",
+    """
+Comme deux paquets successifs d'un même client peuvent atteindre deux instances différentes si le
+routage change entre-temps, l'anycast convient aux services :
+
+- **sans état** ou à échanges courts : une requête DNS (UDP), une requête NTP ; TCP fonctionne tant
+  que les routes sont stables (une connexion qui change d'instance reçoit un `RST`) ;
+- dont **toutes les instances donnent la même réponse** : mêmes zones, même contenu.
+
+Chaque instance a donc deux adresses : l'**adresse du service** (anycast), la même partout, et une
+**adresse unicast** propre, pour l'administrer, la superviser et lui servir d'identifiant
+(router-id). L'adresse du service est posée sur une interface qui ne tombe jamais : `lo` ou une
+interface `dummy`, en /32.
+
+Une instance doit **répondre depuis l'adresse que le client a interrogée**. Un serveur UDP qui
+écoute sur toutes les adresses (`0.0.0.0`) et laisse le noyau choisir l'adresse source répond
+depuis son adresse unicast : le client, qui attend une réponse de l'adresse du service, l'ignore.
+`dig` finit par afficher `timed out`, alors que `tcpdump` montre bien la réponse, partie de
+l'adresse unicast de l'instance. Les serveurs DNS savent l'éviter : unbound avec
+`interface-automatic: yes` (option `IP_PKTINFO` du socket), BIND en ouvrant un socket par adresse.
+
+Pour savoir **quelle instance a répondu**, les serveurs DNS donnent leur nom dans la classe
+`CHAOS` (`id.server` ou `hostname.bind`, type TXT, RFC 4892) ou dans l'option EDNS **NSID**
+(RFC 5001) :
+
+```
+dig @192.0.2.53 id.server CH TXT +short
+dig @192.0.2.53 example.org +nsid
+```
+
+Dans ce TP, unbound tourne sur chaque instance (`/etc/unbound/unbound.conf`) et donne comme
+identité le nom de la machine.
+""": """
+Da zwei aufeinanderfolgende Pakete desselben Clients zwei verschiedene Instanzen erreichen können,
+wenn sich das Routing zwischendurch ändert, eignet sich Anycast für Dienste,
+
+- die **zustandslos** sind oder kurze Austausche haben: eine DNS-Anfrage (UDP), eine NTP-Anfrage;
+  TCP funktioniert, solange die Routen stabil sind (eine Verbindung, die die Instanz wechselt,
+  erhält ein `RST`);
+- bei denen **alle Instanzen dieselbe Antwort geben**: dieselben Zonen, derselbe Inhalt.
+
+Jede Instanz hat daher zwei Adressen: die **Dienstadresse** (Anycast), überall dieselbe, und eine
+eigene **Unicast-Adresse**, um sie zu administrieren, zu überwachen und als ihre Kennung zu dienen
+(Router-ID). Die Dienstadresse wird auf ein Interface gelegt, das nie ausfällt: `lo` oder ein
+`dummy`-Interface, als /32.
+
+Eine Instanz muss **von der Adresse aus antworten, die der Client angefragt hat**. Ein UDP-Server,
+der auf allen Adressen (`0.0.0.0`) lauscht und den Kernel die Quelladresse wählen lässt, antwortet
+von seiner Unicast-Adresse aus: Der Client, der eine Antwort von der Dienstadresse erwartet,
+ignoriert sie. `dig` zeigt schließlich `timed out` an, obwohl `tcpdump` die Antwort durchaus zeigt,
+gesendet von der Unicast-Adresse der Instanz. DNS-Server wissen das zu vermeiden: unbound mit
+`interface-automatic: yes` (Socket-Option `IP_PKTINFO`), BIND, indem es einen Socket pro Adresse
+öffnet.
+
+Um zu erfahren, **welche Instanz geantwortet hat**, geben DNS-Server ihren Namen in der Klasse
+`CHAOS` (`id.server` oder `hostname.bind`, Typ TXT, RFC 4892) oder in der EDNS-Option **NSID**
+(RFC 5001) an:
+
+```
+dig @192.0.2.53 id.server CH TXT +short
+dig @192.0.2.53 example.org +nsid
+```
+
+In diesem Labor läuft unbound auf jeder Instanz (`/etc/unbound/unbound.conf`) und gibt als
+Identität den Namen der Maschine an.
+""",
+    "Anycast dans OSPF": "Anycast in OSPF",
+    """
+Dans un domaine OSPF, chaque instance annonce l'adresse du service, en /32 :
+
+- le plus simple : l'instance fait elle-même tourner OSPF (FRR, BIRD…) avec son routeur, et
+  annonce l'adresse posée sur `lo` comme un réseau OSPF ordinaire (`network 192.0.2.53/32 area 0`).
+  Elle apparaît dans la LSA de routeur de l'instance (`show ip ospf database router`), comme un
+  lien *stub* ; une adresse de `lo` est annoncée avec le coût **0** ;
+- ou bien comme une **route externe** (LSA de type 5), par `redistribute connected` filtré par une
+  route-map (section @@ref:external@@) ;
+- ou encore par le routeur, avec une route statique vers l'adresse unicast de l'instance,
+  redistribuée : simple, mais le routeur n'apprend rien si le serveur tombe.
+
+Chaque routeur calcule ses plus courts chemins comme d'habitude et trouve l'adresse du service
+derrière **plusieurs** routeurs : il garde le moins coûteux. Le domaine se partage ainsi en zones
+d'attraction, une par instance. Un routeur à **égale distance** de deux instances installe une
+route **ECMP** à deux prochains sauts (section @@ref:ecmp@@).
+
+### @@sec:router-id@@ Le piège du router-id
+
+Le router-id identifie un routeur OSPF : il doit être **unique** dans le domaine. Sans
+`ospf router-id`, FRR choisit la plus grande adresse des interfaces de bouclage, sinon la plus
+grande adresse des autres interfaces. Sur une instance anycast, c'est souvent… l'adresse du
+service, **la même sur toutes les instances**. Deux routeurs de même router-id ne forment pas
+forcément d'adjacence entre eux, mais leurs LSA portent le même identifiant : chacun reçoit la
+LSA de l'autre, la prend pour une version de la sienne, et la réémet avec un numéro de séquence
+plus grand ; les deux s'écrasent sans fin, et les routes vers l'une puis l'autre instance
+apparaissent et disparaissent. FRR ne le signale pas dans son journal : c'est `show ip ospf database
+router ID` qui le montre, avec une LSA dont l'âge repart sans cesse à zéro et dont le contenu change
+d'une lecture à l'autre. **Fixez toujours le router-id** d'une instance
+à son adresse unicast. Un changement de router-id ne prend effet qu'après
+`clear ip ospf process` (FRR le rappelle).
+""": """
+In einer OSPF-Domäne kündigt jede Instanz die Dienstadresse als /32 an:
+
+- am einfachsten: Die Instanz betreibt selbst OSPF (FRR, BIRD…) mit ihrem Router und kündigt die
+  auf `lo` gelegte Adresse wie ein gewöhnliches OSPF-Netz an (`network 192.0.2.53/32 area 0`).
+  Sie erscheint im Router-LSA der Instanz (`show ip ospf database router`) als *Stub*-Link; eine
+  Adresse von `lo` wird mit den Kosten **0** angekündigt;
+- oder als **externe Route** (Typ-5-LSA), durch `redistribute connected`, gefiltert durch eine
+  Route-Map (Abschnitt @@ref:external@@);
+- oder auch durch den Router, mit einer statischen Route zur Unicast-Adresse der Instanz, die
+  redistribuiert wird: einfach, aber der Router erfährt nichts, wenn der Server ausfällt.
+
+Jeder Router berechnet wie üblich seine kürzesten Wege und findet die Dienstadresse hinter
+**mehreren** Routern: Er behält den günstigsten. Die Domäne teilt sich so in Einzugsbereiche auf,
+einen pro Instanz. Ein Router in **gleicher Entfernung** zu zwei Instanzen installiert eine
+**ECMP**-Route mit zwei Next Hops (Abschnitt @@ref:ecmp@@).
+
+### @@sec:router-id@@ Die Router-ID-Falle
+
+Die Router-ID identifiziert einen OSPF-Router: Sie muss in der Domäne **eindeutig** sein. Ohne
+`ospf router-id` wählt FRR die höchste Adresse der Loopback-Interfaces, sonst die höchste Adresse
+der übrigen Interfaces. Auf einer Anycast-Instanz ist das oft… die Dienstadresse, **auf allen
+Instanzen dieselbe**. Zwei Router mit derselben Router-ID bilden nicht unbedingt eine Nachbarschaft
+miteinander, aber ihre LSAs tragen dieselbe Kennung: Jeder empfängt das LSA des anderen, hält es
+für eine Version seines eigenen und erzeugt es mit einer höheren Sequenznummer neu; die beiden
+überschreiben sich endlos, und die Routen zur einen, dann zur anderen Instanz erscheinen und
+verschwinden. FRR meldet das nicht in seinem Log: `show ip ospf database
+router ID` zeigt es, mit einem LSA, dessen Alter ständig auf null zurückspringt und dessen Inhalt
+sich von einer Abfrage zur nächsten ändert. **Setzen Sie die Router-ID** einer Instanz **immer**
+auf ihre Unicast-Adresse. Eine Änderung der Router-ID wird erst nach
+`clear ip ospf process` wirksam (FRR weist darauf hin).
+""",
+    "Instance principale et secours : routes externes": "Primäre und Backup-Instanz: externe Routen",
+    """
+Annoncer l'adresse comme un lien de l'instance envoie chaque client vers l'instance **la plus
+proche**. On peut au contraire vouloir une instance **principale** qui reçoit tout le trafic, et
+une instance de **secours** qui ne sert que si la principale disparaît. Les routes externes d'OSPF
+le permettent. Une route externe (LSA de type 5, émise par un **ASBR**) porte une métrique et un
+type :
+
+| type | coût comparé entre deux ASBR | effet en anycast |
+|------|------------------------------|------------------|
+| **E2** (`metric-type 2`, défaut de FRR) | la métrique externe **seule** ; à égalité, le coût jusqu'à l'ASBR départage | la plus petite métrique gagne partout : principale / secours |
+| **E1** (`metric-type 1`) | métrique externe **+** coût interne jusqu'à l'ASBR | l'instance la plus proche, corrigée par la métrique |
+
+Sur une instance (FRR) :
+
+```
+ip prefix-list ANYCAST seq 10 permit 192.0.2.53/32
+route-map ANYCAST permit 10
+ match ip address prefix-list ANYCAST
+ set metric 20
+ set metric-type type-2
+ exit
+router ospf
+ redistribute connected route-map ANYCAST
+ exit
+```
+
+La route-map est indispensable : sans elle, `redistribute connected` annoncerait **tous** les
+réseaux connectés de l'instance. `show ip ospf database external` montre les LSA de type 5 (qui les
+émet, avec quelle métrique et quel type), `show ip ospf route` les routes choisies : `N E2 …
+[20/30]` se lit « coût jusqu'à l'ASBR 20, métrique externe 30 ».
+""": """
+Die Adresse als Link der Instanz anzukündigen schickt jeden Client zur **nächstgelegenen**
+Instanz. Man kann stattdessen eine **primäre** Instanz wollen, die den gesamten Verkehr erhält, und
+eine **Backup**-Instanz, die nur dann dient, wenn die primäre verschwindet. Die externen Routen von
+OSPF machen das möglich. Eine externe Route (Typ-5-LSA, erzeugt von einem **ASBR**) trägt eine
+Metrik und einen Typ:
+
+| Typ | zwischen zwei ASBR verglichene Kosten | Wirkung bei Anycast |
+|------|------------------------------|------------------|
+| **E2** (`metric-type 2`, Voreinstellung von FRR) | **nur** die externe Metrik; bei Gleichstand entscheiden die Kosten bis zum ASBR | die kleinste Metrik gewinnt überall: primär / Backup |
+| **E1** (`metric-type 1`) | externe Metrik **+** interne Kosten bis zum ASBR | die nächstgelegene Instanz, korrigiert durch die Metrik |
+
+Auf einer Instanz (FRR):
+
+```
+ip prefix-list ANYCAST seq 10 permit 192.0.2.53/32
+route-map ANYCAST permit 10
+ match ip address prefix-list ANYCAST
+ set metric 20
+ set metric-type type-2
+ exit
+router ospf
+ redistribute connected route-map ANYCAST
+ exit
+```
+
+Die Route-Map ist unverzichtbar: Ohne sie würde `redistribute connected` **alle** direkt
+verbundenen Netze der Instanz ankündigen. `show ip ospf database external` zeigt die Typ-5-LSAs
+(wer sie erzeugt, mit welcher Metrik und welchem Typ), `show ip ospf route` die gewählten Routen:
+`N E2 …
+[20/30]` liest sich als „Kosten bis zum ASBR 20, externe Metrik 30“.
+""",
+    "Suivre l'état du service": "Den Zustand des Dienstes verfolgen",
+    """
+Le routage ne sait rien du service : si unbound s'arrête ou se bloque sur une instance, celle-ci
+continue d'annoncer l'adresse et **tous les clients de sa zone d'attraction sont privés de
+service** (un *trou noir*), alors que les autres instances fonctionnent. L'annonce doit donc
+suivre l'état du service : un **health check** interroge le service régulièrement, **retire
+l'adresse** (ou l'annonce) quand il ne répond plus et la remet quand il répond de nouveau.
+
+```
+#!/bin/sh
+# /usr/local/sbin/anycast-health : n'annoncer le service que s'il répond
+while true; do
+    if dig +time=1 +tries=1 @127.0.0.1 id.server CH TXT >/dev/null 2>&1; then
+        …   # le service répond : l'adresse doit être sur lo (ip addr add, si elle n'y est pas)
+    else
+        …   # il ne répond pas : retirer l'adresse (ip addr del)
+    fi
+    sleep 1
+done
+```
+
+- **Interrogez le service comme un client** (une vraie requête, avec un délai) : un processus
+  présent mais figé passe les tests `pidof` ou `systemctl is-active` et ne répond plus.
+- **N'interrogez pas l'adresse du service** : une fois l'adresse retirée, la requête part vers une
+  autre instance, qui répond ; le script remet l'adresse, la requête suivante échoue de nouveau…
+  l'annonce oscille. Interrogez `127.0.0.1` ou l'adresse unicast.
+- Le script ne doit pas « réparer » le service (le redémarrer) : c'est un autre rôle.
+- Lancez-le pour qu'il tourne en permanence, par exemple comme service systemd :
+
+```
+# /etc/systemd/system/anycast-health.service
+[Unit]
+Description=Anycast health check
+After=unbound.service
+
+[Service]
+ExecStart=/usr/local/sbin/anycast-health
+Restart=always
+
+[Install]
+WantedBy=multi-user.target
+```
+
+puis `systemctl daemon-reload` et `systemctl enable --now anycast-health` (dans les conteneurs du
+TP, `systemctl` est un remplaçant qui lance le processus ; `systemctl status anycast-health` le
+montre).
+
+Retirer l'adresse de `lo` suffit : ospfd retire le lien de sa LSA de routeur, les autres routeurs
+recalculent leurs routes et choisissent l'instance suivante. Le **délai de bascule** est la somme
+de l'intervalle du test, de son délai d'attente, du délai avant la nouvelle LSA (OSPF ne réémet
+pas la même LSA plus d'une fois toutes les **5 s**, *MinLSInterval*) et du calcul SPF. En
+production, on ajoute de l'hystérésis (plusieurs échecs avant de retirer, plusieurs succès avant de
+remettre) pour éviter les oscillations.
+""": """
+Das Routing weiß nichts vom Dienst: Wenn unbound auf einer Instanz anhält oder hängt, kündigt
+diese die Adresse weiter an, und **alle Clients ihres Einzugsbereichs sind ohne Dienst** (ein
+*schwarzes Loch*), während die anderen Instanzen funktionieren. Die Ankündigung muss daher dem
+Zustand des Dienstes folgen: Ein **Health Check** fragt den Dienst regelmäßig ab, **entfernt die
+Adresse** (oder die Ankündigung), wenn er nicht mehr antwortet, und setzt sie wieder, wenn er
+wieder antwortet.
+
+```
+#!/bin/sh
+# /usr/local/sbin/anycast-health: den Dienst nur ankündigen, wenn er antwortet
+while true; do
+    if dig +time=1 +tries=1 @127.0.0.1 id.server CH TXT >/dev/null 2>&1; then
+        …   # der Dienst antwortet: Die Adresse muss auf lo liegen (ip addr add, falls sie fehlt)
+    else
+        …   # er antwortet nicht: die Adresse entfernen (ip addr del)
+    fi
+    sleep 1
+done
+```
+
+- **Fragen Sie den Dienst wie ein Client ab** (eine echte Anfrage, mit einem Timeout): Ein Prozess,
+  der vorhanden, aber eingefroren ist, besteht die Tests `pidof` oder `systemctl is-active` und
+  antwortet nicht mehr.
+- **Fragen Sie nicht die Dienstadresse ab**: Sobald die Adresse entfernt ist, geht die Anfrage an
+  eine andere Instanz, die antwortet; das Skript setzt die Adresse wieder, die nächste Anfrage
+  scheitert erneut… die Ankündigung flattert. Fragen Sie `127.0.0.1` oder die Unicast-Adresse ab.
+- Das Skript darf den Dienst nicht „reparieren“ (neu starten): Das ist eine andere Aufgabe.
+- Starten Sie es so, dass es dauerhaft läuft, zum Beispiel als systemd-Dienst:
+
+```
+# /etc/systemd/system/anycast-health.service
+[Unit]
+Description=Anycast health check
+After=unbound.service
+
+[Service]
+ExecStart=/usr/local/sbin/anycast-health
+Restart=always
+
+[Install]
+WantedBy=multi-user.target
+```
+
+danach `systemctl daemon-reload` und `systemctl enable --now anycast-health` (in den Containern des
+Labors ist `systemctl` ein Ersatz, der den Prozess startet; `systemctl status anycast-health` zeigt
+ihn an).
+
+Es genügt, die Adresse von `lo` zu entfernen: ospfd entfernt den Link aus seinem Router-LSA, die
+anderen Router berechnen ihre Routen neu und wählen die nächste Instanz. Die **Umschaltzeit** ist
+die Summe aus dem Testintervall, seinem Timeout, der Wartezeit vor dem neuen LSA (OSPF erzeugt
+dasselbe LSA nicht öfter als einmal alle **5 s** neu, *MinLSInterval*) und der SPF-Berechnung. In
+der Produktion fügt man eine Hysterese hinzu (mehrere Fehlschläge vor dem Entfernen, mehrere
+Erfolge vor dem Wiedersetzen), um ein Flattern zu vermeiden.
+""",
+    "Panne d'un serveur : BFD": "Ausfall eines Servers: BFD",
+    """
+Le health check couvre la panne du **service**. Si l'instance entière disparaît sans prévenir
+(panne, câble, carte réseau figée), son routeur ne s'en aperçoit qu'à l'expiration du *dead
+interval* OSPF (40 s par défaut) : pendant ce temps, il continue de lui envoyer le trafic.
+**BFD** (*Bidirectional Forwarding Detection*, RFC 5880) détecte la perte d'un voisin en
+quelques centaines de millisecondes : les deux extrémités s'échangent de petits paquets UDP (port
+3784) à un rythme rapide, et déclarent la session morte après `detect-multiplier` paquets
+manqués. Le temps de détection vaut l'intervalle de réception négocié multiplié par le
+multiplicateur du voisin : 100 ms × 3 = 300 ms. OSPF s'abonne à BFD et abandonne aussitôt
+l'adjacence.
+
+Avec FRR (démon `bfdd`), sur **les deux** extrémités :
+
+```
+bfd
+ profile fast
+  receive-interval 100
+  transmit-interval 100
+  detect-multiplier 3
+  exit
+ exit
+interface eth0
+ ip ospf bfd
+ ip ospf bfd profile fast
+ exit
+```
+
+`show bfd peers` liste les sessions, leur état et les intervalles négociés.
+""": """
+Der Health Check deckt den Ausfall des **Dienstes** ab. Verschwindet die gesamte Instanz ohne
+Vorwarnung (Absturz, Kabel, eingefrorene Netzwerkkarte), bemerkt ihr Router das erst beim Ablauf
+des OSPF-*Dead Interval* (standardmäßig 40 s): Währenddessen schickt er ihr weiter den Verkehr.
+**BFD** (*Bidirectional Forwarding Detection*, RFC 5880) erkennt den Verlust eines Nachbarn
+innerhalb weniger hundert Millisekunden: Die beiden Enden tauschen in schnellem Takt kleine
+UDP-Pakete (Port 3784) aus und erklären die Sitzung nach `detect-multiplier` verpassten Paketen für
+tot. Die Erkennungszeit ist das ausgehandelte Empfangsintervall multipliziert mit dem Multiplikator
+des Nachbarn: 100 ms × 3 = 300 ms. OSPF abonniert BFD und gibt die Nachbarschaft sofort auf.
+
+Mit FRR (Daemon `bfdd`), auf **beiden** Enden:
+
+```
+bfd
+ profile fast
+  receive-interval 100
+  transmit-interval 100
+  detect-multiplier 3
+  exit
+ exit
+interface eth0
+ ip ospf bfd
+ ip ospf bfd profile fast
+ exit
+```
+
+`show bfd peers` listet die Sitzungen, ihren Zustand und die ausgehandelten Intervalle auf.
+""",
+    "ECMP et flux": "ECMP und Flows",
+    """
+Un routeur qui a deux routes de même coût vers l'adresse du service (**ECMP**) répartit le trafic
+**par flux** et non par paquet : il calcule une empreinte (*hash*) des en-têtes et l'associe à un
+prochain saut. Tous les paquets d'un même flux suivent ainsi le même chemin, ce qui est
+indispensable en anycast (une connexion TCP coupée en deux instances ne fonctionne pas). Sous
+Linux, `net.ipv4.fib_multipath_hash_policy` choisit les champs du calcul :
+
+| valeur | champs | effet pour un client |
+|--------|--------|----------------------|
+| `0` (défaut) | adresses source et destination (L3) | toutes ses requêtes vont à la **même** instance |
+| `1` | adresses **et ports**, protocole (L4) | chaque flux (port source différent) peut aller à une instance différente |
+
+`sysctl -w net.ipv4.fib_multipath_hash_policy=1` s'applique aussitôt (dans un fichier de
+`/etc/sysctl.d/` pour le garder au redémarrage). `ip route get <adresse> ipproto udp sport N dport
+53` montre le prochain saut choisi pour un flux donné. Quand une instance disparaît ou revient, les
+flux sont redistribués : des connexions TCP en cours peuvent changer d'instance et être coupées.
+""": """
+Ein Router, der zwei Routen gleicher Kosten zur Dienstadresse hat (**ECMP**), verteilt den Verkehr
+**pro Flow** und nicht pro Paket: Er berechnet einen *Hash* der Header und ordnet ihn einem Next
+Hop zu. Alle Pakete eines Flows folgen so demselben Weg, was bei Anycast unverzichtbar ist (eine
+TCP-Verbindung, die auf zwei Instanzen aufgeteilt ist, funktioniert nicht). Unter Linux wählt
+`net.ipv4.fib_multipath_hash_policy` die Felder der Berechnung:
+
+| Wert | Felder | Wirkung für einen Client |
+|--------|--------|----------------------|
+| `0` (Standard) | Quell- und Zieladressen (L3) | alle seine Anfragen gehen an **dieselbe** Instanz |
+| `1` | Adressen **und Ports**, Protokoll (L4) | jeder Flow (anderer Quellport) kann an eine andere Instanz gehen |
+
+`sysctl -w net.ipv4.fib_multipath_hash_policy=1` wirkt sofort (in einer Datei unter
+`/etc/sysctl.d/`, um es über einen Neustart hinweg zu behalten). `ip route get <Adresse> ipproto udp sport N dport
+53` zeigt den für einen bestimmten Flow gewählten Next Hop. Wenn eine Instanz verschwindet oder
+zurückkommt, werden die Flows neu verteilt: Laufende TCP-Verbindungen können die Instanz wechseln
+und abgebrochen werden.
+""",
+    "Anycast entre domaines : BGP": "Anycast zwischen Domänen: BGP",
+    """
+Sur Internet, chaque site de l'opérateur du service annonce **le même préfixe** en BGP à ses
+fournisseurs et à ses pairs. Les autres AS reçoivent plusieurs chemins vers ce préfixe et en
+choisissent un avec le processus de décision de BGP (préférence locale, puis **chemin d'AS le plus
+court**, origine, MED, eBGP plutôt qu'iBGP, coût IGP jusqu'au prochain saut…).
+
+- **Un /24 au moins** : les opérateurs filtrent les préfixes IPv4 plus longs qu'un /24 (/48 en
+  IPv6). On annonce donc un /24 dont l'adresse du service fait partie, et pas le /32 du service.
+- **Une route pour `network`** : FRR n'annonce un préfixe déclaré par `network` que si une route
+  identique existe dans sa table (`bgp network import-check`) ; sinon le préfixe apparaît sans `*`
+  (non valide) dans `show bgp ipv4 unicast`. On crée une route sans issue :
+  `ip route 198.51.100.0/24 blackhole`. L'adresse du service, posée sur `lo`, est plus précise et
+  reste livrée localement ; les autres adresses du /24 partent à la poubelle.
+- **Une politique explicite** : FRR applique la RFC 8212 (`bgp ebgp-requires-policy`) : sans
+  route-map (ou prefix-list) en sortie vers un pair eBGP, il ne lui envoie rien ; sans politique
+  en entrée, il n'accepte rien. `show bgp summary` affiche alors `(Policy)`. N'annoncez que le
+  préfixe du service : une instance n'a pas à transporter le trafic des autres (elle n'est pas un
+  AS de transit).
+- **Le même AS d'origine** sur tous les sites (le cas le plus courant) : un site ne reçoit jamais
+  la route d'un autre site, car tout routeur BGP rejette une route dont le chemin d'AS contient
+  son propre AS (détection de boucle). Les sites ne peuvent donc pas se secourir par BGP ; ils
+  utilisent leurs adresses unicast pour communiquer. Avec des AS d'origine différents, le préfixe
+  a plusieurs origines (*MOAS*) : il faut alors une ROA RPKI pour chacune.
+- Une instance qui n'a qu'un fournisseur n'a besoin d'aucune route : une route par défaut vers
+  lui suffit ; elle refuse tout en entrée (`route-map DENY-ALL deny 10`).
+
+« Le plus proche » devient « le chemin d'AS le plus court » : un client peut être servi par une
+instance lointaine si elle est à moins d'AS que l'instance voisine.
+""": """
+Im Internet kündigt jeder Standort des Betreibers des Dienstes **dasselbe Präfix** per BGP seinen
+Providern und seinen Peers an. Die anderen AS erhalten mehrere Wege zu diesem Präfix und wählen
+einen davon mit dem BGP-Entscheidungsprozess aus (Local Preference, dann **kürzester AS-Pfad**,
+Origin, MED, eBGP vor iBGP, IGP-Kosten bis zum Next Hop…).
+
+- **Mindestens ein /24**: Die Provider filtern IPv4-Präfixe, die länger als ein /24 sind (/48 in
+  IPv6). Man kündigt daher ein /24 an, zu dem die Dienstadresse gehört, und nicht das /32 des
+  Dienstes.
+- **Eine Route für `network`**: FRR kündigt ein mit `network` deklariertes Präfix nur an, wenn eine
+  identische Route in seiner Tabelle existiert (`bgp network import-check`); sonst erscheint das
+  Präfix ohne `*` (nicht gültig) in `show bgp ipv4 unicast`. Man legt eine Route ins Leere an:
+  `ip route 198.51.100.0/24 blackhole`. Die Dienstadresse auf `lo` ist spezifischer und wird
+  weiterhin lokal zugestellt; die übrigen Adressen des /24 landen im Papierkorb.
+- **Eine explizite Policy**: FRR wendet RFC 8212 an (`bgp ebgp-requires-policy`): Ohne ausgehende
+  Route-Map (oder Prefix-List) zu einem eBGP-Peer schickt es ihm nichts; ohne eingehende Policy
+  akzeptiert es nichts. `show bgp summary` zeigt dann `(Policy)` an. Kündigen Sie nur das Präfix
+  des Dienstes an: Eine Instanz hat den Verkehr anderer nicht zu transportieren (sie ist kein
+  Transit-AS).
+- **Dasselbe Ursprungs-AS** an allen Standorten (der häufigste Fall): Ein Standort erhält nie die
+  Route eines anderen Standorts, denn jeder BGP-Router verwirft eine Route, deren AS-Pfad sein
+  eigenes AS enthält (Schleifenerkennung). Die Standorte können sich daher nicht per BGP
+  gegenseitig absichern; sie verwenden ihre Unicast-Adressen, um miteinander zu kommunizieren. Mit
+  verschiedenen Ursprungs-AS hat das Präfix mehrere Ursprünge (*MOAS*): Dann braucht man für jeden
+  davon eine RPKI-ROA.
+- Eine Instanz, die nur einen Provider hat, braucht keine Route: Eine Default-Route zu ihm genügt;
+  sie lehnt eingehend alles ab (`route-map DENY-ALL deny 10`).
+
+„Der nächstgelegene“ wird zu „der kürzeste AS-Pfad“: Ein Client kann von einer weit entfernten
+Instanz bedient werden, wenn sie weniger AS entfernt ist als die benachbarte Instanz.
+""",
+    "Ingénierie du trafic": "Traffic Engineering",
+    """
+L'opérateur influence le choix des autres AS par ce qu'il annonce, avec une route-map de sortie :
+
+- **Allonger le chemin d'AS** (*AS-path prepending*) : `set as-path prepend 64500 64500 64500`
+  répète son propre AS. Les AS qui ont un chemin plus court préfèrent l'autre site : on en fait
+  un site de **secours**, qui ne reçoit le trafic que si les autres disparaissent. À longueur
+  égale, d'autres critères départagent (origine, MED, router-id…) : un seul ajout ne suffit pas
+  toujours. Un fournisseur qui donne une préférence locale plus forte aux routes de ses clients
+  ignore le prepending ; beaucoup proposent des **communautés** pour la faire baisser.
+- **Les communautés bien connues** (RFC 1997) : `no-export` (`65535:65281`) demande au voisin
+  d'utiliser la route et de la diffuser dans son AS, mais de **ne l'annoncer à aucun pair eBGP** ;
+  `no-advertise` interdit même de la diffuser. Les serveurs racine s'en servent pour leurs
+  **nœuds locaux** : une instance installée chez un opérateur ou à un point d'échange, annoncée
+  avec `no-export`, ne sert que cet opérateur et ses utilisateurs, tandis que les **nœuds
+  globaux** sont annoncés à tout Internet.
+
+```
+route-map TO-ISP permit 10
+ match ip address prefix-list ANYCAST
+ set community no-export
+ exit
+```
+
+FRR envoie les communautés à ses voisins sans réglage particulier. Une modification de route-map
+est appliquée aux annonces au bout de quelques secondes (`bgp route-map delay-timer`, 5 s) ;
+`clear bgp * soft out` force une nouvelle annonce. `show bgp ipv4 unicast PRÉFIXE` détaille chaque
+chemin, avec ses communautés.
+""": """
+Der Betreiber beeinflusst die Wahl der anderen AS durch das, was er ankündigt, mit einer
+ausgehenden Route-Map:
+
+- **Den AS-Pfad verlängern** (*AS-path prepending*): `set as-path prepend 64500 64500 64500`
+  wiederholt sein eigenes AS. Die AS, die einen kürzeren Pfad haben, bevorzugen den anderen
+  Standort: Man macht daraus einen **Backup**-Standort, der den Verkehr nur erhält, wenn die anderen
+  verschwinden. Bei gleicher Länge entscheiden andere Kriterien (Origin, MED, Router-ID…): Ein
+  einziges Voranstellen genügt nicht immer. Ein Provider, der den Routen seiner Kunden eine höhere
+  Local Preference gibt, ignoriert das Prepending; viele bieten **Communities** an, um sie zu senken.
+- **Die Well-known Communities** (RFC 1997): `no-export` (`65535:65281`) bittet den Nachbarn, die
+  Route zu verwenden und in seinem AS zu verbreiten, sie aber **keinem eBGP-Peer anzukündigen**;
+  `no-advertise` verbietet sogar, sie zu verbreiten. Die Root-Server nutzen das für ihre **lokalen
+  Knoten**: Eine Instanz, die bei einem Provider oder an einem Internet Exchange Point installiert
+  und mit `no-export` angekündigt ist, bedient nur diesen Provider und seine Nutzer, während die
+  **globalen Knoten** dem ganzen Internet angekündigt werden.
+
+```
+route-map TO-ISP permit 10
+ match ip address prefix-list ANYCAST
+ set community no-export
+ exit
+```
+
+FRR schickt die Communities ohne besondere Einstellung an seine Nachbarn. Eine Änderung einer
+Route-Map wird nach einigen Sekunden auf die Ankündigungen angewendet (`bgp route-map delay-timer`,
+5 s); `clear bgp * soft out` erzwingt eine neue Ankündigung. `show bgp ipv4 unicast PRÄFIX` zeigt
+jeden Pfad im Detail, mit seinen Communities.
+""",
+    "FRR : rappels": "FRR: zur Erinnerung",
+    """
+Les routeurs et les instances font tourner **FRRouting** ; on le configure avec `vtysh`
+(`configure terminal`, les commandes, `end`, puis `write` pour enregistrer dans
+`/etc/frr/frr.conf`). Une commande se supprime en la préfixant par `no`, et peut être passée depuis
+le shell : `vtysh -c "show ip route"`. Les démons actifs sont dans `/etc/frr/daemons`.
+
+OSPF sur une instance (l'adresse du service sur `lo`, l'adresse unicast `10.1.16.2` sur `eth0`) :
+
+```
+ip addr add 192.0.2.53/32 dev lo                 # shell
+vtysh
+configure terminal
+ router ospf
+  ospf router-id 10.1.16.2
+  network 10.1.16.0/24 area 0
+  network 192.0.2.53/32 area 0
+  exit
+ end
+write
+```
+
+FRR refuse de mélanger les instructions `network` et `ip ospf area` (mode interface) dans un même
+processus : choisissez l'une des deux formes.
+
+BGP sur une instance (AS 64500, fournisseur `10.1.80.5` dans l'AS 65010) :
+
+```
+configure terminal
+ ip route 198.51.100.0/24 blackhole
+ ip prefix-list ANYCAST seq 10 permit 198.51.100.0/24
+ route-map TO-ISP permit 10
+  match ip address prefix-list ANYCAST
+  exit
+ route-map DENY-ALL deny 10
+  exit
+ router bgp 64500
+  bgp router-id 10.1.80.6
+  neighbor 10.1.80.5 remote-as 65010
+  address-family ipv4 unicast
+   network 198.51.100.0/24
+   neighbor 10.1.80.5 route-map DENY-ALL in
+   neighbor 10.1.80.5 route-map TO-ISP out
+   exit-address-family
+  exit
+ end
+write
+```
+
+| commande | ce qu'elle montre |
+|----------|-------------------|
+| `show ip ospf neighbor` | les adjacences |
+| `show ip ospf` | le router-id, ASBR ou non |
+| `show ip ospf database router` / `external` | les LSA de routeur (liens *stub*) / de type 5 |
+| `show ip ospf route` | les routes d'OSPF, leur coût et leur type |
+| `show bgp summary` | les sessions BGP, les préfixes reçus et envoyés, `(Policy)` |
+| `show bgp ipv4 unicast [PRÉFIXE]` | la table BGP, le détail des chemins d'un préfixe |
+| `show bgp ipv4 unicast neighbors X advertised-routes` | ce qui est annoncé au voisin X |
+| `show bfd peers` | les sessions BFD |
+| `show ip route` | la table de zebra |
+
+Documentation : [FRR — OSPF](https://docs.frrouting.org/en/latest/ospfd.html),
+[BGP](https://docs.frrouting.org/en/latest/bgp.html), [BFD](https://docs.frrouting.org/en/latest/bfd.html).
+""": """
+Die Router und die Instanzen betreiben **FRRouting**; man konfiguriert es mit `vtysh`
+(`configure terminal`, die Befehle, `end`, dann `write`, um in `/etc/frr/frr.conf` zu speichern).
+Ein Befehl wird gelöscht, indem man ihm `no` voranstellt, und kann aus der Shell übergeben werden:
+`vtysh -c "show ip route"`. Die aktiven Daemons stehen in `/etc/frr/daemons`.
+
+OSPF auf einer Instanz (die Dienstadresse auf `lo`, die Unicast-Adresse `10.1.16.2` auf `eth0`):
+
+```
+ip addr add 192.0.2.53/32 dev lo                 # shell
+vtysh
+configure terminal
+ router ospf
+  ospf router-id 10.1.16.2
+  network 10.1.16.0/24 area 0
+  network 192.0.2.53/32 area 0
+  exit
+ end
+write
+```
+
+FRR weigert sich, `network`-Anweisungen und `ip ospf area` (Interface-Modus) im selben Prozess zu
+mischen: Wählen Sie eine der beiden Formen.
+
+BGP auf einer Instanz (AS 64500, Provider `10.1.80.5` im AS 65010):
+
+```
+configure terminal
+ ip route 198.51.100.0/24 blackhole
+ ip prefix-list ANYCAST seq 10 permit 198.51.100.0/24
+ route-map TO-ISP permit 10
+  match ip address prefix-list ANYCAST
+  exit
+ route-map DENY-ALL deny 10
+  exit
+ router bgp 64500
+  bgp router-id 10.1.80.6
+  neighbor 10.1.80.5 remote-as 65010
+  address-family ipv4 unicast
+   network 198.51.100.0/24
+   neighbor 10.1.80.5 route-map DENY-ALL in
+   neighbor 10.1.80.5 route-map TO-ISP out
+   exit-address-family
+  exit
+ end
+write
+```
+
+| Befehl | was er zeigt |
+|----------|-------------------|
+| `show ip ospf neighbor` | die Nachbarschaften |
+| `show ip ospf` | die Router-ID, ASBR oder nicht |
+| `show ip ospf database router` / `external` | die Router-LSAs (*Stub*-Links) / die Typ-5-LSAs |
+| `show ip ospf route` | die OSPF-Routen, ihre Kosten und ihren Typ |
+| `show bgp summary` | die BGP-Sitzungen, die empfangenen und gesendeten Präfixe, `(Policy)` |
+| `show bgp ipv4 unicast [PRÄFIX]` | die BGP-Tabelle, die Details der Pfade eines Präfixes |
+| `show bgp ipv4 unicast neighbors X advertised-routes` | was dem Nachbarn X angekündigt wird |
+| `show bfd peers` | die BFD-Sitzungen |
+| `show ip route` | die Tabelle von zebra |
+
+Dokumentation: [FRR — OSPF](https://docs.frrouting.org/en/latest/ospfd.html),
+[BGP](https://docs.frrouting.org/en/latest/bgp.html), [BFD](https://docs.frrouting.org/en/latest/bfd.html).
+""",
+    "Diagnostic": "Diagnose",
+    """
+- `dig @ADRESSE id.server CH TXT +short` : quelle instance répond ;
+- `ip route get ADRESSE`, `traceroute -n ADRESSE` : le prochain saut choisi, le chemin suivi ;
+- `ip -br addr show dev lo` : les adresses de bouclage d'une instance ;
+- `tcpdump -ni eth0 port 53` : les requêtes qui arrivent et l'adresse source des réponses ;
+- `/var/log/frr/frr.log` : le journal de FRR ;
+- `unbound-checkconf` : vérifie la configuration d'unbound ; les conteneurs n'ont pas de syslog :
+  pour voir le journal d'unbound, arrêtez-le (`systemctl stop unbound`) et relancez-le au premier
+  plan avec `unbound -dd -v` (`-dd` : journal sur la sortie d'erreur).
+
+| symptôme | causes à vérifier |
+|----------|-------------------|
+| une route vers le service mais pas de réponse | service arrêté ou bloqué sur l'instance choisie (health check), instance parasite qui annonce l'adresse sans service, adresse du service absente de l'instance |
+| `dig` sans réponse (`timed out`) alors que `tcpdump` voit passer la réponse | l'instance répond depuis son adresse unicast (serveur UDP sans `IP_PKTINFO`) |
+| routes vers le service qui apparaissent et disparaissent | router-id dupliqué, health check qui interroge l'adresse du service |
+| une instance n'attire aucun client | adresse mal saisie, réseau non annoncé, adjacence absente, métrique externe |
+| préfixe BGP absent chez le fournisseur | `(Policy)` dans `show bgp summary`, préfixe non valide (`network` sans route), préfixe trop long filtré, session non établie |
+""": """
+- `dig @ADRESSE id.server CH TXT +short`: welche Instanz antwortet;
+- `ip route get ADRESSE`, `traceroute -n ADRESSE`: der gewählte Next Hop, der genommene Weg;
+- `ip -br addr show dev lo`: die Loopback-Adressen einer Instanz;
+- `tcpdump -ni eth0 port 53`: die ankommenden Anfragen und die Quelladresse der Antworten;
+- `/var/log/frr/frr.log`: das Log von FRR;
+- `unbound-checkconf`: prüft die Konfiguration von unbound; die Container haben kein syslog: Um das
+  Log von unbound zu sehen, halten Sie es an (`systemctl stop unbound`) und starten Sie es im
+  Vordergrund neu mit `unbound -dd -v` (`-dd`: Log auf die Standardfehlerausgabe).
+
+| Symptom | zu prüfende Ursachen |
+|----------|-------------------|
+| eine Route zum Dienst, aber keine Antwort | Dienst auf der gewählten Instanz angehalten oder hängend (Health Check), unerwünschte Instanz, die die Adresse ohne Dienst ankündigt, Dienstadresse fehlt auf der Instanz |
+| `dig` ohne Antwort (`timed out`), obwohl `tcpdump` die Antwort vorbeikommen sieht | die Instanz antwortet von ihrer Unicast-Adresse aus (UDP-Server ohne `IP_PKTINFO`) |
+| Routen zum Dienst, die erscheinen und verschwinden | doppelte Router-ID, Health Check, der die Dienstadresse abfragt |
+| eine Instanz zieht keinen Client an | falsch eingegebene Adresse, Netz nicht angekündigt, fehlende Nachbarschaft, externe Metrik |
+| BGP-Präfix fehlt beim Provider | `(Policy)` in `show bgp summary`, Präfix nicht gültig (`network` ohne Route), zu langes Präfix gefiltert, Sitzung nicht aufgebaut |
+""",
+    "Partie 1 : solution (instance la plus proche)": "Teil 1: Lösung (nächstgelegene Instanz)",
+    "Partie 2 : solution (principale et secours)": "Teil 2: Lösung (primär und Backup)",
+    "Partie 3 : solution (health check)": "Teil 3: Lösung (Health Check)",
+    "Partie 4 : solution (dépannage OSPF)": "Teil 4: Lösung (OSPF-Fehlersuche)",
+    "Partie 5 : solution (BGP)": "Teil 5: Lösung (BGP)",
+    "Partie 6 : solution (ingénierie du trafic)": "Teil 6: Lösung (Traffic Engineering)",
+    "Partie 7 : solution (dépannage BGP)": "Teil 7: Lösung (BGP-Fehlersuche)",
+    "Bonus : solution (BFD)": "Bonus: Lösung (BFD)",
+    "Bonus : solution (ECMP par flux)": "Bonus: Lösung (ECMP pro Flow)",
+    "Organisation du TP": "Aufbau des Labors",
+    """
+Lisez l'onglet **Informations** : il présente l'anycast, ses usages, son fonctionnement avec OSPF
+puis avec BGP, le suivi de l'état du service, BFD, ECMP, et rappelle la configuration de FRR.
+
+**Le réseau.** Il est fait de **neuf sites indépendants**, un par partie, chacun avec sa couleur
+sur le schéma. Chaque site héberge son propre exemplaire du service : un service DNS (unbound)
+installé sur plusieurs **instances** `*_dnsN`.
+
+| partie | site | machines |
+|--------|------|----------|
+{site_rows}
+
+- **Adresse du service** : `{s_o}` dans les sites OSPF (`near`, `prim`, `hc`, `ofix`, `bfd`,
+  `ecmp`) ; préfixe anycast `{prefix}` et adresse `{s_b}` dans les sites BGP (`bgp`, `te`,
+  `bfix`). Le nom `anycast` la désigne dans les fichiers `/etc/hosts`.
+- Sur chaque instance, unbound répond à `dig @ADRESSE id.server CH TXT +short` par le nom de la
+  machine (section @@ref:service@@).
+- Les routeurs et les instances font tourner **FRRouting** (FRR) : configurez-les avec `vtysh`
+  (section @@ref:frr@@). Les routeurs des sites OSPF sont configurés (aire 0, router-id = adresse
+  de bouclage) ; les routeurs des opérateurs (`*_isp*`) n'ont pas de terminal.
+- Toutes les adresses unicast sont en place ; chaque instance a une route par défaut vers son
+  routeur.
+- Les fichiers `/etc/hosts` contiennent les noms : `near_r2-eth1` désigne l'adresse de
+  l'interface `eth1` de `near_r2`, `near_r2-lo` son adresse de bouclage.
+- AS de l'opérateur du service : **{asn}** ; opérateurs A, B, C : AS 65010, 65020, 65030.
+
+**Plan d'adressage.** Les liens entre deux machines sont des /30, les autres réseaux des /24.
+
+| réseau | préfixe | interfaces |
+|--------|---------|------------|
+{addressing}
+
+**Consignes.**
+
+- Les parties sont **indépendantes** : faites-les dans l'ordre que vous voulez. Une partie terminée
+  rapporte tous ses points, quel que soit l'état des autres.
+- Enregistrez la configuration de FRR (`write` dans `vtysh`).
+
+**Évaluation.** Chaque évaluation lit vos réponses, l'état d'OSPF, de BGP et de BFD, les tables de
+routage, et interroge le service depuis les routeurs et les clients pour savoir quelle instance
+répond. Elle **perturbe deux sites** pendant une vingtaine de secondes : elle fige puis arrête
+unbound sur `hc_dns1` et `hc_dns2` (partie 3) et coupe `bfd_dns1` pendant {cut} s (bonus BFD) ; elle
+remet tout en place ensuite.
+""": """
+Lesen Sie den Reiter **Informationen**: Er stellt Anycast vor, seine Einsatzgebiete, seine
+Funktionsweise mit OSPF und dann mit BGP, das Verfolgen des Dienstzustands, BFD, ECMP, und fasst
+die Konfiguration von FRR zusammen.
+
+**Das Netz.** Es besteht aus **neun unabhängigen Standorten**, einem pro Teil, jeder mit seiner
+Farbe im Schema. Jeder Standort beherbergt sein eigenes Exemplar des Dienstes: einen DNS-Dienst
+(unbound), der auf mehreren **Instanzen** `*_dnsN` installiert ist.
+
+| Teil | Standort | Maschinen |
+|--------|------|----------|
+{site_rows}
+
+- **Dienstadresse**: `{s_o}` in den OSPF-Standorten (`near`, `prim`, `hc`, `ofix`, `bfd`,
+  `ecmp`); Anycast-Präfix `{prefix}` und Adresse `{s_b}` in den BGP-Standorten (`bgp`, `te`,
+  `bfix`). Der Name `anycast` bezeichnet sie in den Dateien `/etc/hosts`.
+- Auf jeder Instanz beantwortet unbound `dig @ADRESSE id.server CH TXT +short` mit dem Namen der
+  Maschine (Abschnitt @@ref:service@@).
+- Die Router und die Instanzen betreiben **FRRouting** (FRR): Konfigurieren Sie sie mit `vtysh`
+  (Abschnitt @@ref:frr@@). Die Router der OSPF-Standorte sind konfiguriert (Area 0, Router-ID =
+  Loopback-Adresse); die Router der Provider (`*_isp*`) haben kein Terminal.
+- Alle Unicast-Adressen sind gesetzt; jede Instanz hat eine Default-Route zu ihrem
+  Router.
+- Die Dateien `/etc/hosts` enthalten die Namen: `near_r2-eth1` bezeichnet die Adresse des
+  Interfaces `eth1` von `near_r2`, `near_r2-lo` seine Loopback-Adresse.
+- AS des Betreibers des Dienstes: **{asn}**; Provider A, B, C: AS 65010, 65020, 65030.
+
+**Adressplan.** Die Links zwischen zwei Maschinen sind /30-Netze, die übrigen Netze /24-Netze.
+
+| Netz | Präfix | Interfaces |
+|--------|---------|------------|
+{addressing}
+
+**Hinweise.**
+
+- Die Teile sind **unabhängig**: Bearbeiten Sie sie in beliebiger Reihenfolge. Ein abgeschlossener
+  Teil bringt alle seine Punkte, unabhängig vom Zustand der anderen.
+- Speichern Sie die Konfiguration von FRR (`write` in `vtysh`).
+
+**Bewertung.** Jede Bewertung liest Ihre Antworten, den Zustand von OSPF, BGP und BFD, die
+Routingtabellen, und fragt den Dienst von den Routern und den Clients aus ab, um festzustellen,
+welche Instanz antwortet. Sie **stört zwei Standorte** für etwa zwanzig Sekunden: Sie friert
+unbound ein und hält es dann an, auf `hc_dns1` und `hc_dns2` (Teil 3), und trennt `bfd_dns1` für
+{cut} s ab (Bonus BFD); danach stellt sie alles wieder her.
+""",
+    """
+**Pour l'enseignant.** Chaque question se termine par sa solution pour les valeurs de cette
+instance. Les états `solve_near`, `solve_prim`, `solve_hc`, `solve_ofix`, `solve_bgp`,
+`solve_te`, `solve_bfix`, `solve_bfd` et `solve_ecmp` (onglet *Appliquer une configuration*)
+appliquent la solution d'une seule partie et remplissent ses formulaires. L'état `final` les
+applique toutes et attend la convergence d'OSPF (toutes les adjacences `Full`, jusqu'à
+{wait} s sur un projet qui vient de démarrer) : une évaluation lancée dès son retour donne tous les
+points, bonus compris.
+
+Les pannes du site `ofix` : `ospf router-id {s_o}` sur `ofix_dns1` et `ofix_dns2` ; unbound de
+`ofix_dns2` sans `interface-automatic` ; `{s_o}/32` sur `lo` de `ofix_r2`, annoncée ; `{typo}` au
+lieu de `{s_o}` sur `ofix_dns1`. Celles du site `bfix` : `bfix_dns1` sans route-map de sortie et
+annonçant `{s_b}/32` ; `bfix_dns2` sans route `blackhole` pour `{prefix}` et sans `{s_b}` sur `lo`.
+""": """
+**Für die Lehrkraft.** Jede Frage endet mit ihrer Lösung für die Werte dieses Projekts. Die
+Zustände `solve_near`, `solve_prim`, `solve_hc`, `solve_ofix`, `solve_bgp`, `solve_te`,
+`solve_bfix`, `solve_bfd` und `solve_ecmp` (Reiter *Konfiguration anwenden*) wenden die Lösung
+eines einzelnen Teils an und füllen dessen Formulare aus. Der Zustand `final` wendet sie alle an
+und wartet auf die Konvergenz von OSPF (alle Nachbarschaften `Full`, bis zu {wait} s bei einem
+gerade gestarteten Projekt): Eine Bewertung, die gleich nach seiner Rückkehr gestartet wird, gibt
+alle Punkte, Bonus inbegriffen.
+
+Die Fehler des Standorts `ofix`: `ospf router-id {s_o}` auf `ofix_dns1` und `ofix_dns2`; unbound
+von `ofix_dns2` ohne `interface-automatic`; `{s_o}/32` auf `lo` von `ofix_r2`, angekündigt;
+`{typo}` statt `{s_o}` auf `ofix_dns1`. Die des Standorts `bfix`: `bfix_dns1` ohne ausgehende
+Route-Map, kündigt `{s_b}/32` an; `bfix_dns2` ohne `blackhole`-Route für `{prefix}` und ohne
+`{s_b}` auf `lo`.
+""",
+    "Partie 1 — OSPF : l'instance la plus proche (site near)": "Teil 1 — OSPF: die nächstgelegene Instanz (Standort near)",
+    "Anycast dans OSPF : l'instance la plus proche": "Anycast in OSPF: die nächstgelegene Instanz",
+    """
+Les routeurs `near_r1`, `near_r2` et `near_r3` forment une ligne et font tourner OSPF (aire 0).
+L'instance `near_dns1` est derrière `near_r1`, l'instance `near_dns2` derrière `near_r3`. Les deux
+instances ont unbound, et FRR avec le démon `ospfd`, mais rien de configuré.
+
+1. Sur `near_dns1` et `near_dns2` : posez l'adresse du service `{s}/32` sur `lo`, puis configurez
+   OSPF (sections @@ref:ospf@@ et @@ref:frr@@) : **router-id = l'adresse unicast de l'instance**
+   (section @@ref:router-id@@), son réseau et l'adresse du service dans l'aire 0.
+2. Vérifiez les adjacences, puis, depuis chaque routeur, quelle instance répond
+   (`dig @{s} id.server CH TXT +short`) et par quel chemin (`ip route get {s}`, `show ip ospf
+   route`).
+3. Regardez la route de `near_r2` vers `{s}` : combien de prochains sauts ? Lancez plusieurs fois
+   `dig` depuis `near_r2` : est-ce toujours la même instance qui répond ?
+""": """
+Die Router `near_r1`, `near_r2` und `near_r3` bilden eine Linie und betreiben OSPF (Area 0). Die
+Instanz `near_dns1` liegt hinter `near_r1`, die Instanz `near_dns2` hinter `near_r3`. Beide
+Instanzen haben unbound und FRR mit dem Daemon `ospfd`, aber nichts ist konfiguriert.
+
+1. Auf `near_dns1` und `near_dns2`: Legen Sie die Dienstadresse `{s}/32` auf `lo` und
+   konfigurieren Sie dann OSPF (Abschnitte @@ref:ospf@@ und @@ref:frr@@): **Router-ID = die
+   Unicast-Adresse der Instanz** (Abschnitt @@ref:router-id@@), ihr Netz und die Dienstadresse in
+   Area 0.
+2. Prüfen Sie die Nachbarschaften und dann von jedem Router aus, welche Instanz antwortet
+   (`dig @{s} id.server CH TXT +short`) und über welchen Weg (`ip route get {s}`, `show ip ospf
+   route`).
+3. Sehen Sie sich die Route von `near_r2` zu `{s}` an: Wie viele Next Hops hat sie? Führen Sie
+   `dig` mehrmals auf `near_r2` aus: Antwortet immer dieselbe Instanz?
+""",
+    """
+**Solution.**
+
+{solution}
+
+`near_r1` est servi par `near_dns1`, `near_r3` par `near_dns2` ; `near_r2` est à égale distance
+(coût {cost} : {dc} jusqu'au routeur voisin, {dc} jusqu'à l'instance, 0 pour une adresse de `lo`) et
+sa route a deux prochains sauts. Ses propres requêtes partent toujours vers la même instance
+(empreinte calculée sur les adresses : section @@ref:ecmp@@).
+
+Évaluation : `near_adj` (2 : `near_dns1` et `near_dns2` voisins `Full` de leur routeur),
+`near_rid` (2 : router-id = adresse unicast), `near_r1`, `near_r3` (3 chacun : route OSPF vers
+l'instance voisine et réponse de cette instance), `near_ecmp` (4 : deux prochains sauts sur
+`near_r2`), `near_r2` (2 : `near_r2` obtient une réponse).
+""": """
+**Lösung.**
+
+{solution}
+
+`near_r1` wird von `near_dns1` bedient, `near_r3` von `near_dns2`; `near_r2` liegt in gleicher
+Entfernung (Kosten {cost}: {dc} bis zum benachbarten Router, {dc} bis zur Instanz, 0 für eine
+Adresse von `lo`), und seine Route hat zwei Next Hops. Seine eigenen Anfragen gehen immer an
+dieselbe Instanz (Hash über die Adressen berechnet: Abschnitt @@ref:ecmp@@).
+
+Bewertung: `near_adj` (2: `near_dns1` und `near_dns2` `Full`-Nachbarn ihres Routers),
+`near_rid` (2: Router-ID = Unicast-Adresse), `near_r1`, `near_r3` (je 3: OSPF-Route zur
+benachbarten Instanz und Antwort dieser Instanz), `near_ecmp` (4: zwei Next Hops auf
+`near_r2`), `near_r2` (2: `near_r2` erhält eine Antwort).
+""",
+    "Observations sur le site near": "Beobachtungen zum Standort near",
+    """
+- coût de la route de `near_r2` vers l'adresse du service (`show ip ospf route`) : @@{cost:[0-9]+}@@
+- nombre de prochains sauts de cette route : @@{hops:[0-9]+}@@
+- un routeur envoie les paquets destinés à l'adresse du service vers l'instance :
+  @@{nearest:>la moins coûteuse au sens d'OSPF>>>cost|la plus proche géographiquement>>>geo|la première configurée>>>first|choisie au hasard pour chaque paquet>>>random}@@
+- on fixe le router-id des instances parce que :
+  @@{rid:>sinon FRR peut prendre l'adresse du service, la même sur toutes les instances>>>duplicate|le router-id doit être l'adresse annoncée>>>announced|OSPF ne démarre pas sans router-id>>>required|cela accélère la convergence>>>faster}@@
+""": """
+- Kosten der Route von `near_r2` zur Dienstadresse (`show ip ospf route`): @@{cost:[0-9]+}@@
+- Anzahl der Next Hops dieser Route: @@{hops:[0-9]+}@@
+- ein Router schickt die für die Dienstadresse bestimmten Pakete an die Instanz:
+  @@{nearest:>die im Sinne von OSPF günstigste>>>cost|die geografisch nächstgelegene>>>geo|die zuerst konfigurierte>>>first|die für jedes Paket zufällig gewählte>>>random}@@
+- man setzt die Router-ID der Instanzen fest, weil:
+  @@{rid:>FRR sonst die Dienstadresse nehmen kann, die auf allen Instanzen dieselbe ist>>>duplicate|die Router-ID die angekündigte Adresse sein muss>>>announced|OSPF ohne Router-ID nicht startet>>>required|das die Konvergenz beschleunigt>>>faster}@@
+""",
+    """
+**Solution.** Coût **{cost}** ; **2** prochains sauts ; **la moins coûteuse au sens d'OSPF** ;
+**sinon FRR peut prendre l'adresse du service** (la plus grande adresse de bouclage), la même sur
+toutes les instances : router-id dupliqué.
+
+Évaluation : `near_q_cost`, `near_q_hops` (1 chacun) et, pour l'enseignant seulement (choix dans une
+liste), `near_q_nearest`, `near_q_rid` (1 chacun).
+""": """
+**Lösung.** Kosten **{cost}**; **2** Next Hops; **die im Sinne von OSPF günstigste**;
+**FRR kann sonst die Dienstadresse nehmen** (die höchste Loopback-Adresse), die auf allen
+Instanzen dieselbe ist: doppelte Router-ID.
+
+Bewertung: `near_q_cost`, `near_q_hops` (je 1) und, nur für die Lehrkraft (Auswahl aus einer
+Liste), `near_q_nearest`, `near_q_rid` (je 1).
+""",
+    "adjacences des instances avec leur routeur": "Nachbarschaften der Instanzen mit ihrem Router",
+    "router-id des instances = leur adresse unicast": "Router-ID der Instanzen = ihre Unicast-Adresse",
+    "near_r1 servi par near_dns1": "near_r1 von near_dns1 bedient",
+    "near_r3 servi par near_dns2": "near_r3 von near_dns2 bedient",
+    "deux prochains sauts de near_r2 vers le service": "zwei Next Hops von near_r2 zum Dienst",
+    "near_r2 obtient une réponse": "near_r2 erhält eine Antwort",
+    "coût de la route de near_r2": "Kosten der Route von near_r2",
+    "nombre de prochains sauts": "Anzahl der Next Hops",
+    "choix de l'instance": "Wahl der Instanz",
+    "rôle du router-id": "Rolle der Router-ID",
+    "Partie 2 — OSPF : principale et secours (site prim)": "Teil 2 — OSPF: primär und Backup (Standort prim)",
+    "Instance principale et instance de secours": "Primäre Instanz und Backup-Instanz",
+    """
+Les routeurs `prim_r1` et `prim_r2` sont reliés ; l'instance `prim_dns1` est derrière `prim_r1`,
+l'instance `prim_dns2` derrière `prim_r2`. Les instances font déjà tourner OSPF avec leur routeur
+(router-id = leur adresse unicast) et portent l'adresse du service `{s}/32` sur `lo`, **sans
+l'annoncer**.
+
+On veut que **`prim_dns1` reçoive tout le trafic**, `prim_r2` compris, et que `prim_dns2` ne
+serve que de secours. Faites annoncer l'adresse du service par chaque instance comme une **route
+externe de type 2** (section @@ref:external@@) : métrique **{m1}** sur `prim_dns1`, **{m2}** sur
+`prim_dns2`, et rien d'autre que `{s}/32`.
+
+Vérifiez les LSA de type 5 (`show ip ospf database external`), la route de `prim_r2`
+(`show ip ospf route`) et quelle instance répond à `prim_r2`.
+""": """
+Die Router `prim_r1` und `prim_r2` sind verbunden; die Instanz `prim_dns1` liegt hinter `prim_r1`,
+die Instanz `prim_dns2` hinter `prim_r2`. Die Instanzen betreiben bereits OSPF mit ihrem Router
+(Router-ID = ihre Unicast-Adresse) und tragen die Dienstadresse `{s}/32` auf `lo`, **ohne sie
+anzukündigen**.
+
+Ziel ist, dass **`prim_dns1` den gesamten Verkehr erhält**, `prim_r2` inbegriffen, und dass
+`prim_dns2` nur als Backup dient. Lassen Sie jede Instanz die Dienstadresse als **externe Route vom
+Typ 2** ankündigen (Abschnitt @@ref:external@@): Metrik **{m1}** auf `prim_dns1`, **{m2}** auf
+`prim_dns2`, und nichts anderes als `{s}/32`.
+
+Prüfen Sie die Typ-5-LSAs (`show ip ospf database external`), die Route von `prim_r2`
+(`show ip ospf route`) und welche Instanz `prim_r2` antwortet.
+""",
+    """
+**Solution.**
+
+{solution}
+
+`prim_r2` voit deux LSA de type 5 pour `{s}/32` ; en E2 seule la métrique externe compte : il
+prend celle de `prim_dns1` ({m1} < {m2}), à {fwd} de coût (via `prim_r1`), bien que `prim_dns2` soit
+plus proche. En E1, avec la même métrique sur les deux instances, il prendrait `prim_dns2`.
+
+Évaluation : `prim_ext1`, `prim_ext2` (3 chacun : LSA de type 5 de l'instance, E2, bonne
+métrique), `prim_only` (2 : aucune autre route externe), `prim_r2` (4 : route E2 de `prim_r2` par
+`prim_r1` et réponse de `prim_dns1`), `prim_r1` (1 : `prim_r1` servi par `prim_dns1`).
+""": """
+**Lösung.**
+
+{solution}
+
+`prim_r2` sieht zwei Typ-5-LSAs für `{s}/32`; bei E2 zählt nur die externe Metrik: Er nimmt die
+von `prim_dns1` ({m1} < {m2}), mit Kosten {fwd} (über `prim_r1`), obwohl `prim_dns2` näher liegt.
+Bei E1 und mit derselben Metrik auf beiden Instanzen würde er `prim_dns2` nehmen.
+
+Bewertung: `prim_ext1`, `prim_ext2` (je 3: Typ-5-LSA der Instanz, E2, richtige Metrik),
+`prim_only` (2: keine andere externe Route), `prim_r2` (4: E2-Route von `prim_r2` über
+`prim_r1` und Antwort von `prim_dns1`), `prim_r1` (1: `prim_r1` von `prim_dns1` bedient).
+""",
+    "Observations sur le site prim": "Beobachtungen zum Standort prim",
+    """
+- coût de `prim_r2` jusqu'à l'ASBR `prim_dns1` (`show ip ospf route`, ligne `R`) : @@{fwd:[0-9]+}@@
+- avec `metric-type 1` et la **même** métrique sur les deux instances, `prim_r2` serait servi par :
+  @@{e1:>prim_dns2>>>dns2|prim_dns1>>>dns1|les deux (ECMP)>>>both|aucune>>>none}@@
+- entre deux routes E2, OSPF compare :
+  @@{e2:>la métrique externe seule (le coût jusqu'à l'ASBR départage les égalités)>>>external|la métrique externe plus le coût jusqu'à l'ASBR>>>sum|le coût jusqu'à l'ASBR seul>>>internal|le nombre de routeurs traversés>>>hops}@@
+""": """
+- Kosten von `prim_r2` bis zum ASBR `prim_dns1` (`show ip ospf route`, Zeile `R`): @@{fwd:[0-9]+}@@
+- mit `metric-type 1` und **derselben** Metrik auf beiden Instanzen würde `prim_r2` bedient von:
+  @@{e1:>prim_dns2>>>dns2|prim_dns1>>>dns1|beiden (ECMP)>>>both|keiner>>>none}@@
+- zwischen zwei E2-Routen vergleicht OSPF:
+  @@{e2:>nur die externe Metrik (die Kosten bis zum ASBR entscheiden bei Gleichstand)>>>external|die externe Metrik plus die Kosten bis zum ASBR>>>sum|nur die Kosten bis zum ASBR>>>internal|die Anzahl der durchlaufenen Router>>>hops}@@
+""",
+    """
+**Solution.** **{fwd}** ; **`prim_dns2`** (E1 : {dc} + métrique contre {fwd} + métrique) ; **la métrique
+externe seule**.
+
+Évaluation : `prim_q_fwd` (1) et, pour l'enseignant seulement, `prim_q_e1`, `prim_q_e2` (1 chacun).
+""": """
+**Lösung.** **{fwd}**; **`prim_dns2`** (E1: {dc} + Metrik gegenüber {fwd} + Metrik); **nur die
+externe Metrik**.
+
+Bewertung: `prim_q_fwd` (1) und, nur für die Lehrkraft, `prim_q_e1`, `prim_q_e2` (je 1).
+""",
+    "route externe E2 de prim_dns1": "externe E2-Route von prim_dns1",
+    "route externe E2 de prim_dns2": "externe E2-Route von prim_dns2",
+    "seule l'adresse du service est redistribuée": "nur die Dienstadresse wird redistribuiert",
+    "prim_r2 servi par prim_dns1": "prim_r2 von prim_dns1 bedient",
+    "prim_r1 servi par prim_dns1": "prim_r1 von prim_dns1 bedient",
+    "coût jusqu'à l'ASBR": "Kosten bis zum ASBR",
+    "effet d'E1": "Wirkung von E1",
+    "comparaison des E2": "Vergleich der E2-Routen",
+    "Partie 3 — OSPF : health check (site hc)": "Teil 3 — OSPF: Health Check (Standort hc)",
+    """
+Les routeurs `hc_r1` et `hc_r2` sont reliés ; l'instance `hc_dns1` est derrière `hc_r1`,
+l'instance `hc_dns2` derrière `hc_r2`. Tout est configuré : chaque instance annonce `{s}/32` (sur
+`lo`) dans OSPF, `hc_r1` est servi par `hc_dns1` et `hc_r2` par `hc_dns2`.
+
+1. **Le trou noir.** Arrêtez unbound sur `hc_dns1` (`systemctl stop unbound`) : que répond le
+   service à `hc_r1` ? Que devient sa route vers `{s}` ? Redémarrez unbound.
+2. **Le health check.** Sur `hc_dns1` **et** `hc_dns2`, écrivez le script `{script}` qui,
+   **toutes les secondes**, interroge unbound sur l'instance elle-même et retire `{s}/32` de `lo`
+   quand il ne répond plus, puis la remet quand il répond de nouveau (section @@ref:health@@). Il
+   ne doit pas redémarrer unbound. Faites-le tourner en permanence (service systemd
+   `anycast-health`).
+3. Recommencez l'expérience du 1 et suivez la bascule depuis `hc_r1` (`ip route get {s}`, `dig`).
+
+**Ce que fait l'évaluation.** Elle **fige** unbound sur `hc_dns1` (`kill -STOP` : le processus
+existe mais ne répond plus), attend {down} s, vérifie que `hc_r1` est servi par `hc_dns2`, débloque
+unbound puis l'**arrête** sur `hc_dns2`, attend {up} s, vérifie que `hc_r1` est de nouveau servi par
+`hc_dns1` et que `hc_r2` l'est aussi, redémarre unbound sur `hc_dns2`, attend {up} s et vérifie que
+`hc_r2` est de nouveau servi par `hc_dns2`.
+""": """
+Die Router `hc_r1` und `hc_r2` sind verbunden; die Instanz `hc_dns1` liegt hinter `hc_r1`, die
+Instanz `hc_dns2` hinter `hc_r2`. Alles ist konfiguriert: Jede Instanz kündigt `{s}/32` (auf
+`lo`) in OSPF an, `hc_r1` wird von `hc_dns1` bedient und `hc_r2` von `hc_dns2`.
+
+1. **Das schwarze Loch.** Halten Sie unbound auf `hc_dns1` an (`systemctl stop unbound`): Was
+   antwortet der Dienst `hc_r1`? Was wird aus seiner Route zu `{s}`? Starten Sie unbound neu.
+2. **Der Health Check.** Schreiben Sie auf `hc_dns1` **und** `hc_dns2` das Skript `{script}`, das
+   **jede Sekunde** unbound auf der Instanz selbst abfragt und `{s}/32` von `lo` entfernt, wenn
+   unbound nicht mehr antwortet, und die Adresse wieder setzt, wenn es wieder antwortet (Abschnitt
+   @@ref:health@@). Es darf unbound nicht neu starten. Lassen Sie es dauerhaft laufen
+   (systemd-Dienst `anycast-health`).
+3. Wiederholen Sie das Experiment aus Schritt 1 und verfolgen Sie die Umschaltung von `hc_r1` aus
+   (`ip route get {s}`, `dig`).
+
+**Was die Bewertung macht.** Sie **friert** unbound auf `hc_dns1` **ein** (`kill -STOP`: Der
+Prozess existiert, antwortet aber nicht mehr), wartet {down} s, prüft, dass `hc_r1` von `hc_dns2`
+bedient wird, taut unbound wieder auf und **hält** es dann auf `hc_dns2` **an**, wartet {up} s,
+prüft, dass `hc_r1` wieder von `hc_dns1` bedient wird und `hc_r2` ebenfalls, startet unbound auf
+`hc_dns2` neu, wartet {up} s und prüft, dass `hc_r2` wieder von `hc_dns2` bedient wird.
+""",
+    """
+**Solution.** Sur les deux instances :
+
+{solution}
+
+Unbound arrêté : `hc_r1` garde sa route vers `hc_dns1`, qui annonce toujours l'adresse, et ne
+reçoit plus de réponse (trou noir). Avec le health check, l'adresse disparaît de `lo`, ospfd
+retire le lien de sa LSA de routeur, et `hc_r1` passe par `hc_r2` vers `hc_dns2` en 2 à 3 s.
+
+Évaluation : `hc_withdraw1` (3 : `hc_r1` passe par `hc_r2` quand unbound est figé sur `hc_dns1`),
+`hc_failover1` (2 : `hc_r1` servi alors par `hc_dns2`), `hc_return1` (2 : retour vers `hc_dns1`
+une fois débloqué), `hc_withdraw2` (3 : `hc_r2` passe par `hc_r1` quand unbound est arrêté sur
+`hc_dns2`), `hc_failover2` (2), `hc_return2` (2) ; les retours ne comptent qu'après la bascule
+correspondante.
+""": """
+**Lösung.** Auf beiden Instanzen:
+
+{solution}
+
+Unbound angehalten: `hc_r1` behält seine Route zu `hc_dns1`, das die Adresse weiterhin ankündigt,
+und erhält keine Antwort mehr (schwarzes Loch). Mit dem Health Check verschwindet die Adresse von
+`lo`, ospfd entfernt den Link aus seinem Router-LSA, und `hc_r1` geht innerhalb von 2 bis 3 s über
+`hc_r2` zu `hc_dns2`.
+
+Bewertung: `hc_withdraw1` (3: `hc_r1` geht über `hc_r2`, wenn unbound auf `hc_dns1` eingefroren
+ist), `hc_failover1` (2: `hc_r1` dann von `hc_dns2` bedient), `hc_return1` (2: Rückkehr zu
+`hc_dns1`, sobald es aufgetaut ist), `hc_withdraw2` (3: `hc_r2` geht über `hc_r1`, wenn unbound auf
+`hc_dns2` angehalten ist), `hc_failover2` (2), `hc_return2` (2); die Rückkehr zählt jeweils erst
+nach der entsprechenden Umschaltung.
+""",
+    "Le health check": "Der Health Check",
+    """
+- le script ne doit pas interroger l'adresse du service parce que :
+  @@{anycast:>une fois l'adresse retirée, la requête atteint une autre instance qui répond : le script remet l'adresse et l'annonce oscille>>>flapping|unbound n'écoute pas sur cette adresse>>>listen|la requête serait refusée par access-control>>>refused|ce serait plus lent>>>slow}@@
+- un unbound figé (processus présent qui ne répond plus) est détecté par :
+  @@{frozen:>une vraie requête DNS avec un délai d'attente>>>query|systemctl is-active unbound>>>active|pidof unbound>>>pidof|ss -lun>>>ss}@@
+- délai minimal (en secondes) entre deux émissions d'une même LSA par OSPF : @@{lsa:[0-9]+}@@
+""": """
+- das Skript darf die Dienstadresse nicht abfragen, weil:
+  @@{anycast:>die Anfrage nach dem Entfernen der Adresse eine andere Instanz erreicht, die antwortet: Das Skript setzt die Adresse wieder und die Ankündigung flattert>>>flapping|unbound auf dieser Adresse nicht lauscht>>>listen|die Anfrage von access-control abgewiesen würde>>>refused|das langsamer wäre>>>slow}@@
+- ein eingefrorenes unbound (Prozess vorhanden, der aber nicht mehr antwortet) wird erkannt durch:
+  @@{frozen:>eine echte DNS-Anfrage mit einem Timeout>>>query|systemctl is-active unbound>>>active|pidof unbound>>>pidof|ss -lun>>>ss}@@
+- minimaler Abstand (in Sekunden) zwischen zwei Aussendungen desselben LSA durch OSPF: @@{lsa:[0-9]+}@@
+""",
+    """
+**Solution.** L'annonce oscillerait ; **une vraie requête DNS** ; **5** s (*MinLSInterval*).
+
+Évaluation : `hc_q_lsa` (1) et, pour l'enseignant seulement, `hc_q_anycast`, `hc_q_frozen` (1 chacun).
+""": """
+**Lösung.** Die Ankündigung würde flattern; **eine echte DNS-Anfrage**; **5** s (*MinLSInterval*).
+
+Bewertung: `hc_q_lsa` (1) und, nur für die Lehrkraft, `hc_q_anycast`, `hc_q_frozen` (je 1).
+""",
+    "annonce retirée par hc_dns1 (unbound figé)": "Ankündigung von hc_dns1 zurückgezogen (unbound eingefroren)",
+    "hc_r1 servi par hc_dns2": "hc_r1 von hc_dns2 bedient",
+    "retour vers hc_dns1": "Rückkehr zu hc_dns1",
+    "annonce retirée par hc_dns2 (unbound arrêté)": "Ankündigung von hc_dns2 zurückgezogen (unbound angehalten)",
+    "hc_r2 servi par hc_dns1": "hc_r2 von hc_dns1 bedient",
+    "retour vers hc_dns2": "Rückkehr zu hc_dns2",
+    "MinLSInterval": "MinLSInterval",
+    "pourquoi ne pas interroger l'adresse du service": "warum nicht die Dienstadresse abfragen",
+    "détection d'un processus figé": "Erkennung eines eingefrorenen Prozesses",
+    "Partie 4 — OSPF : dépannage (site ofix)": "Teil 4 — OSPF: Fehlersuche (Standort ofix)",
+    "Dépannage d'un service anycast dans OSPF": "Fehlersuche bei einem Anycast-Dienst in OSPF",
+    """
+Le site `ofix` reprend le plan du site `near` : les routeurs `ofix_r1`, `ofix_r2` et `ofix_r3` en
+ligne, l'instance `ofix_dns1` derrière `ofix_r1`, l'instance `ofix_dns2` derrière `ofix_r3`, qui
+annoncent toutes deux `{s}/32` dans OSPF. Le résultat attendu : `ofix_r1` servi par `ofix_dns1`,
+`ofix_r3` par `ofix_dns2`, et `ofix_r2` avec une route à deux prochains sauts vers les deux
+instances.
+
+Ce site a été livré avec **quatre pannes**. Trouvez-les et corrigez-les sans changer le plan
+(section @@ref:diagnostic@@) : interrogez le service depuis chaque routeur, lisez les routes
+(`show ip ospf route`, `show ip ospf database router`), les adresses de `lo`, les router-id, la
+configuration d'unbound, les paquets (`tcpdump`) et le journal `/var/log/frr/frr.log`.
+""": """
+Der Standort `ofix` übernimmt den Aufbau des Standorts `near`: die Router `ofix_r1`, `ofix_r2` und
+`ofix_r3` in einer Linie, die Instanz `ofix_dns1` hinter `ofix_r1`, die Instanz `ofix_dns2` hinter
+`ofix_r3`, die beide `{s}/32` in OSPF ankündigen. Das erwartete Ergebnis: `ofix_r1` von `ofix_dns1`
+bedient, `ofix_r3` von `ofix_dns2`, und `ofix_r2` mit einer Route mit zwei Next Hops zu den beiden
+Instanzen.
+
+Dieser Standort wurde mit **vier Fehlern** ausgeliefert. Finden und beheben Sie sie, ohne den
+Aufbau zu ändern (Abschnitt @@ref:diagnostic@@): Fragen Sie den Dienst von jedem Router aus ab,
+lesen Sie die Routen (`show ip ospf route`, `show ip ospf database router`), die Adressen von `lo`,
+die Router-IDs, die Konfiguration von unbound, die Pakete (`tcpdump`) und das Log
+`/var/log/frr/frr.log`.
+""",
+    """
+**Solution.**
+
+{solution}
+
+Les pannes : router-id `{s}` (l'adresse du service) sur les deux instances, qui écrasent sans fin
+leurs LSA de routeur ; unbound de `ofix_dns2` sans `interface-automatic` (ses réponses partent de
+son adresse unicast : `dig` depuis `ofix_r3` finit en `timed out`, `tcpdump` montre la réponse) ;
+une copie de `{s}/32` sur `lo` de `ofix_r2`, annoncée (une
+instance sans service : `ofix_r2` et ses voisins la choisissent) ; `{typo}` au lieu de `{s}` sur
+`ofix_dns1`.
+
+Évaluation : `ofix_rid` (4 : 2 par instance, router-id = adresse unicast), `ofix_address` (3 :
+`ofix_dns1` parmi les prochains sauts de `ofix_r1`), `ofix_r1` (2 : `ofix_r1` servi par `ofix_dns1`
+seule), `ofix_source` (4 : `ofix_r3` servi par `ofix_dns2`), `ofix_rogue` (3 : `ofix_r2` n'est plus une
+instance, route à deux prochains sauts).
+""": """
+**Lösung.**
+
+{solution}
+
+Die Fehler: Router-ID `{s}` (die Dienstadresse) auf beiden Instanzen, die gegenseitig endlos ihre
+Router-LSAs überschreiben; unbound von `ofix_dns2` ohne `interface-automatic` (seine Antworten gehen
+von seiner Unicast-Adresse aus: `dig` von `ofix_r3` endet mit `timed out`, `tcpdump` zeigt die
+Antwort); eine Kopie von `{s}/32` auf `lo` von `ofix_r2`, angekündigt (eine
+Instanz ohne Dienst: `ofix_r2` und seine Nachbarn wählen sie); `{typo}` statt `{s}` auf
+`ofix_dns1`.
+
+Bewertung: `ofix_rid` (4: 2 pro Instanz, Router-ID = Unicast-Adresse), `ofix_address` (3:
+`ofix_dns1` unter den Next Hops von `ofix_r1`), `ofix_r1` (2: `ofix_r1` allein von `ofix_dns1`
+bedient), `ofix_source` (4: `ofix_r3` von `ofix_dns2` bedient), `ofix_rogue` (3: `ofix_r2` ist keine
+Instanz mehr, Route mit zwei Next Hops).
+""",
+    "Les causes des pannes": "Die Ursachen der Fehler",
+    """
+- cause des routes vers le service qui changent sans cesse : @@{{flap:>{causes}}}@@
+- cause de l'absence de `ofix_dns1` parmi les instances : @@{{missing:>{causes}}}@@
+- une fois `ofix_r3` routé vers `ofix_dns2`, cause de ses requêtes sans réponse alors que `tcpdump`
+  montre les réponses : @@{{r3:>{causes}}}@@
+- cause des requêtes sans réponse depuis `ofix_r2` : @@{{r2:>{causes}}}@@
+""": """
+- Ursache der Routen zum Dienst, die sich ständig ändern: @@{{flap:>{causes}}}@@
+- Ursache dafür, dass `ofix_dns1` unter den Instanzen fehlt: @@{{missing:>{causes}}}@@
+- sobald `ofix_r3` zu `ofix_dns2` geroutet wird, Ursache seiner Anfragen ohne Antwort, obwohl
+  `tcpdump` die Antworten zeigt: @@{{r3:>{causes}}}@@
+- Ursache der Anfragen ohne Antwort von `ofix_r2` aus: @@{{r2:>{causes}}}@@
+""",
+    """
+**Solution.** Router-id dupliqué ; adresse du service mal saisie ; réponses envoyées depuis
+l'adresse unicast ; instance parasite sans service.
+
+Évaluation, pour l'enseignant seulement : `ofix_q_flap`, `ofix_q_missing`, `ofix_q_r3`, `ofix_q_r2` (1
+chacun).
+""": """
+**Lösung.** Doppelte Router-ID; falsch eingegebene Dienstadresse; Antworten von der Unicast-Adresse
+aus gesendet; unerwünschte Instanz ohne Dienst.
+
+Bewertung, nur für die Lehrkraft: `ofix_q_flap`, `ofix_q_missing`, `ofix_q_r3`, `ofix_q_r2` (je
+1).
+""",
+    "router-id des instances": "Router-ID der Instanzen",
+    "ofix_dns1 annonce l'adresse du service": "ofix_dns1 kündigt die Dienstadresse an",
+    "ofix_r1 servi par ofix_dns1": "ofix_r1 von ofix_dns1 bedient",
+    "ofix_r3 servi par ofix_dns2": "ofix_r3 von ofix_dns2 bedient",
+    "ofix_r2 n'est plus une instance": "ofix_r2 ist keine Instanz mehr",
+    "cause des routes instables": "Ursache der instabilen Routen",
+    "cause de l'absence de ofix_dns1": "Ursache des Fehlens von ofix_dns1",
+    "cause de l'échec depuis ofix_r3": "Ursache des Scheiterns von ofix_r3 aus",
+    "cause de l'échec depuis ofix_r2": "Ursache des Scheiterns von ofix_r2 aus",
+    "Partie 5 — BGP : un préfixe, deux sites (site bgp)": "Teil 5 — BGP: ein Präfix, zwei Standorte (Standort bgp)",
+    """
+Deux opérateurs sont reliés : A (AS 65010, routeur `bgp_ispa`, client `bgp_ca`) et B (AS 65020,
+routeur `bgp_ispb`, client `bgp_cb`). L'opérateur du service (AS **{asn}**) a une instance chez
+chacun : `bgp_dns1` reliée à `bgp_ispa` ({peer_a}), `bgp_dns2` reliée à `bgp_ispb` ({peer_b}).
+Chaque instance porte `{s}/32` sur `lo` et a une route par défaut vers son opérateur. Les
+opérateurs sont configurés pour une session BGP avec l'instance qu'ils relient, et n'acceptent de
+l'AS {asn} que des préfixes de longueur **24 au plus**.
+
+Sur `bgp_dns1` et `bgp_dns2` (section @@ref:bgp@@) : annoncez le préfixe anycast **`{prefix}`**
+(et lui seul) à l'opérateur en BGP, avec la route `blackhole` dont `network` a besoin, une
+route-map de sortie, et une route-map d'entrée qui refuse tout. Vérifiez ensuite quelle instance
+répond à `bgp_ca` et à `bgp_cb` (`dig @{s} id.server CH TXT +short`).
+""": """
+Zwei Provider sind miteinander verbunden: A (AS 65010, Router `bgp_ispa`, Client `bgp_ca`) und B
+(AS 65020, Router `bgp_ispb`, Client `bgp_cb`). Der Betreiber des Dienstes (AS **{asn}**) hat bei
+jedem eine Instanz: `bgp_dns1`, verbunden mit `bgp_ispa` ({peer_a}), `bgp_dns2`, verbunden mit
+`bgp_ispb` ({peer_b}). Jede Instanz trägt `{s}/32` auf `lo` und hat eine Default-Route zu ihrem
+Provider. Die Provider sind für eine BGP-Sitzung mit der Instanz konfiguriert, die sie anbinden,
+und akzeptieren vom AS {asn} nur Präfixe mit einer Länge von **höchstens 24**.
+
+Auf `bgp_dns1` und `bgp_dns2` (Abschnitt @@ref:bgp@@): Kündigen Sie das Anycast-Präfix
+**`{prefix}`** (und nur dieses) per BGP dem Provider an, mit der `blackhole`-Route, die `network`
+braucht, einer ausgehenden Route-Map und einer eingehenden Route-Map, die alles ablehnt. Prüfen Sie
+anschließend, welche Instanz `bgp_ca` und `bgp_cb` antwortet (`dig @{s} id.server CH TXT +short`).
+""",
+    """
+**Solution.**
+
+{solution}
+
+Chaque opérateur reçoit deux chemins pour `{prefix}` : `{asn}` (son instance, le plus court) et
+`650x0 {asn}` (par l'autre opérateur). `bgp_ca` est servi par `bgp_dns1`, `bgp_cb` par `bgp_dns2`.
+
+Évaluation : `bgp_sessions` (2 : session de chaque instance établie), `bgp_ispa`, `bgp_ispb` (3
+chacun : meilleur chemin de l'opérateur = son instance), `bgp_second` (2 : chaque opérateur a aussi
+le chemin par l'autre), `bgp_only` (2 : les instances n'annoncent que `{prefix}`), `bgp_ca`, `bgp_cb`
+(3 chacun : réponse de l'instance voisine).
+""": """
+**Lösung.**
+
+{solution}
+
+Jeder Provider erhält zwei Pfade für `{prefix}`: `{asn}` (seine Instanz, der kürzeste) und
+`650x0 {asn}` (über den anderen Provider). `bgp_ca` wird von `bgp_dns1` bedient, `bgp_cb` von
+`bgp_dns2`.
+
+Bewertung: `bgp_sessions` (2: Sitzung jeder Instanz aufgebaut), `bgp_ispa`, `bgp_ispb` (je 3:
+bester Pfad des Providers = seine Instanz), `bgp_second` (2: jeder Provider hat auch den Pfad über
+den anderen), `bgp_only` (2: die Instanzen kündigen nur `{prefix}` an), `bgp_ca`, `bgp_cb`
+(je 3: Antwort der benachbarten Instanz).
+""",
+    "Observations sur le site bgp": "Beobachtungen zum Standort bgp",
+    """
+- chemin d'AS du **second** chemin de l'opérateur A vers le préfixe anycast (celui qui passe par
+  B ; les AS séparés par des espaces) : @@{aspath:[0-9 ]+}@@
+- on annonce un /24 plutôt que le /32 du service parce que :
+  @@{length:>les opérateurs filtrent les préfixes plus longs qu'un /24>>>filter|BGP ne sait pas annoncer un /32>>>cannot|cela économise des adresses>>>save|BGP agrège tout seul les /32>>>aggregate}@@
+- même sans filtre en entrée, `bgp_dns1` n'apprendrait jamais la route annoncée par `bgp_dns2`
+  parce que :
+  @@{loop:>son propre AS figure dans le chemin d'AS : détection de boucle>>>loop|l'opérateur A la filtre>>>isp|ebgp-requires-policy l'en empêche>>>policy|les deux instances ont le même router-id>>>rid}@@
+""": """
+- AS-Pfad des **zweiten** Pfads von Provider A zum Anycast-Präfix (der Pfad über B; die AS durch
+  Leerzeichen getrennt): @@{aspath:[0-9 ]+}@@
+- man kündigt ein /24 statt des /32 des Dienstes an, weil:
+  @@{length:>die Provider Präfixe filtern, die länger als ein /24 sind>>>filter|BGP kein /32 ankündigen kann>>>cannot|das Adressen spart>>>save|BGP die /32 von selbst aggregiert>>>aggregate}@@
+- selbst ohne eingehenden Filter würde `bgp_dns1` die von `bgp_dns2` angekündigte Route nie lernen,
+  weil:
+  @@{loop:>sein eigenes AS im AS-Pfad steht: Schleifenerkennung>>>loop|Provider A sie filtert>>>isp|ebgp-requires-policy es verhindert>>>policy|beide Instanzen dieselbe Router-ID haben>>>rid}@@
+""",
+    """
+**Solution.** **`65020 {asn}`** ; les opérateurs filtrent les préfixes plus longs qu'un /24 ;
+détection de boucle (l'AS {asn} est dans le chemin).
+
+Évaluation : `bgp_q_aspath` (1) et, pour l'enseignant seulement, `bgp_q_length`, `bgp_q_loop` (1
+chacun).
+""": """
+**Lösung.** **`65020 {asn}`**; die Provider filtern Präfixe, die länger als ein /24 sind;
+Schleifenerkennung (das AS {asn} steht im Pfad).
+
+Bewertung: `bgp_q_aspath` (1) und, nur für die Lehrkraft, `bgp_q_length`, `bgp_q_loop` (je
+1).
+""",
+    "sessions BGP des instances établies": "BGP-Sitzungen der Instanzen aufgebaut",
+    "l'opérateur A passe par bgp_dns1": "Provider A geht über bgp_dns1",
+    "l'opérateur B passe par bgp_dns2": "Provider B geht über bgp_dns2",
+    "chaque opérateur connaît aussi l'autre instance": "jeder Provider kennt auch die andere Instanz",
+    "seul le préfixe anycast est annoncé": "nur das Anycast-Präfix wird angekündigt",
+    "bgp_ca servi par bgp_dns1": "bgp_ca von bgp_dns1 bedient",
+    "bgp_cb servi par bgp_dns2": "bgp_cb von bgp_dns2 bedient",
+    "chemin d'AS du second chemin": "AS-Pfad des zweiten Pfads",
+    "pourquoi un /24": "warum ein /24",
+    "détection de boucle": "Schleifenerkennung",
+    "Partie 6 — BGP : ingénierie du trafic (site te)": "Teil 6 — BGP: Traffic Engineering (Standort te)",
+    "Site de secours et nœud local": "Backup-Standort und lokaler Knoten",
+    """
+Trois opérateurs sont reliés deux à deux : A (AS 65010, `te_ispa`), B (AS 65020, `te_ispb`, client
+`te_cb`) et C (AS 65030, `te_ispc`, client `te_cc`). L'opérateur du service (AS {asn}) a une
+instance chez chacun : `te_dns1` chez A, `te_dns2` chez B, `te_dns3` chez C. Les trois annoncent
+déjà `{prefix}` de la même façon (route-map de sortie `TO-ISP`) : `te_cb` est servi par
+`te_dns2`, et la route de `te_dns3` se propage chez A et B.
+
+On veut que (section @@ref:te@@) :
+
+1. `te_dns2` soit un site de **secours** : ajoutez **trois fois** l'AS {asn} au chemin d'AS de ses
+   annonces. `te_cb` doit alors être servi par `te_dns1`, et B garder le chemin par `te_dns2`.
+2. `te_dns3` soit un **nœud local** de C : ses annonces portent la communauté `no-export`. C et ses
+   clients l'utilisent, mais A et B ne doivent plus apprendre de chemin par C.
+
+Les routeurs des opérateurs n'ont pas de terminal : observez depuis les clients (`dig`,
+`traceroute -n {s}`) et sur les instances (`show bgp ipv4 unicast neighbors X advertised-routes`).
+""": """
+Drei Provider sind paarweise miteinander verbunden: A (AS 65010, `te_ispa`), B (AS 65020,
+`te_ispb`, Client `te_cb`) und C (AS 65030, `te_ispc`, Client `te_cc`). Der Betreiber des Dienstes
+(AS {asn}) hat bei jedem eine Instanz: `te_dns1` bei A, `te_dns2` bei B, `te_dns3` bei C. Alle drei
+kündigen `{prefix}` bereits auf dieselbe Weise an (ausgehende Route-Map `TO-ISP`): `te_cb` wird von
+`te_dns2` bedient, und die Route von `te_dns3` verbreitet sich bis zu A und B.
+
+Ziel ist (Abschnitt @@ref:te@@):
+
+1. `te_dns2` soll ein **Backup**-Standort sein: Fügen Sie das AS {asn} **dreimal** dem AS-Pfad
+   seiner Ankündigungen hinzu. `te_cb` muss dann von `te_dns1` bedient werden, und B muss den Pfad
+   über `te_dns2` behalten.
+2. `te_dns3` soll ein **lokaler Knoten** von C sein: Seine Ankündigungen tragen die Community
+   `no-export`. C und seine Kunden nutzen sie, aber A und B dürfen keinen Pfad über C mehr lernen.
+
+Die Router der Provider haben kein Terminal: Beobachten Sie von den Clients aus (`dig`,
+`traceroute -n {s}`) und auf den Instanzen (`show bgp ipv4 unicast neighbors X advertised-routes`).
+""",
+    """
+**Solution.**
+
+{solution}
+
+B reçoit `{asn} {asn} {asn} {asn}` de `te_dns2` (quatre AS) contre `65010 {asn}` par A : il passe par A.
+C n'annonce plus la route de `te_dns3` (marquée `no-export`) à A ni à B, mais l'utilise lui-même :
+`te_cc` est servi par `te_dns3`. Sans le `no-export`, B aurait deux chemins de deux AS (par A et
+par C) départagés par le router-id.
+
+Évaluation : `te_prepend` (3 : B garde le chemin de `te_dns2`, avec au moins trois répétitions de
+l'AS), `te_cb` (4 : meilleur chemin de B par A et `te_cb` servi par `te_dns1`), `te_noexport` (3 : la
+route de `te_dns3` porte `no-export` chez C), `te_contained` (3 : ni A ni B n'a de chemin par C),
+`te_cc` (3 : `te_cc` servi par `te_dns3`, avec `no-export`).
+""": """
+**Lösung.**
+
+{solution}
+
+B erhält `{asn} {asn} {asn} {asn}` von `te_dns2` (vier AS) gegenüber `65010 {asn}` über A: Er geht über A.
+C kündigt die Route von `te_dns3` (mit `no-export` markiert) weder A noch B an, nutzt sie aber
+selbst: `te_cc` wird von `te_dns3` bedient. Ohne das `no-export` hätte B zwei Pfade mit zwei AS
+(über A und über C), zwischen denen die Router-ID entscheiden würde.
+
+Bewertung: `te_prepend` (3: B behält den Pfad von `te_dns2`, mit mindestens drei Wiederholungen
+des AS), `te_cb` (4: bester Pfad von B über A und `te_cb` von `te_dns1` bedient), `te_noexport`
+(3: die Route von `te_dns3` trägt bei C `no-export`), `te_contained` (3: weder A noch B hat einen
+Pfad über C), `te_cc` (3: `te_cc` von `te_dns3` bedient, mit `no-export`).
+""",
+    "Observations sur le site te": "Beobachtungen zum Standort te",
+    """
+- chemin d'AS de la route que `te_ispb` reçoit de `te_dns2` (lisez les annonces de `te_dns2`) :
+  @@{aspath:[0-9 ]+}@@
+- un opérateur qui reçoit une route marquée `no-export` :
+  @@{noexport:>l'utilise et la diffuse dans son AS, mais ne l'annonce à aucun pair eBGP>>>local|la rejette>>>reject|ne l'annonce qu'à ses clients>>>customers|l'annonce avec une préférence basse>>>lowpref}@@
+- un seul ajout de l'AS ne suffit pas toujours à faire de `te_dns2` un secours parce que :
+  @@{tie:>à longueur de chemin égale, d'autres critères départagent et peuvent garder te_dns2>>>tie|un prepend unique est ignoré>>>ignored|il faut répéter un autre AS que le sien>>>other|il faut un prepend par opérateur>>>each}@@
+""": """
+- AS-Pfad der Route, die `te_ispb` von `te_dns2` erhält (lesen Sie die Ankündigungen von
+  `te_dns2`): @@{aspath:[0-9 ]+}@@
+- ein Provider, der eine mit `no-export` markierte Route erhält:
+  @@{noexport:>nutzt sie und verbreitet sie in seinem AS, kündigt sie aber keinem eBGP-Peer an>>>local|verwirft sie>>>reject|kündigt sie nur seinen Kunden an>>>customers|kündigt sie mit niedriger Präferenz an>>>lowpref}@@
+- ein einziges Voranstellen des AS genügt nicht immer, um `te_dns2` zum Backup zu machen, weil:
+  @@{tie:>bei gleicher Pfadlänge andere Kriterien entscheiden und te_dns2 behalten können>>>tie|ein einzelnes Prepend ignoriert wird>>>ignored|ein anderes AS als das eigene wiederholt werden muss>>>other|ein Prepend pro Provider nötig ist>>>each}@@
+""",
+    """
+**Solution.** **`{aspath}`** ; elle est utilisée et diffusée dans l'AS mais annoncée à aucun pair
+eBGP ; à longueur égale, d'autres critères départagent.
+
+Évaluation : `te_q_aspath` (1) et, pour l'enseignant seulement, `te_q_noexport`, `te_q_tie` (1
+chacun).
+""": """
+**Lösung.** **`{aspath}`**; sie wird im AS genutzt und verbreitet, aber keinem eBGP-Peer
+angekündigt; bei gleicher Länge entscheiden andere Kriterien.
+
+Bewertung: `te_q_aspath` (1) und, nur für die Lehrkraft, `te_q_noexport`, `te_q_tie` (je
+1).
+""",
+    "te_dns2 annonce un chemin allongé": "te_dns2 kündigt einen verlängerten Pfad an",
+    "te_cb servi par te_dns1": "te_cb von te_dns1 bedient",
+    "te_dns3 marque ses annonces no-export": "te_dns3 markiert seine Ankündigungen mit no-export",
+    "ni A ni B n'apprend de chemin par C": "weder A noch B lernt einen Pfad über C",
+    "te_cc servi par te_dns3": "te_cc von te_dns3 bedient",
+    "chemin d'AS allongé": "verlängerter AS-Pfad",
+    "rôle de no-export": "Rolle von no-export",
+    "limite du prepending": "Grenze des Prepending",
+    "Partie 7 — BGP : dépannage (site bfix)": "Teil 7 — BGP: Fehlersuche (Standort bfix)",
+    "Dépannage d'un service anycast en BGP": "Fehlersuche bei einem Anycast-Dienst in BGP",
+    """
+Le site `bfix` reprend le plan du site `bgp` : les opérateurs A (`bfix_ispa`, client `bfix_ca`) et
+B (`bfix_ispb`, client `bfix_cb`), l'instance `bfix_dns1` chez A, l'instance `bfix_dns2` chez B,
+qui devraient annoncer toutes deux `{prefix}` (AS {asn}) pour servir l'adresse `{s}`. Le résultat
+attendu : `bfix_ca` servi par `bfix_dns1`, `bfix_cb` par `bfix_dns2`. Les opérateurs n'acceptent
+de l'AS {asn} que des préfixes de longueur 24 au plus.
+
+Ce site a été livré avec **quatre pannes**, deux sur chaque instance. Trouvez-les et corrigez-les
+(section @@ref:diagnostic@@) : `show bgp summary`, `show bgp ipv4 unicast`, `show bgp ipv4 unicast
+neighbors X advertised-routes`, `show running-config`, les adresses de `lo`, et `dig` depuis les
+clients.
+""": """
+Der Standort `bfix` übernimmt den Aufbau des Standorts `bgp`: die Provider A (`bfix_ispa`, Client
+`bfix_ca`) und B (`bfix_ispb`, Client `bfix_cb`), die Instanz `bfix_dns1` bei A, die Instanz
+`bfix_dns2` bei B, die beide `{prefix}` (AS {asn}) ankündigen sollten, um die Adresse `{s}` zu
+bedienen. Das erwartete Ergebnis: `bfix_ca` von `bfix_dns1` bedient, `bfix_cb` von `bfix_dns2`. Die
+Provider akzeptieren vom AS {asn} nur Präfixe mit einer Länge von höchstens 24.
+
+Dieser Standort wurde mit **vier Fehlern** ausgeliefert, zwei auf jeder Instanz. Finden und beheben
+Sie sie (Abschnitt @@ref:diagnostic@@): `show bgp summary`, `show bgp ipv4 unicast`, `show bgp ipv4 unicast
+neighbors X advertised-routes`, `show running-config`, die Adressen von `lo` und `dig` von den
+Clients aus.
+""",
+    """
+**Solution.**
+
+{solution}
+
+Les pannes : `bfix_dns1` n'a pas de route-map de sortie (`(Policy)` : rien n'est envoyé) et annonce
+`{s}/32` (filtré par l'opérateur) au lieu de `{prefix}` ; `bfix_dns2` déclare `network {prefix}` sans
+route correspondante (préfixe non valide : rien n'est annoncé) et n'a pas `{s}` sur `lo` (les
+requêtes partent dans la route `blackhole`).
+
+Évaluation : `bfix_ispa`, `bfix_ispb` (4 chacun : meilleur chemin de l'opérateur = son instance),
+`bfix_ca`, `bfix_cb` (3 chacun : réponse de l'instance voisine).
+""": """
+**Lösung.**
+
+{solution}
+
+Die Fehler: `bfix_dns1` hat keine ausgehende Route-Map (`(Policy)`: nichts wird gesendet) und
+kündigt `{s}/32` an (vom Provider gefiltert) statt `{prefix}`; `bfix_dns2` deklariert
+`network {prefix}` ohne passende Route (Präfix nicht gültig: nichts wird angekündigt) und hat `{s}`
+nicht auf `lo` (die Anfragen landen in der `blackhole`-Route).
+
+Bewertung: `bfix_ispa`, `bfix_ispb` (je 4: bester Pfad des Providers = seine Instanz),
+`bfix_ca`, `bfix_cb` (je 3: Antwort der benachbarten Instanz).
+""",
+    """
+- cause de l'absence de toute annonce de `bfix_dns1` : @@{{d1send:>{causes}}}@@
+- une fois les annonces rétablies, cause du rejet de l'annonce de `bfix_dns1` par l'opérateur A :
+  @@{{d1isp:>{causes}}}@@
+- cause de l'absence d'annonce de `bfix_dns2`, dont la session est pourtant établie :
+  @@{{d2send:>{causes}}}@@
+- une fois l'annonce rétablie, cause des requêtes de `bfix_cb` restées sans réponse :
+  @@{{d2answer:>{causes}}}@@
+""": """
+- Ursache dafür, dass `bfix_dns1` überhaupt nichts ankündigt: @@{{d1send:>{causes}}}@@
+- sobald die Ankündigungen wiederhergestellt sind, Ursache dafür, dass Provider A die Ankündigung
+  von `bfix_dns1` verwirft:
+  @@{{d1isp:>{causes}}}@@
+- Ursache dafür, dass `bfix_dns2` nichts ankündigt, obwohl seine Sitzung aufgebaut ist:
+  @@{{d2send:>{causes}}}@@
+- sobald die Ankündigung wiederhergestellt ist, Ursache der Anfragen von `bfix_cb`, die ohne
+  Antwort bleiben:
+  @@{{d2answer:>{causes}}}@@
+""",
+    """
+**Solution.** Pas de politique de sortie ; préfixe trop long ; `network` sans route
+correspondante ; adresse du service absente de l'instance.
+
+Évaluation, pour l'enseignant seulement : `bfix_q_d1send`, `bfix_q_d1isp`, `bfix_q_d2send`,
+`bfix_q_d2answer` (1 chacun).
+""": """
+**Lösung.** Keine ausgehende Policy; Präfix zu lang; `network` ohne passende
+Route; Dienstadresse fehlt auf der Instanz.
+
+Bewertung, nur für die Lehrkraft: `bfix_q_d1send`, `bfix_q_d1isp`, `bfix_q_d2send`,
+`bfix_q_d2answer` (je 1).
+""",
+    "l'opérateur A passe par bfix_dns1": "Provider A geht über bfix_dns1",
+    "l'opérateur B passe par bfix_dns2": "Provider B geht über bfix_dns2",
+    "bfix_ca servi par bfix_dns1": "bfix_ca von bfix_dns1 bedient",
+    "bfix_cb servi par bfix_dns2": "bfix_cb von bfix_dns2 bedient",
+    "cause du silence de bfix_dns1": "Ursache des Schweigens von bfix_dns1",
+    "cause du rejet par l'opérateur A": "Ursache der Ablehnung durch Provider A",
+    "cause du silence de bfix_dns2": "Ursache des Schweigens von bfix_dns2",
+    "cause des requêtes sans réponse": "Ursache der unbeantworteten Anfragen",
+    "Bonus — BFD (site bfd)": "Bonus — BFD (Standort bfd)",
+    "Panne silencieuse d'une instance : BFD (bonus)": "Stiller Ausfall einer Instanz: BFD (Bonus)",
+    """
+Le routeur `bfd_r1` relie deux instances qui annoncent `{s}/32` dans OSPF : `bfd_dns1` (coût 10) et
+`bfd_dns2` (coût {cost} sur l'interface de `bfd_r1`, une instance de secours). Entre `bfd_r1` et
+`bfd_dns1`, les temporisateurs OSPF sont de {hello} s (hello) et {dead} s (dead).
+
+**Ce que fait l'évaluation.** Pendant que `bfd_r1` envoie un `ping` vers `{s}` toutes les 50 ms
+pendant 6 s, `bfd_dns1` devient muet pendant {cut} s (plus rien ne sort de son interface : une panne
+silencieuse, que `bfd_r1` ne peut pas voir sur son interface). Sans BFD, `bfd_r1` attend la fin du
+*dead interval* et perd tous les paquets de la coupure.
+
+Configurez BFD entre `bfd_r1` et `bfd_dns1` (démon `bfdd` déjà activé), avec des intervalles de
+**100 ms** et un multiplicateur de **3**, et associez-le à OSPF des deux côtés (section
+@@ref:bfd@@). Reproduisez la coupure vous-même pour mesurer la différence :
+`tc qdisc add dev eth0 root netem loss 100%` sur `bfd_dns1`, puis `tc qdisc del dev eth0 root`.
+""": """
+Der Router `bfd_r1` verbindet zwei Instanzen, die `{s}/32` in OSPF ankündigen: `bfd_dns1` (Kosten
+10) und `bfd_dns2` (Kosten {cost} auf dem Interface von `bfd_r1`, eine Backup-Instanz). Zwischen
+`bfd_r1` und `bfd_dns1` betragen die OSPF-Timer {hello} s (Hello) und {dead} s (Dead).
+
+**Was die Bewertung macht.** Während `bfd_r1` 6 s lang alle 50 ms einen `ping` an `{s}` schickt,
+verstummt `bfd_dns1` für {cut} s (nichts verlässt mehr sein Interface: ein stiller Ausfall, den
+`bfd_r1` an seinem eigenen Interface nicht sehen kann). Ohne BFD wartet `bfd_r1` das Ende des
+*Dead Interval* ab und verliert alle Pakete während der Unterbrechung.
+
+Konfigurieren Sie BFD zwischen `bfd_r1` und `bfd_dns1` (Daemon `bfdd` bereits aktiviert), mit
+Intervallen von **100 ms** und einem Multiplikator von **3**, und verknüpfen Sie es auf beiden
+Seiten mit OSPF (Abschnitt @@ref:bfd@@). Stellen Sie die Unterbrechung selbst nach, um den
+Unterschied zu messen:
+`tc qdisc add dev eth0 root netem loss 100%` auf `bfd_dns1`, dann `tc qdisc del dev eth0 root`.
+""",
+    """
+**Solution.**
+
+{solution}
+
+Avec BFD, `bfd_r1` déclare `bfd_dns1` mort en 300 ms, OSPF abandonne l'adjacence et la route passe
+par `bfd_dns2` : quelques paquets perdus au lieu de {lost} environ.
+
+Évaluation (bonus) : `bfd_session` (2 : session BFD de `bfd_r1` avec `bfd_dns1` active, détection en
+{det} ms au plus), `bfd_failover` (4 : au plus {maxlost} pings perdus sur {pings} pendant la coupure).
+""": """
+**Lösung.**
+
+{solution}
+
+Mit BFD erklärt `bfd_r1` `bfd_dns1` innerhalb von 300 ms für tot, OSPF gibt die Nachbarschaft auf,
+und die Route geht über `bfd_dns2`: einige wenige verlorene Pakete statt etwa {lost}.
+
+Bewertung (Bonus): `bfd_session` (2: BFD-Sitzung von `bfd_r1` mit `bfd_dns1` aktiv, Erkennung in
+höchstens {det} ms), `bfd_failover` (4: höchstens {maxlost} von {pings} Pings während der
+Unterbrechung verloren).
+""",
+    "session BFD rapide entre bfd_r1 et bfd_dns1": "schnelle BFD-Sitzung zwischen bfd_r1 und bfd_dns1",
+    "bascule rapide pendant la coupure": "schnelle Umschaltung während der Unterbrechung",
+    "Bonus — ECMP par flux (site ecmp)": "Bonus — ECMP pro Flow (Standort ecmp)",
+    "Répartir les flux d'un client (bonus)": "Die Flows eines Clients verteilen (Bonus)",
+    """
+Le routeur `ecmp_r1` relie deux instances à égale distance, `ecmp_dns1` et `ecmp_dns2`, qui
+annoncent `{s}/32` dans OSPF, et le client `ecmp_c1`. La route de `ecmp_r1` vers `{s}` a deux
+prochains sauts, mais toutes les requêtes de `ecmp_c1` sont servies par la même instance :
+vérifiez-le en lançant plusieurs fois `dig @{s} id.server CH TXT +short` depuis `ecmp_c1`.
+
+Faites en sorte que `ecmp_r1` répartisse **chaque flux** (adresses, protocole et ports) entre les
+deux instances (section @@ref:ecmp@@) : les requêtes successives de `ecmp_c1`, qui partent chacune
+d'un port source différent, doivent être servies tantôt par l'une, tantôt par l'autre.
+""": """
+Der Router `ecmp_r1` verbindet zwei Instanzen in gleicher Entfernung, `ecmp_dns1` und `ecmp_dns2`,
+die `{s}/32` in OSPF ankündigen, und den Client `ecmp_c1`. Die Route von `ecmp_r1` zu `{s}` hat
+zwei Next Hops, aber alle Anfragen von `ecmp_c1` werden von derselben Instanz bedient: Prüfen Sie
+das, indem Sie `dig @{s} id.server CH TXT +short` mehrmals auf `ecmp_c1` ausführen.
+
+Sorgen Sie dafür, dass `ecmp_r1` **jeden Flow** (Adressen, Protokoll und Ports) auf die beiden
+Instanzen verteilt (Abschnitt @@ref:ecmp@@): Die aufeinanderfolgenden Anfragen von `ecmp_c1`, die
+jeweils von einem anderen Quellport ausgehen, müssen mal von der einen, mal von der anderen bedient
+werden.
+""",
+    """
+**Solution.**
+
+{solution}
+
+Évaluation (bonus) : `ecmp_policy` (2 : `net.ipv4.fib_multipath_hash_policy` = 1 sur `ecmp_r1`),
+`ecmp_spread` (4 : {n} requêtes de `ecmp_c1` servies par les deux instances).
+""": """
+**Lösung.**
+
+{solution}
+
+Bewertung (Bonus): `ecmp_policy` (2: `net.ipv4.fib_multipath_hash_policy` = 1 auf `ecmp_r1`),
+`ecmp_spread` (4: {n} Anfragen von `ecmp_c1` von beiden Instanzen bedient).
+""",
+    "empreinte ECMP calculée sur les ports": "ECMP-Hash über die Ports berechnet",
+    "les requêtes de ecmp_c1 servies par les deux instances": "die Anfragen von ecmp_c1 von beiden Instanzen bedient",
 }}

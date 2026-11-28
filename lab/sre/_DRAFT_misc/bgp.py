@@ -30,7 +30,7 @@ from frr import (
 default_language = 'fr'
 tr = make_tr(default_language)
 
-title = tr("BGP : routage inter-domaine", en="BGP: inter-domain routing")
+title = tr("BGP : routage inter-domaine", en="BGP: inter-domain routing", de="BGP: Inter-Domain-Routing")
 shared_path = True
 allow_self_grade = True
 no_mark_on_self_grade = True
@@ -3697,4 +3697,1824 @@ list): `rr_q_attributs`.
     "m1 joint ispb et m3 joint ispa à travers le réflecteur": "m1 reaches ispb and m3 reaches ispa through the reflector",
     "nombre de sessions avec et sans réflecteur": "number of sessions with and without a reflector",
     "attributs ajoutés par un réflecteur": "attributes added by a reflector",
+}, 'de': {
+    "BGP : routage inter-domaine": "BGP: Inter-Domain-Routing",
+    """
+**Sommaire**
+""": """
+**Inhalt**
+""",
+    "Principe de BGP": "Grundprinzip von BGP",
+    """
+L'Internet est un ensemble de **systèmes autonomes** (AS, *Autonomous System*), chacun identifié
+par un numéro (ASN ; les numéros 64512 à 65534 sont **privés**, comme les adresses de la
+RFC 1918) et administré par une organisation. À l'intérieur d'un AS, un **IGP** (OSPF, IS-IS)
+calcule les plus courts chemins ; **entre** les AS, **BGP** (*Border Gateway Protocol*, version 4,
+RFC 4271) échange des **préfixes** accompagnés d'**attributs** et chaque AS choisit ses routes
+selon sa **politique** (coûts, contrats, sécurité), pas seulement selon la distance.
+
+BGP est un protocole à **vecteur de chemins** : chaque route porte la liste des AS traversés
+(**AS_PATH**). Un routeur **rejette** toute route dont l'AS_PATH contient son propre numéro
+d'AS : c'est la protection contre les boucles.
+
+Dans la table de routage (`show ip route`, `ip route`), les routes BGP sont marquées `B` (`proto
+bgp` pour le noyau) avec une **distance administrative** de **20** (eBGP) ou **200** (iBGP).
+
+### @@sec:sessions@@ Sessions et messages
+
+- Deux routeurs BGP (**pairs**, *peers* ou *neighbors*) établissent une **session** sur une
+  connexion **TCP** (port **179**) configurée explicitement des deux côtés (`neighbor A.B.C.D
+  remote-as N`) : il n'y a pas de découverte automatique des voisins.
+- Une session est **eBGP** (*external*) entre deux AS différents, **iBGP** (*internal*) entre
+  deux routeurs du même AS. Par défaut les paquets eBGP sont émis avec un **TTL de 1** : les pairs
+  eBGP sont directement connectés (sinon `neighbor X ebgp-multihop`).
+- Messages : `OPEN` (numéro d'AS, router-id, *hold time*, capacités), `UPDATE` (préfixes annoncés
+  avec leurs attributs, préfixes retirés), `KEEPALIVE` et `NOTIFICATION` (erreur, fermeture de la
+  session).
+- Automate d'une session : `Idle` → `Connect` / `Active` (tentatives TCP) → `OpenSent` →
+  `OpenConfirm` → **`Established`** (routes échangées). Un pair déclaré d'un seul côté reste en
+  `Active` ou `Connect` : il tente périodiquement d'ouvrir la connexion.
+- `neighbor X password MOT` authentifie la session (option TCP MD5, RFC 2385) ; le mot de passe
+  doit être le même des deux côtés.
+
+### @@sec:timers@@ Temporisateurs et convergence
+
+Chaque pair envoie un `KEEPALIVE` toutes les **60 s** par défaut. Si aucun message n'est reçu
+pendant le **hold time** (**180 s** par défaut), la session est fermée et toutes les routes
+apprises du pair sont retirées. Le hold time est **négocié** à l'ouverture de la session (la plus
+petite des deux valeurs) : `neighbor X timers KEEPALIVE HOLD` ne prend donc effet qu'après
+`clear bgp X`. Le temps de convergence après une panne dépend de la façon dont elle est détectée :
+
+- fermeture **administrative** (`neighbor X shutdown`) : le pair est prévenu par un
+  `NOTIFICATION`, les routes sont retirées aussitôt des deux côtés ;
+- **coupure franche** (l'interface passe *down*) : le routeur ferme aussitôt ses sessions eBGP
+  sur ce lien ; le pair, si sa propre interface reste active, n'apprend la panne qu'à
+  l'expiration du hold time ;
+- **panne silencieuse** (le lien reste *up* mais ne transmet plus rien) : rien ne la signale,
+  chaque côté attend l'expiration du hold time.
+
+Les réseaux qui visent une détection plus rapide réduisent ces temporisateurs ou utilisent BFD.
+""": """
+Das Internet ist eine Menge von **autonomen Systemen** (AS, *Autonomous System*), die jeweils
+durch eine Nummer identifiziert werden (ASN; die Nummern 64512 bis 65534 sind **privat**, wie die
+Adressen aus RFC 1918) und von einer Organisation verwaltet werden. Innerhalb eines AS berechnet
+ein **IGP** (OSPF, IS-IS) die kürzesten Pfade; **zwischen** den AS tauscht **BGP** (*Border
+Gateway Protocol*, Version 4, RFC 4271) **Präfixe** zusammen mit **Attributen** aus, und jedes AS
+wählt seine Routen nach seiner **Policy** (Kosten, Verträge, Sicherheit) und nicht nur nach der
+Entfernung.
+
+BGP ist ein **Pfadvektor**-Protokoll: Jede Route trägt die Liste der durchlaufenen AS
+(**AS_PATH**). Ein Router **verwirft** jede Route, deren AS_PATH seine eigene AS-Nummer enthält:
+Das ist der Schutz gegen Schleifen.
+
+In der Routingtabelle (`show ip route`, `ip route`) sind BGP-Routen mit `B` markiert (`proto
+bgp` für den Kernel), mit einer **administrativen Distanz** von **20** (eBGP) oder **200** (iBGP).
+
+### @@sec:sessions@@ Sitzungen und Nachrichten
+
+- Zwei BGP-Router (**Peers**, auch *Neighbors* genannt) bauen eine **Sitzung** über eine
+  **TCP**-Verbindung (Port **179**) auf, die auf beiden Seiten explizit konfiguriert ist
+  (`neighbor A.B.C.D remote-as N`): Es gibt keine automatische Erkennung der Nachbarn.
+- Eine Sitzung ist **eBGP** (*external*) zwischen zwei verschiedenen AS, **iBGP** (*internal*)
+  zwischen zwei Routern desselben AS. Standardmäßig werden eBGP-Pakete mit einer **TTL von 1**
+  gesendet: eBGP-Peers sind direkt verbunden (andernfalls `neighbor X ebgp-multihop`).
+- Nachrichten: `OPEN` (AS-Nummer, Router-ID, *Hold Time*, Fähigkeiten), `UPDATE` (angekündigte
+  Präfixe mit ihren Attributen, zurückgezogene Präfixe), `KEEPALIVE` und `NOTIFICATION` (Fehler,
+  Schließen der Sitzung).
+- Zustandsautomat einer Sitzung: `Idle` → `Connect` / `Active` (TCP-Versuche) → `OpenSent` →
+  `OpenConfirm` → **`Established`** (Routen ausgetauscht). Ein nur auf einer Seite deklarierter
+  Peer bleibt in `Active` oder `Connect`: Er versucht periodisch, die Verbindung zu öffnen.
+- `neighbor X password PASSWORT` authentifiziert die Sitzung (TCP-MD5-Option, RFC 2385); das
+  Passwort muss auf beiden Seiten gleich sein.
+
+### @@sec:timers@@ Timer und Konvergenz
+
+Jeder Peer sendet standardmäßig alle **60 s** ein `KEEPALIVE`. Wird während der **Hold Time**
+(standardmäßig **180 s**) keine Nachricht empfangen, wird die Sitzung geschlossen und alle vom
+Peer gelernten Routen werden zurückgezogen. Die Hold Time wird beim Öffnen der Sitzung
+**ausgehandelt** (der kleinere der beiden Werte): `neighbor X timers KEEPALIVE HOLD` wird daher
+erst nach `clear bgp X` wirksam. Die Konvergenzzeit nach einem Ausfall hängt davon ab, wie er
+erkannt wird:
+
+- **administratives** Schließen (`neighbor X shutdown`): Der Peer wird durch eine `NOTIFICATION`
+  benachrichtigt, die Routen werden auf beiden Seiten sofort zurückgezogen;
+- **harter Ausfall** (das Interface geht *down*): Der Router schließt seine eBGP-Sitzungen auf
+  diesem Link sofort; der Peer erfährt vom Ausfall, wenn sein eigenes Interface aktiv bleibt, erst
+  nach Ablauf der Hold Time;
+- **stiller Ausfall** (der Link bleibt *up*, überträgt aber nichts mehr): Nichts meldet ihn, jede
+  Seite wartet auf den Ablauf der Hold Time.
+
+Netze, die eine schnellere Erkennung anstreben, verkürzen diese Timer oder verwenden BFD.
+""",
+    "Attributs et choix du meilleur chemin": "Attribute und Wahl des besten Pfades",
+    """
+| attribut | type | rôle |
+|----------|------|------|
+| `AS_PATH` | obligatoire | liste des AS traversés (chaque AS ajoute son numéro en tête à la sortie) |
+| `NEXT_HOP` | obligatoire | adresse du prochain saut ; modifiée sur une session eBGP, **conservée** sur une session iBGP |
+| `ORIGIN` | obligatoire | origine de la route : `i` (IGP, commande `network`), `e` (EGP), `?` (incomplète, redistribution) |
+| `LOCAL_PREF` | discrétionnaire | préférence **locale à l'AS** (100 par défaut), transmise en iBGP, **jamais** en eBGP |
+| `MED` | optionnel non transitif | *Multi-Exit Discriminator* : suggère au voisin le point d'entrée à préférer ; comparé uniquement entre routes venant du **même AS voisin** |
+| `COMMUNITY` | optionnel transitif | étiquettes `AS:valeur` pour marquer des routes et leur appliquer des politiques ; communautés connues : `no-export`, `no-advertise` |
+| `ORIGINATOR_ID`, `CLUSTER_LIST` | optionnels | ajoutés par un réflecteur de routes (section @@ref:rr@@) |
+
+### @@sec:decision@@ Le processus de décision
+
+Pour chaque préfixe, si plusieurs chemins sont connus, BGP n'en installe et n'en annonce qu'**un
+seul**, choisi dans l'ordre suivant :
+
+1. `weight` le plus grand (FRR/Cisco, local au routeur ; 32768 pour les routes locales) ;
+2. **`LOCAL_PREF`** le plus grand ;
+3. route originée localement (`network`, agrégat) ;
+4. **`AS_PATH`** le plus court ;
+5. `ORIGIN` le plus bas (`i` < `e` < `?`) ;
+6. **`MED`** le plus petit (entre routes du même AS voisin) ;
+7. route **eBGP** préférée à route iBGP ;
+8. métrique IGP la plus faible vers le `NEXT_HOP` ;
+9. chemin le plus ancien (eBGP) ou **router-id** du pair le plus petit.
+
+`show ip bgp` (ou `show bgp ipv4 unicast`) affiche tous les chemins connus : `*` = chemin valide
+(prochain saut joignable), `>` = meilleur chemin, `i` en tête = appris en iBGP. `show ip bgp
+PREFIXE` détaille un préfixe et indique entre parenthèses, après `best`, la raison du choix
+(`AS Path`, `Local Pref`, `Router ID`, `Peer Type`…).
+""": """
+| Attribut | Typ | Rolle |
+|----------|------|------|
+| `AS_PATH` | obligatorisch | Liste der durchlaufenen AS (jedes AS setzt beim Verlassen seine Nummer an den Anfang) |
+| `NEXT_HOP` | obligatorisch | Adresse des Next Hop; auf einer eBGP-Sitzung geändert, auf einer iBGP-Sitzung **beibehalten** |
+| `ORIGIN` | obligatorisch | Herkunft der Route: `i` (IGP, Befehl `network`), `e` (EGP), `?` (unvollständig, Redistribution) |
+| `LOCAL_PREF` | frei wählbar (*discretionary*) | Präferenz **lokal im AS** (Standard 100), in iBGP weitergegeben, in eBGP **nie** |
+| `MED` | optional, nicht transitiv | *Multi-Exit Discriminator*: schlägt dem Nachbarn den bevorzugten Eintrittspunkt vor; nur zwischen Routen verglichen, die aus **demselben Nachbar-AS** kommen |
+| `COMMUNITY` | optional, transitiv | Markierungen `AS:Wert`, um Routen zu kennzeichnen und Policies auf sie anzuwenden; bekannte Communities: `no-export`, `no-advertise` |
+| `ORIGINATOR_ID`, `CLUSTER_LIST` | optional | von einem Route Reflector hinzugefügt (Abschnitt @@ref:rr@@) |
+
+### @@sec:decision@@ Der Entscheidungsprozess
+
+Sind für ein Präfix mehrere Pfade bekannt, installiert und kündigt BGP nur **einen einzigen**
+davon an, gewählt in folgender Reihenfolge:
+
+1. größtes `weight` (FRR/Cisco, lokal auf dem Router; 32768 für lokale Routen);
+2. größte **`LOCAL_PREF`**;
+3. lokal erzeugte Route (`network`, Aggregat);
+4. kürzester **`AS_PATH`**;
+5. niedrigster `ORIGIN` (`i` < `e` < `?`);
+6. kleinster **`MED`** (zwischen Routen aus demselben Nachbar-AS);
+7. **eBGP**-Route wird einer iBGP-Route vorgezogen;
+8. niedrigste IGP-Metrik zum `NEXT_HOP`;
+9. ältester Pfad (eBGP) oder kleinste **Router-ID** des Peers.
+
+`show ip bgp` (oder `show bgp ipv4 unicast`) zeigt alle bekannten Pfade: `*` = gültiger Pfad
+(Next Hop erreichbar), `>` = bester Pfad, `i` am Zeilenanfang = über iBGP gelernt. `show ip bgp
+PRÄFIX` zeigt ein Präfix im Detail und gibt in Klammern nach `best` den Grund der Wahl an
+(`AS Path`, `Local Pref`, `Router ID`, `Peer Type`…).
+""",
+    "iBGP": "iBGP",
+    """
+Une route apprise d'un pair **iBGP** n'est **jamais réannoncée à un autre pair iBGP** (règle de
+*split horizon* : les routeurs d'un AS ne portent pas leur AS dans l'AS_PATH, une boucle interne
+serait indétectable). Conséquences :
+
+- tous les routeurs BGP d'un AS doivent être **maillés** (*full mesh* : n(n−1)/2 sessions), ou
+  utiliser un réflecteur de routes (section @@ref:rr@@) ;
+- les sessions iBGP sont établies entre **loopbacks** (`neighbor X update-source lo`) : elles
+  survivent à la panne d'un lien tant que l'IGP trouve un autre chemin ;
+- le `NEXT_HOP` reçu en eBGP (adresse du routeur du fournisseur) est transmis tel quel en iBGP :
+  s'il n'est pas dans l'IGP, la route est **invalide** sur les autres routeurs. Solution :
+  `neighbor X next-hop-self` sur le routeur de bordure ;
+- un routeur de l'AS qui relaie le trafic sans parler BGP ne connaît pas les destinations
+  externes et forme un **trou noir** : dans un AS de transit, tous les routeurs du chemin doivent
+  connaître les routes BGP.
+
+### @@sec:rr@@ Réflecteur de routes
+
+Le maillage complet ne passe pas à l'échelle. Un **réflecteur de routes** (*route reflector*, RR,
+RFC 4456) est un routeur autorisé à réannoncer en iBGP les routes de ses **clients**
+(`neighbor X route-reflector-client`, sur le réflecteur seulement) : chaque client n'a plus
+besoin que d'une session, vers le réflecteur. Pour remplacer la protection perdue, le réflecteur
+ajoute à la route `ORIGINATOR_ID` (le router-id du routeur qui l'a introduite dans l'AS) et
+`CLUSTER_LIST` (les réflecteurs traversés) ; un routeur rejette une route qui porte son propre
+identifiant dans l'un des deux. Le réflecteur ne modifie ni le `NEXT_HOP` ni les autres attributs.
+""": """
+Eine von einem **iBGP**-Peer gelernte Route wird **nie an einen anderen iBGP-Peer
+weiterangekündigt** (*Split-Horizon*-Regel: Die Router eines AS tragen ihr eigenes AS nicht in den
+AS_PATH ein, eine interne Schleife wäre also nicht erkennbar). Folgen:
+
+- alle BGP-Router eines AS müssen **vollständig vermascht** sein (*Full Mesh*: n(n−1)/2
+  Sitzungen) oder einen Route Reflector verwenden (Abschnitt @@ref:rr@@);
+- iBGP-Sitzungen werden zwischen **Loopbacks** aufgebaut (`neighbor X update-source lo`): Sie
+  überleben den Ausfall eines Links, solange das IGP einen anderen Pfad findet;
+- der über eBGP empfangene `NEXT_HOP` (Adresse des Routers des Providers) wird in iBGP unverändert
+  weitergegeben: Ist er nicht im IGP, ist die Route auf den anderen Routern **ungültig**. Lösung:
+  `neighbor X next-hop-self` auf dem Border-Router;
+- ein Router des AS, der den Verkehr weiterleitet, ohne BGP zu sprechen, kennt die externen Ziele
+  nicht und wird zum **Black Hole**: In einem Transit-AS müssen alle Router auf dem Pfad die
+  BGP-Routen kennen.
+
+### @@sec:rr@@ Route Reflector
+
+Die vollständige Vermaschung skaliert nicht. Ein **Route Reflector** (RR, RFC 4456) ist ein
+Router, der die Routen seiner **Clients** in iBGP weiterankündigen darf
+(`neighbor X route-reflector-client`, nur auf dem Reflector): Jeder Client braucht dann nur noch
+eine Sitzung, zum Reflector. Als Ersatz für den verlorenen Schutz fügt der Reflector der Route
+`ORIGINATOR_ID` (die Router-ID des Routers, der sie ins AS eingebracht hat) und `CLUSTER_LIST`
+(die durchlaufenen Reflectors) hinzu; ein Router verwirft eine Route, die seine eigene Kennung in
+einem der beiden trägt. Der Reflector ändert weder den `NEXT_HOP` noch die anderen Attribute.
+""",
+    "Politiques de routage": "Routing-Policies",
+    """
+### @@sec:traffic@@ Trafic sortant, trafic entrant
+
+- Sortie de l'AS (trafic **sortant**) : on décide soi-même, avec `LOCAL_PREF` (préférer un
+  fournisseur pour tout l'AS) ou `weight` (pour un seul routeur).
+- Entrée dans l'AS (trafic **entrant**) : on ne décide pas pour les autres, on les **influence** :
+  **`AS_PATH prepend`** (allonger artificiellement le chemin annoncé à un fournisseur), `MED`
+  (entre plusieurs liens vers le même voisin), communautés interprétées par le fournisseur.
+
+### @@sec:filtering@@ Filtres et route-maps
+
+- `ip prefix-list NOM seq N permit|deny PREFIXE` : une liste de préfixes ;
+  `bgp as-path access-list` : expressions régulières sur l'AS_PATH ; `bgp community-list`.
+- Une **`route-map`** est une suite de séquences numérotées `permit` / `deny`, chacune avec des
+  clauses `match` (les routes concernées) et `set` (les attributs modifiés). Une route est
+  traitée par la première séquence qui lui correspond ; une séquence sans `match` correspond à
+  tout ; une route qui ne correspond à aucune séquence est **refusée**.
+- `neighbor X route-map NOM in|out` (address-family) applique la route-map aux routes reçues du
+  pair ou annoncées au pair. Après une modification de politique, `clear bgp X soft in|out`
+  la réapplique sans couper la session.
+- Un AS **non-transit** (client de deux fournisseurs) ne doit annoncer que **ses propres
+  préfixes** (et ceux de ses clients), jamais ceux appris d'un fournisseur à l'autre : sinon il
+  se propose comme chemin entre ses fournisseurs.
+- `neighbor X maximum-prefix N` protège contre une fuite massive de routes.
+
+### @@sec:rfc8212@@ RFC 8212 : pas de session eBGP sans politique
+
+FRR refuse d'accepter et d'annoncer des routes sur une session **eBGP** tant qu'aucune politique
+(`route-map` ou `prefix-list`, en entrée et en sortie) n'est définie : la session s'établit mais
+le pair apparaît avec la mention `(Policy)` dans `show ip bgp summary`. Cette règle évite les
+fuites de routes involontaires d'un routeur mal configuré. On définit des politiques explicites,
+ou on désactive la protection : `no bgp ebgp-requires-policy` (mode `router bgp`).
+
+### @@sec:announce@@ Annoncer un préfixe
+
+- `network PREFIXE` (address-family) n'annonce un préfixe que si une route **exactement
+  identique** existe dans la table de routage (`bgp network import-check`). Pour annoncer un bloc
+  qui regroupe plusieurs réseaux, on ajoute une route statique vers `blackhole`
+  (`ip route PREFIXE blackhole`, l'équivalent de `Null0`) : les routes plus précises de l'IGP
+  restent prioritaires.
+- `aggregate-address PREFIXE` construit un agrégat à partir des routes plus spécifiques présentes
+  dans BGP ; avec `summary-only`, seul l'agrégat est annoncé, les préfixes plus spécifiques sont
+  supprimés des annonces.
+- `neighbor X default-originate` annonce une route par défaut à un pair (typiquement un client,
+  qui n'a pas besoin de la table complète).
+- `set community AS:VALEUR` dans une route-map marque des routes ; les communautés sont
+  transmises aux pairs et visibles dans `show ip bgp PREFIXE`.
+""": """
+### @@sec:traffic@@ Ausgehender Verkehr, eingehender Verkehr
+
+- Verlassen des AS (**ausgehender** Verkehr): Man entscheidet selbst, mit `LOCAL_PREF` (einen
+  Provider für das ganze AS bevorzugen) oder `weight` (für einen einzelnen Router).
+- Eintritt in das AS (**eingehender** Verkehr): Man entscheidet nicht für die anderen, man
+  **beeinflusst** sie: **`AS_PATH prepend`** (den einem Provider angekündigten Pfad künstlich
+  verlängern), `MED` (zwischen mehreren Links zum selben Nachbarn), vom Provider ausgewertete
+  Communities.
+
+### @@sec:filtering@@ Filter und Route-Maps
+
+- `ip prefix-list NAME seq N permit|deny PRÄFIX`: eine Liste von Präfixen;
+  `bgp as-path access-list`: reguläre Ausdrücke auf den AS_PATH; `bgp community-list`.
+- Eine **`route-map`** ist eine Folge nummerierter `permit`- / `deny`-Sequenzen, jede mit
+  `match`-Klauseln (die betroffenen Routen) und `set`-Klauseln (die geänderten Attribute). Eine
+  Route wird von der ersten auf sie passenden Sequenz behandelt; eine Sequenz ohne `match` passt
+  auf alles; eine Route, auf die keine Sequenz passt, wird **abgelehnt**.
+- `neighbor X route-map NAME in|out` (Address-Family) wendet die Route-Map auf die vom Peer
+  empfangenen oder dem Peer angekündigten Routen an. Nach einer Policy-Änderung wendet
+  `clear bgp X soft in|out` sie erneut an, ohne die Sitzung zu unterbrechen.
+- Ein **Nicht-Transit**-AS (Kunde zweier Provider) darf nur **seine eigenen Präfixe** (und die
+  seiner Kunden) ankündigen, nie die von einem Provider gelernten an den anderen: Sonst bietet es
+  sich als Pfad zwischen seinen Providern an.
+- `neighbor X maximum-prefix N` schützt vor einem massiven Routen-Leak.
+
+### @@sec:rfc8212@@ RFC 8212: keine eBGP-Sitzung ohne Policy
+
+FRR weigert sich, auf einer **eBGP**-Sitzung Routen anzunehmen und anzukündigen, solange keine
+Policy (`route-map` oder `prefix-list`, eingehend und ausgehend) definiert ist: Die Sitzung wird
+aufgebaut, aber der Peer erscheint in `show ip bgp summary` mit dem Vermerk `(Policy)`. Diese Regel
+verhindert unbeabsichtigte Routen-Leaks durch einen falsch konfigurierten Router. Man definiert
+explizite Policies oder schaltet den Schutz ab: `no bgp ebgp-requires-policy` (Modus
+`router bgp`).
+
+### @@sec:announce@@ Ein Präfix ankündigen
+
+- `network PRÄFIX` (Address-Family) kündigt ein Präfix nur an, wenn eine **exakt gleiche** Route
+  in der Routingtabelle existiert (`bgp network import-check`). Um einen Block anzukündigen, der
+  mehrere Netze zusammenfasst, fügt man eine statische Route nach `blackhole` hinzu
+  (`ip route PRÄFIX blackhole`, das Gegenstück zu `Null0`): Die spezifischeren Routen des IGP
+  behalten Vorrang.
+- `aggregate-address PRÄFIX` bildet ein Aggregat aus den in BGP vorhandenen spezifischeren Routen;
+  mit `summary-only` wird nur das Aggregat angekündigt, die spezifischeren Präfixe werden aus den
+  Ankündigungen unterdrückt.
+- `neighbor X default-originate` kündigt einem Peer eine Default-Route an (typischerweise einem
+  Kunden, der die vollständige Tabelle nicht braucht).
+- `set community AS:WERT` in einer Route-Map markiert Routen; die Communities werden an die Peers
+  weitergegeben und sind in `show ip bgp PRÄFIX` sichtbar.
+""",
+    "FRR et vtysh": "FRR und vtysh",
+    """
+**FRRouting** (FRR) est une suite de démons de routage pour Linux : `zebra` (l'interface avec le
+noyau), `staticd` (les routes statiques), `bgpd`, `ospfd`… (les démons lancés sont choisis dans
+`/etc/frr/daemons`). On les configure avec le shell **`vtysh`**, dont la syntaxe est proche de
+celle des équipements Cisco :
+
+```
+vtysh                                    # ouvre le shell (prompt : routeur#)
+show running-config                      # configuration courante
+configure terminal
+ router bgp 64512                        # processus BGP de l'AS 64512 (prompt : routeur(config-router)#)
+  bgp router-id 198.51.100.253
+  neighbor 192.0.2.1 remote-as 64513     # pair eBGP
+  neighbor 192.0.2.1 description ISP-B
+  neighbor 198.51.100.254 remote-as 64512     # pair iBGP
+  neighbor 198.51.100.254 update-source lo
+  address-family ipv4 unicast
+   network 198.51.100.0/24               # préfixe annoncé
+   neighbor 198.51.100.254 next-hop-self
+   neighbor 192.0.2.1 route-map TO-B out
+  exit-address-family
+ exit
+ ip prefix-list MINE seq 5 permit 198.51.100.0/24
+ route-map TO-B permit 10
+  match ip address prefix-list MINE
+  set as-path prepend 64512 64512
+ exit
+ end
+write                                    # sauvegarde dans /etc/frr/frr.conf
+```
+
+On supprime une ligne en la préfixant par `no`. Une commande peut être passée depuis le shell
+Linux : `vtysh -c "show ip bgp summary"`. `clear bgp * soft` (ou `clear bgp A.B.C.D soft in|out`)
+réapplique les politiques sans couper les sessions ; `clear bgp A.B.C.D` coupe et rétablit une
+session (nécessaire pour changer ses temporisateurs).
+
+Commandes d'observation utiles :
+
+```
+show ip bgp summary                        # sessions, état, préfixes reçus (State/PfxRcd)
+show ip bgp                                # table BGP : tous les chemins, meilleur chemin (>)
+show ip bgp PREFIXE                        # détail d'un préfixe : attributs, raison du choix
+show ip bgp neighbors A.B.C.D              # détail d'une session : timers, politiques, compteurs
+show ip bgp neighbors A.B.C.D advertised-routes   # ce que l'on annonce à ce pair (après politiques)
+show ip bgp neighbors A.B.C.D received-routes     # ce que l'on reçoit (avec soft-reconfiguration inbound)
+show ip route                              # table de routage (B = BGP, O = OSPF)
+```
+
+Documentation : [FRR — BGP](https://docs.frrouting.org/en/latest/bgp.html),
+[route-maps](https://docs.frrouting.org/en/latest/routemap.html) et
+[filtrage](https://docs.frrouting.org/en/latest/filter.html).
+""": """
+**FRRouting** (FRR) ist eine Suite von Routing-Daemons für Linux: `zebra` (die Schnittstelle zum
+Kernel), `staticd` (die statischen Routen), `bgpd`, `ospfd`… (die gestarteten Daemons werden in
+`/etc/frr/daemons` gewählt). Man konfiguriert sie mit der Shell **`vtysh`**, deren Syntax der von
+Cisco-Geräten ähnelt:
+
+```
+vtysh                                    # öffnet die Shell (Prompt: router#)
+show running-config                      # aktuelle Konfiguration
+configure terminal
+ router bgp 64512                        # BGP-Prozess des AS 64512 (Prompt: router(config-router)#)
+  bgp router-id 198.51.100.253
+  neighbor 192.0.2.1 remote-as 64513     # eBGP-Peer
+  neighbor 192.0.2.1 description ISP-B
+  neighbor 198.51.100.254 remote-as 64512     # iBGP-Peer
+  neighbor 198.51.100.254 update-source lo
+  address-family ipv4 unicast
+   network 198.51.100.0/24               # angekündigtes Präfix
+   neighbor 198.51.100.254 next-hop-self
+   neighbor 192.0.2.1 route-map TO-B out
+  exit-address-family
+ exit
+ ip prefix-list MINE seq 5 permit 198.51.100.0/24
+ route-map TO-B permit 10
+  match ip address prefix-list MINE
+  set as-path prepend 64512 64512
+ exit
+ end
+write                                    # speichert in /etc/frr/frr.conf
+```
+
+Eine Zeile entfernt man, indem man ihr `no` voranstellt. Ein Befehl kann aus der Linux-Shell
+übergeben werden: `vtysh -c "show ip bgp summary"`. `clear bgp * soft` (oder
+`clear bgp A.B.C.D soft in|out`) wendet die Policies erneut an, ohne die Sitzungen zu unterbrechen;
+`clear bgp A.B.C.D` unterbricht eine Sitzung und baut sie neu auf (nötig, um ihre Timer zu ändern).
+
+Nützliche Befehle zur Beobachtung:
+
+```
+show ip bgp summary                        # Sitzungen, Zustand, empfangene Präfixe (State/PfxRcd)
+show ip bgp                                # BGP-Tabelle: alle Pfade, bester Pfad (>)
+show ip bgp PRÄFIX                         # Details eines Präfixes: Attribute, Grund der Wahl
+show ip bgp neighbors A.B.C.D              # Details einer Sitzung: Timer, Policies, Zähler
+show ip bgp neighbors A.B.C.D advertised-routes   # was man diesem Peer ankündigt (nach Policies)
+show ip bgp neighbors A.B.C.D received-routes     # was man empfängt (mit soft-reconfiguration inbound)
+show ip route                              # Routingtabelle (B = BGP, O = OSPF)
+```
+
+Dokumentation: [FRR — BGP](https://docs.frrouting.org/en/latest/bgp.html),
+[Route-Maps](https://docs.frrouting.org/en/latest/routemap.html) und
+[Filterung](https://docs.frrouting.org/en/latest/filter.html).
+""",
+    "Diagnostic": "Diagnose",
+    """
+- `ip route` sur un routeur : les routes apprises par BGP portent `proto bgp` ;
+- `traceroute -n IP` (ou `traceroute IP` pour les noms) depuis un hôte : chemin réellement suivi,
+  d'un AS à l'autre ;
+- `tcpdump -ni ethX tcp port 179` : observation des messages BGP (`-v` montre le TTL des paquets) ;
+- `/var/log/frr/frr.log` : journal des démons FRR (établissement et fermeture des sessions).
+
+| symptôme | causes à vérifier |
+|----------|-------------------|
+| session en `Active` / `Connect` | pair non déclaré de l'autre côté, mauvaise adresse ou mauvais numéro d'AS, pas de route vers le pair, `update-source` oublié entre loopbacks, mots de passe différents |
+| session `Established`, mention `(Policy)` | RFC 8212 : aucune politique sur la session eBGP |
+| préfixe déclaré par `network` mais pas annoncé | pas de route exactement identique dans la table de routage |
+| route reçue en iBGP mais non valide (pas de `*`) | `NEXT_HOP` injoignable : `next-hop-self` sur le routeur de bordure |
+| route BGP installée mais trafic perdu en chemin | un routeur du chemin ne connaît pas la destination (trou noir), ou pas de route retour |
+| politique modifiée sans effet | `clear bgp X soft in` / `soft out` ; `clear bgp X` pour les temporisateurs |
+""": """
+- `ip route` auf einem Router: Die von BGP gelernten Routen tragen `proto bgp`;
+- `traceroute -n IP` (oder `traceroute IP` für die Namen) von einem Host aus: der tatsächlich
+  genommene Pfad, von einem AS zum nächsten;
+- `tcpdump -ni ethX tcp port 179`: Beobachtung der BGP-Nachrichten (`-v` zeigt die TTL der Pakete);
+- `/var/log/frr/frr.log`: Protokoll der FRR-Daemons (Aufbau und Schließen der Sitzungen).
+
+| Symptom | zu prüfende Ursachen |
+|----------|-------------------|
+| Sitzung in `Active` / `Connect` | Peer auf der anderen Seite nicht deklariert, falsche Adresse oder falsche AS-Nummer, keine Route zum Peer, `update-source` zwischen Loopbacks vergessen, unterschiedliche Passwörter |
+| Sitzung `Established`, Vermerk `(Policy)` | RFC 8212: keine Policy auf der eBGP-Sitzung |
+| Präfix mit `network` deklariert, aber nicht angekündigt | keine exakt gleiche Route in der Routingtabelle |
+| Route über iBGP empfangen, aber nicht gültig (kein `*`) | `NEXT_HOP` nicht erreichbar: `next-hop-self` auf dem Border-Router |
+| BGP-Route installiert, aber Verkehr geht unterwegs verloren | ein Router auf dem Pfad kennt das Ziel nicht (Black Hole), oder keine Rückroute |
+| Policy geändert, aber ohne Wirkung | `clear bgp X soft in` / `soft out`; `clear bgp X` für die Timer |
+""",
+    "Organisation du TP": "Aufbau des Labors",
+    """
+Lisez l'onglet **Informations** : il présente BGP (sessions, attributs, choix du meilleur chemin,
+iBGP et réflecteur de routes, politiques de routage), la configuration de FRR avec `vtysh` et les
+commandes de diagnostic.
+
+**Le réseau.** Ce TP met en œuvre BGP avec la suite logicielle **FRRouting** (FRR). Vous
+administrez l'**AS 65001** (routeurs `r1`, `r2`, `r3`, hôtes `m1` et `m3`), raccordé à deux
+fournisseurs d'accès : **ISP A** (`ispa`, AS 65100) et **ISP B** (`ispb`, AS 65200), eux-mêmes
+reliés entre eux et au « reste de l'Internet » (`inet`, AS 65000) où se trouve le serveur `web`
+(`{web_host}`, nom `internet`). L'AS 65001 héberge en outre un **client** (`r4`, AS 65300, hôte
+`m4`). Chaque AS a sa couleur dans le schéma.
+
+- **Au départ**, `r1` est déjà en session eBGP avec `ispa` et annonce le bloc `{block}` de
+  l'AS 65001. `r2`, `r3` et `r4` ont FRR démarré (`bgpd` actif) mais **aucune configuration
+  BGP** ; l'IGP de l'AS 65001 (OSPF sur `r1`, `r2` et `r3`, loopbacks comprises) est en place.
+- Les routeurs des fournisseurs et `inet` sont déjà entièrement configurés : vous pouvez vous y
+  connecter pour observer ce qu'ils reçoivent (`vtysh`), mais leur configuration ne doit pas être
+  modifiée (sauf indication contraire). Comme `r1`, ils ont désactivé la protection de la
+  RFC 8212 (`no bgp ebgp-requires-policy`).
+- Les fichiers `/etc/hosts` contiennent les noms de toutes les interfaces : `r3-eth2` désigne
+  l'adresse de `eth2` de `r3`, `r3` (tout court) celle de `eth0`, `r3-lo` sa loopback, `ispa`
+  l'adresse de `ispa` sur son réseau de clients `neta`.
+
+**Plan d'adressage.**
+
+| AS | routeur | interfaces | loopback |
+|----|---------|------------|----------|
+| 65001 | `r1` | eth0 `{net1}` (`net1`, hôte `m1`), eth1 `{l12}` (`l12`, vers `r2`), eth2 `{la}` (`la`, vers `ispa`) | `{lo1}` |
+| 65001 | `r2` | eth0 `{l12}` (`l12`), eth1 `{l23}` (`l23`, vers `r3`) | `{lo2}` |
+| 65001 | `r3` | eth0 `{net3}` (`net3`, hôte `m3`), eth1 `{l23}` (`l23`), eth2 `{lb}` (`lb`, vers `ispb`), eth3 `{l34}` (`l34`, vers `r4`) | `{lo3}` |
+| 65300 | `r4` | eth0 `{net4}` (`net4`, hôte `m4`), eth1 `{l34}` (`l34`, vers `r3`) | – |
+| 65100 | `ispa` | eth0 `{neta}` (`neta`, clients de l'ISP A), eth1 `{la}`, eth2 `{lab}` (`lab`, vers `ispb`), eth3 `{lai}` (`lai`, vers `inet`) | – |
+| 65200 | `ispb` | eth0 `{netb}` (`netb`, clients de l'ISP B), eth1 `{lb}`, eth2 `{lab}`, eth3 `{lbi}` (`lbi`, vers `inet`) | – |
+| 65000 | `inet` | eth0 `{web}` (`netweb`, serveur `web` = `{web_host}`), eth1 `{lai}`, eth2 `{lbi}` | – |
+
+L'AS 65001 possède le bloc **`{block}`** (`net1`, `net3`, les liens internes et les loopbacks
+`{loops}`).
+
+**Consignes.**
+
+- Les parties sont à faire **dans l'ordre** : chaque partie s'appuie sur la configuration
+  réalisée dans les précédentes (les politiques des parties 4 à 7 se cumulent).
+- Dans l'AS 65001, le router-id BGP de chaque routeur est l'adresse de sa **loopback**
+  (`bgp router-id`, à définir en premier dans `router bgp 65001`).
+- Sauvegardez régulièrement la configuration des routeurs (`write` dans vtysh).
+
+**Plan du TP.**
+
+1. **Découverte** de BGP sur `r1` et `ispa`, déjà configurés ;
+2. **eBGP** : session entre `r3` et ISP B, annonce du bloc de l'AS ;
+3. **iBGP** dans l'AS 65001 : sessions entre loopbacks, `next-hop-self`, trou noir ;
+4. **Trafic sortant** : `local-preference`, temporisateurs et convergence ;
+5. **Trafic entrant** : *AS-path prepend* ;
+6. **Filtrage** : ne pas devenir un AS de transit ;
+7. **Un client** : l'AS 65300 (`r4`), route par défaut, communauté ;
+8. **Réflecteur de routes** à la place du maillage iBGP.
+
+**Évaluation.** Chaque évaluation lit vos réponses et l'état des routeurs, les vôtres et ceux des
+fournisseurs (sessions, tables BGP, routes annoncées, configuration), et lance des `ping` et un
+`traceroute` entre les hôtes. Les valeurs demandées (local-preference, nombre de *prepend*,
+temporisateurs, communauté, mot de passe) sont propres à votre instance du TP. Attendez que les
+sessions soient `Established` et les routes propagées avant de lancer une évaluation.
+""": """
+Lesen Sie den Reiter **Informationen**: Er stellt BGP vor (Sitzungen, Attribute, Wahl des besten
+Pfades, iBGP und Route Reflector, Routing-Policies), die Konfiguration von FRR mit `vtysh` und die
+Befehle zur Diagnose.
+
+**Das Netz.** Dieses Labor setzt BGP mit der Software-Suite **FRRouting** (FRR) praktisch um. Sie
+verwalten das **AS 65001** (Router `r1`, `r2`, `r3`, Hosts `m1` und `m3`), das an zwei
+Internetanbieter angeschlossen ist: **ISP A** (`ispa`, AS 65100) und **ISP B** (`ispb`, AS 65200),
+die ihrerseits miteinander und mit dem „Rest des Internets“ (`inet`, AS 65000) verbunden sind, wo
+sich der Server `web` befindet (`{web_host}`, Name `internet`). Das AS 65001 beherbergt außerdem
+einen **Kunden** (`r4`, AS 65300, Host `m4`). Jedes AS hat im Schema seine eigene Farbe.
+
+- **Zu Beginn** hat `r1` bereits eine eBGP-Sitzung mit `ispa` und kündigt den Block `{block}` des
+  AS 65001 an. Auf `r2`, `r3` und `r4` ist FRR gestartet (`bgpd` aktiv), aber **keine
+  BGP-Konfiguration** vorhanden; das IGP des AS 65001 (OSPF auf `r1`, `r2` und `r3`, Loopbacks
+  eingeschlossen) ist eingerichtet.
+- Die Router der Provider und `inet` sind bereits vollständig konfiguriert: Sie können sich mit
+  ihnen verbinden, um zu beobachten, was sie empfangen (`vtysh`), aber ihre Konfiguration darf
+  nicht geändert werden (sofern nicht anders angegeben). Wie `r1` haben sie den Schutz der
+  RFC 8212 abgeschaltet (`no bgp ebgp-requires-policy`).
+- Die Dateien `/etc/hosts` enthalten die Namen aller Interfaces: `r3-eth2` bezeichnet die Adresse
+  von `eth2` auf `r3`, `r3` (allein) die von `eth0`, `r3-lo` seine Loopback, `ispa` die Adresse von
+  `ispa` in seinem Kundennetz `neta`.
+
+**Adressplan.**
+
+| AS | Router | Interfaces | Loopback |
+|----|---------|------------|----------|
+| 65001 | `r1` | eth0 `{net1}` (`net1`, Host `m1`), eth1 `{l12}` (`l12`, zu `r2`), eth2 `{la}` (`la`, zu `ispa`) | `{lo1}` |
+| 65001 | `r2` | eth0 `{l12}` (`l12`), eth1 `{l23}` (`l23`, zu `r3`) | `{lo2}` |
+| 65001 | `r3` | eth0 `{net3}` (`net3`, Host `m3`), eth1 `{l23}` (`l23`), eth2 `{lb}` (`lb`, zu `ispb`), eth3 `{l34}` (`l34`, zu `r4`) | `{lo3}` |
+| 65300 | `r4` | eth0 `{net4}` (`net4`, Host `m4`), eth1 `{l34}` (`l34`, zu `r3`) | – |
+| 65100 | `ispa` | eth0 `{neta}` (`neta`, Kunden des ISP A), eth1 `{la}`, eth2 `{lab}` (`lab`, zu `ispb`), eth3 `{lai}` (`lai`, zu `inet`) | – |
+| 65200 | `ispb` | eth0 `{netb}` (`netb`, Kunden des ISP B), eth1 `{lb}`, eth2 `{lab}`, eth3 `{lbi}` (`lbi`, zu `inet`) | – |
+| 65000 | `inet` | eth0 `{web}` (`netweb`, Server `web` = `{web_host}`), eth1 `{lai}`, eth2 `{lbi}` | – |
+
+Das AS 65001 besitzt den Block **`{block}`** (`net1`, `net3`, die internen Links und die Loopbacks
+`{loops}`).
+
+**Hinweise.**
+
+- Die Teile sind **der Reihe nach** zu bearbeiten: Jeder Teil baut auf der in den vorherigen
+  Teilen erstellten Konfiguration auf (die Policies der Teile 4 bis 7 summieren sich).
+- Im AS 65001 ist die BGP-Router-ID jedes Routers die Adresse seiner **Loopback**
+  (`bgp router-id`, als Erstes in `router bgp 65001` festzulegen).
+- Speichern Sie die Konfiguration der Router regelmäßig (`write` in vtysh).
+
+**Ablauf des Labors.**
+
+1. **Erkundung** von BGP auf `r1` und `ispa`, die bereits konfiguriert sind;
+2. **eBGP**: Sitzung zwischen `r3` und ISP B, Ankündigung des Blocks des AS;
+3. **iBGP** im AS 65001: Sitzungen zwischen Loopbacks, `next-hop-self`, Black Hole;
+4. **Ausgehender Verkehr**: `local-preference`, Timer und Konvergenz;
+5. **Eingehender Verkehr**: *AS-Path Prepend*;
+6. **Filterung**: nicht zum Transit-AS werden;
+7. **Ein Kunde**: das AS 65300 (`r4`), Default-Route, Community;
+8. **Route Reflector** anstelle der iBGP-Vollvermaschung.
+
+**Bewertung.** Jede Bewertung liest Ihre Antworten und den Zustand der Router, Ihrer eigenen und
+der der Provider (Sitzungen, BGP-Tabellen, angekündigte Routen, Konfiguration), und führt `ping`s
+und ein `traceroute` zwischen den Hosts aus. Die geforderten Werte (local-preference, Anzahl der
+*Prepends*, Timer, Community, Passwort) sind spezifisch für Ihre Instanz des Labors. Warten Sie,
+bis die Sitzungen `Established` und die Routen verbreitet sind, bevor Sie eine Bewertung starten.
+""",
+    """
+**Pour l'enseignant.** Valeurs de cette instance : local-preference **{lp}** ; *prepend*
+**{prepend} fois** 65001 vers ISP A ; keepalive / hold time de la session `r3`–`ispb` :
+**{k} s / {hold} s** ; communauté du client **`{community}`** ; mot de passe MD5 `{key}`. Chaque
+question se termine par sa solution pour ces valeurs.
+
+L'état `final` (onglet *Appliquer une configuration*) applique toute la solution et remplit les
+formulaires. Il suppose l'état initial (il ne retire pas les sessions ajoutées à la main) et
+construit l'iBGP directement dans sa forme finale, celle de la partie 8 : `r2` réflecteur de
+routes, pas de session directe `r1`–`r3`. Attendez environ 60 s après l'avoir appliqué avant de
+lancer une évaluation.
+""": """
+**Für die Lehrkraft.** Werte dieser Instanz: local-preference **{lp}**; *Prepend* von 65001
+**{prepend}-mal** in Richtung ISP A; Keepalive / Hold Time der Sitzung `r3`–`ispb`:
+**{k} s / {hold} s**; Community des Kunden **`{community}`**; MD5-Passwort `{key}`. Jede Frage
+endet mit ihrer Lösung für diese Werte.
+
+Der Zustand `final` (Reiter *Konfiguration anwenden*) wendet die gesamte Lösung an und füllt die
+Formulare aus. Er setzt den Anfangszustand voraus (er entfernt keine von Hand hinzugefügten
+Sitzungen) und baut das iBGP direkt in seiner endgültigen Form auf, der von Teil 8: `r2` als Route
+Reflector, keine direkte Sitzung `r1`–`r3`. Warten Sie nach dem Anwenden etwa 60 s, bevor Sie eine
+Bewertung starten.
+""",
+    "Partie 1 — Découverte de BGP sur r1 et ispa": "Teil 1 — Erkundung von BGP auf r1 und ispa",
+    "Découverte de BGP sur r1 et ispa": "Erkundung von BGP auf r1 und ispa",
+    """
+Sur `r1`, ouvrez `vtysh` et explorez la configuration en place (`show running-config`) ainsi que
+les commandes `show ip bgp summary`, `show ip bgp`, `show ip bgp neighbors` et `show ip route`.
+Observez les paquets BGP avec `tcpdump -ni eth2 -v tcp port 179` (patientez jusqu'à un
+KEEPALIVE). Vérifiez depuis `m1` que vous joignez `internet` (`ping`, `traceroute`) et depuis
+`m3` que ce n'est pas le cas.
+
+- numéro d'AS du pair de `r1` : @@{as_ispa:[0-9]+}@@ ; port TCP utilisé par BGP : @@{port:[0-9]+}@@
+- état de la session : @@{state:>Idle|Connect|Active|OpenSent|OpenConfirm|Established}@@ ;
+  nombre de préfixes reçus de `ispa` (colonne `State/PfxRcd`) : @@{nb_prefixes:[0-9]+}@@
+- `AS_PATH` de la route vers `203.0.113.0/24` sur `r1` (dans l'ordre affiché) : @@{aspath_web:[0-9 ]+}@@
+- distance administrative d'une route eBGP dans `show ip route` (entre crochets) : @@{ad:[0-9]+}@@
+- hold time négocié : @@{hold:[0-9]+}@@ s et intervalle des KEEPALIVE : @@{keepalive:[0-9]+}@@ s
+  (`show ip bgp neighbors`)
+- pourquoi `m3` ne joint-il pas `internet` ?
+  @@{why_m3:>r3 n'a aucune route vers ce réseau|ispa filtre le trafic de m3|r1 refuse de router le trafic de net3|le serveur web est en panne}@@
+""": """
+Öffnen Sie auf `r1` `vtysh` und erkunden Sie die vorhandene Konfiguration (`show running-config`)
+sowie die Befehle `show ip bgp summary`, `show ip bgp`, `show ip bgp neighbors` und `show ip route`.
+Beobachten Sie die BGP-Pakete mit `tcpdump -ni eth2 -v tcp port 179` (warten Sie auf ein
+KEEPALIVE). Prüfen Sie von `m1` aus, dass Sie `internet` erreichen (`ping`, `traceroute`), und von
+`m3` aus, dass dies nicht der Fall ist.
+
+- AS-Nummer des Peers von `r1`: @@{as_ispa:[0-9]+}@@; von BGP verwendeter TCP-Port: @@{port:[0-9]+}@@
+- Zustand der Sitzung: @@{state:>Idle|Connect|Active|OpenSent|OpenConfirm|Established}@@;
+  Anzahl der von `ispa` empfangenen Präfixe (Spalte `State/PfxRcd`): @@{nb_prefixes:[0-9]+}@@
+- `AS_PATH` der Route zu `203.0.113.0/24` auf `r1` (in der angezeigten Reihenfolge): @@{aspath_web:[0-9 ]+}@@
+- administrative Distanz einer eBGP-Route in `show ip route` (in eckigen Klammern): @@{ad:[0-9]+}@@
+- ausgehandelte Hold Time: @@{hold:[0-9]+}@@ s und KEEPALIVE-Intervall: @@{keepalive:[0-9]+}@@ s
+  (`show ip bgp neighbors`)
+- warum erreicht `m3` `internet` nicht?
+  @@{why_m3:>r3 hat keine Route zu diesem Netz>>>r3 n'a aucune route vers ce réseau|ispa filtert den Verkehr von m3>>>ispa filtre le trafic de m3|r1 weigert sich, den Verkehr von net3 zu routen>>>r1 refuse de router le trafic de net3|der Webserver ist ausgefallen>>>le serveur web est en panne}@@
+""",
+    """
+**Solution.** Rien à configurer : `vtysh -c "show ip bgp summary"`, `vtysh -c "show ip bgp"` et
+`vtysh -c "show ip bgp neighbors {ispa_la}"` sur `r1`.
+
+- AS du pair : **65100** ; port TCP **179** ;
+- session **Established** ; **3** préfixes reçus : `{neta}` (ISP A), `{netb}` (ISP B, à travers
+  ISP A) et `{web}` ;
+- `AS_PATH` vers `{web}` : **65100 65000** ;
+- distance administrative d'une route eBGP : **20** (`[20/0]` dans `show ip route`) ;
+- hold time **180** s, keepalive **60** s : les valeurs par défaut ;
+- `m3` : **`r3` n'a aucune route vers ce réseau**. `r3` ne parle pas encore BGP et OSPF ne
+  transporte que les réseaux internes de l'AS 65001.
+
+Évaluation : `decouverte_as_port`, `decouverte_aspath`, `decouverte_ad_timers` (1 point chacun),
+`decouverte_etat_prefixes_typed` (0,5 : nombre de préfixes) ; pour l'enseignant seulement (choix
+dans une liste) : `decouverte_etat_prefixes` (0,5 : état de la session), `decouverte_m3` (1).
+""": """
+**Lösung.** Nichts zu konfigurieren: `vtysh -c "show ip bgp summary"`, `vtysh -c "show ip bgp"` und
+`vtysh -c "show ip bgp neighbors {ispa_la}"` auf `r1`.
+
+- AS des Peers: **65100**; TCP-Port **179**;
+- Sitzung **Established**; **3** empfangene Präfixe: `{neta}` (ISP A), `{netb}` (ISP B, über
+  ISP A) und `{web}`;
+- `AS_PATH` zu `{web}`: **65100 65000**;
+- administrative Distanz einer eBGP-Route: **20** (`[20/0]` in `show ip route`);
+- Hold Time **180** s, Keepalive **60** s: die Standardwerte;
+- `m3`: **`r3` hat keine Route zu diesem Netz**. `r3` spricht noch kein BGP, und OSPF
+  transportiert nur die internen Netze des AS 65001.
+
+Bewertung: `decouverte_as_port`, `decouverte_aspath`, `decouverte_ad_timers` (je 1 Punkt),
+`decouverte_etat_prefixes_typed` (0,5: Anzahl der Präfixe); nur für die Lehrkraft (Auswahl aus
+einer Liste): `decouverte_etat_prefixes` (0,5: Zustand der Sitzung), `decouverte_m3` (1).
+""",
+    "numéro d'AS de ispa et port TCP de BGP": "AS-Nummer von ispa und TCP-Port von BGP",
+    "nombre de préfixes reçus": "Anzahl der empfangenen Präfixe",
+    "état de la session": "Zustand der Sitzung",
+    "AS_PATH de la route vers 203.0.113.0/24": "AS_PATH der Route zu 203.0.113.0/24",
+    "distance administrative eBGP, hold time et keepalive par défaut": "administrative Distanz von eBGP, Standardwerte von Hold Time und Keepalive",
+    "pourquoi m3 ne joint pas internet": "warum m3 internet nicht erreicht",
+    "Partie 2 — eBGP : r3 et ISP B": "Teil 2 — eBGP: r3 und ISP B",
+    "Session eBGP entre r3 et ispb": "eBGP-Sitzung zwischen r3 und ispb",
+    """
+Sur `ispb`, observez `show ip bgp summary` : la session avec `r3` (`{r3_lb}`) est déjà déclarée
+côté fournisseur mais n'est pas établie. Configurez BGP sur `r3` :
+
+1. `router bgp 65001`, router-id `{lo3}` (sa loopback), pair `{ispb_lb}` dans l'AS 65200 ;
+2. observez `show ip bgp summary` : la session s'établit, mais aucun préfixe n'est échangé
+   (mention `(Policy)`, voir la RFC 8212 dans l'onglet **Informations**, section
+   @@ref:rfc8212@@). Levez cette protection comme sur `r1` (ou définissez des politiques
+   explicites) ;
+3. annoncez le bloc **`{block}`** de l'AS 65001 (`network`, address-family `ipv4 unicast`).
+   Vérifiez sur `ispb` (`show ip bgp {block}`) : tant que `r3` n'a pas de route vers ce
+   préfixe exact, il ne l'annonce pas (`bgp network import-check`). Ajoutez la route statique
+   `ip route {block} blackhole` comme sur `r1` et vérifiez que `ispb` reçoit désormais le bloc
+   directement de `r3` (AS_PATH `65001`) et non plus seulement via `ispa`.
+
+Vérifiez que `m3` joint `internet` et `ispb` (adresse `{ispb_netb}`, réseau des clients de
+l'ISP B) et observez `show ip bgp` et `ip route` sur `r3`.
+
+*Bonus* : protégez la session `r3`–`ispb` par un mot de passe MD5 (`neighbor X password
+{key}`, à configurer sur `r3` **et** sur `ispb`, la seule modification autorisée sur un
+fournisseur) et vérifiez qu'elle est de nouveau `Established`.
+""": """
+Sehen Sie sich auf `ispb` `show ip bgp summary` an: Die Sitzung mit `r3` (`{r3_lb}`) ist auf der
+Seite des Providers bereits deklariert, aber nicht aufgebaut. Konfigurieren Sie BGP auf `r3`:
+
+1. `router bgp 65001`, Router-ID `{lo3}` (seine Loopback), Peer `{ispb_lb}` im AS 65200;
+2. sehen Sie sich `show ip bgp summary` an: Die Sitzung wird aufgebaut, aber es wird kein Präfix
+   ausgetauscht (Vermerk `(Policy)`, siehe RFC 8212 im Reiter **Informationen**, Abschnitt
+   @@ref:rfc8212@@). Heben Sie diesen Schutz wie auf `r1` auf (oder definieren Sie explizite
+   Policies);
+3. kündigen Sie den Block **`{block}`** des AS 65001 an (`network`, Address-Family `ipv4 unicast`).
+   Prüfen Sie auf `ispb` (`show ip bgp {block}`): Solange `r3` keine Route zu genau diesem Präfix
+   hat, kündigt er es nicht an (`bgp network import-check`). Fügen Sie wie auf `r1` die statische
+   Route `ip route {block} blackhole` hinzu und prüfen Sie, dass `ispb` den Block nun direkt von
+   `r3` (AS_PATH `65001`) empfängt und nicht mehr nur über `ispa`.
+
+Prüfen Sie, dass `m3` `internet` und `ispb` erreicht (Adresse `{ispb_netb}`, das Netz der Kunden
+des ISP B), und sehen Sie sich `show ip bgp` und `ip route` auf `r3` an.
+
+*Bonus*: Schützen Sie die Sitzung `r3`–`ispb` mit einem MD5-Passwort (`neighbor X password
+{key}`, auf `r3` **und** auf `ispb` zu konfigurieren, die einzige erlaubte Änderung auf einem
+Provider) und prüfen Sie, dass sie wieder `Established` ist.
+""",
+    """
+**Solution.** Dans `vtysh`, après `configure terminal` (puis `end` et `write`) :
+
+```
+! r3
+ip route {block} blackhole
+router bgp 65001
+ bgp router-id {lo3}
+ no bgp ebgp-requires-policy
+ neighbor {ispb_lb} remote-as 65200
+ neighbor {ispb_lb} description ISP-B
+ address-family ipv4 unicast
+  network {block}
+ exit-address-family
+```
+
+1. Dès que le pair est déclaré, `r3` ouvre la connexion et la session passe `Established`.
+2. Sans politique, les colonnes `State/PfxRcd` et `PfxSnt` de `show ip bgp summary` affichent
+   `(Policy)` : rien n'est accepté ni annoncé. `no bgp ebgp-requires-policy` lève la protection,
+   comme dans la configuration de `r1`.
+3. Sans la route `blackhole`, `show ip bgp` sur `r3` liste le bloc sans `*>` et `ispb` ne le
+   connaît que par ISP A (AS_PATH `65100 65001`). Avec elle, `show ip bgp {block}` sur `ispb`
+   montre le chemin direct, AS_PATH `65001`, meilleur chemin. OSPF garde les routes plus précises
+   vers `net1`, `net3` et les liens.
+
+`r3` installe alors `neta`, `netb` et `203.0.113.0/24` (`ip route` : `proto bgp`) et `m3` joint
+`internet` et `{ispb_netb}`.
+
+Bonus : `neighbor {ispb_lb} password {key}` sur `r3` (mode `router bgp 65001`) et
+`neighbor {r3_lb} password {key}` sur `ispb` (mode `router bgp 65200`). Tant qu'un seul côté
+est configuré, la session retombe et ne se rétablit pas.
+
+Évaluation : `ebgp_session_r3` (2 points : session `Established` avec l'AS 65200),
+`ebgp_router_id_r3` (1), `ebgp_politique_rfc8212` (1 : pas de mention `(Policy)` et au moins trois
+préfixes reçus), `ebgp_annonce_bloc` (2 : le meilleur chemin de `ispb` vers `{block}` vient de
+`r3`, AS_PATH `65001`), `ebgp_routes_noyau_r3` (1 : routes `proto bgp` vers `neta`, `netb` et
+`203.0.113.0/24`), `ebgp_pings_m3` (1), `ebgp_md5_bonus` (1 : le mot de passe dans la configuration
+des deux routeurs et la session `Established`).
+""": """
+**Lösung.** In `vtysh`, nach `configure terminal` (dann `end` und `write`):
+
+```
+! r3
+ip route {block} blackhole
+router bgp 65001
+ bgp router-id {lo3}
+ no bgp ebgp-requires-policy
+ neighbor {ispb_lb} remote-as 65200
+ neighbor {ispb_lb} description ISP-B
+ address-family ipv4 unicast
+  network {block}
+ exit-address-family
+```
+
+1. Sobald der Peer deklariert ist, öffnet `r3` die Verbindung und die Sitzung geht in
+   `Established` über.
+2. Ohne Policy zeigen die Spalten `State/PfxRcd` und `PfxSnt` von `show ip bgp summary`
+   `(Policy)` an: Nichts wird angenommen oder angekündigt. `no bgp ebgp-requires-policy` hebt den
+   Schutz auf, wie in der Konfiguration von `r1`.
+3. Ohne die `blackhole`-Route listet `show ip bgp` auf `r3` den Block ohne `*>`, und `ispb` kennt
+   ihn nur über ISP A (AS_PATH `65100 65001`). Mit ihr zeigt `show ip bgp {block}` auf `ispb` den
+   direkten Pfad, AS_PATH `65001`, als besten Pfad. OSPF behält die spezifischeren Routen zu
+   `net1`, `net3` und den Links.
+
+`r3` installiert dann `neta`, `netb` und `203.0.113.0/24` (`ip route`: `proto bgp`), und `m3`
+erreicht `internet` und `{ispb_netb}`.
+
+Bonus: `neighbor {ispb_lb} password {key}` auf `r3` (Modus `router bgp 65001`) und
+`neighbor {r3_lb} password {key}` auf `ispb` (Modus `router bgp 65200`). Solange nur eine Seite
+konfiguriert ist, bricht die Sitzung ab und wird nicht wieder aufgebaut.
+
+Bewertung: `ebgp_session_r3` (2 Punkte: Sitzung `Established` mit dem AS 65200),
+`ebgp_router_id_r3` (1), `ebgp_politique_rfc8212` (1: kein Vermerk `(Policy)` und mindestens drei
+empfangene Präfixe), `ebgp_annonce_bloc` (2: der beste Pfad von `ispb` zu `{block}` kommt von
+`r3`, AS_PATH `65001`), `ebgp_routes_noyau_r3` (1: `proto bgp`-Routen zu `neta`, `netb` und
+`203.0.113.0/24`), `ebgp_pings_m3` (1), `ebgp_md5_bonus` (1: das Passwort in der Konfiguration
+beider Router und die Sitzung `Established`).
+""",
+    "Observations sur la session eBGP": "Beobachtungen zur eBGP-Sitzung",
+    """
+- état de la session vu de `ispb` **avant** la configuration de `r3` : @@{state_before:>Idle|Connect|Active|OpenSent|OpenConfirm|Established}@@
+- `AS_PATH` de la route vers `203.0.113.0/24` sur `r3` : @@{aspath_web:[0-9 ]+}@@ ;
+  `NEXT_HOP` des routes reçues de `ispb` : @@{nexthop:[0-9.]+}@@
+- TTL des paquets BGP émis par `r3` vers `ispb` (`tcpdump -v`) : @@{ttl:[0-9]+}@@
+""": """
+- Zustand der Sitzung aus Sicht von `ispb` **vor** der Konfiguration von `r3`: @@{state_before:>Idle|Connect|Active|OpenSent|OpenConfirm|Established}@@
+- `AS_PATH` der Route zu `203.0.113.0/24` auf `r3`: @@{aspath_web:[0-9 ]+}@@;
+  `NEXT_HOP` der von `ispb` empfangenen Routen: @@{nexthop:[0-9.]+}@@
+- TTL der von `r3` an `ispb` gesendeten BGP-Pakete (`tcpdump -v`): @@{ttl:[0-9]+}@@
+""",
+    """
+**Solution.**
+
+- avant : **Active** (`ispb` tente périodiquement d'ouvrir la connexion TCP, que `r3` refuse ;
+  `Connect` est accepté aussi) ;
+- AS_PATH vers `203.0.113.0/24` sur `r3` : **65200 65000** ; NEXT_HOP : **`{ispb_lb}`**,
+  l'adresse de `ispb` sur le lien `lb` ;
+- TTL : **1** (`tcpdump -ni eth2 -v tcp port 179` sur `r3` : `ttl 1`) : deux pairs eBGP sont
+  directement connectés.
+
+Évaluation (1 point chacun) : `ebgp_q_aspath_nexthop`, `ebgp_q_ttl` ; pour l'enseignant
+seulement (choix dans une liste) : `ebgp_q_etat_avant`.
+""": """
+**Lösung.**
+
+- vorher: **Active** (`ispb` versucht periodisch, die TCP-Verbindung zu öffnen, die `r3` ablehnt;
+  `Connect` wird ebenfalls akzeptiert);
+- AS_PATH zu `203.0.113.0/24` auf `r3`: **65200 65000**; NEXT_HOP: **`{ispb_lb}`**,
+  die Adresse von `ispb` auf dem Link `lb`;
+- TTL: **1** (`tcpdump -ni eth2 -v tcp port 179` auf `r3`: `ttl 1`): Zwei eBGP-Peers sind direkt
+  verbunden.
+
+Bewertung (je 1 Punkt): `ebgp_q_aspath_nexthop`, `ebgp_q_ttl`; nur für die Lehrkraft (Auswahl aus
+einer Liste): `ebgp_q_etat_avant`.
+""",
+    "session r3–ispb Established (AS 65200)": "Sitzung r3–ispb Established (AS 65200)",
+    "router-id de r3 = {lo3}": "Router-ID von r3 = {lo3}",
+    "la session échange des préfixes (RFC 8212 : politique définie ou désactivée)": "die Sitzung tauscht Präfixe aus (RFC 8212: Policy definiert oder abgeschaltet)",
+    "ispb reçoit {block} directement de r3 (AS_PATH 65001)": "ispb empfängt {block} direkt von r3 (AS_PATH 65001)",
+    "r3 a des routes BGP (proto bgp) vers neta, netb et 203.0.113.0/24": "r3 hat BGP-Routen (proto bgp) zu neta, netb und 203.0.113.0/24",
+    "m3 joint internet et ispb": "m3 erreicht internet und ispb",
+    "bonus : session r3–ispb authentifiée par MD5 des deux côtés": "Bonus: Sitzung r3–ispb auf beiden Seiten per MD5 authentifiziert",
+    "état de la session côté ispb avant la configuration de r3": "Zustand der Sitzung auf der Seite von ispb vor der Konfiguration von r3",
+    "AS_PATH et NEXT_HOP des routes reçues de ispb": "AS_PATH und NEXT_HOP der von ispb empfangenen Routen",
+    "TTL des paquets eBGP": "TTL der eBGP-Pakete",
+    "Partie 3 — iBGP dans l'AS 65001": "Teil 3 — iBGP im AS 65001",
+    "Sessions iBGP, next-hop-self et trou noir": "iBGP-Sitzungen, next-hop-self und Black Hole",
+    """
+`r1` ne connaît que ce que lui annonce `ispa`, `r3` que ce que lui annonce `ispb` : si le lien
+d'un fournisseur tombe, la moitié de l'AS perd l'Internet alors que l'autre fournisseur est
+disponible. Les routeurs de l'AS doivent partager leurs routes externes en **iBGP**.
+
+1. Établissez une session iBGP entre `r1` et `r3` **entre leurs loopbacks** (`neighbor {lo3}
+   remote-as 65001` + `neighbor {lo3} update-source lo` sur `r1`, et symétriquement sur `r3`).
+   Observez sur `r1` la route vers `netb` (`{netb}`, `show ip bgp {netb}`) : quel est son
+   `NEXT_HOP` ? Pourquoi n'est-elle pas valide (`*`) ?
+2. Sur `r1` et `r3`, activez `next-hop-self` vers les pairs iBGP (address-family). Vérifiez que
+   les routes apprises en iBGP sont désormais valides et installées (`ip route`, distance 200).
+3. Coupez la session avec ISP A (`neighbor {ispa_la} shutdown` sur `r1`) et lancez `ping
+   internet` depuis `m1` : `r1` envoie le trafic vers `r3` via `r2`… qui ne connaît pas
+   `203.0.113.0/24` (**trou noir**, `traceroute`). Rétablissez la session (`no neighbor … shutdown`).
+4. Ajoutez `r2` au maillage iBGP (router-id `{lo2}`, sessions avec `r1` et `r3` entre
+   loopbacks) et refaites l'expérience du point 3 : le trafic passe maintenant par ISP B.
+
+Vérifiez pour finir que `m3` joint `ispa` (`{ispa_neta}`) et `m1` joint `ispb` (`{ispb_netb}`).
+""": """
+`r1` kennt nur, was `ispa` ihm ankündigt, `r3` nur, was `ispb` ihm ankündigt: Fällt der Link zu
+einem Provider aus, verliert die Hälfte des AS das Internet, obwohl der andere Provider verfügbar
+ist. Die Router des AS müssen ihre externen Routen per **iBGP** teilen.
+
+1. Bauen Sie eine iBGP-Sitzung zwischen `r1` und `r3` **zwischen ihren Loopbacks** auf (`neighbor {lo3}
+   remote-as 65001` + `neighbor {lo3} update-source lo` auf `r1` und symmetrisch auf `r3`).
+   Sehen Sie sich auf `r1` die Route zu `netb` an (`{netb}`, `show ip bgp {netb}`): Was ist ihr
+   `NEXT_HOP`? Warum ist sie nicht gültig (`*`)?
+2. Aktivieren Sie auf `r1` und `r3` `next-hop-self` gegenüber den iBGP-Peers (Address-Family).
+   Prüfen Sie, dass die über iBGP gelernten Routen nun gültig und installiert sind (`ip route`,
+   Distanz 200).
+3. Schalten Sie die Sitzung mit ISP A ab (`neighbor {ispa_la} shutdown` auf `r1`) und starten Sie
+   `ping internet` von `m1` aus: `r1` schickt den Verkehr über `r2` zu `r3`… doch `r2` kennt
+   `203.0.113.0/24` nicht (**Black Hole**, `traceroute`). Stellen Sie die Sitzung wieder her
+   (`no neighbor … shutdown`).
+4. Nehmen Sie `r2` in die iBGP-Vermaschung auf (Router-ID `{lo2}`, Sitzungen mit `r1` und `r3`
+   zwischen Loopbacks) und wiederholen Sie das Experiment aus Punkt 3: Der Verkehr läuft jetzt
+   über ISP B.
+
+Prüfen Sie zum Schluss, dass `m3` `ispa` (`{ispa_neta}`) und `m1` `ispb` (`{ispb_netb}`) erreicht.
+""",
+    """
+**Solution.**
+
+```
+! étapes 1 et 2 — r1
+router bgp 65001
+ neighbor {lo3} remote-as 65001
+ neighbor {lo3} update-source lo
+ address-family ipv4 unicast
+  neighbor {lo3} next-hop-self
+ exit-address-family
+! étapes 1 et 2 — r3
+router bgp 65001
+ neighbor {lo1} remote-as 65001
+ neighbor {lo1} update-source lo
+ address-family ipv4 unicast
+  neighbor {lo1} next-hop-self
+ exit-address-family
+!
+! étape 4 — r2
+router bgp 65001
+ bgp router-id {lo2}
+ neighbor {lo1} remote-as 65001
+ neighbor {lo1} update-source lo
+ neighbor {lo3} remote-as 65001
+ neighbor {lo3} update-source lo
+! étape 4 — r1 (et r3 de même)
+router bgp 65001
+ neighbor {lo2} remote-as 65001
+ neighbor {lo2} update-source lo
+ address-family ipv4 unicast
+  neighbor {lo2} next-hop-self
+ exit-address-family
+```
+
+1. Sur `r1`, le chemin iBGP vers `{netb}` a pour `NEXT_HOP` `{ispb_lb}`, l'adresse de `ispb` sur
+   le lien `lb` : en iBGP le `NEXT_HOP` n'est pas modifié. Ce lien n'est pas dans OSPF, `r1` n'a
+   aucune route vers cette adresse : le chemin est inaccessible, sans `*`, et `r1` garde son
+   chemin par ISP A.
+2. Avec `next-hop-self`, `r3` annonce ses routes externes avec sa loopback `{lo3}`, connue par
+   OSPF : le chemin devient valide et, plus court (`65200` contre `65100 65200`), il est choisi
+   et installé (`[200/0]` dans `show ip route`).
+3. Session ISP A coupée : `r1` envoie le trafic vers `{lo3}`, donc à `r2`, qui n'a aucune route
+   vers `203.0.113.0/24` et le jette (`traceroute` s'arrête à `r2`).
+4. Avec BGP sur `r2`, toute la chaîne connaît les routes externes et `m1` joint `internet` par
+   ISP B. Ne pas oublier `no neighbor {ispa_la} shutdown` sur `r1`.
+
+L'état `final` ne crée pas la session directe `r1`–`r3` : il construit directement la forme de
+la partie 8.
+
+Évaluation : `ibgp_sessions_r2` (2 points : `r2` en session `Established` avec `{lo1}` et
+`{lo3}`), `ibgp_next_hop_self` (2 : sur `r2`, `neta` a pour prochain saut `{lo1}` et `netb`
+`{lo3}`, routes iBGP installées dans le noyau), `ibgp_routes_bordure` (1 : `r1` connaît `netb`
+par `r3` et `r3` connaît `neta` par `r1`), `ibgp_pings` (2 : `m3` joint `{ispa_neta}` et `m1`
+joint `{ispb_netb}`).
+""": """
+**Lösung.**
+
+```
+! Schritte 1 und 2 — r1
+router bgp 65001
+ neighbor {lo3} remote-as 65001
+ neighbor {lo3} update-source lo
+ address-family ipv4 unicast
+  neighbor {lo3} next-hop-self
+ exit-address-family
+! Schritte 1 und 2 — r3
+router bgp 65001
+ neighbor {lo1} remote-as 65001
+ neighbor {lo1} update-source lo
+ address-family ipv4 unicast
+  neighbor {lo1} next-hop-self
+ exit-address-family
+!
+! Schritt 4 — r2
+router bgp 65001
+ bgp router-id {lo2}
+ neighbor {lo1} remote-as 65001
+ neighbor {lo1} update-source lo
+ neighbor {lo3} remote-as 65001
+ neighbor {lo3} update-source lo
+! Schritt 4 — r1 (und r3 ebenso)
+router bgp 65001
+ neighbor {lo2} remote-as 65001
+ neighbor {lo2} update-source lo
+ address-family ipv4 unicast
+  neighbor {lo2} next-hop-self
+ exit-address-family
+```
+
+1. Auf `r1` hat der iBGP-Pfad zu `{netb}` als `NEXT_HOP` `{ispb_lb}`, die Adresse von `ispb` auf
+   dem Link `lb`: In iBGP wird der `NEXT_HOP` nicht geändert. Dieser Link ist nicht in OSPF, `r1`
+   hat keine Route zu dieser Adresse: Der Pfad ist unerreichbar, ohne `*`, und `r1` behält seinen
+   Pfad über ISP A.
+2. Mit `next-hop-self` kündigt `r3` seine externen Routen mit seiner Loopback `{lo3}` an, die über
+   OSPF bekannt ist: Der Pfad wird gültig und, da er kürzer ist (`65200` gegenüber
+   `65100 65200`), gewählt und installiert (`[200/0]` in `show ip route`).
+3. Sitzung mit ISP A abgeschaltet: `r1` schickt den Verkehr zu `{lo3}`, also an `r2`, der keine
+   Route zu `203.0.113.0/24` hat und ihn verwirft (`traceroute` endet bei `r2`).
+4. Mit BGP auf `r2` kennt die ganze Kette die externen Routen, und `m1` erreicht `internet` über
+   ISP B. Vergessen Sie nicht `no neighbor {ispa_la} shutdown` auf `r1`.
+
+Der Zustand `final` legt die direkte Sitzung `r1`–`r3` nicht an: Er baut direkt die Form von
+Teil 8 auf.
+
+Bewertung: `ibgp_sessions_r2` (2 Punkte: `r2` in einer `Established`-Sitzung mit `{lo1}` und
+`{lo3}`), `ibgp_next_hop_self` (2: auf `r2` hat `neta` als Next Hop `{lo1}` und `netb`
+`{lo3}`, iBGP-Routen im Kernel installiert), `ibgp_routes_bordure` (1: `r1` kennt `netb`
+über `r3` und `r3` kennt `neta` über `r1`), `ibgp_pings` (2: `m3` erreicht `{ispa_neta}` und
+`m1` erreicht `{ispb_netb}`).
+""",
+    "Observations sur iBGP": "Beobachtungen zu iBGP",
+    """
+- distance administrative d'une route iBGP : @@{ad_ibgp:[0-9]+}@@ ; nombre de sessions iBGP
+  nécessaires pour mailler complètement un AS de 10 routeurs : @@{sessions10:[0-9]+}@@
+- avant `next-hop-self`, le `NEXT_HOP` de la route vers `netb` sur `r1` est :
+  @@{nh_before:>l'adresse de ispb sur le lien lb|la loopback de r3|l'adresse de r3 sur l23|l'adresse de r2}@@
+- pourquoi `r2` doit-il parler BGP ?
+  @@{why_r2:>r2 relaie le trafic entre r1 et r3 et doit connaître les destinations externes|r2 doit élire un DR|OSPF ne fonctionne pas sans BGP|pour que r1 et r3 puissent établir leur session}@@
+""": """
+- administrative Distanz einer iBGP-Route: @@{ad_ibgp:[0-9]+}@@; Anzahl der iBGP-Sitzungen,
+  die nötig sind, um ein AS mit 10 Routern vollständig zu vermaschen: @@{sessions10:[0-9]+}@@
+- vor `next-hop-self` ist der `NEXT_HOP` der Route zu `netb` auf `r1`:
+  @@{nh_before:>die Adresse von ispb auf dem Link lb>>>l'adresse de ispb sur le lien lb|die Loopback von r3>>>la loopback de r3|die Adresse von r3 auf l23>>>l'adresse de r3 sur l23|die Adresse von r2>>>l'adresse de r2}@@
+- warum muss `r2` BGP sprechen?
+  @@{why_r2:>r2 leitet den Verkehr zwischen r1 und r3 weiter und muss die externen Ziele kennen>>>r2 relaie le trafic entre r1 et r3 et doit connaître les destinations externes|r2 muss einen DR wählen>>>r2 doit élire un DR|OSPF funktioniert nicht ohne BGP>>>OSPF ne fonctionne pas sans BGP|damit r1 und r3 ihre Sitzung aufbauen können>>>pour que r1 et r3 puissent établir leur session}@@
+""",
+    """
+**Solution.**
+
+- distance administrative iBGP : **200** ; maillage de 10 routeurs : 10 × 9 ÷ 2 = **45** sessions ;
+- `NEXT_HOP` avant `next-hop-self` : **l'adresse de ispb sur le lien lb** (`{ispb_lb}`),
+  transmise telle quelle en iBGP ;
+- **`r2` relaie le trafic entre `r1` et `r3` et doit connaître les destinations externes** :
+  la session `r1`–`r3` s'établit très bien sans lui (OSPF suffit à joindre les loopbacks), mais
+  les paquets, eux, traversent `r2`.
+
+Évaluation (1 point chacun) : `ibgp_q_ad_sessions` ; pour l'enseignant seulement (choix dans
+une liste) : `ibgp_q_nexthop`, `ibgp_q_r2`.
+""": """
+**Lösung.**
+
+- administrative Distanz von iBGP: **200**; Vermaschung von 10 Routern: 10 × 9 ÷ 2 = **45** Sitzungen;
+- `NEXT_HOP` vor `next-hop-self`: **die Adresse von ispb auf dem Link lb** (`{ispb_lb}`), in iBGP
+  unverändert weitergegeben;
+- **`r2` leitet den Verkehr zwischen `r1` und `r3` weiter und muss die externen Ziele kennen**:
+  Die Sitzung `r1`–`r3` kommt auch ohne ihn problemlos zustande (OSPF genügt, um die Loopbacks zu
+  erreichen), aber die Pakete selbst laufen über `r2`.
+
+Bewertung (je 1 Punkt): `ibgp_q_ad_sessions`; nur für die Lehrkraft (Auswahl aus einer Liste):
+`ibgp_q_nexthop`, `ibgp_q_r2`.
+""",
+    "r2 est en session iBGP (Established) avec les loopbacks de r1 et r3": "r2 hat iBGP-Sitzungen (Established) mit den Loopbacks von r1 und r3",
+    "sur r2, neta a pour prochain saut la loopback de r1 et netb celle de r3 (next-hop-self), routes installées": "auf r2 hat neta als Next Hop die Loopback von r1 und netb die von r3 (next-hop-self), Routen installiert",
+    "r1 connaît netb par r3 et r3 connaît neta par r1": "r1 kennt netb über r3 und r3 kennt neta über r1",
+    "m3 joint ispa et m1 joint ispb": "m3 erreicht ispa und m1 erreicht ispb",
+    "distance administrative iBGP et nombre de sessions d'un maillage": "administrative Distanz von iBGP und Anzahl der Sitzungen einer Vollvermaschung",
+    "NEXT_HOP transmis tel quel en iBGP": "NEXT_HOP in iBGP unverändert weitergegeben",
+    "rôle de BGP sur le routeur de transit r2": "Rolle von BGP auf dem Transit-Router r2",
+    "Partie 4 — Choix du meilleur chemin : local-preference": "Teil 4 — Wahl des besten Pfades: local-preference",
+    "Trafic sortant : préférer ISP B pour l'Internet": "Ausgehender Verkehr: ISP B für das Internet bevorzugen",
+    """
+Le préfixe `203.0.113.0/24` est connu par deux chemins d'AS de même longueur (via ISP A et via
+ISP B). Observez sur `r1`, `r2` et `r3` quel chemin est retenu et pourquoi (`show ip bgp
+203.0.113.0/24`, dernière ligne de chaque chemin ; `traceroute internet` depuis `m1` et `m3`).
+
+ISP B offre un meilleur débit vers l'Internet : faites en sorte que **tout** le trafic de l'AS
+65001 vers `203.0.113.0/24` sorte par `r3` et ISP B, **sans changer** le chemin vers les autres
+réseaux (`neta` reste joint directement par `r1`). Sur `r3`, appliquez en entrée de la session
+avec `ispb` une `route-map` qui affecte la **local-preference {lp}** aux routes vers
+`203.0.113.0/24` seulement (`ip prefix-list` + `route-map … permit 10 / match ip address
+prefix-list … / set local-preference {lp}`, suivie d'une séquence `permit 20` vide pour laisser
+passer les autres routes), puis `clear bgp {ispb_lb} soft in`. Vérifiez sur `r1` : la route
+via `r3` est maintenant préférée à sa propre route eBGP.
+
+Réglez ensuite les temporisateurs de la session `r3`–`ispb` : keepalive **{k} s**, hold time
+**{hold} s** (`neighbor {ispb_lb} timers {k} {hold}`, puis `clear bgp {ispb_lb}` : les
+temporisateurs sont négociés à l'ouverture de la session). Vérifiez avec `show ip bgp neighbors`.
+
+Mesurez enfin le temps de convergence en lançant `ping internet` depuis `m3` et en provoquant
+trois pannes différentes sur `r3` :
+
+- coupure administrative : `neighbor {ispb_lb} shutdown` (puis `no neighbor {ispb_lb} shutdown`) ;
+- coupure franche : `ip link set eth2 down` (puis `ip link set eth2 up`) ;
+- panne silencieuse : le lien reste « up » mais plus rien ne sort de `r3` par `eth2` :
+  `tc qdisc add dev eth2 root netem loss 100%` (puis `tc qdisc del dev eth2 root` pour
+  rétablir). Observez `show ip bgp summary` sur `r3` et sur `ispb` pendant la panne : les
+  KEEPALIVE de `r3` n'arrivent plus, `ispb` ferme la session à l'expiration de son hold time.
+""": """
+Das Präfix `203.0.113.0/24` ist über zwei gleich lange AS-Pfade bekannt (über ISP A und über
+ISP B). Beobachten Sie auf `r1`, `r2` und `r3`, welcher Pfad gewählt wird und warum (`show ip bgp
+203.0.113.0/24`, letzte Zeile jedes Pfades; `traceroute internet` von `m1` und `m3` aus).
+
+ISP B bietet einen höheren Durchsatz ins Internet: Sorgen Sie dafür, dass der **gesamte** Verkehr
+des AS 65001 zu `203.0.113.0/24` das AS über `r3` und ISP B verlässt, **ohne** den Pfad zu den
+anderen Netzen **zu ändern** (`neta` wird weiterhin direkt von `r1` erreicht). Wenden Sie auf `r3`
+eingehend auf die Sitzung mit `ispb` eine `route-map` an, die nur den Routen zu `203.0.113.0/24`
+die **local-preference {lp}** zuweist (`ip prefix-list` + `route-map … permit 10 / match ip address
+prefix-list … / set local-preference {lp}`, gefolgt von einer leeren Sequenz `permit 20`, um die
+anderen Routen durchzulassen), dann `clear bgp {ispb_lb} soft in`. Prüfen Sie auf `r1`: Die Route
+über `r3` wird jetzt seiner eigenen eBGP-Route vorgezogen.
+
+Stellen Sie anschließend die Timer der Sitzung `r3`–`ispb` ein: Keepalive **{k} s**, Hold Time
+**{hold} s** (`neighbor {ispb_lb} timers {k} {hold}`, dann `clear bgp {ispb_lb}`: Die Timer werden
+beim Öffnen der Sitzung ausgehandelt). Prüfen Sie mit `show ip bgp neighbors`.
+
+Messen Sie schließlich die Konvergenzzeit, indem Sie `ping internet` von `m3` aus starten und auf
+`r3` drei verschiedene Ausfälle herbeiführen:
+
+- administratives Abschalten: `neighbor {ispb_lb} shutdown` (dann `no neighbor {ispb_lb} shutdown`);
+- harter Ausfall: `ip link set eth2 down` (dann `ip link set eth2 up`);
+- stiller Ausfall: Der Link bleibt „up“, aber nichts verlässt `r3` mehr über `eth2`:
+  `tc qdisc add dev eth2 root netem loss 100%` (dann `tc qdisc del dev eth2 root` zum
+  Wiederherstellen). Beobachten Sie während des Ausfalls `show ip bgp summary` auf `r3` und auf
+  `ispb`: Die KEEPALIVEs von `r3` kommen nicht mehr an, `ispb` schließt die Sitzung nach Ablauf
+  seiner Hold Time.
+""",
+    """
+**Solution.** Avant : les deux chemins vers `203.0.113.0/24` ont un AS_PATH de deux AS. `r1` et
+`r3` gardent chacun leur chemin eBGP (préféré à l'iBGP) ; `r2`, qui n'a que deux chemins iBGP
+équivalents, retient celui du pair au plus petit router-id, `r1` : `m1` sort par ISP A, `m3` par
+ISP B.
+
+```
+! r3
+ip prefix-list WEB seq 5 permit {web}
+route-map LP-IN permit 10
+ match ip address prefix-list WEB
+ set local-preference {lp}
+route-map LP-IN permit 20
+router bgp 65001
+ neighbor {ispb_lb} timers {k} {hold}
+ address-family ipv4 unicast
+  neighbor {ispb_lb} route-map LP-IN in
+ exit-address-family
+```
+
+puis `clear bgp {ispb_lb} soft in` (la politique) et `clear bgp {ispb_lb}` (les temporisateurs).
+
+- `show ip bgp {web}` sur `r1` : le chemin iBGP par `{lo3}` porte `localpref {lp}` et devient le
+  meilleur (`Local Pref`), devant le chemin eBGP de `r1` (100) ; `ip route` sur `r1` : `{web}`
+  par `{r2_l12}`. `traceroute internet` depuis `m1` : `r1`, `r2`, `r3`, `ispb`, `inet`. Sans la
+  séquence `permit 20`, les autres routes reçues de `ispb` seraient refusées.
+- `neta` n'est pas dans la liste `WEB` : `r1` le joint toujours directement par `ispa`.
+- `show ip bgp neighbors {ispb_lb}` sur `r3` : hold time {hold} s, keepalive {k} s. `ispb` garde
+  180 s dans sa configuration : la plus petite des deux valeurs est retenue.
+- Convergence, à ce stade du TP : `shutdown` et `ip link set eth2 down` ne font perdre aucun
+  `ping` (`r3` ferme la session aussitôt et sort par `r1` ; les réponses reviennent par ISP A,
+  que `inet` préfère tant que la partie 5 n'est pas faite). Avec `netem loss 100%`, la session
+  reste `Established` environ {hold} s, jusqu'à ce que `ispb` la ferme : autant de `ping`
+  perdus, puis le trafic repart par `r1`. Une fois la partie 5 faite, le trafic entrant arrive
+  par ISP B et la coupure franche coûte elle aussi un hold time : `ispb`, dont l'interface reste
+  active, continue d'envoyer vers `r3`.
+
+Évaluation : `lp_valeur_r3` (1 point : sur `r3`, le chemin reçu de `ispb` a la local-preference
+{lp}), `lp_effet_r1` (2 : le meilleur chemin de `r1` vers `{web}` est le chemin iBGP par `r3`),
+`lp_route_noyau_r1` (1 : route du noyau de `r1` par `{r2_l12}`), `lp_effet_r2` (1 : prochain saut
+`{lo3}` sur `r2`), `lp_neta_inchange` (1 : `r1` garde son chemin eBGP vers `neta`), `lp_timers`
+(1 : keepalive {k} s et hold time {hold} s négociés).
+""": """
+**Lösung.** Vorher: Beide Pfade zu `203.0.113.0/24` haben einen AS_PATH aus zwei AS. `r1` und
+`r3` behalten jeweils ihren eBGP-Pfad (der iBGP vorgezogen wird); `r2`, der nur zwei gleichwertige
+iBGP-Pfade hat, wählt den des Peers mit der kleinsten Router-ID, `r1`: `m1` verlässt das AS
+über ISP A, `m3` über ISP B.
+
+```
+! r3
+ip prefix-list WEB seq 5 permit {web}
+route-map LP-IN permit 10
+ match ip address prefix-list WEB
+ set local-preference {lp}
+route-map LP-IN permit 20
+router bgp 65001
+ neighbor {ispb_lb} timers {k} {hold}
+ address-family ipv4 unicast
+  neighbor {ispb_lb} route-map LP-IN in
+ exit-address-family
+```
+
+dann `clear bgp {ispb_lb} soft in` (die Policy) und `clear bgp {ispb_lb}` (die Timer).
+
+- `show ip bgp {web}` auf `r1`: Der iBGP-Pfad über `{lo3}` trägt `localpref {lp}` und wird zum
+  besten (`Local Pref`), vor dem eBGP-Pfad von `r1` (100); `ip route` auf `r1`: `{web}`
+  über `{r2_l12}`. `traceroute internet` von `m1` aus: `r1`, `r2`, `r3`, `ispb`, `inet`. Ohne die
+  Sequenz `permit 20` würden die anderen von `ispb` empfangenen Routen abgelehnt.
+- `neta` ist nicht in der Liste `WEB`: `r1` erreicht es weiterhin direkt über `ispa`.
+- `show ip bgp neighbors {ispb_lb}` auf `r3`: Hold Time {hold} s, Keepalive {k} s. `ispb` behält
+  180 s in seiner Konfiguration: Der kleinere der beiden Werte wird übernommen.
+- Konvergenz in diesem Stadium des Labors: Bei `shutdown` und `ip link set eth2 down` geht kein
+  `ping` verloren (`r3` schließt die Sitzung sofort und leitet über `r1` weiter; die Antworten kommen
+  über ISP A zurück, den `inet` bevorzugt, solange Teil 5 nicht erledigt ist). Mit
+  `netem loss 100%` bleibt die Sitzung etwa {hold} s lang `Established`, bis `ispb` sie schließt:
+  Ebenso viele `ping`s gehen verloren, dann läuft der Verkehr wieder über `r1`. Sobald Teil 5
+  erledigt ist, kommt der eingehende Verkehr über ISP B an, und auch der harte Ausfall kostet eine
+  Hold Time: `ispb`, dessen Interface aktiv bleibt, sendet weiter an `r3`.
+
+Bewertung: `lp_valeur_r3` (1 Punkt: auf `r3` hat der von `ispb` empfangene Pfad die local-preference
+{lp}), `lp_effet_r1` (2: der beste Pfad von `r1` zu `{web}` ist der iBGP-Pfad über `r3`),
+`lp_route_noyau_r1` (1: Kernel-Route von `r1` über `{r2_l12}`), `lp_effet_r2` (1: Next Hop
+`{lo3}` auf `r2`), `lp_neta_inchange` (1: `r1` behält seinen eBGP-Pfad zu `neta`), `lp_timers`
+(1: Keepalive {k} s und Hold Time {hold} s ausgehandelt).
+""",
+    "Observations sur le choix du meilleur chemin": "Beobachtungen zur Wahl des besten Pfades",
+    """
+- **avant** la modification, critère qui départage les deux chemins sur `r2` :
+  @@{crit_r2:>local-preference|longueur de l'AS_PATH|métrique IGP vers le NEXT_HOP|router-id du pair le plus petit|MED}@@
+  et sur `r1` : @@{crit_r1:>local-preference|route eBGP préférée à la route iBGP|longueur de l'AS_PATH|router-id du pair le plus petit}@@
+- **après** la modification, routeurs traversés par le trafic de `m1` vers `internet` :
+  @@{via:>r1, ispa, inet|r1, r2, r3, ispb, inet|r1, r2, r3, ispa, inet|r1, ispa, ispb, inet}@@
+- attribut qui n'est jamais transmis sur une session eBGP : @@{not_sent:>LOCAL_PREF|AS_PATH|NEXT_HOP|MED|ORIGIN}@@
+- temps avant que `m3` ne joigne de nouveau `internet` après la coupure administrative :
+  @@{shutdown:>immédiatement (moins de 5 s)|environ le keepalive|environ le hold time|jamais}@@,
+  après la coupure franche : @@{linkdown:>immédiatement (moins de 5 s)|environ le keepalive|environ le hold time|jamais}@@,
+  après la panne silencieuse : @@{silent:>immédiatement (moins de 5 s)|environ le keepalive|environ le hold time|jamais}@@
+""": """
+- **vor** der Änderung das Kriterium, das zwischen den beiden Pfaden auf `r2` entscheidet:
+  @@{crit_r2:>local-preference|Länge des AS_PATH>>>longueur de l'AS_PATH|IGP-Metrik zum NEXT_HOP>>>métrique IGP vers le NEXT_HOP|kleinste Router-ID des Peers>>>router-id du pair le plus petit|MED}@@
+  und auf `r1`: @@{crit_r1:>local-preference|eBGP-Route wird der iBGP-Route vorgezogen>>>route eBGP préférée à la route iBGP|Länge des AS_PATH>>>longueur de l'AS_PATH|kleinste Router-ID des Peers>>>router-id du pair le plus petit}@@
+- **nach** der Änderung die Router, die der Verkehr von `m1` zu `internet` durchläuft:
+  @@{via:>r1, ispa, inet|r1, r2, r3, ispb, inet|r1, r2, r3, ispa, inet|r1, ispa, ispb, inet}@@
+- Attribut, das nie über eine eBGP-Sitzung übertragen wird: @@{not_sent:>LOCAL_PREF|AS_PATH|NEXT_HOP|MED|ORIGIN}@@
+- Zeit, bis `m3` `internet` nach dem administrativen Abschalten wieder erreicht:
+  @@{shutdown:>sofort (weniger als 5 s)>>>immédiatement (moins de 5 s)|etwa das Keepalive-Intervall>>>environ le keepalive|etwa die Hold Time>>>environ le hold time|nie>>>jamais}@@,
+  nach dem harten Ausfall: @@{linkdown:>sofort (weniger als 5 s)>>>immédiatement (moins de 5 s)|etwa das Keepalive-Intervall>>>environ le keepalive|etwa die Hold Time>>>environ le hold time|nie>>>jamais}@@,
+  nach dem stillen Ausfall: @@{silent:>sofort (weniger als 5 s)>>>immédiatement (moins de 5 s)|etwa das Keepalive-Intervall>>>environ le keepalive|etwa die Hold Time>>>environ le hold time|nie>>>jamais}@@
+""",
+    """
+**Solution.**
+
+- avant, sur `r2` : **router-id du pair le plus petit** (deux chemins iBGP de même
+  local-preference, même longueur d'AS_PATH, même origine, même métrique IGP : `{lo1}` <
+  `{lo3}`) ; sur `r1` : **route eBGP préférée à la route iBGP** ;
+- après : **r1, r2, r3, ispb, inet** ;
+- jamais transmis en eBGP : **LOCAL_PREF** (il n'a de sens qu'à l'intérieur de l'AS) ;
+- coupure administrative : **immédiatement** ; coupure franche : **immédiatement** ; panne
+  silencieuse : **environ le hold time** ({hold} s).
+
+Évaluation (enseignant seulement, 1 point chacun) : `lp_q_criteres`, `lp_q_chemin`,
+`lp_q_attribut`, `lp_q_convergence`.
+""": """
+**Lösung.**
+
+- vorher auf `r2`: **kleinste Router-ID des Peers** (zwei iBGP-Pfade mit gleicher
+  local-preference, gleicher AS_PATH-Länge, gleicher Herkunft, gleicher IGP-Metrik: `{lo1}` <
+  `{lo3}`); auf `r1`: **eBGP-Route wird der iBGP-Route vorgezogen**;
+- nachher: **r1, r2, r3, ispb, inet**;
+- nie in eBGP übertragen: **LOCAL_PREF** (es hat nur innerhalb des AS einen Sinn);
+- administratives Abschalten: **sofort**; harter Ausfall: **sofort**; stiller Ausfall: **etwa
+  die Hold Time** ({hold} s).
+
+Bewertung (nur Lehrkraft, je 1 Punkt): `lp_q_criteres`, `lp_q_chemin`,
+`lp_q_attribut`, `lp_q_convergence`.
+""",
+    "sur r3, la route vers 203.0.113.0/24 reçue de ispb a la local-preference {lp}": "auf r3 hat die von ispb empfangene Route zu 203.0.113.0/24 die local-preference {lp}",
+    "r1 préfère le chemin iBGP via r3 pour 203.0.113.0/24 (local-preference)": "r1 bevorzugt für 203.0.113.0/24 den iBGP-Pfad über r3 (local-preference)",
+    "la route du noyau de r1 vers 203.0.113.0/24 passe par r2": "die Kernel-Route von r1 zu 203.0.113.0/24 führt über r2",
+    "r2 route 203.0.113.0/24 vers la loopback de r3": "r2 routet 203.0.113.0/24 zur Loopback von r3",
+    "r1 joint toujours neta directement par ispa (local-preference limitée à 203.0.113.0/24)": "r1 erreicht neta weiterhin direkt über ispa (local-preference auf 203.0.113.0/24 beschränkt)",
+    "keepalive {k} s / hold time {hold} s négociés sur la session r3–ispb": "Keepalive {k} s / Hold Time {hold} s auf der Sitzung r3–ispb ausgehandelt",
+    "critères de choix avant la modification (r2 et r1)": "Auswahlkriterien vor der Änderung (r2 und r1)",
+    "chemin de m1 vers internet après la modification": "Pfad von m1 zu internet nach der Änderung",
+    "attribut jamais transmis en eBGP": "in eBGP nie übertragenes Attribut",
+    "temps de convergence observés": "beobachtete Konvergenzzeiten",
+    "Partie 5 — Trafic entrant : AS-path prepend et MED": "Teil 5 — Eingehender Verkehr: AS-Path Prepend und MED",
+    "Influencer le trafic entrant": "Den eingehenden Verkehr beeinflussen",
+    """
+Le trafic **entrant** (de `internet` vers `m1`) est décidé par les autres AS. Observez sur
+`inet` (`show ip bgp {block}`) les deux chemins vers le bloc de l'AS 65001 et lequel est
+retenu (les fournisseurs et `inet` utilisent `bgp bestpath compare-routerid`, sans quoi le
+chemin le plus ancien l'emporterait). Vérifiez avec `traceroute m1` depuis `web`.
+
+Faites entrer le trafic par **ISP B** sans toucher aux fournisseurs : sur `r1`, appliquez en
+sortie de la session avec `ispa` une `route-map` qui **allonge l'AS_PATH** de vos annonces en y
+ajoutant **{prepend} fois** votre numéro d'AS (`set as-path prepend 65001 …`), puis `clear bgp
+{ispa_la} soft out`. Observez le résultat sur `ispa` (`show ip bgp {block}`), sur `inet` et
+avec `traceroute` depuis `web`.
+
+Le **MED** ne peut pas servir ici : il n'est comparé qu'entre chemins reçus du *même* AS voisin
+(il servirait si l'AS 65001 avait deux liens vers ISP B).
+""": """
+Über den **eingehenden** Verkehr (von `internet` zu `m1`) entscheiden die anderen AS. Beobachten
+Sie auf `inet` (`show ip bgp {block}`) die beiden Pfade zum Block des AS 65001 und welcher davon
+gewählt wird (die Provider und `inet` verwenden `bgp bestpath compare-routerid`, sonst würde der
+älteste Pfad gewinnen). Prüfen Sie mit `traceroute m1` von `web` aus.
+
+Lassen Sie den Verkehr über **ISP B** hereinkommen, ohne die Provider anzufassen: Wenden Sie auf
+`r1` ausgehend auf die Sitzung mit `ispa` eine `route-map` an, die den **AS_PATH** Ihrer
+Ankündigungen **verlängert**, indem sie Ihre AS-Nummer **{prepend}-mal** hinzufügt
+(`set as-path prepend 65001 …`), dann `clear bgp
+{ispa_la} soft out`. Beobachten Sie das Ergebnis auf `ispa` (`show ip bgp {block}`), auf `inet` und
+mit `traceroute` von `web` aus.
+
+Der **MED** hilft hier nicht: Er wird nur zwischen Pfaden verglichen, die vom *selben* Nachbar-AS
+empfangen wurden (er wäre nützlich, wenn das AS 65001 zwei Links zu ISP B hätte).
+""",
+    """
+**Solution.** Avant : `show ip bgp {block}` sur `inet` montre deux chemins de même longueur,
+`65100 65001` et `65200 65001` ; le meilleur est celui d'ISP A, départagé par le router-id du
+pair (`100.100.100.100` < `200.200.200.200`). `traceroute m1` depuis `web` passe par `ispa`.
+
+```
+! r1
+route-map TO-ISPA permit 10
+ set as-path prepend {prepend_list}
+router bgp 65001
+ address-family ipv4 unicast
+  neighbor {ispa_la} route-map TO-ISPA out
+ exit-address-family
+```
+
+puis `clear bgp {ispa_la} soft out`.
+
+- Sur `ispa`, le chemin direct a maintenant l'AS_PATH `{aspath}` ({n} fois 65001) : `ispa`
+  lui-même préfère passer par ISP B (`65200 65001`).
+- Sur `inet`, le chemin par ISP A devient `65100 65200 65001` (`ispa` annonce son nouveau
+  meilleur chemin) : `65200 65001`, plus court, l'emporte.
+- `traceroute -n m1` depuis `web` : `inet`, `ispb`, `r3` (`{r3_lb}`), `r2`, `r1`, `m1`.
+
+Évaluation : `prepend_annonce` (1 point : `ispa` reçoit `{block}` de `r1` avec {n} fois 65001),
+`prepend_effet_inet` (2 : le meilleur chemin de `inet` est `65200 65001`), `prepend_traceroute`
+(1 : le `traceroute` de `web` vers `m1` lancé par l'évaluation contient `{r3_lb}`).
+""": """
+**Lösung.** Vorher: `show ip bgp {block}` auf `inet` zeigt zwei gleich lange Pfade,
+`65100 65001` und `65200 65001`; der beste ist der von ISP A, entschieden durch die Router-ID des
+Peers (`100.100.100.100` < `200.200.200.200`). `traceroute m1` von `web` aus läuft über `ispa`.
+
+```
+! r1
+route-map TO-ISPA permit 10
+ set as-path prepend {prepend_list}
+router bgp 65001
+ address-family ipv4 unicast
+  neighbor {ispa_la} route-map TO-ISPA out
+ exit-address-family
+```
+
+dann `clear bgp {ispa_la} soft out`.
+
+- Auf `ispa` hat der direkte Pfad jetzt den AS_PATH `{aspath}` ({n}-mal 65001): `ispa` selbst
+  zieht den Weg über ISP B vor (`65200 65001`).
+- Auf `inet` wird der Pfad über ISP A zu `65100 65200 65001` (`ispa` kündigt seinen neuen besten
+  Pfad an): `65200 65001`, der kürzere, gewinnt.
+- `traceroute -n m1` von `web` aus: `inet`, `ispb`, `r3` (`{r3_lb}`), `r2`, `r1`, `m1`.
+
+Bewertung: `prepend_annonce` (1 Punkt: `ispa` empfängt `{block}` von `r1` mit {n}-mal 65001),
+`prepend_effet_inet` (2: der beste Pfad von `inet` ist `65200 65001`), `prepend_traceroute`
+(1: das von der Bewertung gestartete `traceroute` von `web` zu `m1` enthält `{r3_lb}`).
+""",
+    "Observations sur le trafic entrant": "Beobachtungen zum eingehenden Verkehr",
+    """
+- **avant** la modification, `inet` atteint l'AS 65001 par : @@{{before_via:>ISP A (65100)|ISP B (65200)}}@@,
+  critère de choix : @@{{before_crit:>longueur de l'AS_PATH|MED|local-preference|router-id du pair le plus petit}}@@
+- **après** la modification, quel chemin `ispa` préfère-t-il vers `{block}` ?
+  @@{{ispa_now:>directement par r1|par ISP B (65200)}}@@
+- le MED n'est comparé qu'entre chemins issus du même AS voisin : @@{{med:>vrai|faux}}@@
+- leviers sur le trafic **entrant** : @@{{inbound:>AS-path prepend, MED|local-preference, weight}}@@ ;
+  sur le trafic **sortant** : @@{{outbound:>AS-path prepend, MED|local-preference, weight}}@@
+""": """
+- **vor** der Änderung erreicht `inet` das AS 65001 über: @@{{before_via:>ISP A (65100)|ISP B (65200)}}@@,
+  Auswahlkriterium: @@{{before_crit:>Länge des AS_PATH>>>longueur de l'AS_PATH|MED|local-preference|kleinste Router-ID des Peers>>>router-id du pair le plus petit}}@@
+- welchen Pfad zu `{block}` bevorzugt `ispa` **nach** der Änderung?
+  @@{{ispa_now:>direkt über r1>>>directement par r1|über ISP B (65200)>>>par ISP B (65200)}}@@
+- der MED wird nur zwischen Pfaden verglichen, die aus demselben Nachbar-AS stammen: @@{{med:>wahr>>>vrai|falsch>>>faux}}@@
+- Hebel für den **eingehenden** Verkehr: @@{{inbound:>AS-path prepend, MED|local-preference, weight}}@@;
+  für den **ausgehenden** Verkehr: @@{{outbound:>AS-path prepend, MED|local-preference, weight}}@@
+""",
+    """
+**Solution.**
+
+- avant : **ISP A (65100)**, critère **router-id du pair le plus petit** (`inet` utilise
+  `bgp bestpath compare-routerid`) ;
+- après, `ispa` préfère passer **par ISP B (65200)** ;
+- MED comparé seulement entre chemins du même AS voisin : **vrai** ;
+- trafic entrant : **AS-path prepend, MED** ; trafic sortant : **local-preference, weight**.
+
+Évaluation (enseignant seulement, 1 point chacun) : `prepend_q_avant`, `prepend_q_ispa`,
+`prepend_q_med_leviers`.
+""": """
+**Lösung.**
+
+- vorher: **ISP A (65100)**, Kriterium **kleinste Router-ID des Peers** (`inet` verwendet
+  `bgp bestpath compare-routerid`);
+- nachher bevorzugt `ispa` den Weg **über ISP B (65200)**;
+- MED nur zwischen Pfaden desselben Nachbar-AS verglichen: **wahr**;
+- eingehender Verkehr: **AS-path prepend, MED**; ausgehender Verkehr: **local-preference, weight**.
+
+Bewertung (nur Lehrkraft, je 1 Punkt): `prepend_q_avant`, `prepend_q_ispa`,
+`prepend_q_med_leviers`.
+""",
+    "ispa reçoit {block} de r1 avec l'AS_PATH allongé ({n} fois 65001)": "ispa empfängt {block} von r1 mit dem verlängerten AS_PATH ({n}-mal 65001)",
+    "inet préfère le chemin par ISP B vers {block}": "inet bevorzugt den Pfad über ISP B zu {block}",
+    "le traceroute de web vers m1 traverse r3 (lien lb)": "das traceroute von web zu m1 durchläuft r3 (Link lb)",
+    "chemin et critère de choix de inet avant la modification": "Pfad und Auswahlkriterium von inet vor der Änderung",
+    "chemin préféré par ispa après la modification": "von ispa nach der Änderung bevorzugter Pfad",
+    "MED et leviers sur le trafic entrant / sortant": "MED und Hebel für den eingehenden / ausgehenden Verkehr",
+    "Partie 6 — Filtrage : ne pas devenir un AS de transit": "Teil 6 — Filterung: nicht zum Transit-AS werden",
+    "Filtrer les annonces vers les fournisseurs": "Die Ankündigungen an die Provider filtern",
+    """
+Par défaut, un routeur annonce à ses pairs eBGP **tous** ses meilleurs chemins : `r1` annonce à
+`ispa` les routes apprises d'ISP B (`show ip bgp neighbors {ispa_la} advertised-routes` sur
+`r1`, `show ip bgp {netb}` sur `ispa`) et `r3` annonce à `ispb` celles apprises d'ISP A. L'AS
+65001 se propose ainsi comme **transit** entre ses deux fournisseurs : si le lien `lab` tombait,
+du trafic entre les clients d'ISP A et ceux d'ISP B passerait par vos routeurs.
+
+Sur `r1` (vers `ispa`) et sur `r3` (vers `ispb`), n'annoncez que le bloc **`{block}`** : une
+`ip prefix-list` et une `route-map … out` (sur `r1`, complétez la route-map de la partie 5),
+puis `clear bgp … soft out`. Vérifiez avec `advertised-routes` et sur les fournisseurs.
+""": """
+Standardmäßig kündigt ein Router seinen eBGP-Peers **alle** seine besten Pfade an: `r1` kündigt
+`ispa` die von ISP B gelernten Routen an (`show ip bgp neighbors {ispa_la} advertised-routes` auf
+`r1`, `show ip bgp {netb}` auf `ispa`), und `r3` kündigt `ispb` die von ISP A gelernten an. Das AS
+65001 bietet sich so als **Transit** zwischen seinen beiden Providern an: Fiele der Link `lab` aus,
+liefe Verkehr zwischen den Kunden des ISP A und denen des ISP B über Ihre Router.
+
+Kündigen Sie auf `r1` (zu `ispa`) und auf `r3` (zu `ispb`) nur den Block **`{block}`** an: eine
+`ip prefix-list` und eine `route-map … out` (auf `r1` ergänzen Sie die Route-Map aus Teil 5),
+dann `clear bgp … soft out`. Prüfen Sie mit `advertised-routes` und auf den Providern.
+""",
+    """
+**Solution.**
+
+```
+! r1 : la route-map de la partie 5 reçoit une clause match
+ip prefix-list TO-ISPA seq 5 permit {block}
+route-map TO-ISPA permit 10
+ match ip address prefix-list TO-ISPA
+!
+! r3
+ip prefix-list TO-ISPB seq 5 permit {block}
+route-map TO-ISPB permit 10
+ match ip address prefix-list TO-ISPB
+router bgp 65001
+ address-family ipv4 unicast
+  neighbor {ispb_lb} route-map TO-ISPB out
+ exit-address-family
+```
+
+puis `clear bgp {ispa_la} soft out` sur `r1` et `clear bgp {ispb_lb} soft out` sur `r3`.
+
+- Une route qui ne correspond à aucune séquence d'une route-map est refusée : seul `{block}`
+  sort. `show ip bgp neighbors {ispa_la} advertised-routes` sur `r1` ne liste plus que lui (avec
+  son AS_PATH allongé).
+- Sur `ispa`, `show ip bgp {netb}` n'a plus de chemin commençant par 65001 ; de même sur `ispb`
+  pour `{neta}` et `203.0.113.0/24`.
+
+Évaluation : `filtre_annonces_r1` et `filtre_annonces_r3` (1 point chacun : les routes annoncées
+au fournisseur contiennent `{block}` et rien d'autre que lui et le préfixe du client),
+`filtre_pas_de_fuite_ispa` et `filtre_pas_de_fuite_ispb` (1 chacun : le fournisseur reçoit le bloc
+et n'a plus aucun chemin par l'AS 65001 vers le réseau de l'autre fournisseur ni vers
+`203.0.113.0/24`), `filtre_bloc_toujours_annonce` (1). Les quatre premiers ne comptent que si
+l'iBGP de la partie 3 est en place : sans lui il n'y a rien à filtrer.
+""": """
+**Lösung.**
+
+```
+! r1: die Route-Map aus Teil 5 erhält eine match-Klausel
+ip prefix-list TO-ISPA seq 5 permit {block}
+route-map TO-ISPA permit 10
+ match ip address prefix-list TO-ISPA
+!
+! r3
+ip prefix-list TO-ISPB seq 5 permit {block}
+route-map TO-ISPB permit 10
+ match ip address prefix-list TO-ISPB
+router bgp 65001
+ address-family ipv4 unicast
+  neighbor {ispb_lb} route-map TO-ISPB out
+ exit-address-family
+```
+
+dann `clear bgp {ispa_la} soft out` auf `r1` und `clear bgp {ispb_lb} soft out` auf `r3`.
+
+- Eine Route, auf die keine Sequenz einer Route-Map passt, wird abgelehnt: Nur `{block}` geht
+  nach außen. `show ip bgp neighbors {ispa_la} advertised-routes` auf `r1` listet nur noch ihn (mit
+  seinem verlängerten AS_PATH).
+- Auf `ispa` hat `show ip bgp {netb}` keinen Pfad mehr, der mit 65001 beginnt; ebenso auf `ispb`
+  für `{neta}` und `203.0.113.0/24`.
+
+Bewertung: `filtre_annonces_r1` und `filtre_annonces_r3` (je 1 Punkt: die dem Provider
+angekündigten Routen enthalten `{block}` und außer ihm nur das Präfix des Kunden),
+`filtre_pas_de_fuite_ispa` und `filtre_pas_de_fuite_ispb` (je 1: der Provider empfängt den Block
+und hat keinen Pfad mehr über das AS 65001, weder zum Netz des anderen Providers noch zu
+`203.0.113.0/24`), `filtre_bloc_toujours_annonce` (1). Die ersten vier zählen nur, wenn das iBGP
+aus Teil 3 eingerichtet ist: Ohne es gibt es nichts zu filtern.
+""",
+    "Observations sur le filtrage": "Beobachtungen zur Filterung",
+    """
+- sans filtre, si le lien `lab` tombe, par où passe le trafic de `netb` vers `neta` ?
+  @@{lab_down:>par l'AS 65001 (transit involontaire)|par inet (AS 65000) uniquement|nulle part, neta devient injoignable}@@
+  (indice : sur `ispb`, comparez les AS_PATH des chemins restants vers `neta` et le critère de
+  départage)
+- que fait `ispa` d'une route reçue de `r1` dont l'AS_PATH contient déjà 65100 ?
+  @@{loop:>il la rejette (détection de boucle)|il l'accepte avec une préférence plus faible|il la préfère}@@
+- ce que protège la RFC 8212 (politique obligatoire en eBGP) :
+  @@{rfc8212:>les fuites de routes involontaires|la confidentialité des sessions|le temps de convergence}@@
+""": """
+- ohne Filter: Welchen Weg nimmt der Verkehr von `netb` zu `neta`, wenn der Link `lab` ausfällt?
+  @@{lab_down:>über das AS 65001 (unbeabsichtigter Transit)>>>par l'AS 65001 (transit involontaire)|nur über inet (AS 65000)>>>par inet (AS 65000) uniquement|nirgendwohin, neta wird unerreichbar>>>nulle part, neta devient injoignable}@@
+  (Hinweis: Vergleichen Sie auf `ispb` die AS_PATHs der verbleibenden Pfade zu `neta` und das
+  entscheidende Kriterium)
+- was macht `ispa` mit einer von `r1` empfangenen Route, deren AS_PATH bereits 65100 enthält?
+  @@{loop:>er verwirft sie (Schleifenerkennung)>>>il la rejette (détection de boucle)|er nimmt sie mit niedrigerer Präferenz an>>>il l'accepte avec une préférence plus faible|er bevorzugt sie>>>il la préfère}@@
+- wovor RFC 8212 (Policy in eBGP verpflichtend) schützt:
+  @@{rfc8212:>unbeabsichtigte Routen-Leaks>>>les fuites de routes involontaires|die Vertraulichkeit der Sitzungen>>>la confidentialité des sessions|die Konvergenzzeit>>>le temps de convergence}@@
+""",
+    """
+**Solution.**
+
+- lien `lab` coupé, sans filtre : **par l'AS 65001 (transit involontaire)**. Il reste à `ispb`
+  deux chemins de même longueur vers `neta`, `65000 65100` par `inet` et `65001 65100` par `r3`,
+  départagés par le router-id du pair : celui de `r3` (sa loopback, une adresse privée) est plus
+  petit que `250.250.250.250`. Dans l'autre sens, de `neta` vers `netb`, `ispa` choisit `inet` :
+  le *prepend* de la partie 5 allonge tout ce que `r1` lui annonce.
+- route dont l'AS_PATH contient déjà 65100 : **il la rejette (détection de boucle)** ;
+- RFC 8212 : **les fuites de routes involontaires**.
+
+Évaluation (enseignant seulement, 1 point chacun) : `filtre_q_transit`,
+`filtre_q_boucle_rfc8212`.
+""": """
+**Lösung.**
+
+- Link `lab` unterbrochen, ohne Filter: **über das AS 65001 (unbeabsichtigter Transit)**. `ispb`
+  bleiben zwei gleich lange Pfade zu `neta`, `65000 65100` über `inet` und `65001 65100` über
+  `r3`, entschieden durch die Router-ID des Peers: Die von `r3` (seine Loopback, eine private
+  Adresse) ist kleiner als `250.250.250.250`. In der Gegenrichtung, von `neta` zu `netb`, wählt
+  `ispa` `inet`: Das *Prepend* aus Teil 5 verlängert alles, was `r1` ihm ankündigt.
+- Route, deren AS_PATH bereits 65100 enthält: **er verwirft sie (Schleifenerkennung)**;
+- RFC 8212: **unbeabsichtigte Routen-Leaks**.
+
+Bewertung (nur Lehrkraft, je 1 Punkt): `filtre_q_transit`,
+`filtre_q_boucle_rfc8212`.
+""",
+    "r1 n'annonce à ispa que {block} (et le préfixe du client)": "r1 kündigt ispa nur {block} an (und das Präfix des Kunden)",
+    "r3 n'annonce à ispb que {block} (et le préfixe du client)": "r3 kündigt ispb nur {block} an (und das Präfix des Kunden)",
+    "ispa ne voit plus netb ni 203.0.113.0/24 par l'AS 65001": "ispa sieht netb und 203.0.113.0/24 nicht mehr über das AS 65001",
+    "ispb ne voit plus neta ni 203.0.113.0/24 par l'AS 65001": "ispb sieht neta und 203.0.113.0/24 nicht mehr über das AS 65001",
+    "les deux fournisseurs reçoivent toujours {block}": "beide Provider empfangen weiterhin {block}",
+    "conséquence d'une absence de filtre": "Folge eines fehlenden Filters",
+    "détection de boucle et RFC 8212": "Schleifenerkennung und RFC 8212",
+    "Partie 7 — Un client : l'AS 65300": "Teil 7 — Ein Kunde: das AS 65300",
+    "Raccorder le client r4 (AS 65300)": "Den Kunden r4 (AS 65300) anschließen",
+    """
+L'AS 65001 fournit l'accès à l'Internet au client `r4` (AS 65300, réseau `{net4}`, hôte `m4`),
+raccordé à `r3` par le lien `l34` (`{l34}`).
+
+1. Sur `r4` : `router bgp 65300`, router-id `4.4.4.4`, pair `{r3_l34}` (AS 65001), annonce de
+   `{net4}` (n'oubliez pas la RFC 8212).
+2. Sur `r3` : pair `{r4_l34}` (AS 65300). Un client n'a pas besoin de la table complète :
+   annoncez-lui **uniquement une route par défaut** (`neighbor {r4_l34} default-originate` et
+   une `route-map … out` qui ne laisse passer que `0.0.0.0/0`). Vérifiez sur `r4` (`show ip
+   bgp`, `ip route`) et depuis `m4` (`ping internet`, `ping m1`).
+3. Le préfixe du client doit être annoncé aux **deux** fournisseurs : complétez les filtres de
+   la partie 6 sur `r1` et `r3` (`show ip bgp {net4}` sur `ispa`, `ispb` et `inet`).
+
+*Bonus* : sur `r3`, marquez les routes reçues de `r4` avec la communauté **`65001:{tag}`**
+(`route-map … in` avec `set community`) et vérifiez qu'elle est visible sur `ispa` ou `inet`
+(`show ip bgp {net4}`).
+""": """
+Das AS 65001 stellt dem Kunden `r4` (AS 65300, Netz `{net4}`, Host `m4`) den Internetzugang
+bereit; er ist über den Link `l34` (`{l34}`) an `r3` angeschlossen.
+
+1. Auf `r4`: `router bgp 65300`, Router-ID `4.4.4.4`, Peer `{r3_l34}` (AS 65001), Ankündigung von
+   `{net4}` (vergessen Sie die RFC 8212 nicht).
+2. Auf `r3`: Peer `{r4_l34}` (AS 65300). Ein Kunde braucht die vollständige Tabelle nicht:
+   Kündigen Sie ihm **nur eine Default-Route** an (`neighbor {r4_l34} default-originate` und
+   eine `route-map … out`, die nur `0.0.0.0/0` durchlässt). Prüfen Sie auf `r4` (`show ip
+   bgp`, `ip route`) und von `m4` aus (`ping internet`, `ping m1`).
+3. Das Präfix des Kunden muss **beiden** Providern angekündigt werden: Ergänzen Sie die Filter aus
+   Teil 6 auf `r1` und `r3` (`show ip bgp {net4}` auf `ispa`, `ispb` und `inet`).
+
+*Bonus*: Markieren Sie auf `r3` die von `r4` empfangenen Routen mit der Community
+**`65001:{tag}`** (`route-map … in` mit `set community`) und prüfen Sie, dass sie auf `ispa` oder
+`inet` sichtbar ist (`show ip bgp {net4}`).
+""",
+    """
+**Solution.**
+
+```
+! r4
+router bgp 65300
+ bgp router-id 4.4.4.4
+ no bgp ebgp-requires-policy
+ neighbor {r3_l34} remote-as 65001
+ neighbor {r3_l34} description FAI-AS65001
+ address-family ipv4 unicast
+  network {net4}
+ exit-address-family
+!
+! r3
+ip prefix-list DEFAULT-ONLY seq 5 permit 0.0.0.0/0
+ip prefix-list TO-ISPB seq 10 permit {net4}
+route-map TO-R4 permit 10
+ match ip address prefix-list DEFAULT-ONLY
+route-map FROM-R4 permit 10
+ set community {community}
+router bgp 65001
+ neighbor {r4_l34} remote-as 65300
+ neighbor {r4_l34} description CLIENT-AS65300
+ address-family ipv4 unicast
+  neighbor {r4_l34} default-originate
+  neighbor {r4_l34} route-map TO-R4 out
+  neighbor {r4_l34} route-map FROM-R4 in
+ exit-address-family
+!
+! r1
+ip prefix-list TO-ISPA seq 10 permit {net4}
+```
+
+puis `clear bgp * soft` sur `r1` et `r3`. La route-map `FROM-R4` est le bonus.
+
+- `{net4}` est un réseau connecté de `r4` : `network` l'annonce sans route `blackhole`.
+- Sur `r4`, `show ip bgp` ne contient que `0.0.0.0/0` (prochain saut `{r3_l34}`) et son propre
+  réseau ; `ip route` : `default … proto bgp`.
+- `show ip bgp {net4}` sur `ispa`, `ispb` et `inet` : AS_PATH terminé par `65001 65300`, et la
+  communauté `{community}` (`Community:`) avec le bonus.
+
+Évaluation : `client_session` (2 points : session `Established` vue des deux côtés, `r4` dans
+l'AS 65300 avec le router-id `4.4.4.4`), `client_defaut_seul` (2 : la table BGP de `r4` ne
+contient, hors son réseau, que la route par défaut reçue de `{r3_l34}`, installée),
+`client_prefixe_propage` (2 : `ispa`, `ispb` et `inet` ont un chemin vers `{net4}` terminé par
+`65001 65300`), `client_pings` (1 : `m4` joint `internet` et `m1`, `web` joint `m4`),
+`client_communaute_bonus` (1 : la communauté `{community}` vue sur `ispa` ou sur `inet`).
+""": """
+**Lösung.**
+
+```
+! r4
+router bgp 65300
+ bgp router-id 4.4.4.4
+ no bgp ebgp-requires-policy
+ neighbor {r3_l34} remote-as 65001
+ neighbor {r3_l34} description FAI-AS65001
+ address-family ipv4 unicast
+  network {net4}
+ exit-address-family
+!
+! r3
+ip prefix-list DEFAULT-ONLY seq 5 permit 0.0.0.0/0
+ip prefix-list TO-ISPB seq 10 permit {net4}
+route-map TO-R4 permit 10
+ match ip address prefix-list DEFAULT-ONLY
+route-map FROM-R4 permit 10
+ set community {community}
+router bgp 65001
+ neighbor {r4_l34} remote-as 65300
+ neighbor {r4_l34} description CLIENT-AS65300
+ address-family ipv4 unicast
+  neighbor {r4_l34} default-originate
+  neighbor {r4_l34} route-map TO-R4 out
+  neighbor {r4_l34} route-map FROM-R4 in
+ exit-address-family
+!
+! r1
+ip prefix-list TO-ISPA seq 10 permit {net4}
+```
+
+dann `clear bgp * soft` auf `r1` und `r3`. Die Route-Map `FROM-R4` ist der Bonus.
+
+- `{net4}` ist ein direkt angeschlossenes Netz von `r4`: `network` kündigt es ohne `blackhole`-Route
+  an.
+- Auf `r4` enthält `show ip bgp` nur `0.0.0.0/0` (Next Hop `{r3_l34}`) und sein eigenes Netz;
+  `ip route`: `default … proto bgp`.
+- `show ip bgp {net4}` auf `ispa`, `ispb` und `inet`: AS_PATH, der auf `65001 65300` endet, und
+  mit dem Bonus die Community `{community}` (`Community:`).
+
+Bewertung: `client_session` (2 Punkte: Sitzung `Established` von beiden Seiten aus gesehen, `r4`
+im AS 65300 mit der Router-ID `4.4.4.4`), `client_defaut_seul` (2: die BGP-Tabelle von `r4`
+enthält außer seinem eigenen Netz nur die von `{r3_l34}` empfangene Default-Route, installiert),
+`client_prefixe_propage` (2: `ispa`, `ispb` und `inet` haben einen Pfad zu `{net4}`, der auf
+`65001 65300` endet), `client_pings` (1: `m4` erreicht `internet` und `m1`, `web` erreicht `m4`),
+`client_communaute_bonus` (1: die Community `{community}` auf `ispa` oder auf `inet` gesehen).
+""",
+    "Observations sur le client": "Beobachtungen zum Kunden",
+    """
+- `r1` apprend `{net4}` : @@{{learn:>par iBGP depuis r3|par eBGP depuis ispa|par OSPF}}@@ ;
+  `NEXT_HOP` de cette route sur `r1` : @@{{nexthop:[0-9.]+}}@@
+- effet de `aggregate-address PREFIXE summary-only` :
+  @@{{summary_only:>seul l'agrégat est annoncé, les préfixes plus spécifiques sont supprimés|l'agrégat et les préfixes plus spécifiques sont annoncés|seuls les préfixes plus spécifiques sont annoncés}}@@
+""": """
+- `r1` lernt `{net4}`: @@{{learn:>über iBGP von r3>>>par iBGP depuis r3|über eBGP von ispa>>>par eBGP depuis ispa|über OSPF>>>par OSPF}}@@;
+  `NEXT_HOP` dieser Route auf `r1`: @@{{nexthop:[0-9.]+}}@@
+- Wirkung von `aggregate-address PRÄFIX summary-only`:
+  @@{{summary_only:>nur das Aggregat wird angekündigt, die spezifischeren Präfixe werden unterdrückt>>>seul l'agrégat est annoncé, les préfixes plus spécifiques sont supprimés|das Aggregat und die spezifischeren Präfixe werden angekündigt>>>l'agrégat et les préfixes plus spécifiques sont annoncés|nur die spezifischeren Präfixe werden angekündigt>>>seuls les préfixes plus spécifiques sont annoncés}}@@
+""",
+    """
+**Solution.**
+
+- `r1` apprend `{net4}` **par iBGP depuis r3** (à travers `r2`) ; `NEXT_HOP` : **`{lo3}`**, la
+  loopback de `r3` (`next-hop-self`) ;
+- `summary-only` : **seul l'agrégat est annoncé, les préfixes plus spécifiques sont supprimés**.
+
+Évaluation : `client_q_apprentissage_typed` (0,5 point : le `NEXT_HOP`) ; pour l'enseignant
+seulement (choix dans une liste) : `client_q_apprentissage` (0,5 : par iBGP depuis `r3`),
+`client_q_agregat` (1).
+""": """
+**Lösung.**
+
+- `r1` lernt `{net4}` **über iBGP von r3** (über `r2` hinweg); `NEXT_HOP`: **`{lo3}`**, die
+  Loopback von `r3` (`next-hop-self`);
+- `summary-only`: **nur das Aggregat wird angekündigt, die spezifischeren Präfixe werden
+  unterdrückt**.
+
+Bewertung: `client_q_apprentissage_typed` (0,5 Punkte: der `NEXT_HOP`); nur für die Lehrkraft
+(Auswahl aus einer Liste): `client_q_apprentissage` (0,5: über iBGP von `r3`),
+`client_q_agregat` (1).
+""",
+    "session r3–r4 Established, r4 dans l'AS 65300 avec le router-id 4.4.4.4": "Sitzung r3–r4 Established, r4 im AS 65300 mit der Router-ID 4.4.4.4",
+    "r4 ne reçoit de r3 qu'une route par défaut (installée)": "r4 empfängt von r3 nur eine Default-Route (installiert)",
+    "ispa, ispb et inet connaissent {net4} par l'AS 65001 (AS_PATH … 65001 65300)": "ispa, ispb und inet kennen {net4} über das AS 65001 (AS_PATH … 65001 65300)",
+    "m4 joint internet et m1, web joint m4": "m4 erreicht internet und m1, web erreicht m4",
+    "bonus : {net4} porte la communauté {community} chez ispa ou inet": "Bonus: {net4} trägt bei ispa oder inet die Community {community}",
+    "NEXT_HOP du préfixe du client sur r1": "NEXT_HOP des Präfixes des Kunden auf r1",
+    "protocole par lequel r1 apprend le préfixe du client": "Protokoll, über das r1 das Präfix des Kunden lernt",
+    "effet de summary-only": "Wirkung von summary-only",
+    "Partie 8 — Réflecteur de routes": "Teil 8 — Route Reflector",
+    "Remplacer le maillage iBGP par un réflecteur de routes": "Die iBGP-Vermaschung durch einen Route Reflector ersetzen",
+    """
+Le maillage complet ne passe pas à l'échelle. Faites de `r2` un **réflecteur de routes** :
+
+1. sur `r2`, déclarez `r1` et `r3` comme clients (`neighbor {lo1} route-reflector-client` et
+   `neighbor {lo3} route-reflector-client`, address-family) ;
+2. supprimez la session directe entre `r1` et `r3` (`no neighbor {lo3} remote-as 65001` sur `r1`
+   et symétriquement sur `r3`).
+
+Vérifiez que `r1` connaît toujours `netb` et `r3` toujours `neta` (`show ip bgp {neta}` sur `r3` :
+observez les attributs `Originator` et `Cluster list`), que le `NEXT_HOP` n'a pas été modifié
+par le réflecteur et que `m1` joint `ispb`, `m3` joint `ispa`.
+""": """
+Die vollständige Vermaschung skaliert nicht. Machen Sie `r2` zu einem **Route Reflector**:
+
+1. Deklarieren Sie auf `r2` `r1` und `r3` als Clients (`neighbor {lo1} route-reflector-client` und
+   `neighbor {lo3} route-reflector-client`, Address-Family);
+2. entfernen Sie die direkte Sitzung zwischen `r1` und `r3` (`no neighbor {lo3} remote-as 65001`
+   auf `r1` und symmetrisch auf `r3`).
+
+Prüfen Sie, dass `r1` weiterhin `netb` und `r3` weiterhin `neta` kennt (`show ip bgp {neta}` auf
+`r3`: Beobachten Sie die Attribute `Originator` und `Cluster list`), dass der `NEXT_HOP` vom
+Reflector nicht geändert wurde und dass `m1` `ispb` und `m3` `ispa` erreicht.
+""",
+    """
+**Solution.**
+
+```
+! r2
+router bgp 65001
+ address-family ipv4 unicast
+  neighbor {lo1} route-reflector-client
+  neighbor {lo3} route-reflector-client
+ exit-address-family
+! r1
+router bgp 65001
+ no neighbor {lo3} remote-as 65001
+! r3
+router bgp 65001
+ no neighbor {lo1} remote-as 65001
+```
+
+`show ip bgp {neta}` sur `r3` : le chemin iBGP est reçu de `{lo2}` avec
+`Originator: {lo1}, Cluster list: {lo2}` et son `NEXT_HOP` reste `{lo1}` : le réflecteur ne
+modifie pas les attributs. Sans `route-reflector-client`, `r2` ne réannoncerait pas à `r3` les
+routes apprises de `r1` et les deux routeurs de bordure perdraient les routes de l'autre.
+
+Évaluation : `rr_clients_r2` (2 points : `r1` et `r3` clients du réflecteur dans la
+configuration ou l'état de `r2`), `rr_plus_de_maillage` (1 : plus de session `r1`–`r3`, `r2`
+toujours en session avec les deux), `rr_attributs` (2 : sur `r3`, un chemin vers `neta` porte
+`ORIGINATOR_ID` = `{lo1}` et `{lo2}` dans sa `CLUSTER_LIST`), `rr_pings` (1 : les `ping` de la
+partie 3).
+""": """
+**Lösung.**
+
+```
+! r2
+router bgp 65001
+ address-family ipv4 unicast
+  neighbor {lo1} route-reflector-client
+  neighbor {lo3} route-reflector-client
+ exit-address-family
+! r1
+router bgp 65001
+ no neighbor {lo3} remote-as 65001
+! r3
+router bgp 65001
+ no neighbor {lo1} remote-as 65001
+```
+
+`show ip bgp {neta}` auf `r3`: Der iBGP-Pfad wird von `{lo2}` empfangen, mit
+`Originator: {lo1}, Cluster list: {lo2}`, und sein `NEXT_HOP` bleibt `{lo1}`: Der Reflector ändert
+die Attribute nicht. Ohne `route-reflector-client` würde `r2` die von `r1` gelernten Routen nicht
+an `r3` weiterankündigen, und die beiden Border-Router verlören die Routen des jeweils anderen.
+
+Bewertung: `rr_clients_r2` (2 Punkte: `r1` und `r3` als Clients des Reflectors in der
+Konfiguration oder im Zustand von `r2`), `rr_plus_de_maillage` (1: keine Sitzung `r1`–`r3` mehr,
+`r2` weiterhin in Sitzung mit beiden), `rr_attributs` (2: auf `r3` trägt ein Pfad zu `neta`
+`ORIGINATOR_ID` = `{lo1}` und `{lo2}` in seiner `CLUSTER_LIST`), `rr_pings` (1: die `ping`s aus
+Teil 3).
+""",
+    "Observations sur le réflecteur de routes": "Beobachtungen zum Route Reflector",
+    """
+- nombre de sessions iBGP pour 8 routeurs en maillage complet : @@{mesh8:[0-9]+}@@ ;
+  avec un seul réflecteur de routes : @@{rr8:[0-9]+}@@
+- attributs ajoutés par le réflecteur pour éviter les boucles :
+  @@{attrs:>ORIGINATOR_ID et CLUSTER_LIST|AS_PATH et NEXT_HOP|LOCAL_PREF et MED}@@
+""": """
+- Anzahl der iBGP-Sitzungen für 8 vollständig vermaschte Router: @@{mesh8:[0-9]+}@@;
+  mit einem einzigen Route Reflector: @@{rr8:[0-9]+}@@
+- vom Reflector zur Vermeidung von Schleifen hinzugefügte Attribute:
+  @@{attrs:>ORIGINATOR_ID und CLUSTER_LIST>>>ORIGINATOR_ID et CLUSTER_LIST|AS_PATH und NEXT_HOP>>>AS_PATH et NEXT_HOP|LOCAL_PREF und MED>>>LOCAL_PREF et MED}@@
+""",
+    """
+**Solution.** Maillage complet de 8 routeurs : 8 × 7 ÷ 2 = **28** sessions ; avec un réflecteur :
+**7** (une par client). Attributs ajoutés : **ORIGINATOR_ID et CLUSTER_LIST**.
+
+Évaluation (1 point chacun) : `rr_q_sessions` ; pour l'enseignant seulement (choix dans une
+liste) : `rr_q_attributs`.
+""": """
+**Lösung.** Vollständige Vermaschung von 8 Routern: 8 × 7 ÷ 2 = **28** Sitzungen; mit einem
+Reflector: **7** (eine pro Client). Hinzugefügte Attribute: **ORIGINATOR_ID und CLUSTER_LIST**.
+
+Bewertung (je 1 Punkt): `rr_q_sessions`; nur für die Lehrkraft (Auswahl aus einer Liste):
+`rr_q_attributs`.
+""",
+    "r1 et r3 sont clients du réflecteur r2": "r1 und r3 sind Clients des Reflectors r2",
+    "plus de session directe r1–r3 (r2 reste en session avec les deux)": "keine direkte Sitzung r1–r3 mehr (r2 bleibt mit beiden in Sitzung)",
+    "sur r3, neta est reçu de r2 avec ORIGINATOR_ID = r1 et CLUSTER_LIST contenant r2": "auf r3 wird neta von r2 empfangen, mit ORIGINATOR_ID = r1 und einer CLUSTER_LIST, die r2 enthält",
+    "m1 joint ispb et m3 joint ispa à travers le réflecteur": "m1 erreicht ispb und m3 erreicht ispa über den Reflector",
+    "nombre de sessions avec et sans réflecteur": "Anzahl der Sitzungen mit und ohne Reflector",
+    "attributs ajoutés par un réflecteur": "von einem Reflector hinzugefügte Attribute",
 }}

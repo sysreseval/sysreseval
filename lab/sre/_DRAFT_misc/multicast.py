@@ -22,7 +22,7 @@ Grading runs ``lib/mcast_probe.py`` on the hosts: receivers / sniffers started a
 burst of datagrams carrying a token sent at step 2, what was received read at step 3, plus the
 json output of vtysh (lib/frr.py) and of ``ip`` / ``bridge`` (lib/bridging.py).  The states
 ``solve_<part>`` apply the reference solution of one part, ``final`` all of them.  Texts are French
-(``tr()``) with their English in ``_TRANSLATIONS``, identifiers English.
+(``tr()``) with their English and German in ``_TRANSLATIONS``, identifiers English.
 """
 import json
 import random
@@ -52,7 +52,8 @@ from mcast import (
 default_language = 'fr'
 tr = make_tr(default_language)
 
-title = tr("Multicast IP : IGMP, PIM et MSDP", en="IP multicast: IGMP, PIM and MSDP")
+title = tr("Multicast IP : IGMP, PIM et MSDP", en="IP multicast: IGMP, PIM and MSDP",
+           de="IP-Multicast: IGMP, PIM und MSDP")
 shared_path = True
 allow_self_grade = True
 no_mark_on_self_grade = True
@@ -1223,39 +1224,46 @@ routeur, en suivant les interfaces RPF :
             self.file(r, "/etc/frr/frr.conf", self._frr_conf(r), permissions=0o640, owner="frr:frr")
             self.cmd(r, "systemctl start frr", step=2)
 
-    @sre_state(user_allowed=False, description=tr("Partie 1 : réponses du formulaire", en="Part 1: form answers"))
+    @sre_state(user_allowed=False, description=tr("Partie 1 : réponses du formulaire", en="Part 1: form answers",
+                                                  de="Teil 1: Antworten im Formular"))
     def solve_addressing(self):
         """Part 1 needs no machine: the state only fills its form (cheat_answers)."""
         self.cmd(SWITCH, "true")
 
-    @sre_state(user_allowed=False, description=tr("Partie 2 : solution (IGMP)", en="Part 2: solution (IGMP)"))
+    @sre_state(user_allowed=False, description=tr("Partie 2 : solution (IGMP)", en="Part 2: solution (IGMP)",
+                                                  de="Teil 2: Lösung (IGMP)"))
     def solve_igmp(self):
         self._solution_igmp()
 
     @sre_state(user_allowed=False, description=tr("Partie 3 : solution (IGMP snooping)",
-                                                  en="Part 3: solution (IGMP snooping)"))
+                                                  en="Part 3: solution (IGMP snooping)",
+                                                  de="Teil 3: Lösung (IGMP Snooping)"))
     def solve_snooping(self):
         self._solution_snooping()
         # the bridge counts as having a querier once its query response interval (10 s) is over
         self.cmd(SWITCH, "sleep 12", step=2)
 
-    @sre_state(user_allowed=False, description=tr("Partie 4 : solution (PIM-SM)", en="Part 4: solution (PIM-SM)"))
+    @sre_state(user_allowed=False, description=tr("Partie 4 : solution (PIM-SM)", en="Part 4: solution (PIM-SM)",
+                                                  de="Teil 4: Lösung (PIM-SM)"))
     def solve_asm(self):
         self._solution_asm()
         self.cmd('asm_r1', "sleep 10", step=2)
 
-    @sre_state(user_allowed=False, description=tr("Partie 5 : solution (PIM-SSM)", en="Part 5: solution (PIM-SSM)"))
+    @sre_state(user_allowed=False, description=tr("Partie 5 : solution (PIM-SSM)", en="Part 5: solution (PIM-SSM)",
+                                                  de="Teil 5: Lösung (PIM-SSM)"))
     def solve_ssm(self):
         self._solution_ssm()
         self.cmd('ssm_r1', "sleep 10", step=2)
 
-    @sre_state(user_allowed=False, description=tr("Partie 6 : solution (MSDP)", en="Part 6: solution (MSDP)"))
+    @sre_state(user_allowed=False, description=tr("Partie 6 : solution (MSDP)", en="Part 6: solution (MSDP)",
+                                                  de="Teil 6: Lösung (MSDP)"))
     def solve_msdp(self):
         self._solution_msdp()
         self.cmd('msdp_r1', "sleep 35", step=2)
 
     @sre_state(user_allowed=False, description=tr("Partie 7 : solution (dépannage)",
-                                                  en="Part 7: solution (troubleshooting)"))
+                                                  en="Part 7: solution (troubleshooting)",
+                                                  de="Teil 7: Lösung (Fehlersuche)"))
     def solve_fix(self):
         self._solution_fix()
         # fix_r1 accepts the Join of fix_r2 once it has heard its next Hello (30 s); `clear ip pim
@@ -1263,7 +1271,8 @@ routeur, en suivant les interfaces RPF :
         self.cmd('fix_r1', "sleep 35", step=2)
 
     @sre_state(user_allowed=False, description=tr("Partie 8 : solution (IPv6, bonus)",
-                                                  en="Part 8: solution (IPv6, bonus)"))
+                                                  en="Part 8: solution (IPv6, bonus)",
+                                                  de="Teil 8: Lösung (IPv6, Bonus)"))
     def solve_v6(self):
         self._solution_v6()
         self.cmd('v6_r1', "sleep 10", step=2)
@@ -1424,7 +1433,8 @@ class Grade(Grade0):
             ends += [f"`{h}` (`{getattr(d.ips6, h).ip}`)" for h in ('v6_src', 'v6_h') if HOSTS[h][0] == net]
             other_rows.append(f"| `{net}` | `{getattr(d.nets6, net)}` | {', '.join(ends)} |")
         # the second address of ssm_src is labelled in words: one table per language (_by_language)
-        second_address = {'fr': f"`ssm_src` (2e adresse `{s2}`)", 'en': f"`ssm_src` (2nd address `{s2}`)"}
+        second_address = {'fr': f"`ssm_src` (2e adresse `{s2}`)", 'en': f"`ssm_src` (2nd address `{s2}`)",
+                          'de': f"`ssm_src` (2. Adresse `{s2}`)"}
         addressing = {
             lang: "\n".join([f"| `{net}` | `{getattr(d.nets, net)}` | "
                              f"{', '.join(members[net] + ([second] if net == 'ssm_src_lan' else []))} |"
@@ -4340,4 +4350,2103 @@ receives the stream).
     "MLD du côté du récepteur": "MLD on the receiver's side",
     "v6_r2 connaît le groupe du récepteur": "v6_r2 knows the receiver's group",
     "v6_h reçoit le flux": "v6_h receives the stream",
+}, 'de': {
+    "Multicast IP : IGMP, PIM et MSDP": "IP-Multicast: IGMP, PIM und MSDP",
+    """
+**Sommaire**
+""": """
+**Inhalt**
+""",
+    "Le multicast IP : principes": "IP-Multicast: Grundlagen",
+    """
+Il y a trois façons de remettre un datagramme IP :
+
+- l'**unicast** : un émetteur, un destinataire ;
+- la **diffusion** (*broadcast*) : tous les hôtes du réseau local, et lui seul (les routeurs ne la
+  propagent pas) ;
+- le **multicast** (multidiffusion) : un émetteur, un **groupe** de destinataires, qui peuvent
+  être sur n'importe quel réseau.
+
+Un groupe est désigné par une **adresse de groupe** (section @@ref:addressing@@). Le modèle du
+groupe d'hôtes (RFC 1112) est très simple :
+
+- un hôte qui veut recevoir le trafic d'un groupe le **rejoint** : son noyau le signale aux
+  routeurs de son réseau par IGMP (section @@ref:igmp@@) ;
+- n'importe qui peut **émettre** vers un groupe, sans en être membre : il suffit d'envoyer un
+  datagramme UDP à l'adresse du groupe ;
+- les routeurs construisent entre eux un **arbre de distribution** (section @@ref:routing@@) :
+  un datagramme est dupliqué seulement là où les chemins vers les membres divergent. Un lien ne
+  le transporte qu'une fois, quel que soit le nombre de récepteurs derrière lui.
+
+Le multicast passe par **UDP** : il n'y a ni connexion, ni accusé de réception, ni contrôle de
+congestion (une connexion TCP n'a qu'un seul destinataire). Il sert à la télévision sur IP, à la
+diffusion de données financières, à la découverte de services (mDNS, SSDP), aux protocoles de
+routage (OSPF, RIP, PIM, VRRP), à la diffusion de logiciels ou d'images système et au transport
+des VXLAN.
+
+Deux modèles de service coexistent :
+
+- **ASM** (*Any-Source Multicast*) : le récepteur rejoint un groupe **G** et reçoit le trafic de
+  toutes ses sources. L'état correspondant dans les routeurs se note **(\\*,G)** ;
+- **SSM** (*Source-Specific Multicast*, section @@ref:ssm@@) : le récepteur s'abonne à un
+  **canal (S,G)**, c'est-à-dire au groupe G émis par la seule source S.
+
+### @@sec:ttl@@ Le TTL des datagrammes multicast
+
+Chaque routeur décrémente le TTL d'un datagramme multicast comme celui d'un datagramme unicast,
+et le jette à 0. Or **une socket multicast émet par défaut avec un TTL de 1** : sans réglage, le
+trafic ne quitte pas le réseau local. Une application qui veut traverser n routeurs doit fixer
+un TTL supérieur à n (option `IP_MULTICAST_TTL`, `-T` d'`iperf`).
+
+Les groupes de `224.0.0.0/24` (section @@ref:addressing@@) ne sont **jamais** routés, quel que
+soit leur TTL : ce sont ceux des protocoles de contrôle d'un lien (OSPF, RIP, PIM, IGMPv3...),
+émis d'ailleurs avec un TTL de 1.
+""": """
+Es gibt drei Arten, ein IP-Datagramm zuzustellen:
+
+- **Unicast**: ein Sender, ein Empfänger;
+- **Broadcast** (Rundsendung): alle Hosts des lokalen Netzes, und nur dieses (die Router leiten ihn
+  nicht weiter);
+- **Multicast** (Gruppenkommunikation): ein Sender, eine **Gruppe** von Empfängern, die sich in
+  beliebigen Netzen befinden können.
+
+Eine Gruppe wird durch eine **Gruppenadresse** bezeichnet (Abschnitt @@ref:addressing@@). Das
+Host-Gruppen-Modell (RFC 1112) ist sehr einfach:
+
+- ein Host, der den Verkehr einer Gruppe empfangen will, **tritt ihr bei**: Sein Kernel meldet das
+  den Routern seines Netzes per IGMP (Abschnitt @@ref:igmp@@);
+- jeder kann an eine Gruppe **senden**, ohne Mitglied zu sein: Es genügt, ein UDP-Datagramm an die
+  Adresse der Gruppe zu schicken;
+- die Router bauen untereinander einen **Verteilbaum** auf (Abschnitt @@ref:routing@@): Ein
+  Datagramm wird nur dort vervielfältigt, wo sich die Wege zu den Mitgliedern trennen. Ein Link
+  transportiert es nur einmal, ganz gleich, wie viele Empfänger hinter ihm liegen.
+
+Multicast läuft über **UDP**: Es gibt weder Verbindung noch Empfangsbestätigung noch
+Überlastkontrolle (eine TCP-Verbindung hat nur einen einzigen Empfänger). Es dient dem Fernsehen
+über IP, der Verteilung von Finanzdaten, der Diensterkennung (mDNS, SSDP), den Routingprotokollen
+(OSPF, RIP, PIM, VRRP), der Verteilung von Software oder System-Images und dem Transport von
+VXLAN.
+
+Zwei Dienstmodelle bestehen nebeneinander:
+
+- **ASM** (*Any-Source Multicast*): Der Empfänger tritt einer Gruppe **G** bei und empfängt den
+  Verkehr aller ihrer Quellen. Der entsprechende Zustand in den Routern wird **(\\*,G)** geschrieben;
+- **SSM** (*Source-Specific Multicast*, Abschnitt @@ref:ssm@@): Der Empfänger abonniert einen
+  **Kanal (S,G)**, das heißt die Gruppe G, gesendet von der Quelle S allein.
+
+### @@sec:ttl@@ Die TTL von Multicast-Datagrammen
+
+Jeder Router dekrementiert die TTL eines Multicast-Datagramms wie die eines Unicast-Datagramms
+und verwirft es bei 0. Nun **sendet ein Multicast-Socket standardmäßig mit einer TTL von 1**: Ohne
+Einstellung verlässt der Verkehr das lokale Netz nicht. Eine Anwendung, die n Router durchqueren
+will, muss eine TTL größer als n setzen (Option `IP_MULTICAST_TTL`, `-T` von `iperf`).
+
+Die Gruppen von `224.0.0.0/24` (Abschnitt @@ref:addressing@@) werden **nie** geroutet, unabhängig
+von ihrer TTL: Es sind die der Steuerprotokolle eines Links (OSPF, RIP, PIM, IGMPv3...), die
+ohnehin mit einer TTL von 1 gesendet werden.
+""",
+    "L'adressage multicast": "Multicast-Adressierung",
+    """
+Les adresses IPv4 multicast forment le bloc **224.0.0.0/4** (de 224.0.0.0 à 239.255.255.255, l'ancienne
+« classe D » ; registre de l'IANA, RFC 5771) :
+
+| bloc | usage |
+|------|-------|
+| `224.0.0.0/24` | **lien local** (*link-local*) : protocoles de contrôle d'un réseau, jamais routés |
+| `224.0.1.0/24` | contrôle inter-réseaux (*internetwork control*) : routés, par exemple NTP `224.0.1.1` |
+| `224.2.0.0/16` et suivants | groupes **globaux** attribués par l'IANA ou ad hoc |
+| `232.0.0.0/8` | **SSM** (section @@ref:ssm@@) |
+| `233.0.0.0/8` | **GLOP** (RFC 3180) : `233.X.Y.0/24` revient au réseau dont le numéro d'AS (16 bits) s'écrit X×256+Y |
+| `239.0.0.0/8` | **portée administrative** (RFC 2365), l'équivalent des adresses privées : un groupe n'y a de sens que dans un domaine |
+| `239.255.0.0/16` | dont la **portée locale** (*local scope*) : un site |
+| `239.192.0.0/14` | dont la **portée organisation** (*organization-local scope*) |
+
+Quelques groupes bien connus :
+
+| groupe | membres |
+|--------|---------|
+| `224.0.0.1` | tous les hôtes du lien (*all-systems*) : requêtes générales d'IGMP |
+| `224.0.0.2` | tous les routeurs du lien : messages *Leave* d'IGMPv2 |
+| `224.0.0.5` / `224.0.0.6` | routeurs OSPF / routeurs désignés OSPF |
+| `224.0.0.9` | routeurs RIPv2 |
+| `224.0.0.13` | routeurs PIM (*all-PIM-routers*) |
+| `224.0.0.18` | routeurs VRRP |
+| `224.0.0.22` | routeurs IGMPv3 : destination des rapports d'IGMPv3 |
+| `224.0.0.251` | mDNS (Avahi, Bonjour) |
+
+### @@sec:mac@@ De l'adresse de groupe à l'adresse MAC
+
+Sur Ethernet, une trame multicast IPv4 est envoyée à une adresse MAC de groupe : le préfixe
+**`01:00:5e`** suivi des **23 bits de poids faible** de l'adresse IP (RFC 1112). Par exemple :
+
+```
+groupe IP     239.  1. 2. 3   = 11101111.00000001.00000010.00000011
+23 bits bas                            .0000001.00000010.00000011  = 01:02:03
+adresse MAC   01:00:5e:01:02:03
+```
+
+Une adresse de groupe a 28 bits significatifs (les 4 premiers valent toujours `1110`) : les
+**5 bits** qui séparent les 28 des 23 sont perdus. **32 groupes** partagent donc chaque adresse
+MAC : `224.1.2.3`, `225.1.2.3`, `239.129.2.3` (le bit de poids fort du deuxième octet est
+aussi perdu) et 29 autres donnent toutes `01:00:5e:01:02:03`. La carte réseau, qui filtre les
+trames sur leur adresse MAC, laisse passer celles des groupes « cousins » : c'est le noyau qui
+fait le tri. Un commutateur qui fait de l'IGMP snooping (section @@ref:snooping@@) sur les adresses
+MAC confond aussi ces groupes.
+
+### @@sec:ipv6addr@@ Les adresses IPv6 multicast
+
+En IPv6, la diffusion n'existe plus : tout ce qu'elle faisait passe par le multicast. Les
+adresses multicast forment le bloc **`ff00::/8`**. Le deuxième octet porte deux champs de 4 bits :
+
+- les **drapeaux** : `0` pour une adresse permanente attribuée par l'IANA, `1` pour une adresse
+  temporaire, `3` pour une adresse dérivée d'un préfixe unicast : `ff3x::/32` est le bloc **SSM** ;
+- la **portée** (*scope*), que les routeurs respectent d'eux-mêmes :
+
+| portée | valeur | exemple |
+|--------|--------|---------|
+| interface | 1 | `ff01::1` |
+| lien | 2 | `ff02::1` (tous les nœuds), `ff02::2` (tous les routeurs), `ff02::d` (PIM), `ff02::16` (MLDv2) |
+| administration locale | 4 | |
+| site | 5 | `ff05::2` |
+| organisation | 8 | |
+| globale | e | `ff0e::…`, `ff3e::…` |
+
+Chaque adresse unicast d'une interface fait aussi rejoindre le groupe **solicited-node**
+`ff02::1:ffXX:XXXX`, formé des **24 derniers bits** de l'adresse : c'est à lui que la découverte
+des voisins (NDP) envoie ses sollicitations. L'adresse MAC d'un groupe IPv6 est **`33:33`**
+suivi des **32 derniers bits** du groupe (RFC 2464). Par exemple, pour `2001:db8::1:2abc:d123` :
+
+```
+solicited-node  ff02::1:ffbc:d123
+adresse MAC     33:33:ff:bc:d1:23
+```
+""": """
+Die IPv4-Multicast-Adressen bilden den Block **224.0.0.0/4** (von 224.0.0.0 bis 239.255.255.255, die
+frühere „Klasse D“; Register der IANA, RFC 5771):
+
+| Block | Verwendung |
+|------|-------|
+| `224.0.0.0/24` | **link-lokal** (*link-local*): Steuerprotokolle eines Netzes, nie geroutet |
+| `224.0.1.0/24` | netzübergreifende Steuerung (*internetwork control*): geroutet, zum Beispiel NTP `224.0.1.1` |
+| `224.2.0.0/16` und folgende | **globale** Gruppen, von der IANA oder ad hoc vergeben |
+| `232.0.0.0/8` | **SSM** (Abschnitt @@ref:ssm@@) |
+| `233.0.0.0/8` | **GLOP** (RFC 3180): `233.X.Y.0/24` gehört dem Netz, dessen AS-Nummer (16 Bit) X×256+Y lautet |
+| `239.0.0.0/8` | **administrativer Gültigkeitsbereich** (RFC 2365), das Gegenstück zu den privaten Adressen: eine Gruppe hat dort nur innerhalb einer Domäne einen Sinn |
+| `239.255.0.0/16` | darunter der **lokale Gültigkeitsbereich** (*local scope*): ein Standort |
+| `239.192.0.0/14` | darunter der **organisationsweite Gültigkeitsbereich** (*organization-local scope*) |
+
+Einige bekannte Gruppen:
+
+| Gruppe | Mitglieder |
+|--------|---------|
+| `224.0.0.1` | alle Hosts des Links (*all-systems*): allgemeine Anfragen von IGMP |
+| `224.0.0.2` | alle Router des Links: *Leave*-Nachrichten von IGMPv2 |
+| `224.0.0.5` / `224.0.0.6` | OSPF-Router / designierte OSPF-Router |
+| `224.0.0.9` | RIPv2-Router |
+| `224.0.0.13` | PIM-Router (*all-PIM-routers*) |
+| `224.0.0.18` | VRRP-Router |
+| `224.0.0.22` | IGMPv3-Router: Ziel der Reports von IGMPv3 |
+| `224.0.0.251` | mDNS (Avahi, Bonjour) |
+
+### @@sec:mac@@ Von der Gruppenadresse zur MAC-Adresse
+
+Bei Ethernet wird ein IPv4-Multicast-Frame an eine Gruppen-MAC-Adresse gesendet: das Präfix
+**`01:00:5e`**, gefolgt von den **23 niederwertigen Bits** der IP-Adresse (RFC 1112). Zum Beispiel:
+
+```
+IP-Gruppe     239.  1. 2. 3   = 11101111.00000001.00000010.00000011
+untere 23 Bit                          .0000001.00000010.00000011  = 01:02:03
+MAC-Adresse   01:00:5e:01:02:03
+```
+
+Eine Gruppenadresse hat 28 signifikante Bits (die ersten 4 sind immer `1110`): Die **5 Bits**, die
+die 28 von den 23 trennen, gehen verloren. **32 Gruppen** teilen sich daher jede MAC-Adresse:
+`224.1.2.3`, `225.1.2.3`, `239.129.2.3` (das höchstwertige Bit des zweiten Bytes geht ebenfalls
+verloren) und 29 weitere ergeben alle `01:00:5e:01:02:03`. Die Netzwerkkarte, die die Frames nach
+ihrer MAC-Adresse filtert, lässt die der „verwandten“ Gruppen durch: Der Kernel sortiert aus. Ein
+Switch, der IGMP Snooping (Abschnitt @@ref:snooping@@) anhand der MAC-Adressen betreibt, verwechselt
+diese Gruppen ebenfalls.
+
+### @@sec:ipv6addr@@ IPv6-Multicast-Adressen
+
+In IPv6 gibt es keinen Broadcast mehr: Alles, was er erledigte, läuft über Multicast. Die
+Multicast-Adressen bilden den Block **`ff00::/8`**. Das zweite Byte trägt zwei 4-Bit-Felder:
+
+- die **Flags**: `0` für eine permanente, von der IANA vergebene Adresse, `1` für eine temporäre
+  Adresse, `3` für eine von einem Unicast-Präfix abgeleitete Adresse: `ff3x::/32` ist der
+  **SSM**-Block;
+- der **Gültigkeitsbereich** (*scope*), den die Router von sich aus einhalten:
+
+| Gültigkeitsbereich | Wert | Beispiel |
+|--------|--------|---------|
+| Interface | 1 | `ff01::1` |
+| Link | 2 | `ff02::1` (alle Knoten), `ff02::2` (alle Router), `ff02::d` (PIM), `ff02::16` (MLDv2) |
+| lokale Administration | 4 | |
+| Standort | 5 | `ff05::2` |
+| Organisation | 8 | |
+| global | e | `ff0e::…`, `ff3e::…` |
+
+Jede Unicast-Adresse eines Interfaces lässt es außerdem der **Solicited-Node**-Gruppe
+`ff02::1:ffXX:XXXX` beitreten, die aus den **letzten 24 Bits** der Adresse gebildet wird: An sie
+schickt die Nachbarerkennung (NDP) ihre Solicitations. Die MAC-Adresse einer IPv6-Gruppe ist
+**`33:33`**, gefolgt von den **letzten 32 Bits** der Gruppe (RFC 2464). Zum Beispiel für
+`2001:db8::1:2abc:d123`:
+
+```
+solicited-node  ff02::1:ffbc:d123
+MAC-Adresse     33:33:ff:bc:d1:23
+```
+""",
+    "Côté hôte : émettre et recevoir": "Auf dem Host: Senden und Empfangen",
+    """
+Pour **recevoir**, une application ouvre une socket UDP liée au port du flux et demande au noyau
+de rejoindre le groupe sur une interface (`IP_ADD_MEMBERSHIP` ou `MCAST_JOIN_GROUP` ; pour un
+canal SSM, `IP_ADD_SOURCE_MEMBERSHIP` ou `MCAST_JOIN_SOURCE_GROUP`). Le noyau émet aussitôt le
+rapport IGMP correspondant (section @@ref:igmp@@) et le répète quand un routeur l'interroge.
+Quand la dernière application quitte le groupe, il émet le départ (*leave*).
+
+Pour **émettre**, il suffit d'envoyer un datagramme à l'adresse du groupe. Trois réglages
+comptent :
+
+- le **TTL**, de **1 par défaut** (`IP_MULTICAST_TTL`, section @@ref:ttl@@) ;
+- l'**interface de sortie** : à défaut de `IP_MULTICAST_IF`, le noyau la choisit dans la table
+  de routage, comme pour l'unicast. Un hôte sans route par défaut et sans route vers
+  `224.0.0.0/4` ne peut pas émettre (*Network is unreachable*) : `ip route add 224.0.0.0/4 dev
+  eth0` lui en donne une ;
+- le **bouclage** (`IP_MULTICAST_LOOP`) : l'émetteur reçoit-il lui-même ce qu'il émet ?
+
+Pour observer l'état d'un hôte :
+
+- `ip maddr show dev eth0` : les groupes rejoints par l'interface et leur adresse MAC ;
+- `cat /proc/net/igmp` : les mêmes, avec la version d'IGMP utilisée sur chaque interface
+  (adresses en hexadécimal, octets dans l'ordre inverse : `010000E0` est `224.0.0.1`) ;
+- `ss -ulpn` : les sockets UDP et leur port.
+
+Le noyau choisit seul la version d'IGMP : la plus récente (v3), sauf s'il entend un routeur
+plus ancien sur le lien. On peut la forcer : `sysctl -w net.ipv4.conf.eth0.force_igmp_version=2`
+(0 : automatique) ; pour MLD, `net.ipv6.conf.eth0.force_mld_version`.
+""": """
+Zum **Empfangen** öffnet eine Anwendung einen an den Port des Datenstroms gebundenen UDP-Socket und
+bittet den Kernel, der Gruppe auf einem Interface beizutreten (`IP_ADD_MEMBERSHIP` oder
+`MCAST_JOIN_GROUP`; für einen SSM-Kanal `IP_ADD_SOURCE_MEMBERSHIP` oder `MCAST_JOIN_SOURCE_GROUP`).
+Der Kernel sendet sofort den entsprechenden IGMP-Report (Abschnitt @@ref:igmp@@) und wiederholt
+ihn, wenn ein Router ihn abfragt. Wenn die letzte Anwendung die Gruppe verlässt, sendet er den
+Austritt (*leave*).
+
+Zum **Senden** genügt es, ein Datagramm an die Adresse der Gruppe zu schicken. Drei Einstellungen
+zählen:
+
+- die **TTL**, **standardmäßig 1** (`IP_MULTICAST_TTL`, Abschnitt @@ref:ttl@@);
+- das **ausgehende Interface**: Ohne `IP_MULTICAST_IF` wählt der Kernel es aus der
+  Routingtabelle, wie bei Unicast. Ein Host ohne Default-Route und ohne Route nach
+  `224.0.0.0/4` kann nicht senden (*Network is unreachable*): `ip route add 224.0.0.0/4 dev
+  eth0` gibt ihm eine;
+- das **Loopback** (`IP_MULTICAST_LOOP`): Empfängt der Sender selbst, was er sendet?
+
+Um den Zustand eines Hosts zu beobachten:
+
+- `ip maddr show dev eth0`: die Gruppen, denen das Interface beigetreten ist, und ihre
+  MAC-Adresse;
+- `cat /proc/net/igmp`: dieselben, mit der auf jedem Interface verwendeten IGMP-Version
+  (Adressen hexadezimal, Bytes in umgekehrter Reihenfolge: `010000E0` ist `224.0.0.1`);
+- `ss -ulpn`: die UDP-Sockets und ihr Port.
+
+Der Kernel wählt die IGMP-Version selbst: die neueste (v3), es sei denn, er hört einen älteren
+Router auf dem Link. Man kann sie erzwingen: `sysctl -w net.ipv4.conf.eth0.force_igmp_version=2`
+(0: automatisch); für MLD `net.ipv6.conf.eth0.force_mld_version`.
+""",
+    "IGMP : l'adhésion aux groupes": "IGMP: Gruppenmitgliedschaft",
+    """
+**IGMP** (*Internet Group Management Protocol*) est le dialogue entre les hôtes d'un réseau
+local et ses routeurs multicast. Un routeur n'apprend pas *quels* hôtes sont membres d'un
+groupe mais seulement *s'il reste au moins un membre* sur chacune de ses interfaces : il ne lui
+en faut pas plus pour décider s'il doit y transmettre le trafic du groupe.
+
+### @@sec:igmpmsg@@ Messages et versions
+
+IGMP est transporté directement dans IP (protocole **2**), avec un **TTL de 1** et l'option IP
+**Router Alert** (RFC 2113), qui demande à chaque routeur d'examiner le paquet même s'il ne lui
+est pas adressé.
+
+| version | nouveautés | rapport (*report*) envoyé à | départ |
+|---------|-----------|-----------------------------|--------|
+| v1 (RFC 1112) | requête (*query*) et rapport | l'adresse du groupe | silencieux (expiration) |
+| v2 (RFC 2236) | message **Leave**, requête spécifique à un groupe, délai de réponse, élection du querier | l'adresse du groupe | *Leave* vers **224.0.0.2** |
+| v3 (RFC 3376) | **filtrage des sources** : enregistrements INCLUDE / EXCLUDE, ALLOW / BLOCK | **224.0.0.22** | un rapport de changement d'état |
+
+- La **requête générale** (*general query*) est envoyée à `224.0.0.1` : « quels groupes
+  avez-vous ? ». Chaque hôte répond après un délai aléatoire, borné par le *max response time*.
+  En v1 et v2, un hôte qui entend un autre membre répondre pour le même groupe se tait.
+- La **requête spécifique** (*group-specific query*, envoyée au groupe lui-même) suit un
+  *Leave* : « reste-t-il un membre de ce groupe ? ».
+- En **v3**, un rapport contient plusieurs **enregistrements de groupe** : `MODE_IS_EXCLUDE`
+  { } signifie « toutes les sources », c'est l'adhésion ASM ; `MODE_IS_INCLUDE` {S1} signifie
+  « seulement la source S1 », c'est l'abonnement SSM. Un départ est un rapport de changement
+  d'état vers `INCLUDE` { }.
+
+### @@sec:querier@@ Le querier
+
+Sur un lien où plusieurs routeurs font IGMP, un seul envoie les requêtes : le **querier**. En v2
+et v3, c'est celui qui a la **plus petite adresse IP** sur le lien. Un routeur qui entend une
+requête venant d'une adresse plus petite que la sienne cesse d'interroger. Si plus aucune
+requête n'est entendue pendant l'*other querier present interval*, il reprend le rôle.
+
+Les autres routeurs continuent d'écouter les rapports : tous connaissent les groupes du lien.
+Ne confondez pas le querier avec le **routeur désigné** de PIM (section @@ref:hello@@), élu, lui,
+sur la plus grande adresse.
+
+### @@sec:igmptimers@@ Les temporisateurs
+
+| paramètre | défaut | rôle |
+|-----------|--------|------|
+| *query interval* | 125 s | période des requêtes générales |
+| *query response interval* | 10 s | délai maximal de réponse annoncé dans la requête |
+| *robustness variable* | 2 | nombre de répétitions d'un message (perte de paquets) |
+| *group membership interval* | 2 × 125 + 10 = 260 s | au-delà, un groupe sans rapport est oublié |
+| *other querier present interval* | 2 × 125 + 10 / 2 = 255 s | au-delà, un autre routeur devient querier |
+| *last member query interval* | 1 s | délai entre les requêtes spécifiques qui suivent un départ |
+| *last member query count* | 2 | nombre de ces requêtes |
+| *startup query interval* | 125 / 4 s | requêtes rapprochées au démarrage |
+
+Un départ explicite est vite traité : environ 2 × 1 s après le *Leave*, le routeur arrête le
+trafic s'il n'a pas eu de réponse. Un hôte qui disparaît sans rien dire n'est oublié qu'au
+bout de 260 s.
+
+### @@sec:compat@@ Compatibilité entre versions
+
+Un hôte s'aligne sur le querier : s'il entend une requête v2, il répond en v2. Un routeur v3
+qui reçoit un **rapport v2** pour un groupe passe **ce groupe** en mode de compatibilité v2
+pendant l'*older host present interval* (260 s par défaut) : `show ip igmp groups` affiche alors
+la version 2. Les enregistrements de source sont ignorés pour ce groupe, car un hôte v2 ne sait
+pas filtrer les sources.
+""": """
+**IGMP** (*Internet Group Management Protocol*) ist der Dialog zwischen den Hosts eines lokalen
+Netzes und seinen Multicast-Routern. Ein Router erfährt nicht, *welche* Hosts Mitglieder einer
+Gruppe sind, sondern nur, *ob noch mindestens ein Mitglied* an jedem seiner Interfaces übrig ist:
+mehr braucht er nicht, um zu entscheiden, ob er den Verkehr der Gruppe dorthin weiterleiten muss.
+
+### @@sec:igmpmsg@@ Nachrichten und Versionen
+
+IGMP wird direkt in IP transportiert (Protokoll **2**), mit einer **TTL von 1** und der IP-Option
+**Router Alert** (RFC 2113), die jeden Router auffordert, das Paket zu untersuchen, auch wenn es
+nicht an ihn adressiert ist.
+
+| Version | Neuerungen | Report (*report*) gesendet an | Austritt |
+|---------|-----------|-----------------------------|--------|
+| v1 (RFC 1112) | Anfrage (*query*) und Report | die Adresse der Gruppe | stillschweigend (Ablauf) |
+| v2 (RFC 2236) | **Leave**-Nachricht, gruppenspezifische Anfrage, Antwortverzögerung, Wahl des Queriers | die Adresse der Gruppe | *Leave* an **224.0.0.2** |
+| v3 (RFC 3376) | **Quellenfilterung**: Einträge INCLUDE / EXCLUDE, ALLOW / BLOCK | **224.0.0.22** | ein Zustandsänderungs-Report |
+
+- Die **allgemeine Anfrage** (*general query*) wird an `224.0.0.1` gesendet: „Welche Gruppen habt
+  ihr?“. Jeder Host antwortet nach einer zufälligen Verzögerung, begrenzt durch die *max response
+  time*. In v1 und v2 schweigt ein Host, der ein anderes Mitglied für dieselbe Gruppe antworten hört.
+- Die **spezifische Anfrage** (*group-specific query*, an die Gruppe selbst gesendet) folgt auf ein
+  *Leave*: „Gibt es noch ein Mitglied dieser Gruppe?“.
+- In **v3** enthält ein Report mehrere **Gruppeneinträge**: `MODE_IS_EXCLUDE`
+  { } bedeutet „alle Quellen“, das ist der ASM-Beitritt; `MODE_IS_INCLUDE` {S1} bedeutet
+  „nur die Quelle S1“, das ist das SSM-Abonnement. Ein Austritt ist ein Zustandsänderungs-Report
+  nach `INCLUDE` { }.
+
+### @@sec:querier@@ Der Querier
+
+Auf einem Link, auf dem mehrere Router IGMP betreiben, sendet nur einer die Anfragen: der
+**Querier**. In v2 und v3 ist es derjenige mit der **kleinsten IP-Adresse** auf dem Link. Ein
+Router, der eine Anfrage von einer kleineren Adresse als seiner eigenen hört, hört auf abzufragen.
+Wird während des *other querier present interval* keine Anfrage mehr gehört, übernimmt er die
+Rolle wieder.
+
+Die anderen Router hören weiterhin die Reports mit: Alle kennen die Gruppen des Links.
+Verwechseln Sie den Querier nicht mit dem **Designated Router** von PIM (Abschnitt @@ref:hello@@),
+der seinerseits nach der größten Adresse gewählt wird.
+
+### @@sec:igmptimers@@ Die Timer
+
+| Parameter | Standard | Rolle |
+|-----------|--------|------|
+| *query interval* | 125 s | Periode der allgemeinen Anfragen |
+| *query response interval* | 10 s | maximale Antwortverzögerung, in der Anfrage angekündigt |
+| *robustness variable* | 2 | Anzahl der Wiederholungen einer Nachricht (Paketverlust) |
+| *group membership interval* | 2 × 125 + 10 = 260 s | danach wird eine Gruppe ohne Report vergessen |
+| *other querier present interval* | 2 × 125 + 10 / 2 = 255 s | danach wird ein anderer Router Querier |
+| *last member query interval* | 1 s | Abstand zwischen den spezifischen Anfragen nach einem Austritt |
+| *last member query count* | 2 | Anzahl dieser Anfragen |
+| *startup query interval* | 125 / 4 s | dichte Folge von Anfragen beim Start |
+
+Ein expliziter Austritt wird schnell behandelt: Etwa 2 × 1 s nach dem *Leave* stoppt der Router den
+Verkehr, wenn er keine Antwort erhalten hat. Ein Host, der wortlos verschwindet, wird erst nach
+260 s vergessen.
+
+### @@sec:compat@@ Kompatibilität zwischen Versionen
+
+Ein Host richtet sich nach dem Querier: Hört er eine v2-Anfrage, antwortet er in v2. Ein v3-Router,
+der einen **v2-Report** für eine Gruppe empfängt, versetzt **diese Gruppe** für das *older host
+present interval* (standardmäßig 260 s) in den v2-Kompatibilitätsmodus: `show ip igmp groups` zeigt
+dann Version 2 an. Die Quelleneinträge werden für diese Gruppe ignoriert, da ein v2-Host keine
+Quellen filtern kann.
+""",
+    "L'IGMP snooping des commutateurs": "IGMP Snooping in Switches",
+    """
+Un commutateur n'apprend une adresse MAC que comme **adresse source** d'une trame. Une adresse
+de groupe n'est jamais une adresse source : les trames multicast sont donc **inondées sur tous
+les ports**, comme la diffusion. Sur un réseau où passent quelques flux vidéo, tous les postes
+reçoivent tout.
+
+L'**IGMP snooping** (RFC 4541) consiste à lire au passage les messages IGMP :
+
+- un **rapport** reçu sur un port inscrit ce port comme membre du groupe dans la **table des
+  groupes** (*mdb*, *multicast database*) ; un *Leave*, ou l'absence de réponse aux requêtes,
+  l'en retire ;
+- une **requête** reçue sur un port le marque comme **port routeur** (*mrouter port*) : c'est
+  par là qu'est le routeur multicast, qui doit recevoir tous les groupes ;
+- une trame d'un groupe connu n'est plus transmise qu'aux ports membres et aux ports routeurs.
+  Les groupes de `224.0.0.0/24` restent inondés.
+
+Le snooping a besoin de **requêtes** pour tenir sa table à jour : sans elles, les hôtes ne
+répètent pas leurs rapports. Sur un réseau sans routeur multicast, le commutateur doit envoyer
+lui-même les requêtes : c'est sa fonction de **querier**. Le pont de Linux est prudent : **tant
+qu'il n'a détecté aucun querier** (le sien ou un autre), il **inonde tout le multicast** sur
+tous ses ports, même avec le snooping actif, pour ne priver personne d'un flux.
+
+Le **départ rapide** (*fast leave*) retire un port d'un groupe dès le premier *Leave*, sans
+requête spécifique. Ce n'est correct que si le port ne dessert qu'**un seul hôte**.
+
+Avec le pont de Linux (`ip-link(8)`, `bridge(8)`) :
+
+```
+ip link set br0 type bridge mcast_snooping 1      # le snooping (actif par défaut à la création)
+ip link set br0 type bridge mcast_querier 1       # le pont émet les requêtes
+ip link set br0 type bridge mcast_igmp_version 3  # version de ses requêtes (2 par défaut)
+ip link set br0 type bridge mcast_query_use_ifaddr 1   # requêtes émises depuis l'adresse de br0
+                                                       # (sinon depuis 0.0.0.0)
+bridge link set dev eth1 fastleave on             # départ rapide sur un port
+ip -d link show br0                               # mcast_snooping, mcast_querier, temporisateurs
+bridge -d link show                               # fastleave, mcast_router par port
+bridge mdb show                                   # la table des groupes : port, groupe
+```
+
+Les temporisateurs du pont s'expriment en **centièmes de seconde** : `mcast_query_interval 12500`
+vaut 125 s.
+""": """
+Ein Switch lernt eine MAC-Adresse nur als **Quelladresse** eines Frames. Eine Gruppenadresse ist nie
+eine Quelladresse: Multicast-Frames werden daher **auf allen Ports geflutet**, wie Broadcast. In
+einem Netz, über das einige Videoströme laufen, empfangen alle Rechner alles.
+
+**IGMP Snooping** (RFC 4541) besteht darin, die IGMP-Nachrichten im Vorbeigehen mitzulesen:
+
+- ein auf einem Port empfangener **Report** trägt diesen Port als Mitglied der Gruppe in die
+  **Gruppentabelle** (*mdb*, *multicast database*) ein; ein *Leave* oder das Ausbleiben einer
+  Antwort auf die Anfragen entfernt ihn wieder;
+- eine auf einem Port empfangene **Anfrage** markiert ihn als **Router-Port** (*mrouter port*):
+  dort befindet sich der Multicast-Router, der alle Gruppen empfangen muss;
+- ein Frame einer bekannten Gruppe wird nur noch an die Mitglieds-Ports und die Router-Ports
+  weitergeleitet. Die Gruppen von `224.0.0.0/24` werden weiterhin geflutet.
+
+Snooping braucht **Anfragen**, um seine Tabelle aktuell zu halten: Ohne sie wiederholen die Hosts
+ihre Reports nicht. In einem Netz ohne Multicast-Router muss der Switch die Anfragen selbst senden:
+Das ist seine **Querier**-Funktion. Die Linux-Bridge ist vorsichtig: **Solange sie keinen Querier
+erkannt hat** (den eigenen oder einen anderen), **flutet sie den gesamten Multicast** auf allen
+ihren Ports, selbst bei aktivem Snooping, um niemandem einen Strom vorzuenthalten.
+
+Das **schnelle Verlassen** (*fast leave*) entfernt einen Port schon beim ersten *Leave* aus einer
+Gruppe, ohne spezifische Anfrage. Das ist nur korrekt, wenn der Port nur **einen einzigen Host**
+bedient.
+
+Mit der Linux-Bridge (`ip-link(8)`, `bridge(8)`):
+
+```
+ip link set br0 type bridge mcast_snooping 1      # Snooping (bei der Erstellung standardmäßig aktiv)
+ip link set br0 type bridge mcast_querier 1       # die Bridge sendet die Anfragen
+ip link set br0 type bridge mcast_igmp_version 3  # Version ihrer Anfragen (standardmäßig 2)
+ip link set br0 type bridge mcast_query_use_ifaddr 1   # Anfragen von der Adresse von br0 gesendet
+                                                       # (sonst von 0.0.0.0)
+bridge link set dev eth1 fastleave on             # schnelles Verlassen auf einem Port
+ip -d link show br0                               # mcast_snooping, mcast_querier, Timer
+bridge -d link show                               # fastleave, mcast_router pro Port
+bridge mdb show                                   # die Gruppentabelle: Port, Gruppe
+```
+
+Die Timer der Bridge werden in **Hundertstelsekunden** angegeben: `mcast_query_interval 12500`
+entspricht 125 s.
+""",
+    "Le routage multicast": "Multicast-Routing",
+    """
+Le but du routage multicast est d'amener le trafic d'un groupe sur tous les réseaux où il y a
+des membres, sur eux seuls, et sans boucle.
+
+### @@sec:rpf@@ Le contrôle RPF
+
+Un routeur unicast regarde l'adresse de **destination** d'un paquet. Un routeur multicast
+regarde d'abord sa **source** : il n'accepte un paquet que s'il arrive par l'interface qu'il
+utiliserait lui-même pour **joindre la source**, d'après sa table de routage unicast. C'est le
+contrôle **RPF** (*Reverse Path Forwarding*). L'interface en question est l'**interface RPF**
+(l'**iif**), le routeur suivant vers la source est le **voisin RPF**. Un paquet qui arrive par
+une autre interface est jeté : c'est ce qui empêche les boucles et les doublons.
+
+Conséquence : **le multicast dépend du routage unicast**. Une route absente ou asymétrique vers
+la source, ou une route qui passe par un lien sans routage multicast, suffit à bloquer un flux
+(section @@ref:diagnostic@@). Sur l'arbre partagé (section @@ref:join@@), le contrôle porte sur
+l'adresse du point de rendez-vous au lieu de la source.
+
+### @@sec:trees@@ Les arbres de distribution
+
+- l'**arbre de source**, ou **arbre des plus courts chemins** (*SPT*), noté **(S,G)** : la
+  réunion des plus courts chemins de la source S vers chaque membre de G ; un arbre par source ;
+- l'**arbre partagé** (*RPT*), noté **(\\*,G)** : un seul arbre par groupe, enraciné en un
+  routeur choisi, le **point de rendez-vous** (*RP*), vers lequel toutes les sources envoient.
+
+Dans un routeur, une entrée (S,G) ou (\\*,G) a une **interface d'entrée** (iif) et une **liste
+d'interfaces de sortie** (*OIL*, *outgoing interface list*).
+
+### @@sec:modes@@ Mode dense et mode clairsemé
+
+- **Mode dense** (DVMRP, PIM-DM) : le trafic est d'abord **inondé** partout, puis les branches
+  sans membres sont **élaguées** (*prune*), et l'inondation recommence toutes les 3 minutes.
+  Adapté à un réseau où presque tous les liens ont des membres.
+- **Mode clairsemé** (PIM-SM, section @@ref:pimsm@@) : rien ne circule sans une **demande
+  explicite** (*join*) remontée des membres. C'est le mode utilisé partout aujourd'hui.
+
+### @@sec:mfc@@ Le plan de transfert du noyau
+
+Le noyau Linux transmet le multicast grâce à son **MFC** (*multicast forwarding cache*) : des
+entrées (S,G) ou (\\*,G) avec une interface d'entrée et des interfaces de sortie. Il ne les
+calcule pas : **un seul démon** à la fois ouvre la socket de routage multicast et les y
+installe. Ce peut être `pimd` de FRR (PIM), ou `smcrouted` pour du routage multicast
+**statique** (`smcroutectl add eth0 SOURCE GROUPE eth1`).
+
+```
+ip mroute show                 # les entrées du MFC : (S,G) Iif ... Oifs ...
+ip -s mroute show              # avec les compteurs de paquets
+cat /proc/net/ip_mr_vif        # les interfaces virtuelles multicast
+```
+""": """
+Das Ziel des Multicast-Routings ist es, den Verkehr einer Gruppe in alle Netze zu bringen, in denen
+es Mitglieder gibt, nur in diese, und ohne Schleife.
+
+### @@sec:rpf@@ Die RPF-Prüfung
+
+Ein Unicast-Router betrachtet die **Zieladresse** eines Pakets. Ein Multicast-Router betrachtet
+zuerst dessen **Quelle**: Er akzeptiert ein Paket nur, wenn es über das Interface ankommt, das er
+selbst benutzen würde, um laut seiner Unicast-Routingtabelle **die Quelle zu erreichen**. Das ist
+die **RPF**-Prüfung (*Reverse Path Forwarding*). Dieses Interface ist das **RPF-Interface**
+(das **iif**), der nächste Router in Richtung Quelle ist der **RPF-Nachbar**. Ein Paket, das über
+ein anderes Interface ankommt, wird verworfen: Das verhindert Schleifen und Duplikate.
+
+Folge: **Multicast hängt vom Unicast-Routing ab**. Eine fehlende oder asymmetrische Route zur
+Quelle oder eine Route über einen Link ohne Multicast-Routing genügt, um einen Strom zu blockieren
+(Abschnitt @@ref:diagnostic@@). Auf dem Shared Tree (Abschnitt @@ref:join@@) bezieht sich die
+Prüfung auf die Adresse des Rendezvous Points statt auf die Quelle.
+
+### @@sec:trees@@ Die Verteilbäume
+
+- der **Quellbaum** oder **Shortest-Path Tree** (*SPT*), geschrieben **(S,G)**: die Vereinigung
+  der kürzesten Wege von der Quelle S zu jedem Mitglied von G; ein Baum pro Quelle;
+- der **Shared Tree** (*RPT*), geschrieben **(\\*,G)**: ein einziger Baum pro Gruppe, mit der
+  Wurzel in einem gewählten Router, dem **Rendezvous Point** (*RP*), an den alle Quellen senden.
+
+In einem Router hat ein (S,G)- oder (\\*,G)-Eintrag ein **eingehendes Interface** (iif) und eine
+**Liste ausgehender Interfaces** (*OIL*, *outgoing interface list*).
+
+### @@sec:modes@@ Dense Mode und Sparse Mode
+
+- **Dense Mode** (DVMRP, PIM-DM): Der Verkehr wird zuerst überall **geflutet**, dann werden die
+  Zweige ohne Mitglieder **abgeschnitten** (*prune*), und das Fluten beginnt alle 3 Minuten von
+  neuem. Geeignet für ein Netz, in dem fast alle Links Mitglieder haben.
+- **Sparse Mode** (PIM-SM, Abschnitt @@ref:pimsm@@): Nichts fließt ohne eine **ausdrückliche
+  Anforderung** (*join*), die von den Mitgliedern nach oben geschickt wird. Das ist der heute
+  überall verwendete Modus.
+
+### @@sec:mfc@@ Die Forwarding-Ebene des Kernels
+
+Der Linux-Kernel leitet Multicast mit seinem **MFC** (*multicast forwarding cache*) weiter:
+(S,G)- oder (\\*,G)-Einträge mit einem eingehenden Interface und ausgehenden Interfaces. Er
+berechnet sie nicht: **ein einziger Daemon** öffnet jeweils den Multicast-Routing-Socket und
+installiert sie dort. Das kann `pimd` von FRR (PIM) sein oder `smcrouted` für **statisches**
+Multicast-Routing (`smcroutectl add eth0 QUELLE GRUPPE eth1`).
+
+```
+ip mroute show                 # die Einträge des MFC: (S,G) Iif ... Oifs ...
+ip -s mroute show              # mit den Paketzählern
+cat /proc/net/ip_mr_vif        # die virtuellen Multicast-Interfaces
+```
+""",
+    "PIM-SM": "PIM-SM",
+    """
+**PIM** (*Protocol Independent Multicast* ; RFC 7761 pour PIM-SM) est « indépendant » parce
+qu'il n'échange aucune route : il s'appuie sur la table de routage unicast existante, qu'elle
+soit statique ou apprise par OSPF ou BGP, pour ses contrôles RPF. Ses messages sont portés par
+IP (protocole **103**). Ils sont envoyés à **224.0.0.13** avec un TTL de 1, sauf *Register* et
+*Register-Stop*, qui sont unicast.
+
+### @@sec:hello@@ Voisins et routeur désigné
+
+Chaque interface où PIM est actif émet un **Hello** toutes les **30 s** (validité 105 s) : les
+routeurs d'un même lien deviennent **voisins PIM**. Un routeur n'accepte les messages *Join* que
+d'un voisin.
+
+Sur chaque réseau, un **routeur désigné** (**DR**) est élu : la plus grande priorité, puis la
+plus grande adresse. Sur un réseau d'hôtes, c'est le DR qui transforme les rapports IGMP des
+récepteurs en messages *Join* et qui enregistre les sources (*Register*).
+
+### @@sec:rp@@ Le point de rendez-vous
+
+Tous les routeurs du domaine doivent associer chaque groupe au **même RP**. Il y a plusieurs
+façons de le leur apprendre :
+
+- la configuration **statique** (`ip pim rp ADRESSE GROUPES` sur chaque routeur) ;
+- **BSR** (*Bootstrap Router*, RFC 5059) : les candidats RP s'annoncent et un routeur élu
+  diffuse la correspondance ;
+- **Auto-RP** (propre à Cisco).
+
+On choisit pour adresse du RP celle d'une **interface de bouclage** (*loopback*), joignable par
+plusieurs chemins. Avec FRR, PIM doit être activé sur cette interface (`ip pim` sur `lo`). Pour
+la redondance, plusieurs RP peuvent partager la même adresse : c'est l'**anycast RP**
+(RFC 4610, ou MSDP entre eux, section @@ref:msdp@@).
+
+### @@sec:join@@ L'arbre partagé : Join et Prune
+
+1. Un récepteur rejoint G : le DR de son réseau (le *last-hop router*, **LHR**) crée l'entrée
+   **(\\*,G)**, avec ce réseau dans l'OIL.
+2. Il envoie un **Join (\\*,G)** à son voisin RPF **vers le RP**. Le voisin crée à son tour
+   (\\*,G), avec dans son OIL l'interface par laquelle le *Join* est arrivé, et le transmet vers
+   le RP. Le *Join* remonte ainsi de proche en proche jusqu'au RP.
+3. Les *Join* sont répétés toutes les **60 s** (validité 210 s). Quand il n'y a plus de membres,
+   le routeur envoie un **Prune** et la branche disparaît.
+
+### @@sec:register@@ L'enregistrement des sources
+
+Le RP ne connaît pas encore les sources :
+
+1. Le DR du réseau de la source (le *first-hop router*, **FHR**) reçoit les premiers
+   datagrammes. Il les **encapsule** dans des messages **Register** envoyés en **unicast** au
+   RP.
+2. Le RP les décapsule et les transmet sur l'arbre partagé : les récepteurs reçoivent déjà le
+   flux.
+3. Le RP envoie un **Join (S,G)** vers la source, pour recevoir le flux en natif.
+4. Quand les datagrammes natifs arrivent, le RP envoie au FHR un **Register-Stop** : le FHR cesse
+   d'encapsuler. Il le vérifie de temps en temps par un *Register* vide (*null register*).
+
+### @@sec:spt@@ La bascule vers l'arbre des plus courts chemins
+
+Le chemin qui passe par le RP n'est pas forcément le plus court. Dès qu'un LHR reçoit le premier
+datagramme d'une source par l'arbre partagé, il envoie un **Join (S,G)** vers la **source**
+(son voisin RPF vers S). Le flux arrive alors directement par l'**arbre de source** (SPT).
+Le LHR envoie ensuite vers le RP un **Prune (S,G,rpt)** pour ne plus le recevoir aussi par
+l'arbre partagé. Cette bascule est immédiate par défaut. Elle se règle avec
+`ip pim spt-switchover infinity-and-beyond` pour rester sur l'arbre partagé.
+
+Dans `show ip mroute` de FRR, les drapeaux résument l'état d'une entrée : **S** (*sparse*),
+**C** (des membres connectés), **P** (élaguée), **R** (élaguée sur l'arbre partagé), **F**
+(le routeur enregistre la source), **T** (le flux suit l'arbre de source). Une entrée (S,G)
+d'un routeur sans trafic disparaît après le *keepalive timer* (210 s).
+
+### @@sec:pimtimers@@ Les temporisateurs de PIM
+
+| temporisateur | défaut |
+|---------------|--------|
+| *Hello* / validité d'un voisin | 30 s / 105 s |
+| *Join/Prune* périodique / validité | 60 s / 210 s |
+| *keepalive* d'une entrée (S,G) | 210 s |
+| suppression des *Register* | 60 s |
+
+Quand deux routeurs pourraient transmettre le même flux sur un même réseau, un message **Assert**
+désigne le seul qui le fera : celui qui a la meilleure route vers la source, à égalité la plus
+grande adresse.
+""": """
+**PIM** (*Protocol Independent Multicast*; RFC 7761 für PIM-SM) ist „unabhängig“, weil es keine
+Routen austauscht: Für seine RPF-Prüfungen stützt es sich auf die vorhandene Unicast-Routingtabelle,
+ob statisch oder per OSPF oder BGP gelernt. Seine Nachrichten werden von IP transportiert
+(Protokoll **103**). Sie werden mit einer TTL von 1 an **224.0.0.13** gesendet, außer *Register* und
+*Register-Stop*, die per Unicast gehen.
+
+### @@sec:hello@@ Nachbarn und Designated Router
+
+Jedes Interface, auf dem PIM aktiv ist, sendet alle **30 s** ein **Hello** (Gültigkeit 105 s): Die
+Router desselben Links werden **PIM-Nachbarn**. Ein Router akzeptiert *Join*-Nachrichten nur von
+einem Nachbarn.
+
+In jedem Netz wird ein **Designated Router** (**DR**) gewählt: die höchste Priorität, dann die
+größte Adresse. In einem Netz mit Hosts ist es der DR, der die IGMP-Reports der Empfänger in
+*Join*-Nachrichten umwandelt und die Quellen registriert (*Register*).
+
+### @@sec:rp@@ Der Rendezvous Point
+
+Alle Router der Domäne müssen jede Gruppe **demselben RP** zuordnen. Es gibt mehrere Wege, ihnen
+das beizubringen:
+
+- die **statische** Konfiguration (`ip pim rp ADRESSE GRUPPEN` auf jedem Router);
+- **BSR** (*Bootstrap Router*, RFC 5059): Die RP-Kandidaten kündigen sich an, und ein gewählter
+  Router verteilt die Zuordnung;
+- **Auto-RP** (Cisco-spezifisch).
+
+Als Adresse des RP wählt man die eines **Loopback-Interfaces** (*loopback*), das über mehrere Wege
+erreichbar ist. Bei FRR muss PIM auf diesem Interface aktiviert sein (`ip pim` auf `lo`). Für die
+Redundanz können mehrere RPs dieselbe Adresse teilen: Das ist **Anycast-RP**
+(RFC 4610, oder MSDP zwischen ihnen, Abschnitt @@ref:msdp@@).
+
+### @@sec:join@@ Der Shared Tree: Join und Prune
+
+1. Ein Empfänger tritt G bei: Der DR seines Netzes (der *last-hop router*, **LHR**) erstellt den
+   Eintrag **(\\*,G)**, mit diesem Netz in der OIL.
+2. Er sendet ein **Join (\\*,G)** an seinen RPF-Nachbarn **in Richtung RP**. Der Nachbar erstellt
+   seinerseits (\\*,G), mit dem Interface, über das das *Join* ankam, in seiner OIL, und leitet es in
+   Richtung RP weiter. Das *Join* steigt so Hop für Hop bis zum RP auf.
+3. Die *Joins* werden alle **60 s** wiederholt (Gültigkeit 210 s). Wenn es keine Mitglieder mehr
+   gibt, sendet der Router ein **Prune**, und der Zweig verschwindet.
+
+### @@sec:register@@ Die Registrierung der Quellen
+
+Der RP kennt die Quellen noch nicht:
+
+1. Der DR des Netzes der Quelle (der *first-hop router*, **FHR**) empfängt die ersten
+   Datagramme. Er **kapselt** sie in **Register**-Nachrichten, die per **Unicast** an den RP
+   gesendet werden.
+2. Der RP entkapselt sie und leitet sie über den Shared Tree weiter: Die Empfänger erhalten den
+   Strom bereits.
+3. Der RP sendet ein **Join (S,G)** in Richtung Quelle, um den Strom nativ zu empfangen.
+4. Wenn die nativen Datagramme ankommen, sendet der RP dem FHR ein **Register-Stop**: Der FHR hört
+   auf zu kapseln. Er überprüft das von Zeit zu Zeit mit einem leeren *Register* (*null register*).
+
+### @@sec:spt@@ Der Wechsel zum Shortest-Path Tree
+
+Der Weg über den RP ist nicht unbedingt der kürzeste. Sobald ein LHR das erste Datagramm einer
+Quelle über den Shared Tree empfängt, sendet er ein **Join (S,G)** in Richtung **Quelle** (an seinen
+RPF-Nachbarn zu S). Der Strom kommt dann direkt über den **Quellbaum** (SPT) an. Der LHR sendet
+anschließend ein **Prune (S,G,rpt)** in Richtung RP, um ihn nicht auch noch über den Shared Tree zu
+empfangen. Dieser Wechsel erfolgt standardmäßig sofort. Er lässt sich mit
+`ip pim spt-switchover infinity-and-beyond` so einstellen, dass der Router auf dem Shared Tree
+bleibt.
+
+In `show ip mroute` von FRR fassen die Flags den Zustand eines Eintrags zusammen: **S** (*sparse*),
+**C** (verbundene Mitglieder), **P** (abgeschnitten), **R** (auf dem Shared Tree abgeschnitten),
+**F** (der Router registriert die Quelle), **T** (der Strom folgt dem Quellbaum). Ein
+(S,G)-Eintrag eines Routers ohne Verkehr verschwindet nach dem *keepalive timer* (210 s).
+
+### @@sec:pimtimers@@ Die Timer von PIM
+
+| Timer | Standard |
+|---------------|--------|
+| *Hello* / Gültigkeit eines Nachbarn | 30 s / 105 s |
+| periodisches *Join/Prune* / Gültigkeit | 60 s / 210 s |
+| *Keepalive* eines (S,G)-Eintrags | 210 s |
+| Unterdrückung der *Register* | 60 s |
+
+Wenn zwei Router denselben Strom in dasselbe Netz weiterleiten könnten, bestimmt eine
+**Assert**-Nachricht den einzigen, der es tun wird: den mit der besten Route zur Quelle, bei
+Gleichstand den mit der größten Adresse.
+""",
+    "PIM-SSM et IGMPv3": "PIM-SSM und IGMPv3",
+    """
+En **SSM** (RFC 4607), le récepteur connaît la source qu'il veut écouter et s'abonne au canal
+**(S,G)**, avec un rapport IGMPv3 `INCLUDE` {S} (ou MLDv2 en IPv6). Il n'y a alors **ni RP, ni
+Register, ni arbre partagé** : le LHR envoie directement un **Join (S,G)** vers la source, et le
+flux suit le plus court chemin dès le premier datagramme.
+
+- Le bloc réservé au SSM est **232.0.0.0/8** (**`ff3x::/32`** en IPv6). On peut déclarer d'autres
+  groupes SSM, mais **tous les routeurs du domaine** doivent avoir la même liste
+  (`ip pim ssm prefix-list LISTE` dans FRR ; la liste remplace alors le bloc par défaut).
+- Dans la plage SSM, les routeurs ignorent les *Join* (\\*,G) et les adhésions sans source, comme
+  les rapports IGMPv2 : **les récepteurs doivent parler IGMPv3**, avec une application qui sait
+  demander une source (`iperf -H`, section @@ref:tools@@).
+- Deux sources qui émettent vers le même groupe forment deux canaux distincts. Un récepteur
+  abonné à (S1,G) ne reçoit que S1 : le trafic de S2 n'est même pas transmis, faute de *Join*
+  (S2,G).
+
+Le SSM est plus simple, plus robuste (pas de RP, qui serait un point unique de défaillance) et
+plus sûr (personne ne peut injecter du trafic dans un canal). Il ne convient pas aux applications
+où les sources ne sont pas connues d'avance (visioconférence à plusieurs, découverte de services).
+""": """
+Bei **SSM** (RFC 4607) kennt der Empfänger die Quelle, die er hören will, und abonniert den Kanal
+**(S,G)** mit einem IGMPv3-Report `INCLUDE` {S} (oder MLDv2 in IPv6). Es gibt dann **weder RP noch
+Register noch Shared Tree**: Der LHR sendet direkt ein **Join (S,G)** in Richtung Quelle, und der
+Strom folgt ab dem ersten Datagramm dem kürzesten Weg.
+
+- Der für SSM reservierte Block ist **232.0.0.0/8** (**`ff3x::/32`** in IPv6). Man kann weitere
+  SSM-Gruppen deklarieren, aber **alle Router der Domäne** müssen dieselbe Liste haben
+  (`ip pim ssm prefix-list LISTE` in FRR; die Liste ersetzt dann den Standardblock).
+- Im SSM-Bereich ignorieren die Router (\\*,G)-*Joins* und Beitritte ohne Quelle, ebenso die
+  IGMPv2-Reports: **die Empfänger müssen IGMPv3 sprechen**, mit einer Anwendung, die eine Quelle
+  anfordern kann (`iperf -H`, Abschnitt @@ref:tools@@).
+- Zwei Quellen, die an dieselbe Gruppe senden, bilden zwei getrennte Kanäle. Ein Empfänger, der
+  (S1,G) abonniert hat, empfängt nur S1: Der Verkehr von S2 wird mangels *Join* (S2,G) nicht
+  einmal weitergeleitet.
+
+SSM ist einfacher, robuster (kein RP, der ein Single Point of Failure wäre) und sicherer (niemand
+kann Verkehr in einen Kanal einschleusen). Es eignet sich nicht für Anwendungen, bei denen die
+Quellen nicht im Voraus bekannt sind (Videokonferenz mit mehreren Teilnehmern, Diensterkennung).
+""",
+    "Entre domaines : MSDP et portée des groupes": "Zwischen Domänen: MSDP und Gültigkeitsbereich der Gruppen",
+    """
+Chaque domaine (un opérateur, une université) a ses propres RP. Le RP d'un domaine ignore les
+sources des autres domaines, puisqu'elles s'enregistrent auprès de leur propre RP.
+
+**MSDP** (*Multicast Source Discovery Protocol*, RFC 3618) relie les RP de domaines différents
+par des sessions **TCP** sur le port **639** :
+
+1. Quand un RP apprend une source de son domaine (par un *Register*), il envoie à ses pairs MSDP
+   un message **SA** (*Source-Active*) : la source S, le groupe G et l'adresse du RP d'origine.
+2. Les pairs propagent les SA de proche en proche, avec un contrôle de type RPF sur le RP
+   d'origine pour éviter les boucles, et les gardent en cache. Le SA est répété toutes les
+   60 s tant que la source émet.
+3. Un RP qui a des récepteurs pour G (une entrée (\\*,G)) envoie un **Join (S,G)** vers la source,
+   à travers la frontière : le flux arrive par l'arbre de source inter-domaines. Il faut donc
+   que PIM tourne sur les liens entre domaines et que les routes vers les sources soient
+   connues.
+
+Avec FRR :
+
+- `ip msdp peer ADRESSE_DU_PAIR source ADRESSE_LOCALE` déclare une session, configurée des deux
+  côtés, entre les adresses de bouclage des RP ;
+- `show ip msdp peer` affiche l'état des sessions (`established` une fois la connexion faite) ;
+- `show ip msdp sa` affiche le cache des SA.
+
+Le pair de plus petite adresse ouvre la connexion TCP : comptez jusqu'à une trentaine de
+secondes avant que la session soit établie.
+
+Une particularité de FRR (versions 9 et 10) : un SA porte l'adresse du RP qui l'a émis. Pour le premier SA d'une
+nouvelle source, c'est le RP du groupe. Pour les SA répétés toutes les 60 s, c'est le RP de
+**224.0.0.0/4** tout entier, ou 0.0.0.0 si aucun RP ne couvre toute la plage, et le pair rejette
+alors ces SA. Un RP MSDP de FRR doit donc servir `224.0.0.0/4` (`ip pim rp ADRESSE`, sans plage).
+
+### @@sec:scoping@@ Limiter la portée d'un groupe
+
+Certains groupes ne doivent pas sortir d'un domaine. Il y a deux façons de les y retenir :
+
+- la **portée par le TTL** (*TTL scoping*), ancienne : une application émet avec un TTL faible,
+  et les routeurs de bordure refusent les paquets sous un seuil. Elle est imprécise ;
+- la **portée administrative** (RFC 2365) : les groupes de `239.0.0.0/8` sont réservés à un
+  domaine (`239.255.0.0/16` à un site, `239.192.0.0/14` à une organisation), et les routeurs de
+  bordure posent une **frontière** (*boundary*) qui les bloque.
+
+Avec FRR, `ip multicast boundary oil LISTE` sur l'interface de bordure fait ignorer les *Join* et
+les rapports IGMP qui y arrivent pour les groupes **refusés** (`deny`) par la liste de préfixes
+(`ip prefix-list`) : l'interface n'entre jamais dans l'OIL de ces groupes. La frontière se pose
+sur le routeur qui **émettrait** le trafic vers l'extérieur, du côté où arrivent les *Join*.
+Les SA de ces groupes, eux, traversent encore la session MSDP, à moins de les filtrer aussi
+(`msdp peer ADRESSE sa-filter LISTE in` ou `out`, dans le bloc `router pim`, où `LISTE` est une
+`access-list`).
+
+En IPv6, la portée est inscrite dans l'adresse (section @@ref:ipv6addr@@) : les routeurs ne
+transmettent pas un groupe au-delà de sa portée.
+""": """
+Jede Domäne (ein Provider, eine Universität) hat ihre eigenen RPs. Der RP einer Domäne kennt die
+Quellen der anderen Domänen nicht, da diese sich bei ihrem eigenen RP registrieren.
+
+**MSDP** (*Multicast Source Discovery Protocol*, RFC 3618) verbindet die RPs verschiedener Domänen
+über **TCP**-Sitzungen auf Port **639**:
+
+1. Wenn ein RP von einer Quelle seiner Domäne erfährt (durch ein *Register*), sendet er seinen
+   MSDP-Peers eine **SA**-Nachricht (*Source-Active*): die Quelle S, die Gruppe G und die Adresse
+   des Ursprungs-RP.
+2. Die Peers verbreiten die SAs Hop für Hop weiter, mit einer RPF-artigen Prüfung auf den
+   Ursprungs-RP, um Schleifen zu vermeiden, und halten sie in einem Cache. Das SA wird alle
+   60 s wiederholt, solange die Quelle sendet.
+3. Ein RP, der Empfänger für G hat (einen (\\*,G)-Eintrag), sendet ein **Join (S,G)** in Richtung
+   Quelle, über die Grenze hinweg: Der Strom kommt über den domänenübergreifenden Quellbaum an.
+   PIM muss also auf den Links zwischen den Domänen laufen, und die Routen zu den Quellen müssen
+   bekannt sein.
+
+Mit FRR:
+
+- `ip msdp peer PEER_ADRESSE source LOKALE_ADRESSE` deklariert eine Sitzung, auf beiden Seiten
+  konfiguriert, zwischen den Loopback-Adressen der RPs;
+- `show ip msdp peer` zeigt den Zustand der Sitzungen an (`established`, sobald die Verbindung
+  hergestellt ist);
+- `show ip msdp sa` zeigt den SA-Cache an.
+
+Der Peer mit der kleineren Adresse öffnet die TCP-Verbindung: Rechnen Sie mit bis zu etwa dreißig
+Sekunden, bis die Sitzung aufgebaut ist.
+
+Eine Besonderheit von FRR (Versionen 9 und 10): Ein SA trägt die Adresse des RP, der es gesendet hat. Beim ersten SA einer
+neuen Quelle ist das der RP der Gruppe. Bei den alle 60 s wiederholten SAs ist es der RP für das
+gesamte **224.0.0.0/4**, oder 0.0.0.0, wenn kein RP den ganzen Bereich abdeckt, und der Peer weist
+diese SAs dann zurück. Ein MSDP-RP von FRR muss daher `224.0.0.0/4` bedienen (`ip pim rp ADRESSE`,
+ohne Bereich).
+
+### @@sec:scoping@@ Den Gültigkeitsbereich einer Gruppe begrenzen
+
+Manche Gruppen dürfen eine Domäne nicht verlassen. Es gibt zwei Wege, sie darin zu halten:
+
+- die **Begrenzung über die TTL** (*TTL scoping*), die alte Methode: Eine Anwendung sendet mit
+  niedriger TTL, und die Grenzrouter weisen Pakete unterhalb eines Schwellwerts ab. Sie ist
+  ungenau;
+- der **administrative Gültigkeitsbereich** (RFC 2365): Die Gruppen von `239.0.0.0/8` sind einer
+  Domäne vorbehalten (`239.255.0.0/16` einem Standort, `239.192.0.0/14` einer Organisation), und
+  die Grenzrouter setzen eine **Grenze** (*boundary*), die sie blockiert.
+
+Bei FRR bewirkt `ip multicast boundary oil LISTE` auf dem Grenz-Interface, dass die *Joins* und
+IGMP-Reports ignoriert werden, die dort für die von der Präfixliste (`ip prefix-list`)
+**abgelehnten** (`deny`) Gruppen ankommen: Das Interface gelangt nie in die OIL dieser Gruppen. Die
+Grenze wird auf dem Router gesetzt, der den Verkehr nach außen **senden würde**, auf der Seite, an
+der die *Joins* ankommen. Die SAs dieser Gruppen dagegen durchqueren weiterhin die MSDP-Sitzung,
+es sei denn, man filtert sie ebenfalls (`msdp peer ADRESSE sa-filter LISTE in` oder `out`, im Block
+`router pim`, wobei `LISTE` eine `access-list` ist).
+
+In IPv6 steht der Gültigkeitsbereich in der Adresse (Abschnitt @@ref:ipv6addr@@): Die Router
+leiten eine Gruppe nicht über ihren Gültigkeitsbereich hinaus weiter.
+""",
+    "Le multicast IPv6 : MLD et PIMv6": "IPv6-Multicast: MLD und PIMv6",
+    """
+**MLD** (*Multicast Listener Discovery*) est l'IGMP d'IPv6, porté par ICMPv6 (limite de sauts 1,
+adresse source lien local, option Router Alert) :
+
+| IPv4 | IPv6 | rapports envoyés à |
+|------|------|--------------------|
+| IGMPv2 | **MLDv1** (RFC 2710) | l'adresse du groupe ; départ (*Done*) vers `ff02::2` |
+| IGMPv3 | **MLDv2** (RFC 3810) | **`ff02::16`** |
+
+Le querier MLD est le routeur de plus petite adresse. Un lien IPv6 compte toujours beaucoup de
+groupes, puisque chaque adresse unicast fait rejoindre son groupe *solicited-node* (section
+@@ref:ipv6addr@@).
+
+**PIMv6** est le même protocole que PIM, transporté par IPv6. Les *Hello* partent des adresses
+lien local vers `ff02::d`, si bien que les voisins PIMv6 apparaissent sous leur adresse
+`fe80::…`. Les contrôles RPF utilisent la table de routage IPv6. Le bloc SSM est `ff3x::/32`
+(`ff3e::/32` en portée globale).
+
+Avec FRR, PIMv6 est assuré par un démon à part, **`pim6d`**, à activer dans `/etc/frr/daemons`.
+Les commandes reprennent celles d'IPv4 :
+
+- configuration : `ipv6 pim` et `ipv6 mld` sur une interface ;
+- vérification : `show ipv6 pim neighbor`, `show ipv6 mld interface`, `show ipv6 mld groups`,
+  `show ipv6 mld joins`, `show ipv6 mroute`.
+""": """
+**MLD** (*Multicast Listener Discovery*) ist das IGMP von IPv6, transportiert von ICMPv6 (Hop-Limit 1,
+link-lokale Quelladresse, Option Router Alert):
+
+| IPv4 | IPv6 | Reports gesendet an |
+|------|------|--------------------|
+| IGMPv2 | **MLDv1** (RFC 2710) | die Adresse der Gruppe; Austritt (*Done*) an `ff02::2` |
+| IGMPv3 | **MLDv2** (RFC 3810) | **`ff02::16`** |
+
+Der MLD-Querier ist der Router mit der kleinsten Adresse. Ein IPv6-Link hat immer viele
+Gruppen, da jede Unicast-Adresse das Interface ihrer *Solicited-Node*-Gruppe beitreten lässt
+(Abschnitt @@ref:ipv6addr@@).
+
+**PIMv6** ist dasselbe Protokoll wie PIM, transportiert von IPv6. Die *Hellos* gehen von den
+link-lokalen Adressen an `ff02::d`, sodass die PIMv6-Nachbarn unter ihrer `fe80::…`-Adresse
+erscheinen. Die RPF-Prüfungen verwenden die IPv6-Routingtabelle. Der SSM-Block ist `ff3x::/32`
+(`ff3e::/32` mit globalem Gültigkeitsbereich).
+
+Bei FRR übernimmt ein eigener Daemon PIMv6, **`pim6d`**, der in `/etc/frr/daemons` zu aktivieren
+ist. Die Befehle entsprechen denen von IPv4:
+
+- Konfiguration: `ipv6 pim` und `ipv6 mld` auf einem Interface;
+- Prüfung: `show ipv6 pim neighbor`, `show ipv6 mld interface`, `show ipv6 mld groups`,
+  `show ipv6 mld joins`, `show ipv6 mroute`.
+""",
+    "PIM, IGMP et MSDP avec FRR": "PIM, IGMP und MSDP mit FRR",
+    """
+Le démon **`pimd`** de FRR fait PIM-SM, PIM-SSM, IGMP (v2 et v3) et MSDP ; `pim6d` fait PIMv6 et
+MLD. Ils sont activés dans `/etc/frr/daemons` et se configurent dans `vtysh`, comme les autres
+démons de FRR. N'oubliez pas `write` pour enregistrer la configuration dans
+`/etc/frr/frr.conf`.
+
+```
+configure terminal
+ ip pim rp 10.9.9.9 239.0.0.0/8         ! le RP (statique) des groupes 239.0.0.0/8
+ ip prefix-list SSM seq 5 permit 232.0.0.0/8 le 32
+ ip pim ssm prefix-list SSM              ! la plage SSM (232.0.0.0/8 sans cette commande)
+ ip pim spt-switchover infinity-and-beyond   ! rester sur l'arbre partagé
+ ip msdp peer 10.8.8.8 source 10.9.9.9   ! une session MSDP
+ interface eth0
+  ip pim                                 ! PIM sur l'interface (Hello, Join...)
+  ip igmp                                ! IGMP : l'interface dessert des récepteurs
+  ip igmp version 3                      ! (3 par défaut)
+  ip igmp query-interval 60              ! en secondes (125 par défaut)
+  ip igmp last-member-query-interval 10  ! en dixièmes de seconde
+  ip igmp join 239.1.1.1                 ! le routeur rejoint lui-même un groupe
+  ip multicast boundary oil LISTE        ! frontière de portée administrative
+ exit
+ interface lo
+  ip pim                                 ! sur le RP : l'interface qui porte son adresse
+ exit
+end
+write
+```
+
+Depuis FRR 10, les réglages globaux de PIM (`rp`, `ssm`, `spt-switchover`, `msdp peer`…)
+appartiennent à un bloc `router pim`, et c'est là que `show running-config` les range :
+
+```
+router pim
+ rp 10.9.9.9 239.0.0.0/8
+ msdp peer 10.8.8.8 source 10.9.9.9
+exit
+```
+
+Les commandes `ip pim …` et `ip msdp …` du premier niveau, celles de FRR 9 et des documentations
+plus anciennes, restent acceptées : FRR les range lui-même dans ce bloc.
+
+| commande | affiche |
+|----------|---------|
+| `show ip pim interface` | les interfaces PIM, leur nombre de voisins, le DR |
+| `show ip pim neighbor` | les voisins PIM |
+| `show ip pim rp-info` | le RP de chaque plage de groupes, l'interface RPF vers lui (OIF) |
+| `show ip pim group-type A.B.C.D` | ASM ou SSM pour ce groupe |
+| `show ip pim upstream` | les entrées (S,G) et (\\*,G), leur état (*Joined*...), le voisin RPF |
+| `show ip mroute` | la table multicast : source, groupe, drapeaux, iif, interfaces de sortie |
+| `show ip igmp interface [detail]` | IGMP par interface : version, querier, temporisateurs |
+| `show ip igmp groups` / `sources` | les groupes (et les sources) appris par IGMP |
+| `show ip msdp peer` / `sa` | les sessions MSDP, le cache des SA |
+
+Toutes ces commandes acceptent le suffixe `json`. `clear ip mroute` vide la table multicast.
+`clear ip pim interfaces` relance PIM sur les interfaces. Le routeur oublie alors ses voisins
+jusqu'à leur prochain *Hello* : ce n'est pas un moyen d'aller plus vite.
+""": """
+Der Daemon **`pimd`** von FRR beherrscht PIM-SM, PIM-SSM, IGMP (v2 und v3) und MSDP; `pim6d` beherrscht
+PIMv6 und MLD. Sie werden in `/etc/frr/daemons` aktiviert und in `vtysh` konfiguriert, wie die
+anderen Daemons von FRR. Vergessen Sie nicht `write`, um die Konfiguration in
+`/etc/frr/frr.conf` zu speichern.
+
+```
+configure terminal
+ ip pim rp 10.9.9.9 239.0.0.0/8         ! der (statische) RP der Gruppen 239.0.0.0/8
+ ip prefix-list SSM seq 5 permit 232.0.0.0/8 le 32
+ ip pim ssm prefix-list SSM              ! der SSM-Bereich (232.0.0.0/8 ohne diesen Befehl)
+ ip pim spt-switchover infinity-and-beyond   ! auf dem Shared Tree bleiben
+ ip msdp peer 10.8.8.8 source 10.9.9.9   ! eine MSDP-Sitzung
+ interface eth0
+  ip pim                                 ! PIM auf dem Interface (Hello, Join...)
+  ip igmp                                ! IGMP: das Interface bedient Empfänger
+  ip igmp version 3                      ! (standardmäßig 3)
+  ip igmp query-interval 60              ! in Sekunden (standardmäßig 125)
+  ip igmp last-member-query-interval 10  ! in Zehntelsekunden
+  ip igmp join 239.1.1.1                 ! der Router tritt selbst einer Gruppe bei
+  ip multicast boundary oil LISTE        ! Grenze des administrativen Gültigkeitsbereichs
+ exit
+ interface lo
+  ip pim                                 ! auf dem RP: das Interface, das seine Adresse trägt
+ exit
+end
+write
+```
+
+Seit FRR 10 gehören die globalen Einstellungen von PIM (`rp`, `ssm`, `spt-switchover`, `msdp peer`…)
+zu einem Block `router pim`, und dort ordnet `show running-config` sie ein:
+
+```
+router pim
+ rp 10.9.9.9 239.0.0.0/8
+ msdp peer 10.8.8.8 source 10.9.9.9
+exit
+```
+
+Die Befehle `ip pim …` und `ip msdp …` der obersten Ebene, die von FRR 9 und von älteren
+Dokumentationen, werden weiterhin akzeptiert: FRR ordnet sie selbst in diesen Block ein.
+
+| Befehl | zeigt an |
+|----------|---------|
+| `show ip pim interface` | die PIM-Interfaces, ihre Anzahl an Nachbarn, den DR |
+| `show ip pim neighbor` | die PIM-Nachbarn |
+| `show ip pim rp-info` | den RP jedes Gruppenbereichs, das RPF-Interface zu ihm (OIF) |
+| `show ip pim group-type A.B.C.D` | ASM oder SSM für diese Gruppe |
+| `show ip pim upstream` | die Einträge (S,G) und (\\*,G), ihren Zustand (*Joined*...), den RPF-Nachbarn |
+| `show ip mroute` | die Multicast-Tabelle: Quelle, Gruppe, Flags, iif, ausgehende Interfaces |
+| `show ip igmp interface [detail]` | IGMP pro Interface: Version, Querier, Timer |
+| `show ip igmp groups` / `sources` | die per IGMP gelernten Gruppen (und Quellen) |
+| `show ip msdp peer` / `sa` | die MSDP-Sitzungen, den SA-Cache |
+
+Alle diese Befehle akzeptieren das Suffix `json`. `clear ip mroute` leert die Multicast-Tabelle.
+`clear ip pim interfaces` startet PIM auf den Interfaces neu. Der Router vergisst dann seine
+Nachbarn bis zu ihrem nächsten *Hello*: Das ist kein Mittel, um schneller voranzukommen.
+""",
+    "Les outils": "Die Werkzeuge",
+    """
+- **iperf** (la version 2 ; `iperf3` ne fait pas de multicast) :
+  - récepteur : `iperf -s -u -B 239.1.1.1 -i 1` rejoint le groupe et affiche chaque seconde ce
+    qu'il reçoit ;
+  - récepteur SSM : `iperf -s -u -B 232.1.1.1 -H 10.0.0.1 -i 1` s'abonne au canal de la source
+    10.0.0.1 ;
+  - source : `iperf -c 239.1.1.1 -u -T 16 -t 10 -b 100K` émet pendant 10 s avec un TTL de 16
+    (**1 sans `-T`**) ; `-p` change le port (5001 par défaut).
+- **ssmping** : `ssmpingd` sur la machine source ; `ssmping SOURCE` sur un récepteur vérifie
+  que le canal SSM de la source arrive ; `asmping GROUPE SOURCE` fait de même en ASM.
+- **smcroute** : `smcrouted` (le démon), puis `smcroutectl join eth0 239.1.1.1` fait rejoindre un
+  groupe sans application. Ses routes statiques (`smcroutectl add …`) ne cohabitent pas avec
+  `pimd`, qui tient déjà la table multicast du noyau.
+- **tcpdump** : `tcpdump -ni eth0 -v igmp` (versions, enregistrements, option Router Alert),
+  `tcpdump -ni eth1 pim`, `tcpdump -ni eth0 ip multicast and udp`, `tcpdump -ni eth0 -e`
+  pour les adresses MAC.
+- Le noyau : `ip maddr`, `cat /proc/net/igmp`, `ip mroute`, `ip -s mroute` (section
+  @@ref:host@@ et @@ref:mfc@@).
+""": """
+- **iperf** (Version 2; `iperf3` kann kein Multicast):
+  - Empfänger: `iperf -s -u -B 239.1.1.1 -i 1` tritt der Gruppe bei und zeigt jede Sekunde an, was
+    er empfängt;
+  - SSM-Empfänger: `iperf -s -u -B 232.1.1.1 -H 10.0.0.1 -i 1` abonniert den Kanal der Quelle
+    10.0.0.1;
+  - Quelle: `iperf -c 239.1.1.1 -u -T 16 -t 10 -b 100K` sendet 10 s lang mit einer TTL von 16
+    (**1 ohne `-T`**); `-p` ändert den Port (standardmäßig 5001).
+- **ssmping**: `ssmpingd` auf der Quellmaschine; `ssmping QUELLE` auf einem Empfänger prüft, ob der
+  SSM-Kanal der Quelle ankommt; `asmping GRUPPE QUELLE` tut dasselbe in ASM.
+- **smcroute**: `smcrouted` (der Daemon), dann lässt `smcroutectl join eth0 239.1.1.1` ohne
+  Anwendung einer Gruppe beitreten. Seine statischen Routen (`smcroutectl add …`) vertragen sich
+  nicht mit `pimd`, der die Multicast-Tabelle des Kernels bereits belegt.
+- **tcpdump**: `tcpdump -ni eth0 -v igmp` (Versionen, Einträge, Option Router Alert),
+  `tcpdump -ni eth1 pim`, `tcpdump -ni eth0 ip multicast and udp`, `tcpdump -ni eth0 -e`
+  für die MAC-Adressen.
+- Der Kernel: `ip maddr`, `cat /proc/net/igmp`, `ip mroute`, `ip -s mroute` (Abschnitte
+  @@ref:host@@ und @@ref:mfc@@).
+""",
+    "Méthode de diagnostic": "Vorgehen bei der Fehlersuche",
+    """
+Un flux multicast qui n'arrive pas se diagnostique **du récepteur vers la source**, routeur par
+routeur, en suivant les interfaces RPF :
+
+1. **Le récepteur** a-t-il rejoint le groupe ? (`ip maddr`, `tcpdump igmp` : le rapport part-il ?)
+2. **Le LHR** connaît-il le groupe ? (`show ip igmp groups`) A-t-il une entrée (\\*,G) ou (S,G) ?
+   (`show ip pim upstream`, `show ip mroute`)
+3. Chaque routeur vers le RP ou la source a-t-il un **voisin PIM** sur son interface RPF ? (`show
+   ip pim neighbor`, `show ip pim rp-info`, `ip route get SOURCE`)
+4. **Le FHR** voit-il la source ? A-t-il une entrée (S,G) avec le drapeau F ?
+5. **La source** émet-elle, avec un TTL suffisant, et par la bonne interface ? (`tcpdump` sur le
+   réseau de la source)
+
+| symptôme | causes fréquentes |
+|----------|-------------------|
+| rien n'arrive, même pas sur le réseau de la source | pas de route vers 224.0.0.0/4 sur la source, mauvais groupe ou mauvais port |
+| le flux s'arrête au premier routeur | TTL de 1 (le défaut des sockets multicast), PIM absent sur l'interface du réseau de la source |
+| pas de voisin PIM sur un lien | `ip pim` oublié d'un côté, filtrage du protocole 103 ou de 224.0.0.13 |
+| (\\*,G) sur le LHR mais rien en amont | pas de RP pour ce groupe, RP différent selon les routeurs, RP injoignable, interface RPF vers le RP sans PIM |
+| le LHR ne voit pas le groupe | IGMP absent sur l'interface des récepteurs, rapport IGMPv2 pour un groupe SSM |
+| quelques datagrammes passent, puis plus rien | bascule vers l'arbre de source impossible : l'interface RPF vers la source n'a pas de voisin PIM |
+| un commutateur inonde tout | snooping inactif, ou pas de querier sur le réseau |
+| un groupe sort de son domaine | frontière absente ou mal placée, liste de préfixes qui l'autorise |
+| la session MSDP reste en `listen` ou `connecting` | adresse source de la session, route vers le pair, TCP 639 filtré |
+""": """
+Ein Multicast-Strom, der nicht ankommt, wird **vom Empfänger zur Quelle hin** untersucht, Router
+für Router, entlang der RPF-Interfaces:
+
+1. Ist **der Empfänger** der Gruppe beigetreten? (`ip maddr`, `tcpdump igmp`: Geht der Report hinaus?)
+2. Kennt **der LHR** die Gruppe? (`show ip igmp groups`) Hat er einen (\\*,G)- oder (S,G)-Eintrag?
+   (`show ip pim upstream`, `show ip mroute`)
+3. Hat jeder Router in Richtung RP oder Quelle einen **PIM-Nachbarn** auf seinem RPF-Interface? (`show
+   ip pim neighbor`, `show ip pim rp-info`, `ip route get QUELLE`)
+4. Sieht **der FHR** die Quelle? Hat er einen (S,G)-Eintrag mit dem Flag F?
+5. Sendet **die Quelle**, mit ausreichender TTL und über das richtige Interface? (`tcpdump` im
+   Netz der Quelle)
+
+| Symptom | häufige Ursachen |
+|----------|-------------------|
+| nichts kommt an, nicht einmal im Netz der Quelle | keine Route nach 224.0.0.0/4 auf der Quelle, falsche Gruppe oder falscher Port |
+| der Strom endet am ersten Router | TTL von 1 (der Standardwert der Multicast-Sockets), kein PIM auf dem Interface zum Netz der Quelle |
+| kein PIM-Nachbar auf einem Link | `ip pim` auf einer Seite vergessen, Protokoll 103 oder 224.0.0.13 gefiltert |
+| (\\*,G) auf dem LHR, aber nichts weiter stromaufwärts | kein RP für diese Gruppe, RP je nach Router verschieden, RP nicht erreichbar, RPF-Interface zum RP ohne PIM |
+| der LHR sieht die Gruppe nicht | kein IGMP auf dem Interface der Empfänger, IGMPv2-Report für eine SSM-Gruppe |
+| einige Datagramme kommen durch, dann nichts mehr | Wechsel zum Quellbaum unmöglich: Das RPF-Interface zur Quelle hat keinen PIM-Nachbarn |
+| ein Switch flutet alles | Snooping inaktiv, oder kein Querier im Netz |
+| eine Gruppe verlässt ihre Domäne | Grenze fehlt oder ist falsch platziert, Präfixliste, die sie erlaubt |
+| die MSDP-Sitzung bleibt in `listen` oder `connecting` | Quelladresse der Sitzung, Route zum Peer, TCP 639 gefiltert |
+""",
+    "Partie 1 : réponses du formulaire": "Teil 1: Antworten im Formular",
+    "Partie 2 : solution (IGMP)": "Teil 2: Lösung (IGMP)",
+    "Partie 3 : solution (IGMP snooping)": "Teil 3: Lösung (IGMP Snooping)",
+    "Partie 4 : solution (PIM-SM)": "Teil 4: Lösung (PIM-SM)",
+    "Partie 5 : solution (PIM-SSM)": "Teil 5: Lösung (PIM-SSM)",
+    "Partie 6 : solution (MSDP)": "Teil 6: Lösung (MSDP)",
+    "Partie 7 : solution (dépannage)": "Teil 7: Lösung (Fehlersuche)",
+    "Partie 8 : solution (IPv6, bonus)": "Teil 8: Lösung (IPv6, Bonus)",
+    "Organisation du TP": "Aufbau des Labors",
+    """
+Lisez l'onglet **Informations** : il présente le multicast IP (adresses, IGMP, snooping, routage
+multicast, PIM-SM, PIM-SSM, MSDP, IPv6), sa configuration avec FRR et les outils de test.
+
+**Le réseau.** Il est fait de **sept sites indépendants**, un par partie (la partie 1 se fait
+sans machine). Chaque site a sa couleur sur le schéma :
+
+| partie | site | machines |
+|--------|------|----------|
+| 2 — IGMP | `igmp_*` | les routeurs `igmp_r1` et `igmp_r2`, les hôtes `igmp_h1` et `igmp_h2`, sur un même réseau |
+| 3 — IGMP snooping | `snoop_*` | le commutateur `snoop_sw` (un pont Linux `br0`), la source `snoop_src`, les hôtes `snoop_h1` et `snoop_h2` |
+| 4 — PIM-SM | `asm_*` | la source `asm_src`, les routeurs `asm_r1`, `asm_r2` (le RP), `asm_r3`, le récepteur `asm_h` |
+| 5 — PIM-SSM | `ssm_*` | la source `ssm_src` (deux adresses), les routeurs `ssm_r1` et `ssm_r2`, le récepteur `ssm_h` |
+| 6 — MSDP | `msdp_*` | la source `msdp_src` et le routeur `msdp_r1` (domaine 1), le routeur `msdp_r2` et le récepteur `msdp_h` (domaine 2) |
+| 7 — dépannage | `fix_*` | la source `fix_src`, les routeurs `fix_r1` et `fix_r2` (deux liens entre eux), le récepteur `fix_h` |
+| 8 — IPv6 (bonus) | `v6_*` | la source `v6_src`, les routeurs `v6_r1` et `v6_r2`, le récepteur `v6_h` |
+
+- Les routeurs font tourner **FRRouting** (FRR) avec le démon `pimd` (et `pim6d` sur le site
+  IPv6) : configurez-les avec `vtysh`.
+- Toutes les adresses sont configurées, de même que le **routage unicast** (routes statiques de
+  FRR, visibles dans `show running-config`) : vous ne vous occupez que du multicast.
+- Les fichiers `/etc/hosts` contiennent les noms des interfaces : `asm_r3-eth1` désigne
+  l'adresse de l'interface `eth1` de `asm_r3`, `asm_r2-lo` l'adresse de bouclage de `asm_r2`.
+- Les machines disposent d'`iperf` (version 2), de `ssmping` / `asmping`, de `smcroute` et de
+  `tcpdump` (section @@ref:tools@@).
+
+**Plan d'adressage.** Le troisième octet d'un préfixe IPv4 rappelle le site (10 : igmp, 20 :
+snoop, 3x : asm, 4x : ssm, 5x : msdp, 7x : fix, 99 : les adresses de bouclage).
+
+| réseau | préfixe | interfaces |
+|--------|---------|------------|
+{addressing}
+
+**Valeurs propres à votre instance.**
+
+- intervalle des requêtes IGMP de `igmp_r1` (partie 2) : **{query_interval} s** ;
+- groupes pour vos propres essais : `{igmp_group}` (partie 2), `{snoop_group}` (partie 3),
+  `{asm_group}` (partie 4), `{ssm_group}` (partie 5), `{msdp_group}` et, de portée
+  organisation, `{scoped_group}` (partie 6), `{fix_group}` (partie 7), `{v6_group}` (partie 8) ;
+- adresse du RP du site `asm` : `{asm_rp}` ; RP des domaines du site `msdp` : `{msdp_rp1}`
+  (domaine 1) et `{msdp_rp2}` (domaine 2) ; RP du site `fix` : `{fix_rp}` ;
+- plage de groupes des RP des sites `asm` et `fix` : `{rp_range}` (ceux du site `msdp` servent
+  tout `{msdp_rp_range}`) ; plage SSM ajoutée à la partie 5 : `{ssm_extra}` ;
+  plage de portée organisation, arrêtée à la frontière à la partie 6 : `{scoped_range}`.
+
+**Consignes.**
+
+- Les parties sont **indépendantes** : faites-les dans l'ordre que vous voulez. Une partie
+  terminée rapporte tous ses points, quel que soit l'état des autres.
+- Enregistrez la configuration des routeurs (`write` dans `vtysh`).
+- PIM n'est pas instantané : un voisin n'est connu qu'à son premier *Hello* (toutes les 30 s), un
+  *Join* perdu n'est répété qu'au bout de 60 s, une session MSDP met une trentaine de secondes
+  à s'établir. Après une modification, attendez une minute avant de conclure qu'elle ne marche
+  pas.
+
+**Évaluation.** Chaque évaluation lit vos réponses et la configuration des routeurs. Elle
+**fait passer de vrais flux** : des récepteurs démarrés sur les hôtes rejoignent des groupes,
+puis chaque source émet une vingtaine de datagrammes, et l'évaluation regarde ce qui est arrivé
+et par où. Ces flux utilisent leurs propres groupes (tous dans les plages ci-dessus) et le port
+UDP {port} ; ils ne gênent pas vos essais. Une évaluation dure une quinzaine de secondes.
+""": """
+Lesen Sie den Reiter **Informationen**: Er stellt IP-Multicast vor (Adressen, IGMP, Snooping,
+Multicast-Routing, PIM-SM, PIM-SSM, MSDP, IPv6), seine Konfiguration mit FRR und die Testwerkzeuge.
+
+**Das Netz.** Es besteht aus **sieben unabhängigen Standorten**, einem pro Teil (Teil 1 wird
+ohne Maschine bearbeitet). Jeder Standort hat seine eigene Farbe auf dem Schema:
+
+| Teil | Standort | Maschinen |
+|--------|------|----------|
+| 2 — IGMP | `igmp_*` | die Router `igmp_r1` und `igmp_r2`, die Hosts `igmp_h1` und `igmp_h2`, in einem gemeinsamen Netz |
+| 3 — IGMP Snooping | `snoop_*` | der Switch `snoop_sw` (eine Linux-Bridge `br0`), die Quelle `snoop_src`, die Hosts `snoop_h1` und `snoop_h2` |
+| 4 — PIM-SM | `asm_*` | die Quelle `asm_src`, die Router `asm_r1`, `asm_r2` (der RP), `asm_r3`, der Empfänger `asm_h` |
+| 5 — PIM-SSM | `ssm_*` | die Quelle `ssm_src` (zwei Adressen), die Router `ssm_r1` und `ssm_r2`, der Empfänger `ssm_h` |
+| 6 — MSDP | `msdp_*` | die Quelle `msdp_src` und der Router `msdp_r1` (Domäne 1), der Router `msdp_r2` und der Empfänger `msdp_h` (Domäne 2) |
+| 7 — Fehlersuche | `fix_*` | die Quelle `fix_src`, die Router `fix_r1` und `fix_r2` (zwei Links zwischen ihnen), der Empfänger `fix_h` |
+| 8 — IPv6 (Bonus) | `v6_*` | die Quelle `v6_src`, die Router `v6_r1` und `v6_r2`, der Empfänger `v6_h` |
+
+- Auf den Routern läuft **FRRouting** (FRR) mit dem Daemon `pimd` (und `pim6d` am
+  IPv6-Standort): Konfigurieren Sie sie mit `vtysh`.
+- Alle Adressen sind konfiguriert, ebenso das **Unicast-Routing** (statische Routen von FRR,
+  sichtbar in `show running-config`): Sie kümmern sich nur um Multicast.
+- Die Dateien `/etc/hosts` enthalten die Namen der Interfaces: `asm_r3-eth1` bezeichnet die
+  Adresse des Interfaces `eth1` von `asm_r3`, `asm_r2-lo` die Loopback-Adresse von `asm_r2`.
+- Auf den Maschinen stehen `iperf` (Version 2), `ssmping` / `asmping`, `smcroute` und
+  `tcpdump` zur Verfügung (Abschnitt @@ref:tools@@).
+
+**Adressplan.** Das dritte Byte eines IPv4-Präfixes verweist auf den Standort (10: igmp, 20:
+snoop, 3x: asm, 4x: ssm, 5x: msdp, 7x: fix, 99: die Loopback-Adressen).
+
+| Netz | Präfix | Interfaces |
+|--------|---------|------------|
+{addressing}
+
+**Werte Ihrer Instanz.**
+
+- Anfrageintervall von IGMP auf `igmp_r1` (Teil 2): **{query_interval} s**;
+- Gruppen für Ihre eigenen Versuche: `{igmp_group}` (Teil 2), `{snoop_group}` (Teil 3),
+  `{asm_group}` (Teil 4), `{ssm_group}` (Teil 5), `{msdp_group}` und, mit organisationsweitem
+  Gültigkeitsbereich, `{scoped_group}` (Teil 6), `{fix_group}` (Teil 7), `{v6_group}` (Teil 8);
+- Adresse des RP des Standorts `asm`: `{asm_rp}`; RPs der Domänen des Standorts `msdp`: `{msdp_rp1}`
+  (Domäne 1) und `{msdp_rp2}` (Domäne 2); RP des Standorts `fix`: `{fix_rp}`;
+- Gruppenbereich der RPs der Standorte `asm` und `fix`: `{rp_range}` (die des Standorts `msdp`
+  bedienen das gesamte `{msdp_rp_range}`); in Teil 5 hinzugefügter SSM-Bereich: `{ssm_extra}`;
+  Bereich mit organisationsweitem Gültigkeitsbereich, in Teil 6 an der Grenze gestoppt: `{scoped_range}`.
+
+**Hinweise.**
+
+- Die Teile sind **unabhängig**: Bearbeiten Sie sie in beliebiger Reihenfolge. Ein abgeschlossener
+  Teil bringt alle seine Punkte, unabhängig vom Zustand der anderen.
+- Speichern Sie die Konfiguration der Router (`write` in `vtysh`).
+- PIM reagiert nicht sofort: Ein Nachbar ist erst ab seinem ersten *Hello* bekannt (alle 30 s), ein
+  verlorenes *Join* wird erst nach 60 s wiederholt, eine MSDP-Sitzung braucht etwa dreißig Sekunden
+  bis zu ihrem Aufbau. Warten Sie nach einer Änderung eine Minute, bevor Sie schließen, dass sie
+  nicht funktioniert.
+
+**Bewertung.** Jede Bewertung liest Ihre Antworten und die Konfiguration der Router. Sie
+**lässt echte Ströme laufen**: Auf den Hosts gestartete Empfänger treten Gruppen bei, dann sendet
+jede Quelle etwa zwanzig Datagramme, und die Bewertung prüft, was angekommen ist und auf welchem
+Weg. Diese Ströme verwenden ihre eigenen Gruppen (alle in den obigen Bereichen) und den
+UDP-Port {port}; sie stören Ihre Versuche nicht. Eine Bewertung dauert etwa fünfzehn Sekunden.
+""",
+    """
+**Pour l'enseignant.** Chaque question se termine par sa solution pour les valeurs de cette
+instance. Les états `solve_igmp`, `solve_snooping`, `solve_asm`, `solve_ssm`, `solve_msdp`,
+`solve_fix` et `solve_v6` (onglet *Appliquer une configuration*) appliquent la solution d'une
+seule partie, et remplissent ses formulaires. L'état `final` les applique toutes, attend
+l'établissement de la session MSDP puis remplit tous les formulaires : une évaluation lancée dès
+son retour donne tous les points, bonus compris.
+
+L'évaluation démarre à l'étape 1 des récepteurs (`/usr/local/sbin/mcast_probe.py recv`) sur
+`igmp_h1`, `igmp_h2`, `snoop_h1`, `asm_h`, `ssm_h`, `msdp_h`, `fix_h` et `v6_h`, et des
+écouteurs passifs (`sniff`, qui ne rejoignent rien) sur `snoop_h2` et `ssm_h`. À l'étape 2, les
+sources émettent 20 datagrammes (un toutes les 0,4 s, après 2 s) marqués du jeton `{token}`, vers
+le port {port}. À l'étape 3, l'évaluation lit ce que chaque récepteur a reçu (un flux compte
+pour reçu à partir de {minimum} datagrammes) et l'état des routeurs. Les groupes des flux
+d'évaluation : `{g_igmp1}` et `{g_igmp2}` (igmp), `{g_snoop}` (snoop), `{g_asm}` (asm), `{g_ssm}`
+et `{g_ssm_extra}` (ssm), `{g_msdp}` et `{g_scoped}` (msdp), `{g_fix}` (fix), `{g_v6}` (v6).
+""": """
+**Für die Lehrkraft.** Jede Frage endet mit ihrer Lösung für die Werte dieser Instanz. Die
+Zustände `solve_igmp`, `solve_snooping`, `solve_asm`, `solve_ssm`, `solve_msdp`, `solve_fix` und
+`solve_v6` (Reiter *Konfiguration anwenden*) wenden die Lösung eines einzigen Teils an und füllen
+seine Formulare aus. Der Zustand `final` wendet sie alle an, wartet auf den Aufbau der MSDP-Sitzung
+und füllt dann alle Formulare aus: Eine Bewertung, die direkt nach seiner Rückkehr gestartet wird,
+bringt alle Punkte, Bonus inbegriffen.
+
+Die Bewertung startet in Schritt 1 Empfänger (`/usr/local/sbin/mcast_probe.py recv`) auf
+`igmp_h1`, `igmp_h2`, `snoop_h1`, `asm_h`, `ssm_h`, `msdp_h`, `fix_h` und `v6_h` sowie passive
+Lauscher (`sniff`, die keiner Gruppe beitreten) auf `snoop_h2` und `ssm_h`. In Schritt 2 senden die
+Quellen 20 Datagramme (eines alle 0,4 s, nach 2 s), markiert mit dem Token `{token}`, an den
+Port {port}. In Schritt 3 liest die Bewertung, was jeder Empfänger erhalten hat (ein Strom gilt
+ab {minimum} Datagrammen als empfangen), und den Zustand der Router. Die Gruppen der
+Bewertungsströme: `{g_igmp1}` und `{g_igmp2}` (igmp), `{g_snoop}` (snoop), `{g_asm}` (asm), `{g_ssm}`
+und `{g_ssm_extra}` (ssm), `{g_msdp}` und `{g_scoped}` (msdp), `{g_fix}` (fix), `{g_v6}` (v6).
+""",
+    "Partie 1 — Les adresses multicast": "Teil 1 — Die Multicast-Adressen",
+    "Les adresses multicast": "Die Multicast-Adressen",
+    """
+Répondez sans machine, avec la section @@ref:addressing@@ :
+
+- adresse MAC de destination des trames du groupe `{mac_group}` :
+  @@{{mac:[0-9a-fA-F:.-]+}}@@
+- une **autre** adresse de groupe IPv4 qui donne la même adresse MAC : @@{{alias:[0-9.]+}}@@
+- nature des adresses suivantes :
+  - `{scope_a}` : @@{{scope_a:>lien local>>>link-local|contrôle inter-réseaux>>>internetwork-control|SSM>>>ssm|GLOP>>>glop|portée locale (site)>>>local-scope|portée organisation>>>organization-scope|globale>>>global}}@@
+  - `{scope_b}` : @@{{scope_b:>lien local>>>link-local|contrôle inter-réseaux>>>internetwork-control|SSM>>>ssm|GLOP>>>glop|portée locale (site)>>>local-scope|portée organisation>>>organization-scope|globale>>>global}}@@
+  - `{scope_c}` : @@{{scope_c:>lien local>>>link-local|contrôle inter-réseaux>>>internetwork-control|SSM>>>ssm|GLOP>>>glop|portée locale (site)>>>local-scope|portée organisation>>>organization-scope|globale>>>global}}@@
+- adresse du groupe *solicited-node* de l'adresse `{v6_address}` (l'hôte `v6_h`) :
+  @@{{sn:[0-9a-fA-F:]+}}@@
+- adresse MAC des trames envoyées à ce groupe : @@{{sn_mac:[0-9a-fA-F:.-]+}}@@
+""": """
+Antworten Sie ohne Maschine, mit Hilfe von Abschnitt @@ref:addressing@@:
+
+- Ziel-MAC-Adresse der Frames der Gruppe `{mac_group}`:
+  @@{{mac:[0-9a-fA-F:.-]+}}@@
+- eine **andere** IPv4-Gruppenadresse, die dieselbe MAC-Adresse ergibt: @@{{alias:[0-9.]+}}@@
+- Art der folgenden Adressen:
+  - `{scope_a}`: @@{{scope_a:>link-lokal>>>link-local|netzübergreifende Steuerung>>>internetwork-control|SSM>>>ssm|GLOP>>>glop|lokaler Gültigkeitsbereich (Standort)>>>local-scope|organisationsweiter Gültigkeitsbereich>>>organization-scope|global>>>global}}@@
+  - `{scope_b}`: @@{{scope_b:>link-lokal>>>link-local|netzübergreifende Steuerung>>>internetwork-control|SSM>>>ssm|GLOP>>>glop|lokaler Gültigkeitsbereich (Standort)>>>local-scope|organisationsweiter Gültigkeitsbereich>>>organization-scope|global>>>global}}@@
+  - `{scope_c}`: @@{{scope_c:>link-lokal>>>link-local|netzübergreifende Steuerung>>>internetwork-control|SSM>>>ssm|GLOP>>>glop|lokaler Gültigkeitsbereich (Standort)>>>local-scope|organisationsweiter Gültigkeitsbereich>>>organization-scope|global>>>global}}@@
+- Adresse der *Solicited-Node*-Gruppe der Adresse `{v6_address}` (der Host `v6_h`):
+  @@{{sn:[0-9a-fA-F:]+}}@@
+- MAC-Adresse der an diese Gruppe gesendeten Frames: @@{{sn_mac:[0-9a-fA-F:.-]+}}@@
+""",
+    """
+**Solution.**
+
+- `{mac_group}` : ses 23 bits de poids faible donnent **`{mac}`** ;
+- les 32 groupes de cette adresse MAC sont ceux qui ne diffèrent que par les 5 bits perdus, par
+  exemple **`{alias1}`**, `{alias2}` ou `{alias3}` (toute réponse de 224.0.0.0/4 autre que
+  `{mac_group}` et de même adresse MAC est acceptée) ;
+- `{scope_a}` : **{scope_a_class}** ; `{scope_b}` : **{scope_b_class}** ; `{scope_c}` :
+  **{scope_c_class}** ;
+- les 24 derniers bits de `{v6_address}` donnent **`{sn}`**, et l'adresse MAC **`{sn_mac}`**.
+
+Évaluation : `addressing_mac` (2), `addressing_alias` (2), `addressing_solicited_node` (2),
+`addressing_solicited_node_mac` (1) ; pour l'enseignant seulement (réponses choisies dans une
+liste) : `addressing_scope_a`, `addressing_scope_b`, `addressing_scope_c` (1 chacun).
+""": """
+**Lösung.**
+
+- `{mac_group}`: Seine 23 niederwertigen Bits ergeben **`{mac}`**;
+- die 32 Gruppen dieser MAC-Adresse sind diejenigen, die sich nur in den 5 verlorenen Bits
+  unterscheiden, zum Beispiel **`{alias1}`**, `{alias2}` oder `{alias3}` (jede Antwort aus
+  224.0.0.0/4 außer `{mac_group}` mit derselben MAC-Adresse wird akzeptiert);
+- `{scope_a}`: **{scope_a_class}**; `{scope_b}`: **{scope_b_class}**; `{scope_c}`:
+  **{scope_c_class}**;
+- die letzten 24 Bits von `{v6_address}` ergeben **`{sn}`**, und die MAC-Adresse **`{sn_mac}`**.
+
+Bewertung: `addressing_mac` (2), `addressing_alias` (2), `addressing_solicited_node` (2),
+`addressing_solicited_node_mac` (1); nur für die Lehrkraft (aus einer Liste gewählte Antworten):
+`addressing_scope_a`, `addressing_scope_b`, `addressing_scope_c` (je 1).
+""",
+    "adresse MAC d'un groupe IPv4": "MAC-Adresse einer IPv4-Gruppe",
+    "un autre groupe de même adresse MAC": "eine andere Gruppe mit derselben MAC-Adresse",
+    "nature d'une adresse multicast": "Art einer Multicast-Adresse",
+    "groupe solicited-node d'une adresse IPv6": "Solicited-Node-Gruppe einer IPv6-Adresse",
+    "adresse MAC d'un groupe IPv6": "MAC-Adresse einer IPv6-Gruppe",
+    "Partie 2 — IGMP sur le site igmp": "Teil 2 — IGMP am Standort igmp",
+    "IGMP : rapports, querier, versions": "IGMP: Reports, Querier, Versionen",
+    """
+Sur le réseau `igmp_lan`, `igmp_r2` fait déjà tourner IGMP : c'est le querier. `igmp_r1` n'a
+encore aucune configuration multicast (sections @@ref:igmp@@ et @@ref:frr@@).
+
+1. Sur `igmp_r2`, lisez `show ip igmp interface` et `show ip igmp groups`. Sur `igmp_h1`,
+   lancez `tcpdump -ni eth0 -v igmp`, puis faites rejoindre le groupe `{igmp_group}` à `igmp_h2`
+   (`iperf -s -u -B {igmp_group}`, arrêté par Ctrl-C) : observez les rapports et le départ
+   (destination, TTL, options IP). Comparez avec `cat /proc/net/igmp` sur `igmp_h2`.
+2. Activez IGMP, en **version 3**, sur l'interface `eth0` de `igmp_r1`, avec un intervalle des
+   requêtes de **{query_interval} s**. Qui est maintenant le querier du réseau ? Vérifiez-le sur
+   les deux routeurs.
+3. Forcez `igmp_h2` à utiliser **IGMPv2** sur `eth0` (section @@ref:host@@). Refaites rejoindre
+   un groupe à `igmp_h2` en observant le trafic IGMP, puis regardez `show ip igmp groups` sur
+   `igmp_r1` (section @@ref:compat@@).
+""": """
+Im Netz `igmp_lan` betreibt `igmp_r2` bereits IGMP: Er ist der Querier. `igmp_r1` hat noch
+keinerlei Multicast-Konfiguration (Abschnitte @@ref:igmp@@ und @@ref:frr@@).
+
+1. Lesen Sie auf `igmp_r2` `show ip igmp interface` und `show ip igmp groups`. Starten Sie auf
+   `igmp_h1` `tcpdump -ni eth0 -v igmp` und lassen Sie dann `igmp_h2` der Gruppe `{igmp_group}`
+   beitreten (`iperf -s -u -B {igmp_group}`, mit Strg-C beendet): Beobachten Sie die Reports und
+   den Austritt (Ziel, TTL, IP-Optionen). Vergleichen Sie mit `cat /proc/net/igmp` auf `igmp_h2`.
+2. Aktivieren Sie IGMP in **Version 3** auf dem Interface `eth0` von `igmp_r1`, mit einem
+   Anfrageintervall von **{query_interval} s**. Wer ist jetzt der Querier des Netzes? Prüfen Sie es
+   auf beiden Routern.
+3. Zwingen Sie `igmp_h2`, auf `eth0` **IGMPv2** zu verwenden (Abschnitt @@ref:host@@). Lassen Sie
+   `igmp_h2` erneut einer Gruppe beitreten und beobachten Sie dabei den IGMP-Verkehr; sehen Sie sich
+   dann `show ip igmp groups` auf `igmp_r1` an (Abschnitt @@ref:compat@@).
+""",
+    """
+**Solution.** Sur `igmp_r1` :
+
+```
+configure terminal
+ interface eth0
+  ip igmp
+  ip igmp version 3
+  ip igmp query-interval {query_interval}
+ exit
+end
+write
+```
+
+`igmp_r1` (`{r1}`) a une adresse plus petite que `igmp_r2` (`{r2}`) : il devient aussitôt le
+querier, et `igmp_r2` passe à `other`. Sur `igmp_h2` :
+`sysctl -w net.ipv4.conf.eth0.force_igmp_version=2` (ou `all`). Ses adhésions apparaissent
+alors en version 2 dans `show ip igmp groups` de `igmp_r1`, celles d'`igmp_h1` en version 3.
+
+Évaluation : `igmp_enabled` (3 : IGMP sur `eth0` d'`igmp_r1`), `igmp_query_interval` (2),
+`igmp_querier` (2 : `igmp_r1` est le querier), `igmp_h2_v2` (2 : la version forcée sur
+`igmp_h2`), `igmp_group_v3` (1 : `igmp_r1` connaît le groupe que rejoint `igmp_h1`),
+`igmp_group_v2` (1 : celui d'`igmp_h2`, en version 2).
+""": """
+**Lösung.** Auf `igmp_r1`:
+
+```
+configure terminal
+ interface eth0
+  ip igmp
+  ip igmp version 3
+  ip igmp query-interval {query_interval}
+ exit
+end
+write
+```
+
+`igmp_r1` (`{r1}`) hat eine kleinere Adresse als `igmp_r2` (`{r2}`): Er wird sofort zum
+Querier, und `igmp_r2` wechselt zu `other`. Auf `igmp_h2`:
+`sysctl -w net.ipv4.conf.eth0.force_igmp_version=2` (oder `all`). Seine Beitritte erscheinen
+dann in `show ip igmp groups` von `igmp_r1` als Version 2, die von `igmp_h1` als Version 3.
+
+Bewertung: `igmp_enabled` (3: IGMP auf `eth0` von `igmp_r1`), `igmp_query_interval` (2),
+`igmp_querier` (2: `igmp_r1` ist der Querier), `igmp_h2_v2` (2: die auf `igmp_h2` erzwungene
+Version), `igmp_group_v3` (1: `igmp_r1` kennt die Gruppe, der `igmp_h1` beitritt),
+`igmp_group_v2` (1: die von `igmp_h2`, in Version 2).
+""",
+    "Observations": "Beobachtungen",
+    """
+- querier du réseau avant votre configuration : @@{querier_before:>igmp_r1|igmp_r2}@@ ; le querier
+  est le routeur qui a @@{rule:>la plus petite adresse IP>>>lowest_address|la plus grande adresse IP>>>highest_address|la plus grande priorité>>>highest_priority|le plus ancien uptime>>>oldest}@@
+- adresse de destination des rapports d'IGMPv3 : @@{report_v3_dst:[0-9.]+}@@
+- adresse de destination des messages *Leave* d'IGMPv2 : @@{leave_v2_dst:[0-9.]+}@@
+- TTL des messages IGMP : @@{ttl:[0-9]+}@@
+- option IP présente dans les messages IGMP :
+  @@{option:>Router Alert>>>router_alert|Record Route>>>record_route|Timestamp>>>timestamp|Strict Source Route>>>source_route|aucune>>>none}@@
+""": """
+- Querier des Netzes vor Ihrer Konfiguration: @@{querier_before:>igmp_r1|igmp_r2}@@; der Querier
+  ist der Router mit @@{rule:>der kleinsten IP-Adresse>>>lowest_address|der größten IP-Adresse>>>highest_address|der höchsten Priorität>>>highest_priority|der längsten Uptime>>>oldest}@@
+- Zieladresse der Reports von IGMPv3: @@{report_v3_dst:[0-9.]+}@@
+- Zieladresse der *Leave*-Nachrichten von IGMPv2: @@{leave_v2_dst:[0-9.]+}@@
+- TTL der IGMP-Nachrichten: @@{ttl:[0-9]+}@@
+- in den IGMP-Nachrichten vorhandene IP-Option:
+  @@{option:>Router Alert>>>router_alert|Record Route>>>record_route|Timestamp>>>timestamp|Strict Source Route>>>source_route|keine>>>none}@@
+""",
+    """
+**Solution.** Avant votre configuration, le querier était **`igmp_r2`**, le seul routeur IGMP ; le
+querier est le routeur de **plus petite adresse IP**. Rapports d'IGMPv3 vers **224.0.0.22**,
+*Leave* d'IGMPv2 vers **224.0.0.2**, **TTL 1**, option **Router Alert**.
+
+Évaluation : `igmp_report_v3_destination`, `igmp_leave_v2_destination`, `igmp_ttl` (0,5 chacun) ;
+pour l'enseignant seulement : `igmp_querier_before`, `igmp_election_rule`, `igmp_ip_option` (0,5
+chacun).
+""": """
+**Lösung.** Vor Ihrer Konfiguration war der Querier **`igmp_r2`**, der einzige IGMP-Router; der
+Querier ist der Router mit der **kleinsten IP-Adresse**. Reports von IGMPv3 an **224.0.0.22**,
+*Leave* von IGMPv2 an **224.0.0.2**, **TTL 1**, Option **Router Alert**.
+
+Bewertung: `igmp_report_v3_destination`, `igmp_leave_v2_destination`, `igmp_ttl` (je 0,5);
+nur für die Lehrkraft: `igmp_querier_before`, `igmp_election_rule`, `igmp_ip_option` (je
+0,5).
+""",
+    "IGMP sur eth0 d'igmp_r1": "IGMP auf eth0 von igmp_r1",
+    "intervalle des requêtes d'igmp_r1": "Anfrageintervall von igmp_r1",
+    "igmp_r1 est le querier": "igmp_r1 ist der Querier",
+    "igmp_h2 forcé en IGMPv2": "IGMPv2 auf igmp_h2 erzwungen",
+    "igmp_r1 connaît le groupe d'igmp_h1 (IGMPv3)": "igmp_r1 kennt die Gruppe von igmp_h1 (IGMPv3)",
+    "igmp_r1 connaît le groupe d'igmp_h2, en IGMPv2": "igmp_r1 kennt die Gruppe von igmp_h2, in IGMPv2",
+    "adresse de destination d'un message IGMP": "Zieladresse einer IGMP-Nachricht",
+    "TTL des messages IGMP": "TTL der IGMP-Nachrichten",
+    "question de cours sur IGMP": "Theoriefrage zu IGMP",
+    "Partie 3 — IGMP snooping sur snoop_sw": "Teil 3 — IGMP Snooping auf snoop_sw",
+    "IGMP snooping": "IGMP Snooping",
+    """
+`snoop_sw` est un commutateur : un pont Linux `br0` réunit ses ports `eth0` (vers `snoop_src`),
+`eth1` (vers `snoop_h1`) et `eth2` (vers `snoop_h2`). Il n'y a pas de routeur multicast sur ce
+réseau. Le pont a été créé avec le snooping **désactivé** (section @@ref:snooping@@).
+
+1. Faites rejoindre le groupe `{group}` à `snoop_h1` (`iperf -s -u -B {group} -i 1`), lancez
+   `tcpdump -ni eth0 host {group}` sur `snoop_h2`, puis émettez vers ce groupe depuis `snoop_src`
+   (`iperf -c {group} -u -T 4 -t 10 -b 50K`). Qui reçoit le flux ?
+2. Activez le snooping sur `br0`, sans rien d'autre, et recommencez. Lisez la table des groupes
+   (`bridge mdb show`). Qu'est-ce qui a changé ?
+3. Faites de `br0` le **querier** du réseau, en **IGMPv3**, avec des requêtes émises depuis son
+   adresse (`{switch_ip}`). Après une dizaine de secondes, recommencez : `snoop_h2` ne doit plus
+   rien recevoir.
+4. Activez le **départ rapide** sur les deux ports des hôtes, `eth1` et `eth2`. Pourquoi ne
+   faut-il pas l'activer sur un port qui dessert plusieurs hôtes ?
+""": """
+`snoop_sw` ist ein Switch: Eine Linux-Bridge `br0` verbindet seine Ports `eth0` (zu `snoop_src`),
+`eth1` (zu `snoop_h1`) und `eth2` (zu `snoop_h2`). In diesem Netz gibt es keinen
+Multicast-Router. Die Bridge wurde mit **deaktiviertem** Snooping erstellt (Abschnitt @@ref:snooping@@).
+
+1. Lassen Sie `snoop_h1` der Gruppe `{group}` beitreten (`iperf -s -u -B {group} -i 1`), starten Sie
+   `tcpdump -ni eth0 host {group}` auf `snoop_h2` und senden Sie dann von `snoop_src` aus an diese
+   Gruppe (`iperf -c {group} -u -T 4 -t 10 -b 50K`). Wer empfängt den Strom?
+2. Aktivieren Sie das Snooping auf `br0`, sonst nichts, und wiederholen Sie den Versuch. Lesen Sie
+   die Gruppentabelle (`bridge mdb show`). Was hat sich geändert?
+3. Machen Sie `br0` zum **Querier** des Netzes, in **IGMPv3**, mit Anfragen, die von seiner
+   Adresse (`{switch_ip}`) gesendet werden. Wiederholen Sie den Versuch nach etwa zehn Sekunden:
+   `snoop_h2` darf nichts mehr empfangen.
+4. Aktivieren Sie das **schnelle Verlassen** (*fast leave*) auf den beiden Ports der Hosts, `eth1`
+   und `eth2`. Warum darf man es nicht auf einem Port aktivieren, der mehrere Hosts bedient?
+""",
+    """
+**Solution.** Snooping désactivé, le pont inonde le flux : `snoop_h2` le reçoit aussi. Avec le
+snooping seul, `bridge mdb show` contient bien `port eth1 grp {group}`, mais **`snoop_h2` reçoit
+toujours le flux** : le pont n'a détecté aucun querier, alors il continue d'inonder. Sur
+`snoop_sw` :
+
+```
+ip link set br0 type bridge mcast_snooping 1 mcast_querier 1 mcast_igmp_version 3 mcast_query_use_ifaddr 1
+bridge link set dev eth1 fastleave on
+bridge link set dev eth2 fastleave on
+```
+
+Une dizaine de secondes après l'activation du querier (le délai de réponse aux requêtes), seul
+`snoop_h1` reçoit le flux. Le départ rapide retire le port dès le premier *Leave* : sur un port
+partagé, les autres membres perdraient le flux jusqu'à leur prochain rapport.
+
+Évaluation : `snooping_enabled` (2), `snooping_querier` (2), `snooping_igmp_v3` (1),
+`snooping_fast_leave` (2 : `eth1` et `eth2`), `snooping_mdb` (2 : le pont a appris le groupe du
+flux d'évaluation sur `eth1`), `snooping_member_receives` (2 : `snoop_h1` le reçoit, le snooping
+actif),
+`snooping_no_flood` (3 : `snoop_h2` n'en voit aucune trame, compté seulement si `snoop_h1` le
+reçoit).
+""": """
+**Lösung.** Bei deaktiviertem Snooping flutet die Bridge den Strom: `snoop_h2` empfängt ihn
+ebenfalls. Mit dem Snooping allein enthält `bridge mdb show` zwar `port eth1 grp {group}`, aber
+**`snoop_h2` empfängt den Strom weiterhin**: Die Bridge hat keinen Querier erkannt, also flutet sie
+weiter. Auf `snoop_sw`:
+
+```
+ip link set br0 type bridge mcast_snooping 1 mcast_querier 1 mcast_igmp_version 3 mcast_query_use_ifaddr 1
+bridge link set dev eth1 fastleave on
+bridge link set dev eth2 fastleave on
+```
+
+Etwa zehn Sekunden nach der Aktivierung des Queriers (die Antwortverzögerung der Anfragen) empfängt
+nur noch `snoop_h1` den Strom. Das schnelle Verlassen entfernt den Port schon beim ersten *Leave*:
+An einem gemeinsam genutzten Port würden die anderen Mitglieder den Strom bis zu ihrem nächsten
+Report verlieren.
+
+Bewertung: `snooping_enabled` (2), `snooping_querier` (2), `snooping_igmp_v3` (1),
+`snooping_fast_leave` (2: `eth1` und `eth2`), `snooping_mdb` (2: die Bridge hat die Gruppe des
+Bewertungsstroms auf `eth1` gelernt), `snooping_member_receives` (2: `snoop_h1` empfängt ihn, bei
+aktivem Snooping),
+`snooping_no_flood` (3: `snoop_h2` sieht keinen Frame davon, nur gezählt, wenn `snoop_h1` ihn
+empfängt).
+""",
+    "snooping actif sur br0": "Snooping auf br0 aktiv",
+    "br0 est querier": "br0 ist Querier",
+    "requêtes de br0 en IGMPv3": "Anfragen von br0 in IGMPv3",
+    "départ rapide sur eth1 et eth2": "schnelles Verlassen auf eth1 und eth2",
+    "br0 a appris le groupe sur eth1": "br0 hat die Gruppe auf eth1 gelernt",
+    "snoop_h1 reçoit le flux": "snoop_h1 empfängt den Strom",
+    "snoop_h2 ne reçoit pas le flux": "snoop_h2 empfängt den Strom nicht",
+    "Partie 4 — PIM-SM sur le site asm": "Teil 4 — PIM-SM am Standort asm",
+    "PIM-SM avec un RP statique": "PIM-SM mit einem statischen RP",
+    """
+Le site `asm` est un triangle de routeurs : `asm_r1` dessert le réseau de la source `asm_src`,
+`asm_r3` celui du récepteur `asm_h`, et `asm_r2` sera le **point de rendez-vous** (RP), sur son
+adresse de bouclage `{rp}` (sections @@ref:pimsm@@ et @@ref:frr@@). Les routes statiques font
+passer le chemin le plus court de `asm_r3` vers la source par le lien direct `asm_l13`, et celui
+vers le RP par `asm_l23`.
+
+1. Activez PIM sur **toutes** les interfaces des trois routeurs, y compris celles des réseaux
+   d'hôtes, et sur l'interface de bouclage du RP. Vérifiez les voisinages
+   (`show ip pim neighbor`).
+2. Déclarez `{rp}` comme RP des groupes `{range}` sur les trois routeurs
+   (`show ip pim rp-info`).
+3. Activez IGMP sur l'interface de `asm_r3` du côté du récepteur.
+4. Faites rejoindre `{group}` à `asm_h` (`iperf -s -u -B {group} -i 1`), puis lisez
+   `show ip mroute` et `show ip pim upstream` sur les trois routeurs : quelles entrées ont été
+   créées, et jusqu'où ?
+5. Lancez un `tcpdump -ni eth1 pim` sur `asm_r2`, puis émettez depuis `asm_src`
+   (`iperf -c {group} -u -T 16 -t 30 -b 50K`). Suivez les messages PIM, puis relisez les tables
+   multicast : par où passe le flux au bout de quelques secondes ?
+""": """
+Der Standort `asm` ist ein Dreieck aus Routern: `asm_r1` bedient das Netz der Quelle `asm_src`,
+`asm_r3` das des Empfängers `asm_h`, und `asm_r2` wird der **Rendezvous Point** (RP) sein, auf seiner
+Loopback-Adresse `{rp}` (Abschnitte @@ref:pimsm@@ und @@ref:frr@@). Die statischen Routen führen
+den kürzesten Weg von `asm_r3` zur Quelle über den direkten Link `asm_l13` und den zum RP über
+`asm_l23`.
+
+1. Aktivieren Sie PIM auf **allen** Interfaces der drei Router, einschließlich derer der
+   Host-Netze, und auf dem Loopback-Interface des RP. Prüfen Sie die Nachbarschaften
+   (`show ip pim neighbor`).
+2. Deklarieren Sie `{rp}` auf den drei Routern als RP der Gruppen `{range}`
+   (`show ip pim rp-info`).
+3. Aktivieren Sie IGMP auf dem Interface von `asm_r3` auf der Seite des Empfängers.
+4. Lassen Sie `asm_h` der Gruppe `{group}` beitreten (`iperf -s -u -B {group} -i 1`) und lesen Sie
+   dann `show ip mroute` und `show ip pim upstream` auf den drei Routern: Welche Einträge wurden
+   erstellt, und bis wohin?
+5. Starten Sie ein `tcpdump -ni eth1 pim` auf `asm_r2` und senden Sie dann von `asm_src` aus
+   (`iperf -c {group} -u -T 16 -t 30 -b 50K`). Verfolgen Sie die PIM-Nachrichten und lesen Sie dann
+   die Multicast-Tabellen erneut: Welchen Weg nimmt der Strom nach einigen Sekunden?
+""",
+    """
+**Solution.** Sur `asm_r1` :
+
+```
+configure terminal
+ ip pim rp {rp} {range}
+ interface eth0
+  ip pim
+ exit
+ interface eth1
+  ip pim
+ exit
+ interface eth2
+  ip pim
+ exit
+end
+write
+```
+
+Sur `asm_r2`, la même chose avec `interface lo` / `ip pim` en plus (ses interfaces sont `eth0`
+et `eth1`). Sur `asm_r3`, la même chose, avec en plus `ip igmp` sur `eth2`.
+
+Quand `asm_h` rejoint le groupe, `asm_r3` crée (\\*,{group}) et envoie un *Join* (\\*,G) vers le RP
+par `eth0` (`asm_l23`) : `asm_r2` a aussi une entrée (\\*,G), d'interface d'entrée `lo`. Au premier
+datagramme, `asm_r1` (FHR) l'encapsule dans un **Register** vers le RP, qui le décapsule, le
+transmet sur l'arbre partagé, envoie un *Join* (S,G) vers la source puis un **Register-Stop**.
+Dès réception, `asm_r3` bascule sur l'arbre de source : son entrée (S,G) a pour interface
+d'entrée **`eth1`** (`asm_l13`, le lien direct), et `asm_r2` élague (S,G) (drapeaux `SRP`). Le
+TTL reçu par `asm_h` passe de 13 (via le RP) à 14.
+
+Évaluation : `asm_neighbors_l12`, `asm_neighbors_l23`, `asm_neighbors_l13` (2 chacun : les
+voisinages PIM des trois liens), `asm_source_lan` (1 : PIM sur `eth0` de `asm_r1`), `asm_rp_r1`,
+`asm_rp_r2`, `asm_rp_r3` (1 chacun : `{rp}` est le RP du groupe du flux d'évaluation),
+`asm_igmp` (2 : IGMP sur `eth2` de `asm_r3`), `asm_stream` (4 : `asm_h` reçoit le flux),
+`asm_spt` (3 : l'entrée (S,G) de `asm_r3` arrive par `eth1`).
+""": """
+**Lösung.** Auf `asm_r1`:
+
+```
+configure terminal
+ ip pim rp {rp} {range}
+ interface eth0
+  ip pim
+ exit
+ interface eth1
+  ip pim
+ exit
+ interface eth2
+  ip pim
+ exit
+end
+write
+```
+
+Auf `asm_r2` dasselbe, zusätzlich mit `interface lo` / `ip pim` (seine Interfaces sind `eth0`
+und `eth1`). Auf `asm_r3` dasselbe, zusätzlich mit `ip igmp` auf `eth2`.
+
+Wenn `asm_h` der Gruppe beitritt, erstellt `asm_r3` (\\*,{group}) und sendet ein *Join* (\\*,G) über
+`eth0` (`asm_l23`) in Richtung RP: `asm_r2` hat ebenfalls einen (\\*,G)-Eintrag, mit dem eingehenden
+Interface `lo`. Beim ersten Datagramm kapselt `asm_r1` (FHR) es in ein **Register** an den RP, der
+es entkapselt, über den Shared Tree weiterleitet, ein *Join* (S,G) in Richtung Quelle und dann ein
+**Register-Stop** sendet. Sobald der Strom ankommt, wechselt `asm_r3` zum Quellbaum: Sein
+(S,G)-Eintrag hat **`eth1`** (`asm_l13`, der direkte Link) als eingehendes Interface, und `asm_r2`
+schneidet (S,G) ab (Flags `SRP`). Die von `asm_h` empfangene TTL steigt von 13 (über den RP) auf 14.
+
+Bewertung: `asm_neighbors_l12`, `asm_neighbors_l23`, `asm_neighbors_l13` (je 2: die
+PIM-Nachbarschaften der drei Links), `asm_source_lan` (1: PIM auf `eth0` von `asm_r1`), `asm_rp_r1`,
+`asm_rp_r2`, `asm_rp_r3` (je 1: `{rp}` ist der RP der Gruppe des Bewertungsstroms),
+`asm_igmp` (2: IGMP auf `eth2` von `asm_r3`), `asm_stream` (4: `asm_h` empfängt den Strom),
+`asm_spt` (3: der (S,G)-Eintrag von `asm_r3` kommt über `eth1` herein).
+""",
+    """
+- interface RPF de `asm_r3` vers le RP (celle de son entrée (\\*,G)) : @@{rpf_iface:[a-z0-9]+}@@
+- message PIM qui porte vers le RP les premiers datagrammes de la source :
+  @@{fhr_message:>Hello>>>hello|Join>>>join|Register>>>register|Assert>>>assert|Bootstrap>>>bootstrap}@@
+- message par lequel le RP fait cesser cet envoi :
+  @@{rp_answer:>Prune>>>prune|Register-Stop>>>register-stop|Graft>>>graft|Assert>>>assert}@@
+""": """
+- RPF-Interface von `asm_r3` zum RP (das seines (\\*,G)-Eintrags): @@{rpf_iface:[a-z0-9]+}@@
+- PIM-Nachricht, die die ersten Datagramme der Quelle zum RP befördert:
+  @@{fhr_message:>Hello>>>hello|Join>>>join|Register>>>register|Assert>>>assert|Bootstrap>>>bootstrap}@@
+- Nachricht, mit der der RP diese Sendung beendet:
+  @@{rp_answer:>Prune>>>prune|Register-Stop>>>register-stop|Graft>>>graft|Assert>>>assert}@@
+""",
+    """
+**Solution.** Interface RPF vers le RP : **`{rpf}`** (la route statique vers `{rp}` passe par
+`asm_l23`). Les premiers datagrammes arrivent au RP dans des **Register**, le RP répond par un
+**Register-Stop**.
+
+Évaluation : `asm_rpf_interface` (1) ; pour l'enseignant seulement : `asm_register` (1),
+`asm_register_stop` (1).
+""": """
+**Lösung.** RPF-Interface zum RP: **`{rpf}`** (die statische Route nach `{rp}` verläuft über
+`asm_l23`). Die ersten Datagramme erreichen den RP in **Register**-Nachrichten, der RP antwortet mit
+einem **Register-Stop**.
+
+Bewertung: `asm_rpf_interface` (1); nur für die Lehrkraft: `asm_register` (1),
+`asm_register_stop` (1).
+""",
+    "voisinage PIM sur un lien du site asm": "PIM-Nachbarschaft auf einem Link des Standorts asm",
+    "PIM sur le réseau de la source": "PIM im Netz der Quelle",
+    "RP du groupe sur un routeur": "RP der Gruppe auf einem Router",
+    "IGMP du côté du récepteur": "IGMP auf der Seite des Empfängers",
+    "asm_h reçoit le flux": "asm_h empfängt den Strom",
+    "asm_r3 reçoit le flux par l'arbre de source": "asm_r3 empfängt den Strom über den Quellbaum",
+    "interface RPF vers le RP": "RPF-Interface zum RP",
+    "message PIM de l'enregistrement d'une source": "PIM-Nachricht der Registrierung einer Quelle",
+    "Partie 5 — PIM-SSM sur le site ssm": "Teil 5 — PIM-SSM am Standort ssm",
+    """
+Sur le site `ssm`, la source `ssm_src` a deux adresses : `{s1}` et `{s2}` (sur le même réseau).
+Il n'y a pas de RP (section @@ref:ssm@@).
+
+1. Activez PIM sur les interfaces de `ssm_r1` et de `ssm_r2`, et IGMP, en **version 3**, sur
+   l'interface de `ssm_r2` du côté de `ssm_h`.
+2. Sur `ssm_h`, abonnez-vous au canal ({s1}, `{group}`) : `iperf -s -u -B {group} -H {s1} -i 1`.
+   Émettez vers `{group}` depuis `ssm_src`, d'abord depuis `{s1}`
+   (`iperf -c {group} -u -T 16 -t 30 -b 50K -B {s1}`), puis en même temps depuis `{s2}`.
+   Comparez les tables multicast des deux routeurs et ce qui arrive sur `ssm_h`
+   (`tcpdump -ni eth0 host {group}`).
+3. Déclarez aussi les groupes `{extra}` comme groupes SSM, sur les deux routeurs, sans perdre
+   `{default}` (`show ip pim group-type`).
+""": """
+Am Standort `ssm` hat die Quelle `ssm_src` zwei Adressen: `{s1}` und `{s2}` (im selben Netz).
+Es gibt keinen RP (Abschnitt @@ref:ssm@@).
+
+1. Aktivieren Sie PIM auf den Interfaces von `ssm_r1` und `ssm_r2` sowie IGMP in **Version 3** auf
+   dem Interface von `ssm_r2` auf der Seite von `ssm_h`.
+2. Abonnieren Sie auf `ssm_h` den Kanal ({s1}, `{group}`): `iperf -s -u -B {group} -H {s1} -i 1`.
+   Senden Sie von `ssm_src` aus an `{group}`, zuerst von `{s1}`
+   (`iperf -c {group} -u -T 16 -t 30 -b 50K -B {s1}`), dann gleichzeitig auch von `{s2}`.
+   Vergleichen Sie die Multicast-Tabellen der beiden Router und das, was auf `ssm_h` ankommt
+   (`tcpdump -ni eth0 host {group}`).
+3. Deklarieren Sie auf beiden Routern auch die Gruppen `{extra}` als SSM-Gruppen, ohne
+   `{default}` zu verlieren (`show ip pim group-type`).
+""",
+    """
+**Solution.** Sur `ssm_r1` :
+
+```
+configure terminal
+ ip prefix-list {plist} seq 5 permit {default} le 32
+ ip prefix-list {plist} seq 10 permit {extra} le 32
+ ip pim ssm prefix-list {plist}
+ interface eth0
+  ip pim
+ exit
+ interface eth1
+  ip pim
+ exit
+end
+write
+```
+
+Sur `ssm_r2`, la même chose, avec en plus `ip igmp` et `ip igmp version 3` sur `eth1`.
+L'abonnement de `ssm_h` est un rapport IGMPv3 `INCLUDE` {{{s1}}} : `ssm_r2` envoie un *Join*
+({s1}, G) vers `ssm_r1`, qui ne transmet que ce canal. Le trafic de `{s2}` s'arrête à `ssm_r1`
+(entrée ({s2}, G) sans interface de sortie, drapeau `P`) : `ssm_h` n'en voit rien.
+
+Évaluation : `ssm_neighbor` (2 : voisinage PIM entre les deux routeurs), `ssm_source_lan` (1 :
+PIM sur `eth0` de `ssm_r1`), `ssm_igmp_v3` (2 : IGMPv3 sur `eth1` de `ssm_r2`), `ssm_stream` (3 :
+`ssm_h` reçoit le canal de `{s1}`), `ssm_source_filter` (2 : aucune trame de `{s2}` vers le groupe
+sur le réseau de `ssm_h`, compté seulement si le canal de `{s1}` arrive), `ssm_range_r1` et
+`ssm_range_r2` (1 chacun : un groupe de `{extra}` est SSM).
+""": """
+**Lösung.** Auf `ssm_r1`:
+
+```
+configure terminal
+ ip prefix-list {plist} seq 5 permit {default} le 32
+ ip prefix-list {plist} seq 10 permit {extra} le 32
+ ip pim ssm prefix-list {plist}
+ interface eth0
+  ip pim
+ exit
+ interface eth1
+  ip pim
+ exit
+end
+write
+```
+
+Auf `ssm_r2` dasselbe, zusätzlich mit `ip igmp` und `ip igmp version 3` auf `eth1`.
+Das Abonnement von `ssm_h` ist ein IGMPv3-Report `INCLUDE` {{{s1}}}: `ssm_r2` sendet ein *Join*
+({s1}, G) an `ssm_r1`, der nur diesen Kanal weiterleitet. Der Verkehr von `{s2}` endet an `ssm_r1`
+(Eintrag ({s2}, G) ohne ausgehendes Interface, Flag `P`): `ssm_h` sieht nichts davon.
+
+Bewertung: `ssm_neighbor` (2: PIM-Nachbarschaft zwischen den beiden Routern), `ssm_source_lan` (1:
+PIM auf `eth0` von `ssm_r1`), `ssm_igmp_v3` (2: IGMPv3 auf `eth1` von `ssm_r2`), `ssm_stream` (3:
+`ssm_h` empfängt den Kanal von `{s1}`), `ssm_source_filter` (2: kein Frame von `{s2}` an die Gruppe
+im Netz von `ssm_h`, nur gezählt, wenn der Kanal von `{s1}` ankommt), `ssm_range_r1` und
+`ssm_range_r2` (je 1: eine Gruppe aus `{extra}` ist SSM).
+""",
+    "voisinage PIM ssm_r1 – ssm_r2": "PIM-Nachbarschaft ssm_r1 – ssm_r2",
+    "IGMPv3 du côté du récepteur": "IGMPv3 auf der Seite des Empfängers",
+    "ssm_h reçoit le canal (S1, G)": "ssm_h empfängt den Kanal (S1, G)",
+    "le trafic de S2 n'atteint pas ssm_h": "der Verkehr von S2 erreicht ssm_h nicht",
+    "plage SSM étendue": "erweiterter SSM-Bereich",
+    "Partie 6 — MSDP et frontière sur le site msdp": "Teil 6 — MSDP und Grenze am Standort msdp",
+    "MSDP et portée administrative": "MSDP und administrativer Gültigkeitsbereich",
+    """
+Le site `msdp` réunit deux domaines PIM, déjà configurés : `msdp_r1` est le RP du domaine 1
+(`{rp1}`, celui de la source `msdp_src`), `msdp_r2` celui du domaine 2 (`{rp2}`, celui du
+récepteur `msdp_h`), chacun pour tous les groupes (`{all}`). PIM tourne sur le lien entre eux
+(section @@ref:msdp@@).
+
+1. Faites rejoindre `{group}` à `msdp_h`, émettez depuis `msdp_src` : le flux n'arrive pas.
+   Pourquoi ? Comparez `show ip mroute` sur les deux routeurs.
+2. Établissez une session **MSDP** entre les deux RP, entre leurs adresses de bouclage
+   (`show ip msdp peer`, puis `show ip msdp sa` pendant que la source émet). Le flux arrive-t-il ?
+3. Les groupes de portée organisation (`{scoped}`) ne doivent pas sortir du domaine 1. Posez
+   une **frontière** sur l'interface de `msdp_r1` vers `msdp_r2` (section @@ref:scoping@@), puis
+   vérifiez avec deux flux simultanés, vers `{group}` et vers `{scoped_group}` : le premier passe,
+   le second non.
+""": """
+Der Standort `msdp` vereint zwei bereits konfigurierte PIM-Domänen: `msdp_r1` ist der RP der
+Domäne 1 (`{rp1}`, der Domäne der Quelle `msdp_src`), `msdp_r2` der der Domäne 2 (`{rp2}`, der
+Domäne des Empfängers `msdp_h`), jeweils für alle Gruppen (`{all}`). PIM läuft auf dem Link
+zwischen ihnen (Abschnitt @@ref:msdp@@).
+
+1. Lassen Sie `msdp_h` der Gruppe `{group}` beitreten und senden Sie von `msdp_src` aus: Der Strom
+   kommt nicht an. Warum? Vergleichen Sie `show ip mroute` auf den beiden Routern.
+2. Bauen Sie eine **MSDP**-Sitzung zwischen den beiden RPs auf, zwischen ihren Loopback-Adressen
+   (`show ip msdp peer`, dann `show ip msdp sa`, während die Quelle sendet). Kommt der Strom an?
+3. Die Gruppen mit organisationsweitem Gültigkeitsbereich (`{scoped}`) dürfen die Domäne 1 nicht
+   verlassen. Setzen Sie eine **Grenze** auf dem Interface von `msdp_r1` zu `msdp_r2` (Abschnitt
+   @@ref:scoping@@) und prüfen Sie dann mit zwei gleichzeitigen Strömen, an `{group}` und an
+   `{scoped_group}`: Der erste kommt durch, der zweite nicht.
+""",
+    """
+**Solution.** Chaque RP ignore les sources de l'autre domaine : `msdp_r2` a l'entrée (\\*,G) de
+son récepteur, `msdp_r1` l'entrée (S,G) de sa source, mais personne ne fait le lien. Sur
+`msdp_r1` :
+
+```
+configure terminal
+ ip msdp peer {rp2} source {rp1}
+ ip prefix-list {plist} seq 5 deny {scoped} le 32
+ ip prefix-list {plist} seq 10 permit 224.0.0.0/4 le 32
+ interface {r1_link}
+  ip multicast boundary oil {plist}
+ exit
+end
+write
+```
+
+Sur `msdp_r2` : `ip msdp peer {rp1} source {rp2}`. Après une trentaine de secondes, la session
+est `established`. Dès que la source émet, `msdp_r1` envoie un SA, `msdp_r2` le met en cache
+(`SPT y`) et envoie un *Join* (S,G) vers la source : le flux passe. La frontière fait ignorer à
+`msdp_r1` les *Join* reçus sur `{r1_link}` pour `{scoped}` : l'entrée (S,G) de ces groupes reste
+sans interface de sortie (drapeau `P`), alors que leur SA traverse encore la session.
+
+Évaluation : `msdp_peer_r1`, `msdp_peer_r2` (2 chacun : la session est établie), `msdp_sa` (2 :
+`msdp_r2` a reçu le SA du flux d'évaluation), `msdp_stream` (4 : `msdp_h` reçoit le flux),
+`msdp_boundary_config` (1 : une frontière sur `{r1_link}` de `msdp_r1`, dont la liste refuse le
+groupe de portée organisation du flux d'évaluation), `msdp_boundary_blocks` (3 : `msdp_h` ne reçoit
+pas ce groupe, compté seulement si le premier flux passe).
+""": """
+**Lösung.** Kein RP kennt die Quellen der anderen Domäne: `msdp_r2` hat den (\\*,G)-Eintrag
+seines Empfängers, `msdp_r1` den (S,G)-Eintrag seiner Quelle, aber niemand stellt die Verbindung
+her. Auf `msdp_r1`:
+
+```
+configure terminal
+ ip msdp peer {rp2} source {rp1}
+ ip prefix-list {plist} seq 5 deny {scoped} le 32
+ ip prefix-list {plist} seq 10 permit 224.0.0.0/4 le 32
+ interface {r1_link}
+  ip multicast boundary oil {plist}
+ exit
+end
+write
+```
+
+Auf `msdp_r2`: `ip msdp peer {rp1} source {rp2}`. Nach etwa dreißig Sekunden ist die Sitzung
+`established`. Sobald die Quelle sendet, schickt `msdp_r1` ein SA, `msdp_r2` legt es im Cache ab
+(`SPT y`) und sendet ein *Join* (S,G) in Richtung Quelle: Der Strom kommt durch. Die Grenze lässt
+`msdp_r1` die auf `{r1_link}` für `{scoped}` empfangenen *Joins* ignorieren: Der (S,G)-Eintrag
+dieser Gruppen bleibt ohne ausgehendes Interface (Flag `P`), während ihr SA die Sitzung weiterhin
+durchquert.
+
+Bewertung: `msdp_peer_r1`, `msdp_peer_r2` (je 2: die Sitzung ist aufgebaut), `msdp_sa` (2:
+`msdp_r2` hat das SA des Bewertungsstroms empfangen), `msdp_stream` (4: `msdp_h` empfängt den Strom),
+`msdp_boundary_config` (1: eine Grenze auf `{r1_link}` von `msdp_r1`, deren Liste die Gruppe mit
+organisationsweitem Gültigkeitsbereich des Bewertungsstroms ablehnt), `msdp_boundary_blocks` (3:
+`msdp_h` empfängt diese Gruppe nicht, nur gezählt, wenn der erste Strom durchkommt).
+""",
+    "session MSDP établie": "MSDP-Sitzung aufgebaut",
+    "SA reçu par msdp_r2": "SA von msdp_r2 empfangen",
+    "msdp_h reçoit le flux de l'autre domaine": "msdp_h empfängt den Strom der anderen Domäne",
+    "frontière sur msdp_r1": "Grenze auf msdp_r1",
+    "le groupe de portée organisation ne sort pas du domaine 1": "die Gruppe mit organisationsweitem Gültigkeitsbereich verlässt die Domäne 1 nicht",
+    "Partie 7 — Dépannage sur le site fix": "Teil 7 — Fehlersuche am Standort fix",
+    "Un domaine PIM en panne": "Eine fehlerhafte PIM-Domäne",
+    """
+Le site `fix` est un domaine PIM-SM complet : `fix_r1` dessert la source `fix_src` et sert de RP
+(`{rp}`, son adresse de bouclage, pour les groupes `{range}`), `fix_r2` dessert le récepteur
+`fix_h`. Deux liens relient les routeurs : `fix_la` et `fix_lb`. Tout a été configuré par un
+collègue... mais `fix_h` ne reçoit pas le flux de `fix_src`.
+
+Trouvez et corrigez **toutes** les pannes : il y en a **quatre**. Ne cassez pas la conception
+du site : `{rp}` reste le RP, et le routage unicast peut être modifié s'il le faut. Suivez la
+méthode de la section @@ref:diagnostic@@, du récepteur vers la source, et testez avec
+`iperf -s -u -B {group} -i 1` sur `fix_h` et `iperf -c {group} -u -T 16 -t 60 -b 50K` sur
+`fix_src`.
+""": """
+Der Standort `fix` ist eine vollständige PIM-SM-Domäne: `fix_r1` bedient die Quelle `fix_src` und
+dient als RP (`{rp}`, seine Loopback-Adresse, für die Gruppen `{range}`), `fix_r2` bedient den
+Empfänger `fix_h`. Zwei Links verbinden die Router: `fix_la` und `fix_lb`. Alles wurde von einem
+Kollegen konfiguriert... aber `fix_h` empfängt den Strom von `fix_src` nicht.
+
+Finden und beheben Sie **alle** Fehler: Es gibt **vier**. Machen Sie das Design des Standorts nicht
+kaputt: `{rp}` bleibt der RP, und das Unicast-Routing darf bei Bedarf geändert werden. Folgen Sie
+der Methode aus Abschnitt @@ref:diagnostic@@, vom Empfänger zur Quelle hin, und testen Sie mit
+`iperf -s -u -B {group} -i 1` auf `fix_h` und `iperf -c {group} -u -T 16 -t 60 -b 50K` auf
+`fix_src`.
+""",
+    """
+**Solution.** Les quatre pannes :
+
+1. PIM n'est pas activé sur `eth0` de `fix_r1`, l'interface du réseau de la source : `fix_r1` ne
+   crée pas d'entrée (S,G) et n'enregistre pas la source. Correction : `interface eth0` /
+   `ip pim`.
+2. `fix_r1` filtre PIM : la règle `ip protocol {{ gre, pim }} drop` de la chaîne `input` de
+   `{nft}` jette les *Hello* et les *Join* de `fix_r2`. `fix_r2` voit `fix_r1` comme voisin, pas
+   l'inverse. Correction : retirer `pim` de la règle (ou toute la règle), puis `nft -f {nft}`.
+3. `fix_r2` désigne comme RP `{wrong}` (l'adresse de `fix_r1` sur `fix_la`) au lieu de `{rp}` : ses
+   *Join* (\\*,G) visent un routeur qui n'est pas le RP. Correction :
+   `no ip pim rp {wrong} {range}` puis `ip pim rp {rp} {range}`.
+4. La route statique de `fix_r2` vers `{rp}` passe par `fix_lb` (`{lb}`), où PIM n'est pas activé :
+   l'interface RPF vers le RP n'a pas de voisin PIM, aucun *Join* ne part. Correction : faire
+   passer la route par `fix_la` (`no ip route {rp}/32 {lb}` puis `ip route {rp}/32 {la}`), ou
+   activer PIM sur `fix_lb` des deux côtés.
+
+Après les corrections, il faut attendre le *Hello* suivant de `fix_r2` (au plus 30 s) avant que
+`fix_r1` le connaisse comme voisin et accepte ses *Join*.
+
+Évaluation : `fix_stream` (6 : `fix_h` reçoit le flux), `fix_source_lan` (2 : panne 1),
+`fix_pim_filter` (2 : panne 2, `fix_r1` a `fix_r2` pour voisin PIM), `fix_rp_address` (2 : panne 3,
+le RP du groupe sur `fix_r2`), `fix_rpf_to_rp` (2 : panne 4, l'interface de `fix_r2` vers `{rp}`
+a un voisin PIM).
+""": """
+**Lösung.** Die vier Fehler:
+
+1. PIM ist auf `eth0` von `fix_r1`, dem Interface zum Netz der Quelle, nicht aktiviert: `fix_r1`
+   erstellt keinen (S,G)-Eintrag und registriert die Quelle nicht. Korrektur: `interface eth0` /
+   `ip pim`.
+2. `fix_r1` filtert PIM: Die Regel `ip protocol {{ gre, pim }} drop` der Chain `input` von
+   `{nft}` verwirft die *Hellos* und die *Joins* von `fix_r2`. `fix_r2` sieht `fix_r1` als
+   Nachbarn, nicht umgekehrt. Korrektur: `pim` aus der Regel entfernen (oder die ganze Regel),
+   dann `nft -f {nft}`.
+3. `fix_r2` bestimmt `{wrong}` (die Adresse von `fix_r1` auf `fix_la`) statt `{rp}` als RP: Seine
+   *Joins* (\\*,G) zielen auf einen Router, der nicht der RP ist. Korrektur:
+   `no ip pim rp {wrong} {range}`, dann `ip pim rp {rp} {range}`.
+4. Die statische Route von `fix_r2` nach `{rp}` verläuft über `fix_lb` (`{lb}`), wo PIM nicht
+   aktiviert ist: Das RPF-Interface zum RP hat keinen PIM-Nachbarn, kein *Join* geht hinaus.
+   Korrektur: die Route über `fix_la` führen (`no ip route {rp}/32 {lb}`, dann
+   `ip route {rp}/32 {la}`) oder PIM auf `fix_lb` auf beiden Seiten aktivieren.
+
+Nach den Korrekturen muss man das nächste *Hello* von `fix_r2` abwarten (höchstens 30 s), bevor
+`fix_r1` ihn als Nachbarn kennt und seine *Joins* akzeptiert.
+
+Bewertung: `fix_stream` (6: `fix_h` empfängt den Strom), `fix_source_lan` (2: Fehler 1),
+`fix_pim_filter` (2: Fehler 2, `fix_r1` hat `fix_r2` als PIM-Nachbarn), `fix_rp_address` (2: Fehler 3,
+der RP der Gruppe auf `fix_r2`), `fix_rpf_to_rp` (2: Fehler 4, das Interface von `fix_r2` zu `{rp}`
+hat einen PIM-Nachbarn).
+""",
+    "Compte rendu": "Bericht",
+    """
+Décrivez brièvement chaque panne trouvée et sa correction (non noté automatiquement : votre
+enseignant le lira).
+
+@@{diagnosis:+6}@@
+""": """
+Beschreiben Sie kurz jeden gefundenen Fehler und seine Korrektur (nicht automatisch bewertet: Ihre
+Lehrkraft wird es lesen).
+
+@@{diagnosis:+6}@@
+""",
+    "fix_h reçoit le flux": "fix_h empfängt den Strom",
+    "fix_r1 voit fix_r2 comme voisin PIM": "fix_r1 sieht fix_r2 als PIM-Nachbarn",
+    "le bon RP sur fix_r2": "der richtige RP auf fix_r2",
+    "interface RPF de fix_r2 vers le RP avec un voisin PIM": "RPF-Interface von fix_r2 zum RP mit einem PIM-Nachbarn",
+    "Partie 8 — MLD et PIMv6 (bonus)": "Teil 8 — MLD und PIMv6 (Bonus)",
+    "Multicast IPv6 : MLD et PIMv6": "IPv6-Multicast: MLD und PIMv6",
+    """
+Le site `v6` est en IPv6 seulement ; le démon `pim6d` tourne sur `v6_r1` et `v6_r2`
+(section @@ref:ipv6@@).
+
+1. Activez PIMv6 sur les interfaces des deux routeurs, et MLD sur l'interface de `v6_r2` du côté
+   de `v6_h`. Vérifiez le voisinage (`show ipv6 pim neighbor`) : sous quelle adresse apparaît le
+   voisin ?
+2. Sur `v6_h`, abonnez-vous au canal SSM ({src}, `{group}`) :
+   `iperf -s -u -V -B {group} -H {src} -i 1`, puis émettez depuis `v6_src` :
+   `iperf -c {group} -u -V -T 16 -t 30 -b 50K`. Lisez `show ipv6 mld groups` et
+   `show ipv6 mroute` sur `v6_r2`. Quels autres groupes `v6_r2` connaît-il sur ce réseau, et
+   pourquoi ?
+""": """
+Der Standort `v6` ist ein reines IPv6-Netz; der Daemon `pim6d` läuft auf `v6_r1` und `v6_r2`
+(Abschnitt @@ref:ipv6@@).
+
+1. Aktivieren Sie PIMv6 auf den Interfaces beider Router und MLD auf dem Interface von `v6_r2` auf
+   der Seite von `v6_h`. Prüfen Sie die Nachbarschaft (`show ipv6 pim neighbor`): Unter welcher
+   Adresse erscheint der Nachbar?
+2. Abonnieren Sie auf `v6_h` den SSM-Kanal ({src}, `{group}`):
+   `iperf -s -u -V -B {group} -H {src} -i 1`, und senden Sie dann von `v6_src` aus:
+   `iperf -c {group} -u -V -T 16 -t 30 -b 50K`. Lesen Sie `show ipv6 mld groups` und
+   `show ipv6 mroute` auf `v6_r2`. Welche anderen Gruppen kennt `v6_r2` in diesem Netz, und
+   warum?
+""",
+    """
+**Solution.** Sur `v6_r1` : `interface eth0` / `ipv6 pim`, `interface eth1` / `ipv6 pim`. Sur
+`v6_r2` : `interface eth0` / `ipv6 pim`, `interface eth1` / `ipv6 pim` et `ipv6 mld`. Le voisin
+PIMv6 apparaît sous son adresse lien local (`fe80::…`). Le groupe est dans `ff3e::/32`, la plage
+SSM par défaut de `pim6d` : l'abonnement MLDv2 de `v6_h` fait envoyer un *Join* (S,G) à `v6_r2`.
+`show ipv6 mld groups` montre aussi `ff02::2`, `ff02::d`, `ff02::16` et les groupes
+*solicited-node* (`ff02::1:ff…`) des adresses des machines du réseau.
+
+Évaluation (bonus) : `v6_neighbor` (2 : voisinage PIMv6), `v6_mld` (1 : MLD sur `eth1` de `v6_r2`),
+`v6_mld_group` (1 : `v6_r2` connaît le groupe du flux d'évaluation), `v6_stream` (2 : `v6_h` reçoit
+le flux).
+""": """
+**Lösung.** Auf `v6_r1`: `interface eth0` / `ipv6 pim`, `interface eth1` / `ipv6 pim`. Auf
+`v6_r2`: `interface eth0` / `ipv6 pim`, `interface eth1` / `ipv6 pim` und `ipv6 mld`. Der
+PIMv6-Nachbar erscheint unter seiner link-lokalen Adresse (`fe80::…`). Die Gruppe liegt in
+`ff3e::/32`, dem Standard-SSM-Bereich von `pim6d`: Das MLDv2-Abonnement von `v6_h` veranlasst
+`v6_r2`, ein *Join* (S,G) zu senden. `show ipv6 mld groups` zeigt außerdem `ff02::2`, `ff02::d`,
+`ff02::16` und die *Solicited-Node*-Gruppen (`ff02::1:ff…`) der Adressen der Maschinen des Netzes.
+
+Bewertung (Bonus): `v6_neighbor` (2: PIMv6-Nachbarschaft), `v6_mld` (1: MLD auf `eth1` von `v6_r2`),
+`v6_mld_group` (1: `v6_r2` kennt die Gruppe des Bewertungsstroms), `v6_stream` (2: `v6_h` empfängt
+den Strom).
+""",
+    "voisinage PIMv6": "PIMv6-Nachbarschaft",
+    "MLD du côté du récepteur": "MLD auf der Seite des Empfängers",
+    "v6_r2 connaît le groupe du récepteur": "v6_r2 kennt die Gruppe des Empfängers",
+    "v6_h reçoit le flux": "v6_h empfängt den Strom",
 }}

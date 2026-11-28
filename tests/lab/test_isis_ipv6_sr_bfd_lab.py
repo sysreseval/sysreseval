@@ -747,9 +747,9 @@ class TestTexts:
         assert _totals(grade) == (100, 6)
 
     def test_translations(self, lab, data, tmp_pub_dir):
-        """The texts are French with every one translated in _TRANSLATIONS['en'] (the markup kept: checked
-        for every lab of the directory by test_draft_misc_translations.py)."""
-        assert set(lab._TRANSLATIONS) == {'en'} and lab.default_language == 'fr'
+        """The texts are French with every one translated in _TRANSLATIONS['en'] and _TRANSLATIONS['de'] (the
+        markup kept: checked for every lab of the directory by test_draft_misc_translations.py)."""
+        assert set(lab._TRANSLATIONS) == {'en', 'de'} and lab.default_language == 'fr'
         english = lab._TRANSLATIONS['en']
         assert set(english) == _tr_literals() and all(v and v.strip() for v in english.values())
         literals = _instructor_literals()
@@ -759,6 +759,21 @@ class TestTexts:
         assert lab.title.resolve('en') == "IS-IS: IPv6 multi-topology, segment routing and BFD"
         assert lab.NetScheme.solve_mt._sre_state_description.resolve('en') == \
             "Part 1: solution (IPv6 and multi-topology)"
+        # the German twins
+        german = lab._TRANSLATIONS['de']
+        assert set(german) == set(english) and all(v and v.strip() for v in german.values())
+        assert sum(v.lstrip().startswith(('**Lösung.**', '**Für die Lehrkraft.**'))
+                   for v in german.values()) == INSTRUCTOR_TEXTS
+        assert lab.title.resolve('de') == "IS-IS: IPv6-Multi-Topologie, Segment Routing und BFD"
+        assert lab.NetScheme.solve_mt._sre_state_description.resolve('de') == \
+            "Teil 1: Lösung (IPv6 und Multi-Topologie)"
+        grade, _ns = _simulate(lab, data, tmp_pub_dir, instructor_mode=True)
+        questions = grade.get_questions_ordered()
+        assert "| 1 — IPv6 und Multi-Topologie | `mt_*` | `mt_r1` bis `mt_r4`, die Hosts" in \
+            _text(questions[0].description, 'de')
+        part1 = _text(questions[1].description, 'de')
+        assert "`mt_r1`:\n\n```\nconfigure terminal" in part1
+        assert not [_text(q.title) for q in questions if '` :\n' in _text(q.description, 'de')]
 
     def test_instructor_texts_in_both_languages(self, lab, data, tmp_pub_dir):
         g1, ns1 = _simulate(lab, data, tmp_pub_dir, instructor_mode=True)

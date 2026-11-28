@@ -40,7 +40,8 @@ default_language = 'fr'
 tr = make_tr(default_language)
 
 title = tr("BGP : communautés, multichemin, confédérations et amortissement",
-           en="BGP: communities, multipath, confederations and dampening")
+           en="BGP: communities, multipath, confederations and dampening",
+           de="BGP: Communities, Multipath, Konföderationen und Dampening")
 shared_path = True
 allow_self_grade = True
 no_mark_on_self_grade = True
@@ -817,31 +818,36 @@ Documentation : [FRR — BGP](https://docs.frrouting.org/en/latest/bgp.html) (se
         self.cmd('dmp_cust', f"sleep 5; setsid -f {FLAP_SCRIPT} > /dev/null 2>&1", step=3)
 
     @sre_state(user_allowed=False, description=tr("Partie 1 : solution (communautés)",
-                                                  en="Part 1: solution (communities)"))
+                                                  en="Part 1: solution (communities)",
+                                                  de="Teil 1: Lösung (Communities)"))
     def solve_ne(self):
         self._apply(self.solution_ne())
         self.cmd('ne_r1', f"sleep {CONVERGE_WAIT}", step=2)
 
     @sre_state(user_allowed=False, description=tr("Partie 2 : solution (multichemin)",
-                                                  en="Part 2: solution (multipath)"))
+                                                  en="Part 2: solution (multipath)",
+                                                  de="Teil 2: Lösung (Multipath)"))
     def solve_mp(self):
         self._apply_mp()
         self.cmd('mp_r1', f"sleep {CONVERGE_WAIT}", step=2)
 
     @sre_state(user_allowed=False, description=tr("Partie 3 : solution (confédération)",
-                                                  en="Part 3: solution (confederation)"))
+                                                  en="Part 3: solution (confederation)",
+                                                  de="Teil 3: Lösung (Konföderation)"))
     def solve_cf(self):
         self._apply_cf()
         self.cmd('cf_r1', f"sleep {CONVERGE_WAIT}", step=3)
 
     @sre_state(user_allowed=False, description=tr("Partie 4 : solution (amortissement)",
-                                                  en="Part 4: solution (dampening)"))
+                                                  en="Part 4: solution (dampening)",
+                                                  de="Teil 4: Lösung (Dampening)"))
     def solve_dmp(self):
         self._apply(self.solution_dmp())
         self.cmd('dmp_r1', f"sleep {DAMPENING_WAIT}", step=2, timeout=DAMPENING_WAIT + 30)
 
     @sre_state(user_allowed=False, description=tr("Bonus : solution (graceful shutdown)",
-                                                  en="Bonus: solution (graceful shutdown)"))
+                                                  en="Bonus: solution (graceful shutdown)",
+                                                  de="Bonus: Lösung (Graceful Shutdown)"))
     def solve_gs(self):
         self._apply(self.solution_gs())
         self.cmd('gs_r1', f"sleep {CONVERGE_WAIT}", step=2)
@@ -895,7 +901,7 @@ def _vtysh_text(solution: Dict[str, List[str]]) -> Dict[str, str]:
                 depth += 1
         blocks.append((router, "\n".join(body + ["end", "write"])))
     return {lang: "\n\n".join(f"`{router}`{colon}\n\n```\n{body}\n```" for router, body in blocks)
-            for lang, colon in (('fr', " :"), ('en', ":"))}
+            for lang, colon in (('fr', " :"), ('en', ":"), ('de', ":"))}
 
 
 def _running_config(grade: Grade0, router: str) -> Dict:
@@ -1000,7 +1006,7 @@ class Grade(Grade0):
         # one table per language (its cells are tr() texts)
         site_rows = {lang: "\n".join(f"| {part.resolve(lang)} | `{site}_*` | {machines.resolve(lang)} |"
                                      for site, part, machines in sites)
-                     for lang in ('fr', 'en')}
+                     for lang in ('fr', 'en', 'de')}
         members: Dict[str, List[str]] = {}
         for m, nets in MACHINE_IFACES.items():
             for i, n in enumerate(nets):
@@ -2608,4 +2614,1030 @@ with `gs_isp1` still established).
     "trafic sortant par gs_isp2": "outgoing traffic through gs_isp2",
     "trafic entrant par gs_isp2": "incoming traffic through gs_isp2",
     "session avec gs_isp1 maintenue": "session with gs_isp1 kept up",
+}, 'de': {
+    "BGP : communautés, multichemin, confédérations et amortissement": "BGP: Communities, Multipath, Konföderationen und Dampening",
+    """
+**Sommaire**
+""": """
+**Inhalt**
+""",
+    "Les communautés": "Die Communities",
+    """
+Une **communauté** (RFC 1997) est une étiquette de 32 bits attachée à une route, notée `AS:valeur`
+(deux nombres de 16 bits ; l'AS est celui qui en définit le sens). Une route peut en porter
+plusieurs. Les communautés ne changent rien par elles-mêmes : ce sont les **politiques** des
+routeurs (`match community`) qui leur donnent un sens. Usages courants :
+
+- **marquer l'origine** d'une route (client, pair, fournisseur, site) pour la filtrer plus loin ;
+- **demander quelque chose à son fournisseur**, qui publie la liste des communautés qu'il
+  comprend : allonger l'AS_PATH vers tel pair, baisser la `local-preference`, ne pas annoncer dans
+  telle région…
+
+### @@sec:well-known@@ Les communautés bien connues
+
+Quelques valeurs de l'AS 65535 ont un sens fixé par une RFC, appliqué **par tous les routeurs sans
+configuration** :
+
+| nom (FRR) | valeur | effet |
+|-----------|--------|-------|
+| `no-export` | 65535:65281 (0xFFFFFF01) | ne pas annoncer la route hors de l'AS (ni hors de la confédération, section @@ref:confed@@) |
+| `no-advertise` | 65535:65282 | ne l'annoncer à **aucun** pair, même interne |
+| `local-AS` (NO_EXPORT_SUBCONFED) | 65535:65283 | ne pas l'annoncer hors de l'AS membre d'une confédération |
+| `blackhole` | 65535:666 | demande de blackholing de la destination (RFC 7999) |
+| `graceful-shutdown` | 65535:0 | lien bientôt en maintenance (RFC 8326, section @@ref:gshut@@) |
+
+**Où s'applique la vérification.** Un routeur décide d'annoncer une route à un pair d'après les
+communautés qu'elle porte **dans sa table**, **avant** la route-map de sortie. Une communauté
+ajoutée par la route-map de sortie est donc **transmise au pair** et c'est **lui** qui l'appliquera.
+C'est l'usage classique de `no-export` en ingénierie de trafic : un AS annonce son bloc à tous et,
+à un seul fournisseur, des préfixes plus spécifiques marqués `no-export` ; le fournisseur les utilise
+(la plus longue correspondance attire chez lui le trafic de ses clients vers ces préfixes) mais ne les
+propage pas : le reste de l'Internet ne voit que le bloc.
+
+### @@sec:communities-frr@@ Avec FRR
+
+```
+ip prefix-list TE seq 5 permit 198.51.100.0/24
+route-map TO-ISP permit 10
+ match ip address prefix-list TE
+ set community no-export additive        ! additive : ajoutée aux communautés déjà présentes
+exit
+route-map TO-ISP permit 20
+exit
+bgp community-list standard NOEXP seq 5 permit no-export
+route-map X permit 10
+ match community NOEXP
+```
+
+- Sans `additive`, `set community` **remplace** toutes les communautés de la route.
+- FRR envoie les communautés à ses pairs par défaut (`neighbor X send-community`, visible avec
+  `show running-config all`).
+- `show bgp ipv4 unicast P` affiche la ligne `Community:` d'un chemin ; `show bgp ipv4 unicast
+  community no-export` liste les routes qui portent une communauté. La vue d'ensemble `show bgp ipv4
+  unicast` ne les montre pas.
+- Il existe aussi les communautés **étendues** (RFC 4360, 64 bits : cibles de route des VPN, bande
+  passante) et les **grandes** communautés (RFC 8092, `AS:valeur1:valeur2` sur 3 × 32 bits, pour les
+  numéros d'AS de 32 bits).
+""": """
+Eine **Community** (RFC 1997) ist eine 32-Bit-Markierung, die an eine Route angehängt wird, geschrieben `AS:Wert`
+(zwei 16-Bit-Zahlen; das AS ist dasjenige, das ihre Bedeutung festlegt). Eine Route kann mehrere davon
+tragen. Communities bewirken von sich aus nichts: Erst die **Policies** der
+Router (`match community`) geben ihnen eine Bedeutung. Übliche Verwendungen:
+
+- **die Herkunft** einer Route **markieren** (Kunde, Peer, Provider, Standort), um sie an anderer Stelle zu filtern;
+- **den eigenen Provider um etwas bitten**, der die Liste der Communities veröffentlicht, die er
+  versteht: den AS_PATH in Richtung eines bestimmten Peers verlängern, die `local-preference` senken, in
+  einer bestimmten Region nicht ankündigen…
+
+### @@sec:well-known@@ Die Well-known Communities
+
+Einige Werte des AS 65535 haben eine durch einen RFC festgelegte Bedeutung, die **von allen Routern ohne
+Konfiguration** angewendet wird:
+
+| Name (FRR) | Wert | Wirkung |
+|-----------|--------|-------|
+| `no-export` | 65535:65281 (0xFFFFFF01) | die Route nicht außerhalb des AS ankündigen (auch nicht außerhalb der Konföderation, Abschnitt @@ref:confed@@) |
+| `no-advertise` | 65535:65282 | sie **keinem** Peer ankündigen, auch keinem internen |
+| `local-AS` (NO_EXPORT_SUBCONFED) | 65535:65283 | sie nicht außerhalb des Mitglieds-AS einer Konföderation ankündigen |
+| `blackhole` | 65535:666 | Bitte um Blackholing des Ziels (RFC 7999) |
+| `graceful-shutdown` | 65535:0 | Link demnächst in Wartung (RFC 8326, Abschnitt @@ref:gshut@@) |
+
+**Wo die Prüfung greift.** Ein Router entscheidet, ob er eine Route einem Peer ankündigt, anhand der
+Communities, die sie **in seiner Tabelle** trägt, **vor** der ausgehenden Route-Map. Eine Community, die
+von der ausgehenden Route-Map hinzugefügt wird, wird also **an den Peer weitergegeben**, und **er** ist es, der sie anwendet.
+Das ist die klassische Verwendung von `no-export` im Traffic Engineering: Ein AS kündigt seinen Block allen an und
+einem einzigen Provider zusätzlich spezifischere, mit `no-export` markierte Präfixe; der Provider verwendet sie
+(der längste Präfix-Match lenkt den Verkehr seiner Kunden zu diesen Präfixen zu ihm), gibt sie aber nicht
+weiter: Der Rest des Internets sieht nur den Block.
+
+### @@sec:communities-frr@@ Mit FRR
+
+```
+ip prefix-list TE seq 5 permit 198.51.100.0/24
+route-map TO-ISP permit 10
+ match ip address prefix-list TE
+ set community no-export additive        ! additive: zu den bereits vorhandenen Communities hinzugefügt
+exit
+route-map TO-ISP permit 20
+exit
+bgp community-list standard NOEXP seq 5 permit no-export
+route-map X permit 10
+ match community NOEXP
+```
+
+- Ohne `additive` **ersetzt** `set community` alle Communities der Route.
+- FRR sendet die Communities standardmäßig an seine Peers (`neighbor X send-community`, sichtbar mit
+  `show running-config all`).
+- `show bgp ipv4 unicast P` zeigt die Zeile `Community:` eines Pfades; `show bgp ipv4 unicast
+  community no-export` listet die Routen auf, die eine Community tragen. Die Übersicht `show bgp ipv4
+  unicast` zeigt sie nicht.
+- Es gibt außerdem die **erweiterten** Communities (RFC 4360, 64 Bit: Route Targets von VPNs, Link-Bandbreite)
+  und die **Large** Communities (RFC 8092, `AS:Wert1:Wert2` mit 3 × 32 Bit, für
+  32-Bit-AS-Nummern).
+""",
+    "Plusieurs chemins : l'ECMP": "Mehrere Pfade: ECMP",
+    """
+BGP choisit **un** meilleur chemin par préfixe (le processus de décision). Avec le **multichemin**,
+il installe aussi dans la table de routage les autres chemins **équivalents** : le noyau répartit
+alors le trafic entre plusieurs prochains sauts (**ECMP**, *Equal-Cost Multi-Path*).
+
+Deux chemins sont équivalents quand ils sont à égalité jusqu'à la métrique IGP vers le prochain saut :
+même `weight`, même `LOCAL_PREF`, même **longueur** d'AS_PATH, même `ORIGIN`, même `MED`, même type
+(eBGP ou iBGP) — et, par défaut, **le même AS voisin** (le premier AS de l'AS_PATH).
+
+- FRR active le multichemin **par défaut** (jusqu'à 64 chemins, `maximum-paths` n'apparaît dans la
+  configuration que s'il est changé) : deux sessions parallèles avec le même fournisseur donnent deux
+  prochains sauts sans rien configurer.
+- `bgp bestpath as-path multipath-relax` (mode `router bgp`) lève la condition du même AS voisin : seule
+  la longueur de l'AS_PATH compte. C'est ce qui permet de répartir entre **deux fournisseurs** (un
+  service présent chez les deux, un réseau de diffusion de contenu…).
+- `maximum-paths N` (address-family) limite le nombre de chemins eBGP installés, `maximum-paths ibgp N`
+  celui des chemins iBGP.
+- `show bgp ipv4 unicast` marque les chemins installés avec le meilleur par `=` (`multipath` dans le
+  détail d'un préfixe) ; `ip route` montre une route à plusieurs `nexthop`.
+
+### @@sec:hash@@ La répartition dans le noyau
+
+Le noyau ne répartit pas paquet par paquet (les segments d'une connexion arriveraient dans le
+désordre) mais **flux par flux** : il calcule un hachage d'en-têtes du paquet et en déduit le prochain
+saut. `net.ipv4.fib_multipath_hash_policy` choisit les champs :
+
+| valeur | champs | effet |
+|--------|--------|-------|
+| 0 (défaut) | adresses source et destination | tout le trafic entre deux machines suit le même chemin |
+| 1 | adresses, protocole et **ports** | les connexions d'une même machine se répartissent |
+
+```
+sysctl -w net.ipv4.fib_multipath_hash_policy=1                       # immédiat
+echo net.ipv4.fib_multipath_hash_policy=1 > /etc/sysctl.d/90-ecmp.conf  # au démarrage
+```
+""": """
+BGP wählt **einen** besten Pfad pro Präfix (der Entscheidungsprozess). Mit **Multipath**
+installiert es auch die anderen **gleichwertigen** Pfade in der Routingtabelle: Der Kernel verteilt
+dann den Verkehr auf mehrere Next Hops (**ECMP**, *Equal-Cost Multi-Path*).
+
+Zwei Pfade sind gleichwertig, wenn sie bis einschließlich der IGP-Metrik zum Next Hop gleichauf liegen:
+gleiches `weight`, gleiche `LOCAL_PREF`, gleiche AS_PATH-**Länge**, gleicher `ORIGIN`, gleicher `MED`, gleicher Typ
+(eBGP oder iBGP) — und, standardmäßig, **dasselbe Nachbar-AS** (das erste AS des AS_PATH).
+
+- FRR aktiviert Multipath **standardmäßig** (bis zu 64 Pfade, `maximum-paths` erscheint in der
+  Konfiguration nur, wenn es geändert wird): Zwei parallele Sitzungen mit demselben Provider ergeben zwei
+  Next Hops, ohne dass etwas konfiguriert werden muss.
+- `bgp bestpath as-path multipath-relax` (Modus `router bgp`) hebt die Bedingung desselben Nachbar-AS auf: Nur
+  die Länge des AS_PATH zählt. Das ermöglicht die Lastverteilung zwischen **zwei Providern** (ein
+  Dienst, der bei beiden vorhanden ist, ein Content Delivery Network…).
+- `maximum-paths N` (address-family) begrenzt die Anzahl der installierten eBGP-Pfade, `maximum-paths ibgp N`
+  die der iBGP-Pfade.
+- `show bgp ipv4 unicast` markiert die neben dem besten zusätzlich installierten Pfade mit `=` (`multipath` im
+  Detail eines Präfixes); `ip route` zeigt eine Route mit mehreren `nexthop`.
+
+### @@sec:hash@@ Die Verteilung im Kernel
+
+Der Kernel verteilt nicht Paket für Paket (die Segmente einer Verbindung kämen in falscher
+Reihenfolge an), sondern **Flow für Flow**: Er berechnet einen Hash über Header-Felder des Pakets und leitet daraus den Next
+Hop ab. `net.ipv4.fib_multipath_hash_policy` wählt die Felder:
+
+| Wert | Felder | Wirkung |
+|--------|--------|-------|
+| 0 (Standard) | Quell- und Zieladresse | der gesamte Verkehr zwischen zwei Maschinen folgt demselben Pfad |
+| 1 | Adressen, Protokoll und **Ports** | die Verbindungen einer Maschine werden verteilt |
+
+```
+sysctl -w net.ipv4.fib_multipath_hash_policy=1                       # sofort
+echo net.ipv4.fib_multipath_hash_policy=1 > /etc/sysctl.d/90-ecmp.conf  # beim Booten
+```
+""",
+    "Les confédérations": "Die Konföderationen",
+    """
+Les routeurs iBGP d'un AS doivent être maillés (n(n−1)/2 sessions) : une route apprise d'un pair iBGP
+n'est pas réannoncée à un autre. Deux solutions existent : le **réflecteur de routes** et la
+**confédération** (RFC 5065), qui découpe l'AS en plusieurs **AS membres** (des numéros privés).
+
+- Chaque AS membre est maillé en interne ; entre AS membres, les sessions sont des sessions
+  **eBGP de confédération**.
+- Vu de l'extérieur, la confédération est **un seul AS**, son **identifiant** : les voisins externes
+  déclarent `remote-as IDENTIFIANT`.
+- À l'intérieur, l'AS_PATH garde la trace des AS membres traversés dans un segment à part,
+  `AS_CONFED_SEQUENCE`, affiché **entre parenthèses** (`(65102) 64500`) ; il ne compte pas dans la
+  longueur de l'AS_PATH et sert à détecter les boucles entre membres. Il est **retiré** à la sortie :
+  l'extérieur ne voit que l'identifiant.
+- Sur une session eBGP de confédération, les attributs se comportent **comme en iBGP** : le
+  `NEXT_HOP`, la `LOCAL_PREF` et le `MED` sont **conservés**. L'IGP doit donc couvrir toute la
+  confédération (ou `next-hop-self` aux bords).
+- `no-export` garde une route dans la confédération entière ; `local-AS` (NO_EXPORT_SUBCONFED) la
+  garde dans son AS membre.
+
+```
+router bgp 65101                                ! le numéro de l'AS membre
+ bgp confederation identifier 64512             ! l'AS vu de l'extérieur
+ bgp confederation peers 65102                  ! les autres AS membres (voisins de confédération)
+ neighbor 10.0.0.2 remote-as 65101              ! iBGP dans l'AS membre
+ neighbor 10.0.0.2 update-source lo
+ neighbor 10.1.0.2 remote-as 65102              ! eBGP de confédération
+ neighbor 192.0.2.1 remote-as 64500             ! eBGP externe
+```
+
+`show bgp neighbors` indique le type de chaque session (`confed-external` dans le détail d'un chemin) ;
+`show bgp ipv4 unicast P` montre l'AS_PATH avec ses parenthèses.
+""": """
+Die iBGP-Router eines AS müssen vollständig vermascht sein (n(n−1)/2 Sitzungen): Eine von einem iBGP-Peer gelernte Route
+wird nicht an einen anderen weitergegeben. Es gibt zwei Lösungen: den **Route Reflector** und die
+**Konföderation** (RFC 5065), die das AS in mehrere **Mitglieds-AS** (private Nummern) aufteilt.
+
+- Jedes Mitglieds-AS ist intern vermascht; zwischen den Mitglieds-AS sind die Sitzungen
+  **Konföderations-eBGP**-Sitzungen.
+- Von außen gesehen ist die Konföderation **ein einziges AS**, ihre **Kennung** (Identifier): Die externen Nachbarn
+  deklarieren `remote-as KENNUNG`.
+- Im Inneren verfolgt der AS_PATH die durchlaufenen Mitglieds-AS in einem eigenen Segment,
+  `AS_CONFED_SEQUENCE`, das **in Klammern** angezeigt wird (`(65102) 64500`); es zählt nicht zur
+  Länge des AS_PATH und dient dazu, Schleifen zwischen Mitgliedern zu erkennen. Es wird beim Verlassen **entfernt**:
+  Von außen ist nur die Kennung sichtbar.
+- Auf einer Konföderations-eBGP-Sitzung verhalten sich die Attribute **wie bei iBGP**: Der
+  `NEXT_HOP`, die `LOCAL_PREF` und der `MED` werden **beibehalten**. Das IGP muss daher die gesamte
+  Konföderation abdecken (oder `next-hop-self` an den Rändern).
+- `no-export` hält eine Route innerhalb der gesamten Konföderation; `local-AS` (NO_EXPORT_SUBCONFED) hält sie
+  innerhalb ihres Mitglieds-AS.
+
+```
+router bgp 65101                                ! die Nummer des Mitglieds-AS
+ bgp confederation identifier 64512             ! das AS, von außen gesehen
+ bgp confederation peers 65102                  ! die anderen Mitglieds-AS (Konföderationsnachbarn)
+ neighbor 10.0.0.2 remote-as 65101              ! iBGP im Mitglieds-AS
+ neighbor 10.0.0.2 update-source lo
+ neighbor 10.1.0.2 remote-as 65102              ! Konföderations-eBGP
+ neighbor 192.0.2.1 remote-as 64500             ! externes eBGP
+```
+
+`show bgp neighbors` gibt den Typ jeder Sitzung an (`confed-external` im Detail eines Pfades);
+`show bgp ipv4 unicast P` zeigt den AS_PATH mit seinen Klammern.
+""",
+    "Amortir les oscillations": "Route-Flapping dämpfen",
+    """
+Une route qui oscille (*flap* : annoncée, retirée, annoncée…) fait recalculer et réannoncer chaque
+routeur de l'Internet à chaque changement. L'**amortissement** (*route flap dampening*, RFC 2439)
+pénalise ces routes :
+
+- chaque **retrait** ajoute **1000** à la pénalité de la route (une modification de ses attributs,
+  500) ; la pénalité **décroît exponentiellement** : elle est divisée par deux à chaque **demi-vie**
+  (*half-life*) ;
+- quand elle dépasse le seuil de **suppression**, la route est **supprimée** : gardée dans la table
+  (`d` : *damped*) mais ni choisie ni annoncée, même si elle est à nouveau présente ;
+- elle est réutilisée quand la pénalité redescend sous le seuil de **réutilisation**, et au plus tard
+  au bout de la **durée maximale de suppression**.
+
+| paramètre (FRR) | défaut |
+|-----------------|--------|
+| demi-vie | 15 min |
+| seuil de réutilisation | 750 |
+| seuil de suppression | 2000 |
+| durée maximale de suppression | 60 min |
+
+```
+router bgp 64512
+ address-family ipv4 unicast
+  bgp dampening 10 800 2500 40         ! demi-vie, réutilisation, suppression, durée maximale
+```
+
+- FRR n'amortit que les routes reçues en **eBGP** ; une configuration aux valeurs par défaut s'affiche
+  `bgp dampening` sans paramètres.
+- `show bgp ipv4 unicast dampening parameters`, `… dampening dampened-paths` (les routes supprimées et
+  l'heure de leur réutilisation), `… dampening flap-statistics` (le nombre d'oscillations) ; le détail
+  d'un préfixe donne sa pénalité.
+- L'amortissement est **déconseillé aujourd'hui** sous sa forme d'origine : un seul événement
+  (une panne de lien) produit plusieurs mises à jour successives pendant que BGP explore les chemins
+  de rechange, et une route stable mais malchanceuse se retrouve supprimée longtemps. La RFC 7196
+  recommande, si on l'utilise, un seuil de suppression bien plus haut (6000).
+""": """
+Eine Route, die flappt (*flap*: angekündigt, zurückgezogen, angekündigt…), lässt jeden Router des Internets
+bei jeder Änderung neu rechnen und neu ankündigen. **Dampening** (*route flap dampening*, RFC 2439)
+bestraft diese Routen:
+
+- jedes **Zurückziehen** addiert **1000** zum Strafwert (Penalty) der Route (eine Änderung ihrer Attribute:
+  500); der Strafwert **nimmt exponentiell ab**: Er halbiert sich nach jeder **Halbwertszeit**
+  (*half-life*);
+- wenn er die **Unterdrückungsschwelle** überschreitet, wird die Route **unterdrückt**: in der Tabelle behalten
+  (`d`: *damped*), aber weder ausgewählt noch angekündigt, selbst wenn sie wieder vorhanden ist;
+- sie wird wiederverwendet, wenn der Strafwert unter die **Wiederverwendungsschwelle** zurückfällt, spätestens
+  aber nach Ablauf der **maximalen Unterdrückungsdauer**.
+
+| Parameter (FRR) | Standard |
+|-----------------|--------|
+| Halbwertszeit | 15 min |
+| Wiederverwendungsschwelle | 750 |
+| Unterdrückungsschwelle | 2000 |
+| maximale Unterdrückungsdauer | 60 min |
+
+```
+router bgp 64512
+ address-family ipv4 unicast
+  bgp dampening 10 800 2500 40         ! Halbwertszeit, Wiederverwendung, Unterdrückung, maximale Dauer
+```
+
+- FRR dämpft nur die über **eBGP** empfangenen Routen; eine Konfiguration mit den Standardwerten wird
+  als `bgp dampening` ohne Parameter angezeigt.
+- `show bgp ipv4 unicast dampening parameters`, `… dampening dampened-paths` (die unterdrückten Routen und
+  der Zeitpunkt ihrer Wiederverwendung), `… dampening flap-statistics` (die Anzahl der Flaps); das Detail
+  eines Präfixes zeigt seinen Strafwert.
+- Dampening wird in seiner ursprünglichen Form **heute nicht mehr empfohlen**: Ein einziges Ereignis
+  (ein Link-Ausfall) erzeugt mehrere aufeinanderfolgende Updates, während BGP die Ersatzpfade
+  durchsucht, und eine stabile, aber unglückliche Route wird lange unterdrückt. RFC 7196
+  empfiehlt, wenn man es verwendet, eine deutlich höhere Unterdrückungsschwelle (6000).
+""",
+    "Une maintenance sans coupure : graceful shutdown": "Wartung ohne Unterbrechung: Graceful Shutdown",
+    """
+Couper une session BGP pour une maintenance (`neighbor X shutdown`) retire brutalement ses routes :
+le temps que les autres routeurs choisissent un autre chemin, du trafic est perdu. La communauté
+**GRACEFUL_SHUTDOWN** (65535:0, RFC 8326) permet de **vider** le lien d'abord, sans le couper : les
+routes qui passent par lui reçoivent une `LOCAL_PREF` de **0**, les chemins de secours deviennent les
+meilleurs, et la session peut ensuite être coupée sans perte.
+
+- Le routeur qui part en maintenance marque les routes qu'il **annonce** sur ce lien avec la
+  communauté ; le voisin, qui l'applique (FRR le fait de lui-même), leur donne une `LOCAL_PREF` de 0 :
+  le trafic **entrant** se déplace.
+- Il baisse lui-même la préférence des routes qu'il **reçoit** sur ce lien : le trafic **sortant** se
+  déplace.
+
+Avec FRR, `bgp graceful-shutdown` (mode `router bgp`) le fait pour **toutes** les sessions eBGP du
+routeur (dans les deux sens). `neighbor X graceful-shutdown` ne vise qu'une session, mais n'agit que
+sur les routes **reçues** de X (communauté et `LOCAL_PREF` 0) : pour le trafic entrant, on ajoute la
+communauté aux routes annoncées à X par une route-map de sortie (`set community graceful-shutdown
+additive`).
+""": """
+Eine BGP-Sitzung für eine Wartung abzuschalten (`neighbor X shutdown`) zieht ihre Routen schlagartig zurück:
+Bis die anderen Router einen anderen Pfad gewählt haben, geht Verkehr verloren. Die Community
+**GRACEFUL_SHUTDOWN** (65535:0, RFC 8326) ermöglicht es, den Link zuerst zu **leeren**, ohne ihn abzuschalten: Die
+Routen, die über ihn laufen, erhalten eine `LOCAL_PREF` von **0**, die Backup-Pfade werden zu den
+besten, und die Sitzung kann anschließend ohne Verlust abgeschaltet werden.
+
+- Der Router, der in Wartung geht, markiert die Routen, die er auf diesem Link **ankündigt**, mit der
+  Community; der Nachbar, der sie anwendet (FRR tut das von sich aus), gibt ihnen eine `LOCAL_PREF` von 0:
+  Der **eingehende** Verkehr verlagert sich.
+- Er senkt selbst die Präferenz der Routen, die er auf diesem Link **empfängt**: Der **ausgehende** Verkehr
+  verlagert sich.
+
+Mit FRR erledigt `bgp graceful-shutdown` (Modus `router bgp`) das für **alle** eBGP-Sitzungen des
+Routers (in beide Richtungen). `neighbor X graceful-shutdown` betrifft nur eine Sitzung, wirkt aber nur
+auf die von X **empfangenen** Routen (Community und `LOCAL_PREF` 0): Für den eingehenden Verkehr fügt man die
+Community den an X angekündigten Routen mit einer ausgehenden Route-Map hinzu (`set community graceful-shutdown
+additive`).
+""",
+    "FRR et vtysh": "FRR und vtysh",
+    """
+Les routeurs font tourner **FRRouting** ; on les configure avec `vtysh` (`configure terminal`,
+`write` pour enregistrer dans `/etc/frr/frr.conf`, `no` devant une ligne pour la supprimer). Rappels
+utiles :
+
+- une session **eBGP** ne s'ouvre aux routes qu'avec une politique en entrée et en sortie (RFC 8212 :
+  mention `(Policy)` dans `show bgp summary`) ou `no bgp ebgp-requires-policy` ;
+- `network P` n'annonce `P` que si une route identique existe dans la table de routage ;
+- entre loopbacks : `neighbor X update-source lo` ; `neighbor X next-hop-self` en iBGP.
+
+```
+show bgp ipv4 unicast summary              # sessions, état, préfixes reçus
+show bgp ipv4 unicast                      # table BGP : meilleur chemin (>), multichemin (=), supprimé (d)
+show bgp ipv4 unicast P                    # détail : AS_PATH, communautés, local-pref, multipath
+show bgp neighbors A.B.C.D                 # détail d'une session
+show bgp ipv4 unicast neighbors A.B.C.D advertised-routes
+show bgp ipv4 unicast community no-export
+show bgp ipv4 unicast dampening dampened-paths | flap-statistics | parameters
+clear bgp A.B.C.D [soft in|soft out]
+show ip ospf neighbor                      # l'IGP de la confédération
+```
+
+Documentation : [FRR — BGP](https://docs.frrouting.org/en/latest/bgp.html) (sections *Communities*,
+*Multipath*, *Confederation*, *Route Flap Dampening*, *Graceful Shutdown*).
+""": """
+Auf den Routern läuft **FRRouting**; man konfiguriert sie mit `vtysh` (`configure terminal`,
+`write` zum Speichern in `/etc/frr/frr.conf`, `no` vor einer Zeile, um sie zu löschen). Nützliche
+Erinnerungen:
+
+- eine **eBGP**-Sitzung tauscht nur mit einer eingehenden und einer ausgehenden Policy Routen aus (RFC 8212:
+  Vermerk `(Policy)` in `show bgp summary`) oder mit `no bgp ebgp-requires-policy`;
+- `network P` kündigt `P` nur an, wenn eine identische Route in der Routingtabelle existiert;
+- zwischen Loopbacks: `neighbor X update-source lo`; `neighbor X next-hop-self` bei iBGP.
+
+```
+show bgp ipv4 unicast summary              # Sitzungen, Zustand, empfangene Präfixe
+show bgp ipv4 unicast                      # BGP-Tabelle: bester Pfad (>), Multipath (=), unterdrückt (d)
+show bgp ipv4 unicast P                    # Detail: AS_PATH, Communities, local-pref, multipath
+show bgp neighbors A.B.C.D                 # Detail einer Sitzung
+show bgp ipv4 unicast neighbors A.B.C.D advertised-routes
+show bgp ipv4 unicast community no-export
+show bgp ipv4 unicast dampening dampened-paths | flap-statistics | parameters
+clear bgp A.B.C.D [soft in|soft out]
+show ip ospf neighbor                      # das IGP der Konföderation
+```
+
+Dokumentation: [FRR — BGP](https://docs.frrouting.org/en/latest/bgp.html) (Abschnitte *Communities*,
+*Multipath*, *Confederation*, *Route Flap Dampening*, *Graceful Shutdown*).
+""",
+    "Diagnostic": "Fehlersuche",
+    """
+- `ip route` : les routes BGP portent `proto bgp`, une route ECMP a plusieurs `nexthop` ;
+- `ip -s link show ethX` : les compteurs de paquets d'une interface (la répartition des flux) ;
+- `tcpdump -nvi ethX tcp port 179` : les messages BGP ; `/var/log/frr/frr.log` : le journal.
+
+| symptôme | causes à vérifier |
+|----------|-------------------|
+| un préfixe marqué `no-export` est quand même propagé | communauté perdue (`set community` sans `additive` ailleurs), route-map pas appliquée (`clear bgp X soft out`) |
+| un seul prochain saut malgré deux fournisseurs | AS voisins différents sans `multipath-relax`, AS_PATH de longueurs différentes |
+| tout le trafic d'une machine sur le même lien | hachage sur les seules adresses (`fib_multipath_hash_policy`) |
+| session de confédération en `Active` / `Idle` | AS membre ou identifiant différent, `confederation peers` oublié, pas de route vers la loopback du pair |
+| AS membres visibles hors de la confédération | le routeur de bord n'est pas configuré en confédération |
+| route marquée `d` | amortissement : attendre la réutilisation ou `clear bgp ipv4 unicast dampening` |
+""": """
+- `ip route`: Die BGP-Routen tragen `proto bgp`, eine ECMP-Route hat mehrere `nexthop`;
+- `ip -s link show ethX`: die Paketzähler eines Interfaces (wie die Flows verteilt werden);
+- `tcpdump -nvi ethX tcp port 179`: die BGP-Nachrichten; `/var/log/frr/frr.log`: das Log.
+
+| Symptom | zu prüfende Ursachen |
+|----------|-------------------|
+| ein mit `no-export` markiertes Präfix wird trotzdem weitergegeben | Community verloren (`set community` ohne `additive` an anderer Stelle), Route-Map nicht angewendet (`clear bgp X soft out`) |
+| nur ein Next Hop trotz zweier Provider | unterschiedliche Nachbar-AS ohne `multipath-relax`, AS_PATHs unterschiedlicher Länge |
+| der gesamte Verkehr einer Maschine auf demselben Link | Hash nur über die Adressen (`fib_multipath_hash_policy`) |
+| Konföderationssitzung in `Active` / `Idle` | anderes Mitglieds-AS oder andere Kennung, `confederation peers` vergessen, keine Route zur Loopback des Peers |
+| Mitglieds-AS außerhalb der Konföderation sichtbar | der Rand-Router ist nicht als Teil der Konföderation konfiguriert |
+| Route mit `d` markiert | Dampening: auf die Wiederverwendung warten oder `clear bgp ipv4 unicast dampening` |
+""",
+    "Partie 1 : solution (communautés)": "Teil 1: Lösung (Communities)",
+    "Partie 2 : solution (multichemin)": "Teil 2: Lösung (Multipath)",
+    "Partie 3 : solution (confédération)": "Teil 3: Lösung (Konföderation)",
+    "Partie 4 : solution (amortissement)": "Teil 4: Lösung (Dampening)",
+    "Bonus : solution (graceful shutdown)": "Bonus: Lösung (Graceful Shutdown)",
+    "1 — communautés bien connues": "1 — Well-known Communities",
+    "`ne_r1` ; `ne_isp`, `ne_far`, `ne_cust` sans terminal": "`ne_r1`; `ne_isp`, `ne_far`, `ne_cust` ohne Terminal",
+    "2 — multichemin": "2 — Multipath",
+    "`mp_r1`, l'hôte `mp_h1` ; `mp_isp1`, `mp_isp2` sans terminal": "`mp_r1`, der Host `mp_h1`; `mp_isp1`, `mp_isp2` ohne Terminal",
+    "3 — confédération": "3 — Konföderation",
+    "`cf_r1`, `cf_r2` (à configurer), `cf_r3`, `cf_r4` (déjà configurés) ; `cf_ext1`, `cf_ext2` sans terminal": "`cf_r1`, `cf_r2` (zu konfigurieren), `cf_r3`, `cf_r4` (bereits konfiguriert); `cf_ext1`, `cf_ext2` ohne Terminal",
+    "4 — amortissement": "4 — Dampening",
+    "`dmp_r1` ; `dmp_isp`, `dmp_cust` sans terminal": "`dmp_r1`; `dmp_isp`, `dmp_cust` ohne Terminal",
+    "bonus — graceful shutdown": "Bonus — Graceful Shutdown",
+    "`gs_r1` ; `gs_isp1`, `gs_isp2` sans terminal": "`gs_r1`; `gs_isp1`, `gs_isp2` ohne Terminal",
+    "Organisation du TP": "Aufbau des Labors",
+    """
+Lisez l'onglet **Informations** : il présente les communautés (dont les communautés bien connues),
+le multichemin, les confédérations, l'amortissement des oscillations et le *graceful shutdown*, leur
+configuration avec FRR et les commandes de diagnostic.
+
+**Le réseau.** Il est fait de **cinq sites indépendants**, un par partie. Chaque site a sa couleur
+sur le schéma :
+
+| partie | site | machines |
+|--------|------|----------|
+{site_rows}
+
+- Vous êtes l'opérateur de l'**AS {our_as}** : ses routeurs sont les `*_r1` de chaque site, et les
+  quatre routeurs `cf_r*` (l'AS {our_as} y est une confédération). Les autres routeurs appartiennent à
+  d'autres opérateurs : vous n'avez pas de terminal sur eux.
+- Les routeurs font tourner **FRRouting** (FRR) avec `bgpd` (et `ospfd` dans la confédération) :
+  configurez-les avec `vtysh`. Les sessions BGP de vos routeurs existent déjà, avec leurs politiques
+  (route-map `ALL`), sauf sur `cf_r1` et `cf_r2`.
+- Toutes les adresses sont en place, y compris les interfaces de bouclage (`lo`). Les fichiers
+  `/etc/hosts` contiennent les noms : `ne_isp-eth1` désigne l'adresse de l'interface `eth1` de
+  `ne_isp`, `cf_r2-lo` son adresse de bouclage.
+
+**Les AS des autres opérateurs.**
+
+| routeur | AS |
+|---------|----|
+{as_rows}
+
+**Plan d'adressage.** Les liens entre routeurs sont des /30. Les préfixes annoncés en BGP sont pris
+dans `{pub}`.
+
+| réseau | préfixe | interfaces |
+|--------|---------|------------|
+{addressing}
+
+**Consignes.**
+
+- Les parties sont **indépendantes** : faites-les dans l'ordre que vous voulez. Une partie terminée
+  rapporte tous ses points, quel que soit l'état des autres.
+- Enregistrez la configuration de FRR (`write` dans `vtysh`).
+- Une route-map modifiée prend effet au bout de quelques secondes ; `clear bgp A.B.C.D soft in|out`
+  la réapplique aussitôt.
+
+**Évaluation.** Chaque évaluation lit vos réponses, l'état de BGP sur les routeurs (sessions, tables,
+configuration), les tables de routage, et lance des `ping` et une série de flux depuis `mp_h1`.
+""": """
+Lesen Sie den Reiter **Informationen**: Er stellt die Communities (einschließlich der Well-known Communities),
+Multipath, die Konföderationen, das Dämpfen von Route-Flapping und *Graceful Shutdown* vor, ihre
+Konfiguration mit FRR und die Befehle zur Fehlersuche.
+
+**Das Netz.** Es besteht aus **fünf unabhängigen Standorten**, einem pro Teil. Jeder Standort hat seine eigene Farbe
+auf dem Schema:
+
+| Teil | Standort | Maschinen |
+|--------|------|----------|
+{site_rows}
+
+- Sie sind der Betreiber des **AS {our_as}**: Seine Router sind die `*_r1` jedes Standorts sowie die
+  vier Router `cf_r*` (das AS {our_as} ist dort eine Konföderation). Die übrigen Router gehören
+  anderen Betreibern: Auf ihnen haben Sie kein Terminal.
+- Auf den Routern läuft **FRRouting** (FRR) mit `bgpd` (und `ospfd` in der Konföderation):
+  Konfigurieren Sie sie mit `vtysh`. Die BGP-Sitzungen Ihrer Router bestehen bereits, mit ihren Policies
+  (Route-Map `ALL`), außer auf `cf_r1` und `cf_r2`.
+- Alle Adressen sind eingerichtet, einschließlich der Loopback-Interfaces (`lo`). Die Dateien
+  `/etc/hosts` enthalten die Namen: `ne_isp-eth1` bezeichnet die Adresse des Interfaces `eth1` von
+  `ne_isp`, `cf_r2-lo` die Loopback-Adresse von `cf_r2`.
+
+**Die AS der anderen Betreiber.**
+
+| Router | AS |
+|---------|----|
+{as_rows}
+
+**Adressplan.** Die Links zwischen Routern sind /30-Netze. Die in BGP angekündigten Präfixe stammen
+aus `{pub}`.
+
+| Netz | Präfix | Interfaces |
+|--------|---------|------------|
+{addressing}
+
+**Hinweise.**
+
+- Die Teile sind **unabhängig**: Bearbeiten Sie sie in beliebiger Reihenfolge. Ein abgeschlossener Teil
+  bringt alle seine Punkte, unabhängig vom Zustand der anderen.
+- Speichern Sie die Konfiguration von FRR (`write` in `vtysh`).
+- Eine geänderte Route-Map wird nach einigen Sekunden wirksam; `clear bgp A.B.C.D soft in|out`
+  wendet sie sofort erneut an.
+
+**Bewertung.** Jede Bewertung liest Ihre Antworten, den BGP-Zustand auf den Routern (Sitzungen, Tabellen,
+Konfiguration), die Routingtabellen, und startet `ping`-Befehle sowie eine Reihe von Flows von `mp_h1` aus.
+""",
+    """
+**Pour l'enseignant.** Chaque question se termine par sa solution pour les valeurs de cette
+instance. Les états `solve_ne`, `solve_mp`, `solve_cf`, `solve_dmp` et `solve_gs` (onglet *Appliquer
+une configuration*) appliquent la solution d'une seule partie et remplissent ses formulaires. L'état
+`final` les applique toutes et attend {wait} s (la suppression du préfixe instable) puis remplit tous
+les formulaires : une évaluation lancée dès son retour donne tous les points, bonus compris.
+
+`dmp_cust` retire et réannonce son préfixe instable toutes les {half} s (`{script}`, lancé par l'état
+initial ; il ne survit pas au redémarrage de la machine).
+""": """
+**Für die Lehrkraft.** Jede Frage endet mit ihrer Lösung für die Werte dieser
+Instanz. Die Zustände `solve_ne`, `solve_mp`, `solve_cf`, `solve_dmp` und `solve_gs` (Reiter *Konfiguration
+anwenden*) wenden die Lösung eines einzelnen Teils an und füllen seine Formulare aus. Der Zustand
+`final` wendet sie alle an und wartet {wait} s (die Unterdrückung des instabilen Präfixes), dann füllt er alle
+Formulare aus: Eine direkt nach seiner Rückkehr gestartete Bewertung ergibt alle Punkte, Bonus inbegriffen.
+
+`dmp_cust` zieht sein instabiles Präfix alle {half} s zurück und kündigt es erneut an (`{script}`, gestartet vom
+Anfangszustand; es übersteht keinen Neustart der Maschine).
+""",
+    "Partie 1 — communautés bien connues (site ne)": "Teil 1 — Well-known Communities (Standort ne)",
+    "Communautés bien connues": "Well-known Communities",
+    """
+`ne_r1` a un fournisseur, `ne_isp` (AS {asi}), qui a lui-même pour pair `ne_far` (AS {asf}, « le
+reste de l'Internet »), et un client, `ne_cust` (AS {asc}). Il annonce votre bloc `{own}`.
+
+`ne_cust` annonce trois préfixes : `{c1}` sans communauté, `{c2}` marqué **`no-export`** et `{c3}`
+marqué **`no-advertise`** (sections @@ref:communities@@ et @@ref:well-known@@).
+
+1. **Observation.** Sur `ne_r1`, quels préfixes de `ne_cust` reçoit-on, avec quelles communautés
+   (`show bgp ipv4 unicast P`) ? Lesquels annonce-t-il à `ne_isp` (`show bgp ipv4 unicast neighbors
+   {isp} advertised-routes`) ? Pourquoi ?
+2. **Ingénierie de trafic.** Annoncez à `ne_isp` (et seulement à lui) les deux /24 `{te1}` et `{te2}`
+   de votre bloc, marqués **`no-export`** : `ne_isp` doit les recevoir, `ne_far` ne voir que `{own}`.
+   Les routes statiques vers `blackhole` de ces deux /24 existent déjà.
+3. **Demande du client.** `ne_cust` veut que `{c1}` ne soit pas propagé au-delà de votre fournisseur :
+   marquez-le **`no-export`** vers `ne_isp`.
+4. Vérifiez chez `ne_isp` (`advertised-routes`) et chez `ne_far` (`ping {far_addr}` depuis `ne_r1`
+   passe toujours).
+""": """
+`ne_r1` hat einen Provider, `ne_isp` (AS {asi}), der selbst `ne_far` als Peer hat (AS {asf}, „der
+Rest des Internets“), und einen Kunden, `ne_cust` (AS {asc}). Er kündigt Ihren Block `{own}` an.
+
+`ne_cust` kündigt drei Präfixe an: `{c1}` ohne Community, `{c2}` markiert mit **`no-export`** und `{c3}`
+markiert mit **`no-advertise`** (Abschnitte @@ref:communities@@ und @@ref:well-known@@).
+
+1. **Beobachtung.** Welche Präfixe von `ne_cust` empfängt man auf `ne_r1`, mit welchen Communities
+   (`show bgp ipv4 unicast P`)? Welche davon kündigt er `ne_isp` an (`show bgp ipv4 unicast neighbors
+   {isp} advertised-routes`)? Warum?
+2. **Traffic Engineering.** Kündigen Sie `ne_isp` (und nur ihm) die beiden /24 `{te1}` und `{te2}`
+   Ihres Blocks an, markiert mit **`no-export`**: `ne_isp` muss sie empfangen, `ne_far` darf nur `{own}` sehen.
+   Die statischen Routen nach `blackhole` dieser beiden /24 existieren bereits.
+3. **Wunsch des Kunden.** `ne_cust` möchte, dass `{c1}` nicht über Ihren Provider hinaus weitergegeben wird:
+   Markieren Sie es in Richtung `ne_isp` mit **`no-export`**.
+4. Prüfen Sie bei `ne_isp` (`advertised-routes`) und bei `ne_far` (`ping {far_addr}` von `ne_r1` aus
+   funktioniert weiterhin).
+""",
+    """
+**Solution.**
+
+{solution}
+
+La route-map de sortie ajoute la communauté **après** la vérification des communautés bien connues
+par `ne_r1` : les routes partent chez `ne_isp`, qui les garde pour lui. `{c2}` (`no-export` posé par
+le client) n'est pas annoncé à `ne_isp` (session eBGP) ; `{c3}` (`no-advertise`) n'arrive même pas
+chez `ne_r1` : `ne_cust` ne l'annonce à personne.
+
+Évaluation : `ne_te_isp` (3 : les deux /24 chez `ne_isp` avec `no-export`), `ne_te_far` (3 : `ne_far`
+a `{own}` mais aucun des /24), `ne_c1_isp` (2 : `{c1}` chez `ne_isp` avec `no-export`), `ne_c1_far`
+(2 : absent de `ne_far`), `ne_reach` (2 : `ne_far` joint `{te_addr}`).
+""": """
+**Lösung.**
+
+{solution}
+
+Die ausgehende Route-Map fügt die Community **nach** der Prüfung der Well-known Communities
+durch `ne_r1` hinzu: Die Routen gehen zu `ne_isp`, der sie für sich behält. `{c2}` (`no-export`, vom
+Kunden gesetzt) wird `ne_isp` nicht angekündigt (eBGP-Sitzung); `{c3}` (`no-advertise`) kommt nicht einmal
+bei `ne_r1` an: `ne_cust` kündigt es niemandem an.
+
+Bewertung: `ne_te_isp` (3: die beiden /24 bei `ne_isp` mit `no-export`), `ne_te_far` (3: `ne_far`
+hat `{own}`, aber keines der /24), `ne_c1_isp` (2: `{c1}` bei `ne_isp` mit `no-export`), `ne_c1_far`
+(2: fehlt bei `ne_far`), `ne_reach` (2: `ne_far` erreicht `{te_addr}`).
+""",
+    "Observations sur le site ne": "Beobachtungen zu Standort ne",
+    """
+- communauté de `{c2}` vue par `ne_r1` : @@{{c2:[a-zA-Z0-9:-]+}}@@
+- au départ, nombre de préfixes de `ne_cust` que `ne_r1` annonce à `ne_isp` : @@{{count:[0-9]+}}@@
+- valeur de `no-export` (forme `AS:valeur`) : @@{{value:[0-9:]+}}@@
+- `{c3}` :
+  @@{{c3:>n'arrive jamais chez ne_r1>>>never|arrive chez ne_r1 qui ne le réannonce pas>>>stops|arrive chez ne_isp qui ne le réannonce pas>>>isp|est propagé partout>>>everywhere}}@@
+""": """
+- Community von `{c2}`, wie sie `ne_r1` sieht: @@{{c2:[a-zA-Z0-9:-]+}}@@
+- zu Beginn: Anzahl der Präfixe von `ne_cust`, die `ne_r1` an `ne_isp` ankündigt: @@{{count:[0-9]+}}@@
+- Wert von `no-export` (Form `AS:Wert`): @@{{value:[0-9:]+}}@@
+- `{c3}`:
+  @@{{c3:>erreicht ne_r1 nie>>>never|erreicht ne_r1, der es nicht weiter ankündigt>>>stops|erreicht ne_isp, der es nicht weiter ankündigt>>>isp|wird überall weitergegeben>>>everywhere}}@@
+""",
+    """
+**Solution.** **no-export** ; **1** (`{c1}` seulement) ; **{value}** (0xFFFFFF01) ; `{c3}`
+**n'arrive jamais chez `ne_r1`** (`no-advertise` : `ne_cust` ne l'annonce à aucun pair).
+
+Évaluation : `ne_q_c2`, `ne_q_count`, `ne_q_value` (1 chacun) et, pour l'enseignant seulement,
+`ne_q_c3` (1).
+""": """
+**Lösung.** **no-export**; **1** (nur `{c1}`); **{value}** (0xFFFFFF01); `{c3}`
+**erreicht `ne_r1` nie** (`no-advertise`: `ne_cust` kündigt es keinem Peer an).
+
+Bewertung: `ne_q_c2`, `ne_q_count`, `ne_q_value` (je 1) und, nur für die Lehrkraft,
+`ne_q_c3` (1).
+""",
+    "les /24 annoncés au fournisseur avec no-export": "die /24, die dem Provider mit no-export angekündigt werden",
+    "au-delà du fournisseur, seul le bloc est visible": "jenseits des Providers ist nur der Block sichtbar",
+    "préfixe du client marqué no-export vers le fournisseur": "Präfix des Kunden in Richtung Provider mit no-export markiert",
+    "préfixe du client non propagé au-delà": "Präfix des Kunden nicht darüber hinaus weitergegeben",
+    "le reste de l'Internet joint toujours le bloc": "der Rest des Internets erreicht den Block weiterhin",
+    "communauté posée par le client": "vom Kunden gesetzte Community",
+    "préfixes du client annoncés au fournisseur": "dem Provider angekündigte Präfixe des Kunden",
+    "valeur de no-export": "Wert von no-export",
+    "effet de no-advertise": "Wirkung von no-advertise",
+    "Partie 2 — multichemin (site mp)": "Teil 2 — Multipath (Standort mp)",
+    "Répartir le trafic sur plusieurs chemins": "Den Verkehr auf mehrere Pfade verteilen",
+    """
+`mp_r1` a deux liens et deux sessions avec `mp_isp1` (AS {as1}), une session avec `mp_isp2`
+(AS {as2}). `mp_isp1` annonce `{q}` ; un service présent chez les deux fournisseurs, `{p}`, est
+annoncé par chacun avec un AS_PATH d'un seul AS. L'hôte `mp_h1` (`{h1}`) est derrière `mp_r1`.
+
+1. **Observation.** Sur `mp_r1` : combien de prochains sauts pour `{q}` et pour `{p}` (`ip route`,
+   `show bgp ipv4 unicast`, marque `=`) ? Pourquoi `mp_isp2` n'est-il pas utilisé pour `{p}` (section
+   @@ref:multipath@@) ?
+2. **Multichemin entre fournisseurs.** Faites installer par `mp_r1` les trois chemins de `{p}`.
+3. **Répartition.** Depuis `mp_h1`, `python3 {flows} {p_addr} 60 40000` envoie un datagramme UDP depuis
+   chacun de 60 ports source. Regardez les compteurs des interfaces de `mp_r1` (`ip -s link`) :
+   comment se répartissent ces flux ? Faites en sorte qu'ils se répartissent sur les trois liens, de
+   façon durable (section @@ref:hash@@).
+""": """
+`mp_r1` hat zwei Links und zwei Sitzungen mit `mp_isp1` (AS {as1}) sowie eine Sitzung mit `mp_isp2`
+(AS {as2}). `mp_isp1` kündigt `{q}` an; ein Dienst, der bei beiden Providern vorhanden ist, `{p}`, wird
+von jedem mit einem AS_PATH aus einem einzigen AS angekündigt. Der Host `mp_h1` (`{h1}`) befindet sich hinter `mp_r1`.
+
+1. **Beobachtung.** Auf `mp_r1`: Wie viele Next Hops gibt es für `{q}` und für `{p}` (`ip route`,
+   `show bgp ipv4 unicast`, Markierung `=`)? Warum wird `mp_isp2` für `{p}` nicht verwendet (Abschnitt
+   @@ref:multipath@@)?
+2. **Multipath zwischen Providern.** Sorgen Sie dafür, dass `mp_r1` die drei Pfade von `{p}` installiert.
+3. **Verteilung.** Von `mp_h1` aus sendet `python3 {flows} {p_addr} 60 40000` ein UDP-Datagramm von
+   jedem von 60 Quellports. Sehen Sie sich die Zähler der Interfaces von `mp_r1` an (`ip -s link`):
+   Wie verteilen sich diese Flows? Sorgen Sie dafür, dass sie sich dauerhaft auf die drei Links verteilen
+   (Abschnitt @@ref:hash@@).
+""",
+    """
+**Solution.**
+
+{solution}
+
+et, sur `mp_r1` : `sysctl -w {sysctl}=1` et `echo {sysctl}=1 > /etc/sysctl.d/90-ecmp.conf`.
+
+FRR installe déjà les deux chemins de `mp_isp1` (même AS voisin, multichemin actif par défaut) :
+`{q}` a deux prochains sauts. Pour `{p}`, le chemin de `mp_isp2` a un autre AS voisin : il n'entre
+dans le multichemin qu'avec `multipath-relax`. Avec le hachage par défaut (adresses seulement), les 60
+flux de `mp_h1` vers la même adresse partent tous par le même lien ; avec `{sysctl}=1` (ports
+compris), environ 20 par lien.
+
+Évaluation : `mp_relax_conf` (1), `mp_three_paths` (3 : trois prochains sauts dans le noyau pour
+`{p}`), `mp_bgp_flags` (1 : les trois chemins installés), `mp_hash` (2), `mp_spread` (3 : chacun des
+trois liens porte au moins {min_flows} des {count} flux de l'évaluation).
+""": """
+**Lösung.**
+
+{solution}
+
+und, auf `mp_r1`: `sysctl -w {sysctl}=1` und `echo {sysctl}=1 > /etc/sysctl.d/90-ecmp.conf`.
+
+FRR installiert die beiden Pfade von `mp_isp1` bereits (dasselbe Nachbar-AS, Multipath standardmäßig aktiv):
+`{q}` hat zwei Next Hops. Für `{p}` hat der Pfad von `mp_isp2` ein anderes Nachbar-AS: Er wird nur
+mit `multipath-relax` in Multipath aufgenommen. Mit dem Standard-Hash (nur Adressen) verlassen die 60
+Flows von `mp_h1` zur selben Adresse alle über denselben Link; mit `{sysctl}=1` (Ports
+inbegriffen) etwa 20 pro Link.
+
+Bewertung: `mp_relax_conf` (1), `mp_three_paths` (3: drei Next Hops im Kernel für
+`{p}`), `mp_bgp_flags` (1: die drei Pfade installiert), `mp_hash` (2), `mp_spread` (3: jeder der
+drei Links trägt mindestens {min_flows} der {count} Flows der Bewertung).
+""",
+    "Observations sur le site mp": "Beobachtungen zu Standort mp",
+    """
+- au départ, nombre de prochains sauts de `mp_r1` vers `{q}` : @@{{q_paths:[0-9]+}}@@
+- au départ, le chemin de `mp_isp2` vers `{p}` n'est pas installé avec les deux autres car :
+  @@{{relax:>son AS voisin n'est pas celui du meilleur chemin>>>neighbor_as|son AS_PATH est plus long>>>longer|sa local-preference est plus basse>>>locpref|maximum-paths vaut 1 par défaut>>>maxpaths}}@@
+- par défaut, le noyau choisit le prochain saut d'un paquet d'après :
+  @@{{hash:>les adresses source et destination>>>addresses|les adresses et les ports>>>ports|un tirage paquet par paquet>>>packet|le premier prochain saut toujours>>>first}}@@
+- avec FRR, le multichemin eBGP :
+  @@{{default:>est actif sans configuration>>>on|demande maximum-paths>>>off|n'existe qu'entre deux AS voisins différents>>>relax}}@@
+""": """
+- zu Beginn: Anzahl der Next Hops von `mp_r1` in Richtung `{q}`: @@{{q_paths:[0-9]+}}@@
+- zu Beginn wird der Pfad von `mp_isp2` in Richtung `{p}` nicht zusammen mit den beiden anderen installiert, weil:
+  @@{{relax:>sein Nachbar-AS nicht das des besten Pfades ist>>>neighbor_as|sein AS_PATH länger ist>>>longer|seine local-preference niedriger ist>>>locpref|maximum-paths standardmäßig 1 ist>>>maxpaths}}@@
+- standardmäßig wählt der Kernel den Next Hop eines Pakets anhand:
+  @@{{hash:>der Quell- und Zieladresse>>>addresses|der Adressen und der Ports>>>ports|einer Zufallsauswahl Paket für Paket>>>packet|immer des ersten Next Hops>>>first}}@@
+- mit FRR ist eBGP-Multipath:
+  @@{{default:>ohne Konfiguration aktiv>>>on|nur mit maximum-paths aktiv>>>off|nur zwischen zwei verschiedenen Nachbar-AS vorhanden>>>relax}}@@
+""",
+    """
+**Solution.** **2** ; **son AS voisin n'est pas celui du meilleur chemin** ; **les adresses source et
+destination** (`fib_multipath_hash_policy` 0) ; **actif sans configuration**.
+
+Évaluation : `mp_q_paths` (1) et, pour l'enseignant seulement, `mp_q_relax`, `mp_q_hash`,
+`mp_q_default` (1 chacun).
+""": """
+**Lösung.** **2**; **sein Nachbar-AS nicht das des besten Pfades ist**; **der Quell- und
+Zieladresse** (`fib_multipath_hash_policy` 0); **ohne Konfiguration aktiv**.
+
+Bewertung: `mp_q_paths` (1) und, nur für die Lehrkraft, `mp_q_relax`, `mp_q_hash`,
+`mp_q_default` (je 1).
+""",
+    "condition du même AS voisin levée": "Bedingung desselben Nachbar-AS aufgehoben",
+    "trois prochains sauts vers le service": "drei Next Hops in Richtung des Dienstes",
+    "trois chemins BGP installés": "drei BGP-Pfade installiert",
+    "hachage sur les ports": "Hash über die Ports",
+    "flux répartis sur les trois liens": "Flows auf die drei Links verteilt",
+    "prochains sauts par défaut": "Next Hops standardmäßig",
+    "condition du même AS voisin": "Bedingung desselben Nachbar-AS",
+    "hachage par défaut": "Standard-Hash",
+    "multichemin par défaut": "Multipath standardmäßig",
+    "Partie 3 — confédération (site cf)": "Teil 3 — Konföderation (Standort cf)",
+    "Une confédération": "Eine Konföderation",
+    """
+Dans ce site, l'AS **{our_as}** est une **confédération** de deux AS membres (section
+@@ref:confed@@) : **{s1}** (`cf_r1`, `cf_r2`) et **{s2}** (`cf_r3`, `cf_r4`). Les quatre routeurs
+sont en ligne ; OSPF tourne déjà entre eux (liens internes et adresses de bouclage). `cf_ext1`
+(AS {e1}, `{pe1}`) est relié à `cf_r1`, `cf_ext2` (AS {e2}, `{pe2}`) à `cf_r4` ; tous deux voient
+l'AS {our_as}.
+
+`cf_r3` et `cf_r4` sont configurés (regardez leur configuration) : session iBGP entre leurs adresses
+de bouclage, session eBGP de confédération de `cf_r3` vers `cf_r2` (`{r2l23}`), session avec
+`cf_ext2`. `cf_r4` donne une `local-preference` de {lp} aux routes de `cf_ext2` et annonce `{s2net}`,
+`{n}` marqué **`no-export`** et `{l}` marqué **`local-AS`**.
+
+1. **Configuration.** Configurez BGP sur `cf_r1` et `cf_r2` (AS membre {s1}) : identifiant et pairs
+   de la confédération, session iBGP entre leurs adresses de bouclage (`next-hop-self` de `cf_r1` vers
+   `cf_r2`), session eBGP de confédération de `cf_r2` vers `cf_r3` (`{r3l23}`), session de `cf_r1` avec
+   `cf_ext1` (`{ext1}`).
+2. **Observation.** Comparez l'AS_PATH de `{pe2}` sur `cf_r1`, `cf_r2` et (d'après ce que reçoit
+   `cf_ext1` : `show bgp ipv4 unicast neighbors {ext1} advertised-routes` sur `cf_r1`) chez `cf_ext1`.
+   Que devient la `local-preference` posée par `cf_r4` ? Où vont `{n}` et `{l}` ?
+3. Vérifiez que `cf_ext1` et `cf_ext2` échangent leurs préfixes (`ping -I {e1addr} {e2addr}` depuis…
+   l'évaluation le fait).
+""": """
+An diesem Standort ist das AS **{our_as}** eine **Konföderation** aus zwei Mitglieds-AS (Abschnitt
+@@ref:confed@@): **{s1}** (`cf_r1`, `cf_r2`) und **{s2}** (`cf_r3`, `cf_r4`). Die vier Router
+bilden eine Kette; OSPF läuft bereits zwischen ihnen (interne Links und Loopback-Adressen). `cf_ext1`
+(AS {e1}, `{pe1}`) ist mit `cf_r1` verbunden, `cf_ext2` (AS {e2}, `{pe2}`) mit `cf_r4`; beide sehen
+das AS {our_as}.
+
+`cf_r3` und `cf_r4` sind konfiguriert (sehen Sie sich ihre Konfiguration an): iBGP-Sitzung zwischen ihren
+Loopback-Adressen, Konföderations-eBGP-Sitzung von `cf_r3` zu `cf_r2` (`{r2l23}`), Sitzung mit
+`cf_ext2`. `cf_r4` gibt den Routen von `cf_ext2` eine `local-preference` von {lp} und kündigt `{s2net}`,
+`{n}` markiert mit **`no-export`** und `{l}` markiert mit **`local-AS`** an.
+
+1. **Konfiguration.** Konfigurieren Sie BGP auf `cf_r1` und `cf_r2` (Mitglieds-AS {s1}): Kennung und Peers
+   der Konföderation, iBGP-Sitzung zwischen ihren Loopback-Adressen (`next-hop-self` von `cf_r1` zu
+   `cf_r2`), Konföderations-eBGP-Sitzung von `cf_r2` zu `cf_r3` (`{r3l23}`), Sitzung von `cf_r1` mit
+   `cf_ext1` (`{ext1}`).
+2. **Beobachtung.** Vergleichen Sie den AS_PATH von `{pe2}` auf `cf_r1`, auf `cf_r2` und (anhand dessen, was
+   `cf_ext1` empfängt: `show bgp ipv4 unicast neighbors {ext1} advertised-routes` auf `cf_r1`) bei `cf_ext1`.
+   Was wird aus der von `cf_r4` gesetzten `local-preference`? Wohin gelangen `{n}` und `{l}`?
+3. Prüfen Sie, dass `cf_ext1` und `cf_ext2` ihre Präfixe austauschen (`ping -I {e1addr} {e2addr}` von…
+   aus: Das erledigt die Bewertung).
+""",
+    """
+**Solution.**
+
+{solution}
+
+Vu de `cf_r1`, `{pe2}` a l'AS_PATH `({s2}) {e2}` et la `local-preference` {lp} (conservée entre AS
+membres) ; `cf_ext1` reçoit `{our_as} {e2}` : les AS membres disparaissent à la sortie. `{n}`
+(`no-export`) va jusqu'à `cf_r1` mais pas chez `cf_ext1` ; `{l}` (`local-AS`) reste dans l'AS membre
+{s2} (`cf_r3`, `cf_r4`).
+
+Évaluation : `cf_conf` (2 : un par routeur), `cf_sessions` (3 : iBGP `cf_r1`–`cf_r2`, `cf_r2`–`cf_r3`,
+`cf_r1`–`cf_ext1`), `cf_ext1_path` (3), `cf_ext2_path` (2), `cf_inside` (2 : `({s2})` vu de `cf_r1`),
+`cf_localpref` (2), `cf_no_export` (3), `cf_local_as` (2), `cf_ping` (2).
+""": """
+**Lösung.**
+
+{solution}
+
+Von `cf_r1` aus gesehen hat `{pe2}` den AS_PATH `({s2}) {e2}` und die `local-preference` {lp} (zwischen
+Mitglieds-AS beibehalten); `cf_ext1` empfängt `{our_as} {e2}`: Die Mitglieds-AS verschwinden beim Verlassen. `{n}`
+(`no-export`) gelangt bis `cf_r1`, aber nicht zu `cf_ext1`; `{l}` (`local-AS`) bleibt im Mitglieds-AS
+{s2} (`cf_r3`, `cf_r4`).
+
+Bewertung: `cf_conf` (2: einer pro Router), `cf_sessions` (3: iBGP `cf_r1`–`cf_r2`, `cf_r2`–`cf_r3`,
+`cf_r1`–`cf_ext1`), `cf_ext1_path` (3), `cf_ext2_path` (2), `cf_inside` (2: `({s2})` von `cf_r1` aus gesehen),
+`cf_localpref` (2), `cf_no_export` (3), `cf_local_as` (2), `cf_ping` (2).
+""",
+    "Observations sur le site cf": "Beobachtungen zu Standort cf",
+    """
+- AS_PATH de `{pe2}` reçu par `cf_ext1` : @@{{path:[0-9 ]+}}@@
+- l'attribut conservé d'un AS membre à l'autre et jamais transmis à un AS externe :
+  @@{{attr:>LOCAL_PREF>>>localpref|ORIGIN>>>origin|AS_PATH>>>aspath|COMMUNITY>>>community}}@@
+- le NEXT_HOP d'une route passée par une session eBGP de confédération :
+  @@{{nexthop:>est conservé, comme en iBGP>>>unchanged|devient l'adresse du routeur qui l'annonce, comme en eBGP>>>self|est retiré>>>removed}}@@
+""": """
+- AS_PATH von `{pe2}`, wie ihn `cf_ext1` empfängt: @@{{path:[0-9 ]+}}@@
+- das Attribut, das von einem Mitglieds-AS zum anderen beibehalten und nie an ein externes AS weitergegeben wird:
+  @@{{attr:>LOCAL_PREF>>>localpref|ORIGIN>>>origin|AS_PATH>>>aspath|COMMUNITY>>>community}}@@
+- der NEXT_HOP einer Route, die über eine Konföderations-eBGP-Sitzung weitergegeben wurde:
+  @@{{nexthop:>wird beibehalten, wie bei iBGP>>>unchanged|wird zur Adresse des Routers, der sie ankündigt, wie bei eBGP>>>self|wird entfernt>>>removed}}@@
+""",
+    """
+**Solution.** **{path}** ; **LOCAL_PREF** ; **conservé, comme en iBGP**.
+
+Évaluation : `cf_q_path` (1) et, pour l'enseignant seulement, `cf_q_attr`, `cf_q_nexthop` (1 chacun).
+""": """
+**Lösung.** **{path}**; **LOCAL_PREF**; **wird beibehalten, wie bei iBGP**.
+
+Bewertung: `cf_q_path` (1) und, nur für die Lehrkraft, `cf_q_attr`, `cf_q_nexthop` (je 1).
+""",
+    "cf_r1 et cf_r2 dans la confédération": "cf_r1 und cf_r2 in der Konföderation",
+    "sessions de cf_r1 et cf_r2 établies": "Sitzungen von cf_r1 und cf_r2 aufgebaut",
+    "cf_ext1 voit l'identifiant de la confédération": "cf_ext1 sieht die Kennung der Konföderation",
+    "cf_ext2 voit l'identifiant de la confédération": "cf_ext2 sieht die Kennung der Konföderation",
+    "l'AS membre traversé est visible dans la confédération": "das durchlaufene Mitglieds-AS ist innerhalb der Konföderation sichtbar",
+    "local-preference conservée": "local-preference beibehalten",
+    "no-export : dans la confédération, pas au-delà": "no-export: innerhalb der Konföderation, nicht darüber hinaus",
+    "local-AS : dans l'AS membre seulement": "local-AS: nur innerhalb des Mitglieds-AS",
+    "cf_ext1 et cf_ext2 se joignent": "cf_ext1 und cf_ext2 erreichen einander",
+    "AS_PATH vu de l'extérieur": "AS_PATH von außen gesehen",
+    "attribut conservé entre AS membres": "zwischen Mitglieds-AS beibehaltenes Attribut",
+    "NEXT_HOP en eBGP de confédération": "NEXT_HOP bei Konföderations-eBGP",
+    "Partie 4 — amortissement des oscillations (site dmp)": "Teil 4 — Dämpfen von Route-Flapping (Standort dmp)",
+    "Amortir une route instable": "Eine instabile Route dämpfen",
+    """
+`dmp_r1` a un fournisseur, `dmp_isp` (AS {asi}), et un client, `dmp_cust` (AS {asc}), qui annonce
+`{s}` et `{f}`. La liaison de ce client vers `{f}` est instable : le préfixe apparaît et disparaît
+toutes les {half} s, et chaque changement repart vers `dmp_isp` et tout l'Internet.
+
+1. **Observation.** Sur `dmp_r1`, regardez `{f}` apparaître et disparaître (`show bgp ipv4 unicast`,
+   `/var/log/frr/frr.log`), et ce que voit `dmp_isp` (`advertised-routes`).
+2. **Amortissement.** Activez l'amortissement sur `dmp_r1` avec : demi-vie **{h}** min, seuil de
+   réutilisation **{r}**, seuil de suppression **{s_}**, durée maximale de suppression **{m}** min
+   (section @@ref:dampening@@).
+3. Suivez la pénalité de `{f}` (`show bgp ipv4 unicast {f}`, `show bgp ipv4 unicast dampening
+   flap-statistics`) jusqu'à sa suppression (environ une minute), puis vérifiez que `dmp_isp` ne le
+   reçoit plus alors que `{s}` reste annoncé.
+""": """
+`dmp_r1` hat einen Provider, `dmp_isp` (AS {asi}), und einen Kunden, `dmp_cust` (AS {asc}), der
+`{s}` und `{f}` ankündigt. Die Verbindung dieses Kunden zu `{f}` ist instabil: Das Präfix erscheint und verschwindet
+alle {half} s, und jede Änderung wird an `dmp_isp` und das ganze Internet weitergegeben.
+
+1. **Beobachtung.** Beobachten Sie auf `dmp_r1`, wie `{f}` erscheint und verschwindet (`show bgp ipv4 unicast`,
+   `/var/log/frr/frr.log`), und was `dmp_isp` sieht (`advertised-routes`).
+2. **Dampening.** Aktivieren Sie Dampening auf `dmp_r1` mit: Halbwertszeit **{h}** min,
+   Wiederverwendungsschwelle **{r}**, Unterdrückungsschwelle **{s_}**, maximale Unterdrückungsdauer **{m}** min
+   (Abschnitt @@ref:dampening@@).
+3. Verfolgen Sie den Strafwert von `{f}` (`show bgp ipv4 unicast {f}`, `show bgp ipv4 unicast dampening
+   flap-statistics`) bis zu seiner Unterdrückung (etwa eine Minute), und prüfen Sie dann, dass `dmp_isp` es
+   nicht mehr empfängt, während `{s}` weiterhin angekündigt wird.
+""",
+    """
+**Solution.**
+
+{solution}
+
+Chaque retrait ajoute 1000 à la pénalité de `{f}` ; au-delà de {s_} (trois ou quatre oscillations, en
+une minute environ), la route est supprimée (`d` dans `show bgp ipv4 unicast`, `suppressed due to
+dampening`) et n'est plus annoncée à `dmp_isp`. Tant que le préfixe oscille, la pénalité reste haute :
+la route ne sera réutilisée qu'après {m} min au plus.
+
+Évaluation : `dmp_conf` (3 : les quatre paramètres), `dmp_suppressed` (4 : `{f}` supprimé sur
+`dmp_r1`), `dmp_not_propagated` (3 : `{f}` absent de `dmp_isp`, `{s}` présent).
+""": """
+**Lösung.**
+
+{solution}
+
+Jedes Zurückziehen addiert 1000 zum Strafwert von `{f}`; oberhalb von {s_} (drei oder vier Flaps, in
+etwa einer Minute) wird die Route unterdrückt (`d` in `show bgp ipv4 unicast`, `suppressed due to
+dampening`) und nicht mehr an `dmp_isp` angekündigt. Solange das Präfix flappt, bleibt der Strafwert hoch:
+Die Route wird erst nach höchstens {m} min wiederverwendet.
+
+Bewertung: `dmp_conf` (3: die vier Parameter), `dmp_suppressed` (4: `{f}` auf
+`dmp_r1` unterdrückt), `dmp_not_propagated` (3: `{f}` fehlt bei `dmp_isp`, `{s}` vorhanden).
+""",
+    "Observations sur le site dmp": "Beobachtungen zu Standort dmp",
+    """
+- pénalité ajoutée par un retrait de la route : @@{penalty:[0-9]+}@@
+- avec vos paramètres, durée (en minutes) au bout de laquelle une pénalité est divisée par deux :
+  @@{halved:[0-9]+}@@
+- code d'état d'une route supprimée dans `show bgp ipv4 unicast` :
+  @@{code:>d>>>d|h>>>h|s>>>s|r>>>r}@@
+- l'amortissement est déconseillé aujourd'hui car :
+  @@{why:>un seul événement produit plusieurs mises à jour et une route stable peut être supprimée>>>convergence|il demande trop de mémoire>>>memory|il ne marche qu'en iBGP>>>ibgp|il est incompatible avec RPKI>>>rpki}@@
+""": """
+- durch ein Zurückziehen der Route addierter Strafwert: @@{penalty:[0-9]+}@@
+- mit Ihren Parametern: Dauer (in Minuten), nach der sich ein Strafwert halbiert:
+  @@{halved:[0-9]+}@@
+- Statuscode einer unterdrückten Route in `show bgp ipv4 unicast`:
+  @@{code:>d>>>d|h>>>h|s>>>s|r>>>r}@@
+- Dampening wird heute nicht mehr empfohlen, weil:
+  @@{why:>ein einziges Ereignis mehrere Updates erzeugt und eine stabile Route unterdrückt werden kann>>>convergence|es zu viel Speicher benötigt>>>memory|es nur bei iBGP funktioniert>>>ibgp|es mit RPKI unvereinbar ist>>>rpki}@@
+""",
+    """
+**Solution.** **1000** ; **{h}** ; **d** (*damped* ; `h` = historique d'une route retirée) ; **un seul
+événement produit plusieurs mises à jour** (exploration des chemins de rechange) **et une route stable
+peut être supprimée** (RFC 7196).
+
+Évaluation : `dmp_q_penalty`, `dmp_q_halved` (1 chacun) et, pour l'enseignant seulement, `dmp_q_code`,
+`dmp_q_why` (1 chacun).
+""": """
+**Lösung.** **1000**; **{h}**; **d** (*damped*; `h` = History einer zurückgezogenen Route); **ein einziges
+Ereignis erzeugt mehrere Updates** (Durchsuchen der Ersatzpfade) **und eine stabile Route
+kann unterdrückt werden** (RFC 7196).
+
+Bewertung: `dmp_q_penalty`, `dmp_q_halved` (je 1) und, nur für die Lehrkraft, `dmp_q_code`,
+`dmp_q_why` (je 1).
+""",
+    "paramètres de l'amortissement": "Parameter des Dampenings",
+    "route instable supprimée": "instabile Route unterdrückt",
+    "route supprimée non propagée": "unterdrückte Route nicht weitergegeben",
+    "pénalité d'un retrait": "Strafwert eines Zurückziehens",
+    "demi-vie": "Halbwertszeit",
+    "code d'une route supprimée": "Code einer unterdrückten Route",
+    "limites de l'amortissement": "Grenzen des Dampenings",
+    "Bonus — graceful shutdown (site gs)": "Bonus — Graceful Shutdown (Standort gs)",
+    "Bonus : vider un lien avant une maintenance": "Bonus: einen Link vor einer Wartung leeren",
+    """
+`gs_r1` a deux fournisseurs, `gs_isp1` (AS {as1}) et `gs_isp2` (AS {as2}), qui sont pairs entre eux.
+`gs_isp1` annonce `{inet}` ; `gs_r1` annonce `{own}`. Dans les deux sens, le trafic passe par le lien
+direct `gs_r1`–`gs_isp1` (le chemin par `gs_isp2` est plus long d'un AS).
+
+Le lien vers `gs_isp1` doit passer en maintenance. **Sans fermer la session**, faites en sorte que le
+trafic **sortant** de `gs_r1` vers `{inet}` **et** le trafic **entrant** de `gs_isp1` vers `{own}`
+passent par `gs_isp2` (section @@ref:gshut@@). `gs_isp1` applique la communauté GRACEFUL_SHUTDOWN.
+""": """
+`gs_r1` hat zwei Provider, `gs_isp1` (AS {as1}) und `gs_isp2` (AS {as2}), die untereinander Peers sind.
+`gs_isp1` kündigt `{inet}` an; `gs_r1` kündigt `{own}` an. In beiden Richtungen läuft der Verkehr über den direkten
+Link `gs_r1`–`gs_isp1` (der Pfad über `gs_isp2` ist um ein AS länger).
+
+Der Link zu `gs_isp1` soll in Wartung gehen. Sorgen Sie **ohne Schließen der Sitzung** dafür, dass der
+**ausgehende** Verkehr von `gs_r1` in Richtung `{inet}` **und** der **eingehende** Verkehr von `gs_isp1` in Richtung `{own}`
+über `gs_isp2` laufen (Abschnitt @@ref:gshut@@). `gs_isp1` wendet die Community GRACEFUL_SHUTDOWN an.
+""",
+    """
+**Solution.**
+
+{solution}
+
+`neighbor … graceful-shutdown` donne une `local-preference` de 0 aux routes reçues de `gs_isp1` :
+`{inet}` passe par `gs_isp2` ({isp2}). La route-map ajoute la communauté aux routes annoncées à
+`gs_isp1`, qui leur donne une `local-preference` de 0 et préfère le chemin par `gs_isp2`. La session
+reste établie : elle peut ensuite être coupée sans perte. (`bgp graceful-shutdown` marquerait aussi
+les routes envoyées à `gs_isp2` et ne viderait pas le lien.)
+
+Évaluation (bonus) : `gs_conf` (1), `gs_out` (2 : `{inet}` par `gs_isp2`), `gs_in` (2 : `gs_isp1`
+préfère `{own}` par `gs_isp2`, sa route directe porte la communauté), `gs_session` (1 : session avec
+`gs_isp1` toujours établie).
+""": """
+**Lösung.**
+
+{solution}
+
+`neighbor … graceful-shutdown` gibt den von `gs_isp1` empfangenen Routen eine `local-preference` von 0:
+`{inet}` läuft über `gs_isp2` ({isp2}). Die Route-Map fügt die Community den an `gs_isp1`
+angekündigten Routen hinzu; `gs_isp1` gibt ihnen eine `local-preference` von 0 und bevorzugt den Pfad über `gs_isp2`. Die Sitzung
+bleibt aufgebaut: Sie kann anschließend ohne Verlust abgeschaltet werden. (`bgp graceful-shutdown` würde auch
+die an `gs_isp2` gesendeten Routen markieren und den Link nicht leeren.)
+
+Bewertung (Bonus): `gs_conf` (1), `gs_out` (2: `{inet}` über `gs_isp2`), `gs_in` (2: `gs_isp1`
+bevorzugt `{own}` über `gs_isp2`, seine direkte Route trägt die Community), `gs_session` (1: Sitzung mit
+`gs_isp1` weiterhin aufgebaut).
+""",
+    "graceful-shutdown vers gs_isp1": "graceful-shutdown in Richtung gs_isp1",
+    "trafic sortant par gs_isp2": "ausgehender Verkehr über gs_isp2",
+    "trafic entrant par gs_isp2": "eingehender Verkehr über gs_isp2",
+    "session avec gs_isp1 maintenue": "Sitzung mit gs_isp1 bleibt bestehen",
 }}

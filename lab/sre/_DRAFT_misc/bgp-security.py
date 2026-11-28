@@ -44,7 +44,8 @@ default_language = 'fr'
 tr = make_tr(default_language)
 
 title = tr("BGP : sécuriser les sessions et les annonces (RPKI, maximum-prefix, GTSM, RTBH)",
-           en="BGP: securing sessions and announcements (RPKI, maximum-prefix, GTSM, RTBH)")
+           en="BGP: securing sessions and announcements (RPKI, maximum-prefix, GTSM, RTBH)",
+           de="BGP: Sitzungen und Ankündigungen absichern (RPKI, maximum-prefix, GTSM, RTBH)")
 shared_path = True
 allow_self_grade = True
 no_mark_on_self_grade = True
@@ -922,27 +923,32 @@ Documentation : [FRR — BGP](https://docs.frrouting.org/en/latest/bgp.html) (se
             self.file(r, "/etc/frr/frr.conf", self._frr_conf(r), permissions=0o640, owner="frr:frr", step=2)
             self.cmd(r, "systemctl start frr", step=2)
 
-    @sre_state(user_allowed=False, description=tr("Partie 1 : solution (RPKI)", en="Part 1: solution (RPKI)"))
+    @sre_state(user_allowed=False, description=tr("Partie 1 : solution (RPKI)", en="Part 1: solution (RPKI)",
+                                                  de="Teil 1: Lösung (RPKI)"))
     def solve_rov(self):
         self._apply_rov()
 
     @sre_state(user_allowed=False, description=tr("Partie 2 : solution (maximum-prefix)",
-                                                  en="Part 2: solution (maximum-prefix)"))
+                                                  en="Part 2: solution (maximum-prefix)",
+                                                  de="Teil 2: Lösung (maximum-prefix)"))
     def solve_pfx(self):
         self._apply(self.solution_pfx())
         self.cmd('pfx_r1', f"sleep {CONVERGE_WAIT}", step=2)
 
-    @sre_state(user_allowed=False, description=tr("Partie 3 : solution (GTSM)", en="Part 3: solution (GTSM)"))
+    @sre_state(user_allowed=False, description=tr("Partie 3 : solution (GTSM)", en="Part 3: solution (GTSM)",
+                                                  de="Teil 3: Lösung (GTSM)"))
     def solve_gtsm(self):
         self._apply_gtsm()
         self.cmd('gtsm_r1', f"sleep {CONVERGE_WAIT}", step=3)
 
-    @sre_state(user_allowed=False, description=tr("Partie 4 : solution (RTBH)", en="Part 4: solution (RTBH)"))
+    @sre_state(user_allowed=False, description=tr("Partie 4 : solution (RTBH)", en="Part 4: solution (RTBH)",
+                                                  de="Teil 4: Lösung (RTBH)"))
     def solve_bh(self):
         self._apply_bh()
         self.cmd('bh_r1', f"sleep {CONVERGE_WAIT}", step=3)
 
-    @sre_state(user_allowed=False, description=tr("Bonus : solution (BFD)", en="Bonus: solution (BFD)"))
+    @sre_state(user_allowed=False, description=tr("Bonus : solution (BFD)", en="Bonus: solution (BFD)",
+                                                  de="Bonus: Lösung (BFD)"))
     def solve_bfd(self):
         self._apply(self.solution_bfd())
         self.cmd('bfd_r1', f"sleep {CONVERGE_WAIT}", step=2)
@@ -995,7 +1001,7 @@ def _vtysh_text(solution: Dict[str, List[str]]) -> Dict[str, str]:
                 depth += 1
         blocks.append((router, "\n".join(body + ["end", "write"])))
     return {lang: "\n\n".join(f"`{router}`{colon}\n\n```\n{body}\n```" for router, body in blocks)
-            for lang, colon in (('fr', " :"), ('en', ":"))}
+            for lang, colon in (('fr', " :"), ('en', ":"), ('de', ":"))}
 
 
 def _by_language(text: TranslatedText, **values) -> TranslatedText:
@@ -2933,4 +2939,1217 @@ Evaluation (bonus): `bfd_conf` (1: profile and session), `bfd_up` (2: BFD sessio
     "profil BFD et session BGP": "BFD profile and BGP session",
     "session BFD établie avec bfd_isp1": "BFD session established with bfd_isp1",
     "bascule rapide pendant la coupure": "fast failover during the cut",
+}, 'de': {
+    "BGP : sécuriser les sessions et les annonces (RPKI, maximum-prefix, GTSM, RTBH)": "BGP: Sitzungen und Ankündigungen absichern (RPKI, maximum-prefix, GTSM, RTBH)",
+    """
+**Sommaire**
+""": """
+**Inhalt**
+""",
+    "Menaces sur le routage inter-domaine": "Bedrohungen des Interdomain-Routings",
+    """
+BGP (RFC 4271) a été conçu à une époque où les opérateurs se faisaient confiance : un routeur
+**croit** ce que lui annoncent ses pairs. Rien dans le protocole ne vérifie qu'un AS a le droit
+d'annoncer un préfixe, ni que le chemin annoncé existe. Les incidents les plus courants :
+
+| incident | ce qui se passe | exemples |
+|----------|-----------------|----------|
+| **fuite de routes** (*route leak*, RFC 7908) | un AS réannonce des routes qu'il n'aurait pas dû propager (les routes d'un fournisseur à un autre fournisseur, une table complète vers ses fournisseurs) et attire un trafic qu'il ne peut pas acheminer | AS 7007 (1997), Verizon / Cloudflare (2019) |
+| **détournement** (*hijack*) | un AS annonce un préfixe qui ne lui appartient pas, par erreur ou pour capter le trafic | Pakistan Telecom / YouTube (2008) |
+| **détournement de sous-préfixe** | l'annonce d'un préfixe **plus spécifique** que celui du propriétaire : la plus longue correspondance l'emporte partout | Amazon Route 53 / MyEtherWallet (2018) |
+| **attaque de la session** | segments TCP forgés (RST, SYN) visant le port 179 d'un routeur pour couper ou saturer ses sessions | — |
+| **déni de service** | un afflux de trafic vers une adresse qui sature les liens de son réseau et de ses fournisseurs | — |
+
+Les protections de ce TP se complètent ; elles font partie des actions recommandées par
+[MANRS](https://www.manrs.org) (*Mutually Agreed Norms for Routing Security*) :
+
+- **filtrer** ce que l'on accepte : listes de préfixes construites à partir des bases de routage
+  (IRR), **validation de l'origine par RPKI** (section @@ref:rpki@@), limite du nombre de préfixes
+  (section @@ref:maxprefix@@) ;
+- **protéger les sessions** : GTSM (section @@ref:gtsm@@), authentification TCP, détection rapide des
+  pannes (BFD, section @@ref:bfd@@) ;
+- **coopérer** contre les attaques : le *blackholing* à distance (section @@ref:rtbh@@).
+""": """
+BGP (RFC 4271) wurde zu einer Zeit entworfen, als sich die Betreiber gegenseitig vertrauten: Ein Router
+**glaubt**, was ihm seine Peers ankündigen. Nichts im Protokoll prüft, ob ein AS berechtigt ist, ein
+Präfix anzukündigen, oder ob der angekündigte Pfad existiert. Die häufigsten Vorfälle:
+
+| Vorfall | was passiert | Beispiele |
+|---------|--------------|-----------|
+| **Route Leak** (RFC 7908) | ein AS kündigt Routen erneut an, die es nicht hätte weitergeben dürfen (die Routen eines Providers an einen anderen Provider, eine vollständige Tabelle an seine Provider), und zieht Verkehr an, den es nicht transportieren kann | AS 7007 (1997), Verizon / Cloudflare (2019) |
+| **Hijack** | ein AS kündigt ein Präfix an, das ihm nicht gehört, aus Versehen oder um den Verkehr abzufangen | Pakistan Telecom / YouTube (2008) |
+| **Subpräfix-Hijack** | die Ankündigung eines **spezifischeren** Präfixes als das des Inhabers: Der längste Treffer gewinnt überall | Amazon Route 53 / MyEtherWallet (2018) |
+| **Angriff auf die Sitzung** | gefälschte TCP-Segmente (RST, SYN), die auf Port 179 eines Routers zielen, um seine Sitzungen zu trennen oder zu überlasten | — |
+| **Denial of Service** | eine Flut von Verkehr zu einer Adresse, die die Links ihres Netzes und ihrer Provider sättigt | — |
+
+Die Schutzmaßnahmen dieses Labors ergänzen sich; sie gehören zu den Maßnahmen, die
+[MANRS](https://www.manrs.org) (*Mutually Agreed Norms for Routing Security*) empfiehlt:
+
+- **filtern**, was man annimmt: Präfixlisten, die aus den Routing-Registries (IRR) erstellt werden,
+  **Ursprungsvalidierung mit RPKI** (Abschnitt @@ref:rpki@@), eine Begrenzung der Anzahl der Präfixe
+  (Abschnitt @@ref:maxprefix@@);
+- **die Sitzungen schützen**: GTSM (Abschnitt @@ref:gtsm@@), TCP-Authentifizierung, schnelle Erkennung
+  von Ausfällen (BFD, Abschnitt @@ref:bfd@@);
+- **zusammenarbeiten** gegen Angriffe: das *Blackholing* aus der Ferne (Abschnitt @@ref:rtbh@@).
+""",
+    "RPKI et validation de l'origine": "RPKI und Ursprungsvalidierung",
+    """
+La **RPKI** (*Resource Public Key Infrastructure*, RFC 6480) est une infrastructure de certificats
+qui suit l'attribution des ressources Internet : les cinq **RIR** (RIPE NCC, ARIN, APNIC, LACNIC,
+AFRINIC) sont les autorités racines (*trust anchors*) et certifient les blocs d'adresses et les
+numéros d'AS qu'ils attribuent. Le titulaire d'un bloc signe des **ROA** (*Route Origin
+Authorization*, RFC 6482) :
+
+| champ d'une ROA | rôle |
+|-----------------|------|
+| préfixe | le bloc concerné, par exemple `198.51.100.0/22` |
+| `maxLength` | la longueur maximale des préfixes annonçables (`22` : seul le /22 ; `24` : le /22 et tous ses /23 et /24) |
+| AS d'origine | le seul AS autorisé à **originer** ces préfixes |
+
+### @@sec:validator@@ Du dépôt au routeur
+
+Les routeurs ne vérifient pas eux-mêmes les signatures : un **validateur** (*relying party* :
+rpki-client, Routinator, FORT…) télécharge les dépôts RPKI, vérifie toute la chaîne de certificats
+et en tire la liste des **VRP** (*Validated ROA Payloads* : préfixe, longueur maximale, AS). Un
+**cache** la sert aux routeurs par le protocole **RPKI-RTR** (RFC 8210) sur TCP : port **323**
+officiellement, souvent **3323** ou **8282** pour ne pas lancer le serveur en root. Le cache prévient
+les routeurs (*Serial Notify*) dès que la liste change.
+
+Dans ce TP, `rov_rpki` fait tourner **stayrtr** (un serveur RTR) qui sert directement le fichier
+`{roa_file}` : ce fichier tient lieu de la RPKI mondiale (les machines n'ont pas accès à l'Internet).
+Une ROA y est un objet `"prefix"` / `"maxLength"` / `"asn"` de la liste `"roas"` ; stayrtr relit le
+fichier toutes les {refresh} s et garde l'ancienne liste si le fichier n'est plus du JSON valide
+(`{log}` le signale).
+
+### @@sec:rov@@ La validation de l'origine (ROV)
+
+Pour chaque route reçue, le routeur compare le préfixe et l'**AS d'origine** (le dernier AS de
+l'AS_PATH) aux VRP (RFC 6811) :
+
+| état | condition |
+|------|-----------|
+| **valid** | une VRP couvre le préfixe, avec cet AS d'origine et une longueur maximale ≥ la longueur du préfixe |
+| **invalid** | une VRP au moins couvre le préfixe, mais aucune ne correspond (mauvais AS, ou préfixe trop long) |
+| **notfound** | aucune VRP ne couvre le préfixe (son titulaire n'a pas signé de ROA) |
+
+La politique recommandée (RFC 8893, MANRS) est de **rejeter les routes invalides** et de garder les
+autres : une grande partie de l'espace d'adressage n'a pas encore de ROA, rejeter les routes
+*notfound* couperait l'Internet. Certains opérateurs préfèrent en plus les routes valides.
+
+- Une ROA trop large (`maxLength` supérieur à ce qui est réellement annoncé) laisse la place à un
+  détournement de sous-préfixe avec l'origine légitime ; une ROA trop étroite rend **invalides** les
+  préfixes plus spécifiques que l'on annonce (ingénierie de trafic). La RFC 9319 recommande de ne
+  signer que les longueurs réellement annoncées.
+- La ROV ne vérifie **que l'origine** : un AS qui forge un chemin se terminant par l'AS légitime
+  (`… 64500 65020`) passe la validation. ASPA (vérification des relations entre AS) et BGPsec
+  (chemins signés) traitent ce point.
+
+### @@sec:rpki-frr@@ RPKI avec FRR
+
+`bgpd` doit être lancé avec le module RPKI (`-M rpki` dans `/etc/frr/daemons`, déjà fait sur les
+routeurs concernés). Le module récupère les VRP du cache ; une **route-map** décide de leur usage :
+
+```
+rpki
+ rpki cache tcp 192.0.2.10 3323 preference 1   ! le cache (plusieurs : la plus petite préférence d'abord)
+exit
+route-map ROV deny 10
+ match rpki invalid
+exit
+route-map ROV permit 20
+ match rpki valid
+ set local-preference 200
+exit
+route-map ROV permit 30
+exit
+router bgp 64512
+ address-family ipv4 unicast
+  neighbor 198.51.100.1 soft-reconfiguration inbound
+  neighbor 198.51.100.1 route-map ROV in
+```
+
+- `show rpki cache-connection`, `show rpki cache-server` : l'état de la connexion au cache ;
+  `show rpki prefix-table` : les VRP reçues ; `show rpki prefix P [AS]` : les VRP qui couvrent un
+  préfixe.
+- `show bgp ipv4 unicast` marque chaque route `V` (valid), `I` (invalid) ou `N` (notfound) ;
+  `show bgp ipv4 unicast P` affiche `rpki validation-state` ; `show bgp ipv4 unicast rpki invalid`
+  liste les routes invalides.
+- Sans connexion au cache, toutes les routes sont `notfound`. Après un échec de connexion, FRR ne
+  réessaie qu'au bout de 10 min (`retry_interval`) : `rpki reset` relance la connexion.
+- Quand une VRP change, FRR revalide les routes ; pour réappliquer la route-map d'entrée aux routes
+  déjà reçues il lui faut leur copie (`soft-reconfiguration inbound`). Une route **déjà rejetée**
+  par `match rpki invalid` ne revient pas d'elle-même quand sa ROA est corrigée : le routeur qui
+  l'a rejetée doit la redemander à son pair (`clear bgp A.B.C.D soft in`).
+""": """
+Die **RPKI** (*Resource Public Key Infrastructure*, RFC 6480) ist eine Zertifikatsinfrastruktur, die
+der Vergabe der Internet-Ressourcen folgt: Die fünf **RIRs** (RIPE NCC, ARIN, APNIC, LACNIC,
+AFRINIC) sind die Wurzelinstanzen (*Trust Anchors*) und zertifizieren die Adressblöcke und die
+AS-Nummern, die sie vergeben. Der Inhaber eines Blocks signiert **ROAs** (*Route Origin
+Authorization*, RFC 6482):
+
+| Feld einer ROA | Rolle |
+|----------------|-------|
+| Präfix | der betroffene Block, zum Beispiel `198.51.100.0/22` |
+| `maxLength` | die maximale Länge der Präfixe, die angekündigt werden dürfen (`22`: nur das /22; `24`: das /22 und alle seine /23 und /24) |
+| Ursprungs-AS | das einzige AS, das diese Präfixe **originieren** darf |
+
+### @@sec:validator@@ Vom Repository zum Router
+
+Die Router prüfen die Signaturen nicht selbst: Ein **Validator** (*Relying Party*:
+rpki-client, Routinator, FORT…) lädt die RPKI-Repositories herunter, prüft die gesamte
+Zertifikatskette und gewinnt daraus die Liste der **VRPs** (*Validated ROA Payloads*: Präfix,
+maximale Länge, AS). Ein **Cache** liefert sie den Routern mit dem Protokoll **RPKI-RTR** (RFC 8210)
+über TCP aus: offiziell Port **323**, oft **3323** oder **8282**, damit der Server nicht als root
+laufen muss. Der Cache benachrichtigt die Router (*Serial Notify*), sobald sich die Liste ändert.
+
+In diesem Labor lässt `rov_rpki` **stayrtr** (einen RTR-Server) laufen, der direkt die Datei
+`{roa_file}` ausliefert: Diese Datei vertritt die weltweite RPKI (die Maschinen haben keinen Zugang
+zum Internet). Eine ROA ist darin ein Objekt `"prefix"` / `"maxLength"` / `"asn"` der Liste `"roas"`;
+stayrtr liest die Datei alle {refresh} s neu ein und behält die alte Liste, wenn die Datei kein
+gültiges JSON mehr ist (`{log}` meldet es).
+
+### @@sec:rov@@ Die Ursprungsvalidierung (ROV)
+
+Für jede empfangene Route vergleicht der Router das Präfix und das **Ursprungs-AS** (das letzte AS
+des AS_PATH) mit den VRPs (RFC 6811):
+
+| Zustand | Bedingung |
+|---------|-----------|
+| **valid** | ein VRP deckt das Präfix ab, mit diesem Ursprungs-AS und einer maximalen Länge ≥ der Länge des Präfixes |
+| **invalid** | mindestens ein VRP deckt das Präfix ab, aber keines passt (falsches AS oder zu langes Präfix) |
+| **notfound** | kein VRP deckt das Präfix ab (sein Inhaber hat keine ROA signiert) |
+
+Die empfohlene Policy (RFC 8893, MANRS) besteht darin, **ungültige Routen abzulehnen** und die
+anderen zu behalten: Ein großer Teil des Adressraums hat noch keine ROA, das Ablehnen der
+*notfound*-Routen würde das Internet abschneiden. Manche Betreiber bevorzugen zusätzlich die gültigen
+Routen.
+
+- Eine zu weite ROA (`maxLength` größer als das, was tatsächlich angekündigt wird) lässt Raum für
+  einen Subpräfix-Hijack mit dem legitimen Ursprung; eine zu enge ROA macht die spezifischeren
+  Präfixe, die man ankündigt (Traffic Engineering), **ungültig**. RFC 9319 empfiehlt, nur die
+  tatsächlich angekündigten Längen zu signieren.
+- ROV prüft **nur den Ursprung**: Ein AS, das einen Pfad fälscht, der mit dem legitimen AS endet
+  (`… 64500 65020`), besteht die Validierung. ASPA (Prüfung der Beziehungen zwischen AS) und BGPsec
+  (signierte Pfade) behandeln diesen Punkt.
+
+### @@sec:rpki-frr@@ RPKI mit FRR
+
+`bgpd` muss mit dem RPKI-Modul gestartet werden (`-M rpki` in `/etc/frr/daemons`, auf den
+betroffenen Routern bereits erledigt). Das Modul holt die VRPs vom Cache; eine **Route-Map**
+entscheidet, wie sie verwendet werden:
+
+```
+rpki
+ rpki cache tcp 192.0.2.10 3323 preference 1   ! der Cache (mehrere: die kleinste Präferenz zuerst)
+exit
+route-map ROV deny 10
+ match rpki invalid
+exit
+route-map ROV permit 20
+ match rpki valid
+ set local-preference 200
+exit
+route-map ROV permit 30
+exit
+router bgp 64512
+ address-family ipv4 unicast
+  neighbor 198.51.100.1 soft-reconfiguration inbound
+  neighbor 198.51.100.1 route-map ROV in
+```
+
+- `show rpki cache-connection`, `show rpki cache-server`: der Zustand der Verbindung zum Cache;
+  `show rpki prefix-table`: die empfangenen VRPs; `show rpki prefix P [AS]`: die VRPs, die ein
+  Präfix abdecken.
+- `show bgp ipv4 unicast` markiert jede Route mit `V` (valid), `I` (invalid) oder `N` (notfound);
+  `show bgp ipv4 unicast P` zeigt `rpki validation-state` an; `show bgp ipv4 unicast rpki invalid`
+  listet die ungültigen Routen auf.
+- Ohne Verbindung zum Cache sind alle Routen `notfound`. Nach einem fehlgeschlagenen
+  Verbindungsversuch versucht es FRR erst nach 10 min erneut (`retry_interval`): `rpki reset` baut
+  die Verbindung neu auf.
+- Wenn sich ein VRP ändert, validiert FRR die Routen neu; um die eingehende Route-Map erneut auf die
+  bereits empfangenen Routen anzuwenden, braucht es deren Kopie (`soft-reconfiguration inbound`).
+  Eine durch `match rpki invalid` **bereits abgelehnte** Route kommt nicht von selbst zurück, wenn
+  ihre ROA korrigiert wird: Der Router, der sie abgelehnt hat, muss sie bei seinem Peer erneut
+  anfordern (`clear bgp A.B.C.D soft in`).
+""",
+    "Limiter le nombre de préfixes": "Die Anzahl der Präfixe begrenzen",
+    """
+Le premier filtre d'une session avec un client est une **liste de préfixes** précise (ses blocs,
+tirés des bases de routage IRR avec un outil comme `bgpq4`). En complément, **`maximum-prefix`**
+fixe le nombre maximal de préfixes acceptés d'un pair : c'est le filet de sécurité contre une fuite
+massive (un client qui réannonce une table complète, un pair qui se trompe de filtre). Les valeurs
+publiées dans PeeringDB par les opérateurs servent souvent de référence.
+
+```
+router bgp 64512
+ address-family ipv4 unicast
+  neighbor 203.0.113.2 maximum-prefix 100              ! au-delà de 100 : la session est fermée
+  neighbor 203.0.113.2 maximum-prefix 100 80           ! alerte dans le journal à 80 % de la limite
+  neighbor 203.0.113.2 maximum-prefix 100 warning-only ! alerte seulement, rien n'est coupé
+  neighbor 203.0.113.2 maximum-prefix 100 restart 30   ! rétablissement automatique après 30 min
+```
+
+- La limite compte les préfixes **acceptés** (après la route-map d'entrée). Le seuil d'alerte vaut
+  75 % par défaut.
+- Quand la limite est dépassée, le routeur envoie un `NOTIFICATION` (*Cease / Maximum Number of
+  Prefixes Reached*) et ferme la session, qui reste fermée : `show bgp summary` affiche
+  **`Idle (PfxCt)`**, le journal (`/var/log/frr/frr.log`) un message `%MAXPFXEXCEED` avec le nombre de
+  préfixes reçus. Elle ne se rétablit qu'avec `clear bgp A.B.C.D` (une fois le pair corrigé), ou
+  automatiquement avec `restart`.
+- `neighbor X maximum-prefix-out N` limite dans l'autre sens ce que l'on annonce à un pair.
+""": """
+Der erste Filter einer Sitzung mit einem Kunden ist eine genaue **Präfixliste** (seine Blöcke, mit
+einem Werkzeug wie `bgpq4` aus den IRR-Routing-Registries gewonnen). Ergänzend legt
+**`maximum-prefix`** die maximale Anzahl der von einem Peer angenommenen Präfixe fest: Das ist das
+Sicherheitsnetz gegen ein massives Leak (ein Kunde, der eine vollständige Tabelle weitergibt, ein
+Peer, der sich im Filter vertut). Die Werte, die die Betreiber in PeeringDB veröffentlichen, dienen
+oft als Referenz.
+
+```
+router bgp 64512
+ address-family ipv4 unicast
+  neighbor 203.0.113.2 maximum-prefix 100              ! über 100: die Sitzung wird geschlossen
+  neighbor 203.0.113.2 maximum-prefix 100 80           ! Warnung im Log bei 80 % des Limits
+  neighbor 203.0.113.2 maximum-prefix 100 warning-only ! nur Warnung, nichts wird getrennt
+  neighbor 203.0.113.2 maximum-prefix 100 restart 30   ! automatische Wiederherstellung nach 30 min
+```
+
+- Das Limit zählt die **angenommenen** Präfixe (nach der eingehenden Route-Map). Die Warnschwelle
+  liegt standardmäßig bei 75 %.
+- Wird das Limit überschritten, sendet der Router eine `NOTIFICATION` (*Cease / Maximum Number of
+  Prefixes Reached*) und schließt die Sitzung, die geschlossen bleibt: `show bgp summary` zeigt
+  **`Idle (PfxCt)`**, das Log (`/var/log/frr/frr.log`) eine Meldung `%MAXPFXEXCEED` mit der Anzahl
+  der empfangenen Präfixe. Sie wird nur mit `clear bgp A.B.C.D` wiederhergestellt (sobald der Peer
+  korrigiert ist) oder automatisch mit `restart`.
+- `neighbor X maximum-prefix-out N` begrenzt in der Gegenrichtung, was man einem Peer ankündigt.
+""",
+    "GTSM : protéger les sessions": "GTSM: die Sitzungen schützen",
+    """
+Une session BGP est une connexion TCP : un attaquant qui connaît les adresses des deux routeurs peut
+forger des segments (RST pour la couper, SYN en masse pour saturer le processeur du routeur) depuis
+n'importe où dans l'Internet. Le **GTSM** (*Generalized TTL Security Mechanism*, RFC 5082) s'appuie
+sur un fait simple : chaque routeur traversé décrémente le TTL, et personne ne peut envoyer un paquet
+avec un TTL supérieur à 255.
+
+- Les deux pairs émettent leurs paquets BGP avec un **TTL de 255** (au lieu de 1 en eBGP par
+  défaut) ;
+- chacun **rejette** les paquets reçus dont le TTL est inférieur à **256 − N**, N étant le nombre de
+  sauts configuré : un pair directement connecté (`hops 1`) doit arriver avec un TTL de 255, un pair
+  à deux sauts (`hops 2`) avec 254 au moins. Un paquet forgé à plusieurs sauts de là arrive avec un
+  TTL trop petit et le noyau le jette avant même TCP (option de socket `IP_MINTTL`).
+
+```
+router bgp 64512
+ neighbor 198.51.100.1 ttl-security hops 1          ! pair directement connecté
+ neighbor 192.0.2.7 ttl-security hops 2             ! pair à deux sauts (entre loopbacks)
+```
+
+- `ttl-security` et `ebgp-multihop` sont **incompatibles** (FRR refuse : *ebgp-multihop and
+  ttl-security cannot be configured together*) : `ttl-security hops N` remplace `ebgp-multihop`.
+- Les **deux côtés** doivent l'activer : le côté qui l'exige rejette les paquets émis avec un TTL de
+  1 (ou celui d'`ebgp-multihop`) par l'autre ; la session ne s'établit pas (`Active` ou `Idle`).
+- Un routeur qui a échoué réessaie d'ouvrir la session toutes les 120 s par défaut (`neighbor X timers
+  connect N`) ; `clear bgp A.B.C.D` relance une tentative aussitôt.
+- GTSM se combine avec l'authentification de la session : TCP MD5 (`neighbor X password`, RFC 2385)
+  ou, plus récent, TCP-AO (RFC 5925).
+""": """
+Eine BGP-Sitzung ist eine TCP-Verbindung: Ein Angreifer, der die Adressen der beiden Router kennt,
+kann von überall im Internet aus Segmente fälschen (RST, um sie zu trennen, SYN in Massen, um den
+Prozessor des Routers zu überlasten). Der **GTSM** (*Generalized TTL Security Mechanism*, RFC 5082)
+stützt sich auf eine einfache Tatsache: Jeder durchlaufene Router verringert die TTL, und niemand
+kann ein Paket mit einer TTL größer als 255 senden.
+
+- Beide Peers senden ihre BGP-Pakete mit einer **TTL von 255** (statt standardmäßig 1 bei
+  eBGP);
+- jeder **verwirft** die empfangenen Pakete, deren TTL kleiner als **256 − N** ist, wobei N die
+  konfigurierte Anzahl der Hops ist: Ein direkt verbundener Peer (`hops 1`) muss mit einer TTL von
+  255 ankommen, ein Peer in zwei Hops Entfernung (`hops 2`) mit mindestens 254. Ein mehrere Hops
+  entfernt gefälschtes Paket kommt mit einer zu kleinen TTL an, und der Kernel verwirft es, noch
+  bevor es TCP erreicht (Socket-Option `IP_MINTTL`).
+
+```
+router bgp 64512
+ neighbor 198.51.100.1 ttl-security hops 1          ! direkt verbundener Peer
+ neighbor 192.0.2.7 ttl-security hops 2             ! Peer zwei Hops entfernt (zwischen Loopbacks)
+```
+
+- `ttl-security` und `ebgp-multihop` sind **unvereinbar** (FRR lehnt ab: *ebgp-multihop and
+  ttl-security cannot be configured together*): `ttl-security hops N` ersetzt `ebgp-multihop`.
+- **Beide Seiten** müssen es aktivieren: Die Seite, die es verlangt, verwirft die Pakete, die die
+  andere mit einer TTL von 1 (oder der von `ebgp-multihop`) sendet; die Sitzung kommt nicht zustande
+  (`Active` oder `Idle`).
+- Ein Router, dessen Versuch gescheitert ist, versucht standardmäßig alle 120 s erneut, die Sitzung
+  zu öffnen (`neighbor X timers connect N`); `clear bgp A.B.C.D` startet sofort einen neuen Versuch.
+- GTSM lässt sich mit der Authentifizierung der Sitzung kombinieren: TCP MD5 (`neighbor X password`,
+  RFC 2385) oder, neuer, TCP-AO (RFC 5925).
+""",
+    "RTBH : le blackholing déclenché à distance": "RTBH: das aus der Ferne ausgelöste Blackholing",
+    """
+Face à une attaque par déni de service, un client voit ses liens saturés par un trafic qu'il ne
+peut pas filtrer lui-même : il est déjà arrivé. Le **RTBH** (*Remotely Triggered Black Hole*,
+RFC 5635) lui permet de demander à son fournisseur de **jeter, à l'entrée de son réseau, tout le
+trafic à destination de l'adresse attaquée** : le reste de ses services est sauvé, au prix de
+l'adresse attaquée elle-même.
+
+- Le client annonce la route de l'adresse attaquée (un /32) avec la communauté bien connue
+  **BLACKHOLE**, **65535:666** (RFC 7999 ; `blackhole` dans FRR).
+- Le fournisseur accepte ces /32 **seulement dans l'espace d'adresses du client** (sinon un client
+  pourrait faire disparaître l'adresse de n'importe qui) et seulement avec la communauté ; il change
+  leur prochain saut pour une adresse « poubelle » et ne les annonce pas plus loin (`no-export`).
+- Le noyau Linux jette ce qui est routé vers une interface factice (`dummy`) : une adresse du réseau
+  d'une telle interface sert de prochain saut poubelle (l'équivalent de `Null0` des équipements
+  dédiés). Avec FRR, le prochain saut doit être dans ce réseau connecté : une route BGP dont le
+  prochain saut est résolu par une route `blackhole` statique reste **inactive** (zebra ne
+  l'installe pas, le trafic suit alors la route du préfixe plus large).
+
+```
+bgp community-list standard BLACKHOLE seq 5 permit blackhole
+ip prefix-list CUST-HOSTS seq 5 permit 203.0.113.0/24 ge 32
+route-map FROM-CUST permit 5
+ match ip address prefix-list CUST-HOSTS
+ match community BLACKHOLE
+ set ip next-hop 192.0.2.2
+ set community no-export additive
+exit
+```
+
+- Deux clauses `match` dans une même séquence doivent être **toutes deux** vraies.
+- FRR ajoute de lui-même `no-export` à une route reçue avec la communauté BLACKHOLE (`show bgp
+  ipv4 unicast P` : *inform peer to blackhole prefix*), mais l'installe comme une route ordinaire : le
+  rejet du trafic est l'affaire de la politique du routeur.
+- Une modification d'une route-map déjà appliquée prend effet au bout de quelques secondes ;
+  `clear bgp A.B.C.D soft in` la réapplique aussitôt.
+- Variantes : RTBH sur la **source** (avec le contrôle uRPF), et **FlowSpec** (RFC 8955), qui
+  diffuse des règles de filtrage plus fines (protocole, ports) au lieu d'une route.
+""": """
+Bei einem Denial-of-Service-Angriff sieht ein Kunde seine Links durch Verkehr gesättigt, den er
+nicht selbst filtern kann: Der Verkehr ist bereits angekommen. **RTBH** (*Remotely Triggered Black
+Hole*, RFC 5635) erlaubt ihm, seinen Provider zu bitten, **am Eingang des Provider-Netzes den
+gesamten Verkehr zur angegriffenen Adresse zu verwerfen**: Der Rest seiner Dienste ist gerettet, um
+den Preis der angegriffenen Adresse selbst.
+
+- Der Kunde kündigt die Route der angegriffenen Adresse (ein /32) mit der Well-known-Community
+  **BLACKHOLE**, **65535:666**, an (RFC 7999; `blackhole` in FRR).
+- Der Provider nimmt diese /32 **nur im Adressraum des Kunden** an (sonst könnte ein Kunde die
+  Adresse von irgendjemandem verschwinden lassen) und nur mit der Community; er ändert ihren Next
+  Hop auf eine „Discard“-Adresse und kündigt sie nicht weiter an (`no-export`).
+- Der Linux-Kernel verwirft, was an ein Dummy-Interface (`dummy`) geroutet wird: Eine Adresse aus
+  dem Netz eines solchen Interfaces dient als Discard-Next-Hop (das Gegenstück zu `Null0` bei
+  dedizierten Geräten). Bei FRR muss der Next Hop in diesem direkt verbundenen Netz liegen: Eine
+  BGP-Route, deren Next Hop über eine statische `blackhole`-Route aufgelöst wird, bleibt **inaktiv**
+  (zebra installiert sie nicht, der Verkehr folgt dann der Route des weniger spezifischen Präfixes).
+
+```
+bgp community-list standard BLACKHOLE seq 5 permit blackhole
+ip prefix-list CUST-HOSTS seq 5 permit 203.0.113.0/24 ge 32
+route-map FROM-CUST permit 5
+ match ip address prefix-list CUST-HOSTS
+ match community BLACKHOLE
+ set ip next-hop 192.0.2.2
+ set community no-export additive
+exit
+```
+
+- Zwei `match`-Klauseln in derselben Sequenz müssen **beide** zutreffen.
+- FRR fügt einer mit der Community BLACKHOLE empfangenen Route von selbst `no-export` hinzu (`show
+  bgp ipv4 unicast P`: *inform peer to blackhole prefix*), installiert sie aber wie eine gewöhnliche
+  Route: Das Verwerfen des Verkehrs ist Sache der Policy des Routers.
+- Eine Änderung an einer bereits angewendeten Route-Map wird nach einigen Sekunden wirksam;
+  `clear bgp A.B.C.D soft in` wendet sie sofort erneut an.
+- Varianten: RTBH auf die **Quelle** (mit uRPF-Prüfung) und **FlowSpec** (RFC 8955), das statt
+  einer Route feinere Filterregeln (Protokoll, Ports) verteilt.
+""",
+    "BFD : détecter vite une panne": "BFD: einen Ausfall schnell erkennen",
+    """
+BGP ne s'aperçoit d'une **panne silencieuse** (le lien reste actif mais ne transmet plus rien : un
+commutateur intermédiaire en panne, un équipement de transmission) qu'à l'expiration du *hold time*,
+**180 s** par défaut : pendant tout ce temps, le trafic part dans le vide. **BFD** (*Bidirectional
+Forwarding Detection*, RFC 5880 et 5881) échange des paquets UDP très fréquents (port 3784) entre les
+deux routeurs et prévient BGP dès que `detect-multiplier` paquets consécutifs manquent : temps de
+détection = intervalle × multiplicateur (300 ms × 3 = 900 ms par défaut).
+
+```
+bfd
+ profile FAST
+  transmit-interval 100
+  receive-interval 100
+  detect-multiplier 3
+ exit
+exit
+router bgp 64512
+ neighbor 198.51.100.1 bfd profile FAST
+```
+
+`bfdd` doit être lancé (`bfdd=yes` dans `/etc/frr/daemons`). `show bfd peers` affiche les sessions
+BFD, leur état et les intervalles négociés ; `show bgp neighbors A.B.C.D` la session BFD du pair. Quand
+BFD tombe, BGP ferme la session et retire ses routes : le trafic bascule aussitôt sur un autre chemin.
+BFD doit être activé **des deux côtés** : tant que sa session BFD n'est pas établie, FRR garde la
+session BGP en `Idle`.
+""": """
+BGP bemerkt einen **stillen Ausfall** (der Link bleibt aktiv, überträgt aber nichts mehr: ein
+ausgefallener Switch dazwischen, ein Übertragungsgerät) erst, wenn die *Hold Time* abläuft,
+standardmäßig **180 s**: Während dieser ganzen Zeit geht der Verkehr ins Leere. **BFD**
+(*Bidirectional Forwarding Detection*, RFC 5880 und 5881) tauscht in sehr kurzen Abständen UDP-Pakete (Port 3784)
+zwischen den beiden Routern aus und benachrichtigt BGP, sobald `detect-multiplier` aufeinanderfolgende
+Pakete fehlen: Erkennungszeit = Intervall × Multiplikator (standardmäßig 300 ms × 3 = 900 ms).
+
+```
+bfd
+ profile FAST
+  transmit-interval 100
+  receive-interval 100
+  detect-multiplier 3
+ exit
+exit
+router bgp 64512
+ neighbor 198.51.100.1 bfd profile FAST
+```
+
+`bfdd` muss laufen (`bfdd=yes` in `/etc/frr/daemons`). `show bfd peers` zeigt die BFD-Sitzungen,
+ihren Zustand und die ausgehandelten Intervalle; `show bgp neighbors A.B.C.D` die BFD-Sitzung des
+Peers. Wenn BFD ausfällt, schließt BGP die Sitzung und zieht ihre Routen zurück: Der Verkehr wechselt
+sofort auf einen anderen Pfad. BFD muss **auf beiden Seiten** aktiviert sein: Solange seine
+BFD-Sitzung nicht aufgebaut ist, hält FRR die BGP-Sitzung in `Idle`.
+""",
+    "FRR et vtysh": "FRR und vtysh",
+    """
+Les routeurs font tourner **FRRouting** ; on les configure avec `vtysh` (`configure terminal`,
+`write` pour enregistrer dans `/etc/frr/frr.conf`, `no` devant une ligne pour la supprimer).
+
+```
+show bgp ipv4 unicast summary              # sessions, état (Established, Active, Idle (PfxCt)…), préfixes reçus
+show bgp ipv4 unicast                      # table BGP, états RPKI (V/I/N), meilleur chemin (>)
+show bgp ipv4 unicast P                    # détail d'un préfixe : chemins, communautés, état RPKI
+show bgp neighbors A.B.C.D                 # détail d'une session : TTL, limites, BFD, dernière fermeture
+show bgp ipv4 unicast neighbors A.B.C.D advertised-routes
+show bgp ipv4 unicast neighbors A.B.C.D received-routes   # avec soft-reconfiguration inbound
+show rpki cache-connection / prefix-table / prefix P
+show bfd peers
+clear bgp A.B.C.D [soft in|soft out]       # couper / réappliquer les politiques
+show ip route                              # table de routage (B = BGP)
+```
+
+Documentation : [FRR — BGP](https://docs.frrouting.org/en/latest/bgp.html) (sections *RPKI*,
+*Maximum-prefix*, *Communities*, *BFD*).
+""": """
+Auf den Routern läuft **FRRouting**; man konfiguriert sie mit `vtysh` (`configure terminal`,
+`write` zum Speichern in `/etc/frr/frr.conf`, `no` vor einer Zeile, um sie zu entfernen).
+
+```
+show bgp ipv4 unicast summary              # Sitzungen, Zustand (Established, Active, Idle (PfxCt)…), empfangene Präfixe
+show bgp ipv4 unicast                      # BGP-Tabelle, RPKI-Zustände (V/I/N), bester Pfad (>)
+show bgp ipv4 unicast P                    # Details eines Präfixes: Pfade, Communities, RPKI-Zustand
+show bgp neighbors A.B.C.D                 # Details einer Sitzung: TTL, Limits, BFD, letzte Schließung
+show bgp ipv4 unicast neighbors A.B.C.D advertised-routes
+show bgp ipv4 unicast neighbors A.B.C.D received-routes   # mit soft-reconfiguration inbound
+show rpki cache-connection / prefix-table / prefix P
+show bfd peers
+clear bgp A.B.C.D [soft in|soft out]       # trennen / die Policies erneut anwenden
+show ip route                              # Routingtabelle (B = BGP)
+```
+
+Dokumentation: [FRR — BGP](https://docs.frrouting.org/en/latest/bgp.html) (Abschnitte *RPKI*,
+*Maximum-prefix*, *Communities*, *BFD*).
+""",
+    "Diagnostic": "Diagnose",
+    """
+- `ip route` sur un routeur : les routes BGP portent `proto bgp` ; `ip route get A` donne la route
+  choisie pour une adresse ;
+- `tcpdump -nvi ethX tcp port 179` : les messages BGP et leur **TTL** ; `tcpdump -ni ethX udp port
+  3784` : BFD ;
+- `/var/log/frr/frr.log` : ouvertures et fermetures des sessions, alertes de `maximum-prefix`.
+
+| symptôme | causes à vérifier |
+|----------|-------------------|
+| `show rpki cache-connection` : pas de connexion | adresse ou port du cache, cache arrêté, échec ancien (`rpki reset`) |
+| route invalide encore présente | route-map pas appliquée à ce pair, `match rpki` absent, revalidation sans `soft-reconfiguration inbound` (`clear bgp X soft in`) |
+| route corrigée encore rejetée chez un pair | il doit la redemander (`clear bgp X soft in` de son côté) |
+| session `Idle (PfxCt)` | limite `maximum-prefix` dépassée : corriger le pair puis `clear bgp X` |
+| session `Active` ou `Idle` avec un pair qui exige GTSM | `ttl-security` absent ou mauvais nombre de sauts, `ebgp-multihop` resté configuré |
+| route BGP présente mais trafic non jeté | prochain saut non résolu par un réseau connecté, route-map pas réappliquée |
+""": """
+- `ip route` auf einem Router: Die BGP-Routen tragen `proto bgp`; `ip route get A` liefert die für
+  eine Adresse gewählte Route;
+- `tcpdump -nvi ethX tcp port 179`: die BGP-Nachrichten und ihre **TTL**; `tcpdump -ni ethX udp port
+  3784`: BFD;
+- `/var/log/frr/frr.log`: Öffnen und Schließen der Sitzungen, Warnungen von `maximum-prefix`.
+
+| Symptom | zu prüfende Ursachen |
+|---------|----------------------|
+| `show rpki cache-connection`: keine Verbindung | Adresse oder Port des Caches, Cache gestoppt, alter Fehlschlag (`rpki reset`) |
+| ungültige Route noch vorhanden | Route-Map nicht auf diesen Peer angewendet, `match rpki` fehlt, Neuvalidierung ohne `soft-reconfiguration inbound` (`clear bgp X soft in`) |
+| korrigierte Route bei einem Peer noch abgelehnt | er muss sie erneut anfordern (`clear bgp X soft in` auf seiner Seite) |
+| Sitzung `Idle (PfxCt)` | Limit `maximum-prefix` überschritten: den Peer korrigieren, dann `clear bgp X` |
+| Sitzung `Active` oder `Idle` mit einem Peer, der GTSM verlangt | `ttl-security` fehlt oder falsche Anzahl von Hops, `ebgp-multihop` noch konfiguriert |
+| BGP-Route vorhanden, aber Verkehr nicht verworfen | Next Hop nicht über ein direkt verbundenes Netz aufgelöst, Route-Map nicht erneut angewendet |
+""",
+    "Partie 1 : solution (RPKI)": "Teil 1: Lösung (RPKI)",
+    "Partie 2 : solution (maximum-prefix)": "Teil 2: Lösung (maximum-prefix)",
+    "Partie 3 : solution (GTSM)": "Teil 3: Lösung (GTSM)",
+    "Partie 4 : solution (RTBH)": "Teil 4: Lösung (RTBH)",
+    "Bonus : solution (BFD)": "Bonus: Lösung (BFD)",
+    "1 — validation de l'origine (RPKI)": "1 — Ursprungsvalidierung (RPKI)",
+    "`rov_r1`, `rov_rpki` (le validateur) ; `rov_isp1`, `rov_isp2`, `rov_peer` sans terminal": "`rov_r1`, `rov_rpki` (der Validator); `rov_isp1`, `rov_isp2`, `rov_peer` ohne Terminal",
+    "2 — limiter les préfixes reçus": "2 — empfangene Präfixe begrenzen",
+    "`pfx_r1` ; `pfx_isp`, `pfx_c1`, `pfx_c2` sans terminal": "`pfx_r1`; `pfx_isp`, `pfx_c1`, `pfx_c2` ohne Terminal",
+    "`gtsm_r1` ; `gtsm_isp`, `gtsm_mid`, `gtsm_par` sans terminal": "`gtsm_r1`; `gtsm_isp`, `gtsm_mid`, `gtsm_par` ohne Terminal",
+    "`bh_r1` ; `bh_isp`, `bh_cust`, `bh_srv` sans terminal": "`bh_r1`; `bh_isp`, `bh_cust`, `bh_srv` ohne Terminal",
+    "`bfd_r1`, `bfd_isp1` ; `bfd_isp2`, le pont `bfd_sw` sans terminal": "`bfd_r1`, `bfd_isp1`; `bfd_isp2`, die Bridge `bfd_sw` ohne Terminal",
+    "`bh_srv` (`{victim}` et `{control}`)": "`bh_srv` (`{victim}` und `{control}`)",
+    "Organisation du TP": "Aufbau des Labors",
+    """
+Lisez l'onglet **Informations** : il présente les menaces sur BGP et les protections de ce TP
+(RPKI et validation de l'origine, `maximum-prefix`, GTSM, RTBH, BFD), leur configuration avec FRR
+et les commandes de diagnostic.
+
+**Le réseau.** Il est fait de **cinq sites indépendants**, un par partie. Chaque site a sa couleur
+sur le schéma :
+
+| partie | site | machines |
+|--------|------|----------|
+{site_rows}
+
+- Vous êtes l'opérateur de l'**AS {our_as}** : ses routeurs sont les `*_r1` de chaque site. Les
+  autres routeurs appartiennent à d'autres opérateurs (vos fournisseurs, vos clients, un pair) : vous
+  n'avez pas de terminal sur eux.
+- Les routeurs font tourner **FRRouting** (FRR) avec `bgpd` : configurez-les avec `vtysh`. Toutes les
+  sessions BGP de vos routeurs existent déjà, avec leurs politiques (route-maps `ALL`, `OWN`…) ; chaque
+  partie leur ajoute une protection.
+- Toutes les adresses sont en place, y compris les interfaces de bouclage (`lo`). Les fichiers
+  `/etc/hosts` contiennent les noms : `rov_isp1-eth0` désigne l'adresse de l'interface `eth0` de
+  `rov_isp1`, `gtsm_par-lo` son adresse de bouclage.
+
+**Les AS des autres opérateurs.**
+
+| routeur | AS |
+|---------|----|
+{as_rows}
+
+**Plan d'adressage.** Les liens entre routeurs sont des /30. Les préfixes annoncés en BGP (les
+vôtres comme ceux des autres AS) sont pris dans `{pub}`.
+
+| réseau | préfixe | interfaces |
+|--------|---------|------------|
+{addressing}
+
+**Consignes.**
+
+- Les parties sont **indépendantes** : faites-les dans l'ordre que vous voulez. Une partie terminée
+  rapporte tous ses points, quel que soit l'état des autres.
+- Enregistrez la configuration de FRR (`write` dans `vtysh`).
+- Une route-map modifiée prend effet au bout de quelques secondes ; `clear bgp A.B.C.D soft in`
+  la réapplique aussitôt.
+
+**Évaluation.** Chaque évaluation lit vos réponses, l'état de BGP sur les routeurs (sessions, tables,
+RPKI, BFD, configuration), les tables de routage, et lance des `ping`. Elle coupe aussi pendant
+{cut} s le lien de `bfd_r1` vers `bfd_isp1` (bonus).
+""": """
+Lesen Sie den Reiter **Informationen**: Er stellt die Bedrohungen für BGP und die Schutzmaßnahmen
+dieses Labors vor (RPKI und Ursprungsvalidierung, `maximum-prefix`, GTSM, RTBH, BFD), ihre
+Konfiguration mit FRR und die Diagnosebefehle.
+
+**Das Netz.** Es besteht aus **fünf unabhängigen Standorten**, einem pro Teil. Jeder Standort hat
+seine eigene Farbe im Schema:
+
+| Teil | Standort | Maschinen |
+|------|----------|-----------|
+{site_rows}
+
+- Sie sind der Betreiber von **AS {our_as}**: Seine Router sind die `*_r1` jedes Standorts. Die
+  anderen Router gehören anderen Betreibern (Ihren Providern, Ihren Kunden, einem Peer): Sie haben
+  kein Terminal auf ihnen.
+- Auf den Routern läuft **FRRouting** (FRR) mit `bgpd`: Konfigurieren Sie sie mit `vtysh`. Alle
+  BGP-Sitzungen Ihrer Router bestehen bereits, mit ihren Policies (Route-Maps `ALL`, `OWN`…); jeder
+  Teil fügt ihnen einen Schutz hinzu.
+- Alle Adressen sind eingerichtet, einschließlich der Loopback-Interfaces (`lo`). Die Dateien
+  `/etc/hosts` enthalten die Namen: `rov_isp1-eth0` bezeichnet die Adresse des Interfaces `eth0` von
+  `rov_isp1`, `gtsm_par-lo` die Loopback-Adresse von `gtsm_par`.
+
+**Die AS der anderen Betreiber.**
+
+| Router | AS |
+|--------|----|
+{as_rows}
+
+**Adressplan.** Die Links zwischen den Routern sind /30-Netze. Die in BGP angekündigten Präfixe
+(Ihre ebenso wie die der anderen AS) stammen aus `{pub}`.
+
+| Netz | Präfix | Interfaces |
+|------|--------|------------|
+{addressing}
+
+**Hinweise.**
+
+- Die Teile sind **unabhängig**: Bearbeiten Sie sie in beliebiger Reihenfolge. Ein abgeschlossener
+  Teil bringt alle seine Punkte, unabhängig vom Zustand der anderen.
+- Speichern Sie die FRR-Konfiguration (`write` in `vtysh`).
+- Eine geänderte Route-Map wird nach einigen Sekunden wirksam; `clear bgp A.B.C.D soft in` wendet
+  sie sofort erneut an.
+
+**Bewertung.** Jede Bewertung liest Ihre Antworten, den Zustand von BGP auf den Routern (Sitzungen,
+Tabellen, RPKI, BFD, Konfiguration) und die Routingtabellen und führt `ping`s aus. Sie trennt
+außerdem für {cut} s den Link von `bfd_r1` zu `bfd_isp1` (Bonus).
+""",
+    """
+**Pour l'enseignant.** Chaque question se termine par sa solution pour les valeurs de cette
+instance. Les états `solve_rov`, `solve_pfx`, `solve_gtsm`, `solve_bh` et `solve_bfd` (onglet
+*Appliquer une configuration*) appliquent la solution d'une seule partie et remplissent ses
+formulaires. L'état `final` les applique toutes et attend la convergence (environ 40 s) puis
+remplit tous les formulaires : une évaluation lancée dès son retour donne tous les points, bonus
+compris.
+
+Le validateur `rov_rpki` fait tourner `stayrtr` sur le fichier `{roa_file}` (relu toutes les
+{refresh} s, journal `{log}`). S'il a été arrêté :
+`cd /tmp && setsid -f stayrtr -bind :{port} -cache {roa_file} -checktime=false -refresh {refresh}
+-metrics.addr 127.0.0.1:9847 > {log} 2>&1`, puis `rpki reset` sur `rov_r1` et `rov_peer`.
+""": """
+**Für die Lehrkraft.** Jede Frage endet mit ihrer Lösung für die Werte dieser Instanz. Die Zustände
+`solve_rov`, `solve_pfx`, `solve_gtsm`, `solve_bh` und `solve_bfd` (Reiter *Konfiguration
+anwenden*) wenden die Lösung eines einzigen Teils an und füllen dessen Formulare aus. Der Zustand
+`final` wendet sie alle an, wartet die Konvergenz ab (etwa 40 s) und füllt dann alle Formulare aus:
+Eine Bewertung, die gleich nach seiner Rückkehr gestartet wird, ergibt alle Punkte, Bonus
+eingeschlossen.
+
+Der Validator `rov_rpki` lässt `stayrtr` auf der Datei `{roa_file}` laufen (alle {refresh} s neu
+eingelesen, Log `{log}`). Falls er gestoppt wurde:
+`cd /tmp && setsid -f stayrtr -bind :{port} -cache {roa_file} -checktime=false -refresh {refresh}
+-metrics.addr 127.0.0.1:9847 > {log} 2>&1`, dann `rpki reset` auf `rov_r1` und `rov_peer`.
+""",
+    "Partie 1 — validation de l'origine par RPKI (site rov)": "Teil 1 — Ursprungsvalidierung mit RPKI (Standort rov)",
+    "Validation de l'origine par RPKI": "Ursprungsvalidierung mit RPKI",
+    """
+`rov_r1` a deux fournisseurs, `rov_isp1` (AS {as1}) et `rov_isp2` (AS {as2}), et un pair,
+`rov_peer` (AS {asp}). Il annonce votre bloc `{own}` et, pour l'ingénierie de trafic, le /24 `{te}`.
+Le validateur `rov_rpki` (`{rpki}`, réseau d'administration `rov_mgmt`) sert en RTR, sur le port
+**{port}**, les ROA du fichier `{roa_file}` (section @@ref:validator@@) :
+
+| préfixe | maxLength | AS d'origine |
+|---------|-----------|--------------|
+{roa_rows}
+
+`rov_peer` est déjà connecté au validateur et **rejette les routes invalides**.
+
+1. **Observation.** Sur `rov_r1`, regardez les routes reçues (`show bgp ipv4 unicast`) : par où passe
+   le trafic vers `{h}` ? vers `{m24}` (`ip route get`) ? Qui annonce ces préfixes, avec quel AS
+   d'origine ? Que dit `show rpki cache-connection` ?
+2. **Connexion au cache.** Connectez `rov_r1` au validateur (section @@ref:rpki-frr@@) et vérifiez
+   qu'il a reçu les VRP (`show rpki prefix-table`). Quel est l'état de validation de chaque route ?
+3. **Politique.** Sur les sessions de **vos deux fournisseurs**, appliquez en entrée la politique
+   suivante : rejeter les routes **invalid**, donner aux routes **valid** une `local-preference` de
+   **{lp}**, garder les routes **notfound** telles quelles. Activez aussi `soft-reconfiguration
+   inbound` sur ces deux sessions. Vérifiez la table de `rov_r1` et `ip route get` pour `{h}` et
+   `{m24}`.
+4. **Votre ROA.** Votre `{te}` est rejeté par `rov_peer` : avec `show rpki prefix {te} {our_as}` sur
+   `rov_r1`, trouvez pourquoi. Corrigez la ROA de votre bloc dans `{roa_file}` sur `rov_rpki` (le
+   fichier est relu toutes les {refresh} s) pour que votre /22 **et** votre /24 soient valides.
+""": """
+`rov_r1` hat zwei Provider, `rov_isp1` (AS {as1}) und `rov_isp2` (AS {as2}), und einen Peer,
+`rov_peer` (AS {asp}). Er kündigt Ihren Block `{own}` an und, für das Traffic Engineering, das /24
+`{te}`. Der Validator `rov_rpki` (`{rpki}`, Management-Netz `rov_mgmt`) liefert über RTR auf Port
+**{port}** die ROAs der Datei `{roa_file}` aus (Abschnitt @@ref:validator@@):
+
+| Präfix | maxLength | Ursprungs-AS |
+|--------|-----------|--------------|
+{roa_rows}
+
+`rov_peer` ist bereits mit dem Validator verbunden und **lehnt ungültige Routen ab**.
+
+1. **Beobachtung.** Sehen Sie sich auf `rov_r1` die empfangenen Routen an (`show bgp ipv4 unicast`):
+   Welchen Weg nimmt der Verkehr zu `{h}`? Und zu `{m24}` (`ip route get`)? Wer kündigt diese
+   Präfixe an, mit welchem Ursprungs-AS? Was sagt `show rpki cache-connection`?
+2. **Verbindung zum Cache.** Verbinden Sie `rov_r1` mit dem Validator (Abschnitt @@ref:rpki-frr@@)
+   und prüfen Sie, ob er die VRPs empfangen hat (`show rpki prefix-table`). Welchen
+   Validierungszustand hat jede Route?
+3. **Policy.** Wenden Sie auf den Sitzungen **Ihrer beiden Provider** eingehend die folgende Policy
+   an: **invalid**-Routen ablehnen, den **valid**-Routen eine `local-preference` von **{lp}** geben,
+   die **notfound**-Routen unverändert lassen. Aktivieren Sie auf diesen beiden Sitzungen außerdem
+   `soft-reconfiguration inbound`. Prüfen Sie die Tabelle von `rov_r1` und `ip route get` für `{h}`
+   und `{m24}`.
+4. **Ihre ROA.** Ihr `{te}` wird von `rov_peer` abgelehnt: Finden Sie mit
+   `show rpki prefix {te} {our_as}` auf `rov_r1` heraus, warum. Korrigieren Sie die ROA Ihres Blocks
+   in `{roa_file}` auf `rov_rpki` (die Datei wird alle {refresh} s neu eingelesen), damit Ihr /22
+   **und** Ihr /24 gültig sind.
+""",
+    """
+**Solution.**
+
+{solution}
+
+Sur `rov_rpki`, la ROA de `{own}` passe à `"maxLength": 24` :
+
+```
+{fixed}
+```
+
+Au départ, `rov_isp1` annonce `{h}` avec l'origine {as1} (chemin plus court que celui de `rov_isp2`,
+qui ajoute deux fois son AS) : le trafic part chez lui, c'est un **détournement d'origine**
+(`invalid` : la ROA autorise l'AS {as2}). Il annonce aussi `{m24}` avec l'origine **{as2}** forgée
+(`{as1} {as2}`) : la plus longue correspondance l'emporte sur le `{m}` légitime de `rov_isp2`. L'origine
+est la bonne, mais la ROA de `{m}` limite la longueur à 22 : `invalid` aussi. Après la politique, `{h}`
+passe par `rov_isp2` (`{isp2}`), `{m24}` disparaît et le trafic suit `{m}`. La revalidation par
+`rov_peer` demande un `clear bgp * soft in` de son côté : l'évaluation le fait.
+
+Évaluation : `rov_cache_conf` (1), `rov_cache_up` (2), `rov_vrps` (1), `rov_hijack` (3 : plus de
+chemin de `rov_isp1` pour `{h}`, meilleur chemin par `rov_isp2`), `rov_subprefix` (3 : `{m24}` rejeté,
+`{m}` par `rov_isp2`), `rov_kernel` (2), `rov_notfound` (2 : `{n1}` toujours accepté), `rov_valid_pref`
+(2 : local-preference {lp} des routes valides), `rov_roa` (4 : `{te}` et `{own}` valides et acceptés
+par `rov_peer`).
+""": """
+**Lösung.**
+
+{solution}
+
+Auf `rov_rpki` erhält die ROA von `{own}` den Wert `"maxLength": 24`:
+
+```
+{fixed}
+```
+
+Zu Beginn kündigt `rov_isp1` `{h}` mit dem Ursprung {as1} an (ein kürzerer Pfad als der von
+`rov_isp2`, das sein AS zweimal hinzufügt): Der Verkehr geht zu ihm, das ist ein **Origin-Hijack**
+(`invalid`: Die ROA erlaubt das AS {as2}). Er kündigt außerdem `{m24}` mit dem gefälschten Ursprung
+**{as2}** an (`{as1} {as2}`): Der längste Treffer gewinnt gegen das legitime `{m}` von `rov_isp2`.
+Der Ursprung ist der richtige, aber die ROA von `{m}` begrenzt die Länge auf 22: ebenfalls
+`invalid`. Nach der Policy läuft `{h}` über `rov_isp2` (`{isp2}`), `{m24}` verschwindet und der
+Verkehr folgt `{m}`. Die Neuvalidierung durch `rov_peer` erfordert ein `clear bgp * soft in` auf
+seiner Seite: Die Bewertung erledigt das.
+
+Bewertung: `rov_cache_conf` (1), `rov_cache_up` (2), `rov_vrps` (1), `rov_hijack` (3: kein Pfad von
+`rov_isp1` mehr für `{h}`, bester Pfad über `rov_isp2`), `rov_subprefix` (3: `{m24}` abgelehnt,
+`{m}` über `rov_isp2`), `rov_kernel` (2), `rov_notfound` (2: `{n1}` weiterhin angenommen),
+`rov_valid_pref` (2: Local Preference {lp} für die gültigen Routen), `rov_roa` (4: `{te}` und
+`{own}` gültig und von `rov_peer` angenommen).
+""",
+    "Observations sur le site rov": "Beobachtungen zum Standort rov",
+    """
+- port TCP du protocole RPKI-RTR de `rov_rpki` : @@{{port:[0-9]+}}@@
+- seul AS autorisé à originer `{h}` : @@{{origin:[0-9]+}}@@
+- état de validation du chemin de `{h}` reçu de `rov_isp1` :
+  @@{{state:>valid>>>valid|invalid>>>invalid|notfound>>>notfound}}@@
+- `{m24}` annoncé par `rov_isp1` est invalide car :
+  @@{{why:>son AS d'origine n'est pas celui de la ROA>>>origin|il est plus long que le maxLength de la ROA>>>maxlength|aucune ROA ne le couvre>>>noroa|sa signature est expirée>>>expired}}@@
+- après la correction d'une ROA, un routeur qui avait rejeté la route la récupère :
+  @@{{refresh:>tout seul, dès la notification du cache>>>auto|avec clear bgp X soft in de son côté>>>softin|seulement après un redémarrage de bgpd>>>restart|jamais : il faut une nouvelle ROA>>>never}}@@
+""": """
+- TCP-Port des Protokolls RPKI-RTR auf `rov_rpki`: @@{{port:[0-9]+}}@@
+- einziges AS, das `{h}` originieren darf: @@{{origin:[0-9]+}}@@
+- Validierungszustand des von `rov_isp1` empfangenen Pfads zu `{h}`:
+  @@{{state:>valid>>>valid|invalid>>>invalid|notfound>>>notfound}}@@
+- `{m24}`, angekündigt von `rov_isp1`, ist ungültig, weil:
+  @@{{why:>sein Ursprungs-AS nicht das der ROA ist>>>origin|es länger als die maxLength der ROA ist>>>maxlength|keine ROA es abdeckt>>>noroa|seine Signatur abgelaufen ist>>>expired}}@@
+- nach der Korrektur einer ROA erhält ein Router, der die Route abgelehnt hatte, sie zurück:
+  @@{{refresh:>von selbst, sobald der Cache ihn benachrichtigt>>>auto|mit clear bgp X soft in auf seiner Seite>>>softin|erst nach einem Neustart von bgpd>>>restart|nie: Es braucht eine neue ROA>>>never}}@@
+""",
+    """
+**Solution.** **{port}** ; **{as2}** ; **invalid** ; **plus long que le maxLength** (origine {as2}
+forgée, mais la ROA de `{m}` dit 22) ; **avec `clear bgp X soft in`** (une route rejetée n'est plus
+connue du routeur : il doit la redemander).
+
+Évaluation : `rov_q_port`, `rov_q_origin` (1 chacun) et, pour l'enseignant seulement (choix dans une
+liste), `rov_q_state`, `rov_q_why`, `rov_q_refresh` (1 chacun).
+""": """
+**Lösung.** **{port}**; **{as2}**; **invalid**; **länger als die maxLength** (Ursprung {as2}
+gefälscht, aber die ROA von `{m}` sagt 22); **mit `clear bgp X soft in`** (eine abgelehnte Route
+ist dem Router nicht mehr bekannt: Er muss sie erneut anfordern).
+
+Bewertung: `rov_q_port`, `rov_q_origin` (je 1 Punkt) und, nur für die Lehrkraft (Auswahl aus einer
+Liste), `rov_q_state`, `rov_q_why`, `rov_q_refresh` (je 1 Punkt).
+""",
+    "rov_r1 configuré avec le cache RPKI": "rov_r1 mit dem RPKI-Cache konfiguriert",
+    "rov_r1 connecté au cache RPKI": "rov_r1 mit dem RPKI-Cache verbunden",
+    "VRP reçues par rov_r1": "von rov_r1 empfangene VRPs",
+    "détournement d'origine rejeté": "Origin-Hijack abgelehnt",
+    "détournement de sous-préfixe rejeté": "Subpräfix-Hijack abgelehnt",
+    "le trafic vers le préfixe détourné suit le chemin légitime": "der Verkehr zum gekaperten Präfix folgt dem legitimen Pfad",
+    "les routes notfound restent acceptées": "notfound-Routen werden weiterhin angenommen",
+    "routes valides préférées": "gültige Routen bevorzugt",
+    "ROA corrigée : votre /24 accepté par rov_peer": "ROA korrigiert: Ihr /24 wird von rov_peer angenommen",
+    "port RPKI-RTR": "RPKI-RTR-Port",
+    "AS d'origine autorisé": "erlaubtes Ursprungs-AS",
+    "état de validation d'un détournement": "Validierungszustand eines Hijacks",
+    "cause de l'invalidité d'un sous-préfixe": "Ursache der Ungültigkeit eines Subpräfixes",
+    "retour d'une route rejetée": "Rückkehr einer abgelehnten Route",
+    "Partie 2 — limiter les préfixes reçus (site pfx)": "Teil 2 — empfangene Präfixe begrenzen (Standort pfx)",
+    "Limiter les préfixes reçus": "Empfangene Präfixe begrenzen",
+    """
+`pfx_r1` a un fournisseur, `pfx_isp` (AS {asi}), et deux clients : `pfx_c1` (AS {as1}), qui annonce
+ses quatre /24 (`{c1a}` à `{c1d}`), et `pfx_c2` (AS {as2}), qui devrait n'annoncer que `{c2a}` et
+`{c2b}`. Les sessions des clients acceptent tout ce qu'ils annoncent (route-map `ALL`), et `pfx_r1`
+réannonce tout à son fournisseur.
+
+1. **Observation.** Combien de préfixes `pfx_r1` reçoit-il de chaque client (`show bgp ipv4 unicast
+   summary`) ? Que réannonce-t-il à `pfx_isp` (`show bgp ipv4 unicast neighbors {isp}
+   advertised-routes`) ? D'où viennent les routes de `pfx_c2` (`show bgp ipv4 unicast` : AS_PATH,
+   origine `?`) ?
+2. **Protection.** Le contrat de chaque client fixe une limite de **{limit}** préfixes : configurez-la
+   sur les deux sessions avec une **alerte à {threshold} %** de la limite (section @@ref:maxprefix@@).
+   Ni `warning-only` ni `restart` : une session qui dépasse la limite reste fermée.
+3. Vérifiez l'état des deux sessions, le message du journal (`/var/log/frr/frr.log`) et ce que reçoit
+   maintenant `pfx_isp`.
+""": """
+`pfx_r1` hat einen Provider, `pfx_isp` (AS {asi}), und zwei Kunden: `pfx_c1` (AS {as1}), der seine
+vier /24 ankündigt (`{c1a}` bis `{c1d}`), und `pfx_c2` (AS {as2}), der nur `{c2a}` und `{c2b}`
+ankündigen sollte. Die Sitzungen der Kunden nehmen alles an, was sie ankündigen (Route-Map `ALL`),
+und `pfx_r1` gibt alles an seinen Provider weiter.
+
+1. **Beobachtung.** Wie viele Präfixe empfängt `pfx_r1` von jedem Kunden (`show bgp ipv4 unicast
+   summary`)? Was gibt er an `pfx_isp` weiter (`show bgp ipv4 unicast neighbors {isp}
+   advertised-routes`)? Woher kommen die Routen von `pfx_c2` (`show bgp ipv4 unicast`: AS_PATH,
+   Ursprung `?`)?
+2. **Schutz.** Der Vertrag jedes Kunden legt ein Limit von **{limit}** Präfixen fest: Konfigurieren
+   Sie es auf beiden Sitzungen mit einer **Warnung bei {threshold} %** des Limits (Abschnitt
+   @@ref:maxprefix@@). Weder `warning-only` noch `restart`: Eine Sitzung, die das Limit
+   überschreitet, bleibt geschlossen.
+3. Prüfen Sie den Zustand beider Sitzungen, die Meldung im Log (`/var/log/frr/frr.log`) und was
+   `pfx_isp` jetzt empfängt.
+""",
+    """
+**Solution.**
+
+{solution}
+
+`pfx_c2` redistribue {count} routes statiques en plus de ses deux préfixes ({total} au total, origine
+`incomplete`) : une fuite. Avec la limite, sa session se ferme aussitôt (`Idle (PfxCt)`, journal
+`%MAXPFXEXCEED: No. of IPv4 Unicast prefix received from {c2}(pfx_c2) {total} exceed, limit {limit}`) et
+les routes disparaissent de `pfx_isp`. `pfx_c1` reste établi (4 préfixes, sous le seuil d'alerte ou
+au-dessus selon {threshold} % de {limit}).
+
+Évaluation : `pfx_conf_c1`, `pfx_conf_c2` (2 chacun : limite {limit}, seuil {threshold}, sans
+`warning-only` ni `restart`), `pfx_c2_down` (3), `pfx_c1_up` (2 : établi, 4 préfixes), `pfx_leak` (3 : plus
+aucune route de la fuite chez `pfx_isp`, les 4 de `pfx_c1` toujours là).
+""": """
+**Lösung.**
+
+{solution}
+
+`pfx_c2` redistribuiert zusätzlich zu seinen beiden Präfixen {count} statische Routen ({total}
+insgesamt, Ursprung `incomplete`): ein Leak. Mit dem Limit schließt sich seine Sitzung sofort
+(`Idle (PfxCt)`, Log
+`%MAXPFXEXCEED: No. of IPv4 Unicast prefix received from {c2}(pfx_c2) {total} exceed, limit {limit}`),
+und die Routen verschwinden von `pfx_isp`. `pfx_c1` bleibt aufgebaut (4 Präfixe, je nach
+{threshold} % von {limit} unter oder über der Warnschwelle).
+
+Bewertung: `pfx_conf_c1`, `pfx_conf_c2` (je 2: Limit {limit}, Schwelle {threshold}, weder
+`warning-only` noch `restart`), `pfx_c2_down` (3), `pfx_c1_up` (2: aufgebaut, 4 Präfixe), `pfx_leak`
+(3: keine Route des Leaks mehr bei `pfx_isp`, die 4 von `pfx_c1` weiterhin vorhanden).
+""",
+    "Observations sur le site pfx": "Beobachtungen zum Standort pfx",
+    """
+- état affiché pour `pfx_c2` dans `show bgp ipv4 unicast summary` une fois la limite en place :
+  @@{state:.+}@@
+- nombre de préfixes que `pfx_c2` a envoyés (journal) : @@{count:[0-9]+}@@
+- une fois la fuite corrigée chez `pfx_c2`, la session se rétablit :
+  @@{restore:>toute seule au bout de 120 s>>>auto|avec clear bgp sur pfx_r1>>>clear|en retirant maximum-prefix seulement>>>remove|jamais>>>never}@@
+- avec `warning-only` à la place, la fuite :
+  @@{warning:>serait acceptée et réannoncée à pfx_isp>>>leak|serait refusée, la session restant ouverte>>>filtered|fermerait la session après 30 min>>>delayed}@@
+""": """
+- für `pfx_c2` in `show bgp ipv4 unicast summary` angezeigter Zustand, sobald das Limit eingerichtet
+  ist:
+  @@{state:.+}@@
+- Anzahl der Präfixe, die `pfx_c2` gesendet hat (Log): @@{count:[0-9]+}@@
+- sobald das Leak bei `pfx_c2` behoben ist, wird die Sitzung wiederhergestellt:
+  @@{restore:>von selbst nach 120 s>>>auto|mit clear bgp auf pfx_r1>>>clear|allein durch Entfernen von maximum-prefix>>>remove|nie>>>never}@@
+- mit `warning-only` stattdessen würde das Leak:
+  @@{warning:>angenommen und an pfx_isp weitergegeben werden>>>leak|abgelehnt werden, wobei die Sitzung offen bleibt>>>filtered|die Sitzung nach 30 min schließen>>>delayed}@@
+""",
+    """
+**Solution.** **`Idle (PfxCt)`** ; **{total}** ; **avec `clear bgp {c2}`** (la session reste fermée
+sans `restart`) ; avec `warning-only`, la fuite **serait acceptée et réannoncée** (une alerte au
+journal seulement).
+
+Évaluation : `pfx_q_state`, `pfx_q_count` (1 chacun) et, pour l'enseignant seulement, `pfx_q_restore`,
+`pfx_q_warning` (1 chacun).
+""": """
+**Lösung.** **`Idle (PfxCt)`**; **{total}**; **mit `clear bgp {c2}`** (die Sitzung bleibt ohne
+`restart` geschlossen); mit `warning-only` würde das Leak **angenommen und weitergegeben werden**
+(nur eine Warnung im Log).
+
+Bewertung: `pfx_q_state`, `pfx_q_count` (je 1 Punkt) und, nur für die Lehrkraft, `pfx_q_restore`,
+`pfx_q_warning` (je 1 Punkt).
+""",
+    "limite de préfixes de pfx_c1": "Präfix-Limit von pfx_c1",
+    "limite de préfixes de pfx_c2": "Präfix-Limit von pfx_c2",
+    "session de pfx_c2 fermée par la limite": "Sitzung von pfx_c2 durch das Limit geschlossen",
+    "session de pfx_c1 établie sous la limite": "Sitzung von pfx_c1 unterhalb des Limits aufgebaut",
+    "la fuite n'atteint plus pfx_isp": "das Leak erreicht pfx_isp nicht mehr",
+    "état d'une session fermée": "Zustand einer geschlossenen Sitzung",
+    "taille de la fuite": "Größe des Leaks",
+    "rétablissement de la session": "Wiederherstellung der Sitzung",
+    "effet de warning-only": "Wirkung von warning-only",
+    "Partie 3 — GTSM (site gtsm)": "Teil 3 — GTSM (Standort gtsm)",
+    "Protéger les sessions avec GTSM": "Die Sitzungen mit GTSM schützen",
+    """
+`gtsm_r1` a deux sessions eBGP, qui ne s'établissent pas (`Active` ou `Idle`) :
+
+- avec son fournisseur `gtsm_isp` (AS {asi}, `{isp}`), directement connecté ;
+- avec un partenaire, `gtsm_par` (AS {asp}), entre les adresses de bouclage (`{r1lo}` et `{parlo}`) à
+  travers le routeur `gtsm_mid` : `gtsm_r1` a pour cela `ebgp-multihop 2` et `update-source lo`.
+
+Les deux opérateurs **exigent GTSM** (section @@ref:gtsm@@), chacun avec le nombre de sauts qui le
+sépare de `gtsm_r1`. Ils retentent d'ouvrir la session toutes les {retry} s.
+
+1. **Observation.** Avec `tcpdump -nvi eth0 tcp port 179` puis sur `eth1`, regardez les paquets
+   échangés : quels TTL ? Que montrent `show bgp ipv4 unicast summary` et `show bgp neighbors` ?
+2. **Configuration.** Activez GTSM sur les deux sessions de `gtsm_r1`, avec le bon nombre de sauts.
+3. Vérifiez que les deux sessions s'établissent et que les préfixes `{pisp}` et `{ppar}` sont reçus ;
+   observez à nouveau les TTL. Une session peut mettre jusqu'à une minute à s'établir : le routeur
+   d'en face attend la fin de sa tentative précédente (`OpenSent`), restée sans réponse.
+""": """
+`gtsm_r1` hat zwei eBGP-Sitzungen, die nicht zustande kommen (`Active` oder `Idle`):
+
+- mit seinem Provider `gtsm_isp` (AS {asi}, `{isp}`), direkt verbunden;
+- mit einem Partner, `gtsm_par` (AS {asp}), zwischen den Loopback-Adressen (`{r1lo}` und `{parlo}`)
+  über den Router `gtsm_mid`: Dafür hat `gtsm_r1` `ebgp-multihop 2` und `update-source lo`.
+
+Beide Betreiber **verlangen GTSM** (Abschnitt @@ref:gtsm@@), jeder mit der Anzahl von Hops, die ihn
+von `gtsm_r1` trennt. Sie versuchen alle {retry} s erneut, die Sitzung zu öffnen.
+
+1. **Beobachtung.** Sehen Sie sich mit `tcpdump -nvi eth0 tcp port 179` und dann auf `eth1` die
+   ausgetauschten Pakete an: Welche TTL-Werte? Was zeigen `show bgp ipv4 unicast summary` und
+   `show bgp neighbors`?
+2. **Konfiguration.** Aktivieren Sie GTSM auf beiden Sitzungen von `gtsm_r1`, mit der richtigen
+   Anzahl von Hops.
+3. Prüfen Sie, ob beide Sitzungen zustande kommen und die Präfixe `{pisp}` und `{ppar}` empfangen
+   werden; beobachten Sie erneut die TTL-Werte. Eine Sitzung kann bis zu einer Minute brauchen, bis
+   sie aufgebaut ist: Der Router gegenüber wartet das Ende seines vorherigen, unbeantwortet
+   gebliebenen Versuchs ab (`OpenSent`).
+""",
+    """
+**Solution.**
+
+{solution}
+
+Sans GTSM, `gtsm_r1` émet ses paquets eBGP avec un TTL de 1 (2 vers `gtsm_par` avec `ebgp-multihop 2`,
+qui arrivent avec 1) : `gtsm_isp` exige 255, `gtsm_par` 254 au moins, et les jettent. `ebgp-multihop`
+et `ttl-security` sont incompatibles : il faut retirer le premier. Avec `hops 2`, `gtsm_r1` accepte
+les paquets qui arrivent avec un TTL ≥ 254 : ceux de `gtsm_par` (255 − 1 saut).
+
+Évaluation : `gtsm_isp_conf` (2), `gtsm_isp_up` (3 : établie grâce à GTSM, `{pisp}` reçu),
+`gtsm_par_conf` (2 : `hops 2`, plus d'`ebgp-multihop`), `gtsm_par_up` (3 : établie grâce à GTSM,
+`{ppar}` reçu).
+""": """
+**Lösung.**
+
+{solution}
+
+Ohne GTSM sendet `gtsm_r1` seine eBGP-Pakete mit einer TTL von 1 (2 in Richtung `gtsm_par` mit
+`ebgp-multihop 2`, die mit 1 ankommen): `gtsm_isp` verlangt 255, `gtsm_par` mindestens 254, und sie
+verwerfen sie. `ebgp-multihop` und `ttl-security` sind unvereinbar: Ersteres muss entfernt werden.
+Mit `hops 2` nimmt `gtsm_r1` die Pakete an, die mit einer TTL ≥ 254 ankommen: die von `gtsm_par`
+(255 − 1 Hop).
+
+Bewertung: `gtsm_isp_conf` (2), `gtsm_isp_up` (3: dank GTSM aufgebaut, `{pisp}` empfangen),
+`gtsm_par_conf` (2: `hops 2`, kein `ebgp-multihop` mehr), `gtsm_par_up` (3: dank GTSM aufgebaut,
+`{ppar}` empfangen).
+""",
+    "Observations sur le site gtsm": "Beobachtungen zum Standort gtsm",
+    """
+- TTL minimal des paquets de `gtsm_par` qu'accepte `gtsm_r1` une fois GTSM en place : @@{minttl:[0-9]+}@@
+- TTL des paquets BGP émis par un routeur avec GTSM : @@{sent:[0-9]+}@@
+- TTL des paquets d'une session eBGP sans GTSM ni `ebgp-multihop` : @@{default:[0-9]+}@@
+- si un seul des deux pairs active GTSM, la session :
+  @@{oneside:>ne s'établit pas (les paquets de l'autre sont jetés)>>>active|s'établit sans protection>>>open|s'établit puis se ferme toutes les 180 s>>>flap}@@
+""": """
+- minimale TTL der Pakete von `gtsm_par`, die `gtsm_r1` annimmt, sobald GTSM eingerichtet ist: @@{minttl:[0-9]+}@@
+- TTL der BGP-Pakete, die ein Router mit GTSM sendet: @@{sent:[0-9]+}@@
+- TTL der Pakete einer eBGP-Sitzung ohne GTSM und ohne `ebgp-multihop`: @@{default:[0-9]+}@@
+- wenn nur einer der beiden Peers GTSM aktiviert, gilt für die Sitzung:
+  @@{oneside:>sie kommt nicht zustande (die Pakete des anderen werden verworfen)>>>active|sie kommt ohne Schutz zustande>>>open|sie kommt zustande und schließt sich dann alle 180 s>>>flap}@@
+""",
+    """
+**Solution.** **254** (256 − 2) ; **255** ; **1** ; elle **ne s'établit pas**.
+
+Évaluation : `gtsm_q_minttl`, `gtsm_q_sent`, `gtsm_q_default` (1 chacun) et, pour l'enseignant
+seulement, `gtsm_q_oneside` (1).
+""": """
+**Lösung.** **254** (256 − 2); **255**; **1**; sie **kommt nicht zustande**.
+
+Bewertung: `gtsm_q_minttl`, `gtsm_q_sent`, `gtsm_q_default` (je 1 Punkt) und, nur für die
+Lehrkraft, `gtsm_q_oneside` (1).
+""",
+    "GTSM vers gtsm_isp": "GTSM zu gtsm_isp",
+    "session avec gtsm_isp établie": "Sitzung mit gtsm_isp aufgebaut",
+    "GTSM vers gtsm_par (deux sauts)": "GTSM zu gtsm_par (zwei Hops)",
+    "session avec gtsm_par établie": "Sitzung mit gtsm_par aufgebaut",
+    "TTL de GTSM": "TTL bei GTSM",
+    "GTSM d'un seul côté": "GTSM nur auf einer Seite",
+    "Partie 4 — RTBH (site bh)": "Teil 4 — RTBH (Standort bh)",
+    "Blackholing déclenché par un client": "Von einem Kunden ausgelöstes Blackholing",
+    """
+`bh_r1` est le fournisseur de `bh_cust` (AS {asc}), dont le réseau `{cust}` héberge le serveur
+`bh_srv` (`{victim}` et `{control}`), et le client de `bh_isp` (AS {asi}). La session avec `bh_cust`
+n'accepte que son /24 (prefix-list `CUSTOMER`, route-map `FROM-CUSTOMER`).
+
+`{victim}` subit une attaque : `bh_cust` demande son **blackholing** en annonçant `{victim}/32` avec
+la communauté **BLACKHOLE** (section @@ref:rtbh@@). Il annonce aussi, par erreur, `{bogus}/32` avec
+la même communauté : une adresse du réseau de `bh_isp`, qui n'est pas à lui.
+
+`bh_r1` a une interface factice **`{discard}`** (`{dnet}`) : tout ce qui est routé vers
+`{nexthop}` y disparaît.
+
+1. **Observation.** Sur `bh_r1`, que reçoit-on de `bh_cust` (`show bgp ipv4 unicast neighbors {cust_ip}
+   received-routes` n'est pas disponible : regardez ce que `bh_cust` annonce avec les compteurs de
+   `show bgp ipv4 unicast summary` et `show bgp ipv4 unicast neighbors {cust_ip}`) ? `ping {victim}` et
+   `ping {control}` depuis `bh_r1` passent-ils ?
+2. **Configuration.** Sans toucher au reste de la politique, faites accepter par `bh_r1` les /32 que
+   `bh_cust` marque avec BLACKHOLE, **uniquement dans `{cust}`**, avec `{nexthop}` comme prochain saut
+   et `no-export`.
+3. Vérifiez la table BGP et `ip route` sur `bh_r1`, que `ping {victim}` échoue et `ping {control}`
+   passe toujours, que `{bogus}/32` a été refusé et que rien n'est annoncé à `bh_isp`.
+""": """
+`bh_r1` ist der Provider von `bh_cust` (AS {asc}), dessen Netz `{cust}` den Server `bh_srv`
+(`{victim}` und `{control}`) beherbergt, und der Kunde von `bh_isp` (AS {asi}). Die Sitzung mit
+`bh_cust` nimmt nur dessen /24 an (Prefix-List `CUSTOMER`, Route-Map `FROM-CUSTOMER`).
+
+`{victim}` wird angegriffen: `bh_cust` fordert sein **Blackholing** an, indem er `{victim}/32` mit
+der Community **BLACKHOLE** ankündigt (Abschnitt @@ref:rtbh@@). Er kündigt außerdem versehentlich
+`{bogus}/32` mit derselben Community an: eine Adresse aus dem Netz von `bh_isp`, die ihm nicht
+gehört.
+
+`bh_r1` hat ein Dummy-Interface **`{discard}`** (`{dnet}`): Alles, was an `{nexthop}` geroutet wird,
+verschwindet dort.
+
+1. **Beobachtung.** Was empfängt `bh_r1` von `bh_cust` (`show bgp ipv4 unicast neighbors {cust_ip}
+   received-routes` ist nicht verfügbar: Sehen Sie sich an, was `bh_cust` ankündigt, mit den Zählern
+   von `show bgp ipv4 unicast summary` und `show bgp ipv4 unicast neighbors {cust_ip}`)? Kommen
+   `ping {victim}` und `ping {control}` von `bh_r1` aus durch?
+2. **Konfiguration.** Sorgen Sie, ohne den Rest der Policy anzutasten, dafür, dass `bh_r1` die /32
+   annimmt, die `bh_cust` mit BLACKHOLE markiert, **nur innerhalb von `{cust}`**, mit `{nexthop}` als
+   Next Hop und `no-export`.
+3. Prüfen Sie die BGP-Tabelle und `ip route` auf `bh_r1`, ob `ping {victim}` fehlschlägt und
+   `ping {control}` weiterhin durchkommt, ob `{bogus}/32` abgelehnt wurde und ob nichts an `bh_isp`
+   angekündigt wird.
+""",
+    """
+**Solution.**
+
+{solution}
+
+La séquence 5 passe avant la séquence 10 (le /24 du client) ; ses deux `match` doivent être vrais.
+`{victim}/32` est installé `via {nexthop} dev {discard}` : le trafic de l'attaque, qui arrive de
+`bh_isp`, est jeté par `bh_r1` ; `{control}` reste joignable (le /24). `{bogus}/32` n'est pas dans
+`{cust}` : refusé. FRR ajoute `no-export` de lui-même aux routes BLACKHOLE (le `set community`
+l'écrit explicitement).
+
+Évaluation : `bh_accept` (3 : `{victim}/32` accepté avec la communauté), `bh_discard` (3 : route
+noyau vers `{discard}`), `bh_drop` (3 : depuis `bh_isp`, `{victim}` ne répond plus, `{control}`
+répond), `bh_scope` (3 : `{bogus}/32` refusé, `bh_r1` joint toujours `{bogus}`), `bh_not_exported`
+(2 : `bh_isp` ne reçoit pas `{victim}/32`).
+""": """
+**Lösung.**
+
+{solution}
+
+Sequenz 5 kommt vor Sequenz 10 (dem /24 des Kunden); ihre beiden `match` müssen zutreffen.
+`{victim}/32` wird als `via {nexthop} dev {discard}` installiert: Der Angriffsverkehr, der von
+`bh_isp` kommt, wird von `bh_r1` verworfen; `{control}` bleibt erreichbar (das /24). `{bogus}/32`
+liegt nicht in `{cust}`: abgelehnt. FRR fügt den BLACKHOLE-Routen von selbst `no-export` hinzu (das
+`set community` schreibt es explizit).
+
+Bewertung: `bh_accept` (3: `{victim}/32` mit der Community angenommen), `bh_discard` (3:
+Kernel-Route zu `{discard}`), `bh_drop` (3: von `bh_isp` aus antwortet `{victim}` nicht mehr,
+`{control}` antwortet), `bh_scope` (3: `{bogus}/32` abgelehnt, `bh_r1` erreicht `{bogus}` weiterhin),
+`bh_not_exported` (2: `bh_isp` empfängt `{victim}/32` nicht).
+""",
+    "Observations sur le site bh": "Beobachtungen zum Standort bh",
+    """
+- valeur de la communauté BLACKHOLE (forme `AS:valeur`) : @@{community:[0-9:]+}@@
+- numéro de la RFC qui la définit : @@{rfc:[0-9]+}@@
+- communauté que FRR ajoute de lui-même à une route reçue avec BLACKHOLE :
+  @@{added:>no-export>>>noexport|no-advertise>>>noadvertise|local-AS>>>localas|graceful-shutdown>>>gshut}@@
+- `bh_r1` doit limiter ces /32 à l'espace du client, sinon :
+  @@{scope:>n'importe quel client pourrait faire jeter le trafic de n'importe qui>>>anyone|la table de routage déborderait>>>size|les sessions se fermeraient (maximum-prefix)>>>maxpfx}@@
+""": """
+- Wert der Community BLACKHOLE (Form `AS:Wert`): @@{community:[0-9:]+}@@
+- Nummer des RFC, der sie definiert: @@{rfc:[0-9]+}@@
+- Community, die FRR einer mit BLACKHOLE empfangenen Route von selbst hinzufügt:
+  @@{added:>no-export>>>noexport|no-advertise>>>noadvertise|local-AS>>>localas|graceful-shutdown>>>gshut}@@
+- `bh_r1` muss diese /32 auf den Adressraum des Kunden begrenzen, sonst:
+  @@{scope:>könnte jeder Kunde den Verkehr eines beliebigen anderen verwerfen lassen>>>anyone|würde die Routingtabelle überlaufen>>>size|würden sich die Sitzungen schließen (maximum-prefix)>>>maxpfx}@@
+""",
+    """
+**Solution.** **{community}** ; RFC **7999** ; **no-export** ; **n'importe quel client pourrait faire
+jeter le trafic de n'importe qui** (ici `{bogus}`).
+
+Évaluation : `bh_q_community`, `bh_q_rfc` (1 chacun) et, pour l'enseignant seulement, `bh_q_added`,
+`bh_q_scope` (1 chacun).
+""": """
+**Lösung.** **{community}**; RFC **7999**; **no-export**; **jeder Kunde könnte den Verkehr eines
+beliebigen anderen verwerfen lassen** (hier `{bogus}`).
+
+Bewertung: `bh_q_community`, `bh_q_rfc` (je 1 Punkt) und, nur für die Lehrkraft, `bh_q_added`,
+`bh_q_scope` (je 1 Punkt).
+""",
+    "/32 du client accepté avec BLACKHOLE": "/32 des Kunden mit BLACKHOLE angenommen",
+    "route vers l'interface de rejet": "Route zum Discard-Interface",
+    "trafic vers l'adresse attaquée jeté, le reste passe": "Verkehr zur angegriffenen Adresse verworfen, der Rest kommt durch",
+    "blackholing limité à l'espace du client": "Blackholing auf den Adressraum des Kunden begrenzt",
+    "/32 non annoncé au fournisseur": "/32 nicht an den Provider angekündigt",
+    "communauté BLACKHOLE": "Community BLACKHOLE",
+    "communauté ajoutée par FRR": "von FRR hinzugefügte Community",
+    "limite à l'espace du client": "Begrenzung auf den Adressraum des Kunden",
+    "Bonus — BFD (site bfd)": "Bonus — BFD (Standort bfd)",
+    "Bonus : détecter une panne avec BFD": "Bonus: einen Ausfall mit BFD erkennen",
+    """
+`bfd_r1` joint le service `{svc}` (annoncé par ses deux fournisseurs) par `bfd_isp1` (AS {as1},
+préféré : `local-preference {lp}`) ou, en secours, par `bfd_isp2` (AS {as2}). Le lien vers
+`bfd_isp1` traverse le pont `bfd_sw` : quand il tombe en panne, les interfaces restent actives mais
+plus rien ne passe. Chaque évaluation **coupe `bfd_sw` pendant {cut} s** et mesure, depuis `bfd_r1`,
+l'interruption du trafic vers `{svc}` (un ping toutes les {step} s, depuis `{src}`).
+
+1. Lancez `ping -I {src} -i 0.2 {svc}` sur `bfd_r1`, puis une évaluation : combien de temps le trafic
+   est-il interrompu ? Que devient la session BGP avec `bfd_isp1` ? Pourquoi (section @@ref:bfd@@) ?
+2. L'opérateur de `bfd_isp1` vous ouvre son routeur : il y a défini un profil BFD **`{profile}`**
+   (intervalles de **{interval}** ms, multiplicateur **{mult}**). Créez le même profil sur `bfd_r1` et
+   activez BFD avec ce profil sur la session BGP entre `bfd_r1` et `bfd_isp1`, **des deux côtés**.
+   Vérifiez `show bfd peers` et `show bgp neighbors`.
+3. Relancez une évaluation : l'interruption doit durer moins de {max_outage} s.
+""": """
+`bfd_r1` erreicht den Dienst `{svc}` (von seinen beiden Providern angekündigt) über `bfd_isp1`
+(AS {as1}, bevorzugt: `local-preference {lp}`) oder, als Backup, über `bfd_isp2` (AS {as2}). Der
+Link zu `bfd_isp1` führt über die Bridge `bfd_sw`: Wenn sie ausfällt, bleiben die Interfaces aktiv,
+aber nichts kommt mehr durch. Jede Bewertung **trennt `bfd_sw` für {cut} s** und misst von `bfd_r1`
+aus die Unterbrechung des Verkehrs zu `{svc}` (ein Ping alle {step} s, von `{src}` aus).
+
+1. Starten Sie `ping -I {src} -i 0.2 {svc}` auf `bfd_r1`, dann eine Bewertung: Wie lange ist der
+   Verkehr unterbrochen? Was wird aus der BGP-Sitzung mit `bfd_isp1`? Warum (Abschnitt
+   @@ref:bfd@@)?
+2. Der Betreiber von `bfd_isp1` gibt Ihnen Zugang zu seinem Router: Er hat dort ein BFD-Profil
+   **`{profile}`** definiert (Intervalle von **{interval}** ms, Multiplikator **{mult}**). Legen Sie
+   dasselbe Profil auf `bfd_r1` an und aktivieren Sie BFD mit diesem Profil auf der BGP-Sitzung
+   zwischen `bfd_r1` und `bfd_isp1`, **auf beiden Seiten**. Prüfen Sie `show bfd peers` und
+   `show bgp neighbors`.
+3. Starten Sie erneut eine Bewertung: Die Unterbrechung muss kürzer als {max_outage} s sein.
+""",
+    """
+**Solution.**
+
+{solution}
+
+Sans BFD, la coupure de {cut} s est plus courte que le *hold time* (180 s) : la session reste
+établie et le trafic part dans le vide pendant toute la coupure. Tant qu'un seul côté a BFD, FRR
+garde la session BGP en `Idle` : il attend que la session BFD soit établie. Avec BFD, la session tombe au bout de
+{detection} ms ({mult} × {interval}), les routes de `bfd_isp1` sont retirées et le trafic passe par
+`bfd_isp2`. Après la coupure, la session revient en quelques secondes (`timers connect {retry}`).
+
+Évaluation (bonus) : `bfd_conf` (1 : profil et session), `bfd_up` (2 : session BFD établie avec
+`bfd_isp1`), `bfd_failover` (3 : interruption de moins de {max_outage} s pendant la coupure).
+""": """
+**Lösung.**
+
+{solution}
+
+Ohne BFD ist die Trennung von {cut} s kürzer als die *Hold Time* (180 s): Die Sitzung bleibt
+aufgebaut, und der Verkehr geht während der gesamten Trennung ins Leere. Solange nur eine Seite BFD
+hat, hält FRR die BGP-Sitzung in `Idle`: Es wartet, bis die BFD-Sitzung aufgebaut ist. Mit BFD
+bricht die Sitzung nach {detection} ms ({mult} × {interval}) ab, die Routen von `bfd_isp1` werden
+zurückgezogen und der Verkehr läuft über `bfd_isp2`. Nach der Trennung kommt die Sitzung innerhalb
+weniger Sekunden wieder zustande (`timers connect {retry}`).
+
+Bewertung (Bonus): `bfd_conf` (1: Profil und Sitzung), `bfd_up` (2: BFD-Sitzung mit `bfd_isp1`
+aufgebaut), `bfd_failover` (3: Unterbrechung von weniger als {max_outage} s während der Trennung).
+""",
+    "profil BFD et session BGP": "BFD-Profil und BGP-Sitzung",
+    "session BFD établie avec bfd_isp1": "BFD-Sitzung mit bfd_isp1 aufgebaut",
+    "bascule rapide pendant la coupure": "schnelle Umschaltung während der Trennung",
 }}

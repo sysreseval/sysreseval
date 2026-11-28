@@ -57,9 +57,10 @@ from wireguard import get_ip_rules
 default_language = 'fr'
 tr = make_tr(default_language)
 
-# evaluated at import time, before _TRANSLATIONS (end of the file): the English inline too
+# evaluated at import time, before _TRANSLATIONS (end of the file): the English and the German inline too
 title = tr("Routage par politique : ip rule, deux fournisseurs d'accès et VRF",
-           en="Policy routing: ip rule, two ISPs and VRFs")
+           en="Policy routing: ip rule, two ISPs and VRFs",
+           de="Policy Routing: ip rule, zwei Internetanbieter und VRF")
 shared_path = True
 allow_self_grade = True
 no_mark_on_self_grade = True
@@ -996,12 +997,14 @@ iface eth2 inet static
 
     @sre_state(user_allowed=True,
                description=tr("Panne : le FAI 1 ne répond plus (son lien d'accès est coupé chez lui)",
-                              en="Failure: ISP 1 no longer answers (its access link is cut on its side)"))
+                              en="Failure: ISP 1 no longer answers (its access link is cut on its side)",
+                              de="Ausfall: ISP 1 antwortet nicht mehr (sein Zugangslink ist auf seiner Seite unterbrochen)"))
     def isp1_down(self):
         self.cmd("isp1", "ip link set eth0 down")
 
     @sre_state(user_allowed=True, description=tr("Fin de la panne : le FAI 1 est rétabli",
-                                                 en="End of the failure: ISP 1 is back"))
+                                                 en="End of the failure: ISP 1 is back",
+                                                 de="Ende des Ausfalls: ISP 1 ist wiederhergestellt"))
     def isp1_up(self):
         self.cmd("isp1", "ip link set eth0 up")
 
@@ -4472,4 +4475,2384 @@ the blue VRF, whose table knows `eth0`. The second gives the blue customer the w
     "le service de r6 répond à blue1 et à red1": "the service of r6 answers blue1 and red1",
     "formulaire : priorité de la règle des VRF": "form: priority of the VRF rule",
     "bonus : admin joint blue1, le client rouge reste isolé": "bonus: admin reaches blue1, the red customer stays isolated",
+}, 'de': {
+    "Routage par politique : ip rule, deux fournisseurs d'accès et VRF": "Policy Routing: ip rule, zwei Internetanbieter und VRF",
+    """
+**Sommaire**
+""": """
+**Inhalt**
+""",
+    "Une table de routage ne suffit pas toujours": "Eine Routingtabelle reicht nicht immer",
+    """
+Le routage IP classique ne regarde que **l'adresse de destination** d'un paquet : la table de
+routage associe une sortie à chaque préfixe, et tous les paquets qui vont au même endroit prennent
+le même chemin. Cela ne suffit plus dès que l'on veut :
+
+- faire sortir deux réseaux internes par deux fournisseurs d'accès différents ;
+- répondre à une requête par le lien où elle est arrivée, sur une machine qui en a plusieurs ;
+- envoyer un type de trafic (sauvegardes, voix) par un lien et le reste par un autre ;
+- faire passer tout le trafic d'un poste dans un tunnel (`wg-quick` et strongSwan le font avec
+  leurs propres tables) ;
+- faire cohabiter sur un routeur plusieurs clients qui utilisent les mêmes adresses.
+
+Linux répond par le **routage par politique** (*policy routing*) : **plusieurs tables de routage**,
+et une liste ordonnée de **règles** qui disent, pour chaque paquet, quelles tables consulter. Les
+**VRF** en sont une forme plus étanche : une table par groupe d'interfaces.
+
+Les exemples de ce cours utilisent un routeur dont `eth0` et `eth3` sont deux réseaux internes
+(`192.168.1.0/24` et `192.168.2.0/24`), `eth1` l'accès au fournisseur A (passerelle `192.0.2.1`,
+notre adresse `192.0.2.10`) et `eth2` l'accès au fournisseur B (passerelle `198.51.100.1`, notre
+adresse `198.51.100.10`).
+""": """
+Klassisches IP-Routing betrachtet nur die **Zieladresse** eines Pakets: Die Routingtabelle ordnet
+jedem Präfix einen Ausgang zu, und alle Pakete, die an denselben Ort gehen, nehmen denselben Weg.
+Das genügt nicht mehr, sobald man Folgendes will:
+
+- zwei interne Netze über zwei verschiedene Internetanbieter hinausschicken;
+- eine Anfrage über den Link beantworten, über den sie angekommen ist, auf einer Maschine, die mehrere hat;
+- eine Art von Verkehr (Backups, Sprache) über einen Link schicken und den Rest über einen anderen;
+- den gesamten Verkehr eines Rechners durch einen Tunnel leiten (`wg-quick` und strongSwan tun das mit
+  ihren eigenen Tabellen);
+- auf einem Router mehrere Kunden nebeneinander betreiben, die dieselben Adressen verwenden.
+
+Linux antwortet darauf mit **Policy Routing** (*richtlinienbasiertes Routing*): **mehrere Routingtabellen**
+und eine geordnete Liste von **Regeln**, die für jedes Paket angeben, welche Tabellen abzufragen sind.
+**VRFs** sind eine stärker abgeschottete Form davon: eine Tabelle pro Gruppe von Interfaces.
+
+Die Beispiele dieses Kurses verwenden einen Router, an dem `eth0` und `eth3` zwei interne Netze sind
+(`192.168.1.0/24` und `192.168.2.0/24`), `eth1` der Zugang zu Provider A (Gateway `192.0.2.1`,
+unsere Adresse `192.0.2.10`) und `eth2` der Zugang zu Provider B (Gateway `198.51.100.1`, unsere
+Adresse `198.51.100.10`).
+""",
+    "Tables et règles": "Tabellen und Regeln",
+    """
+### @@sec:tables@@ Les tables de routage
+
+Le noyau gère autant de tables qu'on le souhaite, désignées par un numéro. Trois existent
+toujours :
+
+| table | numéro | contenu |
+|-------|--------|---------|
+| `local` | 255 | les adresses de la machine et les adresses de diffusion ; le noyau la remplit seul |
+| `main` | 254 | la table « ordinaire » : celle que `ip route` affiche et modifie quand on ne précise rien |
+| `default` | 253 | vide |
+
+```
+ip route show table main          # = ip route
+ip route show table local
+ip route show table 102           # une table que l'on a remplie
+ip route show table all           # toutes les tables
+ip route add default via 198.51.100.1 dev eth2 table 102
+```
+
+Une table **existe dès qu'on y met une route** : il n'y a rien à créer. On peut lui donner un nom
+en ajoutant une ligne `102 isp2` au fichier `/etc/iproute2/rt_tables` ; `table isp2` et `table 102`
+désignent alors la même table.
+
+### @@sec:rules@@ Les règles
+
+```
+# ip rule
+0:      from all lookup local
+32766:  from all lookup main
+32767:  from all lookup default
+```
+
+Pour chaque paquet à router, reçu d'une interface ou émis par la machine, le noyau parcourt les
+règles **par priorité croissante**. Chaque règle a un **sélecteur** (ici `from all` : tous les
+paquets) et une **action** (ici `lookup` : consulter une table). Quand le paquet correspond au
+sélecteur, la table est consultée :
+
+- elle contient une route pour la destination : la recherche s'arrête, cette route est utilisée ;
+- elle n'en contient pas : le noyau **passe à la règle suivante**.
+
+Avec les trois règles d'origine on retrouve le routage classique : les adresses locales d'abord,
+puis la table `main`. Le routage par politique consiste à **insérer des règles entre `local` et
+`main`**.
+
+### @@sec:route-get@@ Demander sa décision au noyau
+
+`ip route get` fait faire au noyau la recherche complète, règles comprises, et affiche la route
+retenue :
+
+```
+ip route get 203.0.113.80                                     # un paquet émis par la machine
+ip route get 203.0.113.80 from 192.168.2.10 iif eth3          # un paquet de 192.168.2.10 reçu sur eth3
+ip route get 203.0.113.80 from 192.168.2.10 iif eth3 mark 2   # le même, portant la marque 2
+```
+
+La réponse donne la passerelle, l'interface de sortie et, quand ce n'est pas `main`, la table qui a
+répondu : `203.0.113.80 from 192.168.2.10 via 198.51.100.1 dev eth2 table 102`. C'est **la**
+commande de vérification du routage par politique.
+""": """
+### @@sec:tables@@ Die Routingtabellen
+
+Der Kernel verwaltet beliebig viele Tabellen, die durch eine Nummer bezeichnet werden. Drei gibt es
+immer:
+
+| Tabelle | Nummer | Inhalt |
+|-------|--------|---------|
+| `local` | 255 | die Adressen der Maschine und die Broadcast-Adressen; der Kernel füllt sie selbst |
+| `main` | 254 | die „gewöhnliche“ Tabelle: die, die `ip route` anzeigt und ändert, wenn man nichts angibt |
+| `default` | 253 | leer |
+
+```
+ip route show table main          # = ip route
+ip route show table local
+ip route show table 102           # eine Tabelle, die wir gefüllt haben
+ip route show table all           # alle Tabellen
+ip route add default via 198.51.100.1 dev eth2 table 102
+```
+
+Eine Tabelle **existiert, sobald man eine Route hineinlegt**: Es gibt nichts anzulegen. Man kann ihr
+einen Namen geben, indem man der Datei `/etc/iproute2/rt_tables` eine Zeile `102 isp2` hinzufügt;
+`table isp2` und `table 102` bezeichnen dann dieselbe Tabelle.
+
+### @@sec:rules@@ Die Regeln
+
+```
+# ip rule
+0:      from all lookup local
+32766:  from all lookup main
+32767:  from all lookup default
+```
+
+Für jedes zu routende Paket, ob von einem Interface empfangen oder von der Maschine gesendet,
+durchläuft der Kernel die Regeln **in aufsteigender Priorität**. Jede Regel hat einen **Selektor**
+(hier `from all`: alle Pakete) und eine **Aktion** (hier `lookup`: eine Tabelle abfragen). Passt das
+Paket zum Selektor, wird die Tabelle abgefragt:
+
+- Sie enthält eine Route zum Ziel: Die Suche endet, diese Route wird verwendet;
+- sie enthält keine: Der Kernel **geht zur nächsten Regel über**.
+
+Mit den drei ursprünglichen Regeln erhält man das klassische Routing: zuerst die lokalen Adressen,
+dann die Tabelle `main`. Policy Routing besteht darin, **Regeln zwischen `local` und `main`
+einzufügen**.
+
+### @@sec:route-get@@ Den Kernel nach seiner Entscheidung fragen
+
+`ip route get` lässt den Kernel die vollständige Suche ausführen, Regeln eingeschlossen, und zeigt
+die gewählte Route an:
+
+```
+ip route get 203.0.113.80                                     # ein von der Maschine gesendetes Paket
+ip route get 203.0.113.80 from 192.168.2.10 iif eth3          # ein Paket von 192.168.2.10, empfangen auf eth3
+ip route get 203.0.113.80 from 192.168.2.10 iif eth3 mark 2   # dasselbe, mit der Markierung 2
+```
+
+Die Antwort nennt das Gateway, das Ausgangs-Interface und, wenn es nicht `main` ist, die Tabelle, die
+geantwortet hat: `203.0.113.80 from 192.168.2.10 via 198.51.100.1 dev eth2 table 102`. Das ist **der**
+Prüfbefehl des Policy Routing.
+""",
+    "Écrire une règle": "Eine Regel schreiben",
+    """
+### @@sec:rule-syntax@@ Sélecteurs et actions
+
+```
+ip rule add [not] SÉLECTEURS ACTION priority N
+ip rule del priority N
+```
+
+| sélecteur | paquets concernés |
+|-----------|-------------------|
+| `from 192.168.2.0/24` | adresse source dans ce préfixe |
+| `to 203.0.113.0/24` | adresse de destination dans ce préfixe |
+| `iif eth3` | reçus par cette interface (`iif lo` : émis par la machine) |
+| `oif eth2` | émis par un programme attaché à cette interface |
+| `fwmark 2` (ou `fwmark 0x2/0xff`) | portant cette marque (section @@ref:marks@@) |
+| `ipproto tcp dport 8080` (et `sport`) | protocole et ports |
+| `uidrange 1000-1000` | émis par les programmes de cet utilisateur |
+| `tos 0x10` | champ TOS de l'en-tête IP |
+
+Plusieurs sélecteurs dans une règle se combinent par un **et** ; `not` inverse l'ensemble.
+
+| action | effet |
+|--------|-------|
+| `lookup TABLE` | consulter la table (numéro ou nom) |
+| `lookup TABLE suppress_prefixlength 0` | consulter la table **sauf sa route par défaut** |
+| `blackhole` | jeter le paquet en silence |
+| `unreachable`, `prohibit` | le refuser, avec une erreur ICMP |
+
+### @@sec:priorities@@ Priorités, doublons, suppression
+
+- Donnez toujours une priorité (`priority 1000`, ou `pref 1000`). Sans elle, le noyau donne à la
+  nouvelle règle la priorité de la première règle qui suit `local`, moins un : elle passe **devant
+  toutes les autres**, et l'ordre des règles dépend de l'ordre des commandes.
+- Ajouter deux fois la même règle échoue (`RTNETLINK answers: File exists`).
+- `ip rule del priority 1000` supprime une règle par sa priorité. `ip rule flush` les supprime
+  **toutes**, celles de `main` et de `default` comprises : à éviter.
+- Les règles et les tables ne sont pas enregistrées : elles disparaissent au redémarrage (section
+  @@ref:persist@@).
+
+### @@sec:connected@@ Une table doit se suffire : les routes connectées
+
+Une règle `from 192.168.2.0/24 lookup 102` envoie dans la table 102 **tous** les paquets de ce
+réseau, quelle que soit leur destination. Si la table 102 ne contient qu'une route par défaut, un
+paquet destiné à l'autre réseau du site (`192.168.1.0/24`, directement connecté) n'y trouve que
+cette route par défaut… et part chez le fournisseur d'accès. Même piège pour une règle sur une
+adresse du routeur : ses réponses à un poste du réseau local partent vers Internet.
+
+Deux remèdes :
+
+1. **recopier dans la table les routes des réseaux du site** :
+
+        ip route add 192.168.1.0/24 dev eth0 table 102
+        ip route add 192.168.2.0/24 dev eth3 table 102
+
+2. **consulter d'abord la table `main` privée de sa route par défaut**, par une règle de priorité
+   plus petite :
+
+        ip rule add from 192.168.2.0/24 lookup main suppress_prefixlength 0 priority 900
+
+    Les réseaux que connaît `main` sont trouvés là ; seul ce qui aurait suivi sa route par défaut
+    continue jusqu'à la règle suivante. C'est la technique de `wg-quick`.
+""": """
+### @@sec:rule-syntax@@ Selektoren und Aktionen
+
+```
+ip rule add [not] SELEKTOREN AKTION priority N
+ip rule del priority N
+```
+
+| Selektor | betroffene Pakete |
+|-----------|-------------------|
+| `from 192.168.2.0/24` | Quelladresse in diesem Präfix |
+| `to 203.0.113.0/24` | Zieladresse in diesem Präfix |
+| `iif eth3` | über dieses Interface empfangen (`iif lo`: von der Maschine gesendet) |
+| `oif eth2` | von einem an dieses Interface gebundenen Programm gesendet |
+| `fwmark 2` (oder `fwmark 0x2/0xff`) | mit dieser Markierung (Abschnitt @@ref:marks@@) |
+| `ipproto tcp dport 8080` (und `sport`) | Protokoll und Ports |
+| `uidrange 1000-1000` | von den Programmen dieses Benutzers gesendet |
+| `tos 0x10` | TOS-Feld des IP-Headers |
+
+Mehrere Selektoren in einer Regel werden mit **und** verknüpft; `not` kehrt das Ganze um.
+
+| Aktion | Wirkung |
+|--------|-------|
+| `lookup TABLE` | die Tabelle abfragen (Nummer oder Name) |
+| `lookup TABLE suppress_prefixlength 0` | die Tabelle abfragen, **außer ihrer Default-Route** |
+| `blackhole` | das Paket stillschweigend verwerfen |
+| `unreachable`, `prohibit` | es mit einer ICMP-Fehlermeldung abweisen |
+
+### @@sec:priorities@@ Prioritäten, Duplikate, Löschen
+
+- Geben Sie immer eine Priorität an (`priority 1000` oder `pref 1000`). Ohne sie gibt der Kernel der
+  neuen Regel die Priorität der ersten Regel nach `local`, minus eins: Sie gelangt **vor alle
+  anderen**, und die Reihenfolge der Regeln hängt von der Reihenfolge der Befehle ab.
+- Dieselbe Regel zweimal hinzuzufügen schlägt fehl (`RTNETLINK answers: File exists`).
+- `ip rule del priority 1000` löscht eine Regel anhand ihrer Priorität. `ip rule flush` löscht
+  **alle**, auch die von `main` und `default`: zu vermeiden.
+- Regeln und Tabellen werden nicht gespeichert: Sie verschwinden beim Neustart (Abschnitt
+  @@ref:persist@@).
+
+### @@sec:connected@@ Eine Tabelle muss sich selbst genügen: die direkt verbundenen Routen
+
+Eine Regel `from 192.168.2.0/24 lookup 102` schickt **alle** Pakete dieses Netzes in die Tabelle 102,
+unabhängig von ihrem Ziel. Enthält die Tabelle 102 nur eine Default-Route, findet ein Paket für das
+andere Netz des Standorts (`192.168.1.0/24`, direkt verbunden) dort nur diese Default-Route … und geht
+zum Provider. Dieselbe Falle bei einer Regel für eine Adresse des Routers: Seine Antworten an einen
+Rechner des lokalen Netzes gehen ins Internet.
+
+Zwei Abhilfen:
+
+1. **die Routen der Netze des Standorts in die Tabelle kopieren**:
+
+        ip route add 192.168.1.0/24 dev eth0 table 102
+        ip route add 192.168.2.0/24 dev eth3 table 102
+
+2. **zuerst die Tabelle `main` ohne ihre Default-Route abfragen**, mit einer Regel mit kleinerer
+   Prioritätszahl:
+
+        ip rule add from 192.168.2.0/24 lookup main suppress_prefixlength 0 priority 900
+
+    Die Netze, die `main` kennt, werden dort gefunden; nur was ihrer Default-Route gefolgt wäre,
+    geht weiter zur nächsten Regel. Das ist die Technik von `wg-quick`.
+""",
+    "Deux fournisseurs d'accès": "Zwei Internetanbieter",
+    """
+Un site relié à deux fournisseurs d'accès (FAI) reçoit de chacun **une adresse publique**, prise
+dans les adresses de ce fournisseur. Le routeur a deux sorties, mais sa table `main` n'a qu'une
+route par défaut.
+
+### @@sec:bcp38@@ Le filtrage à l'entrée des fournisseurs
+
+Un fournisseur **n'accepte de ses clients que les paquets dont l'adresse source est une adresse
+qu'il leur a attribuée** (recommandation BCP 38, « filtrage à l'entrée ») : cela empêche
+l'usurpation d'adresses. Conséquence pour un site à deux accès : **un paquet doit sortir par le
+fournisseur auquel appartient son adresse source**. Un paquet qui porte l'adresse du fournisseur B
+et sort par le fournisseur A est jeté, sans message. Vue du site, la panne déroute : la requête
+arrive, la réponse part, et le client ne reçoit rien.
+
+### @@sec:own@@ Répondre par où la requête est arrivée
+
+Une requête arrivée par le fournisseur B est adressée à notre adresse chez B ; la réponse a donc
+cette adresse pour source… et la table `main` l'envoie chez A. La solution classique : **une table
+par accès, et une règle par adresse publique**.
+
+```
+ip route add default via 192.0.2.1    dev eth1 table 101      # fournisseur A
+ip route add default via 198.51.100.1 dev eth2 table 102      # fournisseur B
+ip rule add from 192.0.2.10    lookup 101 priority 1001       # notre adresse chez A
+ip rule add from 198.51.100.10 lookup 102 priority 1002       # notre adresse chez B
+```
+
+Chaque table reçoit aussi les routes des réseaux du site (section @@ref:connected@@). Ces règles
+valent pour **ce que le routeur émet lui-même** : ses réponses, et les connexions qu'un programme
+ouvre depuis une adresse choisie (`curl --interface 198.51.100.10`, `ping -I`, `ssh -b`). Une
+connexion ouverte sans préciser d'adresse prend l'adresse de l'interface que désigne la table
+`main` : elle sort par le fournisseur de la route par défaut.
+
+### @@sec:nat@@ Traduction d'adresses et choix de la sortie
+
+Les postes d'un réseau privé sortent sous l'adresse publique du routeur. Une règle par interface
+de sortie suffit :
+
+```
+table ip nat {
+    chain postrouting {
+        type nat hook postrouting priority srcnat; policy accept;
+        oifname "eth1" masquerade
+        oifname "eth2" masquerade
+    }
+}
+```
+
+`masquerade` donne au paquet l'adresse de l'interface par laquelle il sort : il suffit donc de
+**choisir la sortie** (par une règle sur le réseau source, par une marque…) pour que l'adresse
+source soit celle du bon fournisseur. La traduction a lieu après le routage (`postrouting`) : les
+règles `ip rule` voient donc l'adresse **privée** du poste. Deux conséquences :
+
+- la traduction est mémorisée par connexion : une connexion établie garde son adresse publique,
+  donc sa sortie. Un changement de règle ne vaut proprement que pour les nouvelles connexions ;
+- les réponses à une connexion **entrante** ne sont pas traduites par `masquerade` : elles gardent
+  pour source l'adresse à laquelle la requête était adressée.
+""": """
+Ein Standort, der an zwei Internetanbieter (ISP) angebunden ist, erhält von jedem **eine öffentliche
+Adresse** aus dem Adressbereich dieses Providers. Der Router hat zwei Ausgänge, aber seine Tabelle
+`main` hat nur eine Default-Route.
+
+### @@sec:bcp38@@ Die Ingress-Filterung der Provider
+
+Ein Provider **akzeptiert von seinen Kunden nur Pakete, deren Quelladresse eine Adresse ist, die er
+ihnen zugewiesen hat** (Empfehlung BCP 38, „Ingress-Filterung“): Das verhindert das Fälschen von
+Adressen. Die Folge für einen Standort mit zwei Zugängen: **Ein Paket muss über den Provider
+hinausgehen, zu dem seine Quelladresse gehört.** Ein Paket, das die Adresse von Provider B trägt und
+über Provider A hinausgeht, wird ohne Meldung verworfen. Vom Standort aus gesehen verwirrt der Fehler:
+Die Anfrage kommt an, die Antwort geht hinaus, und der Client erhält nichts.
+
+### @@sec:own@@ Über den Weg antworten, auf dem die Anfrage ankam
+
+Eine über Provider B angekommene Anfrage ist an unsere Adresse bei B gerichtet; die Antwort hat also
+diese Adresse als Quelle … und die Tabelle `main` schickt sie zu A. Die klassische Lösung: **eine
+Tabelle pro Zugang und eine Regel pro öffentlicher Adresse**.
+
+```
+ip route add default via 192.0.2.1    dev eth1 table 101      # Provider A
+ip route add default via 198.51.100.1 dev eth2 table 102      # Provider B
+ip rule add from 192.0.2.10    lookup 101 priority 1001       # unsere Adresse bei A
+ip rule add from 198.51.100.10 lookup 102 priority 1002       # unsere Adresse bei B
+```
+
+Jede Tabelle erhält auch die Routen der Netze des Standorts (Abschnitt @@ref:connected@@). Diese
+Regeln gelten für **das, was der Router selbst sendet**: seine Antworten und die Verbindungen, die ein
+Programm von einer gewählten Adresse aus öffnet (`curl --interface 198.51.100.10`, `ping -I`,
+`ssh -b`). Eine ohne Angabe einer Adresse geöffnete Verbindung nimmt die Adresse des Interfaces, auf
+das die Tabelle `main` zeigt: Sie geht über den Provider der Default-Route hinaus.
+
+### @@sec:nat@@ Adressübersetzung und Wahl des Ausgangs
+
+Die Rechner eines privaten Netzes gehen unter der öffentlichen Adresse des Routers hinaus. Eine Regel
+pro Ausgangs-Interface genügt:
+
+```
+table ip nat {
+    chain postrouting {
+        type nat hook postrouting priority srcnat; policy accept;
+        oifname "eth1" masquerade
+        oifname "eth2" masquerade
+    }
+}
+```
+
+`masquerade` gibt dem Paket die Adresse des Interfaces, über das es hinausgeht: Es genügt also, **den
+Ausgang zu wählen** (mit einer Regel für das Quellnetz, mit einer Markierung …), damit die
+Quelladresse die des richtigen Providers ist. Die Übersetzung findet nach dem Routing statt
+(`postrouting`): Die Regeln von `ip rule` sehen also die **private** Adresse des Rechners. Zwei
+Folgen:
+
+- Die Übersetzung wird pro Verbindung gespeichert: Eine bestehende Verbindung behält ihre öffentliche
+  Adresse, also ihren Ausgang. Eine Regeländerung gilt sauber nur für neue Verbindungen;
+- die Antworten auf eine **eingehende** Verbindung werden von `masquerade` nicht übersetzt: Sie
+  behalten als Quelle die Adresse, an die die Anfrage gerichtet war.
+""",
+    "Router selon une marque": "Routing nach einer Markierung",
+    """
+Une règle `ip rule` n'examine que quelques champs. Pour tout autre critère — un ensemble d'adresses
+ou de ports tenu à jour, l'état d'une connexion, un quota, une combinaison de conditions — on
+laisse le pare-feu **marquer** les paquets, et l'on route selon la marque.
+
+### @@sec:fwmark@@ Marquer avec nftables, router avec `fwmark`
+
+La **marque** (*fwmark*) est un entier de 32 bits que le noyau attache au paquet. Elle n'est pas
+dans l'en-tête : elle ne sort jamais de la machine, et vaut 0 par défaut. nftables la pose avec
+`meta mark set` ; la règle `fwmark` la lit.
+
+```
+table ip mangle {
+    chain prerouting {
+        type filter hook prerouting priority mangle; policy accept;
+        iifname "eth0" tcp dport 8080 meta mark set 2
+    }
+}
+```
+
+```
+nft add table ip mangle
+nft 'add chain ip mangle prerouting { type filter hook prerouting priority mangle; }'
+nft 'add rule ip mangle prerouting iifname "eth0" tcp dport 8080 meta mark set 2'
+ip route add default via 198.51.100.1 dev eth2 table 102
+ip rule add fwmark 2 lookup 102 priority 1000
+```
+
+Le point d'accroche compte : la marque doit être posée **avant la décision de routage**, donc dans
+`prerouting` pour les paquets qui traversent le routeur. Posée dans `forward` ou `postrouting`,
+elle arrive trop tard. La priorité `mangle` (-150) place la chaîne après le suivi de connexion
+(-200) et avant la traduction de la destination (-100).
+
+`ip rule add fwmark 0x2/0xff …` ne compare que les bits du masque : on peut réserver des bits de
+la marque à des usages différents.
+
+### @@sec:output@@ Les paquets émis par le routeur
+
+Un paquet émis par un programme du routeur ne passe pas par `prerouting` : sa route est choisie
+au moment de l'émission, puis il traverse le point d'accroche `output`. Pour le rerouter d'après
+une marque, il faut une chaîne de **type `route`** :
+
+```
+chain output {
+    type route hook output priority mangle; policy accept;
+    tcp dport 8080 meta mark set 2
+}
+```
+
+Quand une règle d'une chaîne `route` modifie la marque d'un paquet, le noyau **refait sa recherche
+de route**. Dans une chaîne de type `filter` accrochée à `output`, la marque serait posée sans
+effet sur la route. Attention : l'adresse source a été choisie **avant** ce second routage, d'après
+la première sortie ; il faut un `masquerade` sur la nouvelle interface de sortie pour la corriger.
+
+### @@sec:connmark@@ La marque de connexion
+
+Cas d'école : un serveur interne publié sur les deux accès par une redirection de port (`dnat`).
+La requête arrivée par le fournisseur B est traduite et remise au serveur ; sa réponse revient au
+routeur avec **l'adresse privée du serveur** pour source, car la traduction inverse n'a lieu qu'à
+la sortie, après le routage. Aucune règle `from` ne reconnaît l'accès d'origine, et le paquet ne
+porte aucune trace de son arrivée.
+
+Le suivi de connexion, lui, connaît les deux sens. On note donc l'accès d'arrivée dans une
+**marque de connexion** (`ct mark`), mémorisée avec la connexion, et on la recopie sur les paquets
+du retour :
+
+```
+chain prerouting {
+    type filter hook prerouting priority mangle; policy accept;
+    iifname "eth2" ct state new ct mark set 2          # la connexion est arrivée par le fournisseur B
+    iifname "eth0" ct mark 2 meta mark set ct mark     # ses réponses reçoivent la marque de paquet 2
+}
+```
+
+```
+ip rule add fwmark 2 lookup 102 priority 1000
+```
+
+`meta mark` vit le temps d'un paquet, `ct mark` le temps d'une connexion. `ct mark set meta mark`
+enregistre la marque d'un paquet dans sa connexion, `meta mark set ct mark` la restaure.
+""": """
+Eine Regel von `ip rule` untersucht nur wenige Felder. Für jedes andere Kriterium — eine aktuell
+gehaltene Menge von Adressen oder Ports, den Zustand einer Verbindung, ein Kontingent, eine
+Kombination von Bedingungen — lässt man die Firewall die Pakete **markieren** und routet nach der
+Markierung.
+
+### @@sec:fwmark@@ Mit nftables markieren, mit `fwmark` routen
+
+Die **Markierung** (*fwmark*) ist eine 32-Bit-Ganzzahl, die der Kernel an das Paket heftet. Sie steht
+nicht im Header: Sie verlässt die Maschine nie und ist standardmäßig 0. nftables setzt sie mit
+`meta mark set`; die Regel `fwmark` liest sie.
+
+```
+table ip mangle {
+    chain prerouting {
+        type filter hook prerouting priority mangle; policy accept;
+        iifname "eth0" tcp dport 8080 meta mark set 2
+    }
+}
+```
+
+```
+nft add table ip mangle
+nft 'add chain ip mangle prerouting { type filter hook prerouting priority mangle; }'
+nft 'add rule ip mangle prerouting iifname "eth0" tcp dport 8080 meta mark set 2'
+ip route add default via 198.51.100.1 dev eth2 table 102
+ip rule add fwmark 2 lookup 102 priority 1000
+```
+
+Auf den Hook kommt es an: Die Markierung muss **vor der Routing-Entscheidung** gesetzt werden, also in
+`prerouting` für die Pakete, die den Router durchqueren. In `forward` oder `postrouting` gesetzt,
+kommt sie zu spät. Die Priorität `mangle` (-150) ordnet die Kette nach dem Connection Tracking (-200)
+und vor der Übersetzung der Zieladresse (-100) ein.
+
+`ip rule add fwmark 0x2/0xff …` vergleicht nur die Bits der Maske: Man kann Bits der Markierung für
+verschiedene Zwecke reservieren.
+
+### @@sec:output@@ Die vom Router gesendeten Pakete
+
+Ein von einem Programm des Routers gesendetes Paket durchläuft `prerouting` nicht: Seine Route wird
+beim Senden gewählt, danach durchquert es den Hook `output`. Um es nach einer Markierung umzurouten,
+braucht man eine Kette vom **Typ `route`**:
+
+```
+chain output {
+    type route hook output priority mangle; policy accept;
+    tcp dport 8080 meta mark set 2
+}
+```
+
+Wenn eine Regel einer `route`-Kette die Markierung eines Pakets ändert, **führt der Kernel seine
+Routensuche erneut aus**. In einer an `output` gehängten Kette vom Typ `filter` würde die Markierung
+ohne Wirkung auf die Route gesetzt. Achtung: Die Quelladresse wurde **vor** diesem zweiten Routing
+gewählt, nach dem ersten Ausgang; ein `masquerade` auf dem neuen Ausgangs-Interface ist nötig, um sie
+zu korrigieren.
+
+### @@sec:connmark@@ Die Verbindungsmarkierung
+
+Ein Lehrbuchfall: ein interner Server, der auf beiden Zugängen per Portweiterleitung (`dnat`)
+veröffentlicht ist. Die über Provider B angekommene Anfrage wird übersetzt und dem Server zugestellt;
+seine Antwort kommt mit **der privaten Adresse des Servers** als Quelle zum Router zurück, denn die
+Rückübersetzung findet erst beim Hinausgehen statt, nach dem Routing. Keine `from`-Regel erkennt den
+Zugang, über den die Anfrage kam, und das Paket trägt keine Spur seiner Ankunft.
+
+Das Connection Tracking dagegen kennt beide Richtungen. Man vermerkt also den Ankunftszugang in einer
+**Verbindungsmarkierung** (`ct mark`), die mit der Verbindung gespeichert wird, und kopiert sie auf
+die Pakete des Rückwegs:
+
+```
+chain prerouting {
+    type filter hook prerouting priority mangle; policy accept;
+    iifname "eth2" ct state new ct mark set 2          # die Verbindung kam über Provider B
+    iifname "eth0" ct mark 2 meta mark set ct mark     # ihre Antworten erhalten die Paketmarkierung 2
+}
+```
+
+```
+ip rule add fwmark 2 lookup 102 priority 1000
+```
+
+`meta mark` lebt so lange wie ein Paket, `ct mark` so lange wie eine Verbindung. `ct mark set meta mark`
+speichert die Markierung eines Pakets in seiner Verbindung, `meta mark set ct mark` stellt sie wieder
+her.
+""",
+    "Le filtrage par chemin inverse": "Die Reverse-Path-Filterung",
+    """
+Le **filtrage par chemin inverse** (`rp_filter`) protège contre les adresses usurpées : à la
+réception d'un paquet, le noyau cherche la route qu'il utiliserait pour **répondre à son adresse
+source**.
+
+| valeur | mode | le paquet est accepté si… |
+|--------|------|---------------------------|
+| 0 | désactivé | toujours |
+| 1 | strict | la route de retour passe **par l'interface d'arrivée** |
+| 2 | lâche | une route de retour existe, par n'importe quelle interface |
+
+```
+sysctl net.ipv4.conf.all.rp_filter net.ipv4.conf.eth2.rp_filter
+sysctl -w net.ipv4.conf.eth2.rp_filter=2
+nstat -az TcpExtIPReversePathFilter          # nombre de paquets jetés par ce filtre
+```
+
+Pour chaque interface, le noyau applique **la plus grande** des deux valeurs `all` et `ethN`. Les
+paquets sont jetés sans message : seul le compteur `TcpExtIPReversePathFilter` augmente.
+
+Avec plusieurs sorties, le mode strict et le routage par politique s'accordent… ou non :
+
+- **règle sur la source** (`from`) : la recherche inverse prend pour adresse source la destination
+  du paquet reçu ; la règle s'y applique et désigne la bonne interface. Le mode strict convient ;
+- **règle sur une marque** (`fwmark`) : la recherche inverse se fait **sans marque**, donc par la
+  table `main`. Si la réponse d'un flux marqué revient par l'autre accès, le mode strict la jette.
+  Deux remèdes : passer l'interface concernée en mode lâche (2), ou activer
+  `net.ipv4.conf.all.src_valid_mark=1`. La recherche inverse tient alors compte de la marque du
+  paquet reçu : il faut la restaurer sur les réponses (`ct mark`, section @@ref:connmark@@), et la
+  table désignée doit connaître les réseaux internes, sans quoi ce sont les paquets marqués venus
+  de l'intérieur qui sont jetés.
+""": """
+Die **Reverse-Path-Filterung** (`rp_filter`) schützt vor gefälschten Adressen: Beim Empfang eines
+Pakets sucht der Kernel die Route, die er verwenden würde, um **seiner Quelladresse zu antworten**.
+
+| Wert | Modus | das Paket wird akzeptiert, wenn … |
+|--------|------|---------------------------|
+| 0 | deaktiviert | immer |
+| 1 | strikt | die Rückroute **über das Ankunfts-Interface** führt |
+| 2 | locker | eine Rückroute existiert, über ein beliebiges Interface |
+
+```
+sysctl net.ipv4.conf.all.rp_filter net.ipv4.conf.eth2.rp_filter
+sysctl -w net.ipv4.conf.eth2.rp_filter=2
+nstat -az TcpExtIPReversePathFilter          # Anzahl der von diesem Filter verworfenen Pakete
+```
+
+Für jedes Interface wendet der Kernel **den größeren** der beiden Werte `all` und `ethN` an. Die
+Pakete werden ohne Meldung verworfen: Nur der Zähler `TcpExtIPReversePathFilter` steigt.
+
+Bei mehreren Ausgängen vertragen sich der strikte Modus und Policy Routing … oder auch nicht:
+
+- **Regel auf die Quelle** (`from`): Die Rückwärtssuche nimmt als Quelladresse das Ziel des
+  empfangenen Pakets; die Regel greift darauf und zeigt auf das richtige Interface. Der strikte
+  Modus passt;
+- **Regel auf eine Markierung** (`fwmark`): Die Rückwärtssuche erfolgt **ohne Markierung**, also über
+  die Tabelle `main`. Kommt die Antwort eines markierten Flusses über den anderen Zugang zurück,
+  verwirft der strikte Modus sie. Zwei Abhilfen: das betroffene Interface in den lockeren Modus (2)
+  versetzen oder `net.ipv4.conf.all.src_valid_mark=1` aktivieren. Die Rückwärtssuche berücksichtigt
+  dann die Markierung des empfangenen Pakets: Man muss sie auf den Antworten wiederherstellen
+  (`ct mark`, Abschnitt @@ref:connmark@@), und die bezeichnete Tabelle muss die internen Netze
+  kennen, sonst werden die markierten Pakete von innen verworfen.
+""",
+    "Plusieurs chemins : partage de charge et secours": "Mehrere Wege: Lastverteilung und Ausfallsicherung",
+    """
+### @@sec:ecmp@@ Une route à plusieurs prochains sauts
+
+```
+ip route replace default nexthop via 192.0.2.1 dev eth1 weight 3 nexthop via 198.51.100.1 dev eth2 weight 1
+```
+
+Le noyau répartit les **flux** entre les prochains sauts, en proportion des poids. Il ne distribue
+pas les paquets un à un : il calcule une empreinte, et une même empreinte donne toujours le même
+chemin.
+
+| `net.ipv4.fib_multipath_hash_policy` | empreinte calculée sur |
+|--------------------------------------|------------------------|
+| 0 (défaut) | les adresses source et destination : un poste atteint toujours une destination donnée par le même accès |
+| 1 | les adresses, le protocole et les ports : chaque connexion a son chemin |
+
+Cette constance est indispensable avec la traduction d'adresses : chaque accès traduit avec sa
+propre adresse publique, et une connexion qui changerait d'accès changerait d'adresse source. La
+répartition n'est donc exacte qu'en moyenne, sur un grand nombre de flux. `ip route` affiche les
+prochains sauts et leurs poids ; `ip route get` celui que le noyau retient pour une destination.
+
+Autre forme, un accès principal et un secours : deux routes par défaut de **métriques**
+différentes (`ip route add default via 192.0.2.1 metric 100`, puis `via 198.51.100.1 metric 200`).
+La plus petite métrique l'emporte tant que sa route existe.
+
+### @@sec:failover@@ Détecter une panne
+
+Le noyau ne retire une route, ou un prochain saut, que si **son interface** tombe. Si la panne est
+plus loin (le routeur du fournisseur ne répond plus, ou son réseau est coupé derrière lui),
+l'interface reste active et le noyau continue d'envoyer des paquets dans le vide : avec une route
+à deux chemins, une partie des destinations devient injoignable.
+
+- `net.ipv4.fib_multipath_use_neigh=1` fait écarter un prochain saut dont le voisin ne répond plus
+  (`ip neigh` : `FAILED`). Cela ne couvre que la panne du premier routeur.
+- Un vrai secours repose sur une **surveillance active** : un programme interroge régulièrement
+  une destination située au-delà de chaque fournisseur, par chaque accès (`ping -I`, avec les
+  règles de la section @@ref:own@@), et retire ou rétablit les routes. Un protocole de routage
+  dynamique échangé avec le fournisseur (BGP) remplit le même rôle.
+""": """
+### @@sec:ecmp@@ Eine Route mit mehreren Next Hops
+
+```
+ip route replace default nexthop via 192.0.2.1 dev eth1 weight 3 nexthop via 198.51.100.1 dev eth2 weight 1
+```
+
+Der Kernel verteilt die **Flüsse** auf die Next Hops, im Verhältnis der Gewichte. Er verteilt die
+Pakete nicht einzeln: Er berechnet einen Hash, und derselbe Hash ergibt immer denselben Weg.
+
+| `net.ipv4.fib_multipath_hash_policy` | Hash berechnet über |
+|--------------------------------------|------------------------|
+| 0 (Standard) | die Quell- und Zieladressen: Ein Rechner erreicht ein bestimmtes Ziel immer über denselben Zugang |
+| 1 | die Adressen, das Protokoll und die Ports: Jede Verbindung hat ihren Weg |
+
+Diese Beständigkeit ist bei Adressübersetzung unverzichtbar: Jeder Zugang übersetzt mit seiner
+eigenen öffentlichen Adresse, und eine Verbindung, die den Zugang wechselte, wechselte ihre
+Quelladresse. Die Verteilung stimmt also nur im Mittel, über eine große Zahl von Flüssen. `ip route`
+zeigt die Next Hops und ihre Gewichte an; `ip route get` den, den der Kernel für ein Ziel wählt.
+
+Eine andere Form, ein primärer Zugang und ein Backup: zwei Default-Routen mit verschiedenen
+**Metriken** (`ip route add default via 192.0.2.1 metric 100`, dann `via 198.51.100.1 metric 200`).
+Die kleinste Metrik gewinnt, solange ihre Route existiert.
+
+### @@sec:failover@@ Einen Ausfall erkennen
+
+Der Kernel zieht eine Route oder einen Next Hop nur zurück, wenn **sein Interface** ausfällt. Liegt
+der Ausfall weiter entfernt (der Router des Providers antwortet nicht mehr, oder sein Netz ist hinter
+ihm unterbrochen), bleibt das Interface aktiv, und der Kernel schickt weiter Pakete ins Leere: Bei
+einer Route mit zwei Wegen wird ein Teil der Ziele unerreichbar.
+
+- `net.ipv4.fib_multipath_use_neigh=1` lässt einen Next Hop beiseite, dessen Nachbar nicht mehr
+  antwortet (`ip neigh`: `FAILED`). Das deckt nur den Ausfall des ersten Routers ab.
+- Eine echte Ausfallsicherung beruht auf **aktiver Überwachung**: Ein Programm fragt regelmäßig ein
+  Ziel jenseits jedes Providers ab, über jeden Zugang (`ping -I`, mit den Regeln aus Abschnitt
+  @@ref:own@@), und zieht die Routen zurück oder stellt sie wieder her. Ein mit dem Provider
+  ausgetauschtes dynamisches Routingprotokoll (BGP) erfüllt dieselbe Aufgabe.
+""",
+    "Les VRF": "Die VRFs",
+    """
+Une **VRF** (*Virtual Routing and Forwarding*) est une table de routage **attachée à un groupe
+d'interfaces** : les paquets reçus par ces interfaces sont routés avec cette table. Deux VRF
+peuvent contenir les mêmes réseaux sans se gêner : c'est ainsi qu'un opérateur transporte sur un
+même routeur plusieurs clients qui ont tous choisi `192.168.1.0/24`, ou que l'on sépare un réseau
+d'administration du trafic des utilisateurs. Par rapport aux règles `ip rule`, tout est
+automatique : les routes des réseaux connectés et les adresses locales de chaque interface sont
+rangées dans la table de sa VRF.
+
+### @@sec:vrf-create@@ Créer une VRF, y placer des interfaces
+
+```
+ip link add vrf-blue type vrf table 10      # une VRF est une interface virtuelle, liée à une table
+ip link set vrf-blue up
+ip link set eth0 master vrf-blue            # eth0 et eth1 appartiennent désormais à la VRF
+ip link set eth1 master vrf-blue
+ip addr add 192.168.1.1/24 dev eth0         # les adresses se donnent comme d'habitude
+```
+
+```
+ip -br link show type vrf                   # les VRF
+ip link show master vrf-blue                # les interfaces d'une VRF
+ip vrf show                                 # les VRF et leurs tables
+ip link set eth0 nomaster                   # sortir eth0 de sa VRF
+```
+
+Une interface qui n'appartient à aucune VRF est dans la **VRF par défaut** : celle des tables
+`local` et `main`.
+
+### @@sec:vrf-tables@@ Tables, règle des VRF, fermeture d'une table
+
+```
+ip route show vrf vrf-blue                  # = ip route show table 10
+ip route add 10.9.0.0/16 via 192.168.1.254 vrf vrf-blue
+```
+
+À la création de la première VRF, le noyau ajoute une règle :
+
+```
+1000:   from all lookup [l3mdev-table]
+```
+
+Elle fait consulter, pour un paquet reçu par une interface d'une VRF, la table de cette VRF. Mais,
+comme pour toute règle, **si cette table n'a pas de route pour la destination, la recherche
+continue** avec les règles suivantes, donc avec la table `main` : un paquet d'une VRF peut ainsi
+s'échapper vers les réseaux de la VRF par défaut. On **ferme** chaque table par une route par
+défaut qui refuse :
+
+```
+ip route add unreachable default metric 4278198272 vrf vrf-blue
+```
+
+La métrique très élevée laisse la priorité à une vraie route par défaut que l'on ajouterait à la
+VRF. L'expéditeur reçoit une erreur ICMP (*Destination Host Unreachable*) au lieu d'un silence.
+
+### @@sec:vrf-tools@@ Travailler dans une VRF
+
+Les commandes lancées sur le routeur utilisent la VRF par défaut : `ping 192.168.1.10` répond
+*Network is unreachable* si ce réseau n'existe que dans une VRF. Il faut dire dans quelle VRF
+travailler :
+
+```
+ping -I vrf-blue 192.168.1.10
+curl --interface vrf-blue http://192.168.1.10/
+ip route get 192.168.1.10 vrf vrf-blue
+ip neigh show vrf vrf-blue
+ip vrf exec vrf-blue COMMANDE               # lance une commande quelconque dans la VRF
+```
+
+`ip vrf exec` a besoin d'écrire dans `/sys/fs/cgroup` : elle échoue dans un conteneur non
+privilégié.
+
+### @@sec:vrf-services@@ Les services du routeur
+
+Un programme qui écoute sur le routeur (`sshd`, un serveur web) est, sauf précaution, dans la VRF
+par défaut : il **n'accepte que les connexions arrivées par une interface de cette VRF**. Le noyau
+répond bien au `ping` adressé à une adresse d'une VRF, mais une connexion TCP y est refusée. Deux
+possibilités :
+
+- lancer le service dans la VRF (`ip vrf exec`, ou un service qui s'attache à l'interface de la
+  VRF) ;
+- autoriser les ports d'écoute de la VRF par défaut à servir toutes les VRF, avec `sysctl -w
+  net.ipv4.tcp_l3mdev_accept=1` (et `udp_l3mdev_accept` pour UDP). Chaque connexion acceptée reste
+  attachée à la VRF par laquelle elle est arrivée : les réponses repartent du bon côté, même si
+  deux clients ont la même adresse.
+
+### @@sec:vrf-leak@@ Faire communiquer deux VRF : la fuite de routes
+
+Par construction, deux VRF ne se voient pas. Quand il faut une exception (un poste
+d'administration, un service commun), on ajoute des routes qui **traversent** : c'est une *fuite
+de routes*. Entre la VRF par défaut, où se trouve le réseau `10.0.0.0/24` sur `eth4`, et la VRF
+bleue :
+
+```
+ip route add 192.168.1.0/24 dev vrf-blue             # table main : ce réseau est derrière la VRF bleue
+ip route add 10.0.0.0/24 dev eth4 vrf vrf-blue       # table de la VRF : le chemin du retour
+```
+
+La première route envoie le paquet à l'interface `vrf-blue` : il entre dans la VRF, dont la table
+connaît la suite. La seconde est le chemin du retour, indispensable dès que la table est fermée.
+Les adresses des deux côtés doivent être distinctes : on ne peut pas faire fuir vers un même
+réseau deux VRF qui utilisent les mêmes adresses.
+
+**VRF, règles ou espaces de noms ?** Des règles `iif eth0 lookup 10` séparent aussi le trafic qui
+traverse le routeur, mais rien n'y est automatique (routes connectées, adresses locales,
+services). Un espace de noms réseau (`ip netns`) isole tout — interfaces, tables, pare-feu,
+programmes — au prix de liens virtuels entre les espaces. La VRF est l'intermédiaire : une seule
+pile réseau, des tables étanches.
+""": """
+Eine **VRF** (*Virtual Routing and Forwarding*) ist eine Routingtabelle, die **an eine Gruppe von
+Interfaces gebunden** ist: Die von diesen Interfaces empfangenen Pakete werden mit dieser Tabelle
+geroutet. Zwei VRFs können dieselben Netze enthalten, ohne sich zu stören: So transportiert ein
+Provider auf einem einzigen Router mehrere Kunden, die alle `192.168.1.0/24` gewählt haben, oder
+man trennt ein Verwaltungsnetz vom Verkehr der Benutzer. Im Vergleich zu den Regeln von `ip rule`
+geschieht alles automatisch: Die Routen der direkt verbundenen Netze und die lokalen Adressen jedes
+Interfaces werden in der Tabelle seiner VRF abgelegt.
+
+### @@sec:vrf-create@@ Eine VRF anlegen, Interfaces hineinlegen
+
+```
+ip link add vrf-blue type vrf table 10      # eine VRF ist ein virtuelles Interface, an eine Tabelle gebunden
+ip link set vrf-blue up
+ip link set eth0 master vrf-blue            # eth0 und eth1 gehören nun zur VRF
+ip link set eth1 master vrf-blue
+ip addr add 192.168.1.1/24 dev eth0         # Adressen werden wie gewohnt vergeben
+```
+
+```
+ip -br link show type vrf                   # die VRFs
+ip link show master vrf-blue                # die Interfaces einer VRF
+ip vrf show                                 # die VRFs und ihre Tabellen
+ip link set eth0 nomaster                   # eth0 aus seiner VRF herausnehmen
+```
+
+Ein Interface, das zu keiner VRF gehört, ist in der **Default-VRF**: der VRF der Tabellen `local`
+und `main`.
+
+### @@sec:vrf-tables@@ Tabellen, Regel der VRFs, Schließen einer Tabelle
+
+```
+ip route show vrf vrf-blue                  # = ip route show table 10
+ip route add 10.9.0.0/16 via 192.168.1.254 vrf vrf-blue
+```
+
+Beim Anlegen der ersten VRF fügt der Kernel eine Regel hinzu:
+
+```
+1000:   from all lookup [l3mdev-table]
+```
+
+Sie lässt für ein von einem Interface einer VRF empfangenes Paket die Tabelle dieser VRF abfragen.
+Aber wie bei jeder Regel gilt: **Hat diese Tabelle keine Route zum Ziel, geht die Suche** mit den
+folgenden Regeln **weiter**, also mit der Tabelle `main`: Ein Paket einer VRF kann so in die Netze
+der Default-VRF entweichen. Man **schließt** jede Tabelle mit einer Default-Route, die abweist:
+
+```
+ip route add unreachable default metric 4278198272 vrf vrf-blue
+```
+
+Die sehr hohe Metrik lässt einer echten Default-Route den Vorrang, die man der VRF hinzufügen würde.
+Der Absender erhält eine ICMP-Fehlermeldung (*Destination Host Unreachable*) statt Stille.
+
+### @@sec:vrf-tools@@ In einer VRF arbeiten
+
+Die auf dem Router gestarteten Befehle verwenden die Default-VRF: `ping 192.168.1.10` antwortet
+*Network is unreachable*, wenn dieses Netz nur in einer VRF existiert. Man muss angeben, in welcher
+VRF gearbeitet werden soll:
+
+```
+ping -I vrf-blue 192.168.1.10
+curl --interface vrf-blue http://192.168.1.10/
+ip route get 192.168.1.10 vrf vrf-blue
+ip neigh show vrf vrf-blue
+ip vrf exec vrf-blue BEFEHL                 # startet einen beliebigen Befehl in der VRF
+```
+
+`ip vrf exec` muss in `/sys/fs/cgroup` schreiben: Der Befehl schlägt in einem nicht privilegierten
+Container fehl.
+
+### @@sec:vrf-services@@ Die Dienste des Routers
+
+Ein Programm, das auf dem Router lauscht (`sshd`, ein Webserver), befindet sich ohne besondere
+Vorkehrung in der Default-VRF: Es **akzeptiert nur die Verbindungen, die über ein Interface dieser
+VRF ankommen**. Der Kernel antwortet zwar auf einen `ping` an eine Adresse einer VRF, aber eine
+TCP-Verbindung dorthin wird abgewiesen. Zwei Möglichkeiten:
+
+- den Dienst in der VRF starten (`ip vrf exec` oder ein Dienst, der sich an das Interface der VRF
+  bindet);
+- den lauschenden Ports der Default-VRF erlauben, alle VRFs zu bedienen, mit `sysctl -w
+  net.ipv4.tcp_l3mdev_accept=1` (und `udp_l3mdev_accept` für UDP). Jede angenommene Verbindung bleibt
+  an die VRF gebunden, über die sie angekommen ist: Die Antworten gehen auf der richtigen Seite
+  hinaus, selbst wenn zwei Clients dieselbe Adresse haben.
+
+### @@sec:vrf-leak@@ Zwei VRFs miteinander verbinden: Route Leaking
+
+Konstruktionsbedingt sehen sich zwei VRFs nicht. Wenn eine Ausnahme nötig ist (ein
+Verwaltungsrechner, ein gemeinsamer Dienst), fügt man Routen hinzu, die **hinüberführen**: Das ist
+*Route Leaking*. Zwischen der Default-VRF, in der sich das Netz `10.0.0.0/24` an `eth4` befindet,
+und der blauen VRF:
+
+```
+ip route add 192.168.1.0/24 dev vrf-blue             # Tabelle main: dieses Netz liegt hinter der blauen VRF
+ip route add 10.0.0.0/24 dev eth4 vrf vrf-blue       # Tabelle der VRF: der Rückweg
+```
+
+Die erste Route schickt das Paket an das Interface `vrf-blue`: Es tritt in die VRF ein, deren Tabelle
+den weiteren Weg kennt. Die zweite ist der Rückweg, unverzichtbar, sobald die Tabelle geschlossen
+ist. Die Adressen auf beiden Seiten müssen verschieden sein: Man kann nicht zwei VRFs, die dieselben
+Adressen verwenden, zum selben Netz hin leaken.
+
+**VRFs, Regeln oder Namespaces?** Regeln `iif eth0 lookup 10` trennen ebenfalls den Verkehr, der den
+Router durchquert, aber dort ist nichts automatisch (direkt verbundene Routen, lokale Adressen,
+Dienste). Ein Netzwerk-Namespace (`ip netns`) isoliert alles — Interfaces, Tabellen, Firewall,
+Programme — um den Preis virtueller Links zwischen den Namespaces. Die VRF liegt dazwischen: ein
+einziger Netzwerkstack, abgeschottete Tabellen.
+""",
+    "Rendre la configuration permanente": "Die Konfiguration dauerhaft machen",
+    """
+Rien de ce qui précède ne survit à un redémarrage. Sur une Debian configurée par
+`/etc/network/interfaces`, les routes et les règles d'un accès s'écrivent avec son interface :
+
+```
+auto eth2
+iface eth2 inet static
+    address 198.51.100.10/24
+    post-up   ip route add default via 198.51.100.1 dev eth2 table 102
+    post-up   ip rule add from 198.51.100.10 lookup 102 priority 1002
+    pre-down  ip rule del priority 1002
+```
+
+- les noms des tables : `/etc/iproute2/rt_tables`, ou un fichier de `/etc/iproute2/rt_tables.d/` ;
+- les règles nftables : `/etc/nftables.conf`, chargé par le service `nftables` ;
+- les paramètres du noyau (`rp_filter`, `tcp_l3mdev_accept`…) : un fichier de `/etc/sysctl.d/` ;
+- `systemd-networkd` et NetworkManager ont leurs propres mots-clés pour les règles, les tables et
+  les VRF.
+""": """
+Nichts vom bisher Gesagten übersteht einen Neustart. Auf einem Debian, das über
+`/etc/network/interfaces` konfiguriert wird, schreibt man die Routen und Regeln eines Zugangs zu
+seinem Interface:
+
+```
+auto eth2
+iface eth2 inet static
+    address 198.51.100.10/24
+    post-up   ip route add default via 198.51.100.1 dev eth2 table 102
+    post-up   ip rule add from 198.51.100.10 lookup 102 priority 1002
+    pre-down  ip rule del priority 1002
+```
+
+- die Namen der Tabellen: `/etc/iproute2/rt_tables` oder eine Datei in `/etc/iproute2/rt_tables.d/`;
+- die nftables-Regeln: `/etc/nftables.conf`, geladen vom Dienst `nftables`;
+- die Kernelparameter (`rp_filter`, `tcp_l3mdev_accept` …): eine Datei in `/etc/sysctl.d/`;
+- `systemd-networkd` und NetworkManager haben ihre eigenen Schlüsselwörter für Regeln, Tabellen und
+  VRFs.
+""",
+    "Vérifier et dépanner": "Prüfen und Fehlersuche",
+    """
+### @@sec:commands@@ Les commandes utiles
+
+| question | commande |
+|----------|----------|
+| quelles règles, dans quel ordre ? | `ip rule` |
+| que contient une table ? toutes les tables ? | `ip route show table 102` ; `ip route show table all` |
+| quelle route pour ce paquet ? | `ip route get DEST from SOURCE iif INTERFACE` (et `mark N`) |
+| par où sort-il vraiment, sous quelle adresse ? | `tcpdump -n -i eth1 host DEST`, puis `-i eth2` |
+| quelles marques sont posées ? | `nft list ruleset` ; ajouter `counter` à une règle pour compter |
+| le filtre par chemin inverse jette-t-il ? | `nstat -az TcpExtIPReversePathFilter` |
+| quelles VRF, avec quelles interfaces ? | `ip -br link show type vrf` ; `ip link show master vrf-blue` |
+| la passerelle répond-elle ? | `ip neigh` |
+
+### @@sec:troubleshooting@@ Symptômes et causes
+
+| symptôme | cause probable |
+|----------|----------------|
+| la requête sort, rien ne revient jamais | elle sort par un fournisseur avec l'adresse de l'autre (section @@ref:bcp38@@) |
+| une requête arrive, la machine répond, le client ne reçoit rien | la réponse suit la route par défaut de `main` : règle `from` absente (section @@ref:own@@) |
+| après une règle `from`, les réseaux du site ne se joignent plus | la table ne contient que la route par défaut (section @@ref:connected@@) |
+| la marque est posée, la route ne change pas | marque posée après le routage, ou règle `fwmark` absente ou placée après une règle qui répond déjà (section @@ref:fwmark@@) |
+| le paquet sort par le bon accès, la réponse revient, la connexion n'aboutit pas | filtre par chemin inverse strict (section @@ref:rpfilter@@) |
+| un `ping` en cours ne change pas de chemin après une modification | sa traduction d'adresse est mémorisée : relancer le test (section @@ref:nat@@) |
+| le serveur publié répond par un accès, pas par l'autre | ses réponses sont routées avec son adresse privée (section @@ref:connmark@@) |
+| dans une VRF, `ping` vers le routeur répond mais pas `curl` | le service est dans la VRF par défaut (section @@ref:vrf-services@@) |
+| *Network is unreachable* sur le routeur pour un réseau d'une VRF | commande lancée dans la VRF par défaut (section @@ref:vrf-tools@@) |
+| un client d'une VRF atteint un réseau qui n'est pas le sien | table de la VRF non fermée (section @@ref:vrf-tables@@) |
+""": """
+### @@sec:commands@@ Nützliche Befehle
+
+| Frage | Befehl |
+|----------|----------|
+| welche Regeln, in welcher Reihenfolge? | `ip rule` |
+| was enthält eine Tabelle? alle Tabellen? | `ip route show table 102`; `ip route show table all` |
+| welche Route für dieses Paket? | `ip route get DEST from SOURCE iif INTERFACE` (und `mark N`) |
+| wo geht es wirklich hinaus, unter welcher Adresse? | `tcpdump -n -i eth1 host DEST`, dann `-i eth2` |
+| welche Markierungen werden gesetzt? | `nft list ruleset`; einer Regel `counter` hinzufügen, um zu zählen |
+| verwirft der Reverse-Path-Filter Pakete? | `nstat -az TcpExtIPReversePathFilter` |
+| welche VRFs, mit welchen Interfaces? | `ip -br link show type vrf`; `ip link show master vrf-blue` |
+| antwortet das Gateway? | `ip neigh` |
+
+### @@sec:troubleshooting@@ Symptome und Ursachen
+
+| Symptom | wahrscheinliche Ursache |
+|----------|----------------|
+| die Anfrage geht hinaus, nie kommt etwas zurück | sie geht über einen Provider mit der Adresse des anderen hinaus (Abschnitt @@ref:bcp38@@) |
+| eine Anfrage kommt an, die Maschine antwortet, der Client erhält nichts | die Antwort folgt der Default-Route von `main`: `from`-Regel fehlt (Abschnitt @@ref:own@@) |
+| nach einer `from`-Regel erreichen sich die Netze des Standorts nicht mehr | die Tabelle enthält nur die Default-Route (Abschnitt @@ref:connected@@) |
+| die Markierung wird gesetzt, die Route ändert sich nicht | Markierung nach dem Routing gesetzt, oder `fwmark`-Regel fehlt oder steht nach einer Regel, die bereits antwortet (Abschnitt @@ref:fwmark@@) |
+| das Paket geht über den richtigen Zugang hinaus, die Antwort kommt zurück, die Verbindung kommt nicht zustande | strikter Reverse-Path-Filter (Abschnitt @@ref:rpfilter@@) |
+| ein laufender `ping` wechselt nach einer Änderung den Weg nicht | seine Adressübersetzung ist gespeichert: den Test neu starten (Abschnitt @@ref:nat@@) |
+| der veröffentlichte Server antwortet über einen Zugang, nicht über den anderen | seine Antworten werden mit seiner privaten Adresse geroutet (Abschnitt @@ref:connmark@@) |
+| in einer VRF antwortet `ping` zum Router, aber nicht `curl` | der Dienst ist in der Default-VRF (Abschnitt @@ref:vrf-services@@) |
+| *Network is unreachable* auf dem Router für ein Netz einer VRF | Befehl in der Default-VRF gestartet (Abschnitt @@ref:vrf-tools@@) |
+| ein Client einer VRF erreicht ein Netz, das nicht seines ist | Tabelle der VRF nicht geschlossen (Abschnitt @@ref:vrf-tables@@) |
+""",
+    "Panne : le FAI 1 ne répond plus (son lien d'accès est coupé chez lui)": "Ausfall: ISP 1 antwortet nicht mehr (sein Zugangslink ist auf seiner Seite unterbrochen)",
+    "Fin de la panne : le FAI 1 est rétabli": "Ende des Ausfalls: ISP 1 ist wiederhergestellt",
+    "le FAI 1 est coupé (état « isp1_down ») : tout ce qui doit passer par lui échoue, dans les parties 1 à 5 ; appliquez l'état « isp1_up » pour le rétablir": "ISP 1 ist abgeschaltet (Zustand „isp1_down“): Alles, was über ihn laufen muss, schlägt fehl, in den Teilen 1 bis 5; wenden Sie den Zustand „isp1_up“ an, um ihn wiederherzustellen",
+    """
+| partie | routeur | `eth1` (FAI 1) | `eth2` (FAI 2) | réseau privé (interface, adresse de `rN`) | machine |
+|--------|---------|----------------|----------------|-------------------------------------------|---------|
+| 1 | **`r1`** | `{a11}` | `{a12}` | `lan1a` : `{lan1a}` (`eth0`, `{g1a}`) — le personnel | `pc1a` (`{pc1a}`) |
+|   |          |         |         | `lan1b` : `{lan1b}` (`eth3`, `{g1b}`) — les invités | `pc1b` (`{pc1b}`) |
+| 2 | **`r2`** | `{a21}` | `{a22}` | `lan2` : `{lan2}` (`eth0`, `{g2}`) | `pc2` (`{pc2}`) |
+| 3 | **`r3`** | `{a31}` | `{a32}` | `lan3` : `{lan3}` (`eth0`, `{g3}`) | `pc3` (`{pc3}`) |
+| 4 | **`r4`** | `{a41}` | `{a42}` | `lan4` : `{lan4}` (`eth0`, `{g4}`) | `web4` (`{web4}`) |
+| 5 | **`r5`** | `{a51}` | `{a52}` | `lan5` : `{lan5}` (`eth0`, `{g5}`) | `pc5` (`{pc5}`) |
+
+| Internet | adresses |
+|----------|----------|
+| `isp1` (FAI 1) | `{isp1}` sur `acc1` (`{acc1}`) : **la passerelle du FAI 1** ; `{isp1_core}` sur `core` |
+| `isp2` (FAI 2) | `{isp2}` sur `acc2` (`{acc2}`) : **la passerelle du FAI 2** ; `{isp2_core}` sur `core` |
+| `www` | `{www}` sur `core` (`{core}`) ; il possède aussi tout le préfixe `{svc}` |
+| `ext` | `{ext}` sur `core` |
+
+| site 6 (partie 6) | réseau A | réseau B |
+|-------------------|----------|----------|
+| client **bleu** | `blue_a` (`eth0` de `r6`) : `{cust_a}`, poste `blue1` (`{blue1}`) | `blue_b` (`eth1`) : `{cust_b}`, poste `blue2` (`{blue2}`) |
+| client **rouge** | `red_a` (`eth2`) : `{cust_a}`, poste `red1` (`{blue1}`) | `red_b` (`eth3`) : `{cust_b}`, poste `red2` (`{blue2}`) |
+| passerelle attendue sur `r6` | `{gw_a}` | `{gw_b}` |
+| administration | `mgmt` (`eth4`) : `{mgmt}`, `r6` (`{r6_mgmt}`), poste `admin` (`{admin}`) | |
+""": """
+| Teil | Router | `eth1` (ISP 1) | `eth2` (ISP 2) | privates Netz (Interface, Adresse von `rN`) | Maschine |
+|--------|---------|----------------|----------------|-------------------------------------------|---------|
+| 1 | **`r1`** | `{a11}` | `{a12}` | `lan1a`: `{lan1a}` (`eth0`, `{g1a}`) — das Personal | `pc1a` (`{pc1a}`) |
+|   |          |         |         | `lan1b`: `{lan1b}` (`eth3`, `{g1b}`) — die Gäste | `pc1b` (`{pc1b}`) |
+| 2 | **`r2`** | `{a21}` | `{a22}` | `lan2`: `{lan2}` (`eth0`, `{g2}`) | `pc2` (`{pc2}`) |
+| 3 | **`r3`** | `{a31}` | `{a32}` | `lan3`: `{lan3}` (`eth0`, `{g3}`) | `pc3` (`{pc3}`) |
+| 4 | **`r4`** | `{a41}` | `{a42}` | `lan4`: `{lan4}` (`eth0`, `{g4}`) | `web4` (`{web4}`) |
+| 5 | **`r5`** | `{a51}` | `{a52}` | `lan5`: `{lan5}` (`eth0`, `{g5}`) | `pc5` (`{pc5}`) |
+
+| Internet | Adressen |
+|----------|----------|
+| `isp1` (ISP 1) | `{isp1}` an `acc1` (`{acc1}`): **das Gateway von ISP 1**; `{isp1_core}` an `core` |
+| `isp2` (ISP 2) | `{isp2}` an `acc2` (`{acc2}`): **das Gateway von ISP 2**; `{isp2_core}` an `core` |
+| `www` | `{www}` an `core` (`{core}`); ihm gehört auch das ganze Präfix `{svc}` |
+| `ext` | `{ext}` an `core` |
+
+| Standort 6 (Teil 6) | Netz A | Netz B |
+|-------------------|----------|----------|
+| **blauer** Kunde | `blue_a` (`eth0` von `r6`): `{cust_a}`, Rechner `blue1` (`{blue1}`) | `blue_b` (`eth1`): `{cust_b}`, Rechner `blue2` (`{blue2}`) |
+| **roter** Kunde | `red_a` (`eth2`): `{cust_a}`, Rechner `red1` (`{blue1}`) | `red_b` (`eth3`): `{cust_b}`, Rechner `red2` (`{blue2}`) |
+| erwartetes Gateway auf `r6` | `{gw_a}` | `{gw_b}` |
+| Verwaltung | `mgmt` (`eth4`): `{mgmt}`, `r6` (`{r6_mgmt}`), Rechner `admin` (`{admin}`) | |
+""",
+    "Organisation du TP": "Aufbau des Labors",
+    """
+Lisez l'onglet **Informations** : il présente le routage par politique sous Linux (plusieurs tables
+de routage et les règles `ip rule`, deux fournisseurs d'accès, marques de paquets et de connexions,
+filtrage par chemin inverse, routes à plusieurs chemins, VRF) et la façon de vérifier ce que le
+noyau décide.
+
+**La maquette** (onglet *Schéma*). **Internet** est fait de deux fournisseurs d'accès (FAI), `isp1`
+et `isp2`, reliés au réseau `core` où se trouvent `www`, un serveur d'Internet, et `ext`, le poste
+d'un internaute. Cinq petits sites sont abonnés **aux deux FAI** : le routeur `rN` du site N a
+**`eth0` sur son réseau privé, `eth1` sur le réseau d'accès du FAI 1 (`acc1`) et `eth2` sur celui du
+FAI 2 (`acc2`)**. Un sixième site, sans accès à Internet, sert aux VRF : le routeur `r6`, deux
+clients (bleu et rouge) et un poste d'administration.
+
+**Une partie, un site, un routeur.** La partie N du TP se fait sur le routeur `rN`, et sur lui
+seul : les six parties sont **indépendantes**. Faites-les dans l'ordre que vous voulez ; ce que
+vous configurez sur un routeur ne change rien aux autres parties.
+""": """
+Lesen Sie den Reiter **Informationen**: Er stellt Policy Routing unter Linux vor (mehrere
+Routingtabellen und die Regeln von `ip rule`, zwei Internetanbieter, Paket- und
+Verbindungsmarkierungen, Reverse-Path-Filterung, Routen mit mehreren Wegen, VRFs) und wie man prüft,
+was der Kernel entscheidet.
+
+**Die Testumgebung** (Reiter *Schema*). **Das Internet** besteht aus zwei Internetanbietern (ISPs),
+`isp1` und `isp2`, die mit dem Netz `core` verbunden sind, in dem sich `www`, ein Server im Internet,
+und `ext`, der Rechner eines Internetnutzers, befinden. Fünf kleine Standorte sind **bei beiden ISPs**
+angeschlossen: Der Router `rN` des Standorts N hat **`eth0` in seinem privaten Netz, `eth1` im
+Zugangsnetz von ISP 1 (`acc1`) und `eth2` in dem von ISP 2 (`acc2`)**. Ein sechster Standort ohne
+Internetzugang dient den VRFs: der Router `r6`, zwei Kunden (blau und rot) und ein
+Verwaltungsrechner.
+
+**Ein Teil, ein Standort, ein Router.** Teil N des Labors wird auf dem Router `rN` bearbeitet, und
+nur auf ihm: Die sechs Teile sind **unabhängig**. Bearbeiten Sie sie in beliebiger Reihenfolge; was
+Sie auf einem Router konfigurieren, ändert nichts an den anderen Teilen.
+""",
+    """
+**Déjà en place** (ne pas modifier) :
+
+- les adresses, le routage sur les routeurs, la route par défaut de chaque poste par le routeur de
+  son site ;
+- sur `r1` … `r5`, **une seule route par défaut, par le FAI 1** : l'accès au FAI 2 est branché et
+  adressé, mais rien ne l'emprunte ;
+- sur `r1` … `r5`, la traduction d'adresses : `{conf_file}` contient un `masquerade` sur `eth1` et
+  un sur `eth2`. Un paquet qui sort par une de ces interfaces prend donc l'adresse publique de
+  **cette** interface. `nft -f {conf_file}` recharge ce fichier, **et efface les règles nftables que
+  vous auriez ajoutées à la main** (il commence par `flush ruleset`) : vous pouvez y écrire vos
+  propres tables pour les conserver ;
+- **chaque FAI filtre ce qui entre chez lui** : `isp1` jette tout paquet venant de `acc1` dont
+  l'adresse source n'est pas une adresse de `acc1`, et `isp2` fait de même pour `acc2` (section
+  @@ref:bcp38@@). Un paquet qui sort par un FAI avec l'adresse publique de l'autre est perdu ;
+- le filtrage par chemin inverse (`rp_filter`, section @@ref:rpfilter@@) est **désactivé** sur les
+  routeurs, sauf sur **`r3` où il est strict** (valeur 1), comme sur beaucoup de distributions ;
+- sur `r6`, les quatre interfaces des clients (`eth0` … `eth3`) sont actives mais **sans adresse**.
+
+**Les serveurs de test** répondent par leur nom et par les adresses des deux bouts de la
+connexion, telles qu'ils les voient : `SERVER=`, `SERVER_IP=`, `SERVER_PORT=`, `CLIENT_IP=`,
+`CLIENT_PORT=`. Il y en a un sur `www` (ports {http} et {bulk}) et, sur le port {http}, sur `pc1a`,
+`r2`, `web4`, `blue1`, `blue2`, `red1`, `red2`, `r6` et `admin`. **`CLIENT_IP` est l'adresse sous
+laquelle le serveur voit son client** : quand une machine d'un site interroge `www`, c'est
+l'adresse publique de l'interface par laquelle la requête est sortie. Elle dit donc **par quel FAI
+la requête est passée**.
+
+**Pour tester.** `curl -s -m 3 http://ADRESSE:PORT/ ; echo "code $?"` affiche la réponse du serveur
+puis le code de retour de `curl` : **0** avec une réponse, **7** pour un refus immédiat, **28**
+quand le délai de 3 secondes est dépassé. Sur les machines des sites 1 à 5, `www` et `ext` sont des
+noms connus (`/etc/hosts`). Chaque `curl` ouvre une nouvelle connexion : c'est ce qu'il faut pour
+essayer une règle, car **une connexion déjà suivie garde sa traduction d'adresse** (un `ping` lancé
+avant une modification ne change pas de chemin de façon propre ; la commande `conntrack` n'est pas
+installée). `tcpdump -n -i eth1` (ou `eth2`) montre ce qui passe par un accès ; les réseaux `acc1`,
+`acc2` et `core` sont des commutateurs : un routeur n'y voit que son propre trafic.
+
+**`ext` est le poste d'où tester « depuis Internet »** (parties 2 et 4). Un test lancé depuis un
+autre routeur de la maquette ne prouverait rien : `r1` … `r5` sont voisins sur les réseaux d'accès
+et se joignent directement, sans traverser un FAI.
+
+**Deux états** (onglet *Appliquer une configuration*) simulent une panne, pour la partie 5 :
+`isp1_down` coupe le FAI 1 au-delà du réseau d'accès (les interfaces `eth1` des routeurs restent
+actives), `isp1_up` le rétablit. Tant que le FAI 1 est coupé, les autres parties perdent des points.
+
+Règles valables pour tout le TP :
+
+- l'évaluation observe **ce que fait le noyau au moment où elle a lieu** : rien n'a besoin d'être
+  enregistré dans un fichier (la section @@ref:persist@@ dit comment on le ferait). Elle lance des
+  `curl` depuis les machines de la maquette et lit les réponses des serveurs de test ;
+- les numéros (ou les noms) de tables, les priorités des règles et les valeurs des marques sont
+  **libres** ; les exemples des questions utilisent les tables 101 et 102 et la marque {mark} ;
+- un résultat demandé et ce qui ne doit pas changer sont notés **ensemble** : envoyer tout le
+  trafic par le FAI 2 ne rapporte rien ;
+- certaines questions ont un **formulaire** : notez-y ce que vous observez. Les valeurs que vous
+  tapez comptent dans l'auto-évaluation ; les réponses choisies dans une liste n'y comptent pas,
+  elles sont notées avec le reste à la fin du TP.
+""": """
+**Bereits eingerichtet** (nicht ändern):
+
+- die Adressen, das Routing auf den Routern, die Default-Route jedes Rechners über den Router seines
+  Standorts;
+- auf `r1` … `r5` **eine einzige Default-Route, über ISP 1**: Der Zugang zu ISP 2 ist angeschlossen
+  und adressiert, aber nichts benutzt ihn;
+- auf `r1` … `r5` die Adressübersetzung: `{conf_file}` enthält ein `masquerade` auf `eth1` und eines
+  auf `eth2`. Ein Paket, das über eines dieser Interfaces hinausgeht, erhält also die öffentliche
+  Adresse **dieses** Interfaces. `nft -f {conf_file}` lädt diese Datei neu **und löscht die
+  nftables-Regeln, die Sie von Hand hinzugefügt haben** (sie beginnt mit `flush ruleset`): Sie können
+  Ihre eigenen Tabellen dort hineinschreiben, um sie zu behalten;
+- **jeder ISP filtert, was bei ihm hereinkommt**: `isp1` verwirft jedes aus `acc1` kommende Paket,
+  dessen Quelladresse keine Adresse von `acc1` ist, und `isp2` tut dasselbe für `acc2` (Abschnitt
+  @@ref:bcp38@@). Ein Paket, das über einen ISP mit der öffentlichen Adresse des anderen hinausgeht,
+  ist verloren;
+- die Reverse-Path-Filterung (`rp_filter`, Abschnitt @@ref:rpfilter@@) ist auf den Routern
+  **deaktiviert**, außer auf **`r3`, wo sie strikt ist** (Wert 1), wie bei vielen Distributionen;
+- auf `r6` sind die vier Interfaces der Kunden (`eth0` … `eth3`) aktiv, aber **ohne Adresse**.
+
+**Die Testserver** antworten mit ihrem Namen und den Adressen der beiden Enden der Verbindung, so wie
+sie sie sehen: `SERVER=`, `SERVER_IP=`, `SERVER_PORT=`, `CLIENT_IP=`, `CLIENT_PORT=`. Es gibt einen
+auf `www` (Ports {http} und {bulk}) und, auf Port {http}, auf `pc1a`, `r2`, `web4`, `blue1`, `blue2`,
+`red1`, `red2`, `r6` und `admin`. **`CLIENT_IP` ist die Adresse, unter der der Server seinen Client
+sieht**: Wenn eine Maschine eines Standorts `www` abfragt, ist es die öffentliche Adresse des
+Interfaces, über das die Anfrage hinausgegangen ist. Sie zeigt also, **über welchen ISP die Anfrage
+gelaufen ist**.
+
+**Zum Testen.** `curl -s -m 3 http://ADRESSE:PORT/ ; echo "code $?"` zeigt die Antwort des Servers und
+dann den Rückgabewert von `curl`: **0** mit einer Antwort, **7** bei einer sofortigen Abweisung,
+**28**, wenn die Frist von 3 Sekunden überschritten ist. Auf den Maschinen der Standorte 1 bis 5 sind
+`www` und `ext` bekannte Namen (`/etc/hosts`). Jedes `curl` öffnet eine neue Verbindung: Das braucht
+man, um eine Regel auszuprobieren, denn **eine bereits verfolgte Verbindung behält ihre
+Adressübersetzung** (ein vor einer Änderung gestarteter `ping` wechselt den Weg nicht sauber; der
+Befehl `conntrack` ist nicht installiert). `tcpdump -n -i eth1` (oder `eth2`) zeigt, was über einen
+Zugang läuft; die Netze `acc1`, `acc2` und `core` sind Switches: Ein Router sieht dort nur seinen
+eigenen Verkehr.
+
+**`ext` ist der Rechner, von dem aus „aus dem Internet“ getestet wird** (Teile 2 und 4). Ein Test, der
+von einem anderen Router der Testumgebung aus gestartet wird, würde nichts beweisen: `r1` … `r5` sind
+Nachbarn in den Zugangsnetzen und erreichen sich direkt, ohne einen ISP zu durchqueren.
+
+**Zwei Zustände** (Reiter *Konfiguration anwenden*) simulieren einen Ausfall, für Teil 5: `isp1_down`
+schaltet ISP 1 jenseits des Zugangsnetzes ab (die Interfaces `eth1` der Router bleiben aktiv),
+`isp1_up` stellt ihn wieder her. Solange ISP 1 abgeschaltet ist, verlieren die anderen Teile Punkte.
+
+Regeln, die für das ganze Labor gelten:
+
+- Die Bewertung beobachtet, **was der Kernel zum Zeitpunkt ihrer Ausführung tut**: Nichts muss in
+  einer Datei gespeichert werden (Abschnitt @@ref:persist@@ sagt, wie man es täte). Sie startet
+  `curl` von den Maschinen der Testumgebung aus und liest die Antworten der Testserver;
+- die Nummern (oder Namen) der Tabellen, die Prioritäten der Regeln und die Werte der Markierungen
+  sind **frei wählbar**; die Beispiele der Fragen verwenden die Tabellen 101 und 102 und die
+  Markierung {mark};
+- ein verlangtes Ergebnis und das, was sich nicht ändern darf, werden **gemeinsam** bewertet: Den
+  gesamten Verkehr über ISP 2 zu schicken bringt nichts;
+- einige Fragen haben ein **Formular**: Tragen Sie dort ein, was Sie beobachten. Die Werte, die Sie
+  eintippen, zählen in der Selbstbewertung; die aus einer Liste gewählten Antworten zählen dort nicht,
+  sie werden mit dem Rest am Ende des Labors bewertet.
+""",
+    """
+**Pour l'enseignant.** Chaque question se termine par sa solution, calculée pour les adresses de ce
+projet. L'état `final` applique toute la solution (bonus compris) et remplit les formulaires ; il
+est ré-applicable et donne 100/100 plus les 6 points de bonus.
+
+L'évaluation n'utilise pas de copie cachée (des tables, des règles, des marques et des VRF ne se
+recopient pas comme un jeu de règles) : elle interroge les serveurs de test avec `curl -s -m
+{timeout}` et lit `SERVER`, `SERVER_IP`, `SERVER_PORT` et `CLIENT_IP`. Les sondes des parties 2 et
+4 partent de `www`, sans terminal ; celles des parties 1, 3, 5 et 6 partent des postes des sites.
+Chaque FAI rejetant les adresses sources qui ne sont pas les siennes, une traduction d'adresse ne
+peut pas imiter l'autre accès. Une sonde et son témoin forment un seul élément, et ce qu'un projet
+intact réussirait déjà n'est compté qu'avec l'élément principal de sa partie : un projet intact
+vaut 0. Chaque partie a son routeur : rien de ce qui est fait dans une partie ne change les points
+d'une autre (sauf l'état `isp1_down`, signalé par un avertissement). Les réponses choisies dans
+une liste ne comptent que dans l'évaluation finale. Barème : 20 + 14 + 18 + 14 + 12 + 22 = 100,
+bonus 3 (partie 3) + 3 (partie 6).
+""": """
+**Für die Lehrkraft.** Jede Frage endet mit ihrer Lösung, berechnet für die Adressen dieses
+Projekts. Der Zustand `final` wendet die gesamte Lösung an (Bonus eingeschlossen) und füllt die
+Formulare aus; er kann erneut angewendet werden und ergibt 100/100 plus die 6 Bonuspunkte.
+
+Die Bewertung verwendet keine versteckte Kopie (Tabellen, Regeln, Markierungen und VRFs lassen sich
+nicht wie ein Regelwerk kopieren): Sie fragt die Testserver mit `curl -s -m {timeout}` ab und liest
+`SERVER`, `SERVER_IP`, `SERVER_PORT` und `CLIENT_IP`. Die Sonden der Teile 2 und 4 starten auf `www`,
+ohne Terminal; die der Teile 1, 3, 5 und 6 auf den Rechnern der Standorte. Da jeder ISP die
+Quelladressen abweist, die nicht seine eigenen sind, kann eine Adressübersetzung den anderen Zugang
+nicht nachahmen. Eine Sonde und ihre Gegenprobe bilden ein einziges Element, und was ein
+unverändertes Projekt bereits bestehen würde, zählt nur zusammen mit dem Hauptelement seines Teils:
+Ein unverändertes Projekt ist 0 Punkte wert. Jeder Teil hat seinen Router: Nichts, was in einem Teil
+getan wird, ändert die Punkte eines anderen (außer dem Zustand `isp1_down`, der durch eine Warnung
+angezeigt wird). Die aus einer Liste gewählten Antworten zählen nur in der Abschlussbewertung.
+Bewertungsschema: 20 + 14 + 18 + 14 + 12 + 22 = 100, Bonus 3 (Teil 3) + 3 (Teil 6).
+""",
+    "Partie 1 — Router selon la source": "Teil 1 — Routing nach der Quelle",
+    "Router selon la source": "Routing nach der Quelle",
+    """
+**Site 1** : deux réseaux privés derrière **`r1`**. `lan1a` (`{lan1a}`, sur `eth0`) est celui du
+**personnel**, avec le poste `pc1a` (`{pc1a}`) ; `lan1b` (`{lan1b}`, sur `eth3`) est celui des
+**invités**, avec le poste `pc1b` (`{pc1b}`). Adresses publiques de `r1` : `{a1}` chez le FAI 1
+(`eth1`, passerelle `{g1}`) et `{a2}` chez le FAI 2 (`eth2`, passerelle `{g2}`).
+
+**But** : le trafic des invités sort par le FAI 2 ; celui du personnel, et celui de `r1` lui-même,
+continuent de sortir par le FAI 1 ; les deux réseaux du site se joignent toujours. **À lire** :
+sections @@ref:rpdb@@ et @@ref:selectors@@ des Informations.
+""": """
+**Standort 1**: zwei private Netze hinter **`r1`**. `lan1a` (`{lan1a}`, an `eth0`) ist das Netz des
+**Personals**, mit dem Rechner `pc1a` (`{pc1a}`); `lan1b` (`{lan1b}`, an `eth3`) ist das Netz der
+**Gäste**, mit dem Rechner `pc1b` (`{pc1b}`). Öffentliche Adressen von `r1`: `{a1}` bei ISP 1
+(`eth1`, Gateway `{g1}`) und `{a2}` bei ISP 2 (`eth2`, Gateway `{g2}`).
+
+**Ziel**: Der Verkehr der Gäste geht über ISP 2 hinaus; der des Personals und der von `r1` selbst
+geht weiterhin über ISP 1 hinaus; die beiden Netze des Standorts erreichen sich weiterhin. **Zu
+lesen**: Abschnitte @@ref:rpdb@@ und @@ref:selectors@@ im Reiter Informationen.
+""",
+    """
+**Pour l'enseignant.** La solution de référence sur `r1` (état `final`) :
+
+```
+{commands}```
+
+Barème de la partie : `source_routing` 10 (les invités par le FAI 2 **et** le personnel par le
+FAI 1), `lans_joined` 4, `router_traffic` 2, formulaire `q_rule_priority` 2 et `q_local_table` 2.
+""": """
+**Für die Lehrkraft.** Die Referenzlösung auf `r1` (Zustand `final`):
+
+```
+{commands}```
+
+Bewertungsschema des Teils: `source_routing` 10 (die Gäste über ISP 2 **und** das Personal über
+ISP 1), `lans_joined` 4, `router_traffic` 2, Formular `q_rule_priority` 2 und `q_local_table` 2.
+""",
+    "Lire la base de règles": "Die Regelbasis lesen",
+    """
+Sur `r1`, avant toute modification :
+
+1. `ip rule` affiche la base de règles ; `ip route show table main` et `ip route show table local`
+   affichent deux des tables qu'elle fait consulter (section @@ref:tables@@).
+2. `ip route get {www} from {pc1b} iif eth3` demande au noyau comment il routerait un paquet de
+   `pc1b` reçu sur `eth3` (section @@ref:route-get@@) : par quelle passerelle sortirait-il ?
+""": """
+Auf `r1`, vor jeder Änderung:
+
+1. `ip rule` zeigt die Regelbasis an; `ip route show table main` und `ip route show table local`
+   zeigen zwei der Tabellen an, die sie abfragen lässt (Abschnitt @@ref:tables@@).
+2. `ip route get {www} from {pc1b} iif eth3` fragt den Kernel, wie er ein auf `eth3` empfangenes
+   Paket von `pc1b` routen würde (Abschnitt @@ref:route-get@@): Über welches Gateway ginge es hinaus?
+""",
+    """
+- Priorité de la règle qui fait consulter la table `main` : @@{{prio_main:[0-9]+}}@@
+- Table qui contient la route `local {g1a}` (l'adresse de `r1` sur `eth0`) : @@{{table_local:>main|local|default}}@@
+""": """
+- Priorität der Regel, die die Tabelle `main` abfragen lässt: @@{{prio_main:[0-9]+}}@@
+- Tabelle, die die Route `local {g1a}` enthält (die Adresse von `r1` an `eth0`): @@{{table_local:>main|local|default}}@@
+""",
+    """
+**Solution.** `ip rule` affiche `0: from all lookup local`, `32766: from all lookup main` et
+`32767: from all lookup default`. Les adresses de la machine sont dans la table `local`, consultée
+avant toutes les autres ; `ip route get` répond `via {g1} dev eth1` : seule la table `main` contient
+une route par défaut, et elle passe par le FAI 1.
+
+- Réponses : `32766` ; `local`.
+""": """
+**Lösung.** `ip rule` zeigt `0: from all lookup local`, `32766: from all lookup main` und
+`32767: from all lookup default`. Die Adressen der Maschine stehen in der Tabelle `local`, die vor
+allen anderen abgefragt wird; `ip route get` antwortet `via {g1} dev eth1`: Nur die Tabelle `main`
+enthält eine Default-Route, und sie führt über ISP 1.
+
+- Antworten: `32766`; `local`.
+""",
+    "Les invités sortent par le FAI 2": "Die Gäste gehen über ISP 2 hinaus",
+    """
+1. Créez une **nouvelle table de routage** (un numéro de votre choix, 102 par exemple ; vous pouvez
+   lui donner un nom dans `/etc/iproute2/rt_tables`) contenant une route par défaut par le FAI 2
+   (`{g2}`, interface `eth2`).
+2. Ajoutez la **règle** qui fait consulter cette table aux paquets dont l'adresse source est dans
+   `{lan1b}`.
+3. Vérifiez : `ip rule`, `ip route show table 102`, `ip route get {www} from {pc1b} iif eth3`, puis
+   lancez `curl -s -m 3 http://www/` sur `pc1b` et sur `pc1a` : la ligne `CLIENT_IP=` doit valoir
+   `{a2}` pour `pc1b` et `{a1}` pour `pc1a`.
+4. Pourquoi ne suffisait-il pas de remplacer la route par défaut de `r1` par une route vers le
+   FAI 2 ?
+""": """
+1. Legen Sie eine **neue Routingtabelle** an (eine Nummer Ihrer Wahl, zum Beispiel 102; Sie können
+   ihr in `/etc/iproute2/rt_tables` einen Namen geben), die eine Default-Route über ISP 2 (`{g2}`,
+   Interface `eth2`) enthält.
+2. Fügen Sie die **Regel** hinzu, die Pakete, deren Quelladresse in `{lan1b}` liegt, diese Tabelle
+   abfragen lässt.
+3. Prüfen Sie: `ip rule`, `ip route show table 102`, `ip route get {www} from {pc1b} iif eth3`, und
+   starten Sie dann `curl -s -m 3 http://www/` auf `pc1b` und auf `pc1a`: Die Zeile `CLIENT_IP=` muss
+   für `pc1b` `{a2}` und für `pc1a` `{a1}` lauten.
+4. Warum genügte es nicht, die Default-Route von `r1` durch eine Route zu ISP 2 zu ersetzen?
+""",
+    """
+**Solution.** Sur `r1` :
+
+```
+ip route add default via {g2} dev eth2 table {table}
+ip rule add from {lan1b} lookup {table} priority 1000
+```
+
+`ip route get {www} from {pc1b} iif eth3` répond alors `via {g2} dev eth2 table {table}`. Le
+`masquerade` de `eth2`, déjà en place, donne aux paquets des invités l'adresse `{a2}` : `www` voit
+`CLIENT_IP={a2}` pour `pc1b` et `CLIENT_IP={a1}` pour `pc1a`. Remplacer la route par défaut de la
+table `main` enverrait **tout** le site par le FAI 2 : la table `main` ne distingue les paquets que
+par leur destination. L'élément `source_routing` exige les deux résultats à la fois.
+""": """
+**Lösung.** Auf `r1`:
+
+```
+ip route add default via {g2} dev eth2 table {table}
+ip rule add from {lan1b} lookup {table} priority 1000
+```
+
+`ip route get {www} from {pc1b} iif eth3` antwortet dann `via {g2} dev eth2 table {table}`. Das
+bereits vorhandene `masquerade` von `eth2` gibt den Paketen der Gäste die Adresse `{a2}`: `www` sieht
+`CLIENT_IP={a2}` für `pc1b` und `CLIENT_IP={a1}` für `pc1a`. Die Default-Route der Tabelle `main` zu
+ersetzen, würde den **gesamten** Standort über ISP 2 schicken: Die Tabelle `main` unterscheidet die
+Pakete nur nach ihrem Ziel. Das Element `source_routing` verlangt beide Ergebnisse zugleich.
+""",
+    "Les réseaux du site restent joignables": "Die Netze des Standorts bleiben erreichbar",
+    """
+1. Sur `pc1b`, interrogez le serveur de test de `pc1a` : `curl -s -m 3 http://{pc1a}/`. Si votre
+   table ne contient qu'une route par défaut, la requête échoue. Sur `r1`, suivez le paquet avec
+   `ip route get {pc1a} from {pc1b} iif eth3` et expliquez (section @@ref:connected@@).
+2. Corrigez (la section @@ref:connected@@ présente deux façons de faire), puis vérifiez dans les
+   deux sens : le `curl` ci-dessus, et `ping -c 1 {pc1b}` depuis `pc1a`.
+3. Vérifiez que le trafic émis par `r1` lui-même sort toujours par le FAI 1 : `curl -s -m 3
+   http://www/` sur `r1` doit afficher `CLIENT_IP={a1}`.
+""": """
+1. Fragen Sie auf `pc1b` den Testserver von `pc1a` ab: `curl -s -m 3 http://{pc1a}/`. Enthält Ihre
+   Tabelle nur eine Default-Route, schlägt die Anfrage fehl. Verfolgen Sie auf `r1` das Paket mit
+   `ip route get {pc1a} from {pc1b} iif eth3` und erklären Sie (Abschnitt @@ref:connected@@).
+2. Korrigieren Sie (Abschnitt @@ref:connected@@ stellt zwei Vorgehensweisen vor) und prüfen Sie dann
+   in beide Richtungen: das obige `curl` und `ping -c 1 {pc1b}` von `pc1a` aus.
+3. Prüfen Sie, dass der von `r1` selbst gesendete Verkehr weiterhin über ISP 1 hinausgeht: `curl -s -m 3
+   http://www/` auf `r1` muss `CLIENT_IP={a1}` anzeigen.
+""",
+    """
+**Solution.** Avec la seule route par défaut, `ip route get {pc1a} from {pc1b} iif eth3` répond
+`via {g2} dev eth2 table {table}` : la règle a envoyé le paquet dans la table {table}, qui ne
+connaît pas `{lan1a}` ; il part chez le FAI 2, qui n'a aucune route vers une adresse privée. Il
+faut recopier les routes des réseaux du site dans la table :
+
+```
+ip route add {lan1a} dev eth0 table {table}
+ip route add {lan1b} dev eth3 table {table}
+```
+
+ou faire consulter d'abord la table `main` privée de sa route par défaut, par une règle placée
+avant : `ip rule add from {lan1b} lookup main suppress_prefixlength 0 priority 900`. Le trafic de
+`r1` lui-même n'est pas concerné par la règle (ses adresses sources sont `{a1}` ou `{a2}`, pas des
+adresses de `{lan1b}`) : il suit la table `main`.
+""": """
+**Lösung.** Mit der Default-Route allein antwortet `ip route get {pc1a} from {pc1b} iif eth3`
+`via {g2} dev eth2 table {table}`: Die Regel hat das Paket in die Tabelle {table} geschickt, die
+`{lan1a}` nicht kennt; es geht zu ISP 2, der keine Route zu einer privaten Adresse hat. Man muss die
+Routen der Netze des Standorts in die Tabelle kopieren:
+
+```
+ip route add {lan1a} dev eth0 table {table}
+ip route add {lan1b} dev eth3 table {table}
+```
+
+oder zuerst die Tabelle `main` ohne ihre Default-Route abfragen lassen, mit einer davor stehenden
+Regel: `ip rule add from {lan1b} lookup main suppress_prefixlength 0 priority 900`. Der Verkehr von
+`r1` selbst ist von der Regel nicht betroffen (seine Quelladressen sind `{a1}` oder `{a2}`, keine
+Adressen aus `{lan1b}`): Er folgt der Tabelle `main`.
+""",
+    "pc1b (invités) sort par le FAI 2 et pc1a (personnel) par le FAI 1": "pc1b (Gäste) geht über ISP 2 hinaus und pc1a (Personal) über ISP 1",
+    "pc1b joint toujours pc1a, sans traduction d'adresse": "pc1b erreicht pc1a weiterhin, ohne Adressübersetzung",
+    "le trafic émis par r1 sort toujours par le FAI 1": "der von r1 gesendete Verkehr geht weiterhin über ISP 1 hinaus",
+    "formulaire : priorité de la règle de la table main": "Formular: Priorität der Regel der Tabelle main",
+    "formulaire : table des adresses locales": "Formular: Tabelle der lokalen Adressen",
+    "Partie 2 — Répondre par où la requête est arrivée": "Teil 2 — Über den Weg antworten, auf dem die Anfrage ankam",
+    "Répondre par où la requête est arrivée": "Über den Weg antworten, auf dem die Anfrage ankam",
+    """
+**Site 2** : **`r2`** héberge lui-même un service (son serveur de test, port {http}) que l'on doit
+pouvoir joindre **par ses deux adresses publiques** : `{a1}` chez le FAI 1 (`eth1`, passerelle
+`{g1}`) et `{a2}` chez le FAI 2 (`eth2`, passerelle `{g2}`). Derrière lui, le réseau `lan2`
+(`{lan2}`, sur `eth0`) et le poste `pc2` (`{pc2}`).
+
+**But** : une requête arrivée par un FAI reçoit sa réponse **par le même FAI** ; une connexion que
+`r2` ouvre depuis une de ses adresses publiques sort par le FAI de cette adresse ; le réseau `lan2`
+n'y perd rien. **À lire** : section @@ref:multihoming@@ des Informations.
+""": """
+**Standort 2**: **`r2`** stellt selbst einen Dienst bereit (seinen Testserver, Port {http}), der
+**über seine beiden öffentlichen Adressen** erreichbar sein muss: `{a1}` bei ISP 1 (`eth1`, Gateway
+`{g1}`) und `{a2}` bei ISP 2 (`eth2`, Gateway `{g2}`). Hinter ihm das Netz `lan2` (`{lan2}`, an
+`eth0`) und der Rechner `pc2` (`{pc2}`).
+
+**Ziel**: Eine über einen ISP angekommene Anfrage erhält ihre Antwort **über denselben ISP**; eine
+Verbindung, die `r2` von einer seiner öffentlichen Adressen aus öffnet, geht über den ISP dieser
+Adresse hinaus; das Netz `lan2` verliert dabei nichts. **Zu lesen**: Abschnitt @@ref:multihoming@@
+im Reiter Informationen.
+""",
+    """
+**Pour l'enseignant.** La solution de référence sur `r2` (état `final`) :
+
+```
+{commands}```
+
+Barème de la partie : `both_uplinks` 7 (le service répond à `www` sur ses deux adresses),
+`bound_source` 3, `lan_kept` 2, formulaire `q_reply_path` 2.
+""": """
+**Für die Lehrkraft.** Die Referenzlösung auf `r2` (Zustand `final`):
+
+```
+{commands}```
+
+Bewertungsschema des Teils: `both_uplinks` 7 (der Dienst antwortet `www` auf seinen beiden Adressen),
+`bound_source` 3, `lan_kept` 2, Formular `q_reply_path` 2.
+""",
+    "Observer la panne": "Den Fehler beobachten",
+    """
+1. Sur `ext` : `curl -s -m 3 http://{a1}/` puis `curl -s -m 3 http://{a2}/`. Le premier répond, pas
+   le second.
+2. Sur `r2`, lancez deux captures dans deux terminaux, `tcpdump -n -i eth1 tcp port {http}` et
+   `tcpdump -n -i eth2 tcp port {http}`, puis relancez le second `curl`. Par quelle interface la
+   demande de connexion (SYN) arrive-t-elle ? Par laquelle `r2` envoie-t-il sa réponse (SYN-ACK),
+   et avec quelle adresse source ?
+3. Pourquoi cette réponse n'arrive-t-elle jamais à `ext` (section @@ref:bcp38@@) ?
+""": """
+1. Auf `ext`: `curl -s -m 3 http://{a1}/` und dann `curl -s -m 3 http://{a2}/`. Der erste antwortet,
+   der zweite nicht.
+2. Starten Sie auf `r2` zwei Mitschnitte in zwei Terminals, `tcpdump -n -i eth1 tcp port {http}` und
+   `tcpdump -n -i eth2 tcp port {http}`, und starten Sie dann das zweite `curl` erneut. Über welches
+   Interface kommt die Verbindungsanfrage (SYN) an? Über welches sendet `r2` seine Antwort (SYN-ACK),
+   und mit welcher Quelladresse?
+3. Warum kommt diese Antwort nie bei `ext` an (Abschnitt @@ref:bcp38@@)?
+""",
+    """
+- Interface par laquelle `r2` envoie sa réponse : @@{reply_if:>eth2|eth1}@@
+- Machine qui jette cette réponse : @@{dropper:>www|isp2|isp1|ext}@@
+""": """
+- Interface, über das `r2` seine Antwort sendet: @@{reply_if:>eth2|eth1}@@
+- Maschine, die diese Antwort verwirft: @@{dropper:>www|isp2|isp1|ext}@@
+""",
+    """
+**Solution.** Le SYN arrive par `eth2`. Le SYN-ACK part par **`eth1`**, avec l'adresse source
+`{a2}` : pour choisir la sortie d'un paquet, `r2` ne consulte que la table `main`, dont la route
+par défaut passe par le FAI 1, quelle que soit l'adresse source. **`isp1`** reçoit de son réseau
+d'accès un paquet dont la source n'est pas une de ses adresses, et le jette (filtrage à l'entrée) :
+`ext` ne reçoit rien et retransmet son SYN.
+
+- Réponses : `eth1` ; `isp1`.
+""": """
+**Lösung.** Das SYN kommt über `eth2` an. Das SYN-ACK geht über **`eth1`** hinaus, mit der
+Quelladresse `{a2}`: Um den Ausgang eines Pakets zu wählen, fragt `r2` nur die Tabelle `main` ab,
+deren Default-Route über ISP 1 führt, unabhängig von der Quelladresse. **`isp1`** empfängt aus seinem
+Zugangsnetz ein Paket, dessen Quelle keine seiner Adressen ist, und verwirft es (Ingress-Filterung):
+`ext` erhält nichts und sendet sein SYN erneut.
+
+- Antworten: `eth1`; `isp1`.
+""",
+    "Une table par accès": "Eine Tabelle pro Zugang",
+    """
+1. Créez une table de routage par FAI (101 et 102 par exemple), chacune avec une route par défaut
+   par la passerelle de son FAI (`{g1}` par `eth1`, `{g2}` par `eth2`).
+2. Ajoutez les deux règles qui font consulter à un paquet **la table du FAI auquel appartient son
+   adresse source** : `from {a1}` et `from {a2}` (section @@ref:own@@).
+3. Vérifiez depuis `ext` que les deux adresses répondent. Puis, sur `r2`, ouvrez une connexion
+   depuis l'adresse du FAI 2 : `curl -s -m 3 --interface {a2} http://www/` doit afficher
+   `CLIENT_IP={a2}`, et `curl -s -m 3 http://www/` toujours `CLIENT_IP={a1}`.
+4. Avant vos règles, le `curl --interface {a2}` aboutissait déjà : sous quelle adresse `www`
+   voyait-il `r2`, et pourquoi (section @@ref:nat@@) ?
+""": """
+1. Legen Sie eine Routingtabelle pro ISP an (zum Beispiel 101 und 102), jede mit einer Default-Route
+   über das Gateway ihres ISP (`{g1}` über `eth1`, `{g2}` über `eth2`).
+2. Fügen Sie die beiden Regeln hinzu, die ein Paket **die Tabelle des ISP abfragen lassen, zu dem
+   seine Quelladresse gehört**: `from {a1}` und `from {a2}` (Abschnitt @@ref:own@@).
+3. Prüfen Sie von `ext` aus, dass beide Adressen antworten. Öffnen Sie dann auf `r2` eine Verbindung
+   von der Adresse von ISP 2 aus: `curl -s -m 3 --interface {a2} http://www/` muss `CLIENT_IP={a2}`
+   anzeigen und `curl -s -m 3 http://www/` weiterhin `CLIENT_IP={a1}`.
+4. Vor Ihren Regeln kam das `curl --interface {a2}` bereits durch: Unter welcher Adresse sah `www`
+   `r2`, und warum (Abschnitt @@ref:nat@@)?
+""",
+    """
+**Solution.** Sur `r2` :
+
+```
+ip route add default via {g1} dev eth1 table {t1}
+ip route add default via {g2} dev eth2 table {t2}
+ip rule add from {a1} lookup {t1} priority 1001
+ip rule add from {a2} lookup {t2} priority 1002
+```
+
+La règle `from {a2}` suffit à la panne observée ; l'autre rend la configuration indépendante de la
+route par défaut de la table `main`. Avant les règles, la connexion ouverte depuis `{a2}` sortait
+par `eth1`, où le `masquerade` remplaçait sa source par `{a1}` : elle aboutissait, mais `www`
+voyait `CLIENT_IP={a1}`. Les réponses de `r2` à une requête venue de l'extérieur, elles, ne sont
+pas traduites (elles appartiennent à une connexion ouverte par l'autre bout) : elles partaient
+avec la source `{a2}` et `isp1` les jetait. L'élément `both_uplinks` exige les deux adresses : une
+route par défaut déplacée vers le FAI 2 réparerait l'une en cassant l'autre.
+""": """
+**Lösung.** Auf `r2`:
+
+```
+ip route add default via {g1} dev eth1 table {t1}
+ip route add default via {g2} dev eth2 table {t2}
+ip rule add from {a1} lookup {t1} priority 1001
+ip rule add from {a2} lookup {t2} priority 1002
+```
+
+Die Regel `from {a2}` genügt für den beobachteten Fehler; die andere macht die Konfiguration
+unabhängig von der Default-Route der Tabelle `main`. Vor den Regeln ging die von `{a2}` aus geöffnete
+Verbindung über `eth1` hinaus, wo das `masquerade` ihre Quelle durch `{a1}` ersetzte: Sie kam durch,
+aber `www` sah `CLIENT_IP={a1}`. Die Antworten von `r2` auf eine Anfrage von außen dagegen werden
+nicht übersetzt (sie gehören zu einer Verbindung, die das andere Ende geöffnet hat): Sie gingen mit
+der Quelle `{a2}` hinaus, und `isp1` verwarf sie. Das Element `both_uplinks` verlangt beide Adressen:
+Eine zu ISP 2 verschobene Default-Route würde die eine reparieren und dabei die andere kaputt machen.
+""",
+    "Le réseau local n'y perd rien": "Das lokale Netz verliert nichts",
+    """
+1. Sur `pc2`, demandez le service de `r2` à son adresse du FAI 2 : `curl -s -m 3 http://{a2}/`. Si
+   vos tables ne contiennent qu'une route par défaut, il n'y a plus de réponse, alors qu'il y en
+   avait une avant vos règles. Pourquoi (section @@ref:connected@@) ? `ip route get {pc2} from
+   {a2}` sur `r2` donne la réponse.
+2. Corrigez, et vérifiez.
+""": """
+1. Rufen Sie auf `pc2` den Dienst von `r2` unter seiner Adresse bei ISP 2 ab: `curl -s -m 3 http://{a2}/`.
+   Enthalten Ihre Tabellen nur eine Default-Route, kommt keine Antwort mehr, obwohl vor Ihren Regeln
+   eine kam. Warum (Abschnitt @@ref:connected@@)? `ip route get {pc2} from
+   {a2}` auf `r2` liefert die Antwort.
+2. Korrigieren Sie, und prüfen Sie.
+""",
+    """
+**Solution.** La réponse de `r2` à `pc2` a pour source `{a2}` : la règle `from {a2}` l'envoie dans
+la table {t2}, qui ne connaît que la route par défaut ; elle part chez le FAI 2 au lieu de
+retourner dans `lan2`. Chaque table doit contenir les réseaux du site :
+
+```
+ip route add {lan2} dev eth0 table {t1}
+ip route add {lan2} dev eth0 table {t2}
+```
+""": """
+**Lösung.** Die Antwort von `r2` an `pc2` hat `{a2}` als Quelle: Die Regel `from {a2}` schickt sie in
+die Tabelle {t2}, die nur die Default-Route kennt; sie geht zu ISP 2, statt nach `lan2` zurückzukehren.
+Jede Tabelle muss die Netze des Standorts enthalten:
+
+```
+ip route add {lan2} dev eth0 table {t1}
+ip route add {lan2} dev eth0 table {t2}
+```
+""",
+    "le service de r2 répond à www par ses deux adresses publiques": "der Dienst von r2 antwortet www über seine beiden öffentlichen Adressen",
+    "une connexion de r2 ouverte depuis son adresse du FAI 2 sort par le FAI 2, les autres par le FAI 1": "eine von r2 von seiner Adresse bei ISP 2 aus geöffnete Verbindung geht über ISP 2 hinaus, die anderen über ISP 1",
+    "pc2 joint toujours r2 par son adresse du FAI 2": "pc2 erreicht r2 weiterhin über seine Adresse bei ISP 2",
+    "formulaire : par où part la réponse, et qui la jette": "Formular: wo die Antwort hinausgeht und wer sie verwirft",
+    "Partie 3 — Router selon une marque": "Teil 3 — Routing nach einer Markierung",
+    """
+**Site 3** : le réseau `lan3` (`{lan3}`, sur `eth0`) et le poste `pc3` (`{pc3}`) derrière **`r3`**
+(`{a1}` chez le FAI 1, `{a2}` chez le FAI 2 ; passerelles `{g1}` et `{g2}`). `www` offre un second
+service sur le port {bulk} : des transferts volumineux.
+
+**But** : les connexions vers le port TCP {bulk} sortent par le FAI 2, tout le reste par le FAI 1.
+Le critère est appelé à s'enrichir (listes d'adresses, quotas…) : on **impose** donc de le confier
+à nftables, qui pose une **marque** sur les paquets, puis de router selon cette marque. (Une règle
+`ip rule add ipproto tcp dport {bulk} …` saurait exprimer ce critère-ci, pas les suivants : elle
+n'est pas comptée.) Attention : **`r3` filtre par chemin inverse en mode strict**. **À lire** :
+sections @@ref:marks@@ et @@ref:rpfilter@@ des Informations.
+""": """
+**Standort 3**: das Netz `lan3` (`{lan3}`, an `eth0`) und der Rechner `pc3` (`{pc3}`) hinter **`r3`**
+(`{a1}` bei ISP 1, `{a2}` bei ISP 2; Gateways `{g1}` und `{g2}`). `www` bietet einen zweiten Dienst
+auf Port {bulk} an: umfangreiche Übertragungen.
+
+**Ziel**: Die Verbindungen zum TCP-Port {bulk} gehen über ISP 2 hinaus, alles andere über ISP 1. Das
+Kriterium wird künftig erweitert werden (Adresslisten, Kontingente …): Es ist daher **vorgeschrieben**,
+es nftables zu übertragen, das eine **Markierung** auf die Pakete setzt, und dann nach dieser
+Markierung zu routen. (Eine Regel `ip rule add ipproto tcp dport {bulk} …` könnte dieses Kriterium
+ausdrücken, nicht aber die folgenden: Sie wird nicht gezählt.) Achtung: **`r3` wendet die
+Reverse-Path-Filterung im strikten Modus an**. **Zu lesen**: Abschnitte @@ref:marks@@ und @@ref:rpfilter@@ im Reiter
+Informationen.
+""",
+    """
+**Pour l'enseignant.** La solution de référence sur `r3` (état `final`) : la table ci-dessous
+ajoutée à `{conf_file}` (rechargé par `nft -f {conf_file}`), puis les commandes.
+
+```
+{table}```
+
+```
+{commands}```
+
+Barème de la partie : `mark_routing` 4 (une marque posée dans une chaîne de `prerouting` et une
+règle `fwmark` dont la table sort par le FAI 2), `flows_split` 10 (le port {bulk} par le FAI 2
+**et** le port {http} par le FAI 1 ; ne compte qu'avec `mark_routing`), formulaire `q_dropper` 2 et
+`q_loose_mode` 2 ; bonus `router_flows` 3.
+""": """
+**Für die Lehrkraft.** Die Referenzlösung auf `r3` (Zustand `final`): die folgende Tabelle, zu
+`{conf_file}` hinzugefügt (neu geladen mit `nft -f {conf_file}`), dann die Befehle.
+
+```
+{table}```
+
+```
+{commands}```
+
+Bewertungsschema des Teils: `mark_routing` 4 (eine in einer `prerouting`-Kette gesetzte Markierung
+und eine `fwmark`-Regel, deren Tabelle über ISP 2 hinausführt), `flows_split` 10 (Port {bulk} über
+ISP 2 **und** Port {http} über ISP 1; zählt nur zusammen mit `mark_routing`), Formular `q_dropper` 2
+und `q_loose_mode` 2; Bonus `router_flows` 3.
+""",
+    "Marquer, puis router selon la marque": "Markieren, dann nach der Markierung routen",
+    """
+1. Dans une table nftables de votre choix (`ip mangle` par exemple), créez une chaîne de type
+   `filter` accrochée à `prerouting` avec la priorité `mangle`, et la règle qui pose la marque
+   {mark} sur les paquets TCP à destination du port {bulk} reçus sur `eth0` (section
+   @@ref:fwmark@@).
+2. Créez la table de routage du FAI 2 (route par défaut via `{g2}`, et le réseau `{lan3}`), puis la
+   règle `ip rule` qui y envoie les paquets portant la marque.
+3. Vérifiez la décision du noyau : `ip route get {www} from {pc3} iif eth0 mark {mark}` doit
+   répondre `dev eth2`.
+4. Sur `pc3` : `curl -s -m 3 http://www/` puis `curl -s -m 3 http://www:{bulk}/`. Le premier répond
+   (`CLIENT_IP={a1}`) ; le second n'aboutit pas : c'est l'objet de la question suivante.
+""": """
+1. Legen Sie in einer nftables-Tabelle Ihrer Wahl (zum Beispiel `ip mangle`) eine Kette vom Typ
+   `filter` an, die mit der Priorität `mangle` an `prerouting` gehängt ist, sowie die Regel, die die
+   Markierung {mark} auf die auf `eth0` empfangenen TCP-Pakete zum Port {bulk} setzt (Abschnitt
+   @@ref:fwmark@@).
+2. Legen Sie die Routingtabelle von ISP 2 an (Default-Route über `{g2}` und das Netz `{lan3}`), dann
+   die Regel von `ip rule`, die die Pakete mit der Markierung dorthin schickt.
+3. Prüfen Sie die Entscheidung des Kernels: `ip route get {www} from {pc3} iif eth0 mark {mark}` muss
+   `dev eth2` antworten.
+4. Auf `pc3`: `curl -s -m 3 http://www/` und dann `curl -s -m 3 http://www:{bulk}/`. Der erste
+   antwortet (`CLIENT_IP={a1}`); der zweite kommt nicht durch: Darum geht es in der nächsten Frage.
+""",
+    """
+**Solution.** Sur `r3`, la table nftables (à taper avec `nft add table` / `add chain` / `add rule`,
+ou à ajouter à `{conf_file}`) :
+
+```
+{table}```
+
+puis :
+
+```
+ip route add default via {g2} dev eth2 table {t2}
+ip route add {lan3} dev eth0 table {t2}
+ip rule add fwmark {mark} lookup {t2} priority 1000
+```
+
+`ip route get … mark {mark}` répond `via {g2} dev eth2 table {t2} mark {mark}`. Les SYN vers le port
+{bulk} sortent bien par `eth2` avec la source `{a2}`, et `www` répond ; mais `r3` jette la réponse
+(question suivante).
+""": """
+**Lösung.** Auf `r3` die nftables-Tabelle (einzugeben mit `nft add table` / `add chain` / `add rule`
+oder zu `{conf_file}` hinzuzufügen):
+
+```
+{table}```
+
+dann:
+
+```
+ip route add default via {g2} dev eth2 table {t2}
+ip route add {lan3} dev eth0 table {t2}
+ip rule add fwmark {mark} lookup {t2} priority 1000
+```
+
+`ip route get … mark {mark}` antwortet `via {g2} dev eth2 table {t2} mark {mark}`. Die SYNs zum Port
+{bulk} gehen tatsächlich über `eth2` mit der Quelle `{a2}` hinaus, und `www` antwortet; aber `r3`
+verwirft die Antwort (nächste Frage).
+""",
+    "Qui jette les réponses ?": "Wer verwirft die Antworten?",
+    """
+1. Sur `r3`, capturez les deux accès (`tcpdump -n -i eth1 tcp port {bulk}` et `tcpdump -n -i eth2
+   tcp port {bulk}`) et relancez sur `pc3` le `curl` vers le port {bulk}. Par où sortent les SYN ?
+   Les réponses de `www` reviennent-elles, et par où ?
+2. Sur `r3`, affichez le compteur `nstat -az TcpExtIPReversePathFilter` avant et après un `curl`
+   (section @@ref:rpfilter@@).
+3. Expliquez pourquoi ce filtre laisse passer les réponses de la partie 1 (une règle sur la
+   source) et pas celles-ci. Corrigez le réglage de l'interface concernée, **sans toucher au
+   filtre des autres interfaces**, et vérifiez sur `pc3` : `CLIENT_IP={a2}` pour le port {bulk},
+   `CLIENT_IP={a1}` pour le port {http}.
+""": """
+1. Schneiden Sie auf `r3` beide Zugänge mit (`tcpdump -n -i eth1 tcp port {bulk}` und `tcpdump -n -i eth2
+   tcp port {bulk}`) und starten Sie auf `pc3` das `curl` zum Port {bulk} erneut. Wo gehen die SYNs
+   hinaus? Kommen die Antworten von `www` zurück, und über welchen Weg?
+2. Zeigen Sie auf `r3` den Zähler `nstat -az TcpExtIPReversePathFilter` vor und nach einem `curl` an
+   (Abschnitt @@ref:rpfilter@@).
+3. Erklären Sie, warum dieser Filter die Antworten aus Teil 1 (eine Regel auf die Quelle) durchlässt,
+   diese hier aber nicht. Korrigieren Sie die Einstellung des betroffenen Interfaces, **ohne den
+   Filter der anderen Interfaces anzutasten**, und prüfen Sie auf `pc3`: `CLIENT_IP={a2}` für Port
+   {bulk}, `CLIENT_IP={a1}` für Port {http}.
+""",
+    """
+- Ce qui jette les réponses : @@{dropper:>le FAI 2 (isp2)>>>isp2|le filtrage par chemin inverse de r3>>>rpf|la traduction d'adresses de r3>>>nat|www, qui ne répond pas>>>www}@@
+- Valeur de `rp_filter` qui met une interface en mode « lâche » : @@{loose:[0-9]}@@
+""": """
+- Was die Antworten verwirft: @@{dropper:>ISP 2 (isp2)>>>isp2|die Reverse-Path-Filterung von r3>>>rpf|die Adressübersetzung von r3>>>nat|www, der nicht antwortet>>>www}@@
+- Wert von `rp_filter`, der ein Interface in den „lockeren“ Modus versetzt: @@{loose:[0-9]}@@
+""",
+    """
+**Solution.** Les SYN sortent par `eth2` (source `{a2}`) et les SYN-ACK de `www` reviennent par
+`eth2`, mais `r3` les jette : `TcpExtIPReversePathFilter` augmente à chaque essai. Le filtre strict
+cherche la route de retour vers la source du paquet reçu (`{www}`) et exige qu'elle passe par
+l'interface d'arrivée. Cette recherche se fait **sans la marque** : elle aboutit à la table `main`,
+donc à `eth1`. Dans la partie 1, la recherche inverse porte l'adresse du poste comme adresse
+source : la règle `from` s'y applique, et la route de retour passe bien par `eth2`.
+
+```
+sysctl -w net.ipv4.conf.eth2.rp_filter=2
+```
+
+Le noyau applique la plus grande des valeurs de `all` (1) et de l'interface (2) : `eth2` passe en
+mode lâche, `eth0` et `eth1` restent stricts. Autre solution, plus stricte : garder `eth2` à 1,
+enregistrer la marque dans la connexion (`ct mark set meta mark`), la restaurer sur les réponses
+(`iifname "eth2" meta mark set ct mark`) et activer `net.ipv4.conf.all.src_valid_mark=1`.
+
+- Réponses : le filtrage par chemin inverse de `r3` ; `2`.
+""": """
+**Lösung.** Die SYNs gehen über `eth2` hinaus (Quelle `{a2}`), und die SYN-ACKs von `www` kommen über
+`eth2` zurück, aber `r3` verwirft sie: `TcpExtIPReversePathFilter` steigt bei jedem Versuch. Der
+strikte Filter sucht die Rückroute zur Quelle des empfangenen Pakets (`{www}`) und verlangt, dass sie
+über das Ankunfts-Interface führt. Diese Suche erfolgt **ohne die Markierung**: Sie endet in der
+Tabelle `main`, also bei `eth1`. In Teil 1 trägt die Rückwärtssuche die Adresse des Rechners als
+Quelladresse: Die `from`-Regel greift, und die Rückroute führt tatsächlich über `eth2`.
+
+```
+sysctl -w net.ipv4.conf.eth2.rp_filter=2
+```
+
+Der Kernel wendet den größeren der Werte von `all` (1) und des Interfaces (2) an: `eth2` wechselt in
+den lockeren Modus, `eth0` und `eth1` bleiben strikt. Eine andere, striktere Lösung: `eth2` auf 1
+lassen, die Markierung in der Verbindung speichern (`ct mark set meta mark`), sie auf den Antworten
+wiederherstellen (`iifname "eth2" meta mark set ct mark`) und `net.ipv4.conf.all.src_valid_mark=1`
+aktivieren.
+
+- Antworten: die Reverse-Path-Filterung von `r3`; `2`.
+""",
+    "Bonus — le trafic du routeur lui-même": "Bonus — der Verkehr des Routers selbst",
+    """
+Les connexions que `r3` ouvre lui-même vers le port {bulk} (`curl -s -m 3 http://www:{bulk}/` sur
+`r3`) sortent encore par le FAI 1 : elles ne traversent pas `prerouting`. Faites-les sortir par le
+FAI 2, le reste du trafic de `r3` continuant de sortir par le FAI 1 (section @@ref:output@@). Quel
+type de chaîne faut-il, et pourquoi une chaîne de type `filter` accrochée à `output` ne
+suffit-elle pas ?
+""": """
+Die Verbindungen, die `r3` selbst zum Port {bulk} öffnet (`curl -s -m 3 http://www:{bulk}/` auf
+`r3`), gehen noch über ISP 1 hinaus: Sie durchlaufen `prerouting` nicht. Lassen Sie sie über ISP 2
+hinausgehen, während der übrige Verkehr von `r3` weiterhin über ISP 1 hinausgeht (Abschnitt
+@@ref:output@@). Welcher Kettentyp ist nötig, und warum genügt eine an `output` gehängte Kette vom
+Typ `filter` nicht?
+""",
+    """
+**Solution.** Une chaîne de type **`route`** accrochée à `output` : quand une de ses règles change
+la marque, le noyau refait la recherche de route du paquet. Une chaîne de type `filter` poserait la
+marque trop tard, la route étant déjà choisie. La table complète :
+
+```
+{table}```
+
+Le paquet a pris l'adresse source `{a1}` avant d'être rerouté : c'est le `masquerade` de `eth2`,
+écrit sans critère sur la source, qui lui donne l'adresse `{a2}`. `www` doit voir `CLIENT_IP={a2}`
+pour le port {bulk} et `CLIENT_IP={a1}` pour le port {http} (bonus `router_flows`, qui exige une
+marque posée dans une chaîne d'`output`).
+""": """
+**Lösung.** Eine an `output` gehängte Kette vom Typ **`route`**: Wenn eine ihrer Regeln die
+Markierung ändert, führt der Kernel die Routensuche des Pakets erneut aus. Eine Kette vom Typ
+`filter` würde die Markierung zu spät setzen, da die Route bereits gewählt ist. Die vollständige
+Tabelle:
+
+```
+{table}```
+
+Das Paket hat die Quelladresse `{a1}` erhalten, bevor es umgeroutet wurde: Es ist das ohne Kriterium
+auf die Quelle geschriebene `masquerade` von `eth2`, das ihm die Adresse `{a2}` gibt. `www` muss
+`CLIENT_IP={a2}` für Port {bulk} und `CLIENT_IP={a1}` für Port {http} sehen (Bonus `router_flows`,
+der eine in einer `output`-Kette gesetzte Markierung verlangt).
+""",
+    "une marque posée en prerouting, et une règle fwmark dont la table sort par le FAI 2": "eine in prerouting gesetzte Markierung und eine fwmark-Regel, deren Tabelle über ISP 2 hinausführt",
+    "pc3 atteint le port {bulk} de www par le FAI 2 et son port {http} par le FAI 1": "pc3 erreicht Port {bulk} von www über ISP 2 und seinen Port {http} über ISP 1",
+    "formulaire : ce qui jette les réponses": "Formular: was die Antworten verwirft",
+    "formulaire : valeur du mode lâche de rp_filter": "Formular: Wert des lockeren Modus von rp_filter",
+    "bonus : le trafic de r3 vers le port {bulk} sort par le FAI 2, le reste par le FAI 1": "Bonus: der Verkehr von r3 zum Port {bulk} geht über ISP 2 hinaus, der Rest über ISP 1",
+    "Partie 4 — Un serveur publié sur deux accès": "Teil 4 — Ein über zwei Zugänge veröffentlichter Server",
+    "Un serveur publié sur deux accès": "Ein über zwei Zugänge veröffentlichter Server",
+    """
+**Site 4** : le serveur `web4` (`{web4}`, port {http}) dans le réseau `lan4` (`{lan4}`, sur
+`eth0`), derrière **`r4`** (`{a1}` chez le FAI 1, `{a2}` chez le FAI 2 ; passerelles `{g1}` et
+`{g2}`). `r4` **publie déjà ce serveur sur ses deux accès** : son fichier `{conf_file}` contient,
+avec les deux `masquerade`, la redirection du port {pub} de `eth1` et de `eth2` vers le port {http}
+de `web4` :
+
+```
+{nat}```
+
+**But** : le serveur publié répond par les deux adresses publiques de `r4` ; ce que `web4` émet de
+lui-même continue de sortir par le FAI 1. **À lire** : section @@ref:connmark@@ des Informations.
+""": """
+**Standort 4**: der Server `web4` (`{web4}`, Port {http}) im Netz `lan4` (`{lan4}`, an `eth0`), hinter
+**`r4`** (`{a1}` bei ISP 1, `{a2}` bei ISP 2; Gateways `{g1}` und `{g2}`). `r4` **veröffentlicht diesen
+Server bereits über seine beiden Zugänge**: Seine Datei `{conf_file}` enthält neben den beiden
+`masquerade` die Weiterleitung von Port {pub} von `eth1` und von `eth2` auf Port {http} von `web4`:
+
+```
+{nat}```
+
+**Ziel**: Der veröffentlichte Server antwortet über beide öffentlichen Adressen von `r4`; was `web4`
+von sich aus sendet, geht weiterhin über ISP 1 hinaus. **Zu lesen**: Abschnitt @@ref:connmark@@ im
+Reiter Informationen.
+""",
+    """
+**Pour l'enseignant.** La solution de référence sur `r4` (état `final`) : la table ci-dessous
+ajoutée à `{conf_file}` (rechargé par `nft -f {conf_file}`), puis les commandes.
+
+```
+{table}```
+
+```
+{commands}```
+
+Barème de la partie : `published` 9 (`www` obtient `web4` par les deux adresses publiques, le
+serveur voyant bien `www` comme client), `server_traffic` 3, formulaire `q_reply_source` 2. Aucune
+règle n'est lue : tout mécanisme qui laisse `web4` répondre lui-même à `www` est accepté.
+""": """
+**Für die Lehrkraft.** Die Referenzlösung auf `r4` (Zustand `final`): die folgende Tabelle, zu
+`{conf_file}` hinzugefügt (neu geladen mit `nft -f {conf_file}`), dann die Befehle.
+
+```
+{table}```
+
+```
+{commands}```
+
+Bewertungsschema des Teils: `published` 9 (`www` erreicht `web4` über beide öffentlichen Adressen,
+wobei der Server tatsächlich `www` als Client sieht), `server_traffic` 3, Formular `q_reply_source` 2.
+Keine Regel wird gelesen: Jeder Mechanismus, der `web4` selbst `www` antworten lässt, wird akzeptiert.
+""",
+    "Pourquoi une règle sur la source ne suffit plus": "Warum eine Regel auf die Quelle nicht mehr genügt",
+    """
+1. Sur `ext` : `curl -s -m 3 http://{a1}:{pub}/` répond (`SERVER=web4`), `curl -s -m 3
+   http://{a2}:{pub}/` ne répond pas.
+2. Sur `r4`, capturez le côté du serveur (`tcpdump -n -i eth0 tcp port {http}`) pendant le second
+   `curl` : la requête arrive bien à `web4`, qui répond. Quelle est l'adresse source de sa réponse
+   au moment où `r4` la reçoit et lui choisit une route ?
+3. Capturez ensuite `eth1` et `eth2` (`tcp port {pub}`) : par où la réponse sort-elle, et sous
+   quelle adresse source ? Pourquoi une règle `from {a2}`, comme dans la partie 2, serait-elle sans
+   effet ici ? Et une règle `from {web4}` ?
+""": """
+1. Auf `ext`: `curl -s -m 3 http://{a1}:{pub}/` antwortet (`SERVER=web4`), `curl -s -m 3
+   http://{a2}:{pub}/` antwortet nicht.
+2. Schneiden Sie auf `r4` die Seite des Servers mit (`tcpdump -n -i eth0 tcp port {http}`), während das
+   zweite `curl` läuft: Die Anfrage kommt tatsächlich bei `web4` an, der antwortet. Welche
+   Quelladresse hat seine Antwort in dem Moment, in dem `r4` sie empfängt und eine Route für sie wählt?
+3. Schneiden Sie dann `eth1` und `eth2` mit (`tcp port {pub}`): Wo geht die Antwort hinaus, und unter
+   welcher Quelladresse? Warum wäre eine Regel `from {a2}` wie in Teil 2 hier wirkungslos? Und eine
+   Regel `from {web4}`?
+""",
+    """
+- Adresse source de la réponse quand `r4` choisit sa route : @@{reply_source:[0-9.]+}@@
+""": """
+- Quelladresse der Antwort, wenn `r4` ihre Route wählt: @@{reply_source:[0-9.]+}@@
+""",
+    """
+**Solution.** La réponse arrive sur `eth0` avec la source `{web4}` : c'est avec cette adresse que
+`r4` choisit la route (table `main`, donc le FAI 1). La traduction inverse, qui remet `{a2}` comme
+adresse source, n'a lieu qu'**après** le routage, à la sortie : le paquet part par `eth1` avec la
+source `{a2}`, et `isp1` le jette. Une règle `from {a2}` ne voit jamais cette adresse ; une règle
+`from {web4}` enverrait par le FAI 2 **tout** ce qu'émet `web4`, y compris ses réponses aux
+requêtes arrivées par le FAI 1.
+
+- Réponse : `{web4}`.
+""": """
+**Lösung.** Die Antwort kommt auf `eth0` mit der Quelle `{web4}` an: Mit dieser Adresse wählt `r4`
+die Route (Tabelle `main`, also ISP 1). Die Rückübersetzung, die wieder `{a2}` als Quelladresse
+einsetzt, findet erst **nach** dem Routing statt, beim Hinausgehen: Das Paket geht über `eth1` mit der
+Quelle `{a2}` hinaus, und `isp1` verwirft es. Eine Regel `from {a2}` sieht diese Adresse nie; eine
+Regel `from {web4}` würde **alles**, was `web4` sendet, über ISP 2 schicken, einschließlich seiner
+Antworten auf die über ISP 1 angekommenen Anfragen.
+
+- Antwort: `{web4}`.
+""",
+    "Marquer la connexion": "Die Verbindung markieren",
+    """
+1. Dans une chaîne de `prerouting` de priorité `mangle`, posez une **marque de connexion** (`ct
+   mark`) sur les connexions **nouvelles qui arrivent par `eth2`**, puis recopiez cette marque sur
+   les paquets de ces connexions **qui reviennent par `eth0`** (`meta mark set ct mark`) : section
+   @@ref:connmark@@.
+2. Créez la table de routage du FAI 2 et la règle `fwmark`, comme dans la partie 3.
+3. Vérifiez depuis `ext` que les deux adresses publiques répondent `SERVER=web4`, puis sur `web4`
+   que `curl -s -m 3 http://www/` affiche toujours `CLIENT_IP={a1}`.
+""": """
+1. Setzen Sie in einer `prerouting`-Kette mit der Priorität `mangle` eine **Verbindungsmarkierung**
+   (`ct mark`) auf die **neuen Verbindungen, die über `eth2` ankommen**, und kopieren Sie dann diese
+   Markierung auf die Pakete dieser Verbindungen, **die über `eth0` zurückkommen** (`meta mark set ct
+   mark`): Abschnitt @@ref:connmark@@.
+2. Legen Sie die Routingtabelle von ISP 2 und die `fwmark`-Regel an, wie in Teil 3.
+3. Prüfen Sie von `ext` aus, dass beide öffentlichen Adressen `SERVER=web4` antworten, und dann auf
+   `web4`, dass `curl -s -m 3 http://www/` weiterhin `CLIENT_IP={a1}` anzeigt.
+""",
+    """
+**Solution.** La table nftables de `r4` :
+
+```
+{table}```
+
+puis :
+
+```
+{commands}```
+
+La marque de connexion est posée par le premier paquet arrivé par `eth2` et reste attachée à la
+connexion ; chaque réponse de `web4` la retrouve, reçoit la marque de paquet {mark} avant le
+routage et suit la table {t2}. Les connexions arrivées par `eth1`, et celles que `web4` ouvre
+lui-même, n'ont pas de marque : elles suivent la table `main`.
+""": """
+**Lösung.** Die nftables-Tabelle von `r4`:
+
+```
+{table}```
+
+dann:
+
+```
+{commands}```
+
+Die Verbindungsmarkierung wird vom ersten über `eth2` angekommenen Paket gesetzt und bleibt an die
+Verbindung gebunden; jede Antwort von `web4` findet sie wieder, erhält vor dem Routing die
+Paketmarkierung {mark} und folgt der Tabelle {t2}. Die über `eth1` angekommenen Verbindungen und
+die, die `web4` selbst öffnet, haben keine Markierung: Sie folgen der Tabelle `main`.
+""",
+    "www obtient web4 par les deux adresses publiques de r4": "www erreicht web4 über beide öffentlichen Adressen von r4",
+    "ce que web4 émet de lui-même sort toujours par le FAI 1": "was web4 von sich aus sendet, geht weiterhin über ISP 1 hinaus",
+    "formulaire : adresse source de la réponse au moment du routage": "Formular: Quelladresse der Antwort zum Zeitpunkt des Routings",
+    "Partie 5 — Partager la charge entre les deux accès": "Teil 5 — Die Last auf beide Zugänge verteilen",
+    "Partager la charge entre les deux accès": "Die Last auf beide Zugänge verteilen",
+    """
+**Site 5** : le réseau `lan5` (`{lan5}`, sur `eth0`) et le poste `pc5` (`{pc5}`) derrière **`r5`**
+(`{a1}` chez le FAI 1, `{a2}` chez le FAI 2 ; passerelles `{g1}` et `{g2}`). Le serveur de test de
+`www` répond aussi sur **toutes les adresses du préfixe `{svc}`** : autant de destinations
+différentes.
+
+**But** : utiliser les deux accès à la fois, le FAI 1 (le plus gros débit) recevant **trois fois
+plus** de destinations que le FAI 2. **À lire** : section @@ref:multipath@@ des Informations.
+""": """
+**Standort 5**: das Netz `lan5` (`{lan5}`, an `eth0`) und der Rechner `pc5` (`{pc5}`) hinter **`r5`**
+(`{a1}` bei ISP 1, `{a2}` bei ISP 2; Gateways `{g1}` und `{g2}`). Der Testserver von `www` antwortet
+auch auf **allen Adressen des Präfixes `{svc}`**: ebenso viele verschiedene Ziele.
+
+**Ziel**: beide Zugänge gleichzeitig nutzen, wobei ISP 1 (der mit dem größeren Durchsatz) **dreimal
+so viele** Ziele erhält wie ISP 2. **Zu lesen**: Abschnitt @@ref:multipath@@ im Reiter Informationen.
+""",
+    """
+**Pour l'enseignant.** La solution de référence sur `r5` (état `final`) :
+
+```
+{commands}```
+
+Barème de la partie : `two_nexthops` 4 (la route par défaut de la table `main` a un prochain saut
+par FAI), `weights` 3 (poids dans le rapport {w1} pour {w2}), `load_shared` 5 ({n} destinations
+`{prefix}.1` … `{prefix}.{n}` interrogées depuis `pc5` : toutes répondent et `www` voit les deux
+adresses publiques de `r5` ; ne compte qu'avec `two_nexthops`). La dernière question n'est pas
+notée.
+""": """
+**Für die Lehrkraft.** Die Referenzlösung auf `r5` (Zustand `final`):
+
+```
+{commands}```
+
+Bewertungsschema des Teils: `two_nexthops` 4 (die Default-Route der Tabelle `main` hat einen Next Hop
+pro ISP), `weights` 3 (Gewichte im Verhältnis {w1} zu {w2}), `load_shared` 5 ({n} Ziele
+`{prefix}.1` … `{prefix}.{n}`, von `pc5` aus abgefragt: Alle antworten, und `www` sieht beide
+öffentlichen Adressen von `r5`; zählt nur zusammen mit `two_nexthops`). Die letzte Frage wird nicht
+bewertet.
+""",
+    "Une route par défaut à deux chemins": "Eine Default-Route mit zwei Wegen",
+    """
+1. Remplacez la route par défaut de `r5` (table `main`) par une route à **deux prochains sauts** :
+   `{g1}` par `eth1` avec le poids {w1}, `{g2}` par `eth2` avec le poids {w2} (section
+   @@ref:ecmp@@). Vérifiez avec `ip route`.
+2. Sur `pc5`, interrogez seize destinations et comptez les adresses sous lesquelles `www` vous
+   voit :
+
+        for i in $(seq 1 16); do curl -s -m 3 http://{prefix}.$i/ | grep CLIENT_IP; done | sort | uniq -c
+
+3. Relancez la boucle : une destination donnée change-t-elle de FAI d'une fois à l'autre ?
+   Pourquoi est-ce indispensable ici (pensez à la traduction d'adresses et aux connexions TCP) ?
+   Sur quoi le noyau fonde-t-il son choix (`sysctl net.ipv4.fib_multipath_hash_policy`) ?
+""": """
+1. Ersetzen Sie die Default-Route von `r5` (Tabelle `main`) durch eine Route mit **zwei Next Hops**:
+   `{g1}` über `eth1` mit dem Gewicht {w1}, `{g2}` über `eth2` mit dem Gewicht {w2} (Abschnitt
+   @@ref:ecmp@@). Prüfen Sie mit `ip route`.
+2. Fragen Sie auf `pc5` sechzehn Ziele ab und zählen Sie die Adressen, unter denen `www` Sie
+   sieht:
+
+        for i in $(seq 1 16); do curl -s -m 3 http://{prefix}.$i/ | grep CLIENT_IP; done | sort | uniq -c
+
+3. Starten Sie die Schleife erneut: Wechselt ein bestimmtes Ziel von einem Mal zum nächsten den ISP?
+   Warum ist das hier unverzichtbar (denken Sie an die Adressübersetzung und an die TCP-Verbindungen)?
+   Worauf stützt der Kernel seine Wahl (`sysctl net.ipv4.fib_multipath_hash_policy`)?
+""",
+    """
+**Solution.** Sur `r5` :
+
+```
+{commands}```
+
+`ip route` affiche `default` suivi de deux lignes `nexthop via … weight …`. Le noyau choisit le
+prochain saut d'après une empreinte calculée sur les adresses source et destination
+(`fib_multipath_hash_policy=0`) : une même destination sort toujours par le même FAI, ce qu'il
+faut puisque chaque accès traduit avec sa propre adresse publique (une connexion qui changerait
+d'accès changerait d'adresse source). La répartition n'est donc exacte qu'en moyenne : sur seize
+destinations on observe à peu près douze `CLIENT_IP={a1}` et quatre `CLIENT_IP={a2}`.
+""": """
+**Lösung.** Auf `r5`:
+
+```
+{commands}```
+
+`ip route` zeigt `default`, gefolgt von zwei Zeilen `nexthop via … weight …`. Der Kernel wählt den
+Next Hop anhand eines Hashs, der über die Quell- und Zieladressen berechnet wird
+(`fib_multipath_hash_policy=0`): Ein bestimmtes Ziel geht immer über denselben ISP hinaus, was nötig
+ist, da jeder Zugang mit seiner eigenen öffentlichen Adresse übersetzt (eine Verbindung, die den
+Zugang wechselte, wechselte ihre Quelladresse). Die Verteilung stimmt also nur im Mittel: Bei
+sechzehn Zielen beobachtet man ungefähr zwölfmal `CLIENT_IP={a1}` und viermal `CLIENT_IP={a2}`.
+""",
+    "Et si un accès tombe ?": "Und wenn ein Zugang ausfällt?",
+    """
+Cette question n'est pas notée.
+
+1. Appliquez l'état `isp1_down` (onglet *Appliquer une configuration*) : le FAI 1 ne répond plus,
+   mais l'interface `eth1` de `r5` reste active, comme derrière le boîtier d'un opérateur.
+2. Relancez la boucle de la question précédente et comptez les réponses. `ip route` a-t-il
+   changé ? Dans quel état `ip neigh` montre-t-il la passerelle du FAI 1 ?
+3. Pourquoi le noyau continue-t-il d'envoyer des paquets à une passerelle qui ne répond plus ?
+   Qu'apporte `sysctl -w net.ipv4.fib_multipath_use_neigh=1` ? Que faudrait-il pour un vrai secours
+   (section @@ref:failover@@) ?
+4. Appliquez l'état `isp1_up` avant de continuer : tant que le FAI 1 est coupé, les autres parties
+   perdent des points.
+""": """
+Diese Frage wird nicht bewertet.
+
+1. Wenden Sie den Zustand `isp1_down` an (Reiter *Konfiguration anwenden*): ISP 1 antwortet nicht
+   mehr, aber das Interface `eth1` von `r5` bleibt aktiv, wie hinter der Box eines Providers.
+2. Starten Sie die Schleife der vorigen Frage erneut und zählen Sie die Antworten. Hat sich
+   `ip route` geändert? In welchem Zustand zeigt `ip neigh` das Gateway von ISP 1?
+3. Warum schickt der Kernel weiterhin Pakete an ein Gateway, das nicht mehr antwortet? Was bringt
+   `sysctl -w net.ipv4.fib_multipath_use_neigh=1`? Was wäre für eine echte Ausfallsicherung nötig
+   (Abschnitt @@ref:failover@@)?
+4. Wenden Sie den Zustand `isp1_up` an, bevor Sie weitermachen: Solange ISP 1 abgeschaltet ist,
+   verlieren die anderen Teile Punkte.
+""",
+    """
+**Solution.** Les destinations que l'empreinte attribue au FAI 1 (les trois quarts) ne répondent
+plus ; les autres continuent. La route n'a pas changé : le noyau ne retire un prochain saut que si
+**son interface** tombe, et `eth1` est toujours active. `ip neigh` montre la passerelle `FAILED`.
+Avec `fib_multipath_use_neigh=1`, le noyau écarte un prochain saut dont le voisin est en échec :
+toutes les destinations passent alors par le FAI 2. Cela ne couvre que la panne du premier routeur,
+et au retour du FAI 1 sa passerelle reste `FAILED` tant que rien ne lui est adressé (un `ping` de
+la passerelle la fait revenir). Un vrai secours demande une **surveillance** (un `ping` régulier
+d'une destination au-delà du FAI, par chaque accès) qui retire ou remet les routes.
+""": """
+**Lösung.** Die Ziele, die der Hash ISP 1 zuordnet (drei Viertel), antworten nicht mehr; die anderen
+weiterhin. Die Route hat sich nicht geändert: Der Kernel zieht einen Next Hop nur zurück, wenn **sein
+Interface** ausfällt, und `eth1` ist noch aktiv. `ip neigh` zeigt das Gateway als `FAILED`. Mit
+`fib_multipath_use_neigh=1` lässt der Kernel einen Next Hop beiseite, dessen Nachbar ausgefallen ist:
+Alle Ziele laufen dann über ISP 2. Das deckt nur den Ausfall des ersten Routers ab, und wenn ISP 1
+zurückkehrt, bleibt sein Gateway `FAILED`, solange nichts dorthin gesendet wird (ein `ping` an das
+Gateway holt es zurück). Eine echte Ausfallsicherung erfordert eine **Überwachung** (ein regelmäßiger
+`ping` an ein Ziel jenseits des ISP, über jeden Zugang), die die Routen zurückzieht oder wieder
+einsetzt.
+""",
+    "la route par défaut de r5 a un prochain saut chez chaque FAI": "die Default-Route von r5 hat einen Next Hop bei jedem ISP",
+    "les poids sont dans le rapport {w1} (FAI 1) pour {w2} (FAI 2)": "die Gewichte stehen im Verhältnis {w1} (ISP 1) zu {w2} (ISP 2)",
+    "{n} destinations répondent à pc5, et les deux accès sont utilisés": "{n} Ziele antworten pc5, und beide Zugänge werden genutzt",
+    "Partie 6 — Des tables étanches : les VRF": "Teil 6 — Abgeschottete Tabellen: die VRFs",
+    "Des tables étanches : les VRF": "Abgeschottete Tabellen: die VRFs",
+    """
+**Site 6** : **`r6`** relie les réseaux de deux clients qui ne se connaissent pas et qui ont
+choisi **les mêmes adresses**. Le client **bleu** : `blue1` (`{h1}`) sur `eth0`, `blue2` (`{h2}`)
+sur `eth1`. Le client **rouge** : `red1` (`{h1}`) sur `eth2`, `red2` (`{h2}`) sur `eth3`. Chaque
+poste a pour passerelle la première adresse de son réseau : `{gw_a}` pour `{cust_a}`, `{gw_b}` pour
+`{cust_b}`. Le poste `admin` (`{admin}`) est sur `eth4` (`{mgmt}`), dans la table de routage
+ordinaire de `r6`. Ce site n'a pas d'accès à Internet.
+
+Les interfaces `eth0` … `eth3` de `r6` n'ont pas encore d'adresse : une table de routage ne peut
+pas contenir deux fois le même réseau.
+
+**But** : une VRF par client. Chaque client joint ses deux réseaux, sans jamais atteindre l'autre
+client ni le réseau d'administration. **À lire** : section @@ref:vrf@@ des Informations.
+""": """
+**Standort 6**: **`r6`** verbindet die Netze zweier Kunden, die sich nicht kennen und die **dieselben
+Adressen** gewählt haben. Der **blaue** Kunde: `blue1` (`{h1}`) an `eth0`, `blue2` (`{h2}`) an
+`eth1`. Der **rote** Kunde: `red1` (`{h1}`) an `eth2`, `red2` (`{h2}`) an `eth3`. Jeder Rechner hat
+als Gateway die erste Adresse seines Netzes: `{gw_a}` für `{cust_a}`, `{gw_b}` für `{cust_b}`. Der
+Rechner `admin` (`{admin}`) liegt an `eth4` (`{mgmt}`), in der gewöhnlichen Routingtabelle von `r6`.
+Dieser Standort hat keinen Internetzugang.
+
+Die Interfaces `eth0` … `eth3` von `r6` haben noch keine Adresse: Eine Routingtabelle kann nicht
+zweimal dasselbe Netz enthalten.
+
+**Ziel**: eine VRF pro Kunde. Jeder Kunde erreicht seine beiden Netze, ohne jemals den anderen Kunden
+oder das Verwaltungsnetz zu erreichen. **Zu lesen**: Abschnitt @@ref:vrf@@ im Reiter Informationen.
+""",
+    """
+**Pour l'enseignant.** La solution de référence sur `r6` (état `final`), bonus compris :
+
+```
+{commands}```
+
+Barème de la partie : `vrf_devices` 4 (deux VRF actives, de tables différentes), `vrf_ports` 3
+(`eth0` et `eth1` dans l'une, `eth2` et `eth3` dans l'autre ; ni noms ni numéros imposés),
+`customers_routed` 7 (`blue1` obtient `blue2` **et** `red1` obtient `red2` ; ne compte qu'avec
+`vrf_ports`), `tables_closed` 3, `router_service` 3, formulaire `q_l3mdev_rule` 2 ; bonus
+`route_leak` 3.
+""": """
+**Für die Lehrkraft.** Die Referenzlösung auf `r6` (Zustand `final`), Bonus eingeschlossen:
+
+```
+{commands}```
+
+Bewertungsschema des Teils: `vrf_devices` 4 (zwei aktive VRFs mit verschiedenen Tabellen),
+`vrf_ports` 3 (`eth0` und `eth1` in der einen, `eth2` und `eth3` in der anderen; weder Namen noch
+Nummern vorgeschrieben), `customers_routed` 7 (`blue1` erreicht `blue2` **und** `red1` erreicht
+`red2`; zählt nur zusammen mit `vrf_ports`), `tables_closed` 3, `router_service` 3, Formular
+`q_l3mdev_rule` 2; Bonus `route_leak` 3.
+""",
+    "Deux VRF": "Zwei VRFs",
+    """
+1. Créez deux VRF, `{blue}` avec la table {blue_table} et `{red}` avec la table {red_table} par
+   exemple, et activez-les (section @@ref:vrf-create@@).
+2. Placez `eth0` et `eth1` dans la première, `eth2` et `eth3` dans la seconde.
+3. Donnez leurs adresses aux quatre interfaces : `{gw_a}/{len_a}` sur `eth0` et sur `eth2`,
+   `{gw_b}/{len_b}` sur `eth1` et sur `eth3`.
+4. Vérifiez : `ip -br link show type vrf`, `ip route show vrf {blue}`, `ip route show table
+   {red_table}`, puis `curl -s -m 3 http://{h2}/` sur `blue1` (réponse `SERVER=blue2`) et sur `red1`
+   (`SERVER=red2`).
+5. Sur `r6`, `ping -c 1 {h2}` échoue (*Network is unreachable*) alors que `ping -c 1 -I {blue}
+   {h2}` répond. Pourquoi (section @@ref:vrf-tools@@) ?
+""": """
+1. Legen Sie zwei VRFs an, zum Beispiel `{blue}` mit der Tabelle {blue_table} und `{red}` mit der
+   Tabelle {red_table}, und aktivieren Sie sie (Abschnitt @@ref:vrf-create@@).
+2. Legen Sie `eth0` und `eth1` in die erste, `eth2` und `eth3` in die zweite.
+3. Geben Sie den vier Interfaces ihre Adressen: `{gw_a}/{len_a}` auf `eth0` und auf `eth2`,
+   `{gw_b}/{len_b}` auf `eth1` und auf `eth3`.
+4. Prüfen Sie: `ip -br link show type vrf`, `ip route show vrf {blue}`, `ip route show table
+   {red_table}`, dann `curl -s -m 3 http://{h2}/` auf `blue1` (Antwort `SERVER=blue2`) und auf `red1`
+   (`SERVER=red2`).
+5. Auf `r6` schlägt `ping -c 1 {h2}` fehl (*Network is unreachable*), während `ping -c 1 -I {blue}
+   {h2}` antwortet. Warum (Abschnitt @@ref:vrf-tools@@)?
+""",
+    """
+**Solution.** Sur `r6` :
+
+```
+{commands}```
+
+Les routes des réseaux connectés et les adresses locales de chaque interface sont rangées dans la
+table de sa VRF : les deux clients ne se gênent plus. Une commande lancée sur `r6` sans précision
+utilise la VRF par défaut (la table `main`), qui ne connaît aucun des réseaux des clients ; `-I
+{blue}` attache la commande à la VRF bleue.
+""": """
+**Lösung.** Auf `r6`:
+
+```
+{commands}```
+
+Die Routen der direkt verbundenen Netze und die lokalen Adressen jedes Interfaces werden in der
+Tabelle seiner VRF abgelegt: Die beiden Kunden stören sich nicht mehr. Ein auf `r6` ohne weitere
+Angabe gestarteter Befehl verwendet die Default-VRF (die Tabelle `main`), die keines der Netze der
+Kunden kennt; `-I {blue}` bindet den Befehl an die blaue VRF.
+""",
+    "La règle des VRF": "Die Regel der VRFs",
+    """
+`ip rule` sur `r6` montre une règle que vous n'avez pas écrite : le noyau l'a ajoutée à la création
+de la première VRF (section @@ref:vrf-tables@@). Elle fait consulter à chaque paquet la table de
+la VRF de l'interface par laquelle il est arrivé.
+
+- Priorité de cette règle : @@{l3mdev_prio:[0-9]+}@@
+""": """
+`ip rule` auf `r6` zeigt eine Regel, die Sie nicht geschrieben haben: Der Kernel hat sie beim Anlegen
+der ersten VRF hinzugefügt (Abschnitt @@ref:vrf-tables@@). Sie lässt jedes Paket die Tabelle der VRF
+des Interfaces abfragen, über das es angekommen ist.
+
+- Priorität dieser Regel: @@{l3mdev_prio:[0-9]+}@@
+""",
+    """
+**Solution.** `1000: from all lookup [l3mdev-table]`, entre la table `local` (0) et la table `main`
+(32766).
+
+- Réponse : `1000`.
+""": """
+**Lösung.** `1000: from all lookup [l3mdev-table]`, zwischen der Tabelle `local` (0) und der Tabelle
+`main` (32766).
+
+- Antwort: `1000`.
+""",
+    "Fermer les tables des VRF": "Die Tabellen der VRFs schließen",
+    """
+1. Sur `admin`, lancez `tcpdump -n -i eth0 icmp`, puis sur `red1` : `ping -c 1 -W 1 {admin}`.
+   `red1` ne reçoit rien… mais `admin` voit arriver la demande d'écho : un paquet du client rouge
+   est **sorti de sa VRF**. Que fait le noyau quand la table d'une VRF n'a pas de route pour une
+   destination (regardez l'ordre des règles de `ip rule`) ?
+2. Fermez chacune des deux tables par une route par défaut `unreachable` (section
+   @@ref:vrf-tables@@), puis recommencez : `red1` doit recevoir aussitôt une erreur de sa
+   passerelle (*Destination Host Unreachable*), et `admin` ne plus rien voir.
+""": """
+1. Starten Sie auf `admin` `tcpdump -n -i eth0 icmp` und dann auf `red1`: `ping -c 1 -W 1 {admin}`.
+   `red1` erhält nichts … aber `admin` sieht die Echo-Anfrage ankommen: Ein Paket des roten Kunden hat
+   **seine VRF verlassen**. Was tut der Kernel, wenn die Tabelle einer VRF keine Route zu einem Ziel
+   hat (sehen Sie sich die Reihenfolge der Regeln von `ip rule` an)?
+2. Schließen Sie jede der beiden Tabellen mit einer `unreachable`-Default-Route (Abschnitt
+   @@ref:vrf-tables@@) und versuchen Sie es dann erneut: `red1` muss sofort eine Fehlermeldung seines
+   Gateways erhalten (*Destination Host Unreachable*), und `admin` darf nichts mehr sehen.
+""",
+    """
+**Solution.** Après la table de la VRF (règle 1000), la recherche continue avec les règles
+suivantes : la table `main` (32766) connaît `{mgmt}`, et le paquet du client rouge est remis à
+`admin`. Seule la réponse échoue, `admin` n'ayant pas de chemin de retour vers le client. On ferme
+chaque table par une route par défaut qui refuse, de métrique très élevée pour qu'une vraie route
+par défaut, le jour venu, lui soit préférée :
+
+```
+{commands}```
+
+`red1` reçoit alors `From {gw_a} icmp_seq=1 Destination Host Unreachable` (élément `tables_closed`).
+""": """
+**Lösung.** Nach der Tabelle der VRF (Regel 1000) geht die Suche mit den folgenden Regeln weiter:
+Die Tabelle `main` (32766) kennt `{mgmt}`, und das Paket des roten Kunden wird an `admin` zugestellt.
+Nur die Antwort scheitert, da `admin` keinen Rückweg zum Kunden hat. Man schließt jede Tabelle mit
+einer Default-Route, die abweist, mit einer sehr hohen Metrik, damit ihr eine echte Default-Route,
+wenn es so weit ist, vorgezogen wird:
+
+```
+{commands}```
+
+`red1` erhält dann `From {gw_a} icmp_seq=1 Destination Host Unreachable` (Element `tables_closed`).
+""",
+    "Un service du routeur pour ses clients": "Ein Dienst des Routers für seine Kunden",
+    """
+1. Sur `blue1` : `ping -c 1 {gw_a}` répond, mais `curl -s -m 3 http://{gw_a}/` (le serveur de test
+   de `r6`) échoue. Ce serveur écoute pourtant sur toutes les adresses (`ss -tln` sur `r6`).
+2. Expliquez (section @@ref:vrf-services@@) et corrigez par le réglage du noyau qui convient.
+   Vérifiez depuis `blue1` et depuis `red1` : `SERVER=r6`.
+""": """
+1. Auf `blue1`: `ping -c 1 {gw_a}` antwortet, aber `curl -s -m 3 http://{gw_a}/` (der Testserver von
+   `r6`) schlägt fehl. Dabei lauscht dieser Server auf allen Adressen (`ss -tln` auf `r6`).
+2. Erklären Sie (Abschnitt @@ref:vrf-services@@) und korrigieren Sie mit der passenden
+   Kerneleinstellung. Prüfen Sie von `blue1` und von `red1` aus: `SERVER=r6`.
+""",
+    """
+**Solution.** Le serveur de test a été lancé dans la VRF par défaut : son port d'écoute n'accepte
+que les connexions arrivées par une interface de cette VRF. Le noyau répond lui-même au `ping`,
+mais refuse la connexion TCP arrivée par `eth0`, qui appartient à la VRF bleue.
+
+```
+sysctl -w net.ipv4.tcp_l3mdev_accept=1
+```
+
+Un port d'écoute de la VRF par défaut accepte alors les connexions de toutes les VRF ; chaque
+connexion acceptée reste attachée à la VRF par laquelle elle est arrivée, si bien que les réponses
+repartent du bon côté bien que `blue1` et `red1` aient la même adresse.
+""": """
+**Lösung.** Der Testserver wurde in der Default-VRF gestartet: Sein lauschender Port akzeptiert nur
+die Verbindungen, die über ein Interface dieser VRF ankommen. Der Kernel antwortet selbst auf den
+`ping`, weist aber die über `eth0` angekommene TCP-Verbindung ab, da `eth0` zur blauen VRF gehört.
+
+```
+sysctl -w net.ipv4.tcp_l3mdev_accept=1
+```
+
+Ein lauschender Port der Default-VRF akzeptiert dann die Verbindungen aller VRFs; jede angenommene
+Verbindung bleibt an die VRF gebunden, über die sie angekommen ist, sodass die Antworten auf der
+richtigen Seite hinausgehen, obwohl `blue1` und `red1` dieselbe Adresse haben.
+""",
+    "Bonus — une fuite de routes": "Bonus — Route Leaking",
+    """
+Le poste `admin` doit pouvoir joindre le client **bleu** (son réseau `{cust_a}`), et lui seul ; le
+client rouge reste isolé. Ajoutez les deux routes nécessaires (section @@ref:vrf-leak@@) : dans la
+table `main`, la route vers `{cust_a}` **par la VRF bleue** ; dans la table de la VRF bleue, la
+route de retour vers `{mgmt}`. Vérifiez : `curl -s -m 3 http://{h1}/` sur `admin` répond
+`SERVER=blue1`, et `ping -c 1 -W 1 {admin}` sur `red1` reçoit toujours l'erreur de sa passerelle.
+""": """
+Der Rechner `admin` muss den **blauen** Kunden (sein Netz `{cust_a}`) erreichen können, und nur ihn;
+der rote Kunde bleibt isoliert. Fügen Sie die beiden nötigen Routen hinzu (Abschnitt
+@@ref:vrf-leak@@): in der Tabelle `main` die Route zu `{cust_a}` **über die blaue VRF**; in der
+Tabelle der blauen VRF die Rückroute zu `{mgmt}`. Prüfen Sie: `curl -s -m 3 http://{h1}/` auf `admin`
+antwortet `SERVER=blue1`, und `ping -c 1 -W 1 {admin}` auf `red1` erhält weiterhin die Fehlermeldung
+seines Gateways.
+""",
+    """
+**Solution.** Sur `r6` :
+
+```
+{commands}```
+
+La première route envoie vers l'interface `{blue}` les paquets d'`admin` destinés à `{cust_a}` :
+ils entrent dans la VRF bleue, dont la table connaît `eth0`. La seconde donne au client bleu le
+chemin du retour, que la route `unreachable` lui refusait. Le client rouge n'a ni l'une ni l'autre
+(bonus `route_leak` : `admin` obtient `blue1`, `red1` reste refusé).
+""": """
+**Lösung.** Auf `r6`:
+
+```
+{commands}```
+
+Die erste Route schickt die Pakete von `admin` für `{cust_a}` an das Interface `{blue}`: Sie treten in
+die blaue VRF ein, deren Tabelle `eth0` kennt. Die zweite gibt dem blauen Kunden den Rückweg, den die
+`unreachable`-Route ihm verweigerte. Der rote Kunde hat weder die eine noch die andere (Bonus
+`route_leak`: `admin` erreicht `blue1`, `red1` wird weiterhin abgewiesen).
+""",
+    "deux VRF actives, chacune avec sa table": "zwei aktive VRFs, jede mit ihrer eigenen Tabelle",
+    "eth0 et eth1 dans une VRF, eth2 et eth3 dans une autre": "eth0 und eth1 in einer VRF, eth2 und eth3 in einer anderen",
+    "blue1 joint blue2 et red1 joint red2, avec les mêmes adresses": "blue1 erreicht blue2 und red1 erreicht red2, mit denselben Adressen",
+    "red1 est refusé par sa passerelle quand il vise le réseau d'administration": "red1 wird von seinem Gateway abgewiesen, wenn er das Verwaltungsnetz zu erreichen versucht",
+    "le service de r6 répond à blue1 et à red1": "der Dienst von r6 antwortet blue1 und red1",
+    "formulaire : priorité de la règle des VRF": "Formular: Priorität der Regel der VRFs",
+    "bonus : admin joint blue1, le client rouge reste isolé": "Bonus: admin erreicht blue1, der rote Kunde bleibt isoliert",
 }}

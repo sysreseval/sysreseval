@@ -833,26 +833,37 @@ class TestTexts:
         assert len(kept) == len(lab._TRANSLATIONS['en']) - len(set(_instructor_literals()))
 
     def test_translations(self, lab, data, tmp_pub_dir):
-        """The texts are French with every one translated in _TRANSLATIONS['en'] (the markup kept: checked for
-        every lab of the directory by test_draft_misc_translations.py)."""
+        """The texts are French with every one translated in _TRANSLATIONS['en'] and _TRANSLATIONS['de'] (the
+        markup kept: checked for every lab of the directory by test_draft_misc_translations.py)."""
         import check_sre_translations as cst
-        assert set(lab._TRANSLATIONS) == {'en'} and lab.default_language == 'fr'
+        assert set(lab._TRANSLATIONS) == {'en', 'de'} and lab.default_language == 'fr'
         english = lab._TRANSLATIONS['en']
         assert set(english) == cst.get_tr_strings(ast.parse(_LAB_PATH.read_text())) and all(english.values())
+        german = lab._TRANSLATIONS['de']
+        assert set(german) == set(english) and all(german.values())
         literals = _instructor_literals()
         assert len(literals) == 11 and set(literals) <= set(english)
         assert lab.title.resolve('en') == "IP multicast: IGMP, PIM and MSDP"
+        assert lab.title.resolve('de') == "IP-Multicast: IGMP, PIM und MSDP"
         assert lab.NetScheme.solve_fix._sre_state_description.resolve('en') == "Part 7: solution (troubleshooting)"
+        assert lab.NetScheme.solve_fix._sre_state_description.resolve('de') == "Teil 7: Lösung (Fehlersuche)"
         g1, _ = _simulate(lab, data, tmp_pub_dir, instructor_mode=True)
         for q in g1.get_questions_ordered():
             fr, en = _text(q.description, 'fr'), _text(q.description, 'en')
             assert fr != en, _text(q.title)
             assert "{'" not in en and not re.search(r"(?<!\{)\{[a-z_0-9]+\}(?!\})", en), _text(q.title)
             markdown_to_html(en, show_instructor=True)
+            de = _text(q.description, 'de')
+            assert de not in (fr, en), _text(q.title)
+            assert "{'" not in de and not re.search(r"(?<!\{)\{[a-z_0-9]+\}(?!\})", de), _text(q.title)
+            # no French left in the German (accents, commonest French words)
+            assert not re.search(r"[éèêàùç]|\b(?:les|une|est|pour|avec|dans|sont|vous)\b", de), _text(q.title)
+            markdown_to_html(de, show_instructor=True)
         # the addressing table labels the second address of ssm_src in the language of the text
         first = g1.get_questions_ordered()[0].description
         assert f"(2e adresse `{data.ips.ssm_src2.ip}`)" in _text(first, 'fr')
         assert f"(2nd address `{data.ips.ssm_src2.ip}`)" in _text(first, 'en')
+        assert f"(2. Adresse `{data.ips.ssm_src2.ip}`)" in _text(first, 'de')
 
     def test_english_identifiers(self, lab, data):
         """Machines, networks, states, data fields, grade elements, part keys and form fields are English."""

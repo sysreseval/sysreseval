@@ -933,17 +933,22 @@ def test_stripped_lab_file(lab):
 
 
 def test_translations_and_english_identifiers(lab, data, tmp_pub_dir):
-    """The texts are French with every one translated in _TRANSLATIONS['en'] (the markup kept: checked for
-    every lab of the directory by test_draft_misc_translations.py); machines, networks, states, data
-    fields, grade elements, part keys and form fields are English."""
+    """The texts are French with every one translated in _TRANSLATIONS['en'] and in _TRANSLATIONS['de'] (the
+    markup kept: checked for every lab of the directory by test_draft_misc_translations.py); machines,
+    networks, states, data fields, grade elements, part keys and form fields are English."""
     import ast
     import check_sre_translations as cst
-    assert set(lab._TRANSLATIONS) == {'en'} and lab.default_language == 'fr'
+    assert set(lab._TRANSLATIONS) == {'en', 'de'} and lab.default_language == 'fr'
     english = lab._TRANSLATIONS['en']
     assert set(english) == cst.get_tr_strings(ast.parse(_LAB_PATH.read_text())) and all(english.values())
     assert sum(v.lstrip().startswith(('**Solution.**', '**For the instructor.**')) for v in english.values()) == 25
     assert lab.title.resolve('en') == "Policy routing: ip rule, two ISPs and VRFs"
     assert lab.NetScheme.isp1_down._sre_state_description.resolve('en').startswith('Failure: ISP 1')
+    assert lab.title.resolve('de') == "Policy Routing: ip rule, zwei Internetanbieter und VRF"
+    assert lab.NetScheme.isp1_down._sre_state_description.resolve('de').startswith('Ausfall: ISP 1')
+    german = [lab.title.resolve('de')] + [getattr(lab.NetScheme, name)._sre_state_description.resolve('de')
+                                          for name in ('isp1_down', 'isp1_up')]
+    assert not [t for t in german if re.search(r"[éèêàùçô]|\b(?:le|la|les|une|est|FAI|panne|fournisseurs?)\b", t)]
     french = re.compile(r'(routeur|pont|reseau|serveur|sonde|panne|exemple|reponse|commutateur|passerelle|'
                         r'machine_|_machine|exterieur|interne|filtre|regle|journal|parefeu|courrier|adresse|sortie|'
                         r'fournisseur|invite|personnel|marque|bleu|rouge)', re.I)

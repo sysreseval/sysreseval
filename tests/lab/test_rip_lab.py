@@ -1244,30 +1244,43 @@ class TestTexts:
         assert not any(has_instructor(_text(q.description)) for q in grade.get_questions_ordered())
 
     def test_translations(self, lab, data, tmp_pub_dir):
-        """The texts are French with every one translated in _TRANSLATIONS['en'] (the markup kept: checked for
-        every lab of the directory by test_draft_misc_translations.py); the English texts are formatted, render,
-        and never name the hidden machines to a student."""
+        """The texts are French with every one translated in _TRANSLATIONS['en'] and _TRANSLATIONS['de'] (the
+        markup kept: checked for every lab of the directory by test_draft_misc_translations.py); the English and
+        German texts are formatted, render, and never name the hidden machines to a student."""
         import check_sre_translations as cst
-        assert set(lab._TRANSLATIONS) == {'en'} and lab.default_language == 'fr'
+        assert set(lab._TRANSLATIONS) == {'en', 'de'} and lab.default_language == 'fr'
         english = lab._TRANSLATIONS['en']
+        german = lab._TRANSLATIONS['de']
         assert set(english) == cst.get_tr_strings(ast.parse(_LAB_PATH.read_text()))
         assert all(english.values())
+        assert set(german) == set(english) and all(german.values())
         # two titles read the same in both languages
         assert {key for key, value in english.items() if value == key} == {"Observations", "RIPng (bonus)"}
+        assert german["Observations"] == "Beobachtungen" and german["RIPng (bonus)"] == "RIPng (Bonus)"
+        # no French left in the German prose (the form fields and the code keep their French values)
+        prose = {key: re.sub(r'```.*?```|`[^`\n]*`|@@\{.*?\}@@', '', value, flags=re.S) for key, value in german.items()}
+        french = re.compile(r"[éèêàùçôîâûœ]|\b(?:les|une|est|avec|pour|sur|dans|Partie|Solution)\b")
+        assert not [key.strip()[:60] for key, value in prose.items() if french.search(value)]
         literals = _instructor_literals()
         assert len(literals) == 18 and set(literals) <= set(english)
         assert all(english[t].lstrip().startswith(('**Solution.**', '**For the instructor.**')) for t in literals)
+        assert all(german[t].lstrip().startswith(('**Lösung.**', '**Für die Lehrkraft.**')) for t in literals)
         assert lab.title.resolve('en') == "RIP: dynamic routing"
+        assert lab.title.resolve('de') == "RIP: dynamisches Routing"
         g0, ns0 = _simulate(lab, data, tmp_pub_dir, instructor_mode=False)
-        student = "\n".join(text for _where, text in _all_texts(g0, ns0, 'en'))
-        for secret in (str(data.ips.intruder.ip), str(data.nets.ghost), 'intruder', 'probe'):
-            assert secret not in student, secret
+        for lang in ('en', 'de'):
+            student = "\n".join(text for _where, text in _all_texts(g0, ns0, lang))
+            for secret in (str(data.ips.intruder.ip), str(data.nets.ghost), 'intruder', 'probe'):
+                assert secret not in student, (lang, secret)
         g1, ns1 = _simulate(lab, data, tmp_pub_dir, instructor_mode=True)
-        for (where, fr), (_, en) in zip(_all_texts(g1, ns1), _all_texts(g1, ns1, 'en')):
+        for (where, fr), (_, en), (_, de) in zip(_all_texts(g1, ns1), _all_texts(g1, ns1, 'en'),
+                                                 _all_texts(g1, ns1, 'de')):
             assert en != fr, where
-            assert "{'" not in en and not re.search(r"(?<!\{)\{[a-z_0-9]+\}(?!\})", en), where
-            markdown_to_html(en, show_instructor=True)
-            markdown_to_html(en, show_instructor=False)
+            assert de != fr and de != en, where
+            for text in (en, de):
+                assert "{'" not in text and not re.search(r"(?<!\{)\{[a-z_0-9]+\}(?!\})", text), where
+                markdown_to_html(text, show_instructor=True)
+                markdown_to_html(text, show_instructor=False)
 
     def test_english_identifiers(self, lab, data):
         """Machines, networks, states, data fields, grade elements and part keys are English."""

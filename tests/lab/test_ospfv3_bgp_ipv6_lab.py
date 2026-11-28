@@ -862,15 +862,21 @@ class TestTexts:
         assert not any(has_instructor(_text(q.description)) for q in grade.get_questions_ordered())
 
     def test_translations(self, lab, data, tmp_pub_dir):
-        """The texts are French with every one translated in _TRANSLATIONS['en'] (the markup kept: checked for
-        every lab of the directory by test_draft_misc_translations.py), the instructor texts included."""
-        assert set(lab._TRANSLATIONS) == {'en'} and lab.default_language == 'fr'
+        """The texts are French with every one translated in _TRANSLATIONS['en'] and _TRANSLATIONS['de'] (the
+        markup kept: checked for every lab of the directory by test_draft_misc_translations.py), the instructor
+        texts included."""
+        assert set(lab._TRANSLATIONS) == {'en', 'de'} and lab.default_language == 'fr'
         english = lab._TRANSLATIONS['en']
         assert set(english) == _tr_literals() and all(english.values())
         assert set(_instructor_literals()) <= set(english)
         assert sum(v.lstrip().startswith(('**Solution.**', '**For the instructor.**')) for v in english.values()) == 15
+        german = lab._TRANSLATIONS['de']
+        assert set(german) == set(english) and all(german.values())
+        assert sum(v.lstrip().startswith(('**Lösung.**', '**Für die Lehrkraft.**')) for v in german.values()) == 15
         assert _text(lab.title, 'en') == "OSPFv3 and BGP: IPv6 routing"
         assert _text(lab.NetScheme.solve_ospf._sre_state_description, 'en') == "Part 1: solution (OSPFv3, one area)"
+        assert _text(lab.title, 'de') == "OSPFv3 und BGP: IPv6-Routing"
+        assert _text(lab.NetScheme.solve_ospf._sre_state_description, 'de') == "Teil 1: Lösung (OSPFv3, eine Area)"
         g1, ns1 = _simulate(lab, data, tmp_pub_dir, instructor_mode=True)
         for q in g1.get_questions_ordered():
             fr, en = _text(q.description, 'fr'), _text(q.description, 'en')
@@ -880,13 +886,23 @@ class TestTexts:
             assert 'aucune adresse globale' not in en and '` :\n' not in en, _text(q.title)
             assert "{'" not in en and not re.search(r"(?<!\{)\{[a-z_0-9]+\}(?!\})", en), _text(q.title)
             markdown_to_html(en, show_instructor=True)
+            de = _text(q.description, 'de')
+            assert has_instructor(de) and de not in (fr, en), _text(q.title)
+            assert '**Lösung.**' in de or '**Für die Lehrkraft.**' in de, _text(q.title)
+            assert 'aucune adresse globale' not in de and '` :\n' not in de, _text(q.title)
+            assert "{'" not in de and not re.search(r"(?<!\{)\{[a-z_0-9]+\}(?!\})", de), _text(q.title)
+            markdown_to_html(de, show_instructor=True)
         organisation = _text(g1.get_questions_ordered()[0].description, 'en')
         assert "| 1 — OSPFv3, one area | `o1_*` |" in organisation
         assert "| `un_link` | no global address | `un_r1` eth0, `un_r2` eth0 |" in organisation
         assert "| 1 — OSPFv3, une zone | `o1_*` |" in _text(g1.get_questions_ordered()[0].description, 'fr')
+        organisation_de = _text(g1.get_questions_ordered()[0].description, 'de')
+        assert "| 1 — OSPFv3, eine Area | `o1_*` |" in organisation_de
+        assert "| `un_link` | keine globale Adresse | `un_r1` eth0, `un_r2` eth0 |" in organisation_de
         solution = _text(g1.get_questions_ordered()[1].description, 'fr')
         assert "`o1_r1` :\n\n```\nconfigure terminal" in solution
         assert "`o1_r1`:\n\n```\nconfigure terminal" in _text(g1.get_questions_ordered()[1].description, 'en')
+        assert "`o1_r1`:\n\n```\nconfigure terminal" in _text(g1.get_questions_ordered()[1].description, 'de')
 
     def test_english_identifiers(self, lab, data):
         """Machines, networks, states, data fields, grade elements, part keys and form fields are English."""

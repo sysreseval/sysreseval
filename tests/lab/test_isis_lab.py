@@ -826,11 +826,12 @@ class TestTexts:
                          'domain', 'f12', 'f23', 'f34', 'transit']
 
     def test_translations(self, lab, data, tmp_pub_dir):
-        """Every tr() text has its English in _TRANSLATIONS['en'] (the markup is checked for every lab of
-        the directory by test_draft_misc_translations.py); the values built in code (table of the sites,
-        dropdown of the causes, vtysh sessions of the solutions) have their English version."""
+        """Every tr() text has its English in _TRANSLATIONS['en'] and its German in _TRANSLATIONS['de'] (the
+        markup is checked for every lab of the directory by test_draft_misc_translations.py); the values built
+        in code (table of the sites, dropdown of the causes, vtysh sessions of the solutions) have their English
+        and German versions."""
         import check_sre_translations as cst
-        assert set(lab._TRANSLATIONS) == {'en'} and lab.default_language == 'fr'
+        assert set(lab._TRANSLATIONS) == {'en', 'de'} and lab.default_language == 'fr'
         english = lab._TRANSLATIONS['en']
         assert set(english) == cst.get_tr_strings(ast.parse(_LAB_PATH.read_text())) and all(english.values())
         literals = _instructor_literals()
@@ -838,6 +839,8 @@ class TestTexts:
         assert all(english[t].lstrip().startswith(('**Solution.**', '**For the instructor.**')) for t in literals)
         assert lab.title.resolve('en') == "IS-IS: dynamic routing"
         assert lab.NetScheme.solve_fix._sre_state_description.resolve('en') == "Part 5: solution (troubleshooting)"
+        assert lab.title.resolve('de') == "IS-IS: dynamisches Routing"
+        assert lab.NetScheme.solve_fix._sre_state_description.resolve('de') == "Teil 5: Lösung (Fehlersuche)"
         g1, _ = _simulate(lab, data, tmp_pub_dir, instructor_mode=True)
         questions = g1.get_questions_ordered()
         for q in questions:
@@ -847,11 +850,22 @@ class TestTexts:
         organisation = _text(questions[0].description, 'en')
         assert "| 1 — first domain | `bas_*` |" in organisation and "premier domaine" not in organisation
         assert "| 1 — premier domaine | `bas_*` |" in _text(questions[0].description, 'fr')
+        organisation_de = _text(questions[0].description, 'de')
+        assert "| 1 — erste Domäne | `bas_*` |" in organisation_de and "premier domaine" not in organisation_de
         basics = {lang: _text(questions[1].description, lang) for lang in ('fr', 'en')}
         assert "`bas_r3` :\n\n```\nconfigure terminal" in basics['fr']
         assert "`bas_r3`:\n\n```\nconfigure terminal" in basics['en']
         causes = _text(questions[-2].description, 'en')
         assert "different areas>>>area|" in causes and "aires différentes" not in causes
+        basics_de = _text(questions[1].description, 'de')
+        assert "`bas_r3`:\n\n```\nconfigure terminal" in basics_de
+        causes_de = _text(questions[-2].description, 'de')
+        assert "verschiedene Areas>>>area|" in causes_de and "aires différentes" not in causes_de
+        for q in questions:
+            de = _text(q.description, 'de')
+            assert has_instructor(de) and de != _text(q.description, 'en'), _text(q.title)
+            assert form_spec.form_fields(de) == form_spec.form_fields(_text(q.description, 'fr')), _text(q.title)
+            assert " :\n" not in de and "Évaluation" not in de, _text(q.title)
 
     def test_strip_instructor(self, lab, data, tmp_pub_dir, tmp_path):
         from strip_instructor import strip_source

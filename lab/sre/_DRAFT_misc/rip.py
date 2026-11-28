@@ -12,7 +12,7 @@ the RIP updates of every site network (lib/rip_probe.py, lib/rip.py), which lets
 check what each router really announces; ``intruder`` is the rogue speaker of lan3.  The ``final``
 state applies the reference solution.
 
-Texts are French (``tr()``) with their English in ``_TRANSLATIONS``, identifiers English.
+Texts are French (``tr()``) with their English and German in ``_TRANSLATIONS``, identifiers English.
 """
 import random
 from dataclasses import dataclass
@@ -40,7 +40,7 @@ from tcp import netem_cmd
 default_language = 'fr'
 tr = make_tr(default_language)
 
-title = tr("RIP : routage dynamique", en="RIP: dynamic routing")
+title = tr("RIP : routage dynamique", en="RIP: dynamic routing", de="RIP: dynamisches Routing")
 shared_path = True
 allow_self_grade = True
 no_mark_on_self_grade = True
@@ -3442,4 +3442,1698 @@ not connected to it), `ripng_pings` (2: `pc1` ↔ `hv` and `pc2` ↔ `hv` in IPv
 """,
     "chaque routeur apprend les LAN distants par RIPng": "each router learns the remote LANs through RIPng",
     "pc1 et pc2 joignent hv en IPv6": "pc1 and pc2 reach hv in IPv6",
+}, 'de': {
+    "RIP : routage dynamique": "RIP: dynamisches Routing",
+    """
+**Sommaire**
+""": """
+**Inhalt**
+""",
+    "Le routage à vecteur de distance": "Distanzvektor-Routing",
+    """
+**RIP** (*Routing Information Protocol* ; RFC 1058 pour la version 1, RFC 2453 pour la version 2)
+est le plus ancien des protocoles de routage **dynamique** encore en usage. C'est un protocole
+**intérieur** (IGP), fait pour un petit domaine administré par une seule équipe, et un protocole à
+**vecteur de distance** :
+
+- un routeur ne connaît pas la carte du réseau : il sait seulement, pour chaque destination, **à
+  quelle distance** elle se trouve et **par quel voisin** l'atteindre ;
+- périodiquement, chaque routeur envoie à ses voisins directs la liste de ses destinations avec
+  leur distance : son *vecteur de distances* ;
+- à la réception, le routeur **ajoute 1** à chaque distance annoncée (le saut pour atteindre le
+  voisin) et garde, pour chaque destination, l'annonce la plus courte ; le voisin qui l'a faite
+  devient le **prochain saut** ;
+- de proche en proche, tous les routeurs apprennent toutes les destinations : c'est l'algorithme
+  de **Bellman-Ford** réparti.
+
+Un protocole à **état de liens** comme OSPF procède autrement : chaque routeur reçoit la
+description de tous les liens et calcule lui-même les plus courts chemins. RIP est plus simple
+(presque rien à configurer, peu de calcul) mais il converge lentement et ne passe pas à l'échelle.
+
+### @@sec:metric@@ La métrique : le nombre de sauts
+
+La distance de RIP est un **nombre de sauts** (*hop count*) : un réseau directement connecté est
+annoncé avec la métrique **1**, et chaque routeur traversé ajoute 1. La métrique ne tient compte
+ni du débit ni du délai des liens : un chemin de deux sauts par un lien lent est préféré à un
+chemin de trois sauts par des liens rapides.
+
+La valeur **16** signifie « **infini** » : la destination est inaccessible. Un chemin compte donc
+au plus 15 sauts, ce qui limite la taille d'un domaine RIP. Cette limite, très basse, est voulue :
+elle borne la durée des boucles (section @@ref:loops@@).
+
+Entre deux routes de même métrique vers une destination, RIP garde la première apprise ; il peut
+aussi les installer toutes les deux (section @@ref:tuning@@).
+""": """
+**RIP** (*Routing Information Protocol*; RFC 1058 für Version 1, RFC 2453 für Version 2)
+ist das älteste noch eingesetzte Protokoll für **dynamisches** Routing. Es ist ein
+**internes** Protokoll (IGP), gedacht für eine kleine Domäne, die von einem einzigen Team verwaltet wird, und ein
+**Distanzvektorprotokoll**:
+
+- ein Router kennt die Karte des Netzes nicht: Er weiß für jedes Ziel nur, **wie weit**
+  es entfernt ist und **über welchen Nachbarn** es zu erreichen ist;
+- periodisch sendet jeder Router seinen direkten Nachbarn die Liste seiner Ziele mit
+  ihrer Distanz: seinen *Distanzvektor*;
+- beim Empfang **addiert** der Router **1** zu jeder angekündigten Distanz (der Hop zum
+  Nachbarn) und behält für jedes Ziel die kürzeste Ankündigung; der Nachbar, der sie gesendet hat,
+  wird zum **Next Hop**;
+- Schritt für Schritt lernen alle Router alle Ziele: Das ist der verteilte
+  **Bellman-Ford**-Algorithmus.
+
+Ein **Link-State**-Protokoll wie OSPF geht anders vor: Jeder Router erhält die
+Beschreibung aller Links und berechnet die kürzesten Pfade selbst. RIP ist einfacher
+(fast nichts zu konfigurieren, wenig Rechenaufwand), konvergiert aber langsam und skaliert nicht.
+
+### @@sec:metric@@ Die Metrik: die Hop-Anzahl
+
+Die Distanz von RIP ist eine **Hop-Anzahl** (*hop count*): Ein direkt angeschlossenes Netz wird
+mit der Metrik **1** angekündigt, und jeder durchlaufene Router addiert 1. Die Metrik berücksichtigt
+weder die Bandbreite noch die Verzögerung der Links: Ein Pfad mit zwei Hops über einen langsamen Link wird
+einem Pfad mit drei Hops über schnelle Links vorgezogen.
+
+Der Wert **16** bedeutet „**unendlich**“: Das Ziel ist unerreichbar. Ein Pfad hat also
+höchstens 15 Hops, was die Größe einer RIP-Domäne begrenzt. Diese sehr niedrige Grenze ist gewollt:
+Sie begrenzt die Dauer von Schleifen (Abschnitt @@ref:loops@@).
+
+Von zwei Routen mit gleicher Metrik zu einem Ziel behält RIP die zuerst gelernte; es kann
+auch beide installieren (Abschnitt @@ref:tuning@@).
+""",
+    "Les messages RIP": "Die RIP-Nachrichten",
+    """
+RIP est transporté par **UDP**, port **520** (source et destination). Il n'a que deux messages :
+
+- la **requête** (*request*, commande 1) : « envoie-moi ta table » ; un routeur en émet une au
+  démarrage de RIP sur une interface, pour ne pas attendre la prochaine annonce de ses voisins ;
+- la **réponse** (*response*, commande 2) : une liste de routes. C'est la réponse à une requête,
+  mais aussi l'**annonce périodique** que chaque routeur envoie spontanément, et la **mise à jour
+  déclenchée** (*triggered update*) envoyée dès qu'une route change, sans attendre la période
+  (elle ne contient alors que les routes modifiées).
+
+Un message contient au plus 25 routes ; une table plus longue est envoyée en plusieurs messages.
+Chaque route occupe 20 octets :
+
+| champ | taille | rôle |
+|-------|--------|------|
+| famille d'adresses | 2 octets | 2 pour IPv4 |
+| étiquette (route tag) | 2 octets | marque libre, RIPv2 seulement |
+| adresse | 4 octets | le réseau annoncé |
+| masque | 4 octets | RIPv2 seulement |
+| prochain saut | 4 octets | RIPv2 seulement ; 0.0.0.0 : l'émetteur lui-même |
+| métrique | 4 octets | 1 à 16 |
+
+### @@sec:versions@@ RIPv1 et RIPv2
+
+| | RIPv1 | RIPv2 |
+|---|-------|-------|
+| destination des annonces | diffusion (255.255.255.255) | multidiffusion 224.0.0.9 |
+| masque dans les annonces | non : routage par classes A, B, C | oui : sous-réseaux de taille quelconque |
+| authentification | non | oui (mot de passe en clair ou MD5) |
+
+RIPv1 ne transporte pas de masque : il ne sait pas annoncer `10.1.2.0/24` et `10.1.12.0/30` dans
+le même domaine. On utilise donc toujours **RIPv2** ; ses annonces, envoyées à l'adresse de
+groupe **224.0.0.9** avec un TTL de 1, ne dérangent que les routeurs RIP du lien et ne sont jamais
+routées.
+
+Pour observer les messages : `tcpdump -ni eth1 -v udp port 520`. Avec `-v`, `tcpdump` affiche le
+type du message et, pour chaque route, le préfixe, la métrique et le prochain saut.
+""": """
+RIP wird über **UDP** transportiert, Port **520** (Quelle und Ziel). Es kennt nur zwei Nachrichten:
+
+- die **Anfrage** (*request*, Befehl 1): „schick mir deine Tabelle“; ein Router sendet eine beim
+  Start von RIP auf einem Interface, um nicht auf die nächste Ankündigung seiner Nachbarn zu warten;
+- die **Antwort** (*response*, Befehl 2): eine Liste von Routen. Sie ist die Antwort auf eine Anfrage,
+  aber auch die **periodische Ankündigung**, die jeder Router von sich aus sendet, und das **ausgelöste
+  Update** (*triggered update*), das gesendet wird, sobald sich eine Route ändert, ohne das Intervall abzuwarten
+  (es enthält dann nur die geänderten Routen).
+
+Eine Nachricht enthält höchstens 25 Routen; eine längere Tabelle wird in mehreren Nachrichten gesendet.
+Jede Route belegt 20 Bytes:
+
+| Feld | Größe | Aufgabe |
+|-------|--------|------|
+| Adressfamilie | 2 Bytes | 2 für IPv4 |
+| Markierung (route tag) | 2 Bytes | frei verwendbare Kennzeichnung, nur RIPv2 |
+| Adresse | 4 Bytes | das angekündigte Netz |
+| Maske | 4 Bytes | nur RIPv2 |
+| Next Hop | 4 Bytes | nur RIPv2; 0.0.0.0: der Absender selbst |
+| Metrik | 4 Bytes | 1 bis 16 |
+
+### @@sec:versions@@ RIPv1 und RIPv2
+
+| | RIPv1 | RIPv2 |
+|---|-------|-------|
+| Ziel der Ankündigungen | Broadcast (255.255.255.255) | Multicast 224.0.0.9 |
+| Maske in den Ankündigungen | nein: klassenbasiertes Routing (Klassen A, B, C) | ja: Subnetze beliebiger Größe |
+| Authentifizierung | nein | ja (Klartextpasswort oder MD5) |
+
+RIPv1 überträgt keine Maske: Es kann `10.1.2.0/24` und `10.1.12.0/30` nicht in
+derselben Domäne ankündigen. Man verwendet daher immer **RIPv2**; seine Ankündigungen, die an die
+Gruppenadresse **224.0.0.9** mit einer TTL von 1 gesendet werden, stören nur die RIP-Router des Links und werden nie
+geroutet.
+
+Um die Nachrichten zu beobachten: `tcpdump -ni eth1 -v udp port 520`. Mit `-v` zeigt `tcpdump` den
+Typ der Nachricht und für jede Route das Präfix, die Metrik und den Next Hop an.
+""",
+    "Les temporisateurs": "Die Timer",
+    """
+Trois durées règlent la vie d'une route apprise par RIP :
+
+| temporisateur | valeur par défaut | rôle |
+|---------------|-------------------|------|
+| update | 30 s | période des annonces ; chaque routeur la fait varier un peu pour que les routeurs ne se synchronisent pas |
+| timeout | 180 s | durée de validité d'une route : il est réarmé à chaque annonce qui la confirme |
+| garbage | 120 s | durée pendant laquelle une route devenue invalide est encore annoncée, avec la métrique 16, avant d'être oubliée |
+
+Une route qui n'est plus confirmée pendant le *timeout* (six annonces manquées) devient
+**invalide** : elle quitte la table de routage et sa métrique passe à 16. Le routeur continue à
+l'annoncer ainsi pendant le *garbage*, pour que ses voisins apprennent sa disparition, puis il
+l'efface.
+
+Deux pannes se comportent donc très différemment :
+
+- une interface qui **tombe** sur le routeur lui-même (câble débranché, `ip link set … down`) est
+  vue tout de suite : ses routes sont invalidées et une mise à jour déclenchée part aussitôt ;
+- une panne **silencieuse** — le voisin s'arrête, ou le lien est coupé plus loin alors que
+  l'interface reste active — n'est détectée que par l'absence d'annonces, au bout du *timeout* :
+  trois minutes avec les valeurs par défaut.
+
+Des temporisateurs plus courts accélèrent la détection au prix d'annonces plus fréquentes. Ils
+doivent être **identiques sur tous les routeurs** du domaine : un routeur dont le *timeout* est
+plus court que la période de ses voisins perd ses routes entre deux annonces.
+""": """
+Drei Zeitspannen bestimmen das Leben einer über RIP gelernten Route:
+
+| Timer | Standardwert | Aufgabe |
+|---------------|-------------------|------|
+| update | 30 s | Intervall der Ankündigungen; jeder Router variiert es ein wenig, damit sich die Router nicht synchronisieren |
+| timeout | 180 s | Gültigkeitsdauer einer Route: Er wird bei jeder Ankündigung, die sie bestätigt, neu gestartet |
+| garbage | 120 s | Zeitspanne, während der eine ungültig gewordene Route noch mit der Metrik 16 angekündigt wird, bevor sie vergessen wird |
+
+Eine Route, die während des *timeout* nicht mehr bestätigt wird (sechs verpasste Ankündigungen), wird
+**ungültig**: Sie verlässt die Routingtabelle, und ihre Metrik geht auf 16. Der Router kündigt sie
+während der *garbage*-Zeit weiter so an, damit seine Nachbarn von ihrem Verschwinden erfahren, und
+löscht sie dann.
+
+Zwei Fehler verhalten sich daher sehr unterschiedlich:
+
+- ein Interface, das auf dem Router selbst **ausfällt** (Kabel gezogen, `ip link set … down`), wird
+  sofort bemerkt: Seine Routen werden für ungültig erklärt, und ein ausgelöstes Update geht sofort hinaus;
+- ein **stiller** Fehler — der Nachbar stoppt, oder der Link ist weiter entfernt unterbrochen, während
+  das Interface aktiv bleibt — wird nur am Ausbleiben der Ankündigungen erkannt, nach Ablauf des *timeout*:
+  drei Minuten mit den Standardwerten.
+
+Kürzere Timer beschleunigen die Erkennung auf Kosten häufigerer Ankündigungen. Sie
+müssen **auf allen Routern** der Domäne **identisch** sein: Ein Router, dessen *timeout*
+kürzer ist als das Intervall seiner Nachbarn, verliert seine Routen zwischen zwei Ankündigungen.
+""",
+    "Boucles et comptage à l'infini": "Schleifen und Zählen bis unendlich",
+    """
+Un routeur à vecteur de distance croit ce que ses voisins lui disent, sans savoir par où passent
+leurs routes. Après une panne, cela peut créer une **boucle**. Soit trois routeurs en ligne,
+A — B — C, et un réseau N derrière C : C annonce N avec la métrique 1, B l'apprend avec 2, A avec 3.
+
+1. Le lien B — C tombe : B invalide sa route vers N.
+2. Mais A annonce toujours « N, métrique 3 » — une route qui passait par B. Si cette annonce
+   arrive à B avant que B ait prévenu A, B croit avoir trouvé un autre chemin : il installe « N
+   par A, métrique 4 ».
+3. B annonce N avec 4 : A, dont le prochain saut est B, passe à 5 ; puis B passe à 6, etc.
+
+Pendant ce temps, les paquets destinés à N rebondissent entre A et B jusqu'à l'expiration de leur
+TTL. Les métriques montent d'une unité par échange : c'est le **comptage à l'infini**, qui ne
+s'arrête que lorsque la métrique atteint 16. D'où l'intérêt d'un « infini » aussi petit.
+
+RIP combine plusieurs remèdes :
+
+- l'**horizon partagé** (*split horizon*) : un routeur n'annonce jamais une route sur l'interface
+  par laquelle il l'a apprise. A n'annonce pas N à B : la boucle à deux routeurs ne peut pas se
+  former. C'est le comportement par défaut ;
+- l'**empoisonnement inverse** (*poisoned reverse*) : au lieu de se taire, le routeur annonce ces
+  routes sur l'interface d'où elles viennent avec la métrique **16**. Le voisin est sûr de ne pas
+  les utiliser, sans attendre un *timeout* ; les annonces sont plus longues ;
+- l'**empoisonnement de route** (*route poisoning*) : une route perdue est annoncée avec la
+  métrique 16 au lieu de simplement disparaître des annonces ;
+- les **mises à jour déclenchées**, qui propagent une mauvaise nouvelle sans attendre la période.
+
+Aucun de ces mécanismes n'empêche une boucle entre **trois routeurs ou plus** (A apprend la route
+de B, qui la tient de C, qui la tient de A) : le comptage à l'infini y reste possible, et c'est
+la limite à 16 qui y met fin.
+""": """
+Ein Distanzvektor-Router glaubt, was ihm seine Nachbarn sagen, ohne zu wissen, wo
+ihre Routen entlangführen. Nach einem Ausfall kann das eine **Schleife** erzeugen. Nehmen wir drei Router in einer Reihe,
+A — B — C, und ein Netz N hinter C: C kündigt N mit der Metrik 1 an, B lernt es mit 2, A mit 3.
+
+1. Der Link B — C fällt aus: B erklärt seine Route zu N für ungültig.
+2. Aber A kündigt immer noch „N, Metrik 3“ an — eine Route, die über B führte. Kommt diese Ankündigung
+   bei B an, bevor B A benachrichtigt hat, glaubt B, einen anderen Pfad gefunden zu haben: Er installiert „N
+   über A, Metrik 4“.
+3. B kündigt N mit 4 an: A, dessen Next Hop B ist, geht auf 5; dann geht B auf 6 usw.
+
+Währenddessen pendeln die Pakete für N zwischen A und B hin und her, bis ihre
+TTL abläuft. Die Metriken steigen bei jedem Austausch um eins: Das ist das **Zählen bis unendlich** (*counting to infinity*), das
+erst endet, wenn die Metrik 16 erreicht. Daher der Nutzen eines so kleinen „Unendlich“.
+
+RIP kombiniert mehrere Abhilfen:
+
+- **Split Horizon** (*geteilter Horizont*): Ein Router kündigt eine Route nie auf dem Interface an,
+  über das er sie gelernt hat. A kündigt N nicht an B an: Die Schleife aus zwei Routern kann sich nicht
+  bilden. Das ist das Standardverhalten;
+- **Poisoned Reverse** (*vergifteter Rückweg*): Statt zu schweigen, kündigt der Router diese
+  Routen auf dem Interface, von dem sie kommen, mit der Metrik **16** an. Der Nachbar verwendet sie mit Sicherheit
+  nicht, ohne einen *timeout* abzuwarten; die Ankündigungen werden länger;
+- **Route Poisoning** (*Routenvergiftung*): Eine verlorene Route wird mit der
+  Metrik 16 angekündigt, statt einfach aus den Ankündigungen zu verschwinden;
+- die **ausgelösten Updates**, die eine schlechte Nachricht verbreiten, ohne das Intervall abzuwarten.
+
+Keiner dieser Mechanismen verhindert eine Schleife zwischen **drei oder mehr Routern** (A lernt die Route
+von B, der sie von C hat, der sie von A hat): Dort bleibt das Zählen bis unendlich möglich, und es ist
+die Grenze von 16, die es beendet.
+""",
+    "RIP avec FRR": "RIP mit FRR",
+    """
+**FRRouting** (FRR) est une suite de démons de routage pour Linux : `zebra` (l'interface avec le
+noyau : il y installe les routes choisies), `staticd` (les routes statiques) et un démon par
+protocole, ici `ripd` (RIP) et `ripngd` (RIPng). Les démons lancés sont choisis dans
+`/etc/frr/daemons` (`systemctl status frr`). On les configure avec le shell **`vtysh`**, dont la
+syntaxe est proche de celle des équipements Cisco :
+
+```
+vtysh                              # ouvre le shell (prompt : routeur#)
+show running-config                # configuration courante
+configure terminal                 # passe en mode configuration (prompt : routeur(config)#)
+ router rip                        #   processus RIP (prompt : routeur(config-router)#)
+  version 2                        #   n'émet et n'accepte que RIPv2
+  network 192.0.2.0/24             #   active RIP sur les interfaces dont l'adresse est dans ce préfixe
+  network eth1                     #   ... ou sur une interface désignée par son nom
+  exit
+ interface eth1                    #   réglages RIP d'une interface (prompt : routeur(config-if)#)
+  ip rip split-horizon poisoned-reverse
+  exit
+ end                               # retour au mode privilégié
+write                              # sauvegarde dans /etc/frr/frr.conf
+```
+
+La commande **`network`** fait deux choses à la fois : RIP **parle** sur les interfaces
+concernées (il y envoie ses annonces et y écoute celles des voisins) et il **annonce le réseau**
+de ces interfaces. On supprime une ligne de configuration en la préfixant par `no`
+(`no network eth1`). Une commande peut aussi être passée depuis le shell Linux :
+`vtysh -c "show ip rip"`.
+
+Commandes d'observation :
+
+```
+show ip rip                        # la table de RIP : routes, prochain saut, métrique, source, durée restante
+show ip rip status                 # temporisateurs, interfaces, réseaux, voisins entendus
+show ip route                      # table de routage complète (vue de zebra)
+show ip route rip                  # ... limitée aux routes RIP
+clear ip rip                       # oublie les routes apprises (mode privilégié)
+```
+
+Dans `show ip rip`, chaque ligne commence par un code : `R(n)` une route apprise d'un voisin
+(colonne *From* ; la colonne *Time* décompte le *timeout*), `C(i)` le réseau d'une interface où
+RIP est activé, `C(r)`, `S(r)` ou `K(r)` une route **redistribuée** (connectée, statique, du
+noyau), `R(d)` la route par défaut que le routeur engendre lui-même.
+
+Dans `show ip route`, une route RIP s'écrit `R>* 10.1.2.0/24 [120/2] via …` : **120** est la
+**distance administrative** de RIP (la confiance accordée au protocole : 0 pour un réseau
+connecté, 1 pour une route statique, 110 pour OSPF ; à destination égale, la plus petite gagne)
+et **2** la métrique. Dans la table du noyau (`ip route`), ces routes portent `proto rip` ; la
+valeur `metric 20` qu'on y lit est une priorité fixée par FRR, **pas** le nombre de sauts.
+
+### @@sec:passive@@ Interfaces passives
+
+Sur un réseau où il n'y a que des hôtes, les annonces RIP sont inutiles : personne ne les lit,
+et elles renseignent quiconque écoute sur la topologie du site. Une interface **passive**
+n'émet plus aucune annonce, mais son réseau reste annoncé sur les autres interfaces :
+
+```
+router rip
+ passive-interface eth0
+```
+
+Attention : une interface passive **écoute encore** (section @@ref:security@@).
+
+### @@sec:redistribution@@ Route par défaut et redistribution
+
+RIP n'annonce spontanément que les réseaux des interfaces désignées par `network`. Pour le reste :
+
+```
+router rip
+ default-information originate     # annonce la route par défaut 0.0.0.0/0 (routeur de sortie)
+ redistribute static metric 3      # annonce les routes statiques de FRR, avec la métrique 3
+ redistribute connected            # annonce tous les réseaux connectés, même sans `network`
+```
+
+**Redistribuer**, c'est injecter dans RIP des routes venues d'une autre source : routes statiques
+(`ip route 198.51.100.0/24 192.0.2.7` en mode configuration : c'est une route de FRR, différente
+d'une route ajoutée avec la commande Linux `ip route add`), réseaux connectés, autre protocole.
+La métrique d'origine n'ayant pas de sens pour RIP, on la fixe avec `metric` ; à défaut, c'est 1.
+
+### @@sec:tuning@@ Agir sur les métriques
+
+Le nombre de sauts ignore la qualité des liens. Pour écarter un lien lent sans le retirer de RIP
+— il doit rester un chemin de **secours** —, on alourdit ce qui y est annoncé avec une
+**`offset-list`** :
+
+```
+access-list SLOW permit any        # les routes concernées : toutes
+router rip
+ offset-list SLOW out 4 eth2       # ajoute 4 à la métrique des routes annoncées par eth2
+```
+
+Avec `in`, le décalage s'applique aux routes reçues par l'interface. Le lien n'est plus choisi
+que si les autres chemins disparaissent.
+
+Quand deux chemins ont la **même métrique**, `allow-ecmp` (sous `router rip`) les installe tous
+les deux : le trafic est réparti entre les prochains sauts (*Equal Cost Multi-Path*).
+""": """
+**FRRouting** (FRR) ist eine Sammlung von Routing-Daemons für Linux: `zebra` (die Schnittstelle zum
+Kernel: Er installiert dort die gewählten Routen), `staticd` (die statischen Routen) und ein Daemon pro
+Protokoll, hier `ripd` (RIP) und `ripngd` (RIPng). Die gestarteten Daemons werden in
+`/etc/frr/daemons` ausgewählt (`systemctl status frr`). Man konfiguriert sie mit der Shell **`vtysh`**, deren
+Syntax der von Cisco-Geräten ähnelt:
+
+```
+vtysh                              # öffnet die Shell (Prompt: router#)
+show running-config                # aktuelle Konfiguration
+configure terminal                 # wechselt in den Konfigurationsmodus (Prompt: router(config)#)
+ router rip                        #   RIP-Prozess (Prompt: router(config-router)#)
+  version 2                        #   sendet und akzeptiert nur RIPv2
+  network 192.0.2.0/24             #   aktiviert RIP auf den Interfaces, deren Adresse in diesem Präfix liegt
+  network eth1                     #   ... oder auf einem namentlich angegebenen Interface
+  exit
+ interface eth1                    #   RIP-Einstellungen eines Interface (Prompt: router(config-if)#)
+  ip rip split-horizon poisoned-reverse
+  exit
+ end                               # zurück in den privilegierten Modus
+write                              # speichert in /etc/frr/frr.conf
+```
+
+Der Befehl **`network`** bewirkt zweierlei auf einmal: RIP **spricht** auf den betroffenen Interfaces
+(es sendet dort seine Ankündigungen und hört dort die der Nachbarn) und es **kündigt das Netz**
+dieser Interfaces **an**. Eine Konfigurationszeile entfernt man, indem man ihr `no` voranstellt
+(`no network eth1`). Ein Befehl kann auch aus der Linux-Shell abgesetzt werden:
+`vtysh -c "show ip rip"`.
+
+Befehle zur Beobachtung:
+
+```
+show ip rip                        # die RIP-Tabelle: Routen, Next Hop, Metrik, Quelle, Restzeit
+show ip rip status                 # Timer, Interfaces, Netze, gehörte Nachbarn
+show ip route                      # vollständige Routingtabelle (Sicht von zebra)
+show ip route rip                  # ... beschränkt auf die RIP-Routen
+clear ip rip                       # vergisst die gelernten Routen (privilegierter Modus)
+```
+
+In `show ip rip` beginnt jede Zeile mit einem Code: `R(n)` eine von einem Nachbarn gelernte Route
+(Spalte *From*; die Spalte *Time* zählt den *timeout* herunter), `C(i)` das Netz eines Interface, auf dem
+RIP aktiviert ist, `C(r)`, `S(r)` oder `K(r)` eine **redistribuierte** Route (angeschlossen, statisch, aus dem
+Kernel), `R(d)` die Default-Route, die der Router selbst erzeugt.
+
+In `show ip route` sieht eine RIP-Route so aus: `R>* 10.1.2.0/24 [120/2] via …`: **120** ist die
+**administrative Distanz** von RIP (das dem Protokoll entgegengebrachte Vertrauen: 0 für ein angeschlossenes
+Netz, 1 für eine statische Route, 110 für OSPF; bei gleichem Ziel gewinnt die kleinste)
+und **2** die Metrik. In der Tabelle des Kernels (`ip route`) tragen diese Routen `proto rip`; der
+dort angezeigte Wert `metric 20` ist eine von FRR festgelegte Priorität, **nicht** die Hop-Anzahl.
+
+### @@sec:passive@@ Passive Interfaces
+
+In einem Netz, in dem es nur Hosts gibt, sind RIP-Ankündigungen nutzlos: Niemand liest sie,
+und sie verraten jedem, der mithört, die Topologie des Standorts. Ein **passives** Interface
+sendet keine Ankündigung mehr, sein Netz wird aber weiterhin auf den anderen Interfaces angekündigt:
+
+```
+router rip
+ passive-interface eth0
+```
+
+Achtung: Ein passives Interface **hört weiterhin zu** (Abschnitt @@ref:security@@).
+
+### @@sec:redistribution@@ Default-Route und Redistribution
+
+RIP kündigt von sich aus nur die Netze der mit `network` ausgewählten Interfaces an. Für den Rest:
+
+```
+router rip
+ default-information originate     # kündigt die Default-Route 0.0.0.0/0 an (Ausgangsrouter)
+ redistribute static metric 3      # kündigt die statischen Routen von FRR mit der Metrik 3 an
+ redistribute connected            # kündigt alle angeschlossenen Netze an, auch ohne `network`
+```
+
+**Redistribuieren** heißt, Routen aus einer anderen Quelle in RIP einzuspeisen: statische Routen
+(`ip route 198.51.100.0/24 192.0.2.7` im Konfigurationsmodus: Das ist eine Route von FRR, nicht zu verwechseln mit
+einer Route, die mit dem Linux-Befehl `ip route add` hinzugefügt wurde), angeschlossene Netze, ein anderes Protokoll.
+Da die ursprüngliche Metrik für RIP keine Bedeutung hat, legt man sie mit `metric` fest; ohne Angabe ist sie 1.
+
+### @@sec:tuning@@ Die Metriken beeinflussen
+
+Die Hop-Anzahl ignoriert die Qualität der Links. Um einen langsamen Link zurückzustellen, ohne ihn aus RIP zu entfernen
+— er soll ein **Backup**-Pfad bleiben —, macht man das, was über ihn angekündigt wird, mit einer
+**`offset-list`** schwerer:
+
+```
+access-list SLOW permit any        # die betroffenen Routen: alle
+router rip
+ offset-list SLOW out 4 eth2       # addiert 4 zur Metrik der über eth2 angekündigten Routen
+```
+
+Mit `in` gilt der Aufschlag für die über das Interface empfangenen Routen. Der Link wird dann nur noch gewählt,
+wenn die anderen Pfade verschwinden.
+
+Wenn zwei Pfade die **gleiche Metrik** haben, installiert `allow-ecmp` (unter `router rip`) beide:
+Der Verkehr wird auf die Next Hops verteilt (*Equal Cost Multi-Path*).
+""",
+    "Sécurité": "Sicherheit",
+    """
+Par défaut, un routeur RIP **croit n'importe quelle annonce** venant d'une machine d'un réseau
+où RIP est activé : aucun voisin n'est déclaré, rien n'est vérifié. Un poste mal configuré — ou
+malveillant — qui émet des annonces RIP peut donc injecter des routes dans tout le domaine :
+détourner un préfixe vers lui, ou attirer tout le trafic sortant en annonçant une route par
+défaut.
+
+Une interface **passive ne protège pas** : elle n'émet plus, mais elle reçoit et accepte
+toujours. Sur un réseau d'hôtes, où aucun routeur n'est attendu, on choisit donc l'une de ces
+parades :
+
+- ne pas activer RIP sur l'interface (pas de `network` pour elle) et annoncer son réseau avec
+  `redistribute connected` ;
+- garder `network` mais refuser ce qui arrive : `ip rip receive version none` sous l'interface ;
+- filtrer les routes reçues : `distribute-list prefix NOM in eth0` sous `router rip`.
+
+Entre routeurs, où il faut bien s'écouter, on **authentifie** les annonces (RIPv2 seulement).
+Le mode `text` place un mot de passe en clair dans chaque message : il protège d'une erreur, pas
+d'un attaquant qui écoute le lien. Le mode **MD5** n'envoie pas le secret mais une empreinte du
+message calculée avec lui ; le message porte aussi le **numéro de la clé** utilisée, ce qui
+permet d'en changer sans coupure. Les clés sont rangées dans un **trousseau** (*key chain*) :
+
+```
+key chain SITE                     # mode configuration
+ key 5                             #   numéro de la clé : il doit être le même aux deux bouts
+  key-string monSecret
+  exit
+ exit
+interface eth1
+ ip rip authentication mode md5
+ ip rip authentication key-chain SITE
+```
+
+Les deux extrémités d'un lien doivent avoir le même mode, le même numéro de clé et le même
+secret ; sinon chacun rejette les annonces de l'autre, et les routes expirent au bout du
+*timeout*. `show ip rip status` compte les paquets refusés de chaque source (*BadPackets*).
+""": """
+Standardmäßig **glaubt** ein RIP-Router **jeder beliebigen Ankündigung**, die von einer Maschine eines Netzes kommt,
+in dem RIP aktiviert ist: Kein Nachbar wird deklariert, nichts wird geprüft. Ein falsch konfigurierter — oder
+böswilliger — Rechner, der RIP-Ankündigungen sendet, kann daher Routen in die ganze Domäne einspeisen:
+ein Präfix zu sich umleiten oder den gesamten ausgehenden Verkehr anziehen, indem er eine Default-Route
+ankündigt.
+
+Ein **passives** Interface **schützt nicht**: Es sendet nicht mehr, empfängt und akzeptiert aber
+weiterhin. In einem Netz von Hosts, in dem kein Router erwartet wird, wählt man daher eine dieser
+Gegenmaßnahmen:
+
+- RIP auf dem Interface nicht aktivieren (kein `network` dafür) und sein Netz mit
+  `redistribute connected` ankündigen;
+- `network` beibehalten, aber das Ankommende ablehnen: `ip rip receive version none` unter dem Interface;
+- die empfangenen Routen filtern: `distribute-list prefix NAME in eth0` unter `router rip`.
+
+Zwischen Routern, die einander ja zuhören müssen, **authentifiziert** man die Ankündigungen (nur RIPv2).
+Der Modus `text` setzt ein Klartextpasswort in jede Nachricht: Er schützt vor einem Versehen, nicht
+vor einem Angreifer, der den Link abhört. Der Modus **MD5** sendet nicht das Geheimnis, sondern einen mit ihm
+berechneten Hash der Nachricht; die Nachricht trägt außerdem die **Nummer des** verwendeten **Schlüssels**, was
+einen Schlüsselwechsel ohne Unterbrechung ermöglicht. Die Schlüssel liegen in einem **Schlüsselbund** (*key chain*):
+
+```
+key chain SITE                     # Konfigurationsmodus
+ key 5                             #   Nummer des Schlüssels: Sie muss an beiden Enden gleich sein
+  key-string meinGeheimnis
+  exit
+ exit
+interface eth1
+ ip rip authentication mode md5
+ ip rip authentication key-chain SITE
+```
+
+Die beiden Enden eines Links müssen denselben Modus, dieselbe Schlüsselnummer und dasselbe
+Geheimnis haben; sonst lehnt jedes die Ankündigungen des anderen ab, und die Routen laufen nach dem
+*timeout* ab. `show ip rip status` zählt die abgewiesenen Pakete jeder Quelle (*BadPackets*).
+""",
+    "RIPng : RIP pour IPv6": "RIPng: RIP für IPv6",
+    """
+**RIPng** (RFC 2080) est l'adaptation de RIP à IPv6. Le principe, la métrique, les
+temporisateurs et les remèdes aux boucles sont les mêmes ; ce qui change :
+
+| | RIPv2 | RIPng |
+|---|-------|-------|
+| transport | UDP 520 | UDP 521 |
+| destination des annonces | 224.0.0.9 | ff02::9 |
+| adresse source et prochain saut | adresse IPv4 de l'interface | adresse lien-local (fe80::…) |
+| authentification | dans le protocole | aucune : on s'en remet à IPsec |
+
+Les deux protocoles sont indépendants : un routeur à double pile fait tourner les deux, et les
+tables IPv4 et IPv6 se construisent séparément. Avec FRR (démon `ripngd`) :
+
+```
+router ripng
+ network eth1                      # active RIPng sur l'interface (ou : network 2001:db8:1::/64)
+```
+
+Observation : `show ipv6 ripng`, `show ipv6 ripng status`, `show ipv6 route`, et dans le noyau
+`ip -6 route` (`proto ripng`). Les prochains sauts sont des adresses lien-local, toujours
+accompagnées de l'interface de sortie.
+""": """
+**RIPng** (RFC 2080) ist die Anpassung von RIP an IPv6. Das Prinzip, die Metrik, die
+Timer und die Abhilfen gegen Schleifen sind dieselben; was sich ändert:
+
+| | RIPv2 | RIPng |
+|---|-------|-------|
+| Transport | UDP 520 | UDP 521 |
+| Ziel der Ankündigungen | 224.0.0.9 | ff02::9 |
+| Quelladresse und Next Hop | IPv4-Adresse des Interface | Link-Local-Adresse (fe80::…) |
+| Authentifizierung | im Protokoll | keine: Man verlässt sich auf IPsec |
+
+Die beiden Protokolle sind unabhängig: Ein Dual-Stack-Router betreibt beide, und die
+IPv4- und IPv6-Tabellen werden getrennt aufgebaut. Mit FRR (Daemon `ripngd`):
+
+```
+router ripng
+ network eth1                      # aktiviert RIPng auf dem Interface (oder: network 2001:db8:1::/64)
+```
+
+Beobachtung: `show ipv6 ripng`, `show ipv6 ripng status`, `show ipv6 route` und im Kernel
+`ip -6 route` (`proto ripng`). Die Next Hops sind Link-Local-Adressen, immer
+zusammen mit dem ausgehenden Interface angegeben.
+""",
+    "Diagnostic": "Diagnose",
+    """
+- `ip route` sur un routeur ou un hôte : les routes apprises par RIP portent `proto rip` ;
+- `traceroute -n IP` depuis un hôte : chemin réellement suivi ;
+- `tcpdump -ni ethX -v udp port 520` : les annonces émises et reçues sur une interface ;
+- `show ip rip status` : la liste *Routing Information Sources* donne les voisins entendus et
+  l'ancienneté de leur dernière annonce ;
+- `/var/log/frr/frr.log` : journal des démons FRR.
+
+| symptôme | causes à vérifier |
+|----------|-------------------|
+| aucune route RIP | ripd non démarré, pas de router rip, aucune commande network |
+| un voisin n'apparaît pas dans les sources | RIP non activé sur l'interface d'un des deux côtés, interface passive chez le voisin, versions différentes, authentification différente |
+| le réseau d'une interface n'est pas annoncé | commande network manquante pour ce réseau (ou pas de redistribute connected) |
+| une route disparaît puis revient | temporisateurs différents entre voisins, authentification d'un seul côté |
+| une route inconnue dans les tables | une machine qui n'est pas un routeur du site émet des annonces : regarder la colonne From |
+| la route ne passe pas par le chemin attendu | métriques (offset-list), route apprise en premier à métrique égale |
+| une modification tarde à se voir chez les voisins | elle n'est transmise qu'à l'annonce suivante : une période, ou clear ip rip |
+""": """
+- `ip route` auf einem Router oder einem Host: Die über RIP gelernten Routen tragen `proto rip`;
+- `traceroute -n IP` von einem Host aus: der tatsächlich genommene Pfad;
+- `tcpdump -ni ethX -v udp port 520`: die auf einem Interface gesendeten und empfangenen Ankündigungen;
+- `show ip rip status`: Die Liste *Routing Information Sources* nennt die gehörten Nachbarn und
+  das Alter ihrer letzten Ankündigung;
+- `/var/log/frr/frr.log`: Protokoll der FRR-Daemons.
+
+| Symptom | zu prüfende Ursachen |
+|----------|-------------------|
+| keine RIP-Route | ripd nicht gestartet, kein router rip, kein network-Befehl |
+| ein Nachbar erscheint nicht unter den Quellen | RIP auf dem Interface einer der beiden Seiten nicht aktiviert, passives Interface beim Nachbarn, unterschiedliche Versionen, unterschiedliche Authentifizierung |
+| das Netz eines Interface wird nicht angekündigt | network-Befehl für dieses Netz fehlt (oder kein redistribute connected) |
+| eine Route verschwindet und kommt wieder | unterschiedliche Timer zwischen Nachbarn, Authentifizierung nur auf einer Seite |
+| eine unbekannte Route in den Tabellen | eine Maschine, die kein Router des Standorts ist, sendet Ankündigungen: die Spalte From ansehen |
+| die Route nimmt nicht den erwarteten Pfad | Metriken (offset-list), bei gleicher Metrik die zuerst gelernte Route |
+| eine Änderung ist bei den Nachbarn erst spät zu sehen | sie wird erst mit der nächsten Ankündigung übertragen: ein Intervall, oder clear ip rip |
+""",
+    "Organisation du TP": "Aufbau des Labors",
+    """
+Lisez l'onglet **Informations** : il présente RIP (vecteur de distance, messages, temporisateurs,
+boucles), sa configuration avec FRR et `vtysh`, la sécurité, RIPng et les commandes de diagnostic.
+
+**Le réseau.** Le site est desservi par quatre routeurs, `r1` à `r4`, sur lesquels la suite
+**FRRouting** (FRR) est installée et démarrée, démons `ripd` et `ripngd` compris. Ils forment un
+anneau `r1` – `r2` – `r3` – `r4`. Le lien `l13` (en orange sur le schéma) relie directement `r1`
+et `r3`, mais c'est un lien **lent**, prévu comme secours.
+
+- `pc1` et `pc2` sont des postes. `hv` est un serveur de virtualisation : ses machines virtuelles
+  sont dans un réseau interne, `vmnet` (`{vmnet}`), que seul `hv` sait joindre ; la machine
+  virtuelle `vm` a l'adresse `{vm}`.
+- `r4` est le routeur de sortie du site. `isp` est le routeur du fournisseur d'accès : vous ne
+  l'administrez pas, et il connaît déjà la route de retour vers tout le site (`{site}`).
+  L'adresse `{internet}` (nom `internet`) est située « sur Internet », derrière lui.
+- Toutes les adresses IPv4 et IPv6 sont déjà configurées, de même que la route par défaut des
+  hôtes vers leur routeur. Les fichiers `/etc/hosts` contiennent les noms des interfaces :
+  `r3-eth2` désigne l'adresse de l'interface `eth2` de `r3`, `r3` (tout court) celle de `eth0`.
+- **Au départ**, `r1` et `r2` échangent déjà des routes RIP sur leur lien `l12`. `r3` et `r4`
+  n'ont aucune configuration RIP ; `r4` a seulement une route par défaut statique vers `isp`.
+
+**Plan d'adressage.** Le troisième octet d'un préfixe IPv4 (et le quatrième groupe d'un préfixe
+IPv6) rappelle le nom du réseau. En IPv6, `rN` porte l'identifiant `::N` sur chacun de ses liens
+et les hôtes `::100` ; le lien `wan` n'a pas d'IPv6.
+
+| réseau | IPv4 | IPv6 | interfaces |
+|--------|------|------|------------|
+{addressing}
+
+**Valeurs propres à votre instance.**
+
+- temporisateurs (partie 3) : *update* **{update} s**, *timeout* **{timeout} s**, *garbage*
+  **{garbage} s** ;
+- métrique de la route statique redistribuée (partie 6) : **{static_metric}** ;
+- pénalité du lien de secours (partie 7) : **{offset}** ;
+- authentification (partie 8) : clé numéro **{key_id}**, secret `{secret}`.
+
+**Consignes.**
+
+- Les parties sont à faire **dans l'ordre** : chaque partie s'appuie sur la configuration
+  réalisée dans les précédentes, qui reste en place.
+- Sauvegardez régulièrement la configuration des routeurs (`write` dans vtysh) : elle est
+  conservée dans `/etc/frr/frr.conf`.
+- Votre réseau n'est pas un laboratoire stérile. Si un réseau qui ne figure pas dans le plan
+  d'adressage apparaît dans vos tables, notez-le et continuez : la partie 8 y revient.
+
+**Évaluation.** Chaque évaluation lit vos réponses et les tables des routeurs, lance des `ping`
+entre les hôtes et **écoute les annonces RIP** émises sur chaque réseau du site. Une modification
+n'est donc prise en compte qu'une fois **annoncée** : après un changement, attendez une période
+de mise à jour avant de lancer une évaluation (une quarantaine de secondes avec les
+temporisateurs par défaut, une dizaine après la partie 3). De même, une route qui n'est plus
+annoncée ne quitte les tables qu'à l'expiration de son *timeout* ; `clear ip rip` l'efface tout
+de suite.
+""": """
+Lesen Sie den Reiter **Informationen**: Er stellt RIP vor (Distanzvektor, Nachrichten, Timer,
+Schleifen), seine Konfiguration mit FRR und `vtysh`, die Sicherheit, RIPng und die Diagnosebefehle.
+
+**Das Netz.** Der Standort wird von vier Routern, `r1` bis `r4`, versorgt, auf denen die Suite
+**FRRouting** (FRR) installiert und gestartet ist, einschließlich der Daemons `ripd` und `ripngd`. Sie bilden einen
+Ring `r1` – `r2` – `r3` – `r4`. Der Link `l13` (orange im Schema) verbindet `r1`
+und `r3` direkt, aber es ist ein **langsamer** Link, als Backup vorgesehen.
+
+- `pc1` und `pc2` sind Arbeitsplatzrechner. `hv` ist ein Virtualisierungsserver: Seine virtuellen Maschinen
+  liegen in einem internen Netz, `vmnet` (`{vmnet}`), das nur `hv` erreichen kann; die virtuelle
+  Maschine `vm` hat die Adresse `{vm}`.
+- `r4` ist der Ausgangsrouter des Standorts. `isp` ist der Router des Internetanbieters: Sie
+  verwalten ihn nicht, und er kennt bereits die Rückroute zum ganzen Standort (`{site}`).
+  Die Adresse `{internet}` (Name `internet`) liegt „im Internet“, hinter ihm.
+- Alle IPv4- und IPv6-Adressen sind bereits konfiguriert, ebenso die Default-Route der
+  Hosts zu ihrem Router. Die Dateien `/etc/hosts` enthalten die Namen der Interfaces:
+  `r3-eth2` bezeichnet die Adresse des Interface `eth2` von `r3`, `r3` (allein) die von `eth0`.
+- **Zu Beginn** tauschen `r1` und `r2` bereits RIP-Routen über ihren Link `l12` aus. `r3` und `r4`
+  haben keinerlei RIP-Konfiguration; `r4` hat nur eine statische Default-Route zu `isp`.
+
+**Adressplan.** Das dritte Oktett eines IPv4-Präfixes (und die vierte Gruppe eines IPv6-Präfixes)
+erinnert an den Namen des Netzes. In IPv6 trägt `rN` auf jedem seiner Links den Interface-Identifier `::N`
+und die Hosts `::100`; der Link `wan` hat kein IPv6.
+
+| Netz | IPv4 | IPv6 | Interfaces |
+|--------|------|------|------------|
+{addressing}
+
+**Werte Ihrer Instanz.**
+
+- Timer (Teil 3): *update* **{update} s**, *timeout* **{timeout} s**, *garbage*
+  **{garbage} s**;
+- Metrik der redistribuierten statischen Route (Teil 6): **{static_metric}**;
+- Aufschlag für den Backup-Link (Teil 7): **{offset}**;
+- Authentifizierung (Teil 8): Schlüsselnummer **{key_id}**, Geheimnis `{secret}`.
+
+**Hinweise.**
+
+- Die Teile sind **der Reihe nach** zu bearbeiten: Jeder Teil baut auf der in den vorherigen
+  erstellten Konfiguration auf, die bestehen bleibt.
+- Speichern Sie die Konfiguration der Router regelmäßig (`write` in vtysh): Sie wird
+  in `/etc/frr/frr.conf` aufbewahrt.
+- Ihr Netz ist kein steriles Labor. Wenn ein Netz, das nicht im Adressplan
+  steht, in Ihren Tabellen auftaucht, notieren Sie es und machen Sie weiter: Teil 8 kommt darauf zurück.
+
+**Bewertung.** Jede Bewertung liest Ihre Antworten und die Tabellen der Router, führt `ping`
+zwischen den Hosts aus und **hört die RIP-Ankündigungen ab**, die in jedem Netz des Standorts gesendet werden. Eine Änderung
+wird daher erst berücksichtigt, wenn sie **angekündigt** wurde: Warten Sie nach einer Änderung ein
+Update-Intervall ab, bevor Sie eine Bewertung starten (etwa vierzig Sekunden mit den
+Standard-Timern, etwa zehn nach Teil 3). Ebenso verlässt eine Route, die nicht mehr
+angekündigt wird, die Tabellen erst mit Ablauf ihres *timeout*; `clear ip rip` löscht sie
+sofort.
+""",
+    """
+**Pour l'enseignant.** Chaque question se termine par sa solution pour les valeurs de cette
+instance. Deux machines sont cachées aux étudiants (elles apparaissent dans le *schéma complet*
+d'un projet de débogage) :
+
+- `probe` a une interface, sans adresse, sur chacun des huit réseaux du site. Elle n'émet jamais
+  rien et note les annonces RIP qu'elle entend : c'est par elle que l'évaluation sait ce que
+  chaque routeur annonce réellement sur un lien (interfaces passives, empoisonnement inverse,
+  `offset-list`, authentification MD5 vérifiée avec la clé de l'instance). Une annonce compte
+  pendant une période de mise à jour du routeur, plus un quart et 3 s ;
+- `intruder` (`{intruder}`, sur `lan3`) annonce toutes les {interval} s le réseau fantôme
+  `{ghost}` avec la métrique 1 : il entre dans les tables dès que RIP est activé sur l'interface
+  `eth0` de `r3` (partie 2) et n'en sort qu'à la partie 8.
+
+L'état `final` (onglet *Appliquer une configuration*) applique toute la solution sur les quatre
+routeurs, efface les routes apprises (`clear ip rip`), attend que les nouvelles annonces aient
+été entendues puis remplit les formulaires : une évaluation lancée dès son retour donne tous les
+points.
+""": """
+**Für die Lehrkraft.** Jede Frage endet mit ihrer Lösung für die Werte dieser
+Instanz. Zwei Maschinen sind vor den Studierenden verborgen (sie erscheinen im *vollständigen Schema*
+eines Debug-Projekts):
+
+- `probe` hat ein Interface, ohne Adresse, in jedem der acht Netze des Standorts. Sie sendet nie
+  etwas und notiert die RIP-Ankündigungen, die sie hört: Durch sie weiß die Bewertung, was
+  jeder Router tatsächlich auf einem Link ankündigt (passive Interfaces, Poisoned Reverse,
+  `offset-list`, MD5-Authentifizierung, geprüft mit dem Schlüssel der Instanz). Eine Ankündigung zählt
+  während eines Update-Intervalls des Routers, plus ein Viertel und 3 s;
+- `intruder` (`{intruder}`, in `lan3`) kündigt alle {interval} s das Phantomnetz
+  `{ghost}` mit der Metrik 1 an: Es gelangt in die Tabellen, sobald RIP auf dem Interface
+  `eth0` von `r3` aktiviert ist (Teil 2), und verschwindet erst in Teil 8 wieder daraus.
+
+Der Zustand `final` (Reiter *Konfiguration anwenden*) wendet die gesamte Lösung auf die vier
+Router an, löscht die gelernten Routen (`clear ip rip`), wartet, bis die neuen Ankündigungen
+gehört wurden, und füllt dann die Formulare aus: Eine Bewertung, die gleich danach gestartet wird, ergibt alle
+Punkte.
+""",
+    "Partie 1 — Découverte de RIP sur r1 et r2": "Teil 1 — RIP auf r1 und r2 kennenlernen",
+    "Découverte de RIP sur r1 et r2": "RIP auf r1 und r2 kennenlernen",
+    """
+`r1` et `r2` sont déjà configurés. Sur chacun, ouvrez `vtysh` et lisez la configuration
+(`show running-config`), la table de RIP (`show ip rip`), son état (`show ip rip status`) et la
+table de routage (`show ip route`). Observez les annonces échangées sur le lien `l12` :
+`tcpdump -ni eth1 -v udp port 520` sur `r1` (sections @@ref:messages@@ et @@ref:frr@@).
+
+Depuis `pc2`, essayez de joindre `pc1` : le `ping` échoue. Trouvez pourquoi en comparant ce que
+`r1` et `r2` annoncent, puis corrigez la configuration de `r1` pour que son réseau `lan1`
+(`{lan1}`) soit annoncé. Vérifiez que `r2` apprend la route et que `pc1` et `pc2` se joignent.
+""": """
+`r1` und `r2` sind bereits konfiguriert. Öffnen Sie auf beiden `vtysh` und lesen Sie die Konfiguration
+(`show running-config`), die RIP-Tabelle (`show ip rip`), ihren Status (`show ip rip status`) und die
+Routingtabelle (`show ip route`). Beobachten Sie die auf dem Link `l12` ausgetauschten Ankündigungen:
+`tcpdump -ni eth1 -v udp port 520` auf `r1` (Abschnitte @@ref:messages@@ und @@ref:frr@@).
+
+Versuchen Sie, von `pc2` aus `pc1` zu erreichen: Der `ping` schlägt fehl. Finden Sie den Grund, indem Sie vergleichen, was
+`r1` und `r2` ankündigen, und korrigieren Sie dann die Konfiguration von `r1`, damit sein Netz `lan1`
+(`{lan1}`) angekündigt wird. Prüfen Sie, dass `r2` die Route lernt und dass sich `pc1` und `pc2` gegenseitig erreichen.
+""",
+    """
+**Solution.** `r1` n'a qu'une commande `network {l12}` : RIP est actif sur son interface `eth1`
+mais `lan1` n'est pas annoncé. `r2` n'a donc aucune route vers `lan1` et ne sait pas répondre à
+`pc1`, alors que `r1` connaît `lan2`, que `r2` annonce. Dans `vtysh` sur `r1` :
+
+```
+configure terminal
+ router rip
+  network {lan1}
+ end
+write
+```
+
+`r1` envoie aussitôt une mise à jour déclenchée : `show ip rip` sur `r2` affiche
+`R(n) {lan1}` par `{r1_l12}`, métrique 2.
+
+Évaluation : `discovery_lan1_announced` (2 points : `r2` a une route RIP vers `lan1` par `r1`),
+`discovery_pings` (2 : `pc1` et `pc2` se joignent dans les deux sens).
+""": """
+**Lösung.** `r1` hat nur einen Befehl `network {l12}`: RIP ist auf seinem Interface `eth1` aktiv,
+aber `lan1` wird nicht angekündigt. `r2` hat daher keine Route zu `lan1` und kann `pc1` nicht
+antworten, während `r1` `lan2` kennt, das `r2` ankündigt. In `vtysh` auf `r1`:
+
+```
+configure terminal
+ router rip
+  network {lan1}
+ end
+write
+```
+
+`r1` sendet sofort ein ausgelöstes Update: `show ip rip` auf `r2` zeigt
+`R(n) {lan1}` über `{r1_l12}`, Metrik 2.
+
+Bewertung: `discovery_lan1_announced` (2 Punkte: `r2` hat eine RIP-Route zu `lan1` über `r1`),
+`discovery_pings` (2: `pc1` und `pc2` erreichen sich in beide Richtungen).
+""",
+    "Observations": "Beobachtungen",
+    """
+À partir de vos observations sur `r1` et `r2` :
+
+- adresse de destination des annonces RIP :
+  @@{group:>224.0.0.5|224.0.0.9|224.0.0.10|255.255.255.255}@@ et port UDP : @@{port:[0-9]+}@@
+- type des messages émis périodiquement (affiché par `tcpdump -v`) :
+  @@{command:>Request|Response|Update|Hello}@@
+- métrique de la route vers `lan2` dans la table de `r1` : @@{metric:[0-9]+}@@
+- temporisateurs affichés par `show ip rip status`, en secondes — *update* : @@{update:[0-9]+}@@,
+  *timeout* : @@{timeout:[0-9]+}@@, *garbage* : @@{garbage:[0-9]+}@@
+- distance administrative des routes RIP (le premier nombre entre crochets dans
+  `show ip route`) : @@{distance:[0-9]+}@@
+""": """
+Ausgehend von Ihren Beobachtungen auf `r1` und `r2`:
+
+- Zieladresse der RIP-Ankündigungen:
+  @@{group:>224.0.0.5|224.0.0.9|224.0.0.10|255.255.255.255}@@ und UDP-Port: @@{port:[0-9]+}@@
+- Typ der periodisch gesendeten Nachrichten (von `tcpdump -v` angezeigt):
+  @@{command:>Request|Response|Update|Hello}@@
+- Metrik der Route zu `lan2` in der Tabelle von `r1`: @@{metric:[0-9]+}@@
+- von `show ip rip status` angezeigte Timer, in Sekunden — *update*: @@{update:[0-9]+}@@,
+  *timeout*: @@{timeout:[0-9]+}@@, *garbage*: @@{garbage:[0-9]+}@@
+- administrative Distanz der RIP-Routen (die erste Zahl in eckigen Klammern in
+  `show ip route`): @@{distance:[0-9]+}@@
+""",
+    """
+**Solution.**
+
+- les annonces de RIPv2 sont envoyées à **224.0.0.9**, port UDP **520** (`224.0.0.5` est
+  l'adresse d'OSPF, `224.0.0.10` celle d'EIGRP, la diffusion celle de RIPv1) ;
+- ce sont des **Response** : RIP n'a pas de message propre aux annonces ;
+- `lan2` est à la métrique **2** sur `r1` : `r2` l'annonce avec 1, `r1` ajoute 1 ;
+- *update* **30** s, *timeout* **180** s, *garbage* **120** s ;
+- distance administrative **120** (`R>* … [120/2]`).
+
+Évaluation : `discovery_destination_typed` (0,5 point : le port), `discovery_metric` (1),
+`discovery_timers` (1), `discovery_distance` (1) ; pour l'enseignant seulement (réponses choisies
+dans une liste) : `discovery_destination` (0,5 : l'adresse de groupe), `discovery_message` (1).
+""": """
+**Lösung.**
+
+- die Ankündigungen von RIPv2 werden an **224.0.0.9** gesendet, UDP-Port **520** (`224.0.0.5` ist
+  die Adresse von OSPF, `224.0.0.10` die von EIGRP, Broadcast die von RIPv1);
+- es sind **Response**-Nachrichten: RIP hat keine eigene Nachricht für die Ankündigungen;
+- `lan2` hat auf `r1` die Metrik **2**: `r2` kündigt es mit 1 an, `r1` addiert 1;
+- *update* **30** s, *timeout* **180** s, *garbage* **120** s;
+- administrative Distanz **120** (`R>* … [120/2]`).
+
+Bewertung: `discovery_destination_typed` (0,5 Punkte: der Port), `discovery_metric` (1),
+`discovery_timers` (1), `discovery_distance` (1); nur für die Lehrkraft (Antworten aus einer
+Liste gewählt): `discovery_destination` (0,5: die Gruppenadresse), `discovery_message` (1).
+""",
+    "r2 apprend lan1 par RIP": "r2 lernt lan1 über RIP",
+    "pc1 et pc2 se joignent": "pc1 und pc2 erreichen sich gegenseitig",
+    "port de RIPv2": "Port von RIPv2",
+    "adresse de groupe de RIPv2": "Gruppenadresse von RIPv2",
+    "type des annonces périodiques": "Typ der periodischen Ankündigungen",
+    "métrique de lan2 sur r1": "Metrik von lan2 auf r1",
+    "temporisateurs par défaut": "Standard-Timer",
+    "distance administrative de RIP": "administrative Distanz von RIP",
+    "Partie 2 — RIP sur r3 et r4": "Teil 2 — RIP auf r3 und r4",
+    "RIP sur r3 et r4": "RIP auf r3 und r4",
+    """
+Étendez RIP à tout le site :
+
+- sur `r3`, créez le processus RIP, en **version 2**, et activez-le sur ses quatre interfaces :
+  `lan3` (`{lan3}`), `l13` (`{l13}`), `l23` (`{l23}`) et `l34` (`{l34}`) ;
+- sur `r4`, faites de même sur `l14` (`{l14}`) et `l34` — mais **pas** sur `wan` : on n'échange
+  pas de routes RIP avec le fournisseur d'accès ;
+- sur `r1` et `r2`, activez RIP sur leurs liens vers `r3` et `r4` : `l13` et `l14` pour `r1`,
+  `l23` pour `r2`.
+
+Vérifiez que chaque routeur connaît les huit réseaux du site (`show ip rip`), que ses voisins
+figurent dans `show ip rip status`, et que `pc1`, `pc2` et `hv` se joignent (`ping`,
+`traceroute`).
+""": """
+Erweitern Sie RIP auf den ganzen Standort:
+
+- erstellen Sie auf `r3` den RIP-Prozess in **Version 2** und aktivieren Sie ihn auf seinen vier Interfaces:
+  `lan3` (`{lan3}`), `l13` (`{l13}`), `l23` (`{l23}`) und `l34` (`{l34}`);
+- tun Sie auf `r4` dasselbe für `l14` (`{l14}`) und `l34` — aber **nicht** für `wan`: Mit dem Internetanbieter
+  werden keine RIP-Routen ausgetauscht;
+- aktivieren Sie auf `r1` und `r2` RIP auf ihren Links zu `r3` und `r4`: `l13` und `l14` für `r1`,
+  `l23` für `r2`.
+
+Prüfen Sie, dass jeder Router die acht Netze des Standorts kennt (`show ip rip`), dass seine Nachbarn
+in `show ip rip status` erscheinen und dass sich `pc1`, `pc2` und `hv` gegenseitig erreichen (`ping`,
+`traceroute`).
+""",
+    """
+**Solution.** Dans `vtysh`, après `configure terminal` (puis `end` et `write`) :
+
+```
+! r3
+router rip
+ version 2
+ network {lan3}
+ network {l13}
+ network {l23}
+ network {l34}
+!
+! r4
+router rip
+ version 2
+ network {l14}
+ network {l34}
+!
+! r1
+router rip
+ network {l13}
+ network {l14}
+!
+! r2
+router rip
+ network {l23}
+```
+
+- Une seule commande `network {site}` conviendrait aussi sur `r1`, `r2` et `r3` (toutes leurs
+  interfaces sont dans ce préfixe) ; sur `r4` également, puisque `wan` (`{wan}`) n'en fait pas
+  partie.
+- Sans `version 2`, FRR émet en version 2 mais accepte les deux versions
+  (`receive any version` dans `show ip rip status`).
+- Dès que RIP est activé sur `eth0` de `r3`, le réseau fantôme `{ghost}`, annoncé par la machine
+  cachée `intruder` (`{intruder}`), entre dans toutes les tables : c'est l'objet de la partie 8.
+
+Évaluation : `site_r3` (2 points : RIP version 2 sur `r3`, qui a des routes RIP vers `lan1` et
+`lan2`), `site_r4` (2 : de même sur `r4` vers les trois LAN), `site_tables` (4 : 1 par routeur
+qui connaît les huit réseaux du site), `site_pings` (4 : `pc1` ↔ `hv` et `pc2` ↔ `hv`).
+""": """
+**Lösung.** In `vtysh`, nach `configure terminal` (danach `end` und `write`):
+
+```
+! r3
+router rip
+ version 2
+ network {lan3}
+ network {l13}
+ network {l23}
+ network {l34}
+!
+! r4
+router rip
+ version 2
+ network {l14}
+ network {l34}
+!
+! r1
+router rip
+ network {l13}
+ network {l14}
+!
+! r2
+router rip
+ network {l23}
+```
+
+- Ein einziger Befehl `network {site}` würde auf `r1`, `r2` und `r3` ebenfalls genügen (alle ihre
+  Interfaces liegen in diesem Präfix); auch auf `r4`, da `wan` (`{wan}`) nicht dazu
+  gehört.
+- Ohne `version 2` sendet FRR in Version 2, akzeptiert aber beide Versionen
+  (`receive any version` in `show ip rip status`).
+- Sobald RIP auf `eth0` von `r3` aktiviert ist, gelangt das Phantomnetz `{ghost}`, das von der verborgenen
+  Maschine `intruder` (`{intruder}`) angekündigt wird, in alle Tabellen: Darum geht es in Teil 8.
+
+Bewertung: `site_r3` (2 Punkte: RIP Version 2 auf `r3`, das RIP-Routen zu `lan1` und
+`lan2` hat), `site_r4` (2: ebenso auf `r4` zu den drei LANs), `site_tables` (4: 1 pro Router,
+der die acht Netze des Standorts kennt), `site_pings` (4: `pc1` ↔ `hv` und `pc2` ↔ `hv`).
+""",
+    "Métriques": "Metriken",
+    """
+Une fois les tables complètes :
+
+- métrique de la route de `r4` vers `lan2` : @@{metric_r4_lan2:[0-9]+}@@
+- métrique de la route de `r1` vers `lan3` : @@{metric_r1_lan3:[0-9]+}@@
+""": """
+Sobald die Tabellen vollständig sind:
+
+- Metrik der Route von `r4` zu `lan2`: @@{metric_r4_lan2:[0-9]+}@@
+- Metrik der Route von `r1` zu `lan3`: @@{metric_r1_lan3:[0-9]+}@@
+""",
+    """
+**Solution.** `lan2` est à **3** de `r4` (par `r1` puis `r2`, ou par `r3` puis `r2` : `r2`
+annonce 1, son voisin 2, `r4` 3). `lan3` est à **2** de `r1`, par le lien direct `l13`.
+
+Évaluation : `site_metrics` (2 points : 1 par réponse).
+""": """
+**Lösung.** `lan2` ist **3** von `r4` entfernt (über `r1` und dann `r2` oder über `r3` und dann `r2`: `r2`
+kündigt 1 an, sein Nachbar 2, `r4` 3). `lan3` ist **2** von `r1` entfernt, über den direkten Link `l13`.
+
+Bewertung: `site_metrics` (2 Punkte: 1 pro Antwort).
+""",
+    "RIP version 2 sur r3, qui apprend lan1 et lan2": "RIP Version 2 auf r3, das lan1 und lan2 lernt",
+    "RIP version 2 sur r4, qui apprend les trois LAN": "RIP Version 2 auf r4, das die drei LANs lernt",
+    "chaque routeur connaît les huit réseaux du site": "jeder Router kennt die acht Netze des Standorts",
+    "pc1 et pc2 joignent hv, et réciproquement": "pc1 und pc2 erreichen hv und umgekehrt",
+    "métriques de r4 vers lan2 et de r1 vers lan3": "Metriken von r4 zu lan2 und von r1 zu lan3",
+    "Partie 3 — Convergence, boucles et temporisateurs": "Teil 3 — Konvergenz, Schleifen und Timer",
+    "Convergence, boucles et temporisateurs": "Konvergenz, Schleifen und Timer",
+    """
+**Une panne.** Sur `r2`, suivez la table de RIP : `watch -n 1 'vtysh -c "show ip rip"'`. Sur
+`r1`, lancez une capture sur le lien vers `r4` (`tcpdump -ni eth3 -v udp port 520`) puis, dans un
+autre terminal, coupez l'interface du lien `l12` : `ip link set eth1 down`.
+
+- Pour `r1`, la panne est immédiate : que contient l'annonce qu'il envoie aussitôt ?
+- Pour `r2`, dont l'interface reste active, la panne est **silencieuse** : suivez la colonne
+  *Time* de sa route vers `lan1`, et mesurez pendant combien de temps `pc2` ne joint plus `pc1`.
+
+Rétablissez le lien (`ip link set eth1 up`).
+
+**Temporisateurs.** Sur les **quatre** routeurs, réglez les temporisateurs de RIP à
+**{update} s** (*update*), **{timeout} s** (*timeout*) et **{garbage} s** (*garbage*)
+(section @@ref:timers@@), puis refaites l'expérience.
+
+**Empoisonnement inverse.** Avec la capture `tcpdump -ni eth1 -v udp port 520` sur `r1`,
+vérifiez que `r1` n'annonce pas à `r2` les routes qu'il tient de lui (horizon partagé). Puis
+activez l'**empoisonnement inverse** aux deux extrémités du lien `l12` — interface `eth1` de `r1`
+et de `r2` — et observez de nouveau les annonces (section @@ref:loops@@).
+""": """
+**Ein Ausfall.** Verfolgen Sie auf `r2` die RIP-Tabelle: `watch -n 1 'vtysh -c "show ip rip"'`. Starten Sie auf
+`r1` einen Mitschnitt auf dem Link zu `r4` (`tcpdump -ni eth3 -v udp port 520`) und schalten Sie dann in einem
+anderen Terminal das Interface des Links `l12` ab: `ip link set eth1 down`.
+
+- Für `r1` ist der Ausfall sofort sichtbar: Was enthält die Ankündigung, die er sofort sendet?
+- Für `r2`, dessen Interface aktiv bleibt, ist der Ausfall **still**: Verfolgen Sie die Spalte
+  *Time* seiner Route zu `lan1`, und messen Sie, wie lange `pc2` `pc1` nicht mehr erreicht.
+
+Stellen Sie den Link wieder her (`ip link set eth1 up`).
+
+**Timer.** Stellen Sie auf den **vier** Routern die RIP-Timer auf
+**{update} s** (*update*), **{timeout} s** (*timeout*) und **{garbage} s** (*garbage*) ein
+(Abschnitt @@ref:timers@@), und wiederholen Sie dann das Experiment.
+
+**Poisoned Reverse.** Prüfen Sie mit dem Mitschnitt `tcpdump -ni eth1 -v udp port 520` auf `r1`,
+dass `r1` an `r2` nicht die Routen ankündigt, die er von ihm hat (Split Horizon). Aktivieren Sie dann
+**Poisoned Reverse** an beiden Enden des Links `l12` — Interface `eth1` von `r1`
+und von `r2` — und beobachten Sie die Ankündigungen erneut (Abschnitt @@ref:loops@@).
+""",
+    """
+**Solution.** Sur chacun des quatre routeurs :
+
+```
+router rip
+ timers basic {update} {timeout} {garbage}
+```
+
+et sur `r1` et `r2` :
+
+```
+interface eth1
+ ip rip split-horizon poisoned-reverse
+```
+
+- À la coupure, `r1` invalide les routes apprises par `eth1` et envoie une **mise à jour
+  déclenchée** qui les annonce avec la métrique **16** (empoisonnement de route) ; il ne retrouve
+  `lan2` par un autre voisin qu'à l'annonce périodique suivante de celui-ci.
+- `r2` ne voit rien : sa route vers `lan1` par `r1` reste en place jusqu'à l'expiration du
+  *timeout*, **180 s** par défaut, pendant lesquelles `pc2` ne joint plus `pc1`. Ce n'est qu'alors
+  qu'il accepte la route, plus longue, annoncée par `r3`. Avec les nouveaux temporisateurs, ce
+  délai tombe à **{timeout} s**.
+- Avec l'horizon partagé simple, `r1` ne dit rien de `lan2` sur `l12` ; avec l'empoisonnement
+  inverse, il l'y annonce avec la métrique 16, ainsi que le réseau de `l12` lui-même.
+
+Évaluation : `convergence_timers` (4 points : 1 par routeur dont `show ip rip status` affiche
+{update} / {timeout} / {garbage}), `convergence_poisoned_reverse` (4 : 2 par extrémité de `l12`
+dont les annonces entendues sur le lien portent des routes à 16).
+""": """
+**Lösung.** Auf jedem der vier Router:
+
+```
+router rip
+ timers basic {update} {timeout} {garbage}
+```
+
+und auf `r1` und `r2`:
+
+```
+interface eth1
+ ip rip split-horizon poisoned-reverse
+```
+
+- Bei der Unterbrechung erklärt `r1` die über `eth1` gelernten Routen für ungültig und sendet ein **ausgelöstes
+  Update**, das sie mit der Metrik **16** ankündigt (Route Poisoning); er findet
+  `lan2` über einen anderen Nachbarn erst mit dessen nächster periodischer Ankündigung wieder.
+- `r2` bemerkt nichts: Seine Route zu `lan1` über `r1` bleibt bis zum Ablauf des
+  *timeout* bestehen, standardmäßig **180 s**, während derer `pc2` `pc1` nicht mehr erreicht. Erst dann
+  akzeptiert er die längere Route, die von `r3` angekündigt wird. Mit den neuen Timern sinkt diese
+  Verzögerung auf **{timeout} s**.
+- Mit einfachem Split Horizon sagt `r1` auf `l12` nichts über `lan2`; mit Poisoned
+  Reverse kündigt er es dort mit der Metrik 16 an, ebenso wie das Netz von `l12` selbst.
+
+Bewertung: `convergence_timers` (4 Punkte: 1 pro Router, dessen `show ip rip status`
+{update} / {timeout} / {garbage} anzeigt), `convergence_poisoned_reverse` (4: 2 pro Ende von `l12`,
+dessen auf dem Link gehörte Ankündigungen Routen mit 16 enthalten).
+""",
+    """
+- Juste après la coupure, métrique avec laquelle `r1` annonce `lan2` à `r4` :
+  @@{poison_metric:[0-9]+}@@
+- Message par lequel `r1` l'annonce sans attendre :
+  @@{trigger:>annonce périodique|mise à jour déclenchée|requête}@@
+- Avec les temporisateurs par défaut, temps pendant lequel `r2` garde sa route vers `lan1` par
+  `r1` après la coupure : @@{silent_delay:>30 s|120 s|180 s|300 s}@@
+- Ce même temps, en secondes, avec vos nouveaux temporisateurs : @@{new_delay:[0-9]+}@@
+- Avec l'horizon partagé simple (avant l'empoisonnement inverse), `r1` annonce-t-il `lan2` sur
+  `l12` ? @@{split_horizon:>oui|non}@@
+""": """
+- Direkt nach der Unterbrechung: Metrik, mit der `r1` `lan2` an `r4` ankündigt:
+  @@{poison_metric:[0-9]+}@@
+- Nachricht, mit der `r1` es ohne Wartezeit ankündigt:
+  @@{trigger:>periodische Ankündigung>>>annonce périodique|ausgelöstes Update>>>mise à jour déclenchée|Anfrage>>>requête}@@
+- Mit den Standard-Timern: Zeit, während der `r2` seine Route zu `lan1` über
+  `r1` nach der Unterbrechung behält: @@{silent_delay:>30 s|120 s|180 s|300 s}@@
+- Dieselbe Zeit in Sekunden mit Ihren neuen Timern: @@{new_delay:[0-9]+}@@
+- Kündigt `r1` mit einfachem Split Horizon (vor Poisoned Reverse) `lan2` auf
+  `l12` an? @@{split_horizon:>ja>>>oui|nein>>>non}@@
+""",
+    """
+**Solution.** Métrique **16** ; **mise à jour déclenchée** ; **180 s** (le *timeout*) ;
+**{timeout}** s ; **non**.
+
+Évaluation : `convergence_route_poisoning` (1 point), `convergence_new_delay` (1) ; pour
+l'enseignant seulement (réponses choisies dans une liste) : `convergence_triggered_update` (1),
+`convergence_silent_failure` (1), `convergence_split_horizon` (1).
+""": """
+**Lösung.** Metrik **16**; **ausgelöstes Update**; **180 s** (der *timeout*);
+**{timeout}** s; **nein**.
+
+Bewertung: `convergence_route_poisoning` (1 Punkt), `convergence_new_delay` (1); nur für
+die Lehrkraft (Antworten aus einer Liste gewählt): `convergence_triggered_update` (1),
+`convergence_silent_failure` (1), `convergence_split_horizon` (1).
+""",
+    "temporisateurs demandés sur les quatre routeurs": "geforderte Timer auf den vier Routern",
+    "empoisonnement inverse aux deux extrémités de l12": "Poisoned Reverse an beiden Enden von l12",
+    "métrique d'une route perdue": "Metrik einer verlorenen Route",
+    "message envoyé à la coupure": "bei der Unterbrechung gesendete Nachricht",
+    "détection d'une panne silencieuse avec les temporisateurs par défaut": "Erkennung eines stillen Ausfalls mit den Standard-Timern",
+    "détection d'une panne silencieuse avec les nouveaux temporisateurs": "Erkennung eines stillen Ausfalls mit den neuen Timern",
+    "horizon partagé": "Split Horizon",
+    "Partie 4 — Interfaces passives": "Teil 4 — Passive Interfaces",
+    "Interfaces passives": "Passive Interfaces",
+    """
+Sur `pc1`, lancez `tcpdump -ni eth0 udp port 520` : `r1` envoie ses annonces RIP sur le réseau
+des postes, où aucun routeur ne les attend.
+
+Faites en sorte que `r1`, `r2` et `r3` n'émettent **plus aucune annonce** sur leur réseau
+d'hôtes (`lan1`, `lan2`, `lan3` : leur interface `eth0`), tout en continuant à **annoncer ces
+réseaux** aux autres routeurs (section @@ref:passive@@). Vérifiez avec `tcpdump` sur les hôtes,
+avec `show ip rip status`, et en contrôlant que `pc1`, `pc2` et `hv` se joignent toujours.
+""": """
+Starten Sie auf `pc1` `tcpdump -ni eth0 udp port 520`: `r1` sendet seine RIP-Ankündigungen in das Netz
+der Arbeitsplatzrechner, wo kein Router sie erwartet.
+
+Sorgen Sie dafür, dass `r1`, `r2` und `r3` in ihrem Host-Netz
+(`lan1`, `lan2`, `lan3`: ihr Interface `eth0`) **keine Ankündigung mehr senden**, diese **Netze** aber weiterhin
+den anderen Routern **ankündigen** (Abschnitt @@ref:passive@@). Prüfen Sie es mit `tcpdump` auf den Hosts,
+mit `show ip rip status` und indem Sie kontrollieren, dass sich `pc1`, `pc2` und `hv` weiterhin erreichen.
+""",
+    """
+**Solution.** Sur `r1`, `r2` et `r3` :
+
+```
+router rip
+ passive-interface eth0
+```
+
+`show ip rip status` liste alors `eth0` sous *Passive Interface(s)* ; le réseau reste `C(i)` dans
+`show ip rip` et les autres routeurs le gardent. Retirer la commande `network` du LAN ne
+conviendrait pas : le réseau ne serait plus annoncé (sauf à ajouter `redistribute connected`,
+autre solution acceptée).
+
+Évaluation : `passive_lan1`, `passive_lan2`, `passive_lan3` (3 points chacun) : l'interface est
+passive dans `show ip rip status` (ou RIP n'y est pas activé), aucune annonce du routeur n'a été
+entendue sur le LAN pendant une fenêtre complète, le LAN figure toujours dans la table RIP du
+routeur, et un autre routeur l'apprend par RIP. Après la commande, il faut donc attendre une
+période avant l'évaluation.
+""": """
+**Lösung.** Auf `r1`, `r2` und `r3`:
+
+```
+router rip
+ passive-interface eth0
+```
+
+`show ip rip status` listet dann `eth0` unter *Passive Interface(s)* auf; das Netz bleibt `C(i)` in
+`show ip rip`, und die anderen Router behalten es. Den Befehl `network` des LAN zu entfernen, wäre
+nicht geeignet: Das Netz würde nicht mehr angekündigt (außer man fügt `redistribute connected` hinzu,
+eine ebenfalls akzeptierte Lösung).
+
+Bewertung: `passive_lan1`, `passive_lan2`, `passive_lan3` (je 3 Punkte): Das Interface ist
+passiv in `show ip rip status` (oder RIP ist dort nicht aktiviert), keine Ankündigung des Routers wurde
+während eines vollständigen Fensters im LAN gehört, das LAN steht weiterhin in der RIP-Tabelle des
+Routers, und ein anderer Router lernt es über RIP. Nach dem Befehl muss man daher ein
+Update-Intervall abwarten, bevor man die Bewertung startet.
+""",
+    "Passive, mais pas sourde": "Passiv, aber nicht taub",
+    """
+Une interface passive accepte-t-elle encore les annonces RIP qu'elle reçoit ?
+@@{passive_listens:>oui|non}@@
+""": """
+Akzeptiert ein passives Interface noch die RIP-Ankündigungen, die es empfängt?
+@@{passive_listens:>ja>>>oui|nein>>>non}@@
+""",
+    """
+**Solution.** **Oui** : `passive-interface` ne supprime que l'émission. C'est ce qui rend
+possible l'intrusion de la partie 8.
+
+Évaluation, pour l'enseignant seulement : `passive_listens` (1 point).
+""": """
+**Lösung.** **Ja**: `passive-interface` unterdrückt nur das Senden. Das ermöglicht
+das Eindringen in Teil 8.
+
+Bewertung, nur für die Lehrkraft: `passive_listens` (1 Punkt).
+""",
+    "aucune annonce RIP sur {lan}, qui reste annoncé aux autres routeurs": "keine RIP-Ankündigung in {lan}, das den anderen Routern weiterhin angekündigt wird",
+    "une interface passive écoute encore": "ein passives Interface hört weiterhin zu",
+    "Partie 5 — Route par défaut": "Teil 5 — Default-Route",
+    "Route par défaut": "Default-Route",
+    """
+Depuis `pc1`, `ping internet` (`{internet}`) échoue : seul `r4`, qui a une route par défaut
+statique vers `isp`, sait sortir du site.
+
+Faites annoncer par `r4` une **route par défaut** dans RIP (section @@ref:redistribution@@),
+sans activer RIP sur le lien `wan`. Vérifiez que `r1`, `r2` et `r3` l'apprennent et que `pc1`,
+`pc2` et `hv` joignent `internet` (`traceroute -n internet` montre le chemin).
+""": """
+Von `pc1` aus schlägt `ping internet` (`{internet}`) fehl: Nur `r4`, das eine statische Default-Route
+zu `isp` hat, kann den Standort verlassen.
+
+Lassen Sie `r4` in RIP eine **Default-Route** ankündigen (Abschnitt @@ref:redistribution@@),
+ohne RIP auf dem Link `wan` zu aktivieren. Prüfen Sie, dass `r1`, `r2` und `r3` sie lernen und dass `pc1`,
+`pc2` und `hv` `internet` erreichen (`traceroute -n internet` zeigt den Pfad).
+""",
+    """
+**Solution.** Sur `r4` :
+
+```
+router rip
+ default-information originate
+```
+
+`show ip rip` sur `r4` affiche `R(d) 0.0.0.0/0` (route engendrée par le routeur, métrique 1) ;
+`r1` et `r3` l'apprennent avec la métrique 2, `r2` avec 3. La route par défaut statique de `r4`
+sert à `r4` lui-même : c'est `default-information originate` qui la fait connaître aux autres.
+
+Évaluation : `default_routes` (3 points : 1 par routeur parmi `r1`, `r2`, `r3` qui a une route
+par défaut RIP), `default_pings` (6 : 2 par hôte qui joint `{internet}`).
+""": """
+**Lösung.** Auf `r4`:
+
+```
+router rip
+ default-information originate
+```
+
+`show ip rip` auf `r4` zeigt `R(d) 0.0.0.0/0` (vom Router erzeugte Route, Metrik 1);
+`r1` und `r3` lernen sie mit der Metrik 2, `r2` mit 3. Die statische Default-Route von `r4`
+dient `r4` selbst: Erst `default-information originate` macht sie den anderen bekannt.
+
+Bewertung: `default_routes` (3 Punkte: 1 pro Router unter `r1`, `r2`, `r3`, der eine RIP-Default-Route
+hat), `default_pings` (6: 2 pro Host, der `{internet}` erreicht).
+""",
+    "La route par défaut dans les tables": "Die Default-Route in den Tabellen",
+    """
+- métrique de la route par défaut sur `r2` : @@{default_metric:[0-9]+}@@
+- code de la route `0.0.0.0/0` dans `show ip rip` sur `r4` : @@{default_code:>R(n)|R(d)|S(r)|C(i)}@@
+""": """
+- Metrik der Default-Route auf `r2`: @@{default_metric:[0-9]+}@@
+- Code der Route `0.0.0.0/0` in `show ip rip` auf `r4`: @@{default_code:>R(n)|R(d)|S(r)|C(i)}@@
+""",
+    """
+**Solution.** **3** sur `r2` (1 sur `r4`, 2 sur ses voisins `r1` et `r3`) ; **R(d)** sur `r4`.
+
+Évaluation : `default_answers_typed` (1 point : la métrique) ; pour l'enseignant seulement
+(réponse choisie dans une liste) : `default_answers` (1 : le code).
+""": """
+**Lösung.** **3** auf `r2` (1 auf `r4`, 2 auf seinen Nachbarn `r1` und `r3`); **R(d)** auf `r4`.
+
+Bewertung: `default_answers_typed` (1 Punkt: die Metrik); nur für die Lehrkraft
+(Antwort aus einer Liste gewählt): `default_answers` (1: der Code).
+""",
+    "r1, r2 et r3 apprennent la route par défaut par RIP": "r1, r2 und r3 lernen die Default-Route über RIP",
+    "pc1, pc2 et hv joignent internet": "pc1, pc2 und hv erreichen internet",
+    "métrique de la route par défaut": "Metrik der Default-Route",
+    "code de la route par défaut": "Code der Default-Route",
+    "Partie 6 — Redistribution d'une route statique": "Teil 6 — Redistribution einer statischen Route",
+    "Redistribution d'une route statique": "Redistribution einer statischen Route",
+    """
+Les machines virtuelles de `hv` sont dans le réseau `vmnet` (`{vmnet}`), accessible uniquement
+par `hv` (`{hv}`), qui ne parle pas RIP : aucun routeur ne connaît ce réseau.
+
+- Sur `r3`, ajoutez **dans FRR** une route statique vers `vmnet` passant par `hv` (commande
+  `ip route` du mode configuration de `vtysh`, et non la commande Linux `ip route add`).
+- Faites annoncer cette route par RIP avec la métrique **{metric}**
+  (section @@ref:redistribution@@).
+
+Vérifiez que `r1`, `r2` et `r4` apprennent la route et que `pc1` et `pc2` joignent la machine
+virtuelle `vm` (`{vm}`).
+""": """
+Die virtuellen Maschinen von `hv` liegen im Netz `vmnet` (`{vmnet}`), das nur über
+`hv` (`{hv}`) erreichbar ist, und `hv` spricht kein RIP: Kein Router kennt dieses Netz.
+
+- Fügen Sie auf `r3` **in FRR** eine statische Route zu `vmnet` über `hv` hinzu (Befehl
+  `ip route` des Konfigurationsmodus von `vtysh`, nicht der Linux-Befehl `ip route add`).
+- Lassen Sie diese Route von RIP mit der Metrik **{metric}** ankündigen
+  (Abschnitt @@ref:redistribution@@).
+
+Prüfen Sie, dass `r1`, `r2` und `r4` die Route lernen und dass `pc1` und `pc2` die virtuelle
+Maschine `vm` (`{vm}`) erreichen.
+""",
+    """
+**Solution.** Sur `r3` :
+
+```
+ip route {vmnet} {hv}
+router rip
+ redistribute static metric {metric}
+```
+
+`show ip rip` sur `r3` affiche `S(r) {vmnet}` — avec la métrique 1 dans sa propre table : la
+métrique {metric} est celle des **annonces** — et `r2` et `r4` l'apprennent avec
+{metric_plus_1}. Une route ajoutée avec `ip route add` sous Linux serait une route du noyau :
+`redistribute static` ne l'annoncerait pas (il faudrait `redistribute kernel`).
+
+Évaluation : `static_route_r3` (2 points : `r3` a une route vers `vmnet` par `hv` qui ne vient pas
+de RIP), `static_redistributed` (3 : 1 par routeur parmi `r1`, `r2`, `r4` qui l'apprend par RIP),
+`static_metric` (1 : métrique {metric_plus_1} dans la table RIP de `r2`), `static_pings` (2 :
+`pc1` et `pc2` joignent `vm`).
+""": """
+**Lösung.** Auf `r3`:
+
+```
+ip route {vmnet} {hv}
+router rip
+ redistribute static metric {metric}
+```
+
+`show ip rip` auf `r3` zeigt `S(r) {vmnet}` — mit der Metrik 1 in seiner eigenen Tabelle: Die
+Metrik {metric} ist die der **Ankündigungen** — und `r2` und `r4` lernen sie mit
+{metric_plus_1}. Eine unter Linux mit `ip route add` hinzugefügte Route wäre eine Kernel-Route:
+`redistribute static` würde sie nicht ankündigen (dafür wäre `redistribute kernel` nötig).
+
+Bewertung: `static_route_r3` (2 Punkte: `r3` hat eine Route zu `vmnet` über `hv`, die nicht
+aus RIP stammt), `static_redistributed` (3: 1 pro Router unter `r1`, `r2`, `r4`, der sie über RIP lernt),
+`static_metric` (1: Metrik {metric_plus_1} in der RIP-Tabelle von `r2`), `static_pings` (2:
+`pc1` und `pc2` erreichen `vm`).
+""",
+    "Une route redistribuée": "Eine redistribuierte Route",
+    """
+- code de la route vers `vmnet` dans `show ip rip` sur `r3` : @@{static_code:>R(n)|R(s)|S(r)|C(r)}@@
+- métrique avec laquelle `r3` l'annoncerait si `metric` n'était pas précisé :
+  @@{default_redistribution_metric:[0-9]+}@@
+""": """
+- Code der Route zu `vmnet` in `show ip rip` auf `r3`: @@{static_code:>R(n)|R(s)|S(r)|C(r)}@@
+- Metrik, mit der `r3` sie ankündigen würde, wenn `metric` nicht angegeben wäre:
+  @@{default_redistribution_metric:[0-9]+}@@
+""",
+    """
+**Solution.** **S(r)** : une route statique (S) redistribuée (r) ; métrique **1** (*Default
+redistribution metric is 1* dans `show ip rip status`, modifiable avec `default-metric`).
+
+Évaluation : `static_answers_typed` (1 point : la métrique par défaut) ; pour l'enseignant
+seulement (réponse choisie dans une liste) : `static_answers` (1 : le code).
+""": """
+**Lösung.** **S(r)**: eine statische Route (S), redistribuiert (r); Metrik **1** (*Default
+redistribution metric is 1* in `show ip rip status`, änderbar mit `default-metric`).
+
+Bewertung: `static_answers_typed` (1 Punkt: die Standardmetrik); nur für die Lehrkraft
+(Antwort aus einer Liste gewählt): `static_answers` (1: der Code).
+""",
+    "route de r3 vers vmnet par hv": "Route von r3 zu vmnet über hv",
+    "r1, r2 et r4 apprennent vmnet par RIP": "r1, r2 und r4 lernen vmnet über RIP",
+    "métrique demandée pour la route redistribuée": "geforderte Metrik für die redistribuierte Route",
+    "pc1 et pc2 joignent vm": "pc1 und pc2 erreichen vm",
+    "métrique par défaut d'une route redistribuée": "Standardmetrik einer redistribuierten Route",
+    "code d'une route redistribuée": "Code einer redistribuierten Route",
+    "Partie 7 — Métriques et choix des chemins": "Teil 7 — Metriken und Pfadwahl",
+    "Métriques et choix des chemins": "Metriken und Pfadwahl",
+    """
+Depuis `r1`, comparez `ping r3-eth1` (par le lien `l13`) et `ping r2-eth1` : `l13` est un lien
+lent. Pourtant `traceroute -n hv` depuis `pc1` montre que tout le trafic entre `lan1` et `lan3`
+l'emprunte : pourquoi ?
+
+- Sur `r1` et sur `r3`, ajoutez **{offset}** à la métrique de toutes les routes **annoncées sur
+  `l13`** (une `offset-list` en sortie, section @@ref:tuning@@). Ne retirez pas `l13` de RIP : il
+  doit rester disponible comme chemin de secours.
+- Les deux chemins de l'anneau, par `r2` et par `r4`, ont alors la même métrique : sur `r1` et
+  sur `r3`, autorisez RIP à installer les deux.
+
+Vérifiez avec `show ip rip` et `ip route` sur `r1` (deux prochains sauts vers `lan3`) et avec
+`traceroute` de `pc1` vers `hv`. Pour éprouver le secours, coupez sur `r1` les interfaces de
+`l12` et de `l14` : après le *timeout*, le trafic doit passer par `l13`.
+""": """
+Vergleichen Sie von `r1` aus `ping r3-eth1` (über den Link `l13`) und `ping r2-eth1`: `l13` ist ein langsamer
+Link. Dennoch zeigt `traceroute -n hv` von `pc1` aus, dass der gesamte Verkehr zwischen `lan1` und `lan3`
+ihn nimmt: Warum?
+
+- Addieren Sie auf `r1` und auf `r3` **{offset}** zur Metrik aller **auf `l13`
+  angekündigten** Routen (eine `offset-list` in Senderichtung, Abschnitt @@ref:tuning@@). Entfernen Sie `l13` nicht aus RIP: Er
+  muss als Backup-Pfad verfügbar bleiben.
+- Die beiden Pfade des Rings, über `r2` und über `r4`, haben dann dieselbe Metrik: Erlauben Sie RIP auf `r1` und
+  auf `r3`, beide zu installieren.
+
+Prüfen Sie mit `show ip rip` und `ip route` auf `r1` (zwei Next Hops zu `lan3`) und mit
+`traceroute` von `pc1` zu `hv`. Um das Backup zu testen, schalten Sie auf `r1` die Interfaces von
+`l12` und `l14` ab: Nach dem *timeout* muss der Verkehr über `l13` laufen.
+""",
+    """
+**Solution.** RIP compte les sauts : par `l13`, `lan3` est à 2 sauts de `r1`, contre 3 par
+l'anneau. Sur `r1` (interface `{r1_if}`) et sur `r3` (interface `{r3_if}`) :
+
+```
+! r1
+access-list {acl} permit any
+router rip
+ offset-list {acl} out {offset} {r1_if}
+ allow-ecmp
+!
+! r3
+access-list {acl} permit any
+router rip
+ offset-list {acl} out {offset} {r3_if}
+ allow-ecmp
+```
+
+`r3` annonce désormais `lan3` sur `l13` avec la métrique {announced} : pour `r1`, le chemin direct
+vaut {backup}, l'anneau 3. `ip route show {lan3}` sur `r1` affiche deux `nexthop`, `{r2_l12}`
+(`r2`) et `{r4_l14}` (`r4`). Un décalage en entrée (`in`) aurait le même effet sur les tables,
+mais c'est l'annonce qui est demandée et évaluée.
+
+Évaluation : `backup_offset_r1` et `backup_offset_r3` (2 points chacun : sur `l13`, le routeur
+annonce son LAN avec la métrique {announced}), `backup_path_r1` et `backup_path_r3` (2 chacun :
+la route vers le LAN d'en face ne passe plus par `l13`, qui l'annonce toujours avec une métrique
+inférieure à 16), `ecmp_r1` et `ecmp_r3` (2 chacun : les deux prochains sauts de l'anneau).
+""": """
+**Lösung.** RIP zählt Hops: Über `l13` ist `lan3` 2 Hops von `r1` entfernt, gegenüber 3 über
+den Ring. Auf `r1` (Interface `{r1_if}`) und auf `r3` (Interface `{r3_if}`):
+
+```
+! r1
+access-list {acl} permit any
+router rip
+ offset-list {acl} out {offset} {r1_if}
+ allow-ecmp
+!
+! r3
+access-list {acl} permit any
+router rip
+ offset-list {acl} out {offset} {r3_if}
+ allow-ecmp
+```
+
+`r3` kündigt `lan3` auf `l13` nun mit der Metrik {announced} an: Für `r1` hat der direkte Pfad
+den Wert {backup}, der Ring 3. `ip route show {lan3}` auf `r1` zeigt zwei `nexthop`-Einträge, `{r2_l12}`
+(`r2`) und `{r4_l14}` (`r4`). Ein Aufschlag in Empfangsrichtung (`in`) hätte dieselbe Wirkung auf die Tabellen,
+aber gefordert und bewertet wird die Ankündigung.
+
+Bewertung: `backup_offset_r1` und `backup_offset_r3` (je 2 Punkte: Auf `l13` kündigt der Router
+sein LAN mit der Metrik {announced} an), `backup_path_r1` und `backup_path_r3` (je 2:
+Die Route zum gegenüberliegenden LAN führt nicht mehr über `l13`, der es weiterhin mit einer Metrik
+unter 16 ankündigt), `ecmp_r1` und `ecmp_r3` (je 2: die beiden Next Hops des Rings).
+""",
+    "Chemins et métriques": "Pfade und Metriken",
+    """
+Après ces réglages, sur `r1` :
+
+- métrique de la route vers `lan3` : @@{metric_ring:[0-9]+}@@
+- nombre de prochains sauts de cette route : @@{nexthops:[0-9]+}@@
+- métrique qu'aurait la route vers `lan3` si elle passait par `l13` : @@{metric_backup:[0-9]+}@@
+""": """
+Nach diesen Einstellungen, auf `r1`:
+
+- Metrik der Route zu `lan3`: @@{metric_ring:[0-9]+}@@
+- Anzahl der Next Hops dieser Route: @@{nexthops:[0-9]+}@@
+- Metrik, die die Route zu `lan3` hätte, wenn sie über `l13` führte: @@{metric_backup:[0-9]+}@@
+""",
+    """
+**Solution.** Métrique **3** par l'anneau, avec **2** prochains sauts ; par `l13`, la route
+vaudrait **{backup}** (1 pour `lan3` sur `r3`, plus {offset} en sortie de `r3`, plus 1 à la
+réception par `r1`).
+
+Évaluation : `backup_answers` (3 points : 1 par réponse).
+""": """
+**Lösung.** Metrik **3** über den Ring, mit **2** Next Hops; über `l13` hätte die Route
+den Wert **{backup}** (1 für `lan3` auf `r3`, plus {offset} beim Senden durch `r3`, plus 1 beim
+Empfang durch `r1`).
+
+Bewertung: `backup_answers` (3 Punkte: 1 pro Antwort).
+""",
+    "pénalité des routes annoncées par {r} sur l13": "Aufschlag auf die von {r} auf l13 angekündigten Routen",
+    "{r} joint {lan} par l'anneau, l13 restant en secours": "{r} erreicht {lan} über den Ring, l13 bleibt als Backup",
+    "{r} répartit le trafic vers {lan} entre r2 et r4": "{r} verteilt den Verkehr zu {lan} auf r2 und r4",
+    "métriques par l'anneau et par le lien de secours": "Metriken über den Ring und über den Backup-Link",
+    "Partie 8 — Sécurité": "Teil 8 — Sicherheit",
+    """
+**Authentifier les liens entre routeurs.** Sur les cinq liens entre routeurs (`l12`, `l13`,
+`l14`, `l23`, `l34`), authentifiez les annonces RIP en **MD5** avec un trousseau de clés (de nom
+quelconque) contenant la clé numéro **{key_id}**, de secret `{secret}`
+(section @@ref:security@@). Procédez lien par lien : tant qu'une seule extrémité est configurée,
+chacun des deux routeurs rejette les annonces de l'autre. Contrôlez avec `tcpdump -v`, qui
+affiche l'en-tête d'authentification, et avec la colonne *BadPackets* de `show ip rip status`.
+
+**Un intrus.** Un réseau qui ne figure pas dans le plan d'adressage est présent dans les tables
+de vos routeurs. Trouvez quelle machine l'annonce, et sur quel réseau (colonne *From* de
+`show ip rip`, puis `tcpdump`). Faites ensuite en sorte que vos routeurs **ignorent ses
+annonces**, tout en continuant à annoncer le réseau où elle se trouve. Les interfaces passives
+de la partie 4 suffisaient-elles ?
+""": """
+**Die Links zwischen Routern authentifizieren.** Authentifizieren Sie auf den fünf Links zwischen Routern (`l12`, `l13`,
+`l14`, `l23`, `l34`) die RIP-Ankündigungen mit **MD5**, mithilfe eines Schlüsselbunds (mit
+beliebigem Namen), der den Schlüssel Nummer **{key_id}** mit dem Geheimnis `{secret}` enthält
+(Abschnitt @@ref:security@@). Gehen Sie Link für Link vor: Solange nur ein Ende konfiguriert ist,
+lehnt jeder der beiden Router die Ankündigungen des anderen ab. Kontrollieren Sie mit `tcpdump -v`, das
+den Authentifizierungs-Header anzeigt, und mit der Spalte *BadPackets* von `show ip rip status`.
+
+**Ein Eindringling.** Ein Netz, das nicht im Adressplan steht, ist in den Tabellen
+Ihrer Router vorhanden. Finden Sie heraus, welche Maschine es ankündigt und in welchem Netz (Spalte *From* von
+`show ip rip`, dann `tcpdump`). Sorgen Sie anschließend dafür, dass Ihre Router **ihre
+Ankündigungen ignorieren**, das Netz, in dem sie sich befindet, aber weiterhin ankündigen. Haben die passiven Interfaces
+aus Teil 4 genügt?
+""",
+    """
+**Solution.** Sur chaque routeur, le trousseau puis chaque interface vers un autre routeur
+(`eth1` à `eth3` pour `r1` et `r3`, `eth1` et `eth2` pour `r2`, `eth0` et `eth1` pour `r4`) :
+
+```
+key chain {chain}
+ key {key_id}
+  key-string {secret}
+  exit
+ exit
+interface eth1
+ ip rip authentication mode md5
+ ip rip authentication key-chain {chain}
+```
+
+Avec `ip rip authentication string {secret}` à la place du trousseau, les annonces portent le
+numéro de clé 1 et non {key_id} : un voisin configuré avec le trousseau les rejette, et
+l'évaluation ne les compte pas.
+
+L'intrus est `{intruder}`, une machine de `lan3` (cachée sur le schéma) qui annonce `{ghost}` :
+`show ip rip` sur `r3` donne `R(n) {ghost}` *From* `{intruder}`, et `tcpdump -ni eth0 udp port 520`
+sur `hv` montre ses annonces. L'interface `eth0` de `r3` est passive, mais elle écoute toujours.
+Sur `r3` :
+
+```
+interface eth0
+ ip rip receive version none
+```
+
+puis `clear ip rip` (ou attendre le *timeout*). Autres solutions acceptées : ne plus activer RIP
+sur `eth0` (`no network {lan3}`) et annoncer le LAN avec `redistribute connected` ; un filtre en
+entrée (`distribute-list prefix … in eth0`) ; l'authentification sur `eth0`.
+
+Évaluation : `auth_l12`, `auth_l13`, `auth_l14`, `auth_l23`, `auth_l34` (2 points chacun : 1 par
+extrémité dont les annonces entendues sur le lien portent une empreinte MD5 valide pour la clé
+{key_id}), `rogue_ignored` (5 : `{ghost}` n'est plus dans la table de routage d'aucun des quatre
+routeurs, alors que `r1` et `r2` apprennent toujours `lan3` par RIP).
+""": """
+**Lösung.** Auf jedem Router den Schlüsselbund, dann jedes Interface zu einem anderen Router
+(`eth1` bis `eth3` für `r1` und `r3`, `eth1` und `eth2` für `r2`, `eth0` und `eth1` für `r4`):
+
+```
+key chain {chain}
+ key {key_id}
+  key-string {secret}
+  exit
+ exit
+interface eth1
+ ip rip authentication mode md5
+ ip rip authentication key-chain {chain}
+```
+
+Mit `ip rip authentication string {secret}` anstelle des Schlüsselbunds tragen die Ankündigungen die
+Schlüsselnummer 1 und nicht {key_id}: Ein mit dem Schlüsselbund konfigurierter Nachbar lehnt sie ab, und
+die Bewertung zählt sie nicht.
+
+Der Eindringling ist `{intruder}`, eine Maschine in `lan3` (im Schema verborgen), die `{ghost}` ankündigt:
+`show ip rip` auf `r3` liefert `R(n) {ghost}` *From* `{intruder}`, und `tcpdump -ni eth0 udp port 520`
+auf `hv` zeigt seine Ankündigungen. Das Interface `eth0` von `r3` ist passiv, hört aber weiterhin zu.
+Auf `r3`:
+
+```
+interface eth0
+ ip rip receive version none
+```
+
+danach `clear ip rip` (oder den *timeout* abwarten). Weitere akzeptierte Lösungen: RIP auf `eth0`
+nicht mehr aktivieren (`no network {lan3}`) und das LAN mit `redistribute connected` ankündigen; ein Filter in
+Empfangsrichtung (`distribute-list prefix … in eth0`); die Authentifizierung auf `eth0`.
+
+Bewertung: `auth_l12`, `auth_l13`, `auth_l14`, `auth_l23`, `auth_l34` (je 2 Punkte: 1 pro
+Ende, dessen auf dem Link gehörte Ankündigungen einen für den Schlüssel {key_id} gültigen MD5-Hash
+tragen), `rogue_ignored` (5: `{ghost}` steht in der Routingtabelle keines der vier
+Router mehr, während `r1` und `r2` `lan3` weiterhin über RIP lernen).
+""",
+    "L'intrus": "Der Eindringling",
+    """
+- adresse IP de la machine qui annonce le réseau inconnu : @@{rogue_address:[0-9.]+}@@
+- préfixe qu'elle annonce (adresse/longueur) : @@{rogue_prefix:[0-9./]+}@@
+- une interface passive protège-t-elle de ces annonces ? @@{passive_protects:>oui|non}@@
+""": """
+- IP-Adresse der Maschine, die das unbekannte Netz ankündigt: @@{rogue_address:[0-9.]+}@@
+- Präfix, das sie ankündigt (Adresse/Länge): @@{rogue_prefix:[0-9./]+}@@
+- schützt ein passives Interface vor diesen Ankündigungen? @@{passive_protects:>ja>>>oui|nein>>>non}@@
+""",
+    """
+**Solution.** `{intruder}` ; `{ghost}` ; **non**.
+
+Évaluation : `rogue_answers_typed` (2 points : 1 pour l'adresse, 1 pour le préfixe) ; pour
+l'enseignant seulement (réponse choisie dans une liste) : `rogue_answers` (1 : les interfaces
+passives).
+""": """
+**Lösung.** `{intruder}`; `{ghost}`; **nein**.
+
+Bewertung: `rogue_answers_typed` (2 Punkte: 1 für die Adresse, 1 für das Präfix); nur für
+die Lehrkraft (Antwort aus einer Liste gewählt): `rogue_answers` (1: die passiven
+Interfaces).
+""",
+    "annonces authentifiées en MD5 sur {link}": "mit MD5 authentifizierte Ankündigungen auf {link}",
+    "le réseau annoncé par l'intrus n'est plus dans les tables": "das vom Eindringling angekündigte Netz ist nicht mehr in den Tabellen",
+    "adresse de l'intrus, préfixe annoncé": "Adresse des Eindringlings, angekündigtes Präfix",
+    "limite des interfaces passives": "Grenze der passiven Interfaces",
+    "Partie 9 — RIPng (bonus)": "Teil 9 — RIPng (Bonus)",
+    "RIPng (bonus)": "RIPng (Bonus)",
+    """
+Le site est aussi adressé en IPv6 (voir le plan d'adressage), mais aucune route IPv6 n'est
+échangée : depuis `pc1`, `ping hv-v6` (`{hv6}`) échoue.
+
+Activez **RIPng** sur les quatre routeurs, sur toutes leurs interfaces internes au site (pas sur
+`wan`, qui n'a pas d'IPv6) (section @@ref:ripng@@). Vérifiez avec `show ipv6 ripng`,
+`ip -6 route` et des `ping` entre `pc1`, `pc2` et `hv` (noms `pc1-v6`, `pc2-v6`, `hv-v6`).
+""": """
+Der Standort ist auch in IPv6 adressiert (siehe Adressplan), aber es wird keine IPv6-Route
+ausgetauscht: Von `pc1` aus schlägt `ping hv-v6` (`{hv6}`) fehl.
+
+Aktivieren Sie **RIPng** auf den vier Routern, auf allen ihren standortinternen Interfaces (nicht auf
+`wan`, das kein IPv6 hat) (Abschnitt @@ref:ripng@@). Prüfen Sie mit `show ipv6 ripng`,
+`ip -6 route` und mit `ping` zwischen `pc1`, `pc2` und `hv` (Namen `pc1-v6`, `pc2-v6`, `hv-v6`).
+""",
+    """
+**Solution.** Sur chaque routeur, avec ses interfaces du site (`eth0` à `eth3` pour `r1` et
+`r3`, `eth0` à `eth2` pour `r2`, `eth0` et `eth1` pour `r4`) :
+
+```
+router ripng
+ network eth0
+ network eth1
+ network eth2
+ network eth3
+```
+
+`ip -6 route` montre les préfixes des autres réseaux avec `proto ripng` et un prochain saut
+lien-local (`via fe80::… dev ethX`).
+
+Évaluation (points de bonus) : `ripng_routes` (4 : 1 par routeur qui apprend par RIPng les LAN
+qui ne lui sont pas connectés), `ripng_pings` (2 : `pc1` ↔ `hv` et `pc2` ↔ `hv` en IPv6).
+""": """
+**Lösung.** Auf jedem Router, mit seinen Interfaces des Standorts (`eth0` bis `eth3` für `r1` und
+`r3`, `eth0` bis `eth2` für `r2`, `eth0` und `eth1` für `r4`):
+
+```
+router ripng
+ network eth0
+ network eth1
+ network eth2
+ network eth3
+```
+
+`ip -6 route` zeigt die Präfixe der anderen Netze mit `proto ripng` und einem Next Hop mit
+Link-Local-Adresse (`via fe80::… dev ethX`).
+
+Bewertung (Bonuspunkte): `ripng_routes` (4: 1 pro Router, der über RIPng die LANs lernt,
+die nicht direkt an ihm angeschlossen sind), `ripng_pings` (2: `pc1` ↔ `hv` und `pc2` ↔ `hv` in IPv6).
+""",
+    "chaque routeur apprend les LAN distants par RIPng": "jeder Router lernt die entfernten LANs über RIPng",
+    "pc1 et pc2 joignent hv en IPv6": "pc1 und pc2 erreichen hv in IPv6",
 }}

@@ -758,15 +758,21 @@ class TestTexts:
         assert not any(has_instructor(_text(q.description)) for q in grade.get_questions_ordered())
 
     def test_translations(self, lab, data, tmp_pub_dir):
-        """The texts are French with every one translated in _TRANSLATIONS['en'] (the markup kept: checked for
-        every lab of the directory by test_draft_misc_translations.py), the instructor texts included."""
-        assert set(lab._TRANSLATIONS) == {'en'} and lab.default_language == 'fr'
+        """The texts are French with every one translated in _TRANSLATIONS['en'] and _TRANSLATIONS['de'] (the
+        markup kept: checked for every lab of the directory by test_draft_misc_translations.py), the instructor
+        texts included."""
+        assert set(lab._TRANSLATIONS) == {'en', 'de'} and lab.default_language == 'fr'
         english = lab._TRANSLATIONS['en']
         assert set(english) == _tr_literals() and all(english.values())
         assert set(_instructor_literals()) <= set(english)
         assert sum(v.lstrip().startswith(('**Solution.**', '**For the instructor.**')) for v in english.values()) == 10
         assert _text(lab.title, 'en') == "BGP: securing sessions and announcements (RPKI, maximum-prefix, GTSM, RTBH)"
         assert _text(lab.NetScheme.solve_rov._sre_state_description, 'en') == "Part 1: solution (RPKI)"
+        german = lab._TRANSLATIONS['de']
+        assert set(german) == set(english) and all(german.values())
+        assert sum(v.lstrip().startswith(('**Lösung.**', '**Für die Lehrkraft.**')) for v in german.values()) == 10
+        assert _text(lab.title, 'de') == "BGP: Sitzungen und Ankündigungen absichern (RPKI, maximum-prefix, GTSM, RTBH)"
+        assert _text(lab.NetScheme.solve_rov._sre_state_description, 'de') == "Teil 1: Lösung (RPKI)"
         g1, ns1 = _simulate(lab, data, tmp_pub_dir, instructor_mode=True)
         for q in g1.get_questions_ordered():
             fr, en = _text(q.description, 'fr'), _text(q.description, 'en')
@@ -776,12 +782,21 @@ class TestTexts:
             assert ' sans terminal' not in en and '` :\n' not in en, _text(q.title)
             assert "{'" not in en and not re.search(r"(?<!\{)\{[a-z_0-9]+\}(?!\})", en), _text(q.title)
             markdown_to_html(en, show_instructor=True)
+            de = _text(q.description, 'de')
+            assert has_instructor(de) and de not in (fr, en), _text(q.title)
+            assert '**Lösung.**' in de or '**Für die Lehrkraft.**' in de, _text(q.title)
+            assert ' sans terminal' not in de and '` :\n' not in de, _text(q.title)
+            assert "{'" not in de and not re.search(r"(?<!\{)\{[a-z_0-9]+\}(?!\})", de), _text(q.title)
         organisation = _text(g1.get_questions_ordered()[0].description, 'en')
         assert f"`bh_srv` (`{data.ips.bh_srv_victim.ip}` and `{data.ips.bh_srv_control.ip}`)" in organisation
         assert "| 1 — route origin validation (RPKI) | `rov_*` |" in organisation
         solution = _text(g1.get_questions_ordered()[1].description, 'fr')
         assert "`rov_r1` :\n\n```\nconfigure terminal" in solution
         assert "`rov_r1`:\n\n```\nconfigure terminal" in _text(g1.get_questions_ordered()[1].description, 'en')
+        assert "`rov_r1`:\n\n```\nconfigure terminal" in _text(g1.get_questions_ordered()[1].description, 'de')
+        organisation_de = _text(g1.get_questions_ordered()[0].description, 'de')
+        assert f"`bh_srv` (`{data.ips.bh_srv_victim.ip}` und `{data.ips.bh_srv_control.ip}`)" in organisation_de
+        assert "| 1 — Ursprungsvalidierung (RPKI) | `rov_*` |" in organisation_de
 
     def test_english_identifiers(self, lab, data):
         """Machines, networks, states, data fields, grade elements, part keys and form fields are English."""

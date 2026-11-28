@@ -112,54 +112,67 @@
     "fr": "tc : contrôle de trafic (netem, tbf, htb, cake)"
   },
   "@subtitle routing": {
+    "de": "Routing",
     "en": "Routing",
     "fr": "Routage"
   },
   "rip.py": {
+    "de": "RIP: dynamisches Routing",
     "en": "RIP: dynamic routing",
     "fr": "RIP : routage dynamique"
   },
   "ospf.py": {
+    "de": "OSPF: dynamisches Routing",
     "en": "OSPF: dynamic routing",
     "fr": "OSPF : routage dynamique"
   },
   "isis.py": {
+    "de": "IS-IS: dynamisches Routing",
     "en": "IS-IS: dynamic routing",
     "fr": "IS-IS : routage dynamique"
   },
   "isis-ipv6-sr-bfd.py": {
+    "de": "IS-IS: IPv6-Multi-Topologie, Segment Routing und BFD",
     "en": "IS-IS: IPv6 multi-topology, segment routing and BFD",
     "fr": "IS-IS : IPv6 multi-topologie, segment routing et BFD"
   },
   "bgp.py": {
+    "de": "BGP: Inter-Domain-Routing",
     "en": "BGP: inter-domain routing",
     "fr": "BGP : routage inter-domaine"
   },
   "ospfv3-bgp-ipv6.py": {
+    "de": "OSPFv3 und BGP: IPv6-Routing",
     "en": "OSPFv3 and BGP: IPv6 routing",
     "fr": "OSPFv3 et BGP : routage IPv6"
   },
   "bgp-security.py": {
+    "de": "BGP: Sitzungen und Ankündigungen absichern (RPKI, maximum-prefix, GTSM, RTBH)",
     "en": "BGP: securing sessions and announcements (RPKI, maximum-prefix, GTSM, RTBH)",
     "fr": "BGP : sécuriser les sessions et les annonces (RPKI, maximum-prefix, GTSM, RTBH)"
   },
   "bgp-scaling.py": {
+    "de": "BGP: Communities, Multipath, Konföderationen und Dampening",
     "en": "BGP: communities, multipath, confederations and dampening",
     "fr": "BGP : communautés, multichemin, confédérations et amortissement"
   },
   "redistribution.py": {
+    "de": "Redistribution: Routen zwischen RIP, OSPF, BGP und statischen Routen austauschen",
     "en": "Route redistribution: exchanging routes between RIP, OSPF, BGP and static routes",
     "fr": "Redistribution : échanger des routes entre RIP, OSPF, BGP et routes statiques"
   },
   "anycast.py": {
+    "de": "Anycast: ein Dienst, der von mehreren Standorten aus angekündigt wird (OSPF und BGP)",
     "en": "Anycast: one service announced from several sites (OSPF and BGP)",
     "fr": "Anycast : un service annoncé depuis plusieurs sites (OSPF et BGP)"
   },
   "multicast.py": {
+    "de": "IP-Multicast: IGMP, PIM und MSDP",
     "en": "IP multicast: IGMP, PIM and MSDP",
     "fr": "Multicast IP : IGMP, PIM et MSDP"
   },
   "policy-routing.py": {
+    "de": "Policy Routing: ip rule, zwei Internetanbieter und VRF",
     "en": "Policy routing: ip rule, two ISPs and VRFs",
     "fr": "Routage par politique : ip rule, deux fournisseurs d'accès et VRF"
   },

@@ -702,31 +702,39 @@ class TestTexts:
         spec = importlib.util.spec_from_file_location('bgp_scaling_lab_stripped', stripped)
         module = importlib.util.module_from_spec(spec)
         spec.loader.exec_module(module)
-        # the English of the instructor texts goes with them, the other entries stay
+        # the English and the German of the instructor texts go with them, the other entries stay
         english = lab._TRANSLATIONS['en']
-        kept = module._TRANSLATIONS['en']
-        assert result.translations == len(set(_instructor_literals()) & set(english)) == 10
-        assert not set(kept) & set(_instructor_literals()) and len(kept) == len(english) - 10
+        assert result.translations == 2 * len(set(_instructor_literals()) & set(english)) == 20
+        for lang in ('en', 'de'):
+            kept = module._TRANSLATIONS[lang]
+            assert not set(kept) & set(_instructor_literals()) and len(kept) == len(lab._TRANSLATIONS[lang]) - 10
         grade, _ = _simulate(module, data, tmp_pub_dir, instructor_mode=True)
         assert _totals(grade) == (68, 6)
 
     def test_translations(self, lab, data, tmp_pub_dir):
-        """French texts with every one translated in _TRANSLATIONS['en'] (the markup kept: checked for every lab
-        of the directory by test_draft_misc_translations.py), the table of the sites in both languages."""
+        """French texts with every one translated in _TRANSLATIONS['en'] and _TRANSLATIONS['de'] (the markup kept:
+        checked for every lab of the directory by test_draft_misc_translations.py), the table of the sites in every
+        language."""
         import check_sre_translations as cst
-        assert set(lab._TRANSLATIONS) == {'en'} and lab.default_language == 'fr'
+        assert set(lab._TRANSLATIONS) == {'en', 'de'} and lab.default_language == 'fr'
         english = lab._TRANSLATIONS['en']
         assert set(english) == cst.get_tr_strings(ast.parse(_LAB_PATH.read_text())) and all(english.values())
         assert lab.title.resolve('en') == "BGP: communities, multipath, confederations and dampening"
         assert lab.NetScheme.solve_cf._sre_state_description.resolve('en') == "Part 3: solution (confederation)"
+        assert lab.title.resolve('de') == "BGP: Communities, Multipath, Konföderationen und Dampening"
+        assert lab.NetScheme.solve_cf._sre_state_description.resolve('de') == "Teil 3: Lösung (Konföderation)"
         g1, _ = _simulate(lab, data, tmp_pub_dir, instructor_mode=True)
         for q in g1.get_questions_ordered():
             fr, en = _text(q.description, 'fr'), _text(q.description, 'en')
             assert fr != en and has_instructor(en), _text(q.title)
             assert '**Solution.**' in en or '**For the instructor.**' in en, _text(q.title)
+            de = _text(q.description, 'de')
+            assert de not in (fr, en) and has_instructor(de), _text(q.title)
+            assert '**Lösung.**' in de or '**Für die Lehrkraft.**' in de, _text(q.title)
         organisation = g1.get_questions_ordered()[0].description
         assert "| 1 — communautés bien connues | `ne_*` | `ne_r1` ; `ne_isp`" in _text(organisation, 'fr')
         assert "| 1 — well-known communities | `ne_*` | `ne_r1`; `ne_isp`" in _text(organisation, 'en')
+        assert "| 1 — Well-known Communities | `ne_*` | `ne_r1`; `ne_isp`" in _text(organisation, 'de')
         # the routers of a solution in vtysh: a space before the colon in French only
         solutions = [q.description for q in g1.get_questions_ordered()
                      if '```\nconfigure terminal' in _text(q.description)]
@@ -735,6 +743,8 @@ class TestTexts:
             fr, en = _text(description, 'fr'), _text(description, 'en')
             assert re.search(r"^`[a-z0-9_]+` :\n\n```\nconfigure terminal$", fr, re.M)
             assert re.search(r"^`[a-z0-9_]+`:\n\n```\nconfigure terminal$", en, re.M) and '` :\n' not in en
+            de = _text(description, 'de')
+            assert re.search(r"^`[a-z0-9_]+`:\n\n```\nconfigure terminal$", de, re.M) and '` :\n' not in de
 
     def test_english_identifiers(self, lab, data):
         french = re.compile(r'(routeur|reseau|panne|partie|adresse|lien|voisin|bouclage|chemin|client|fournisseur|'

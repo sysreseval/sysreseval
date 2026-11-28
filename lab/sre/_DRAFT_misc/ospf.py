@@ -26,7 +26,7 @@ from frr import (
 default_language = 'fr'
 tr = make_tr(default_language)
 
-title = tr("OSPF : routage dynamique", en="OSPF: dynamic routing")
+title = tr("OSPF : routage dynamique", en="OSPF: dynamic routing", de="OSPF: dynamisches Routing")
 shared_path = True
 allow_self_grade = True
 no_mark_on_self_grade = True
@@ -3149,4 +3149,1552 @@ instructor's evaluation only).
     "l'adjacence r2–r4 sur l24 est Full avec les nouveaux temporisateurs": "the r2–r4 adjacency on l24 is Full with the new timers",
     "convergence après une coupure franche": "convergence after a clean cut",
     "convergence après une panne silencieuse": "convergence after a silent failure",
+}, 'de': {
+    "OSPF : routage dynamique": "OSPF: dynamisches Routing",
+    """
+**Sommaire**
+""": """
+**Inhalt**
+""",
+    "Principe d'OSPF": "Grundprinzip von OSPF",
+    """
+**OSPF** (*Open Shortest Path First* ; RFC 2328 pour la version 2, celle d'IPv4) est un protocole
+de routage **dynamique** : les routeurs s'échangent la description du réseau, calculent eux-mêmes
+leurs tables de routage et les recalculent quand un lien apparaît ou disparaît. C'est un protocole
+**intérieur** (IGP), utilisé au sein d'un même domaine administratif, et un protocole à **état de
+liens** (*link state*) :
+
+- chaque routeur découvre ses **voisins** grâce à des paquets **Hello** envoyés périodiquement
+  en multicast (`224.0.0.5`) ; OSPF est transporté directement dans IP (protocole numéro 89),
+  sans TCP ni UDP ;
+- chaque routeur décrit ses liens dans des **LSA** (*Link State Advertisements*) qui sont
+  **inondés** (*flooding*) à tous les routeurs de l'aire ;
+- tous les routeurs d'une aire possèdent donc la même **base de données** (LSDB) et calculent
+  chacun, avec l'algorithme de **Dijkstra** (SPF), l'arbre des plus courts chemins vers toutes
+  les destinations ;
+- les meilleures routes sont installées dans la table de routage du noyau (`ip route`, où
+  elles apparaissent avec `proto ospf` ; leur distance administrative est 110).
+
+### @@sec:cost@@ Le coût des chemins
+
+Le **coût** d'un chemin est la somme des coûts des interfaces *de sortie* traversées : il se
+règle donc séparément dans chaque sens. Par défaut FRR calcule le coût d'une interface par
+`coût = bande_passante_de_référence / bande_passante_de_l'interface` (arrondi, minimum 1). La
+référence vaut 100 000 Mbit/s et une interface virtuelle d'un conteneur annonce 10 000 Mbit/s : le
+coût par défaut y est donc **10**. On peut :
+
+- fixer le coût d'une interface : `ip ospf cost N` (mode `interface ethX`) ; il l'emporte sur
+  le coût calculé ;
+- changer la référence : `auto-cost reference-bandwidth N` (mode `router ospf`, N en Mbit/s),
+  à faire sur **tous** les routeurs du domaine pour que les coûts restent comparables ;
+- déclarer la bande passante d'une interface : `bandwidth N` (mode `interface`, N en Mbit/s).
+
+Lorsque plusieurs chemins ont le même coût, OSPF installe **tous** les prochains sauts
+(*ECMP*, *Equal-Cost Multi-Path*) : la route apparaît avec plusieurs `nexthop` dans `ip route`.
+""": """
+**OSPF** (*Open Shortest Path First*; RFC 2328 für Version 2, die von IPv4) ist ein **dynamisches**
+Routingprotokoll: Die Router tauschen die Beschreibung des Netzes aus, berechnen ihre
+Routingtabellen selbst und berechnen sie neu, wenn ein Link hinzukommt oder wegfällt. Es ist ein
+**internes** Protokoll (IGP), das innerhalb einer einzigen administrativen Domäne eingesetzt wird,
+und ein Protokoll vom Typ **Link State** (*Verbindungszustand*):
+
+- jeder Router entdeckt seine **Nachbarn** mithilfe von **Hello**-Paketen, die periodisch
+  per Multicast (`224.0.0.5`) gesendet werden; OSPF wird direkt in IP transportiert
+  (Protokollnummer 89), ohne TCP oder UDP;
+- jeder Router beschreibt seine Links in **LSAs** (*Link State Advertisements*), die an alle
+  Router der Area **geflutet** werden (*flooding*);
+- alle Router einer Area besitzen daher dieselbe **Datenbank** (LSDB) und berechnen jeweils
+  mit dem **Dijkstra**-Algorithmus (SPF) den Baum der kürzesten Pfade zu allen Zielen;
+- die besten Routen werden in die Routingtabelle des Kernels eingetragen (`ip route`, wo
+  sie mit `proto ospf` erscheinen; ihre administrative Distanz beträgt 110).
+
+### @@sec:cost@@ Die Kosten eines Pfades
+
+Die **Kosten** eines Pfades sind die Summe der Kosten der durchlaufenen *ausgehenden* Interfaces:
+Sie werden daher für jede Richtung getrennt festgelegt. Standardmäßig berechnet FRR die Kosten
+eines Interfaces nach `Kosten = Referenzbandbreite / Interface-Bandbreite` (gerundet,
+mindestens 1). Die Referenz beträgt 100.000 Mbit/s, und ein virtuelles Interface eines Containers
+meldet 10.000 Mbit/s: Die Standardkosten betragen dort also **10**. Man kann:
+
+- die Kosten eines Interfaces festlegen: `ip ospf cost N` (Modus `interface ethX`); sie haben
+  Vorrang vor den berechneten Kosten;
+- die Referenz ändern: `auto-cost reference-bandwidth N` (Modus `router ospf`, N in Mbit/s),
+  und zwar auf **allen** Routern der Domäne, damit die Kosten vergleichbar bleiben;
+- die Bandbreite eines Interfaces angeben: `bandwidth N` (Modus `interface`, N in Mbit/s).
+
+Haben mehrere Pfade dieselben Kosten, installiert OSPF **alle** Next Hops
+(*ECMP*, *Equal-Cost Multi-Path*): Die Route erscheint in `ip route` mit mehreren `nexthop`.
+""",
+    "Voisinage et adjacences": "Nachbarn und Adjazenzen",
+    """
+Deux routeurs deviennent voisins si leurs Hello sont compatibles : même **aire**, même
+**intervalle Hello**, même **intervalle Dead**, même type de réseau, même type d'aire (stub ou
+non), même authentification, même préfixe sur le lien. La relation passe par les états `Down`,
+`Init` (j'entends le voisin), `2-Way` (il m'entend aussi), `ExStart`, `Exchange`, `Loading`
+(échange des bases) et enfin **`Full`** (bases synchronisées).
+
+### @@sec:dr@@ DR et BDR
+
+Sur un réseau à diffusion (Ethernet) les routeurs élisent un **DR** (*Designated Router*)
+et un **BDR** (*Backup DR*) ; les autres routeurs (`DROther`) ne forment une adjacence
+complète qu'avec le DR et le BDR (ils restent en `2-Way` entre eux), ce qui limite le nombre
+d'adjacences et le trafic d'inondation. Le DR décrit le réseau dans un LSA de type 2 ; les
+`DROther` lui écrivent à l'adresse `224.0.0.6`. L'élection se fait sur la **priorité**
+(`ip ospf priority N` en mode interface, 1 par défaut, 0 = jamais DR ni BDR) puis, à priorité
+égale, sur le **router-id** le plus grand. Elle **n'est pas préemptive** : un routeur qui arrive
+avec une meilleure priorité ne détrône pas le DR en place ; il faut relancer le processus
+(`clear ip ospf process`) sur les routeurs qui tiennent les rôles pour provoquer une nouvelle
+élection. Un routeur qui démarre attend la durée de l'intervalle Dead (*Wait timer*) avant de
+se déclarer DR ou BDR.
+
+### @@sec:router-id@@ Le router-id
+
+Le **router-id** identifie le routeur dans la base de données ; il s'écrit comme une adresse
+IPv4 mais n'en est pas une. S'il n'est pas configuré (`ospf router-id A.B.C.D`, mode
+`router ospf`), FRR prend la plus grande adresse IP des interfaces du routeur au démarrage. Si
+des adjacences sont déjà établies, un changement de router-id n'est appliqué qu'après
+`clear ip ospf process` : mieux vaut le fixer avant les commandes `network`.
+
+### @@sec:timers@@ Temporisateurs et convergence
+
+Un routeur envoie un Hello sur chaque interface toutes les **10 s** (*intervalle Hello*) et
+déclare un voisin mort s'il n'en a rien reçu pendant **40 s** (*intervalle Dead*, quatre Hello
+par défaut). Ils se règlent par interface (`ip ospf hello-interval N`, `ip ospf dead-interval N`)
+et doivent être **identiques aux deux extrémités** : sinon les Hello du voisin sont ignorés et
+l'adjacence tombe à l'expiration de l'intervalle Dead.
+
+Le temps de **convergence** après une panne dépend de la façon dont elle est détectée :
+
+- **coupure franche** (l'interface passe à l'état *down*) : le routeur le sait immédiatement,
+  inonde un nouveau LSA et tous recalculent leurs routes — une à deux secondes ;
+- **panne silencieuse** (l'interface reste *up* mais le voisin ne répond plus : switch
+  intermédiaire, filtre, processus bloqué) : seule l'absence de Hello la révèle, au bout de
+  l'intervalle Dead.
+
+Réduire les temporisateurs accélère la détection au prix de plus de trafic et de fausses
+alertes sur un lien chargé ; les réseaux qui visent une détection en moins d'une seconde
+utilisent BFD (*Bidirectional Forwarding Detection*).
+
+### @@sec:auth@@ Authentification
+
+Sans authentification, n'importe quelle machine branchée sur un lien peut se faire passer pour
+un routeur et injecter des LSA. OSPFv2 prévoit trois modes : aucun (par défaut), mot de passe
+en clair, et **MD5** : chaque paquet porte un condensat calculé avec une clé partagée (les
+paquets sont signés, pas chiffrés). En mode interface :
+
+```
+ip ospf authentication message-digest          # mode MD5 sur cette interface
+ip ospf message-digest-key 1 md5 SECRET        # clé numéro 1 (16 caractères au plus)
+```
+
+Le numéro de clé et la clé doivent être les mêmes aux deux extrémités ; `area N authentication
+message-digest` (mode `router ospf`) active le mode MD5 sur toutes les interfaces d'une aire,
+les clés restant à définir par interface. Un paquet mal authentifié est ignoré : l'adjacence
+tombe à l'expiration de l'intervalle Dead et le journal de FRR signale l'erreur. MD5 est
+aujourd'hui considéré comme faible ; la RFC 5709 le remplace par HMAC-SHA.
+""": """
+Zwei Router werden Nachbarn, wenn ihre Hellos kompatibel sind: gleiche **Area**, gleiches
+**Hello-Intervall**, gleiches **Dead-Intervall**, gleicher Netztyp, gleicher Area-Typ (Stub oder
+nicht), gleiche Authentifizierung, gleiches Präfix auf dem Link. Die Beziehung durchläuft die
+Zustände `Down`, `Init` (ich höre den Nachbarn), `2-Way` (er hört mich auch), `ExStart`,
+`Exchange`, `Loading` (Austausch der Datenbanken) und schließlich **`Full`** (Datenbanken
+synchronisiert).
+
+### @@sec:dr@@ DR und BDR
+
+In einem Broadcast-Netz (Ethernet) wählen die Router einen **DR** (*Designated Router*)
+und einen **BDR** (*Backup DR*); die übrigen Router (`DROther`) bilden nur mit dem DR und dem
+BDR eine vollständige Nachbarschaft (untereinander bleiben sie in `2-Way`), was die Zahl der
+Nachbarschaften und den Flooding-Verkehr begrenzt. Der DR beschreibt das Netz in einem LSA vom
+Typ 2; die `DROther` wenden sich über die Adresse `224.0.0.6` an ihn. Die Wahl erfolgt nach der
+**Priorität** (`ip ospf priority N` im Interface-Modus, standardmäßig 1, 0 = nie DR oder BDR)
+und dann, bei gleicher Priorität, nach der höchsten **Router-ID**. Sie ist **nicht präemptiv**:
+Ein Router, der mit einer besseren Priorität hinzukommt, verdrängt den amtierenden DR nicht;
+um eine neue Wahl auszulösen, muss man den Prozess (`clear ip ospf process`) auf den Routern
+neu starten, die die Rollen innehaben. Ein startender Router wartet die Dauer des
+Dead-Intervalls ab (*Wait timer*), bevor er sich zum DR oder BDR erklärt.
+
+### @@sec:router-id@@ Die Router-ID
+
+Die **Router-ID** identifiziert den Router in der Datenbank; sie wird wie eine IPv4-Adresse
+geschrieben, ist aber keine. Ist sie nicht konfiguriert (`ospf router-id A.B.C.D`, Modus
+`router ospf`), nimmt FRR beim Start die höchste IP-Adresse der Interfaces des Routers. Sind
+bereits Nachbarschaften aufgebaut, wird eine Änderung der Router-ID erst nach
+`clear ip ospf process` wirksam: Man legt sie besser vor den `network`-Befehlen fest.
+
+### @@sec:timers@@ Timer und Konvergenz
+
+Ein Router sendet auf jedem Interface alle **10 s** ein Hello (*Hello-Intervall*) und erklärt
+einen Nachbarn für tot, wenn er **40 s** lang nichts von ihm empfangen hat (*Dead-Intervall*,
+standardmäßig vier Hellos). Beide werden pro Interface eingestellt (`ip ospf hello-interval N`,
+`ip ospf dead-interval N`) und müssen **an beiden Enden identisch** sein: Andernfalls werden die
+Hellos des Nachbarn ignoriert, und die Nachbarschaft bricht nach Ablauf des Dead-Intervalls
+zusammen.
+
+Die Zeit bis zur **Konvergenz** nach einem Ausfall hängt davon ab, wie dieser erkannt wird:
+
+- **harte Unterbrechung** (das Interface geht in den Zustand *down*): Der Router weiß es sofort,
+  flutet ein neues LSA, und alle berechnen ihre Routen neu — ein bis zwei Sekunden;
+- **stiller Ausfall** (das Interface bleibt *up*, aber der Nachbar antwortet nicht mehr: Switch
+  dazwischen, Filter, blockierter Prozess): Nur das Ausbleiben der Hellos verrät ihn, nach
+  Ablauf des Dead-Intervalls.
+
+Kürzere Timer beschleunigen die Erkennung um den Preis von mehr Verkehr und von Fehlalarmen auf
+einem ausgelasteten Link; Netze, die eine Erkennung in weniger als einer Sekunde anstreben,
+setzen BFD ein (*Bidirectional Forwarding Detection*).
+
+### @@sec:auth@@ Authentifizierung
+
+Ohne Authentifizierung kann sich jede an einen Link angeschlossene Maschine als Router ausgeben
+und LSAs einschleusen. OSPFv2 sieht drei Modi vor: keine (Standard), Klartextpasswort und
+**MD5**: Jedes Paket trägt einen mit einem gemeinsamen Schlüssel berechneten Hashwert (die
+Pakete werden signiert, nicht verschlüsselt). Im Interface-Modus:
+
+```
+ip ospf authentication message-digest          # MD5-Modus auf diesem Interface
+ip ospf message-digest-key 1 md5 SECRET        # Schlüssel Nummer 1 (höchstens 16 Zeichen)
+```
+
+Schlüsselnummer und Schlüssel müssen an beiden Enden gleich sein;
+`area N authentication message-digest` (Modus `router ospf`) aktiviert den MD5-Modus auf allen
+Interfaces einer Area, wobei die Schlüssel weiterhin pro Interface festzulegen sind. Ein falsch
+authentifiziertes Paket wird ignoriert: Die Nachbarschaft bricht nach Ablauf des Dead-Intervalls
+zusammen, und das Log von FRR meldet den Fehler. MD5 gilt heute als schwach; RFC 5709 ersetzt
+es durch HMAC-SHA.
+""",
+    "Aires et types de routes": "Areas und Routentypen",
+    """
+Pour limiter la taille des bases de données et le nombre de calculs SPF, un domaine OSPF
+est découpé en **aires**. L'aire **0** (`0.0.0.0`) est le **backbone** ; toute autre aire
+doit lui être directement rattachée par au moins un **ABR** (*Area Border Router*), qui
+possède des interfaces dans les deux aires et **résume** les réseaux d'une aire vers l'autre.
+Une interface appartient à une seule aire (`network PREFIXE area N` en mode `router ospf`, ou
+`ip ospf area N` en mode interface) ; les deux extrémités d'un lien sont dans la même aire.
+
+| LSA | nom | émis par | portée |
+|-----|-----|----------|--------|
+| type 1 | *Router* | chaque routeur : ses liens et leurs coûts | son aire |
+| type 2 | *Network* | le DR d'un réseau à diffusion : les routeurs du réseau | son aire |
+| type 3 | *Summary* | un ABR : un préfixe d'une autre aire | une aire |
+| type 4 | *ASBR Summary* | un ABR : où se trouve un ASBR d'une autre aire | une aire |
+| type 5 | *AS External* | un ASBR : un préfixe extérieur au domaine | tout le domaine, hors aires stub |
+
+Les routes calculées se classent en quatre types, par ordre de préférence :
+
+| type | `show ip ospf route` (FRR) | notation usuelle | signification |
+|------|----------------------------|------------------|---------------|
+| intra-aire | `N` | `O` | réseau de l'une des aires du routeur |
+| inter-aire | `N IA` | `O IA` | réseau d'une autre aire, résumé par un ABR |
+| externe de type 1 | `N E1` | `O E1` | métrique = coût externe + coût interne jusqu'à l'ASBR |
+| externe de type 2 | `N E2` | `O E2` | métrique = coût externe seul, quel que soit l'éloignement de l'ASBR |
+
+`show ip route` (la table de zebra) marque toutes ces routes d'un simple `O`, suivi de
+`[110/métrique]`.
+
+### @@sec:range@@ Agrégation
+
+Un ABR peut **agréger** les préfixes d'une aire : `area N range PREFIXE` (mode `router ospf`)
+remplace, dans ce qu'il annonce aux autres aires, tous les réseaux de l'aire N contenus dans
+PREFIXE par ce seul préfixe. Les tables des autres aires sont plus courtes et une instabilité
+à l'intérieur de l'aire N ne s'y propage plus. Le plan d'adressage doit s'y prêter : des
+réseaux contigus, contenus dans un préfixe qui ne couvre rien d'autre.
+
+### @@sec:external@@ Routes externes
+
+Un **ASBR** (*AS Boundary Router*) injecte dans OSPF des routes venues d'ailleurs (routes
+statiques, réseaux connectés hors OSPF, autre protocole) sous forme de LSA de type 5 :
+
+```
+router ospf
+ redistribute static                 # les routes statiques de FRR (« ip route … » dans vtysh)
+ redistribute connected              # les réseaux connectés qui ne sont pas dans OSPF
+ default-information originate       # annonce la route par défaut que possède le routeur
+```
+
+Les routes redistribuées sont de type **E2** avec une métrique de 20 par défaut
+(`redistribute static metric N metric-type 1` pour les changer). `redistribute static` ne
+concerne que les routes statiques déclarées dans FRR : une route ajoutée par `ip route add`
+est une route du noyau (`redistribute kernel`).
+
+### @@sec:stub@@ Aires stub
+
+Une aire **stub** (`area N stub` sur **tous** ses routeurs : c'est un champ des Hello, deux
+voisins en désaccord ne forment pas d'adjacence) ne reçoit pas les routes externes : l'ABR y
+injecte à la place une route par défaut inter-aire. Une aire ***totally stubby***
+(`area N stub no-summary`, sur l'ABR seulement) ne reçoit même plus les routes inter-aires :
+ses routeurs ne connaissent que leur aire et la route par défaut. Une aire stub ne peut pas
+contenir d'ASBR ni être le backbone.
+""": """
+Um die Größe der Datenbanken und die Zahl der SPF-Berechnungen zu begrenzen, wird eine
+OSPF-Domäne in **Areas** unterteilt. Die Area **0** (`0.0.0.0`) ist der **Backbone**; jede
+andere Area muss über mindestens einen **ABR** (*Area Border Router*) direkt an ihn angebunden
+sein, der Interfaces in beiden Areas besitzt und die Netze der einen Area für die andere
+**zusammenfasst**. Ein Interface gehört zu genau einer Area (`network PRÄFIX area N` im Modus
+`router ospf` oder `ip ospf area N` im Interface-Modus); die beiden Enden eines Links liegen in
+derselben Area.
+
+| LSA | Name | erzeugt von | Geltungsbereich |
+|-----|-----|----------|--------|
+| Typ 1 | *Router* | jedem Router: seine Links und deren Kosten | seine Area |
+| Typ 2 | *Network* | dem DR eines Broadcast-Netzes: die Router des Netzes | seine Area |
+| Typ 3 | *Summary* | einem ABR: ein Präfix einer anderen Area | eine Area |
+| Typ 4 | *ASBR Summary* | einem ABR: wo sich ein ASBR einer anderen Area befindet | eine Area |
+| Typ 5 | *AS External* | einem ASBR: ein Präfix außerhalb der Domäne | die ganze Domäne, außer Stub-Areas |
+
+Die berechneten Routen werden in vier Typen eingeteilt, in der Reihenfolge ihrer Bevorzugung:
+
+| Typ | `show ip ospf route` (FRR) | übliche Notation | Bedeutung |
+|------|----------------------------|------------------|---------------|
+| Intra-Area | `N` | `O` | Netz einer der Areas des Routers |
+| Inter-Area | `N IA` | `O IA` | Netz einer anderen Area, von einem ABR zusammengefasst |
+| extern, Typ 1 | `N E1` | `O E1` | Metrik = externe Kosten + interne Kosten bis zum ASBR |
+| extern, Typ 2 | `N E2` | `O E2` | Metrik = nur die externen Kosten, unabhängig von der Entfernung zum ASBR |
+
+`show ip route` (die Tabelle von zebra) kennzeichnet alle diese Routen mit einem einfachen `O`,
+gefolgt von `[110/Metrik]`.
+
+### @@sec:range@@ Aggregation
+
+Ein ABR kann die Präfixe einer Area **aggregieren**: `area N range PRÄFIX` (Modus `router ospf`)
+ersetzt in dem, was er den anderen Areas ankündigt, alle in PRÄFIX enthaltenen Netze der Area N
+durch dieses eine Präfix. Die Tabellen der anderen Areas werden kürzer, und eine Instabilität
+innerhalb der Area N breitet sich nicht mehr dorthin aus. Der Adressplan muss sich dafür eignen:
+zusammenhängende Netze, enthalten in einem Präfix, das nichts anderes abdeckt.
+
+### @@sec:external@@ Externe Routen
+
+Ein **ASBR** (*AS Boundary Router*) speist Routen anderer Herkunft (statische Routen, direkt
+verbundene Netze außerhalb von OSPF, ein anderes Protokoll) in Form von LSAs vom Typ 5 in OSPF
+ein:
+
+```
+router ospf
+ redistribute static                 # die statischen Routen von FRR („ip route …“ in vtysh)
+ redistribute connected              # die direkt verbundenen Netze, die nicht in OSPF sind
+ default-information originate       # kündigt die Default-Route an, die der Router besitzt
+```
+
+Redistribuierte Routen sind vom Typ **E2**, standardmäßig mit der Metrik 20
+(`redistribute static metric N metric-type 1`, um beides zu ändern). `redistribute static`
+betrifft nur die in FRR deklarierten statischen Routen: Eine mit `ip route add` hinzugefügte
+Route ist eine Kernel-Route (`redistribute kernel`).
+
+### @@sec:stub@@ Stub-Areas
+
+Eine **Stub**-Area (`area N stub` auf **allen** ihren Routern: Das ist ein Feld der Hellos, zwei
+Nachbarn mit abweichender Einstellung bilden keine Nachbarschaft) empfängt keine externen
+Routen: Der ABR speist dort stattdessen eine Inter-Area-Default-Route ein. Eine
+***Totally-Stubby***-Area (`area N stub no-summary`, nur auf dem ABR) empfängt nicht einmal mehr
+die Inter-Area-Routen: Ihre Router kennen nur ihre eigene Area und die Default-Route. Eine
+Stub-Area kann weder einen ASBR enthalten noch der Backbone sein.
+""",
+    "FRR et vtysh": "FRR und vtysh",
+    """
+**FRRouting** (FRR) est une suite de démons de routage pour Linux : `zebra` (l'interface avec
+le noyau : il y installe les routes choisies), `staticd` (les routes statiques) et un démon par
+protocole, ici `ospfd` (`systemctl status frr` ; les démons lancés sont choisis dans
+`/etc/frr/daemons`). On les configure avec le shell **`vtysh`**, dont la syntaxe est proche de
+celle des équipements Cisco :
+
+```
+vtysh                              # ouvre le shell (prompt : routeur#)
+show running-config                # configuration courante
+configure terminal                 # passe en mode configuration (prompt : routeur(config)#)
+ router ospf                       #   processus OSPF (prompt : routeur(config-router)#)
+  ospf router-id 192.0.2.1
+  network 198.51.100.0/24 area 0   #   active OSPF sur les interfaces de ce réseau, dans l'aire 0
+  passive-interface eth0           #   n'envoie pas de Hello sur eth0 (mais annonce son réseau)
+  exit
+ interface eth1                    #   paramètres d'une interface (prompt : routeur(config-if)#)
+  ip ospf cost 50
+  exit
+ end                               # retour au mode privilégié
+write                              # sauvegarde dans /etc/frr/frr.conf
+```
+
+On supprime une ligne de configuration en la préfixant par `no` (`no network … area 0`).
+Une commande peut aussi être passée directement depuis le shell Linux :
+`vtysh -c "show ip ospf neighbor"`. Une interface **passive** est annoncée dans OSPF mais
+n'émet aucun Hello : c'est le réglage d'un réseau d'hôtes, où aucun routeur n'est attendu
+(`show running-config` l'écrit `ip ospf passive` sous l'interface).
+
+Commandes d'observation utiles :
+
+```
+show ip ospf                       # router-id, aires, rôle ABR/ASBR
+show ip ospf interface [ethX]      # aire, coût, état DR/BDR/DROther, temporisateurs, voisins
+show ip ospf neighbor              # voisins et état de la relation
+show ip ospf database              # base de données des LSA
+show ip ospf route                 # table de routage calculée par OSPF (N, N IA, N E1, N E2)
+show ip route                      # table de routage complète (vue de zebra)
+clear ip ospf process              # redémarre le processus OSPF (mode privilégié)
+```
+
+Documentation : [FRR — OSPFv2](https://docs.frrouting.org/en/latest/ospfd.html) et
+[vtysh](https://docs.frrouting.org/en/latest/vtysh.html).
+""": """
+**FRRouting** (FRR) ist eine Suite von Routing-Daemons für Linux: `zebra` (die Schnittstelle zum
+Kernel: Er trägt dort die gewählten Routen ein), `staticd` (die statischen Routen) und ein
+Daemon pro Protokoll, hier `ospfd` (`systemctl status frr`; welche Daemons gestartet werden, wird
+in `/etc/frr/daemons` festgelegt). Man konfiguriert sie mit der Shell **`vtysh`**, deren Syntax
+der von Cisco-Geräten ähnelt:
+
+```
+vtysh                              # öffnet die Shell (Prompt: router#)
+show running-config                # aktuelle Konfiguration
+configure terminal                 # wechselt in den Konfigurationsmodus (Prompt: router(config)#)
+ router ospf                       #   OSPF-Prozess (Prompt: router(config-router)#)
+  ospf router-id 192.0.2.1
+  network 198.51.100.0/24 area 0   #   aktiviert OSPF auf den Interfaces dieses Netzes, in Area 0
+  passive-interface eth0           #   sendet kein Hello auf eth0 (kündigt aber sein Netz an)
+  exit
+ interface eth1                    #   Einstellungen eines Interfaces (Prompt: router(config-if)#)
+  ip ospf cost 50
+  exit
+ end                               # zurück in den privilegierten Modus
+write                              # speichert in /etc/frr/frr.conf
+```
+
+Man entfernt eine Konfigurationszeile, indem man ihr `no` voranstellt (`no network … area 0`).
+Ein Befehl kann auch direkt aus der Linux-Shell übergeben werden:
+`vtysh -c "show ip ospf neighbor"`. Ein **passives** Interface wird in OSPF angekündigt, sendet
+aber kein Hello: Das ist die Einstellung für ein Host-Netz, in dem kein Router erwartet wird
+(`show running-config` schreibt es als `ip ospf passive` unter das Interface).
+
+Nützliche Befehle zur Beobachtung:
+
+```
+show ip ospf                       # Router-ID, Areas, Rolle ABR/ASBR
+show ip ospf interface [ethX]      # Area, Kosten, Zustand DR/BDR/DROther, Timer, Nachbarn
+show ip ospf neighbor              # Nachbarn und Zustand der Beziehung
+show ip ospf database              # LSA-Datenbank
+show ip ospf route                 # von OSPF berechnete Routingtabelle (N, N IA, N E1, N E2)
+show ip route                      # vollständige Routingtabelle (Sicht von zebra)
+clear ip ospf process              # startet den OSPF-Prozess neu (privilegierter Modus)
+```
+
+Dokumentation: [FRR — OSPFv2](https://docs.frrouting.org/en/latest/ospfd.html) und
+[vtysh](https://docs.frrouting.org/en/latest/vtysh.html).
+""",
+    "Diagnostic": "Diagnose",
+    """
+- `ip route` sur un routeur ou un hôte : les routes apprises par OSPF portent `proto ospf` ;
+- `traceroute -n IP` depuis un hôte : chemin réellement suivi ;
+- `tcpdump -ni ethX ip proto 89` : observation des paquets OSPF (un Hello par intervalle) ;
+- `/var/log/frr/frr.log` : journal des démons FRR.
+
+| symptôme | causes à vérifier |
+|----------|-------------------|
+| aucun voisin sur un lien | OSPF pas activé sur l'interface (`network`), interface passive, aires différentes, temporisateurs ou authentification différents, aire stub d'un seul côté |
+| voisin bloqué en `Init` | il ne reçoit pas nos Hello (filtre, authentification) |
+| voisin en `2-Way` | normal entre deux `DROther` d'un réseau à diffusion |
+| voisin bloqué en `ExStart` / `Exchange` | MTU différentes aux deux extrémités |
+| voisins `Full` mais route absente | réseau non annoncé (`network`), agrégation, aire stub, route non redistribuée |
+| le DR n'est pas celui attendu | élection non préemptive : `clear ip ospf process` sur le DR et le BDR en place |
+""": """
+- `ip route` auf einem Router oder einem Host: Die über OSPF gelernten Routen tragen `proto ospf`;
+- `traceroute -n IP` von einem Host aus: der tatsächlich genommene Pfad;
+- `tcpdump -ni ethX ip proto 89`: Beobachtung der OSPF-Pakete (ein Hello pro Intervall);
+- `/var/log/frr/frr.log`: Log der FRR-Daemons.
+
+| Symptom | zu prüfende Ursachen |
+|----------|-------------------|
+| kein Nachbar auf einem Link | OSPF auf dem Interface nicht aktiviert (`network`), passives Interface, unterschiedliche Areas, unterschiedliche Timer oder Authentifizierung, Stub-Area nur auf einer Seite |
+| Nachbar hängt in `Init` | er empfängt unsere Hellos nicht (Filter, Authentifizierung) |
+| Nachbar in `2-Way` | normal zwischen zwei `DROther` eines Broadcast-Netzes |
+| Nachbar hängt in `ExStart` / `Exchange` | unterschiedliche MTU an den beiden Enden |
+| Nachbarn `Full`, aber Route fehlt | Netz nicht angekündigt (`network`), Aggregation, Stub-Area, Route nicht redistribuiert |
+| der DR ist nicht der erwartete | nicht präemptive Wahl: `clear ip ospf process` auf dem amtierenden DR und BDR |
+""",
+    "Organisation du TP": "Aufbau des Labors",
+    """
+Lisez l'onglet **Informations** : il présente OSPF (état de liens, coûts, voisinage, DR et BDR,
+aires, routes externes, authentification, temporisateurs), la configuration de FRR avec `vtysh`
+et les commandes de diagnostic.
+
+**Le réseau.** Ce TP met en œuvre OSPF avec la suite logicielle **FRRouting** (FRR), installée
+et démarrée sur les sept routeurs `r1` à `r7`. Les machines `m1`, `m4`, `m5`, `m6` et `m7` sont
+de simples hôtes dont la route par défaut pointe vers leur routeur. Le domaine sera découpé en
+trois aires, repérées par les couleurs du schéma : l'aire 0 en bleu (`r1` à `r4`), l'aire 1 en
+vert (`r5`) et l'aire 2 en jaune (`r6` et `r7`) ; `r3` et `r4` seront à cheval sur deux aires.
+
+- **Au départ**, `r1` et `r2` sont déjà configurés (aire 0). Les routeurs `r3` à `r7` ont FRR
+  démarré mais **aucune configuration OSPF** : c'est vous qui les configurez.
+- Les fichiers `/etc/hosts` contiennent les noms de toutes les interfaces : `r4-eth2` désigne
+  l'adresse de l'interface `eth2` de `r4`, `r4` (tout court) celle de `eth0` ; `traceroute`
+  (sans `-n`) affiche ces noms.
+- L'adresse `{ext_host}` (nom `internet`) est un serveur situé « à l'extérieur », derrière `r1`
+  (réseau `ext`, qui ne fait pas partie du domaine OSPF).
+
+**Plan d'adressage.**
+
+| réseau | préfixe | aire | interfaces |
+|--------|---------|------|------------|
+{addressing}
+
+**Consignes.**
+
+- Les parties sont à faire **dans l'ordre** : chaque partie s'appuie sur la configuration
+  réalisée dans les précédentes, qui reste en place.
+- Pour chaque routeur que vous configurez, utilisez le router-id **`X.X.X.X`** pour `rX` (par
+  exemple `3.3.3.3` pour `r3`), à définir **avant** les commandes `network`.
+- Sauvegardez régulièrement la configuration des routeurs (`write` dans vtysh) : elle est
+  conservée dans `/etc/frr/frr.conf`.
+
+**Plan du TP.**
+
+1. **Découverte** d'OSPF sur `r1` et `r2`, déjà configurés ;
+2. **Aire 0** : configuration de `r3` et `r4`, chemins de coût égal ;
+3. **Coûts** : coût d'une interface, bande passante de référence, choix des chemins ;
+4. **DR et BDR** : élection sur le réseau `core` ;
+5. **Aire 2** (`r6`, `r7`) et **agrégation** de ses préfixes ;
+6. **Routes externes** : `r1` devient ASBR ;
+7. **Aire stub** : l'aire 1 (`r5`) ;
+8. **Authentification** MD5 d'un lien ;
+9. **Temporisateurs** et temps de convergence.
+
+**Évaluation.** Chaque évaluation lit vos réponses et l'état des routeurs (voisinages, tables
+de routage, configuration) et lance des `ping` entre les hôtes. Les valeurs numériques demandées
+(coûts, clé, temporisateurs) sont propres à votre instance du TP. Une adjacence met jusqu'à une
+minute à s'établir, l'élection d'un DR une minute et demie : attendez que les voisins soient
+`Full` avant de lancer une évaluation.
+""": """
+Lesen Sie den Reiter **Informationen**: Er stellt OSPF vor (Link State, Kosten, Nachbarschaft,
+DR und BDR, Areas, externe Routen, Authentifizierung, Timer), die Konfiguration von FRR mit
+`vtysh` und die Diagnosebefehle.
+
+**Das Netz.** In diesem Labor wird OSPF mit der Software-Suite **FRRouting** (FRR) eingesetzt,
+die auf den sieben Routern `r1` bis `r7` installiert und gestartet ist. Die Maschinen `m1`, `m4`,
+`m5`, `m6` und `m7` sind einfache Hosts, deren Default-Route auf ihren Router zeigt. Die Domäne
+wird in drei Areas unterteilt, die an den Farben des Schemas zu erkennen sind: Area 0 in Blau
+(`r1` bis `r4`), Area 1 in Grün (`r5`) und Area 2 in Gelb (`r6` und `r7`); `r3` und `r4` werden
+jeweils zwei Areas angehören.
+
+- **Zu Beginn** sind `r1` und `r2` bereits konfiguriert (Area 0). Auf den Routern `r3` bis `r7`
+  ist FRR gestartet, aber **keine OSPF-Konfiguration** vorhanden: Sie konfigurieren sie selbst.
+- Die Dateien `/etc/hosts` enthalten die Namen aller Interfaces: `r4-eth2` bezeichnet die
+  Adresse des Interfaces `eth2` von `r4`, `r4` (allein) die von `eth0`; `traceroute`
+  (ohne `-n`) zeigt diese Namen an.
+- Die Adresse `{ext_host}` (Name `internet`) ist ein Server „außerhalb“, hinter `r1`
+  (Netz `ext`, das nicht zur OSPF-Domäne gehört).
+
+**Adressplan.**
+
+| Netz | Präfix | Area | Interfaces |
+|--------|---------|------|------------|
+{addressing}
+
+**Hinweise.**
+
+- Die Teile sind **der Reihe nach** zu bearbeiten: Jeder Teil baut auf der in den vorherigen
+  Teilen erstellten Konfiguration auf, die bestehen bleibt.
+- Verwenden Sie für jeden Router, den Sie konfigurieren, die Router-ID **`X.X.X.X`** für `rX`
+  (zum Beispiel `3.3.3.3` für `r3`), und legen Sie sie **vor** den `network`-Befehlen fest.
+- Speichern Sie regelmäßig die Konfiguration der Router (`write` in vtysh): Sie wird in
+  `/etc/frr/frr.conf` aufbewahrt.
+
+**Ablauf des Labors.**
+
+1. **Kennenlernen** von OSPF auf `r1` und `r2`, die bereits konfiguriert sind;
+2. **Area 0**: Konfiguration von `r3` und `r4`, Pfade mit gleichen Kosten;
+3. **Kosten**: Kosten eines Interfaces, Referenzbandbreite, Wahl der Pfade;
+4. **DR und BDR**: Wahl im Netz `core`;
+5. **Area 2** (`r6`, `r7`) und **Aggregation** ihrer Präfixe;
+6. **Externe Routen**: `r1` wird ASBR;
+7. **Stub-Area**: Area 1 (`r5`);
+8. MD5-**Authentifizierung** eines Links;
+9. **Timer** und Konvergenzzeit.
+
+**Bewertung.** Jede Bewertung liest Ihre Antworten und den Zustand der Router (Nachbarschaften,
+Routingtabellen, Konfiguration) und führt `ping`s zwischen den Hosts aus. Die abgefragten
+Zahlenwerte (Kosten, Schlüssel, Timer) sind spezifisch für Ihre Instanz des Labors. Der Aufbau
+einer Nachbarschaft dauert bis zu einer Minute, die Wahl eines DR anderthalb Minuten: Warten
+Sie, bis die Nachbarn `Full` sind, bevor Sie eine Bewertung starten.
+""",
+    """
+**Pour l'enseignant.** Valeurs de cette instance : coût imposé sur `l14` **{cost}** ; bande
+passante de référence **{ref} Mbit/s** (coût d'une interface à 10 Gbit/s : {auto_cost}) ; clé MD5
+`{key}` ; Hello / Dead sur `l24` : **{hello} s / {dead} s** ; préfixe agrégé de l'aire 2 :
+`{range}` ; router-id automatique de `r2` : `{rid_r2}`. Chaque question se termine par sa solution
+pour ces valeurs.
+
+L'état `final` (onglet *Appliquer une configuration*) applique toute la solution — configuration
+de `r3` à `r7`, modifications de `r1` et `r2`, puis `clear ip ospf process` sur `r1` et `r2` pour
+l'élection du DR — et remplit les formulaires. Attendez environ 90 s après l'avoir appliqué avant
+de lancer une évaluation : le temps que les adjacences soient de nouveau `Full`.
+""": """
+**Für die Lehrkraft.** Werte dieser Instanz: auf `l14` festgelegte Kosten **{cost}**;
+Referenzbandbreite **{ref} Mbit/s** (Kosten eines 10-Gbit/s-Interfaces: {auto_cost});
+MD5-Schlüssel `{key}`; Hello / Dead auf `l24`: **{hello} s / {dead} s**; aggregiertes Präfix der
+Area 2: `{range}`; automatische Router-ID von `r2`: `{rid_r2}`. Jede Frage endet mit ihrer Lösung
+für diese Werte.
+
+Der Zustand `final` (Reiter *Konfiguration anwenden*) wendet die gesamte Lösung an —
+Konfiguration von `r3` bis `r7`, Änderungen an `r1` und `r2`, dann `clear ip ospf process` auf
+`r1` und `r2` für die Wahl des DR — und füllt die Formulare aus. Warten Sie nach dem Anwenden
+etwa 90 s, bevor Sie eine Bewertung starten: so lange dauert es, bis die Nachbarschaften wieder
+`Full` sind.
+""",
+    "Partie 1 — Découverte d'OSPF sur r1 et r2": "Teil 1 — OSPF auf r1 und r2 kennenlernen",
+    "Découverte d'OSPF sur r1 et r2": "OSPF auf r1 und r2 kennenlernen",
+    """
+Sur `r1` et `r2`, ouvrez `vtysh` et explorez la configuration en place (`show running-config`)
+ainsi que les commandes `show ip ospf`, `show ip ospf interface`, `show ip ospf neighbor` et
+`show ip ospf database`. Vérifiez depuis `m1` que vous ne joignez aucune autre machine `mX`
+pour l'instant.
+
+- router-id de `r2` (aucun n'est configuré : d'où vient cette valeur ?) : @@{rid_r2:[0-9.]+}@@
+- coût OSPF de l'interface `eth1` de `r1` : @@{cost:[0-9]+}@@
+- intervalle **Hello** en secondes : @@{hello:[0-9]+}@@  et intervalle **Dead** : @@{dead:[0-9]+}@@
+- état de la relation entre `r1` et `r2` : @@{state:>Down|Init|2-Way|ExStart|Exchange|Loading|Full}@@
+- adresse multicast de destination des paquets Hello (à observer avec `tcpdump`) :
+  @@{mcast:>224.0.0.5|224.0.0.6|224.0.0.9|255.255.255.255}@@
+  et numéro de protocole IP utilisé par OSPF : @@{proto:[0-9]+}@@
+""": """
+Öffnen Sie auf `r1` und `r2` die Shell `vtysh` und erkunden Sie die vorhandene Konfiguration
+(`show running-config`) sowie die Befehle `show ip ospf`, `show ip ospf interface`,
+`show ip ospf neighbor` und `show ip ospf database`. Prüfen Sie von `m1` aus, dass Sie vorerst
+keine andere Maschine `mX` erreichen.
+
+- Router-ID von `r2` (keine ist konfiguriert: Woher kommt dieser Wert?): @@{rid_r2:[0-9.]+}@@
+- OSPF-Kosten des Interfaces `eth1` von `r1`: @@{cost:[0-9]+}@@
+- **Hello**-Intervall in Sekunden: @@{hello:[0-9]+}@@  und **Dead**-Intervall: @@{dead:[0-9]+}@@
+- Zustand der Beziehung zwischen `r1` und `r2`: @@{state:>Down|Init|2-Way|ExStart|Exchange|Loading|Full}@@
+- Multicast-Zieladresse der Hello-Pakete (mit `tcpdump` zu beobachten):
+  @@{mcast:>224.0.0.5|224.0.0.6|224.0.0.9|255.255.255.255}@@
+  und von OSPF verwendete IP-Protokollnummer: @@{proto:[0-9]+}@@
+""",
+    """
+**Solution.** Rien à configurer : `vtysh -c "show ip ospf neighbor"` et
+`vtysh -c "show ip ospf interface eth1"` sur `r1`, `tcpdump -ni eth1 ip proto 89` pour les Hello.
+
+- router-id de `r2` : **`{rid_r2}`**, la plus grande adresse IP de ses interfaces au démarrage
+  de FRR (aucun `ospf router-id` dans sa configuration ; `r1` a `1.1.1.1`, configuré) ;
+- coût de `eth1` de `r1` : **10** (référence 100 000 Mbit/s ÷ 10 000 Mbit/s annoncés par
+  l'interface) ;
+- Hello **10** s, Dead **40** s ;
+- état **Full** : sur `core`, `r2` est DR (plus grand router-id) et `r1` BDR ;
+- Hello envoyés à **224.0.0.5** (tous les routeurs OSPF ; `224.0.0.6` est l'adresse du DR et du
+  BDR), protocole IP **89**.
+
+`m1` ne joint aucune autre machine `mX` : leurs routeurs n'annoncent encore rien, `r1` ne connaît
+que `net1`, `core`, `l14` et `l24`.
+
+Évaluation : `decouverte_router_id_r2` (1 point : la réponse est comparée au router-id lu sur
+`r2`), `decouverte_cout_defaut` (1), `decouverte_timers` (1), `decouverte_multicast_proto_typed`
+(0,5 : protocole 89), et, pour l'évaluation de l'enseignant seulement (choix dans une liste),
+`decouverte_etat_voisin` (1) et `decouverte_multicast_proto` (0,5 : adresse 224.0.0.5).
+""": """
+**Lösung.** Nichts zu konfigurieren: `vtysh -c "show ip ospf neighbor"` und
+`vtysh -c "show ip ospf interface eth1"` auf `r1`, `tcpdump -ni eth1 ip proto 89` für die Hellos.
+
+- Router-ID von `r2`: **`{rid_r2}`**, die höchste IP-Adresse seiner Interfaces beim Start
+  von FRR (kein `ospf router-id` in seiner Konfiguration; `r1` hat `1.1.1.1`, konfiguriert);
+- Kosten von `eth1` auf `r1`: **10** (Referenz 100.000 Mbit/s ÷ 10.000 Mbit/s, die das
+  Interface meldet);
+- Hello **10** s, Dead **40** s;
+- Zustand **Full**: Auf `core` ist `r2` DR (höchste Router-ID) und `r1` BDR;
+- Hellos werden an **224.0.0.5** gesendet (alle OSPF-Router; `224.0.0.6` ist die Adresse des DR
+  und des BDR), IP-Protokoll **89**.
+
+`m1` erreicht keine andere Maschine `mX`: Deren Router kündigen noch nichts an, `r1` kennt nur
+`net1`, `core`, `l14` und `l24`.
+
+Bewertung: `decouverte_router_id_r2` (1 Punkt: Die Antwort wird mit der auf `r2` gelesenen
+Router-ID verglichen), `decouverte_cout_defaut` (1), `decouverte_timers` (1),
+`decouverte_multicast_proto_typed` (0,5: Protokoll 89) und, nur für die Bewertung durch die
+Lehrkraft (Auswahl aus einer Liste), `decouverte_etat_voisin` (1) und `decouverte_multicast_proto`
+(0,5: Adresse 224.0.0.5).
+""",
+    "router-id de r2": "Router-ID von r2",
+    "coût par défaut d'une interface": "Standardkosten eines Interfaces",
+    "intervalles Hello et Dead par défaut": "Standardwerte von Hello- und Dead-Intervall",
+    "état de la relation r1–r2": "Zustand der Beziehung r1–r2",
+    "numéro de protocole d'OSPF": "Protokollnummer von OSPF",
+    "adresse multicast d'OSPF": "Multicast-Adresse von OSPF",
+    "Partie 2 — Aire 0 : configuration de r3 et r4": "Teil 2 — Area 0: Konfiguration von r3 und r4",
+    "Aire 0 : configuration de r3 et r4": "Area 0: Konfiguration von r3 und r4",
+    """
+Configurez OSPF dans l'aire 0 sur les routeurs `r3` et `r4` :
+
+- `r3` : router-id `3.3.3.3`, interface `eth0` (réseau `core` `{core}`) ;
+- `r4` : router-id `4.4.4.4`, interfaces `eth0` (réseau `net4` `{net4}`), `eth1` (lien vers
+  `r1`, `{l14}`) et `eth2` (lien vers `r2`, `{l24}`). L'interface `eth0` mène à un réseau
+  d'hôtes sans routeur : déclarez-la **passive** (le réseau est annoncé mais aucun Hello n'y
+  est envoyé). Ne touchez pas encore à `eth3`.
+
+Vérifiez que `r3` et `r4` ont bien des voisins en état `Full`, que `m1` et `m4` se joignent
+(`ping`, `traceroute`) et observez la table de routage de `r3` (`ip route`, `show ip ospf route`).
+""": """
+Konfigurieren Sie OSPF in Area 0 auf den Routern `r3` und `r4`:
+
+- `r3`: Router-ID `3.3.3.3`, Interface `eth0` (Netz `core` `{core}`);
+- `r4`: Router-ID `4.4.4.4`, Interfaces `eth0` (Netz `net4` `{net4}`), `eth1` (Link zu
+  `r1`, `{l14}`) und `eth2` (Link zu `r2`, `{l24}`). Das Interface `eth0` führt zu einem
+  Host-Netz ohne Router: Deklarieren Sie es als **passiv** (das Netz wird angekündigt, aber es
+  werden dort keine Hellos gesendet). Lassen Sie `eth3` vorerst unverändert.
+
+Prüfen Sie, dass `r3` und `r4` tatsächlich Nachbarn im Zustand `Full` haben, dass sich `m1` und
+`m4` gegenseitig erreichen (`ping`, `traceroute`), und sehen Sie sich die Routingtabelle von `r3`
+an (`ip route`, `show ip ospf route`).
+""",
+    """
+**Solution.** Dans `vtysh`, après `configure terminal` (puis `end` et `write`) :
+
+```
+! r3
+router ospf
+ ospf router-id {rid_r3}
+ network {core} area 0
+!
+! r4
+router ospf
+ ospf router-id {rid_r4}
+ passive-interface eth0
+ network {net4} area 0
+ network {l14} area 0
+ network {l24} area 0
+```
+
+- `show ip ospf neighbor` sur `r3` : `r1` et `r2` en `Full` (le DR et le BDR de `core` ; `r3`,
+  arrivé après l'élection, est `DROther`) ; sur `r4` : `r1` par `eth1` et `r2` par `eth2`.
+- `show running-config` réécrit `passive-interface eth0` en `ip ospf passive` sous
+  `interface eth0` ; `show ip ospf interface eth0` affiche *No Hellos (Passive interface)*.
+- Le router-id est donné avant les `network` : défini après, il ne serait pris en compte
+  qu'après `clear ip ospf process`.
+
+Évaluation : `aire0_r3_voisins` (2 points : `r3` voit `r1` et `r2` en `Full`), `aire0_r4_voisins`
+(2 : `r4` voit `r1` par `eth1` et `r2` par `eth2`), `aire0_router_ids` (1), `aire0_r4_eth0_passive`
+(1 : `eth0` de `r4` est dans OSPF et passive), `aire0_pings_m1_m4` (2 : `ping` dans les deux sens).
+""": """
+**Lösung.** In `vtysh`, nach `configure terminal` (danach `end` und `write`):
+
+```
+! r3
+router ospf
+ ospf router-id {rid_r3}
+ network {core} area 0
+!
+! r4
+router ospf
+ ospf router-id {rid_r4}
+ passive-interface eth0
+ network {net4} area 0
+ network {l14} area 0
+ network {l24} area 0
+```
+
+- `show ip ospf neighbor` auf `r3`: `r1` und `r2` in `Full` (der DR und der BDR von `core`;
+  `r3`, nach der Wahl hinzugekommen, ist `DROther`); auf `r4`: `r1` über `eth1` und `r2` über
+  `eth2`.
+- `show running-config` schreibt `passive-interface eth0` als `ip ospf passive` unter
+  `interface eth0` um; `show ip ospf interface eth0` zeigt *No Hellos (Passive interface)* an.
+- Die Router-ID wird vor den `network`-Befehlen angegeben: Danach festgelegt, würde sie erst
+  nach `clear ip ospf process` berücksichtigt.
+
+Bewertung: `aire0_r3_voisins` (2 Punkte: `r3` sieht `r1` und `r2` in `Full`), `aire0_r4_voisins`
+(2: `r4` sieht `r1` über `eth1` und `r2` über `eth2`), `aire0_router_ids` (1),
+`aire0_r4_eth0_passive` (1: `eth0` von `r4` ist in OSPF und passiv), `aire0_pings_m1_m4`
+(2: `ping` in beide Richtungen).
+""",
+    "Chemins de coût égal": "Pfade mit gleichen Kosten",
+    """
+Sur `r3`, combien la route vers le réseau `net4` (`{net4}`) possède-t-elle de prochains sauts
+(*nexthop*) ? Expliquez-le à partir des coûts des chemins possibles : @@{{nexthops:[0-9]+}}@@
+""": """
+Wie viele Next Hops (*nexthop*) hat auf `r3` die Route zum Netz `net4` (`{net4}`)?
+Erklären Sie dies anhand der Kosten der möglichen Pfade: @@{{nexthops:[0-9]+}}@@
+""",
+    """
+**Solution.** **2** prochains sauts : `ip route show {net4}` sur `r3` affiche deux `nexthop`,
+`{r1_core}` (`r1`) et `{r2_core}` (`r2`). Les deux chemins ont le même coût, 30 : sortie de `r3`
+par `core` (10), puis `r1` → `l14` (10) ou `r2` → `l24` (10), puis `r4` → `net4` (10). À coût
+égal, OSPF installe tous les prochains sauts (ECMP).
+
+Évaluation : `aire0_ecmp_r3` (1 point).
+""": """
+**Lösung.** **2** Next Hops: `ip route show {net4}` auf `r3` zeigt zwei `nexthop` an,
+`{r1_core}` (`r1`) und `{r2_core}` (`r2`). Beide Pfade haben dieselben Kosten, 30: Ausgang von
+`r3` über `core` (10), dann `r1` → `l14` (10) oder `r2` → `l24` (10), dann `r4` → `net4` (10).
+Bei gleichen Kosten installiert OSPF alle Next Hops (ECMP).
+
+Bewertung: `aire0_ecmp_r3` (1 Punkt).
+""",
+    "r3 est en état Full avec r1 et r2": "r3 ist im Zustand Full mit r1 und r2",
+    "r4 est en état Full avec r1 (eth1) et r2 (eth2)": "r4 ist im Zustand Full mit r1 (eth1) und r2 (eth2)",
+    "router-id 3.3.3.3 et 4.4.4.4": "Router-ID 3.3.3.3 und 4.4.4.4",
+    "eth0 de r4 est annoncée dans OSPF et passive": "eth0 von r4 wird in OSPF angekündigt und ist passiv",
+    "m1 et m4 se joignent": "m1 und m4 erreichen sich gegenseitig",
+    "nombre de prochains sauts de r3 vers net4": "Zahl der Next Hops von r3 zu net4",
+    "Partie 3 — Coûts et choix des chemins": "Teil 3 — Kosten und Wahl der Pfade",
+    "Coûts et choix des chemins": "Kosten und Wahl der Pfade",
+    """
+Depuis `m4`, faites un `traceroute` vers `m1` : le trafic passe par le lien direct `r4`–`r1`.
+
+1. Fixez à **{cost}** le coût du lien `l14` **aux deux extrémités** (`ip ospf cost` sur `eth2`
+   de `r1` et sur `eth1` de `r4`) de façon que le trafic entre `m1` et `m4` passe par `r2`
+   **dans les deux sens**. Vérifiez avec `traceroute` et `ip route` sur `r1` et `r4`.
+2. Sur **tous** les routeurs OSPF de l'aire 0 (`r1` à `r4` ; pensez à le refaire sur ceux
+   que vous configurerez ensuite), fixez la bande passante de référence à **{ref} Mbit/s**
+   (`auto-cost reference-bandwidth`). Observez le nouveau coût des interfaces
+   (`show ip ospf interface`) et vérifiez que le trafic `m1`–`m4` passe toujours par `r2`.
+3. Sur `r3`, déclarez que l'interface `eth0` est un lien à **1000 Mbit/s** (commande
+   `bandwidth`, mode interface) et observez le coût calculé.
+""": """
+Führen Sie von `m4` aus ein `traceroute` zu `m1` aus: Der Verkehr läuft über den direkten Link
+`r4`–`r1`.
+
+1. Setzen Sie die Kosten des Links `l14` **an beiden Enden** auf **{cost}** (`ip ospf cost` auf
+   `eth2` von `r1` und auf `eth1` von `r4`), sodass der Verkehr zwischen `m1` und `m4`
+   **in beiden Richtungen** über `r2` läuft. Prüfen Sie dies mit `traceroute` und `ip route`
+   auf `r1` und `r4`.
+2. Setzen Sie auf **allen** OSPF-Routern der Area 0 (`r1` bis `r4`; denken Sie daran, dies auf
+   den Routern zu wiederholen, die Sie später konfigurieren) die Referenzbandbreite auf
+   **{ref} Mbit/s** (`auto-cost reference-bandwidth`). Beobachten Sie die neuen Kosten der
+   Interfaces (`show ip ospf interface`) und prüfen Sie, dass der Verkehr `m1`–`m4` weiterhin
+   über `r2` läuft.
+3. Deklarieren Sie auf `r3`, dass das Interface `eth0` ein Link mit **1000 Mbit/s** ist (Befehl
+   `bandwidth`, Interface-Modus), und beobachten Sie die berechneten Kosten.
+""",
+    """
+**Solution.** Au départ `r4` joint `net1` par le lien direct `l14` : coût 20 (10 + 10), contre 30
+par `r2`.
+
+```
+! étape 1 — r1
+interface eth2
+ ip ospf cost {cost}
+! étape 1 — r4
+interface eth1
+ ip ospf cost {cost}
+!
+! étape 2 — r1, r2, r3 et r4
+router ospf
+ auto-cost reference-bandwidth {ref}
+!
+! étape 3 — r3
+interface eth0
+ bandwidth 1000
+```
+
+1. Le coût est celui de l'interface de **sortie** : celui de `eth1` de `r4` détourne le sens
+   `m4` → `m1`, celui de `eth2` de `r1` le sens retour. Le chemin direct coûte alors {cost} + 10,
+   contre 30 par `r2` : `ip route` montre `net1` par `{r2_l24}` sur `r4` et `net4` par
+   `{r2_core}` sur `r1`.
+2. Une interface à 10 Gbit/s passe du coût 10 au coût **{auto_cost}** ({ref} ÷ 10 000) ; `l14`
+   garde {cost} (un coût fixé l'emporte). Le trafic passe toujours par `r2` : 3 × {auto_cost}
+   contre {cost} + {auto_cost}. FRR rappelle que la référence doit être la même partout.
+3. `eth0` de `r3` prend le coût **{bw_cost}** ({ref} ÷ 1000) : `show ip ospf interface eth0`.
+
+Évaluation : `couts_l14_valeur` (1 point : coût {cost} lu aux deux extrémités),
+`couts_chemin_r4_vers_net1` et `couts_chemin_r1_vers_net4` (1 chacun : la route du noyau n'a que
+`r2` pour prochain saut), `couts_auto_cost_config` (2 : la référence dans la configuration des
+quatre routeurs ; 1 point si deux ou trois l'ont), `couts_auto_cost_effet` (1 : le coût de `eth0`
+de `r2` suit la nouvelle référence), `couts_bandwidth_r3` (1 : `bandwidth 1000` dans la
+configuration de `r3` et coût correspondant).
+""": """
+**Lösung.** Zu Beginn erreicht `r4` das Netz `net1` über den direkten Link `l14`: Kosten 20 (10 + 10),
+gegenüber 30 über `r2`.
+
+```
+! Schritt 1 — r1
+interface eth2
+ ip ospf cost {cost}
+! Schritt 1 — r4
+interface eth1
+ ip ospf cost {cost}
+!
+! Schritt 2 — r1, r2, r3 und r4
+router ospf
+ auto-cost reference-bandwidth {ref}
+!
+! Schritt 3 — r3
+interface eth0
+ bandwidth 1000
+```
+
+1. Es zählen die Kosten des **ausgehenden** Interfaces: Die Kosten auf `eth1` von `r4` lenken
+   die Richtung `m4` → `m1` um, die auf `eth2` von `r1` die Rückrichtung. Der direkte Pfad
+   kostet dann {cost} + 10, gegenüber 30 über `r2`: `ip route` zeigt `net1` über `{r2_l24}` auf
+   `r4` und `net4` über `{r2_core}` auf `r1`.
+2. Ein 10-Gbit/s-Interface geht von Kosten 10 auf Kosten **{auto_cost}** ({ref} ÷ 10.000);
+   `l14` behält {cost} (festgelegte Kosten haben Vorrang). Der Verkehr läuft weiterhin über
+   `r2`: 3 × {auto_cost} gegenüber {cost} + {auto_cost}. FRR weist darauf hin, dass die
+   Referenz überall gleich sein muss.
+3. `eth0` von `r3` erhält die Kosten **{bw_cost}** ({ref} ÷ 1000): `show ip ospf interface eth0`.
+
+Bewertung: `couts_l14_valeur` (1 Punkt: Kosten {cost} an beiden Enden gelesen),
+`couts_chemin_r4_vers_net1` und `couts_chemin_r1_vers_net4` (je 1: Die Kernel-Route hat nur
+`r2` als Next Hop), `couts_auto_cost_config` (2: die Referenz in der Konfiguration der vier
+Router; 1 Punkt, wenn zwei oder drei sie haben), `couts_auto_cost_effet` (1: Die Kosten des
+Interfaces `eth0` von `r2` folgen der neuen Referenz), `couts_bandwidth_r3` (1: `bandwidth 1000`
+in der Konfiguration von `r3` und entsprechende Kosten).
+""",
+    "Vérification du chemin": "Prüfung des Pfades",
+    """
+Après l'étape 1, par quel routeur passe le trafic de `m4` vers `m1` ? @@{via:>r1|r2|r3|r4}@@
+""": """
+Über welchen Router läuft nach Schritt 1 der Verkehr von `m4` zu `m1`? @@{via:>r1|r2|r3|r4}@@
+""",
+    """
+**Solution.** Par **`r2`** : `traceroute m1` depuis `m4` affiche `r4`, `r2-eth1`, `r1-eth1` puis
+`m1` (chaque routeur répond avec l'adresse de l'interface par laquelle sa réponse repart vers `m4`).
+
+Évaluation : `couts_via_r2` (1 point, évaluation de l'enseignant seulement).
+""": """
+**Lösung.** Über **`r2`**: `traceroute m1` von `m4` aus zeigt `r4`, `r2-eth1`, `r1-eth1` und dann
+`m1` an (jeder Router antwortet mit der Adresse des Interfaces, über das seine Antwort zu `m4`
+zurückgeht).
+
+Bewertung: `couts_via_r2` (1 Punkt, nur Bewertung durch die Lehrkraft).
+""",
+    "coût {cost} sur les deux extrémités de l14": "Kosten {cost} an beiden Enden von l14",
+    "r4 route net1 uniquement via r2": "r4 routet net1 nur über r2",
+    "r1 route net4 uniquement via r2": "r1 routet net4 nur über r2",
+    "routeur traversé après modification des coûts": "durchlaufener Router nach Änderung der Kosten",
+    "auto-cost reference-bandwidth {ref} sur r1, r2, r3 et r4": "auto-cost reference-bandwidth {ref} auf r1, r2, r3 und r4",
+    "le coût des interfaces suit la nouvelle référence (eth0 de r2)": "die Kosten der Interfaces folgen der neuen Referenz (eth0 von r2)",
+    "bandwidth 1000 sur eth0 de r3 et coût correspondant": "bandwidth 1000 auf eth0 von r3 und entsprechende Kosten",
+    "Partie 4 — Élection du DR et du BDR": "Teil 4 — Wahl des DR und des BDR",
+    "Élection du DR et du BDR sur le réseau core": "Wahl des DR und des BDR im Netz core",
+    """
+Sur le réseau `core` ({core}), notez quel routeur est **DR** et lequel est **BDR**
+(`show ip ospf interface` ou `show ip ospf neighbor`) et expliquez ce résultat.
+
+Faites en sorte que **`r3` soit le DR** et **`r1` le BDR**, et que `r2` ne puisse **jamais**
+être élu (priorités 100, 50 et 0). L'élection n'étant pas préemptive, il faudra relancer
+le processus OSPF (`clear ip ospf process`) sur les routeurs qui détiennent actuellement
+les rôles DR et BDR, puis patienter jusqu'à une minute et demie.
+""": """
+Notieren Sie für das Netz `core` ({core}), welcher Router **DR** und welcher **BDR** ist
+(`show ip ospf interface` oder `show ip ospf neighbor`), und erklären Sie dieses Ergebnis.
+
+Sorgen Sie dafür, dass **`r3` DR** und **`r1` BDR** wird und dass `r2` **niemals** gewählt
+werden kann (Prioritäten 100, 50 und 0). Da die Wahl nicht präemptiv ist, müssen Sie den
+OSPF-Prozess (`clear ip ospf process`) auf den Routern neu starten, die derzeit die Rollen DR
+und BDR innehaben, und dann bis zu anderthalb Minuten warten.
+""",
+    """
+**Solution.** Au départ `r2` est DR et `r1` BDR : à priorité égale (1), le plus grand router-id
+l'emporte, et celui de `r2` (`{rid_r2}`, sa plus grande adresse) dépasse `1.1.1.1`. `r3`
+(`3.3.3.3`), arrivé après l'élection, reste `DROther` : l'élection n'est pas préemptive.
+
+```
+! r3
+interface eth0
+ ip ospf priority 100
+! r1
+interface eth1
+ ip ospf priority 50
+! r2
+interface eth0
+ ip ospf priority 0
+```
+
+puis, sur `r1` et sur `r2` (mode privilégié de `vtysh`) : `clear ip ospf process`. Leurs
+adjacences tombent, `r3` se retrouve seul et devient DR ; `r1` revient avec la priorité 50 et
+devient BDR ; `r2` (priorité 0) ne peut plus être élu. Vérification sur `r2` :
+`show ip ospf neighbor` affiche `r3` en `Full/DR` et `r1` en `Full/Backup`, et
+`show ip ospf interface eth0` l'état `DROther`.
+
+Évaluation : `dr_r3` (2 points : le DR de `core`, vu de `r2`, est le router-id de `r3`), `bdr_r1`
+(1 : le BDR est `r1`, compté seulement si `r3` est DR — `r1` est déjà BDR au départ), `dr_priorites`
+(1 : priorités 100 / 50 / 0 et `r2` en `DROther`).
+""": """
+**Lösung.** Zu Beginn ist `r2` DR und `r1` BDR: Bei gleicher Priorität (1) gewinnt die höchste
+Router-ID, und die von `r2` (`{rid_r2}`, seine höchste Adresse) liegt über `1.1.1.1`. `r3`
+(`3.3.3.3`), nach der Wahl hinzugekommen, bleibt `DROther`: Die Wahl ist nicht präemptiv.
+
+```
+! r3
+interface eth0
+ ip ospf priority 100
+! r1
+interface eth1
+ ip ospf priority 50
+! r2
+interface eth0
+ ip ospf priority 0
+```
+
+danach auf `r1` und auf `r2` (privilegierter Modus von `vtysh`): `clear ip ospf process`. Ihre
+Nachbarschaften brechen zusammen, `r3` bleibt allein zurück und wird DR; `r1` kommt mit der
+Priorität 50 zurück und wird BDR; `r2` (Priorität 0) kann nicht mehr gewählt werden. Prüfung
+auf `r2`: `show ip ospf neighbor` zeigt `r3` in `Full/DR` und `r1` in `Full/Backup` an, und
+`show ip ospf interface eth0` den Zustand `DROther`.
+
+Bewertung: `dr_r3` (2 Punkte: Der DR von `core`, von `r2` aus gesehen, ist die Router-ID von
+`r3`), `bdr_r1` (1: Der BDR ist `r1`, nur gezählt, wenn `r3` DR ist — `r1` ist zu Beginn bereits
+BDR), `dr_priorites` (1: Prioritäten 100 / 50 / 0 und `r2` in `DROther`).
+""",
+    "r3 est le DR du réseau core": "r3 ist der DR des Netzes core",
+    "r1 est le BDR du réseau core": "r1 ist der BDR des Netzes core",
+    "priorités 100 / 50 / 0 et r2 en DROther": "Prioritäten 100 / 50 / 0 und r2 in DROther",
+    "Partie 5 — Aire 2 et agrégation de routes": "Teil 5 — Area 2 und Aggregation von Routen",
+    "Une seconde aire : l'aire 2": "Eine zweite Area: Area 2",
+    """
+Les routeurs `r6` et `r7` et l'interface `eth3` de `r4` forment l'**aire 2** :
+
+- `r6` : router-id `6.6.6.6`, interfaces `eth0` (`{net6}`, passive), `eth1` (`{l46}`) et
+  `eth2` (`{l67}`), toutes dans l'aire 2 ;
+- `r7` : router-id `7.7.7.7`, interfaces `eth0` (`{net7}`, passive) et `eth1` (`{l67}`)
+  dans l'aire 2 ;
+- `r4` : ajoutez `eth3` (`{l46}`) dans l'aire 2 (`network … area 2`, ou `ip ospf area 2`
+  en mode interface). `r4` devient un **ABR** (`show ip ospf`).
+
+N'oubliez pas la bande passante de référence ({ref}) sur les nouveaux routeurs.
+Vérifiez que `m6` et `m7` joignent `m1` et `m4`, puis comparez `show ip ospf route` sur `r1`
+et sur `r7` (routes `IA`).
+
+**Agrégation** : les quatre réseaux de l'aire 2 sont contigus. Déterminez le plus petit
+préfixe qui les contient tous et configurez sur l'ABR (`area 2 range PREFIXE`) l'agrégation
+de l'aire 2 vers le backbone. Vérifiez sur `r1` que les quatre routes ont été remplacées par
+une seule.
+""": """
+Die Router `r6` und `r7` sowie das Interface `eth3` von `r4` bilden die **Area 2**:
+
+- `r6`: Router-ID `6.6.6.6`, Interfaces `eth0` (`{net6}`, passiv), `eth1` (`{l46}`) und
+  `eth2` (`{l67}`), alle in Area 2;
+- `r7`: Router-ID `7.7.7.7`, Interfaces `eth0` (`{net7}`, passiv) und `eth1` (`{l67}`)
+  in Area 2;
+- `r4`: Fügen Sie `eth3` (`{l46}`) der Area 2 hinzu (`network … area 2` oder `ip ospf area 2`
+  im Interface-Modus). `r4` wird zum **ABR** (`show ip ospf`).
+
+Vergessen Sie nicht die Referenzbandbreite ({ref}) auf den neuen Routern.
+Prüfen Sie, dass `m6` und `m7` die Hosts `m1` und `m4` erreichen, und vergleichen Sie dann
+`show ip ospf route` auf `r1` und auf `r7` (Routen `IA`).
+
+**Aggregation**: Die vier Netze der Area 2 sind zusammenhängend. Bestimmen Sie das kleinste
+Präfix, das sie alle enthält, und konfigurieren Sie auf dem ABR (`area 2 range PRÄFIX`) die
+Aggregation der Area 2 zum Backbone hin. Prüfen Sie auf `r1`, dass die vier Routen durch eine
+einzige ersetzt wurden.
+""",
+    """
+**Solution.**
+
+```
+! r6
+router ospf
+ ospf router-id {rid_r6}
+ auto-cost reference-bandwidth {ref}
+ passive-interface eth0
+ network {net6} area 2
+ network {l46} area 2
+ network {l67} area 2
+!
+! r7
+router ospf
+ ospf router-id {rid_r7}
+ auto-cost reference-bandwidth {ref}
+ passive-interface eth0
+ network {net7} area 2
+ network {l67} area 2
+!
+! r4
+router ospf
+ network {l46} area 2
+ area 2 range {range}
+```
+
+- `show ip ospf` sur `r4` : *This router is an ABR* ; `show ip ospf route` montre sur `r1` les
+  réseaux de l'aire 2 en `N IA` et sur `r7` ceux de l'aire 0 en `N IA`.
+- Agrégation : `{net6}`, `{net7}`, `{l46}` et `{l67}` tiennent tous dans **`{range}`**, le plus
+  petit préfixe qui les contient (voir la question suivante). Après `area 2 range`, `r1` n'a plus
+  qu'une route `{range}` au lieu de quatre (`ip route`, `show ip ospf route`).
+
+Évaluation : `aire2_abr_r4` (1 point : `eth3` de `r4` dans l'aire 2 et `r4` ABR), `aire2_voisins`
+(1 : `r6` voit `r4` par `eth1` et `r7` par `eth2` en `Full`), `aire2_router_ids` (1), `aire2_pings`
+(1 : `m1` → `m6`, `m4` → `m7`, `m7` → `m1`), `aire2_range_r1` (1 : `r1` a une route OSPF vers
+`{range}`), `aire2_range_pas_de_detail` (1 : et plus aucune des quatre routes détaillées).
+""": """
+**Lösung.**
+
+```
+! r6
+router ospf
+ ospf router-id {rid_r6}
+ auto-cost reference-bandwidth {ref}
+ passive-interface eth0
+ network {net6} area 2
+ network {l46} area 2
+ network {l67} area 2
+!
+! r7
+router ospf
+ ospf router-id {rid_r7}
+ auto-cost reference-bandwidth {ref}
+ passive-interface eth0
+ network {net7} area 2
+ network {l67} area 2
+!
+! r4
+router ospf
+ network {l46} area 2
+ area 2 range {range}
+```
+
+- `show ip ospf` auf `r4`: *This router is an ABR*; `show ip ospf route` zeigt auf `r1` die
+  Netze der Area 2 als `N IA` und auf `r7` die der Area 0 als `N IA`.
+- Aggregation: `{net6}`, `{net7}`, `{l46}` und `{l67}` passen alle in **`{range}`**, das
+  kleinste Präfix, das sie enthält (siehe die nächste Frage). Nach `area 2 range` hat `r1` statt
+  vier nur noch eine Route `{range}` (`ip route`, `show ip ospf route`).
+
+Bewertung: `aire2_abr_r4` (1 Punkt: `eth3` von `r4` in Area 2 und `r4` ABR), `aire2_voisins`
+(1: `r6` sieht `r4` über `eth1` und `r7` über `eth2` in `Full`), `aire2_router_ids` (1),
+`aire2_pings` (1: `m1` → `m6`, `m4` → `m7`, `m7` → `m1`), `aire2_range_r1` (1: `r1` hat eine
+OSPF-Route zu `{range}`), `aire2_range_pas_de_detail` (1: und keine der vier detaillierten
+Routen mehr).
+""",
+    "Préfixe agrégé de l'aire 2": "Aggregiertes Präfix der Area 2",
+    "Préfixe utilisé dans `area 2 range` : @@{range:[0-9./]+}@@": "In `area 2 range` verwendetes Präfix: @@{range:[0-9./]+}@@",
+    """
+
+**Solution.** **`{range}`**. Les deux réseaux d'hôtes `{net6}` et `{net7}` sont deux /24
+consécutifs et les deux liens `{l46}` et `{l67}` sont des /30 du /24 suivant : il faut un /22
+pour les couvrir tous (un /23 ne contient que les deux premiers /24).
+
+Évaluation : `aire2_prefixe_agrege` (1 point : la réponse désigne le réseau `{range}`).
+""": """
+
+**Lösung.** **`{range}`**. Die beiden Host-Netze `{net6}` und `{net7}` sind zwei
+aufeinanderfolgende /24, und die beiden Links `{l46}` und `{l67}` sind /30 aus dem folgenden
+/24: Man braucht ein /22, um sie alle abzudecken (ein /23 enthält nur die ersten beiden /24).
+
+Bewertung: `aire2_prefixe_agrege` (1 Punkt: Die Antwort bezeichnet das Netz `{range}`).
+""",
+    "eth3 de r4 est dans l'aire 2 et r4 est ABR": "eth3 von r4 ist in Area 2 und r4 ist ABR",
+    "r6 est en état Full avec r4 et r7": "r6 ist im Zustand Full mit r4 und r7",
+    "router-id 6.6.6.6 et 7.7.7.7": "Router-ID 6.6.6.6 und 7.7.7.7",
+    "m6 et m7 joignent m1 et m4": "m6 und m7 erreichen m1 und m4",
+    "préfixe agrégé de l'aire 2": "aggregiertes Präfix der Area 2",
+    "r1 possède la route agrégée {range}": "r1 besitzt die aggregierte Route {range}",
+    "r1 ne voit plus les préfixes détaillés de l'aire 2 (suppose la route agrégée)": "r1 sieht die detaillierten Präfixe der Area 2 nicht mehr (setzt die aggregierte Route voraus)",
+    "Partie 6 — Routes externes (ASBR)": "Teil 6 — Externe Routen (ASBR)",
+    "Routes externes : r1 devient ASBR": "Externe Routen: r1 wird ASBR",
+    """
+`r1` possède deux routes **statiques** configurées dans FRR (`show running-config`,
+`show ip route`) : une vers le réseau `{ext}` (le serveur `internet`, `{ext_host}`) et une
+route par défaut, toutes deux via un routeur extérieur au domaine OSPF. Aucun autre routeur
+ne connaît ces destinations (essayez `ping internet` depuis `m7`).
+
+Sur `r1` (mode `router ospf`) :
+
+1. redistribuez les routes statiques dans OSPF (`redistribute static`) ;
+2. annoncez la route par défaut (`default-information originate`).
+
+Observez sur `r7` la table `show ip ospf route` et `show ip route`, puis vérifiez que
+`m7` joint `internet`.
+""": """
+`r1` besitzt zwei in FRR konfigurierte **statische** Routen (`show running-config`,
+`show ip route`): eine zum Netz `{ext}` (der Server `internet`, `{ext_host}`) und eine
+Default-Route, beide über einen Router außerhalb der OSPF-Domäne. Kein anderer Router
+kennt diese Ziele (versuchen Sie `ping internet` von `m7` aus).
+
+Auf `r1` (Modus `router ospf`):
+
+1. Redistribuieren Sie die statischen Routen in OSPF (`redistribute static`);
+2. Kündigen Sie die Default-Route an (`default-information originate`).
+
+Beobachten Sie auf `r7` die Tabelle `show ip ospf route` und `show ip route`, und prüfen Sie
+dann, dass `m7` den Server `internet` erreicht.
+""",
+    """
+**Solution.**
+
+```
+! r1
+router ospf
+ redistribute static
+ default-information originate
+```
+
+- `show ip ospf` sur `r1` : *This router is an ASBR*. Les deux routes statiques de `r1`
+  (`ip route {ext} {isp}` et `ip route 0.0.0.0/0 {isp}` dans sa configuration) deviennent des
+  LSA de type 5, inondés dans tout le domaine.
+- Sur `r7`, `show ip ospf route` les range dans la table *external* : `N E2 {ext}` et
+  `N E2 0.0.0.0/0` ; `show ip route` les marque `O` et `ip route` `proto ospf`.
+- `ping internet` depuis `m7` passe : `r1` route `{ext}` vers l'extérieur, qui a une route
+  retour par `r1`.
+
+Évaluation : `externe_asbr_r1` (1 point), `externe_routes_r7` (2 : `r7` a `{ext}` et la route par
+défaut en E2, installées dans le noyau par OSPF), `externe_ping_internet` (1 : `m7` joint
+`{ext_host}`).
+""": """
+**Lösung.**
+
+```
+! r1
+router ospf
+ redistribute static
+ default-information originate
+```
+
+- `show ip ospf` auf `r1`: *This router is an ASBR*. Die beiden statischen Routen von `r1`
+  (`ip route {ext} {isp}` und `ip route 0.0.0.0/0 {isp}` in seiner Konfiguration) werden zu
+  LSAs vom Typ 5, die in die gesamte Domäne geflutet werden.
+- Auf `r7` ordnet `show ip ospf route` sie in die Tabelle *external* ein: `N E2 {ext}` und
+  `N E2 0.0.0.0/0`; `show ip route` kennzeichnet sie mit `O` und `ip route` mit `proto ospf`.
+- `ping internet` von `m7` aus funktioniert: `r1` routet `{ext}` nach außen, und von dort gibt
+  es eine Rückroute über `r1`.
+
+Bewertung: `externe_asbr_r1` (1 Punkt), `externe_routes_r7` (2: `r7` hat `{ext}` und die
+Default-Route als E2, von OSPF im Kernel installiert), `externe_ping_internet` (1: `m7` erreicht
+`{ext_host}`).
+""",
+    "Type des routes externes": "Typ der externen Routen",
+    """
+Sur `r7`, de quel type est la route vers `{ext}` (`show ip ospf route` ; le tableau des types de
+routes est dans l'onglet **Informations**, section @@ref:areas@@) ?
+@@{{type:>O|O IA|O E1|O E2}}@@  et quelle est sa métrique ? @@{{metric:[0-9]+}}@@
+""": """
+Welchen Typ hat auf `r7` die Route zu `{ext}` (`show ip ospf route`; die Tabelle der Routentypen
+steht im Reiter **Informationen**, Abschnitt @@ref:areas@@)?
+@@{{type:>O|O IA|O E1|O E2}}@@  und welche Metrik hat sie? @@{{metric:[0-9]+}}@@
+""",
+    """
+**Solution.** **O E2**, métrique **20** : `show ip ospf route` sur `r7` affiche
+`N E2 {ext} [coût/20]` (le coût jusqu'à l'ASBR, puis la métrique externe) et `show ip route`
+`O>* {ext} [110/20]`. Une route redistribuée est de type 2 avec la métrique 20 par défaut : seule
+la métrique externe compte, elle est donc la même sur tous les routeurs du domaine, quel que soit
+leur éloignement de `r1`.
+
+Évaluation : `externe_type_route_typed` (0,5 point : métrique 20) et, pour l'évaluation de
+l'enseignant seulement (choix dans une liste), `externe_type_route` (0,5 : type O E2).
+""": """
+**Lösung.** **O E2**, Metrik **20**: `show ip ospf route` auf `r7` zeigt
+`N E2 {ext} [Kosten/20]` an (die Kosten bis zum ASBR, dann die externe Metrik) und
+`show ip route` `O>* {ext} [110/20]`. Eine redistribuierte Route ist standardmäßig vom Typ 2 mit
+der Metrik 20: Nur die externe Metrik zählt, sie ist daher auf allen Routern der Domäne gleich,
+unabhängig von deren Entfernung zu `r1`.
+
+Bewertung: `externe_type_route_typed` (0,5 Punkte: Metrik 20) und, nur für die Bewertung durch
+die Lehrkraft (Auswahl aus einer Liste), `externe_type_route` (0,5: Typ O E2).
+""",
+    "r1 est ASBR": "r1 ist ASBR",
+    "r7 reçoit {ext} et la route par défaut en routes E2": "r7 erhält {ext} und die Default-Route als E2-Routen",
+    "m7 joint internet ({ext_host})": "m7 erreicht internet ({ext_host})",
+    "métrique de la route externe": "Metrik der externen Route",
+    "type de la route externe": "Typ der externen Route",
+    "Partie 7 — Aire stub (aire 1)": "Teil 7 — Stub-Area (Area 1)",
+    "Une aire stub : l'aire 1": "Eine Stub-Area: Area 1",
+    """
+Le routeur `r5` (router-id `5.5.5.5`, `eth0` = `{net5}` passive, `eth1` = `{l35}`) et
+l'interface `eth1` de `r3` forment l'**aire 1**. Configurez-les (référence {ref} comprise)
+et vérifiez que `m5` joint `m1` et `internet`, puis comparez `show ip ospf route` sur `r5`
+avec celle de `r7`.
+
+1. Transformez l'aire 1 en aire **stub** (`area 1 stub` sur `r3` **et** sur `r5` : que se
+   passe-t-il si un seul des deux est configuré ?). Observez sur `r5` la disparition des
+   routes externes, l'apparition d'une route par défaut inter-aire et l'absence de LSA de
+   type 5 dans `show ip ospf database`. `m5` doit toujours joindre `internet`.
+2. *(bonus)* Transformez l'aire 1 en aire ***totally stubby*** (`area 1 stub no-summary` sur
+   l'ABR uniquement) et observez la table de routage de `r5`.
+""": """
+Der Router `r5` (Router-ID `5.5.5.5`, `eth0` = `{net5}` passiv, `eth1` = `{l35}`) und das
+Interface `eth1` von `r3` bilden die **Area 1**. Konfigurieren Sie sie (einschließlich der
+Referenz {ref}), prüfen Sie, dass `m5` sowohl `m1` als auch `internet` erreicht, und vergleichen Sie dann
+`show ip ospf route` auf `r5` mit der Ausgabe auf `r7`.
+
+1. Machen Sie Area 1 zu einer **Stub**-Area (`area 1 stub` auf `r3` **und** auf `r5`: Was
+   passiert, wenn nur einer der beiden konfiguriert ist?). Beobachten Sie auf `r5` das
+   Verschwinden der externen Routen, das Erscheinen einer Inter-Area-Default-Route und das
+   Fehlen von LSAs vom Typ 5 in `show ip ospf database`. `m5` muss `internet` weiterhin
+   erreichen.
+2. *(Bonus)* Machen Sie Area 1 zu einer ***Totally-Stubby***-Area (`area 1 stub no-summary` nur
+   auf dem ABR) und beobachten Sie die Routingtabelle von `r5`.
+""",
+    """
+**Solution.**
+
+```
+! r5
+router ospf
+ ospf router-id {rid_r5}
+ auto-cost reference-bandwidth {ref}
+ passive-interface eth0
+ network {net5} area 1
+ network {l35} area 1
+ area 1 stub
+!
+! r3
+router ospf
+ network {l35} area 1
+ area 1 stub no-summary
+```
+
+(`area 1 stub` sur `r3` pour l'étape 1, `area 1 stub no-summary` pour le bonus.)
+
+- Avant `stub`, `r5` voit comme `r7` les réseaux des autres aires en `N IA` et les deux routes
+  externes en `N E2`.
+- `area 1 stub` d'un seul côté : le drapeau *stub* des Hello diffère, chaque routeur ignore les
+  Hello de l'autre et l'adjacence tombe (au plus tard à l'expiration de l'intervalle Dead,
+  40 s) ; elle revient quand les deux sont configurés.
+- Aire stub : les `N E2` disparaissent de `r5`, remplacées par une route par défaut inter-aire
+  (`N IA 0.0.0.0/0`, par `{r3_l35}`) ; `show ip ospf database` n'a plus de section *AS External
+  Link States*. `m5` joint toujours `internet`, par cette route par défaut.
+- *Totally stubby* : il ne reste sur `r5` que ses deux réseaux et la route par défaut.
+
+Évaluation : `stub_r5_voisin` (1 point : `r5`, router-id `{rid_r5}`, voit `r3` en `Full` et `r3`
+est ABR), `stub_ping_m5` (1 : `m5` joint `m1`), `stub_configuration` (1 : aire 1 stub sur `r3` et
+`r5`), `stub_route_par_defaut` (1 : route par défaut inter-aire de `r5` par `r3`),
+`stub_pas_de_route_externe` (1 : `{ext}` connu de `r3` mais absent de `r5`, aucun LSA de type 5
+sur `r5` ; suppose la partie 6), `stub_no_summary` (1, le bonus : `no-summary` sur `r3`, plus de
+route vers `net1` sur `r5`, `m5` joint `internet`).
+""": """
+**Lösung.**
+
+```
+! r5
+router ospf
+ ospf router-id {rid_r5}
+ auto-cost reference-bandwidth {ref}
+ passive-interface eth0
+ network {net5} area 1
+ network {l35} area 1
+ area 1 stub
+!
+! r3
+router ospf
+ network {l35} area 1
+ area 1 stub no-summary
+```
+
+(`area 1 stub` auf `r3` für Schritt 1, `area 1 stub no-summary` für den Bonus.)
+
+- Vor `stub` sieht `r5` wie `r7` die Netze der anderen Areas als `N IA` und die beiden
+  externen Routen als `N E2`.
+- `area 1 stub` nur auf einer Seite: Das *Stub*-Flag der Hellos unterscheidet sich, jeder Router
+  ignoriert die Hellos des anderen, und die Nachbarschaft bricht zusammen (spätestens nach Ablauf
+  des Dead-Intervalls, 40 s); sie kommt zurück, wenn beide konfiguriert sind.
+- Stub-Area: Die `N E2` verschwinden von `r5` und werden durch eine Inter-Area-Default-Route
+  ersetzt (`N IA 0.0.0.0/0`, über `{r3_l35}`); `show ip ospf database` hat keinen Abschnitt
+  *AS External Link States* mehr. `m5` erreicht `internet` weiterhin, über diese Default-Route.
+- *Totally Stubby*: Auf `r5` bleiben nur seine beiden Netze und die Default-Route.
+
+Bewertung: `stub_r5_voisin` (1 Punkt: `r5`, Router-ID `{rid_r5}`, sieht `r3` in `Full`, und `r3`
+ist ABR), `stub_ping_m5` (1: `m5` erreicht `m1`), `stub_configuration` (1: Area 1 Stub auf `r3`
+und `r5`), `stub_route_par_defaut` (1: Inter-Area-Default-Route von `r5` über `r3`),
+`stub_pas_de_route_externe` (1: `{ext}` ist `r3` bekannt, fehlt aber auf `r5`, kein LSA vom
+Typ 5 auf `r5`; setzt Teil 6 voraus), `stub_no_summary` (1, der Bonus: `no-summary` auf `r3`,
+keine Route mehr zu `net1` auf `r5`, `m5` erreicht `internet`).
+""",
+    "r5 (5.5.5.5) est en état Full avec r3, qui est ABR": "r5 (5.5.5.5) ist im Zustand Full mit r3, der ABR ist",
+    "m5 joint m1": "m5 erreicht m1",
+    "l'aire 1 est stub sur r3 et sur r5": "Area 1 ist Stub auf r3 und auf r5",
+    "r5 reçoit une route par défaut inter-aire de r3": "r5 erhält eine Inter-Area-Default-Route von r3",
+    "r5 ne reçoit ni la route externe ni les LSA de type 5 (suppose la partie 6)": "r5 erhält weder die externe Route noch die LSAs vom Typ 5 (setzt Teil 6 voraus)",
+    "bonus : aire 1 totally stubby (plus de routes inter-aires sur r5, internet joignable)": "Bonus: Area 1 Totally Stubby (keine Inter-Area-Routen mehr auf r5, internet erreichbar)",
+    "Partie 8 — Authentification MD5": "Teil 8 — MD5-Authentifizierung",
+    "Authentification des échanges OSPF": "Authentifizierung des OSPF-Austauschs",
+    """
+Sans authentification, n'importe quelle machine branchée sur un lien peut injecter des LSA.
+Protégez le lien `l14` (`eth2` de `r1`, `eth1` de `r4`) par une authentification **MD5**
+(mode interface) :
+
+```
+ip ospf authentication message-digest
+ip ospf message-digest-key 1 md5 {key}
+```
+
+Configurez d'abord une seule extrémité et observez `show ip ospf neighbor` (et le journal
+`/var/log/frr/frr.log`) pendant une minute, puis configurez l'autre extrémité et vérifiez
+que l'adjacence est de nouveau `Full`.
+""": """
+Ohne Authentifizierung kann jede an einen Link angeschlossene Maschine LSAs einschleusen.
+Schützen Sie den Link `l14` (`eth2` von `r1`, `eth1` von `r4`) durch eine **MD5**-Authentifizierung
+(Interface-Modus):
+
+```
+ip ospf authentication message-digest
+ip ospf message-digest-key 1 md5 {key}
+```
+
+Konfigurieren Sie zuerst nur ein Ende und beobachten Sie eine Minute lang `show ip ospf neighbor`
+(und das Log `/var/log/frr/frr.log`); konfigurieren Sie dann das andere Ende und prüfen Sie,
+dass die Nachbarschaft wieder `Full` ist.
+""",
+    """
+**Solution.**
+
+```
+! r1
+interface eth2
+ ip ospf authentication message-digest
+ ip ospf message-digest-key 1 md5 {key}
+! r4
+interface eth1
+ ip ospf authentication message-digest
+ ip ospf message-digest-key 1 md5 {key}
+```
+
+- Une seule extrémité configurée : chaque routeur rejette les paquets de l'autre (type
+  d'authentification différent, signalé dans `/var/log/frr/frr.log`) ; le voisin disparaît de
+  `show ip ospf neighbor` à l'expiration de l'intervalle Dead (40 s). Le trafic `m1`–`m4` n'est
+  pas touché : il passe par `r2` depuis la partie 3.
+- Les deux extrémités configurées : l'adjacence remonte jusqu'à `Full` ;
+  `show ip ospf interface eth1` sur `r4` affiche *Cryptographic authentication enabled* et
+  *Algorithm:MD5*.
+
+Évaluation : `auth_configuration` (2 points, 1 par extrémité : mode `message-digest` sur
+l'interface, ou sur toute l'aire 0, et clé numéro 1 égale à `{key}`), `auth_adjacence` (1 :
+l'adjacence `r1`–`r4` est `Full` et l'une des extrémités au moins est configurée).
+""": """
+**Lösung.**
+
+```
+! r1
+interface eth2
+ ip ospf authentication message-digest
+ ip ospf message-digest-key 1 md5 {key}
+! r4
+interface eth1
+ ip ospf authentication message-digest
+ ip ospf message-digest-key 1 md5 {key}
+```
+
+- Nur ein Ende konfiguriert: Jeder Router verwirft die Pakete des anderen (unterschiedlicher
+  Authentifizierungstyp, gemeldet in `/var/log/frr/frr.log`); der Nachbar verschwindet nach
+  Ablauf des Dead-Intervalls (40 s) aus `show ip ospf neighbor`. Der Verkehr `m1`–`m4` ist nicht
+  betroffen: Er läuft seit Teil 3 über `r2`.
+- Beide Enden konfiguriert: Die Nachbarschaft kommt wieder bis `Full` hoch;
+  `show ip ospf interface eth1` auf `r4` zeigt *Cryptographic authentication enabled* und
+  *Algorithm:MD5* an.
+
+Bewertung: `auth_configuration` (2 Punkte, 1 pro Ende: Modus `message-digest` auf dem Interface
+oder auf der ganzen Area 0, und Schlüssel Nummer 1 gleich `{key}`), `auth_adjacence` (1: Die
+Nachbarschaft `r1`–`r4` ist `Full`, und mindestens eines der Enden ist konfiguriert).
+""",
+    "authentification MD5 (clé 1) sur eth2 de r1 et eth1 de r4": "MD5-Authentifizierung (Schlüssel 1) auf eth2 von r1 und eth1 von r4",
+    "l'adjacence r1–r4 sur l14 est Full avec l'authentification": "die Nachbarschaft r1–r4 auf l14 ist Full mit Authentifizierung",
+    "Partie 9 — Temporisateurs et convergence": "Teil 9 — Timer und Konvergenz",
+    "Temporisateurs et temps de convergence": "Timer und Konvergenzzeit",
+    """
+Sur le lien `l24` (`eth1` de `r2`, `eth2` de `r4`), réglez l'intervalle **Hello** à
+**{hello} s** et l'intervalle **Dead** à **{dead} s** (`ip ospf hello-interval`,
+`ip ospf dead-interval`, mode interface). Configurez d'abord une seule extrémité : que
+devient l'adjacence ? Terminez la configuration et vérifiez qu'elle est de nouveau `Full`.
+
+Mesurez ensuite le temps de convergence en lançant `ping m1` depuis `m4` (le trafic passe
+par `r2`) et en provoquant deux pannes différentes du lien `l24` sur `r4` :
+
+- coupure franche : `ip link set eth2 down` (puis `ip link set eth2 up` pour rétablir) ;
+- panne silencieuse : l'interface reste active mais plus rien ne sort de `r4` par `eth2` :
+  `tc qdisc add dev eth2 root netem loss 100%` (puis `tc qdisc del dev eth2 root` pour
+  rétablir). Observez `show ip ospf neighbor` sur `r2` et sur `r4` pendant la panne.
+""": """
+Stellen Sie auf dem Link `l24` (`eth1` von `r2`, `eth2` von `r4`) das **Hello**-Intervall auf
+**{hello} s** und das **Dead**-Intervall auf **{dead} s** ein (`ip ospf hello-interval`,
+`ip ospf dead-interval`, Interface-Modus). Konfigurieren Sie zuerst nur ein Ende: Was wird aus
+der Nachbarschaft? Schließen Sie die Konfiguration ab und prüfen Sie, dass sie wieder `Full` ist.
+
+Messen Sie anschließend die Konvergenzzeit, indem Sie `ping m1` von `m4` aus starten (der Verkehr
+läuft über `r2`) und zwei verschiedene Ausfälle des Links `l24` auf `r4` herbeiführen:
+
+- harte Unterbrechung: `ip link set eth2 down` (danach `ip link set eth2 up` zum Wiederherstellen);
+- stiller Ausfall: Das Interface bleibt aktiv, aber über `eth2` verlässt nichts mehr `r4`:
+  `tc qdisc add dev eth2 root netem loss 100%` (danach `tc qdisc del dev eth2 root` zum
+  Wiederherstellen). Beobachten Sie während des Ausfalls `show ip ospf neighbor` auf `r2` und
+  auf `r4`.
+""",
+    """
+**Solution.**
+
+```
+! r2
+interface eth1
+ ip ospf hello-interval {hello}
+ ip ospf dead-interval {dead}
+! r4
+interface eth2
+ ip ospf hello-interval {hello}
+ ip ospf dead-interval {dead}
+```
+
+- Une seule extrémité configurée : les intervalles annoncés dans les Hello diffèrent, chaque
+  routeur ignore ceux de l'autre et l'adjacence tombe à l'expiration de l'intervalle Dead ; le
+  trafic `m1`–`m4` repasse alors par `l14` malgré son coût. Les deux extrémités configurées :
+  adjacence `Full`, `show ip ospf interface eth2` sur `r4` affiche `Hello {hello}s, Dead {dead}s`.
+- Coupure franche (`ip link set eth2 down` sur `r4`) : `r4` le sait aussitôt, inonde un nouveau
+  LSA par `l14` et tous les routeurs recalculent : le `ping` ne perd rien, ou un écho tout au
+  plus, et passe désormais par `l14`.
+- Panne silencieuse (`netem loss 100%` sur `eth2` de `r4`) : l'interface reste active et `r4`
+  continue d'envoyer par `eth2` le trafic de `m4`, qui est perdu. Rien ne signale la panne : `r2`,
+  qui ne reçoit plus les Hello de `r4`, ne le déclare mort qu'à l'expiration de l'intervalle Dead
+  (`show ip ospf neighbor` sur `r2` : le *Dead Time* de `r4` descend jusqu'à zéro). Ses propres
+  Hello, qui arrivent toujours à `r4`, ne citent alors plus `r4`, qui abandonne l'adjacence à son
+  tour et recalcule ses routes : le `ping` reprend par `l14` au bout d'environ {dead} s. Une fois
+  le `netem` retiré, l'adjacence se reforme en quelques secondes.
+
+Évaluation : `timers_valeurs` (1 point : Hello {hello} s et Dead {dead} s lus aux deux
+extrémités de `l24`), `timers_adjacence` (1 : l'adjacence `r2`–`r4` est `Full` et l'une des
+extrémités au moins a les nouveaux temporisateurs).
+""": """
+**Lösung.**
+
+```
+! r2
+interface eth1
+ ip ospf hello-interval {hello}
+ ip ospf dead-interval {dead}
+! r4
+interface eth2
+ ip ospf hello-interval {hello}
+ ip ospf dead-interval {dead}
+```
+
+- Nur ein Ende konfiguriert: Die in den Hellos angekündigten Intervalle unterscheiden sich, jeder
+  Router ignoriert die des anderen, und die Nachbarschaft bricht nach Ablauf des Dead-Intervalls
+  zusammen; der Verkehr `m1`–`m4` läuft dann trotz seiner Kosten wieder über `l14`. Beide Enden
+  konfiguriert: Nachbarschaft `Full`, `show ip ospf interface eth2` auf `r4` zeigt
+  `Hello {hello}s, Dead {dead}s` an.
+- Harte Unterbrechung (`ip link set eth2 down` auf `r4`): `r4` weiß es sofort, flutet ein neues
+  LSA über `l14`, und alle Router berechnen neu: Der `ping` verliert nichts oder höchstens ein
+  Echo und läuft von nun an über `l14`.
+- Stiller Ausfall (`netem loss 100%` auf `eth2` von `r4`): Das Interface bleibt aktiv, und `r4`
+  sendet den Verkehr von `m4` weiterhin über `eth2`, wo er verloren geht. Nichts meldet den
+  Ausfall: `r2`, der die Hellos von `r4` nicht mehr empfängt, erklärt ihn erst nach Ablauf des
+  Dead-Intervalls für tot (`show ip ospf neighbor` auf `r2`: Die *Dead Time* von `r4` zählt bis
+  null herunter). Seine eigenen Hellos, die `r4` weiterhin erreichen, führen `r4` dann nicht mehr
+  auf, woraufhin `r4` seinerseits die Nachbarschaft aufgibt und seine Routen neu berechnet: Der
+  `ping` läuft nach etwa {dead} s über `l14` weiter. Sobald `netem` entfernt ist, baut sich die
+  Nachbarschaft in wenigen Sekunden wieder auf.
+
+Bewertung: `timers_valeurs` (1 Punkt: Hello {hello} s und Dead {dead} s an beiden Enden von
+`l24` gelesen), `timers_adjacence` (1: Die Nachbarschaft `r2`–`r4` ist `Full`, und mindestens
+eines der Enden hat die neuen Timer).
+""",
+    "Temps de convergence observés": "Beobachtete Konvergenzzeiten",
+    """
+Temps avant que `m4` ne joigne de nouveau `m1` après la coupure franche :
+@@{link_down:>moins de 5 s|environ l'intervalle Hello|environ l'intervalle Dead|jamais}@@
+
+et après la panne silencieuse :
+@@{filtre:>moins de 5 s|environ l'intervalle Hello|environ l'intervalle Dead|jamais}@@
+""": """
+Zeit, bis `m4` nach der harten Unterbrechung `m1` wieder erreicht:
+@@{link_down:>weniger als 5 s>>>moins de 5 s|etwa das Hello-Intervall>>>environ l'intervalle Hello|etwa das Dead-Intervall>>>environ l'intervalle Dead|nie>>>jamais}@@
+
+und nach dem stillen Ausfall:
+@@{filtre:>weniger als 5 s>>>moins de 5 s|etwa das Hello-Intervall>>>environ l'intervalle Hello|etwa das Dead-Intervall>>>environ l'intervalle Dead|nie>>>jamais}@@
+""",
+    """
+**Solution.** Coupure franche : **moins de 5 s** (la panne est connue immédiatement). Panne
+silencieuse : **environ l'intervalle Dead** ({dead} s ici) : rien ne signale la panne, il faut que
+`r2` reste {dead} s sans Hello de `r4` pour que l'adjacence tombe et que les routes changent.
+
+Évaluation : `convergence_coupure` et `convergence_panne_silencieuse` (1 point chacune,
+évaluation de l'enseignant seulement).
+""": """
+**Lösung.** Harte Unterbrechung: **weniger als 5 s** (der Ausfall ist sofort bekannt). Stiller
+Ausfall: **etwa das Dead-Intervall** (hier {dead} s): Nichts meldet den Ausfall, `r2` muss
+{dead} s lang ohne Hello von `r4` bleiben, damit die Nachbarschaft zusammenbricht und sich die
+Routen ändern.
+
+Bewertung: `convergence_coupure` und `convergence_panne_silencieuse` (je 1 Punkt, nur Bewertung
+durch die Lehrkraft).
+""",
+    "Hello {hello} s / Dead {dead} s sur les deux extrémités de l24": "Hello {hello} s / Dead {dead} s an beiden Enden von l24",
+    "l'adjacence r2–r4 sur l24 est Full avec les nouveaux temporisateurs": "die Nachbarschaft r2–r4 auf l24 ist Full mit den neuen Timern",
+    "convergence après une coupure franche": "Konvergenz nach einer harten Unterbrechung",
+    "convergence après une panne silencieuse": "Konvergenz nach einem stillen Ausfall",
 }}
