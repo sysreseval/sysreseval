@@ -1023,3 +1023,265 @@ class TestPlacementPerEngine:
         two_engines(pool.costs)
         pool.status.update(d=engine_host(['kathara'], [('d0', 'kathara')]), p=engine_host(['podman']))
         assert pool.pick(lab=LAB)[0].name == 'p'                # the emptier host, whatever the lab costs there
+
+
+# ---------------------------------------------------------------------------------------------
+# the virtual machine of a host (the kathara-kvm engine)
+# ---------------------------------------------------------------------------------------------
+
+KVM = 'kathara-kvm'
+NFS = 'sre/nfs.py'                      # a lab Podman cannot run: measured at 600 MiB and 0.2 core in the machine
+NFS_COST = Cost(601.6, 0.2)
+
+
+class TestVirtualMachineFigures:
+    """The memory of a host promised to its virtual machine, and what the machine has left."""
+
+    def test_the_hold(self):
+        # running: the rest of what it may take, whatever its projects use now
+        assert C.vm_hold(4000, 900.0, False) == 3100.0 and C.vm_hold(4000, 900.0, True) == 3100.0
+        assert C.vm_hold(4000, 4100.0, False) == 0.0            # QEMU's own memory above the ceiling
+        # down: all of it once a project is being started there, nothing otherwise
+        assert C.vm_hold(4000, None, True) == 4000.0 and C.vm_hold(4000, None, False) == 0.0
+        # a host without such a machine
+        assert C.vm_hold(None, None, True) == 0.0 and C.vm_hold(0, 500.0, True) == 0.0
+
+    def test_what_the_machine_has_left(self):
+        assert C.vm_free(4000, 500, 1200.0, 600.0) == 1700.0
+        assert C.vm_free(2000, 500, 1800.0, 0.0) == -300.0      # over it: said as it is
+        assert C.vm_free(None, 500, 0.0, 0.0) is None and C.vm_free(0, 500, 0.0, 0.0) is None
+
+    def test_the_hold_is_not_free_memory_of_the_host(self):
+        values = dict(cpus=8, mem_total_mb=16000, mem_available_mb=12000, cpu_busy=0.5, committed_cpu=2.0,
+                      in_flight=[], reserve_mb=1000, cpu_target=0.75)
+        plain, held = host_load(**values), host_load(**values, hold_mb=3100.0)
+        assert (plain.mem_free_mb, held.mem_free_mb) == (11000.0, 7900.0)
+        assert held.mem_capacity_mb == plain.mem_capacity_mb and held.cpu_used == plain.cpu_used
+        assert held.fill > plain.fill
+        assert host_load(**values, hold_mb=20000.0).mem_free_mb == 0.0
+
+    def test_the_status_of_an_agent(self):
+        base = {'cpus': 8, 'mem_total_mb': 16000, 'mem_available_mb': 12000}
+        st = status_from_json({**base, 'vm_mem_mb': 4096, 'vm_used_mb': 950.5})
+        assert (st.vm_mem_mb, st.vm_used_mb) == (4096, 950.5)
+        st = status_from_json({**base, 'vm_mem_mb': 4096, 'vm_used_mb': None})      # the machine is down
+        assert (st.vm_mem_mb, st.vm_used_mb) == (4096, None)
+        st = status_from_json(base)                                                # no machine, or an older agent
+        assert (st.vm_mem_mb, st.vm_used_mb) == (None, None)
+
+    @pytest.mark.parametrize('told, kept', [
+        ({'vm_mem_mb': 10 ** 9, 'vm_used_mb': 50000}, (16000, 16000.0)),        # never more than the host
+        ({'vm_mem_mb': 4096, 'vm_used_mb': 10 ** 12}, (4096, None)),            # no figure at all
+        ({'vm_mem_mb': '4096', 'vm_used_mb': 900}, (None, None)),               # no machine: nothing is held
+        ({'vm_mem_mb': True, 'vm_used_mb': 900}, (None, None)),
+        ({'vm_mem_mb': 0, 'vm_used_mb': 900}, (None, None)),
+        ({'vm_mem_mb': -4096}, (None, None)),
+        ({'vm_mem_mb': 4096, 'vm_used_mb': 'much'}, (4096, None)),
+        ({'vm_mem_mb': 4096, 'vm_used_mb': -5}, (4096, None)),
+        ({'vm_mem_mb': 4096, 'vm_used_mb': float('nan')}, (4096, None)),
+        ({'vm_used_mb': 900}, (None, None)),
+    ])
+    def test_figures_a_broken_or_hostile_agent_sends(self, told, kept):
+        st = status_from_json({'cpus': 8, 'mem_total_mb': 16000, 'mem_available_mb': 12000, **told})
+        assert (st.vm_mem_mb, st.vm_used_mb) == kept
+
+
+def vm_host(rows=(), *, available=12000, vm_mem=4000, vm_used=None, **more):
+    """The status of a host of 8 processors and 16 GiB whose projects run with Podman or, for the
+    labs Podman cannot run, in a virtual machine that may take *vm_mem* MiB and holds *vm_used*
+    of the host now (``None``: it is down).  *rows*: ``(name, engine, lab)`` of its projects."""
+    usage_rows = [Usage(name=name, lab=lab, containers=3, mem_mb=None, cpu=None, settled=False, engine=engine)
+                  for name, engine, lab in rows]
+    return HostStatus(reachable=True, projects=len(usage_rows), cpus=8, mem_total_mb=16000, mem_available_mb=available,
+                      cpu_busy=0.0, usage=usage_rows, engines=['podman', KVM], default_engine='podman',
+                      vm_mem_mb=vm_mem, vm_used_mb=vm_used, **more)
+
+
+class TestVirtualMachinePlacement:
+    """With ``capacity = "resources"``, on a host that runs some labs in a virtual machine: the
+    machine counts on the host for all the memory it may take, as long as it runs or is being
+    started; its projects are counted in it, and no more is placed there than it holds."""
+
+    PODMAN_ROW = ('p0', 'podman', LIGHT)
+
+    @staticmethod
+    def pool(names=('a',), **statuses):
+        """1000 MiB kept free on a host, half of its processors for the projects, 500 MiB of a
+        virtual machine for its guest; the lab of the machine measured there (``NFS_COST``) and
+        only accepted by that engine among those of the hosts."""
+        pool = resources(tuple(statuses) or names, vm_memory_reserve_mb=500)
+        pool.costs.declare([{'name': NFS, 'weight': 20}])
+        pool.costs.observe([ran(f'v{i}', KVM, lab=NFS, mem=600 + i, cpu=0.2) for i in range(3)], 1000)
+        pool._lab_engines[NFS] = ('kathara', KVM)
+        pool.status.update(statuses)
+        assert pool.costs.cost(NFS, KVM) == pytest.approx(NFS_COST)
+        return pool
+
+    # -- what the machine costs its host ---------------------------------------------------------
+
+    def test_a_running_machine_counts_for_all_it_may_take(self):
+        pool = self.pool(a=vm_host([('v0', KVM, NFS)], vm_used=900.0), b=vm_host([self.PODMAN_ROW], vm_mem=None))
+        assert pool.vm_hold_of('a') == 3100.0 and pool.vm_hold_of('b') == 0.0
+        # 12000 available, 1000 kept free: 11000 without a machine, 3100 less with one
+        assert (pool.load_of('a').mem_free_mb, pool.load_of('b').mem_free_mb) == (7900.0, 11000.0)
+
+    def test_a_machine_that_is_down_counts_for_nothing(self):
+        pool = self.pool(a=vm_host([self.PODMAN_ROW]))
+        assert pool.vm_hold_of('a') == 0.0 and pool.load_of('a').mem_free_mb == 11000.0
+        assert not pool.vm_held('a')
+
+    def test_the_projects_of_the_machine_still_take_processors_of_the_host(self):
+        pool = self.pool(a=vm_host([('v0', KVM, NFS), ('v1', KVM, NFS), self.PODMAN_ROW], vm_used=1500.0))
+        assert pool.load_of('a').cpu_used == pytest.approx(0.2 + 0.2 + 0.05)
+
+    # -- a project that would run in the machine -------------------------------------------------
+
+    def test_the_project_that_starts_the_machine_needs_all_of_it_on_the_host(self):
+        """The machine is down: the lab itself is 600 MiB, and the host must have the 4000 the
+        machine may end up taking."""
+        pool = self.pool(a=vm_host([self.PODMAN_ROW], available=4900))         # 3900 left: not enough
+        with pytest.raises(PoolError) as e:
+            pool.pick(lab=NFS)
+        # as any lab without room: nothing of engines nor of a machine is said to a student
+        assert e.value.status == 503 and e.value.message == 'no host available for a new project'
+        assert pool.pick(lab=LIGHT)[0].name == 'a'                              # a project of Podman fits
+        pool = self.pool(a=vm_host([self.PODMAN_ROW], available=5100))         # 4100 left
+        host, reservation = pool.pick(lab=NFS)
+        assert host.name == 'a' and (reservation.engine, reservation.cost) == (KVM, pytest.approx(NFS_COST))
+
+    def test_while_it_starts_the_whole_machine_is_held_once(self):
+        """The start in flight: the machine is counted on the host (all of it, the lab itself
+        being inside), and the next project of Podman sees it."""
+        pool = self.pool(a=vm_host([self.PODMAN_ROW], available=5100))
+        pool.pick(lab=NFS)
+        assert pool.vm_held('a') and pool.vm_hold_of('a') == 4000.0
+        assert pool.load_of('a').mem_free_mb == pytest.approx(100.0)            # 5100 - 1000 - 4000, not - 600 more
+        assert pool.load_of('a').cpu_used == pytest.approx(0.05 + 0.2)
+        assert pool.vm_free_of('a') == pytest.approx(4000 - 500 - 601.6)
+        assert pool.pick(lab=LIGHT)[0].name == 'a'                              # 80 MiB: it fits in the 100 left
+        with pytest.raises(PoolError):
+            pool.pick(lab=LIGHT)                                                # 20 left
+        # a second project of the machine needs nothing more of the host
+        assert pool.pick(lab=NFS)[1].engine == KVM
+        assert pool.vm_hold_of('a') == 4000.0 and pool.vm_free_of('a') == pytest.approx(4000 - 500 - 2 * 601.6)
+
+    def test_in_a_machine_that_runs_a_project_costs_the_host_no_memory(self):
+        """The host has 50 MiB left once the rest of the machine is set aside: a project of
+        Podman does not fit, one more project in the machine does (it has 2300 MiB left)."""
+        pool = self.pool(a=vm_host([('v0', KVM, NFS), self.PODMAN_ROW], available=3550, vm_used=1500.0))
+        assert pool.load_of('a').mem_free_mb == pytest.approx(50.0)
+        with pytest.raises(PoolError):
+            pool.pick(lab=LIGHT)
+        host, reservation = pool.pick(lab=NFS)
+        assert host.name == 'a' and reservation.engine == KVM
+        assert pool.load_of('a').mem_free_mb == pytest.approx(50.0)             # the start in flight took none of it
+
+    def test_the_processors_of_the_host_are_still_needed(self):
+        prof = Identity(login='prof', role=ROLE_INSTRUCTOR)
+        rows = [('v0', KVM, NFS)] + [(f'h{i}', 'podman', HEAVY) for i in range(4)]     # 4.2 of the 4 cores
+        pool = self.pool(a=vm_host(rows, vm_used=1500.0))
+        with pytest.raises(PoolError) as e:
+            pool.pick(prof, host='a', lab=NFS)
+        assert e.value.message == 'the host a has not enough free processor time'
+
+    # -- a machine that is full -------------------------------------------------------------------
+
+    def test_a_machine_that_is_full_takes_no_more(self):
+        """2000 MiB, 500 of them the guest's: two projects of 600 hold, not a third, whatever
+        the memory of the host.  The lab goes to a host whose machine has room."""
+        two = [('v0', KVM, NFS), ('v1', KVM, NFS)]
+        pool = self.pool(a=vm_host(two, vm_mem=2000, vm_used=1400.0))
+        assert pool.vm_free_of('a') == pytest.approx(1500 - 2 * 601.6) and pool.load_of('a').mem_free_mb > 10000
+        with pytest.raises(PoolError) as e:
+            pool.pick(lab=NFS)
+        assert e.value.status == 503 and e.value.message == 'no host available for a new project'
+        assert pool.pick(lab=LIGHT)[0].name == 'a'                              # the host itself has room
+        pool = self.pool(a=vm_host(two, vm_mem=2000, vm_used=1400.0),
+                         b=vm_host([('v2', KVM, NFS), self.PODMAN_ROW, ('p1', 'podman', LIGHT)], vm_mem=2000,
+                                   vm_used=900.0))
+        assert pool.pick(lab=NFS)[0].name == 'b'                                # the fuller host, whose machine has room
+
+    def test_an_instructor_who_names_the_host_is_told(self):
+        prof = Identity(login='prof', role=ROLE_INSTRUCTOR)
+        pool = self.pool(a=vm_host([('v0', KVM, NFS), ('v1', KVM, NFS)], vm_mem=2000, vm_used=1400.0))
+        with pytest.raises(PoolError) as e:
+            pool.pick(prof, host='a', lab=NFS)
+        assert e.value.status == 503 and e.value.message == 'the virtual machine of the host a is full'
+        assert pool.pick(prof, host='a', lab=LIGHT)[1].placement == PLACEMENT_NAMED
+
+    def test_the_starts_in_flight_count_in_the_machine(self):
+        pool = self.pool(a=vm_host([self.PODMAN_ROW], vm_mem=2000))
+        assert pool.pick(lab=NFS)[0].name == 'a' and pool.pick(lab=NFS)[0].name == 'a'
+        assert pool.vm_free_of('a') == pytest.approx(1500 - 2 * 601.6)
+        with pytest.raises(PoolError):
+            pool.pick(lab=NFS)
+        assert pool.vm_hold_of('a') == 2000.0                                   # held once, for the three
+
+    def test_a_machine_without_project_always_takes_one(self):
+        """A lab larger than what the machine has: it still starts somewhere, as a lab larger
+        than every host does."""
+        pool = self.pool(a=vm_host([self.PODMAN_ROW], vm_mem=1000))             # 500 for projects, the lab is 600
+        assert pool.vm_free_of('a') == 500.0
+        assert pool.pick(lab=NFS)[0].name == 'a'
+        with pytest.raises(PoolError):
+            pool.pick(lab=NFS)
+
+    def test_a_host_without_project_always_takes_one(self):
+        pool = self.pool(a=vm_host(available=1500))                             # 500 left, the machine may take 4000
+        assert pool.pick(lab=NFS)[0].name == 'a'
+
+    # -- what does not change ---------------------------------------------------------------------
+
+    def test_a_project_of_another_engine_is_judged_as_before(self):
+        """Podman on the host of a machine that is down: its memory and its processors, nothing
+        of the machine."""
+        pool = self.pool(a=vm_host([self.PODMAN_ROW], available=1070))
+        assert pool.load_of('a').mem_free_mb == 70.0
+        with pytest.raises(PoolError):
+            pool.pick(lab=LIGHT)
+        pool = self.pool(a=vm_host([self.PODMAN_ROW], available=1090))
+        host, reservation = pool.pick(lab=LIGHT)
+        assert (reservation.engine, reservation.cost) == ('podman', Cost(80.0, 0.05))
+        assert pool.load_of('a').mem_free_mb == 10.0                            # its start in flight: 80 of the host
+
+    def test_an_agent_that_tells_of_no_machine(self):
+        """Older than the figures of the machine: the lab is counted in the memory of the host,
+        as every lab was."""
+        pool = self.pool(a=vm_host([self.PODMAN_ROW], available=1500, vm_mem=None))
+        assert pool.vm_free_of('a') is None and pool.vm_room('a') is None
+        with pytest.raises(PoolError):
+            pool.pick(lab=NFS)                                                  # 500 left, the lab is 600
+        pool = self.pool(a=vm_host([self.PODMAN_ROW], available=1700, vm_mem=None))
+        assert pool.pick(lab=NFS)[1].engine == KVM
+        assert pool.load_of('a').mem_free_mb == pytest.approx(700 - 601.6)
+
+    def test_counting_projects_is_unchanged(self):
+        """The default mode: a machine that is full decides nothing, and no room is told."""
+        pool = resources(('a',), capacity='projects', vm_memory_reserve_mb=500)
+        pool._lab_engines[NFS] = ('kathara', KVM)
+        pool.status['a'] = vm_host([('v0', KVM, NFS)] * 1 + [('v1', KVM, NFS), ('v2', KVM, NFS)], vm_mem=1000,
+                                   vm_used=900.0, available=1100)
+        assert pool.pick(lab=NFS)[0].name == 'a'
+        assert pool.vm_room('a') is None and pool._resources('a') is None
+
+    # -- what is shown ----------------------------------------------------------------------------
+
+    def test_the_room_of_a_machine(self):
+        """Counted in projects like those running in the machines of the pool (the default cost
+        without any), one at least for a machine without project."""
+        pool = self.pool(a=vm_host([('v0', KVM, NFS)], vm_used=900.0), b=vm_host([self.PODMAN_ROW]),
+                         c=vm_host([self.PODMAN_ROW], vm_mem=None))
+        assert pool.vm_reference_cost() == pytest.approx(NFS_COST)
+        assert (pool.vm_room('a'), pool.vm_room('b'), pool.vm_room('c')) == (4, 5, None)   # 2898 and 3500 MiB by 601.6
+        empty = self.pool(a=vm_host([self.PODMAN_ROW], vm_mem=600))
+        assert empty.vm_reference_cost() == empty.costs.default and empty.vm_room('a') == 1
+
+    def test_the_rows_of_the_pool_and_the_status_of_the_manager(self):
+        pool = self.pool(a=vm_host([('v0', KVM, NFS), ('v1', KVM, NFS)], vm_mem=2000, vm_used=1400.0),
+                         b=vm_host([('v2', KVM, NFS)], vm_used=900.0), c=vm_host([self.PODMAN_ROW], vm_mem=None))
+        rows = {row['name']: row for row in pool.summary()}
+        assert [(rows[n]['vm_mem_mb'], rows[n]['vm_used_mb'], rows[n]['vm_free_mb'], rows[n]['vm_room']) for n in 'abc'] \
+            == [(2000, 1400.0, 297, 0), (4000, 900.0, 2898, 4), (None, None, None, None)]
+        status = PoolManager(pool, PoolConfig(spare_projects=0, min_hosts_up=0)).status()
+        assert status['vm_full'] == ['a'] and status['vm_memory_reserve_mb'] == 500
+        json.dumps(status), json.dumps(pool.summary())

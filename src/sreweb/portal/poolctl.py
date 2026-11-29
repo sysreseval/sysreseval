@@ -142,6 +142,8 @@ def _cell(row: dict, key: str) -> str:
             extra.append('memory full')
         if row.get('cpu_room') == 0 and row.get('reachable'):       # [pool] capacity = "resources": no new project
             extra.append('cpu full')
+        if row.get('vm_room') == 0 and row.get('reachable'):        # ... nor in its virtual machine (kathara-kvm)
+            extra.append('vm full')
         if row.get('preload') == PRELOAD_RUNNING:       # the Docker images: pulling (image 2 of 5), waiting, failed
             total = row.get('preload_total')
             extra.append(f"preload {row.get('preload_current', 0)}/{total}" if total else 'preload')
@@ -456,6 +458,9 @@ def _dispatch(client: PoolClient, args) -> int:
                 memory_full = ', '.join(status.get('memory_full') or []) or 'none'
                 print(f"capacity: resources (a slot: {_figure(reference.get('mem_mb'), '{:g}')} MiB, "
                       f"{_figure(reference.get('cpu'), '{:g}')} core; memory full: {memory_full}; cpu full: {full})")
+                if status.get('vm_full'):       # the hosts whose virtual machine (kathara-kvm) holds no more project
+                    print(f"virtual machines: {_figure(status.get('vm_memory_reserve_mb'), '{:g}')} MiB of each for "
+                          f"its guest; vm full: {', '.join(status['vm_full'])}")
             elif 'capacity' in status:
                 print("capacity: projects (the number of projects of a host)")
             if 'cpu_target' in status:          # the load of a host in memory and processors (an older portal says nothing)

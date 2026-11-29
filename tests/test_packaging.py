@@ -228,6 +228,23 @@ class TestVirtualMachineOfTheKvmEngine:
         assert asked <= known and 'modules' in known, asked - known
         assert '"$VM" modules' in self.BUILD and '"$VM" release' in self.BUILD
 
+    def test_the_units_that_stop_projects_stop_before_the_relay_too(self):
+        """The web agent and the wipe at shutdown are ordered after the virtual machine, its
+        socket AND its relay: at a shutdown systemd stops them first.  Without the relay in the
+        list it was stopped at the same instant as the agent (a real reboot: the project of the
+        machine was never closed, and `sre wipe` waited seven minutes for a daemon nothing
+        served any more)."""
+        assert "'After=sre-kvm-docker.socket sre-kvm-relay.service sre-kvm.service'" in self.SETUP
+        assert self.SETUP.count('10-sre-kvm.conf') == 1
+        assert ': "${KVM_ORDERED_UNITS=sre-agent.service sysreseval-agent.service sre-wipe-at-shutdown.service}"' in self.SETUP
+
+    def test_the_account_of_the_machine_must_enter_the_shared_directory(self):
+        """It serves that directory to the guest, and a home directory as `useradd` makes it
+        (`/home/sre` of an account created by hand) is closed to the other accounts: said by
+        the set-up, not by a virtual machine that cannot start its file daemon."""
+        assert 'runuser -u "$user" -- test -r "$shared" -a -x "$shared"' in self.SETUP
+        assert 'cannot enter $shared (sre_user_public_dir of params.py)' in self.SETUP and 'chmod 755 $shared' in self.SETUP
+
     def test_what_the_helper_reads_is_written_by_the_setup(self):
         read = set(re.findall(r'\$\{?(KVM_[A-Z_]+)', self.VM)) | set(re.findall(r'\$\{?(KVM_[A-Z_]+)', self.BUILD))
         written = set(re.findall(r'"(KVM_[A-Z_]+)=', self.SETUP))
@@ -242,6 +259,13 @@ class TestVirtualMachineOfTheKvmEngine:
         assert "'Wants=sre-kvm.service' 'After=sre-kvm.service' 'StartLimitIntervalSec=0'" in self.SETUP
         assert "'TriggerLimitIntervalSec=0'" in self.SETUP and '--state $state' in self.SETUP
         assert self.SETUP.count("'StopWhenUnneeded=yes'") == 4
+        # where the web agent measures the machine: a socket of the relay itself (never one of
+        # systemd, whose first connection would start the machine), in the directory the helper
+        # makes for the sockets of the machine, which is the account's alone
+        assert '--observe unix:$observe"' in self.SETUP and 'observe="$(param kvm_observe_socket)"' in self.SETUP
+        assert 'RUN="$(dirname "$KVM_STATE")/vm"' in self.VM and 'install -d -m 0700 -o "$KVM_USER" -g "$KVM_USER" "$RUN"' in self.VM
+        assert os.path.dirname(params.kvm_observe_socket) == os.path.dirname(params.kvm_state_file) + '/vm'
+        assert self.SETUP.count('ListenStream=') == 1
         # the socket of the daemon: the group of the commands of SRE, nobody else
         assert "'SocketMode=0660' 'SocketUser=root' \"SocketGroup=$cli_gid\"" in self.SETUP
 

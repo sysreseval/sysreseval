@@ -456,6 +456,13 @@ container_engine_kathara = "kathara"
 container_engine_podman = "podman"
 container_engine_kathara_kvm = "kathara-kvm"
 container_engines = (container_engine_kathara, container_engine_podman, container_engine_kathara_kvm)
+# The Docker daemon of the virtual machine of the kathara-kvm engine for who watches it (the web
+# agent measures its projects there): a connection made there is no use of the machine (it never
+# keeps it running), and the socket only exists while the relay of the machine runs (it never
+# starts it).  In the directory the units of the machine make for its own sockets, beside the
+# state file: root and kvm_user alone enter it.
+kvm_observe_socket = os.path.dirname(kvm_state_file) + "/vm/observe.sock"
+kvm_unit = "sre-kvm.service"    # the unit that runs that virtual machine (its cgroup tells what it holds of the memory of the host)
 lab_engines_attribute = "container_engines"     # the module attribute of a lab: the engines it accepts
 
 

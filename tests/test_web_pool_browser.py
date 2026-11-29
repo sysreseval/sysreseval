@@ -196,6 +196,54 @@ class TestPoolPage:
                 assert asked == []                          # the page was polled once: it drew the CPU cell
         P.run(go())
 
+    def test_virtual_machine_of_a_host(self, tmp_path, monkeypatch):
+        """A host that runs some labs in a virtual machine (the kathara-kvm engine): the tooltip
+        of its Flags cell tells what the machine may take, what it holds of the host and what it
+        has left for projects; with ``capacity = "resources"``, a machine that takes no more
+        project is *vm full* in the row and in the status line."""
+        import shutil
+        import subprocess
+        import sys
+        import tempfile
+        from fake_docker import FakeVirtualMachine
+        from sreweb.agent import app as agent_app
+        monkeypatch.setattr(agent_app, '_mem_available_mb', lambda path=None: 12000)
+        monkeypatch.setattr(agent_app, '_mem_total_mb', lambda path=None: 16000)
+        monkeypatch.setattr(agent_app.os, 'cpu_count', lambda: 8)
+        engines = {'MOCK_ENGINES': json.dumps(['podman', 'kathara-kvm']),
+                   'MOCK_LAB_ENGINES': json.dumps({'s4/tp_ssh': ['kathara', 'kathara-kvm']})}
+        short = tempfile.mkdtemp(prefix='sre-vm-', dir='/tmp')          # a unix socket path is limited
+
+        async def go():
+            # 1500 MiB at most, 768 of them the guest's: one project of a lab never seen (512 MiB)
+            vm = FakeVirtualMachine(short, memory_mb=1500)
+            async with browser_of(tmp_path, tmp_path / 'state' / 'pool.json', host_over={}, mock_env=engines,
+                                  agent_over={'usage': vm.config(interval=0)}) as (h, browser, url):
+                page = await browser.page(f'{url}/pool')
+                down = 'virtual machine: not running (1.5 GiB at most), 0.7 GiB left for projects'
+                await page.wait_for(f"{ROW} && {FLAGS_TITLE} === {json.dumps(down)}", what="the machine, down")
+                assert 'vm full' not in await page.evaluate(FLAGS)
+                # a project of the lab only the machine runs, started on the host itself
+                env = {'PATH': '/usr/bin:/bin', 'SRE_PUB_DIR': str(h.pub), 'LOGNAME': 'root', 'SUDO_USER': 'bob',
+                       'USER_USERNAME': 'bob', **engines}
+                started = subprocess.run([sys.executable, '-W', 'ignore', str(P.MOCK), '--user', 'start', 's4/tp_ssh'],
+                                         capture_output=True, env=env, timeout=60)
+                assert started.returncode == 0, started.stderr.decode()
+                vm.holds(guest_mb=900, qemu_mb=40)
+                running = 'virtual machine: 0.9 of 1.5 GiB held, 0.2 GiB left for projects'
+                await page.wait_for(f"{FLAGS_TITLE} === {json.dumps(running)}", timeout=POLL, what="the machine, running")
+                # the hosts judged by their number of projects: the machine is shown, and decides nothing
+                assert 'vm full' not in await page.evaluate(FLAGS)
+                assert 'vm full' not in await page.evaluate(STATUS)
+                h.portal.pool.capacity = 'resources'
+                await page.wait_for(f"{FLAGS}.includes('vm full')", timeout=POLL, what="the flag of a full machine")
+                await page.wait_for(f"{STATUS}.includes('vm full: a01')", timeout=POLL, what="the status line")
+                assert await page.evaluate(FLAGS_TITLE) == running
+        try:
+            P.run(go())
+        finally:
+            shutil.rmtree(short, ignore_errors=True)
+
     def test_usable_capacity_of_a_host(self, tmp_path, monkeypatch):
         """The share of a host its projects may fill (``total_usable_capacity``): its Usable
         capacity cell, no flag, and the cores of the CPU cell are those of the share; changed

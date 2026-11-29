@@ -76,6 +76,8 @@ _HELPER_LABELS = {'app': 'sre-kvm-helper'}
 _MANAGED = 'managed'            # the mode of a network whose switch has a console
 _MANAGEMENT_SOCKET = 'mgmt'     # Kathara's MANAGEMENT_SOCKET_NAME
 _KATHARA_CONTAINERS = 'kathara_'
+# said of a project whose virtual machine is down (a student reads it: nothing of the engine)
+_MACHINES_GONE = "the machines of this project no longer run: close it and start the lab again"
 _CONSOLE_PROGRAM = Path(__file__).with_name('kvm_console.py')
 _CONSOLE_UNREACHED = 3          # its status when the console is not reached
 
@@ -359,6 +361,37 @@ class KatharaKvmEngine(KatharaEngine):
             return      # no machine runs, and the next boot of the guest removes what is left
         super().undeploy(lab_hash)
 
+    # ---- a project that exists ----------------------------------------------------------
+    # A virtual machine that is down runs no machine of any project, and is not started to be
+    # asked about one: the answer is known.  (Started for that, it would boot, find nothing,
+    # and stay up for its idle time: at each evaluation the web agent runs of a project whose
+    # machines are gone, and once more when that project is closed.)
+
+    def _require_its_machines(self):
+        if self._down():
+            raise EngineError(_MACHINES_GONE)
+
+    def get_lab(self, lab_hash):
+        self._require_its_machines()
+        return super().get_lab(lab_hash)
+
+    def machine_status(self, lab_hash, machine):
+        if self._down():
+            return None     # what a machine that is not there is: the callers say "not running"
+        return super().machine_status(lab_hash, machine)
+
+    def exec(self, lab_hash, machine, command):
+        self._require_its_machines()
+        return super().exec(lab_hash, machine, command)
+
+    def connect_tty(self, lab_hash, machine, shell):
+        self._require_its_machines()
+        super().connect_tty(lab_hash, machine, shell)
+
+    def save(self, archive_path, lab_hash, filesystem_diff, temp_dir):
+        self._require_its_machines()
+        super().save(archive_path, lab_hash, filesystem_diff, temp_dir)
+
     def remove_leftovers(self, lab_hash, errors):
         if self._down():
             return []
@@ -500,6 +533,7 @@ class KatharaKvmEngine(KatharaEngine):
 
     def _management_socket(self, lab_hash, network) -> str:
         """The management socket of the managed switch *network*, a path of the virtual machine."""
+        self._require_its_machines()
         link = self._kathara().get_link_api_object(network, lab_hash=lab_hash)
         docker_link = self._the_manager().docker_link
         mode = docker_link.get_link_mode(link)

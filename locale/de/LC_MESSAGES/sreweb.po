@@ -787,6 +787,18 @@ msgstr "Speicher voll"
 msgid "cpu full"
 msgstr "Prozessoren voll"
 
+msgid "vm full"
+msgstr "virtuelle Maschine voll"
+
+msgid "{n} GiB left for projects"
+msgstr "{n} GiB für Projekte übrig"
+
+msgid "virtual machine: {used} of {max} GiB held"
+msgstr "virtuelle Maschine: {used} von {max} GiB belegt"
+
+msgid "virtual machine: not running ({max} GiB at most)"
+msgstr "virtuelle Maschine: läuft nicht (höchstens {max} GiB)"
+
 msgid "Reset to initial settings"
 msgstr "Auf Anfangseinstellungen zurücksetzen"
 
@@ -1099,6 +1111,9 @@ msgstr "Speicher voll: {names}"
 
 msgid "cpu full: {names}"
 msgstr "Prozessoren voll: {names}"
+
+msgid "vm full: {names}"
+msgstr "virtuelle Maschine voll: {names}"
 
 msgid "the changes are NOT saved, a restart of the portal loses them: {error}"
 msgstr ""

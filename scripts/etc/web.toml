@@ -202,6 +202,14 @@ cpu_target = 0.7
 # your pool say a unit is: set these two from it.
 weight_memory_mb = 5
 weight_cpu = 0.001
+# Hosts that run some labs in a virtual machine (the kathara-kvm engine), with capacity =
+# "resources": the machine counts on its host for all the memory it may take (kvm_memory_mb of
+# params.py, told by the agent) as long as it runs or is being started, whatever its projects
+# use, and takes projects while their costs hold in that memory less what its guest needs for
+# itself, in MiB (its kernel, its Docker daemon: 531 MiB measured).  A host whose machine holds
+# no more is "vm full" on the Pool page: the labs that run in the machine go to another host,
+# the others still start there.
+vm_memory_reserve_mb = 768
 
 [admin]
 # The token of `sre-web-tool ...` (32+ random characters; empty: the command is refused), accepted

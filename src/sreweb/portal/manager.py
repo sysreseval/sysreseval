@@ -245,6 +245,9 @@ class PoolManager:
                 # up whose processors hold no more project, and the project the rooms are counted in
                 'capacity': self.pool.capacity,
                 'cpu_full': [h.name for h in views if h.state == STATE_UP and h.cpu_room == 0],
+                # ... and those whose virtual machine (the kathara-kvm engine) holds no more
+                'vm_full': [h.name for h in views if h.state == STATE_UP and self.pool.vm_room(h.name) == 0],
+                'vm_memory_reserve_mb': self.pool.vm_memory_reserve_mb,
                 'reference': {'mem_mb': round(reference.mem_mb, 1), 'cpu': round(reference.cpu, 3)},
                 'awake': sum(1 for h in views if h.state in AWAKE_STATES and not h.instructors_only),
                 'min_hosts_up': self.cfg.min_hosts_up,

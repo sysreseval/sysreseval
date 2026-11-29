@@ -366,8 +366,36 @@ def host_capacity(*, cpus, mem_total_mb, reserve_mb: float, cpu_target: float) -
     return Cost(max(0.0, mem_total_mb - reserve_mb), cpus * cpu_target)
 
 
+def vm_hold(vm_mem_mb, vm_used_mb, starting: bool) -> float:
+    """The memory of a host promised to the virtual machine of its kathara-kvm engine and not
+    taken yet, in MiB.  The machine counts for the whole memory it may take (*vm_mem_mb*, its
+    ceiling) as long as it runs, whatever its projects use at the moment: the file cache of the
+    guest ends up filling it, and the host only gets that back when the machine stops.  So,
+    while it runs (*vm_used_mb*: what it holds now, already missing from the available memory
+    of the host), the rest of the ceiling; while it is down and a project is being started in
+    it (*starting*), the whole ceiling; nothing for a machine that is down, nor on a host
+    without one (*vm_mem_mb* ``None`` or 0)."""
+    if not vm_mem_mb:
+        return 0.0
+    if vm_used_mb is not None:
+        return max(0.0, vm_mem_mb - vm_used_mb)
+    return float(vm_mem_mb) if starting else 0.0
+
+
+def vm_free(vm_mem_mb, reserve_mb: float, committed_mb: float, in_flight_mb: float) -> float | None:
+    """The memory left in the virtual machine of a host for one more project, in MiB: its
+    ceiling less what the guest itself needs (*reserve_mb*: its kernel, its Docker daemon), less
+    what its projects are counted for (*committed_mb*: the sum of the costs of their labs, not a
+    reading: the guest hides what each really holds behind its cache) and the projects being
+    started there (*in_flight_mb*).  Below zero when the machine is over it; ``None`` on a host
+    without such a machine."""
+    if not vm_mem_mb:
+        return None
+    return vm_mem_mb - reserve_mb - committed_mb - in_flight_mb
+
+
 def host_load(*, cpus, mem_total_mb, mem_available_mb, cpu_busy, committed_cpu: float, in_flight,
-              reserve_mb: float, cpu_target: float, share: float = 1.0) -> HostLoad | None:
+              reserve_mb: float, cpu_target: float, share: float = 1.0, hold_mb: float = 0.0) -> HostLoad | None:
     """The load of a host from its status: *cpus*, *mem_total_mb*, *mem_available_mb* and
     *cpu_busy* as its agent tells them, *committed_cpu* the sum of the costs of the labs of its
     projects, *in_flight* the costs of the projects being started there (their containers may
@@ -377,14 +405,16 @@ def host_load(*, cpus, mem_total_mb, mem_available_mb, cpu_busy, committed_cpu: 
     (``[[hosts]] total_usable_capacity`` as a fraction, 1 = the whole host): the host counts as
     a machine that share of its size — its memory less the reserve and its processors by
     ``cpu_target`` are both multiplied by it, and what is in use there counts against that,
-    whoever uses it.  ``None`` when the agent does not tell the size of its host (older than
-    these figures, unreachable): the host is judged by its number of projects."""
+    whoever uses it.  *hold_mb* (``vm_hold``): the memory promised to the virtual machine of
+    the host and not taken yet, which is not free for anything else.  ``None`` when the agent
+    does not tell the size of its host (older than these figures, unreachable): the host is
+    judged by its number of projects."""
     whole = host_capacity(cpus=cpus, mem_total_mb=mem_total_mb, reserve_mb=reserve_mb, cpu_target=cpu_target)
     if whole is None or mem_available_mb is None:
         return None
     full = whole.mem_mb
     capacity = max(1.0, full * share)
-    free = max(0.0, mem_available_mb - reserve_mb - full * (1.0 - share) - sum(c.mem_mb for c in in_flight))
+    free = max(0.0, mem_available_mb - reserve_mb - full * (1.0 - share) - sum(c.mem_mb for c in in_flight) - hold_mb)
     used = max(committed_cpu, cpu_busy or 0.0) + sum(c.cpu for c in in_flight)
     return HostLoad(mem_free_mb=free, mem_capacity_mb=capacity, cpu_used=used,
                     cpu_capacity=max(MIN_COST.cpu, whole.cpu * share))

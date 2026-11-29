@@ -389,3 +389,65 @@ class TestTheVirtualMachineOnDemand:
         assert _state() == 'running' and took < params.kvm_start_timeout, took
         assert len(_containers(vm_client, lab_hash)) == 2
         _stop(vm_client, running_lab_name, lab_hash)
+
+    def test_a_project_whose_machines_all_ended(self, vm_client, kvm_labs, projects):
+        """The machines of a project all ended (halted by the student, killed) and the project
+        is still there.  The virtual machine stops once idle all the same — while something
+        goes on asking its daemon where a web agent measures the projects (a socket that is no
+        use of the machine) —, and then neither an evaluation of that project nor its stop
+        start the machine again: what they would learn is known.  The next project starts it,
+        and nothing of the dead one is left in it."""
+        idle = params.kvm_idle_seconds
+        if not 0 < idle <= 60:
+            pytest.skip(f"kvm_idle_seconds is {idle}: the stop of an idle virtual machine is not waited for "
+                        f"(60 s at most for this test)")
+        dead, dead_hash = _start(projects, kvm_labs / 'non_privileged.py', *CHOSEN)
+        machines = _containers(vm_client, dead_hash)
+        for container in machines:
+            container.kill()
+        for container in machines:
+            container.wait(timeout=60)      # the daemon lists a killed machine as running for a moment
+        if vm_client.containers.list(filters={'label': ['app=kathara']}):
+            pytest.skip("the virtual machine runs projects that are not the test's")
+        assert len(_containers(vm_client, dead_hash)) == 2, "the machines that ended are still listed by the daemon"
+        vm_client.close()       # an open connection keeps the relay
+        observed = 0
+        deadline = time.monotonic() + idle + STATE_WAIT
+        while _state() != 'stopped' and time.monotonic() < deadline:
+            observed += _observe()
+            time.sleep(2)
+        assert _state() == 'stopped', "machines that ended, or the questions of who observes, kept the virtual machine"
+        assert observed >= 2, "the daemon was not asked where the web agent asks it"
+        assert not os.path.exists(params.kvm_observe_socket), "that socket outlived the machine: it would start it"
+
+        evaluation = _sre('eval', dead)
+        assert evaluation.returncode != 0
+        assert "the machines of this project no longer run" in evaluation.stderr + evaluation.stdout
+        assert _sre('exec', dead, 'router', 'true').returncode != 0
+        assert _state() == 'stopped', "a command about a project whose machines are gone started the virtual machine"
+        stopped = _sre('stop', dead)
+        assert stopped.returncode == 0, stopped.stderr
+        assert not (PROJECTS / dead).exists() and _state() == 'stopped'
+        projects.remove((dead, dead_hash))      # nothing to look for in a machine that is down
+
+        running_lab_name, lab_hash = _start(projects, kvm_labs / 'non_privileged.py', *CHOSEN)
+        assert _state() == 'running'
+        assert _containers(vm_client, dead_hash) == [], "the guest keeps what an earlier run left"
+        _stop(vm_client, running_lab_name, lab_hash)
+
+
+def _observe() -> int:
+    """One question to the daemon of the virtual machine where the web agent measures the
+    projects; 1 when it was answered, 0 when the socket is not there (the machine is down) or
+    does not answer."""
+    try:
+        with socket.socket(socket.AF_UNIX, socket.SOCK_STREAM) as connection:
+            connection.settimeout(10)
+            connection.connect(params.kvm_observe_socket)
+            connection.sendall(b"GET /containers/json HTTP/1.0\r\nHost: docker\r\n\r\n")
+            answer = b""
+            while chunk := connection.recv(65536):
+                answer += chunk
+    except OSError:
+        return 0
+    return int(answer.startswith(b"HTTP/1.") and b" 200 " in answer.split(b"\r\n", 1)[0])

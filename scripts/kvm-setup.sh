@@ -2,8 +2,8 @@
 # Prepare this host for the kathara-kvm engine of SRE: the labs run by Kathara and a Docker
 # daemon inside a KVM virtual machine of the host.  As root, once; running it again changes
 # nothing that is already right.  The parameters come from params.py (kvm_dir, kvm_user,
-# kvm_docker_socket, kvm_state_file, kvm_memory_mb, kvm_cpus, kvm_disk_gb, kvm_idle_seconds,
-# sre_user_public_dir, sre_host_ip, docker_gid).
+# kvm_docker_socket, kvm_state_file, kvm_observe_socket, kvm_memory_mb, kvm_cpus, kvm_disk_gb,
+# kvm_idle_seconds, sre_user_public_dir, sre_host_ip, docker_gid).
 #
 # What it does:
 # - checks the programs (Debian packages: qemu-system-x86 virtiofsd passt uidmap e2fsprogs);
@@ -16,8 +16,11 @@
 # - writes /etc/sre-kvm/host.env (what the units read) and the units of systemd, and enables
 #   the socket: the first connection to kvm_docker_socket starts the relay, which starts the
 #   virtual machine; the machine is stopped once it has no project and nothing has used its
-#   daemon for kvm_idle_seconds.  While it is down, no KVM module is loaded;
-# - orders the units of SRE that stop projects before the virtual machine.
+#   daemon for kvm_idle_seconds.  While it is down, no KVM module is loaded.  The web agent
+#   measures the projects of the machine through kvm_observe_socket, which the relay opens
+#   while it runs: what is asked there neither starts the machine nor keeps it running;
+# - orders the units of SRE that stop projects (the web agent, the wipe at shutdown) after the
+#   virtual machine and its relay, so that a shutdown stops them, and their projects, first.
 #
 # It does not build the image of the virtual machine: `make kvm-image` (scripts/kvm-image-build.sh),
 # once on a host, the result being copied to the others (kvm_dir/image).
@@ -72,6 +75,10 @@ shared="$(param sre_user_public_dir)"; host_ip="$(param sre_host_ip)"; cli_gid="
 [ "$cpus" != None ] || cpus=$(( ($(nproc) + 1) / 2 ))
 case "$dir" in /*) ;; *) fail "kvm_dir = $dir: an absolute path is expected";; esac
 [ "$(dirname "$socket")" = "$(dirname "$state")" ] || fail "kvm_docker_socket and kvm_state_file must be in one directory"
+# where the web agent measures the projects of the machine: in the directory kvm-vm.sh makes for
+# the sockets of the machine (the relay, which runs as the account, creates it there)
+observe="$(param kvm_observe_socket)"
+[ "$(dirname "$observe")" = "$(dirname "$state")/vm" ] || fail "kvm_observe_socket = $observe: expected in $(dirname "$state")/vm"
 
 # ---- what must be installed -------------------------------------------------------------
 virtiofsd=""
@@ -150,6 +157,10 @@ if [ ! -s "$dir/config.img" ] || [ "$(cat "$dir/config.sum" 2>/dev/null)" != "$(
     echo "configuration disk written: $dir/config.img"
 fi
 [ -d "$shared" ] || install -d -m 0755 -o "$(param sre_user)" "$shared"
+# the account of the virtual machine serves that directory to the guest: it must enter it (a
+# home directory as useradd makes it is closed to the other accounts)
+runuser -u "$user" -- test -r "$shared" -a -x "$shared" \
+    || fail "the account $user cannot enter $shared (sre_user_public_dir of params.py), the directory the virtual machine shares with the host: chmod 755 $shared"
 
 # ---- what the units read ----------------------------------------------------------------
 # write_if_changed FILE LINE...: true when the file was written
@@ -184,7 +195,7 @@ write_if_changed "$UNIT_DIR/sre-kvm-relay.service" "$header" \
     '[Unit]' 'Description=Relay of the Docker daemon of the SRE virtual machine' \
     'Wants=sre-kvm.service' 'After=sre-kvm.service' 'StartLimitIntervalSec=0' \
     '[Service]' "User=$user" \
-    "ExecStart=$relay api-host --listen systemd --connect vsock:$KVM_CID:$API_PORT --token $dir/token --idle $idle --state $state" && changed=yes
+    "ExecStart=$relay api-host --listen systemd --connect vsock:$KVM_CID:$API_PORT --token $dir/token --idle $idle --state $state --observe unix:$observe" && changed=yes
 write_if_changed "$UNIT_DIR/sre-kvm-prepare.service" "$header" \
     '[Unit]' 'Description=Host side of the SRE virtual machine (KVM modules, disks)' 'StopWhenUnneeded=yes' \
     'StartLimitIntervalSec=0' \
@@ -214,11 +225,15 @@ write_if_changed "$UNIT_DIR/sre-kvm-display.service" "$header" \
     '[Service]' "User=$user" \
     "ExecStart=$relay display-host --listen vsock:$DISPLAY_PORT --ports $DISPLAY_PORTS --token $dir/token --peer-cid $KVM_CID" \
     'Restart=on-failure' 'RestartSec=2' && changed=yes
-# the units of SRE that stop projects: after the machine at boot, so before it at a shutdown
+# the units of SRE that stop projects: after the machine at boot, so before it at a shutdown.
+# After its relay too: systemd would otherwise stop the relay while they stop their projects
+# (seen at a reboot: the socket was still there and nothing served it, so the last evaluation
+# and the stop of a project of the machine waited for nothing, then `sre wipe` did until
+# systemd killed it seven minutes later)
 for unit in $KVM_ORDERED_UNITS; do
     systemctl cat "$unit" >/dev/null 2>&1 || continue
     write_if_changed "$UNIT_DIR/$unit.d/10-sre-kvm.conf" "$header" '[Unit]' \
-        'After=sre-kvm-docker.socket sre-kvm.service' && changed=yes
+        'After=sre-kvm-docker.socket sre-kvm-relay.service sre-kvm.service' && changed=yes
 done
 [ "$changed" = no ] || systemctl daemon-reload
 systemctl is-enabled --quiet sre-kvm-docker.socket 2>/dev/null || systemctl enable --quiet sre-kvm-docker.socket

@@ -474,6 +474,12 @@ class PoolConfig:
     cpu_target: float = 0.7
     weight_memory_mb: float = 5.0
     weight_cpu: float = 0.001
+    # a host whose labs may run in a virtual machine (the kathara-kvm engine, with capacity =
+    # "resources"): the machine counts on its host for all the memory it may take (kvm_memory_mb
+    # of params.py, told by the agent) while it runs or is being started, and takes projects
+    # while what they cost holds in that memory less vm_memory_reserve_mb, what the guest needs
+    # for itself (its kernel, its Docker daemon; 531 MiB measured), in MiB
+    vm_memory_reserve_mb: int = 768
     # what tells how much a host holds (CAPACITY_MODES above).  "projects" (the default): its
     # number of projects, as before.  "resources": a host takes a project while its free memory
     # (less memory_reserve_mb) and its processors (by cpu_target) hold what a project of that lab
@@ -1167,6 +1173,9 @@ def web_config_from_dict(data: dict, path: str = 'web.toml') -> WebConfig:
     if isinstance(pool.memory_reserve_mb, bool) or not isinstance(pool.memory_reserve_mb, int) \
             or pool.memory_reserve_mb < 0:
         raise ConfigError(f"{path}: pool.memory_reserve_mb must be an integer, 0 or more (MiB)")
+    if isinstance(pool.vm_memory_reserve_mb, bool) or not isinstance(pool.vm_memory_reserve_mb, int) \
+            or pool.vm_memory_reserve_mb < 0:
+        raise ConfigError(f"{path}: pool.vm_memory_reserve_mb must be an integer, 0 or more (MiB)")
     if pool.capacity not in CAPACITY_MODES:
         raise ConfigError(f"{path}: pool.capacity must be one of {', '.join(CAPACITY_MODES)}")
     if not _is_number(pool.cpu_target) or not 0 < pool.cpu_target <= 1:
@@ -1367,6 +1376,9 @@ class UsageConfig:
     interval: float = 15.0            # seconds between two measures; 0 = no measure
     docker_socket: str = ''           # the Docker socket the containers are listed on; '' = the one of the host
     podman_slices: str = ''           # Podman engine: the cgroup directory of the slices of the projects; '' = the one of the host
+    kvm_socket: str = ''              # kathara-kvm engine: where the Docker daemon of its virtual machine is asked; '' = the one of the host
+    kvm_cgroup: str = ''              # ... the cgroup directory of the unit that runs that machine (what it holds of the host's memory)
+    kvm_memory_mb: int = 0            # ... the memory that machine may take at most, in MiB; 0 = the one of the host (none without the engine)
     cgroup_root: str = '/sys/fs/cgroup'   # where the cgroups (v2) of the containers are read
     meminfo: str = '/proc/meminfo'    # where the memory of the host is read (MemTotal, MemAvailable)
 
@@ -1379,6 +1391,12 @@ def _check_usage(u: UsageConfig, path: str):
         raise ConfigError(f"{where}docker_socket must be an absolute path")
     if not isinstance(u.podman_slices, str) or (u.podman_slices and not u.podman_slices.startswith('/')):
         raise ConfigError(f"{where}podman_slices must be an absolute path")
+    for key in ('kvm_socket', 'kvm_cgroup'):
+        value = getattr(u, key)
+        if not isinstance(value, str) or (value and not value.startswith('/')):
+            raise ConfigError(f"{where}{key} must be an absolute path")
+    if isinstance(u.kvm_memory_mb, bool) or not isinstance(u.kvm_memory_mb, int) or u.kvm_memory_mb < 0:
+        raise ConfigError(f"{where}kvm_memory_mb must be a number of MiB, 0 or more")
     if not isinstance(u.cgroup_root, str) or not u.cgroup_root.startswith('/'):
         raise ConfigError(f"{where}cgroup_root must be an absolute path")
     if not isinstance(u.meminfo, str) or not u.meminfo.startswith('/'):

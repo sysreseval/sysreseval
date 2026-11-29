@@ -177,6 +177,121 @@ class FakeDocker:
         await self.stop()
 
 
+class FakeVirtualMachine:
+    """The virtual machine of the kathara-kvm engine as the agent of its host sees it:
+
+    * the Docker daemon of the guest on a unix socket that only exists while the machine runs
+      (``start()`` / ``stop()``): ``GET /containers/json`` and, the cgroups of those containers
+      being in the guest, ``GET /containers/<id>/stats`` for the figures of each;
+    * the cgroup of the unit that runs the machine on the host (``holds()``): what the machine
+      holds of the memory of the host.
+
+    Its containers are numbered apart from those of a ``FakeDocker`` or ``FakePodman`` of the
+    same test: one sampler reads them all."""
+    UNIT = 'system.slice/sre-kvm.service'
+    FIRST = 1 << 48
+
+    def __init__(self, directory, *, memory_mb: int = 4096):
+        self.directory = Path(directory)
+        self.socket = str(self.directory / 'observe.sock')
+        self.cgroup_root = self.directory / 'cgroup'
+        self.cgroup_root.mkdir(parents=True, exist_ok=True)
+        self.cgroup = self.cgroup_root / self.UNIT
+        self.memory_mb = memory_mb
+        self.containers: dict = {}      # id -> {'lab_hash', 'mem', 'inactive_file', 'cpu_usec', 'running'}
+        self.status = 200               # what the daemon answers when asked its containers
+        self.stats_status = 200         # ... and the figures of one
+        self.requests: list = []        # the path of every request received
+        self._runner = None
+        self._serial = self.FIRST
+
+    def config(self, **more) -> dict:
+        """The ``[usage]`` table of the agent.toml of an agent of the host of this machine."""
+        return {'kvm_socket': self.socket, 'kvm_cgroup': str(self.cgroup), 'kvm_memory_mb': self.memory_mb,
+                'cgroup_root': str(self.cgroup_root), **more}
+
+    def add(self, lab_hash: str, *, mem: int = 0, inactive_file: int = 0, cpu_usec: int = 0) -> str:
+        """A new running container of the project *lab_hash*.  Returns its id."""
+        self._serial += 1
+        cid = f"{self._serial:064x}"
+        self.containers[cid] = {'lab_hash': lab_hash, 'mem': mem, 'inactive_file': inactive_file,
+                                'cpu_usec': cpu_usec, 'running': True}
+        return cid
+
+    def set(self, cid: str, **figures):
+        self.containers[cid].update(figures)
+
+    def remove(self, cid: str):
+        del self.containers[cid]
+
+    def holds(self, *, guest_mb: float | None, qemu_mb: float = 40, disk_cache_mb: float = 300):
+        """What the unit of the machine is charged for on the host: the memory of the guest
+        (shared memory), QEMU's own, and the pages of its disk files; ``guest_mb=None``: the
+        machine does not run, its unit has no cgroup."""
+        if guest_mb is None:
+            if self.cgroup.is_dir():
+                remove_cgroup(self.cgroup)
+            return
+        self.cgroup.mkdir(parents=True, exist_ok=True)
+        shmem, anon, cache = (int(mb * MIB) for mb in (guest_mb, qemu_mb, disk_cache_mb))
+        (self.cgroup / 'memory.current').write_text(f"{shmem + anon + cache}\n")
+        (self.cgroup / 'memory.stat').write_text(
+            f"anon {anon}\nfile {shmem + cache}\nkernel 4096\nshmem {shmem}\ninactive_file {cache}\nactive_file 0\n")
+
+    # -- the daemon of the guest ----------------------------------------------------------------
+
+    async def _containers(self, request):
+        self.requests.append(request.path)
+        if self.status != 200:
+            return web.json_response({'message': 'no'}, status=self.status)
+        return web.json_response(
+            [{'Id': cid, 'State': 'running', 'Labels': {'app': 'kathara', 'lab_hash': c['lab_hash'], 'name': 'm'}}
+             for cid, c in self.containers.items() if c['running']])
+
+    async def _stats(self, request):
+        self.requests.append(request.path)
+        container = self.containers.get(request.match_info['cid'])
+        if container is None:
+            return web.json_response({'message': 'No such container'}, status=404)
+        if self.stats_status != 200:
+            return web.json_response({'message': 'no'}, status=self.stats_status)
+        if dict(request.query) != {'stream': 'false', 'one-shot': 'true'}:
+            return web.json_response({'message': 'a stream was asked for'}, status=400)
+        if not container['running']:    # what the daemon says of a container that ended
+            return web.json_response({'memory_stats': {}, 'cpu_stats': {'cpu_usage': {'total_usage': 0}}})
+        return web.json_response({
+            'read': '2026-11-29T10:00:00.000000000Z', 'name': '/kathara_x', 'id': request.match_info['cid'],
+            'memory_stats': {'usage': container['mem'], 'limit': self.memory_mb * MIB,
+                             'stats': {'anon': 4096, 'file': 8192, 'inactive_file': container['inactive_file'],
+                                       'active_file': 0}},
+            'cpu_stats': {'cpu_usage': {'total_usage': container['cpu_usec'] * 1000, 'usage_in_kernelmode': 0,
+                                        'usage_in_usermode': container['cpu_usec'] * 1000},
+                          'system_cpu_usage': 10 ** 12, 'online_cpus': 6}})
+
+    async def start(self):
+        """The machine runs: its relay opens the socket."""
+        app = web.Application()
+        app.router.add_get('/containers/json', self._containers)
+        app.router.add_get('/containers/{cid}/stats', self._stats)
+        self._runner = web.AppRunner(app)
+        await self._runner.setup()
+        await web.UnixSite(self._runner, self.socket).start()
+
+    async def stop(self):
+        """The machine is down: no socket."""
+        if self._runner is not None:
+            await self._runner.cleanup()
+            self._runner = None
+        Path(self.socket).unlink(missing_ok=True)
+
+    async def __aenter__(self):
+        await self.start()
+        return self
+
+    async def __aexit__(self, *exc):
+        await self.stop()
+
+
 # ---------------------------------------------------------------------------------------------
 # a fake host of the fake pool (scripts/web-fake-pool.py --usage)
 # ---------------------------------------------------------------------------------------------

@@ -772,6 +772,18 @@ msgstr "mémoire pleine"
 msgid "cpu full"
 msgstr "processeurs pleins"
 
+msgid "vm full"
+msgstr "machine virtuelle pleine"
+
+msgid "{n} GiB left for projects"
+msgstr "{n} Gio restants pour les projets"
+
+msgid "virtual machine: {used} of {max} GiB held"
+msgstr "machine virtuelle : {used} Gio occupés sur {max}"
+
+msgid "virtual machine: not running ({max} GiB at most)"
+msgstr "machine virtuelle : arrêtée ({max} Gio au plus)"
+
 msgid "Reset to initial settings"
 msgstr "Réinitialiser les réglages"
 
@@ -1080,6 +1092,9 @@ msgstr "mémoire pleine : {names}"
 
 msgid "cpu full: {names}"
 msgstr "processeurs pleins : {names}"
+
+msgid "vm full: {names}"
+msgstr "machine virtuelle pleine : {names}"
 
 msgid "the changes are NOT saved, a restart of the portal loses them: {error}"
 msgstr "les changements ne sont PAS enregistrés, un redémarrage du portail les perd : {error}"

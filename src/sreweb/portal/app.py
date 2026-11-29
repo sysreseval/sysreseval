@@ -129,7 +129,8 @@ class Portal:
                          memory_reserve_mb=self.cfg.pool.memory_reserve_mb, cpu_target=self.cfg.pool.cpu_target,
                          weight_memory_mb=self.cfg.pool.weight_memory_mb, weight_cpu=self.cfg.pool.weight_cpu,
                          costs_file=costs_file_beside(self.cfg.admin.state_file),
-                         capacity=self.cfg.pool.capacity)
+                         capacity=self.cfg.pool.capacity,
+                         vm_memory_reserve_mb=self.cfg.pool.vm_memory_reserve_mb)
         self.manager = PoolManager(self.pool, self.cfg.pool)
         self.relay = Relay(self.pool, None)
         self.presence = Presence()

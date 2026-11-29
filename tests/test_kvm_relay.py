@@ -202,10 +202,15 @@ class TestTheRelayEndsWhenNothingUsesIt:
             _, _, host, servers = await api_chain(short_dir, daemon, idle=0.2)
             await asyncio.wait_for(host.until_idle(), 5)
             assert daemon.received == [kvm_relay.CONTAINERS_REQUEST]
-            # the running machines of the projects, and nothing else the daemon may hold
+            # the machines of the projects that are alive, and nothing else the daemon may hold.
+            # Their states are named: the request has a `limit`, with which a Docker daemon lists
+            # the containers of every state (seen on a real one: a project whose machines had all
+            # been killed kept the virtual machine running for ever)
             assert json.loads(unquote(kvm_relay.CONTAINERS_REQUEST.split(b'filters=')[1].split(b' ')[0].decode())) \
-                == {'label': ['app=kathara']}
-            assert b'all=' not in kvm_relay.CONTAINERS_REQUEST
+                == {'label': ['app=kathara'], 'status': ['running', 'paused', 'restarting']}
+            assert kvm_relay.CONTAINERS_REQUEST.startswith(b'GET /containers/json?limit=1&filters=%7B%22label%22')
+            assert kvm_relay.CONTAINERS_REQUEST.endswith(b' HTTP/1.0\r\nHost: docker\r\n\r\n')
+            assert b'all=' not in kvm_relay.CONTAINERS_REQUEST and b' ' not in kvm_relay.CONTAINERS_REQUEST[4:-27]
             close(servers)
         run(go())
 
@@ -321,6 +326,130 @@ class TestTheRelayEndsWhenNothingUsesIt:
             with pytest.raises(asyncio.TimeoutError):
                 await asyncio.wait_for(host.until_idle(), 0.3)
         run(go())
+
+
+class TestWhoObservesTheMachine:
+    """`--observe`: a second place where the relay is reached (the web agent measures the
+    projects of the machine there every few seconds).  Its connections are carried like the
+    others and are no use of the machine: they neither keep it running nor start it."""
+
+    class Guest(Daemon):
+        """A guest without container: it says so to the relay at once, and keeps any other
+        connection until its client has closed its side."""
+
+        async def serve(self, reader, writer):
+            data = await reader.read(65536)
+            self.received.append(data)
+            if data != kvm_relay.CONTAINERS_REQUEST:
+                data += await reader.read()
+                self.received[-1] = data
+            writer.write(b'HTTP/1.0 200 OK\r\nContent-Type: application/json\r\n\r\n[]\n')
+            await writer.drain()
+            writer.close()
+
+    @staticmethod
+    async def observed(directory: Path, host) -> tuple:
+        address = f"unix:{directory}/observe"
+        return address, await kvm_relay.listen(address, host.observe)
+
+    def test_it_reaches_the_daemon_with_the_secret_of_the_relay(self, short_dir):
+        async def go():
+            daemon = Daemon(reply=b'the figures')
+            _, _, host, servers = await api_chain(short_dir, daemon)
+            beside, server = await self.observed(short_dir, host)
+            assert await exchange(beside, b'GET /containers/json HTTP/1.1\r\n\r\n') == b'the figures'
+            assert daemon.received == [b'GET /containers/json HTTP/1.1\r\n\r\n']
+            close(servers + [server])
+        run(go())
+
+    def test_asking_again_and_again_does_not_keep_the_machine(self, short_dir):
+        """A measure every few seconds, for ever: the relay still ends after its idle time (a
+        client of the engine's own socket asking as often would keep it for ever)."""
+        async def go():
+            daemon = self.Guest()
+            _, _, host, servers = await api_chain(short_dir, daemon, idle=0.3)
+            beside, server = await self.observed(short_dir, host)
+
+            async def measure():
+                while True:
+                    await exchange(beside, b'GET /stats HTTP/1.0\r\n\r\n')
+                    await asyncio.sleep(0.02)
+            measuring = asyncio.ensure_future(measure())
+            try:
+                await asyncio.wait_for(host.until_idle(), 5)
+            finally:
+                measuring.cancel()
+            assert daemon.received.count(b'GET /stats HTTP/1.0\r\n\r\n') >= 3     # it was measured meanwhile
+            assert kvm_relay.CONTAINERS_REQUEST in daemon.received
+            close(servers + [server])
+        run(go())
+
+    def test_the_same_questions_on_the_socket_of_the_engine_do_keep_it(self, short_dir):
+        async def go():
+            daemon = self.Guest()
+            front, _, host, servers = await api_chain(short_dir, daemon, idle=0.3)
+
+            async def use():
+                while True:
+                    await exchange(front, b'GET /stats HTTP/1.0\r\n\r\n')
+                    await asyncio.sleep(0.02)
+            using = asyncio.ensure_future(use())
+            try:
+                with pytest.raises(asyncio.TimeoutError):
+                    await asyncio.wait_for(host.until_idle(), 1.2)
+            finally:
+                using.cancel()
+            close(servers)
+        run(go())
+
+    def test_an_open_connection_there_is_not_an_open_connection(self, short_dir):
+        async def go():
+            daemon = self.Guest()
+            _, _, host, servers = await api_chain(short_dir, daemon, idle=0.2)
+            beside, server = await self.observed(short_dir, host)
+            reader, writer = await kvm_relay.connect(beside)
+            writer.write(b'a long question')
+            await writer.drain()
+            await asyncio.wait_for(host.until_idle(), 5)
+            assert host.open == 0
+            writer.close()
+            close(servers + [server])
+        run(go())
+
+    def test_a_guest_that_is_not_there_wakes_nothing(self, short_dir):
+        """A refused connection of the engine's socket makes the relay look at once whether the
+        machine is gone; one of an observer says nothing to it."""
+        async def go():
+            host = kvm_relay.ApiHost(f"unix:{short_dir}/nothing", TOKEN)
+            beside, server = await self.observed(short_dir, host)
+            assert await exchange(beside, b'GET / HTTP/1.0\r\n\r\n') == b''
+            assert not host.wake.is_set() and host.open == 0
+            server.close()
+        run(go())
+
+    def test_the_program(self, short_dir):
+        (short_dir / 'token').write_bytes(TOKEN)
+        completed = subprocess.run(
+            [sys.executable, '-I', str(RELAY), 'api-host', '--listen', f"unix:{short_dir}/api",
+             '--connect', f"unix:{short_dir}/nothing", '--token', str(short_dir / 'token'), '--idle', '0.3',
+             '--observe', f"unix:{short_dir}/observe"],
+            capture_output=True, text=True, timeout=60, cwd=short_dir)
+        assert completed.returncode == 0, completed.stderr
+        assert f"observed at unix:{short_dir}/observe" in completed.stderr
+        assert 'no connection and no container: ending' in completed.stderr
+
+    def test_a_place_that_cannot_be_listened_on_does_not_stop_the_relay(self, short_dir):
+        """Its directory is made with the machine: a machine that could not be prepared has
+        none, and the relay must still run, to say so to who asks."""
+        (short_dir / 'token').write_bytes(TOKEN)
+        completed = subprocess.run(
+            [sys.executable, '-I', str(RELAY), 'api-host', '--listen', f"unix:{short_dir}/api",
+             '--connect', f"unix:{short_dir}/nothing", '--token', str(short_dir / 'token'), '--idle', '0.3',
+             '--observe', f"unix:{short_dir}/never-made/observe"],
+            capture_output=True, text=True, timeout=60, cwd=short_dir)
+        assert completed.returncode == 0, completed.stderr
+        assert f"not listening on unix:{short_dir}/never-made/observe" in completed.stderr
+        assert 'observed at' not in completed.stderr and 'ending' in completed.stderr
 
 
 class TestTheDisplays:
@@ -483,7 +612,10 @@ class TestTheProgram:
         args = kvm_relay.arguments(['api-host', '--listen', 'systemd', '--connect', 'vsock:42:2375', '--token', 't',
                                     '--idle', '300', '--state', '/run/sre-kvm/state'])
         assert (args.role, args.listen, args.connect, args.idle) == ('api-host', 'systemd', 'vsock:42:2375', 300.0)
-        assert args.state == '/run/sre-kvm/state'
+        assert args.state == '/run/sre-kvm/state' and args.observe is None
+        assert kvm_relay.arguments(['api-host', '--listen', 'systemd', '--connect', 'vsock:42:2375', '--token', 't',
+                                    '--observe', 'unix:/run/sre-kvm/vm/observe.sock']).observe \
+            == 'unix:/run/sre-kvm/vm/observe.sock'
         args = kvm_relay.arguments(['display-host', '--listen', 'vsock:6000', '--ports', '6000-6099', '--token', 't',
                                     '--peer-cid', '42'])
         assert (args.target, args.peer_cid, args.connect) == ('127.0.0.1', 42, None)

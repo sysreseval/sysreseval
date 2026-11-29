@@ -11,11 +11,15 @@ A program of its own, standard library only: the host runs the file of the SRE t
 guest the copy its image holds.  Four roles, two per direction::
 
     kvm_relay.py api-host  --listen systemd|unix:PATH --connect vsock:CID:PORT --token FILE
-                           [--idle SECONDS] [--state FILE]
+                           [--idle SECONDS] [--state FILE] [--observe unix:PATH]
         the Docker API of the guest as a unix socket of the host (what the engine talks to).
         With --idle, the relay ends (status 0) once no connection has been open for that long
         and the guest has no container: systemd then stops the virtual machine.  With --state
         (the file the units of the machine write), it ends as soon as the machine is gone.
+        With --observe, the same API at a second place, for who watches the machine (the web
+        agent measures its projects there): a connection made there is no use of the machine,
+        so it never keeps it running, and that place only exists while the relay runs, so it
+        never starts it either.
     kvm_relay.py api-guest --listen vsock:PORT --connect unix:/run/docker.sock --token FILE
         the other side, in the guest: only the host (CID 2) with the secret is served.
 
@@ -45,6 +49,7 @@ import os
 import socket
 import sys
 import time
+from urllib.parse import quote
 
 HOST_CID = 2
 CHUNK = 1 << 16
@@ -54,10 +59,15 @@ IDLE_POLL = 5.0                 # seconds between two looks at whether the relay
 BIND_RETRY = 2.0                # seconds before an address that is not there yet is tried again
 SYSTEMD_FIRST_FD = 3
 NO_CONTAINER = b'[]'
-# the running machines of the projects (Kathara's label): not a machine that has stopped, nor
-# a container the engine keeps for itself.  filters = {"label":["app=kathara"]}
-CONTAINERS_REQUEST = (b'GET /containers/json?limit=1&filters=%7B%22label%22%3A%5B%22app%3Dkathara%22%5D%7D HTTP/1.0'
-                      b'\r\nHost: docker\r\n\r\n')
+# The machines of the projects that are alive (Kathara's label): not a machine that has ended,
+# nor a container the engine keeps for itself.  The states are named: with `limit` the daemon
+# lists the containers of EVERY state (what `docker ps -n` does), so that without them a project
+# whose machines had all ended (halted by the student, killed) kept the virtual machine running
+# for ever.
+CONTAINERS_FILTERS = {'label': ['app=kathara'], 'status': ['running', 'paused', 'restarting']}
+CONTAINERS_REQUEST = (b'GET /containers/json?limit=1&filters='
+                      + quote(json.dumps(CONTAINERS_FILTERS, separators=(',', ':'))).encode()
+                      + b' HTTP/1.0\r\nHost: docker\r\n\r\n')
 GONE_STATES = ('refused', 'failed', 'stopped')      # first word of the state file: no machine
 QMP_TIMEOUT = 10.0              # seconds QEMU has to answer on its control socket
 QMP_POWER_DOWN = ('qmp_capabilities', 'system_powerdown')
@@ -250,19 +260,33 @@ class ApiHost:
             return False
         return bool(words) and words[0] in GONE_STATES
 
+    async def carry(self, reader, writer) -> bool:
+        """The connection carried to the daemon of the guest until one side ends; False when
+        the guest was not reached."""
+        try:
+            far_reader, far_writer = await connect(self.far)
+        except OSError as e:
+            refuse(writer, f"the guest is not reached ({e})")
+            return False
+        far_writer.write(self.token)
+        await join(reader, writer, far_reader, far_writer)
+        return True
+
     async def serve(self, reader, writer):
         self.open += 1
         try:
-            try:
-                far_reader, far_writer = await connect(self.far)
-            except OSError as e:
+            if not await self.carry(reader, writer):
                 self.wake.set()             # a machine that is gone: `until_idle` looks now
-                return refuse(writer, f"the guest is not reached ({e})")
-            far_writer.write(self.token)
-            await join(reader, writer, far_reader, far_writer)
         finally:
             self.open -= 1
             self.last = self.clock()
+
+    async def observe(self, reader, writer):
+        """A connection of who watches the machine (the web agent measuring its projects):
+        carried like the others, and no use of the machine.  It is not counted among the open
+        connections and does not move the time of the last use: what measures the machine
+        every few seconds must not keep it running, and a machine that ends cuts it."""
+        await self.carry(reader, writer)
 
     async def has_containers(self) -> bool | None:
         """Whether the daemon of the guest runs a machine of a project; None when it does
@@ -402,6 +426,18 @@ async def power_down(address: str) -> bool:
 
 # ---- the program -------------------------------------------------------------------------
 
+async def listen_if_possible(address: str, serve):
+    """`listen()`, or None with a line of the log when *address* cannot be listened on: what is
+    reached there is a convenience (the measures of the web agent), and its directory is made
+    with the machine: a machine that could not be prepared has none, and the relay must still
+    run to say so to who asks."""
+    try:
+        return await listen(address, serve)
+    except OSError as e:
+        log(f"not listening on {address}: {e}")
+        return None
+
+
 def bound(function, *first):
     async def serve(reader, writer):
         await function(*first, reader, writer)
@@ -415,9 +451,15 @@ async def run(args) -> int:
     if args.role == 'api-host':
         host = ApiHost(args.connect, token, args.idle, args.state)
         server = await listen(args.listen, host.serve)
-        log(f"api-host: {args.listen} -> {args.connect}" + (f", ends after {args.idle:g} s without use" if args.idle else ""))
+        observed = await listen_if_possible(args.observe, host.observe) if args.observe else None
+        log(f"api-host: {args.listen} -> {args.connect}" + (f", ends after {args.idle:g} s without use" if args.idle else "")
+            + (f", observed at {args.observe}" if observed is not None else ""))
         async with server:
-            await host.until_idle()
+            try:
+                await host.until_idle()
+            finally:
+                if observed is not None:
+                    observed.close()
         log("api-host: the machine is gone: ending" if host.gone() else "api-host: no connection and no container: ending")
         return 0
     if args.role == 'api-guest':
@@ -444,6 +486,8 @@ def arguments(argv=None):
     parser.add_argument('--token', help="the file of the secret")
     parser.add_argument('--idle', type=float, default=0.0, help="api-host: seconds without use before it ends (0: never)")
     parser.add_argument('--state', help="api-host: the state file of the machine (it ends when the machine is gone)")
+    parser.add_argument('--observe', help="api-host: a second place where the relay is reached, whose connections "
+                                          "are not a use of the machine (they never keep it running)")
     parser.add_argument('--ports', help="display roles: the display ports, FIRST-LAST")
     parser.add_argument('--target', default='127.0.0.1', help="display-host: the address the displays listen on")
     parser.add_argument('--peer-cid', type=int, default=None, help="display-host: the CID of the guest")

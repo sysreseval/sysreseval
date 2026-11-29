@@ -10,10 +10,18 @@ Where the containers are found depends on the container engine of the host:
   the ``lab_hash`` label of a container names its project);
 * Podman: nothing is asked.  The engine gives the machines of a project a slice of their own of
   the user manager of its account, ``<podman_slices>/srelab-<lab_hash>.slice``, where each
-  machine is a ``libpod-<container id>.scope``: the directory is listed.
+  machine is a ``libpod-<container id>.scope``: the directory is listed;
+* kathara-kvm: the containers are in a virtual machine of the host, and so are their cgroups.
+  The Docker daemon of that machine is asked which containers Kathara runs, then each one's
+  figures (``GET /containers/<id>/stats``, one reading: the same two files, read by the daemon).
+  It is asked on ``kvm_socket``, a socket the relay of the machine opens for this while it
+  runs: a question there neither starts the machine nor keeps it running, and only the
+  projects the engine runs are looked for there, when there is one.
 
-The figures mean the same with both (the machines of the project, nothing of what links them):
-the portal learns one cost per lab from all its hosts.
+The figures mean the same with the three (the machines of the project, nothing of what links
+them, nor the virtual machine itself): the portal learns one cost per lab and engine from all
+its hosts.  What the virtual machine as a whole holds of the memory of its host is another
+figure (``vm_used_mb()``), which the portal counts in the load of the host.
 
 A project is **settled** once the set of its containers has stayed the same for
 ``SETTLE_AFTER`` seconds: the boot of the containers is left out of its figures, and a container
@@ -21,7 +29,8 @@ created again starts the count again.  Its processor figure is the mean number o
 since then (not what it burns this second: an evaluation or a compilation is a burst).
 
 Nothing here is a limit: a host without Docker socket, without the user manager of the Podman
-account or without cgroup v2 gives no figure, and the portal goes on with what the labs declare.
+account, without cgroup v2 or whose virtual machine does not answer gives no figure, and the
+portal goes on with what the labs declare.
 
 No ``SRE`` import: the portal reads the wire constants of this module."""
 import asyncio
@@ -37,6 +46,7 @@ from dataclasses import dataclass
 import aiohttp
 
 from ..config import UsageConfig
+from ..identity import ENGINE_KATHARA_KVM
 
 log = logging.getLogger('sreweb.agent')
 
@@ -71,6 +81,15 @@ PODMAN_SCOPE_RE = re.compile(r'libpod-([0-9a-f]{64})\.scope')
 PODMAN_LAB_HASH_RE = re.compile(r'[A-Za-z0-9]+')
 SLICE_SUFFIX = '.slice'
 MIB = 1024 * 1024
+#: The virtual machine of the kathara-kvm engine: one reading of the figures of a container
+#: (without ``one-shot`` the daemon waits for a second reading, a second later), and how many
+#: containers are asked at the same time.
+STATS_QUERY = {'stream': 'false', 'one-shot': 'true'}
+VM_STATS_AT_ONCE = 8
+#: The measures in a row a virtual machine that has its socket may leave without answer before
+#: that is said in the log: its relay opens the socket when the machine starts, its daemon
+#: answers some seconds later (9 on a workstation, 45 in a nested machine).
+VM_SILENT_MEASURES = 3
 
 
 def parse_stat(text: str) -> dict:
@@ -177,6 +196,46 @@ def containers_by_lab(body) -> dict:
     return found
 
 
+def _count(value) -> int | None:
+    return value if isinstance(value, int) and not isinstance(value, bool) and value >= 0 else None
+
+
+def stats_figures(body) -> tuple:
+    """``(memory in bytes, processor time in microseconds)`` of one reading of the statistics
+    of a container by its Docker daemon (``GET /containers/<id>/stats``): what
+    ``read_cgroup()`` gives for a container of the host, the daemon having read the same files
+    (``memory_stats.usage`` is ``memory.current``, ``memory_stats.stats`` the lines of
+    ``memory.stat``, ``cpu_stats.cpu_usage.total_usage`` the ``usage_usec`` in nanoseconds).
+    ``(None, None)`` for a container that does not run (the daemon answers without memory
+    figure) and for anything that is not such an answer."""
+    if not isinstance(body, dict):
+        return None, None
+    memory_stats, cpu_stats = body.get('memory_stats'), body.get('cpu_stats')
+    usage = _count(memory_stats.get('usage')) if isinstance(memory_stats, dict) else None
+    if usage is None:
+        return None, None
+    stats = memory_stats.get('stats')
+    inactive = _count(stats.get('inactive_file')) if isinstance(stats, dict) else None
+    cpu_usage = cpu_stats.get('cpu_usage') if isinstance(cpu_stats, dict) else None
+    total = _count(cpu_usage.get('total_usage')) if isinstance(cpu_usage, dict) else None
+    return max(0, usage - (inactive or 0)), total // 1000 if total is not None else None
+
+
+def vm_used_mb(directory: str) -> float | None:
+    """What the virtual machine of the kathara-kvm engine holds of the memory of the host, in
+    MiB, from the cgroup *directory* of the unit that runs it: the memory of the guest (shared
+    memory of QEMU: ``shmem``) and QEMU's own (``anon``).  The pages of its disk files are left
+    out: the host gives them back at once, and counts them as available.  ``None`` when the
+    machine does not run (no cgroup) or without *directory*."""
+    text = _read(os.path.join(directory, 'memory.stat')) if directory else None
+    if text is None:
+        return None
+    stat = parse_stat(text)
+    if 'anon' not in stat and 'shmem' not in stat:
+        return None
+    return (stat.get('anon', 0) + stat.get('shmem', 0)) / MIB
+
+
 def _read_all(root: str, ids, where: dict | None = None) -> dict:
     """``{id: its figures}`` of every container of *ids* (``read_cgroup()`` of its directory in
     *where* when it is there, else ``read_container()``), and the processor time of the whole
@@ -207,15 +266,18 @@ class UsageSampler:
     (``rows()``, ``cpu_busy``).  *docker_socket*: the socket of the daemon; *podman_slices*: the
     directory of the slices of the projects of the Podman engine; one of them, or both on a
     host that runs projects with both engines (a project is found in one of them: its hash is
-    the same with either engine); both ``''`` for an agent that measures nothing (its status
-    still lists its projects, without figures); *clock*: injectable for the tests."""
+    the same with either engine); *kvm_socket*: where the Docker daemon of the virtual machine
+    of the kathara-kvm engine is asked (the projects that engine runs are looked for there and
+    nowhere else, the others never there); all ``''`` for an agent that measures nothing (its
+    status still lists its projects, without figures); *clock*: injectable for the tests."""
 
     def __init__(self, registry, cfg: UsageConfig, *, docker_socket: str, podman_slices: str = '',
-                 default_engine: str = '', clock=time.monotonic):
+                 kvm_socket: str = '', default_engine: str = '', clock=time.monotonic):
         self.registry = registry
         self.cfg = cfg
         self.docker_socket = docker_socket
         self.podman_slices = podman_slices
+        self.kvm_socket = kvm_socket
         # the engine of a project that records none (older than the record): the default one of the host
         self.default_engine = default_engine
         self.clock = clock
@@ -223,11 +285,12 @@ class UsageSampler:
         self._tracks: dict[str, _Track] = {}
         self._host: tuple | None = None         # (clock, usage_usec) of the root cgroup at the last measure
         self._warned = ''                       # the last reason no measure could be made, logged once
+        self._silent_measures = 0               # the measures in a row the virtual machine did not answer
         self._task: asyncio.Task | None = None
 
     @property
     def enabled(self) -> bool:
-        return self.cfg.interval > 0 and bool(self.docker_socket or self.podman_slices)
+        return self.cfg.interval > 0 and bool(self.docker_socket or self.podman_slices or self.kvm_socket)
 
     # -- the measure ----------------------------------------------------------------------------
 
@@ -243,6 +306,36 @@ class UsageSampler:
                     raise RuntimeError(f"the Docker daemon answered {resp.status}")
                 return containers_by_lab(await resp.json(content_type=None))
 
+    def _in_the_machine(self, project) -> bool:
+        """Whether *project* runs in the virtual machine of the kathara-kvm engine: the engine
+        its origin file records, else the default one of the host."""
+        return bool(self.kvm_socket) and (getattr(project, 'engine', '') or self.default_engine) == ENGINE_KATHARA_KVM
+
+    async def _measure_the_machine(self, lab_hashes) -> tuple:
+        """``({lab_hash: [container id]}, {container id: its figures})`` of the projects
+        *lab_hashes* in the virtual machine: its daemon lists the containers Kathara runs, then
+        reads those of these projects (``stats_figures()``; ``(None, None)`` for a container it
+        does not answer for: it just ended).  Raises when the daemon does not list them."""
+        timeout = aiohttp.ClientTimeout(total=DOCKER_TIMEOUT)
+        connector = aiohttp.UnixConnector(path=self.kvm_socket, limit=VM_STATS_AT_ONCE)
+        async with aiohttp.ClientSession(connector=connector, timeout=timeout) as session:
+            async with session.get('http://docker/containers/json', params={'filters': KATHARA_FILTER}) as resp:
+                if resp.status != 200:
+                    raise RuntimeError(f"the Docker daemon of the virtual machine answered {resp.status}")
+                by_lab = containers_by_lab(await resp.json(content_type=None))
+
+            async def figures_of(cid: str) -> tuple:
+                try:
+                    async with session.get(f'http://docker/containers/{cid}/stats', params=STATS_QUERY) as resp:
+                        if resp.status != 200:
+                            return None, None
+                        return stats_figures(await resp.json(content_type=None))
+                except (aiohttp.ClientError, asyncio.TimeoutError, OSError, ValueError):
+                    return None, None
+
+            ids = [cid for lab_hash in lab_hashes for cid in by_lab.get(lab_hash, ())]
+            return by_lab, dict(zip(ids, await asyncio.gather(*(figures_of(cid) for cid in ids))))
+
     def _warn(self, reason: str):
         """*reason* logged the first time it is met (and when it changes); ``''``: all is well."""
         if reason and reason != self._warned:
@@ -251,22 +344,25 @@ class UsageSampler:
 
     async def sample(self):
         """One measure: the containers of every project of the registry, their figures, and the
-        processors of the host.  Without project the Docker daemon is not asked."""
+        processors of the host.  Without project the Docker daemon is not asked, and the one
+        of the virtual machine only for a project that runs there."""
         now = self.clock()
         projects = {p.rln: p for p in self.registry.projects.values()}
         hash_of = {rln: project.info.get(LAB_HASH_KEY) if isinstance(project.info, dict) else None
                    for rln, project in projects.items()}
-        by_lab: dict | None = {}
+        inside = {rln for rln, project in projects.items() if self._in_the_machine(project)}
+        outside = [rln for rln in projects if rln not in inside]
+        failures = (aiohttp.ClientError, asyncio.TimeoutError, OSError, RuntimeError, ValueError)
+        by_lab: dict = {}
         where: dict = {}
-        failed: list[str] = []      # the sources that could not be asked, with the reason
+        failed: list[str] = []      # the sources of the host that could not be asked, with the reason
         asked = 0
-        if projects:
-            failures = (aiohttp.ClientError, asyncio.TimeoutError, OSError, RuntimeError, ValueError)
+        if outside:
             if self.podman_slices:
                 asked += 1
                 try:
                     found, where = await asyncio.to_thread(podman_containers, self.podman_slices,
-                                                           list(hash_of.values()))
+                                                           [hash_of[rln] for rln in outside])
                     by_lab.update(found)
                 except failures as e:
                     failed.append(f"{self.podman_slices}: {e or type(e).__name__}")
@@ -277,44 +373,62 @@ class UsageSampler:
                         by_lab.setdefault(lab_hash, []).extend(ids)
                 except failures as e:
                     failed.append(f"{self.docker_socket}: {e or type(e).__name__}")
-            if failed:
-                self._warn('; '.join(failed))
-            if len(failed) == asked:    # no source answered (or there is none): nothing is known
-                by_lab = None
+        known = asked > len(failed)     # a source of the host answered: else nothing is known there
+        # the virtual machine: asked for its own projects only, and only while its relay has
+        # the socket (no socket: the machine does not run, which is not a failure)
+        in_the_machine: dict | None = None      # None: it did not say what it runs
+        figures_there: dict = {}
+        silent = ''                             # why the machine, asked, did not say it
+        if inside and os.path.exists(self.kvm_socket):
+            try:
+                in_the_machine, figures_there = await self._measure_the_machine(
+                    {hash_of[rln] for rln in inside if isinstance(hash_of[rln], str)})
+            except failures as e:
+                silent = f"{self.kvm_socket}: {e or type(e).__name__}"
+        self._silent_measures = self._silent_measures + 1 if silent else 0
+        # a machine that is starting has its socket some seconds before its daemon answers:
+        # its silence is only said once it lasts
+        said = failed + [silent] if self._silent_measures >= VM_SILENT_MEASURES else failed
+        if said:
+            self._warn('; '.join(said))
         # a project whose containers are found nowhere while a source did not answer may have
         # them there: nothing is told of it (None), the others are measured
         ids_of = {}
-        if by_lab is not None:
-            for rln, lab_hash in hash_of.items():
+        for rln, lab_hash in hash_of.items():
+            if rln in inside:
+                found = in_the_machine.get(lab_hash) if in_the_machine is not None and isinstance(lab_hash, str) else None
+                ids_of[rln] = None if in_the_machine is None else frozenset(found or ())
+            elif not known:
+                ids_of[rln] = None
+            else:
                 found = by_lab.get(lab_hash) if isinstance(lab_hash, str) else None
                 ids_of[rln] = None if found is None and failed else frozenset(found or ())
-        wanted = set().union(*(ids for ids in ids_of.values() if ids is not None)) if ids_of else set()
+        wanted = set().union(*(ids_of[rln] for rln in outside if ids_of[rln] is not None)) if outside else set()
         figures = await asyncio.to_thread(_read_all, self.cfg.cgroup_root, wanted, where)
         self._host_measure(now, figures.pop(None))
+        figures.update(figures_there)
         for rln in list(self._tracks):
             if rln not in projects:
                 del self._tracks[rln]
-        if by_lab is None:
-            # the daemon did not answer: the projects keep their place (the settling goes on),
-            # but nothing is told of them until the next measure
-            for track in self._tracks.values():
-                track.containers = track.mem_mb = track.cpu = None
-            return
         unread = 0
         for rln, ids in ids_of.items():
             track = self._tracks.get(rln)
             if ids is None:
+                # its source did not answer: the project keeps its place (the settling goes
+                # on), but nothing is told of it until the next measure
                 if track is not None:
                     track.containers = track.mem_mb = track.cpu = None
                 continue
             if track is None or track.ids != ids:
                 track = self._tracks[rln] = _Track(ids=ids, since=now)
-            unread += self._project_measure(track, now, [figures[cid] for cid in ids])
-        if failed:
+            missing = self._project_measure(track, now, [figures.get(cid, (None, None)) for cid in ids])
+            if rln not in inside:
+                unread += missing
+        if failed or silent:
             pass        # said above: the reason stays until every source answers again
-        elif projects and wanted and unread == len(wanted):
+        elif wanted and unread == len(wanted):
             self._warn(f"no cgroup of a container found under {self.cfg.cgroup_root} (cgroup v2 expected)")
-        elif projects:
+        elif known or in_the_machine is not None:
             self._warn('')
 
     @staticmethod

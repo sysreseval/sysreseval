@@ -4,7 +4,8 @@
 // uptime, the cores its projects are counted for and those they may use (CPU), its flags
 // (reserved for instructors, power, drain, power off sent, restart sent, memory
 // full with [pool] project_memory_mb, memory full / cpu full with [pool] capacity =
-// "resources", where the
+// "resources", vm full for a host whose virtual machine (the kathara-kvm engine) holds no more
+// project, with the figures of that machine in the tooltip, where the
 // preload of the Docker images is: queued, preloading 2/5, failed, and saves unusable for a
 // host whose agent.toml has a directory of the saved projects it cannot use), the agent's
 // version, the container engines the host may run a project with (the default one first, in
@@ -130,6 +131,11 @@ function flagsText(row) {
     // [pool] capacity = "resources": the processors of the host hold no new project
     flags.push(_('cpu full'));
   }
+  if (row.vm_room === 0 && row.reachable) {
+    // ... and the virtual machine of the host (the kathara-kvm engine) holds no new project:
+    // the labs that run in it go to another host, the others still start here
+    flags.push(_('vm full'));
+  }
   const preload = preloadFlag(row);
   if (preload) {
     flags.push(preload);
@@ -197,8 +203,25 @@ function flagsTitle(row) {
   } else if (row.preload === 'failed') {
     lines.push(row.preload_error || '');
   }
+  lines.push(vmLine(row));
   lines.push(savesError(row));
   return lines.filter(Boolean).join('\n');
+}
+
+// the virtual machine of a host that runs some labs in one (the kathara-kvm engine): the memory
+// it may take, what it holds of the host now (nothing: it is not running) and what it has left
+// for projects; '' for a host without such a machine, or a portal older than the figures
+function vmLine(row) {
+  if (!row.reachable || !isNumber(row.vm_mem_mb)) {
+    return '';
+  }
+  const gib = (mb) => (mb / 1024).toFixed(1);
+  const left = isNumber(row.vm_free_mb)
+    ? format(_('{n} GiB left for projects'), {n: gib(Math.max(0, row.vm_free_mb))}) : '';
+  const held = isNumber(row.vm_used_mb)
+    ? format(_('virtual machine: {used} of {max} GiB held'), {used: gib(row.vm_used_mb), max: gib(row.vm_mem_mb)})
+    : format(_('virtual machine: not running ({max} GiB at most)'), {max: gib(row.vm_mem_mb)});
+  return left ? `${held}, ${left}` : held;
 }
 
 function memoryText(row) {   // 12.3 GiB: the MemAvailable of the host (an older agent says nothing)
@@ -863,6 +886,9 @@ function renderStatus() {
   }
   if (Array.isArray(s.cpu_full) && s.cpu_full.length) {
     pieces.push(format(_('cpu full: {names}'), {names: s.cpu_full.join(', ')}));
+  }
+  if (Array.isArray(s.vm_full) && s.vm_full.length) {
+    pieces.push(format(_('vm full: {names}'), {names: s.vm_full.join(', ')}));
   }
   // the preloads of the Docker images, when there is something to say
   const preloading = Array.isArray(s.preloading) ? s.preloading.length : 0;

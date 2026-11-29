@@ -319,6 +319,7 @@ class TestCheckoutDefaults:
         assert p.kvm_dir == '/var/lib/sre/kvm' and p.kvm_user == 'sre-kvm'
         assert f'`make kvm-setup` then `make kvm-image` in {root}, as root' in p.kvm_setup_hint
         assert p.kvm_docker_socket == '/run/sre-kvm/docker.sock' and p.kvm_state_file == '/run/sre-kvm/state'
+        assert p.kvm_observe_socket == '/run/sre-kvm/vm/observe.sock' and p.kvm_unit == 'sre-kvm.service'
         assert (p.kvm_memory_mb, p.kvm_cpus, p.kvm_disk_gb, p.kvm_idle_seconds, p.kvm_start_timeout) == (4096, None, 40, 300, 90)
         assert p.web_dir == root + '/web' and p.web_config_file == '/etc/sreweb/web.toml'
         assert p.agent_config_file == '/etc/sreweb/agent.toml'

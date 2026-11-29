@@ -517,6 +517,7 @@ class TestWaitingForTheDaemon:
         monkeypatch.setattr(waiting, '_wait_for_the_daemon', lambda: order.append('wait'))
         monkeypatch.setattr(waiting, '_new_manager', lambda: order.append('build') or Manager())
         waiting.deploy(object())
+        host.state.write_text('running\n')      # what the units of the machine wrote meanwhile
         waiting.exec('h', 'pc1', ['ls'])
         assert order == ['wait', 'build']
 
@@ -550,6 +551,43 @@ class TestAMachineThatIsDown:
         host.state.write_text(state)
         engine.undeploy('h')
         assert engine.manager.names() == ['undeploy_lab']
+
+    @pytest.mark.parametrize('state', ['stopped\n', 'refused virtualbox x\n', 'failed x\n', '', None])
+    def test_a_project_that_exists_has_no_machine_left_and_does_not_start_it(self, engine, host, state, tmp_path):
+        """A command about a project whose virtual machine is down: the answer is known (its
+        machines are gone), so the machine is not started to give it.  Seen with a web agent:
+        each evaluation of such a project, and its close, started the machine for nothing.  The
+        message names no engine: a student reads it."""
+        if state is None:
+            host.state.unlink()
+        else:
+            host.state.write_text(state)
+        gone = "the machines of this project no longer run: close it and start the lab again"
+        for command in (lambda: engine.get_lab('h'), lambda: engine.exec('h', 'pc1', ['ls']),
+                        lambda: engine.connect_tty('h', 'pc1', None),
+                        lambda: engine.save(str(tmp_path / 'x.tar'), 'h', True, str(tmp_path)),
+                        lambda: engine.switch_exec('h', 'lan', 'port/print'), lambda: engine.switch_ports('h', 'lan')):
+            with pytest.raises(EngineError) as error:
+                command()
+            assert str(error.value) == gone
+        # what a machine that is not there is: `sre connect` and `sre exec` say "Machine not running"
+        assert engine.machine_status('h', 'pc1') is None
+        assert engine.built == 0 and engine.manager.calls == []
+        assert 'kvm' not in gone and 'virtual' not in gone and 'kathara' not in gone.lower()
+
+    @pytest.mark.parametrize('state', ['starting\n', 'running\n'])
+    def test_a_project_of_a_machine_that_runs_or_starts_is_asked_about(self, engine, host, state):
+        host.state.write_text(state)
+        engine.get_lab('h')
+        engine.exec('h', 'pc1', ['ls'])
+        assert engine.manager.names() == ['get_lab_from_api', 'exec']
+
+    def test_a_new_project_starts_the_machine(self, engine, host):
+        """What is refused above is a project that exists: deploying one, or restoring one, is
+        what starts the machine."""
+        host.state.write_text('stopped\n')
+        engine.deploy(object())
+        assert engine.built == 1 and engine.manager.names() == ['deploy_lab']
 
 
 class TestWipe:

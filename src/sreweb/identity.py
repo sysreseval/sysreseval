@@ -54,6 +54,16 @@ STATUS_DEFAULT_ENGINE = 'default_engine'
 #: The container engines (``SRE.params.container_engines``, which the portal does not import;
 #: kept equal by tests/test_web_identity.py).
 CONTAINER_ENGINES = ('kathara', 'podman', 'kathara-kvm')
+#: The engine whose projects run in a virtual machine of the host
+#: (``SRE.params.container_engine_kathara_kvm``): the agent measures them in that machine, and
+#: the portal counts the memory of that machine in the load of its host.
+ENGINE_KATHARA_KVM = 'kathara-kvm'
+#: The keys of the agent's ``/v1/status`` about that virtual machine, on a host that allows the
+#: engine (no key on another host, nor from an agent older than them): the memory it may take at
+#: most, in MiB (``SRE.params.kvm_memory_mb``), and what it holds of the memory of the host now
+#: (``None`` while it does not run).
+STATUS_VM_MEM = 'vm_mem_mb'
+STATUS_VM_USED = 'vm_used_mb'
 #: The key of a lab entry of ``GET /v1/labs`` listing the engines the lab accepts (a lab that
 #: says nothing accepts them all), and the field of a start naming the engine of the project.
 LAB_ENGINES_KEY = 'engines'

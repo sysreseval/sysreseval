@@ -1001,6 +1001,76 @@ class TestCli:
                {'rooms': (0.3, None, None), 'second_start': 200, 'flag': False, 'spare': 1,
                 'status_line': 'capacity: projects (the number of projects of a host)'}))
 
+    def test_the_virtual_machine_of_a_host(self, tmp_path, monkeypatch):
+        """A host that runs some labs in a virtual machine (the kathara-kvm engine), on a real
+        portal and agent with ``capacity = "resources"``: the lab of the machine is started in
+        it, the rows tell what the machine may take, holds and has left, and a machine that is
+        full takes no more — refused with the words of any host without room, ``(vm full)`` in
+        ``list``, named by ``status`` — while a lab of the other engine still starts there.
+        Without the key the machine is shown and decides nothing."""
+        import shutil
+        import tempfile
+        from fake_docker import FakeVirtualMachine
+        from sreweb.agent import app as agent_app
+        monkeypatch.setattr(agent_app, '_mem_available_mb', lambda path=None: 12000)
+        monkeypatch.setattr(agent_app, '_mem_total_mb', lambda path=None: 16000)
+        monkeypatch.setattr(agent_app.os, 'cpu_count', lambda: 8)
+        engines = {'MOCK_ENGINES': json.dumps(['podman', 'kathara-kvm']),
+                   'MOCK_LAB_ENGINES': json.dumps({'s4/tp_ssh': ['kathara', 'kathara-kvm']})}
+
+        async def go(directory, capacity, expected):
+            short = tempfile.mkdtemp(prefix='sre-vm-', dir='/tmp')      # a unix socket path is limited
+            # 1500 MiB at most, 768 of them the guest's: one project of a lab never seen (512 MiB)
+            vm = FakeVirtualMachine(short, memory_mb=1500)
+            over = {'admin': {'token': ADMIN}, 'pool': {**QUIET_POOL, **capacity}}
+            try:
+                async with P.Harness(directory, web_over=over, mock_env=engines, host_over={'max_projects': 6},
+                                     agent_over={'usage': vm.config(interval=0)}) as h:
+                    url = f"http://127.0.0.1:{h.client.port}"
+                    env = {**os.environ, 'PYTHONPATH': str(SRC)}
+
+                    def cli(*args):
+                        return subprocess.run([sys.executable, '-m', 'sreweb.tool', '--url', url, '--token', ADMIN,
+                                               *args], capture_output=True, text=True, env=env, timeout=120)
+                    loop = asyncio.get_running_loop()
+                    await h.login()
+                    await (await h.client.get('/api/labs')).json()      # the page asks the labs first: their engines
+                    row = await pool_row(h, lambda row: row['cpus'] == 8)
+                    assert (row['vm_mem_mb'], row['vm_used_mb'], row['vm_free_mb']) == (1500, None, 732)
+                    assert row['vm_room'] == expected['empty_room']
+                    started = await h.start(lab='s4/tp_ssh')
+                    assert started['status'] == 'created'
+                    record = h.pub / 'projects' / started['running_lab_name'] / '.private' / 'origin.json'
+                    assert json.loads(record.read_text())['engine'] == 'kathara-kvm'
+                    vm.holds(guest_mb=900, qemu_mb=40)                  # the machine runs
+                    await reservations_consumed(h)
+                    row = await pool_row(h, lambda row: row['projects'] == 1 and row['vm_used_mb'] is not None)
+                    assert (row['vm_mem_mb'], row['vm_used_mb'], row['vm_free_mb']) == (1500, 940.0, 220)
+                    assert row['vm_room'] == expected['room']
+                    h.portal.routes.limiter._last.clear()
+                    resp = await h.client.post('/api/projects', json={'lab': 's4/tp_ssh'}, headers=P.CSRF)
+                    assert resp.status == expected['second_start'], await resp.text()
+                    if resp.status == 503:      # nothing of a machine nor of engines is said to a student
+                        assert (await resp.json())['error'] == 'no host available for a new project'
+                    else:
+                        await resp.text()
+                        await reservations_consumed(h)
+                    # a lab the host runs with its other engine still starts
+                    h.portal.routes.limiter._last.clear()
+                    assert (await h.start())['status'] == 'created'
+                    await reservations_consumed(h)
+                    r = await loop.run_in_executor(None, cli, 'list')
+                    assert r.returncode == 0, r.stderr
+                    assert ('(vm full)' in r.stdout.splitlines()[1]) is expected['flag'], r.stdout
+                    r = await loop.run_in_executor(None, cli, 'status')
+                    assert ('virtual machines: 768 MiB of each for its guest; vm full: a01\n' in r.stdout) \
+                        is expected['flag'], r.stdout
+            finally:
+                shutil.rmtree(short, ignore_errors=True)
+        run(go(tmp_path / 'resources', {'capacity': 'resources'},
+               {'empty_room': 1, 'room': 0, 'second_start': 503, 'flag': True}))
+        run(go(tmp_path / 'projects', {}, {'empty_room': None, 'room': None, 'second_start': 200, 'flag': False}))
+
     def test_cost_cells(self):
         from sreweb.portal.poolctl import table, cost_rows, cost_lines, COSTS_COLUMNS
         rows = cost_rows([{'lab': 'a.py', 'weight': 2.5, 'containers': None, 'mem_mb': 40.04, 'cpu': 0.025,
@@ -1103,6 +1173,12 @@ class TestCli:
         assert _cell({'state': 'up', 'reachable': True, 'memory_room': 1}, 'state') == 'up'
         assert _cell({'state': 'up', 'reachable': True, 'memory_room': None}, 'state') == 'up'
         assert _cell({'state': 'off', 'reachable': False, 'memory_room': 0}, 'state') == 'off'
+        # a host whose virtual machine (the kathara-kvm engine) takes no more project
+        assert _cell({'state': 'up', 'reachable': True, 'vm_room': 0}, 'state') == 'up (vm full)'
+        assert _cell({'state': 'up', 'reachable': True, 'vm_room': 2}, 'state') == 'up'
+        assert _cell({'state': 'up', 'reachable': True, 'vm_room': None}, 'state') == 'up'
+        assert _cell({'state': 'off', 'reachable': False, 'vm_room': 0}, 'state') == 'off'
+        assert _cell({'state': 'up', 'reachable': True, 'cpu_room': 0, 'vm_room': 0}, 'state') == 'up (cpu full, vm full)'
 
     def test_saves_unusable_in_the_table(self):
         """A host whose agent.toml has a directory of the saved projects it cannot use: told in

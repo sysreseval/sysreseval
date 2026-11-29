@@ -16,6 +16,8 @@ def test_the_container_engines_are_those_of_sre():
     from SRE import params
     assert ident.CONTAINER_ENGINES == params.container_engines
     assert ident.LAB_ENGINES_KEY == params.lab_list_engines_key
+    # the engine whose projects the agent measures in a virtual machine, and the portal counts apart
+    assert ident.ENGINE_KATHARA_KVM == params.container_engine_kathara_kvm in ident.CONTAINER_ENGINES
 
 
 class TestIdentity:

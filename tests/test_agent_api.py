@@ -262,6 +262,62 @@ class TestOccupancyAndPower:
                     web: (2, 50.0, True), local: (2, 35.0, True)}
         run(go())
 
+    def test_the_virtual_machine_of_the_kathara_kvm_engine(self, tmp_path, monkeypatch):
+        """A host whose projects run with Podman or, for the labs Podman cannot run, in a virtual
+        machine: the projects of the machine are measured in it, the others on the host, and the
+        status tells what the machine may take and what it holds of the host (nothing while it
+        is down)."""
+        import hashlib
+        import shutil
+        import tempfile
+        from fake_docker import FakePodman, FakeVirtualMachine, MIB
+        from sreweb.agent import usage
+        engines = {'MOCK_ENGINES': json.dumps(['podman', 'kathara-kvm']),
+                   'MOCK_LAB_ENGINES': json.dumps({'s4/tp_ssh': ['kathara-kvm']})}
+        short = tempfile.mkdtemp(prefix='sre-vm-', dir='/tmp')      # a unix socket path is limited
+
+        async def go():
+            vm = FakeVirtualMachine(short, memory_mb=3072)
+            podman = FakePodman(short)
+            async with Harness(tmp_path, mock_env=engines, usage={**podman.config(), **vm.config(interval=0)}) as h:
+                assert h.agent.usage.kvm_socket == vm.socket and h.agent.usage.docker_socket == ''
+                on_the_host = await h.started()
+                in_the_machine = await h.started(lab='s4/tp_ssh')
+                assert h.agent.registry.projects[in_the_machine].engine == 'kathara-kvm'
+                podman.add(hashlib.md5(on_the_host.encode()).hexdigest(), mem=40 * MIB)
+                for _ in range(3):
+                    vm.add(hashlib.md5(in_the_machine.encode()).hexdigest(), mem=20 * MIB)
+                # the machine is down: nothing of its project, and the status says it holds nothing
+                await h.agent.usage.sample()
+                st = await (await h.client.get('/v1/status', headers=headers())).json()
+                assert (st['vm_mem_mb'], st['vm_used_mb']) == (3072, None)
+                assert {row['name']: (row['containers'], row['mem_mb'], row['engine']) for row in st['usage']} == {
+                    on_the_host: (1, 40.0, 'podman'), in_the_machine: (None, None, 'kathara-kvm')}
+                await vm.start()
+                vm.holds(guest_mb=900, qemu_mb=50)
+                try:
+                    await h.agent.usage.sample()
+                    clock = h.agent.usage.clock
+                    monkeypatch.setattr(h.agent.usage, 'clock', lambda: clock() + usage.SETTLE_AFTER)
+                    await h.agent.usage.sample()
+                    st = await (await h.client.get('/v1/status', headers=headers())).json()
+                finally:
+                    await vm.stop()
+                assert (st['vm_mem_mb'], st['vm_used_mb']) == (3072, 950.0)
+                assert {row['name']: (row['containers'], row['mem_mb'], row['settled']) for row in st['usage']} == {
+                    on_the_host: (1, 40.0, True), in_the_machine: (3, 60.0, True)}
+        try:
+            run(go())
+        finally:
+            shutil.rmtree(short, ignore_errors=True)
+
+    def test_a_host_without_virtual_machine_says_nothing_of_one(self, tmp_path):
+        async def go():
+            async with Harness(tmp_path) as h:
+                st = await (await h.client.get('/v1/status', headers=headers())).json()
+                assert 'vm_mem_mb' not in st and 'vm_used_mb' not in st
+        run(go())
+
     def test_memory_of_the_host_from_the_meminfo_file(self, tmp_path):
         """``[usage] meminfo``: the file the memory of the host is read from (``/proc/meminfo``
         by default; the fake pool gives each fake host its own): MemTotal and MemAvailable in

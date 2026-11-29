@@ -52,13 +52,13 @@ from .runner import (SreRunner, CommandError, CommandTimeout, FlavorFormNeeded, 
                      RESULT_CREATED, RESULT_FLAVOR_FORM, RESULT_FLAVOR_ERROR, RESULT_ERROR,
                      build_env, PHASE_PROJECT, LAB_README_KEY)
 from .schedulers import Schedulers
-from .usage import UsageSampler, STATUS_CPUS, STATUS_MEM_TOTAL, STATUS_CPU_BUSY, STATUS_USAGE
+from .usage import UsageSampler, vm_used_mb, STATUS_CPUS, STATUS_MEM_TOTAL, STATUS_CPU_BUSY, STATUS_USAGE
 from .terminals import (TerminalSession, MAX_CLIENTS_PER_SESSION, MAX_READONLY_CLIENTS_PER_SESSION,
                         PROBE_DELAY)  # noqa: F401  (PROBE_DELAY: the tests)
 from .. import savestore
 from ..config import AgentConfig
 from ..identity import (Identity, IdentityError, IDENTITY_KEY, STATUS_PROJECT_NAMES, STATUS_ENGINES,
-                        STATUS_DEFAULT_ENGINE, CONTAINER_ENGINES, START_ENGINE_KEY)
+                        STATUS_DEFAULT_ENGINE, CONTAINER_ENGINES, START_ENGINE_KEY, STATUS_VM_MEM, STATUS_VM_USED)
 from ..i18n import translator
 from ..projectview import sanitise, schema_svg, schema_pdf, lang_priority
 
@@ -227,7 +227,7 @@ def usage_sources(cfg, pub_dir, engines=None) -> dict:
     both on a host that allows both.  An agent given its own projects directory (the tests, the
     fake pool) is not the agent of the machine: it measures nothing of the workstation unless
     `[usage]` names something."""
-    if cfg.podman_slices or cfg.docker_socket or pub_dir is not None:
+    if _usage_is_configured(cfg, pub_dir):
         return {'docker_socket': cfg.docker_socket, 'podman_slices': cfg.podman_slices}
     if engines is None:
         engines = host_engines()
@@ -240,6 +240,30 @@ def usage_sources(cfg, pub_dir, engines=None) -> dict:
         from SRE.engine.podman_engine import project_slices
         sources['podman_slices'] = project_slices(cfg.cgroup_root)
     return sources
+
+
+def _usage_is_configured(cfg, pub_dir) -> bool:
+    """Whether `[usage]` itself says where the projects are measured (it names a source, or the
+    agent is not the one of the machine): the host is then asked nothing else."""
+    return bool(cfg.podman_slices or cfg.docker_socket or cfg.kvm_socket) or pub_dir is not None
+
+
+def vm_sources(cfg, pub_dir, engines=None) -> dict:
+    """The virtual machine of the kathara-kvm engine on this host, for the usage sampler and
+    the status: `kvm_socket` (where its Docker daemon is asked without that being a use of the
+    machine: `params.kvm_observe_socket`), `kvm_cgroup` (the cgroup of the unit that runs it)
+    and `kvm_memory_mb` (the memory it may take at most).  What `[usage]` names when it names a
+    source or the agent is not the one of the machine (as `usage_sources()`), else those of the
+    host when it allows the engine; `''` / 0: no such machine here."""
+    if _usage_is_configured(cfg, pub_dir):
+        return {'kvm_socket': cfg.kvm_socket, 'kvm_cgroup': cfg.kvm_cgroup, 'kvm_memory_mb': cfg.kvm_memory_mb}
+    if engines is None:
+        engines = host_engines()
+    if params.container_engine_kathara_kvm not in engines:
+        return {'kvm_socket': '', 'kvm_cgroup': '', 'kvm_memory_mb': 0}
+    return {'kvm_socket': params.kvm_observe_socket,
+            'kvm_cgroup': cfg.kvm_cgroup or os.path.join(cfg.cgroup_root, 'system.slice', params.kvm_unit),
+            'kvm_memory_mb': cfg.kvm_memory_mb or params.kvm_memory_mb}
 
 
 class Agent:
@@ -276,7 +300,11 @@ class Agent:
         # the Docker images of the labs, pulled when the portal gives this host its turn
         self.preloader = Preloader(self.runner, cfg.preload, default_paths=_lab_directories())
         # what the running projects use, measured for the portal
+        # the virtual machine of the kathara-kvm engine, on a host that has one: its projects are
+        # measured in it, and the status tells what it may take and what it holds of the host
+        self.vm = vm_sources(cfg.usage, pub_dir, self.engines)
         self.usage = UsageSampler(self.registry, cfg.usage, default_engine=self.engines[0] if self.engines else '',
+                                  kvm_socket=self.vm['kvm_socket'],
                                   **usage_sources(cfg.usage, pub_dir, self.engines))
         # the drain asked on the host itself (`sre set-drain`), told to the portal in the status
         self.local_drain = LocalDrain(self.pub_dir, cfg.allow_local_drain)
@@ -639,6 +667,16 @@ class Agent:
 
     # -- host ------------------------------------------------------------------------------------
 
+    def _vm_status(self) -> dict:
+        """The keys of the status about the virtual machine of the kathara-kvm engine: the
+        memory it may take at most and what it holds of the memory of the host now (``None``
+        while it does not run), read with the free memory of the host, at the same instant: the
+        portal counts the difference as promised to the machine.  Nothing on a host without it."""
+        if not self.vm['kvm_memory_mb']:
+            return {}
+        used = vm_used_mb(self.vm['kvm_cgroup'])
+        return {STATUS_VM_MEM: self.vm['kvm_memory_mb'], STATUS_VM_USED: round(used, 1) if used is not None else None}
+
     async def status(self, request):
         try:
             load1 = os.getloadavg()[0]
@@ -667,6 +705,7 @@ class Agent:
             STATUS_CPUS: os.cpu_count(), STATUS_MEM_TOTAL: _mem_total_mb(self.cfg.usage.meminfo),
             STATUS_CPU_BUSY: round(self.usage.cpu_busy, 3) if self.usage.cpu_busy is not None else None,
             STATUS_USAGE: self.usage.rows(),
+            **self._vm_status(),
             'occupied': occupied, 'occupied_by': reasons,
             # the users in the Qt GUI of the machine: the Clients view of the Watch page
             'gui_users': gui_users,

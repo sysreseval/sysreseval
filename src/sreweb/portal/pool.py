@@ -24,10 +24,11 @@ from ..config import (HostConfig, Priority, host_config_from_dict, host_entry, c
                       check_usable_capacity, ConfigError, CAPACITY_PROJECTS, CAPACITY_RESOURCES,
                       DEFAULT_USABLE_CAPACITY, USABLE_CAPACITY_KEY)
 from ..identity import (Identity, is_valid_login, running_lab_name_owner, ROLE_INSTRUCTOR, STATUS_PROJECT_NAMES,
-                        STATUS_ENGINES, STATUS_DEFAULT_ENGINE, CONTAINER_ENGINES, LAB_ENGINES_KEY)
+                        STATUS_ENGINES, STATUS_DEFAULT_ENGINE, CONTAINER_ENGINES, LAB_ENGINES_KEY,
+                        ENGINE_KATHARA_KVM, STATUS_VM_MEM, STATUS_VM_USED)
 from ..savestore import STATUS_SAVES, STATUS_SAVES_CONFIGURED, STATUS_SAVES_ERROR
-from .costs import (Cost, CostBook, HostLoad, Usage, host_capacity, host_load, lab_key, figure, DEFAULT_MEMORY_MB,
-                    DEFAULT_CPU, MAX_NAME)
+from .costs import (Cost, CostBook, HostLoad, Usage, host_capacity, host_load, vm_hold, vm_free, lab_key, figure,
+                    DEFAULT_MEMORY_MB, DEFAULT_CPU, MAX_NAME)
 
 log = logging.getLogger('sreweb.portal')
 
@@ -166,6 +167,14 @@ class Reservation:
     released_at: float | None = None
     placement: str = PLACEMENT_LOAD
     cost: Cost | None = None        # what the project being started is counted for (its lab's cost)
+    # the engine the project would run with on the host ('': not known): one that runs in the
+    # virtual machine of the host is counted in that machine, not in the memory of the host
+    engine: str = ''
+
+
+#: Why a host takes no more project of some cost (``Pool._full``): its memory, its processors,
+#: or the virtual machine the project would run in.
+FULL_MEMORY, FULL_CPU, FULL_VM = 'memory', 'cpu', 'vm'
 
 
 @dataclass
@@ -187,6 +196,11 @@ class HostStatus:
     mem_total_mb: int | None = None
     cpu_busy: float | None = None
     usage: list = field(default_factory=list)
+    # the virtual machine of the kathara-kvm engine of the host (``None``: the host has none, or
+    # an agent older than the keys): the memory it may take at most, in MiB, and what it holds
+    # of the memory of the host now (``None``: it does not run)
+    vm_mem_mb: int | None = None
+    vm_used_mb: float | None = None
     exam_mode: bool = False
     occupied: bool = False
     occupied_by: list = field(default_factory=list)
@@ -280,6 +294,22 @@ def _seconds(value) -> int | None:
 
 def _text(value) -> str:
     return value[:MAX_STATUS_TEXT] if isinstance(value, str) else ''
+
+
+def vm_fields(data: dict, mem_total_mb: int | None) -> tuple:
+    """``(vm_mem_mb, vm_used_mb)`` of a status: the memory the virtual machine of the host may
+    take at most (``None``: no such machine, a figure that is none, or 0) and what it holds now
+    (``None``: it does not run, or there is no machine).  Neither says more than the host has
+    (*mem_total_mb*, when it tells it): a broken or hostile agent cannot make a machine look
+    larger than its host, nor promise it more than that."""
+    ceiling = _seconds(data.get(STATUS_VM_MEM)) or None
+    if ceiling is None:
+        return None, None
+    used = figure(data.get(STATUS_VM_USED))
+    if mem_total_mb:
+        ceiling = min(ceiling, mem_total_mb)
+        used = min(used, float(mem_total_mb)) if used is not None else None
+    return ceiling, used
 
 
 def gui_user_fields(value) -> list:
@@ -442,8 +472,9 @@ def status_from_json(data, extra_projects: int = 0) -> HostStatus:
     occupied_by = data.get('occupied_by')
     cpus, mem_total_mb = _seconds(data.get(STATUS_CPUS)) or None, _seconds(data.get(STATUS_MEM_TOTAL)) or None
     cpu_busy = figure(data.get(STATUS_CPU_BUSY))
+    vm_mem_mb, vm_used_mb = vm_fields(data, mem_total_mb)
     return HostStatus(reachable=True,
-                      cpus=cpus, mem_total_mb=mem_total_mb,
+                      cpus=cpus, mem_total_mb=mem_total_mb, vm_mem_mb=vm_mem_mb, vm_used_mb=vm_used_mb,
                       cpu_busy=min(cpu_busy, float(cpus)) if cpu_busy is not None and cpus else cpu_busy,
                       usage=usage_fields(data.get(STATUS_USAGE), cpus, mem_total_mb),
                       projects=_count(data.get('projects')) + extra_projects,
@@ -518,7 +549,8 @@ class Pool:
                  state_file: str = '', follow_local_sessions: bool = True, labs_cache_ttl: float = 60.0,
                  restart_hold: float = RESTART_HOLD, project_memory_mb: int = 0,
                  memory_reserve_mb: int = 1024, cpu_target: float = 0.7, weight_memory_mb: float = 5.0,
-                 weight_cpu: float = 0.001, costs_file: str = '', capacity: str = CAPACITY_PROJECTS):
+                 weight_cpu: float = 0.001, costs_file: str = '', capacity: str = CAPACITY_PROJECTS,
+                 vm_memory_reserve_mb: int = 768):
         self.hosts: dict[str, HostConfig] = {}
         self.status: dict[str, HostStatus] = {}
         self.runtime: dict[str, HostRuntime] = {}
@@ -537,6 +569,9 @@ class Pool:
         #: every host, and the share of its processors its projects may use on average.
         self.memory_reserve_mb = memory_reserve_mb
         self.cpu_target = cpu_target
+        #: The virtual machine of a host (the kathara-kvm engine): what its guest needs for
+        #: itself, out of the memory the machine may take (``vm_free_of``).
+        self.vm_memory_reserve_mb = vm_memory_reserve_mb
         #: What a project of each lab costs (``costs.py``): learned from the ``usage`` of the
         #: statuses, from the weights of the lab lists before that; kept in ``costs_file`` (a
         #: cache: '' = not kept) so that a restart of the portal does not forget it.
@@ -1136,9 +1171,11 @@ class Pool:
     def summary(self, now: float | None = None) -> list:
         now = time.monotonic() if now is None else now
         reference = self.reference_cost() if self.capacity == CAPACITY_RESOURCES else None
+        vm_reference = self.vm_reference_cost() if self.capacity == CAPACITY_RESOURCES else None
         rows = []
         for h in self.hosts.values():
             st, rt = self.status[h.name], self.runtime[h.name]
+            vm_free_mb = self.vm_free_of(h.name)
             rows.append({
                 'name': h.name, 'url': h.url, 'max_projects': h.max_projects, 'state': self.state_of(h.name, now),
                 'source': rt.source, 'enabled': rt.enabled, 'can_wake': h.can_wake, 'power': h.power,
@@ -1159,6 +1196,11 @@ class Pool:
                 'exam_hold': self.held_for_exam(h.name),
                 'memory_room': self.memory_room(h.name, reference),
                 'cpu_room': self.cpu_room(h.name, reference),
+                # the virtual machine of the host (the kathara-kvm engine; `vm_mem_mb` and
+                # `vm_used_mb` come with the status below): the memory it has left for projects,
+                # and how many more it holds (None: no such machine, or hosts judged by their count)
+                'vm_free_mb': round(vm_free_mb) if vm_free_mb is not None else None,
+                'vm_room': self.vm_room(h.name, vm_reference),
                 **self._load_fields(h.name),
                 # the users in the Qt GUI are for the Watch page (``gui_users()``), the usage of
                 # each project for the costs of the labs (``costs_view()``), the names of the projects
@@ -1176,17 +1218,107 @@ class Pool:
         starts in flight for theirs
         (a reservation counts until a status asked after the end of its start, as for the number
         of projects), the host counting as a machine ``total_usable_capacity`` percent of its
-        size.  ``None`` for a host that is unreachable or whose agent does not tell its
+        size.  On a host with a virtual machine (the kathara-kvm engine) the memory promised to
+        that machine is not free (``vm_hold_of``), and a project being started in it takes
+        processors of the host, but no memory other than the machine's.  ``None`` for a host
+        that is unreachable or whose agent does not tell its
         size (older than these figures): it is judged by its number of projects."""
         st = self.status[name]
         if not st.reachable:
             return None
+        counts_in_the_vm = bool(st.vm_mem_mb)
+        in_flight = []
+        for r in self._reservations[name]:
+            cost = r.cost or self.costs.default
+            in_flight.append(Cost(0.0, cost.cpu) if counts_in_the_vm and r.engine == ENGINE_KATHARA_KVM else cost)
         return host_load(cpus=st.cpus, mem_total_mb=st.mem_total_mb, mem_available_mb=st.mem_available_mb,
                          cpu_busy=st.cpu_busy,
                          committed_cpu=sum(self.costs.cost(row.lab, row.engine).cpu for row in st.usage),
-                         in_flight=[r.cost or self.costs.default for r in self._reservations[name]],
+                         in_flight=in_flight, hold_mb=self.vm_hold_of(name),
                          reserve_mb=self.memory_reserve_mb, cpu_target=self.cpu_target,
                          share=self.runtime[name].total_usable_capacity / DEFAULT_USABLE_CAPACITY)
+
+    # -- the virtual machine of a host (the kathara-kvm engine) -----------------------------------
+
+    def _starting_in_the_vm(self, name: str) -> list:
+        """The starts in flight on *name* of projects that would run in its virtual machine."""
+        return [r for r in self._reservations[name] if r.engine == ENGINE_KATHARA_KVM]
+
+    def _vm_projects(self, name: str) -> int:
+        """The projects in the virtual machine of *name*, those being started there included."""
+        return (sum(1 for row in self.status[name].usage if row.engine == ENGINE_KATHARA_KVM)
+                + len(self._starting_in_the_vm(name)))
+
+    def vm_held(self, name: str) -> bool:
+        """Whether the memory of the virtual machine of *name* is already counted on its host:
+        the machine runs, or a project is being started in it."""
+        return self.status[name].vm_used_mb is not None or bool(self._starting_in_the_vm(name))
+
+    def vm_hold_of(self, name: str) -> float:
+        """The memory of *name* promised to its virtual machine and not taken yet
+        (``costs.vm_hold``): 0 on a host without such a machine, or whose machine is down."""
+        st = self.status[name]
+        return vm_hold(st.vm_mem_mb, st.vm_used_mb, bool(self._starting_in_the_vm(name)))
+
+    def vm_free_of(self, name: str) -> float | None:
+        """The memory left in the virtual machine of *name* for one more project
+        (``costs.vm_free``: the costs of the labs of its projects and of the starts in flight
+        there, against its ceiling less ``vm_memory_reserve_mb``); ``None`` for a host that is
+        unreachable or tells of no such machine."""
+        st = self.status[name]
+        if not st.reachable:
+            return None
+        committed = sum(self.costs.cost(row.lab, row.engine).mem_mb for row in st.usage
+                        if row.engine == ENGINE_KATHARA_KVM)
+        in_flight = sum((r.cost or self.costs.default).mem_mb for r in self._starting_in_the_vm(name))
+        return vm_free(st.vm_mem_mb, self.vm_memory_reserve_mb, committed, in_flight)
+
+    def vm_reference_cost(self) -> Cost:
+        """The cost of the project the room of a virtual machine is counted in (``vm_room``):
+        the mean of the costs of the labs of the projects running in the virtual machines of the
+        pool, the default cost without any."""
+        costs = [self.costs.cost(row.lab, row.engine) for h in self.hosts.values()
+                 for row in (self.status[h.name].usage if self.status[h.name].reachable else ())
+                 if row.engine == ENGINE_KATHARA_KVM]
+        if not costs:
+            return self.costs.default
+        return Cost(sum(c.mem_mb for c in costs) / len(costs), sum(c.cpu for c in costs) / len(costs))
+
+    def vm_room(self, name: str, reference: Cost | None = None) -> int | None:
+        """The projects of the cost *reference* (``vm_reference_cost()`` without it) the virtual
+        machine of *name* still holds, one at least for a machine without project (it always
+        takes one); ``None`` for a host without such a machine, and when the hosts are judged by
+        their number of projects."""
+        if self.capacity != CAPACITY_RESOURCES:
+            return None
+        free = self.vm_free_of(name)
+        if free is None:
+            return None
+        room = max(0, int(free // (reference or self.vm_reference_cost()).mem_mb))
+        return max(1, room) if self._vm_projects(name) == 0 else room
+
+    def _full(self, name: str, load: HostLoad, cost: Cost, engine: str | None) -> str:
+        """Why the host *name*, whose load is *load*, takes no project of that *cost* run with
+        *engine* (``FULL_MEMORY``, ``FULL_CPU``, ``FULL_VM``); ``''`` when it takes it.  A
+        project of the kathara-kvm engine, on a host that tells of its virtual machine: it must
+        hold in what the machine has left (a machine without project always takes one), and on
+        the host it needs processors, plus the whole memory of the machine when nothing holds
+        that yet — its own memory is the machine's.  Any other project: memory and processors
+        of the host, as ``HostLoad.fits``.  A host without project always takes one (a lab
+        larger than every host still starts somewhere)."""
+        st = self.status[name]
+        if engine == ENGINE_KATHARA_KVM and st.vm_mem_mb:
+            free = self.vm_free_of(name)
+            if self._vm_projects(name) and free is not None and free < cost.mem_mb:
+                return FULL_VM
+            cost = Cost(0.0 if self.vm_held(name) else float(st.vm_mem_mb), cost.cpu)
+        if st.projects == 0:
+            return ''
+        if load.mem_free_mb < cost.mem_mb:
+            return FULL_MEMORY
+        if load.cpu_used + cost.cpu > load.cpu_capacity:
+            return FULL_CPU
+        return ''
 
     def capacity_of(self, name: str) -> Cost | None:
         """What the whole host *name* holds for projects (``costs.host_capacity``): its memory
@@ -1347,18 +1479,20 @@ class Pool:
             return st.projects / h.max_projects
         return load.fill if st.projects else 0.0
 
-    def _has_room(self, h: HostConfig, cost: Cost | None = None) -> bool:
-        """Whether *h* takes one more project (of that *cost*): below its ``max_projects`` and,
-        with ``project_memory_mb``, memory for one more; with ``capacity = "resources"``, for a
-        host that tells its size, memory and processors for that cost — a host without project
-        always takes one (a lab larger than every host still starts somewhere)."""
+    def _has_room(self, h: HostConfig, cost: Cost | None = None, engine: str | None = None) -> bool:
+        """Whether *h* takes one more project (of that *cost*, run with *engine*): below its
+        ``max_projects`` and, with ``project_memory_mb``, memory for one more; with ``capacity =
+        "resources"``, for a host that tells its size, memory and processors for that cost — a
+        host without project always takes one (a lab larger than every host still starts
+        somewhere) —, a project that runs in the virtual machine of the host being counted in
+        that machine (``_full``)."""
         st = self.status[h.name]
         if st.projects >= h.max_projects:
             return False
         load = self._resources(h.name)
         if load is None:
             return self.memory_room(h.name) != 0
-        return st.projects == 0 or load.fits(cost or self.reference_cost())
+        return not self._full(h.name, load, cost or self.reference_cost(), engine)
 
     def lab_engines(self, lab: str | None) -> tuple | None:
         """The container engines the lab accepts, as the last list fetched said; ``None`` for a
@@ -1420,7 +1554,9 @@ class Pool:
         (503).  The caller releases the reservation when the start is over.  *lab*: the lab of
         the project, whose cost (``costs.CostBook``) the reservation carries: the cost of the lab
         with the engine the project would run with on each host (``_engine_on``), so that two
-        hosts of different engines are judged each by its own.  *need_saves*
+        hosts of different engines are judged each by its own; the reservation carries that
+        engine too, a project that would run in the virtual machine of a host (the kathara-kvm
+        engine) being counted in that machine (``_full``, ``load_of``).  *need_saves*
         (the restore of a saved project): only a host whose agent has the saved projects.
         *engine* (an instructor naming one on the Open page): only a host that allows that
         container engine; in every case only a host that allows an engine the lab accepts
@@ -1430,8 +1566,10 @@ class Pool:
         now = time.monotonic()
         accepted = self.lab_engines(lab)
 
-        def cost_on(name: str) -> Cost:
-            return self.costs.cost(lab, self._engine_on(name, accepted, engine))
+        def on(name: str) -> tuple:
+            """The engine the project would run with on that host, and its cost with it."""
+            chosen_engine = self._engine_on(name, accepted, engine)
+            return chosen_engine, self.costs.cost(lab, chosen_engine)
 
         if engine is not None and accepted is not None and engine not in accepted:
             raise PoolError(409, f"this lab does not accept the engine {engine}")
@@ -1449,16 +1587,21 @@ class Pool:
                 raise PoolError(503, f"the host {host} is not available", retry_after=60)
             if self.status[host].projects >= chosen.max_projects:
                 raise PoolError(503, f"the host {host} is full", retry_after=60)
-            cost = cost_on(host)
+            engine_there, cost = on(host)
             load = self._resources(host)
             if load is None:
                 if self.memory_room(host) == 0:
                     raise PoolError(503, f"the host {host} has not enough free memory", retry_after=60)
-            elif self.status[host].projects and not load.fits(cost):
-                if load.mem_free_mb < cost.mem_mb:
+            else:
+                full = self._full(host, load, cost, engine_there)
+                if full == FULL_VM:
+                    # an instructor named the host: they may be told what runs their project
+                    raise PoolError(503, f"the virtual machine of the host {host} is full", retry_after=60)
+                if full == FULL_MEMORY:
                     raise PoolError(503, f"the host {host} has not enough free memory", retry_after=60)
-                raise PoolError(503, f"the host {host} has not enough free processor time", retry_after=60)
-            return self._reserve(chosen, PLACEMENT_NAMED, cost)
+                if full:
+                    raise PoolError(503, f"the host {host} has not enough free processor time", retry_after=60)
+            return self._reserve(chosen, PLACEMENT_NAMED, cost, engine_there)
         candidates = []
         waking = False
         unfit = False       # a host that would take the project, left out for its engines
@@ -1470,8 +1613,8 @@ class Pool:
             if need_saves and not self.status[h.name].saves:
                 continue
             available, placement = self._available_to(h, identity, state)
-            cost = cost_on(h.name)
-            if not available or not self._has_room(h, cost):
+            engine_there, cost = on(h.name)
+            if not available or not self._has_room(h, cost, engine_there):
                 continue
             if not self._engines_fit(h.name, accepted, engine):
                 unfit = True
@@ -1483,7 +1626,8 @@ class Pool:
             # the order only tells the hosts without project apart: the least loaded host is one
             # of them whenever there is one, and the loaded hosts are settled by their load
             candidates.append((placement != PLACEMENT_SESSION, priority.group, fill,
-                               priority.order if st.projects == 0 else 0, load, h.name, h, placement, cost))
+                               priority.order if st.projects == 0 else 0, load, h.name, h, placement, cost,
+                               engine_there))
         if not candidates:
             if waking:
                 raise PoolError(503, "a host is starting, please retry in a moment", retry_after=30)
@@ -1495,7 +1639,7 @@ class Pool:
                                 else "no host available for this lab", retry_after=60)
             raise PoolError(503, "no host available for a new project", retry_after=60)
         candidates.sort(key=lambda c: c[:6])
-        return self._reserve(candidates[0][6], candidates[0][7], candidates[0][8])
+        return self._reserve(*candidates[0][6:10])
 
     def _available_to(self, h: HostConfig, identity: Identity | None, state: str) -> tuple:
         """Whether a new project of *identity* may go on *h*, in *state*, and what the placement
@@ -1514,9 +1658,10 @@ class Pool:
             return True, PLACEMENT_SESSION
         return False, ''
 
-    def _reserve(self, host: HostConfig, placement: str = PLACEMENT_LOAD, cost: Cost | None = None) -> tuple:
+    def _reserve(self, host: HostConfig, placement: str = PLACEMENT_LOAD, cost: Cost | None = None,
+                 engine: str | None = None) -> tuple:
         self.status[host.name].projects += 1
-        reservation = Reservation(placement=placement, cost=cost)
+        reservation = Reservation(placement=placement, cost=cost, engine=engine or '')
         self._reservations[host.name].append(reservation)
         return host, reservation
 

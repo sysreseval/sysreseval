@@ -205,7 +205,7 @@ The postinst of `sysreseval-agent` creates the `sreweb-x11` user of the virtual 
 | `[timeouts]` | `start = 900`, `eval = 600`, `state = 600`, `stop = 300`, `list = 30`, `report = 600`, `save = 900`, `restore = 900` | seconds, per `sre` command (`report`: the spreadsheet / PDF reports of the Archives page, built by `sre report` on this host; `export`, the timeout of the former Kathara export, is still accepted) |
 | `[display]` | `enabled = false` | one virtual X desktop per project whose lab has an `x11_host` machine, shown in the Display tab (see *The Display tab* below): `user` (`sreweb-x11`, the unprivileged account the X processes run as), `xvnc_command` (`Xvnc`, TigerVNC), `window_manager_command` (`openbox`, `""` = none), `geometry` (`1280x800`), `depth` (`24`), `frame_rate` (`30`), `first_display` / `last_display` (`10` / `99`: display `:N` listens on TCP port 6000+N for the containers), `runtime_dir` (`/run/sre-agent`: the RFB sockets and X authority files), `start_timeout` (`10` s for the X server to come up) |
 | `[preload]` | `at_start = false` | the Docker images of the labs pulled by the agent (`sre preload-images`) when the portal gives the host its turn (see *Pre-loading the images* below): `at_start` (the agent asks for a preload each time it starts; `sre-web-tool preload` asks by hand in any case), `paths` (the lab files and directories scanned; default: the lab directories of the installation), `timeout` (`"2h"`: a preload still running after this long is stopped), `from_other_stores` (`false`; `true`: the agent runs the preload with `--from-other-stores`, so that on a host with several container engines an image is downloaded once and copied from one store to the other) |
-| `[usage]` | `interval = "15s"` | what the running projects use, measured by the agent for the portal (*The load of a host* below): `interval` (the time between two measures; `0` = none), `docker_socket` (the socket of the Docker daemon the containers are listed on; default: the one of the host), `cgroup_root` (`/sys/fs/cgroup`: where the cgroups, version 2, of the containers are read), `meminfo` (`/proc/meminfo`: where the memory of the host is read) |
+| `[usage]` | `interval = "15s"` | what the running projects use, measured by the agent for the portal (*The load of a host* below): `interval` (the time between two measures; `0` = none), `docker_socket` (the socket of the Docker daemon the containers are listed on; default: the one of the host), `cgroup_root` (`/sys/fs/cgroup`: where the cgroups, version 2, of the containers are read), `meminfo` (`/proc/meminfo`: where the memory of the host is read); on a host that allows the `kathara-kvm` engine (*A host with a virtual machine*, same section), `kvm_socket` (where the Docker daemon of its virtual machine is asked), `kvm_cgroup` (the cgroup directory of the unit that runs the machine) and `kvm_memory_mb` (the memory it may take): by default those of the host |
 | `[saves]` | off (no `dir`) | the saved projects (*Saved projects* below): `dir` (the directory every pool host mounts; nothing is saved without it), `user` (`sre`: the account every access to the directory runs as), `max_size_mb` (`512`: a project whose save is larger is not saved), `min_free_mb` (`2048`: no save below this much free space, in the directory and where `sre save` builds its archive), `max_concurrent` (`1`: saves running at once on the host), `timeout` (`30s`: one access to the directory) |
 
 Durations are written as `90`, `"90s"`, `"30m"`, `"2h"` or `"1d"`. An unknown key is refused.
@@ -227,7 +227,7 @@ merges other files into this one, as for `web.toml` below.
 | `[auth] administrators` | `[]` | the logins of the administrators: instructors who may read the connection log on the History page (*Administrators* below); a login that is not an instructor gets nothing. By group: `administrator_groups` / `administrator_group_filter` of `[auth.ldap]`, `administrator_groups` of `[auth.proxy]` |
 | `[auth.ldap]` | | `uri`, then either `bind_dn_template = "uid={login},ou=people,…"` (bind as the user) or `search_base` + `search_filter` (+ `bind_dn` / `bind_password` of a service account) to find the user first; `attr_fullname` (`cn`), `attr_mail` (`mail`), `attr_group` (none; the attribute holding the student group, e.g. `departmentNumber`, its first value: the Group column and filter of the Watch page); the instructor tests (below): `instructor_groups` (DNs; `memberOf`, or `group_filter = "(member={dn})"`), `instructor_filter` (`"(gidNumber=2000)"`, `""` = none), `group_search_base` (none = no membership test) + `instructor_group_filter` (`"(&(objectClass=posixGroup)(gidNumber=2000)(memberUid={login}))"`); the administrator tests (*Administrators* below): `administrator_groups` (DNs, tested like `instructor_groups`) and `administrator_group_filter` (a group search under `group_search_base`, none by default); the connection: `ldaps://` or `ldap://` + `start_tls`, the server certificate always verified against the system CA store or `tls_ca` (the absolute path of a PEM file: a CA bundle, or the self-signed certificate of the server itself) and the host of the `uri` against the names of the certificate (`subjectAltName`, else the CN: name the server as its certificate does, not by address); a plain `ldap://` without `start_tls` is refused at startup unless `allow_cleartext = true` (the passwords in LDAP mode, the roles, groups and administrators in every mode would travel unprotected); `timeout`. The login attribute: `attr_login` (none = the attribute of a `search_filter` of the form `(attribute={login})`, else the RDN attribute of `bind_dn_template`); in LDAP mode the identity carries its stored value, whatever case the user typed (the directory matches `Bob` for `bob`: one user, not two), and the Groups page (*User groups* below) lists the people by it, in every mode, with `groups_filter` (`"(objectClass=posixGroup)"`: the groups listed under `group_search_base`; `""` = none), `attr_group_name` (`cn`), `attr_group_members` (`memberUid`; a value may be the login, the `uid` or the DN of a person). Also read in proxy mode with `ldap_roles` / `ldap_groups` |
 | `[auth.proxy]` | | `header_login` (`X-Remote-User`), `header_fullname` (`X-Remote-Name`), `header_email` (`X-Remote-Email`), `header_groups` (`X-Remote-Groups`): the headers set by the proxy; `groups_separator` (`;`); `header_group` (none; the header holding the student group, e.g. `X-Remote-Group` from `departmentNumber`, its first value); `instructor_groups`: the values of the groups header giving the instructor role; `instructor_header` + `instructor_values` (e.g. `X-Remote-Gid` and `["2000"]`): a second header test; `administrator_groups`: the values of the groups header making an instructor an administrator; `ldap_roles` (`false`): the portal runs the tests of `[auth.ldap]` itself for the login the proxy gives, and reads its `attr_group`, the result cached per login for `ldap_roles_ttl` (`10m`); `ldap_groups` (`false`): the group part alone (`attr_group` of `[auth.ldap]` for a user whose group header is empty, and for the owners of the Watch page the agents know no group for; the roles stay those of the headers; `ldap_roles` implies it); `logout_url`: where Logout sends the browser (the `/apache-logout` location of the Apache example; none: no Logout button) |
-| `[pool]` | | `idle_timeout_anonymous` (`2h`), `idle_timeout_authenticated` (`24h`): the idle timeout given to the agents per user, `0` = never; `poll_interval` (`2`): seconds between two polls of the agents; `ca`: the CA the agents' certificates are verified against (the system store without it); `client_cert`, `client_key`: the client certificate of the portal, presented to every agent; the elastic pool (below): `spare_projects` (`5`), `min_hosts_up` (`1`), `active_hours` (`07:00-20:00`, local time, `""` = always), `wake_timeout` (`180`), `wake_interval` (`30`), `wol_broadcast` (`255.255.255.255`), `idle_host_timeout` (`0` = never); `follow_local_sessions` (`true`): a user logged in at the keyboard of a pool host gets their new projects there whatever its load, below its `max_projects` (*Occupied hosts* below); `labs_cache_ttl` (`60`): seconds the lab list of the Open page, asked from one host, is kept per role (`0` = asked at every open); `max_preloads` (`2`): the hosts pulling the Docker images of the labs at the same time (*Pre-loading the images* below; `0` = the portal lets none); `placement`: no longer used, read so that a file of 0.18 loads (`"pack"` logs a warning at the start: each host then needs its own group, *A pool of virtual machines* below); `project_memory_mb` (`0` = not checked): the memory one project may need, in MiB: a host takes no more new projects than its available memory holds of them (same section); the load of a host in memory and processors (*The load of a host*, same section): `capacity` (`"projects"`: a host holds its `max_projects`; `"resources"`: what its free memory and its processors hold, by the cost of each lab), `memory_reserve_mb` (`1024`: the memory kept free on every host), `cpu_target` (`0.7`: the share of the processors of a host its projects may use on average), `weight_memory_mb` (`5`) and `weight_cpu` (`0.001`): what one unit of the weight a lab declares stands for, in MiB and in cores |
+| `[pool]` | | `idle_timeout_anonymous` (`2h`), `idle_timeout_authenticated` (`24h`): the idle timeout given to the agents per user, `0` = never; `poll_interval` (`2`): seconds between two polls of the agents; `ca`: the CA the agents' certificates are verified against (the system store without it); `client_cert`, `client_key`: the client certificate of the portal, presented to every agent; the elastic pool (below): `spare_projects` (`5`), `min_hosts_up` (`1`), `active_hours` (`07:00-20:00`, local time, `""` = always), `wake_timeout` (`180`), `wake_interval` (`30`), `wol_broadcast` (`255.255.255.255`), `idle_host_timeout` (`0` = never); `follow_local_sessions` (`true`): a user logged in at the keyboard of a pool host gets their new projects there whatever its load, below its `max_projects` (*Occupied hosts* below); `labs_cache_ttl` (`60`): seconds the lab list of the Open page, asked from one host, is kept per role (`0` = asked at every open); `max_preloads` (`2`): the hosts pulling the Docker images of the labs at the same time (*Pre-loading the images* below; `0` = the portal lets none); `placement`: no longer used, read so that a file of 0.18 loads (`"pack"` logs a warning at the start: each host then needs its own group, *A pool of virtual machines* below); `project_memory_mb` (`0` = not checked): the memory one project may need, in MiB: a host takes no more new projects than its available memory holds of them (same section); the load of a host in memory and processors (*The load of a host*, same section): `capacity` (`"projects"`: a host holds its `max_projects`; `"resources"`: what its free memory and its processors hold, by the cost of each lab), `memory_reserve_mb` (`1024`: the memory kept free on every host), `cpu_target` (`0.7`: the share of the processors of a host its projects may use on average), `weight_memory_mb` (`5`) and `weight_cpu` (`0.001`): what one unit of the weight a lab declares stands for, in MiB and in cores, `vm_memory_reserve_mb` (`768`): on a host that runs some labs in a virtual machine, what the guest of that machine needs for itself out of the memory the machine may take (*A host with a virtual machine*) |
 | `[limits]` | | `eval_interval` (`10` s between two self-evaluations of a user), `start_interval` (`30` s between two starts of a user; a start that created no project — the flavor form shown or refused, no host available, the agent not answering — gives the slot back at once), `login_per_minute` (`5` per client address), `max_answer_bytes`; in anonymous mode `eval_interval` and `start_interval` count per client address too, since a new pseudonym costs one `POST /login` |
 | `[admin]` | | `token`: the token of `sre-web-tool …` (32+ characters; none = the command is refused), accepted from the loopback only unless `listen_any = true`; `state_file`: what is changed by hand in the pool (the hosts added, removed, enabled, disabled, drained), kept across the restarts of the portal (`/var/lib/sre-web/pool.json` when that directory exists, else `pool.json` next to `web.toml`; *Restarting the portal* below) |
 | `[access_log]` | | the connection log (below): `file` (none; the absolute path of the log file, e.g. `/var/log/sre-web/access.log`, rotated daily), `keep` (`400` days of rotated files kept; `0` = no rotation, for logrotate), `journal` (`true`: the lines also go to the portal's own log: stderr, the journal, `docker logs`), `session_timeout` (`30m` of inactivity closes a session); `database` (the next row) |
@@ -2083,6 +2083,70 @@ above), or until *Reset to initial settings* of the page (`sre-web-tool reset-se
 `ROOM_USABLE_CAPACITIES` of `make-web-hosts.sh` writes the shares of whole rooms, or of single machines, into
 `hosts.toml`.
 
+**A host with a virtual machine.** A host that allows the `kathara-kvm` engine runs with it, in
+a virtual machine, the labs its other engine cannot run (*kathara-kvm engine* in
+*Installation*). Its agent and the portal treat those projects, and that machine, as follows.
+
+The projects are **measured in the machine**. Their containers, and the cgroups of those, are
+in the guest, where the agent reads nothing: it asks the Docker daemon of the machine which
+containers Kathara runs, then each one's figures (one reading of its statistics: the same two
+files, read by the daemon). The `usage` rows of these projects therefore mean what the others
+mean, and the cost of a lab is learned for this engine as for the two others. The agent asks
+on a socket of its own, which the relay of the machine opens while it runs
+(`kvm_observe_socket` of `params.py`): a question there is not a use of the machine. So the
+measures never start the virtual machine and never keep it running, and they are only made
+while the host has a project of that engine.
+
+The machine **counts on its host for all the memory it may take**. The host gives the guest
+memory as the guest touches it and gets it back only when the machine stops, and the file
+cache of the guest ends up filling it, whatever its projects use. The agent tells the ceiling
+(`kvm_memory_mb` of `params.py`) and what the machine holds now, and the portal sets the rest
+aside from the moment a project is being started in the machine until the machine stops:
+
+```
+hold                = kvm_memory_mb - what the machine holds now    (the machine runs)
+                      kvm_memory_mb                                 (down, a project being started in it)
+                      0                                             (down)
+memory free         = MemAvailable - memory_reserve_mb - hold
+                      - the costs of the starts in flight outside the machine
+left in the machine = kvm_memory_mb - vm_memory_reserve_mb
+                      - the costs of the labs of its projects and of the starts in flight there
+```
+
+A project that would run in the machine is taken when its cost holds in what the machine has
+left (a machine without project always takes one) and the processors of the host hold its
+cores; when the machine is down, the host must also have the whole `kvm_memory_mb` free, since
+that project starts it. Once the machine is counted, its projects take no other memory of the
+host. Every other project is judged as above, the hold being memory the host no longer has: on
+a workstation of 16 GiB with the default 4096 MiB, one project in the machine leaves about
+4 GiB less to the projects of the other engine until the machine stops, `kvm_idle_seconds`
+after its last project. Lower `kvm_memory_mb` where that is too much (and run the set-up of
+the engine again); `vm_memory_reserve_mb` is what the guest needs for itself (its kernel, its
+Docker daemon: 531 MiB measured, 768 by default).
+
+A host whose machine holds no more project is *vm full* on the Pool page and in `sre-web-tool
+list`, and named by `sre-web-tool status`; the tooltip of its Flags cell tells what the machine
+may take, what it holds and what it has left. The labs that run in the machine then go to
+another host; when there is none, the start is refused as any start without room is (`no host
+available for a new project`: a student is told nothing of engines, nor of a virtual machine),
+and an instructor who names the host reads `the virtual machine of the host s17 is full`. The
+other labs still start there. The elastic pool does not wake a host because a machine is full:
+its free slots are room on the hosts, for projects like those running. With `capacity =
+"projects"` the machine is shown and decides nothing, and a host whose agent is older than
+these figures is judged as before, such a lab being counted in the memory of the host.
+
+On a workstation (16 GiB, 12 cores, 4096 MiB for the machine): a project of five plain
+containers used 22.9 MiB by the agent and by `docker stats` in the machine; the machine held
+851 MiB of the host with that project (874 MiB resident for QEMU), and 2630 MiB right after
+two images had been loaded into it, without any project (2950 of 3072 MiB on another host
+after one image); the host was counted 42 % full with the hold, where its memory in use alone
+gave 20 %.
+
+A project whose machines have all ended does not keep the virtual machine, which stops: the
+project stays listed without figures, its periodic evaluations fail at once (`the machines of
+this project no longer run`: a warning of the agent each time) without starting the machine,
+and closing it removes it.
+
 The elastic pool counts the same thing: a free slot is room for one more **reference project**,
 the mean cost of the projects running now on the hosts the students use (the default cost
 without any), and never more than `max_projects` leaves; `spare_projects` therefore keeps its
@@ -2475,7 +2539,9 @@ What an instructor gets:
   allowed* for a host that may ask for one (*local drain forbidden* when it was forbidden from
   this page; *A drain asked on the host* above), power off sent, restart sent, memory full (`project_memory_mb`,
   *A pool of virtual machines* above; with `capacity = "resources"`: *memory full* / *cpu full*
-  for a host whose memory or processors hold no more project like those running), and where the preload of the Docker
+  for a host whose memory or processors hold no more project like those running, and *vm full*
+  for a host whose virtual machine holds no more, the tooltip telling what that machine may
+  take, holds and has left: *A host with a virtual machine* above), and where the preload of the Docker
   images is: *preload queued*, *preloading 2/5* with the image as tooltip, *preload failed* with
   the error, and *saves unusable* for a host whose directory of the saved projects is configured
   and cannot be used, *Saved projects* above), the agent's version, the container engines the
