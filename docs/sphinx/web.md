@@ -2606,8 +2606,18 @@ What an instructor gets:
   which only switches the instructor texts there), every state, the Log tab with the states and
   the evaluations, the evaluation table with both scopes, no self-evaluation cooldown.
   `POST /api/projects` takes `instructor_mode` or `debug_project` (both together is accepted); a
-  student sending either gets 403. Presenting a debug project shows its hidden machines to the
-  spectators, who see the presenter's page.
+  student sending either gets 403. **Presenting a debug project never shows its hidden machines
+  to the students watching.** Their page has no *Full Schema* nor *Log* tab (it stays on the tab
+  it was showing while the presenter is on one of them), its machine and network lists have no
+  hidden machine nor a network only hidden machines use, and a terminal the presenter opens on
+  such a device is not shown to them; the presenter's pointer and selection there are not sent
+  either. The rest follows the presenter as usual: the *Instructor mode* button still gives
+  them the instructor texts, and every state is listed. An instructor in the audience is served
+  under their own identity and keeps the whole debug page, but for the presenter's terminals on
+  the hidden devices. What cannot be told apart is not filtered: a hidden machine named in a
+  command the presenter types in the terminal of a visible machine, in a lab text or in the
+  evaluation table reaches the students, as do the windows a hidden machine draws on the
+  desktop of the Display tab.
 - **Groups** (the link in the header, `/groups`): the user groups of the site by kind (the
   departments, the groups of the directory, the custom groups), their members, and the editing
   of the custom groups (*User groups* above).
@@ -2936,7 +2946,14 @@ once.
   short list of read-only calls (the project, its events, the schema, the log, a terminal to
   *join*, the display; the evaluation table comes from the presenter's page through the portal,
   never from the agent), relayed to the agent under the presenter's identity
-  (the agent trusts the portal for every identity anyway); everything else is refused, the
+  (the agent trusts the portal for every identity anyway) marked as a spectator's (the header
+  `X-SRE-Spectator`, set by the portal alone): the agent then keeps from a student what an
+  instructor alone is shown, the hidden machines of a debug project (their entries, the networks
+  only they use, the Full Schema, the terminals on them, answered like a terminal gone) and its
+  log (the tab, the file and the events). The portal and the agents are updated together: an
+  agent older than the mark ignores it and serves the students as the presenter. The view the
+  presenter's page publishes goes through the portal alone, so that page itself leaves out its
+  terminals on the hidden devices; everything else is refused, the
   portal never forwards what a spectator's browser sends on a terminal socket and the agent
   attaches a read-only client that cannot type nor resize, and the display socket of a spectator
   goes through a filter dropping the RFB input and resize messages (an unexpected message closes

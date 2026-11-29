@@ -14,6 +14,7 @@ And an instructor of the audience, who is not kept under the presentation as a s
 Leave button of the presented page gives their own page back, a notice bar brings the
 presentation back, in every tab of their browser, while the student stays covered."""
 import asyncio
+import json
 
 import pytest
 
@@ -265,5 +266,130 @@ class TestInstructorInTheAudience:
                 await alice.wait_for(f"!{OVERLAY}", what="the student's page uncovered")
                 assert await two.evaluate(LEFT) is None                   # nothing kept of a presentation over
                 for page in (prof, two, other, alice):
+                    no_errors(page)
+        run(scenario())
+
+
+# -- a debug project presented to a student ------------------------------------------------------
+
+def on_student_page(body: str) -> str:
+    """*body* (a JavaScript expression of ``d``, the document of the presented page) on the page
+    of a student under a presentation; null while the presented page is not there."""
+    return (f"(() => {{ const f = document.querySelector('#presentation-overlay iframe'); const d = f && f.contentDocument; "
+            f"return d ? {body} : null; }})()")
+
+
+def of_document(d: str) -> dict:
+    """What a project page shows, as expressions of its document *d*: the ids of its tab bar, the
+    tab shown, the names of its Machines table, its floating terminals as [title, status]."""
+    return {
+        'tabs': f"[...{d}.querySelectorAll('#tabbar [role=tab]')].map((b) => b.dataset.tab)",
+        'tab': f"(({d}.querySelector('#tabbar [role=tab][aria-selected=\"true\"]') || {{dataset: {{}}}}).dataset.tab || '')",
+        'machines': f"[...{d}.querySelectorAll('.machines tbody tr td:first-child')].map((c) => c.textContent)",
+        'windows': (f"[...{d}.querySelectorAll('.terminal-window')].map((w) => ["
+                    f"(w.querySelector('.terminal-window-title .title') || {{textContent: ''}}).textContent, "
+                    f"(w.querySelector('.status span') || {{textContent: ''}}).textContent])"),
+    }
+
+
+PRESENTER = of_document('document')
+STUDENT = {key: on_student_page(expression) for key, expression in of_document('d').items()}
+# the presenter's pointer on the student's page and the Machines button of the student's tab bar
+STUDENT_POINTER = on_student_page("""(() => { const p = d.getElementById('presenter-pointer');
+  const b = d.querySelector('#tabbar [data-tab="machines"]'); if (!p || !b) { return null; }
+  const r = p.getBoundingClientRect(), br = b.getBoundingClientRect();
+  return {hidden: p.hidden, x: r.left, y: r.top, button: {left: br.left, top: br.top, right: br.right, bottom: br.bottom}}; })()""")
+
+
+class TestDebugProject:
+    """A debug project shows its instructor the hidden machines of the lab.  Presented to a
+    student, it shows them none: their page has no Full Schema nor Log tab and stays where it was
+    while the presenter is on one, its Machines table has no row for the hidden machine, the
+    presenter's terminal on it gives no window there (one on another machine does), and the
+    presenter's pointer over a button of the tab bar is on the button of the same tab, the two
+    bars not having the same buttons."""
+
+    def test_a_student_never_gets_the_hidden_machine(self, tmp_path):
+        async def scenario():
+            async with browsing(tmp_path, PROF, ALICE) as (h, browser, urls):
+                rln = await T.start_project(h, PROF, debug_project=True)
+                pid = (await T.present(h, PROF, rln, ['alice']))['id']
+                prof = await project_page(browser, urls['prof'], rln)
+                alice = await browser.page(f"{urls['alice']}/projects", new_window=True)
+                await alice.wait_for(PRESENTED_PAGE_SHOWN, timeout=15.0, what="the presented page on the student's page")
+
+                async def view() -> dict:
+                    return (await (await h.client.get(f'/api/presentations/{pid}', headers=PROF)).json()).get('view') or {}
+
+                async def published(tab: str):
+                    return (await view()).get('tab') == tab
+
+                # the tab bars: the student's has neither Full Schema nor Log
+                tabs = await prof.evaluate(PRESENTER['tabs'])
+                assert {'full_schema', 'log'} <= set(tabs), tabs
+                assert await alice.evaluate(STUDENT['tabs']) == [t for t in tabs if t not in ('full_schema', 'log')]
+                # the Machines tab: no row for the hidden machine on the student's page
+                await prof.click('#tabbar [data-tab="machines"]')
+                await alice.wait_for(f"{STUDENT['tab']} === 'machines'", what="the Machines tab on the student's page")
+                assert await prof.evaluate(PRESENTER['machines']) == ['m1', 'm2', 'probe']
+                assert await alice.evaluate(STUDENT['machines']) == ['m1', 'm2']
+                # the pointer over the Machines button: on the Machines button of the student's bar,
+                # which is not at the same place there (no Full Schema button before it)
+                button = await prof.evaluate(rect_of('#tabbar [data-tab="machines"]'))
+                await prof.hover(button['left'] + button['width'] / 2, button['top'] + button['height'] / 2)
+
+                async def on_the_button():
+                    seen = await alice.evaluate(STUDENT_POINTER)
+                    if not seen or seen['hidden']:
+                        return None
+                    b = seen['button']
+                    return seen if b['left'] <= seen['x'] <= b['right'] and b['top'] <= seen['y'] <= b['bottom'] else None
+                await until(on_the_button, 10.0, "the presenter's pointer on the Machines button of the student's page")
+                # the presenter goes to the Full Schema, then to the Log: the student's page stays
+                # where it was, and the pointer, over a button the student has not, is gone
+                for tab in ('full_schema', 'log'):
+                    await prof.click(f'#tabbar [data-tab="{tab}"]')
+                    button = await prof.evaluate(rect_of(f'#tabbar [data-tab="{tab}"]'))
+                    await prof.hover(button['left'] + button['width'] / 2, button['top'] + button['height'] / 2)
+                    await until(lambda tab=tab: published(tab), 10.0, f"the tab {tab} in the presenter's view")
+                    await alice.wait_for(on_student_page("d.getElementById('presenter-pointer').hidden"),
+                                         what=f"no pointer on the student's page over the {tab} button")
+                    for _ in range(4):
+                        assert await alice.evaluate(STUDENT['tab']) == 'machines'
+                        await asyncio.sleep(0.25)
+                # a terminal on the hidden machine, then one on m1: the student gets the second alone
+                await prof.click('#tabbar [data-tab="machines"]')
+                await prof.click('.machines tbody tr:nth-child(3) button.connect')
+
+                async def presenter_windows(n: int):
+                    seen = await prof.evaluate(PRESENTER['windows'])
+                    return seen if len(seen) == n and all(status == 'Connected.' for _, status in seen) else None
+                assert [title for title, _ in await until(lambda: presenter_windows(1), SHELL_WAIT,
+                                                          "the presenter's terminal on the hidden machine")] == ['probe']
+                # the pointer back on the Machines button, then in the terminal of probe: gone again
+                # on the student's page, which has no such terminal
+                button = await prof.evaluate(rect_of('#tabbar [data-tab="machines"]'))
+                await prof.hover(button['left'] + button['width'] / 2, button['top'] + button['height'] / 2)
+                await until(on_the_button, 10.0, "the presenter's pointer back on the Machines button")
+                at = await prof.wait_for(point_in('.terminal-window .xterm-screen'), what="a point of the terminal of probe")
+                await prof.hover(at['x'], at['y'])
+                await alice.wait_for(on_student_page("d.getElementById('presenter-pointer').hidden"),
+                                     what="no pointer on the student's page while the presenter's is in the terminal of probe")
+                assert await alice.evaluate(STUDENT['windows']) == []
+                await prof.click('.machines tbody tr:nth-child(1) button.connect')
+                await until(lambda: presenter_windows(2), SHELL_WAIT, "the presenter's two terminals")
+
+                async def student_window():
+                    seen = await alice.evaluate(STUDENT['windows'])
+                    return seen if seen and all(status == 'Connected.' for _, status in seen) else None
+                assert await until(student_window, SHELL_WAIT, "the terminal of m1 on the student's page") == [['m1', 'Connected.']]
+                # nothing of the hidden machine in what the presenter's page published
+                told = await view()
+                assert [o['device'] for o in told['terminals']['open']] == ['m1'], told
+                assert 'probe' not in json.dumps(told)
+                await asyncio.sleep(1.0)        # no window comes later
+                assert await alice.evaluate(STUDENT['windows']) == [['m1', 'Connected.']]
+                assert await alice.evaluate(STUDENT['machines']) == ['m1', 'm2']
+                for page in (prof, alice):
                     no_errors(page)
         run(scenario())

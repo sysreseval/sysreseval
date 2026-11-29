@@ -112,6 +112,76 @@ class TestDevices:
             A.check_device(d, 'dmz', STUDENT)   # a plain switch still has no console
 
 
+def debug_info():
+    """A debug project whose info.json lists a hidden machine and the network only it uses
+    (``secret``, a manageable switch); ``lan`` is used by a visible machine and by the hidden one."""
+    return info(debug_project=True,
+                machines=[{'name': 'pc1', 'allow_connection': True, 'interfaces': [{'network': 'lan'}]},
+                          {'name': 'srv', 'allow_connection': False, 'interfaces': [{'network': 'lan'}]},
+                          {'name': 'probe', 'allow_connection': True, 'hidden': True,
+                           'interfaces': [{'network': 'lan'}, {'network': 'secret'}]}],
+                switches=[{'name': 'lan', 'mode': 'managed', 'allow_connection': True},
+                          {'name': 'secret', 'mode': 'managed', 'allow_connection': True}])
+
+
+class TestSpectator:
+    """A student watching a presentation is relayed under the presenter's identity, flagged
+    ``spectator`` by the portal: an instructor's rights but for what a student must not be
+    shown, the hidden machines of a debug project, the networks only they use, and its log."""
+    WATCHED = PROF.as_spectator()
+    WATCHED_VIEW = PROF_VIEW.as_spectator()
+
+    def test_no_hidden_machine(self):
+        d = debug_info()
+        assert A.sees_hidden(PROF) and A.sees_hidden(PROF_VIEW)
+        assert not A.sees_hidden(self.WATCHED) and not A.sees_hidden(self.WATCHED_VIEW) and not A.sees_hidden(STUDENT)
+        assert [m['name'] for m in A.visible_machines(d, PROF)] == ['pc1', 'srv', 'probe']
+        for watched in (self.WATCHED, self.WATCHED_VIEW):
+            assert [m['name'] for m in A.visible_machines(d, watched)] == ['pc1', 'srv']
+            assert not A.full_schema_allowed(d, watched)
+        assert A.full_schema_allowed(d, PROF)
+
+    def test_no_network_of_the_hidden_machines_alone(self):
+        d = debug_info()
+        assert A.hidden_networks(d) == {'secret'}
+        assert [s['name'] for s in A.visible_switches(d, PROF)] == ['lan', 'secret']
+        assert [s['name'] for s in A.visible_switches(d, self.WATCHED)] == ['lan']
+        assert [s['name'] for s in A.visible_switches(d, STUDENT)] == ['lan']
+        # a project without hidden machine, or whose machines tell no interface: every network
+        assert A.hidden_networks(info()) == set()
+        assert [s['name'] for s in A.visible_switches(info(), STUDENT)] == ['lan', 'closed', 'dmz']
+        assert [s['name'] for s in A.visible_switches(info(), self.WATCHED)] == ['lan', 'closed', 'dmz']
+
+    def test_devices(self):
+        d = debug_info()
+        for device in ('pc1', 'srv', 'lan'):
+            assert A.device_shown(d, device, self.WATCHED) and A.device_shown(d, device, PROF)
+        for device in ('probe', 'secret'):
+            assert A.device_shown(d, device, PROF) and not A.device_shown(d, device, self.WATCHED)
+        assert not A.device_shown(d, 'nope', PROF)
+        # the console of a network of the hidden machines alone: the instructor's, never a student's
+        assert A.check_device(d, 'secret', PROF) == A.DEVICE_SWITCH
+        with pytest.raises(AccessError) as e:
+            A.check_device(d, 'secret', self.WATCHED)
+        assert e.value.status == 404
+        assert A.device_open_to_students(d, 'lan') and not A.device_open_to_students(d, 'secret')
+
+    def test_log(self):
+        d = debug_info()
+        assert A.log_allowed(d, PROF) and A.log_allowed(d, PROF_VIEW)
+        assert not A.log_allowed(d, self.WATCHED) and not A.log_allowed(d, self.WATCHED_VIEW)
+        # the caller's own word on the debug marker counts as much as info.json
+        plain = info()
+        assert A.log_allowed(plain, PROF, debug=True) and not A.log_allowed(plain, self.WATCHED, debug=True)
+        assert not A.log_allowed(dict(d, debug_project=False), self.WATCHED, debug=True)
+        assert not A.log_allowed(d, self.WATCHED, debug=False)
+        # an instructor-mode project is as before: the log with the instructor view, spectators too
+        mode = info(instructor_mode=True)
+        assert A.log_allowed(mode, PROF_VIEW) and A.log_allowed(mode, self.WATCHED_VIEW)
+        assert not A.log_allowed(mode, PROF) and not A.log_allowed(mode, self.WATCHED)
+        assert not A.log_allowed(plain, PROF_VIEW) and not A.log_allowed(plain, STUDENT)
+
+
 class TestStates:
     def test_student(self):
         assert A.allowed_states(info(), STUDENT) == {'final': 'Solution'}

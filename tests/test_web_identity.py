@@ -60,6 +60,25 @@ class TestIdentity:
         with pytest.raises(IdentityError, match='never a participant'):
             Identity(login='prof', role='instructor').as_participant()
 
+    def test_spectator(self):
+        """The flag of a student watching a presentation, relayed under the presenter's identity:
+        the portal's word to the agent, request by request; never told to the browser nor kept
+        in the cookie.  The identity it marks is the presenter's, an instructor's."""
+        prof = Identity(login='prof', fullname='Pr. Of', role='instructor', view='instructor')
+        assert prof.spectator is False and prof.headers()[ident.HEADER_SPECTATOR] == '0'
+        watched = prof.as_spectator()
+        assert watched.spectator is True and watched.login == 'prof' and watched != prof
+        assert watched.is_instructor and watched.instructor_view      # still the presenter's role and view
+        assert watched.headers()[ident.HEADER_SPECTATOR] == '1'
+        assert Identity.from_headers(watched.headers()) == watched
+        assert Identity.from_headers(prof.headers()) == prof
+        # a portal older than the flag sends no header: the presenter, as before
+        older = {k: v for k, v in watched.headers().items() if k != ident.HEADER_SPECTATOR}
+        assert Identity.from_headers(older) == prof
+        assert 'spectator' not in watched.to_dict() and watched.to_dict() == prof.to_dict()
+        with pytest.raises(IdentityError, match='never a participant'):
+            Identity(login='bob').as_participant().as_spectator()
+
     def test_clean_group(self):
         assert ident.clean_group(' INFO1 ') == 'INFO1' and ident.clean_group(None) == ''
         assert ident.clean_group('a\x00b\x7fc\x85 ') == 'abc'
@@ -76,6 +95,7 @@ class TestIdentity:
         dict(login='ok', role='root'), dict(login='ok', view='instructor'),   # student with the instructor view
         dict(login='ok', administrator=True),                                  # a student administrator
         dict(login='ok', role='instructor', participant=True),                 # an instructor is never a participant
+        dict(login='ok', participant=True, spectator=True),                    # one or the other
         dict(login='ok', language='french!'),
     ])
     def test_refused(self, kwargs):

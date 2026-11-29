@@ -29,11 +29,15 @@ const PUBLISH_DELAY = 150;        // ms between the last change of the view and 
 const PUBLISH_MAX_DELAY = 300;    // ms at most between the first change not sent yet and its PUT (a scroll going on)
 const WS_PRESENTATION_ENDED = 4411;
 
-// tracker: the pointer tracker of pointer.js (createPointerTracker), attached while presenting
-export function createPresenter(ctx, {host, rln, login, groups, getView, getEvaluation, elements, tracker = null}) {
+// tracker: the pointer tracker of pointer.js (createPointerTracker), attached while presenting;
+// outgoing: what the spectators are told of a place (the pointer) or of a selection of this
+// page, null for nothing (project.js presentOutgoing: nothing of a hidden device)
+export function createPresenter(ctx, {host, rln, login, groups, getView, getEvaluation, elements, tracker = null,
+                                      outgoing = (item) => item}) {
   let presentation = null;        // the JSON of the portal: {id, host, rln, presenter, audience, count, connected}
   let socket = null;
   let tracking = null;            // the handle of the tracker while presenting
+  let pointerGone = false;        // the last pointer frame sent said "no pointer": not said again
   const counters = {answers: 0};
   let timer = null;
   let since = null;               // when the first change waiting for a PUT happened (ms)
@@ -50,6 +54,24 @@ export function createPresenter(ctx, {host, rln, login, groups, getView, getEval
 
   function presentationUrl(id, suffix = '') {
     return `/api/presentations/${encodeURIComponent(id)}${suffix}`;
+  }
+
+  // -- the pointer --------------------------------------------------------------------------
+  // The tracker's frame as the spectators get it (outgoing).  A pointer moving over what they
+  // are not told of is "no pointer" at every move: said once.
+  function sendPointer(pointer) {
+    if (!socket) {
+      return false;
+    }
+    const told = pointer ? outgoing(pointer) : null;
+    if (told === null && pointerGone) {
+      return true;
+    }
+    const sent = Boolean(socket.send({t: 'pointer', pointer: told}));
+    if (sent) {
+      pointerGone = told === null;
+    }
+    return sent;
   }
 
   // -- the view -----------------------------------------------------------------------------
@@ -84,6 +106,7 @@ export function createPresenter(ctx, {host, rln, login, groups, getView, getEval
     }
     const id = presentation.id;
     const view = {...getView(), ...counters};
+    view.selection = view.selection ? outgoing(view.selection) : null;
     const key = JSON.stringify(view);
     if (key === lastKey) {
       return;            // a change without effect on the view
@@ -173,6 +196,7 @@ export function createPresenter(ctx, {host, rln, login, groups, getView, getEval
         }
       },
       onReconnect: () => {
+        pointerGone = false;
         if (tracking) {
           tracking.resend();    // the spectators lost the pointer while the socket was down
         }
@@ -188,8 +212,9 @@ export function createPresenter(ctx, {host, rln, login, groups, getView, getEval
     });
     socket.connect();
     if (tracker) {
+      pointerGone = false;
       tracking = tracker.attach({
-        send: (pointer) => Boolean(socket && socket.send({t: 'pointer', pointer})),
+        send: sendPointer,
         onSelection: schedule,      // the view carries the selection
       });
     }

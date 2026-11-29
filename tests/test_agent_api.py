@@ -1967,6 +1967,63 @@ class TestInstructor:
                                  '--', 'sre/dhcp.py'], 'prof')
         run(go())
 
+    def test_spectator_of_a_debug_project(self, tmp_path):
+        """A student watching the presentation of a debug project: the portal relays them under
+        the presenter's identity with the spectator flag, and the agent keeps from them what
+        names the hidden machine: its entry, the Full Schema and its tab, the log (tab, file and
+        events) and the presenter's terminal on it, which they neither list nor join."""
+        async def go():
+            async with Harness(tmp_path) as h:
+                rln = await h.started(PROF_NOVIEW, debug_project=True)
+                base, watched = f'/v1/projects/{rln}', PROF_NOVIEW.as_spectator()
+                # the presenter's terminals: one on the hidden machine, one on a machine the students see
+                sessions = {}
+                for device in ('probe', 'm1'):
+                    ws = await h.client.ws_connect(f'{base}/terminals/{device}', headers=headers(PROF_NOVIEW),
+                                                   protocols=(TERMINAL_SUBPROTOCOL,))
+                    ready = await asyncio.wait_for(ws.receive_json(), 5)
+                    assert ready['t'] == 'ready' and ready['device'] == device
+                    sessions[device] = (ws, ready['session'])
+                mine = await (await h.client.get(base, headers=headers(PROF_NOVIEW))).json()
+                assert [m['name'] for m in mine['project']['machines']] == ['m1', 'm2', 'probe']
+                assert {'full_schema', 'log'} <= set(mine['project']['tabs'])
+                assert {t['id'] for t in mine['terminals']} == {sessions['probe'][1], sessions['m1'][1]}
+                theirs = await (await h.client.get(base, headers=headers(watched))).json()
+                assert [m['name'] for m in theirs['project']['machines']] == ['m1', 'm2']
+                assert 'probe' not in [d['name'] for d in theirs['project']['terminal_devices']]
+                assert theirs['project']['tabs'] == [t for t in mine['project']['tabs'] if t not in ('full_schema', 'log')]
+                assert [t['id'] for t in theirs['terminals']] == [sessions['m1'][1]]
+                assert 'probe' not in json.dumps(theirs)
+                import shutil
+                if shutil.which('neato'):
+                    full = await h.client.get(f'{base}/schema.svg?hidden=1', headers=headers(watched))
+                    assert full.status == 200 and 'probe' not in await full.text()
+                # the log: neither the file nor the events
+                assert (await h.client.get(f'{base}/log', headers=headers(PROF_NOVIEW))).status == 200
+                assert (await h.client.get(f'{base}/log', headers=headers(watched))).status == 403
+                presenter_events = await h.client.ws_connect(f'{base}/events', headers=headers(PROF_NOVIEW))
+                student_events = await h.client.ws_connect(f'{base}/events', headers=headers(watched))
+                await h.client.post(f'{base}/states/final', headers=headers(PROF_NOVIEW))
+                assert 'state final' in (await receive_event(presenter_events, 'log'))['data']
+                assert [e['t'] for e in await events_of(student_events, 1.0) if e['t'] == 'log'] == []
+                # the terminal of the hidden machine is answered like a session gone; the other is joined
+                refused = await h.client.ws_connect(f"{base}/terminals/probe?join={sessions['probe'][1]}&readonly=1",
+                                                    headers=headers(watched), protocols=(TERMINAL_SUBPROTOCOL,))
+                assert (await asyncio.wait_for(refused.receive_json(), 5))['t'] == 'error'
+                await refused.receive()
+                assert refused.close_code == 4404
+                viewer = await h.client.ws_connect(f"{base}/terminals/m1?join={sessions['m1'][1]}&readonly=1",
+                                                   headers=headers(watched), protocols=(TERMINAL_SUBPROTOCOL,))
+                ready = await asyncio.wait_for(viewer.receive_json(), 5)
+                assert ready['t'] == 'ready' and ready['joined'] and ready['readonly'] is True
+                # an instructor reading the same session read-only (no flag) still joins it
+                colleague = await h.client.ws_connect(f"{base}/terminals/probe?join={sessions['probe'][1]}&readonly=1",
+                                                      headers=headers(PROF_NOVIEW), protocols=(TERMINAL_SUBPROTOCOL,))
+                assert (await asyncio.wait_for(colleague.receive_json(), 5))['t'] == 'ready'
+                for ws in (viewer, colleague, presenter_events, student_events, sessions['probe'][0], sessions['m1'][0]):
+                    await ws.close()
+        run(go())
+
     def test_log_reaches_the_allowed_subscribers_only(self, tmp_path):
         async def go():
             async with Harness(tmp_path) as h:

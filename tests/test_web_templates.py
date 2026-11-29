@@ -2101,7 +2101,7 @@ process.stdout.write(JSON.stringify(out));
 
 POINTER_MODEL_RUNNER = """\
 import {nodePath, resolvePath, parseLocator, parseSelection, selectionCells, selectionRows, terminalSelectionLength,
-        cellAt, cellFractions, fraction, rowText, MAX_PATH_DEPTH, MAX_ROW_TEXT} from './pointer_model.js';
+        cellAt, cellFractions, fraction, rowText, withoutRows, MAX_PATH_DEPTH, MAX_ROW_TEXT} from './pointer_model.js';
 
 // a fake DOM: nodes with childNodes and parentNode only
 function node(...children) {
@@ -2183,6 +2183,13 @@ process.stdout.write(JSON.stringify({
                   {terminal: 'abc', start: {x: 2, fromCursor: 1, text: 'y'.repeat(MAX_ROW_TEXT + 1)}, end: {x: 4, fromCursor: 0, text: ''}},
                  ].map(parseSelection),
   fractionsOf: [fraction(150, 100, 200), fraction(50, 100, 200), fraction(400, 100, 200), fraction(5, 0, 0), fraction(10, 0, 30)],
+  // a table whose rows are at [0, 1, row] and whose second row the other page lacks
+  withoutRows: [
+    withoutRows([0, 1, 3, 0], [0, 1], [1]), withoutRows([0, 1, 0, 2], [0, 1], [1]), withoutRows([0, 1, 1, 0], [0, 1], [1]),
+    withoutRows([0, 1], [0, 1], [1]), withoutRows([0, 0, 2], [0, 1], [1]), withoutRows([0], [0, 1], [1]),
+    withoutRows([0, 1, 5], [0, 1], [1, 2, 7]), withoutRows([0, 0, 0, 2, 1], [0, 0, 0], [0]),
+  ],
+  nothingMissing: (() => { const p = [0, 1, 3]; return withoutRows(p, [0, 1], []) === p && withoutRows(p, [0, 1], [5]) === p; })(),
 }));
 """
 
@@ -2230,6 +2237,11 @@ class TestPointerModel:
         ]
         assert out['badSelections'] == [None] * 7
         assert out['fractionsOf'] == [0.25, 0, 1, 0, 0.3333]
+        # a place of the presenter's table on a page lacking some of its rows (the hidden machines
+        # of a debug project, for the students watching): a later row moves up, a place in a
+        # missing row or on the container itself is dropped, anything else is left as it is
+        assert out['withoutRows'] == [[0, 1, 2, 0], [0, 1, 0, 2], None, None, [0, 0, 2], [0], [0, 1, 3], [0, 0, 0, 1, 1]]
+        assert out['nothingMissing'] is True      # the very path: a presentation without hidden row publishes as before
         assert not re.search(r'\b(document|window)\.', (JS / 'pointer_model.js').read_text(encoding='utf-8'))
 
 
@@ -2843,7 +2855,7 @@ class TestJavaScript:
         applied selection in the presentation colour; the pointer element lets the mouse through
         and sits over the terminal windows, under the exam overlay and the toasts."""
         project = (JS / 'project.js').read_text(encoding='utf-8')
-        assert "message.t === 'pointer'" in project and 'pointerView.setPointer(message.pointer)' in project
+        assert "message.t === 'pointer'" in project and 'pointerView.setPointer(focusIncoming(message.pointer))' in project
         get_view = project[project.index('function getView()'):project.index('async function load()')]
         assert 'selection: pointerTracker ? pointerTracker.getSelection() : null' in get_view
         apply_view = project[project.index('function applyView('):project.index('function onEvent(')]

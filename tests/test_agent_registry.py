@@ -707,8 +707,48 @@ class TestProjectView:
         # never for a student, and never on a project that is not a debug one
         assert 'probe' not in projectview.schema_svg(info, ALICE, {'hidden': '1'})
         assert 'probe' not in projectview.schema_svg(make_info(), PROF, {'hidden': '1'})
+        # nor for a student watching the presentation of the debug project (the presenter's identity, flagged)
+        assert 'probe' not in projectview.schema_svg(info, PROF.as_spectator(), {'hidden': '1'})
         with pytest.raises(ValueError):
             projectview.schema_svg(info, ALICE, {'order': 'random'})
+
+    def test_spectator_of_a_debug_project(self):
+        """A student watching the presentation of a debug project is served under the presenter's
+        identity, flagged by the portal: nothing of the hidden machines (their entries, the
+        network only they use, the Full Schema tab) nor the Log tab, which names them; the rest
+        is the presenter's page (the instructor texts, every state)."""
+        switches = [{'name': 'lan', 'mode': 'managed', 'allow_connection': True},
+                    {'name': 'secret', 'mode': 'managed', 'allow_connection': False}]
+        info = make_info(debug_project=True, switches=switches)       # probe, hidden, is alone on `secret`
+        prof = projectview.sanitise(info, PROF)
+        assert [m['name'] for m in prof['machines']] == ['pc1', 'srv', 'probe']
+        assert [(s['name'], s['hidden']) for s in prof['switches']] == [('lan', False), ('secret', True)]
+        assert [(d['name'], d['hidden']) for d in prof['terminal_devices']] == \
+            [('pc1', False), ('srv', False), ('probe', True), ('lan', False), ('secret', True)]
+        assert 'full_schema' in prof['tabs'] and 'log' in prof['tabs']
+        watched = projectview.sanitise(info, PROF.as_spectator())
+        assert [m['name'] for m in watched['machines']] == ['pc1', 'srv']
+        assert [(s['name'], s['hidden']) for s in watched['switches']] == [('lan', False)]
+        assert [d['name'] for d in watched['terminal_devices']] == ['pc1', 'srv', 'lan']
+        assert watched['tabs'] == [t for t in prof['tabs'] if t not in ('full_schema', 'log')]
+        assert 'probe' not in json.dumps(watched)
+        for key in ('informations_html', 'states', 'questions', 'instructor_view', 'debug_project'):
+            assert watched[key] == prof[key], key
+        assert watched['instructor_view'] is True and len(watched['states']) == 2
+        # the presenter's button off: the same, without the instructor texts
+        quiet = projectview.sanitise(info, Identity(login='prof', role='instructor').as_spectator())
+        assert [m['name'] for m in quiet['machines']] == ['pc1', 'srv'] and quiet['instructor_view'] is False
+        assert 'full_schema' not in quiet['tabs'] and 'log' not in quiet['tabs']
+
+    def test_spectator_of_a_project_without_hidden_machine_gets_the_presenters_view(self):
+        """The flag changes nothing on the other projects: an instructor-mode project keeps its
+        Log tab with the presenter's instructor view, a standard one is as before."""
+        for over in ({'instructor_mode': True}, {}):
+            info = make_info(**over)
+            info['machines'] = info['machines'][:2]        # a real info.json lists no hidden machine there
+            for identity in (PROF, Identity(login='prof', role='instructor')):
+                assert projectview.sanitise(info, identity.as_spectator()) == projectview.sanitise(info, identity)
+        assert 'log' in projectview.sanitise(make_info(instructor_mode=True), PROF.as_spectator())['tabs']
 
 
 class TestDisplayView:

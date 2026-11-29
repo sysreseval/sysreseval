@@ -725,6 +725,50 @@ class TestPresentationThroughThePortal:
                 assert not view['instructor_view']
         P.run(go())
 
+    def test_students_watching_a_debug_project_get_no_hidden_machine(self, tmp_path):
+        """A debug project shows its instructor the hidden machines of the lab; the students it is
+        presented to are relayed under the presenter's identity, flagged ``spectator`` for the
+        agent, and get none of them: no entry in the machine list, no Full Schema (tab and
+        drawing), no log (tab and file), whatever the presenter's Instructor mode button, which
+        still gives them the instructor texts.  An instructor is served under their own identity."""
+        import shutil
+
+        async def go():
+            async with P.Harness(tmp_path, auth_mode='proxy', web_over=P.PROXY_OVER) as h:
+                bob, prof = P.who('bob'), P.who('prof', 'Pr. Of', groups=P.TEACHERS)
+                colleague = P.who('prof2', groups=P.TEACHERS)
+                rln = await start_project(h, prof, debug_project=True)
+                base = f'/api/projects/a01/{rln}'
+                pid = (await present(h, prof, rln, ['bob']))['id']
+                mine = (await (await h.client.get(base, headers=prof)).json())['project']
+                assert [(m['name'], m['hidden']) for m in mine['machines']] == [('m1', False), ('m2', False), ('probe', True)]
+                assert {'full_schema', 'log'} <= set(mine['tabs'])
+                for button in (False, True):
+                    resp = await h.client.put(f'/api/presentations/{pid}/view', json={'view': {'instructorView': button}},
+                                              headers={**prof, **P.CSRF})
+                    assert resp.status == 204
+                    data = await (await h.client.get(base, headers=bob)).json()
+                    theirs = data['project']
+                    assert [m['name'] for m in theirs['machines']] == ['m1', 'm2']
+                    assert [d['name'] for d in theirs['terminal_devices'] if d['kind'] == 'machine'] == ['m1', 'm2']
+                    assert theirs['tabs'] == [t for t in mine['tabs'] if t not in ('full_schema', 'log')]
+                    assert theirs['instructor_view'] is button and theirs['debug_project']
+                    assert 'probe' not in json.dumps(data)
+                    assert (await h.client.get(f'{base}/log', headers=bob)).status == 403
+                    if shutil.which('neato'):
+                        for query in ('', '?hidden=1'):
+                            resp = await h.client.get(f'{base}/schema.svg{query}', headers=bob)
+                            assert resp.status == 200 and 'probe' not in await resp.text()
+                # the presenter, and any other instructor, still have it all
+                for instructor in (prof, colleague):
+                    view = (await (await h.client.get(base, headers=instructor)).json())['project']
+                    assert 'probe' in [m['name'] for m in view['machines']] and {'full_schema', 'log'} <= set(view['tabs'])
+                    assert (await h.client.get(f'{base}/log', headers=instructor)).status == 200
+                    if shutil.which('neato'):
+                        resp = await h.client.get(f'{base}/schema.svg?hidden=1', headers=instructor)
+                        assert 'probe' in await resp.text()
+        P.run(go())
+
     def test_an_instructor_of_the_audience_is_free_and_new_pages_are_told(self, tmp_path):
         """What the presence sockets are told: ``free`` for an instructor of the audience (their
         browser lets them leave the presentation), and every page opened while it runs, once."""

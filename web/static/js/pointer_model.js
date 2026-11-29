@@ -86,6 +86,28 @@ export function resolvePath(root, path) {
   return {node, exact};
 }
 
+// The path of a place of the presenter's page on a page lacking some children of one container
+// (the students watching a debug project are not shown its hidden machines: their tables have
+// no row for them).  `prefix` is the path of the container, `missing` the indices of the
+// children the other page lacks.  A place in a later child moves up by the missing ones before
+// it; null for a place in a missing child, and for the container itself (its box differs
+// there).  A path outside the container, or nothing missing, gives the path as it is.
+export function withoutRows(path, prefix, missing) {
+  if (!Array.isArray(path) || !missing.length || path.length < prefix.length
+      || prefix.some((index, i) => path[i] !== index)) {
+    return path;
+  }
+  if (path.length === prefix.length) {
+    return null;
+  }
+  const row = path[prefix.length];
+  if (missing.includes(row)) {
+    return null;
+  }
+  const shift = missing.filter((index) => index < row).length;
+  return shift ? [...prefix, row - shift, ...path.slice(prefix.length + 1)] : path;
+}
+
 function isFraction(value) {
   return typeof value === 'number' && Number.isFinite(value) && value >= 0 && value <= 1;
 }

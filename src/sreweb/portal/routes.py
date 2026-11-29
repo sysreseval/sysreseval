@@ -413,8 +413,10 @@ class Routes:
         through under their own identity flagged ``participant`` on ``PARTICIPANT_ROUTES``;
         ``request[PARTICIPANT_KEY]`` then holds their grant.  A
         spectator of a presentation of that project gets the presenter's identity (their own
-        language) on the read-only routes of ``SPECTATOR_ROUTES``, the instructor view following
-        the presenter's; ``request[SPECTATOR_KEY]`` then holds the presentation.  The page of a
+        language) flagged ``spectator`` on the read-only routes of ``SPECTATOR_ROUTES``, the
+        instructor view following the presenter's; ``request[SPECTATOR_KEY]`` then holds the
+        presentation.  The flag tells the agent a student is watching: it keeps from them the
+        hidden machines of a debug project, which the presenter is shown.  The page of a
         presentation says which it is (``?presentation=<id>`` on its calls): a participant who is
         also in the audience of a presentation of the same project is a spectator there, and a
         participant on their own page."""
@@ -445,7 +447,9 @@ class Routes:
             presenter = replace(presentation.presenter, language=identity.language)
             if presentation.view.get('instructorView') is True:
                 presenter = presenter.with_view(VIEW_INSTRUCTOR)
-            return host, rln, presenter
+            # the presenter's identity, marked: the agent keeps from a student what an instructor
+            # alone is shown (the hidden machines of a debug project, its Full Schema and its log)
+            return host, rln, presenter.as_spectator()
         if identity.role != ROLE_INSTRUCTOR:
             self._exam_check(request, identity, rln=rln)     # a student in an exam: its projects only
         if owner == identity.login:

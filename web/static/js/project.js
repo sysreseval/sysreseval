@@ -495,6 +495,40 @@ function makePointerView(label) {
   });
 }
 
+// What the presenter's page tells the spectators of a place (the pointer) or of a selection.
+// The students watching a debug project are shown none of its hidden machines: the agent lists
+// them no such device, no Full Schema nor Log tab, and no terminal on such a device.  So:
+// nothing of a terminal on a hidden device (a terminal selection carries the text of its rows);
+// a place of the tab bar with the id of its tab, for focusIncoming() to find the button on a
+// bar that has not the same ones; a place in a table or a bar holding rows the students lack
+// moved to where it is on their page (spectatorPath() of the tab), or dropped when it is in
+// one of those rows.  Without anything hidden, a place is published as it is.
+function presentOutgoing(item) {
+  if (!item || typeof item !== 'object') {
+    return null;
+  }
+  if (item.terminal) {
+    const shown = tabs.terminals ? tabs.terminals.terminalByRemote(item.terminal) : null;
+    return shown && shown.hidden ? null : item;
+  }
+  if (item.tabbar) {
+    const button = Array.isArray(item.path) ? tabBar.childNodes[item.path[0]] : null;
+    const id = button && button.dataset ? button.dataset.tab : null;
+    return id ? {...item, button: id} : item;
+  }
+  const pane = item.tab ? tabs[item.tab] : null;
+  if (!pane || !pane.spectatorPath) {
+    return item;
+  }
+  if (item.start && item.end) {      // a selection: its two ends, or nothing
+    const start = pane.spectatorPath(item.start.path);
+    const end = pane.spectatorPath(item.end.path);
+    return start && end ? {...item, start: {...item.start, path: start}, end: {...item.end, path: end}} : null;
+  }
+  const path = pane.spectatorPath(item.path);
+  return path ? {...item, path} : null;
+}
+
 // The presenter's view, as present.js publishes it to the spectators: the active tab, the
 // terminals, the question, the schema options, the instructor texts, the position inside the
 // tab shown as the tab reports it (getScroll(): the scroll anchor of a pane, the viewBox of a
@@ -900,7 +934,7 @@ if (pointerTracker && presentButton && presentationBar) {
       edit: document.getElementById('presentation-edit'),
       stop: document.getElementById('presentation-stop'),
     },
-    tracker: pointerTracker,
+    tracker: pointerTracker, outgoing: presentOutgoing,
   });
 }
 
@@ -961,7 +995,9 @@ async function main() {
         } else if (message.t === 'evaluation') {
           applyEvaluation(message.evaluation);
         } else if (message.t === 'pointer' && pointerView) {
-          pointerView.setPointer(message.pointer);
+          // a place of the tab bar on the button of the same tab here: the bars differ when
+          // this page is not shown every tab of the presenter's (a debug project)
+          pointerView.setPointer(focusIncoming(message.pointer));
         }
       },
       onClose: (ev) => {

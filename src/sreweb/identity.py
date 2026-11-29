@@ -37,6 +37,10 @@ HEADER_ADMINISTRATOR = 'X-SRE-Administrator'
 #: Set by the portal alone, on the requests about one project: the caller is a student the
 #: owner of that project let in (a shared project, ``sreweb/portal/sharing.py``).
 HEADER_PARTICIPANT = 'X-SRE-Participant'
+#: Set by the portal alone, on the requests about one project: the caller is a student watching
+#: the presentation of that project, relayed under the presenter's identity (the other headers
+#: are the presenter's).  The agent then withholds what an instructor sees and a student must not.
+HEADER_SPECTATOR = 'X-SRE-Spectator'
 #: The key of the agent's ``/v1/status`` listing its running lab names.  An agent that sends it
 #: knows the participants (an older one refuses them: its projects are not offered for sharing),
 #: and the portal learns from it that a shared project is gone.
@@ -133,6 +137,10 @@ class Identity:
     # said by the portal request by request (never kept in a session), read by the agent,
     # which then serves them as it serves the owner but for the close and the save
     participant: bool = False
+    # the presenter's identity as the portal relays it for a student watching the presentation
+    # of the project of the request: said request by request like the participant flag, read by
+    # the agent, which keeps from it the hidden machines of a debug project (and its log)
+    spectator: bool = False
 
     def __post_init__(self):
         if not is_valid_login(self.login):
@@ -147,6 +155,8 @@ class Identity:
             raise IdentityError("an administrator must be an instructor")
         if self.participant and self.role == ROLE_INSTRUCTOR:
             raise IdentityError("an instructor is never a participant")
+        if self.spectator and self.participant:
+            raise IdentityError("a spectator is never a participant")
         if not _LANGUAGE.match(self.language or ''):
             raise IdentityError(f"invalid language {self.language!r}")
 
@@ -164,6 +174,10 @@ class Identity:
     def as_participant(self) -> 'Identity':
         """The identity on a request about a project shared with this user."""
         return replace(self, participant=True)
+
+    def as_spectator(self) -> 'Identity':
+        """The presenter's identity on a request of a student watching their presentation."""
+        return replace(self, spectator=True)
 
     def with_administrator(self, granted: bool) -> 'Identity':
         """The identity with the administrator flag when *granted* and the user is an instructor
@@ -183,6 +197,7 @@ class Identity:
             HEADER_GROUP: encode_header_text(self.group),
             HEADER_ADMINISTRATOR: '1' if self.administrator else '0',
             HEADER_PARTICIPANT: '1' if self.participant else '0',
+            HEADER_SPECTATOR: '1' if self.spectator else '0',
         }
 
     @classmethod
@@ -203,11 +218,12 @@ class Identity:
             group=decode_header_text(headers.get(HEADER_GROUP, '')),
             administrator=headers.get(HEADER_ADMINISTRATOR, '0') == '1',
             participant=headers.get(HEADER_PARTICIPANT, '0') == '1',
+            spectator=headers.get(HEADER_SPECTATOR, '0') == '1',
         )
 
     def to_dict(self) -> dict:
         """What the browser is told about itself (``GET /api/me``), and what the session cookie
-        keeps: never ``participant``, which belongs to one request."""
+        keeps: never ``participant`` nor ``spectator``, which belong to one request."""
         return {'login': self.login, 'fullname': self.fullname, 'email': self.email, 'role': self.role,
                 'language': self.language, 'anonymous': self.anonymous, 'group': self.group,
                 'administrator': self.administrator}

@@ -29,7 +29,7 @@ from SRE.origin import recorded_engine
 from SRE.utils import canonical_lab_name
 from sysreseval.util import load_projects, load_info
 
-from .access import AccessError, engine_of_info
+from .access import AccessError, device_shown, engine_of_info
 from .exam import load_exam, view as exam_view, is_over as exam_is_over
 from ..identity import Identity
 
@@ -213,9 +213,13 @@ class Project:
 
     def terminal_list(self, identity: Identity) -> list:
         """The live sessions as the browser of *identity* may list them: the private ones (an
-        instructor's, hidden from the student) only to instructors; oldest first."""
+        instructor's, hidden from the student) only to instructors, and to a student watching a
+        presentation only those on a device they are shown (never a hidden machine of a debug
+        project); oldest first."""
         sessions = [t for t in self.terminals.values() if not getattr(t, 'closing', False)
                     and (not getattr(t, 'private', False) or identity.is_instructor)]
+        if identity.spectator:
+            sessions = [t for t in sessions if device_shown(self.info or {}, getattr(t, 'device', None), identity)]
         return [t.to_dict() for t in sorted(sessions, key=lambda t: getattr(t, 'created_at', 0.0))]
 
     def touch(self):

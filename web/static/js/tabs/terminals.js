@@ -40,6 +40,7 @@ import {el, clear} from '../ui.js';
 import {_, format} from '../i18n.js';
 import {TerminalSession} from '../terminal.js';
 import {createTerminalWindows, parseFloating} from '../terminal_windows.js';
+import {withoutRows} from '../pointer_model.js';
 
 export function createTerminalsTab(ctx) {
   const spectator = Boolean(ctx.spectator);
@@ -193,6 +194,19 @@ export function createTerminalsTab(ctx) {
 
   function deviceOf(name) {
     return devices.find((d) => d.name === name);
+  }
+
+  // a hidden machine of a debug project, or a network only such machines use: the students
+  // watching a presentation are shown nothing of it, so the presenter's page tells them nothing
+  // of a terminal on it (getView(); terminalAt() / terminalByRemote() for the pointer and the selection)
+  function hiddenDevice(name) {
+    const device = deviceOf(name);
+    return Boolean(device && device.hidden);
+  }
+
+  // whether the spectators of a presentation have the terminal of an entry
+  function published(entry) {
+    return Boolean(entry.remoteId) && !hiddenDevice(entry.device);
   }
 
   function deviceClass(device) {
@@ -569,7 +583,7 @@ export function createTerminalsTab(ctx) {
 
   // -- the presenter's view of the sub-tabs and the windows, and a spectator following it ------
   function getView() {
-    const open = [...sessions.values()].filter((e) => e.remoteId).map((e) => {
+    const open = [...sessions.values()].filter(published).map((e) => {
       const item = {id: e.remoteId, device: e.device, title: e.title};
       if (e.mode === 'window') {
         const floating = e.win.fractions();
@@ -580,11 +594,24 @@ export function createTerminalsTab(ctx) {
       return item;
     });
     const entry = lastFocused !== null ? sessions.get(lastFocused) : null;
-    return {open, active: entry && entry.remoteId ? entry.remoteId : null};
+    return {open, active: entry && published(entry) ? entry.remoteId : null};
+  }
+
+  // The sub-tab bar from the pane: .terminals, its control bar, the sub-tabs.  A place of this
+  // pane as the spectators have it (pointer_model.js withoutRows): their bar has no sub-tab for
+  // the terminals they are not told of.
+  function spectatorPath(path) {
+    const missing = [...tabs.childNodes].flatMap((node, index) => {
+      const entry = [...sessions.values()].find((e) => e.tab === node);
+      return entry && !published(entry) ? [index] : [];
+    });
+    return withoutRows(path, [0, 0, 0], missing);
   }
 
   function setView(view) {
-    const open = Array.isArray(view && view.open) ? view.open.filter((o) => o && o.id && o.device) : [];
+    // a terminal on a device this page is not shown (the agent lists a spectator no hidden
+    // machine of a debug project, and would refuse the join) is left out
+    const open = Array.isArray(view && view.open) ? view.open.filter((o) => o && o.id && o.device && deviceOf(o.device)) : [];
     const wanted = new Set(open.map((o) => o.id));
     for (const entry of [...sessions.values()]) {
       if (!entry.remoteId || !wanted.has(entry.remoteId)) {
@@ -672,12 +699,14 @@ export function createTerminalsTab(ctx) {
       return null;
     }
     return {remoteId: entry.remoteId, term: entry.session.term, screen: entry.box.querySelector('.xterm-screen'),
-            box: entry.box, window: entry.win ? entry.win.element : null, private: isPrivate(entry)};
+            box: entry.box, window: entry.win ? entry.win.element : null, hidden: hiddenDevice(entry.device),
+            private: isPrivate(entry)};
   }
 
   function terminalByRemote(remoteId) {
     const entry = remoteId ? [...sessions.values()].find((e) => e.remoteId === remoteId) : null;
-    return entry ? {session: entry.session, box: entry.box, win: entry.win, private: isPrivate(entry)} : null;
+    return entry ? {session: entry.session, box: entry.box, win: entry.win, hidden: hiddenDevice(entry.device),
+                    private: isPrivate(entry)} : null;
   }
 
   // a helping instructor: the owner's live sessions not yet on this page; a participant of a
@@ -783,6 +812,7 @@ export function createTerminalsTab(ctx) {
     },
     getView,
     setView,
+    spectatorPath,
     focusTarget,
     focusSession,
     terminalAt,

@@ -6,10 +6,14 @@
 import {el, clear} from '../ui.js';
 import {_} from '../i18n.js';
 import {paneScroll} from '../scroll.js';
+import {withoutRows} from '../pointer_model.js';
+
+const ROWS_PATH = [0, 1];     // the rows from the pane: the table, its tbody
 
 export function createMachinesTab(ctx) {
   const table = el('table', {class: 'grid machines'});
   const pane = el('div', {class: 'pane'}, table);
+  let hiddenRows = [];        // the rows of the hidden machines (a debug project)
 
   function render(project) {
     clear(table);
@@ -17,6 +21,7 @@ export function createMachinesTab(ctx) {
       el('th', {}, _('Name')), el('th', {}, _('NAT network to host')),
       el('th', {}, _('Connection')), el('th', {}, _('Ports')))));
     const body = el('tbody');
+    hiddenRows = (project.machines || []).flatMap((machine, row) => (machine.hidden ? [row] : []));
     for (const machine of project.machines || []) {
       const connection = el('td');
       if (machine.allow_connection) {
@@ -47,6 +52,9 @@ export function createMachinesTab(ctx) {
     show() {},
     hide() {},
     update: render,
+    // a place of this pane (a path of child indices, pointer_model.js) as the students watching
+    // a presentation have it: their table has no row for the hidden machines
+    spectatorPath: (path) => withoutRows(path, ROWS_PATH, hiddenRows),
     ...paneScroll(pane),     // the spectators of a presentation follow the presenter's scroll
   };
 }

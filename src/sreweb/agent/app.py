@@ -262,8 +262,8 @@ class Agent:
         self.registry = Registry(self.projects_dir, poll_interval=cfg.poll_interval, state_dir=cfg.state_dir)
         self.registry.info_event = self._info_event
         # the operations log goes to the subscribers allowed to read it only
-        self.registry.log_allowed = lambda project, identity: bool(
-            project.debug or access.instructor_view_allowed(project.info, identity))
+        self.registry.log_allowed = lambda project, identity: access.log_allowed(
+            project.info, identity, debug=project.debug)
         self.results = ArchiveIndex(archive_dirs)
         # the re-evaluations `sre re-eval --update-web` queued on this host for the portal
         self.updates_dir = os.path.join(self.pub_dir, params.web_updates_dir_name)
@@ -1282,8 +1282,7 @@ class Agent:
 
     async def log_get(self, request):
         project = self._project(request)
-        if not (project.info.get('debug_project') or
-                access.instructor_view_allowed(project.info, request[IDENTITY_KEY])):
+        if not access.log_allowed(project.info, request[IDENTITY_KEY]):
             raise AccessError(403, "no log for this project")
         try:
             offset = max(0, int(request.query.get('offset', 0)))
@@ -1792,6 +1791,10 @@ class Agent:
             if join:
                 session = project.terminals.get(join)
                 if session is None or session.closing or session.device != device:
+                    raise AccessError(404, "this terminal is gone")
+                if identity.spectator and not access.device_shown(project.info, device, identity):
+                    # a student watching a presentation: no terminal of a device they are not
+                    # shown (a hidden machine of a debug project), answered like a session gone
                     raise AccessError(404, "this terminal is gone")
                 if not session.visible_to(identity):
                     raise AccessError(403, "private terminal")

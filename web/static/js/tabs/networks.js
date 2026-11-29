@@ -7,7 +7,9 @@
 import {el, clear} from '../ui.js';
 import {_} from '../i18n.js';
 import {paneScroll} from '../scroll.js';
+import {withoutRows} from '../pointer_model.js';
 
+const ROWS_PATH = [0, 1];     // the rows from the pane: the table, its tbody
 const MODE_MANAGED = 'managed';
 const MODE_SWITCH = 'switch';
 
@@ -24,12 +26,14 @@ function modeLabel(mode) {
 export function createNetworksTab(ctx) {
   const table = el('table', {class: 'grid networks'});
   const pane = el('div', {class: 'pane'}, table);
+  let hiddenRows = [];        // the rows of the networks only hidden machines use (a debug project)
 
   function render(project) {
     clear(table);
     table.append(el('thead', {}, el('tr', {},
       el('th', {}, _('Name')), el('th', {}, _('Type')), el('th', {}, _('Connection')))));
     const body = el('tbody');
+    hiddenRows = (project.switches || []).flatMap((network, row) => (network.hidden ? [row] : []));
     for (const network of project.switches || []) {
       const managed = network.mode === MODE_MANAGED;
       const allowed = Boolean(network.allow_connection);
@@ -40,7 +44,11 @@ export function createNetworksTab(ctx) {
         button.addEventListener('click', () => ctx.openTerminal(network.name));
         connection.append(button);
       }
-      body.append(el('tr', {}, el('td', {}, network.name), type, connection));
+      const name = el('td', {}, network.name);
+      if (network.hidden) {
+        name.className = 'hidden-device';      // like the hidden machines that alone use it
+      }
+      body.append(el('tr', {}, name, type, connection));
     }
     table.append(body);
   }
@@ -51,6 +59,8 @@ export function createNetworksTab(ctx) {
     show() {},
     hide() {},
     update: render,
+    // a place of this pane as the students watching a presentation have it (see machines.js)
+    spectatorPath: (path) => withoutRows(path, ROWS_PATH, hiddenRows),
     ...paneScroll(pane),     // the spectators of a presentation follow the presenter's scroll
   };
 }

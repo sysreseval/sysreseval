@@ -13,8 +13,8 @@ from SRE.form_spec import parse_form_description, chunks_to_json
 from SRE.instructor_text import markdown_to_html
 from SRE.schema_graph import render_schema_svg, render_schema_pdf, parse_order
 
-from .agent.access import (visible_machines, instructor_view_allowed, full_schema_allowed, display_available,
-                           engine_of_info)
+from .agent.access import (visible_machines, visible_switches, hidden_networks, instructor_view_allowed,
+                           full_schema_allowed, log_allowed, display_available, engine_of_info)
 from .identity import Identity
 
 SCHEMA_SEP_MAX = 9
@@ -54,14 +54,26 @@ def sanitise(info: dict, identity: Identity, *, exam_mode: bool = False, display
 
     machines = visible_machines(info, identity)
     visible_names = {m.get('name') for m in machines}
+    # the networks only hidden machines use: not listed to who does not see those machines, and
+    # marked hidden like them for who does (an instructor on a debug project)
+    switches = visible_switches(info, identity)
+    switch_names = {s.get('name') for s in switches}
+    only_hidden = hidden_networks(info)
     devices = []
     for d in common.terminal_devices(info):
         is_machine = any(m.get('name') == d.get('name') for m in info.get('machines', []) or [])
-        if is_machine and d.get('name') not in visible_names:
+        if d.get('name') not in (visible_names if is_machine else switch_names):
             continue
         devices.append({'name': d.get('name', ''), 'kind': 'machine' if is_machine else 'switch',
                         'allow_connection': bool(d.get('allow_connection', False)) or open_all,
-                        'hidden': bool(d.get('hidden', False)) if is_machine else False})
+                        'hidden': bool(d.get('hidden', False)) if is_machine else d.get('name') in only_hidden})
+    tabs = common.visible_tabs(info, exam_mode=exam_mode, instructor_shown=show_instructor, display=display,
+                               evaluation=evaluation)
+    if not log_allowed(info, identity):
+        tabs = [t for t in tabs if t != common.TAB_LOG]
+    if identity.spectator and info.get('debug_project'):
+        # a student watching the presentation of a debug project: no drawing of its hidden machines
+        tabs = [t for t in tabs if t != common.TAB_FULL_SCHEMA]
     questions = []
     for q in info.get('questions', []) or []:
         entry = {
@@ -96,13 +108,13 @@ def sanitise(info: dict, identity: Identity, *, exam_mode: bool = False, display
             'x11_host': bool(m.get('x11_host', False)),
         } for m in machines],
         'switches': [{'name': s.get('name', ''), 'mode': s.get('mode', ''),
-                      'allow_connection': bool(s.get('allow_connection', False))}
-                     for s in info.get('switches', []) or []],
+                      'allow_connection': bool(s.get('allow_connection', False)),
+                      'hidden': s.get('name') in only_hidden}
+                     for s in switches],
         'terminal_devices': devices,
         'questions': questions,
         'states': states,
-        'tabs': common.visible_tabs(info, exam_mode=exam_mode, instructor_shown=show_instructor, display=display,
-                                    evaluation=evaluation),
+        'tabs': tabs,
         'display': {'available': display},
         'exam': exam,
         'allow_self_grade': bool(info.get('allow_self_grade', True)),

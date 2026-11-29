@@ -95,24 +95,71 @@ def instructor_view_allowed(info: dict, identity: Identity) -> bool:
             and bool(info.get('instructor_mode') or info.get('debug_project')))
 
 
+def sees_hidden(identity: Identity) -> bool:
+    """Who is shown the hidden machines of a project whose info.json lists them (a debug
+    project): an instructor, but not a student watching a presentation, whom the portal relays
+    under the presenter's identity with the spectator flag."""
+    return identity.role == ROLE_INSTRUCTOR and not identity.spectator
+
+
 def full_schema_allowed(info: dict, identity: Identity) -> bool:
-    """The Full Schema tab draws the hidden machines: instructors only, on a debug project (the
-    only one whose info.json lists them), whatever the "Instructor mode" button, which only
-    switches the instructor texts there, like in the Qt GUI."""
-    return identity.role == ROLE_INSTRUCTOR and bool(info.get('debug_project'))
+    """The Full Schema tab draws the hidden machines: instructors only (never the spectators of
+    a presentation), on a debug project (the only one whose info.json lists them), whatever the
+    "Instructor mode" button, which only switches the instructor texts there, like in the Qt GUI."""
+    return sees_hidden(identity) and bool(info.get('debug_project'))
+
+
+def log_allowed(info: dict, identity: Identity, *, debug: bool | None = None) -> bool:
+    """The operations log of a project: a debug project, or the instructor view of an
+    instructor-mode one.  Never for the spectators of a presented debug project: the log names
+    its hidden machines and what was run in them.  *debug*: whether the project is a debug one
+    when the caller knows it from another source than info.json (the marker file)."""
+    is_debug = bool(info.get('debug_project')) if debug is None else bool(debug)
+    if identity.spectator and (is_debug or info.get('debug_project')):
+        return False
+    return is_debug or instructor_view_allowed(info, identity)
 
 
 def visible_machines(info: dict, identity: Identity) -> list:
     """The machines a user may see: never the hidden ones for a student (info.json lists them
-    only for debug projects, which an instructor may inspect)."""
+    only for debug projects, which an instructor may inspect), nor for the spectators of a
+    presentation."""
     machines = info.get('machines', []) or []
-    if identity.role == ROLE_INSTRUCTOR:
+    if sees_hidden(identity):
         return list(machines)
     return [m for m in machines if not m.get('hidden', False)]
 
 
-def visible_switches(info: dict) -> list:
-    return list(info.get('switches', []) or [])
+def hidden_networks(info: dict) -> set:
+    """The names of the networks only hidden machines use (the info.json of a debug project
+    lists them with the others): unknown to the students like those machines, and left out of
+    the Schema tab by the same rule (``schema_graph.build_graph``)."""
+    of_hidden, of_visible = set(), set()
+    for m in info.get('machines', []) or []:
+        networks = {i.get('network') for i in m.get('interfaces', []) or []}
+        if m.get('hidden', False):
+            of_hidden |= networks
+        else:
+            of_visible |= networks
+    return of_hidden - of_visible
+
+
+def visible_switches(info: dict, identity: Identity) -> list:
+    """The networks a user may see: every one of info.json but, for who does not see the hidden
+    machines, those only hidden machines use."""
+    switches = list(info.get('switches', []) or [])
+    if sees_hidden(identity):
+        return switches
+    hidden = hidden_networks(info)
+    return [s for s in switches if s.get('name') not in hidden]
+
+
+def device_shown(info: dict, device: str, identity: Identity) -> bool:
+    """Whether *device* is one the user may know of: a machine or a network they see.  A
+    terminal on any other device (a hidden machine, for a spectator) is neither listed to them
+    nor joined by them."""
+    return (any(m.get('name') == device for m in visible_machines(info, identity))
+            or any(s.get('name') == device for s in visible_switches(info, identity)))
 
 
 def check_device(info: dict, device: str, identity: Identity, *, connect_all: bool = False) -> str:
@@ -126,7 +173,7 @@ def check_device(info: dict, device: str, identity: Identity, *, connect_all: bo
             if not (m.get('allow_connection', False) or debug):
                 raise AccessError(403, f"connection to {device} is not allowed")
             return DEVICE_MACHINE
-    for s in visible_switches(info):
+    for s in visible_switches(info, identity):
         if s.get('name') == device:
             if s.get('mode') != params.network_mode_managed:
                 raise AccessError(403, f"{device} has no console")
