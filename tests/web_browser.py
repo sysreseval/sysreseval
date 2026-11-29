@@ -20,13 +20,16 @@ import asyncio
 import json
 import os
 import shutil
+import signal
 import subprocess
+import sys
 import tempfile
 import time
 
 import aiohttp
 from aiohttp import web
 
+PROC = '/proc'                  # where Linux tells the command line of each process
 CHROME_ENV = 'SRE_TEST_CHROME'
 CHROME_CANDIDATES = ('google-chrome', 'google-chrome-stable', 'chromium', 'chromium-browser',
                      '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome',
@@ -172,12 +175,15 @@ class Page:
 
 class Browser:
     """One headless Chrome process on a temporary profile, its DevTools websocket and its
-    pages (``page()``); an async context manager."""
+    pages (``page()``); an async context manager.  It leaves nothing on the machine: the profile
+    and the temporary files Chrome makes for itself are in one directory of the browser
+    (``directory``), removed once every process of that Chrome is gone."""
 
     def __init__(self, chrome: str | None = None, *, timeout: float = 20.0):
         self.chrome = chrome or find_chrome()
         self.timeout = timeout
         self.process = None
+        self.directory = None       # the temporary directory of this browser: `profile`, and `tmp` for Chrome
         self.profile = None
         self.session = None
         self.ws = None
@@ -189,7 +195,9 @@ class Browser:
     async def __aenter__(self):
         if not self.chrome:
             raise BrowserError("no Chrome / Chromium found")
-        self.profile = tempfile.mkdtemp(prefix='sre-chrome-')
+        self.directory = tempfile.mkdtemp(prefix='sre-chrome-')
+        self.profile = os.path.join(self.directory, 'profile')
+        os.mkdir(self.profile)
         args = [self.chrome, '--headless=new', '--disable-gpu', '--no-first-run', '--no-default-browser-check',
                 '--disable-background-timer-throttling', '--disable-renderer-backgrounding',
                 '--disable-backgrounding-occluded-windows', '--disable-extensions', '--disable-sync',
@@ -203,6 +211,14 @@ class Browser:
         # than the command timeout below (measured on a Debian 13 workstation, Chrome 157 and
         # Chromium 150 alike; 0.3 s with the address below, which Chrome takes as "no bus").
         env = {**os.environ, 'DBUS_SESSION_BUS_ADDRESS': '/dev/null'}
+        if sys.platform != 'darwin':
+            # Chrome makes temporary directories of its own in TMPDIR (two per browser on Linux,
+            # com.google.Chrome.XXXXXX) and leaves them when it is stopped: 133 in /tmp after one
+            # run of the web tests on a Debian 13 workstation.  In a directory of this browser,
+            # they go with it.  Not on macOS, where Chrome leaves none and a longer path of its
+            # temporary directory is a longer name for its sockets.
+            env['TMPDIR'] = os.path.join(self.directory, 'tmp')
+            os.mkdir(env['TMPDIR'])
         try:
             self.process = subprocess.Popen(args, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
                                             stderr=subprocess.DEVNULL, env=env)
@@ -258,8 +274,51 @@ class Browser:
             except subprocess.TimeoutExpired:
                 self.process.kill()
                 await asyncio.to_thread(self.process.wait, 5)
-        if self.profile:
-            shutil.rmtree(self.profile, ignore_errors=True)
+        if self.directory:
+            await self._remove_directory()
+
+    def _processes(self) -> list:
+        """The pids of the processes of this browser that are running: Chrome gives each of its
+        processes (the one started here, the zygotes, the renderers, the utilities) the profile
+        on its command line, and the name of the directory is this browser's alone.  Read in
+        /proc; nothing is found on a system without it (macOS)."""
+        needle = os.fsencode(self.directory)
+        found = []
+        try:
+            names = os.listdir(PROC)
+        except OSError:
+            return found
+        for name in names:
+            if not name.isdigit() or int(name) == os.getpid():
+                continue
+            try:
+                with open(os.path.join(PROC, name, 'cmdline'), 'rb') as f:
+                    if needle in f.read():
+                        found.append(int(name))
+            except OSError:
+                pass            # gone meanwhile
+        return found
+
+    async def _remove_directory(self, timeout: float = 5.0):
+        """Remove the directory of the browser, once the other processes of that Chrome are gone:
+        they outlive the one started here by some hundredths of a second (up to nine of them on a
+        Debian 13 workstation) and still write in the profile, which then stayed behind now and
+        then, removed under them.  One still there after *timeout* seconds is killed."""
+        deadline = time.monotonic() + timeout
+        left = self._processes()
+        while left and time.monotonic() < deadline:
+            await asyncio.sleep(0.02)
+            left = self._processes()
+        for pid in left:
+            try:
+                os.kill(pid, signal.SIGKILL)
+            except OSError:
+                pass
+        for _ in range(20):
+            shutil.rmtree(self.directory, ignore_errors=True)
+            if not os.path.exists(self.directory):
+                break
+            await asyncio.sleep(0.05)
 
     async def _read(self):
         async for msg in self.ws:
