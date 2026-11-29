@@ -1,0 +1,240 @@
+{
+ "answers": {},
+ "data": "{\"__type__\": \"srelab.Data\", \"data\": {\"sites\": {\"a1\": \"optician\", \"a2\": \"pottery\", \"a3\": \"barber\", \"a4\": \"garage\", \"n1\": \"cinema\", \"n2\": \"plumber\", \"n3\": \"florist\", \"blog\": \"hotel\"}, \"tokens\": {\"default\": \"5m471vtheo\", \"missing\": \"mwx4ure4hn\", \"unknown\": \"p5pbx0s3qg\", \"a1\": \"ighl9nmjx3\", \"a2\": \"68htt53bnc\", \"a3\": \"znnj3uz9l7\", \"private\": \"kholn9ayvs\", \"notfound\": \"1luw66rp7n\", \"prices\": \"pxtj2i3aie\", \"customer\": \"h29kr9m247\", \"n1\": \"qfl669alku\", \"n1_about\": \"pysd7a3i16\", \"n2\": \"imsbl1fzil\", \"git\": \"9dr5p8ml2q\", \"post\": \"3wg4oj296k\"}, \"salts\": {\"a4\": \"byoqgf2x40dlkapn\", \"n3\": \"gao79y0w5v0jjc02\", \"shell\": \"h2cc71o1zzncdukp\", \"upload\": \"yci9w0rsyiginvds\"}, \"editor_password\": \"wvz0ow1w20\", \"shop_password\": \"WEk5nrpnz0wb\", \"shop_token_id\": 13, \"products\": [[1, \"Olive oil\", \"12.40\"], [2, \"Postcard set\", \"4.00\"], [3, \"Linen apron\", \"24.00\"], [4, \"Coffee beans\", \"10.20\"], [5, \"Wool scarf\", \"29.00\"], [6, \"Chocolate bar\", \"2.90\"], [7, \"Herb pot\", \"5.60\"], [8, \"Sourdough loaf\", \"4.20\"], [9, \"Honey jar\", \"7.30\"], [10, \"Espresso cup\", \"8.90\"], [11, \"Jam trio\", \"11.50\"], [12, \"Tea towel\", \"6.50\"], [13, \"Gift card h29kr9m247\", \"25.00\"]], \"wp_password\": \"4XmeweBE4Xgy\", \"wp_admin\": \"hotel-admin\", \"wp_admin_password\": \"jCie9masdawU\", \"wp_title\": \"The hotel journal eysxj\", \"post_title\": \"Opening hours vt4k7\", \"post_slug\": \"opening-hours-vt4k7\", \"wp_keys\": [\"8506ffb3a06de14d3fa8294883aaa41dc32b5d993290879e\", \"5e4049cbd999a5cbaaf38e2d51a9a3501137ad1f0491a0ef\", \"e4a16101accc0323e68137a6a06a58abae00c192d0abf00b\", \"788af178567111ed190138c50bcf34701eb7d2afbd0adce7\", \"7c61dd513469ae05910b63d65c5a476f13f503e5684492af\", \"a945a96180628468f3319cc4253c69fc3ccec2d7613dd221\", \"36d7e57a9bfa009d498432865c0adfe701c8271bd62700e0\", \"a9aa1073af8e062332213d82da5d0f57b2e5cc70950f531e\"], \"ca_cert\": \"-----BEGIN CERTIFICATE-----\\nMIIC+jCCAeKgAwIBAgIUIg82cdws1wDg2DnHxrESqtydFkkwDQYJKoZIhvcNAQEL\\nBQAwFTETMBEGA1UEAwwKV2ViTmVzdCBDQTAeFw0yNjExMjgxOTUyNDhaFw0zNjEx\\nMjUxOTUyNDhaMBUxEzARBgNVBAMMCldlYk5lc3QgQ0EwggEiMA0GCSqGSIb3DQEB\\nAQUAA4IBDwAwggEKAoIBAQDKxWK82anqmhBiMBTlABTZD6qbDEuel+ZpIQnXejSi\\nM2qarZwyl4eZ/pmnNBxBwGQbmFVZbcxXqcoEQj6J5lRpsJDz7bJrUEZu8WVAxASV\\n2K/O8/ZpXhEGGHWKNNPcRTYJGQh0OfFWUAi0uN4os0ic3mDmaIMxByC7JrqhcJsQ\\nQ7P4FFOL2AfMPHdDUCIeR9pBeRrFzekUEGRTzPtym/nXy4HaSxsXQ56CgKD8DNrV\\nb5evfc2FnquHLnGG8+9w2BBXZcWVxsIRP7QN2FP7Av8M6tlVyOBgSspc/iYckxj/\\nO6zXhp0g+I+LfnvcaM+hPSDQvaCAwd8dH5Q92fOix5BHAgMBAAGjQjBAMA8GA1Ud\\nEwEB/wQFMAMBAf8wDgYDVR0PAQH/BAQDAgGGMB0GA1UdDgQWBBT7VUrTRi+OL8XK\\ndZJu8nigIi7OEzANBgkqhkiG9w0BAQsFAAOCAQEAgidVUXIo1cTOCohvgCQzbbZc\\ndvX9GGOajULKf4/zEicGM7lmAQ3txmu0+6AOJrYhdnh/u4ANfjjMlkLfLzBKHmYx\\nrbeTQs0b2yuBkhuv5MdVd0CeRwt4tLY4OIwD03JmGpmRpDtwDQL0O5CSY0pEiSMd\\nfvCuBpzemouMsE9aQD56lhLsONNBasYxsAU5vCAKtjG/BZNrOPRwFYQXv/GgClsi\\nknxkQBKHw8qvNhfmPwpxHOJNBSb/7aqJzSD9Nx/xhbwcHEdOTxOjnp26BUvcHerQ\\n0PI+MX6xqVd+KwHWxv2p+Su1QYj1p8/diG8nw+fppmSGdPQQI6nat3T2v97pww==\\n-----END CERTIFICATE-----\\n\", \"ca_key\": \"-----BEGIN RSA PRIVATE KEY-----\\nMIIEpQIBAAKCAQEAysVivNmp6poQYjAU5QAU2Q+qmwxLnpfmaSEJ13o0ojNqmq2c\\nMpeHmf6ZpzQcQcBkG5hVWW3MV6nKBEI+ieZUabCQ8+2ya1BGbvFlQMQEldivzvP2\\naV4RBhh1ijTT3EU2CRkIdDnxVlAItLjeKLNInN5g5miDMQcguya6oXCbEEOz+BRT\\ni9gHzDx3Q1AiHkfaQXkaxc3pFBBkU8z7cpv518uB2ksbF0OegoCg/Aza1W+Xr33N\\nhZ6rhy5xhvPvcNgQV2XFlcbCET+0DdhT+wL/DOrZVcjgYErKXP4mHJMY/zus14ad\\nIPiPi3573GjPoT0g0L2ggMHfHR+UPdnzoseQRwIDAQABAoIBAEMMyByYgSZRcY92\\nRMKAp2QrWQfSJgM4SXmD8kQtZdAo3lxtghP8pVtXpCl1As7/NlsloTtkIkjunR2R\\nZiqlXk5gk14FwJTZw6CV9BxZdQaz01bEtzuaXli8p8letJvGyxpxC6mbK2GWL3rL\\nErM0rZMpubMW5iLFL56TLO2LVcsncT1YCEFuREafrU3trByFFFvE2WTwLwMCE+UC\\nhUau31TYWDLC4xPqE9dQ5a4BMMRaWcl6ti0oD3BPjktfrPkP2P/bwu0JG5DnZzfw\\nNAne1J5iS1gezX6ZhuWV2BWwYvX2mNM/hLtldJfq0x+J9FTjB5shllEyxlTXmHlA\\nurMrt8kCgYEA7hKyqwpaykp8FYdsLl0G0yu7NTbueBTrzYOvybS2YtDKHV1kcinf\\nLTO8NVGhFjnsbAL90S8OJo5d2lqBx9sWjaV29sZmSGMyOIrgsVDVvWvDENnjCdSy\\nQm/TIrcbj4eVdZiTVOKn9Ebct8x4XANUSZPyCyxBd+LNnyJKrVZ9dvMCgYEA2got\\nAydKZoXf8m+yXFJNyYRqYHCNxEm6ssX5O2oL1yDPFJJRJ/qM25vBfbGLto4skVOv\\nCoDmTG4wZhdiNvr+4OI9NqMZ67wHIChPKIp12nnFla7eh8V0rC3lBmcCRfOq6Hd4\\nuOrCV6hjT1hmQKtNHZ4YybYoo1ZFR0HX4MQpvl0CgYEAtJCF5mgCGC+KESIXEMsJ\\npBwk7uVs1LK5bbQVHZzsP+IviToONvA/Dp+QfbgdvyfLgth5/a/8wY107Wl7yUMH\\nxgLbSauMZBaoPm5GoPW4RuR2nE9FfW1OjkkWD9xlEOU6nGhORjFqRUGBof14xADa\\narvE9mhody8T2UA+910D57UCgYEAzt/ax2QvFkktK1RJMYkxnuLRH4GLMNMXnely\\nyKmcZFgPwp/0+m6h2PfWRREA04vfw19X9CpK1/ewWh0TpcDNtcdSdxWXUXBMfnlg\\nacG9gjYJfzS0lLOHOJou870mjgJchUZdt22eSRdOaokgM3mUqGZJdJEty5PeFXbm\\nga79QE0CgYEAuWJ/SSSLwsi8MkoCSszW8djQxEHk0Cd+sgZYsVX3OT4+fy/xZVAF\\nJCUdJ0Em9KcwM2U4yOoSA/Q0YlEZM1tV2Jw/JKYQdwjTtMVl7jywQzK7fnINYrN1\\ncSgU6YGeS5V/tWCzuZCkY2BuXqLX+NKnGZZdwy2m8g9DVaMmdCHfMDw=\\n-----END RSA PRIVATE KEY-----\\n\", \"site_cert\": \"-----BEGIN CERTIFICATE-----\\nMIIDVDCCAjygAwIBAgIUKSGuZQtsIoVBSnXYLA6keAQrFKowDQYJKoZIhvcNAQEL\\nBQAwFTETMBEGA1UEAwwKV2ViTmVzdCBDQTAeFw0yNjExMjgxOTUyNDhaFw0yNzEx\\nMjgxOTUyNDhaMBwxGjAYBgNVBAMMEXd3dy5vcHRpY2lhbi50ZXN0MIIBIjANBgkq\\nhkiG9w0BAQEFAAOCAQ8AMIIBCgKCAQEAtmCfNGwtnXlLgYkce0X2dc+H4aeesgtX\\naPUnpH9necoNr76azuliMzsd1Hgcr5gE7rVPtw0EQxgbbVi1o2Eqvrj1I7xq1MZR\\nWC5OvcvOZz7sS5JeIKLZWm1x9xapFYlEEMkWDgxtuh7l/T50oeW4TACusPj8bO+o\\nkhbLLaa/ACGG2DQIsDynXhTLU6LQkMBvSwB2HxoxDNZzk8cqztAA3Ws1pOiD1kEr\\n9p5DtIGpVldPkAsCntE8NzM+2XRMd+TQT5uLrr5NwOAPF6SHAE60vatJ/tFrVkHa\\nGArm/gWa/5cOXVREWUMk2aSgXJWt+5O0ELi0ZPa8Q/LzAVqKRdBF6QIDAQABo4GU\\nMIGRMAwGA1UdEwEB/wQCMAAwDgYDVR0PAQH/BAQDAgWgMBMGA1UdJQQMMAoGCCsG\\nAQUFBwMBMBwGA1UdEQQVMBOCEXd3dy5vcHRpY2lhbi50ZXN0MB0GA1UdDgQWBBQ2\\na9qOtFUAKAVDfhYpkmoNOgAr3DAfBgNVHSMEGDAWgBT7VUrTRi+OL8XKdZJu8nig\\nIi7OEzANBgkqhkiG9w0BAQsFAAOCAQEATO0WXPydLlC0wCuapjkjdWhgGyk4ZcYX\\nxlQkAXNCcpB+QSMvnjIPUQqDJ81wKFeslR41JNXCRheRGuGlpcIFxlY09zuUo78g\\np3S1GER+fP+kSuD70XydOEkWuWT+QLW6HKN6zh9exDsXiWARqOYlQO2CHv2hkYxO\\nttLxdCZG63Ibb4sIiDYL9lIXs0d6psDugL7vm+tGymd+SWTNVEkm4l/Njlst2Mfq\\njGXPxCn+JNg+5Prlf8xU3e7p2OvrqsXARL/3kr14rX9WAtsFZ4fWH6pZwEPI85kM\\nuHg1JpQBE0a9k+f/83fZoS+vjfbJ0aSd4LzbidY5sIFI6XvtNt28qw==\\n-----END CERTIFICATE-----\\n\", \"site_key\": \"-----BEGIN RSA PRIVATE KEY-----\\nMIIEpAIBAAKCAQEAtmCfNGwtnXlLgYkce0X2dc+H4aeesgtXaPUnpH9necoNr76a\\nzuliMzsd1Hgcr5gE7rVPtw0EQxgbbVi1o2Eqvrj1I7xq1MZRWC5OvcvOZz7sS5Je\\nIKLZWm1x9xapFYlEEMkWDgxtuh7l/T50oeW4TACusPj8bO+okhbLLaa/ACGG2DQI\\nsDynXhTLU6LQkMBvSwB2HxoxDNZzk8cqztAA3Ws1pOiD1kEr9p5DtIGpVldPkAsC\\nntE8NzM+2XRMd+TQT5uLrr5NwOAPF6SHAE60vatJ/tFrVkHaGArm/gWa/5cOXVRE\\nWUMk2aSgXJWt+5O0ELi0ZPa8Q/LzAVqKRdBF6QIDAQABAoIBABPVSBr0VLWWVj69\\nAWrqfdXr/rPsfZaRIy1X07rQ3Bjjfz+Ic99ig/pcSG8trLjvyEGJWCTo9nixa3Il\\nvoMI8xQQmyAKwndnJbt4NbnwKv8RWbMSNMhJzWdHFaiwPy0HY26L36khcuFVsN8s\\nZpSgnb0uKdE3EoRqP6O7dNb/FjBWReG5qN3EA62gnB4+UPQlVFFHvxJygB34EDa3\\nNmaWFKEHIwUtT39PRZqK7DD3T2eHWyS52zjDMzMOQVi9jJCf6MrHfQBikUcSWceR\\nmb1h6vP5tciWf2jSTd26CciO6CAZ+uNkk0aGQ0lvFS1PlpnLVm22v62wWXPYB+sP\\njeB6pB0CgYEA6uiwFelUz0HuZqqOANR/OcWmulwN5dFtrNqXg3XR0XAH1qQPczTG\\nMxkrjCkAQl1RpJ+MH0inShxfvXglT8cm8AM4n/i/nhGMUw7Q+kV9Lz9G0M3wPMAu\\nY1NaYXOXUqz8ckUNBwgcNXetCOErFr/Z+UbLj2B5g/Mk/byj59kTZKMCgYEAxsCD\\nUQPdoIThsBjiQ+tMppw6pnRc/DpKDu4Uo0vB1RXTAgggs1xhCotREdnmd5LNm9mm\\nlMs2DVKhD0NkIgE4hvD16YY8siPvmHoRUhLMVkNaPrPwzqIVYP/15nd57o8WyN+U\\njPvAZBjJDcBtN1BYfKVRWLnrM37WFaD5aVjbCAMCgYEAjKEUmWmAbjtoP2onbPPJ\\n3oonEDX/0++Wmv6Z6gdkvt80shixbyTO6tRMr7H0B8baE5W4SxoxnDp0TndYzvPI\\nqbMj+RDvle+ndCnQjaOAGALnoCVJhvT+UFQcLW8HzmTlFHumGumOCaxFmKVEKHBe\\nS89IGeOFm6q6IHUIIspfw8UCgYBjZU2Gy58fsrTHg3pMqzUXMZRnQFRsU55L3yb1\\nD2LtdM+k+XmZGX7ybf/qJIYMkJ9A7NVRHlt2yDcB0hsWonOpkIH6+oYKNMyS/aEB\\n4aLNFTvhlc29GPQGIZvRWTjiZC7p4F6DLzflFzwdI3m7KvRFyctnyvrkMu9Pu8Rf\\nue84DwKBgQCoj1DlroUcnsv8G37MPWCza6BS6xd3PAOdNRtlw2semuTgCha6/PHR\\nDO0rven2nOV1WzDzo0a7OlLoQ5wUJgVLoxkHqA7yzlUNIS1fjU4/mGVxrCRnZuN7\\n5P5dtrs9DPJTJnndJVzZDFsycL3GiUm7dju9IEMoH1/4pUoChdqHRg==\\n-----END RSA PRIVATE KEY-----\\n\", \"ips\": {\"client\": \"172.19.106.243/24\", \"apache\": \"172.19.106.147/24\", \"nginx\": \"172.19.106.244/24\", \"db\": \"172.19.106.178/24\", \"cms\": \"172.19.106.139/24\", \"probe\": \"172.19.106.15/24\"}, \"nets\": {\"lan\": \"172.19.106.0/24\"}, \"ips6\": {}, \"nets6\": {}, \"macs\": {}, \"__current_srelab_file\": \"/var/tmp/sre-stage-web/lab/sre/_DRAFT_misc/web-hosting.py\"}}",
+ "outputs": {
+  "apache 1": {
+   "apache2ctl -M 2>&1": [
+    "AH00558: apache2: Could not reliably determine the server's fully qualified domain name, using 172.19.106.147. Set the 'ServerName' directive globally to suppress this message\nLoaded Modules:\n core_module (static)\n so_module (static)\n watchdog_module (static)\n http_module (static)\n log_config_module (static)\n logio_module (static)\n version_module (static)\n unixd_module (static)\n access_compat_module (shared)\n alias_module (shared)\n auth_basic_module (shared)\n authn_core_module (shared)\n authn_file_module (shared)\n authz_core_module (shared)\n authz_host_module (shared)\n authz_user_module (shared)\n autoindex_module (shared)\n deflate_module (shared)\n dir_module (shared)\n env_module (shared)\n filter_module (shared)\n mime_module (shared)\n mpm_prefork_module (shared)\n negotiation_module (shared)\n php_module (shared)\n reqtimeout_module (shared)\n setenvif_module (shared)\n status_module (shared)\n",
+    0
+   ],
+   "apache2ctl -S 2>&1; for f in /etc/apache2/sites-enabled/*; do echo \"SITE $f $(readlink -f \"$f\")\"; done": [
+    "AH00558: apache2: Could not reliably determine the server's fully qualified domain name, using 172.19.106.147. Set the 'ServerName' directive globally to suppress this message\nVirtualHost configuration:\n*:80                   172.19.106.147 (/etc/apache2/sites-enabled/000-default.conf:1)\nServerRoot: \"/etc/apache2\"\nMain DocumentRoot: \"/var/www/html\"\nMain ErrorLog: \"/var/log/apache2/error.log\"\nMutex default: dir=\"/var/run/apache2/\" mechanism=default \nMutex mpm-accept: using_defaults\nMutex watchdog-callback: using_defaults\nPidFile: \"/var/run/apache2/apache2.pid\"\nDefine: DUMP_VHOSTS\nDefine: DUMP_RUN_CFG\nUser: name=\"www-data\" id=33\nGroup: name=\"www-data\" id=33\nSITE /etc/apache2/sites-enabled/000-default.conf /etc/apache2/sites-available/000-default.conf\n",
+    0
+   ],
+   "apache2ctl configtest 2>&1": [
+    "AH00558: apache2: Could not reliably determine the server's fully qualified domain name, using 172.19.106.147. Set the 'ServerName' directive globally to suppress this message\nSyntax OK\n",
+    0
+   ],
+   "for u in apache2 php8.4-fpm; do a=$(systemctl is-active \"$u\" 2>/dev/null); e=$(systemctl is-enabled \"$u\" 2>/dev/null); echo \"UNIT $u ${a:-unknown} ${e:-unknown}\"; done": [
+    "UNIT apache2 inactive disabled\nUNIT php8.4-fpm inactive disabled\n",
+    0
+   ],
+   "grep -rhiE '^[[:space:]]*AuthUserFile[[:space:]]+' /etc/apache2 /var/www/barber 2>/dev/null | awk '{print \"PATH \" $2}'": [
+    "",
+    0
+   ]
+  },
+  "apache 2": {
+   "tail -n 400 /var/log/apache2/optician-access.log 2>&1": [
+    "tail: cannot open '/var/log/apache2/optician-access.log' for reading: No such file or directory\n",
+    1
+   ]
+  },
+  "cms 1": {
+   "for u in mariadb; do a=$(systemctl is-active \"$u\" 2>/dev/null); e=$(systemctl is-enabled \"$u\" 2>/dev/null); echo \"UNIT $u ${a:-unknown} ${e:-unknown}\"; done": [
+    "UNIT mariadb inactive disabled\n",
+    0
+   ],
+   "printf '%s\\n' 'SELECT '\"'\"'==S options'\"'\"';' 'SELECT option_name, option_value FROM wordpress.wp_options WHERE option_name IN ('\"'\"'siteurl'\"'\"', '\"'\"'home'\"'\"', '\"'\"'blogname'\"'\"', '\"'\"'permalink_structure'\"'\"');' 'SELECT '\"'\"'==S admin'\"'\"';' 'SELECT m.meta_value FROM wordpress.wp_users u JOIN wordpress.wp_usermeta m ON m.user_id = u.ID AND m.meta_key = '\"'\"'wp_capabilities'\"'\"' WHERE u.user_login = '\"'\"'hotel-admin'\"'\"';' 'SELECT '\"'\"'==S post'\"'\"';' 'SELECT post_name FROM wordpress.wp_posts WHERE post_type = '\"'\"'post'\"'\"' AND post_status = '\"'\"'publish'\"'\"' AND post_title = '\"'\"'Opening hours vt4k7'\"'\"' AND post_content LIKE '\"'\"'%3wg4oj296k%'\"'\"';' 'SELECT '\"'\"'==S wpuser:accounts'\"'\"';' 'SELECT host FROM mysql.user WHERE user = '\"'\"'wpuser'\"'\"';' 'SELECT '\"'\"'==S wpuser:global'\"'\"';' 'SELECT GRANTEE, PRIVILEGE_TYPE, IS_GRANTABLE FROM information_schema.USER_PRIVILEGES WHERE GRANTEE LIKE '\"'\"''\"'\"''\"'\"'wpuser'\"'\"''\"'\"'@%'\"'\"';' 'SELECT '\"'\"'==S wpuser:schema'\"'\"';' 'SELECT GRANTEE, TABLE_SCHEMA, PRIVILEGE_TYPE, IS_GRANTABLE FROM information_schema.SCHEMA_PRIVILEGES WHERE GRANTEE LIKE '\"'\"''\"'\"''\"'\"'wpuser'\"'\"''\"'\"'@%'\"'\"';' | mariadb -N -B --connect-timeout=5 --force 2>&1; rc=$?; echo; echo \"===RC $rc\"": [
+    "ERROR 2002 (HY000): Can't connect to local server through socket '/run/mysqld/mysqld.sock' (2)\n\n===RC 1\n",
+    0
+   ],
+   "printf '%s\\n' 'SELECT 1;' | mariadb -N -B --connect-timeout=5 -h localhost -u wpuser -p4XmeweBE4Xgy wordpress 2>&1; rc=$?; echo; echo \"===RC $rc\"": [
+    "ERROR 2002 (HY000): Can't connect to local server through socket '/run/mysqld/mysqld.sock' (2)\n\n===RC 1\n",
+    0
+   ],
+   "stat -c 'MODE %a %U %G' /var/www/blog/wp-config.php 2>&1": [
+    "stat: cannot statx '/var/www/blog/wp-config.php': No such file or directory\n",
+    1
+   ],
+   "test -d /var/www/blog/wp-content/uploads && printf '%s\\n' '<?php echo \"EXEC-\" . md5(\"yci9w0rsyiginvds\");' > /var/www/blog/wp-content/uploads/sre-probe.php && chmod 644 /var/www/blog/wp-content/uploads/sre-probe.php && echo CREATED || echo ABSENT": [
+    "ABSENT\n",
+    0
+   ]
+  },
+  "cms 3": {
+   "rm -f /var/www/blog/wp-content/uploads/sre-probe.php; echo REMOVED": [
+    "REMOVED\n",
+    0
+   ]
+  },
+  "db 1": {
+   "for u in mariadb; do a=$(systemctl is-active \"$u\" 2>/dev/null); e=$(systemctl is-enabled \"$u\" 2>/dev/null); echo \"UNIT $u ${a:-unknown} ${e:-unknown}\"; done": [
+    "UNIT mariadb active disabled\n",
+    0
+   ],
+   "printf '%s\\n' 'SELECT '\"'\"'==S users'\"'\"';' 'SELECT user, host FROM mysql.user;' 'SELECT '\"'\"'==S databases'\"'\"';' 'SHOW DATABASES;' 'SELECT '\"'\"'==S charset'\"'\"';' 'SELECT DEFAULT_CHARACTER_SET_NAME FROM information_schema.SCHEMATA WHERE SCHEMA_NAME = '\"'\"'shop'\"'\"';' 'SELECT '\"'\"'==S count'\"'\"';' 'SELECT COUNT(*) FROM shop.products;' 'SELECT '\"'\"'==S token'\"'\"';' 'SELECT name FROM shop.products WHERE id = 13;' 'SELECT '\"'\"'==S shop:accounts'\"'\"';' 'SELECT host FROM mysql.user WHERE user = '\"'\"'shop'\"'\"';' 'SELECT '\"'\"'==S shop:global'\"'\"';' 'SELECT GRANTEE, PRIVILEGE_TYPE, IS_GRANTABLE FROM information_schema.USER_PRIVILEGES WHERE GRANTEE LIKE '\"'\"''\"'\"''\"'\"'shop'\"'\"''\"'\"'@%'\"'\"';' 'SELECT '\"'\"'==S shop:schema'\"'\"';' 'SELECT GRANTEE, TABLE_SCHEMA, PRIVILEGE_TYPE, IS_GRANTABLE FROM information_schema.SCHEMA_PRIVILEGES WHERE GRANTEE LIKE '\"'\"''\"'\"''\"'\"'shop'\"'\"''\"'\"'@%'\"'\"';' | mariadb -N -B --connect-timeout=5 --force 2>&1; rc=$?; echo; echo \"===RC $rc\"": [
+    "==S users\nroot\t%\n\tdb\n\tlocalhost\nmariadb.sys\tlocalhost\nmysql\tlocalhost\nroot\tlocalhost\n==S databases\ninformation_schema\nmysql\nperformance_schema\nsys\ntest\n==S charset\n==S count\n--------------\nSELECT COUNT(*) FROM shop.products\n--------------\n\nERROR 1146 (42S02) at line 8: Table 'shop.products' doesn't exist\n==S token\n--------------\nSELECT name FROM shop.products WHERE id = 13\n--------------\n\nERROR 1146 (42S02) at line 10: Table 'shop.products' doesn't exist\n==S shop:accounts\n==S shop:global\n==S shop:schema\n\n===RC 0\n",
+    0
+   ],
+   "ss -Hltne 2>/dev/null": [
+    "LISTEN 0      80      127.0.0.1:3306  0.0.0.0:* uid:113 ino:4125389 sk:1005 cgroup:/system.slice/mariadb.service <->\nLISTEN 0      4096   127.0.0.11:42207 0.0.0.0:* ino:4112213 sk:1006 cgroup: <->                                     \n",
+    0
+   ]
+  },
+  "nginx 1": {
+   "for u in nginx php8.4-fpm; do a=$(systemctl is-active \"$u\" 2>/dev/null); e=$(systemctl is-enabled \"$u\" 2>/dev/null); echo \"UNIT $u ${a:-unknown} ${e:-unknown}\"; done": [
+    "UNIT nginx inactive disabled\nUNIT php8.4-fpm inactive disabled\n",
+    0
+   ],
+   "nginx -T 2>&1": [
+    "nginx: the configuration file /etc/nginx/nginx.conf syntax is ok\nnginx: configuration file /etc/nginx/nginx.conf test is successful\n# configuration file /etc/nginx/nginx.conf:\n\nuser  nginx;\nworker_processes  auto;\n\nerror_log  /var/log/nginx/error.log notice;\npid        /run/nginx.pid;\n\n\nevents {\n    worker_connections  1024;\n}\n\n\nhttp {\n    include       /etc/nginx/mime.types;\n    default_type  application/octet-stream;\n\n    log_format  main  '$remote_addr - $remote_user [$time_local] \"$request\" '\n                      '$status $body_bytes_sent \"$http_referer\" '\n                      '\"$http_user_agent\" \"$http_x_forwarded_for\"';\n\n    access_log  /var/log/nginx/access.log  main;\n\n    sendfile        on;\n    #tcp_nopush     on;\n\n    keepalive_timeout  65;\n\n    #gzip  on;\n\n    include /etc/nginx/conf.d/*.conf;\n    include /etc/nginx/sites-enabled/*;\n}\n\n# configuration file /etc/nginx/mime.types:\n\ntypes {\n    text/html                                        html htm shtml;\n    text/css                                         css;\n    text/xml                                         xml;\n    image/gif                                        gif;\n    image/jpeg                                       jpeg jpg;\n    application/javascript                           js;\n    application/atom+xml                             atom;\n    application/rss+xml                              rss;\n\n    text/mathml                                      mml;\n    text/plain                                       txt;\n    text/vnd.sun.j2me.app-descriptor                 jad;\n    text/vnd.wap.wml                                 wml;\n    text/x-component                                 htc;\n\n    image/avif                                       avif;\n    image/png                                        png;\n    image/svg+xml                                    svg svgz;\n    image/tiff                                       tif tiff;\n    image/vnd.wap.wbmp                               wbmp;\n    image/webp                                       webp;\n    image/x-icon                                     ico;\n    image/x-jng                                      jng;\n    image/x-ms-bmp                                   bmp;\n\n    font/woff                                        woff;\n    font/woff2                                       woff2;\n\n    application/java-archive                         jar war ear;\n    application/json                                 json;\n    application/mac-binhex40                         hqx;\n    application/msword                               doc;\n    application/pdf                                  pdf;\n    application/postscript                           ps eps ai;\n    application/rtf                                  rtf;\n    application/vnd.apple.mpegurl                    m3u8;\n    application/vnd.google-earth.kml+xml             kml;\n    application/vnd.google-earth.kmz                 kmz;\n    application/vnd.ms-excel                         xls;\n    application/vnd.ms-fontobject                    eot;\n    application/vnd.ms-powerpoint                    ppt;\n    application/vnd.oasis.opendocument.graphics      odg;\n    application/vnd.oasis.opendocument.presentation  odp;\n    application/vnd.oasis.opendocument.spreadsheet   ods;\n    application/vnd.oasis.opendocument.text          odt;\n    application/vnd.openxmlformats-officedocument.presentationml.presentation\n                                                     pptx;\n    application/vnd.openxmlformats-officedocument.spreadsheetml.sheet\n                                                     xlsx;\n    application/vnd.openxmlformats-officedocument.wordprocessingml.document\n                                                     docx;\n    application/vnd.wap.wmlc                         wmlc;\n    application/wasm                                 wasm;\n    application/x-7z-compressed                      7z;\n    application/x-cocoa                              cco;\n    application/x-java-archive-diff                  jardiff;\n    application/x-java-jnlp-file                     jnlp;\n    application/x-makeself                           run;\n    application/x-perl                               pl pm;\n    application/x-pilot                              prc pdb;\n    application/x-rar-compressed                     rar;\n    application/x-redhat-package-manager             rpm;\n    application/x-sea                                sea;\n    application/x-shockwave-flash                    swf;\n    application/x-stuffit                            sit;\n    application/x-tcl                                tcl tk;\n    application/x-x509-ca-cert                       der pem crt;\n    application/x-xpinstall                          xpi;\n    application/xhtml+xml                            xhtml;\n    application/xspf+xml                             xspf;\n    application/zip                                  zip;\n\n    application/octet-stream                         bin exe dll;\n    application/octet-stream                         deb;\n    application/octet-stream                         dmg;\n    application/octet-stream                         iso img;\n    application/octet-stream                         msi msp msm;\n\n    audio/midi                                       mid midi kar;\n    audio/mpeg                                       mp3;\n    audio/ogg                                        ogg;\n    audio/x-m4a                                      m4a;\n    audio/x-realaudio                                ra;\n\n    video/3gpp                                       3gpp 3gp;\n    video/mp2t                                       ts;\n    video/mp4                                        mp4;\n    video/mpeg                                       mpeg mpg;\n    video/quicktime                                  mov;\n    video/webm                                       webm;\n    video/x-flv                                      flv;\n    video/x-m4v                                      m4v;\n    video/x-mng                                      mng;\n    video/x-ms-asf                                   asx asf;\n    video/x-ms-wmv                                   wmv;\n    video/x-msvideo                                  avi;\n}\n\n# configuration file /etc/nginx/sites-enabled/default:\nserver {\n\tlisten 80 default_server;\n\tlisten [::]:80 default_server;\n\n\troot /var/www/html;\n\tindex index.html index.htm index.nginx-debian.html;\n\n\tserver_name _;\n\n\tlocation / {\n\t\ttry_files $uri $uri/ =404;\n\t}\n}\n\n",
+    0
+   ],
+   "printf '%s\\n' 'SELECT name FROM products WHERE id = 13;' | mariadb -N -B --connect-timeout=5 -h 172.19.106.178 -u shop -pWEk5nrpnz0wb shop 2>&1; rc=$?; echo; echo \"===RC $rc\"": [
+    "ERROR 2002 (HY000): Can't connect to server on '172.19.106.178' (115)\n\n===RC 1\n",
+    0
+   ]
+  },
+  "nginx 2": {
+   "tail -n 400 /var/log/nginx/cinema.access.log 2>&1": [
+    "tail: cannot open '/var/log/nginx/cinema.access.log' for reading: No such file or directory\n",
+    1
+   ]
+  },
+  "probe 1": {
+   "curl -s -S --max-time 8 --connect-to ::172.19.106.139:80 -D - -o - -w '\\n===SRE_META %{http_version} %{time_total}\\n===SRE_CODE %{http_code}' http://blog.hotel.test/ 2>&1": [
+    "curl: (7) Failed to connect to 172.19.106.139 port 80 after 1 ms: Could not connect to server\n\n===SRE_META 0 0.001745\n===SRE_CODE 000",
+    7
+   ],
+   "curl -s -S --max-time 8 --connect-to ::172.19.106.139:80 -D - -o - -w '\\n===SRE_META %{http_version} %{time_total}\\n===SRE_CODE %{http_code}' http://blog.hotel.test/opening-hours-vt4k7/ 2>&1": [
+    "curl: (7) Failed to connect to 172.19.106.139 port 80 after 0 ms: Could not connect to server\n\n===SRE_META 0 0.001023\n===SRE_CODE 000",
+    7
+   ],
+   "curl -s -S --max-time 8 --connect-to ::172.19.106.139:80 -X POST --data '' -D - -o - -w '\\n===SRE_META %{http_version} %{time_total}\\n===SRE_CODE %{http_code}' http://blog.hotel.test/xmlrpc.php 2>&1": [
+    "curl: (7) Failed to connect to 172.19.106.139 port 80 after 0 ms: Could not connect to server\n\n===SRE_META 0 0.000991\n===SRE_CODE 000",
+    7
+   ],
+   "curl -s -S --max-time 8 --connect-to ::172.19.106.147:443 --cacert /etc/ssl/webnest/ca.crt --http2 -D - -o - -w '\\n===SRE_META %{http_version} %{time_total}\\n===SRE_CODE %{http_code}' https://www.optician.test/ 2>&1": [
+    "curl: (7) Failed to connect to 172.19.106.147 port 443 after 0 ms: Could not connect to server\n\n===SRE_META 0 0.000320\n===SRE_CODE 000",
+    7
+   ],
+   "curl -s -S --max-time 8 --connect-to ::172.19.106.147:80 -D - -o - -w '\\n===SRE_META %{http_version} %{time_total}\\n===SRE_CODE %{http_code}' http://172.19.106.147/ 2>&1": [
+    "curl: (7) Failed to connect to 172.19.106.147 port 80 after 0 ms: Could not connect to server\n\n===SRE_META 0 0.000597\n===SRE_CODE 000",
+    7
+   ],
+   "curl -s -S --max-time 8 --connect-to ::172.19.106.147:80 -D - -o - -w '\\n===SRE_META %{http_version} %{time_total}\\n===SRE_CODE %{http_code}' http://172.19.106.147/sre-missing-mwx4ure4hn.html 2>&1": [
+    "curl: (7) Failed to connect to 172.19.106.147 port 80 after 0 ms: Could not connect to server\n\n===SRE_META 0 0.000332\n===SRE_CODE 000",
+    7
+   ],
+   "curl -s -S --max-time 8 --connect-to ::172.19.106.147:80 -D - -o - -w '\\n===SRE_META %{http_version} %{time_total}\\n===SRE_CODE %{http_code}' http://optician.test/ 2>&1": [
+    "curl: (7) Failed to connect to 172.19.106.147 port 80 after 0 ms: Could not connect to server\n\n===SRE_META 0 0.000257\n===SRE_CODE 000",
+    7
+   ],
+   "curl -s -S --max-time 8 --connect-to ::172.19.106.147:80 -D - -o - -w '\\n===SRE_META %{http_version} %{time_total}\\n===SRE_CODE %{http_code}' http://pottery.test/about.html 2>&1": [
+    "curl: (7) Failed to connect to 172.19.106.147 port 80 after 0 ms: Could not connect to server\n\n===SRE_META 0 0.000234\n===SRE_CODE 000",
+    7
+   ],
+   "curl -s -S --max-time 8 --connect-to ::172.19.106.147:80 -D - -o - -w '\\n===SRE_META %{http_version} %{time_total}\\n===SRE_CODE %{http_code}' http://www.barber.test/ 2>&1": [
+    "curl: (7) Failed to connect to 172.19.106.147 port 80 after 0 ms: Could not connect to server\n\n===SRE_META 0 0.000364\n===SRE_CODE 000",
+    7
+   ],
+   "curl -s -S --max-time 8 --connect-to ::172.19.106.147:80 -D - -o - -w '\\n===SRE_META %{http_version} %{time_total}\\n===SRE_CODE %{http_code}' http://www.barber.test/files/ 2>&1": [
+    "curl: (7) Failed to connect to 172.19.106.147 port 80 after 0 ms: Could not connect to server\n\n===SRE_META 0 0.000301\n===SRE_CODE 000",
+    7
+   ],
+   "curl -s -S --max-time 8 --connect-to ::172.19.106.147:80 -D - -o - -w '\\n===SRE_META %{http_version} %{time_total}\\n===SRE_CODE %{http_code}' http://www.barber.test/files/menu.pdf 2>&1": [
+    "curl: (7) Failed to connect to 172.19.106.147 port 80 after 0 ms: Could not connect to server\n\n===SRE_META 0 0.000329\n===SRE_CODE 000",
+    7
+   ],
+   "curl -s -S --max-time 8 --connect-to ::172.19.106.147:80 -D - -o - -w '\\n===SRE_META %{http_version} %{time_total}\\n===SRE_CODE %{http_code}' http://www.barber.test/no-such-page-mwx4ure4hn 2>&1": [
+    "curl: (7) Failed to connect to 172.19.106.147 port 80 after 0 ms: Could not connect to server\n\n===SRE_META 0 0.000331\n===SRE_CODE 000",
+    7
+   ],
+   "curl -s -S --max-time 8 --connect-to ::172.19.106.147:80 -D - -o - -w '\\n===SRE_META %{http_version} %{time_total}\\n===SRE_CODE %{http_code}' http://www.barber.test/old-prices 2>&1": [
+    "curl: (7) Failed to connect to 172.19.106.147 port 80 after 0 ms: Could not connect to server\n\n===SRE_META 0 0.000319\n===SRE_CODE 000",
+    7
+   ],
+   "curl -s -S --max-time 8 --connect-to ::172.19.106.147:80 -D - -o - -w '\\n===SRE_META %{http_version} %{time_total}\\n===SRE_CODE %{http_code}' http://www.barber.test/private/ 2>&1": [
+    "curl: (7) Failed to connect to 172.19.106.147 port 80 after 0 ms: Could not connect to server\n\n===SRE_META 0 0.000237\n===SRE_CODE 000",
+    7
+   ],
+   "curl -s -S --max-time 8 --connect-to ::172.19.106.147:80 -D - -o - -w '\\n===SRE_META %{http_version} %{time_total}\\n===SRE_CODE %{http_code}' http://www.garage.test/ 2>&1": [
+    "curl: (7) Failed to connect to 172.19.106.147 port 80 after 0 ms: Could not connect to server\n\n===SRE_META 0 0.000317\n===SRE_CODE 000",
+    7
+   ],
+   "curl -s -S --max-time 8 --connect-to ::172.19.106.147:80 -D - -o - -w '\\n===SRE_META %{http_version} %{time_total}\\n===SRE_CODE %{http_code}' http://www.optician.test/ 2>&1": [
+    "curl: (7) Failed to connect to 172.19.106.147 port 80 after 0 ms: Could not connect to server\n\n===SRE_META 0 0.000309\n===SRE_CODE 000",
+    7
+   ],
+   "curl -s -S --max-time 8 --connect-to ::172.19.106.147:80 -D - -o - -w '\\n===SRE_META %{http_version} %{time_total}\\n===SRE_CODE %{http_code}' http://www.pottery.test/ 2>&1": [
+    "curl: (7) Failed to connect to 172.19.106.147 port 80 after 0 ms: Could not connect to server\n\n===SRE_META 0 0.000251\n===SRE_CODE 000",
+    7
+   ],
+   "curl -s -S --max-time 8 --connect-to ::172.19.106.147:80 -D - -o - -w '\\n===SRE_META %{http_version} %{time_total}\\n===SRE_CODE %{http_code}' http://www.unknown-p5pbx0s3qg.test/ 2>&1": [
+    "curl: (7) Failed to connect to 172.19.106.147 port 80 after 0 ms: Could not connect to server\n\n===SRE_META 0 0.000278\n===SRE_CODE 000",
+    7
+   ],
+   "curl -s -S --max-time 8 --connect-to ::172.19.106.147:80 -u editor:wvz0ow1w20 -D - -o - -w '\\n===SRE_META %{http_version} %{time_total}\\n===SRE_CODE %{http_code}' http://www.barber.test/private/ 2>&1": [
+    "curl: (7) Failed to connect to 172.19.106.147 port 80 after 0 ms: Could not connect to server\n\n===SRE_META 0 0.000251\n===SRE_CODE 000",
+    7
+   ],
+   "curl -s -S --max-time 8 --connect-to ::172.19.106.147:80 -u editor:wvz0ow1w20x -D - -o - -w '\\n===SRE_META %{http_version} %{time_total}\\n===SRE_CODE %{http_code}' http://www.barber.test/private/ 2>&1": [
+    "curl: (7) Failed to connect to 172.19.106.147 port 80 after 0 ms: Could not connect to server\n\n===SRE_META 0 0.000294\n===SRE_CODE 000",
+    7
+   ],
+   "curl -s -S --max-time 8 --connect-to ::172.19.106.244:80 -D - -o - -w '\\n===SRE_META %{http_version} %{time_total}\\n===SRE_CODE %{http_code}' http://172.19.106.244/ 2>&1": [
+    "curl: (7) Failed to connect to 172.19.106.244 port 80 after 0 ms: Could not connect to server\n\n===SRE_META 0 0.001016\n===SRE_CODE 000",
+    7
+   ],
+   "curl -s -S --max-time 8 --connect-to ::172.19.106.244:80 -D - -o - -w '\\n===SRE_META %{http_version} %{time_total}\\n===SRE_CODE %{http_code}' http://cinema.test/about.html 2>&1": [
+    "curl: (7) Failed to connect to 172.19.106.244 port 80 after 0 ms: Could not connect to server\n\n===SRE_META 0 0.001012\n===SRE_CODE 000",
+    7
+   ],
+   "curl -s -S --max-time 8 --connect-to ::172.19.106.244:80 -D - -o - -w '\\n===SRE_META %{http_version} %{time_total}\\n===SRE_CODE %{http_code}' http://www.cinema.test/ 2>&1": [
+    "curl: (7) Failed to connect to 172.19.106.244 port 80 after 1 ms: Could not connect to server\n\n===SRE_META 0 0.001940\n===SRE_CODE 000",
+    7
+   ],
+   "curl -s -S --max-time 8 --connect-to ::172.19.106.244:80 -D - -o - -w '\\n===SRE_META %{http_version} %{time_total}\\n===SRE_CODE %{http_code}' http://www.florist.test/ 2>&1": [
+    "curl: (7) Failed to connect to 172.19.106.244 port 80 after 0 ms: Could not connect to server\n\n===SRE_META 0 0.000766\n===SRE_CODE 000",
+    7
+   ],
+   "curl -s -S --max-time 8 --connect-to ::172.19.106.244:80 -D - -o - -w '\\n===SRE_META %{http_version} %{time_total}\\n===SRE_CODE %{http_code}' http://www.florist.test/.git/config 2>&1": [
+    "curl: (7) Failed to connect to 172.19.106.244 port 80 after 0 ms: Could not connect to server\n\n===SRE_META 0 0.000636\n===SRE_CODE 000",
+    7
+   ],
+   "curl -s -S --max-time 8 --connect-to ::172.19.106.244:80 -D - -o - -w '\\n===SRE_META %{http_version} %{time_total}\\n===SRE_CODE %{http_code}' http://www.florist.test/products/42 2>&1": [
+    "curl: (7) Failed to connect to 172.19.106.244 port 80 after 0 ms: Could not connect to server\n\n===SRE_META 0 0.000621\n===SRE_CODE 000",
+    7
+   ],
+   "curl -s -S --max-time 8 --connect-to ::172.19.106.244:80 -D - -o - -w '\\n===SRE_META %{http_version} %{time_total}\\n===SRE_CODE %{http_code}' http://www.florist.test/uploads/shell.php 2>&1": [
+    "curl: (7) Failed to connect to 172.19.106.244 port 80 after 0 ms: Could not connect to server\n\n===SRE_META 0 0.000603\n===SRE_CODE 000",
+    7
+   ],
+   "curl -s -S --max-time 8 --connect-to ::172.19.106.244:80 -D - -o - -w '\\n===SRE_META %{http_version} %{time_total}\\n===SRE_CODE %{http_code}' http://www.plumber.test/ 2>&1": [
+    "curl: (7) Failed to connect to 172.19.106.244 port 80 after 0 ms: Could not connect to server\n\n===SRE_META 0 0.001030\n===SRE_CODE 000",
+    7
+   ],
+   "curl -s -S --max-time 8 --connect-to ::172.19.106.244:80 -D - -o - -w '\\n===SRE_META %{http_version} %{time_total}\\n===SRE_CODE %{http_code}' http://www.unknown-p5pbx0s3qg.test/ 2>&1": [
+    "curl: (7) Failed to connect to 172.19.106.244 port 80 after 1 ms: Could not connect to server\n\n===SRE_META 0 0.001050\n===SRE_CODE 000",
+    7
+   ],
+   "j=$(mktemp); curl -s -o /dev/null -c \"$j\" --connect-to ::172.19.106.139:80 --max-time 10 http://blog.hotel.test/wp-login.php; curl -s -S -o /dev/null -D - -b \"$j\" -c \"$j\" --connect-to ::172.19.106.139:80 --max-time 10 --data-urlencode log=hotel-admin --data-urlencode pwd=jCie9masdawU --data-urlencode 'wp-submit=Log In' --data-urlencode testcookie=1 http://blog.hotel.test/wp-login.php 2>&1 | grep -i -E '^(HTTP/|location:|set-cookie: wordpress_logged_in)' | sed -E 's/^(set-cookie: [^=]*)=.*/\\1/I'; echo \"ADMIN $(curl -s -o /dev/null -w '%{http_code}' -b \"$j\" --connect-to ::172.19.106.139:80 --max-time 10 http://blog.hotel.test/wp-admin/plugin-editor.php)\"; rm -f \"$j\"": [
+    "ADMIN 000\n",
+    0
+   ],
+   "n=sre$(date +%s%N); curl -s -o /dev/null --max-time 5 --connect-to ::172.19.106.147:80 \"http://www.optician.test/?probe=$n\"; echo \"NONCE $n\"": [
+    "NONCE sre1795981979575084385\n",
+    0
+   ],
+   "n=sre$(date +%s%N); curl -s -o /dev/null --max-time 5 --connect-to ::172.19.106.244:80 \"http://www.cinema.test/?probe=$n\"; echo \"NONCE $n\"": [
+    "NONCE sre1795981979823917700\n",
+    0
+   ],
+   "printf '%s\\n' 'SELECT name FROM products WHERE id = 13;' | mariadb -N -B --connect-timeout=5 -h 172.19.106.178 -u shop -pWEk5nrpnz0wb shop 2>&1; rc=$?; echo; echo \"===RC $rc\"": [
+    "ERROR 2002 (HY000): Can't connect to server on '172.19.106.178' (115)\n\n===RC 1\n",
+    0
+   ]
+  },
+  "probe 2": {
+   "curl -s -S --max-time 8 --connect-to ::172.19.106.139:80 -D - -o - -w '\\n===SRE_META %{http_version} %{time_total}\\n===SRE_CODE %{http_code}' http://blog.hotel.test/wp-content/uploads/sre-probe.php 2>&1": [
+    "curl: (7) Failed to connect to 172.19.106.139 port 80 after 0 ms: Could not connect to server\n\n===SRE_META 0 0.000285\n===SRE_CODE 000",
+    7
+   ]
+  }
+ },
+ "total": [
+  0,
+  0
+ ]
+}

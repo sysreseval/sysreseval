@@ -62,6 +62,7 @@
     "voip.py": 46,
     "vrrp.py": 54,
     "vxlan-evpn.py": 130,
+    "web-hosting.py": 132,
     "wireguard.py": 42
   },
   "@engines": {
@@ -331,6 +332,10 @@
       "fr",
       "en"
     ],
+    "web-hosting.py": [
+      "en",
+      "fr"
+    ],
     "wireguard.py": [
       "fr",
       "en"
@@ -580,6 +585,10 @@
   "forward-proxy.py": {
     "en": "Squid: web proxy, authentication and filtering",
     "fr": "Squid : proxy web, authentification et filtrage"
+  },
+  "web-hosting.py": {
+    "en": "Web hosting: Apache, nginx, PHP-FPM and WordPress on MariaDB",
+    "fr": "Hébergement web : Apache, nginx, PHP-FPM et WordPress sur MariaDB"
   },
   "voip.py": {
     "en": "VoIP: SIP and RTP with Asterisk",

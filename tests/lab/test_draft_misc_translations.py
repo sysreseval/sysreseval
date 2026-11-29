@@ -42,7 +42,10 @@ sys.path.insert(0, str(_REPO / 'src' / 'tools'))
 import check_sre_translations as cst  # noqa: E402
 
 _DIR = _REPO / 'lab' / 'sre' / '_DRAFT_misc'
-LABS = sorted(p.name for p in _DIR.glob('*.py'))
+# the labs written in French first; those written in English first (`make_tr('en')`, with or without their
+# French yet) have their own checks: tests/lab/test_draft_misc_english_first.py
+LABS = sorted(p.name for p in _DIR.glob('*.py')
+              if not re.search(r'''^default_language = ['"]en['"]''', p.read_text(), re.M))
 
 _PLACEHOLDER_RE = re.compile(
     r'(?<!\{)\{([A-Za-z_][A-Za-z_0-9]*)(?:\.[A-Za-z_0-9]+|\[[^\]]*\])*(?:[!:][^{}]*)?\}(?!\})')

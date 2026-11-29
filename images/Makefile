@@ -19,8 +19,10 @@ VERSION_proxy13 := 1.37
 VERSION_devops13 := 1.37
 # monitoring13 1.37: Mosquitto, its clients, paho-mqtt and the libcoap tools for the MQTT lab, after 1.36 was published
 VERSION_monitoring13 := 1.37
+# web13 1.37: a new image (PHP-FPM, MariaDB, WordPress for the web hosting lab), first published at 1.37
+VERSION_web13 := 1.37
 
-IMAGES := base13 init13 netdev13 identity13 proxy13 monitoring13 voip13 scan13 nsm13 devops13 base12 init12
+IMAGES := base13 init13 netdev13 identity13 proxy13 web13 monitoring13 voip13 scan13 nsm13 devops13 base12 init12
 
 .PHONY: all $(IMAGES) push $(addprefix push-,$(IMAGES)) help docker-hub-images
 
@@ -57,6 +59,11 @@ identity13: init13
 	$(BUILD)
 
 proxy13: init13
+	$(BUILD)
+
+# The web hosting lab: PHP-FPM 8.4 and its extensions, MariaDB 11.8, Debian's WordPress 6.8 (Apache
+# and nginx come from base13), nothing autostarts.
+web13: init13
 	$(BUILD)
 
 monitoring13: init13
@@ -127,8 +134,8 @@ $(PUSH_TARGETS): push-%:
 
 help:
 	@echo "Targets:"
-	@echo "  all (default)     build base13 + init13 + netdev13 + identity13 + proxy13 + monitoring13 + voip13 + scan13 + nsm13 + devops13 + base12 + init12"
-	@echo "  base13 | init13 | netdev13 | identity13 | proxy13 | monitoring13 | voip13 | scan13 | nsm13 | devops13 | base12 | init12  build one image (deps included)"
+	@echo "  all (default)     build base13 + init13 + netdev13 + identity13 + proxy13 + web13 + monitoring13 + voip13 + scan13 + nsm13 + devops13 + base12 + init12"
+	@echo "  base13 | init13 | netdev13 | identity13 | proxy13 | web13 | monitoring13 | voip13 | scan13 | nsm13 | devops13 | base12 | init12  build one image (deps included)"
 	@echo "  docker-hub-images the Docker Hub tarballs of the devops13 image (devops13/cache/)"
 	@echo "  push              push all images"
 	@echo "  push-<name>       push one image"
