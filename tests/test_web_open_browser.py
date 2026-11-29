@@ -4,15 +4,18 @@ the portal of test_web_portal.py (proxy mode behind an identity proxy, a real ag
 ``sre``): the project mode of the instructors (Standard / Instructor mode / Debug mode; the
 students have none), the lab tree listing every lab of the host in debug mode and the student
 catalog otherwise, the selection kept across the reload while the lab is still listed, a
-debug project started from the page, the Projects page saying the mode of each project of
+debug project started from the page, the Full Schema tab of its page drawing the hidden machine
+with the Instructor mode button off, the Projects page saying the mode of each project of
 an instructor (the Mode line of the cards, the suffix of the title), the README of the directory
 being browsed, the lab costs of the instructors, and the subtitles of the manual order of a
 titles.json."""
 import asyncio
 import contextlib
 import json
+import shutil
 import time
 from pathlib import Path
+from urllib.parse import quote
 
 import pytest
 
@@ -38,6 +41,13 @@ SELECTED = "document.getElementById('selected-lab').textContent"
 HIGHLIGHTED = "[...document.querySelectorAll('#labs button.lab[aria-selected=\"true\"]')].map((b) => b.title)"
 START_DISABLED = "document.getElementById('start-button').disabled"
 ON_PROJECT_PAGE = "window.location.pathname.startsWith('/projects/a01/')"
+# the project page: its tab bar, the Instructor mode button, and the nodes of the schema of the
+# tab shown (the machines and the networks graphviz drew, sorted; null while the SVG loads)
+TABBAR_SHOWN = "!document.getElementById('tabbar').hidden && document.querySelectorAll('#tabbar [role=tab]').length > 0"
+INSTRUCTOR_TOGGLE = """(() => { const b = document.getElementById('instructor-toggle');
+  return {shown: !b.hidden, pressed: b.getAttribute('aria-pressed')}; })()"""
+SCHEMA_NODES = """(() => { const svg = document.querySelector('#panes > [role=tabpanel]:not([hidden]) .schema-view svg');
+  return svg ? [...svg.querySelectorAll('g.node > title')].map((t) => t.textContent).sort() : null; })()"""
 # the cards of the Projects page: class, the suffix of the title, the Mode line of the meta block
 CARDS = """[...document.querySelectorAll('#projects .card')].map((c) => [
   c.className,
@@ -141,6 +151,30 @@ class TestOpenPage:
                 rows = await (await h.client.get('/api/projects', headers=PROF)).json()
                 assert [(r['lab_name'], r['debug_project'], r['instructor_mode']) for r in rows] == \
                     [('sre@_EXAM_@exam1.py', True, False)]      # the debug marker, the lab name of the catalog
+        P.run(go())
+
+    @pytest.mark.skipif(not shutil.which('neato'), reason="graphviz is not installed: the agent draws the schema with neato")
+    def test_full_schema_of_a_debug_project_draws_the_hidden_machine(self, tmp_path):
+        """The page of a debug project as it opens, the Instructor mode button off: the Full
+        Schema tab draws the hidden machine of the lab, as the Qt GUI does, and the Schema tab
+        leaves it out (the two tabs showed the same drawing until the button was pressed)."""
+        async def go():
+            async with browser_of(tmp_path, PROF) as (h, browser, url):
+                resp = await h.client.post('/api/projects', json={'lab': DHCP, 'debug_project': True},
+                                           headers={**PROF, **P.CSRF})
+                result = [json.loads(line) for line in (await resp.text()).splitlines()][-1]
+                assert result['status'] == 'created', result
+                page = await browser.page(f"{url}/projects/a01/{quote(result['running_lab_name'], safe='')}")
+                await page.wait_for(TABBAR_SHOWN, what="the tab bar of the project page")
+                assert await page.evaluate(INSTRUCTOR_TOGGLE) == {'shown': True, 'pressed': 'false'}
+                await page.click('#tabbar [data-tab="schema"]')
+                schema = await page.wait_for(SCHEMA_NODES, what="the drawing of the Schema tab")
+                await page.click('#tabbar [data-tab="full_schema"]')
+                full = await page.wait_for(SCHEMA_NODES, what="the drawing of the Full Schema tab")
+                assert 'm1' in schema and 'm2' in schema and 'probe' not in schema, schema
+                assert sorted(schema + ['probe']) == full, (schema, full)
+                assert await page.evaluate(INSTRUCTOR_TOGGLE) == {'shown': True, 'pressed': 'false'}
+                assert page.errors == [], page.errors
         P.run(go())
 
     def test_inline_fields_of_a_flavor_form(self, tmp_path):

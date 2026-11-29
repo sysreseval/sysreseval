@@ -2596,8 +2596,9 @@ What an instructor gets:
   is chosen the lab tree lists every lab of the host, the exam-only and draft ones included
   (`GET /api/labs?all=1`, as the Exams page does; the selection is kept when the lab is still
   listed). The project page then shows what the Qt GUI shows for a debug project: every machine,
-  the hidden ones in red, each with a Connect button, the *Full Schema* tab (the hidden machines
-  drawn while the *Instructor mode* button is on), every state, the Log tab with the states and
+  the hidden ones in red, each with a Connect button, the *Full Schema* tab (the hidden machines,
+  their links and the networks only they use drawn in red, whatever the *Instructor mode* button,
+  which only switches the instructor texts there), every state, the Log tab with the states and
   the evaluations, the evaluation table with both scopes, no self-evaluation cooldown.
   `POST /api/projects` takes `instructor_mode` or `debug_project` (both together is accepted); a
   student sending either gets 403. Presenting a debug project shows its hidden machines to the

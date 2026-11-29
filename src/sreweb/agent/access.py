@@ -95,6 +95,13 @@ def instructor_view_allowed(info: dict, identity: Identity) -> bool:
             and bool(info.get('instructor_mode') or info.get('debug_project')))
 
 
+def full_schema_allowed(info: dict, identity: Identity) -> bool:
+    """The Full Schema tab draws the hidden machines: instructors only, on a debug project (the
+    only one whose info.json lists them), whatever the "Instructor mode" button, which only
+    switches the instructor texts there, like in the Qt GUI."""
+    return identity.role == ROLE_INSTRUCTOR and bool(info.get('debug_project'))
+
+
 def visible_machines(info: dict, identity: Identity) -> list:
     """The machines a user may see: never the hidden ones for a student (info.json lists them
     only for debug projects, which an instructor may inspect)."""

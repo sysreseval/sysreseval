@@ -13,7 +13,8 @@ from SRE.form_spec import parse_form_description, chunks_to_json
 from SRE.instructor_text import markdown_to_html
 from SRE.schema_graph import render_schema_svg, render_schema_pdf, parse_order
 
-from .agent.access import visible_machines, instructor_view_allowed, display_available, engine_of_info
+from .agent.access import (visible_machines, instructor_view_allowed, full_schema_allowed, display_available,
+                           engine_of_info)
 from .identity import Identity
 
 SCHEMA_SEP_MAX = 9
@@ -137,10 +138,10 @@ def _schema_options(query) -> dict:
 
 def schema_svg(info: dict, identity: Identity, query) -> str:
     """The schema SVG of a project for the query string of ``schema.svg`` (``curved``, ``sep``,
-    ``order``, ``icons``, ``hidden``): the hidden machines only with the instructor view of a
-    debug project (the Full Schema tab)."""
+    ``order``, ``icons``, ``hidden``): the hidden machines only for an instructor on a debug
+    project (the Full Schema tab), with or without the instructor view, as in the Qt GUI."""
     options = _schema_options(query)
-    include_hidden = options.pop('hidden') and instructor_view_allowed(info, identity) and bool(info.get('debug_project'))
+    include_hidden = options.pop('hidden') and full_schema_allowed(info, identity)
     view = dict(info)
     if not include_hidden:
         view['machines'] = visible_machines(info, identity)

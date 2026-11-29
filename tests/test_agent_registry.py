@@ -698,6 +698,15 @@ class TestProjectView:
         assert '<svg' in svg and 'pc1' in svg and 'probe' not in svg
         full = projectview.schema_svg(info, PROF, {'hidden': '1'})
         assert 'probe' in full
+        # the Full Schema tab of a debug project, the "Instructor mode" button off (the state of
+        # the page when it opens): the hidden machine all the same, as in the Qt GUI; the Schema
+        # tab leaves it out
+        no_view = Identity(login='prof', role='instructor')
+        assert 'probe' in projectview.schema_svg(info, no_view, {'hidden': '1'})
+        assert 'probe' not in projectview.schema_svg(info, no_view, {})
+        # never for a student, and never on a project that is not a debug one
+        assert 'probe' not in projectview.schema_svg(info, ALICE, {'hidden': '1'})
+        assert 'probe' not in projectview.schema_svg(make_info(), PROF, {'hidden': '1'})
         with pytest.raises(ValueError):
             projectview.schema_svg(info, ALICE, {'order': 'random'})
 

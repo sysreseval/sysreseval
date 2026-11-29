@@ -1946,6 +1946,14 @@ class TestInstructor:
                 assert view['debug_project'] and view['has_instructor_texts'] and not view['instructor_mode']
                 assert 'full_schema' in view['tabs'] and 'log' in view['tabs']      # without the instructor view
                 assert [(m['name'], m['hidden']) for m in view['machines']] == [('m1', False), ('m2', False), ('probe', True)]
+                # the Full Schema tab draws the hidden machine without the instructor view too (it
+                # was the drawing of the Schema tab until the "Instructor mode" button was pressed)
+                import shutil
+                if shutil.which('neato'):
+                    full = await h.client.get(f'/v1/projects/{rln}/schema.svg?hidden=1', headers=headers(PROF_NOVIEW))
+                    assert full.status == 200 and 'probe' in await full.text()
+                    plain = await h.client.get(f'/v1/projects/{rln}/schema.svg', headers=headers(PROF_NOVIEW))
+                    assert plain.status == 200 and 'probe' not in await plain.text()
                 assert (await h.client.get(f'/v1/projects/{rln}/log', headers=headers(PROF_NOVIEW))).status == 200
                 # the exam-only labs in debug mode only; a flavor preset accepted; the instructor
                 # mode on top gives both options
