@@ -579,9 +579,10 @@ class TestTexts:
         hashes = re.findall(r'hash="([0-9a-f]{16})"', source)
         assert len(calls) == len(hashes) == len(set(hashes)) == 10
 
-    def test_values_of_the_instance_in_the_questions(self, lab, data, tmp_pub_dir):
+    @pytest.mark.parametrize('lang', ['fr', 'en'])
+    def test_values_of_the_instance_in_the_questions(self, lab, data, tmp_pub_dir, lang):
         grade, ns = _simulate(lab, data, tmp_pub_dir, instructor_mode=True)
-        text = "\n".join(_text(q.description) for q in grade.get_questions_ordered())
+        text = "\n".join(_text(q.description, lang) for q in grade.get_questions_ordered())
         for value in (data.notice, data.sensor_id, str(data.keepalive), data.site_password, data.bridge_id,
                       data.asked_asset, data.owner, data.coap_name, data.coap_nonce, *data.passwords.values(),
                       data.line2_passwords['admin'], str(data.expiry)):
@@ -589,6 +590,10 @@ class TestTexts:
         # the instructor's view: the solutions
         for value in (data.hidden_topic, data.firmware, data.serials[data.asked_asset], data.coap_secret):
             assert value in text, value
+
+    def test_written_in_french_first(self, lab):
+        assert lab.default_language == 'fr' and set(lab._TRANSLATIONS) == {'en'}
+        assert _text(lab.title, 'fr').startswith('MQTT : ') and _text(lab.title, 'en').startswith('MQTT: ')
 
     def test_student_view_hides_the_solutions(self, lab, data, tmp_pub_dir):
         grade, _ = _simulate(lab, data, tmp_pub_dir)
