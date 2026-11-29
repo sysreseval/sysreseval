@@ -74,6 +74,268 @@
       "kathara-kvm"
     ]
   },
+  "@languages": {
+    "aaa.py": [
+      "fr",
+      "en"
+    ],
+    "ansible.py": [
+      "fr",
+      "en"
+    ],
+    "anycast.py": [
+      "fr",
+      "de",
+      "en"
+    ],
+    "bgp-scaling.py": [
+      "fr",
+      "de",
+      "en"
+    ],
+    "bgp-security.py": [
+      "fr",
+      "de",
+      "en"
+    ],
+    "bgp.py": [
+      "fr",
+      "de",
+      "en"
+    ],
+    "bridge.py": [
+      "fr",
+      "en"
+    ],
+    "dns2.py": [
+      "fr",
+      "en"
+    ],
+    "docker-compose.py": [
+      "fr",
+      "en"
+    ],
+    "docker.py": [
+      "fr",
+      "en"
+    ],
+    "evpn-mpls.py": [
+      "fr",
+      "en"
+    ],
+    "forward-proxy.py": [
+      "fr",
+      "en"
+    ],
+    "ipsec.py": [
+      "fr",
+      "en"
+    ],
+    "ipv6.py": [
+      "fr",
+      "en"
+    ],
+    "isis-ipv6-sr-bfd.py": [
+      "fr",
+      "de",
+      "en"
+    ],
+    "isis.py": [
+      "fr",
+      "de",
+      "en"
+    ],
+    "kubernetes.py": [
+      "fr",
+      "en"
+    ],
+    "lacp-lldp.py": [
+      "fr",
+      "en"
+    ],
+    "lan-attacks.py": [
+      "fr",
+      "en"
+    ],
+    "ldap.py": [
+      "fr",
+      "en"
+    ],
+    "mail1.py": [
+      "fr",
+      "en"
+    ],
+    "mail2.py": [
+      "fr",
+      "en"
+    ],
+    "mpls-vpn.py": [
+      "fr",
+      "en"
+    ],
+    "mpls.py": [
+      "fr",
+      "en"
+    ],
+    "mqtt.py": [
+      "fr",
+      "en"
+    ],
+    "multicast.py": [
+      "fr",
+      "de",
+      "en"
+    ],
+    "nagios.py": [
+      "fr",
+      "en"
+    ],
+    "netflow.py": [
+      "fr",
+      "en"
+    ],
+    "nfs.py": [
+      "fr",
+      "en"
+    ],
+    "nftables-filter1.py": [
+      "fr",
+      "en"
+    ],
+    "nftables-filter2.py": [
+      "fr",
+      "en"
+    ],
+    "nftables-misc.py": [
+      "fr",
+      "en"
+    ],
+    "nftables-nat.py": [
+      "fr",
+      "en"
+    ],
+    "nsm-forensics.py": [
+      "fr",
+      "en"
+    ],
+    "ntp.py": [
+      "fr",
+      "en"
+    ],
+    "openvpn.py": [
+      "fr",
+      "en"
+    ],
+    "openvswitch.py": [
+      "fr",
+      "en"
+    ],
+    "ospf.py": [
+      "fr",
+      "de",
+      "en"
+    ],
+    "ospfv3-bgp-ipv6.py": [
+      "fr",
+      "de",
+      "en"
+    ],
+    "policy-routing.py": [
+      "fr",
+      "de",
+      "en"
+    ],
+    "prometheus.py": [
+      "fr",
+      "en"
+    ],
+    "quic.py": [
+      "fr",
+      "en"
+    ],
+    "redistribution.py": [
+      "fr",
+      "de",
+      "en"
+    ],
+    "reverse-proxy.py": [
+      "fr",
+      "en"
+    ],
+    "rip.py": [
+      "fr",
+      "de",
+      "en"
+    ],
+    "rsyslog.py": [
+      "fr",
+      "en"
+    ],
+    "scan-hardening.py": [
+      "fr",
+      "en"
+    ],
+    "sdn1.py": [
+      "fr",
+      "en"
+    ],
+    "sdn2.py": [
+      "fr",
+      "en"
+    ],
+    "sdwan.py": [
+      "fr",
+      "en"
+    ],
+    "snmp.py": [
+      "fr",
+      "en"
+    ],
+    "ssh2.py": [
+      "fr",
+      "en"
+    ],
+    "suricata-fail2ban.py": [
+      "fr",
+      "en"
+    ],
+    "tc.py": [
+      "fr",
+      "en"
+    ],
+    "tcp.py": [
+      "fr",
+      "en"
+    ],
+    "tls.py": [
+      "fr",
+      "en"
+    ],
+    "vagrant.py": [
+      "fr",
+      "en"
+    ],
+    "vlan.py": [
+      "fr",
+      "en"
+    ],
+    "voip.py": [
+      "fr",
+      "en"
+    ],
+    "vrrp.py": [
+      "fr",
+      "en"
+    ],
+    "vxlan-evpn.py": [
+      "fr",
+      "en"
+    ],
+    "wireguard.py": [
+      "fr",
+      "en"
+    ]
+  },
   "@subtitle lan": {
     "en": "Ethernet and local networks",
     "fr": "Ethernet et réseaux locaux"

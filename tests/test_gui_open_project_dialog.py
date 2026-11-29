@@ -4,8 +4,9 @@ The lab tree of the Open project dialog: the entries of `sre list --with-titles`
 directory first), the titles resolved against the language priority (the directories' too), the
 children of a directory in the "title" mode reordered by label, the raw path rebuilt from the
 segments; the README of the directory being browsed (`--with-readmes`), shown under the
-tree by the dialog, built here on a fake `sre-wrapper`; and the subtitle rows of the manual
-order of a titles.json.  Offscreen Qt.
+tree by the dialog, built here on a fake `sre-wrapper`; the subtitle rows of the manual
+order of a titles.json; and the languages of the labs, a second column of the tree that the
+Languages button of the dialog shows and hides.  Offscreen Qt.
 """
 import json
 import os
@@ -23,7 +24,8 @@ from SRE import params  # noqa: E402
 from sysreseval import settings  # noqa: E402
 from sysreseval.open_project_dialog import (  # noqa: E402
     _populate_tree, _full_path, _is_leaf, _readme_of, _has_readme, OpenProjectDialog,
-    ROLE_SEGMENT, ROLE_KIND, ROLE_README, KIND_SUBTITLE, DIALOG_SIZE, DIALOG_SIZE_WITH_README)
+    ROLE_SEGMENT, ROLE_KIND, ROLE_README, KIND_SUBTITLE, DIALOG_SIZE, DIALOG_SIZE_WITH_README,
+    COLUMN_LANGUAGES)
 
 _app = QApplication.instance() or QApplication([])
 
@@ -156,7 +158,12 @@ class TestReadmeOfTheTree:
 @pytest.fixture
 def dialog_of(tmp_path, monkeypatch):
     """Build the dialog on a fake `sre-wrapper` printing *entries*: ``(dialog, argv)``, *argv*
-    the arguments the wrapper was run with."""
+    the arguments the wrapper was run with.  The settings of the GUI are those of an account
+    that never ran it, kept in a file of the test: the dialog reads one of them (the Languages
+    button) and its button writes it."""
+    monkeypatch.setattr(settings, '_CONFIG_FILE', tmp_path / 'config' / 'sysreseval')
+    monkeypatch.setattr(settings, '_cfg', settings.configparser.ConfigParser())
+
     def make(entries, languages=('en',)):
         listing = tmp_path / 'list.json'
         listing.write_text(json.dumps(entries))
@@ -394,3 +401,103 @@ class TestSubtitles:
         assert 'Semester 4' in _shown(dialog)
         dialog._on_clicked(dialog.tree.topLevelItem(3), 0)              # on "Tools": the top directory
         assert _shown(dialog) is None
+
+
+# --- the languages of the labs: `"languages": [code, ...]` of a lab entry -------------------------
+
+def _lab(name, title, languages, sort='name'):
+    return {**_entry(name, title, sort=sort), 'languages': languages}
+
+
+LANGUAGE_ENTRIES = [
+    _entry('s4', 'Semester 4', kind='dir'),
+    _lab('s4/ospf.py', 'OSPF', ['fr', 'de', 'en']),
+    _lab('s4/dns.py', 'DNS', ['en']),
+    _entry('s4/old.py', 'Old lab'),                 # its titles.json tells no language for it
+    _lab('ssh.py', 'SSH', ['fr', 'en']),
+]
+
+
+def _languages_of(item):
+    """``(label, languages text)`` of every child of *item*, in order."""
+    return [(child.text(0), child.text(COLUMN_LANGUAGES)) for child in (item.child(i) for i in range(item.childCount()))]
+
+
+class TestLanguages:
+    """The languages each lab exists in, its own first: the text of the second column of the lab
+    items, which the Languages button of the dialog shows and hides; the button is remembered,
+    and is not there when the list tells the languages of no lab."""
+
+    def test_codes_in_the_second_column_of_the_labs(self):
+        widget, tree = _tree(LANGUAGE_ENTRIES)
+        root = widget.invisibleRootItem()
+        assert _languages_of(root) == [('Semester 4', ''), ('SSH', 'fr en')]         # nothing on a directory
+        assert _languages_of(widget.topLevelItem(0)) == [('OSPF', 'fr de en'), ('DNS', 'en'), ('Old lab', '')]
+        # the first column is the tree of before
+        assert tree == _tree([{key: value for key, value in entry.items() if key != 'languages'}
+                              for entry in LANGUAGE_ENTRIES])[1]
+
+    @pytest.mark.parametrize('languages', [None, 'fr', [], [7, None, ''], {'fr': 'en'}])
+    def test_what_is_no_list_of_codes_shows_nothing(self, languages):
+        widget, _ = _tree([_lab('a.py', 'A', languages)])
+        assert _languages_of(widget.invisibleRootItem()) == [('A', '')]
+
+    def test_the_languages_follow_their_lab_in_the_title_order(self):
+        widget, _ = _tree([_lab('b.py', 'Zebra', ['fr'], sort='title'), _lab('a.py', 'Alpha', ['en', 'fr'], sort='title')])
+        assert _languages_of(widget.invisibleRootItem()) == [('Alpha', 'en fr'), ('Zebra', 'fr')]
+
+    def test_no_button_when_no_lab_tells_its_languages(self, dialog_of):
+        dialog, _ = dialog_of(PLAIN_ENTRIES)
+        assert dialog.languages_button.isHidden()
+        assert dialog.tree.isColumnHidden(COLUMN_LANGUAGES)
+
+    def test_hidden_at_first_shown_and_hidden_by_the_button(self, dialog_of):
+        dialog, _ = dialog_of(LANGUAGE_ENTRIES)
+        button = dialog.languages_button
+        assert not button.isHidden() and button.text() == 'Languages' and button.toolTip()
+        assert button.isCheckable() and not button.isChecked()
+        assert dialog.tree.isColumnHidden(COLUMN_LANGUAGES)
+        button.click()
+        assert button.isChecked() and not dialog.tree.isColumnHidden(COLUMN_LANGUAGES)
+        assert settings.get_show_lab_languages() is True
+        button.click()
+        assert not button.isChecked() and dialog.tree.isColumnHidden(COLUMN_LANGUAGES)
+        assert settings.get_show_lab_languages() is False
+
+    def test_remembered_at_the_next_opening(self, dialog_of):
+        dialog, _ = dialog_of(LANGUAGE_ENTRIES)
+        dialog.languages_button.click()
+        assert 'show_languages = true' in settings._CONFIG_FILE.read_text()
+        again, _ = dialog_of(LANGUAGE_ENTRIES)
+        assert again.languages_button.isChecked() and not again.tree.isColumnHidden(COLUMN_LANGUAGES)
+        # a list that tells no language: no button, no column, and the choice is kept
+        plain, _ = dialog_of(PLAIN_ENTRIES)
+        assert plain.languages_button.isHidden() and plain.tree.isColumnHidden(COLUMN_LANGUAGES)
+        assert settings.get_show_lab_languages() is True
+
+    def test_opening_the_dialog_writes_no_setting(self, dialog_of):
+        dialog_of(LANGUAGE_ENTRIES)
+        assert not settings._CONFIG_FILE.exists()
+
+    def test_a_setting_that_is_no_boolean_is_read_as_hidden(self, dialog_of):
+        settings._cfg['labs'] = {'show_languages': 'perhaps'}
+        dialog, _ = dialog_of(LANGUAGE_ENTRIES)
+        assert not dialog.languages_button.isChecked() and dialog.tree.isColumnHidden(COLUMN_LANGUAGES)
+
+    def test_the_column_holds_its_widest_text(self, dialog_of):
+        dialog, _ = dialog_of(LANGUAGE_ENTRIES)
+        dialog.languages_button.click()
+        assert dialog.tree.columnCount() == 2 and dialog.tree.isHeaderHidden()
+        assert dialog.tree.columnWidth(COLUMN_LANGUAGES) > dialog.tree.fontMetrics().horizontalAdvance('fr de en')
+
+    def test_enter_still_opens_the_selected_lab(self, dialog_of):
+        """The button is never the default one of the dialog, and a lab is opened as before with
+        the column shown."""
+        dialog, _ = dialog_of(LANGUAGE_ENTRIES)
+        dialog.languages_button.click()
+        assert not dialog.languages_button.autoDefault() and not dialog.languages_button.isDefault()
+        s4 = dialog.tree.topLevelItem(0)
+        dialog.tree.setCurrentItem(s4.child(0))
+        assert dialog.open_button.isEnabled()
+        dialog.accept()
+        assert dialog.selected_project == 's4/ospf.py'

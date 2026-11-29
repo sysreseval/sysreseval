@@ -9,6 +9,40 @@
     "traceroute.py": 23,
     "wireshark.py": 10
   },
+  "@languages": {
+    "dhcp.py": [
+      "fr",
+      "en"
+    ],
+    "dns1.py": [
+      "fr",
+      "en"
+    ],
+    "latency.py": [
+      "fr",
+      "en"
+    ],
+    "mtu.py": [
+      "fr",
+      "en"
+    ],
+    "ssh.py": [
+      "fr",
+      "en"
+    ],
+    "static_routing.py": [
+      "fr",
+      "en"
+    ],
+    "traceroute.py": [
+      "fr",
+      "en"
+    ],
+    "wireshark.py": [
+      "fr",
+      "en"
+    ]
+  },
   "_DRAFT_misc": {
     "en": "*** Works in progress: various projects not yet completed and tested (some maybe bogus and/or incompletes)",
     "fr": "*** travaux en cours : divers projets non encore finalisés et testés (certains peuvent être buggés et/ou incomplets)"

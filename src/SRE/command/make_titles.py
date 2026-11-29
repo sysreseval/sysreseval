@@ -1,4 +1,6 @@
+import contextlib
 import importlib.util
+import io
 import json
 import os
 import sys
@@ -10,7 +12,7 @@ from ..common import TranslatedText
 from ..engine.choice import lab_engines
 from ..utils import (_iter_labs, _lab_tree, error_quit, user_not_allowed, generate_default_data,
                      offline_net_scheme, lab_module_as_srelab, normalized_weight, declared_lab_weight,
-                     is_subtitle_key, subtitle_of)
+                     is_subtitle_key, subtitle_of, lab_languages)
 
 
 def _import_lab_module(srelab_file: str):
@@ -64,32 +66,67 @@ def _title_of_module(module):
     return dict(tt)
 
 
+def _is_lab(module) -> bool:
+    """*module* has what a lab is built from: a helper module of the lab tree has neither."""
+    return hasattr(module, 'Data') and hasattr(module, 'NetScheme')
+
+
+def _build_lab(module, lab_path: str, *, quiet: bool = False):
+    """The ``NetScheme`` of the lab *module* built without Docker as ``sre check`` does, hence
+    for the default flavor: ``(net_scheme, None)``, or ``(None, problem)`` when the lab cannot
+    be built here, *problem* being the words of a warning.  With *quiet* what the build prints
+    on stderr (the message of an ``error_quit()``) is dropped: the caller owes nothing to that
+    build."""
+    lab_name = params.get_lab_name_from_cli_arg(lab_path, is_path=True)
+    try:
+        with contextlib.redirect_stderr(io.StringIO()) if quiet else contextlib.nullcontext():
+            with lab_module_as_srelab(module):
+                return offline_net_scheme(module, generate_default_data(module), lab_name), None
+    except SystemExit:      # error_quit() of the core library or of the lab: its message is printed
+        return None, "the lab cannot be built here"
+    except Exception as e:
+        return None, f"{type(e).__name__}: {e}"
+
+
 def _weight_of_module(module, lab_path: str, srelab_file: str):
-    """The weight of the lab *module* (``params.image_weights``): the one it declares itself
-    (``params.lab_weight_attribute``), else the sum of the weights of the machines of its
-    ``NetScheme`` built without Docker as ``sre check`` does, hence for the default flavor.
+    """``(weight, net_scheme)`` of the lab *module*.  The weight (``params.image_weights``) is
+    the one the lab declares itself (``params.lab_weight_attribute``), else the sum of the
+    weights of the machines of its ``NetScheme`` built without Docker (``_build_lab``).
     ``None`` for a module without ``Data`` / ``NetScheme`` (not a lab) and, with a warning, when
     the declared value is not a weight or the lab cannot be built here (it stays without
-    weight: nothing fails)."""
+    weight: nothing fails).
+
+    The ``NetScheme`` is given back for what else is read from it (the languages of its text),
+    ``None`` when the lab could not be built; a lab that says its weight itself is built for
+    that alone, quietly: it owes its weight to no build."""
     try:
         declared = declared_lab_weight(module)
     except ValueError as e:
         print(f"sre make-titles: no weight for {srelab_file}: {e}", file=sys.stderr)
+        declared, undeclared = None, False
+    else:
+        undeclared = declared is None
+    if not _is_lab(module):
+        return declared, None
+    net_scheme, problem = _build_lab(module, lab_path, quiet=not undeclared)
+    if not undeclared:
+        return declared, net_scheme
+    if net_scheme is not None:
+        try:
+            return normalized_weight(net_scheme.get_weight()), net_scheme
+        except Exception as e:
+            problem = f"{type(e).__name__}: {e}"
+    print(f"sre make-titles: no weight for {srelab_file}: {problem}", file=sys.stderr)
+    return None, net_scheme
+
+
+def _languages_of_module(module, net_scheme=None):
+    """The languages the lab *module* exists in (``utils.lab_languages``: its own language
+    first), those of the text of *net_scheme* counted when the lab could be built; ``None`` for
+    a module that is no lab, or that names no language."""
+    if not _is_lab(module):
         return None
-    if declared is not None:
-        return declared
-    if not hasattr(module, 'Data') or not hasattr(module, 'NetScheme'):
-        return None
-    lab_name = params.get_lab_name_from_cli_arg(lab_path, is_path=True)
-    try:
-        with lab_module_as_srelab(module):
-            net_scheme = offline_net_scheme(module, generate_default_data(module), lab_name)
-            return normalized_weight(net_scheme.get_weight())
-    except SystemExit:      # error_quit() of the core library or of the lab: its message is printed
-        print(f"sre make-titles: no weight for {srelab_file}: the lab cannot be built here", file=sys.stderr)
-    except Exception as e:
-        print(f"sre make-titles: no weight for {srelab_file}: {type(e).__name__}: {e}", file=sys.stderr)
-    return None
+    return lab_languages(module, getattr(net_scheme, 'informations', None)) or None
 
 
 def _engines_of_module(module, srelab_file: str):
@@ -139,13 +176,15 @@ def _read_existing(path: str) -> dict:
 
 
 def _merge_titles(existing: dict, found: dict, parent_dir_abs: str, subdirs=(), weights=None,
-                  engines=None) -> dict:
+                  engines=None, languages=None) -> dict:
     """The new content of the ``titles.json`` of *parent_dir_abs*: the options (the keys starting
     with ``params.titles_reserved_prefix``) first, as they were (an unknown ``@sort`` value is
-    warned about) but for the weights of the labs (``params.titles_weights_key``) and the
-    engines they accept (``params.titles_engines_key``), which are computed and never written by
+    warned about) but for the weights of the labs (``params.titles_weights_key``), the
+    engines they accept (``params.titles_engines_key``) and the languages they exist in
+    (``params.titles_languages_key``), which are computed and never written by
     hand: those of the file are dropped and *weights* (``{local name: weight}`` of the labs
-    found now) then *engines* (``{local name: [engine, ...]}`` of the labs that restrict them)
+    found now), then *engines* (``{local name: [engine, ...]}`` of the labs that restrict them),
+    then *languages* (``{local name: [code, ...]}``)
     take their place, last of the options, when there are some; then the entries already there, in their order (a manual order survives a
     rerun), when they still name a lab or a sub-directory of the directory, with the title
     *found* now when the lab has one, else as they were (a title written by hand, a lab that
@@ -187,6 +226,8 @@ def _merge_titles(existing: dict, found: dict, parent_dir_abs: str, subdirs=(), 
         merged[params.titles_weights_key] = dict(weights)
     if engines:
         merged[params.titles_engines_key] = dict(engines)
+    if languages:
+        merged[params.titles_languages_key] = dict(languages)
     for key, value in existing.items():
         if is_subtitle_key(key):
             if subtitle_of(key, value) is None:
@@ -216,7 +257,7 @@ def _merge_titles(existing: dict, found: dict, parent_dir_abs: str, subdirs=(), 
 
 
 # the options `sre make-titles` computes from the labs: those of the file are never kept
-_COMPUTED_OPTIONS = (params.titles_weights_key, params.titles_engines_key)
+_COMPUTED_OPTIONS = (params.titles_weights_key, params.titles_engines_key, params.titles_languages_key)
 
 
 def _write_json_atomic(path: str, data: dict):
@@ -231,13 +272,14 @@ def _write_json_atomic(path: str, data: dict):
 
 
 def _update_titles_file(target: str, found: dict, parent_dir_abs: str, *, always: bool,
-                        subdirs=(), weights=None, engines=None) -> bool:
-    """Merge the titles *found*, the *weights* computed, the *engines* the labs accept (and, with
+                        subdirs=(), weights=None, engines=None, languages=None) -> bool:
+    """Merge the titles *found*, the *weights* computed, the *engines* the labs accept, the
+    *languages* they exist in (and, with
     ``--directories``, the sub-directories *subdirs*) into *target* and write it: always, or only when the result has
     something or the file already exists (the recursive scan creates no empty file).  The
     sub-directories of *subdirs* left without a title are named on the report line: the titles
     to write by hand."""
-    merged = _merge_titles(_read_existing(target), found, parent_dir_abs, subdirs, weights, engines)
+    merged = _merge_titles(_read_existing(target), found, parent_dir_abs, subdirs, weights, engines, languages)
     if not always and not merged and not os.path.exists(target):
         return False
     _write_json_atomic(target, merged)
@@ -259,10 +301,12 @@ def action_make_titles(directory: str, output_file: str | None, recursive: bool,
 
     # The titles found, per parent directory: every directory holding labs is visited, titled
     # or not, so that its titles.json (its options, its order, its stale entries) is updated.
-    # The weights of the labs, and the engines of those that restrict them, go the same way.
+    # The weights of the labs, the engines of those that restrict them and the languages they
+    # exist in go the same way.
     grouped: dict[str, dict] = {}
     weights_of: dict[str, dict] = {}
     engines_of: dict[str, dict] = {}
+    languages_of: dict[str, dict] = {}
     for parent_dir_abs, lab_local_name in _iter_labs(
         directory_abs, include_exam_only_labs=True, recursive=recursive
     ):
@@ -273,12 +317,15 @@ def action_make_titles(directory: str, output_file: str | None, recursive: bool,
         title = _title_of_module(module)
         if title is not None:
             found[lab_local_name] = title
-        weight = _weight_of_module(module, lab_path, srelab_file)
+        weight, net_scheme = _weight_of_module(module, lab_path, srelab_file)
         if weight is not None:
             weights_of.setdefault(parent_dir_abs, {})[lab_local_name] = weight
         engines = _engines_of_module(module, srelab_file)
         if engines is not None:
             engines_of.setdefault(parent_dir_abs, {})[lab_local_name] = engines
+        languages = _languages_of_module(module, net_scheme)
+        if languages is not None:
+            languages_of.setdefault(parent_dir_abs, {})[lab_local_name] = languages
 
     # -d: the sub-directories each titles.json names, those of the lab tree (a lab lies below
     # them: what `sre list --with-titles` lists); with -r the directories holding
@@ -304,15 +351,19 @@ def action_make_titles(directory: str, output_file: str | None, recursive: bool,
         engines = {}
         for entries in engines_of.values():
             engines.update(entries)
+        languages = {}
+        for entries in languages_of.values():
+            languages.update(entries)
         _update_titles_file(output_file, found, directory_abs, always=True,
-                            subdirs=subdirs_of.get(directory_abs, ()), weights=weights, engines=engines)
+                            subdirs=subdirs_of.get(directory_abs, ()), weights=weights, engines=engines,
+                            languages=languages)
         return
 
     if not recursive:
         target = os.path.join(directory_abs, params.titles_file_name)
         _update_titles_file(target, grouped.get(directory_abs, {}), directory_abs, always=True,
                             subdirs=subdirs_of.get(directory_abs, ()), weights=weights_of.get(directory_abs),
-                            engines=engines_of.get(directory_abs))
+                            engines=engines_of.get(directory_abs), languages=languages_of.get(directory_abs))
         return
 
     written = 0
@@ -321,6 +372,7 @@ def action_make_titles(directory: str, output_file: str | None, recursive: bool,
         written += _update_titles_file(target, found, parent_dir_abs, always=False,
                                        subdirs=subdirs_of.get(parent_dir_abs, ()),
                                        weights=weights_of.get(parent_dir_abs),
-                                       engines=engines_of.get(parent_dir_abs))
+                                       engines=engines_of.get(parent_dir_abs),
+                                       languages=languages_of.get(parent_dir_abs))
     if not written:
         print(f"no title found under {directory_abs}", file=sys.stderr)

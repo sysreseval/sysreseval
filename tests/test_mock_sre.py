@@ -261,6 +261,20 @@ class TestList:
         assert [{k: v for k, v in entry.items() if k != 'weight'} for entry in data] == plain
         assert json.loads(run_mock(pub, 'list', extra_env=env).stdout) == ['sre/dhcp.py', 's4/tp_ssh']
 
+    def test_languages(self, pub):
+        """MOCK_LAB_LANGUAGES: the "languages" `list --with-titles` gives the labs whose
+        titles.json tells them (`sre make-titles`), like the real CLI; none by default, never
+        on a directory, and the plain list is the names alone."""
+        env = {'MOCK_LAB_LANGUAGES': json.dumps({'sre/dhcp.py': ['fr', 'de', 'en'], 's4/tp_ssh': ['en'],
+                                                 'sre': ['fr'], 'gone.py': ['fr']})}
+        plain = json.loads(run_mock(pub, 'list', '--with-titles').stdout)
+        assert all('languages' not in entry for entry in plain)
+        data = json.loads(run_mock(pub, 'list', '--with-titles', extra_env=env).stdout)
+        assert {entry['name']: entry.get('languages') for entry in data} == {
+            's4': None, 's4/tp_ssh': ['en'], 'sre': None, 'sre/dhcp.py': ['fr', 'de', 'en']}
+        assert [{k: v for k, v in entry.items() if k != 'languages'} for entry in data] == plain
+        assert json.loads(run_mock(pub, 'list', extra_env=env).stdout) == ['sre/dhcp.py', 's4/tp_ssh']
+
     def test_subtitles(self, pub):
         """MOCK_LAB_SUBTITLES: the "subtitle" `list --with-titles` gives the first entry of a
         group of a titles.json in the manual mode, like the real CLI: the entry named has it,

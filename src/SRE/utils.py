@@ -13,7 +13,7 @@ from pathlib import Path
 from .params import SRE
 from . import params
 from .instructor_text import set_instructor_context
-from .common import project_accessible
+from .common import TranslatedText, project_accessible
 
 
 def error_quit(error):
@@ -265,6 +265,38 @@ def declared_lab_weight(module):
     return weight
 
 
+_language_code_re = re.compile(params.language_code_pattern)
+
+
+def is_language_code(value) -> bool:
+    """*value* is a language code as a ``titles.json`` stores them (``params.language_code_pattern``)."""
+    return isinstance(value, str) and _language_code_re.fullmatch(value) is not None
+
+
+def lab_languages(module, informations=None) -> list:
+    """The languages the lab *module* exists in, as codes: its own language first (its
+    ``default_language``, ``'en'`` when it sets none), then, by code, every other language it
+    has a text in: the languages of its ``_TRANSLATIONS`` that hold a translation (``None``
+    marks a string not translated yet), those of its ``title`` (translations given inline to
+    ``tr()``) and those of *informations*, the text of its ``NetScheme`` when the caller could
+    build it.  What the Language menu of a running project of the lab offers
+    (``common.info_languages``), read from the lab itself.  A language whose name is no code is
+    left out."""
+    default_language = getattr(module, 'default_language', 'en')
+    found = set()
+    translations = getattr(module, '_TRANSLATIONS', None)
+    if isinstance(translations, dict):
+        for language, strings in translations.items():
+            if isinstance(strings, dict) and any(isinstance(text, str) and text for text in strings.values()):
+                found.add(language)
+    for text in (getattr(module, 'title', None), informations):
+        if isinstance(text, (str, dict)) and text:
+            found.update(language for language, value in TranslatedText.from_value(text, default_language).items()
+                         if value)
+    others = sorted(language for language in found if language != default_language and is_language_code(language))
+    return ([default_language] if is_language_code(default_language) else []) + others
+
+
 def _is_exam_only(name):
     return any(affix in name for affix in params.exam_only_affix)
 
@@ -506,13 +538,28 @@ def _engines_of(titles: dict, local_name: str):
     return list(dict.fromkeys(value))
 
 
-def _lab_list_entry(name: str, title, kind: str, mode: str, weight=None, engines=None) -> dict:
+def _languages_of(titles: dict, local_name: str):
+    """The languages a ``titles.json`` dict says the lab *local_name* exists in (its
+    ``params.titles_languages_key`` option, written by ``sre make-titles``), as a list of
+    codes, the lab's own language first; ``None`` when the file tells none for it, or holds
+    something else than a list of language codes there.  For the lab pickers, which show them
+    beside the lab."""
+    languages = titles.get(params.titles_languages_key)
+    value = languages.get(local_name) if isinstance(languages, dict) else None
+    if not isinstance(value, list) or not value or not all(is_language_code(code) for code in value):
+        return None
+    return list(dict.fromkeys(value))
+
+
+def _lab_list_entry(name: str, title, kind: str, mode: str, weight=None, engines=None, languages=None) -> dict:
     entry = {params.lab_list_name_key: name, params.lab_list_title_key: title,
              params.lab_list_kind_key: kind, params.lab_list_sort_key: mode}
     if weight is not None:
         entry[params.lab_list_weight_key] = weight
     if engines is not None:
         entry[params.lab_list_engines_key] = engines
+    if languages is not None:
+        entry[params.lab_list_languages_key] = languages
     return entry
 
 
@@ -560,7 +607,9 @@ def get_lab_list_with_titles(include_exam_only_labs=False, with_readmes=False):
     """Walk the lab directory and return its tree flattened in display order: one
     ``{"name": rel_path, "title": dict|str|None, "kind": "dir"|"lab", "sort": mode}`` per entry,
     a ``lab`` entry also having ``"weight": number`` when the ``titles.json`` of its directory
-    stores one (``params.titles_weights_key``, computed by ``sre make-titles``).
+    stores one (``params.titles_weights_key``, computed by ``sre make-titles``), and
+    ``"languages": [code, ...]``, the languages the lab exists in, its own first, when the file
+    tells them (``params.titles_languages_key``, computed the same way).
 
     A directory (``kind`` ``dir``, listed only when a lab lies below) comes right before its
     content; the sub-directories of a directory come before its labs (a directory lab is a
@@ -610,7 +659,8 @@ def get_lab_list_with_titles(include_exam_only_labs=False, with_readmes=False):
             for name in group_labs:
                 result.append(_lab_list_entry(os.path.join(rel, name), _title_of(titles, name),
                                               params.lab_list_kind_lab, mode, weight=_weight_of(titles, name),
-                                              engines=_engines_of(titles, name)))
+                                              engines=_engines_of(titles, name),
+                                              languages=_languages_of(titles, name)))
             if subtitle is not None and len(result) > first:
                 result[first][params.lab_list_subtitle_key] = subtitle
         return result

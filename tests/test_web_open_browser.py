@@ -7,8 +7,8 @@ catalog otherwise, the selection kept across the reload while the lab is still l
 debug project started from the page, the Full Schema tab of its page drawing the hidden machine
 with the Instructor mode button off, the Projects page saying the mode of each project of
 an instructor (the Mode line of the cards, the suffix of the title), the README of the directory
-being browsed, the lab costs of the instructors, and the subtitles of the manual order of a
-titles.json."""
+being browsed, the lab costs of the instructors, the subtitles of the manual order of a
+titles.json, and the languages of the labs the Languages button shows."""
 import asyncio
 import contextlib
 import json
@@ -969,4 +969,159 @@ class TestHostAndEngine:
                 assert await page.evaluate("document.getElementById('host') === null "
                                            "&& document.getElementById('engine') === null")
                 assert 'ngine' not in await page.evaluate("document.body.textContent")
+        P.run(go())
+
+
+# -- the languages of the labs (the Languages button of every user) -------------------------------
+
+#: the labs of the lab costs tests; the titles.json of four of them tell their languages (the
+#: lab's own first), the lab at the top of the tree has none
+LANGUAGES_ENV = {**COSTS_ENV, 'MOCK_LAB_LANGUAGES': json.dumps(
+    {DHCP: ['fr', 'de', 'en'], SSH: ['en'], DEEP: ['fr', 'en'], EXAM_ONLY: ['fr']})}
+LANGUAGES_TOGGLE = '#languages-toggle'
+#: the button: shown or not, pressed or not
+LANGUAGES_BUTTON = """(() => {
+  const button = document.getElementById('languages-toggle');
+  return [getComputedStyle(button).display !== 'none', button.getAttribute('aria-pressed')];
+})()"""
+WITH_LANGUAGES = "document.getElementById('labs').classList.contains('with-languages')"
+#: {lab: [the text drawn after it, whether the style sheet shows it]} of the labs that have one
+LANGUAGES = """(() => {
+  const out = {};
+  for (const leaf of document.querySelectorAll('#labs li.leaf')) {
+    const text = leaf.querySelector(':scope > .lab-languages');
+    if (text) {
+      out[leaf.querySelector('button.lab').dataset.lab] = [text.textContent, getComputedStyle(text).display !== 'none'];
+    }
+  }
+  return out;
+})()"""
+#: where the languages of each lab are drawn: their left and right edges, whether they are on
+#: the line of the lab and right of its name, whether they end before the cost cells of the lab
+#: (null without cells); and the right edge of the tree
+LANGUAGES_LAYOUT = """(() => {
+  const tree = document.getElementById('labs');
+  const rows = {};
+  for (const leaf of tree.querySelectorAll('li.leaf')) {
+    const text = leaf.querySelector(':scope > .lab-languages');
+    if (!text) {
+      continue;
+    }
+    const button = leaf.querySelector('button.lab');
+    const costs = leaf.querySelector(':scope > .lab-costs');
+    const b = button.getBoundingClientRect();
+    const t = text.getBoundingClientRect();
+    rows[button.dataset.lab] = {
+      left: Math.round(t.left), right: Math.round(t.right), beside: b.right <= t.left + 1,
+      line: Math.abs((b.top + b.bottom) / 2 - (t.top + t.bottom) / 2) <= 2 && t.height > 0,
+      beforeCosts: costs ? t.right <= costs.getBoundingClientRect().left + 1 : null,
+    };
+  }
+  return {rows, tree: Math.round(tree.getBoundingClientRect().right)};
+})()"""
+STUDENT_LANGUAGES = {DHCP: 'fr de en', SSH: 'en', DEEP: 'fr en'}        # no exam-only lab, nothing for the top one
+
+
+def languages(shown: bool, labs: dict = STUDENT_LANGUAGES) -> dict:
+    """What ``LANGUAGES`` gives when the languages of *labs* are shown, or hidden."""
+    return {lab: [text, shown] for lab, text in labs.items()}
+
+
+class TestLanguages:
+    """The Languages button of the Open page, for every user: not pressed the first time; pressed,
+    the languages each lab exists in show in a column at the right of the labs; it is found as it
+    was left at the next load of the page, and is not there while the list tells the languages
+    of no lab."""
+
+    def test_shown_hidden_and_remembered(self, tmp_path):
+        async def go():
+            async with browser_of(tmp_path, ALICE, mock_env=LANGUAGES_ENV) as (h, browser, url):
+                page = await browser.page(f'{url}/open')
+                await page.wait_for(has_lab(DHCP), what="the lab tree")
+                # the first time: the button is there, not pressed, and nothing shows
+                assert await page.evaluate(LANGUAGES_BUTTON) == [True, 'false']
+                assert await page.evaluate(WITH_LANGUAGES) is False
+                assert await page.evaluate(LANGUAGES) == languages(False)
+                # pressed: the codes of each lab that tells them, the lab's own language first
+                await page.click(LANGUAGES_TOGGLE)
+                assert await page.evaluate(LANGUAGES_BUTTON) == [True, 'true']
+                assert await page.evaluate(WITH_LANGUAGES) is True
+                assert await page.evaluate(LANGUAGES) == languages(True)
+                # a column at the right of the tree: each list on the line of its lab, right of
+                # its name, the lists starting at the same place at every depth of the tree
+                for name in ('sre', 's4', 'a', 'b', 'c'):
+                    await toggle(page, name)
+                layout = await page.evaluate(LANGUAGES_LAYOUT)
+                rows = layout['rows']
+                assert sorted(rows) == sorted(STUDENT_LANGUAGES)
+                for lab, row in rows.items():
+                    assert row['beside'] and row['line'] and row['beforeCosts'] is None, (lab, row)
+                    assert row['right'] <= layout['tree'], (lab, layout)
+                lefts = [row['left'] for row in rows.values()]
+                assert max(lefts) - min(lefts) <= 1, rows
+                # a lab is still selected by a click on its name
+                await page.click(lab_button(DHCP))
+                assert await page.evaluate(SELECTED) == DHCP
+                # the page loaded again: as the user left it
+                await page.goto(f'{url}/open')
+                await page.wait_for(has_lab(DHCP), what="the lab tree again")
+                assert await page.evaluate(LANGUAGES_BUTTON) == [True, 'true']
+                assert await page.evaluate(LANGUAGES) == languages(True)
+                # released: hidden, and hidden at the next load
+                await page.click(LANGUAGES_TOGGLE)
+                assert await page.evaluate(LANGUAGES_BUTTON) == [True, 'false']
+                assert await page.evaluate(WITH_LANGUAGES) is False
+                assert await page.evaluate(LANGUAGES) == languages(False)
+                await page.goto(f'{url}/open')
+                await page.wait_for(has_lab(DHCP), what="the lab tree a third time")
+                assert await page.evaluate(LANGUAGES_BUTTON) == [True, 'false']
+                assert await page.evaluate(LANGUAGES) == languages(False)
+        P.run(go())
+
+    def test_no_button_when_no_lab_tells_its_languages(self, tmp_path):
+        """A host whose titles.json tell no language (or an older one): the page of before, even
+        for a user who left the button pressed on another list."""
+        async def go():
+            async with browser_of(tmp_path, ALICE) as (h, browser, url):
+                page = await browser.page(f'{url}/open')
+                await page.wait_for(has_lab(DHCP), what="the lab tree")
+                assert await page.evaluate(LANGUAGES_BUTTON) == [False, 'false']
+                assert await page.evaluate(LANGUAGES) == {}
+                await page.evaluate("window.localStorage.setItem('sreweb.settings', JSON.stringify({lab_languages: true}))")
+                await page.goto(f'{url}/open')
+                await page.wait_for(has_lab(DHCP), what="the lab tree again")
+                assert (await page.evaluate(LANGUAGES_BUTTON))[0] is False
+                assert await page.evaluate(LANGUAGES) == {}
+        P.run(go())
+
+    def test_beside_the_lab_costs_of_an_instructor(self, tmp_path):
+        """Both buttons pressed: the languages left of the six cost cells, which stay under their
+        titles; and the tree built again (the debug mode) shows the languages of its labs
+        without another click."""
+        async def go():
+            async with browser_of(tmp_path, PROF, mock_env=LANGUAGES_ENV) as (h, browser, url):
+                page = await browser.page(f'{url}/open')
+                await page.wait_for(has_lab(DHCP), what="the lab tree")
+                await page.click(LANGUAGES_TOGGLE)
+                await page.click(COSTS_TOGGLE)
+                await page.wait_for(shows(DHCP, ['15', '', '75 MiB', '0.015', '0', 'declared']), what="the costs of the labs")
+                for name in ('sre', 's4', 'a', 'b', 'c'):
+                    await toggle(page, name)
+                rows = (await page.evaluate(LANGUAGES_LAYOUT))['rows']
+                assert sorted(rows) == sorted(STUDENT_LANGUAGES)
+                for lab, row in rows.items():
+                    assert row['beside'] and row['line'] and row['beforeCosts'] is True, (lab, row)
+                lefts = [row['left'] for row in rows.values()]
+                assert max(lefts) - min(lefts) <= 1, rows
+                costs = await page.evaluate(COSTS_LAYOUT)
+                assert sorted(costs['rows']) == sorted([TOP, DHCP, SSH, DEEP])
+                for lab, row in costs['rows'].items():           # the lab without languages too
+                    assert row['beside'] and row['line'], (lab, row)
+                    for (left, right), (head_left, head_right) in zip(row['cells'], costs['head']):
+                        assert abs(left - head_left) <= 1 and abs(right - head_right) <= 1, (lab, row, costs['head'])
+                # the debug mode lists the exam-only lab: the new tree shows the languages at once
+                await page.click('#mode-debug')
+                await page.wait_for(has_lab(EXAM_ONLY), what="the exam-only lab in debug mode")
+                assert await page.evaluate(LANGUAGES) == languages(True, {**STUDENT_LANGUAGES, EXAM_ONLY: 'fr'})
+                assert await page.evaluate(LANGUAGES_BUTTON) == [True, 'true']
         P.run(go())

@@ -355,6 +355,20 @@ class TestProjectsThroughThePortal:
                 assert result['status'] == 'created'
         run(go())
 
+    def test_labs_carry_their_languages(self, tmp_path):
+        """The languages a lab exists in (told by the titles.json of its directory, read by `sre
+        list` on the host) reach the Open page of a student on the entry of the lab, in their
+        order; a lab the host tells nothing for has no key."""
+        languages = {'sre/dhcp.py': ['fr', 'de', 'en']}
+
+        async def go():
+            async with Harness(tmp_path, mock_env={'MOCK_LAB_LANGUAGES': json.dumps(languages)}) as h:
+                await h.login()
+                labs = {l['name']: l for l in await (await h.client.get('/api/labs')).json()}
+                assert labs['sre/dhcp.py']['languages'] == ['fr', 'de', 'en']
+                assert all('languages' not in labs[name] for name in ('s4', 's4/tp_ssh', 'sre'))
+        run(go())
+
     def test_start_open_use_and_close(self, tmp_path):
         async def go():
             async with Harness(tmp_path) as h:

@@ -15,6 +15,11 @@
 // being README.md, rendered by the agent), and the entry without name is the top of the lab
 // directory, kept for its README only: the Open page shows the README of the directory being
 // browsed under the tree (buildTree onDirectory).
+//
+// A lab entry may carry the languages the lab exists in (languages: [code, ...], the lab's own
+// language first, told by the titles.json of its directory): they are drawn after the lab, in an
+// element the style sheet only shows in a tree with the class "with-languages" (the Languages
+// button of the Open page).
 
 import {el} from './ui.js';
 import {resolveText, currentLanguage} from './i18n.js';
@@ -27,10 +32,18 @@ const SUBTITLE_KEY = 'subtitle';
 const README_KEY = 'readme_html';
 const README_DEFAULT = '';        // the language of README.md
 const README_FALLBACK = 'en';
+const LANGUAGES_KEY = 'languages';
+const LANGUAGES_SEPARATOR = ' ';
 
 function newNode(kind, segment, name, label) {
   return {kind, segment, name, label, titled: false, childSort: 'name', readme: '', subtitle: '',
-          dirs: [], leaves: [], children: []};
+          languages: [], dirs: [], leaves: [], children: []};
+}
+
+// The languages of a lab entry as they are shown: the texts of its list, in their order; nothing
+// for an entry that tells none (an older host, a titles.json without them).  Pure.
+export function languageCodes(value) {
+  return Array.isArray(value) ? value.filter((code) => typeof code === 'string' && code) : [];
 }
 
 // The README a user of the language lang reads among {language: html} (the rule of
@@ -52,6 +65,7 @@ export function pickReadme(readme, lang = currentLanguage()) {
 }
 
 // The tree of the entries: {kind, segment, name, label, titled, childSort, readme, subtitle,
+// languages: [code] (a lab: the languages it exists in, [] when its entry tells none),
 // dirs: [node], leaves: [node], children: [node]}, the lists in display order: children is the
 // content of a directory as it is drawn, its sub-directories (dirs) then its labs (leaves), or,
 // in the "manual" mode, both in the order of the entries.  readme: the html of the README of a
@@ -94,6 +108,7 @@ export function labTree(labs, lang = currentLanguage()) {
       const leaf = newNode(KIND_LAB, segment, entry.name, title || segment.replace(/\.py$/, ''));
       leaf.titled = Boolean(title);
       leaf.subtitle = subtitle;
+      leaf.languages = languageCodes(entry[LANGUAGES_KEY]);
       node.leaves.push(leaf);
       node.children.push(leaf);
     }
@@ -121,8 +136,10 @@ function orderNodes(node, lang) {
 // double click; selected: the name of the lab drawn selected from the start (the selection kept
 // across a rebuild of the tree), its directories opened, when the list holds it.
 // A lab is `li.leaf > button.lab[data-lab=<its name>]`: what the Open page hangs the costs of
-// the lab on (open.js).  A subtitle is `li.subtitle`, a row of text right before the first entry
-// of its group: nothing to click.
+// the lab on (open.js); a lab that tells its languages has `span.lab-languages` (their codes)
+// right after its button, hidden by the style sheet outside a tree `.with-languages`.  A
+// subtitle is `li.subtitle`, a row of text right before the first entry of its group: nothing
+// to click.
 // onDirectory(node) (optional) follows the directory being browsed, node being its node of
 // labTree (node.readme: the html of its README, '' without one): the root when the tree is
 // built (the directory of the lab drawn selected when there is one), a directory when it is
@@ -162,7 +179,9 @@ export function buildTree(container, labs, {onSelect, onOpen, selected: initial 
       browse(node);
     });
     button.addEventListener('dblclick', () => onOpen(leaf.name));
-    return el('li', {class: 'leaf'}, button);
+    return el('li', {class: 'leaf'}, button,
+              leaf.languages.length
+                ? el('span', {class: 'lab-languages'}, leaf.languages.join(LANGUAGES_SEPARATOR)) : null);
   };
   function render(node) {
     const list = el('ul');

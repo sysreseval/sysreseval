@@ -2665,6 +2665,24 @@ lab_weight = 13
 }
 ```
 
+### The languages of a lab
+
+Both pickers have a **Languages** button (the *Open project* dialog of the GUI, the Open page of the web front-end): pressed, it shows beside each lab the languages the lab exists in, as codes, the lab's own language first (`fr en`, `fr de en`). The button is remembered as the user left it, and it is not there while no lab of the list tells its languages.
+
+- `sre make-titles` computes the languages of every lab and stores them in the `titles.json` of the directory under the option `"@languages"`; `sre list --with-titles` gives each lab its `languages`. Like the weights they are computed, never written by hand: every run replaces them, so run the command again when a lab is translated into one more language.
+- The first language is the `default_language` of the module (`'en'` when it sets none). The others, by code, are the languages the lab has a text in: those of `_TRANSLATIONS` that hold at least one translation (a table with nothing but `None` or empty texts, the placeholders of the translation tools, is not a language of the lab yet), those of the `title` (translations given inline: `tr("Exemple 1", en="Example 1")`), and those of the `informations` of the `NetScheme` when the lab can be built without Docker. These are the languages the Language menu offers once a project of the lab runs.
+- A language is listed as soon as the lab has a text in it: nothing measures how much of the lab is translated.
+
+```json
+{
+  "@languages": {"dns1.py": ["fr", "en"], "ospf.py": ["fr", "de", "en"]},
+  "dns1.py": "DNS 1",
+  "ospf.py": {"de": "OSPF: dynamisches Routing", "en": "OSPF: dynamic routing", "fr": "OSPF : routage dynamique"}
+}
+```
+
+The title of `dns1.py` is one text for every language, so `titles.json` writes it as a string: only `"@languages"` says the lab exists in French and in English.
+
 ### The order of a directory: `"@sort"`
 
 Written by hand in the `titles.json` of a directory, the reserved key `"@sort"` chooses the order of the entries of that directory, the same in the GUI and on the web (every key starting with `@` is an option, never an entry):

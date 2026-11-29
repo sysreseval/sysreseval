@@ -3,7 +3,7 @@ import subprocess
 
 from PySide6.QtWidgets import (
     QDialog, QVBoxLayout, QHBoxLayout, QTreeWidget, QTreeWidgetItem,
-    QPushButton, QLabel, QMessageBox, QSplitter, QTextBrowser
+    QPushButton, QLabel, QMessageBox, QSplitter, QTextBrowser, QHeaderView
 )
 from PySide6.QtGui import Qt, QGuiApplication, QPalette
 
@@ -25,6 +25,14 @@ ROLE_README = Qt.UserRole + 4
 #: ``ROLE_KIND`` of a subtitle row (a subtitle of the manual order of a ``titles.json``): no
 #: entry of the lab list, a row of text heading the entries that follow it in their directory.
 KIND_SUBTITLE = "subtitle"
+
+# The second column of the tree: the languages a lab exists in (its codes, the lab's own
+# language first), a text of the lab items alone; hidden unless the Languages button is on.
+# (Plain comments: lupdate copies a "#:" comment into the catalogs, as a note to translators.)
+COLUMN_LANGUAGES = 1
+# What separates two language codes of that column, and the room left around its widest text.
+LANGUAGES_SEPARATOR = " "
+LANGUAGES_MARGIN = 16
 
 #: The size of the dialog: the one it always had, and the one it opens with when a directory
 #: of the tree has a README to show under the tree.
@@ -57,8 +65,13 @@ def _populate_tree(root: QTreeWidgetItem | QTreeWidget, entries: list[dict], lan
     (``KIND_SUBTITLE``) comes right before its node, among the children of its directory.  The
     sub-directories and the labs of such a directory may alternate: the order of the CLI is
     kept as it is.
+
+    A ``lab`` entry may carry ``"languages": [code, ...]``, the languages the lab exists in,
+    its own first (the ``titles.json`` of its directory tells them): the codes are the text of
+    the second column of its item (``COLUMN_LANGUAGES``), in the colour of a secondary text.
     """
     root_item = root.invisibleRootItem() if isinstance(root, QTreeWidget) else root
+    muted = QGuiApplication.palette().brush(QPalette.Active, QPalette.PlaceholderText)
 
     def resolved(title) -> str:
         return TranslatedText.from_value(title).resolve_priority(lang_priority) if title else ''
@@ -104,8 +117,26 @@ def _populate_tree(root: QTreeWidgetItem | QTreeWidget, entries: list[dict], lan
                 item.setData(0, ROLE_README, readme(entry))
             else:
                 label = resolved(entry.get("title")) or segment.removesuffix('.py')
-                find_or_create(node, segment, label, params.lab_list_kind_lab)
+                item = find_or_create(node, segment, label, params.lab_list_kind_lab)
+                codes = _language_codes(entry.get(params.lab_list_languages_key))
+                if codes:
+                    item.setText(COLUMN_LANGUAGES, LANGUAGES_SEPARATOR.join(codes))
+                    item.setForeground(COLUMN_LANGUAGES, muted)
     _reorder(root_item)
+
+
+def _language_codes(value) -> list:
+    """The languages of a lab entry as they are shown: the texts of its list, in their order;
+    nothing for an entry that tells none (an older CLI, a ``titles.json`` without them)."""
+    return [code for code in value if isinstance(code, str) and code] if isinstance(value, list) else []
+
+
+def _language_texts(item: QTreeWidgetItem) -> list:
+    """The texts of the languages column of *item* and of every item below it."""
+    texts = [item.text(COLUMN_LANGUAGES)] if item.text(COLUMN_LANGUAGES) else []
+    for i in range(item.childCount()):
+        texts.extend(_language_texts(item.child(i)))
+    return texts
 
 
 def _subtitle_item(text: str, index: int) -> QTreeWidgetItem:
@@ -188,7 +219,15 @@ class OpenProjectDialog(QDialog):
         layout.addWidget(self.status_label)
 
         self.tree = QTreeWidget()
+        self.tree.setColumnCount(COLUMN_LANGUAGES + 1)
         self.tree.setHeaderHidden(True)
+        # the entries take the width the languages column leaves, which is as wide as its
+        # widest text (set once the list is loaded) and hidden until the Languages button is on
+        header = self.tree.header()
+        header.setStretchLastSection(False)
+        header.setSectionResizeMode(0, QHeaderView.Stretch)
+        header.setSectionResizeMode(COLUMN_LANGUAGES, QHeaderView.Fixed)
+        self.tree.setColumnHidden(COLUMN_LANGUAGES, True)
         self.tree.itemSelectionChanged.connect(self._on_selection_changed)
         self.tree.itemDoubleClicked.connect(self._on_double_click)
 
@@ -214,6 +253,17 @@ class OpenProjectDialog(QDialog):
         self.open_button.clicked.connect(self.accept)
         cancel_button = QPushButton(self.tr("Cancel"))
         cancel_button.clicked.connect(self.reject)
+        # shows and hides the languages of each lab; hidden itself while no lab of the list
+        # tells its languages; never the default button: Enter opens the selected lab
+        self.languages_button = QPushButton(self.tr("Languages"))
+        self.languages_button.setToolTip(
+            self.tr("Show or hide the languages each project is available in (its own language first)"))
+        self.languages_button.setCheckable(True)
+        self.languages_button.setAutoDefault(False)
+        self.languages_button.hide()
+        self.languages_button.toggled.connect(self._show_languages)
+        self.languages_button.clicked.connect(settings.set_show_lab_languages)   # the user's own clicks
+        buttons.addWidget(self.languages_button)
         buttons.addStretch()
         buttons.addWidget(cancel_button)
         buttons.addWidget(self.open_button)
@@ -244,11 +294,22 @@ class OpenProjectDialog(QDialog):
         self.tree.collapseAll()
         if _has_readme(self.tree.invisibleRootItem()):
             self.resize(*DIALOG_SIZE_WITH_README)
+        languages = _language_texts(self.tree.invisibleRootItem())
+        if languages:
+            metrics = self.tree.fontMetrics()
+            self.tree.header().resizeSection(
+                COLUMN_LANGUAGES, max(metrics.horizontalAdvance(text) for text in languages) + LANGUAGES_MARGIN)
+            self.languages_button.show()
+            self.languages_button.setChecked(settings.get_show_lab_languages())
         # connected once the tree is built and closed: only what the user opens and closes counts
         self.tree.itemExpanded.connect(self._show_readme)
         self.tree.itemCollapsed.connect(self._on_collapsed)
         self.tree.itemClicked.connect(self._on_clicked)
         self._show_readme(None)
+
+    def _show_languages(self, shown: bool):
+        """The Languages button pressed or released: the column of the languages of the labs."""
+        self.tree.setColumnHidden(COLUMN_LANGUAGES, not shown)
 
     def _show_readme(self, item):
         """Show the README of the directory browsed through *item* (a directory opened or

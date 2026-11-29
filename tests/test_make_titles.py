@@ -449,6 +449,12 @@ def _make(directory, **options):
                        recursive=options.pop('recursive', False), **options)
 
 
+def _but_languages(titles: dict) -> dict:
+    """*titles* without the "@languages" option every real lab gets (``TestLanguages``): what the
+    tests of the other computed options compare whole files with."""
+    return {key: value for key, value in titles.items() if key != params.titles_languages_key}
+
+
 class TestWeights:
     """`sre make-titles` stores the weight of every lab it can build under the "@weights" option
     of titles.json: what `sre list --with-titles` gives the web portal as the first estimate of
@@ -464,8 +470,8 @@ class TestWeights:
         _write(tmp_lab_dir / 'b.py', 'title = "B"\n')           # no NetScheme: not a lab, no weight
         _make(tmp_lab_dir)
         path = tmp_lab_dir / 'titles.json'
-        assert _read_titles(path) == {"@weights": {"a.py": 2}, "a.py": "A", "b.py": "B"}
-        assert list(_read_titles(path)) == ["@weights", "a.py", "b.py"]
+        assert _but_languages(_read_titles(path)) == {"@weights": {"a.py": 2}, "a.py": "A", "b.py": "B"}
+        assert list(_read_titles(path)) == ["@weights", "@languages", "a.py", "b.py"]
 
     def test_no_key_without_a_lab_to_weigh(self, tmp_lab_dir, capsys):
         _write(tmp_lab_dir / 'b.py', 'title = "B"\n')
@@ -478,7 +484,7 @@ class TestWeights:
         _write(tmp_lab_dir / 'a.py', _lab(
             f"{{'router': {{'image': {frr!r}}}, 'client': {{'weight': 0.25}}, 'probe': {{'hidden': True}}}}"))
         _make(tmp_lab_dir)
-        assert _read_titles(tmp_lab_dir / 'titles.json') == {"@weights": {"a.py": 4.25}}
+        assert _but_languages(_read_titles(tmp_lab_dir / 'titles.json')) == {"@weights": {"a.py": 4.25}}
 
     def test_the_default_image_of_the_lab(self, tmp_lab_dir):
         """The machines without image take the `default_image` of their lab: the module is the
@@ -487,28 +493,29 @@ class TestWeights:
         _write(tmp_lab_dir / 'a.py', _lab(head=f"default_image = {frr!r}\n"))
         _write(tmp_lab_dir / 'b.py', _lab())
         _make(tmp_lab_dir)
-        assert _read_titles(tmp_lab_dir / 'titles.json') == {"@weights": {"a.py": 6, "b.py": 2}}
+        assert _but_languages(_read_titles(tmp_lab_dir / 'titles.json')) == {"@weights": {"a.py": 6, "b.py": 2}}
 
     def test_directory_lab(self, tmp_lab_dir):
         _write(tmp_lab_dir / 'tp' / 'srelab.py', _lab(head='title = "TP"\n'))
         _make(tmp_lab_dir)
-        assert _read_titles(tmp_lab_dir / 'titles.json') == {"@weights": {"tp": 2}, "tp": "TP"}
+        assert _but_languages(_read_titles(tmp_lab_dir / 'titles.json')) == {"@weights": {"tp": 2}, "tp": "TP"}
 
     def test_the_weight_the_module_declares_wins(self, tmp_lab_dir, capsys):
         _write(tmp_lab_dir / 'a.py', _lab(head='lab_weight = 13\n'))
-        # declared: the lab is not even built (it could not be)
+        # declared: the weight is owed to no build (this lab could not be built: nothing is said)
         _write(tmp_lab_dir / 'b.py', _lab(head='lab_weight = 7.126\n').replace(
             'return cls(value=42)', 'raise RuntimeError("no generation here")'))
         _make(tmp_lab_dir)
-        assert _read_titles(tmp_lab_dir / 'titles.json') == {"@weights": {"a.py": 13, "b.py": 7.13}}
-        assert capsys.readouterr().err.count("no weight") == 0
+        assert _but_languages(_read_titles(tmp_lab_dir / 'titles.json')) == {"@weights": {"a.py": 13, "b.py": 7.13}}
+        err = capsys.readouterr().err
+        assert err.count("no weight") == 0 and "no generation here" not in err
 
     def test_a_bad_declared_weight_is_warned_about(self, tmp_lab_dir, capsys):
         _write(tmp_lab_dir / 'a.py', _lab(head='lab_weight = "heavy"\ntitle = "A"\n'))
         _make(tmp_lab_dir)
-        assert _read_titles(tmp_lab_dir / 'titles.json') == {"a.py": "A"}
+        assert _but_languages(_read_titles(tmp_lab_dir / 'titles.json')) == {"a.py": "A"}
         err = capsys.readouterr().err
-        assert "no weight for" in err and "lab_weight = 'heavy'" in err
+        assert "no weight for" in err and "lab_weight = 'heavy'" in err and err.count("no weight") == 1
 
     def test_a_lab_that_cannot_be_built_has_no_weight(self, tmp_lab_dir, capsys):
         _write(tmp_lab_dir / 'a.py', _lab(head='title = "A"\n').replace(
@@ -517,7 +524,7 @@ class TestWeights:
         _write(tmp_lab_dir / 'b.py', _lab("{'router': {'ports': ['80:80']}, 'client': {}}"))
         _write(tmp_lab_dir / 'c.py', _lab())
         _make(tmp_lab_dir)
-        assert _read_titles(tmp_lab_dir / 'titles.json') == {"@weights": {"c.py": 2}, "a.py": "A"}
+        assert _but_languages(_read_titles(tmp_lab_dir / 'titles.json')) == {"@weights": {"c.py": 2}, "a.py": "A"}
         err = capsys.readouterr().err
         assert "a.py: RuntimeError: no generation here" in err
         assert "b.py: the lab cannot be built here" in err
@@ -528,8 +535,8 @@ class TestWeights:
             {"@sort": "manual", "@weights": {"a.py": 99, "ghost.py": 5}, "a.py": "Hand"}))
         _make(tmp_lab_dir)
         path = tmp_lab_dir / 'titles.json'
-        assert _read_titles(path) == {"@sort": "manual", "@weights": {"a.py": 2}, "a.py": "Hand"}
-        assert list(_read_titles(path)) == ["@sort", "@weights", "a.py"]
+        assert _but_languages(_read_titles(path)) == {"@sort": "manual", "@weights": {"a.py": 2}, "a.py": "Hand"}
+        assert list(_read_titles(path)) == ["@sort", "@weights", "@languages", "a.py"]
 
     def test_the_weights_of_the_file_go_with_the_last_lab(self, tmp_lab_dir):
         _write(tmp_lab_dir / 'b.py', 'title = "B"\n')
@@ -550,23 +557,23 @@ class TestWeights:
     def test_recursive_writes_the_weights_of_untitled_labs(self, tmp_lab_dir):
         _write(tmp_lab_dir / 's4' / 'x.py', _lab())
         _make(tmp_lab_dir, recursive=True)
-        assert _read_titles(tmp_lab_dir / 's4' / 'titles.json') == {"@weights": {"x.py": 2}}
+        assert _but_languages(_read_titles(tmp_lab_dir / 's4' / 'titles.json')) == {"@weights": {"x.py": 2}}
         assert not (tmp_lab_dir / 'titles.json').exists()
 
     def test_the_new_directories_stay_after_the_options(self, tmp_lab_dir):
         """`--directories` places the missing sub-directories right after the options: the
-        weights are one of them."""
+        weights and the languages are two of them."""
         _write(tmp_lab_dir / 'a.py', _lab(head='title = "A"\n'))
         _write(tmp_lab_dir / 's4' / 'x.py', '# a lab\n')
         (tmp_lab_dir / 'titles.json').write_text(json.dumps({"@sort": "manual", "a.py": "A"}))
         _make(tmp_lab_dir, directories=True)
-        assert list(_read_titles(tmp_lab_dir / 'titles.json')) == ["@sort", "@weights", "s4", "a.py"]
+        assert list(_read_titles(tmp_lab_dir / 'titles.json')) == ["@sort", "@weights", "@languages", "s4", "a.py"]
 
     def test_output_file(self, tmp_lab_dir, tmp_path):
         _write(tmp_lab_dir / 'a.py', _lab())
         out = tmp_path / 'elsewhere.json'
         _make(tmp_lab_dir, output_file=str(out))
-        assert _read_titles(out) == {"@weights": {"a.py": 2}}
+        assert _but_languages(_read_titles(out)) == {"@weights": {"a.py": 2}}
         assert not (tmp_lab_dir / 'titles.json').exists()
 
     def test_the_lab_module_of_the_process_is_left_as_it_was(self, tmp_lab_dir, monkeypatch):
@@ -586,7 +593,8 @@ class TestWeights:
         _make(tmp_lab_dir, recursive=True)
         utils._titles_cache.clear()
         entries = {e['name']: e for e in get_lab_list_with_titles()}
-        assert entries['a.py'] == {'name': 'a.py', 'title': 'A', 'kind': 'lab', 'sort': 'name', 'weight': 2}
+        assert entries['a.py'] == {'name': 'a.py', 'title': 'A', 'kind': 'lab', 'sort': 'name', 'weight': 2,
+                                   'languages': ['en']}
         assert entries['s4/x.py']['weight'] == 40
         assert 'weight' not in entries['b.py'] and 'weight' not in entries['s4']
 
@@ -633,9 +641,9 @@ class TestEngines:
         _write(tmp_lab_dir / 'c.py', _lab(head='container_engines = ["podman", "kathara", "podman"]\n'))
         _make(tmp_lab_dir)
         path = tmp_lab_dir / 'titles.json'
-        assert _read_titles(path) == {"@weights": {"a.py": 2, "b.py": 2, "c.py": 2},
-                                      "@engines": {"a.py": ["kathara"], "c.py": ["podman", "kathara"]},
-                                      "a.py": "A", "b.py": "B"}
+        assert _but_languages(_read_titles(path)) == {"@weights": {"a.py": 2, "b.py": 2, "c.py": 2},
+                                                      "@engines": {"a.py": ["kathara"], "c.py": ["podman", "kathara"]},
+                                                      "a.py": "A", "b.py": "B"}
         assert list(_read_titles(path))[:2] == ["@weights", "@engines"]
 
     def test_no_key_when_no_lab_restricts_them(self, tmp_lab_dir):
@@ -687,3 +695,191 @@ class TestEngines:
             if stored != declared:
                 stale[str(path.parent.relative_to(SHIPPED_LABS.parent.parent))] = (stored, declared)
         assert not stale, f"engines (stored, declared) to refresh with `sre make-titles`: {stale}"
+
+
+# --- the languages the labs exist in ("@languages") ------------------------------------------------
+
+_FIXTURE_INIT = "super().__init__(data=data, running_lab_name=running_lab_name)"
+_TEXTS = 'from SRE.common import TranslatedText\n'
+
+
+def _translated(head: str = '', tail: str = '', informations: str | None = None) -> str:
+    """The real lab of ``_lab()`` with lines at its top (*head*) and at its end (*tail*: where a
+    lab file writes its ``_TRANSLATIONS``), and with *informations* (an expression) as the text
+    of its ``NetScheme``."""
+    text = _lab(head=head)
+    if informations is not None:
+        assert _FIXTURE_INIT in text
+        text = text.replace(_FIXTURE_INIT, f"{_FIXTURE_INIT}\n        self.informations = {informations}")
+    return text + tail
+
+
+def _languages(directory) -> dict:
+    return _read_titles(Path(directory) / 'titles.json').get(params.titles_languages_key)
+
+
+class TestLanguages:
+    """`sre make-titles` stores the languages every lab exists in under the "@languages" option
+    of titles.json, the lab's own language first: what `sre list --with-titles` gives the lab
+    pickers of the GUI and of the web front-end, which show them beside each lab."""
+
+    @pytest.fixture(autouse=True)
+    def _table(self, monkeypatch):
+        monkeypatch.setattr(params, 'default_machine_weight', 1.0)
+        monkeypatch.setattr(params, 'image_weights', {})
+
+    def test_the_language_of_the_lab_first_then_by_code(self, tmp_lab_dir):
+        _write(tmp_lab_dir / 'a.py', _translated(
+            head='default_language = "fr"\n',
+            tail='_TRANSLATIONS = {"en": {"Mon TP": "My lab"}, "de": {"Mon TP": "Mein Labor"}}\n'))
+        _write(tmp_lab_dir / 'b.py', _translated(tail='_TRANSLATIONS = {"fr": {"My lab": "Mon TP"}}\n'))
+        _write(tmp_lab_dir / 'c.py', _translated())                     # no default_language: English
+        _make(tmp_lab_dir)
+        assert _languages(tmp_lab_dir) == {"a.py": ["fr", "de", "en"], "b.py": ["en", "fr"], "c.py": ["en"]}
+
+    def test_written_last_of_the_computed_options(self, tmp_lab_dir):
+        _write(tmp_lab_dir / 'a.py', _translated(head='title = "A"\ncontainer_engines = ("kathara",)\n'))
+        (tmp_lab_dir / 'titles.json').write_text(json.dumps({"@sort": "manual", "a.py": "A"}))
+        _make(tmp_lab_dir)
+        assert list(_read_titles(tmp_lab_dir / 'titles.json')) == ["@sort", "@weights", "@engines", "@languages", "a.py"]
+
+    def test_a_language_needs_a_translation(self, tmp_lab_dir):
+        """A table of `_TRANSLATIONS` that translates nothing yet (no entry, `None` or empty
+        texts only: the placeholders of the translation tools) is no language of the lab."""
+        _write(tmp_lab_dir / 'a.py', _translated(
+            head='default_language = "fr"\n',
+            tail='_TRANSLATIONS = {"en": {"Un": "One", "Deux": None}, "de": {"Un": None}, "es": {}, '
+                 '"it": {"Un": ""}, "nl": None}\n'))
+        _make(tmp_lab_dir)
+        assert _languages(tmp_lab_dir) == {"a.py": ["fr", "en"]}
+
+    def test_the_languages_of_the_title(self, tmp_lab_dir):
+        """Translations given inline to `tr()`: a lab without `_TRANSLATIONS`."""
+        _write(tmp_lab_dir / 'a.py', _translated(
+            head=_TEXTS + 'default_language = "fr"\ntitle = TranslatedText({"fr": "Exemple", "en": "Example"})\n'))
+        _write(tmp_lab_dir / 'b.py', _translated(head='default_language = "fr"\ntitle = "Exemple"\n'))
+        _make(tmp_lab_dir)
+        assert _languages(tmp_lab_dir) == {"a.py": ["fr", "en"], "b.py": ["fr"]}
+        # the title of b.py is one text, written as a string: its language is only told here
+        assert _read_titles(tmp_lab_dir / 'titles.json')["b.py"] == "Exemple"
+
+    def test_the_languages_of_the_text_of_the_lab(self, tmp_lab_dir, capsys):
+        """The `informations` of the `NetScheme`, when the lab can be built: the build of the
+        weight, and a build of its own, without a word, for a lab that declares its weight."""
+        text = 'TranslatedText({"fr": "Texte", "es": "Texto", "it": ""})'
+        _write(tmp_lab_dir / 'a.py', _translated(head=_TEXTS + 'default_language = "fr"\n', informations=text))
+        _write(tmp_lab_dir / 'b.py', _translated(head=_TEXTS + 'default_language = "fr"\nlab_weight = 3\n',
+                                                 informations=text))
+        _write(tmp_lab_dir / 'c.py', _translated(head='default_language = "fr"\n', informations='"Texte"'))
+        _make(tmp_lab_dir)
+        assert _languages(tmp_lab_dir) == {"a.py": ["fr", "es"], "b.py": ["fr", "es"], "c.py": ["fr"]}
+        assert _read_titles(tmp_lab_dir / 'titles.json')["@weights"] == {"a.py": 2, "b.py": 3, "c.py": 2}
+        assert "no weight" not in capsys.readouterr().err
+
+    def test_a_lab_that_cannot_be_built_has_those_of_its_file(self, tmp_lab_dir, capsys):
+        broken = ('return cls(value=42)', 'raise RuntimeError("no generation here")')
+        tail = '_TRANSLATIONS = {"en": {"Un": "One"}}\n'
+        _write(tmp_lab_dir / 'a.py', _translated(head='default_language = "fr"\n', tail=tail).replace(*broken))
+        _write(tmp_lab_dir / 'b.py', _translated(head='default_language = "fr"\nlab_weight = 3\n',
+                                                 tail=tail).replace(*broken))
+        _make(tmp_lab_dir)
+        assert _languages(tmp_lab_dir) == {"a.py": ["fr", "en"], "b.py": ["fr", "en"]}
+        err = capsys.readouterr().err
+        # one warning, the one of the weight a.py does not have: nothing is said for the languages
+        assert err.count("no generation here") == 1 and "a.py: RuntimeError" in err and "languages" not in err
+
+    def test_a_module_that_is_no_lab_has_none(self, tmp_lab_dir):
+        _write(tmp_lab_dir / 'b.py', 'default_language = "fr"\ntitle = "B"\n_TRANSLATIONS = {"en": {"B": "B"}}\n')
+        _make(tmp_lab_dir)
+        assert _read_titles(tmp_lab_dir / 'titles.json') == {"b.py": "B"}
+
+    def test_what_is_no_language_code_is_left_out(self, tmp_lab_dir):
+        _write(tmp_lab_dir / 'a.py', _translated(
+            head='default_language = "fr"\n',
+            tail='_TRANSLATIONS = {"EN": {"Un": "One"}, "x": {"Un": "One"}, 42: {"Un": "One"}, '
+                 '"pt-BR": {"Un": "Um"}, "en us": {"Un": "One"}}\n'))
+        _write(tmp_lab_dir / 'b.py', _translated(head='default_language = "French"\n',
+                                                 tail='_TRANSLATIONS = {"en": {"Un": "One"}}\n'))
+        _write(tmp_lab_dir / 'c.py', _translated(head='default_language = None\n'))
+        _make(tmp_lab_dir)
+        assert _languages(tmp_lab_dir) == {"a.py": ["fr", "pt-BR"], "b.py": ["en"]}       # c.py: none at all
+
+    def test_translations_that_are_no_table_are_ignored(self, tmp_lab_dir):
+        _write(tmp_lab_dir / 'a.py', _translated(head='default_language = "fr"\ntitle = 7\n',
+                                                 tail='_TRANSLATIONS = ["en"]\n'))
+        _make(tmp_lab_dir)
+        assert _languages(tmp_lab_dir) == {"a.py": ["fr"]}
+
+    def test_computed_never_kept_from_the_file(self, tmp_lab_dir):
+        """A lab translated since, a lab that is gone, a list written by hand: the option of the
+        file is replaced by what the labs say now."""
+        _write(tmp_lab_dir / 'a.py', _translated(head='default_language = "fr"\n',
+                                                 tail='_TRANSLATIONS = {"en": {"Un": "One"}}\n'))
+        (tmp_lab_dir / 'titles.json').write_text(json.dumps(
+            {"@sort": "manual", "@languages": {"a.py": ["de"], "ghost.py": ["fr"]}, "a.py": "Hand"}))
+        _make(tmp_lab_dir)
+        titles = _read_titles(tmp_lab_dir / 'titles.json')
+        assert titles["@languages"] == {"a.py": ["fr", "en"]}
+        assert titles["@sort"] == "manual" and titles["a.py"] == "Hand"
+
+    def test_the_languages_of_the_file_go_with_the_last_lab(self, tmp_lab_dir):
+        _write(tmp_lab_dir / 'b.py', 'title = "B"\n')
+        (tmp_lab_dir / 'titles.json').write_text(json.dumps({"@languages": {"gone.py": ["fr"]}, "b.py": "B"}))
+        _make(tmp_lab_dir)
+        assert _read_titles(tmp_lab_dir / 'titles.json') == {"b.py": "B"}
+
+    def test_a_lab_in_a_directory(self, tmp_lab_dir):
+        _write(tmp_lab_dir / 'tp' / 'srelab.py', _translated(head='default_language = "fr"\ntitle = "TP"\n'))
+        _make(tmp_lab_dir)
+        assert _languages(tmp_lab_dir) == {"tp": ["fr"]}
+
+    def test_recursive_each_directory_has_its_own(self, tmp_lab_dir):
+        _write(tmp_lab_dir / 'a.py', _translated(head='default_language = "fr"\n'))
+        _write(tmp_lab_dir / 's4' / 'b.py', _translated())
+        _make(tmp_lab_dir, recursive=True)
+        assert _languages(tmp_lab_dir) == {"a.py": ["fr"]}
+        assert _languages(tmp_lab_dir / 's4') == {"b.py": ["en"]}
+
+    def test_output_file(self, tmp_lab_dir, tmp_path):
+        _write(tmp_lab_dir / 'a.py', _translated(head='default_language = "fr"\n'))
+        out = tmp_path / 'elsewhere.json'
+        _make(tmp_lab_dir, output_file=str(out))
+        assert _read_titles(out) == {"@weights": {"a.py": 2}, "@languages": {"a.py": ["fr"]}}
+
+    def test_the_lab_list_carries_the_languages(self, tmp_lab_dir):
+        _write(tmp_lab_dir / 'a.py', _translated(head='default_language = "fr"\ntitle = "A"\n',
+                                                 tail='_TRANSLATIONS = {"en": {"A": "A"}}\n'))
+        _write(tmp_lab_dir / 'b.py', 'title = "B"\n')
+        _write(tmp_lab_dir / 's4' / 'x.py', _translated())
+        _make(tmp_lab_dir, recursive=True)
+        utils._titles_cache.clear()
+        entries = {e['name']: e for e in get_lab_list_with_titles()}
+        assert entries['a.py'] == {'name': 'a.py', 'title': 'A', 'kind': 'lab', 'sort': 'name', 'weight': 2,
+                                   'languages': ['fr', 'en']}
+        assert entries['s4/x.py']['languages'] == ['en']
+        assert 'languages' not in entries['b.py'] and 'languages' not in entries['s4']
+
+
+class TestShippedLanguages:
+    """The languages committed with the shipped labs are still those `sre make-titles` computes:
+    a lab translated into one more language asks for a new run of `sre make-titles <directory>`
+    on the directories named here.  A lab that has no languages yet (a new one) is no failure:
+    the pickers show none for it until the next run."""
+
+    def test_the_stored_languages_are_not_stale(self, tmp_path):
+        files = sorted(SHIPPED_LABS.rglob(params.titles_file_name)) if SHIPPED_LABS.is_dir() else []
+        if not files:
+            pytest.skip(f"no titles.json readable under {SHIPPED_LABS}")
+        stale, told = {}, 0
+        for number, path in enumerate(files):
+            out = tmp_path / f'{number}.json'
+            action_make_titles(str(path.parent), output_file=str(out), recursive=False)
+            stored = _read_titles(path).get(params.titles_languages_key, {})
+            computed = _read_titles(out).get(params.titles_languages_key, {})
+            told += len(stored)
+            changed = {name: (languages, computed.get(name)) for name, languages in stored.items()
+                       if computed.get(name) != languages}
+            if changed:
+                stale[str(path.parent.relative_to(SHIPPED_LABS.parent.parent))] = changed
+        assert not stale, f"languages (stored, computed) to refresh with `sre make-titles`: {stale}"
+        assert told, "the shipped titles.json tell the languages of no lab: run `sre make-titles` on them"

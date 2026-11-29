@@ -2154,7 +2154,12 @@ default): a shorter value lets the machines empty sooner.
   of the page when the directory has a `README.<lang>.md`: the top of the lab directory at
   first, a directory once it is opened, the directory holding it once it is closed, the
   directory of a lab once the lab is clicked, nothing for a directory without one, see *A text
-  for a directory* in [Lab Authoring](lab-authoring.md); the Flavor form when the lab has one;
+  for a directory* in [Lab Authoring](lab-authoring.md); the **Languages** button of the toolbar
+  shows, in a column at the right of the labs, the languages each lab exists in, as codes, the
+  lab's own language first (`fr de en`): not pressed the first time, then as the user left it
+  (kept by the browser with the other settings), and not there while no lab of the list tells
+  its languages (they come from the `titles.json` of the lab directories, see *The languages of
+  a lab* in [Lab Authoring](lab-authoring.md)); the Flavor form when the lab has one;
   the progress of the pulls and deploys); with no running project the page shows the SRE logo in large, as the Qt GUI does
   when no project is open. An instructor's cards say the mode of each project (Standard /
   Instructor mode / Debug mode, the words of the Open page), the two non-standard modes also as

@@ -129,6 +129,12 @@ msgstr "Starten"
 msgid "No lab is available."
 msgstr "Kein Labor verfügbar."
 
+msgid "Languages"
+msgstr "Sprachen"
+
+msgid "Show or hide the languages each lab is available in (its own language first)"
+msgstr "Die Sprachen, in denen jedes Labor verfügbar ist, ein- oder ausblenden (seine Originalsprache zuerst)"
+
 msgid "Starting…"
 msgstr "Wird gestartet…"
 

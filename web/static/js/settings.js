@@ -1,7 +1,8 @@
 // The settings of the user, kept in localStorage (the Qt GUI keeps them in ~/.config/sysreseval):
 // the content font size (Informations, Questions, Log), the terminal font size and colour scheme,
-// the schema options, the word wrap.  The content font size is applied through the CSS variable
-// --content-font-size; the other values are read by the views through get() / onChange().
+// the schema options, the word wrap, the languages of the labs shown or not on the Open page.
+// The content font size is applied through the CSS variable --content-font-size; the other
+// values are read by the views through get() / onChange().
 
 const STORAGE_KEY = 'sreweb.settings';
 const MIN_FONT_SIZE = 6;
@@ -15,6 +16,7 @@ const DEFAULTS = {
   schema_curved: false,
   schema_sep: 3,
   schema_icons: false,
+  lab_languages: false,                       // the Languages button of the Open page, as the user left it
 };
 
 const FONT_SIZES = ['content_font_size', 'terminal_font_size'];

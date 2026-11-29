@@ -123,6 +123,12 @@ msgstr "Démarrer"
 msgid "No lab is available."
 msgstr "Aucun TP n'est disponible."
 
+msgid "Languages"
+msgstr "Langues"
+
+msgid "Show or hide the languages each lab is available in (its own language first)"
+msgstr "Afficher ou masquer les langues dans lesquelles chaque TP est disponible (sa langue d'origine en premier)"
+
 msgid "Starting…"
 msgstr "Démarrage…"
 

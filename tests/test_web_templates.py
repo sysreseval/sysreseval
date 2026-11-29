@@ -259,6 +259,13 @@ class TestTemplates:
         # a student has nothing of the lab costs: neither button, no note
         assert 'costs-toggle' not in html and 'lab-costs' not in html and 'Lab costs' not in html
         assert 'costs-table' not in html and 'Costs table' not in html
+        # the Languages button of every user, a toggle of the toolbar: not pressed, and hidden
+        # until the script finds a lab that tells its languages in the list (and reads how the
+        # user left it)
+        languages = (r'<button type="button" id="languages-toggle" class="toggle" aria-pressed="false" '
+                     r'title="[^"]+" hidden>Languages</button>')
+        assert re.search(languages, html)
+        assert html.index('<h1>') < html.index('id="languages-toggle"') < html.index('Back to the projects')
         # the instructor's extras: the project mode radios (standard, instructor mode, debug mode) and
         # the Host select of the Open page, the Watch and Pool links of every page
         html = render('open.html', instructor=True)
@@ -279,6 +286,8 @@ class TestTemplates:
         assert re.search(r'<button type="button" id="costs-table" title="[^"]+">Costs table…</button>', html)
         assert html.index('<h1>') < html.index('id="costs-toggle"') < html.index('id="costs-table"') \
             < html.index('Back to the projects')
+        # ... after the Languages button they have like everybody
+        assert re.search(languages, html) and html.index('id="languages-toggle"') < html.index('id="costs-toggle"')
         assert '<p id="lab-costs-note" class="lab-costs-note muted" hidden></p>' in html
         assert html.index('id="lab-costs-note"') < html.index('id="labs"')
         assert 'lab-costs-head' not in html and 'lab-costs-table' not in html and 'Measured projects' not in html
@@ -1205,6 +1214,45 @@ class TestLabTreeSubtitles:
         out = json.loads(js.run(tmp_path, runner, json.dumps(LAB_TREE_IN), 'en'))
         assert [[name, [child[2] for child in children]] for _, _, name, children in out['outline']] == [
             [entry[0], [child[0] for child in entry[3]] if len(entry) > 3 else []] for entry in LAB_TREE_OUT]
+
+
+#: what GET /api/labs gives when the titles.json of the labs tell their languages (the lab's own
+#: first): a list of codes on some labs, nothing or something else on the others; never read on
+#: a directory
+LANGUAGE_TREE_IN = [
+    {'name': 's4', 'title': None, 'kind': 'dir', 'sort': 'name', 'languages': ['fr']},
+    {'name': 's4/ospf.py', 'title': 'OSPF', 'kind': 'lab', 'sort': 'title', 'languages': ['fr', 'de', 'en']},
+    {'name': 's4/dns.py', 'title': 'DNS', 'kind': 'lab', 'sort': 'title', 'languages': ['en']},
+    {'name': 's4/old.py', 'title': None, 'kind': 'lab', 'sort': 'title'},
+    {'name': 'a.py', 'title': None, 'kind': 'lab', 'sort': 'name', 'languages': 'fr'},
+    {'name': 'b.py', 'title': None, 'kind': 'lab', 'sort': 'name', 'languages': ['fr', 7, '', None, 'en']},
+    {'name': 'c.py', 'title': None, 'kind': 'lab', 'sort': 'name', 'languages': {'fr': 'en'}},
+    {'name': 'd.py', 'title': None, 'kind': 'lab', 'sort': 'name', 'languages': []},
+]
+
+LANGUAGE_TREE_RUNNER = """\
+import {labTree, languageCodes} from './tree.js';
+
+const outline = (node) => node.children.map((child) => [child.name, child.languages, outline(child)]);
+process.stdout.write(JSON.stringify({
+  outline: outline(labTree(JSON.parse(process.argv[2]), 'en')),
+  codes: [languageCodes(['fr', 'en']), languageCodes(undefined), languageCodes(null), languageCodes('fr')],
+}));
+"""
+
+
+class TestLabTreeLanguages:
+    """``labTree()`` of tree.js under the ``js`` runtime: the languages of a lab on its node, as
+    its entry lists them (the lab's own first: never sorted), ``[]`` for a lab that tells none;
+    they follow the lab in a directory sorted by title."""
+
+    def test_languages_of_the_labs(self, tmp_path, js):
+        runner = js_project(tmp_path, LANGUAGE_TREE_RUNNER, 'tree.js', 'i18n.js', 'ui.js')
+        out = json.loads(js.run(tmp_path, runner, json.dumps(LANGUAGE_TREE_IN)))
+        assert out['outline'] == [
+            ['s4', [], [['s4/dns.py', ['en'], []], ['s4/old.py', [], []], ['s4/ospf.py', ['fr', 'de', 'en'], []]]],
+            ['a.py', [], []], ['b.py', ['fr', 'en'], []], ['c.py', [], []], ['d.py', [], []]]
+        assert out['codes'] == [['fr', 'en'], [], [], []]
 
 
 #: resolveText() of i18n.js for a page language (argv[2]) on [value, defaultLanguage] pairs (argv[3])

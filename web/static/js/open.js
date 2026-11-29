@@ -13,13 +13,18 @@
 // every lab the pool heard of, in a dialog (lab_costs_dialog.js).  The Open a shared lab… button
 // of the students opens the dialog of the running projects other students share with them
 // (shared_labs.js), which names each lab by its title of the tree.
+// The Languages button of every user shows beside each lab the languages it exists in (tree.js
+// draws them, the class "with-languages" of the tree shows them); it is as the user left it
+// (settings.js: not pressed the first time), and hidden while the list tells the languages of no
+// lab (an older host, titles.json files without them).
 
 import './base.js';
 import * as api from './api.js';
 import * as i18n from './i18n.js';
+import * as settings from './settings.js';
 import {_, resolveText} from './i18n.js';
 import {el, clear} from './ui.js';
-import {buildTree} from './tree.js';
+import {buildTree, languageCodes} from './tree.js';
 import {ProgressBox, runCreation, projectUrl, flavorDialog} from './creation.js';
 import {costColumns, costCells, costNote, costRowOf, NOTE_SEPARATOR} from './lab_costs.js';
 import {createCostsDialog} from './lab_costs_dialog.js';
@@ -36,6 +41,7 @@ const costsToggle = document.getElementById('costs-toggle');
 const costsNoteElement = document.getElementById('lab-costs-note');
 const costsTableButton = document.getElementById('costs-table');
 const sharedButton = document.getElementById('open-shared');    // a student's page, on a site with the shared projects
+const languagesToggle = document.getElementById('languages-toggle');
 const labTitles = new Map();    // lab name -> its title, as the last list gave them (the shared labs dialog)
 // the choices of an instructor: the hosts listed in the Host select (rows of GET /api/pool) and
 // the engines of the labs that restrict them, as the last list gave them
@@ -303,6 +309,33 @@ function setupCosts() {
   });
 }
 
+// The Languages button: pressed, the languages of each lab show beside it.  The state is the
+// user's setting, read when the page loads and written at each click.
+function showLanguages(shown) {
+  languagesToggle.setAttribute('aria-pressed', String(shown));
+  treeElement.classList.toggle('with-languages', shown);
+}
+
+function setupLanguages() {
+  if (!languagesToggle) {
+    return;
+  }
+  showLanguages(settings.get('lab_languages'));
+  languagesToggle.addEventListener('click', () => {
+    const shown = !settings.get('lab_languages');
+    settings.set('lab_languages', shown);
+    showLanguages(shown);
+  });
+}
+
+// The button is offered while the list just fetched tells the languages of a lab at least (labs
+// null: no list).
+function offerLanguages(labs) {
+  if (languagesToggle) {
+    languagesToggle.hidden = !(labs || []).some((lab) => lab.kind !== 'dir' && languageCodes(lab.languages).length);
+  }
+}
+
 // The Open a shared lab… button of the students: the dialog names a lab by its title of the tree
 // (a running lab name writes the path of the lab with @).
 function setupShared() {
@@ -328,12 +361,14 @@ async function loadLabs() {
       clear(treeElement);
       treeElement.append(el('p', {class: 'error'}, e.message));
       showReadme(null);
+      offerLanguages(null);
     }
     return;
   }
   if (request !== labsRequest) {
     return;   // a newer list is on its way
   }
+  offerLanguages(labs);
   labTitles.clear();
   placement.labEngines.clear();
   for (const lab of labs) {
@@ -381,6 +416,7 @@ async function main() {
   await i18n.init();
   fillHosts();
   setupCosts();
+  setupLanguages();
   setupShared();
   startButton.addEventListener('click', () => {
     if (selectedLab) {

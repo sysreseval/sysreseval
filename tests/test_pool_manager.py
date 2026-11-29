@@ -20,7 +20,7 @@ from sreweb.portal.manager import (HostView, PoolManager, free_slots, magic_pack
                                    spare_capacity, wake_plan, BACKOFF_MIN, PRELOAD_REFUSED_HOLD)
 from sreweb.portal.pool import (Pool, HostStatus, PoolError, STATE_OFF, STATE_UP, STATE_WAKING,
                                 STATE_OCCUPIED, STATE_DRAINING, STATE_DISABLED, STATE_EXAM,
-                                PLACEMENT_LOAD, PLACEMENT_SESSION, PLACEMENT_NAMED)
+                                PLACEMENT_LOAD, PLACEMENT_SESSION, PLACEMENT_NAMED, MAX_LAB_LANGUAGES)
 
 TOKEN = 't' * 32
 
@@ -1504,6 +1504,31 @@ class TestLabs:
             {'name': 's7', 'title': None, 'kind': 'dir', 'sort': 'name'}]
         # the titles of the labs the exams read are those of the labs only
         assert pool.lab_titles() == {}
+
+    def test_languages_of_the_labs(self):
+        """The languages an agent tells for a lab (`languages`: codes, the lab's own first) are
+        kept on its entry, in their order, each once: the entries of the list that are language
+        codes only, never on a directory, and for a student as for an instructor."""
+        pool, session = self._pool()
+        session.labs['http://a'] = [
+            {'name': 's4', 'kind': 'dir', 'sort': 'name', 'languages': ['fr']},
+            {'name': 's4/a.py', 'kind': 'lab', 'sort': 'name', 'languages': ['fr', 'de', 'en', 'fr']},
+            {'name': 's4/b.py', 'kind': 'lab', 'sort': 'name', 'languages': ['pt-BR', 'French', 7, '', '<b>', 'en']},
+            {'name': 's4/c.py', 'kind': 'lab', 'sort': 'name', 'languages': 'fr'},
+            {'name': 's4/d.py', 'kind': 'lab', 'sort': 'name', 'languages': []},
+            {'name': 's4/e.py', 'kind': 'lab', 'sort': 'name', 'languages': {'fr': 'en'}},
+            {'name': 's4/f.py', 'kind': 'lab', 'sort': 'name',
+             'languages': [first + second for first in 'abcdefgh' for second in 'abcdefgh']},     # 64 codes
+            {'name': 's4/g.py', 'kind': 'lab', 'sort': 'name'}]
+        pool.status['a'] = HostStatus(reachable=True, load1=0.0)
+        expected = {'s4': None, 's4/a.py': ['fr', 'de', 'en'], 's4/b.py': ['pt-BR', 'en'], 's4/c.py': None,
+                    's4/d.py': None, 's4/e.py': None, 's4/g.py': None}
+        for identity in (Identity(login='bob'), Identity(login='prof', role=ROLE_INSTRUCTOR)):
+            labs = {lab['name']: lab for lab in run(pool.labs(identity))}
+            many = labs.pop('s4/f.py')['languages']
+            assert {name: lab.get('languages') for name, lab in labs.items()} == expected, identity.login
+            assert [name for name, lab in labs.items() if 'languages' in lab] == ['s4/a.py', 's4/b.py']
+            assert many[:2] == ['aa', 'ab'] and len(many) == MAX_LAB_LANGUAGES      # a bounded list
 
     def test_subtitles_of_the_manual_order(self):
         """The subtitle an agent gives with the first entry of a group (`subtitle`: a text, or

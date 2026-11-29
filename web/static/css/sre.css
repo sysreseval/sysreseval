@@ -248,9 +248,10 @@ input:invalid { border-color: var(--danger); }
 }
 /* the titles smaller, on the cells: the grid keeps the font size of the rows, hence their widths */
 .lab-tree .lab-costs-head .lab-costs > span { font-size: 0.9em; }
-/* centred, not on the baseline: a grid whose first cell is empty (a lab without weight) has none */
-.lab-tree.with-costs li.leaf { display: flex; align-items: center; }
-.lab-tree.with-costs li.leaf > button.lab {
+/* centred, not on the baseline: a grid whose first cell is empty (a lab without weight) has none.
+   The same line holds the languages of the lab (below), with the costs or without them */
+.lab-tree.with-costs li.leaf, .lab-tree.with-languages li.leaf { display: flex; align-items: center; }
+.lab-tree.with-costs li.leaf > button.lab, .lab-tree.with-languages li.leaf > button.lab {
   flex: 1;
   width: auto;
   min-width: 0;
@@ -259,6 +260,19 @@ input:invalid { border-color: var(--danger); }
   white-space: nowrap;
 }
 .lab-tree.with-costs li.leaf > .lab-costs { white-space: nowrap; }
+/* the languages each lab exists in (the Languages button of the Open page): their codes, the
+   lab's own language first, in a column at the right of the labs (left of the lab costs of an
+   instructor).  Every tree holds them: the class of the tree alone shows them, so a tree built
+   again has nothing to draw.  At least as wide as three codes, so that the lists line up */
+.lab-tree .lab-languages { display: none; }
+.lab-tree.with-languages .lab-languages {
+  display: block;
+  flex: none;
+  min-width: 6em;
+  padding: 0 8px;
+  color: var(--muted);
+  white-space: nowrap;
+}
 /* the README of the directory being browsed, under the lab tree (markdown: .content): as high as
    its text up to a part of the window, then it scrolls; the tree keeps the rest */
 .lab-readme {

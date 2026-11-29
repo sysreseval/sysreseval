@@ -9,6 +9,7 @@ import datetime
 import json
 import logging
 import os
+import re
 import time
 from dataclasses import dataclass, field, replace
 
@@ -108,6 +109,12 @@ LAB_SUBTITLE_KEY = 'subtitle'
 #: The weight of a ``lab`` entry of the list (``sre make-titles``), when its host tells one: the
 #: first estimate of what a project of the lab costs (``costs.CostBook.declare``).
 LAB_WEIGHT_KEY = 'weight'
+#: The languages a ``lab`` entry of the list exists in (``sre make-titles``), when its host tells
+#: them: language codes, the lab's own language first, shown beside the lab by the Languages
+#: button of the Open page.  What a code looks like here (``fr``, ``pt-BR``) and how many are kept.
+LAB_LANGUAGES_KEY = 'languages'
+LANGUAGE_CODE_RE = re.compile(r'[a-z]{2,3}(?:[-_][A-Za-z0-9]{2,8})?')
+MAX_LAB_LANGUAGES = 32
 #: The file of the costs of the labs is written at most this often (and when the portal stops).
 COSTS_SAVE_INTERVAL = 60.0
 
@@ -133,6 +140,17 @@ def subtitle_of(entry: dict):
         return {lang: text for lang, text in subtitle.items()
                 if isinstance(lang, str) and isinstance(text, str) and text.strip()} or None
     return None
+
+
+def language_codes(value) -> list | None:
+    """The languages of a lab entry of ``GET /v1/labs`` (``LAB_LANGUAGES_KEY``) as the portal
+    keeps them: the entries of the list that are language codes, each once, in their order (the
+    lab's own language first), at most ``MAX_LAB_LANGUAGES``; ``None`` when the entry tells none
+    (an older agent, a ``titles.json`` without them)."""
+    if not isinstance(value, list):
+        return None
+    codes = list(dict.fromkeys(code for code in value if isinstance(code, str) and LANGUAGE_CODE_RE.fullmatch(code)))
+    return codes[:MAX_LAB_LANGUAGES] or None
 
 
 class PoolError(Exception):
@@ -1621,8 +1639,10 @@ class Pool:
         """``GET /v1/labs`` of one host, normalised (``[{name, title, kind, sort}]``, a bare name
         accepted as a lab, an unknown kind or sort mode replaced by the default, duplicates
         dropped, the order kept); ``None`` when the host does not answer a list.  A lab entry
-        keeps its ``weight`` when the host tells one that is a number (``LAB_WEIGHT_KEY``), and
-        the container engines it accepts when it restricts them (``LAB_ENGINES_KEY``).  A directory
+        keeps its ``weight`` when the host tells one that is a number (``LAB_WEIGHT_KEY``),
+        the container engines it accepts when it restricts them (``LAB_ENGINES_KEY``), and the
+        languages it exists in when the host tells them (``language_codes``:
+        ``LAB_LANGUAGES_KEY``, for every user).  A directory
         entry keeps its README (``readme_of``: ``LAB_README_KEY``, shown under the tree of the
         Open page when the directory is opened), and the entry without name, the top of the lab
         directory, is kept for its README only: it is no entry of the tree.  An entry of the
@@ -1666,4 +1686,7 @@ class Pool:
             engines = engine_names(entry.get(LAB_ENGINES_KEY)) if kind != LAB_KIND_DIR else None
             if engines is not None:
                 seen[entry['name']][LAB_ENGINES_KEY] = engines
+            languages = language_codes(entry.get(LAB_LANGUAGES_KEY)) if kind != LAB_KIND_DIR else None
+            if languages is not None:
+                seen[entry['name']][LAB_LANGUAGES_KEY] = languages
         return list(seen.values())

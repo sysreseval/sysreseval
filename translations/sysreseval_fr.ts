@@ -427,38 +427,48 @@
 <context>
     <name>OpenProjectDialog</name>
     <message>
-        <location filename="../src/sysreseval/open_project_dialog.py" line="146"/>
+        <location filename="../src/sysreseval/open_project_dialog.py" line="210"/>
         <source>Open project</source>
-        <extracomment>The roles of the items of the tree: the raw segment of the path (rebuilt from it for ``sre start``), the kind of the entry (dir / lab), its arrival index, on a parent the sort mode its children are placed by, and on a directory (the invisible root item for the top of the lab directory) the markdown of its README in the user&apos;s language, ``&apos;&apos;`` without one. The size of the dialog: the one it always had, and the one it opens with when a directory of the tree has a README to show under the tree.</extracomment>
+        <extracomment>The roles of the items of the tree: the raw segment of the path (rebuilt from it for ``sre start``), the kind of the entry (dir / lab), its arrival index, on a parent the sort mode its children are placed by, and on a directory (the invisible root item for the top of the lab directory) the markdown of its README in the user&apos;s language, ``&apos;&apos;`` without one. ``ROLE_KIND`` of a subtitle row (a subtitle of the manual order of a ``titles.json``): no entry of the lab list, a row of text heading the entries that follow it in their directory. The size of the dialog: the one it always had, and the one it opens with when a directory of the tree has a README to show under the tree.</extracomment>
         <translation>Ouvrir un projet</translation>
     </message>
     <message>
-        <location filename="../src/sysreseval/open_project_dialog.py" line="154"/>
+        <location filename="../src/sysreseval/open_project_dialog.py" line="218"/>
         <source>Loading available projects…</source>
         <translation>Chargement des projets disponibles…</translation>
     </message>
     <message>
-        <location filename="../src/sysreseval/open_project_dialog.py" line="179"/>
+        <location filename="../src/sysreseval/open_project_dialog.py" line="251"/>
         <source>Open</source>
         <translation>Ouvrir</translation>
     </message>
     <message>
-        <location filename="../src/sysreseval/open_project_dialog.py" line="182"/>
+        <location filename="../src/sysreseval/open_project_dialog.py" line="254"/>
         <source>Cancel</source>
         <translation>Annuler</translation>
     </message>
     <message>
-        <location filename="../src/sysreseval/open_project_dialog.py" line="197"/>
+        <location filename="../src/sysreseval/open_project_dialog.py" line="258"/>
+        <source>Languages</source>
+        <translation>Langues</translation>
+    </message>
+    <message>
+        <location filename="../src/sysreseval/open_project_dialog.py" line="260"/>
+        <source>Show or hide the languages each project is available in (its own language first)</source>
+        <translation>Afficher ou masquer les langues dans lesquelles chaque projet est disponible (sa langue d&apos;origine en premier)</translation>
+    </message>
+    <message>
+        <location filename="../src/sysreseval/open_project_dialog.py" line="280"/>
         <source>(no output)</source>
         <translation>(vide)</translation>
     </message>
     <message>
-        <location filename="../src/sysreseval/open_project_dialog.py" line="199"/>
+        <location filename="../src/sysreseval/open_project_dialog.py" line="282"/>
         <source>Error running &apos;sre list&apos; (exit {code}): {detail}</source>
         <translation>Erreur lors de l&apos;exécution de &apos;sre list&apos; (code {code}) : {detail}</translation>
     </message>
     <message>
-        <location filename="../src/sysreseval/open_project_dialog.py" line="206"/>
+        <location filename="../src/sysreseval/open_project_dialog.py" line="289"/>
         <source>Error: {error}</source>
         <translation>Erreur : {error}</translation>
     </message>

@@ -257,6 +257,40 @@ class TestLabTree:
         _titles(tmp_lab_dir, '', {"@engines": engines})
         assert get_lab_list_with_titles() == [{"name": "a.py", "title": None, "kind": "lab", "sort": "name"}]
 
+    def test_languages_of_the_labs(self, tmp_lab_dir):
+        """The "@languages" option of a titles.json (`sre make-titles`) gives its labs a
+        `languages` list, the languages the lab exists in, in the order of the file (the lab's
+        own language first): the lab entries only, and only those it names with a list of
+        language codes."""
+        _touch(tmp_lab_dir, 'a.py', 'b.py', 'c.py', 'd.py', 'e.py', 'f.py', 'g.py', 's4/x.py', 's4/tp/srelab.py')
+        _titles(tmp_lab_dir, '', {"@languages": {"a.py": ["fr", "de", "en"], "b.py": ["en", "pt-BR", "en"],
+                                                 "c.py": "fr", "d.py": ["fr", "French"], "e.py": [],
+                                                 "f.py": ["fr", 7], "s4": ["fr"], "ghost.py": ["fr"]},
+                                  "a.py": "A"})
+        _titles(tmp_lab_dir, 's4', {"@languages": {"tp": ["en"]}})
+        entries = {e["name"]: e for e in get_lab_list_with_titles()}
+        assert entries['a.py'] == {"name": "a.py", "title": "A", "kind": "lab", "sort": "name",
+                                   "languages": ["fr", "de", "en"]}
+        assert entries['b.py']["languages"] == ["en", "pt-BR"]
+        assert entries['s4/tp']["languages"] == ["en"]
+        # not a list of language codes; no entry; a directory
+        for name in ('c.py', 'd.py', 'e.py', 'f.py', 'g.py', 's4', 's4/x.py'):
+            assert params.lab_list_languages_key not in entries[name], name
+
+    @pytest.mark.parametrize('languages', [None, 7, "fr", ["fr"], {"a.py": {"fr": ["en"]}}])
+    def test_a_languages_option_that_is_not_a_table_is_ignored(self, tmp_lab_dir, languages):
+        _touch(tmp_lab_dir, 'a.py')
+        _titles(tmp_lab_dir, '', {"@languages": languages})
+        assert get_lab_list_with_titles() == [{"name": "a.py", "title": None, "kind": "lab", "sort": "name"}]
+
+    def test_languages_leave_the_manual_order_alone(self, tmp_lab_dir):
+        """An option is no entry: the table of the languages names labs without listing them."""
+        _touch(tmp_lab_dir, 'a.py', 'b.py')
+        _titles(tmp_lab_dir, '', {"@sort": "manual", "@languages": {"a.py": ["fr"], "b.py": ["en", "fr"]},
+                                  "b.py": "B", "a.py": "A"})
+        assert [(e["name"], e["languages"]) for e in get_lab_list_with_titles()] == [
+            ("b.py", ["en", "fr"]), ("a.py", ["fr"])]
+
     def test_no_weight_without_the_option(self, tmp_lab_dir):
         _touch(tmp_lab_dir, 'a.py', 'b.py')
         _titles(tmp_lab_dir, '', {"a.py": "A"})
