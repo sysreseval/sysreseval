@@ -959,6 +959,35 @@ class TestProjectsOfTheVirtualMachine:
                 assert (row(sampler, IN_VM)['containers'], row(sampler, IN_VM)['mem_mb']) == (1, 30.0)
         asyncio.run(go())
 
+    def test_a_machine_too_slow_to_answer_is_named_as_such(self, short_dir, caplog, monkeypatch):
+        """A guest out of memory answers nothing in time (seen with too many projects in it): the
+        log says a timeout, where the text of that exception is empty."""
+        monkeypatch.setattr(usage, 'DOCKER_TIMEOUT', 0.2)
+
+        async def go():
+            async with FakeVirtualMachine(short_dir) as vm:
+                vm.add('hv', mem=30 * MIB)
+                listed = vm._containers
+
+                async def slow(request):
+                    await asyncio.sleep(1.0)
+                    return await listed(request)
+                vm._containers = slow
+                await vm.stop()
+                await vm.start()
+                sampler = vm_sampler(vm, registry(vm_project()))
+                with caplog.at_level(logging.WARNING, logger='sreweb.agent'):
+                    for _ in range(3):
+                        await sampler.sample()
+                assert [r.getMessage() for r in caplog.records] == [
+                    f"usage of the projects not measured: {vm.socket}: TimeoutError"]
+                assert (row(sampler, IN_VM)['containers'], row(sampler, IN_VM)['mem_mb']) == (None, None)
+        asyncio.run(go())
+
+    def test_the_reason_of_a_failure_that_says_nothing(self):
+        assert usage._why(asyncio.TimeoutError()) == 'TimeoutError' and usage._why(OSError('no such file')) == 'no such file'
+        assert usage._why(RuntimeError('the Docker daemon answered 500')) == 'the Docker daemon answered 500'
+
     def test_a_socket_without_a_machine_behind(self, short_dir, caplog):
         """The relay is there and the guest is not (it starts, or it is stuck): no figure, and
         said once it lasted."""

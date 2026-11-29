@@ -92,6 +92,11 @@ VM_STATS_AT_ONCE = 8
 VM_SILENT_MEASURES = 3
 
 
+def _why(error: Exception) -> str:
+    """What an exception says, or its class when it says nothing (a timeout has no text)."""
+    return str(error) or type(error).__name__
+
+
 def parse_stat(text: str) -> dict:
     """The ``name value`` lines of a cgroup file (``cpu.stat``, ``memory.stat``) as
     ``{name: int}``; a line that is not one is left out."""
@@ -365,14 +370,14 @@ class UsageSampler:
                                                            [hash_of[rln] for rln in outside])
                     by_lab.update(found)
                 except failures as e:
-                    failed.append(f"{self.podman_slices}: {e or type(e).__name__}")
+                    failed.append(f"{self.podman_slices}: {_why(e)}")
             if self.docker_socket:
                 asked += 1
                 try:
                     for lab_hash, ids in (await self._list_containers()).items():
                         by_lab.setdefault(lab_hash, []).extend(ids)
                 except failures as e:
-                    failed.append(f"{self.docker_socket}: {e or type(e).__name__}")
+                    failed.append(f"{self.docker_socket}: {_why(e)}")
         known = asked > len(failed)     # a source of the host answered: else nothing is known there
         # the virtual machine: asked for its own projects only, and only while its relay has
         # the socket (no socket: the machine does not run, which is not a failure)
@@ -384,7 +389,7 @@ class UsageSampler:
                 in_the_machine, figures_there = await self._measure_the_machine(
                     {hash_of[rln] for rln in inside if isinstance(hash_of[rln], str)})
             except failures as e:
-                silent = f"{self.kvm_socket}: {e or type(e).__name__}"
+                silent = f"{self.kvm_socket}: {_why(e)}"
         self._silent_measures = self._silent_measures + 1 if silent else 0
         # a machine that is starting has its socket some seconds before its daemon answers:
         # its silence is only said once it lasts
