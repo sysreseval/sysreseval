@@ -72,6 +72,13 @@ def _cmds(ops, step, machine):
     return [str(op) for op in ops.get((step, machine), []) if isinstance(op, str)]
 
 
+def _names_address(text, address):
+    """Whether *text* holds *address* itself, not as a piece of a longer one: the addresses of
+    the lab are random, and 172.29.54.18 is the beginning of 172.29.54.186 (one generation in
+    a hundred has such a pair among the addresses compared below)."""
+    return re.search(rf'(?<![0-9.]){re.escape(address)}(?![0-9]|\.[0-9])', text) is not None
+
+
 def _files(ops, step, machine):
     return {op.filename: (op.content.decode() if isinstance(op.content, bytes) else op.content)
             for op in ops.get((step, machine), []) if not isinstance(op, str)}
@@ -320,6 +327,13 @@ class TestTopology:
 # ---------------------------------------------------------------------------
 
 class TestStates:
+    def test_an_address_is_looked_for_as_a_whole(self):
+        hosts = "172.29.54.186\t\ttarget2\t\ttarget2.tp-trace.lan\n10.1.2.3\t\tm2\n"
+        assert _names_address(hosts, '172.29.54.186') and _names_address(hosts, '10.1.2.3')
+        assert not _names_address(hosts, '172.29.54.18') and not _names_address(hosts, '72.29.54.186')
+        assert not _names_address(hosts, '0.1.2.3') and not _names_address(hosts, '10.1.2')
+        assert _names_address("via 10.1.2.3.", '10.1.2.3')
+
     def test_initial(self, lab, data):
         ns = lab.NetScheme(data=data, running_lab_name=_running_name())
         ops = _state_ops(ns, 'initial')
@@ -358,7 +372,8 @@ class TestStates:
         hidden_addresses = [str(a.ip) for name, a in vars(data.ips).items()
                             if name.split('_')[0] in lab.HIDDEN_ROUTERS or name == 'gw_core1']
         assert target_ip in hidden_addresses      # the destination is a router of the hidden line...
-        assert not any(a in hosts for a in hidden_addresses if a != target_ip)   # ...and its only address given
+        # ...and its only address given
+        assert not [a for a in hidden_addresses if a != target_ip and _names_address(hosts, a)]
         # the same for m2: m2, fw (lan2) and target2
         hosts2 = _files(ops, 1, 'm2')['/etc/hosts']
         assert f"{data.ips.m2.ip}\t\tm2" in hosts2 and f"{ns.addr('fw', 'lan2').ip}\t\tfw" in hosts2
@@ -366,7 +381,7 @@ class TestStates:
         assert f"{target2_ip}\t\ttarget2" in hosts2
         hidden_addresses2 = [str(a.ip) for name, a in vars(data.ips).items()
                              if name.split('_')[0] in lab.HIDDEN_ROUTERS2 or name == 'fw_core2']
-        assert not any(a in hosts2 for a in hidden_addresses2 if a != target2_ip)
+        assert not [a for a in hidden_addresses2 if a != target2_ip and _names_address(hosts2, a)]
         assert 'm1' not in hosts2 and 'target\t' not in hosts2 and 'm2' not in hosts
         # island B hosts files: the five machines, every interface, nothing of island A
         inj_hosts = _files(ops, 1, 'inj')['/etc/hosts']
