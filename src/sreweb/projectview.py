@@ -123,7 +123,9 @@ def sanitise(info: dict, identity: Identity, *, exam_mode: bool = False, display
         'delay_between_self_grade': info.get('delay_between_self_grade', 0) or 0,
         'debug_project': bool(info.get('debug_project', False)),
         'instructor_mode': bool(info.get('instructor_mode', False)),
-        'container_engine': engine_of_info(info),
+        # the engine of a debug project is told to its instructor, never to a student watching
+        # its presentation: a student is not told which engine runs a project
+        'container_engine': '' if identity.spectator else engine_of_info(info),
         'has_instructor_texts': bool(info.get('instructor_mode', False) or info.get('debug_project', False)),
         'instructor_view': show_instructor,
     }

@@ -743,6 +743,7 @@ class TestPresentationThroughThePortal:
                 mine = (await (await h.client.get(base, headers=prof)).json())['project']
                 assert [(m['name'], m['hidden']) for m in mine['machines']] == [('m1', False), ('m2', False), ('probe', True)]
                 assert {'full_schema', 'log'} <= set(mine['tabs'])
+                assert mine['container_engine'] == 'kathara'          # a debug project tells its instructor the engine
                 for button in (False, True):
                     resp = await h.client.put(f'/api/presentations/{pid}/view', json={'view': {'instructorView': button}},
                                               headers={**prof, **P.CSRF})
@@ -754,6 +755,7 @@ class TestPresentationThroughThePortal:
                     assert theirs['tabs'] == [t for t in mine['tabs'] if t not in ('full_schema', 'log')]
                     assert theirs['instructor_view'] is button and theirs['debug_project']
                     assert 'probe' not in json.dumps(data)
+                    assert theirs['container_engine'] == ''           # a student is not told the engine
                     assert (await h.client.get(f'{base}/log', headers=bob)).status == 403
                     if shutil.which('neato'):
                         for query in ('', '?hidden=1'):

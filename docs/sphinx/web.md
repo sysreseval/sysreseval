@@ -2611,7 +2611,8 @@ What an instructor gets:
   it was showing while the presenter is on one of them), its machine and network lists have no
   hidden machine nor a network only hidden machines use, and a terminal the presenter opens on
   such a device is not shown to them; the presenter's pointer and selection there are not sent
-  either. The rest follows the presenter as usual: the *Instructor mode* button still gives
+  either. Nor are they told which container engine runs the project, which a debug project
+  tells its instructor. The rest follows the presenter as usual: the *Instructor mode* button still gives
   them the instructor texts, and every state is listed. An instructor in the audience is served
   under their own identity and keeps the whole debug page, but for the presenter's terminals on
   the hidden devices. What cannot be told apart is not filtered: a hidden machine named in a

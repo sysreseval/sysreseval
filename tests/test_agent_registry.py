@@ -719,9 +719,11 @@ class TestProjectView:
         is the presenter's page (the instructor texts, every state)."""
         switches = [{'name': 'lan', 'mode': 'managed', 'allow_connection': True},
                     {'name': 'secret', 'mode': 'managed', 'allow_connection': False}]
-        info = make_info(debug_project=True, switches=switches)       # probe, hidden, is alone on `secret`
+        info = make_info(debug_project=True, switches=switches,       # probe, hidden, is alone on `secret`
+                         container_engine='podman')
         prof = projectview.sanitise(info, PROF)
         assert [m['name'] for m in prof['machines']] == ['pc1', 'srv', 'probe']
+        assert prof['container_engine'] == 'podman'
         assert [(s['name'], s['hidden']) for s in prof['switches']] == [('lan', False), ('secret', True)]
         assert [(d['name'], d['hidden']) for d in prof['terminal_devices']] == \
             [('pc1', False), ('srv', False), ('probe', True), ('lan', False), ('secret', True)]
@@ -732,6 +734,8 @@ class TestProjectView:
         assert [d['name'] for d in watched['terminal_devices']] == ['pc1', 'srv', 'lan']
         assert watched['tabs'] == [t for t in prof['tabs'] if t not in ('full_schema', 'log')]
         assert 'probe' not in json.dumps(watched)
+        # nor the engine running the project, which a debug project tells its instructor only
+        assert watched['container_engine'] == '' and 'podman' not in json.dumps(watched)
         for key in ('informations_html', 'states', 'questions', 'instructor_view', 'debug_project'):
             assert watched[key] == prof[key], key
         assert watched['instructor_view'] is True and len(watched['states']) == 2
