@@ -478,6 +478,21 @@ class TestVolumeDirectories:
         prepare_volume_directory(str(base), 'a/b')
         assert _mode(base / 'a' / 'b') == 0o777 and _mode(base / 'a') != 0o777
 
+    def test_one_that_is_open_already_is_left_as_it_is(self, tmp_path, monkeypatch):
+        """After a restore the directory of a public volume belongs to the student, open to
+        everybody: the sre account, which prepares the volumes, may not set its mode (EPERM),
+        and has no need to."""
+        base = tmp_path / 'public'
+        path = prepare_volume_directory(str(base), 'data')
+
+        def not_the_owner(fd, mode):
+            raise PermissionError(1, 'Operation not permitted')
+        monkeypatch.setattr(os, 'fchmod', not_the_owner)
+        assert prepare_volume_directory(str(base), 'data') == path
+        (base / 'closed').mkdir(mode=0o700)
+        with pytest.raises(PermissionError):        # one that is not open still has to be
+            prepare_volume_directory(str(base), 'closed')
+
     def test_a_link_in_the_place_of_the_volume_is_refused(self, tmp_path):
         target = tmp_path / 'private'
         target.mkdir(mode=0o700)

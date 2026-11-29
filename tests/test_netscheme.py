@@ -1154,6 +1154,27 @@ class TestIpv6Flag:
                 'privileged', 'entrypoint'} <= set(kwargs)
 
 
+class TestVolumes:
+    """A volume is `[host, guest, mode]`, a directory of the public directory of the project,
+    or `[host, guest, mode, 'private']`, a directory nobody but the machines sees."""
+
+    def test_public_and_private_volumes(self, monkeypatch, tmp_path):
+        monkeypatch.delitem(sys.modules, 'srelab', raising=False)
+        monkeypatch.setattr(params, 'disable_volume_mount_on_root_partition', False)
+        lab_cls = MagicMock()
+        monkeypatch.setattr(kathara_engine, 'Lab', lab_cls)
+        scheme = FullScheme(MockData())
+        monkeypatch.setattr(scheme, 'get_user_public_dir', lambda: tmp_path / 'public')
+        monkeypatch.setattr(scheme, 'get_private_mount_dir', lambda: str(tmp_path / 'private'))
+        scheme.m1.volumes = [['data', '/data', 'rw'], ['keys', '/keys', 'ro', 'private']]
+        scheme.m2.volumes = [['logs', '/var/log/app', 'rw', 'public']]
+        scheme.get_new_lab_from_scheme()
+        volumes = {c.args[0]: c.kwargs['volumes'] for c in lab_cls.return_value.new_machine.call_args_list}
+        assert volumes == {'m1': [f"{tmp_path}/public/data|/data|rw", f"{tmp_path}/private/keys|/keys|ro"],
+                           'm2': [f"{tmp_path}/public/logs|/var/log/app|rw"], 'm3': []}
+        assert (tmp_path / 'public' / 'data').is_dir() and (tmp_path / 'private' / 'keys').is_dir()
+
+
 # ---------------------------------------------------------------------------
 # X11: the envs of the x11_host machines (SRE_HOST_IP, the cookie, the web agent's SRE_DISPLAY)
 # ---------------------------------------------------------------------------

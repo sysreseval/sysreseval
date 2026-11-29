@@ -186,7 +186,8 @@ def prepare_volume_directory(base: str, name: str) -> str:
     its path.  Every part of *name* must be a real directory, made here when missing: a link is
     never followed (a restored project comes from a file its student wrote, and a link in the
     place of a volume would open, and mount in the machine, the directory it points at).
-    ``OSError`` otherwise."""
+    A directory that is open already is left as it is: after a restore the one of a public
+    volume is the student's, whose mode this account may not set.  ``OSError`` otherwise."""
     flags = os.O_RDONLY | os.O_DIRECTORY | getattr(os, 'O_CLOEXEC', 0)
     parts = [part for part in Path(name).parts if part not in ('', '.')]
     if not parts or '..' in parts or Path(name).is_absolute():
@@ -202,7 +203,8 @@ def prepare_volume_directory(base: str, name: str) -> str:
             below = os.open(part, flags | os.O_NOFOLLOW, dir_fd=fd)
             os.close(fd)
             fd = below
-        os.fchmod(fd, 0o777)
+        if os.fstat(fd).st_mode & 0o7777 != 0o777:
+            os.fchmod(fd, 0o777)
     finally:
         os.close(fd)
     return os.path.join(base, *parts)
@@ -1374,7 +1376,7 @@ class NetScheme0:
             if len(m.volumes) > 0:
                 has_private_volume = False
                 for v in m.volumes:
-                    if len(v) > 2 and v[3] == 'private':
+                    if len(v) > 3 and v[3] == 'private':
                         has_private_volume = True
                         break
 
@@ -1389,7 +1391,7 @@ class NetScheme0:
 
                 for v in m.volumes:
                     base = None
-                    if len(v) > 2 and v[3] == 'private':
+                    if len(v) > 3 and v[3] == 'private':
                         if v[0].startswith('/'):
                             error_quit(f"volume {v[0]} is private and have an absolute path")
                         base = str(self.get_private_mount_dir())
