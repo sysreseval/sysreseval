@@ -2141,7 +2141,11 @@ class TestContainerEngines:
     def test_an_instructor_starts_a_project_with_an_engine(self, tmp_path):
         async def go():
             over = {**PROXY_OVER, 'limits': {'start_interval': 0}}
-            async with Harness(tmp_path, web_over=over, mock_env=BOTH_ENGINES, host_over={'max_projects': 6}) as h:
+            # six projects on the host, and room to spare: a status poll landing at the end of a
+            # start counts the project (the agent has seen its info.json) and its reservation (not
+            # released yet), so a cap of 6 refused a start, "no host available for a new project",
+            # eleven times in sixty runs
+            async with Harness(tmp_path, web_over=over, mock_env=BOTH_ENGINES, host_over={'max_projects': 7}) as h:
                 prof = who('alice', 'Alice', '', TEACHERS)
                 await h.portal.pool.refresh()
 
