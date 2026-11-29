@@ -130,6 +130,9 @@ def _engine_not_here(engine_name: str) -> str:
     if engine_name == params.container_engine_podman:
         if not os.path.isdir(params.podman_dir):
             return f"the Podman engine is not set up on this host ({params.podman_dir} is missing)"
+    elif engine_name == params.container_engine_kathara_kvm:
+        if not os.path.exists(params.kvm_docker_socket):
+            return f"the kathara-kvm engine is not set up on this host ({params.kvm_docker_socket} is missing)"
     elif not os.path.exists(params.docker_socket_path):
         return f"no Docker daemon on this host ({params.docker_socket_path} is missing)"
     return ''

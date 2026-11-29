@@ -68,13 +68,23 @@ kathara_hint = None          # None: how to get a Kathara with the switch modes,
 kathara_missing_hint = None  # None: what to do on a host whose engine is Kathara and that has no Kathara, by layout
 podman_setup_hint = None     # None: how to prepare a host for the Podman engine, by layout
 vde_switch_hint = None       # None: how to get the switch program of the Podman engine, by layout
-container_engine = "kathara"   # the default engine, what runs the machines of a project when nothing else is asked: "kathara" (Docker through Kathara) or "podman" (rootless Podman under sre_user, on a host prepared by `make podman-setup` or by the package sysreseval-podman)
+kvm_setup_hint = None        # None: how to prepare a host for the kathara-kvm engine, by layout
+container_engine = "kathara"   # the default engine, what runs the machines of a project when nothing else is asked: "kathara" (Docker through Kathara), "podman" (rootless Podman under sre_user, on a host prepared by `make podman-setup` or by the package sysreseval-podman) or "kathara-kvm" (Kathara and Docker in a virtual machine of the host, prepared by `make kvm-setup`: what a host without Docker allows beside Podman, for the labs Podman cannot run)
 container_engine_by_host = {}  # host name -> default engine, for the hosts that differ from container_engine: {"s17": "podman"}
 container_engines_allowed = None      # the engines a host may run projects with: ("podman", "kathara"); None: its default engine only.  A lab that does not accept the default engine (its `container_engines`) then runs with another allowed one
 container_engines_allowed_by_host = {}  # host name -> allowed engines, for the hosts that differ from container_engines_allowed: {"s17": ("podman", "kathara")}
 podman_dir = None            # None: sre_pub_dir/podman: configuration and image store of the Podman engine (a local disk, never NFS)
 podman_uid_ranges = 32       # Podman engine: each project runs in a uid range of its own, so this is how many projects a host runs at once (1: they all share one range)
 vde_switch_program = None    # None: main_sre_dir/bin/sre-vde-switch: the switch of the Podman engine for 'switch' and 'managed' networks, built by `make vde-switch` (checkout) or shipped by the package sysreseval-podman (fhs); the vde_switch of Debian ("/usr/bin/vde_switch") loses the frames above 1518 bytes
+kvm_dir = None               # None: sre_pub_dir/kvm: the image, the disks and the secret of the virtual machine of the kathara-kvm engine (a local disk, never NFS)
+kvm_user = "sre-kvm"         # the account that runs that virtual machine (QEMU, its file daemon, its network), made by the set-up of the engine: never sre_user, whose rights the code of a lab has
+kvm_docker_socket = "/run/sre-kvm/docker.sock"   # the Docker daemon of the virtual machine as the host reaches it: a socket of systemd, whose first connection starts the machine
+kvm_state_file = "/run/sre-kvm/state"            # what the units of the virtual machine say of it (starting, running, stopped, refused and why)
+kvm_memory_mb = 4096         # the memory of the virtual machine at most.  Not set aside: the host gives what the guest uses, but the guest's file cache ends up using all of it while projects run
+kvm_cpus = None              # its processors; None: half of those of the host
+kvm_disk_gb = 40             # the size of its data disk (the images of the labs it runs); the file grows as it fills
+kvm_idle_seconds = 300       # the virtual machine is stopped once it has no project and nothing has used its daemon for this long; 0: it is never stopped
+kvm_start_timeout = 90       # seconds a command waits for the daemon of a virtual machine that is being started
 web_dir = None              # None: main_sre_dir/web (checkout), /usr/share/sysreseval/web (fhs): templates and static files of sre-web
 web_config_file = None       # None: /etc/sreweb/web.toml (checkout), /etc/sysreseval/web.toml (fhs): configuration of sre-web
 agent_config_file = None     # None: /etc/sreweb/agent.toml (checkout), /etc/sysreseval/agent.toml (fhs): configuration of sre-agent
@@ -327,8 +337,15 @@ if podman_setup_hint is None:
 if vde_switch_hint is None:
     vde_switch_hint = ("install the package sysreseval-podman" if _fhs
                        else f"build it with `make vde-switch` in {main_sre_dir}")
+if kvm_setup_hint is None:
+    kvm_setup_hint = ("the kathara-kvm engine is not in the packages yet: prepare this host from a checkout of SRE "
+                      "(`make kvm-setup` then `make kvm-image`, as root)" if _fhs
+                      else f"prepare this host for the kathara-kvm engine with `make kvm-setup` then `make kvm-image` "
+                           f"in {main_sre_dir}, as root")
 if podman_dir is None:
     podman_dir = sre_pub_dir + "/podman"
+if kvm_dir is None:
+    kvm_dir = sre_pub_dir + "/kvm"
 if vde_switch_program is None:
     vde_switch_program = main_sre_dir + "/bin/sre-vde-switch"
 if web_dir is None:
@@ -437,7 +454,8 @@ default_ipv6 = None
 # and `container_engines_allowed_by_host`, and of the `container_engines` attribute of a lab)
 container_engine_kathara = "kathara"
 container_engine_podman = "podman"
-container_engines = (container_engine_kathara, container_engine_podman)
+container_engine_kathara_kvm = "kathara-kvm"
+container_engines = (container_engine_kathara, container_engine_podman, container_engine_kathara_kvm)
 lab_engines_attribute = "container_engines"     # the module attribute of a lab: the engines it accepts
 
 

@@ -1,0 +1,19 @@
+[Unit]
+Description=SRE: the data disk and what the host says, before Docker
+# not before docker.socket: sockets come before every service (an ordering cycle otherwise);
+# a connection to that socket starts docker.service, which waits for this unit
+Wants=systemd-udev-settle.service
+After=systemd-udev-settle.service local-fs.target
+Before=docker.service containerd.service
+
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+ExecStart=/usr/local/sbin/sre-kvm-boot
+# the console of the machine is a file of the host: what the guest has to say is read there
+StandardOutput=journal+console
+StandardError=journal+console
+
+[Install]
+WantedBy=multi-user.target
+RequiredBy=docker.service containerd.service

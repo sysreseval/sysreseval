@@ -891,6 +891,30 @@ class TestActionUpdate:
         assert run_update(update_env) == 0
         assert 'wipe' in update_env.events and "skipped" not in capsys.readouterr().err
 
+    def test_a_host_of_podman_and_of_the_virtual_machine(self, update_env, tmp_pub_dir, monkeypatch, capsys):
+        """The kathara-kvm engine is there when the socket of its virtual machine is: such a host
+        is wiped with no Docker at all."""
+        (tmp_pub_dir / 'docker.sock').unlink()
+        monkeypatch.setattr(params, 'container_engine', 'podman')
+        monkeypatch.setattr(params, 'container_engines_allowed', ('podman', 'kathara-kvm'))
+        monkeypatch.setattr(params, 'podman_dir', str(tmp_pub_dir / 'no-podman'))
+        monkeypatch.setattr(params, 'kvm_docker_socket', str(tmp_pub_dir / 'kvm.sock'))
+        (tmp_pub_dir / 'kvm.sock').write_text('')
+        assert run_update(update_env) == 0
+        assert 'wipe' in update_env.events and "skipped" not in capsys.readouterr().err
+
+    def test_a_host_where_neither_podman_nor_the_virtual_machine_is_set_up(self, update_env, tmp_pub_dir,
+                                                                           monkeypatch, capsys):
+        monkeypatch.setattr(params, 'container_engine', 'podman')
+        monkeypatch.setattr(params, 'container_engines_allowed', ('podman', 'kathara-kvm'))
+        monkeypatch.setattr(params, 'podman_dir', str(tmp_pub_dir / 'no-podman'))
+        monkeypatch.setattr(params, 'kvm_docker_socket', str(tmp_pub_dir / 'kvm.sock'))
+        assert run_update(update_env) == 0
+        assert 'wipe' not in update_env.events      # the Docker socket of the host is not asked: no engine uses it
+        error = capsys.readouterr().err
+        assert f"the kathara-kvm engine is not set up on this host ({tmp_pub_dir / 'kvm.sock'} is missing)" in error
+        assert "the Podman engine is not set up on this host" in error and "'sre wipe' skipped" in error
+
     def test_a_host_with_two_engines_and_neither_of_them_there(self, update_env, tmp_pub_dir, monkeypatch, capsys):
         (tmp_pub_dir / 'docker.sock').unlink()
         monkeypatch.setattr(params, 'container_engines_allowed', ('kathara', 'podman'))

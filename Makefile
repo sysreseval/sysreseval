@@ -2,7 +2,7 @@
 SHELL:=/bin/bash
 ROOT_DIR:=$(shell dirname $(realpath $(firstword $(MAKEFILE_LIST))))
 
-.PHONY: venv fonts network-plugin podman-setup vde-switch deb release release-setup translations wrappers sre-wrapper install check-debug-mode tests web-tests test functional-tests exam-tests web-exam-tests docker-tests podman-tests all-tests set-debug-mode remove-debug-mode docs api_doc main_docs main_doc_pdf main_doc_html images
+.PHONY: venv fonts network-plugin podman-setup vde-switch kvm-setup kvm-image kvm-tests deb release release-setup translations wrappers sre-wrapper install check-debug-mode tests web-tests test functional-tests exam-tests web-exam-tests docker-tests podman-tests all-tests set-debug-mode remove-debug-mode docs api_doc main_docs main_doc_pdf main_doc_html images
 
 IMAGES_VERSION := $(shell awk '/^VERSION[[:space:]]*\??=/ {print $$NF; exit}' $(ROOT_DIR)/images/Makefile)
 # The images with their own version (the `VERSION_<image> := <version>` lines of images/Makefile), as
@@ -131,6 +131,21 @@ network-plugin:
 # directory of the engine, the user namespace.  As root, once; the recipe is scripts/podman-setup.sh.
 podman-setup:
 	@$(ROOT_DIR)/scripts/podman-setup.sh
+
+# Prepare this host for the kathara-kvm engine (container_engines_allowed of params.py: the labs
+# Podman cannot run, in a Docker daemon inside a KVM virtual machine of the host): the account of
+# the virtual machine with its subordinate ids, its directory and its secret, the units of systemd
+# that start the machine at the first project and stop it after the last.  As root, once; the
+# recipe is scripts/kvm-setup.sh.  Then `make kvm-image`.
+kvm-setup:
+	@$(ROOT_DIR)/scripts/kvm-setup.sh
+
+# The image of that virtual machine (kvm_dir/image): the Debian 13 cloud image, pinned by its
+# checksum, with Docker, the network plugin with the switch types and the relays of SRE.  As root,
+# after `make kvm-setup`, with the Internet; a few minutes.  Nothing is done when the image is
+# there and up to date (FORCE=1 builds it again); the same image serves every host (copy it).
+kvm-image:
+	@FORCE="$(FORCE)" $(ROOT_DIR)/scripts/kvm-image-build.sh
 
 # The vde_switch of the Podman engine for the networks of mode 'switch' and 'managed'
 # (bin/sre-vde-switch, params.vde_switch_program): the switch of the Kathara network plugin, vde-2
@@ -278,8 +293,10 @@ PODMAN_TESTS = ${ROOT_DIR}/tests/test_podman_lifecycle.py
 # a project of each engine at once, on a host that allows both (container_engines_allowed of
 # params.py): run with the tests of either engine, skipped as a whole on a host with one
 BOTH_ENGINES_TESTS = ${ROOT_DIR}/tests/test_both_engines_lifecycle.py
+# the virtual machine of the kathara-kvm engine, on a host set up for it (`make kvm-tests`)
+KVM_TESTS = ${ROOT_DIR}/tests/test_kvm_lifecycle.py
 TESTS_IGNORE = --ignore=${ROOT_DIR}/tests/test_exam_mode.py --ignore=${ROOT_DIR}/tests/test_exam_mode_web.py \
-	$(addprefix --ignore=,$(DOCKER_TESTS) $(PODMAN_TESTS) $(BOTH_ENGINES_TESTS))
+	$(addprefix --ignore=,$(DOCKER_TESTS) $(PODMAN_TESTS) $(BOTH_ENGINES_TESTS) $(KVM_TESTS))
 tests:
 	$(PYTEST) ${ROOT_DIR}/tests/ $(TESTS_IGNORE)
 
@@ -362,6 +379,15 @@ docker-tests:
 # the life of a project checked on Podman itself, then the lab files of lab/sre/ as above.
 podman-tests:
 	$(PYTEST) $(PODMAN_TESTS) $(BOTH_ENGINES_TESTS) ${ROOT_DIR}/tests/test_docker_labs.py
+
+# The kathara-kvm engine with its real virtual machine, on a host that allows the engine
+# (container_engines_allowed of params.py, after `make kvm-setup` and `make kvm-image`; as root,
+# skipped otherwise): the machine started by the first project and stopped after the last, what
+# the engine refuses, a user of the host who may not reach its daemon.  On a host whose default
+# engine it is, also the Docker lifecycle tests and the lab files of lab/sre/, which then ask the
+# daemon of the virtual machine.
+kvm-tests:
+	$(PYTEST) $(KVM_TESTS) ${ROOT_DIR}/tests/test_docker_lifecycle.py ${ROOT_DIR}/tests/test_docker_labs.py
 
 # `make tests` already runs the functional tests; the Docker tests need root and a Docker daemon,
 # the exam tests (the two series) root and debug_mode = True.

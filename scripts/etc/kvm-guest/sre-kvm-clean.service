@@ -1,0 +1,15 @@
+[Unit]
+Description=SRE: nothing of an earlier run is left in Docker
+Requires=docker.service
+After=docker.service
+Before=sre-kvm-api.service
+
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+ExecStart=/usr/local/sbin/sre-kvm-clean
+StandardOutput=journal+console
+StandardError=journal+console
+
+[Install]
+WantedBy=multi-user.target

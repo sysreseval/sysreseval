@@ -59,6 +59,35 @@ class TestGetEngine:
         assert Engine.__abstractmethods__, "the contract lists what an engine provides"
 
 
+class TestTheKatharaOfTheEngine:
+    """Every method that acts on a daemon asks one place for Kathara: an engine whose daemon is
+    elsewhere gives its own there (`kathara_kvm_engine`)."""
+
+    def test_the_kathara_of_the_process(self, engine, kathara_class, kathara):
+        assert engine._kathara() is kathara
+        kathara_class.get_instance.assert_called_once_with()
+
+    def test_every_method_asks_there(self, engine, kathara_class, monkeypatch, tmp_path):
+        mine = MagicMock()
+        monkeypatch.setattr(engine, '_kathara', lambda: mine)
+        engine.deploy('lab')
+        engine.undeploy('h')
+        engine.remove_leftovers('h', [])
+        engine.wipe_all()
+        engine.get_lab('h')
+        engine.machine_status('h', 'pc1')
+        engine.exec('h', 'pc1', ['ls'])
+        engine.require_switch_console()
+        engine.switch_exec('h', 'lan', 'vlan/print')
+        engine.switch_ports('h', 'lan')
+        engine.save(str(tmp_path / 'a'), 'h', True, str(tmp_path))
+        engine.restore(str(tmp_path / 'a'), 'lab', str(tmp_path))
+        assert {call[0] for call in mine.method_calls} >= {
+            'deploy_lab', 'undeploy_lab', 'get_machines_api_objects', 'get_links_api_objects', 'wipe',
+            'get_lab_from_api', 'get_machine_stats', 'exec', 'exec_link', 'get_link_ports', 'save_lab', 'restore_lab'}
+        kathara_class.get_instance.assert_not_called()
+
+
 class TestProjectDescription:
     """Describing a project asks nothing of the Docker daemon: `Kathara.get_instance()`, whose
     first call connects to it and resets the effective uid, is never called."""
@@ -514,5 +543,21 @@ class TestOnlyTheEngineNamesKatharaAndDocker:
         assert found == {}
 
     def test_the_engines_themselves_do(self):
-        for engine in ('kathara_engine.py', 'podman_engine.py'):
+        for engine in ('kathara_engine.py', 'podman_engine.py', 'kathara_kvm_engine.py'):
             assert _engine_names((SRC / 'SRE' / 'engine' / engine).read_text(encoding='utf-8')), engine
+
+    def test_the_engine_of_the_virtual_machine_runs_no_docker_command(self):
+        """A host of that engine has no `docker` command: it asks the daemon through Kathara
+        and the Docker SDK alone."""
+        names = _engine_names((SRC / 'SRE' / 'engine' / 'kathara_kvm_engine.py').read_text(encoding='utf-8'))
+        assert names and not [name for name in names if name.endswith(' command')], names
+
+    def test_the_programs_run_apart_take_nothing_of_kathara_nor_docker(self):
+        """The relay of the virtual machine and the console client run by their path, in the
+        guest or in a container: the standard library alone."""
+        for program in ('kvm_relay.py', 'kvm_console.py', 'tree_changes.py'):
+            tree = ast.parse((SRC / 'SRE' / 'engine' / program).read_text(encoding='utf-8'))
+            imported = {alias.name.split('.')[0] for node in ast.walk(tree) if isinstance(node, ast.Import)
+                        for alias in node.names}
+            imported |= {(node.module or '.').split('.')[0] for node in ast.walk(tree) if isinstance(node, ast.ImportFrom)}
+            assert imported <= set(sys.stdlib_module_names), (program, imported - set(sys.stdlib_module_names))

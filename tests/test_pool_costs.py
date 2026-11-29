@@ -936,9 +936,16 @@ class TestCostPerEngine:
             {'project': 'odd1', 'mem_mb': 200, 'cpu': 0.1, 'engine': 5},
             {'project': 'odd2', 'mem_mb': 200, 'cpu': 0.1, 'engine': 'x' * 40},
             {'project': 'odd3', 'mem_mb': 200, 'cpu': 0.1, 'engine': '../etc'},
-            {'project': 'new1', 'mem_mb': 100, 'cpu': 0.1, 'engine': 'kathara'}]}}})
-        assert [sample.engine for sample in b.labs[LAB].samples.values()] == ['', '', '', '', 'kathara']
+            {'project': 'odd4', 'mem_mb': 200, 'cpu': 0.1, 'engine': '-rf'},
+            {'project': 'new1', 'mem_mb': 100, 'cpu': 0.1, 'engine': 'kathara'},
+            {'project': 'new2', 'mem_mb': 100, 'cpu': 0.1, 'engine': 'kathara-kvm'}]}}})
+        assert [sample.engine for sample in b.labs[LAB].samples.values()] == ['', '', '', '', '', 'kathara', 'kathara-kvm']
         assert b.cost(LAB, 'kathara') == b.cost(LAB)
+
+    def test_every_engine_of_the_pool_has_a_name_the_file_keeps(self):
+        from sreweb.identity import CONTAINER_ENGINES
+        assert all(C.is_engine_name(name) for name in CONTAINER_ENGINES)
+        assert not any(C.is_engine_name(value) for value in ('', '-x', 'a b', 'a/b', 'x' * 33, None, 5, ['podman']))
 
 
 def engine_host(engines, rows=(), *, available=3000, **more):

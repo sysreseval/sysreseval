@@ -75,6 +75,12 @@ class KatharaEngine(Engine):
         logging.getLogger("urllib3.connectionpool").setLevel(logging.ERROR)
         _install_privileged_cgroupns_patch()
 
+    def _kathara(self):
+        """The Kathara the methods below act with: the one of this process, which talks to the
+        Docker daemon of the host.  (Read when called, like the names of this module; an engine
+        whose daemon is elsewhere gives its own.)"""
+        return Kathara.get_instance()
+
     def capture_root_privileges(self):
         # Kathara's PrivilegeHandler is a singleton that captures os.geteuid() on first
         # instantiation. If it initialises after the effective uid is lowered to sre_uid,
@@ -115,12 +121,12 @@ class KatharaEngine(Engine):
     # ---- life of a project --------------------------------------------------------------
 
     def deploy(self, lab):
-        Kathara.get_instance().deploy_lab(lab)
+        self._kathara().deploy_lab(lab)
 
     def undeploy(self, lab_hash):
         # Kathara only sees the containers labelled with the calling user (`SUDO_UID` when the
         # real uid is 0): the callers set it first (utils_privileges.set_sudo_uid_for_username)
-        Kathara.get_instance().undeploy_lab(lab_hash)
+        self._kathara().undeploy_lab(lab_hash)
 
     def remove_leftovers(self, lab_hash, errors):
         """Kathara's undeploy only sees the containers labelled with the calling user: after a
@@ -132,7 +138,7 @@ class KatharaEngine(Engine):
         of its image runs the image without them, see `sre restore`) are removed by Kathara's
         undeploy, but not while a container it could not see was still using them: when such a
         container was removed here, the undeploy is asked again, for the images alone."""
-        kathara = Kathara.get_instance()
+        kathara = self._kathara()
         removed: list[str] = []
         for container in kathara.get_machines_api_objects(lab_hash=lab_hash, all_users=True):
             try:
@@ -159,7 +165,7 @@ class KatharaEngine(Engine):
         return removed
 
     def wipe_all(self):
-        Kathara.get_instance().wipe(all_users=True)
+        self._kathara().wipe(all_users=True)
 
     def force_wipe(self):
         r = subprocess.run(
@@ -175,14 +181,14 @@ class KatharaEngine(Engine):
     # ---- a running project --------------------------------------------------------------
 
     def get_lab(self, lab_hash):
-        return Kathara.get_instance().get_lab_from_api(lab_hash=lab_hash)
+        return self._kathara().get_lab_from_api(lab_hash=lab_hash)
 
     def machine_status(self, lab_hash, machine):
-        s = next(Kathara.get_instance().get_machine_stats(lab_hash=lab_hash, machine_name=machine), None)
+        s = next(self._kathara().get_machine_stats(lab_hash=lab_hash, machine_name=machine), None)
         return None if s is None else s.status
 
     def exec(self, lab_hash, machine, command):
-        return Kathara.get_instance().exec(machine, command, lab_hash=lab_hash, wait=True, stream=False)
+        return self._kathara().exec(machine, command, lab_hash=lab_hash, wait=True, stream=False)
 
     def connect_tty(self, lab_hash, machine, shell):
         # a ValueError raised when an HTTP response of the Docker SDK is closed is ignored from
@@ -197,19 +203,19 @@ class KatharaEngine(Engine):
                 pass
 
         _ur.HTTPResponse.close = _close_no_valueerror
-        Kathara.get_instance().connect_tty(machine, lab_hash=lab_hash, wait=True, shell=shell)
+        self._kathara().connect_tty(machine, lab_hash=lab_hash, wait=True, shell=shell)
 
     # ---- managed switches ---------------------------------------------------------------
 
     def require_switch_console(self):
-        if not hasattr(Kathara.get_instance(), 'exec_link'):
+        if not hasattr(self._kathara(), 'exec_link'):
             raise RuntimeError(f"this Kathara has no switch console ({params.kathara_hint})")
 
     def switch_exec(self, lab_hash, network, command):
-        return Kathara.get_instance().exec_link(network, command, lab_hash=lab_hash)
+        return self._kathara().exec_link(network, command, lab_hash=lab_hash)
 
     def switch_ports(self, lab_hash, network):
-        return Kathara.get_instance().get_link_ports(network, lab_hash=lab_hash)
+        return self._kathara().get_link_ports(network, lab_hash=lab_hash)
 
     def is_network_plugin_error(self, error):
         return type(error).__name__ == _NETWORK_PLUGIN_ERROR
@@ -231,11 +237,11 @@ class KatharaEngine(Engine):
 
     def save(self, archive_path, lab_hash, filesystem_diff, temp_dir):
         with _temp_dir(temp_dir):
-            Kathara.get_instance().save_lab(archive_path, lab_hash=lab_hash, filesystem_diff=filesystem_diff)
+            self._kathara().save_lab(archive_path, lab_hash=lab_hash, filesystem_diff=filesystem_diff)
 
     def restore(self, archive_path, lab, temp_dir):
         with _temp_dir(temp_dir):
-            Kathara.get_instance().restore_lab(archive_path, lab=lab)
+            self._kathara().restore_lab(archive_path, lab=lab)
 
     # ---- images and progress ------------------------------------------------------------
 

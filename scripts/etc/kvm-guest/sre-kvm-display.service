@@ -1,0 +1,15 @@
+[Unit]
+Description=SRE: the X displays of the host for the machines of the labs
+After=sre-kvm-boot.service docker.service
+ConditionPathExists=/etc/sre-kvm/token
+
+[Service]
+EnvironmentFile=/etc/sre-kvm/relay.env
+ExecStart=/usr/bin/python3 /usr/local/sbin/sre-kvm-relay display-guest --listen tcp:${SRE_KVM_HOST_IP} --ports ${SRE_KVM_DISPLAY_PORTS} --connect vsock:2:${SRE_KVM_DISPLAY_PORT} --token /etc/sre-kvm/token
+Restart=always
+RestartSec=1
+StandardOutput=journal+console
+StandardError=journal+console
+
+[Install]
+WantedBy=multi-user.target

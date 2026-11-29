@@ -1,0 +1,17 @@
+[Unit]
+Description=SRE: the Docker daemon of this machine for its host (vsock), with the secret
+# after the clean-up: the host is served once Docker runs and holds nothing of an earlier run
+After=sre-kvm-boot.service docker.socket sre-kvm-clean.service
+Wants=docker.socket sre-kvm-clean.service
+ConditionPathExists=/etc/sre-kvm/token
+
+[Service]
+EnvironmentFile=/etc/sre-kvm/relay.env
+ExecStart=/usr/bin/python3 /usr/local/sbin/sre-kvm-relay api-guest --listen vsock:${SRE_KVM_API_PORT} --connect unix:/run/docker.sock --token /etc/sre-kvm/token
+Restart=always
+RestartSec=1
+StandardOutput=journal+console
+StandardError=journal+console
+
+[Install]
+WantedBy=multi-user.target

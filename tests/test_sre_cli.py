@@ -499,7 +499,7 @@ class TestEngineErrors:
         result = sre_cli(['list'])
         assert result.code == 1 and result.events == []
         assert capsys.readouterr().err == ("sre: container_engine = 'lxc' in params.py: not a container engine "
-                                           "(kathara, podman)\n")
+                                           "(kathara, podman, kathara-kvm)\n")
 
 
 class TestEveryEngineSeesRootAtEntry:

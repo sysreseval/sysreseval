@@ -115,6 +115,28 @@ class TestParseReply:
             parse_reply("garbage\n")
 
 
+class TestCheckedCommands:
+    """The checks of a command and the reading of a reply, apart from the connection: an engine
+    whose switches are elsewhere sends the command by its own way."""
+
+    def test_a_command_as_it_is_sent(self):
+        assert vde_console.checked('  vlan/create 10 \n') == 'vlan/create 10'
+
+    @pytest.mark.parametrize('command, code', [('', 1022), ('  ', 1022), ('a\nb', 1022), ('a\rb', 1022),
+                                               ('shutdown', 1001), ('load /tmp/x', 1001), ('logout', 1001)])
+    def test_a_command_that_is_never_sent(self, command, code):
+        with pytest.raises(SwitchCommandError) as error:
+            vde_console.checked(command)
+        assert error.value.code == code
+
+    def test_the_output_of_a_reply(self):
+        assert vde_console.output_of("0000 DATA END WITH '.'\nVLAN 0010\n.\n1000 Success\n") == 'VLAN 0010'
+        assert vde_console.output_of("1000 Success\n") == ''
+        with pytest.raises(SwitchCommandError) as error:
+            vde_console.output_of("1017 File exists\n")
+        assert (error.value.code, error.value.message) == (1017, 'File exists')
+
+
 class TestParsePorts:
     def test_the_ports_of_a_real_switch(self):
         """What a switch of the Podman engine prints: the plug runs as root of its user namespace."""

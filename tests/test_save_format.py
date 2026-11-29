@@ -356,6 +356,63 @@ class TestDiffMembers:
             save_format.diff_members(str(tmp_path / 'd.tar'))
 
 
+class TestWithoutMounts:
+    """A copy of an archive without what the diff of a machine holds at its mount points: for
+    an engine whose restore hands the diffs over as they are."""
+
+    @pytest.fixture
+    def saved(self, tmp_path):
+        router = diff_tar(tmp_path / 'router.tar', [
+            ('etc/issue', 'file', b'hello\n'), ('data', 'dir', None), ('data/rep/f', 'file', b'x'),
+            ('./data/link', 'link', '/etc'), ('database', 'file', b'kept'), ('etc/data', 'file', b'kept too'),
+            ('srv/www', 'dir', None), ('srv/www/index.html', 'file', b'<p>'), ('srv/www-old', 'file', b'old')])
+        client = diff_tar(tmp_path / 'client.tar', [('data', 'dir', None), ('root/notes', 'file', b'n')])
+        manifest = save_format.manifest('h', [('client', IMAGE, []), ('router', IMAGE, ['/etc/issue.net'])])
+        return archive(tmp_path / 'saved.tar', manifest, [
+            ('images/client.diff.tar', Path(client).read_bytes()), ('images/router.diff.tar', Path(router).read_bytes())])
+
+    @staticmethod
+    def names(path, machine):
+        with tarfile.open(path) as outer, tarfile.open(fileobj=outer.extractfile(f'images/{machine}.diff.tar')) as diff:
+            return [(member.name, diff.extractfile(member).read() if member.isfile() else member.linkname or None)
+                    for member in diff]
+
+    def test_what_is_at_or_below_a_mount_point_is_left_out(self, saved, tmp_path):
+        out = str(tmp_path / 'out.tar')
+        save_format.write_without_mounts(saved, out, {'router': ['/data', '/srv/www']})
+        assert self.names(out, 'router') == [('etc/issue', b'hello\n'), ('database', b'kept'),
+                                             ('etc/data', b'kept too'), ('srv/www-old', b'old')]
+        # the machine that is not named keeps everything, the manifest is the same
+        assert self.names(out, 'client') == self.names(saved, 'client') == [('data', None), ('root/notes', b'n')]
+        assert save_format.read_archive(out) == save_format.read_archive(saved)
+        assert fork_reads(out, {'router', 'client'})['router'][:2] == (IMAGE, ['/etc/issue.net'])
+
+    def test_no_mount_point_is_a_plain_copy(self, saved, tmp_path):
+        out = str(tmp_path / 'out.tar')
+        save_format.write_without_mounts(saved, out, {'router': [], 'nobody': ['/data']})
+        for machine in ('router', 'client'):
+            assert self.names(out, machine) == self.names(saved, machine)
+
+    def test_a_long_name_and_one_that_is_not_ascii_keep_their_place(self, tmp_path):
+        """Their names are in extended headers, which the copy writes again as they were."""
+        long_name = 'srv/' + 'd' * 120 + '/file'
+        diff = diff_tar(tmp_path / 'router.tar', [(long_name, 'file', b'1'), ('root/accent-\u00e9', 'file', b'2'),
+                                                  ('data/x', 'file', b'3')])
+        saved = archive(tmp_path / 'saved.tar', save_format.manifest('h', [('router', IMAGE, [])]),
+                        [('images/router.diff.tar', Path(diff).read_bytes())])
+        out = str(tmp_path / 'out.tar')
+        save_format.write_without_mounts(saved, out, {'router': ['/data']})
+        assert self.names(out, 'router') == [(long_name, b'1'), ('root/accent-\u00e9', b'2')]
+
+    def test_an_archive_that_cannot_be_read(self, tmp_path):
+        (tmp_path / 'bad.tar').write_bytes(b'not a tar at all' * 100)
+        with pytest.raises(EngineError):
+            save_format.write_without_mounts(str(tmp_path / 'bad.tar'), str(tmp_path / 'out.tar'), {'router': ['/data']})
+        saved = archive(tmp_path / 'saved.tar', {}, [('images/router.diff.tar', b'not a tar' * 200)])
+        with pytest.raises(EngineError):
+            save_format.write_without_mounts(saved, str(tmp_path / 'out.tar'), {'router': ['/data']})
+
+
 class TestAnArchiveOfTheFork:
     """`kathara_save_docker.tar.gz`: the inner archive of a save made by the Kathara engine (the
     fork at commit 9f7f5bc, Docker 29) of a project of the lifecycle test lab, in whose router a

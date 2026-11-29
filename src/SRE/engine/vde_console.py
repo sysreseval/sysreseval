@@ -81,6 +81,26 @@ def parse_ports(ports_output: str, vlans_output: str = "") -> dict:
     return ports
 
 
+def checked(command: str) -> str:
+    """*command* as it is sent to a switch, or the :class:`SwitchCommandError` of a command
+    that never is: an empty or multi-line one, and those that stop a switch or load a file."""
+    command = command.strip()
+    if not command or '\n' in command or '\r' in command:
+        raise SwitchCommandError(SUCCESS_CODE + errno.EINVAL, "A command is a single line of text.")
+    if command.split()[0] in FORBIDDEN_COMMANDS:
+        raise SwitchCommandError(SUCCESS_CODE + errno.EPERM, "Operation not permitted")
+    return command
+
+
+def output_of(reply: str) -> str:
+    """What a command printed, from the *reply* of the switch; a command the switch refused
+    raises :class:`SwitchCommandError`."""
+    code, message, output = parse_reply(reply)
+    if code != SUCCESS_CODE:
+        raise SwitchCommandError(code, message)
+    return output
+
+
 class Console:
     """One connection to the management socket *path* of a switch (a context manager).  The socket
     must be a socket owned by *owner_uid*: the process may be root, and the path is in a directory
@@ -128,17 +148,10 @@ class Console:
     def exec(self, command: str) -> str:
         """Run one command and return what it printed.  A command the switch refuses, and one
         that is never passed to it, raise :class:`SwitchCommandError` (code 1000 + errno)."""
-        command = command.strip()
-        if not command or '\n' in command or '\r' in command:
-            raise SwitchCommandError(SUCCESS_CODE + errno.EINVAL, "A command is a single line of text.")
-        if command.split()[0] in FORBIDDEN_COMMANDS:
-            raise SwitchCommandError(SUCCESS_CODE + errno.EPERM, "Operation not permitted")
+        command = checked(command)
         try:
             self._socket.sendall(f"{command}\n".encode('utf-8'))
             reply = self._read()
         except OSError as e:
             raise EngineError(f"the console of the switch does not answer ({self.path}): {e.strerror or e}") from None
-        code, message, output = parse_reply(reply)
-        if code != SUCCESS_CODE:
-            raise SwitchCommandError(code, message)
-        return output
+        return output_of(reply)

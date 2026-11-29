@@ -1,0 +1,12 @@
+#!/bin/sh
+# In the virtual machine of the kathara-kvm engine of SRE, at each boot, once Docker runs and
+# before the host is served (sre-kvm-clean.service): remove what an earlier run of the virtual
+# machine left.  The machines of a project do not survive a stop of the virtual machine (their
+# switches are gone and SRE never starts a machine again): their stopped containers, their
+# networks and the helper container of the engine would only stay on the disk.
+ids=$(docker ps -aq --filter label=app=kathara)
+[ -z "$ids" ] || docker rm -f -v $ids > /dev/null
+docker rm -f -v sre-kvm-helper > /dev/null 2>&1
+docker network prune -f > /dev/null
+echo "sre-kvm-clean: $(echo $ids | wc -w) machine(s) of an earlier run removed"
+exit 0

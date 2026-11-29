@@ -187,12 +187,113 @@ class TestFiles:
 
     @pytest.mark.parametrize('script', ['scripts/build-deb.sh', 'scripts/network-plugin.sh', 'scripts/podman-setup.sh',
                                         'scripts/vde-switch-build.sh', 'scripts/install.sh',
+                                        'scripts/kvm-setup.sh', 'scripts/kvm-vm.sh', 'scripts/kvm-image-build.sh',
+                                        'scripts/etc/kvm-guest/sre-kvm-boot', 'scripts/etc/kvm-guest/sre-kvm-clean',
+                                        'scripts/etc/kvm-guest/sre-kvm-provision',
                                         'scripts/release.sh',
                                         'scripts/apt-repo.sh', 'debian/sysreseval.postinst', 'debian/sysreseval-agent.postinst',
                                         'debian/sysreseval.postrm', 'debian/sysreseval-podman.postinst',
                                         'debian/sysreseval-podman.postrm', 'debian/set-param'])
     def test_shell_syntax(self, script):
         subprocess.run(['bash', '-n', str(ROOT / script)], check=True)
+
+
+class TestVirtualMachineOfTheKvmEngine:
+    """The kathara-kvm engine on a host: three scripts of a checkout (not packaged yet) and the
+    files put in the image of its virtual machine.  What they do is checked on a real host
+    (`make kvm-tests`); here, that they hold together."""
+    SETUP = (ROOT / 'scripts' / 'kvm-setup.sh').read_text()
+    VM = (ROOT / 'scripts' / 'kvm-vm.sh').read_text()
+    BUILD = (ROOT / 'scripts' / 'kvm-image-build.sh').read_text()
+    GUEST = ROOT / 'scripts' / 'etc' / 'kvm-guest'
+
+    @pytest.mark.parametrize('script', ['kvm-setup.sh', 'kvm-image-build.sh'])
+    def test_help(self, script):
+        result = subprocess.run([str(ROOT / 'scripts' / script), '--help'], capture_output=True, text=True)
+        assert result.returncode == 0 and result.stdout.rstrip().endswith(f"usage: {script}")
+        assert 'kathara-kvm' in result.stdout and 'set -e' not in result.stdout
+
+    def test_the_scripts_are_run_by_their_path(self):
+        for script in ('scripts/kvm-setup.sh', 'scripts/kvm-vm.sh', 'scripts/kvm-image-build.sh',
+                       'scripts/etc/kvm-guest/sre-kvm-boot', 'scripts/etc/kvm-guest/sre-kvm-clean',
+                       'scripts/etc/kvm-guest/sre-kvm-provision'):
+            assert os.access(ROOT / script, os.X_OK), script
+
+    def test_the_units_run_what_the_helper_knows(self):
+        """Each `kvm-vm.sh <word>` a unit of the set-up runs is a case of that script."""
+        asked = set(re.findall(r'\$vm ([a-z-]+)', self.SETUP))
+        known = set(re.findall(r'^([a-z-]+)\)$', self.VM, re.M))
+        assert asked == {'prepare', 'release', 'files', 'net', 'run', 'state', 'stop', 'ended', 'wait-socket'}
+        assert asked <= known and 'modules' in known, asked - known
+        assert '"$VM" modules' in self.BUILD and '"$VM" release' in self.BUILD
+
+    def test_what_the_helper_reads_is_written_by_the_setup(self):
+        read = set(re.findall(r'\$\{?(KVM_[A-Z_]+)', self.VM)) | set(re.findall(r'\$\{?(KVM_[A-Z_]+)', self.BUILD))
+        written = set(re.findall(r'"(KVM_[A-Z_]+)=', self.SETUP))
+        assert read - {'KVM_IMAGE_TIMEOUT'} <= written, read - written
+
+    def test_the_units_of_the_host(self):
+        units = set(re.findall(r'\$UNIT_DIR/(sre-kvm[a-z-]*\.(?:socket|service))', self.SETUP))
+        assert units == {'sre-kvm-docker.socket', 'sre-kvm-relay.service', 'sre-kvm-prepare.service',
+                         'sre-kvm-files.service', 'sre-kvm-net.service', 'sre-kvm.service', 'sre-kvm-display.service'}
+        # the relay only wants the machine (a machine that cannot start must not keep the socket
+        # from being served), ends with it, and neither has a start limit
+        assert "'Wants=sre-kvm.service' 'After=sre-kvm.service' 'StartLimitIntervalSec=0'" in self.SETUP
+        assert "'TriggerLimitIntervalSec=0'" in self.SETUP and '--state $state' in self.SETUP
+        assert self.SETUP.count("'StopWhenUnneeded=yes'") == 4
+        # the socket of the daemon: the group of the commands of SRE, nobody else
+        assert "'SocketMode=0660' 'SocketUser=root' \"SocketGroup=$cli_gid\"" in self.SETUP
+
+    def test_the_network_of_the_machine_does_not_lead_to_the_loopback_of_the_host(self):
+        assert 'exec passt --foreground' in self.VM and '--no-map-gw' in self.VM
+        assert '-netdev user' not in self.VM, "QEMU's own network maps the gateway to the loopback of the host"
+
+    def test_the_files_of_the_guest(self):
+        shipped = sorted(path.name for path in self.GUEST.iterdir())
+        assert shipped == ['sre-kvm-api.service', 'sre-kvm-boot', 'sre-kvm-boot.service', 'sre-kvm-clean',
+                           'sre-kvm-clean.service', 'sre-kvm-display.service', 'sre-kvm-provision']
+        for name in shipped:        # each one checked, and put in the image, by the build
+            assert name in self.BUILD.split('# ---- is there anything to do?')[0], name
+            assert name in self.BUILD.split("echo 'write_files:'")[1], name
+        provision = (self.GUEST / 'sre-kvm-provision').read_text()
+        for unit in (name for name in shipped if name.endswith('.service')):
+            assert unit in provision, f"{unit} is not enabled in the image"
+        assert 'put "$RELAY" /usr/local/sbin/sre-kvm-relay' in self.BUILD
+        for unit in ('sre-kvm-api.service', 'sre-kvm-display.service'):
+            assert '/usr/local/sbin/sre-kvm-relay' in (self.GUEST / unit).read_text()
+
+    def test_no_ordering_cycle_in_the_guest(self):
+        """A service ordered before a socket unit comes before every service: systemd then drops
+        the socket of Docker (seen on the first image)."""
+        boot = (self.GUEST / 'sre-kvm-boot.service').read_text()
+        before = re.search(r'^Before=(.*)$', boot, re.M).group(1).split()
+        assert before == ['docker.service', 'containerd.service']
+
+    def test_the_guest_is_told_the_same_things_by_both_sides(self):
+        """The configuration disk the set-up writes and the boot script that reads it."""
+        boot = (self.GUEST / 'sre-kvm-boot').read_text()
+        written = set(re.findall(r'(SRE_KVM_[A-Z_]+)=%s', self.SETUP))
+        read = set(re.findall(r'\$\{?(SRE_KVM_[A-Z_]+)', boot))
+        assert written == read == {'SRE_KVM_TOKEN', 'SRE_KVM_SHARED', 'SRE_KVM_HOST_IP', 'SRE_KVM_API_PORT',
+                                   'SRE_KVM_DISPLAY_PORT', 'SRE_KVM_DISPLAY_PORTS'}
+        for serial in ('sredata', 'sreconf'):
+            assert f'serial={serial}' in self.VM and f'virtio-{serial}' in boot
+        assert 'tag=srehome' in self.VM and 'virtiofs srehome' in boot
+
+    def test_one_network_card_for_the_build_and_for_the_machine(self):
+        """The guest's network configuration, written at the build, names the card by its address."""
+        mac = re.search(r'^NIC_MAC=(\S+)', self.BUILD, re.M).group(1)
+        assert f'mac={mac}' in self.VM
+
+    def test_the_image_is_pinned(self):
+        assert re.search(r'^DEBIAN_SHA512=[0-9a-f]{128}$', self.BUILD, re.M)
+        assert 'sha512sum' in self.BUILD and 'curl -fsSL' in self.BUILD
+
+    def test_the_makefile(self):
+        makefile = (ROOT / 'Makefile').read_text()
+        assert 'kvm-setup:\n\t@$(ROOT_DIR)/scripts/kvm-setup.sh' in makefile
+        assert 'kvm-image:\n\t@FORCE="$(FORCE)" $(ROOT_DIR)/scripts/kvm-image-build.sh' in makefile
+        assert 'kvm-tests:' in makefile and 'tests/test_kvm_lifecycle.py' in makefile
 
 
 class TestHostWithoutDocker:

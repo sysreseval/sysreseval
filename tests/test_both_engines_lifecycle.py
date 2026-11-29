@@ -32,8 +32,8 @@ try:
     _ALLOWED = params.host_allowed_engines()
 except ValueError as e:
     pytest.skip(str(e), allow_module_level=True)
-if set(_ALLOWED) != set(params.container_engines):
-    pytest.skip("this host does not allow both container engines (container_engines_allowed / "
+if not {params.container_engine_kathara, params.container_engine_podman} <= set(_ALLOWED):
+    pytest.skip("this host does not allow both Kathara and Podman (container_engines_allowed / "
                 "container_engines_allowed_by_host)", allow_module_level=True)
 
 from SRE.archive_summary import read_archive  # noqa: E402
@@ -43,7 +43,7 @@ from test_docker_lifecycle import (  # noqa: E402, F401  (docker_client, labs_di
     _user_public_dir, docker_client, labs_dir, no_exam)
 
 KATHARA, PODMAN = params.container_engine_kathara, params.container_engine_podman
-DEFAULT, OTHER = _ALLOWED[0], _ALLOWED[1]
+DEFAULT, OTHER = (name for name in _ALLOWED if name in (KATHARA, PODMAN))     # in the order of the host
 PODMAN_ENGINE = PodmanEngine()      # asked as root: its commands run as the sre account, like those of the CLI
 START_TIMEOUT = 1800                # seconds: a first start pulls the image, and Podman copies it for a uid range
 

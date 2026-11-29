@@ -20,6 +20,7 @@ from SRE.engine.kathara_engine import KatharaEngine
 from SRE.engine.podman_engine import PodmanEngine
 
 KATHARA, PODMAN = params.container_engine_kathara, params.container_engine_podman
+KVM = params.container_engine_kathara_kvm
 ALICE = '20261118091203@@@sre@dhcp.py@@@alice'
 BOB = '20261118091540@@@sre@nfs.py@@@bob'
 
@@ -89,10 +90,10 @@ class TestTheEnginesOfAHost:
 
     @pytest.mark.parametrize('allowed, message', [
         ((KATHARA, 'lxc'), "container_engines_allowed = ('kathara', 'lxc') in params.py: 'lxc' is not a container engine "
-                           "(kathara, podman)"),
+                           "(kathara, podman, kathara-kvm)"),
         ('podman', "container_engines_allowed = 'podman' in params.py: a list of container engines is expected "
-                   "(kathara, podman)"),
-        ((), "container_engines_allowed = () in params.py: a list of container engines is expected (kathara, podman)"),
+                   "(kathara, podman, kathara-kvm)"),
+        ((), "container_engines_allowed = () in params.py: a list of container engines is expected (kathara, podman, kathara-kvm)"),
         ((PODMAN,), "container_engines_allowed = ('podman',) in params.py: the default engine of this host, "
                     "'kathara', is not among them"),
     ])
@@ -133,10 +134,10 @@ class TestTheEnginesOfALab:
         assert lab_engines(SimpleNamespace(container_engines=value)) == expected
 
     @pytest.mark.parametrize('value, message', [
-        ('kathara', "container_engines = 'kathara': a list of container engines is expected (kathara, podman)"),
-        ((), "container_engines = (): a list of container engines is expected (kathara, podman)"),
-        (('docker',), "container_engines = ('docker',): 'docker' is not a container engine (kathara, podman)"),
-        (True, "container_engines = True: a list of container engines is expected (kathara, podman)"),
+        ('kathara', "container_engines = 'kathara': a list of container engines is expected (kathara, podman, kathara-kvm)"),
+        ((), "container_engines = (): a list of container engines is expected (kathara, podman, kathara-kvm)"),
+        (('docker',), "container_engines = ('docker',): 'docker' is not a container engine (kathara, podman, kathara-kvm)"),
+        (True, "container_engines = True: a list of container engines is expected (kathara, podman, kathara-kvm)"),
     ])
     def test_a_bad_attribute(self, value, message):
         with pytest.raises(ValueError) as error:
@@ -183,7 +184,7 @@ class TestTheChoice:
     def test_a_name_that_is_no_engine(self):
         with pytest.raises(EngineChoiceError) as error:
             choose_engine('lxc', (PODMAN, KATHARA))
-        assert str(error.value) == "'lxc' is not a container engine (kathara, podman)"
+        assert str(error.value) == "'lxc' is not a container engine (kathara, podman, kathara-kvm)"
 
 
 class TestOneEnginePerName:
@@ -354,7 +355,7 @@ class TestTheStoresThatHaveAnImage:
     def stores(self, monkeypatch):
         """``stores[name]`` = the images of the store of that engine, or an `EngineError` for
         an engine that is not installed; ``stores.asked`` = the engines asked, in order."""
-        held = {KATHARA: {'debian:13'}, PODMAN: {'debian:13', 'alpine:3'}}
+        held = {KATHARA: {'debian:13'}, PODMAN: {'debian:13', 'alpine:3'}, KVM: set()}
         asked = []
 
         def get_engine(name=None):
@@ -375,7 +376,7 @@ class TestTheStoresThatHaveAnImage:
     def test_without_a_name_the_default_engine_is_the_one_served(self, host, stores):
         host(default=PODMAN, allowed=(PODMAN, KATHARA))
         assert engine_package.image_sources('debian:13') == [KATHARA]
-        assert stores.asked == [KATHARA]
+        assert stores.asked == [KATHARA, KVM]       # the allowed engines first, then the others SRE knows
 
     def test_an_engine_the_host_does_not_allow_is_a_source(self, host, stores):
         """A host switched from Docker to Podman: its Docker store still has the images."""
@@ -388,9 +389,9 @@ class TestTheStoresThatHaveAnImage:
         stores.held[KATHARA] = EngineError('the Kathara engine is asked for on this host and it is not installed')
         unreachable = set()
         assert engine_package.image_sources('debian:13', PODMAN, unreachable) == []
-        assert unreachable == {KATHARA} and stores.asked == [KATHARA]
+        assert unreachable == {KATHARA} and stores.asked == [KATHARA, KVM]
         assert engine_package.image_sources('alpine:3', PODMAN, unreachable) == []
-        assert stores.asked == [KATHARA]            # not asked again
+        assert stores.asked == [KATHARA, KVM, KVM]  # the one that did not answer is not asked again
         assert engine_package.image_sources('debian:13', PODMAN) == []      # nothing to keep: asked each time
 
     def test_parameters_that_name_no_engine(self, host, stores):

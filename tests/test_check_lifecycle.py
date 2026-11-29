@@ -308,9 +308,9 @@ class TestTheEnginesALabAccepts:
         assert said in out and "All checks passed." in out
 
     @pytest.mark.parametrize('value, said', [
-        ('"kathara"', "container_engines = 'kathara': a list of container engines is expected (kathara, podman)"),
-        ('("docker",)', "container_engines = ('docker',): 'docker' is not a container engine (kathara, podman)"),
-        ('()', "container_engines = (): a list of container engines is expected (kathara, podman)"),
+        ('"kathara"', "container_engines = 'kathara': a list of container engines is expected (kathara, podman, kathara-kvm)"),
+        ('("docker",)', "container_engines = ('docker',): 'docker' is not a container engine (kathara, podman, kathara-kvm)"),
+        ('()', "container_engines = (): a list of container engines is expected (kathara, podman, kathara-kvm)"),
     ])
     def test_a_value_that_is_not_a_list_of_engines(self, check_env, capsys, value, said):
         check_env('bad.py', lambda t: t + f"\ncontainer_engines = {value}\n")

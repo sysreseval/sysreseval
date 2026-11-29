@@ -48,6 +48,29 @@ SRE_PY = Path(params.__file__).resolve().parents[2] / 'src' / 'sre.py'
 SWITCH_LAB = Path(__file__).parent / 'labs' / 'switch_test_lab.py'
 PROJECTS = Path(params.sre_projects_dir)
 
+# The default engine of the host, read when the module is collected (the fixture of conftest.py
+# gives every test the Kathara one).  With kathara-kvm the daemon of these tests is the one of
+# the virtual machine of the host: the same Kathara and the same Docker, somewhere else.  What
+# differs there: the root of a machine is not root on the host (a privileged lab is deployed
+# without root, and a file a machine writes in a directory of the host belongs to a subordinate
+# id of the account of the virtual machine), and the machines only see the public directory
+# of a project (no private volume).
+try:
+    KVM = params.host_container_engine() == params.container_engine_kathara_kvm
+except ValueError:      # `sre start` will say it
+    KVM = False
+
+
+def _host_id(machine_id: int) -> int:
+    """The uid (or gid) on the host of the user *machine_id* of a machine."""
+    if not KVM:
+        return machine_id
+    with open('/etc/subuid', encoding='utf-8') as f:
+        first = next(int(fields[1]) for fields in (line.strip().split(':') for line in f)
+                     if fields[0] == params.kvm_user)
+    return first + machine_id
+
+
 NON_PRIVILEGED_LAB = '''
 from dataclasses import dataclass
 from SRE.lib_sre import Data0, NetScheme0, Grade0, sre_state
@@ -100,6 +123,9 @@ SHARED_LAB = NON_PRIVILEGED_LAB.replace(
     "_machine_specs = {'router': {}, 'client': {}}",
     "_machine_specs = {'router': {'volumes': [['data', '/data', 'rw', 'private']]}, 'client': {}}")
 assert 'shared_path = True' in SHARED_LAB and "'volumes'" in SHARED_LAB
+if KVM:     # a volume of the public directory of the project: the private ones are refused there
+    SHARED_LAB = SHARED_LAB.replace("'rw', 'private'", "'rw'")
+    assert "'private'" not in SHARED_LAB
 
 ROOT_OWNED_DIRS_CMD = 'mkdir -p /shared/rep_root /data/rep_root && echo x > /shared/rep_root/f && echo x > /data/rep_root/f'
 
@@ -254,11 +280,26 @@ assert 'sre_docker_image("init13")' in PRIVILEGED_INSTRUCTOR_LAB and '"privilege
 # Fixtures / helpers
 # ---------------------------------------------------------------------------
 
+def _client_of_the_virtual_machine(docker):
+    """A client of the Docker daemon of the virtual machine, once it answers: the first
+    connection to its socket starts the machine."""
+    deadline = time.monotonic() + params.kvm_start_timeout
+    while True:
+        try:    # the client asks the daemon its version when it is made
+            client = docker.DockerClient(base_url=f"unix://{params.kvm_docker_socket}")
+            client.ping()
+            return client
+        except Exception:  # noqa: BLE001 - not there yet
+            if time.monotonic() > deadline:
+                raise
+            time.sleep(0.5)
+
+
 @pytest.fixture(scope='module')
 def docker_client():
     docker = pytest.importorskip('docker')
     try:
-        client = docker.from_env()
+        client = _client_of_the_virtual_machine(docker) if KVM else docker.from_env()
         client.ping()
     except Exception as e:  # noqa: BLE001 - any failure means "no usable daemon"
         pytest.skip(f"Docker daemon not reachable: {e}")
@@ -317,17 +358,18 @@ def _user_public_dir(running_lab_name):
 
 
 def _leave_root_owned_dirs(running_lab_name):
-    """Make the router leave a non-empty root-owned directory in /shared and in its private
-    volume, and return the two host-side directories (checked to be root-owned)."""
+    """Make the router leave a non-empty root-owned directory in /shared and in its
+    volume, and return the two host-side directories (checked to be the ones of the root of a
+    machine: root on the host with Docker)."""
     r = _sre('exec', running_lab_name, 'router', 'sh', '-c', ROOT_OWNED_DIRS_CMD)
     assert r.returncode == 0, r.stderr
     user_public_dir = _user_public_dir(running_lab_name)
     assert user_public_dir is not None
-    dirs = (user_public_dir / params.shared_dir_name / 'rep_root',
-            Path(params.private_mount_dir(running_lab_name)) / 'data' / 'rep_root')
+    volume = user_public_dir / 'data' if KVM else Path(params.private_mount_dir(running_lab_name)) / 'data'
+    dirs = (user_public_dir / params.shared_dir_name / 'rep_root', volume / 'rep_root')
     for d in dirs:
         assert (d / 'f').is_file(), d
-        assert d.stat().st_uid == 0, f"precondition: {d} should have been created by root"
+        assert d.stat().st_uid == _host_id(0), f"precondition: {d} should have been created by root"
     return dirs
 
 
@@ -446,8 +488,10 @@ class TestStop:
         assert {c.labels['name'] for c in containers} == machines
         assert all(c.status == 'running' for c in containers)
         # The label convention `stop` has to match: sre for non-privileged labs, the owner
-        # (here the caller, root) for privileged ones.
-        owner = params.get_username_from_running_lab_name(running_lab_name) if label_owner == 'owner' else label_owner
+        # (here the caller, root) for privileged ones.  In the virtual machine of kathara-kvm
+        # nothing is deployed as root: sre for every lab.
+        owner = (params.get_username_from_running_lab_name(running_lab_name) if label_owner == 'owner' and not KVM
+                 else params.sre_user)
         assert all(c.labels['user'].startswith(f'{owner}-') for c in containers), \
             [c.labels['user'] for c in containers]
         assert _networks(docker_client, lab_hash), "the lab network should exist while the lab runs"
@@ -678,7 +722,7 @@ class TestSaveRestore:
         assert (r.returncode, r.stdout) == (0, expected), r.stderr
         new_shared = _user_public_dir(restored) / params.shared_dir_name
         of_www = (new_shared / 'of-www').stat()
-        assert (of_www.st_uid, of_www.st_gid) == (33, 4)
+        assert (of_www.st_uid, of_www.st_gid) == (_host_id(33), _host_id(4))
         # the file that was nobody's in the machines: to whoever restores (root here), its mode kept
         notes = (new_shared / 'notes').stat()
         assert notes.st_uid == 0 and stat.S_IMODE(notes.st_mode) == 0o664
@@ -1248,7 +1292,10 @@ class TestSwitchModes:
         assert grades() == {'pc2 in the VLAN of pc1': 0, 'pc1 reaches pc2': 0}
         r = _sre_user('state', running_lab_name, 'move')
         assert r.returncode == 0, r.stderr
-        assert _ping(pc1, PC2), "the state moved the port of pc2 to VLAN 10"
+        # asked twice: the evaluation has just looked for pc2 from pc1 and found nobody, and a
+        # packet sent while that resolution is still pending fails with it (seen when the state
+        # takes about as long as the resolution, 3 s)
+        assert _ping(pc1, PC2) or _ping(pc1, PC2), "the state moved the port of pc2 to VLAN 10"
         assert grades() == {'pc2 in the VLAN of pc1': 1, 'pc1 reaches pc2': 1}
         r = _sre('state', running_lab_name, 'back')
         assert r.returncode == 0, r.stderr

@@ -349,6 +349,8 @@ systemctl enable --now sre-wipe-at-shutdown.service
 | `make network-plugin` | Kathara VDE network plugin with the switch types, built from the fork and installed in place of the stock plugin (see [Network plugin for the switch types](#network-plugin-for-the-switch-types)). |
 | `make podman-setup` | Prepares the host for the Podman engine, as root: subordinate uids of the `sre` account, its user manager and the resource controllers of its machines, the directory of the engine, and on a host without Docker the address the machines reach the host at (see [Podman engine](#podman-engine-rootless-containers)). |
 | `make vde-switch` | `bin/sre-vde-switch`: the switch of the Podman engine for the networks of mode `switch` and `managed`, the `vde_switch` of the Kathara network plugin built from a pinned, checksummed archive (see [Podman engine](#podman-engine-rootless-containers)). |
+| `make kvm-setup` | Prepares the host for the kathara-kvm engine, as root: the account of its virtual machine, its directory and its secret, the units of systemd that start the machine with the first project and stop it after the last (see [kathara-kvm engine](#kathara-kvm-engine-docker-in-a-virtual-machine)). |
+| `make kvm-image` | The image of that virtual machine (`kvm_dir/image`), built once from the pinned Debian 13 cloud image; `FORCE=1` builds it again. |
 | `make translations` | Compile Qt `.ts → .qm` and gettext `.po → .mo`. |
 | `make docs` | API docs (pdoc) + main docs (Sphinx) → `docs/html/main/`, `docs/html/api/`, `docs/documentation.pdf`. |
 | `make set-debug-mode` / `make remove-debug-mode` | Flip `debug_mode` in `src/SRE/params.py`. |
@@ -365,6 +367,7 @@ make exam-tests                     # exam-mode integration tests (requires debu
 make web-exam-tests                 # the same GUI following an exam of the web site: exam.json written by the web agent on the portal's orders (requires debug_mode=True and the web dependencies; thirteen scenarios, about fourteen minutes)
 make docker-tests                   # the Docker integration tests, left out of make tests and run by make all-tests (root, real containers: start/stop, save/restore, every lab of lab/sre/ from 0 to all its points with its `final` state, the connection log's database on a MariaDB container)
 make podman-tests                   # the same on a host whose engine is Podman (root, real containers: the life of a project checked on Podman, then the labs of lab/sre/), left out of make tests and of make all-tests
+make kvm-tests                      # the kathara-kvm engine with its real virtual machine, on a host set up for it (root): the machine on demand, what the engine refuses, who reaches its daemon; and, on a host whose default engine it is, the Docker tests and the labs of lab/sre/ against the daemon of the virtual machine; left out of make tests and of make all-tests
 make all-tests                      # tests + docker-tests + exam-tests + web-exam-tests
 ```
 
@@ -439,7 +442,7 @@ By default the machines of a lab are Docker containers started through Kathara, 
 The engine is chosen in `params.py`, for the whole site or host by host:
 
 ```python
-container_engine = "kathara"            # the default engine of the site: "kathara" or "podman"
+container_engine = "kathara"            # the default engine of the site: "kathara", "podman" or "kathara-kvm"
 container_engine_by_host = {"s17": "podman", "s18": "podman"}   # the hosts whose default engine differs
 container_engines_allowed = None        # the engines a host may use; None: its default engine alone
 container_engines_allowed_by_host = {}  # the hosts that differ: {"s17": ("podman", "kathara")}
@@ -548,7 +551,7 @@ The choice is recorded in the project (`.private/origin.json`, which a student c
 - `nfs.py` (34 of 64 with Podman): the NFS server of the kernel cannot be started in a rootless machine;
 - `quic.py` (86 of 107 with Podman): nginx does not start with `quic_bpf on`, which loads an eBPF program; the four elements of that server are lost.
 
-Both therefore declare `container_engines = ("kathara",)`: on a host that allows both engines they run with Docker without anyone choosing, and on a host that allows Podman alone `sre start` refuses them instead of starting a project that cannot earn its points.
+Both therefore declare `container_engines = ("kathara", "kathara-kvm")`: on a host that allows Podman and one of those two they run with Docker, on the host or in a virtual machine (see [kathara-kvm engine](#kathara-kvm-engine-docker-in-a-virtual-machine)), without anyone choosing, and on a host that allows Podman alone `sre start` refuses them instead of starting a project that cannot earn its points.
 
 `kubernetes.py` gets every point with both since the setup script hands the `cpuset` controller down to the machines. Six drafts give an untouched project a point or more (`ipv6.py`, `lan-attacks.py`, `openvpn.py`, `tcp.py`, `vlan.py`, `wireguard.py`): the same elements and the same points with both engines. The two labs that allow saving keep, after a save and a restore, the same elements with both engines and across them (`dhcp.py` all of them; `traceroute.py` loses the same ten in the four combinations: its `restore` state does not redo what `final` did).
 
@@ -557,6 +560,84 @@ The states and the evaluations take the same time with both engines. `sre start`
 **AppArmor.** A host with AppArmor on needs nothing more. The machines run under the label of the container runtime (`crun`, or `runc`), a profile of the distribution that confines nothing, and what the labs ask of the kernel gets the same answers as on a host without AppArmor. Checked on a Debian 13 host installed from the packages, AppArmor enforcing, without Docker: 65 probes in a plain machine and in a machine running systemd, the tests of the engine, the 8 labs of `lab/sre` and 15 of the drafts that ask the most of the kernel (a nested Docker, k3s, managed switches, IPsec, WireGuard, NFQUEUE, MPLS, VXLAN, Open vSwitch) give there what they give on a host without AppArmor.
 
 One thing follows from that label. A program of a machine whose path has a profile on the host runs under that profile, in the machine as on the host. The package `tcpdump` of Debian brings one (`/etc/apparmor.d/usr.bin.tcpdump`): under it `tcpdump` reads and writes capture files named `*.pcap` or `*.cap` and files of the home directory or of `/tmp`, nothing else (`tcpdump -w /srv/x.data`: `Permission denied`), and it takes signals from unconfined processes only. For AppArmor the processes of a machine are not unconfined, they carry the label of the runtime: `timeout 5 tcpdump …` then never ends and `kill` does nothing (Ctrl-C in a terminal works: that signal comes from the kernel). This is why the setup script adds its two lines to the site file of that profile. A profile another package of the host brings for a program the labs run in their machines would need the same lines in its own site file (on the test host only `tcpdump` and `man` had one).
+
+### kathara-kvm engine (Docker in a virtual machine)
+
+A third engine, for the hosts that have no Docker: with **kathara-kvm** the machines of a lab are Docker containers started through Kathara, as with the default engine, but the Docker daemon runs **inside a KVM virtual machine of the host**. `sre` and the web agent stay on the host. It is meant to stand beside Podman:
+
+```python
+container_engine = "podman"
+container_engines_allowed = ("podman", "kathara-kvm")     # or host by host: container_engines_allowed_by_host
+```
+
+Podman then runs every lab it can run, and the few labs that need a kernel of their own (a kernel NFS server, an eBPF program: `nfs.py` and `quic.py`, which accept `("kathara", "kathara-kvm")`) are started in the virtual machine without anyone choosing; a privileged caller sends any other lab there with `sre start --engine kathara-kvm`. What it brings over Docker on the host: the root of a machine, and a privileged machine that escapes, are root in the virtual machine, not on the workstation, and **the code of a lab never runs as root** for this engine, as with Podman.
+
+**What the host needs**: processors with hardware virtualization (KVM), the Debian packages `qemu-system-x86`, `virtiofsd`, `passt` and `uidmap`, and Kathara with the Docker SDK for Python (they are in the virtual environment of a checkout). No Docker. The engine is set up from a checkout; it is not in the Debian packages yet, and `scripts/install.sh` does not ask for it.
+
+```bash
+sudo make kvm-setup     # the account of the virtual machine, its directory, the units of systemd
+sudo make kvm-image     # the image of the virtual machine, once (or copy kvm_dir/image from a host that has it)
+```
+
+`make kvm-setup` (`scripts/kvm-setup.sh`; as root, and running it again changes nothing that is already right) creates the system account `sre-kvm` (`kvm_user`, a member of the group `kvm`) with a range of 65536 subordinate uids and gids, the directory `kvm_dir` (`/var/lib/sre/kvm`, closed to everybody else, on a local disk) with the secret of the relay and a small configuration disk, and the units below. `make kvm-image` (`scripts/kvm-image-build.sh`; a few minutes, with the Internet) downloads the Debian 13 cloud image, one dated build pinned by its checksum, and starts it once: cloud-init puts in it Docker with the image store the workstations have, the network plugin of Kathara with the switch types, and the two relays of SRE; AppArmor is off in it as on the workstations, and nobody can log in to it (no ssh, no password: what it has to say is in `kvm_dir/console.log`). The image is the same for every host; what differs per host (the secret, the path of the shared directory, the size of the disk) is on the configuration disk. When the image is another one (`FORCE=1`, or a newer SRE), the disks of a host are made again from it at the next start of its virtual machine: the lab images it held are gone and must be preloaded again.
+
+| Parameter (`params.py`) | Default | Meaning |
+|---|---|---|
+| `kvm_dir` | `sre_pub_dir/kvm` | The image, the disks and the secret of the virtual machine (a local disk, never NFS) |
+| `kvm_user` | `sre-kvm` | The account that runs it: never the `sre` account, whose rights the code of a lab has |
+| `kvm_memory_mb` | 4096 | Its memory at most. Not set aside: the host gives what the guest uses, and gets everything back when it stops; but the file cache of the guest ends up using all of it while projects run, so count it as a budget |
+| `kvm_cpus` | half of those of the host | Its processors |
+| `kvm_disk_gb` | 40 | The size of its data disk (the lab images); the file grows as it fills |
+| `kvm_idle_seconds` | 300 | It is stopped once it runs no project and nothing has used its daemon for this long; 0: never |
+| `kvm_start_timeout` | 90 | Seconds a command waits for the daemon of a virtual machine that is being started |
+
+Run `make kvm-setup` again after changing one of them: the units carry the values.
+
+**The virtual machine is there only while a project needs it.** The host reaches its Docker daemon through one unix socket, `/run/sre-kvm/docker.sock` (group: the one of the commands of SRE, `docker_gid`), which belongs to systemd: the first connection starts a relay, which starts the virtual machine. On a workstation the daemon answers about 9 s later, so the first lab started there takes that much longer (`nfs.py`: 20 s from nothing, 10 s when the machine runs); a lab then takes 1 to 3 s more to start than with Docker on the host, and its states and evaluations the same time. The relay ends `kvm_idle_seconds` after the last project stopped, systemd stops the virtual machine (the guest powers itself off), and nothing of it is left on the host: no process, no memory, and the KVM kernel modules it had loaded are unloaded. A machine that has just started holds 0.5 to 0.9 GiB of the memory of the host, about 1 GiB with a first project; what is left of a project in the guest when the virtual machine stops (it should not be: `sre stop` removes it) is removed at its next boot.
+
+| Unit (`/etc/systemd/system`) | What it is |
+|---|---|
+| `sre-kvm-docker.socket` | The socket of the daemon on the host; enabled, it is the only one that stays |
+| `sre-kvm-relay.service` | The relay of the Docker API (as `sre-kvm`): each connection is carried to the guest, with the secret first |
+| `sre-kvm.service` | QEMU (as `sre-kvm`), with `sre-kvm-prepare.service` (the KVM modules, the disks), `sre-kvm-files.service` (the shared directory) and `sre-kvm-net.service` (its network) |
+| `sre-kvm-display.service` | The relay of the X displays of the host |
+
+**VirtualBox.** KVM and VirtualBox cannot use the virtualization of the processor at the same time, and the workstations run VirtualBox for other courses. Nothing changes for VirtualBox while the virtual machine of SRE is down: the KVM modules are loaded by name when it starts (a blacklist of the site, which only stops their automatic loading, is left alone) and unloaded when it stops. While it runs, VirtualBox refuses to start a machine (`VERR_VMX_IN_VMX_ROOT_MODE`). And while a VirtualBox machine runs, a lab that needs the virtual machine is refused at once, with nothing left behind:
+
+```
+sre: this lab cannot be started while a VirtualBox machine runs on this host
+```
+
+The labs Podman runs are not concerned, and the same lab starts as soon as the VirtualBox machine is stopped.
+
+#### What differs from Docker on the host
+
+**Privileges.** A lab with privileged machines is handled like any other: its machines are deployed, its states applied and its grade computed after `sre` has dropped root for good. Every project belongs to the `sre` user in the virtual machine, whoever started it.
+
+**Files.** The virtual machine sees one directory of the host, the public directory of the projects (`sre_user_public_dir`, which holds the `shared/` directory and the volumes of each project), through a file daemon that maps the users of the guest to the subordinate ids of `sre-kvm`. As with Podman, what the root of a machine writes there belongs on the host to an unprivileged id (the first of that range; uid 1000 of a machine is the first plus 1000), a setuid file left there gives nothing on the host, and a machine cannot read a file a student left there with mode 600. Refused for now, at the start, with a message naming the machine:
+
+- a **private volume** (`['data', '/data', 'rw', 'private']`: its directory is in the private part of the project, which the virtual machine does not see) and a volume given as an absolute path of the host;
+- **published ports** (`ports`).
+
+No lab of `lab/sre` uses either.
+
+**The outside interface.** A `bridged` machine reaches the Internet through the virtual machine, whose own network card is served by `passt` on the host: its connections leave from an address of the host, as sockets of `sre-kvm`. The address the labs call the host (`sre_host_ip`, 172.17.0.1) is the virtual machine there. The **X displays** of the host are relayed: a connection of a machine to a port 6000 to 6099 of that address arrives on the same port of the loopback of the host (the X server of a workstation, the virtual desktops of the web site). Nothing else of the host is reachable that way: neither its other ports nor the services bound to its loopback. The network between the guest and the host is a /24 of its own (10.0.2.0/24: hosts of the site with addresses of that range are not reached from the machines of the labs; `KVM_GUEST_ADDRESS` and `KVM_GUEST_GATEWAY` of the set-up script choose another one).
+
+**Managed switches.** The same console and the same outputs (`sre connect <switch>`, `sre exec`, `switch_cmd()`, `test_switch()`): the management socket of a switch is a file of the virtual machine, which the engine asks through a small container it keeps there.
+
+**Images.** The virtual machine has its own image store, a third one beside those of Docker and Podman: `sre preload-images` fills it like the others (`--engine kathara-kvm` for it alone), and with `--from-other-stores` an image another engine of the host has is copied instead of downloaded.
+
+**Saved projects.** A save file is the same as with the other engines, and restores with any of them. The shared directory and the volumes are restored on the host by SRE itself; what a save made with Docker holds at those places of a machine is left out.
+
+**`sre wipe`** wipes this engine too when its virtual machine runs; a virtual machine that is down has nothing to wipe and is not started for it.
+
+**Who may reach the daemon.** Whoever reaches the Docker daemon of the virtual machine is root in it, not on the host. Its socket on the host is open to the group of the commands of SRE only. The host and the guest talk through vsock, which has no access control (any user of the host may open a connection to a port of the guest): every relayed connection therefore starts with a secret, 32 random bytes kept in `kvm_dir/token` (mode 600) and on the configuration disk of the guest, without which the guest answers nothing.
+
+#### What was checked, and what was not
+
+On a workstation (Debian 13, 12 cores, 16 GB, VirtualBox installed, AppArmor off), from a checkout: the set-up and the build of the image, run twice; with the engine as the only one of the host, the tests of `make kvm-tests` (the life of a project, save and restore with the owners of the files, switches and their console, privileged machines, the student path, `sre wipe`, and the 8 labs of `lab/sre` from an untouched project to every point) and three drafts with the grades Docker gives them on the host (`nfs.py` 64 of 64, `quic.py` 100 and its 7 bonus points, `vlan.py` 100 of 100 with its managed switch); with Podman as the default engine, `nfs.py` and `quic.py` started in the virtual machine without any option, with every point, while `latency.py` ran with Podman, a project of each engine evaluated by one `sre eval-all`, the virtual machine stopped once idle with the memory of the host back to what it was, a user without the group refused by the socket and answered nothing by the guest, a machine reaching a display of the host and nothing else of its loopback, and the exclusion with VirtualBox both ways.
+
+Not done yet: the measures of the web agent for these projects (the load of a pool host, see *Web front-end*), which see nothing of the virtual machine; the Debian package and `scripts/install.sh`; the run of every lab of the drafts against Docker; a host with AppArmor on (the profile Debian ships for `passt` limits where it may create its socket); private volumes and published ports.
 
 ### Dependencies
 

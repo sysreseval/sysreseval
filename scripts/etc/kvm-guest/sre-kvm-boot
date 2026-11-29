@@ -1,0 +1,44 @@
+#!/bin/sh
+# In the virtual machine of the kathara-kvm engine of SRE, at each boot, before Docker starts
+# (sre-kvm-boot.service).  It puts the image store of Docker on the data disk, grown to the size
+# the host gives it, and reads what the host says on its configuration disk: the secret of the
+# relays, the directory of the host to mount at the same path, the address the labs call the
+# host (the bridge of Docker here, where the relay of the X displays listens).
+# While the image is being built there is no configuration disk: the data disk alone is set up.
+set -u
+
+data=/dev/disk/by-id/virtio-sredata
+config=/dev/disk/by-id/virtio-sreconf
+mounted=/run/sre-kvm-config
+bridge=172.17.0.1
+
+mkdir -p /var/lib/sredata /var/lib/docker /var/lib/containerd /etc/sre-kvm /etc/docker "$mounted"
+if [ -b "$data" ]; then
+    blkid "$data" >/dev/null 2>&1 || mkfs.ext4 -q -L sredata "$data"
+    mountpoint -q /var/lib/sredata || mount "$data" /var/lib/sredata
+    resize2fs "$data" >/dev/null 2>&1 || true
+fi
+mkdir -p /var/lib/sredata/docker /var/lib/sredata/containerd
+mountpoint -q /var/lib/docker || mount --bind /var/lib/sredata/docker /var/lib/docker
+mountpoint -q /var/lib/containerd || mount --bind /var/lib/sredata/containerd /var/lib/containerd
+
+if [ -b "$config" ] && mount -o ro "$config" "$mounted" 2>/dev/null; then
+    if [ -r "$mounted/config.env" ]; then
+        . "$mounted/config.env"
+        (umask 077; printf '%s\n' "$SRE_KVM_TOKEN" > /etc/sre-kvm/token)
+        printf 'SRE_KVM_HOST_IP=%s\nSRE_KVM_API_PORT=%s\nSRE_KVM_DISPLAY_PORT=%s\nSRE_KVM_DISPLAY_PORTS=%s\n' \
+            "$SRE_KVM_HOST_IP" "$SRE_KVM_API_PORT" "$SRE_KVM_DISPLAY_PORT" "$SRE_KVM_DISPLAY_PORTS" > /etc/sre-kvm/relay.env
+        bridge="$SRE_KVM_HOST_IP"
+        mkdir -p "$SRE_KVM_SHARED"
+        mountpoint -q "$SRE_KVM_SHARED" || mount -t virtiofs srehome "$SRE_KVM_SHARED"
+    fi
+    umount "$mounted"
+fi
+
+# the image store the workstations have (not the one of containerd, which keeps every image
+# twice), and the bridge of Docker at the address the labs call the host
+printf '{\n  "features": {"containerd-snapshotter": false},\n  "bip": "%s/16"\n}\n' "$bridge" > /etc/docker/daemon.json
+echo "sre-kvm-boot: data $(df -h --output=size,used /var/lib/sredata 2>/dev/null | tail -n 1 | tr -s ' '), bridge $bridge," \
+    "secret $([ -s /etc/sre-kvm/token ] && echo read || echo none)," \
+    "shared ${SRE_KVM_SHARED:-none} $(mountpoint -q "${SRE_KVM_SHARED:-/nonexistent}" && echo mounted || echo 'not mounted')"
+exit 0

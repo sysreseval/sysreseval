@@ -66,10 +66,12 @@
   },
   "@engines": {
     "nfs.py": [
-      "kathara"
+      "kathara",
+      "kathara-kvm"
     ],
     "quic.py": [
-      "kathara"
+      "kathara",
+      "kathara-kvm"
     ]
   },
   "@subtitle lan": {

@@ -86,6 +86,13 @@ MAX_ENGINE_NAME = 32    # the longest engine name kept (the pool only passes the
 MAX_ENGINES_IN_A_FILE = 4   # the samples read from a file per lab: MAX_SAMPLES times this at most
 
 
+def is_engine_name(value) -> bool:
+    """Whether *value*, read from the file of the book, has the shape of the name of a
+    container engine: a word of letters, digits, `_` and `-` (`kathara-kvm`)."""
+    return (isinstance(value, str) and 0 < len(value) <= MAX_ENGINE_NAME
+            and value.replace('-', '_').isidentifier() and not value.startswith('-'))
+
+
 def lab_key(name: str) -> str:
     """A lab name in the form of the lab list (``sre/dhcp.py``), from that form or from the one
     of a project (``sre@dhcp.py``): the key of a lab in the book."""
@@ -314,7 +321,7 @@ class CostBook:
                 if not isinstance(name, str) or not name or len(name) > MAX_NAME or memory is None or processors is None:
                     continue
                 engine = item.get(SAMPLE_ENGINE)    # none in a file of before: the sample counts for the lab alone
-                engine = engine if isinstance(engine, str) and 0 < len(engine) <= MAX_ENGINE_NAME and engine.isidentifier() else ''
+                engine = engine if is_engine_name(engine) else ''
                 record.samples[name] = Sample(memory, processors, int(figure(item.get(SAMPLE_CONTAINERS)) or 0),
                                               figure(item.get(SAMPLE_AT)) or 0.0, engine)
             if record.weight is not None or record.samples:

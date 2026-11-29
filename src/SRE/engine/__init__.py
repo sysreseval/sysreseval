@@ -1,8 +1,9 @@
 """The container engines of SRE: what deploys the machines of a project and acts on them.
 
 ``get_engine(name)`` gives the engine of that name, one object per name and process; ``base``
-says what an engine provides.  Two engines: Kathara over Docker (``kathara_engine``) and
-rootless Podman (``podman_engine``).
+says what an engine provides.  Three engines: Kathara over Docker (``kathara_engine``),
+rootless Podman (``podman_engine``), and Kathara over a Docker daemon that runs in a virtual
+machine of the host (``kathara_kvm_engine``).
 
 A project is run by one engine, chosen when it is created (``choice``) among those the host
 allows (``params.host_allowed_engines()``, the default one first) and recorded in the project
@@ -27,6 +28,14 @@ def _new_engine(name: str) -> Engine:
     if name == params.container_engine_podman:
         from .podman_engine import PodmanEngine
         return PodmanEngine()
+    if name == params.container_engine_kathara_kvm:
+        try:
+            from .kathara_kvm_engine import KatharaKvmEngine
+        except ImportError as e:    # the engine needs Kathara and the Docker SDK on the host, not Docker
+            raise EngineError(f"the kathara-kvm engine is asked for on this host (container_engine and "
+                              f"container_engines_allowed of params.py) and Kathara is not installed ({e}): "
+                              f"{params.kathara_hint}") from None
+        return KatharaKvmEngine()
     if name != params.container_engine_kathara:
         raise EngineError(f"{name!r} is not a container engine ({', '.join(params.container_engines)})")
     try:

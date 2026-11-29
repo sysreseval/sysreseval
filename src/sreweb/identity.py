@@ -49,7 +49,7 @@ STATUS_ENGINES = 'engines'
 STATUS_DEFAULT_ENGINE = 'default_engine'
 #: The container engines (``SRE.params.container_engines``, which the portal does not import;
 #: kept equal by tests/test_web_identity.py).
-CONTAINER_ENGINES = ('kathara', 'podman')
+CONTAINER_ENGINES = ('kathara', 'podman', 'kathara-kvm')
 #: The key of a lab entry of ``GET /v1/labs`` listing the engines the lab accepts (a lab that
 #: says nothing accepts them all), and the field of a start naming the engine of the project.
 LAB_ENGINES_KEY = 'engines'

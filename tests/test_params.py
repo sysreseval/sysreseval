@@ -315,6 +315,11 @@ class TestCheckoutDefaults:
         assert p.vde_switch_hint == f'build it with `make vde-switch` in {root}'
         assert f'`make venv` in {root}' in p.kathara_missing_hint and '`make podman-setup`' in p.kathara_missing_hint
         assert p.vde_switch_program == root + '/bin/sre-vde-switch' and p.podman_dir == '/var/lib/sre/podman'
+        # the kathara-kvm engine: its directory beside the one of Podman, the commands of a checkout
+        assert p.kvm_dir == '/var/lib/sre/kvm' and p.kvm_user == 'sre-kvm'
+        assert f'`make kvm-setup` then `make kvm-image` in {root}, as root' in p.kvm_setup_hint
+        assert p.kvm_docker_socket == '/run/sre-kvm/docker.sock' and p.kvm_state_file == '/run/sre-kvm/state'
+        assert (p.kvm_memory_mb, p.kvm_cpus, p.kvm_disk_gb, p.kvm_idle_seconds, p.kvm_start_timeout) == (4096, None, 40, 300, 90)
         assert p.web_dir == root + '/web' and p.web_config_file == '/etc/sreweb/web.toml'
         assert p.agent_config_file == '/etc/sreweb/agent.toml'
 
@@ -367,6 +372,8 @@ class TestFhsLayout:
         assert 'sysreseval-podman' in p.kathara_missing_hint and '/etc/sysreseval/params.py' in p.kathara_missing_hint
         assert p.vde_switch_program == '/usr/lib/sysreseval/bin/sre-vde-switch'
         assert p.podman_dir == '/var/lib/sre/podman'
+        # the kathara-kvm engine is not in the packages yet: the hint says so
+        assert p.kvm_dir == '/var/lib/sre/kvm' and 'not in the packages yet' in p.kvm_setup_hint
         assert p.web_dir == '/usr/share/sysreseval/web' and p.web_config_file == '/etc/sysreseval/web.toml'
         assert p.agent_config_file == '/etc/sysreseval/agent.toml'
 

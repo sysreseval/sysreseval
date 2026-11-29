@@ -23,6 +23,7 @@ import posixpath
 import re
 import shutil
 import tarfile
+import tempfile
 from dataclasses import dataclass, field
 
 from .base import EngineError
@@ -242,6 +243,44 @@ def extract_diff(path: str, machine: str, destination: str):
                 shutil.copyfileobj(source, out)
     except (tarfile.TarError, KeyError, OSError, EOFError) as e:
         raise _invalid(f"the files of machine '{machine}': {e}") from None
+
+
+def _from_root(name: str) -> str:
+    """The name of a member of a diff tar as a path from `/`."""
+    while name.startswith("./"):
+        name = name[2:]
+    return "/" + name.strip("/")
+
+
+def write_without_mounts(source: str, destination: str, mounts: dict):
+    """Write in *destination* a copy of the archive *source* where the diff of each machine of
+    *mounts* (machine name → its mount points, see :func:`mount_points`) holds nothing at or
+    below one of them; every other member is copied as it is.
+
+    For an engine that has the diffs unpacked by something that cannot leave paths out (the
+    fork's restore gives a diff to the Docker daemon as it comes): a save made by the fork
+    holds the directory a volume is mounted on, which in the new machine is a directory of the
+    host that the machine may not own."""
+    diffs = {diff_member(machine): points for machine, points in mounts.items() if points}
+    try:
+        with tarfile.open(source, "r:") as outer, tarfile.open(destination, "w") as out:
+            for member in outer:
+                data = outer.extractfile(member) if member.isfile() else None
+                points = diffs.get(member.name)
+                if data is None or not points:
+                    out.addfile(member, data)
+                    continue
+                with tempfile.TemporaryFile(dir=os.path.dirname(destination) or None) as kept_file:
+                    with tarfile.open(fileobj=data, mode="r|") as inner, \
+                            tarfile.open(fileobj=kept_file, mode="w") as kept:
+                        for entry in inner:
+                            if not under_a_mount(_from_root(entry.name), points):
+                                kept.addfile(entry, inner.extractfile(entry) if entry.isfile() else None)
+                    member.size = kept_file.tell()
+                    kept_file.seek(0)
+                    out.addfile(member, kept_file)
+    except (tarfile.TarError, OSError, EOFError, UnicodeError) as e:
+        raise _invalid(f"its files cannot be read: {e}") from None
 
 
 def _as_bytes(names) -> list[bytes]:
