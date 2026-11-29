@@ -610,6 +610,14 @@ sre: this lab cannot be started while a VirtualBox machine runs on this host
 
 The labs Podman runs are not concerned, and the same lab starts as soon as the VirtualBox machine is stopped.
 
+This is the behaviour of a host where the KVM modules are loaded on demand, as on workstations that blacklist them for VirtualBox. A Debian that loads them at boot (the default) keeps them loaded, and the engine, which only unloads what it loaded, leaves them alone; with a recent kernel KVM then holds the virtualization of the processor from the boot on, and VirtualBox cannot start a machine there at all, with or without SRE.
+
+When the virtual machine cannot be started for another reason, the command says which part failed and where to read why, in a few seconds, and nothing of the machine is left running:
+
+```
+sre: the virtual machine of this host could not be started: its network (passt) could not be started: see journalctl -u sre-kvm-net.service
+```
+
 #### What differs from Docker on the host
 
 **Privileges.** A lab with privileged machines is handled like any other: its machines are deployed, its states applied and its grade computed after `sre` has dropped root for good. Every project belongs to the `sre` user in the virtual machine, whoever started it.
@@ -621,7 +629,7 @@ The labs Podman runs are not concerned, and the same lab starts as soon as the V
 
 No lab of `lab/sre` uses either.
 
-**The outside interface.** A `bridged` machine reaches the Internet through the virtual machine, whose own network card is served by `passt` on the host: its connections leave from an address of the host, as sockets of `sre-kvm`. The address the labs call the host (`sre_host_ip`, 172.17.0.1) is the virtual machine there. The **X displays** of the host are relayed: a connection of a machine to a port 6000 to 6099 of that address arrives on the same port of the loopback of the host (the X server of a workstation, the virtual desktops of the web site). Nothing else of the host is reachable that way: neither its other ports nor the services bound to its loopback. The network between the guest and the host is a /24 of its own (10.0.2.0/24: hosts of the site with addresses of that range are not reached from the machines of the labs; `KVM_GUEST_ADDRESS` and `KVM_GUEST_GATEWAY` of the set-up script choose another one).
+**The outside interface.** A `bridged` machine reaches the Internet through the virtual machine, whose own network card is served by `passt` on the host: its connections leave from an address of the host, as sockets of `sre-kvm`. The address the labs call the host (`sre_host_ip`, 172.17.0.1) is the virtual machine there. The **X displays** of the host are relayed: a connection of a machine to a port 6000 to 6099 of that address arrives on the same port of the loopback of the host (the X server of a workstation, the virtual desktops of the web site). Nothing else of the host is reachable that way: neither its other ports nor the services bound to its loopback, with one exception, names: the virtual machine resolves them through the resolver of the host, whatever it is (a server of the site, or the local stub of systemd-resolved), at an address of its own network. The network between the guest and the host is a /24 of its own (10.0.2.0/24: hosts of the site with addresses of that range are not reached from the machines of the labs; `KVM_GUEST_ADDRESS`, `KVM_GUEST_GATEWAY` and `KVM_GUEST_DNS` of the set-up script choose another one).
 
 **Managed switches.** The same console and the same outputs (`sre connect <switch>`, `sre exec`, `switch_cmd()`, `test_switch()`): the management socket of a switch is a file of the virtual machine, which the engine asks through a small container it keeps there.
 
@@ -631,13 +639,17 @@ No lab of `lab/sre` uses either.
 
 **`sre wipe`** wipes this engine too when its virtual machine runs; a virtual machine that is down has nothing to wipe and is not started for it.
 
+**AppArmor.** A host with AppArmor on needs nothing more. The only program of the engine that Debian confines there is `passt`, whose profile lets it create its socket under `/tmp` or in a home directory and nowhere else: the socket is in a directory of `/tmp` made for each run of the virtual machine, which belongs to `sre-kvm` alone. QEMU has no profile, the one of `virtiofsd` confines nothing, and AppArmor is off inside the virtual machine, as it is on the workstations.
+
 **Who may reach the daemon.** Whoever reaches the Docker daemon of the virtual machine is root in it, not on the host. Its socket on the host is open to the group of the commands of SRE only. The host and the guest talk through vsock, which has no access control (any user of the host may open a connection to a port of the guest): every relayed connection therefore starts with a secret, 32 random bytes kept in `kvm_dir/token` (mode 600) and on the configuration disk of the guest, without which the guest answers nothing.
 
 #### What was checked, and what was not
 
 On a workstation (Debian 13, 12 cores, 16 GB, VirtualBox installed, AppArmor off), from a checkout: the set-up and the build of the image, run twice; with the engine as the only one of the host, the tests of `make kvm-tests` (the life of a project, save and restore with the owners of the files, switches and their console, privileged machines, the student path, `sre wipe`, and the 8 labs of `lab/sre` from an untouched project to every point) and three drafts with the grades Docker gives them on the host (`nfs.py` 64 of 64, `quic.py` 100 and its 7 bonus points, `vlan.py` 100 of 100 with its managed switch); with Podman as the default engine, `nfs.py` and `quic.py` started in the virtual machine without any option, with every point, while `latency.py` ran with Podman, a project of each engine evaluated by one `sre eval-all`, the virtual machine stopped once idle with the memory of the host back to what it was, a user without the group refused by the socket and answered nothing by the guest, a machine reaching a display of the host and nothing else of its loopback, and the exclusion with VirtualBox both ways.
 
-Not done yet: the measures of the web agent for these projects (the load of a pool host, see *Web front-end*), which see nothing of the virtual machine; the Debian package and `scripts/install.sh`; the run of every lab of the drafts against Docker; a host with AppArmor on (the profile Debian ships for `passt` limits where it may create its socket); private volumes and published ports.
+On a Debian 13 host installed for the test, with AppArmor enforcing, no Docker, the KVM modules loaded at boot and names resolved by systemd-resolved (itself a virtual machine, the engine's own running inside it): the set-up and the build of the image, then the same tests of `make kvm-tests`, all passing without a single AppArmor denial, the virtual machine stopped once idle, and a start with `passt` made unusable refused in two seconds with the message above. That host is what showed the two things a workstation hid, the socket of `passt` and a resolver on the loopback.
+
+Not done yet: the measures of the web agent for these projects (the load of a pool host, see *Web front-end*), which see nothing of the virtual machine; the Debian package and `scripts/install.sh`; the run of every lab of the drafts against Docker; Podman and this engine together on a host with AppArmor on (each was checked there alone); private volumes and published ports.
 
 ### Dependencies
 

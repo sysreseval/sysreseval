@@ -223,7 +223,8 @@ class TestVirtualMachineOfTheKvmEngine:
         """Each `kvm-vm.sh <word>` a unit of the set-up runs is a case of that script."""
         asked = set(re.findall(r'\$vm ([a-z-]+)', self.SETUP))
         known = set(re.findall(r'^([a-z-]+)\)$', self.VM, re.M))
-        assert asked == {'prepare', 'release', 'files', 'net', 'run', 'state', 'stop', 'ended', 'wait-socket'}
+        assert asked == {'prepare', 'release', 'files', 'net', 'run', 'state', 'stop', 'ended', 'wait-socket',
+                         'part-failed'}
         assert asked <= known and 'modules' in known, asked - known
         assert '"$VM" modules' in self.BUILD and '"$VM" release' in self.BUILD
 
@@ -246,7 +247,48 @@ class TestVirtualMachineOfTheKvmEngine:
 
     def test_the_network_of_the_machine_does_not_lead_to_the_loopback_of_the_host(self):
         assert 'exec passt --foreground' in self.VM and '--no-map-gw' in self.VM
+        # ...but the guest must resolve names on a host whose resolver is on the loopback
+        # (systemd-resolved): passt carries the DNS queries sent to one address, and only those
+        assert '--dns-forward "$KVM_GUEST_DNS" --dns "$KVM_GUEST_DNS" --dns-host "$resolver"' in self.VM
+        assert ': "${KVM_GUEST_DNS:=${KVM_GUEST_GATEWAY%.*}.3}"' in self.SETUP
         assert '-netdev user' not in self.VM, "QEMU's own network maps the gateway to the loopback of the host"
+
+    def test_the_socket_of_passt_is_where_its_apparmor_profile_lets_it_be(self):
+        """Debian's profile of passt allows a socket under /tmp or in a home directory only (seen
+        on a host with AppArmor on: `apparmor="DENIED" operation="mknod" profile="passt"
+        name="/run/sre-kvm/vm/net.sock"`), and has no site file."""
+        assert 'NET_DIR_PATTERN="/tmp/sre-kvm.' in self.VM and 'mktemp -d "$NET_DIR_PATTERN"' in self.VM
+        assert '--socket "$(readlink "$RUN/net")/net.sock"' in self.VM
+        assert 'addr.path=$RUN/net/net.sock' in self.VM and 'wait-socket $run_dir/vm/net/net.sock' in self.SETUP
+        assert '--socket "$RUN/' not in self.VM
+
+    def test_a_part_that_cannot_start_says_so(self):
+        """The file daemon and the network are started before the machine: when one fails the
+        machine never starts, and nothing else would tell why nor stop the other parts."""
+        for part in ('files', 'net'):
+            assert f'"ExecStopPost=+$vm part-failed {part}"' in self.SETUP
+        failed = self.VM.split('\npart-failed)\n')[1].split('\nended)\n')[0]
+        assert 'state failed "$what"' in failed and 'systemctl --no-block stop sre-kvm-prepare.service' in failed
+        assert '"${SERVICE_RESULT:-success}" != success' in failed
+        # only for a machine that is being started (a part that dies under a running machine
+        # must not take the projects down; and the first reason stays), and the wait for a
+        # socket does not outlive the program that makes it
+        assert '= starting ]; then' in failed and failed.index('= starting ]') < failed.index('state failed')
+        waiting = self.VM.split('\nwait-socket)\n')[1].split('\n    ;;\n')[0]
+        assert '! kill -0 "$MAINPID"' in waiting
+
+    @pytest.mark.parametrize('resolv, resolver', [
+        ('nameserver 127.0.0.53\noptions edns0 trust-ad\nsearch .\n', '127.0.0.53'),
+        ('domain example.org\nnameserver 10.0.0.1\nnameserver 10.0.0.2\n', '10.0.0.1'),
+        ('# nameserver 9.9.9.9\nnameserver fd17::3\nnameserver 192.0.2.7\n', '192.0.2.7'),
+        ('nameserver fd17::3\n', ''), ('', ''),
+    ])
+    def test_the_resolver_of_the_host_named_to_passt(self, tmp_path, resolv, resolver):
+        """The first IPv4 name server of the host's resolv.conf (the machine has IPv4 only)."""
+        program = re.search(r'resolver="\$\(awk \'(.*?)\' /etc/resolv.conf', self.VM).group(1)
+        (tmp_path / 'resolv.conf').write_text(resolv)
+        found = subprocess.run(['awk', program, str(tmp_path / 'resolv.conf')], capture_output=True, text=True, check=True)
+        assert found.stdout.strip() == resolver
 
     def test_the_files_of_the_guest(self):
         shipped = sorted(path.name for path in self.GUEST.iterdir())

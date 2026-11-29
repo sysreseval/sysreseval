@@ -53,7 +53,7 @@ def host(monkeypatch, tmp_path, short_dir):
     monkeypatch.setattr(params, 'kvm_state_file', str(short_dir / 'state'))
     monkeypatch.setattr(params, 'kvm_start_timeout', 2)
     monkeypatch.setattr(params, 'kvm_user', 'sre-kvm')
-    monkeypatch.setattr(kathara_kvm_engine, '_POLL', 0.01)
+    monkeypatch.setattr(kathara_kvm_engine, '_POLL', 0.05)
     monkeypatch.setattr(kathara_kvm_engine, '_PING_TIMEOUT', 1.0)
     subuid = tmp_path / 'subuid'
     subuid.write_text(f"user1:100000:65536\nsre-kvm:{FIRST_ID}:65536\n")
@@ -460,6 +460,38 @@ class TestWaitingForTheDaemon:
         with pytest.raises(EngineError) as error:
             waiting._wait_for_the_daemon()
         assert str(error.value) == said
+
+    def test_the_reason_is_read_after_the_units_had_time_to_write_it(self, waiting, host):
+        """A question that is refused comes back before the units of the machine have written
+        why: read at once, the state would still say "starting" each time, and each question
+        starts the machine again (seen: a command waited its whole delay for a reason that was
+        written half a second after each refusal)."""
+        host.state.write_text('starting\n')
+        server = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
+        server.bind(str(host.socket))
+        server.listen(8)
+
+        asked = []
+
+        def run():
+            while True:
+                try:
+                    connection, _ = server.accept()
+                except OSError:
+                    return
+                asked.append(1)
+                host.state.write_text('starting\n')     # the question starts the machine...
+                connection.close()                      # ...which refuses it at once...
+                threading.Timer(0.005, host.state.write_text,
+                                ['failed its network (passt) could not be started\n']).start()   # ...and says why
+        thread = threading.Thread(target=run, daemon=True)
+        thread.start()
+        with pytest.raises(EngineError) as error:
+            waiting._wait_for_the_daemon()
+        server.close()
+        assert str(error.value) == ("the virtual machine of this host could not be started: its network (passt) "
+                                    "could not be started")
+        assert len(asked) == 2, "said at the second question, not after the whole delay"
 
     def test_a_daemon_that_never_answers(self, waiting, host, monkeypatch):
         monkeypatch.setattr(params, 'kvm_start_timeout', 0.3)

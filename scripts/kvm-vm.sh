@@ -14,13 +14,19 @@
 #                            the users of the guest mapped to the subordinate ids of the account
 #   kvm-vm.sh net            (the account) the network of the machine: outbound only, and no way
 #                            from the guest to the services of the host's loopback
+#   kvm-vm.sh part-failed files|net   (root) after the file daemon or the network, however it
+#                            ended: one that could not be started leaves its reason, and what
+#                            was started for the machine is stopped.  (One that dies under a
+#                            running machine is left to the journal: the machine and the
+#                            projects in it go on without it.)
 #   kvm-vm.sh run            (the account) QEMU, in the foreground
 #   kvm-vm.sh stop           (the account) asks the guest to power down
 #   kvm-vm.sh ended          (root) after QEMU: a start that failed leaves its reason
 #   kvm-vm.sh release        (root) once everything has stopped: unloads the modules this script
 #                            loaded, so that the host is as before
 #   kvm-vm.sh modules        (root) the modules alone, for the build of the image (release undoes it)
-#   kvm-vm.sh wait-socket PATH   returns once the unix socket PATH exists (10 s at most)
+#   kvm-vm.sh wait-socket PATH   returns once the unix socket PATH exists (10 s at most, and
+#                            no longer than the program of the unit lives)
 #   kvm-vm.sh state WORD [WHY]   writes the state file the engine reads
 #
 # The state file holds one line: "starting", "running", "stopped", or "refused REASON TEXT" /
@@ -33,6 +39,10 @@ CONF="${SRE_KVM_CONF:-/etc/sre-kvm/host.env}"
 . "$CONF"
 
 RUN="$(dirname "$KVM_STATE")/vm"        # the sockets of the machine: the account's alone
+# The socket of passt is in a directory of /tmp made for each run, $RUN/net being a link to it:
+# the AppArmor profile Debian ships for passt lets it create its socket under /tmp (where passt
+# puts it by default) or in a home directory, nowhere else, and has no site file to add a path to.
+NET_DIR_PATTERN="/tmp/sre-kvm.XXXXXXXX"
 # the modules this script loaded and has not unloaded yet, kept from one run of the machine to
 # the next: one that was still in use at a `release` is tried again at the following one
 MINE="$(dirname "$KVM_STATE")/modules"
@@ -126,6 +136,9 @@ prepare)
         || refuse image "the image of the virtual machine is not built"
     [ -s "$KVM_DIR/config.img" ] || refuse image "no configuration disk: run kvm-setup.sh again"
     load_modules
+    net_dir="$(mktemp -d "$NET_DIR_PATTERN")"
+    chown "$KVM_USER:$KVM_USER" "$net_dir"
+    ln -sfn "$net_dir" "$RUN/net"
     if [ ! -s "$KVM_DIR/system.qcow2" ] || [ ! -s "$KVM_DIR/data.img" ] \
             || ! cmp -s "$image/stamp" "$KVM_DIR/disks.stamp"; then
         echo "the disks of this host are made from the image $(cat "$image/stamp")"
@@ -149,9 +162,20 @@ files)
 
 net)
     # the guest gets an address of its own and reaches the outside through the host's stack;
-    # the address of its gateway does not lead to the loopback of the host
-    exec passt --foreground --socket "$RUN/net.sock" --ipv4-only --no-map-gw \
-        --address "$KVM_GUEST_ADDRESS" --netmask 24 --gateway "$KVM_GUEST_GATEWAY"
+    # the address of its gateway does not lead to the loopback of the host.  Names: the guest
+    # is told one address of its network, whose DNS queries passt hands to the resolver of the
+    # host, whatever it is (a server of the site, or the stub of systemd-resolved on the
+    # loopback, which passt gives to no guest once the gateway does not lead there).  That
+    # resolver is named to passt: given an address to announce, it no longer reads it itself
+    resolver="$(awk '$1 == "nameserver" && $2 ~ /^[0-9]+\.[0-9]+\.[0-9]+\.[0-9]+$/ { print $2; exit }' /etc/resolv.conf 2>/dev/null)"
+    if [ -n "$resolver" ]; then
+        set -- --dns-forward "$KVM_GUEST_DNS" --dns "$KVM_GUEST_DNS" --dns-host "$resolver"
+    else
+        echo "no IPv4 name server in /etc/resolv.conf: the virtual machine resolves no name" >&2
+        set --
+    fi
+    exec passt --foreground --socket "$(readlink "$RUN/net")/net.sock" --ipv4-only --no-map-gw \
+        --address "$KVM_GUEST_ADDRESS" --netmask 24 --gateway "$KVM_GUEST_GATEWAY" "$@"
     ;;
 
 run)
@@ -168,7 +192,7 @@ run)
         -device "vhost-vsock-pci,guest-cid=$KVM_CID" \
         -chardev "socket,id=fs0,path=$RUN/files.sock" -device vhost-user-fs-pci,chardev=fs0,tag=srehome \
         -device virtio-balloon-pci,free-page-reporting=on \
-        -netdev "stream,id=n0,server=off,addr.type=unix,addr.path=$RUN/net.sock" \
+        -netdev "stream,id=n0,server=off,addr.type=unix,addr.path=$RUN/net/net.sock" \
         -device virtio-net-pci,netdev=n0,mac=52:54:00:53:52:45 \
         -device virtio-rng-pci \
         -display none -serial "file:$KVM_DIR/console.log" \
@@ -184,6 +208,24 @@ stop)
         sleep 0.1
         waited=$((waited + 1))
     done
+    ;;
+
+part-failed)
+    as_root part-failed
+    if [ "${SERVICE_RESULT:-success}" != success ]; then
+        case "${2:-}" in
+            net) what="its network (passt) could not be started: see journalctl -u sre-kvm-net.service";;
+            *) what="its file daemon (virtiofsd) could not be started: see journalctl -u sre-kvm-files.service";;
+        esac
+        # only while the machine is being started: then it never starts, and nothing tells
+        # systemd that what was started for it is no longer needed (stopping the first part
+        # stops the others).  The first reason stays: the other part, stopped by that, ends
+        # badly too, the state being "failed" by then.
+        if [ "$(cut -d' ' -f1 "$KVM_STATE" 2>/dev/null)" = starting ]; then
+            state failed "$what"
+            systemctl --no-block stop sre-kvm-prepare.service 2>/dev/null || true
+        fi
+    fi
     ;;
 
 ended)
@@ -206,6 +248,8 @@ release)
     for module in $MODULES $DEPENDENCIES; do
         unload "$module"
     done
+    net_dir="$(readlink "$RUN/net" 2>/dev/null || true)"
+    case "$net_dir" in /tmp/sre-kvm.*) rm -rf "$net_dir";; esac
     rm -rf "$RUN"
     case "$(cut -d' ' -f1 "$KVM_STATE" 2>/dev/null)" in
         refused|failed) ;;              # the reason stays until the next start
@@ -216,6 +260,8 @@ release)
 wait-socket)
     for _ in $(seq 100); do
         [ -S "$2" ] && exit 0
+        # the program that makes it has ended (systemd names it to this command): no socket will come
+        if [ -n "${MAINPID:-}" ] && ! kill -0 "$MAINPID" 2>/dev/null; then break; fi
         sleep 0.1
     done
     echo "ERROR: $2 did not appear" >&2

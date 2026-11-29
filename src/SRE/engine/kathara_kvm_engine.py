@@ -310,10 +310,13 @@ class KatharaKvmEngine(KatharaEngine):
         while True:
             if self._daemon_answers():
                 return
+            # the state is read after the pause: a question that was refused comes back before
+            # the units have written why (and each question starts the machine again)
+            time.sleep(_POLL)
             state = self._state()
             if state and state[0] in (_STATE_REFUSED, _STATE_FAILED):
-                # a state read right after the first question may be the one of an earlier
-                # start, which that question has just replaced: believed the second time
+                # the reason read after the first question may be the one of an earlier start,
+                # which that question has just replaced: believed the second time
                 gone += 1
                 if gone > 1:
                     raise EngineError(self._why_not(state))
@@ -322,7 +325,6 @@ class KatharaKvmEngine(KatharaEngine):
             if time.monotonic() >= deadline:
                 raise EngineError(f"the virtual machine of this host could not be started: its Docker daemon "
                                   f"did not answer in {params.kvm_start_timeout:g} s")
-            time.sleep(_POLL)
 
     @staticmethod
     def _why_not(state: list) -> str:

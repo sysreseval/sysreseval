@@ -24,10 +24,11 @@
 #
 # Environment: KVM_CID (the vsock address of the guest, 42), KVM_SUBID_FIRST (the first
 # subordinate id when the account has none: above every existing range by default),
-# KVM_ORDERED_UNITS (the units ordered before the machine; empty: none), KVM_GUEST_ADDRESS and
-# KVM_GUEST_GATEWAY (the network between the guest and the host's own stack, a /24 that only
-# exists between them: 10.0.2.15 and 10.0.2.2; hosts of the site with addresses of that /24
-# are not reached from the machines of the labs: choose another one there).
+# KVM_ORDERED_UNITS (the units ordered before the machine; empty: none), KVM_GUEST_ADDRESS,
+# KVM_GUEST_GATEWAY and KVM_GUEST_DNS (the network between the guest and the host's own stack,
+# a /24 that only exists between them: 10.0.2.15, 10.0.2.2, and 10.0.2.3 where the guest finds
+# the resolver of the host; hosts of the site with addresses of that /24 are not reached from
+# the machines of the labs: choose another one there).
 set -e
 
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
@@ -40,6 +41,7 @@ DISPLAY_PORTS=6000-6099             # the X displays :0 to :99 of the host
 : "${KVM_CID:=42}"
 : "${KVM_GUEST_ADDRESS:=10.0.2.15}"
 : "${KVM_GUEST_GATEWAY:=10.0.2.2}"
+: "${KVM_GUEST_DNS:=${KVM_GUEST_GATEWAY%.*}.3}"
 : "${KVM_ORDERED_UNITS=sre-agent.service sysreseval-agent.service sre-wipe-at-shutdown.service}"
 
 case "${1:-}" in
@@ -165,7 +167,7 @@ write_if_changed "$CONF_DIR/host.env" \
     "# written by $(basename "$0") of SRE: the virtual machine of the kathara-kvm engine on this host" \
     "KVM_DIR=$dir" "KVM_USER=$user" "KVM_STATE=$state" "KVM_MEMORY_MB=$memory" "KVM_CPUS=$cpus" \
     "KVM_DISK_GB=$disk" "KVM_CID=$KVM_CID" "KVM_BASE_ID=$base" "KVM_SHARED=$shared" \
-    "KVM_GUEST_ADDRESS=$KVM_GUEST_ADDRESS" "KVM_GUEST_GATEWAY=$KVM_GUEST_GATEWAY" \
+    "KVM_GUEST_ADDRESS=$KVM_GUEST_ADDRESS" "KVM_GUEST_GATEWAY=$KVM_GUEST_GATEWAY" "KVM_GUEST_DNS=$KVM_GUEST_DNS" \
     "KVM_VIRTIOFSD=$virtiofsd" "KVM_PYTHON=$(command -v python3)" \
     "KVM_RELAY=$ROOT/src/SRE/engine/kvm_relay.py" && changed=yes
 
@@ -190,11 +192,13 @@ write_if_changed "$UNIT_DIR/sre-kvm-prepare.service" "$header" \
 write_if_changed "$UNIT_DIR/sre-kvm-files.service" "$header" \
     '[Unit]' 'Description=File daemon of the SRE virtual machine' 'StopWhenUnneeded=yes' \
     'Requires=sre-kvm-prepare.service' 'After=sre-kvm-prepare.service' \
-    '[Service]' "User=$user" "ExecStart=$vm files" "ExecStartPost=$vm wait-socket $run_dir/vm/files.sock" && changed=yes
+    '[Service]' "User=$user" "ExecStart=$vm files" "ExecStartPost=$vm wait-socket $run_dir/vm/files.sock" \
+    "ExecStopPost=+$vm part-failed files" 'SuccessExitStatus=1' && changed=yes
 write_if_changed "$UNIT_DIR/sre-kvm-net.service" "$header" \
     '[Unit]' 'Description=Network of the SRE virtual machine' 'StopWhenUnneeded=yes' \
     'Requires=sre-kvm-prepare.service' 'After=sre-kvm-prepare.service' \
-    '[Service]' "User=$user" "ExecStart=$vm net" "ExecStartPost=$vm wait-socket $run_dir/vm/net.sock" && changed=yes
+    '[Service]' "User=$user" "ExecStart=$vm net" "ExecStartPost=$vm wait-socket $run_dir/vm/net/net.sock" \
+    "ExecStopPost=+$vm part-failed net" && changed=yes
 write_if_changed "$UNIT_DIR/sre-kvm.service" "$header" \
     '[Unit]' 'Description=Virtual machine of the kathara-kvm engine of SRE' 'StopWhenUnneeded=yes' \
     'StartLimitIntervalSec=0' \
