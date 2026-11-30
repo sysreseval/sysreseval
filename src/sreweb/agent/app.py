@@ -256,9 +256,10 @@ def vm_sources(cfg, pub_dir, engines=None) -> dict:
     `kvm_memory_mb` (the memory it may take at most) and `kvm_cache_mb` (the file cache its
     guest keeps before giving memory back to the host; 0: it keeps it all).  What `[usage]`
     names when it names a source or the agent is not the one of the machine (as
-    `usage_sources()`), else those of the host when it allows the engine (the cache always the
-    one of `params.py`: what the set-up of the engine told the guest); `''` / 0: no such
-    machine here."""
+    `usage_sources()`), else those of the host when it allows the engine: the memory
+    `params.kvm_memory_of_host()` (the parameter, else half of the memory of the host: the
+    figure the set-up of the engine gave the machine), the cache always the one of
+    `params.py` (what that set-up told the guest); `''` / 0: no such machine here."""
     if _usage_is_configured(cfg, pub_dir):
         return {'kvm_socket': cfg.kvm_socket, 'kvm_cgroup': cfg.kvm_cgroup, 'kvm_memory_mb': cfg.kvm_memory_mb,
                 'kvm_cache_mb': cfg.kvm_cache_mb}
@@ -269,7 +270,7 @@ def vm_sources(cfg, pub_dir, engines=None) -> dict:
     cache = params.kvm_cache_mb
     return {'kvm_socket': params.kvm_observe_socket,
             'kvm_cgroup': cfg.kvm_cgroup or os.path.join(cfg.cgroup_root, 'system.slice', params.kvm_unit),
-            'kvm_memory_mb': cfg.kvm_memory_mb or params.kvm_memory_mb,
+            'kvm_memory_mb': cfg.kvm_memory_mb or params.kvm_memory_of_host(),
             'kvm_cache_mb': cache if isinstance(cache, int) and not isinstance(cache, bool) and cache > 0 else 0}
 
 

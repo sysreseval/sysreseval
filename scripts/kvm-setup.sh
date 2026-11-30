@@ -69,16 +69,25 @@ param() {
         "$SRC" "$1" || fail "cannot read $1 in $SRC/SRE/params.py"
 }
 dir="$(param kvm_dir)"; user="$(param kvm_user)"; socket="$(param kvm_docker_socket)"
-state="$(param kvm_state_file)"; memory="$(param kvm_memory_mb)"; cpus="$(param kvm_cpus)"
+state="$(param kvm_state_file)"; cpus="$(param kvm_cpus)"
+# the memory of the machine: the parameter, or half of the memory of this host when it is None
+# (kvm_memory_of_host() of params.py, which the web agent calls too: one figure for both)
+memory_given="$(param kvm_memory_mb)"
+case "$memory_given" in
+    None) ;;
+    ''|0|*[!0-9]*) fail "kvm_memory_mb = $memory_given: a number of MiB is expected, or None for half of the memory of the host";;
+esac
+memory="$("$PYTHON" -W ignore -c 'import sys; sys.path.insert(0, sys.argv[1]); from SRE import params; print(params.kvm_memory_of_host())' \
+    "$SRC")" || fail "cannot compute the memory of the virtual machine from $SRC/SRE/params.py"
 disk="$(param kvm_disk_gb)"; idle="$(param kvm_idle_seconds)"
 # the memory of the guest (its program sre-kvm-memory): what its machines of the labs leave it,
 # and the file cache it keeps before giving memory back to the host
 spare="$(param kvm_spare_mb)"; cache="$(param kvm_cache_mb)"
-for pair in "kvm_memory_mb=$memory" "kvm_spare_mb=$spare" "kvm_cache_mb=$cache"; do
+for pair in "the memory of the virtual machine=$memory" "kvm_spare_mb=$spare" "kvm_cache_mb=$cache"; do
     case "${pair#*=}" in ''|*[!0-9]*) fail "${pair%%=*} = ${pair#*=}: a number of MiB is expected";; esac
 done
 [ $((spare + cache)) -lt "$memory" ] \
-    || fail "kvm_spare_mb + kvm_cache_mb = $((spare + cache)) MiB: no memory is left for the machines of the labs (kvm_memory_mb = $memory)"
+    || fail "kvm_spare_mb + kvm_cache_mb = $((spare + cache)) MiB: no memory is left for the machines of the labs (the virtual machine has $memory MiB)"
 shared="$(param sre_user_public_dir)"; host_ip="$(param sre_host_ip)"; cli_gid="$(param docker_gid)"
 [ "$cpus" != None ] || cpus=$(( ($(nproc) + 1) / 2 ))
 case "$dir" in /*) ;; *) fail "kvm_dir = $dir: an absolute path is expected";; esac
@@ -249,7 +258,8 @@ systemctl is-enabled --quiet sre-kvm-docker.socket 2>/dev/null || systemctl enab
 systemctl is-active --quiet sre-kvm-docker.socket || systemctl start sre-kvm-docker.socket
 
 # ---- what is left to say ----------------------------------------------------------------
-echo "The kathara-kvm engine is set up on this host: $memory MiB at most, $cpus processor(s), the users of the guest are the ids $base to $((base + RANGE_SIZE - 1)) of the host."
+[ "$memory_given" = None ] && half=" (half of the memory of this host)" || half=""
+echo "The kathara-kvm engine is set up on this host: $memory MiB at most$half, $cpus processor(s), the users of the guest are the ids $base to $((base + RANGE_SIZE - 1)) of the host."
 if [ "$spare" = 0 ]; then limit="the machines of the labs have no memory limit in it"; else limit="the machines of the labs leave $spare MiB to its system"; fi
 if [ "$cache" = 0 ]; then back="it keeps its file cache (it ends up holding the $memory MiB)"; else back="its file cache above $cache MiB goes back to the host"; fi
 echo "Its memory: $limit, $back (read at its next start)."

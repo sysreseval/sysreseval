@@ -80,7 +80,7 @@ kvm_dir = None               # None: sre_pub_dir/kvm: the image, the disks and t
 kvm_user = "sre-kvm"         # the account that runs that virtual machine (QEMU, its file daemon, its network), made by the set-up of the engine: never sre_user, whose rights the code of a lab has
 kvm_docker_socket = "/run/sre-kvm/docker.sock"   # the Docker daemon of the virtual machine as the host reaches it: a socket of systemd, whose first connection starts the machine
 kvm_state_file = "/run/sre-kvm/state"            # what the units of the virtual machine say of it (starting, running, stopped, refused and why)
-kvm_memory_mb = 4096         # the memory of the virtual machine at most.  Not set aside: the host gives what the guest uses, and gets back what it no longer uses (kvm_cache_mb)
+kvm_memory_mb = None         # the memory of the virtual machine at most, in MiB; None: half of the memory of the host (kvm_memory_of_host() below: 8192 on a workstation of 16 GiB).  Not set aside: the host gives what the guest uses, and gets back what it no longer uses (kvm_cache_mb)
 kvm_spare_mb = 256           # in that machine, the memory kept out of the reach of the machines of the labs: they are limited as a whole to the rest, less what its system and its Docker daemon use, so that a machine they fill goes on answering; 0: no limit (a filled machine stops answering, its daemon included)
 kvm_cache_mb = 512           # the file cache the guest keeps: what is above goes back to the host, and the web site then counts the machine for what it holds; 0: the guest keeps its cache, which ends up filling kvm_memory_mb while projects run, and the web site counts the whole of it
 kvm_cpus = None              # its processors; None: half of those of the host
@@ -467,6 +467,29 @@ container_engines = (container_engine_kathara, container_engine_podman, containe
 # state file: root and kvm_user alone enter it.
 kvm_observe_socket = os.path.dirname(kvm_state_file) + "/vm/observe.sock"
 kvm_unit = "sre-kvm.service"    # the unit that runs that virtual machine (its cgroup tells what it holds of the memory of the host)
+kvm_memory_least_mb = 2048      # a virtual machine is never given less: its guest takes about 1 GiB for itself
+kvm_memory_fallback_mb = 4096   # ... and this much on a host whose memory cannot be read
+
+
+def kvm_memory_of_host(meminfo: str = "/proc/meminfo") -> int:
+    """The memory the virtual machine of the kathara-kvm engine may take on this host, in MiB:
+    `kvm_memory_mb` when it is a number, else half of the memory of the host, at least
+    `kvm_memory_least_mb`.  The memory of the host is counted in whole GiB (`MemTotal` of
+    *meminfo* rounded up: a machine of 16 GiB shows about 15.4 of them), so that the figure is
+    the same after an update of its kernel: the set-up of the engine gives it to the machine,
+    and the web agent tells it to the portal later.  `kvm_memory_fallback_mb` when *meminfo*
+    cannot be read."""
+    if isinstance(kvm_memory_mb, int) and not isinstance(kvm_memory_mb, bool) and kvm_memory_mb > 0:
+        return kvm_memory_mb
+    try:
+        with open(meminfo, encoding="ascii", errors="replace") as f:
+            for line in f:
+                if line.startswith("MemTotal:"):
+                    host_gib = -(-int(line.split()[1]) // (1024 * 1024))
+                    return max(kvm_memory_least_mb, host_gib * 1024 // 2)
+    except (OSError, ValueError, IndexError):
+        pass
+    return kvm_memory_fallback_mb
 lab_engines_attribute = "container_engines"     # the module attribute of a lab: the engines it accepts
 
 

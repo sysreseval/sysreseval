@@ -1201,6 +1201,14 @@ class TestSources:
         assert sources == {'kvm_socket': params.kvm_observe_socket, 'kvm_cgroup': '/cg/x.service', 'kvm_memory_mb': 2048,
                            'kvm_cache_mb': params.kvm_cache_mb}
 
+    def test_the_memory_of_the_machine_follows_the_host_without_a_value(self, monkeypatch):
+        """`kvm_memory_mb = None`: half of the memory of the host, the figure the set-up of the
+        engine gave the machine (one function for both)."""
+        monkeypatch.setattr(params, 'kvm_memory_mb', None)
+        monkeypatch.setattr(params, 'kvm_memory_of_host', lambda: 8192)
+        assert agent_app.vm_sources(UsageConfig(), None, ('podman', 'kathara-kvm'))['kvm_memory_mb'] == 8192
+        assert agent_app.vm_sources(UsageConfig(kvm_memory_mb=2048), None, ('podman', 'kathara-kvm'))['kvm_memory_mb'] == 2048
+
     @pytest.mark.parametrize('value, told', [(512, 512), (0, 0), (None, 0), (-5, 0), (True, 0), ('512', 0), (1.5, 0)])
     def test_the_cache_of_the_guest_is_the_one_of_the_parameters(self, monkeypatch, value, told):
         """Never the one of `[usage]` on the host of the machine: the guest was started with

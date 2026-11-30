@@ -357,6 +357,15 @@ class TestVirtualMachineOfTheKvmEngine:
         assert re.search(r'^DEBIAN_SHA512=[0-9a-f]{128}$', self.BUILD, re.M)
         assert 'sha512sum' in self.BUILD and 'curl -fsSL' in self.BUILD
 
+    def test_the_memory_of_the_machine_is_one_figure(self):
+        """The set-up gives the machine what `kvm_memory_of_host()` says, and the web agent tells
+        the portal the same: a parameter left to follow the host is computed in one place."""
+        assert 'print(params.kvm_memory_of_host())' in self.SETUP
+        assert 'memory="$(param kvm_memory_mb)"' not in self.SETUP
+        assert '"KVM_MEMORY_MB=$memory"' in self.SETUP
+        agent = (ROOT / 'src' / 'sreweb' / 'agent' / 'app.py').read_text()
+        assert 'params.kvm_memory_of_host()' in agent and 'params.kvm_memory_mb' not in agent
+
     def test_the_makefile(self):
         makefile = (ROOT / 'Makefile').read_text()
         assert 'kvm-setup:\n\t@$(ROOT_DIR)/scripts/kvm-setup.sh' in makefile

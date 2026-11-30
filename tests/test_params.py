@@ -320,7 +320,8 @@ class TestCheckoutDefaults:
         assert f'`make kvm-setup` then `make kvm-image` in {root}, as root' in p.kvm_setup_hint
         assert p.kvm_docker_socket == '/run/sre-kvm/docker.sock' and p.kvm_state_file == '/run/sre-kvm/state'
         assert p.kvm_observe_socket == '/run/sre-kvm/vm/observe.sock' and p.kvm_unit == 'sre-kvm.service'
-        assert (p.kvm_memory_mb, p.kvm_cpus, p.kvm_disk_gb, p.kvm_idle_seconds, p.kvm_start_timeout) == (4096, None, 40, 300, 90)
+        # its memory and its processors follow the host (None: half of each)
+        assert (p.kvm_memory_mb, p.kvm_cpus, p.kvm_disk_gb, p.kvm_idle_seconds, p.kvm_start_timeout) == (None, None, 40, 300, 90)
         # the memory of its guest: what the machines of the labs leave it, the file cache it keeps
         assert (p.kvm_spare_mb, p.kvm_cache_mb) == (256, 512)
         assert p.web_dir == root + '/web' and p.web_config_file == '/etc/sreweb/web.toml'
@@ -339,6 +340,55 @@ class TestCheckoutDefaults:
         monkeypatch.setenv('SRE_SITE_PARAMS', str(tmp_path / 'ignored.py'))
         p = _run(_checkout())
         assert p.site_params_file is None
+
+
+class TestMemoryOfTheVirtualMachine:
+    """`kvm_memory_of_host()`: what the virtual machine of the kathara-kvm engine may take on a
+    host, the one figure the set-up of the engine and the web agent both use."""
+
+    @staticmethod
+    def meminfo(tmp_path, total_kb):
+        path = tmp_path / 'meminfo'
+        path.write_text(f"MemFree:         1000000 kB\nMemTotal:       {total_kb} kB\nMemAvailable:    900000 kB\n")
+        return str(path)
+
+    @pytest.mark.parametrize('total_kb, expected', [
+        (16152900, 8192),       # a workstation of 16 GiB shows 15.4 of them
+        (16152900 - 40000, 8192),   # ... and the same after an update of its kernel
+        (16777216, 8192),       # exactly 16 GiB
+        (8040000, 4096),        # 8 GiB: what the parameter was before it followed the host
+        (32800000, 16384),      # 32 GiB
+        (17600000, 8704),       # 17 GiB: half of an odd number
+        (3900000, 2048),        # 4 GiB
+        (1900000, 2048),        # never less: the guest takes about 1 GiB for itself
+    ])
+    def test_half_of_the_memory_of_the_host(self, tmp_path, monkeypatch, total_kb, expected):
+        monkeypatch.setattr(params, 'kvm_memory_mb', None)
+        assert params.kvm_memory_of_host(self.meminfo(tmp_path, total_kb)) == expected
+
+    def test_the_parameter_when_it_is_a_number(self, tmp_path, monkeypatch):
+        monkeypatch.setattr(params, 'kvm_memory_mb', 3072)
+        assert params.kvm_memory_of_host(self.meminfo(tmp_path, 16152900)) == 3072
+        assert params.kvm_memory_of_host('/nonexistent/meminfo') == 3072
+
+    @pytest.mark.parametrize('value', [0, -4096, True, '4096', 4096.0])
+    def test_a_value_that_is_no_number_of_mib_is_the_default(self, tmp_path, monkeypatch, value):
+        """The set-up script refuses such a value; whoever asks later gets the default."""
+        monkeypatch.setattr(params, 'kvm_memory_mb', value)
+        assert params.kvm_memory_of_host(self.meminfo(tmp_path, 16152900)) == 8192
+
+    @pytest.mark.parametrize('text', ['', 'MemFree: 5 kB\n', 'MemTotal:\n', 'MemTotal: much kB\n'])
+    def test_a_host_whose_memory_cannot_be_read(self, tmp_path, monkeypatch, text):
+        monkeypatch.setattr(params, 'kvm_memory_mb', None)
+        path = tmp_path / 'meminfo'
+        path.write_text(text)
+        assert params.kvm_memory_of_host(str(path)) == params.kvm_memory_fallback_mb == 4096
+        assert params.kvm_memory_of_host(str(tmp_path / 'none')) == 4096
+
+    def test_on_this_host(self, monkeypatch):
+        monkeypatch.setattr(params, 'kvm_memory_mb', None)
+        memory = params.kvm_memory_of_host()
+        assert isinstance(memory, int) and memory >= params.kvm_memory_least_mb == 2048 and memory % 512 == 0
 
 
 class TestFhsLayout:
