@@ -15,6 +15,8 @@
 #   - scapy and tabulate are Debian's packages (kathara/core pip-installs them);
 #   - systemd-resolved is installed but disabled (see below: the dhclient hooks of its Debian 13
 #     package);
+#   - acl, xz-utils, bzip2, file, at, strace, zip and unzip (since 1.38: the Linux administration
+#     labs), atd not started at boot;
 #   - the recent iproute2 built from git is copied last, after every apt operation.
 #
 # A build host whose firewall lets deb.debian.org through but not git.kernel.org, nginx.org or
@@ -345,6 +347,17 @@ RUN sed -i 's/.*PermitRootLogin.*/PermitRootLogin yes/' /etc/ssh/sshd_config \
 RUN rm -f /etc/systemd/system/sysinit.target.wants/systemd-resolved.service \
           /etc/systemd/system/dbus-org.freedesktop.resolve1.service \
     && ! systemctl is-enabled systemd-resolved >/dev/null 2>&1
+
+# 1.38: the tools of the Linux administration labs (lab/sre/_DRAFT_misc/linux-*.py), in a layer of
+# their own after the others (a builder that built 1.36 reuses every layer above): ACLs (setfacl,
+# getfacl), xz and bzip2 (tar -J / -j), file, at, strace, zip and unzip.  atd's systemd wants link is
+# removed, so that the init13 machines of the other labs start nothing new; its /etc/rc*.d links stay:
+# `systemctl enable atd` hands them to update-rc.d, which aborts without them (the native unit wins
+# over the init script, so they start nothing).
+RUN apt-get update \
+    && apt-get install -y --no-install-recommends acl xz-utils bzip2 file at strace zip unzip \
+    && rm -f /etc/systemd/system/multi-user.target.wants/atd.service \
+    && ls /etc/rc2.d/S*atd >/dev/null
 
 # The recent iproute2 last, so that no apt operation above puts Debian's back; marked installed
 # in the dpkg database (as kathara/core does) so that apt does not overwrite it.

@@ -1,0 +1,1985 @@
+"""Linux administration 2: users, groups, passwords, sudo, permissions, special bits, umask and ACLs.
+
+Three machines on ``lan``, on the Debian 13 base image (no systemd); each part works on accounts and
+files that the other parts do not touch, the accounts a part needs being created at start:
+
+- ``accounts``: creating groups, users and a system account (part 1); passwords and account
+  policies on other accounts: a password, a change forced at the next login, an expiry date, a
+  maximum age, a locked account, an account deleted with its home (part 2).  Password logins are
+  tested for real (``lib/login_probe.py``: ``su - user`` run as an unprivileged user in a
+  pseudo-terminal).
+- ``gateway``: sudo rights: a group allowed one command, a full administrator, a NOPASSWD rule
+  (part 3), a sudoedit-only rule (bonus).  Graded with ``sudo -l -U``, ``sudo -n`` run as the user
+  and ``visudo -c``.
+- ``fileserver``: owners and modes, tested by reading and writing as the users (part 4); a setgid
+  shared directory, a sticky drop directory, a user's umask, a planted setuid binary (part 5);
+  ACLs (part 6) and a default ACL (bonus).
+
+The state ``final`` (and one ``solve_<part>`` state per part) applies the reference solution;
+every question ends with its solution, shown to the instructor only.
+"""
+
+import random
+from dataclasses import dataclass, field
+from datetime import date, timedelta
+from ipaddress import IPv4Network
+from typing import Dict, List
+
+from SRE import params
+from SRE.lib_sre import Data0, NetScheme0, Grade0, sre_state, make_tr, no_tr, instructor, info_subtitle, info_toc
+from SRE.params import sre_docker_image
+from ips import random_ipv4networks, random_ipv4s
+from net_config import set_net_config_entry, set_ip_forward
+from openldap import install_login_probe, login_probe_cmd, parse_login_probe
+from sysadmin import (
+    access_cmd,
+    getent_cmd,
+    groups_cmd,
+    install_tree,
+    marked_cmd,
+    parse_access,
+    parse_getfacl,
+    parse_group,
+    parse_groups,
+    parse_marked,
+    parse_passwd,
+    parse_shadow,
+    parse_sudo_list,
+    same,
+    snapshot,
+    sudo_list_cmd,
+    tree_entry,
+    tree_snapshot,
+)
+
+default_language = "en"
+tr = make_tr(default_language)
+
+title = tr("Linux accounts: users, groups, sudo and permissions",
+           fr="Les comptes Linux : utilisateurs, groupes, sudo et permissions")
+allow_self_grade = True
+no_mark_on_self_grade = True
+delay_between_self_grade = 30
+eval_interval_without_exam_mode = 300
+eval_before_exit = True
+
+IMAGE = sre_docker_image("base13")
+MACHINES = ("accounts", "gateway", "fileserver")
+NAMES = ("alice", "bob", "carol", "dave", "erin", "frank", "grace", "heidi", "ivan", "judy", "mallory", "nina",
+         "oscar", "peggy", "quentin", "rupert", "sybil", "trent", "ursula", "victor", "walter", "xena", "yves", "zoe")
+SURNAMES = ("Martin", "Bernard", "Dubois", "Moreau", "Laurent", "Garcia", "Muller", "Schmidt", "Rossi", "Novak")
+GROUPS = ("devs", "research", "design", "sales", "legal", "support", "qa", "analytics")
+SERVICES = ("reportd", "metricsd", "syncd", "indexer", "mailbot", "jobrunner")
+SUID_NAMES = ("netcheck", "sysinfo", "diskstat", "update-helper", "quickfix")
+WORDS = ("Maple", "Cedar", "Falcon", "Harbor", "Juniper", "Lantern", "Meadow", "Quartz", "Raven", "Summit")
+# part 2: fixed account names (the role is the name)
+NEWHIRE, CONTRACTOR, LEAVER, OLDUSER = "newhire", "contractor", "leaver", "olduser"
+ORPHAN_DIR = "/srv/projects"
+# part 3
+WEBOPS, OPSLEAD, ARCHIVER, DOCWRITER = "webops", "opslead", "archiver", "docwriter"
+WEBOPS_COMMAND = "/usr/bin/systemctl restart nginx"
+ARCHIVER_COMMAND = "/usr/bin/rsync"
+MOTD = "/etc/motd"
+# parts 4 to 6
+FINANCE, WEBDEV, AUDITOR = "finance", "webdev", "auditor"
+REPORTS = "/srv/reports"
+DEPLOY = "/srv/scripts/deploy.sh"
+KEY = "/srv/keys/server.key"
+PUBLIC = "/srv/public"
+SHARED = "/srv/shared/web"
+DROPBOX = "/srv/dropbox"
+LEDGER = "/srv/ledger"
+NOLOGIN = ("/usr/sbin/nologin", "/sbin/nologin", "/bin/false", "/usr/bin/false")
+
+
+def _rnd(d, salt: str) -> random.Random:
+    return random.Random(f"{d.seed}:{salt}")
+
+
+def _password(rnd: random.Random) -> str:
+    return f"{rnd.choice(WORDS)}-{rnd.randint(1000, 9999)}{rnd.choice('!#%+')}"
+
+
+def _days(day: str) -> int:
+    return (date.fromisoformat(day) - date(1970, 1, 1)).days
+
+
+# ---------------------------------------------------------------------------
+# Data
+# ---------------------------------------------------------------------------
+
+
+@dataclass(slots=True)
+class Data(Data0):
+    seed: int = 0
+    # part 1
+    p1_users: List[str] = field(default_factory=list)
+    p1_uids: List[int] = field(default_factory=list)
+    p1_groups: List[str] = field(default_factory=list)
+    p1_gids: List[int] = field(default_factory=list)
+    fullname: str = ""
+    u2_shell: str = ""
+    service: str = ""
+    # part 2
+    pw_user: str = ""
+    pw_password: str = ""
+    max_days: int = 0
+    expire_date: str = ""
+    leaver_password: str = ""
+    orphan_file: str = ""
+    # part 3
+    webops_members: List[str] = field(default_factory=list)
+    # parts 4 to 6
+    owner: str = ""        # in finance
+    member: str = ""       # in finance and webdev
+    outsider: str = ""     # in webdev only
+    suid_binary: str = ""
+    report_names: List[str] = field(default_factory=list)
+
+    @classmethod
+    def generate(cls):
+        d = cls()
+        d.seed = random.randint(1, 10 ** 9)
+        rnd = random.Random(d.seed)
+        names = rnd.sample(NAMES, 8)
+        d.p1_users = names[:2]
+        d.p1_uids = sorted(rnd.sample(range(2001, 2999), 2))
+        d.p1_groups = rnd.sample(GROUPS, 2)
+        d.p1_gids = sorted(rnd.sample(range(3001, 3999), 2))
+        d.fullname = f"{d.p1_users[0].title()} {rnd.choice(SURNAMES)}"
+        d.u2_shell = rnd.choice(("/bin/bash", "/bin/sh"))
+        d.service = rnd.choice(SERVICES)
+        d.pw_user = names[2]
+        d.pw_password = _password(rnd)
+        d.max_days = rnd.choice((30, 45, 60, 90, 120, 180))
+        d.expire_date = (date.today() + timedelta(days=rnd.randint(30, 200))).isoformat()
+        d.leaver_password = _password(rnd)
+        d.orphan_file = f"{ORPHAN_DIR}/{rnd.choice(('alpha', 'beta', 'gamma'))}/{rnd.choice(WORDS).lower()}-notes.txt"
+        d.webops_members = names[3:5]
+        d.owner, d.member, d.outsider = names[5:8]
+        d.suid_binary = f"/usr/local/bin/{rnd.choice(SUID_NAMES)}"
+        d.report_names = [f"{w.lower()}-q{rnd.randint(1, 4)}.txt" for w in rnd.sample(WORDS, 4)]
+        d.nets.lan = random_ipv4networks(masks=24, from_private_network=True,
+                                         exclude=[IPv4Network("10.0.0.0/16"), IPv4Network("172.17.0.0/16")])[0]
+        d.ips.accounts, d.ips.gateway, d.ips.fileserver = random_ipv4s(d.nets.lan, 3)
+        return d
+
+
+def accounts_entries(d) -> list:
+    rnd = _rnd(d, "projects")
+    entries = []
+    for project in ("alpha", "beta", "gamma"):
+        for i in range(4):
+            entries.append(tree_entry(f"{ORPHAN_DIR}/{project}/doc-{i}.txt", content=f"{project} {i}\n",
+                                      age_days=rnd.randint(10, 300)))
+    entries.append(tree_entry(d.orphan_file, content="left by a former employee\n", owner="#4321", group="#4321",
+                              age_days=400))
+    entries.append(tree_entry(f"/home/{OLDUSER}/archive/old-mail.txt", content="old mail\n", owner=OLDUSER))
+    return entries
+
+
+def fileserver_entries(d) -> list:
+    rnd = _rnd(d, "fileserver")
+    entries = [tree_entry(REPORTS, "dir", mode=0o755)]
+    for name in d.report_names:
+        entries.append(tree_entry(f"{REPORTS}/{name}", content=f"quarterly figures {rnd.randint(1000, 99999)}\n",
+                                  mode=0o644))
+    entries.append(tree_entry(DEPLOY, content="#!/bin/sh\necho deploying the site\n", mode=0o644))
+    entries.append(tree_entry(KEY, content="-----BEGIN PRIVATE KEY-----\nnot a real key\n-----END PRIVATE KEY-----\n",
+                              mode=0o644))
+    for sub in ("css", "img", "docs", "docs/old"):
+        entries.append(tree_entry(f"{PUBLIC}/{sub}", "dir", mode=rnd.choice((0o700, 0o777, 0o750, 0o711))))
+    for path in ("index.html", "css/site.css", "img/logo.png", "docs/guide.html", "docs/old/v1.html"):
+        entries.append(tree_entry(f"{PUBLIC}/{path}", content=f"{path}\n", mode=rnd.choice((0o600, 0o777, 0o640,
+                                                                                            0o700))))
+    entries.append(tree_entry(PUBLIC, "dir", mode=0o700))
+    entries.append(tree_entry(SHARED, "dir", mode=0o755))
+    entries.append(tree_entry(DROPBOX, "dir", mode=0o755))
+    entries.append(tree_entry(LEDGER, "dir", mode=0o750, owner=d.owner, group=FINANCE))
+    for name in ("2024", "2025"):
+        entries.append(tree_entry(f"{LEDGER}/{name}", "dir", mode=0o750, owner=d.owner, group=FINANCE))
+        entries.append(tree_entry(f"{LEDGER}/{name}/ledger.csv", content=f"year,{name}\n", mode=0o640, owner=d.owner,
+                                  group=FINANCE))
+    entries.append(tree_entry(f"{LEDGER}/README", content="ledgers of the company\n", mode=0o640, owner=d.owner,
+                              group=FINANCE))
+    return entries
+
+
+def ledger_files(d) -> List[str]:
+    return [f"{LEDGER}/2024/ledger.csv", f"{LEDGER}/2025/ledger.csv", f"{LEDGER}/README"]
+
+
+def ledger_dirs() -> List[str]:
+    return [LEDGER, f"{LEDGER}/2024", f"{LEDGER}/2025"]
+
+
+# ---------------------------------------------------------------------------
+# NetScheme
+# ---------------------------------------------------------------------------
+
+
+class NetScheme(NetScheme0):
+    _machine_specs = {
+        "accounts": {"image": IMAGE, "color": "lightyellow"},
+        "gateway": {"image": IMAGE, "color": "lightblue"},
+        "fileserver": {"image": IMAGE, "color": "lightgreen"},
+    }
+    _network_specs = {"lan": {"color": "lightyellow"}}
+    _topology = {"lan": {"accounts": 0, "gateway": 0, "fileserver": 0}}
+
+    def __init__(self, data, running_lab_name):
+        super().__init__(data=data, running_lab_name=running_lab_name)
+        d = self.data
+        self.net_config = {m: [([getattr(d.ips, m)], [])] for m in MACHINES}
+        self.informations = (
+            no_tr("## ") + title + no_tr("\n")
+            + tr("**Contents**\n") + info_toc()
+            + info_subtitle(tr("Accounts and groups"), tag="accounts")
+            + tr("""
+
+Every process runs on behalf of a **user** (a number, the **UID**) and of **groups** (numbers, the
+**GIDs**); the files belong to a user and to a group. The names are only a translation, kept in three
+text files:
+
+| file | one line per | fields (separated by `:`) |
+|------|--------------|---------------------------|
+| `/etc/passwd` | account | login, `x`, UID, GID of the primary group, comment (GECOS: the full name), home directory, login shell |
+| `/etc/group` | group | name, `x`, GID, the members for whom it is a **supplementary** group |
+| `/etc/shadow` | account (root only) | login, password hash, last change, min, max, warn, inactive, expiry (dates in days since 1970-01-01) |
+
+```
+alice:x:2001:2001:Alice Martin:/home/alice:/bin/bash
+devs:x:3001:alice,bob
+alice:$y$j9T$...$...:20420:0:99999:7:::
+```
+
+- UID **0** is root, whatever its name. UIDs below 1000 are **system accounts** (daemons, no human
+  behind them); the users start at 1000.
+- Each user has a **primary group** (in `/etc/passwd`: the group of the files it creates) and
+  **supplementary groups** (in `/etc/group`). On Debian each user gets its own primary group of the
+  same name (*user private group*).
+- `id alice` shows the UID, the primary group and every group; `getent passwd alice` and
+  `getent group devs` read the databases (also when the accounts come from LDAP); `groups alice`.
+- The login shell `/usr/sbin/nologin` refuses any interactive login: it is the shell of the system
+  accounts.
+""")
+            + info_subtitle(tr("Creating and changing accounts"), tag="manage")
+            + tr("""
+
+| command | what it does |
+|---------|--------------|
+| `groupadd -g 3001 devs` | creates a group with a chosen GID |
+| `useradd -m -u 2001 -c "Alice Martin" -s /bin/bash -G devs alice` | creates a user: `-m` creates the home from `/etc/skel` (**not by default** with `useradd`), `-u` the UID, `-g` the primary group, `-G` the supplementary groups, `-s` the shell, `-c` the comment, `-d` the home |
+| `adduser alice` | Debian's interactive front end: home, password and full name asked |
+| `useradd --system -s /usr/sbin/nologin -d /var/lib/app -m app` | a system account (UID below 1000, no password) |
+| `usermod -aG ops alice` | **adds** a supplementary group (`-G` without `-a` **replaces** the list!) |
+| `usermod -s /bin/sh alice`, `usermod -c ... alice` | changes the shell, the comment... |
+| `gpasswd -a alice ops`, `gpasswd -d alice ops` | adds / removes a member of a group |
+| `userdel -r bob` | deletes an account **with** its home and mail spool (without `-r` the home stays) |
+| `groupdel ops` | deletes a group |
+
+`/etc/login.defs` holds the defaults (UID ranges, hash method, home creation...). A change of groups
+applies to the **next** session of the user: the processes already running keep their groups.
+""")
+            + info_subtitle(tr("Passwords and account policies"), tag="passwords")
+            + tr("""
+
+`/etc/shadow` stores a **hash** of the password, never the password: `$y$` is yescrypt (the default of
+Debian 13), `$6$` SHA-512, `$5$` SHA-256, `$1$` MD5 (obsolete). A hash starting with `!` is **locked**;
+`*` or `!` alone: no password can ever match.
+
+| command | what it does |
+|---------|--------------|
+| `passwd alice` | sets the password (asked twice) |
+| `echo 'alice:S3cret!' | chpasswd` | sets it without question (scripts) |
+| `passwd -l alice` or `usermod -L alice` | **locks**: a `!` before the hash, password logins refused (the account and its files stay; an ssh key still works) |
+| `passwd -u alice` / `usermod -U alice` | unlocks |
+| `chage -l alice` | shows the policy of the account |
+| `chage -d 0 alice` (or `passwd -e alice`) | forces a change of password at the next login |
+| `chage -M 90 alice` | the password expires 90 days after each change (maximum age) |
+| `chage -E 2027-06-30 alice` | the **account** expires that day (`-E -1`: never) |
+| `usermod -e 1 alice` | the account expired since 1970: refused at once |
+
+Locking concerns the password, expiry the whole account. To check a password, log in as the user:
+`su - alice` from an ordinary user (root is never asked a password).
+""")
+            + info_subtitle(tr("sudo"), tag="sudo")
+            + tr("""
+
+`sudo command` runs a command as another user (root by default) if the rules allow it; the user types
+**their own** password (remembered a few minutes). Every use is logged (`/var/log/auth.log` or the
+journal). The rules are in `/etc/sudoers` and in the files of `/etc/sudoers.d/` (names without dot
+nor `~`, mode **0440**). Edit them with **`visudo`** (`visudo -f /etc/sudoers.d/web`): it checks the
+syntax before saving, and a broken file locks everybody out of sudo. `visudo -c` checks everything.
+
+```
+# who     where = (as whom)        commands
+alice     ALL   = (ALL:ALL)        ALL                                 # everything, as anybody
+%webops   ALL   = (root)           /usr/bin/systemctl restart nginx    # a group (%), one command
+backup    ALL   = (root) NOPASSWD: /usr/bin/rsync                     # without password (scripts)
+editor    ALL   = (root)           sudoedit /etc/motd                  # edit one file, nothing else
+```
+
+- Commands are written with their **absolute path**; arguments written after a command must be given
+  exactly; a command without arguments allows every argument.
+- Debian gives every right to the members of the group `sudo` (`%sudo ALL=(ALL:ALL) ALL` in
+  `/etc/sudoers`): `usermod -aG sudo alice` makes an administrator.
+- `sudoedit file` lets the user edit a copy of the file with their own editor, as themselves; sudo
+  writes it back: safer than allowing an editor as root (an editor can start a shell).
+- `sudo -l` lists your rights; as root, `sudo -l -U alice` lists those of alice, and
+  `sudo -l -U alice /usr/bin/id` tells whether that command is allowed.
+- `su - alice` opens a session as alice (her password, or nothing for root); `sudo -i` opens a root
+  session with your own password.
+""")
+            + info_subtitle(tr("Ownership and permissions"), tag="perms")
+            + tr("""
+
+Each file has an **owner**, a **group** and three sets of rights: for the owner (`u`), the group
+(`g`) and the others (`o`). `ls -l` shows them:
+
+```
+-rwxr-x---  1 alice devs  1234 Nov 12 10:00 deploy.sh
+d rwx r-x ---        (type, then owner, group, others)
+```
+
+| right | on a file | on a directory |
+|-------|-----------|----------------|
+| `r` (4) | read the content | list the names (`ls`) |
+| `w` (2) | change the content | create, rename, **delete** entries (with `x`) |
+| `x` (1) | execute | **enter** it and reach what is inside (`cd`, open a file by its path) |
+
+The system checks only **one** set: the owner's if you are the owner, else the group's if you are in
+the group, else the others'. To read `/srv/a/b/file` you need `x` on every directory of the path and
+`r` on the file.
+
+| command | effect |
+|---------|--------|
+| `chmod 750 file` | octal: one digit per set, the sum of r=4, w=2, x=1 (`rwxr-x---`) |
+| `chmod u+x,g-w,o= file` | symbolic: add, remove or set rights of u, g, o, a (all) |
+| `chown alice:devs file` | changes the owner and the group (root only) |
+| `chgrp devs file` | changes the group (the owner may, to a group they belong to) |
+| `chown -R`, `chmod -R` | recursive (careful: `chmod -R 644` removes the `x` of the directories) |
+| `find dir -type d -exec chmod 755 {} +` | the directories only (`-type f` for the files) |
+
+Common modes: `644` (a file everybody reads), `600` (private), `755` (a program or a directory
+everybody uses), `750` / `640` (owner and group only), `700` (private directory).
+""")
+            + info_subtitle(tr("Special bits"), tag="special")
+            + tr("""
+
+A fourth octal digit, written first, holds three special bits:
+
+| bit | value | `ls -l` | on a file | on a directory |
+|-----|-------|---------|-----------|----------------|
+| setuid | 4 | `rws------` | the program runs with the rights of its **owner** (`passwd` writes `/etc/shadow`) | - |
+| setgid | 2 | `---rws---` | the program runs with its group | the files created inside get the **group of the directory** (shared directories) |
+| sticky | 1 | `------rwt` | - | only the owner of a file (or of the directory) may delete or rename it (`/tmp`) |
+
+```
+chmod 2770 /srv/shared         # setgid + rwx for owner and group
+chmod 1777 /srv/drop           # sticky + everybody writes
+chmod u-s /usr/local/bin/tool  # removes the setuid bit
+find / -xdev -perm -4000 -type f 2>/dev/null   # every setuid program
+```
+
+A setuid root program is dangerous when it was not written for it: any user runs it as root. Unknown
+setuid programs (outside the packages: `/usr/local`, home directories) are a classic sign of
+intrusion. A capital `S` or `T` in `ls -l` means the bit is set without the `x` below it.
+""")
+            + info_subtitle(tr("The umask"), tag="umask")
+            + tr("""
+
+A program creates its files with the mode `666` (files) or `777` (directories), minus the bits of
+the **umask** of the process: with a umask `022`, files get `644` and directories `755`; with `027`,
+`640` and `750` (nothing for the others); with `077`, private files.
+
+- `umask` prints the current value, `umask 027` sets it for the shell and its children;
+- for one user, put `umask 027` in their `~/.profile` (login shells: `su - user`, ssh, the console)
+  and/or `~/.bashrc` (interactive shells);
+- for everybody: `UMASK` in `/etc/login.defs` (applied at login by `pam_umask`); Debian's default for
+  users is `002` (their primary group is private) and `022` for root.
+- `su - user -c umask` shows the value a login of that user gets.
+""")
+            + info_subtitle(tr("Access control lists (ACLs)"), tag="acl")
+            + tr("""
+
+When the owner, the group and the others are not enough, an **ACL** adds rights for other named users
+or groups (package `acl`). `ls -l` shows a `+` after the mode.
+
+```
+setfacl -m u:auditor:r file               # read for the user auditor
+setfacl -R -m u:auditor:rX /srv/ledger    # recursive; X = x only on directories (and files already executable)
+setfacl -m g:interns:rx dir               # a group
+setfacl -d -m u:auditor:rX /srv/ledger    # a DEFAULT ACL: inherited by what is created inside later
+setfacl -x u:auditor file                 # removes an entry; -b removes every ACL
+getfacl /srv/ledger                       # shows the ACL
+```
+
+```
+# file: srv/ledger
+# owner: nina
+# group: finance
+user::rwx
+user:auditor:r-x
+group::r-x
+mask::r-x
+other::---
+default:user:auditor:r-x
+```
+
+The **mask** limits every named entry and the group: it is what `ls -l` shows in the place of the
+group's rights, and a `chmod g-...` lowers it. A default ACL exists on directories only; the files
+created inside receive its entries (still limited by the mode the program asks).
+""")
+            + info_subtitle(tr("Checking as another user"), tag="check")
+            + tr("""
+
+Always test the result from the point of view of the users concerned:
+
+```
+su - omar -c 'cat /srv/reports/q3.txt'          # a login of omar (root: no password)
+runuser -u omar -- touch /srv/shared/web/test   # one command as omar
+sudo -u omar ls /srv/ledger                     # the same through sudo
+id omar                                         # his groups (a new group needs a new session)
+namei -l /srv/ledger/2025/ledger.csv            # the rights of every directory of a path
+```
+""")
+            + info_subtitle(tr("Quick reference"), tag="ref")
+            + tr("""
+
+| goal | command |
+|------|---------|
+| who is this user | `id user`, `getent passwd user` |
+| create a group / a user | `groupadd -g GID name`, `useradd -m -u UID -G g1,g2 -s SHELL name` |
+| add a user to a group | `usermod -aG group user` |
+| set a password | `passwd user`, `echo 'user:pass' | chpasswd` |
+| lock / expire | `usermod -L user`, `chage -E YYYY-MM-DD user`, `chage -d 0 user` |
+| delete with the home | `userdel -r user` |
+| sudo rules | `visudo -f /etc/sudoers.d/name`, `visudo -c`, `sudo -l -U user` |
+| owner and mode | `chown user:group path`, `chmod 750 path`, `chmod g+s,o-rwx dir` |
+| setuid programs | `find / -xdev -perm -4000 -type f` |
+| umask | `umask 027` in `~/.profile` |
+| ACL | `setfacl -m u:user:rX path`, `setfacl -d -m ...`, `getfacl path` |
+""")
+        )
+
+    # -- states ------------------------------------------------------------------
+
+    @sre_state(user_allowed=False)
+    def initial(self):
+        d = self.data
+        for m, nc in self.net_config.items():
+            set_net_config_entry(net_scheme=self, machine_name=m, nc_entry=nc)
+            set_ip_forward(net_scheme=self, machine_name=m, ip_forward=False)
+            self.file(m, "/etc/hosts", "127.0.0.1\tlocalhost\n"
+                      + "".join(f"{getattr(d.ips, x).ip}\t{x}\n" for x in MACHINES))
+        rnd = _rnd(d, "passwords")
+        # accounts: the accounts of part 2 (part 1 creates its own)
+        self.cmd("accounts", f"useradd -m -s /bin/bash {d.pw_user}")
+        for user, password in ((NEWHIRE, _password(rnd)), (CONTRACTOR, _password(rnd)),
+                               (LEAVER, d.leaver_password), (OLDUSER, _password(rnd))):
+            self.cmd("accounts", f"useradd -m -s /bin/bash {user} && echo '{user}:{password}' | chpasswd")
+        install_tree(self, "accounts", accounts_entries(d), name="accounts", step=2)
+        install_login_probe(self, "accounts")
+        # gateway: the users of part 3 and of the bonus
+        self.cmd("gateway", f"groupadd {WEBOPS}")
+        for user in d.webops_members:
+            self.cmd("gateway", f"useradd -m -s /bin/bash -G {WEBOPS} {user}")
+        for user in (OPSLEAD, ARCHIVER, DOCWRITER):
+            self.cmd("gateway", f"useradd -m -s /bin/bash {user}")
+        # fileserver: the users and groups of parts 4 to 6
+        self.cmd("fileserver", f"groupadd {FINANCE} && groupadd {WEBDEV}")
+        self.cmd("fileserver", f"useradd -m -s /bin/bash -G {FINANCE} {d.owner}")
+        self.cmd("fileserver", f"useradd -m -s /bin/bash -G {FINANCE},{WEBDEV} {d.member}")
+        self.cmd("fileserver", f"useradd -m -s /bin/bash -G {WEBDEV} {d.outsider}")
+        self.cmd("fileserver", f"useradd -m -s /bin/bash {AUDITOR}")
+        install_tree(self, "fileserver", fileserver_entries(d), name="fileserver", step=2)
+        self.cmd("fileserver", f"cp /usr/bin/id {d.suid_binary} && chmod 4755 {d.suid_binary}", step=2)
+
+    # the reference solution, one state per part (final applies all of them)
+
+    def _solve_part1(self):
+        d = self.data
+        (u1, u2), (g1, g2) = d.p1_users, d.p1_groups
+        self.cmd("accounts", f"groupadd -g {d.p1_gids[0]} {g1} && groupadd -g {d.p1_gids[1]} {g2}")
+        self.cmd("accounts", f"useradd -m -u {d.p1_uids[0]} -c '{d.fullname}' -s /bin/bash -G {g1} {u1}")
+        self.cmd("accounts", f"useradd -m -u {d.p1_uids[1]} -s {d.u2_shell} -G {g1},{g2} {u2}")
+        self.cmd("accounts", f"useradd --system -s /usr/sbin/nologin -d /var/lib/{d.service} -m {d.service}")
+
+    def _solve_part2(self):
+        d = self.data
+        self.cmd("accounts", f"echo '{d.pw_user}:{d.pw_password}' | chpasswd && chage -M {d.max_days} {d.pw_user}")
+        self.cmd("accounts", f"chage -d 0 {NEWHIRE} && chage -E {d.expire_date} {CONTRACTOR}")
+        self.cmd("accounts", f"usermod -L {LEAVER} && userdel -r {OLDUSER}")
+
+    def _solve_part3(self):
+        self.file("gateway", f"/etc/sudoers.d/{WEBOPS}", f"%{WEBOPS} ALL=(root) {WEBOPS_COMMAND}\n",
+                  permissions=0o440)
+        self.file("gateway", f"/etc/sudoers.d/{ARCHIVER}", f"{ARCHIVER} ALL=(root) NOPASSWD: {ARCHIVER_COMMAND}\n",
+                  permissions=0o440)
+        self.cmd("gateway", f"usermod -aG sudo {OPSLEAD}")
+
+    def _solve_part4(self):
+        d = self.data
+        self.cmd("fileserver", f"chown -R {d.owner}:{FINANCE} {REPORTS} && chmod 750 {REPORTS} && "
+                               f"chmod 640 {REPORTS}/*")
+        self.cmd("fileserver", f"chown {d.owner}:{FINANCE} {DEPLOY} && chmod 750 {DEPLOY} && chmod 600 {KEY}")
+        self.cmd("fileserver", f"find {PUBLIC} -type d -exec chmod 755 {{}} + && "
+                               f"find {PUBLIC} -type f -exec chmod 644 {{}} +")
+
+    def _solve_part5(self):
+        d = self.data
+        self.cmd("fileserver", f"chgrp {WEBDEV} {SHARED} && chmod 2770 {SHARED} && chmod 1777 {DROPBOX}")
+        self.cmd("fileserver", f"echo 'umask 027' >> /home/{d.outsider}/.profile && chmod u-s {d.suid_binary}")
+
+    def _solve_part6(self):
+        self.cmd("fileserver", f"setfacl -R -m u:{AUDITOR}:rX {LEDGER}")
+
+    def _solve_bonus(self):
+        self._solve_part6()  # the default ACL extends the ACL of part 6
+        self.cmd("fileserver", f"find {LEDGER} -type d -exec setfacl -d -m u:{AUDITOR}:rX {{}} +")
+        self.file("gateway", f"/etc/sudoers.d/{DOCWRITER}", f"{DOCWRITER} ALL=(root) sudoedit {MOTD}\n",
+                  permissions=0o440)
+
+    @sre_state(user_allowed=False, description=tr("Part 1: solution (groups, users, system account).",
+                                                  fr="Partie 1 : solution (groupes, utilisateurs, compte système)."))
+    def solve_part1(self):
+        self._solve_part1()
+
+    @sre_state(user_allowed=False, description=tr("Part 2: solution (password, policies, lock, deletion; form filled).",
+                                                  fr="Partie 2 : solution (mot de passe, politiques, verrouillage, suppression ; formulaire rempli)."))
+    def solve_part2(self):
+        self._solve_part2()
+
+    @sre_state(user_allowed=False, description=tr("Part 3: solution (sudo rules).",
+                                                  fr="Partie 3 : solution (règles sudo)."))
+    def solve_part3(self):
+        self._solve_part3()
+
+    @sre_state(user_allowed=False, description=tr("Part 4: solution (owners and modes; form filled).",
+                                                  fr="Partie 4 : solution (propriétaires et modes ; formulaire rempli)."))
+    def solve_part4(self):
+        self._solve_part4()
+
+    @sre_state(user_allowed=False, description=tr("Part 5: solution (setgid, sticky, umask, setuid; form filled).",
+                                                  fr="Partie 5 : solution (setgid, sticky, umask, setuid ; formulaire rempli)."))
+    def solve_part5(self):
+        self._solve_part5()
+
+    @sre_state(user_allowed=False, description=tr("Part 6: solution (ACL for the auditor).",
+                                                  fr="Partie 6 : solution (ACL pour l'auditeur)."))
+    def solve_part6(self):
+        self._solve_part6()
+
+    @sre_state(user_allowed=False, description=tr("Bonus: solution (the ACL of part 6 and a default ACL, sudoedit rule).",
+                                                  fr="Bonus : solution (l'ACL de la partie 6 et une ACL par défaut, règle sudoedit)."))
+    def solve_bonus(self):
+        self._solve_bonus()
+
+    @sre_state(user_allowed=False, description=tr("Reference solution: every part and the bonus, forms filled.",
+                                                  fr="Solution de référence : toutes les parties et le bonus, formulaires remplis."))
+    def final(self):
+        self._solve_part1()
+        self._solve_part2()
+        self._solve_part3()
+        self._solve_part4()
+        self._solve_part5()
+        self._solve_part6()
+        self._solve_bonus()
+
+
+# ---------------------------------------------------------------------------
+# Grade
+# ---------------------------------------------------------------------------
+
+
+CHOICE_SCOPE = params.EXO_EVAL_SCOPE  # a dropdown answer: shown in a self-evaluation, it could be guessed
+
+
+class Grade(Grade0):
+    def __init__(self, net_scheme):
+        super().__init__(net_scheme=net_scheme)
+        self.section_fmt = [("N", 1), ("N", 2), ("l", 3), ("N", 4)]
+
+    def _element(self, name, points, part, ok, description, bonus=False, scope=params.BOTH_EVAL_SCOPE):
+        self.add_grade_element(title=no_tr(name), max_grade=points, grade_part=part, grade=points * int(bool(ok)),
+                               description=description, bonus=bonus, scope=scope)
+
+    def grade(self):
+        d = self.get_data()
+        (u1, u2), (g1, g2) = d.p1_users, d.p1_groups
+        svc_home = f"/var/lib/{d.service}"
+
+        # ---------------------------------------------------------------------
+        # the commands (every test registered on every pass)
+        # ---------------------------------------------------------------------
+        passwd = parse_passwd(self.test("accounts", getent_cmd("passwd"), allow_error=True)[0])
+        group = parse_group(self.test("accounts", getent_cmd("group"), allow_error=True)[0])
+        shadow = parse_shadow(self.test("accounts", getent_cmd("shadow"), allow_error=True)[0])
+        p1_groups = parse_groups(self.test("accounts", groups_cmd([u1, u2]), allow_error=True)[0])
+        homes = snapshot(self, "accounts", [f"/home/{u1}", f"/home/{u2}", f"/home/{u1}/.bashrc",
+                                            f"/home/{u2}/.bashrc", svc_home, f"/home/{LEAVER}",
+                                            f"/home/{OLDUSER}"])
+        pw_login = parse_login_probe(self.test("accounts", login_probe_cmd("su", d.pw_user, d.pw_password),
+                                               timeout=40, allow_error=True)[0]) or {}
+        leaver_login = parse_login_probe(self.test("accounts", login_probe_cmd("su", LEAVER, d.leaver_password),
+                                                   timeout=40, allow_error=True)[0]) or {}
+        today, _ = self.test("accounts", "echo $(( $(date +%s) / 86400 ))", allow_error=True)
+        users3 = list(d.webops_members) + [OPSLEAD, ARCHIVER, DOCWRITER]
+        gateway = parse_marked(self.test("gateway", marked_cmd({
+            **sudo_list_cmd(users3),
+            "allowed": f"sudo -l -U {d.webops_members[0]} {WEBOPS_COMMAND}",
+            "denied": f"sudo -l -U {d.webops_members[0]} /usr/bin/cat /etc/shadow",
+            "nopasswd": f"runuser -u {ARCHIVER} -- sudo -n {ARCHIVER_COMMAND} --version >/dev/null",
+            "visudo": "visudo -c",
+            "files": "find /etc/sudoers.d -type f -printf '%m %f\\n'",
+            "opslead": f"id -nG {OPSLEAD}",
+        }), allow_error=True)[0])
+        fs = snapshot(self, "fileserver", [REPORTS, DEPLOY, KEY, PUBLIC, SHARED, DROPBOX, d.suid_binary]
+                      + [f"{REPORTS}/{n}" for n in d.report_names] + ledger_dirs() + ledger_files(d))
+        public = tree_snapshot(self, "fileserver", PUBLIC, hashes=False)
+        report = f"{REPORTS}/{d.report_names[0]}"
+        ledger_file = ledger_files(d)[0]
+        access = parse_access(self.test("fileserver", access_cmd([
+            (d.member, "r", report), (d.member, "w", report), (d.outsider, "r", report),
+            (d.member, "x", DEPLOY), (d.outsider, "x", DEPLOY), (d.member, "r", KEY),
+            (d.owner, "x", SHARED), (AUDITOR, "r", ledger_file), (AUDITOR, "x", f"{LEDGER}/2025"),
+            (d.outsider, "r", ledger_file),
+        ]), allow_error=True)[0])
+        functional = parse_marked(self.test("fileserver", marked_cmd({
+            "setgid": f"rm -f {SHARED}/.sre-probe-*; runuser -u {d.member} -- touch {SHARED}/.sre-probe-m "
+                      f"&& stat -c 'group=%G' {SHARED}/.sre-probe-m; rm -f {SHARED}/.sre-probe-m",
+            "sticky": f"rm -f {DROPBOX}/.sre-probe-*; "
+                      f"runuser -u {d.member} -- sh -c 'echo x > {DROPBOX}/.sre-probe-a' 2>/dev/null "
+                      f"&& echo created=yes || echo created=no; "
+                      f"runuser -u {d.outsider} -- rm -f {DROPBOX}/.sre-probe-a 2>/dev/null; "
+                      f"test -e {DROPBOX}/.sre-probe-a && echo kept=yes || echo kept=no; "
+                      f"runuser -u {d.outsider} -- sh -c 'echo y > {DROPBOX}/.sre-probe-b' 2>/dev/null "
+                      f"&& echo created2=yes || echo created2=no; rm -f {DROPBOX}/.sre-probe-*",
+            "umask_login": f"su - {d.outsider} -c umask 2>/dev/null",
+            "umask_interactive": f"runuser -u {d.outsider} -- bash -ic umask 2>/dev/null",
+            "default_acl": f"rm -f {LEDGER}/.sre-probe-*; runuser -u {d.owner} -- sh -c 'umask 027; "
+                           f"echo new > {LEDGER}/.sre-probe-new' && runuser -u {AUDITOR} -- cat "
+                           f"{LEDGER}/.sre-probe-new >/dev/null 2>&1 && echo readable=yes || echo readable=no; "
+                           f"rm -f {LEDGER}/.sre-probe-*",
+            "acl": f"getfacl -p -R {LEDGER} 2>/dev/null",
+        }), allow_error=True)[0])
+
+        # ---------------------------------------------------------------------
+        self.question_dummy(
+            title=tr("Organisation of the lab"),
+            hash="6013926f2f1c09ef",
+            description=tr("""
+Read the **Informations** tab first: it is the course of this lab (accounts and groups, passwords,
+sudo, permissions, special bits, umask, ACLs). Open a terminal on each machine; you work as **root**.
+
+| machine | address | parts | what is already there |
+|---------|---------|-------|-----------------------|
+| `accounts` | {accounts} | 1, 2 | the accounts `{pw_user}`, `{newhire}`, `{contractor}`, `{leaver}`, `{olduser}`; files in `{orphan_dir}` |
+| `gateway` | {gateway} | 3, bonus | the group `{webops}` (members `{m1}`, `{m2}`), the users `{opslead}`, `{archiver}`, `{docwriter}` |
+| `fileserver` | {fileserver} | 4, 5, 6, bonus | the groups `{finance}` (`{owner}`, `{member}`) and `{webdev}` (`{member}`, `{outsider}`), the user `{auditor}`, files in `/srv` |
+
+Each part uses its own accounts and files: the parts can be done in any order.
+
+The evaluation tests your work from the point of view of the users: it logs in with passwords, runs
+`sudo -l`, reads and writes files as the users of `fileserver` (it creates and removes test files
+whose names start with `.sre-probe-`). Use the evaluation button to see your progress.
+""").format(accounts=d.ips.accounts.ip, gateway=d.ips.gateway.ip, fileserver=d.ips.fileserver.ip,
+            pw_user=d.pw_user, newhire=NEWHIRE, contractor=CONTRACTOR, leaver=LEAVER, olduser=OLDUSER,
+            orphan_dir=ORPHAN_DIR, webops=WEBOPS, m1=d.webops_members[0], m2=d.webops_members[1], opslead=OPSLEAD,
+            archiver=ARCHIVER, docwriter=DOCWRITER, finance=FINANCE, owner=d.owner, member=d.member, webdev=WEBDEV,
+            outsider=d.outsider, auditor=AUDITOR)
+            + instructor(tr("""
+**For the instructor.** Each question ends with its solution, computed for the values of this
+project. The state `final` applies every part and the bonus and fills the forms; `solve_part1` to
+`solve_part6` and `solve_bonus` do it one part at a time. The password logins of part 2 are tested
+by `/usr/local/sbin/sre_login_probe.py` (`su - user` run as `student` in a pseudo-terminal).
+""")),
+        )
+
+        # =====================================================================
+        # Part 1: groups and users
+        # =====================================================================
+        part1 = self.add_grade_part(no_tr("part1"), tr("Part 1 - Creating groups and users"))
+        self.question_dummy(
+            section=self.section(0),
+            title=tr("Creating groups and users"),
+            hash="5a26eb08323dfda9",
+            description=tr("""
+Sections @@ref:accounts@@ and @@ref:manage@@. On `accounts`, create:
+
+1. the group `{g1}` with the GID **{gid1}**, and the group `{g2}` with the GID **{gid2}**;
+2. the user `{u1}`: UID **{uid1}**, full name (comment) **{fullname}**, shell `/bin/bash`, a primary
+   group of the same name (the default), member of `{g1}`, and a home directory created from
+   `/etc/skel`;
+3. the user `{u2}`: UID **{uid2}**, shell `{shell2}`, member of `{g1}` **and** `{g2}`, with a home
+   directory;
+4. the **system** account `{svc}` for a daemon: a UID below 1000, the shell `/usr/sbin/nologin`, the
+   home directory `{svc_home}` (created), no password.
+
+Check with `id`, `getent passwd`, `getent group` and `ls -la /home`.
+""").format(g1=g1, gid1=d.p1_gids[0], g2=g2, gid2=d.p1_gids[1], u1=u1, uid1=d.p1_uids[0], fullname=d.fullname,
+            u2=u2, uid2=d.p1_uids[1], shell2=d.u2_shell, svc=d.service, svc_home=svc_home)
+            + instructor(tr("""
+**Solution.**
+
+```
+groupadd -g {gid1} {g1}
+groupadd -g {gid2} {g2}
+useradd -m -u {uid1} -c '{fullname}' -s /bin/bash -G {g1} {u1}
+useradd -m -u {uid2} -s {shell2} -G {g1},{g2} {u2}
+useradd --system -s /usr/sbin/nologin -d {svc_home} -m {svc}
+```
+
+`adduser` works too (`adduser --system --home {svc_home} {svc}` for the daemon).
+""").format(g1=g1, gid1=d.p1_gids[0], g2=g2, gid2=d.p1_gids[1], u1=u1, uid1=d.p1_uids[0], fullname=d.fullname,
+            u2=u2, uid2=d.p1_uids[1], shell2=d.u2_shell, svc=d.service, svc_home=svc_home)),
+        )
+        for i, g in enumerate((g1, g2)):
+            self._element(f"group_{i + 1}", 1, part1, g in group and group[g].gid == d.p1_gids[i],
+                          tr("the group {g} with its GID").format(g=g))
+        e1 = passwd.get(u1)
+        ok1 = (e1 is not None and e1.uid == d.p1_uids[0] and e1.shell == "/bin/bash"
+               and e1.gecos.split(",")[0] == d.fullname and u1 in group and e1.gid == group[u1].gid)
+        self._element("user_1", 2, part1, ok1, tr("{u}: UID, comment, shell, primary group").format(u=u1))
+        self._element("user_1_groups", 1, part1, e1 is not None and g1 in p1_groups.get(u1, set()),
+                      tr("{u} in {g}").format(u=u1, g=g1))
+        e2 = passwd.get(u2)
+        self._element("user_2", 1, part1, e2 is not None and e2.uid == d.p1_uids[1] and e2.shell == d.u2_shell,
+                      tr("{u}: UID and shell").format(u=u2))
+        self._element("user_2_groups", 1, part1, e2 is not None and {g1, g2} <= p1_groups.get(u2, set()),
+                      tr("{u} in {g1} and {g2}").format(u=u2, g1=g1, g2=g2))
+        homes_ok = all(homes.get(f"/home/{u}") is not None and homes[f"/home/{u}"].is_dir
+                       and homes[f"/home/{u}"].owner == u and f"/home/{u}/.bashrc" in homes for u in (u1, u2))
+        self._element("homes", 2, part1, homes_ok, tr("the homes, created from /etc/skel"))
+        svc = passwd.get(d.service)
+        svc_ok = (svc is not None and 0 < svc.uid < 1000 and svc.shell in NOLOGIN and svc.home == svc_home
+                  and homes.get(svc_home) is not None and homes[svc_home].owner == d.service
+                  and d.service in shadow and shadow[d.service].hash[:1] in ("!", "*"))
+        self._element("system_account", 2, part1, svc_ok, tr("the system account of the daemon"))
+
+        # =====================================================================
+        # Part 2: passwords and policies
+        # =====================================================================
+        part2 = self.add_grade_part(no_tr("part2"), tr("Part 2 - Passwords and account policies"))
+        q2_answers = {"orphan": d.orphan_file, "scheme": "yescrypt"}
+        q2 = self.question_form(
+            section=self.section(0),
+            title=tr("Passwords and account policies"),
+            hash="a1befebd8a88c193",
+            description=tr("""
+Section @@ref:passwords@@. On `accounts`, with the existing accounts:
+
+1. give `{pw_user}` the password `{password}`, and make it expire **{max_days}** days after each
+   change;
+2. `{newhire}` must choose a new password at their next login;
+3. the account `{contractor}` must expire on **{expire}**;
+4. `{leaver}` has left: their password logins must be refused, but the account and its home stay
+   (for the files);
+5. `{olduser}` left long ago: delete the account **and** its home directory.
+
+Check the logins with `su - user` **from an ordinary user** (for example `su - student`, then
+`su - {pw_user}`): root is never asked a password.
+""").format(pw_user=d.pw_user, password=d.pw_password, max_days=d.max_days, newhire=NEWHIRE,
+            contractor=CONTRACTOR, expire=d.expire_date, leaver=LEAVER, olduser=OLDUSER)
+            + instructor(tr("""
+**Solution.**
+
+```
+echo '{pw_user}:{password}' | chpasswd      # or: passwd {pw_user}
+chage -M {max_days} {pw_user}
+chage -d 0 {newhire}                        # or: passwd -e {newhire}
+chage -E {expire} {contractor}
+usermod -L {leaver}                         # or: passwd -l {leaver}
+userdel -r {olduser}
+find {orphan_dir} -nouser
+```
+""").format(pw_user=d.pw_user, password=d.pw_password, max_days=d.max_days, newhire=NEWHIRE,
+            contractor=CONTRACTOR, expire=d.expire_date, leaver=LEAVER, olduser=OLDUSER, orphan_dir=ORPHAN_DIR))
+            + tr("""
+Questions:
+
+- one file of `{orphan_dir}` belongs to a user that no longer exists: its path @@{{orphan:/.+}}@@
+- the algorithm of the hashes in `/etc/shadow`:
+  @@{{scheme:>MD5 ($1$)>>>md5|SHA-256 ($5$)>>>sha256|SHA-512 ($6$)>>>sha512|yescrypt ($y$)>>>yescrypt|bcrypt ($2b$)>>>bcrypt}}@@
+""").format(orphan_dir=ORPHAN_DIR)
+            + instructor(tr("""
+**Answers.** `{orphan}`; yescrypt.
+""").format(orphan=d.orphan_file)),
+            cheat_answers={"final": q2_answers, "solve_part2": q2_answers},
+        )
+        pw = shadow.get(d.pw_user)
+        self._element("password_login", 2, part2, pw_login.get("ok") is True,
+                      tr("{u} logs in with the password").format(u=d.pw_user))
+        self._element("max_age", 1, part2, pw is not None and pw.max_days == d.max_days,
+                      tr("the maximum age of the password"))
+        nh = shadow.get(NEWHIRE)
+        self._element("change_forced", 1, part2, nh is not None and nh.last_change == 0 and NEWHIRE in passwd,
+                      tr("a new password at the next login"))
+        ct = shadow.get(CONTRACTOR)
+        self._element("expiry", 1, part2, ct is not None and ct.expire == _days(d.expire_date),
+                      tr("the expiry date of the account"))
+        lv = shadow.get(LEAVER)
+        try:
+            day = int((today or "").strip())
+        except ValueError:
+            day = None
+        blocked = lv is not None and (lv.locked or (lv.expire is not None and day is not None and lv.expire <= day))
+        leaver_ok = (blocked and LEAVER in passwd and homes.get(f"/home/{LEAVER}") is not None
+                     and leaver_login.get("ok") is False and leaver_login.get("timeout") is not True)
+        self._element("locked", 2, part2, leaver_ok, tr("the login refused, the account and its home kept"))
+        deleted = (OLDUSER not in passwd and OLDUSER not in shadow and f"/home/{OLDUSER}" not in homes
+                   and bool(passwd))
+        self._element("deleted", 2, part2, deleted, tr("the old account deleted with its home"))
+        self._element("answer_orphan", 1, part2, same(q2.get("orphan"), d.orphan_file, path=True),
+                      tr("a file without owner"))
+        self._element("answer_scheme", 1, part2, q2.get("scheme") == "yescrypt", tr("the hash algorithm"),
+                      scope=CHOICE_SCOPE)
+
+        # =====================================================================
+        # Part 3: sudo
+        # =====================================================================
+        part3 = self.add_grade_part(no_tr("part3"), tr("Part 3 - sudo"))
+        m1, m2 = d.webops_members
+        self.question_dummy(
+            section=self.section(0),
+            title=tr("Giving rights with sudo"),
+            hash="56b6cffcd4f11457",
+            description=tr("""
+Section @@ref:sudo@@. On `gateway`:
+
+1. the members of the group `{webops}` may run `{cmd}` as root, and nothing else;
+2. `{opslead}` becomes a full administrator, through the group that Debian provides for that;
+3. `{archiver}` (a backup script) may run `{rsync}` as root **without password**, and nothing else.
+
+Write your rules in files of `/etc/sudoers.d/` with `visudo -f`, and check everything with `visudo -c`
+and `sudo -l -U user`.
+""").format(webops=WEBOPS, cmd=WEBOPS_COMMAND, opslead=OPSLEAD, archiver=ARCHIVER, rsync=ARCHIVER_COMMAND)
+            + instructor(tr("""
+**Solution.** `visudo -f /etc/sudoers.d/{webops}`:
+
+```
+%{webops} ALL=(root) {cmd}
+```
+
+`visudo -f /etc/sudoers.d/{archiver}`:
+
+```
+{archiver} ALL=(root) NOPASSWD: {rsync}
+```
+
+then `usermod -aG sudo {opslead}`, `visudo -c`, `sudo -l -U {m1}`.
+""").format(webops=WEBOPS, cmd=WEBOPS_COMMAND, archiver=ARCHIVER, rsync=ARCHIVER_COMMAND, opslead=OPSLEAD, m1=m1)),
+        )
+
+        def rules(user):
+            return parse_sudo_list(gateway.get(f"sudo_{user}", ("", 1))[0])
+
+        def only(user, command, tag=None):
+            found = rules(user)
+            return (bool(found) and all(r.command == command and r.runas in ("root", "root : root") for r in found)
+                    and (tag is None or all(tag in r.tags for r in found)))
+
+        webops_ok = (only(m1, WEBOPS_COMMAND) and only(m2, WEBOPS_COMMAND) and gateway.get("allowed", ("", 1))[1] == 0
+                     and gateway.get("denied", ("", 0))[1] not in (0, None))
+        self._element("webops_rule", 3, part3, webops_ok, tr("the group may restart nginx, and only that"))
+        lead_ok = (OPSLEAD in gateway.get("opslead", ("", 1))[0].split()
+                   and any(r.command == "ALL" and r.runas.startswith("ALL") for r in rules(OPSLEAD)))
+        self._element("full_admin", 2, part3, lead_ok, tr("a full administrator through the group sudo"))
+        archiver_ok = only(ARCHIVER, ARCHIVER_COMMAND, "NOPASSWD") and gateway.get("nopasswd", ("", 1))[1] == 0
+        self._element("nopasswd_rule", 2, part3, archiver_ok, tr("rsync without password, and only that"))
+        files_out, _ = gateway.get("files", ("", 1))
+        files = [line.split(" ", 1) for line in files_out.splitlines() if " " in line]
+        own = [f for f in files if f[1] not in ("README", "admin")]
+        tidy = bool(own) and all(mode == "440" for mode, _ in files) and gateway.get("visudo", ("", 1))[1] == 0
+        self._element("sudoers_files", 2, part3, tidy, tr("rule files in mode 0440, visudo -c without error"))
+
+        # =====================================================================
+        # Part 4: ownership and modes
+        # =====================================================================
+        part4 = self.add_grade_part(no_tr("part4"), tr("Part 4 - Ownership and permissions"))
+        q4_answers = {"octal": "750", "xdir": "enter"}
+        q4 = self.question_form(
+            section=self.section(0),
+            title=tr("Ownership and permissions"),
+            hash="a09f0d0f12d09787",
+            description=tr("""
+Section @@ref:perms@@. On `fileserver` (the group `{finance}` holds `{owner}` and `{member}`; `{outsider}`
+is not in it):
+
+1. the directory `{reports}` and its files belong to `{owner}` and to the group `{finance}`; the
+   directory is readable and enterable by its owner and its group only (the owner may also write),
+   the files readable by the owner and the group, writable by the owner only, nothing for the others;
+2. `{deploy}` belongs to `{owner}` and `{finance}`, and may be run by its owner and its group only
+   (the owner may also change it);
+3. the private key `{key}` must be readable and writable by root only;
+4. in the web tree `{public}`, every directory must be `rwxr-xr-x` and every file `rw-r--r--`.
+
+Check from the point of view of the users: `su - {member} -c 'cat {report}'`.
+""").format(finance=FINANCE, owner=d.owner, member=d.member, outsider=d.outsider, reports=REPORTS, deploy=DEPLOY,
+            key=KEY, public=PUBLIC, report=report)
+            + instructor(tr("""
+**Solution.**
+
+```
+chown -R {owner}:{finance} {reports}
+chmod 750 {reports}
+chmod 640 {reports}/*
+chown {owner}:{finance} {deploy}
+chmod 750 {deploy}
+chmod 600 {key}
+find {public} -type d -exec chmod 755 {{}} +
+find {public} -type f -exec chmod 644 {{}} +
+```
+""").format(owner=d.owner, finance=FINANCE, reports=REPORTS, deploy=DEPLOY, key=KEY, public=PUBLIC))
+            + tr("""
+Questions:
+
+- the octal form of `rwxr-x---`: @@{octal:[0-7]+}@@
+- the right `x` on a directory allows to:
+  @@{xdir:>read the names of its entries>>>list|create and delete entries>>>write|enter it and reach the files inside>>>enter|run the programs it holds>>>run}@@
+""")
+            + instructor(tr("""
+**Answers.** 750; enter it and reach the files inside.
+""")),
+            cheat_answers={"final": q4_answers, "solve_part4": q4_answers},
+        )
+        rep = fs.get(REPORTS)
+        rep_ok = (rep is not None and rep.is_dir and (rep.owner, rep.group) == (d.owner, FINANCE)
+                  and rep.mode == 0o750)
+        self._element("reports_dir", 2, part4, rep_ok, tr("the directory of the reports"))
+        files_ok = all(fs.get(f"{REPORTS}/{n}") is not None and fs[f"{REPORTS}/{n}"].mode == 0o640
+                       and (fs[f"{REPORTS}/{n}"].owner, fs[f"{REPORTS}/{n}"].group) == (d.owner, FINANCE)
+                       for n in d.report_names)
+        self._element("reports_files", 1, part4, files_ok, tr("the reports themselves"))
+        group_access = (access.get((d.member, "r", report)) is True and access.get((d.member, "w", report)) is False
+                        and access.get((d.outsider, "r", report)) is False)
+        self._element("reports_access", 2, part4, group_access,
+                      tr("the group reads without writing, the others cannot read"))
+        dep = fs.get(DEPLOY)
+        deploy_ok = (dep is not None and dep.mode == 0o750 and (dep.owner, dep.group) == (d.owner, FINANCE)
+                     and access.get((d.member, "x", DEPLOY)) is True and access.get((d.outsider, "x", DEPLOY)) is False)
+        self._element("deploy", 2, part4, deploy_ok, tr("the script run by its owner and its group only"))
+        key = fs.get(KEY)
+        self._element("private_key", 1, part4, key is not None and key.mode == 0o600 and key.owner == "root"
+                      and access.get((d.member, "r", KEY)) is False, tr("the private key"))
+        public_ok = (bool(public) and all((e.mode == 0o755 if e.is_dir else e.mode == 0o644) for e in public.values())
+                     and fs.get(PUBLIC) is not None and fs[PUBLIC].mode == 0o755)
+        self._element("public_tree", 2, part4, public_ok, tr("the web tree: directories 755, files 644"))
+        self._element("answer_octal", 1, part4, same(q4.get("octal"), "750"), tr("a mode in octal"))
+        self._element("answer_xdir", 1, part4, q4.get("xdir") == "enter", tr("x on a directory"),
+                      scope=CHOICE_SCOPE)
+
+        # =====================================================================
+        # Part 5: special bits and umask
+        # =====================================================================
+        part5 = self.add_grade_part(no_tr("part5"), tr("Part 5 - Special bits and umask"))
+        q5_answers = {"suid": d.suid_binary}
+        q5 = self.question_form(
+            section=self.section(0),
+            title=tr("Special bits and umask"),
+            hash="643dc141b377922b",
+            description=tr("""
+Sections @@ref:special@@ and @@ref:umask@@. On `fileserver` (the group `{webdev}` holds `{member}` and
+`{outsider}`):
+
+1. `{shared}` is the shared directory of `{webdev}`: its members, and only them, may work in it, and
+   every file created inside must belong to the group `{webdev}` whoever creates it;
+2. in `{dropbox}` everybody may drop files, but nobody may delete or rename the files of others;
+3. the files that `{outsider}` creates must get no right at all for the others and no write for the
+   group (umask), in every login of `{outsider}`;
+4. an intruder left a **setuid root** program in a directory of programs: find it, and remove its
+   setuid bit (keep the file, for the investigation).
+""").format(webdev=WEBDEV, member=d.member, outsider=d.outsider, shared=SHARED, dropbox=DROPBOX)
+            + instructor(tr("""
+**Solution.**
+
+```
+chgrp {webdev} {shared}
+chmod 2770 {shared}
+chmod 1777 {dropbox}
+echo 'umask 027' >> /home/{outsider}/.profile    # su - {outsider} -c umask: 0027
+find / -xdev -perm -4000 -type f 2>/dev/null     # {suid} is not from a package
+chmod u-s {suid}
+```
+""").format(webdev=WEBDEV, shared=SHARED, dropbox=DROPBOX, outsider=d.outsider, suid=d.suid_binary))
+            + tr("""
+The path of the setuid program you found: @@{suid:/.+}@@
+""")
+            + instructor(tr("""
+**Answer.** `{suid}`.
+""").format(suid=d.suid_binary)),
+            cheat_answers={"final": q5_answers, "solve_part5": q5_answers},
+        )
+        sh = fs.get(SHARED)
+        setgid_out = functional.get("setgid", ("", 1))[0]
+        self._element("setgid_dir", 1, part5, sh is not None and sh.group == WEBDEV and sh.mode == 0o2770,
+                      tr("the shared directory: group, setgid, no access for the others"))
+        self._element("setgid_works", 2, part5, f"group={WEBDEV}" in setgid_out
+                      and access.get((d.owner, "x", SHARED)) is False,
+                      tr("a file created by a member gets the group, the others stay out"))
+        sticky = functional.get("sticky", ("", 1))[0]
+        box = fs.get(DROPBOX)
+        self._element("sticky_dir", 1, part5, box is not None and box.mode & 0o1000 and box.mode & 0o003 == 0o003,
+                      tr("the drop directory: sticky bit, everybody writes"))
+        self._element("sticky_works", 2, part5, all(w in sticky for w in ("created=yes", "kept=yes", "created2=yes")),
+                      tr("everybody drops files, nobody deletes the files of others"))
+        umasks = (functional.get("umask_login", ("", 1))[0] + "\n"
+                  + functional.get("umask_interactive", ("", 1))[0]).split()
+        self._element("umask", 2, part5, "0027" in umasks, tr("the umask of {u}").format(u=d.outsider))
+        sb = fs.get(d.suid_binary)
+        self._element("suid_removed", 1, part5, sb is not None and sb.is_file and sb.mode & 0o4000 == 0,
+                      tr("the setuid bit removed, the file kept"))
+        self._element("answer_suid", 1, part5, same(q5.get("suid"), d.suid_binary, path=True),
+                      tr("the setuid program found"))
+
+        # =====================================================================
+        # Part 6: ACLs
+        # =====================================================================
+        part6 = self.add_grade_part(no_tr("part6"), tr("Part 6 - Access control lists"))
+        self.question_dummy(
+            section=self.section(0),
+            title=tr("An ACL for the auditor"),
+            hash="be5f4456d214e694",
+            description=tr("""
+Section @@ref:acl@@. On `fileserver`, `{ledger}` belongs to `{owner}` and `{finance}` (directories
+`rwxr-x---`, files `rw-r-----`). The user `{auditor}` must be able to read everything in it (and to
+enter every directory), without being added to `{finance}` and without changing the owner, the group
+or the permissions of the others. `{outsider}` must still be kept out.
+""").format(ledger=LEDGER, owner=d.owner, finance=FINANCE, auditor=AUDITOR, outsider=d.outsider)
+            + instructor(tr("""
+**Solution.** `setfacl -R -m u:{auditor}:rX {ledger}`, then `getfacl {ledger}/2025/ledger.csv` and
+`su - {auditor} -c 'cat {ledger}/2025/ledger.csv'`.
+""").format(auditor=AUDITOR, ledger=LEDGER)),
+        )
+        acl = parse_getfacl(functional.get("acl", ("", 1))[0])
+
+        def auditor_entry(path):
+            return (acl.get(path) or acl.get(path.lstrip("/")) or {}).get(f"user:{AUDITOR}", "")
+        acl_dirs = all(auditor_entry(p)[:1] == "r" and auditor_entry(p)[2:3] == "x" for p in ledger_dirs())
+        acl_files = all(auditor_entry(p)[:1] == "r" for p in ledger_files(d))
+        self._element("acl_entries", 2, part6, acl_dirs and acl_files,
+                      tr("an ACL entry for the auditor on every directory and file"))
+        reads = access.get((AUDITOR, "r", ledger_file)) is True and access.get((AUDITOR, "x", f"{LEDGER}/2025")) is True
+        self._element("auditor_reads", 2, part6, reads, tr("the auditor reads the ledgers"))
+        unchanged = all(fs.get(p) is not None and (fs[p].owner, fs[p].group) == (d.owner, FINANCE)
+                        and fs[p].mode & 0o707 == (0o700 if fs[p].is_dir else 0o600)
+                        for p in ledger_dirs() + ledger_files(d))
+        self._element("owner_kept", 2, part6, reads and unchanged and access.get((d.outsider, "r", ledger_file)) is False,
+                      tr("owner, group and others unchanged"))
+
+        # =====================================================================
+        # Bonus
+        # =====================================================================
+        bonus = self.add_grade_part(no_tr("bonus"), tr("Bonus"))
+        self.question_dummy(
+            section=self.section(0),
+            title=tr("Bonus: a default ACL, sudoedit"),
+            hash="a77b87c49fd52005",
+            description=tr("""
+1. On `fileserver`, once part 6 is done: the files that `{owner}` will create in `{ledger}` later
+   must be readable by `{auditor}` too, without anybody running `setfacl` again.
+2. On `gateway`, `{docwriter}` may edit `{motd}` through sudo, with their own editor, and do nothing
+   else as root.
+""").format(owner=d.owner, ledger=LEDGER, auditor=AUDITOR, docwriter=DOCWRITER, motd=MOTD)
+            + instructor(tr("""
+**Solution.** `find {ledger} -type d -exec setfacl -d -m u:{auditor}:rX {{}} +` (a default ACL on
+every directory), and `visudo -f /etc/sudoers.d/{docwriter}`: `{docwriter} ALL=(root) sudoedit {motd}`.
+""").format(ledger=LEDGER, auditor=AUDITOR, docwriter=DOCWRITER, motd=MOTD)),
+        )
+        self._element("default_acl", 2, bonus, "readable=yes" in functional.get("default_acl", ("", 1))[0],
+                      tr("a new file of the ledgers is readable by the auditor"), bonus=True)
+        self._element("sudoedit_rule", 2, bonus, only(DOCWRITER, f"sudoedit {MOTD}"),
+                      tr("sudoedit of one file, and only that"), bonus=True)
+
+
+_TRANSLATIONS = {'fr': {
+    "Linux accounts: users, groups, sudo and permissions": "Les comptes Linux : utilisateurs, groupes, sudo et permissions",
+    """**Contents**
+""": """**Sommaire**
+""",
+    "Accounts and groups": "Comptes et groupes",
+    """
+
+Every process runs on behalf of a **user** (a number, the **UID**) and of **groups** (numbers, the
+**GIDs**); the files belong to a user and to a group. The names are only a translation, kept in three
+text files:
+
+| file | one line per | fields (separated by `:`) |
+|------|--------------|---------------------------|
+| `/etc/passwd` | account | login, `x`, UID, GID of the primary group, comment (GECOS: the full name), home directory, login shell |
+| `/etc/group` | group | name, `x`, GID, the members for whom it is a **supplementary** group |
+| `/etc/shadow` | account (root only) | login, password hash, last change, min, max, warn, inactive, expiry (dates in days since 1970-01-01) |
+
+```
+alice:x:2001:2001:Alice Martin:/home/alice:/bin/bash
+devs:x:3001:alice,bob
+alice:$y$j9T$...$...:20420:0:99999:7:::
+```
+
+- UID **0** is root, whatever its name. UIDs below 1000 are **system accounts** (daemons, no human
+  behind them); the users start at 1000.
+- Each user has a **primary group** (in `/etc/passwd`: the group of the files it creates) and
+  **supplementary groups** (in `/etc/group`). On Debian each user gets its own primary group of the
+  same name (*user private group*).
+- `id alice` shows the UID, the primary group and every group; `getent passwd alice` and
+  `getent group devs` read the databases (also when the accounts come from LDAP); `groups alice`.
+- The login shell `/usr/sbin/nologin` refuses any interactive login: it is the shell of the system
+  accounts.
+""": """
+
+Chaque processus s'exécute au nom d'un **utilisateur** (un numéro, l'**UID**) et de **groupes** (des numéros,
+les **GID**) ; les fichiers appartiennent à un utilisateur et à un groupe. Les noms ne sont qu'une
+traduction, gardée dans trois fichiers texte :
+
+| fichier | une ligne par | champs (séparés par `:`) |
+|------|--------------|---------------------------|
+| `/etc/passwd` | compte | identifiant, `x`, UID, GID du groupe principal, commentaire (GECOS : le nom complet), répertoire personnel, shell de connexion |
+| `/etc/group` | groupe | nom, `x`, GID, les membres pour qui c'est un groupe **secondaire** |
+| `/etc/shadow` | compte (root seulement) | identifiant, empreinte du mot de passe, dernier changement, min, max, avertissement, inactivité, expiration (dates en jours depuis le 1970-01-01) |
+
+```
+alice:x:2001:2001:Alice Martin:/home/alice:/bin/bash
+devs:x:3001:alice,bob
+alice:$y$j9T$...$...:20420:0:99999:7:::
+```
+
+- L'UID **0** est root, quel que soit son nom. Les UID inférieurs à 1000 sont des **comptes système**
+  (démons, sans humain derrière) ; les utilisateurs commencent à 1000.
+- Chaque utilisateur a un **groupe principal** (dans `/etc/passwd` : le groupe des fichiers qu'il crée) et
+  des **groupes secondaires** (dans `/etc/group`). Sous Debian, chaque utilisateur reçoit son propre groupe
+  principal, du même nom (*user private group*).
+- `id alice` montre l'UID, le groupe principal et tous les groupes ; `getent passwd alice` et
+  `getent group devs` lisent les bases (aussi quand les comptes viennent de LDAP) ; `groups alice`.
+- Le shell de connexion `/usr/sbin/nologin` refuse toute connexion interactive : c'est le shell des comptes
+  système.
+""",
+    "Creating and changing accounts": "Créer et modifier des comptes",
+    """
+
+| command | what it does |
+|---------|--------------|
+| `groupadd -g 3001 devs` | creates a group with a chosen GID |
+| `useradd -m -u 2001 -c "Alice Martin" -s /bin/bash -G devs alice` | creates a user: `-m` creates the home from `/etc/skel` (**not by default** with `useradd`), `-u` the UID, `-g` the primary group, `-G` the supplementary groups, `-s` the shell, `-c` the comment, `-d` the home |
+| `adduser alice` | Debian's interactive front end: home, password and full name asked |
+| `useradd --system -s /usr/sbin/nologin -d /var/lib/app -m app` | a system account (UID below 1000, no password) |
+| `usermod -aG ops alice` | **adds** a supplementary group (`-G` without `-a` **replaces** the list!) |
+| `usermod -s /bin/sh alice`, `usermod -c ... alice` | changes the shell, the comment... |
+| `gpasswd -a alice ops`, `gpasswd -d alice ops` | adds / removes a member of a group |
+| `userdel -r bob` | deletes an account **with** its home and mail spool (without `-r` the home stays) |
+| `groupdel ops` | deletes a group |
+
+`/etc/login.defs` holds the defaults (UID ranges, hash method, home creation...). A change of groups
+applies to the **next** session of the user: the processes already running keep their groups.
+""": """
+
+| commande | ce qu'elle fait |
+|---------|--------------|
+| `groupadd -g 3001 devs` | crée un groupe avec un GID choisi |
+| `useradd -m -u 2001 -c "Alice Martin" -s /bin/bash -G devs alice` | crée un utilisateur : `-m` crée le répertoire personnel à partir de `/etc/skel` (**pas par défaut** avec `useradd`), `-u` l'UID, `-g` le groupe principal, `-G` les groupes secondaires, `-s` le shell, `-c` le commentaire, `-d` le répertoire personnel |
+| `adduser alice` | l'interface interactive de Debian : répertoire personnel, mot de passe et nom complet demandés |
+| `useradd --system -s /usr/sbin/nologin -d /var/lib/app -m app` | un compte système (UID inférieur à 1000, sans mot de passe) |
+| `usermod -aG ops alice` | **ajoute** un groupe secondaire (`-G` sans `-a` **remplace** la liste !) |
+| `usermod -s /bin/sh alice`, `usermod -c ... alice` | change le shell, le commentaire... |
+| `gpasswd -a alice ops`, `gpasswd -d alice ops` | ajoute / retire un membre d'un groupe |
+| `userdel -r bob` | supprime un compte **avec** son répertoire personnel et sa boîte aux lettres (sans `-r`, le répertoire reste) |
+| `groupdel ops` | supprime un groupe |
+
+`/etc/login.defs` contient les valeurs par défaut (plages d'UID, méthode d'empreinte, création du
+répertoire personnel...). Un changement de groupes s'applique à la **prochaine** session de l'utilisateur :
+les processus déjà lancés gardent leurs groupes.
+""",
+    "Passwords and account policies": "Mots de passe et politiques de compte",
+    """
+
+`/etc/shadow` stores a **hash** of the password, never the password: `$y$` is yescrypt (the default of
+Debian 13), `$6$` SHA-512, `$5$` SHA-256, `$1$` MD5 (obsolete). A hash starting with `!` is **locked**;
+`*` or `!` alone: no password can ever match.
+
+| command | what it does |
+|---------|--------------|
+| `passwd alice` | sets the password (asked twice) |
+| `echo 'alice:S3cret!' | chpasswd` | sets it without question (scripts) |
+| `passwd -l alice` or `usermod -L alice` | **locks**: a `!` before the hash, password logins refused (the account and its files stay; an ssh key still works) |
+| `passwd -u alice` / `usermod -U alice` | unlocks |
+| `chage -l alice` | shows the policy of the account |
+| `chage -d 0 alice` (or `passwd -e alice`) | forces a change of password at the next login |
+| `chage -M 90 alice` | the password expires 90 days after each change (maximum age) |
+| `chage -E 2027-06-30 alice` | the **account** expires that day (`-E -1`: never) |
+| `usermod -e 1 alice` | the account expired since 1970: refused at once |
+
+Locking concerns the password, expiry the whole account. To check a password, log in as the user:
+`su - alice` from an ordinary user (root is never asked a password).
+""": """
+
+`/etc/shadow` stocke une **empreinte** (hash) du mot de passe, jamais le mot de passe : `$y$` est yescrypt
+(le défaut de Debian 13), `$6$` SHA-512, `$5$` SHA-256, `$1$` MD5 (obsolète). Une empreinte qui commence par
+`!` est **verrouillée** ; `*` ou `!` seul : aucun mot de passe ne peut jamais correspondre.
+
+| commande | ce qu'elle fait |
+|---------|--------------|
+| `passwd alice` | définit le mot de passe (demandé deux fois) |
+| `echo 'alice:S3cret!' | chpasswd` | le définit sans question (scripts) |
+| `passwd -l alice` ou `usermod -L alice` | **verrouille** : un `!` devant l'empreinte, connexions par mot de passe refusées (le compte et ses fichiers restent ; une clé ssh fonctionne encore) |
+| `passwd -u alice` / `usermod -U alice` | déverrouille |
+| `chage -l alice` | montre la politique du compte |
+| `chage -d 0 alice` (ou `passwd -e alice`) | force un changement de mot de passe à la prochaine connexion |
+| `chage -M 90 alice` | le mot de passe expire 90 jours après chaque changement (âge maximal) |
+| `chage -E 2027-06-30 alice` | le **compte** expire ce jour-là (`-E -1` : jamais) |
+| `usermod -e 1 alice` | le compte a expiré en 1970 : refusé tout de suite |
+
+Le verrouillage concerne le mot de passe, l'expiration le compte entier. Pour vérifier un mot de passe,
+connectez-vous en tant que l'utilisateur : `su - alice` depuis un utilisateur ordinaire (on ne demande
+jamais de mot de passe à root).
+""",
+    "sudo": "sudo",
+    """
+
+`sudo command` runs a command as another user (root by default) if the rules allow it; the user types
+**their own** password (remembered a few minutes). Every use is logged (`/var/log/auth.log` or the
+journal). The rules are in `/etc/sudoers` and in the files of `/etc/sudoers.d/` (names without dot
+nor `~`, mode **0440**). Edit them with **`visudo`** (`visudo -f /etc/sudoers.d/web`): it checks the
+syntax before saving, and a broken file locks everybody out of sudo. `visudo -c` checks everything.
+
+```
+# who     where = (as whom)        commands
+alice     ALL   = (ALL:ALL)        ALL                                 # everything, as anybody
+%webops   ALL   = (root)           /usr/bin/systemctl restart nginx    # a group (%), one command
+backup    ALL   = (root) NOPASSWD: /usr/bin/rsync                     # without password (scripts)
+editor    ALL   = (root)           sudoedit /etc/motd                  # edit one file, nothing else
+```
+
+- Commands are written with their **absolute path**; arguments written after a command must be given
+  exactly; a command without arguments allows every argument.
+- Debian gives every right to the members of the group `sudo` (`%sudo ALL=(ALL:ALL) ALL` in
+  `/etc/sudoers`): `usermod -aG sudo alice` makes an administrator.
+- `sudoedit file` lets the user edit a copy of the file with their own editor, as themselves; sudo
+  writes it back: safer than allowing an editor as root (an editor can start a shell).
+- `sudo -l` lists your rights; as root, `sudo -l -U alice` lists those of alice, and
+  `sudo -l -U alice /usr/bin/id` tells whether that command is allowed.
+- `su - alice` opens a session as alice (her password, or nothing for root); `sudo -i` opens a root
+  session with your own password.
+""": """
+
+`sudo commande` exécute une commande en tant qu'un autre utilisateur (root par défaut) si les règles le
+permettent ; l'utilisateur tape **son propre** mot de passe (retenu quelques minutes). Chaque utilisation est
+journalisée (`/var/log/auth.log` ou le journal). Les règles sont dans `/etc/sudoers` et dans les fichiers de
+`/etc/sudoers.d/` (noms sans point ni `~`, mode **0440**). Modifiez-les avec **`visudo`**
+(`visudo -f /etc/sudoers.d/web`) : il vérifie la syntaxe avant d'enregistrer, et un fichier cassé prive tout
+le monde de sudo. `visudo -c` vérifie tout.
+
+```
+# qui     où    = (en tant que qui)  commandes
+alice     ALL   = (ALL:ALL)        ALL                                 # tout, en tant que n'importe qui
+%webops   ALL   = (root)           /usr/bin/systemctl restart nginx    # un groupe (%), une commande
+backup    ALL   = (root) NOPASSWD: /usr/bin/rsync                     # sans mot de passe (scripts)
+editor    ALL   = (root)           sudoedit /etc/motd                  # modifier un fichier, rien d'autre
+```
+
+- Les commandes s'écrivent avec leur **chemin absolu** ; les arguments écrits après une commande doivent être
+  donnés exactement ; une commande sans arguments autorise tous les arguments.
+- Debian donne tous les droits aux membres du groupe `sudo` (`%sudo ALL=(ALL:ALL) ALL` dans
+  `/etc/sudoers`) : `usermod -aG sudo alice` fait un administrateur.
+- `sudoedit fichier` laisse l'utilisateur modifier une copie du fichier avec son propre éditeur, sous sa
+  propre identité ; sudo la réécrit ensuite : plus sûr que d'autoriser un éditeur en root (un éditeur peut
+  lancer un shell).
+- `sudo -l` liste vos droits ; en root, `sudo -l -U alice` liste ceux d'alice, et
+  `sudo -l -U alice /usr/bin/id` dit si cette commande est autorisée.
+- `su - alice` ouvre une session en tant qu'alice (son mot de passe, ou rien pour root) ; `sudo -i` ouvre
+  une session root avec votre propre mot de passe.
+""",
+    "Ownership and permissions": "Propriétaires et permissions",
+    """
+
+Each file has an **owner**, a **group** and three sets of rights: for the owner (`u`), the group
+(`g`) and the others (`o`). `ls -l` shows them:
+
+```
+-rwxr-x---  1 alice devs  1234 Nov 12 10:00 deploy.sh
+d rwx r-x ---        (type, then owner, group, others)
+```
+
+| right | on a file | on a directory |
+|-------|-----------|----------------|
+| `r` (4) | read the content | list the names (`ls`) |
+| `w` (2) | change the content | create, rename, **delete** entries (with `x`) |
+| `x` (1) | execute | **enter** it and reach what is inside (`cd`, open a file by its path) |
+
+The system checks only **one** set: the owner's if you are the owner, else the group's if you are in
+the group, else the others'. To read `/srv/a/b/file` you need `x` on every directory of the path and
+`r` on the file.
+
+| command | effect |
+|---------|--------|
+| `chmod 750 file` | octal: one digit per set, the sum of r=4, w=2, x=1 (`rwxr-x---`) |
+| `chmod u+x,g-w,o= file` | symbolic: add, remove or set rights of u, g, o, a (all) |
+| `chown alice:devs file` | changes the owner and the group (root only) |
+| `chgrp devs file` | changes the group (the owner may, to a group they belong to) |
+| `chown -R`, `chmod -R` | recursive (careful: `chmod -R 644` removes the `x` of the directories) |
+| `find dir -type d -exec chmod 755 {} +` | the directories only (`-type f` for the files) |
+
+Common modes: `644` (a file everybody reads), `600` (private), `755` (a program or a directory
+everybody uses), `750` / `640` (owner and group only), `700` (private directory).
+""": """
+
+Chaque fichier a un **propriétaire**, un **groupe** et trois ensembles de droits : pour le propriétaire
+(`u`), le groupe (`g`) et les autres (`o`). `ls -l` les montre :
+
+```
+-rwxr-x---  1 alice devs  1234 Nov 12 10:00 deploy.sh
+d rwx r-x ---        (type, puis propriétaire, groupe, autres)
+```
+
+| droit | sur un fichier | sur un répertoire |
+|-------|-----------|----------------|
+| `r` (4) | lire le contenu | lister les noms (`ls`) |
+| `w` (2) | modifier le contenu | créer, renommer, **supprimer** des entrées (avec `x`) |
+| `x` (1) | exécuter | y **entrer** et atteindre ce qu'il contient (`cd`, ouvrir un fichier par son chemin) |
+
+Le système ne vérifie qu'**un seul** ensemble : celui du propriétaire si vous êtes le propriétaire, sinon
+celui du groupe si vous êtes dans le groupe, sinon celui des autres. Pour lire `/srv/a/b/file`, il faut `x`
+sur chaque répertoire du chemin et `r` sur le fichier.
+
+| commande | effet |
+|---------|--------|
+| `chmod 750 fichier` | octal : un chiffre par ensemble, la somme de r=4, w=2, x=1 (`rwxr-x---`) |
+| `chmod u+x,g-w,o= fichier` | symbolique : ajoute, retire ou fixe les droits de u, g, o, a (tous) |
+| `chown alice:devs fichier` | change le propriétaire et le groupe (root seulement) |
+| `chgrp devs fichier` | change le groupe (le propriétaire le peut, vers un groupe dont il fait partie) |
+| `chown -R`, `chmod -R` | récursif (attention : `chmod -R 644` retire le `x` des répertoires) |
+| `find rep -type d -exec chmod 755 {} +` | les répertoires seulement (`-type f` pour les fichiers) |
+
+Modes courants : `644` (un fichier que tout le monde lit), `600` (privé), `755` (un programme ou un
+répertoire que tout le monde utilise), `750` / `640` (propriétaire et groupe seulement), `700` (répertoire
+privé).
+""",
+    "Special bits": "Les bits spéciaux",
+    """
+
+A fourth octal digit, written first, holds three special bits:
+
+| bit | value | `ls -l` | on a file | on a directory |
+|-----|-------|---------|-----------|----------------|
+| setuid | 4 | `rws------` | the program runs with the rights of its **owner** (`passwd` writes `/etc/shadow`) | - |
+| setgid | 2 | `---rws---` | the program runs with its group | the files created inside get the **group of the directory** (shared directories) |
+| sticky | 1 | `------rwt` | - | only the owner of a file (or of the directory) may delete or rename it (`/tmp`) |
+
+```
+chmod 2770 /srv/shared         # setgid + rwx for owner and group
+chmod 1777 /srv/drop           # sticky + everybody writes
+chmod u-s /usr/local/bin/tool  # removes the setuid bit
+find / -xdev -perm -4000 -type f 2>/dev/null   # every setuid program
+```
+
+A setuid root program is dangerous when it was not written for it: any user runs it as root. Unknown
+setuid programs (outside the packages: `/usr/local`, home directories) are a classic sign of
+intrusion. A capital `S` or `T` in `ls -l` means the bit is set without the `x` below it.
+""": """
+
+Un quatrième chiffre octal, écrit en premier, contient trois bits spéciaux :
+
+| bit | valeur | `ls -l` | sur un fichier | sur un répertoire |
+|-----|-------|---------|-----------|----------------|
+| setuid | 4 | `rws------` | le programme s'exécute avec les droits de son **propriétaire** (`passwd` écrit `/etc/shadow`) | - |
+| setgid | 2 | `---rws---` | le programme s'exécute avec son groupe | les fichiers créés dedans prennent le **groupe du répertoire** (répertoires partagés) |
+| sticky | 1 | `------rwt` | - | seul le propriétaire d'un fichier (ou du répertoire) peut le supprimer ou le renommer (`/tmp`) |
+
+```
+chmod 2770 /srv/shared         # setgid + rwx pour le propriétaire et le groupe
+chmod 1777 /srv/drop           # sticky + tout le monde écrit
+chmod u-s /usr/local/bin/tool  # retire le bit setuid
+find / -xdev -perm -4000 -type f 2>/dev/null   # tous les programmes setuid
+```
+
+Un programme setuid root est dangereux quand il n'a pas été écrit pour cela : n'importe quel utilisateur
+l'exécute en root. Des programmes setuid inconnus (hors des paquets : `/usr/local`, répertoires personnels)
+sont un signe classique d'intrusion. Un `S` ou un `T` majuscule dans `ls -l` signifie que le bit est
+positionné sans le `x` en dessous.
+""",
+    "The umask": "Le umask",
+    """
+
+A program creates its files with the mode `666` (files) or `777` (directories), minus the bits of
+the **umask** of the process: with a umask `022`, files get `644` and directories `755`; with `027`,
+`640` and `750` (nothing for the others); with `077`, private files.
+
+- `umask` prints the current value, `umask 027` sets it for the shell and its children;
+- for one user, put `umask 027` in their `~/.profile` (login shells: `su - user`, ssh, the console)
+  and/or `~/.bashrc` (interactive shells);
+- for everybody: `UMASK` in `/etc/login.defs` (applied at login by `pam_umask`); Debian's default for
+  users is `002` (their primary group is private) and `022` for root.
+- `su - user -c umask` shows the value a login of that user gets.
+""": """
+
+Un programme crée ses fichiers avec le mode `666` (fichiers) ou `777` (répertoires), moins les bits du
+**umask** du processus : avec un umask `022`, les fichiers reçoivent `644` et les répertoires `755` ; avec
+`027`, `640` et `750` (rien pour les autres) ; avec `077`, des fichiers privés.
+
+- `umask` affiche la valeur courante, `umask 027` la fixe pour le shell et ses enfants ;
+- pour un utilisateur, mettez `umask 027` dans son `~/.profile` (shells de connexion : `su - user`, ssh, la
+  console) et/ou son `~/.bashrc` (shells interactifs) ;
+- pour tout le monde : `UMASK` dans `/etc/login.defs` (appliqué à la connexion par `pam_umask`) ; le défaut
+  de Debian est `002` pour les utilisateurs (leur groupe principal est privé) et `022` pour root.
+- `su - user -c umask` montre la valeur que reçoit une connexion de cet utilisateur.
+""",
+    "Access control lists (ACLs)": "Les listes de contrôle d'accès (ACL)",
+    """
+
+When the owner, the group and the others are not enough, an **ACL** adds rights for other named users
+or groups (package `acl`). `ls -l` shows a `+` after the mode.
+
+```
+setfacl -m u:auditor:r file               # read for the user auditor
+setfacl -R -m u:auditor:rX /srv/ledger    # recursive; X = x only on directories (and files already executable)
+setfacl -m g:interns:rx dir               # a group
+setfacl -d -m u:auditor:rX /srv/ledger    # a DEFAULT ACL: inherited by what is created inside later
+setfacl -x u:auditor file                 # removes an entry; -b removes every ACL
+getfacl /srv/ledger                       # shows the ACL
+```
+
+```
+# file: srv/ledger
+# owner: nina
+# group: finance
+user::rwx
+user:auditor:r-x
+group::r-x
+mask::r-x
+other::---
+default:user:auditor:r-x
+```
+
+The **mask** limits every named entry and the group: it is what `ls -l` shows in the place of the
+group's rights, and a `chmod g-...` lowers it. A default ACL exists on directories only; the files
+created inside receive its entries (still limited by the mode the program asks).
+""": """
+
+Quand le propriétaire, le groupe et les autres ne suffisent pas, une **ACL** ajoute des droits pour
+d'autres utilisateurs ou groupes nommés (paquet `acl`). `ls -l` affiche un `+` après le mode.
+
+```
+setfacl -m u:auditor:r file               # lecture pour l'utilisateur auditor
+setfacl -R -m u:auditor:rX /srv/ledger    # récursif ; X = x seulement sur les répertoires (et les fichiers déjà exécutables)
+setfacl -m g:interns:rx dir               # un groupe
+setfacl -d -m u:auditor:rX /srv/ledger    # une ACL PAR DÉFAUT : héritée par ce qui sera créé dedans
+setfacl -x u:auditor file                 # retire une entrée ; -b retire toute l'ACL
+getfacl /srv/ledger                       # affiche l'ACL
+```
+
+```
+# file: srv/ledger
+# owner: nina
+# group: finance
+user::rwx
+user:auditor:r-x
+group::r-x
+mask::r-x
+other::---
+default:user:auditor:r-x
+```
+
+Le **masque** (mask) limite chaque entrée nommée et le groupe : c'est ce que `ls -l` affiche à la place des
+droits du groupe, et un `chmod g-...` l'abaisse. Une ACL par défaut n'existe que sur les répertoires ; les
+fichiers créés dedans reçoivent ses entrées (toujours limitées par le mode que demande le programme).
+""",
+    "Checking as another user": "Vérifier en tant qu'un autre utilisateur",
+    """
+
+Always test the result from the point of view of the users concerned:
+
+```
+su - omar -c 'cat /srv/reports/q3.txt'          # a login of omar (root: no password)
+runuser -u omar -- touch /srv/shared/web/test   # one command as omar
+sudo -u omar ls /srv/ledger                     # the same through sudo
+id omar                                         # his groups (a new group needs a new session)
+namei -l /srv/ledger/2025/ledger.csv            # the rights of every directory of a path
+```
+""": """
+
+Testez toujours le résultat du point de vue des utilisateurs concernés :
+
+```
+su - omar -c 'cat /srv/reports/q3.txt'          # une connexion d'omar (root : sans mot de passe)
+runuser -u omar -- touch /srv/shared/web/test   # une commande en tant qu'omar
+sudo -u omar ls /srv/ledger                     # la même chose par sudo
+id omar                                         # ses groupes (un nouveau groupe demande une nouvelle session)
+namei -l /srv/ledger/2025/ledger.csv            # les droits de chaque répertoire d'un chemin
+```
+""",
+    "Quick reference": "Aide-mémoire",
+    """
+
+| goal | command |
+|------|---------|
+| who is this user | `id user`, `getent passwd user` |
+| create a group / a user | `groupadd -g GID name`, `useradd -m -u UID -G g1,g2 -s SHELL name` |
+| add a user to a group | `usermod -aG group user` |
+| set a password | `passwd user`, `echo 'user:pass' | chpasswd` |
+| lock / expire | `usermod -L user`, `chage -E YYYY-MM-DD user`, `chage -d 0 user` |
+| delete with the home | `userdel -r user` |
+| sudo rules | `visudo -f /etc/sudoers.d/name`, `visudo -c`, `sudo -l -U user` |
+| owner and mode | `chown user:group path`, `chmod 750 path`, `chmod g+s,o-rwx dir` |
+| setuid programs | `find / -xdev -perm -4000 -type f` |
+| umask | `umask 027` in `~/.profile` |
+| ACL | `setfacl -m u:user:rX path`, `setfacl -d -m ...`, `getfacl path` |
+""": """
+
+| but | commande |
+|------|---------|
+| qui est cet utilisateur | `id user`, `getent passwd user` |
+| créer un groupe / un utilisateur | `groupadd -g GID nom`, `useradd -m -u UID -G g1,g2 -s SHELL nom` |
+| ajouter un utilisateur à un groupe | `usermod -aG groupe user` |
+| définir un mot de passe | `passwd user`, `echo 'user:pass' | chpasswd` |
+| verrouiller / faire expirer | `usermod -L user`, `chage -E AAAA-MM-JJ user`, `chage -d 0 user` |
+| supprimer avec le répertoire personnel | `userdel -r user` |
+| règles sudo | `visudo -f /etc/sudoers.d/nom`, `visudo -c`, `sudo -l -U user` |
+| propriétaire et mode | `chown user:groupe chemin`, `chmod 750 chemin`, `chmod g+s,o-rwx rep` |
+| programmes setuid | `find / -xdev -perm -4000 -type f` |
+| umask | `umask 027` dans `~/.profile` |
+| ACL | `setfacl -m u:user:rX chemin`, `setfacl -d -m ...`, `getfacl chemin` |
+""",
+    "Part 1: solution (groups, users, system account).": "Partie 1 : solution (groupes, utilisateurs, compte système).",
+    "Part 2: solution (password, policies, lock, deletion; form filled).": "Partie 2 : solution (mot de passe, politiques, verrouillage, suppression ; formulaire rempli).",
+    "Part 3: solution (sudo rules).": "Partie 3 : solution (règles sudo).",
+    "Part 4: solution (owners and modes; form filled).": "Partie 4 : solution (propriétaires et modes ; formulaire rempli).",
+    "Part 5: solution (setgid, sticky, umask, setuid; form filled).": "Partie 5 : solution (setgid, sticky, umask, setuid ; formulaire rempli).",
+    "Part 6: solution (ACL for the auditor).": "Partie 6 : solution (ACL pour l'auditeur).",
+    "Bonus: solution (the ACL of part 6 and a default ACL, sudoedit rule).": "Bonus : solution (l'ACL de la partie 6 et une ACL par défaut, règle sudoedit).",
+    "Reference solution: every part and the bonus, forms filled.": "Solution de référence : toutes les parties et le bonus, formulaires remplis.",
+    "Organisation of the lab": "Organisation du TP",
+    """
+Read the **Informations** tab first: it is the course of this lab (accounts and groups, passwords,
+sudo, permissions, special bits, umask, ACLs). Open a terminal on each machine; you work as **root**.
+
+| machine | address | parts | what is already there |
+|---------|---------|-------|-----------------------|
+| `accounts` | {accounts} | 1, 2 | the accounts `{pw_user}`, `{newhire}`, `{contractor}`, `{leaver}`, `{olduser}`; files in `{orphan_dir}` |
+| `gateway` | {gateway} | 3, bonus | the group `{webops}` (members `{m1}`, `{m2}`), the users `{opslead}`, `{archiver}`, `{docwriter}` |
+| `fileserver` | {fileserver} | 4, 5, 6, bonus | the groups `{finance}` (`{owner}`, `{member}`) and `{webdev}` (`{member}`, `{outsider}`), the user `{auditor}`, files in `/srv` |
+
+Each part uses its own accounts and files: the parts can be done in any order.
+
+The evaluation tests your work from the point of view of the users: it logs in with passwords, runs
+`sudo -l`, reads and writes files as the users of `fileserver` (it creates and removes test files
+whose names start with `.sre-probe-`). Use the evaluation button to see your progress.
+""": """
+Lisez d'abord l'onglet **Informations** : c'est le cours de ce TP (comptes et groupes, mots de passe, sudo,
+permissions, bits spéciaux, umask, ACL). Ouvrez un terminal sur chaque machine ; vous travaillez en
+**root**.
+
+| machine | adresse | parties | ce qui existe déjà |
+|---------|---------|-------|-----------------------|
+| `accounts` | {accounts} | 1, 2 | les comptes `{pw_user}`, `{newhire}`, `{contractor}`, `{leaver}`, `{olduser}` ; des fichiers dans `{orphan_dir}` |
+| `gateway` | {gateway} | 3, bonus | le groupe `{webops}` (membres `{m1}`, `{m2}`), les utilisateurs `{opslead}`, `{archiver}`, `{docwriter}` |
+| `fileserver` | {fileserver} | 4, 5, 6, bonus | les groupes `{finance}` (`{owner}`, `{member}`) et `{webdev}` (`{member}`, `{outsider}`), l'utilisateur `{auditor}`, des fichiers dans `/srv` |
+
+Chaque partie utilise ses propres comptes et fichiers : les parties peuvent être faites dans n'importe quel
+ordre.
+
+L'évaluation teste votre travail du point de vue des utilisateurs : elle se connecte avec des mots de passe,
+lance `sudo -l`, lit et écrit des fichiers en tant que les utilisateurs de `fileserver` (elle crée et
+supprime des fichiers de test dont le nom commence par `.sre-probe-`). Utilisez le bouton d'évaluation pour
+voir votre progression.
+""",
+    """
+**For the instructor.** Each question ends with its solution, computed for the values of this
+project. The state `final` applies every part and the bonus and fills the forms; `solve_part1` to
+`solve_part6` and `solve_bonus` do it one part at a time. The password logins of part 2 are tested
+by `/usr/local/sbin/sre_login_probe.py` (`su - user` run as `student` in a pseudo-terminal).
+""": """
+**Pour l'enseignant.** Chaque question se termine par sa solution, calculée pour les valeurs de ce projet.
+L'état `final` applique toutes les parties et le bonus et remplit les formulaires ; `solve_part1` à
+`solve_part6` et `solve_bonus` le font une partie à la fois. Les connexions par mot de passe de la partie 2
+sont testées par `/usr/local/sbin/sre_login_probe.py` (`su - user` lancé en tant que `student` dans un
+pseudo-terminal).
+""",
+    "Part 1 - Creating groups and users": "Partie 1 - Créer des groupes et des utilisateurs",
+    "Creating groups and users": "Créer des groupes et des utilisateurs",
+    """
+Sections @@ref:accounts@@ and @@ref:manage@@. On `accounts`, create:
+
+1. the group `{g1}` with the GID **{gid1}**, and the group `{g2}` with the GID **{gid2}**;
+2. the user `{u1}`: UID **{uid1}**, full name (comment) **{fullname}**, shell `/bin/bash`, a primary
+   group of the same name (the default), member of `{g1}`, and a home directory created from
+   `/etc/skel`;
+3. the user `{u2}`: UID **{uid2}**, shell `{shell2}`, member of `{g1}` **and** `{g2}`, with a home
+   directory;
+4. the **system** account `{svc}` for a daemon: a UID below 1000, the shell `/usr/sbin/nologin`, the
+   home directory `{svc_home}` (created), no password.
+
+Check with `id`, `getent passwd`, `getent group` and `ls -la /home`.
+""": """
+Sections @@ref:accounts@@ et @@ref:manage@@. Sur `accounts`, créez :
+
+1. le groupe `{g1}` avec le GID **{gid1}**, et le groupe `{g2}` avec le GID **{gid2}** ;
+2. l'utilisateur `{u1}` : UID **{uid1}**, nom complet (commentaire) **{fullname}**, shell `/bin/bash`, un
+   groupe principal du même nom (le défaut), membre de `{g1}`, et un répertoire personnel créé à partir de
+   `/etc/skel` ;
+3. l'utilisateur `{u2}` : UID **{uid2}**, shell `{shell2}`, membre de `{g1}` **et** de `{g2}`, avec un
+   répertoire personnel ;
+4. le compte **système** `{svc}` pour un démon : un UID inférieur à 1000, le shell `/usr/sbin/nologin`, le
+   répertoire personnel `{svc_home}` (créé), sans mot de passe.
+
+Vérifiez avec `id`, `getent passwd`, `getent group` et `ls -la /home`.
+""",
+    """
+**Solution.**
+
+```
+groupadd -g {gid1} {g1}
+groupadd -g {gid2} {g2}
+useradd -m -u {uid1} -c '{fullname}' -s /bin/bash -G {g1} {u1}
+useradd -m -u {uid2} -s {shell2} -G {g1},{g2} {u2}
+useradd --system -s /usr/sbin/nologin -d {svc_home} -m {svc}
+```
+
+`adduser` works too (`adduser --system --home {svc_home} {svc}` for the daemon).
+""": """
+**Solution.**
+
+```
+groupadd -g {gid1} {g1}
+groupadd -g {gid2} {g2}
+useradd -m -u {uid1} -c '{fullname}' -s /bin/bash -G {g1} {u1}
+useradd -m -u {uid2} -s {shell2} -G {g1},{g2} {u2}
+useradd --system -s /usr/sbin/nologin -d {svc_home} -m {svc}
+```
+
+`adduser` convient aussi (`adduser --system --home {svc_home} {svc}` pour le démon).
+""",
+    "the group {g} with its GID": "le groupe {g} avec son GID",
+    "{u}: UID, comment, shell, primary group": "{u} : UID, commentaire, shell, groupe principal",
+    "{u} in {g}": "{u} dans {g}",
+    "{u}: UID and shell": "{u} : UID et shell",
+    "{u} in {g1} and {g2}": "{u} dans {g1} et {g2}",
+    "the homes, created from /etc/skel": "les répertoires personnels, créés à partir de /etc/skel",
+    "the system account of the daemon": "le compte système du démon",
+    "Part 2 - Passwords and account policies": "Partie 2 - Mots de passe et politiques de compte",
+    """
+Section @@ref:passwords@@. On `accounts`, with the existing accounts:
+
+1. give `{pw_user}` the password `{password}`, and make it expire **{max_days}** days after each
+   change;
+2. `{newhire}` must choose a new password at their next login;
+3. the account `{contractor}` must expire on **{expire}**;
+4. `{leaver}` has left: their password logins must be refused, but the account and its home stay
+   (for the files);
+5. `{olduser}` left long ago: delete the account **and** its home directory.
+
+Check the logins with `su - user` **from an ordinary user** (for example `su - student`, then
+`su - {pw_user}`): root is never asked a password.
+""": """
+Section @@ref:passwords@@. Sur `accounts`, avec les comptes existants :
+
+1. donnez à `{pw_user}` le mot de passe `{password}`, et faites-le expirer **{max_days}** jours après chaque
+   changement ;
+2. `{newhire}` doit choisir un nouveau mot de passe à sa prochaine connexion ;
+3. le compte `{contractor}` doit expirer le **{expire}** ;
+4. `{leaver}` est parti : ses connexions par mot de passe doivent être refusées, mais le compte et son
+   répertoire personnel restent (pour les fichiers) ;
+5. `{olduser}` est parti il y a longtemps : supprimez le compte **et** son répertoire personnel.
+
+Vérifiez les connexions avec `su - user` **depuis un utilisateur ordinaire** (par exemple `su - student`,
+puis `su - {pw_user}`) : on ne demande jamais de mot de passe à root.
+""",
+    """
+**Solution.**
+
+```
+echo '{pw_user}:{password}' | chpasswd      # or: passwd {pw_user}
+chage -M {max_days} {pw_user}
+chage -d 0 {newhire}                        # or: passwd -e {newhire}
+chage -E {expire} {contractor}
+usermod -L {leaver}                         # or: passwd -l {leaver}
+userdel -r {olduser}
+find {orphan_dir} -nouser
+```
+""": """
+**Solution.** Sur `accounts` :
+
+```
+echo '{pw_user}:{password}' | chpasswd      # ou : passwd {pw_user}
+chage -M {max_days} {pw_user}
+chage -d 0 {newhire}                        # ou : passwd -e {newhire}
+chage -E {expire} {contractor}
+usermod -L {leaver}                         # ou : passwd -l {leaver}
+userdel -r {olduser}
+find {orphan_dir} -nouser
+```
+""",
+    """
+Questions:
+
+- one file of `{orphan_dir}` belongs to a user that no longer exists: its path @@{{orphan:/.+}}@@
+- the algorithm of the hashes in `/etc/shadow`:
+  @@{{scheme:>MD5 ($1$)>>>md5|SHA-256 ($5$)>>>sha256|SHA-512 ($6$)>>>sha512|yescrypt ($y$)>>>yescrypt|bcrypt ($2b$)>>>bcrypt}}@@
+""": """
+Questions :
+
+- un fichier de `{orphan_dir}` appartient à un utilisateur qui n'existe plus : son chemin @@{{orphan:/.+}}@@
+- l'algorithme des empreintes de `/etc/shadow` :
+  @@{{scheme:>MD5 ($1$)>>>md5|SHA-256 ($5$)>>>sha256|SHA-512 ($6$)>>>sha512|yescrypt ($y$)>>>yescrypt|bcrypt ($2b$)>>>bcrypt}}@@
+""",
+    """
+**Answers.** `{orphan}`; yescrypt.
+""": """
+**Réponses.** `{orphan}` ; yescrypt.
+""",
+    "{u} logs in with the password": "{u} se connecte avec le mot de passe",
+    "the maximum age of the password": "l'âge maximal du mot de passe",
+    "a new password at the next login": "un nouveau mot de passe à la prochaine connexion",
+    "the expiry date of the account": "la date d'expiration du compte",
+    "the login refused, the account and its home kept": "la connexion refusée, le compte et son répertoire gardés",
+    "the old account deleted with its home": "l'ancien compte supprimé avec son répertoire",
+    "a file without owner": "un fichier sans propriétaire",
+    "the hash algorithm": "l'algorithme d'empreinte",
+    "Part 3 - sudo": "Partie 3 - sudo",
+    "Giving rights with sudo": "Donner des droits avec sudo",
+    """
+Section @@ref:sudo@@. On `gateway`:
+
+1. the members of the group `{webops}` may run `{cmd}` as root, and nothing else;
+2. `{opslead}` becomes a full administrator, through the group that Debian provides for that;
+3. `{archiver}` (a backup script) may run `{rsync}` as root **without password**, and nothing else.
+
+Write your rules in files of `/etc/sudoers.d/` with `visudo -f`, and check everything with `visudo -c`
+and `sudo -l -U user`.
+""": """
+Section @@ref:sudo@@. Sur `gateway` :
+
+1. les membres du groupe `{webops}` peuvent lancer `{cmd}` en root, et rien d'autre ;
+2. `{opslead}` devient administrateur complet, par le groupe que Debian prévoit pour cela ;
+3. `{archiver}` (un script de sauvegarde) peut lancer `{rsync}` en root **sans mot de passe**, et rien
+   d'autre.
+
+Écrivez vos règles dans des fichiers de `/etc/sudoers.d/` avec `visudo -f`, et vérifiez le tout avec
+`visudo -c` et `sudo -l -U user`.
+""",
+    """
+**Solution.** `visudo -f /etc/sudoers.d/{webops}`:
+
+```
+%{webops} ALL=(root) {cmd}
+```
+
+`visudo -f /etc/sudoers.d/{archiver}`:
+
+```
+{archiver} ALL=(root) NOPASSWD: {rsync}
+```
+
+then `usermod -aG sudo {opslead}`, `visudo -c`, `sudo -l -U {m1}`.
+""": """
+**Solution.** `visudo -f /etc/sudoers.d/{webops}` :
+
+```
+%{webops} ALL=(root) {cmd}
+```
+
+`visudo -f /etc/sudoers.d/{archiver}` :
+
+```
+{archiver} ALL=(root) NOPASSWD: {rsync}
+```
+
+puis `usermod -aG sudo {opslead}`, `visudo -c`, `sudo -l -U {m1}`.
+""",
+    "the group may restart nginx, and only that": "le groupe peut redémarrer nginx, et seulement cela",
+    "a full administrator through the group sudo": "un administrateur complet par le groupe sudo",
+    "rsync without password, and only that": "rsync sans mot de passe, et seulement cela",
+    "rule files in mode 0440, visudo -c without error": "fichiers de règles en mode 0440, visudo -c sans erreur",
+    "Part 4 - Ownership and permissions": "Partie 4 - Propriétaires et permissions",
+    """
+Section @@ref:perms@@. On `fileserver` (the group `{finance}` holds `{owner}` and `{member}`; `{outsider}`
+is not in it):
+
+1. the directory `{reports}` and its files belong to `{owner}` and to the group `{finance}`; the
+   directory is readable and enterable by its owner and its group only (the owner may also write),
+   the files readable by the owner and the group, writable by the owner only, nothing for the others;
+2. `{deploy}` belongs to `{owner}` and `{finance}`, and may be run by its owner and its group only
+   (the owner may also change it);
+3. the private key `{key}` must be readable and writable by root only;
+4. in the web tree `{public}`, every directory must be `rwxr-xr-x` and every file `rw-r--r--`.
+
+Check from the point of view of the users: `su - {member} -c 'cat {report}'`.
+""": """
+Section @@ref:perms@@. Sur `fileserver` (le groupe `{finance}` contient `{owner}` et `{member}` ;
+`{outsider}` n'en fait pas partie) :
+
+1. le répertoire `{reports}` et ses fichiers appartiennent à `{owner}` et au groupe `{finance}` ; le
+   répertoire peut être lu et traversé par son propriétaire et son groupe seulement (le propriétaire peut
+   aussi y écrire), les fichiers peuvent être lus par le propriétaire et le groupe, modifiés par le
+   propriétaire seulement, rien pour les autres ;
+2. `{deploy}` appartient à `{owner}` et à `{finance}`, et peut être exécuté par son propriétaire et son
+   groupe seulement (le propriétaire peut aussi le modifier) ;
+3. la clé privée `{key}` doit pouvoir être lue et modifiée par root seulement ;
+4. dans l'arborescence web `{public}`, chaque répertoire doit être `rwxr-xr-x` et chaque fichier
+   `rw-r--r--`.
+
+Vérifiez du point de vue des utilisateurs : `su - {member} -c 'cat {report}'`.
+""",
+    """
+**Solution.**
+
+```
+chown -R {owner}:{finance} {reports}
+chmod 750 {reports}
+chmod 640 {reports}/*
+chown {owner}:{finance} {deploy}
+chmod 750 {deploy}
+chmod 600 {key}
+find {public} -type d -exec chmod 755 {{}} +
+find {public} -type f -exec chmod 644 {{}} +
+```
+""": """
+**Solution.** Sur `fileserver` :
+
+```
+chown -R {owner}:{finance} {reports}
+chmod 750 {reports}
+chmod 640 {reports}/*
+chown {owner}:{finance} {deploy}
+chmod 750 {deploy}
+chmod 600 {key}
+find {public} -type d -exec chmod 755 {{}} +
+find {public} -type f -exec chmod 644 {{}} +
+```
+""",
+    """
+Questions:
+
+- the octal form of `rwxr-x---`: @@{octal:[0-7]+}@@
+- the right `x` on a directory allows to:
+  @@{xdir:>read the names of its entries>>>list|create and delete entries>>>write|enter it and reach the files inside>>>enter|run the programs it holds>>>run}@@
+""": """
+Questions :
+
+- la forme octale de `rwxr-x---` : @@{octal:[0-7]+}@@
+- le droit `x` sur un répertoire permet de :
+  @@{xdir:>lire les noms de ses entrées>>>list|créer et supprimer des entrées>>>write|y entrer et atteindre les fichiers qu'il contient>>>enter|exécuter les programmes qu'il contient>>>run}@@
+""",
+    """
+**Answers.** 750; enter it and reach the files inside.
+""": """
+**Réponses.** 750 ; y entrer et atteindre les fichiers qu'il contient.
+""",
+    "the directory of the reports": "le répertoire des rapports",
+    "the reports themselves": "les rapports eux-mêmes",
+    "the group reads without writing, the others cannot read": "le groupe lit sans écrire, les autres ne peuvent pas lire",
+    "the script run by its owner and its group only": "le script exécuté par son propriétaire et son groupe seulement",
+    "the private key": "la clé privée",
+    "the web tree: directories 755, files 644": "l'arborescence web : répertoires 755, fichiers 644",
+    "a mode in octal": "un mode en octal",
+    "x on a directory": "x sur un répertoire",
+    "Part 5 - Special bits and umask": "Partie 5 - Bits spéciaux et umask",
+    "Special bits and umask": "Bits spéciaux et umask",
+    """
+Sections @@ref:special@@ and @@ref:umask@@. On `fileserver` (the group `{webdev}` holds `{member}` and
+`{outsider}`):
+
+1. `{shared}` is the shared directory of `{webdev}`: its members, and only them, may work in it, and
+   every file created inside must belong to the group `{webdev}` whoever creates it;
+2. in `{dropbox}` everybody may drop files, but nobody may delete or rename the files of others;
+3. the files that `{outsider}` creates must get no right at all for the others and no write for the
+   group (umask), in every login of `{outsider}`;
+4. an intruder left a **setuid root** program in a directory of programs: find it, and remove its
+   setuid bit (keep the file, for the investigation).
+""": """
+Sections @@ref:special@@ et @@ref:umask@@. Sur `fileserver` (le groupe `{webdev}` contient `{member}` et
+`{outsider}`) :
+
+1. `{shared}` est le répertoire partagé de `{webdev}` : ses membres, et eux seuls, peuvent y travailler, et
+   chaque fichier créé dedans doit appartenir au groupe `{webdev}`, quel que soit son créateur ;
+2. dans `{dropbox}`, tout le monde peut déposer des fichiers, mais personne ne peut supprimer ni renommer les
+   fichiers des autres ;
+3. les fichiers que crée `{outsider}` ne doivent recevoir aucun droit pour les autres et pas d'écriture pour
+   le groupe (umask), dans toutes les connexions de `{outsider}` ;
+4. un intrus a laissé un programme **setuid root** dans un répertoire de programmes : trouvez-le, et retirez
+   son bit setuid (gardez le fichier, pour l'enquête).
+""",
+    """
+**Solution.**
+
+```
+chgrp {webdev} {shared}
+chmod 2770 {shared}
+chmod 1777 {dropbox}
+echo 'umask 027' >> /home/{outsider}/.profile    # su - {outsider} -c umask: 0027
+find / -xdev -perm -4000 -type f 2>/dev/null     # {suid} is not from a package
+chmod u-s {suid}
+```
+""": """
+**Solution.** Sur `fileserver` :
+
+```
+chgrp {webdev} {shared}
+chmod 2770 {shared}
+chmod 1777 {dropbox}
+echo 'umask 027' >> /home/{outsider}/.profile    # su - {outsider} -c umask : 0027
+find / -xdev -perm -4000 -type f 2>/dev/null     # {suid} ne vient pas d'un paquet
+chmod u-s {suid}
+```
+""",
+    """
+The path of the setuid program you found: @@{suid:/.+}@@
+""": """
+Le chemin du programme setuid que vous avez trouvé : @@{suid:/.+}@@
+""",
+    """
+**Answer.** `{suid}`.
+""": """
+**Réponse.** `{suid}`.
+""",
+    "the shared directory: group, setgid, no access for the others": "le répertoire partagé : groupe, setgid, aucun accès pour les autres",
+    "a file created by a member gets the group, the others stay out": "un fichier créé par un membre prend le groupe, les autres restent dehors",
+    "the drop directory: sticky bit, everybody writes": "le répertoire de dépôt : bit sticky, tout le monde écrit",
+    "everybody drops files, nobody deletes the files of others": "tout le monde dépose des fichiers, personne ne supprime ceux des autres",
+    "the umask of {u}": "le umask de {u}",
+    "the setuid bit removed, the file kept": "le bit setuid retiré, le fichier gardé",
+    "the setuid program found": "le programme setuid trouvé",
+    "Part 6 - Access control lists": "Partie 6 - Listes de contrôle d'accès",
+    "An ACL for the auditor": "Une ACL pour l'auditeur",
+    """
+Section @@ref:acl@@. On `fileserver`, `{ledger}` belongs to `{owner}` and `{finance}` (directories
+`rwxr-x---`, files `rw-r-----`). The user `{auditor}` must be able to read everything in it (and to
+enter every directory), without being added to `{finance}` and without changing the owner, the group
+or the permissions of the others. `{outsider}` must still be kept out.
+""": """
+Section @@ref:acl@@. Sur `fileserver`, `{ledger}` appartient à `{owner}` et à `{finance}` (répertoires
+`rwxr-x---`, fichiers `rw-r-----`). L'utilisateur `{auditor}` doit pouvoir tout y lire (et entrer dans
+chaque répertoire), sans être ajouté à `{finance}` et sans changer le propriétaire, le groupe ni les
+permissions des autres. `{outsider}` doit toujours rester dehors.
+""",
+    """
+**Solution.** `setfacl -R -m u:{auditor}:rX {ledger}`, then `getfacl {ledger}/2025/ledger.csv` and
+`su - {auditor} -c 'cat {ledger}/2025/ledger.csv'`.
+""": """
+**Solution.** `setfacl -R -m u:{auditor}:rX {ledger}`, puis `getfacl {ledger}/2025/ledger.csv` et
+`su - {auditor} -c 'cat {ledger}/2025/ledger.csv'`.
+""",
+    "an ACL entry for the auditor on every directory and file": "une entrée d'ACL pour l'auditeur sur chaque répertoire et chaque fichier",
+    "the auditor reads the ledgers": "l'auditeur lit les registres",
+    "owner, group and others unchanged": "propriétaire, groupe et autres inchangés",
+    "Bonus": "Bonus",
+    "Bonus: a default ACL, sudoedit": "Bonus : une ACL par défaut, sudoedit",
+    """
+1. On `fileserver`, once part 6 is done: the files that `{owner}` will create in `{ledger}` later
+   must be readable by `{auditor}` too, without anybody running `setfacl` again.
+2. On `gateway`, `{docwriter}` may edit `{motd}` through sudo, with their own editor, and do nothing
+   else as root.
+""": """
+1. Sur `fileserver`, une fois la partie 6 faite : les fichiers que `{owner}` créera plus tard dans
+   `{ledger}` doivent eux aussi pouvoir être lus par `{auditor}`, sans que personne ne relance `setfacl`.
+2. Sur `gateway`, `{docwriter}` peut modifier `{motd}` par sudo, avec son propre éditeur, et ne rien faire
+   d'autre en root.
+""",
+    """
+**Solution.** `find {ledger} -type d -exec setfacl -d -m u:{auditor}:rX {{}} +` (a default ACL on
+every directory), and `visudo -f /etc/sudoers.d/{docwriter}`: `{docwriter} ALL=(root) sudoedit {motd}`.
+""": """
+**Solution.** `find {ledger} -type d -exec setfacl -d -m u:{auditor}:rX {{}} +` (une ACL par défaut sur
+chaque répertoire), et `visudo -f /etc/sudoers.d/{docwriter}` : `{docwriter} ALL=(root) sudoedit {motd}`.
+""",
+    "a new file of the ledgers is readable by the auditor": "un nouveau fichier des registres peut être lu par l'auditeur",
+    "sudoedit of one file, and only that": "sudoedit d'un fichier, et seulement cela",
+}}

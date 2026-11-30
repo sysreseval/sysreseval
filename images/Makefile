@@ -21,6 +21,13 @@ VERSION_devops13 := 1.37
 VERSION_monitoring13 := 1.37
 # web13 1.37: a new image (PHP-FPM, MariaDB, WordPress for the web hosting lab), first published at 1.37
 VERSION_web13 := 1.37
+# base13 1.38: acl, xz-utils, bzip2, file, at, strace, zip and unzip for the Linux administration labs, in a
+# layer of their own after 1.36 was published; init13 1.38 = init13 rebuilt on it.  1.38, not 1.37: the 1.37
+# images above are built FROM base13 / init13 1.36.  The other images keep their version (1.36, or 1.37 for
+# those above), built FROM base13 / init13 1.36: until VERSION is raised, rebuilding one of them would take
+# the 1.38 parent under its unchanged tag (remove these two lines when VERSION goes to 1.38 or above)
+VERSION_base13 := 1.38
+VERSION_init13 := 1.38
 
 IMAGES := base13 init13 netdev13 identity13 proxy13 web13 monitoring13 voip13 scan13 nsm13 devops13 base12 init12
 

@@ -1,0 +1,176 @@
+"""Offline tests of the Debian packages lab (lab/sre/_DRAFT_misc/linux-packages.py): the data and the packages
+built from it, the state operations, the grading contract, the texts, and the replay of real evaluations.
+
+The archives of tests/mock_data/linux-packages/lab/ were recorded on s12 (2026-11-29, base13 1.38 test
+image): an untouched project, each part alone (``solve_part1`` to ``solve_part5``, ``solve_bonus``) and
+the reference solution.  The form answers were checked against dpkg on the live machines, and an
+alternative solution (a one-line source with a dearmored key, ``dpkg -i`` in the wrong order then
+``dpkg --configure -a``, ``--only-upgrade``, ``dpkg -r`` / ``dpkg -P``, ``autoremove --purge``) got
+every machine-graded element.
+"""
+import json
+import random
+
+import pytest
+
+import linux_admin_helpers as h
+import debpkg  # noqa: E402  (lib/ is put on the path by the helpers)
+
+FILE = 'linux-packages.py'
+PARTS = {'part1': 6, 'part2': 5, 'part3': 6, 'part4': 6, 'part5': 6, 'bonus': 4}
+TOTAL, BONUS = 29, 4
+ZERO = {k: 0 for k in PARTS}
+
+
+@pytest.fixture(scope='module')
+def lab():
+    return h.load_lab(FILE)
+
+
+@pytest.fixture(scope='module')
+def data(lab):
+    random.seed(20261203)
+    d = lab.Data.generate()
+    d.compute_post_generate()
+    return d
+
+
+class TestData:
+    def test_draws(self, lab):
+        for _ in range(50):
+            d = lab.Data.generate()
+            assert len(set(d.query_names)) == 4
+            pkgs = lab.query_packages(d)
+            assert pkgs[3].depends == (d.query_names[1],)  # the dependency asked in part 1
+            assert all(p.conffiles == (d.conf_path(i),) for i, p in enumerate(pkgs))
+
+    def test_json_round_trip(self, lab, data):
+        assert type(data).from_json(data.to_json()).to_json() == data.to_json()
+
+    def test_mirror_versions(self, lab, data):
+        names = {(p.name, p.version) for p in lab.mirror_packages(data)}
+        assert ('corp-agent', lab.AGENT_START) in names and ('corp-db', lab.DB_TARGET) in names
+        assert lab.CLI_START != lab.CLI_VERSIONS[-1] and lab.DB_START == lab.DB_VERSIONS[-1] != lab.DB_TARGET
+        tools = next(p for p in lab.mirror_packages(data) if p.name == lab.TOOLS)
+        assert tools.depends == (f'{lab.COMMON} (>= 1.0)',)
+
+    def test_sources_of_the_solution(self, lab):
+        sources = debpkg.parse_sources(lab.corp_sources())
+        assert sources[0].options['signed-by'] == '/etc/apt/keyrings/corp.asc' and sources[0].suites == ('./',)
+        assert "\\n" in lab.configure_repo_cmd() and '\n' not in lab.configure_repo_cmd()
+
+
+class TestStates:
+    @pytest.mark.parametrize('state', ['initial', 'final', 'solve_part1', 'solve_part2', 'solve_part3', 'solve_part4',
+                                       'solve_part5', 'solve_bonus'])
+    def test_one_line_commands(self, lab, data, state, tmp_pub_dir):
+        ops = h.state_ops(h.net_scheme(lab, FILE, data), state)
+        assert ops and all('\n' not in c for c in h.commands(ops))
+
+    def test_initial(self, lab, data, tmp_pub_dir):
+        ops = h.state_ops(h.net_scheme(lab, FILE, data), 'initial')
+        for m in lab.APT_MACHINES:
+            assert any(f'mv /etc/apt/sources.list.d/* {lab.DISABLED_SOURCES}/' in c for c in h.commands(ops, 1, m))
+        assert any(c == 'rm -rf /var/tmp/sre-debs; nginx' for c in h.commands(ops, 3, 'mirror'))
+        # the upgrade machine waits for the repository (step 3) before fetching its key
+        assert any('curl -sf http://mirror/repo-key.asc' in c for c in h.commands(ops, 4, 'upgrade'))
+        assert any(f'corp-db={lab.DB_START}' in c for c in h.commands(ops, 5, 'upgrade'))
+        assert any(f'apt-mark auto {lab.LIBVIEW}' in c for c in h.commands(ops, 3, 'cleanup'))
+        assert not any('client' == m for (s, m) in ops if s > 1)  # nothing prepared on the client
+
+
+class TestGrading:
+    def test_untouched(self, lab, data, tmp_pub_dir):
+        grade = h.run(lab, FILE, data, {}, lambda m, c: None)
+        assert h.totals(grade) == (0, TOTAL, 0) and h.max_by_part(grade) == PARTS
+
+    def test_cheat_answers(self, lab, data, tmp_pub_dir):
+        grade = h.run(lab, FILE, data, {}, lambda m, c: None)
+        grade = h.run(lab, FILE, data, grade.get_cheat_answers('final'), lambda m, c: None)
+        assert {k: v for k, v in h.by_part(grade).items() if v} == {'part1': 6, 'part2': 1}
+
+    def test_typed_variants(self, lab, data, tmp_pub_dir):
+        grade = h.run(lab, FILE, data, {}, lambda m, c: None)
+        cheat = {k: json.loads(v) for k, v in grade.get_cheat_answers('final').items()}
+        q1 = next(k for k, v in cheat.items() if 'owner' in v)
+        cheat[q1]['owner'] = f"{data.query_names[0]}: /usr/bin/{data.query_commands[0]}"   # dpkg -S pasted
+        q2 = next(k for k, v in cheat.items() if 'needs' in v)
+        cheat[q2]['needs'] = f"corp-libgreet (>= {data.libgreet_version})"                 # the Depends line
+        grade = h.run(lab, FILE, data, {k: json.dumps(v) for k, v in cheat.items()}, lambda m, c: None)
+        assert {k: v for k, v in h.by_part(grade).items() if v} == {'part1': 6, 'part2': 1}
+
+    def test_texts(self, lab, data, tmp_pub_dir):
+        grade = h.run(lab, FILE, data, {}, lambda m, c: None, instructor_mode=True)
+        ns = h.net_scheme(lab, FILE, data, instructor_mode=True)
+        assert h.text_problems(grade, ns) == []
+        assert h.questions_without_solution(grade) == []
+        sections = [s.tag for s in h.resolve_informations(ns.informations)[1].sections('en')]
+        assert sections == ['packages', 'dpkg', 'local', 'apt', 'sources', 'versions', 'remove', 'build', 'ref']
+
+    def test_no_solution_for_students(self, lab, data, tmp_pub_dir):
+        grade = h.run(lab, FILE, data, {}, lambda m, c: None)
+        for q in grade.get_questions_ordered():
+            shown = h.text(q.description)
+            assert '**Solution.**' not in shown and data.conf_path(2) not in shown and data.query_versions[1] not in shown
+
+    def test_hashes(self):
+        hashes = h.pinned_hashes(FILE)
+        assert len(hashes) == 7 and len(set(hashes)) == 7 and all(len(x) == 16 for x in hashes)
+
+    def test_identifiers_without_accents(self):
+        assert [s for s in h.tr_free_strings(FILE) if any(ord(c) > 127 and c.isalpha() for c in s)] == []
+
+    def test_strip_instructor(self, lab, data, tmp_pub_dir, tmp_path):
+        from strip_instructor import strip_source
+        result = strip_source((h.LAB_DIR / FILE).read_bytes())
+        assert result.warnings == [] and b'instructor(' not in result.data
+        assert result.calls and result.translations == result.calls  # the French solutions go too
+        stripped = tmp_path / 'linux_packages_stripped.py'
+        stripped.write_bytes(result.data)
+        spec = h.importlib.util.spec_from_file_location('linux_packages_stripped', stripped)
+        module = h.importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(module)
+        assert h.totals(h.run(module, FILE, data, {}, lambda m, c: None, instructor_mode=True)) == (0, TOTAL, 0)
+
+
+class TestRealEvaluations:
+    """What running projects really answered (s12, 2026-11-29)."""
+
+    def test_untouched(self, lab, tmp_pub_dir):
+        assert h.totals(h.replay(lab, FILE, 'initial')[0]) == (0, TOTAL, 0)
+
+    def test_final(self, lab, tmp_pub_dir):
+        grade, _ = h.replay(lab, FILE, 'final')
+        assert h.missing(grade) == [] and h.by_part(grade) == PARTS
+
+    @pytest.mark.parametrize('part', ['part1', 'part2', 'part3', 'part4', 'part5'])
+    def test_each_part_alone(self, lab, tmp_pub_dir, part):
+        grade, _ = h.replay(lab, FILE, f'solve_{part}')
+        assert h.by_part(grade) == dict(ZERO, **{part: PARTS[part]})
+
+    def test_bonus_alone(self, lab, tmp_pub_dir):
+        grade, _ = h.replay(lab, FILE, 'solve_bonus')
+        assert h.by_part(grade) == dict(ZERO, part3=6, bonus=4)
+
+    @pytest.mark.parametrize('machine, needle, change, lost', [
+        ('client', 'apt-mark showauto', lambda r: (r[0].replace('Signed-By: /etc/apt/keyrings/corp.asc',
+                                                                'Signed-By: /etc/apt/keyrings/corp.asc\nTrusted: yes'),
+                                                   r[1]), {'repo_declared', 'tools_installed'}),
+        ('client', 'apt-mark showauto', lambda r: (r[0].replace('\ncorp-common\n', '\n'), r[1]), {'dependency_auto'}),
+        ('client', 'apt-mark showauto', lambda r: (r[0].replace(' 900 http://mirror', ' 500 http://mirror'), r[1]),
+         {'pin_priority'}),
+        ('upgrade', 'apt-mark showhold', lambda r: (r[0].replace('\ncorp-agent\n', '\n'), r[1]), {'agent_held'}),
+        ('upgrade', 'apt-mark showhold', lambda r: (r[0].replace('corp-db\t3.1', 'corp-db\t3.2'), r[1]),
+         {'db_downgraded'}),
+        ('cleanup', 'dpkg-query', lambda r: (r[0].replace('corp-legacy\t1.0\trc', 'corp-legacy\t1.0\tii'), r[1]),
+         {'removed_kept'}),
+        ('cleanup', 'dpkg-query', lambda r: (r[0].replace('===SRE-CMD-RC dpkg', 'corp-libview\t1.0\tii \n'
+                                                                                '===SRE-CMD-RC dpkg'), r[1]),
+         {'autoremoved'}),
+        ('localdeb', 'dpkg --audit', lambda r: (r[0].replace('===SRE-CMD audit\n', '===SRE-CMD audit\nThe following '
+                                                                                   'packages are only half configured\n'),
+                                                r[1]), {'nothing_half'}),
+    ])
+    def test_each_element_on_its_output(self, lab, tmp_pub_dir, machine, needle, change, lost):
+        grade, _ = h.replay(lab, FILE, 'final', mutate=h.mutate_when(h.on(machine, needle), change))
+        assert set(h.missing(grade)) == lost

@@ -1,0 +1,248 @@
+"""Offline tests of the Linux shell lab (lab/sre/_DRAFT_misc/linux-shell.py): the data and the files
+drawn from it (each "only" file really unique, the leaders of the logs clear), the topology, the state
+operations, the grading contract, the texts, and the replay of real evaluations.
+
+The archives of tests/mock_data/linux-shell/lab/ were recorded on s12 (2026-11-29, base13 1.38 test
+images): an untouched project, part 6 alone, parts 5 and 6, the bonus alone, and the reference solution.
+"""
+import json
+import random
+from collections import Counter
+
+import pytest
+
+import linux_admin_helpers as h
+
+FILE = 'linux-shell.py'
+PARTS = {'part1': 6, 'part2': 8, 'part3': 8, 'part4': 5, 'part5': 12, 'part6': 12, 'bonus': 4}
+TOTAL, BONUS = 51, 4
+FORMS = {'part1': 6, 'part2': 8, 'part3': 8, 'part4': 5}
+
+
+@pytest.fixture(scope='module')
+def lab():
+    return h.load_lab(FILE)
+
+
+@pytest.fixture(scope='module')
+def data(lab):
+    random.seed(20261129)
+    d = lab.Data.generate()
+    d.compute_post_generate()
+    return d
+
+
+class TestData:
+    def test_many_draws(self, lab):
+        for _ in range(30):
+            d = lab.Data.generate()
+            assert len(set(d.users)) == 5 and len(set(d.uids)) == 5
+            assert all(2000 < uid < 3000 for uid in d.uids)  # never an account of the image (1000-1002)
+            assert d.current_release in lab.releases(d)[:-1]
+            assert d.newest_report in lab.report_names(d)
+            assert d.largest_dir in lab.INVENTORY_DIRS
+            assert len({d.big_file, d.recent_file, d.owned_file, d.writable_file, d.token_file}) == 5
+            assert d.shell_of(d.shell_user) in lab.SHELLS and d.shell_of(d.uid_user) == '/bin/bash'
+            assert d.cf_counts['a'] != d.cf_counts['b']
+
+    def test_json_round_trip(self, lab, data):
+        assert type(data).from_json(data.to_json()).to_json() == data.to_json()
+
+    def test_files_are_deterministic(self, lab, data):
+        assert lab.explore_entries(data) == lab.explore_entries(data)
+        assert lab.workbench_entries(data) == lab.workbench_entries(data)
+
+
+class TestExploreFiles:
+    def test_unique_paths(self, lab, data):
+        paths = Counter(e['path'] for e in lab.explore_entries(data) if e['kind'] != 'dir')
+        assert [p for p, n in paths.items() if n > 1] == []
+
+    def test_each_only_file_is_unique(self, lab, data):
+        archive = [e for e in lab.explore_entries(data) if e['path'].startswith(lab.ARCHIVE + '/')
+                   and e['kind'] == 'file']
+        big = [e['path'] for e in archive if e.get('size', len(e.get('content', ''))) > 5 * 1024 * 1024]
+        assert big == [data.big_file]
+        recent = [e['path'] for e in archive if e.get('age_days', 99) < 7]
+        assert recent == [data.recent_file]
+        assert [e['path'] for e in archive if e.get('owner')] == [data.owned_file]
+        assert [e['path'] for e in archive if e.get('mode', 0o644) & 0o002] == [data.writable_file]
+        assert [e['path'] for e in archive if e.get('gzip')] == [data.disguised]
+        assert [e['path'] for e in archive if data.token_word in e.get('content', '')] == [data.token_file]
+        confs = [e['path'] for e in archive if e['path'].endswith('.conf')]
+        assert len(confs) == data.conf_count
+        dirs = [e['path'] for e in lab.explore_entries(data) if e['kind'] == 'dir' and e['path'].endswith('.conf')]
+        assert len(dirs) == 1  # the decoy: counted by a find without -type f
+
+    def test_reports_and_release(self, lab, data):
+        reports = [e for e in lab.explore_entries(data) if e['path'].startswith(lab.REPORTS + '/')]
+        newest = min(reports, key=lambda e: e['age_days'])
+        assert newest['path'].endswith('/' + data.newest_report)
+        link = next(e for e in lab.explore_entries(data) if e['path'] == lab.CURRENT)
+        assert link['target'] == f'releases/{data.current_release}'
+
+    def test_logs(self, lab, data):
+        access = lab.access_log(data)
+        counts = lab.requests_by_ip(access)
+        leader, n = max(counts.items(), key=lambda x: x[1])
+        assert leader == data.top_client
+        assert all(c * 1.5 <= n for ip, c in counts.items() if ip != leader)
+        assert lab.count_404(access) == data.count_404
+        failed = lab.failed_by_user(lab.auth_log(data))
+        assert max(failed, key=failed.get) == data.failed_user
+        app = lab.app_log(data)
+        assert app.count('[ERROR]') == data.error_count
+
+    def test_inventory(self, lab, data):
+        sizes = lab.inventory_sizes(data)
+        assert max(sizes, key=lambda k: sum(sizes[k])) == data.largest_dir
+        assert max(sizes, key=lambda k: max(sizes[k])) != data.largest_dir  # ls -l would mislead
+
+    def test_manual_line(self, lab, data):
+        assert data.manual_line().startswith(f'step {data.manual_line_no}: ')
+
+
+class TestTopologyAndStates:
+    def test_machines(self, lab, data):
+        assert set(lab.NetScheme._machine_specs) == set(lab.MACHINES) == {'explore', 'workbench'}
+        for spec in lab.NetScheme._machine_specs.values():
+            assert spec['image'].endswith('/base13:' + h.params.docker_image_versions.get(
+                'base13', h.params.default_docker_image_version))
+
+    @pytest.mark.parametrize('state', ['initial', 'final', 'solve_forms', 'solve_part5', 'solve_part6',
+                                       'solve_bonus'])
+    def test_one_line_commands(self, lab, data, state, tmp_pub_dir):
+        ops = h.state_ops(h.net_scheme(lab, FILE, data), state)
+        assert ops and all('\n' not in c for c in h.commands(ops))
+
+    def test_initial(self, lab, data, tmp_pub_dir):
+        ops = h.state_ops(h.net_scheme(lab, FILE, data), 'initial')
+        useradds = [c for c in h.commands(ops, 1, 'explore') if c.startswith('useradd')]
+        assert len(useradds) == 5
+        # the tree of explore is built once its users exist
+        assert any('sre_tree_builder.py' in c for c in h.commands(ops, 2, 'explore'))
+        assert not any('sre_tree_builder.py' in c for c in h.commands(ops, 1, 'explore'))
+
+    def test_final_is_every_part(self, lab, data, tmp_pub_dir):
+        ns = h.net_scheme(lab, FILE, data)
+        final = h.commands(h.state_ops(ns, 'final'))
+        parts = sum((h.commands(h.state_ops(ns, s)) for s in ('solve_part5', 'solve_part6', 'solve_bonus')), [])
+        assert sorted(final) == sorted(parts)
+
+
+class TestGrading:
+    def test_untouched(self, lab, data, tmp_pub_dir):
+        grade = h.run(lab, FILE, data, {}, lambda m, c: None)
+        assert h.totals(grade) == (0, TOTAL, 0) and h.max_by_part(grade) == PARTS
+
+    def test_cheat_answers(self, lab, data, tmp_pub_dir):
+        grade = h.run(lab, FILE, data, {}, lambda m, c: None)
+        cheat = grade.get_cheat_answers('final')
+        assert cheat == grade.get_cheat_answers('solve_forms')
+        grade = h.run(lab, FILE, data, cheat, lambda m, c: None)
+        assert {k: v for k, v in h.by_part(grade).items() if v} == FORMS
+
+    def test_typed_variants(self, lab, data, tmp_pub_dir):
+        grade = h.run(lab, FILE, data, {}, lambda m, c: None)
+        cheat = grade.get_cheat_answers('final')
+        forms = {k: json.loads(v) for k, v in cheat.items()}
+        key1 = next(k for k, v in forms.items() if 'release' in v)
+        forms[key1]['release'] = f'/srv/releases/{data.current_release}/'
+        key4 = next(k for k, v in forms.items() if 'largest' in v)
+        forms[key4]['largest'] = f'{lab.INVENTORY}/{data.largest_dir}'
+        key2 = next(k for k, v in forms.items() if 'big' in v)
+        forms[key2]['big'] = data.big_file + '/'
+        answers = {k: json.dumps(v) for k, v in forms.items()}
+        grade = h.run(lab, FILE, data, answers, lambda m, c: None)
+        assert {k: v for k, v in h.by_part(grade).items() if v} == FORMS
+
+    def test_texts(self, lab, data, tmp_pub_dir):
+        grade = h.run(lab, FILE, data, {}, lambda m, c: None, instructor_mode=True)
+        ns = h.net_scheme(lab, FILE, data, instructor_mode=True)
+        assert h.text_problems(grade, ns) == []
+        assert h.questions_without_solution(grade) == []
+        sections = [s.tag for s in h.resolve_informations(ns.informations)[1].sections('en')]
+        assert sections == ['shell', 'tree', 'read', 'handle', 'find', 'grep', 'pipes', 'system', 'script', 'ref']
+
+    def test_no_solution_for_students(self, lab, data, tmp_pub_dir):
+        grade = h.run(lab, FILE, data, {}, lambda m, c: None, instructor_mode=False)
+        for q in grade.get_questions_ordered():
+            shown = h.text(q.description)
+            assert 'Solution' not in shown and 'Answers.' not in shown and data.hidden_token not in shown
+
+    def test_hashes(self):
+        hashes = h.pinned_hashes(FILE)
+        assert len(hashes) == 8 and len(set(hashes)) == 8
+        assert all(isinstance(x, str) and len(x) == 16 and int(x, 16) >= 0 for x in hashes)
+
+    def test_identifiers_without_accents(self):
+        assert [s for s in h.tr_free_strings(FILE) if any(ord(c) > 127 and c.isalpha() for c in s)] == []
+
+    def test_strip_instructor(self, lab, data, tmp_pub_dir, tmp_path):
+        from strip_instructor import strip_source
+        result = strip_source((h.LAB_DIR / FILE).read_bytes())
+        assert result.warnings == [] and b'instructor(' not in result.data
+        assert result.calls and result.translations == result.calls  # the French solutions go too
+        stripped = tmp_path / 'linux_shell_stripped.py'
+        stripped.write_bytes(result.data)
+        spec = h.importlib.util.spec_from_file_location('linux_shell_stripped', stripped)
+        module = h.importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(module)
+        grade = h.run(module, FILE, data, {}, lambda m, c: None, instructor_mode=True)
+        assert h.totals(grade) == (0, TOTAL, 0)
+
+
+class TestRealEvaluations:
+    """What running projects really answered (s12, 2026-11-29)."""
+
+    def test_untouched(self, lab, tmp_pub_dir):
+        grade, _ = h.replay(lab, FILE, 'initial')
+        assert h.totals(grade) == (0, TOTAL, 0)
+
+    def test_final(self, lab, tmp_pub_dir):
+        grade, _ = h.replay(lab, FILE, 'final')
+        assert h.missing(grade) == [] and h.by_part(grade) == PARTS
+
+    def test_parts_alone(self, lab, tmp_pub_dir):
+        # the reference script of part 6 already refuses a missing argument (bonus 1)
+        grade, _ = h.replay(lab, FILE, 'part6')
+        assert h.by_part(grade) == {'part1': 0, 'part2': 0, 'part3': 0, 'part4': 0, 'part5': 0, 'part6': 12,
+                                    'bonus': 2}
+        grade, _ = h.replay(lab, FILE, 'parts_5_6')
+        assert h.by_part(grade) == {'part1': 0, 'part2': 0, 'part3': 0, 'part4': 0, 'part5': 12, 'part6': 12,
+                                    'bonus': 2}
+        # the bonus writes the script too: its two script elements of part 6
+        grade, _ = h.replay(lab, FILE, 'bonus')
+        assert h.by_part(grade) == {'part1': 0, 'part2': 0, 'part3': 0, 'part4': 0, 'part5': 0, 'part6': 6,
+                                    'bonus': 4}
+
+    def test_typed_answers_count(self, lab, tmp_pub_dir):
+        grade, _ = h.replay(lab, FILE, 'final', answers=False)
+        assert h.totals(grade) == (TOTAL - sum(FORMS.values()), TOTAL, BONUS)
+
+    @pytest.mark.parametrize('needle, change, lost', [
+        ('count-files /tmp/sre-count-files/a', lambda r: (r[0].replace('===SRE-CMD a\n', '===SRE-CMD a\n1'), r[1]),
+         {'script_counts', 'script_usage'}),
+        ('readlink -f', lambda r: (r[0].replace('/srv/work/site\n', '/srv/work/inbox\n', 1), r[1]), {'symlink'}),
+    ])
+    def test_each_element_on_its_output(self, lab, tmp_pub_dir, needle, change, lost):
+        grade, data = h.replay(lab, FILE, 'final', mutate=h.mutate_when(h.on('workbench', needle), change))
+        assert set(h.missing(grade)) == lost
+
+    def test_errors_file_with_the_results(self, lab, tmp_pub_dir):
+        grade, data = h.replay(lab, FILE, 'final')
+        path = lab.data_files(data)[0]
+        grade, _ = h.replay(lab, FILE, 'final', mutate=h.mutate_when(
+            h.on('workbench', 'cat /srv/work/lists/errors.txt'),
+            lambda r: (r[0].replace('===SRE-CMD errors\n', f'===SRE-CMD errors\n{path}\n'), r[1])))
+        assert h.missing(grade) == ['error_output']
+
+    def test_tmp_kept(self, lab, tmp_pub_dir):
+        grade, data = h.replay(lab, FILE, 'final')
+        tmp = lab.inbox_names(data)['tmp'][0]
+
+        def add_tmp(result):
+            line = f"f\t644\troot\troot\t10\t1795975016.0\t1\t1\t\t./inbox/{tmp}"
+            return (line + "\n" + result[0], result[1])
+        grade, _ = h.replay(lab, FILE, 'final', mutate=h.mutate_when(h.on('workbench', 'cd /srv/work '), add_tmp))
+        assert h.missing(grade) == ['tmp_removed']

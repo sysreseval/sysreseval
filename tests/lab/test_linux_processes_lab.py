@@ -1,0 +1,185 @@
+"""Offline tests of the Linux processes and systemd lab (lab/sre/_DRAFT_misc/linux-processes.py): the data,
+the programs and units written at start, the state operations, the grading contract, the texts, and the
+replay of real evaluations.
+
+The archives of tests/mock_data/linux-processes/lab/ were recorded on s12 (2026-11-29, init13 1.38 test
+image): an untouched project, each part alone (``solve_part1`` to ``solve_part5``, ``solve_bonus``) and
+the reference solution.  Facts measured there: ``systemctl mask`` refuses a unit whose file is in
+/etc/systemd/system (the telemetry unit is written in /usr/lib/systemd/system), NoNewPrivileges /
+ProtectSystem=strict / PrivateTmp work in the privileged machines, a script shows under its own name in
+ps and ss.  An alternative solution (pidof, pkill -HUP, stop + disable, Restart=always, a quoted
+Environment, a full copy of the vendor unit in /etc) got every element it attempted.
+"""
+import random
+import re
+
+import pytest
+
+import linux_admin_helpers as h
+
+FILE = 'linux-processes.py'
+PARTS = {'part1': 7, 'part2': 7, 'part3': 8, 'part4': 10, 'part5': 5, 'bonus': 4}
+TOTAL, BONUS = 37, 4
+ZERO = {k: 0 for k in PARTS}
+
+
+@pytest.fixture(scope='module')
+def lab():
+    return h.load_lab(FILE)
+
+
+@pytest.fixture(scope='module')
+def data(lab):
+    random.seed(20261201)
+    d = lab.Data.generate()
+    d.compute_post_generate()
+    return d
+
+
+class TestData:
+    def test_names_fit_in_comm(self, lab):
+        # ps / pgrep -x / ss see 15 characters of a process name
+        names = [n for pair in lab.LISTENERS + lab.PARENTS for n in pair] + list(lab.CMDLINE_AGENTS) \
+            + list(lab.ENV_AGENTS) + list(lab.ROGUES) + [lab.RENICE, lab.CONFD, lab.TELEMETRY] + list(lab.FAILING)
+        assert all(len(n) <= 15 for n in names)
+
+    def test_draws(self, lab):
+        for _ in range(30):
+            d = lab.Data.generate()
+            assert 20000 <= d.listener_port <= 29999 and 18000 <= d.inventory_port <= 18999
+            assert 2 <= d.confd_level <= 9  # never the level of the file at start (1)
+            assert (d.listener, d.listener_user) in lab.LISTENERS
+
+    def test_json_round_trip(self, lab, data):
+        assert type(data).from_json(data.to_json()).to_json() == data.to_json()
+
+    def test_units(self, lab, data):
+        unit = lab.inventory_unit(data, hardened=True)
+        assert f'Environment=PORT={data.inventory_port}' in unit and 'User=inventory' in unit
+        assert 'ProtectSystem=strict' in unit and 'ProtectSystem' not in lab.inventory_unit(data)
+        assert 'report-generator' in lab.REPORT_VENDOR_UNIT and 'ExecStart=\n' in lab.REPORT_DROPIN
+
+
+class TestStates:
+    @pytest.mark.parametrize('state', ['initial', 'final', 'solve_part1', 'solve_part2', 'solve_part3', 'solve_part4',
+                                       'solve_part5', 'solve_bonus'])
+    def test_one_line_commands(self, lab, data, state, tmp_pub_dir):
+        ops = h.state_ops(h.net_scheme(lab, FILE, data), state)
+        assert ops and all('\n' not in c for c in h.commands(ops))
+
+    def test_initial(self, lab, data, tmp_pub_dir):
+        ops = h.state_ops(h.net_scheme(lab, FILE, data), 'initial')
+        web = h.files(ops, None, 'web')
+        assert f'/usr/lib/systemd/system/{lab.TELEMETRY}.service' in web  # so that it can be masked
+        assert lab.REPORT_UNIT in h.files(ops, None, 'legacy')
+        assert lab.INVENTORY_UNIT not in h.files(ops, None, 'app')  # the students write it
+        assert any(f'API_KEY={data.env_token}' in c for c in h.commands(ops, 2, 'proc'))
+        assert any(f'pgrep -o -x {lab.CONFD} > {lab.CONFD_PIDFILE}' in c for c in h.commands(ops, 3, 'proc'))
+        for m in lab.MACHINES:
+            assert any('isc-dhcp-server' in c for c in h.commands(ops, 1, m))
+
+    def test_final_uses_the_dropin(self, lab, data, tmp_pub_dir):
+        ops = h.state_ops(h.net_scheme(lab, FILE, data), 'final')
+        assert '/etc/systemd/system/report.service.d/override.conf' in h.files(ops, None, 'legacy')
+        assert not any(lab.REPORT_UNIT in c for c in h.commands(ops, None, 'legacy'))
+
+
+class TestGrading:
+    def test_untouched(self, lab, data, tmp_pub_dir):
+        grade = h.run(lab, FILE, data, {}, lambda m, c: None)
+        assert h.totals(grade) == (0, TOTAL, 0) and h.max_by_part(grade) == PARTS
+
+    def test_cheat_answers(self, lab, data, tmp_pub_dir):
+        grade = h.run(lab, FILE, data, {}, lambda m, c: None)
+        grade = h.run(lab, FILE, data, grade.get_cheat_answers('final'), lambda m, c: None)
+        assert {k: v for k, v in h.by_part(grade).items() if v} == {'part1': 7, 'part3': 2, 'part4': 1}
+
+    def test_the_kill_comes_between_two_checks(self, lab, data, tmp_pub_dir):
+        grade = h.run(lab, FILE, data, {}, lambda m, c: None)
+        steps = {s: list(cmds) for (m, s), cmds in grade.get_tests().items() if m == 'app'}
+        assert any('kill -9' in c for c, _ in steps[2]) and not any('kill -9' in c for c, _ in steps[1])
+        assert any(c.startswith('sleep 5;') for c, _ in steps[3])
+
+    def test_texts(self, lab, data, tmp_pub_dir):
+        grade = h.run(lab, FILE, data, {}, lambda m, c: None, instructor_mode=True)
+        ns = h.net_scheme(lab, FILE, data, instructor_mode=True)
+        assert h.text_problems(grade, ns) == []
+        assert h.questions_without_solution(grade) == []
+        sections = [s.tag for s in h.resolve_informations(ns.informations)[1].sections('en')]
+        assert sections == ['processes', 'signals', 'priority', 'systemd', 'unit', 'dropin', 'debug', 'ref']
+
+    def test_no_solution_for_students(self, lab, data, tmp_pub_dir):
+        grade = h.run(lab, FILE, data, {}, lambda m, c: None)
+        for q in grade.get_questions_ordered():
+            shown = h.text(q.description)
+            assert '**Solution.**' not in shown and data.env_token not in shown and data.inventory_build not in shown
+
+    def test_hashes(self):
+        hashes = h.pinned_hashes(FILE)
+        assert len(hashes) == 7 and len(set(hashes)) == 7 and all(len(x) == 16 for x in hashes)
+
+    def test_identifiers_without_accents(self):
+        assert [s for s in h.tr_free_strings(FILE) if any(ord(c) > 127 and c.isalpha() for c in s)] == []
+
+    def test_strip_instructor(self, lab, data, tmp_pub_dir, tmp_path):
+        from strip_instructor import strip_source
+        result = strip_source((h.LAB_DIR / FILE).read_bytes())
+        assert result.warnings == [] and b'instructor(' not in result.data
+        assert result.calls and result.translations == result.calls  # the French solutions go too
+        stripped = tmp_path / 'linux_processes_stripped.py'
+        stripped.write_bytes(result.data)
+        spec = h.importlib.util.spec_from_file_location('linux_processes_stripped', stripped)
+        module = h.importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(module)
+        assert h.totals(h.run(module, FILE, data, {}, lambda m, c: None, instructor_mode=True)) == (0, TOTAL, 0)
+
+
+class TestRealEvaluations:
+    """What running projects really answered (s12, 2026-11-29)."""
+
+    def test_untouched(self, lab, tmp_pub_dir):
+        assert h.totals(h.replay(lab, FILE, 'initial')[0]) == (0, TOTAL, 0)
+
+    def test_final(self, lab, tmp_pub_dir):
+        grade, _ = h.replay(lab, FILE, 'final')
+        assert h.missing(grade) == [] and h.by_part(grade) == PARTS
+
+    @pytest.mark.parametrize('part', ['part1', 'part2', 'part3', 'part4', 'part5'])
+    def test_each_part_alone(self, lab, tmp_pub_dir, part):
+        grade, _ = h.replay(lab, FILE, f'solve_{part}')
+        assert h.by_part(grade) == dict(ZERO, **{part: PARTS[part]})
+
+    def test_bonus_alone(self, lab, tmp_pub_dir):
+        # the hardened unit and the drop-in solve parts 4 (but its form) and 5 too
+        grade, _ = h.replay(lab, FILE, 'solve_bonus')
+        assert h.by_part(grade) == dict(ZERO, part4=9, part5=5, bonus=4)
+
+    @pytest.mark.parametrize('machine, needle, change, lost', [
+        ('proc', 'ps -eo', lambda r: (r[0] + '    999       1 root   0 S    {rogue}  /bin/bash x\n', r[1]),
+         {'rogue_killed'}),
+        ('proc', 'cat /run/confd.status', lambda r: (r[0].replace('pid=', 'pid=9'), r[1]), {'reloaded'}),
+        ('web', "grep -i '^server:'", lambda r: ('Server: Apache/2.4.66 (Debian)\n', 0), {'nginx'}),
+        ('web', 'systemctl show', lambda r: (r[0].replace('UnitFileState=masked', 'UnitFileState=disabled'), r[1]),
+         {'telemetry_masked'}),
+        ('app', 'sleep 5;', lambda r: (r[0].replace('ActiveState=active', 'ActiveState=failed'), r[1]),
+         {'unit_restart'}),
+        ('app', 'curl -s -m 5 http', lambda r: (r[0].replace('inventory OK build', 'nothing'), r[1]),
+         {'unit_port', 'hardened'}),
+        ('legacy', 'date +%s', lambda r: (r[0].replace('===SRE-CMD age\n', '===SRE-CMD age\n9'), r[1]),
+         {'heartbeat', 'dropin'}),
+    ])
+    def test_each_element_on_its_output(self, lab, tmp_pub_dir, machine, needle, change, lost):
+        raw = h.archive('linux-processes', 'final')
+        data = h.archive_data(lab, raw)
+
+        def changed(result):
+            out = change(result)
+            return (out[0].replace('{rogue}', data.rogue), out[1])
+        grade, _ = h.replay(lab, FILE, 'final', mutate=h.mutate_when(h.on(machine, needle), changed))
+        assert set(h.missing(grade)) == lost
+
+    def test_vendor_unit_changed(self, lab, tmp_pub_dir):
+        grade, _ = h.replay(lab, FILE, 'final', mutate=h.mutate_when(
+            h.on('legacy', 'date +%s'), lambda r: (re.sub(r'[0-9a-f]{64}  /usr/lib', '0' * 64 + '  /usr/lib', r[0]),
+                                                   r[1])))
+        assert h.missing(grade) == ['dropin']

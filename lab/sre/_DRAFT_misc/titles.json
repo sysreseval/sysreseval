@@ -21,6 +21,12 @@
     "lacp-lldp.py": 18,
     "lan-attacks.py": 7,
     "ldap.py": 25,
+    "linux-backup.py": 6,
+    "linux-packages.py": 6,
+    "linux-processes.py": 48,
+    "linux-scheduling.py": 36,
+    "linux-shell.py": 2,
+    "linux-users.py": 3,
     "mail1.py": 60,
     "mail2.py": 52,
     "mpls-vpn.py": 139,
@@ -161,6 +167,30 @@
     "ldap.py": [
       "fr",
       "en"
+    ],
+    "linux-backup.py": [
+      "en",
+      "fr"
+    ],
+    "linux-packages.py": [
+      "en",
+      "fr"
+    ],
+    "linux-processes.py": [
+      "en",
+      "fr"
+    ],
+    "linux-scheduling.py": [
+      "en",
+      "fr"
+    ],
+    "linux-shell.py": [
+      "en",
+      "fr"
+    ],
+    "linux-users.py": [
+      "en",
+      "fr"
     ],
     "mail1.py": [
       "fr",
@@ -340,6 +370,34 @@
       "fr",
       "en"
     ]
+  },
+  "@subtitle linux-admin": {
+    "en": "Linux system administration",
+    "fr": "Administration système Linux"
+  },
+  "linux-shell.py": {
+    "en": "Linux shell: finding your way and finding things",
+    "fr": "Le shell Linux : se repérer et trouver"
+  },
+  "linux-users.py": {
+    "en": "Linux accounts: users, groups, sudo and permissions",
+    "fr": "Les comptes Linux : utilisateurs, groupes, sudo et permissions"
+  },
+  "linux-processes.py": {
+    "en": "Linux processes and systemd services",
+    "fr": "Les processus Linux et les services systemd"
+  },
+  "linux-scheduling.py": {
+    "en": "Scheduled tasks and logs: cron, at, systemd timers and the journal",
+    "fr": "Tâches planifiées et journaux : cron, at, timers systemd et le journal"
+  },
+  "linux-packages.py": {
+    "en": "Debian packages: dpkg and APT",
+    "fr": "Les paquets Debian : dpkg et APT"
+  },
+  "linux-backup.py": {
+    "en": "Archives and backups: tar, compression and rsync",
+    "fr": "Archives et sauvegardes : tar, compression et rsync"
   },
   "@subtitle lan": {
     "en": "Ethernet and local networks",
