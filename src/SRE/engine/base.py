@@ -30,6 +30,17 @@ class EngineError(Exception):
     `sre` prints it as its error, without a traceback."""
 
 
+class EngineFull(EngineError):
+    """The engine has no room for one more project (``Engine.reserve_room``).  Its message says
+    nothing of the engine: a student reads it.  ``detail``: one more line, with the figures and
+    what holds them, for who may be told how a project is run (`sre` prints it to a privileged
+    caller only).  `sre` ends with ``params.exit_code_host_full``."""
+
+    def __init__(self, message: str, detail: str = ''):
+        super().__init__(message)
+        self.detail = detail
+
+
 class SwitchModesUnsupported(EngineError):
     """The engine cannot make a network anything but a hub; the message says what is missing."""
 
@@ -160,6 +171,14 @@ class Engine(ABC):
         *tagged_vlans* the VLANs it carries tagged."""
 
     # ---- life of a project --------------------------------------------------------------
+
+    def reserve_room(self, weight: float, machines: int):
+        """Called before a new project is deployed (or restored): raise :class:`EngineFull`
+        when the engine has no room for a project of that *weight* (the weight of its lab:
+        ``NetScheme0.get_weight()`` or the one the lab declares) and that many *machines*.
+        Nothing for an engine whose machines run on the host itself: the host is not judged
+        by the engine.  An engine that answers keeps the room for the project while it is
+        being started."""
 
     @abstractmethod
     def deploy(self, lab):

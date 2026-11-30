@@ -13,7 +13,7 @@ from pathlib import Path
 
 from .save import ensure_save_tmp_dir, get_save_key
 from .start import ProjectSetup, check_grade_class, create_project_directories, engine_of_new_project, \
-    finalize_project, quit_if_no_switch_modes, requested_engine, rollback_project
+    finalize_project, quit_if_no_switch_modes, requested_engine, reserve_room, rollback_project
 from .. import params
 from ..engine import get_engine
 from ..files_transfert import deploy_exetests
@@ -132,6 +132,7 @@ def do_action_restore(source, register_progress: bool = False, instructor_mode: 
 
             set_sudo_uid_for_username(SRE.username)
             gain_privileges_if_needed(net_scheme)
+            reserve_room(module_rvlab, net_scheme)
             # The engine prepares the devices (their image, their saved files) and deploys in
             # one go: flag the lab as deployed beforehand so that a failure half-way through still
             # undeploys what was created (undeploying a hash with no container is a no-op).

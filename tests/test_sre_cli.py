@@ -481,6 +481,27 @@ class TestEngineErrors:
         assert result.code == 1
         assert capsys.readouterr().err == "sre: save / restore is not available with the Podman engine yet\n"
 
+    def test_an_engine_without_room(self, sre_cli, capsys, monkeypatch):
+        """A status of its own (nothing was started, the same command may succeed later), one
+        line, and what says which thing is full only to a privileged caller: a student is
+        not told how a project is run."""
+        from SRE.command import stop
+        from SRE.engine import EngineFull
+
+        def action_stop():
+            raise EngineFull("this host has no room for this lab at the moment", "the virtual machine has 5 MiB left")
+
+        monkeypatch.setattr(stop, 'action_stop', action_stop)
+        result = sre_cli(['stop', 'some-project'], real=('action_stop',))
+        assert result.code == params.exit_code_host_full == 5
+        assert capsys.readouterr().err == ("sre: this host has no room for this lab at the moment "
+                                           "(the virtual machine has 5 MiB left)\n")
+        monkeypatch.setenv('SUDO_USER', 'etudiant')
+        monkeypatch.setenv('USER_USERNAME', 'etudiant')
+        result = sre_cli(['--user', 'stop', 'some-project'], real=('action_stop',))
+        assert result.code == 5
+        assert capsys.readouterr().err == "sre: this host has no room for this lab at the moment\n"
+
     def test_any_other_exception_still_goes_up(self, sre_cli, monkeypatch):
         from SRE.command import stop
 

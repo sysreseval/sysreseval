@@ -17,8 +17,8 @@ from ..origin import project_origin, write_origin
 from ..params import SRE
 from ..progress import register_progress_handlers, emit_project_created
 
-from ..utils import error_quit, in_user_mode, log_error, set_lab_dir_and_import_module, should_record_sessions, \
-    user_not_allowed_in_exam_mode
+from ..utils import declared_lab_weight, error_quit, in_user_mode, log_error, set_lab_dir_and_import_module, \
+    should_record_sessions, user_not_allowed_in_exam_mode
 from ..utils_privileges import drop_privileges_permanently, gain_privileges_if_needed, \
     drop_privileges_permanently_if_not_needed, set_sudo_uid_for_username, drop_privileges_temporarily, \
     gain_privileges
@@ -254,6 +254,7 @@ def do_action_start(lab_cli_arg, lab_cli_arg_is_path=False,
 
         set_sudo_uid_for_username(SRE.username)
         gain_privileges_if_needed(net_scheme)
+        reserve_room(module_rvlab, net_scheme)
         net_scheme.engine.deploy(lab)
         setup.lab_deployed = True
 
@@ -265,6 +266,22 @@ def do_action_start(lab_cli_arg, lab_cli_arg_is_path=False,
         rollback_project(setup, multi_project=multi_project)
         quit_if_no_switch_modes(setup.net_scheme, e)
         raise
+
+
+def reserve_room(module_rvlab, net_scheme):
+    """Ask the engine of the new project whether it has room for it, before any machine is
+    made (``Engine.reserve_room``: an ``EngineFull`` when it has none, which ends the command
+    with ``params.exit_code_host_full`` once what was created is removed).  What the engine
+    is told: the weight the lab declares, else the one of its machines, and how many
+    machines it has, the hidden ones included."""
+    try:
+        weight = declared_lab_weight(module_rvlab)
+    except ValueError:
+        weight = None
+    if weight is None:
+        weight = net_scheme.get_weight()
+    machines = {id(machine) for machine in net_scheme.get_machines()}
+    net_scheme.engine.reserve_room(weight, len(machines))
 
 
 @dataclasses.dataclass

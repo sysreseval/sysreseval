@@ -16,7 +16,7 @@ import tempfile
 import threading
 
 from .. import params
-from .base import Engine, EngineError, SwitchModesUnsupported  # noqa: F401 (the names callers use)
+from .base import Engine, EngineError, EngineFull, SwitchModesUnsupported  # noqa: F401 (the names callers use)
 
 _engines: dict = {}
 _engines_lock = threading.Lock()

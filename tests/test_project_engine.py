@@ -22,6 +22,7 @@ from SRE.command.eval_all import action_eval_all
 from SRE.command.start import do_action_start
 from SRE.command.stop import stop_running_lab
 from SRE.command.stop_all import action_stop_all
+from SRE.engine import EngineFull
 from SRE.engine.kathara_engine import KatharaEngine
 from SRE.lib_sre import Grade0
 from test_functional import (  # noqa: F401  (functional_env: a fixture)
@@ -44,6 +45,15 @@ class Named(KatharaEngine):
             self.calls.append((self.name, method))
             return getattr(KatharaEngine, method)(self, *args, **kwargs)
         return call
+
+    full = False        # no room for one more project
+    asked_room = None   # what the last start asked room for
+
+    def reserve_room(self, weight, machines):
+        self.calls.append((self.name, 'reserve_room'))
+        self.asked_room = (weight, machines)
+        if self.full:
+            raise EngineFull("this host has no room for this lab at the moment", "what is full")
 
     deploy = _noted('deploy')
     undeploy = _noted('undeploy')
@@ -298,3 +308,36 @@ class TestSeveralProjectsEvaluatedInOneProcess:
         mock_sre_args.display_grades = False
         action_eval_all()
         assert order[0] == with_kathara and set(order[1:]) == {with_podman, other_podman}
+
+
+class TestRoomAskedBeforeAStart:
+    """The engine of a new project is asked whether it has room for it before any machine is
+    made (`Engine.reserve_room`): the weight of the lab and the number of its machines."""
+
+    def test_asked_before_the_machines_are_made(self, engines):
+        _start()
+        asked = [method for name, method in engines.calls if name == PODMAN and method in ("reserve_room", "deploy")]
+        assert asked == ["reserve_room", "deploy"]
+        # the test lab: two machines of the default image
+        assert engine_package.get_engine(PODMAN).asked_room == (2 * params.default_machine_weight, 2)
+
+    def test_the_weight_the_lab_declares_wins(self, engines, tmp_path, monkeypatch):
+        lab = tmp_path / "weighty_lab.py"
+        lab.write_text(_LAB_PATH.read_text() + "\nlab_weight = 13\n")
+        monkeypatch.setattr(params, "authorized_src_dir", [str(tmp_path)])
+        _start(lab=lab)
+        assert engine_package.get_engine(PODMAN).asked_room == (13, 2)
+
+    def test_the_engine_of_the_project_is_the_one_asked(self, engines):
+        _start(engine=KATHARA)
+        assert engines.asked("reserve_room") == [KATHARA]
+
+    def test_no_room_starts_nothing_and_leaves_nothing(self, engines):
+        engine_package.get_engine(PODMAN).full = True
+        with pytest.raises(EngineFull, match="this host has no room"):
+            do_action_start(lab_cli_arg=str(_LAB_PATH), lab_cli_arg_is_path=True)
+        assert engines.asked("deploy") == []
+        assert os.listdir(params.sre_projects_dir) == []
+        # and the next one starts once there is room
+        engine_package.get_engine(PODMAN).full = False
+        assert _recorded(_start()) == PODMAN

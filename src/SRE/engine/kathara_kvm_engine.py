@@ -60,7 +60,7 @@ import docker.errors
 
 from .. import params
 from . import save_format, vde_console
-from .base import EngineError, MachineIds
+from .base import EngineError, EngineFull, MachineIds
 from .kathara_engine import KatharaEngine
 
 _PING = b"GET /_ping HTTP/1.0\r\nHost: docker\r\n\r\n"
@@ -80,6 +80,14 @@ _KATHARA_CONTAINERS = 'kathara_'
 _MACHINES_GONE = "the machines of this project no longer run: close it and start the lab again"
 _CONSOLE_PROGRAM = Path(__file__).with_name('kvm_console.py')
 _CONSOLE_UNREACHED = 3          # its status when the console is not reached
+_ROOM_PROGRAM = Path(__file__).with_name('kvm_room.py')
+# said when the virtual machine has no room for one more project (a student reads it: nothing
+# of the engine nor of a virtual machine)
+_NO_ROOM = "this host has no room for this lab at the moment: close a project, or try again later"
+# the slice of the guest the helper container lives in: not the one of the machines of the labs
+# (the `cgroup-parent` of its Docker daemon), whose memory is limited as a whole.  The helper
+# must answer when they are at their limit: that is when the room is asked.
+_HELPER_CGROUP_PARENT = 'system.slice'
 
 # ---- the three answers given while a call of this engine runs --------------------------------
 
@@ -356,6 +364,69 @@ class KatharaKvmEngine(KatharaEngine):
 
     # ---- life of a project --------------------------------------------------------------
 
+    def reserve_room(self, weight, machines):
+        """The virtual machine has the memory it was given and no more, and a machine filled
+        by its labs leaves them all nearly stopped: a project that does not fit is not
+        started.  What it needs: its weight by `params.kvm_weight_mb`, and
+        `params.kvm_container_overhead_mb` per machine (what Docker keeps for each outside
+        it).  What the virtual machine has left is asked in it, in one step that also notes
+        the project (`kvm_room.py`, run in the helper container): its available memory, less
+        `params.kvm_spare_mb`, less `params.kvm_room_headroom` of what is in use (the projects
+        that run take more when they are evaluated than when nobody works in them), less
+        what the projects being started have not taken yet.
+
+        Refused (`EngineFull`) when the answer is no, and when no answer comes within
+        `params.kvm_room_timeout` seconds from a machine whose daemon answers (its guest is
+        then too short of memory to run one small program).  Started when the room cannot
+        be known for another reason (no image in the machine yet to make the helper from: it
+        is empty; an answer that cannot be read): the check must never be what keeps every
+        lab from starting."""
+        if not params.kvm_room_check:
+            return
+        need = weight * params.kvm_weight_mb + machines * params.kvm_container_overhead_mb
+        answer = self._room_for(need)
+        if answer is None or answer.get('ok') is not False:
+            return
+        raise EngineFull(_NO_ROOM, f"the virtual machine has {answer.get('room')} MiB left for labs "
+                                   f"({answer.get('available')} available, {params.kvm_spare_mb:g} kept for its "
+                                   f"system, {answer.get('headroom')} for the projects that run, "
+                                   f"{answer.get('pending')} for those being started); "
+                                   f"this lab needs about {need:.0f} ({machines} machines, weight {weight:g})")
+
+    def _room_for(self, need: float) -> dict | None:
+        """What `kvm_room.py` answers for a project of *need* MiB; `None` when the room
+        cannot be known.  `EngineFull` when the virtual machine does not answer in time."""
+        try:
+            helper = self._helper()
+        except EngineError:
+            return None         # no image to make the helper from: nothing runs there yet
+        command = ['python3', '-I', '-c', _ROOM_PROGRAM.read_text(encoding='utf-8'), 'reserve',
+                   f"{need:.1f}", f"{params.kvm_spare_mb:g}", f"{params.kvm_room_headroom:g}",
+                   f"{params.kvm_room_hold_seconds:g}"]
+        reply = []
+
+        def ask():
+            try:
+                reply.append(helper.exec_run(command))
+            except docker.errors.APIError:
+                reply.append(None)
+        # in a thread: the client of the daemon waits a minute for an answer, and a guest too
+        # short of memory to start a process answers nothing for longer than that
+        asking = threading.Thread(target=ask, daemon=True)
+        asking.start()
+        asking.join(params.kvm_room_timeout)
+        if not reply:
+            raise EngineFull(_NO_ROOM, f"the virtual machine did not say what room it has within "
+                                       f"{params.kvm_room_timeout:g} s: it is too short of memory to answer")
+        if reply[0] is None:
+            return None
+        status, output = reply[0]
+        try:
+            answer = json.loads((output or b'').decode('utf-8', errors='replace').strip().splitlines()[-1])
+        except (ValueError, IndexError):
+            return None
+        return answer if status == 0 and isinstance(answer, dict) and isinstance(answer.get('ok'), bool) else None
+
     def undeploy(self, lab_hash):
         if self._down():
             return      # no machine runs, and the next boot of the guest removes what is left
@@ -437,8 +508,9 @@ class KatharaKvmEngine(KatharaEngine):
     def _helper(self):
         """The container of the virtual machine through which the engine reaches what only
         the machine has: the directory of the network plugin (the management sockets of the
-        switches) and the shared tree as the machines of the labs see it.  Made at the first
-        need and kept; no network, no privilege."""
+        switches), the shared tree as the machines of the labs see it, and the memory of the
+        guest (`reserve_room`).  Made at the first need and kept; no network, no privilege,
+        and outside the group of the machines of the labs, whose memory is limited."""
         client = self._client()
         with self._helper_lock:
             for _ in range(2):
@@ -455,6 +527,7 @@ class KatharaKvmEngine(KatharaEngine):
                     return client.containers.run(
                         self._helper_image(client), entrypoint=['sleep', 'infinity'], name=_HELPER_NAME,
                         detach=True, network_mode='none', labels=dict(_HELPER_LABELS),
+                        cgroup_parent=_HELPER_CGROUP_PARENT,
                         volumes={store: {'bind': store, 'mode': 'rw'}, shared: {'bind': shared, 'mode': 'rw'}})
                 except docker.errors.APIError as e:
                     if getattr(e, 'status_code', None) != 409:      # another command made it meanwhile

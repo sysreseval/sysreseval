@@ -553,9 +553,9 @@ class TestOnlyTheEngineNamesKatharaAndDocker:
         assert names and not [name for name in names if name.endswith(' command')], names
 
     def test_the_programs_run_apart_take_nothing_of_kathara_nor_docker(self):
-        """The relay of the virtual machine and the console client run by their path, in the
+        """The relay of the virtual machine, the console client and the room check run by their path, in the
         guest or in a container: the standard library alone."""
-        for program in ('kvm_relay.py', 'kvm_console.py', 'tree_changes.py'):
+        for program in ('kvm_relay.py', 'kvm_console.py', 'kvm_room.py', 'tree_changes.py'):
             tree = ast.parse((SRC / 'SRE' / 'engine' / program).read_text(encoding='utf-8'))
             imported = {alias.name.split('.')[0] for node in ast.walk(tree) if isinstance(node, ast.Import)
                         for alias in node.names}

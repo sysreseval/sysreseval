@@ -7,7 +7,7 @@ import logging
 from pathlib import Path
 
 from SRE import access, params
-from SRE.engine import EngineError, engine_names_in_use, get_engine
+from SRE.engine import EngineError, EngineFull, engine_names_in_use, get_engine
 from SRE.utils import error_quit
 from SRE.utils_privileges import drop_privileges_temporarily, drop_privileges_permanently
 
@@ -591,6 +591,14 @@ try:
             action_remove_instructor_mode()
         case 'update':
             action_update()
+except EngineFull as e:
+    # the engine has no room for the new project: nothing was started, and the same command may
+    # succeed later (a status of its own: the web agent tells the page to try again).  What
+    # says which thing is full, and so how the project would have been run, is for a privileged
+    # caller only: a student is not told the engine.  One line: the last one is what is shown.
+    told = f" ({e.detail})" if e.detail and not SRE.args.user else ""
+    print(f"sre: {e}{told}", file=sys.stderr)
+    sys.exit(params.exit_code_host_full)
 except EngineError as e:
     # the container engine cannot do what was asked: its message is the error, no traceback
     error_quit(str(e))

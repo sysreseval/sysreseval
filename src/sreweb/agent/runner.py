@@ -30,6 +30,9 @@ from .. import config as _config
 #: Exit codes of ``sre start`` (params.exit_code_flavor_form_needed / _not_allowed).
 EXIT_FLAVOR_FORM_NEEDED = 3
 EXIT_FLAVOR_NOT_ALLOWED = 4
+#: ... and of ``sre start`` / ``sre restore`` when the host has no room for the project
+#: (params.exit_code_host_full): nothing was started, and the same start may succeed later.
+EXIT_HOST_FULL = 5
 
 #: How the agent names itself to ``sre`` (params.sre_origin_env_variable / params.origin_web;
 #: copied because the portal imports this module and must not import ``SRE``; the test of
@@ -64,6 +67,10 @@ RESULT_CREATED = 'created'
 RESULT_FLAVOR_FORM = 'flavor_form'
 RESULT_FLAVOR_ERROR = 'flavor_error'
 RESULT_ERROR = 'error'
+#: The host had no room for the project: no project exists, the start slot of the user is given
+#: back, and the line carries ``retry_after``, the seconds after which the page tries again.
+RESULT_FULL = 'full'
+FULL_RETRY_AFTER = 30
 
 #: Commands sharing the "start", the "eval" and the "report" concurrency limits.
 START_LIKE = frozenset({'start', 'restore'})
@@ -96,6 +103,15 @@ class FlavorFormNeeded(Exception):
         super().__init__("flavor form needed")
         self.form = form
         self.form_size = form_size
+
+
+class HostFull(Exception):
+    """``sre start`` / ``sre restore`` found no room for the project on this host (exit 5):
+    the message of `sre`, which says nothing of what is full to a student."""
+
+    def __init__(self, message):
+        super().__init__(str(message))
+        self.message = message
 
 
 class FlavorError(Exception):
@@ -240,6 +256,8 @@ class StreamingRun:
         if self.rc == EXIT_FLAVOR_NOT_ALLOWED:
             error_event = next((e for e in self.received if e.get('phase') == PHASE_FLAVOR_ERROR), {})
             raise FlavorError(error_event.get('message', last_message(self.stderr)))
+        if self.rc == EXIT_HOST_FULL:
+            raise HostFull(last_message(self.stderr) or "sre: this host has no room for this lab at the moment")
         if self.rc != 0:
             raise CommandError(self.rc, last_message(self.stderr), self.stderr)
         return RunResult(self.rc, self.stdout, self.stderr, self.received)

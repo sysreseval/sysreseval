@@ -23,6 +23,8 @@ Access is restricted to `root`, the `sre` user (`params.sre_uid = 1100`), member
 
 Starts a new lab instance, named `{timestamp}@@@{lab_name}@@@{username}`. Imports `srelab.py`, runs `Data.generate(flavor)` (or loads `-d data.json`), builds `NetScheme`, pulls images, deploys via Kathara, applies the `initial` state, and writes `info.json`. See [Internals](internals.md) for file-transfer and progress mechanics.
 
+Exit status: 0 when the project runs; 3 when the lab asks its Flavor form first and 4 when it refuses the flavor given; 5 when the host has no room for the project at the moment (the virtual machine of the `kathara-kvm` engine is full: *A lab that does not fit is not started* in [Installation](installation.md)): nothing was started, and the same command may succeed later; 1 for any other failure. `sre restore` ends with 5 in the same case.
+
 | Argument / Option | Description |
 |-------------------|-------------|
 | `lab` | Lab name (from `sre list`) or, with `-p`, a filesystem path. |

@@ -514,6 +514,21 @@ class TestProjectsThroughThePortal:
                 assert not h.portal.routes.limiter._last                                # no slot kept
         run(go())
 
+    def test_a_host_without_room_gives_the_start_slot_back(self, tmp_path):
+        """The host itself refuses the project (`sre start` exits 5): the page is told with the
+        time after which it tries again, and that second start is not held by the start
+        limit: nothing was started."""
+        async def go():
+            async with Harness(tmp_path, mock_env={'MOCK_HOST_FULL': '0'}) as h:
+                await h.login()
+                result = await h.start()
+                assert (result['status'], result['retry_after']) == ('full', 30)
+                assert result['message'].startswith('sre: this host has no room for this lab at the moment')
+                assert not h.portal.routes.limiter._last                                # no slot kept
+                assert (await h.start())['status'] == 'full'                            # at once, not 429
+                assert not (h.pub / 'projects').exists() or not list((h.pub / 'projects').iterdir())
+        run(go())
+
     def test_pool_full_and_unreachable_host(self, tmp_path):
         async def go():
             async with Harness(tmp_path, hosts=2) as h:

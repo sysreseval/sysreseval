@@ -47,7 +47,7 @@ from .sharing import Sharing, PARTICIPANT_KEY
 from .sharingroutes import SharingRoutes
 from .bulkclose import BulkClose
 from .roles import complete_owners
-from ..agent.runner import RESULT_FLAVOR_FORM, RESULT_FLAVOR_ERROR, RESULT_CREATED
+from ..agent.runner import RESULT_FLAVOR_FORM, RESULT_FLAVOR_ERROR, RESULT_CREATED, RESULT_FULL
 from ..config import (WebConfig, AUTH_LDAP, AUTH_ANONYMOUS, AUTH_PROXY, host_config_from_dict, check_priority,
                       check_usable_capacity, ConfigError, USABLE_CAPACITY_KEY)
 from ..identity import (Identity, IdentityError, ROLE_INSTRUCTOR, running_lab_name_owner, VIEW_INSTRUCTOR, IDENTITY_KEY,
@@ -1665,9 +1665,10 @@ class Routes:
         # The start slot of the user is taken now (two simultaneous starts of one user are refused)
         # and given back unless a start reached the agent and went past the flavor form: the form
         # of a lab with flavor_form_at_startup is fetched by a start that ends on it, and the
-        # student's real start, seconds later, must not be refused; a placement refused by the
-        # pool, an agent not answering or a relay broken before the result line cost nothing
-        # either (the agent's start lock per user and max_projects still bound that user).
+        # student's real start, seconds later, must not be refused; a host that had no room for
+        # the project started nothing, and the page tries again by itself; a placement refused
+        # by the pool, an agent not answering or a relay broken before the result line cost
+        # nothing either (the agent's start lock per user and max_projects still bound that user).
         limit_key = self._limit_key(request, identity)
         wait, previous = self.limiter.take_every('start', limit_key, self.cfg.limits.start_interval)
         if wait:
@@ -1700,7 +1701,7 @@ class Routes:
 
             def on_result(obj: dict):
                 nonlocal started
-                started = obj.get('status') not in (RESULT_FLAVOR_FORM, RESULT_FLAVOR_ERROR)
+                started = obj.get('status') not in (RESULT_FLAVOR_FORM, RESULT_FLAVOR_ERROR, RESULT_FULL)
                 if logged is not None:
                     logged.update(result=obj.get('status'), rln=obj.get('running_lab_name'))
                 if exam_member is not None and obj.get('status') == RESULT_CREATED and obj.get('running_lab_name'):

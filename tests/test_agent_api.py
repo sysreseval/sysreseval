@@ -829,6 +829,22 @@ class TestLabsAndStart:
                 assert result == {'phase': 'result', 'status': 'flavor_error', 'message': 'Max 5'}
         run(go())
 
+    def test_start_on_a_host_without_room(self, tmp_path):
+        """`sre start` exits 5: nothing was started.  A result of its own, with the message of
+        `sre` (which tells a student nothing of what is full) and the time after which the
+        page tries again; the same start succeeds once there is room."""
+        async def go():
+            async with Harness(tmp_path, {'MOCK_HOST_FULL': '1'}) as h:
+                first = await h.started()
+                _, result = await h.start(identity=BOB)
+                assert result == {'phase': 'result', 'status': 'full', 'retry_after': 30, 'message': (
+                    "sre: this host has no room for this lab at the moment: close a project, or try again later")}
+                assert os.listdir(h.pub / 'projects') == [first]
+                assert (await h.client.delete(f'/v1/projects/{first}', headers=headers())).status == 200
+                second = await h.started(identity=BOB)
+                assert os.listdir(h.pub / 'projects') == [second]
+        run(go())
+
     def test_start_refusals(self, tmp_path):
         async def go():
             async with Harness(tmp_path) as h:

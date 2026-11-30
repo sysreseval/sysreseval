@@ -83,6 +83,8 @@ kvm_state_file = "/run/sre-kvm/state"            # what the units of the virtual
 kvm_memory_mb = None         # the memory of the virtual machine at most, in MiB; None: half of the memory of the host (kvm_memory_of_host() below: 8192 on a workstation of 16 GiB).  Not set aside: the host gives what the guest uses, and gets back what it no longer uses (kvm_cache_mb)
 kvm_spare_mb = 256           # in that machine, the memory kept out of the reach of the machines of the labs: they are limited as a whole to the rest, less what its system and its Docker daemon use, so that a machine they fill goes on answering; 0: no limit (a filled machine stops answering, its daemon included)
 kvm_cache_mb = 512           # the file cache the guest keeps: what is above goes back to the host, and the web site then counts the machine for what it holds; 0: the guest keeps its cache, which ends up filling kvm_memory_mb while projects run, and the web site counts the whole of it
+kvm_room_check = True        # a lab that does not fit in the memory that machine has left is not started there ("this host has no room for this lab at the moment"), whoever starts it and however; False: it is started anyway, and a machine filled that way leaves its labs nearly stopped
+kvm_weight_mb = 5.0          # for that check, the memory one unit of the weight of a lab stands for, in MiB (the figure the web site counts a lab with before it is measured: [pool] weight_memory_mb of web.toml)
 kvm_cpus = None              # its processors; None: half of those of the host
 kvm_disk_gb = 40             # the size of its data disk (the images of the labs it runs); the file grows as it fills
 kvm_idle_seconds = 300       # the virtual machine is stopped once it has no project and nothing has used its daemon for this long; 0: it is never stopped
@@ -442,6 +444,7 @@ default_state_cmd_timeout = 120  # seconds, for NetScheme.cmd() / host_cmd() (0 
 
 exit_code_flavor_form_needed = 3
 exit_code_flavor_not_allowed = 4
+exit_code_host_full = 5      # `sre start` / `sre restore`: the engine has no room for the project (engine.EngineFull); nothing was started, the same command may succeed later
 
 default_show_nat_network = True
 default_host_network_color = "deepskyblue"
@@ -468,6 +471,14 @@ container_engines = (container_engine_kathara, container_engine_podman, containe
 kvm_observe_socket = os.path.dirname(kvm_state_file) + "/vm/observe.sock"
 kvm_unit = "sre-kvm.service"    # the unit that runs that virtual machine (its cgroup tells what it holds of the memory of the host)
 kvm_memory_least_mb = 2048      # a virtual machine is never given less: its guest takes about 1 GiB for itself
+# What a machine of a lab costs that virtual machine beyond what it holds itself, in MiB: Docker
+# keeps one helper process per container outside the container's own group (measured: 9.0 to
+# 9.3).  Counted when the room of the machine is checked before a start, and by the web agent in
+# the memory of a project of the machine (sreweb.agent.usage.VM_CONTAINER_OVERHEAD_MB, the same).
+kvm_container_overhead_mb = 9.0
+kvm_room_headroom = 0.2         # the part of the memory in use in that machine left to the projects that run when the room is checked: they hold less when nobody works in them than when they are evaluated (0: none)
+kvm_room_hold_seconds = 45      # a project being started counts for what it has not taken yet for this long (all of its need at first, nothing at the end)
+kvm_room_timeout = 15           # seconds the virtual machine has to say what room it has; without an answer it is taken to be full
 kvm_memory_fallback_mb = 4096   # ... and this much on a host whose memory cannot be read
 
 

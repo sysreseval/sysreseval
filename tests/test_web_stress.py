@@ -117,6 +117,9 @@ class TestHelpers:
         assert stress.retry_delay('start', '503', 60, 1, opts) == 61
         assert stress.retry_delay('start', '503', 60, 2, opts) is None       # attempts exhausted
         assert stress.retry_delay('start', '429', 7, 1, opts) == 8
+        # the host itself had no room: the result line says when to try again, as the page does
+        assert stress.retry_delay('start', 'full', 30, 1, opts) == 31
+        assert stress.retry_delay('start', 'full', 30, 2, opts) is None      # attempts exhausted
         assert stress.retry_delay('start', '502', None, 1, opts) == 5.0
         assert stress.retry_delay('start', 'error', None, 3, opts) is None
         assert stress.retry_delay('start', '404', None, 1, opts) is None

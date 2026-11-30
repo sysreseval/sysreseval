@@ -1139,6 +1139,24 @@ def recorded_engine(pub, running_lab_name):
     return json.loads(record.read_text()).get(params.origin_engine_keyword)
 
 
+class TestAHostWithoutRoom:
+    """`MOCK_HOST_FULL`: the fake host holds that many projects; one more start ends as the real
+    command does when its engine has no room (status 5, one line, nothing created)."""
+
+    def test_one_more_start_is_refused(self, pub):
+        full = {'MOCK_HOST_FULL': '1'}
+        start_project(pub, FIRST_LAB, extra_env=full)
+        done = run_mock(pub, 'start', FIRST_LAB, extra_env=full)
+        assert done.returncode == params.exit_code_host_full == 5
+        assert done.stderr.decode().splitlines()[-1] == ("sre: this host has no room for this lab at the moment: "
+                                                         "close a project, or try again later")
+        assert len(list((pub / 'projects').iterdir())) == 1
+
+    def test_a_host_that_holds_none(self, pub):
+        done = run_mock(pub, 'start', FIRST_LAB, extra_env={'MOCK_HOST_FULL': '0'})
+        assert done.returncode == 5 and not (pub / 'projects').exists()
+
+
 class TestEngines:
     """The fake chooses and records the engine of a project as the real CLI does."""
 

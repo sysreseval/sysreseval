@@ -79,6 +79,9 @@ Environment variables (all optional but the first):
                       other images still pulled, like the real command)
   MOCK_PRELOAD_DELAY  seconds (float) each of these pulls lasts
   MOCK_FAIL           the subcommand that exits 1 with `sre: mock failure` on stderr
+  MOCK_HOST_FULL      the number of projects this host holds: with that many running, `start`
+                      exits 5 (params.exit_code_host_full) with the message of an engine that
+                      has no room, as the real command does, and creates nothing
   MOCK_NO_SAVE_RESTORE set: the stub lab has no `allow_save_restore` (its info.json says so, and
                       `save` / `restore` refuse as the real commands do)
   MOCK_SAVE_SIZE      bytes (int) of the payload `save` writes after its header (default 1024)
@@ -155,6 +158,7 @@ ENV_NO_MARK = 'MOCK_NO_MARK'       # set: letters and no mark on a self-evaluati
 ENV_PRELOAD_IMAGES = 'MOCK_PRELOAD_IMAGES'
 ENV_PRELOAD_DELAY = 'MOCK_PRELOAD_DELAY'
 ENV_FAIL = 'MOCK_FAIL'
+ENV_HOST_FULL = 'MOCK_HOST_FULL'   # the number of projects the host holds: one more start exits 5
 ENV_X11 = 'MOCK_X11'               # set: the open machine of the stub lab is an x11_host
 ENV_NO_SAVE_RESTORE = 'MOCK_NO_SAVE_RESTORE'   # set: the stub lab does not allow save / restore
 ENV_SAVE_SIZE = 'MOCK_SAVE_SIZE'   # bytes of the payload of a save
@@ -197,6 +201,8 @@ PRELOAD_FAILING_MARK = '!'
 EVAL_PART_TITLE = 'Routing'
 
 MOCK_FAILURE_MESSAGE = "mock failure"
+# what the real command says when the engine has no room for the project (engine.EngineFull)
+HOST_FULL_MESSAGE = "this host has no room for this lab at the moment: close a project, or try again later"
 
 # the attributes of params that follow SRE_PUB_DIR (what the tmp_pub_dir fixture of conftest patches)
 _PATCHED_PARAMS = ('sre_pub_dir', 'sre_projects_dir', 'self_grade_timestamp_dir', 'archive_dirs',
@@ -643,6 +649,11 @@ class Mock:
                   "form_size": FORM_SIZE})
             raise _Quit(params.exit_code_flavor_form_needed)
 
+        holds = self.env.get(ENV_HOST_FULL)
+        running = len(os.listdir(params.sre_projects_dir)) if os.path.isdir(params.sre_projects_dir) else 0
+        if holds and running >= int(holds):
+            print(f"sre: {HOST_FULL_MESSAGE}", file=sys.stderr, flush=True)
+            raise _Quit(params.exit_code_host_full)
         self.create_project(args.lab, is_path=is_path, debug_project=bool(args.debug_project or args.debug_web_project),
                             instructor_mode=bool(args.instructor_mode), flavor=flavor, engine=engine)
 

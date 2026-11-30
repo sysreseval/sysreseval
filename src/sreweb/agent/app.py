@@ -48,8 +48,9 @@ from .registry import (Registry, Project, EVENT_INFO, EVENT_TERMINALS, EVENT_EVA
 from .results import ArchiveIndex
 from .rfb_filter import RfbInputFilter, RfbProtocolError
 from .saves import SaveStore, SaveRefused, sweep_tmp_dir
-from .runner import (SreRunner, CommandError, CommandTimeout, FlavorFormNeeded, FlavorError, build_argv, sre_args,
-                     RESULT_CREATED, RESULT_FLAVOR_FORM, RESULT_FLAVOR_ERROR, RESULT_ERROR,
+from .runner import (SreRunner, CommandError, CommandTimeout, FlavorFormNeeded, FlavorError, HostFull, build_argv,
+                     sre_args, RESULT_CREATED, RESULT_FLAVOR_FORM, RESULT_FLAVOR_ERROR, RESULT_ERROR,
+                     RESULT_FULL, FULL_RETRY_AFTER,
                      build_env, PHASE_PROJECT, LAB_README_KEY)
 from .schedulers import Schedulers
 from .usage import UsageSampler, vm_used_mb, STATUS_CPUS, STATUS_MEM_TOTAL, STATUS_CPU_BUSY, STATUS_USAGE
@@ -1035,6 +1036,12 @@ class Agent:
             return resp
         except FlavorError as e:
             await line({'phase': 'result', 'status': RESULT_FLAVOR_ERROR, 'message': e.message})
+            return resp
+        except HostFull as e:
+            # nothing was started and it may hold in a moment: the page shows the message and
+            # tries again by itself after that long
+            await line({'phase': 'result', 'status': RESULT_FULL, 'message': e.message,
+                        'retry_after': FULL_RETRY_AFTER})
             return resp
         except CommandTimeout as e:
             await line({'phase': 'result', 'status': RESULT_ERROR, 'message': e.message})

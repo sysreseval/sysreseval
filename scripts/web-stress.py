@@ -129,6 +129,7 @@ RESULT_CREATED = 'created'
 RESULT_FLAVOR_FORM = 'flavor_form'
 RESULT_FLAVOR_ERROR = 'flavor_error'
 RESULT_ERROR = 'error'
+RESULT_FULL = 'full'             # the host had no room: the result line carries retry_after
 ROLE_INSTRUCTOR = 'instructor'
 QUESTION_DUMMY, QUESTION_TEXT, QUESTION_FORM = 0, 1, 2     # SRE.common.QuestionType, as the project JSON gives them
 
@@ -381,7 +382,9 @@ def retry_delay(phase: str, status, retry_after, attempt: int, opts: Options) ->
     retry_after = float(retry_after or 0)
     status = str(status)
     if phase == PHASE_START:
-        if status in ('503', '429') and attempt < opts.start_retries:
+        # refused before anything was started, with the time to wait: by the pool (503), by the
+        # start limit (429), or by the host itself, which had no room (the result `full`)
+        if status in ('503', '429', RESULT_FULL) and attempt < opts.start_retries:
             return retry_after + 1
         if status in ('500', '502', '504', RESULT_ERROR, RESULT_FLAVOR_ERROR) and attempt < 3:
             return 5.0 * attempt
@@ -818,6 +821,7 @@ class Student:
                         else:
                             obj = {'status': RESULT_ERROR, 'message': 'the stream ended without a result line'}
                         status = str(obj.get('status', RESULT_ERROR))
+                        retry_after = obj.get('retry_after')      # a host without room says when to try again
                         t.status = status
                         t.detail = obj.get('host') or str(obj.get('message', ''))[:120] or t.detail
             if status == RESULT_CREATED:

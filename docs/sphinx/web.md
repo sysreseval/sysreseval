@@ -443,7 +443,8 @@ session and the request following a logout opens another one. The other events:
 - `start`: the lab, the host chosen and `placement`, why that host (`load`: the least loaded,
   `session`: the user is logged in at its keyboard, `named`: the instructor named it), whether
   the instructor mode or the debug mode was asked (`instructor`, `debug`), `result` (`created`,
-  `flavor_form`, `flavor_error`, `error`) and `rln`, the running lab name of the new project;
+  `flavor_form`, `flavor_error`, `error`, or `full` when the host itself had no room for the
+  project) and `rln`, the running lab name of the new project;
 - `project_open` / `project_close`: the project page, open as long as its events WebSocket is
   (`duration` in seconds, `code`: the WebSocket close code; `view=instructor` for the instructor
   view); `terminal_open` / `terminal_close` (`device`, `join`: the session joined, `private`)
@@ -2154,6 +2155,19 @@ other labs still start there. The elastic pool does not wake a host because a ma
 its free slots are room on the hosts, for projects like those running. With `capacity =
 "projects"` the machine is shown and decides nothing, and a host whose agent is older than
 these figures is judged as before, such a lab being counted in the memory of the host.
+
+Whatever the portal counts, **the host itself refuses a project that does not fit in its
+machine** (`kvm_room_check` of `params.py`, *A lab that does not fit is not started* in
+*Installation*): the virtual machine is asked before any machine of the project is made. The
+start then ends with the result `full` instead of `created`: nothing was started, the page
+shows the line of `sre` (`this host has no room for this lab at the moment: close a project,
+or try again later`, which says nothing of engines nor of a virtual machine) and tries again
+by itself thirty seconds later, and the start slot of the user is given back, so that this
+second start is not refused by the limit. With `capacity = "projects"` this is what keeps a
+class from overfilling a machine: the students beyond what it holds wait their turn. With
+`"resources"` the portal refuses first in most cases (its `503`), and the host only when its
+own count is the stricter of the two: it measures the memory of the machine at that instant
+and keeps room for the projects being started, where the portal counts the costs of the labs.
 
 On a workstation (16 GiB, 12 cores, 4096 MiB for the machine): a project of five plain
 containers used 22.9 MiB by the agent and by `docker stats` in the machine; the machine held

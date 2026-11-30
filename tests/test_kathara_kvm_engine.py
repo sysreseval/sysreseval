@@ -15,6 +15,7 @@ import sys
 import tarfile
 import tempfile
 import threading
+import time
 import types
 from pathlib import Path
 from types import SimpleNamespace
@@ -25,8 +26,8 @@ import pytest
 
 from SRE import params
 from SRE.engine import Engine, EngineError, get_engine, kathara_engine, kathara_kvm_engine, save_format, vde_console
-from SRE.engine import kvm_console
-from SRE.engine.base import SwitchCommandError
+from SRE.engine import kvm_console, kvm_room
+from SRE.engine.base import EngineFull, SwitchCommandError
 from SRE.engine.kathara_kvm_engine import KatharaKvmEngine
 
 KVM = params.container_engine_kathara_kvm
@@ -700,6 +701,9 @@ class TestTheHelper:
         client.containers.run.assert_called_once_with(
             'sysreseval/base13:1.36', entrypoint=['sleep', 'infinity'], name='sre-kvm-helper', detach=True,
             network_mode='none', labels={'app': 'sre-kvm-helper'},
+            # not with the machines of the labs, whose memory the guest limits as a whole: it
+            # must answer when they are at their limit
+            cgroup_parent='system.slice',
             volumes={'/tmp/katharanp': {'bind': '/tmp/katharanp', 'mode': 'rw'},
                      str(host.public): {'bind': str(host.public), 'mode': 'rw'}})
 
@@ -742,6 +746,114 @@ class TestTheHelper:
             'no', response=SimpleNamespace(status_code=500, reason='Server Error'), explanation='no space left on device')
         with pytest.raises(EngineError, match="the helper container of the virtual machine cannot be made: no space left"):
             engine._helper()
+
+
+class TestRoomForOneMoreProject:
+    """A project that does not fit in the virtual machine is not started: the machine is asked,
+    in its helper container, in one step that also notes the project."""
+
+    @staticmethod
+    def answering(engine, status=0, output=None, **answer):
+        helper = engine.manager.client.containers.get.return_value
+        helper.status = 'running'
+        if output is None:
+            output = json.dumps({'ok': True, 'room': 900, 'available': 1500, 'headroom': 300, 'pending': 0,
+                                 **answer}).encode() + b'\n'
+        helper.exec_run.return_value = (status, output)
+        return helper
+
+    def test_what_is_asked(self, engine, monkeypatch):
+        """The weight of the lab by the memory of a unit, and what Docker keeps per machine
+        outside it; the figures of the parameters; the program by its text."""
+        monkeypatch.setattr(params, 'kvm_spare_mb', 256)
+        helper = self.answering(engine)
+        engine.reserve_room(52, 8)
+        command = helper.exec_run.call_args.args[0]
+        assert command[:3] == ['python3', '-I', '-c']
+        assert command[3] == Path(kvm_room.__file__).read_text(encoding='utf-8')
+        assert command[4:] == ['reserve', '332.0', '256', '0.2', '45']
+        assert (params.kvm_weight_mb, params.kvm_container_overhead_mb, params.kvm_room_headroom,
+                params.kvm_room_hold_seconds) == (5.0, 9.0, 0.2, 45)
+
+    def test_room(self, engine):
+        self.answering(engine)
+        assert engine.reserve_room(52, 8) is None
+
+    def test_no_room(self, engine):
+        """The message a student reads says nothing of the engine nor of a virtual machine;
+        the detail, for who may be told, says what is full and by how much."""
+        self.answering(engine, ok=False, room=244, available=1071, headroom=570, pending=0)
+        with pytest.raises(EngineFull) as e:
+            engine.reserve_room(52, 8)
+        assert str(e.value) == ("this host has no room for this lab at the moment: close a project, "
+                                "or try again later")
+        assert 'virtual' not in str(e.value) and 'engine' not in str(e.value) and 'kvm' not in str(e.value)
+        assert e.value.detail == ("the virtual machine has 244 MiB left for labs (1071 available, 256 kept for "
+                                  "its system, 570 for the projects that run, 0 for those being started); "
+                                  "this lab needs about 332 (8 machines, weight 52)")
+        assert isinstance(e.value, EngineError)
+
+    def test_not_asked_when_the_check_is_off(self, engine, monkeypatch):
+        monkeypatch.setattr(params, 'kvm_room_check', False)
+        helper = self.answering(engine, ok=False)
+        engine.reserve_room(52, 8)
+        helper.exec_run.assert_not_called()
+
+    def test_a_machine_without_image_is_empty(self, engine):
+        """No image to make the helper from: nothing was ever started there."""
+        client = engine.manager.client
+        client.containers.get.side_effect = docker.errors.NotFound('no such container')
+        client.images.get.side_effect = docker.errors.ImageNotFound('no such image')
+        client.images.list.return_value = []
+        assert engine.reserve_room(52, 8) is None
+
+    @pytest.mark.parametrize('status, output', [
+        (1, b'ValueError: no MemTotal and MemAvailable in /proc/meminfo\n'),
+        (0, b''), (0, b'not json\n'), (0, b'[1, 2]\n'), (0, b'{"room": 5}\n'), (0, b'{"ok": "no"}\n'),
+        (127, b'python3: not found\n'), (0, None),
+    ])
+    def test_an_answer_that_cannot_be_read_refuses_nothing(self, engine, status, output):
+        """The check must never be what keeps every lab from starting."""
+        helper = self.answering(engine, status=status, output=output if output is not None else b'')
+        assert engine.reserve_room(52, 8) is None
+        helper.exec_run.assert_called_once()
+
+    def test_a_daemon_that_refuses_the_question_refuses_nothing(self, engine):
+        helper = self.answering(engine)
+        helper.exec_run.side_effect = docker.errors.APIError('no exec')
+        assert engine.reserve_room(52, 8) is None
+
+    def test_a_machine_that_does_not_answer_is_full(self, engine, monkeypatch):
+        """Its daemon answers and one small program does not run in time: the guest is too
+        short of memory.  The command does not wait for the client of the daemon to give up."""
+        monkeypatch.setattr(params, 'kvm_room_timeout', 0.2)
+        helper = self.answering(engine)
+        released = threading.Event()
+        helper.exec_run.side_effect = lambda command: released.wait(30) and (0, b'{"ok": true}')
+        before = time.monotonic()
+        try:
+            with pytest.raises(EngineFull) as e:
+                engine.reserve_room(52, 8)
+        finally:
+            released.set()
+        assert time.monotonic() - before < 5
+        assert str(e.value).startswith("this host has no room for this lab at the moment")
+        assert "did not say what room it has within 0.2 s" in e.value.detail
+
+    def test_the_figures_are_those_of_the_web_site(self):
+        """What a machine costs the guest outside itself, and the memory of a unit of weight:
+        the agent and the portal count a project of the virtual machine with the same."""
+        from sreweb.agent.usage import VM_CONTAINER_OVERHEAD_MB
+        from sreweb.config import PoolConfig
+        assert params.kvm_container_overhead_mb == VM_CONTAINER_OVERHEAD_MB
+        assert params.kvm_weight_mb == PoolConfig().weight_memory_mb
+
+    def test_the_other_engines_are_not_judged(self):
+        """Their machines run on the host itself."""
+        from SRE.engine.base import Engine
+        from SRE.engine.kathara_engine import KatharaEngine
+        assert KatharaEngine.reserve_room is Engine.reserve_room
+        assert Engine.reserve_room(object(), 500, 40) is None
 
 
 class TestFilesOfTheMachines:
