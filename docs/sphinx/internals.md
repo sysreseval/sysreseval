@@ -113,7 +113,7 @@ A method of the Kathara engine runs with the privileges its caller set up: the c
 | `container_engines_allowed` | `None` | The engines a host may run projects with, e.g. `("podman", "kathara")`; `None`: its default engine alone |
 | `container_engines_allowed_by_host` | `{}` | Host name → allowed engines, for the hosts that differ from `container_engines_allowed` |
 | `podman_dir` | `sre_pub_dir/podman` | Podman engine: its configuration and image store (a local disk) |
-| `podman_uid_ranges` | `32` | Podman engine: uid ranges of the `sre` account, one per running project |
+| `podman_uid_ranges` | `256` | Podman engine: uid ranges of the `sre` account, one per running project |
 | `vde_switch_program` | `main_sre_dir/bin/sre-vde-switch` | Podman engine: the `vde_switch` of the `switch` and `managed` networks (`make vde-switch`) |
 | `default_eval_interval_during_exams` | `60` | Default auto-eval period (s) |
 | `default_exam_duration` | `90` | Default exam duration (min), used if `duration` absent from `exam.json` |

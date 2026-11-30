@@ -30,4 +30,4 @@
 # container_engines_allowed = None            # the engines a host may run projects with: ("podman", "kathara"); None: its default engine alone
 # container_engines_allowed_by_host = {}      # the hosts that differ: {"pc12": ("podman", "kathara")}
 # podman_dir = "/var/lib/sre/podman"          # Podman engine: its configuration and its images (a local disk)
-# podman_uid_ranges = 32                      # Podman engine: projects running at once, each in its own uid range
+# podman_uid_ranges = 256                     # Podman engine: projects running at once, each in its own uid range
