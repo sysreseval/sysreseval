@@ -440,7 +440,40 @@ class TestHostWithoutDocker:
         assert '[ -f "$ROOT/src/SRE/params.py" ]' in self.SETUP and '/usr/lib/sysreseval' in self.SETUP
         result = subprocess.run([str(ROOT / 'scripts' / 'podman-setup.sh'), '--help'], capture_output=True, text=True)
         assert result.returncode == 0 and 'sysreseval-podman-setup' in result.stdout and 'make podman-setup' in result.stdout
-        assert result.stdout.rstrip().endswith('usage: podman-setup.sh') and 'set -e' not in result.stdout
+        assert result.stdout.rstrip().endswith('usage: podman-setup.sh [--verbose]') and 'set -e' not in result.stdout
+        assert '--verbose' in result.stdout.rsplit('usage:', 1)[0]      # the header says what it does
+
+    def test_the_setup_script_refuses_an_argument_it_does_not_know(self):
+        """Before anything is read or changed (a mistyped --verbose must not run the setup)."""
+        result = subprocess.run([str(ROOT / 'scripts' / 'podman-setup.sh'), '--verbos'], capture_output=True, text=True)
+        assert result.returncode == 2 and result.stdout == ''
+        assert result.stderr.splitlines() == ['podman-setup.sh: unknown argument: --verbos', 'usage: podman-setup.sh [--verbose]']
+
+    def _verbose_helpers(self):
+        """The part of the setup script that --verbose uses (say, run, quoted…)."""
+        return re.search(r'^# ---- what --verbose says -+\n.*?(?=^# ---- )', self.SETUP, re.M | re.S).group(0)
+
+    def test_verbose_shows_commands_as_they_can_be_typed_again(self, tmp_path):
+        words = ['usermod', '--add-subuids', '20000000-22162687', 'two words', "it's", '', 'a&b', '$HOME',
+                 'line\nbreak', '\\back', "{{.Version.Version}} ({{.Store.GraphDriverName}})", 'Delegate=cpu cpuset']
+        script = tmp_path / 'quoted.sh'
+        script.write_text(f'verbose=1\n{self._verbose_helpers()}line="$(quoted "$@")"\n'
+                          'printf "%s\\n" "$line" >&2\neval "back=($line)"\nprintf "%s\\0" "${back[@]}"\n')
+        result = subprocess.run(['bash', str(script)] + words, capture_output=True, text=True)
+        assert result.returncode == 0, result.stderr
+        assert result.stdout.split('\0')[:-1] == words
+        assert result.stderr.startswith("usermod --add-subuids 20000000-22162687 'two words' 'it'\\''s' '' 'a&b' '$HOME'")
+
+    def test_verbose_says_every_command_that_changes_the_host(self):
+        """Each one goes through run(), which says it before it runs it (the commands run as the
+        account go through with_group(), which says them too)."""
+        changing = r'usermod|loginctl|install|chown|chmod|rm|apparmor_parser|sysctl -q|' \
+                   r'systemctl (?:daemon-reload|restart|enable|disable|start|stop)'
+        position = re.compile(rf'(?:^\s*|[;&|]\s*|\b(?:then|if|elif|do|else)\s+|!\s+)(run\s+)?({changing})(?=\s)', re.M)
+        code = '\n'.join(line for line in self.SETUP.splitlines() if not line.lstrip().startswith('#'))
+        found = [(m.group(2), bool(m.group(1))) for m in position.finditer(code)]
+        assert len(found) >= 20
+        assert [command for command, said in found if not said] == []
 
     def test_the_setup_script_changes_nothing_where_systemd_does_not_run(self):
         """The postinst of the package runs it in image builds and containers too: it must say
@@ -482,10 +515,11 @@ class TestHostWithoutDocker:
                       '  include if exists <local/usr.bin.tcpdump>\n}\n'
     TCPDUMP_RULES = ['signal (receive) peer=crun,', 'signal (receive) peer=runc,']
 
-    def _tcpdump_signals(self, tmp_path, enabled='Y'):
+    def _tcpdump_signals(self, tmp_path, enabled='Y', verbose=False):
         """The function of the setup script run on a directory of profiles of the test, with a
         stand-in for apparmor_parser that writes its arguments to `loaded`."""
         function = re.search(r'^tcpdump_signals\(\) \{\n.*?^\}\n', self.SETUP, re.M | re.S).group(0)
+        helpers = f'verbose={"1" if verbose else ""}\n{self._verbose_helpers()}'
         labels = re.search(r'^MACHINE_LABELS=.*$', self.SETUP, re.M).group(0)
         programs = tmp_path / 'bin'
         programs.mkdir(exist_ok=True)
@@ -494,7 +528,7 @@ class TestHostWithoutDocker:
         parser.chmod(0o755)
         (tmp_path / 'enabled').write_text(enabled + '\n')
         script = tmp_path / 'sysreseval-podman-setup'       # the name the package gives the script
-        script.write_text(f'set -e\nnote() {{ echo "NOTE: $*"; }}\nAPPARMOR_DIR={tmp_path}/apparmor.d\n'
+        script.write_text(f'set -e\nnote() {{ echo "NOTE: $*"; }}\n{helpers}APPARMOR_DIR={tmp_path}/apparmor.d\n'
                           f'APPARMOR_ENABLED={tmp_path}/enabled\n{labels}\n{function}tcpdump_signals\n')
         result = subprocess.run(['bash', str(script)], capture_output=True, text=True,
                                 env=dict(os.environ, PATH=f'{programs}{os.pathsep}{os.environ["PATH"]}'))
@@ -565,6 +599,25 @@ class TestHostWithoutDocker:
         profiles.mkdir()
         (profiles / 'usr.bin.tcpdump').write_text('profile tcpdump /usr/bin/tcpdump {\n}\n')
         assert self._tcpdump_signals(tmp_path) == '' and not (profiles / 'local').exists()
+
+    def test_the_tcpdump_step_with_verbose(self, tmp_path):
+        """--verbose says what it finds, the lines it appends and the commands it runs; what it
+        does is what it does without the option."""
+        profiles = tmp_path / 'apparmor.d'
+        profiles.mkdir()
+        assert self._tcpdump_signals(tmp_path, verbose=True) == f'   no {profiles}/usr.bin.tcpdump (the package tcpdump): nothing to do\n'
+        (profiles / 'usr.bin.tcpdump').write_text(self.TCPDUMP_PROFILE)
+        site = profiles / 'local' / 'usr.bin.tcpdump'
+        lines = self._tcpdump_signals(tmp_path, verbose=True).splitlines()
+        assert lines[1:] == [f'   + install -d -m 0755 {profiles}/local', f'   append to {site}:',
+                             '   | ' + site.read_text().splitlines()[0],
+                             '   | signal (receive) peer=crun,', '   | signal (receive) peer=runc,',
+                             f'written: {site}', '   AppArmor is on and the profile in use: loaded again',
+                             f'   + apparmor_parser -r {profiles}/usr.bin.tcpdump']
+        assert site.read_text().splitlines()[1:] == self.TCPDUMP_RULES
+        assert (tmp_path / 'loaded').read_text() == f'-r {profiles}/usr.bin.tcpdump\n'
+        again = self._tcpdump_signals(tmp_path, verbose=True).splitlines()
+        assert again[1:] == [f'   {site} names "{rule}" already (perhaps commented out): kept' for rule in self.TCPDUMP_RULES]
 
     def test_the_host_address_unit(self):
         """Written only where Docker is not installed (its bridge has the address), and the unit
