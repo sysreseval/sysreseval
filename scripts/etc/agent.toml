@@ -141,9 +141,12 @@ at_start = false
 # measured in it: the Docker daemon of the machine is asked for their containers and for the
 # figures of each, on a socket the relay of the machine opens for this (kvm_observe_socket of
 # params.py), where a question neither starts the machine nor keeps it running; and the agent
-# tells the portal the memory the machine may take (kvm_memory_mb of params.py) and what it
-# holds of the host now, which the portal counts in the load of the host.  kvm_socket,
-# kvm_cgroup (the cgroup directory of the unit that runs the machine) and kvm_memory_mb name
+# tells the portal the memory the machine may take (kvm_memory_mb of params.py), what it holds
+# of the host now, and the file cache its guest keeps before giving memory back (kvm_cache_mb
+# of params.py), from which the portal counts the machine in the load of the host.  To the
+# memory of such a project the agent adds 9 MiB per container: what a container costs the
+# guest outside its own group (a helper process of Docker).  kvm_socket, kvm_cgroup (the
+# cgroup directory of the unit that runs the machine), kvm_memory_mb and kvm_cache_mb name
 # them otherwise (the tests, a fake pool).  Naming a source here (docker_socket, podman_slices
 # or kvm_socket) means: these, and nothing else of the host.
 # [usage]

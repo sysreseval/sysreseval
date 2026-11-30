@@ -203,13 +203,15 @@ cpu_target = 0.7
 weight_memory_mb = 5
 weight_cpu = 0.001
 # Hosts that run some labs in a virtual machine (the kathara-kvm engine), with capacity =
-# "resources": the machine counts on its host for all the memory it may take (kvm_memory_mb of
-# params.py, told by the agent) as long as it runs or is being started, whatever its projects
-# use, and takes projects while their costs hold in that memory less what its guest needs for
-# itself, in MiB (its kernel, its Docker daemon: 531 MiB measured).  A host whose machine holds
+# "resources": the machine takes projects while their costs hold in the memory it may take
+# (kvm_memory_mb of params.py, told by the agent) less what its guest needs for itself, in MiB
+# (measured: 721 MiB with no machine of a lab, its kernel and its Docker daemon, plus the
+# 256 MiB its machines must leave it, kvm_spare_mb of params.py).  A host whose machine holds
 # no more is "vm full" on the Pool page: the labs that run in the machine go to another host,
-# the others still start there.
-vm_memory_reserve_mb = 768
+# the others still start there.  On its host the machine counts for what it holds, since its
+# guest gives back the memory it no longer uses (kvm_cache_mb of params.py; with 0 there the
+# guest keeps its file cache, and the machine counts for all it may take while it runs).
+vm_memory_reserve_mb = 1024
 
 [admin]
 # The token of `sre-web-tool ...` (32+ random characters; empty: the command is refused), accepted

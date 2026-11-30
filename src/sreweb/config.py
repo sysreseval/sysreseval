@@ -475,11 +475,13 @@ class PoolConfig:
     weight_memory_mb: float = 5.0
     weight_cpu: float = 0.001
     # a host whose labs may run in a virtual machine (the kathara-kvm engine, with capacity =
-    # "resources"): the machine counts on its host for all the memory it may take (kvm_memory_mb
-    # of params.py, told by the agent) while it runs or is being started, and takes projects
-    # while what they cost holds in that memory less vm_memory_reserve_mb, what the guest needs
-    # for itself (its kernel, its Docker daemon; 531 MiB measured), in MiB
-    vm_memory_reserve_mb: int = 768
+    # "resources"): the machine takes projects while what they cost holds in the memory it may
+    # take (kvm_memory_mb of params.py, told by the agent) less vm_memory_reserve_mb, what the
+    # guest needs for itself, in MiB (measured: 721 MiB with no machine of a lab — its kernel,
+    # its Docker daemon — plus the 256 MiB its machines must leave it, kvm_spare_mb).  On its
+    # host the machine counts for what it holds when its guest gives memory back (kvm_cache_mb
+    # of params.py, the default), for all the memory it may take otherwise
+    vm_memory_reserve_mb: int = 1024
     # what tells how much a host holds (CAPACITY_MODES above).  "projects" (the default): its
     # number of projects, as before.  "resources": a host takes a project while its free memory
     # (less memory_reserve_mb) and its processors (by cpu_target) hold what a project of that lab
@@ -1379,6 +1381,7 @@ class UsageConfig:
     kvm_socket: str = ''              # kathara-kvm engine: where the Docker daemon of its virtual machine is asked; '' = the one of the host
     kvm_cgroup: str = ''              # ... the cgroup directory of the unit that runs that machine (what it holds of the host's memory)
     kvm_memory_mb: int = 0            # ... the memory that machine may take at most, in MiB; 0 = the one of the host (none without the engine)
+    kvm_cache_mb: int = 0             # ... the file cache its guest keeps before giving memory back to the host, in MiB (0 = it keeps it all); read only with kvm_socket: the agent of a real host tells kvm_cache_mb of params.py, what its guest was started with
     cgroup_root: str = '/sys/fs/cgroup'   # where the cgroups (v2) of the containers are read
     meminfo: str = '/proc/meminfo'    # where the memory of the host is read (MemTotal, MemAvailable)
 
@@ -1395,8 +1398,10 @@ def _check_usage(u: UsageConfig, path: str):
         value = getattr(u, key)
         if not isinstance(value, str) or (value and not value.startswith('/')):
             raise ConfigError(f"{where}{key} must be an absolute path")
-    if isinstance(u.kvm_memory_mb, bool) or not isinstance(u.kvm_memory_mb, int) or u.kvm_memory_mb < 0:
-        raise ConfigError(f"{where}kvm_memory_mb must be a number of MiB, 0 or more")
+    for key in ('kvm_memory_mb', 'kvm_cache_mb'):
+        value = getattr(u, key)
+        if isinstance(value, bool) or not isinstance(value, int) or value < 0:
+            raise ConfigError(f"{where}{key} must be a number of MiB, 0 or more")
     if not isinstance(u.cgroup_root, str) or not u.cgroup_root.startswith('/'):
         raise ConfigError(f"{where}cgroup_root must be an absolute path")
     if not isinstance(u.meminfo, str) or not u.meminfo.startswith('/'):

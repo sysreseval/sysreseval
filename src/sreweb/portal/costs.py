@@ -138,9 +138,16 @@ class CostBook:
     """The costs of the labs of a pool.  *default*: the cost of a lab without weight and never
     measured; *unit*: what one unit of weight stands for."""
 
-    def __init__(self, *, default: Cost = Cost(DEFAULT_MEMORY_MB, DEFAULT_CPU), unit: Cost = Cost(5.0, 0.001)):
+    def __init__(self, *, default: Cost = Cost(DEFAULT_MEMORY_MB, DEFAULT_CPU), unit: Cost = Cost(5.0, 0.001),
+                 overhead: dict | None = None):
         self.default = at_least(default)
         self.unit = unit
+        #: ``{engine: MiB}``: what one container costs with that engine beyond what it holds
+        #: itself (the virtual machine of the kathara-kvm engine: a helper process of Docker per
+        #: container, which the agent adds to what it measures there).  Added here to the cost
+        #: of a lab for that engine while it comes from anything else than projects that
+        #: engine ran: the projects of another engine, or the declared weight.
+        self.overhead = dict(overhead or {})
         self.labs: dict[str, LabRecord] = {}
         #: Something changed since the last ``to_json()``: the pool saves the file again.
         self.dirty = False
@@ -226,15 +233,24 @@ class CostBook:
                 return at_least(Cost(quantile([s.mem_mb for s in own], QUANTILE),
                                      quantile([s.cpu for s in own], QUANTILE))), SOURCE_MEASURED
         samples = list(record.samples.values())     # too few with that engine: the lab as a whole
+        # with an engine whose containers cost more than they hold, what was not measured with
+        # it lacks that: added per container of a project another engine ran, and to a
+        # declared weight for as many containers as the lab may have (a machine weighs 1 at
+        # least: too much rather than too little, until three projects are measured)
+        extra = self.overhead.get(engine, 0.0) if engine else 0.0
+
+        def memory(sample: Sample) -> float:
+            return sample.mem_mb + (extra * (sample.containers or 0) if sample.engine != engine else 0.0)
         if len(samples) >= MIN_SAMPLES:
-            return at_least(Cost(quantile([s.mem_mb for s in samples], QUANTILE),
+            return at_least(Cost(quantile([memory(s) for s in samples], QUANTILE),
                                  quantile([s.cpu for s in samples], QUANTILE))), SOURCE_MEASURED
         if record.weight is not None:
-            cost, source = Cost(record.weight * self.unit.mem_mb, record.weight * self.unit.cpu), SOURCE_DECLARED
+            cost, source = Cost(record.weight * self.unit.mem_mb + extra * math.ceil(record.weight),
+                                record.weight * self.unit.cpu), SOURCE_DECLARED
         else:
             cost, source = self.default, SOURCE_DEFAULT
         if samples:     # too few to trust alone: never below what they used
-            cost = Cost(max(cost.mem_mb, max(s.mem_mb for s in samples)), max(cost.cpu, max(s.cpu for s in samples)))
+            cost = Cost(max(cost.mem_mb, max(memory(s) for s in samples)), max(cost.cpu, max(s.cpu for s in samples)))
         return at_least(cost), source
 
     def cost(self, lab: str | None, engine: str | None = None) -> Cost:
@@ -366,29 +382,41 @@ def host_capacity(*, cpus, mem_total_mb, reserve_mb: float, cpu_target: float) -
     return Cost(max(0.0, mem_total_mb - reserve_mb), cpus * cpu_target)
 
 
-def vm_hold(vm_mem_mb, vm_used_mb, starting: bool) -> float:
-    """The memory of a host promised to the virtual machine of its kathara-kvm engine and not
-    taken yet, in MiB.  The machine counts for the whole memory it may take (*vm_mem_mb*, its
-    ceiling) as long as it runs, whatever its projects use at the moment: the file cache of the
-    guest ends up filling it, and the host only gets that back when the machine stops.  So,
-    while it runs (*vm_used_mb*: what it holds now, already missing from the available memory
-    of the host), the rest of the ceiling; while it is down and a project is being started in
-    it (*starting*), the whole ceiling; nothing for a machine that is down, nor on a host
-    without one (*vm_mem_mb* ``None`` or 0)."""
+def vm_hold(vm_mem_mb, vm_used_mb, starting: bool, cache_mb=None, reserve_mb: float = 0.0) -> float:
+    """The memory of a host the virtual machine of its kathara-kvm engine may still take
+    without one more project, in MiB: not free for anything else.  Nothing for a machine that is
+    down, nor on a host without one (*vm_mem_mb*, the most it may take, ``None`` or 0).
+
+    A machine whose guest gives memory back (*cache_mb*: the file cache it keeps, the rest going
+    back to the host) holds what its projects and its system use, plus that cache.  While it
+    runs (*vm_used_mb*: what it holds now, already missing from the available memory of the
+    host), the cache it may fill again, never more than what it has left to take; while it is
+    down and a project is being started in it (*starting*), what the guest takes for itself
+    (*reserve_mb*) and its cache — the project counts apart, like any project being started.
+
+    A machine whose guest keeps its cache (*cache_mb* ``None`` or 0, an agent older than the
+    key) counts for the whole memory it may take as long as it runs, whatever its projects use:
+    the cache ends up filling it, and the host only gets that back when the machine stops.  So
+    the rest of that memory while it runs, the whole of it while it is being started."""
     if not vm_mem_mb:
         return 0.0
+    if not cache_mb:
+        if vm_used_mb is not None:
+            return max(0.0, vm_mem_mb - vm_used_mb)
+        return float(vm_mem_mb) if starting else 0.0
     if vm_used_mb is not None:
-        return max(0.0, vm_mem_mb - vm_used_mb)
-    return float(vm_mem_mb) if starting else 0.0
+        return min(float(cache_mb), max(0.0, vm_mem_mb - vm_used_mb))
+    return min(float(vm_mem_mb), reserve_mb + cache_mb) if starting else 0.0
 
 
 def vm_free(vm_mem_mb, reserve_mb: float, committed_mb: float, in_flight_mb: float) -> float | None:
-    """The memory left in the virtual machine of a host for one more project, in MiB: its
-    ceiling less what the guest itself needs (*reserve_mb*: its kernel, its Docker daemon), less
-    what its projects are counted for (*committed_mb*: the sum of the costs of their labs, not a
-    reading: the guest hides what each really holds behind its cache) and the projects being
-    started there (*in_flight_mb*).  Below zero when the machine is over it; ``None`` on a host
-    without such a machine."""
+    """The memory left in the virtual machine of a host for one more project, in MiB: the most
+    it may take less what the guest itself needs (*reserve_mb*: its kernel, its Docker daemon,
+    what its machines must leave it), less what its projects are counted for (*committed_mb*:
+    the sum of the costs of their labs with this engine — the agent adds to what their
+    containers hold what each container costs the guest outside it — and not a reading of the
+    guest, which the host cannot make) and the projects being started there (*in_flight_mb*).
+    Below zero when the machine is over it; ``None`` on a host without such a machine."""
     if not vm_mem_mb:
         return None
     return vm_mem_mb - reserve_mb - committed_mb - in_flight_mb
@@ -405,8 +433,8 @@ def host_load(*, cpus, mem_total_mb, mem_available_mb, cpu_busy, committed_cpu: 
     (``[[hosts]] total_usable_capacity`` as a fraction, 1 = the whole host): the host counts as
     a machine that share of its size — its memory less the reserve and its processors by
     ``cpu_target`` are both multiplied by it, and what is in use there counts against that,
-    whoever uses it.  *hold_mb* (``vm_hold``): the memory promised to the virtual machine of
-    the host and not taken yet, which is not free for anything else.  ``None`` when the agent
+    whoever uses it.  *hold_mb* (``vm_hold``): the memory the virtual machine of the host may
+    still take without one more project, which is not free for anything else.  ``None`` when the agent
     does not tell the size of its host (older than these figures, unreachable): the host is
     judged by its number of projects."""
     whole = host_capacity(cpus=cpus, mem_total_mb=mem_total_mb, reserve_mb=reserve_mb, cpu_target=cpu_target)

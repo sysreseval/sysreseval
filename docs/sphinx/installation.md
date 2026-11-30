@@ -585,13 +585,39 @@ sudo make kvm-image     # the image of the virtual machine, once (or copy kvm_di
 |---|---|---|
 | `kvm_dir` | `sre_pub_dir/kvm` | The image, the disks and the secret of the virtual machine (a local disk, never NFS) |
 | `kvm_user` | `sre-kvm` | The account that runs it: never the `sre` account, whose rights the code of a lab has |
-| `kvm_memory_mb` | 4096 | Its memory at most. Not set aside: the host gives what the guest uses, and gets everything back when it stops; but the file cache of the guest ends up using all of it while projects run, so count it as a budget |
+| `kvm_memory_mb` | 4096 | Its memory at most. Not set aside: the host gives what the guest uses, and gets back what the guest no longer uses (`kvm_cache_mb`) |
+| `kvm_spare_mb` | 256 | In the virtual machine, the memory kept out of the reach of the machines of the labs, so that a virtual machine they fill goes on answering; 0: no limit (*The memory of the virtual machine* below) |
+| `kvm_cache_mb` | 512 | The file cache the guest keeps; what is above goes back to the host. 0: the guest keeps its cache, which ends up filling `kvm_memory_mb` while projects run |
 | `kvm_cpus` | half of those of the host | Its processors |
 | `kvm_disk_gb` | 40 | The size of its data disk (the lab images); the file grows as it fills |
 | `kvm_idle_seconds` | 300 | It is stopped once it runs no project and nothing has used its daemon for this long; 0: never |
 | `kvm_start_timeout` | 90 | Seconds a command waits for the daemon of a virtual machine that is being started |
 
-Run `make kvm-setup` again after changing one of them: the units carry the values.
+Run `make kvm-setup` again after changing one of them: the units carry the values, and the two about the memory of the guest are on its configuration disk, read when the virtual machine starts.
+
+**The memory of the virtual machine.** A program of the guest (`sre-kvm-memory`, in the image) applies two rules while the machine runs.
+
+*The machines of the labs cannot starve the guest* (`kvm_spare_mb`). Docker creates every container of the guest in one group, and the program sets the memory limit of that group every two seconds: the memory of the guest, less what is in use outside the group and cannot be given back (the kernel, the Docker daemon), less `kvm_spare_mb`. The limit is computed, not fixed, because Docker keeps one helper process per container outside the container's own group: about 9 MiB each, so 1.3 GiB for 150 machines. When the machines of the labs reach their limit, the kernel takes memory back from them and kills among their processes only; the Docker daemon and the relays keep answering, so the projects can still be closed, and the virtual machine is well again once enough of them are. This protects the virtual machine, not the labs: a machine of a lab may lose a process, and labs at their limit are very slow. What keeps a virtual machine from being overfilled is the web site counting what it holds (`capacity = "resources"`, *A host with a virtual machine* in *Web front-end*); a class started from the command line or from a portal that counts projects has only this limit. The console of the virtual machine (`kvm_dir/console.log`) says when processes were killed:
+
+```
+sre-kvm-memory: the machines of the labs are at their limit (1932 MiB): 3 of their processes killed by the kernel
+```
+
+*The host gets back what the guest does not use* (`kvm_cache_mb`). A guest keeps in its file cache everything it has read, until its memory is full, and a host only gets back the pages a guest has freed. Every twenty seconds the program gives back the file cache above `kvm_cache_mb`, the pages used least recently first, and the freed pages return to the host. The virtual machine then holds about what its projects and its system use plus that cache, and shrinks when a project ends.
+
+Measured on a workstation (16 GiB, a virtual machine of 4096 MiB, 2026-11-30):
+
+| | Before | With the two rules |
+|---|---|---|
+| Held by the virtual machine after the preload of two images, no project | 2.6 GiB | 1.1 GiB (the guest uses 0.9) |
+| With six projects of `nfs.py` (36 machines) | growing to 4.1 GiB as the guest reads files | 1.5 GiB (the guest uses 1.3) |
+| After these projects are closed | unchanged until the machine stops | 1.2 GiB thirty seconds later |
+| A class of 36 students (12 `nfs.py` and 12 `quic.py` in the machine, 12 `dhcp.py` with Podman), the web site counting what the machine holds | 4.1 GiB from the first minutes on | 2.4 to 2.7 GiB for most of the class, 3.9 at its fullest, 1.5 with its last project: about 1 GiB more of the host for the projects of Podman meanwhile |
+| 22 students starting `quic.py`, of which the machine holds nine, for an hour | the Docker daemon silent after a few minutes and for the 20 that followed, the machine stopped by hand | the daemon lists the 140 to 170 machines in 40 to 120 ms during the whole hour and the agent goes on measuring them; the labs themselves are nearly stopped, and the kernel kills some of their processes, until projects are closed. Closing the 28 projects then took 17 s, and the machine was well thirty seconds later |
+
+The times of the labs did not change with the two rules (same class: a start in 10 to 14 s, an evaluation in 5 to 13 s, as before).
+
+What a virtual machine holds for labs: its memory, less about 720 MiB for the guest itself with no machine of a lab, less `kvm_spare_mb`, each container costing 9 MiB more than what it holds itself. With the default 4096 MiB, about nine projects of `quic.py` (8 machines, 250 MiB) or thirty-five of `nfs.py` (6 machines, 27 MiB). Since the virtual machine now takes of the host what it uses and no more, `kvm_memory_mb` can be raised on a host that has the memory without costing anything while the labs are few.
 
 **The virtual machine is there only while a project needs it.** The host reaches its Docker daemon through one unix socket, `/run/sre-kvm/docker.sock` (group: the one of the commands of SRE, `docker_gid`), which belongs to systemd: the first connection starts a relay, which starts the virtual machine. On a workstation the daemon answers about 9 s later, so the first lab started there takes that much longer (`nfs.py`: 20 s from nothing, 10 s when the machine runs); a lab then takes 1 to 3 s more to start than with Docker on the host, and its states and evaluations the same time. The relay ends `kvm_idle_seconds` after the last project stopped, systemd stops the virtual machine (the guest powers itself off), and nothing of it is left on the host: no process, no memory, and the KVM kernel modules it had loaded are unloaded. A machine that has just started holds 0.5 to 0.9 GiB of the memory of the host, about 1 GiB with a first project; what is left of a project in the guest when the virtual machine stops is removed at its next boot.
 

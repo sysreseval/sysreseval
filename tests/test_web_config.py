@@ -583,8 +583,9 @@ class TestWebConfig:
         cfg = web_config_from_dict({'secret': SECRET, 'hosts': [HOST], 'pool': {
             'memory_reserve_mb': 0, 'cpu_target': 1, 'weight_memory_mb': 24, 'weight_cpu': 0.02}}).pool
         assert (cfg.memory_reserve_mb, cfg.cpu_target, cfg.weight_memory_mb, cfg.weight_cpu) == (0, 1, 24, 0.02)
-        # what the guest of a virtual machine (the kathara-kvm engine) needs for itself
-        assert defaults.vm_memory_reserve_mb == 768
+        # what the guest of a virtual machine (the kathara-kvm engine) needs for itself: 721 MiB
+        # measured with no machine of a lab, and the 256 MiB its machines must leave it
+        assert defaults.vm_memory_reserve_mb == 1024
         assert web_config_from_dict({'secret': SECRET, 'hosts': [HOST],
                                      'pool': {'vm_memory_reserve_mb': 0}}).pool.vm_memory_reserve_mb == 0
         for key, values in (('memory_reserve_mb', (-1, True, '1G', 1.5)),

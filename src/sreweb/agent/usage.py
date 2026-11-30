@@ -19,7 +19,9 @@ Where the containers are found depends on the container engine of the host:
   projects the engine runs are looked for there, when there is one.
 
 The figures mean the same with the three (the machines of the project, nothing of what links
-them, nor the virtual machine itself): the portal learns one cost per lab and engine from all
+them, nor the virtual machine itself), but for one addition in the virtual machine: what each
+container costs its guest outside its own cgroup (``VM_CONTAINER_OVERHEAD_MB``), which decides
+how many projects the machine holds.  The portal learns one cost per lab and engine from all
 its hosts.  What the virtual machine as a whole holds of the memory of its host is another
 figure (``vm_used_mb()``), which the portal counts in the load of the host.
 
@@ -90,6 +92,15 @@ VM_STATS_AT_ONCE = 8
 #: that is said in the log: its relay opens the socket when the machine starts, its daemon
 #: answers some seconds later (9 on a workstation, 45 in a nested machine).
 VM_SILENT_MEASURES = 3
+#: What a container of that virtual machine costs outside its own cgroup, in MiB, added to the
+#: memory of its project: Docker keeps one helper process per container (``containerd-shim``)
+#: in the group of its own service, and the kernel some memory per container.  On a host the
+#: free memory shows it; in the machine nothing does, while the room of the machine is counted
+#: from the costs of its projects — and a lab of six small containers costs three times what
+#: its containers hold.  Measured on a workstation (Docker 29, 8 to 64 containers of one lab
+#: started one project after the other, what the guest holds outside the group of its
+#: containers): 9.0 MiB per container, 8.6 of them in the group of containerd.
+VM_CONTAINER_OVERHEAD_MB = 9.0
 
 
 def _why(error: Exception) -> str:
@@ -426,7 +437,8 @@ class UsageSampler:
                 continue
             if track is None or track.ids != ids:
                 track = self._tracks[rln] = _Track(ids=ids, since=now)
-            missing = self._project_measure(track, now, [figures.get(cid, (None, None)) for cid in ids])
+            missing = self._project_measure(track, now, [figures.get(cid, (None, None)) for cid in ids],
+                                            VM_CONTAINER_OVERHEAD_MB if rln in inside else 0.0)
             if rln not in inside:
                 unread += missing
         if failed or silent:
@@ -437,16 +449,18 @@ class UsageSampler:
             self._warn('')
 
     @staticmethod
-    def _project_measure(track: _Track, now: float, figures: list) -> int:
+    def _project_measure(track: _Track, now: float, figures: list, overhead_mb: float = 0.0) -> int:
         """The figures of one project from those of its containers; the number of containers
-        whose cgroup was not found."""
+        whose cgroup was not found.  *overhead_mb*: what each container costs outside its own
+        cgroup, added to the memory of the project (``VM_CONTAINER_OVERHEAD_MB`` in the virtual
+        machine)."""
         track.containers = len(figures)
         track.settled = bool(figures) and now - track.since >= SETTLE_AFTER
         memory = [m for m, _ in figures]
         used = [u for _, u in figures]
         # a figure missing for one container (it just ended, its cgroup is elsewhere) would make
         # the sum too low: nothing is told then
-        track.mem_mb = sum(memory) / MIB if figures and None not in memory else None
+        track.mem_mb = sum(memory) / MIB + overhead_mb * len(figures) if figures and None not in memory else None
         total = sum(used) if figures and None not in used else None
         track.cpu = None
         if total is None:

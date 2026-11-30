@@ -60,10 +60,13 @@ CONTAINER_ENGINES = ('kathara', 'podman', 'kathara-kvm')
 ENGINE_KATHARA_KVM = 'kathara-kvm'
 #: The keys of the agent's ``/v1/status`` about that virtual machine, on a host that allows the
 #: engine (no key on another host, nor from an agent older than them): the memory it may take at
-#: most, in MiB (``SRE.params.kvm_memory_mb``), and what it holds of the memory of the host now
-#: (``None`` while it does not run).
+#: most, in MiB (``SRE.params.kvm_memory_mb``), what it holds of the memory of the host now
+#: (``None`` while it does not run), and the file cache its guest keeps before giving memory
+#: back to the host (``SRE.params.kvm_cache_mb``; 0, or no key from an agent older than it: the
+#: guest keeps its cache, and the machine ends up holding all it may take).
 STATUS_VM_MEM = 'vm_mem_mb'
 STATUS_VM_USED = 'vm_used_mb'
+STATUS_VM_CACHE = 'vm_cache_mb'
 #: The key of a lab entry of ``GET /v1/labs`` listing the engines the lab accepts (a lab that
 #: says nothing accepts them all), and the field of a start naming the engine of the project.
 LAB_ENGINES_KEY = 'engines'

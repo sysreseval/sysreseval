@@ -1020,8 +1020,9 @@ class TestCli:
 
         async def go(directory, capacity, expected):
             short = tempfile.mkdtemp(prefix='sre-vm-', dir='/tmp')      # a unix socket path is limited
-            # 1500 MiB at most, 768 of them the guest's: one project of a lab never seen (512 MiB)
-            vm = FakeVirtualMachine(short, memory_mb=1500)
+            # 1800 MiB at most, 1024 of them the guest's: one project of a lab never seen (512 MiB);
+            # its guest gives back the file cache above 256 MiB
+            vm = FakeVirtualMachine(short, memory_mb=1800, cache_mb=256)
             over = {'admin': {'token': ADMIN}, 'pool': {**QUIET_POOL, **capacity}}
             try:
                 async with P.Harness(directory, web_over=over, mock_env=engines, host_over={'max_projects': 6},
@@ -1036,7 +1037,8 @@ class TestCli:
                     await h.login()
                     await (await h.client.get('/api/labs')).json()      # the page asks the labs first: their engines
                     row = await pool_row(h, lambda row: row['cpus'] == 8)
-                    assert (row['vm_mem_mb'], row['vm_used_mb'], row['vm_free_mb']) == (1500, None, 732)
+                    assert (row['vm_mem_mb'], row['vm_used_mb'], row['vm_free_mb']) == (1800, None, 776)
+                    assert row['vm_cache_mb'] == 256
                     assert row['vm_room'] == expected['empty_room']
                     started = await h.start(lab='s4/tp_ssh')
                     assert started['status'] == 'created'
@@ -1045,7 +1047,7 @@ class TestCli:
                     vm.holds(guest_mb=900, qemu_mb=40)                  # the machine runs
                     await reservations_consumed(h)
                     row = await pool_row(h, lambda row: row['projects'] == 1 and row['vm_used_mb'] is not None)
-                    assert (row['vm_mem_mb'], row['vm_used_mb'], row['vm_free_mb']) == (1500, 940.0, 220)
+                    assert (row['vm_mem_mb'], row['vm_used_mb'], row['vm_free_mb']) == (1800, 940.0, 264)
                     assert row['vm_room'] == expected['room']
                     h.portal.routes.limiter._last.clear()
                     resp = await h.client.post('/api/projects', json={'lab': 's4/tp_ssh'}, headers=P.CSRF)
@@ -1063,7 +1065,7 @@ class TestCli:
                     assert r.returncode == 0, r.stderr
                     assert ('(vm full)' in r.stdout.splitlines()[1]) is expected['flag'], r.stdout
                     r = await loop.run_in_executor(None, cli, 'status')
-                    assert ('virtual machines: 768 MiB of each for its guest; vm full: a01\n' in r.stdout) \
+                    assert ('virtual machines: 1024 MiB of each for its guest; vm full: a01\n' in r.stdout) \
                         is expected['flag'], r.stdout
             finally:
                 shutil.rmtree(short, ignore_errors=True)

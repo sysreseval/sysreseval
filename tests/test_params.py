@@ -321,6 +321,8 @@ class TestCheckoutDefaults:
         assert p.kvm_docker_socket == '/run/sre-kvm/docker.sock' and p.kvm_state_file == '/run/sre-kvm/state'
         assert p.kvm_observe_socket == '/run/sre-kvm/vm/observe.sock' and p.kvm_unit == 'sre-kvm.service'
         assert (p.kvm_memory_mb, p.kvm_cpus, p.kvm_disk_gb, p.kvm_idle_seconds, p.kvm_start_timeout) == (4096, None, 40, 300, 90)
+        # the memory of its guest: what the machines of the labs leave it, the file cache it keeps
+        assert (p.kvm_spare_mb, p.kvm_cache_mb) == (256, 512)
         assert p.web_dir == root + '/web' and p.web_config_file == '/etc/sreweb/web.toml'
         assert p.agent_config_file == '/etc/sreweb/agent.toml'
 

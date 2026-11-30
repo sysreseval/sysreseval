@@ -215,12 +215,12 @@ class TestPoolPage:
         short = tempfile.mkdtemp(prefix='sre-vm-', dir='/tmp')          # a unix socket path is limited
 
         async def go():
-            # 1500 MiB at most, 768 of them the guest's: one project of a lab never seen (512 MiB)
-            vm = FakeVirtualMachine(short, memory_mb=1500)
+            # 1800 MiB at most, 1024 of them the guest's: one project of a lab never seen (512 MiB)
+            vm = FakeVirtualMachine(short, memory_mb=1800)
             async with browser_of(tmp_path, tmp_path / 'state' / 'pool.json', host_over={}, mock_env=engines,
                                   agent_over={'usage': vm.config(interval=0)}) as (h, browser, url):
                 page = await browser.page(f'{url}/pool')
-                down = 'virtual machine: not running (1.5 GiB at most), 0.7 GiB left for projects'
+                down = 'virtual machine: not running (1.8 GiB at most), 0.8 GiB left for projects'
                 await page.wait_for(f"{ROW} && {FLAGS_TITLE} === {json.dumps(down)}", what="the machine, down")
                 assert 'vm full' not in await page.evaluate(FLAGS)
                 # a project of the lab only the machine runs, started on the host itself
@@ -230,7 +230,7 @@ class TestPoolPage:
                                          capture_output=True, env=env, timeout=60)
                 assert started.returncode == 0, started.stderr.decode()
                 vm.holds(guest_mb=900, qemu_mb=40)
-                running = 'virtual machine: 0.9 of 1.5 GiB held, 0.2 GiB left for projects'
+                running = 'virtual machine: 0.9 of 1.8 GiB held, 0.3 GiB left for projects'
                 await page.wait_for(f"{FLAGS_TITLE} === {json.dumps(running)}", timeout=POLL, what="the machine, running")
                 # the hosts judged by their number of projects: the machine is shown, and decides nothing
                 assert 'vm full' not in await page.evaluate(FLAGS)

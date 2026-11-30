@@ -58,7 +58,8 @@ from .terminals import (TerminalSession, MAX_CLIENTS_PER_SESSION, MAX_READONLY_C
 from .. import savestore
 from ..config import AgentConfig
 from ..identity import (Identity, IdentityError, IDENTITY_KEY, STATUS_PROJECT_NAMES, STATUS_ENGINES,
-                        STATUS_DEFAULT_ENGINE, CONTAINER_ENGINES, START_ENGINE_KEY, STATUS_VM_MEM, STATUS_VM_USED)
+                        STATUS_DEFAULT_ENGINE, CONTAINER_ENGINES, START_ENGINE_KEY, STATUS_VM_MEM, STATUS_VM_USED,
+                        STATUS_VM_CACHE)
 from ..i18n import translator
 from ..projectview import sanitise, schema_svg, schema_pdf, lang_priority
 
@@ -252,18 +253,24 @@ def vm_sources(cfg, pub_dir, engines=None) -> dict:
     """The virtual machine of the kathara-kvm engine on this host, for the usage sampler and
     the status: `kvm_socket` (where its Docker daemon is asked without that being a use of the
     machine: `params.kvm_observe_socket`), `kvm_cgroup` (the cgroup of the unit that runs it)
-    and `kvm_memory_mb` (the memory it may take at most).  What `[usage]` names when it names a
-    source or the agent is not the one of the machine (as `usage_sources()`), else those of the
-    host when it allows the engine; `''` / 0: no such machine here."""
+    `kvm_memory_mb` (the memory it may take at most) and `kvm_cache_mb` (the file cache its
+    guest keeps before giving memory back to the host; 0: it keeps it all).  What `[usage]`
+    names when it names a source or the agent is not the one of the machine (as
+    `usage_sources()`), else those of the host when it allows the engine (the cache always the
+    one of `params.py`: what the set-up of the engine told the guest); `''` / 0: no such
+    machine here."""
     if _usage_is_configured(cfg, pub_dir):
-        return {'kvm_socket': cfg.kvm_socket, 'kvm_cgroup': cfg.kvm_cgroup, 'kvm_memory_mb': cfg.kvm_memory_mb}
+        return {'kvm_socket': cfg.kvm_socket, 'kvm_cgroup': cfg.kvm_cgroup, 'kvm_memory_mb': cfg.kvm_memory_mb,
+                'kvm_cache_mb': cfg.kvm_cache_mb}
     if engines is None:
         engines = host_engines()
     if params.container_engine_kathara_kvm not in engines:
-        return {'kvm_socket': '', 'kvm_cgroup': '', 'kvm_memory_mb': 0}
+        return {'kvm_socket': '', 'kvm_cgroup': '', 'kvm_memory_mb': 0, 'kvm_cache_mb': 0}
+    cache = params.kvm_cache_mb
     return {'kvm_socket': params.kvm_observe_socket,
             'kvm_cgroup': cfg.kvm_cgroup or os.path.join(cfg.cgroup_root, 'system.slice', params.kvm_unit),
-            'kvm_memory_mb': cfg.kvm_memory_mb or params.kvm_memory_mb}
+            'kvm_memory_mb': cfg.kvm_memory_mb or params.kvm_memory_mb,
+            'kvm_cache_mb': cache if isinstance(cache, int) and not isinstance(cache, bool) and cache > 0 else 0}
 
 
 class Agent:
@@ -669,13 +676,16 @@ class Agent:
 
     def _vm_status(self) -> dict:
         """The keys of the status about the virtual machine of the kathara-kvm engine: the
-        memory it may take at most and what it holds of the memory of the host now (``None``
-        while it does not run), read with the free memory of the host, at the same instant: the
-        portal counts the difference as promised to the machine.  Nothing on a host without it."""
+        memory it may take at most, what it holds of the memory of the host now (``None``
+        while it does not run), read with the free memory of the host, at the same instant, and
+        the file cache its guest keeps before giving memory back (0: all of it): the portal
+        counts from them what the machine may still take of its host.  Nothing on a host
+        without it."""
         if not self.vm['kvm_memory_mb']:
             return {}
         used = vm_used_mb(self.vm['kvm_cgroup'])
-        return {STATUS_VM_MEM: self.vm['kvm_memory_mb'], STATUS_VM_USED: round(used, 1) if used is not None else None}
+        return {STATUS_VM_MEM: self.vm['kvm_memory_mb'], STATUS_VM_USED: round(used, 1) if used is not None else None,
+                STATUS_VM_CACHE: self.vm['kvm_cache_mb']}
 
     async def status(self, request):
         try:

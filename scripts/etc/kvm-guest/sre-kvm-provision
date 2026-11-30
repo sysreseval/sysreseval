@@ -23,7 +23,8 @@ docker plugin inspect "$plugin" --format '{{.Enabled}}' | grep -q true
 
 systemctl disable --now ssh.service ssh.socket 2>/dev/null || true
 systemctl mask ssh.service ssh.socket
-systemctl enable sre-kvm-boot.service sre-kvm-clean.service sre-kvm-api.service sre-kvm-display.service
+systemctl enable sre-kvm-boot.service sre-kvm-clean.service sre-kvm-api.service sre-kvm-display.service \
+    sre-kvm-memory.service
 sysctl --system >/dev/null
 update-grub
 docker version --format 'docker {{.Server.Version}}' > /etc/sre-kvm/image

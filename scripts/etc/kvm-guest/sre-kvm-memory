@@ -1,0 +1,219 @@
+#!/usr/bin/python3
+"""In the virtual machine of the kathara-kvm engine of SRE (sre-kvm-memory.service): the memory
+of the guest, two rules applied for as long as the machine runs.
+
+The machines of the labs cannot starve the guest (--spare MiB, 0: no such rule).  Docker
+creates every container in one slice (the `cgroup-parent` sre-kvm-boot writes in its
+configuration), and this program sets the memory limit of that slice: the memory of the guest,
+less what is in use outside the slice and cannot be given back, less the spare.  The limit is
+computed again every TICK seconds because what is in use outside grows with the machines:
+Docker keeps one helper process per container out of the container's own group, about 9 MiB
+each (with 150 machines, a third of a guest of 4 GiB).  At their limit the kernel takes memory
+back from the machines of the labs and kills among their processes only: the Docker daemon,
+the relays and this program keep their memory, so the projects can still be measured and
+closed, and the guest is well again once they are.  Without the rule a guest filled by its
+machines stops answering, its daemon included.
+
+Two things were tried and are not done.  A fixed limit: with the memory less 768 MiB, the
+slice held 2.4 of its 3.2 GiB when the guest ran out, 1.4 GiB being outside it for 144
+containers.  A threshold under the limit where the kernel slows the machines down without
+killing (`memory.high`): nothing is ever freed, and one project too many froze every machine
+of the guest for as long as it stayed (its start still running after 15 minutes), where the
+limit alone ends the same overfill in half a minute with a few processes killed.
+
+The host gets back what the guest does not use (--cache MiB, 0: no such rule).  The file
+cache of a guest grows until it fills its memory, and the host only gets free pages back (the
+balloon device of the machine reports them).  Every TRIM_EVERY readings the file cache above
+the cap is given back, the pages used least recently first, and the free pages are reported to
+the host down to single ones.
+
+No shell and no other program: it must go on when the guest is short of memory."""
+import argparse
+import os
+import signal
+import sys
+import time
+
+TICK = 2.0          # seconds between two readings
+TRIM_EVERY = 10     # readings between two returns of the cache
+STEP = 8            # MiB: a limit this close to the one in place is left alone
+LEAST = 256         # MiB: the machines of the labs are never given less
+TRIM_LEAST = 32     # MiB: a cache this little above its cap is left alone
+SAY_EVERY = 60.0    # seconds between two lines about processes killed
+#: Seconds a write to a file of the kernel may take.  A limit written under what the machines
+#: hold is in force at once, but the kernel keeps the writer until they are back under it,
+#: taking memory from them and killing: minutes, when 150 machines at their limit ask it for a
+#: victim at the same time, during which this program computed nothing (the guest then went
+#: under its spare, and its daemon stopped answering after an hour).  A signal ends that wait.
+WRITE_TIMEOUT = 1.0
+SLICE = 'srelabs.slice'     # the parent of every container: the same name in sre-kvm-boot
+MIB = 1 << 20
+#: The free blocks the kernel reports to the host: 2^order pages, 2 MiB unless told.  A guest
+#: that has run projects has most of its free memory in smaller pieces (on a workstation,
+#: 2.7 GiB free in the guest: the host still held 860 MiB of it with blocks of 64 KiB, 300
+#: with single pages).
+REPORTING_ORDER_FILE = '/sys/module/page_reporting/parameters/page_reporting_order'
+REPORTING_ORDER = 0
+
+
+class TookTooLong(Exception):
+    """A write the kernel did not end within WRITE_TIMEOUT."""
+
+
+def _too_long(signum, frame):
+    raise TookTooLong
+
+
+def figures(text, unit=1):
+    """The `name: value kB` or `name value` lines of *text* as ``{name: value // unit}``."""
+    result = {}
+    for line in text.splitlines():
+        name, _, rest = line.replace(':', ' ', 1).partition(' ')
+        words = rest.split()
+        if name and words and words[0].isdigit():
+            result[name] = int(words[0]) // unit
+    return result
+
+
+def labs_limit(total, available, labs, labs_cache, spare):
+    """The limit of the machines of the labs, in MiB: the memory of the guest (*total*) less
+    *spare* and less what is in use outside them and cannot be given back.  That last figure is
+    what is not available in the whole guest (*total* - *available*) less the part of it the
+    machines of the labs hold themselves (*labs*, of which *labs_cache* could be given back).
+    Never under LEAST."""
+    outside = max(0, (total - available) - max(0, labs - labs_cache))
+    return max(LEAST, total - spare - outside)
+
+
+def trim_size(cache, cap):
+    """The file cache to give back, in MiB: what is above *cap*, 0 when that is not worth it
+    or when there is no cap."""
+    excess = cache - cap
+    return excess if cap > 0 and excess >= TRIM_LEAST else 0
+
+
+def write(path, text, timeout=None):
+    """*text* into a file of the kernel, given up after *timeout* seconds (WRITE_TIMEOUT
+    without it): a limit is in force as soon as the kernel has read it, whatever it then makes
+    the writer wait for.  In the main thread only (a timer of the process)."""
+    signal.signal(signal.SIGALRM, _too_long)
+    signal.setitimer(signal.ITIMER_REAL, WRITE_TIMEOUT if timeout is None else timeout)
+    try:
+        with open(path, 'w', encoding='ascii') as f:
+            f.write(text)
+    except TookTooLong:
+        pass
+    finally:
+        signal.setitimer(signal.ITIMER_REAL, 0)
+
+
+class Guest:
+    """The two rules on one guest.  *spare* and *cache* in MiB (0: the rule is off); *proc*
+    and *cgroup*: where the kernel shows its figures; *say*: one line for the console of the
+    machine; *clock*: seconds (both injectable for the tests)."""
+
+    def __init__(self, spare, cache, *, proc='/proc', cgroup='/sys/fs/cgroup', say=None, clock=time.monotonic):
+        self.spare = spare
+        self.cache = cache
+        self.proc = proc
+        self.cgroup = cgroup
+        self.slice = os.path.join(cgroup, SLICE)
+        self.say = say or (lambda line: print(line, flush=True))
+        self.clock = clock
+        self.killed = None      # the kills the slice counted when they were last told
+        self.said_at = None
+
+    @staticmethod
+    def _read(path):
+        with open(path, encoding='ascii', errors='replace') as f:
+            return f.read()
+
+    def _memory(self):
+        return figures(self._read(os.path.join(self.proc, 'meminfo')), 1024)
+
+    def limit(self):
+        """Set the limit of the machines of the labs; what it is in MiB, ``None`` when the rule
+        is off or no machine has been created yet (Docker makes the slice with the first)."""
+        if not self.spare or not os.path.isdir(self.slice):
+            return None
+        memory = self._memory()
+        stat = figures(self._read(os.path.join(self.slice, 'memory.stat')))
+        labs = int(self._read(os.path.join(self.slice, 'memory.current'))) // MIB
+        wanted = labs_limit(memory['MemTotal'], memory['MemAvailable'], labs,
+                            (stat.get('active_file', 0) + stat.get('inactive_file', 0)) // MIB, self.spare)
+        # read each time, never remembered: the slice goes with its last machine and comes back
+        # without a limit
+        there = self._read(os.path.join(self.slice, 'memory.max')).strip()
+        if not there.isdigit() or abs(wanted - int(there) // MIB) >= STEP:
+            write(os.path.join(self.slice, 'memory.max'), str(wanted * MIB))
+        self._tell_kills(wanted)
+        return wanted
+
+    def _tell_kills(self, limit):
+        """One line when the kernel killed processes of the machines of the labs since the
+        last one, at most every SAY_EVERY seconds."""
+        killed = figures(self._read(os.path.join(self.slice, 'memory.events'))).get('oom_kill', 0)
+        if self.killed is None or killed < self.killed:
+            self.killed = killed        # the first reading, or a slice made again
+            return
+        now = self.clock()
+        if killed > self.killed and (self.said_at is None or now - self.said_at >= SAY_EVERY):
+            self.say(f"sre-kvm-memory: the machines of the labs are at their limit ({limit} MiB): "
+                     f"{killed - self.killed} of their processes killed by the kernel")
+            self.killed, self.said_at = killed, now
+
+    def trim(self):
+        """Give the file cache above the cap back; what was asked in MiB (0: nothing)."""
+        if not self.cache:
+            return 0
+        memory = self._memory()
+        size = trim_size(memory['Active(file)'] + memory['Inactive(file)'], self.cache)
+        if size:
+            try:
+                write(os.path.join(self.cgroup, 'memory.reclaim'), str(size * MIB))
+            except OSError:
+                pass        # EAGAIN: the kernel gave back less than asked (pages in use)
+        return size
+
+
+def main(argv=None):
+    parser = argparse.ArgumentParser(description="The memory of the guest of the kathara-kvm engine of SRE.")
+    parser.add_argument('--spare', type=int, default=0, metavar='MiB',
+                        help="kept out of the reach of the machines of the labs (0: no limit)")
+    parser.add_argument('--cache', type=int, default=0, metavar='MiB',
+                        help="the file cache the guest keeps, the rest given back to the host (0: all of it)")
+    args = parser.parse_args(argv)
+    if args.spare <= 0 and args.cache <= 0:
+        print("sre-kvm-memory: nothing asked by the host (no limit of the machines of the labs, "
+              "the file cache kept)", flush=True)
+        return 0
+    guest = Guest(max(0, args.spare), max(0, args.cache))
+    if guest.cache:
+        try:
+            write(REPORTING_ORDER_FILE, str(REPORTING_ORDER))
+        except OSError as e:
+            print(f"sre-kvm-memory: free pages reported to the host in blocks of 2 MiB only ({e})", flush=True)
+    print(f"sre-kvm-memory: the machines of the labs {f'leave {guest.spare} MiB to the guest' if guest.spare else 'have no limit'}, "
+          f"the file cache {f'above {guest.cache} MiB is given back to the host' if guest.cache else 'is kept'}", flush=True)
+    count = 0
+    failure = ''
+    while True:
+        count += 1
+        try:
+            guest.limit()
+            if count % TRIM_EVERY == 0:
+                guest.trim()
+            failure = ''
+        except TookTooLong:
+            pass            # the timer of a write, fired as the write ended
+        except (OSError, KeyError, ValueError) as e:
+            # said once per reason: a file of the kernel that is not there will not come
+            reason = f"{type(e).__name__}: {e}"
+            if reason != failure:
+                print(f"sre-kvm-memory: {reason}", flush=True)
+            failure = reason
+        time.sleep(TICK)
+
+
+if __name__ == '__main__':
+    sys.exit(main())

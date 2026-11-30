@@ -71,6 +71,14 @@ param() {
 dir="$(param kvm_dir)"; user="$(param kvm_user)"; socket="$(param kvm_docker_socket)"
 state="$(param kvm_state_file)"; memory="$(param kvm_memory_mb)"; cpus="$(param kvm_cpus)"
 disk="$(param kvm_disk_gb)"; idle="$(param kvm_idle_seconds)"
+# the memory of the guest (its program sre-kvm-memory): what its machines of the labs leave it,
+# and the file cache it keeps before giving memory back to the host
+spare="$(param kvm_spare_mb)"; cache="$(param kvm_cache_mb)"
+for pair in "kvm_memory_mb=$memory" "kvm_spare_mb=$spare" "kvm_cache_mb=$cache"; do
+    case "${pair#*=}" in ''|*[!0-9]*) fail "${pair%%=*} = ${pair#*=}: a number of MiB is expected";; esac
+done
+[ $((spare + cache)) -lt "$memory" ] \
+    || fail "kvm_spare_mb + kvm_cache_mb = $((spare + cache)) MiB: no memory is left for the machines of the labs (kvm_memory_mb = $memory)"
 shared="$(param sre_user_public_dir)"; host_ip="$(param sre_host_ip)"; cli_gid="$(param docker_gid)"
 [ "$cpus" != None ] || cpus=$(( ($(nproc) + 1) / 2 ))
 case "$dir" in /*) ;; *) fail "kvm_dir = $dir: an absolute path is expected";; esac
@@ -146,6 +154,7 @@ staging="$(mktemp -d)"
 trap 'rm -rf "$staging"' EXIT
 printf 'SRE_KVM_TOKEN=%s\nSRE_KVM_SHARED=%s\nSRE_KVM_HOST_IP=%s\nSRE_KVM_API_PORT=%s\nSRE_KVM_DISPLAY_PORT=%s\nSRE_KVM_DISPLAY_PORTS=%s\n' \
     "$(tr -d '\n' < "$dir/token")" "$shared" "$host_ip" "$API_PORT" "$DISPLAY_PORT" "$DISPLAY_PORTS" > "$staging/config.env"
+printf 'SRE_KVM_SPARE_MB=%s\nSRE_KVM_CACHE_MB=%s\n' "$spare" "$cache" >> "$staging/config.env"
 chmod 0600 "$staging/config.env"
 if [ ! -s "$dir/config.img" ] || [ "$(cat "$dir/config.sum" 2>/dev/null)" != "$(sha256sum < "$staging/config.env")" ]; then
     rm -f "$dir/config.img.tmp"
@@ -241,6 +250,9 @@ systemctl is-active --quiet sre-kvm-docker.socket || systemctl start sre-kvm-doc
 
 # ---- what is left to say ----------------------------------------------------------------
 echo "The kathara-kvm engine is set up on this host: $memory MiB at most, $cpus processor(s), the users of the guest are the ids $base to $((base + RANGE_SIZE - 1)) of the host."
+if [ "$spare" = 0 ]; then limit="the machines of the labs have no memory limit in it"; else limit="the machines of the labs leave $spare MiB to its system"; fi
+if [ "$cache" = 0 ]; then back="it keeps its file cache (it ends up holding the $memory MiB)"; else back="its file cache above $cache MiB goes back to the host"; fi
+echo "Its memory: $limit, $back (read at its next start)."
 [ -s "$dir/image/system.qcow2" ] || note "the image of the virtual machine is not there: build it with 'make kvm-image' in $ROOT (or copy $dir/image from a host that has it)"
 allowed="$("$PYTHON" -W ignore -c 'import sys; sys.path.insert(0, sys.argv[1]); from SRE import params; print(" ".join(params.host_allowed_engines()))' "$SRC" 2>/dev/null || true)"
 case " $allowed " in

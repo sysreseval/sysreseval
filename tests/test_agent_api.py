@@ -265,8 +265,8 @@ class TestOccupancyAndPower:
     def test_the_virtual_machine_of_the_kathara_kvm_engine(self, tmp_path, monkeypatch):
         """A host whose projects run with Podman or, for the labs Podman cannot run, in a virtual
         machine: the projects of the machine are measured in it, the others on the host, and the
-        status tells what the machine may take and what it holds of the host (nothing while it
-        is down)."""
+        status tells what the machine may take, what it holds of the host (nothing while it
+        is down) and the file cache its guest keeps before giving memory back."""
         import hashlib
         import shutil
         import tempfile
@@ -277,7 +277,7 @@ class TestOccupancyAndPower:
         short = tempfile.mkdtemp(prefix='sre-vm-', dir='/tmp')      # a unix socket path is limited
 
         async def go():
-            vm = FakeVirtualMachine(short, memory_mb=3072)
+            vm = FakeVirtualMachine(short, memory_mb=3072, cache_mb=384)
             podman = FakePodman(short)
             async with Harness(tmp_path, mock_env=engines, usage={**podman.config(), **vm.config(interval=0)}) as h:
                 assert h.agent.usage.kvm_socket == vm.socket and h.agent.usage.docker_socket == ''
@@ -290,7 +290,7 @@ class TestOccupancyAndPower:
                 # the machine is down: nothing of its project, and the status says it holds nothing
                 await h.agent.usage.sample()
                 st = await (await h.client.get('/v1/status', headers=headers())).json()
-                assert (st['vm_mem_mb'], st['vm_used_mb']) == (3072, None)
+                assert (st['vm_mem_mb'], st['vm_used_mb'], st['vm_cache_mb']) == (3072, None, 384)
                 assert {row['name']: (row['containers'], row['mem_mb'], row['engine']) for row in st['usage']} == {
                     on_the_host: (1, 40.0, 'podman'), in_the_machine: (None, None, 'kathara-kvm')}
                 await vm.start()
@@ -303,9 +303,10 @@ class TestOccupancyAndPower:
                     st = await (await h.client.get('/v1/status', headers=headers())).json()
                 finally:
                     await vm.stop()
-                assert (st['vm_mem_mb'], st['vm_used_mb']) == (3072, 950.0)
+                assert (st['vm_mem_mb'], st['vm_used_mb'], st['vm_cache_mb']) == (3072, 950.0, 384)
+                # in the machine, what Docker keeps per container outside its group is added
                 assert {row['name']: (row['containers'], row['mem_mb'], row['settled']) for row in st['usage']} == {
-                    on_the_host: (1, 40.0, True), in_the_machine: (3, 60.0, True)}
+                    on_the_host: (1, 40.0, True), in_the_machine: (3, 60.0 + 3 * usage.VM_CONTAINER_OVERHEAD_MB, True)}
         try:
             run(go())
         finally:

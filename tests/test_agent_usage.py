@@ -729,6 +729,8 @@ class TestAHostWithBothEngines:
 
 
 IN_VM = '20261129100002@@@sre@quic.py@@@carol'
+#: what the agent adds to the memory of a project of the virtual machine, per container
+OVERHEAD = usage.VM_CONTAINER_OVERHEAD_MB
 
 
 def vm_project(rln=IN_VM, lab_hash='hv', lab_name='sre@quic.py', engine='kathara-kvm'):
@@ -826,7 +828,7 @@ class TestProjectsOfTheVirtualMachine:
                 sampler = vm_sampler(vm, registry(vm_project()))
                 assert sampler.enabled
                 await sampler.sample()
-                assert sampler.rows() == [{'name': IN_VM, 'lab': 'sre@quic.py', 'containers': 2, 'mem_mb': 60.0,
+                assert sampler.rows() == [{'name': IN_VM, 'lab': 'sre@quic.py', 'containers': 2, 'mem_mb': 60.0 + 2 * OVERHEAD,
                                            'cpu': None, 'settled': False, 'engine': 'kathara-kvm'}]
                 assert vm.requests[0] == '/containers/json'
                 assert sorted(vm.requests[1:]) == sorted(f'/containers/{cid}/stats' for cid in (first, second))
@@ -867,7 +869,7 @@ class TestProjectsOfTheVirtualMachine:
             await vm.start()
             try:
                 await sampler.sample()
-                assert (row(sampler, IN_VM)['containers'], row(sampler, IN_VM)['mem_mb']) == (1, 10.0)
+                assert (row(sampler, IN_VM)['containers'], row(sampler, IN_VM)['mem_mb']) == (1, 10.0 + OVERHEAD)
             finally:
                 await vm.stop()
             await sampler.sample()                          # down again: the project is still listed
@@ -896,7 +898,7 @@ class TestProjectsOfTheVirtualMachine:
                 sampler = vm_sampler(vm, registry(project()), default_engine='kathara-kvm')
                 await sampler.sample()
                 assert (row(sampler)['containers'], row(sampler)['mem_mb'], row(sampler)['engine']) \
-                    == (1, 30.0, 'kathara-kvm')
+                    == (1, 30.0 + OVERHEAD, 'kathara-kvm')
         asyncio.run(go())
 
     def test_each_project_is_measured_where_its_engine_runs_it(self, short_dir):
@@ -912,7 +914,7 @@ class TestProjectsOfTheVirtualMachine:
                 sampler = vm_sampler(vm, registry(podman_project(), vm_project()), podman=podman)
                 await sampler.sample()
                 assert (row(sampler)['containers'], row(sampler)['mem_mb']) == (1, 10.0)
-                assert (row(sampler, IN_VM)['containers'], row(sampler, IN_VM)['mem_mb']) == (2, 60.0)
+                assert (row(sampler, IN_VM)['containers'], row(sampler, IN_VM)['mem_mb']) == (2, 60.0 + 2 * OVERHEAD)
         asyncio.run(go())
 
     def test_a_machine_that_does_not_answer_hides_its_own_projects_only(self, short_dir, caplog):
@@ -942,7 +944,7 @@ class TestProjectsOfTheVirtualMachine:
                     "the Docker daemon of the virtual machine answered 500")
                 vm.status = 200
                 await sampler.sample()
-                assert (row(sampler, IN_VM)['containers'], row(sampler, IN_VM)['mem_mb']) == (1, 30.0)
+                assert (row(sampler, IN_VM)['containers'], row(sampler, IN_VM)['mem_mb']) == (1, 30.0 + OVERHEAD)
         asyncio.run(go())
 
     def test_a_machine_that_answers_again_starts_the_count_again(self, short_dir, caplog):
@@ -956,7 +958,7 @@ class TestProjectsOfTheVirtualMachine:
                         vm.status = status
                         await sampler.sample()
                 assert caplog.records == []
-                assert (row(sampler, IN_VM)['containers'], row(sampler, IN_VM)['mem_mb']) == (1, 30.0)
+                assert (row(sampler, IN_VM)['containers'], row(sampler, IN_VM)['mem_mb']) == (1, 30.0 + OVERHEAD)
         asyncio.run(go())
 
     def test_a_machine_too_slow_to_answer_is_named_as_such(self, short_dir, caplog, monkeypatch):
@@ -1028,7 +1030,7 @@ class TestProjectsOfTheVirtualMachine:
                                        podman_slices=gone, kvm_socket=vm.socket, clock=Clock())
                 await sampler.sample()
                 assert (row(sampler)['containers'], row(sampler)['mem_mb']) == (None, None)
-                assert (row(sampler, IN_VM)['containers'], row(sampler, IN_VM)['mem_mb']) == (1, 30.0)
+                assert (row(sampler, IN_VM)['containers'], row(sampler, IN_VM)['mem_mb']) == (1, 30.0 + OVERHEAD)
         asyncio.run(go())
 
     def test_figures_the_daemon_does_not_give(self, short_dir, caplog):
@@ -1072,7 +1074,30 @@ class TestProjectsOfTheVirtualMachine:
                     vm.add('hv', mem=MIB)
                 sampler = vm_sampler(vm, registry(vm_project()))
                 await sampler.sample()
-                assert (row(sampler, IN_VM)['containers'], row(sampler, IN_VM)['mem_mb']) == (60, 60.0)
+                assert (row(sampler, IN_VM)['containers'], row(sampler, IN_VM)['mem_mb']) == (60, 60.0 + 60 * OVERHEAD)
+        asyncio.run(go())
+
+    def test_what_a_container_costs_the_guest_outside_its_own_group(self, short_dir):
+        """In the machine each container counts for what it holds plus what Docker keeps for it
+        outside its cgroup: the room of the machine is counted from these figures alone.  On
+        the host nothing is added (its free memory shows it), and a missing figure still
+        gives no sum."""
+        assert OVERHEAD == 9.0
+
+        async def go():
+            async with FakeVirtualMachine(short_dir) as vm, FakeDocker(Path(short_dir) / 'host') as docker:
+                for _ in range(6):                          # a lab of six small machines
+                    vm.add('hv', mem=4 * MIB)
+                docker.add('h1', mem=24 * MIB)
+                reg = registry(project(), vm_project())
+                sampler = UsageSampler(reg, UsageConfig(cgroup_root=str(docker.cgroup_root)),
+                                       docker_socket=docker.socket, kvm_socket=vm.socket, default_engine='kathara')
+                await sampler.sample()
+                assert (row(sampler)['containers'], row(sampler)['mem_mb']) == (1, 24.0)
+                assert (row(sampler, IN_VM)['containers'], row(sampler, IN_VM)['mem_mb']) == (6, 24.0 + 6 * 9.0)
+                vm.add('hv', mem=None)                      # one machine without figure: no sum, not a low one
+                await sampler.sample()
+                assert (row(sampler, IN_VM)['containers'], row(sampler, IN_VM)['mem_mb']) == (7, None)
         asyncio.run(go())
 
     def test_a_sampler_with_the_machine_alone_is_enabled(self, short_dir):
@@ -1141,7 +1166,7 @@ class TestSources:
 
     # -- the virtual machine of the kathara-kvm engine (`vm_sources()`) --------------------------
 
-    NO_MACHINE = {'kvm_socket': '', 'kvm_cgroup': '', 'kvm_memory_mb': 0}
+    NO_MACHINE = {'kvm_socket': '', 'kvm_cgroup': '', 'kvm_memory_mb': 0, 'kvm_cache_mb': 0}
 
     def test_a_host_without_the_kathara_kvm_engine_has_no_virtual_machine(self, monkeypatch):
         assert agent_app.vm_sources(UsageConfig(), None) == self.NO_MACHINE
@@ -1151,13 +1176,15 @@ class TestSources:
 
     def test_a_host_that_allows_the_kathara_kvm_engine(self, monkeypatch):
         """Asked where a question is no use of the machine (never on the socket of the engine,
-        whose first connection starts the machine), its unit, and the memory of the parameters."""
+        whose first connection starts the machine), its unit, and the memory and the cache of the
+        parameters: what the set-up of the engine told the guest."""
         monkeypatch.setattr(params, 'container_engine', params.container_engine_podman)
         monkeypatch.setattr(params, 'container_engines_allowed', ('podman', 'kathara-kvm'))
         monkeypatch.setattr(params, 'kvm_memory_mb', 3072)
+        monkeypatch.setattr(params, 'kvm_cache_mb', 384)
         sources = agent_app.vm_sources(UsageConfig(cgroup_root='/cg'), None)
         assert sources == {'kvm_socket': '/run/sre-kvm/vm/observe.sock', 'kvm_cgroup': '/cg/system.slice/sre-kvm.service',
-                           'kvm_memory_mb': 3072}
+                           'kvm_memory_mb': 3072, 'kvm_cache_mb': 384}
         assert sources['kvm_socket'] == params.kvm_observe_socket != params.kvm_docker_socket
         # the projects of Podman are still found in their slices, and no Docker daemon is asked
         assert agent_app.usage_sources(UsageConfig(cgroup_root='/cg'), None) == {
@@ -1171,7 +1198,16 @@ class TestSources:
     def test_the_memory_and_the_unit_of_the_machine_may_be_named(self):
         sources = agent_app.vm_sources(UsageConfig(kvm_cgroup='/cg/x.service', kvm_memory_mb=2048), None,
                                        ('podman', 'kathara-kvm'))
-        assert sources == {'kvm_socket': params.kvm_observe_socket, 'kvm_cgroup': '/cg/x.service', 'kvm_memory_mb': 2048}
+        assert sources == {'kvm_socket': params.kvm_observe_socket, 'kvm_cgroup': '/cg/x.service', 'kvm_memory_mb': 2048,
+                           'kvm_cache_mb': params.kvm_cache_mb}
+
+    @pytest.mark.parametrize('value, told', [(512, 512), (0, 0), (None, 0), (-5, 0), (True, 0), ('512', 0), (1.5, 0)])
+    def test_the_cache_of_the_guest_is_the_one_of_the_parameters(self, monkeypatch, value, told):
+        """Never the one of `[usage]` on the host of the machine: the guest was started with
+        the parameter.  A value that is no number of MiB: the guest keeps its cache."""
+        monkeypatch.setattr(params, 'kvm_cache_mb', value)
+        sources = agent_app.vm_sources(UsageConfig(kvm_cache_mb=64), None, ('podman', 'kathara-kvm'))
+        assert sources['kvm_cache_mb'] == told and type(sources['kvm_cache_mb']) is int
 
     def test_a_machine_the_configuration_names(self, monkeypatch):
         """Like the other sources: what `[usage]` names is all that is measured."""
@@ -1179,7 +1215,9 @@ class TestSources:
         monkeypatch.setattr(params, 'container_engines_allowed', ('podman', 'kathara-kvm'))
         named = UsageConfig(kvm_socket='/t/observe.sock', kvm_cgroup='/t/cg/vm', kvm_memory_mb=1024)
         assert agent_app.vm_sources(named, None) == {'kvm_socket': '/t/observe.sock', 'kvm_cgroup': '/t/cg/vm',
-                                                     'kvm_memory_mb': 1024}
+                                                     'kvm_memory_mb': 1024, 'kvm_cache_mb': 0}
+        named = UsageConfig(kvm_socket='/t/observe.sock', kvm_cgroup='/t/cg/vm', kvm_memory_mb=1024, kvm_cache_mb=256)
+        assert agent_app.vm_sources(named, None)['kvm_cache_mb'] == 256
         assert agent_app.usage_sources(named, None) == {'docker_socket': '', 'podman_slices': ''}
         assert agent_app.vm_sources(UsageConfig(docker_socket='/run/d.sock'), None) == self.NO_MACHINE
 
@@ -1210,10 +1248,12 @@ class TestConfig:
         assert agent_config_from_dict({**self.BASE, 'usage': {'podman_slices': '/cg/srelab.slice'}}).usage \
             .podman_slices == '/cg/srelab.slice'
         machine = agent_config_from_dict({**self.BASE, 'usage': {
-            'kvm_socket': '/run/x/observe.sock', 'kvm_cgroup': '/cg/system.slice/x.service', 'kvm_memory_mb': 2048}}).usage
-        assert (machine.kvm_socket, machine.kvm_cgroup, machine.kvm_memory_mb) == (
-            '/run/x/observe.sock', '/cg/system.slice/x.service', 2048)
-        assert (UsageConfig().kvm_socket, UsageConfig().kvm_cgroup, UsageConfig().kvm_memory_mb) == ('', '', 0)
+            'kvm_socket': '/run/x/observe.sock', 'kvm_cgroup': '/cg/system.slice/x.service', 'kvm_memory_mb': 2048,
+            'kvm_cache_mb': 512}}).usage
+        assert (machine.kvm_socket, machine.kvm_cgroup, machine.kvm_memory_mb, machine.kvm_cache_mb) == (
+            '/run/x/observe.sock', '/cg/system.slice/x.service', 2048, 512)
+        assert (UsageConfig().kvm_socket, UsageConfig().kvm_cgroup, UsageConfig().kvm_memory_mb,
+                UsageConfig().kvm_cache_mb) == ('', '', 0, 0)
 
     @pytest.mark.parametrize('table, message', [
         ({'interval': -1}, 'negative'),
@@ -1228,6 +1268,9 @@ class TestConfig:
         ({'kvm_memory_mb': -1}, 'kvm_memory_mb must be a number of MiB'),
         ({'kvm_memory_mb': True}, 'kvm_memory_mb must be a number of MiB'),
         ({'kvm_memory_mb': '4G'}, 'kvm_memory_mb must be a number of MiB'),
+        ({'kvm_cache_mb': -1}, 'kvm_cache_mb must be a number of MiB'),
+        ({'kvm_cache_mb': False}, 'kvm_cache_mb must be a number of MiB'),
+        ({'kvm_cache_mb': 0.5}, 'kvm_cache_mb must be a number of MiB'),
         ({'cgroup_root': ''}, 'cgroup_root must be an absolute path'),
         ({'cgroup_root': 'sys'}, 'cgroup_root must be an absolute path'),
         ({'meminfo': 'meminfo'}, 'meminfo must be an absolute path'),

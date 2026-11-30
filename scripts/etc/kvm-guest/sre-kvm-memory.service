@@ -1,0 +1,19 @@
+[Unit]
+Description=SRE: the memory of this machine (the limit of the machines of the labs, the file cache given back to the host)
+After=sre-kvm-boot.service
+ConditionPathExists=/etc/sre-kvm/memory.env
+
+[Service]
+# what the host asks (kvm_spare_mb and kvm_cache_mb of its params.py), written by sre-kvm-boot
+EnvironmentFile=/etc/sre-kvm/memory.env
+ExecStart=/usr/bin/python3 -u /usr/local/sbin/sre-kvm-memory --spare ${SRE_KVM_SPARE_MB} --cache ${SRE_KVM_CACHE_MB}
+# it ends by itself when the host asks for neither rule
+Restart=on-failure
+RestartSec=2
+# the last program of the guest the kernel may kill: it is what keeps the guest answering
+OOMScoreAdjust=-900
+StandardOutput=journal+console
+StandardError=journal+console
+
+[Install]
+WantedBy=multi-user.target

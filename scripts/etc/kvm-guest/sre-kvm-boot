@@ -3,7 +3,8 @@
 # (sre-kvm-boot.service).  It puts the image store of Docker on the data disk, grown to the size
 # the host gives it, and reads what the host says on its configuration disk: the secret of the
 # relays, the directory of the host to mount at the same path, the address the labs call the
-# host (the bridge of Docker here, where the relay of the X displays listens).
+# host (the bridge of Docker here, where the relay of the X displays listens), and what it asks
+# about the memory of the guest (sre-kvm-memory).
 # While the image is being built there is no configuration disk: the data disk alone is set up.
 set -u
 
@@ -11,6 +12,8 @@ data=/dev/disk/by-id/virtio-sredata
 config=/dev/disk/by-id/virtio-sreconf
 mounted=/run/sre-kvm-config
 bridge=172.17.0.1
+spare=0
+cache=0
 
 mkdir -p /var/lib/sredata /var/lib/docker /var/lib/containerd /etc/sre-kvm /etc/docker "$mounted"
 if [ -b "$data" ]; then
@@ -29,16 +32,25 @@ if [ -b "$config" ] && mount -o ro "$config" "$mounted" 2>/dev/null; then
         printf 'SRE_KVM_HOST_IP=%s\nSRE_KVM_API_PORT=%s\nSRE_KVM_DISPLAY_PORT=%s\nSRE_KVM_DISPLAY_PORTS=%s\n' \
             "$SRE_KVM_HOST_IP" "$SRE_KVM_API_PORT" "$SRE_KVM_DISPLAY_PORT" "$SRE_KVM_DISPLAY_PORTS" > /etc/sre-kvm/relay.env
         bridge="$SRE_KVM_HOST_IP"
+        # a configuration disk written before these two says nothing of them
+        spare="${SRE_KVM_SPARE_MB:-0}"
+        cache="${SRE_KVM_CACHE_MB:-0}"
         mkdir -p "$SRE_KVM_SHARED"
         mountpoint -q "$SRE_KVM_SHARED" || mount -t virtiofs srehome "$SRE_KVM_SHARED"
     fi
     umount "$mounted"
 fi
 
+# what sre-kvm-memory is started with
+printf 'SRE_KVM_SPARE_MB=%s\nSRE_KVM_CACHE_MB=%s\n' "$spare" "$cache" > /etc/sre-kvm/memory.env
 # the image store the workstations have (not the one of containerd, which keeps every image
-# twice), and the bridge of Docker at the address the labs call the host
-printf '{\n  "features": {"containerd-snapshotter": false},\n  "bip": "%s/16"\n}\n' "$bridge" > /etc/docker/daemon.json
+# twice), the bridge of Docker at the address the labs call the host, and one slice for every
+# container: the machines of the labs, whose memory sre-kvm-memory limits as a whole
+printf '{\n  "features": {"containerd-snapshotter": false},\n  "bip": "%s/16",\n  "cgroup-parent": "srelabs.slice"\n}\n' \
+    "$bridge" > /etc/docker/daemon.json
 echo "sre-kvm-boot: data $(df -h --output=size,used /var/lib/sredata 2>/dev/null | tail -n 1 | tr -s ' '), bridge $bridge," \
     "secret $([ -s /etc/sre-kvm/token ] && echo read || echo none)," \
-    "shared ${SRE_KVM_SHARED:-none} $(mountpoint -q "${SRE_KVM_SHARED:-/nonexistent}" && echo mounted || echo 'not mounted')"
+    "shared ${SRE_KVM_SHARED:-none} $(mountpoint -q "${SRE_KVM_SHARED:-/nonexistent}" && echo mounted || echo 'not mounted')," \
+    "memory: $([ "$spare" = 0 ] && echo 'no limit of the machines of the labs' || echo "$spare MiB spared")," \
+    "$([ "$cache" = 0 ] && echo 'file cache kept' || echo "file cache above $cache MiB given back")"
 exit 0

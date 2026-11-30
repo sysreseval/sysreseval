@@ -317,7 +317,8 @@ class TestVirtualMachineOfTheKvmEngine:
     def test_the_files_of_the_guest(self):
         shipped = sorted(path.name for path in self.GUEST.iterdir())
         assert shipped == ['sre-kvm-api.service', 'sre-kvm-boot', 'sre-kvm-boot.service', 'sre-kvm-clean',
-                           'sre-kvm-clean.service', 'sre-kvm-display.service', 'sre-kvm-provision']
+                           'sre-kvm-clean.service', 'sre-kvm-display.service', 'sre-kvm-memory',
+                           'sre-kvm-memory.service', 'sre-kvm-provision']
         for name in shipped:        # each one checked, and put in the image, by the build
             assert name in self.BUILD.split('# ---- is there anything to do?')[0], name
             assert name in self.BUILD.split("echo 'write_files:'")[1], name
@@ -341,7 +342,8 @@ class TestVirtualMachineOfTheKvmEngine:
         written = set(re.findall(r'(SRE_KVM_[A-Z_]+)=%s', self.SETUP))
         read = set(re.findall(r'\$\{?(SRE_KVM_[A-Z_]+)', boot))
         assert written == read == {'SRE_KVM_TOKEN', 'SRE_KVM_SHARED', 'SRE_KVM_HOST_IP', 'SRE_KVM_API_PORT',
-                                   'SRE_KVM_DISPLAY_PORT', 'SRE_KVM_DISPLAY_PORTS'}
+                                   'SRE_KVM_DISPLAY_PORT', 'SRE_KVM_DISPLAY_PORTS', 'SRE_KVM_SPARE_MB',
+                                   'SRE_KVM_CACHE_MB'}
         for serial in ('sredata', 'sreconf'):
             assert f'serial={serial}' in self.VM and f'virtio-{serial}' in boot
         assert 'tag=srehome' in self.VM and 'virtiofs srehome' in boot

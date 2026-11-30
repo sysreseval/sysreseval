@@ -186,18 +186,22 @@ class FakeVirtualMachine:
     * the cgroup of the unit that runs the machine on the host (``holds()``): what the machine
       holds of the memory of the host.
 
+    *memory_mb*: the memory it may take at most; *cache_mb*: the file cache its guest keeps
+    before giving memory back to the host (0: it keeps it all).
+
     Its containers are numbered apart from those of a ``FakeDocker`` or ``FakePodman`` of the
     same test: one sampler reads them all."""
     UNIT = 'system.slice/sre-kvm.service'
     FIRST = 1 << 48
 
-    def __init__(self, directory, *, memory_mb: int = 4096):
+    def __init__(self, directory, *, memory_mb: int = 4096, cache_mb: int = 0):
         self.directory = Path(directory)
         self.socket = str(self.directory / 'observe.sock')
         self.cgroup_root = self.directory / 'cgroup'
         self.cgroup_root.mkdir(parents=True, exist_ok=True)
         self.cgroup = self.cgroup_root / self.UNIT
         self.memory_mb = memory_mb
+        self.cache_mb = cache_mb
         self.containers: dict = {}      # id -> {'lab_hash', 'mem', 'inactive_file', 'cpu_usec', 'running'}
         self.status = 200               # what the daemon answers when asked its containers
         self.stats_status = 200         # ... and the figures of one
@@ -208,7 +212,7 @@ class FakeVirtualMachine:
     def config(self, **more) -> dict:
         """The ``[usage]`` table of the agent.toml of an agent of the host of this machine."""
         return {'kvm_socket': self.socket, 'kvm_cgroup': str(self.cgroup), 'kvm_memory_mb': self.memory_mb,
-                'cgroup_root': str(self.cgroup_root), **more}
+                'kvm_cache_mb': self.cache_mb, 'cgroup_root': str(self.cgroup_root), **more}
 
     def add(self, lab_hash: str, *, mem: int = 0, inactive_file: int = 0, cpu_usec: int = 0) -> str:
         """A new running container of the project *lab_hash*.  Returns its id."""

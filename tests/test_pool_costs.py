@@ -1035,7 +1035,28 @@ NFS_COST = Cost(601.6, 0.2)
 
 
 class TestVirtualMachineFigures:
-    """The memory of a host promised to its virtual machine, and what the machine has left."""
+    """The memory of a host its virtual machine may still take, and what the machine has left."""
+
+    def test_the_hold_of_a_guest_that_gives_memory_back(self):
+        """What the machine holds is in the available memory of the host already: only the
+        file cache its guest may fill again is set aside."""
+        assert C.vm_hold(4000, 900.0, False, cache_mb=500) == 500.0
+        assert C.vm_hold(4000, 900.0, True, cache_mb=500, reserve_mb=1000) == 500.0
+        # never more than what the machine has left to take
+        assert C.vm_hold(4000, 3800.0, False, cache_mb=500) == 200.0
+        assert C.vm_hold(4000, 4100.0, False, cache_mb=500) == 0.0
+        # down with a project being started in it: what the guest takes for itself, and its cache
+        assert C.vm_hold(4000, None, True, cache_mb=500, reserve_mb=1000) == 1500.0
+        assert C.vm_hold(1200, None, True, cache_mb=500, reserve_mb=1000) == 1200.0     # a small machine: all of it
+        assert C.vm_hold(4000, None, False, cache_mb=500, reserve_mb=1000) == 0.0
+        assert C.vm_hold(None, None, True, cache_mb=500, reserve_mb=1000) == 0.0
+
+    @pytest.mark.parametrize('cache', [None, 0])
+    def test_a_guest_that_keeps_its_cache_holds_everything(self, cache):
+        """No cache told (an agent older than the key) or 0: the rule of before."""
+        assert C.vm_hold(4000, 900.0, False, cache_mb=cache, reserve_mb=1000) == 3100.0
+        assert C.vm_hold(4000, None, True, cache_mb=cache, reserve_mb=1000) == 4000.0
+        assert C.vm_hold(4000, None, False, cache_mb=cache, reserve_mb=1000) == 0.0
 
     def test_the_hold(self):
         # running: the rest of what it may take, whatever its projects use now
@@ -1068,6 +1089,28 @@ class TestVirtualMachineFigures:
         assert (st.vm_mem_mb, st.vm_used_mb) == (4096, None)
         st = status_from_json(base)                                                # no machine, or an older agent
         assert (st.vm_mem_mb, st.vm_used_mb) == (None, None)
+        # the file cache its guest keeps before giving memory back to the host
+        st = status_from_json({**base, 'vm_mem_mb': 4096, 'vm_used_mb': 950.5, 'vm_cache_mb': 512})
+        assert (st.vm_mem_mb, st.vm_used_mb, st.vm_cache_mb) == (4096, 950.5, 512)
+        assert status_from_json({**base, 'vm_mem_mb': 4096, 'vm_cache_mb': 0}).vm_cache_mb is None      # it keeps it all
+        assert status_from_json({**base, 'vm_mem_mb': 4096}).vm_cache_mb is None                        # an older agent
+
+    @pytest.mark.parametrize('told, kept', [
+        ({'vm_mem_mb': 4096, 'vm_cache_mb': 10 ** 9}, 4096),                    # never more than the machine
+        ({'vm_mem_mb': 10 ** 9, 'vm_cache_mb': 10 ** 9}, 16000),                # ... which is never more than the host
+        ({'vm_mem_mb': 4096, 'vm_cache_mb': -512}, None),
+        ({'vm_mem_mb': 4096, 'vm_cache_mb': '512'}, None),
+        ({'vm_mem_mb': 4096, 'vm_cache_mb': True}, None),
+        ({'vm_mem_mb': 4096, 'vm_cache_mb': float('nan')}, None),
+        ({'vm_mem_mb': 4096, 'vm_cache_mb': [512]}, None),
+        ({'vm_cache_mb': 512}, None),                                           # no machine: no cache
+        ({'vm_mem_mb': 0, 'vm_cache_mb': 512}, None),
+    ])
+    def test_the_cache_a_broken_or_hostile_agent_sends(self, told, kept):
+        """A figure that is none: the guest is taken to keep its cache, the cautious side (the
+        machine then counts for all it may take)."""
+        st = status_from_json({'cpus': 8, 'mem_total_mb': 16000, 'mem_available_mb': 12000, **told})
+        assert st.vm_cache_mb == kept
 
     @pytest.mark.parametrize('told, kept', [
         ({'vm_mem_mb': 10 ** 9, 'vm_used_mb': 50000}, (16000, 16000.0)),        # never more than the host
@@ -1098,9 +1141,10 @@ def vm_host(rows=(), *, available=12000, vm_mem=4000, vm_used=None, **more):
 
 
 class TestVirtualMachinePlacement:
-    """With ``capacity = "resources"``, on a host that runs some labs in a virtual machine: the
-    machine counts on the host for all the memory it may take, as long as it runs or is being
-    started; its projects are counted in it, and no more is placed there than it holds."""
+    """With ``capacity = "resources"``, on a host that runs some labs in a virtual machine whose
+    guest keeps its file cache (`vm_cache_mb` not told, or 0): the machine counts on the host
+    for all the memory it may take, as long as it runs or is being started; its projects are
+    counted in it, and no more is placed there than it holds."""
 
     PODMAN_ROW = ('p0', 'podman', LIGHT)
 
@@ -1285,3 +1329,213 @@ class TestVirtualMachinePlacement:
         status = PoolManager(pool, PoolConfig(spare_projects=0, min_hosts_up=0)).status()
         assert status['vm_full'] == ['a'] and status['vm_memory_reserve_mb'] == 500
         json.dumps(status), json.dumps(pool.summary())
+
+
+class TestVirtualMachineThatGivesMemoryBack:
+    """With ``capacity = "resources"``, a virtual machine whose guest gives back the memory it
+    no longer uses (`vm_cache_mb`: the file cache it keeps): the machine counts on its host for
+    what it holds plus that cache, and one more project in it takes its own memory of the host.
+    What the machine itself holds for projects is counted as for any machine."""
+
+    PODMAN_ROW = TestVirtualMachinePlacement.PODMAN_ROW
+    CACHE = 400
+
+    @staticmethod
+    def pool(**statuses):
+        """As ``TestVirtualMachinePlacement.pool``: 1000 MiB kept free on a host, 500 MiB of a
+        machine for its guest, the lab of the machine measured at 601.6 MiB."""
+        return TestVirtualMachinePlacement.pool(**statuses)
+
+    def host(self, rows=(), **more):
+        return vm_host(rows, vm_cache_mb=self.CACHE, **more)
+
+    # -- what the machine costs its host ---------------------------------------------------------
+
+    def test_a_running_machine_counts_for_what_it_holds(self):
+        """12000 available (what the machine holds is not in it), 1000 kept free: 400 less for
+        the cache the guest may fill again, where the machine of a guest that keeps its cache
+        takes 3100 more."""
+        pool = self.pool(a=self.host([('v0', KVM, NFS)], vm_used=900.0), b=vm_host([('v0', KVM, NFS)], vm_used=900.0))
+        assert (pool.vm_hold_of('a'), pool.vm_hold_of('b')) == (400.0, 3100.0)
+        assert (pool.load_of('a').mem_free_mb, pool.load_of('b').mem_free_mb) == (10600.0, 7900.0)
+
+    def test_never_more_than_the_machine_may_still_take(self):
+        pool = self.pool(a=self.host([('v0', KVM, NFS)], vm_mem=2000, vm_used=1900.0))
+        assert pool.vm_hold_of('a') == 100.0
+
+    def test_a_machine_that_is_down_counts_for_nothing(self):
+        pool = self.pool(a=self.host([self.PODMAN_ROW]))
+        assert pool.vm_hold_of('a') == 0.0 and pool.load_of('a').mem_free_mb == 11000.0
+
+    # -- a project that would run in the machine -------------------------------------------------
+
+    def test_the_project_that_starts_the_machine_needs_the_guest_and_itself(self):
+        """The machine is down: the host must have the 500 MiB the guest takes for itself, its
+        400 of cache and the 601.6 of the lab, not the 4000 the machine may take at most."""
+        pool = self.pool(a=self.host([self.PODMAN_ROW], available=2500))            # 1500 left: not enough
+        assert pool.vm_takes_of_the_host('a', 601.6) == pytest.approx(1501.6)
+        with pytest.raises(PoolError) as e:
+            pool.pick(lab=NFS)
+        assert e.value.status == 503 and e.value.message == 'no host available for a new project'
+        pool = self.pool(a=self.host([self.PODMAN_ROW], available=2510))            # 1510 left
+        host, reservation = pool.pick(lab=NFS)
+        assert host.name == 'a' and (reservation.engine, reservation.cost) == (KVM, pytest.approx(NFS_COST))
+        # a guest that keeps its cache needs the whole machine there
+        with pytest.raises(PoolError):
+            self.pool(a=vm_host([self.PODMAN_ROW], available=2510)).pick(lab=NFS)
+
+    def test_never_more_than_the_machine(self):
+        """A machine of 1000 MiB cannot take 1501.6 of its host."""
+        pool = self.pool(a=self.host([self.PODMAN_ROW], vm_mem=1000))
+        assert pool.vm_takes_of_the_host('a', 601.6) == 1000.0
+
+    def test_while_it_starts_the_guest_and_the_project_are_counted(self):
+        pool = self.pool(a=self.host([self.PODMAN_ROW], available=2600))
+        pool.pick(lab=NFS)
+        assert pool.vm_held('a') and pool.vm_hold_of('a') == 900.0                   # the guest and its cache
+        assert pool.load_of('a').mem_free_mb == pytest.approx(2600 - 1000 - 900 - 601.6)    # 98.4
+        assert pool.pick(lab=LIGHT)[0].name == 'a'                                  # 80 MiB: it fits
+        with pytest.raises(PoolError):
+            pool.pick(lab=LIGHT)                                                    # 18.4 left
+        # a second project of the machine: the guest is counted already, its own memory is not there
+        assert pool.vm_takes_of_the_host('a', 601.6) == pytest.approx(601.6)
+        with pytest.raises(PoolError):
+            pool.pick(lab=NFS)
+
+    def test_one_more_project_in_a_running_machine_takes_memory_of_the_host(self):
+        """The machine has room for it (2898 MiB), the host must have it too: the machine
+        grows by what the project uses."""
+        pool = self.pool(a=self.host([('v0', KVM, NFS), self.PODMAN_ROW], available=1900, vm_used=1500.0))
+        assert pool.load_of('a').mem_free_mb == pytest.approx(500.0)                # 1900 - 1000 - the cache
+        assert pool.vm_free_of('a') == pytest.approx(4000 - 500 - 601.6)
+        with pytest.raises(PoolError):
+            pool.pick(lab=NFS)                                                      # 601.6 of the host
+        assert pool.pick(lab=LIGHT)[0].name == 'a'
+        pool = self.pool(a=self.host([('v0', KVM, NFS), self.PODMAN_ROW], available=2110, vm_used=1500.0))
+        host, reservation = pool.pick(lab=NFS)
+        assert host.name == 'a' and reservation.engine == KVM
+        assert pool.load_of('a').mem_free_mb == pytest.approx(710 - 601.6)          # its start in flight counts
+
+    def test_an_instructor_who_names_the_host_is_told_which_is_short(self):
+        prof = Identity(login='prof', role=ROLE_INSTRUCTOR)
+        pool = self.pool(a=self.host([('v0', KVM, NFS), self.PODMAN_ROW], available=1900, vm_used=1500.0))
+        with pytest.raises(PoolError) as e:
+            pool.pick(prof, host='a', lab=NFS)
+        assert e.value.status == 503 and e.value.message == 'the host a has not enough free memory'
+
+    # -- what does not change with the cache -----------------------------------------------------
+
+    def test_a_machine_that_is_full_takes_no_more(self):
+        """What the machine has left is counted as before: 2000 MiB, 500 of them the guest's,
+        two projects of 600 hold and not a third, whatever the memory of the host."""
+        prof = Identity(login='prof', role=ROLE_INSTRUCTOR)
+        pool = self.pool(a=self.host([('v0', KVM, NFS), ('v1', KVM, NFS)], vm_mem=2000, vm_used=1400.0))
+        assert pool.vm_free_of('a') == pytest.approx(1500 - 2 * 601.6) and pool.load_of('a').mem_free_mb > 10000
+        with pytest.raises(PoolError) as e:
+            pool.pick(prof, host='a', lab=NFS)
+        assert e.value.message == 'the virtual machine of the host a is full'
+        assert pool.vm_room('a') == 0
+
+    def test_a_machine_without_project_always_takes_one(self):
+        pool = self.pool(a=self.host([self.PODMAN_ROW], vm_mem=1000))               # 500 for projects, the lab is 600
+        assert pool.pick(lab=NFS)[0].name == 'a'
+
+    def test_a_host_without_project_always_takes_one(self):
+        pool = self.pool(a=self.host(available=1200))                               # 200 left
+        assert pool.pick(lab=NFS)[0].name == 'a'
+
+    def test_the_processors_are_counted_as_before(self):
+        pool = self.pool(a=self.host([('v0', KVM, NFS), ('v1', KVM, NFS), self.PODMAN_ROW], vm_used=1500.0))
+        assert pool.load_of('a').cpu_used == pytest.approx(0.2 + 0.2 + 0.05)
+
+    def test_counting_projects_is_unchanged(self):
+        pool = resources(('a',), capacity='projects', vm_memory_reserve_mb=500)
+        pool._lab_engines[NFS] = ('kathara', KVM)
+        pool.status['a'] = self.host([('v0', KVM, NFS), ('v1', KVM, NFS), ('v2', KVM, NFS)], vm_mem=1000,
+                                     vm_used=900.0, available=1100)
+        assert pool.pick(lab=NFS)[0].name == 'a'
+        assert pool.vm_room('a') is None and pool._resources('a') is None
+
+    def test_the_rows_of_the_pool(self):
+        pool = self.pool(a=self.host([('v0', KVM, NFS)], vm_used=900.0), b=vm_host([('v2', KVM, NFS)], vm_used=900.0))
+        rows = {row['name']: row for row in pool.summary()}
+        assert (rows['a']['vm_cache_mb'], rows['b']['vm_cache_mb']) == (400, None)
+        assert rows['a']['vm_free_mb'] == rows['b']['vm_free_mb'] == 2898
+        assert rows['a']['fill'] < rows['b']['fill']                # the host of the machine that gives back is less full
+        json.dumps(pool.summary())
+
+
+class TestAnEngineWhoseContainersCostMore:
+    """In the virtual machine of the kathara-kvm engine a container costs its guest 9 MiB more
+    than it holds.  The agent adds it to what it measures there; the book adds it to the cost of
+    a lab for that engine as long as that cost comes from anything else: a declared weight, the
+    projects of another engine.  Else the first class of a lab in the machine is counted too
+    low."""
+    VM = 'kathara-kvm'
+
+    @staticmethod
+    def book():
+        return book(overhead={'kathara-kvm': 9.0})
+
+    def test_a_declared_weight(self):
+        """One machine weighs 1 at least: the weight bounds the containers."""
+        b = self.book()
+        b.declare([{'name': LAB, 'weight': 6}, {'name': 'sre/half.py', 'weight': 2.5}])
+        assert b.resolve(LAB) == (Cost(96.0, 0.06), SOURCE_DECLARED)
+        assert b.resolve(LAB, self.VM) == (Cost(96.0 + 6 * 9.0, 0.06), SOURCE_DECLARED)
+        assert b.cost(LAB, 'podman') == Cost(96.0, 0.06)
+        assert b.cost('sre/half.py', self.VM).mem_mb == pytest.approx(2.5 * 16 + 3 * 9.0)
+
+    def test_measured_with_another_engine(self):
+        """Three Podman projects of five containers: what they held, plus 9 MiB a container."""
+        b = self.book()
+        b.observe([ran(f'p{i}', 'podman', mem=100 + i, cpu=0.1, containers=5) for i in range(3)], 1000)
+        assert b.cost(LAB, 'podman').mem_mb == pytest.approx(101.6)
+        assert b.resolve(LAB, self.VM) == (pytest.approx(Cost(101.6 + 45.0, 0.1)), SOURCE_MEASURED)
+        assert b.cost(LAB).mem_mb == pytest.approx(101.6)              # the lab, no engine named: as measured
+
+    def test_measured_with_that_engine_nothing_is_added(self):
+        """The agent counted it already."""
+        b = self.book()
+        b.declare([{'name': LAB, 'weight': 6}])
+        b.observe([ran(f'v{i}', self.VM, mem=145 + i, cpu=0.1, containers=5) for i in range(3)], 1000)
+        assert b.resolve(LAB, self.VM) == (pytest.approx(Cost(146.6, 0.1)), SOURCE_MEASURED)
+
+    def test_one_project_measured_there_is_a_floor(self):
+        """Too few to trust alone: the declared weight with its containers, never below what the
+        project of the machine used (its own containers are in its figure)."""
+        b = self.book()
+        b.declare([{'name': LAB, 'weight': 6}])
+        b.observe([ran('v0', self.VM, mem=300, cpu=0.1, containers=5)], 1000)
+        assert b.cost(LAB, self.VM).mem_mb == 300.0
+        b.observe([ran('v0', self.VM, mem=120, cpu=0.1, containers=5)], 1100)
+        assert b.cost(LAB, self.VM).mem_mb == pytest.approx(300.0)     # a project keeps its maximum
+
+    def test_both_engines_together_while_too_few_in_the_machine(self):
+        """Two Podman projects and one of the machine: three samples, the Podman ones raised."""
+        b = self.book()
+        b.observe([ran('p0', 'podman', mem=100, cpu=0.1, containers=5), ran('p1', 'podman', mem=100, cpu=0.1, containers=5),
+                   ran('v0', self.VM, mem=150, cpu=0.1, containers=5)], 1000)
+        assert b.cost(LAB, self.VM).mem_mb == pytest.approx(148.0)     # 145, 145, 150: the 0.8 quantile
+        assert b.cost(LAB, 'podman').mem_mb == pytest.approx(130.0)    # 100, 100, 150 as they are
+
+    def test_a_lab_never_heard_of(self):
+        assert self.book().resolve('sre/unknown.py', self.VM) == (Cost(512.0, 0.2), SOURCE_DEFAULT)
+
+    def test_a_book_without_such_an_engine_is_unchanged(self):
+        b = book()
+        b.declare([{'name': LAB, 'weight': 6}])
+        assert b.overhead == {} and b.cost(LAB, self.VM) == b.cost(LAB) == Cost(96.0, 0.06)
+
+    def test_the_pool_counts_it_for_the_virtual_machine(self):
+        """The first project of a lab nobody ran in the machine: its weight, and 9 MiB for each
+        of the containers it may have."""
+        from sreweb.agent.usage import VM_CONTAINER_OVERHEAD_MB
+        pool = resources(('a',))
+        assert VM_CONTAINER_OVERHEAD_MB == 9.0 and pool.costs.overhead == {'kathara-kvm': 9.0}
+        pool.costs.declare([{'name': 'sre/new.py', 'weight': 6}])
+        pool._lab_engines['sre/new.py'] = ('kathara', 'kathara-kvm')
+        pool.status['a'] = vm_host([('p0', 'podman', LIGHT)], vm_cache_mb=400)
+        host, reservation = pool.pick(lab='sre/new.py')
+        assert (reservation.engine, reservation.cost) == ('kathara-kvm', Cost(6 * 16.0 + 6 * 9.0, 0.06))
+        assert pool.vm_free_of('a') == pytest.approx(4000 - 1024 - 150.0)
