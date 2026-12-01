@@ -39,6 +39,18 @@ STATUS_TIMEOUT = 5.0
 _PORTAL = Identity(login='portal', role=ROLE_INSTRUCTOR)
 #: Seconds a host is expected to restart within after ``POST /v1/restart`` (``restart_sent``).
 RESTART_HOLD = 120.0
+#: Seconds a host that answered a start with "no room" (the result `full` of its agent: the
+#: virtual machine of its kathara-kvm engine holds no more) comes after every other host in
+#: the automatic placements, for the projects of that engine: the next starts go elsewhere
+#: without asking it first (`Pool.note_no_room`).
+NO_ROOM_HOLD = 60.0
+#: ... and the seconds, of those, during which it is not asked at all: its answer is fresh
+#: enough to be the answer.  After them it is asked again when no other host took the project,
+#: so a start is refused for want of room only on answers this recent, while each host is
+#: asked in vain once per such time at most, however many students wait.  Shorter than the
+#: time after which the page tries again (30 s), and than the time a virtual machine counts
+#: a project being started for more than it holds yet (`kvm_room_hold_seconds`, 45).
+NO_ROOM_FRESH = 15.0
 
 #: The states of a host, as the portal sees it.
 STATE_OFF = 'off'              # agent unreachable
@@ -605,6 +617,13 @@ class Pool:
         #: start is over (``release``) and a status polled after that has been received, so that
         #: a stale poll never frees the slot early.
         self._reservations: dict[str, list] = {}
+        #: host -> {engine: the monotonic time at which that host said it had no room for a
+        #: project of that engine} (`note_no_room`), kept `NO_ROOM_HOLD` seconds.  Not kept
+        #: across a restart: it is about the last minute.
+        self._no_room: dict[str, dict] = {}
+        #: host -> the projects its agent told at the last status (the starts in flight not
+        #: counted): one less means room again (`forget_no_room`)
+        self._told_projects: dict[str, int] = {}
         self._reported: dict[str, bool] = {}
         self._task: asyncio.Task | None = None
         #: Why the state file could not be written ('' when it is saved): what is changed by
@@ -629,6 +648,7 @@ class Pool:
                                               total_usable_capacity=host.total_usable_capacity)
         self._reservations[host.name] = []
         self._reported.pop(host.name, None)
+        self._forget_projects(host.name)
 
     def host(self, name: str) -> HostConfig:
         host = self.hosts.get(name)
@@ -730,6 +750,7 @@ class Pool:
         for table in (self.hosts, self.status, self.runtime, self._reservations):
             table.pop(name, None)
         self._reported.pop(name, None)
+        self._forget_projects(name)
 
     def _settings(self) -> dict:
         """What was set by hand, as the state file keeps it: the membership, the ``enabled``
@@ -992,7 +1013,10 @@ class Pool:
                     status = HostStatus(error=f"status {resp.status}")
                 else:
                     data = await resp.json()
-                    status = status_from_json(data, self._consume(host.name, polled_at))
+                    in_flight = self._consume(host.name, polled_at)
+                    status = status_from_json(data, in_flight)
+                    if status.reachable and host.name in self.status:
+                        self._note_projects(host.name, status.projects - in_flight)
         except (aiohttp.ClientError, asyncio.TimeoutError, ValueError) as e:
             status = HostStatus(error=str(e) or type(e).__name__)
         if host.name not in self.status:
@@ -1561,8 +1585,57 @@ class Pool:
         return next((candidate for candidate in self.status[name].engines
                      if accepted is None or candidate in accepted), None)
 
+    def note_no_room(self, name: str, engine: str | None = None):
+        """The host *name* just refused a project that *engine* would have run there (its agent
+        answered the start with the result `full`).  For the projects of that engine, and only
+        those — a host whose virtual machine is full still takes what its other engine runs —,
+        the automatic placements do not ask it for `NO_ROOM_FRESH` seconds, then, until
+        `NO_ROOM_HOLD` seconds have passed, only after every other host (``pick``).  A host an
+        instructor names is asked whatever is remembered.  Forgotten as soon as the host has
+        one project less (`forget_no_room`): the page tells the student to close a project,
+        and the start that follows must reach the host."""
+        if name in self.hosts:
+            self._no_room.setdefault(name, {})[engine or ''] = time.monotonic()
+
+    def no_room_since(self, name: str, engine: str | None = None, now: float | None = None) -> float | None:
+        """The seconds since *name* said it had no room for a project of *engine*; ``None``
+        when it did not within `NO_ROOM_HOLD` seconds, or lost a project since."""
+        held = self._no_room.get(name)
+        said = held.get(engine or '') if held else None
+        if said is None:
+            return None
+        age = (time.monotonic() if now is None else now) - said
+        if age < NO_ROOM_HOLD:
+            return max(0.0, age)
+        del held[engine or '']
+        if not held:
+            del self._no_room[name]
+        return None
+
+    def had_no_room(self, name: str, engine: str | None = None, now: float | None = None) -> bool:
+        """Whether *name* said less than `NO_ROOM_HOLD` seconds ago that it had no room for a
+        project of *engine*, and lost no project since."""
+        return self.no_room_since(name, engine, now) is not None
+
+    def forget_no_room(self, name: str):
+        """A project left the host *name* (closed through the portal, or one less in the
+        status of its agent): it may have room again, whatever it said."""
+        self._no_room.pop(name, None)
+
+    def _note_projects(self, name: str, told: int):
+        """The projects the agent of *name* tells now, the starts in flight not counted: one
+        less than at its last status and what it refused is forgotten."""
+        before = self._told_projects.get(name)
+        self._told_projects[name] = told
+        if before is not None and told < before:
+            self.forget_no_room(name)
+
+    def _forget_projects(self, name: str):
+        self._no_room.pop(name, None)
+        self._told_projects.pop(name, None)
+
     def pick(self, identity: Identity | None = None, host: str | None = None, *, lab: str | None = None,
-             need_saves: bool = False, engine: str | None = None) -> tuple:
+             need_saves: bool = False, engine: str | None = None, but=()) -> tuple:
         """The host of a new project and its reservation.  Without *host*: the host of a local
         login session of *identity* (``follow_local_sessions``: the workstation the user sits at,
         occupied by them, whatever its load), else, among the hosts up (enabled, reachable, not
@@ -1589,7 +1662,13 @@ class Pool:
         *engine* (an instructor naming one on the Open page): only a host that allows that
         container engine; in every case only a host that allows an engine the lab accepts
         (``lab_engines``).  The portal never chooses the engine itself: without *engine* the
-        host starts the project with the first of its engines that the lab accepts."""
+        host starts the project with the first of its engines that the lab accepts.  *but*:
+        the names of hosts the automatic choice leaves out (those that just refused this very
+        project: a start that goes from host to host).  A host that said it had no room for
+        a project of that engine (``note_no_room``) is left out too while that answer is
+        fresh (`NO_ROOM_FRESH`), then, for the rest of the minute, comes after every other
+        candidate whatever their groups and loads: it is asked again only when nothing else
+        takes the project.  Neither applies to a host that is named."""
         instructor = identity is not None and identity.is_instructor
         now = time.monotonic()
         accepted = self.lab_engines(lab)
@@ -1633,6 +1712,7 @@ class Pool:
         candidates = []
         waking = False
         unfit = False       # a host that would take the project, left out for its engines
+        refused = False     # ... or because it said it had no room for such a project
         for h in self.hosts.values():
             if h.instructors_only and not instructor:
                 continue
@@ -1647,6 +1727,10 @@ class Pool:
             if not self._engines_fit(h.name, accepted, engine):
                 unfit = True
                 continue
+            said = self.no_room_since(h.name, engine_there, now)
+            if h.name in but or (said is not None and said < NO_ROOM_FRESH):
+                refused = True
+                continue
             st, priority = self.status[h.name], self.runtime[h.name].priority
             fill, load = self._fill(h), st.load1 if st.load1 is not None else 0.0
             # the group before anything else: the candidates are the hosts that can take the
@@ -1655,10 +1739,13 @@ class Pool:
             # of them whenever there is one, and the loaded hosts are settled by their load
             candidates.append((placement != PLACEMENT_SESSION, priority.group, fill,
                                priority.order if st.projects == 0 else 0, load, h.name, h, placement, cost,
-                               engine_there))
+                               engine_there, said is not None))
         if not candidates:
             if waking:
                 raise PoolError(503, "a host is starting, please retry in a moment", retry_after=30)
+            if refused:
+                # a host that can run the lab said it had no room: it is asked again within the minute
+                raise PoolError(503, "no host available for a new project", retry_after=30)
             if unfit:
                 # a student is not told about engines: the lab cannot be started now
                 if engine is not None:
@@ -1666,7 +1753,8 @@ class Pool:
                 raise PoolError(503, "no host available with an engine this lab accepts" if instructor
                                 else "no host available for this lab", retry_after=60)
             raise PoolError(503, "no host available for a new project", retry_after=60)
-        candidates.sort(key=lambda c: c[:6])
+        # the hosts that said they had no room, the last resort, after all the others
+        candidates.sort(key=lambda c: (c[10],) + c[:6])
         return self._reserve(*candidates[0][6:10])
 
     def _available_to(self, h: HostConfig, identity: Identity | None, state: str) -> tuple:

@@ -442,10 +442,7 @@ class SaveRoutes:
         if wait:
             return _error(429, "please wait before starting another project", retry_after=round(wait))
         started = False
-        reservation = None
         try:
-            host, reservation = self.r.pool.pick(identity, wanted, lab=lab, need_saves=True)
-            self._log(request, host=host.name, placement=reservation.placement)
             payload = {'idle_timeout': self.r._idle_timeout(identity)}
             if instructor_mode:
                 payload['instructor_mode'] = True
@@ -457,13 +454,22 @@ class SaveRoutes:
                 started = obj.get('status') == RESULT_CREATED
                 self._log(request, result=obj.get('status'), rln=obj.get('running_lab_name'))
 
-            return await self.r.relay.forward_ndjson(
-                request, host, identity, 'POST', self._path(owner, save_id, '/restore'),
+            def pick(but: tuple):
+                return self.r.pool.pick(identity, wanted, lab=lab, need_saves=True, but=but)
+
+            def on_host(host, reservation):
+                self._log(request, host=host.name, placement=reservation.placement)
+
+            # as a start: a host without room for the project is followed by the next one that
+            # has the saved projects, unless the instructor named the host
+            response, refused = await self.r.relay.forward_creation(
+                request, identity, pick, self._path(owner, save_id, '/restore'),
                 data=json.dumps(payload).encode('utf-8'), headers={'Content-Type': 'application/json'},
-                on_result=on_result)
+                on_host=on_host, on_result=on_result, failover=wanted is None)
+            if refused:
+                self._log(request, no_room=','.join(refused))
+            return response
         finally:
-            if reservation is not None:
-                self.r.pool.release(reservation)
             if not started:
                 self.r.limiter.give_back('start', key, previous)
                 self.catalog.invalidate()       # the agent may have refused a save the list still had

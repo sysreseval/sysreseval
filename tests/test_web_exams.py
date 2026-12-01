@@ -937,14 +937,14 @@ class Spy:
         self.relay = relay
         self.starts = []
         self.calls = []
-        self._ndjson = relay.forward_ndjson
+        self._creation = relay.forward_creation
         self._json = relay.json
-        relay.forward_ndjson = self.forward_ndjson
+        relay.forward_creation = self.forward_creation
         relay.json = self.json
 
-    async def forward_ndjson(self, request, host, identity, method, path, *, data=None, **kw):
+    async def forward_creation(self, request, identity, pick, path, *, data=None, **kw):
         self.starts.append((identity.login, json.loads(data)))
-        return await self._ndjson(request, host, identity, method, path, data=data, **kw)
+        return await self._creation(request, identity, pick, path, data=data, **kw)
 
     async def json(self, host, identity, method, path, *, json=None, **kw):
         status, body = await self._json(host, identity, method, path, json=json, **kw)

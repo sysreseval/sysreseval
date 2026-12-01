@@ -80,8 +80,8 @@ Environment variables (all optional but the first):
   MOCK_PRELOAD_DELAY  seconds (float) each of these pulls lasts
   MOCK_FAIL           the subcommand that exits 1 with `sre: mock failure` on stderr
   MOCK_HOST_FULL      the number of projects this host holds: with that many running, `start`
-                      exits 5 (params.exit_code_host_full) with the message of an engine that
-                      has no room, as the real command does, and creates nothing
+                      and `restore` exit 5 (params.exit_code_host_full) with the message of
+                      an engine that has no room, as the real commands do, and create nothing
   MOCK_NO_SAVE_RESTORE set: the stub lab has no `allow_save_restore` (its info.json says so, and
                       `save` / `restore` refuse as the real commands do)
   MOCK_SAVE_SIZE      bytes (int) of the payload `save` writes after its header (default 1024)
@@ -649,13 +649,18 @@ class Mock:
                   "form_size": FORM_SIZE})
             raise _Quit(params.exit_code_flavor_form_needed)
 
+        self.room_for_one_more()
+        self.create_project(args.lab, is_path=is_path, debug_project=bool(args.debug_project or args.debug_web_project),
+                            instructor_mode=bool(args.instructor_mode), flavor=flavor, engine=engine)
+
+    def room_for_one_more(self):
+        """MOCK_HOST_FULL: the host that holds no more project refuses the one being created,
+        as the engine of the real `start` / `restore` does before it deploys anything."""
         holds = self.env.get(ENV_HOST_FULL)
         running = len(os.listdir(params.sre_projects_dir)) if os.path.isdir(params.sre_projects_dir) else 0
         if holds and running >= int(holds):
             print(f"sre: {HOST_FULL_MESSAGE}", file=sys.stderr, flush=True)
             raise _Quit(params.exit_code_host_full)
-        self.create_project(args.lab, is_path=is_path, debug_project=bool(args.debug_project or args.debug_web_project),
-                            instructor_mode=bool(args.instructor_mode), flavor=flavor, engine=engine)
 
     def action_eval(self):
         self.not_allowed_in_exam_mode()
@@ -968,6 +973,7 @@ class Mock:
         if self.env.get(ENV_NO_SAVE_RESTORE):
             error_quit(NO_SAVE_RESTORE_MESSAGE)
         engine = self.engine_of_new_project(lab_cli_arg, args.engine)
+        self.room_for_one_more()
         debug_project = bool(header.get(params.save_meta_debug_project)) and not self.user_mode
         running_lab_name = self.create_project(lab_cli_arg, is_path=is_path, debug_project=debug_project,
                                                instructor_mode=bool(args.instructor_mode), engine=engine)

@@ -12,6 +12,7 @@ from aiohttp import web, WSMsgType
 from .accesslog import WS_KEY
 from .pool import Pool, PoolError
 from .sharing import WS_SHARE_ENDED
+from ..agent.runner import RESULT_ERROR, RESULT_FULL
 from ..config import HostConfig
 from ..identity import Identity, request_key
 
@@ -21,6 +22,9 @@ log = logging.getLogger('sreweb.portal')
 COPIED_HEADERS = ('Content-Type', 'Content-Disposition', 'Cache-Control')
 #: Response headers never copied (hop-by-hop or set by this server).
 RELAY_TIMEOUT = aiohttp.ClientTimeout(total=None, sock_connect=10, sock_read=None)
+#: The hosts one creation asks at most (``Relay.forward_creation``) before the page is given
+#: the "no room" answer of the last one: each host that refuses takes about a second.
+FAILOVER_HOSTS = 4
 #: Set on the request by :meth:`Relay.forward` once the status and headers of the agent's answer
 #: are sent to the browser: a caller trying another host on a ``PoolError`` must not from then on.
 RELAYED_KEY = request_key('relayed')
@@ -74,24 +78,98 @@ class Relay:
         except (aiohttp.ClientError, asyncio.TimeoutError) as e:
             raise PoolError(502, f"the host {host.name} does not answer: {e or type(e).__name__}")
 
-    async def forward_ndjson(self, request: web.Request, host: HostConfig, identity: Identity, method: str,
-                             path: str, *, data=None, params=None, headers=None, on_result=None) -> web.StreamResponse:
-        """Relay a request whose answer is an NDJSON stream (``start``), line by
-        line: the ``result`` line names the host as the browser knows it (``host.name``), not as
-        the agent calls itself, and is given to *on_result* (the connection log reads the outcome
-        and the name of the new project there)."""
+    async def forward_creation(self, request: web.Request, identity: Identity, pick, path: str, *, data=None,
+                               headers=None, on_host=None, on_result=None, failover: bool = True) -> tuple:
+        """Relay the creation of a project (a start, a restore: ``POST`` *path*, an NDJSON
+        stream) to a host that has room for it; ``(response, refused)``, *refused* being the
+        names of the hosts that had none.
+
+        *pick(but)* gives ``(host, reservation)`` as ``Pool.pick`` does, *but* being the hosts
+        this request already tried; the reservation is released here.  A host whose agent ends
+        the stream with the result ``full`` (the virtual machine of its kathara-kvm engine
+        holds no more: nothing was started there) is told to the pool, which leaves it out for
+        a minute (``Pool.note_no_room``), and the next one is asked, in the same answer to the
+        browser: the page sees one stream and one result.  It ends with the first result that
+        is not ``full``; with the ``full`` of the last host when the pool has no other one, or
+        once ``FAILOVER_HOSTS`` were asked (each refusal takes about a second); the page then
+        shows the message and tries again later, as it did when one host was asked.
+
+        A host that does not answer, or answers an HTTP error, once another one has been asked
+        is skipped the same way (a warning; nothing of it reached the page).  Before that —
+        the first host — it is the failure it always was: a ``PoolError``, or the answer of
+        the agent as it is.  Without *failover* (an instructor named the host) one host is
+        asked and its answer is the answer.
+
+        *on_host(host, reservation)*: called for each host asked (the connection log);
+        *on_result(result)*: called once, with the result line the page is given."""
+        response = None
+        refused: list[str] = []
+        tried: list[str] = []
+        last = None             # the `full` result to end with when no host took the project
+        while len(tried) < (FAILOVER_HOSTS if failover else 1):
+            try:
+                host, reservation = pick(tuple(tried))
+            except PoolError:
+                if response is None:
+                    raise           # no host to ask at all: the answer of the pool
+                break
+            try:
+                if on_host is not None:
+                    on_host(host, reservation)
+                response, held, failure = await self._relay_creation(request, host, identity, path, data, headers,
+                                                                     response, on_result)
+            finally:
+                self.pool.release(reservation)
+            tried.append(host.name)
+            if held is not None:
+                refused.append(host.name)
+                self.pool.note_no_room(host.name, reservation.engine)
+                last = held
+            elif failure:
+                # only after a host that had no room: `last` is what that one said
+                log.warning("start: %s, the next host is asked", failure)
+            else:
+                return response, refused
+        # every host asked had no room (or, after the first, did not answer): the page is told
+        # what the last of them said
+        if on_result is not None:
+            try:
+                on_result(last)
+            except Exception:
+                log.exception("on_result failed")
+        await response.write(json.dumps(last).encode('utf-8') + b'\n')
+        await response.write_eof()
+        return response, refused
+
+    async def _relay_creation(self, request, host: HostConfig, identity: Identity, path: str, data, headers,
+                              response, on_result) -> tuple:
+        """One host of ``forward_creation``: ``(response, held, failure)``.  *response*: the
+        answer to the browser when it has begun (another host was asked first), else ``None``.
+        *held*: the ``full`` result of this host, kept back (not written, not given to
+        *on_result*, the answer left open); *failure*: why this host gave nothing, when the
+        answer had begun with another one.  Both ``None``: the stream was relayed to its end,
+        line by line, the ``result`` line naming the host as the browser knows it
+        (``host.name``), not as the agent calls itself, and given to *on_result*."""
         request_headers = self.pool.headers(host, identity)
         request_headers.update(headers or {})
+        began = response is not None
+        wrote = False           # a line of this host reached the page
         try:
-            async with self.session.request(method, self._url(host, path), headers=request_headers, data=data,
-                                            params=params, timeout=RELAY_TIMEOUT) as upstream:
-                copied = {k: upstream.headers[k] for k in COPIED_HEADERS if k in upstream.headers}
-                response = web.StreamResponse(status=upstream.status, headers=copied)
-                await response.prepare(request)
+            async with self.session.request('POST', self._url(host, path), headers=request_headers, data=data,
+                                            timeout=RELAY_TIMEOUT) as upstream:
                 if upstream.status != 200:
+                    if began:
+                        return response, None, f"the host {host.name} answered {upstream.status}"
+                    copied = {k: upstream.headers[k] for k in COPIED_HEADERS if k in upstream.headers}
+                    response = web.StreamResponse(status=upstream.status, headers=copied)
+                    await response.prepare(request)
                     await response.write(await upstream.read())
                     await response.write_eof()
-                    return response
+                    return response, None, None
+                if response is None:
+                    copied = {k: upstream.headers[k] for k in COPIED_HEADERS if k in upstream.headers}
+                    response = web.StreamResponse(status=200, headers=copied)
+                    await response.prepare(request)
                 async for line in upstream.content:
                     text = line.rstrip(b'\r\n')
                     if not text:
@@ -104,16 +182,35 @@ class Relay:
                         if 'host' in obj:
                             obj['host'] = host.name
                             text = json.dumps(obj).encode('utf-8')
+                        if obj.get('status') == RESULT_FULL:
+                            return response, obj, None
                         if on_result is not None:
                             try:
                                 on_result(obj)
                             except Exception:
                                 log.exception("on_result failed")
                     await response.write(text + b'\n')
+                    wrote = True
                 await response.write_eof()
-                return response
+                return response, None, None
         except (aiohttp.ClientError, asyncio.TimeoutError) as e:
-            raise PoolError(502, f"the host {host.name} does not answer: {e or type(e).__name__}")
+            why = f"the host {host.name} does not answer: {e or type(e).__name__}"
+            if not began:
+                raise PoolError(502, why)       # the first host asked: the failure it always was
+            if not wrote:
+                return response, None, why      # nothing of this host reached the page: the next one
+            # it stopped in the middle of its own stream, a project maybe half made there: no
+            # other host is asked after it
+            final = {'phase': 'result', 'status': RESULT_ERROR, 'message': why}
+            if on_result is not None:
+                try:
+                    on_result(final)
+                except Exception:
+                    log.exception("on_result failed")
+            with contextlib.suppress(ConnectionError, RuntimeError):
+                await response.write(json.dumps(final).encode('utf-8') + b'\n')
+                await response.write_eof()
+            return response, None, None
 
     async def websocket(self, request: web.Request, host: HostConfig, identity: Identity, path: str, *,
                         protocols=(), params=None, heartbeat: float = 30.0,

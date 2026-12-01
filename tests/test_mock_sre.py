@@ -1156,6 +1156,14 @@ class TestAHostWithoutRoom:
         done = run_mock(pub, 'start', FIRST_LAB, extra_env={'MOCK_HOST_FULL': '0'})
         assert done.returncode == 5 and not (pub / 'projects').exists()
 
+    def test_a_restore_is_refused_as_a_start(self, pub, project):
+        data = _save(pub, project)
+        done = run_mock(pub, 'restore', '-', input=data, extra_env={'MOCK_HOST_FULL': '1'})
+        assert done.returncode == 5
+        assert done.stderr.decode().splitlines()[-1].startswith('sre: this host has no room for this lab')
+        assert len(list((pub / 'projects').iterdir())) == 1
+        assert run_mock(pub, 'restore', '-', input=data, extra_env={'MOCK_HOST_FULL': '2'}).returncode == 0
+
 
 class TestEngines:
     """The fake chooses and records the engine of a project as the real CLI does."""

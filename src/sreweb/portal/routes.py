@@ -1665,20 +1665,18 @@ class Routes:
         # The start slot of the user is taken now (two simultaneous starts of one user are refused)
         # and given back unless a start reached the agent and went past the flavor form: the form
         # of a lab with flavor_form_at_startup is fetched by a start that ends on it, and the
-        # student's real start, seconds later, must not be refused; a host that had no room for
-        # the project started nothing, and the page tries again by itself; a placement refused
-        # by the pool, an agent not answering or a relay broken before the result line cost
-        # nothing either (the agent's start lock per user and max_projects still bound that user).
+        # student's real start, seconds later, must not be refused; hosts that had no room for
+        # the project started nothing (the next one is asked, and when none took it the page
+        # tries again by itself); a placement refused by the pool, an agent not answering or a
+        # relay broken before the result line cost nothing either (the agent's start lock per
+        # user and max_projects still bound that user).
         limit_key = self._limit_key(request, identity)
         wait, previous = self.limiter.take_every('start', limit_key, self.cfg.limits.start_interval)
         if wait:
             return json_error(429, "please wait before starting another project", retry_after=round(wait))
         started = False
-        reservation = None
+        asked = []          # the hosts asked, the last one being the one whose result the page gets
         try:
-            host, reservation = self.pool.pick(identity, wanted, lab=body['lab'], engine=engine)
-            if logged is not None:
-                logged.update(host=host.name, placement=reservation.placement)
             payload = {'lab': body['lab'], 'idle_timeout': self._idle_timeout(identity)}
             if engine is not None:
                 payload[START_ENGINE_KEY] = engine    # a privileged start on the agent, like the two modes below
@@ -1706,21 +1704,29 @@ class Routes:
                     logged.update(result=obj.get('status'), rln=obj.get('running_lab_name'))
                 if exam_member is not None and obj.get('status') == RESULT_CREATED and obj.get('running_lab_name'):
                     row = {'lab_name': body['lab'].replace('/', '@'), 'running_lab_name': obj['running_lab_name'],
-                           'host': host.name, 'owner': identity.login}
+                           'host': asked[-1].name, 'owner': identity.login}
                     asyncio.ensure_future(self._exam_project_created(exam_member[0], identity, [row]))
 
-            return await self._forward_json(request, host, identity, payload, on_result=on_result)
+            def pick(but: tuple):
+                return self.pool.pick(identity, wanted, lab=body['lab'], engine=engine, but=but)
+
+            def on_host(host, reservation):
+                asked.append(host)
+                if logged is not None:
+                    logged.update(host=host.name, placement=reservation.placement)
+
+            # a host that has no room for the project says so before it starts anything: the
+            # next one is asked in the same answer, unless the instructor named the host
+            response, refused = await self.relay.forward_creation(
+                request, identity, pick, '/projects', data=json.dumps(payload).encode('utf-8'),
+                headers={'Content-Type': 'application/json'}, on_host=on_host, on_result=on_result,
+                failover=wanted is None)
+            if refused and logged is not None:
+                logged.update(no_room=','.join(refused))
+            return response
         finally:
-            if reservation is not None:
-                self.pool.release(reservation)
             if not started:
                 self.limiter.give_back('start', limit_key, previous)
-
-    async def _forward_json(self, request, host, identity, payload: dict, *, on_result=None):
-        """Relay a JSON POST that answers an NDJSON stream."""
-        return await self.relay.forward_ndjson(request, host, identity, 'POST', '/projects',
-                                               data=json.dumps(payload).encode('utf-8'),
-                                               headers={'Content-Type': 'application/json'}, on_result=on_result)
 
     # -- one project -----------------------------------------------------------------------------
 
@@ -1757,6 +1763,8 @@ class Routes:
                 raise ExamRefusal("an exam project cannot be closed during the exam")
         response = await self._relay_json(request, 'DELETE', timeout=900)
         if response.status < 300:
+            # one project less on that host: a start it refused for want of room may pass now
+            self.pool.forget_no_room(request.match_info['host'])
             # closed: its sharing ends now (the participants are told), what an instructor
             # decided about it is forgotten
             await self.sharing.project_closed(request.match_info['host'], request.match_info['rln'])

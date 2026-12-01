@@ -443,8 +443,10 @@ session and the request following a logout opens another one. The other events:
 - `start`: the lab, the host chosen and `placement`, why that host (`load`: the least loaded,
   `session`: the user is logged in at its keyboard, `named`: the instructor named it), whether
   the instructor mode or the debug mode was asked (`instructor`, `debug`), `result` (`created`,
-  `flavor_form`, `flavor_error`, `error`, or `full` when the host itself had no room for the
-  project) and `rln`, the running lab name of the new project;
+  `flavor_form`, `flavor_error`, `error`, or `full` when no host asked had room for the
+  project) and `rln`, the running lab name of the new project; `no_room` names the hosts that
+  answered they had no room before the one of `host` was asked (`no_room=a01,a03`: the project
+  started on a third host, or on none when `result=full`);
 - `project_open` / `project_close`: the project page, open as long as its events WebSocket is
   (`duration` in seconds, `code`: the WebSocket close code; `view=instructor` for the instructor
   view); `terminal_open` / `terminal_close` (`device`, `join`: the session joined, `private`)
@@ -1579,7 +1581,8 @@ has answered: a burst of simultaneous starts is spread over the pool instead of 
 host the last poll showed emptiest, and `sre-web-tool list` may count a project one poll before
 the agent does. Without any candidate the start is refused with 503 and a `retry_after` the Open
 page obeys: "a host is starting" (30 s) when a host the caller may use is `waking` or
-restarting, "no host available for a new project" (60 s) otherwise. An instructor naming a host
+restarting, "no host available for a new project" (60 s) otherwise (30 s when a host was left
+out because it has just said it had no room: *A host with a virtual machine*). An instructor naming a host
 on the Open page skips the ranking: the host must exist (404), be open to them (403 for a
 student), be available to them (503 "not available") and have room (503 "full", or "not enough
 free memory" with `project_memory_mb`). The `start`
@@ -2159,15 +2162,43 @@ these figures is judged as before, such a lab being counted in the memory of the
 Whatever the portal counts, **the host itself refuses a project that does not fit in its
 machine** (`kvm_room_check` of `params.py`, *A lab that does not fit is not started* in
 *Installation*): the virtual machine is asked before any machine of the project is made. The
-start then ends with the result `full` instead of `created`: nothing was started, the page
-shows the line of `sre` (`this host has no room for this lab at the moment: close a project,
-or try again later`, which says nothing of engines nor of a virtual machine) and tries again
-by itself thirty seconds later, and the start slot of the user is given back, so that this
-second start is not refused by the limit. With `capacity = "projects"` this is what keeps a
-class from overfilling a machine: the students beyond what it holds wait their turn. With
-`"resources"` the portal refuses first in most cases (its `503`), and the host only when its
-own count is the stricter of the two: it measures the memory of the machine at that instant
-and keeps room for the projects being started, where the portal counts the costs of the labs.
+start on that host then ends with the result `full` instead of `created`: nothing was started
+there.
+
+**The portal then asks the next host**, in the same request: the placement is run again
+without the hosts already asked, and the answer of the next one follows in the same stream.
+The student sees one start, some seconds longer for each host that refused (a refusal takes
+one to four seconds, more when it waits its turn among the starts of that host:
+`max_concurrent_starts` of its agent), and nothing of the hosts that refused; the `start` line
+of the connection log names them (`no_room=`).
+
+A host that refused is remembered for a minute, for the projects of the engine that had no
+room (its other engine still takes the labs it runs). During that minute the automatic
+placements put it after every other host, whatever the priorities and the loads: the starts
+that follow go elsewhere at once instead of asking it first. During the first fifteen seconds
+it is not asked at all; after them it is asked again as a last resort, when no other host took
+the project. So a student is told that there is no room only on answers at most fifteen
+seconds old, and a host is asked in vain once per fifteen seconds at most, however many
+students wait. All of it is forgotten as soon as the host has one project less: when a
+project is closed there through the portal, or when its agent tells fewer projects than at
+its last status. The same holds for the restore of a saved project, among the hosts that have
+the saved projects, and for a student logged in at a pool workstation, whose project goes to
+another host when the workstation has no room. At most four hosts are asked for one start. A
+later host that does not answer is skipped (a warning in the log of the portal). An
+instructor who names a host on the Open page gets the answer of that host and no other is
+tried.
+
+**When no host has room**, the page shows the line of `sre` (`this host has no room for this
+lab at the moment: close a project, or try again later`, which says nothing of engines nor of
+a virtual machine) and tries again by itself thirty seconds later; the start slot of the user
+is given back, so that this second start is not refused by the limit. While every host that
+could take the project has said within the last fifteen seconds that it had no room, a start
+is refused by the portal itself (`503`, "no host available for a new project", tried again
+after thirty seconds) and no host is asked. With `capacity = "projects"` this is what keeps a class from overfilling the machines:
+the students beyond what they hold wait their turn. With `"resources"` the portal refuses
+first in most cases (its `503`), and a host only when its own count is the stricter of the
+two: it measures the memory of its machine at that instant and keeps room for the projects
+being started, where the portal counts the costs of the labs.
 
 On a workstation (16 GiB, 12 cores, 4096 MiB for the machine): a project of five plain
 containers used 22.9 MiB by the agent and by `docker stats` in the machine; the machine held

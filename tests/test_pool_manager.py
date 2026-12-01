@@ -20,7 +20,8 @@ from sreweb.portal.manager import (HostView, PoolManager, free_slots, magic_pack
                                    spare_capacity, wake_plan, BACKOFF_MIN, PRELOAD_REFUSED_HOLD)
 from sreweb.portal.pool import (Pool, HostStatus, PoolError, STATE_OFF, STATE_UP, STATE_WAKING,
                                 STATE_OCCUPIED, STATE_DRAINING, STATE_DISABLED, STATE_EXAM,
-                                PLACEMENT_LOAD, PLACEMENT_SESSION, PLACEMENT_NAMED, MAX_LAB_LANGUAGES)
+                                PLACEMENT_LOAD, PLACEMENT_SESSION, PLACEMENT_NAMED, MAX_LAB_LANGUAGES,
+                                NO_ROOM_FRESH, NO_ROOM_HOLD)
 
 TOKEN = 't' * 32
 
@@ -1794,3 +1795,141 @@ class TestContainerEngines:
         for n in 'abc':
             pool.status[n].saves = True
         assert pool.pick(Identity(login='bob'), lab='sre@nfs.py', need_saves=True)[0].name == 'b'
+
+
+class TestAHostWithoutRoom:
+    """A host answered a start with "no room" (the virtual machine of its kathara-kvm engine holds
+    no more): for the projects of that engine, and until it has one project less, the
+    automatic placements do not ask it while that answer is fresh, then only after every
+    other host for the rest of a minute."""
+
+    @staticmethod
+    def _pool():
+        hosts = [HostConfig(n, f'http://{n}', TOKEN, 10) for n in 'abc']
+        session = FakeSession()
+        pool = Pool(hosts, session)
+        for n in 'abc':
+            pool.status[n] = HostStatus(reachable=True, load1=0.5)
+        return pool, session
+
+    @staticmethod
+    def _refused(pool, **kw):
+        with pytest.raises(PoolError) as e:
+            pool.pick(**kw)
+        return e.value.status, e.value.message, e.value.retry_after
+
+    @staticmethod
+    def _said(pool, name, seconds_ago, engine=''):
+        """*name* said it had no room for a project of *engine*, that long ago."""
+        pool._no_room.setdefault(name, {})[engine] = time.monotonic() - seconds_ago
+
+    def test_not_asked_while_its_answer_is_fresh(self):
+        pool, _ = self._pool()
+        pool.note_no_room('a')
+        assert pool.had_no_room('a') and not pool.had_no_room('b')
+        assert pool.no_room_since('a') < 1 and pool.no_room_since('b') is None
+        assert [pool.pick()[0].name for _ in range(3)] == ['b', 'c', 'b']     # a, without project, is not asked
+        # ... not even when no other host is left
+        assert self._refused(pool, but=('b', 'c')) == (503, 'no host available for a new project', 30)
+        self._said(pool, 'a', NO_ROOM_FRESH - 1)
+        assert self._refused(pool, but=('b', 'c'))[0] == 503
+
+    def test_then_the_last_resort_for_the_rest_of_the_minute(self):
+        pool, _ = self._pool()
+        pool.status['b'].projects = pool.status['c'].projects = 5
+        self._said(pool, 'a', NO_ROOM_FRESH + 1)
+        assert [pool.pick()[0].name for _ in range(2)] == ['b', 'c']          # after the others, though the emptiest
+        assert pool.pick(but=('b', 'c'))[0].name == 'a'                       # asked again when nothing else is left
+        assert pool.had_no_room('a')                                          # a pick forgets nothing
+        # two such hosts: in their usual order, after the others
+        self._said(pool, 'b', NO_ROOM_HOLD - 1)
+        assert [pool.pick()[0].name, pool.pick(but=('c',))[0].name] == ['c', 'a']
+        # whatever the groups of the priorities: the host of the lowest group that said so comes last
+        pool.set_priority('a', prio('-1:0'))
+        assert pool.pick()[0].name == 'c'
+
+    def test_as_any_host_once_the_minute_is_over(self):
+        pool, _ = self._pool()
+        pool.status['b'].projects = pool.status['c'].projects = 5
+        self._said(pool, 'a', NO_ROOM_HOLD + 0.1)
+        assert pool.pick()[0].name == 'a'
+        assert pool._no_room == {}
+
+    def test_the_hosts_a_start_already_asked(self):
+        pool, _ = self._pool()
+        assert pool.pick(but=('a',))[0].name == 'b'
+        assert pool.pick(but=('a', 'b'))[0].name == 'c'
+        # sooner than for a pool that is full (60): these hosts are asked again within the minute
+        assert self._refused(pool, but=('a', 'b', 'c')) == (503, 'no host available for a new project', 30)
+        assert not pool._no_room                                              # nothing remembered by a pick
+
+    def test_every_host_said_so(self):
+        pool, _ = self._pool()
+        for n in 'abc':
+            pool.note_no_room(n)
+        assert self._refused(pool) == (503, 'no host available for a new project', 30)
+        assert [pool.status[n].projects for n in 'abc'] == [0, 0, 0]          # nothing reserved
+
+    def test_a_named_host_is_asked_anyway(self):
+        pool, _ = self._pool()
+        pool.note_no_room('a')
+        host, reservation = pool.pick(Identity(login='prof', role=ROLE_INSTRUCTOR), host='a', but=('a',))
+        assert (host.name, reservation.placement) == ('a', PLACEMENT_NAMED)
+
+    def test_the_workstation_of_the_user(self):
+        """The project of a user logged in at a pool workstation goes there, unless that
+        workstation said it had no room: then to another host, as for anybody."""
+        pool, _ = self._pool()
+        pool.status['a'] = HostStatus(reachable=True, projects=2, occupied=True, occupied_by=['session:bob'])
+        bob = Identity(login='bob')
+        host, reservation = pool.pick(bob)
+        assert (host.name, reservation.placement) == ('a', PLACEMENT_SESSION)
+        pool.note_no_room('a')
+        host, reservation = pool.pick(bob)
+        assert (host.name, reservation.placement) == ('b', PLACEMENT_LOAD)
+
+    def test_only_for_the_projects_of_that_engine(self):
+        """b runs with Kathara the labs that accept nothing else, and the others with Podman: the
+        room one engine has not says nothing of the other."""
+        pool, _ = TestContainerEngines._pool(a=['podman'], c=['podman'])
+        run(pool.labs(Identity(login='bob')))
+        host, reservation = pool.pick(lab='sre/nfs.py')                       # a lab for Kathara alone
+        assert (host.name, reservation.engine) == ('b', 'kathara')
+        pool.note_no_room('b', reservation.engine)
+        # the only host that can run it: said as a full pool, not as a lab without host
+        assert self._refused(pool, lab='sre/nfs.py') == (503, 'no host available for a new project', 30)
+        host, reservation = pool.pick(lab='sre/dhcp.py', but=('a', 'c'))
+        assert (host.name, reservation.engine) == ('b', 'podman')
+        assert pool.had_no_room('b', 'kathara') and not pool.had_no_room('b', 'podman')
+
+    def test_one_project_less_and_it_is_asked_again(self):
+        pool, session = self._pool()
+        a = pool.hosts['a']
+        session.answers['http://a'] = up(projects=2)
+        run(pool.refresh_host(a))
+        host, reservation = pool.pick(but=('b', 'c'))                         # the start that is refused
+        Pool.release(reservation)
+        pool.note_no_room('a')
+        run(pool.refresh_host(a))                                             # the start that ended is no project less
+        run(pool.refresh_host(a))
+        assert pool.status['a'].projects == 2 and pool.had_no_room('a')
+        session.answers['http://a'] = up(projects=3)                          # one more, of its other engine
+        run(pool.refresh_host(a))
+        assert pool.had_no_room('a')
+        session.answers['http://a'] = up(projects=2)
+        run(pool.refresh_host(a))
+        assert not pool.had_no_room('a')
+        pool.status['b'].projects = pool.status['c'].projects = 5             # a is the least loaded again
+        assert pool.pick()[0].name == 'a'
+
+    def test_forgotten_by_hand_and_with_the_host(self):
+        pool, _ = self._pool()
+        pool.note_no_room('nope')                                             # no such host: nothing kept
+        assert pool._no_room == {}
+        pool.note_no_room('a', 'kathara-kvm')
+        pool.note_no_room('a', 'podman')
+        pool.forget_no_room('a')                                              # a project closed there
+        assert not pool.had_no_room('a', 'kathara-kvm') and not pool.had_no_room('a', 'podman')
+        pool.note_no_room('a')
+        pool.remove_host('a')
+        assert pool._no_room == {} and 'a' not in pool._told_projects

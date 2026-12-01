@@ -21,7 +21,7 @@ from sreweb.portal import session as S
 from sreweb.portal.accesslog import parse_line, ALL_EVENTS
 from sreweb.portal.ratelimit import RateLimiter
 from sreweb.portal.app import Portal
-from sreweb.portal.pool import Pool, PoolError, HostStatus
+from sreweb.portal.pool import Pool, PoolError, HostStatus, NO_ROOM_FRESH
 from sreweb.config import HostConfig
 from test_agent_api import display_user                      # noqa: E402  (the [display] user as root)
 
@@ -71,32 +71,56 @@ def who(login, fullname='', email='', groups='', group='') -> dict:
             'X-Remote-Group': group}
 
 
+def real_agent(directory, pub, mock_env, agent_over) -> Agent:
+    """A real agent on a fake sre of its own, written in *directory*; *pub*: its public
+    directory.  Every call of that fake sre is logged in ``<directory>/sre.log``."""
+    (pub / 'projects').mkdir(parents=True)
+    exe = directory / 'sre'
+    exe.write_text(f'#!/bin/sh\nexec "{sys.executable}" -W ignore "{MOCK}" "$@"\n')
+    exe.chmod(exe.stat().st_mode | stat.S_IXUSR)
+    env = {'SRE_PUB_DIR': str(pub), 'MOCK_SRE_LOG': str(directory / 'sre.log'), **(mock_env or {})}
+    cfg = agent_config_from_dict({'token': TOKEN, 'sre_exe': str(exe), 'poll_interval': 0.05,
+                                  'state_dir': str(directory / 'web-agent'), 'occupied_check': 'never',
+                                  **(agent_over or {})},
+                                 sre_exe=str(exe), state_dir='')   # never: the sessions of the test host
+    # the engines of the agent are those of its fake sre (MOCK_ENGINES; Kathara alone by default)
+    agent = Agent(cfg, pub_dir=str(pub), projects_dir=str(pub / 'projects'), localedirs=[],
+                  hostname='pool1', extra_env=env, archive_dirs=[str(pub / 'archives')],
+                  engines=json.loads(env['MOCK_ENGINES']) if 'MOCK_ENGINES' in env else ['kathara'])
+    # never the unit the test process may run in (a CI runner): a restart needs restart_command here
+    agent.cgroup_file = str(directory / 'no-cgroup')
+    return agent
+
+
+def creations(directory) -> int:
+    """The `sre start` / `sre restore` calls the agent written in *directory* made."""
+    log = directory / 'sre.log'
+    if not log.exists():
+        return 0
+    calls = [json.loads(line)['argv'] for line in log.read_text().splitlines()]
+    return sum(1 for argv in calls if 'start' in argv or 'restore' in argv)
+
+
 class Harness:
-    """A real agent on the fake sre, and a portal whose only host is that agent."""
+    """A real agent on the fake sre, and a portal whose only host is that agent (a01).
+    *second*: the environment of the fake sre of a second real agent, the host a02, which
+    comes after a01 among the hosts without project (priority 0:1)."""
 
     def __init__(self, tmp_path, *, auth_mode='anonymous', mock_env=None, web_over=None, hosts=1, agent_over=None,
-                 role_resolver=None, host_over=None, db_connect=None, directory_listing=None):
+                 role_resolver=None, host_over=None, db_connect=None, directory_listing=None, second=None):
         self.tmp = tmp_path
         self.role_resolver = role_resolver
         self.db_connect = db_connect           # the (connect, transient) pair of a fake access database
         self.directory_listing = directory_listing   # a fake groups.DirectoryListing (the Groups page)
         self.host_over = host_over or {}       # merged into the [[hosts]] entry of the agent (a01)
         self.pub = tmp_path / 'pub'
-        (self.pub / 'projects').mkdir(parents=True)
-        exe = tmp_path / 'sre'
-        exe.write_text(f'#!/bin/sh\nexec "{sys.executable}" -W ignore "{MOCK}" "$@"\n')
-        exe.chmod(exe.stat().st_mode | stat.S_IXUSR)
-        env = {'SRE_PUB_DIR': str(self.pub), **(mock_env or {})}
-        cfg = agent_config_from_dict({'token': TOKEN, 'sre_exe': str(exe), 'poll_interval': 0.05,
-                                      'state_dir': str(tmp_path / 'web-agent'), 'occupied_check': 'never',
-                                      **(agent_over or {})},
-                                     sre_exe=str(exe), state_dir='')   # never: the sessions of the test host
-        # the engines of the agent are those of its fake sre (MOCK_ENGINES; Kathara alone by default)
-        self.agent = Agent(cfg, pub_dir=str(self.pub), projects_dir=str(self.pub / 'projects'), localedirs=[],
-                           hostname='pool1', extra_env=env, archive_dirs=[str(self.pub / 'archives')],
-                           engines=json.loads(env['MOCK_ENGINES']) if 'MOCK_ENGINES' in env else ['kathara'])
-        # never the unit the test process may run in (a CI runner): a restart needs restart_command here
-        self.agent.cgroup_file = str(tmp_path / 'no-cgroup')
+        self.agent = real_agent(tmp_path, self.pub, mock_env, agent_over)
+        self.second_dir = tmp_path / 'second'
+        self.second_agent = None
+        if second is not None:
+            self.second_dir.mkdir()
+            self.second_agent = real_agent(self.second_dir, self.second_dir / 'pub', second, agent_over)
+        self.second_server = None
         self.web_dir = tmp_path / 'web'
         (self.web_dir / 'templates').mkdir(parents=True)
         (self.web_dir / 'static').mkdir()
@@ -115,6 +139,11 @@ class Harness:
         await self.agent_server.start_server()
         url = f"http://127.0.0.1:{self.agent_server.port}"
         hosts = [{'name': 'a01', 'url': url, 'token': TOKEN, 'max_projects': 3, **self.host_over}]
+        if self.second_agent is not None:
+            self.second_server = TestServer(self.second_agent.make_app())
+            await self.second_server.start_server()
+            hosts.append({'name': 'a02', 'url': f"http://127.0.0.1:{self.second_server.port}", 'token': TOKEN,
+                          'max_projects': 3, 'priority': '0:1'})
         if self.hosts > 1:
             hosts.append({'name': 'down', 'url': 'http://127.0.0.1:9', 'token': TOKEN, 'max_projects': 3})
         cfg = web_config_from_dict({'secret': SECRET, 'auth': {'mode': self.auth_mode},
@@ -128,6 +157,8 @@ class Harness:
     async def __aexit__(self, *exc):
         await self.client.close()
         await self.agent_server.close()
+        if self.second_server is not None:
+            await self.second_server.close()
 
     async def login(self, display_name='Alice', language='fr'):
         resp = await self.client.post('/api/login', json={'display_name': display_name, 'language': language},
@@ -517,7 +548,8 @@ class TestProjectsThroughThePortal:
     def test_a_host_without_room_gives_the_start_slot_back(self, tmp_path):
         """The host itself refuses the project (`sre start` exits 5): the page is told with the
         time after which it tries again, and that second start is not held by the start
-        limit: nothing was started."""
+        limit: nothing was started.  Nor is the host asked again within the minute: the pool
+        answers that second start itself."""
         async def go():
             async with Harness(tmp_path, mock_env={'MOCK_HOST_FULL': '0'}) as h:
                 await h.login()
@@ -525,8 +557,11 @@ class TestProjectsThroughThePortal:
                 assert (result['status'], result['retry_after']) == ('full', 30)
                 assert result['message'].startswith('sre: this host has no room for this lab at the moment')
                 assert not h.portal.routes.limiter._last                                # no slot kept
-                assert (await h.start())['status'] == 'full'                            # at once, not 429
-                assert not (h.pub / 'projects').exists() or not list((h.pub / 'projects').iterdir())
+                status, error = await h.start_refused()                                 # at once, not 429
+                assert (status, error['error'], error['retry_after']) == (
+                    503, 'no host available for a new project', 30)
+                assert not h.portal.routes.limiter._last and creations(tmp_path) == 1
+                assert not list((h.pub / 'projects').iterdir())
         run(go())
 
     def test_pool_full_and_unreachable_host(self, tmp_path):
@@ -549,6 +584,145 @@ class TestProjectsThroughThePortal:
                 status, error = await h.start_refused()
                 assert status == 503 and error['retry_after'] == 60
                 assert len(await (await h.client.get('/api/projects')).json()) == 3
+        run(go())
+
+
+class TestTheNextHostWhenOneHasNoRoom:
+    """A host answers a start with "no room" (`sre start` exits 5 there, nothing started): the
+    portal asks the next host in the same request, and leaves the first one out for a minute.
+    Two real agents: a01, asked first while it has no project, and a02."""
+
+    FULL = {'MOCK_HOST_FULL': '0'}      # a host that takes no project at all
+
+    @staticmethod
+    async def polled(h):
+        async with asyncio.timeout(5):
+            while not all(h.portal.pool.status[name].reachable for name in ('a01', 'a02')):
+                await asyncio.sleep(0.02)
+
+    @staticmethod
+    async def post(h, headers=None, **body) -> tuple:
+        """A start: 200 and the lines of its stream, or the status and the JSON error."""
+        resp = await h.client.post('/api/projects', json={'lab': 'sre/dhcp.py', **body},
+                                   headers={**(headers or {}), **CSRF})
+        if resp.status != 200:
+            return resp.status, await resp.json()
+        return 200, [json.loads(line) for line in (await resp.text()).splitlines()]
+
+    @staticmethod
+    def results(lines) -> list:
+        return [line for line in lines if line.get('phase') == 'result']
+
+    @staticmethod
+    def asked(h) -> tuple:
+        """The creations each of the two hosts was asked."""
+        return creations(h.tmp), creations(h.second_dir)
+
+    def test_the_project_starts_on_the_next_host(self, tmp_path):
+        async def go():
+            async with Harness(tmp_path, mock_env=self.FULL, second={}, web_over=TestAccessLog.over(tmp_path)) as h:
+                await h.login()
+                await self.polled(h)
+                status, lines = await self.post(h)
+                # one stream, one result: nothing of what a01 answered reached the page
+                assert status == 200 and [(r['status'], r['host']) for r in self.results(lines)] == [('created', 'a02')]
+                assert not any('no room' in str(line.get('message', '')) for line in lines)
+                assert self.asked(h) == (1, 1)
+                pool = h.portal.pool
+                assert pool.had_no_room('a01', 'kathara') and not pool.had_no_room('a02', 'kathara')
+                assert len(h.portal.routes.limiter._last) == 1                  # a project was started: the slot is kept
+                # within the minute a01 is not asked at all
+                h.portal.routes.limiter._last.clear()
+                status, lines = await self.post(h)
+                assert [(r['status'], r['host']) for r in self.results(lines)] == [('created', 'a02')]
+                assert self.asked(h) == (1, 2)
+                projects = await (await h.client.get('/api/projects')).json()
+                assert [p['host'] for p in projects] == ['a02', 'a02']
+            first, second = [line for line in TestAccessLog.lines(tmp_path) if line['event'] == 'start']
+            assert (first['host'], first['placement'], first['result'], first['no_room']) == (
+                'a02', 'load', 'created', 'a01')
+            assert second['host'] == 'a02' and 'no_room' not in second
+        run(go())
+
+    def test_no_host_has_room(self, tmp_path):
+        async def go():
+            async with Harness(tmp_path, mock_env=self.FULL, second=self.FULL,
+                               web_over=TestAccessLog.over(tmp_path)) as h:
+                await h.login()
+                await self.polled(h)
+                status, lines = await self.post(h)
+                (result,) = self.results(lines)                                 # one, though two hosts refused
+                assert (result['status'], result['retry_after']) == ('full', 30)
+                assert result['message'].startswith('sre: this host has no room for this lab at the moment')
+                assert self.asked(h) == (1, 1)
+                assert not h.portal.routes.limiter._last                        # nothing started: no slot kept
+                # within the minute no host is asked: the answer of a pool that is full
+                status, error = await self.post(h)
+                assert (status, error['error'], error['retry_after']) == (
+                    503, 'no host available for a new project', 30)
+                assert self.asked(h) == (1, 1) and not h.portal.routes.limiter._last
+            first, second = [line for line in TestAccessLog.lines(tmp_path) if line['event'] == 'start']
+            assert (first['host'], first['result'], first['no_room'], first['status']) == ('a02', 'full', 'a01,a02', '200')
+            assert second['status'] == '503' and 'host' not in second
+        run(go())
+
+    def test_asked_again_as_a_last_resort_once_its_answer_is_old(self, tmp_path):
+        """A host that said it had no room is not asked while that answer is fresh; later in the
+        minute it is asked again, after the others, before the page is told there is no room."""
+        async def go():
+            async with Harness(tmp_path, mock_env=self.FULL, second={'MOCK_HOST_FULL': '1'},
+                               web_over=TestAccessLog.over(tmp_path)) as h:
+                await h.login()
+                await self.polled(h)
+                pool, limiter = h.portal.pool, h.portal.routes.limiter
+                assert (await h.start())['host'] == 'a02' and self.asked(h) == (1, 1)
+                limiter._last.clear()
+                # a02 now holds what it can; a01 said so a moment ago: it is not asked
+                assert (await h.start())['status'] == 'full' and self.asked(h) == (1, 2)
+                for name in ('a01', 'a02'):
+                    pool._no_room[name]['kathara'] -= NO_ROOM_FRESH + 1
+                # both answers are old: both hosts are asked again, a01 without project first
+                assert (await h.start())['status'] == 'full' and self.asked(h) == (2, 3)
+                assert (await h.start_refused())[0] == 503 and self.asked(h) == (2, 3)     # fresh again
+            starts = [line for line in TestAccessLog.lines(tmp_path) if line['event'] == 'start']
+            assert [line.get('no_room') for line in starts] == ['a01', 'a02', 'a01,a02', None]
+        run(go())
+
+    def test_a_named_host_is_the_only_one_asked(self, tmp_path):
+        """An instructor names a01: its answer is the answer, a02 is not tried; and a01 is asked
+        again when named again, whatever the pool remembers."""
+        async def go():
+            async with Harness(tmp_path, auth_mode='proxy', web_over=PROXY_OVER, mock_env=self.FULL, second={}) as h:
+                prof = who('prof', groups=TEACHERS)
+                await self.polled(h)
+                status, lines = await self.post(h, prof, host='a01')
+                (result,) = self.results(lines)
+                assert (result['status'], result['retry_after']) == ('full', 30) and self.asked(h) == (1, 0)
+                assert h.portal.pool.had_no_room('a01', 'kathara')              # what the automatic placements use
+                status, lines = await self.post(h, prof, host='a01')
+                assert self.results(lines)[0]['status'] == 'full' and self.asked(h) == (2, 0)
+                status, lines = await self.post(h, prof)                        # not named: a02 at once
+                assert [(r['status'], r['host']) for r in self.results(lines)] == [('created', 'a02')]
+                assert self.asked(h) == (2, 1)
+        run(go())
+
+    def test_a_project_closed_and_the_host_is_asked_again(self, tmp_path):
+        """The message tells the student to close a project: the start that follows the close
+        reaches the host at once, without waiting for the minute."""
+        async def go():
+            async with Harness(tmp_path, mock_env={'MOCK_HOST_FULL': '1'}, second=self.FULL) as h:
+                await h.login()
+                await self.polled(h)
+                limiter = h.portal.routes.limiter
+                first = await h.start()
+                assert (first['status'], first['host']) == ('created', 'a01')
+                limiter._last.clear()
+                assert (await h.start())['status'] == 'full' and self.asked(h) == (2, 1)       # a02, then a01
+                assert (await h.start_refused())[0] == 503 and self.asked(h) == (2, 1)
+                resp = await h.client.delete(f"/api/projects/a01/{first['running_lab_name']}", headers=CSRF)
+                assert resp.status == 200, await resp.text()
+                again = await h.start()
+                assert (again['status'], again['host']) == ('created', 'a01') and self.asked(h) == (3, 1)
         run(go())
 
 

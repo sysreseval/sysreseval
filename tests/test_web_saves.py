@@ -600,6 +600,25 @@ class TestHostsAndLabs:
                 assert found['reachable'] and not saves_unusable(found)
         run(go())
 
+    def test_a_restore_goes_on_to_the_next_host_when_one_has_no_room(self, tmp_path):
+        """As a start: a02, asked first since it has no project, has no room (`sre restore`
+        exits 5 there); the same request restores the project on a01, and a02 is not asked
+        again within the minute."""
+        async def go():
+            async with harness(tmp_path, second={'MOCK_HOST_FULL': '0'}) as h:
+                await ready(h)
+                assert h.portal.pool.status['a02'].saves is True
+                kept = await saved(h, ALICE, await start(h, ALICE))             # on a01, the first of the two
+                assert P.creations(h.second_dir) == 0
+                code, result = await restore(h, ALICE, kept)
+                assert code == 200 and (result['status'], result['host']) == ('created', 'a01')
+                assert P.creations(h.second_dir) == 1 and len(sre_calls(tmp_path, 'restore')) == 1
+                assert h.portal.pool.had_no_room('a02', 'kathara')
+                code, result = await restore(h, ALICE, kept)
+                assert code == 200 and result['host'] == 'a01'
+                assert P.creations(h.second_dir) == 1 and len(sre_calls(tmp_path, 'restore')) == 2
+        run(go())
+
     def test_a_named_host_without_the_saves(self, tmp_path):
         async def go():
             async with harness(tmp_path) as h:
