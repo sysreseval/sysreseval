@@ -778,6 +778,7 @@ interface eth0
 # Daemons kept across sre save / sre restore
 # ---------------------------------------------------------------------------
 
+import re  # noqa: E402
 import shutil  # noqa: E402
 import subprocess  # noqa: E402
 import time  # noqa: E402
@@ -835,7 +836,12 @@ class TestSavedDaemons:
     @pytest.mark.skipif(not Path('/proc/self/cmdline').exists() or shutil.which('pgrep') is None,
                         reason='needs /proc and pgrep (Linux)')
     def test_record_cmd_runs(self, tmp_path):
-        """The record of a real process: its command line, no service, read back by the parser."""
+        """The record of a real process: its command line and the service of its cgroup, read
+        back by the parser.  The process is a child of the tests and is where they are: in no
+        service when they run in a session, in one when they run in a unit (`systemd-run`, a
+        terminal of a desktop under `user@N.service`)."""
+        cgroup = re.search(r'[^/\n]*\.service', Path('/proc/self/cgroup').read_text())
+        service = cgroup.group(0) if cgroup else None
         record = tmp_path / 'saved'
         sleeper = subprocess.Popen(['sleep', '61.5'])
         try:
@@ -845,7 +851,7 @@ class TestSavedDaemons:
             sleeper.kill()
             sleeper.wait()
         saved = parse_saved_daemons(record.read_text())
-        assert SavedProcess(('sleep', '61.5'), None) in saved.processes
+        assert SavedProcess(('sleep', '61.5'), service) in saved.processes
 
     def test_save_and_forget(self):
         s = _make_bare()

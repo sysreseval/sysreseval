@@ -537,9 +537,19 @@ def bind_key_basename(owner: str, algorithm: int, keytag: int) -> str:
     return f"K{fqdn(owner)}+{int(algorithm):03d}+{int(keytag):05d}"
 
 
+_CTIME_DAYS = ("Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun")
+_CTIME_MONTHS = ("Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec")
+
+
 def _bind_timestamp(when: datetime | None) -> tuple[str, str]:
+    """``(YYYYMMDDHHMMSS, the same instant as ctime() writes it)``, the two forms ``dnssec-keygen``
+    puts in its files: ``20261007140739 (Wed Oct  7 14:07:39 2026)``.  The names are English
+    whatever the locale of the process (``strftime('%a %b')`` follows ``LC_TIME``), and the day of
+    the month alone is padded with a space."""
     when = when or datetime.now(timezone.utc)
-    return when.strftime('%Y%m%d%H%M%S'), when.strftime('%a %b %d %H:%M:%S %Y').replace(' 0', '  ')
+    human = (f"{_CTIME_DAYS[when.weekday()]} {_CTIME_MONTHS[when.month - 1]} {when.day:2d} "
+             f"{when:%H:%M:%S} {when.year}")
+    return f"{when:%Y%m%d%H%M%S}", human
 
 
 def render_bind_key_files(owner: str, private_b64: str, public_b64: str, *, flags: int = 257,

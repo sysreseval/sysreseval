@@ -3,8 +3,10 @@ stubby 0.3.0 (tests/mock_data/dns/): dig / kdig / nsupdate parsers, DNSSEC maths
 digests checked against dnssec-dsfromkey), BIND key files, configuration parsers (named.conf,
 unbound.conf, stubby.yml, Firefox), logs, rndc outputs and the renderers."""
 import base64
+import locale
 import re
 import sys
+from datetime import datetime
 from ipaddress import IPv4Network
 from pathlib import Path
 
@@ -87,6 +89,31 @@ def test_render_bind_key_files_reproduces_dnssec_keygen():
     root_owner, root_rdata = _key_rr('root.key')
     root_files = dns.render_bind_key_files('.', 'x', dns.parse_dnskey_rdata(root_rdata)[3])
     assert 'K.+013+14813.key' in root_files and '; This is a key-signing key, keyid 14813, for .\n' in root_files['K.+013+14813.key']
+
+
+def test_bind_timestamp_is_the_one_of_dnssec_keygen():
+    """The line of a real key file (`; Created: 20261007140739 (Wed Oct  7 14:07:39 2026)`)."""
+    stamp, human = dns._bind_timestamp(datetime(2026, 10, 7, 14, 7, 39))
+    assert f"; Created: {stamp} ({human})\n" in fixture('csk.key')
+    # the day of the month is padded with a space, and nothing else is: an hour before ten
+    # keeps its zero (it lost it once, with every ' 0' of the text)
+    assert dns._bind_timestamp(datetime(2026, 12, 1, 9, 5, 0)) == ('20261201090500', 'Tue Dec  1 09:05:00 2026')
+    assert dns._bind_timestamp(datetime(2027, 1, 31, 0, 0, 7)) == ('20270131000007', 'Sun Jan 31 00:00:07 2027')
+    assert re.fullmatch(r'\d{14}', dns._bind_timestamp(None)[0])
+
+
+def test_bind_timestamp_is_locale_independent():
+    """English names whatever LC_TIME is (`mer. oct.` on a French host once a Qt application, or
+    Python's own C locale coercion, has applied the locale of the environment)."""
+    previous = locale.setlocale(locale.LC_TIME)
+    try:
+        locale.setlocale(locale.LC_TIME, 'fr_FR.UTF-8')
+    except locale.Error:
+        pytest.skip('fr_FR.UTF-8 locale not installed')
+    try:
+        assert dns._bind_timestamp(datetime(2026, 10, 7, 14, 7, 39)) == ('20261007140739', 'Wed Oct  7 14:07:39 2026')
+    finally:
+        locale.setlocale(locale.LC_TIME, previous)
 
 
 def test_ecdsa_keypair_and_anchors():
