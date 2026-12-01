@@ -441,6 +441,13 @@ class TestHostWithoutDocker:
         assert 'scripts/etc/sre-podman.conf $(PODMAN)/usr/lib/sysctl.d/60-sysreseval-podman.conf' in self.RULES
         # the setup script reads the sysctl file of the package, the parameters name its command
         assert 'keys_conf=/usr/lib/sysctl.d/60-sysreseval-podman.conf' in self.SETUP
+        # the kernel modules a rootless machine cannot load (BBR): the same file in both layouts
+        assert ('scripts/etc/sre-podman-modules.conf $(PODMAN)/usr/lib/modules-load.d/sysreseval-podman.conf'
+                in self.RULES)
+        assert 'modules_conf=/usr/lib/modules-load.d/sysreseval-podman.conf' in self.SETUP
+        assert 'modules_source="$ROOT/scripts/etc/sre-podman-modules.conf"' in self.SETUP
+        modules = (ROOT / 'scripts' / 'etc' / 'sre-podman-modules.conf').read_text()
+        assert [line for line in modules.splitlines() if not line.startswith('#')] == ['tcp_bbr']
         source = (ROOT / 'src' / 'SRE' / 'params.py').read_text()
         assert '`sysreseval-podman-setup`' in source and 'vde_switch_program = main_sre_dir + "/bin/sre-vde-switch"' in source
         assert '[usr/sbin/sysreseval-podman-setup]' in (DEBIAN / 'sysreseval-podman.lintian-overrides').read_text()
@@ -476,7 +483,7 @@ class TestHostWithoutDocker:
     def test_verbose_says_every_command_that_changes_the_host(self):
         """Each one goes through run(), which says it before it runs it (the commands run as the
         account go through with_group(), which says them too)."""
-        changing = r'usermod|loginctl|install|chown|chmod|rm|apparmor_parser|sysctl -q|' \
+        changing = r'usermod|loginctl|install|chown|chmod|rm|apparmor_parser|sysctl -q|modprobe|' \
                    r'systemctl (?:daemon-reload|restart|enable|disable|start|stop)'
         position = re.compile(rf'(?:^\s*|[;&|]\s*|\b(?:then|if|elif|do|else)\s+|!\s+)(run\s+)?({changing})(?=\s)', re.M)
         code = '\n'.join(line for line in self.SETUP.splitlines() if not line.lstrip().startswith('#'))

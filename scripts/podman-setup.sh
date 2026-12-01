@@ -16,6 +16,9 @@
 #     account and with the group the sre command runs with (docker_gid);
 #   - the quota of kernel keys of a user is raised (a file of sysctl.d): the services of a
 #     machine running systemd each use one;
+#   - the kernel modules a machine cannot load itself are loaded, now and at each boot (a file of
+#     modules-load.d): the kernel loads a TCP congestion control (BBR) on demand only for a
+#     process with CAP_NET_ADMIN in the initial user namespace, which a rootless machine has not;
 #   - the services of SRE installed on the host (the web agent, the wipe at shutdown, the preload
 #     of the images) are ordered after that user manager, by a drop-in each
 #     (/etc/systemd/system/<unit>.d/10-sre-podman.conf): at a shutdown they stop, evaluate and
@@ -107,6 +110,8 @@ if [ -f "$ROOT/src/SRE/params.py" ]; then
     [ -x "$PYTHON" ] || PYTHON=python3
     keys_source="$ROOT/scripts/etc/sre-podman.conf"
     keys_conf=/etc/sysctl.d/60-sre-podman.conf
+    modules_source="$ROOT/scripts/etc/sre-podman-modules.conf"
+    modules_conf=/etc/modules-load.d/sre-podman.conf
     params_file="$SRC/SRE/params.py"
     say "a checkout: $ROOT (params.py read with $PYTHON)"
 else
@@ -115,6 +120,8 @@ else
     PYTHON=python3
     keys_source=
     keys_conf=/usr/lib/sysctl.d/60-sysreseval-podman.conf       # a file of the package
+    modules_source=
+    modules_conf=/usr/lib/modules-load.d/sysreseval-podman.conf # a file of the package
     params_file=/etc/sysreseval/params.py
     say "the Debian packages: $SRC (the site's parameters in $params_file)"
 fi
@@ -350,6 +357,34 @@ if [ "$maxkeys" -lt 20000 ] || [ "$maxbytes" -lt 2000000 ]; then
 else
     say "large enough"
 fi
+
+# ---- the kernel modules a machine cannot load ---------------------------------------------
+# The kernel loads a TCP congestion control on demand only for a process that has CAP_NET_ADMIN
+# in the initial user namespace, which a machine of the engine has not (BBR, in the labs): the
+# modules of the file are loaded at each boot by systemd-modules-load, and now.
+step "the kernel modules a machine of the engine cannot load itself (loaded at boot by systemd-modules-load)"
+if [ -n "$modules_source" ]; then
+    if [ "$(cat "$modules_conf" 2>/dev/null)" = "$(cat "$modules_source")" ]; then
+        say "$modules_conf: already as wanted"
+    else
+        if [ -n "$verbose" ]; then
+            say "copy $modules_source to $modules_conf:"
+            while IFS= read -r line; do say "| $line"; done < "$modules_source"
+        fi
+        run install -D -m 0644 -o root -g root "$modules_source" "$modules_conf"
+        echo "written: $modules_conf"
+    fi
+fi
+[ -f "$modules_conf" ] || fail "no $modules_conf (a file of the package sysreseval-podman)"
+for module in $(sed -e 's/#.*//' "$modules_conf"); do
+    if [ -d "/sys/module/$module" ]; then
+        say "$module: loaded"
+    elif run modprobe "$module"; then
+        echo "loaded: $module"
+    else
+        echo "NOTE: the kernel module $module could not be loaded: what uses it in a lab does not work with the Podman engine on this host."
+    fi
+done
 
 # ---- the order of the services of SRE ---------------------------------------------------
 # A unit ordered after the user manager is stopped before it: the machines, their networks and
