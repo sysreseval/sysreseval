@@ -6,7 +6,7 @@ from pathlib import Path
 from .. import params
 from ..utils import error_quit
 from .pre_start_exam import _get_running_labs
-from .eval import do_eval
+from .eval import do_eval, evaluation_groups
 from .save_records import save_exam_records_for_project
 
 

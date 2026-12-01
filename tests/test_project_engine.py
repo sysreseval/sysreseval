@@ -309,6 +309,41 @@ class TestSeveralProjectsEvaluatedInOneProcess:
         action_eval_all()
         assert order[0] == with_kathara and set(order[1:]) == {with_podman, other_podman}
 
+    @pytest.mark.parametrize('command', ['eval_exam', 'end_exam'])
+    def test_the_evaluations_of_an_exam_go_the_same_way(self, engines, monkeypatch, command):
+        """`eval-exam` and `end-exam` evaluate every project of the exam in threads too: in the
+        same groups, each project once, its records saved after it (at once at the end of the
+        exam); `end-exam` has written the end of the exam before."""
+        import importlib
+        module = importlib.import_module(f'SRE.command.{command}')
+        with_podman, with_kathara, other_podman = _start(), _start(engine=KATHARA), _start()
+        exam_file = Path(params.sre_pub_dir, params.exam_json_name)
+        exam_file.write_text(json.dumps({params.exam_labs: ['test/example1.py']}))
+        running, order, saved = set(), [], []
+
+        def evaluation(running_lab_name, multiples_evals=False, print_result=False):
+            engine = engine_package.engine_name_of_project(running_lab_name)
+            assert not (engine == PODMAN and KATHARA in running), "a Podman project evaluated beside a Kathara one"
+            running.add(engine)
+            order.append(running_lab_name)
+            running.discard(engine)
+
+        monkeypatch.setattr(module, 'do_eval', evaluation)
+        monkeypatch.setattr(module, 'save_exam_records_for_project',
+                            lambda running_lab_name, force=False: saved.append((running_lab_name, force)))
+        getattr(module, f'action_{command}')()
+        assert order[0] == with_kathara and set(order[1:]) == {with_podman, other_podman}
+        at_once = command == 'end_exam'
+        assert sorted(saved) == sorted((project, at_once) for project in order)
+        assert (params.exam_ended_at in json.loads(exam_file.read_text())) is at_once
+
+    @pytest.mark.parametrize('command', ['eval_exam', 'end_exam'])
+    def test_an_exam_without_project(self, engines, command):
+        import importlib
+        module = importlib.import_module(f'SRE.command.{command}')
+        Path(params.sre_pub_dir, params.exam_json_name).write_text(json.dumps({params.exam_labs: []}))
+        getattr(module, f'action_{command}')()          # nothing to evaluate, and no error
+
 
 class TestRoomAskedBeforeAStart:
     """The engine of a new project is asked whether it has room for it before any machine is

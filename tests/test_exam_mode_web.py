@@ -788,8 +788,10 @@ def scenario_10(s: Stage):
     body = s.window(host_release=0)
     exam = web.create(**body)
     s.until_active(exam)
-    h.assert_event("phase_change", lambda e: e.get("new") == "ended", timeout=EXAM_SECONDS + 20)
-    h.assert_event("exam_exited", timeout=15)
+    # the machine is closed at the very end: the GUI shows the ended phase for an instant and ends
+    # the exam itself, or finds the file gone before its next tick noticed the end (the agent
+    # ended the exam then, seen once in five runs on a workstation); it leaves the exam either way
+    h.assert_event("exam_exited", timeout=EXAM_SECONDS + 35)
     assert time.time() < body['end_before'] + 15, "closed at the end, not a delay after it"
     s.wait_no_file()
     s.wait_no_project()
