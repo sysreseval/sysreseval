@@ -344,3 +344,95 @@ def test_probe_main_always_prints_json(capsys):
     assert tcp_probe.main(['client', '127.0.0.1', '1']) == 0        # connection refused -> error key
     out = json.loads(capsys.readouterr().out.strip().splitlines()[-1])
     assert out['ok'] is False and out['error'] and out['command'] == 'client'
+
+
+# ---------------------------------------------------------------------------
+# kernel parameters copied onto a hidden clone (the network performance lab)
+# ---------------------------------------------------------------------------
+
+
+def test_clean_sysctl_value():
+    assert tcp.clean_sysctl_value('net.ipv4.tcp_rmem', '4096\t131072\t6291456\n') == '4096 131072 6291456'
+    assert tcp.clean_sysctl_value('net.ipv4.tcp_wmem', ' 4096  16384 4194304 ') == '4096 16384 4194304'
+    assert tcp.clean_sysctl_value('net.ipv4.tcp_rmem', '4096 131072') is None
+    assert tcp.clean_sysctl_value('net.ipv4.tcp_rmem', '4096 1 2; reboot') is None
+    assert tcp.clean_sysctl_value('net.ipv4.tcp_congestion_control', 'bbr\n') == 'bbr'
+    assert tcp.clean_sysctl_value('net.ipv4.tcp_congestion_control', 'bbr; rm -rf /') is None
+    assert tcp.clean_sysctl_value('net.ipv4.tcp_congestion_control', 'BBR') is None
+    assert tcp.clean_sysctl_value('net.ipv4.tcp_moderate_rcvbuf', '1') == '1'
+    assert tcp.clean_sysctl_value('net.ipv4.tcp_moderate_rcvbuf', 'yes') is None
+    assert tcp.clean_sysctl_value('kernel.core_pattern', '|/bin/sh') is None     # not a known parameter
+    assert tcp.clean_sysctl_value('net.ipv4.tcp_rmem', None) is None
+
+
+def test_transplant_sysctls_steps():
+    names = ('net.ipv4.tcp_rmem', 'net.ipv4.tcp_wmem', 'net.ipv4.tcp_congestion_control')
+    calls = []
+    replies = {
+        'sysctl -n net.ipv4.tcp_rmem': ('4096\t131072\t1048576\n', 0),
+        'sysctl -n net.ipv4.tcp_wmem': ('4096 16384 x\n', 0),            # refused
+        'sysctl -n net.ipv4.tcp_congestion_control': ('bbr\n', 0),
+    }
+
+    def _test(machine, command, step=1, **kwargs):
+        calls.append((machine, command, step))
+        if machine == 'nas':
+            return replies.get(command, ('', 1))
+        return ('net.ipv4.tcp_rmem = 4096 131072 1048576\n', 0)
+
+    grade = MagicMock()
+    grade.test.side_effect = _test
+    t = tcp.transplant_sysctls(grade, 'nas', 'nas_h', names)
+    assert t.applied == {'net.ipv4.tcp_rmem': '4096 131072 1048576', 'net.ipv4.tcp_congestion_control': 'bbr'}
+    assert t.skipped == ['net.ipv4.tcp_wmem']
+    applied = [c for c in calls if c[0] == 'nas_h']
+    assert len(applied) == 1 and applied[0][2] == 2
+    assert applied[0][1].startswith(tcp.REMOUNT_PROC_SYS_CMD + '; sysctl -w ')
+    assert "'net.ipv4.tcp_rmem=4096 131072 1048576' net.ipv4.tcp_congestion_control=bbr" in applied[0][1]
+    assert t.output.startswith('net.ipv4.tcp_rmem')
+
+
+def test_transplant_sysctls_placeholder_pass_writes_nothing():
+    grade = MagicMock()
+    grade.test.return_value = ('', 0)          # the placeholder of a test not run yet
+    t = tcp.transplant_sysctls(grade, 'client', 'client_h', ('net.ipv4.tcp_rmem',))
+    assert t.applied == {} and t.skipped == [] and t.output == ''
+    assert all(c.args[0] == 'client' for c in grade.test.call_args_list)
+
+
+def test_parse_sysctl_conf():
+    text = ("===FILE /etc/sysctl.d/10-old.conf\n"
+            "net.ipv4.tcp_rmem = 4096 16384 32768\n"
+            "\n"
+            "===FILE /etc/sysctl.d/90-netperf.conf\n"
+            "# buffers for the WAN\n"
+            "; another comment\n"
+            "net.ipv4.tcp_rmem=4096   131072\t1048576\n"
+            "-net/ipv4/tcp_wmem = 4096 16384 1048576\n"
+            "net.ipv4.tcp_congestion_control = bbr\n"
+            "not a setting\n")
+    assert tcp.parse_sysctl_conf(text) == {
+        'net.ipv4.tcp_rmem': '4096 131072 1048576',
+        'net.ipv4.tcp_wmem': '4096 16384 1048576',
+        'net.ipv4.tcp_congestion_control': 'bbr',
+    }
+    assert tcp.parse_sysctl_conf('') == {}
+    grade = make_grade({('nas', tcp.SYSCTL_CONF_CMD): ("===FILE /etc/sysctl.d/a.conf\nnet.core.default_qdisc = fq\n", 0)})
+    assert tcp.get_sysctl_conf(grade, 'nas') == {'net.core.default_qdisc': 'fq'}
+    assert tcp.get_sysctl_conf(grade, 'other') == {}
+
+
+def test_sysctl_conf_cmd_order(tmp_path):
+    """The command lists /etc/sysctl.d/*.conf in name order, then /etc/sysctl.conf (run with sh on a copy)."""
+    import subprocess
+    etc = tmp_path / 'etc'
+    (etc / 'sysctl.d').mkdir(parents=True)
+    (etc / 'sysctl.d' / '90-b.conf').write_text('net.ipv4.tcp_ecn = 2\n')
+    (etc / 'sysctl.d' / '10-a.conf').write_text('net.ipv4.tcp_ecn = 1')          # no final newline
+    (etc / 'sysctl.d' / 'README').write_text('net.ipv4.tcp_ecn = 9\n')
+    (etc / 'sysctl.conf').write_text('net.ipv4.tcp_moderate_rcvbuf = 1\n')
+    cmd = tcp.SYSCTL_CONF_CMD.replace('/etc/', f'{etc}/')
+    out = subprocess.run(['sh', '-c', cmd], capture_output=True, text=True, check=True).stdout
+    assert [line.split('/')[-1] for line in out.splitlines() if line.startswith('===FILE')] == [
+        '10-a.conf', '90-b.conf', 'sysctl.conf']
+    assert tcp.parse_sysctl_conf(out) == {'net.ipv4.tcp_ecn': '2', 'net.ipv4.tcp_moderate_rcvbuf': '1'}

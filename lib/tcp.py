@@ -14,7 +14,7 @@ from pathlib import Path
 from typing import Any, Dict, List, Optional
 
 from SRE.lib_sre import Grade0, NetScheme0
-from net_config import get_sys_parameter
+from net_config import REMOUNT_PROC_SYS_CMD, get_sys_parameter
 from openvpn import Frame, frames_matching, parse_tcpdump, tcpdump_capture_cmd, tcpdump_read_cmd  # noqa: F401
 from pcap_gen import (  # noqa: F401
     TCP_ACK, TCP_FIN, TCP_RST, TCP_SYN, MPTCP_ADD_ADDR, MPTCP_CAPABLE, MPTCP_JOIN, find_first_fin, find_handshake,
@@ -433,6 +433,105 @@ def get_file(grade: Grade0, machine: str, path: str, step: int = 1) -> str:
 def get_sysctls(grade: Grade0, machine: str, names, step: int = 1) -> Dict[str, Optional[str]]:
     """``{name: value}`` of kernel parameters (``None`` when unreadable), one ``sysctl -n`` each."""
     return {name: get_sys_parameter(grade, machine, name, step=step) for name in names}
+
+
+# ---------------------------------------------------------------------------
+# kernel parameters copied onto a hidden clone (the network performance lab)
+# ---------------------------------------------------------------------------
+
+#: the kernel parameters :func:`clean_sysctl_value` knows, with the shape of their value
+SYSCTL_KINDS = {
+    'net.ipv4.tcp_rmem': 'triple',
+    'net.ipv4.tcp_wmem': 'triple',
+    'net.ipv4.tcp_congestion_control': 'word',
+    'net.core.default_qdisc': 'word',
+    'net.ipv4.tcp_moderate_rcvbuf': 'int',
+    'net.ipv4.tcp_window_scaling': 'int',
+    'net.ipv4.tcp_notsent_lowat': 'int',
+    'net.ipv4.tcp_slow_start_after_idle': 'int',
+    'net.ipv4.tcp_ecn': 'int',
+}
+_TRIPLE_RE = re.compile(r'^\s*(\d{1,10})\s+(\d{1,10})\s+(\d{1,10})\s*$')
+_INT_RE = re.compile(r'^\s*(-?\d{1,10})\s*$')
+_WORD_RE = re.compile(r'^\s*([a-z][a-z0-9_]{0,15})\s*$')
+
+#: the kernel parameters of every ``/etc/sysctl.d/*.conf`` then of ``/etc/sysctl.conf`` (the order of
+#: ``sysctl --system``: the last assignment wins), each file under a ``===FILE <path>`` line
+SYSCTL_CONF_CMD = ('for f in /etc/sysctl.d/*.conf /etc/sysctl.conf; do [ -f "$f" ] && '
+                   '{ echo "===FILE $f"; cat "$f"; echo; }; done; true')
+
+
+def clean_sysctl_value(name: str, value) -> Optional[str]:
+    """*value* of the kernel parameter *name* as ``sysctl -w`` takes it back (blanks normalised), or None
+    when it is not a value of its kind (:data:`SYSCTL_KINDS`; an unknown name is refused too).
+
+    The value comes from a student's machine and ends up in a command run on a hidden clone: three
+    integers (``tcp_rmem``), one integer, or a lower-case word (``bbr``)."""
+    kind = SYSCTL_KINDS.get(name)
+    if kind is None or value is None:
+        return None
+    text = str(value)
+    if kind == 'triple':
+        m = _TRIPLE_RE.match(text)
+        return " ".join(m.groups()) if m else None
+    m = (_INT_RE if kind == 'int' else _WORD_RE).match(text)
+    return m.group(1) if m else None
+
+
+@dataclass
+class SysctlTransplant:
+    values: Dict[str, Optional[str]]   #: what the source has (None: unreadable, or the placeholder pass)
+    applied: Dict[str, str]            #: what was written on the clone
+    skipped: List[str]                 #: the parameters whose value was refused by clean_sysctl_value()
+    output: str                        #: output of the apply command ('' until it ran)
+
+
+def transplant_sysctls(grade: Grade0, src: str, dst: str, names, download_step: int = 1,
+                       apply_step: int = 2) -> SysctlTransplant:
+    """Copy the kernel parameters *names* of *src* onto the hidden clone *dst*.
+
+    Reads them on *src* at *download_step* (one ``sysctl -n`` each, :func:`get_sysctls`); from the grade
+    pass that sees them, writes the accepted values on *dst* at *apply_step* (``/proc/sys`` remounted
+    first when it is read-only), in one deterministic command: the same contract as
+    :func:`tc.transplant_tc`.  Nothing is written while every value is the placeholder."""
+    values = get_sysctls(grade, src, names, step=download_step)
+    applied, skipped = {}, []
+    for name in names:
+        if values.get(name) is None:
+            continue
+        clean = clean_sysctl_value(name, values[name])
+        if clean is None:
+            skipped.append(name)
+        else:
+            applied[name] = clean
+    output = ''
+    if applied:
+        output, _ = grade.test(dst, f"{REMOUNT_PROC_SYS_CMD}; {sysctl_cmd(applied)}", step=apply_step,
+                               allow_error=True)
+    return SysctlTransplant(values=values, applied=applied, skipped=skipped, output=output or '')
+
+
+def parse_sysctl_conf(text: str) -> Dict[str, str]:
+    """``name = value`` lines of sysctl configuration files (the output of :data:`SYSCTL_CONF_CMD`, or
+    one file) → ``{name: value}``, the last assignment winning; comments (``#``, ``;``), the ``===FILE``
+    lines and the ``-`` prefix (errors ignored) are dropped, ``/`` separators become dots and blanks
+    in the value are normalised."""
+    result = {}
+    for line in (text or '').splitlines():
+        line = line.strip()
+        if not line or line[0] in '#;' or line.startswith('===FILE') or '=' not in line:
+            continue
+        name, _, value = line.partition('=')
+        name = name.strip().lstrip('-').strip().replace('/', '.')
+        if name:
+            result[name] = " ".join(value.split())
+    return result
+
+
+def get_sysctl_conf(grade: Grade0, machine: str, step: int = 1) -> Dict[str, str]:
+    """The persistent kernel parameters of *machine* (:data:`SYSCTL_CONF_CMD`, :func:`parse_sysctl_conf`)."""
+    out, _ = grade.test(machine, SYSCTL_CONF_CMD, step=step, allow_error=True)
+    return parse_sysctl_conf(out)
 
 
 def get_mptcp_endpoints(grade: Grade0, machine: str, step: int = 1) -> List[Dict[str, Any]]:

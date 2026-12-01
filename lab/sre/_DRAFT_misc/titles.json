@@ -36,6 +36,7 @@
     "multicast.py": 174,
     "nagios.py": 71,
     "netflow.py": 32,
+    "network-performance.py": 28,
     "nfs.py": 6,
     "nftables-filter1.py": 16,
     "nftables-filter2.py": 14,
@@ -228,6 +229,9 @@
     ],
     "netflow.py": [
       "fr",
+      "en"
+    ],
+    "network-performance.py": [
       "en"
     ],
     "nfs.py": [
@@ -443,6 +447,9 @@
   "tc.py": {
     "en": "tc: traffic control (netem, tbf, htb, cake)",
     "fr": "tc : contrôle de trafic (netem, tbf, htb, cake)"
+  },
+  "network-performance.py": {
+    "en": "Network performance: bottleneck, BDP, congestion control, bufferbloat"
   },
   "@subtitle routing": {
     "de": "Routing",
