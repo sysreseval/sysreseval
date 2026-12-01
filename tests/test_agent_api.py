@@ -1292,7 +1292,10 @@ class TestDisplay:
                 assert resp.status == 200
                 await until(lambda: h.agent.registry.get(rln) is None)
                 await until(lambda: not alive(pid))
-                assert not xauth.exists() and not (short_dir / 'display' / '90.sock').exists()
+                # the files go after the server: the answer of the close does not always wait for
+                # them (the tick the registry runs by itself may be the one that sees the project
+                # gone, and the tick of the request then has nothing left to wait for)
+                await until(lambda: not xauth.exists() and not (short_dir / 'display' / '90.sock').exists())
                 assert h.agent.displays.running_count() == 0
         run(go())
 
