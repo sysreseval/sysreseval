@@ -619,18 +619,27 @@ class AtJob:
     user: str
 
 
+_ATQ_MONTHS = {m: i + 1 for i, m in enumerate(("Jan", "Feb", "Mar", "Apr", "May", "Jun",
+                                               "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"))}
+_ATQ_LINE = re.compile(r"^(\d+)\s+\w{3} (\w{3})\s+(\d+) (\d\d):(\d\d):(\d\d) (\d{4})\s+(\S)\s+(\S+)")
+
+
 def parse_atq(text: Optional[str]) -> List[AtJob]:
-    """``atq``: ``3<TAB>Thu Dec  3 22:30:00 2026 a root``."""
+    """``atq``: ``3<TAB>Thu Dec  3 22:30:00 2026 a root``.
+
+    The machine prints English names whatever the locale of the grading process, which is the
+    one ``strptime('%a %b')`` would follow: the month is read from a table."""
     jobs = []
     for line in (text or "").splitlines():
-        m = re.match(r"^(\d+)\s+(\w{3} \w{3}\s+\d+ \d\d:\d\d:\d\d \d{4})\s+(\S)\s+(\S+)", line)
+        m = _ATQ_LINE.match(line)
         if not m:
             continue
+        number, month, day, hour, minute, second, year, queue, user = m.groups()
         try:
-            when = datetime.strptime(" ".join(m.group(2).split()), "%a %b %d %H:%M:%S %Y")
-        except ValueError:
+            when = datetime(int(year), _ATQ_MONTHS[month], int(day), int(hour), int(minute), int(second))
+        except (KeyError, ValueError):
             when = None
-        jobs.append(AtJob(int(m.group(1)), when, m.group(3), m.group(4)))
+        jobs.append(AtJob(int(number), when, queue, user))
     return jobs
 
 

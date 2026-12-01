@@ -2,6 +2,7 @@
 ones, captured in a base13 1.38 test container on s12 (2026-11-29); the tree builder is run
 for real in a temporary directory (as the current user: no owner, no group)."""
 import json
+import locale
 import os
 import subprocess
 import sys
@@ -238,6 +239,24 @@ class TestCronAndAt:
         jobs = s.parse_atq(out)
         assert jobs[0] == s.AtJob(1, s.datetime(2026, 12, 3, 22, 30), 'a', 'root')
         assert jobs[1].number == 12 and jobs[1].user == 'alice'
+        # a line that is no date keeps its job, without a time
+        assert s.parse_atq("4\tThu Xyz  3 22:30:00 2026 a root\n") == [s.AtJob(4, None, 'a', 'root')]
+        assert s.parse_atq("5\tThu Feb 30 22:30:00 2026 a root\n") == [s.AtJob(5, None, 'a', 'root')]
+
+    def test_atq_is_locale_independent(self):
+        """atq runs in the machine and prints English names; the grading process may have a French
+        LC_TIME (a Qt application, or Python's own C locale coercion, sets it from the environment),
+        with which `strptime('%a %b')` reads `jeu. déc.` and nothing else."""
+        previous = locale.setlocale(locale.LC_TIME)
+        try:
+            locale.setlocale(locale.LC_TIME, 'fr_FR.UTF-8')
+        except locale.Error:
+            pytest.skip('fr_FR.UTF-8 locale not installed')
+        try:
+            jobs = s.parse_atq("1\tThu Dec  3 22:30:00 2026 a root\n12\tMon Nov 30 08:05:00 2026 b alice\n")
+        finally:
+            locale.setlocale(locale.LC_TIME, previous)
+        assert [j.when for j in jobs] == [s.datetime(2026, 12, 3, 22, 30), s.datetime(2026, 11, 30, 8, 5)]
 
     def test_at_jobs(self):
         out = ("1\tThu Dec  3 22:30:00 2026 a root\n===SRE-AT 1\n}\n/usr/local/bin/notify\n\n"

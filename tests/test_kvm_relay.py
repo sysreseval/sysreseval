@@ -73,11 +73,17 @@ class Daemon:
 
 
 async def exchange(address: str, sent: bytes) -> bytes:
-    """What a client that sends *sent* and closes its side reads until the end."""
+    """What a client that sends *sent* and closes its side reads until the end: nothing when the
+    relay drops the connection without an answer.  A relay that refuses before it has read what
+    was sent closes a socket with unread data: the client of a unix socket then reads the end
+    on macOS and gets a reset on Linux, which are one refusal."""
     reader, writer = await kvm_relay.connect(address)
-    writer.write(sent)
-    writer.write_eof()
-    answer = await reader.read()
+    try:
+        writer.write(sent)
+        writer.write_eof()
+        answer = await reader.read()
+    except ConnectionError:
+        answer = b''
     writer.close()
     return answer
 

@@ -137,7 +137,12 @@ class TestWhatASaveRecords:
     def test_the_machine_owner_of_a_save(self, monkeypatch):
         """The engine translates; the files of the student and of the sre account are theirs on
         the host with any engine, also where the machines have the ids of the host (Docker)."""
-        student = pwd.getpwuid(os.getuid())
+        # a student of the test's own: the account that runs the tests may be root, whose files
+        # are precisely the ones that stay the machines' (the end of this test)
+        student = pwd.struct_passwd(('student', 'x', 4242, 4242, '', '/home/student', '/bin/sh'))
+        real_getpwnam = pwd.getpwnam
+        monkeypatch.setattr(pwd, 'getpwnam',
+                            lambda name: student if name == student.pw_name else real_getpwnam(name))
         monkeypatch.setattr(params, 'sre_uid', 1100)
         every_id = MachineIds([(0, 0, 2 ** 32)], [(0, 0, 2 ** 32)])
         of_docker = save_cmd._machine_owner(every_id, student.pw_name)

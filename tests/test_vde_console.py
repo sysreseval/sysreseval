@@ -4,7 +4,9 @@ protocol of the management socket of a `vde_switch`, spoken here to a small stan
 as the switch does (the answers were taken from a real one, and from the fixtures of the Kathara
 fork in `tests/mock_data/switch/`).
 """
+import errno
 import os
+import re
 import shutil
 import socket
 import tempfile
@@ -208,7 +210,8 @@ class TestConsole:
                 console.exec('silent')
 
     def test_no_socket(self, tmp_path):
-        with pytest.raises(EngineError, match="cannot be reached .*No such file"):
+        # the text of the system, in the language of the process (French on the workstations)
+        with pytest.raises(EngineError, match="cannot be reached .*" + re.escape(os.strerror(errno.ENOENT))):
             Console(str(tmp_path / 'mgmt'))
 
     def test_a_file_that_is_not_a_socket(self, tmp_path):
