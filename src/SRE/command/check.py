@@ -5,7 +5,7 @@ from pathlib import Path
 from .. import params
 from ..params import SRE
 from ..utils import (user_not_allowed, error_quit, generate_default_data, offline_net_scheme,
-                     normalized_weight, declared_lab_weight)
+                     normalized_weight, declared_lab_weight, local_save_restore_allowed)
 from ..common import TranslatedText
 from ..engine.choice import lab_engines
 from ..informations import resolve_informations, resolve_text, outline
@@ -312,6 +312,11 @@ def action_check():
         from .save import get_save_key
         if get_save_key(module) is not None:
             _ok("allow_save_restore with save_key: the save files are encrypted, only the lab writes them")
+        elif not local_save_restore_allowed(module):
+            # no file of the student: the saves stay in the saved projects of the web site, written
+            # by sre alone, and a restore in user mode reads nothing else
+            _ok(f"allow_save_restore with {params.allow_local_save_restore_attribute} = False: the saves stay "
+                f"in the saved projects, which a student cannot write")
         else:
             host_operations += _host_tests(grade)
             for state_name in _state_names(net_scheme):
@@ -334,8 +339,13 @@ def action_check():
                     print(f"         … and {len(host_operations) - 10} more")
                 print("         A student may change the Data and the host files of a save file before restoring it:\n"
                       "         these operations would then run with that content.  Set save_key (the save files are\n"
-                      "         then encrypted and only the lab writes them), or do not allow saving.")
+                      "         then encrypted and only the lab writes them), or allow_local_save_restore = False\n"
+                      "         (no save file of the student: only the saved projects of the web site), or do not\n"
+                      "         allow saving.")
                 error_quit("the lab allows saving without save_key and works on the host")
             _ok("allow_save_restore without save_key: nothing of the lab runs on the host")
+
+    elif hasattr(module, params.allow_local_save_restore_attribute):
+        print(f"  --  {params.allow_local_save_restore_attribute} is only read with allow_save_restore = True")
 
     print("\nAll checks passed.")

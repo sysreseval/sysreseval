@@ -58,6 +58,9 @@ Saves a running project into a single save file (`.sre`): the filesystem of ever
 |--------|-------------|
 | `-o` / `--output <file>` | Write the save file here instead of stdout (privileged only). |
 | `--full-images` | Store full committed device images instead of filesystem diffs — self-contained but large (privileged only; not with the Podman engine). |
+| `--store` | Save into the saved projects of the web site instead of a file (see [`sre saves`](#sre-saves-list--delete-id)); prints the new saved project as one line of JSON. Not with `-o` nor `--full-images`. |
+| `--comment <text>` | With `--store`: a comment kept with the saved project (100 characters). |
+| `--owner <login>` | With `--store`: whose saved project it is (privileged only; by default the owner of the project). |
 
 In user mode (`--user`, i.e. from the GUI) the file is always written to stdout. When the lab defines `save_key`, the payload is encrypted. See [Save file format](internals.md#save-file-format).
 
@@ -69,7 +72,24 @@ Restores a save file as a **new** running project (fresh timestamp, current user
 
 `--instructor-mode` (privileged only) puts the new project in instructor mode. A save file never carries the mode: without the option the restored project is a normal one, whatever the saved project was.
 
+`--store <id>` restores one of the saved projects of the web site instead of a save file (see [`sre saves`](#sre-saves-list--delete-id)); `--owner <login>` (privileged only) names whose.
+
+A lab that sets `allow_local_save_restore = False` is neither saved to a file nor restored from one in user mode (`sre save` to stdout, `sre restore -`): only `--store`. Privileged callers and the web agent, whose streams are the saved projects themselves, are not concerned. A project of an exam of the web site is not saved by its owner, to a file or with `--store`, as on a host in exam mode.
+
 `--engine <engine>` (privileged only) names the container engine of the new project, as for `sre start`. A save file does not carry an engine either: whatever engine made it, the new project gets the first engine of the host that its lab accepts.
+
+### `sre saves list | delete <id>`
+
+The saved projects of the [web front-end](web.md) used from the host itself: what **File → Save Project** and **File → Restore Project** of the GUI run. The store is the directory the web agent of the host is configured with (`[saves] dir` of its `agent.toml`, read by `sre` while it is still root): a save made here is found on the web site and on every pool host, a save made there is found here, and both count in the same limit. `sre` never writes in that directory itself: each access runs the helper program of the web front-end as the `sre` account, as the agent does. A host without web agent, without `[saves] dir`, or with `[saves] local = false`, has no saved projects for these commands (and the GUI keeps to its file dialogs there).
+
+| Command | Description |
+|---------|-------------|
+| `sre saves list [--json]` | The saved projects of the caller, the newest first, with whether each can be restored here. `--json` is what the GUI reads: `configured` (the host has saved projects), `available` and `reason`, `saves`, `quota` (`max`, 0 = no limit, and `used`). With `--json` a host without saved projects is an answer (`configured: false`), not an error. |
+| `sre saves delete <id>` | Delete one. |
+| `sre save --store [--comment <text>] <running_lab>` | Save a running project there. |
+| `sre restore --store <id>` | Restore one as a new running project. |
+
+In user mode a caller sees, restores and deletes their own saved projects only (a save shared with a group is restored from the web site, which knows the groups). A privileged caller names the owner with `--owner <login>`; without it `saves list` lists everybody's, `save --store` saves for the owner of the project and `restore --store` finds the save by its id. The rules are those of the web site: the lab must be in the caller's lab list, when saving (a project started from a path is not kept) and when restoring; a save made on another architecture is not restored; a save of an exam project is restored by privileged callers only; the limit is `[saves] local_max_per_user` (5; `local_max_per_instructor`, 0 = none, for the members of `admin_gids` / `admin_uids` of `params.py`), counted with the saves made on the web site; a save needs `min_free_mb` of free space and is refused beyond `max_size_mb`. None of these commands runs in exam mode.
 
 ### `sre wipe`
 

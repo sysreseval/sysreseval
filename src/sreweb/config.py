@@ -1421,6 +1421,14 @@ class SavesConfig:
     max_concurrent: int = 1           # saves running at once on this host
     timeout: float = 30.0             # seconds for one access to the directory (a listing, a deletion): a
                                       # volume that hangs must not hang the agent
+    # The three keys below are not the agent's: `sre` itself reads them on this host (SRE/save_store.py),
+    # for the saves made and restored there without the web site (the Qt GUI: `sre save --store`,
+    # `sre restore --store`, `sre saves`).  The saves of a user count together wherever they were made.
+    local: bool = True                # false: the directory is for the web site only on this host
+    local_max_per_user: int = 5       # saved projects a user may have when saving there (0 = no limit):
+                                      # keep it equal to [saves] max_per_user of the portal's web.toml
+    local_max_per_instructor: int = 0  # ... and an instructor (a member of admin_gids / admin_uids of
+                                       # params.py), as max_per_instructor of the portal
 
 
 def _check_saves(s: SavesConfig, path: str):
@@ -1429,7 +1437,10 @@ def _check_saves(s: SavesConfig, path: str):
         raise ConfigError(f"{where}dir must be an absolute path")
     if not isinstance(s.user, str) or (s.user and not _USER_RE.match(s.user)):
         raise ConfigError(f"{where}user must be a system user name (or empty)")
-    for name, least in (('max_size_mb', 1), ('min_free_mb', 0), ('max_concurrent', 1)):
+    if not isinstance(s.local, bool):
+        raise ConfigError(f"{where}local must be true or false")
+    for name, least in (('max_size_mb', 1), ('min_free_mb', 0), ('max_concurrent', 1),
+                        ('local_max_per_user', 0), ('local_max_per_instructor', 0)):
         value = getattr(s, name)
         if isinstance(value, bool) or not isinstance(value, int) or value < least:
             raise ConfigError(f"{where}{name} must be an integer, {least} or more")

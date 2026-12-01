@@ -1,6 +1,7 @@
 """``sre restore <save_file>``: restore a save file produced by ``sre save`` as a **new**
 running project (fresh timestamp, current user).  ``-`` reads the file from stdin, the only
 form accepted in user mode (the GUI, running as the student, opens the file itself).
+``--store ID`` restores one of the saved projects of the web site instead (``save_store.py``).
 """
 import datetime
 import os
@@ -11,18 +12,19 @@ import sys
 import tempfile
 from pathlib import Path
 
-from .save import ensure_save_tmp_dir, get_save_key
+from .save import NO_LOCAL_RESTORE, ensure_save_tmp_dir, get_save_key
+from .saves import labs_of_the_caller, owner_of_the_call, the_store, why_not_restorable
 from .start import ProjectSetup, check_grade_class, create_project_directories, engine_of_new_project, \
     finalize_project, quit_if_no_switch_modes, requested_engine, reserve_room, rollback_project
-from .. import params
+from .. import params, save_store
 from ..engine import get_engine
 from ..files_transfert import deploy_exetests
 from ..params import SRE
 from ..progress import register_progress_handlers, emit_project_created
 from ..save_archive import DecryptingReader, derive_key, extract_payload, header_aad, \
     lab_cli_arg_from_lab_name, read_header
-from ..utils import error_quit, in_user_mode, log_error, set_lab_dir_and_import_module, \
-    user_not_allowed_in_exam_mode
+from ..utils import called_by_web_agent, error_quit, in_user_mode, local_save_restore_allowed, log_error, \
+    set_lab_dir_and_import_module, user_not_allowed_in_exam_mode
 from ..utils_privileges import drop_privileges_permanently_if_not_needed, drop_privileges_temporarily, \
     gain_privileges, gain_privileges_if_needed, set_sudo_uid_for_username
 
@@ -34,6 +36,18 @@ def action_restore():
         error_quit("--instructor-mode is not available in user mode")
     user_not_allowed_in_exam_mode()
     save_file = SRE.args.save_file
+    store_id = getattr(SRE.args, 'store', None)
+    if store_id:
+        if save_file is not None:
+            error_quit("--store names the saved project: no save file with it")
+        running_lab_name = restore_from_store(store_id, instructor_mode, engine)
+        if not in_user_mode():
+            print(running_lab_name)
+        return
+    if getattr(SRE.args, 'owner', None):
+        error_quit("--owner goes with --store")
+    if save_file is None:
+        error_quit(f"which save file? ('{params.save_stdio_arg}' reads it from stdin; --store ID for a saved project)")
     if save_file == params.save_stdio_arg:
         source = sys.stdin.buffer
     else:
@@ -46,18 +60,62 @@ def action_restore():
             error_quit(f"cannot open '{save_file}': {e}")
         finally:
             drop_privileges_temporarily()
+    # what the web agent restores comes from the saved projects, never from a file of the user
     running_lab_name = do_action_restore(source, register_progress=True, instructor_mode=instructor_mode,
-                                         engine=engine)
+                                         engine=engine,
+                                         from_a_file_of_the_user=in_user_mode() and not called_by_web_agent())
     if not in_user_mode():
         print(running_lab_name)
 
 
+def restore_from_store(save_id: str, instructor_mode: bool = False, engine: str | None = None) -> str:
+    """``sre restore --store ID``: one of the saved projects of the caller (of ``--owner``, or
+    whoever has that id, for a privileged caller) restored as a new project, under the rules
+    of the web agent (``save_restore``); the new running lab name."""
+    store = the_store()
+    try:
+        if in_user_mode() or getattr(SRE.args, 'owner', None):
+            owner = owner_of_the_call(store)
+        else:
+            if not store.keys.valid_id(save_id):
+                raise save_store.StoreRefused(save_store.UNKNOWN)
+            owners = [entry[store.keys.KEY_OWNER] for entry in store.list()[save_store.ANSWER_SAVES]
+                      if entry[store.keys.KEY_ID] == save_id]
+            if len(owners) != 1:
+                raise save_store.StoreRefused(save_store.UNKNOWN)
+            owner = owners[0]
+        entry = store.get(owner, save_id)
+        why_not = why_not_restorable(store, entry, labs_of_the_caller())
+        if why_not:
+            error_quit(f"this saved project cannot be restored here: {why_not}")
+        reader = store.reader(owner, save_id)
+        try:
+            return do_action_restore(reader, register_progress=True, instructor_mode=instructor_mode,
+                                     engine=engine)
+        except BaseException:
+            # a save the store refuses to give whole (damaged, removed meanwhile) reaches the
+            # restore cut short: what the store says is the reason to tell, after the other
+            refusal = reader.refusal()
+            if refusal is not None:
+                raise refusal from None
+            raise
+        finally:
+            reader.close()
+    except save_store.StoreRefused as e:
+        error_quit(e.message)
+
+
 def do_action_restore(source, register_progress: bool = False, instructor_mode: bool = False,
-                      engine: str | None = None) -> str:
+                      engine: str | None = None, from_a_file_of_the_user: bool = False) -> str:
     """Restore the save file read from the binary stream *source*; return the new running lab name.
     *instructor_mode* puts the new project in instructor mode (a save file does not carry it).
     *engine*: the container engine a privileged caller asks for; without one the new project
-    gets the first engine of the host that its lab accepts, whatever engine made the save."""
+    gets the first engine of the host that its lab accepts, whatever engine made the save.
+    *from_a_file_of_the_user*: the stream is a file a student gives (a user-mode restore from
+    stdin that is not the web agent's), which a lab may refuse (``allow_local_save_restore =
+    False``).  A *source* with a ``drain()`` (a saved project of the store) is read to its end
+    and checked before anything is started."""
+    whole_source = source
     meta, header_json = read_header(source)
 
     lab_cli_arg, is_path = lab_cli_arg_from_lab_name(meta.lab_name)
@@ -71,6 +129,8 @@ def do_action_restore(source, register_progress: bool = False, instructor_mode: 
             start_projet=True, lab_cli_arg=lab_cli_arg, path=None)
     if not getattr(module_rvlab, 'allow_save_restore', False):
         error_quit("save/restore is not allowed for this lab (set allow_save_restore = True in the lab file)")
+    if from_a_file_of_the_user and not local_save_restore_allowed(module_rvlab):
+        error_quit(NO_LOCAL_RESTORE)
     engine = engine_of_new_project(module_rvlab, engine)
     get_engine(engine).require_save_restore()
     check_grade_class(module_rvlab, current_srelab_file)
@@ -95,6 +155,9 @@ def do_action_restore(source, register_progress: bool = False, instructor_mode: 
         saved = extract_payload(source, tmp)
         if isinstance(source, DecryptingReader):
             source.finish()
+        drain = getattr(whole_source, 'drain', None)
+        if drain is not None:
+            drain()     # a saved project the store found damaged ends here, nothing started
 
         data = module_rvlab.Data.load_from_json_file(os.path.join(tmp, params.data_json_name))
 

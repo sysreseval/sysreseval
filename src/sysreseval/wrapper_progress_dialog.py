@@ -24,6 +24,9 @@ class WrapperProgressDialog(QDialog):
         self._stdout_file = stdout_file
         self._stderr_buf = ""
         self._last_plain_stderr: str = ""
+        # what the command wrote on its standard output, once it ended (nothing when that
+        # output goes to a file)
+        self.output: bytes = b""
         self._process: QProcess | None = None
 
         self.setWindowTitle(title)
@@ -134,6 +137,8 @@ class WrapperProgressDialog(QDialog):
 
     def _on_finished(self, exit_code: int, _exit_status):
         self._read_stderr()  # flush any remaining buffered output
+        if self._stdout_file is None:
+            self.output = bytes(self._process.readAllStandardOutput().data())
         if exit_code == 0:
             self.accept()
             return
@@ -169,6 +174,36 @@ class SaveProjectDialog(WrapperProgressDialog):
 
     def _failure_text(self, exit_code: int, detail: str) -> str:
         return self.tr("Failed to save project (exit code {code}){detail}.").format(
+            code=exit_code, detail=detail)
+
+
+class SaveToStoreDialog(WrapperProgressDialog):
+    """Runs 'sre-wrapper save --store [--comment TEXT] <running_lab>': the project goes to the
+    saved projects of the user (those of the web site), not to a file."""
+
+    def __init__(self, running_lab_name: str, comment: str = '', parent=None):
+        args = ["save", "--store"]
+        if comment:
+            args.append("--comment=" + comment)     # one argument: a comment may start with a dash
+        super().__init__(args + ["--", running_lab_name],
+                         title=self.tr("Saving project"),
+                         initial_label=self.tr("Saving project…"), parent=parent)
+
+    def _failure_text(self, exit_code: int, detail: str) -> str:
+        return self.tr("Failed to save project (exit code {code}){detail}.").format(
+            code=exit_code, detail=detail)
+
+
+class RestoreFromStoreDialog(WrapperProgressDialog):
+    """Runs 'sre-wrapper restore --store <id>': one of the saved projects of the user."""
+
+    def __init__(self, save_id: str, parent=None):
+        super().__init__(["restore", "--store", save_id],
+                         title=self.tr("Restoring project"),
+                         initial_label=self.tr("Restoring project…"), parent=parent)
+
+    def _failure_text(self, exit_code: int, detail: str) -> str:
+        return self.tr("Failed to restore project (exit code {code}){detail}.").format(
             code=exit_code, detail=detail)
 
 

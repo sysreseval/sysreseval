@@ -2,9 +2,13 @@
 engine, with the patched Kathara ``save_lab``, + the project files) into a single save file.
 
 In user mode the file is written to stdout (the GUI, running as the student, redirects it
-to the file chosen in the dialog); privileged users may use ``-o FILE``.
+to the file chosen in the dialog); privileged users may use ``-o FILE``.  ``--store`` sends
+it to the saved projects of the web site instead (``save_store.py``), where the user finds it
+on every host and on the web site, and which a lab may be restricted to
+(``allow_local_save_restore = False``: no file of the student).
 """
 import datetime
+import json
 import os
 import pwd
 import secrets
@@ -12,29 +16,77 @@ import sys
 import tempfile
 from pathlib import Path
 
+from .saves import check_limit, labs_of_the_caller, owner_of_the_call, the_store
 from .state import do_action_state
-from .. import params
+from .. import params, save_store
 from ..params import SRE
-from ..save_archive import (SaveMeta, EncryptingWriter, derive_key, header_aad, write_header,
-                            write_payload)
-from ..utils import error_quit, in_user_mode, resolve_running_lab_name, set_all_variables_for_action, \
-    user_not_allowed_in_exam_mode
+from ..save_archive import (SaveMeta, EncryptingWriter, derive_key, header_aad, lab_cli_arg_from_lab_name,
+                            write_header, write_payload)
+from ..utils import called_by_web_agent, error_quit, in_user_mode, local_save_restore_allowed, \
+    resolve_running_lab_name, set_all_variables_for_action, user_not_allowed_in_exam_mode
 from ..utils_privileges import drop_privileges_temporarily, gain_privileges, set_sudo_uid_for_username
+
+
+#: what a student is told for a lab that sets allow_local_save_restore = False
+NO_LOCAL_SAVE = "this lab is not saved to a file: only into your saved projects"
+NO_LOCAL_RESTORE = "this lab is not restored from a file: only from your saved projects"
 
 
 def action_save():
     user_not_allowed_in_exam_mode()
     output = getattr(SRE.args, 'output', None)
     full_images = bool(getattr(SRE.args, 'full_images', False))
+    to_store = bool(getattr(SRE.args, 'store', False))
+    comment = getattr(SRE.args, 'comment', None)
     if in_user_mode():
         if output is not None:
             error_quit("-o/--output is not available in user mode (the save file is written to stdout)")
         if full_images:
             error_quit("--full-images is only available to privileged users")
+    if to_store and (output is not None or full_images):
+        error_quit("--store goes with neither -o/--output nor --full-images")
+    if not to_store and (comment is not None or getattr(SRE.args, 'owner', None)):
+        error_quit("--comment and --owner go with --store")
     # The ownership check is in resolve_running_lab_name (user mode: the caller's own projects
     # and those started by root, `sre start -p ...`, which stay savable from the GUI).
     running_lab_name = resolve_running_lab_name(SRE.args.running_lab)
-    do_action_save(running_lab_name=running_lab_name, output=output, full_images=full_images)
+    # a project of an exam of the web site (the mark of the web agent of the host): its owner
+    # does not save it, to a file or to the saved projects, as on a host in exam mode
+    if in_user_mode() and running_lab_name in save_store.host.exam_projects:
+        error_quit("an exam project cannot be saved")
+    if to_store:
+        save_to_store(running_lab_name, comment or '')
+        return
+    # what the web agent saves goes to the saved projects, never to a file of the user
+    do_action_save(running_lab_name=running_lab_name, output=output, full_images=full_images,
+                   to_a_file_of_the_user=in_user_mode() and not called_by_web_agent())
+
+
+def save_to_store(running_lab_name: str, comment: str):
+    """``sre save --store``: the project saved as a new saved project of the caller (of
+    ``--owner``, else of the owner of the project, for a privileged caller), under the rules
+    of the web agent (``project_save``): a lab of the list of the labs — a project started
+    from a path would not be restored —, the limit of the user, room in the store.  Prints
+    the entry of the save, one line of JSON."""
+    store = the_store()
+    project_owner = params.get_username_from_running_lab_name(running_lab_name)
+    owner = owner_of_the_call(store, default=project_owner)
+    lab, is_path = lab_cli_arg_from_lab_name(params.get_lab_name_from_running_lab_name(running_lab_name))
+    if is_path or lab not in labs_of_the_caller():
+        error_quit("this project cannot go to the saved projects: its lab is not in the list of the labs")
+    keys = store.keys
+    sidecar = {keys.KEY_FULLNAME: save_store.fullname_of(owner), keys.KEY_GROUP: '',
+               keys.KEY_PROJECT: running_lab_name, keys.KEY_PROJECT_OWNER: project_owner,
+               keys.KEY_COMMENT: comment, keys.KEY_EXAM: running_lab_name in store.exam_projects,
+               keys.KEY_INSTRUCTOR_MODE: os.path.exists(params.instructor_mode_marker_filename(running_lab_name))}
+    try:
+        listing = store.list(owner)
+        check_limit(store, owner, listing)
+        store.check_space(listing)
+        entry = store.save(owner, lambda stream: do_action_save(running_lab_name, out_fileobj=stream), sidecar)
+    except save_store.StoreRefused as e:
+        error_quit(e.message)
+    print(json.dumps(entry, ensure_ascii=False))
 
 
 def ensure_save_tmp_dir():
@@ -67,12 +119,16 @@ def get_save_key(module_rvlab):
 
 
 def do_action_save(running_lab_name: str, output: str | None = None, full_images: bool = False,
-                   out_fileobj=None):
+                   out_fileobj=None, to_a_file_of_the_user: bool = False):
     """Save *running_lab_name* to ``output`` (a path), to ``out_fileobj`` (a binary stream)
-    or, when both are None, to stdout."""
+    or, when both are None, to stdout.  *to_a_file_of_the_user*: the save file will be a
+    student's (a user-mode save to stdout that is not the web agent's), which a lab may refuse
+    (``allow_local_save_restore = False``)."""
     module_rvlab, net_scheme = set_all_variables_for_action(running_lab_name=running_lab_name)
     if not getattr(module_rvlab, 'allow_save_restore', False):
         error_quit("save/restore is not allowed for this lab (set allow_save_restore = True in the lab file)")
+    if to_a_file_of_the_user and not local_save_restore_allowed(module_rvlab):
+        error_quit(NO_LOCAL_SAVE)
     engine = net_scheme.engine
     engine.require_save_restore(full_images=full_images)
     save_key = get_save_key(module_rvlab)

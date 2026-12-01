@@ -40,6 +40,9 @@ def mock_sre_args():
     mock.engine = None                 # `--engine`: a child mock would be taken for the name of an engine
     mock.from_other_stores = False     # `sre preload-images --from-other-stores`
     mock.update_web = False            # `sre re-eval --update-web` would write under /var/lib/sre
+    mock.store = None                  # `sre save --store` / `sre restore --store ID`: the saved projects, not a file
+    mock.comment = None                # ... and what goes with it
+    mock.owner = None
     params.SRE.args = mock
     yield mock
     params.SRE.args = None

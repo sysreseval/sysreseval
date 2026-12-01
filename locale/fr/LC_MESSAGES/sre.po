@@ -893,3 +893,30 @@ msgstr "avertissement : un enregistrement sans running_lab_name est ignoré"
 
 msgid "invalid JSON on stdin: {e}"
 msgstr "JSON invalide sur stdin : {e}"
+
+msgid "save into the saved projects of the web site instead of a file (prints the new saved project as JSON)"
+msgstr "enregistrer dans les projets enregistrés du site web plutôt que dans un fichier (affiche le nouveau projet enregistré en JSON)"
+
+msgid "with --store: a comment kept with the saved project"
+msgstr "avec --store : un commentaire conservé avec le projet enregistré"
+
+msgid "with --store: whose saved project it is (privileged only)"
+msgstr "avec --store : à qui appartient le projet enregistré (utilisateurs privilégiés uniquement)"
+
+msgid "restore this saved project of the web site instead of a save file (an id of 'sre saves list')"
+msgstr "restaurer ce projet enregistré du site web plutôt qu'un fichier de sauvegarde (un identifiant de 'sre saves list')"
+
+msgid "The saved projects of the web site on this host: list them, or delete one"
+msgstr "Les projets enregistrés du site web sur cette machine : les lister, ou en supprimer un"
+
+msgid "list the saved projects, or delete the one named"
+msgstr "lister les projets enregistrés, ou supprimer celui qui est nommé"
+
+msgid "the saved project to delete"
+msgstr "le projet enregistré à supprimer"
+
+msgid "print JSON (what the graphical interface reads)"
+msgstr "afficher du JSON (ce que lit l'interface graphique)"
+
+msgid "whose saved projects (privileged only; everybody by default)"
+msgstr "les projets enregistrés de qui (utilisateurs privilégiés uniquement ; tout le monde par défaut)"

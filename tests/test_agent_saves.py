@@ -89,9 +89,19 @@ class TestConfig:
         assert cfg.saves.dir == '/srv/saves' and cfg.saves.max_size_mb == 100 and cfg.saves.timeout == 45
         assert cfg.timeouts['save'] == 1200 and cfg.timeouts['restore'] == 600
 
+    def test_the_keys_of_the_saves_made_on_the_host_itself(self):
+        """Read by `sre` (SRE/save_store.py), not by the agent, which must accept them: an
+        unknown key stops it."""
+        cfg = agent_config_from_dict({'token': TOKEN})
+        assert (cfg.saves.local, cfg.saves.local_max_per_user, cfg.saves.local_max_per_instructor) == (True, 5, 0)
+        cfg = agent_config_from_dict({'token': TOKEN, 'saves': {
+            'dir': '/srv/saves', 'local': False, 'local_max_per_user': 0, 'local_max_per_instructor': 12}})
+        assert (cfg.saves.local, cfg.saves.local_max_per_user, cfg.saves.local_max_per_instructor) == (False, 0, 12)
+
     @pytest.mark.parametrize('section', [
         {'dir': 'relative'}, {'dir': 3}, {'user': 'Bad User'}, {'max_size_mb': 0}, {'max_size_mb': True},
         {'min_free_mb': -1}, {'max_concurrent': 0}, {'timeout': 0}, {'unknown': 1},
+        {'local': 'yes'}, {'local': 1}, {'local_max_per_user': -1}, {'local_max_per_instructor': True},
     ])
     def test_refused(self, section):
         with pytest.raises(ConfigError):

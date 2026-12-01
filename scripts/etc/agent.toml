@@ -172,6 +172,12 @@ at_start = false
 # where sre save builds its archive (/var/lib/sre/tmp); max_concurrent: saves running at once on
 # this host; timeout: the time one access to the directory may take (a volume that hangs).
 # On the portal: [saves] enabled = true of web.toml, and the limit of saved projects per user.
+# The same directory serves the Qt GUI of this host (File → Save Project / Restore Project:
+# `sre save --store`, `sre restore --store`, `sre saves`), which `sre` reads here itself:
+# local = false keeps the directory for the web site; local_max_per_user and
+# local_max_per_instructor (0 = no limit) are the limits of a user and of an instructor (a
+# member of admin_gids / admin_uids of params.py) when saving from this host: keep them equal
+# to max_per_user and max_per_instructor of the portal, the saves counting together.
 # [saves]
 # dir = "/srv/sre-saves"
 # user = "sre"
@@ -179,3 +185,6 @@ at_start = false
 # min_free_mb = 2048
 # max_concurrent = 1
 # timeout = "30s"
+# local = true
+# local_max_per_user = 5
+# local_max_per_instructor = 0

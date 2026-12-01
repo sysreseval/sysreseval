@@ -11,7 +11,8 @@ from datetime import datetime, timedelta
 from pathlib import Path
 
 from .params import SRE
-from . import params
+from . import access, params
+from .origin import project_origin
 from .instructor_text import set_instructor_context
 from .common import TranslatedText, project_accessible
 
@@ -60,6 +61,21 @@ def user_not_allowed():
 
 def in_user_mode():
     return hasattr(SRE.args, "user") and SRE.args.user
+
+def called_by_web_agent() -> bool:
+    """This command was run by the web agent of the host for a browser user (``origin.py``:
+    never true on the student path, where sudo built the environment).  What the agent saves
+    goes to the saved projects of the web site and what it restores comes from them, never a
+    file of the user."""
+    by_sudo = access.launched_by_sudo(os.environ, params.sre_exe)
+    return project_origin(os.environ, by_sudo=by_sudo) == params.origin_web
+
+
+def local_save_restore_allowed(module_rvlab) -> bool:
+    """The lab lets a student save it to a file of theirs and restore it from one
+    (``allow_local_save_restore``, true unless the lab says otherwise)."""
+    return bool(getattr(module_rvlab, params.allow_local_save_restore_attribute, True))
+
 
 def exam_mode_is_on():
     exam_path = Path(params.sre_pub_dir) / params.exam_json_name

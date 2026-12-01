@@ -824,6 +824,28 @@ save_meta_kdf_salt = "kdf_salt"
 save_meta_kdf_iterations = "kdf_iterations"
 save_kdf_iterations = 600_000
 save_cipher_chunk_size = 16 * 1024 * 1024
+# The saved projects of the web site used from the host itself (`sre save --store`, `sre restore --store`,
+# `sre saves`: SRE/save_store.py, the store of `[saves]` of agent_config_file).  The keys of what
+# `sre saves list --json` prints, read by the Qt GUI:
+saves_configured_keyword = "configured"   # this host has a store of saved projects (false: the GUI keeps to its files)
+saves_available_keyword = "available"     # ... and it can be used now
+saves_reason_keyword = "reason"           # why it cannot ('' when it can)
+saves_list_keyword = "saves"              # the saves of the user: the keys of a sidecar (sreweb/savestore.py) + the three below
+saves_restorable_keyword = "restorable"   # this save can be restored on this host by this user
+saves_why_not_keyword = "why_not"         # why not ('' when it can)
+saves_lab_title_keyword = "lab_title"     # the title of its lab, as `sre list --with-titles` gives it (dict | str | None)
+saves_quota_keyword = "quota"             # {"max": how many the user may have (0: no limit), "used": how many they have}
+saves_quota_max_keyword = "max"
+saves_quota_used_keyword = "used"
+# ... and the keys of a save the GUI shows (those of sreweb/savestore.py: tests/test_save_store.py checks them)
+saves_id_keyword = "id"
+saves_lab_keyword = "lab"
+saves_comment_keyword = "comment"
+saves_saved_at_keyword = "saved_at"
+saves_size_keyword = "size"
+# Lab attribute (True when the lab does not set it; read only with allow_save_restore): students may save the lab
+# to a file of theirs and restore it from one.  False: only into the saved projects above, which they cannot write.
+allow_local_save_restore_attribute = "allow_local_save_restore"
 
 self_grade_timestamp_dir = sre_pub_dir + "/last_self_grades"
 

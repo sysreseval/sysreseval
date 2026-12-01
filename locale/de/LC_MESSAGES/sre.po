@@ -888,3 +888,30 @@ msgstr "Warnung: ein Datensatz ohne running_lab_name wird übersprungen"
 
 msgid "invalid JSON on stdin: {e}"
 msgstr "ungültiges JSON auf stdin: {e}"
+
+msgid "save into the saved projects of the web site instead of a file (prints the new saved project as JSON)"
+msgstr "in den gesicherten Projekten der Website statt in einer Datei sichern (gibt das neue gesicherte Projekt als JSON aus)"
+
+msgid "with --store: a comment kept with the saved project"
+msgstr "mit --store: ein Kommentar, der mit dem gesicherten Projekt aufbewahrt wird"
+
+msgid "with --store: whose saved project it is (privileged only)"
+msgstr "mit --store: wem das gesicherte Projekt gehört (nur privilegierte Benutzer)"
+
+msgid "restore this saved project of the web site instead of a save file (an id of 'sre saves list')"
+msgstr "dieses gesicherte Projekt der Website statt einer Sicherungsdatei wiederherstellen (eine Kennung aus 'sre saves list')"
+
+msgid "The saved projects of the web site on this host: list them, or delete one"
+msgstr "Die gesicherten Projekte der Website auf diesem Rechner: auflisten oder eines löschen"
+
+msgid "list the saved projects, or delete the one named"
+msgstr "die gesicherten Projekte auflisten oder das angegebene löschen"
+
+msgid "the saved project to delete"
+msgstr "das zu löschende gesicherte Projekt"
+
+msgid "print JSON (what the graphical interface reads)"
+msgstr "JSON ausgeben (was die grafische Oberfläche liest)"
+
+msgid "whose saved projects (privileged only; everybody by default)"
+msgstr "wessen gesicherte Projekte (nur privilegierte Benutzer; standardmäßig alle)"

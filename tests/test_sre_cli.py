@@ -19,7 +19,7 @@ from unittest.mock import MagicMock
 
 import pytest
 
-from SRE import params, utils_privileges
+from SRE import params, save_store, utils_privileges
 
 SRE_PY = Path(__file__).parent.parent / 'src' / 'sre.py'
 _ACTION_IMPORT_RE = re.compile(r'^from (SRE\.command\.\w+) import (.+)$', re.MULTILINE)
@@ -125,6 +125,64 @@ class TestParsing:
 
     def test_restore_without_the_option(self, sre_cli):
         assert sre_cli(['restore', 'p.sre']).args.instructor_mode is False
+
+    def test_the_saved_projects_of_the_web_site(self, sre_cli):
+        """`sre save --store`, `sre restore --store ID`, `sre saves list | delete ID`."""
+        result = sre_cli(['save', '--store', '--comment', 'before exercise 3', 'p'])
+        assert result.code == 0 and result.events[-1] == 'action_save'
+        assert (result.args.store, result.args.comment, result.args.owner, result.args.running_lab) == (
+            True, 'before exercise 3', None, 'p')
+        result = sre_cli(['save', 'p'])
+        assert (result.args.store, result.args.comment, result.args.owner) == (False, None, None)
+        # as the graphical interface gives it: one argument, whatever the comment starts with
+        result = sre_cli(['save', '--store', '--comment=-o x', '--', 'p'])
+        assert result.code == 0 and (result.args.comment, result.args.running_lab) == ('-o x', 'p')
+        result = sre_cli(['restore', '--store', '20261201101500-0a1b2c3d', '--owner', 'bob'])
+        assert result.code == 0 and result.events[-1] == 'action_restore'
+        assert (result.args.store, result.args.owner, result.args.save_file) == ('20261201101500-0a1b2c3d', 'bob', None)
+        result = sre_cli(['restore', '-'])
+        assert (result.args.store, result.args.owner, result.args.save_file) == (None, None, '-')
+        result = sre_cli(['saves', 'list', '--json'])
+        assert result.code == 0 and result.events[-1] == 'action_saves'
+        assert (result.args.saves_action, result.args.json, result.args.save_id, result.args.owner) == (
+            'list', True, None, None)
+        result = sre_cli(['saves', 'delete', '20261201101500-0a1b2c3d', '--owner', 'bob'])
+        assert (result.args.saves_action, result.args.json, result.args.save_id, result.args.owner) == (
+            'delete', False, '20261201101500-0a1b2c3d', 'bob')
+
+    def test_saves_lists_or_deletes(self, sre_cli, capsys):
+        assert sre_cli(['saves', 'purge']).code == 2
+        assert sre_cli(['saves']).code == 2
+        capsys.readouterr()
+
+    @pytest.mark.parametrize('argv', [['save', 'p'], ['save', '--store', 'p'], ['restore', '-'],
+                                      ['restore', '--store', 'x'], ['saves', 'list']])
+    def test_the_saved_projects_of_the_host_are_read_while_the_command_is_root(self, sre_cli, monkeypatch, argv):
+        """The configuration of the web agent is readable by root alone: read before any
+        drop, then never again (a command that stops there has dropped nothing yet)."""
+        def stop_here():
+            raise SystemExit(77)
+        monkeypatch.setattr(save_store, 'load', stop_here)
+        result = sre_cli(argv)
+        assert result.code == 77 and result.events == []
+
+    def test_no_other_command_reads_them_nor_a_caller_that_is_not_root(self, sre_cli, monkeypatch):
+        read = []
+        monkeypatch.setattr(save_store, 'load', lambda: read.append(True))
+        for argv in (['stop', 'p'], ['start', 'lab'], ['list']):
+            assert sre_cli(argv).code == 0
+        assert sre_cli(['saves', 'list'], uid=params.sre_uid).events[-1] == 'action_saves'
+        assert read == []
+        assert sre_cli(['saves', 'list']).events[-1] == 'action_saves' and read == [True]
+
+    def test_saves_keeps_root_for_the_account_of_the_store(self, sre_cli, monkeypatch):
+        """The helper of the store runs as its account: root is kept where the commands that
+        save and restore keep it, and given up for good where they do."""
+        monkeypatch.setattr(save_store, 'load', lambda: None)
+        monkeypatch.setattr(params, 'allow_privileged_machines', True)
+        assert sre_cli(['saves', 'list']).events == ['temporary drop', 'action_saves']
+        monkeypatch.setattr(params, 'allow_privileged_machines', False)
+        assert sre_cli(['saves', 'list']).events == ['permanent drop', 'action_saves']
 
     @pytest.mark.parametrize('command', [SET, REMOVE])
     def test_running_lab_argument(self, sre_cli, command):

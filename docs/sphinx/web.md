@@ -984,6 +984,20 @@ enabled = true
 The saved projects need users who log in: `enabled = true` is refused with
 `auth.mode = "anonymous"` (a pseudonym lasts as long as its cookie).
 
+**From the Qt GUI.** On a pool workstation the same directory serves the local GUI: **File → Save
+Project** and **File → Restore Project** offer the saved projects of the user first (see
+[GUI](gui.md)), through `sre save --store`, `sre restore --store` and `sre saves` (see
+[CLI](cli.md)). `sre` reads `[saves]` of the `agent.toml` of the host while it is still root and
+runs the same helper program as the agent, as the same account: nothing to set up, a host that
+saves for the web site saves for the GUI. A save made there appears on the *Saved projects* page
+within its cache (thirty seconds, or its **Refresh** button), with an empty group: the
+workstation does not know the department of the user. Three keys of `[saves]` are read by `sre`
+and not by the agent: `local = false` keeps the directory for the web site on that host;
+`local_max_per_user` (5) and `local_max_per_instructor` (0: no limit) are the limits of a user
+and of an instructor (a member of `admin_gids` / `admin_uids` of `params.py`) when saving from
+the host: keep them equal to `max_per_user` and `max_per_instructor` of the portal, the saves
+being counted together wherever they were made. The GUI lists the user's own saves only.
+
 **A host that cannot use the volume.** A host whose `agent.toml` names a directory it cannot use
 — the volume is not mounted, the marker was never created, the directory does not belong to
 `sre` — saves and restores nothing, and its projects have no *Save Project* button; the other

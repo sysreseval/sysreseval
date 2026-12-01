@@ -23,6 +23,17 @@ The project tabs are the projects of the logged-in user, plus those started on t
 
 **File → Restore Project** (always available outside exam mode) asks for a `.sre` file and runs `sre-wrapper restore -` with the file on stdin, showing the same image-pull / machine-start progress as **Open Project**. The saved project comes back as a **new** tab (new instance); the original one, if still open, is untouched. Only files are restored — the lab's `restore` state relaunches its services.
 
+### The saved projects of the web site
+
+On a workstation that has the saved projects of the [web front-end](web.md) (*Saved projects* there: a volume owned by `sre` that every pool host mounts), the same two entries offer them first:
+
+- **File → Save Project** opens a small dialog. *In my saved projects* (selected; it shows how many the user has, of how many they may have) takes an optional comment and runs `sre-wrapper save --store`: the save belongs to the user, is found on every workstation and on the web site, and counts in the same limit as the saves made there. *In a file…* is the file dialog described above. At the limit, the dialog says so and **My saved projects…** lists the saves, to delete one.
+- **File → Restore Project** opens *My saved projects*: the saves of the user, made in the GUI or on the web site, the newest first (project, comment, date, size). **Restore** runs `sre-wrapper restore --store <id>`, **Delete** removes a save after a confirmation, **From a file…** is the file dialog described above. A save that cannot be restored on this workstation (its lab is not one the user can start here, it was made on another kind of machine) is listed in grey with the reason.
+
+The GUI shows the user's own saves only: a save shared with a group is restored from the web site, where the sharing is also decided. On a workstation without saved projects (no web agent, or no `[saves] dir` in its configuration) both entries open the file dialogs directly, as before; the GUI asks `sre` once per session (`sre saves list --json`).
+
+A lab may keep its saves out of the files of the students with `allow_local_save_restore = False` (see [Lab Authoring](lab-authoring.md)): *In a file…* is then greyed, a file of that lab is not restored, and on a workstation without saved projects the lab has no **Save Project** entry.
+
 ## Exporting a project
 
 **File → Export Kathara Project** (enabled unless the lab sets `export_kathara_project = False`) runs `sre-wrapper export <project>` with the display settings of the Schema tab and writes `~/<lab>.zip`: the Kathara project (`lab.conf`, the files of every machine but the hidden ones) with `schema.pdf` and `informations.pdf`.

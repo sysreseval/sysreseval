@@ -252,6 +252,32 @@ class TestASavableLabDoesNotWorkOnTheHost:
         out = capsys.readouterr().out
         assert "ok  allow_save_restore with save_key" in out and "All checks passed." in out
 
+    def test_with_the_saves_kept_in_the_saved_projects(self, check_env, capsys):
+        """`allow_local_save_restore = False`: a student never holds a save file of the lab, nor
+        restores one: what the lab does on the host is done with what sre saved."""
+        check_env('store_only.py', lambda t: _with_state('initial', "self.host_cmd('openssl version')")(t)
+                  + '\nallow_local_save_restore = False\n')
+        action_check()
+        out = capsys.readouterr().out
+        assert ("ok  allow_save_restore with allow_local_save_restore = False: the saves stay in the saved "
+                "projects, which a student cannot write") in out
+        assert "All checks passed." in out and "FAIL" not in out
+
+    def test_the_advice_names_the_three_ways(self, check_env, capsys):
+        check_env('host.py', _with_state('initial', "self.host_cmd('openssl version')"))
+        with pytest.raises(SystemExit):
+            action_check()
+        out = capsys.readouterr().out
+        assert "Set save_key" in out and "allow_local_save_restore = False" in out and "do not" in out
+
+    def test_the_parameter_of_the_local_saves_without_saving(self, check_env, capsys):
+        check_env('unsaved_local.py', lambda t: t.replace('allow_save_restore = True', '')
+                  + '\nallow_local_save_restore = False\n')
+        action_check()
+        out = capsys.readouterr().out
+        assert "--  allow_local_save_restore is only read with allow_save_restore = True" in out
+        assert "All checks passed." in out
+
     def test_a_lab_that_does_not_allow_saving(self, check_env, capsys):
         check_env('unsaved.py', lambda t: _with_state('initial', "self.host_cmd('openssl version')")(t).replace(
             'allow_save_restore = True', ''))

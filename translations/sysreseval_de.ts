@@ -176,218 +176,230 @@
 <context>
     <name>MainWindow</name>
     <message>
-        <location filename="../src/sysreseval/main_window.py" line="255"/>
-        <location filename="../src/sysreseval/main_window.py" line="637"/>
+        <location filename="../src/sysreseval/main_window.py" line="260"/>
+        <location filename="../src/sysreseval/main_window.py" line="648"/>
         <source>Wrap</source>
         <translation>Umbruch</translation>
     </message>
     <message>
-        <location filename="../src/sysreseval/main_window.py" line="266"/>
-        <location filename="../src/sysreseval/main_window.py" line="638"/>
+        <location filename="../src/sysreseval/main_window.py" line="271"/>
+        <location filename="../src/sysreseval/main_window.py" line="649"/>
         <source>Instructor mode</source>
         <translation>Lehrkraftmodus</translation>
     </message>
     <message>
-        <location filename="../src/sysreseval/main_window.py" line="273"/>
-        <location filename="../src/sysreseval/main_window.py" line="368"/>
-        <location filename="../src/sysreseval/main_window.py" line="628"/>
+        <location filename="../src/sysreseval/main_window.py" line="278"/>
+        <location filename="../src/sysreseval/main_window.py" line="373"/>
         <location filename="../src/sysreseval/main_window.py" line="639"/>
+        <location filename="../src/sysreseval/main_window.py" line="650"/>
         <source>Settings</source>
         <translation>Einstellungen</translation>
     </message>
     <message>
-        <location filename="../src/sysreseval/main_window.py" line="279"/>
-        <location filename="../src/sysreseval/main_window.py" line="372"/>
-        <location filename="../src/sysreseval/main_window.py" line="629"/>
+        <location filename="../src/sysreseval/main_window.py" line="284"/>
+        <location filename="../src/sysreseval/main_window.py" line="377"/>
         <location filename="../src/sysreseval/main_window.py" line="640"/>
+        <location filename="../src/sysreseval/main_window.py" line="651"/>
         <source>Language</source>
         <translation>Sprache</translation>
     </message>
     <message>
-        <location filename="../src/sysreseval/main_window.py" line="304"/>
-        <location filename="../src/sysreseval/main_window.py" line="636"/>
+        <location filename="../src/sysreseval/main_window.py" line="309"/>
+        <location filename="../src/sysreseval/main_window.py" line="647"/>
         <source>closing in progress...</source>
         <translation>wird geschlossen...</translation>
     </message>
     <message>
-        <location filename="../src/sysreseval/main_window.py" line="326"/>
-        <location filename="../src/sysreseval/main_window.py" line="620"/>
+        <location filename="../src/sysreseval/main_window.py" line="331"/>
+        <location filename="../src/sysreseval/main_window.py" line="631"/>
         <source>File</source>
         <translation>Datei</translation>
     </message>
     <message>
-        <location filename="../src/sysreseval/main_window.py" line="329"/>
-        <location filename="../src/sysreseval/main_window.py" line="621"/>
+        <location filename="../src/sysreseval/main_window.py" line="334"/>
+        <location filename="../src/sysreseval/main_window.py" line="632"/>
         <source>Open Project</source>
         <translation>Projekt öffnen</translation>
     </message>
     <message>
-        <location filename="../src/sysreseval/main_window.py" line="334"/>
-        <location filename="../src/sysreseval/main_window.py" line="622"/>
-        <location filename="../src/sysreseval/main_window.py" line="1226"/>
+        <location filename="../src/sysreseval/main_window.py" line="339"/>
+        <location filename="../src/sysreseval/main_window.py" line="633"/>
+        <location filename="../src/sysreseval/main_window.py" line="1322"/>
         <source>Restore Project</source>
         <translation>Projekt wiederherstellen</translation>
     </message>
     <message>
-        <location filename="../src/sysreseval/main_window.py" line="338"/>
-        <location filename="../src/sysreseval/main_window.py" line="623"/>
-        <location filename="../src/sysreseval/main_window.py" line="1213"/>
-        <location filename="../src/sysreseval/main_window.py" line="1222"/>
+        <location filename="../src/sysreseval/main_window.py" line="343"/>
+        <location filename="../src/sysreseval/main_window.py" line="634"/>
+        <location filename="../src/sysreseval/main_window.py" line="1276"/>
+        <location filename="../src/sysreseval/main_window.py" line="1287"/>
+        <location filename="../src/sysreseval/main_window.py" line="1294"/>
+        <location filename="../src/sysreseval/main_window.py" line="1303"/>
         <source>Save Project</source>
         <translation>Projekt sichern</translation>
     </message>
     <message>
-        <location filename="../src/sysreseval/main_window.py" line="343"/>
-        <location filename="../src/sysreseval/main_window.py" line="436"/>
-        <location filename="../src/sysreseval/main_window.py" line="624"/>
+        <location filename="../src/sysreseval/main_window.py" line="348"/>
+        <location filename="../src/sysreseval/main_window.py" line="441"/>
+        <location filename="../src/sysreseval/main_window.py" line="635"/>
         <source>Close Project</source>
         <translation>Projekt schließen</translation>
     </message>
     <message>
-        <location filename="../src/sysreseval/main_window.py" line="349"/>
-        <location filename="../src/sysreseval/main_window.py" line="445"/>
-        <location filename="../src/sysreseval/main_window.py" line="625"/>
+        <location filename="../src/sysreseval/main_window.py" line="354"/>
+        <location filename="../src/sysreseval/main_window.py" line="450"/>
+        <location filename="../src/sysreseval/main_window.py" line="636"/>
         <source>Close All Projects</source>
         <translation>Alle Projekte schließen</translation>
     </message>
     <message>
-        <location filename="../src/sysreseval/main_window.py" line="356"/>
-        <location filename="../src/sysreseval/main_window.py" line="626"/>
+        <location filename="../src/sysreseval/main_window.py" line="361"/>
+        <location filename="../src/sysreseval/main_window.py" line="637"/>
         <source>Export Kathara Project</source>
         <translation>Kathara-Projekt exportieren</translation>
     </message>
     <message>
-        <location filename="../src/sysreseval/main_window.py" line="361"/>
-        <location filename="../src/sysreseval/main_window.py" line="523"/>
-        <location filename="../src/sysreseval/main_window.py" line="627"/>
+        <location filename="../src/sysreseval/main_window.py" line="366"/>
+        <location filename="../src/sysreseval/main_window.py" line="528"/>
+        <location filename="../src/sysreseval/main_window.py" line="638"/>
         <source>Export Schema to PDF</source>
         <translation>Schema als PDF exportieren</translation>
     </message>
     <message>
-        <location filename="../src/sysreseval/main_window.py" line="378"/>
-        <location filename="../src/sysreseval/main_window.py" line="630"/>
+        <location filename="../src/sysreseval/main_window.py" line="383"/>
+        <location filename="../src/sysreseval/main_window.py" line="641"/>
         <source>Quit</source>
         <translation>Beenden</translation>
     </message>
     <message>
-        <location filename="../src/sysreseval/main_window.py" line="384"/>
-        <location filename="../src/sysreseval/main_window.py" line="631"/>
+        <location filename="../src/sysreseval/main_window.py" line="389"/>
+        <location filename="../src/sysreseval/main_window.py" line="642"/>
         <source>Edit</source>
         <translation>Bearbeiten</translation>
     </message>
     <message>
-        <location filename="../src/sysreseval/main_window.py" line="388"/>
-        <location filename="../src/sysreseval/main_window.py" line="632"/>
+        <location filename="../src/sysreseval/main_window.py" line="393"/>
+        <location filename="../src/sysreseval/main_window.py" line="643"/>
         <source>Select All</source>
         <translation>Alles auswählen</translation>
     </message>
     <message>
-        <location filename="../src/sysreseval/main_window.py" line="395"/>
-        <location filename="../src/sysreseval/main_window.py" line="633"/>
+        <location filename="../src/sysreseval/main_window.py" line="400"/>
+        <location filename="../src/sysreseval/main_window.py" line="644"/>
         <source>Cut</source>
         <translation>Ausschneiden</translation>
     </message>
     <message>
-        <location filename="../src/sysreseval/main_window.py" line="400"/>
-        <location filename="../src/sysreseval/main_window.py" line="634"/>
+        <location filename="../src/sysreseval/main_window.py" line="405"/>
+        <location filename="../src/sysreseval/main_window.py" line="645"/>
         <source>Copy</source>
         <translation>Kopieren</translation>
     </message>
     <message>
-        <location filename="../src/sysreseval/main_window.py" line="405"/>
-        <location filename="../src/sysreseval/main_window.py" line="635"/>
+        <location filename="../src/sysreseval/main_window.py" line="410"/>
+        <location filename="../src/sysreseval/main_window.py" line="646"/>
         <source>Paste</source>
         <translation>Einfügen</translation>
     </message>
     <message>
-        <location filename="../src/sysreseval/main_window.py" line="477"/>
+        <location filename="../src/sysreseval/main_window.py" line="482"/>
         <source>&apos;sre {cmd}&apos; failed (exit code {code}):
 {detail}</source>
         <translation>„sre {cmd}“ ist fehlgeschlagen (Exit-Code {code}):
 {detail}</translation>
     </message>
     <message>
-        <location filename="../src/sysreseval/main_window.py" line="478"/>
+        <location filename="../src/sysreseval/main_window.py" line="483"/>
         <source>(no output)</source>
         <translation>(keine Ausgabe)</translation>
     </message>
     <message>
-        <location filename="../src/sysreseval/main_window.py" line="498"/>
-        <location filename="../src/sysreseval/main_window.py" line="506"/>
-        <location filename="../src/sysreseval/main_window.py" line="538"/>
-        <location filename="../src/sysreseval/main_window.py" line="544"/>
+        <location filename="../src/sysreseval/main_window.py" line="503"/>
+        <location filename="../src/sysreseval/main_window.py" line="511"/>
+        <location filename="../src/sysreseval/main_window.py" line="543"/>
+        <location filename="../src/sysreseval/main_window.py" line="549"/>
         <source>Export Error</source>
         <translation>Exportfehler</translation>
     </message>
     <message>
-        <location filename="../src/sysreseval/main_window.py" line="499"/>
-        <location filename="../src/sysreseval/main_window.py" line="538"/>
+        <location filename="../src/sysreseval/main_window.py" line="504"/>
+        <location filename="../src/sysreseval/main_window.py" line="543"/>
         <source>Export failed:
 </source>
         <translation>Export fehlgeschlagen:
 </translation>
     </message>
     <message>
-        <location filename="../src/sysreseval/main_window.py" line="507"/>
-        <location filename="../src/sysreseval/main_window.py" line="545"/>
+        <location filename="../src/sysreseval/main_window.py" line="512"/>
+        <location filename="../src/sysreseval/main_window.py" line="550"/>
         <source>Failed to save file:
 </source>
         <translation>Datei konnte nicht gespeichert werden:
 </translation>
     </message>
     <message>
-        <location filename="../src/sysreseval/main_window.py" line="510"/>
-        <location filename="../src/sysreseval/main_window.py" line="548"/>
+        <location filename="../src/sysreseval/main_window.py" line="515"/>
+        <location filename="../src/sysreseval/main_window.py" line="553"/>
         <source>Export</source>
         <translation>Export</translation>
     </message>
     <message>
-        <location filename="../src/sysreseval/main_window.py" line="511"/>
+        <location filename="../src/sysreseval/main_window.py" line="516"/>
         <source>Project exported to </source>
         <translation>Projekt exportiert nach </translation>
     </message>
     <message>
-        <location filename="../src/sysreseval/main_window.py" line="524"/>
+        <location filename="../src/sysreseval/main_window.py" line="529"/>
         <source>PDF files (*.pdf)</source>
         <translation>PDF-Dateien (*.pdf)</translation>
     </message>
     <message>
-        <location filename="../src/sysreseval/main_window.py" line="548"/>
+        <location filename="../src/sysreseval/main_window.py" line="553"/>
         <source>Schema exported to </source>
         <translation>Schema exportiert nach </translation>
     </message>
     <message>
-        <location filename="../src/sysreseval/main_window.py" line="975"/>
+        <location filename="../src/sysreseval/main_window.py" line="986"/>
         <source>The machines are starting, exam will start shortly</source>
         <translation>Die Maschinen starten, die Prüfung beginnt in Kürze</translation>
     </message>
     <message>
-        <location filename="../src/sysreseval/main_window.py" line="1121"/>
+        <location filename="../src/sysreseval/main_window.py" line="1132"/>
         <source>Exam starts in {days}d {time}</source>
         <translation>Die Prüfung beginnt in {days} T {time}</translation>
     </message>
     <message>
-        <location filename="../src/sysreseval/main_window.py" line="1123"/>
+        <location filename="../src/sysreseval/main_window.py" line="1134"/>
         <source>Exam starts in {time}</source>
         <translation>Die Prüfung beginnt in {time}</translation>
     </message>
     <message>
-        <location filename="../src/sysreseval/main_window.py" line="1126"/>
+        <location filename="../src/sysreseval/main_window.py" line="1137"/>
         <source>Exam starts soon</source>
         <translation>Die Prüfung beginnt bald</translation>
     </message>
     <message>
-        <location filename="../src/sysreseval/main_window.py" line="1153"/>
+        <location filename="../src/sysreseval/main_window.py" line="1164"/>
         <source>Time remaining: {time}</source>
         <translation>Verbleibende Zeit: {time}</translation>
     </message>
     <message>
-        <location filename="../src/sysreseval/main_window.py" line="1202"/>
+        <location filename="../src/sysreseval/main_window.py" line="1213"/>
         <source>SRE save files (*{suffix})</source>
         <translation>SRE-Sicherungsdateien (*{suffix})</translation>
     </message>
     <message>
-        <location filename="../src/sysreseval/main_window.py" line="1223"/>
+        <location filename="../src/sysreseval/main_window.py" line="1277"/>
+        <source>This project is only saved in the saved projects, which this workstation does not have.</source>
+        <translation>Dieses Projekt wird nur in den gesicherten Projekten gesichert, die es an diesem Arbeitsplatz nicht gibt.</translation>
+    </message>
+    <message>
+        <location filename="../src/sysreseval/main_window.py" line="1288"/>
+        <source>Project saved in your saved projects: you will find it on every workstation, and on the web site.</source>
+        <translation>Projekt in Ihren gesicherten Projekten gesichert: Sie finden es an jedem Arbeitsplatz und auf der Website.</translation>
+    </message>
+    <message>
+        <location filename="../src/sysreseval/main_window.py" line="1304"/>
         <source>Project saved to </source>
         <translation>Projekt gesichert in </translation>
     </message>
@@ -518,39 +530,247 @@
     </message>
 </context>
 <context>
-    <name>RestoreProjectDialog</name>
+    <name>RestoreFromStoreDialog</name>
     <message>
-        <location filename="../src/sysreseval/wrapper_progress_dialog.py" line="180"/>
+        <location filename="../src/sysreseval/wrapper_progress_dialog.py" line="202"/>
         <source>Restoring project</source>
         <translation>Projekt wird wiederhergestellt</translation>
     </message>
     <message>
-        <location filename="../src/sysreseval/wrapper_progress_dialog.py" line="181"/>
+        <location filename="../src/sysreseval/wrapper_progress_dialog.py" line="203"/>
         <source>Restoring project…</source>
         <translation>Projekt wird wiederhergestellt…</translation>
     </message>
     <message>
-        <location filename="../src/sysreseval/wrapper_progress_dialog.py" line="185"/>
+        <location filename="../src/sysreseval/wrapper_progress_dialog.py" line="206"/>
+        <source>Failed to restore project (exit code {code}){detail}.</source>
+        <translation>Wiederherstellen des Projekts fehlgeschlagen (Exit-Code {code}){detail}.</translation>
+    </message>
+</context>
+<context>
+    <name>RestoreProjectDialog</name>
+    <message>
+        <location filename="../src/sysreseval/wrapper_progress_dialog.py" line="215"/>
+        <source>Restoring project</source>
+        <translation>Projekt wird wiederhergestellt</translation>
+    </message>
+    <message>
+        <location filename="../src/sysreseval/wrapper_progress_dialog.py" line="216"/>
+        <source>Restoring project…</source>
+        <translation>Projekt wird wiederhergestellt…</translation>
+    </message>
+    <message>
+        <location filename="../src/sysreseval/wrapper_progress_dialog.py" line="220"/>
         <source>Failed to restore project (exit code {code}){detail}.</source>
         <translation>Wiederherstellung des Projekts fehlgeschlagen (Exit-Code {code}){detail}.</translation>
     </message>
 </context>
 <context>
+    <name>SaveDestinationDialog</name>
+    <message>
+        <location filename="../src/sysreseval/saved_projects_dialog.py" line="251"/>
+        <source>Save project</source>
+        <translation>Projekt sichern</translation>
+    </message>
+    <message>
+        <location filename="../src/sysreseval/saved_projects_dialog.py" line="264"/>
+        <source>A comment to tell this save from the others (optional)</source>
+        <translation>Ein Kommentar, um diese Sicherung von den anderen zu unterscheiden (optional)</translation>
+    </message>
+    <message>
+        <location filename="../src/sysreseval/saved_projects_dialog.py" line="268"/>
+        <source>My saved projects…</source>
+        <translation>Meine gesicherten Projekte…</translation>
+    </message>
+    <message>
+        <location filename="../src/sysreseval/saved_projects_dialog.py" line="269"/>
+        <source>See your saved projects and delete those you no longer need</source>
+        <translation>Ihre gesicherten Projekte ansehen und nicht mehr benötigte löschen</translation>
+    </message>
+    <message>
+        <location filename="../src/sysreseval/saved_projects_dialog.py" line="272"/>
+        <source>In a file…</source>
+        <translation>In einer Datei…</translation>
+    </message>
+    <message>
+        <location filename="../src/sysreseval/saved_projects_dialog.py" line="289"/>
+        <source>Save</source>
+        <translation>Sichern</translation>
+    </message>
+    <message>
+        <location filename="../src/sysreseval/saved_projects_dialog.py" line="292"/>
+        <source>Cancel</source>
+        <translation>Abbrechen</translation>
+    </message>
+    <message>
+        <location filename="../src/sysreseval/saved_projects_dialog.py" line="311"/>
+        <source>In my saved projects ({used} of {limit})</source>
+        <translation>In meinen gesicherten Projekten ({used} von {limit})</translation>
+    </message>
+    <message>
+        <location filename="../src/sysreseval/saved_projects_dialog.py" line="313"/>
+        <source>In my saved projects</source>
+        <translation>In meinen gesicherten Projekten</translation>
+    </message>
+    <message>
+        <location filename="../src/sysreseval/saved_projects_dialog.py" line="315"/>
+        <source>Not available now: {reason}</source>
+        <translation>Zurzeit nicht verfügbar: {reason}</translation>
+    </message>
+    <message>
+        <location filename="../src/sysreseval/saved_projects_dialog.py" line="318"/>
+        <source>You have reached the limit: delete a saved project to save another one.</source>
+        <translation>Sie haben die Grenze erreicht: Löschen Sie ein gesichertes Projekt, um ein weiteres zu sichern.</translation>
+    </message>
+    <message>
+        <location filename="../src/sysreseval/saved_projects_dialog.py" line="320"/>
+        <source>Kept for you on every workstation, and on the web site.</source>
+        <translation>Für Sie an jedem Arbeitsplatz und auf der Website aufbewahrt.</translation>
+    </message>
+    <message>
+        <location filename="../src/sysreseval/saved_projects_dialog.py" line="325"/>
+        <source>This project is only saved in the saved projects, not in a file.</source>
+        <translation>Dieses Projekt wird nur in den gesicherten Projekten gesichert, nicht in einer Datei.</translation>
+    </message>
+</context>
+<context>
     <name>SaveProjectDialog</name>
     <message>
-        <location filename="../src/sysreseval/wrapper_progress_dialog.py" line="161"/>
+        <location filename="../src/sysreseval/wrapper_progress_dialog.py" line="166"/>
         <source>Saving project</source>
         <translation>Projekt wird gesichert</translation>
     </message>
     <message>
-        <location filename="../src/sysreseval/wrapper_progress_dialog.py" line="162"/>
+        <location filename="../src/sysreseval/wrapper_progress_dialog.py" line="167"/>
         <source>Saving project…</source>
         <translation>Projekt wird gesichert…</translation>
     </message>
     <message>
-        <location filename="../src/sysreseval/wrapper_progress_dialog.py" line="171"/>
+        <location filename="../src/sysreseval/wrapper_progress_dialog.py" line="176"/>
         <source>Failed to save project (exit code {code}){detail}.</source>
         <translation>Sicherung des Projekts fehlgeschlagen (Exit-Code {code}){detail}.</translation>
+    </message>
+</context>
+<context>
+    <name>SaveToStoreDialog</name>
+    <message>
+        <location filename="../src/sysreseval/wrapper_progress_dialog.py" line="189"/>
+        <source>Saving project</source>
+        <translation>Projekt wird gesichert</translation>
+    </message>
+    <message>
+        <location filename="../src/sysreseval/wrapper_progress_dialog.py" line="190"/>
+        <source>Saving project…</source>
+        <translation>Projekt wird gesichert…</translation>
+    </message>
+    <message>
+        <location filename="../src/sysreseval/wrapper_progress_dialog.py" line="193"/>
+        <source>Failed to save project (exit code {code}){detail}.</source>
+        <translation>Sichern des Projekts fehlgeschlagen (Exit-Code {code}){detail}.</translation>
+    </message>
+</context>
+<context>
+    <name>SavedProjectsDialog</name>
+    <message>
+        <location filename="../src/sysreseval/saved_projects_dialog.py" line="116"/>
+        <source>My saved projects</source>
+        <translation>Meine gesicherten Projekte</translation>
+    </message>
+    <message>
+        <location filename="../src/sysreseval/saved_projects_dialog.py" line="130"/>
+        <source>Project</source>
+        <translation>Projekt</translation>
+    </message>
+    <message>
+        <location filename="../src/sysreseval/saved_projects_dialog.py" line="130"/>
+        <source>Comment</source>
+        <translation>Kommentar</translation>
+    </message>
+    <message>
+        <location filename="../src/sysreseval/saved_projects_dialog.py" line="130"/>
+        <source>Saved</source>
+        <translation>Gesichert am</translation>
+    </message>
+    <message>
+        <location filename="../src/sysreseval/saved_projects_dialog.py" line="130"/>
+        <source>Size</source>
+        <translation>Größe</translation>
+    </message>
+    <message>
+        <location filename="../src/sysreseval/saved_projects_dialog.py" line="141"/>
+        <source>The projects you saved here or on the web site. Sharing one with a group is done on the web site.</source>
+        <translation>Die Projekte, die Sie hier oder auf der Website gesichert haben. Das Teilen mit einer Gruppe erfolgt auf der Website.</translation>
+    </message>
+    <message>
+        <location filename="../src/sysreseval/saved_projects_dialog.py" line="147"/>
+        <source>From a file…</source>
+        <translation>Aus einer Datei…</translation>
+    </message>
+    <message>
+        <location filename="../src/sysreseval/saved_projects_dialog.py" line="148"/>
+        <source>Restore a project from a save file of yours instead</source>
+        <translation>Stattdessen ein Projekt aus einer Ihrer Sicherungsdateien wiederherstellen</translation>
+    </message>
+    <message>
+        <location filename="../src/sysreseval/saved_projects_dialog.py" line="151"/>
+        <source>Delete</source>
+        <translation>Löschen</translation>
+    </message>
+    <message>
+        <location filename="../src/sysreseval/saved_projects_dialog.py" line="154"/>
+        <source>Restore</source>
+        <translation>Wiederherstellen</translation>
+    </message>
+    <message>
+        <location filename="../src/sysreseval/saved_projects_dialog.py" line="159"/>
+        <source>Close</source>
+        <translation>Schließen</translation>
+    </message>
+    <message>
+        <location filename="../src/sysreseval/saved_projects_dialog.py" line="159"/>
+        <source>Cancel</source>
+        <translation>Abbrechen</translation>
+    </message>
+    <message>
+        <location filename="../src/sysreseval/saved_projects_dialog.py" line="184"/>
+        <source>Cannot be restored on this workstation: {reason}</source>
+        <translation>Kann an diesem Arbeitsplatz nicht wiederhergestellt werden: {reason}</translation>
+    </message>
+    <message>
+        <location filename="../src/sysreseval/saved_projects_dialog.py" line="192"/>
+        <source>The saved projects are not available now: {reason}</source>
+        <translation>Die gesicherten Projekte sind zurzeit nicht verfügbar: {reason}</translation>
+    </message>
+    <message>
+        <location filename="../src/sysreseval/saved_projects_dialog.py" line="196"/>
+        <source>You have no saved project.</source>
+        <translation>Sie haben kein gesichertes Projekt.</translation>
+    </message>
+    <message>
+        <location filename="../src/sysreseval/saved_projects_dialog.py" line="198"/>
+        <source>{used} saved project(s), of {limit} at most.</source>
+        <translation>{used} gesicherte(s) Projekt(e), von höchstens {limit}.</translation>
+    </message>
+    <message>
+        <location filename="../src/sysreseval/saved_projects_dialog.py" line="199"/>
+        <source>{used} saved project(s).</source>
+        <translation>{used} gesicherte(s) Projekt(e).</translation>
+    </message>
+    <message>
+        <location filename="../src/sysreseval/saved_projects_dialog.py" line="229"/>
+        <source>Delete the saved project &quot;{name}&quot; of {date}? It cannot be undone.</source>
+        <translation>Das gesicherte Projekt „{name}“ vom {date} löschen? Dies kann nicht rückgängig gemacht werden.</translation>
+    </message>
+    <message>
+        <location filename="../src/sysreseval/saved_projects_dialog.py" line="231"/>
+        <location filename="../src/sysreseval/saved_projects_dialog.py" line="235"/>
+        <source>Delete a saved project</source>
+        <translation>Gesichertes Projekt löschen</translation>
+    </message>
+    <message>
+        <location filename="../src/sysreseval/saved_projects_dialog.py" line="236"/>
+        <source>The saved project was not deleted: {reason}</source>
+        <translation>Das gesicherte Projekt wurde nicht gelöscht: {reason}</translation>
     </message>
 </context>
 <context>
@@ -771,37 +991,37 @@
 <context>
     <name>WrapperProgressDialog</name>
     <message>
-        <location filename="../src/sysreseval/wrapper_progress_dialog.py" line="90"/>
+        <location filename="../src/sysreseval/wrapper_progress_dialog.py" line="93"/>
         <source>Command failed (exit code {code}){detail}.</source>
         <translation>Befehl fehlgeschlagen (Exit-Code {code}){detail}.</translation>
     </message>
     <message>
-        <location filename="../src/sysreseval/wrapper_progress_dialog.py" line="104"/>
+        <location filename="../src/sysreseval/wrapper_progress_dialog.py" line="107"/>
         <source>Downloading images…</source>
         <translation>Images werden heruntergeladen…</translation>
     </message>
     <message>
-        <location filename="../src/sysreseval/wrapper_progress_dialog.py" line="109"/>
+        <location filename="../src/sysreseval/wrapper_progress_dialog.py" line="112"/>
         <source>Downloading images: {pct}%</source>
         <translation>Images werden heruntergeladen: {pct} %</translation>
     </message>
     <message>
-        <location filename="../src/sysreseval/wrapper_progress_dialog.py" line="113"/>
+        <location filename="../src/sysreseval/wrapper_progress_dialog.py" line="116"/>
         <source>Images ready.</source>
         <translation>Images bereit.</translation>
     </message>
     <message>
-        <location filename="../src/sysreseval/wrapper_progress_dialog.py" line="121"/>
+        <location filename="../src/sysreseval/wrapper_progress_dialog.py" line="124"/>
         <source>Starting {n} machine(s)…</source>
         <translation>{n} Maschine(n) werden gestartet…</translation>
     </message>
     <message>
-        <location filename="../src/sysreseval/wrapper_progress_dialog.py" line="129"/>
+        <location filename="../src/sysreseval/wrapper_progress_dialog.py" line="132"/>
         <source>Starting machines: {cur}/{tot}</source>
         <translation>Maschinen werden gestartet: {cur}/{tot}</translation>
     </message>
     <message>
-        <location filename="../src/sysreseval/wrapper_progress_dialog.py" line="133"/>
+        <location filename="../src/sysreseval/wrapper_progress_dialog.py" line="136"/>
         <source>All machines started.</source>
         <translation>Alle Maschinen gestartet.</translation>
     </message>
@@ -809,24 +1029,24 @@
 <context>
     <name>_LanguagePriorityDialog</name>
     <message>
-        <location filename="../src/sysreseval/main_window.py" line="104"/>
+        <location filename="../src/sysreseval/main_window.py" line="106"/>
         <source>Language Priority</source>
         <translation>Sprachpriorität</translation>
     </message>
     <message>
-        <location filename="../src/sysreseval/main_window.py" line="119"/>
+        <location filename="../src/sysreseval/main_window.py" line="121"/>
         <source>Drag or use the buttons to set the priority order.
 The first language is preferred.</source>
         <translation>Ziehen Sie die Sprachen oder verwenden Sie die Schaltflächen, um die Reihenfolge festzulegen.
 Die erste Sprache wird bevorzugt.</translation>
     </message>
     <message>
-        <location filename="../src/sysreseval/main_window.py" line="132"/>
+        <location filename="../src/sysreseval/main_window.py" line="134"/>
         <source>▲ Up</source>
         <translation>▲ Nach oben</translation>
     </message>
     <message>
-        <location filename="../src/sysreseval/main_window.py" line="134"/>
+        <location filename="../src/sysreseval/main_window.py" line="136"/>
         <source>▼ Down</source>
         <translation>▼ Nach unten</translation>
     </message>

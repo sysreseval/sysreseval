@@ -6,7 +6,7 @@ import sys
 import logging
 from pathlib import Path
 
-from SRE import access, params
+from SRE import access, params, save_store
 from SRE.engine import EngineError, EngineFull, engine_names_in_use, get_engine
 from SRE.utils import error_quit
 from SRE.utils_privileges import drop_privileges_temporarily, drop_privileges_permanently
@@ -40,6 +40,7 @@ from SRE.command.stop import action_stop
 from SRE.command.stop_all import action_stop_all
 from SRE.command.save import action_save
 from SRE.command.restore import action_restore
+from SRE.command.saves import action_saves
 from SRE.command.set_exam import action_set_exam
 from SRE.command.del_exam import action_del_exam
 from SRE.command.pre_start_exam import action_pre_start_exam
@@ -149,6 +150,13 @@ def parse_args():
                              help=_('write the save file here instead of stdout (privileged only)'))
     parser_save.add_argument('--full-images', dest='full_images', action='store_true',
                              help=_('save full device images instead of filesystem diffs (privileged only)'))
+    parser_save.add_argument('--store', dest='store', action='store_true',
+                             help=_('save into the saved projects of the web site instead of a file '
+                                    '(prints the new saved project as JSON)'))
+    parser_save.add_argument('--comment', metavar='text', dest='comment', default=None,
+                             help=_('with --store: a comment kept with the saved project'))
+    parser_save.add_argument('--owner', metavar='login', dest='owner', default=None,
+                             help=_('with --store: whose saved project it is (privileged only)'))
 
     parser_restore = subparsers.add_parser('restore', help=_('Restore a saved project as a new running project'))
     parser_restore.add_argument('--instructor-mode', dest='instructor_mode', action='store_true',
@@ -158,9 +166,26 @@ def parse_args():
                                 help=_('container engine of the new project, whatever engine made the save file '
                                        '(privileged only; by default the first engine of the host that the lab '
                                        'accepts)'))
-    parser_restore.add_argument('save_file', metavar='save_file',
+    parser_restore.add_argument('--store', metavar='id', dest='store', default=None,
+                                help=_('restore this saved project of the web site instead of a save file '
+                                       "(an id of 'sre saves list')"))
+    parser_restore.add_argument('--owner', metavar='login', dest='owner', default=None,
+                                help=_('with --store: whose saved project it is (privileged only)'))
+    parser_restore.add_argument('save_file', metavar='save_file', nargs='?', default=None,
                                 help=_("save file created by 'sre save' ('-' reads it from stdin; "
                                        "user mode accepts only '-')"))
+
+    parser_saves = subparsers.add_parser('saves',
+                                         help=_('The saved projects of the web site on this host: list them, '
+                                                'or delete one'))
+    parser_saves.add_argument('saves_action', metavar='list|delete', choices=('list', 'delete'),
+                              help=_('list the saved projects, or delete the one named'))
+    parser_saves.add_argument('save_id', metavar='id', nargs='?', default=None,
+                              help=_('the saved project to delete'))
+    parser_saves.add_argument('--json', dest='json', action='store_true',
+                              help=_('print JSON (what the graphical interface reads)'))
+    parser_saves.add_argument('--owner', metavar='login', dest='owner', default=None,
+                              help=_('whose saved projects (privileged only; everybody by default)'))
 
     parser_connect = subparsers.add_parser('connect', help=_('Connect to a device (with the predefined command)'))
     parser_connect.add_argument('--shell', metavar='shell', default=None,
@@ -498,13 +523,18 @@ if uid == 0:
     except EngineError as e:  # an engine parameter of params.py that names no engine, an engine not installed
         error_quit(str(e))
 
+# The saved projects of the host: what the configuration of its web agent says of them, and the
+# projects that agent marks as exam projects.  Read now: root alone reads that file.
+if uid == 0 and SRE.args.action in ('save', 'restore', 'saves'):
+    save_store.load()
+
 # `update` writes the root-owned tree: root stays available to it whatever allow_privileged_machines says
 if SRE.args.action == 'update' or (
         params.allow_privileged_machines and SRE.args.action in ('start', 'start-exam', 'pre-start-exam', 'connect', 'exec',
                                                                  'eval', 'eval-all',
                                                                  'eval-exam', 'state', 'stop', 'stop-all', 'wipe',
                                                                  'wipe-local', 'del-exam',
-                                                                 'save', 'restore',
+                                                                 'save', 'restore', 'saves',
                                                                  'set-instructor-mode', 'remove-instructor-mode')):
     drop_privileges_temporarily()
 else:
@@ -553,6 +583,8 @@ try:
             action_save()
         case 'restore':
             action_restore()
+        case 'saves':
+            action_saves()
         case 'eval-exam':
             action_eval_exam()
         case 'set-exam':

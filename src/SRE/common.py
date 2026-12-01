@@ -455,6 +455,8 @@ class InfoLab:
     instructor_mode: bool = False
     container_engine: str = ''          # the container engine of a debug project; empty for every other project
     allow_save_restore: bool = False
+    # with allow_save_restore: to a file of the student too (False: the saved projects of the web site only)
+    allow_local_save_restore: bool = True
     export_schema_pdf: bool = True
     admin_only_states: list = field(default_factory=list)
     default_language: str = ''
@@ -492,6 +494,7 @@ class InfoLab:
             debug_project=d.get("debug_project", False),
             instructor_mode=d.get("instructor_mode", False),
             allow_save_restore=d.get("allow_save_restore", False),
+            allow_local_save_restore=d.get(params.allow_local_save_restore_attribute, True),
             export_schema_pdf=d.get("export_schema_pdf", True),
             delay_between_self_grade=d.get("delay_between_self_grade", 0),
             eval_interval_without_exam_mode=d.get("eval_interval_without_exam_mode", 0),

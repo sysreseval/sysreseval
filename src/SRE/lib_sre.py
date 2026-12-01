@@ -38,7 +38,7 @@ from .engine import get_engine, engine_name_of_project, EngineError, SwitchModes
 from .form_spec import FIELD_RE as _FORM_SPEC_FIELD_RE, form_fields as _form_fields
 from .common import (QuestionText, QuestionDummy, GradeElement, GradePart, InfoMachine, InfoLab, InfoInterface,
                      InfoSwitch, TranslatedText, _tt_hash_str)
-from .utils import log_error, error_quit, log_debug, normalized_weight
+from .utils import log_error, error_quit, log_debug, normalized_weight, local_save_restore_allowed
 from .instructor_text import instructor, set_instructor_context, strip_instructor
 from .informations import resolve_informations, resolve_text, info_subtitle, info_tag, info_ref, info_toc  # noqa: F401 (the info_* functions are re-exported for the labs)
 from .operations_log import OperationsLog, format_grade, format_total
@@ -2392,6 +2392,7 @@ class Grade0:
         eval_interval_without_exam_mode = getattr(module_rvlab, 'eval_interval_without_exam_mode', params.default_eval_interval_without_exam_mode)
         eval_before_exit = getattr(module_rvlab, 'eval_before_exit', False)
         allow_save_restore = getattr(module_rvlab, 'allow_save_restore', False)
+        allow_local_save_restore = local_save_restore_allowed(module_rvlab)
         export_schema_pdf = bool(getattr(module_rvlab, 'export_schema_pdf', True))
 
         informations = TranslatedText.from_value(self.net_scheme.informations, default_language)
@@ -2465,6 +2466,7 @@ class Grade0:
                        eval_interval_without_exam_mode=eval_interval_without_exam_mode,
                        eval_before_exit=eval_before_exit,
                        allow_save_restore=allow_save_restore,
+                       allow_local_save_restore=allow_local_save_restore,
                        export_schema_pdf=export_schema_pdf,
                        default_language=default_language,
                        user_allowed_states=user_allowed_states,

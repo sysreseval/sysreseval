@@ -20,7 +20,9 @@ from PySide6.QtWidgets import (
 from sysreseval.open_project_dialog import OpenProjectDialog
 from sysreseval.project_widget import ProjectWidget
 from sysreseval.util import log_wrapper_cmd
-from sysreseval.wrapper_progress_dialog import SaveProjectDialog, RestoreProjectDialog
+from sysreseval.saved_projects_dialog import SaveDestinationDialog, SavedProjectsDialog, fetch_saved_projects
+from sysreseval.wrapper_progress_dialog import (SaveProjectDialog, RestoreProjectDialog, SaveToStoreDialog,
+                                                RestoreFromStoreDialog)
 from sysreseval import util, settings
 from SRE import params
 from SRE.common import info_languages, project_title
@@ -182,6 +184,9 @@ class MainWindow(QMainWindow):
         self._exam_fields_snapshot: tuple | None = None
         self._end_eval_called = False
         self._eval_exam_proc: subprocess.Popen | None = None
+        # the saved projects of the web site on this machine: None = not known yet, False = it has none
+        self._saved_projects_here: bool | None = None
+        self._saved_projects_asked = False
         self._eval_exam_interval: int | None = None
         self._next_eval_exam: datetime | None = None
         self._last_known_labs: list | None = None
@@ -560,7 +565,13 @@ class MainWindow(QMainWindow):
         current_is_project = isinstance(current_widget, ProjectWidget)
         self._open_action.setEnabled(not in_exam)
         self._restore_action.setEnabled(not in_exam)
-        can_save = current_is_project and bool(current_widget.info.get("allow_save_restore", False))
+        savable = current_is_project and bool(current_widget.info.get("allow_save_restore", False))
+        if savable and not in_exam:
+            self._ask_saved_projects_once()
+        # a lab kept out of the files of the students (allow_local_save_restore = False) is only
+        # saved where this machine has the saved projects of the web site
+        can_save = savable and (self._saved_projects_here is not False
+                                or self._allows_local_save(current_widget))
         self._save_action.setVisible(can_save)
         self._save_action.setEnabled(can_save and not in_exam)
         self._close_action.setEnabled(not in_exam and current_is_project)
@@ -1201,12 +1212,82 @@ class MainWindow(QMainWindow):
     def _save_file_filter(self) -> str:
         return self.tr("SRE save files (*{suffix})").format(suffix=params.save_file_suffix)
 
+    # -- the saved projects of the web site (sre save --store / restore --store / saves) --------
+
+    @staticmethod
+    def _allows_local_save(widget: ProjectWidget) -> bool:
+        """The lab of the project lets students save it to a file of theirs."""
+        return bool(widget.info.get(params.allow_local_save_restore_attribute, True))
+
+    def _ask_saved_projects_once(self):
+        """Ask sre, once and without blocking, whether this machine has the saved projects of
+        the web site: the Save entry of a lab that is only saved there depends on it.  Asked
+        when a project that can be saved is first shown; no answer leaves it unknown (the
+        entries then ask again when they are used)."""
+        if self._saved_projects_asked:
+            return
+        self._saved_projects_asked = True
+        args = ["saves", "list", "--json"]
+        log_wrapper_cmd([params.sre_wrapper] + args)
+        proc = QProcess(self)
+        proc.setProcessChannelMode(QProcess.ProcessChannelMode.SeparateChannels)
+
+        def finished(exit_code, _exit_status):
+            output = bytes(proc.readAllStandardOutput().data())
+            proc.deleteLater()
+            if exit_code != 0:
+                return
+            try:
+                answer = json.loads(output.decode('utf-8', 'replace'))
+            except ValueError:
+                return
+            if isinstance(answer, dict) and params.saves_configured_keyword in answer:
+                self._saved_projects_here = bool(answer[params.saves_configured_keyword])
+                self._update_menu_state()
+
+        proc.finished.connect(finished)
+        proc.errorOccurred.connect(lambda _error: None)     # a wrapper that cannot start: still unknown
+        proc.start(params.sre_wrapper, args)
+
+    def _saved_projects(self) -> dict | None:
+        """What sre says of the saved projects of the user now; ``None`` on a machine that has
+        none (remembered for the session) or whose sre gave no answer: the file dialogs, as
+        before, are then all there is."""
+        if self._saved_projects_here is False:
+            return None
+        answer = fetch_saved_projects()
+        if answer is None:
+            return None
+        self._saved_projects_here = bool(answer.get(params.saves_configured_keyword))
+        return answer if self._saved_projects_here else None
+
     def _save_project(self):
         widget = self.tabs.currentWidget()
         if not isinstance(widget, ProjectWidget):
             return
-
         running_lab_name = widget.project_dir.name
+        allow_local = self._allows_local_save(widget)
+        answer = self._saved_projects()
+        if answer is None:
+            if allow_local:
+                self._save_project_to_file(running_lab_name)
+            else:
+                self._update_menu_state()
+                QMessageBox.information(self, self.tr("Save Project"), self.tr(
+                    "This project is only saved in the saved projects, which this workstation does not have."))
+            return
+        choice = SaveDestinationDialog(answer, allow_local=allow_local, parent=self)
+        if choice.exec() != QDialog.DialogCode.Accepted:
+            return
+        if choice.to_file:
+            self._save_project_to_file(running_lab_name)
+            return
+        dlg = SaveToStoreDialog(running_lab_name, choice.comment, parent=self)
+        if dlg.exec() == QDialog.DialogCode.Accepted:
+            QMessageBox.information(self, self.tr("Save Project"), self.tr(
+                "Project saved in your saved projects: you will find it on every workstation, and on the web site."))
+
+    def _save_project_to_file(self, running_lab_name: str):
         lab_display = params.get_abbreviated_lab_name_from_running_lab_name(running_lab_name)
         default = Path.home() / f"{lab_display}{params.save_file_suffix}"
 
@@ -1223,6 +1304,21 @@ class MainWindow(QMainWindow):
                                     self.tr("Project saved to ") + path)
 
     def _restore_project(self):
+        answer = self._saved_projects()
+        if answer is None:
+            self._restore_project_from_file()
+            return
+        choice = SavedProjectsDialog(answer, parent=self)
+        if choice.exec() != QDialog.DialogCode.Accepted:
+            return
+        if choice.from_file:
+            self._restore_project_from_file()
+            return
+        dlg = RestoreFromStoreDialog(choice.selected_id, parent=self)
+        if dlg.exec() == QDialog.DialogCode.Accepted:
+            self._add_new_projects()
+
+    def _restore_project_from_file(self):
         path, _ = QFileDialog.getOpenFileName(self, self.tr("Restore Project"), str(Path.home()),
                                               self._save_file_filter())
         if not path:
