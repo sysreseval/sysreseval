@@ -29,6 +29,7 @@
     "linux-users.py": 3,
     "mail1.py": 60,
     "mail2.py": 52,
+    "mariadb.py": 147,
     "mpls-vpn.py": 139,
     "mpls.py": 120,
     "mqtt.py": 90,
@@ -199,6 +200,10 @@
     "mail2.py": [
       "fr",
       "en"
+    ],
+    "mariadb.py": [
+      "en",
+      "fr"
     ],
     "mpls-vpn.py": [
       "fr",
@@ -647,6 +652,10 @@
   "web-hosting.py": {
     "en": "Web hosting: Apache, nginx, PHP-FPM and WordPress on MariaDB",
     "fr": "Hébergement web : Apache, nginx, PHP-FPM et WordPress sur MariaDB"
+  },
+  "mariadb.py": {
+    "en": "MariaDB administration: configuration, security, SQL, backups, replication and performance",
+    "fr": "Administration de MariaDB : configuration, sécurité, SQL, sauvegardes, réplication et performances"
   },
   "voip.py": {
     "en": "VoIP: SIP and RTP with Asterisk",

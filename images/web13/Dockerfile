@@ -7,7 +7,8 @@ ARG VERSION
 LABEL org.opencontainers.image.authors="SysResEval"
 
 #
-# Web hosting image (the web hosting lab, lab/sre/_DRAFT_misc/web-hosting.py): PHP-FPM 8.4 with the
+# Web hosting and database image (the web hosting lab, lab/sre/_DRAFT_misc/web-hosting.py, and the
+# MariaDB lab, lab/sre/_DRAFT_misc/mariadb.py): PHP-FPM 8.4 with the
 # extensions WordPress uses (mysql, gd, xml, mbstring, intl, curl, zip), the MariaDB 11.8 server and
 # client, and Debian 13's WordPress 6.8 (/usr/share/wordpress, with wp-config-sample.php and the
 # examples of /usr/share/doc/wordpress/examples) with its default theme, on top of the init13 image
@@ -66,6 +67,13 @@ RUN printf '#!/bin/sh\nexit 101\n' >/usr/sbin/policy-rc.d && chmod 755 /usr/sbin
  && mariadbd --version | grep -q "11\.8" \
  && test -f /usr/share/wordpress/wp-config-sample.php \
  && test -d /usr/share/wordpress/wp-content/themes/twentytwentyfive
+
+# Since 1.39 (the MariaDB lab): mariabackup, the physical backups of MariaDB (mariadb-backup, no daemon),
+# in a layer of its own so that a host that built 1.38 reuses the layer above.
+RUN apt-get update && apt-get install -y --no-install-recommends mariadb-backup \
+ && apt-get clean \
+ && rm -rf /tmp/* /var/lib/apt/lists/* /var/tmp/* \
+ && mariadb-backup --version 2>&1 | grep -q "11\.8"
 
 WORKDIR /
 

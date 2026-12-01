@@ -13,6 +13,8 @@ NAMESPACE ?= sysreseval
 # - when VERSION is raised, remove these lines (or raise them): an image that keeps its own version
 #   is built again on the new version of its parent, under its old tag.
 # VERSION_identity13 := 1.35
+# web13 1.39: mariadb-backup for the MariaDB lab (nothing is built FROM web13)
+VERSION_web13 := 1.39
 
 IMAGES := base13 init13 netdev13 identity13 proxy13 web13 monitoring13 voip13 scan13 nsm13 devops13 base12 init12
 
