@@ -80,7 +80,7 @@ A lab that sets `allow_local_save_restore = False` is neither saved to a file no
 
 ### `sre saves list | delete <id>`
 
-The saved projects of the [web front-end](web.md) used from the host itself: what **File → Save Project** and **File → Restore Project** of the GUI run. The store is the directory the web agent of the host is configured with (`[saves] dir` of its `agent.toml`, read by `sre` while it is still root): a save made here is found on the web site and on every pool host, a save made there is found here, and both count in the same limit. `sre` never writes in that directory itself: each access runs the helper program of the web front-end as the `sre` account, as the agent does. A host without web agent, without `[saves] dir`, or with `[saves] local = false`, has no saved projects for these commands (and the GUI keeps to its file dialogs there).
+The saved projects of the [web front-end](web.md) used from the host itself: what **File → Save Project** and **File → Restore Project** of the GUI run. The store is the directory the web agent of the host is configured with (`[saves] dir` of its `agent.toml` or of a file it imports, read by `sre` while it is still root): a save made here is found on the web site and on every pool host, a save made there is found here, and both count in the same limit. `sre` never writes in that directory itself: each access runs the helper program of the web front-end as the `sre` account, as the agent does. A host without web agent, without `[saves] dir`, or with `[saves] local = false`, has no saved projects for these commands (and the GUI keeps to its file dialogs there).
 
 | Command | Description |
 |---------|-------------|

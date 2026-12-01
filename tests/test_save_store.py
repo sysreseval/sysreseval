@@ -23,7 +23,8 @@ from SRE.command.save import action_save, do_action_save
 from SRE.command.saves import action_saves
 from SRE.command.start import do_action_start
 from sreweb import savestore
-from sreweb.config import SavesConfig
+from sreweb.config import ConfigError, SavesConfig
+from sreweb.config import read_config as agent_read_config
 from test_functional import (  # noqa: F401  (functional_env, save_restore_env: fixtures)
     _LAB_PATH, _project_dirs, functional_env, save_restore_env)
 
@@ -258,6 +259,89 @@ class TestTheStoreOfTheHost:
         store = configure(local_max_per_user=3, local_max_per_instructor=0)
         monkeypatch.setattr(save_store, 'is_instructor', lambda login: login == 'prof')
         assert (store.limit_of('alice'), store.limit_of('prof')) == (3, 0)
+
+
+def write_files(directory: Path, files: dict) -> str:
+    """Write *files* (``{relative name: text}``) under *directory*; the path of its agent.toml."""
+    for name, text in files.items():
+        path = directory / name
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text(text)
+    return str(directory / 'agent.toml')
+
+
+#: configurations of an agent that imports other files, as the agent accepts them...
+IMPORTS_ACCEPTED = {
+    'a directory': {
+        'agent.toml': 'import = ["agent.d"]\n[saves]\ndir = "/s"\n',
+        'agent.d/10-limits.toml': '[saves]\nlocal_max_per_user = 2\n',
+        'agent.d/20-state.toml': 'state_dir = "/state"\ntoken = "t"\n',
+        'agent.d/notes.txt': 'not a file of the configuration'},
+    'one file, named by a string': {
+        'agent.toml': 'import = "more/saves.toml"\nstate_dir = "/state"\n',
+        'more/saves.toml': '[saves]\ndir = "/s"\nuser = "sre"\n'},
+    'a pattern that matches nothing': {'agent.toml': 'import = ["agent.d/*.toml"]\n[saves]\ndir = "/s"\n'},
+    'a file named twice': {
+        'agent.toml': 'import = ["agent.d", "agent.d/a.toml"]\n',
+        'agent.d/a.toml': '[saves]\ndir = "/s"\n'},
+    'no import': {'agent.toml': 'state_dir = "/state"\n[saves]\ndir = "/s"\n'},
+    'neither of the two': {'agent.toml': 'import = ["a.toml"]\ntoken = "t"\n', 'a.toml': 'listen = "127.0.0.1:1"\n'},
+}
+#: ... and as it refuses them (it does not start)
+IMPORTS_REFUSED = {
+    'a key of the table given twice': {
+        'agent.toml': 'import = ["a.toml"]\n[saves]\ndir = "/s"\n', 'a.toml': '[saves]\ndir = "/t"\n'},
+    'the state directory given twice': {
+        'agent.toml': 'import = ["a.toml"]\nstate_dir = "/state"\n', 'a.toml': 'state_dir = "/other"\n'},
+    'a table against a value': {'agent.toml': 'import = ["a.toml"]\nsaves = 5\n', 'a.toml': '[saves]\ndir = "/s"\n'},
+    'an imported file that is missing': {'agent.toml': 'import = ["missing.toml"]\n'},
+    'an import in an imported file': {'agent.toml': 'import = ["a.toml"]\n', 'a.toml': 'import = []\n'},
+    'the file itself': {'agent.toml': 'import = ["agent.toml"]\n'},
+    'an import that is no path': {'agent.toml': 'import = 5\n'},
+    'an imported file that is no TOML': {'agent.toml': 'import = ["a.toml"]\n', 'a.toml': '[saves\n'},
+}
+
+
+class TestTheFilesTheConfigurationImports:
+    """``import`` of agent.toml: the table of the saved projects, or the state directory, may be
+    in another file, and the commands of the host must see what the agent sees."""
+
+    @pytest.mark.parametrize('files', IMPORTS_ACCEPTED.values(), ids=IMPORTS_ACCEPTED.keys())
+    def test_read_as_the_agent_reads_them(self, tmp_path, files):
+        path = write_files(tmp_path, files)
+        agent = agent_read_config(path)
+        assert save_store.read_config(path) == {key: agent[key] for key in ('state_dir', 'saves') if key in agent}
+
+    @pytest.mark.parametrize('files', IMPORTS_REFUSED.values(), ids=IMPORTS_REFUSED.keys())
+    def test_refused_as_the_agent_refuses_them(self, tmp_path, files):
+        path = write_files(tmp_path, files)
+        with pytest.raises(ConfigError):
+            agent_read_config(path)
+        with pytest.raises(ValueError):
+            save_store.read_config(path)
+        store = save_store.load(path)
+        assert (store.usable, store.reason) == (False, save_store.NOT_READABLE)
+        save_store.host = save_store.HostStore()
+
+    def test_a_store_and_a_state_directory_told_by_imported_files(self, tmp_path, configure, store_dir):
+        state = tmp_path / 'state'
+        state.mkdir()
+        (state / '1@@@x@lab.py@@@alice.json').write_text(json.dumps({'owner': 'alice', 'exam': {'id': 'e1'}}))
+        write_files(tmp_path, {'agent.d/10-limits.toml': '[saves]\nlocal_max_per_user = 2\n',
+                               'agent.d/20-state.toml': f'state_dir = {json.dumps(str(state))}\n'})
+        store = configure(top={'import': ['agent.d']})
+        assert store.usable and store.root == str(store_dir)
+        assert store.max_per_user == 2
+        assert store.exam_projects == {'1@@@x@lab.py@@@alice'}
+        assert store.list()[save_store.ANSWER_SAVES] == []
+
+    def test_the_whole_table_in_an_imported_file(self, tmp_path, configure, store_dir):
+        configure()                         # the account of the store is the one of the tests
+        path = write_files(tmp_path, {
+            'agent.toml': 'import = "agent.d"\n',
+            'agent.d/saves.toml': f'[saves]\ndir = {json.dumps(str(store_dir))}\nuser = {json.dumps(ME)}\n'})
+        store = save_store.load(path)
+        assert (store.configured, store.usable, store.root) == (True, True, str(store_dir))
 
 
 # ---------------------------------------------------------------------------------------------

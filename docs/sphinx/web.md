@@ -987,7 +987,8 @@ The saved projects need users who log in: `enabled = true` is refused with
 **From the Qt GUI.** On a pool workstation the same directory serves the local GUI: **File → Save
 Project** and **File → Restore Project** offer the saved projects of the user first (see
 [GUI](gui.md)), through `sre save --store`, `sre restore --store` and `sre saves` (see
-[CLI](cli.md)). `sre` reads `[saves]` of the `agent.toml` of the host while it is still root and
+[CLI](cli.md)). `sre` reads `[saves]` of the `agent.toml` of the host while it is still root
+(with the files its `import` names, as the agent reads them) and
 runs the same helper program as the agent, as the same account: nothing to set up, a host that
 saves for the web site saves for the GUI. A save made there appears on the *Saved projects* page
 within its cache (thirty seconds, or its **Refresh** button), with an empty group: the

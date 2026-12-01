@@ -20,6 +20,7 @@ before the privileges of the command are dropped.
 """
 import contextlib
 import datetime
+import glob
 import importlib.util
 import json
 import os
@@ -49,6 +50,8 @@ SECTION = 'saves'
 ANSWER_SAVES = 'saves'
 STATE_DIR_KEY = 'state_dir'
 STATE_EXAM_KEY = 'exam'
+#: the key of agent.toml that names other files, merged into it
+IMPORT_KEY = 'import'
 #: The helper program, beside the ``SRE`` package wherever both are installed.
 HELPER = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), 'sreweb', 'savestore.py')
 
@@ -116,6 +119,68 @@ def _integer(table: dict, key: str, least: int) -> int:
     return value
 
 
+def _toml(path: str) -> dict:
+    with open(path, 'rb') as f:
+        return tomllib.load(f)
+
+
+def _merge(config: dict, extra: dict):
+    """Add what the file *extra* says of ``state_dir`` and of ``[saves]`` to *config*.  The
+    directory, or a key of the table, given by two files is refused, as the agent refuses it."""
+    if STATE_DIR_KEY in extra:
+        if STATE_DIR_KEY in config:
+            raise ValueError(STATE_DIR_KEY)
+        config[STATE_DIR_KEY] = extra[STATE_DIR_KEY]
+    if SECTION in extra:
+        table, known = extra[SECTION], config.get(SECTION)
+        if SECTION not in config:
+            config[SECTION] = dict(table) if isinstance(table, dict) else table
+        elif isinstance(known, dict) and isinstance(table, dict) and known.keys().isdisjoint(table):
+            known.update(table)
+        else:
+            raise ValueError(SECTION)
+
+
+def read_config(config_file: str) -> dict:
+    """What the configuration of the agent says of the two things this module reads, its
+    ``state_dir`` and its ``[saves]`` table, with the files its ``import`` key names merged in
+    as the agent merges them (``sreweb.config.read_config``; tests/test_save_store.py checks
+    that both read the same): an entry is a directory (its ``*.toml`` files, by name), a glob
+    pattern or a file, relative to the directory of the file; the table merges key by key.
+
+    ``FileNotFoundError`` when the file itself is missing (a host without agent); ``ValueError``
+    or ``OSError`` for what the agent refuses to start with: a file that cannot be read, an
+    imported file that is missing, an import in an imported file, a key given twice."""
+    main = _toml(config_file)
+    entries = main.get(IMPORT_KEY, [])
+    if isinstance(entries, str):
+        entries = [entries]
+    if not isinstance(entries, list) or not all(isinstance(entry, str) and entry for entry in entries):
+        raise ValueError(IMPORT_KEY)
+    here = os.path.abspath(config_file)
+    files = []
+    for entry in entries:
+        target = os.path.normpath(os.path.join(os.path.dirname(here), entry))
+        if os.path.isdir(target):
+            found = sorted(glob.glob(os.path.join(target, '*.toml')))
+        elif glob.has_magic(entry):
+            found = sorted(glob.glob(target))
+        else:
+            found = [target]
+        files += [path for path in found if path not in files]
+    config = {}
+    _merge(config, main)
+    for file in files:
+        try:
+            extra = _toml(file)
+        except FileNotFoundError:
+            raise ValueError(file) from None
+        if file == here or IMPORT_KEY in extra:
+            raise ValueError(IMPORT_KEY)
+        _merge(config, extra)
+    return config
+
+
 class HostStore:
     """What this host says of the saved projects: whether it has a store, whether the commands
     of the host may use it, with what limits.  ``usable`` or ``reason``."""
@@ -146,15 +211,15 @@ class HostStore:
     # -- the configuration ----------------------------------------------------------------------
 
     def read(self, config_file: str, helper: str | None = None):
-        """Fill this object from the configuration of the agent (*config_file*), read with the
-        rights of the caller: root, before the command drops its privileges."""
+        """Fill this object from the configuration of the agent (*config_file* and the files it
+        imports), read with the rights of the caller: root, before the command drops its
+        privileges."""
         self.helper = helper or HELPER
         try:
-            with open(config_file, 'rb') as f:
-                config = tomllib.load(f)
+            config = read_config(config_file)
         except FileNotFoundError:
             return                          # no agent on this host: no store
-        except (OSError, tomllib.TOMLDecodeError):
+        except (OSError, ValueError):       # a file that is no TOML is a ValueError too
             self.reason = NOT_READABLE
             return
         state_dir = config.get(STATE_DIR_KEY)
