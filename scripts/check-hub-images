@@ -1,0 +1,305 @@
+#!/usr/bin/env python3
+"""Check the version of the SRE images in images/Makefile and params.py, and on Docker Hub.
+
+usage: check-hub-images [--arch ARCH] [--no-hub] [-n NAMESPACE] [image ...]
+
+Two files give the version of each image of images/:
+
+* images/Makefile: VERSION, the VERSION_<image> lines and NAMESPACE, i.e. the tag that
+  `make -C images push` publishes;
+* src/SRE/params.py: params.sre_docker_image(<image>) (docker_image_versions, then
+  legacy_docker_image_versions, then default_docker_image_version, under sre_docker_namespace), i.e.
+  the tag the labs pull.  The script imports the module of this tree (standard library only).
+
+For every image of IMAGES in images/Makefile (or only the images named), the script computes both
+references, reports where they differ (with the parameter each version comes from), then asks Docker
+Hub, through its public API (no login, no docker command), whether each reference exists with an
+image for ARCH.  Both references are checked when they differ.
+
+options:
+  image ...       check only these images (names of IMAGES in images/Makefile)
+  --arch ARCH     the architecture each tag must have an image for (default amd64)
+  --no-hub        compare images/Makefile and params.py only, without asking Docker Hub
+  -n NAMESPACE    ask Docker Hub about this namespace instead (a test build: make -C images
+                  NAMESPACE=sretest ...); the namespaces of the two files are not compared then
+
+exit status: 0 = the two files agree and every tag is on Docker Hub, 1 = a discrepancy between the
+two files or a tag missing on Docker Hub (or without an ARCH image), 2 = a file could not be read, a
+bad argument, or a request to Docker Hub failed.
+"""
+from __future__ import annotations
+
+import argparse
+import json
+import re
+import sys
+import urllib.error
+import urllib.parse
+import urllib.request
+from dataclasses import dataclass, field
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parent.parent
+MAKEFILE = ROOT / "images" / "Makefile"
+SRC_DIR = ROOT / "src"
+
+HUB_API = "https://hub.docker.com/v2"
+USER_AGENT = "sre-check-hub-images"
+TIMEOUT = 30
+DEFAULT_ARCH = "amd64"
+TAGS_SHOWN = 10  # tags listed for a missing one, the most recent first
+
+OK = "ok"
+MISSING = "MISSING"
+WRONG_ARCH = "WRONG ARCH"
+NO_REPOSITORY = "NO REPOSITORY"
+ERROR = "ERROR"
+
+EXIT_OK = 0
+EXIT_PROBLEM = 1
+EXIT_ERROR = 2
+
+# `NAME ?= value`, `NAME := value`, `NAME = value`, an optional comment after the value
+_VALUE = r"[ \t]*[:?]?=[ \t]*(\S+)[ \t]*(?:#.*)?$"
+_RE_VERSION = re.compile(r"^VERSION" + _VALUE, re.M)
+_RE_NAMESPACE = re.compile(r"^NAMESPACE" + _VALUE, re.M)
+_RE_OWN_VERSION = re.compile(r"^VERSION_([^\s:?=]+)" + _VALUE, re.M)
+_RE_IMAGES = re.compile(r"^IMAGES[ \t]*[:?]?=[ \t]*([^#\n]*)", re.M)
+
+
+class CheckError(Exception):
+    """A file that cannot be read or a bad argument (exit status 2)."""
+
+
+@dataclass
+class MakefileImages:
+    """What images/Makefile publishes."""
+    namespace: str
+    version: str
+    own_versions: dict[str, str]
+    images: list[str]
+
+    def version_of(self, name: str) -> str:
+        return self.own_versions.get(name, self.version)
+
+    def source_of(self, name: str) -> str:
+        if name in self.own_versions:
+            return f"VERSION_{name} := {self.own_versions[name]}"
+        return f"VERSION ?= {self.version}"
+
+    def reference(self, name: str) -> str:
+        return f"{self.namespace}/{name}:{self.version_of(name)}"
+
+
+@dataclass
+class HubResult:
+    status: str
+    detail: str
+
+
+@dataclass
+class Row:
+    """One image: its reference in each file and, once asked, what Docker Hub says of them."""
+    name: str
+    makefile_ref: str
+    params_ref: str
+    hub: dict[str, HubResult] = field(default_factory=dict)  # hub reference -> result
+
+
+def read_makefile(text: str) -> MakefileImages:
+    """The images of images/Makefile and their version (CheckError when a line is missing)."""
+    text = re.sub(r"\\\n", " ", text)  # continuation lines, as make joins them
+    values = {}
+    for name, regexp in (("VERSION", _RE_VERSION), ("NAMESPACE", _RE_NAMESPACE), ("IMAGES", _RE_IMAGES)):
+        match = regexp.search(text)
+        if not match:
+            raise CheckError(f"{MAKEFILE}: no {name} line")
+        values[name] = match.group(1)
+    images = values["IMAGES"].split()
+    if not images:
+        raise CheckError(f"{MAKEFILE}: IMAGES is empty")
+    return MakefileImages(namespace=values["NAMESPACE"], version=values["VERSION"],
+                          own_versions=dict(_RE_OWN_VERSION.findall(text)), images=images)
+
+
+def load_params():
+    """The params module of this tree, the one the labs of this checkout use."""
+    if str(SRC_DIR) not in sys.path:
+        sys.path.insert(0, str(SRC_DIR))
+    try:
+        from SRE import params
+    except Exception as error:  # noqa: BLE001 - any failure of the import is reported the same way
+        raise CheckError(f"cannot import SRE.params from {SRC_DIR}: {error}") from error
+    return params
+
+
+def split_reference(reference: str) -> tuple[str, str, str]:
+    """`namespace/repository:tag` -> (namespace, repository, tag)."""
+    name, _, tag = reference.rpartition(":")
+    namespace, _, repository = name.rpartition("/")
+    return namespace or "library", repository, tag
+
+
+def params_source(params, name: str) -> str:
+    """The parameter of params.py that gives the version of an image (for the messages only: the
+    reference itself is that of params.sre_docker_image)."""
+    for attribute in ("docker_image_versions", "legacy_docker_image_versions"):
+        versions = getattr(params, attribute)
+        if name in versions:
+            return f'{attribute}["{name}"] = "{versions[name]}"'
+    return f'default_docker_image_version = "{params.default_docker_image_version}"'
+
+
+def compare(makefile: MakefileImages, params, names: list[str],
+            compare_namespaces: bool = True) -> tuple[list[Row], list[str]]:
+    """The rows of the images named and the discrepancies between the two files."""
+    rows = []
+    discrepancies = []
+    if compare_namespaces and makefile.namespace != params.sre_docker_namespace:
+        discrepancies.append(f"namespace: images/Makefile NAMESPACE ?= {makefile.namespace}, "
+                             f'params.py sre_docker_namespace = "{params.sre_docker_namespace}"')
+    for name in names:
+        row = Row(name, makefile.reference(name), params.sre_docker_image(name))
+        rows.append(row)
+        params_version = split_reference(row.params_ref)[2]
+        if params_version != makefile.version_of(name):
+            discrepancies.append(f"{name}: images/Makefile {makefile.source_of(name)}, "
+                                 f"params.py {params_source(params, name)}")
+    for name in sorted(set(params.docker_image_versions) - set(makefile.images)):
+        discrepancies.append(f'params.py docker_image_versions["{name}"]: not an image of IMAGES '
+                             f"in images/Makefile")
+    return rows, discrepancies
+
+
+def http_get(url: str) -> tuple[int, object]:
+    """(HTTP status, decoded JSON body or None).  Network errors raise (OSError / URLError)."""
+    request = urllib.request.Request(url, headers={"User-Agent": USER_AGENT, "Accept": "application/json"})
+    try:
+        with urllib.request.urlopen(request, timeout=TIMEOUT) as response:
+            return response.status, json.load(response)
+    except urllib.error.HTTPError as error:
+        return error.code, None
+
+
+def check_tag(reference: str, arch: str) -> HubResult:
+    """What Docker Hub says of one reference."""
+    namespace, repository, tag = split_reference(reference)
+    repo_url = f"{HUB_API}/repositories/{namespace}/{repository}"
+    try:
+        status, data = http_get(f"{repo_url}/tags/{urllib.parse.quote(tag)}")
+        if status == 200:
+            images = data.get("images") or []
+            archs = sorted({image.get("architecture") for image in images} - {None, "unknown"})
+            date = (data.get("tag_last_pushed") or data.get("last_updated") or "")[:10]
+            if arch not in archs:
+                return HubResult(WRONG_ARCH, f"no {arch} image, has: {', '.join(archs) or 'none'}; {date}")
+            return HubResult(OK, f"{', '.join(archs)}, {date}")
+        if status != 404:
+            return HubResult(ERROR, f"HTTP {status} for {reference}")
+        status, data = http_get(f"{repo_url}/tags?page_size={TAGS_SHOWN}&ordering=last_updated")
+        if status == 200:
+            tags = [result["name"] for result in data.get("results") or []]
+            return HubResult(MISSING, f"on Docker Hub: {' '.join(tags)}" if tags else "no tag on Docker Hub")
+        if status == 404:
+            return HubResult(NO_REPOSITORY, f"no repository {namespace}/{repository}")
+        return HubResult(ERROR, f"HTTP {status} for the tags of {namespace}/{repository}")
+    except (OSError, ValueError, AttributeError, KeyError, TypeError) as error:
+        return HubResult(ERROR, f"{type(error).__name__}: {error}")
+
+
+def hub_reference(reference: str, namespace: str | None) -> str:
+    """The reference asked to Docker Hub: in another namespace with -n."""
+    if not namespace:
+        return reference
+    _, repository, tag = split_reference(reference)
+    return f"{namespace}/{repository}:{tag}"
+
+
+def check_hub(rows: list[Row], arch: str, namespace: str | None = None) -> None:
+    """Fill row.hub: each distinct reference of the rows asked once."""
+    results: dict[str, HubResult] = {}
+    for row in rows:
+        for reference in dict.fromkeys((row.makefile_ref, row.params_ref)):
+            asked = hub_reference(reference, namespace)
+            if asked not in results:
+                results[asked] = check_tag(asked, arch)
+            row.hub[asked] = results[asked]
+
+
+def _hub_cell(row: Row) -> str:
+    results = list(row.hub.items())
+    if len(results) == 1:
+        result = results[0][1]
+        return f"{result.status} ({result.detail})"
+    return "DIFFERS: " + "; ".join(f"{reference} {result.status} ({result.detail})"
+                                   for reference, result in results)
+
+
+def report(rows: list[Row], discrepancies: list[str], hub: bool, namespace: str | None = None) -> int:
+    """Print the table and the summary; the exit status."""
+    header = ["image", "Makefile", "params"] + (["Docker Hub"] if hub else [])
+    table = [header]
+    for row in rows:
+        line = [row.name, split_reference(row.makefile_ref)[2], split_reference(row.params_ref)[2]]
+        table.append(line + ([_hub_cell(row)] if hub else []))
+    widths = [max(len(line[i]) for line in table) for i in range(len(header) - 1)]
+    for line in table:
+        print("  ".join(cell.ljust(width) for cell, width in zip(line, widths)) + "  " + line[-1])
+    if discrepancies:
+        print("\nimages/Makefile and params.py disagree:")
+        for discrepancy in discrepancies:
+            print(f"  {discrepancy}")
+    errors = sum(result.status == ERROR for row in rows for result in row.hub.values())
+    absent = [row for row in rows if any(result.status not in (OK, ERROR) for result in row.hub.values())]
+    summary = f"\n{len(rows)} image{'s' if len(rows) != 1 else ''}: "
+    summary += (f"{len(absent)} missing on Docker Hub, " if hub else "")
+    summary += (f"{errors} request{'s' if errors != 1 else ''} failed, " if errors else "")
+    summary += (f"{len(discrepancies)} discrepanc{'ies' if len(discrepancies) != 1 else 'y'}"
+                if discrepancies else "images/Makefile and params.py agree")
+    print(summary)
+    # what `make push` publishes is the Makefile's version: the command for those missing
+    to_push = [row.name for row in rows
+               if row.hub.get(hub_reference(row.makefile_ref, namespace), HubResult(OK, "")).status
+               not in (OK, ERROR)]
+    if to_push:
+        variables = f" NAMESPACE={namespace}" if namespace else ""
+        print(f"To build and push them: make -C images{variables} {' '.join(to_push)} "
+              f"{' '.join('push-' + name for name in to_push)}")
+    if errors:
+        return EXIT_ERROR
+    return EXIT_PROBLEM if discrepancies or absent else EXIT_OK
+
+
+def main(argv: list[str] | None = None) -> int:
+    parser = argparse.ArgumentParser(
+        prog="check-hub-images",
+        description="Compare the version of the SRE images in images/Makefile and params.py, "
+                    "and check that they are on Docker Hub.")
+    parser.add_argument("images", nargs="*", metavar="image", help="only these images of IMAGES")
+    parser.add_argument("--arch", default=DEFAULT_ARCH,
+                        help=f"the architecture each tag must have an image for (default {DEFAULT_ARCH})")
+    parser.add_argument("--no-hub", action="store_true", help="compare the two files only")
+    parser.add_argument("-n", "--namespace", help="ask Docker Hub about this namespace instead")
+    args = parser.parse_args(argv)
+    try:
+        try:
+            makefile = read_makefile(MAKEFILE.read_text())
+        except OSError as error:
+            raise CheckError(f"cannot read {MAKEFILE}: {error}") from error
+        unknown = [name for name in args.images if name not in makefile.images]
+        if unknown:
+            raise CheckError(f"not an image of IMAGES in images/Makefile: {' '.join(unknown)} "
+                             f"(images: {' '.join(makefile.images)})")
+        params = load_params()
+    except CheckError as error:
+        print(f"check-hub-images: {error}", file=sys.stderr)
+        return EXIT_ERROR
+    names = list(dict.fromkeys(args.images)) or makefile.images
+    rows, discrepancies = compare(makefile, params, names, compare_namespaces=not args.namespace)
+    if not args.no_hub:
+        check_hub(rows, args.arch, args.namespace)
+    return report(rows, discrepancies, hub=not args.no_hub, namespace=args.namespace)
+
+
+if __name__ == "__main__":
+    sys.exit(main())
