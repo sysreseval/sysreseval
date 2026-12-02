@@ -1156,6 +1156,25 @@ class TestImages:
         images.get.side_effect = ConnectionError('the machine stopped')
         assert engine.has_image('x/y:1') is False
 
+    @pytest.mark.parametrize('state, up', [('running\n', True), ('starting\n', True), ('stopped\n', False),
+                                           ('refused virtualbox x\n', False), ('failed x\n', False), ('', False),
+                                           (None, False)])
+    def test_the_store_is_up_while_the_machine_runs(self, engine, host, state, up):
+        """What a start asks before it looks for an image in this store: the state the units
+        of the machine wrote, never its daemon (a question to it starts a machine that is down)."""
+        if state is None:
+            host.state.unlink()
+        else:
+            host.state.write_text(state)
+        assert engine.store_is_up() is up
+        assert engine.built == 0 and engine.manager.calls == []
+
+    def test_a_host_that_is_not_set_up_for_the_engine_has_no_store_up(self, host):
+        host.state.unlink(missing_ok=True)
+        engine = KatharaKvmEngine()
+        engine._wait_for_the_daemon = MagicMock(side_effect=AssertionError("the machine was asked"))
+        assert engine.store_is_up() is False
+
     def test_an_image_written_out(self, engine, tmp_path):
         """What the copy of an image between two stores reads: a pipe with a descriptor, and the
         status of the writer once it is closed."""

@@ -542,6 +542,7 @@ The choice is recorded in the project (`.private/origin.json`, which a student c
 
 **What it costs.**
 - *Two image stores.* Each engine has its own: the lab images are on the disk twice, and `sre preload-images` pulls them for every engine the host allows (`--engine <name>` for one, several times for several). An image cannot be shared between the two stores, but it need not be downloaded twice: with `--from-other-stores` an image the store of one engine lacks is copied from the store of the other (see `sre preload-images` in *Command line*).
+- *An image missing when a project starts.* A project whose engine lacks an image downloads it from the registry, even when the store of the other engine of the host has it. With `images_from_other_stores = True` in `params.py`, `sre start`, `sre restore` and `sre pre-start-exam` first copy such an image from the store of another engine of the host, and the registry is only asked for what no store has (see `sre start` in *Command line*). It is off by default: a copy saves the download, not always the time.
 - *The account reaches the Docker daemon.* The `sre` account must be able to ask Docker on such a host, so the isolation the Podman engine brings to a host (nothing of SRE can be root there) is that of the hosts that allow Podman **alone**.
 - *Several projects evaluated at once* (`sre eval-all`, `eval-exam`, `end-exam`): the projects of the engine that needs root are evaluated first, then the others, so that the code of a lab run with Podman never runs while root is held for a project run with Docker.
 
@@ -690,7 +691,7 @@ No lab of `lab/sre` uses either.
 
 **Managed switches.** The same console and the same outputs (`sre connect <switch>`, `sre exec`, `switch_cmd()`, `test_switch()`): the management socket of a switch is a file of the virtual machine, which the engine asks through a small container it keeps there.
 
-**Images.** The virtual machine has its own image store, a third one beside those of Docker and Podman: `sre preload-images` fills it like the others (`--engine kathara-kvm` for it alone), and with `--from-other-stores` an image another engine of the host has is copied instead of downloaded.
+**Images.** The virtual machine has its own image store, a third one beside those of Docker and Podman: `sre preload-images` fills it like the others (`--engine kathara-kvm` for it alone), and with `--from-other-stores` an image another engine of the host has is copied instead of downloaded. With `images_from_other_stores = True` in `params.py`, a project started in the virtual machine takes the images it lacks from the stores of Docker and Podman in the same way; in the other direction the store of the virtual machine is a source **only while the machine runs**: a stopped one is never started to see what it holds.
 
 **Saved projects.** A save file is the same as with the other engines, and restores with any of them. The shared directory and the volumes are restored on the host by SRE itself; what a save made with Docker holds at those places of a machine is left out.
 

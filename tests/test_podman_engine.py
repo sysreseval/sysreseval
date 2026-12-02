@@ -2229,6 +2229,11 @@ class TestImages:
         assert engine.has_image(IMAGE) is held
         assert engine.run.commands == [['podman', 'image', 'exists', f'docker.io/{IMAGE}']]
 
+    def test_the_store_of_the_account_is_always_up(self, engine):
+        """Nothing is started by asking it, and nothing is run to say so."""
+        assert engine.store_is_up() is True
+        assert engine.run.commands == []
+
     def test_a_host_where_podman_cannot_run_holds_no_image(self, engine, monkeypatch):
         def refuses(arguments, **kwargs):
             raise EngineError("cannot make the user namespace of Podman for sre: no user manager")

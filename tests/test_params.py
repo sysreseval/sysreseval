@@ -315,6 +315,8 @@ class TestCheckoutDefaults:
         assert p.vde_switch_hint == f'build it with `make vde-switch` in {root}'
         assert f'`make venv` in {root}' in p.kathara_missing_hint and '`make podman-setup`' in p.kathara_missing_hint
         assert p.vde_switch_program == root + '/bin/sre-vde-switch' and p.podman_dir == '/var/lib/sre/podman'
+        # a start never looks for an image in the store of another engine unless the site says so
+        assert p.images_from_other_stores is False
         # the kathara-kvm engine: its directory beside the one of Podman, the commands of a checkout
         assert p.kvm_dir == '/var/lib/sre/kvm' and p.kvm_user == 'sre-kvm'
         assert f'`make kvm-setup` then `make kvm-image` in {root}, as root' in p.kvm_setup_hint

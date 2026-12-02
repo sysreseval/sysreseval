@@ -1041,6 +1041,10 @@ class NetScheme0:
     def has_privileged_machines(self):
         return any(m.privileged for m in self.get_machines())
 
+    def get_images(self) -> dict:
+        """The image of each machine of the lab, the hidden ones included: ``{machine name: image}``."""
+        return {m.name: m.image for m in self.get_machines()}
+
     def get_weight(self):
         """The weight of the lab as its machines give it: the sum of their weights
         (``Machine.get_weight``), the hidden ones included (they are containers like the

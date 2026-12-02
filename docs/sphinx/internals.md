@@ -112,6 +112,7 @@ A method of the Kathara engine runs with the privileges its caller set up: the c
 | `container_engine_by_host` | `{}` | Host name → default engine, for the hosts that differ from `container_engine` |
 | `container_engines_allowed` | `None` | The engines a host may run projects with, e.g. `("podman", "kathara")`; `None`: its default engine alone |
 | `container_engines_allowed_by_host` | `{}` | Host name → allowed engines, for the hosts that differ from `container_engines_allowed` |
+| `images_from_other_stores` | `False` | `True`: at `sre start` / `restore` / `pre-start-exam`, an image the store of the project's engine lacks is copied from the store of another engine of the host that has it, before anything is downloaded |
 | `podman_dir` | `sre_pub_dir/podman` | Podman engine: its configuration and image store (a local disk) |
 | `podman_uid_ranges` | `256` | Podman engine: uid ranges of the `sre` account, one per running project |
 | `vde_switch_program` | `main_sre_dir/bin/sre-vde-switch` | Podman engine: the `vde_switch` of the `switch` and `managed` networks (`make vde-switch`) |

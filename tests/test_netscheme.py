@@ -1291,6 +1291,11 @@ class TestDefaultImage:
         DefaultImageScheme(MockData())
         assert DefaultImageScheme._machine_specs == {'m1': {'color': 'red'}, 'r1': {'image': self.FRR}}
 
+    def test_the_image_of_each_machine(self, monkeypatch):
+        """What a start looks for in the stores of the host before the machines are made."""
+        monkeypatch.setitem(sys.modules, 'srelab', types.SimpleNamespace(default_image='x/y:1'))
+        assert DefaultImageScheme(MockData()).get_images() == {'m1': 'x/y:1', 'r1': self.FRR}
+
 
 # ---------------------------------------------------------------------------
 # weight: what a machine, and its lab, weigh in the load of a host (params.image_weights)

@@ -15,7 +15,8 @@ from pathlib import Path
 from .save import NO_LOCAL_RESTORE, ensure_save_tmp_dir, get_save_key
 from .saves import labs_of_the_caller, owner_of_the_call, the_store, why_not_restorable
 from .start import ProjectSetup, check_grade_class, create_project_directories, engine_of_new_project, \
-    finalize_project, quit_if_no_switch_modes, requested_engine, reserve_room, rollback_project
+    finalize_project, images_from_other_stores, quit_if_no_switch_modes, requested_engine, reserve_room, \
+    rollback_project
 from .. import params, save_store
 from ..engine import get_engine
 from ..files_transfert import deploy_exetests
@@ -196,11 +197,13 @@ def do_action_restore(source, register_progress: bool = False, instructor_mode: 
             set_sudo_uid_for_username(SRE.username)
             gain_privileges_if_needed(net_scheme)
             reserve_room(module_rvlab, net_scheme)
+            saved_machines = os.path.join(tmp, params.save_kathara_name)
+            images_from_other_stores(net_scheme, save_archive=saved_machines, report=register_progress)
             # The engine prepares the devices (their image, their saved files) and deploys in
             # one go: flag the lab as deployed beforehand so that a failure half-way through still
             # undeploys what was created (undeploying a hash with no container is a no-op).
             setup.lab_deployed = True
-            net_scheme.engine.restore(os.path.join(tmp, params.save_kathara_name), lab, temp_dir=tmp)
+            net_scheme.engine.restore(saved_machines, lab, temp_dir=tmp)
 
             # deploy_exetests: refresh exetests.py in the containers (lib may have changed since the save)
             finalize_project(setup, module_rvlab, net_scheme, lab, data,

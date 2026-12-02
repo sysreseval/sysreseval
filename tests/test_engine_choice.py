@@ -5,16 +5,20 @@ accept only some (its ``container_engines`` attribute, ``engine/choice.py``); th
 project is chosen when it is created (``choose_engine``), recorded in its origin file and asked
 by every later command (``engine_of_project``).
 """
+import contextlib
+import fcntl
 import json
+import os
 import subprocess
 import sys
+import threading
 from types import SimpleNamespace
 
 import pytest
 
 from SRE import engine as engine_package
 from SRE import origin, params
-from SRE.engine import EngineError
+from SRE.engine import EngineError, save_format
 from SRE.engine.choice import EngineChoiceError, choose_engine, lab_engines
 from SRE.engine.kathara_engine import KatharaEngine
 from SRE.engine.podman_engine import PodmanEngine
@@ -356,15 +360,16 @@ class TestTheStoresThatHaveAnImage:
         """``stores[name]`` = the images of the store of that engine, or an `EngineError` for
         an engine that is not installed; ``stores.asked`` = the engines asked, in order."""
         held = {KATHARA: {'debian:13'}, PODMAN: {'debian:13', 'alpine:3'}, KVM: set()}
-        asked = []
+        asked, down, looked_into = [], set(), []
 
         def get_engine(name=None):
             asked.append(name)
             if isinstance(held[name], Exception):
                 raise held[name]
-            return SimpleNamespace(has_image=lambda image: image in held[name])
+            return SimpleNamespace(has_image=lambda image: (looked_into.append(name), image in held[name])[1],
+                                   store_is_up=lambda: name not in down)
         monkeypatch.setattr(engine_package, 'get_engine', get_engine)
-        return SimpleNamespace(held=held, asked=asked)
+        return SimpleNamespace(held=held, asked=asked, down=down, looked_into=looked_into)
 
     def test_the_other_engines_that_have_it(self, host, stores):
         host(default=PODMAN, allowed=(PODMAN, KATHARA))
@@ -398,3 +403,242 @@ class TestTheStoresThatHaveAnImage:
         host(default='lxc')
         with pytest.raises(EngineError, match='not a container engine'):
             engine_package.image_sources('debian:13')
+
+    def test_a_store_that_is_not_up_is_not_asked_when_only_those_that_are_count(self, host, stores):
+        """The virtual machine of an engine, stopped: a question would start it."""
+        host(default=PODMAN, allowed=(PODMAN, KATHARA))
+        stores.held[KVM] = {'debian:13'}
+        stores.down.add(KVM)
+        assert engine_package.image_sources('debian:13', PODMAN, up_only=True) == [KATHARA]
+        assert stores.looked_into == [KATHARA]
+        stores.down.clear()
+        assert engine_package.image_sources('debian:13', PODMAN, up_only=True) == [KATHARA, KVM]
+
+    def test_every_store_is_asked_otherwise(self, host, stores):
+        """What `sre preload-images --from-other-stores` asks: unchanged."""
+        host(default=PODMAN, allowed=(PODMAN, KATHARA))
+        stores.held[KVM] = {'debian:13'}
+        stores.down.add(KVM)
+        assert engine_package.image_sources('debian:13', PODMAN) == [KATHARA, KVM]
+
+
+class _Stores:
+    """The stores of the engines of a host, for what is done before a project is deployed:
+    ``held[name]`` = the images of the store of that engine.  ``down``: the engines whose
+    store is not up; ``missing``: those that are not installed; ``failing``: the stores no
+    image can be copied from; ``done``: everything asked, in order."""
+
+    def __init__(self, monkeypatch, tmp_path, held):
+        self.held = {name: set(held.get(name, ())) for name in params.container_engines}
+        self.down, self.missing, self.failing, self.copies_nothing = set(), set(), set(), False
+        self.done = []
+        monkeypatch.setattr(engine_package, 'get_engine', self.engine)
+        monkeypatch.setattr(engine_package, 'copy_image', self.copy)
+        monkeypatch.setattr(params, 'sre_pub_dir', str(tmp_path))
+
+    def engine(self, name=None):
+        name = name or params.host_container_engine()
+        if name in self.missing:
+            raise EngineError(f"the engine {name} is not installed")
+        host = self
+
+        class Engine:
+            def has_image(self, image):
+                host.done.append(('has', name, image))
+                return image in host.held[name]
+
+            def store_is_up(self):
+                host.done.append(('up', name))
+                return name not in host.down
+        Engine.name = name
+        return Engine()
+
+    def copy(self, image, source, target):
+        self.done.append(('copy', source.name, target.name, image))
+        if source.name in self.failing:
+            return False, 'Error: reading the archive'
+        if not self.copies_nothing:
+            self.held[target.name].add(image)
+        return True, 'Loaded image'
+
+    def of(self, *kinds):
+        return [step for step in self.done if step[0] in kinds]
+
+
+class TestImagesTakenFromOtherStores:
+    """`take_from_other_stores()`: before the machines of a project are made, an image the
+    store of its engine lacks is copied from another store of the host that has it."""
+
+    ONE, OTHER = 'debian:13', 'alpine:3'
+
+    @pytest.fixture
+    def both(self, host):
+        host(default=PODMAN, allowed=(PODMAN, KATHARA))
+
+    def test_a_store_that_has_them_all_is_asked_once_per_image_and_nothing_else(self, both, monkeypatch, tmp_path):
+        stores = _Stores(monkeypatch, tmp_path, {PODMAN: [self.ONE, self.OTHER], KATHARA: [self.ONE]})
+        told = []
+        assert engine_package.take_from_other_stores([self.ONE, self.OTHER], PODMAN, lambda: told.append(1)) == []
+        assert stores.done == [('has', PODMAN, self.ONE), ('has', PODMAN, self.OTHER)]
+        assert told == []
+
+    def test_an_image_another_store_has_is_copied(self, both, monkeypatch, tmp_path):
+        stores = _Stores(monkeypatch, tmp_path, {KATHARA: [self.ONE, self.OTHER]})
+        told = []
+        assert engine_package.take_from_other_stores([self.ONE, self.OTHER], PODMAN, lambda: told.append(1)) == [
+            (self.ONE, KATHARA, ''), (self.OTHER, KATHARA, '')]
+        assert stores.of('copy') == [('copy', KATHARA, PODMAN, self.ONE), ('copy', KATHARA, PODMAN, self.OTHER)]
+        assert stores.held[PODMAN] == {self.ONE, self.OTHER}
+        assert told == [1]      # once, before the first copy
+
+    def test_the_other_way(self, both, monkeypatch, tmp_path):
+        stores = _Stores(monkeypatch, tmp_path, {PODMAN: [self.ONE]})
+        assert engine_package.take_from_other_stores([self.ONE], KATHARA) == [(self.ONE, PODMAN, '')]
+        assert stores.held[KATHARA] == {self.ONE}
+
+    def test_without_a_name_the_default_engine_of_the_host_is_served(self, both, monkeypatch, tmp_path):
+        stores = _Stores(monkeypatch, tmp_path, {KATHARA: [self.ONE]})
+        assert engine_package.take_from_other_stores([self.ONE]) == [(self.ONE, KATHARA, '')]
+        assert stores.held[PODMAN] == {self.ONE}
+
+    def test_an_image_no_store_has_is_left_to_the_engine(self, both, monkeypatch, tmp_path):
+        stores = _Stores(monkeypatch, tmp_path, {KATHARA: [self.OTHER]})
+        told = []
+        assert engine_package.take_from_other_stores([self.ONE], PODMAN, lambda: told.append(1)) == []
+        assert stores.of('copy') == [] and told == [] and stores.held[PODMAN] == set()
+
+    def test_each_image_once(self, both, monkeypatch, tmp_path):
+        stores = _Stores(monkeypatch, tmp_path, {KATHARA: [self.ONE]})
+        assert engine_package.take_from_other_stores([self.ONE, self.OTHER, self.ONE, self.ONE], PODMAN) == [
+            (self.ONE, KATHARA, '')]
+        assert stores.of('copy') == [('copy', KATHARA, PODMAN, self.ONE)]
+        assert [step for step in stores.done if step == ('has', PODMAN, self.OTHER)] == [('has', PODMAN, self.OTHER)]
+
+    def test_a_copy_that_fails_goes_on_with_the_next_store(self, both, monkeypatch, tmp_path):
+        stores = _Stores(monkeypatch, tmp_path, {KATHARA: [self.ONE], KVM: [self.ONE]})
+        stores.failing.add(KATHARA)
+        assert engine_package.take_from_other_stores([self.ONE], PODMAN) == [
+            (self.ONE, KATHARA, 'Error: reading the archive'), (self.ONE, KVM, '')]
+        assert stores.held[PODMAN] == {self.ONE}
+
+    def test_no_copy_that_works_leaves_the_image_to_the_engine(self, both, monkeypatch, tmp_path):
+        stores = _Stores(monkeypatch, tmp_path, {KATHARA: [self.ONE]})
+        stores.failing.add(KATHARA)
+        assert engine_package.take_from_other_stores([self.ONE, self.OTHER], PODMAN) == [
+            (self.ONE, KATHARA, 'Error: reading the archive')]
+        assert stores.held[PODMAN] == set()
+
+    def test_a_copy_that_leaves_nothing_in_the_store_is_a_failed_copy(self, both, monkeypatch, tmp_path):
+        """An archive loaded under another name."""
+        stores = _Stores(monkeypatch, tmp_path, {KATHARA: [self.ONE]})
+        stores.copies_nothing = True
+        assert engine_package.take_from_other_stores([self.ONE], PODMAN) == [
+            (self.ONE, KATHARA, 'the store does not hold the image after the copy')]
+
+    def test_a_store_that_is_not_up_is_neither_asked_nor_copied_from(self, both, monkeypatch, tmp_path):
+        """A stopped virtual machine is not started to see what its store holds."""
+        stores = _Stores(monkeypatch, tmp_path, {KVM: [self.ONE]})
+        stores.down.add(KVM)
+        assert engine_package.take_from_other_stores([self.ONE], PODMAN) == []
+        assert ('has', KVM, self.ONE) not in stores.done and stores.of('copy') == []
+        stores.down.clear()
+        assert engine_package.take_from_other_stores([self.ONE], PODMAN) == [(self.ONE, KVM, '')]
+
+    def test_an_engine_that_is_not_installed_is_no_source(self, both, monkeypatch, tmp_path):
+        stores = _Stores(monkeypatch, tmp_path, {KATHARA: [self.ONE], KVM: [self.OTHER]})
+        stores.missing.add(KATHARA)
+        assert engine_package.take_from_other_stores([self.ONE, self.OTHER], PODMAN) == [(self.OTHER, KVM, '')]
+
+    def test_the_engine_of_the_project_cannot_be_loaded(self, both, monkeypatch, tmp_path):
+        """Nothing is raised here: the start says what is wrong with its engine."""
+        stores = _Stores(monkeypatch, tmp_path, {KATHARA: [self.ONE]})
+        stores.missing.add(PODMAN)
+        assert engine_package.take_from_other_stores([self.ONE], PODMAN) == []
+        assert stores.done == []
+
+    def test_a_copy_that_raises_is_told_and_the_next_image_is_tried(self, both, monkeypatch, tmp_path):
+        stores = _Stores(monkeypatch, tmp_path, {KATHARA: [self.ONE, self.OTHER]})
+        copy = stores.copy
+
+        def breaking(image, source, target):
+            if image == self.ONE:
+                raise OSError(28, 'No space left on device')
+            return copy(image, source, target)
+        monkeypatch.setattr(engine_package, 'copy_image', breaking)
+        assert engine_package.take_from_other_stores([self.ONE, self.OTHER], PODMAN) == [
+            (self.ONE, None, '[Errno 28] No space left on device'), (self.OTHER, KATHARA, '')]
+
+    def test_another_command_gave_the_image_while_this_one_waited(self, both, monkeypatch, tmp_path):
+        """Several projects started together: one copy, the others find the image there."""
+        stores = _Stores(monkeypatch, tmp_path, {KATHARA: [self.ONE]})
+
+        @contextlib.contextmanager
+        def waited():
+            stores.held[PODMAN].add(self.ONE)   # what the command that held the lock did
+            yield
+        monkeypatch.setattr(engine_package, '_one_copy_at_a_time', waited)
+        told = []
+        assert engine_package.take_from_other_stores([self.ONE], PODMAN, lambda: told.append(1)) == []
+        assert stores.of('copy') == [] and told == [1]      # told before the wait
+
+
+class TestOneCopyAtATime:
+    """The lock of the copies between stores: the public directory of SRE itself."""
+
+    def test_a_copy_waits_for_the_one_another_command_makes(self, monkeypatch, tmp_path):
+        monkeypatch.setattr(params, 'sre_pub_dir', str(tmp_path))
+        entered, done = threading.Event(), threading.Event()
+
+        def copy():
+            with engine_package._one_copy_at_a_time():
+                entered.set()
+            done.set()
+        other = os.open(tmp_path, os.O_RDONLY)      # another command, making its copy
+        try:
+            fcntl.flock(other, fcntl.LOCK_EX)
+            thread = threading.Thread(target=copy, daemon=True)
+            thread.start()
+            assert not entered.wait(0.3)
+        finally:
+            os.close(other)
+        assert entered.wait(10) and done.wait(10)
+        thread.join(10)
+
+    def test_the_lock_is_given_back(self, monkeypatch, tmp_path):
+        monkeypatch.setattr(params, 'sre_pub_dir', str(tmp_path))
+        with pytest.raises(RuntimeError):
+            with engine_package._one_copy_at_a_time():
+                raise RuntimeError('a copy that fails')
+        other = os.open(tmp_path, os.O_RDONLY)
+        try:
+            fcntl.flock(other, fcntl.LOCK_EX | fcntl.LOCK_NB)   # not held any more
+        finally:
+            os.close(other)
+
+    def test_without_the_directory_the_copy_is_made_all_the_same(self, monkeypatch, tmp_path):
+        monkeypatch.setattr(params, 'sre_pub_dir', str(tmp_path / 'missing'))
+        with engine_package._one_copy_at_a_time():
+            pass
+
+
+class TestTheImagesOfASaveFile:
+    """`images_of_save()`: the image each saved machine is restored with."""
+
+    def test_the_image_each_machine_was_saved_from(self, tmp_path):
+        path = str(tmp_path / 'kathara.tar')
+        save_format.write_archive(path, save_format.manifest('h', [('router', 'sysreseval/netdev13:1.38', []),
+                                                                   ('pc1', 'debian:13', ['/etc/motd'])]), {})
+        assert engine_package.images_of_save(path) == {'router': 'sysreseval/netdev13:1.38', 'pc1': 'debian:13'}
+
+    def test_a_file_that_holds_whole_images_names_none(self, tmp_path):
+        path = str(tmp_path / 'kathara.tar')
+        manifest = save_format.manifest('h', [('router', 'debian:13', [])])
+        manifest['save_mode'] = save_format.MODE_FULL
+        save_format.write_archive(path, manifest, {})
+        assert engine_package.images_of_save(path) == {}
+
+    def test_a_file_that_cannot_be_read_names_none(self, tmp_path):
+        """The engine that restores it says what is wrong with it."""
+        (tmp_path / 'kathara.tar').write_bytes(b'not a tar archive')
+        assert engine_package.images_of_save(str(tmp_path / 'kathara.tar')) == {}
+        assert engine_package.images_of_save(str(tmp_path / 'missing.tar')) == {}

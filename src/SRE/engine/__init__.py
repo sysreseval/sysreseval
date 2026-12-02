@@ -11,6 +11,8 @@ allows (``params.host_allowed_engines()``, the default one first) and recorded i
 ``get_engine()`` gives the default engine of the host (``params.container_engine`` and, host
 by host, ``params.container_engine_by_host``).
 """
+import contextlib
+import fcntl
 import os
 import tempfile
 import threading
@@ -113,13 +115,16 @@ def engine_names_in_use() -> tuple:
     return tuple(names)
 
 
-def image_sources(image: str, but: str | None = None, unreachable: set | None = None) -> list:
+def image_sources(image: str, but: str | None = None, unreachable: set | None = None,
+                  up_only: bool = False) -> list:
     """The names of the engines, other than *but* (the default engine of the host without a
     name), whose store on this host holds *image*: those the host allows first, in its order,
     then the other engines SRE knows.  **Allowed or not**: a store is only read here, nothing
     is run with its engine, and a host that changed its engine keeps the images of the one of
     before.  An engine that is not installed, or whose store does not answer, holds nothing;
-    its name is added to *unreachable* (a set the caller keeps, so that it is asked once)."""
+    its name is added to *unreachable* (a set the caller keeps, so that it is asked once).
+    *up_only*: a store that asking would start (``Engine.store_is_up()``: the virtual machine
+    of an engine, when it is stopped) is not asked, and so is no source."""
     try:
         target = but if but is not None else params.host_container_engine()
         allowed = list(params.host_allowed_engines())
@@ -130,7 +135,10 @@ def image_sources(image: str, but: str | None = None, unreachable: set | None = 
         if name == target or (unreachable is not None and name in unreachable):
             continue
         try:
-            if get_engine(name).has_image(image):
+            engine = get_engine(name)
+            if up_only and not engine.store_is_up():
+                continue
+            if engine.has_image(image):
                 sources.append(name)
         except EngineError:
             if unreachable is not None:
@@ -160,3 +168,83 @@ def copy_image(image: str, source: Engine, target: Engine) -> tuple:
             errors.seek(0)
             return False, errors.read().decode(errors='replace').strip() or f"exit status {status}"
         return True, said
+
+
+def images_of_save(archive_path: str) -> dict:
+    """``{machine name: image}`` for the machines a save file holds with what each changed in
+    its image: the image it was saved from, which a restore gives it again.  Nothing for a
+    file that holds whole images or that cannot be read (the engine that restores it says what
+    is wrong with it)."""
+    from . import save_format
+
+    try:
+        mode, saved = save_format.read_archive(archive_path)
+    except EngineError:
+        return {}
+    if mode != save_format.MODE_DIFF:
+        return {}
+    return {name: machine.image for name, machine in saved.items()}
+
+
+@contextlib.contextmanager
+def _one_copy_at_a_time():
+    """The copies of images between the stores of this host, one at a time whatever the process
+    (several projects started together that lack the same image: one copy, the others find the
+    image there): a lock on ``params.sre_pub_dir`` itself, a directory every `sre` command can
+    open (no lock file to own).  Without that directory the copy is made all the same."""
+    try:
+        lock = os.open(params.sre_pub_dir, os.O_RDONLY)
+    except OSError:
+        lock = None
+    try:
+        if lock is not None:
+            fcntl.flock(lock, fcntl.LOCK_EX)
+        yield
+    finally:
+        if lock is not None:
+            os.close(lock)
+
+
+def take_from_other_stores(images, target_name: str | None = None, before_first_copy=None) -> list:
+    """Before the machines of a project are made by the engine *target_name* (the default
+    engine of the host without a name): each of *images* its store lacks is copied from the
+    store of another engine of this host that has it and that can be asked now
+    (:func:`image_sources` with ``up_only``), the first whose copy works.  An image no store
+    has, or whose copies all failed, is left to the engine, which downloads what it lacks when
+    it deploys.
+
+    One question to the store of the engine per image when it has them all, and nothing else.
+    *before_first_copy* is called once, before the first copy (or the wait for another
+    command's).  Returns what was tried, in order: ``(image, source, '')`` for a copy that
+    gave the image, ``(image, source, what failed)`` for one that did not.  Raises nothing: an
+    engine that cannot be loaded or asked is no source, and the project is started all the same."""
+    tried = []
+    unreachable = set()     # the engines whose store did not answer: asked once
+    told = False
+    try:
+        target = get_engine(target_name)
+    except EngineError:
+        return tried
+    for image in dict.fromkeys(images):
+        try:
+            if target.has_image(image):
+                continue
+            sources = image_sources(image, target_name, unreachable, up_only=True)
+            if not sources:
+                continue
+            if not told and before_first_copy is not None:
+                before_first_copy()
+            told = True
+            with _one_copy_at_a_time():
+                if target.has_image(image):
+                    continue    # another command copied or downloaded it while this one waited
+                for name in sources:
+                    copied, said = copy_image(image, get_engine(name), target)
+                    if copied and not target.has_image(image):
+                        copied, said = False, "the store does not hold the image after the copy"
+                    tried.append((image, name, '' if copied else (said or "the copy failed")))
+                    if copied:
+                        break
+        except (EngineError, OSError) as e:
+            tried.append((image, None, str(e)))
+    return tried

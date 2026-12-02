@@ -390,6 +390,11 @@ class TestImagesAndProgress:
         monkeypatch.setattr(kathara_engine.subprocess, 'run', run)
         assert engine.has_image('debian:13') is False
 
+    def test_the_store_of_the_host_is_always_up(self, engine, monkeypatch):
+        """Nothing is started by asking the daemon of the host, and nothing is run to say so."""
+        monkeypatch.setattr(kathara_engine.subprocess, 'run', MagicMock(side_effect=AssertionError("a command was run")))
+        assert engine.store_is_up() is True
+
     def test_open_image_archive(self, engine, monkeypatch):
         started = []
 

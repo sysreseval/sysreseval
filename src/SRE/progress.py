@@ -93,6 +93,13 @@ class _DeployHandler:
         _emit({"phase": "deploy", "status": "end"})
 
 
+def emit_pull(status: str):
+    """The ``start`` or the ``end`` of images being fetched before the engine deploys: the two
+    lines of a download that tells no progress, for an image copied from another store of the
+    host (``start.images_from_other_stores``)."""
+    _emit({"phase": "pull", "status": status})
+
+
 def emit_project_created(running_lab_name: str):
     """The new running project is ready (its ``info.json`` is written): the last event of
     ``sre start`` and ``sre restore``, so that a caller streaming stderr learns the project name

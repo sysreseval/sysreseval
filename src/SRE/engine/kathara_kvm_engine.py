@@ -664,6 +664,10 @@ class KatharaKvmEngine(KatharaEngine):
             return False
         return True
 
+    def store_is_up(self):
+        # the state file alone: a question to the daemon starts a machine that is down
+        return not self._down()
+
     def open_image_archive(self, image, errors):
         return _ImageArchive(self._client().api.get_image(image), errors)
 

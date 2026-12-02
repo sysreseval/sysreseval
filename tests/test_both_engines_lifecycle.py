@@ -15,6 +15,9 @@ daemon, the SRE images in both stores, and a writable directory of `params.autho
 Excluded from `make tests`; run by `make docker-tests` and `make podman-tests`.
 
 No test here runs `sre wipe`: with Kathara it removes the containers of every user of the host.
+
+The test of an image copied from the store of the other engine when a project starts runs only
+where `params.images_from_other_stores` is True (it is skipped elsewhere, with that reason).
 """
 import json
 import os
@@ -37,7 +40,7 @@ if not {params.container_engine_kathara, params.container_engine_podman} <= set(
                 "container_engines_allowed_by_host)", allow_module_level=True)
 
 from SRE.archive_summary import read_archive  # noqa: E402
-from SRE.engine.podman_engine import PodmanEngine  # noqa: E402
+from SRE.engine.podman_engine import PodmanEngine, qualified_image  # noqa: E402
 from test_docker_lifecycle import (  # noqa: E402, F401  (docker_client, labs_dir, no_exam: fixtures)
     NON_PRIVILEGED_LAB, PROJECTS, STUDENT, _containers, _lab_hash, _networks, _project_dirs, _sre, _sre_user,
     _user_public_dir, docker_client, labs_dir, no_exam)
@@ -233,4 +236,79 @@ def test_a_project_is_stopped_by_its_engine_whatever_the_host_says_now(projects,
     running_lab_name, lab_hash = _start(projects, labs_dir / 'non_privileged.py', '--engine', OTHER)
     assert len(_machines_of(docker_client, lab_hash)[OTHER]) == 2
     assert _sre('stop', running_lab_name).returncode == 0
+    assert _machines_of(docker_client, lab_hash) == {KATHARA: [], PODMAN: []}
+
+
+# ---- an image the store of the engine lacks, taken from the store of the other one
+
+def _holds(docker_client, engine: str, image: str) -> bool:
+    """Whether the store of *engine* holds *image*."""
+    if engine == PODMAN:
+        return PODMAN_ENGINE.has_image(image)
+    return bool(docker_client.images.list(name=image))
+
+
+@pytest.fixture
+def image_of_one_store(docker_client):
+    """``image_of_one_store(engine)``: the default image of SRE under a name of the test, **in
+    the store of that engine alone**.  No registry has that name: a store that holds it later
+    did not download it.  The names are taken out of both stores afterwards (the image they
+    name stays: it is the default one)."""
+    names = []
+
+    def only_in(engine: str) -> str:
+        name = f"sre-test/only-in-{engine}-{os.getpid()}-{int(time.time())}:1"
+        names.append(name)
+        if engine == PODMAN:
+            tagged = PODMAN_ENGINE.podman(["tag", qualified_image(params.default_docker_image), qualified_image(name)])
+            assert tagged.returncode == 0, f"{params.default_docker_image} is not in the store of Podman"
+        else:
+            repository, tag = name.rsplit(':', 1)
+            assert docker_client.images.get(params.default_docker_image).tag(repository, tag)
+        return name
+    yield only_in
+    for name in names:
+        try:
+            docker_client.images.remove(name)
+        except Exception:  # noqa: BLE001  (never loaded there)
+            pass
+        if PODMAN_ENGINE.has_image(name):
+            PODMAN_ENGINE.podman(["rmi", qualified_image(name)])
+
+
+@pytest.mark.skipif(params.images_from_other_stores is not True,
+                    reason="images_from_other_stores is not True in the params.py of this host")
+@pytest.mark.parametrize('source, target', [(KATHARA, PODMAN), (PODMAN, KATHARA)])
+def test_an_image_the_store_lacks_is_copied_from_the_other_store(projects, labs_dir, docker_client, no_exam,
+                                                                 image_of_one_store, source, target):
+    """`params.images_from_other_stores`: the lab names an image that only the store of the
+    other engine holds and that no registry has.  Its project starts all the same: the image
+    was copied before the machines were made, and a privileged caller is told so with `--debug`."""
+    image = image_of_one_store(source)
+    assert _holds(docker_client, source, image) and not _holds(docker_client, target, image)
+    lab = _lab(labs_dir, f'image_only_in_{source}.py', NON_PRIVILEGED_LAB + f"\ndefault_image = {image!r}\n")
+
+    before = _project_dirs()
+    r = _sre('--debug', 'start', '--engine', target, '-p', str(lab), timeout=START_TIMEOUT)
+    for running_lab_name in _project_dirs() - before:     # noted first: a failed start leaks nothing
+        projects.append((running_lab_name, _lab_hash(running_lab_name)))
+    assert r.returncode == 0, f"sre start failed:\n{r.stderr[-3000:]}"
+    (running_lab_name, lab_hash), = projects
+
+    assert f"image {image}: copied from the store of {source}" in r.stderr
+    assert _holds(docker_client, target, image)
+    assert _recorded(running_lab_name) == target
+    assert len(_machines_of(docker_client, lab_hash)[target]) == 2 and _machines_of(docker_client, lab_hash)[source] == []
+    made = _sre('exec', running_lab_name, 'router', 'cat', '/root/from_initial')
+    assert made.returncode == 0 and made.stdout.strip() == 'from-initial', made.stderr[-1000:]
+
+    # a second project finds the image there: nothing is copied again
+    again = _sre('--debug', 'start', '--engine', target, '-p', str(lab), timeout=START_TIMEOUT)
+    for name in _project_dirs() - before - {running_lab_name}:
+        projects.append((name, _lab_hash(name)))
+    assert again.returncode == 0, again.stderr[-3000:]
+    assert "copied from" not in again.stderr
+
+    for name, _ in list(projects):
+        assert _sre('stop', name).returncode == 0
     assert _machines_of(docker_client, lab_hash) == {KATHARA: [], PODMAN: []}

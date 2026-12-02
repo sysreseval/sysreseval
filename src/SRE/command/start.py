@@ -11,11 +11,11 @@ import sys
 
 from .state import do_action_state
 from .. import access, params
-from ..engine import get_engine, allowed_engine_names
+from ..engine import get_engine, allowed_engine_names, images_of_save, take_from_other_stores
 from ..engine.choice import EngineChoiceError, choose_engine, lab_engines
 from ..origin import project_origin, write_origin
 from ..params import SRE
-from ..progress import register_progress_handlers, emit_project_created
+from ..progress import register_progress_handlers, emit_project_created, emit_pull
 
 from ..utils import declared_lab_weight, error_quit, in_user_mode, log_error, set_lab_dir_and_import_module, \
     should_record_sessions, user_not_allowed_in_exam_mode
@@ -255,6 +255,7 @@ def do_action_start(lab_cli_arg, lab_cli_arg_is_path=False,
         set_sudo_uid_for_username(SRE.username)
         gain_privileges_if_needed(net_scheme)
         reserve_room(module_rvlab, net_scheme)
+        images_from_other_stores(net_scheme)
         net_scheme.engine.deploy(lab)
         setup.lab_deployed = True
 
@@ -282,6 +283,42 @@ def reserve_room(module_rvlab, net_scheme):
         weight = net_scheme.get_weight()
     machines = {id(machine) for machine in net_scheme.get_machines()}
     net_scheme.engine.reserve_room(weight, len(machines))
+
+
+def images_from_other_stores(net_scheme, save_archive: str | None = None, report: bool = True):
+    """With ``params.images_from_other_stores``: before the engine of a new project makes its
+    machines, each image its store lacks is copied from the store of another engine of this
+    host that has it (``engine.take_from_other_stores``).  What no store has, and what could
+    not be copied, is left to the engine, which downloads what it lacks as it does without the
+    parameter: nothing here stops a start.  Without the parameter no store is asked anything.
+
+    *save_archive* (a restore): the archive of the saved machines, each of which runs again
+    with the image it was saved from, not the one the lab gives it today.  *report*: the copy
+    is told like a download that says no progress (``progress.emit_pull``): nothing names an
+    engine to who waits.  With ``--debug``, a privileged caller reads each copy on stderr."""
+    if params.images_from_other_stores is not True:
+        return
+    images = net_scheme.get_images()
+    if save_archive is not None:
+        images.update({name: image for name, image in images_of_save(save_archive).items() if name in images})
+    told = []
+
+    def before_first_copy():
+        told.append(True)
+        if report:
+            emit_pull("start")
+
+    try:
+        tried = take_from_other_stores(list(dict.fromkeys(images.values())), net_scheme.get_engine_name(),
+                                       before_first_copy=before_first_copy)
+    finally:
+        if told and report:
+            emit_pull("end")
+    if getattr(SRE.args, 'debug', False) is True and not in_user_mode():
+        for image, source, error in tried:
+            where = f"the store of {source}" if source else "another store"
+            print(f"image {image}: copied from {where}" if not error
+                  else f"image {image}: not copied from {where}: {error}", file=sys.stderr, flush=True)
 
 
 @dataclasses.dataclass

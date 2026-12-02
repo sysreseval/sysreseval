@@ -58,6 +58,7 @@ def kathara_engine_selected(monkeypatch):
     monkeypatch.setattr(params, 'container_engine_by_host', {})
     monkeypatch.setattr(params, 'container_engines_allowed', None)
     monkeypatch.setattr(params, 'container_engines_allowed_by_host', {})
+    monkeypatch.setattr(params, 'images_from_other_stores', False)
 
 
 @pytest.fixture(autouse=True)

@@ -280,6 +280,12 @@ class Engine(ABC):
         """Whether the store of the engine holds *image*.  False too when the store cannot be
         asked (the programs of the engine are not there, the caller may not reach it)."""
 
+    def store_is_up(self) -> bool:
+        """Whether the store of the engine can be asked now without anything being started for
+        it.  True for an engine whose store is on the host itself; an engine whose store is
+        behind something that a question would start (a virtual machine) says whether that runs."""
+        return True
+
     @abstractmethod
     def open_image_archive(self, image: str, errors):
         """Start writing *image* out of the store as a Docker archive (what ``docker save``
