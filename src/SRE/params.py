@@ -369,7 +369,7 @@ del _fhs, _root
 #
 #################################################################################
 
-sre_version = "0.20.0"
+sre_version = "0.21.0"
 default_docker_image_version = "1.38"
 # Version of the images that have their own, e.g. {"identity13": "1.35"}; the others take
 # default_docker_image_version.  Both lines are written by `make images` from images/Makefile

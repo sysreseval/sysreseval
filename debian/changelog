@@ -1,3 +1,30 @@
+sysreseval (0.21.0-1) unstable; urgency=medium
+
+  * new container engines beside Kathara over Docker, which stays the default:
+    podman (rootless Podman under the sre account; package sysreseval-podman for
+    a host without Docker) and kathara-kvm (Kathara and Docker in a KVM virtual
+    machine of the host, started with the first project and stopped after the
+    last, for the labs Podman cannot run; make kvm-setup and make kvm-image,
+    from a checkout). A host may allow several engines, each project runs with
+    one (container_engines_allowed, lab attribute container_engines)
+  * Qt GUI: a project is saved into the saved projects of the web site and
+    restored from them (sre save --store, sre restore --store, sre saves)
+  * sre-web portal: a host without room for a project hands the start to the
+    next host; the students watching a presented debug project no longer receive
+    its hidden machines (update the portal and the agents together)
+  * lab pickers: a Languages button shows the languages of each lab (run sre
+    make-titles again)
+  * security: a save or a restore no longer follows a link planted in the files
+    of a project; the sre command also drops the supplementary groups of root
+  * Debian packages: an upgrade restarts the web agent and the portal
+  * Docker images 1.38, new web13 1.39 (PHP-FPM, MariaDB with mariadb-backup,
+    WordPress)
+  * draft labs: six Linux administration labs, web hosting, MariaDB, network
+    performance, MQTT, SDN 1 and SDN 2 (in place of sdn.py); the Routing labs in
+    German
+
+ -- emotchane <emmanuel.motchane@gmail.com>  Wed, 02 Dec 2026 12:06:49 +0100
+
 sysreseval (0.20.0-1) unstable; urgency=medium
 
   * sre-web portal: shared projects. The owner of a running project shares it
