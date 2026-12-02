@@ -1,3 +1,13 @@
+sysreseval (0.21.1-1) unstable; urgency=medium
+
+  * Debian packages build again on forky: a source check now accepts the name
+    Python 3.14 defines in every module with an annotated global (0.21.0 has no
+    packages: 0.21.1 brings its changes)
+  * scripts/check-hub-images: the version of each Docker image in
+    images/Makefile and in params.py, and whether Docker Hub has it
+
+ -- emotchane <emmanuel.motchane@gmail.com>  Wed, 02 Dec 2026 13:08:37 +0100
+
 sysreseval (0.21.0-1) unstable; urgency=medium
 
   * new container engines beside Kathara over Docker, which stays the default:

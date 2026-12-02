@@ -73,6 +73,7 @@ container_engine = "kathara"   # the default engine, what runs the machines of a
 container_engine_by_host = {}  # host name -> default engine, for the hosts that differ from container_engine: {"s17": "podman"}
 container_engines_allowed = None      # the engines a host may run projects with: ("podman", "kathara"); None: its default engine only.  A lab that does not accept the default engine (its `container_engines`) then runs with another allowed one
 container_engines_allowed_by_host = {}  # host name -> allowed engines, for the hosts that differ from container_engines_allowed: {"s17": ("podman", "kathara")}
+images_from_other_stores = False  # True: when a project is started or restored, an image the store of its engine lacks is first copied from the store of another engine of this host that has it (one that can be asked at once: a virtual machine that is stopped is not started for it), and downloaded only when none has it or the copy fails.  What `sre preload-images --from-other-stores` does ahead of time.  A copy saves the download, not always the time
 podman_dir = None            # None: sre_pub_dir/podman: configuration and image store of the Podman engine (a local disk, never NFS)
 podman_uid_ranges = 256      # Podman engine: each project runs in a uid range of its own, so this is how many projects a host runs at once (1: they all share one range)
 vde_switch_program = None    # None: main_sre_dir/bin/sre-vde-switch: the switch of the Podman engine for 'switch' and 'managed' networks, built by `make vde-switch` (checkout) or shipped by the package sysreseval-podman (fhs); the vde_switch of Debian ("/usr/bin/vde_switch") loses the frames above 1518 bytes
@@ -369,7 +370,7 @@ del _fhs, _root
 #
 #################################################################################
 
-sre_version = "0.21.0"
+sre_version = "0.21.1"
 default_docker_image_version = "1.38"
 # Version of the images that have their own, e.g. {"identity13": "1.35"}; the others take
 # default_docker_image_version.  Both lines are written by `make images` from images/Makefile
