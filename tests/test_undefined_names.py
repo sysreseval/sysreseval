@@ -12,8 +12,11 @@ ROOT = Path(__file__).resolve().parent.parent
 #: the directories whose Python files are read (the lab files import their library with `*`)
 DIRECTORIES = ('src', 'lib', 'scripts')
 SKIPPED_DIRECTORIES = {'__pycache__', 'venv', 'vendor', 'node_modules'}
+#: ``__conditional_annotations__``: from Python 3.14 (forky) on, the compiler reads it in every module
+#: with an annotated global (``CACHE: dict = {}``) and defines it itself (the 0.21.0 forky build failed on it)
 KNOWN = set(dir(builtins)) | {'__file__', '__name__', '__doc__', '__package__', '__spec__', '__builtins__',
-                              '__loader__', '__path__', '__debug__', '__class__', '__annotations__'}
+                              '__loader__', '__path__', '__debug__', '__class__', '__annotations__',
+                              '__conditional_annotations__'}
 
 
 def _scopes(table):
@@ -62,6 +65,10 @@ class TestTheCheckItself:
     def test_a_name_read_at_the_top_and_in_a_nested_function(self):
         source = "print(missing)\n\ndef outer():\n    def inner():\n        return other\n    return inner\n"
         assert undefined_names(source) == [('missing', 'module'), ('other', 'inner')]
+
+    def test_an_annotated_global(self):
+        source = "from typing import Dict\nCACHE: Dict[str, int] = {}\n\ndef get(key):\n    return CACHE.get(key)\n"
+        assert undefined_names(source) == []
 
     def test_a_star_import_is_not_judged(self):
         assert undefined_names("from lib_sre import *\n\ndef f():\n    return Grade0\n") == []
