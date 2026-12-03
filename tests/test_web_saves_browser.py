@@ -202,7 +202,9 @@ class TestSavedProjectsPage:
                     assert resp.status == 200, await resp.text()
 
                 page = await browser.page(f'{url}/saves')
-                await page.wait_for(f"{rows('saves-mine')}.length === 1", what="the instructor's own saves")
+                # (not the number of rows: the page starts with one row, "Loading…")
+                await page.wait_for(f"{rows('saves-mine')}[0][0] === 'You have no saved project.'",
+                                    what="the instructor's own saves")
                 assert (await page.evaluate(rows('saves-mine')))[0] == ['You have no saved project.']
                 await page.click('#saves-views button[data-view="all"]')
                 await page.wait_for(f"{rows('saves-all')}.length === 2", what="every saved project")
