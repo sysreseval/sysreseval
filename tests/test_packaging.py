@@ -674,6 +674,24 @@ class TestRootInTheDirectoriesOfAnAccount:
         assert not [line for line in code
                     if re.search(r'\bch(own|mod|grp)\b.* (-R|--recursive)\b.*\$\{?sre_(pub|user_public)_dir', line)]
 
+    def test_the_package_ships_nothing_in_the_directory_of_the_account(self):
+        """dpkg makes what a package ships as root: a directory below `/var/lib/sre` would be
+        root's, and the postinst, which has the account make its directories only when they are
+        missing (root gives nothing there by its name), leaves it as it is.  `lab/` was shipped
+        that way in 0.21.2: root's, the account could not put the link of the shipped labs in it,
+        and on a fresh install no lab of the package was listed (the installation test of
+        `release.yml` failed on both dists)."""
+        postinst = (DEBIAN / 'sysreseval.postinst').read_text()
+        state_dir = re.search(r'^STATE_DIR=(/\S+)$', postinst, re.M).group(1).strip('/') + '/'
+        assert state_dir == 'var/lib/sre/'
+        shipped = [f'{listing.name}: {line}'
+                   for pattern in ('*.dirs', '*.install') for listing in sorted(DEBIAN.glob(pattern))
+                   for line in listing.read_text().splitlines()
+                   if line.strip() and not line.lstrip().startswith('#')
+                   and any((word.strip('/') + '/').startswith(state_dir) for word in line.split())]
+        assert shipped == []
+        assert 'as_sre install -d -m "$m" "$d"' in postinst and 'as_sre ln -s "$SHIPPED_LABS" "$STATE_DIR/lab/sre"' in postinst
+
     def test_root_names_no_path_of_the_directory_of_podman(self):
         step = self.directory_step()
         code = '\n'.join(line for line in step.splitlines() if not line.lstrip().startswith('#'))
@@ -1299,6 +1317,37 @@ class TestTheInstallerAsksForTheEngines:
         self.lines(f'set_engines {shlex.quote(str(path))} podman podman kathara-kvm')
         assert self.said(path) == ['podman', ['podman', 'kathara-kvm'], True]
         assert '"[a-z]*"' not in self.INSTALL and r'\"[a-z]*\"' not in self.INSTALL
+
+    def said_by_the_installer(self, path, host) -> subprocess.CompletedProcess:
+        """`engines_said` of the installer on *path* for *host*, with the Python of the tests first
+        in the PATH (that of the Mac, 3.9, cannot read params.py)."""
+        python_dir = shlex.quote(os.path.dirname(sys.executable))
+        return self.run(f'PATH={python_dir}:"$PATH" engines_said {shlex.quote(str(path))} {host}')
+
+    def test_what_the_commands_will_read_for_this_host(self, tmp_path):
+        """After its answers the installer reads params.py as the commands do: a site may have
+        written its two functions again, and they decide over the two lines it rewrote."""
+        path = self.written(tmp_path, engine='"podman"', allowed='("podman", "kathara-kvm")')
+        result = self.said_by_the_installer(path, self.A_HOST)
+        assert (result.returncode, result.stdout) == (0, 'podman kathara-kvm\n'), result.stderr
+        stock = 'def container_engine_of_host(hostname: str):\n'
+        assert path.read_text().count(stock) == 1
+        text = path.read_text().replace(stock, stock + '    if hostname.startswith("s"):\n'
+                                                       '        return "kathara-kvm"\n')
+        path.write_text(text)
+        assert self.said_by_the_installer(path, 's17').stdout == 'kathara-kvm podman\n'
+        assert self.said_by_the_installer(path, 'z01').stdout == 'podman kathara-kvm\n'
+        path.write_text(text.replace('return "kathara-kvm"', 'return "lxc"'))
+        result = self.said_by_the_installer(path, 's17')
+        assert result.returncode == 1
+        assert result.stdout == ("container_engine_of_host('s17') = 'lxc' in params.py: not a container engine "
+                                 "(kathara, podman, kathara-kvm)\n")
+
+    def test_the_installer_warns_when_params_decides_otherwise(self):
+        call = self.INSTALL.split('set_engines "$PARAMS" "$default_engine" $engines', 1)[1].split('update_param ', 1)[0]
+        assert 'said="$(engines_said "$PARAMS")"' in call
+        assert '[[ $said != "$(engines_of_answer "$default_engine" $engines)" ]]' in call
+        assert 'container_engine_of_host / container_engines_allowed_of_host' in call
 
     def test_a_file_that_cannot_say_it_is_a_failure(self, tmp_path):
         """(what the installer ends on: "Failed to apply update")"""

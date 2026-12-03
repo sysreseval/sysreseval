@@ -336,7 +336,8 @@ test_main() {
     check "no Podman on a plain install" sh -c '! command -v podman'
     check "sre is in the docker group" sh -c 'id -nG sre | tr " " "\n" | grep -qx docker'
     check "/var/lib/sre/lab/sre links the shipped labs" test -L /var/lib/sre/lab/sre
-    check "/var/lib/sre/home exists" test -d /var/lib/sre/home
+    check "/var/lib/sre/lab is sre's (sre:750)" sh -c 'test "$(stat -c %U:%a /var/lib/sre/lab)" = sre:750'
+    check "/var/lib/sre/home is sre's (sre:755)" sh -c 'test "$(stat -c %U:%a /var/lib/sre/home)" = sre:755'
     check "lib/ is sre-only (sre:550)" sh -c 'test "$(stat -c %U:%a /usr/lib/sysreseval/lib)" = sre:550'
     check "shipped labs are sre-only (sre:550)" sh -c 'test "$(stat -c %U:%a /usr/share/sysreseval/lab/sre)" = sre:550'
     check "exetests.py is executable" test -x /usr/lib/sysreseval/lib/exetests.py
