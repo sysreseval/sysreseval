@@ -424,6 +424,7 @@ import sys, pwd; sys.path.insert(0, '/usr/lib/sysreseval')
 import SRE.params as p
 assert p.host_container_engine() == 'podman'
 assert p.docker_gid == pwd.getpwnam('sre').pw_gid, p.docker_gid
+assert p.host_gives_root_up() and p.host_account_gid() == pwd.getpwnam('sre').pw_gid, p.host_account_gid()
 assert p.vde_switch_program == '/usr/lib/sysreseval/bin/sre-vde-switch' and p.podman_dir == '/var/lib/sre/podman'
 assert 'sysreseval-podman-setup' in p.podman_setup_hint
 from SRE.engine import get_engine

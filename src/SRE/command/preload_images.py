@@ -6,7 +6,7 @@ import warnings
 from pathlib import Path
 
 from .. import params
-from ..engine import allowed_engine_names, copy_image, get_engine, image_sources
+from ..engine import allowed_engine_names, copy_image, get_engine, image_sources, source_engine
 from ..params import SRE
 from ..progress import emit_preload
 from ..utils import user_not_allowed, error_quit
@@ -163,7 +163,7 @@ def _copy_image(image: str, source_name: str, engine_name: str | None = None) ->
     target_name = engine_name if engine_name is not None else params.host_container_engine()
     print(f"  copying {image} from {source_name} to {target_name} …", flush=True)
     target = get_engine(engine_name)
-    copied, output = copy_image(image, get_engine(source_name), target)
+    copied, output = copy_image(image, source_engine(source_name), target)
     if copied and not target.has_image(image):
         copied, output = False, f"the store of {target_name} does not hold the image after the copy"
     if not copied:

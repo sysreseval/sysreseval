@@ -10,7 +10,7 @@ import traceback
 
 from . import params
 from . import lib_sre
-from .engine import EngineError, EngineFull, host_needs_no_root
+from .engine import EngineError, EngineFull
 
 
 def set_sudo_uid_for_username(username: str) -> None:
@@ -38,16 +38,19 @@ def _drop_permanently():
     os.seteuid(0)
     # The supplementary groups survive setgid() and setuid(): without this the process, and the
     # code of a lab it then runs, kept the groups of root (group 0 under sudo) and what they
-    # may read or write.  None is kept: the account works with docker_gid alone, as the
-    # commands of the Podman engine and of the web agent do (extra_groups=[]).
+    # may read or write.  None is kept: the account works with one group alone, as the
+    # commands of the Podman engine and of the web agent do (extra_groups=[]).  Which one is
+    # the host's (params.host_account_gid()): the group that opens the Docker daemon where an
+    # engine needs it, the own group of the account where the code of a lab must not reach one.
+    gid = params.host_account_gid()
     try:
         os.setgroups([])
     except OSError as e:
         sys.exit(f"sre: fatal: cannot drop the supplementary groups: {e}")
     try:
-        os.setgid(params.docker_gid)
+        os.setgid(gid)
     except OSError as e:
-        sys.exit(f"sre: fatal: cannot drop gid to {params.docker_gid}: {e}")
+        sys.exit(f"sre: fatal: cannot drop gid to {gid}: {e}")
     try:
         os.setuid(params.sre_uid)
     except OSError as e:
@@ -58,7 +61,7 @@ def root_only_at_entry() -> bool:
     """Whether this host is one where a command gives root up for good before the code of a lab
     runs: none of the engines it allows needs root, and ``params.root_only_at_entry`` is not
     turned off.  Decided from ``params.py`` alone."""
-    return bool(params.root_only_at_entry) and host_needs_no_root()
+    return params.host_gives_root_up()
 
 
 def before_lab_code():
@@ -98,7 +101,7 @@ def gain_privileges_if_needed(net_scheme: lib_sre.NetScheme0):
 
 def drop_privileges_temporarily():
     if os.getuid() == 0:
-        os.setegid(params.docker_gid)
+        os.setegid(params.host_account_gid())
         os.seteuid(params.sre_uid)
 
 
@@ -122,7 +125,7 @@ def preexec_drop_to_sre():
     if os.getuid() == 0:
         os.seteuid(0)
         os.setgroups([])
-        os.setgid(params.docker_gid)
+        os.setgid(params.host_account_gid())
         os.setuid(params.sre_uid)
 
 

@@ -3,7 +3,8 @@
 # daemon inside a KVM virtual machine of the host.  As root, once; running it again changes
 # nothing that is already right.  The parameters come from params.py (kvm_dir, kvm_user,
 # kvm_docker_socket, kvm_state_file, kvm_observe_socket, kvm_memory_mb, kvm_cpus, kvm_disk_gb,
-# kvm_idle_seconds, sre_user_public_dir, sre_host_ip, docker_gid).
+# kvm_idle_seconds, sre_user_public_dir, sre_host_ip, sre_user, and the functions
+# host_account_gid() and host_gives_root_up()).
 #
 # What it does:
 # - checks the programs (Debian packages: qemu-system-x86 virtiofsd passt uidmap e2fsprogs);
@@ -12,15 +13,26 @@
 #   mapped to it, so that what a machine of a lab writes in the shared directory of its
 #   project never belongs to root on the host;
 # - creates kvm_dir (the account's, closed to everybody else) with the secret of the relay,
-#   and the configuration disk the guest reads at each boot (the secret, the shared path);
+#   and the configuration disk the guest reads at each boot (the secret, the shared path).
+#   Units that run as root work for that directory: it is refused where a directory above it is
+#   not root's alone (another account could put its own in its place), and what is in it is
+#   made by the account of the machine itself, root naming no path there;
 # - writes /etc/sre-kvm/host.env (what the units read) and the units of systemd, and enables
-#   the socket: the first connection to kvm_docker_socket starts the relay, which starts the
+#   the socket, which belongs to sre_user (the sre commands reach it by their uid, whatever
+#   their group): the first connection to kvm_docker_socket starts the relay, which starts the
 #   virtual machine; the machine is stopped once it has no project and nothing has used its
 #   daemon for kvm_idle_seconds.  While it is down, no KVM module is loaded.  The web agent
 #   measures the projects of the machine through kvm_observe_socket, which the relay opens
 #   while it runs: what is asked there neither starts the machine nor keeps it running;
 # - orders the units of SRE that stop projects (the web agent, the wipe at shutdown) after the
-#   virtual machine and its relay, so that a shutdown stops them, and their projects, first.
+#   virtual machine and its relay, so that a shutdown stops them, and their projects, first;
+# - on a host none of whose engines needs root, where sre gives root up before the code of a
+#   lab runs (root_only_at_entry of params.py), takes sre_user out of the groups that open the
+#   Docker daemon of the host (who asks that daemon is root; not the daemon of the virtual
+#   machine), restarts its user manager when it had started with such a group and runs no
+#   project, and ends by saying whether anything that runs as sre_user still reaches that
+#   daemon.  Run before params.py allows the engine on the host, it leaves the account in the
+#   group and says to run it again.
 #
 # It does not build the image of the virtual machine: `make kvm-image` (scripts/kvm-image-build.sh),
 # once on a host, the result being copied to the others (kvm_dir/image).
@@ -31,7 +43,8 @@
 # KVM_GUEST_GATEWAY and KVM_GUEST_DNS (the network between the guest and the host's own stack,
 # a /24 that only exists between them: 10.0.2.15, 10.0.2.2, and 10.0.2.3 where the guest finds
 # the resolver of the host; hosts of the site with addresses of that /24 are not reached from
-# the machines of the labs: choose another one there).
+# the machines of the labs: choose another one there), SRE_KEEP_DOCKER_GROUP (yes: sre_user
+# stays a member of the groups that open the Docker daemon of the host).
 set -e
 
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
@@ -68,6 +81,10 @@ param() {
     "$PYTHON" -W ignore -c 'import sys; sys.path.insert(0, sys.argv[1]); from SRE import params; print(getattr(params, sys.argv[2]))' \
         "$SRC" "$1" || fail "cannot read $1 in $SRC/SRE/params.py"
 }
+param_call() {      # the answer of a function of params.py that takes no argument
+    "$PYTHON" -W ignore -c 'import sys; sys.path.insert(0, sys.argv[1]); from SRE import params; print(getattr(params, sys.argv[2])())' \
+        "$SRC" "$1" || fail "cannot ask $1() of $SRC/SRE/params.py"
+}
 dir="$(param kvm_dir)"; user="$(param kvm_user)"; socket="$(param kvm_docker_socket)"
 state="$(param kvm_state_file)"; cpus="$(param kvm_cpus)"
 # the memory of the machine: the parameter, or half of the memory of this host when it is None
@@ -88,7 +105,11 @@ for pair in "the memory of the virtual machine=$memory" "kvm_spare_mb=$spare" "k
 done
 [ $((spare + cache)) -lt "$memory" ] \
     || fail "kvm_spare_mb + kvm_cache_mb = $((spare + cache)) MiB: no memory is left for the machines of the labs (the virtual machine has $memory MiB)"
-shared="$(param sre_user_public_dir)"; host_ip="$(param sre_host_ip)"; cli_gid="$(param docker_gid)"
+shared="$(param sre_user_public_dir)"; host_ip="$(param sre_host_ip)"
+# the account of the sre commands (the code of a lab runs as it), the group they work with on
+# this host, and whether they give root up for good before the code of a lab runs
+lab_user="$(param sre_user)"; cli_gid="$(param_call host_account_gid)"; gives_root_up="$(param_call host_gives_root_up)"
+docker_socket="$(param docker_socket_path)"; docker_group_name="$(param docker_group)"
 [ "$cpus" != None ] || cpus=$(( ($(nproc) + 1) / 2 ))
 case "$dir" in /*) ;; *) fail "kvm_dir = $dir: an absolute path is expected";; esac
 [ "$(dirname "$socket")" = "$(dirname "$state")" ] || fail "kvm_docker_socket and kvm_state_file must be in one directory"
@@ -103,14 +124,143 @@ for candidate in /usr/lib/qemu/virtiofsd /usr/libexec/virtiofsd "$(command -v vi
     if [ -n "$candidate" ] && [ -x "$candidate" ]; then virtiofsd="$candidate"; break; fi
 done
 missing=""
-for program in qemu-system-x86_64 passt newuidmap newgidmap mkfs.ext4 modprobe python3; do
+for program in qemu-system-x86_64 passt newuidmap newgidmap mkfs.ext4 modprobe python3 setpriv; do
     command -v "$program" >/dev/null 2>&1 || missing="$missing $program"
 done
 [ -n "$virtiofsd" ] || missing="$missing virtiofsd"
 [ -z "$missing" ] || fail "not installed:$missing (Debian packages: qemu-system-x86 virtiofsd passt uidmap e2fsprogs kmod)"
 getent group kvm >/dev/null || fail "no group kvm on this host (it comes with the package qemu-system-x86)"
-getent group "$cli_gid" >/dev/null || fail "no group with the gid $cli_gid (docker_gid of params.py)"
+getent group "$cli_gid" >/dev/null || fail "no group with the gid $cli_gid (docker_gid of params.py), the group the sre commands work with on a host one of whose engines needs root: give this host its engines in params.py first (container_engines_allowed_by_host), or set docker_gid"
 grep -q -w -E 'vmx|svm' /proc/cpuinfo || fail "the processors of this host have no hardware virtualization (or the firmware disables it)"
+
+# >>> the Docker daemon and the account (the same lines in podman-setup.sh and kvm-setup.sh)
+# Who asks a Docker daemon that runs as root is root.  On a host where sre gives root up before
+# the code of a lab runs (none of its engines needs root: host_gives_root_up() of params.py),
+# nothing that runs as the account of the engine may reach the daemon of the host: the sre
+# commands work there with the own group of the account (host_account_gid() of params.py), and
+# the account leaves the groups that open the socket of the daemon (SRE_KEEP_DOCKER_GROUP=yes
+# in the environment: it stays a member).
+# Expects: lab_user, lab_uid, lab_gid (the account, its uid, its primary group), cli_gid (the
+# group the sre commands work with on this host), gives_root_up (True or False),
+# docker_socket, docker_group_name, SRC, PYTHON, and the functions param, fail and note.
+declare -F say >/dev/null || say() { :; }
+declare -F run >/dev/null || run() { "$@"; }
+group_name() { getent group "$1" | cut -d: -f1; }
+docker_gids() {         # the groups that open the Docker daemon of this host, the own group of the account left out
+    {
+        [ ! -S "$docker_socket" ] || stat -c %g "$docker_socket"
+        getent group "$docker_group_name" | cut -d: -f3
+    } | sort -u | grep -v -x "$lab_gid" || true
+}
+docker_groups_of_the_account() {    # the names of those the account is a member of
+    local gid
+    for gid in $(docker_gids); do
+        case " $(id -G "$lab_user") " in *" $gid "*) group_name "$gid";; esac
+    done
+}
+docker_processes_of_the_account() {     # the pids of its processes that have one of those groups: started before it left them
+    local gids; gids="$(docker_gids | tr '\n' ' ')"
+    [ -n "${gids// /}" ] || return 0
+    # shellcheck disable=SC2086
+    "$PYTHON" -W ignore -c 'import sys
+sys.path.insert(0, sys.argv[1])
+from SRE import procscan
+found = set()
+for gid in sys.argv[3:]:
+    found.update(procscan.processes_with_group(int(sys.argv[2]), int(gid)) or [])
+print(" ".join(str(pid) for pid in sorted(found)))' "$SRC" "$lab_uid" $gids 2>/dev/null || true
+}
+check_the_group_of_the_account() {
+    local declared; declared="$(param sre_gid)"
+    [ "$declared" != "$lab_gid" ] || return 0
+    if [ "$gives_root_up" = True ]; then
+        fail "sre_gid = $declared in params.py, and the primary group of $lab_user on this host is $lab_gid ($(group_name "$lab_gid")): on a host whose engines need no root the sre commands work with sre_gid, which must be that group"
+    fi
+    note "sre_gid = $declared in params.py, and the primary group of $lab_user on this host is $lab_gid ($(group_name "$lab_gid")): on a host whose engines need no root the sre commands work with sre_gid, which must be that group."
+}
+leave_the_groups_of_docker() {
+    local group
+    [ "$gives_root_up" = True ] || return 0
+    for group in $(docker_groups_of_the_account); do
+        if [ "${SRE_KEEP_DOCKER_GROUP:-no}" = yes ]; then
+            say "$lab_user stays a member of the group $group (SRE_KEEP_DOCKER_GROUP=yes)"
+        elif run gpasswd -d "$lab_user" "$group" >/dev/null 2>&1; then
+            echo "$lab_user taken out of the group $group: nothing that runs as $lab_user may ask the Docker daemon of this host, which is root for whoever asks (SRE_KEEP_DOCKER_GROUP=yes keeps it a member)"
+        else
+            say "gpasswd -d $lab_user $group failed: the membership does not come from /etc/group"
+        fi
+    done
+}
+manager_of_the_account_has_docker() {   # its user manager started while the account was in such a group
+    local pid; pid="$(systemctl show --property MainPID --value "user@$lab_uid.service" 2>/dev/null || true)"
+    [ -n "$pid" ] && [ "$pid" != 0 ] || return 1
+    case " $(docker_processes_of_the_account) " in *" $pid "*) return 0;; esac
+    return 1
+}
+units_of_sre_in_the_manager() {         # how many networks (srelab-*) and machines (libpod-*) of projects it runs
+    setpriv --reuid "$lab_uid" --regid "$lab_gid" --clear-groups env -i PATH=/usr/sbin:/usr/bin:/sbin:/bin \
+        XDG_RUNTIME_DIR="/run/user/$lab_uid" DBUS_SESSION_BUS_ADDRESS="unix:path=/run/user/$lab_uid/bus" \
+        systemctl --user list-units --plain --no-legend 'srelab-*' 'libpod-*' 2>/dev/null 3>&- | grep -c . || true
+}
+restart_the_manager_that_has_docker() {
+    # A user manager runs any unit the account asks for, with the groups it started with: one
+    # that started before the account left the group is restarted.  That ends everything it
+    # runs: only done when it runs nothing of SRE (else: the last check says which processes).
+    local running
+    [ "$gives_root_up" = True ] && [ "${SRE_KEEP_DOCKER_GROUP:-no}" != yes ] || return 0
+    [ -z "$(docker_groups_of_the_account)" ] || return 0     # still a member: it would start with the group again
+    manager_of_the_account_has_docker || return 0
+    running="$(units_of_sre_in_the_manager)"
+    say "the user manager of $lab_user has a group that opens the Docker daemon; units srelab-* or libpod-* it runs: $running"
+    [ "$running" = 0 ] || return 0
+    run systemctl restart "user@$lab_uid.service"
+    echo "user manager of $lab_user restarted: it had started with a group that opens the Docker daemon of this host"
+}
+tell_whether_docker_is_within_reach() {     # tell_… yes|no: whether params.py allows the engine of this script on this host
+    local groups processes within=""
+    if [ ! -S "$docker_socket" ]; then
+        say "no Docker daemon on this host ($docker_socket)"
+        return 0
+    fi
+    groups="$(docker_groups_of_the_account | tr '\n' ' ')"; groups="${groups% }"
+    if [ "$gives_root_up" != True ]; then
+        # an engine of the host needs that daemon, or root is kept while a lab runs: by design
+        say "this host is not one where sre gives root up before the code of a lab (its engines, root_only_at_entry of params.py): $lab_user reaches the Docker daemon as before"
+        if [ "${1:-yes}" = no ] && [ -n "$groups" ]; then
+            note "$lab_user is a member of the group $groups, which opens the Docker daemon of this host ($docker_socket). Once params.py gives this host engines that need no root, run this script again: it takes $lab_user out of that group. Until then sre status says there that the daemon is within reach of $lab_user."
+        fi
+        return 0
+    fi
+    # What sre runs the code of a lab as once it has given root up: the account, the group of
+    # the commands, no other group
+    if setpriv --reuid "$lab_user" --regid "$cli_gid" --clear-groups test -w "$docker_socket" 2>/dev/null; then
+        within=yes
+        note "the Docker daemon of this host ($docker_socket) answers what sre runs a lab as ($lab_user, group $(group_name "$cli_gid")): the code of a lab can ask it for anything root does, so giving root up before a lab is loaded (root_only_at_entry of params.py) protects nothing on this host. Its socket must be open neither to that group nor to everybody."
+    fi
+    # what a session of the account starts with: sg, cron, its user manager (which runs any unit it is asked)
+    if [ -z "$within" ] && setpriv --reuid "$lab_user" --regid "$lab_gid" --init-groups test -w "$docker_socket" 2>/dev/null; then
+        within=yes
+        note "$lab_user reaches the Docker daemon of this host ($docker_socket) with its groups (${groups:-$(id -Gn "$lab_user")}): the code of a lab can ask it for anything root does (sg, cron, a unit of its user manager), so giving root up before a lab is loaded (root_only_at_entry of params.py) protects nothing on this host."
+        if [ "${SRE_KEEP_DOCKER_GROUP:-no}" = yes ]; then
+            note "That is what SRE_KEEP_DOCKER_GROUP=yes asks for: without it this script takes $lab_user out of that group."
+        else
+            note "That membership does not come from /etc/group (a directory of the site?): it is to be removed where it comes from."
+        fi
+    fi
+    processes="$(docker_processes_of_the_account)"
+    if [ -n "$processes" ]; then
+        within=yes
+        # shellcheck disable=SC2086
+        note "$(set -- $processes; echo $#) process(es) of $lab_user, started before, still have a group that opens the Docker daemon of this host (pids: $processes): they keep it until they end. Its user manager (user@$lab_uid.service) is restarted by this script once it runs no project; the next boot does it too."
+    fi
+    [ -n "$within" ] || say "nothing that runs as $lab_user reaches the Docker daemon of this host ($docker_socket)"
+}
+# <<< the Docker daemon and the account
+lab_uid="$(id -u "$lab_user" 2>/dev/null)" || fail "no account $lab_user on this host (sre_user of params.py)"
+lab_gid="$(id -g "$lab_user")"
+check_the_group_of_the_account
+leave_the_groups_of_docker
+restart_the_manager_that_has_docker
 
 # ---- the account and its subordinate ids ------------------------------------------------
 if ! getent passwd "$user" >/dev/null; then
@@ -143,38 +293,83 @@ set -- $(range_of /etc/subgid)
 [ "$1" = "$base" ] || fail "the ranges of $user in /etc/subuid ($base) and /etc/subgid ($1) must start at the same id"
 
 # ---- the directory of the machine, its secret, its configuration disk -------------------
+# Root makes the directory and nothing in it.  What is in it is the account's, and a name there
+# is whatever the account made of it: the account makes it all itself.  And the path must lead
+# where root thinks, for the units of the machine that run as root (kvm-vm.sh prepare): nobody
+# but root may change a directory above it.  (The default of before, sre_pub_dir/kvm, lies in a
+# directory of sre_user, the account the code of a lab runs as, which could put a directory of
+# its own in the place of this one.)
+# only_root_changes DIRECTORY: it and every directory above it, as the path is written and as it
+# resolves, are root's and closed to the writes of everybody else
+only_root_changes() {
+    local path
+    for path in "$1" "$(realpath -m -- "$1")"; do
+        while :; do
+            [ "$(stat -L -c %u "$path" 2>/dev/null)" = 0 ] || return 1
+            [ $(( 0$(stat -L -c %a "$path") & 022 )) = 0 ] || return 1
+            [ "$path" != / ] || break
+            path="$(dirname "$path")"
+        done
+    done
+}
+as_account() { setpriv --reuid "$user" --regid "$user" --clear-groups "$@"; }
+old_dir="$(param sre_pub_dir)/kvm"
+stop_first="with no project running: systemctl stop sre-kvm-docker.socket sre-kvm-relay.service sre-kvm.service"
+[ -d "$(dirname "$dir")" ] || fail "kvm_dir = $dir: no directory $(dirname "$dir")"
+if ! only_root_changes "$(dirname "$dir")"; then
+    moved=""
+    [ "$dir" != "$old_dir" ] || moved=" It was the default place: take kvm_dir out of params.py (the default is now $(param sre_pub_dir)-kvm) or name another place there, and move the directory, $stop_first; mv $old_dir <the new place>; then run this script again."
+    fail "kvm_dir = $dir: a directory above it is not root's alone (another owner, or its group or everybody may write there), and units that run as root work for that directory.$moved"
+fi
+if [ ! -e "$dir" ] && [ ! -L "$dir" ] && [ -d "$old_dir" ] && [ "$old_dir" != "$dir" ]; then
+    fail "the directory of the virtual machine of this host is $old_dir, the default of before; it is now $dir (kvm_dir of params.py), which nobody but root can put something else in the place of. Move it, $stop_first; mv $old_dir $dir; then run this script again"
+fi
 case "$(stat -f -c %T "$(dirname "$dir")" 2>/dev/null)" in
     nfs*) fail "kvm_dir = $dir is on NFS: the disks of the virtual machine need a local disk";;
 esac
-if [ ! -d "$dir" ]; then
+if [ ! -e "$dir" ] && [ ! -L "$dir" ]; then
     install -d -m 0700 -o "$user" -g "$user" "$dir"
     # btrfs: disk images are rewritten in place, which copy-on-write fragments (no effect elsewhere)
     chattr +C "$dir" 2>/dev/null || true
 fi
-chown "$user:$user" "$dir"
+[ -d "$dir" ] && [ ! -L "$dir" ] || fail "kvm_dir = $dir: a directory is expected (not a link to one)"
+case "$(stat -c %U "$dir")" in
+    "$user") ;;
+    root) chown "$user:$user" "$dir";;
+    *) fail "kvm_dir = $dir belongs to $(stat -c %U "$dir"): the directory of the virtual machine is the one of $user alone";;
+esac
 chmod 0700 "$dir"
-if [ ! -s "$dir/token" ]; then
-    (umask 077; od -An -tx1 -N32 /dev/urandom | tr -d ' \n' > "$dir/token"; echo >> "$dir/token")
-    chown "$user:$user" "$dir/token"
+if ! as_account test -s "$dir/token"; then
+    as_account sh -c 'umask 077 && { od -An -tx1 -N32 /dev/urandom | tr -d " \n"; echo; } > "$1"' sh "$dir/token" \
+        || fail "$user could not write the secret of the relay: $dir/token"
     echo "secret of the relay written: $dir/token"
 fi
-# what the guest reads at each boot; made again at each run (a path or the secret may have changed)
-staging="$(mktemp -d)"
-trap 'rm -rf "$staging"' EXIT
-printf 'SRE_KVM_TOKEN=%s\nSRE_KVM_SHARED=%s\nSRE_KVM_HOST_IP=%s\nSRE_KVM_API_PORT=%s\nSRE_KVM_DISPLAY_PORT=%s\nSRE_KVM_DISPLAY_PORTS=%s\n' \
-    "$(tr -d '\n' < "$dir/token")" "$shared" "$host_ip" "$API_PORT" "$DISPLAY_PORT" "$DISPLAY_PORTS" > "$staging/config.env"
-printf 'SRE_KVM_SPARE_MB=%s\nSRE_KVM_CACHE_MB=%s\n' "$spare" "$cache" >> "$staging/config.env"
-chmod 0600 "$staging/config.env"
-if [ ! -s "$dir/config.img" ] || [ "$(cat "$dir/config.sum" 2>/dev/null)" != "$(sha256sum < "$staging/config.env")" ]; then
-    rm -f "$dir/config.img.tmp"
-    truncate -s 4M "$dir/config.img.tmp"
-    mkfs.ext4 -q -F -L SRECONF -d "$staging" "$dir/config.img.tmp"
-    chown "$user:$user" "$dir/config.img.tmp"; chmod 0600 "$dir/config.img.tmp"
-    mv "$dir/config.img.tmp" "$dir/config.img"
-    (umask 077; sha256sum < "$staging/config.env" > "$dir/config.sum")
+token="$(as_account cat "$dir/token" | tr -d '\n')"
+case "$token" in
+    ''|*[!0-9a-f]*) fail "the secret of the relay ($dir/token) is not what this script writes (64 hexadecimal digits): remove the file and run this script again";;
+esac
+[ "${#token}" = 64 ] || fail "the secret of the relay ($dir/token) is not what this script writes (64 hexadecimal digits): remove the file and run this script again"
+# what the guest reads at each boot; made again when it changes (a path or the secret)
+configuration() {
+    printf 'SRE_KVM_TOKEN=%s\nSRE_KVM_SHARED=%s\nSRE_KVM_HOST_IP=%s\nSRE_KVM_API_PORT=%s\nSRE_KVM_DISPLAY_PORT=%s\nSRE_KVM_DISPLAY_PORTS=%s\n' \
+        "$token" "$shared" "$host_ip" "$API_PORT" "$DISPLAY_PORT" "$DISPLAY_PORTS"
+    printf 'SRE_KVM_SPARE_MB=%s\nSRE_KVM_CACHE_MB=%s\n' "$spare" "$cache"
+}
+sum="$(configuration | sha256sum)"
+staging=""
+trap '[ -z "$staging" ] || as_account rm -rf "$staging"' EXIT
+if ! as_account test -s "$dir/config.img" || [ "$(as_account cat "$dir/config.sum" 2>/dev/null)" != "$sum" ]; then
+    staging="$(as_account mktemp -d)"
+    configuration | as_account sh -c 'umask 077 && cat > "$1/config.env"' sh "$staging"
+    # shellcheck disable=SC2016
+    as_account sh -c 'umask 077 && rm -f "$1/config.img.tmp" && truncate -s 4M "$1/config.img.tmp" \
+        && mkfs.ext4 -q -F -L SRECONF -d "$2" "$1/config.img.tmp" && mv "$1/config.img.tmp" "$1/config.img"' sh "$dir" "$staging" \
+        || fail "$user could not make the configuration disk: $dir/config.img"
+    # (removed first: the file of a run of before is root's, in a directory of the account)
+    printf '%s\n' "$sum" | as_account sh -c 'umask 077 && rm -f "$1/config.sum" && cat > "$1/config.sum"' sh "$dir"
     echo "configuration disk written: $dir/config.img"
 fi
-[ -d "$shared" ] || install -d -m 0755 -o "$(param sre_user)" "$shared"
+[ -d "$shared" ] || install -d -m 0755 -o "$lab_user" "$shared"
 # the account of the virtual machine serves that directory to the guest: it must enter it (a
 # home directory as useradd makes it is closed to the other accounts)
 runuser -u "$user" -- test -r "$shared" -a -x "$shared" \
@@ -206,7 +401,7 @@ run_dir="$(dirname "$socket")"
 header="# written by $(basename "$0") of SRE (the kathara-kvm engine)"
 write_if_changed "$UNIT_DIR/sre-kvm-docker.socket" "$header" \
     '[Unit]' 'Description=Docker daemon of the SRE virtual machine, as the host reaches it' \
-    '[Socket]' "ListenStream=$socket" 'SocketMode=0660' 'SocketUser=root' "SocketGroup=$cli_gid" \
+    '[Socket]' "ListenStream=$socket" 'SocketMode=0600' "SocketUser=$lab_user" \
     'DirectoryMode=0755' 'Service=sre-kvm-relay.service' 'TriggerLimitIntervalSec=0' \
     '[Install]' 'WantedBy=sockets.target' && changed=yes
 write_if_changed "$UNIT_DIR/sre-kvm-relay.service" "$header" \
@@ -256,6 +451,14 @@ done
 [ "$changed" = no ] || systemctl daemon-reload
 systemctl is-enabled --quiet sre-kvm-docker.socket 2>/dev/null || systemctl enable --quiet sre-kvm-docker.socket
 systemctl is-active --quiet sre-kvm-docker.socket || systemctl start sre-kvm-docker.socket
+# a socket that listened before this run keeps the owner it was made with until its unit starts
+# again (a virtual machine may be running): given to the account now.  The commands of an
+# installation of before reach it by their uid too.
+if [ -S "$socket" ] && [ "$(stat -c '%U %a' "$socket")" != "$lab_user 600" ]; then
+    chown "$lab_user:root" "$socket"
+    chmod 0600 "$socket"
+    echo "socket of the virtual machine given to $lab_user: $socket"
+fi
 
 # ---- what is left to say ----------------------------------------------------------------
 [ "$memory_given" = None ] && half=" (half of the memory of this host)" || half=""
@@ -266,18 +469,12 @@ echo "Its memory: $limit, $back (read at its next start)."
 [ -s "$dir/image/system.qcow2" ] || note "the image of the virtual machine is not there: build it with 'make kvm-image' in $ROOT (or copy $dir/image from a host that has it)"
 allowed="$("$PYTHON" -W ignore -c 'import sys; sys.path.insert(0, sys.argv[1]); from SRE import params; print(" ".join(params.host_allowed_engines()))' "$SRC" 2>/dev/null || true)"
 case " $allowed " in
-    *" kathara-kvm "*) ;;
-    *) note "params.py does not allow the engine on this host yet: container_engines_allowed (or container_engines_allowed_by_host) must name \"kathara-kvm\" (it allows: ${allowed:-?})";;
+    *" kathara-kvm "*) engine_allowed=yes;;
+    *) engine_allowed=no
+       note "params.py does not allow the engine on this host yet: container_engines_allowed (or container_engines_allowed_by_host) must name \"kathara-kvm\" (it allows: ${allowed:-?})";;
 esac
 if command -v VBoxManage >/dev/null 2>&1; then
     note "VirtualBox is installed here: while the virtual machine of SRE runs no VirtualBox machine can start, and a lab that needs it is refused while a VirtualBox machine runs"
 fi
-# What sre runs the code of a lab as once it has given root up: sre_user, the group docker_gid,
-# no other group.  A Docker daemon of the host (not the one of the virtual machine) that
-# answers it is root for whoever asks.
-lab_user="$(param sre_user)"; docker_socket="$(param docker_socket_path)"
-if [ -S "$docker_socket" ] && command -v setpriv >/dev/null 2>&1 \
-        && setpriv --reuid "$lab_user" --regid "$cli_gid" --clear-groups test -w "$docker_socket" 2>/dev/null; then
-    note "the Docker daemon of this host ($docker_socket) answers what sre runs a lab as ($lab_user, group $(getent group "$cli_gid" | cut -d: -f1)): the code of a lab can ask it for anything root does, so giving root up before a lab is loaded (root_only_at_entry of params.py) protects nothing on this host"
-    note "that is the price of a Docker store kept on the host (the Kathara engine allowed beside this one, or the images copied from it: images_from_other_stores, sre preload-images --from-other-stores); without that need: remove Docker from the host, or disable docker.service and docker.socket, or set docker_gid to the group of $lab_user"
-fi
+# the Docker daemon of the host (not the one of the virtual machine) and what runs as sre_user
+tell_whether_docker_is_within_reach "$engine_allowed"

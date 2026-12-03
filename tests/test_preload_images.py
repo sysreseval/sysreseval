@@ -315,6 +315,7 @@ class FakeHost:
         self.done = []
         self.failing_pulls, self.failing_copies, self.not_installed, self.copies_nothing = set(), set(), set(), False
         monkeypatch.setattr(preload_images, 'get_engine', self.engine)
+        monkeypatch.setattr(preload_images, 'source_engine', self.engine)
         monkeypatch.setattr(preload_images, 'image_sources', self.sources)
         monkeypatch.setattr(preload_images, 'copy_image', self.copy)
 

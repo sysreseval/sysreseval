@@ -61,7 +61,7 @@ class AnswersStore:
         self.registry = registry
         self.hostname = hostname or socket.gethostname()
         self.pub_dir = pub_dir or params.sre_pub_dir
-        self.owner = owner if owner is not None else (params.sre_uid, params.docker_gid)
+        self.owner = owner if owner is not None else (params.sre_uid, params.host_account_gid())
         self.mode = mode
         registry.on_added.append(self.note_signature)
         registry.tick_hooks.append(self.consume_cheat)

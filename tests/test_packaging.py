@@ -267,8 +267,14 @@ class TestVirtualMachineOfTheKvmEngine:
         assert 'RUN="$(dirname "$KVM_STATE")/vm"' in self.VM and 'install -d -m 0700 -o "$KVM_USER" -g "$KVM_USER" "$RUN"' in self.VM
         assert os.path.dirname(params.kvm_observe_socket) == os.path.dirname(params.kvm_state_file) + '/vm'
         assert self.SETUP.count('ListenStream=') == 1
-        # the socket of the daemon: the group of the commands of SRE, nobody else
-        assert "'SocketMode=0660' 'SocketUser=root' \"SocketGroup=$cli_gid\"" in self.SETUP
+        # the socket of the daemon: the account of the commands of SRE, nobody else (reached by
+        # the uid, whatever group the commands work with on the host)
+        assert "'SocketMode=0600' \"SocketUser=$lab_user\"" in self.SETUP and 'SocketGroup' not in self.SETUP
+        assert 'lab_user="$(param sre_user)"' in self.SETUP
+        # ...and a socket that listened before the set-up was run again (a machine may be
+        # running: its unit is not started again) is given to the account where it is
+        live = self.SETUP.split('systemctl is-active --quiet sre-kvm-docker.socket || systemctl start', 1)[1]
+        assert 'chown "$lab_user:root" "$socket"\n    chmod 0600 "$socket"' in live
 
     def test_the_network_of_the_machine_does_not_lead_to_the_loopback_of_the_host(self):
         assert 'exec passt --foreground' in self.VM and '--no-map-gw' in self.VM
@@ -374,83 +380,428 @@ class TestVirtualMachineOfTheKvmEngine:
         assert 'kvm-tests:' in makefile and 'tests/test_kvm_lifecycle.py' in makefile
 
 
-class TestADockerDaemonTheLabsReach:
-    """On a host whose engines need no root, `sre` gives root up before the code of a lab runs
-    (`root_only_at_entry` of params.py) and keeps the group `docker_gid`.  Where a Docker daemon
-    of the host answers that group, the code of a lab still has root for the asking: the two
-    set-up scripts end by saying so, having asked with the ids the lab runs with."""
-    SCRIPTS = {'podman-setup.sh': '\necho "The Podman engine is ready', 'kvm-setup.sh': None}
-    START = '# What sre runs the code of a lab as once it has given root up'
+class TestTheDockerDaemonOutOfReachOfTheAccount:
+    """Who asks a Docker daemon that runs as root is root.  On a host none of whose engines
+    needs root, `sre` gives root up before the code of a lab runs: the commands work there with
+    the own group of the account, and the two set-up scripts take the account out of the groups
+    that open the socket of the daemon, restart a user manager that started with such a group,
+    and end by saying whether anything that runs as the account still reaches the daemon."""
+    SCRIPTS = ('podman-setup.sh', 'kvm-setup.sh')
+    START, END = '# >>> the Docker daemon and the account', '# <<< the Docker daemon and the account\n'
 
-    def check_of(self, script: str) -> str:
+    def block_of(self, script: str) -> str:
         text = (ROOT / 'scripts' / script).read_text()
-        assert text.count(self.START) == 1
-        check = self.START + text.split(self.START, 1)[1]
-        end = self.SCRIPTS[script]
-        return check if end is None else check.split(end, 1)[0]
+        assert text.count(self.START) == 1 and text.count(self.END) == 1
+        return self.START + text.split(self.START, 1)[1].split(self.END, 1)[0] + self.END
 
-    def run(self, script, tmp_path, answers: bool, daemon: bool = True):
-        """The check of *script*, run with the helpers of the script replaced: the lines it
-        printed (`setpriv` notes what it was asked and answers as *answers* says)."""
-        if daemon:      # (bound by a relative name: the path of a test directory is too long for a socket)
-            here = os.getcwd()
-            os.chdir(tmp_path)
-            try:
-                listener = socket.socket(socket.AF_UNIX)
-                listener.bind('docker.sock')
-            finally:
-                os.chdir(here)
-        prelude = '\n'.join([
-            'set -e',
-            f'param() {{ case "$1" in docker_socket_path) echo {tmp_path}/docker.sock;; sre_user) echo sre;; esac; }}',
-            'note() { echo "NOTE: $*"; }', 'say() { echo "say: $*"; }', 'getent() { echo "docker:x:988:"; }',
-            f'setpriv() {{ echo "setpriv $*"; return {0 if answers else 1}; }}',
-            'user=sre; cli_gid=988; gid=1100', ''])
-        result = subprocess.run(['bash', '-c', prelude + self.check_of(script)], capture_output=True, text=True)
-        if daemon:
-            listener.close()
-        assert result.returncode == 0, result.stderr
-        return result.stdout.splitlines()
+    def test_the_two_scripts_have_the_same_lines(self):
+        assert self.block_of('podman-setup.sh') == self.block_of('kvm-setup.sh')
 
-    @pytest.mark.parametrize('script', SCRIPTS)
-    def test_asked_with_the_ids_a_lab_runs_with(self, script):
-        """The account, the group the drop keeps, and no other group (the account may be in the
-        docker group, which the command does not keep; the group may be the docker one, which
-        the account is not in)."""
-        check = self.check_of(script)
-        assert '--regid "$cli_gid" --clear-groups test -w "$docker_socket"' in check
-        assert 'docker_socket="$(param docker_socket_path)"' in check
-        account = '"$user"' if script == 'podman-setup.sh' else '"$lab_user"'
-        assert f'setpriv --reuid {account} ' in check
-        source = (ROOT / 'scripts' / script).read_text()
-        assert 'cli_gid="$(param docker_gid)"' in source.split(self.START, 1)[0]
+    @pytest.fixture
+    def host(self, tmp_path):
+        """A host with a Docker daemon whose socket is `root:docker 660`, the account `sre`
+        (1100, its own group 1100) a member of `docker` (988), and stand-ins for what the lines
+        ask the system: `host(calls, **settings)` runs them and gives the lines printed."""
+        here = os.getcwd()
+        os.chdir(tmp_path)      # (bound by a relative name: the path of a test directory is too long for a socket)
+        try:
+            listener = socket.socket(socket.AF_UNIX)
+            listener.bind('docker.sock')
+        finally:
+            os.chdir(here)
+        (tmp_path / 'groups').write_text('1100 988\n')
+        (tmp_path / 'pids').write_text('')
+        (tmp_path / 'log').write_text('')
+        python = tmp_path / 'python'        # stands for the scan of /proc: the processes that have the group
+        python.write_text(f'#!/bin/sh\ncat {tmp_path}/pids\n')
+        python.chmod(0o755)
+        stand_ins = '\n'.join([
+            f'T={tmp_path}',
+            'getent() { case "$2" in docker|988) echo "docker:x:988:sre";; sre|1100) echo "sre:x:1100:";; *) return 2;; esac; }',
+            'id() { case "$1" in -G) cat "$T/groups";; -Gn) sed -e s/1100/sre/ -e s/988/docker/ "$T/groups";; esac; }',
+            'stat() { echo 988; }',
+            'gpasswd() { echo "gpasswd $*" >> "$T/log"; [ ! -e "$T/from-a-directory" ] || return 3; echo 1100 > "$T/groups"; }',
+            'setpriv() { echo "setpriv $*" >> "$T/log"',
+            '    case "$*" in',
+            '        *"systemctl --user list-units"*) cat "$T/units" 2>/dev/null;;',
+            '        *--init-groups*) grep -q 988 "$T/groups";;',
+            '        *"--regid 988 --clear-groups test -w"*) return 0;;',
+            '        *) return 1;;',
+            '    esac; }',
+            'systemctl() { echo "systemctl $*" >> "$T/log"',
+            '    case "$1" in show) cat "$T/manager" 2>/dev/null;; restart) : > "$T/pids"; : > "$T/manager";; esac; }',
+            'param() { case "$1" in sre_gid) echo "${DECLARED_GID:-1100}";; esac; }',
+            'fail() { echo "ERROR: $*"; exit 1; }', 'note() { echo "NOTE: $*"; }', 'say() { echo "say: $*"; }',
+            f'lab_user=sre; lab_uid=1100; lab_gid=1100; docker_socket={tmp_path}/docker.sock; docker_group_name=docker',
+            f'SRC={ROOT}/src; PYTHON={python}', ''])
 
-    @pytest.mark.parametrize('script', SCRIPTS)
-    def test_a_daemon_that_answers_is_told_with_what_to_do(self, script, tmp_path):
-        lines = self.run(script, tmp_path, answers=True)
-        asked = [line for line in lines if line.startswith('setpriv ')]
-        assert asked == [f'setpriv --reuid sre --regid 988 --clear-groups test -w {tmp_path}/docker.sock']
-        notes = [line for line in lines if line.startswith('NOTE: ')]
-        assert len(notes) == 2
-        assert 'root_only_at_entry of params.py' in notes[0] and '(sre, group docker)' in notes[0]
+        def run(calls: str, gives_root_up=True, cli_gid=1100, **environment):
+            script = (f'set -e\n{stand_ins}gives_root_up={gives_root_up}; cli_gid={cli_gid}\n'
+                      f'{self.block_of("podman-setup.sh")}{calls}\n')
+            result = subprocess.run(['bash', '-c', script], capture_output=True, text=True,
+                                    env=dict(os.environ, **{name: str(value) for name, value in environment.items()}))
+            assert result.stderr == '', result.stderr
+            run.status = result.returncode
+            return result.stdout.splitlines()
+        run.directory = tmp_path
+        run.log = lambda: (tmp_path / 'log').read_text().splitlines()
+        yield run
+        listener.close()
+
+    ALL = 'check_the_group_of_the_account\nleave_the_groups_of_docker\nrestart_the_manager_that_has_docker\n' \
+          'tell_whether_docker_is_within_reach yes'
+
+    @staticmethod
+    def said(lines, start):
+        return [line for line in lines if line.startswith(start)]
+
+    def test_the_account_leaves_the_group_and_its_user_manager_is_restarted(self, host):
+        (host.directory / 'manager').write_text('500\n')
+        (host.directory / 'pids').write_text('500 512\n')       # its user manager and a unit of it
+        lines = host(self.ALL)
+        assert host.status == 0
+        assert 'gpasswd -d sre docker' in host.log() and 'systemctl restart user@1100.service' in host.log()
+        assert self.said(lines, 'sre taken out of the group docker: ') and 'SRE_KEEP_DOCKER_GROUP=yes' in lines[0]
+        assert self.said(lines, 'user manager of sre restarted: ')
+        assert self.said(lines, 'NOTE: ') == []
+        assert lines[-1].startswith('say: nothing that runs as sre reaches the Docker daemon of this host')
+        # asked with what a lab runs as (the account, the group of the commands, no other group),
+        # then with what a session of the account starts with
+        socket_ = f'{host.directory}/docker.sock'
+        asked = [line for line in host.log() if 'test -w' in line]
+        assert asked == [f'setpriv --reuid sre --regid 1100 --clear-groups test -w {socket_}',
+                         f'setpriv --reuid sre --regid 1100 --init-groups test -w {socket_}']
+
+    def test_a_second_run_changes_nothing(self, host):
+        host(self.ALL)
+        (host.directory / 'log').write_text('')
+        lines = host(self.ALL)
+        assert [line for line in lines if not line.startswith('say: ')] == []
+        assert not [line for line in host.log() if line.startswith(('gpasswd', 'systemctl restart'))]
+
+    def test_a_user_manager_that_runs_projects_is_left_and_named(self, host):
+        (host.directory / 'manager').write_text('500\n')
+        (host.directory / 'pids').write_text('500 512\n')
+        (host.directory / 'units').write_text('srelab-abc-sw-0.service loaded active running\n')
+        lines = host(self.ALL)
+        assert 'gpasswd -d sre docker' in host.log() and 'systemctl restart user@1100.service' not in host.log()
+        notes = self.said(lines, 'NOTE: ')
+        assert len(notes) == 1 and '2 process(es) of sre' in notes[0] and '(pids: 500 512)' in notes[0]
+        assert 'user@1100.service' in notes[0] and 'the next boot' in notes[0]
+
+    def test_the_variable_keeps_the_account_in_the_group_and_the_cost_is_said(self, host):
+        (host.directory / 'manager').write_text('500\n')
+        (host.directory / 'pids').write_text('500\n')
+        lines = host(self.ALL, SRE_KEEP_DOCKER_GROUP='yes')
+        assert not [line for line in host.log() if line.startswith(('gpasswd', 'systemctl restart'))]
+        assert (host.directory / 'groups').read_text() == '1100 988\n'
+        notes = self.said(lines, 'NOTE: ')
+        assert 'sre reaches the Docker daemon of this host' in notes[0] and 'with its groups (docker)' in notes[0]
         assert 'protects nothing on this host' in notes[0]
-        for remedy in ('remove Docker', 'disable docker.service and docker.socket', 'set docker_gid to'):
-            assert remedy in notes[1], remedy
-        assert 'images_from_other_stores' in notes[1] and '--from-other-stores' in notes[1]
+        assert notes[1] == ('NOTE: That is what SRE_KEEP_DOCKER_GROUP=yes asks for: without it this script takes '
+                            'sre out of that group.')
+
+    @pytest.mark.parametrize('allowed, noted', [('no', True), ('yes', False)])
+    def test_a_host_one_of_whose_engines_needs_root_keeps_everything(self, host, allowed, noted):
+        """The account reaches the daemon there by design (the Kathara engine), and so it does
+        while params.py does not give the host its engines yet: the script is made to be run
+        before, and then says to run it again."""
+        calls = self.ALL.replace('within_reach yes', f'within_reach {allowed}')
+        lines = host(calls, gives_root_up=False, cli_gid=988)
+        assert not [line for line in host.log() if line.startswith(('gpasswd', 'systemctl restart', 'setpriv'))]
+        notes = self.said(lines, 'NOTE: ')
+        assert len(notes) == (1 if noted else 0)
+        if noted:
+            assert 'sre is a member of the group docker' in notes[0] and 'run this script again' in notes[0]
+            assert 'sre status' in notes[0]
+
+    def test_a_membership_that_does_not_come_from_the_group_file(self, host):
+        """A directory of the site: `gpasswd` cannot remove it, and the script says what is so."""
+        (host.directory / 'from-a-directory').write_text('')
+        lines = host(self.ALL)
+        assert host.status == 0 and 'gpasswd -d sre docker' in host.log()
+        notes = self.said(lines, 'NOTE: ')
+        assert 'with its groups (docker)' in notes[0]
+        assert notes[1].startswith('NOTE: That membership does not come from /etc/group')
+        assert not self.said(lines, 'sre taken out')
+
+    def test_a_socket_open_to_the_group_of_the_commands(self, host):
+        """A site whose `sre_gid` is the group of Docker, or a socket open to everybody."""
+        (host.directory / 'groups').write_text('988\n')
+        lines = host(self.ALL.replace('check_the_group_of_the_account\n', ''), cli_gid=988)
+        notes = self.said(lines, 'NOTE: ')
+        assert len(notes) == 1 and 'answers what sre runs a lab as (sre, group docker)' in notes[0]
+        assert 'root_only_at_entry of params.py' in notes[0] and 'neither to that group nor to everybody' in notes[0]
+
+    def test_no_docker_daemon(self, host):
+        (host.directory / 'docker.sock').unlink()
+        (host.directory / 'groups').write_text('1100\n')
+        lines = host(self.ALL)
+        assert lines == ['say: no Docker daemon on this host (' + str(host.directory / 'docker.sock') + ')']
+        assert not [line for line in host.log() if 'test -w' in line]
+
+    def test_the_group_params_declares_is_the_one_of_the_account(self, host):
+        """The commands work with `sre_gid` on such a host, and `newuidmap` makes the user
+        namespace of Podman for the primary group of the account only."""
+        lines = host('check_the_group_of_the_account\necho after', DECLARED_GID=1200)
+        assert host.status == 1 and len(lines) == 1
+        assert lines[0].startswith('ERROR: sre_gid = 1200 in params.py, and the primary group of sre on this host is 1100 (sre)')
+        lines = host('check_the_group_of_the_account\necho after', gives_root_up=False, cli_gid=988, DECLARED_GID=1200)
+        assert host.status == 0 and lines[0].startswith('NOTE: sre_gid = 1200 in params.py') and lines[1] == 'after'
 
     @pytest.mark.parametrize('script', SCRIPTS)
-    @pytest.mark.parametrize('daemon', [True, False])
-    def test_nothing_is_noted_otherwise(self, script, tmp_path, daemon):
-        """A daemon that does not answer those ids, or no daemon: the host is as it should be."""
-        lines = self.run(script, tmp_path, answers=False, daemon=daemon)
-        assert not any(line.startswith('NOTE: ') for line in lines)
-        if not daemon:
-            assert not any(line.startswith('setpriv ') for line in lines)
-
-    def test_the_parameters_the_notes_name_exist(self):
-        assert params.root_only_at_entry is True or params.root_only_at_entry is False
-        for name in ('images_from_other_stores', 'docker_socket_path', 'docker_gid', 'sre_user'):
+    def test_where_the_scripts_do_it(self, script):
+        source = (ROOT / 'scripts' / script).read_text()
+        outside = source.replace(self.block_of(script), '')
+        assert 'cli_gid="$(param_call host_account_gid)"' in outside
+        assert 'gives_root_up="$(param_call host_gives_root_up)"' in outside
+        assert 'docker_socket="$(param docker_socket_path)"; docker_group_name="$(param docker_group)"' in outside
+        assert 'param docker_gid' not in source
+        calls = [outside.index(call) for call in ('check_the_group_of_the_account', 'leave_the_groups_of_docker',
+                                                  'restart_the_manager_that_has_docker',
+                                                  'tell_whether_docker_is_within_reach "$engine_allowed"')]
+        assert calls == sorted(calls)
+        if script == 'podman-setup.sh':
+            # out of the group before its user manager is started for the first time, and one
+            # restart for the controllers and for the group (the drop-in is written by then)
+            assert outside.index('leave_the_groups_of_docker') < outside.index('10-sre-podman.conf" \\\n')
+            assert outside.index('Delegate=$CONTROLLERS') < outside.index('restart_the_manager_that_has_docker') \
+                < outside.index('run loginctl enable-linger "$user"')
+            assert outside.index('tell_whether_docker_is_within_reach') < outside.index('echo "The Podman engine is ready')
+        assert hasattr(params, 'host_account_gid') and hasattr(params, 'host_gives_root_up')
+        for name in ('docker_socket_path', 'docker_group', 'sre_gid', 'sre_user', 'root_only_at_entry'):
             assert hasattr(params, name), name
+
+    @pytest.mark.parametrize('script', SCRIPTS)
+    def test_a_function_of_params_is_asked(self, script):
+        """`param` prints an attribute: the group of the commands is the answer of a function,
+        which depends on the engines of the host."""
+        source = (ROOT / 'scripts' / script).read_text()
+        function = re.search(r'^param_call\(\) \{.*?^\}\n', source, re.M | re.S).group(0)
+        calls = 'param_call host_account_gid; param_call host_gives_root_up; param_call no_such_function'
+        result = subprocess.run(['bash', '-c', f'fail() {{ echo "ERROR: $*"; exit 1; }}\nPYTHON={sys.executable}\n'
+                                               f'SRC={ROOT}/src\n{function}{calls}\n'], capture_output=True, text=True)
+        lines = result.stdout.splitlines()
+        assert lines[0].isdigit() and lines[1] in ('True', 'False')
+        assert lines[2] == f'ERROR: cannot ask no_such_function() of {ROOT}/src/SRE/params.py' and result.returncode == 1
+
+    def test_the_package_adds_the_account_to_the_group_only_where_the_commands_need_it(self, tmp_path):
+        postinst = (DEBIAN / 'sysreseval.postinst').read_text()
+        function = re.search(r'^gives_root_up\(\) \{.*?^\}\n', postinst, re.M | re.S).group(0)
+        assert 'params.host_gives_root_up()' in function and '/usr/lib/sysreseval' in function
+        adding = re.search(r'^ *if getent group docker >/dev/null && ! gives_root_up; then\n.*?\n *fi\n', postinst, re.M | re.S).group(0)
+        assert postinst.count('adduser --quiet "$SRE_USER" docker') == 1
+        for answer, added in (('True', False), ('False', True), ('', True)):     # '': params.py cannot be asked
+            script = (f'getent() {{ return 0; }}\nadduser() {{ echo "adduser $*"; }}\n'
+                      f'python3() {{ echo "{answer}"; [ -n "{answer}" ]; }}\nSRE_USER=sre\n{function}{adding}')
+            result = subprocess.run(['sh', '-c', script], capture_output=True, text=True)
+            assert result.returncode == 0 and result.stderr == ''
+            assert result.stdout == ('adduser --quiet sre docker\n' if added else ''), answer
+
+
+ONLY_ROOT_CHANGES = re.compile(r'^# only_root_changes DIRECTORY: .*?^only_root_changes\(\) \{\n.*?^\}\n', re.M | re.S)
+
+
+class TestRootInTheDirectoriesOfAnAccount:
+    """`/var/lib/sre` is the `sre` account's, the one the code of a lab runs as: a name there is
+    whatever the account made of it, a link to a file of root as well.  The scripts that run as
+    root name no path in a directory of an account: what is in it is made by the account
+    itself, and the directory of the virtual machine lies where nobody but root can put
+    another one in its place."""
+    PODMAN = (ROOT / 'scripts' / 'podman-setup.sh').read_text()
+    KVM = (ROOT / 'scripts' / 'kvm-setup.sh').read_text()
+    VM = (ROOT / 'scripts' / 'kvm-vm.sh').read_text()
+    POSTINST = (DEBIAN / 'sysreseval.postinst').read_text()
+
+    def directory_step(self) -> str:
+        return self.PODMAN.split('# ---- the directory of the engine ---', 1)[1].split('\naccount_environment=(', 1)[0]
+
+    def run_directory_step(self, tmp_path, refused=''):
+        """The step of the Podman set-up, the account standing for itself (`setpriv` runs the
+        command; with *refused*, a command the account cannot do)."""
+        prelude = '\n'.join([
+            'set -e', 'verbose=', 'say() { :; }', 'run() { echo "root: $*"; "$@"; }',
+            'fail() { echo "ERROR: $*"; exit 1; }', 'step() { :; }',
+            f'user=sre; uid=1100; gid=1100; dir={tmp_path}/podman',
+            'setpriv() { while [ "$1" != LANG=C.UTF-8 ]; do shift; done; shift',
+            f'    case "$*" in {refused or "nothing-refused"}) return 1;; esac',
+            '    case "$1" in stat) echo ext2;; *) "$@";; esac; }', ''])
+        step = '# ---- the directory of the engine ---' + self.directory_step()
+        result = subprocess.run(['bash', '-c', prelude + step], capture_output=True, text=True)
+        return result.returncode, result.stdout.splitlines()
+
+    def test_the_directory_of_podman_is_made_by_the_account(self, tmp_path):
+        conf = tmp_path / 'podman' / 'config' / 'containers' / 'containers.conf'
+        status, lines = self.run_directory_step(tmp_path)
+        assert status == 0 and lines == [f'written: {conf}']
+        for made in ('podman', 'podman/config', 'podman/config/containers', 'podman/data'):
+            assert (tmp_path / made).stat().st_mode & 0o777 == 0o700, made
+        assert conf.read_text().splitlines()[1:] == ['[containers]', 'keyring = false', '', '[engine]', 'exit_command_delay = 1']
+        assert conf.stat().st_mode & 0o777 == 0o644
+        conf.write_text('the administrator\'s\n')
+        assert self.run_directory_step(tmp_path) == (0, []) and conf.read_text() == 'the administrator\'s\n'
+
+    def test_a_link_where_the_configuration_goes_is_left(self, tmp_path):
+        """A name of that directory may be a link the account made: nothing is written through
+        it (root would have made the file it names, anywhere, and given it to the account)."""
+        status, _ = self.run_directory_step(tmp_path)
+        conf = tmp_path / 'podman' / 'config' / 'containers' / 'containers.conf'
+        conf.unlink()
+        conf.symlink_to(tmp_path / 'a-file-of-root')
+        assert self.run_directory_step(tmp_path) == (0, [])
+        assert not (tmp_path / 'a-file-of-root').exists() and conf.is_symlink()
+
+    def test_root_names_no_path_of_the_directory_of_podman(self):
+        step = self.directory_step()
+        code = '\n'.join(line for line in step.splitlines() if not line.lstrip().startswith('#'))
+        assert 'chown' not in code and '> "$conf"' not in code and '-o "$uid" -g "$gid" "$dir/' not in code
+        named = [line.strip() for line in code.splitlines() if re.search(r'"\$(?:dir|conf)[/"]', line)]
+        by_root = [line for line in named
+                   if not re.match(r'(?:if !? ?|\|\| |filesystem="\$\()?as_account |printf .* \| as_account |'
+                                   r'(?:say|fail|echo|case|step|conf=|only_root_changes|\|\| fail|\[ ! -L) ?', line)
+                   and 'nfs*' not in line]
+        # the one path root names: the directory itself, where the account cannot make it, in a
+        # place nobody but root can change, and never through a link
+        assert by_root == ['run install -d -m 700 -o "$uid" -g "$gid" "$dir"']
+        assert step.index('only_root_changes "$(dirname "$dir")"') < step.index('[ ! -L "$dir" ]') \
+            < step.index(by_root[0])
+
+    def test_a_directory_the_account_cannot_make(self, tmp_path):
+        """Root makes it only in a place that is root's alone: not here (a directory of the test)."""
+        status, lines = self.run_directory_step(tmp_path, refused=f'"install -d -m 700 {tmp_path}/podman"')
+        assert status == 1 and len(lines) == 1 and lines[0].startswith(f'ERROR: podman_dir = {tmp_path}/podman: sre cannot make it')
+        assert not (tmp_path / 'podman').exists()
+
+    def test_one_way_to_tell_a_place_that_is_roots_alone(self):
+        functions = [ONLY_ROOT_CHANGES.search(script).group(0) for script in (self.PODMAN, self.KVM, self.VM)]
+        assert functions[0] == functions[1] == functions[2]
+
+    @pytest.mark.skipif(sys.platform != 'linux', reason="GNU stat and realpath")
+    def test_a_place_that_is_roots_alone(self, tmp_path):
+        function = ONLY_ROOT_CHANGES.search(self.VM).group(0)
+        (tmp_path / 'closed').mkdir(mode=0o700)
+        (tmp_path / 'link').symlink_to('/usr')
+
+        def answer(directory):
+            return subprocess.run(['bash', '-c', f'{function}only_root_changes "$1"', 'bash', str(directory)]).returncode
+        assert answer('/usr') == 0 and answer('/') == 0
+        assert answer('/tmp') == 1                          # everybody writes there
+        assert answer(tmp_path / 'closed') == 1             # not root's, or below a directory that is not
+        assert answer(tmp_path / 'link') == 1               # a path through a directory that is not root's
+        assert answer(tmp_path / 'absent') == 1
+
+    def test_the_directory_of_the_virtual_machine_is_where_only_root_decides(self):
+        """Units that run as root work for it; the default of before lay in the directory of
+        the account the code of a lab runs as."""
+        assert params.kvm_dir == params.sre_pub_dir + '-kvm'
+        assert not (params.kvm_dir + '/').startswith(params.sre_pub_dir + '/')
+        section = self.KVM.split('# ---- the directory of the machine, its secret', 1)[1].split('# ---- what the units read', 1)[0]
+        refusal = section.index('if ! only_root_changes "$(dirname "$dir")"; then')
+        assert refusal < section.index('install -d -m 0700 -o "$user" -g "$user" "$dir"')
+        assert 'old_dir="$(param sre_pub_dir)/kvm"' in section and 'mv $old_dir $dir' in section
+        assert '[ -d "$dir" ] && [ ! -L "$dir" ] || fail' in section
+        # the machine is prepared by a unit of root at each start: asked again there
+        prepare = self.VM.split('\nprepare)\n', 1)[1].split('\n    ;;\n', 1)[0]
+        assert prepare.index('only_root_changes "$(dirname "$KVM_DIR")"') < prepare.index('load_modules')
+        assert 'refuse image "the directory of the virtual machine ($KVM_DIR) is not a directory in a place that is root\'s alone' in prepare
+
+    def test_what_is_in_the_directory_of_the_machine_is_made_by_its_account(self):
+        section = self.KVM.split('# ---- the directory of the machine, its secret', 1)[1].split('# ---- what the units read', 1)[0]
+        code = '\n'.join(line for line in section.splitlines() if not line.lstrip().startswith('#'))
+        code = re.sub(r' \\\n\s*', ' ', code)       # a command on two lines is one command
+        assert 'as_account() { setpriv --reuid "$user" --regid "$user" --clear-groups "$@"; }' in code
+        named = [line.strip() for line in code.splitlines() if '"$dir/' in line or '$staging' in line]
+        assert named and all('as_account ' in line or line.startswith(('fail ', 'echo ', '|| fail ', 'staging=""', "trap '[ -z"))
+                             for line in named), named
+        assert '> "$dir/' not in code and 'chown "$user:$user" "$dir/' not in code
+        # kvm-vm.sh: the disks by the account, root naming no file of the directory
+        prepare = self.VM.split('\nprepare)\n', 1)[1].split('\n    ;;\n', 1)[0]
+        assert 'if ! as_account "$0" disks; then' in prepare and 'from_image' not in prepare
+        assert 'as_account ln -sfn "$net_dir" "$RUN/net"' in prepare
+        assert 'chown "$KVM_USER:$KVM_USER" "$KVM_DIR' not in self.VM
+        ended = self.VM.split('\nended)\n', 1)[1].split('\n    ;;\n', 1)[0]
+        assert 'as_account tail -n 1 "$KVM_DIR/qemu.err"' in ended
+
+    def vm(self, tmp_path, *arguments, **settings):
+        values = dict(KVM_DIR=tmp_path / 'kvm', KVM_USER='nobody', KVM_STATE=tmp_path / 'run' / 'state', KVM_DISK_GB=1)
+        values.update(settings)
+        (tmp_path / 'host.env').write_text(''.join(f'{name}={value}\n' for name, value in values.items()))
+        return subprocess.run(['bash', str(ROOT / 'scripts' / 'kvm-vm.sh'), *arguments], capture_output=True, text=True,
+                              env=dict(os.environ, SRE_KVM_CONF=str(tmp_path / 'host.env')))
+
+    @pytest.mark.skipif(sys.platform != 'linux', reason="GNU cp and truncate")
+    def test_the_disks_are_made_by_the_account_of_the_machine(self, tmp_path):
+        image = tmp_path / 'kvm' / 'image'
+        image.mkdir(parents=True)
+        (image / 'system.qcow2').write_bytes(b'system' * 100)
+        (image / 'data-seed.img').write_bytes(b'data' * 100)
+        (image / 'stamp').write_text('abc 2026-12-03 debian-13\n')
+        (tmp_path / 'a-file-of-root').write_text('kept\n')
+        (tmp_path / 'kvm' / 'system.qcow2.tmp').symlink_to(tmp_path / 'a-file-of-root')
+        result = self.vm(tmp_path, 'disks')
+        if os.geteuid() == 0:
+            assert result.returncode == 1 and 'disks runs as the account of the machine' in result.stderr
+            return
+        assert result.returncode == 0, result.stderr
+        assert result.stdout == 'the disks of this host are made from the image abc 2026-12-03 debian-13\n'
+        assert (tmp_path / 'kvm' / 'system.qcow2').read_bytes() == b'system' * 100
+        assert (tmp_path / 'kvm' / 'data.img').stat().st_size == 1 << 30
+        for disk in ('system.qcow2', 'data.img'):
+            assert (tmp_path / 'kvm' / disk).stat().st_mode & 0o777 == 0o600
+        assert (tmp_path / 'kvm' / 'disks.stamp').read_text() == 'abc 2026-12-03 debian-13\n'
+        assert (tmp_path / 'a-file-of-root').read_text() == 'kept\n'       # nothing written through the link
+        again = self.vm(tmp_path, 'disks')
+        assert (again.returncode, again.stdout) == (0, '')
+
+    @pytest.mark.parametrize('made, removed', [('/tmp/sre-kvm.Ab12Cd34', True), ('/tmp/sre-kvm.x/../../etc', False),
+                                               ('/tmp/sre-kvm.x/y', False), ('/etc', False), ('', False)])
+    def test_only_the_directory_prepare_made_is_removed(self, tmp_path, made, removed):
+        """`release` (root) removes the directory of /tmp `prepare` made for the network of the
+        run: by the name root kept, never by what a link of the account's directory says."""
+        function = re.search(r'^remove_net_dir\(\) \{.*?^\}\n', self.VM, re.M | re.S).group(0)
+        kept = tmp_path / 'net-dir'
+        kept.write_text(made + '\n')
+        script = f'rm() {{ echo "rm $*"; }}\nNET_DIR_MADE={kept}\n{function}remove_net_dir\n'
+        result = subprocess.run(['bash', '-c', script], capture_output=True, text=True)
+        assert result.stdout.splitlines() == ([f'rm -rf {made}'] if removed else []) + [f'rm -f {kept}']
+        release = self.VM.split('\nrelease)\n', 1)[1].split('\n    ;;\n', 1)[0]
+        assert 'remove_net_dir' in release and 'readlink' not in release
+        assert 'NET_DIR_MADE="$(dirname "$KVM_STATE")/net-dir"' in self.VM
+        assert 'printf \'%s\\n\' "$net_dir" > "$NET_DIR_MADE"' in self.VM
+
+    def test_the_package_makes_the_directories_of_the_account_as_the_account(self, tmp_path):
+        """`lab` and `home` of /var/lib/sre, and the link of the shipped labs: made by sre when
+        they are missing; an upgrade gives nothing and opens nothing there by its name."""
+        code = '\n'.join(line for line in self.POSTINST.splitlines() if not line.lstrip().startswith('#'))
+        assert 'chown "$SRE_USER:$SRE_GROUP" "$d"' not in code and 'chmod "$m" "$d"' not in code
+        assert 'chown "$SRE_USER:$SRE_GROUP" "$STATE_DIR"\n' in code
+        function = re.search(r'^as_sre\(\) \{.*?^\}\n', self.POSTINST, re.M | re.S).group(0)
+        assert 'setpriv --reuid "$SRE_USER" --regid "$SRE_GROUP" --clear-groups "$@"' in function
+        made = re.search(r'^ *for spec in "\$STATE_DIR/lab:0750" "\$STATE_DIR/home:0755"; do\n.*?^ *done\n.*?^ *fi\n',
+                         self.POSTINST, re.M | re.S).group(0)
+        state, shipped = tmp_path / 'sre', tmp_path / 'shipped'
+        state.mkdir()
+        shipped.mkdir()
+        script = (f'set -e\nsetpriv() {{ shift 5; "$@"; }}\nchown() {{ echo "chown $*"; }}\nchmod() {{ echo "chmod $*"; }}\n'
+                  f'SRE_USER=sre; SRE_GROUP=sre; STATE_DIR={state}; SHIPPED_LABS={shipped}\n{function}{made}')
+
+        def configure():
+            result = subprocess.run(['sh', '-c', script], capture_output=True, text=True)
+            assert (result.returncode, result.stdout, result.stderr) == (0, '', '')
+        configure()
+        assert (state / 'lab').stat().st_mode & 0o777 == 0o750 and (state / 'home').stat().st_mode & 0o777 == 0o755
+        assert os.readlink(state / 'lab' / 'sre') == str(shipped)
+        # an upgrade, the account having put links in their places meanwhile
+        (state / 'lab' / 'sre').unlink()
+        (state / 'lab').rmdir()
+        (state / 'home').rmdir()
+        elsewhere = tmp_path / 'elsewhere'
+        elsewhere.mkdir(mode=0o700)
+        (state / 'lab').symlink_to(elsewhere)
+        (state / 'home').symlink_to(tmp_path / 'nowhere')
+        configure()
+        assert elsewhere.stat().st_mode & 0o777 == 0o700 and not (tmp_path / 'nowhere').exists()
+        assert (state / 'home').is_symlink()
 
 
 class TestHostWithoutDocker:

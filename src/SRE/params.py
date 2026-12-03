@@ -77,7 +77,7 @@ images_from_other_stores = False  # True: when a project is started or restored,
 podman_dir = None            # None: sre_pub_dir/podman: configuration and image store of the Podman engine (a local disk, never NFS)
 podman_uid_ranges = 256      # Podman engine: each project runs in a uid range of its own, so this is how many projects a host runs at once (1: they all share one range)
 vde_switch_program = None    # None: main_sre_dir/bin/sre-vde-switch: the switch of the Podman engine for 'switch' and 'managed' networks, built by `make vde-switch` (checkout) or shipped by the package sysreseval-podman (fhs); the vde_switch of Debian ("/usr/bin/vde_switch") loses the frames above 1518 bytes
-kvm_dir = None               # None: sre_pub_dir/kvm: the image, the disks and the secret of the virtual machine of the kathara-kvm engine (a local disk, never NFS)
+kvm_dir = None               # None: sre_pub_dir + "-kvm" (/var/lib/sre-kvm): the image, the disks and the secret of the virtual machine of the kathara-kvm engine (a local disk, never NFS). Every directory above it must be root's alone, units that run as root working for it: never below sre_pub_dir, which is sre_user's (the default until 2026-12, sre_pub_dir/kvm: the set-up of the engine says how to move it)
 kvm_user = "sre-kvm"         # the account that runs that virtual machine (QEMU, its file daemon, its network), made by the set-up of the engine: never sre_user, whose rights the code of a lab has
 kvm_docker_socket = "/run/sre-kvm/docker.sock"   # the Docker daemon of the virtual machine as the host reaches it: a socket of systemd, whose first connection starts the machine
 kvm_state_file = "/run/sre-kvm/state"            # what the units of the virtual machine say of it (starting, running, stopped, refused and why)
@@ -160,6 +160,9 @@ disable_volume_mount_on_root_partition = False
 # or that can become root again.  False: such a host works as the others do (the effective uid
 # lowered while the lab is imported, root in reserve).  A host that allows "kathara" is not
 # concerned: its machines are root's on the host whatever the command does.
+# On such a host the commands also work with the own group of the account (sre_gid) instead of
+# docker_gid (host_account_gid() below), so that the code of a lab cannot ask a Docker daemon
+# left on the host; False gives that group back too, and with it root to whoever asks Docker.
 root_only_at_entry = True
 
 # For identifying the users, use the environment variable SUDO_USER instead of USER_USERNAME
@@ -360,7 +363,7 @@ if kvm_setup_hint is None:
 if podman_dir is None:
     podman_dir = sre_pub_dir + "/podman"
 if kvm_dir is None:
-    kvm_dir = sre_pub_dir + "/kvm"
+    kvm_dir = sre_pub_dir + "-kvm"
 if vde_switch_program is None:
     vde_switch_program = main_sre_dir + "/bin/sre-vde-switch"
 if web_dir is None:
@@ -472,6 +475,10 @@ container_engine_kathara = "kathara"
 container_engine_podman = "podman"
 container_engine_kathara_kvm = "kathara-kvm"
 container_engines = (container_engine_kathara, container_engine_podman, container_engine_kathara_kvm)
+# The engines the commands stay root for (`Engine.needs_root` of each): the root of a machine of
+# theirs is root on the host.  Named here so that what follows from them is answered from this
+# file alone, which is root's, on hosts that have the software of their own engines only.
+container_engines_that_need_root = (container_engine_kathara,)
 # The Docker daemon of the virtual machine of the kathara-kvm engine for who watches it (the web
 # agent measures its projects there): a connection made there is no use of the machine (it never
 # keeps it running), and the socket only exists while the relay of the machine runs (it never
@@ -565,6 +572,33 @@ def host_allowed_engines(hostname: str | None = None) -> tuple:
         raise ValueError(f"{source} = {allowed!r} in params.py: the default engine of this host, {default!r}, "
                          f"is not among them")
     return (default,) + tuple(engine for engine in dict.fromkeys(allowed) if engine != default)
+
+
+def host_needs_no_root(hostname: str | None = None) -> bool:
+    """Whether none of the engines this host (*hostname*) allows needs root.  False when the
+    parameters name no engine properly (the command then ends on that, with the message of
+    the parameter)."""
+    try:
+        names = host_allowed_engines(hostname)
+    except ValueError:
+        return False
+    return not set(names) & set(container_engines_that_need_root)
+
+
+def host_gives_root_up(hostname: str | None = None) -> bool:
+    """Whether this host (*hostname*) is one where a command gives root up for good before the
+    code of a lab runs: none of the engines it allows needs root, and `root_only_at_entry` is
+    not turned off."""
+    return bool(root_only_at_entry) and host_needs_no_root(hostname)
+
+
+def host_account_gid(hostname: str | None = None) -> int:
+    """The group the commands of sre work with once they have dropped root, on this host
+    (*hostname*).  `docker_gid`, the group that opens the Docker daemon of the host, where an
+    engine needs that daemon.  The own group of the account (`sre_gid`) on a host where root
+    is given up before the code of a lab (`host_gives_root_up`): who asks a Docker daemon that
+    runs as root is root, so nothing that runs as the account may reach one there."""
+    return sre_gid if host_gives_root_up(hostname) else docker_gid
 
 
 # Switch type of a network (`mode` of a `_network_specs` entry, Kathara collision domain mode):
@@ -757,6 +791,21 @@ status_agent_configured_keyword = "configured"      # agent_config_file exists (
 status_agent_config_file_keyword = "config_file"    # agent_config_file
 status_projects_keyword = "projects"                # one dict per running project, in start order
 status_lab_name_keyword = "lab_name"
+# ... on a host where root is given up before the code of a lab (host_gives_root_up()): whether
+# what runs as sre_user can ask the Docker daemon of the host, which is root for whoever asks.
+# null on the other hosts, where the account reaches that daemon by design
+status_docker_keyword = "docker_daemon"
+status_docker_socket_keyword = "socket"             # docker_socket_path
+status_docker_present_keyword = "present"           # a socket is there
+status_docker_group_keyword = "group"               # the group of the socket (its name, else its gid as text); null without a socket
+status_docker_reach_keyword = "within_reach"        # true when one of the reasons below holds
+status_docker_reasons_keyword = "reasons"           # why, among the five values below
+status_docker_processes_keyword = "processes"       # the pids of the processes of the account whose groups open the socket; null without /proc
+status_docker_reason_socket = "socket"              # the socket is open to the account whatever its groups
+status_docker_reason_commands = "commands"          # its group is the one the sre commands work with (host_account_gid())
+status_docker_reason_member = "member"              # the account is a member of its group
+status_docker_reason_processes = "processes"        # processes of the account, started before, still have a group that opens it
+status_docker_reason_access_list = "access_list"    # the kernel lets the account in though neither the mode nor the group of the socket says so
 # Operations log (GUI "Log" tab): every `sre state` / `sre eval` of a debug project appends what it
 # executed, every `sre state` of an instructor-mode project too; lives in the public project dir,
 # never written for the other projects

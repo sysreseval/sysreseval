@@ -171,6 +171,7 @@ local   root   kathara  20261118100111@@@sre@nfs.py@@@root
 
 - **`sre-agent`**: `running (pid N)`, `not running`, or `not running (no /etc/sreweb/agent.toml)` on a machine that is not a pool host (the path is the one of the layout). The agent is looked for among the processes (`/proc`), whatever started it: the systemd unit or a command typed by hand.
 - **`local drain`**: only on a pool host whose agent knows the drains asked on the host itself (`sre set-drain` below): `forbidden`, `allowed, not asked`, or `allowed, asked on 2026-11-19 at 17:02:10`.
+- **`Docker daemon`**: only on a host where `sre` gives root up before the code of a lab runs (none of its engines needs root, see [Root only at entry](internals.md#root-only-at-entry)): whether what runs as the `sre` account can ask the Docker daemon of the host, which is root for whoever asks. `Docker daemon: out of reach of sre`, `Docker daemon: none` (no socket), or `Docker daemon: WITHIN REACH of sre (…)` with the reasons: its socket is open to the account whatever its groups, the `sre` commands work with the group of the socket, the account is a member of that group, an access list of the socket (`setfacl`) opens it to the account or to another of its groups, or processes of the account started before it left a group still have it (their pids). The command, which root runs, asks the kernel: a process that becomes the account with the group of the commands alone, then with the groups of a session, then with the groups of each of its running processes, says whether it may write to the socket (the mode of a socket that has an access list does not tell). The set-up of the engine of the host (`make podman-setup`, `make kvm-setup`) is what takes the account out of the group: the line tells a host on which it was not run since. What comes from the socket itself (its owner, its group, an access list) is the host's to change, and the line says so.
 - **`ORIGIN`**: `local` for a project started on the machine itself (the GUI of a student, or `sre start` run by root), `web` for a project the web agent started for a browser user.
 - **`USER`**: the user who created the project: the login of the session for a local project (`root` for `sudo sre start`), the login of the web site for a web project.
 - **`ENGINE`**: the container engine that runs the project: the one recorded when it was created, else (a project started by an older version) the default engine of the host. It is the engine every command asks for that project. `--json`: the key `engine`.
@@ -184,6 +185,7 @@ With `--json` the same information is printed as one line of JSON, easier to rea
 {"sre_version": "0.17.0",
  "agent": {"running": true, "pids": [812], "configured": true, "config_file": "/etc/sreweb/agent.toml",
            "local_drain": {"allowed": true, "asked": false, "asked_at": null}},
+ "docker_daemon": null,
  "projects": [
    {"running_lab_name": "20261118091203@@@sre@dhcp.py@@@alice", "lab_name": "sre@dhcp.py", "origin": "web", "user": "alice"},
    {"running_lab_name": "20261118100111@@@sre@static_routing.py@@@carol", "lab_name": "sre@static_routing.py", "origin": null, "user": "carol"}
@@ -192,6 +194,7 @@ With `--json` the same information is printed as one line of JSON, easier to rea
 
 - **`agent`**: `running` is `true` or `false` and `pids` the list of the agent's processes; both are `null` when the processes cannot be listed (no `/proc`). `configured` tells whether `config_file` exists (a pool host). `local_drain` is `null` when the agent says nothing about the drains asked on the host (no agent, or an older one); else `allowed` tells whether `sre set-drain` is accepted, `asked` whether a drain is asked and `asked_at` when (epoch seconds, `null` when not asked).
 - **`projects`**: in start order, an empty list when nothing runs. `origin` is `local`, `web`, or `null` for a project without an origin file (the `?` of the table); `lab_name` is the lab of the running lab name.
+- **`docker_daemon`**: `null` on a host one of whose engines needs root (the account reaches the daemon there by design); else `{"socket": "/var/run/docker.sock", "present": true, "group": "docker", "within_reach": false, "reasons": [], "processes": []}`: `reasons` holds any of `socket`, `commands`, `member`, `access_list`, `processes` (the five cases of the text line), `processes` the pids of the processes of the account whose groups open the socket (`null` without `/proc`), `group` the name of the group of the socket (`null` without a socket).
 
 ### `sre set-drain` and `sre remove-drain`
 

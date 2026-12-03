@@ -65,6 +65,48 @@ def command_lines(proc: str = '/proc') -> list[tuple[int, list[str]]] | None:
     return lines
 
 
+def credentials(proc: str, pid: int) -> tuple[set, set] | None:
+    """``(the uids, the gids)`` of process *pid*: its real, effective, saved and filesystem
+    ids, and its supplementary groups among the gids (``Uid:``, ``Gid:`` and ``Groups:`` of
+    its ``status``); ``None`` when it ended meanwhile or cannot be read."""
+    uids, gids = set(), set()
+    try:
+        with open(os.path.join(proc, str(pid), 'status'), encoding='utf-8', errors='replace') as f:
+            for line in f:
+                key, _, value = line.partition(':')
+                if key == 'Uid':
+                    uids |= {int(word) for word in value.split()}
+                elif key in ('Gid', 'Groups'):
+                    gids |= {int(word) for word in value.split()}
+    except (OSError, ValueError):
+        return None
+    return (uids, gids) if uids else None
+
+
+def processes_by_groups(uid: int, proc: str = '/proc') -> dict | None:
+    """The processes of the user *uid* by the groups they have: ``{frozenset of gids: [pids]}``,
+    the pids sorted.  A process keeps the groups it started with whatever the group file says
+    since.  ``None`` when *proc* cannot be listed."""
+    pids = process_ids(proc)
+    if pids is None:
+        return None
+    found = {}
+    for pid in pids:
+        ids = credentials(proc, pid)
+        if ids is not None and uid in ids[0]:
+            found.setdefault(frozenset(ids[1]), []).append(pid)
+    return found
+
+
+def processes_with_group(uid: int, gid: int, proc: str = '/proc') -> list[int] | None:
+    """The pids of the processes of the user *uid* that have the group *gid*, sorted; ``None``
+    when *proc* cannot be listed."""
+    by_groups = processes_by_groups(uid, proc)
+    if by_groups is None:
+        return None
+    return sorted(pid for gids, pids in by_groups.items() if gid in gids for pid in pids)
+
+
 def pid_namespace(proc: str, pid: int | str) -> str | None:
     """What names the pid namespace of process *pid* (``self``: the caller's); ``None`` when it
     cannot be read (not root, a process that ended, a kernel without namespaces)."""

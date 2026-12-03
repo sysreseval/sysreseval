@@ -347,7 +347,7 @@ class Agent:
         #: time; the owner of the file (the user the exam commands of the GUI run as: they
         #: rewrite it); what the status said last, repeated while a command rewrites the file.
         self._host_exam_lock = asyncio.Lock()
-        self.exam_file_owner: tuple | None = (params.sre_uid, params.docker_gid)
+        self.exam_file_owner: tuple | None = (params.sre_uid, params.host_account_gid())
         self._host_exam_view: dict | None = None
         self._event_sockets: set = set()
 

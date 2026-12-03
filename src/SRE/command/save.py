@@ -109,7 +109,7 @@ def ensure_save_tmp_dir():
             error_quit(f"cannot create '{params.save_tmp_dir}'")
     gain_privileges()
     try:
-        project_files.ensure_directory(params.save_tmp_dir, 0o700, owner=(params.sre_uid, params.docker_gid))
+        project_files.ensure_directory(params.save_tmp_dir, 0o700, owner=(params.sre_uid, params.host_account_gid()))
     except OSError as e:
         error_quit(f"cannot create '{params.save_tmp_dir}': {e}")
     finally:

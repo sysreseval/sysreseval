@@ -964,8 +964,8 @@ class TestPrivilegedMachines:
         like the others in a process that has none of root left."""
         if not params.allow_privileged_machines:
             pytest.skip("params.allow_privileged_machines is False")
-        dropped = f"({params.sre_uid}, {params.sre_uid}, {params.sre_uid}) " \
-                  f"({params.docker_gid}, {params.docker_gid}, {params.docker_gid})\n"
+        gid = who_runs_lab.ACCOUNT_GID      # the group of the commands on this host
+        dropped = f"({params.sre_uid}, {params.sre_uid}, {params.sre_uid}) ({gid}, {gid}, {gid})\n"
         running_lab_name, lab_hash = _start(projects, labs_dir / 'who_runs.py')
         assert _run(running_lab_name, 'client', 'cat /root/ids_initial') == (0, dropped)
         for state in (_sre, _sre_user):
@@ -1035,6 +1035,9 @@ class TestRootOnlyAtEntry:
 
     def test_every_command_that_runs_the_code_of_a_lab(self, host, trace, tmp_path, no_exam):
         who_runs_lab.the_commands_of_a_project(host, trace, tmp_path)
+
+    def test_the_docker_daemon_of_the_host_is_out_of_reach(self, host, trace, no_exam):
+        who_runs_lab.no_other_way_to_the_docker_daemon(host, trace, user_manager=True)
 
     def test_the_commands_of_an_exam(self, host, trace, no_exam):
         who_runs_lab.the_commands_of_an_exam(host, trace)

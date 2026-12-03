@@ -43,7 +43,7 @@ EXCLUDED_EXACT = frozenset({"/etc/hosts", "/etc/hostname", "/etc/resolv.conf", "
                             "/hosthome", "/shared", "/hostlab"})
 EXCLUDED_PREFIXES = ("/dev/", "/proc/", "/sys/", "/run/", "/tmp/", "/hosthome/", "/shared/", "/hostlab/")
 
-_IMAGE_NAME = re.compile(r"[A-Za-z0-9][A-Za-z0-9._/:@-]*\Z")
+IMAGE_NAME = re.compile(r"[A-Za-z0-9][A-Za-z0-9._/:@-]*\Z")
 _DOCKER_HUB = "docker.io/"
 _DOCKER_HUB_LIBRARY = "docker.io/library/"
 
@@ -224,7 +224,7 @@ def read_archive(path: str) -> tuple[str, dict]:
             machines[name] = SavedMachine(image="")
             continue
         image = entry.get("original_image")
-        if not isinstance(image, str) or not _IMAGE_NAME.match(image):
+        if not isinstance(image, str) or not IMAGE_NAME.match(image):
             raise _invalid(f"no image for machine '{name}'")
         diff = members.get(diff_member(name))
         machines[name] = SavedMachine(image=image, deletions=_deletions_of(entry.get("deletions", [])),

@@ -7,7 +7,7 @@ import logging
 from pathlib import Path
 
 from SRE import access, params, save_store
-from SRE.engine import EngineError, EngineFull, engine_names_in_use, get_engine
+from SRE.engine import EngineError, EngineFull, docker_store, engine_names_in_use, get_engine
 from SRE.utils import error_quit
 from SRE.utils_privileges import drop_privileges_temporarily, drop_privileges_permanently, root_only_at_entry
 
@@ -530,6 +530,12 @@ if uid == 0:
             os.setgroups([])
         except OSError as e:
             error_quit(f"cannot drop the supplementary groups: {e}")
+
+# A host where root is given up before the code of a lab and that kept a Docker daemon: nothing
+# that runs as the account reaches that daemon there.  A command that may copy images out of
+# its store starts, while it is root, the process that reads the store for it.
+if uid == 0 and docker_store.needed(SRE.args.action, getattr(SRE.args, 'from_other_stores', False) is True):
+    docker_store.start()
 
 # The saved projects of the host: what the configuration of its web agent says of them, and the
 # projects that agent marks as exam projects.  Read now: root alone reads that file.  Where the

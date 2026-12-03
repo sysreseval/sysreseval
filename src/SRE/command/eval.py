@@ -73,7 +73,7 @@ def repair_cooldown_files(running_lab_name: str):
         with project_files.directory(params.self_grade_timestamp_dir) as fd:
             st = os.fstat(fd)
             if st.st_uid != params.sre_uid:
-                os.fchown(fd, params.sre_uid, params.docker_gid)
+                os.fchown(fd, params.sre_uid, params.host_account_gid())
             try:
                 if os.stat(name, dir_fd=fd, follow_symlinks=False).st_uid != params.sre_uid:
                     os.unlink(name, dir_fd=fd)

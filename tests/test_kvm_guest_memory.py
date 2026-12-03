@@ -342,7 +342,10 @@ class TestTheFilesOfTheGuestAgree:
         from SRE import params
         assert (params.kvm_spare_mb, params.kvm_cache_mb) == (256, 512)
         assert 'spare="$(param kvm_spare_mb)"; cache="$(param kvm_cache_mb)"' in self.SETUP
-        assert "printf 'SRE_KVM_SPARE_MB=%s\\nSRE_KVM_CACHE_MB=%s\\n' \"$spare\" \"$cache\" >> \"$staging/config.env\"" in self.SETUP
+        # (among what the configuration disk holds: `configuration`, whose output the account of the machine writes)
+        written = self.SETUP.split('\nconfiguration() {\n')[1].split('\n}\n')[0]
+        assert "printf 'SRE_KVM_SPARE_MB=%s\\nSRE_KVM_CACHE_MB=%s\\n' \"$spare\" \"$cache\"\n" in written + '\n'
+        assert 'configuration | as_account sh -c \'umask 077 && cat > "$1/config.env"\' sh "$staging"' in self.SETUP
         # the boot script: read from the disk (0 for a disk written before them), written for the unit
         assert 'spare="${SRE_KVM_SPARE_MB:-0}"' in self.BOOT and 'cache="${SRE_KVM_CACHE_MB:-0}"' in self.BOOT
         assert "printf 'SRE_KVM_SPARE_MB=%s\\nSRE_KVM_CACHE_MB=%s\\n' \"$spare\" \"$cache\" > /etc/sre-kvm/memory.env" in self.BOOT

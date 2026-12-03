@@ -320,8 +320,11 @@ class TestCheckoutDefaults:
         # root is given up before the code of a lab on the hosts whose engines need none, unless
         # the site says otherwise (a host that allows Kathara is not concerned: the default engine)
         assert p.root_only_at_entry is True and p.container_engine == p.container_engine_kathara
-        # the kathara-kvm engine: its directory beside the one of Podman, the commands of a checkout
-        assert p.kvm_dir == '/var/lib/sre/kvm' and p.kvm_user == 'sre-kvm'
+        # the kathara-kvm engine: its directory, which is not in the one of the account the
+        # code of a lab runs as (units of root work for it), and the commands of a checkout
+        assert p.kvm_dir == '/var/lib/sre-kvm' and p.kvm_user == 'sre-kvm'
+        assert _run(_checkout(sre_pub_dir='"/srv/sre"')).kvm_dir == '/srv/sre-kvm'
+        assert _run(_checkout(kvm_dir='"/data/vm"')).kvm_dir == '/data/vm'
         assert f'`make kvm-setup` then `make kvm-image` in {root}, as root' in p.kvm_setup_hint
         assert p.kvm_docker_socket == '/run/sre-kvm/docker.sock' and p.kvm_state_file == '/run/sre-kvm/state'
         assert p.kvm_observe_socket == '/run/sre-kvm/vm/observe.sock' and p.kvm_unit == 'sre-kvm.service'
@@ -431,7 +434,7 @@ class TestFhsLayout:
         assert p.vde_switch_program == '/usr/lib/sysreseval/bin/sre-vde-switch'
         assert p.podman_dir == '/var/lib/sre/podman'
         # the kathara-kvm engine is not in the packages yet: the hint says so
-        assert p.kvm_dir == '/var/lib/sre/kvm' and 'not in the packages yet' in p.kvm_setup_hint
+        assert p.kvm_dir == '/var/lib/sre-kvm' and 'not in the packages yet' in p.kvm_setup_hint
         assert p.web_dir == '/usr/share/sysreseval/web' and p.web_config_file == '/etc/sysreseval/web.toml'
         assert p.agent_config_file == '/etc/sysreseval/agent.toml'
 

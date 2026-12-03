@@ -51,15 +51,17 @@ and the save of a project one of whose machines is stopped.
 
 **One identity for every command.**  The commands of SRE call the engine as the account, as
 root, or with the effective uid lowered only.  Whatever the caller, an external command runs as
-uid ``params.sre_uid``, gid ``params.docker_gid`` (what the CLI drops to), from the engine's
-directory, with an environment built from scratch.
+uid ``params.sre_uid``, gid ``params.host_account_gid()`` (what the CLI drops to: the own group
+of the account on a host where no engine needs root, ``docker_gid`` beside the Kathara engine),
+in the engine's directory, with an environment built from scratch.
 
 **The user namespace of the account.**  Rootless Podman keeps one user namespace per account,
 made by its first command and held by a pause process until the host stops.  ``newuidmap`` only
-makes it for a process whose group is the primary group of the account, which ``docker_gid`` need
-not be; a command that finds the namespace joins it whatever its group.  When the namespace is
-missing (the first command since the boot), the engine has it made by a unit of the user manager,
-which runs with the login identity of the account.
+makes it for a process whose group is the primary group of the account, which the group of the
+commands need not be (beside the Kathara engine it is ``docker_gid``); a command that finds the
+namespace joins it whatever its group.  When the namespace is missing (the first command since
+the boot), the engine has it made by a unit of the user manager, which runs with the login
+identity of the account.
 """
 import base64
 import fcntl
@@ -401,11 +403,12 @@ class PodmanEngine(Engine):
     @staticmethod
     def _identity(lowered: bool = False) -> dict:
         """The arguments of `subprocess` that make a command run as the account with the group
-        ``params.docker_gid``, whatever this process is: root (the other groups are dropped),
+        of its commands on this host (``params.host_account_gid()``), whatever this process is:
+        root (the other groups are dropped),
         root with its effective ids lowered to those (making them the real ones needs no
         privilege, and nothing of root is left to the command), or the account already.
         *lowered*: the second form whatever the effective uid is now; it also works for root."""
-        uid, gid = params.sre_uid, params.docker_gid
+        uid, gid = params.sre_uid, params.host_account_gid()
         if os.getuid() == 0:
             if os.geteuid() == 0 and not lowered:
                 return {"user": uid, "group": gid, "extra_groups": []}
@@ -413,8 +416,8 @@ class PodmanEngine(Engine):
         if os.getuid() != uid:
             raise EngineError(f"the Podman engine runs as {params.sre_user}: sre must be run by that user or by root")
         if os.getgid() != gid:
-            raise EngineError(f"the Podman engine runs as {params.sre_user} with the group {gid} (docker_gid): "
-                              f"not with the group {os.getgid()}")
+            raise EngineError(f"the Podman engine runs as {params.sre_user} with the group {gid} "
+                              f"(the group of the sre commands on this host): not with the group {os.getgid()}")
         return {}
 
     def run(self, argv: list[str], environment: dict | None = None, **kwargs) -> subprocess.CompletedProcess:

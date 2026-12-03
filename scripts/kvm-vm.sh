@@ -7,9 +7,14 @@
 #                            image is not built; loads the KVM modules by name (a blacklist of the
 #                            site only stops their automatic loading and is not touched), KVM
 #                            taking the virtualization only while one of its machines exists;
-#                            makes the disks of this host from the image, the first time and
-#                            each time the image is another one (the images of the labs the
-#                            machine held are then gone: preload them again)
+#                            refuses a directory of the machine (KVM_DIR) that another account
+#                            than root could put its own in the place of; has the account of
+#                            the machine make the disks (below)
+#   kvm-vm.sh disks          (the account of the machine) makes the disks of this host from the
+#                            image, the first time and each time the image is another one (the
+#                            images of the labs the machine held are then gone: preload them
+#                            again).  Root names no path in the directory of the machine, which
+#                            is the account's: a name there is whatever the account made of it
 #   kvm-vm.sh files          (the account of the machine) the file daemon: the shared directory,
 #                            the users of the guest mapped to the subordinate ids of the account
 #   kvm-vm.sh net            (the account) the network of the machine: outbound only, and no way
@@ -46,6 +51,9 @@ NET_DIR_PATTERN="/tmp/sre-kvm.XXXXXXXX"
 # the modules this script loaded and has not unloaded yet, kept from one run of the machine to
 # the next: one that was still in use at a `release` is tried again at the following one
 MINE="$(dirname "$KVM_STATE")/modules"
+# the directory of /tmp `prepare` made for this run, its name kept where root alone writes:
+# `release` removes that one, never what a link of the account's directory names
+NET_DIR_MADE="$(dirname "$KVM_STATE")/net-dir"
 MODULES="vhost_vsock kvm_intel kvm_amd kvm"
 # what the modules above pull in
 DEPENDENCIES="vmw_vsock_virtio_transport_common vhost vhost_iotlb vsock irqbypass"
@@ -71,6 +79,34 @@ refuse() {                              # refuse REASON TEXT: the start stops he
 
 as_root() {
     [ "$(id -u)" = 0 ] || { echo "ERROR: $1 runs as root" >&2; exit 1; }
+}
+
+as_account() {                          # as the account of the machine, with its own group and no other
+    setpriv --reuid "$KVM_USER" --regid "$KVM_USER" --clear-groups "$@"
+}
+
+# only_root_changes DIRECTORY: it and every directory above it, as the path is written and as it
+# resolves, are root's and closed to the writes of everybody else
+only_root_changes() {
+    local path
+    for path in "$1" "$(realpath -m -- "$1")"; do
+        while :; do
+            [ "$(stat -L -c %u "$path" 2>/dev/null)" = 0 ] || return 1
+            [ $(( 0$(stat -L -c %a "$path") & 022 )) = 0 ] || return 1
+            [ "$path" != / ] || break
+            path="$(dirname "$path")"
+        done
+    done
+}
+
+remove_net_dir() {                      # the directory `prepare` made in /tmp, and no other
+    local made
+    made="$(cat "$NET_DIR_MADE" 2>/dev/null || true)"
+    case "$made" in
+        /tmp/sre-kvm.*/*|*..*) ;;
+        /tmp/sre-kvm.*) rm -rf "$made";;
+    esac
+    rm -f "$NET_DIR_MADE"
 }
 
 virtualbox_runs() {
@@ -118,11 +154,12 @@ load_modules() {
     [ -c /dev/kvm ] || refuse kvm "no /dev/kvm on this host"
 }
 
-# from_image NAME SOURCE [SIZE]: the disk NAME of this host, a sparse copy of SOURCE (grown to SIZE)
+# from_image NAME SOURCE [SIZE]: the disk NAME of this host, a sparse copy of SOURCE (grown to
+# SIZE); run by the account of the machine
 from_image() {
+    rm -f "$KVM_DIR/$1.tmp"
     cp --sparse=always "$2" "$KVM_DIR/$1.tmp"
     [ -z "${3:-}" ] || truncate -s "$3" "$KVM_DIR/$1.tmp"
-    chown "$KVM_USER:$KVM_USER" "$KVM_DIR/$1.tmp"
     chmod 0600 "$KVM_DIR/$1.tmp"
     mv "$KVM_DIR/$1.tmp" "$KVM_DIR/$1"
 }
@@ -131,14 +168,30 @@ case "${1:-}" in
 prepare)
     as_root prepare
     state starting
+    # the path must lead where root thinks: the account of the machine alone works in it, but
+    # the tests below and the units read it by its name
+    only_root_changes "$(dirname "$KVM_DIR")" && [ -d "$KVM_DIR" ] && [ ! -L "$KVM_DIR" ] \
+        || refuse image "the directory of the virtual machine ($KVM_DIR) is not a directory in a place that is root's alone: run kvm-setup.sh again"
     image="$KVM_DIR/image"
     [ -s "$image/system.qcow2" ] && [ -s "$image/data-seed.img" ] && [ -s "$image/stamp" ] \
         || refuse image "the image of the virtual machine is not built"
     [ -s "$KVM_DIR/config.img" ] || refuse image "no configuration disk: run kvm-setup.sh again"
     load_modules
+    remove_net_dir                      # (one a run that never reached `release` left)
     net_dir="$(mktemp -d "$NET_DIR_PATTERN")"
+    printf '%s\n' "$net_dir" > "$NET_DIR_MADE"
     chown "$KVM_USER:$KVM_USER" "$net_dir"
-    ln -sfn "$net_dir" "$RUN/net"
+    as_account ln -sfn "$net_dir" "$RUN/net"
+    if ! as_account "$0" disks; then
+        state failed "its disks could not be made from its image: see journalctl -u sre-kvm-prepare.service"
+        exit 1
+    fi
+    ;;
+
+disks)
+    [ "$(id -u)" != 0 ] || { echo "ERROR: disks runs as the account of the machine ($KVM_USER)" >&2; exit 1; }
+    image="$KVM_DIR/image"
+    umask 077
     if [ ! -s "$KVM_DIR/system.qcow2" ] || [ ! -s "$KVM_DIR/data.img" ] \
             || ! cmp -s "$image/stamp" "$KVM_DIR/disks.stamp"; then
         echo "the disks of this host are made from the image $(cat "$image/stamp")"
@@ -237,7 +290,9 @@ ended)
         if virtualbox_runs; then
             state refused virtualbox "a VirtualBox machine runs on this host"
         else
-            state failed "$(tail -n 1 "$KVM_DIR/qemu.err" 2>/dev/null | cut -c1-200)"
+            # (read as the account: the file is in its directory, and what a name there
+            # leads to is not root's to print)
+            state failed "$(as_account tail -n 1 "$KVM_DIR/qemu.err" 2>/dev/null | tr -d '\000-\037\177' | cut -c1-200)"
         fi
     fi
     ;;
@@ -248,8 +303,7 @@ release)
     for module in $MODULES $DEPENDENCIES; do
         unload "$module"
     done
-    net_dir="$(readlink "$RUN/net" 2>/dev/null || true)"
-    case "$net_dir" in /tmp/sre-kvm.*) rm -rf "$net_dir";; esac
+    remove_net_dir
     rm -rf "$RUN"
     case "$(cut -d' ' -f1 "$KVM_STATE" 2>/dev/null)" in
         refused|failed) ;;              # the reason stays until the next start

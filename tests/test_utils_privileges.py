@@ -120,15 +120,22 @@ def ids(monkeypatch, real_permanent_drop):
     monkeypatch.setattr(utils_privileges.os, 'getuid', lambda: 0)
     for name in ('seteuid', 'setgroups', 'setgid', 'setuid'):
         monkeypatch.setattr(utils_privileges.os, name, recorded(name))
-    monkeypatch.setattr(utils_privileges.params, 'sre_uid', 1100)
-    monkeypatch.setattr(utils_privileges.params, 'docker_gid', 988)
+    for name, value in THE_ACCOUNT.items():
+        monkeypatch.setattr(utils_privileges.params, name, value)
     return SimpleNamespace(calls=calls, refuse=refuse)
 
 
+#: The account of the tests: its own group is not the one that opens the Docker daemon.
+THE_ACCOUNT = {'sre_uid': 1100, 'sre_gid': 1101, 'docker_gid': 988}
+
 #: Becoming the sre account for good: the effective uid raised first (it may have been lowered,
 #: and the calls after it need the rights of root), no supplementary group kept, then the group
-#: and at last the uid (after which nothing more could be changed).
+#: and at last the uid (after which nothing more could be changed).  The group is the one that
+#: opens the Docker daemon on a host that has an engine using it (the host of the tests)...
 FOR_GOOD = [('seteuid', 0), ('setgroups', []), ('setgid', 988), ('setuid', 1100)]
+#: ... and the own group of the account where root is given up before the code of a lab:
+#: nothing that runs as the account may ask a Docker daemon there.
+FOR_GOOD_WITHOUT_DOCKER = [('seteuid', 0), ('setgroups', []), ('setgid', 1101), ('setuid', 1100)]
 
 
 class TestNoGroupOfRootIsKept:
@@ -235,7 +242,8 @@ class TestTheHostsConcerned:
         classes = {params.container_engine_kathara: KatharaEngine, params.container_engine_podman: PodmanEngine,
                    params.container_engine_kathara_kvm: KatharaKvmEngine}
         assert set(classes) == set(params.container_engines)
-        assert engines.ENGINES_THAT_NEED_ROOT == {name for name, engine in classes.items() if engine.needs_root}
+        need_root = {name for name, engine in classes.items() if engine.needs_root}
+        assert engines.ENGINES_THAT_NEED_ROOT == set(params.container_engines_that_need_root) == need_root
 
     def test_a_command_that_is_not_root_has_no_lab_part_apart(self, host, monkeypatch):
         host('podman')
@@ -248,11 +256,76 @@ class TestTheHostsConcerned:
         assert utils_privileges.lab_part_is_apart() is False
 
 
+class TestTheGroupOfTheAccount:
+    """Who asks a Docker daemon that runs as root is root.  The commands work with the group
+    that opens it (`docker_gid`) where an engine of the host uses it, and nowhere else: on a
+    host where root is given up before the code of a lab, with the own group of the account."""
+
+    HOSTS = [(('kathara',), True, 988), (('podman', 'kathara'), True, 988), (('kathara', 'kathara-kvm'), True, 988),
+             (('podman',), True, 1101), (('kathara-kvm',), True, 1101), (('podman', 'kathara-kvm'), True, 1101),
+             # the parameter turned off gives everything of before back, that group included
+             (('podman',), False, 988), (('kathara-kvm', 'podman'), False, 988)]
+
+    @pytest.mark.parametrize('engines, only_at_entry, gid', HOSTS)
+    def test_what_params_answers(self, host, monkeypatch, engines, only_at_entry, gid):
+        for name, value in THE_ACCOUNT.items():
+            monkeypatch.setattr(params, name, value)
+        host(*engines, only_at_entry=only_at_entry)
+        assert params.host_account_gid() == gid
+        assert params.host_gives_root_up() is (gid == 1101) is utils_privileges.root_only_at_entry()
+
+    @pytest.mark.parametrize('engines, only_at_entry, gid', HOSTS)
+    def test_the_drops_for_good(self, ids, host, engines, only_at_entry, gid):
+        host(*engines, only_at_entry=only_at_entry)
+        for_good = [('seteuid', 0), ('setgroups', []), ('setgid', gid), ('setuid', 1100)]
+        utils_privileges.drop_privileges_permanently()
+        assert ids.calls == for_good
+        del ids.calls[:]
+        utils_privileges.preexec_drop_to_sre()
+        assert ids.calls == for_good
+
+    @pytest.mark.parametrize('engines, only_at_entry, gid', HOSTS)
+    def test_the_effective_ids_lowered(self, as_root, host, monkeypatch, engines, only_at_entry, gid):
+        for name, value in THE_ACCOUNT.items():
+            monkeypatch.setattr(params, name, value)
+        host(*engines, only_at_entry=only_at_entry)
+        utils_privileges.drop_privileges_temporarily()
+        assert as_root == [('setegid', gid), ('seteuid', 1100)]
+
+    def test_the_engines_of_this_host_are_what_counts(self, monkeypatch):
+        """One `params.py` for a whole site, which names the group of Docker once: a
+        workstation it puts on Podman works without that group, the others with it."""
+        for name, value in THE_ACCOUNT.items():
+            monkeypatch.setattr(params, name, value)
+        here = socket.gethostname()
+        assert params.host_account_gid() == 988
+        monkeypatch.setattr(params, 'container_engine_by_host', {here: 'podman'})
+        assert params.host_account_gid() == 1101 and params.host_account_gid('another-host') == 988
+        monkeypatch.setattr(params, 'container_engines_allowed_by_host', {here: ('podman', 'kathara')})
+        assert params.host_account_gid() == 988
+
+    @pytest.mark.parametrize('engine, allowed', [('lxc', None), ('podman', 'podman'), ('podman', ('kathara-kvm',))])
+    def test_parameters_that_name_no_engine_change_nothing(self, monkeypatch, engine, allowed):
+        for name, value in THE_ACCOUNT.items():
+            monkeypatch.setattr(params, name, value)
+        monkeypatch.setattr(params, 'container_engine', engine)
+        monkeypatch.setattr(params, 'container_engines_allowed', allowed)
+        assert params.host_account_gid() == 988
+
+    def test_an_installation_without_docker_has_one_group(self, host, monkeypatch):
+        """(The Debian package on a Podman host: `docker_gid` is then the group of the account.)"""
+        for name, value in dict(THE_ACCOUNT, docker_gid=1101).items():
+            monkeypatch.setattr(params, name, value)
+        for engines in (('podman',), ('kathara',)):
+            host(*engines)
+            assert params.host_account_gid() == 1101
+
+
 class TestBeforeTheCodeOfALab:
     def test_root_is_given_up_for_good(self, ids, host):
         host('podman')
         utils_privileges.before_lab_code()
-        assert ids.calls == FOR_GOOD
+        assert ids.calls == FOR_GOOD_WITHOUT_DOCKER
 
     @pytest.mark.parametrize('engines, only_at_entry', [
         (('kathara',), True), (('podman', 'kathara'), True), (('podman',), False), (('kathara-kvm',), False)])
@@ -289,10 +362,10 @@ class TestBeforeTheCodeOfALab:
         monkeypatch.setattr(utils_privileges.os, 'getuid', lambda: process.uid)
         for name in ('seteuid', 'setegid', 'setgroups', 'setgid', 'setuid'):
             monkeypatch.setattr(utils_privileges.os, name, recorded(name))
-        monkeypatch.setattr(params, 'sre_uid', 1100)
-        monkeypatch.setattr(params, 'docker_gid', 988)
+        for name, value in THE_ACCOUNT.items():
+            monkeypatch.setattr(params, name, value)
         utils_privileges.before_lab_code()
-        assert process.calls == FOR_GOOD
+        assert process.calls == FOR_GOOD_WITHOUT_DOCKER
         engine(True)
         utils_privileges.gain_privileges()
         utils_privileges.gain_privileges_if_needed(lab(True))
@@ -301,7 +374,7 @@ class TestBeforeTheCodeOfALab:
         utils_privileges.drop_privileges_permanently_if_not_needed(lab(False))
         utils_privileges.preexec_drop_to_sre()
         utils_privileges.before_lab_code()
-        assert process.calls == FOR_GOOD
+        assert process.calls == FOR_GOOD_WITHOUT_DOCKER
 
 
 class TestTheImportOfALab:

@@ -8,6 +8,16 @@ SRE_USER=sre
 STATE_DIR=/var/lib/sre
 SHIPPED_LABS=/usr/share/sysreseval/lab/sre
 
+# Whether, on this host, sre gives root up for good before the code of a lab runs (none of the
+# engines of the host needs root: host_gives_root_up() of params.py).  No when it cannot be asked.
+gives_root_up() {
+    [ "$(python3 -I -W ignore -c 'import sys; sys.path.insert(0, "/usr/lib/sysreseval"); from SRE import params; print(params.host_gives_root_up())' 2>/dev/null)" = True ]
+}
+# as the sre user, with its own group and no other
+as_sre() {
+    setpriv --reuid "$SRE_USER" --regid "$SRE_GROUP" --clear-groups "$@"
+}
+
 case "$1" in
     configure)
         # kept when it exists: an administrator may create it beforehand with a fixed uid, e.g.
@@ -16,19 +26,30 @@ case "$1" in
             adduser --system --group --home "$STATE_DIR" --no-create-home \
                 --shell /usr/sbin/nologin --gecos "SysResEval" "$SRE_USER"
         fi
-        if getent group docker >/dev/null; then
+        # sre reaches the Docker daemon of the host where its commands work with the group of
+        # that daemon: the Kathara engine.  Who asks that daemon is root: on a host none of
+        # whose engines needs root, the code of a lab must not reach it, and sre is not added
+        # to the group (the set-up of the engine of such a host takes it out)
+        if getent group docker >/dev/null && ! gives_root_up; then
             adduser --quiet "$SRE_USER" docker
         fi
         SRE_GROUP=$(id -gn "$SRE_USER")
-        for spec in "$STATE_DIR:0755" "$STATE_DIR/lab:0750" "$STATE_DIR/home:0755"; do
+        # $STATE_DIR lies in a directory of root: made and given to sre by its name
+        mkdir -p "$STATE_DIR"
+        chown "$SRE_USER:$SRE_GROUP" "$STATE_DIR"
+        chmod 0755 "$STATE_DIR"
+        # what is in it is sre's, and a name there is whatever sre made of it (the code of a lab
+        # runs as sre): the two directories and the link below are made by sre itself, when
+        # they are missing, and root never gives nor opens anything there by its name
+        for spec in "$STATE_DIR/lab:0750" "$STATE_DIR/home:0755"; do
             d=${spec%:*}; m=${spec#*:}
-            mkdir -p "$d"
-            chown "$SRE_USER:$SRE_GROUP" "$d"
-            chmod "$m" "$d"
+            if ! as_sre test -e "$d" && ! as_sre test -L "$d"; then
+                as_sre install -d -m "$m" "$d"
+            fi
         done
         # the labs of the package appear in the lab directory next to the site's own labs
-        if [ ! -e "$STATE_DIR/lab/sre" ] && [ ! -L "$STATE_DIR/lab/sre" ]; then
-            ln -s "$SHIPPED_LABS" "$STATE_DIR/lab/sre"
+        if ! as_sre test -e "$STATE_DIR/lab/sre" && ! as_sre test -L "$STATE_DIR/lab/sre"; then
+            as_sre ln -s "$SHIPPED_LABS" "$STATE_DIR/lab/sre" || true
         fi
         if ! visudo -cqf /etc/sudoers.d/sysreseval; then
             echo "sysreseval: /etc/sudoers.d/sysreseval is refused by visudo: the students cannot run sre" >&2

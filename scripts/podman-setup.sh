@@ -11,9 +11,21 @@
 #     user@<uid>.service: cpu cpuset io memory pids, where systemd gives cpu memory pids): a
 #     Kubernetes node asks for cpuset.  It applies when the user manager starts: at once when
 #     no project runs, else at the next boot;
-#   - the directory podman_dir gets the configuration and the image store of the engine;
+#   - the directory podman_dir gets the configuration and the image store of the engine.  It is
+#     made by the account itself: where it lies in a directory of the account, a name there is
+#     whatever the account made of it, and root names no path in it;
 #   - the user namespace of the account is created, and Podman is asked to answer both as the
-#     account and with the group the sre command runs with (docker_gid);
+#     account and with the group the sre commands work with on this host (host_account_gid() of
+#     params.py: the own group of the account where none of the engines of the host needs root,
+#     else docker_gid);
+#   - on a host none of whose engines needs root, where sre gives root up before the code of a
+#     lab runs (root_only_at_entry of params.py), the account is taken out of the groups that
+#     open the Docker daemon of the host (who asks that daemon is root), and its user manager is
+#     restarted when it had started with such a group and runs no project.  The script ends by
+#     saying whether anything that runs as the account still reaches that daemon.  Run before
+#     params.py gives the host its engines, it leaves the account in the group and says to run
+#     it again (SRE_KEEP_DOCKER_GROUP=yes: the account stays a member, and the script says what
+#     that costs);
 #   - the quota of kernel keys of a user is raised (a file of sysctl.d): the services of a
 #     machine running systemd each use one;
 #   - the kernel modules a machine cannot load itself are loaded, now and at each boot (a file of
@@ -41,7 +53,7 @@
 # instead: PODMAN_USER, PODMAN_DIR, PODMAN_UID_RANGES, and PODMAN_SUBID_FIRST (the first
 # subordinate id, when the account has no range yet: 20000000, or above the ranges already given
 # to other accounts), PODMAN_ORDERED_UNITS (the services to order, separated by spaces; empty:
-# none).  A registry mirror is the matter of the administrator:
+# none), SRE_KEEP_DOCKER_GROUP (above).  A registry mirror is the matter of the administrator:
 # <podman_dir>/config/containers/registries.conf.
 #
 # With --verbose (-v) it details each step as it goes: what it reads and checks, what it finds
@@ -136,6 +148,10 @@ param() {
     "$PYTHON" -W ignore -c 'import sys; sys.path.insert(0, sys.argv[1]); from SRE import params; print(getattr(params, sys.argv[2]))' \
         "$SRC" "$1" || fail "cannot read $1 in $SRC/SRE/params.py"
 }
+param_call() {      # the answer of a function of params.py that takes no argument
+    "$PYTHON" -W ignore -c 'import sys; sys.path.insert(0, sys.argv[1]); from SRE import params; print(getattr(params, sys.argv[2])())' \
+        "$SRC" "$1" || fail "cannot ask $1() of $SRC/SRE/params.py"
+}
 step "the values"
 for variable in PODMAN_USER PODMAN_DIR PODMAN_UID_RANGES PODMAN_SUBID_FIRST PODMAN_ORDERED_UNITS PODMAN_HOST_ADDRESS; do
     [ -z "${!variable+set}" ] || say "given in the environment: $variable=${!variable}"
@@ -145,11 +161,14 @@ done
 : "${PODMAN_UID_RANGES:=$(param podman_uid_ranges)}"
 user="$PODMAN_USER"; dir="$PODMAN_DIR"
 ranges="$PODMAN_UID_RANGES"; [ "$ranges" -ge 1 ] 2>/dev/null || ranges=1
-cli_gid="$(param docker_gid)"       # the group the sre command runs with once it has dropped root
+cli_gid="$(param_call host_account_gid)"        # the group the sre commands work with once they have dropped root
+gives_root_up="$(param_call host_gives_root_up)"   # True: root given up for good before the code of a lab runs
+docker_socket="$(param docker_socket_path)"; docker_group_name="$(param docker_group)"
 say "the account of the engine (sre_user): $user"
 say "the directory of the engine (podman_dir): $dir"
 say "projects at once, each in a uid range of its own (podman_uid_ranges): $PODMAN_UID_RANGES, taken as $ranges"
-say "the group the sre command runs with once it has dropped root (docker_gid): $cli_gid"
+say "the group the sre commands work with once they have dropped root (host_account_gid() of params.py): $cli_gid"
+say "root given up for good before the code of a lab runs on this host (host_gives_root_up() of params.py): $gives_root_up"
 
 # ---- what must be installed -------------------------------------------------------------
 step "the programs the engine runs"
@@ -163,12 +182,141 @@ for program in podman newuidmap newgidmap vde_plug nsenter setpriv systemd-run l
 done
 [ -z "$missing" ] || fail "not installed:$missing (Debian packages: podman uidmap vdeplug util-linux iproute2 systemd)"
 
+# >>> the Docker daemon and the account (the same lines in podman-setup.sh and kvm-setup.sh)
+# Who asks a Docker daemon that runs as root is root.  On a host where sre gives root up before
+# the code of a lab runs (none of its engines needs root: host_gives_root_up() of params.py),
+# nothing that runs as the account of the engine may reach the daemon of the host: the sre
+# commands work there with the own group of the account (host_account_gid() of params.py), and
+# the account leaves the groups that open the socket of the daemon (SRE_KEEP_DOCKER_GROUP=yes
+# in the environment: it stays a member).
+# Expects: lab_user, lab_uid, lab_gid (the account, its uid, its primary group), cli_gid (the
+# group the sre commands work with on this host), gives_root_up (True or False),
+# docker_socket, docker_group_name, SRC, PYTHON, and the functions param, fail and note.
+declare -F say >/dev/null || say() { :; }
+declare -F run >/dev/null || run() { "$@"; }
+group_name() { getent group "$1" | cut -d: -f1; }
+docker_gids() {         # the groups that open the Docker daemon of this host, the own group of the account left out
+    {
+        [ ! -S "$docker_socket" ] || stat -c %g "$docker_socket"
+        getent group "$docker_group_name" | cut -d: -f3
+    } | sort -u | grep -v -x "$lab_gid" || true
+}
+docker_groups_of_the_account() {    # the names of those the account is a member of
+    local gid
+    for gid in $(docker_gids); do
+        case " $(id -G "$lab_user") " in *" $gid "*) group_name "$gid";; esac
+    done
+}
+docker_processes_of_the_account() {     # the pids of its processes that have one of those groups: started before it left them
+    local gids; gids="$(docker_gids | tr '\n' ' ')"
+    [ -n "${gids// /}" ] || return 0
+    # shellcheck disable=SC2086
+    "$PYTHON" -W ignore -c 'import sys
+sys.path.insert(0, sys.argv[1])
+from SRE import procscan
+found = set()
+for gid in sys.argv[3:]:
+    found.update(procscan.processes_with_group(int(sys.argv[2]), int(gid)) or [])
+print(" ".join(str(pid) for pid in sorted(found)))' "$SRC" "$lab_uid" $gids 2>/dev/null || true
+}
+check_the_group_of_the_account() {
+    local declared; declared="$(param sre_gid)"
+    [ "$declared" != "$lab_gid" ] || return 0
+    if [ "$gives_root_up" = True ]; then
+        fail "sre_gid = $declared in params.py, and the primary group of $lab_user on this host is $lab_gid ($(group_name "$lab_gid")): on a host whose engines need no root the sre commands work with sre_gid, which must be that group"
+    fi
+    note "sre_gid = $declared in params.py, and the primary group of $lab_user on this host is $lab_gid ($(group_name "$lab_gid")): on a host whose engines need no root the sre commands work with sre_gid, which must be that group."
+}
+leave_the_groups_of_docker() {
+    local group
+    [ "$gives_root_up" = True ] || return 0
+    for group in $(docker_groups_of_the_account); do
+        if [ "${SRE_KEEP_DOCKER_GROUP:-no}" = yes ]; then
+            say "$lab_user stays a member of the group $group (SRE_KEEP_DOCKER_GROUP=yes)"
+        elif run gpasswd -d "$lab_user" "$group" >/dev/null 2>&1; then
+            echo "$lab_user taken out of the group $group: nothing that runs as $lab_user may ask the Docker daemon of this host, which is root for whoever asks (SRE_KEEP_DOCKER_GROUP=yes keeps it a member)"
+        else
+            say "gpasswd -d $lab_user $group failed: the membership does not come from /etc/group"
+        fi
+    done
+}
+manager_of_the_account_has_docker() {   # its user manager started while the account was in such a group
+    local pid; pid="$(systemctl show --property MainPID --value "user@$lab_uid.service" 2>/dev/null || true)"
+    [ -n "$pid" ] && [ "$pid" != 0 ] || return 1
+    case " $(docker_processes_of_the_account) " in *" $pid "*) return 0;; esac
+    return 1
+}
+units_of_sre_in_the_manager() {         # how many networks (srelab-*) and machines (libpod-*) of projects it runs
+    setpriv --reuid "$lab_uid" --regid "$lab_gid" --clear-groups env -i PATH=/usr/sbin:/usr/bin:/sbin:/bin \
+        XDG_RUNTIME_DIR="/run/user/$lab_uid" DBUS_SESSION_BUS_ADDRESS="unix:path=/run/user/$lab_uid/bus" \
+        systemctl --user list-units --plain --no-legend 'srelab-*' 'libpod-*' 2>/dev/null 3>&- | grep -c . || true
+}
+restart_the_manager_that_has_docker() {
+    # A user manager runs any unit the account asks for, with the groups it started with: one
+    # that started before the account left the group is restarted.  That ends everything it
+    # runs: only done when it runs nothing of SRE (else: the last check says which processes).
+    local running
+    [ "$gives_root_up" = True ] && [ "${SRE_KEEP_DOCKER_GROUP:-no}" != yes ] || return 0
+    [ -z "$(docker_groups_of_the_account)" ] || return 0     # still a member: it would start with the group again
+    manager_of_the_account_has_docker || return 0
+    running="$(units_of_sre_in_the_manager)"
+    say "the user manager of $lab_user has a group that opens the Docker daemon; units srelab-* or libpod-* it runs: $running"
+    [ "$running" = 0 ] || return 0
+    run systemctl restart "user@$lab_uid.service"
+    echo "user manager of $lab_user restarted: it had started with a group that opens the Docker daemon of this host"
+}
+tell_whether_docker_is_within_reach() {     # tell_… yes|no: whether params.py allows the engine of this script on this host
+    local groups processes within=""
+    if [ ! -S "$docker_socket" ]; then
+        say "no Docker daemon on this host ($docker_socket)"
+        return 0
+    fi
+    groups="$(docker_groups_of_the_account | tr '\n' ' ')"; groups="${groups% }"
+    if [ "$gives_root_up" != True ]; then
+        # an engine of the host needs that daemon, or root is kept while a lab runs: by design
+        say "this host is not one where sre gives root up before the code of a lab (its engines, root_only_at_entry of params.py): $lab_user reaches the Docker daemon as before"
+        if [ "${1:-yes}" = no ] && [ -n "$groups" ]; then
+            note "$lab_user is a member of the group $groups, which opens the Docker daemon of this host ($docker_socket). Once params.py gives this host engines that need no root, run this script again: it takes $lab_user out of that group. Until then sre status says there that the daemon is within reach of $lab_user."
+        fi
+        return 0
+    fi
+    # What sre runs the code of a lab as once it has given root up: the account, the group of
+    # the commands, no other group
+    if setpriv --reuid "$lab_user" --regid "$cli_gid" --clear-groups test -w "$docker_socket" 2>/dev/null; then
+        within=yes
+        note "the Docker daemon of this host ($docker_socket) answers what sre runs a lab as ($lab_user, group $(group_name "$cli_gid")): the code of a lab can ask it for anything root does, so giving root up before a lab is loaded (root_only_at_entry of params.py) protects nothing on this host. Its socket must be open neither to that group nor to everybody."
+    fi
+    # what a session of the account starts with: sg, cron, its user manager (which runs any unit it is asked)
+    if [ -z "$within" ] && setpriv --reuid "$lab_user" --regid "$lab_gid" --init-groups test -w "$docker_socket" 2>/dev/null; then
+        within=yes
+        note "$lab_user reaches the Docker daemon of this host ($docker_socket) with its groups (${groups:-$(id -Gn "$lab_user")}): the code of a lab can ask it for anything root does (sg, cron, a unit of its user manager), so giving root up before a lab is loaded (root_only_at_entry of params.py) protects nothing on this host."
+        if [ "${SRE_KEEP_DOCKER_GROUP:-no}" = yes ]; then
+            note "That is what SRE_KEEP_DOCKER_GROUP=yes asks for: without it this script takes $lab_user out of that group."
+        else
+            note "That membership does not come from /etc/group (a directory of the site?): it is to be removed where it comes from."
+        fi
+    fi
+    processes="$(docker_processes_of_the_account)"
+    if [ -n "$processes" ]; then
+        within=yes
+        # shellcheck disable=SC2086
+        note "$(set -- $processes; echo $#) process(es) of $lab_user, started before, still have a group that opens the Docker daemon of this host (pids: $processes): they keep it until they end. Its user manager (user@$lab_uid.service) is restarted by this script once it runs no project; the next boot does it too."
+    fi
+    [ -n "$within" ] || say "nothing that runs as $lab_user reaches the Docker daemon of this host ($docker_socket)"
+}
+# <<< the Docker daemon and the account
+
 step "the account $user"
 uid="$(id -u "$user" 2>/dev/null)" || fail "no account $user on this host"
 gid="$(id -g "$user")"              # its primary group: the only one newuidmap makes a user namespace for
-getent group "$cli_gid" >/dev/null || fail "no group with the gid $cli_gid (docker_gid of params.py)"
+getent group "$cli_gid" >/dev/null || fail "no group with the gid $cli_gid (docker_gid of params.py), the group the sre commands work with on a host one of whose engines needs root: give this host its engines in params.py first (container_engine_by_host, container_engines_allowed_by_host), or set docker_gid"
 say "uid $uid, primary group $gid ($(getent group "$gid" | cut -d: -f1)): the only group newuidmap makes a user namespace for"
 say "the group of the sre command: $cli_gid ($(getent group "$cli_gid" | cut -d: -f1))"
+lab_user="$user"; lab_uid="$uid"; lab_gid="$gid"
+[ "$user" != "$(param sre_user)" ] || check_the_group_of_the_account
+step "the groups of $user that open the Docker daemon of this host ($docker_socket)"
+say "the groups of $user: $(id -Gn "$user")"
+leave_the_groups_of_docker
 
 # ---- subordinate uids and gids ----------------------------------------------------------
 step "the subordinate uids and gids of $user (/etc/subuid, /etc/subgid)"
@@ -227,6 +375,7 @@ if write_if_changed "/etc/systemd/system/user@$uid.service.d/10-sre-podman.conf"
         '[Service]' "Delegate=$CONTROLLERS"; then
     run systemctl daemon-reload
 fi
+restart_the_manager_that_has_docker
 runtime="/run/user/$uid"
 wait_for_the_manager() {
     say "wait for the user manager of $user: its bus $runtime/bus (30 s at most)"
@@ -241,16 +390,46 @@ run loginctl enable-linger "$user"
 wait_for_the_manager
 
 # ---- the directory of the engine --------------------------------------------------------
-step "the directory of the engine: $dir"
-run install -d -m 700 -o "$uid" -g "$gid" "$dir"
-filesystem="$(stat -f -c %T "$dir")" || true
+# The directory is the account's, and by default it lies in another directory of the account
+# (sre_pub_dir): a name there is whatever the account made of it, a link to a file of root as
+# well.  So the account makes it all itself, and root names no path in it.  Only where the
+# account cannot make the directory (a place of the administrator's choice), root makes that one
+# directory, in a place nobody else can change.
+# only_root_changes DIRECTORY: it and every directory above it, as the path is written and as it
+# resolves, are root's and closed to the writes of everybody else
+only_root_changes() {
+    local path
+    for path in "$1" "$(realpath -m -- "$1")"; do
+        while :; do
+            [ "$(stat -L -c %u "$path" 2>/dev/null)" = 0 ] || return 1
+            [ $(( 0$(stat -L -c %a "$path") & 022 )) = 0 ] || return 1
+            [ "$path" != / ] || break
+            path="$(dirname "$path")"
+        done
+    done
+}
+as_account() {      # as_account COMMAND...: as the account, with its own group and no other, and a bare environment
+    [ -z "$verbose" ] || say "+ [as $user, group $gid] $(quoted "$@")"
+    ( cd / && setpriv --reuid "$uid" --regid "$gid" --clear-groups env -i PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin LANG=C.UTF-8 "$@" ) 3>&-
+}
+step "the directory of the engine: $dir (made by $user itself)"
+case "$dir" in /*) ;; *) fail "podman_dir = $dir: an absolute path is expected";; esac
+if ! as_account install -d -m 700 "$dir" 2>/dev/null; then
+    say "$user cannot make $dir (or it is not its own)"
+    only_root_changes "$(dirname "$dir")" \
+        || fail "podman_dir = $dir: $user cannot make it, and root does not make it in a directory that is not root's alone ($(dirname "$dir"))"
+    [ ! -L "$dir" ] || fail "podman_dir = $dir is a symbolic link: a directory is expected"
+    run install -d -m 700 -o "$uid" -g "$gid" "$dir"
+fi
+filesystem="$(as_account stat -f -c %T "$dir")" || true
 case "$filesystem" in
     nfs*|cifs|smb*|fuse.sshfs) fail "$dir is on a network filesystem: podman_dir must be a local disk";;
 esac
 say "its filesystem: $filesystem (a local disk)"
-run install -d -m 700 -o "$uid" -g "$gid" "$dir/config" "$dir/config/containers" "$dir/data"
+as_account install -d -m 700 "$dir/config" "$dir/config/containers" "$dir/data" \
+    || fail "$user could not make the directories of the engine in $dir (config, config/containers, data)"
 conf="$dir/config/containers/containers.conf"
-if [ ! -e "$conf" ]; then
+if ! as_account test -e "$conf" && ! as_account test -L "$conf"; then
     # keyring: a machine with systemd would use up the key quota of the account;
     # exit_command_delay: the helpers of a finished exec leave at once (300 s by default)
     set -- "# written by $(basename "$0") of SRE" '[containers]' 'keyring = false' '' \
@@ -261,8 +440,8 @@ if [ ! -e "$conf" ]; then
         say "write $conf:"
         for line; do say "| $line"; done
     fi
-    printf '%s\n' "$@" > "$conf"
-    run chown "$uid:$gid" "$conf"; run chmod 644 "$conf"
+    printf '%s\n' "$@" | as_account sh -c 'umask 022 && cat > "$1"' sh "$conf" \
+        || fail "$user could not write $conf"
     echo "written: $conf"
 else
     say "$conf exists: left as it is"
@@ -536,23 +715,11 @@ else
     note "no interface of this host has $host_ip (sre_host_ip; the bridge of Docker has it once Docker runs): a lab with an outside interface is refused."
 fi
 
-if id -Gn "$user" | tr ' ' '\n' | grep -qx "$(getent group "$cli_gid" | cut -d: -f1)" && [ "$cli_gid" != "$gid" ]; then
-    note "$user is a member of the group $(getent group "$cli_gid" | cut -d: -f1) (docker_gid of params.py): what runs as $user can reach the Docker daemon."
-    note "On a host that only uses the Podman engine, take $user out of that group and set docker_gid to $gid."
-else
-    say "the groups of $user: $(id -Gn "$user")"
-fi
-# What sre runs the code of a lab as once it has given root up: the account, the group
-# docker_gid, no other group.  A Docker daemon that answers it is root for whoever asks.
-docker_socket="$(param docker_socket_path)"
-if [ -S "$docker_socket" ] && setpriv --reuid "$user" --regid "$cli_gid" --clear-groups test -w "$docker_socket" 2>/dev/null; then
-    note "the Docker daemon of this host ($docker_socket) answers what sre runs a lab as ($user, group $(getent group "$cli_gid" | cut -d: -f1)): the code of a lab can ask it for anything root does, so giving root up before a lab is loaded (root_only_at_entry of params.py) protects nothing on this host."
-    note "That is the price of a Docker store kept beside Podman (the images copied from it: images_from_other_stores, sre preload-images --from-other-stores). Without that need: remove Docker, or disable docker.service and docker.socket, or set docker_gid to $gid."
-else
-    say "no Docker daemon answers $user with the group $cli_gid ($docker_socket)"
-fi
-echo "The Podman engine is ready on this host: $ranges project(s) at a time, each in a uid range of its own."
 engines="$("$PYTHON" -W ignore -c 'import sys; sys.path.insert(0, sys.argv[1]); from SRE import params; print(" ".join(params.host_allowed_engines()))' "$SRC" 2>/dev/null || true)"
+case " $engines " in *" podman "*) engine_allowed=yes;; *) engine_allowed=no;; esac
+step "whether what runs as $user reaches the Docker daemon of this host"
+tell_whether_docker_is_within_reach "$engine_allowed"
+echo "The Podman engine is ready on this host: $ranges project(s) at a time, each in a uid range of its own."
 say "the engines this host allows (params.py): ${engines:-unknown}"
 case " $engines " in
     *" podman "*) ;;

@@ -20,6 +20,7 @@ from unittest.mock import MagicMock
 import pytest
 
 from SRE import params, save_store, utils_privileges
+from SRE.engine import docker_store
 
 SRE_PY = Path(__file__).parent.parent / 'src' / 'sre.py'
 _ACTION_IMPORT_RE = re.compile(r'^from (SRE\.command\.\w+) import (.+)$', re.MULTILINE)
@@ -212,6 +213,38 @@ class TestParsing:
         result = sre_cli(['start', 'lab'])
         assert result.code == 1 and result.events == []
         assert "cannot drop the supplementary groups" in capsys.readouterr().err
+
+    @pytest.mark.parametrize('argv, asked', [
+        (['start', 'lab'], ('start', False)), (['restore', '-'], ('restore', False)),
+        (['pre-start-exam'], ('pre-start-exam', False)), (['start-exam'], ('start-exam', False)),
+        (['preload-images', '--from-other-stores', 'labs'], ('preload-images', True)),
+        (['preload-images', 'labs'], ('preload-images', False)), (['stop', 'p'], ('stop', False))])
+    def test_the_reader_of_the_docker_store_is_started_while_the_command_is_root(self, sre_cli, monkeypatch,
+                                                                                 argv, asked):
+        """On a host where root is given up before the code of a lab, nothing that runs as the
+        account reaches the Docker daemon: a command that may copy images out of its store
+        starts the process that reads it while it is root, before it lowers or drops anything
+        (a command that stops there has dropped nothing yet)."""
+        asks = []
+
+        def stop_here():
+            raise SystemExit(77)
+        monkeypatch.setattr(docker_store, 'needed',
+                            lambda action, from_other_stores=False: asks.append((action, from_other_stores)) or True)
+        monkeypatch.setattr(docker_store, 'start', stop_here)
+        result = sre_cli(argv)
+        assert result.code == 77 and result.events == [] and asks == [asked]
+
+    def test_no_reader_where_none_is_needed_nor_for_a_caller_that_is_not_root(self, sre_cli, monkeypatch):
+        started = []
+        monkeypatch.setattr(docker_store, 'start', lambda: started.append(True))
+        # the host of the tests allows the Kathara engine: the account reaches Docker there
+        monkeypatch.setattr(params, 'images_from_other_stores', True)
+        assert sre_cli(['start', 'lab']).events == ['temporary drop', 'action_start'] and started == []
+        assert sre_cli(['preload-images', '--from-other-stores', 'labs']).code == 0 and started == []
+        monkeypatch.setattr(docker_store, 'needed', lambda action, from_other_stores=False: True)
+        assert sre_cli(['start', 'lab'], uid=params.sre_uid).events[-1] == 'action_start' and started == []
+        assert sre_cli(['start', 'lab']).events[-1] == 'action_start' and started == [True]
 
     def test_saves_keeps_root_for_the_account_of_the_store(self, sre_cli, monkeypatch):
         """The helper of the store runs as its account: root is kept where the commands that

@@ -19,7 +19,7 @@ from .start import ProjectSetup, check_grade_class, create_project_directories, 
     finalize_project, images_from_other_stores, quit_if_no_switch_modes, requested_engine, reserve_room, \
     rollback_project, user_public_dir_of_lab
 from .. import params, project_files, save_store
-from ..engine import ENGINES_THAT_NEED_ROOT, allowed_engine_names, get_engine
+from ..engine import ENGINES_THAT_NEED_ROOT, allowed_engine_names, docker_store, get_engine
 from ..engine.base import MachineIds
 from ..files_transfert import deploy_exetests
 from ..params import SRE
@@ -381,6 +381,7 @@ def do_action_restore(source, register_progress: bool = False, instructor_mode: 
             keep = (source.fileno(),)
         except (AttributeError, OSError, ValueError):
             keep = ()
+        keep += docker_store.descriptors()      # the lab part asks the Docker store of the host for the images
         try:
             running_lab_name = lab_part(steps, of_the_command, keep_fds=keep)
             if apart:

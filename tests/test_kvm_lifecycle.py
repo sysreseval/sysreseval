@@ -219,8 +219,8 @@ class TestAProjectInTheVirtualMachine:
         is handled like any other, its states and its grade run after root is dropped for good."""
         if not params.allow_privileged_machines:
             pytest.skip("params.allow_privileged_machines is False")
-        dropped = (f"({params.sre_uid}, {params.sre_uid}, {params.sre_uid}) "
-                   f"({params.docker_gid}, {params.docker_gid}, {params.docker_gid})\n")
+        gid = who_runs_lab.ACCOUNT_GID      # the group of the commands on this host
+        dropped = f"({params.sre_uid}, {params.sre_uid}, {params.sre_uid}) ({gid}, {gid}, {gid})\n"
         running_lab_name, lab_hash = _start(projects, kvm_labs / 'who_runs.py', *CHOSEN)
         client = _machine(vm_client, lab_hash, 'client')
         assert _exec(client, 'cat /root/ids') == (0, dropped)
@@ -274,6 +274,9 @@ class TestRootOnlyAtEntry:
 
     def test_every_command_that_runs_the_code_of_a_lab(self, host, trace, tmp_path, no_exam):
         who_runs_lab.the_commands_of_a_project(host, trace, tmp_path)
+
+    def test_the_docker_daemon_of_the_host_is_out_of_reach(self, host, trace, no_exam):
+        who_runs_lab.no_other_way_to_the_docker_daemon(host, trace, user_manager=False)
 
     def test_the_commands_of_an_exam(self, host, trace, no_exam):
         who_runs_lab.the_commands_of_an_exam(host, trace)
@@ -338,10 +341,11 @@ except OSError as e:
 class TestTheHost:
     def test_a_user_of_the_host_does_not_reach_the_daemon(self, vm_client):
         """The daemon of the virtual machine is root there.  Its socket on the host belongs to
-        the group of the commands of SRE; and vsock, which any user of the host may open to the
-        guest, gives nothing to whoever does not have the secret of the relay."""
+        the account of the commands of SRE, which reach it by their uid whatever their group;
+        and vsock, which any user of the host may open to the guest, gives nothing to whoever
+        does not have the secret of the relay."""
         mode = os.stat(params.kvm_docker_socket)
-        assert stat.S_IMODE(mode.st_mode) == 0o660 and (mode.st_uid, mode.st_gid) == (0, params.docker_gid)
+        assert stat.S_IMODE(mode.st_mode) == 0o600 and mode.st_uid == params.sre_uid
         assert stat.S_IMODE(os.stat(Path(params.kvm_dir) / 'token').st_mode) == 0o600
         assert stat.S_IMODE(os.stat(params.kvm_dir).st_mode) == 0o700
         # the program on its command line: that user reads no file of the test

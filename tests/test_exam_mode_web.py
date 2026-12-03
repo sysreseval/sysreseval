@@ -548,7 +548,7 @@ def scenario_3(s: Stage):
     st = path.stat()
     assert stat.S_IMODE(st.st_mode) == 0o644, oct(st.st_mode)
     if os.geteuid() == 0:
-        assert (st.st_uid, st.st_gid) == (params.sre_uid, params.docker_gid), (st.st_uid, st.st_gid)
+        assert (st.st_uid, st.st_gid) == (params.sre_uid, params.host_account_gid()), (st.st_uid, st.st_gid)
 
     h.start_sysreseval()                       # the student logs in at the locked machine
     s.until_active(exam)

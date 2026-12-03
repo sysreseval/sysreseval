@@ -394,10 +394,16 @@ class TestEnvironmentArguments:
 # ---------------------------------------------------------------------------
 
 class TestIdentity:
+    """The account, and the group the commands of sre work with on the host: its own on a host
+    of this engine alone (nothing that runs as the account reaches a Docker daemon there), the
+    one that opens Docker on a host that also allows the Kathara engine."""
+
     @pytest.fixture
     def ids(self, monkeypatch):
         monkeypatch.setattr(params, 'sre_uid', 1100)
-        monkeypatch.setattr(params, 'docker_gid', 1100)
+        monkeypatch.setattr(params, 'sre_gid', 1100)
+        monkeypatch.setattr(params, 'docker_gid', 988)
+        monkeypatch.setattr(params, 'container_engine', params.container_engine_podman)
 
         def set_ids(uid, euid, gid, egid):
             for name, value in (('getuid', uid), ('geteuid', euid), ('getgid', gid), ('getegid', egid)):
@@ -421,8 +427,27 @@ class TestIdentity:
         ids(1100, 1100, 1100, 1100)
         assert PodmanEngine._identity() == {}
 
+    def test_beside_the_kathara_engine_the_group_is_the_one_of_docker(self, ids, monkeypatch):
+        monkeypatch.setattr(params, 'container_engines_allowed', ('podman', 'kathara'))
+        ids(0, 0, 0, 0)
+        assert PodmanEngine._identity() == {'user': 1100, 'group': 988, 'extra_groups': []}
+        ids(0, 1100, 0, 988)
+        assert PodmanEngine._identity() == {'user': 1100, 'group': 988}
+        ids(1100, 1100, 988, 988)
+        assert PodmanEngine._identity() == {}
+        ids(1100, 1100, 1100, 1100)
+        with pytest.raises(EngineError, match="with the group 988 .*: not with the group 1100"):
+            PodmanEngine._identity()
+
+    def test_with_root_kept_while_a_lab_runs_too(self, ids, monkeypatch):
+        """`root_only_at_entry = False`: the host works as it did, with the group of Docker."""
+        monkeypatch.setattr(params, 'root_only_at_entry', False)
+        ids(0, 0, 0, 0)
+        assert PodmanEngine._identity() == {'user': 1100, 'group': 988, 'extra_groups': []}
+
     @pytest.mark.parametrize('current, said', [
-        ((1100, 1100, 988, 988), "with the group 1100 (docker_gid): not with the group 988"),
+        ((1100, 1100, 988, 988), "with the group 1100 (the group of the sre commands on this host): "
+                                 "not with the group 988"),
         ((1000, 1000, 1000, 1000), "must be run by that user or by root"),
     ])
     def test_any_other_identity_is_refused(self, ids, current, said):

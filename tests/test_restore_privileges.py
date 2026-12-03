@@ -363,6 +363,19 @@ class TestWhereRootIsGivenUpBeforeALab:
         new = self.restore(apart)
         assert new == apart.made[0] and new in _project_dirs()
 
+    def test_the_lab_part_keeps_what_asks_the_docker_store_of_the_host(self, apart, monkeypatch):
+        """The images the new project lacks are copied where its machines are made, in the lab
+        part: on a host that kept a Docker daemon the command started, at its entry, the
+        process that reads that store, and the lab part keeps the channel to it."""
+        from SRE.engine import docker_store
+        real, kept = restore_cmd.lab_part, []
+        monkeypatch.setattr(restore_cmd, 'lab_part', lambda steps, on_request, keep_fds=(): (
+            kept.append(tuple(keep_fds)), real(steps, on_request, keep_fds=keep_fds))[1])
+        self.restore(apart)
+        monkeypatch.setattr(docker_store, 'descriptors', lambda: (4242,))
+        self.restore(apart)
+        assert 4242 not in kept[0] and kept[1][-1] == 4242 and kept[1][:-1] == kept[0][:len(kept[1]) - 1]
+
     def test_the_store_is_heard_by_the_command_before_anything_is_made(self, apart):
         class FromTheStore:
             def __init__(self, f):

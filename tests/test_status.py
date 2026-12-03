@@ -2,12 +2,17 @@
 the host, the running projects with their origin, their user and their container engine (the
 default engine of the tests is Kathara: what a project without a record is shown with)."""
 import json
+import os
+import shutil
+import socket
+import sys
+import tempfile
 import time
 from pathlib import Path
 
 import pytest
 
-from SRE import local_drain, origin, params
+from SRE import local_drain, origin, params, procscan
 from SRE.command import status
 
 ALICE = '20261118091203@@@sre@dhcp.py@@@alice'
@@ -151,6 +156,7 @@ class TestStatusDict:
             'sre_version': '0.17.0',
             'agent': {'running': True, 'pids': [812], 'configured': True, 'config_file': '/etc/sreweb/agent.toml',
                       'local_drain': None},
+            'docker_daemon': None,
             'projects': [
                 {'running_lab_name': ALICE, 'lab_name': 'sre@dhcp.py', 'origin': 'web', 'user': 'alice',
                  'engine': 'podman'},
@@ -199,6 +205,318 @@ class TestLocalDrainLine:
         assert status.status_lines([812], True, [], drain)[1:] == [
             'sre-agent: running (pid 812)', 'local drain: allowed, not asked', 'running projects: none']
         assert len(status.status_lines([812], True, [])) == 3       # no line when the agent says nothing
+
+
+def status_file(uids: str, gids: str, groups: str) -> str:
+    """The lines of a `/proc/<pid>/status` the scan reads, among others."""
+    return (f"Name:\tpython3\nUmask:\t0022\nState:\tS (sleeping)\nPid:\t1\nUid:\t{uids}\nGid:\t{gids}\n"
+            f"FDSize:\t64\nGroups:\t{groups}\nVmPeak:\t  1 kB\n")
+
+
+class TestTheGroupsOfTheProcesses:
+    """A process keeps the groups it started with, whatever the group file says since."""
+
+    @pytest.fixture
+    def proc(self, tmp_path):
+        root = tmp_path / 'proc'
+        root.mkdir()
+
+        def add(pid, uids='1100\t1100\t1100\t1100', gids='1100\t1100\t1100\t1100', groups='1100'):
+            (root / str(pid)).mkdir()
+            if uids is not None:
+                (root / str(pid) / 'status').write_text(status_file(uids, gids, groups))
+        add.root = str(root)
+        (root / 'self').mkdir()
+        return add
+
+    def test_what_a_process_runs_with(self, proc):
+        proc(7, uids='1100\t1101\t1102\t1103', gids='20\t21\t22\t23', groups='988 27 ')
+        assert procscan.credentials(proc.root, 7) == ({1100, 1101, 1102, 1103}, {20, 21, 22, 23, 988, 27})
+        proc(8, groups='')
+        assert procscan.credentials(proc.root, 8) == ({1100}, {1100})
+
+    def test_a_process_that_ended_or_cannot_be_read(self, proc):
+        proc(7, uids=None)
+        assert procscan.credentials(proc.root, 7) is None and procscan.credentials(proc.root, 9) is None
+        (Path(proc.root) / '7' / 'status').write_text("Uid:\tx\n")
+        assert procscan.credentials(proc.root, 7) is None
+
+    def test_the_processes_of_a_user_that_have_a_group(self, proc):
+        proc(40, groups='1100 988')                                     # its user manager, started before
+        proc(12, gids='988\t988\t988\t988')                              # a command of before: the group itself
+        proc(30)                                                        # one started since: the account's group alone
+        proc(50, uids='0\t0\t0\t0', gids='0\t0\t0\t0', groups='988')      # not the account's
+        proc(60, uids='0\t1100\t0\t1100', gids='0\t988\t0\t988', groups='')  # a command with its effective ids lowered
+        proc(70, uids=None)                                             # ended meanwhile
+        assert procscan.processes_with_group(1100, 988, proc.root) == [12, 40, 60]
+        # the same processes by the groups they have (their four gids and the supplementary ones)
+        assert procscan.processes_by_groups(1100, proc.root) == {
+            frozenset({1100, 988}): [12, 40], frozenset({1100}): [30], frozenset({0, 988}): [60]}
+        assert procscan.processes_with_group(1100, 27, proc.root) == []
+
+    def test_no_proc(self, tmp_path):
+        assert procscan.processes_with_group(1100, 988, str(tmp_path / 'absent')) is None
+        assert procscan.processes_by_groups(1100, str(tmp_path / 'absent')) is None
+
+
+class TestTheDockerDaemonWithinReach:
+    """On a host where the commands give root up before the code of a lab, what runs as the
+    account must not reach the Docker daemon of the host: who asks it is root."""
+
+    @pytest.fixture
+    def daemon(self, tmp_path, monkeypatch):
+        """A host of the Podman engine with a Docker daemon: ``daemon(mode, uid, gid)`` sets
+        what its socket is (the status of the file is the one given)."""
+        short_dir = tempfile.mkdtemp(prefix='srest-', dir='/tmp')      # the path of a unix socket is short
+        path = os.path.join(short_dir, 'docker.sock')
+        listening = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
+        listening.bind(path)
+        monkeypatch.setattr(params, 'docker_socket_path', path)
+        monkeypatch.setattr(params, 'container_engine', 'podman')
+        monkeypatch.setattr(params, 'sre_user', 'sre')
+        monkeypatch.setattr(params, 'sre_uid', 1100)
+        monkeypatch.setattr(params, 'sre_gid', 1100)
+        monkeypatch.setattr(params, 'docker_gid', 988)
+        monkeypatch.setattr(status.grp, 'getgrgid', lambda gid: {988: type('g', (), {'gr_name': 'docker'})}[gid])
+        proc = tmp_path / 'proc'
+        proc.mkdir()
+        real = os.stat
+
+        def socket_is(mode=0o660, uid=0, gid=988):
+            def stat_(file, *args, **kwargs):
+                st = real(file, *args, **kwargs)
+                if file != path:
+                    return st
+                return os.stat_result((0o140000 | mode, st.st_ino, st.st_dev, 1, uid, gid, 0, 0, 0, 0))
+            monkeypatch.setattr(status.os, 'stat', stat_)
+        socket_is()
+
+        def process(pid, groups):
+            (proc / str(pid)).mkdir()
+            (proc / str(pid) / 'status').write_text(status_file('1100\t1100\t1100\t1100', '1100\t1100\t1100\t1100', groups))
+        socket_is.process, socket_is.proc, socket_is.path = process, str(proc), path
+        yield socket_is
+        listening.close()
+        shutil.rmtree(short_dir, ignore_errors=True)
+
+    def reach(self, daemon, groups=(1100,), opens=None):
+        """What the command tells; without *opens*, as a command that is not root does: from the
+        mode and the group of the socket."""
+        return status.docker_reach(daemon.proc, login_groups=list(groups), opens=opens or (lambda *asked: None))
+
+    def test_out_of_reach(self, daemon):
+        daemon.process(40, '1100')
+        reach = self.reach(daemon)
+        assert reach == {'socket': daemon.path, 'present': True, 'group': 'docker', 'within_reach': False,
+                         'reasons': [], 'processes': []}
+        assert status.docker_line(reach) == "Docker daemon: out of reach of sre"
+
+    def test_the_account_is_a_member_of_the_group(self, daemon):
+        reach = self.reach(daemon, groups=(1100, 988))
+        assert reach['within_reach'] is True and reach['reasons'] == ['member'] and reach['processes'] == []
+        assert status.docker_line(reach) == (
+            "Docker daemon: WITHIN REACH of sre (sre is a member of the group docker): the code of a lab can do on "
+            "this host what root does. Run the set-up of the engine of this host again, which takes sre out of "
+            "that group.")
+
+    def test_processes_started_before_it_left_the_group(self, daemon):
+        """Its user manager, which runs any unit the account asks for: until it is restarted."""
+        daemon.process(40, '988 1100')
+        daemon.process(41, '1100')
+        reach = self.reach(daemon)
+        assert reach['within_reach'] is True and reach['reasons'] == ['processes'] and reach['processes'] == [40]
+        assert "(1 process of sre started with a group that opens it: 40)" in status.docker_line(reach)
+        daemon.process(52, '988')
+        reach = self.reach(daemon, groups=(1100, 988))
+        assert reach['reasons'] == ['member', 'processes'] and reach['processes'] == [40, 52]
+        assert ("(sre is a member of the group docker; 2 of its processes started with a group that opens it: 40, 52)"
+                in status.docker_line(reach))
+        assert status.docker_line(reach).endswith("which takes sre out of that group.")
+
+    def test_many_processes_are_counted_and_a_few_named(self, daemon):
+        for pid in range(100, 112):
+            daemon.process(pid, '988')
+        line = status.docker_line(self.reach(daemon))
+        assert ("12 processes of sre started with a group that opens it: 100, 101, 102, 103, 104, 105, 106, 107, ...)"
+                in line)
+
+    def test_the_group_of_the_commands_is_the_one_of_the_socket(self, daemon, monkeypatch):
+        """(A site whose `sre_gid` is the group of Docker: nothing was given up.)"""
+        monkeypatch.setattr(params, 'sre_gid', 988)
+        reach = self.reach(daemon, groups=(988,))
+        assert reach['reasons'] == ['commands', 'member']
+        assert "the sre commands work with the group docker; sre is a member of the group docker" in status.docker_line(reach)
+
+    @pytest.mark.parametrize('mode, uid', [(0o666, 0), (0o662, 0), (0o600, 1100), (0o660, 1100)])
+    def test_a_socket_open_to_the_account_itself(self, daemon, mode, uid):
+        daemon(mode, uid, 988)
+        reach = self.reach(daemon)
+        assert reach['within_reach'] is True and reach['reasons'][0] == 'socket'
+        assert f"its socket {daemon.path} is open to sre" in status.docker_line(reach)
+        # (nothing the set-up of an engine changes)
+        assert status.docker_line(reach).endswith(
+            "The owner, the group or the access list of that socket is to be changed on this host.")
+
+    def test_a_socket_its_group_cannot_write(self, daemon):
+        daemon(0o600, 0, 988)
+        daemon.process(40, '988')
+        assert self.reach(daemon, groups=(1100, 988))['within_reach'] is False
+
+    def test_a_group_without_a_name(self, daemon):
+        daemon(0o660, 0, 4242)
+        assert self.reach(daemon, groups=(1100, 4242))['group'] == '4242'
+
+    def test_no_docker_daemon(self, daemon, monkeypatch, tmp_path):
+        monkeypatch.undo()
+        monkeypatch.setattr(params, 'container_engine', 'podman')
+        for path in (tmp_path / 'absent.sock', tmp_path):       # nothing there, something that is no socket
+            monkeypatch.setattr(params, 'docker_socket_path', str(path))
+            reach = status.docker_reach(str(tmp_path / 'proc'), login_groups=[988])
+            assert reach == {'socket': str(path), 'present': False, 'group': None, 'within_reach': False,
+                             'reasons': [], 'processes': []}
+            assert status.docker_line(reach) == "Docker daemon: none"
+
+    @pytest.mark.parametrize('engines, only_at_entry', [(('kathara',), True), (('podman', 'kathara'), True),
+                                                        (('kathara-kvm', 'kathara'), True), (('podman',), False)])
+    def test_nothing_to_tell_where_the_account_reaches_it_by_design(self, daemon, monkeypatch, engines, only_at_entry):
+        monkeypatch.setattr(params, 'container_engine', engines[0])
+        monkeypatch.setattr(params, 'container_engines_allowed', engines)
+        monkeypatch.setattr(params, 'root_only_at_entry', only_at_entry)
+        assert self.reach(daemon, groups=(1100, 988)) is None
+
+    def test_without_proc_the_processes_are_not_known(self, daemon, tmp_path):
+        for opens in (lambda *asked: None, lambda *asked: False):
+            reach = status.docker_reach(str(tmp_path / 'absent'), login_groups=[1100], opens=opens)
+            assert reach['processes'] is None and reach['within_reach'] is False
+
+    # -- run by root, the command asks the kernel: the mode does not tell what an access list does
+
+    @staticmethod
+    def kernel(daemon, *open_to):
+        """The kernel of a host whose Docker socket opens to the processes of 1100 that have one
+        of the groups *open_to* (`True`: to all of them); `kernel.asked` is what it was asked."""
+        def opens(path, uid, gid, groups):
+            opens.asked.append((gid, list(groups)))
+            assert (path, uid) == (daemon.path, 1100)
+            return True in open_to or bool({gid, *groups} & set(open_to))
+        opens.asked = []
+        return opens
+
+    def test_the_kernel_is_asked_what_the_code_of_a_lab_is_first(self, daemon):
+        """The account, the group of the commands, no other group."""
+        daemon.process(40, '1100')
+        kernel = self.kernel(daemon)
+        reach = self.reach(daemon, groups=(1100, 27), opens=kernel)
+        assert reach['within_reach'] is False and reach['reasons'] == [] and reach['processes'] == []
+        assert kernel.asked == [(1100, []), (1100, [1100, 27])]     # then the groups of a session; no process to ask for
+
+    def test_a_member_of_the_group_by_the_kernel(self, daemon):
+        reach = self.reach(daemon, groups=(1100, 988), opens=self.kernel(daemon, 988))
+        assert reach['reasons'] == ['member']
+        assert "(sre is a member of the group docker)" in status.docker_line(reach)
+
+    def test_an_access_list_that_opens_the_socket_to_another_group_of_the_account(self, daemon):
+        """`setfacl -m g:operators:rw` on the socket: the mode and the group say nothing of it."""
+        daemon.process(40, '27 1100')
+        reach = self.reach(daemon, groups=(1100, 27), opens=self.kernel(daemon, 27))
+        assert reach['reasons'] == ['access_list', 'processes'] and reach['processes'] == [40]
+        line = status.docker_line(reach)
+        assert (f"(the access list of its socket {daemon.path} opens it to sre or to a group of sre; 1 of its "
+                "processes started with a group that opens it: 40)") in line
+        assert line.endswith("The owner, the group or the access list of that socket is to be changed on this host.")
+
+    def test_an_access_list_that_opens_the_socket_to_the_account(self, daemon):
+        """`setfacl -m u:sre:rw`: every process of the account opens it, none is named."""
+        daemon.process(40, '988 1100')
+        kernel = self.kernel(daemon, True)
+        reach = self.reach(daemon, groups=(1100, 988), opens=kernel)
+        assert reach['reasons'] == ['access_list'] and reach['processes'] == [] and kernel.asked == [(1100, [])]
+
+    def test_an_access_list_that_shuts_the_group_of_the_socket(self, daemon):
+        """The mode of a socket with an access list shows its mask where the group is: `rw` here,
+        while the entry of the group itself gives nothing."""
+        daemon.process(40, '988 1100')
+        reach = self.reach(daemon, groups=(1100, 988), opens=self.kernel(daemon))
+        assert reach['within_reach'] is False and reach['processes'] == []
+
+    def test_the_kernel_says_why_when_the_mode_does(self, daemon, monkeypatch):
+        daemon(0o666, 0, 988)
+        assert self.reach(daemon, opens=self.kernel(daemon, True))['reasons'] == ['socket']
+        daemon(0o660, 0, 988)
+        monkeypatch.setattr(params, 'sre_gid', 988)
+        assert self.reach(daemon, groups=(988,), opens=self.kernel(daemon, 988))['reasons'] == ['commands']
+
+    def test_the_processes_are_asked_for_once_per_set_of_groups(self, daemon):
+        for pid, groups in ((40, '988 1100'), (41, '1100'), (42, '1100 988'), (43, '27 1100'), (44, '988')):
+            daemon.process(pid, groups)
+        kernel = self.kernel(daemon, 988)
+        reach = self.reach(daemon, opens=kernel)
+        assert reach['reasons'] == ['processes'] and reach['processes'] == [40, 42, 44]
+        # (a process with the group of the commands alone is what was asked first)
+        assert sorted(kernel.asked[2:]) == [(1100, [27, 1100]), (1100, [988, 1100])]
+
+    def test_who_is_not_root_asks_nothing(self, daemon, monkeypatch):
+        monkeypatch.setattr(status.os, 'geteuid', lambda: 1000)
+        monkeypatch.setattr(status.os, 'fork', lambda: pytest.fail("a process that cannot become another forked"))
+        assert status._opens(daemon.path, 1100, 1100, []) is None
+
+    @pytest.mark.skipif(sys.platform != 'linux' or os.geteuid() != 0, reason="root on Linux: a child becomes another user")
+    def test_the_kernel_for_real(self, tmp_path):
+        """A socket of root open to one group: who has that group opens it, whatever way."""
+        short_dir = tempfile.mkdtemp(prefix='srest-', dir='/tmp')
+        try:
+            os.chmod(short_dir, 0o755)
+            path = os.path.join(short_dir, 's')
+            listening = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
+            listening.bind(path)
+            os.chown(path, 0, 54322)
+            os.chmod(path, 0o660)
+            assert status._opens(path, 54321, 54320, []) is False
+            assert status._opens(path, 54321, 54322, []) is True
+            assert status._opens(path, 54321, 54320, [54323, 54322]) is True
+            os.chmod(path, 0o600)
+            assert status._opens(path, 54321, 54322, [54322]) is False
+            os.chown(path, 54321, 54322)
+            assert status._opens(path, 54321, 54320, []) is True
+            assert os.geteuid() == 0 and os.getgroups() is not None     # this process is who it was
+            listening.close()
+        finally:
+            shutil.rmtree(short_dir, ignore_errors=True)
+
+    def test_the_login_groups_of_the_account(self, monkeypatch):
+        monkeypatch.setattr(params, 'sre_user', 'sre')
+        monkeypatch.setattr(params, 'sre_gid', 1100)
+        monkeypatch.setattr(status.os, 'getgrouplist', lambda user, gid: [gid, 988] if user == 'sre' else [])
+        assert status._login_groups() == [1100, 988]
+
+        def unknown(user, gid):
+            raise KeyError(user)
+        monkeypatch.setattr(status.os, 'getgrouplist', unknown)
+        assert status._login_groups() == [1100]
+
+    def test_the_line_and_the_document(self, daemon):
+        reach = self.reach(daemon)
+        lines = status.status_lines([812], True, [], {'allowed': False, 'asked': False, 'asked_at': None}, reach)
+        assert lines[1:] == ["sre-agent: running (pid 812)", "local drain: forbidden",
+                             "Docker daemon: out of reach of sre", "running projects: none"]
+        assert status.status_dict([812], True, [], None, reach)['docker_daemon'] == reach
+        assert status.status_dict([812], True, [])['docker_daemon'] is None
+        assert not [line for line in status.status_lines([812], True, []) if line.startswith('Docker')]
+
+    def test_the_command_says_it_on_such_a_host_only(self, daemon, tmp_pub_dir, monkeypatch, capsys):
+        monkeypatch.setattr(status, 'agent_pids', lambda: [])
+        monkeypatch.setattr(status, '_login_groups', lambda: [1100, 988])
+        monkeypatch.setattr(status, '_opens', lambda *asked: None)      # (the socket of the fixture is not what it says)
+        monkeypatch.setattr(status, 'processes_with_group', lambda uid, gid, proc='/proc': [])
+        status.action_status()
+        assert "\nDocker daemon: WITHIN REACH of sre (sre is a member of the group docker)" in capsys.readouterr().out
+        status.action_status(as_json=True)
+        assert json.loads(capsys.readouterr().out)['docker_daemon']['reasons'] == ['member']
+        monkeypatch.setattr(params, 'container_engines_allowed', ('podman', 'kathara'))
+        status.action_status()
+        assert "Docker daemon" not in capsys.readouterr().out
+        status.action_status(as_json=True)
+        assert json.loads(capsys.readouterr().out)['docker_daemon'] is None
 
 
 class TestAction:
@@ -251,6 +569,7 @@ class TestAction:
             'sre_version': '0.17.0',
             'agent': {'running': True, 'pids': [812], 'configured': True, 'config_file': str(host),
                       'local_drain': None},
+            'docker_daemon': None,
             'projects': [
                 {'running_lab_name': ALICE, 'lab_name': 'sre@dhcp.py', 'origin': 'web', 'user': 'alice',
                  'engine': 'kathara'},

@@ -38,15 +38,32 @@ of the host says nothing about it (no agent, an older one), ``asked_at`` is in e
 
 The agent has neither a pid file nor a local socket, and its unit name depends on the layout:
 it is looked for in ``/proc`` (:func:`agent_pids`, on the scan of ``procscan.py``).
+
+On a host where the commands give root up before the code of a lab (none of its engines needs
+root: ``params.host_gives_root_up()``), one more line says whether what runs as the account of
+the engine can ask the Docker daemon of the host, which is root for whoever asks
+(:func:`docker_reach`)::
+
+    Docker daemon: out of reach of sre
+    Docker daemon: WITHIN REACH of sre (sre is a member of the group docker; 2 of its processes have that group: 812, 934): ...
+    Docker daemon: none
+
+and the document of ``--json`` has ``docker_daemon``: ``{"socket": "/var/run/docker.sock",
+"present": true, "group": "docker", "within_reach": true, "reasons": ["member", "processes"],
+"processes": [812, 934]}``, ``null`` on the other hosts (the account reaches the daemon there
+by design).  The set-up of the engine takes the account out of that group; this line tells a
+host on which it was not run since.
 """
+import grp
 import json
 import os
+import stat
 import time
 
 from .. import local_drain, params
 from ..engine import EngineError, engine_name_of_project
 from ..origin import read_origin
-from ..procscan import command_lines, runs_script
+from ..procscan import command_lines, processes_by_groups, processes_with_group, runs_script
 from ..utils import user_not_allowed
 from .stop_all import accessible_projects
 
@@ -121,12 +138,146 @@ def local_drain_line(drain: dict) -> str:
     return f"local drain: {state}"
 
 
+def _login_groups() -> list:
+    """The groups a session of the account starts with (its user manager, ``sg``, cron)."""
+    try:
+        return os.getgrouplist(params.sre_user, params.sre_gid)
+    except (KeyError, OSError):
+        return [params.sre_gid]
+
+
+def _opens(path: str, uid: int, gid: int, groups) -> bool | None:
+    """Whether a process of the user *uid* with the group *gid* and the other *groups* may write
+    to *path*: asked of the kernel, by a child that becomes such a process.  The mode of a
+    socket does not tell when it has an access list (an entry may open it to one more user or
+    group, or shut the group that owns it).  ``None``: not asked, this process is not root and
+    cannot become another."""
+    if os.geteuid() != 0:
+        return None
+    child = os.fork()
+    if child == 0:
+        answer = 2
+        try:
+            os.setgroups(list(groups))
+            os.setresgid(gid, gid, gid)
+            os.setresuid(uid, uid, uid)
+            answer = 0 if os.access(path, os.W_OK) else 1
+        finally:
+            os._exit(answer)
+    return {0: True, 1: False}.get(os.waitstatus_to_exitcode(os.waitpid(child, 0)[1]))
+
+
+def docker_reach(proc: str = '/proc', login_groups=None, opens=None) -> dict | None:
+    """Whether what runs as the account of the engine can ask the Docker daemon of this host,
+    and why: the object ``docker_daemon`` of the document.  ``None`` on a host where the
+    account reaches that daemon by design (an engine of the host uses it, or root is kept
+    while the code of a lab runs: nothing to tell).
+
+    Who asks a Docker daemon that runs as root is root.  On a host where a command gives root
+    up before the code of a lab, the code of a lab that reaches one has given nothing up: the
+    group the commands work with (``params.host_account_gid()``) is not the one of the socket
+    there, but the account may still be a member of it (``sg``, cron, its user manager), and a
+    process started before it left the group keeps it.
+
+    Run by root, the command asks the kernel (*opens*: :func:`_opens`) whether the account
+    opens the socket alone, with the groups of a session, and with the groups of each of its
+    processes; otherwise it reads the mode and the group of the socket."""
+    if not params.host_gives_root_up():
+        return None
+    opens = _opens if opens is None else opens
+    reach = {params.status_docker_socket_keyword: params.docker_socket_path,
+             params.status_docker_present_keyword: False, params.status_docker_group_keyword: None,
+             params.status_docker_reach_keyword: False, params.status_docker_reasons_keyword: [],
+             params.status_docker_processes_keyword: []}
+    try:
+        socket_ = os.stat(params.docker_socket_path)
+    except OSError:
+        return reach
+    if not stat.S_ISSOCK(socket_.st_mode):
+        return reach
+    reach[params.status_docker_present_keyword] = True
+    try:
+        reach[params.status_docker_group_keyword] = grp.getgrgid(socket_.st_gid).gr_name
+    except KeyError:
+        reach[params.status_docker_group_keyword] = str(socket_.st_gid)
+    mode, reasons = stat.S_IMODE(socket_.st_mode), reach[params.status_docker_reasons_keyword]
+    path, uid, account = params.docker_socket_path, params.sre_uid, params.host_account_gid()
+    login = _login_groups() if login_groups is None else login_groups
+    by_its_group = bool(mode & 0o020) and socket_.st_gid == account
+    open_to_it = bool(mode & 0o002 or (socket_.st_uid == uid and mode & 0o200))
+    alone = opens(path, uid, account, [])       # what a command of sre runs the code of a lab as
+    if alone is None:                           # not asked: what the mode and the group of the socket say
+        if open_to_it:
+            reasons.append(params.status_docker_reason_socket)
+        if by_its_group:
+            reasons.append(params.status_docker_reason_commands)
+        if mode & 0o020:
+            if socket_.st_gid in login:
+                reasons.append(params.status_docker_reason_member)
+            reach[params.status_docker_processes_keyword] = processes_with_group(uid, socket_.st_gid, proc)
+    elif alone:                                 # every process of the account opens it: none to name
+        reasons.append(params.status_docker_reason_commands if by_its_group
+                       else params.status_docker_reason_socket if open_to_it
+                       else params.status_docker_reason_access_list)
+    else:
+        if opens(path, uid, account, login):
+            reasons.append(params.status_docker_reason_member if mode & 0o020 and socket_.st_gid in login
+                           else params.status_docker_reason_access_list)
+        by_groups = processes_by_groups(uid, proc)
+        reach[params.status_docker_processes_keyword] = None if by_groups is None else sorted(
+            pid for gids, pids in by_groups.items()
+            if gids - {account} and opens(path, uid, account if account in gids else min(gids), sorted(gids))
+            for pid in pids)
+    if reach[params.status_docker_processes_keyword]:
+        reasons.append(params.status_docker_reason_processes)
+    reach[params.status_docker_reach_keyword] = bool(reasons)
+    return reach
+
+
+_SHOWN_PIDS = 8
+
+
+def docker_line(reach: dict) -> str:
+    """The ``Docker daemon:`` line for the *reach* of :func:`docker_reach`."""
+    user = params.sre_user
+    if not reach[params.status_docker_present_keyword]:
+        return "Docker daemon: none"
+    if not reach[params.status_docker_reach_keyword]:
+        return f"Docker daemon: out of reach of {user}"
+    group, reasons = reach[params.status_docker_group_keyword], reach[params.status_docker_reasons_keyword]
+    why = []
+    if params.status_docker_reason_socket in reasons:
+        why.append(f"its socket {reach[params.status_docker_socket_keyword]} is open to {user}")
+    if params.status_docker_reason_commands in reasons:
+        why.append(f"the sre commands work with the group {group}")
+    if params.status_docker_reason_member in reasons:
+        why.append(f"{user} is a member of the group {group}")
+    if params.status_docker_reason_access_list in reasons:
+        why.append(f"the access list of its socket {reach[params.status_docker_socket_keyword]} opens it to {user} "
+                   f"or to a group of {user}")
+    if params.status_docker_reason_processes in reasons:
+        processes = reach[params.status_docker_processes_keyword]
+        shown = ', '.join(str(pid) for pid in processes[:_SHOWN_PIDS]) + (', ...' if len(processes) > _SHOWN_PIDS else '')
+        why.append(f"{len(processes)} of its processes started with a group that opens it: {shown}"
+                   if len(why) else
+                   f"{len(processes)} process{'' if len(processes) == 1 else 'es'} of {user} started with a group "
+                   f"that opens it: {shown}")
+    by_the_set_up = {params.status_docker_reason_member, params.status_docker_reason_processes}
+    what_to_do = (f"Run the set-up of the engine of this host again, which takes {user} out of that group."
+                  if set(reasons) <= by_the_set_up else
+                  "The owner, the group or the access list of that socket is to be changed on this host.")
+    return (f"Docker daemon: WITHIN REACH of {user} ({'; '.join(why)}): the code of a lab can do on this host "
+            f"what root does. {what_to_do}")
+
+
 def status_lines(pids: list[int] | None, configured: bool, rows: list[tuple[str, str, str, str]],
-                 drain: dict | None = None) -> list[str]:
+                 drain: dict | None = None, docker: dict | None = None) -> list[str]:
     """*drain*: ``local_drain.summary()``, ``None`` when the agent of the host says nothing about
-    the local drains (no line then)."""
+    the local drains (no line then).  *docker*: :func:`docker_reach`, ``None`` on a host where
+    it tells nothing (no line then)."""
     lines = [f"sre {params.sre_version}", agent_line(pids, configured),
              *([local_drain_line(drain)] if drain is not None else []),
+             *([docker_line(docker)] if docker is not None else []),
              f"running projects: {len(rows) if rows else 'none'}"]
     if rows:
         table = [_COLUMNS, *rows]
@@ -136,10 +287,11 @@ def status_lines(pids: list[int] | None, configured: bool, rows: list[tuple[str,
 
 
 def status_dict(pids: list[int] | None, configured: bool, rows: list[tuple[str, str, str, str]],
-                drain: dict | None = None) -> dict:
+                drain: dict | None = None, docker: dict | None = None) -> dict:
     """The document of ``sre status --json``: the inputs of :func:`status_lines`, without the
-    display placeholders (``None`` for an unknown origin, without ``/proc``, or for the local
-    drain of a host whose agent says nothing about it)."""
+    display placeholders (``None`` for an unknown origin, without ``/proc``, for the local
+    drain of a host whose agent says nothing about it, or for the Docker daemon of a host the
+    account reaches it on by design)."""
     return {
         params.status_sre_version_keyword: params.sre_version,
         params.status_agent_keyword: {
@@ -149,6 +301,7 @@ def status_dict(pids: list[int] | None, configured: bool, rows: list[tuple[str, 
             params.status_agent_config_file_keyword: params.agent_config_file,
             params.local_drain_keyword: drain,
         },
+        params.status_docker_keyword: docker,
         params.status_projects_keyword: [{
             params.running_lab_name_keyword: running_lab_name,
             params.status_lab_name_keyword: params.get_lab_name_from_running_lab_name(running_lab_name),
@@ -162,8 +315,8 @@ def status_dict(pids: list[int] | None, configured: bool, rows: list[tuple[str, 
 def action_status(as_json: bool = False):
     user_not_allowed()
     pids, configured, rows = agent_pids(), os.path.exists(params.agent_config_file), project_rows()
-    drain = local_drain.summary()
+    drain, docker = local_drain.summary(), docker_reach()
     if as_json:
-        print(json.dumps(status_dict(pids, configured, rows, drain), ensure_ascii=False))
+        print(json.dumps(status_dict(pids, configured, rows, drain, docker), ensure_ascii=False))
     else:
-        print('\n'.join(status_lines(pids, configured, rows, drain)))
+        print('\n'.join(status_lines(pids, configured, rows, drain, docker)))

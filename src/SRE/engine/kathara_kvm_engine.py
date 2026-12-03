@@ -297,8 +297,10 @@ class KatharaKvmEngine(KatharaEngine):
                 while len(answer) < 4096 and (chunk := connection.recv(4096)):
                     answer += chunk
         except PermissionError:
+            # (the socket of a set-up of before is open to a group the commands no longer have)
             raise EngineError(f"the Docker daemon of the virtual machine cannot be asked "
-                              f"({params.kvm_docker_socket}): permission denied") from None
+                              f"({params.kvm_docker_socket}): permission denied. The set-up of the engine "
+                              f"gives that socket to {params.sre_user}: {params.kvm_setup_hint}") from None
         except OSError:
             return False
         return answer.split(b"\r\n", 1)[0].split(b" ")[1:2] == [b"200"]

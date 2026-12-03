@@ -4,11 +4,14 @@ root do with it on real machines.
 Wherever code of a lab runs in a `sre` command (when its file is imported, in `Data.generate`,
 when its `NetScheme` is built, in a state, in the `save` and `restore` hooks, in the grade), the
 lab of this module appends a line to a trace file: the three uids and the three gids of the
-process, its supplementary groups, and whether it could take root back (`seteuid(0)`).
+process, its supplementary groups, whether it could take root back (`seteuid(0)`), and whether
+the Docker daemon of the host answers it (who asks that daemon is root).
 
 On a host whose engines need no root (`utils_privileges.root_only_at_entry()`), every line must
-show the sre account alone, and root out of reach.  On another host that asks no root for such
-a lab, the effective uid is the account's and root may still be in reserve.
+show the sre account alone with its own group, root out of reach and the Docker daemon too.  On
+another host that asks no root for such a lab, the effective uid is the account's and root may
+still be in reserve.  One scenario also has the lab try the other doors to that daemon: a
+session with the group of the daemon (`sg`), a unit of the user manager of the account.
 
 Not a test file: `tests/test_podman_lifecycle.py` and `tests/test_kvm_lifecycle.py` import it
 once they know they run (as root, on a host of their engine), and give each scenario below what
@@ -31,6 +34,8 @@ from test_docker_lifecycle import SRE_PY, STUDENT, _lab_hash, _project_dirs, _sr
 
 #: read when the tests are collected: the fixture of conftest.py gives every test the Kathara engine
 ROOT_ONLY_AT_ENTRY = root_only_at_entry()
+#: the group the commands work with on this host (the same way)
+ACCOUNT_GID = params.host_account_gid()
 
 # where the code of a lab runs, by command
 OF_ANY_COMMAND = {'import', 'scheme'}       # of a project: `exec`, `connect`
@@ -46,6 +51,8 @@ FAILURE = 'deliberate failure of the lab at '
 LAB = '''
 import json
 import os
+import socket
+import subprocess
 import time
 from dataclasses import dataclass
 from SRE.lib_sre import Data0, NetScheme0, Grade0, sre_state
@@ -58,10 +65,45 @@ shared_path = True
 delay_between_self_grade = 2
 @ENGINES@
 TRACE = @TRACE@
+DOCKER, DOCKER_GROUP = @DOCKER@
+
+
+def _docker_answers():
+    """Whether this process can ask the Docker daemon of the host."""
+    asked = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
+    try:
+        asked.connect(DOCKER)
+        return True
+    except OSError:
+        return False
+    finally:
+        asked.close()
+
+
+def _other_ways():
+    """Whether the account reaches that daemon by another door (None: the door is not there)."""
+    ways = {}
+    try:        # a session with the group of the daemon: for a member, without a password
+        ways['sg'] = subprocess.run(['sg', DOCKER_GROUP, '-c', 'test -w ' + DOCKER], stdin=subprocess.DEVNULL,
+                                    capture_output=True, start_new_session=True, timeout=30).returncode == 0
+    except (OSError, subprocess.SubprocessError):
+        ways['sg'] = None
+    runtime = '/run/user/%d' % os.getuid()
+    try:        # a unit of its user manager: with the groups that manager started with
+        said = subprocess.run(['systemd-run', '--user', '--quiet', '--collect', '--wait', '--pipe', 'sh', '-c',
+                               'test -w "$1"; echo "ran $?"', 'sh', DOCKER], stdin=subprocess.DEVNULL,
+                              capture_output=True, text=True, timeout=60,
+                              env=dict(os.environ, XDG_RUNTIME_DIR=runtime,
+                                       DBUS_SESSION_BUS_ADDRESS='unix:path=' + runtime + '/bus')).stdout.split()
+        ways['unit'] = {'0': True, '1': False}.get(said[1]) if said[:1] == ['ran'] and len(said) == 2 else None
+    except (OSError, subprocess.SubprocessError):
+        ways['unit'] = None
+    return ways
 
 
 def _who(point):
-    """A line of the trace: who the process is at *point*, and whether it can take root back."""
+    """A line of the trace: who the process is at *point*, whether it can take root back, and
+    whether the Docker daemon of the host answers it."""
     uids, gids = os.getresuid(), os.getresgid()
     try:
         os.seteuid(0)
@@ -75,8 +117,11 @@ def _who(point):
     finally:
         os.umask(mask)
     with os.fdopen(fd, 'w') as f:
-        f.write(json.dumps({'point': point, 'pid': os.getpid(), 'parent': os.getppid(), 'uids': uids, 'gids': gids,
-                            'groups': sorted(os.getgroups()), 'root_again': root_again}) + '\\n')
+        line = {'point': point, 'pid': os.getpid(), 'parent': os.getppid(), 'uids': uids, 'gids': gids,
+                'groups': sorted(os.getgroups()), 'root_again': root_again, 'docker': _docker_answers()}
+        if os.path.exists(TRACE + '.other-ways'):       # a test wants the other doors tried
+            line['ways'] = _other_ways()
+        f.write(json.dumps(line) + '\\n')
     if os.path.exists(TRACE + '.wait-at-' + point):     # a test wants to find the process here
         time.sleep(120)
     if os.path.exists(TRACE + '.fail-at-' + point):
@@ -138,7 +183,7 @@ class Grade(Grade0):
 # a systemd machine (privileged) next to a plain one: what an engine that needs root keeps root for
 SYSTEMD_MACHINE = '{"privileged": True, "entrypoint": "/sbin/init", "image": sre_docker_image("init13")}'
 IMPORTED = "\n_who('import')\n"
-assert all(LAB.count(mark) == 1 for mark in ('@TRACE@', '@ENGINES@', '@SRV@', '@FAILURE@', IMPORTED))
+assert all(LAB.count(mark) == 1 for mark in ('@TRACE@', '@DOCKER@', '@ENGINES@', '@SRV@', '@FAILURE@', IMPORTED))
 assert LAB.count("_who('") == 8
 
 
@@ -153,6 +198,7 @@ class Trace:
         self.path = self.directory / 'trace'
         self.lab = labs_dir / 'who_runs_at_each_point.py'
         self.text = LAB.replace('@TRACE@', repr(str(self.path))).replace('@FAILURE@', FAILURE).replace(
+            '@DOCKER@', repr((params.docker_socket_path, params.docker_group))).replace(
             '@ENGINES@', f'container_engines = {tuple(engines)!r}' if engines else '').replace(
             '@SRV@', SYSTEMD_MACHINE if params.allow_privileged_machines else '{}')
         self.reset()
@@ -180,6 +226,10 @@ class Trace:
     def fail_at(self, point: str):
         """From now on the code of the lab raises when it reaches *point*."""
         Path(f'{self.path}.fail-at-{point}').touch()
+
+    def try_the_other_ways(self):
+        """From now on the code of the lab also tries the other doors to the Docker daemon."""
+        Path(f'{self.path}.other-ways').touch()
 
     def nothing_asked(self):
         for mark in self.directory.glob('trace.*'):
@@ -243,8 +293,10 @@ class Host:
 
 
 def the_account() -> dict:
-    """What every line says once root was given up for good."""
-    return {'uids': [params.sre_uid] * 3, 'gids': [params.docker_gid] * 3, 'groups': [], 'root_again': False}
+    """What every line says once root was given up for good: the account, its own group and no
+    other, no way back to root, and a Docker daemon of the host that does not answer."""
+    return {'uids': [params.sre_uid] * 3, 'gids': [ACCOUNT_GID] * 3, 'groups': [], 'root_again': False,
+            'docker': False}
 
 
 def assert_run_by_the_account(lines: list, points: set, command: str):
@@ -377,6 +429,37 @@ def the_commands_of_a_project(host: Host, trace: Trace, tmp_path: Path):
         _told(trace, OF_ANY_COMMAND, f'exec in the project restored by {who}')
         _stopped(host, trace, restored, restored_hash)
     _stopped(host, trace, running_lab_name, lab_hash)
+
+
+def no_other_way_to_the_docker_daemon(host: Host, trace: Trace, user_manager: bool):
+    """Who asks the Docker daemon of the host is root there.  Where root is given up before the
+    code of a lab, that code reaches the daemon by no door: not with the ids of its process
+    (every scenario checks it), not through a session with the group of the daemon, not
+    through a unit of the user manager of the account (*user_manager*: the engine has one, the
+    door is there and must be shut).  The set-up of the engine is what shuts the last two: the
+    account leaves the group, and its user manager is started again without it."""
+    if not ROOT_ONLY_AT_ENTRY:
+        pytest.skip("this host keeps root while the code of a lab runs: the account reaches the daemon by design")
+    if not os.path.exists(params.docker_socket_path):
+        pytest.skip(f"no Docker daemon on this host ({params.docker_socket_path})")
+    trace.try_the_other_ways()
+    running_lab_name, lab_hash = host.start(trace.lab)
+    lines = _told(trace, OF_A_START, 'start')
+    for who, sre in (('root', _sre), ('a student', _sre_user)):
+        r = sre('state', running_lab_name, 'broken')
+        assert r.returncode == 0, r.stderr[-3000:]
+        lines += _told(trace, OF_A_STATE, f'state ({who})')
+    r = _sre('eval', running_lab_name)
+    assert r.returncode == 0, r.stderr[-3000:]
+    lines += _told(trace, OF_AN_EVALUATION, 'eval')
+    trace.nothing_asked()
+    _stopped(host, trace, running_lab_name, lab_hash)
+    assert len(lines) >= 10 and all('ways' in line for line in lines)
+    for line in lines:
+        assert line['ways']['sg'] is not True, f"sg {params.docker_group} opens the Docker daemon to the account: {line}"
+        assert line['ways']['unit'] is not True, f"a unit of the user manager of the account reaches the Docker daemon: {line}"
+        if user_manager:
+            assert line['ways']['unit'] is False, f"no unit of the user manager could be run: {line}"
 
 
 def the_commands_of_an_exam(host: Host, trace: Trace):

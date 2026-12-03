@@ -18,6 +18,7 @@ import tempfile
 import threading
 
 from .. import params
+from . import docker_store
 from .base import Engine, EngineError, EngineFull, SwitchModesUnsupported  # noqa: F401 (the names callers use)
 
 _engines: dict = {}
@@ -75,10 +76,12 @@ def allowed_engine_names() -> tuple:
         raise EngineError(str(e)) from None
 
 
-#: The engines the commands stay root for (``Engine.needs_root``), named here so that the
-#: question below needs the module of no engine: it is asked at the entry of every command, on
-#: hosts that have the software of their own engines only.
-ENGINES_THAT_NEED_ROOT = frozenset({params.container_engine_kathara})
+#: The engines the commands stay root for (``Engine.needs_root``).  Their one list is in
+#: ``params`` (``container_engines_that_need_root``): what follows from it (root given up
+#: before the code of a lab, the group the account works with) is asked at the entry of every
+#: command, by the web agent and by the set-up scripts, on hosts that have the software of
+#: their own engines only.
+ENGINES_THAT_NEED_ROOT = frozenset(params.container_engines_that_need_root)
 
 
 def host_needs_no_root() -> bool:
@@ -87,11 +90,7 @@ def host_needs_no_root() -> bool:
     Answered from ``params.py`` alone, which is root's: never from what a project records, a
     file the account of the engine writes.  False when the parameters name no engine properly
     (the command then ends on that, with the message of the parameter)."""
-    try:
-        names = params.host_allowed_engines()
-    except ValueError:
-        return False
-    return ENGINES_THAT_NEED_ROOT.isdisjoint(names)
+    return params.host_needs_no_root()
 
 
 def engine_name_of_project(running_lab_name: str) -> str:
@@ -134,6 +133,19 @@ def engine_names_in_use() -> tuple:
     return tuple(names)
 
 
+def source_engine(name: str):
+    """The engine *name* as the source of an image (:func:`image_sources`, :func:`copy_image`).
+    The engine itself, but for the Docker store of a host where the commands give root up
+    before the code of a lab: nothing that runs as the account reaches the Docker daemon
+    there, and the store is read through the reader the command started at its entry
+    (``docker_store``), which has what a copy asks its source."""
+    if name == params.container_engine_kathara:
+        reader = docker_store.reader()
+        if reader is not None:
+            return reader
+    return get_engine(name)
+
+
 def image_sources(image: str, but: str | None = None, unreachable: set | None = None,
                   up_only: bool = False) -> list:
     """The names of the engines, other than *but* (the default engine of the host without a
@@ -154,7 +166,7 @@ def image_sources(image: str, but: str | None = None, unreachable: set | None = 
         if name == target or (unreachable is not None and name in unreachable):
             continue
         try:
-            engine = get_engine(name)
+            engine = source_engine(name)
             if up_only and not engine.store_is_up():
                 continue
             if engine.has_image(image):
@@ -165,8 +177,9 @@ def image_sources(image: str, but: str | None = None, unreachable: set | None = 
     return sources
 
 
-def copy_image(image: str, source: Engine, target: Engine) -> tuple:
-    """Copy *image* from the store of *source* into the store of *target*, on this host: the
+def copy_image(image: str, source, target: Engine) -> tuple:
+    """Copy *image* from the store of *source* (an engine, or what :func:`source_engine` gives
+    for one) into the store of *target*, on this host: the
     archive one engine writes is read by the other as it comes, nothing goes to the disk.
     ``(whether it succeeded, what the failing side said)``; nothing is raised."""
     with tempfile.TemporaryFile() as errors:
@@ -258,7 +271,7 @@ def take_from_other_stores(images, target_name: str | None = None, before_first_
                 if target.has_image(image):
                     continue    # another command copied or downloaded it while this one waited
                 for name in sources:
-                    copied, said = copy_image(image, get_engine(name), target)
+                    copied, said = copy_image(image, source_engine(name), target)
                     if copied and not target.has_image(image):
                         copied, said = False, "the store does not hold the image after the copy"
                     tried.append((image, name, '' if copied else (said or "the copy failed")))

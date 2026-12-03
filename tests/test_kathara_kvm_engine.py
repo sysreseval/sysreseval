@@ -510,8 +510,10 @@ class TestWaitingForTheDaemon:
         def refused(self, address):
             raise PermissionError(13, 'Permission denied')
         monkeypatch.setattr(socket.socket, 'connect', refused)
-        with pytest.raises(EngineError, match="cannot be asked .*: permission denied"):
+        with pytest.raises(EngineError, match="cannot be asked .*: permission denied") as refused_:
             waiting._wait_for_the_daemon()
+        # (a host set up before the socket was given to the account: its set-up is to run again)
+        assert f"gives that socket to {params.sre_user}: {params.kvm_setup_hint}" in str(refused_.value)
 
     def test_the_first_need_of_the_daemon_waits_for_it(self, waiting, host, monkeypatch):
         order = []
