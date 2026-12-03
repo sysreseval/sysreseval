@@ -128,7 +128,7 @@ After you confirm the summary, the installer:
 1. Saves a backup of `params.py` to `params.py.bak.<YYYYmmdd-HHMMSS>`.
 2. Patches the answers into `src/SRE/params.py` (single-line `key = value` substitutions, each verified after the edit).
 3. Runs `make remove-debug-mode` if `debug_mode = True` is currently set — `make install` refuses to build while debug mode is on.
-4. Creates the `sre` system group and user (`nologin` shell, home `/home/sre`) if they don't already exist. If a user/group with the requested name exists with a different UID/GID, it is **kept as-is** rather than overwritten — the installer warns and continues.
+4. Creates the `sre` system group and user (`nologin` shell, home `/home/sre`) if they don't already exist. If a user/group with the requested name exists with a different UID/GID, it is **kept as-is** rather than overwritten — the installer warns and continues. The two directories `sre_pub_dir` and `sre_user_public_dir` are created when missing and given to `sre`; what they hold is left as it is, so the script can be run again on a host in use (the projects keep their owners, and the files of the store of the Podman engine their subordinate ids).
 5. Adds `sre` to the Docker group resolved from the socket GID (Kathara engine only).
 6. Installs `/etc/sudoers.d/sre` (**required** — the `sysreseval` GUI shells out to `sudo /opt/sre/sbin/sre --user` via `sre-wrapper`, so labs cannot start without this rule), validated by `visudo -c` before being kept. The rule it installs is:
    ```

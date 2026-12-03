@@ -2,6 +2,7 @@
 the dependencies of control, the files of the install list, the version of the changelog."""
 import os
 import re
+import shlex
 import socket
 import subprocess
 import sys
@@ -650,6 +651,26 @@ class TestRootInTheDirectoriesOfAnAccount:
         conf.symlink_to(tmp_path / 'a-file-of-root')
         assert self.run_directory_step(tmp_path) == (0, [])
         assert not (tmp_path / 'a-file-of-root').exists() and conf.is_symlink()
+
+    def test_the_installer_gives_the_two_directories_not_what_they_hold(self, tmp_path):
+        """The installer of a checkout run again on a host in use: a project keeps its owner,
+        and the files of the store of the Podman engine the subordinate ids they have.  Given
+        to the account with the rest (`chown -R`, as the script did), they left every machine
+        of a project without its system: no project started any more (s17, 2026-12-03)."""
+        install = (ROOT / 'scripts' / 'install.sh').read_text()
+        block = install.split('# >>> the directories of the account\n', 1)[1].split('# <<< the directories of the account', 1)[0]
+        pub, home = tmp_path / 'pub', tmp_path / 'home'
+        (pub / 'podman' / 'data').mkdir(parents=True)
+        prelude = (f'set -e\nchown() {{ echo "chown $*"; }}\n'
+                   f'sre_pub_dir={shlex.quote(str(pub))}\nsre_user_public_dir={shlex.quote(str(home))}\n')
+        result = subprocess.run(['bash', '-c', prelude + block], capture_output=True, text=True)
+        assert result.returncode == 0, result.stderr
+        assert result.stdout.splitlines() == [f'chown sre:sre {home} {pub}']
+        assert home.is_dir() and home.stat().st_mode & 0o777 == 0o755
+        # and no other line of the script gives or opens a whole tree of those directories
+        code = [line for line in install.splitlines() if not line.lstrip().startswith('#')]
+        assert not [line for line in code
+                    if re.search(r'\bch(own|mod|grp)\b.* (-R|--recursive)\b.*\$\{?sre_(pub|user_public)_dir', line)]
 
     def test_root_names_no_path_of_the_directory_of_podman(self):
         step = self.directory_step()

@@ -466,9 +466,15 @@ ensure_user  sre "$sre_uid" "$sre_gid" /home/sre
 # uid — which leaves dirs that nobody on the host actually owns.
 chown -R root:root "$main_sre_dir"
 
+# >>> the directories of the account
 mkdir -p "$sre_user_public_dir" "$sre_pub_dir"
-chown -R sre:sre "$sre_user_public_dir" "$sre_pub_dir"
+# Given to sre: the two directories, not what they hold.  On a host in use (this script run
+# again) a project keeps its owner, and the files of the store of the Podman engine keep the
+# subordinate ids they have: given to sre, they leave every machine of a project without its
+# system, and no project starts any more.
+chown sre:sre "$sre_user_public_dir" "$sre_pub_dir"
 chmod 755 "$sre_user_public_dir"
+# <<< the directories of the account
 
 # Make the install tree world-readable. sysreseval runs as the logged-in
 # student (not as the sre user) and imports modules from src/ during
