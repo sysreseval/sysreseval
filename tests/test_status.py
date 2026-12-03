@@ -519,6 +519,81 @@ class TestTheDockerDaemonWithinReach:
         assert json.loads(capsys.readouterr().out)['docker_daemon'] is None
 
 
+class TestTheQuestionIsAskedAsRoot:
+    """Whether the account opens the socket of the Docker daemon is asked of the kernel by a
+    child that becomes the account: only root can.  `sre.py` lowers root for the command; the
+    action raises it for that question alone and gives it up for good before it reads the
+    files of the account."""
+
+    @pytest.fixture
+    def who(self, tmp_pub_dir, monkeypatch):
+        """The effective user at each step of the action, as `sre.py` leaves it: the account,
+        with root in reserve."""
+        seen, euid = [], {'now': 1100}
+
+        def noted(step, answer):
+            return lambda *a, **k: (seen.append((step, euid['now'])), answer)[1]
+        monkeypatch.setattr(status, 'gain_privileges', lambda: euid.update(now=0))
+        monkeypatch.setattr(status, 'drop_privileges_permanently', lambda: euid.update(now=1100, given_up=True))
+        monkeypatch.setattr(status, 'docker_reach', noted('docker', None))
+        monkeypatch.setattr(status, 'agent_pids', noted('agent', []))
+        monkeypatch.setattr(status, 'project_rows', noted('projects', []))
+        monkeypatch.setattr(local_drain, 'summary', noted('drain', None))
+        seen.append(euid)
+        return seen
+
+    def test_asked_as_root_and_the_rest_read_as_the_account(self, who, capsys):
+        status.action_status()
+        euid, steps = who[0], who[1:]
+        assert steps[0] == ('docker', 0) and euid.get('given_up') is True
+        assert sorted(steps[1:]) == [('agent', 1100), ('drain', 1100), ('projects', 1100)]
+        assert capsys.readouterr().out.splitlines()[-1] == 'running projects: none'
+
+    def test_root_is_given_up_when_the_question_fails(self, who, monkeypatch):
+        def fails():
+            raise OSError("no answer")
+        monkeypatch.setattr(status, 'docker_reach', fails)
+        with pytest.raises(OSError):
+            status.action_status()
+        assert who[0] == {'now': 1100, 'given_up': True} and who[1:] == []
+
+    def test_root_is_not_raised_in_user_mode(self, who, mock_sre_args):
+        mock_sre_args.user = True
+        with pytest.raises(SystemExit):
+            status.action_status()
+        assert who[0] == {'now': 1100} and who[1:] == []
+
+    @pytest.mark.skipif(sys.platform != 'linux' or os.geteuid() != 0, reason="root on Linux: a child becomes another user")
+    def test_the_command_asks_the_kernel_for_real(self, tmp_pub_dir, monkeypatch, capsys):
+        """A real socket with the mode of a closed one, then opened to everybody: the answer of
+        the command follows the kernel (the test process is root, as the command at that step).
+        In a directory of its own under /tmp: the one pytest gives is closed to the other users."""
+        short_dir = tempfile.mkdtemp(prefix='srest-', dir='/tmp')
+        path = os.path.join(short_dir, 's')
+        listener = socket.socket(socket.AF_UNIX)
+        try:
+            os.chmod(short_dir, 0o755)
+            listener.bind(path)
+            os.chown(path, 0, 54322)
+            os.chmod(path, 0o660)
+            monkeypatch.setattr(params, 'docker_socket_path', path)
+            monkeypatch.setattr(params, 'sre_uid', 54321)
+            monkeypatch.setattr(params, 'host_gives_root_up', lambda hostname=None: True)
+            monkeypatch.setattr(params, 'host_account_gid', lambda hostname=None: 54320)
+            monkeypatch.setattr(status, '_login_groups', lambda: [54320])
+            monkeypatch.setattr(status, 'processes_by_groups', lambda uid, proc='/proc': {})
+            monkeypatch.setattr(status, 'agent_pids', lambda: [])
+            status.action_status(as_json=True)
+            assert json.loads(capsys.readouterr().out)['docker_daemon']['within_reach'] is False
+            os.chmod(path, 0o666)
+            status.action_status(as_json=True)
+            reach = json.loads(capsys.readouterr().out)['docker_daemon']
+            assert reach['within_reach'] is True and reach['reasons'] == ['socket']
+        finally:
+            listener.close()
+            shutil.rmtree(short_dir, ignore_errors=True)
+
+
 class TestAction:
     @pytest.fixture
     def host(self, tmp_pub_dir, tmp_path, monkeypatch):

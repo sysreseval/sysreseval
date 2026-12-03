@@ -282,9 +282,11 @@ class TestParsing:
         assert 'unrecognized arguments' in capsys.readouterr().err
 
     def test_status_takes_no_argument(self, sre_cli, capsys):
-        """Read-only: root is dropped for good (the origin files are the sre user's)."""
+        """Read-only.  Root is lowered and not given up: the command asks the kernel, as root,
+        whether the account opens the socket of the Docker daemon, then gives root up itself
+        (the origin files are the sre user's)."""
         result = sre_cli(['status'])
-        assert result.code == 0 and result.events == ['permanent drop', 'action_status']
+        assert result.code == 0 and result.events == ['temporary drop', 'action_status']
         result = sre_cli(['status', 'PROJECT'])
         assert result.code == 2 and result.events == []
         assert 'unrecognized arguments' in capsys.readouterr().err
@@ -294,7 +296,7 @@ class TestParsing:
         result = sre_cli(['status'])
         assert result.args.json is False and result.kwargs == {'as_json': False}
         result = sre_cli(['status', '--json'])
-        assert result.code == 0 and result.events == ['permanent drop', 'action_status']
+        assert result.code == 0 and result.events == ['temporary drop', 'action_status']
         assert result.args.json is True and result.kwargs == {'as_json': True}
 
     def test_preload_images_progress_option(self, sre_cli):
@@ -499,9 +501,13 @@ class TestPrivilegeList:
         monkeypatch.setattr(params, 'allow_privileged_machines', False)
         assert sre_cli(['wipe-local']).events == ['permanent drop', 'action_wipe_local']
 
-    @pytest.mark.parametrize('argv', [['list'], ['export', 'PROJECT'], ['status'], ['remove-drain']])
+    @pytest.mark.parametrize('argv', [['list'], ['export', 'PROJECT'], ['remove-drain']])
     def test_other_actions_drop_for_good(self, sre_cli, argv):
         assert sre_cli(argv).events[0] == 'permanent drop'
+
+    def test_status_keeps_root_for_its_question_whatever_the_machines(self, sre_cli, monkeypatch):
+        monkeypatch.setattr(params, 'allow_privileged_machines', False)
+        assert sre_cli(['status']).events == ['temporary drop', 'action_status']
 
     def test_the_drain_of_the_host(self, sre_cli, monkeypatch):
         """`remove-drain` removes a file of the public directory, the sre user's: after the drop.
@@ -575,7 +581,7 @@ class TestRefusals:
         monkeypatch.setenv('SUDO_USER', 'etudiant')
         monkeypatch.setenv('USER_USERNAME', 'etudiant')
         result = sre_cli(['--user', 'status'], real=('action_status',))
-        assert result.code == 1 and result.events == ['permanent drop']
+        assert result.code == 1 and result.events == ['temporary drop']
         captured = capsys.readouterr()
         assert "you're not allowed to run this command" in captured.err and captured.out == ''
 

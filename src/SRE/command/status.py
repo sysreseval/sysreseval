@@ -53,6 +53,10 @@ and the document of ``--json`` has ``docker_daemon``: ``{"socket": "/var/run/doc
 "processes": [812, 934]}``, ``null`` on the other hosts (the account reaches the daemon there
 by design).  The set-up of the engine takes the account out of that group; this line tells a
 host on which it was not run since.
+
+That question is the one thing the command does as root: ``sre.py`` lowers root for it instead
+of giving it up, :func:`action_status` raises it around :func:`docker_reach` alone and gives
+it up for good before anything is read in the directories of the account.
 """
 import grp
 import json
@@ -65,6 +69,7 @@ from ..engine import EngineError, engine_name_of_project
 from ..origin import read_origin
 from ..procscan import command_lines, processes_by_groups, processes_with_group, runs_script
 from ..utils import user_not_allowed
+from ..utils_privileges import drop_privileges_permanently, gain_privileges
 from .stop_all import accessible_projects
 
 #: How the agent appears in a command line: the script both launchers exec, or the module.
@@ -314,8 +319,16 @@ def status_dict(pids: list[int] | None, configured: bool, rows: list[tuple[str, 
 
 def action_status(as_json: bool = False):
     user_not_allowed()
+    # Whether the account opens the socket of the Docker daemon is asked of the kernel, by a
+    # child that becomes the account (`_opens`): that takes root.  Raised for that question
+    # alone, and given up for good before the files of the account are read.
+    gain_privileges()
+    try:
+        docker = docker_reach()
+    finally:
+        drop_privileges_permanently()
     pids, configured, rows = agent_pids(), os.path.exists(params.agent_config_file), project_rows()
-    drain, docker = local_drain.summary(), docker_reach()
+    drain = local_drain.summary()
     if as_json:
         print(json.dumps(status_dict(pids, configured, rows, drain, docker), ensure_ascii=False))
     else:

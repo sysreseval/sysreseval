@@ -547,7 +547,9 @@ if uid == 0 and SRE.args.action in ('save', 'restore', 'saves'):
 # `update` writes the root-owned tree: root stays available to it whatever allow_privileged_machines says.
 # `set-drain` leaves its request as root (the web agent of a host where root is given up before
 # the code of a lab takes no other) and gives root up itself right after (command/drain.py).
-if SRE.args.action in ('update', 'set-drain') or (
+# `status` asks the kernel, as root, whether the account opens the socket of the Docker daemon,
+# and gives root up itself before it reads anything else (command/status.py).
+if SRE.args.action in ('update', 'set-drain', 'status') or (
         params.allow_privileged_machines and SRE.args.action in ('start', 'start-exam', 'pre-start-exam', 'connect', 'exec',
                                                                  'eval', 'eval-all',
                                                                  'eval-exam', 'state', 'stop', 'stop-all', 'wipe',
