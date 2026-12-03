@@ -84,7 +84,7 @@ The package follows the FHS instead of the `/opt/sre` tree:
 | `/usr/sbin/sre`, `/usr/bin/sysreseval`, `/usr/bin/sre-wrapper` | the CLI, the GUI, the wrapper (`sudo /usr/sbin/sre --user`) |
 | `/usr/bin/strip-instructor`, `/usr/bin/pin-question-hashes`, `/usr/bin/*-sre-translations` | the lab-authoring tools |
 | `/usr/sbin/sysreseval-network-plugin` | `make network-plugin` of a checkout (`scripts/network-plugin.sh`) |
-| `/usr/sbin/sysreseval-podman-setup`, `/usr/lib/sysreseval/bin/sre-vde-switch`, `/usr/lib/sysctl.d/60-sysreseval-podman.conf` | package `sysreseval-podman`: `make podman-setup` and `make vde-switch` of a checkout, the key quota of the machines running systemd |
+| `/usr/sbin/sysreseval-podman-setup`, `/usr/sbin/sre-podman`, `/usr/lib/sysreseval/bin/sre-vde-switch`, `/usr/lib/sysctl.d/60-sysreseval-podman.conf` | package `sysreseval-podman`: `make podman-setup`, `sbin/sre-podman` (podman on the store of the engine, for root) and `make vde-switch` of a checkout, the key quota of the machines running systemd |
 | `/usr/lib/sysreseval/` | the Python code (`src/`), `lib/` readable by the `sre` user only |
 | `/usr/share/sysreseval/lab/sre/` | the labs of the project, linked as `/var/lib/sre/lab/sre` |
 | `/var/lib/sre/` | projects, archives, `exam.json`, `home/` (the directories shared with the machines), `lab/` (the site's own labs next to the `sre` link) |
@@ -475,7 +475,7 @@ The setup script reads `sre_user`, `podman_dir` and `podman_uid_ranges` in `para
 - it gives the account a range of subordinate uids and gids in `/etc/subuid` and `/etc/subgid`, large enough for `podman_uid_ranges` projects (256 by default: this is how many projects a host runs at once, `sre start` refusing the next one; a host prepared for fewer is not changed: the setup stops and says how many ids are needed), starting at 20000000 or above the ranges other accounts already have (`PODMAN_SUBID_FIRST` to choose);
 - it starts the systemd user manager of the account at boot (`loginctl enable-linger`): the hubs and the switches of the networks are units of that manager, so they outlive the `sre` command that started them and are stopped with their project, and that manager makes the user namespace of Podman again after each boot (see below);
 - it gives that user manager every resource controller for its machines (`/etc/systemd/system/user@<uid>.service.d/10-sre-podman.conf`: `Delegate=cpu cpuset io memory pids`, where systemd hands `cpu memory pids` to a user): a Kubernetes node (k3s) does not start without `cpuset`. A user manager reads this when it starts: the script restarts it when it runs nothing of SRE, and says that the change waits for the next boot when projects are running;
-- it has the account create `podman_dir` (`/var/lib/sre/podman` by default; a local disk, never NFS), which holds the configuration of the engine (`config/containers/containers.conf`) and its image store. The directory lies in another directory of the account, where a name is whatever the account made of it: root names no path there, the account makes the directories and the file itself (where `podman_dir` is a place the account cannot create, root makes that one directory, and only in a place that is root's alone). A registry mirror goes in `config/containers/registries.conf`, written by the administrator;
+- it has the account create `podman_dir` (`/var/lib/sre/podman` by default; a local disk, never NFS), which holds the configuration of the engine (`config/containers/containers.conf`) and its image store. The directory lies in another directory of the account, where a name is whatever the account made of it: root names no path there, the account makes the directories and the file itself (where `podman_dir` is a place the account cannot create, root makes that one directory, and only in a place that is root's alone). A registry mirror goes in `.config/containers/registries.conf`, written by the administrator (see *The store, by hand* below);
 - it creates the user namespace of the account and checks that Podman answers with the group the `sre` commands work with on the host (`params.host_account_gid()`: the own group of the account where none of the engines of the host needs root, `docker_gid` otherwise), and that the user manager runs a unit;
 - on a host none of whose engines needs root, it takes the account out of the groups that open the Docker daemon of the host, and ends by saying whether anything that runs as the account still reaches that daemon (*Root only at entry* below; `SRE_KEEP_DOCKER_GROUP=yes` keeps the membership);
 - it raises the quota of kernel keys of a user (`/etc/sysctl.d/60-sre-podman.conf` on a checkout, a file of the package otherwise). Each service of a machine running systemd uses a key, counted against the uid of the root of the machine, which is an ordinary uid of the host: the default quota of 200 keys stops a project at a couple of dozen such machines;
@@ -488,7 +488,31 @@ It ends by saying what the engine would refuse on the host: a lab with a switch 
 
 With `--verbose` (`scripts/podman-setup.sh --verbose`, `sysreseval-podman-setup --verbose`) it details each step as it goes: the values it read, what it checks and finds, what it decides, every command it runs, as a line that can be typed again (`+ …`; those it runs as the account start with `[as sre, group <gid>]`, and the output says once what that stands for), and every line of every file it writes (`| …`). The setup itself is the same with or without the option, so a verbose run also shows how to prepare a host by hand.
 
-The images of the labs are downloaded into the store of the engine, which is not Docker's: `sre preload-images` fills it, and a missing image is pulled by `sre start` (the progress of that download is not shown). On a host that had Docker, `sre preload-images --from-other-stores` copies them from the Docker store instead of downloading them again, whether the host still allows that engine or not. **What a uid range costs.** Each running project has a uid range of its own, and rootless Podman keeps one copy of the files of an image per range (the owners shifted). The copy is made the first time a project of that range uses the image, and kept. A host that runs one project at a time only ever uses the first range; the second range is used when two projects run at once, and so on. Measured:
+The images of the labs are downloaded into the store of the engine, which is not Docker's: `sre preload-images` fills it, and a missing image is pulled by `sre start` (the progress of that download is not shown). On a host that had Docker, `sre preload-images --from-other-stores` copies them from the Docker store instead of downloading them again, whether the host still allows that engine or not.
+
+**The store, by hand.** `sre-podman` (`sbin/sre-podman` of a checkout, `/usr/sbin/sre-podman` of the package `sysreseval-podman`) runs `podman` on that store, for root: as the account, with the group of the `sre` commands on the host and no other, in the environment of the engine (`HOME` = `podman_dir`, `XDG_CONFIG_HOME` = `podman_dir/config`, `XDG_DATA_HOME` = `podman_dir/data`) and in `podman_dir`, the user namespace made first when it is missing, as the engine makes it. The `podman` of root has a store of its own (`/var/lib/containers/storage`) and does not see these images, and run on the account's store it would leave files of root there. Its arguments are those of `podman`, and so is its exit status; Ctrl-C goes to `podman`, which stops as it does in a terminal. The account itself may run it too, with the group of the `sre` commands on the host (`sg docker -c '…'` where an engine needs root):
+
+```bash
+sre-podman images
+sre-podman system df
+sre-podman rmi docker.io/sysreseval/base13:1.37
+sre-podman image prune -a     # every image no machine uses; not while a project starts (an image just pulled has no machine yet)
+sre-podman system reset -f    # everything, the machines of the running projects too: stop them first
+```
+
+A registry mirror (`registry-mirrors` of Docker's `daemon.json`) is `podman_dir/.config/containers/registries.conf`, which the account must be able to read. Podman reads that file under `HOME`, not under `XDG_CONFIG_HOME` (checked with Podman 5.4.2): `podman_dir/config/containers/registries.conf` is never read.
+
+```toml
+[[registry]]
+prefix = "docker.io"
+location = "docker.io"
+
+[[registry.mirror]]
+location = "docker-proxy.example.org"
+# insecure = true             # a mirror whose certificate the host does not trust, or without TLS
+```
+
+**What a uid range costs.** Each running project has a uid range of its own, and rootless Podman keeps one copy of the files of an image per range (the owners shifted). The copy is made the first time a project of that range uses the image, and kept. A host that runs one project at a time only ever uses the first range; the second range is used when two projects run at once, and so on. Measured:
 
 | Filesystem of `podman_dir` | First start in a new range | Disk per range and image |
 |---|---|---|

@@ -1,1 +1,2 @@
 debian/build/sre-vde-switch usr/lib/sysreseval/bin/
+debian/launchers/sre-podman usr/sbin/

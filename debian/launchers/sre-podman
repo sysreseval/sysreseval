@@ -1,0 +1,3 @@
+#!/bin/sh
+# SysResEval: podman on the image store of the Podman engine (Debian package layout: the code is in /usr/lib/sysreseval)
+exec /usr/bin/python3 -W ignore /usr/lib/sysreseval/tools/sre_podman.py "$@"

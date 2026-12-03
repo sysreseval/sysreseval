@@ -54,7 +54,8 @@
 # subordinate id, when the account has no range yet: 20000000, or above the ranges already given
 # to other accounts), PODMAN_ORDERED_UNITS (the services to order, separated by spaces; empty:
 # none), SRE_KEEP_DOCKER_GROUP (above).  A registry mirror is the matter of the administrator:
-# <podman_dir>/config/containers/registries.conf.
+# <podman_dir>/.config/containers/registries.conf (Podman reads that file under HOME, not under
+# XDG_CONFIG_HOME); sre-podman runs podman on the store of the engine, as the engine does.
 #
 # With --verbose (-v) it details each step as it goes: what it reads and checks, what it finds
 # and decides, every command it runs ("+ " then the command as it can be typed again; "[as

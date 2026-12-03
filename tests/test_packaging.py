@@ -89,7 +89,7 @@ class TestControl:
 
 
 SBIN_LAUNCHERS = {'sre': 'sysreseval', 'sre-web': 'sysreseval-web', 'sre-web-tool': 'sysreseval-web',
-                  'sre-agent': 'sysreseval-agent'}
+                  'sre-agent': 'sysreseval-agent', 'sre-podman': 'sysreseval-podman'}
 
 
 class TestFiles:
@@ -901,7 +901,8 @@ class TestHostWithoutDocker:
         assert 'checked "$VDE_ARCHIVE"' in script and re.search(r'VDE_SHA256:=[0-9a-f]{64}\}', script)
 
     def test_the_package_puts_the_files_where_the_code_expects_them(self):
-        assert (DEBIAN / 'sysreseval-podman.install').read_text() == 'debian/build/sre-vde-switch usr/lib/sysreseval/bin/\n'
+        assert (DEBIAN / 'sysreseval-podman.install').read_text() == ('debian/build/sre-vde-switch usr/lib/sysreseval/bin/\n'
+                                                                  'debian/launchers/sre-podman usr/sbin/\n')
         assert 'scripts/podman-setup.sh $(PODMAN)/usr/sbin/sysreseval-podman-setup' in self.RULES
         assert 'scripts/etc/sre-podman.conf $(PODMAN)/usr/lib/sysctl.d/60-sysreseval-podman.conf' in self.RULES
         # the setup script reads the sysctl file of the package, the parameters name its command
