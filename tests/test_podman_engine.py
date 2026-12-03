@@ -1930,13 +1930,20 @@ class TestSave:
         with pytest.raises(EngineError, match="machine 'pc1': no such container"):
             project.save(str(work / 'kathara.tar'), HASH, True, str(work))
 
-    def test_sre_save_of_whole_images_stops_before_touching_the_project(self, engine, monkeypatch):
+    def test_sre_save_of_whole_images_stops_before_touching_the_project(self, engine, monkeypatch, tmp_path):
+        """(The temporary directory of the command is made first: it is not the project's.)"""
         module = SimpleNamespace(allow_save_restore=True)
         monkeypatch.setattr(save_cmd, 'set_all_variables_for_action',
                             lambda running_lab_name: (module, MagicMock(engine=engine)))
-        monkeypatch.setattr(save_cmd, 'ensure_save_tmp_dir', lambda: pytest.fail("the save went on"))
+        monkeypatch.setattr(save_cmd.params, 'save_tmp_dir', str(tmp_path / 'save-tmp'))
+        for touching in ('_open_output', 'do_action_state'):
+            monkeypatch.setattr(save_cmd, touching, lambda *args, **kwargs: pytest.fail("the save went on"))
+        # the command ends by lowering its ids, whatever happened: not those of the tests run as root
+        for privileges in ('gain_privileges', 'drop_privileges_temporarily'):
+            monkeypatch.setattr(save_cmd, privileges, lambda: None)
         with pytest.raises(EngineError, match="a save of whole images"):
             save_cmd.do_action_save(RUNNING_LAB, full_images=True)
+        assert list((tmp_path / 'save-tmp').iterdir()) == []
 
     def test_the_kathara_engine_saves_whole_images(self):
         assert KatharaEngine.require_save_restore(MagicMock()) is None

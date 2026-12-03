@@ -2,6 +2,7 @@
 the dependencies of control, the files of the install list, the version of the changelog."""
 import os
 import re
+import socket
 import subprocess
 import sys
 from pathlib import Path
@@ -371,6 +372,85 @@ class TestVirtualMachineOfTheKvmEngine:
         assert 'kvm-setup:\n\t@$(ROOT_DIR)/scripts/kvm-setup.sh' in makefile
         assert 'kvm-image:\n\t@FORCE="$(FORCE)" $(ROOT_DIR)/scripts/kvm-image-build.sh' in makefile
         assert 'kvm-tests:' in makefile and 'tests/test_kvm_lifecycle.py' in makefile
+
+
+class TestADockerDaemonTheLabsReach:
+    """On a host whose engines need no root, `sre` gives root up before the code of a lab runs
+    (`root_only_at_entry` of params.py) and keeps the group `docker_gid`.  Where a Docker daemon
+    of the host answers that group, the code of a lab still has root for the asking: the two
+    set-up scripts end by saying so, having asked with the ids the lab runs with."""
+    SCRIPTS = {'podman-setup.sh': '\necho "The Podman engine is ready', 'kvm-setup.sh': None}
+    START = '# What sre runs the code of a lab as once it has given root up'
+
+    def check_of(self, script: str) -> str:
+        text = (ROOT / 'scripts' / script).read_text()
+        assert text.count(self.START) == 1
+        check = self.START + text.split(self.START, 1)[1]
+        end = self.SCRIPTS[script]
+        return check if end is None else check.split(end, 1)[0]
+
+    def run(self, script, tmp_path, answers: bool, daemon: bool = True):
+        """The check of *script*, run with the helpers of the script replaced: the lines it
+        printed (`setpriv` notes what it was asked and answers as *answers* says)."""
+        if daemon:      # (bound by a relative name: the path of a test directory is too long for a socket)
+            here = os.getcwd()
+            os.chdir(tmp_path)
+            try:
+                listener = socket.socket(socket.AF_UNIX)
+                listener.bind('docker.sock')
+            finally:
+                os.chdir(here)
+        prelude = '\n'.join([
+            'set -e',
+            f'param() {{ case "$1" in docker_socket_path) echo {tmp_path}/docker.sock;; sre_user) echo sre;; esac; }}',
+            'note() { echo "NOTE: $*"; }', 'say() { echo "say: $*"; }', 'getent() { echo "docker:x:988:"; }',
+            f'setpriv() {{ echo "setpriv $*"; return {0 if answers else 1}; }}',
+            'user=sre; cli_gid=988; gid=1100', ''])
+        result = subprocess.run(['bash', '-c', prelude + self.check_of(script)], capture_output=True, text=True)
+        if daemon:
+            listener.close()
+        assert result.returncode == 0, result.stderr
+        return result.stdout.splitlines()
+
+    @pytest.mark.parametrize('script', SCRIPTS)
+    def test_asked_with_the_ids_a_lab_runs_with(self, script):
+        """The account, the group the drop keeps, and no other group (the account may be in the
+        docker group, which the command does not keep; the group may be the docker one, which
+        the account is not in)."""
+        check = self.check_of(script)
+        assert '--regid "$cli_gid" --clear-groups test -w "$docker_socket"' in check
+        assert 'docker_socket="$(param docker_socket_path)"' in check
+        account = '"$user"' if script == 'podman-setup.sh' else '"$lab_user"'
+        assert f'setpriv --reuid {account} ' in check
+        source = (ROOT / 'scripts' / script).read_text()
+        assert 'cli_gid="$(param docker_gid)"' in source.split(self.START, 1)[0]
+
+    @pytest.mark.parametrize('script', SCRIPTS)
+    def test_a_daemon_that_answers_is_told_with_what_to_do(self, script, tmp_path):
+        lines = self.run(script, tmp_path, answers=True)
+        asked = [line for line in lines if line.startswith('setpriv ')]
+        assert asked == [f'setpriv --reuid sre --regid 988 --clear-groups test -w {tmp_path}/docker.sock']
+        notes = [line for line in lines if line.startswith('NOTE: ')]
+        assert len(notes) == 2
+        assert 'root_only_at_entry of params.py' in notes[0] and '(sre, group docker)' in notes[0]
+        assert 'protects nothing on this host' in notes[0]
+        for remedy in ('remove Docker', 'disable docker.service and docker.socket', 'set docker_gid to'):
+            assert remedy in notes[1], remedy
+        assert 'images_from_other_stores' in notes[1] and '--from-other-stores' in notes[1]
+
+    @pytest.mark.parametrize('script', SCRIPTS)
+    @pytest.mark.parametrize('daemon', [True, False])
+    def test_nothing_is_noted_otherwise(self, script, tmp_path, daemon):
+        """A daemon that does not answer those ids, or no daemon: the host is as it should be."""
+        lines = self.run(script, tmp_path, answers=False, daemon=daemon)
+        assert not any(line.startswith('NOTE: ') for line in lines)
+        if not daemon:
+            assert not any(line.startswith('setpriv ') for line in lines)
+
+    def test_the_parameters_the_notes_name_exist(self):
+        assert params.root_only_at_entry is True or params.root_only_at_entry is False
+        for name in ('images_from_other_stores', 'docker_socket_path', 'docker_gid', 'sre_user'):
+            assert hasattr(params, name), name
 
 
 class TestHostWithoutDocker:

@@ -75,6 +75,25 @@ def allowed_engine_names() -> tuple:
         raise EngineError(str(e)) from None
 
 
+#: The engines the commands stay root for (``Engine.needs_root``), named here so that the
+#: question below needs the module of no engine: it is asked at the entry of every command, on
+#: hosts that have the software of their own engines only.
+ENGINES_THAT_NEED_ROOT = frozenset({params.container_engine_kathara})
+
+
+def host_needs_no_root() -> bool:
+    """Whether none of the engines this host allows needs root: the host on which a command
+    gives root up for good before the code of a lab runs (``params.root_only_at_entry``).
+    Answered from ``params.py`` alone, which is root's: never from what a project records, a
+    file the account of the engine writes.  False when the parameters name no engine properly
+    (the command then ends on that, with the message of the parameter)."""
+    try:
+        names = params.host_allowed_engines()
+    except ValueError:
+        return False
+    return ENGINES_THAT_NEED_ROOT.isdisjoint(names)
+
+
 def engine_name_of_project(running_lab_name: str) -> str:
     """The name of the engine of the running project *running_lab_name*: the one its origin
     file records, else the default engine of this host (a project created before the engine

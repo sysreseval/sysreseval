@@ -160,7 +160,7 @@ class TestParsing:
     def test_the_saved_projects_of_the_host_are_read_while_the_command_is_root(self, sre_cli, monkeypatch, argv):
         """The configuration of the web agent is readable by root alone: read before any
         drop, then never again (a command that stops there has dropped nothing yet)."""
-        def stop_here():
+        def stop_here(apart=False):
             raise SystemExit(77)
         monkeypatch.setattr(save_store, 'load', stop_here)
         result = sre_cli(argv)
@@ -168,17 +168,55 @@ class TestParsing:
 
     def test_no_other_command_reads_them_nor_a_caller_that_is_not_root(self, sre_cli, monkeypatch):
         read = []
-        monkeypatch.setattr(save_store, 'load', lambda: read.append(True))
+        monkeypatch.setattr(save_store, 'load', lambda apart=False: read.append(apart))
         for argv in (['stop', 'p'], ['start', 'lab'], ['list']):
             assert sre_cli(argv).code == 0
         assert sre_cli(['saves', 'list'], uid=params.sre_uid).events[-1] == 'action_saves'
         assert read == []
-        assert sre_cli(['saves', 'list']).events[-1] == 'action_saves' and read == [True]
+        assert sre_cli(['saves', 'list']).events[-1] == 'action_saves' and read == [False]
+
+    @pytest.mark.parametrize('argv', [['save', 'p'], ['restore', '-'], ['saves', 'list']])
+    def test_where_root_is_given_up_before_a_lab_they_are_read_by_another_process(self, sre_cli, monkeypatch, argv):
+        """The files that configuration imports hold the secrets of the agent, and the part of
+        a save or a restore that runs the lab is a child of the command there, which starts with
+        a copy of its memory: nothing of those files is ever read into it."""
+        read = []
+        monkeypatch.setattr(save_store, 'load', lambda apart=False: read.append(apart))
+        monkeypatch.setattr(utils_privileges, 'root_only_at_entry', lambda: True)
+        monkeypatch.setattr(os, 'setgroups', lambda groups: None)
+        assert sre_cli(argv).code == 0 and read == [True]
+
+    def test_where_root_is_given_up_before_a_lab_the_groups_of_root_go_at_entry(self, sre_cli, monkeypatch):
+        """With the effective uid lowered, the groups of root (group 0 under sudo) could no
+        longer be dropped: they would stay for the command and for what its engine runs."""
+        events = []
+        monkeypatch.setattr(os, 'setgroups', lambda groups: events.append(('groups', list(groups))))
+        monkeypatch.setattr(utils_privileges, 'root_only_at_entry', lambda: True)
+        for argv in (['start', 'lab'], ['stop', 'p'], ['wipe'], ['saves', 'list'], ['list']):
+            del events[:]
+            result = sre_cli(argv)
+            assert result.code == 0
+            assert events == [('groups', [])], argv
+            assert result.events[0] in ('temporary drop', 'permanent drop')     # (dropped before, not after)
+        del events[:]
+        assert sre_cli(['list'], uid=params.sre_uid).code == 0      # not root: nothing to drop
+        monkeypatch.setattr(utils_privileges, 'root_only_at_entry', lambda: False)
+        assert sre_cli(['start', 'lab']).code == 0                  # a host that keeps root: as before
+        assert events == []
+
+    def test_groups_that_cannot_be_dropped_end_the_command(self, sre_cli, monkeypatch, capsys):
+        def refused(groups):
+            raise PermissionError(1, "Operation not permitted")
+        monkeypatch.setattr(os, 'setgroups', refused)
+        monkeypatch.setattr(utils_privileges, 'root_only_at_entry', lambda: True)
+        result = sre_cli(['start', 'lab'])
+        assert result.code == 1 and result.events == []
+        assert "cannot drop the supplementary groups" in capsys.readouterr().err
 
     def test_saves_keeps_root_for_the_account_of_the_store(self, sre_cli, monkeypatch):
         """The helper of the store runs as its account: root is kept where the commands that
         save and restore keep it, and given up for good where they do."""
-        monkeypatch.setattr(save_store, 'load', lambda: None)
+        monkeypatch.setattr(save_store, 'load', lambda apart=False: None)
         monkeypatch.setattr(params, 'allow_privileged_machines', True)
         assert sre_cli(['saves', 'list']).events == ['temporary drop', 'action_saves']
         monkeypatch.setattr(params, 'allow_privileged_machines', False)

@@ -3,9 +3,10 @@
 The user-mode form of ``sre wipe`` (the GUI's *Close All Projects*): in user mode the caller's
 own projects and those started by root or the sre user (``common.project_accessible``, every
 project when ``params.check_project_owner`` is off); every project for a privileged caller.
-Each project is stopped like ``sre stop`` does (``stop.stop_running_lab``, with the ``lab_hash``
-of its ``info.json`` so that no lab module is loaded and both container labels are tried); a
-project without ``info.json`` (a start in progress or failed) is left alone.  Unlike ``wipe``,
+Each project is stopped like ``sre stop`` does (``stop.stop_running_lab``, told not to load the
+lab module: both container labels are tried, and the hash is the one the engine gives the name
+of the project, not the one ``info.json`` says); a project without ``info.json`` (a start in
+progress or failed) is left alone.  Unlike ``wipe``,
 nothing else is removed: no Kathara wipe, no stray entry of the projects dir or of the user
 public dir.
 """

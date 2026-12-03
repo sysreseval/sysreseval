@@ -361,10 +361,10 @@ class TestEvalDropsRootBeforeTheCodeOfTheLab:
     which is code of the lab, is built and run."""
     FOR_GOOD, LOWERED, RAISED, LAB = 'for good unless needed', 'lowered', 'raised if needed', 'the code of the lab'
 
-    def steps(self, started_lab, monkeypatch, privileged, needs_root):
+    def steps(self, started_lab, monkeypatch, privileged, needs_root, events=None):
         import SRE.command.eval as eval_cmd
         from SRE.lib_sre import NetScheme0
-        events = []
+        events = [] if events is None else events
         monkeypatch.setattr(eval_cmd, 'drop_privileges_permanently_if_not_needed',
                             lambda net_scheme: events.append(self.FOR_GOOD))
         monkeypatch.setattr(eval_cmd, 'drop_privileges_temporarily', lambda: events.append(self.LOWERED))
@@ -403,6 +403,34 @@ class TestEvalDropsRootBeforeTheCodeOfTheLab:
     def test_a_plain_lab_drops_at_once(self, started_lab, monkeypatch, needs_root):
         events = self.steps(started_lab, monkeypatch, privileged=False, needs_root=needs_root)
         assert events[0] == self.FOR_GOOD and events.index(self.FOR_GOOD) < events.index(self.LAB)
+
+    @pytest.mark.parametrize('privileged', [True, False])
+    def test_on_a_host_whose_engines_need_no_root_it_goes_before_the_file_of_the_lab(self, started_lab, monkeypatch,
+                                                                                    privileged):
+        """`params.root_only_at_entry`: the effective uid lowered is no boundary (the file of a
+        lab and lib/ are the account's, and one call takes root back).  What the evaluation
+        asked root for is done first, then root is given up for good where the file of the lab
+        is imported; the calls that follow are those of before, and do nothing in a process
+        that is no longer root."""
+        import importlib.util
+
+        import SRE.command.eval as eval_cmd
+        from SRE import utils_privileges
+        REPAIR, GIVEN_UP, FILE = 'the cooldown files', 'root given up for good', 'the file of the lab'
+        events = []
+        find = importlib.util.spec_from_file_location
+
+        def found(name, location=None, **kwargs):
+            if name == params.srelab_py_name.removesuffix('.py'):
+                events.append(FILE)
+            return find(name, location, **kwargs)
+        monkeypatch.setattr(importlib.util, 'spec_from_file_location', found)
+        monkeypatch.setattr(eval_cmd, 'root_only_at_entry', lambda: True)
+        monkeypatch.setattr(eval_cmd, 'repair_cooldown_files', lambda running_lab_name: events.append(REPAIR))
+        monkeypatch.setattr(utils_privileges, 'before_lab_code', lambda: events.append(GIVEN_UP))
+        self.steps(started_lab, monkeypatch, privileged=privileged, needs_root=False, events=events)
+        assert events[:3] == [REPAIR, GIVEN_UP, FILE]
+        assert events.count(GIVEN_UP) == 1 and events.count(REPAIR) == 1 and events.index(FILE) < events.index(self.LAB)
 
 
 class TestArchiveDirCreation:
@@ -836,7 +864,8 @@ class TestSaveRestore:
                             lambda tmp, setup: (modes('before the copy', setup), real_copy(tmp, setup),
                                                 modes('after the copy', setup)))
         monkeypatch.setattr(_restore_cmd, '_hand_over_restored_files',
-                            lambda setup, saved, ids: (seen.__setitem__('ids', ids), real_hand_over(setup, saved, ids)))
+                            lambda project, public, saved, ids: (seen.__setitem__('ids', ids),
+                                                                 real_hand_over(project, public, saved, ids)))
         with open(out, 'rb') as f:
             new_rln = do_action_restore(f)
         assert seen['before the copy'] == seen['after the copy'] == (0o700, 0o700)

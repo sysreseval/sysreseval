@@ -44,13 +44,13 @@ Exit status: 0 when the project runs; 3 when the lab asks its Flavor form first 
 
 ### `sre stop <running_lab>`
 
-Undeploys containers and removes the project directory from `/var/lib/sre/projects/`. Kathara only undeploys the containers whose `user` label matches the caller, so `stop` first aligns `SUDO_UID` with the label used at deploy time (`sre` for non-privileged labs, the project owner for privileged ones; both are tried when the lab is not loaded, as in `pre-start-exam`).
+Undeploys containers and removes the project directory from `/var/lib/sre/projects/`. Kathara only undeploys the containers whose `user` label matches the caller, so `stop` first aligns `SUDO_UID` with the label used at deploy time (`sre` for non-privileged labs, the project owner for privileged ones; both are tried when the lab is not loaded, as in `pre-start-exam`). The machines are found by the hash of the project, which its engine computes from the name of the project alone. On a host none of whose engines needs root the lab file is not loaded at all (see [Root only at entry](internals.md#root-only-at-entry)): a project whose lab file is broken or gone is stopped like any other.
 
 The name may be a unique substring of the running lab name (every command taking a `<running_lab>` resolves it this way). In user mode only the caller's own projects and those started by root or the `sre` user are candidates: another user's project is refused by its exact name and never listed nor matched by a substring (`params.check_project_owner`).
 
 ### `sre stop-all`
 
-Stops every running project the caller may access, each one as `sre stop` does (with the `lab_hash` of its `info.json`: no lab module is loaded and both container labels are tried): all of them for a privileged caller, in user mode the caller's own projects and those started by root or the `sre` user (every project when `params.check_project_owner` is off). The GUI's **File → Close All Projects** runs it. Unlike `sre wipe` nothing else is touched: no Kathara wipe, the stray entries of the projects directory and the orphan user public directories stay, and a project without `info.json` (a start in progress or failed) is left alone. Refused in user mode during an exam, like `stop`.
+Stops every running project the caller may access, each one as `sre stop` does (with the hash its engine computes from its name, never the one `info.json` shows: no lab module is loaded and both container labels are tried): all of them for a privileged caller, in user mode the caller's own projects and those started by root or the `sre` user (every project when `params.check_project_owner` is off). The GUI's **File → Close All Projects** runs it. Unlike `sre wipe` nothing else is touched: no Kathara wipe, the stray entries of the projects directory and the orphan user public directories stay, and a project without `info.json` (a start in progress or failed) is left alone. Refused in user mode during an exam, like `stop`.
 
 ### `sre save [-o <file>] [--full-images] <running_lab>`
 

@@ -21,6 +21,7 @@ and the salt stored in the header).  Frame: ``[4-byte length][1-byte last flag][
 last flag, so reordering, truncation or header tampering are detected.
 """
 import dataclasses
+import errno
 import grp
 import hashlib
 import json
@@ -32,7 +33,7 @@ import struct
 import tarfile
 import typing
 
-from . import params
+from . import params, project_files
 from .utils import error_quit, log_error
 
 _FRAME_LEN = struct.Struct('>I')
@@ -179,18 +180,28 @@ def _described(tar: tarfile.TarFile, arcname: str, st: os.stat_result, linkname:
     return info
 
 
-def _add_tree(tar: tarfile.TarFile, src: str, member: str, machine_owner=None):
-    """Add the directory *src* as *member*.
+def _add_tree(tar: tarfile.TarFile, top_fd: int, member: str, machine_owner=None, shown: str | None = None,
+              links_protected: bool | None = None):
+    """Add the directory *top_fd* (a descriptor of it) as *member*; *shown*: its name in the
+    messages.
 
     The tree may belong to the student and be changed while it is read, by a process that is
-    root: it is walked by directory descriptors (``os.fwalk``) and every file is opened without
-    following a link, relative to the directory it was listed in.  An entry replaced by a link
-    meanwhile is stored as that link, never followed: nothing outside *src* is read.  Symbolic
-    links are stored as links; devices, fifos and sockets are left out; an unreadable file is
-    skipped with a warning instead of aborting the whole save.
+    root: it is walked by directory descriptors (``project_files.walk``: a directory is opened
+    without following a link, and never on another filesystem) and every file is opened
+    without following a link, relative to the directory it was listed in.  An entry replaced
+    by a link meanwhile is stored as that link, never followed: nothing outside the tree is
+    read.  Symbolic links are stored as links; devices, fifos and sockets are left out; an
+    unreadable file is skipped with a warning instead of aborting the whole save.  A file that
+    has several names is read only where the system keeps a user from making a name for a file
+    of somebody else (*links_protected*, ``project_files.hard_links_protected()`` when
+    ``None``): elsewhere one of its names may be outside the tree, a file of the host.
 
     *machine_owner*: ``(uid, gid) -> (uid, gid) in the machines``, or ``None`` for a file that
     is not a machine's; the answer is recorded with the member."""
+    shown = member if shown is None else shown
+    if links_protected is None:
+        links_protected = project_files.hard_links_protected()
+
     def record_owner(info: tarfile.TarInfo):
         ids = machine_owner(info.uid, info.gid) if machine_owner is not None else None
         if ids is not None:
@@ -198,52 +209,85 @@ def _add_tree(tar: tarfile.TarFile, src: str, member: str, machine_owner=None):
                                 params.save_machine_gid_record: str(ids[1])}
         return info
 
-    def on_error(error: OSError):
-        log_error(f"save: skipping '{error.filename}': {error.strerror or error}")
+    def skipping(path: str, error: OSError):
+        log_error(f"save: skipping '{os.path.join(shown, path)}': {error.strerror or error}")
 
-    for root, dirs, files, root_fd in os.fwalk(src, onerror=on_error, follow_symlinks=False):
-        rel = os.path.relpath(root, src)
-        base = member if rel == '.' else os.path.join(member, rel)
-        if rel == '.':
-            tar.addfile(_described(tar, member, os.fstat(root_fd)))
-        dirs.sort()         # the order they are walked in
-        for name in dirs + sorted(files):
+    for relative, directories, others, dir_fd in project_files.walk(
+            top_fd, on_error=lambda error: skipping(error.filename or '', error)):
+        base = os.path.join(member, relative) if relative else member
+        if not relative:
+            tar.addfile(_described(tar, member, os.fstat(dir_fd)))
+        for name, st in directories + others:
             arcname = os.path.join(base, name)
             try:
-                st = os.stat(name, dir_fd=root_fd, follow_symlinks=False)
                 if stat.S_ISDIR(st.st_mode):
                     tar.addfile(record_owner(_described(tar, arcname, st)))
                 elif stat.S_ISLNK(st.st_mode):
-                    tar.addfile(record_owner(_described(tar, arcname, st, os.readlink(name, dir_fd=root_fd))))
+                    tar.addfile(record_owner(_described(tar, arcname, st, os.readlink(name, dir_fd=dir_fd))))
                 elif stat.S_ISREG(st.st_mode):
-                    fd = os.open(name, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK, dir_fd=root_fd)
+                    try:
+                        fd = project_files.open_file(name, dir_fd)
+                    except OSError as e:
+                        if e.errno == errno.EINVAL:
+                            continue        # it was replaced by something else meanwhile
+                        raise
                     with os.fdopen(fd, 'rb') as f:
                         info = tar.gettarinfo(arcname=arcname, fileobj=f)   # the status of the open file
                         if info is None or not (info.isreg() or info.islnk()):
-                            continue        # it was replaced by something else meanwhile
+                            continue
+                        if os.fstat(f.fileno()).st_nlink > 1 and not links_protected:
+                            raise OSError(errno.EMLINK, "a file with other names is not read "
+                                                        "(hard links are not protected on this system)")
                         record_owner(info)
                         if info.isreg():
                             tar.addfile(info, f)
                         else:
                             tar.addfile(info)       # another name of a file already stored
             except OSError as e:
-                log_error(f"save: skipping '{os.path.join(root, name)}': {e.strerror or e}")
+                skipping(os.path.join(relative, name), e)
 
 
-def write_payload(fileobj, data_json_path: str, kathara_tar_path: str,
-                  answers_dir: str | None, files_dir: str | None,
-                  user_public_dir: str | None, mnt_dir: str | None, machine_owner=None):
+def _add_file(tar: tarfile.TarFile, source, arcname: str):
+    """Add the file *source* as *arcname*: a path, or a binary file object already open (the
+    file a command opened with the rights, and the care, its place asks for)."""
+    if isinstance(source, (str, os.PathLike)):
+        tar.add(source, arcname=arcname, filter=_member_filter)
+        return
+    info = tar.gettarinfo(arcname=arcname, fileobj=source)
+    if info is None or not info.isreg():
+        error_quit(f"cannot save: '{arcname}' is not a regular file")
+    tar.addfile(info, source)
+
+
+def write_payload(fileobj, data_json_path, kathara_tar_path,
+                  answers_dir, files_dir, user_public_dir, mnt_dir, machine_owner=None,
+                  links_protected: bool | None = None):
     """Write the payload tar stream to *fileobj* (a plain stream or an :class:`EncryptingWriter`).
-    *machine_owner*: see :func:`_add_tree`; asked for the members of ``user_public/`` and ``mnt/``."""
+    The two files are paths or binary file objects already open (:func:`_add_file`); each of
+    the four directories is a path, a descriptor of the directory (what a command that reads a
+    project as root gives: ``project_files``), or ``None``.
+    *machine_owner*, *links_protected*: see :func:`_add_tree`; the first is asked for the
+    members of ``user_public/`` and ``mnt/``."""
     with tarfile.open(fileobj=fileobj, mode='w|', format=tarfile.PAX_FORMAT) as tar:
-        tar.add(data_json_path, arcname=params.data_json_name, filter=_member_filter)
-        tar.add(kathara_tar_path, arcname=params.save_kathara_name, filter=_member_filter)
+        _add_file(tar, data_json_path, params.data_json_name)
+        _add_file(tar, kathara_tar_path, params.save_kathara_name)
         for src, member in ((answers_dir, params.answer_dir_name),
                             (files_dir, params.files_dir_name),
                             (user_public_dir, params.save_user_public_member),
                             (mnt_dir, params.private_mount_dir_name)):
-            if src and os.path.isdir(src):
-                _add_tree(tar, src, member, machine_owner if member in _OWNED_TOP_LEVEL else None)
+            owner = machine_owner if member in _OWNED_TOP_LEVEL else None
+            if isinstance(src, int) and not isinstance(src, bool):
+                _add_tree(tar, src, member, owner, links_protected=links_protected)
+            elif src and os.path.isdir(src):
+                try:
+                    fd = os.open(src, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW)
+                except OSError as e:
+                    log_error(f"save: skipping '{src}': {e.strerror or e}")
+                    continue
+                try:
+                    _add_tree(tar, fd, member, owner, shown=str(src), links_protected=links_protected)
+                finally:
+                    os.close(fd)
 
 
 # The members whose content SRE itself made, never a student nor a machine: no link belongs there

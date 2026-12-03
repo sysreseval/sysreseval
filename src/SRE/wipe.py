@@ -1,11 +1,11 @@
-import os
 from pathlib import Path
 import multiprocessing
 
-from . import params
-from .engine import engine_names_in_use, get_engine
-from .utils import error_quit, remove_tree, cannot_remove_message
-from .utils_privileges import gain_privileges, drop_privileges_permanently
+from . import params, project_files
+from .engine import ENGINES_THAT_NEED_ROOT, engine_names_in_use, get_engine
+from .utils import error_quit, cannot_remove_message
+from .utils_privileges import drop_privileges_permanently, drop_privileges_temporarily, gain_privileges, \
+    root_only_at_entry
 
 _KATHARA_WIPE_TIMEOUT = 30  # seconds
 
@@ -35,24 +35,11 @@ def remove_lab_leftovers(lab_hash: str, errors: list[str], engine=None) -> list[
 
 
 def _remove_entries(base: Path, errors: list[str], keep: frozenset = frozenset()) -> None:
-    """Remove every entry of *base* (`rmtree` for directories, `unlink` otherwise) and go on
-    after a failure: each entry that cannot be removed is appended to *errors*.  The names in
-    *keep* and the mount points are left alone: as root, `rmtree` would otherwise empty a
-    mounted filesystem."""
-    if not base.is_dir():
-        return
-    for entry in base.iterdir():
-        if entry.name in keep:
-            continue
-        try:
-            if entry.is_dir() and not entry.is_symlink():
-                if os.path.ismount(entry):
-                    continue
-                remove_tree(entry, errors)
-            else:
-                entry.unlink()
-        except OSError as e:
-            errors.append(f"{entry}: {e}")
+    """Remove every entry of *base* and go on after a failure: each entry that cannot be removed
+    is appended to *errors*.  The names in *keep* and the mount points are left alone: as root,
+    the removal would otherwise empty a mounted filesystem.  *base* is a directory of the
+    account: it is reached and emptied by descriptors, no link followed (`project_files`)."""
+    project_files.remove_entries(str(base), errors, keep=keep)
 
 
 def _forced_wipe(engine_name: str | None = None) -> str:
@@ -90,6 +77,11 @@ def wipe():
     Privileges are dropped permanently afterwards, before the entries left behind (if any) are
     reported.
 
+    The two directories are the sre account's: root removes what they hold through
+    descriptors, never by a path, and stays on their filesystem (`project_files`).  On a host
+    where root is given up before the code of a lab (`root_only_at_entry`), an engine that
+    needs no root is wiped with the effective uid lowered.
+
     An engine that cannot even force its wipe (at a shutdown, what it needs may be gone
     already) does not keep the other engines from being wiped nor the directories from being
     removed: a host must not come back with the projects of the day before.  It is reported at
@@ -97,12 +89,24 @@ def wipe():
     errors: list[str] = []
     engine_errors: list[str] = []
     engine_names = engine_names_in_use()    # read before the records of the projects go
-    gain_privileges()
+    only_at_entry = root_only_at_entry()
     try:
+        if not only_at_entry:
+            gain_privileges()
         for engine_name in engine_names:
+            if only_at_entry:
+                # on a host where root is given up before the code of a lab, an engine that needs
+                # no root is not given any (one a project still there records, and that needs
+                # it, is): root is raised for the directories alone
+                if engine_name in ENGINES_THAT_NEED_ROOT:
+                    gain_privileges()
+                else:
+                    drop_privileges_temporarily()
             engine_error = _wipe_engine(engine_name)
             if engine_error:
                 engine_errors.append(engine_error if len(engine_names) == 1 else f"{engine_name}: {engine_error}")
+        if only_at_entry:
+            gain_privileges()
         _remove_entries(Path(params.sre_projects_dir), errors)
         _remove_entries(Path(params.sre_user_public_dir), errors, keep=_KEEP_IN_USER_PUBLIC_DIR)
     finally:

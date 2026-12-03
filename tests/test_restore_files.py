@@ -12,6 +12,11 @@ Found while reading that code, with either engine: the restore made answers/ and
 open to everybody, then copied the saved files into them and changed their owners as root,
 by path; and the save read the student's tree by path, as root.  A link planted at the right
 moment sent the copy, the change of owner or the read somewhere else.
+
+Since the Podman engine gives root up before the code of a lab runs, the directories of a
+project may also be the work of a process that runs such code: the hand-over is given
+descriptors of the project and of its public directory, and sets every owner and every mode
+through a descriptor (`SRE/project_files.py`, whose own tests are tests/test_project_files.py).
 """
 import io
 import os
@@ -22,7 +27,7 @@ from pathlib import Path
 
 import pytest
 
-from SRE import params, save_archive as sa
+from SRE import params, project_files, save_archive as sa
 from SRE.command import restore as restore_cmd
 from SRE.command import save as save_cmd
 from SRE.command.start import ProjectSetup
@@ -58,7 +63,7 @@ def tree(tmp_path):
     return public
 
 
-def _payload(public, machine_owner=None, mnt=None):
+def _payload(public, machine_owner=None, mnt=None, links_protected=None):
     """The payload of a save of a project whose user public directory is *public*."""
     work = public.parent / 'work'
     work.mkdir(exist_ok=True)
@@ -66,7 +71,7 @@ def _payload(public, machine_owner=None, mnt=None):
     (work / 'kathara.tar').write_bytes(b'x')
     buf = io.BytesIO()
     sa.write_payload(buf, str(work / 'data.json'), str(work / 'kathara.tar'), None, None, str(public),
-                     str(mnt) if mnt else None, machine_owner=machine_owner)
+                     str(mnt) if mnt else None, machine_owner=machine_owner, links_protected=links_protected)
     return buf.getvalue()
 
 
@@ -194,9 +199,61 @@ class TestASaveNeverFollowsALink:
         assert "skipping" in capsys.readouterr().err
         assert 'user_public/shared/notes.txt' in _members(payload)      # the rest is saved
 
+    @pytest.mark.parametrize('swapped_for', ['a directory', 'a fifo'])
+    def test_a_file_swapped_for_what_is_no_file_is_left_out(self, tree, monkeypatch, swapped_for):
+        """The same race with a directory or a fifo: neither read nor waited for, and no
+        descriptor of it is left open in the command (it reads one tree per volume, as root)."""
+        victim = tree / 'shared' / 'victim'
+        victim.mkdir() if swapped_for == 'a directory' else os.mkfifo(victim)
+        looks_regular = os.lstat(tree / 'shared' / 'notes.txt')
+        real_stat = os.stat
+
+        def forged(path, *args, **kwargs):
+            if path == 'victim' and kwargs.get('dir_fd') is not None:
+                return looks_regular
+            return real_stat(path, *args, **kwargs)
+        monkeypatch.setattr(os, 'stat', forged)
+        before = set(os.listdir('/dev/fd'))
+        payload = _payload(tree)
+        left_open = set(os.listdir('/dev/fd')) - before
+        monkeypatch.undo()
+        assert left_open == set()
+        assert 'user_public/shared/victim' not in _members(payload)
+        assert 'user_public/shared/notes.txt' in _members(payload)
+
+    def test_a_tree_given_by_its_descriptor(self, tree, tmp_path):
+        """What a command that reads a project as root gives: nothing is opened by a path."""
+        (tmp_path / 'data.json').write_text('{}')
+        (tmp_path / 'kathara.tar').write_bytes(b'x')
+        fd = os.open(tree, os.O_RDONLY | os.O_DIRECTORY)
+        os.rename(tree, tmp_path / 'moved')     # the name now leads nowhere: the descriptor is what is read
+        try:
+            buf = io.BytesIO()
+            with open(tmp_path / 'data.json', 'rb') as data, open(tmp_path / 'kathara.tar', 'rb') as machines:
+                sa.write_payload(buf, data, machines, None, None, fd, None)
+        finally:
+            os.close(fd)
+        members = _members(buf.getvalue())
+        assert 'user_public/shared/key.pem' in members and 'user_public/shared/made_by_router/capture.pcap' in members
+
+    def test_a_file_with_another_name_is_not_read_where_hard_links_are_not_protected(self, tree, tmp_path, capsys):
+        """A user may then give a file of the host a name in shared/: a regular file, that is
+        only root's to read, and that a save made as root would put in the student's save file."""
+        outside = tmp_path / 'outside'
+        outside.mkdir()
+        (outside / 'shadow').write_text('ROOT ONLY')
+        os.link(outside / 'shadow', tree / 'shared' / 'mine')
+        payload = _payload(tree, links_protected=False)
+        assert b'ROOT ONLY' not in payload
+        members = _members(payload)
+        assert 'user_public/shared/mine' not in members and 'user_public/shared/notes.txt' in members
+        assert "skipping" in capsys.readouterr().err
+        # where the system refuses such a name to a user, a file with two names is one of the tree
+        assert b'ROOT ONLY' in _payload(tree, links_protected=True)
+
     def test_hard_links_keep_their_record(self, tree, tmp_path):
         os.link(tree / 'shared' / 'key.pem', tree / 'shared' / 'key-again.pem')
-        payload = _payload(tree, lambda uid, gid: (0, 0))
+        payload = _payload(tree, lambda uid, gid: (0, 0), links_protected=True)
         members = _members(payload)
         kinds = sorted((members[f'user_public/shared/{n}'].islnk(), n) for n in ('key.pem', 'key-again.pem'))
         assert [k for k, _ in kinds] == [False, True]
@@ -213,15 +270,22 @@ class TestASaveNeverFollowsALink:
 # the restore: owners, modes, and the walk
 # ---------------------------------------------------------------------------
 
+# the student of these tests: nobody of the host, so that every file given to the student changes owner
+STUDENT = pwd.struct_passwd(('alice', 'x', 4242, 4243, '', '/home/alice', '/bin/sh'))
+
+
 @pytest.fixture
-def restored(tmp_pub_dir, monkeypatch):
+def restored(tmp_pub_dir, tmp_path, monkeypatch):
     """The directories of a project a restore has just filled, still closed, as the sre account
     left them, with what the save file said (`saved`); the process believes it is root, and its
-    changes of owner are recorded instead of made."""
-    student = pwd.getpwuid(os.getuid())
-    monkeypatch.setattr(params.SRE, 'username', student.pw_name)
+    changes of owner are recorded instead of made: `changed` those made through a descriptor of
+    the entry, `by_name` those made by the name of an entry that has none (a link)."""
+    real_getpwnam = pwd.getpwnam
+    monkeypatch.setattr(pwd, 'getpwnam', lambda name: STUDENT if name == STUDENT.pw_name else real_getpwnam(name))
+    monkeypatch.setattr(params.SRE, 'username', STUDENT.pw_name)
     monkeypatch.setattr(restore_cmd, 'gain_privileges', lambda: None)
     monkeypatch.setattr(restore_cmd, 'drop_privileges_temporarily', lambda: None)
+    project = Path(params.public_lab_dir(RLN))
     answers = Path(params.answers_dir(RLN))
     answers.mkdir(parents=True)
     os.chmod(answers, 0o700)
@@ -239,6 +303,11 @@ def restored(tmp_pub_dir, monkeypatch):
     (mnt / 'vol').mkdir(parents=True)
     (mnt / 'vol' / 'database').write_text('d')
     (mnt / 'vol' / 'kept_by_sre').write_text('s')
+    outside = tmp_path / 'outside'          # a directory of the host: nothing of it may change
+    outside.mkdir()
+    (outside / 'passwd').write_text('root')
+    os.chmod(outside / 'passwd', 0o644)
+    os.chmod(outside, 0o755)
     saved = {
         'user_public/shared/made_by_router': sa.SavedEntry(0o700, (0, 0)),
         'user_public/shared/made_by_router/capture.pcap': sa.SavedEntry(0o640, (0, 0)),
@@ -248,35 +317,81 @@ def restored(tmp_pub_dir, monkeypatch):
         'user_public/shared/too_far.txt': sa.SavedEntry(0o644, (70000, 0)),      # no such user in a machine
         'mnt/vol/database': sa.SavedEntry(0o600, (999, 999)),
     }
-    owners = {}
-    monkeypatch.setattr(os, 'getuid', lambda: 0)
-    monkeypatch.setattr(os, 'chown', lambda name, uid, gid, **kw: owners.__setitem__(name, (uid, gid, kw)))
-    setup = ProjectSetup(running_lab_name=RLN)
-    setup.user_public_dir = str(public)
-    setup.shared_dir = str(shared)
 
     class Restored:
-        pass
+        student = (STUDENT.pw_uid, STUDENT.pw_gid)
+
+        def __init__(self):
+            self.saved, self.changed, self.by_name = saved, {}, {}
+            self.project, self.answers, self.public, self.shared, self.mnt = project, answers, public, shared, mnt
+            self.outside = outside
+
+        def path_of(self, inode: int) -> Path:
+            """The entry of the project, or of the directory of the host, that has *inode*."""
+            for top in (project, public, outside):
+                for directory, directories, files in os.walk(top):
+                    for name in directories + files:
+                        if os.lstat(os.path.join(directory, name)).st_ino == inode:
+                            return Path(directory) / name
+            raise AssertionError("an owner set on what these tests did not make")
+
+        def owner(self, name: str):
+            """Who *name* belongs to after the hand-over: the owner it was given, its own
+            when none was (an entry that has its owner already is left)."""
+            if name in self.changed:
+                return self.changed[name]
+            for top in (project, public):
+                for directory, directories, files in os.walk(top):
+                    if name in directories + files:
+                        st = os.lstat(os.path.join(directory, name))
+                        return st.st_uid, st.st_gid
+            raise KeyError(name)
+
+        def hand_over(self, machine_ids, **kwargs):
+            before = len(os.listdir('/dev/fd'))
+            project_fd = os.open(project, os.O_RDONLY | os.O_DIRECTORY)
+            public_fd = os.open(public, os.O_RDONLY | os.O_DIRECTORY)
+            try:
+                restore_cmd._hand_over_restored_files(project_fd, public_fd, self.saved, machine_ids, **kwargs)
+            finally:
+                os.close(project_fd)
+                os.close(public_fd)
+            assert len(os.listdir('/dev/fd')) == before, "a descriptor of the project was left open"
+
+        def untouched_outside(self) -> bool:
+            names = {path.name for path in outside.rglob('*')} | {outside.name}
+            return (_mode(outside / 'passwd') == 0o644 and _mode(outside) == 0o755
+                    and not names & (set(self.changed) | set(self.by_name)))
+
     r = Restored()
-    r.setup, r.saved, r.owners, r.answers, r.shared, r.mnt = setup, saved, owners, answers, shared, mnt
-    r.student = (student.pw_uid, student.pw_gid)
+
+    def fchown(fd, uid, gid):
+        r.changed[r.path_of(os.fstat(fd).st_ino).name] = (uid, gid)
+
+    def chown(name, uid, gid, *, dir_fd=None, follow_symlinks=True):
+        assert dir_fd is not None and follow_symlinks is False, "an owner set by a path, or through a link"
+        r.by_name[os.fspath(name)] = (uid, gid)
+
+    monkeypatch.setattr(os, 'getuid', lambda: 0)
+    monkeypatch.setattr(os, 'fchown', fchown)
+    monkeypatch.setattr(os, 'chown', chown)
     return r
 
 
 class TestTheFilesOfAMachineGoBackToTheMachines:
     def test_with_an_engine_whose_machines_have_ids_of_their_own(self, restored):
         r = restored
-        restore_cmd._hand_over_restored_files(r.setup, r.saved, NEW_MACHINES)
-        owner = {name: ids[:2] for name, ids in r.owners.items()}
+        r.hand_over(NEW_MACHINES)
         root_of_the_machines = (20131073, 30131073)
-        assert owner['key.pem'] == owner['made_by_router'] == owner['capture.pcap'] == root_of_the_machines
-        assert owner['of_a_daemon.log'] == (20131073 + 33, 30131073 + 4)
-        assert owner['database'] == (20131073 + 999, 30131073 + 999)
+        assert r.owner('key.pem') == r.owner('made_by_router') == r.owner('capture.pcap') == root_of_the_machines
+        assert r.owner('of_a_daemon.log') == (20131073 + 33, 30131073 + 4)
+        assert r.owner('database') == (20131073 + 999, 30131073 + 999)
         # the student's, and what no machine can own: the student's
-        assert owner['notes.txt'] == owner['too_far.txt'] == owner['answers.json'] == owner['shared'] == r.student
-        assert 'kept_by_sre' not in owner and 'vol' not in owner       # a volume keeps what the save says nothing of
-        # never through a link, and relative to the directory the entry was listed in
-        assert all(kw['follow_symlinks'] is False and isinstance(kw['dir_fd'], int) for _, _, kw in r.owners.values())
+        assert r.owner('notes.txt') == r.owner('too_far.txt') == r.owner('answers.json') == r.owner('shared') == r.student
+        # a volume keeps what the save says nothing of
+        assert 'kept_by_sre' not in r.changed and 'vol' not in r.changed
+        # every owner through a descriptor of the entry, none by a name
+        assert r.by_name == {}
         # the modes of the save file, which the extraction had dropped
         assert _mode(r.shared / 'key.pem') == 0o600 and _mode(r.shared / 'made_by_router') == 0o700
         assert _mode(r.shared / 'made_by_router' / 'capture.pcap') == 0o640 and _mode(r.shared / 'notes.txt') == 0o664
@@ -287,13 +402,12 @@ class TestTheFilesOfAMachineGoBackToTheMachines:
         uid 33 again (everything went to the student, and www-data could no longer read its own
         640 file), and the modes of the save file come back."""
         r = restored
-        restore_cmd._hand_over_restored_files(r.setup, r.saved, MACHINES_OF_DOCKER)
-        owner = {name: ids[:2] for name, ids in r.owners.items()}
-        assert owner['key.pem'] == owner['made_by_router'] == owner['capture.pcap'] == (0, 0)
-        assert owner['of_a_daemon.log'] == (33, 4) and owner['database'] == (999, 999)
-        assert owner['too_far.txt'] == (70000, 0)       # any id of the host may be a user of a Docker machine
-        assert owner['notes.txt'] == owner['answers.json'] == owner['shared'] == r.student
-        assert 'kept_by_sre' not in owner and 'vol' not in owner
+        r.hand_over(MACHINES_OF_DOCKER)
+        assert r.owner('key.pem') == r.owner('made_by_router') == r.owner('capture.pcap') == (0, 0)
+        assert r.owner('of_a_daemon.log') == (33, 4) and r.owner('database') == (999, 999)
+        assert r.owner('too_far.txt') == (70000, 0)     # any id of the host may be a user of a Docker machine
+        assert r.owner('notes.txt') == r.owner('answers.json') == r.owner('shared') == r.student
+        assert 'kept_by_sre' not in r.changed and 'vol' not in r.changed
         assert _mode(r.shared / 'key.pem') == 0o600 and _mode(r.shared / 'made_by_router') == 0o700
         assert _mode(r.shared / 'notes.txt') == 0o664 and _mode(r.mnt / 'vol' / 'database') == 0o600
 
@@ -302,8 +416,8 @@ class TestTheFilesOfAMachineGoBackToTheMachines:
         extraction left them (what a restore did before the save files said who owned what)."""
         r = restored
         before = {p: _mode(p) for p in (r.shared / 'key.pem', r.shared / 'made_by_router', r.mnt / 'vol' / 'database')}
-        restore_cmd._hand_over_restored_files(r.setup, r.saved, None)
-        assert {name: ids[:2] for name, ids in r.owners.items()} == {name: r.student for name in (
+        r.hand_over(None)
+        assert r.changed == {name: r.student for name in (
             'answers.json', 'shared', 'made_by_router', 'capture.pcap', 'key.pem', 'notes.txt', 'of_a_daemon.log',
             'too_far.txt')}
         assert {p: _mode(p) for p in before} == before
@@ -313,80 +427,118 @@ class TestTheFilesOfAMachineGoBackToTheMachines:
         """answers/ and shared/ are closed while owners and modes are set, open afterwards."""
         r = restored
         during = []
-        real = restore_cmd._set_owners_and_modes
+        real = project_files.set_owners_and_modes
 
-        def watched(top, choose):
+        def watched(top, choose, *args):
             during.append((_mode(r.answers), _mode(r.shared)))
-            return real(top, choose)
-        monkeypatch.setattr(restore_cmd, '_set_owners_and_modes', watched)
-        restore_cmd._hand_over_restored_files(r.setup, r.saved, machine_ids)
-        assert during[:3] == [(0o700, 0o700)] * 3
+            return real(top, choose, *args)
+        monkeypatch.setattr(project_files, 'set_owners_and_modes', watched)
+        r.hand_over(machine_ids)
+        assert during == [(0o700, 0o700)] * 3
         assert _mode(r.answers) == 0o777 and _mode(r.answers / 'answers.json') == 0o666
         assert _mode(r.shared) == 0o777 and _mode(r.mnt / 'vol') == 0o777
-        assert _mode(r.setup.user_public_dir) == 0o755
+        assert _mode(r.public) == 0o755
 
     def test_without_root_no_owner_is_changed(self, restored, monkeypatch):
         r = restored
         monkeypatch.setattr(os, 'getuid', lambda: 1000)
-        restore_cmd._hand_over_restored_files(r.setup, r.saved, NEW_MACHINES)
-        assert r.owners == {}
+        r.hand_over(NEW_MACHINES)
+        assert r.changed == {} and r.by_name == {}
         assert _mode(r.shared / 'key.pem') == 0o600 and _mode(r.shared) == 0o777
 
-
-class TestTheWalkNeverFollowsALink:
-    def test_owners_and_modes(self, tmp_path, monkeypatch):
-        outside = tmp_path / 'outside'
-        outside.mkdir()
-        (outside / 'passwd').write_text('root')
-        os.chmod(outside / 'passwd', 0o644)
-        os.chmod(outside, 0o755)
-        top = tmp_path / 'top'
-        (top / 'd').mkdir(parents=True)
-        (top / 'd' / 'f').write_text('f')
-        os.symlink(outside / 'passwd', top / 'link_to_file')
-        os.symlink(outside, top / 'link_to_dir')
-        owners = []
-        monkeypatch.setattr(os, 'chown', lambda name, uid, gid, **kw: owners.append((name, kw['follow_symlinks'])))
-        restore_cmd._set_owners_and_modes(str(top), lambda relative, st: ((1, 1), 0o700))
-        # the links themselves change owner; nothing below link_to_dir is visited
-        assert sorted(owners) == [('d', False), ('f', False), ('link_to_dir', False), ('link_to_file', False)]
-        assert _mode(top / 'd' / 'f') == 0o700 and _mode(top / 'd') == 0o700
-        assert _mode(outside / 'passwd') == 0o644 and _mode(outside) == 0o755
-
-    def test_an_entry_swapped_for_a_link_keeps_its_target_untouched(self, tmp_path, capsys):
-        """_set_mode is told what the entry was when it was listed: a link there now is not followed."""
-        target = tmp_path / 'target'
-        target.write_text('root')
-        os.chmod(target, 0o600)
-        directory = tmp_path / 'd'
-        directory.mkdir()
-        (directory / 'was_a_file').write_text('x')
-        listed = os.lstat(directory / 'was_a_file')
-        os.unlink(directory / 'was_a_file')
-        os.symlink(target, directory / 'was_a_file')
-        fd = os.open(directory, os.O_RDONLY)
+    def test_a_project_without_volume_or_public_directory(self, restored):
+        r = restored
+        (r.mnt / 'vol' / 'database').unlink()
+        (r.mnt / 'vol' / 'kept_by_sre').unlink()
+        (r.mnt / 'vol').rmdir()
+        r.mnt.rmdir()
+        project_fd = os.open(r.project, os.O_RDONLY | os.O_DIRECTORY)
         try:
-            with pytest.raises(OSError):
-                restore_cmd._set_mode('was_a_file', fd, listed, 0o666)
+            restore_cmd._hand_over_restored_files(project_fd, None, r.saved, NEW_MACHINES)
         finally:
-            os.close(fd)
-        assert _mode(target) == 0o600
+            os.close(project_fd)
+        assert r.changed == {'answers.json': r.student} and _mode(r.answers) == 0o777
+        assert _mode(r.shared) == 0o700        # not the directory it was given: left as it is
 
-    def test_an_entry_swapped_for_another_file_is_left_alone(self, tmp_path):
-        directory = tmp_path / 'd'
-        directory.mkdir()
-        (directory / 'a').write_text('x')
-        listed = os.lstat(directory / 'a')
-        os.unlink(directory / 'a')
-        (directory / 'spacer').write_text('y')      # so that the new file is not given the same inode
-        (directory / 'a').write_text('another file')
-        os.chmod(directory / 'a', 0o600)
-        fd = os.open(directory, os.O_RDONLY)
-        try:
-            restore_cmd._set_mode('a', fd, listed, 0o666)
-        finally:
-            os.close(fd)
-        assert _mode(directory / 'a') == 0o600
+
+class TestTheHandOverNeverLeavesTheProject:
+    """The tree is the student's once a part of it is open, and on a host where root is given
+    up before the code of a lab it was filled by a process that runs such code: whatever is
+    put there, root changes nothing outside the two directories it was given."""
+
+    @pytest.mark.parametrize('links_protected', [True, False])
+    def test_links_in_the_tree(self, restored, links_protected, capsys):
+        """A link has no descriptor: its own owner is set by its name, not followed, and only
+        where the system keeps a user from giving a name there to a file of the host."""
+        r = restored
+        os.symlink(r.outside / 'passwd', r.shared / 'link_to_file')
+        os.symlink(r.outside, r.shared / 'link_to_dir')
+        r.hand_over(NEW_MACHINES, links_protected=links_protected)
+        assert r.untouched_outside()
+        assert r.owner('notes.txt') == r.student and r.owner('key.pem') == (20131073, 30131073)   # the rest is done
+        messages = capsys.readouterr().err
+        if links_protected:
+            assert r.by_name == {'link_to_file': r.student, 'link_to_dir': r.student}
+        else:
+            assert r.by_name == {}
+            for name in ('link_to_file', 'link_to_dir'):
+                assert f"cannot set the owner or the mode of 'user_public/shared/{name}'" in messages
+
+    def test_a_directory_swapped_for_a_link(self, restored):
+        """shared/ itself: the link is an entry like another, nothing is entered through it
+        and nothing it names is opened to everybody."""
+        r = restored
+        os.rename(r.shared, r.public / 'moved')
+        os.symlink(r.outside, r.shared)
+        r.hand_over(NEW_MACHINES, links_protected=True)
+        assert r.untouched_outside()
+        assert r.by_name == {'shared': r.student}
+
+    def test_a_volume_swapped_for_a_link(self, restored):
+        r = restored
+        os.rename(r.mnt / 'vol', r.mnt / 'moved')
+        os.symlink(r.outside, r.mnt / 'vol')
+        r.hand_over(NEW_MACHINES, links_protected=True)
+        assert r.untouched_outside()
+
+    def test_a_file_of_the_host_given_a_name_in_the_tree(self, restored, capsys):
+        """A hard link to a file outside: it is not given to anybody, and keeps its mode."""
+        r = restored
+        os.link(r.outside / 'passwd', r.shared / 'mine')
+        r.saved['user_public/shared/mine'] = sa.SavedEntry(0o666, (0, 0))
+        r.hand_over(NEW_MACHINES, links_protected=True)
+        assert r.untouched_outside() and 'mine' not in r.changed
+        assert "cannot set the owner or the mode of 'user_public/shared/mine'" in capsys.readouterr().err
+        assert r.owner('key.pem') == (20131073, 30131073)
+
+    def test_no_set_user_id_file_changes_owner_with_its_bit(self, restored):
+        r = restored
+        os.chmod(r.shared / 'notes.txt', 0o4755)
+        del r.saved['user_public/shared/notes.txt']     # the save file says nothing of its mode
+        (r.answers / 'tool').write_text('#!/bin/sh')
+        os.chmod(r.answers / 'tool', 0o4755)
+        r.hand_over(NEW_MACHINES)
+        assert r.owner('notes.txt') == r.owner('tool') == r.student
+        assert _mode(r.shared / 'notes.txt') == 0o755 and _mode(r.answers / 'tool') == 0o666
+
+    def test_a_private_directory_swapped_for_a_link(self, restored):
+        """`.private` named a directory of the host: its `mnt` is not looked for there."""
+        r = restored
+        private = r.project / params.private_dir_name
+        os.rename(private, r.project / 'moved')
+        (r.outside / params.private_mount_dir_name / 'vol').mkdir(parents=True)
+        os.symlink(r.outside, private)
+        r.hand_over(NEW_MACHINES, links_protected=True)
+        assert r.untouched_outside() and _mode(r.outside / params.private_mount_dir_name / 'vol') != 0o777
+
+    def test_an_answers_directory_that_is_a_link_stops_the_hand_over(self, restored):
+        r = restored
+        os.rename(r.answers, r.project / 'moved')
+        os.symlink(r.outside, r.answers)
+        with pytest.raises(OSError):
+            r.hand_over(NEW_MACHINES, links_protected=True)
+        assert r.untouched_outside() and r.changed == {} and r.by_name == {}
+        assert _mode(r.shared) == 0o700        # and nothing was opened
 
 
 # ---------------------------------------------------------------------------

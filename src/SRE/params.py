@@ -154,6 +154,14 @@ update_lab_subdirs = ["sre"]         # entries of lab/ owned by the repository, 
 allow_privileged_machines = True
 disable_volume_mount_on_root_partition = False
 
+# On a host none of whose engines needs root (container_engine, container_engines_allowed and
+# their _by_host forms name "podman" and "kathara-kvm" only), a command gives root up for good
+# before it imports the file of a lab: the code of a lab never runs in a process that is root
+# or that can become root again.  False: such a host works as the others do (the effective uid
+# lowered while the lab is imported, root in reserve).  A host that allows "kathara" is not
+# concerned: its machines are root's on the host whatever the command does.
+root_only_at_entry = True
+
 # For identifying the users, use the environment variable SUDO_USER instead of USER_USERNAME
 # SUDO_USER is set by sudo itself, thus not spoofable (but in some configurations don't give the current USER variable)
 # USER_USERNAME is set by sre-wrapper from USER (spoofable by the user)

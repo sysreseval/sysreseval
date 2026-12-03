@@ -6,6 +6,7 @@ Run with:
 """
 import errno
 import os
+import stat
 import sys
 from pathlib import Path
 from unittest.mock import MagicMock
@@ -62,6 +63,58 @@ def kathara_engine_selected(monkeypatch):
 
 
 @pytest.fixture(autouse=True)
+def root_never_given_up_for_good(monkeypatch):
+    """`utils_privileges._drop_permanently()` does nothing in the tests.  The suite is also run
+    as root, and a command gives root up for good in many places (before the file of a lab is
+    imported on a host whose engines need no root, after a start...): done for real, the test
+    process would be the sre account for every test after it.  A test of the function itself
+    asks for `real_permanent_drop` and replaces the system calls it makes."""
+    from SRE import utils_privileges
+    _REAL.setdefault('drop', utils_privileges._drop_permanently)
+    monkeypatch.setattr(utils_privileges, '_drop_permanently', lambda: None)
+
+
+_REAL = {}      # 'drop': the function of SRE, as it was before the first test
+
+
+@pytest.fixture
+def real_permanent_drop(monkeypatch):
+    """The real `utils_privileges._drop_permanently()` back: for a test that replaced
+    `os.seteuid`, `os.setgroups`, `os.setgid` and `os.setuid`."""
+    from SRE import utils_privileges
+    monkeypatch.setattr(utils_privileges, '_drop_permanently', _REAL['drop'])
+
+
+def _ids_of_the_process():
+    return {'uids': os.getresuid(), 'gids': os.getresgid(), 'groups': sorted(os.getgroups())}
+
+
+@pytest.fixture(autouse=True)
+def ids_of_the_process_kept():
+    """A test run as root that calls a privilege function for real (one of
+    `SRE.utils_privileges` left as it is) lowers the ids of the test process itself, and every
+    test after it fails on a file it may no longer write.  Such a test is told by name, and
+    the ids are put back when they still can be (a drop that keeps root in reserve)."""
+    if not hasattr(os, 'getresuid'):    # macOS: the tests are never root there
+        yield
+        return
+    before = _ids_of_the_process()
+    yield
+    after = _ids_of_the_process()
+    if after == before:
+        return
+    try:
+        os.seteuid(before['uids'][2])       # the saved uid, to be allowed the rest
+        os.setegid(before['gids'][1])
+        os.setgroups(before['groups'])
+        os.seteuid(before['uids'][1])
+    except OSError:
+        pass
+    pytest.fail(f"this test changed the ids of the test process: {before} -> {after}"
+                + ("" if _ids_of_the_process() == before else " (for good: the tests after it are run with them)"))
+
+
+@pytest.fixture(autouse=True)
 def reset_instructor_context():
     """instructor() follows a thread-local flag set by NetScheme0 / Grade0: every test starts
     and ends outside the instructor mode."""
@@ -93,6 +146,25 @@ def tmp_pub_dir(tmp_path, monkeypatch):
     monkeypatch.setattr(params, 'save_tmp_dir', str(pub / 'tmp'))
     monkeypatch.setattr(params, 'web_updates_dir', str(pub / params.web_updates_dir_name))
     return pub
+
+
+@pytest.fixture
+def other_filesystem(monkeypatch):
+    """Directories that look like mount points: add paths to the returned list, their status
+    then names another device."""
+    paths = []
+    real_stat, real_fstat = os.stat, os.fstat
+
+    def elsewhere(st):
+        inodes = {real_stat(path).st_ino for path in paths if os.path.lexists(path)}
+        if st.st_ino not in inodes or not stat.S_ISDIR(st.st_mode):
+            return st
+        return os.stat_result((st.st_mode, st.st_ino, st.st_dev + 1, st.st_nlink, st.st_uid, st.st_gid,
+                               st.st_size, st.st_atime, st.st_mtime, st.st_ctime))
+
+    monkeypatch.setattr(os, 'stat', lambda *args, **kwargs: elsewhere(real_stat(*args, **kwargs)))
+    monkeypatch.setattr(os, 'fstat', lambda fd: elsewhere(real_fstat(fd)))
+    return paths
 
 
 @pytest.fixture

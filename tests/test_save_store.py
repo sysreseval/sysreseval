@@ -344,6 +344,215 @@ class TestTheFilesTheConfigurationImports:
         assert (store.configured, store.usable, store.root) == (True, True, str(store_dir))
 
 
+def what_was_read(store: save_store.HostStore) -> dict:
+    """Everything a `HostStore` keeps, the helper module told by its file."""
+    values = dict(vars(store))
+    values['keys'] = None if store.keys is None else os.path.realpath(store.keys.__file__)
+    return values
+
+
+class TestTheConfigurationReadApart:
+    """On a host where the code of a lab runs in a child of the command without root
+    (`utils_privileges.lab_part`), that child starts with a copy of the memory of the command.
+    The files the configuration of the agent imports hold its secrets: the command has them
+    read by another child, which hands back what the commands use of them and ends."""
+
+    @pytest.fixture
+    def state(self, tmp_path):
+        directory = tmp_path / 'state'
+        directory.mkdir()
+        (directory / '1@@@x@lab.py@@@alice.json').write_text(json.dumps({'owner': 'alice', 'exam': {'id': 'e1'}}))
+        (directory / '2@@@x@lab.py@@@bob.json').write_text(json.dumps({'owner': 'bob', 'exam': {'id': 'e1'}}))
+        return directory
+
+    @pytest.mark.parametrize('saves', [
+        {}, {'local': False}, {'dir': ''}, {'dir': 'relative'}, {'timeout': '45s', 'local_max_per_user': 2},
+        {'max_size_mb': 3, 'min_free_mb': 7, 'local_max_per_instructor': 4}, {'user': 'nobody-of-that-name'}],
+        ids=['usable', 'kept for the web site', 'no directory', 'not readable', 'limits', 'sizes', 'another account'])
+    def test_the_same_store_as_read_in_the_command(self, configure, state, tmp_path, saves):
+        here = what_was_read(configure(top={'state_dir': str(state)}, **saves))
+        apart = save_store.load(str(tmp_path / 'agent.toml'), apart=True)
+        assert apart is save_store.host and what_was_read(apart) == here
+        assert len(apart.exam_projects) == 2 and isinstance(apart.exam_projects, frozenset)
+
+    def test_a_host_without_agent(self, tmp_path):
+        here = what_was_read(save_store.load(str(tmp_path / 'nothing.toml')))
+        assert what_was_read(save_store.load(str(tmp_path / 'nothing.toml'), apart=True)) == here
+        save_store.host = save_store.HostStore()
+
+    def test_a_host_without_the_web_front_end(self, configure, tmp_path):
+        configure()
+        path, helper = str(tmp_path / 'agent.toml'), str(tmp_path / 'no' / 'savestore.py')
+        here = what_was_read(save_store.load(path, helper=helper))
+        apart = save_store.load(path, helper=helper, apart=True)
+        assert what_was_read(apart) == here and apart.reason == save_store.NOT_INSTALLED
+
+    def test_the_store_read_apart_works(self, configure, store_dir, tmp_path):
+        configure()
+        store = save_store.load(str(tmp_path / 'agent.toml'), apart=True)
+        entry = committed(store_dir, owner='alice')
+        assert [e[savestore.KEY_ID] for e in store.list('alice')[save_store.ANSWER_SAVES]] == [entry[savestore.KEY_ID]]
+
+    def test_everything_a_store_keeps_is_handed_over(self):
+        """(A value added to `HostStore` and left out of what the child hands back would be
+        its default on the hosts concerned, and what the file says on the others.)"""
+        handed = set(save_store.HostStore._PLAIN) | {save_store._EXAM_PROJECTS, save_store._HAS_KEYS}
+        assert handed == set(vars(save_store.HostStore()))
+        assert set(save_store.HostStore().plain()) == handed
+        json.dumps(save_store.HostStore().plain())
+
+    def test_no_file_of_the_configuration_is_read_in_the_command(self, configure, tmp_path, monkeypatch):
+        """Nor the files it imports: what they hold never is in the memory of the command."""
+        write_files(tmp_path, {'agent.d/secret.toml': 'token = "the secret of the agent"\n'})
+        configure(top={'import': ['agent.d']})
+        readers = tmp_path / 'readers'
+        toml = save_store._toml
+
+        def read(path):
+            with open(readers, 'a') as f:
+                f.write(f"{os.getpid()} {os.path.basename(path)}\n")
+            return toml(path)
+        monkeypatch.setattr(save_store, '_toml', read)
+        store = save_store.load(str(tmp_path / 'agent.toml'), apart=True)
+        assert store.usable
+        lines = [line.split(' ', 1) for line in readers.read_text().splitlines()]
+        assert sorted(name for _, name in lines) == ['agent.toml', 'secret.toml']
+        assert {int(pid) for pid, _ in lines}.isdisjoint({os.getpid()})
+        assert 'the secret of the agent' not in json.dumps(store.plain())
+
+    @pytest.mark.parametrize('ending', ['an error', 'killed', 'exits', 'no answer'])
+    def test_a_reader_that_does_not_end_well(self, configure, tmp_path, monkeypatch, ending):
+        """The store cannot be used, and says the configuration was not read; no process is left."""
+        configure()
+
+        def read(self, config_file, helper=None):
+            if ending == 'an error':
+                raise RuntimeError('no')
+            if ending == 'killed':
+                os.kill(os.getpid(), 9)
+            if ending == 'exits':
+                raise SystemExit(0)
+            os._exit(0)
+        monkeypatch.setattr(save_store.HostStore, 'read', read)
+        store = save_store.load(str(tmp_path / 'agent.toml'), apart=True)
+        assert (store.usable, store.configured, store.reason) == (False, False, save_store.NOT_READABLE)
+        with pytest.raises(ChildProcessError):
+            os.waitpid(-1, os.WNOHANG)
+
+    def test_an_answer_without_end_is_not_kept(self, configure, tmp_path, monkeypatch):
+        configure()
+        monkeypatch.setattr(save_store, '_PLAIN_LIMIT', 64)
+        store = save_store.load(str(tmp_path / 'agent.toml'), apart=True)
+        assert (store.usable, store.reason) == (False, save_store.NOT_READABLE)
+
+    @pytest.mark.parametrize('values', [None, [], 'text', {}, {'configured': True}, 5])
+    def test_what_is_no_answer(self, values):
+        store = save_store.HostStore()
+        store.take(values)
+        assert (store.usable, store.configured, store.reason) == (False, False, save_store.NOT_READABLE)
+
+    def test_an_answer_that_misses_one_value(self, configure):
+        plain = configure().plain()
+        for name in plain:
+            store = save_store.HostStore()
+            store.take({key: value for key, value in plain.items() if key != name})
+            assert (store.usable, store.reason) == (False, save_store.NOT_READABLE), name
+
+
+class TestTheStateFilesOfTheAgent:
+    """Read by root at entry, in a directory that is under one of the sre account: only regular
+    files, never through a link, never waiting."""
+
+    def test_a_link_is_not_followed(self, tmp_path):
+        state, outside = tmp_path / 'state', tmp_path / 'outside.json'
+        state.mkdir()
+        outside.write_text(json.dumps({'exam': {'id': 'e1'}}))
+        (state / '1@@@x@lab.py@@@alice.json').symlink_to(outside)
+        assert save_store.exam_projects(str(state)) == frozenset()
+
+    def test_a_fifo_is_not_waited_for(self, tmp_path):
+        state = tmp_path / 'state'
+        state.mkdir()
+        os.mkfifo(state / '1@@@x@lab.py@@@alice.json')
+        (state / '2@@@x@lab.py@@@bob.json').write_text(json.dumps({'exam': {'id': 'e1'}}))
+        assert save_store.exam_projects(str(state)) == {'2@@@x@lab.py@@@bob'}
+
+    def test_a_directory_and_a_file_without_end(self, tmp_path, monkeypatch):
+        state = tmp_path / 'state'
+        state.mkdir()
+        (state / '1@@@x@lab.py@@@alice.json').mkdir()
+        (state / '2@@@x@lab.py@@@bob.json').write_text(json.dumps({'exam': {'id': 'e1'}, 'more': 'x' * 4096}))
+        (state / '3@@@x@lab.py@@@carol.json').write_text(json.dumps({'exam': {'id': 'e1'}}))
+        monkeypatch.setattr(save_store, '_STATE_FILE_LIMIT', 1024)
+        before = set(os.listdir('/dev/fd'))
+        assert save_store.exam_projects(str(state)) == {'3@@@x@lab.py@@@carol'}
+        assert set(os.listdir('/dev/fd')) == before         # the directory refused is closed too
+
+    def test_what_is_no_text(self, tmp_path):
+        state = tmp_path / 'state'
+        state.mkdir()
+        (state / '1@@@x@lab.py@@@alice.json').write_bytes(b'\xff\xfe{"exam": {}}')
+        (state / '2@@@x@lab.py@@@bob.json').write_text('[{"exam": {}}]')
+        assert save_store.exam_projects(str(state)) == frozenset()
+
+
+class _HelperOfTheTest:
+    """What a `SaveReader` asks of the process of the helper."""
+
+    def __init__(self, content: bytes, returncode: int = 0, stderr: bytes = b''):
+        self.stdout, self.returncode, self._stderr = io.BytesIO(content), returncode, stderr
+        self.heard = 0
+
+    def communicate(self, timeout=None):
+        self.heard += 1
+        return b'', self._stderr
+
+
+class TestASaveReadByAChildOfTheCommand:
+    """The part of a restore that runs the lab reads the save, in a child of the command; the
+    helper of the store is the command's child, and is the command's to hear out."""
+
+    def test_the_child_reads_and_leaves_the_helper_to_the_command(self, configure, monkeypatch):
+        store = configure()
+        helper = _HelperOfTheTest(b'what the save holds')
+        source = save_store.SaveReader(store, helper)
+        monkeypatch.setattr(save_store.os, 'getpid', lambda: source._pid + 1)       # in the child
+        assert source.read() == b'what the save holds' and source.read() == b''
+        assert source.ended and helper.heard == 0
+
+    def test_the_command_then_hears_it(self, configure):
+        """(The command has its own object: the child's ended in the child.)"""
+        store = configure()
+        helper = _HelperOfTheTest(b'', returncode=savestore.EXIT_REFUSED, stderr=b'{"error": "damaged"}')
+        source = save_store.SaveReader(store, helper)
+        with pytest.raises(save_store.StoreRefused):
+            source.drain()
+        assert helper.heard == 1 and source.ended
+
+    def test_a_real_child(self, configure, store_dir, tmp_path):
+        """A save of the store read whole by a forked child; the command hears the helper end."""
+        store = configure()
+        entry = committed(store_dir, owner='alice')
+        source = store.reader('alice', entry[savestore.KEY_ID])
+        result = tmp_path / 'read by the child'
+        pid = os.fork()
+        if pid == 0:
+            status = 1
+            try:
+                content = b''
+                while piece := source.read(1024):
+                    content += piece
+                result.write_bytes(content + (b'' if source.ended else b' (not ended)'))
+                status = 0
+            finally:
+                os._exit(status)
+        assert os.waitpid(pid, 0)[1] == 0
+        assert result.read_bytes() == save_bytes()
+        assert not source.ended
+        source.drain()
+        assert source.ended and source.proc.returncode == 0 and source.refusal() is None
+
+
 # ---------------------------------------------------------------------------------------------
 # the operations, through the helper
 # ---------------------------------------------------------------------------------------------

@@ -3,18 +3,20 @@
 dir while still root: the containers run as host root and leave root-owned files in shared/
 and in the volume dirs that the sre user cannot delete (`wipe` used to drop its privileges
 first, die on the first PermissionError and skip the remaining projects).  The privilege
-helpers and the forked Kathara wipe are simulated; every `shutil.rmtree` call records the
-simulated euid in effect.
+helpers and the forked Kathara wipe are simulated; every removal of the entries of a directory
+(`project_files.remove_entries`) records the simulated euid in effect.
+
+The two directories are the sre account's: what they hold is removed by descriptors, and on a
+host where root is given up before the code of a lab an engine that needs no root is wiped
+without it (`TestWhereRootIsGivenUpBeforeALab`).
 """
-import os
-import shutil
 from pathlib import Path
 from unittest.mock import MagicMock
 
 import docker.errors
 import pytest
 
-from SRE import params
+from SRE import params, project_files
 from SRE import wipe as wipe_mod
 from SRE.engine import kathara_engine
 
@@ -27,9 +29,12 @@ class _FakeProcess:
 
     wiped = []      # the engine each process was started for
 
+    record = staticmethod(lambda name: None)   # told the engine of each process (the fixture's)
+
     def __init__(self, target=None, args=()):
         self.killed = False
         self.wiped.append(args[0] if args else None)
+        self.record(args[0] if args else None)
 
     def start(self):
         pass
@@ -47,12 +52,12 @@ class _FakeProcess:
 @pytest.fixture
 def wipe_env(monkeypatch, tmp_path):
     """Initial state: after sre.py's temporary drop (ruid=0, euid=sre_uid).  `events` keeps the
-    order of the gain, of the `shutil.rmtree` calls (with the euid in effect), of the docker
-    fallback and of the drop."""
+    order of the gain, of the removals (with the euid in effect), of the docker fallback and
+    of the drop."""
     base = tmp_path.resolve()
     state = {'uid': 0, 'euid': SRE_UID, 'events': [],
-             'projects': base / 'projects', 'home_sre': base / 'home_sre'}
-    state['projects'].mkdir()
+             'projects': base / 'pub' / 'projects', 'home_sre': base / 'home_sre'}
+    state['projects'].mkdir(parents=True)
     state['home_sre'].mkdir()
 
     def fake_gain_privileges():
@@ -64,18 +69,28 @@ def wipe_env(monkeypatch, tmp_path):
         state['uid'] = state['euid'] = SRE_UID
         state['events'].append(('drop', 'permanent'))
 
-    real_rmtree = shutil.rmtree
+    def fake_drop_temp():
+        if state['uid'] == 0:
+            state['euid'] = SRE_UID
+        state['events'].append(('lower',))
 
-    def recording_rmtree(path, *args, **kwargs):
-        state['events'].append(('rmtree', Path(path), state['euid']))
-        return real_rmtree(path, *args, **kwargs)
+    real_remove_entries = project_files.remove_entries
+
+    def recording_remove_entries(path, errors, keep=frozenset(), base=None):
+        if Path(path).exists():
+            state['events'].append(('remove', Path(path), state['euid']))
+        return real_remove_entries(path, errors, keep=keep, base=base)
 
     monkeypatch.setattr(wipe_mod, 'gain_privileges', fake_gain_privileges)
     monkeypatch.setattr(wipe_mod, 'drop_privileges_permanently', fake_drop_perm)
+    monkeypatch.setattr(wipe_mod, 'drop_privileges_temporarily', fake_drop_temp)
+    monkeypatch.setattr(_FakeProcess, 'record',
+                        staticmethod(lambda name: state['events'].append(('wipe', name, state['euid']))))
     monkeypatch.setattr(wipe_mod, '_docker_wipe', lambda name=None: state['events'].append(('docker_wipe',)))
     monkeypatch.setattr(_FakeProcess, 'wiped', [])
     monkeypatch.setattr(wipe_mod.multiprocessing, 'Process', _FakeProcess)
-    monkeypatch.setattr(shutil, 'rmtree', recording_rmtree)
+    monkeypatch.setattr(project_files, 'remove_entries', recording_remove_entries)
+    monkeypatch.setattr(params, 'sre_pub_dir', str(base / 'pub'))
     monkeypatch.setattr(params, 'sre_projects_dir', str(state['projects']))
     monkeypatch.setattr(params, 'sre_user_public_dir', str(state['home_sre']))
     return state
@@ -108,18 +123,40 @@ class TestWipe:
         wipe_mod.wipe()
         assert list(wipe_env['projects'].iterdir()) == []
         assert list(wipe_env['home_sre'].iterdir()) == []
-        rmtrees = [e for e in wipe_env['events'] if e[0] == 'rmtree']
-        assert len(rmtrees) == 4 and all(e[2] == 0 for e in rmtrees), wipe_env['events']
-        assert wipe_env['events'][0] == ('gain',)
-        assert wipe_env['events'][-1] == ('drop', 'permanent')
-        assert ('docker_wipe',) not in wipe_env['events']
+        assert wipe_env['events'] == [('gain',), ('wipe', 'kathara', 0),
+                                      ('remove', wipe_env['projects'], 0), ('remove', wipe_env['home_sre'], 0),
+                                      ('drop', 'permanent')]
 
-    def test_keeps_lost_and_found_and_mount_points(self, wipe_env, monkeypatch):
+    def test_a_link_is_removed_and_not_what_it_names(self, wipe_env, tmp_path):
+        """The two directories are the account's: a link put there to a directory of the host
+        goes, the directory stays as it is."""
+        _populate(wipe_env)
+        victim = tmp_path.resolve() / 'victim'
+        (victim / 'sub').mkdir(parents=True)
+        (victim / 'sub' / 'kept').write_text('kept')
+        (wipe_env['projects'] / '20260101000002@@@lab_c@@@em').symlink_to(victim)
+        (wipe_env['home_sre'] / 'lab_a' / 'shared' / 'planted').symlink_to(victim)
+        wipe_mod.wipe()
+        assert list(wipe_env['projects'].iterdir()) == [] and list(wipe_env['home_sre'].iterdir()) == []
+        assert (victim / 'sub' / 'kept').read_text() == 'kept'
+
+    def test_a_projects_directory_that_is_a_link_is_not_emptied_through(self, wipe_env, tmp_path, capsys):
+        victim = tmp_path.resolve() / 'victim'
+        victim.mkdir()
+        (victim / 'kept').write_text('kept')
+        wipe_env['projects'].rmdir()
+        wipe_env['projects'].symlink_to(victim)
+        with pytest.raises(SystemExit) as e:
+            wipe_mod.wipe()
+        assert e.value.code == 1 and str(wipe_env['projects']) in capsys.readouterr().err
+        assert (victim / 'kept').exists()
+
+    def test_keeps_lost_and_found_and_mount_points(self, wipe_env, other_filesystem):
         _populate(wipe_env)
         (wipe_env['home_sre'] / 'lost+found' / 'x').mkdir(parents=True)
         mounted = wipe_env['home_sre'] / 'mounted'
         (mounted / 'x').mkdir(parents=True)
-        monkeypatch.setattr(os.path, 'ismount', lambda p: Path(p) == mounted)
+        other_filesystem.append(str(mounted))
         wipe_mod.wipe()
         assert {p.name for p in wipe_env['home_sre'].iterdir()} == {'lost+found', 'mounted'}
         assert (mounted / 'x').is_dir()
@@ -129,7 +166,7 @@ class TestWipe:
         wipe_env['projects'].rmdir()
         wipe_env['home_sre'].rmdir()
         wipe_mod.wipe()
-        assert wipe_env['events'] == [('gain',), ('drop', 'permanent')]
+        assert wipe_env['events'] == [('gain',), ('wipe', 'kathara', 0), ('drop', 'permanent')]
 
     def test_failure_does_not_stop_the_removal(self, wipe_env, unremovable, capsys):
         layout = _populate(wipe_env)
@@ -172,13 +209,14 @@ class TestWipe:
         assert exit_info.value.code == 1
         assert "the machines of the projects may still run: cannot run podman: no user manager" in capsys.readouterr().err
         kinds = [event[0] for event in wipe_env['events']]
-        assert kinds.index('docker_wipe') < kinds.index('rmtree') < kinds.index('drop')
+        assert kinds.index('docker_wipe') < kinds.index('remove') < kinds.index('drop')
         assert not list(wipe_env['projects'].iterdir())
 
     def test_failed_kathara_wipe_falls_back_to_docker(self, wipe_env, monkeypatch):
         monkeypatch.setattr(_FakeProcess, 'exitcode', 1)
         wipe_mod.wipe()
-        assert wipe_env['events'] == [('gain',), ('docker_wipe',), ('drop', 'permanent')]
+        assert [event for event in wipe_env['events'] if event[0] != 'remove'] == [
+            ('gain',), ('wipe', 'kathara', 0), ('docker_wipe',), ('drop', 'permanent')]
 
 
 class _FakeDockerObject:
@@ -300,3 +338,51 @@ class TestWipeOfEveryEngine:
         assert ("the machines of the projects may still run: podman: cannot run podman: no user manager"
                 in capsys.readouterr().err)
         assert list(wipe_env['projects'].iterdir()) == []        # the directories are removed all the same
+
+
+class TestWhereRootIsGivenUpBeforeALab:
+    """A host none of whose engines needs root (`root_only_at_entry`): its engines are wiped
+    with the rights of the account, and root is raised for the directories alone."""
+
+    @pytest.fixture(autouse=True)
+    def _host(self, monkeypatch):
+        monkeypatch.setattr(params, 'container_engine', 'podman')
+        monkeypatch.setattr(params, 'container_engines_allowed', ('podman', 'kathara-kvm'))
+        monkeypatch.setattr(wipe_mod, 'root_only_at_entry', lambda: True)
+
+    def test_the_engines_without_root_the_directories_with(self, wipe_env):
+        _populate(wipe_env)
+        wipe_mod.wipe()
+        assert wipe_env['events'] == [('lower',), ('wipe', 'podman', SRE_UID),
+                                      ('lower',), ('wipe', 'kathara-kvm', SRE_UID),
+                                      ('gain',),
+                                      ('remove', wipe_env['projects'], 0), ('remove', wipe_env['home_sre'], 0),
+                                      ('drop', 'permanent')]
+        assert list(wipe_env['projects'].iterdir()) == [] and list(wipe_env['home_sre'].iterdir()) == []
+
+    def test_the_forced_wipe_of_such_an_engine_has_no_root_either(self, wipe_env, monkeypatch):
+        monkeypatch.setattr(_FakeProcess, 'exitcode', 1)
+        monkeypatch.setattr(wipe_mod, '_docker_wipe',
+                            lambda name=None: wipe_env['events'].append(('forced', name, wipe_env['euid'])))
+        wipe_mod.wipe()
+        assert [event for event in wipe_env['events'] if event[0] == 'forced'] == [
+            ('forced', 'podman', SRE_UID), ('forced', 'kathara-kvm', SRE_UID)]
+
+    def test_a_project_left_by_an_engine_that_needs_root_is_wiped_with_it(self, wipe_env):
+        """The host ran Kathara before: what a project still there records is wiped by its
+        engine, as root, and the engines of the host after it without."""
+        from SRE import origin
+        layout = _populate(wipe_env)
+        origin.write_origin(params.origin_filename(layout['rln_a']), params.origin_local, 'em', engine='kathara')
+        wipe_mod.wipe()
+        assert [event for event in wipe_env['events'] if event[0] == 'wipe'] == [
+            ('wipe', 'podman', SRE_UID), ('wipe', 'kathara-kvm', SRE_UID), ('wipe', 'kathara', 0)]
+        assert wipe_env['events'][-3:] == [('remove', wipe_env['projects'], 0), ('remove', wipe_env['home_sre'], 0),
+                                           ('drop', 'permanent')]
+
+    def test_with_the_parameter_off_such_a_host_works_as_the_others(self, wipe_env, monkeypatch):
+        monkeypatch.setattr(wipe_mod, 'root_only_at_entry', lambda: False)
+        wipe_mod.wipe()
+        assert wipe_env['events'] == [('gain',), ('wipe', 'podman', 0), ('wipe', 'kathara-kvm', 0),
+                                      ('remove', wipe_env['projects'], 0), ('remove', wipe_env['home_sre'], 0),
+                                      ('drop', 'permanent')]

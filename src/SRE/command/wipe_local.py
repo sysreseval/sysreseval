@@ -13,8 +13,8 @@ The origin is the one of the origin file of each project (``origin.py``, what ``
 shows).  A project without a usable origin file (started by an older sre: the ``?`` of
 ``sre status``) cannot be told from a web one: it is left running too, and named in a warning.
 
-Each project is stopped like ``sre stop-all`` does (``stop.stop_running_lab`` with the ``lab_hash``
-of its ``info.json``); nothing else is removed: no Kathara wipe, no stray entry of the projects
+Each project is stopped like ``sre stop-all`` does (``stop.stop_running_lab`` without loading its
+lab module); nothing else is removed: no Kathara wipe, no stray entry of the projects
 dir, and a project without ``info.json`` (a start in progress or failed) is left alone.
 """
 import sys

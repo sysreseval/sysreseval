@@ -20,6 +20,7 @@ before the privileges of the command are dropped.
 """
 import contextlib
 import datetime
+import errno
 import glob
 import importlib.util
 import json
@@ -30,6 +31,7 @@ import re
 import shutil
 import signal
 import socket
+import stat
 import subprocess
 import sys
 import tomllib
@@ -199,6 +201,36 @@ class HostStore:
         self.keys = None                    # the helper as a module: the keys of a save, the validators
         #: the running projects the web agent marks as projects of an exam of the web site
         self.exam_projects = frozenset()
+
+    #: what this object keeps of the configuration, but the helper as a module (``keys``)
+    _PLAIN = ('configured', 'reason', 'root', 'uid', 'gid', 'max_bytes', 'min_free_mb', 'timeout', 'max_per_user',
+              'max_per_instructor', 'helper')
+
+    def plain(self) -> dict:
+        """What :meth:`read` found, as plain data: what a process that read the configuration
+        hands to another one (:func:`load`)."""
+        values = {name: getattr(self, name) for name in self._PLAIN}
+        values[_EXAM_PROJECTS] = sorted(self.exam_projects)
+        values[_HAS_KEYS] = self.keys is not None
+        return values
+
+    def take(self, values: dict | None):
+        """Fill this object from the :meth:`plain` of another one; ``None``, or values that are
+        not that: the configuration could not be read."""
+        try:
+            taken = {name: values[name] for name in self._PLAIN}
+            projects = frozenset(str(name) for name in values[_EXAM_PROJECTS])
+            has_keys = values[_HAS_KEYS] is True
+        except (KeyError, TypeError):
+            self.reason = NOT_READABLE
+            return
+        for name, value in taken.items():
+            setattr(self, name, value)
+        self.exam_projects = projects
+        if has_keys:
+            self.keys = load_helper(self.helper)
+            if self.keys is None and not self.reason:
+                self.reason = NOT_INSTALLED
 
     @property
     def usable(self) -> bool:
@@ -442,11 +474,20 @@ class SaveReader:
         self.store, self.proc = store, proc
         self.ended = False
         self._refusal = None
+        self._pid = os.getpid()     # the process the helper is a child of
+
+    def fileno(self) -> int:
+        return self.proc.stdout.fileno()
 
     def _end(self):
         if self.ended:
             return
         self.ended = True
+        if os.getpid() != self._pid:
+            # read by a child of the command (the part of a restore that runs the lab, on a host
+            # where it has no root): the helper is the command's to hear out (`drain()` there);
+            # here its status is not known, and its last words must stay for the command
+            return
         try:
             _, stderr = self.proc.communicate(timeout=self.store.timeout)
         except subprocess.TimeoutExpired:
@@ -513,6 +554,29 @@ def load_helper(path: str):
     return module
 
 
+_STATE_FILE_LIMIT = 1 << 20     # a state file of the agent is a few hundred bytes
+_PLAIN_LIMIT = 16 << 20         # HostStore.plain(): the names of the exam projects are most of it
+_EXAM_PROJECTS, _HAS_KEYS = 'exam_projects', 'keys'
+
+
+def _regular_file(path: str, limit: int) -> bytes:
+    """The content of the regular file *path*, opened without following a link nor waiting;
+    ``OSError`` for anything else, and beyond *limit* bytes."""
+    fd = os.open(path, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK | getattr(os, 'O_NOCTTY', 0))
+    try:
+        # (asked of the descriptor itself: `os.fdopen` leaves open the one of a directory it refuses)
+        if not stat.S_ISREG(os.fstat(fd).st_mode):
+            raise OSError(errno.EINVAL, "not a regular file", path)
+    except OSError:
+        os.close(fd)
+        raise
+    with os.fdopen(fd, 'rb') as f:
+        content = f.read(limit + 1)
+    if len(content) > limit:
+        raise OSError(errno.EFBIG, "file too large", path)
+    return content
+
+
 def exam_projects(state_dir: str) -> frozenset:
     """The running projects the web agent of the host marks as projects of an exam of the web
     site (the ``exam`` of their state file, ``Registry.write_state``): the owner of such a
@@ -526,8 +590,9 @@ def exam_projects(state_dir: str) -> frozenset:
         if not name.endswith('.json') or name.startswith('.'):
             continue
         try:
-            with open(os.path.join(state_dir, name), encoding='utf-8') as f:
-                state = json.load(f)
+            # the directory is under one of the account: never a link, a fifo or a file without
+            # end put in the place of a state file (the reader is root)
+            state = json.loads(_regular_file(os.path.join(state_dir, name), _STATE_FILE_LIMIT).decode('utf-8'))
         except (OSError, ValueError):
             continue
         if isinstance(state, dict) and state.get(STATE_EXAM_KEY) is not None:
@@ -557,9 +622,51 @@ def fullname_of(username: str) -> str:
 host = HostStore()
 
 
-def load(config_file: str | None = None, helper: str | None = None) -> HostStore:
-    """Read what this host says of the saved projects, once, before the privileges are dropped."""
+def load(config_file: str | None = None, helper: str | None = None, apart: bool = False) -> HostStore:
+    """Read what this host says of the saved projects, once, before the privileges are dropped.
+
+    *apart*: the configuration is read by a child of this process, which hands back what
+    :class:`HostStore` keeps of it and ends.  The files the configuration imports hold the
+    secrets of the agent: on a host where the code of a lab later runs in a child of the
+    command (``utils_privileges.lab_part``), which starts with a copy of its memory, nothing
+    of those files may ever have been in that memory."""
     global host
     host = HostStore()
-    host.read(config_file or params.agent_config_file, helper)
+    if apart:
+        host.take(_read_apart(config_file or params.agent_config_file, helper))
+    else:
+        host.read(config_file or params.agent_config_file, helper)
     return host
+
+
+def _read_apart(config_file: str, helper: str | None) -> dict | None:
+    """``HostStore.plain()`` of the configuration, read in a child process; ``None`` when that
+    process did not end well."""
+    read_end, write_end = os.pipe()
+    sys.stdout.flush()
+    sys.stderr.flush()
+    pid = os.fork()
+    if pid == 0:
+        status = 1
+        try:
+            os.close(read_end)
+            store = HostStore()
+            store.read(config_file, helper)
+            with os.fdopen(write_end, 'w', encoding='utf-8') as answer:
+                json.dump(store.plain(), answer)
+            status = 0
+        except BaseException:
+            pass
+        finally:
+            os._exit(status)
+    os.close(write_end)
+    with os.fdopen(read_end, 'rb') as answer:
+        raw = answer.read(_PLAIN_LIMIT + 1)
+    _, status = os.waitpid(pid, 0)
+    if status != 0 or len(raw) > _PLAIN_LIMIT:
+        return None
+    try:
+        values = json.loads(raw.decode('utf-8'))
+    except ValueError:
+        return None
+    return values if isinstance(values, dict) else None

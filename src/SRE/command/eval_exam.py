@@ -5,7 +5,7 @@ from pathlib import Path
 from .. import params
 from ..utils import error_quit
 from .pre_start_exam import _get_running_labs
-from .eval import do_eval, evaluation_groups
+from .eval import do_eval, evaluation_groups, evaluations_without_root
 from .save_records import save_exam_records_for_project
 
 
@@ -22,6 +22,8 @@ def action_eval_exam():
         for running_lab_name, _ in instances
     ]
 
+    # (on a host whose engines need no root: root is given up here, in the main thread)
+    running_lab_names = evaluations_without_root(running_lab_names)
     for group in evaluation_groups(running_lab_names):
         with ThreadPoolExecutor() as executor:
             futures = {

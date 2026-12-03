@@ -6,7 +6,7 @@ from pathlib import Path
 from .. import params
 from ..utils import error_quit
 from .pre_start_exam import _get_running_labs
-from .eval import do_eval, evaluation_groups
+from .eval import do_eval, evaluation_groups, evaluations_without_root
 from .save_records import save_exam_records_for_project
 
 
@@ -26,6 +26,8 @@ def action_end_exam():
         for running_lab_name, _ in instances
     ]
 
+    # (the projects left by an engine the host gave up are named and left out)
+    running_lab_names = evaluations_without_root(running_lab_names)
     for group in evaluation_groups(running_lab_names):
         with ThreadPoolExecutor() as executor:
             futures = {

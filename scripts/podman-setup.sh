@@ -542,6 +542,15 @@ if id -Gn "$user" | tr ' ' '\n' | grep -qx "$(getent group "$cli_gid" | cut -d: 
 else
     say "the groups of $user: $(id -Gn "$user")"
 fi
+# What sre runs the code of a lab as once it has given root up: the account, the group
+# docker_gid, no other group.  A Docker daemon that answers it is root for whoever asks.
+docker_socket="$(param docker_socket_path)"
+if [ -S "$docker_socket" ] && setpriv --reuid "$user" --regid "$cli_gid" --clear-groups test -w "$docker_socket" 2>/dev/null; then
+    note "the Docker daemon of this host ($docker_socket) answers what sre runs a lab as ($user, group $(getent group "$cli_gid" | cut -d: -f1)): the code of a lab can ask it for anything root does, so giving root up before a lab is loaded (root_only_at_entry of params.py) protects nothing on this host."
+    note "That is the price of a Docker store kept beside Podman (the images copied from it: images_from_other_stores, sre preload-images --from-other-stores). Without that need: remove Docker, or disable docker.service and docker.socket, or set docker_gid to $gid."
+else
+    say "no Docker daemon answers $user with the group $cli_gid ($docker_socket)"
+fi
 echo "The Podman engine is ready on this host: $ranges project(s) at a time, each in a uid range of its own."
 engines="$("$PYTHON" -W ignore -c 'import sys; sys.path.insert(0, sys.argv[1]); from SRE import params; print(" ".join(params.host_allowed_engines()))' "$SRC" 2>/dev/null || true)"
 say "the engines this host allows (params.py): ${engines:-unknown}"

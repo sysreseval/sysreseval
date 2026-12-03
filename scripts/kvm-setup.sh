@@ -272,3 +272,12 @@ esac
 if command -v VBoxManage >/dev/null 2>&1; then
     note "VirtualBox is installed here: while the virtual machine of SRE runs no VirtualBox machine can start, and a lab that needs it is refused while a VirtualBox machine runs"
 fi
+# What sre runs the code of a lab as once it has given root up: sre_user, the group docker_gid,
+# no other group.  A Docker daemon of the host (not the one of the virtual machine) that
+# answers it is root for whoever asks.
+lab_user="$(param sre_user)"; docker_socket="$(param docker_socket_path)"
+if [ -S "$docker_socket" ] && command -v setpriv >/dev/null 2>&1 \
+        && setpriv --reuid "$lab_user" --regid "$cli_gid" --clear-groups test -w "$docker_socket" 2>/dev/null; then
+    note "the Docker daemon of this host ($docker_socket) answers what sre runs a lab as ($lab_user, group $(getent group "$cli_gid" | cut -d: -f1)): the code of a lab can ask it for anything root does, so giving root up before a lab is loaded (root_only_at_entry of params.py) protects nothing on this host"
+    note "that is the price of a Docker store kept on the host (the Kathara engine allowed beside this one, or the images copied from it: images_from_other_stores, sre preload-images --from-other-stores); without that need: remove Docker from the host, or disable docker.service and docker.socket, or set docker_gid to the group of $lab_user"
+fi

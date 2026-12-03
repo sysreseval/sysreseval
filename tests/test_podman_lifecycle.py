@@ -59,6 +59,7 @@ from test_docker_lifecycle import (  # noqa: E402, F401  (no_exam: a fixture)
     PROJECTS, R1_VLAN10, ROOT_OWNED_DIRS_CMD, SAVED_WITH_DOCKER, SHARED_LAB, SRE_PY, STUDENT, SWITCH_LAB,
     _archive_of_another_engine, _assert_instructor_project, _assert_normal_project, _assert_owned_by_sre, _info,
     _lab_hash, _operations_log, _project_dirs, _sre, _sre_user, _user_public_dir, _with_inner_archive, no_exam)
+import who_runs_lab  # noqa: E402
 
 ENGINE = PodmanEngine()     # asked as root: its commands run as the sre account, like those of the CLI
 START_TIMEOUT = 1800        # seconds: the first start pulls the image and copies it for the uid range
@@ -958,8 +959,9 @@ class TestPrivilegedMachines:
     def test_the_code_of_a_lab_never_runs_as_root(self, labs_dir, projects, tmp_path, no_exam):
         """A lab with a privileged machine is handled like any other with this engine: its
         states and its grade run in a process that has dropped root for good, as the sre user
-        with the group of the command.  The `save` state runs with root kept aside for the files
-        of the project (the real uid), never as the effective uid."""
+        with the group of the command.  The `save` state never runs as the effective uid of
+        root; where root is given up before the code of a lab (`TestRootOnlyAtEntry`), it runs
+        like the others in a process that has none of root left."""
         if not params.allow_privileged_machines:
             pytest.skip("params.allow_privileged_machines is False")
         dropped = f"({params.sre_uid}, {params.sre_uid}, {params.sre_uid}) " \
@@ -980,6 +982,8 @@ class TestPrivilegedMachines:
         rc, out = _run(running_lab_name, 'client', 'cat /root/ids_save')
         real, effective, saved = (int(n) for n in re.findall(r'\d+', out)[:3])
         assert effective == params.sre_uid, out
+        if who_runs_lab.ROOT_ONLY_AT_ENTRY:
+            assert out == dropped
         _stop(running_lab_name, lab_hash)
         assert _left_running() == []
 
@@ -1000,6 +1004,53 @@ class TestPrivilegedMachines:
         for running_lab_name in (first, second):
             archives = [p for d in params.archive_dirs if os.path.isdir(d) for p in Path(d).rglob(f'*{running_lab_name}*')]
             assert len(archives) >= 3, (running_lab_name, archives)
+
+
+# ---------------------------------------------------------------------------
+# Root only at entry
+# ---------------------------------------------------------------------------
+
+@pytest.fixture(scope='module')
+def lab_that_tells(labs_dir):
+    return who_runs_lab.Trace(labs_dir)
+
+
+@pytest.fixture
+def trace(lab_that_tells):
+    lab_that_tells.reset()
+    yield lab_that_tells
+    lab_that_tells.reset()
+
+
+@pytest.fixture
+def host(projects):
+    return who_runs_lab.Host(projects, stop=_stop, left=_everything, start_timeout=START_TIMEOUT)
+
+
+class TestRootOnlyAtEntry:
+    """On a host whose engines need no root, the code of a lab never runs in a process that is
+    root or can become root again, and the two commands that still need root once the lab has
+    run (`save`, `restore`) run it in a process of its own.  The lab, which tells who runs it at
+    each of its points, and the scenarios: `who_runs_lab.py`."""
+
+    def test_every_command_that_runs_the_code_of_a_lab(self, host, trace, tmp_path, no_exam):
+        who_runs_lab.the_commands_of_a_project(host, trace, tmp_path)
+
+    def test_the_commands_of_an_exam(self, host, trace, no_exam):
+        who_runs_lab.the_commands_of_an_exam(host, trace)
+
+    def test_stop_of_a_project_whose_lab_no_longer_loads(self, host, trace):
+        who_runs_lab.a_project_whose_lab_no_longer_loads(host, trace)
+
+    def test_stop_removes_what_a_student_left_in_shared(self, host, trace, tmp_path):
+        who_runs_lab.what_a_student_left_in_shared(host, trace, tmp_path)
+
+    @pytest.mark.parametrize('point', ['scheme', 'restore'])
+    def test_a_restore_that_fails_leaves_nothing(self, host, trace, tmp_path, point):
+        who_runs_lab.a_restore_that_fails(host, trace, tmp_path, point)
+
+    def test_a_killed_save_leaves_no_process(self, host, trace, tmp_path):
+        who_runs_lab.a_save_whose_command_is_killed(host, trace, tmp_path)
 
 
 # ---------------------------------------------------------------------------

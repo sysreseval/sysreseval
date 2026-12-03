@@ -25,10 +25,12 @@ Nothing here reads the real process state: every function takes plain values (se
 """
 import json
 import os
+import stat
 
 from . import params
 
 _ORIGINS = (params.origin_local, params.origin_web)
+_MAX_SIZE = 4096    # what `write_origin` writes is a hundred bytes
 
 
 def project_origin(env, *, by_sudo: bool) -> str:
@@ -52,9 +54,28 @@ def write_origin(path, origin: str, user: str, engine: str | None = None) -> Non
 
 
 def _content(path) -> dict | None:
+    """What the origin file *path* holds.  The file is the account's, and commands that are
+    still root read the one of every project at their entry: it is opened without following a
+    link and without waiting (a fifo, a device put in its place), must be a regular file, and
+    no more than ``_MAX_SIZE`` bytes of it are read."""
     try:
-        with open(path, encoding='utf-8') as f:
-            data = json.load(f)
+        fd = os.open(path, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK | getattr(os, 'O_NOCTTY', 0))
+    except OSError:
+        return None
+    try:
+        # (asked of the descriptor itself: `os.fdopen` leaves open the one of a directory it refuses)
+        regular = stat.S_ISREG(os.fstat(fd).st_mode)
+    except OSError:
+        regular = False
+    if not regular:
+        os.close(fd)
+        return None
+    try:
+        with os.fdopen(fd, 'rb') as f:
+            raw = f.read(_MAX_SIZE + 1)
+        if len(raw) > _MAX_SIZE:
+            return None
+        data = json.loads(raw.decode('utf-8'))
     except (OSError, ValueError):
         return None
     return data if isinstance(data, dict) else None

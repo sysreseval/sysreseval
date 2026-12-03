@@ -3,7 +3,6 @@ import importlib
 import json
 import math
 import os
-import shutil
 import sys
 import re
 import logging
@@ -33,12 +32,6 @@ def log_error(error):
 def log_debug(message):
     if not SRE.args.user:
         print(f"{message}", file=sys.stderr)
-
-
-def remove_tree(path, errors: list[str]) -> None:
-    """`shutil.rmtree(path)` that goes on after a failure: each entry that could not be removed
-    is appended to *errors* as "<path>: <error>" instead of raising."""
-    shutil.rmtree(path, onexc=lambda function, p, exc: errors.append(f"{p}: {exc}"))
 
 
 def cannot_remove_message(errors: list[str]) -> str:
@@ -137,6 +130,34 @@ def user_not_allowed_in_exam_mode():
             error_quit("you're not allowed to run this command in exam mode")
 
 
+#: what the commands answer for a project of an engine the host gave up (nothing names the engine)
+PROJECT_OF_ANOTHER_TIME = "this project was started before this host changed the way it runs the labs: " \
+                          "it can only be closed"
+
+
+def project_of_an_engine_given_up(running_lab_name: str) -> bool:
+    """On a host that gives root up before the code of a lab (its engines need none): whether
+    *running_lab_name* is a project left by an engine that needs root, from before the host
+    changed its engines.  Such a project is only stopped (`sre stop`, `stop-all`, `wipe`, which
+    import no lab): its machines are root's, and every other command would need root while the
+    code of its lab runs.  What the project records is only read to refuse: the account that
+    writes that record gains nothing by changing it."""
+    from .engine import ENGINES_THAT_NEED_ROOT, EngineError, engine_name_of_project
+    from .utils_privileges import root_only_at_entry
+
+    if not root_only_at_entry():
+        return False
+    try:
+        return engine_name_of_project(running_lab_name) in ENGINES_THAT_NEED_ROOT
+    except EngineError:
+        return False
+
+
+def refuse_project_of_an_engine_given_up(running_lab_name: str):
+    if project_of_an_engine_given_up(running_lab_name):
+        error_quit(PROJECT_OF_ANOTHER_TIME)
+
+
 #
 # return module, lab_name, running_lab_name, current_srelab_file
 #
@@ -174,11 +195,17 @@ def set_lab_dir_and_import_module(start_projet=False, lab_cli_arg=None, path=Non
             running_lab_name = SRE.args.running_lab
         lab_name = params.get_lab_name_from_running_lab_name(running_lab_name)
         current_srelab_file = Path(params.srelab_link_filename(running_lab_name)).resolve()
+        refuse_project_of_an_engine_given_up(running_lab_name)
 
     if not os.path.isfile(current_srelab_file):
         error_quit(f"The project does not exist")
     if not any(Path(d) in Path(current_srelab_file).parents for d in params.authorized_src_dir):
         error_quit(f"'{current_srelab_file}' not allowed")
+
+    # On a host whose engines need no root, root is given up for good here: before the file of
+    # the lab is imported, and before lib/, which that file imports from, is on the path.
+    from .utils_privileges import before_lab_code    # (that module imports lib_sre, which imports this one)
+    before_lab_code()
 
     module = None
     try:

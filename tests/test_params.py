@@ -317,6 +317,9 @@ class TestCheckoutDefaults:
         assert p.vde_switch_program == root + '/bin/sre-vde-switch' and p.podman_dir == '/var/lib/sre/podman'
         # a start never looks for an image in the store of another engine unless the site says so
         assert p.images_from_other_stores is False
+        # root is given up before the code of a lab on the hosts whose engines need none, unless
+        # the site says otherwise (a host that allows Kathara is not concerned: the default engine)
+        assert p.root_only_at_entry is True and p.container_engine == p.container_engine_kathara
         # the kathara-kvm engine: its directory beside the one of Podman, the commands of a checkout
         assert p.kvm_dir == '/var/lib/sre/kvm' and p.kvm_user == 'sre-kvm'
         assert f'`make kvm-setup` then `make kvm-image` in {root}, as root' in p.kvm_setup_hint

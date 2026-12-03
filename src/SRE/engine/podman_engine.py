@@ -940,6 +940,9 @@ class PodmanEngine(Engine):
     def _remove(self, lab_hash: str, errors: list[str], run_hooks: bool) -> list[str]:
         """Remove the containers, the units and the directory of a project; the names of the
         containers removed."""
+        if not isinstance(lab_hash, str) or re.fullmatch(r"[A-Za-z0-9]+", lab_hash) is None:
+            # it names units and a directory that is removed: only what `lab_hash_of` gives
+            raise EngineError("not the identifier of a project")
         containers = self._containers(lab_hash)
         running = [container for container in containers if container.get("State") == "running"]
         if run_hooks and running:

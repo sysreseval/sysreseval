@@ -341,8 +341,15 @@ def check_grade_class(module_rvlab, current_srelab_file):
         error_quit(f"'{current_srelab_file}': Grade class must define a grade() method")
 
 
+def user_public_dir_of_lab(running_lab_name: str) -> str:
+    """The user public dir of the first project of the lab of *running_lab_name*; the next
+    ones add ``_1``, ``_2``… to it (`project_files.public_directory_of` knows these names)."""
+    return f"{params.sre_user_public_dir}/{params.get_abbreviated_lab_name_from_running_lab_name(running_lab_name)}"
+
+
 def create_project_directories(setup: ProjectSetup, module_rvlab, current_srelab_file, debug_project: bool,
-                               instructor_mode: bool = False, open_to_the_student: bool = True):
+                               instructor_mode: bool = False, open_to_the_student: bool = True,
+                               made_user_public_dir: str | None = None):
     """Create the on-disk layout of a new project (public/private dirs, answers, files,
     srelab symlink, user public dir, shared dir, debug / instructor-mode markers, the origin
     file read by ``sre status``, which also records the engine of the project:
@@ -350,17 +357,25 @@ def create_project_directories(setup: ProjectSetup, module_rvlab, current_srelab
 
     *open_to_the_student*: ``answers/`` and ``shared/`` are made writable by everybody, as a
     running project has them.  A restore asks for closed ones (0o700) and opens them itself once
-    the saved files are in place with their owners: nobody else may write there meanwhile."""
+    the saved files are in place with their owners: nobody else may write there meanwhile.
+
+    *made_user_public_dir*: the project directory and this user public dir exist already, both
+    empty: the caller's command made them (a restore whose command keeps root and works in
+    them as root afterwards: only in directories of its own making)."""
     student_mode = 0o777 if open_to_the_student else 0o700
     running_lab_name = setup.running_lab_name
     os.makedirs(params.sre_projects_dir, mode=0o755, exist_ok=True)
 
     public_lab_dir = params.public_lab_dir(running_lab_name)
-    try:
-        os.mkdir(public_lab_dir)
+    if made_user_public_dir is not None:
         setup.public_lab_dir_created = True
-    except FileExistsError:
-        error_quit(f"cannot create directory '{public_lab_dir}'")
+        setup.user_public_dir = made_user_public_dir
+    else:
+        try:
+            os.mkdir(public_lab_dir)
+            setup.public_lab_dir_created = True
+        except FileExistsError:
+            error_quit(f"cannot create directory '{public_lab_dir}'")
     try:
         os.mkdir(params.private_lab_dir(running_lab_name))
     except FileExistsError:
@@ -394,15 +409,18 @@ def create_project_directories(setup: ProjectSetup, module_rvlab, current_srelab
 
     os.symlink(current_srelab_file, params.srelab_link_filename(running_lab_name))
 
-    user_public_dir_base = f"{params.sre_user_public_dir}/{params.get_abbreviated_lab_name_from_running_lab_name(running_lab_name)}"
-    user_public_dir = user_public_dir_base
-    counter = 1
-    while os.path.exists(user_public_dir):
-        user_public_dir = f"{user_public_dir_base}_{counter}"
-        counter += 1
-    os.makedirs(user_public_dir)
-    setup.user_public_dir = user_public_dir
-    os.chmod(user_public_dir, 0o755)
+    if made_user_public_dir is not None:
+        user_public_dir = made_user_public_dir
+    else:
+        user_public_dir_base = user_public_dir_of_lab(running_lab_name)
+        user_public_dir = user_public_dir_base
+        counter = 1
+        while os.path.exists(user_public_dir):
+            user_public_dir = f"{user_public_dir_base}_{counter}"
+            counter += 1
+        os.makedirs(user_public_dir)
+        setup.user_public_dir = user_public_dir
+        os.chmod(user_public_dir, 0o755)
     os.symlink(user_public_dir, params.link_to_user_public_dir(running_lab_name))
 
     if getattr(module_rvlab, 'shared_path', False):

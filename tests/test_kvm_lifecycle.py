@@ -54,6 +54,7 @@ from SRE.origin import recorded_engine  # noqa: E402
 from test_docker_lifecycle import (  # noqa: E402, F401  (labs_dir, no_exam: fixtures)
     NON_PRIVILEGED_LAB, PRIVILEGED_LAB, PROJECTS, _client_of_the_virtual_machine, _containers, _exec, _lab_hash,
     _machine, _networks, _project_dirs, _sre, _sre_user, _user_public_dir, labs_dir, no_exam)
+import who_runs_lab  # noqa: E402
 
 DEFAULT = _ALLOWED[0]
 CHOSEN = ('--engine', ENGINE)       # a privileged caller names the engine: the default one may be another
@@ -235,6 +236,60 @@ class TestAProjectInTheVirtualMachine:
         assert srv.attrs['HostConfig']['Privileged'] is True
         assert _exec(srv, 'systemctl is-system-running')[1].strip() in ('running', 'degraded', 'starting')
         _stop(vm_client, running_lab_name, lab_hash)
+
+
+# ---------------------------------------------------------------------------
+# Root only at entry
+# ---------------------------------------------------------------------------
+
+@pytest.fixture(scope='module')
+def lab_that_tells(labs_dir):
+    return who_runs_lab.Trace(labs_dir, engines=(ENGINE,))
+
+
+@pytest.fixture
+def trace(lab_that_tells):
+    lab_that_tells.reset()
+    yield lab_that_tells
+    lab_that_tells.reset()
+
+
+def _of_the_labs(vm_client):
+    """The machines and the networks of the labs in the virtual machine."""
+    return (sorted(c.name for c in vm_client.containers.list(all=True, filters={'label': ['app=kathara']})),
+            sorted(n.name for n in vm_client.networks.list() if 'lab_hash' in (n.attrs.get('Labels') or {})))
+
+
+@pytest.fixture
+def host(vm_client, projects):
+    return who_runs_lab.Host(projects, stop=lambda running_lab_name, lab_hash: _stop(vm_client, running_lab_name, lab_hash),
+                             left=lambda: _of_the_labs(vm_client))
+
+
+class TestRootOnlyAtEntry:
+    """On a host whose engines need no root, the code of a lab never runs in a process that is
+    root or can become root again, and the two commands that still need root once the lab has
+    run (`save`, `restore`) run it in a process of its own.  The lab, which tells who runs it at
+    each of its points, and the scenarios: `who_runs_lab.py`."""
+
+    def test_every_command_that_runs_the_code_of_a_lab(self, host, trace, tmp_path, no_exam):
+        who_runs_lab.the_commands_of_a_project(host, trace, tmp_path)
+
+    def test_the_commands_of_an_exam(self, host, trace, no_exam):
+        who_runs_lab.the_commands_of_an_exam(host, trace)
+
+    def test_stop_of_a_project_whose_lab_no_longer_loads(self, host, trace):
+        who_runs_lab.a_project_whose_lab_no_longer_loads(host, trace)
+
+    def test_stop_removes_what_a_student_left_in_shared(self, host, trace, tmp_path):
+        who_runs_lab.what_a_student_left_in_shared(host, trace, tmp_path)
+
+    @pytest.mark.parametrize('point', ['scheme', 'restore'])
+    def test_a_restore_that_fails_leaves_nothing(self, host, trace, tmp_path, point):
+        who_runs_lab.a_restore_that_fails(host, trace, tmp_path, point)
+
+    def test_a_killed_save_leaves_no_process(self, host, trace, tmp_path):
+        who_runs_lab.a_save_whose_command_is_killed(host, trace, tmp_path)
 
 
 class TestWhatTheEngineRefuses:

@@ -3,6 +3,7 @@ running project (fresh timestamp, current user).  ``-`` reads the file from stdi
 form accepted in user mode (the GUI, running as the student, opens the file itself).
 ``--store ID`` restores one of the saved projects of the web site instead (``save_store.py``).
 """
+import contextlib
 import datetime
 import os
 import pwd
@@ -16,18 +17,27 @@ from .save import NO_LOCAL_RESTORE, ensure_save_tmp_dir, get_save_key
 from .saves import labs_of_the_caller, owner_of_the_call, the_store, why_not_restorable
 from .start import ProjectSetup, check_grade_class, create_project_directories, engine_of_new_project, \
     finalize_project, images_from_other_stores, quit_if_no_switch_modes, requested_engine, reserve_room, \
-    rollback_project
-from .. import params, save_store
-from ..engine import get_engine
+    rollback_project, user_public_dir_of_lab
+from .. import params, project_files, save_store
+from ..engine import ENGINES_THAT_NEED_ROOT, allowed_engine_names, get_engine
+from ..engine.base import MachineIds
 from ..files_transfert import deploy_exetests
 from ..params import SRE
 from ..progress import register_progress_handlers, emit_project_created
-from ..save_archive import DecryptingReader, derive_key, extract_payload, header_aad, \
+from ..save_archive import DecryptingReader, SavedEntry, derive_key, extract_payload, header_aad, \
     lab_cli_arg_from_lab_name, read_header
 from ..utils import called_by_web_agent, error_quit, in_user_mode, local_save_restore_allowed, log_error, \
     set_lab_dir_and_import_module, user_not_allowed_in_exam_mode
 from ..utils_privileges import drop_privileges_permanently_if_not_needed, drop_privileges_temporarily, \
-    gain_privileges, gain_privileges_if_needed, set_sudo_uid_for_username
+    gain_privileges, gain_privileges_if_needed, lab_part, lab_part_is_apart, set_sudo_uid_for_username
+from ..wipe import remove_lab_leftovers
+
+# what the part of the restore that touches the lab and the command say to each other
+_STEP, _EXTRACTED, _NAME, _HAND_OVER = 'step', 'extracted', 'name', 'hand_over'
+_RUNNING_LAB_NAME, _USER_PUBLIC_DIR = 'running_lab_name', 'user_public_dir'
+_SAVED, _UIDS, _GIDS = 'saved', 'uids', 'gids'
+
+_SUBUID, _SUBGID = '/etc/subuid', '/etc/subgid'
 
 
 def action_restore():
@@ -106,6 +116,100 @@ def restore_from_store(save_id: str, instructor_mode: bool = False, engine: str 
         error_quit(e.message)
 
 
+class _MadeDirectories:
+    """The two directories of a new project when the command itself makes them: on a host
+    where root is given up before the code of a lab, the part of the restore that touches the
+    lab is a process without root, and the command, which works in these directories as root
+    afterwards (the hand-over, the removal after a failure), only does in directories of its own
+    making, held by their descriptors.  ``projects/`` and the user public dir are the account's:
+    a name there may be made to name something else at any time."""
+
+    def __init__(self):
+        self.running_lab_name = None
+        self.user_public_dir = None
+        self._projects = self._project = self._public_parent = self._public = None
+
+    @property
+    def project(self) -> int:
+        return self._project
+
+    @property
+    def public(self) -> int:
+        return self._public
+
+    def make(self, lab_name: str):
+        """Choose the name of the new project and make its directory, then its user public dir,
+        as `sre start` names and makes them, with the rights of the account."""
+        os.makedirs(params.sre_projects_dir, mode=0o755, exist_ok=True)
+        os.makedirs(params.sre_user_public_dir, exist_ok=True)
+        self._projects = project_files.open_directory(params.sre_projects_dir)
+        now = datetime.datetime.now()
+        while self._project is None:
+            running_lab_name = params.get_running_lab_name(lab_name=lab_name, instance_start_date=now)
+            try:
+                self._project = project_files.make_directory(self._projects, running_lab_name, 0o755)
+                self.running_lab_name = running_lab_name
+            except FileExistsError:
+                # same-second collision with another instance of the same lab
+                now += datetime.timedelta(seconds=1)
+        self._public_parent = project_files.open_directory(params.sre_user_public_dir)
+        base = os.path.basename(user_public_dir_of_lab(self.running_lab_name))
+        name, counter = base, 1
+        while self._public is None:
+            try:
+                self._public = project_files.make_directory(self._public_parent, name, 0o755)
+                self.user_public_dir = os.path.join(params.sre_user_public_dir, name)
+            except FileExistsError:
+                name = f"{base}_{counter}"
+                counter += 1
+
+    def remove(self):
+        """After a failure: what the lab part left in the two directories, and the directories.
+        As root: a machine may have written there before it was removed."""
+        errors: list[str] = []
+        gain_privileges()
+        try:
+            if self._public is not None:
+                project_files.remove_made_directory(self._public_parent, os.path.basename(self.user_public_dir),
+                                                    self._public, self.user_public_dir, errors)
+            if self._project is not None:
+                project_files.remove_made_directory(self._projects, self.running_lab_name, self._project,
+                                                    params.public_lab_dir(self.running_lab_name), errors)
+        finally:
+            drop_privileges_temporarily()
+        for error in errors:
+            log_error(f"rollback: cannot remove {error}")
+
+    def close(self):
+        for fd in (self._public, self._public_parent, self._project, self._projects):
+            if fd is not None:
+                with contextlib.suppress(OSError):
+                    os.close(fd)
+        self._projects = self._project = self._public_parent = self._public = None
+
+
+def _remove_machines_left(running_lab_name: str):
+    """After a lab part that ran apart and failed: the machines it may have left.  It removes
+    its own when it can (`rollback_project`); one that was killed could not, and the directories
+    of the project are about to go, after which no command but a wipe would find those
+    machines.  Asked of every engine of the host, by the name the command gave the project (the
+    hash of a project is its name's), with the rights of the account: on such a host no engine
+    needs root.  Nothing to remove is the ordinary case."""
+    for engine_name in allowed_engine_names():
+        if engine_name in ENGINES_THAT_NEED_ROOT:
+            continue
+        errors: list[str] = []
+        try:
+            engine = get_engine(engine_name)
+            lab_hash = engine.lab_hash(running_lab_name)
+            engine.undeploy(lab_hash)
+            remove_lab_leftovers(lab_hash, errors, engine)
+        except Exception as e:      # what the command reports is the failure of the restore
+            errors.append(str(e) or type(e).__name__)
+        for error in errors:
+            log_error(f"rollback: cannot remove {error}")
+
+
 def do_action_restore(source, register_progress: bool = False, instructor_mode: bool = False,
                       engine: str | None = None, from_a_file_of_the_user: bool = False) -> str:
     """Restore the save file read from the binary stream *source*; return the new running lab name.
@@ -115,105 +219,222 @@ def do_action_restore(source, register_progress: bool = False, instructor_mode: 
     *from_a_file_of_the_user*: the stream is a file a student gives (a user-mode restore from
     stdin that is not the web agent's), which a lab may refuse (``allow_local_save_restore =
     False``).  A *source* with a ``drain()`` (a saved project of the store) is read to its end
-    and checked before anything is started."""
-    whole_source = source
+    and checked before anything is started.
+
+    Everything that imports the lab or runs its code is in `steps` below
+    (`utils_privileges.lab_part`): on a host where root is given up before the code of a lab,
+    a process without root, which asks this command for the three things that are not its
+    own to do: hearing the store out, the name of the new project, the hand-over of the
+    restored files to their owners."""
     meta, header_json = read_header(source)
 
     lab_cli_arg, is_path = lab_cli_arg_from_lab_name(meta.lab_name)
     if is_path and in_user_mode():
         error_quit("this save file refers to a lab outside the lab directory; restoring it requires privileges")
-    if is_path:
-        module_rvlab, lab_name, _, current_srelab_file = set_lab_dir_and_import_module(
-            start_projet=True, lab_cli_arg=None, path=Path(lab_cli_arg).resolve())
-    else:
-        module_rvlab, lab_name, _, current_srelab_file = set_lab_dir_and_import_module(
-            start_projet=True, lab_cli_arg=lab_cli_arg, path=None)
-    if not getattr(module_rvlab, 'allow_save_restore', False):
-        error_quit("save/restore is not allowed for this lab (set allow_save_restore = True in the lab file)")
-    if from_a_file_of_the_user and not local_save_restore_allowed(module_rvlab):
-        error_quit(NO_LOCAL_RESTORE)
-    engine = engine_of_new_project(module_rvlab, engine)
-    get_engine(engine).require_save_restore()
-    check_grade_class(module_rvlab, current_srelab_file)
+    lab_path = Path(lab_cli_arg).resolve() if is_path else None
+    debug_project = bool(meta.debug_project) and not in_user_mode()
+    apart = lab_part_is_apart()
+    made = _MadeDirectories()
+    chosen = {}     # the name the command gave the new project
 
-    save_key = get_save_key(module_rvlab)
-    if meta.encrypted:
-        if save_key is None:
-            error_quit("this save file is encrypted but the lab defines no save_key")
-        try:
-            salt = bytes.fromhex(meta.kdf_salt)
-        except ValueError:
-            error_quit("invalid save file header: bad kdf_salt")
-        source = DecryptingReader(source, derive_key(save_key, salt, int(meta.kdf_iterations)),
-                                  header_aad(header_json))
-    elif save_key is not None:
-        if in_user_mode():
-            error_quit("this lab only accepts encrypted save files")
-        log_error("warning: restoring a cleartext save file although the lab defines save_key")
-
+    # The temp dir is made by the command, before the part that touches the lab: owned by sre,
+    # and removed whatever becomes of that part.
     ensure_save_tmp_dir()
     with tempfile.TemporaryDirectory(dir=params.save_tmp_dir, prefix='restore-') as tmp:
-        saved = extract_payload(source, tmp)
-        if isinstance(source, DecryptingReader):
-            source.finish()
-        drain = getattr(whole_source, 'drain', None)
-        if drain is not None:
-            drain()     # a saved project the store found damaged ends here, nothing started
 
-        data = module_rvlab.Data.load_from_json_file(os.path.join(tmp, params.data_json_name))
+        def steps():
+            if is_path:
+                module_rvlab, lab_name, _, current_srelab_file = set_lab_dir_and_import_module(
+                    start_projet=True, lab_cli_arg=None, path=lab_path)
+            else:
+                module_rvlab, lab_name, _, current_srelab_file = set_lab_dir_and_import_module(
+                    start_projet=True, lab_cli_arg=lab_cli_arg, path=None)
+            if not getattr(module_rvlab, 'allow_save_restore', False):
+                error_quit("save/restore is not allowed for this lab (set allow_save_restore = True in the lab file)")
+            if from_a_file_of_the_user and not local_save_restore_allowed(module_rvlab):
+                error_quit(NO_LOCAL_RESTORE)
+            engine_name = engine_of_new_project(module_rvlab, engine)
+            get_engine(engine_name).require_save_restore()
+            check_grade_class(module_rvlab, current_srelab_file)
 
-        now = datetime.datetime.now()
-        running_lab_name = params.get_running_lab_name(lab_name=lab_name, instance_start_date=now)
-        while os.path.exists(params.public_lab_dir(running_lab_name)):
-            # same-second collision with another instance of the same lab
-            now += datetime.timedelta(seconds=1)
-            running_lab_name = params.get_running_lab_name(lab_name=lab_name, instance_start_date=now)
-        debug_project = bool(meta.debug_project) and not in_user_mode()
+            stream = source
+            save_key = get_save_key(module_rvlab)
+            if meta.encrypted:
+                if save_key is None:
+                    error_quit("this save file is encrypted but the lab defines no save_key")
+                try:
+                    salt = bytes.fromhex(meta.kdf_salt)
+                except ValueError:
+                    error_quit("invalid save file header: bad kdf_salt")
+                stream = DecryptingReader(source, derive_key(save_key, salt, int(meta.kdf_iterations)),
+                                          header_aad(header_json))
+            elif save_key is not None:
+                if in_user_mode():
+                    error_quit("this lab only accepts encrypted save files")
+                log_error("warning: restoring a cleartext save file although the lab defines save_key")
 
-        setup = ProjectSetup(running_lab_name=running_lab_name, engine_name=engine)
+            saved = extract_payload(stream, tmp)
+            if isinstance(stream, DecryptingReader):
+                stream.finish()
+            # a saved project the store found damaged ends here, nothing started
+            yield {_STEP: _EXTRACTED}
+
+            data = module_rvlab.Data.load_from_json_file(os.path.join(tmp, params.data_json_name))
+
+            named = yield {_STEP: _NAME}
+            running_lab_name = named[_RUNNING_LAB_NAME]
+
+            setup = ProjectSetup(running_lab_name=running_lab_name, engine_name=engine_name)
+            try:
+                # answers/ and shared/ stay closed until the saved files are there with their owners:
+                # in directories open to everybody, a link planted meanwhile would send the copy, or
+                # the change of owner made as root, somewhere else
+                create_project_directories(setup, module_rvlab, current_srelab_file, debug_project=debug_project,
+                                           instructor_mode=instructor_mode, open_to_the_student=False,
+                                           made_user_public_dir=named.get(_USER_PUBLIC_DIR))
+                _copy_saved_project_files(tmp, setup)
+
+                net_scheme = module_rvlab.NetScheme(data=data, running_lab_name=running_lab_name)
+                net_scheme.engine_name = engine_name
+                setup.net_scheme = net_scheme
+                # the ids the users of the new machines will have on the host: the files the saved
+                # machines owned go to the same users of the new ones
+                machine_ids = net_scheme.engine.reserve_machine_ids()
+                yield {_STEP: _HAND_OVER,
+                       _SAVED: {member: [entry.mode, list(entry.machine_ids) if entry.machine_ids is not None else None]
+                                for member, entry in saved.items()},
+                       _UIDS: machine_ids.uids if machine_ids is not None else None,
+                       _GIDS: machine_ids.gids if machine_ids is not None else None}
+                drop_privileges_permanently_if_not_needed(net_scheme)
+
+                lab = net_scheme.get_new_lab_from_scheme()
+                if setup.shared_dir is not None:
+                    lab.shared_path = setup.shared_dir
+
+                if register_progress:
+                    register_progress_handlers(net_scheme.engine)
+
+                set_sudo_uid_for_username(SRE.username)
+                gain_privileges_if_needed(net_scheme)
+                reserve_room(module_rvlab, net_scheme)
+                saved_machines = os.path.join(tmp, params.save_kathara_name)
+                images_from_other_stores(net_scheme, save_archive=saved_machines, report=register_progress)
+                # The engine prepares the devices (their image, their saved files) and deploys in
+                # one go: flag the lab as deployed beforehand so that a failure half-way through still
+                # undeploys what was created (undeploying a hash with no container is a no-op).
+                setup.lab_deployed = True
+                net_scheme.engine.restore(saved_machines, lab, temp_dir=tmp)
+
+                # deploy_exetests: refresh exetests.py in the containers (lib may have changed since the save)
+                finalize_project(setup, module_rvlab, net_scheme, lab, data,
+                                 state=params.restore_state_name, pre_state=deploy_exetests)
+                emit_project_created(running_lab_name)
+            except BaseException as e:
+                rollback_project(setup)
+                quit_if_no_switch_modes(setup.net_scheme, e)
+                raise
+            return running_lab_name
+
+        def of_the_command(request):
+            """What the lab part asks of the command.  When it runs apart, what it says comes
+            from a process that runs the code of a lab: checked, never believed."""
+            step = request.get(_STEP) if isinstance(request, dict) else None
+            if step == _EXTRACTED:
+                drain = getattr(source, 'drain', None)
+                if drain is not None:
+                    drain()
+                return None
+            if step == _NAME and not chosen:
+                lab_name = params.get_lab_name_from_cli_arg(lab_path if is_path else lab_cli_arg, is_path=is_path)
+                if apart:
+                    made.make(lab_name)
+                    chosen[_RUNNING_LAB_NAME] = made.running_lab_name
+                    return {_RUNNING_LAB_NAME: made.running_lab_name, _USER_PUBLIC_DIR: made.user_public_dir}
+                now = datetime.datetime.now()
+                running_lab_name = params.get_running_lab_name(lab_name=lab_name, instance_start_date=now)
+                while os.path.exists(params.public_lab_dir(running_lab_name)):
+                    # same-second collision with another instance of the same lab
+                    now += datetime.timedelta(seconds=1)
+                    running_lab_name = params.get_running_lab_name(lab_name=lab_name, instance_start_date=now)
+                chosen[_RUNNING_LAB_NAME] = running_lab_name
+                return {_RUNNING_LAB_NAME: running_lab_name, _USER_PUBLIC_DIR: None}
+            if step == _HAND_OVER and chosen:
+                saved, machine_ids = _what_the_lab_part_says(request, apart)
+                try:
+                    with contextlib.ExitStack() as opened:
+                        if apart:
+                            project, public = made.project, made.public
+                        else:
+                            project = project_files.open_directory(params.public_lab_dir(chosen[_RUNNING_LAB_NAME]))
+                            opened.callback(os.close, project)
+                            public = project_files.open_public_directory(chosen[_RUNNING_LAB_NAME])
+                            if public is not None:
+                                opened.callback(os.close, public)
+                        _hand_over_restored_files(project, public, saved, machine_ids)
+                except OSError as e:
+                    # a directory of the new project that is not what was made (a link in its place)
+                    error_quit(f"restore: cannot give the restored files to their owners: {e.strerror or e}")
+                return None
+            error_quit("restore: the part that runs the lab asks for what it may not")
+
         try:
-            # answers/ and shared/ stay closed until the saved files are there with their owners:
-            # in directories open to everybody, a link planted meanwhile would send the copy, or
-            # the change of owner made as root, somewhere else
-            create_project_directories(setup, module_rvlab, current_srelab_file, debug_project=debug_project,
-                                       instructor_mode=instructor_mode, open_to_the_student=False)
-            _copy_saved_project_files(tmp, setup)
-
-            net_scheme = module_rvlab.NetScheme(data=data, running_lab_name=running_lab_name)
-            net_scheme.engine_name = engine
-            setup.net_scheme = net_scheme
-            # the ids the users of the new machines will have on the host: the files the saved
-            # machines owned go to the same users of the new ones
-            _hand_over_restored_files(setup, saved, net_scheme.engine.reserve_machine_ids())
-            drop_privileges_permanently_if_not_needed(net_scheme)
-
-            lab = net_scheme.get_new_lab_from_scheme()
-            if setup.shared_dir is not None:
-                lab.shared_path = setup.shared_dir
-
-            if register_progress:
-                register_progress_handlers(net_scheme.engine)
-
-            set_sudo_uid_for_username(SRE.username)
-            gain_privileges_if_needed(net_scheme)
-            reserve_room(module_rvlab, net_scheme)
-            saved_machines = os.path.join(tmp, params.save_kathara_name)
-            images_from_other_stores(net_scheme, save_archive=saved_machines, report=register_progress)
-            # The engine prepares the devices (their image, their saved files) and deploys in
-            # one go: flag the lab as deployed beforehand so that a failure half-way through still
-            # undeploys what was created (undeploying a hash with no container is a no-op).
-            setup.lab_deployed = True
-            net_scheme.engine.restore(saved_machines, lab, temp_dir=tmp)
-
-            # deploy_exetests: refresh exetests.py in the containers (lib may have changed since the save)
-            finalize_project(setup, module_rvlab, net_scheme, lab, data,
-                             state=params.restore_state_name, pre_state=deploy_exetests)
-            emit_project_created(running_lab_name)
-        except BaseException as e:
-            rollback_project(setup)
-            quit_if_no_switch_modes(setup.net_scheme, e)
+            keep = (source.fileno(),)
+        except (AttributeError, OSError, ValueError):
+            keep = ()
+        try:
+            running_lab_name = lab_part(steps, of_the_command, keep_fds=keep)
+            if apart:
+                if not chosen:
+                    error_quit("restore: the part that runs the lab ended without a project")
+                running_lab_name = chosen[_RUNNING_LAB_NAME]    # the name the command gave, whatever it says
+        except BaseException:
+            if apart:
+                # the lab part undid its machines if it could; the directories are the command's
+                if chosen:
+                    _remove_machines_left(chosen[_RUNNING_LAB_NAME])
+                made.remove()
             raise
+        finally:
+            made.close()
     return running_lab_name
+
+
+def _what_the_lab_part_says(request: dict, apart: bool):
+    """``(saved, machine_ids)`` of a hand-over request: what the save file says of the files of
+    ``user_public/`` and ``mnt/`` (``{member: SavedEntry}``), and the ids on the host of the users
+    of the new machines (``MachineIds``, ``None`` when the engine cannot tell).
+
+    From a lab part that runs apart, nothing more than this is accepted: permission bits (no
+    set-user-id, set-group-id nor sticky bit), and for the machines only ids of the host that
+    belong to the accounts that run machines on such a host (their ranges of ``/etc/subuid``
+    and ``/etc/subgid``): root gives files to nobody else on the word of that process.  The
+    student is who the command knows, never who the lab part says."""
+    def an_id(value, most: int = 2 ** 32 - 1):
+        if isinstance(value, bool) or not isinstance(value, int) or not 0 <= value <= most:
+            raise ValueError(value)
+        return value
+
+    try:
+        saved = {}
+        for member, (mode, ids) in request[_SAVED].items():
+            if not isinstance(member, str):
+                raise ValueError(member)
+            saved[member] = SavedEntry(an_id(mode) & 0o777, None if ids is None else (an_id(ids[0]), an_id(ids[1])))
+        if request[_UIDS] is None or request[_GIDS] is None:
+            return saved, None
+        segments = []
+        for name, subordinate in ((_UIDS, _SUBUID), (_GIDS, _SUBGID)):
+            ranges = project_files.subordinate_ranges(subordinate, (params.sre_user, params.kvm_user)) if apart else None
+            checked = []
+            for in_the_machines, on_the_host, count in request[name]:
+                segment = (an_id(in_the_machines), an_id(on_the_host), an_id(count, most=2 ** 32))
+                if ranges is not None and not project_files.within_ranges(ranges, segment[1], segment[2]):
+                    raise ValueError(segment)
+                checked.append(segment)
+            segments.append(checked)
+        return saved, MachineIds(*segments)
+    except (LookupError, TypeError, ValueError, AttributeError):
+        error_quit("restore: what the part that runs the lab says of the restored files cannot be used")
 
 
 def _copy_saved_project_files(tmp: str, setup: ProjectSetup):
@@ -233,41 +454,11 @@ def _copy_saved_project_files(tmp: str, setup: ProjectSetup):
             os.chmod(closed, 0o700)
 
 
-def _set_mode(name: str, dir_fd: int, expected: os.stat_result, mode: int):
-    """chmod the file or directory *name* of the directory *dir_fd*, never a link put in its
-    place: it is opened without following links and must be what *expected* described."""
-    flags = os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK | (os.O_DIRECTORY if stat.S_ISDIR(expected.st_mode) else 0)
-    fd = os.open(name, flags, dir_fd=dir_fd)
-    try:
-        if os.path.samestat(os.fstat(fd), expected):
-            os.fchmod(fd, mode)
-    finally:
-        os.close(fd)
-
-
-def _set_owners_and_modes(top: str, choose):
-    """For every entry under *top* (not *top* itself): ``choose(relative path, lstat result)``
-    gives ``(owner, mode)``, the ``(uid, gid)`` and the permission bits to give it, each
-    ``None`` to leave it as it is.  Symbolic links are never followed, at any level: the tree
-    is walked by directory descriptors and every entry is changed relative to the directory it
-    was listed in.  The process may be root and part of the tree already somebody else's."""
-    for root, dirs, files, root_fd in os.fwalk(top, topdown=False, follow_symlinks=False):
-        relative_root = os.path.relpath(root, top)
-        for name in dirs + files:
-            relative = name if relative_root == '.' else os.path.join(relative_root, name)
-            try:
-                st = os.stat(name, dir_fd=root_fd, follow_symlinks=False)
-                owner, mode = choose(relative, st)
-                if owner is not None:
-                    os.chown(name, owner[0], owner[1], dir_fd=root_fd, follow_symlinks=False)
-                if mode is not None and (stat.S_ISREG(st.st_mode) or stat.S_ISDIR(st.st_mode)):
-                    _set_mode(name, root_fd, st, mode)
-            except OSError as e:
-                log_error(f"restore: cannot set the owner or the mode of '{os.path.join(root, name)}': {e}")
-
-
-def _hand_over_restored_files(setup: ProjectSetup, saved: dict, machine_ids):
+def _hand_over_restored_files(project: int, public: int | None, saved: dict, machine_ids,
+                              links_protected: bool | None = None):
     """Give the restored files their owners and modes, then open the project to the student.
+    *project*, *public*: descriptors of the directory of the new project and of its user public
+    dir (``None`` without one); *saved*: what the save file says (``extract_payload``).
 
     The extraction (tarfile data filter) dropped owners, directory modes and group/other write
     bits, and the files were copied as the sre account.  When running as root:
@@ -281,10 +472,11 @@ def _hand_over_restored_files(setup: ProjectSetup, saved: dict, machine_ids):
       Podman its root is nobody special on the host, with Docker any user but root.
 
     Last of all the modes `sre start` uses: ``answers/`` 0o777 with 0o666 files, ``shared/`` and
-    the volume directories 0o777.  Until then nobody but sre and root could enter them."""
-    running_lab_name = setup.running_lab_name
-    answers_dir = params.answers_dir(running_lab_name)
-    mnt_dir = params.private_mount_dir(running_lab_name)
+    the volume directories 0o777.  Until then nobody but sre and root could enter them.
+
+    The directories are the account's, and may be the work of a process that runs the code of
+    a lab: every owner and mode is set through a descriptor, in trees walked by descriptors
+    (``project_files``), and nothing is done by a path."""
     student = None
     if os.getuid() == 0 and SRE.username:
         try:
@@ -317,20 +509,34 @@ def _hand_over_restored_files(setup: ProjectSetup, saved: dict, machine_ids):
             return None, None
         return of_the_machines(os.path.join(params.private_mount_dir_name, relative))
 
+    def cannot(top: str):
+        def told(error: OSError):
+            log_error(f"restore: cannot set the owner or the mode of '{os.path.join(top, error.filename or '')}': "
+                      f"{error.strerror or error}")
+        return told
+
     gain_privileges()
     try:
-        _set_owners_and_modes(answers_dir, in_answers)
-        if setup.user_public_dir and os.path.isdir(setup.user_public_dir):
-            _set_owners_and_modes(setup.user_public_dir, in_user_public)
-        if os.path.isdir(mnt_dir):
-            _set_owners_and_modes(mnt_dir, in_mnt)
-        # opened last
-        for top in (setup.user_public_dir, mnt_dir):
-            if top and os.path.isdir(top):
-                _set_owners_and_modes(top, lambda relative, st: (
-                    None, 0o777 if os.sep not in relative and stat.S_ISDIR(st.st_mode) else None))
-        if setup.user_public_dir and os.path.isdir(setup.user_public_dir):
-            os.chmod(setup.user_public_dir, 0o755)
-        os.chmod(answers_dir, 0o777)
+        with contextlib.ExitStack() as opened:
+            answers = project_files.open_subdirectory(project, params.answer_dir_name)
+            opened.callback(os.close, answers)
+            try:
+                mnt = project_files.open_subdirectory(project, params.private_dir_name, params.private_mount_dir_name)
+                opened.callback(os.close, mnt)
+            except OSError:
+                mnt = None      # a lab without volume
+            tops = ((answers, in_answers, params.answer_dir_name),
+                    (public, in_user_public, params.save_user_public_member),
+                    (mnt, in_mnt, params.private_mount_dir_name))
+            for top, choose, name in tops:
+                if top is not None:
+                    project_files.set_owners_and_modes(top, choose, cannot(name), links_protected)
+            # opened last
+            for top, _, name in tops[1:]:
+                if top is not None:
+                    project_files.set_mode_of_directories(top, 0o777, cannot(name))
+            if public is not None:
+                project_files.set_directory(public, mode=0o755)
+            project_files.set_directory(answers, mode=0o777)
     finally:
         drop_privileges_temporarily()

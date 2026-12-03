@@ -1,6 +1,7 @@
 """The origin file of a project (SRE/origin.py): who started it, locally or from the web, and its
 writing by ``start.create_project_directories`` (``sre start``, ``sre restore``, ``sre pre-start-exam``)."""
 import json
+import os
 import stat
 from pathlib import Path
 from types import SimpleNamespace
@@ -65,6 +66,68 @@ class TestFile:
         path = tmp_path / params.origin_json_name
         path.write_text('{"origin": "local", "user": "bob", "extra": 1}')
         assert origin.read_origin(path) == {'origin': 'local', 'user': 'bob'}
+
+
+def open_descriptors() -> set:
+    return set(os.listdir('/dev/fd'))
+
+
+class TestAFileTheAccountMayHaveReplaced:
+    """The file is in a directory of the sre account, and commands that still are root read the
+    one of every project at their entry (whose project it is, which engine runs it): only a
+    regular file is read, never through a link, never waiting, and never much of it."""
+
+    CONTENT = '{"origin": "web", "user": "alice", "engine": "podman"}'
+
+    @pytest.fixture
+    def path(self, tmp_path):
+        return tmp_path / params.origin_json_name
+
+    def read(self, path):
+        before = open_descriptors()
+        found = (origin.read_origin(path), origin.recorded_engine(path))
+        assert open_descriptors() == before         # nothing left open, whatever was there
+        return found
+
+    def test_the_file_itself(self, path):
+        path.write_text(self.CONTENT)
+        assert self.read(path) == ({'origin': 'web', 'user': 'alice'}, 'podman')
+
+    def test_a_link_is_not_followed(self, path, tmp_path):
+        """(To a file of root that happens to be read as JSON, to the file of another project.)"""
+        target = tmp_path / 'elsewhere.json'
+        target.write_text(self.CONTENT)
+        path.symlink_to(target)
+        assert self.read(path) == (None, None)
+
+    def test_a_fifo_is_not_waited_for(self, path):
+        """Nobody writes in it: a plain open would never return."""
+        os.mkfifo(path)
+        assert self.read(path) == (None, None)
+
+    def test_a_directory(self, path):
+        path.mkdir()
+        assert self.read(path) == (None, None)
+
+    def test_a_file_without_end(self, path):
+        path.write_text('{"origin": "web", "user": "alice", "more": "' + 'x' * origin._MAX_SIZE + '"}')
+        assert self.read(path) == (None, None)
+
+    def test_the_largest_file_read(self, path):
+        content = '{"origin": "web", "user": "alice", "engine": "podman", "more": ""}'
+        content = content.replace('""', '"' + 'x' * (origin._MAX_SIZE - len(content)) + '"')
+        assert len(content) == origin._MAX_SIZE
+        path.write_text(content)
+        assert self.read(path) == ({'origin': 'web', 'user': 'alice'}, 'podman')
+
+    def test_what_is_no_text(self, path):
+        path.write_bytes(b'\xff\xfe' + self.CONTENT.encode())
+        assert self.read(path) == (None, None)
+
+    @pytest.mark.parametrize('engine', ['lxc', '', 5, None, ['podman'], {'podman': True}])
+    def test_an_engine_that_is_none(self, path, engine):
+        path.write_text(json.dumps({'origin': 'local', 'user': 'bob', 'engine': engine}))
+        assert self.read(path) == ({'origin': 'local', 'user': 'bob'}, None)
 
 
 class TestCreateProjectDirectories:

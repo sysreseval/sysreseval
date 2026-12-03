@@ -11,11 +11,12 @@ from dataclasses import asdict
 from pathlib import Path
 
 from ..utils import error_quit, set_all_variables_for_action, user_not_allowed_in_exam_mode, exam_mode_is_on, \
-    resolve_running_lab_name, dedup_preserve_order
-from ..utils_privileges import drop_privileges_permanently_if_not_needed, drop_privileges_permanently, \
-    drop_privileges_temporarily, gain_privileges_if_needed, gain_privileges, root_needed, set_sudo_uid_for_username
+    resolve_running_lab_name, dedup_preserve_order, log_error, project_of_an_engine_given_up, PROJECT_OF_ANOTHER_TIME
+from ..utils_privileges import before_lab_code, drop_privileges_permanently_if_not_needed, \
+    drop_privileges_permanently, drop_privileges_temporarily, gain_privileges_if_needed, gain_privileges, root_needed, \
+    root_only_at_entry, set_sudo_uid_for_username
 from ..files_transfert import copy_state_files
-from .. import params
+from .. import params, project_files
 from ..engine import EngineError, engine_of_project
 from ..params import SRE
 
@@ -56,6 +57,53 @@ def action_eval():
     do_eval(running_lab_name=resolve_running_lab_name(SRE.args.running_lab), print_result=True)
 
 
+def repair_cooldown_files(running_lab_name: str):
+    """Give back to the sre account the directory of the cooldown files of the self-evaluations
+    and remove the file of *running_lab_name* when it is not the account's: leftovers of a time
+    when they were written as root, which the evaluation, running as the account, can neither
+    write in nor touch.  As root, by descriptors (the directory is under one of the account,
+    `project_files`); nothing when there is nothing to repair, nor for a process without root."""
+    if os.getuid() != 0:
+        return
+    name = os.path.basename(params.self_grade_timestamp_file(
+        lab_name=params.get_lab_name_from_running_lab_name(running_lab_name),
+        username=params.get_username_from_running_lab_name(running_lab_name)))
+    gain_privileges()
+    try:
+        with project_files.directory(params.self_grade_timestamp_dir) as fd:
+            st = os.fstat(fd)
+            if st.st_uid != params.sre_uid:
+                os.fchown(fd, params.sre_uid, params.docker_gid)
+            try:
+                if os.stat(name, dir_fd=fd, follow_symlinks=False).st_uid != params.sre_uid:
+                    os.unlink(name, dir_fd=fd)
+            except FileNotFoundError:
+                pass
+    except OSError:
+        pass    # no such directory yet: the evaluation makes it, as the account
+    finally:
+        drop_privileges_temporarily()
+
+
+def evaluations_without_root(running_lab_names) -> list[str]:
+    """Before a command evaluates *running_lab_names* in threads, on a host where root is given
+    up before the code of a lab: what the evaluations would have asked root for is done here
+    (the cooldown files), root is given up in this, the main, thread, and the projects left by
+    an engine that needs root are left out, each with a line.  The names to evaluate; all of
+    them, and nothing done, on the other hosts."""
+    if not root_only_at_entry():
+        return list(running_lab_names)
+    kept = []
+    for running_lab_name in running_lab_names:
+        if project_of_an_engine_given_up(running_lab_name):
+            log_error(f"{running_lab_name}: {PROJECT_OF_ANOTHER_TIME}")
+            continue
+        repair_cooldown_files(running_lab_name)
+        kept.append(running_lab_name)
+    before_lab_code()
+    return kept
+
+
 def evaluation_groups(running_lab_names) -> list[list[str]]:
     """The projects a command evaluates in threads, in the groups to run one after the other:
     first those of an engine that needs root, then the others (a host with one engine has one
@@ -72,6 +120,10 @@ def evaluation_groups(running_lab_names) -> list[list[str]]:
 
 
 def do_eval(running_lab_name, multiples_evals=False, print_result=False):
+    if root_only_at_entry():
+        # root is given up when the lab is imported, below: what the evaluation asked it for
+        # afterwards (a cooldown file left by root) is done first
+        repair_cooldown_files(running_lab_name)
     module_rvlab, net_scheme = set_all_variables_for_action(running_lab_name=running_lab_name)
     # A lab with privileged machines on an engine that needs no root: root stays in reserve (the
     # effective uid is the sre user's) for the bookkeeping below only (a cooldown file left by
@@ -131,16 +183,7 @@ def do_eval(running_lab_name, multiples_evals=False, print_result=False):
             # privileged-lab run where the touch happened with euid=0). For
             # privileged labs saved-uid is still 0 here, so we can briefly
             # raise euid to repair ownership of both the dir and the file.
-            gain_privileges()
-            try:
-                os.chown(params.self_grade_timestamp_dir,
-                         params.sre_uid, params.docker_gid)
-                try:
-                    os.unlink(ts_file)
-                except FileNotFoundError:
-                    pass
-            finally:
-                drop_privileges_temporarily()
+            repair_cooldown_files(running_lab_name)
             Path(ts_file).touch()
     delay_before_self_grade = delay_between_self_grade
 

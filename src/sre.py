@@ -9,7 +9,7 @@ from pathlib import Path
 from SRE import access, params, save_store
 from SRE.engine import EngineError, EngineFull, engine_names_in_use, get_engine
 from SRE.utils import error_quit
-from SRE.utils_privileges import drop_privileges_temporarily, drop_privileges_permanently
+from SRE.utils_privileges import drop_privileges_temporarily, drop_privileges_permanently, root_only_at_entry
 
 
 # i18n — the catalog of the language of LANGUAGE / LC_ALL / LC_MESSAGES / LANG (fr, de), English without one.
@@ -522,11 +522,21 @@ if uid == 0:
             get_engine(engine_name).capture_root_privileges()
     except EngineError as e:  # an engine parameter of params.py that names no engine, an engine not installed
         error_quit(str(e))
+    if root_only_at_entry():
+        # A host none of whose engines needs root: the groups of root (group 0 under sudo) go
+        # now, while they can be dropped.  With the effective uid lowered below they would stay,
+        # for this process and for every command of an engine it runs meanwhile.
+        try:
+            os.setgroups([])
+        except OSError as e:
+            error_quit(f"cannot drop the supplementary groups: {e}")
 
 # The saved projects of the host: what the configuration of its web agent says of them, and the
-# projects that agent marks as exam projects.  Read now: root alone reads that file.
+# projects that agent marks as exam projects.  Read now: root alone reads that file.  Where the
+# code of a lab later runs in a child of this process (root_only_at_entry), by a process of its
+# own: the files that configuration imports hold the secrets of the agent.
 if uid == 0 and SRE.args.action in ('save', 'restore', 'saves'):
-    save_store.load()
+    save_store.load(apart=root_only_at_entry())
 
 # `update` writes the root-owned tree: root stays available to it whatever allow_privileged_machines says
 if SRE.args.action == 'update' or (
