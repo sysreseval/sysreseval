@@ -31,6 +31,7 @@ import json
 import os
 import pwd
 import re
+import secrets
 import socket
 import stat
 import tempfile
@@ -167,24 +168,29 @@ def _cheat_entry_problem(st: os.stat_result) -> str | None:
     return None
 
 
-def _remove_entry(path: Path) -> bool:
+def _remove_entry(path, dir_fd: int | None = None) -> bool:
     """Remove the directory entry *path* (a file, a symbolic link, a FIFO: the link itself,
     never a target; an empty directory): whether it is gone."""
     try:
-        os.unlink(path)
+        os.unlink(path, dir_fd=dir_fd)
         return True
     except FileNotFoundError:
         return True
     except OSError:
         pass
     try:
-        os.rmdir(path)
+        os.rmdir(path, dir_fd=dir_fd)
         return True
     except OSError:
-        return not os.path.lexists(path)
+        pass
+    try:
+        os.lstat(path, dir_fd=dir_fd)
+    except OSError:
+        return True
+    return False
 
 
-def consume_cheat_file(path: str | os.PathLike) -> dict | None:
+def consume_cheat_file(path: str | os.PathLike, dir_fd: int | None = None) -> dict | None:
     """Read and remove the cheat file *path* (``params.cheat_filename(...)``, written by
     ``sre state``): its dict, or ``None`` when the file does not exist.
 
@@ -199,22 +205,27 @@ def consume_cheat_file(path: str | os.PathLike) -> dict | None:
     The file is removed once its content is read and parsed; a file that cannot be opened or
     one that is not a JSON object raises (``OSError`` / ``ValueError``) and stays in place, so
     that a caller polling the project directory tries again later (``sre state`` truncates the
-    file before writing it)."""
+    file before writing it).
+
+    With *dir_fd*, a descriptor of the ``answers/`` directory (the web agent, which reaches it
+    without following a link), the file is the last component of *path* in that directory, and
+    everything is done there: *path* is then only what the messages show."""
     path = Path(path)
+    name = path if dir_fd is None else path.name
     try:
-        fd = os.open(path, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK | os.O_CLOEXEC)
+        fd = os.open(name, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK | os.O_CLOEXEC, dir_fd=dir_fd)
     except FileNotFoundError:
         return None
     except OSError as e:
         # ELOOP: a symbolic link under O_NOFOLLOW; ENXIO: a socket; EACCES...: judged on lstat
         try:
-            st = os.lstat(path)
+            st = os.lstat(name, dir_fd=dir_fd)
         except FileNotFoundError:
             return None
         reason = _cheat_entry_problem(st)
         if reason is None:
             raise
-        raise CheatFileRefused(path, reason, _remove_entry(path)) from None
+        raise CheatFileRefused(path, reason, _remove_entry(name, dir_fd)) from None
     try:
         reason = _cheat_entry_problem(os.fstat(fd))
         if reason is None:
@@ -227,11 +238,14 @@ def consume_cheat_file(path: str | os.PathLike) -> dict | None:
         if fd is not None:
             os.close(fd)
     if reason is not None:
-        raise CheatFileRefused(path, reason, _remove_entry(path))
-    cheat = json.loads(data.decode('utf-8'))
+        raise CheatFileRefused(path, reason, _remove_entry(name, dir_fd))
+    try:
+        cheat = json.loads(data.decode('utf-8'))
+    except RecursionError:
+        raise ValueError(f"{path}: nested too deep") from None
     if not isinstance(cheat, dict):
         raise ValueError(f"{path}: not a JSON object")
-    path.unlink()
+    os.unlink(name, dir_fd=dir_fd)
     return cheat
 
 
@@ -316,8 +330,44 @@ def answers_lock(path: str | os.PathLike, timeout: float = ANSWERS_LOCK_TIMEOUT)
         lock.release()
 
 
+#: how many random names are tried for the temporary file of a write in a directory given by
+#: its descriptor (a name is taken only when somebody made it on purpose)
+_TEMPORARY_NAME_ATTEMPTS = 16
+
+
+def _save_in_directory(dir_fd: int, name: str, text: str, mode: int | None, owner: tuple[int, int] | None) -> tuple:
+    """The atomic write of :func:`save_answers` for a writer that holds a descriptor of the
+    directory and relies on no name in it (the web agent, root in a directory everybody
+    writes in): the temporary file has a random name and is made there (``O_EXCL |
+    O_NOFOLLOW``: never an entry somebody else put), then renamed over *name* by descriptor."""
+    for _ in range(_TEMPORARY_NAME_ATTEMPTS):
+        temporary = f'.{name}.{secrets.token_hex(8)}'
+        try:
+            fd = os.open(temporary, os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW | os.O_CLOEXEC, 0o600,
+                         dir_fd=dir_fd)
+            break
+        except FileExistsError:
+            continue
+    else:
+        raise FileExistsError(f"no temporary file could be made for {name}")
+    try:
+        with os.fdopen(fd, 'w', encoding='utf-8') as f:
+            f.write(text)
+            f.flush()
+            os.fsync(f.fileno())
+            _apply_file_attributes(f.fileno(), mode, owner)
+            signature = _fd_signature(f.fileno())
+        os.replace(temporary, name, src_dir_fd=dir_fd, dst_dir_fd=dir_fd)
+    except BaseException:
+        with contextlib.suppress(OSError):
+            os.unlink(temporary, dir_fd=dir_fd)
+        raise
+    return signature
+
+
 def save_answers(path: str | os.PathLike, data: dict, *, atomic: bool = False,
-                 owner: tuple[int, int] | None = None, mode: int | None = None) -> tuple:
+                 owner: tuple[int, int] | None = None, mode: int | None = None,
+                 dir_fd: int | None = None) -> tuple:
     """Write *data* to the answers file *path* as JSON (``indent=2``, ``ensure_ascii=False``),
     creating the parent directory when missing; errors raise (``OSError``). Returns the
     :func:`file_signature` of the file written.
@@ -330,9 +380,15 @@ def save_answers(path: str | os.PathLike, data: dict, *, atomic: bool = False,
     over *path*, the pattern of ``Grade0.save_lab_info()``, so a reader never sees a partial
     file. In both modes *mode* is applied with ``fchmod`` when given, and *owner* (``(uid,
     gid)``, ``-1`` to leave one unchanged) with ``fchown`` when given and the process runs as
-    root (skipped silently otherwise)."""
+    root (skipped silently otherwise).
+
+    With *dir_fd*, a descriptor of the directory of the file (the web agent, which reaches
+    ``answers/`` without following a link): the write is the atomic one, of the last component
+    of *path* in that directory; no directory is made and no name of *path* is relied on."""
     path = Path(path)
     text = json.dumps(data, indent=2, ensure_ascii=False)
+    if dir_fd is not None:
+        return _save_in_directory(dir_fd, path.name, text, mode, owner)
     path.parent.mkdir(parents=True, exist_ok=True)
     if not atomic:
         with open(path, 'w', encoding='utf-8') as f:

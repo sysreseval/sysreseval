@@ -428,6 +428,134 @@ def answers_path(tmp_path):
     return path
 
 
+@pytest.fixture
+def answers_dir(tmp_path):
+    """``(directory, descriptor)`` of an ``answers/`` directory, as the web agent holds one."""
+    directory = tmp_path / params.answer_dir_name
+    directory.mkdir()
+    fd = os.open(directory, os.O_RDONLY | os.O_DIRECTORY)
+    yield directory, fd
+    os.close(fd)
+
+
+class TestInADirectoryGivenByItsDescriptor:
+    """The web agent is root and ``answers/`` is a directory every user of the host writes in:
+    it holds a descriptor of the directory, reached without following a link, and does
+    everything through it.  The path it also gives is for the messages."""
+
+    def test_the_write_is_the_atomic_one_in_that_directory(self, tmp_path, answers_dir):
+        directory, fd = answers_dir
+        data = {**ANSWERS, 'h3': 'réponse → ok'}
+        # the path names another place: nothing is done by it
+        elsewhere = tmp_path / 'elsewhere'
+        elsewhere.mkdir()
+        signature = save_answers(elsewhere / params.answer_file_name, data, atomic=True, mode=0o644, dir_fd=fd)
+        written = directory / params.answer_file_name
+        assert written.read_text(encoding='utf-8') == json.dumps(data, indent=2, ensure_ascii=False)
+        assert _mode(written) == 0o644 and signature == file_signature(written)
+        assert os.listdir(directory) == [params.answer_file_name] and os.listdir(elsewhere) == []
+        # the same bytes as the write by path
+        save_answers(elsewhere / params.answer_file_name, data, atomic=True, mode=0o644)
+        assert (elsewhere / params.answer_file_name).read_bytes() == written.read_bytes()
+        # a second write replaces the file: another inode
+        again = save_answers('whatever/' + params.answer_file_name, {'h1': 'b'}, dir_fd=fd)
+        assert json.loads(written.read_text()) == {'h1': 'b'} and again[0] != signature[0]
+
+    def test_no_directory_is_made(self, tmp_path, answers_dir):
+        _, fd = answers_dir
+        save_answers(tmp_path / 'missing' / 'deeper' / params.answer_file_name, ANSWERS, dir_fd=fd)
+        assert not (tmp_path / 'missing').exists()
+
+    def test_the_owner_and_the_mode(self, answers_dir, monkeypatch):
+        directory, fd = answers_dir
+        calls = []
+        monkeypatch.setattr(os, 'geteuid', lambda: 0)
+        monkeypatch.setattr(os, 'fchown', lambda fd, uid, gid: calls.append((uid, gid)))
+        save_answers(params.answer_file_name, ANSWERS, owner=(1100, 988), mode=0o600, dir_fd=fd)
+        assert _mode(directory / params.answer_file_name) == 0o600 and calls == [(1100, 988)]
+
+    def test_a_link_at_the_name_is_replaced_not_followed(self, tmp_path, answers_dir):
+        directory, fd = answers_dir
+        target = tmp_path / 'target.json'
+        target.write_text('{"kept": true}')
+        (directory / params.answer_file_name).symlink_to(target)
+        save_answers(params.answer_file_name, ANSWERS, dir_fd=fd)
+        assert json.loads(target.read_text()) == {'kept': True}
+        assert not (directory / params.answer_file_name).is_symlink()
+        assert json.loads((directory / params.answer_file_name).read_text()) == ANSWERS
+
+    def test_the_temporary_file_is_never_an_entry_somebody_else_made(self, tmp_path, answers_dir, monkeypatch):
+        """Its name is drawn, and it is made only where there is nothing: a link put under a
+        name guessed is neither followed nor written."""
+        directory, fd = answers_dir
+        target = tmp_path / 'target'
+        target.write_text('untouched')
+        drawn = iter(['aaaa', 'bbbb', 'cccc'])
+        monkeypatch.setattr(answers_module.secrets, 'token_hex', lambda n: next(drawn))
+        (directory / f'.{params.answer_file_name}.aaaa').symlink_to(target)
+        (directory / f'.{params.answer_file_name}.bbbb').write_text('somebody else\'s')
+        save_answers(params.answer_file_name, ANSWERS, dir_fd=fd)
+        assert target.read_text() == 'untouched'
+        assert (directory / f'.{params.answer_file_name}.bbbb').read_text() == "somebody else's"
+        assert json.loads((directory / params.answer_file_name).read_text()) == ANSWERS
+        assert not (directory / f'.{params.answer_file_name}.cccc').exists()
+        # every name taken: no write, and nothing of the others changed
+        monkeypatch.setattr(answers_module.secrets, 'token_hex', lambda n: 'aaaa')
+        with pytest.raises(FileExistsError):
+            save_answers(params.answer_file_name, {'h1': 'never written'}, dir_fd=fd)
+        assert json.loads((directory / params.answer_file_name).read_text()) == ANSWERS
+        assert target.read_text() == 'untouched' and (directory / f'.{params.answer_file_name}.aaaa').is_symlink()
+
+    def test_a_failed_write_leaves_no_temporary_file(self, answers_dir, monkeypatch):
+        directory, fd = answers_dir
+
+        def fails(descriptor):
+            raise OSError(28, 'No space left on device')
+        monkeypatch.setattr(os, 'fsync', fails)
+        with pytest.raises(OSError):
+            save_answers(params.answer_file_name, ANSWERS, dir_fd=fd)
+        assert os.listdir(directory) == []
+
+    def test_the_cheat_file_read_and_removed(self, tmp_path, answers_dir):
+        directory, fd = answers_dir
+        (directory / params.cheat_file_name).write_text(json.dumps({'h1': 'réponse'}))
+        elsewhere = tmp_path / 'elsewhere'
+        elsewhere.mkdir()
+        (elsewhere / params.cheat_file_name).write_text(json.dumps({'h1': 'another'}))
+        assert consume_cheat_file(elsewhere / params.cheat_file_name, dir_fd=fd) == {'h1': 'réponse'}
+        assert not (directory / params.cheat_file_name).exists() and (elsewhere / params.cheat_file_name).exists()
+        assert consume_cheat_file(elsewhere / params.cheat_file_name, dir_fd=fd) is None
+
+    def test_what_is_planted_at_the_cheat_file_is_removed_there(self, tmp_path, answers_dir):
+        directory, fd = answers_dir
+        target = tmp_path / 'secret.json'
+        target.write_text(json.dumps({'cookie': 'c0ffee'}))
+        (directory / params.cheat_file_name).symlink_to(target)
+        shown = tmp_path / 'shown' / params.cheat_file_name
+        with pytest.raises(CheatFileRefused) as e:
+            consume_cheat_file(shown, dir_fd=fd)
+        assert str(e.value) == f"{shown}: a symbolic link" and e.value.removed       # the path given is the one shown
+        assert not (directory / params.cheat_file_name).is_symlink() and target.exists()
+        os.mkfifo(directory / params.cheat_file_name)
+        with pytest.raises(CheatFileRefused) as e:
+            consume_cheat_file(shown, dir_fd=fd)
+        assert e.value.reason == 'a FIFO' and os.listdir(directory) == []
+        (directory / params.cheat_file_name).mkdir()
+        (directory / params.cheat_file_name / 'x').write_text('')
+        with pytest.raises(CheatFileRefused) as e:
+            consume_cheat_file(shown, dir_fd=fd)
+        assert e.value.reason == 'a directory' and not e.value.removed
+        assert str(e.value) == f"{shown}: a directory (not removed)"
+
+    def test_a_cheat_file_that_does_not_read_stays(self, answers_dir):
+        directory, fd = answers_dir
+        for content in ('{not json', '["h1"]', '[' * 200000):
+            (directory / params.cheat_file_name).write_text(content)
+            with pytest.raises(ValueError):
+                consume_cheat_file(directory / params.cheat_file_name, dir_fd=fd)
+            assert (directory / params.cheat_file_name).exists()
+
+
 class TestAnswersLock:
     """The advisory lock on the answers/ directory the GUI and the web agent take around their
     read-merge-write of the file."""

@@ -33,6 +33,7 @@ from SRE import params
 from SRE import answers as A
 
 from .access import AccessError
+from .projectfiles import EXAM_FILE_LIMIT, open_host_file, parse_json, read_host_file
 from .exam import ID_RE, MAX_TITLE, MAX_EVAL_INTERVAL, check_flavor_preset, iso_utc, parse_utc
 
 #: What :func:`read` found: no file, the file of an exam of the web site, a file set by hand
@@ -204,10 +205,13 @@ def marker_of(data) -> dict | None:
 
 
 def classify(raw: bytes) -> tuple:
-    """``(state, data)`` of the bytes of the file."""
+    """``(state, data)`` of the bytes of the file (more than ``EXAM_FILE_LIMIT`` of them, or
+    an object nested too deep for the parser: not a file of an exam)."""
+    if len(raw) > EXAM_FILE_LIMIT:
+        return UNREADABLE, None
     try:
-        data = json.loads(raw.decode('utf-8'))
-    except (ValueError, UnicodeDecodeError):
+        data = parse_json(raw)
+    except ValueError:
         return UNREADABLE, None
     if not isinstance(data, dict):
         return UNREADABLE, None
@@ -217,10 +221,12 @@ def classify(raw: bytes) -> tuple:
 def read(pub_dir: str | None = None) -> tuple:
     """``(state, data)`` of the exam file of the host: :data:`ABSENT`, :data:`WEB` (an exam of
     the web site), :data:`FOREIGN` (set with ``sre set-exam``) with its content, or
-    :data:`UNREADABLE` (not a JSON object: a command is rewriting it, or it is damaged)."""
+    :data:`UNREADABLE` (not a JSON object: a command is rewriting it, or it is damaged).
+
+    The file is in the directory of the ``sre`` account and the reader is root: a regular file
+    only, never a link followed nor a fifo waited for, and no more than its bound."""
     try:
-        with open(exam_path(pub_dir), 'rb') as f:
-            raw = f.read()
+        raw = read_host_file(exam_path(pub_dir), EXAM_FILE_LIMIT)
     except FileNotFoundError:
         return ABSENT, None
     except OSError:
@@ -271,7 +277,7 @@ def document(spec: dict, current: dict | None = None, now: float | None = None) 
 
 def _content(f) -> bytes:
     f.seek(0)
-    return f.read()
+    return f.read(EXAM_FILE_LIMIT + 1)      # one byte more: `classify` tells a file beyond the bound
 
 
 def write(pub_dir: str | None, spec: dict, *, now: float | None = None, owner: tuple | None = None,
@@ -287,7 +293,7 @@ def write(pub_dir: str | None, spec: dict, *, now: float | None = None, owner: t
     each replace (the tests)."""
     path = exam_path(pub_dir)
     try:
-        old = open(path, 'rb')
+        old = open_host_file(path)
     except FileNotFoundError:
         old = None
     except OSError:

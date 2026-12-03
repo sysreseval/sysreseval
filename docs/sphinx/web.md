@@ -192,7 +192,7 @@ The postinst of `sysreseval-agent` creates the `sreweb-x11` user of the virtual 
 | `terminals_linger` | `120m` | how long a terminal whose last browser left (the page closed or reloaded, another project opened, the network cut) is kept for the browser to come back to it; `0` = it ends at once; the × of a terminal ends it at once in any case |
 | `max_concurrent_starts`, `max_concurrent_evals` | `2`, `2` | concurrent `sre start` / `sre eval` on the host |
 | `lab_list_cache_ttl` | `60` | seconds the output of `sre list` is cached |
-| `state_dir` | `/var/lib/sre/web-agent` | the idle clocks of the projects, kept across restarts |
+| `state_dir` | `/var/lib/sre-agent` | the state files of the projects the agent manages (their idle clock, their display, their exam), kept across restarts: a directory only root changes (*The state directory of the agent* below) |
 | `tls_cert`, `tls_key` | none | the certificate and key of this agent (TLS to the portal) |
 | `tls_ca` | none | the CA a **client certificate** must be signed by: only the portal gets past the handshake (mutual TLS) |
 | `allowed_clients` | `[]` (any) | the addresses or networks the agent answers, e.g. `["10.0.0.1", "10.0.1.0/24"]` |
@@ -211,6 +211,40 @@ The postinst of `sysreseval-agent` creates the `sreweb-x11` user of the virtual 
 Durations are written as `90`, `"90s"`, `"30m"`, `"2h"` or `"1d"`. An unknown key is refused.
 `import` (a path or a list of paths relative to `agent.toml`: a directory, a glob or a file)
 merges other files into this one, as for `web.toml` below.
+
+**The state directory of the agent.** The agent keeps one small file per project it manages
+(`<running lab name>.json`: the idle clock, the display, the exam of the project), so that a
+restart forgets nothing; `sre save` reads them too, to refuse the save of an exam project by its
+owner. The directory is `/var/lib/sre-agent` (`params.agent_state_dir`, beside `sre_pub_dir`),
+made by the unit (`StateDirectory=sre-agent`, mode 700) or by the agent itself; its files are
+root's alone (mode 600: one holds the cookie of the display of its project). It was
+`/var/lib/sre/web-agent` until 2026-12, inside the directory of the `sre` account, whose rights
+the code of a lab has: a link put there at the name of a state file made the agent, which is
+root, write the file the link named.
+
+- **Only root may change the place.** The directory and every directory above it, as the path is
+  written and as it resolves, must belong to root and be closed to the writes of everybody else
+  (the rule of the set-up scripts). A `state_dir` that is not such a place is **not used**: the
+  agent says so in its log (`state files: state_dir … is not used (…): /var/lib/sre-agent is`),
+  uses the default one and goes on; `sre save` reads the same directory as the agent. A
+  configuration that names `/var/lib/sre/web-agent`, as this page gave it, is in that case:
+  remove the key.
+- **The upgrade.** At its first start the new agent takes over the state files of
+  `/var/lib/sre/web-agent` (and of a `state_dir` it does not use): each one is read, written in
+  the new directory unless a file of that name is already there, and removed; the old directory
+  is removed once empty. It does so only when that directory is root's and closed to everybody
+  else (mode 700, as the agent made it), asked of the directory itself and never of its name;
+  otherwise nothing is taken and the log tells what follows: the web projects running on the
+  host are no longer managed by the agent (no periodic evaluation, no idle close) and the exam
+  of an exam project is forgotten. Nothing is to be run by hand. Between the installation of
+  the new code and the restart of the agent, `sre save` reads the exam marks in both directories.
+- **Going back** to a version of before, after the agent restarted: that version looks in the old
+  directory. Move the files back first, as root, with the agent stopped:
+  `install -d -m 700 /var/lib/sre/web-agent && mv /var/lib/sre-agent/*.json /var/lib/sre/web-agent/`.
+- **A host where `/var/lib` cannot be written** sets `state_dir` to a directory of root's that
+  can (under `/run/sre-agent`, for instance, where the state need not outlive a boot). When
+  neither the configured directory nor the default one is such a place the agent keeps no
+  state, and says so: its projects are not managed any more after its next restart.
 
 ### `web.toml`
 
@@ -3042,9 +3076,28 @@ once.
   reports reading thousands of rows (the Statistics view, the summary of a lab on the Archives
   page) run two at a time, a third waits ten seconds for a slot then gets a 503 to retry. The sign-in page shows its own messages only (`/login?error=<code>`:
   `password`, `rate_limited`, `directory`), never a text taken from the URL.
+- **The agent in the directories of the `sre` account.** The agent is root; the projects
+  directory and everything in it belong to the `sre` account, whose rights the code of a lab
+  has, and parts of a project to its student. No name there is something root can rely on: it
+  may be a link, a fifo, a file without end, or become one between two calls. The agent
+  therefore reaches every file of a project from the directory above the projects directory,
+  one component at a time by descriptors, following no link
+  (`src/sreweb/agent/projectfiles.py`, on `src/SRE/project_files.py`); it reads a file only
+  when it is a regular file, never waits for one, and never reads more than a bound
+  (`info.json` 16 MiB, the answers 8 MiB, the others less). A directory of the projects
+  directory that is a link is not a project. `operations.log`, whose text goes to the browser
+  as it is, must also have a single name (a hard link is refused), and a page that opens its
+  Log tab gets the last 8 MiB of a larger log. A project whose `info.json` cannot be read (not
+  JSON, an object nested too deep) is left out and named once in the log; the other projects of
+  the host are not concerned. The files the agent keeps for itself are not there (*The state
+  directory of the agent* above).
 - The `answers/` directory of a project is world-writable (the Qt GUI of the student writes
-  there) and the agent, as root, merges the cheat answers `sre state` leaves in it
-  (`answers/cheat.json`): that file is opened without following a symbolic link and read only
+  there) and the agent, as root, writes the answers file in it and merges the cheat answers
+  `sre state` leaves in it (`answers/cheat.json`). The agent opens the directory once per
+  operation, without following a link, and does everything through that descriptor: the lock it
+  shares with the Qt GUI, the read, and the write (a temporary file of a random name, made only
+  where there is nothing, then renamed over `answers.json`). A project whose `answers/` is not
+  a directory gets no answer written (`PUT …/answers` answers 500). The cheat file is read only
   when it is a regular file with one link, owned by root, `sre` or the reader, of at most
   `cheat_file_max_size` bytes (one million); anything else planted under that name is removed
   (the entry, never what a link points to) and logged once.

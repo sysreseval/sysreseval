@@ -89,8 +89,9 @@ def local_username() -> str:
 def visible_projects(username: str) -> list[Path]:
     """load_projects() restricted to the projects *username* may act on through sre-wrapper
     (SRE.common.project_accessible: their own and those of root or the sre user; every project
-    when params.check_project_owner is off).  load_projects() itself stays unfiltered: the web
-    agent's registry lists every project of the host with it."""
+    when params.check_project_owner is off).  load_projects() itself stays unfiltered.  (The
+    web agent, which lists every project of the host as root, has a reader of its own:
+    sreweb/agent/projectfiles.py.)"""
     return [d for d in load_projects() if project_accessible(d.name, username)]
 
 

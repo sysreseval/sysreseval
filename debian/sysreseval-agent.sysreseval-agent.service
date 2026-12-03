@@ -50,6 +50,11 @@ ReadWritePaths=/var/lib/sre -/var/run/docker.sock
 # /run/sre-agent: the RFB sockets and X authority files of the virtual desktops ([display])
 RuntimeDirectory=sre-agent
 RuntimeDirectoryMode=0755
+# /var/lib/sre-agent: the state files of the projects the agent manages (their idle clock, their
+# display, their exam), kept across its restarts.  Root's alone, and never under /var/lib/sre,
+# which belongs to the sre account (state_dir of agent.toml names another place)
+StateDirectory=sre-agent
+StateDirectoryMode=0700
 
 [Install]
 WantedBy=multi-user.target

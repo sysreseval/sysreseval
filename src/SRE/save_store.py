@@ -20,7 +20,6 @@ before the privileges of the command are dropped.
 """
 import contextlib
 import datetime
-import errno
 import glob
 import importlib.util
 import json
@@ -31,12 +30,11 @@ import re
 import shutil
 import signal
 import socket
-import stat
 import subprocess
 import sys
 import tomllib
 
-from . import params
+from . import agent_state, params
 from .save_archive import lab_cli_arg_from_lab_name
 
 #: The keys of ``[saves]`` of agent.toml this module reads, with the defaults of
@@ -254,9 +252,12 @@ class HostStore:
         except (OSError, ValueError):       # a file that is no TOML is a ValueError too
             self.reason = NOT_READABLE
             return
+        # the directory the agent of the host uses (the same decision: a `state_dir` that is not in
+        # a place only root changes is not used), and the one of an agent started before the
+        # directory left the one of the account, as long as it is to be believed
         state_dir = config.get(STATE_DIR_KEY)
-        self.exam_projects = exam_projects(state_dir if isinstance(state_dir, str) and state_dir
-                                           else params.sre_pub_dir + '/web-agent')
+        state_dir, _ = agent_state.directory(state_dir if isinstance(state_dir, str) else '')
+        self.exam_projects = exam_projects(state_dir, agent_state.former_directory())
         table = config.get(SECTION)
         table = table if isinstance(table, dict) else {}
         root = table.get(KEY_DIR, DEFAULTS[KEY_DIR])
@@ -554,50 +555,16 @@ def load_helper(path: str):
     return module
 
 
-_STATE_FILE_LIMIT = 1 << 20     # a state file of the agent is a few hundred bytes
 _PLAIN_LIMIT = 16 << 20         # HostStore.plain(): the names of the exam projects are most of it
 _EXAM_PROJECTS, _HAS_KEYS = 'exam_projects', 'keys'
 
 
-def _regular_file(path: str, limit: int) -> bytes:
-    """The content of the regular file *path*, opened without following a link nor waiting;
-    ``OSError`` for anything else, and beyond *limit* bytes."""
-    fd = os.open(path, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK | getattr(os, 'O_NOCTTY', 0))
-    try:
-        # (asked of the descriptor itself: `os.fdopen` leaves open the one of a directory it refuses)
-        if not stat.S_ISREG(os.fstat(fd).st_mode):
-            raise OSError(errno.EINVAL, "not a regular file", path)
-    except OSError:
-        os.close(fd)
-        raise
-    with os.fdopen(fd, 'rb') as f:
-        content = f.read(limit + 1)
-    if len(content) > limit:
-        raise OSError(errno.EFBIG, "file too large", path)
-    return content
-
-
-def exam_projects(state_dir: str) -> frozenset:
+def exam_projects(state_dir: str, former: str | None = None) -> frozenset:
     """The running projects the web agent of the host marks as projects of an exam of the web
     site (the ``exam`` of their state file, ``Registry.write_state``): the owner of such a
-    project does not save it, wherever to."""
-    found = set()
-    try:
-        names = os.listdir(state_dir)
-    except OSError:
-        return frozenset()
-    for name in names:
-        if not name.endswith('.json') or name.startswith('.'):
-            continue
-        try:
-            # the directory is under one of the account: never a link, a fifo or a file without
-            # end put in the place of a state file (the reader is root)
-            state = json.loads(_regular_file(os.path.join(state_dir, name), _STATE_FILE_LIMIT).decode('utf-8'))
-        except (OSError, ValueError):
-            continue
-        if isinstance(state, dict) and state.get(STATE_EXAM_KEY) is not None:
-            found.add(name[:-len('.json')])
-    return frozenset(found)
+    project does not save it, wherever to.  Read in *state_dir* (``''``: none) and, when it is
+    to be believed, in the *former* directory (``agent_state.projects_with``)."""
+    return agent_state.projects_with(STATE_EXAM_KEY, state_dir, former)
 
 
 def is_instructor(username: str) -> bool:

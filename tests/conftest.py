@@ -144,6 +144,9 @@ def tmp_pub_dir(tmp_path, monkeypatch):
     monkeypatch.setattr(params, 'sre_projects_dir', str(pub / 'projects'))
     monkeypatch.setattr(params, 'self_grade_timestamp_dir', str(pub / 'last_self_grades'))
     monkeypatch.setattr(params, 'save_tmp_dir', str(pub / 'tmp'))
+    # beside the public directory, as on a host: never the state directory of the agent of the
+    # machine the tests run on (a root run would read it)
+    monkeypatch.setattr(params, 'agent_state_dir', str(pub) + '-agent')
     monkeypatch.setattr(params, 'web_updates_dir', str(pub / params.web_updates_dir_name))
     return pub
 

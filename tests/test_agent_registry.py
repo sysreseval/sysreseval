@@ -4,6 +4,7 @@ import asyncio
 import json
 import logging
 import os
+import stat
 import time
 from datetime import datetime
 
@@ -838,3 +839,52 @@ class TestCanonicalLab:
         rows = {p.owner: p.to_dict() for p in reg.projects.values()}
         assert rows['wbouzga']['canonical_lab'] == 'sre@dns1.py' and rows['wbouzga']['lab_name'] == 's3@r306@dns1.py'
         run(reg.stop())
+
+
+class TestTheStateFileReadBack:
+    @pytest.mark.parametrize('number, kept', [(0, True), (90, True), (999, True), (1000, False), (-1, False),
+                                              (10 ** 12, False), (True, False), ('90', False), (90.0, False)])
+    def test_a_display_number_is_one_a_display_may_have(self, tmp_pub_dir, number, kept):
+        """It goes into paths and into the arguments of the X server of the project."""
+        make_project(tmp_pub_dir)
+        (tmp_pub_dir / 'web-agent' / f'{RLN}.json').write_text(
+            json.dumps({'idle_timeout': None, 'display': {'number': number, 'cookie': 'c0ffee'}}))
+        reg = registry()
+        run(reg.tick())
+        assert reg.get(RLN).display == ({'number': number, 'cookie': 'c0ffee'} if kept else None)
+
+    def test_a_state_file_is_the_agents_alone(self, tmp_pub_dir):
+        """Whatever the mode of its directory, which a site may have made: the file holds the
+        cookie of the display of its project."""
+        make_project(tmp_pub_dir)
+        state_dir = tmp_pub_dir / 'web-agent'
+        state_dir.chmod(0o755)
+        (state_dir / f'{RLN}.json').chmod(0o644)
+        reg = registry()
+        run(reg.tick())
+        reg.write_state(reg.get(RLN), force=True)
+        written = state_dir / f'{RLN}.json'
+        assert stat.S_IMODE(written.stat().st_mode) == 0o600
+        assert json.loads(written.read_text())['owner'] == 'alice'
+        # a temporary file an agent that was killed left, with the mode of before
+        left = state_dir / f'.{RLN}.json.tmp'
+        left.write_text('{"cut sho')
+        left.chmod(0o644)
+        reg.write_state(reg.get(RLN), force=True)
+        assert stat.S_IMODE(written.stat().st_mode) == 0o600 and not left.exists()
+        assert json.loads(written.read_text())['owner'] == 'alice'
+
+    def test_the_state_is_never_written_through_a_link(self, tmp_pub_dir, caplog):
+        make_project(tmp_pub_dir)
+        state_dir = tmp_pub_dir / 'web-agent'
+        reg = registry()
+        run(reg.tick())
+        before = (state_dir / f'{RLN}.json').read_text()
+        elsewhere = tmp_pub_dir / 'a file elsewhere'
+        elsewhere.write_text('as it was')
+        (state_dir / f'.{RLN}.json.tmp').symlink_to(elsewhere)
+        with caplog.at_level(logging.WARNING, logger='sreweb.agent'):
+            reg.write_state(reg.get(RLN), force=True)
+        assert elsewhere.read_text() == 'as it was'
+        assert (state_dir / f'{RLN}.json').read_text() == before and not (state_dir / f'{RLN}.json').is_symlink()
+        assert 'cannot write the state' in caplog.text

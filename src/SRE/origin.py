@@ -94,11 +94,16 @@ def read_origin(path) -> dict | None:
     return {params.origin_keyword: origin, params.origin_user_keyword: user}
 
 
-def recorded_engine(path) -> str | None:
-    """The container engine the origin file *path* records, or ``None``: no file, a project
+def engine_of_record(data) -> str | None:
+    """The container engine in *data*, the content of an origin file, or ``None``: a project
     created before the engine was recorded, or a value that is not an engine."""
-    data = _content(path)
-    if data is None:
+    if not isinstance(data, dict):
         return None
     engine = data.get(params.origin_engine_keyword)
     return engine if isinstance(engine, str) and engine in params.container_engines else None
+
+
+def recorded_engine(path) -> str | None:
+    """The container engine the origin file *path* records (:func:`engine_of_record`), or
+    ``None`` without a file that reads."""
+    return engine_of_record(_content(path))

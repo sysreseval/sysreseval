@@ -84,6 +84,7 @@ The package follows the FHS instead of the `/opt/sre` tree:
 | `/usr/lib/sysreseval/` | the Python code (`src/`), `lib/` readable by the `sre` user only |
 | `/usr/share/sysreseval/lab/sre/` | the labs of the project, linked as `/var/lib/sre/lab/sre` |
 | `/var/lib/sre/` | projects, archives, `exam.json`, `home/` (the directories shared with the machines), `lab/` (the site's own labs next to the `sre` link) |
+| `/var/lib/sre-agent/` | package `sysreseval-agent`: the state files of the web agent (root's alone, made by its unit) |
 | `/etc/sysreseval/params.py` | the site parameters (a conffile) |
 | `/etc/sudoers.d/sysreseval`, `/usr/lib/sysctl.d/60-sysreseval.conf`, the `.desktop` file, the bash completion, `sysreseval-preload-images.service` (disabled) | the per-host bits of the list above |
 

@@ -43,6 +43,7 @@ from .exam import (parse_exam, check_flavor_preset, view as exam_view, end_epoch
                    KEY_ENDED_AT, KEY_FINAL_EVAL_AT, SKEW_WARNING)
 from .localdrain import LocalDrain
 from .preload import Preloader
+from .projectfiles import EVAL_LOCK_LIMIT, LOG_ANSWER_LIMIT
 from .registry import (Registry, Project, EVENT_INFO, EVENT_TERMINALS, EVENT_EVALUATED, EVENT_EXAM,
                        EVENT_SELF_EVALUATION)
 from .results import ArchiveIndex
@@ -1345,10 +1346,14 @@ class Agent:
             offset = max(0, int(request.query.get('offset', 0)))
         except ValueError:
             raise AccessError(400, "bad offset")
+        # the log from *offset* to its end, its last LOG_ANSWER_LIMIT bytes when that is more
+        # ('offset': where the text sent begins).  The text goes to the browser as it is: never
+        # what a link names, nor a file that has another name (`ProjectFiles.open`)
         try:
-            with open(project.log_path, 'rb') as f:
+            with project.files.open(params.operations_log_name, single_name=True) as (f, st):
+                offset = max(offset, st.st_size - LOG_ANSWER_LIMIT)
                 f.seek(offset)
-                data = f.read()
+                data = f.read(LOG_ANSWER_LIMIT)
             end = offset + len(data)
         except OSError:
             data, end = b'', 0
@@ -1367,7 +1372,12 @@ class Agent:
         if not isinstance(patch, dict):
             raise AccessError(400, "answers must be an object")
         self._acted(project, request[IDENTITY_KEY])
-        data = await self.answers.put(project, patch, request[IDENTITY_KEY])
+        try:
+            data = await self.answers.put(project, patch, request[IDENTITY_KEY])
+        except OSError as e:
+            # (the project has no `answers/` directory to write in: something else is at that name)
+            log.warning("cannot write the answers of %s: %s", project.rln, e)
+            raise AccessError(500, "the answers could not be written")
         return web.json_response({'answers': AnswersStore.public(data, project),
                                   'answers_updated_at': data.get(params.sysreseval_answers_updated_at, '')})
 
@@ -1641,11 +1651,12 @@ class Agent:
         """Wait for the evaluation running on a project (the lock file of ``sre eval``, which
         names its process), at most the timeout of an evaluation: a stop under it leaves a
         bogus archive."""
-        lock = project.private_dir / params.eval_in_progress_name
+        lock = (params.private_dir_name, params.eval_in_progress_name)
         deadline = time.monotonic() + self.cfg.timeouts['eval']
         while time.monotonic() < deadline:
             try:
-                pid = int(lock.read_text().strip() or 0)
+                content, _ = project.files.read(*lock, limit=EVAL_LOCK_LIMIT)
+                pid = int(content.decode('ascii', 'replace').strip() or 0)
                 os.kill(pid, 0)
             except (OSError, ValueError):
                 return          # no lock, or the lock of a process that is gone

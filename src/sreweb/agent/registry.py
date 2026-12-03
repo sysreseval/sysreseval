@@ -10,6 +10,11 @@ store, the schedulers) register themselves as tick hooks.
 Polling first: one ``scandir`` and three ``stat`` per project per second cost nothing, and the
 one-second latency is the one the Qt GUI has today.  The mechanism is hidden behind this class so
 that inotify can replace it later.
+
+The projects directory belongs to the ``sre`` account and the agent is root: every file of a
+project is reached through ``projectfiles.py`` (:attr:`Project.files`), never by its path.  The
+state files of the agent itself are elsewhere, in a directory only root changes
+(``SRE/agent_state.py``), and are read and written by their names.
 """
 import asyncio
 import codecs
@@ -25,12 +30,13 @@ from pathlib import Path
 from typing import Awaitable, Callable
 
 from SRE import params
-from SRE.origin import recorded_engine
+from SRE.origin import engine_of_record
 from SRE.utils import canonical_lab_name
-from sysreseval.util import load_projects, load_info
 
 from .access import AccessError, device_shown, engine_of_info
 from .exam import load_exam, view as exam_view, is_over as exam_is_over
+from .projectfiles import ProjectFiles, project_names, AUTO_EVAL_LOG_LIMIT, INFO_LIMIT, ORIGIN_LIMIT
+from ..config import MAX_DISPLAY
 from ..identity import Identity
 
 log = logging.getLogger('sreweb.agent')
@@ -49,6 +55,7 @@ EVENT_SELF_EVALUATION = 'self_evaluation'
 
 LOG_CHUNK = 1 << 18          # bytes of operations.log read per tick at most
 STATE_WRITE_INTERVAL = 60.0  # seconds between two writes of the state file of a project
+STATE_FILE_MODE = 0o600      # a state file holds the cookie of the display of its project
 _HEX = re.compile(r'[0-9A-Fa-f]+')
 
 
@@ -148,7 +155,13 @@ class Project:
         return self.exam is not None and not self.exam_over
 
     # the files of the project, from its own path (not from params.sre_projects_dir: the agent may
-    # watch another directory, as the tests do)
+    # watch another directory, as the tests do).  The paths below are for a message, and for the
+    # `sre` commands the agent runs: the agent itself reads and writes through `files`.
+    @property
+    def files(self) -> ProjectFiles:
+        """The files of the project as root reaches them: by descriptors, no link followed."""
+        return ProjectFiles(str(self.path.parent), self.path.name)
+
     @property
     def private_dir(self) -> Path:
         return self.path / params.private_dir_name
@@ -175,29 +188,29 @@ class Project:
         ``SRE.command.eval._read_auto_eval_count``, not imported here: that module loads Kathara);
         the periodic and the instructors' evaluations add none.  Live, unlike the
         ``auto_eval_count`` of an archive, the count *before* that evaluation.  One ``stat`` per
-        call, the lines counted again only when the file changed; 0 without the file."""
+        call, the lines counted again only when the file changed; 0 without the file (and for
+        one that is not a regular file, or beyond ``AUTO_EVAL_LOG_LIMIT``)."""
+        files, name = self.files, (params.private_dir_name, params.auto_eval_log_name)
         try:
-            st = os.stat(self.auto_eval_log_path)
+            st = files.stat(*name)
+            if (st.st_mtime_ns, st.st_size) != self._self_eval_sig:
+                content, st = files.read(*name, limit=AUTO_EVAL_LOG_LIMIT)
+                self._self_eval_count = len(content.splitlines())
+                self._self_eval_sig = (st.st_mtime_ns, st.st_size)
         except OSError:
             self._self_eval_sig = None
             self._self_eval_count = 0
-            return 0
-        sig = (st.st_mtime_ns, st.st_size)
-        if sig != self._self_eval_sig:
-            try:
-                with open(self.auto_eval_log_path) as f:
-                    self._self_eval_count = sum(1 for _ in f)
-            except OSError:
-                self._self_eval_sig = None
-                self._self_eval_count = 0
-                return 0
-            self._self_eval_sig = sig
         return self._self_eval_count
 
     def read_markers(self):
-        self.debug = (self.private_dir / params.debug_project_marker_name).exists()
-        self.instructor = (self.private_dir / params.instructor_mode_marker_name).exists()
-        self.engine = recorded_engine(self.private_dir / params.origin_json_name) or ''
+        files, private = self.files, params.private_dir_name
+        self.debug = files.is_file(private, params.debug_project_marker_name)
+        self.instructor = files.is_file(private, params.instructor_mode_marker_name)
+        try:
+            record, _ = files.read_json(private, params.origin_json_name, limit=ORIGIN_LIMIT)
+        except (OSError, ValueError):
+            record = None
+        self.engine = engine_of_record(record) or ''
 
     def terminal_count(self) -> int:
         """The live sessions (a browser joining a session opens no new one)."""
@@ -288,6 +301,10 @@ class Registry:
         #: projects, and the instructor view of an instructor-mode project); everybody without it.
         self.log_allowed: Callable[[Project, Identity], bool] | None = None
         self._task: asyncio.Task | None = None
+        #: what was last said of a scan that failed and of each directory that is no project
+        #: (the scan runs every second: each is said once, until it changes)
+        self._scan_problem = ''
+        self._ignored: dict[str, str] = {}
 
     # -- lookup ---------------------------------------------------------------------------------
 
@@ -338,8 +355,8 @@ class Registry:
                 project.created_at = created
             display = state.get('display')
             if (isinstance(display, dict) and isinstance(display.get('number'), int)
-                    and not isinstance(display.get('number'), bool) and isinstance(display.get('cookie'), str)
-                    and _HEX.fullmatch(display['cookie'])):
+                    and not isinstance(display.get('number'), bool) and 0 <= display['number'] <= MAX_DISPLAY
+                    and isinstance(display.get('cookie'), str) and _HEX.fullmatch(display['cookie'])):
                 project.display = {'number': display['number'], 'cookie': display['cookie']}
             if state.get('exam') is not None:
                 project.exam = load_exam(state['exam'])
@@ -366,7 +383,11 @@ class Registry:
         try:
             self.state_dir.mkdir(mode=0o700, parents=True, exist_ok=True)
             tmp = self.state_dir / f".{project.rln}.json.tmp"
-            tmp.write_text(json.dumps(state), encoding='utf-8')
+            # (the agent's alone whatever the mode of the directory, which a site may have made)
+            fd = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_TRUNC | os.O_NOFOLLOW, STATE_FILE_MODE)
+            with os.fdopen(fd, 'w', encoding='utf-8') as f:
+                os.fchmod(f.fileno(), STATE_FILE_MODE)
+                f.write(json.dumps(state))
             os.replace(tmp, self.state_dir / f"{project.rln}.json")
         except OSError as e:
             log.warning("cannot write the state of %s: %s", project.rln, e)
@@ -376,93 +397,101 @@ class Registry:
             with contextlib.suppress(OSError):
                 os.unlink(self.state_dir / f"{rln}.json")
 
-    def _new_project(self, path: Path) -> Project | None:
-        rln = path.name
+    def _new_project(self, rln: str) -> Project | None:
+        """The project of the directory *rln*; ``None`` (said once) when it cannot be read as
+        one, whatever is wrong with it: the other projects of the host are not its business."""
+        path = self.projects_dir / rln
         try:
-            info = load_info(path)
-            mtime = os.path.getmtime(path / params.info_json_name)
+            info, st = ProjectFiles(str(self.projects_dir), rln).read_json(params.info_json_name, limit=INFO_LIMIT)
+            if not isinstance(info, dict):
+                raise ValueError(f"{params.info_json_name} is not an object")
             owner = params.get_username_from_running_lab_name(rln)
             started = rln.split('@@@', 1)[0]
-        except (OSError, ValueError, AttributeError) as e:
-            log.warning("ignoring %s: %s", path, e)
+            # lab_name: the lab as the student picked it (info.json, else the directory name, both
+            # in the @ form); canonical_lab: the file it really is, symlinks resolved (the same
+            # whatever the path leading to one lab)
+            lab_name = info.get('lab_name')
+            if not isinstance(lab_name, str) or not lab_name:
+                lab_name = params.get_lab_name_from_running_lab_name(rln)
+            project = Project(rln=rln, path=path, owner=owner, lab_name=lab_name,
+                              canonical_lab=canonical_lab_name(lab_name), started=started, info=info,
+                              info_mtime=st.st_mtime)
+            project.read_markers()
+        except Exception as e:      # the directory is the account's: nothing in it may stop the scan
+            message = f"{type(e).__name__}: {e}"
+            if self._ignored.get(rln) != message:
+                self._ignored[rln] = message
+                log.warning("ignoring %s: %s", path, message)
             return None
-        if not isinstance(info, dict):
-            return None
-        # lab_name: the lab as the student picked it (info.json, else the directory name, both in
-        # the @ form); canonical_lab: the file it really is, symlinks resolved (the same whatever
-        # the path leading to one lab)
-        lab_name = info.get('lab_name') or params.get_lab_name_from_running_lab_name(rln)
-        project = Project(rln=rln, path=path, owner=owner, lab_name=lab_name, canonical_lab=canonical_lab_name(lab_name),
-                          started=started, info=info, info_mtime=mtime)
-        project.read_markers()
+        self._ignored.pop(rln, None)
         self._load_state(project)
         return project
 
     def scan_once(self) -> tuple[list, list]:
-        """Discover new project directories and forget the vanished ones: ``(added, removed)``."""
+        """Discover new project directories and forget the vanished ones: ``(added, removed)``.
+
+        Only a projects directory that is not there means that there is no project.  One that
+        could not be listed tells nothing: every project stays as it was (a project forgotten
+        loses its state file, and with it its exam and its idle clock)."""
         try:
-            paths = {p.name: p for p in load_projects()} if str(self.projects_dir) == params.sre_projects_dir \
-                else {p.name: p for p in self._iter_dirs()}
-        except OSError:
-            paths = {}
+            names = project_names(str(self.projects_dir))
+        except FileNotFoundError:
+            names = []
+        except OSError as e:
+            message = f"{type(e).__name__}: {e}"
+            if message != self._scan_problem:
+                self._scan_problem = message
+                log.warning("cannot list the projects of %s: %s", self.projects_dir, message)
+            return [], []
+        self._scan_problem = ''
+        for rln in [rln for rln in self._ignored if rln not in names]:
+            del self._ignored[rln]
         added, removed = [], []
         for rln in list(self.projects):
-            if rln not in paths:
+            if rln not in names:
                 removed.append(self.projects.pop(rln))
-        for rln, path in paths.items():
+        for rln in names:
             if rln not in self.projects:
-                project = self._new_project(path)
+                project = self._new_project(rln)
                 if project is not None:
                     self.projects[rln] = project
                     added.append(project)
         return added, removed
 
-    def _iter_dirs(self):
-        if not self.projects_dir.is_dir():
-            return []
-        return [d for d in sorted(self.projects_dir.iterdir())
-                if d.is_dir() and '@@@' in d.name and (d / params.info_json_name).exists()]
-
     def refresh_info(self, project: Project) -> bool:
         """Reload ``info.json`` when its mtime changed (``sre eval`` rewrites it when the lab
         file is newer); a transient unreadable file is retried at the next tick."""
+        files = project.files
         try:
-            mtime = os.path.getmtime(project.path / params.info_json_name)
-        except OSError:
-            return False
-        if mtime == project.info_mtime:
-            return False
-        try:
-            info = load_info(project.path)
+            if files.stat(params.info_json_name).st_mtime == project.info_mtime:
+                return False
+            info, st = files.read_json(params.info_json_name, limit=INFO_LIMIT)
         except (OSError, ValueError):
             return False
         if not isinstance(info, dict):
             return False
         project.info = info
-        project.info_mtime = mtime
+        project.info_mtime = st.st_mtime
         project.read_markers()
         return True
 
     def read_log(self, project: Project) -> tuple[str, bool]:
         """What ``operations.log`` gained since the last tick: ``(text, reset)``, *reset* when
-        the file shrank (the tail starts again from the beginning)."""
-        path = project.log_path
+        the file shrank (the tail starts again from the beginning).  Its text goes to browsers
+        as it is: nothing of a file that has another name (``ProjectFiles.open``)."""
+        reset, data = False, b''
         try:
-            size = os.path.getsize(path)
+            with project.files.open(params.operations_log_name, single_name=True) as (f, st):
+                if st.st_size < project.log_offset:
+                    project.log_offset = 0
+                    project.log_decoder.reset()
+                    reset = True
+                if st.st_size > project.log_offset:
+                    f.seek(project.log_offset)
+                    data = f.read(LOG_CHUNK)
         except OSError:
-            return '', False
-        reset = False
-        if size < project.log_offset:
-            project.log_offset = 0
-            project.log_decoder.reset()
-            reset = True
-        if size == project.log_offset:
             return '', reset
-        try:
-            with open(path, 'rb') as f:
-                f.seek(project.log_offset)
-                data = f.read(LOG_CHUNK)
-        except OSError:
+        if not data:
             return '', reset
         project.log_offset += len(data)
         return project.log_decoder.decode(data), reset

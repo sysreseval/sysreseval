@@ -158,7 +158,7 @@ class TestWipe:
 
 
 class TestVisibleProjects:
-    """The project list of the GUI (`load_projects()` itself stays unfiltered: the web agent)."""
+    """The project list of the GUI (`load_projects()` itself stays unfiltered)."""
 
     def test_own_and_shared_projects(self, projects, monkeypatch):
         monkeypatch.setattr(params, 'check_project_owner', True)

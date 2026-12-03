@@ -829,6 +829,17 @@ class TestHostWithoutDocker:
         paths = re.search(r'^ReadWritePaths=(.*)$', (ROOT / unit).read_text(), re.M).group(1).split()
         assert '-/var/run/docker.sock' in paths and '/var/run/docker.sock' not in paths
 
+    @pytest.mark.parametrize('unit', ['scripts/etc/sre-agent.service', 'debian/sysreseval-agent.sysreseval-agent.service'])
+    def test_the_state_directory_of_the_agent_is_made_for_root_alone(self, unit):
+        """``StateDirectory=`` makes ``/var/lib/<name>`` before the agent starts: the directory
+        of ``params.agent_state_dir``, closed to everybody else, and never one under
+        ``/var/lib/sre``, which belongs to the account the code of a lab runs as."""
+        lines = [line for line in (ROOT / unit).read_text().splitlines() if not line.startswith('#')]
+        assert 'StateDirectory=sre-agent' in lines and 'StateDirectoryMode=0700' in lines
+        text = (ROOT / 'src' / 'SRE' / 'params.py').read_text()
+        assert re.search(r'^sre_pub_dir = "/var/lib/sre"', text, re.M)
+        assert re.search(r'^agent_state_dir = sre_pub_dir \+ "-agent"', text, re.M)
+
     def test_docker_and_kathara_are_alternatives_to_podman(self):
         """A plain `apt install sysreseval` still brings Docker (the first alternative); with
         sysreseval-podman none of them is installed.  The package itself is named among the

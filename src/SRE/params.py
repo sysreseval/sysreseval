@@ -860,6 +860,13 @@ save_file_magic = b"SRESAVE1\n"
 save_format_version = 1
 save_stdio_arg = "-"                    # `sre restore -` reads the save file from stdin
 save_tmp_dir = sre_pub_dir + "/tmp"     # not /tmp (may be a small tmpfs): full-image saves can be large
+# The state files of the web agent of the host (the projects it manages: their idle clock, their
+# display, their exam), which `sre save` reads too: a directory of root's beside sre_pub_dir, never
+# in it (`state_dir` of agent.toml names another, which must be root's alone as well).  Until
+# 2026-12 the default was sre_pub_dir/web-agent, in the directory of the sre account: the agent
+# takes the files of that one over at its start (SRE/agent_state.py).
+agent_state_dir = sre_pub_dir + "-agent"
+agent_former_state_dir_name = "web-agent"
 save_kathara_name = "kathara.tar"       # payload member: the Kathara save archive
 save_user_public_member = "user_public" # payload member: contents of the user public dir (shared/, volumes)
 # payload: extended header records of a file the machines of the project own (their uid and gid

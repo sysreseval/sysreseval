@@ -30,9 +30,16 @@ the file's signature with the one of the agent's last write or read (``Project.a
 Every read-merge-write here is done under the advisory lock on the ``answers/`` directory the
 GUI takes too (``SRE.answers.AnswersLock``, waited for without blocking the loop: ``_locked``),
 so that a write of the GUI at the same moment is not undone.
+
+The agent is root and ``answers/`` is a directory everybody writes in, in a project of the
+``sre`` account: nothing here is done by a path.  The directory is reached without following a
+link (``projectfiles.py``) and one descriptor of it serves a whole operation: it is what is
+locked (the same directory as the GUI locks, so the same lock), where the file is read (a
+regular file, up to a bound) and where it is written (``save_answers(dir_fd=)``).
 """
 import asyncio
 import contextlib
+import fcntl
 import json
 import logging
 import os
@@ -40,19 +47,21 @@ import socket
 import stat
 import time
 
-from SRE import params
+from SRE import params, project_files
 from SRE import answers as A
 from SRE.common import QuestionType
 from SRE.form_spec import parse_form_description, coerce_answers
 
 from .access import AccessError
 from .exam import exam_json_data
+from .projectfiles import ANSWERS_LIMIT, parse_json, read_host_exam
 from .registry import Project, Registry, EVENT_ANSWERS
 from ..identity import Identity
 
 log = logging.getLogger('sreweb.agent')
 
 LOCK_TIMEOUT = 2.0   # s: the GUI holds the file lock for a millisecond; a stopped one must not block the agent
+ANSWERS_DIR_MODE = 0o777    # of an ``answers/`` the agent has to make (as ``sre start`` makes it)
 
 
 class AnswersStore:
@@ -69,10 +78,58 @@ class AnswersStore:
 
     @staticmethod
     def path(project: Project):
+        """The path of the file, for a message: the agent itself never opens it."""
         return project.answers_path
 
-    def read(self, project: Project) -> dict:
-        return A.load_answers(self.path(project))
+    def _directory(self, project: Project, make: bool = False) -> int:
+        """A descriptor of the ``answers/`` directory of *project*, reached without following a
+        link; with *make*, made when missing, as ``sre start`` makes it.  ``OSError`` when
+        there is none (something else is at that name); the caller closes it."""
+        files = project.files
+        try:
+            return files.open_directory(params.answer_dir_name)
+        except FileNotFoundError:
+            if not make:
+                raise
+        with files.directory() as top:
+            try:
+                fd = project_files.make_directory(top, params.answer_dir_name, ANSWERS_DIR_MODE)
+            except FileExistsError:
+                return project_files.open_subdirectory(top, params.answer_dir_name)
+        try:
+            if os.geteuid() == 0:
+                os.fchown(fd, *self.owner)
+        except BaseException:
+            os.close(fd)
+            raise
+        return fd
+
+    def read(self, project: Project, dir_fd: int | None = None) -> dict:
+        """The answers of *project*: ``{}`` when the file is missing, is not a regular file (a
+        link is not followed, a fifo not waited for), is beyond ``ANSWERS_LIMIT`` bytes or
+        holds no JSON object.  *dir_fd*: the descriptor of ``answers/`` the caller holds."""
+        try:
+            if dir_fd is None:
+                content, _ = project.files.read(params.answer_dir_name, params.answer_file_name, limit=ANSWERS_LIMIT)
+            else:
+                with os.fdopen(project_files.open_file(params.answer_file_name, dir_fd), 'rb') as f:
+                    content = f.read(ANSWERS_LIMIT + 1)
+                if len(content) > ANSWERS_LIMIT:
+                    return {}
+            answers = parse_json(content)
+        except (OSError, ValueError):
+            return {}
+        return answers if isinstance(answers, dict) else {}
+
+    @staticmethod
+    def signature(project: Project) -> tuple | None:
+        """``(inode, mtime in ns, size)`` of the entry ``answers/answers.json`` itself (what
+        ``SRE.answers.file_signature`` gives of a regular file), ``None`` without one."""
+        try:
+            st = project.files.stat(params.answer_dir_name, params.answer_file_name)
+        except OSError:
+            return None
+        return (st.st_ino, st.st_mtime_ns, st.st_size)
 
     @staticmethod
     def _questions_by_hash(project: Project) -> dict:
@@ -117,7 +174,7 @@ class AnswersStore:
         """The ``exam.json``-shaped dict of the exam fields: the host's ``exam.json`` when it
         exists (the host-wide exam mode), else the exam of the project (``exam.py``), else
         ``None`` (no exam)."""
-        data = A.read_exam_json(self.pub_dir)
+        data = read_host_exam(self.pub_dir)
         if data is not None:
             return data
         return exam_json_data(project.exam) if project.exam is not None else None
@@ -161,51 +218,62 @@ class AnswersStore:
         return bool(identity.fullname and identity.fullname != self._stored(answers, params.fullname_keyword)
                     or identity.group and identity.group != self._stored(answers, params.group_keyword))
 
-    def _owner_of(self, path) -> tuple[int, int]:
+    def _owner_of(self, dir_fd: int) -> tuple[int, int]:
         """The owner to give the file: the one of the existing regular file (the Qt GUI of the
         student created it and must go on writing it), else ``sre:docker``."""
         try:
-            st = os.lstat(path)
+            st = os.stat(params.answer_file_name, dir_fd=dir_fd, follow_symlinks=False)
         except OSError:
             return self.owner
         return (st.st_uid, st.st_gid) if stat.S_ISREG(st.st_mode) else self.owner
 
-    def _save(self, project: Project, data: dict):
-        path = self.path(project)
-        project.answers_sig = A.save_answers(path, data, atomic=True, owner=self._owner_of(path), mode=self.mode)
+    def _save(self, project: Project, data: dict, dir_fd: int):
+        project.answers_sig = A.save_answers(self.path(project), data, atomic=True, owner=self._owner_of(dir_fd),
+                                             mode=self.mode, dir_fd=dir_fd)
+
+    @staticmethod
+    async def _lock(project: Project, dir_fd: int):
+        """Take the lock the writers of the answers file share (``SRE.answers.AnswersLock``: an
+        advisory ``flock`` on the ``answers/`` directory) on the descriptor *dir_fd* of that
+        directory, waiting with the loop running; given up after ``LOCK_TIMEOUT`` with a
+        warning, the write done anyway.  Closing the descriptor releases it."""
+        deadline = time.monotonic() + LOCK_TIMEOUT
+        while True:
+            try:
+                fcntl.flock(dir_fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
+                return
+            except BlockingIOError:
+                pass
+            except OSError:
+                return                  # no lock to take here: nothing to share
+            if time.monotonic() >= deadline:
+                log.warning("answers of %s: the file lock was not obtained in %.0f s, writing anyway",
+                            project.rln, LOCK_TIMEOUT)
+                return
+            await asyncio.sleep(A.AnswersLock.POLL)
 
     @contextlib.asynccontextmanager
     async def _locked(self, project: Project):
-        """The lock on the ``answers/`` directory shared with the Qt GUI
-        (``SRE.answers.AnswersLock``) around a read-merge-write, waited for with the loop
-        running; given up after ``LOCK_TIMEOUT`` with a warning, the write done anyway."""
-        lock = A.AnswersLock(self.path(project))
-        deadline = time.monotonic() + LOCK_TIMEOUT
+        """``async with self._locked(project) as dir_fd``: a descriptor of the ``answers/``
+        directory of *project* (made when missing), holding the lock shared with the Qt GUI
+        (:meth:`_lock`), around a read-merge-write done through it.  ``OSError`` when the
+        project has no such directory and none can be made."""
+        dir_fd = self._directory(project, make=True)
         try:
-            while True:
-                try:
-                    if lock.try_acquire():
-                        break
-                except OSError:
-                    break               # no answers/ directory yet: nothing to share
-                if time.monotonic() >= deadline:
-                    log.warning("answers of %s: the file lock was not obtained in %.0f s, writing anyway",
-                                project.rln, LOCK_TIMEOUT)
-                    break
-                await asyncio.sleep(lock.POLL)
-            yield
+            await self._lock(project, dir_fd)
+            yield dir_fd
         finally:
-            lock.release()
+            os.close(dir_fd)
 
     def note_signature(self, project: Project):
         """``on_added`` hook: the file as it is when the project is found."""
-        project.answers_sig = A.file_signature(self.path(project))
+        project.answers_sig = self.signature(project)
 
     async def watch_file(self, project: Project):
         """Tick hook: when another program replaced or rewrote the file (the Qt GUI of the
         student on this host), push its answers to the open pages of the project."""
         async with project.answers_lock:
-            sig = A.file_signature(self.path(project))
+            sig = self.signature(project)
             if sig == project.answers_sig:
                 return
             if sig is None or not project.subscribers:
@@ -222,14 +290,14 @@ class AnswersStore:
         the open pages of the project and return the file's new content.  The owner's metadata
         comes from *identity*; a non-owner (an instructor helping) leaves the stored one alone."""
         normalized = self.normalize(project, patch)
-        async with project.answers_lock, self._locked(project):
-            answers = self.read(project)
+        async with project.answers_lock, self._locked(project) as dir_fd:
+            answers = self.read(project, dir_fd)
             answers.update(normalized)
             if identity.login == project.owner:
                 data = self._with_metadata(project, answers, identity)
             else:
                 data = self._kept_metadata(project, answers, identity)
-            self._save(project, data)
+            self._save(project, data, dir_fd)
         project.touch()
         await self.registry.broadcast(project, {'t': EVENT_ANSWERS, 'answers': self.public(data, project)})
         return data
@@ -237,17 +305,17 @@ class AnswersStore:
     async def rewrite(self, project: Project, identity: Identity) -> dict:
         """Write the file again with the current metadata: at the creation of the project (the
         file then holds the metadata alone), or for a new language, the exam fields..."""
-        async with project.answers_lock, self._locked(project):
-            data = self._with_metadata(project, self.read(project), identity)
-            self._save(project, data)
+        async with project.answers_lock, self._locked(project) as dir_fd:
+            data = self._with_metadata(project, self.read(project, dir_fd), identity)
+            self._save(project, data, dir_fd)
         return data
 
     async def rewrite_kept(self, project: Project) -> dict:
         """Write the file again with its stored metadata and fresh exam fields: the exam of
         the project changed (``PUT`` / ``DELETE …/exam``, its end), whoever asked."""
-        async with project.answers_lock, self._locked(project):
-            data = self._kept_metadata(project, self.read(project), None)
-            self._save(project, data)
+        async with project.answers_lock, self._locked(project) as dir_fd:
+            data = self._kept_metadata(project, self.read(project, dir_fd), None)
+            self._save(project, data, dir_fd)
         return data
 
     async def refresh(self, project: Project, identity: Identity) -> dict:
@@ -261,26 +329,37 @@ class AnswersStore:
     async def consume_cheat(self, project: Project) -> dict | None:
         """Tick hook: merge ``cheat.json`` (written by ``sre state``) into the answers, delete it
         and push the new answers to the open pages."""
-        cheat_path = project.cheat_path
+        cheat_path = project.cheat_path     # for the messages: the file is the one of the descriptor
         async with project.answers_lock:
             try:
-                cheat = A.consume_cheat_file(cheat_path)
-            except A.CheatFileRefused as e:
-                self._warn_cheat(project, f"cheat file refused: {e}")
+                dir_fd = self._directory(project)
+            except FileNotFoundError:
+                project.cheat_warning = ''
                 return None
-            except (OSError, ValueError) as e:
+            except OSError as e:
                 self._warn_cheat(project, f"cannot read {cheat_path}: {e}")
                 return None
-            project.cheat_warning = ''
-            if cheat is None:
-                return None
-            async with self._locked(project):
-                answers = A.merge_cheat(self.read(project), cheat)
+            try:
                 try:
-                    self._save(project, answers)
+                    cheat = A.consume_cheat_file(cheat_path, dir_fd=dir_fd)
+                except A.CheatFileRefused as e:
+                    self._warn_cheat(project, f"cheat file refused: {e}")
+                    return None
+                except (OSError, ValueError) as e:
+                    self._warn_cheat(project, f"cannot read {cheat_path}: {e}")
+                    return None
+                project.cheat_warning = ''
+                if cheat is None:
+                    return None
+                await self._lock(project, dir_fd)
+                answers = A.merge_cheat(self.read(project, dir_fd), cheat)
+                try:
+                    self._save(project, answers, dir_fd)
                 except OSError as e:
                     log.warning("cannot write the answers of %s: %s", project.rln, e)
                     return None
+            finally:
+                os.close(dir_fd)
         await self.registry.broadcast(project, {'t': EVENT_ANSWERS, 'answers': self.public(answers, project)})
         return answers
 

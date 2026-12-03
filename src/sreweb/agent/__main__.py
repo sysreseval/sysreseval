@@ -11,9 +11,38 @@ import sys
 
 from aiohttp import web
 
-from SRE import params
+from SRE import agent_state, params
 from .app import Agent
 from ..config import load_agent_config, parse_listen, ConfigError
+
+
+def _is_under(path: str, base: str) -> bool:
+    path, base = os.path.normpath(path), os.path.normpath(base)
+    return path == base or path.startswith(base.rstrip('/') + '/')
+
+
+def state_directory(configured: str, log) -> str:
+    """The state directory of the agent of the host (``''``: none can be used, no state is
+    kept), with the state files an agent of before left in the directory of the account taken
+    over (``SRE/agent_state.py``).  Everything that is not as asked is said once, here."""
+    directory, problem = agent_state.directory(configured)
+    if problem:
+        log.error("state files: %s", problem)
+    if not directory:
+        return ''
+    former = [agent_state.former_directory()]
+    if configured and os.path.normpath(configured) != os.path.normpath(directory):
+        former.append(configured)
+    for place in dict.fromkeys(os.path.normpath(p) for p in former):
+        taken, refused = agent_state.take_over(place, directory)
+        if taken:
+            log.info("state files: %d taken over from %s into %s", taken, place, directory)
+        if refused:
+            log.error("state files: those of %s are not taken (%s): the web projects that were running on "
+                      "this host when its agent changed are no longer managed by it (no periodic evaluation, "
+                      "no idle close) and the exam of an exam project is forgotten; remove that directory "
+                      "to end this message", place, refused)
+    return directory
 
 
 def main(argv=None) -> int:
@@ -28,7 +57,7 @@ def main(argv=None) -> int:
     logging.basicConfig(level=logging.DEBUG if args.debug else logging.INFO,
                         format='%(asctime)s %(levelname)s %(name)s: %(message)s')
     try:
-        cfg = load_agent_config(args.config, sre_exe=params.sre_exe, state_dir=params.sre_pub_dir + '/web-agent')
+        cfg = load_agent_config(args.config, sre_exe=params.sre_exe)    # state_dir: decided below
         if args.listen:
             cfg.listen = parse_listen(args.listen)
     except ConfigError as e:
@@ -61,14 +90,17 @@ def main(argv=None) -> int:
     if args.pub_dir:
         pub_dir = os.path.abspath(args.pub_dir)
         os.makedirs(os.path.join(pub_dir, 'projects'), exist_ok=True)
-        if not cfg.state_dir or cfg.state_dir.startswith(params.sre_pub_dir):
-            cfg.state_dir = os.path.join(pub_dir, 'web-agent')
+        # the state of a development agent stays in its own directory, never in a place of the host
+        if not cfg.state_dir or _is_under(cfg.state_dir, params.sre_pub_dir) \
+                or _is_under(cfg.state_dir, params.agent_state_dir):
+            cfg.state_dir = os.path.join(pub_dir, params.agent_former_state_dir_name)
         # the archives of that sre are under its SRE_PUB_DIR too (a site directory elsewhere stays)
         archive_dirs = list(dict.fromkeys(os.path.join(pub_dir, 'archives') if d.startswith(params.sre_pub_dir) else d
                                           for d in params.archive_dirs))
         agent = Agent(cfg, pub_dir=pub_dir, projects_dir=os.path.join(pub_dir, 'projects'),
                       extra_env={'SRE_PUB_DIR': pub_dir}, archive_dirs=archive_dirs)
     else:
+        cfg.state_dir = state_directory(cfg.state_dir, log)
         agent = Agent(cfg)
     host, port = cfg.listen
     logging.getLogger('sreweb.agent').info("listening on %s:%d, sre = %s", host, port, cfg.sre_exe)

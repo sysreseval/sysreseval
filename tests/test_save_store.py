@@ -14,7 +14,7 @@ from pathlib import Path
 
 import pytest
 
-from SRE import params, save_store, utils
+from SRE import agent_state, params, save_store, utils
 from SRE.command import restore as restore_cmd
 from SRE.command import save as save_cmd
 from SRE.command import saves as saves_cmd
@@ -56,6 +56,13 @@ def configure(tmp_path, store_dir, monkeypatch):
     the store (*saves* changes or adds keys; ``top`` = the keys above the table) and read it as
     ``sre.py`` does; the store of the host."""
     monkeypatch.setattr(params, 'sre_uid', os.getuid())
+    # the state files of the agent: those of the test, never the ones of the machine it runs on.
+    # Their place is checked as on a host, for the user who runs the tests where a host asks for
+    # root, and up to the directory of the test (above it, /tmp is everybody's)
+    monkeypatch.setattr(agent_state, 'OWNER', os.geteuid())
+    monkeypatch.setattr(agent_state, 'TOP', str(tmp_path))
+    monkeypatch.setattr(params, 'agent_state_dir', str(tmp_path / 'state of the agent'))
+    monkeypatch.setattr(agent_state, 'former_directory', lambda pub_dir=None: str(tmp_path / 'state of before'))
     path = tmp_path / 'agent.toml'
 
     def write(top: dict | None = None, **saves) -> save_store.HostStore:
@@ -207,6 +214,42 @@ class TestTheStoreOfTheHost:
         assert configure(top={'state_dir': str(state)}).exam_projects == {'1@@@x@lab.py@@@alice'}
         assert configure(top={'state_dir': str(state)}, dir='').exam_projects == {'1@@@x@lab.py@@@alice'}
         assert configure(top={'state_dir': 5}).exam_projects == frozenset()     # no path: the default one
+
+    def test_the_default_directory_of_the_agent(self, tmp_path, configure):
+        default = tmp_path / 'state of the agent'
+        default.mkdir()
+        (default / '1@@@x@lab.py@@@alice.json').write_text(json.dumps({'owner': 'alice', 'exam': {'id': 'e1'}}))
+        assert params.agent_state_dir == str(default)
+        assert configure().exam_projects == {'1@@@x@lab.py@@@alice'}
+        assert configure(top={'state_dir': ''}).exam_projects == {'1@@@x@lab.py@@@alice'}
+
+    def test_a_state_directory_that_is_not_in_a_place_of_roots_is_not_read(self, tmp_path, configure):
+        """The agent does not use it either (``agent_state.directory``): what is in it may be
+        anybody's, and a project of an exam would be saved for a file somebody removed there."""
+        (tmp_path / 'account').mkdir()
+        (tmp_path / 'account').chmod(0o777)
+        state = tmp_path / 'account' / 'web-agent'
+        state.mkdir()
+        (state / '1@@@x@lab.py@@@alice.json').write_text(json.dumps({'owner': 'alice', 'exam': {'id': 'e1'}}))
+        assert configure(top={'state_dir': str(state)}).exam_projects == frozenset()
+        default = tmp_path / 'state of the agent'
+        default.mkdir()
+        (default / '2@@@x@lab.py@@@bob.json').write_text(json.dumps({'owner': 'bob', 'exam': {'id': 'e1'}}))
+        assert configure(top={'state_dir': str(state)}).exam_projects == {'2@@@x@lab.py@@@bob'}
+
+    def test_the_directory_of_an_agent_of_before_is_read_while_it_is_the_agents(self, tmp_path, configure):
+        """The agent of the host was started before the directory changed and still writes the
+        one of before: made by root, closed to everybody else."""
+        former = tmp_path / 'state of before'
+        former.mkdir(mode=0o700)
+        former.chmod(0o700)
+        (former / '1@@@x@lab.py@@@alice.json').write_text(json.dumps({'owner': 'alice', 'exam': {'id': 'e1'}}))
+        default = tmp_path / 'state of the agent'
+        default.mkdir()
+        (default / '2@@@x@lab.py@@@bob.json').write_text(json.dumps({'owner': 'bob', 'exam': {'id': 'e1'}}))
+        assert configure().exam_projects == {'1@@@x@lab.py@@@alice', '2@@@x@lab.py@@@bob'}
+        former.chmod(0o755)
+        assert configure().exam_projects == {'2@@@x@lab.py@@@bob'}
 
     def test_the_helper_runs_as_the_account_of_the_store(self, configure, monkeypatch):
         """A command that still has root (its effective ids lowered to sre meanwhile) raises
@@ -483,7 +526,7 @@ class TestTheStateFilesOfTheAgent:
         (state / '1@@@x@lab.py@@@alice.json').mkdir()
         (state / '2@@@x@lab.py@@@bob.json').write_text(json.dumps({'exam': {'id': 'e1'}, 'more': 'x' * 4096}))
         (state / '3@@@x@lab.py@@@carol.json').write_text(json.dumps({'exam': {'id': 'e1'}}))
-        monkeypatch.setattr(save_store, '_STATE_FILE_LIMIT', 1024)
+        monkeypatch.setattr(agent_state, 'STATE_FILE_LIMIT', 1024)
         before = set(os.listdir('/dev/fd'))
         assert save_store.exam_projects(str(state)) == {'3@@@x@lab.py@@@carol'}
         assert set(os.listdir('/dev/fd')) == before         # the directory refused is closed too

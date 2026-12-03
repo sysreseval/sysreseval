@@ -325,6 +325,10 @@ class TestCheckoutDefaults:
         assert p.kvm_dir == '/var/lib/sre-kvm' and p.kvm_user == 'sre-kvm'
         assert _run(_checkout(sre_pub_dir='"/srv/sre"')).kvm_dir == '/srv/sre-kvm'
         assert _run(_checkout(kvm_dir='"/data/vm"')).kvm_dir == '/data/vm'
+        # the state files of the web agent (root): beside the directory of the account as well,
+        # where they were until 2026-12 (the name of that directory, taken over by the agent)
+        assert p.agent_state_dir == '/var/lib/sre-agent' and p.agent_former_state_dir_name == 'web-agent'
+        assert _run(_checkout(sre_pub_dir='"/srv/sre"')).agent_state_dir == '/srv/sre-agent'
         assert f'`make kvm-setup` then `make kvm-image` in {root}, as root' in p.kvm_setup_hint
         assert p.kvm_docker_socket == '/run/sre-kvm/docker.sock' and p.kvm_state_file == '/run/sre-kvm/state'
         assert p.kvm_observe_socket == '/run/sre-kvm/vm/observe.sock' and p.kvm_unit == 'sre-kvm.service'
@@ -474,6 +478,7 @@ class TestSiteParams:
         assert p.check_project_owner is False
         assert p.sre_pub_dir == '/srv/sre' and p.sre_projects_dir == '/srv/sre/projects'
         assert p.archive_dirs == ['/srv/sre/archives'] and p.save_tmp_dir == '/srv/sre/tmp'
+        assert p.agent_state_dir == '/srv/sre-agent'
         assert p.lab_dir == '/srv/labs' and p.authorized_src_dir == ['/srv/labs', '/home']
 
     def test_missing_file_is_ignored(self, tmp_path):

@@ -1461,7 +1461,7 @@ class AgentConfig:
     max_concurrent_starts: int = 2
     max_concurrent_evals: int = 2
     lab_list_cache_ttl: float = 60.0
-    state_dir: str = ''               # '' : <sre_pub_dir>/web-agent
+    state_dir: str = ''               # '' : params.agent_state_dir (/var/lib/sre-agent); a place only root changes
     tls_cert: str = ''                # the certificate and key of the agent (both or none)
     tls_key: str = ''
     tls_ca: str = ''                  # when set: a client certificate signed by this CA is required (the portal's)
@@ -1501,9 +1501,9 @@ class AgentConfig:
 
 def agent_config_from_dict(data: dict, path: str = 'agent.toml', *, sre_exe: str = '',
                            state_dir: str = '') -> AgentConfig:
-    """*sre_exe* and *state_dir* are the defaults of the host (``params.sre_exe``,
-    ``params.sre_pub_dir + '/web-agent'``), given by the caller so that this module does not
-    import ``SRE``."""
+    """*sre_exe* and *state_dir* are the defaults of the host, given by the caller so that this
+    module does not import ``SRE`` (``params.sre_exe``; the agent leaves *state_dir* empty and
+    decides afterwards, ``SRE/agent_state.py``)."""
     timeouts = dict(DEFAULT_TIMEOUTS)
     given = data.get('timeouts', {})
     if not isinstance(given, dict):

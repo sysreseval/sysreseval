@@ -1,6 +1,8 @@
 """The entry point of ``sre-agent`` (``sreweb.agent.__main__.main``): a configuration error exits
 with ``os.EX_CONFIG`` (78), the status the systemd unit does not restart
 (``RestartPreventExitStatus=78``), with a one-line message naming the file."""
+import json
+import logging
 import os
 import ssl
 
@@ -8,6 +10,7 @@ import pytest
 
 pytest.importorskip('aiohttp', reason="aiohttp is not installed: the web front-end needs it: run `make venv`")
 
+from SRE import agent_state, params  # noqa: E402
 from sreweb.agent import __main__ as agent_main  # noqa: E402
 
 TOKEN = 't' * 32
@@ -66,3 +69,142 @@ def test_good_config_runs_the_app(tmp_path, capsys, monkeypatch):
     assert agent_main.main(['--config', f, '--pub-dir', str(tmp_path / 'pub')]) == 0
     assert capsys.readouterr().err == ''
     assert len(calls) == 1 and calls[0]['ssl_context'] is None and calls[0]['port'] == 8451
+
+
+# -- the state directory -------------------------------------------------------------------------
+#
+# The agent of a host (no --pub-dir) keeps its state files in a directory only root changes, and
+# takes over, once, those an agent of before left in the directory of the sre account.  The
+# checks ask for the user who runs the tests where they ask for root on a host, and stop at the
+# directory of the test: the real ones, for a user and for root alike.
+
+RLN = '20260101000000@@@x@lab.py@@@alice'
+STATE = {'idle_timeout': None, 'owner': 'alice', 'exam': {'id': 'e1'}}
+
+
+@pytest.fixture
+def host(tmp_path, monkeypatch):
+    """A host: ``lib/sre`` the directory of the account (others write in it: it is not the
+    user's who plays root here), ``lib/sre-agent`` the default state directory."""
+    monkeypatch.setattr(agent_state, 'OWNER', os.geteuid())
+    monkeypatch.setattr(agent_state, 'TOP', str(tmp_path))
+    lib = tmp_path / 'lib'
+    (lib / 'sre').mkdir(parents=True)
+    (lib / 'sre').chmod(0o777)
+    monkeypatch.setattr(params, 'sre_pub_dir', str(lib / 'sre'))
+    monkeypatch.setattr(params, 'agent_state_dir', str(lib / 'sre-agent'))
+    return lib
+
+
+def state_directory_as_the_agent_made_it(directory):
+    directory.mkdir(mode=0o700)
+    directory.chmod(0o700)
+    (directory / f'{RLN}.json').write_text(json.dumps(STATE))
+    return directory
+
+
+def said(caplog) -> list:
+    return [(r.levelname, r.getMessage()) for r in caplog.records]
+
+
+class TestTheStateDirectory:
+    def test_the_default_one(self, host, caplog):
+        with caplog.at_level(logging.INFO):
+            assert agent_main.state_directory('', logging.getLogger('test')) == str(host / 'sre-agent')
+        assert said(caplog) == []
+
+    def test_the_state_of_an_agent_of_before_is_taken_over(self, host, caplog):
+        former = state_directory_as_the_agent_made_it(host / 'sre' / 'web-agent')
+        with caplog.at_level(logging.INFO):
+            assert agent_main.state_directory('', logging.getLogger('test')) == str(host / 'sre-agent')
+        assert json.loads((host / 'sre-agent' / f'{RLN}.json').read_text()) == STATE and not former.exists()
+        assert said(caplog) == [('INFO', f"state files: 1 taken over from {former} into {host / 'sre-agent'}")]
+        caplog.clear()
+        with caplog.at_level(logging.INFO):                     # the next start of the agent
+            assert agent_main.state_directory('', logging.getLogger('test')) == str(host / 'sre-agent')
+        assert said(caplog) == []
+
+    def test_a_directory_of_before_that_is_not_the_agents_is_left_and_said(self, host, caplog):
+        former = state_directory_as_the_agent_made_it(host / 'sre' / 'web-agent')
+        former.chmod(0o755)
+        with caplog.at_level(logging.INFO):
+            assert agent_main.state_directory('', logging.getLogger('test')) == str(host / 'sre-agent')
+        assert (former / f'{RLN}.json').exists() and not (host / 'sre-agent').exists()
+        (level, message), = said(caplog)
+        assert level == 'ERROR' and message.startswith(f"state files: those of {former} are not taken (open to others)")
+        assert 'no longer managed' in message and 'exam' in message
+
+    def test_a_directory_of_the_configuration_in_the_one_of_the_account(self, host, caplog):
+        """What the documentation gave: not used, the default one is, and its files are taken."""
+        configured = state_directory_as_the_agent_made_it(host / 'sre' / 'state')
+        with caplog.at_level(logging.INFO):
+            assert agent_main.state_directory(str(configured), logging.getLogger('test')) == str(host / 'sre-agent')
+        assert said(caplog) == [
+            ('ERROR', f"state files: state_dir {configured} is not used ({host / 'sre'} can be written by others): "
+                      f"{host / 'sre-agent'} is"),
+            ('INFO', f"state files: 1 taken over from {configured} into {host / 'sre-agent'}")]
+        assert json.loads((host / 'sre-agent' / f'{RLN}.json').read_text()) == STATE
+
+    def test_a_directory_of_the_configuration_in_a_place_of_roots(self, host, caplog):
+        (host / 'run').mkdir()
+        former = state_directory_as_the_agent_made_it(host / 'sre' / 'web-agent')
+        with caplog.at_level(logging.INFO):
+            assert agent_main.state_directory(str(host / 'run' / 'state'), logging.getLogger('test')) \
+                == str(host / 'run' / 'state')
+        assert json.loads((host / 'run' / 'state' / f'{RLN}.json').read_text()) == STATE and not former.exists()
+
+    def test_no_place_for_the_state(self, host, caplog):
+        host.chmod(0o777)
+        try:
+            with caplog.at_level(logging.INFO):
+                assert agent_main.state_directory('', logging.getLogger('test')) == ''
+            assert said(caplog) == [('ERROR', f"state files: no state is kept: {host} can be written by others")]
+        finally:
+            host.chmod(0o755)
+
+
+class _AgentNotStarted:
+    """In the place of the agent: what it would have been given."""
+    made = []
+
+    def __init__(self, cfg, **kw):
+        type(self).made.append((cfg, kw))
+
+    def make_app(self):
+        return None
+
+
+@pytest.fixture
+def no_agent(monkeypatch):
+    monkeypatch.setattr(_AgentNotStarted, 'made', [])
+    monkeypatch.setattr(agent_main, 'Agent', _AgentNotStarted)
+    monkeypatch.setattr(agent_main.web, 'run_app', lambda app, **kw: None)
+    return _AgentNotStarted.made
+
+
+def test_the_agent_of_a_host_is_given_the_directory_decided(tmp_path, monkeypatch, no_agent):
+    asked = []
+    monkeypatch.setattr(agent_main, 'state_directory', lambda configured, log: asked.append(configured) or '/decided')
+    f = _config(tmp_path, f'token = "{TOKEN}"\nlisten = "127.0.0.1:8451"\nstate_dir = "/configured"\n')
+    assert agent_main.main(['--config', f]) == 0
+    assert asked == ['/configured'] and no_agent[0][0].state_dir == '/decided' and no_agent[0][1] == {}
+    f = _config(tmp_path, f'token = "{TOKEN}"\nlisten = "127.0.0.1:8451"\n')
+    assert agent_main.main(['--config', f]) == 0
+    assert asked == ['/configured', ''] and no_agent[1][0].state_dir == '/decided'
+
+
+@pytest.mark.parametrize('configured, kept', [(None, False), ('{pub}/web-agent', False), ('{pub}-agent', False),
+                                              ('{pub}-agent/sub', False), ('{pub}-other/state', True)],
+                         ids=['none', 'in the public directory', 'the default one', 'under the default one', 'elsewhere'])
+def test_a_development_agent_keeps_its_state_in_its_own_directory(tmp_path, monkeypatch, no_agent, configured, kept):
+    """With --pub-dir nothing of the host is used, checked or taken over."""
+    monkeypatch.setattr(params, 'sre_pub_dir', '/var/lib/sre')
+    monkeypatch.setattr(params, 'agent_state_dir', '/var/lib/sre-agent')
+    monkeypatch.setattr(agent_main, 'state_directory', lambda configured, log: pytest.fail("the directory of the host"))
+    state = configured.format(pub='/var/lib/sre') if configured else None
+    f = _config(tmp_path, f'token = "{TOKEN}"\nlisten = "127.0.0.1:8451"\n'
+                + (f'state_dir = "{state}"\n' if state else ''))
+    pub = tmp_path / 'pub'
+    assert agent_main.main(['--config', f, '--pub-dir', str(pub)]) == 0
+    assert no_agent[0][0].state_dir == (state if kept else str(pub / 'web-agent'))
+    assert no_agent[0][1]['projects_dir'] == str(pub / 'projects')
