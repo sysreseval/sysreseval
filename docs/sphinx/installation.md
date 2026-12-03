@@ -5,9 +5,12 @@
 - A Linux host. `scripts/install.sh` knows how to `apt-get install` missing packages on Debian and Ubuntu; 
 on anything else you must install the prerequisites yourself.
 - **Root** access. The installer refuses to start unless `EUID == 0` (run with `sudo`).
-- A **container engine**, asked first by the installer:
+- One **container engine** or several, asked first by the installer:
   - *Kathara* (the default): the **Docker daemon running**, with `/var/run/docker.sock` present. The installer reads the socket's GID and grants the `sre` user access to it; if the socket is missing it aborts with a hint to start the daemon.
   - *Podman*: no Docker at all. The machines are rootless containers of the `sre` user; the host needs systemd (see [Podman engine](#podman-engine-rootless-containers)).
+  - *kathara-kvm*: no Docker on the host either. Kathara and Docker run inside a KVM virtual machine of the host, which needs systemd and processors with hardware virtualization (see [kathara-kvm engine](#kathara-kvm-engine-docker-in-a-virtual-machine)).
+
+  The alternative to Kathara alone is Podman together with kathara-kvm: a host without Docker, where nothing of a lab runs as root; Podman runs the labs, and the virtual machine the few labs Podman cannot run.
 - **Python 3.13**. On Ubuntu < 24.04 you may need the `deadsnakes` PPA; on Debian < 13 you need to upgrade or build it from source. The installer will offer to `apt-get install python3.13` on Debian-likes.
 - **AppArmor** (on by default on Debian and Ubuntu) needs no action: the Kathara fork runs the non-privileged machines with the Docker option `apparmor=unconfined`, because Docker's `docker-default` profile denies the remount of `/proc/sys` and every write under `/proc/sys/net/` (the `initial` state of a lab could not reset `ip_forward`, and the students could not set it either; Docker runs the privileged machines unconfined by itself). With a stock Kathara, boot the host with `apparmor=0` on the kernel command line instead.
 
@@ -16,6 +19,7 @@ These tools must already be on `PATH` (always present on a POSIX system): `sed g
 These tools are auto-installed via `apt-get` on Debian-likes if missing: 
 - `docker` (any variety), for the Kathara engine only
 - for the Podman engine: `podman`, `uidmap`, `vdeplug`, `passt`, `catatonit`, `dbus-user-session`, and `cmake` and `curl` to build its switch
+- for the kathara-kvm engine: `qemu-system-x86`, `virtiofsd`, `passt`, `uidmap`, `e2fsprogs`, and `dosfstools` and `curl` to build the image of its virtual machine
 `asciinema`
 `make gcc`
 `graphviz`
@@ -110,7 +114,8 @@ The script is interactive. It asks, in order:
 
 | Prompt | Default | Purpose |
 |--------|---------|---------|
-| container engine | `kathara` (or what `params.py` says already) | `kathara`: Docker containers wired by Kathara. `podman`: rootless Podman containers of the `sre` user, on a host that needs no Docker. Asked first: the packages checked and installed depend on it. |
+| engines to install | `kathara` (or what `params.py` says already) | One engine or several, named on one line (`podman kathara-kvm`; commas and `+` separate them too). `kathara`: Docker containers wired by Kathara. `podman`: rootless Podman containers of the `sre` user, on a host that needs no Docker. `kathara-kvm`: Kathara and Docker inside a KVM virtual machine of the host. Asked first: the packages checked and installed depend on it. |
+| default engine | the default engine `params.py` has when it is among those chosen, else the first one named | Asked only when several engines were named: the engine that runs a lab accepting several of them (see [Both engines on one host](#both-engines-on-one-host)). |
 | `main_sre_dir` | `/opt/sre` if the script is at `/opt/sre/scripts/`, otherwise the script's parent directory | Runtime root for SRE binaries, libs, labs, graphics, translations, locale. Substituted for `/opt/sre` in the sudoers rule, `.desktop` file, and systemd unit at install time. |
 | `sre` UID | `1100` | UID of the system user that owns running labs. |
 | `sre` GID | `1100` | GID of the matching group. |
@@ -121,15 +126,15 @@ The script is interactive. It asks, in order:
 | extra authorized src dirs | `/home` | Extra directories (beyond `main_sre_dir + '/lab'`, which is always included) from which `srelab.py` files may be loaded. Type `-` for none to restrict loading to the lab directory only. |
 | Admin UIDs / GIDs | _(none)_ | Extra UIDs/GIDs that SRE treats as administrators. |
 
-With the Kathara engine the Docker socket GID is detected automatically (no prompt), and the `sre` user is made a member of the `docker` group. With the Podman engine there is no socket to read: `docker_gid` is set to the group of the `sre` user, which is not added to `docker` (the `sre` commands work with the own group of the account on a host that only uses Podman, see *Root only at entry* below).
+With Kathara among the engines the Docker socket GID is detected automatically (no prompt), and the `sre` user is made a member of the `docker` group. Without it there is no socket to read: `docker_gid` is set to the group of the `sre` user, which is not added to `docker` (the `sre` commands work with the own group of the account on a host none of whose engines needs root, see *Root only at entry* below). With kathara-kvm on a host whose processors have no hardware virtualization the installer says so and asks whether to go on: a tree may be built on one host for others.
 
 After you confirm the summary, the installer:
 
 1. Saves a backup of `params.py` to `params.py.bak.<YYYYmmdd-HHMMSS>`.
-2. Patches the answers into `src/SRE/params.py` (single-line `key = value` substitutions, each verified after the edit).
+2. Patches the answers into `src/SRE/params.py` (single-line `key = value` substitutions, each verified after the edit). The engines go to `container_engine` (the default one) and, when there are several, to `container_engines_allowed`; the per-host parameters (`container_engine_by_host`, `container_engines_allowed_by_host`) are not touched, and the installer says so when they name hosts: their entries win there.
 3. Runs `make remove-debug-mode` if `debug_mode = True` is currently set — `make install` refuses to build while debug mode is on.
 4. Creates the `sre` system group and user (`nologin` shell, home `/home/sre`) if they don't already exist. If a user/group with the requested name exists with a different UID/GID, it is **kept as-is** rather than overwritten — the installer warns and continues. The two directories `sre_pub_dir` and `sre_user_public_dir` are created when missing and given to `sre`; what they hold is left as it is, so the script can be run again on a host in use (the projects keep their owners, and the files of the store of the Podman engine their subordinate ids).
-5. Adds `sre` to the Docker group resolved from the socket GID (Kathara engine only).
+5. Adds `sre` to the Docker group resolved from the socket GID (only with Kathara among the engines).
 6. Installs `/etc/sudoers.d/sre` (**required** — the `sysreseval` GUI shells out to `sudo /opt/sre/sbin/sre --user` via `sre-wrapper`, so labs cannot start without this rule), validated by `visudo -c` before being kept. The rule it installs is:
    ```
    Defaults!/opt/sre/sbin/sre env_keep += "USER_USERNAME SRE_XAUTH_COOKIE"
@@ -140,7 +145,7 @@ After you confirm the summary, the installer:
 8. Optionally installs `scripts/etc/sre_bash_completion` to `/etc/bash_completion.d/sre` so the `sre` CLI gets bash completion system-wide.
 9. Optionally installs the `sre-preload-images.service` systemd unit (oneshot, requires `opt-sre.mount`; not enabled by default — enable with `systemctl enable --now sre-preload-images.service` once `/opt/sre` is mounted), then the `sre-wipe-at-shutdown.service` unit (`sre wipe` when the machine halts; not enabled by default either — see [Stopping the projects when the machine halts](#6-stopping-the-projects-when-the-machine-halts)).
 10. Optionally installs `scripts/etc/sre-inotify.conf` to `/etc/sysctl.d/60-sre-inotify.conf` and runs `sysctl --system`, raising the kernel inotify limits that privileged labs (systemd PID 1 in each container) would otherwise exhaust.
-11. Runs `make venv` then `make install` (which is `check-debug-mode` + `sre-wrapper` + `wrappers`), then, by engine: offers `make network-plugin` (Kathara), or runs `make vde-switch` and `make podman-setup` (Podman: the switch of the networks, then the host itself, see [Podman engine](#podman-engine-rootless-containers)). Either may be run again later.
+11. Runs `make venv` then `make install` (which is `check-debug-mode` + `sre-wrapper` + `wrappers`), then, for each engine asked for: offers `make network-plugin` (Kathara); runs `make vde-switch` and `make podman-setup` (Podman: the switch of the networks, then the host itself, see [Podman engine](#podman-engine-rootless-containers)); runs `make kvm-setup` and offers `make kvm-image` (kathara-kvm: the host, then the image of the virtual machine, which needs the Internet and a few minutes and can be copied from a host that has it instead, see [kathara-kvm engine](#kathara-kvm-engine-docker-in-a-virtual-machine)). A step that fails is reported with the command to run again, and the installer goes on; each may be run again later.
 12. Optionally creates symlinks in `/usr/local/bin/` and `/usr/local/sbin/` pointing to each executable under `main_sre_dir/bin/` and `main_sre_dir/sbin/`, so `sre`, `sysreseval`, and `sre-wrapper` can be launched without their full path. Existing non-symlink files at the same paths are left untouched (with a warning).
 
 ## Install manually
@@ -549,7 +554,7 @@ container_engine = "podman"
 container_engines_allowed = ("podman", "kathara")     # or host by host: container_engines_allowed_by_host
 ```
 
-Such a host needs what each engine needs: Docker, Kathara and the network plugin, and the setup of the Podman engine above.
+Such a host needs what each engine needs: Docker, Kathara and the network plugin, and the setup of the Podman engine above. `scripts/install.sh` does it for every engine named at its first question, and writes these two lines.
 
 **One engine per project, chosen when it is created.** A lab says which engines it accepts with the module attribute `container_engines` (see [Lab Authoring](lab-authoring.md); a lab that says nothing accepts both). `sre start` and `sre restore` take:
 
@@ -597,7 +602,7 @@ container_engines_allowed = ("podman", "kathara-kvm")     # or host by host: con
 
 Podman then runs every lab it can run, and the few labs that need a kernel of their own (a kernel NFS server, an eBPF program: `nfs.py` and `quic.py`, which accept `("kathara", "kathara-kvm")`) are started in the virtual machine without anyone choosing; a privileged caller sends any other lab there with `sre start --engine kathara-kvm`. What it brings over Docker on the host: the root of a machine, and a privileged machine that escapes, are root in the virtual machine, not on the workstation, and **the code of a lab never runs as root** for this engine, as with Podman.
 
-**What the host needs**: processors with hardware virtualization (KVM), the Debian packages `qemu-system-x86`, `virtiofsd`, `passt` and `uidmap`, and Kathara with the Docker SDK for Python (they are in the virtual environment of a checkout). No Docker. The engine is set up from a checkout; it is not in the Debian packages yet, and `scripts/install.sh` does not ask for it.
+**What the host needs**: processors with hardware virtualization (KVM), the Debian packages `qemu-system-x86`, `virtiofsd`, `passt` and `uidmap`, and Kathara with the Docker SDK for Python (they are in the virtual environment of a checkout). No Docker. The engine is set up from a checkout; it is not in the Debian packages yet. `scripts/install.sh` installs those packages and runs the two commands below when asked for the engine. By hand:
 
 ```bash
 sudo make kvm-setup     # the account of the virtual machine, its directory, the units of systemd
@@ -732,7 +737,7 @@ On a Debian 13 host installed for the test, with AppArmor enforcing, no Docker, 
 
 On the Debian 13 host with AppArmor on, the tree installed at `/opt/sre` with both engines set up and the agent under its unit: a web project of each engine at the same time, the lifecycle tests of both engines in that tree, and a reboot with those two projects running: the agent closed both with their last evaluation, then the wipe unit, the relay, the user manager of Podman and the virtual machine stopped, in ten seconds, and nothing was left after the boot; no AppArmor denial. That reboot is what showed that the units of SRE must be ordered after the relay too.
 
-Not done yet: the Debian package and `scripts/install.sh`; the run of every lab of the drafts against Docker; private volumes and published ports; exams of the web site on such hosts; the elastic pool waking a host because a virtual machine is full.
+Not done yet: the Debian package; the run of every lab of the drafts against Docker; private volumes and published ports; exams of the web site on such hosts; the elastic pool waking a host because a virtual machine is full.
 
 ### Dependencies
 

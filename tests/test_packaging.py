@@ -1,5 +1,7 @@
 """The Debian packaging (debian/, packaging/, scripts/build-deb.sh) stays consistent with the code:
 the dependencies of control, the files of the install list, the version of the changelog."""
+import ast
+import json
 import os
 import re
 import shlex
@@ -1106,29 +1108,6 @@ class TestHostWithoutDocker:
         assert 'then exit 0; fi' in start and 'type dummy' in start and 'ip addr replace $host_ip/32' in start
         assert "'After=docker.service'" in self.SETUP
 
-    def test_the_installer_of_a_checkout_asks_for_the_engine(self):
-        """scripts/install.sh: Docker (its package, its socket, its group, the network plugin)
-        for Kathara only; for Podman the packages of the engine, the group of sre for the sre
-        command, the switch and the setup of the host."""
-        install = (ROOT / 'scripts' / 'install.sh').read_text()
-        assert install.index('prompt_choice "container engine of this host"') < install.index('\ncheck_executables\n')
-        base = install.split('declare -A APT_PKG=(', 1)[1].split(')', 1)[0]
-        assert '[docker]' not in base, "Docker must not be asked of a host that runs Podman"
-        podman, kathara = re.search(r'if \[\[ \$engine == podman \]\]; then\n(.*?)\nelse\n(.*?)\nfi', install, re.S).groups()
-        for command, package in (('podman', 'podman'), ('newuidmap', 'uidmap'), ('vde_plug', 'vdeplug'),
-                                 ('pasta', 'passt'), ('catatonit', 'catatonit'), ('cmake', 'cmake')):
-            assert f'[{command}]={package}' in podman, command
-        assert '[docker]=docker.io' in kathara and 'dbus-user-session' in install
-        socket_check = install.split('if [[ $engine == kathara ]]; then\n    DOCKER_SOCKET=', 1)[1].split('\nfi\n', 1)[0]
-        assert 'die "Docker socket' in socket_check and 'docker_gid=""' in socket_check.split('\nelse\n', 1)[1]
-        assert 'sed -i "s|^container_engine = \\"[a-z]*\\"|container_engine = \\"${engine}\\"|" "$PARAMS"' in install
-        last = install.split('hr "Running make install"', 1)[1]
-        assert last.index('make network-plugin') < last.index('\nelse\n') < last.index('make vde-switch') \
-            < last.index('make podman-setup')
-        # the line the installer rewrites exists once in params.py, with a value it matches
-        source = (ROOT / 'src' / 'SRE' / 'params.py').read_text()
-        assert len(re.findall(r'^container_engine = "[a-z]*"', source, re.M)) == 1
-
     def test_the_install_test_has_a_scenario_without_docker(self):
         build_deb = (ROOT / 'scripts' / 'build-deb.sh').read_text()
         assert '--stage test-podman' in build_deb and 'test-podman) test_podman_main;;' in build_deb
@@ -1136,6 +1115,289 @@ class TestHostWithoutDocker:
         assert 'python3-kathara_' not in scenario and 'sysreseval-podman_*.deb' in scenario
         for package in ('docker.io', 'docker-ce', 'python3-docker', 'python3-kathara'):
             assert f' {package} ' in scenario.split('for docker_package in', 1)[1].split(';', 1)[0] + ' '
+
+
+class TestTheInstallerAsksForTheEngines:
+    """scripts/install.sh, the installer of a checkout, asks which container engines to install:
+    one or several, `kathara` by default, `podman` + `kathara-kvm` for a host without Docker.
+    Each engine brings its packages, its checks and its last steps.  The lines that read the
+    answer and write params.py are run here by themselves, under the bash of the system; the
+    whole script is run on a real host."""
+    INSTALL = (ROOT / 'scripts' / 'install.sh').read_text()
+    START, END = '# >>> the engines of this host\n', '# <<< the engines of this host\n'
+    PARAMS = ROOT / 'src' / 'SRE' / 'params.py'
+    A_HOST = 'a-host-no-entry-names'
+
+    def run(self, calls: str, answers: str = '') -> subprocess.CompletedProcess:
+        """The lines of the installer about the engines, then *calls*, with the settings of the
+        script and *answers* as what is typed."""
+        assert self.INSTALL.count(self.START) == 1 and self.INSTALL.count(self.END) == 1
+        block = self.INSTALL.split(self.START, 1)[1].split(self.END, 1)[0]
+        return subprocess.run(['bash', '-c', f'set -euo pipefail\n{block}\n{calls}\n'], input=answers,
+                              capture_output=True, text=True)
+
+    def lines(self, calls: str, answers: str = '') -> list:
+        result = self.run(calls, answers)
+        assert result.returncode == 0, result.stderr
+        return result.stdout.splitlines()
+
+    def written(self, tmp_path, engine='"kathara"', allowed='None') -> Path:
+        """A copy of the params.py of the tree whose two engine lines have these values."""
+        text, one = re.subn(r'^container_engine = "[^"]*"', f'container_engine = {engine}',
+                            self.PARAMS.read_text(), flags=re.M)
+        text, two = re.subn(r'^container_engines_allowed = (?:None|\([^)]*\))',
+                            f'container_engines_allowed = {allowed}', text, flags=re.M)
+        assert (one, two) == (1, 1)
+        path = tmp_path / 'params.py'
+        path.write_text(text)
+        return path
+
+    def said(self, path) -> list:
+        """What that copy, imported, says of a host no per-host entry names: its default engine,
+        its engines, and whether none of them needs root."""
+        code = ('import importlib.util, json, sys\n'
+                'spec = importlib.util.spec_from_file_location("params_copy", sys.argv[1])\n'
+                'copy = importlib.util.module_from_spec(spec)\n'
+                'spec.loader.exec_module(copy)\n'
+                'host = sys.argv[2]\n'
+                'print(json.dumps([copy.host_container_engine(host), list(copy.host_allowed_engines(host)),\n'
+                '                  copy.host_needs_no_root(host)]))\n')
+        result = subprocess.run([sys.executable, '-c', code, str(path), self.A_HOST], capture_output=True, text=True)
+        assert result.returncode == 0, result.stderr
+        return json.loads(result.stdout)
+
+    # ---- the question ---------------------------------------------------------------------
+
+    def test_the_engines_are_those_of_params(self):
+        names = re.search(r'^ENGINES="([^"]*)"$', self.INSTALL, re.M).group(1).split()
+        assert tuple(names) == params.container_engines
+
+    def test_the_question_names_the_default_and_the_alternative(self):
+        text = self.INSTALL.split('hr "Container engines"\n', 1)[1].split('\nEOF\n', 1)[0]
+        for name in params.container_engines:
+            assert f'\n  {name} ' in text, name
+        assert 'The default is kathara alone.' in text
+        alternative = re.search(r'The alternative is "([^"]*)"', text).group(1)
+        # what the text gives as the alternative is an answer the question takes as written
+        assert self.lines('prompt_engines kathara', alternative + '\n') == ['podman kathara-kvm']
+        assert self.no_engine_needs_root(alternative)
+
+    def no_engine_needs_root(self, engines: str) -> bool:
+        """Whether a host given these engines is one none of whose engines needs root."""
+        return not set(engines.split()) & set(params.container_engines_that_need_root)
+
+    @pytest.mark.parametrize('answer, engines', [
+        ('', 'kathara'),                                        # Enter: what is offered
+        ('   ', 'kathara'),
+        ('podman', 'podman'),
+        ('podman kathara-kvm', 'podman kathara-kvm'),
+        ('podman+kathara-kvm', 'podman kathara-kvm'),           # as the pair is usually written
+        ('kathara-kvm, podman', 'kathara-kvm podman'),          # the order given is kept
+        ('Podman\tKATHARA  podman', 'podman kathara'),          # any case, each engine once
+        ('kathara podman kathara-kvm', 'kathara podman kathara-kvm'),
+    ])
+    def test_the_answer(self, answer, engines):
+        assert self.lines('prompt_engines kathara', answer + '\n') == [engines]
+
+    def test_enter_takes_what_is_offered(self):
+        assert self.lines('prompt_engines "podman kathara-kvm"', '\n') == ['podman kathara-kvm']
+
+    @pytest.mark.parametrize('wrong', ['docker', 'podman docker', 'kathara-kv', 'kvm', 'podman;kathara', '*',
+                                       'podman $(id)', '-'])
+    def test_a_name_that_is_no_engine_is_asked_again(self, wrong):
+        result = self.run('prompt_engines kathara', f'{wrong}\npodman\n')
+        assert result.returncode == 0 and result.stdout == 'podman\n'
+        assert 'try again' in result.stderr and 'kathara podman kathara-kvm' in result.stderr
+
+    def test_the_question_ends_with_its_input(self):
+        """Nothing left to read: the script ends there, it does not ask for ever."""
+        result = self.run('prompt_engines kathara\necho not reached', 'docker\n')
+        assert result.returncode != 0 and result.stdout == ''
+
+    @pytest.mark.parametrize('before, engines, offered', [
+        ('kathara', 'podman kathara-kvm', 'podman'),            # a first run: the first one named
+        ('kathara', 'podman kathara', 'kathara'),               # the default engine of before, kept
+        ('podman kathara-kvm', 'kathara-kvm podman', 'podman'),
+        ('podman', 'kathara-kvm kathara', 'kathara-kvm'),
+    ])
+    def test_the_default_engine_offered(self, before, engines, offered):
+        assert self.lines(f'default_offered "{before}" "{engines}"') == [offered]
+        question = self.INSTALL.split('default_engine=${engines%% *}\n', 1)[1].split('\nfi\n', 1)[0]
+        assert question.startswith('if [[ $engines == *" "* ]]; then\n'), "asked only of a host with several engines"
+        assert 'prompt_choice "default engine of this host' in question
+        assert '"$(default_offered "$current_engines" "$engines")" $engines)' in question
+
+    def test_has_engine(self):
+        """(`kathara` is the beginning of `kathara-kvm`: a whole name is looked for)"""
+        calls = ('engines="podman kathara-kvm"\n'
+                 'for name in kathara podman kathara-kvm kvm; do if has_engine $name; then echo $name; fi; done')
+        assert self.lines(calls) == ['podman', 'kathara-kvm']
+
+    @pytest.mark.parametrize('names', [('podman',), ('podman', 'kathara-kvm'), ('kathara-kvm', 'kathara', 'podman')])
+    def test_the_tuple_is_python(self, names):
+        assert ast.literal_eval(self.lines('engines_tuple ' + ' '.join(names))[0]) == names
+
+    # ---- params.py ------------------------------------------------------------------------
+
+    @pytest.mark.parametrize('engine, allowed, offered', [
+        ('"kathara"', 'None', 'kathara'),
+        ('"podman"', 'None', 'podman'),
+        ('"kathara-kvm"', 'None', 'kathara-kvm'),
+        ('"podman"', '("podman", "kathara-kvm")', 'podman kathara-kvm'),
+        ('"podman"', '("kathara-kvm", "podman")', 'podman kathara-kvm'),     # the default engine first
+        ('"kathara"', '["kathara", "podman"]', 'kathara podman'),
+        ('"podman"', "('podman', 'kathara')", 'podman kathara'),
+        ('"docker"', 'None', 'kathara'),                                     # not an engine: as on a first run
+        ('"podman"', '("podman", "lxc")', 'kathara'),
+    ])
+    def test_what_is_offered_is_what_params_say(self, tmp_path, engine, allowed, offered):
+        path = self.written(tmp_path, engine=engine, allowed=allowed)
+        assert self.lines(f'engines_of_params {shlex.quote(str(path))}') == [offered]
+
+    def test_what_is_offered_for_the_tree_itself(self):
+        offered = self.lines(f'engines_of_params {shlex.quote(str(self.PARAMS))}')
+        assert offered == [' '.join(self.said(self.PARAMS)[1])]
+
+    @pytest.mark.parametrize('default, engines, allowed, no_root', [
+        ('kathara', 'kathara', 'None', False),
+        ('podman', 'podman', 'None', True),
+        ('kathara-kvm', 'kathara-kvm', 'None', True),
+        ('podman', 'podman kathara-kvm', '("podman", "kathara-kvm")', True),
+        ('podman', 'kathara-kvm podman', '("podman", "kathara-kvm")', True),          # the default engine first
+        ('kathara', 'podman kathara', '("kathara", "podman")', False),
+        ('kathara-kvm', 'kathara podman kathara-kvm', '("kathara-kvm", "kathara", "podman")', False),
+    ])
+    def test_params_say_what_was_asked(self, tmp_path, default, engines, allowed, no_root):
+        path = self.written(tmp_path)
+        before = path.read_text().splitlines()
+        self.lines(f'set_engines {shlex.quote(str(path))} {default} {engines}')
+        after = path.read_text().splitlines()
+        assert len(after) == len(before) and not (tmp_path / 'params.py.engines').exists()
+        changed = [(old, new) for old, new in zip(before, after) if old != new]
+        # nothing but the two lines, whose comments are kept
+        assert {new.split(' = ')[0] for _, new in changed} <= {'container_engine', 'container_engines_allowed'}
+        assert all(old.split('#', 1)[1] == new.split('#', 1)[1] for old, new in changed)
+        assert [line for line in after if line.startswith('container_engines_allowed = ')][0].split('  ')[0] \
+            == f'container_engines_allowed = {allowed}'
+        assert self.said(path) == [default, [default] + [name for name in engines.split() if name != default], no_root]
+        assert path.read_text().endswith('\n') and path.read_text().count('\n') == self.PARAMS.read_text().count('\n')
+
+    def test_a_tree_that_had_several_engines_goes_back_to_one(self, tmp_path):
+        path = self.written(tmp_path, engine='"podman"', allowed='("podman", "kathara-kvm")')
+        assert self.said(path) == ['podman', ['podman', 'kathara-kvm'], True]
+        self.lines(f'set_engines {shlex.quote(str(path))} kathara kathara')
+        assert self.said(path) == ['kathara', ['kathara'], False]
+        assert re.search(r'^container_engines_allowed = None {2,}# ', path.read_text(), re.M)
+
+    def test_a_tree_whose_default_engine_is_the_virtual_machine(self, tmp_path):
+        """The installer read and rewrote `container_engine` with a pattern, "[a-z]*", that the
+        hyphen of `kathara-kvm` does not match: run on such a tree it offered `kathara` and
+        ended with "Failed to apply update"."""
+        path = self.written(tmp_path, engine='"kathara-kvm"')
+        assert self.lines(f'engines_of_params {shlex.quote(str(path))}') == ['kathara-kvm']
+        self.lines(f'set_engines {shlex.quote(str(path))} podman podman kathara-kvm')
+        assert self.said(path) == ['podman', ['podman', 'kathara-kvm'], True]
+        assert '"[a-z]*"' not in self.INSTALL and r'\"[a-z]*\"' not in self.INSTALL
+
+    def test_a_file_that_cannot_say_it_is_a_failure(self, tmp_path):
+        """(what the installer ends on: "Failed to apply update")"""
+        path = tmp_path / 'params.py'
+        path.write_text('container_engine = "kathara"\n')       # no line for the list of the engines
+        assert self.run(f'set_engines {shlex.quote(str(path))} podman podman kathara-kvm').returncode != 0
+        assert self.run(f'set_engines {shlex.quote(str(path))} podman lxc').returncode != 0
+
+    def test_the_lines_the_installer_rewrites_are_in_params(self):
+        source = self.PARAMS.read_text()
+        assert len(re.findall(r'^container_engine = "[a-z-]*"', source, re.M)) == 1
+        assert len(re.findall(r'^container_engines_allowed = (?:None|[\[(][^\])]*[\])])', source, re.M)) == 1
+        # ... and the two it only looks at, to say that their entries win on the hosts they name
+        for name in ('container_engine_by_host', 'container_engines_allowed_by_host'):
+            assert len(re.findall(rf'^{name} = ', source, re.M)) == 1, name
+            assert f"grep -q '^{name} = {{}}' \"$PARAMS\"" in self.INSTALL, name
+        assert 'set_engines "$PARAMS" "$default_engine" $engines' in self.INSTALL
+        assert 'sed -i "s|^container_engine' not in self.INSTALL
+
+    # ---- what each engine brings ----------------------------------------------------------
+
+    def packages(self) -> dict:
+        """engine -> the lines that add its programs to the table of the packages."""
+        table = self.INSTALL.split('declare -A APT_PKG=(', 1)[1].split('dbus_user_session_ok() {', 1)[0]
+        assert '[docker]' not in table.split('\n)\n', 1)[0], "Docker must not be asked of a host that has no Kathara"
+        found = dict(re.findall(r'^if has_engine ([a-z-]+); then\n((?:    .*\n)+?)fi\n', table, re.M))
+        assert set(found) == set(params.container_engines)
+        return found
+
+    def test_each_engine_brings_its_packages(self):
+        packages = self.packages()
+        assert '[docker]=docker.io' in packages['kathara']
+        for engine, expected in (('podman', (('podman', 'podman'), ('newuidmap', 'uidmap'), ('vde_plug', 'vdeplug'),
+                                             ('pasta', 'passt'), ('catatonit', 'catatonit'), ('cmake', 'cmake'),
+                                             ('curl', 'curl'))),
+                                 ('kathara-kvm', (('qemu-system-x86_64', 'qemu-system-x86'), ('passt', 'passt'),
+                                                  ('newuidmap', 'uidmap'), ('mkfs.ext4', 'e2fsprogs'),
+                                                  ('mkfs.vfat', 'dosfstools'), ('curl', 'curl')))):
+            for command, package in expected:
+                assert f'[{command}]={package}' in packages[engine], (engine, command)
+            assert 'docker' not in packages[engine], engine
+        # the two packages that have no program on PATH, each for its engine
+        assert re.search(r'dbus_user_session_ok\(\) \{\n    ! has_engine podman \|\| ', self.INSTALL)
+        assert re.search(r'virtiofsd_ok\(\) \{\n    ! has_engine kathara-kvm \|\| ', self.INSTALL)
+        for package, check in (('dbus-user-session', 'dbus_user_session_ok'), ('virtiofsd', 'virtiofsd_ok')):
+            assert f'pkgs+=({package})' in self.INSTALL and f'{check} || still+=("{package}")' in self.INSTALL
+
+    def test_the_virtual_machine_gets_what_its_scripts_check(self):
+        """Every program the set-up of the kathara-kvm engine and the build of its image refuse
+        to work without is one the installer installs, or one a Debian system always has."""
+        asked = set(re.findall(r'\[([\w.-]+)\]=', self.packages()['kathara-kvm']))
+        always_there = {'newgidmap',        # with newuidmap
+                        'modprobe', 'python3', 'setpriv', 'sha512sum', 'sha256sum', 'base64', 'timeout'}
+        for script in ('kvm-setup.sh', 'kvm-image-build.sh'):
+            programs = re.search(r'^for program in (.*); do$', (ROOT / 'scripts' / script).read_text(), re.M).group(1).split()
+            assert len(programs) > 5 and set(programs) - always_there <= asked, script
+        setup = (ROOT / 'scripts' / 'kvm-setup.sh').read_text()
+        for place in re.findall(r'-x (/usr/\S*virtiofsd)', self.INSTALL):
+            assert place in setup, place
+
+    def test_the_checks_of_each_engine(self):
+        install = self.INSTALL
+        # asked first: the packages checked and installed depend on the answer
+        assert install.index('engines=$(prompt_engines "$current_engines")') < install.index('\ncheck_executables\n')
+        socket_check = install.split('if has_engine kathara; then\n    DOCKER_SOCKET=', 1)[1].split('\nfi\n', 1)[0]
+        with_kathara, without = socket_check.split('\nelse\n', 1)
+        assert 'die "Docker socket' in with_kathara and "docker_gid=$(stat -c '%g' \"$DOCKER_SOCKET\")" in with_kathara
+        assert 'docker_gid=""' in without
+        assert 'if has_engine podman || has_engine kathara-kvm; then\n    [[ -d /run/systemd/system ]] || die ' in install
+        # no hardware virtualization: a question (a tree may be built for other hosts), before the packages
+        question = install.split("if has_engine kathara-kvm && ! grep -q -w -E 'vmx|svm' /proc/cpuinfo", 1)[1].split('\nfi\n', 1)[0]
+        assert 'confirm "Go on anyway' in question and '"N" || { echo "Aborted."; exit 0; }' in question
+        assert install.index("grep -q -w -E 'vmx|svm'") < install.index('\ncheck_executables\n')
+        assert "grep -q -w -E 'vmx|svm' /proc/cpuinfo" in (ROOT / 'scripts' / 'kvm-setup.sh').read_text()
+
+    def test_the_account_joins_the_docker_group_with_kathara_only(self):
+        group = self.INSTALL.split('if has_engine kathara; then\n    # Add sre to docker group', 1)[1].split('\nfi\n\n', 1)[0]
+        with_kathara, without = group.split('\nelse\n', 1)
+        assert 'usermod -aG "$docker_group" sre' in with_kathara
+        assert 'usermod' not in without and 'docker_gid="$actual_gid"' in without
+        assert self.INSTALL.count('usermod -aG') == 1
+
+    def test_the_last_steps_of_each_engine(self):
+        last = self.INSTALL.split('hr "Running make install"', 1)[1]
+        steps = [last.index(text) for text in (
+            'if has_engine kathara; then', 'make network-plugin ||',
+            'if has_engine podman; then', 'make vde-switch ||', 'make podman-setup ||',
+            'if has_engine kathara-kvm; then', 'if make kvm-setup; then', 'confirm "Build it now?" "Y"', 'make kvm-image ||')]
+        assert steps == sorted(steps)
+        # the engines add up: the steps of one are not the alternative of those of another
+        engines_part = last[steps[0]:last.index('hr "Optional symlinks')]
+        assert not re.search(r'^else$', engines_part, re.M)
+        assert len(re.findall(r'^if has_engine [a-z-]+; then$', engines_part, re.M)) == 3
+        # a set-up that fails is told with the command to run again, and the script goes on
+        for target in ('network-plugin', 'vde-switch', 'podman-setup', 'kvm-image'):
+            assert re.search(rf"make {target} \|\| warn \".*'make {target}'", engines_part), target
+        assert re.search(r"\n    else\n        warn \".*'make kvm-setup' then 'make kvm-image'", engines_part)
+        closing = self.INSTALL.split('Next steps (manual):', 1)[1]
+        with_kathara, without = closing.split('if has_engine kathara; then\n', 1)[1].split('\nfi\n', 1)[0].split('\nelse\n', 1)
+        assert 'docker ps' in with_kathara and 'docker ps' not in without and 'sre status' in without
 
 
 class TestRelease:

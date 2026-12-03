@@ -107,6 +107,91 @@ confirm() {
     [[ ${value,,} == y* ]]
 }
 
+# >>> the engines of this host
+# What the installer asks about the container engines, and the two lines of params.py that
+# say it.  Plain bash only (no associative array, no ${x,,}): tests/test_packaging.py runs
+# these lines by themselves, with the bash of any system.
+ENGINES="kathara podman kathara-kvm"
+
+# engines_of_answer WORDS...: the engines named, each once, in the order given, on one line.
+# The names may be separated by spaces, commas or "+" ("podman+kathara-kvm"), in any case.
+# Status 1 when a word is not an engine, or when nothing is named.
+engines_of_answer() {
+    local words word found=""
+    words="$(printf '%s' "$*" | tr 'A-Z' 'a-z' | tr ',+\t' '   ')"
+    case "$words" in *[!a-z\ -]*) return 1;; esac
+    for word in $words; do
+        case " $ENGINES " in *" $word "*) ;; *) return 1;; esac
+        case " $found " in *" $word "*) ;; *) found="$found $word";; esac
+    done
+    [ -n "$found" ] || return 1
+    echo "${found# }"
+}
+
+# has_engine NAME: whether NAME is among the engines chosen for this host ($engines)
+has_engine() { case " $engines " in *" $1 "*) return 0;; esac; return 1; }
+
+# engines_tuple NAMES...: these names as a Python tuple: ("podman", "kathara-kvm")
+engines_tuple() {
+    local name text=""
+    for name in "$@"; do text="$text, \"$name\""; done
+    text="${text#, }"
+    [ $# -ne 1 ] || text="$text,"      # a tuple of one name needs its comma
+    echo "($text)"
+}
+
+# engines_of_params FILE: the engines FILE gives a host, its default engine first, on one line:
+# what container_engine and container_engines_allowed say (the per-host parameters are not
+# read).  "kathara" when the two lines cannot be read that way.
+engines_of_params() {
+    local file="$1" default allowed
+    default="$(sed -n 's/^container_engine = "\([a-z-]*\)".*/\1/p' "$file")"
+    allowed="$(sed -n 's/^container_engines_allowed = [[(]\([^])]*\)[])].*/\1/p' "$file" | tr -d "\"'" | tr ',' ' ')"
+    engines_of_answer "$default" "$allowed" || echo kathara
+}
+
+# default_offered CURRENT NAMES: the default engine offered for a host that gets the engines
+# NAMES: its default engine of before (the first word of CURRENT) when it is among them, else
+# the first one named.
+default_offered() {
+    case " $2 " in *" ${1%% *} "*) echo "${1%% *}";; *) echo "${2%% *}";; esac
+}
+
+# prompt_engines DEFAULT: asks which engines to install until the answer names engines only;
+# Enter takes DEFAULT.  The engines on one line.
+prompt_engines() {
+    local default="$1" answer names
+    while :; do
+        read -r -p "engines to install ($ENGINES) [$default]: " answer || return 1
+        [ -n "$answer" ] || answer="$default"
+        if names="$(engines_of_answer "$answer")"; then
+            echo "$names"
+            return 0
+        fi
+        echo "  → '$answer': the engines are $ENGINES (several: separated by spaces), try again." >&2
+    done
+}
+
+# set_engines FILE DEFAULT NAMES...: the two lines of FILE that give a host its engines: its
+# default one, and the list of them when there are several (None for one engine: the default
+# one alone).  The comments of both lines are kept.  Status 1 when FILE does not end up
+# saying so.
+set_engines() {
+    local file="$1" default="$2" names allowed=None
+    shift 2
+    names="$(engines_of_answer "$default" "$@")" || return 1
+    # shellcheck disable=SC2086
+    case "$names" in *" "*) allowed="$(engines_tuple $names)";; esac
+    sed -e "s|^container_engine = \"[a-z-]*\"|container_engine = \"$default\"|" \
+        -e "s|^container_engines_allowed = None|container_engines_allowed = $allowed|" \
+        -e "s|^container_engines_allowed = [[(][^])]*[])]|container_engines_allowed = $allowed|" \
+        "$file" > "$file.engines" || return 1
+    cat "$file.engines" > "$file" || return 1
+    rm -f "$file.engines"
+    grep -q "^container_engine = \"$default\"" "$file" && grep -q "^container_engines_allowed = $allowed" "$file"
+}
+# <<< the engines of this host
+
 # Update a "key = value" line in $PARAMS and verify the change.
 # Args:
 #   $1 anchor — basic-regex prefix that uniquely identifies the line (e.g. "sre_uid = ")
@@ -132,17 +217,39 @@ for tool in sed grep stat getent useradd groupadd usermod install; do
     command -v "$tool" >/dev/null 2>&1 || die "Required tool not found in PATH: $tool"
 done
 
-# ── container engine ──────────────────────────────────────────────────────────
+# ── container engines ─────────────────────────────────────────────────────────
 
-# What runs the machines of the labs on this host.  Asked first: the packages, the group of
-# the sre command and the last steps of this script depend on it.
-hr "Container engine"
-echo "kathara: Docker containers wired by Kathara (the default; needs the Docker daemon)."
-echo "podman:  rootless Podman containers of the sre user (no Docker needed on this host)."
-# the default is what params.py says already (this script run again), Kathara on a first run
-current_engine=$(sed -n 's/^container_engine = "\([a-z]*\)".*/\1/p' "$PARAMS")
-[[ $current_engine == podman ]] || current_engine=kathara
-engine=$(prompt_choice "container engine of this host" "$current_engine" "kathara" "podman")
+# What runs the machines of the labs on this host: one engine or several.  Asked first: the
+# packages, the group of the sre command and the last steps of this script depend on it.
+hr "Container engines"
+cat <<'EOF'
+What runs the machines of the labs on this host. Several engines can be installed side by side:
+  kathara      Docker containers wired by Kathara (needs the Docker daemon; the root of a
+               machine is root on this host)
+  podman       rootless Podman containers of the sre user (no Docker needed)
+  kathara-kvm  Kathara and Docker inside a KVM virtual machine of this host (no Docker needed
+               on the host; needs hardware virtualization)
+The default is kathara alone. The alternative is "podman kathara-kvm": a host without Docker,
+where nothing of a lab runs as root. Podman runs the labs, and the virtual machine the few
+labs Podman cannot run.
+EOF
+# the default answer is what params.py says already (this script run again), Kathara on a first run
+current_engines=$(engines_of_params "$PARAMS")
+engines=$(prompt_engines "$current_engines")
+# The default engine of the host: what runs a lab that accepts several of its engines.  Offered:
+# the one params.py has when it is among those chosen, else the first one named.
+default_engine=${engines%% *}
+if [[ $engines == *" "* ]]; then
+    # shellcheck disable=SC2086
+    default_engine=$(prompt_choice "default engine of this host, what runs a lab that accepts several" \
+        "$(default_offered "$current_engines" "$engines")" $engines)
+fi
+# The virtual machine of kathara-kvm needs the hardware virtualization of the processors.  A
+# tree may be built here for other hosts, so this is a question, not a refusal.
+if has_engine kathara-kvm && ! grep -q -w -E 'vmx|svm' /proc/cpuinfo 2>/dev/null; then
+    warn "The processors of this host have no hardware virtualization (or the firmware disables it): the kathara-kvm engine cannot run here."
+    confirm "Go on anyway (a tree built for other hosts)?" "N" || { echo "Aborted."; exit 0; }
+fi
 
 # Executables that may be missing on a fresh host. Map: executable → Debian/Ubuntu package.
 declare -A APT_PKG=(
@@ -152,18 +259,30 @@ declare -A APT_PKG=(
     [dot]=graphviz                 # provides dot/neato/etc., used at runtime by the python `graphviz` package via .pipe()
     [python3.13]=python3.13
 )
-if [[ $engine == podman ]]; then
+if has_engine kathara; then
+    APT_PKG+=([docker]=docker.io)
+fi
+if has_engine podman; then
     # the engine (podman, the user namespace tools, the plugs of the networks, the outside
     # interface, the pause process of the rootless namespace) and what builds its switch
     APT_PKG+=([podman]=podman [newuidmap]=uidmap [vde_plug]=vdeplug [pasta]=passt [catatonit]=catatonit
               [cmake]=cmake [curl]=curl)
-else
-    APT_PKG+=([docker]=docker.io)
+fi
+if has_engine kathara-kvm; then
+    # the virtual machine (QEMU, its network, the subordinate ids of its account, its disks)
+    # and what builds its image; its file daemon is not on PATH: virtiofsd_ok below
+    APT_PKG+=([qemu-system-x86_64]=qemu-system-x86 [passt]=passt [newuidmap]=uidmap [mkfs.ext4]=e2fsprogs
+              [mkfs.vfat]=dosfstools [curl]=curl)
 fi
 # The bus of the systemd user manager of sre (the Podman engine starts its networks there):
 # a package without a command of its own.
 dbus_user_session_ok() {
-    [[ $engine != podman ]] || [[ -e /usr/lib/systemd/user/dbus.socket || -e /lib/systemd/user/dbus.socket ]]
+    ! has_engine podman || [[ -e /usr/lib/systemd/user/dbus.socket || -e /lib/systemd/user/dbus.socket ]]
+}
+# The file daemon of the virtual machine of kathara-kvm: a package whose program is not on PATH.
+virtiofsd_ok() {
+    ! has_engine kathara-kvm || [[ -x /usr/lib/qemu/virtiofsd || -x /usr/libexec/virtiofsd ]] \
+        || command -v virtiofsd >/dev/null 2>&1
 }
 
 # Debian-family Python is split into multiple packages; python3.13 alone has
@@ -191,11 +310,14 @@ py_venv_ok() {
 }
 
 check_executables() {
-    local missing=() pkgs=() tool
+    local missing=() pkgs=() tool listed=" "
     for tool in "${!APT_PKG[@]}"; do
         command -v "$tool" >/dev/null 2>&1 && continue
         missing+=("$tool")
+        # (two engines may ask the same package for two of its programs: listed once)
+        case "$listed" in *" ${APT_PKG[$tool]} "*) continue;; esac
         pkgs+=("${APT_PKG[$tool]}")
+        listed+="${APT_PKG[$tool]} "
     done
     # python3.13 alone produces a broken venv (no pip) on Debian-family
     # systems; pull in the extra packages whenever we're already touching apt.
@@ -209,12 +331,18 @@ check_executables() {
         need_dbus=1
         pkgs+=(dbus-user-session)
     fi
-    [[ ${#missing[@]} -eq 0 && $need_py_extra -eq 0 && $need_dbus -eq 0 ]] && return 0
+    local need_virtiofsd=0
+    if ! virtiofsd_ok; then
+        need_virtiofsd=1
+        pkgs+=(virtiofsd)
+    fi
+    [[ ${#missing[@]} -eq 0 && $need_py_extra -eq 0 && $need_dbus -eq 0 && $need_virtiofsd -eq 0 ]] && return 0
 
     echo
     [[ ${#missing[@]} -gt 0 ]] && warn "Missing executables: ${missing[*]}"
     [[ $need_py_extra -eq 1 ]] && warn "python3.13 is installed but lacks ensurepip — need: ${PY_EXTRA_PKGS[*]}"
     [[ $need_dbus -eq 1 ]] && warn "the user session bus is not installed — need: dbus-user-session"
+    [[ $need_virtiofsd -eq 1 ]] && warn "the file daemon of the virtual machine is not installed — need: virtiofsd"
 
     if is_debian_like && command -v apt-get >/dev/null 2>&1; then
         echo "Detected Debian/Ubuntu — the following packages would provide them:"
@@ -229,6 +357,7 @@ check_executables() {
             done
             py_venv_ok || still+=("python3.13-venv")
             dbus_user_session_ok || still+=("dbus-user-session")
+            virtiofsd_ok || still+=("virtiofsd")
             [[ ${#still[@]} -eq 0 ]] && return 0
             warn "Still missing after install: ${still[*]}"
             for t in "${still[@]}"; do
@@ -247,17 +376,19 @@ check_executables() {
 }
 check_executables
 
-if [[ $engine == kathara ]]; then
+if has_engine kathara; then
     DOCKER_SOCKET=/var/run/docker.sock
     [[ -S $DOCKER_SOCKET ]] || die "Docker socket $DOCKER_SOCKET not found. Is the Docker daemon running? Try: systemctl start docker"
 
     docker_gid=$(stat -c '%g' "$DOCKER_SOCKET")
     echo "Detected Docker socket GID: $docker_gid"
 else
-    # the Podman engine has no daemon: the sre command runs with the group of the sre user
-    # (set below, once the group exists)
+    # no engine of this host asks a Docker daemon of the host: the sre command runs with the
+    # group of the sre user (set below, once the group exists)
     docker_gid=""
-    [[ -d /run/systemd/system ]] || die "systemd is not running on this host: the Podman engine needs the systemd user manager of the sre user."
+fi
+if has_engine podman || has_engine kathara-kvm; then
+    [[ -d /run/systemd/system ]] || die "systemd is not running on this host: the Podman engine needs the systemd user manager of the sre user, and the kathara-kvm engine the units that start its virtual machine."
 fi
 
 # ── interactive prompts ────────────────────────────────────────────────────────
@@ -368,7 +499,8 @@ fi
 
 hr "Configuration summary"
 printf '  %-28s = %s\n' \
-    container_engine            "$engine"                      \
+    engines                     "$engines"                     \
+    container_engine            "$default_engine"              \
     main_sre_dir                "$main_sre_dir"                \
     sre_uid                     "$sre_uid"                     \
     sre_gid                     "$sre_gid"                     \
@@ -395,9 +527,14 @@ update_param 'main_sre_dir = '              "main_sre_dir = \"${main_sre_dir}\""
 update_param 'sre_uid = '                   "sre_uid = ${sre_uid}"
 update_param 'sre_gid = '                   "sre_gid = ${sre_gid}"
 update_param 'docker_gid = '                "docker_gid = ${docker_gid}"
-# the comment of the line is kept: only the value changes
-sed -i "s|^container_engine = \"[a-z]*\"|container_engine = \"${engine}\"|" "$PARAMS"
-grep -q "^container_engine = \"${engine}\"" "$PARAMS" || die "Failed to apply update: container_engine = \"${engine}\""
+# the engines: the default one and, when there are several, the list of them (the comments of
+# the two lines are kept: only the values change)
+# shellcheck disable=SC2086
+set_engines "$PARAMS" "$default_engine" $engines \
+    || die "Failed to apply update: container_engine = \"${default_engine}\" and container_engines_allowed (${engines})"
+if ! grep -q '^container_engine_by_host = {}' "$PARAMS" || ! grep -q '^container_engines_allowed_by_host = {}' "$PARAMS"; then
+    warn "params.py also names engines host by host (container_engine_by_host, container_engines_allowed_by_host): those entries win on the hosts they name."
+fi
 update_param 'sre_pub_dir = '               "sre_pub_dir = \"${sre_pub_dir}\""
 update_param 'sre_user_public_dir = '       "sre_user_public_dir = \"${sre_user_public_dir}\""
 update_param 'allow_privileged_machines = ' "allow_privileged_machines = ${allow_privileged_machines}"
@@ -497,7 +634,7 @@ for d in lab lib; do
     chmod -R u=rwX,g=rX,o= "$main_sre_dir/$d"
 done
 
-if [[ $engine == kathara ]]; then
+if has_engine kathara; then
     # Add sre to docker group (membership by GID).
     docker_group=$(getent group "$docker_gid" | cut -d: -f1 || true)
     if [[ -n $docker_group ]]; then
@@ -507,6 +644,8 @@ if [[ $engine == kathara ]]; then
         warn "No group found for Docker GID $docker_gid; skipping usermod."
     fi
 else
+    # No engine of this host asks a Docker daemon of the host: sre is not made a member of the
+    # docker group (the set-ups of the engines below take it out of it).
     # The sre command runs with the group of the sre user: the real one, when a group named sre
     # existed already with another GID than the one asked above.
     actual_gid=$(id -g sre)
@@ -643,7 +782,8 @@ make venv
 hr "Running make install"
 make install
 
-if [[ $engine == kathara ]]; then
+# What each engine of this host needs, one engine after the other.
+if has_engine kathara; then
     # ── network plugin with the switch types ───────────────────────────────────
 
     # Labs may declare networks that are switches or managed switches (VLANs, console)
@@ -658,7 +798,8 @@ if [[ $engine == kathara ]]; then
     if confirm "Build and install it now?" "Y"; then
         make network-plugin || warn "the network plugin was not installed — run 'make network-plugin' in $REPO_DIR once fixed."
     fi
-else
+fi
+if has_engine podman; then
     # ── the Podman engine ──────────────────────────────────────────────────────
 
     # The switch of the networks of mode 'switch' and 'managed' (a vde_switch that carries
@@ -668,6 +809,25 @@ else
     hr "Podman engine"
     make vde-switch || warn "the switch program was not built — run 'make vde-switch' in $REPO_DIR once fixed (labs with a switch are refused until then)."
     make podman-setup || warn "the host is not ready for the Podman engine — run 'make podman-setup' in $REPO_DIR once what is reported above is fixed."
+fi
+if has_engine kathara-kvm; then
+    # ── the kathara-kvm engine ─────────────────────────────────────────────────
+
+    # The host itself (the account of the virtual machine, its directory, the units that start
+    # the machine with the first project and stop it after the last), then the image of the
+    # machine, the same for every host: built here, or copied from a host that has it.
+    hr "kathara-kvm engine"
+    if make kvm-setup; then
+        echo "The virtual machine needs its image, the same for every host: it is built here"
+        echo "(with the Internet, a few minutes; nothing is done when it is there and up to"
+        echo "date), or copied from a host that has it (the directory 'image' of kvm_dir)."
+        echo "Run 'make kvm-image' later otherwise."
+        if confirm "Build it now?" "Y"; then
+            make kvm-image || warn "the image of the virtual machine was not built — run 'make kvm-image' in $REPO_DIR once fixed."
+        fi
+    else
+        warn "the host is not ready for the kathara-kvm engine — run 'make kvm-setup' then 'make kvm-image' in $REPO_DIR once what is reported above is fixed."
+    fi
 fi
 
 # ── symlinks in /usr/local/{bin,sbin} ──────────────────────────────────────────
@@ -713,7 +873,11 @@ Backup of params.py: $backup
 
 Next steps (manual):
 EOF
-echo "  - Verify Docker access for the sre user: 'sudo -u sre docker ps'."
+if has_engine kathara; then
+    echo "  - Verify Docker access for the sre user: 'sudo -u sre docker ps'."
+else
+    echo "  - See what this host runs, and whether the sre user reaches a Docker daemon left on it: 'sudo $main_sre_dir/sbin/sre status'."
+fi
 
 # ── X11 access for lab virtual machines ─────────────────────────────────────────
 
