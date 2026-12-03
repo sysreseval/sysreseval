@@ -24,6 +24,7 @@ from sreweb.portal.app import Portal
 from sreweb.portal.pool import Pool, PoolError, HostStatus, NO_ROOM_FRESH
 from sreweb.config import HostConfig
 from test_agent_api import display_user                      # noqa: E402  (the [display] user as root)
+from mock_sre import STUB_DATA, STUB_DATA_TYPE, STUB_DATA_SECRET   # noqa: E402
 
 MOCK = Path(__file__).parent / 'mock_sre.py'
 MOCK_XVNC = Path(__file__).parent / 'mock_xvnc.py'
@@ -1282,6 +1283,57 @@ class TestInstructorThroughThePortal:
                 mine = {r['running_lab_name']: (r['instructor_mode'], r['debug_project'])
                         for r in await (await h.client.get('/api/projects', headers=prof2)).json()}
                 assert mine[result['running_lab_name']] == (False, True)
+        run(go())
+
+    def test_the_data_of_a_debug_project_is_relayed_for_an_instructor_alone(self, tmp_path):
+        """``GET /api/projects/{host}/{rln}/data``, the Data tab of a debug project (the secrets
+        of the lab): relayed to the agent for an instructor, the answer not kept by the browser.
+        A student is refused by the portal itself, on their own session, whatever the project
+        and whatever they add to the request: no agent is asked."""
+        async def go():
+            async with Harness(tmp_path, auth_mode='proxy', web_over=PROXY_OVER, host_over={'max_projects': 6}) as h:
+                alice, bob = who('alice'), who('bob')
+                prof, prof2 = who('prof', groups=TEACHERS), who('prof2', groups=TEACHERS)
+                asked, relayed = [], h.portal.relay.json
+
+                async def spy(host, identity, method, path, **kwargs):
+                    if path.endswith('/data'):
+                        asked.append((identity.login, identity.role, identity.spectator, identity.participant))
+                    return await relayed(host, identity, method, path, **kwargs)
+                h.portal.relay.json = spy
+
+                async def start(user, **body) -> str:
+                    resp = await h.client.post('/api/projects', json={'lab': 'sre/dhcp.py', **body}, headers={**user, **CSRF})
+                    result = [json.loads(l) for l in (await resp.text()).splitlines()][-1]
+                    assert result['status'] == 'created', result
+                    return result['running_lab_name']
+
+                plain = await start(alice)
+                debug = await start(prof, debug_project=True)
+                view = (await (await h.client.get(f'/api/projects/a01/{debug}', headers=prof)).json())['project']
+                assert view['tabs'][-1] == 'data'
+                # an instructor, the owner or a colleague: the fields of data.json as the agent gives them
+                for instructor in (prof, prof2):
+                    resp = await h.client.get(f'/api/projects/a01/{debug}/data', headers=instructor)
+                    assert resp.status == 200 and resp.headers['Cache-Control'] == 'no-store'
+                    assert await resp.json() == {'type': STUB_DATA_TYPE, 'data': STUB_DATA}
+                assert asked == [('prof', 'instructor', False, False), ('prof2', 'instructor', False, False)]
+                # a student: refused here, on their own project as on the debug one, whatever the
+                # request says of them (the identity the agent is given is the portal's alone)
+                del asked[:]
+                forged = {'X-SRE-Role': 'instructor', 'X-SRE-Login': 'prof', 'X-SRE-View': 'instructor'}
+                for student in (alice, bob):
+                    for rln in (plain, debug):
+                        for query, extra in (('', {}), ('?view=instructor', {}), ('?presentation=x', {}), ('', forged)):
+                            resp = await h.client.get(f'/api/projects/a01/{rln}/data{query}', headers={**student, **extra})
+                            text = await resp.text()
+                            assert resp.status == 403 and STUB_DATA_SECRET not in text, (rln, query)
+                            assert json.loads(text)['error'] == 'instructors only'
+                assert asked == []
+                # an instructor on a project that is not a debug one: the agent is asked, and refuses
+                resp = await h.client.get(f'/api/projects/a01/{plain}/data', headers=prof)
+                assert resp.status == 403 and STUB_DATA_SECRET not in await resp.text()
+                assert asked == [('prof', 'instructor', False, False)]
         run(go())
 
     def test_join_through_the_portal(self, tmp_path):

@@ -44,6 +44,7 @@ CLOSED = {
     ('DELETE', '/v1/projects/{rln}'),
     ('POST', '/v1/projects/{rln}/save'),
     ('GET', '/v1/projects/{rln}/log'),
+    ('GET', '/v1/projects/{rln}/data'),
     ('GET', '/v1/projects/{rln}/evaluation'),
     ('PUT', '/v1/projects/{rln}/exam'),
     ('DELETE', '/v1/projects/{rln}/exam'),
@@ -156,6 +157,7 @@ class TestRoutes:
                 rln = await h.started()
                 base = f'/v1/projects/{rln}'
                 for method, suffix, body in (('POST', '/save', {'comment': 'mine now'}), ('GET', '/log', None),
+                                             ('GET', '/data', None),
                                              ('GET', '/evaluation', None), ('PUT', '/exam', exam_body()),
                                              ('DELETE', '/exam', None), ('DELETE', '', None)):
                     kwargs = {'json': body} if body is not None else {}

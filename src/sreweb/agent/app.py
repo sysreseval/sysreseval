@@ -43,7 +43,7 @@ from .exam import (parse_exam, check_flavor_preset, view as exam_view, end_epoch
                    KEY_ENDED_AT, KEY_FINAL_EVAL_AT, SKEW_WARNING)
 from .localdrain import LocalDrain
 from .preload import Preloader
-from .projectfiles import EVAL_LOCK_LIMIT, LOG_ANSWER_LIMIT
+from .projectfiles import EVAL_LOCK_LIMIT, LOG_ANSWER_LIMIT, DATA_LIMIT, parse_json
 from .registry import (Registry, Project, EVENT_INFO, EVENT_TERMINALS, EVENT_EVALUATED, EVENT_EXAM,
                        EVENT_SELF_EVALUATION)
 from .results import ArchiveIndex
@@ -504,6 +504,7 @@ class Agent:
         app.router.add_post(f'{p}/projects/{{rln}}/display', self.display_post)
         app.router.add_get(f'{p}/projects/{{rln}}/display/ws', self.display_ws)
         app.router.add_get(f'{p}/projects/{{rln}}/log', self.log_get)
+        app.router.add_get(f'{p}/projects/{{rln}}/data', self.data_get)
         app.router.add_post(f'{p}/projects/{{rln}}/touch', self.touch)
         app.router.add_post(f'{p}/projects/{{rln}}/save', self.project_save)
         app.router.add_get(f'{p}/saves', self.saves_list)
@@ -1361,6 +1362,32 @@ class Agent:
         except OSError:
             data, end = b'', 0
         return web.json_response({'data': data.decode('utf-8', 'replace'), 'offset': offset, 'end': end})
+
+    async def data_get(self, request):
+        """The Data of a debug project, for an instructor (the Data tab of its page): the fields
+        of ``data.json``, as `sre cat --data` prints those of an archive, and the class they
+        are of.  That file holds the secrets of the lab, so who is sent it is decided here,
+        before it is opened, whatever the page that asks shows: ``access.data_allowed`` (the
+        instructor role, neither a spectator nor a participant, a debug project for info.json
+        and for the marker file, read now).  Never kept by a browser (``no-store``)."""
+        project = self._project(request)
+        private = params.private_dir_name
+        debug = project.files.is_file(private, params.debug_project_marker_name)
+        if not access.data_allowed(project.info, request[IDENTITY_KEY], debug=debug):
+            raise AccessError(403, "no data for this project")
+        # by descriptors, no link followed, a regular file that has one name, up to a bound; then
+        # a JSON object or nothing: the content of no other file of the host is ever sent
+        try:
+            content, _ = project.files.read(private, params.data_json_name, limit=DATA_LIMIT, single_name=True)
+            value = parse_json(content)
+            if not isinstance(value, dict):
+                raise ValueError("not an object")
+            kind = value.get(params.data_json_type_key)
+            body = json.dumps({'type': kind if isinstance(kind, str) else '',
+                               'data': value.get(params.data_json_data_key, value)})
+        except (OSError, ValueError, RecursionError):
+            raise AccessError(404, "the data of this project cannot be read") from None
+        return web.Response(text=body, content_type='application/json', headers={'Cache-Control': 'no-store'})
 
     # -- answers, evaluation, states --------------------------------------------------------------
 

@@ -539,8 +539,9 @@ TAB_TERMINALS = "terminals"
 TAB_DISPLAY = "display"          # the web only: the virtual X desktop of the project
 TAB_APPLY_CONFIG = "apply_config"
 TAB_LOG = "log"
+TAB_DATA = "data"                # the web only: the Data of a debug project, for an instructor
 TAB_ORDER = (TAB_SCHEMA, TAB_FULL_SCHEMA, TAB_INFORMATIONS, TAB_MACHINES, TAB_NETWORKS, TAB_QUESTIONS,
-             TAB_EVALUATION, TAB_TERMINALS, TAB_DISPLAY, TAB_APPLY_CONFIG, TAB_LOG)
+             TAB_EVALUATION, TAB_TERMINALS, TAB_DISPLAY, TAB_APPLY_CONFIG, TAB_LOG, TAB_DATA)
 
 
 def resolve_text(value, lang_priority: list, *, show_instructor: bool = False) -> str:
@@ -666,7 +667,7 @@ def state_rows(user_allowed_states: dict, admin_only_states, *, show_admin_only:
 
 
 def visible_tabs(info: dict, *, exam_mode: bool, instructor_shown: bool, display: bool = False,
-                 evaluation: bool | None = None) -> list:
+                 evaluation: bool | None = None, data: bool = False) -> list:
     """The tabs shown for a project, in display order (the ``TAB_*`` identifiers).
 
     *instructor_shown*: the project has instructor texts (instructor mode or debug project) and
@@ -675,7 +676,9 @@ def visible_tabs(info: dict, *, exam_mode: bool, instructor_shown: bool, display
     self-evaluation (*evaluation* forces it on or off whatever the lab says: the web shows an
     instructor the last archived evaluation of any project); the Apply Configuration tab needs
     listed states (and not an exam, unless the instructor view is on).  *display*: the web only,
-    the Display tab of the virtual X desktop (after the Terminals); the Qt GUI never asks for it."""
+    the Display tab of the virtual X desktop (after the Terminals); the Qt GUI never asks for it.
+    *data*: the web only, the Data tab of a debug project (the last one): asked for by who decided
+    that the user may read the Data of the lab, and never given for another project."""
     debug = bool(info.get("debug_project", False))
     if evaluation is None:
         evaluation = bool(info.get("allow_self_grade", True))
@@ -696,6 +699,8 @@ def visible_tabs(info: dict, *, exam_mode: bool, instructor_shown: bool, display
         tabs.append(TAB_APPLY_CONFIG)
     if debug or instructor_shown:
         tabs.append(TAB_LOG)
+    if data and debug:
+        tabs.append(TAB_DATA)
     return tabs
 
 

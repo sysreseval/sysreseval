@@ -182,6 +182,48 @@ class TestSpectator:
         assert not A.log_allowed(plain, PROF_VIEW) and not A.log_allowed(plain, STUDENT)
 
 
+class TestData:
+    """The Data of a project (its ``data.json``, the secrets of the lab): an instructor on a
+    debug project and nobody else, whatever is asked."""
+    WATCHED = PROF.as_spectator()
+    WATCHED_VIEW = PROF_VIEW.as_spectator()
+
+    def test_an_instructor_on_a_debug_project(self):
+        d = debug_info()
+        for identity in (PROF, PROF_VIEW, Identity(login='colleague', role='instructor')):
+            assert A.data_allowed(d, identity)                    # the tab: info.json alone
+            assert A.data_allowed(d, identity, debug=True)        # the file: the marker too
+
+    def test_never_a_student(self):
+        d = debug_info()
+        participant = OTHER.as_participant()
+        # (a student with the instructor view, or an administrator, is no identity: Identity refuses it)
+        for identity in (STUDENT, OTHER, participant, Identity(login='guest-0a1b2c3d', anonymous=True)):
+            assert not A.data_allowed(d, identity)
+            assert not A.data_allowed(d, identity, debug=True)
+
+    def test_never_a_student_watching_a_presentation(self):
+        # relayed under the presenter's identity, an instructor's: the flag alone tells them apart
+        d = debug_info()
+        for watched in (self.WATCHED, self.WATCHED_VIEW):
+            assert watched.role == 'instructor'
+            assert not A.data_allowed(d, watched) and not A.data_allowed(d, watched, debug=True)
+
+    def test_never_a_project_that_is_not_a_debug_one(self):
+        for other in (info(), info(instructor_mode=True), {}, None, [],
+                      info(debug_project='yes'), info(debug_project=1), info(debug_project=None)):
+            for identity in (PROF, PROF_VIEW):
+                assert not A.data_allowed(other, identity)
+                # the marker file alone does not make one
+                assert not A.data_allowed(other, identity, debug=True)
+
+    def test_the_marker_file_must_agree(self):
+        d = debug_info()
+        for marker in (False, 0, '', 1, 'yes'):
+            assert not A.data_allowed(d, PROF, debug=marker)
+        assert A.data_allowed(d, PROF, debug=True)
+
+
 class TestStates:
     def test_student(self):
         assert A.allowed_states(info(), STUDENT) == {'final': 'Solution'}

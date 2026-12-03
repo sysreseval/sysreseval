@@ -1076,7 +1076,8 @@ class TestThroughThePortal:
 class TestRouteMatrix:
     #: what stays the owner's and the instructors' (403 for a participant)
     OWNERS = {('DELETE', '/api/projects/{host}/{rln}'), ('POST', '/api/projects/{host}/{rln}/save'),
-              ('GET', '/api/projects/{host}/{rln}/log'), ('GET', '/api/projects/{host}/{rln}/evaluation')}
+              ('GET', '/api/projects/{host}/{rln}/log'), ('GET', '/api/projects/{host}/{rln}/evaluation'),
+              ('GET', '/api/projects/{host}/{rln}/data')}
     #: the routes of the sharing itself, each with its own gate
     SHARING = {('GET', '/api/projects/{host}/{rln}/sharing'), ('PUT', '/api/projects/{host}/{rln}/sharing'),
                ('DELETE', '/api/projects/{host}/{rln}/sharing'),

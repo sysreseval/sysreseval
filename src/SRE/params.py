@@ -755,6 +755,9 @@ lab_readme_default_key = ""         # the key of README.md among the texts of a 
 lab_readme_max_size = 65536         # bytes: a bigger README is not shown
 lab_list_readme_key = "readme"      # `sre list --with-titles --with-readmes`: the texts of a "dir" entry
 data_json_name = "data.json"
+# The envelope Data0.to_json() / save_to_json_file() write: the class of the Data and its fields
+data_json_type_key = "__type__"
+data_json_data_key = "data"
 # Keys/markers used inside data.json by Data0.to_dict()/from_dict()
 data_json_ips6_key = "ips6"          # Data0.ips6 container (IPv6Interface values)
 data_json_nets6_key = "nets6"        # Data0.nets6 container (IPv6Network values)

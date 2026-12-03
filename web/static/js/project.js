@@ -53,6 +53,7 @@ import {createTerminalsTab} from './tabs/terminals.js';
 import {createDisplayTab} from './tabs/display.js';
 import {createStatesTab} from './tabs/states.js';
 import {createLogTab} from './tabs/log.js';
+import {createDataTab} from './tabs/data.js';
 import {createWebconfTab} from './tabs/webconf.js';
 import {setTabHost as setWebconfTabHost} from './webconf.js';
 import {openSaveDialog} from './save_dialog.js';
@@ -240,7 +241,7 @@ function tabLabels() {
     schema: _('Schema'), full_schema: _('Full Schema'), informations: _('Informations'),
     machines: _('Machines'), networks: _('Networks'), questions: _('Questions'),
     evaluation: _('Evaluation'), terminals: _('Terminals'), display: _('Display'),
-    apply_config: _('Apply Configuration'), log: _('Log'), webconf: _('Webconf'),
+    apply_config: _('Apply Configuration'), log: _('Log'), data: _('Data'), webconf: _('Webconf'),
   };
 }
 
@@ -267,6 +268,7 @@ function createTab(id) {
     case 'display': return createDisplayTab(ctx);
     case 'apply_config': return createStatesTab(ctx);
     case 'log': return createLogTab(ctx);
+    case 'data': return createDataTab(ctx);
     case 'webconf': return spectator ? null : createWebconfTab(ctx);
     default: return null;
   }
@@ -446,6 +448,11 @@ function applyFocusView(view) {
 
 // The tabs whose texts differ while the instructor view is on (the student's page never has it).
 const INSTRUCTOR_VIEW_TABS = ['informations', 'questions', 'apply_config'];
+// The tabs of whose pane no other page is told anything, neither the spectators of a presentation
+// nor the student of a focus: the Data tab of a debug project (tabs/data.js: the secrets of the
+// lab, which only an instructor is sent).  A place or a selection there names no text, but the
+// length of the text is one of its numbers.
+const UNPUBLISHED_TABS = ['data'];
 
 // What the student's page of a focus may get of this page's pointer or selection (pointer.js: a
 // locator or a selection; null: nothing).  Never anything of a private terminal (the student
@@ -464,6 +471,9 @@ function focusOutgoing(item) {
     const button = Array.isArray(item.path) ? tabBar.childNodes[item.path[0]] : null;
     const id = button && button.dataset ? button.dataset.tab : null;
     return id ? {...item, button: id} : null;
+  }
+  if (UNPUBLISHED_TABS.includes(item.tab)) {
+    return null;
   }
   if (state.instructorView && INSTRUCTOR_VIEW_TABS.includes(item.tab)) {
     return null;
@@ -502,9 +512,13 @@ function makePointerView(label) {
 // a place of the tab bar with the id of its tab, for focusIncoming() to find the button on a
 // bar that has not the same ones; a place in a table or a bar holding rows the students lack
 // moved to where it is on their page (spectatorPath() of the tab), or dropped when it is in
-// one of those rows.  Without anything hidden, a place is published as it is.
+// one of those rows.  Without anything hidden, a place is published as it is.  And nothing of
+// the pane of the Data tab (UNPUBLISHED_TABS).
 function presentOutgoing(item) {
   if (!item || typeof item !== 'object') {
+    return null;
+  }
+  if (UNPUBLISHED_TABS.includes(item.tab)) {
     return null;
   }
   if (item.terminal) {

@@ -728,12 +728,12 @@ class TestProjectView:
         assert [(s['name'], s['hidden']) for s in prof['switches']] == [('lan', False), ('secret', True)]
         assert [(d['name'], d['hidden']) for d in prof['terminal_devices']] == \
             [('pc1', False), ('srv', False), ('probe', True), ('lan', False), ('secret', True)]
-        assert 'full_schema' in prof['tabs'] and 'log' in prof['tabs']
+        assert 'full_schema' in prof['tabs'] and 'log' in prof['tabs'] and prof['tabs'][-1] == 'data'
         watched = projectview.sanitise(info, PROF.as_spectator())
         assert [m['name'] for m in watched['machines']] == ['pc1', 'srv']
         assert [(s['name'], s['hidden']) for s in watched['switches']] == [('lan', False)]
         assert [d['name'] for d in watched['terminal_devices']] == ['pc1', 'srv', 'lan']
-        assert watched['tabs'] == [t for t in prof['tabs'] if t not in ('full_schema', 'log')]
+        assert watched['tabs'] == [t for t in prof['tabs'] if t not in ('full_schema', 'log', 'data')]
         assert 'probe' not in json.dumps(watched)
         # nor the engine running the project, which a debug project tells its instructor only
         assert watched['container_engine'] == '' and 'podman' not in json.dumps(watched)
@@ -743,7 +743,23 @@ class TestProjectView:
         # the presenter's button off: the same, without the instructor texts
         quiet = projectview.sanitise(info, Identity(login='prof', role='instructor').as_spectator())
         assert [m['name'] for m in quiet['machines']] == ['pc1', 'srv'] and quiet['instructor_view'] is False
-        assert 'full_schema' not in quiet['tabs'] and 'log' not in quiet['tabs']
+        assert 'full_schema' not in quiet['tabs'] and 'log' not in quiet['tabs'] and 'data' not in quiet['tabs']
+
+    def test_data_tab_of_a_debug_project_for_an_instructor_alone(self):
+        """The Data tab (the secrets of the lab): the last tab of a debug project for an
+        instructor, with or without the instructor view; listed for nobody else, and for no
+        other project.  (The tab sends nothing: the route decides again, with the marker file.)"""
+        debug = make_info(debug_project=True)
+        for identity in (PROF, Identity(login='prof', role='instructor'), Identity(login='colleague', role='instructor')):
+            tabs = projectview.sanitise(debug, identity)['tabs']
+            assert tabs[-2:] == ['log', 'data']
+            assert 'data' not in projectview.sanitise(debug, identity.as_spectator())['tabs']
+        for student in (ALICE, Identity(login='bob'), Identity(login='bob').as_participant()):
+            assert 'data' not in projectview.sanitise(debug, student)['tabs']
+        for other in (make_info(), make_info(instructor_mode=True)):
+            for identity in (PROF, Identity(login='prof', role='instructor'), ALICE):
+                for privileged in (False, True):
+                    assert 'data' not in projectview.sanitise(other, identity, privileged=privileged)['tabs']
 
     def test_spectator_of_a_project_without_hidden_machine_gets_the_presenters_view(self):
         """The flag changes nothing on the other projects: an instructor-mode project keeps its

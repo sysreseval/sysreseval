@@ -83,6 +83,7 @@ def security_policies(cfg: WebConfig) -> tuple:
 #: terminal socket must join a session and gets ``readonly=1``, the display socket ``readonly=1``).
 #: The last archived evaluation is not among them: the spectators show the table of the
 #: presenter's page, which their presentation socket carries (``Presentations.set_evaluation``).
+#: Nor is the Data of a debug project (``api_data``), which only an instructor is ever sent.
 SPECTATOR_ROUTES = frozenset({
     ('GET', '/api/projects/{host}/{rln}'),
     ('GET', '/api/projects/{host}/{rln}/events'),
@@ -293,6 +294,7 @@ class Routes:
         r.add_post('/api/projects/{host}/{rln}/display', self.api_display_start)
         r.add_get('/api/projects/{host}/{rln}/display/ws', self.api_display_ws)
         r.add_get('/api/projects/{host}/{rln}/log', self.api_log)
+        r.add_get('/api/projects/{host}/{rln}/data', self.api_data)
         r.add_post('/api/projects/{host}/{rln}/touch', self.api_touch)
         self.saves.register(r)
         self.shares.register(r)
@@ -1775,6 +1777,17 @@ class Routes:
 
     async def api_log(self, request):
         return await self._relay_json(request, 'GET', '/log', params={'offset': request.query.get('offset', '0')})
+
+    async def api_data(self, request):
+        """The Data of a debug project (the Data tab of its page): the secrets of the lab, for
+        the instructors alone.  Refused here on the caller's own session, before anything is
+        asked of an agent: a student watching a presentation is relayed under the presenter's
+        identity on the routes of ``SPECTATOR_ROUTES``, of which this one is not; the agent
+        decides again (the role, the flags, the kind of project).  Never kept by a browser."""
+        self._require_instructor(request)
+        response = await self._relay_json(request, 'GET', '/data')
+        response.headers['Cache-Control'] = 'no-store'
+        return response
 
     async def api_schema(self, request):
         host, rln, identity = self._target(request)

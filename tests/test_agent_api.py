@@ -26,6 +26,7 @@ from sreweb.config import agent_config_from_dict
 from sreweb.identity import Identity
 
 import drain_owner
+from mock_sre import STUB_DATA, STUB_DATA_TYPE, STUB_DATA_SECRET  # noqa: E402
 
 MOCK = Path(__file__).parent / 'mock_sre.py'
 MOCK_XVNC = Path(__file__).parent / 'mock_xvnc.py'
@@ -2024,6 +2025,7 @@ class TestInstructor:
                 view = (await (await h.client.get(f'/v1/projects/{rln}', headers=headers(PROF_NOVIEW))).json())['project']
                 assert view['debug_project'] and view['has_instructor_texts'] and not view['instructor_mode']
                 assert 'full_schema' in view['tabs'] and 'log' in view['tabs']      # without the instructor view
+                assert view['tabs'][-1] == 'data'               # the Data tab, the last one
                 assert [(m['name'], m['hidden']) for m in view['machines']] == [('m1', False), ('m2', False), ('probe', True)]
                 # the Full Schema tab draws the hidden machine without the instructor view too (it
                 # was the drawing of the Schema tab until the "Instructor mode" button was pressed)
@@ -2046,6 +2048,56 @@ class TestInstructor:
                                  '--', 'sre/dhcp.py'], 'prof')
         run(go())
 
+    def test_the_data_of_a_debug_project_is_sent_to_an_instructor_alone(self, tmp_path):
+        """``GET …/data``, the Data tab of a debug project: the fields of ``data.json``, the
+        secrets of the lab.  The agent sends them to an instructor on a debug project and to
+        nobody else, whatever the page asking shows: not to a student, not to a student relayed
+        under the presenter's identity (the spectator flag), not for a project that is not a
+        debug one for both info.json and its marker file.  And nothing else of the agent carries
+        them."""
+        async def go():
+            async with Harness(tmp_path) as h:
+                debug = await h.started(PROF_NOVIEW, debug_project=True)
+                url = f'/v1/projects/{debug}/data'
+                for identity in (PROF_NOVIEW, PROF, Identity(login='colleague', role='instructor')):
+                    resp = await h.client.get(url, headers=headers(identity))
+                    assert resp.status == 200 and resp.headers['Cache-Control'] == 'no-store'
+                    assert await resp.json() == {'type': STUB_DATA_TYPE, 'data': STUB_DATA}
+                assert STUB_DATA_SECRET in json.dumps(STUB_DATA)        # what the refusals below must not hold
+
+                async def refused(rln, identity):
+                    resp = await h.client.get(f'/v1/projects/{rln}/data', headers=headers(identity))
+                    assert resp.status == 403, (rln, identity)
+                    assert STUB_DATA_SECRET not in await resp.text()
+
+                # students, and a student watching its presentation (the presenter's identity, flagged)
+                for identity in (ALICE, BOB, BOB.as_participant(), PROF_NOVIEW.as_spectator(), PROF.as_spectator()):
+                    await refused(debug, identity)
+                # a plain project and an instructor-mode one: nobody, their owner and an instructor included
+                plain = await h.started(ALICE)
+                mode = await h.started(PROF_NOVIEW, instructor_mode=True)
+                for identity in (ALICE, PROF, PROF_NOVIEW):
+                    await refused(plain, identity)
+                    await refused(mode, identity)
+                # the debug project without its marker file is not one (info.json alone is not
+                # believed), and the marker file alone does not make one of a plain project
+                marker = h.pub / 'projects' / debug / params.private_dir_name / params.debug_project_marker_name
+                marker.unlink()
+                await refused(debug, PROF_NOVIEW)
+                marker.touch()
+                assert (await h.client.get(url, headers=headers(PROF_NOVIEW))).status == 200
+                (h.pub / 'projects' / plain / params.private_dir_name / params.debug_project_marker_name).touch()
+                await refused(plain, PROF_NOVIEW)
+                await refused(plain, ALICE)
+                # the one route: the page of the project, the lists and the status hold none of it
+                for path, identity in ((f'/v1/projects/{debug}', PROF), (f'/v1/projects/{debug}', PROF_NOVIEW),
+                                       ('/v1/projects', PROF), ('/v1/projects?all=1', PROF), ('/v1/status', PROF),
+                                       (f'/v1/projects/{debug}/log', PROF)):
+                    resp = await h.client.get(path, headers=headers(identity))
+                    assert resp.status == 200, path
+                    assert STUB_DATA_SECRET not in await resp.text(), path
+        run(go())
+
     def test_spectator_of_a_debug_project(self, tmp_path):
         """A student watching the presentation of a debug project: the portal relays them under
         the presenter's identity with the spectator flag, and the agent keeps from them what
@@ -2065,14 +2117,20 @@ class TestInstructor:
                     sessions[device] = (ws, ready['session'])
                 mine = await (await h.client.get(base, headers=headers(PROF_NOVIEW))).json()
                 assert [m['name'] for m in mine['project']['machines']] == ['m1', 'm2', 'probe']
-                assert {'full_schema', 'log'} <= set(mine['project']['tabs'])
+                assert {'full_schema', 'log', 'data'} <= set(mine['project']['tabs'])
                 assert {t['id'] for t in mine['terminals']} == {sessions['probe'][1], sessions['m1'][1]}
                 theirs = await (await h.client.get(base, headers=headers(watched))).json()
                 assert [m['name'] for m in theirs['project']['machines']] == ['m1', 'm2']
                 assert 'probe' not in [d['name'] for d in theirs['project']['terminal_devices']]
-                assert theirs['project']['tabs'] == [t for t in mine['project']['tabs'] if t not in ('full_schema', 'log')]
+                assert theirs['project']['tabs'] == [t for t in mine['project']['tabs']
+                                                     if t not in ('full_schema', 'log', 'data')]
                 assert [t['id'] for t in theirs['terminals']] == [sessions['m1'][1]]
                 assert 'probe' not in json.dumps(theirs)
+                # the Data of the lab: the presenter's, never sent to a student watching
+                assert (await h.client.get(f'{base}/data', headers=headers(PROF_NOVIEW))).status == 200
+                denied = await h.client.get(f'{base}/data', headers=headers(watched))
+                assert denied.status == 403 and STUB_DATA_SECRET not in await denied.text()
+                assert STUB_DATA_SECRET not in json.dumps(theirs)
                 import shutil
                 if shutil.which('neato'):
                     full = await h.client.get(f'{base}/schema.svg?hidden=1', headers=headers(watched))
@@ -2084,7 +2142,9 @@ class TestInstructor:
                 student_events = await h.client.ws_connect(f'{base}/events', headers=headers(watched))
                 await h.client.post(f'{base}/states/final', headers=headers(PROF_NOVIEW))
                 assert 'state final' in (await receive_event(presenter_events, 'log'))['data']
-                assert [e['t'] for e in await events_of(student_events, 1.0) if e['t'] == 'log'] == []
+                student_seen = await events_of(student_events, 1.0)
+                assert [e['t'] for e in student_seen if e['t'] == 'log'] == []
+                assert STUB_DATA_SECRET not in json.dumps(student_seen)       # nor the Data, in any event
                 # the terminal of the hidden machine is answered like a session gone; the other is joined
                 refused = await h.client.ws_connect(f"{base}/terminals/probe?join={sessions['probe'][1]}&readonly=1",
                                                     headers=headers(watched), protocols=(TERMINAL_SUBPROTOCOL,))

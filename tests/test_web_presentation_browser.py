@@ -15,6 +15,7 @@ Leave button of the presented page gives their own page back, a notice bar bring
 presentation back, in every tab of their browser, while the student stays covered."""
 import asyncio
 import json
+from urllib.parse import quote
 
 import pytest
 
@@ -324,10 +325,10 @@ class TestDebugProject:
                 async def published(tab: str):
                     return (await view()).get('tab') == tab
 
-                # the tab bars: the student's has neither Full Schema nor Log
+                # the tab bars: the student's has neither Full Schema nor Log, nor the Data tab
                 tabs = await prof.evaluate(PRESENTER['tabs'])
-                assert {'full_schema', 'log'} <= set(tabs), tabs
-                assert await alice.evaluate(STUDENT['tabs']) == [t for t in tabs if t not in ('full_schema', 'log')]
+                assert {'full_schema', 'log', 'data'} <= set(tabs), tabs
+                assert await alice.evaluate(STUDENT['tabs']) == [t for t in tabs if t not in ('full_schema', 'log', 'data')]
                 # the Machines tab: no row for the hidden machine on the student's page
                 await prof.click('#tabbar [data-tab="machines"]')
                 await alice.wait_for(f"{STUDENT['tab']} === 'machines'", what="the Machines tab on the student's page")
@@ -345,9 +346,9 @@ class TestDebugProject:
                     b = seen['button']
                     return seen if b['left'] <= seen['x'] <= b['right'] and b['top'] <= seen['y'] <= b['bottom'] else None
                 await until(on_the_button, 10.0, "the presenter's pointer on the Machines button of the student's page")
-                # the presenter goes to the Full Schema, then to the Log: the student's page stays
-                # where it was, and the pointer, over a button the student has not, is gone
-                for tab in ('full_schema', 'log'):
+                # the presenter goes to the Full Schema, then to the Log and to the Data: the student's
+                # page stays where it was, and the pointer, over a button the student has not, is gone
+                for tab in ('full_schema', 'log', 'data'):
                     await prof.click(f'#tabbar [data-tab="{tab}"]')
                     button = await prof.evaluate(rect_of(f'#tabbar [data-tab="{tab}"]'))
                     await prof.hover(button['left'] + button['width'] / 2, button['top'] + button['height'] / 2)
@@ -390,6 +391,72 @@ class TestDebugProject:
                 await asyncio.sleep(1.0)        # no window comes later
                 assert await alice.evaluate(STUDENT['windows']) == [['m1', 'Connected.']]
                 assert await alice.evaluate(STUDENT['machines']) == ['m1', 'm2']
+                for page in (prof, alice):
+                    no_errors(page)
+        run(scenario())
+
+    def test_nothing_of_the_data_tab_reaches_a_student(self, tmp_path):
+        """The Data tab of a debug project (the secrets of the lab) while the project is presented.
+        The presenter's page shows the Data.  The student's page has no such tab and stays where
+        it was, holds nothing of the Data and is refused when it asks for it itself; and the
+        presenter's page publishes nothing of that pane: no scroll, no selection, no pointer."""
+        data_view = '#panes .pane:not([hidden]) pre.data-view'
+        shown = (f"(() => {{ const v = document.querySelector({data_view!r}); "
+                 f"return v && v.textContent ? v.textContent : null; }})()")
+
+        async def scenario():
+            async with browsing(tmp_path, PROF, ALICE) as (h, browser, urls):
+                rln = await T.start_project(h, PROF, debug_project=True)
+                pid = (await T.present(h, PROF, rln, ['alice']))['id']
+                prof = await project_page(browser, urls['prof'], rln)
+                alice = await browser.page(f"{urls['alice']}/projects", new_window=True)
+                await alice.wait_for(PRESENTED_PAGE_SHOWN, timeout=15.0, what="the presented page on the student's page")
+                presentation = h.portal.presentations.get(pid)
+
+                async def view() -> dict:
+                    return (await (await h.client.get(f'/api/presentations/{pid}', headers=PROF)).json()).get('view') or {}
+
+                await prof.click('#tabbar [data-tab="machines"]')
+                await alice.wait_for(f"{STUDENT['tab']} === 'machines'", what="the Machines tab on the student's page")
+                # the Data tab on the presenter's page: the Data of the lab
+                await prof.click('#tabbar [data-tab="data"]')
+                text = await prof.wait_for(shown, what="the Data of the lab on the presenter's page")
+                assert json.loads(text) == P.STUB_DATA and P.STUB_DATA_SECRET in text
+                # the mouse over the button of the tab: a place of the tab bar, published as such
+                button = await prof.evaluate(rect_of('#tabbar [data-tab="data"]'))
+                await prof.hover(button['left'] + button['width'] / 2, button['top'] + button['height'] / 2)
+
+                async def over_the_button():
+                    return (await view()).get('tab') == 'data' and (presentation.pointer or {}).get('button') == 'data'
+                await until(over_the_button, 10.0, "the Data tab and the pointer over its button in the presenter's view")
+                # then in the text, all of it selected and scrolled: nothing of the pane is published
+                await prof.evaluate(f"(() => {{ const v = document.querySelector({data_view!r}); "
+                                    f"window.getSelection().selectAllChildren(v); v.scrollTop = 30; return true; }})()")
+                at = await prof.wait_for(point_in(data_view), what="a point of the Data text")
+                await prof.hover(at['x'], at['y'])
+
+                async def nothing_of_the_pane():
+                    return presentation.pointer is None
+                await until(nothing_of_the_pane, 10.0, "no pointer published while the mouse is in the Data text")
+                for _ in range(6):                  # past the delays of the publication
+                    await asyncio.sleep(0.25)
+                    told = await view()
+                    assert told.get('tab') == 'data' and told.get('selection') is None and told.get('scroll') is None, told
+                    assert presentation.pointer is None
+                    assert P.STUB_DATA_SECRET not in json.dumps(told)
+                    assert await alice.evaluate(STUDENT['tab']) == 'machines'
+                assert await prof.evaluate("window.getSelection().toString().length") > 0      # it was selected
+                # the student's page: no such tab, no pointer, nothing of the Data in its document
+                assert 'data' not in await alice.evaluate(STUDENT['tabs'])
+                assert await alice.evaluate(on_student_page("d.getElementById('presenter-pointer').hidden"))
+                assert await alice.evaluate(on_student_page(f"!d.documentElement.innerHTML.includes({P.STUB_DATA_SECRET!r})"))
+                assert not await alice.evaluate(f"document.documentElement.innerHTML.includes({P.STUB_DATA_SECRET!r})")
+                # and the request written by hand in the student's browser is refused
+                path = f"/api/projects/a01/{quote(rln, safe='')}/data"
+                for query in ('', f'?presentation={pid}', '?view=instructor'):
+                    status, holds = await alice.evaluate(
+                        f"fetch({path + query!r}).then((r) => r.text().then((t) => [r.status, t.includes({P.STUB_DATA_SECRET!r})]))")
+                    assert (status, holds) == (403, False), query
                 for page in (prof, alice):
                     no_errors(page)
         run(scenario())

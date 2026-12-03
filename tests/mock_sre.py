@@ -192,6 +192,13 @@ FINAL_STATE = 'final'
 CHEAT_TEXT_ANSWER = "42"
 CHEAT_FORM_ANSWER = {"ip": "10.0.0.1", "ok": True}
 FLAVOR_FILE_NAME = 'flavor.json'   # .private/flavor.json: the --flavor-json value of the start
+#: the Data of a project of the stub lab (.private/data.json, the envelope and the markers of
+#: Data0.save_to_json_file()); its secret is what no student is ever sent
+STUB_DATA_TYPE = 'srelab.Data'
+STUB_DATA_SECRET = 'only-an-instructor-reads-this'
+STUB_DATA = {'secret': STUB_DATA_SECRET, 'server': {params.data_json_iface_marker: '10.0.0.1/24'},
+             'ips': {'m1': '10.0.0.2/24', 'm2': '10.0.0.3/24'}, 'nets': {'lan': '10.0.0.0/24'},
+             params.data_json_ips6_key: {}, params.data_json_nets6_key: {}, 'macs': {}}
 FORM_SIZE = [640, 480]
 SWITCH_PROMPT = 'switch> '
 SHELL_PROMPT = 'mock$ '
@@ -533,6 +540,12 @@ class Mock:
             Path(params.private_lab_dir(running_lab_name), FLAVOR_FILE_NAME).write_text(json.dumps(flavor))
 
         self.emit_deployment()
+
+        # as the real CLI for every project: the Data of the lab, readable by the account alone
+        data_file = Path(params.data_filename(running_lab_name))
+        data_file.touch(mode=0o600)
+        data_file.write_text(json.dumps({params.data_json_type_key: STUB_DATA_TYPE,
+                                         params.data_json_data_key: STUB_DATA}, indent=2))
 
         info = stub_info(running_lab_name, self.lab_title(lab_cli_arg) or lab_name.removesuffix('.py'),
                          debug_project=debug_project, instructor_mode=instructor_mode, x11_host=bool(self.env.get(ENV_X11)),

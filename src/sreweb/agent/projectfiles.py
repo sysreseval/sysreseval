@@ -27,6 +27,7 @@ ORIGIN_LIMIT = 4096
 EVAL_LOCK_LIMIT = 64            # the pid of `sre eval`
 AUTO_EVAL_LOG_LIMIT = 1 << 20   # one short line per self-evaluation
 LOG_ANSWER_LIMIT = 8 << 20      # operations.log sent to a page that opens its Log tab: its end
+DATA_LIMIT = 8 << 20            # data.json sent to the Data tab of a debug project (an instructor's)
 EXAM_FILE_LIMIT = 1 << 20       # exam.json of the host
 
 

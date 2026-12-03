@@ -23,6 +23,7 @@ aiohttp = pytest.importorskip('aiohttp', reason="aiohttp is not installed: the w
 
 import test_web_portal as P                                   # noqa: E402  (the harness of the portal)
 from web_browser import Browser, IdentityProxy, find_chrome  # noqa: E402
+from mock_sre import STUB_DATA, STUB_DATA_SECRET              # noqa: E402
 
 CHROME = find_chrome()
 pytestmark = pytest.mark.skipif(CHROME is None, reason="no Google Chrome / Chromium found (SRE_TEST_CHROME names one)")
@@ -174,6 +175,34 @@ class TestOpenPage:
                 assert 'm1' in schema and 'm2' in schema and 'probe' not in schema, schema
                 assert sorted(schema + ['probe']) == full, (schema, full)
                 assert await page.evaluate(INSTRUCTOR_TOGGLE) == {'shown': True, 'pressed': 'false'}
+                assert page.errors == [], page.errors
+        P.run(go())
+
+    def test_data_tab_of_a_debug_project_shows_the_data_of_the_lab(self, tmp_path):
+        """The page of a debug project, for its instructor: the Data tab, the last one, shows
+        the fields of the project's data.json as indented JSON (what `sre cat --data` prints
+        for an archive), asked when the tab is first shown and never before."""
+        tab_ids = "[...document.querySelectorAll('#tabbar [role=tab]')].map((b) => b.dataset.tab)"
+        data_text = ("(() => { const v = document.querySelector('#panes .pane:not([hidden]) pre.data-view'); "
+                     "return v && v.textContent ? v.textContent : null; })()")
+
+        async def go():
+            async with browser_of(tmp_path, PROF) as (h, browser, url):
+                resp = await h.client.post('/api/projects', json={'lab': DHCP, 'debug_project': True},
+                                           headers={**PROF, **P.CSRF})
+                result = [json.loads(line) for line in (await resp.text()).splitlines()][-1]
+                assert result['status'] == 'created', result
+                page = await browser.page(f"{url}/projects/a01/{quote(result['running_lab_name'], safe='')}")
+                await page.wait_for(TABBAR_SHOWN, what="the tab bar of the project page")
+                assert (await page.evaluate(tab_ids))[-2:] == ['log', 'data']
+                assert STUB_DATA_SECRET not in await page.evaluate('document.documentElement.innerHTML')
+                await page.click('#tabbar [data-tab="data"]')
+                text = await page.wait_for(data_text, what="the Data of the lab in the Data tab")
+                assert json.loads(text) == STUB_DATA and text == json.dumps(STUB_DATA, indent=2)
+                # shown again from the page: the tab is not asked twice
+                await page.click('#tabbar [data-tab="machines"]')
+                await page.click('#tabbar [data-tab="data"]')
+                assert await page.wait_for(data_text, what="the Data tab shown again") == text
                 assert page.errors == [], page.errors
         P.run(go())
 

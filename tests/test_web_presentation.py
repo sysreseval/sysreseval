@@ -15,6 +15,7 @@ aiohttp = pytest.importorskip('aiohttp', reason="aiohttp is not installed: the w
 
 import test_web_portal as P                                   # noqa: E402  (the harness of the portal)
 from test_agent_api import read_until, receive_event          # noqa: E402
+from mock_sre import STUB_DATA, STUB_DATA_TYPE, STUB_DATA_SECRET   # noqa: E402
 from sreweb.identity import Identity                          # noqa: E402
 from sreweb.portal import presentation as PR                  # noqa: E402
 from sreweb.portal.accesslog import iso_time, parse_line      # noqa: E402
@@ -742,8 +743,16 @@ class TestPresentationThroughThePortal:
                 pid = (await present(h, prof, rln, ['bob']))['id']
                 mine = (await (await h.client.get(base, headers=prof)).json())['project']
                 assert [(m['name'], m['hidden']) for m in mine['machines']] == [('m1', False), ('m2', False), ('probe', True)]
-                assert {'full_schema', 'log'} <= set(mine['tabs'])
+                assert {'full_schema', 'log', 'data'} <= set(mine['tabs'])
                 assert mine['container_engine'] == 'kathara'          # a debug project tells its instructor the engine
+                # what the agents are asked about the Data of the lab, and for whom
+                asked, relayed = [], h.portal.relay.json
+
+                async def spy(host, identity, method, path, **kwargs):
+                    if path.endswith('/data'):
+                        asked.append((identity.login, identity.spectator))
+                    return await relayed(host, identity, method, path, **kwargs)
+                h.portal.relay.json = spy
                 for button in (False, True):
                     resp = await h.client.put(f'/api/presentations/{pid}/view', json={'view': {'instructorView': button}},
                                               headers={**prof, **P.CSRF})
@@ -752,11 +761,17 @@ class TestPresentationThroughThePortal:
                     theirs = data['project']
                     assert [m['name'] for m in theirs['machines']] == ['m1', 'm2']
                     assert [d['name'] for d in theirs['terminal_devices'] if d['kind'] == 'machine'] == ['m1', 'm2']
-                    assert theirs['tabs'] == [t for t in mine['tabs'] if t not in ('full_schema', 'log')]
+                    assert theirs['tabs'] == [t for t in mine['tabs'] if t not in ('full_schema', 'log', 'data')]
                     assert theirs['instructor_view'] is button and theirs['debug_project']
                     assert 'probe' not in json.dumps(data)
                     assert theirs['container_engine'] == ''           # a student is not told the engine
                     assert (await h.client.get(f'{base}/log', headers=bob)).status == 403
+                    # the Data of the lab (its secrets): refused by the portal itself, as the page
+                    # of the presentation asks and as a student may write the request; no agent asked
+                    for query in ('', f'?presentation={pid}', '?view=instructor', f'?presentation={pid}&view=instructor'):
+                        resp = await h.client.get(f'{base}/data{query}', headers=bob)
+                        assert resp.status == 403 and STUB_DATA_SECRET not in await resp.text(), query
+                    assert asked == [] and STUB_DATA_SECRET not in json.dumps(data)
                     if shutil.which('neato'):
                         for query in ('', '?hidden=1'):
                             resp = await h.client.get(f'{base}/schema.svg{query}', headers=bob)
@@ -765,10 +780,16 @@ class TestPresentationThroughThePortal:
                 for instructor in (prof, colleague):
                     view = (await (await h.client.get(base, headers=instructor)).json())['project']
                     assert 'probe' in [m['name'] for m in view['machines']] and {'full_schema', 'log'} <= set(view['tabs'])
+                    assert view['tabs'][-1] == 'data'
                     assert (await h.client.get(f'{base}/log', headers=instructor)).status == 200
+                    # an instructor of the audience asks from the page of the presentation as well
+                    for query in ('', f'?presentation={pid}'):
+                        resp = await h.client.get(f'{base}/data{query}', headers=instructor)
+                        assert resp.status == 200 and await resp.json() == {'type': STUB_DATA_TYPE, 'data': STUB_DATA}
                     if shutil.which('neato'):
                         resp = await h.client.get(f'{base}/schema.svg?hidden=1', headers=instructor)
                         assert 'probe' in await resp.text()
+                assert asked == [('prof', False)] * 2 + [('prof2', False)] * 2
         P.run(go())
 
     def test_an_instructor_of_the_audience_is_free_and_new_pages_are_told(self, tmp_path):

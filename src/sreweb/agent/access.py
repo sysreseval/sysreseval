@@ -120,6 +120,21 @@ def log_allowed(info: dict, identity: Identity, *, debug: bool | None = None) ->
     return is_debug or instructor_view_allowed(info, identity)
 
 
+def data_allowed(info: dict, identity: Identity, *, debug: bool | None = None) -> bool:
+    """The Data of a project (its ``data.json``: the values the lab drew, its secrets among
+    them): an instructor on a debug project, and nobody else.  Never a student, whatever the
+    project; never the spectators of a presentation, whom the portal relays under the
+    presenter's identity with the spectator flag; never a participant of a shared project.
+    *debug*: what the marker file of the project says, when the caller knows it: the project
+    must then be a debug one for both, info.json and the marker (what decides that the file is
+    read and sent); without it info.json alone (what lists the tab, which sends nothing)."""
+    if identity.role != ROLE_INSTRUCTOR or identity.spectator or identity.participant:
+        return False
+    if not isinstance(info, dict) or info.get('debug_project') is not True:
+        return False
+    return debug is None or debug is True
+
+
 def visible_machines(info: dict, identity: Identity) -> list:
     """The machines a user may see: never the hidden ones for a student (info.json lists them
     only for debug projects, which an instructor may inspect), nor for the spectators of a

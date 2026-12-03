@@ -14,7 +14,7 @@ from SRE.instructor_text import markdown_to_html
 from SRE.schema_graph import render_schema_svg, render_schema_pdf, parse_order
 
 from .agent.access import (visible_machines, visible_switches, hidden_networks, instructor_view_allowed,
-                           full_schema_allowed, log_allowed, display_available, engine_of_info)
+                           full_schema_allowed, log_allowed, data_allowed, display_available, engine_of_info)
 from .identity import Identity
 
 SCHEMA_SEP_MAX = 9
@@ -67,8 +67,10 @@ def sanitise(info: dict, identity: Identity, *, exam_mode: bool = False, display
         devices.append({'name': d.get('name', ''), 'kind': 'machine' if is_machine else 'switch',
                         'allow_connection': bool(d.get('allow_connection', False)) or open_all,
                         'hidden': bool(d.get('hidden', False)) if is_machine else d.get('name') in only_hidden})
+    # the Data tab: an instructor on a debug project (the tab alone: the route decides again
+    # before it reads the file)
     tabs = common.visible_tabs(info, exam_mode=exam_mode, instructor_shown=show_instructor, display=display,
-                               evaluation=evaluation)
+                               evaluation=evaluation, data=data_allowed(info, identity))
     if not log_allowed(info, identity):
         tabs = [t for t in tabs if t != common.TAB_LOG]
     if identity.spectator and info.get('debug_project'):

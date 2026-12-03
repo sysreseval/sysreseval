@@ -298,7 +298,7 @@ The course of a lab and its question texts may hold the plain-text markers of `S
 | Eval lock | Lock file opened with `O_CREAT \| O_WRONLY \| O_NOFOLLOW`; `flock(LOCK_EX)` prevents concurrent evals and symlink attacks |
 | Host commands drop privileges | `preexec_drop_to_sre()` is `preexec_fn` for every host-side `subprocess.run()` (eval, state transitions) |
 | Shell injection | `tls.py` quotes with `shlex.quote()`; `state_helpers.py` writes passwords to `/tmp/.sre_chpasswd` (mode `0o600`); usernames passed via env vars |
-| `data.json` secrecy | Mode `0o600` in `.private/` (mode `0o700`) |
+| `data.json` secrecy | Mode `0o600` in `.private/` (mode `0o700`); on the web site, sent by the agent to an instructor on a debug project only (the Data tab: see [Web front-end](web.md), *Security*) |
 | Unknown `__type__` deserialization | `Data0.from_dict()` / `unpack()` / `Flavor0` raise `ValueError` |
 | Single GUI instance | PID file at `/tmp/sysreseval-{uid}.pid` kills the previous instance |
 | Student command restrictions | `user_not_allowed()` / `user_not_allowed_in_exam_mode()` |

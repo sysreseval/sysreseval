@@ -2835,7 +2835,8 @@ class TestJavaScript:
             tab = (JS / 'tabs' / f'{name}.js').read_text(encoding='utf-8')
             assert "from '../scroll.js'" in tab or 'function getScroll()' in tab, name
             assert 'paneScroll(' in tab or ('getScroll' in tab and 'setScroll' in tab), name
-        for name in ('terminals', 'display'):
+        # (the Data tab of a debug project: nothing of its pane is told to anybody)
+        for name in ('terminals', 'display', 'data'):
             assert 'getScroll' not in (JS / 'tabs' / f'{name}.js').read_text(encoding='utf-8'), name
         schema = (JS / 'tabs' / 'schema.js').read_text(encoding='utf-8')
         assert 'new SvgPanZoom(view, {onChange: () => {' in schema and 'ctx.onScroll()' in schema
@@ -2921,6 +2922,13 @@ class TestJavaScript:
         assert 'terminal && !terminal.private ? item : null' in outgoing
         assert 'state.instructorView && INSTRUCTOR_VIEW_TABS.includes(item.tab)' in outgoing
         assert '{...item, button: id}' in outgoing
+        # nothing of the pane of the Data tab (the secrets of a lab) to the student of a focus nor to
+        # the spectators of a presentation: decided before any other rule of a pane
+        assert "const UNPUBLISHED_TABS = ['data'];" in project
+        dropped = 'if (UNPUBLISHED_TABS.includes(item.tab)) {\n    return null;\n  }'
+        assert dropped in outgoing and outgoing.index(dropped) < outgoing.index('INSTRUCTOR_VIEW_TABS.includes')
+        presented = project[project.index('function presentOutgoing('):project.index('function getView()')]
+        assert dropped in presented and presented.index(dropped) < presented.index('pane.spectatorPath')
         incoming = project[project.index('function focusIncoming('):project.index('function makePointerView(')]
         assert 'button.dataset.tab === locator.button' in incoming
         created = project[project.index('focus = createFocus(ctx, {'):project.index('async function main()')]

@@ -12,7 +12,9 @@ Nothing of a lab ever reaches the browser but what a student sees today: the con
 `sre --user` commands (the schema, the grades of a self-evaluation, the console of a machine).
 The lab files, `data.json`, the hidden machines and the archives stay on the pool hosts (the
 archives are read by the portal itself, for the instructors alone, when the site gives it a
-directory holding them: *The archive files* below).
+directory holding them: *The archive files* below). One exception, for the instructors alone
+too: the `data.json` of a debug project is sent to an instructor who opens its *Data* tab
+(*Debug mode* below), and to nobody else.
 
 The instructors get, on top of what a student sees (*Instructors* below):
 
@@ -2369,7 +2371,8 @@ default): a shorter value lets the machines empty sooner.
   device (the machines open to the students and the managed switches) as a sub-tab or in a
   window, the ⧉ of a sub-tab moves its terminal into a window and the dock button of a window
   brings it back as a sub-tab (the same shell goes on), the × of a sub-tab or of a window closes
-  it, `terminals_per_device` caps them; the Log tab appears for debug projects. *Export
+  it, `terminals_per_device` caps them; the Log tab appears for debug projects, and the Data
+  tab for an instructor on one. *Export
   Schema to PDF* downloads the drawing of the Schema tab with its current options (never the
   hidden machines), rendered by the agent as the GUI's File → Export Schema to PDF does, unless
   the lab sets `export_schema_pdf = False`; the icons need `rsvg-convert` (`librsvg2-bin`) on the
@@ -2797,15 +2800,25 @@ What an instructor gets:
   the hidden ones in red, each with a Connect button, the *Full Schema* tab (the hidden machines,
   their links and the networks only they use drawn in red, whatever the *Instructor mode* button,
   which only switches the instructor texts there), every state, the Log tab with the states and
-  the evaluations, the evaluation table with both scopes, no self-evaluation cooldown.
+  the evaluations, the evaluation table with both scopes, no self-evaluation cooldown. One tab
+  more than the Qt GUI, the last one: **Data**, the `Data` of the lab for this project (the
+  fields of its `data.json`: the addresses, the secrets, every value the lab drew), as indented
+  JSON, the way `sre cat --data` prints the `Data` of an archive and the Archives page shows it
+  (the markers of the file kept: `{"__iface__": "10.0.0.1/24"}`). It is read when the tab is
+  first shown; the file is written when the project starts and never again. **The `Data` is
+  sent to an instructor on a debug project and to nobody else** (`GET
+  /api/projects/{host}/{rln}/data`): the tab is listed for nobody else, and the servers decide
+  whatever a page asks (*Security* below).
   `POST /api/projects` takes `instructor_mode` or `debug_project` (both together is accepted); a
   student sending either gets 403. **Presenting a debug project never shows its hidden machines
-  to the students watching.** Their page has no *Full Schema* nor *Log* tab (it stays on the tab
-  it was showing while the presenter is on one of them), its machine and network lists have no
+  to the students watching.** Their page has no *Full Schema*, *Log* nor *Data* tab (it stays on
+  the tab it was showing while the presenter is on one of them), its machine and network lists have no
   hidden machine nor a network only hidden machines use, and a terminal the presenter opens on
   such a device is not shown to them; the presenter's pointer and selection there are not sent
-  either. Nor are they told which container engine runs the project, which a debug project
-  tells its instructor. The rest follows the presenter as usual: the *Instructor mode* button still gives
+  either. Nothing of the *Data* tab reaches them: not the `Data` (the portal refuses their
+  request and asks no agent), nor where the presenter points, what the presenter selects or how
+  far the presenter scrolled in it. Nor are they told which container engine runs the project,
+  which a debug project tells its instructor. The rest follows the presenter as usual: the *Instructor mode* button still gives
   them the instructor texts, and every state is listed. An instructor in the audience is served
   under their own identity and keeps the whole debug page, but for the presenter's terminals on
   the hidden devices. What cannot be told apart is not filtered: a hidden machine named in a
@@ -3100,7 +3113,10 @@ once.
   (`info.json` 16 MiB, the answers 8 MiB, the others less). A directory of the projects
   directory that is a link is not a project. `operations.log`, whose text goes to the browser
   as it is, must also have a single name (a hard link is refused), and a page that opens its
-  Log tab gets the last 8 MiB of a larger log. A project whose `info.json` cannot be read (not
+  Log tab gets the last 8 MiB of a larger log. The `data.json` sent to the Data tab of a debug
+  project is read the same way (a single name, 8 MiB at most) and must be a JSON object:
+  anything else is answered as data that cannot be read (404), never as the content of another
+  file. A project whose `info.json` cannot be read (not
   JSON, an object nested too deep) is left out and named once in the log; the other projects of
   the host are not concerned. The files the agent keeps for itself are not there (*The state
   directory of the agent* above). The same holds for the temporary directory of the saves
@@ -3146,6 +3162,23 @@ once.
   machine) is private whatever the page asks, since a shared session is joined without the
   device check. The operations log of an instructor-mode
   project goes to the subscribers allowed to read it only.
+- **The `Data` of a lab is never sent to a student.** `data.json` holds the secrets of a lab
+  (passwords, keys, expected values). One route sends it, `GET /v1/projects/{rln}/data` of the
+  agent, for the Data tab of a debug project, and nothing else carries it: the description of
+  the project only lists the tab, the events and a presentation hold nothing of it. The agent
+  decides before it opens the file, whatever the page that asks shows: the caller must have the
+  instructor role, be neither a student watching a presentation (relayed under the presenter's
+  identity, marked as a spectator's) nor a participant of a shared project, and the project
+  must be a debug one for both its `info.json` and its marker file `.private/debug_project`,
+  read at that moment. The portal refuses first, on the caller's own session (*instructors
+  only*, 403) and then asks no agent; the route is on neither list of what a spectator or a
+  participant may call. The answer is not kept by the browser (`Cache-Control: no-store`). The
+  presenter's page publishes nothing of that pane to a presentation, and an instructor's page
+  nothing of it to the student of a focus: no pointer, no selection, no scroll position. What
+  this rests on is the portal's notion of who is an instructor, as for the archives, whose
+  `Data` the Archives page already shows the instructors. Unchanged by it: a student gets the
+  `data.json` of their own project from a save of a lab that allows saves without a
+  `save_key` (see [Lab Authoring](lab-authoring.md)).
 - An instructor can put any host of the pool in exam mode (the machines of an exam, *Exams*
   above): that is what `PUT /v1/exam` is for, and it is logged (`exam_edit`, `hosts`). The agent
   builds `exam.json` itself from fields it validated — labs of its own list, a preset
@@ -3166,8 +3199,9 @@ once.
   (the agent trusts the portal for every identity anyway) marked as a spectator's (the header
   `X-SRE-Spectator`, set by the portal alone): the agent then keeps from a student what an
   instructor alone is shown, the hidden machines of a debug project (their entries, the networks
-  only they use, the Full Schema, the terminals on them, answered like a terminal gone) and its
-  log (the tab, the file and the events). The portal and the agents are updated together: an
+  only they use, the Full Schema, the terminals on them, answered like a terminal gone), its
+  log (the tab, the file and the events) and its `Data` (the tab; the route is not on the list
+  above, so the portal refuses it before any agent is asked). The portal and the agents are updated together: an
   agent older than the mark ignores it and serves the students as the presenter. The view the
   presenter's page publishes goes through the portal alone, so that page itself leaves out its
   terminals on the hidden devices; everything else is refused, the

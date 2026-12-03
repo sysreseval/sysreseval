@@ -450,6 +450,23 @@ class TestStart:
         assert info['debug_project'] is True and info['instructor_mode'] is False
         assert [(m['name'], m['hidden']) for m in info['machines']] == [('m1', False), ('m2', False), ('probe', True)]
 
+    def test_every_project_has_its_data_file(self, pub):
+        """``.private/data.json``, as the real `sre start` writes it for every project: the Data
+        of the lab in the envelope of ``Data0.to_json()``, readable by its owner alone (what the
+        web agent shows an instructor in the Data tab of a debug project)."""
+        from mock_sre import STUB_DATA, STUB_DATA_TYPE, STUB_DATA_SECRET
+        for args, user in (([FIRST_LAB], True), (['--debug-web-project', FIRST_LAB], False)):
+            running_lab_name = start_project(pub, *args, user=user)
+            path = Path(params.private_dir_name) / params.data_json_name
+            data_file = project_dir(pub, running_lab_name) / path
+            assert stat.S_IMODE(data_file.stat().st_mode) == 0o600
+            assert stat.S_IMODE(data_file.parent.stat().st_mode) == 0o700
+            assert json.loads(data_file.read_text()) == {params.data_json_type_key: STUB_DATA_TYPE,
+                                                         params.data_json_data_key: STUB_DATA}
+            assert STUB_DATA['secret'] == STUB_DATA_SECRET
+            # the public description of the project holds nothing of it
+            assert STUB_DATA_SECRET not in (project_dir(pub, running_lab_name) / params.info_json_name).read_text()
+
     def test_debug_web_project_in_privileged_mode(self, pub):
         """--debug-web-project (what the web agent runs): the same debug project, the lab given by
         its name: the lab name of the catalog, not a path; the exam-only labs accepted."""

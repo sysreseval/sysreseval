@@ -480,7 +480,7 @@ from SRE.common import (  # noqa: E402
     format_port, format_ports, terminal_devices, info_languages, project_title, listed_states,
     state_rows, visible_tabs, resolve_text, TAB_SCHEMA, TAB_FULL_SCHEMA, TAB_INFORMATIONS,
     TAB_MACHINES, TAB_NETWORKS, TAB_QUESTIONS, TAB_EVALUATION, TAB_TERMINALS, TAB_DISPLAY,
-    TAB_APPLY_CONFIG, TAB_LOG, TAB_ORDER,
+    TAB_APPLY_CONFIG, TAB_LOG, TAB_DATA, TAB_ORDER,
 )
 
 
@@ -586,6 +586,25 @@ class TestDisplayHelpers:
             assert with_display.index(TAB_DISPLAY) == with_display.index(TAB_TERMINALS) + 1
             assert [t for t in with_display if t != TAB_DISPLAY] == tabs
             assert [t for t in TAB_ORDER if t in with_display] == with_display
+
+    def test_visible_tabs_data_is_an_opt_in_of_the_web_on_a_debug_project(self):
+        debug = dict(_info(), debug_project=True)
+        # the Qt GUI never passes data=: its lists are unchanged, a debug project included
+        for info in (_info(), debug):
+            for exam_mode, instructor_shown in ((False, False), (True, False), (False, True)):
+                tabs = visible_tabs(info, exam_mode=exam_mode, instructor_shown=instructor_shown)
+                assert TAB_DATA not in tabs
+                assert tabs == visible_tabs(info, exam_mode=exam_mode, instructor_shown=instructor_shown, data=False)
+        # asked for: the last tab of a debug project, after the Log
+        for exam_mode, instructor_shown in ((False, False), (True, False), (False, True)):
+            tabs = visible_tabs(debug, exam_mode=exam_mode, instructor_shown=instructor_shown)
+            with_data = visible_tabs(debug, exam_mode=exam_mode, instructor_shown=instructor_shown, data=True)
+            assert with_data == tabs + [TAB_DATA] and tabs[-1] == TAB_LOG
+            assert [t for t in TAB_ORDER if t in with_data] == with_data
+        # and never of another project, whoever asks: not a plain one, not an instructor-mode one
+        for info in (_info(), dict(_info(), instructor_mode=True), dict(_info(), debug_project=False)):
+            for instructor_shown in (False, True):
+                assert TAB_DATA not in visible_tabs(info, exam_mode=False, instructor_shown=instructor_shown, data=True)
 
 
 # ---------------------------------------------------------------------------

@@ -32,6 +32,7 @@ from sreweb.agent.projectfiles import ProjectFiles, project_names, read_host_exa
 from sreweb.agent.registry import EVENT_LOG, EVENT_REMOVED  # noqa: E402
 from test_agent_api import Harness, headers, events_of, PROF, PROF_NOVIEW, TEXT_HASH  # noqa: E402
 from test_agent_registry import make_project, registry, run, ALICE, RLN  # noqa: E402
+from mock_sre import STUB_DATA, STUB_DATA_TYPE, STUB_DATA_SECRET  # noqa: E402
 
 OTHER = '20260910100500@@@sre@dhcp.py@@@bob'
 PRIVATE = params.private_dir_name
@@ -568,6 +569,91 @@ class TestThroughTheRoutes:
                 log.write_text(text[:50])
                 answer = await (await h.client.get(url, headers=headers(PROF_NOVIEW))).json()
                 assert answer == {'data': text[:50], 'offset': 0, 'end': 50}
+        run(go())
+
+    @pytest.mark.parametrize('planted', ['a link', 'another name of a file', 'a fifo', 'a directory', 'nothing',
+                                         'too large', 'not JSON', 'not UTF-8', 'not an object', 'nested too deep'])
+    def test_the_data_of_a_project_is_never_another_file(self, tmp_path, freed, monkeypatch, planted):
+        """An instructor asks for the Data of a debug project (the Data tab) and the code of the
+        lab put something else at the name of ``data.json``.  A file of the host is never sent,
+        be it JSON of the very form expected; a fifo is not waited for; and whatever does not
+        read as the JSON object of a regular file with one name, within the bound, is a 404."""
+        monkeypatch.setattr(agent_app, 'DATA_LIMIT', 1 << 20)
+
+        async def go():
+            async with Harness(tmp_path) as h:
+                rln = await h.started(PROF_NOVIEW, debug_project=True)
+                data = h.pub / 'projects' / rln / PRIVATE / params.data_json_name
+                url = f'/v1/projects/{rln}/data'
+                good = data.read_text()
+                assert (await h.client.get(url, headers=headers(PROF_NOVIEW))).status == 200
+                secret = outside(tmp_path, 'secret', json.dumps({params.data_json_type_key: 'srelab.Data',
+                                                                 params.data_json_data_key: {'k': 'ONLY ROOT READS THIS'}}))
+                data.unlink()
+                if planted == 'a link':
+                    data.symlink_to(secret)
+                elif planted == 'another name of a file':
+                    os.link(secret, data)
+                elif planted == 'a fifo':
+                    os.mkfifo(data)
+                    freed(data)
+                elif planted == 'a directory':
+                    data.mkdir()
+                elif planted == 'too large':
+                    data.write_text(json.dumps({params.data_json_data_key: {'k': 'x' * (1 << 20)}}))
+                elif planted == 'not JSON':
+                    data.write_text('{"data": {"k": ')
+                elif planted == 'not UTF-8':
+                    data.write_bytes(b'{"data": {"k": "\xff\xfe"}}')
+                elif planted == 'not an object':
+                    data.write_text('["ONLY", "A", "LIST"]')
+                elif planted == 'nested too deep':
+                    data.write_text('{"data": ' + '[' * 200000 + ']' * 200000 + '}')
+                resp = await h.client.get(url, headers=headers(PROF_NOVIEW))
+                text = await resp.text()
+                assert resp.status == 404 and 'ONLY ROOT' not in text and STUB_DATA_SECRET not in text
+                assert json.loads(text)['error'] == "the data of this project cannot be read"
+                assert freed.elapsed() < WAIT / 2
+                # the file the project writes itself is read again
+                if data.is_dir() and not data.is_symlink():
+                    data.rmdir()
+                else:
+                    data.unlink(missing_ok=True)
+                data.write_text(good)
+                resp = await h.client.get(url, headers=headers(PROF_NOVIEW))
+                assert resp.status == 200 and await resp.json() == {'type': STUB_DATA_TYPE, 'data': STUB_DATA}
+        run(go())
+
+    def test_data_that_is_no_envelope_is_shown_as_it_is(self, tmp_path):
+        """A ``data.json`` that is an object without the envelope of ``Data0.to_json()`` (as
+        `sre cat --data` does for an archive): the object itself, and no type."""
+        async def go():
+            async with Harness(tmp_path) as h:
+                rln = await h.started(PROF_NOVIEW, debug_project=True)
+                data = h.pub / 'projects' / rln / PRIVATE / params.data_json_name
+                data.write_text(json.dumps({'k': 1, params.data_json_type_key: ['not', 'a', 'name']}))
+                resp = await h.client.get(f'/v1/projects/{rln}/data', headers=headers(PROF_NOVIEW))
+                assert resp.status == 200
+                assert await resp.json() == {'type': '', 'data': {'k': 1, params.data_json_type_key: ['not', 'a', 'name']}}
+        run(go())
+
+    def test_a_student_is_never_sent_the_data_whatever_the_files_of_the_project_say(self, tmp_path):
+        """What the code of a lab can do to the project of a student: write ``debug_project`` in
+        its info.json and make the marker file.  The log then opens to its owner, who is only
+        shown bytes of their own project; the Data never does: it is sent to an instructor."""
+        async def go():
+            async with Harness(tmp_path) as h:
+                rln = await h.started()                 # a student's project
+                project_dir = h.pub / 'projects' / rln
+                rewrite_info(project_dir, debug_project=True)
+                (project_dir / PRIVATE / params.debug_project_marker_name).write_text('')
+                project = h.agent.registry.get(rln)
+                await until(lambda: project.info.get('debug_project') is True and project.debug)
+                page = await (await h.client.get(f'/v1/projects/{rln}', headers=headers())).json()
+                assert 'log' in page['project']['tabs'] and 'data' not in page['project']['tabs']
+                assert STUB_DATA_SECRET not in json.dumps(page)
+                resp = await h.client.get(f'/v1/projects/{rln}/data', headers=headers())
+                assert resp.status == 403 and STUB_DATA_SECRET not in await resp.text()
         run(go())
 
     def test_the_answers_are_never_written_elsewhere(self, tmp_path):
