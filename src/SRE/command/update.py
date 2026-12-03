@@ -43,6 +43,12 @@ def _value_text(pv: upd.ParamValue, indent: str = '             ') -> str:
     return '\n' + ''.join(indent + line for line in pv.source.splitlines(keepends=True)).rstrip('\n')
 
 
+def _shown(pv: upd.ParamValue) -> str:
+    """A parameter in a line of the report: `name = value`, or `name()` for a function (its
+    lines are only shown when the admin is asked)."""
+    return f"{pv.name}()" if pv.function else f"{pv.name} = {_value_text(pv)}"
+
+
 def _resolve_target(args) -> upd.Target:
     common = dict(repository=params.update_github_repository, api_url=params.update_github_api_url,
                   timeout=params.update_http_timeout, token=os.environ.get(upd.GITHUB_TOKEN_ENV) or None)
@@ -62,16 +68,17 @@ def _decide_params(diff: upd.ParamsDiff, *, yes: bool, ask=None) -> tuple[set[st
     report: list[str] = []
     for ov, nv in diff.changed:
         origin = diff.origin.get(ov.name, upd.ORIGIN_CONFLICT)
+        updated = (f"updated  {ov.name}()" if ov.function
+                   else f"updated  {ov.name}: {_value_text(ov)} -> {_value_text(nv)}")
         if origin == upd.ORIGIN_UPSTREAM:
-            report.append(f"updated  {ov.name}: {_value_text(ov)} -> {_value_text(nv)}")
+            report.append(updated)
             continue
         if origin == upd.ORIGIN_SITE:
             keep.add(ov.name)
-            report.append(f"kept     {ov.name} = {_value_text(ov)}  (customised here, unchanged upstream)")
+            report.append(f"kept     {_shown(ov)}  (customised here, unchanged upstream)")
             continue
         if not (ov.keepable and nv.keepable):
-            report.append(f"updated  {ov.name}: {_value_text(ov)} -> {_value_text(nv)}  "
-                          "(shares its line with another statement: cannot be kept)")
+            report.append(f"{updated}  (shares its line with another statement: cannot be kept)")
             continue
         if yes:
             kept = True
@@ -79,18 +86,19 @@ def _decide_params(diff: upd.ParamsDiff, *, yes: bool, ask=None) -> tuple[set[st
             print(f"\n{ov.name} differs:")
             print(f"  installed: {_value_text(ov)}")
             print(f"  new:       {_value_text(nv)}")
-            kept = ask("Keep the installed value?", True)
+            kept = ask("Keep the installed function?" if ov.function else "Keep the installed value?", True)
         if kept:
             keep.add(ov.name)
-            report.append(f"kept     {ov.name} = {_value_text(ov)}  (new value: {_value_text(nv)})")
+            report.append(f"kept     {_shown(ov)}  (the site's function, not the new one)" if ov.function
+                          else f"kept     {_shown(ov)}  (new value: {_value_text(nv)})")
         else:
-            report.append(f"updated  {ov.name}: {_value_text(ov)} -> {_value_text(nv)}")
+            report.append(updated)
     for ov, nv in diff.follow_new:
         report.append(f"updated  {ov.name}: {_value_text(ov)} -> {_value_text(nv)}  (always follows the new version)")
     for nv in diff.added:
-        report.append(f"added    {nv.name} = {_value_text(nv)}")
+        report.append(f"added    {_shown(nv)}")
     for ov in diff.dropped:
-        report.append(f"dropped  {ov.name}  (was {_value_text(ov)})")
+        report.append(f"dropped  {ov.name}()" if ov.function else f"dropped  {ov.name}  (was {_value_text(ov)})")
     return keep, report
 
 

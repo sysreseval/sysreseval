@@ -556,11 +556,97 @@ class TestParams:
         with pytest.raises(upd.UpdateError, match='does not compile'):
             upd.check_params('a = (\n', tmp_path / 'params.py')
 
+    # The functions of params.update_params_functions: a site may write them again in params.py
+    SITE_FUNCTION = ('def container_engine_of_host(hostname):\n'
+                     '    if re.fullmatch("s[0-9]+", hostname):   # the room s\n'
+                     '        return "podman"\n'
+                     '    return container_engine\n')
+    STOCK_FUNCTION = ('def container_engine_of_host(hostname):\n'
+                      '    return container_engine\n')
+    UPSTREAM_FUNCTION = ('def container_engine_of_host(hostname):\n'
+                         '    """The default engine of the host."""\n'
+                         '    return container_engine\n')
+
+    @staticmethod
+    def params_with(function: str, version: str = '0.9.1') -> str:
+        return (f'import re\ncontainer_engine = "kathara"\n\n\n{function}\n\n'
+                f'def f(x):\n    return x\n\n\nsre_version = "{version}"\n')
+
+    def test_extract_the_functions_of_the_site(self):
+        text = self.params_with(self.SITE_FUNCTION)
+        values = upd.extract_params(text)
+        assert list(values) == ['container_engine', 'container_engine_of_host', 'sre_version']   # not f
+        function = values['container_engine_of_host']
+        assert function.function and function.keepable and not values['container_engine'].function
+        assert function.source == self.SITE_FUNCTION
+        assert function.value_repr.startswith('def container_engine_of_host(hostname):\n    if re.fullmatch(')
+        assert '# the room s' not in function.value_repr                # a comment is no change
+        assert (function.lineno, function.end_lineno) == (5, 8)
+        assert 'container_engine_of_host' not in upd.extract_params(text, functions=())
+
+    def test_a_decorated_function_starts_at_its_decorator(self):
+        text = 'a = 1\n@functools.cache\ndef container_engine_of_host(hostname):\n    return "podman"\n'
+        function = upd.extract_params(text)['container_engine_of_host']
+        assert (function.lineno, function.end_lineno) == (2, 4)
+        assert function.source.startswith('@functools.cache\n')
+        assert upd.merge_params('a = 2\n' + text[6:].replace('podman', 'kathara'), text,
+                                {'container_engine_of_host'}) == 'a = 2\n' + text[6:]
+
+    def test_a_function_changed_by_the_site_is_kept(self, tmp_path):
+        installed = self.params_with(self.SITE_FUNCTION)
+        upstream = upd.params_values(self.params_with(self.STOCK_FUNCTION))
+        new = self.params_with(self.STOCK_FUNCTION, version='0.9.2')
+        diff = upd.diff_params(installed, new, follow_new=params.update_params_follow_new, upstream=upstream)
+        assert [o.name for o, n in diff.changed] == ['container_engine_of_host']
+        assert diff.origin == {'container_engine_of_host': upd.ORIGIN_SITE}
+        keep, report = update_cmd._decide_params(diff, yes=False, ask=lambda *a: pytest.fail('asked'))
+        assert keep == {'container_engine_of_host'}
+        assert report[0] == 'kept     container_engine_of_host()  (customised here, unchanged upstream)'
+        merged = upd.merge_params(new, installed, keep)
+        assert self.SITE_FUNCTION in merged and 'sre_version = "0.9.2"' in merged
+        upd.check_params(merged, tmp_path / 'params.py')
+        namespace = {}
+        exec(compile(merged, 'params.py', 'exec'), namespace)
+        assert namespace['container_engine_of_host']('s12') == 'podman'
+        assert namespace['container_engine_of_host']('z01') == 'kathara'
+
+    def test_a_function_changed_upstream_only_is_updated(self):
+        installed = self.params_with(self.STOCK_FUNCTION)
+        new = self.params_with(self.UPSTREAM_FUNCTION)
+        diff = upd.diff_params(installed, new, upstream=upd.params_values(installed))
+        assert diff.origin == {'container_engine_of_host': upd.ORIGIN_UPSTREAM}
+        keep, report = update_cmd._decide_params(diff, yes=False, ask=lambda *a: pytest.fail('asked'))
+        assert keep == set() and report == ['updated  container_engine_of_host()']
+        assert upd.merge_params(new, installed, keep) == new
+
+    def test_a_function_changed_on_both_sides_is_asked(self, capsys):
+        installed = self.params_with(self.SITE_FUNCTION)
+        new = self.params_with(self.UPSTREAM_FUNCTION)
+        diff = upd.diff_params(installed, new, upstream=upd.params_values(self.params_with(self.STOCK_FUNCTION)))
+        assert diff.origin == {'container_engine_of_host': upd.ORIGIN_CONFLICT}
+        questions = []
+        keep, report = update_cmd._decide_params(diff, yes=False, ask=lambda q, d: questions.append((q, d)) or d)
+        assert questions == [('Keep the installed function?', True)]
+        assert keep == {'container_engine_of_host'}
+        assert report == ["kept     container_engine_of_host()  (the site's function, not the new one)"]
+        shown = capsys.readouterr().out
+        assert 'if re.fullmatch("s[0-9]+", hostname):' in shown and '"""The default engine of the host."""' in shown
+        keep, report = update_cmd._decide_params(diff, yes=False, ask=lambda q, d: False)
+        assert keep == set() and report == ['updated  container_engine_of_host()']
+
+    def test_a_new_function_is_added(self):
+        diff = upd.diff_params('container_engine = "kathara"\n', self.params_with(self.STOCK_FUNCTION))
+        keep, report = update_cmd._decide_params(diff, yes=True)
+        assert 'added    container_engine_of_host()' in report
+
     def test_real_params_file(self):
         """The real params.py: every parameter is found, the merge of the whole file is the identity
         and the result runs."""
         text = (Path(__file__).parent.parent / 'src' / 'SRE' / 'params.py').read_text()
         values = upd.extract_params(text)
+        for name in params.update_params_functions:      # the functions a site may write again
+            assert values[name].function and values[name].keepable, name
+            assert values[name].source.startswith(f'def {name}(hostname'), name
         for name in ('sre_uid', 'main_sre_dir', 'debug_mode', 'execute_commands_on_host', 'authorized_src_dir',
                      'switch_user_commands', 'pdf_font_files', 'terminal_cmd_prefix', 'update_github_repository',
                      'sre_version', 'install_layout', 'sre_user', 'docker_group', 'lab_dir', 'shipped_lab_dir',

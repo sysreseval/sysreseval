@@ -190,6 +190,24 @@ set_engines() {
     rm -f "$file.engines"
     grep -q "^container_engine = \"$default\"" "$file" && grep -q "^container_engines_allowed = $allowed" "$file"
 }
+
+# engines_said FILE [HOST]: the engines FILE gives this host (HOST), its default engine first, on
+# one line, as the sre commands read them (params.host_allowed_engines(): the entries by host and
+# the two functions container_engine_of_host / container_engines_allowed_of_host included).
+# Status 1 and the message of params.py when it gives none, or when there is no Python 3.10+.
+engines_said() {
+    local python
+    python="$(command -v python3.13 || command -v python3)" || { echo "no python3 to read it"; return 1; }
+    "$python" -I -W ignore -c 'import importlib.util, sys
+try:
+    spec = importlib.util.spec_from_file_location("sre_params_said", sys.argv[1])
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    print(" ".join(module.host_allowed_engines(*sys.argv[2:3])))
+except (Exception, SystemExit) as e:
+    print(e)
+    sys.exit(1)' "$@"
+}
 # <<< the engines of this host
 
 # Update a "key = value" line in $PARAMS and verify the change.
@@ -534,6 +552,14 @@ set_engines "$PARAMS" "$default_engine" $engines \
     || die "Failed to apply update: container_engine = \"${default_engine}\" and container_engines_allowed (${engines})"
 if ! grep -q '^container_engine_by_host = {}' "$PARAMS" || ! grep -q '^container_engines_allowed_by_host = {}' "$PARAMS"; then
     warn "params.py also names engines host by host (container_engine_by_host, container_engines_allowed_by_host): those entries win on the hosts they name."
+fi
+# what the commands will read for this host: a site may have written the two functions of
+# params.py again (container_engine_of_host, container_engines_allowed_of_host)
+# shellcheck disable=SC2086
+if ! said="$(engines_said "$PARAMS")"; then
+    warn "params.py does not give this host its engines: $said"
+elif [[ $said != "$(engines_of_answer "$default_engine" $engines)" ]]; then
+    warn "params.py gives this host the engines \"$said\", not \"$engines\": its functions container_engine_of_host / container_engines_allowed_of_host, or its entries by host, decide here."
 fi
 update_param 'sre_pub_dir = '               "sre_pub_dir = \"${sre_pub_dir}\""
 update_param 'sre_user_public_dir = '       "sre_user_public_dir = \"${sre_user_public_dir}\""

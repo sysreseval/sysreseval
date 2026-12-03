@@ -29,5 +29,15 @@
 # container_engine_by_host = {}               # the hosts that differ, by host name: {"pc12": "podman"}
 # container_engines_allowed = None            # the engines a host may run projects with: ("podman", "kathara"); None: its default engine alone
 # container_engines_allowed_by_host = {}      # the hosts that differ: {"pc12": ("podman", "kathara")}
+#
+# Those four are read by two functions of params.py, given the name the host gives itself
+# ("pc12.example.org"): container_engine_of_host(hostname) and container_engines_allowed_of_host(hostname)
+# (None: the default engine alone).  Written again here, they decide, e.g. the room pc on Podman:
+#
+# def container_engine_of_host(hostname):
+#     if re.fullmatch(r"pc\d+(\..*)?", hostname):
+#         return "podman"
+#     entry = _of_this_host(container_engine_by_host, hostname)   # else the parameters above
+#     return container_engine if entry is None else entry[1]
 # podman_dir = "/var/lib/sre/podman"          # Podman engine: its configuration and its images (a local disk)
 # podman_uid_ranges = 256                     # Podman engine: projects running at once, each in its own uid range

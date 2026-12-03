@@ -16,7 +16,9 @@ from pathlib import Path
 # Plain top-level assignments: scripts/install.sh patches them, `sre update` merges them (the
 # values of the site are kept) and the site parameters file (site_params_file below) may set any
 # of them.  A value of None means "the default of the installation layout", computed in the
-# "Derived parameters" block below, after the site parameters file has been read.
+# "Derived parameters" block below, after the site parameters file has been read.  Also the two
+# functions that give a host its container engines, which a site may write again here or in its
+# site parameters file (`sre update` keeps them too: update_params_functions below).
 #
 #################################################################################
 
@@ -73,6 +75,43 @@ container_engine = "kathara"   # the default engine, what runs the machines of a
 container_engine_by_host = {}  # host name -> default engine, for the hosts that differ from container_engine: {"s17": "podman"}
 container_engines_allowed = None      # the engines a host may run projects with: ("kathara", "podman", "kathara-kvm"); None: its default engine only.  A lab that does not accept the default engine (its `container_engines`) then runs with another allowed one
 container_engines_allowed_by_host = {}  # host name -> allowed engines, for the hosts that differ from container_engines_allowed: {"s17": ("podman", "kathara", "kathara-kvm")}
+
+
+def _of_this_host(by_host: dict, hostname: str | None):
+    """`(name, value)` of the entry of *by_host* for this host (for *hostname*): looked up by the
+    name the machine gives itself, then by that name cut at its first dot; `None` without one."""
+    if hostname is None:
+        hostname = socket.gethostname()
+    for name in (hostname, hostname.split('.')[0]):
+        if name in by_host:
+            return name, by_host[name]
+    return None
+
+
+# The two functions below give a host its default engine and the engines it may use. They take
+# the name the host gives itself (socket.gethostname(): "s17.example.org"), and what they return
+# is checked by host_container_engine() / host_allowed_engines() below. Their default code reads
+# the four parameters above. A site may write its own versions here, or in its site parameters
+# file (`sre update` keeps a function the site changed). For example, the room s on Podman:
+#     def container_engine_of_host(hostname):
+#         if re.fullmatch(r"s\d+(\..*)?", hostname):
+#             return "podman"
+#         entry = _of_this_host(container_engine_by_host, hostname)
+#         return container_engine if entry is None else entry[1]
+def container_engine_of_host(hostname: str):
+    """The default engine of the host *hostname*: its entry of container_engine_by_host (by that
+    name, then by that name cut at its first dot), else container_engine."""
+    entry = _of_this_host(container_engine_by_host, hostname)
+    return container_engine if entry is None else entry[1]
+
+
+def container_engines_allowed_of_host(hostname: str):
+    """The engines the host *hostname* may run projects with (None: its default engine alone):
+    its entry of container_engines_allowed_by_host, else container_engines_allowed."""
+    entry = _of_this_host(container_engines_allowed_by_host, hostname)
+    return container_engines_allowed if entry is None else entry[1]
+
+
 images_from_other_stores = False  # True: when a project is started or restored, an image the store of its engine lacks is first copied from the store of another engine of this host that has it (one that can be asked at once: a virtual machine that is stopped is not started for it), and downloaded only when none has it or the copy fails.  What `sre preload-images --from-other-stores` does ahead of time.  A copy saves the download, not always the time
 podman_dir = None            # None: sre_pub_dir/podman: configuration and image store of the Podman engine (a local disk, never NFS)
 podman_uid_ranges = 256      # Podman engine: each project runs in a uid range of its own, so this is how many projects a host runs at once (1: they all share one range)
@@ -421,6 +460,9 @@ update_lock_file_name = ".sre-update.lock"
 update_tmp_prefix = ".sre-update-"
 update_params_follow_new = ("sre_version", "default_docker_image_version",
                             "docker_image_versions", "legacy_docker_image_versions")  # always take the new value
+# The top-level functions of params.py that `sre update` handles as parameters: a function the
+# site changed is kept like a value the site changed (the others are code of the distribution)
+update_params_functions = ("container_engine_of_host", "container_engines_allowed_of_host")
 update_params_backup_suffix = ".bak."   # params.py.bak.<YYYYmmdd-HHMMSS>, like scripts/install.sh
 update_system_templates_dir = "scripts/etc"   # files installed by hand on every host (sudoers, .desktop...)
 # keys of the state file
@@ -520,27 +562,33 @@ def kvm_memory_of_host(meminfo: str = "/proc/meminfo") -> int:
 lab_engines_attribute = "container_engines"     # the module attribute of a lab: the engines it accepts
 
 
-def _of_this_host(by_host: dict, hostname: str | None):
-    """`(name, value)` of the entry of *by_host* for this host (for *hostname*): looked up by the
-    name the machine gives itself, then by that name cut at its first dot; `None` without one."""
-    if hostname is None:
-        hostname = socket.gethostname()
-    for name in (hostname, hostname.split('.')[0]):
-        if name in by_host:
-            return name, by_host[name]
-    return None
+def _asked(name: str, hostname: str, by_host: dict, by_host_name: str, default, default_name: str) -> tuple:
+    """`(value, source)`: what the function *name* of the site zone (`container_engine_of_host`,
+    `container_engines_allowed_of_host`, looked up when called: a site parameters file or a test
+    may have replaced it) gives the host *hostname*, and the parameter a message about that
+    value names: the entry of *by_host* or *default* when they hold that value (the function of
+    the distribution, or one of the site's that falls back on them), else the call of the
+    function.  ValueError, naming the call, when the function fails."""
+    call = f"{name}({hostname!r})"
+    try:
+        value = globals()[name](hostname)
+    except Exception as e:
+        raise ValueError(f"{call} in params.py: {type(e).__name__}: {e}") from e
+    entry = _of_this_host(by_host, hostname)
+    table, source = (default, default_name) if entry is None else (entry[1], f"{by_host_name}[{entry[0]!r}]")
+    return value, (source if value == table else call)
 
 
 def host_container_engine(hostname: str | None = None) -> str:
-    """The default container engine of this host (of *hostname*): its entry of
-    `container_engine_by_host`, looked up by the name the machine gives itself, then by that
-    name cut at its first dot, else `container_engine`.  ValueError, naming the parameter, when
-    the value is not an engine."""
-    entry = _of_this_host(container_engine_by_host, hostname)
-    if entry is not None:
-        engine, source = entry[1], f"container_engine_by_host[{entry[0]!r}]"
-    else:
-        engine, source = container_engine, "container_engine"
+    """The default container engine of this host (of *hostname*): what
+    `container_engine_of_host()` gives the name the machine gives itself (by default its entry
+    of `container_engine_by_host`, looked up by that name, then by that name cut at its first
+    dot, else `container_engine`).  ValueError, naming the parameter or the function, when the
+    value is not an engine or the function fails."""
+    if hostname is None:
+        hostname = socket.gethostname()
+    engine, source = _asked("container_engine_of_host", hostname, container_engine_by_host,
+                            "container_engine_by_host", container_engine, "container_engine")
     if engine not in container_engines:
         raise ValueError(f"{source} = {engine!r} in params.py: not a container engine "
                          f"({', '.join(container_engines)})")
@@ -549,16 +597,18 @@ def host_container_engine(hostname: str | None = None) -> str:
 
 def host_allowed_engines(hostname: str | None = None) -> tuple:
     """The engines this host (*hostname*) may run projects with, its default engine first, then
-    the others in the order the parameter gives: its entry of `container_engines_allowed_by_host`
-    (looked up like the default engine), else `container_engines_allowed`, else (`None`) the
-    default engine alone.  ValueError, naming the parameter, when the value is not a list of
-    engines or leaves the default engine of the host out."""
+    the others in the order the parameter gives: what `container_engines_allowed_of_host()`
+    gives the name the machine gives itself (by default its entry of
+    `container_engines_allowed_by_host`, looked up like the default engine, else
+    `container_engines_allowed`), `None` meaning the default engine alone.  ValueError, naming
+    the parameter or the function, when the value is not a list of engines or leaves the
+    default engine of the host out, or when the function fails."""
+    if hostname is None:
+        hostname = socket.gethostname()
     default = host_container_engine(hostname)
-    entry = _of_this_host(container_engines_allowed_by_host, hostname)
-    if entry is not None:
-        allowed, source = entry[1], f"container_engines_allowed_by_host[{entry[0]!r}]"
-    else:
-        allowed, source = container_engines_allowed, "container_engines_allowed"
+    allowed, source = _asked("container_engines_allowed_of_host", hostname, container_engines_allowed_by_host,
+                             "container_engines_allowed_by_host", container_engines_allowed,
+                             "container_engines_allowed")
     if allowed is None:
         return (default,)
     if isinstance(allowed, str) or not isinstance(allowed, (tuple, list)) or not allowed:

@@ -8,8 +8,9 @@ machine of the host (``kathara_kvm_engine``).
 A project is run by one engine, chosen when it is created (``choice``) among those the host
 allows (``params.host_allowed_engines()``, the default one first) and recorded in the project
 (``origin``); every later command asks :func:`engine_of_project`.  Without a name,
-``get_engine()`` gives the default engine of the host (``params.container_engine`` and, host
-by host, ``params.container_engine_by_host``).
+``get_engine()`` gives the default engine of the host (``params.host_container_engine()``:
+``params.container_engine_of_host()``, by default ``params.container_engine`` and, host by host,
+``params.container_engine_by_host``).
 """
 import contextlib
 import fcntl

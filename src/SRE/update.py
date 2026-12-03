@@ -106,6 +106,7 @@ class ParamValue:
     lineno: int
     end_lineno: int
     keepable: bool = True   # False when the statement shares a line with another one
+    function: bool = False  # a function of params.update_params_functions (value_repr: the whole def)
 
 
 @dataclass
@@ -454,19 +455,26 @@ def plan_install(tree_root: Path, main_dir: Path, manifest: list[str] | None) ->
 
 # --- params.py ---------------------------------------------------------------------------------
 
-def extract_params(text: str) -> dict[str, ParamValue]:
+def extract_params(text: str, functions: tuple[str, ...] | None = None) -> dict[str, ParamValue]:
     """The top-level `name = value` / `name: T = value` statements of a params.py text, in file
-    order.  Names starting with `_`, tuple and chained targets, and whatever sits inside an `if`,
-    a class or a function are not parameters."""
+    order, and the top-level `def` of the names in *functions* (None:
+    `params.update_params_functions`: the functions a site may write again, kept like values).
+    Names starting with `_`, tuple and chained targets, the other functions, and whatever sits
+    inside an `if`, a class or a function are not parameters."""
+    if functions is None:
+        functions = params.update_params_functions
     try:
         tree = ast.parse(text)
     except (SyntaxError, ValueError) as e:
         raise UpdateError(f"cannot parse params.py: {e}") from e
     lines = text.splitlines(keepends=True)
-    spans = [(node.lineno, node.end_lineno) for node in tree.body]
+    spans = [(_first_line(node), node.end_lineno) for node in tree.body]
     result: dict[str, ParamValue] = {}
     for node in tree.body:
-        if isinstance(node, ast.Assign):
+        function = isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef)) and node.name in functions
+        if function:
+            name = node.name
+        elif isinstance(node, ast.Assign):
             if len(node.targets) != 1 or not isinstance(node.targets[0], ast.Name):
                 continue
             name = node.targets[0].id
@@ -478,13 +486,19 @@ def extract_params(text: str) -> dict[str, ParamValue]:
             continue
         if name.startswith('_'):
             continue
-        shared = sum(1 for (a, b) in spans if a <= node.end_lineno and b >= node.lineno) > 1
-        source = ''.join(lines[node.lineno - 1:node.end_lineno])
+        first = _first_line(node)
+        shared = sum(1 for (a, b) in spans if a <= node.end_lineno and b >= first) > 1
+        source = ''.join(lines[first - 1:node.end_lineno])
         if not source.endswith('\n'):
             source += '\n'
-        result[name] = ParamValue(name=name, source=source, value_repr=ast.unparse(node.value),
-                                  lineno=node.lineno, end_lineno=node.end_lineno, keepable=not shared)
+        result[name] = ParamValue(name=name, source=source, value_repr=ast.unparse(node if function else node.value),
+                                  lineno=first, end_lineno=node.end_lineno, keepable=not shared, function=function)
     return result
+
+
+def _first_line(node: ast.stmt) -> int:
+    """The first line of a top-level statement: that of its first decorator for a function."""
+    return min([node.lineno] + [d.lineno for d in getattr(node, 'decorator_list', ())])
 
 
 def params_values(text: str) -> dict[str, str]:

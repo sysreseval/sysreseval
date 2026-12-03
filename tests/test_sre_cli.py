@@ -666,6 +666,24 @@ class TestEngineErrors:
         assert capsys.readouterr().err == ("sre: container_engine = 'lxc' in params.py: not a container engine "
                                            "(kathara, podman, kathara-kvm)\n")
 
+    def test_a_function_of_the_site_that_gives_no_engine(self, sre_cli, capsys, monkeypatch):
+        """The function of params.py that gives a host its default engine, written again by the
+        site: what it returns is checked as the parameters are, and the message names the call."""
+        import SRE.engine as engine_package
+
+        monkeypatch.setattr(engine_package, '_engines', {})
+        monkeypatch.setattr(params.socket, 'gethostname', lambda: 's17.example.org')
+        monkeypatch.setattr(params, 'container_engine_of_host', lambda hostname: 'lxc')
+        result = sre_cli(['list'])
+        assert result.code == 1 and result.events == []
+        assert capsys.readouterr().err == ("sre: container_engine_of_host('s17.example.org') = 'lxc' in params.py: "
+                                           "not a container engine (kathara, podman, kathara-kvm)\n")
+        monkeypatch.setattr(params, 'container_engine_of_host', lambda hostname: {}[hostname])
+        result = sre_cli(['list'])
+        assert result.code == 1 and result.events == []
+        assert capsys.readouterr().err == ("sre: container_engine_of_host('s17.example.org') in params.py: "
+                                           "KeyError: 's17.example.org'\n")
+
 
 class TestEveryEngineSeesRootAtEntry:
     """An engine notes that the process is root before the effective uid is lowered (Kathara

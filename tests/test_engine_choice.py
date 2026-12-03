@@ -9,6 +9,7 @@ import contextlib
 import fcntl
 import json
 import os
+import re
 import subprocess
 import sys
 import threading
@@ -125,6 +126,100 @@ class TestTheEnginesOfAHost:
             engine_package.allowed_engine_names()
         host(allowed=(PODMAN, KATHARA))
         assert engine_package.allowed_engine_names() == (KATHARA, PODMAN)
+
+
+def _room_s_on_podman(hostname):
+    """A function of a site: the hosts s<n> on Podman, the others as the parameters say."""
+    if re.fullmatch(r"s\d+(\..*)?", hostname):
+        return PODMAN
+    entry = params._of_this_host(params.container_engine_by_host, hostname)
+    return params.container_engine if entry is None else entry[1]
+
+
+class TestTheFunctionsOfASite:
+    """`container_engine_of_host()` and `container_engines_allowed_of_host()`: what a host is
+    given, from its name, by default from the four parameters, else as the site writes it."""
+
+    def test_the_functions_of_the_distribution_read_the_parameters(self, host):
+        host()
+        assert params.container_engine_of_host('s17.example.org') == KATHARA
+        assert params.container_engines_allowed_of_host('s17.example.org') is None      # the raw value
+        host(default=PODMAN, allowed=[PODMAN, KATHARA],
+             default_by_host={'s17': KATHARA, 's17.example.org': KVM}, allowed_by_host={'s17': (KVM,)})
+        assert params.container_engine_of_host('s17.example.org') == KVM        # the full name first
+        assert params.container_engine_of_host('s17.other.org') == KATHARA      # then the name cut at its dot
+        assert params.container_engine_of_host('z01') == PODMAN
+        assert params.container_engines_allowed_of_host('s17') == (KVM,)
+        assert params.container_engines_allowed_of_host('z01') == [PODMAN, KATHARA]
+
+    def test_a_regular_expression_of_the_site(self, host, monkeypatch):
+        host(allowed=(KATHARA, PODMAN))
+        monkeypatch.setattr(params, 'container_engine_of_host', _room_s_on_podman)
+        assert params.host_container_engine() == PODMAN                  # s17.example.org
+        assert params.host_allowed_engines() == (PODMAN, KATHARA)
+        assert params.host_container_engine('s4') == PODMAN
+        assert params.host_container_engine('z01') == KATHARA
+        assert params.host_allowed_engines('z01') == (KATHARA, PODMAN)
+        monkeypatch.setattr(params, 'container_engines_allowed_of_host',
+                            lambda hostname: (PODMAN, KVM) if hostname.startswith('s') else None)
+        assert params.host_allowed_engines() == (PODMAN, KVM)
+        assert params.host_needs_no_root() is True
+        assert params.host_allowed_engines('z01') == (KATHARA,)
+        assert params.host_needs_no_root('z01') is False
+
+    def test_the_function_is_given_the_whole_name_of_the_host(self, host, monkeypatch):
+        host()
+        asked = []
+        monkeypatch.setattr(params, 'container_engine_of_host', lambda hostname: asked.append(hostname) or KATHARA)
+        monkeypatch.setattr(params, 'container_engines_allowed_of_host', lambda hostname: asked.append(hostname))
+        assert params.host_allowed_engines() == (KATHARA,)
+        assert asked == ['s17.example.org', 's17.example.org']
+
+    def test_a_bad_value_of_a_function_names_the_call(self, host, monkeypatch):
+        host()
+        monkeypatch.setattr(params, 'container_engine_of_host', lambda hostname: 'lxc')
+        with pytest.raises(ValueError) as error:
+            params.host_container_engine()
+        assert str(error.value) == ("container_engine_of_host('s17.example.org') = 'lxc' in params.py: "
+                                    "not a container engine (kathara, podman, kathara-kvm)")
+        monkeypatch.setattr(params, 'container_engine_of_host', _room_s_on_podman)
+        monkeypatch.setattr(params, 'container_engines_allowed_of_host', lambda hostname: (KATHARA,))
+        with pytest.raises(ValueError) as error:
+            params.host_allowed_engines()
+        assert str(error.value) == ("container_engines_allowed_of_host('s17.example.org') = ('kathara',) in "
+                                    "params.py: the default engine of this host, 'podman', is not among them")
+
+    def test_a_function_that_falls_back_on_a_parameter_names_the_parameter(self, host, monkeypatch):
+        """The value is that of the parameter: the parameter is what is to be corrected."""
+        host(default='lxc')
+        monkeypatch.setattr(params, 'container_engine_of_host', _room_s_on_podman)
+        assert params.host_container_engine() == PODMAN
+        with pytest.raises(ValueError, match=r"^container_engine = 'lxc' in params.py: not a container engine"):
+            params.host_container_engine('z01')
+
+    def test_a_function_that_fails_names_the_call(self, host, monkeypatch):
+        host()
+        monkeypatch.setattr(params, 'container_engine_of_host', lambda hostname: {}[hostname])
+        with pytest.raises(ValueError) as error:
+            params.host_container_engine()
+        assert str(error.value) == "container_engine_of_host('s17.example.org') in params.py: KeyError: 's17.example.org'"
+        assert params.host_needs_no_root() is False and params.host_gives_root_up() is False
+        with pytest.raises(EngineError, match=r"container_engine_of_host\('s17.example.org'\) in params.py: KeyError"):
+            engine_package.allowed_engine_names()
+
+    def test_a_function_of_the_site_parameters_file_wins(self, host, monkeypatch, tmp_path):
+        host(allowed=(KATHARA, PODMAN))
+        for name in params.update_params_functions:                         # restored after the test
+            monkeypatch.setattr(params, name, getattr(params, name))
+        site = tmp_path / 'site-params.py'
+        site.write_text('def container_engine_of_host(hostname):\n'
+                        '    if re.fullmatch(r"s\\d+(\\..*)?", hostname):\n'
+                        '        return "podman"\n'
+                        '    return container_engine\n')
+        site.chmod(0o644)
+        params._load_site_params(str(site), vars(params))
+        assert params.host_allowed_engines() == (PODMAN, KATHARA)
+        assert params.host_allowed_engines('z01') == (KATHARA, PODMAN)
 
 
 class TestTheEnginesOfALab:

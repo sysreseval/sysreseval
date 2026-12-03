@@ -456,6 +456,18 @@ container_engines_allowed_by_host = {}  # the hosts that differ: {"s17": ("podma
 
 A host is looked up by the name it gives itself (`hostname`), then by that name cut at its first dot. The `_by_host` parameters are what let one `params.py`, shared by every workstation of a room, put a few of them on Podman first. An unknown engine name, in any of the four parameters, ends every `sre` command with a message naming the parameter; so does a list of allowed engines that leaves the default engine of its host out. With the first two parameters alone a host has one engine, as before; the last two are for a host with both (*Both engines on one host* below).
 
+The four parameters are read by two functions of `params.py`, `container_engine_of_host(hostname)` (the default engine) and `container_engines_allowed_of_host(hostname)` (the engines, `None` for the default one alone), given the whole name the host gives itself (`s17.example.org`). A site whose host names follow a pattern may write them again, in `params.py` or in its site parameters file (`/etc/sysreseval/params.py` with the packages), instead of naming every host:
+
+```python
+def container_engine_of_host(hostname):
+    if re.fullmatch(r"s\d+(\..*)?", hostname):        # the room s: Podman
+        return "podman"
+    entry = _of_this_host(container_engine_by_host, hostname)   # the others: the parameters above
+    return container_engine if entry is None else entry[1]
+```
+
+What they return is checked as the parameters are: an unknown engine, or a function that fails, ends every `sre` command with a message naming the call (`container_engine_of_host('s17.example.org') = 'lxc' in params.py: …`). `sre update` keeps a function the site has changed, as it keeps a changed value. `scripts/install.sh` warns when they give the host other engines than those it was told.
+
 **Every command works with the Podman engine, and every lab starts: hubs, switches and managed switches with their console, machines with an outside interface, privileged machines, saved projects (a save file is the same with both engines).** For the students and for the web site the commands, the pages and `info.json` are the same; what a machine is differs in a few places, listed under *What differs from Docker* below.
 
 A host is prepared once, as root. With the Debian packages, `apt install sysreseval-podman` does it. `scripts/install.sh` does it when asked for the Podman engine. By hand, on a checkout:
