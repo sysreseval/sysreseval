@@ -35,11 +35,13 @@
 #     of the images) are ordered after that user manager, by a drop-in each
 #     (/etc/systemd/system/<unit>.d/10-sre-podman.conf): at a shutdown they stop, evaluate and
 #     wipe the projects while the machines still run, where their unit files only know Docker;
-#   - on a host without Docker, the address the machines reach the host at (sre_host_ip, the one
-#     of the bridge of Docker) is given to an interface of its own by a unit started at boot
-#     (sre-host-address.service).  With Docker installed the unit is removed: the bridge has it
-#     (PODMAN_HOST_ADDRESS=yes: the unit all the same, for a Docker that does not use that
-#     address; no: never, the administrator gives the host the address);
+#   - the address the machines reach the host at (sre_host_ip, the one of the default bridge of
+#     Docker) is given to an interface of its own by a unit started at boot
+#     (sre-host-address.service), unless Docker starts at boot and an interface (its bridge)
+#     has the address: the unit is then removed.  A Docker that does not start at boot, or whose
+#     bridge has another address (bip of daemon.json), gets the unit (PODMAN_HOST_ADDRESS=yes:
+#     the unit, unless an interface has the address; no: never, the administrator gives the
+#     host the address);
 #   - on a host with the AppArmor profile of tcpdump (the package tcpdump of Debian and Ubuntu),
 #     the site file of that profile (/etc/apparmor.d/local/usr.bin.tcpdump) gets two lines: a
 #     tcpdump run in a machine is under that profile, which takes signals from unconfined
@@ -588,24 +590,41 @@ done
 
 # ---- the address of the host ------------------------------------------------------------
 # A machine with an outside interface reaches the host at sre_host_ip (its X server, the X
-# desktops of the web agent, the services of the labs' gateways).  Where Docker runs, its bridge
-# has that address.  Without Docker an interface of SRE carries it, alone (a /32: no route).
+# desktops of the web agent, the services of the labs' gateways).  Where Docker starts at boot
+# with its default bridge, the bridge has that address.  Elsewhere an interface of SRE carries
+# it, alone (a /32: no route).
 host_ip="$(param sre_host_ip)"
 step "the address machines with an outside interface reach the host at: $host_ip (sre_host_ip)"
 address_unit="/etc/systemd/system/$ADDRESS_UNIT"
 docker_installed() { command -v dockerd >/dev/null 2>&1 || systemctl cat docker.service >/dev/null 2>&1; }
+# Docker makes its bridge at boot, before the unit runs (After=docker.service); one that waits
+# for its socket alone (docker.socket) makes it later, if ever.
+docker_at_boot() { [ "$(systemctl is-enabled docker.service 2>/dev/null)" = enabled ]; }
 interfaces_with_the_address() { ip -4 -o addr show | awk -v a="$host_ip/" -v own="$ADDRESS_INTERFACE" '$2 != own && index($4, a) == 1 { print $2 }'; }
 on_another_interface() { [ -n "$(interfaces_with_the_address)" ]; }
-case "${PODMAN_HOST_ADDRESS:=auto}" in
-    auto) if docker_installed; then address=no; else address=yes; fi;;
-    yes|no) address="$PODMAN_HOST_ADDRESS";;
-    *) fail "PODMAN_HOST_ADDRESS=$PODMAN_HOST_ADDRESS: auto, yes or no";;
-esac
-case "$PODMAN_HOST_ADDRESS:$address" in
-    auto:no) say "Docker is installed (dockerd or docker.service): the address is the one of its bridge";;
-    auto:yes) say "no Docker on this host: an interface of its own ($ADDRESS_INTERFACE) carries the address";;
-    *) say "PODMAN_HOST_ADDRESS=$address";;
-esac
+# Whether the unit is wanted (address=yes or no) and why (why).  auto: the unit, unless Docker
+# starts at boot and an interface has the address: its bridge, which gets it back at each boot.
+# A Docker merely installed is not enough (seen on a host whose Docker had a bridge of another
+# address, bip of daemon.json, and then was disabled: no interface had the address, and every
+# lab with an outside interface was refused).
+choose_address() {
+    case "${PODMAN_HOST_ADDRESS:=auto}" in
+        auto) ;;
+        yes|no) address="$PODMAN_HOST_ADDRESS"; why="PODMAN_HOST_ADDRESS=$address"; return 0;;
+        *) fail "PODMAN_HOST_ADDRESS=$PODMAN_HOST_ADDRESS: auto, yes or no";;
+    esac
+    if ! docker_installed; then
+        address=yes; why="no Docker on this host: an interface of its own ($ADDRESS_INTERFACE) carries the address"
+    elif ! docker_at_boot; then
+        address=yes; why="Docker is installed but does not start at boot (docker.service is not enabled): an interface of its own ($ADDRESS_INTERFACE) carries the address"
+    elif ! on_another_interface; then
+        address=yes; why="Docker starts at boot but no interface but $ADDRESS_INTERFACE has $host_ip (its bridge has another address: bip of /etc/docker/daemon.json?): an interface of its own ($ADDRESS_INTERFACE) carries the address"
+    else
+        address=no; why="Docker starts at boot and $(interfaces_with_the_address | sort -u | tr '\n' ' ')has $host_ip: the address is the one of its bridge"
+    fi
+}
+choose_address
+say "$why"
 if [ "$address" = no ]; then
     if [ -e "$address_unit" ]; then
         say "$address_unit is not wanted: removed"
@@ -616,9 +635,11 @@ if [ "$address" = no ]; then
     else
         say "no $address_unit: nothing to do"
     fi
-elif [ -e "$address_unit" ] || ! on_another_interface; then
+elif [ -e "$address_unit" ] || [ "$PODMAN_HOST_ADDRESS" = auto ] || ! on_another_interface; then
     # After Docker, when there is one: the unit does nothing where another interface has the
-    # address by then (a Docker installed after this script was run).
+    # address by then (a Docker installed after this script was run).  auto wants it even when
+    # an interface has the address now: what has it does not get it back at boot (the bridge of
+    # a Docker that no longer starts at boot keeps its address until then).
     if write_if_changed "$address_unit" \
             "# written by $(basename "$0") of SRE: the address the machines of a project reach the host at" \
             "# (sre_host_ip of params.py), on a host where the bridge of Docker does not have it" \

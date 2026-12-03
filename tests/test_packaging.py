@@ -5,6 +5,7 @@ import json
 import os
 import re
 import shlex
+import shutil
 import socket
 import subprocess
 import sys
@@ -1120,12 +1121,88 @@ class TestHostWithoutDocker:
         assert again[1:] == [f'   {site} names "{rule}" already (perhaps commented out): kept' for rule in self.TCPDUMP_RULES]
 
     def test_the_host_address_unit(self):
-        """Written only where Docker is not installed (its bridge has the address), and the unit
-        itself does nothing when another interface has the address by the time it starts."""
-        assert 'auto) if docker_installed; then address=no; else address=yes; fi;;' in self.SETUP
+        """The unit itself does nothing when another interface has the address by the time it
+        starts; in auto it is written even when an interface has the address now (the bridge of
+        a Docker that no longer starts at boot keeps it until the boot)."""
         start = re.search(r'"ExecStart=(.*)" \\$', self.SETUP, re.M).group(1)
         assert 'then exit 0; fi' in start and 'type dummy' in start and 'ip addr replace $host_ip/32' in start
         assert "'After=docker.service'" in self.SETUP
+        assert 'elif [ -e "$address_unit" ] || [ "$PODMAN_HOST_ADDRESS" = auto ] || ! on_another_interface; then' in self.SETUP
+
+    BRIDGE = '3: docker0    inet {}/16 brd 172.17.255.255 scope global docker0\\       valid_lft forever preferred_lft forever'
+    OWN = '9: sre-host    inet {}/32 scope global sre-host\\       valid_lft forever preferred_lft forever'
+
+    def _choose_address(self, tmp_path, docker=None, addresses=(), mode=None):
+        """`choose_address` of the setup script, run under bash with stand-ins for `dockerd`,
+        `systemctl` and `ip`.  *docker*: None (not installed), 'enabled' or 'disabled' (what
+        `systemctl is-enabled docker.service` says); *addresses*: the lines of
+        `ip -4 -o addr show`.  Returns (exit status, address, why)."""
+        functions = re.search(r'^docker_installed\(\) .*?^choose_address\(\) \{\n.*?^\}\n', self.SETUP, re.M | re.S).group(0)
+        programs = tmp_path / 'bin'
+        programs.mkdir(parents=True)
+        for tool in ('awk', 'sort', 'tr', 'cat'):        # nothing else of the host: no dockerd of its own
+            (programs / tool).symlink_to(shutil.which(tool))
+        state = tmp_path / 'state'
+        state.mkdir()
+        (state / 'addresses').write_text(''.join(line + '\n' for line in addresses))
+        if docker is not None:
+            (programs / 'dockerd').write_text('#!/bin/sh\nexit 0\n')
+            (programs / 'dockerd').chmod(0o755)
+            (state / 'enabled').write_text(docker + '\n')
+        (programs / 'systemctl').write_text(
+            '#!/bin/sh\n'
+            f'case "$1" in\n'
+            f'    cat) [ -f {state}/enabled ];;\n'
+            f'    is-enabled) if [ -f {state}/enabled ]; then cat {state}/enabled; [ "$(cat {state}/enabled)" = enabled ];\n'
+            f'                else echo "Failed to get unit file state for $2: No such file or directory" >&2; exit 1; fi;;\n'
+            '    *) exit 3;;\nesac\n')
+        (programs / 'ip').write_text(f'#!/bin/sh\ncat {state}/addresses\n')
+        for program in ('systemctl', 'ip'):
+            (programs / program).chmod(0o755)
+        script = tmp_path / 'choose.sh'
+        script.write_text('verbose=\nfail() { echo "ERROR: $*" >&2; exit 1; }\n'
+                          f'{re.search(r"^ADDRESS_INTERFACE=.*$", self.SETUP, re.M).group(0)}\nhost_ip=172.17.0.1\n'
+                          f'{functions}choose_address\nprintf "%s\\n%s\\n" "$address" "$why"\n')
+        environment = {'PATH': str(programs), 'LANG': 'C'}
+        if mode is not None:
+            environment['PODMAN_HOST_ADDRESS'] = mode
+        result = subprocess.run([shutil.which('bash'), str(script)], capture_output=True, text=True, env=environment)
+        address, _, why = result.stdout.partition('\n')
+        return result.returncode, address, why.strip() or result.stderr.strip()
+
+    def test_the_unit_is_wanted_where_nothing_else_gives_the_address_at_boot(self, tmp_path):
+        """Seen on a pool host (sre1, 2026-12-04): Docker installed with a bridge of another
+        address (bip of daemon.json), then disabled; the script wrote no unit because Docker was
+        installed, no interface had 172.17.0.1 and every lab with an outside interface was
+        refused.  auto now writes the unit unless Docker starts at boot AND an interface has the
+        address."""
+        bridge, own = self.BRIDGE.format('172.17.0.1'), self.OWN.format('172.17.0.1')
+        cases = [
+            # (docker, addresses, wanted, start of why)
+            (None, [], 'yes', 'no Docker on this host'),
+            (None, [own], 'yes', 'no Docker on this host'),
+            ('enabled', [bridge], 'no', 'Docker starts at boot and docker0 has 172.17.0.1: the address is the one of its bridge'),
+            ('enabled', [bridge, own], 'no', 'Docker starts at boot and docker0 has'),
+            ('enabled', [self.BRIDGE.format('10.24.42.1')], 'yes', 'Docker starts at boot but no interface but sre-host has 172.17.0.1'),
+            ('enabled', [own], 'yes', 'Docker starts at boot but no interface but sre-host has 172.17.0.1'),
+            ('enabled', [], 'yes', 'Docker starts at boot but no interface but sre-host'),
+            ('disabled', [bridge], 'yes', 'Docker is installed but does not start at boot'),
+            ('disabled', [self.BRIDGE.format('10.24.42.1')], 'yes', 'Docker is installed but does not start at boot'),
+        ]
+        for number, (docker, addresses, wanted, why) in enumerate(cases):
+            status, address, said = self._choose_address(tmp_path / str(number), docker, addresses)
+            assert (status, address) == (0, wanted), (docker, addresses, said)
+            assert said.startswith(why), (docker, addresses, said)
+        # an address that only begins like the one of the host is not it
+        status, address, _ = self._choose_address(tmp_path / 'prefix', 'enabled', [self.BRIDGE.format('172.17.0.10')])
+        assert (status, address) == (0, 'yes')
+
+    def test_the_administrator_decides_the_host_address_unit(self, tmp_path):
+        bridge = self.BRIDGE.format('172.17.0.1')
+        assert self._choose_address(tmp_path / 'no', None, [], mode='no') == (0, 'no', 'PODMAN_HOST_ADDRESS=no')
+        assert self._choose_address(tmp_path / 'yes', 'enabled', [bridge], mode='yes') == (0, 'yes', 'PODMAN_HOST_ADDRESS=yes')
+        assert self._choose_address(tmp_path / 'auto', 'enabled', [bridge], mode='auto')[1] == 'no'
+        assert self._choose_address(tmp_path / 'bad', None, [], mode='maybe') == (1, '', 'ERROR: PODMAN_HOST_ADDRESS=maybe: auto, yes or no')
 
     def test_the_install_test_has_a_scenario_without_docker(self):
         build_deb = (ROOT / 'scripts' / 'build-deb.sh').read_text()
