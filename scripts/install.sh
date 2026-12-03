@@ -723,35 +723,68 @@ if [[ -f $ETC_DIR/sre-wipe-at-shutdown.service ]] && command -v systemctl >/dev/
     fi
 fi
 
+# The web site (docs: docs/sphinx/web.md) is made of two daemons, asked about one after the
+# other: a host may get either, both, or none.
+# params.agent_config_file / web_config_file of the checkout layout, read by the two units
+web_etc_dir=/etc/sreweb
+
 if [[ -f $ETC_DIR/sre-agent.service ]] && command -v systemctl >/dev/null 2>&1; then
-    echo "The web site (docs: web.md) is made of sre-agent on every pool host and sre-web on one host."
-    if confirm "Install the systemd units sre-agent.service and sre-web.service (not enabled)?" "N"; then
+    echo
+    echo "sre-agent: the agent of a pool host of the web site (remote use of the labs from a browser)."
+    echo "It is needed on every host where the web users run their labs. It runs as root and drives the"
+    echo "sre command for them, as sudo does for the students of the GUI: it starts, evaluates and stops"
+    echo "their projects, owns their terminals and, for the Display tab, their virtual X desktops. Only"
+    echo "the portal (sre-web) talks to it: a token and mutual TLS. Configuration: $web_etc_dir/agent.toml."
+    echo "Not needed on a host used through the GUI only."
+    if confirm "Install the systemd unit sre-agent.service (not enabled)?" "N"; then
         install_templated "$ETC_DIR/sre-agent.service" /etc/systemd/system/sre-agent.service 0644
-        install_templated "$ETC_DIR/sre-web.service" /etc/systemd/system/sre-web.service 0644
         systemctl daemon-reload
-        # params.agent_config_file / web_config_file of the checkout layout, read by the units above
-        web_etc_dir=/etc/sreweb
         mkdir -p "$web_etc_dir"
-        for f in agent.toml web.toml; do
-            if [[ ! -e $web_etc_dir/$f ]]; then
-                install -m 0600 -o root -g root "$ETC_DIR/$f" "$web_etc_dir/$f"
-                echo "Installed the example $web_etc_dir/$f: edit it (token, secret, hosts)."
-            fi
-        done
-        if ! getent passwd sre-web >/dev/null; then
-            if confirm "Create the sre-web system user (the portal runs as it)?" "Y"; then
-                adduser --system --group --home /nonexistent --no-create-home --shell /usr/sbin/nologin sre-web
-                chown root:sre-web "$web_etc_dir/web.toml" && chmod 0640 "$web_etc_dir/web.toml"
-            fi
+        if [[ ! -e $web_etc_dir/agent.toml ]]; then
+            install -m 0600 -o root -g root "$ETC_DIR/agent.toml" "$web_etc_dir/agent.toml"
+            echo "Installed the example $web_etc_dir/agent.toml: edit it (token, allowed clients)."
         fi
         if ! getent passwd sreweb-x11 >/dev/null; then
-            if confirm "Create the sreweb-x11 system user (the virtual X desktops of the web site run as it; needs tigervnc-standalone-server and openbox)?" "Y"; then
+            if confirm "Create the sreweb-x11 system user (the virtual X desktops of the Display tab run as it; needs tigervnc-standalone-server and openbox)?" "Y"; then
                 adduser --system --group --home /nonexistent --no-create-home --shell /usr/sbin/nologin sreweb-x11
             fi
         fi
-        echo "Installed sre-agent.service and sre-web.service (not enabled)."
-        echo "  → pool host: edit $web_etc_dir/agent.toml, then: systemctl enable --now sre-agent.service"
-        echo "  → portal host: edit $web_etc_dir/web.toml, then: systemctl enable --now sre-web.service"
+        echo "Installed sre-agent.service (not enabled)."
+        echo "  → edit $web_etc_dir/agent.toml, then: systemctl enable --now sre-agent.service"
+    fi
+fi
+
+if [[ -f $ETC_DIR/sre-web.service ]] && command -v systemctl >/dev/null 2>&1; then
+    echo
+    echo "sre-web: the portal of the web site, on ONE host only (a pool host or another one). It serves"
+    echo "the pages, authenticates the users (anonymous, LDAP or a reverse proxy), keeps the pool of"
+    echo "hosts and relays every request about a project to the agent (sre-agent) of its host. It runs"
+    echo "as the unprivileged sre-web user and needs neither Docker nor the labs; TLS is done by a"
+    echo "reverse proxy in front of it, or by the portal itself. Configuration: $web_etc_dir/web.toml."
+    if confirm "Install the systemd unit sre-web.service (not enabled)?" "N"; then
+        install_templated "$ETC_DIR/sre-web.service" /etc/systemd/system/sre-web.service 0644
+        systemctl daemon-reload
+        mkdir -p "$web_etc_dir"
+        web_toml_new=0
+        if [[ ! -e $web_etc_dir/web.toml ]]; then
+            install -m 0600 -o root -g root "$ETC_DIR/web.toml" "$web_etc_dir/web.toml"
+            echo "Installed the example $web_etc_dir/web.toml: edit it (secret, authentication, hosts)."
+            web_toml_new=1
+        fi
+        web_user_new=0
+        if ! getent passwd sre-web >/dev/null; then
+            if confirm "Create the sre-web system user (the portal runs as it)?" "Y"; then
+                adduser --system --group --home /nonexistent --no-create-home --shell /usr/sbin/nologin sre-web
+                web_user_new=1
+            fi
+        fi
+        # The portal reads web.toml as sre-web: root:sre-web 0640 (it holds the cookie secret and
+        # the agent tokens).  A file of before is left alone unless its user has just been created.
+        if (( web_toml_new || web_user_new )) && getent group sre-web >/dev/null; then
+            chown root:sre-web "$web_etc_dir/web.toml" && chmod 0640 "$web_etc_dir/web.toml"
+        fi
+        echo "Installed sre-web.service (not enabled)."
+        echo "  → edit $web_etc_dir/web.toml, then: systemctl enable --now sre-web.service"
     fi
 fi
 

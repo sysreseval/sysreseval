@@ -124,10 +124,12 @@ never by a command run as the student; the owner, instructor or not, follows the
 `make venv` installs the Python dependencies (`aiohttp`, `jinja2`, `aiohttp-jinja2`, `ldap3`, and
 `pymysql` for the optional database of the connection log);
 `make xterm` and `make novnc` (run by `make install`) download the terminal library and the
-VNC viewer of the browser into `web/static/vendor/` (checksum-pinned, not committed). `scripts/install.sh` offers to install the
-systemd units `sre-agent.service` and `sre-web.service` (disabled) and the example configuration
-files `agent.toml` and `web.toml` in `/etc/sreweb/` (`params.agent_config_file` /
-`params.web_config_file`; `--config` names another file).
+VNC viewer of the browser into `web/static/vendor/` (checksum-pinned, not committed). `scripts/install.sh` asks two separate
+questions, each with an explanation: whether to install the systemd unit `sre-agent.service`
+(a pool host: with the example `agent.toml` and the `sreweb-x11` user), and whether to install
+`sre-web.service` (the portal host: with the example `web.toml`, made `root:sre-web` 0640, and the
+`sre-web` user). Both units stay disabled; the configuration files go to `/etc/sreweb/`
+(`params.agent_config_file` / `params.web_config_file`; `--config` names another file).
 
 A pool host may run either container engine, and a pool may mix them. The unit of the agent
 *wants* `docker.service` and is ordered after it, without requiring it: on a host whose engine is
