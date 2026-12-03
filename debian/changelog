@@ -1,3 +1,28 @@
+sysreseval (0.21.2-1) unstable; urgency=medium
+
+  * 1. Root only at entry: on a host that uses only Podman and kathara-kvm, lab
+    code never runs as root (root_only_at_entry, on by default).
+  * 2. Docker out of reach: on such a host the sre account can no longer reach
+    the Docker daemon. You need to run make podman-setup / make kvm-setup again,
+    and sre status now reports whether the daemon is still reachable.
+  * 3. kvm_dir moves: it is now /var/lib/sre-kvm. Hosts set up before need the
+    directory moved by hand.
+  * 4. Web agent: its state moves to /var/lib/sre-agent and is taken over
+    automatically. Its file access no longer follows links the sre account could
+    plant.
+  * 5. Image copies: when a store is missing an image, it can be copied from
+    another store on the same host (images_from_other_stores, off by default).
+  * 6. Installer: install.sh now asks which engines to install. Running it again
+    no longer breaks the Podman image store.
+  * 7. sre-podman: a new command, plus the corrected path of the Podman registry
+    mirror in the docs.
+  * 8. Data tab: debug projects on the web site get a Data tab for instructors.
+    The portal and the agents must be updated together.
+  * 9. Login machines: on the Debian 13 images, users log in with their own home
+    again.
+
+ -- emotchane <emmanuel.motchane@gmail.com>  Thu, 03 Dec 2026 21:20:53 +0100
+
 sysreseval (0.21.1-1) unstable; urgency=medium
 
   * Debian packages build again on forky: a source check now accepts the name
