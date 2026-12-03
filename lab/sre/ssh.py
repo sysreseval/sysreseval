@@ -115,7 +115,9 @@ class NetScheme(NetScheme0):
         "m2": {"allow_connection": False},
         "m3": {"allow_connection": False},
         "m4": {"allow_connection": False},
-        "m0": {"shell": r"/sbin/agetty -o '-p -- \u' --noclear - linux"},
+        # env -u HOME: login -p (util-linux 2.41, Debian 13) keeps the HOME=/root of the exec of
+        # `sre connect` and would log admin in with that home
+        "m0": {"shell": r"/usr/bin/env -u HOME /sbin/agetty -o '-p -- \u' --noclear - linux"},
         "r1": {"allow_connection": False},
         "m5": {"allow_connection": False},
         "h1": {"hidden": True},

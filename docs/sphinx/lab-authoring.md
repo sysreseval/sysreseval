@@ -398,7 +398,7 @@ class NetScheme(NetScheme0):
 | `x11_host` | `False` | Forward X11 to the host: inject `SRE_HOST_IP` (and the host's X magic cookie as `SRE_XAUTH_COOKIE`) so GUI apps launched in the container display on the host's X server (`DISPLAY` is set by the `.bashrc` of the images; needs `bridged=True` to reach the host). On the web site the apps show in the Display tab, a virtual desktop of the project (`SRE_DISPLAY`) |
 | `hidden` | `False` | Hidden from the Machines tab; left out of the project `sre export` writes |
 | `allow_connection` | `True` | Show *Connect* button in the GUI |
-| `shell` | `None` | Shell launched by `sre connect` (interactive terminal session) |
+| `shell` | `None` | Shell launched by `sre connect` (interactive terminal session). A login prompt is `/usr/bin/env -u HOME /sbin/agetty -o '-p -- \u' --noclear - linux` (a raw string in Python): `login -p` keeps the environment of the exec, which runs as root, so the `SRE_*` variables of an `x11_host` machine reach the session; on Debian 13 (util-linux 2.41) it would also keep `HOME=/root` and log the user in there (`/root: change directory failed: Permission denied`), hence `env -u HOME` |
 | `kathara_shell` | `None` | Shell Kathara uses to execute startup `exec_commands` inside the container |
 | `privileged` | `None` | Run the container in privileged mode. Refused at startup unless `params.allow_privileged_machines = True` |
 | `ipv6` | `None` | Enable IPv6 in the container. `None`: the module-level `ipv6` option decides (Kathara's own setting, off, when that one is absent too); `True` / `False`: per-machine override. See [IPv6 labs](#ipv6-labs) |

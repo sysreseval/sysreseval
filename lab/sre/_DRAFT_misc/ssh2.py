@@ -70,7 +70,9 @@ record_sessions = False
 
 PUBLIC_DOMAIN = "example.net"
 CORP_DOMAIN = "corp.lan"
-LOGIN_SHELL = r"/sbin/agetty -o '-p -- \u' --noclear - linux"
+# env -u HOME: login -p (util-linux 2.41, Debian 13) keeps the HOME=/root of the exec of
+# `sre connect` and would log admin in with that home
+LOGIN_SHELL = r"/usr/bin/env -u HOME /sbin/agetty -o '-p -- \u' --noclear - linux"
 ADMIN_HOME = "/home/admin"
 SYSOP = "sysop"
 DEPLOY = "deploy"

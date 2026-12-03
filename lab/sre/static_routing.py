@@ -154,7 +154,9 @@ class Data(Data0):
         # machine_specs
 
         if flavor.shell == "login":
-            shell = r"/sbin/agetty -o '-p -- \u' --noclear - linux"
+            # env -u HOME: login -p (util-linux 2.41, Debian 13) keeps the HOME=/root of the
+            # exec of `sre connect` and would log the user in with that home
+            shell = r"/usr/bin/env -u HOME /sbin/agetty -o '-p -- \u' --noclear - linux"
         else:
             shell = "/bin/bash"
 
