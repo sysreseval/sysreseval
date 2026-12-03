@@ -8,6 +8,8 @@ import pytest
 
 from SRE import local_drain, params
 
+import drain_owner
+
 BOOT = '3f2c1a9e-5b7d-4c0a-9e1f-6d8b2a4c7e10'
 OTHER_BOOT = '00000000-1111-2222-3333-444444444444'
 ASKED = 1795104130.25
@@ -115,8 +117,37 @@ class TestRequest:
 
     def test_the_owners_trusted(self, monkeypatch):
         monkeypatch.setattr(params, 'sre_uid', 1100)
+        drain_owner.host(monkeypatch, gives_root_up=False)
         assert local_drain.request_uids() == {0, 1100, os.geteuid()}
         assert local_drain.agent_uids() == {0, os.geteuid()}        # never the sre user for the agent's own file
+        # where root is given up before the code of a lab, which runs as the sre user: never its request
+        drain_owner.host(monkeypatch, gives_root_up=True)
+        assert local_drain.request_uids() == {0, os.geteuid()}
+        assert local_drain.agent_uids() == {0, os.geteuid()}
+
+    def test_the_request_of_the_account_on_a_host_that_gives_root_up(self, request_file, monkeypatch):
+        """A request is the power off of the host, and the code of a lab runs as the account
+        there: root, the agent, takes the request of root alone."""
+        drain_owner.host(monkeypatch, gives_root_up=True)
+        local_drain.write_request(request_file, BOOT, now=ASKED)
+        account = drain_owner.of_the_account(monkeypatch, request_file)
+        request, problem = local_drain.read_request(request_file, BOOT)
+        assert request is None and problem == f"owned by uid {account}"
+        assert problem.startswith(local_drain.NOT_THE_OWNER)
+
+    def test_the_request_of_the_account_on_a_host_that_keeps_root(self, request_file, monkeypatch):
+        """An engine of the host needs root: the account reaches its Docker daemon by design,
+        and its request is honoured as before."""
+        drain_owner.host(monkeypatch, gives_root_up=False)
+        local_drain.write_request(request_file, BOOT, now=ASKED)
+        drain_owner.of_the_account(monkeypatch, request_file)
+        assert local_drain.read_request(request_file, BOOT) == ({'asked_at': ASKED}, '')
+
+    def test_the_request_is_the_writers(self, request_file):
+        """`sre set-drain` writes while it is root: nothing in the write chooses an owner."""
+        local_drain.write_request(request_file, BOOT, now=ASKED)
+        written = os.stat(request_file)
+        assert written.st_uid == os.geteuid() and stat.S_IMODE(written.st_mode) == 0o644 and written.st_nlink == 1
 
 
 class TestAgentState:
@@ -149,6 +180,15 @@ class TestAgentState:
         if os.geteuid() == 0:
             pytest.skip("root owns the file")
         monkeypatch.setattr(local_drain, 'agent_uids', lambda: {0})
+        assert local_drain.read_agent_state(state_file, BOOT) is None
+
+    @pytest.mark.parametrize('gives_root_up', [True, False])
+    def test_a_state_the_account_wrote_is_not_the_agents_for_root(self, state_file, monkeypatch, gives_root_up):
+        """What root reads (the agent at its start, `sre set-drain` before it writes) is a
+        file of root's, on every host."""
+        drain_owner.host(monkeypatch, gives_root_up)
+        local_drain.write_agent_state(state_file, BOOT, allowed=True, default=True)
+        drain_owner.of_the_account(monkeypatch, state_file)
         assert local_drain.read_agent_state(state_file, BOOT) is None
 
 

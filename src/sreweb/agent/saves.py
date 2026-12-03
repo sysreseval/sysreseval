@@ -22,11 +22,12 @@ import platform
 import pwd
 import shutil
 import signal
+import stat
 import sys
 import time
 from datetime import datetime, timezone
 
-from SRE import params
+from SRE import params, project_files
 from SRE.save_archive import lab_cli_arg_from_lab_name
 from .access import AccessError
 from .runner import CommandError, SreRunner, sre_args
@@ -55,31 +56,65 @@ def now_iso() -> str:
     return datetime.now(timezone.utc).isoformat(timespec='seconds')
 
 
-def sweep_tmp_dir(directory: str, older_than: float, now: float | None = None) -> list:
+def _holder_of(directory: str) -> str:
+    """The directory *directory* is reached from: the directory of the ``sre`` account that
+    holds it, whose own name is in a directory of root; else the directory just above it."""
+    try:
+        return project_files.base_of(directory)
+    except project_files.NotOfTheAccount:
+        return os.path.dirname(os.path.normpath(directory))
+
+
+def sweep_tmp_dir(directory: str, older_than: float, now: float | None = None, base: str | None = None) -> list:
     """Remove the ``save-*`` and ``restore-*`` directories of *directory* (``params.save_tmp_dir``:
     where ``sre save`` and ``sre restore`` build and unpack their archives) untouched for
     *older_than* seconds: a command killed with the agent never removes its own.  The names
-    removed; a missing directory or an entry that resists is skipped."""
+    removed; a missing directory or an entry that resists is skipped.
+
+    The directory belongs to the account the code of a lab runs as, and the agent is root: a
+    name there is whatever the account made of it.  It is reached from *base* (the directory
+    that holds it: :func:`_holder_of`) one component at a time without following a link, and
+    listed, looked at and emptied through its descriptor (``SRE/project_files.py``, the removal
+    of ``sre stop``): a link in its place, or in the place of an entry, is never followed.
+    Nothing is swept when it is not a directory of its own, and a warning says why."""
     now = time.time() if now is None else now
-    removed = []
+    removed, errors = [], []
     try:
-        entries = list(os.scandir(directory))
-    except OSError:
+        fd = project_files.open_directory(directory, _holder_of(directory) if base is None else base)
+    except FileNotFoundError:
         return removed
-    for entry in entries:
-        if not entry.name.startswith(('save-', 'restore-')):
-            continue
-        try:
-            if not entry.is_dir(follow_symlinks=False) or now - entry.stat(follow_symlinks=False).st_mtime < older_than:
+    except OSError as e:
+        log.warning("saved projects: the temporary directory %s is not swept (%s)", directory,
+                    e.strerror or type(e).__name__)
+        return removed
+    try:
+        for name in project_files.names_in(fd):
+            if not name.startswith(('save-', 'restore-')):
                 continue
-        except OSError:
-            continue
-        shutil.rmtree(entry.path, ignore_errors=True)
-        if not os.path.lexists(entry.path):
-            removed.append(entry.name)
+            try:
+                entry = os.stat(name, dir_fd=fd, follow_symlinks=False)
+            except OSError:
+                continue
+            if not stat.S_ISDIR(entry.st_mode) or now - entry.st_mtime < older_than:
+                continue
+            project_files.remove_entry(fd, name, os.path.join(directory, name), errors)
+            try:
+                os.stat(name, dir_fd=fd, follow_symlinks=False)
+            except FileNotFoundError:
+                removed.append(name)
+            except OSError:
+                pass
+    except OSError as e:
+        log.warning("saved projects: the temporary directory %s is not swept (%s)", directory,
+                    e.strerror or type(e).__name__)
+    finally:
+        os.close(fd)
     if removed:
         log.info("saved projects: %d stale temporary director%s removed from %s", len(removed),
                  'y' if len(removed) == 1 else 'ies', directory)
+    if errors:
+        log.warning("saved projects: %d entr%s of %s could not be removed (%s%s)", len(errors),
+                    'y' if len(errors) == 1 else 'ies', directory, errors[0], ', ...' if len(errors) > 1 else '')
     return removed
 
 

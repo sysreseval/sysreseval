@@ -9,7 +9,10 @@
   the configuration wins);
 - the request ``sre set-drain`` left, read at every status the portal asks for (:meth:`view`):
   the portal then treats the host as draining.  A request that is not to be honoured (asked
-  before the last boot, a file of somebody else, local drains forbidden) is removed.
+  before the last boot, a file of somebody else, local drains forbidden) is removed.  On a
+  host where root is given up before the code of a lab runs, "somebody else" is everybody but
+  root: that code runs as the ``sre`` account (``local_drain.request_uids()``).  Such a
+  request is worth a warning: something on the host wrote it that is not ``sre set-drain``.
 
 The agent never drains anything itself: the portal stops placing projects on the host and
 powers it off once it is empty, as for a drain asked on the Pool page.
@@ -61,7 +64,10 @@ class LocalDrain:
                 log.error("local drain: cannot remove %s (%s): %s", self.request_file, reason, why)
             return False
         self._stuck = ''
-        if removed:
+        if removed and why.startswith(local_drain.NOT_THE_OWNER):
+            log.warning("local drain: a request that is not %s is not honoured on this host: removed (%s)",
+                        "root's" if params.host_gives_root_up() else "root's nor the sre account's", why)
+        elif removed:
             log.info("local drain: request removed (%s)", why)
         return removed
 

@@ -215,6 +215,8 @@ local drain removed
 
 It does not know whether the portal has the host **disabled**: there it succeeds too, but the portal never powers a disabled host off, so the machine stays on unless its `agent.toml` has `allow_power_off_when_disabled = true` (a drain then powers the host off whether it is disabled or not).
 
+The request is written while the command is root, and belongs to root. On a host where root is given up before the code of a lab runs (none of its engines needs root), the agent takes no request of anybody else, so `sre set-drain` run as the `sre` account itself answers `on this host the drain is asked by root: run sre set-drain as root` and writes nothing; on the other hosts that account may still ask.
+
 `sre remove-drain` removes the request, whatever the agent says (`no local drain was asked on this host` when there was none). It only removes the drain asked on the host: a drain an instructor set from the portal is cancelled there (*Enable*), and an instructor can cancel the one of the host too. The request does not survive a reboot. `sre status` shows where the host stands.
 
 ### `sre eval-all [--display-grades / --no-display-grades]`

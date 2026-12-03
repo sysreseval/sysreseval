@@ -499,16 +499,24 @@ class TestPrivilegeList:
         monkeypatch.setattr(params, 'allow_privileged_machines', False)
         assert sre_cli(['wipe-local']).events == ['permanent drop', 'action_wipe_local']
 
-    @pytest.mark.parametrize('argv', [['list'], ['export', 'PROJECT'], ['status'], ['set-drain'], ['remove-drain']])
+    @pytest.mark.parametrize('argv', [['list'], ['export', 'PROJECT'], ['status'], ['remove-drain']])
     def test_other_actions_drop_for_good(self, sre_cli, argv):
         assert sre_cli(argv).events[0] == 'permanent drop'
 
-    @pytest.mark.parametrize('command', ['set-drain', 'remove-drain'])
-    def test_the_drain_of_the_host(self, sre_cli, command):
-        """The request is a file of the public directory, the sre user's: written after the drop."""
-        result = sre_cli([command])
-        assert result.code == 0 and result.events == ['permanent drop', f"action_{command.replace('-', '_')}"]
-        assert sre_cli([command, 'now']).code == 2          # no argument
+    def test_the_drain_of_the_host(self, sre_cli, monkeypatch):
+        """`remove-drain` removes a file of the public directory, the sre user's: after the drop.
+        `set-drain` leaves its request as root (the agent of a host where root is given up before
+        the code of a lab takes no other): root is lowered and not given up, whatever
+        allow_privileged_machines says, and the command gives it up itself after the write."""
+        result = sre_cli(['remove-drain'])
+        assert result.code == 0 and result.events == ['permanent drop', 'action_remove_drain']
+        result = sre_cli(['set-drain'])
+        assert result.code == 0 and result.events == ['temporary drop', 'action_set_drain']
+        for command in ('set-drain', 'remove-drain'):
+            assert sre_cli([command, 'now']).code == 2          # no argument
+        monkeypatch.setattr(params, 'allow_privileged_machines', False)
+        assert sre_cli(['set-drain']).events == ['temporary drop', 'action_set_drain']
+        assert sre_cli(['remove-drain']).events == ['permanent drop', 'action_remove_drain']
 
     @pytest.mark.parametrize('command', [SET, REMOVE])
     def test_permanent_drop_without_privileged_machines(self, sre_cli, monkeypatch, command):
@@ -578,7 +586,8 @@ class TestRefusals:
         monkeypatch.setenv('SUDO_USER', 'etudiant')
         monkeypatch.setenv('USER_USERNAME', 'etudiant')
         result = sre_cli(['--user', command], real=(f"action_{command.replace('-', '_')}",))
-        assert result.code == 1 and result.events == ['permanent drop']
+        # (set-drain keeps root for its write, which a refused command never reaches)
+        assert result.code == 1 and result.events == ['temporary drop' if command == 'set-drain' else 'permanent drop']
         captured = capsys.readouterr()
         assert "you're not allowed to run this command" in captured.err and captured.out == ''
         assert list(Path(params.sre_pub_dir).iterdir()) == []

@@ -1,6 +1,7 @@
 """Tests of the HTTP API of the agent (sreweb.agent.app) against the fake sre of tests/mock_sre.py."""
 import asyncio
 import json
+import logging
 import os
 import pwd
 import shutil
@@ -23,6 +24,8 @@ from sreweb.agent.app import (Agent, TERMINAL_SUBPROTOCOL, DISPLAY_SUBPROTOCOL, 
 from sreweb.agent.display import DisplayError, parse_xauthority, WS_DISPLAY_FAILED
 from sreweb.config import agent_config_from_dict
 from sreweb.identity import Identity
+
+import drain_owner
 
 MOCK = Path(__file__).parent / 'mock_sre.py'
 MOCK_XVNC = Path(__file__).parent / 'mock_xvnc.py'
@@ -2548,6 +2551,40 @@ class TestLocalDrain:
                     assert resp.status == 401, action
                     assert (await h.client.post(f'/v1/local-drain/{action}')).status == 401, action
                     await self.post(h, action)
+        run(go())
+
+    def test_a_request_of_the_account_on_a_host_that_gives_root_up(self, tmp_path, monkeypatch, caplog):
+        """Root is given up there before the code of a lab, which runs as the sre account: a
+        request that account wrote is not told to the portal (it is the power off of the host),
+        it is removed, and a warning names its owner.  The request of the command is told."""
+        drain_owner.host(monkeypatch, gives_root_up=True)
+
+        async def go():
+            async with Harness(tmp_path, allow_local_drain=True) as h:
+                idle = {'asked': False, 'since': None, 'allowed': True, 'default': True}
+                self.ask(h)                     # as `sre set-drain` does: the file of who runs the agent
+                assert (await self.drain_of(h))['asked'] is True
+                assert await self.post(h, 'cancel') == idle
+                self.ask(h)
+                account = drain_owner.of_the_account(monkeypatch, self.request_file(h))
+                with caplog.at_level(logging.WARNING, logger='sreweb.agent'):
+                    assert await self.drain_of(h) == idle
+                assert not self.asked(h)
+                assert "a request that is not root's is not honoured on this host" in caplog.text
+                assert f"owned by uid {account}" in caplog.text
+                assert await self.drain_of(h) == idle
+        run(go())
+
+    def test_a_request_of_the_account_on_a_host_that_keeps_root(self, tmp_path, monkeypatch):
+        """An engine of the host needs root: nothing is refused there."""
+        drain_owner.host(monkeypatch, gives_root_up=False)
+
+        async def go():
+            async with Harness(tmp_path, allow_local_drain=True) as h:
+                self.ask(h)
+                drain_owner.of_the_account(monkeypatch, self.request_file(h))
+                assert await self.drain_of(h) == {'asked': True, 'since': self.ASKED, 'allowed': True, 'default': True}
+                assert self.asked(h)
         run(go())
 
     def test_a_request_that_is_not_to_be_honoured(self, tmp_path):

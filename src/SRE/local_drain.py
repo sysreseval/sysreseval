@@ -19,6 +19,13 @@ the agent.
 The reader trusts nothing else: a file that is a link, not a regular file, owned by somebody
 else, too big or not the expected JSON is not read (the agent then removes the request).
 
+Both files are in the directory of the ``sre`` account, whose rights the code of a lab has.  A
+request is the power off of the host, so it is root's: ``sre set-drain`` writes it while it is
+root, and on a host where root is given up before the code of a lab runs
+(``params.host_gives_root_up()``) the agent takes no request of the account
+(:func:`request_uids`).  The account still owns the directory: it can make a request vanish,
+or put back one root made earlier in the same boot; it cannot make one.
+
 Pure: the standard library and ``params`` only; nothing is logged here.
 """
 import json
@@ -33,6 +40,8 @@ BOOT_ID_FILE = '/proc/sys/kernel/random/boot_id'
 
 #: Why a request is not honoured although its file is sound: it was asked before the last boot.
 STALE = "asked before the last boot"
+#: How the reason starts for a file that belongs to somebody who may not write it.
+NOT_THE_OWNER = "owned by uid"
 
 
 def boot_id(path: str = BOOT_ID_FILE) -> str:
@@ -54,9 +63,18 @@ def agent_state_path(pub_dir: str | None = None) -> str:
 
 
 def request_uids() -> set[int]:
-    """The owners a request may have: root, ``params.sre_uid`` (``sre`` run by root ends as that
-    user) and the reader itself (the tests), as ``web_updates.trusted_uids()``."""
-    return {0, params.sre_uid, os.geteuid()}
+    """The owners a request may have: root, who writes it (``sre set-drain`` keeps root for
+    that), and the reader itself (the tests, an agent a developer runs as themself).
+
+    The ``sre`` account too on a host that keeps root while the code of a lab runs: an engine
+    of that host needs root, the account reaches its Docker daemon by design, and the request
+    of an ``sre`` of before, which wrote it as the account, is still honoured there.  Never on
+    a host where root is given up before the code of a lab (``params.host_gives_root_up()``):
+    that code runs as the account, and a request is the power off of the host."""
+    uids = {0, os.geteuid()}
+    if not params.host_gives_root_up():
+        uids.add(params.sre_uid)
+    return uids
 
 
 def agent_uids() -> set[int]:
@@ -68,7 +86,13 @@ def agent_uids() -> set[int]:
 
 def _write(path: str, document: dict):
     """Atomic (a temporary file of the directory, then ``os.replace``), mode 0644: the reader
-    never sees half a file.  ``OSError`` when it cannot be written."""
+    never sees half a file.  ``OSError`` when it cannot be written.
+
+    Root writes both files in the directory of the account, by their path: one level under a
+    directory whose own name is in a directory of root, the temporary file made only where
+    there is nothing (``O_EXCL``, no link followed), its mode set on the descriptor, and a
+    rename, which acts on the two names and never on what one of them points to.  Whatever
+    the account puts under either name meanwhile ends as a file the reader refuses."""
     fd, temp_name = tempfile.mkstemp(dir=os.path.dirname(path) or '.', prefix='.', suffix='.tmp')
     try:
         with os.fdopen(fd, 'w', encoding='utf-8') as f:
@@ -100,7 +124,7 @@ def _read(path: str, uids: set) -> tuple:
         if not stat.S_ISREG(st.st_mode):
             return None, "not a regular file"
         if st.st_uid not in uids:
-            return None, f"owned by uid {st.st_uid}"
+            return None, f"{NOT_THE_OWNER} {st.st_uid}"
         data = os.read(fd, params.local_drain_max_size + 1)
     except OSError as e:
         return None, e.strerror or type(e).__name__
@@ -126,7 +150,8 @@ def _is_number(value) -> bool:
 
 def write_request(path: str, boot: str, now: float | None = None) -> dict:
     """Ask for the drain of this host: the request written (a request already there is replaced,
-    with its new time).  ``OSError`` when the file cannot be written."""
+    with its new time).  ``OSError`` when the file cannot be written.  The file belongs to who
+    calls: ``sre set-drain`` calls while it is root (:func:`request_uids`)."""
     request = {params.local_drain_asked_at_keyword: round(time.time() if now is None else now, 3),
                params.boot_id_keyword: boot}
     _write(path, request)

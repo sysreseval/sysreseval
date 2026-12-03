@@ -320,6 +320,8 @@ class Agent:
         self.local_drain = LocalDrain(self.pub_dir, cfg.allow_local_drain)
         # the saved projects: a directory shared by the pool hosts ([saves] of agent.toml)
         self.save_tmp_dir = params.save_tmp_dir if pub_dir is None else os.path.join(self.pub_dir, 'tmp')
+        # the directory it is reached from by the sweep: the one of the account, or the one given
+        self.save_tmp_base = None if pub_dir is None else self.pub_dir
         self.saves = SaveStore(cfg.saves, hostname=self.hostname, tmp_dir=self.save_tmp_dir)
         self._save_tasks: set = set()
         self._labs_cache: tuple[float, list] | None = None
@@ -519,7 +521,8 @@ class Agent:
         self.usage.start()
         if self.saves.enabled:
             # what a save or a restore killed with the agent left where sre writes its archives
-            sweep_tmp_dir(self.save_tmp_dir, older_than=2 * max(self.runner.timeouts.values()))
+            sweep_tmp_dir(self.save_tmp_dir, older_than=2 * max(self.runner.timeouts.values()),
+                          base=self.save_tmp_base)
             await self.saves.start()
 
     async def _on_shutdown(self, app):

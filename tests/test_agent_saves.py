@@ -4,6 +4,7 @@ helper program exactly as on a pool host (minus the change of account: the tests
 root)."""
 import asyncio
 import json
+import logging
 import os
 import platform
 import pwd
@@ -584,3 +585,104 @@ class TestSweep:
         assert sorted(sweep_tmp_dir(str(tmp_path), older_than=1800)) == ['restore-old', 'save-old']
         assert sorted(p.name for p in tmp_path.iterdir()) == ['kept', 'restore-fresh', 'save-file']
         assert sweep_tmp_dir(str(tmp_path / 'nowhere'), older_than=1) == []
+
+
+def stale(directory):
+    """A temporary directory a killed command left long ago, with a file in it."""
+    directory.mkdir(parents=True)
+    (directory / 'kathara.tar').write_bytes(b'x')
+    os.utime(directory, (time.time() - 10 ** 6,) * 2)
+    return directory
+
+
+class TestTheSweepFollowsNoLink:
+    """The temporary directory belongs to the account the code of a lab runs as, and the agent
+    that sweeps it is root: whatever that account puts under a name, root removes nothing
+    anywhere else."""
+
+    def test_a_link_in_the_place_of_the_directory(self, tmp_path, caplog):
+        elsewhere, pub = tmp_path / 'elsewhere', tmp_path / 'pub'
+        kept = stale(elsewhere / 'save-old')
+        pub.mkdir()
+        (pub / 'tmp').symlink_to(elsewhere)
+        with caplog.at_level(logging.WARNING, logger='sreweb.agent.saves'):
+            assert sweep_tmp_dir(str(pub / 'tmp'), older_than=1800) == []
+        assert (kept / 'kathara.tar').exists()
+        assert f"the temporary directory {pub / 'tmp'} is not swept" in caplog.text
+
+    def test_a_link_above_the_directory(self, tmp_path, caplog):
+        """Reached from the directory given, one component at a time."""
+        elsewhere = tmp_path / 'elsewhere'
+        kept = stale(elsewhere / 'tmp' / 'restore-old')
+        (tmp_path / 'pub').symlink_to(elsewhere)
+        with caplog.at_level(logging.WARNING, logger='sreweb.agent.saves'):
+            assert sweep_tmp_dir(str(tmp_path / 'pub' / 'tmp'), older_than=1800, base=str(tmp_path)) == []
+        assert (kept / 'kathara.tar').exists() and "is not swept" in caplog.text
+
+    def test_an_entry_that_is_a_link(self, tmp_path):
+        elsewhere = stale(tmp_path / 'elsewhere')
+        directory = tmp_path / 'tmp'
+        directory.mkdir()
+        (directory / 'save-link').symlink_to(elsewhere)
+        assert sweep_tmp_dir(str(directory), older_than=1800) == []
+        assert (elsewhere / 'kathara.tar').exists() and (directory / 'save-link').is_symlink()
+
+    def test_a_link_in_a_stale_directory_goes_and_what_it_names_stays(self, tmp_path):
+        outside = tmp_path / 'outside'
+        outside.mkdir()
+        (outside / 'precious').write_text('kept')
+        directory = tmp_path / 'tmp'
+        old = directory / 'save-old'
+        (old / 'deep').mkdir(parents=True)
+        (old / 'deep' / 'out').symlink_to(outside)
+        (old / 'file').symlink_to(outside / 'precious')
+        os.utime(old, (time.time() - 10 ** 6,) * 2)
+        assert sweep_tmp_dir(str(directory), older_than=1800) == ['save-old']
+        assert not old.exists() and (outside / 'precious').read_text() == 'kept'
+
+    def test_what_resists_is_told_and_not_counted(self, tmp_path, monkeypatch, caplog):
+        directory = tmp_path / 'tmp'
+        stale(directory / 'save-old')
+        monkeypatch.setattr(S.project_files, 'remove_entry',
+                            lambda fd, name, shown, errors: errors.append(f"{shown}: Operation not permitted"))
+        with caplog.at_level(logging.WARNING, logger='sreweb.agent.saves'):
+            assert sweep_tmp_dir(str(directory), older_than=1800) == []
+        assert "1 entry" in caplog.text and "save-old: Operation not permitted" in caplog.text
+
+    @pytest.mark.skipif(os.geteuid() != 0, reason="needs root: files of several owners, a closed directory")
+    def test_what_a_command_left_as_root_or_as_the_account_is_removed(self, tmp_path):
+        """Why root does the sweep, and not a process of the account: the save of a lab with
+        privileged machines can leave files of root there."""
+        directory = tmp_path / 'tmp'
+        old = stale(directory / 'save-old')
+        (old / 'closed').mkdir()
+        (old / 'closed' / 'of-root').write_text('x')
+        os.chown(old / 'kathara.tar', 1100, 1100)
+        os.chown(old, 1100, 1100)
+        os.chmod(old / 'closed', 0)
+        os.utime(old, (time.time() - 10 ** 6,) * 2)
+        assert sweep_tmp_dir(str(directory), older_than=1800) == ['save-old']
+        assert list(directory.iterdir()) == []
+
+    def test_at_the_start_of_the_agent(self, tmp_path):
+        """Through the agent itself: a link where its temporary directory is expected."""
+        elsewhere = tmp_path / 'elsewhere'
+        kept = stale(elsewhere / 'save-old')
+
+        async def go():
+            h = harness(tmp_path)
+            (h.pub / 'tmp').symlink_to(elsewhere)
+            async with h:
+                pass
+        run(go())
+        assert (kept / 'kathara.tar').exists()
+
+    def test_the_agent_still_sweeps_its_own_directory(self, tmp_path):
+        async def go():
+            h = harness(tmp_path)
+            old = stale(h.pub / 'tmp' / 'restore-old')
+            (h.pub / 'tmp' / 'save-fresh').mkdir()
+            async with h:
+                pass
+            assert not old.exists() and (h.pub / 'tmp' / 'save-fresh').is_dir()
+        run(go())

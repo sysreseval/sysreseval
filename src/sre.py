@@ -544,8 +544,10 @@ if uid == 0 and docker_store.needed(SRE.args.action, getattr(SRE.args, 'from_oth
 if uid == 0 and SRE.args.action in ('save', 'restore', 'saves'):
     save_store.load(apart=root_only_at_entry())
 
-# `update` writes the root-owned tree: root stays available to it whatever allow_privileged_machines says
-if SRE.args.action == 'update' or (
+# `update` writes the root-owned tree: root stays available to it whatever allow_privileged_machines says.
+# `set-drain` leaves its request as root (the web agent of a host where root is given up before
+# the code of a lab takes no other) and gives root up itself right after (command/drain.py).
+if SRE.args.action in ('update', 'set-drain') or (
         params.allow_privileged_machines and SRE.args.action in ('start', 'start-exam', 'pre-start-exam', 'connect', 'exec',
                                                                  'eval', 'eval-all',
                                                                  'eval-exam', 'state', 'stop', 'stop-all', 'wipe',

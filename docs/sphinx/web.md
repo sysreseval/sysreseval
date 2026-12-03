@@ -1777,6 +1777,19 @@ sre status          # … "local drain: allowed, asked on 2026-11-19 at 17:02:10
   drain the host asked for. The change holds until the host boots again (it survives a restart
   of the agent), then `agent.toml` decides again.
 - The request does not survive a reboot either: the drain ends with the power off it asked for.
+- The request is root's: `sre set-drain` writes it while it is root (`root:root`, mode 644, in
+  `/var/lib/sre`). On a host where root is given up before the code of a lab runs (none of its
+  engines needs root, see [Internals](internals.md), *Root only at entry*), that code runs as
+  the `sre` account, and a request is the power off of the host: the agent there takes the
+  request of root alone, removes any other and logs a warning that names its owner, and
+  `sre set-drain` run as the `sre` account itself is refused (`on this host the drain is asked
+  by root`). On a host that allows Kathara nothing is refused: the account reaches Docker
+  there by design. The directory stays the account's: code that runs as it can make a request
+  vanish, or put back one that root made earlier in the same boot; it cannot make one. It can
+  also make `sre set-drain` fail, by removing the state the agent publishes in that directory:
+  the script of a button then takes its fallback. After
+  an upgrade, a request the `sre` of before left as the account and that still waits when the
+  new agent starts is dropped on such a host: ask again.
 
 Logging the user out is left to the site. The script of a session-end button can be, with the
 site's own steps around it:
@@ -3090,7 +3103,11 @@ once.
   Log tab gets the last 8 MiB of a larger log. A project whose `info.json` cannot be read (not
   JSON, an object nested too deep) is left out and named once in the log; the other projects of
   the host are not concerned. The files the agent keeps for itself are not there (*The state
-  directory of the agent* above).
+  directory of the agent* above). The same holds for the temporary directory of the saves
+  (`/var/lib/sre/tmp`), which the agent sweeps at its start: reached without following a
+  link, listed and emptied through its descriptor with the removal `sre stop` uses; put a link
+  in its place and nothing is swept, with a warning. And the drain a host asks for itself is
+  a file of root's there (*A drain asked on the host* above).
 - The `answers/` directory of a project is world-writable (the Qt GUI of the student writes
   there) and the agent, as root, writes the answers file in it and merges the cheat answers
   `sre state` leaves in it (`answers/cheat.json`). The agent opens the directory once per
