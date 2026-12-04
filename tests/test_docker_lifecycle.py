@@ -129,6 +129,16 @@ if KVM:     # a volume of the public directory of the project: the private ones 
 
 ROOT_OWNED_DIRS_CMD = 'mkdir -p /shared/rep_root /data/rep_root && echo x > /shared/rep_root/f && echo x > /data/rep_root/f'
 
+# its initial state writes files: over the file of another user of the machine, for another owner
+# than root, and where the engine may have mounted a file of its own (written in place then)
+FILES_LAB = NON_PRIVILEGED_LAB.replace(
+    "        self.cmd('router', 'echo from-initial > /root/from_initial')",
+    "        self.cmd('router', 'echo old > /srv/f && chown 33:33 /srv/f && chmod 600 /srv/f')\n"
+    "        self.file('router', '/srv/f', 'new\\n')\n"
+    "        self.file('router', '/srv/g', 'g\\n', owner='www-data:adm', permissions=0o640)\n"
+    "        self.file('router', '/etc/hosts', '127.0.0.1 localhost\\n')")
+assert "self.file('router', '/srv/f'" in FILES_LAB
+
 PRIVILEGED_LAB = '''
 from dataclasses import dataclass
 from SRE.lib_sre import Data0, NetScheme0, Grade0
@@ -319,6 +329,7 @@ def labs_dir():
     (d / 'privileged.py').write_text(PRIVILEGED_LAB)
     (d / 'keyed.py').write_text(KEYED_LAB)
     (d / 'shared.py').write_text(SHARED_LAB)
+    (d / 'files.py').write_text(FILES_LAB)
     (d / 'failing_privileged.py').write_text(FAILING_PRIVILEGED_LAB)
     (d / 'ipv6.py').write_text(IPV6_LAB)
     (d / 'instructor.py').write_text(INSTRUCTOR_LAB)
@@ -1351,6 +1362,29 @@ class TestSwitchModes:
 # ---------------------------------------------------------------------------
 # sysctl writes in a non-privileged machine
 # ---------------------------------------------------------------------------
+
+def _assert_state_files(running_lab_name):
+    """What the initial state of `FILES_LAB` leaves in its machines, read through `sre exec`
+    (the Podman tests use it too)."""
+    r = _sre('exec', running_lab_name, 'router', 'sh', '-c',
+             "stat -c '%n %u:%g %a' /srv/f /srv/g /etc/hosts && cat /srv/f /srv/g /etc/hosts")
+    assert r.returncode == 0, r.stderr
+    assert r.stdout.splitlines() == ['/srv/f 0:0 644', '/srv/g 33:4 640', '/etc/hosts 0:0 644',
+                                     'new', 'g', '127.0.0.1 localhost']
+    for machine in ('router', 'client'):
+        r = _sre('exec', running_lab_name, machine, 'test', '-x', params.exetests_machines_path)
+        assert r.returncode == 0, f"{machine}: no {params.exetests_machines_path}"
+
+
+class TestStateFiles:
+    """The files a state writes (`NetScheme0.file()`) belong to who the lab says.  A file of
+    root is not given to root by a command of its own: the archive it comes in says so, with
+    every engine, also where a file of another user was."""
+
+    def test_the_owner_of_the_files_a_state_writes(self, docker_client, labs_dir, projects):
+        running_lab_name, lab_hash = _start(projects, labs_dir / 'files.py')
+        _assert_state_files(running_lab_name)
+
 
 class TestSysctlWritable:
     """The states (`lib/net_config.py`: `REMOUNT_PROC_SYS_CMD`, then `sysctl -w`) and the students

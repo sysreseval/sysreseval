@@ -3,6 +3,7 @@ import os
 import shlex
 import tarfile
 import tempfile
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
 from . import params
@@ -32,11 +33,35 @@ def _force_root(tarinfo):
     return tarinfo
 
 
-def put_file_in_container(machine_api, op):
-    """Write a single _FileOp into a running container via put_archive + chown.
+#: The names chown takes for the user 0 and for the group 0.
+_ROOT_NAMES = ("root", "0")
 
-    put_archive uses the tar entry's numeric uid/gid (defaults to 0/root) and
-    ignores uname/gname, so ownership is applied separately with chown.
+
+def _owned_by_root(owner) -> bool:
+    """Whether *owner*, as chown takes it, names the user 0 and the group 0: the owner the
+    entry of the archive already has.  A user alone (``"root"``) is not that: chown would
+    leave the group as it is."""
+    user, _, group = str(owner).partition(":")
+    return user in _ROOT_NAMES and group in _ROOT_NAMES
+
+
+def _on_every_machine(lab, push) -> list:
+    """``push(machine_name, machine)`` for every machine of *lab*,
+    ``params.max_docker_concurrency`` at a time: what each returned, in the order of the lab.
+    The first exception, in that order, is raised once every push has ended."""
+    machines = list(lab.machines.items())
+    if not machines:
+        return []
+    with ThreadPoolExecutor(max_workers=max(1, min(params.max_docker_concurrency, len(machines)))) as executor:
+        return list(executor.map(lambda item: push(*item), machines))
+
+
+def put_file_in_container(machine_api, op):
+    """Write a single _FileOp into a running container via put_archive, then chown.
+
+    put_archive uses the tar entry's numeric uid/gid (0/root here) and ignores
+    uname/gname: a file of root needs nothing more, the file of any other owner
+    is given to it with chown (the names are those of the container).
 
     Bind-mounted files (e.g. /etc/hosts) cannot have their inode replaced by
     put_archive.  When that fails we fall back to writing the content in-place
@@ -67,7 +92,8 @@ def put_file_in_container(machine_api, op):
             workdir="/",
         )
         return
-    machine_api.exec_run(["chown", op.owner, op.filename], workdir="/")
+    if not _owned_by_root(op.owner):
+        machine_api.exec_run(["chown", op.owner, op.filename], workdir="/")
 
 
 def append_to_file_in_container(machine_api, op):
@@ -122,12 +148,14 @@ def idempotent_append_to_file_in_container(machine_api, op):
 
 def deploy_exetests(lab):
     """Deploy exetests.py into all containers (used by standalone labs with no srelab_dir)."""
-    for machine_name, machine in lab.machines.items():
+    def push(_machine_name, machine):
         with tempfile.TemporaryFile() as f:
             with tarfile.open(fileobj=f, mode="w|") as tar:
                 tar.add(params.exetests_path, arcname=params.exetests_machines_path, filter=_force_root)
             f.seek(0)
             machine.api_object.put_archive("/", f)
+
+    _on_every_machine(lab, push)
 
 
 def copy_state_files(lab, state, srelab_dir) -> dict:
@@ -135,14 +163,14 @@ def copy_state_files(lab, state, srelab_dir) -> dict:
     (plus ``exetests.py`` for the ``initial`` state).
 
     Returns ``{machine_name: [source directories that existed and were pushed]}``: an empty list
-    when only ``exetests.py`` went in, machines that received nothing are absent.
+    when only ``exetests.py`` went in, machines that received nothing are absent.  The machines
+    are served together (``_on_every_machine``); the result is in the order of the lab.
     """
-    pushed = {}
-    for machine_name, machine in lab.machines.items():
+    def push(machine_name, machine):
         src_machine_dir = Path(f"{srelab_dir}/{state}/{machine_name}").resolve()
         src_all_dir = Path(f"{srelab_dir}/{state}/all").resolve()
         if (not os.path.exists(src_machine_dir)) and (not os.path.exists(src_all_dir)) and (state != "initial"):
-            continue
+            return None
         dirs = []
         with tempfile.TemporaryFile() as f:
             with tarfile.open(fileobj=f, mode="w|") as tar:
@@ -158,5 +186,7 @@ def copy_state_files(lab, state, srelab_dir) -> dict:
                     tar.add(params.exetests_path, arcname=params.exetests_machines_path, filter=_force_root)
             f.seek(0)
             machine.api_object.put_archive("/", f)
-        pushed[machine_name] = dirs
-    return pushed
+        return dirs
+
+    results = _on_every_machine(lab, push)
+    return {machine_name: dirs for machine_name, dirs in zip(lab.machines, results) if dirs is not None}

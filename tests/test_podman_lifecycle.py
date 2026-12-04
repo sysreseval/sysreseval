@@ -54,10 +54,12 @@ if _HOST_ENGINE != params.container_engine_podman:
 
 from SRE.engine.podman_engine import PodmanEngine, lab_hash_of, project_slices  # noqa: E402
 from test_docker_lifecycle import (  # noqa: E402, F401  (no_exam: a fixture)
-    CHANGES_OF_THE_SAVED_ROUTER, DMZ_PC1, DMZ_R1, DMZ_SRV, FAILING_PRIVILEGED_LAB, HUB_LAB, INSTRUCTOR_LAB, IPV6_LAB,
+    CHANGES_OF_THE_SAVED_ROUTER, DMZ_PC1, DMZ_R1, DMZ_SRV, FAILING_PRIVILEGED_LAB, FILES_LAB, HUB_LAB, INSTRUCTOR_LAB,
+    IPV6_LAB,
     KEYED_LAB, NON_PRIVILEGED_LAB, OLD_PC3, OLD_SRV, PC1, PC2, PC3, PRIVILEGED_INSTRUCTOR_LAB, PRIVILEGED_LAB,
     PROJECTS, R1_VLAN10, ROOT_OWNED_DIRS_CMD, SAVED_WITH_DOCKER, SHARED_LAB, SRE_PY, STUDENT, SWITCH_LAB,
-    _archive_of_another_engine, _assert_instructor_project, _assert_normal_project, _assert_owned_by_sre, _info,
+    _archive_of_another_engine, _assert_instructor_project, _assert_normal_project, _assert_owned_by_sre,
+    _assert_state_files, _info,
     _lab_hash, _operations_log, _project_dirs, _sre, _sre_user, _user_public_dir, _with_inner_archive, no_exam)
 import who_runs_lab  # noqa: E402
 
@@ -228,7 +230,7 @@ def labs_dir():
                        ('outside.py', OUTSIDE_LAB), ('failing_privileged.py', FAILING_PRIVILEGED_LAB),
                        ('instructor_privileged.py', PRIVILEGED_INSTRUCTOR_LAB), ('keyed.py', KEYED_LAB),
                        ('privileged_saved.py', SAVED_PRIVILEGED_LAB), ('who_runs.py', WHO_RUNS_THE_LAB),
-                       ('failing_shared.py', FAILING_SHARED_LAB)):
+                       ('failing_shared.py', FAILING_SHARED_LAB), ('files.py', FILES_LAB)):
         (d / name).write_text(text)
     shutil.copy(SWITCH_LAB, d / 'switch_modes.py')
     for f in d.iterdir():
@@ -538,6 +540,12 @@ class TestCommands:
         assert (r.returncode, r.stdout, r.stderr) == (3, 'out\n', 'err\n')
         r = _sre('exec', running_lab_name, 'nobody', 'true')
         assert r.returncode == 1 and 'device nobody is unknown' in r.stderr
+
+    def test_the_owner_of_the_files_a_state_writes(self, labs_dir, projects):
+        """A file of root is not given to root by a command of its own (the archive it comes in
+        says so, also where a file of another user was); any other owner is."""
+        running_lab_name, lab_hash = _start(projects, labs_dir / 'files.py')
+        _assert_state_files(running_lab_name)
 
     def test_a_terminal(self, labs_dir, projects):
         """`sre connect` in a pseudo-terminal: the shell of the machine, with a terminal type."""
