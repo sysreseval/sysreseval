@@ -1,4 +1,5 @@
 {
+  "@sort": "manual",
   "@weights": {
     "dhcp.py": 45,
     "dns1.py": 30,
@@ -43,24 +44,37 @@
       "en"
     ]
   },
+  "_DRAFT_dummy": null,
   "_DRAFT_misc": {
     "en": "*** Works in progress: various projects not yet completed and tested (some maybe bogus and/or incompletes)",
     "fr": "*** travaux en cours : divers projets non encore finalisés et testés (certains peuvent être buggés et/ou incomplets)"
   },
-  "dhcp.py": {
-    "en": "DHCP (Dynamic Host Configuration Protocol)",
-    "fr": "DHCP (Dynamic Host Configuration Protocol)"
+  "@subtitle linux-admin": {
+    "en": "Linux system administration",
+    "fr": "Administration système Linux"
   },
-  "dns1.py": "DNS 1",
-  "latency.py": {
-    "en": "Latency: measuring the delay of an opaque network in each direction",
-    "fr": "Latence : mesurer le délai d'un réseau opaque dans chaque sens"
+  "@subtitle lan": {
+    "en": "Ethernet and local networks",
+    "fr": "Ethernet et réseaux locaux"
   },
+  "@subtitle ip-transport": {
+    "en": "IP, transport and quality of service",
+    "fr": "IP, transport et qualité de service"
+  },
+  "wireshark.py": "Wireshark",
   "mtu.py": {
     "en": "MTU and path MTU discovery in IPv4 (fragmentation, black hole, GRE tunnel)",
     "fr": "MTU et découverte du PMTU en IPv4 (fragmentation, trou noir, tunnel GRE)"
   },
-  "ssh.py": "SSH",
+  "latency.py": {
+    "en": "Latency: measuring the delay of an opaque network in each direction",
+    "fr": "Latence : mesurer le délai d'un réseau opaque dans chaque sens"
+  },
+  "@subtitle routing": {
+    "de": "Routing",
+    "en": "Routing",
+    "fr": "Routage"
+  },
   "static_routing.py": {
     "en": "Static routing",
     "fr": "Routage statique"
@@ -69,5 +83,38 @@
     "en": "Traceroute and TTL: tracing a path, routing loops, asymmetric paths",
     "fr": "Traceroute et TTL : tracer un chemin, boucles de routage, chemins asymétriques"
   },
-  "wireshark.py": "Wireshark"
+  "@subtitle mpls-overlays-sdn": {
+    "en": "MPLS, overlays and SDN",
+    "fr": "MPLS, overlays et SDN"
+  },
+  "@subtitle firewalls": {
+    "en": "Firewalls and NAT",
+    "fr": "Pare-feu et NAT"
+  },
+  "@subtitle vpn": {
+    "en": "Tunnels and VPN",
+    "fr": "Tunnels et VPN"
+  },
+  "ssh.py": "SSH",
+  "@subtitle security": {
+    "en": "Security",
+    "fr": "Sécurité"
+  },
+  "@subtitle services": {
+    "en": "Network services",
+    "fr": "Services réseau"
+  },
+  "dhcp.py": {
+    "en": "DHCP (Dynamic Host Configuration Protocol)",
+    "fr": "DHCP (Dynamic Host Configuration Protocol)"
+  },
+  "dns1.py": "DNS 1",
+  "@subtitle monitoring": {
+    "en": "Monitoring and logging",
+    "fr": "Supervision et journalisation"
+  },
+  "@subtitle automation": {
+    "en": "Automation and containers",
+    "fr": "Automatisation et conteneurs"
+  }
 }
