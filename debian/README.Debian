@@ -28,9 +28,10 @@ set in /etc/sysreseval/params.py:
 
 The package runs sysreseval-podman-setup when it is installed: the subordinate ids and the
 user manager of the sre user, /var/lib/sre/podman (the configuration and the images of the
-engine: a local disk, never NFS), the key quota of the machines that run systemd, on a host
-without Docker the unit sre-host-address.service, which gives the host the address the machines
-reach it at (172.17.0.1, the one of the bridge of Docker), and on a host with the AppArmor
+engine: a local disk, never NFS), the key quota of the machines that run systemd, the unit
+sre-host-address.service, which gives the host the address the machines reach it at (172.17.0.1,
+the one of the default bridge of Docker) unless Docker starts at boot with a bridge that has it,
+and on a host with the AppArmor
 profile of tcpdump two lines in /etc/apparmor.d/local/usr.bin.tcpdump, without which nothing in
 a machine can end a tcpdump (timeout, kill).  The command changes nothing when
 run again and says what the engine would refuse on the host; run it yourself after changing
