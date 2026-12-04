@@ -338,9 +338,15 @@ def _served_ports(lab_hash) -> dict:
 
 
 def _tcp_ask(port, sent=b'hello'):
+    """The answer of the service, read to its end: the service closes first, so does the relay,
+    and its side of the connection then keeps the port for a minute (TIME-WAIT).  Nothing at
+    all is the answer of a port whose service does not listen yet."""
     with socket.create_connection(('127.0.0.1', port), timeout=5) as connection:
         connection.sendall(sent)
-        return connection.recv(100)
+        answer = b''
+        while chunk := connection.recv(100):
+            answer += chunk
+        return answer
 
 
 def _udp_ask(port, sent=b'query'):
@@ -350,21 +356,27 @@ def _udp_ask(port, sent=b'query'):
         return client.recv(100)
 
 
-def _until(ask, seconds=20):
-    """What *ask()* answers once the service is up (it is started in the machine by the test)."""
+def _until(ask, wanted, seconds=20):
+    """What *ask()* answers once the service is up (it is started in the machine by the test):
+    *wanted*, or its last answer (None for an error) when the time is over."""
     deadline = time.monotonic() + seconds
     while True:
         try:
-            return ask()
+            answer = ask()
         except OSError:
-            if time.monotonic() > deadline:
-                raise
-            time.sleep(0.5)
+            answer = None
+        if answer == wanted or time.monotonic() > deadline:
+            return answer
+        time.sleep(0.25)
 
 
 def _free(protocol, port) -> bool:
+    """Whether nobody listens on the TCP port, or has the UDP port.  The connections a listener
+    that is gone closed first still keep a TCP port for a minute: not somebody listening."""
     kind = socket.SOCK_DGRAM if protocol == 'udp' else socket.SOCK_STREAM
     with socket.socket(socket.AF_INET, kind) as probe:
+        if protocol != 'udp':
+            probe.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
         try:
             probe.bind(('', port))
         except OSError:
@@ -384,8 +396,8 @@ class TestThePublishedPorts:
         router = _machine(vm_client, lab_hash, 'router')
         for service in (TCP_SERVICE, UDP_SERVICE):
             router.exec_run(['python3', '-c', service], detach=True)
-        assert _until(lambda: _tcp_ask(tcp)) == b'from-router:hello'
-        assert _until(lambda: _udp_ask(udp)) == b'from-router:query'
+        assert _until(lambda: _tcp_ask(tcp), b'from-router:hello') == b'from-router:hello'
+        assert _until(lambda: _udp_ask(udp), b'from-router:query') == b'from-router:query'
         assert _tcp_ask(tcp, b'again') == b'from-router:again'
         # the same port asked by another project: refused before anything is made
         (kvm_labs / 'same_port.py').write_text(PUBLISHED_PORT_LAB.replace("'184XX:80/tcp'", f"'{tcp}:80/tcp'"))
@@ -398,6 +410,11 @@ class TestThePublishedPorts:
         # the ports are closed with the project
         assert _served_ports(lab_hash) == {}
         assert _free('tcp', tcp) and _free('udp', udp)
+        # and a project may ask the same port at once, though the connections the relay closed
+        # keep it for a minute
+        again, again_hash = _start(projects, kvm_labs / 'same_port.py', *CHOSEN)
+        assert _served_ports(again_hash)['tcp'] == (tcp, None)
+        _stop(vm_client, again, again_hash)
 
 
 AS_ANOTHER_USER = r'''

@@ -242,10 +242,17 @@ def _first_unprivileged_port() -> int:
 
 
 def _port_is_free(protocol: str, number: int) -> bool:
-    """Whether *number* can be listened on (every IPv4 address of the host, where the relay
-    publishes it), as ``lib_sre`` chooses the port of an ``XX`` port."""
+    """Whether the relay can publish *number* (on every IPv4 address of the host): whether the
+    port can be bound as the relay binds it.  For TCP that is with ``SO_REUSEADDR``: somebody
+    listening on the port still refuses it, the connections of a listener that is gone do
+    not.  A connection the relay closed first keeps its port for a minute (TIME-WAIT), and
+    without the option a lab that asks the port of a project just stopped was refused during
+    that minute (measured on a workstation, 2026-12-04: 59 s).  ``lib_sre`` chooses the port
+    of an ``XX`` port without the option: it passes over such a port, which costs nothing."""
     kind = socket.SOCK_DGRAM if protocol == 'udp' else socket.SOCK_STREAM
     with socket.socket(socket.AF_INET, kind) as probe:
+        if protocol != 'udp':
+            probe.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
         try:
             probe.bind(('', number))
         except OSError:

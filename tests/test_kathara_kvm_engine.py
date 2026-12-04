@@ -804,6 +804,32 @@ class TestThePublishedPorts:
             engine.undeploy('h')
             assert time.monotonic() - started < 0.1
 
+    def test_a_port_is_taken_while_somebody_listens_on_it(self):
+        """The question asked before a start is whether the relay can publish the port.  A
+        listener refuses it; a listener that is gone does not, even while a connection it
+        closed first still keeps the port (TIME-WAIT, a minute on Linux): the relay binds
+        with SO_REUSEADDR, and so does the question.  Else a lab asking the port of a project
+        that was just stopped is refused."""
+        with socket.socket() as listener:
+            listener.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
+            listener.bind(('', 0))
+            listener.listen(1)
+            port = listener.getsockname()[1]
+            assert not kathara_kvm_engine._port_is_free('tcp', port)
+            with socket.create_connection(('127.0.0.1', port), timeout=5) as client:
+                served, _ = listener.accept()
+                served.close()                      # the side of the listener closes first
+                assert client.recv(1) == b''
+        assert kathara_kvm_engine._port_is_free('tcp', port)
+
+    def test_a_udp_port_is_taken_while_a_socket_has_it(self):
+        with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as other:
+            other.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)     # whatever the other asked
+            other.bind(('', 0))
+            port = other.getsockname()[1]
+            assert not kathara_kvm_engine._port_is_free('udp', port)
+        assert kathara_kvm_engine._port_is_free('udp', port)
+
     def test_what_the_relay_writes_that_is_not_an_entry(self, engine, ports):
         for content in ('', '[]', '{"ports": 3}', '{"ports": [{"protocol": "tcp"}, {"port": "x"}, 5]}'):
             ports.status.write_text(content)
