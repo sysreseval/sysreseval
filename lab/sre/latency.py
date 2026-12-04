@@ -48,7 +48,8 @@ default_language = 'fr'
 tr = make_tr(default_language)
 
 title = tr("Latence : mesurer le délai d'un réseau opaque dans chaque sens",
-           en="Latency: measuring the delay of an opaque network in each direction")
+           en="Latency: measuring the delay of an opaque network in each direction",
+           de="Latenz: die Verzögerung eines undurchsichtigen Netzes in jeder Richtung messen")
 shared_path = True
 allow_self_grade = True
 no_mark_on_self_grade = True
@@ -414,12 +415,14 @@ qui n'arrive pas ici.
     def initial(self):
         self._initial_config()
 
-    # the descriptions of the states are evaluated at import time, before _TRANSLATIONS: inline English too
+    # the descriptions of the states are evaluated at import time, before _TRANSLATIONS: inline English and German too
     @sre_state(user_allowed=True,
                description=tr("Retour à l'état de départ (routes supprimées, routage désactivé, etc..) - "
                               "vos réponses sont conservées",
                               en="Back to the initial state (routes removed, forwarding off, etc.) - "
-                                 "your answers are kept"))
+                                 "your answers are kept",
+                              de="Zurück zum Ausgangszustand (Routen gelöscht, Routing deaktiviert usw.) - "
+                                 "Ihre Antworten bleiben erhalten"))
     def reset(self):
         """Back to the initial state, the students' answers apart.  On every machine (x included,
         harmless there): the main routing table flushed (the connected routes too: ``ip addr add``
@@ -445,7 +448,10 @@ qui n'arrive pas ici.
                               "le lien lent de m2 est remis en place",
                               en="Reference solution: routes of m1 and m3 via x (question 1), forwarding on m1, m2, "
                                  "m3, default route of gw, rings net1 and net2 and local path (question 2); "
-                                 "the slow link of m2 is set up again"))
+                                 "the slow link of m2 is set up again",
+                              de="Referenzlösung: Routen von m1 und m3 über x (Frage 1), Routing auf m1, m2, m3, "
+                                 "Default-Route von gw, Schleifen net1 und net2 und lokaler Weg (Frage 2); "
+                                 "der langsame Link von m2 wird wiederhergestellt"))
     def final(self):
         """Reference solution (idempotent): the routes of both questions, forwarding on the ring
         routers, the slow link of m2 again (a student may have removed its qdiscs)."""
@@ -551,6 +557,7 @@ class Grade(Grade0):
         # ---------------- organisation ----------------------------------------------------
         self.question_dummy(
             title=tr("Organisation du TP"),
+            hash="31233382df6faa64590a87708da7c61877c081a6818506cd05c1943bef994ba1",
             description=tr("""
 Lisez l'onglet **Informations** : il présente la latence et le RTT, la mesure avec `ping`, la
 méthode de la boucle, les captures et les commandes de routage utiles.
@@ -613,6 +620,7 @@ toute la solution et remplit les formulaires.
         q1 = self.question_form(
             section=self.section(0),
             title=tr("Latence totale à travers x"),
+            hash="dccd61ca31454d0d1c66abcbb306cb3afafd173defaad8f8979118ce8d1f07f4",
             description=tr("""
 1. Sur `m1`, ajoutez une route vers le réseau `x3` (celui de `m3` du côté de `x`) par `x` ; sur
    `m3`, une route vers le réseau `x1` par `x`. Vérifiez chaque route avec `ip route get`.
@@ -669,6 +677,7 @@ de `m1` vers `m3_x3` lancé par l'évaluation reçoit des réponses et son RTT m
         q2 = self.question_form(
             section=self.section(0),
             title=tr("Latence de x dans chaque sens"),
+            hash="010db69f425be5d461db3831f209828e714b3d66acbfda8507c7f930bd33e55f",
             description=tr("""
 La méthode est décrite dans l'onglet **Informations**, section @@ref:ring@@ (les captures : section
 @@ref:capture@@). Les réseaux fantômes `net1` et `net2` du plan d'adressage n'appartiennent à
@@ -1355,5 +1364,605 @@ ping -n -c 1 -t 5 DEST         # TTL 5: the fifth router drops the packet and an
         'route de m1 vers le réseau x3 par x': 'route from m1 to the network x3 via x',
         'route de m3 vers le réseau x1 par x': 'route from m3 to the network x1 via x',
         "un ping de m1 vers m3 traverse x à l'aller et au retour (RTT attendu)": 'a ping from m1 to m3 crosses x on the way out and on the way back (expected RTT)',
+    },
+    'de': {
+        """
+### @@sec@@ Le principe
+
+On choisit un **réseau fantôme**, un préfixe que personne ne possède, et on le route **en cercle** :
+chaque routeur de l'anneau envoie ce réseau au routeur suivant. Un paquet destiné à ce réseau,
+injecté dans l'anneau depuis l'extérieur, fait le tour, revient au premier routeur, qui le renvoie…
+jusqu'à l'expiration de son TTL : le routeur qui reçoit un TTL de 1 le jette et renvoie *time
+exceeded* à l'émetteur, s'il a une route vers lui. Sur une machine de l'anneau, une capture montre le
+paquet **à chaque tour** : l'intervalle entre deux passages est la **période** de la boucle, la somme
+des délais de tous les liens et routeurs de l'anneau **dans le sens de la boucle**. Le même paquet,
+la même horloge : aucune synchronisation n'est nécessaire.
+
+Si un seul tronçon de l'anneau est lent dans ce sens, la période vaut son délai plus les petits
+délais des autres tronçons. En routant un **second** réseau fantôme en cercle **dans l'autre sens**,
+on mesure de la même façon le délai du tronçon dans l'autre sens.
+
+### @@sec@@ Le calcul
+
+Soit A le délai du tronçon lent dans le sens de la première boucle et B dans le sens de la seconde :
+
+- période de la boucle 1 = A + (délais des autres tronçons, dans le sens 1) ;
+- période de la boucle 2 = B + (délais des autres tronçons, dans le sens 2).
+
+Les autres tronçons s'estiment avec un `ping` qui emprunte **seulement** ces tronçons, sans le
+tronçon lent : son RTT est deux fois le chemin local, donc **délai local ≈ RTT local / 2**. D'où
+A ≈ période 1 − RTT local / 2 et B ≈ période 2 − RTT local / 2. Vérification : A + B doit retrouver
+le RTT d'un `ping` qui traverse le tronçon lent à l'aller **et** au retour.
+
+### @@sec@@ Les pièges
+
+- Le paquet doit être injecté **depuis l'extérieur** de l'anneau. Linux jette un paquet à router
+  dont l'adresse source est l'une de ses propres adresses (*martian source*, paramètre
+  `net.ipv4.conf.all.accept_local = 0`) : un `ping` lancé depuis un routeur de l'anneau disparaît dès
+  son premier retour sur ce routeur.
+- Le **premier tour** est plus long : une résolution ARP à chaque saut. Mesurez à partir du
+  deuxième passage, ou lancez un second `ping`.
+- Chaque routeur de l'anneau doit avoir le **routage activé** (`ip_forward`) et une route vers le
+  réseau fantôme **vers le routeur suivant**. Une route manquante arrête le paquet : *Destination
+  unreachable*, ou rien du tout.
+- Le TTL limite le nombre de tours : 64 au départ et quatre routeurs par tour font 16 tours ;
+  `ping -t` en fait moins. Le routeur qui reçoit un TTL de 1 ne répond *time exceeded* que s'il a une
+  route vers l'émetteur, et s'il n'est pas muet.
+- Le `ping` local de la correction doit suivre exactement les tronçons locaux de l'anneau et aucun
+  autre : vérifiez son chemin (`ip route get`, `traceroute -n`).
+""": """
+### @@sec@@ Das Prinzip
+
+Man wählt ein **Phantomnetz**, ein Präfix, das niemandem gehört, und routet es **im Kreis**:
+Jeder Router des Rings schickt dieses Netz zum nächsten Router. Ein Paket für dieses Netz, das von
+außen in den Ring eingespeist wird, läuft einmal herum und kommt zum ersten Router zurück, der es
+erneut weiterschickt … bis seine TTL abläuft: Der Router, der eine TTL von 1 empfängt, verwirft es
+und schickt *time exceeded* an den Absender zurück, sofern er eine Route zu ihm hat. Auf einer
+Maschine des Rings zeigt ein Mitschnitt das Paket **in jeder Runde**: Der Abstand zwischen zwei
+Durchgängen ist die **Periode** der Schleife, die Summe der Verzögerungen aller Links und Router des
+Rings **in Richtung der Schleife**. Dasselbe Paket, dieselbe Uhr: Es ist keine Synchronisation nötig.
+
+Ist nur eine einzige Teilstrecke des Rings in dieser Richtung langsam, so ist die Periode gleich
+ihrer Verzögerung plus den kleinen Verzögerungen der anderen Teilstrecken. Routet man ein **zweites**
+Phantomnetz **in der Gegenrichtung** im Kreis, misst man auf dieselbe Weise die Verzögerung der
+Teilstrecke in der anderen Richtung.
+
+### @@sec@@ Die Berechnung
+
+Sei A die Verzögerung der langsamen Teilstrecke in Richtung der ersten Schleife und B die in
+Richtung der zweiten:
+
+- Periode der Schleife 1 = A + (Verzögerungen der anderen Teilstrecken, in Richtung 1);
+- Periode der Schleife 2 = B + (Verzögerungen der anderen Teilstrecken, in Richtung 2).
+
+Die anderen Teilstrecken schätzt man mit einem `ping` ab, der **nur** diese Teilstrecken nutzt, ohne
+die langsame: Seine RTT ist das Doppelte des lokalen Wegs, also **lokale Verzögerung ≈ lokale RTT / 2**.
+Daraus folgt A ≈ Periode 1 − lokale RTT / 2 und B ≈ Periode 2 − lokale RTT / 2. Probe: A + B muss die
+RTT eines `ping` ergeben, der die langsame Teilstrecke auf dem Hinweg **und** auf dem Rückweg
+durchquert.
+
+### @@sec@@ Die Fallstricke
+
+- Das Paket muss **von außerhalb** des Rings eingespeist werden. Linux verwirft ein weiterzuleitendes
+  Paket, dessen Quelladresse eine seiner eigenen Adressen ist (*martian source*, Parameter
+  `net.ipv4.conf.all.accept_local = 0`): Ein `ping`, der auf einem Router des Rings gestartet wird,
+  verschwindet bei seiner ersten Rückkehr zu diesem Router.
+- Die **erste Runde** dauert länger: eine ARP-Auflösung bei jedem Hop. Messen Sie ab dem zweiten
+  Durchgang oder starten Sie einen zweiten `ping`.
+- Auf jedem Router des Rings muss das **Routing aktiviert** sein (`ip_forward`), und er braucht eine
+  Route zum Phantomnetz **über den nächsten Router**. Eine fehlende Route hält das Paket an:
+  *Destination unreachable* oder gar nichts.
+- Die TTL begrenzt die Anzahl der Runden: 64 zu Beginn und vier Router pro Runde ergeben 16 Runden;
+  mit `ping -t` sind es weniger. Der Router, der eine TTL von 1 empfängt, antwortet nur dann mit
+  *time exceeded*, wenn er eine Route zum Absender hat und nicht stumm ist.
+- Der lokale `ping` der Korrektur muss genau den lokalen Teilstrecken des Rings folgen und keinen
+  anderen: Prüfen Sie seinen Weg (`ip route get`, `traceroute -n`).
+""",
+        """
+**Pour l'enseignant.** Délais de `x` : **{a} ms** de m1 vers m3 (netem sur eth1 de `x`) et **{b} ms**
+de m3 vers m1 (eth0) ; lien lent de `m2` : {local} ms par interface. Valeurs attendues : RTT de la
+question 1 ≈ {total} ms ; période de la boucle 1 (`net1`) ≈ {period1} ms et de la boucle 2 (`net2`)
+≈ {period2} ms ; RTT du `ping` local gw ↔ m3 par m2 ≈ {local_rtt} ms. Chaque question se termine
+par sa solution pour ces valeurs ; l'état `final` (onglet *Appliquer une configuration*) applique
+toute la solution et remplit les formulaires.
+""": """
+**Für die Lehrkraft.** Verzögerungen von `x`: **{a} ms** von m1 nach m3 (netem auf eth1 von `x`) und
+**{b} ms** von m3 nach m1 (eth0); langsamer Link von `m2`: {local} ms pro Interface. Erwartete Werte:
+RTT der Frage 1 ≈ {total} ms; Periode der Schleife 1 (`net1`) ≈ {period1} ms und der Schleife 2
+(`net2`) ≈ {period2} ms; RTT des lokalen `ping` gw ↔ m3 über m2 ≈ {local_rtt} ms. Jede Frage endet
+mit ihrer Lösung für diese Werte; der Zustand `final` (Reiter *Konfiguration anwenden*) wendet die
+ganze Lösung an und füllt die Formulare aus.
+""",
+        """
+**Revenir à l'état initial.** Par l'onglet *Appliquer une configuration*, vous pouvez remettre toutes les
+machines dans leur état de départ : routes supprimées, routage désactivé, files d'attente retirées
+puis délais de `m2` et de `x` remis en place, caches ARP vidés. Vos réponses sont conservées.
+
+**Conseils.** Utilisez `-n` partout (pas de résolution inverse des noms) ; `ping -n -c 10 -i 0.2` et sa ligne
+`rtt min/avg/max/mdev` (le premier écho, allongé par les résolutions ARP, fausse la moyenne : lisez
+`min`) ; une capture `tcpdump` dans un second terminal de la machine observée. Les réponses sont en
+**millisecondes** (virgule ou point), avec une tolérance de 10 % + 2 ms.
+
+**Évaluation.** Chaque évaluation lit vos réponses, les routes et `ip_forward` de `gw`, `m1`, `m2` et
+`m3`, lance depuis `m1` un `ping` vers `m3` à travers `x` et, depuis `gw`, un `ping -t 9` vers chaque
+réseau fantôme : le paquet doit faire deux tours de l'anneau, puis `m1` répondre *time exceeded* à
+`gw`. Votre configuration doit être en place au moment de l'évaluation.
+""": """
+**Zurück zum Ausgangszustand.** Über den Reiter *Konfiguration anwenden* können Sie alle Maschinen in
+ihren Ausgangszustand zurückversetzen: Routen gelöscht, Routing deaktiviert, Warteschlangen entfernt,
+dann die Verzögerungen von `m2` und `x` wiederhergestellt, ARP-Caches geleert. Ihre Antworten bleiben
+erhalten.
+
+**Tipps.** Verwenden Sie überall `-n` (keine Rückwärtsauflösung der Namen); `ping -n -c 10 -i 0.2` und
+seine Zeile `rtt min/avg/max/mdev` (das erste Echo, durch die ARP-Auflösungen verlängert, verfälscht
+den Mittelwert: Lesen Sie `min` ab); einen `tcpdump`-Mitschnitt in einem zweiten Terminal der
+beobachteten Maschine. Die Antworten werden in **Millisekunden** angegeben (Komma oder Punkt), mit
+einer Toleranz von 10 % + 2 ms.
+
+**Bewertung.** Jede Bewertung liest Ihre Antworten, die Routen und `ip_forward` von `gw`, `m1`, `m2`
+und `m3`, startet von `m1` aus einen `ping` zu `m3` durch `x` und von `gw` aus einen `ping -t 9` zu
+jedem Phantomnetz: Das Paket muss den Ring zweimal umrunden, dann muss `m1` an `gw` *time exceeded*
+zurückschicken. Ihre Konfiguration muss zum Zeitpunkt der Bewertung vorhanden sein.
+""",
+        """
+**Solution.** Sur `m1` : `ip route add {x3} via {x_x1}` ; sur `m3` : `ip route add {x1} via {x_x3}`.
+`ping -n -c 10 -i 0.2 {m3_x3}` depuis `m1` donne un RTT minimal de **{total} ms** ({a} + {b}, plus
+quelques dixièmes) ; le premier écho dure environ {first} ms, les réponses ARP de `x` traversant
+aussi ses files. Le ping depuis `gw` demande une route par défaut sur `gw`, le routage activé sur
+`m1` et une route retour vers `ext` sur `m3` (par `x` ou par `m2`) ; `x` ne répond à aucun ping
+(table nftables `opaque`).
+
+Évaluation : `route_m1_to_x3`, `route_m3_to_x1` (4 points chacune), `ping_through_x` (6 : un `ping`
+de `m1` vers `m3_x3` lancé par l'évaluation reçoit des réponses et son RTT minimal vaut {total} ms à
+10 % + 2 ms près : les deux routes passent par `x`) et `answer_rtt_total` (16 : réponse `{total}`
+à la même tolérance).
+""": """
+**Lösung.** Auf `m1`: `ip route add {x3} via {x_x1}`; auf `m3`: `ip route add {x1} via {x_x3}`.
+`ping -n -c 10 -i 0.2 {m3_x3}` von `m1` aus ergibt eine minimale RTT von **{total} ms** ({a} + {b},
+plus einige Zehntel); das erste Echo dauert etwa {first} ms, weil die ARP-Antworten von `x` ebenfalls
+dessen Warteschlangen durchlaufen. Der Ping von `gw` aus erfordert eine Default-Route auf `gw`,
+aktiviertes Routing auf `m1` und eine Rückroute zu `ext` auf `m3` (über `x` oder über `m2`); `x`
+antwortet auf keinen Ping (nftables-Tabelle `opaque`).
+
+Bewertung: `route_m1_to_x3`, `route_m3_to_x1` (je 4 Punkte), `ping_through_x` (6: Ein von der
+Bewertung gestarteter `ping` von `m1` zu `m3_x3` erhält Antworten und seine minimale RTT beträgt
+{total} ms bei 10 % + 2 ms Toleranz: Beide Routen führen über `x`) und `answer_rtt_total` (16: die
+Antwort `{total}` mit derselben Toleranz).
+""",
+        """
+**Solution.** Sur `m1`, `m2` et `m3` : `sysctl -w net.ipv4.ip_forward=1` ; sur `gw` :
+`ip route add default via {m1_ext}` ; routes retour : sur `m2`, `ip route add {ext} via {m1_l12}` ;
+sur `m3`, `ip route add {ext} via {m2_l23}`.
+
+Boucle 1 (`net1` = `{net1}`) : sur `m1`, `ip route add {net1} via {x_x1}` ; sur `m3`,
+`ip route add {net1} via {m2_l23}` ; sur `m2`, `ip route add {net1} via {m1_l12}`.
+Boucle 2 (`net2` = `{net2}`) : sur `m1`, `ip route add {net2} via {m2_l12}` ; sur `m2`,
+`ip route add {net2} via {m3_l23}` ; sur `m3`, `ip route add {net2} via {x_x3}`.
+Chemin local : sur `m1`, `ip route add {l23} via {m2_l12}`.
+
+Mesures attendues : période de la boucle 1 ≈ **{period1} ms** ({a} + {local}), de la boucle 2 ≈
+**{period2} ms** ({b} + {local}) ; `ping -n -c 10 -i 0.2 {m3_l23}` depuis `gw` : RTT ≈ {local_rtt} ms
+(2 × {local}). D'où A = {period1} − {local} = **{a} ms** (m1 → x → m3) et B = {period2} − {local} =
+**{b} ms** (m3 → x → m1) ; A + B = {total} ms, le RTT de la question 1. Une réponse sans la correction
+({period1} ou {period2}) est hors tolérance.
+
+Évaluation : `ip_forward_m1`, `_m2`, `_m3` (2 points chacun), `route_gw_via_m1` (4 : route par défaut,
+ou `net1` et `net2`, par `m1`), `ring1_routes` et `ring2_routes` (6 chacune, 2 par route),
+`ring1_loop` et `ring2_loop` (6 chacune : `ping -t 9` depuis `gw` vers `{target1}` / `{target2}`, deux
+tours puis *time exceeded* émis par `m1`, `{m1_ext}`), `answer_delay_m1_to_m3` et `answer_delay_m3_to_m1`
+(18 chacune, 10 % + 2 ms de tolérance).
+""": """
+**Lösung.** Auf `m1`, `m2` und `m3`: `sysctl -w net.ipv4.ip_forward=1`; auf `gw`:
+`ip route add default via {m1_ext}`; Rückrouten: auf `m2` `ip route add {ext} via {m1_l12}`,
+auf `m3` `ip route add {ext} via {m2_l23}`.
+
+Schleife 1 (`net1` = `{net1}`): auf `m1` `ip route add {net1} via {x_x1}`; auf `m3`
+`ip route add {net1} via {m2_l23}`; auf `m2` `ip route add {net1} via {m1_l12}`.
+Schleife 2 (`net2` = `{net2}`): auf `m1` `ip route add {net2} via {m2_l12}`; auf `m2`
+`ip route add {net2} via {m3_l23}`; auf `m3` `ip route add {net2} via {x_x3}`.
+Lokaler Weg: auf `m1` `ip route add {l23} via {m2_l12}`.
+
+Erwartete Messwerte: Periode der Schleife 1 ≈ **{period1} ms** ({a} + {local}), der Schleife 2 ≈
+**{period2} ms** ({b} + {local}); `ping -n -c 10 -i 0.2 {m3_l23}` von `gw` aus: RTT ≈ {local_rtt} ms
+(2 × {local}). Daraus A = {period1} − {local} = **{a} ms** (m1 → x → m3) und B = {period2} − {local} =
+**{b} ms** (m3 → x → m1); A + B = {total} ms, die RTT der Frage 1. Eine Antwort ohne die Korrektur
+({period1} oder {period2}) liegt außerhalb der Toleranz.
+
+Bewertung: `ip_forward_m1`, `_m2`, `_m3` (je 2 Punkte), `route_gw_via_m1` (4: eine Default-Route
+oder `net1` und `net2` über `m1`), `ring1_routes` und `ring2_routes` (je 6, 2 pro Route), `ring1_loop`
+und `ring2_loop` (je 6: `ping -t 9` von `gw` zu `{target1}` / `{target2}`, zwei Runden, dann ein
+*time exceeded*, gesendet von `m1`, `{m1_ext}`), `answer_delay_m1_to_m3` und `answer_delay_m3_to_m1`
+(je 18, Toleranz 10 % + 2 ms).
+""",
+        """
+**Sommaire**
+""": """
+**Inhalt**
+""",
+        """
+1. Sur `m1`, ajoutez une route vers le réseau `x3` (celui de `m3` du côté de `x`) par `x` ; sur
+   `m3`, une route vers le réseau `x1` par `x`. Vérifiez chaque route avec `ip route get`.
+2. Depuis `m1`, `ping -n -c 10 -i 0.2 m3_x3` : les échos traversent `x` à l'aller (m1 → x → m3) et
+   au retour (m3 → x → m1). Relevez le RTT (`min` de la ligne `rtt min/avg/max/mdev` : le premier
+   écho est allongé par les résolutions ARP, dont les réponses traversent aussi `x`).
+3. Essayez `ping m3_x3` depuis `gw` : que manque-t-il pour que ce ping passe ? Et `ping x_x1` ou
+   `ping x_x3` depuis `m1` : pourquoi n'y a-t-il pas de réponse ? (non noté)
+
+- RTT de `m1` vers `m3` à travers `x` (`min`), en ms : @@{rtt_total:[0-9.,]+}@@
+""": """
+1. Fügen Sie auf `m1` eine Route zum Netz `x3` (dem Netz von `m3` auf der Seite von `x`) über `x`
+   hinzu, auf `m3` eine Route zum Netz `x1` über `x`. Prüfen Sie jede Route mit `ip route get`.
+2. Führen Sie auf `m1` `ping -n -c 10 -i 0.2 m3_x3` aus: Die Echos durchqueren `x` auf dem Hinweg
+   (m1 → x → m3) und auf dem Rückweg (m3 → x → m1). Notieren Sie die RTT (`min` der Zeile
+   `rtt min/avg/max/mdev`: Das erste Echo ist durch die ARP-Auflösungen verlängert, deren Antworten
+   ebenfalls `x` durchqueren).
+3. Versuchen Sie `ping m3_x3` von `gw` aus: Was fehlt, damit dieser Ping durchkommt? Und `ping x_x1`
+   oder `ping x_x3` von `m1` aus: Warum gibt es keine Antwort? (nicht bewertet)
+
+- RTT von `m1` zu `m3` durch `x` (`min`), in ms: @@{rtt_total:[0-9.,]+}@@
+""",
+        """
+La **latence** d'un chemin est le temps que met un paquet pour aller de l'émetteur au destinataire :
+le **délai aller simple** (*one-way delay*). Il additionne, lien par lien, le temps de **propagation**
+(la vitesse du signal : environ 200 000 km/s dans une fibre, soit 5 µs par km), le temps
+d'**émission** (taille du paquet divisée par le débit : 12 µs pour 1500 octets à 1 Gbit/s) et, dans
+chaque équipement traversé, le temps de traitement et surtout le temps d'**attente en file** quand le
+lien de sortie est occupé. La variation de ce délai d'un paquet à l'autre est la **gigue** (*jitter*).
+Ordres de grandeur : moins d'une milliseconde dans un réseau local, 10 à 30 ms entre deux villes
+d'Europe, 80 à 100 ms pour traverser l'Atlantique, 250 ms d'aller simple par un satellite
+géostationnaire (36 000 km d'altitude).
+
+Le **RTT** (*round-trip time*, temps aller-retour) est ce que mesure `ping` : délai aller, temps de
+réponse du destinataire et délai retour. Rien n'oblige les deux sens à être égaux
+(section @@ref:oneway@@).
+
+Latence et **débit** sont deux grandeurs indépendantes : un lien peut avoir un gros débit et une
+grande latence (un satellite à 100 Mbit/s et 500 ms de RTT). Les protocoles faits d'allers-retours
+(l'ouverture d'une connexion TCP, une requête DNS, une page web et ses dizaines de requêtes) souffrent
+de la latence quel que soit le débit : c'est pourquoi on la mesure.
+""": """
+Die **Latenz** eines Pfads ist die Zeit, die ein Paket braucht, um vom Absender zum Empfänger zu
+gelangen: die **Einwegverzögerung** (*one-way delay*). Sie summiert Link für Link die
+**Ausbreitungszeit** (die Geschwindigkeit des Signals: etwa 200.000 km/s in einer Glasfaser, also
+5 µs pro km), die **Sendezeit** (Paketgröße geteilt durch die Datenrate: 12 µs für 1500 Byte bei
+1 Gbit/s) und, in jedem durchlaufenen Gerät, die Verarbeitungszeit und vor allem die **Wartezeit in
+der Warteschlange**, wenn der ausgehende Link belegt ist. Die Schwankung dieser Verzögerung von einem
+Paket zum nächsten ist der **Jitter**. Größenordnungen: weniger als eine Millisekunde in einem lokalen
+Netz, 10 bis 30 ms zwischen zwei europäischen Städten, 80 bis 100 ms für die Überquerung des
+Atlantiks, 250 ms in einer Richtung über einen geostationären Satelliten (36.000 km Höhe).
+
+Die **RTT** (*round-trip time*, Paketumlaufzeit) ist das, was `ping` misst: Hinwegverzögerung,
+Antwortzeit des Empfängers und Rückwegverzögerung. Nichts garantiert, dass beide Richtungen gleich
+sind (Abschnitt @@ref:oneway@@).
+
+Latenz und **Datenrate** sind zwei unabhängige Größen: Ein Link kann eine hohe Datenrate und eine hohe
+Latenz haben (ein Satellit mit 100 Mbit/s und 500 ms RTT). Protokolle, die aus Round Trips bestehen
+(der Aufbau einer TCP-Verbindung, eine DNS-Anfrage, eine Webseite mit ihren Dutzenden von Anfragen),
+leiden unter der Latenz, wie hoch die Datenrate auch sein mag: Deshalb misst man sie.
+""",
+        """
+La méthode est décrite dans l'onglet **Informations**, section @@ref:ring@@ (les captures : section
+@@ref:capture@@). Les réseaux fantômes `net1` et `net2` du plan d'adressage n'appartiennent à
+personne ; `x` route `net1` vers `m3` et `net2` vers `m1`.
+
+1. Activez le routage sur `m1`, `m2` et `m3` (`sysctl -w net.ipv4.ip_forward=1`), donnez à `gw`
+   une route par défaut par `m1`, et aux routeurs une route retour vers `ext` qui évite `x` : sur
+   `m2` par `m1`, sur `m3` par `m2` (ils pourront ainsi répondre à `gw`).
+2. **Boucle 1** (sens m1 → x → m3). Routez `net1` en cercle : sur `m1` par `x`, sur `m3` par `m2`,
+   sur `m2` par `m1`.
+3. Sur `m1`, lancez `tcpdump -n -i eth1 -ttt icmp` (`eth1` : vers `x`) ; depuis `gw`,
+   `ping -n -c 1 -W 5 ADRESSE` vers une adresse quelconque de `net1`. Le paquet fait seize tours
+   (TTL 64, quatre routeurs par tour) : la capture montre un passage par tour et l'intervalle entre
+   deux passages est la **période** de la boucle. Relevez-la en ignorant le premier intervalle (les
+   résolutions ARP) ; après le seizième passage, `m2` jette le paquet et `gw` reçoit son
+   *time exceeded*.
+4. **Boucle 2** (sens m3 → x → m1). Routez `net2` dans l'autre sens : sur `m1` par `m2`, sur `m2`
+   par `m3`, sur `m3` par `x`. Même mesure depuis `gw` vers une adresse de `net2` : sur `m1` le
+   paquet sort alors par `eth2` et revient par `eth1` (quinze passages : `x` jette le paquet au
+   seizième tour, sans rien dire).
+5. **Délais locaux.** Sur `m1`, routez le réseau `l23` par `m2` : le chemin gw → m1 → m2 → m3 évite
+   `x` dans les deux sens. Depuis `gw`, `ping -n -c 10 -i 0.2 m3_l23` suit ce chemin à l'aller et
+   au retour : le délai d'un sens est la moitié du RTT moyen.
+6. Calculez les deux latences de `x` (période − RTT local / 2) et vérifiez que leur somme retrouve
+   la latence totale de la question 1. Laissez toutes les routes en place : l'évaluation fait
+   tourner les deux boucles.
+
+- Latence de `x` dans le sens m1 → x → m3, en ms : @@{delay_m1_to_m3:[0-9.,]+}@@
+- Latence de `x` dans le sens m3 → x → m1, en ms : @@{delay_m3_to_m1:[0-9.,]+}@@
+""": """
+Die Methode ist im Reiter **Informationen** beschrieben, Abschnitt @@ref:ring@@ (die Mitschnitte: Abschnitt
+@@ref:capture@@). Die Phantomnetze `net1` und `net2` des Adressplans gehören niemandem; `x` routet
+`net1` zu `m3` und `net2` zu `m1`.
+
+1. Aktivieren Sie das Routing auf `m1`, `m2` und `m3` (`sysctl -w net.ipv4.ip_forward=1`), geben Sie
+   `gw` eine Default-Route über `m1` und den Routern eine Rückroute zu `ext`, die `x` umgeht: auf
+   `m2` über `m1`, auf `m3` über `m2` (so können sie `gw` antworten).
+2. **Schleife 1** (Richtung m1 → x → m3). Routen Sie `net1` im Kreis: auf `m1` über `x`, auf `m3`
+   über `m2`, auf `m2` über `m1`.
+3. Starten Sie auf `m1` `tcpdump -n -i eth1 -ttt icmp` (`eth1`: zu `x`); von `gw` aus
+   `ping -n -c 1 -W 5 ADRESSE` zu einer beliebigen Adresse von `net1`. Das Paket läuft sechzehn
+   Runden (TTL 64, vier Router pro Runde): Der Mitschnitt zeigt einen Durchgang pro Runde, und der
+   Abstand zwischen zwei Durchgängen ist die **Periode** der Schleife. Notieren Sie sie und lassen Sie
+   dabei den ersten Abstand außer Acht (die ARP-Auflösungen); nach dem sechzehnten Durchgang verwirft
+   `m2` das Paket und `gw` erhält von ihm ein *time exceeded*.
+4. **Schleife 2** (Richtung m3 → x → m1). Routen Sie `net2` in der Gegenrichtung: auf `m1` über `m2`,
+   auf `m2` über `m3`, auf `m3` über `x`. Dieselbe Messung von `gw` aus zu einer Adresse von `net2`:
+   Auf `m1` geht das Paket dann über `eth2` hinaus und kommt über `eth1` zurück (fünfzehn Durchgänge:
+   `x` verwirft das Paket in der sechzehnten Runde, ohne etwas zu melden).
+5. **Lokale Verzögerungen.** Routen Sie auf `m1` das Netz `l23` über `m2`: Der Weg gw → m1 → m2 → m3
+   umgeht `x` in beiden Richtungen. Von `gw` aus folgt `ping -n -c 10 -i 0.2 m3_l23` diesem Weg auf
+   dem Hin- und auf dem Rückweg: Die Verzögerung einer Richtung ist die Hälfte der mittleren RTT.
+6. Berechnen Sie die beiden Latenzen von `x` (Periode − lokale RTT / 2) und prüfen Sie, dass ihre
+   Summe die Gesamtlatenz der Frage 1 ergibt. Lassen Sie alle Routen bestehen: Die Bewertung lässt
+   beide Schleifen laufen.
+
+- Latenz von `x` in Richtung m1 → x → m3, in ms: @@{delay_m1_to_m3:[0-9.,]+}@@
+- Latenz von `x` in Richtung m3 → x → m1, in ms: @@{delay_m3_to_m1:[0-9.,]+}@@
+""",
+        """
+Lisez l'onglet **Informations** : il présente la latence et le RTT, la mesure avec `ping`, la
+méthode de la boucle, les captures et les commandes de routage utiles.
+
+**Le réseau.** 
+
+- `x` est le **réseau d'un
+opérateur** (une étoile dans le schéma, **sans terminal**) : il route les paquets entre `m1` et `m3`
+avec une **latence inconnue, différente dans chaque sens** (m1 → x → m3 et m3 → x → m1), que vous
+allez mesurer. Il n'émet aucun message ICMP : il ne répond pas à `ping` et ne signale pas les TTL
+expirés. 
+
+Le routage est activé sur `x` et cette machine route `ext` et `l12` par `m1`, `l23`
+par `m3`, le réseau fantôme `net1` par `m3` et le réseau fantôme `net2` par `m1`. Ces deux derniers
+préfixes n'existent nulle part : ils servent à la question 2.
+
+- Le routeur `m2` est relié à `m1` et à `m3` par des **liaisons lentes** : un délai sur
+chacune de ses deux interfaces, visible avec `tc qdisc show` sur `m2` (**ne modifiez pas cela**).
+
+- **Au départ.** Chaque machine a ses adresses (`ip addr`) et un fichier `/etc/hosts` (`ping m3_x3`
+résout le nom), mais **aucune route indirecte n'est configurée** et le routage est **désactivé** (`ip_forward = 0`).
+
+""": """
+Lesen Sie den Reiter **Informationen**: Er stellt die Latenz und die RTT vor, die Messung mit `ping`,
+die Schleifenmethode, die Mitschnitte und die nützlichen Routing-Befehle.
+
+**Das Netz.**
+
+- `x` ist das **Netz eines
+Providers** (ein Stern im Schema, **ohne Terminal**): Es routet die Pakete zwischen `m1` und `m3`
+mit einer **unbekannten Latenz, die in jeder Richtung anders ist** (m1 → x → m3 und m3 → x → m1)
+und die Sie messen werden. Es sendet keine ICMP-Meldung: Es antwortet nicht auf `ping` und meldet
+keine abgelaufenen TTLs.
+
+Das Routing ist auf `x` aktiviert, und diese Maschine routet `ext` und `l12` über `m1`, `l23`
+über `m3`, das Phantomnetz `net1` über `m3` und das Phantomnetz `net2` über `m1`. Diese beiden
+letzten Präfixe existieren nirgends: Sie dienen der Frage 2.
+
+- Der Router `m2` ist mit `m1` und mit `m3` über **langsame Links** verbunden: eine Verzögerung auf
+jedem seiner beiden Interfaces, sichtbar mit `tc qdisc show` auf `m2` (**ändern Sie das nicht**).
+
+- **Zu Beginn.** Jede Maschine hat ihre Adressen (`ip addr`) und eine Datei `/etc/hosts` (`ping m3_x3`
+löst den Namen auf), aber **keine indirekte Route ist konfiguriert** und das Routing ist **deaktiviert** (`ip_forward = 0`).
+
+""",
+        """
+Mesurer un délai aller simple, c'est comparer l'heure d'émission, lue sur l'horloge de l'émetteur, à
+l'heure de réception, lue sur celle du destinataire : il faut deux horloges **synchronisées** bien
+mieux que le délai à mesurer. NTP donne quelques millisecondes à travers Internet, PTP (IEEE 1588)
+la microseconde sur un réseau local équipé pour cela ; c'est ainsi que travaillent les sondes de
+mesure des opérateurs (OWAMP, RFC 4656). Sans cela, un `ping` ne donne que la **somme** des deux sens.
+
+Or les deux sens diffèrent souvent : chemins aller et retour différents (le routage d'Internet est
+largement asymétrique), liaisons dissymétriques (ADSL, satellite avec voie de retour terrestre), file
+d'attente pleine dans un sens seulement. La méthode de ce TP contourne le problème sans horloge
+distante : elle fait **repasser le même paquet par le même point de mesure**, où une seule horloge
+suffit.
+""": """
+Eine Einwegverzögerung zu messen heißt, den Sendezeitpunkt, abgelesen an der Uhr des Absenders, mit
+dem Empfangszeitpunkt, abgelesen an der Uhr des Empfängers, zu vergleichen: Man braucht zwei Uhren,
+die so gut **synchronisiert** sind, dass ihre Abweichung weit unter der zu messenden Verzögerung liegt. NTP erreicht über
+das Internet einige Millisekunden, PTP (IEEE 1588) die Mikrosekunde in einem dafür ausgestatteten
+lokalen Netz; so arbeiten die Messsonden der Provider (OWAMP, RFC 4656). Ohne das liefert ein `ping`
+nur die **Summe** der beiden Richtungen.
+
+Doch die beiden Richtungen unterscheiden sich oft: unterschiedliche Hin- und Rückwege (das Routing des
+Internets ist weitgehend asymmetrisch), asymmetrische Links (ADSL, Satellit mit terrestrischem
+Rückkanal), eine Warteschlange, die nur in einer Richtung voll ist. Die Methode dieses Labors umgeht
+das Problem ohne entfernte Uhr: Sie lässt **dasselbe Paket erneut denselben Messpunkt passieren**, an
+dem eine einzige Uhr genügt.
+""",
+        """
+```
+ip route                                   # la table : une route "proto kernel" par interface (réseaux directement connectés)
+ip route add RÉSEAU/PRÉFIXE via PROCHAIN_SAUT    # route statique ("replace" pour la remplacer, "del" pour la retirer)
+ip route add default via PROCHAIN_SAUT     # la route par défaut (0.0.0.0/0)
+ip route get ADRESSE                       # la route que cette machine utiliserait pour ADRESSE
+sysctl -w net.ipv4.ip_forward=1            # activer le routage (relais des paquets reçus pour d'autres) ; 0 : simple hôte
+cat /proc/sys/net/ipv4/ip_forward          # lire la valeur en cours
+traceroute -n -q 1 -w 1 -m 8 DEST          # les routeurs du chemin aller (un routeur muet donne "*")
+tc qdisc show                              # les files d'émission des interfaces (un "netem delay" est un lien lent)
+```
+
+Le prochain saut d'une route statique doit être une adresse d'un réseau **directement connecté** à
+la machine. Une machine sans route par défaut ne joint que ses propres réseaux ; une machine qui
+reçoit un paquet pour un autre réseau le jette tant que `ip_forward` vaut 0, même si elle a la
+route. Les routes de ce TP sont volatiles : elles disparaissent au redémarrage d'un conteneur, ce
+qui n'arrive pas ici.
+""": """
+```
+ip route                                   # die Tabelle: eine Route "proto kernel" pro Interface (direkt verbundene Netze)
+ip route add NETZ/PRÄFIX via NEXT_HOP      # statische Route ("replace" zum Ersetzen, "del" zum Entfernen)
+ip route add default via NEXT_HOP          # die Default-Route (0.0.0.0/0)
+ip route get ADRESSE                       # die Route, die diese Maschine für ADRESSE verwenden würde
+sysctl -w net.ipv4.ip_forward=1            # Routing aktivieren (Weiterleiten der für andere empfangenen Pakete); 0: reiner Host
+cat /proc/sys/net/ipv4/ip_forward          # den aktuellen Wert lesen
+traceroute -n -q 1 -w 1 -m 8 DEST          # die Router des Hinwegs (ein stummer Router ergibt "*")
+tc qdisc show                              # die Sende-Warteschlangen der Interfaces (ein "netem delay" ist ein langsamer Link)
+```
+
+Der Next Hop einer statischen Route muss eine Adresse eines Netzes sein, das mit der Maschine
+**direkt verbunden** ist. Eine Maschine ohne Default-Route erreicht nur ihre eigenen Netze; eine
+Maschine, die ein Paket für ein anderes Netz empfängt, verwirft es, solange `ip_forward` 0 ist, selbst
+wenn sie die Route hat. Die Routen dieses Labors sind flüchtig: Sie verschwinden beim Neustart eines
+Containers, was hier nicht vorkommt.
+""",
+        """
+```
+tcpdump -n -i eth1 -ttt icmp                      # une interface ; -ttt : délai depuis la ligne précédente
+tcpdump -n -i any -tt icmp                        # toutes les interfaces, horodatage absolu (secondes depuis 1970)
+tcpdump -n -i eth1 -ttt 'dst net 203.0.113.0/24'  # seulement les paquets vers un réseau donné
+tcpdump -n -i eth1 -c 20 -w /shared/boucle.pcap icmp   # 20 paquets dans un fichier, à ouvrir avec Wireshark
+tshark -n -i eth1 -t d icmp                       # tshark : -t d = délai depuis le paquet précédent
+```
+
+Sur une machine de l'anneau, le paquet d'une boucle **entre** par une interface et **sort** par une
+autre à chaque tour : capturer sur **une seule** interface donne une ligne par tour, et avec `-ttt`
+chaque ligne affiche directement la période (`00:00:00.123456` : heures, minutes, secondes et
+microsecondes depuis la ligne précédente). Avec `-i any`, `tcpdump` ajoute le nom de l'interface et
+le sens (`In` / `Out`) devant chaque ligne, et chaque tour apparaît deux fois. Les erreurs ICMP
+s'affichent `ICMP time exceeded in-transit` ; `Ctrl-C` arrête la capture et `-c N` l'arrête après N
+paquets. Un fichier écrit dans `/shared` se retrouve dans le répertoire partagé du projet.
+""": """
+```
+tcpdump -n -i eth1 -ttt icmp                      # ein Interface; -ttt: Zeitabstand zur vorigen Zeile
+tcpdump -n -i any -tt icmp                        # alle Interfaces, absoluter Zeitstempel (Sekunden seit 1970)
+tcpdump -n -i eth1 -ttt 'dst net 203.0.113.0/24'  # nur die Pakete zu einem bestimmten Netz
+tcpdump -n -i eth1 -c 20 -w /shared/schleife.pcap icmp # 20 Pakete in eine Datei, mit Wireshark zu öffnen
+tshark -n -i eth1 -t d icmp                       # tshark: -t d = Zeitabstand zum vorigen Paket
+```
+
+Auf einer Maschine des Rings **tritt** das Paket einer Schleife in jeder Runde über ein Interface
+**ein** und über ein anderes **aus**: Ein Mitschnitt auf **einem einzigen** Interface ergibt eine
+Zeile pro Runde, und mit `-ttt` zeigt jede Zeile direkt die Periode an (`00:00:00.123456`: Stunden,
+Minuten, Sekunden und Mikrosekunden seit der vorigen Zeile). Mit `-i any` setzt `tcpdump` den Namen
+des Interface und die Richtung (`In` / `Out`) vor jede Zeile, und jede Runde erscheint zweimal. Die
+ICMP-Fehler werden als `ICMP time exceeded in-transit` angezeigt; `Ctrl-C` beendet den Mitschnitt und
+`-c N` beendet ihn nach N Paketen. Eine in `/shared` geschriebene Datei landet im gemeinsamen
+Verzeichnis des Projekts.
+""",
+        """
+`ping` envoie un **écho ICMP** (type 8, *echo request*) ; le destinataire renvoie une réponse (type 0,
+*echo reply*) qui recopie la charge utile. `ping` note l'heure d'émission dans cette charge utile,
+la compare à l'heure de réception et affiche le RTT de chaque réponse, puis le résumé
+`rtt min/avg/max/mdev` (minimum, moyenne, maximum, écart type, en ms).
+
+```
+ping -n -c 10 -i 0.2 DEST      # 10 échos à 0,2 s d'intervalle, sans résolution inverse des noms
+ping -n -c 1 -W 5 DEST         # un seul écho, 5 s d'attente de la réponse
+ping -n -c 1 -t 5 DEST         # TTL 5 : le cinquième routeur jette le paquet et répond "Time to live exceeded"
+```
+
+- Le **premier écho** est plus lent : il déclenche une résolution **ARP** sur chaque lien traversé, et
+  les réponses ARP subissent les mêmes files d'attente que les paquets (sur un lien lent, le premier
+  écho coûte à peu près le double). Lisez le **minimum** (`min`) de plusieurs échos, ou la moyenne
+  sans le premier.
+- Chaque routeur traversé décrémente le **TTL** du paquet (64 au départ sous Linux). Celui qui reçoit
+  un TTL de 1 jette le paquet et renvoie à l'émetteur un message ICMP *time exceeded* (type 11), que
+  `ping` affiche `From ADRESSE icmp_seq=1 Time to live exceeded` : l'adresse est celle de l'interface
+  par laquelle le routeur émet l'erreur. `ping` n'affiche pas de temps pour une erreur.
+- Une machine qui n'a aucune route vers la destination répond `Network is unreachable` sans rien
+  émettre ; une destination qui ne répond pas donne `100% packet loss` après l'attente.
+""": """
+`ping` sendet ein **ICMP-Echo** (Typ 8, *echo request*); der Empfänger schickt eine Antwort zurück
+(Typ 0, *echo reply*), welche die Nutzdaten kopiert. `ping` schreibt den Sendezeitpunkt in diese
+Nutzdaten, vergleicht ihn mit dem Empfangszeitpunkt und zeigt die RTT jeder Antwort an, danach die
+Zusammenfassung `rtt min/avg/max/mdev` (Minimum, Mittelwert, Maximum, Standardabweichung, in ms).
+
+```
+ping -n -c 10 -i 0.2 DEST      # 10 Echos im Abstand von 0,2 s, ohne Rückwärtsauflösung der Namen
+ping -n -c 1 -W 5 DEST         # ein einziges Echo, 5 s Wartezeit auf die Antwort
+ping -n -c 1 -t 5 DEST         # TTL 5: Der fünfte Router verwirft das Paket und antwortet "Time to live exceeded"
+```
+
+- Das **erste Echo** ist langsamer: Es löst auf jedem durchquerten Link eine **ARP**-Auflösung aus,
+  und die ARP-Antworten durchlaufen dieselben Warteschlangen wie die Pakete (auf einem langsamen Link
+  kostet das erste Echo ungefähr das Doppelte). Lesen Sie das **Minimum** (`min`) mehrerer Echos ab
+  oder den Mittelwert ohne das erste.
+- Jeder durchquerte Router verringert die **TTL** des Pakets (unter Linux zu Beginn 64). Der Router,
+  der eine TTL von 1 empfängt, verwirft das Paket und schickt dem Absender eine ICMP-Meldung
+  *time exceeded* (Typ 11), die `ping` als `From ADRESSE icmp_seq=1 Time to live exceeded` anzeigt:
+  Die Adresse ist die des Interface, über das der Router den Fehler sendet. `ping` zeigt für einen
+  Fehler keine Zeit an.
+- Eine Maschine, die keine Route zum Ziel hat, antwortet `Network is unreachable`, ohne etwas zu
+  senden; ein Ziel, das nicht antwortet, ergibt nach der Wartezeit `100% packet loss`.
+""",
+        """
+| outil | usage |
+|-------|-------|
+| `ping -n -c N -i 0.2 DEST` | RTT moyen sur N échos (`rtt min/avg/max/mdev`) |
+| `ping -n -c 1 -W S DEST` | un écho, S secondes d'attente |
+| `ping -n -c 1 -t TTL DEST` | un écho au TTL donné (où s'arrête-t-il ?) |
+| `tcpdump -n -i IFACE -ttt icmp` | une ligne par paquet, le délai depuis la précédente |
+| `tshark -n -i IFACE -t d icmp` | idem avec tshark |
+| `ip route add RÉSEAU via SAUT` / `ip route get ADRESSE` | ajouter une route / voir la route utilisée |
+| `sysctl -w net.ipv4.ip_forward=1` | activer le routage |
+| `traceroute -n -q 1 -w 1 -m 8 DEST` | le chemin aller |
+| `tc qdisc show` | les délais artificiels des interfaces (`netem`) |
+""": """
+| Werkzeug | Verwendung |
+|----------|------------|
+| `ping -n -c N -i 0.2 DEST` | mittlere RTT über N Echos (`rtt min/avg/max/mdev`) |
+| `ping -n -c 1 -W S DEST` | ein Echo, S Sekunden Wartezeit |
+| `ping -n -c 1 -t TTL DEST` | ein Echo mit der angegebenen TTL (wo endet es?) |
+| `tcpdump -n -i IFACE -ttt icmp` | eine Zeile pro Paket, der Zeitabstand zur vorigen |
+| `tshark -n -i IFACE -t d icmp` | dasselbe mit tshark |
+| `ip route add NETZ via HOP` / `ip route get ADRESSE` | eine Route hinzufügen / die verwendete Route anzeigen |
+| `sysctl -w net.ipv4.ip_forward=1` | Routing aktivieren |
+| `traceroute -n -q 1 -w 1 -m 8 DEST` | der Hinweg |
+| `tc qdisc show` | die künstlichen Verzögerungen der Interfaces (`netem`) |
+""",
+        """
+| réseau | préfixe | machines (nom dans `/etc/hosts`) |
+|--------|---------|----------------------------------|
+| `ext` | `{ext}` | `gw` (`{gw}`, `gw`), `m1` eth0 (`{m1_ext}`, `m1_ext`) |
+| `x1` | `{x1}` | `m1` eth1 (`{m1_x1}`, `m1_x1`), `x` eth0 (`{x_x1}`, `x_x1`) |
+| `x3` | `{x3}` | `x` eth1 (`{x_x3}`, `x_x3`), `m3` eth0 (`{m3_x3}`, `m3_x3`) |
+| `l23` | `{l23}` | `m3` eth1 (`{m3_l23}`, `m3_l23`), `m2` eth0 (`{m2_l23}`, `m2_l23`) |
+| `l12` | `{l12}` | `m2` eth1 (`{m2_l12}`, `m2_l12`), `m1` eth2 (`{m1_l12}`, `m1_l12`) |
+| `net1` | `{net1}` | réseau fantôme : personne ; `x` le route vers `m3` |
+| `net2` | `{net2}` | réseau fantôme : personne ; `x` le route vers `m1` |
+""": """
+| Netz | Präfix | Maschinen (Name in `/etc/hosts`) |
+|------|--------|----------------------------------|
+| `ext` | `{ext}` | `gw` (`{gw}`, `gw`), `m1` eth0 (`{m1_ext}`, `m1_ext`) |
+| `x1` | `{x1}` | `m1` eth1 (`{m1_x1}`, `m1_x1`), `x` eth0 (`{x_x1}`, `x_x1`) |
+| `x3` | `{x3}` | `x` eth1 (`{x_x3}`, `x_x3`), `m3` eth0 (`{m3_x3}`, `m3_x3`) |
+| `l23` | `{l23}` | `m3` eth1 (`{m3_l23}`, `m3_l23`), `m2` eth0 (`{m2_l23}`, `m2_l23`) |
+| `l12` | `{l12}` | `m2` eth1 (`{m2_l12}`, `m2_l12`), `m1` eth2 (`{m1_l12}`, `m1_l12`) |
+| `net1` | `{net1}` | Phantomnetz: niemand; `x` routet es zu `m3` |
+| `net2` | `{net2}` | Phantomnetz: niemand; `x` routet es zu `m1` |
+""",
+        """L'auto-évaluation ne note pas vos trois réponses chiffrées : seule l'évaluation de l'enseignant les prend en compte.
+""": """Die Selbstbewertung bewertet Ihre drei Zahlenantworten nicht: Nur die Bewertung durch die Lehrkraft berücksichtigt sie.
+""",
+        """L'auto-évaluation note aussi vos trois réponses chiffrées : elle vous dit si une mesure est dans la tolérance.
+""": """Die Selbstbewertung bewertet auch Ihre drei Zahlenantworten: Sie sagt Ihnen, ob eine Messung innerhalb der Toleranz liegt.
+""",
+        'La méthode de la boucle': "Die Schleifenmethode",
+        "Latence : mesurer le délai d'un réseau opaque dans chaque sens": "Latenz: die Verzögerung eines undurchsichtigen Netzes in jeder Richtung messen",
+        'Latence de x dans chaque sens': "Latenz von x in jeder Richtung",
+        'Latence totale à travers x': "Gesamtlatenz durch x",
+        'Latence, RTT et délai aller simple': "Latenz, RTT und Einwegverzögerung",
+        'Mesurer un RTT avec ping': "Eine RTT mit ping messen",
+        'Observer les passages avec tcpdump ou tshark': "Die Durchgänge mit tcpdump oder tshark beobachten",
+        'Organisation du TP': "Aufbau des Labors",
+        'Outils': "Werkzeuge",
+        'Partie 1 — Latence totale à travers x': "Teil 1 — Gesamtlatenz durch x",
+        'Partie 2 — Latence de x dans chaque sens': "Teil 2 — Latenz von x in jeder Richtung",
+        "Pourquoi le délai aller simple n'est pas mesurable directement": "Warum die Einwegverzögerung nicht direkt messbar ist",
+        'Rappels de routage statique sous Linux': "Wiederholung: statisches Routing unter Linux",
+        "Retour à l'état de départ (routes supprimées, routage désactivé, etc..) - vos réponses sont conservées": "Zurück zum Ausgangszustand (Routen gelöscht, Routing deaktiviert usw.) - Ihre Antworten bleiben erhalten",
+        'Solution de référence : routes de m1 et m3 par x (question 1), routage sur m1, m2, m3, route par défaut de gw, boucles net1 et net2 et chemin local (question 2) ; le lien lent de m2 est remis en place': "Referenzlösung: Routen von m1 und m3 über x (Frage 1), Routing auf m1, m2, m3, Default-Route von gw, Schleifen net1 und net2 und lokaler Weg (Frage 2); der langsame Link von m2 wird wiederhergestellt",
+        'boucle 1 : net1 routé par x sur m1, par m2 sur m3, par m1 sur m2': "Schleife 1: net1 auf m1 über x, auf m3 über m2, auf m2 über m1 geroutet",
+        'boucle 1 : un paquet de gw vers net1 fait deux tours (ping -t 9, time exceeded de m1)': "Schleife 1: ein Paket von gw zu net1 läuft zwei Runden (ping -t 9, time exceeded von m1)",
+        'boucle 2 : net2 routé par m2 sur m1, par m3 sur m2, par x sur m3': "Schleife 2: net2 auf m1 über m2, auf m2 über m3, auf m3 über x geroutet",
+        'boucle 2 : un paquet de gw vers net2 fait deux tours (ping -t 9, time exceeded de m1)': "Schleife 2: ein Paket von gw zu net2 läuft zwei Runden (ping -t 9, time exceeded von m1)",
+        'latence de x dans le sens m1 → x → m3': "Latenz von x in Richtung m1 → x → m3",
+        'latence de x dans le sens m3 → x → m1': "Latenz von x in Richtung m3 → x → m1",
+        'latence totale à travers x (RTT m1 → m3)': "Gesamtlatenz durch x (RTT m1 → m3)",
+        'routage activé sur {m}': "Routing auf {m} aktiviert",
+        'route de gw par m1 (par défaut, ou vers net1 et net2)': "Route von gw über m1 (Default-Route oder zu net1 und net2)",
+        'route de m1 vers le réseau x3 par x': "Route von m1 zum Netz x3 über x",
+        'route de m3 vers le réseau x1 par x': "Route von m3 zum Netz x1 über x",
+        "un ping de m1 vers m3 traverse x à l'aller et au retour (RTT attendu)": "ein Ping von m1 zu m3 durchquert x auf dem Hin- und auf dem Rückweg (erwartete RTT)",
     },
 }

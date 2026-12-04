@@ -58,7 +58,7 @@ docker_network = IPv4Network("172.17.0.0/16")
 default_language = "fr"
 tr = make_tr(default_language)
 
-title = tr("Routage statique", en="Static routing")
+title = tr("Routage statique", en="Static routing", de="Statisches Routing")
 shared_path = True
 
 flavor_form_at_startup = True
@@ -81,37 +81,58 @@ class Flavor(Flavor0):
         "# "
         + title
         + "\n\n"
-        + tr("**Taille du réseau :**\n", en="**Network size:**\n")
+        + tr("**Taille du réseau :**\n", en="**Network size:**\n", de="""**Größe des Netzes:**
+""")
         + tr(
             "@@{network_size:>Petit réseau>>>small|Moyen réseau>>>medium|Grand réseau>>>large}@@\n\n",
             en="@@{network_size:>Small network>>>small|Medium network>>>medium|Large network>>>large}@@\n\n",
+            de="""@@{network_size:>Kleines Netz>>>small|Mittleres Netz>>>medium|Großes Netz>>>large}@@
+
+""",
         )
-        + tr("**Adresses IP :**\n", en="**IP addresses:**\n")
+        + tr("**Adresses IP :**\n", en="**IP addresses:**\n", de="""**IP-Adressen:**
+""")
         + tr(
             "@@{ip_choice:>Aléatoires>>>random|Jeu 1>>>set1|Jeu 2>>>set2}@@\n\n",
             en="@@{ip_choice:>Random>>>random|Set 1>>>set1|Set 2>>>set2}@@\n\n",
+            de="""@@{ip_choice:>Zufällig>>>random|Satz 1>>>set1|Satz 2>>>set2}@@
+
+""",
         )
         + tr(
             "**Inclure la configuration persistante du réseaux sur certaines marchines:**\n",
             en="**Ask for persistent routing configuration on some machines:**\n",
+            de="""**Persistente Netzwerkkonfiguration auf einigen Maschinen einbeziehen:**
+""",
         )
         + tr(
             "@@{persistent:Demander la configuration persistante du réseau sur certaines machines>>>True|"
             "Ne pas demander de configuration persistante des machines>>>False}@@\n\n",
             en="@@{persistent:Ask for persistent routing configuration on some machines>>>True|"
             "Don't ask for persistent routing configuration>>>False}@@\n\n",
+            de="""@@{persistent:Persistente Netzwerkkonfiguration auf einigen Maschinen verlangen>>>True|Keine persistente Konfiguration der Maschinen verlangen>>>False}@@
+
+""",
         )
-        + tr("**Démarrage des terminaux :**\n", en="**Start of terminals:**\n")
+        + tr("**Démarrage des terminaux :**\n", en="**Start of terminals:**\n", de="""**Start der Terminals:**
+""")
         + tr(
             "@@{shell:>Shell (/bin/bash)>>>shell|Login>>>login}@@\n\n",
             en="@@{shell:>Shell (/bin/bash)>>>shell|Login>>>login}@@\n\n",
+            de="""@@{shell:>Shell (/bin/bash)>>>shell|Anmeldung (Login)>>>login}@@
+
+""",
         )
-        + tr("**Fichier /etc/hosts :**\n", en="**/etc/hosts file:**\n")
+        + tr("**Fichier /etc/hosts :**\n", en="**/etc/hosts file:**\n", de="""**Datei /etc/hosts:**
+""")
         + tr(
             "@@{hosts:>Générer le fichier /etc/hosts>>>True|Ne pas générer le fichier /etc/hosts>>>False}@@\n\n",
             en="@@{hosts:>Populate /etc/hosts>>>True|Don't populate /etc/hosts>>>False}@@\n\n",
+            de="""@@{hosts:>Datei /etc/hosts erzeugen>>>True|Datei /etc/hosts nicht erzeugen>>>False}@@
+
+""",
         )
-        + tr("@@{name::Démarrer le projet}@@", en="@@{name::Start project}@@")
+        + tr("@@{name::Démarrer le projet}@@", en="@@{name::Start project}@@", de="@@{name::Projekt starten}@@")
     )
 
 
@@ -608,6 +629,7 @@ class Grade(Grade0):
         self.question_dummy(
             section=self.section(0),
             title=tr("Routage des paquets"),
+            hash="8c673e13ff27a5d4138539ca86fb8efce7ecb07ad988d2abe2d7f84994d4c066",
             description=tr("Autoriser le routage des paquets ipv4 pour les routeurs (et uniquement pour eux).")
             + instructor(tr("""
 
@@ -655,6 +677,7 @@ et la route par défaut dans `gateway`.
         self.question_dummy(
             section=self.section(0),
             title=tr("Configuration des routes indirectes"),
+            hash="300d1d382b55b67ebff473cfad8d4c3e220fd474b73a4b0b3bfc1a1f2f8c50a5",
             description=tr("""
 Configurer le routage statique de toutes les machines afin que :
 
@@ -1258,5 +1281,534 @@ Configure static routing on all machines so that:
         'ping depuis {m}': 'ping from {m}',
         'pénalité pour routage des paquets sur {m}': 'penalty for packet forwarding on {m}',
         'routage des paquets pour {m}': 'packet forwarding for {m}',
+    },
+    'de': {
+        """
+
+# Cours : le routage statique IPv4
+
+## 1. Qu'est-ce que le routage ?
+
+Le **routage** est la décision, prise paquet par paquet, du *prochain saut*
+(*next-hop*) vers lequel envoyer un datagramme IP afin qu'il atteigne sa
+destination. Chaque hôte (poste de travail, serveur ou routeur) prend cette
+décision en consultant sa **table de routage**.
+
+Un **routeur** est une machine qui *retransmet* les paquets qui ne lui sont pas
+destinés (depuis une interface vers une autre). Un hôte ordinaire ne le fait
+pas : s'il reçoit un paquet qui ne lui est pas adressé, il le détruit tout simplement.
+
+## 2. La table de routage
+
+La table de routage est une liste d'entrées de la forme :
+
+```
+<réseau de destination>   via   <next-hop>   dev <interface>   [metric N]
+```
+
+À l'arrivée d'un paquet à émettre, le noyau cherche l'entrée dont le préfixe
+*correspond le plus précisément* à l'adresse de destination
+(*longest prefix match*) :
+
+1. s'il existe une route directe (le destinataire est sur un réseau auquel la
+   machine est directement connectée), le paquet est envoyé en couche 2 (ARP +
+   trame Ethernet) ;
+2. sinon, il est transmis au *next-hop* indiqué par la route ;
+3. si aucune entrée ne correspond, la **route par défaut** (`0.0.0.0/0`) est
+   utilisée ;
+4. à défaut, le paquet est rejeté avec une erreur *Network unreachable*.
+
+Visualiser la table sous Linux :
+
+```
+ip route show
+ip -4 route
+```
+
+## 3. Routes directes, indirectes, par défaut
+
+- **Route directe** : créée automatiquement quand on configure une adresse IP
+  sur une interface (ex. `192.168.10.0/24 dev eth0 scope link`).
+- **Route indirecte** (ou *route statique*) : ajoutée à la main, elle indique
+  comment joindre un réseau distant via un voisin déjà accessible directement.
+- **Route par défaut** : route indirecte spéciale couvrant *tous* les réseaux
+  non listés ailleurs (`0.0.0.0/0`). Indispensable pour atteindre Internet.
+
+## 4. Le routage des paquets (*IP forwarding*)
+
+Par défaut, le noyau Linux **ne retransmet pas** les paquets reçus qui ne lui
+sont pas destinés. Pour transformer une machine en routeur, il faut activer
+explicitement le *forwarding* :
+
+```
+# état courant
+cat /proc/sys/net/ipv4/ip_forward
+# activer (volatile)
+sysctl -w net.ipv4.ip_forward=1
+# ou
+echo 1 > /proc/sys/net/ipv4/ip_forward
+```
+
+⚠️ Cette modification est **volatile** : elle est perdue au redémarrage. Pour
+la rendre persistante, on l'ajoute dans `/etc/sysctl.conf` ou un fichier de
+`/etc/sysctl.d/`.
+
+**Règle dans ce TP :** activer `ip_forward=1` *uniquement* sur les routeurs.
+Une machine simple qui forwarde des paquets est une erreur de configuration
+(et sera pénalisée).
+
+## 5. Configurer les routes : la commande `ip route`
+
+Ajouter une route indirecte :
+
+```
+ip route add <réseau>/<préfixe> via <next-hop> [dev <iface>]
+```
+
+Ajouter / remplacer la route par défaut :
+
+```
+ip route add default via <ip-du-routeur>
+ip route replace default via <ip-du-routeur>
+```
+
+Supprimer une route :
+
+```
+ip route del <réseau>/<préfixe>
+```
+
+**Le *next-hop* doit toujours être une adresse située sur un réseau auquel
+la machine est directement connectée**, sinon le noyau refuse la route
+(*nexthop has invalid gateway*).
+
+## 6. Configuration persistante (Debian / Ubuntu)
+
+Les commandes `ip` ne survivent pas au redémarrage. Sur les machines marquées
+en **vert** sur le schéma, la configuration doit être *pérenne*, c'est-à-dire
+écrite dans `/etc/network/interfaces` (ou un fichier de
+`/etc/network/interfaces.d/`).
+
+Exemple typique :
+
+```
+auto eth0
+iface eth0 inet static
+    address 192.168.10.2/24
+    gateway 192.168.10.1
+    up   ip route add 10.0.0.0/8 via 192.168.10.254
+    down ip route del 10.0.0.0/8 via 192.168.10.254
+```
+
+- `gateway` exprime la route par défaut ;
+- les lignes `up` / `down` exécutent des commandes au montage / démontage de
+  l'interface (utilisées ici pour les routes indirectes).
+
+Alternative moderne : `post-up` / `pre-down`, ou un fichier dédié
+`/etc/network/interfaces.d/eth0`.
+
+## 7. Le principe du chemin le plus court
+
+Quand plusieurs chemins existent vers la même destination, **on choisit
+toujours celui qui traverse le moins de routeurs** (*hop count* minimal). Sur
+ce TP, ce critère est suffisant : il n'y a pas de pondération de liens.
+
+Méthode de travail conseillée :
+
+1. dessiner le graphe des routeurs ;
+2. pour chaque routeur, lister les réseaux *non directement connectés* ;
+3. pour chacun, choisir le voisin par lequel le nombre de sauts est minimal ;
+4. écrire la commande `ip route add` correspondante.
+
+Sur les hôtes terminaux (non routeurs), il suffit en général d'une route par
+défaut pointant vers leur routeur local.
+
+## 8. Outils de diagnostic
+
+| Besoin                          | Commande                          |
+|---------------------------------|-----------------------------------|
+| Voir les interfaces et IP       | `ip -4 addr` (ou `ip a`)          |
+| Voir les routes                 | `ip route`                        |
+| Voir le cache ARP               | `ip neigh`                        |
+| Tester la connectivité L3       | `ping -c2 <ip>`                   |
+| Tracer le chemin                | `traceroute <ip>` / `tracepath`   |
+| État de l'IP forwarding         | `sysctl net.ipv4.ip_forward`      |
+
+Si un `ping` échoue :
+
+- `Network is unreachable` → il manque une route sur l'**émetteur** ;
+- `Destination Host Unreachable` → ARP échoue (problème L2 ou IP voisin) ;
+- pas de réponse mais aucune erreur → la route *aller* est correcte mais la
+  route *retour* manque côté destinataire (penser au routage *symétrique* !).
+
+## 9. Erreurs fréquentes
+
+- Oublier d'activer `ip_forward` sur un routeur.
+- L'activer sur un hôte non routeur (pénalité dans ce TP).
+- Mettre un *next-hop* qui n'est pas un voisin direct.
+- Confondre `address 192.168.10.2/24` (CIDR) et l'ancienne syntaxe
+  `address 192.168.10.2 / netmask 255.255.255.0`.
+- Configurer la route en volatile mais oublier la version persistante (ou
+  l'inverse).
+- Choisir un chemin qui n'est pas le plus court.
+
+## 10. Mémo des objectifs de ce TP
+
+1. Activer le routage IPv4 sur **tous les routeurs**, et seulement sur eux.
+2. Configurer sur chaque machine **les routes nécessaires** pour que toutes
+   les machines se *pinguent* mutuellement.
+3. Configurer la **route par défaut** sur toutes les machines vers le routeur
+   `gw` (notée *Internet* sur le schéma).
+4. Faire en sorte que les paquets empruntent toujours le **chemin le plus
+   court**.
+5. Sur les machines en vert, rendre toute cette configuration **persistante**
+   via `/etc/network/interfaces`.
+""": """
+
+# Kurs: Statisches IPv4-Routing
+
+## 1. Was ist Routing?
+
+**Routing** ist die Entscheidung, die für jedes Paket einzeln getroffen wird, an welchen *nächsten Hop*
+(*Next Hop*) ein IP-Datagramm gesendet wird, damit es sein Ziel erreicht. Jeder Host (Arbeitsplatzrechner,
+Server oder Router) trifft diese Entscheidung anhand seiner **Routingtabelle**.
+
+Ein **Router** ist eine Maschine, die Pakete, die nicht für sie bestimmt sind, *weiterleitet* (von einem
+Interface auf ein anderes). Ein gewöhnlicher Host tut das nicht: Empfängt er ein Paket, das nicht an ihn
+adressiert ist, verwirft er es einfach.
+
+## 2. Die Routingtabelle
+
+Die Routingtabelle ist eine Liste von Einträgen der Form:
+
+```
+<Zielnetz>   via   <Next-Hop>   dev <Interface>   [metric N]
+```
+
+Soll ein Paket gesendet werden, sucht der Kernel den Eintrag, dessen Präfix *am genauesten* zur
+Zieladresse passt (*Longest Prefix Match*):
+
+1. gibt es eine direkte Route (der Empfänger liegt in einem Netz, an das die Maschine direkt
+   angeschlossen ist), wird das Paket auf Schicht 2 gesendet (ARP + Ethernet-Frame);
+2. andernfalls wird es an den *Next Hop* weitergeleitet, den die Route angibt;
+3. passt kein Eintrag, wird die **Default-Route** (`0.0.0.0/0`) verwendet;
+4. fehlt auch diese, wird das Paket mit dem Fehler *Network unreachable* verworfen.
+
+Die Tabelle unter Linux anzeigen:
+
+```
+ip route show
+ip -4 route
+```
+
+## 3. Direkte, indirekte und Default-Routen
+
+- **Direkte Route**: automatisch angelegt, wenn man einem Interface eine IP-Adresse zuweist
+  (z. B. `192.168.10.0/24 dev eth0 scope link`).
+- **Indirekte Route** (oder *statische Route*): von Hand hinzugefügt; sie gibt an, wie ein entferntes
+  Netz über einen bereits direkt erreichbaren Nachbarn erreicht wird.
+- **Default-Route**: eine besondere indirekte Route, die *alle* anderswo nicht aufgeführten Netze
+  abdeckt (`0.0.0.0/0`). Unverzichtbar, um das Internet zu erreichen.
+
+## 4. Die Weiterleitung der Pakete (*IP Forwarding*)
+
+Standardmäßig leitet der Linux-Kernel empfangene Pakete, die nicht für ihn bestimmt sind, **nicht
+weiter**. Um eine Maschine zu einem Router zu machen, muss das *Forwarding* ausdrücklich aktiviert
+werden:
+
+```
+# aktueller Zustand
+cat /proc/sys/net/ipv4/ip_forward
+# aktivieren (flüchtig)
+sysctl -w net.ipv4.ip_forward=1
+# oder
+echo 1 > /proc/sys/net/ipv4/ip_forward
+```
+
+⚠️ Diese Änderung ist **flüchtig**: Sie geht beim Neustart verloren. Um sie dauerhaft zu machen,
+trägt man sie in `/etc/sysctl.conf` oder in eine Datei in `/etc/sysctl.d/` ein.
+
+**Regel in diesem Labor:** Aktivieren Sie `ip_forward=1` *ausschließlich* auf den Routern.
+Eine einfache Maschine, die Pakete weiterleitet, ist ein Konfigurationsfehler
+(und führt zu Punktabzug).
+
+## 5. Routen konfigurieren: der Befehl `ip route`
+
+Eine indirekte Route hinzufügen:
+
+```
+ip route add <Netz>/<Präfix> via <Next-Hop> [dev <iface>]
+```
+
+Die Default-Route hinzufügen / ersetzen:
+
+```
+ip route add default via <Router-IP>
+ip route replace default via <Router-IP>
+```
+
+Eine Route löschen:
+
+```
+ip route del <Netz>/<Präfix>
+```
+
+**Der *Next Hop* muss immer eine Adresse in einem Netz sein, an das die Maschine direkt
+angeschlossen ist**, sonst lehnt der Kernel die Route ab (*nexthop has invalid gateway*).
+
+## 6. Persistente Konfiguration (Debian / Ubuntu)
+
+Die `ip`-Befehle überstehen keinen Neustart. Auf den Maschinen, die im Schema **grün** markiert
+sind, muss die Konfiguration *dauerhaft* sein, das heißt in `/etc/network/interfaces` (oder in einer
+Datei in `/etc/network/interfaces.d/`) stehen.
+
+Typisches Beispiel:
+
+```
+auto eth0
+iface eth0 inet static
+    address 192.168.10.2/24
+    gateway 192.168.10.1
+    up   ip route add 10.0.0.0/8 via 192.168.10.254
+    down ip route del 10.0.0.0/8 via 192.168.10.254
+```
+
+- `gateway` gibt die Default-Route an;
+- die Zeilen `up` / `down` führen Befehle beim Aktivieren / Deaktivieren des Interfaces aus
+  (hier für die indirekten Routen verwendet).
+
+Moderne Alternative: `post-up` / `pre-down` oder eine eigene Datei
+`/etc/network/interfaces.d/eth0`.
+
+## 7. Das Prinzip des kürzesten Pfads
+
+Gibt es mehrere Pfade zum selben Ziel, **wählt man immer den, der die wenigsten Router
+durchläuft** (minimale *Hop-Anzahl*). In diesem Labor genügt dieses Kriterium: Die Links sind nicht
+gewichtet.
+
+Empfohlene Vorgehensweise:
+
+1. den Graphen der Router zeichnen;
+2. für jeden Router die *nicht direkt angeschlossenen* Netze auflisten;
+3. für jedes dieser Netze den Nachbarn wählen, über den die Anzahl der Hops minimal ist;
+4. den entsprechenden Befehl `ip route add` schreiben.
+
+Auf den Endhosts (die keine Router sind) genügt in der Regel eine Default-Route, die auf ihren
+lokalen Router zeigt.
+
+## 8. Diagnosewerkzeuge
+
+| Bedarf                              | Befehl                            |
+|-------------------------------------|-----------------------------------|
+| Interfaces und IP-Adressen anzeigen | `ip -4 addr` (oder `ip a`)        |
+| Routen anzeigen                     | `ip route`                        |
+| ARP-Cache anzeigen                  | `ip neigh`                        |
+| L3-Konnektivität testen             | `ping -c2 <ip>`                   |
+| Den Pfad verfolgen                  | `traceroute <ip>` / `tracepath`   |
+| Zustand des IP Forwarding           | `sysctl net.ipv4.ip_forward`      |
+
+Wenn ein `ping` fehlschlägt:
+
+- `Network is unreachable` → auf dem **Sender** fehlt eine Route;
+- `Destination Host Unreachable` → ARP schlägt fehl (Problem auf Schicht 2 oder IP-Adresse des
+  Nachbarn);
+- keine Antwort, aber auch kein Fehler → die Route für den *Hinweg* ist korrekt, aber auf der Seite
+  des Empfängers fehlt die Route für den *Rückweg* (denken Sie an *symmetrisches* Routing!).
+
+## 9. Häufige Fehler
+
+- Vergessen, `ip_forward` auf einem Router zu aktivieren.
+- Es auf einem Host aktivieren, der kein Router ist (Punktabzug in diesem Labor).
+- Einen *Next Hop* angeben, der kein direkter Nachbar ist.
+- `address 192.168.10.2/24` (CIDR) mit der alten Syntax
+  `address 192.168.10.2 / netmask 255.255.255.0` verwechseln.
+- Die Route flüchtig konfigurieren, aber die persistente Version vergessen (oder
+  umgekehrt).
+- Einen Pfad wählen, der nicht der kürzeste ist.
+
+## 10. Die Ziele dieses Labors auf einen Blick
+
+1. Das IPv4-Routing auf **allen Routern** aktivieren, und nur auf ihnen.
+2. Auf jeder Maschine **die nötigen Routen** konfigurieren, damit sich alle Maschinen
+   gegenseitig *anpingen* können.
+3. Auf allen Maschinen die **Default-Route** zum Router `gw` konfigurieren (im Schema als
+   *Internet* bezeichnet).
+4. Dafür sorgen, dass die Pakete immer den **kürzesten Pfad** nehmen.
+5. Auf den grünen Maschinen diese gesamte Konfiguration über `/etc/network/interfaces`
+   **persistent** machen.
+""",
+        """
+    
+De plus, pour les machines **{_arg0}** (en vert sur le schéma), la configuration sera
+*persistante* 
+, c'est-à-dire que le fichier /etc/network/interfaces (ou des fichiers dans /etc/network/interfaces.d/)
+seront configurées.
+""": """
+    
+Außerdem ist die Konfiguration der Maschinen **{_arg0}** (im Schema grün)
+*persistent* zu machen, das heißt, die Datei /etc/network/interfaces (oder Dateien in /etc/network/interfaces.d/)
+ist zu konfigurieren.
+""",
+        """
+Configurer le routage statique de toutes les machines afin que :
+
+- Les machines soient toutes accessibles les unes par les autres ;
+- La route par défaut soit configurée sur toutes les machines (vers le routeur noté *Internet* sur le schéma) ;
+- Les paquets suivent toujours le ***chemin le plus court*** pour aller d'une machine à une autre
+""": """
+Konfigurieren Sie das statische Routing aller Maschinen so, dass:
+
+- alle Maschinen untereinander erreichbar sind;
+- die Default-Route auf allen Maschinen konfiguriert ist (zum Router, der im Schema mit *Internet* bezeichnet ist);
+- die Pakete immer den ***kürzesten Pfad*** nehmen, um von einer Maschine zu einer anderen zu gelangen
+""",
+        """**Adresses IP :**
+""": """**IP-Adressen:**
+""",
+        """**Démarrage des terminaux :**
+""": """**Start der Terminals:**
+""",
+        """**Fichier /etc/hosts :**
+""": """**Datei /etc/hosts:**
+""",
+        """**Inclure la configuration persistante du réseaux sur certaines marchines:**
+""": """**Persistente Netzwerkkonfiguration auf einigen Maschinen einbeziehen:**
+""",
+        """**Taille du réseau :**
+""": """**Größe des Netzes:**
+""",
+        """@@{hosts:>Générer le fichier /etc/hosts>>>True|Ne pas générer le fichier /etc/hosts>>>False}@@
+
+""": """@@{hosts:>Datei /etc/hosts erzeugen>>>True|Datei /etc/hosts nicht erzeugen>>>False}@@
+
+""",
+        """@@{ip_choice:>Aléatoires>>>random|Jeu 1>>>set1|Jeu 2>>>set2}@@
+
+""": """@@{ip_choice:>Zufällig>>>random|Satz 1>>>set1|Satz 2>>>set2}@@
+
+""",
+        '@@{name::Démarrer le projet}@@': "@@{name::Projekt starten}@@",
+        """@@{network_size:>Petit réseau>>>small|Moyen réseau>>>medium|Grand réseau>>>large}@@
+
+""": """@@{network_size:>Kleines Netz>>>small|Mittleres Netz>>>medium|Großes Netz>>>large}@@
+
+""",
+        """@@{persistent:Demander la configuration persistante du réseau sur certaines machines>>>True|Ne pas demander de configuration persistante des machines>>>False}@@
+
+""": """@@{persistent:Persistente Netzwerkkonfiguration auf einigen Maschinen verlangen>>>True|Keine persistente Konfiguration der Maschinen verlangen>>>False}@@
+
+""",
+        """@@{shell:>Shell (/bin/bash)>>>shell|Login>>>login}@@
+
+""": """@@{shell:>Shell (/bin/bash)>>>shell|Anmeldung (Login)>>>login}@@
+
+""",
+        'Autoriser le routage des paquets ipv4 pour les routeurs (et uniquement pour eux).': "Erlauben Sie die Weiterleitung von IPv4-Paketen auf den Routern (und nur auf ihnen).",
+        'Config pérenne de {m} - autres routes statiques': "Persistente Konfiguration von {m} - weitere statische Routen",
+        'Config pérenne de {m} - malus des erreurs de syntaxe': "Persistente Konfiguration von {m} - Abzug für Syntaxfehler",
+        'Config pérenne de {m} - route par défaut': "Persistente Konfiguration von {m} - Default-Route",
+        'Config volatile de {m} - autres routes statiques': "Flüchtige Konfiguration von {m} - weitere statische Routen",
+        'Config volatile de {m} - route par défaut': "Flüchtige Konfiguration von {m} - Default-Route",
+        'Configuration des routes indirectes': "Konfiguration der indirekten Routen",
+        'DEBUG: ping depuis {m} vers {m_dest}': "DEBUG: Ping von {m} nach {m_dest}",
+        'Routage des paquets': "Paketweiterleitung",
+        'Routage statique': "Statisches Routing",
+        'ping depuis {m}': "Ping von {m}",
+        'pénalité pour routage des paquets sur {m}': "Punktabzug für Paketweiterleitung auf {m}",
+        'routage des paquets pour {m}': "Paketweiterleitung auf {m}",
+        """
+
+**Solution.** Sur chaque routeur ({routers}) :
+
+```
+sysctl -w net.ipv4.ip_forward=1
+```
+
+- Équivalent : `echo 1 > /proc/sys/net/ipv4/ip_forward`.
+- Rien à faire sur les autres machines ({non_routers}) : `ip_forward` y vaut déjà 0 et doit le rester
+  (1 point de pénalité par machine où il est activé, {forwarding_maximum_penalty} au plus).
+- Vérification : `sysctl net.ipv4.ip_forward` affiche 1 sur les routeurs, 0 ailleurs.
+- Seule la valeur courante est évaluée : la rendre persistante (`net.ipv4.ip_forward=1` dans
+  `/etc/sysctl.conf`) n'est pas noté.
+""": """
+
+**Lösung.** Auf jedem Router ({routers}):
+
+```
+sysctl -w net.ipv4.ip_forward=1
+```
+
+- Gleichwertig: `echo 1 > /proc/sys/net/ipv4/ip_forward`.
+- Auf den anderen Maschinen ({non_routers}) ist nichts zu tun: `ip_forward` steht dort bereits auf 0 und muss
+  so bleiben (1 Punkt Abzug pro Maschine, auf der es aktiviert ist, höchstens {forwarding_maximum_penalty}).
+- Prüfung: `sysctl net.ipv4.ip_forward` zeigt 1 auf den Routern, 0 auf den anderen Maschinen.
+- Nur der aktuelle Wert wird bewertet: Ihn persistent zu machen (`net.ipv4.ip_forward=1` in
+  `/etc/sysctl.conf`), wird nicht bewertet.
+""",
+        """
+Configuration persistante (machines en vert) : fichier `/etc/network/interfaces`, avec les mêmes routes
+et la route par défaut dans `gateway`.
+
+{files}
+
+- `up` convient comme `post-up` ; `ip route add default via …` y est en revanche compté comme une erreur
+  de syntaxe : utiliser `gateway` (ou `0.0.0.0/0`).
+- Un fichier de `/etc/network/interfaces.d/` n'est lu que si `/etc/network/interfaces` contient la ligne
+  `source /etc/network/interfaces.d/*`.
+- Seul le contenu des fichiers est évalué, pas son application : les commandes ci-dessus restent
+  nécessaires.
+""": """
+Persistente Konfiguration (grüne Maschinen): Datei `/etc/network/interfaces`, mit denselben Routen
+und der Default-Route in `gateway`.
+
+{files}
+
+- `up` ist ebenso geeignet wie `post-up`; `ip route add default via …` wird dort dagegen als Syntaxfehler
+  gezählt: Verwenden Sie `gateway` (oder `0.0.0.0/0`).
+- Eine Datei in `/etc/network/interfaces.d/` wird nur gelesen, wenn `/etc/network/interfaces` die Zeile
+  `source /etc/network/interfaces.d/*` enthält.
+- Nur der Inhalt der Dateien wird bewertet, nicht ihre Anwendung: Die obigen Befehle bleiben
+  nötig.
+""",
+        """
+**Solution.** Sur chaque machine :
+
+- une route par défaut vers le voisin situé sur le plus court chemin vers `gw` (rien à ajouter sur `gw` :
+  sa route par défaut vers l'hôte existe déjà et n'est pas évaluée) ;
+- une route pour chaque réseau distant dont le plus court chemin ne passe pas par ce voisin. Les autres
+  réseaux sont couverts par la route par défaut : une route en trop, même redondante, est comptée comme
+  fausse.
+
+Configuration volatile (en commentaire, la même route écrite avec les noms) :
+
+```
+{commands}
+```
+
+Vérification : `ip route` sur chaque machine, puis `ping` et `traceroute` entre machines éloignées.
+""": """
+**Lösung.** Auf jeder Maschine:
+
+- eine Default-Route zu dem Nachbarn, der auf dem kürzesten Pfad zu `gw` liegt (auf `gw` ist nichts
+  hinzuzufügen: Seine Default-Route zum Host besteht bereits und wird nicht bewertet);
+- eine Route für jedes entfernte Netz, dessen kürzester Pfad nicht über diesen Nachbarn führt. Die übrigen
+  Netze deckt die Default-Route ab: Eine überzählige Route, selbst eine redundante, wird als
+  falsch gezählt.
+
+Flüchtige Konfiguration (als Kommentar dieselbe Route, mit den Namen geschrieben):
+
+```
+{commands}
+```
+
+Prüfung: `ip route` auf jeder Maschine, dann `ping` und `traceroute` zwischen weit voneinander entfernten Maschinen.
+""",
+        """
+L'état `final` (onglet *Appliquer une configuration*) applique toute cette solution, routage des paquets
+compris.
+""": """
+Der Zustand `final` (Reiter *Konfiguration anwenden*) wendet diese gesamte Lösung an, einschließlich der
+Paketweiterleitung.
+""",
     },
 }

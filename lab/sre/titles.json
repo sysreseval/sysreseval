@@ -13,34 +13,42 @@
   "@languages": {
     "dhcp.py": [
       "fr",
+      "de",
       "en"
     ],
     "dns1.py": [
       "fr",
+      "de",
       "en"
     ],
     "latency.py": [
       "fr",
+      "de",
       "en"
     ],
     "mtu.py": [
       "fr",
+      "de",
       "en"
     ],
     "ssh.py": [
       "fr",
+      "de",
       "en"
     ],
     "static_routing.py": [
       "fr",
+      "de",
       "en"
     ],
     "traceroute.py": [
       "fr",
+      "de",
       "en"
     ],
     "wireshark.py": [
       "fr",
+      "de",
       "en"
     ]
   },
@@ -58,15 +66,18 @@
     "fr": "Ethernet et réseaux locaux"
   },
   "@subtitle ip-transport": {
+    "de": "IP, Transport und Dienstgüte",
     "en": "IP, transport and quality of service",
     "fr": "IP, transport et qualité de service"
   },
   "wireshark.py": "Wireshark",
   "mtu.py": {
+    "de": "MTU und Path MTU Discovery in IPv4 (Fragmentierung, Blackhole, GRE-Tunnel)",
     "en": "MTU and path MTU discovery in IPv4 (fragmentation, black hole, GRE tunnel)",
     "fr": "MTU et découverte du PMTU en IPv4 (fragmentation, trou noir, tunnel GRE)"
   },
   "latency.py": {
+    "de": "Latenz: die Verzögerung eines undurchsichtigen Netzes in jeder Richtung messen",
     "en": "Latency: measuring the delay of an opaque network in each direction",
     "fr": "Latence : mesurer le délai d'un réseau opaque dans chaque sens"
   },
@@ -76,10 +87,12 @@
     "fr": "Routage"
   },
   "static_routing.py": {
+    "de": "Statisches Routing",
     "en": "Static routing",
     "fr": "Routage statique"
   },
   "traceroute.py": {
+    "de": "Traceroute und TTL: einen Pfad verfolgen, Routing-Schleifen, asymmetrische Pfade",
     "en": "Traceroute and TTL: tracing a path, routing loops, asymmetric paths",
     "fr": "Traceroute et TTL : tracer un chemin, boucles de routage, chemins asymétriques"
   },
@@ -92,6 +105,7 @@
     "fr": "Pare-feu et NAT"
   },
   "@subtitle vpn": {
+    "de": "Tunnel und VPN",
     "en": "Tunnels and VPN",
     "fr": "Tunnels et VPN"
   },
@@ -101,10 +115,12 @@
     "fr": "Sécurité"
   },
   "@subtitle services": {
+    "de": "Netzdienste",
     "en": "Network services",
     "fr": "Services réseau"
   },
   "dhcp.py": {
+    "de": "DHCP: dynamische Host-Konfiguration",
     "en": "DHCP (Dynamic Host Configuration Protocol)",
     "fr": "DHCP (Dynamic Host Configuration Protocol)"
   },

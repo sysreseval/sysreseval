@@ -1,8 +1,9 @@
 """Offline tests of the MTU lab (lab/sre/mtu.py): data generation, the state ops (the probes' permanent
 black hole, the user states `black_hole` / `icmp_restored`, the reference solution), the two-pass grading
 contract with synthetic outputs (nothing done: 0 on every element, everything done: 40, the WAN-MTU fix,
-a host-only fix, the language-neutral dropdown values), the texts in both languages (no leak of the
-operator's MTU, the instructor solutions, the numbered course, the translations), the stripped lab file
+a host-only fix, the language-neutral dropdown values), the texts in the three languages, French, English
+and German (no leak of the operator's MTU, the instructor solutions, the numbered course, the translations),
+the stripped lab file
 and the English identifiers.
 
 No Docker: the outputs of the containers are rendered from the generated data in the format of the
@@ -253,12 +254,16 @@ class TestStates:
         assert {'initial', 'restore', 'black_hole', 'icmp_restored', 'final'} <= set(states)
         allowed = {n for n, f in states.items() if f._sre_state_user_allowed}
         assert allowed == {'black_hole', 'icmp_restored'}
-        # evaluated at import time, before _TRANSLATIONS: the inline English must be the table's
+        # evaluated at import time, before _TRANSLATIONS: the inline English and German must be the table's
         for name in sorted(allowed):
             description = states[name]._sre_state_description
             assert description.resolve('en') == lab._TRANSLATIONS['en'][description.resolve('fr')]
             assert description.resolve('en') != description.resolve('fr')
+            assert description.resolve('de') == lab._TRANSLATIONS['de'][description.resolve('fr')]
+            assert description.resolve('de') not in (description.resolve('fr'), description.resolve('en'))
         assert lab.title.resolve('en') == lab._TRANSLATIONS['en'][lab.title.resolve('fr')]
+        assert lab.title.resolve('de') == lab._TRANSLATIONS['de'][lab.title.resolve('fr')]
+        assert lab.title.resolve('de') == 'MTU und Path MTU Discovery in IPv4 (Fragmentierung, Blackhole, GRE-Tunnel)'
 
     def test_initial(self, lab, data):
         ns = lab.NetScheme(data=data, running_lab_name=_running_name())
@@ -364,7 +369,7 @@ class TestGrade:
             if not getattr(q, 'fields', None):
                 continue
             form = json.loads(answers[q.question_hash])
-            for lang in ('fr', 'en'):
+            for lang in ('fr', 'en', 'de'):
                 for name, spec in re.findall(r'@@\{([^:}~]+)(?:~\d*)?:>([^}]*)\}@@', _text(q.description, lang)):
                     values = [c.split('>>>', 1)[-1] for c in spec.split('|')]
                     assert form[name] in values, (lang, name, form[name])
@@ -389,7 +394,7 @@ class TestTexts:
         g1, ns1 = _simulate(lab, data, tmp_pub_dir, instructor_mode=True)
         assert [q.question_hash for q in g0.get_questions_ordered()] == [q.question_hash for q in g1.get_questions_ordered()]
         assert len(g1.get_questions_ordered()) == 4
-        for lang in ('fr', 'en'):
+        for lang in ('fr', 'en', 'de'):
             assert not any(has_instructor(t) for _, t in _all_texts(g0, ns0, lang))
             assert len([w for w, t in _all_texts(g1, ns1, lang) if has_instructor(t)]) == 4
 
@@ -397,13 +402,15 @@ class TestTexts:
         """The text of the first form changed with the `ping` of Debian 13 (`local error` became
         `Message too long`); its hash is pinned, so that the answers stored by the projects and
         the archives of the Debian 12 images stay attached.  The two others did not change:
-        their answers of that time are found under the hash every language of their texts gave
-        then (`legacy_hash`, read by `Grade0._stored_answer()`)."""
+        their answers of that time are under the hash every language of their texts (French and
+        English) gave then, the `legacy_hash` of up to 0.19.0; since the German translation, which
+        would have changed that hash, they are pinned to it (`hash=`, `pin-question-hashes --hash
+        former`, 2026-12-04)."""
         grade, _ = _simulate(lab, data, tmp_pub_dir)
         forms = [q for q in grade.get_questions_ordered() if getattr(q, 'fields', None)]
         assert forms[0].question_hash == "45ad0f3beb94abaca480e1d18ae38a974efb74e5b5c48367e3be35eb5bc0086c"
-        assert forms[0].legacy_hash is None
-        assert [q.legacy_hash for q in forms[1:]] == [
+        assert all(q.legacy_hash is None for q in forms)
+        assert [q.question_hash for q in forms[1:]] == [
             "f4ad6087a885eee893a5bc0f0036badd5b800981c114671a9dcbff529b7897a9",
             "1071fbc2cf2c08381cdf69cc684760c2c0e48f9e3536da895fc5c738bddb6cd0",
         ]
@@ -415,11 +422,11 @@ class TestTexts:
         other.wan_mtu = next(m for m in lab.MTU_CHOICES if m != data.wan_mtu)
         g0, ns0 = _simulate(lab, data, tmp_pub_dir)
         g1, ns1 = _simulate(lab, other, tmp_pub_dir)
-        for lang in ('fr', 'en'):
+        for lang in ('fr', 'en', 'de'):
             assert _all_texts(g0, ns0, lang) == _all_texts(g1, ns1, lang), lang
         # the instructor texts do show it
         g2, ns2 = _simulate(lab, data, tmp_pub_dir, instructor_mode=True)
-        for lang in ('fr', 'en'):
+        for lang in ('fr', 'en', 'de'):
             assert f"**{data.wan_mtu}**" in _text(g2.get_questions_ordered()[0].description, lang)
 
     def test_instructor_texts_in_both_languages(self, lab, data, tmp_pub_dir):
@@ -428,25 +435,33 @@ class TestTexts:
             fr, en = _text(q.description, 'fr'), _text(q.description, 'en')
             assert has_instructor(en) and fr != en
             assert '**Solution.**' in en or '**For the instructor.**' in en
+            de = _text(q.description, 'de')
+            assert has_instructor(de) and de not in (fr, en)
+            assert '**Lösung.**' in de or '**Für die Lehrkraft.**' in de
         import check_sre_translations as cst
         tree = ast.parse(_LAB_PATH.read_text())
-        assert set(lab._TRANSLATIONS) == {'en'}
+        assert set(lab._TRANSLATIONS) == {'en', 'de'}
         assert set(lab._TRANSLATIONS['en']) == cst.get_tr_strings(tree)
         assert None not in lab._TRANSLATIONS['en'].values()
         instructor = [v for v in lab._TRANSLATIONS['en'].values()
                       if v.lstrip().startswith(('**Solution.**', '**Answers.**', '**For the instructor.**'))]
         assert len(instructor) == _INSTRUCTOR_CALLS
+        assert set(lab._TRANSLATIONS['de']) == cst.get_tr_strings(tree)
+        assert None not in lab._TRANSLATIONS['de'].values()
+        instructor = [v for v in lab._TRANSLATIONS['de'].values()
+                      if v.lstrip().startswith(('**Lösung.**', '**Antworten.**', '**Für die Lehrkraft.**'))]
+        assert len(instructor) == _INSTRUCTOR_CALLS
 
     def test_texts_are_formatted_and_numbered(self, lab, data, tmp_pub_dir):
         g1, ns1 = _simulate(lab, data, tmp_pub_dir, instructor_mode=True)
-        for lang in ('fr', 'en'):
+        for lang in ('fr', 'en', 'de'):
             for where, text in _all_texts(g1, ns1, lang):
                 assert "{'" not in text, (lang, where)
                 assert not re.search(r"(?<!\{)\{[a-z_0-9]+\}(?!\})", text), (lang, where)
                 markdown_to_html(text, show_instructor=True)
                 markdown_to_html(text, show_instructor=False)
         resolved, numbering = resolve_informations(ns1.informations)
-        for lang in ('fr', 'en'):
+        for lang in ('fr', 'en', 'de'):
             assert [s.number for s in numbering.sections(lang) if s.level == 1] == ['1', '2', '3', '4', '5']
             assert [s.number for s in numbering.sections(lang) if s.level == 2] == [
                 '1.1', '1.2', '1.3', '1.4', '1.5', '2.1', '2.2', '2.3']
@@ -459,11 +474,22 @@ class TestTexts:
         french = _text(resolved)
         assert '## <a id="gre"></a>3. Tunnel GRE et surcoût d\'encapsulation' in french
         assert 'trou noir PMTUD : section [2.2](#blackhole)' in french
+        german = _text(resolved, 'de')
+        assert '## <a id="gre"></a>3. GRE-Tunnel und Kapselungs-Overhead' in german
+        assert '### <a id="remedies"></a>2.3. Die Abhilfen' in german
+        assert '- [3. GRE-Tunnel und Kapselungs-Overhead](#gre)' in german
+        assert '[3](#gre))' in german and 'PMTUD-Blackhole: Abschnitt [2.2](#blackhole)' in german
+        # no French left in the German texts (outside code, where commands and outputs stay as they are)
+        french = re.compile(r"\b(le|la|les|une|est|sur|pour|avec|dans|qui|du|et|ou)\b|[éèêàùçœ]")
+        for where, text in _all_texts(g1, ns1, 'de') + [('informations', german)]:
+            prose = re.sub(r'```.*?```|`[^`]*`', '', text, flags=re.S)
+            assert not french.search(prose), (where, french.search(prose))
         # the references of a question resolve to bare section numbers, in both languages
         q2 = g1.get_questions_ordered()[2]
         description = resolve_text(TranslatedText.from_value(q2.description, 'fr'), numbering)
         assert '(onglet *Informations*, section 2.3)' in description.resolve('fr')
         assert '(*Informations* tab, section 2.3)' in description.resolve('en')
+        assert '(Reiter *Informationen*, Abschnitt 2.3)' in description.resolve('de')
 
     def test_form_fields(self, lab, data, tmp_pub_dir):
         g1, _ = _simulate(lab, data, tmp_pub_dir, instructor_mode=True)
@@ -488,6 +514,11 @@ class TestTexts:
         assert not any(v.lstrip().startswith(('**Solution.**', '**Answers.**', '**For the instructor.**'))
                        for v in kept.values())
         assert kept['Tunnel GRE entre r1 et r2'] == 'GRE tunnel between r1 and r2'
+        kept_de = module._TRANSLATIONS['de']
+        assert len(kept_de) == len(lab._TRANSLATIONS['de']) - _INSTRUCTOR_CALLS
+        assert not any(v.lstrip().startswith(('**Lösung.**', '**Antworten.**', '**Für die Lehrkraft.**'))
+                       for v in kept_de.values())
+        assert kept_de['Tunnel GRE entre r1 et r2'] == 'GRE-Tunnel zwischen r1 und r2'
         grade, _ = _simulate(module, data, tmp_pub_dir, instructor_mode=True)
         assert _totals(grade) == (40, 40)
         assert not any(has_instructor(_text(q.description)) for q in grade.get_questions_ordered())

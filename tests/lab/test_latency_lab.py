@@ -3,8 +3,8 @@ x, the slow link of m2, the phantom networks), the topology, the state ops (nete
 the routes of x, the opaque x, the reference solution, the user-allowed `reset` = a cleanup of every
 machine then the initial configuration again), the two-pass grading contract with synthetic
 outputs (nothing done: 0, everything done: 100, an uncorrected answer, the tolerance, a ring broken),
-the instructor texts in both languages, the numbered course, the stripped lab file and the English
-identifiers.
+the instructor texts in the three languages (French, English, German), the numbered course, the
+stripped lab file and the English identifiers.
 
 No Docker: the outputs of the containers are rendered from the generated data in the format of the
 real tools (ip route, ping, sysctl).
@@ -584,22 +584,34 @@ class TestTexts:
         g1, ns1 = _simulate(lab, data, tmp_pub_dir, instructor_mode=True)
         for q in g1.get_questions_ordered():
             fr, en = _text(q.description, 'fr'), _text(q.description, 'en')
-            assert has_instructor(fr) and has_instructor(en)
+            de = _text(q.description, 'de')
+            assert has_instructor(fr) and has_instructor(en) and has_instructor(de)
             assert fr != en and ('**Solution.**' in en or '**For the instructor.**' in en)
-            for lang, text in (('fr', fr), ('en', en)):
+            assert de not in (fr, en) and ('**Lösung.**' in de or '**Für die Lehrkraft.**' in de)
+            for lang, text in (('fr', fr), ('en', en), ('de', de)):
                 assert "{'" not in text and not re.search(r"(?<!\{)\{[a-z_0-9]+\}(?!\})", text), (lang, text[:80])
                 markdown_to_html(text, show_instructor=True)
-        # every tr() text of the file has its English translation, the three instructor texts included
+        # every tr() text of the file has its English and German translations, the three instructor texts included
         import check_sre_translations as cst
         tree = ast.parse(_LAB_PATH.read_text())
-        assert set(lab._TRANSLATIONS) == {'en'}
+        assert set(lab._TRANSLATIONS) == {'en', 'de'}
         assert set(lab._TRANSLATIONS['en']) == cst.get_tr_strings(tree)
         assert None not in lab._TRANSLATIONS['en'].values()
         assert sum('**Solution.**' in v or '**For the instructor.**' in v for v in lab._TRANSLATIONS['en'].values()) == 3
+        assert set(lab._TRANSLATIONS['de']) == cst.get_tr_strings(tree)
+        assert None not in lab._TRANSLATIONS['de'].values()
+        assert sum('**Lösung.**' in v or '**Für die Lehrkraft.**' in v for v in lab._TRANSLATIONS['de'].values()) == 3
+        # the texts evaluated at import time carry their German inline
+        assert lab.title.resolve('de') == "Latenz: die Verzögerung eines undurchsichtigen Netzes in jeder Richtung messen"
+        assert lab.NetScheme.reset._sre_state_description.resolve('de').startswith("Zurück zum Ausgangszustand")
+        # no French left in the German texts (prose and code alike: the code of this lab holds no French)
+        french = re.compile(r"[éèàùç]|\b(le|la|les|une|est|dans|vers|sur|avec|boucle|routeur|réseau|Partie)\b| [:;?!]")
+        for where, text in _all_texts(g1, ns1, 'de'):
+            assert not french.search(text), (where, french.search(text).group(0))
 
     def test_texts_are_formatted_and_numbered(self, lab, data, tmp_pub_dir):
         g1, ns1 = _simulate(lab, data, tmp_pub_dir, instructor_mode=True)
-        for lang in ('fr', 'en'):
+        for lang in ('fr', 'en', 'de'):
             for where, text in _all_texts(g1, ns1, lang):
                 assert "{'" not in text, (lang, where)
                 assert not re.search(r"(?<!\{)\{[a-z_0-9]+\}(?!\})", text), (lang, where)
@@ -607,7 +619,7 @@ class TestTexts:
                 markdown_to_html(text, show_instructor=True)
                 markdown_to_html(text, show_instructor=False)
         resolved, numbering = resolve_informations(ns1.informations)
-        for lang in ('fr', 'en'):
+        for lang in ('fr', 'en', 'de'):
             assert [s.number for s in numbering.sections(lang) if s.level == 1] == [str(i) for i in range(1, 8)]
             assert [s.number for s in numbering.sections(lang) if s.level == 2] == ['4.1', '4.2', '4.3']
             informations = _text(resolved, lang)
@@ -622,12 +634,18 @@ class TestTexts:
         assert '## <a id="ring"></a>4. The ring method' in english
         assert '### <a id="sec.4.3"></a>4.3. The pitfalls' in english
         assert '- [4. The ring method](#ring)' in english and '(section [3](#oneway))' in english
-        # the references of question 2 resolve to bare section numbers, in both languages
+        german = _text(resolved, 'de')
+        assert '## <a id="ring"></a>4. Die Schleifenmethode' in german
+        assert '### <a id="sec.4.3"></a>4.3. Die Fallstricke' in german
+        assert '- [4. Die Schleifenmethode](#ring)' in german and '(Abschnitt [3](#oneway))' in german
+        # the references of question 2 resolve to bare section numbers, in every language
         q2 = g1.get_questions_ordered()[2]
         description = resolve_text(TranslatedText.from_value(q2.description, 'fr'), numbering)
         assert 'section 4 (les captures : section\n5)' in description.resolve('fr')
         assert 'section 4 (the captures: section\n5)' in description.resolve('en')
+        assert 'Abschnitt 4 (die Mitschnitte: Abschnitt\n5)' in description.resolve('de')
         assert '@@ref' not in description.resolve('fr') and '@@ref' not in description.resolve('en')
+        assert '@@ref' not in description.resolve('de')
 
     def test_form_fields_are_well_formed(self, lab, data, tmp_pub_dir):
         g1, _ = _simulate(lab, data, tmp_pub_dir, instructor_mode=True)
@@ -653,10 +671,15 @@ class TestTexts:
         module = importlib.util.module_from_spec(spec)
         spec.loader.exec_module(module)
         # the public translations stay, the three of the instructor texts go
+        assert set(module._TRANSLATIONS) == {'en', 'de'}
+        for lang in ('en', 'de'):
+            assert len(module._TRANSLATIONS[lang]) == len(lab._TRANSLATIONS[lang]) - 3, lang
         kept = module._TRANSLATIONS['en']
-        assert set(module._TRANSLATIONS) == {'en'} and len(kept) == len(lab._TRANSLATIONS['en']) - 3
         assert not any('**Solution.**' in v or '**For the instructor.**' in v for v in kept.values())
         assert kept['Latence de x dans chaque sens'] == 'Latency of x in each direction'
+        kept_de = module._TRANSLATIONS['de']
+        assert not any('**Lösung.**' in v or '**Für die Lehrkraft.**' in v for v in kept_de.values())
+        assert kept_de['Latence de x dans chaque sens'] == 'Latenz von x in jeder Richtung'
         grade, _ = _simulate(module, data, tmp_pub_dir, instructor_mode=True)
         assert _totals(grade) == (100, 100)
         assert not any(has_instructor(_text(q.description)) for q in grade.get_questions_ordered())

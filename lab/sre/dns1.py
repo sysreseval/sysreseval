@@ -866,6 +866,7 @@ class Grade(Grade0):
 
         self.question_dummy(
             title=tr("Plan du TP"),
+            hash="d0878a310ed0f85c2e34f2dae6fd28268ef2cf23b57c4d7e6172994942dc53be",
             description=tr("""Le TP est composé de trois parties indépendantes mais à réaliser dans
 l'ordre :
 
@@ -892,7 +893,7 @@ l'ordre :
         # Partie 1 — Client DNS dig
         # =================================================================
 
-        part1 = self.add_grade_part("part1", "Client DNS dig")
+        part1 = self.add_grade_part("part1", tr("Client DNS dig"))
 
         q1 = self.question_form(
             section=self.section(0),
@@ -1002,11 +1003,12 @@ Réponses : `{host1_ip}`, `{host2_ip}`, `host1.{LAB_ZONE}`, `mail.{LAB_ZONE}`, `
         # Partie 2 — Serveur DNS cache (unbound) sur ns1
         # =================================================================
 
-        part2 = self.add_grade_part("part2", "Serveur DNS cache Unbound")
+        part2 = self.add_grade_part("part2", tr("Serveur DNS cache Unbound"))
 
         self.question_dummy(
             section=self.section(0),
             title=tr("Serveur DNS cache — unbound sur ns1"),
+            hash="0146ab562ea0b4656601c2d64a39148cb272f9c7ed0bd2f4cb28f68054b7c8fd",
             description=tr("""
 Sur la machine **`ns1`** (IP `{ns1_ip}`), installez et configurez un serveur
 `unbound` qui :
@@ -1139,10 +1141,11 @@ depuis `h2` (`net2`) en attendant `REFUSED`.
         # =================================================================
         # Partie 3 — Serveur DNS autoritatif (bind9) sur ns2
         # =================================================================
-        part3 = self.add_grade_part("part3", "Serveur DNS autoritatif bind9")
+        part3 = self.add_grade_part("part3", tr("Serveur DNS autoritatif bind9"))
         self.question_dummy(
             section=self.section(0),
             title=tr("Serveur DNS autoritatif — bind9 sur ns2 (zone {BIND_ZONE})").format(BIND_ZONE=BIND_ZONE),
+            hash="de0f864dd888c4876c7f1538cc82a9e0dff82b4d113d5f0973721028325b874b",
             description=tr("""
 Sur la machine **`ns2`**, installez et configurez un serveur
 `bind9` faisant **autorité** sur la zone `{BIND_ZONE}`.
@@ -2646,5 +2649,1379 @@ the `MX` would give `mail.{BIND_ZONE}.{BIND_ZONE}.`); the file must be readable 
 `dnssec-validation no`), optional here: the default values already serve the zone to everyone.
 The evaluation queries `ns2` from `h1`: `SOA` with the `aa` flag, the three `A`, the `MX` and the `TXT`.
 """,
+        "Client DNS dig": "dig DNS client",
+        "Serveur DNS cache Unbound": "Unbound caching DNS server",
+        "Serveur DNS autoritatif bind9": "bind9 authoritative DNS server",
+    },
+    'de': {
+        """
+## 1. Introduction
+
+Le **DNS** (*Domain Name System*) est le service qui traduit les **noms de
+domaine** lisibles par un humain (par exemple `www.example.com`) en
+**adresses IP** utilisables par les machines (`93.184.216.34`).
+
+Au delà des adresses IP : il permet aussi
+de publier toutes sortes d'informations associées à un nom de domaine. 
+
+### Principaux types d'enregistrement
+
+- **`A`** : adresse IPv4 d'un nom ;
+- **`AAAA`** : adresse IPv6 d'un nom ;
+- **`SOA`** (*Start of Authority*) : paramètres généraux de la zone —
+  serveur primaire, adresse de l'administrateur, numéro de série et délais
+  de rafraîchissement / nouvelle tentative / expiration / TTL négatif ; il
+  y en a exactement un par zone ;
+- **`NS`** : les serveurs de nom du domaine ;
+- **`CNAME`** : *alias* — fait pointer un nom vers un autre nom canonique
+  (un nom portant un `CNAME` ne peut posséder aucun autre enregistrement) ;
+- **`DNAME`** : *alias de sous-arbre* — redirige d'un coup tout un
+  sous-domaine vers un autre ;
+- **`MX`** : nom des serveurs qui reçoivent le courrier du domaine (et
+  leur priorité, plus petit = préféré) ;
+- **`TXT`** : texte libre, utilisé notamment pour la politique anti-spam
+  **SPF**, les signatures **DKIM**, la validation **DMARC**, ou la preuve
+  de possession d'un domaine demandée par certains services (Google,
+  Microsoft 365, Let's Encrypt en mode DNS-01, …) ;
+- **`SRV`** : localisation d'un service (host + port), utilisé par exemple
+  par SIP, XMPP, Active Directory, Minecraft… ;
+- **`HTTPS`** / **`SVCB`** (*service binding*, RFC 9460) : paramètres de
+  connexion à un service publiés dès la requête DNS — support de **HTTP/3**,
+  port alternatif, et chiffrement du *ClientHello* (**ECH**) ; de plus en
+  plus utilisé par les navigateurs ;
+- **`CAA`** : liste des autorités de certification autorisées à émettre un
+  certificat TLS pour le domaine ;
+- **`TLSA`** (DANE) : empreinte du certificat TLS attendu pour un service ;
+- **`SSHFP`** : empreinte de la clé publique SSH d'une machine ;
+- **`DNSKEY`** / **`DS`** / **`RRSIG`** / **`NSEC`** (NSEC3) : enregistrements
+  de **DNSSEC**, qui signent cryptographiquement la zone pour garantir
+  l'authenticité et l'intégrité des réponses (voir plus bas) ;
+- **`PTR`** : nom canonique associé à une adresse IP — résolution inverse
+  (zone `…in-addr.arpa.`).
+
+### Transport
+
+Historiquement, le DNS fonctionne en **UDP/53** (cas général) et en
+**TCP/53** (réponses volumineuses, transferts de zone). Une requête
+typique tient dans un seul paquet UDP.
+
+Pour éviter que les requêtes (et donc l'historique de navigation) ne
+circulent en clair, des transports chiffrés ont été ajoutés :
+
+- **DoT** — *DNS over TLS* (RFC 7858), port **TCP/853** ;
+- **DoH** — *DNS over HTTPS* (RFC 8484), port **TCP/443**, indistinguable
+  d'un trafic web classique ;
+- **DoQ** — *DNS over QUIC* (RFC 9250), port **UDP/853**, équivalent à
+  DoT mais sur QUIC (moins de latence, pas de blocage de tête de file).
+
+Ces transports protègent la confidentialité et l'intégrité **entre le
+client et son résolveur**, mais **ne sécurisent pas le contenu des
+enregistrements** eux-mêmes (c'est le rôle de DNSSEC).
+
+""": """
+## 1. Einführung
+
+Das **DNS** (*Domain Name System*) ist der Dienst, der für Menschen lesbare
+**Domainnamen** (zum Beispiel `www.example.com`) in von Maschinen
+verwendbare **IP-Adressen** (`93.184.216.34`) übersetzt.
+
+Über IP-Adressen hinaus erlaubt es auch, alle möglichen Informationen zu
+veröffentlichen, die mit einem Domainnamen verknüpft sind.
+
+### Die wichtigsten Eintragstypen
+
+- **`A`**: IPv4-Adresse eines Namens;
+- **`AAAA`**: IPv6-Adresse eines Namens;
+- **`SOA`** (*Start of Authority*): allgemeine Parameter der Zone —
+  primärer Server, Adresse des Administrators, Seriennummer sowie die
+  Zeiten für Refresh / Retry / Expire / negativen TTL; davon gibt es
+  genau einen pro Zone;
+- **`NS`**: die Nameserver der Domain;
+- **`CNAME`**: *Alias* — lässt einen Namen auf einen anderen, kanonischen
+  Namen zeigen (ein Name mit einem `CNAME` darf keinen weiteren Eintrag
+  besitzen);
+- **`DNAME`**: *Alias für einen Teilbaum* — leitet auf einen Schlag eine
+  ganze Subdomain auf eine andere um;
+- **`MX`**: Namen der Server, die die E-Mails der Domain empfangen (und
+  ihre Priorität, kleiner = bevorzugt);
+- **`TXT`**: freier Text, insbesondere verwendet für die Anti-Spam-Policy
+  **SPF**, die **DKIM**-Signaturen, die **DMARC**-Validierung oder den
+  Nachweis des Besitzes einer Domain, den manche Dienste verlangen (Google,
+  Microsoft 365, Let's Encrypt im DNS-01-Modus, …);
+- **`SRV`**: Ort eines Dienstes (Host + Port), zum Beispiel verwendet von
+  SIP, XMPP, Active Directory, Minecraft…;
+- **`HTTPS`** / **`SVCB`** (*service binding*, RFC 9460): Verbindungsparameter
+  eines Dienstes, die schon mit der DNS-Anfrage veröffentlicht werden —
+  Unterstützung von **HTTP/3**, alternativer Port und Verschlüsselung des
+  *ClientHello* (**ECH**); von Browsern zunehmend genutzt;
+- **`CAA`**: Liste der Zertifizierungsstellen, die ein TLS-Zertifikat für
+  die Domain ausstellen dürfen;
+- **`TLSA`** (DANE): Fingerabdruck des für einen Dienst erwarteten TLS-Zertifikats;
+- **`SSHFP`**: Fingerabdruck des öffentlichen SSH-Schlüssels einer Maschine;
+- **`DNSKEY`** / **`DS`** / **`RRSIG`** / **`NSEC`** (NSEC3): Einträge von
+  **DNSSEC**, die die Zone kryptografisch signieren, um die Authentizität
+  und die Integrität der Antworten zu garantieren (siehe unten);
+- **`PTR`**: einer IP-Adresse zugeordneter kanonischer Name —
+  Rückwärtsauflösung (Zone `…in-addr.arpa.`).
+
+### Transport
+
+Historisch arbeitet das DNS über **UDP/53** (Normalfall) und über
+**TCP/53** (große Antworten, Zonentransfers). Eine typische Anfrage passt
+in ein einziges UDP-Paket.
+
+Damit die Anfragen (und damit der Browserverlauf) nicht im Klartext
+übertragen werden, wurden verschlüsselte Transporte hinzugefügt:
+
+- **DoT** — *DNS over TLS* (RFC 7858), Port **TCP/853**;
+- **DoH** — *DNS over HTTPS* (RFC 8484), Port **TCP/443**, nicht von
+  gewöhnlichem Webverkehr zu unterscheiden;
+- **DoQ** — *DNS over QUIC* (RFC 9250), Port **UDP/853**, gleichwertig zu
+  DoT, aber über QUIC (geringere Latenz, kein Head-of-Line-Blocking).
+
+Diese Transporte schützen Vertraulichkeit und Integrität **zwischen dem
+Client und seinem Resolver**, **sichern aber nicht den Inhalt der
+Einträge** selbst ab (das ist die Aufgabe von DNSSEC).
+
+""",
+        """
+Sur la machine **`ns1`** (IP `{ns1_ip}`), installez et configurez un serveur
+`unbound` qui :
+
+- écoute sur l'interface du LAN (UDP/53 et TCP/53) ;
+- accepte les requêtes provenant uniquement du réseau `{_arg0}` ;
+- transfère (forward) toutes les requêtes vers le serveur amont `gw`
+  (`{gw_ip}`).
+
+Vous éviterez de toucher à `/etc/unbound/unbound.conf` (qui inclut déjà
+`/etc/unbound/unbound.conf.d/*.conf`) ; placez plutôt votre configuration dans
+un fichier `/etc/unbound/unbound.conf.d/lab.conf`.
+
+La directive de transfert est :
+
+```
+forward-zone:
+    name: "."
+    forward-addr: {gw_ip}
+```
+
+⚠️ **Piège DNSSEC** : par défaut, `unbound` valide les réponses contre la
+chaîne DNSSEC ancrée à la racine `.`. Or la zone `{LAB_ZONE}` est interne au
+TP — elle n'existe pas dans la racine DNS publique, donc la validation
+échoue et `unbound` renvoie `SERVFAIL` à la place de la réponse de `gw`.
+Désactivez la validation DNSSEC pour cette zone en ajoutant, dans la
+section `server:` :
+
+```
+domain-insecure: "{LAB_ZONE}"
+```
+
+Démarrez le service avec `systemctl start unbound`. Vérifiez avec
+`ss -tulnp | grep :53` qu'il écoute bien.
+
+Testez ensuite le serveur en effectuant des requêtes avec `dig` depuis `m1` (qui est dans `net1`, donc autorisé)  et
+depuis `m2` (qui doit donné un statut `REFUSED`).
+""": """
+Installieren und konfigurieren Sie auf der Maschine **`ns1`** (IP `{ns1_ip}`)
+einen `unbound`-Server, der:
+
+- auf dem Interface des LAN lauscht (UDP/53 und TCP/53);
+- nur Anfragen aus dem Netz `{_arg0}` annimmt;
+- alle Anfragen an den vorgelagerten Server `gw` (`{gw_ip}`) weiterleitet
+  (Forwarding).
+
+Vermeiden Sie es, `/etc/unbound/unbound.conf` zu verändern (die bereits
+`/etc/unbound/unbound.conf.d/*.conf` einbindet); legen Sie Ihre
+Konfiguration stattdessen in einer Datei
+`/etc/unbound/unbound.conf.d/lab.conf` ab.
+
+Die Weiterleitungsdirektive lautet:
+
+```
+forward-zone:
+    name: "."
+    forward-addr: {gw_ip}
+```
+
+⚠️ **DNSSEC-Falle**: Standardmäßig validiert `unbound` die Antworten gegen
+die an der Wurzel `.` verankerte DNSSEC-Kette. Die Zone `{LAB_ZONE}`
+existiert jedoch nur innerhalb des Labors — sie ist in der öffentlichen
+DNS-Wurzel nicht vorhanden, daher schlägt die Validierung fehl und
+`unbound` liefert `SERVFAIL` anstelle der Antwort von `gw`. Deaktivieren
+Sie die DNSSEC-Validierung für diese Zone, indem Sie im Abschnitt
+`server:` Folgendes hinzufügen:
+
+```
+domain-insecure: "{LAB_ZONE}"
+```
+
+Starten Sie den Dienst mit `systemctl start unbound`. Prüfen Sie mit
+`ss -tulnp | grep :53`, dass er tatsächlich lauscht.
+
+Testen Sie den Server anschließend mit `dig`-Anfragen von `m1` aus (das in
+`net1` liegt und daher zugelassen ist) und von `m2` aus (das einen Status
+`REFUSED` erhalten muss).
+""",
+        """
+Sur la machine **`ns2`**, installez et configurez un serveur
+`bind9` faisant **autorité** sur la zone `{BIND_ZONE}`.
+
+La zone devra contenir **exactement** les enregistrements suivants (en plus du
+SOA et du NS qui désigne `ns2.{BIND_ZONE}`) :
+
+| nom                          |   type    | valeur                                |
+|------------------------------|-----------|---------------------------------------|
+| `ns2.{BIND_ZONE}`            | A         | `{ns2_ip}`                            |
+| `www.{BIND_ZONE}`            | A         | `{_arg0}`                     |
+| `mail.{BIND_ZONE}`           | A         | `{_arg1}`                    |
+| `{BIND_ZONE}`                | MX        | `{_arg2} mail.{BIND_ZONE}.` |
+| `{BIND_ZONE}`                | TXT       | `"{_arg3}"`               |
+
+Marche à suivre (`bind9` est déjà installé sur la machine) :
+
+1. Déclarer la zone dans `/etc/bind/named.conf.local` :
+   ```
+   zone "{BIND_ZONE}" {{
+       type master;
+       file "/etc/bind/db.{BIND_ZONE}";
+   }};
+   ```
+2. Créer le fichier de zone `/etc/bind/db.{BIND_ZONE}` (vous pouvez vous
+   inspirer de `/etc/bind/db.local`). N'oubliez pas d'incrémenter le
+   numéro de série du SOA à chaque modification.
+3. Vérifier la configuration et la zone :
+   ```
+   named-checkconf
+   named-checkzone {BIND_ZONE} /etc/bind/db.{BIND_ZONE}
+   ```
+4. Démarrer le service : `systemctl restart named` (ou `bind9` selon la
+   distribution).
+
+Testez le serveur depuis `m1` en effectuant des requêtes avec `dig`.
+""": """
+Installieren und konfigurieren Sie auf der Maschine **`ns2`** einen
+`bind9`-Server, der für die Zone `{BIND_ZONE}` **autoritativ** ist.
+
+Die Zone muss **genau** die folgenden Einträge enthalten (zusätzlich zum
+SOA und zum NS, der auf `ns2.{BIND_ZONE}` verweist):
+
+| Name                         |   Typ     | Wert                                  |
+|------------------------------|-----------|---------------------------------------|
+| `ns2.{BIND_ZONE}`            | A         | `{ns2_ip}`                            |
+| `www.{BIND_ZONE}`            | A         | `{_arg0}`                             |
+| `mail.{BIND_ZONE}`           | A         | `{_arg1}`                             |
+| `{BIND_ZONE}`                | MX        | `{_arg2} mail.{BIND_ZONE}.`           |
+| `{BIND_ZONE}`                | TXT       | `"{_arg3}"`                           |
+
+Vorgehensweise (`bind9` ist auf der Maschine bereits installiert):
+
+1. Die Zone in `/etc/bind/named.conf.local` deklarieren:
+   ```
+   zone "{BIND_ZONE}" {{
+       type master;
+       file "/etc/bind/db.{BIND_ZONE}";
+   }};
+   ```
+2. Die Zonendatei `/etc/bind/db.{BIND_ZONE}` anlegen (Sie können sich an
+   `/etc/bind/db.local` orientieren). Vergessen Sie nicht, die Seriennummer
+   des SOA bei jeder Änderung zu erhöhen.
+3. Konfiguration und Zone prüfen:
+   ```
+   named-checkconf
+   named-checkzone {BIND_ZONE} /etc/bind/db.{BIND_ZONE}
+   ```
+4. Den Dienst starten: `systemctl restart named` (oder `bind9`, je nach
+   Distribution).
+
+Testen Sie den Server von `m1` aus mit `dig`-Anfragen.
+""",
+        """            
+À partir de la machine `m1`, le serveur DNS configuré (`/etc/resolv.conf`) est `gw` (`{gw_ip}`). 
+Ce serveur fait autorité sur la zone interne **`{LAB_ZONE}`**.
+
+Utilisez `dig` pour interroger ce serveur et répondre aux questions ci-dessous :
+
+- adresse IPv4 de `host1.{LAB_ZONE}` : @@{{host1_a:[0-9.]+}}@@
+- adresse IPv4 de `host2.{LAB_ZONE}` : @@{{host2_a:[0-9.]+}}@@
+- cible du `CNAME` de `www.{LAB_ZONE}` (FQDN, sans le point final) : @@{{www_cname:[A-Za-z0-9._-]+}}@@
+- nom du serveur de messagerie (MX) du domaine `{LAB_ZONE}` (FQDN, sans le point final) : @@{{mx_target:[A-Za-z0-9._-]+}}@@
+- priorité du champ MX : @@{{mx_priority:[0-9]+}}@@
+- valeur du champ TXT du domaine `{LAB_ZONE}` (sans les guillemets) : @@{{txt:.+}}@@
+- nom (PTR) associé à l'adresse `{_arg0}` (FQDN, sans le point final) : @@{{ptr:[A-Za-z0-9._-]+}}@@
+""": """            
+Auf der Maschine `m1` ist `gw` (`{gw_ip}`) der konfigurierte DNS-Server (`/etc/resolv.conf`).
+Dieser Server ist für die interne Zone **`{LAB_ZONE}`** autoritativ.
+
+Fragen Sie diesen Server mit `dig` ab und beantworten Sie die folgenden Fragen:
+
+- IPv4-Adresse von `host1.{LAB_ZONE}`: @@{{host1_a:[0-9.]+}}@@
+- IPv4-Adresse von `host2.{LAB_ZONE}`: @@{{host2_a:[0-9.]+}}@@
+- Ziel des `CNAME` von `www.{LAB_ZONE}` (FQDN, ohne abschließenden Punkt): @@{{www_cname:[A-Za-z0-9._-]+}}@@
+- Name des Mailservers (MX) der Domain `{LAB_ZONE}` (FQDN, ohne abschließenden Punkt): @@{{mx_target:[A-Za-z0-9._-]+}}@@
+- Priorität des MX-Eintrags: @@{{mx_priority:[0-9]+}}@@
+- Wert des TXT-Eintrags der Domain `{LAB_ZONE}` (ohne Anführungszeichen): @@{{txt:.+}}@@
+- Name (PTR) zur Adresse `{_arg0}` (FQDN, ohne abschließenden Punkt): @@{{ptr:[A-Za-z0-9._-]+}}@@
+""",
+        """## 2. Espace de noms hiérarchique
+
+Les noms DNS forment un arbre lu **de droite à gauche**, séparé par des
+points :
+
+```
+    .                           ← racine (point final)
+    |
+    com   fr   org   ...        ← TLD (Top-Level Domains)
+    |
+    example                     ← domaine de 2ᵉ niveau
+    |
+    www   mail   ns1            ← sous-domaines / hôtes
+```
+
+Un nom **pleinement qualifié** (FQDN) se termine par un point :
+`www.example.com.`. À chaque niveau, un **serveur faisant autorité** gère
+sa **zone** et délègue les sous-zones via des enregistrements **NS**.
+
+### Format d'un nom de domaine
+
+Chaque composant entre deux points est appelé un **label**. Le format est
+défini à l'origine par les RFC 952 / 1035 (règle dite *LDH — Letters,
+Digits, Hyphen*) :
+
+- caractères autorisés : lettres **`a–z`**, chiffres **`0–9`** et **trait
+  d'union** `-` ;
+- un label ne peut **pas** commencer ni se terminer par `-` ;
+- longueur d'un label : **1 à 63 octets** ;
+- longueur totale du FQDN : **253 octets** maximum ;
+- **insensible à la casse** : `Example.COM` ≡ `example.com`.
+
+L'underscore `_` n'est pas autorisé dans un nom d'hôte au sens strict,
+mais il est couramment utilisé dans des labels « techniques »
+(par exemple `_sip._tcp.example.com` pour un enregistrement SRV,
+`_dmarc.example.com` pour DMARC).
+
+### Noms non-ASCII (IDN)
+
+Le DNS « historique » ne transporte que de l'ASCII. Pour permettre les
+domaines comprenant des caractères Unicode (accentués, idéogrammes,
+cyrillique, arabe…), la norme **IDNA** (*Internationalized Domain Names
+in Applications*, RFC 5890 et suivantes) définit un encodage réversible
+appelé **Punycode** (RFC 3492). Chaque label non-ASCII est transformé en
+une chaîne ASCII préfixée par **`xn--`**, par exemple :
+
+| nom Unicode    | forme ASCII (Punycode) |
+|----------------|------------------------|
+| `café.fr`      | `xn--caf-dma.fr`       |
+| `münchen.de`   | `xn--mnchen-3ya.de`    |
+| `日本.jp`      | `xn--wgv71a.jp`        |
+
+Les serveurs DNS ne voient que la forme `xn--…`. C'est le **client**
+(navigateur, client mail…) qui convertit dans les deux sens. Cela ouvre
+la porte à des attaques d'**homographie** (`pаypal.com` avec un `а`
+cyrillique ressemble à `paypal.com`) — les navigateurs affichent donc
+parfois la forme Punycode lorsque le mélange de scripts est jugé
+suspect.
+
+""": """## 2. Hierarchischer Namensraum
+
+DNS-Namen bilden einen Baum, der **von rechts nach links** gelesen wird,
+getrennt durch Punkte:
+
+```
+    .                           ← Wurzel (abschließender Punkt)
+    |
+    com   fr   org   ...        ← TLD (Top-Level-Domains)
+    |
+    example                     ← Domain der 2. Ebene
+    |
+    www   mail   ns1            ← Subdomains / Hosts
+```
+
+Ein **vollqualifizierter** Name (FQDN) endet mit einem Punkt:
+`www.example.com.`. Auf jeder Ebene verwaltet ein **autoritativer Server**
+seine **Zone** und delegiert die Unterzonen über **NS**-Einträge.
+
+### Format eines Domainnamens
+
+Jeder Bestandteil zwischen zwei Punkten heißt **Label**. Das Format wurde
+ursprünglich in RFC 952 / 1035 festgelegt (die sogenannte Regel *LDH —
+Letters, Digits, Hyphen*):
+
+- erlaubte Zeichen: Buchstaben **`a–z`**, Ziffern **`0–9`** und der
+  **Bindestrich** `-`;
+- ein Label darf mit `-` **weder** beginnen noch enden;
+- Länge eines Labels: **1 bis 63 Byte**;
+- Gesamtlänge des FQDN: höchstens **253 Byte**;
+- **ohne Unterscheidung von Groß- und Kleinschreibung**: `Example.COM` ≡ `example.com`.
+
+Der Unterstrich `_` ist in einem Hostnamen im strengen Sinn nicht erlaubt,
+wird aber häufig in „technischen“ Labels verwendet (zum Beispiel
+`_sip._tcp.example.com` für einen SRV-Eintrag, `_dmarc.example.com` für
+DMARC).
+
+### Nicht-ASCII-Namen (IDN)
+
+Das „historische“ DNS transportiert nur ASCII. Um Domains mit
+Unicode-Zeichen (Buchstaben mit Akzent, Ideogramme, Kyrillisch,
+Arabisch…) zu ermöglichen, definiert der Standard **IDNA**
+(*Internationalized Domain Names in Applications*, RFC 5890 ff.) eine
+umkehrbare Kodierung namens **Punycode** (RFC 3492). Jedes Nicht-ASCII-Label
+wird in eine ASCII-Zeichenkette mit dem Präfix **`xn--`** umgewandelt, zum
+Beispiel:
+
+| Unicode-Name   | ASCII-Form (Punycode)  |
+|----------------|------------------------|
+| `café.fr`      | `xn--caf-dma.fr`       |
+| `münchen.de`   | `xn--mnchen-3ya.de`    |
+| `日本.jp`      | `xn--wgv71a.jp`        |
+
+Die DNS-Server sehen nur die Form `xn--…`. Der **Client** (Browser,
+Mailclient…) wandelt in beide Richtungen um. Das öffnet Angriffen durch
+**Homographen** die Tür (`pаypal.com` mit einem kyrillischen `а` sieht aus
+wie `paypal.com`) — Browser zeigen daher manchmal die Punycode-Form an,
+wenn die Mischung von Schriftsystemen als verdächtig eingestuft wird.
+
+""",
+        """## 3. Résolution récursive et itérative
+
+Deux modes de requête coexistent dans le DNS, et il est important de
+bien les distinguer.
+
+### Requête récursive (du client vers son résolveur)
+
+Le client (votre navigateur, `dig` sans option particulière, la fonction
+`getaddrinfo()` de la libc…) envoie **une seule requête** à son
+résolveur et attend **la réponse finale**. Il délègue tout le travail au
+résolveur.
+
+Exemple : votre poste demande à son résolveur `www.example.com A` ; il
+ne veut pas savoir comment, mais il veut l'adresse IP.
+
+### Requêtes itératives (du résolveur vers les serveurs ayant autorité)
+
+Pour honorer la requête récursive, le résolveur effectue lui-même une
+**série de requêtes itératives**. À chaque étape, le serveur interrogé
+répond, soit **avec la réponse**, soit avec un **renvoi (*referral*)**
+vers les serveurs plus proches de la réponse. Le résolveur descend ainsi
+l'arbre, de la racine jusqu'au serveur autoritatif final.
+
+Pour résoudre `www.example.com` depuis un cache vide :
+
+1. Le client interroge son **résolveur** (typiquement le serveur indiqué
+   dans `/etc/resolv.conf`) → **requête récursive**.
+2. Le résolveur questionne un serveur racine `.` → reçoit **un renvoi**
+   vers les serveurs `.com` (section `AUTHORITY` de la réponse).
+3. Il interroge `.com` → reçoit un renvoi vers les serveurs de
+   `example.com`.
+4. Il interroge le serveur de `example.com` → reçoit la **réponse
+   finale** : `www.example.com` ↔ `93.184.216.34`.
+5. Il **met en cache** la réponse (selon le **TTL** — voir §5) et la
+   renvoie au client (qui n'a vu, lui, qu'une seule requête et une
+   seule réponse).
+
+Les serveurs racine et les TLD ne font **que** de l'itératif : ils
+n'accepteront jamais de résoudre un nom complet pour vous. Inversement,
+un résolveur public (FAI, `1.1.1.1`, `8.8.8.8`, votre `unbound`…)
+accepte le récursif.
+
+Avec `dig`, l'option **`+norecurse`** envoie une requête sans demander
+la récursivité (équivalent itératif). C'est ainsi qu'on peut observer
+manuellement chaque étape :
+
+```
+dig +norecurse @a.root-servers.net   www.example.com   # renvoie le NS de .com
+dig +norecurse @<NS-de-.com>         www.example.com   # renvoie le NS de example.com
+dig +norecurse @<NS-de-example.com>  www.example.com   # renvoie la réponse
+```
+
+On distingue ainsi deux rôles de serveur :
+
+- **Serveur autoritatif** : détient les données d'une zone (ex. `bind9`
+  configuré avec un fichier de zone). Il répond avec le flag **`aa`**
+  (*authoritative answer*) et **ne fait pas de récursion**.
+- **Serveur récursif / cache** : ne détient aucune zone, il résout pour
+  le compte d'un client en faisant les requêtes itératives à sa place,
+  puis met en cache (ex. `unbound`).
+
+""": """## 3. Rekursive und iterative Auflösung
+
+Im DNS existieren zwei Anfragemodi nebeneinander, und es ist wichtig, sie
+klar zu unterscheiden.
+
+### Rekursive Anfrage (vom Client an seinen Resolver)
+
+Der Client (Ihr Browser, `dig` ohne besondere Option, die Funktion
+`getaddrinfo()` der libc…) sendet **eine einzige Anfrage** an seinen
+Resolver und wartet auf **die endgültige Antwort**. Er überlässt die ganze
+Arbeit dem Resolver.
+
+Beispiel: Ihr Rechner fragt seinen Resolver nach `www.example.com A`; wie
+das geschieht, will er nicht wissen, aber er will die IP-Adresse.
+
+### Iterative Anfragen (vom Resolver an die autoritativen Server)
+
+Um die rekursive Anfrage zu erfüllen, stellt der Resolver selbst eine
+**Reihe iterativer Anfragen**. Bei jedem Schritt antwortet der befragte
+Server entweder **mit der Antwort** oder mit einem **Verweis (*Referral*)**
+auf Server, die der Antwort näher sind. So steigt der Resolver im Baum
+hinab, von der Wurzel bis zum endgültigen autoritativen Server.
+
+Um `www.example.com` mit leerem Cache aufzulösen:
+
+1. Der Client fragt seinen **Resolver** (typischerweise den in
+   `/etc/resolv.conf` angegebenen Server) → **rekursive Anfrage**.
+2. Der Resolver fragt einen Root-Server `.` → erhält **einen Verweis**
+   auf die Server von `.com` (Abschnitt `AUTHORITY` der Antwort).
+3. Er fragt `.com` → erhält einen Verweis auf die Server von
+   `example.com`.
+4. Er fragt den Server von `example.com` → erhält die **endgültige
+   Antwort**: `www.example.com` ↔ `93.184.216.34`.
+5. Er legt die Antwort **im Cache** ab (gemäß dem **TTL** — siehe §5) und
+   gibt sie an den Client zurück (der seinerseits nur eine einzige Anfrage
+   und eine einzige Antwort gesehen hat).
+
+Die Root-Server und die TLD-Server arbeiten **ausschließlich** iterativ:
+Sie lösen niemals einen vollständigen Namen für Sie auf. Umgekehrt nimmt
+ein öffentlicher Resolver (Internetanbieter, `1.1.1.1`, `8.8.8.8`, Ihr
+`unbound`…) rekursive Anfragen an.
+
+Mit `dig` sendet die Option **`+norecurse`** eine Anfrage, ohne Rekursion
+anzufordern (das iterative Gegenstück). So lässt sich jeder Schritt von
+Hand beobachten:
+
+```
+dig +norecurse @a.root-servers.net   www.example.com   # liefert den NS von .com
+dig +norecurse @<NS-von-.com>        www.example.com   # liefert den NS von example.com
+dig +norecurse @<NS-von-example.com> www.example.com   # liefert die Antwort
+```
+
+So unterscheidet man zwei Server-Rollen:
+
+- **Autoritativer Server**: hält die Daten einer Zone (z. B. `bind9`, mit
+  einer Zonendatei konfiguriert). Er antwortet mit dem Flag **`aa`**
+  (*authoritative answer*) und **führt keine Rekursion durch**.
+- **Rekursiver / Caching-Server**: hält keine Zone; er löst im Auftrag
+  eines Clients auf, indem er an dessen Stelle die iterativen Anfragen
+  stellt, und legt die Ergebnisse dann im Cache ab (z. B. `unbound`).
+
+""",
+        """## 4. Délégation et TTL
+
+### Délégation
+
+Aucun serveur ne détient l'intégralité du DNS mondial : chaque zone est
+**déléguée** à un ou plusieurs serveurs autoritatifs. Cette délégation
+se matérialise par un enregistrement **`NS`** dans la zone **parente**.
+
+Exemple : dans la zone `.com`, on trouve
+
+```
+example.com.   172800   IN   NS   ns1.example.com.
+example.com.   172800   IN   NS   ns2.example.com.
+```
+
+Cela signifie : « pour tout ce qui finit en `example.com`, interrogez
+`ns1.example.com` ou `ns2.example.com` ». La zone parente ne contient
+pas les autres enregistrements de la zone fille — elle ne fait
+qu'**aiguiller** le résolveur.
+
+#### Glue records
+
+Petit problème de logique : pour interroger `ns1.example.com`, il faut
+connaître son adresse IP… qui elle-même est dans la zone `example.com`.
+On a une **dépendance circulaire**. La solution : la zone parente
+(`.com`) publie aussi l'adresse IP des serveurs de noms situés *dans* la
+zone fille. Ces enregistrements `A`/`AAAA` complémentaires s'appellent
+des **glue records** :
+
+```
+example.com.       172800  IN  NS    ns1.example.com.
+ns1.example.com.   172800  IN  A     192.0.2.53     ← glue
+```
+
+### TTL (Time To Live)
+
+Chaque enregistrement DNS est servi avec un **TTL**, exprimé en
+secondes, qui indique pendant **combien de temps** un résolveur a le
+droit de garder la réponse en cache avant d'aller la rechercher à
+nouveau. C'est ce qui permet au DNS de **passer à l'échelle** : sans
+cache, les serveurs racine seraient noyés par les requêtes du monde
+entier.
+
+Le TTL est un compromis :
+
+- **TTL long** (ex. `86400` = 1 jour) → peu de requêtes, faible charge
+  sur les autoritatifs, mais une modification met **longtemps** à se
+  propager ;
+- **TTL court** (ex. `60` = 1 minute) → mises à jour quasi immédiates,
+  mais beaucoup de requêtes, donc plus de latence ressentie et plus de
+  charge sur le serveur.
+
+**Bonnes pratiques** :
+
+- Pour des enregistrements stables, prendre **plusieurs heures à
+  plusieurs jours**.
+- Quelques jours **avant** une migration prévue (changement d'IP),
+  baisser préventivement le TTL (par exemple à 60–300 s) pour que le
+  basculement soit rapide, puis remonter le TTL une fois la migration
+  validée.
+- Un TTL court permet aussi de faire de la **répartition de charge**
+  (*load balancing*) très simple, sans aucun équipement dédié :
+
+    - **DNS round-robin** : on publie plusieurs enregistrements `A`
+      pour le même nom, un par serveur ; le résolveur reçoit la liste
+      complète mais l'**ordre est permuté** à chaque réponse, ce qui
+      répartit les clients sur les différents backends :
+
+      ```
+      $TTL 60
+      www  IN  A  192.0.2.10
+      www  IN  A  192.0.2.11
+      www  IN  A  192.0.2.12
+      ```
+
+    - **Failover** : si un backend tombe, on retire son enregistrement
+      `A` ; un TTL court (30–60 s) garantit que les clients arrêtent
+      vite de l'utiliser. Avec un TTL long, le serveur en panne
+      continuerait d'être contacté pendant des heures.
+    - **Géo-DNS / réponse contextuelle** : un serveur autoritatif
+      « intelligent » (route53, PowerDNS, …) renvoie un A différent
+      selon la zone géographique du résolveur ; ne fonctionne que si
+      le TTL est suffisamment court pour ne pas figer un mauvais
+      choix.
+
+  Limites à connaître : le DNS ne sait pas si un backend est sain
+  (pas de health-check natif), les clients peuvent ignorer l'ordre des
+  réponses, et certains résolveurs ne respectent pas strictement le
+  TTL (ils l'allongent ou le raccourcissent à leur sauce).
+
+Dans un fichier de zone bind, on définit un TTL **par défaut** avec
+`$TTL` (en tête de fichier) et on peut le surcharger
+**par enregistrement** :
+
+```
+$TTL 3600                              ; défaut : 1 h
+www      IN  A    192.0.2.10           ; hérite du $TTL
+api  60  IN  A    192.0.2.20           ; TTL spécifique : 60 s
+```
+
+Le **SOA** porte aussi un champ « TTL minimum » : depuis la RFC 2308,
+celui-ci sert de TTL pour les **réponses négatives** (`NXDOMAIN`),
+c'est-à-dire combien de temps le résolveur a le droit de garder en
+cache le fait qu'un nom **n'existe pas**.
+
+""": """## 4. Delegation und TTL
+
+### Delegation
+
+Kein Server hält das gesamte weltweite DNS: Jede Zone ist an einen oder
+mehrere autoritative Server **delegiert**. Diese Delegation besteht
+konkret aus einem **`NS`**-Eintrag in der **übergeordneten** Zone.
+
+Beispiel: In der Zone `.com` findet man
+
+```
+example.com.   172800   IN   NS   ns1.example.com.
+example.com.   172800   IN   NS   ns2.example.com.
+```
+
+Das bedeutet: „Für alles, was auf `example.com` endet, fragen Sie
+`ns1.example.com` oder `ns2.example.com`.“ Die übergeordnete Zone enthält
+nicht die übrigen Einträge der untergeordneten Zone — sie **lotst** den
+Resolver lediglich weiter.
+
+#### Glue-Records
+
+Ein kleines logisches Problem: Um `ns1.example.com` abzufragen, muss man
+seine IP-Adresse kennen… die selbst in der Zone `example.com` steht. Das
+ist eine **zirkuläre Abhängigkeit**. Die Lösung: Die übergeordnete Zone
+(`.com`) veröffentlicht auch die IP-Adresse der Nameserver, die sich
+*innerhalb* der untergeordneten Zone befinden. Diese zusätzlichen
+`A`/`AAAA`-Einträge heißen **Glue-Records**:
+
+```
+example.com.       172800  IN  NS    ns1.example.com.
+ns1.example.com.   172800  IN  A     192.0.2.53     ← glue
+```
+
+### TTL (Time To Live)
+
+Jeder DNS-Eintrag wird mit einem **TTL** in Sekunden ausgeliefert, der
+angibt, **wie lange** ein Resolver die Antwort im Cache behalten darf,
+bevor er sie erneut abfragt. Das erlaubt dem DNS zu **skalieren**: Ohne
+Cache würden die Root-Server von den Anfragen der ganzen Welt überflutet.
+
+Der TTL ist ein Kompromiss:
+
+- **langer TTL** (z. B. `86400` = 1 Tag) → wenige Anfragen, geringe Last
+  auf den autoritativen Servern, aber eine Änderung braucht **lange**, bis
+  sie sich verbreitet;
+- **kurzer TTL** (z. B. `60` = 1 Minute) → nahezu sofortige
+  Aktualisierungen, aber viele Anfragen, also mehr spürbare Latenz und
+  mehr Last auf dem Server.
+
+**Bewährte Praxis**:
+
+- Für stabile Einträge **mehrere Stunden bis mehrere Tage** wählen.
+- Einige Tage **vor** einer geplanten Migration (Wechsel der IP) den TTL
+  vorsorglich senken (zum Beispiel auf 60–300 s), damit die Umstellung
+  schnell geht, und den TTL wieder anheben, sobald die Migration
+  bestätigt ist.
+- Ein kurzer TTL erlaubt auch eine sehr einfache **Lastverteilung**
+  (*load balancing*), ganz ohne dedizierte Hardware:
+
+    - **DNS-Round-Robin**: Man veröffentlicht mehrere `A`-Einträge
+      für denselben Namen, einen pro Server; der Resolver erhält die
+      vollständige Liste, aber die **Reihenfolge wechselt** bei jeder
+      Antwort, was die Clients auf die verschiedenen Backends verteilt:
+
+      ```
+      $TTL 60
+      www  IN  A  192.0.2.10
+      www  IN  A  192.0.2.11
+      www  IN  A  192.0.2.12
+      ```
+
+    - **Failover**: Fällt ein Backend aus, entfernt man seinen
+      `A`-Eintrag; ein kurzer TTL (30–60 s) stellt sicher, dass die
+      Clients ihn schnell nicht mehr verwenden. Mit einem langen TTL
+      würde der ausgefallene Server noch stundenlang kontaktiert.
+    - **Geo-DNS / kontextabhängige Antwort**: Ein „intelligenter“
+      autoritativer Server (route53, PowerDNS, …) liefert je nach
+      geografischer Region des Resolvers einen anderen A-Eintrag; das
+      funktioniert nur, wenn der TTL kurz genug ist, um eine schlechte
+      Wahl nicht festzuschreiben.
+
+  Grenzen, die man kennen sollte: Das DNS weiß nicht, ob ein Backend
+  gesund ist (kein eingebauter Health Check), Clients können die
+  Reihenfolge der Antworten ignorieren, und manche Resolver halten sich
+  nicht strikt an den TTL (sie verlängern oder verkürzen ihn nach
+  eigenem Gutdünken).
+
+In einer bind-Zonendatei legt man mit `$TTL` (am Anfang der Datei) einen
+**Standard**-TTL fest und kann ihn **pro Eintrag** überschreiben:
+
+```
+$TTL 3600                              ; Standard: 1 h
+www      IN  A    192.0.2.10           ; erbt $TTL
+api  60  IN  A    192.0.2.20           ; eigener TTL: 60 s
+```
+
+Der **SOA** enthält außerdem ein Feld „minimaler TTL“: Seit RFC 2308
+dient es als TTL für **negative Antworten** (`NXDOMAIN`), also dafür, wie
+lange der Resolver die Tatsache im Cache behalten darf, dass ein Name
+**nicht existiert**.
+
+""",
+        """## 5. DNS inverse (résolution inverse)
+
+Jusqu'ici nous avons traduit un **nom** en **adresse IP** (résolution
+*directe*). L'opération opposée — retrouver le **nom** associé à une
+**adresse IP** — s'appelle la **résolution inverse** (*reverse DNS*).
+Elle est utilisée par exemple par les serveurs de messagerie (un serveur
+SMTP dont l'IP « ne résout pas en inverse » est souvent jugé suspect),
+par les journaux (`sshd`, serveurs web) pour afficher un nom plutôt
+qu'une IP, ou encore par `traceroute`.
+
+### L'arborescence `in-addr.arpa`
+
+Le DNS ne sait parcourir son arbre que **de droite à gauche** (du TLD
+vers les feuilles). Pour pouvoir « chercher » une adresse IP comme on
+cherche un nom, on la représente sous forme de nom de domaine dans une
+zone spéciale : **`in-addr.arpa`** (pour IPv4) et **`ip6.arpa`** (pour
+IPv6).
+
+L'astuce : la partie **la plus significative** d'une adresse IP est **à
+gauche** (`192` dans `192.0.2.10`), alors que la partie la plus
+significative d'un nom DNS est **à droite** (`com` dans
+`www.example.com`). On **inverse donc l'ordre des octets** avant
+d'ajouter le suffixe `.in-addr.arpa` :
+
+```
+adresse IP           192.0.2.10
+nom PTR         10.2.0.192.in-addr.arpa.
+```
+
+Cela respecte la délégation : le bloc `192.0.2.0/24` correspond à la
+zone `2.0.192.in-addr.arpa`, déléguée par le propriétaire du bloc
+(typiquement votre RIR ou votre FAI), exactement comme `example.com` est
+délégué dans `.com`.
+
+### L'enregistrement `PTR`
+
+Dans la zone inverse, chaque adresse pointe vers son nom canonique via
+un enregistrement **`PTR`** :
+
+```
+10   IN   PTR   www.example.com.
+```
+
+(ici `10` est relatif à la zone `2.0.192.in-addr.arpa`, l'entrée
+complète est donc `10.2.0.192.in-addr.arpa. → www.example.com.`)
+
+⚠️ Résolution directe et résolution inverse sont **indépendantes** :
+rien n'oblige le `PTR` d'une IP à correspondre au `A` du nom. Un `A`
+peut exister sans `PTR` et inversement. Les deux zones sont gérées
+séparément, souvent même par des entités différentes : vous gérez le
+`A` de votre nom, mais c'est votre FAI qui contrôle le `PTR` de votre
+adresse.
+
+
+
+### Interroger avec `dig`
+
+`dig` propose l'option **`-x`** qui construit automatiquement le nom
+`in-addr.arpa` pour vous :
+
+```
+dig -x 192.0.2.10                          # résolution inverse (PTR)
+dig 10.2.0.192.in-addr.arpa. PTR +short    # forme explicite équivalente
+```
+
+### Résolution inverse en IPv6 (`ip6.arpa`)
+
+Le principe est le même qu'en IPv4, mais la zone spéciale est
+**`ip6.arpa`** et le découpage se fait au **quartet** (un chiffre
+hexadécimal, soit 4 bits) et non plus à l'octet. L'adresse est d'abord
+**développée en forme complète** (sans `::`, tous les zéros écrits),
+puis on **inverse l'ordre des quartets** et on intercale un point entre
+chacun :
+
+```
+adresse IPv6     2001:db8::1
+forme étendue    2001:0db8:0000:0000:0000:0000:0000:0001
+nom PTR          1.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.8.b.d.0.1.0.0.2.ip6.arpa.
+```
+
+Le nom inverse comporte donc toujours **32 quartets** (128 bits / 4),
+séparés par des points, suivis du suffixe `.ip6.arpa.`. La délégation
+suit le même principe qu'en IPv4 : un préfixe `/48` correspond à une
+zone de 12 quartets sous `ip6.arpa`, un `/64` à 16 quartets, etc.
+
+Dans le fichier de zone, l'enregistrement `PTR` s'écrit comme en
+IPv4 :
+
+```
+1.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.8.b.d.0.1.0.0.2.ip6.arpa. IN PTR www.example.com.
+```
+
+`dig -x` gère également les adresses IPv6 et construit automatiquement
+le nom `ip6.arpa` correspondant :
+
+```
+dig -x 2001:db8::1                         # résolution inverse IPv6 (PTR)
+```
+
+""": """## 5. Reverse-DNS (Rückwärtsauflösung)
+
+Bisher haben wir einen **Namen** in eine **IP-Adresse** übersetzt
+(*Vorwärtsauflösung*). Die umgekehrte Operation — den zu einer
+**IP-Adresse** gehörenden **Namen** zu finden — heißt
+**Rückwärtsauflösung** (*reverse DNS*). Sie wird zum Beispiel von
+Mailservern verwendet (ein SMTP-Server, dessen IP sich „nicht rückwärts
+auflösen lässt“, gilt oft als verdächtig), beim Protokollieren (`sshd`,
+Webserver), um in den Logs einen Namen statt einer IP anzuzeigen, oder
+auch von `traceroute`.
+
+### Der Baum `in-addr.arpa`
+
+Das DNS kann seinen Baum nur **von rechts nach links** durchlaufen (von
+der TLD zu den Blättern). Um eine IP-Adresse so „suchen“ zu können, wie
+man einen Namen sucht, stellt man sie als Domainnamen in einer speziellen
+Zone dar: **`in-addr.arpa`** (für IPv4) und **`ip6.arpa`** (für IPv6).
+
+Der Trick: Der **höchstwertige** Teil einer IP-Adresse steht **links**
+(`192` in `192.0.2.10`), während der höchstwertige Teil eines DNS-Namens
+**rechts** steht (`com` in `www.example.com`). Man **kehrt daher die
+Reihenfolge der Bytes um**, bevor man das Suffix `.in-addr.arpa`
+anhängt:
+
+```
+IP-Adresse           192.0.2.10
+PTR-Name        10.2.0.192.in-addr.arpa.
+```
+
+Das respektiert die Delegation: Der Block `192.0.2.0/24` entspricht der
+Zone `2.0.192.in-addr.arpa`, die vom Inhaber des Blocks delegiert wird
+(typischerweise Ihre RIR oder Ihr Internetanbieter), genau so, wie
+`example.com` in `.com` delegiert wird.
+
+### Der Eintrag `PTR`
+
+In der Reverse-Zone verweist jede Adresse über einen **`PTR`**-Eintrag
+auf ihren kanonischen Namen:
+
+```
+10   IN   PTR   www.example.com.
+```
+
+(hier ist `10` relativ zur Zone `2.0.192.in-addr.arpa`, der vollständige
+Eintrag lautet also `10.2.0.192.in-addr.arpa. → www.example.com.`)
+
+⚠️ Vorwärts- und Rückwärtsauflösung sind **unabhängig** voneinander:
+Nichts verlangt, dass der `PTR`-Eintrag einer IP zum `A`-Eintrag des
+Namens passt. Ein `A` kann ohne `PTR` existieren und umgekehrt. Die
+beiden Zonen werden getrennt verwaltet, oft sogar von verschiedenen
+Stellen: Sie verwalten den `A`-Eintrag Ihres Namens, aber Ihr
+Internetanbieter kontrolliert den `PTR`-Eintrag Ihrer Adresse.
+
+
+
+### Abfragen mit `dig`
+
+`dig` bietet die Option **`-x`**, die den Namen unter `in-addr.arpa`
+automatisch für Sie bildet:
+
+```
+dig -x 192.0.2.10                          # Rückwärtsauflösung (PTR)
+dig 10.2.0.192.in-addr.arpa. PTR +short    # gleichwertige explizite Form
+```
+
+### Rückwärtsauflösung in IPv6 (`ip6.arpa`)
+
+Das Prinzip ist dasselbe wie bei IPv4, aber die spezielle Zone ist
+**`ip6.arpa`**, und die Aufteilung erfolgt pro **Nibble** (eine
+Hexadezimalziffer, also 4 Bit) statt pro Byte. Die Adresse wird zuerst
+**in die vollständige Form gebracht** (ohne `::`, alle Nullen
+ausgeschrieben), dann **kehrt man die Reihenfolge der Nibbles um** und
+setzt zwischen je zwei Nibbles einen Punkt:
+
+```
+IPv6-Adresse     2001:db8::1
+volle Form       2001:0db8:0000:0000:0000:0000:0000:0001
+PTR-Name         1.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.8.b.d.0.1.0.0.2.ip6.arpa.
+```
+
+Der Reverse-Name besteht also immer aus **32 Nibbles** (128 Bit / 4),
+durch Punkte getrennt, gefolgt vom Suffix `.ip6.arpa.`. Die Delegation
+folgt demselben Prinzip wie bei IPv4: Ein Präfix `/48` entspricht einer
+Zone aus 12 Nibbles unter `ip6.arpa`, ein `/64` einer aus 16 Nibbles usw.
+
+In der Zonendatei wird der `PTR`-Eintrag wie bei IPv4 geschrieben:
+
+```
+1.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.8.b.d.0.1.0.0.2.ip6.arpa. IN PTR www.example.com.
+```
+
+`dig -x` verarbeitet auch IPv6-Adressen und bildet automatisch den
+passenden Namen unter `ip6.arpa`:
+
+```
+dig -x 2001:db8::1                         # IPv6-Rückwärtsauflösung (PTR)
+```
+
+""",
+        """## 6. Le fichier de zone (bind9)
+
+Exemple minimal pour la zone `example.lan` :
+
+```
+$TTL 3600
+@   IN  SOA  ns1.example.lan. admin.example.lan. (
+                 2026010101  ; serial (à incrémenter !)
+                 3600        ; refresh
+                 1800        ; retry
+                 604800      ; expire
+                 86400 )     ; minimum TTL
+@    IN  NS   ns1.example.lan.
+ns1  IN  A    192.0.2.1
+www  IN  A    192.0.2.10
+@    IN  MX   10 mail.example.lan.
+@    IN  TXT  "v=spf1 -all"
+```
+
+`@` désigne le nom de la zone elle-même. Le **serial** doit être
+**incrémenté** à chaque modification, sinon les secondaires ne
+rafraîchissent pas la zone.
+
+""": """## 6. Die Zonendatei (bind9)
+
+Minimales Beispiel für die Zone `example.lan`:
+
+```
+$TTL 3600
+@   IN  SOA  ns1.example.lan. admin.example.lan. (
+                 2026010101  ; serial (muss erhöht werden!)
+                 3600        ; refresh
+                 1800        ; retry
+                 604800      ; expire
+                 86400 )     ; minimum TTL
+@    IN  NS   ns1.example.lan.
+ns1  IN  A    192.0.2.1
+www  IN  A    192.0.2.10
+@    IN  MX   10 mail.example.lan.
+@    IN  TXT  "v=spf1 -all"
+```
+
+`@` bezeichnet den Namen der Zone selbst. Die **Seriennummer** (*serial*)
+muss bei jeder Änderung **erhöht** werden, sonst aktualisieren die
+sekundären Server die Zone nicht.
+
+""",
+        """## 7. Le client `dig`
+
+`dig` (*Domain Information Groper*) interroge un serveur DNS et affiche
+la réponse en détail. Syntaxe :
+
+```
+dig [@serveur] <nom> [type]
+```
+
+Exemples utiles :
+
+```
+dig www.example.lan A              # IPv4
+dig www.example.lan CNAME          # alias
+dig example.lan MX                 # serveur mail + priorité
+dig example.lan TXT                # champ TXT
+dig -x 192.0.2.10                  # résolution inverse (PTR)
+dig @192.0.2.1 example.lan SOA     # interroge un serveur précis
+dig www.example.lan +short         # n'affiche que la réponse utile
+```
+
+Lecture d'une sortie `dig` :
+
+- `status: NOERROR` → réponse OK ; `NXDOMAIN` → nom inexistant ;
+  `REFUSED` → le serveur refuse de répondre ; `SERVFAIL` → erreur
+  interne (DNSSEC en échec, upstream injoignable…).
+- `flags: qr aa rd ra` → `aa` signifie *authoritative answer*.
+- Section `ANSWER` : la réponse à la question posée.
+
+""": """## 7. Der Client `dig`
+
+`dig` (*Domain Information Groper*) fragt einen DNS-Server ab und zeigt
+die Antwort im Detail an. Syntax:
+
+```
+dig [@Server] <Name> [Typ]
+```
+
+Nützliche Beispiele:
+
+```
+dig www.example.lan A              # IPv4
+dig www.example.lan CNAME          # Alias
+dig example.lan MX                 # Mailserver + Priorität
+dig example.lan TXT                # TXT-Eintrag
+dig -x 192.0.2.10                  # Rückwärtsauflösung (PTR)
+dig @192.0.2.1 example.lan SOA     # fragt einen bestimmten Server ab
+dig www.example.lan +short         # zeigt nur die eigentliche Antwort
+```
+
+Eine `dig`-Ausgabe lesen:
+
+- `status: NOERROR` → Antwort OK; `NXDOMAIN` → Name existiert nicht;
+  `REFUSED` → der Server verweigert die Antwort; `SERVFAIL` → interner
+  Fehler (DNSSEC fehlgeschlagen, Upstream nicht erreichbar…).
+- `flags: qr aa rd ra` → `aa` bedeutet *authoritative answer*.
+- Abschnitt `ANSWER`: die Antwort auf die gestellte Frage.
+
+""",
+        """## 8. DNSSEC, en deux mots
+
+**DNSSEC** (*DNS Security Extensions*, RFC 4033–4035) ajoute au DNS une
+**signature cryptographique** des réponses. Chaque zone signe ses
+enregistrements avec sa clé privée et publie la clé publique
+correspondante ; cette clé est elle-même signée par la zone parente,
+formant une **chaîne de confiance** qui remonte jusqu'à la racine `.`
+(dont la clé est connue de tous les résolveurs validants).
+
+DNSSEC garantit l'**authenticité** et l'**intégrité** des réponses
+(« cette réponse vient bien du serveur autoritatif et n'a pas été
+modifiée en chemin »). Il **ne chiffre rien** : pour la
+confidentialité, voir DoT/DoH/DoQ (§1).
+
+Un résolveur validant (comme `unbound` par défaut) **refuse**
+(`SERVFAIL`) toute réponse pour une zone publique dont la signature est
+invalide ou manquante alors que la chaîne parente prétend qu'elle
+devrait être signée. Pour des **zones internes** (qui n'existent pas
+dans la racine publique), il faut indiquer au résolveur de ne pas
+valider :
+
+```
+domain-insecure: "ma-zone-interne.lan"
+```
+
+Nouveaux types d'enregistrements introduits par DNSSEC :
+
+- **`DNSKEY`** : clé publique de la zone ;
+- **`RRSIG`** : signature d'un jeu d'enregistrements ;
+- **`DS`** (*Delegation Signer*) : empreinte de la `DNSKEY` de la zone
+  fille, publiée dans la zone parente — c'est ce qui forme la chaîne
+  de confiance ;
+- **`NSEC`** / **`NSEC3`** : preuve **signée** de non-existence d'un
+  nom (sinon un attaquant pourrait forger un `NXDOMAIN`).
+
+""": """## 8. DNSSEC in Kürze
+
+**DNSSEC** (*DNS Security Extensions*, RFC 4033–4035) ergänzt das DNS um
+eine **kryptografische Signatur** der Antworten. Jede Zone signiert ihre
+Einträge mit ihrem privaten Schlüssel und veröffentlicht den zugehörigen
+öffentlichen Schlüssel; dieser Schlüssel wird seinerseits von der
+übergeordneten Zone signiert, wodurch eine **Vertrauenskette** entsteht,
+die bis zur Wurzel `.` hinaufreicht (deren Schlüssel allen validierenden
+Resolvern bekannt ist).
+
+DNSSEC garantiert die **Authentizität** und die **Integrität** der
+Antworten („diese Antwort stammt wirklich vom autoritativen Server und
+wurde unterwegs nicht verändert“). Es **verschlüsselt nichts**: Für die
+Vertraulichkeit siehe DoT/DoH/DoQ (§1).
+
+Ein validierender Resolver (wie `unbound` in der Standardeinstellung)
+**verwirft** (`SERVFAIL`) jede Antwort für eine öffentliche Zone, deren
+Signatur ungültig ist oder fehlt, obwohl die übergeordnete Kette
+behauptet, sie müsste signiert sein. Für **interne Zonen** (die in der
+öffentlichen Wurzel nicht existieren) muss man dem Resolver mitteilen,
+nicht zu validieren:
+
+```
+domain-insecure: "meine-interne-zone.lan"
+```
+
+Neue, mit DNSSEC eingeführte Eintragstypen:
+
+- **`DNSKEY`**: öffentlicher Schlüssel der Zone;
+- **`RRSIG`**: Signatur eines Satzes von Einträgen;
+- **`DS`** (*Delegation Signer*): Fingerabdruck des `DNSKEY` der
+  untergeordneten Zone, in der übergeordneten Zone veröffentlicht — daraus
+  entsteht die Vertrauenskette;
+- **`NSEC`** / **`NSEC3`**: **signierter** Nachweis, dass ein Name nicht
+  existiert (sonst könnte ein Angreifer ein `NXDOMAIN` fälschen).
+
+""",
+        'A {name} → {expected}': "A-Eintrag {name} → {expected}",
+        """Le TP est composé de trois parties indépendantes mais à réaliser dans
+l'ordre :
+
+1. **Client DNS — `dig`** : interrogation du serveur DNS local (sur
+   `gw`, autoritatif sur la zone `{LAB_ZONE}`) pour récupérer différents
+   types d'enregistrements.
+2. **Serveur DNS *cache* — `unbound`** : mise en place sur `ns1` d'un
+   serveur `unbound` qui transfère (*forward*) les requêtes vers `gw`.
+3. **Serveur DNS *autoritatif* — `bind9`** : mise en place sur `ns2`
+   d'un serveur `bind9` faisant autorité sur la zone `{BIND_ZONE}`.""": """Das Labor besteht aus drei unabhängigen Teilen, die aber der Reihe nach
+zu bearbeiten sind:
+
+1. **DNS-Client — `dig`**: Abfrage des lokalen DNS-Servers (auf `gw`,
+   autoritativ für die Zone `{LAB_ZONE}`), um verschiedene Eintragstypen
+   abzurufen.
+2. **Caching-DNS-Server — `unbound`**: Einrichtung eines
+   `unbound`-Servers auf `ns1`, der die Anfragen an `gw` weiterleitet
+   (*forward*).
+3. **Autoritativer DNS-Server — `bind9`**: Einrichtung eines
+   `bind9`-Servers auf `ns2`, der für die Zone `{BIND_ZONE}` autoritativ
+   ist.""",
+        'MX {BIND_ZONE} → {_arg0} mail.{BIND_ZONE}': "MX-Eintrag {BIND_ZONE} → {_arg0} mail.{BIND_ZONE}",
+        'Plan du TP': "Ablauf des Labors",
+        'Requêtes sur la zone {LAB_ZONE}': "Anfragen an die Zone {LAB_ZONE}",
+        'Serveur DNS autoritatif — bind9 sur ns2 (zone {BIND_ZONE})': "Autoritativer DNS-Server — bind9 auf ns2 (Zone {BIND_ZONE})",
+        'Serveur DNS cache — unbound sur ns1': "Caching-DNS-Server — unbound auf ns1",
+        'TXT {BIND_ZONE}': "TXT-Eintrag {BIND_ZONE}",
+        'bind9 (named) écoute sur le port 53 de ns2': "bind9 (named) lauscht auf Port 53 von ns2",
+        'dig — A de host1': "dig — A von host1",
+        'dig — A de host2': "dig — A von host2",
+        'dig — CNAME de www': "dig — CNAME von www",
+        'dig — PTR (reverse)': "dig — PTR (Reverse-DNS)",
+        'dig — TXT': "dig — TXT-Eintrag",
+        'dig — cible MX': "dig — MX-Ziel",
+        'dig — priorité MX': "dig — MX-Priorität",
+        'ns1 refuse (REFUSED) les requêtes provenant de net2 ({_arg0})': "ns1 verweigert (REFUSED) die Anfragen aus net2 ({_arg0})",
+        'ns1 répond pour host1.{LAB_ZONE} (A)': "ns1 antwortet für host1.{LAB_ZONE} (A)",
+        'ns1 répond pour {LAB_ZONE} (TXT)': "ns1 antwortet für {LAB_ZONE} (TXT)",
+        'ns2 fait autorité (flag aa) sur la zone {BIND_ZONE}': "ns2 ist autoritativ (Flag aa) für die Zone {BIND_ZONE}",
+        'unbound écoute sur le port 53 de ns1': "unbound lauscht auf Port 53 von ns1",
+        """
+**Pour l'enseignant.** Chaque question se termine par sa solution, calculée pour ce projet.
+
+- L'état `final` (onglet *Appliquer une configuration*) configure `unbound` sur `ns1` et `bind9` sur `ns2`
+  et remplit le formulaire de la partie 1 ; compter quelques secondes avant l'évaluation.
+- Le serveur de `gw` (`{gw_ip}`) est un `unbound` dont `/etc/unbound/unbound.conf` porte la zone
+  `{LAB_ZONE}` en `local-data` (et la zone inverse `113.0.203.in-addr.arpa`).
+- Les requêtes de l'évaluation partent de deux machines cachées : `h1` (`{h1_ip}`, dans `net1`) et `h2`
+  (`{h2_ip}`, dans `net2`) ; la configuration de `m1` et `m2` n'intervient pas.
+""": """
+**Für die Lehrkraft.** Jede Frage endet mit ihrer Lösung, berechnet für dieses Projekt.
+
+- Der Zustand `final` (Reiter *Konfiguration anwenden*) konfiguriert `unbound` auf `ns1` und `bind9` auf `ns2`
+  und füllt das Formular von Teil 1 aus; vor der Bewertung einige Sekunden warten.
+- Der Server von `gw` (`{gw_ip}`) ist ein `unbound`, dessen `/etc/unbound/unbound.conf` die Zone
+  `{LAB_ZONE}` als `local-data` enthält (sowie die Reverse-Zone `113.0.203.in-addr.arpa`).
+- Die Anfragen der Bewertung gehen von zwei versteckten Maschinen aus: `h1` (`{h1_ip}`, in `net1`) und `h2`
+  (`{h2_ip}`, in `net2`); die Konfiguration von `m1` und `m2` spielt keine Rolle.
+""",
+        """
+**Solution.** Depuis `m1` (`gw` est le serveur de `/etc/resolv.conf` : `@{gw_ip}` est facultatif) :
+
+```
+dig +short host1.{LAB_ZONE} A          # {host1_ip}
+dig +short host2.{LAB_ZONE} A          # {host2_ip}
+dig +short www.{LAB_ZONE} CNAME        # host1.{LAB_ZONE}.
+dig +short {LAB_ZONE} MX               # {mx_priority} mail.{LAB_ZONE}.
+dig +short {LAB_ZONE} TXT              # "{txt}"
+dig +short -x {host1_ip}               # host1.{LAB_ZONE}.
+```
+
+Réponses : `{host1_ip}`, `{host2_ip}`, `host1.{LAB_ZONE}`, `mail.{LAB_ZONE}`, `{mx_priority}`, `{txt}`,
+`host1.{LAB_ZONE}` (l'évaluation ignore le point final et les guillemets).
+""": """
+**Lösung.** Von `m1` aus (`gw` ist der Server von `/etc/resolv.conf`: `@{gw_ip}` ist optional):
+
+```
+dig +short host1.{LAB_ZONE} A          # {host1_ip}
+dig +short host2.{LAB_ZONE} A          # {host2_ip}
+dig +short www.{LAB_ZONE} CNAME        # host1.{LAB_ZONE}.
+dig +short {LAB_ZONE} MX               # {mx_priority} mail.{LAB_ZONE}.
+dig +short {LAB_ZONE} TXT              # "{txt}"
+dig +short -x {host1_ip}               # host1.{LAB_ZONE}.
+```
+
+Antworten: `{host1_ip}`, `{host2_ip}`, `host1.{LAB_ZONE}`, `mail.{LAB_ZONE}`, `{mx_priority}`, `{txt}`,
+`host1.{LAB_ZONE}` (die Bewertung ignoriert den abschließenden Punkt und die Anführungszeichen).
+""",
+        """
+**Solution.** `/etc/unbound/unbound.conf.d/lab.conf` sur `ns1` :
+
+```
+server:
+    interface: 0.0.0.0
+    access-control: 127.0.0.0/8 allow
+    access-control: {net1} allow
+    domain-insecure: "{LAB_ZONE}"
+
+forward-zone:
+    name: "."
+    forward-addr: {gw_ip}
+```
+
+puis `unbound-checkconf` et `systemctl restart unbound` (`ss -tulnp | grep :53` montre `unbound` en UDP et
+en TCP). Par défaut `unbound` n'écoute que sur `127.0.0.1` et refuse (`REFUSED`) toute adresse absente de
+`access-control`, ce qui couvre `net2`. Vérification :
+
+```
+dig @{ns1_ip} host1.{LAB_ZONE}     # depuis m1 : NOERROR, {host1_ip}
+dig @{ns1_ip} host1.{LAB_ZONE}     # depuis m2 : status: REFUSED
+```
+
+Sans `domain-insecure`, la réponse est `SERVFAIL` (validation DNSSEC d'une zone inconnue de la racine).
+L'évaluation interroge `ns1` depuis `h1` (`net1`) pour `host1.{LAB_ZONE} A` et `{LAB_ZONE} TXT`, et
+depuis `h2` (`net2`) en attendant `REFUSED`.
+""": """
+**Lösung.** `/etc/unbound/unbound.conf.d/lab.conf` auf `ns1`:
+
+```
+server:
+    interface: 0.0.0.0
+    access-control: 127.0.0.0/8 allow
+    access-control: {net1} allow
+    domain-insecure: "{LAB_ZONE}"
+
+forward-zone:
+    name: "."
+    forward-addr: {gw_ip}
+```
+
+dann `unbound-checkconf` und `systemctl restart unbound` (`ss -tulnp | grep :53` zeigt `unbound` auf UDP und
+auf TCP). Standardmäßig lauscht `unbound` nur auf `127.0.0.1` und verweigert (`REFUSED`) jede Adresse, die in
+`access-control` fehlt, was `net2` abdeckt. Prüfung:
+
+```
+dig @{ns1_ip} host1.{LAB_ZONE}     # von m1: NOERROR, {host1_ip}
+dig @{ns1_ip} host1.{LAB_ZONE}     # von m2: status: REFUSED
+```
+
+Ohne `domain-insecure` lautet die Antwort `SERVFAIL` (DNSSEC-Validierung einer der Wurzel unbekannten Zone).
+Die Bewertung fragt `ns1` von `h1` (`net1`) aus nach `host1.{LAB_ZONE} A` und `{LAB_ZONE} TXT` ab, sowie von
+`h2` (`net2`) aus, wo sie `REFUSED` erwartet.
+""",
+        """
+**Solution.** Sur `ns2`, `/etc/bind/named.conf.local` :
+
+```
+zone "{BIND_ZONE}" {{
+    type master;
+    file "/etc/bind/db.{BIND_ZONE}";
+}};
+```
+
+`/etc/bind/db.{BIND_ZONE}` :
+
+```
+$TTL 3600
+@   IN  SOA  ns2.{BIND_ZONE}. admin.{BIND_ZONE}. (
+                 2026010101 ; serial
+                 3600       ; refresh
+                 1800       ; retry
+                 604800     ; expire
+                 86400 )    ; minimum TTL
+@    IN  NS   ns2.{BIND_ZONE}.
+ns2  IN  A    {ns2_ip}
+www  IN  A    {www_ip}
+mail IN  A    {mail_ip}
+@    IN  MX   {mx_priority} mail.{BIND_ZONE}.
+@    IN  TXT  "{txt}"
+```
+
+puis :
+
+```
+named-checkconf
+named-checkzone {BIND_ZONE} /etc/bind/db.{BIND_ZONE}
+systemctl restart named            # ou bind9
+dig @{ns2_ip} {BIND_ZONE} SOA       # "flags: qr aa ..."
+```
+
+Pièges : un nom sans point final est complété par le nom de la zone (`mail.{BIND_ZONE}` sans point dans
+le `MX` donnerait `mail.{BIND_ZONE}.{BIND_ZONE}.`) ; le fichier doit être lisible par l'utilisateur `bind` ;
+`journalctl -u named` explique un démarrage refusé. L'état `final` écrit aussi
+`/etc/bind/named.conf.options` (`listen-on {{ any; }}`, `allow-query {{ any; }}`, `recursion no`,
+`dnssec-validation no`), facultatif ici : les valeurs par défaut servent déjà la zone à tout le monde.
+L'évaluation interroge `ns2` depuis `h1` : `SOA` avec le drapeau `aa`, les trois `A`, le `MX` et le `TXT`.
+""": """
+**Lösung.** Auf `ns2`, `/etc/bind/named.conf.local`:
+
+```
+zone "{BIND_ZONE}" {{
+    type master;
+    file "/etc/bind/db.{BIND_ZONE}";
+}};
+```
+
+`/etc/bind/db.{BIND_ZONE}`:
+
+```
+$TTL 3600
+@   IN  SOA  ns2.{BIND_ZONE}. admin.{BIND_ZONE}. (
+                 2026010101 ; serial
+                 3600       ; refresh
+                 1800       ; retry
+                 604800     ; expire
+                 86400 )    ; minimum TTL
+@    IN  NS   ns2.{BIND_ZONE}.
+ns2  IN  A    {ns2_ip}
+www  IN  A    {www_ip}
+mail IN  A    {mail_ip}
+@    IN  MX   {mx_priority} mail.{BIND_ZONE}.
+@    IN  TXT  "{txt}"
+```
+
+dann:
+
+```
+named-checkconf
+named-checkzone {BIND_ZONE} /etc/bind/db.{BIND_ZONE}
+systemctl restart named            # oder bind9
+dig @{ns2_ip} {BIND_ZONE} SOA       # "flags: qr aa ..."
+```
+
+Fallstricke: Ein Name ohne abschließenden Punkt wird um den Namen der Zone ergänzt (`mail.{BIND_ZONE}` ohne
+Punkt im `MX` ergäbe `mail.{BIND_ZONE}.{BIND_ZONE}.`); die Datei muss für den Benutzer `bind` lesbar sein;
+`journalctl -u named` zeigt, warum ein Start scheitert. Der Zustand `final` schreibt außerdem
+`/etc/bind/named.conf.options` (`listen-on {{ any; }}`, `allow-query {{ any; }}`, `recursion no`,
+`dnssec-validation no`), was hier optional ist: Die Standardwerte stellen die Zone bereits allen bereit.
+Die Bewertung fragt `ns2` von `h1` aus ab: `SOA` mit dem Flag `aa`, die drei `A`-Einträge, den `MX`- und den
+`TXT`-Eintrag.
+""",
+        "Client DNS dig": "DNS-Client dig",
+        "Serveur DNS cache Unbound": "Caching-DNS-Server Unbound",
+        "Serveur DNS autoritatif bind9": "Autoritativer DNS-Server bind9",
     },
 }

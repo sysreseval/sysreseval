@@ -432,6 +432,7 @@ class Grade(Grade0):
         self.question_dummy(
             section=self.section(0),
             title=tr("Capture d'échanges sur un réseau"),
+            hash="0278ce361c1e414c91545aad9cbf946e5df2f3231a0e112c4f6dac82a58e6316",
             description=tr("""
 1. Vérifier par des `ping`s que les machines `m1` et `m2` sont bien joignables l'une par l'autre.
 2. Utiliser `nc -l -p PORT` pour créer un serveur TCP sur `m1`. 
@@ -455,6 +456,7 @@ d'affichage `tcp.port == 4444`.
         self.question_dummy(
             section=self.section(0),
             title=tr("Analyse d'une capture de trames"),
+            hash="858e9a7f14180345d4101bec8ea145d737929f01151a350b3d633d7790818add",
             description=tr('Pour répondre aux questions suivantes, ouvrez avec wireshark **sur votre poste de travail** le fichier\n\n**`{_arg0}/{_arg1}`**\n').format(_arg0=self.net_scheme.get_shared_dir(), _arg1=self.get_data().pcap_file.split('/')[-1])
             + instructor(tr("""
 **Pour l'enseignant.** `{pcap_file}` est un transfert TCP de 100 Kio de `h1` (`{h1_ip}`, port client
@@ -594,6 +596,7 @@ La trame va de `h1` vers `h2` : la fenêtre est celle que `h1` annonce
         q_eth_ip = self.question_form(
             section=self.section(1),
             title=tr("Couches Ethernet et IP"),
+            hash="7045264d9cac59573fab843ce7c5e47d271a591b3e39a4efbbbdbfd22a0286a2",
             description=(
                 tr('Pour la trame numéro {_arg0} du fichier `{pcap_filename}`, dépliez les sections **Ethernet II** et **Internet Protocol** :\n\nadresse MAC source (format `xx:xx:xx:xx:xx:xx`) : @@{{mac_src:[0-9a-fA-F:]+}}@@adresse MAC destination : @@{{mac_dst:[0-9a-fA-F:]+}}@@valeur du champ `Time To Live` : @@{{ttl:[0-9]+}}@@numéro du protocole encapsulé dans IP (champ `Protocol`) : @@{{proto:[0-9]+}}@@').format(_arg0=pcap.packet_src_to_dst, pcap_filename=pcap_filename)
                 + instructor(tr("""
@@ -803,6 +806,7 @@ son propre `FIN`.
         q_http = self.question_form(
             section=self.section(0),
             title=tr("Analyse HTTP avec Follow TCP Stream"),
+            hash="08833d5fede2bff62554c0bd99f27a4075c60bcacbebff85715f19f2135db814",
             description=(
                 tr("Sur `m3`, capturez le trafic sur l'interface `eth1` (côté `net2`) "
                 "et appliquez le filtre d'affichage `http`.\n\n"
@@ -880,6 +884,7 @@ Réponses : `GET`, `{path}`, `200`, `{secret}`.
         q_dns = self.question_form(
             section=self.section(0),
             title=tr("Analyse d'une requête DNS"),
+            hash="9e532a4375cb7b6e5b53a036f0c897ab0cb42c688f0386f8185936abf7179063",
             description=(
                 tr("Toujours sur `m3` en capturant le traffic de  l'interface  `eth1`, utiliser le Filtre d'affichage : `dns`.\n\n"
                 "Des requêtes DNS sont émises périodiquement sur ce réseaux. "
@@ -950,6 +955,7 @@ Réponses : `UDP`, `{port}`, `{name}`, `A`, `{answer}`.
         q_retrans = self.question_form(
             section=self.section(0),
             title=tr("Détection de retransmissions TCP"),
+            hash="9f93e01a698cae2edc875ebb70d19e32188265eebe1e70e58181f7dca8c625a2",
             description=(
                 tr("Toujours sur `m3` en capturant le traffic de  l'interface  `eth1`, plusieurs flux TCP coexistent sur `net2`, "
                 "mais **un seul** présente des retransmissions visibles.\n\n"
@@ -1536,6 +1542,553 @@ connection to port {port} of `h6` (`{h6_ip}`); on `h5`, a `tc` discipline (`prio
 only concern port {port}; the HTTP flow (port 80) shows none.
 
 Answers: `{port}`, `no`.
+""",
+    },
+    'de': {
+        """
+## 1. Présentation
+
+**Wireshark** est un analyseur de protocoles réseau (*packet sniffer*) graphique. Il capture les trames qui circulent sur une interface réseau et les décode couche par couche : Ethernet, IP, TCP/UDP, HTTP, DNS, TLS, etc.
+
+Outils en ligne de commande de la même famille :
+
+- `tcpdump` : capture/affichage texte
+- `dumpcap` : moteur de capture utilisé par Wireshark (écrit du `.pcap` / `.pcapng`)
+- `tshark` : version CLI de Wireshark
+
+Une capture nécessite des privilèges (lecture brute sur l'interface) : cela ne pose pas de problème sur les machines du TP (où vous êtes `root`), mais 
+en général l'utilisateur doit souvent appartenir au groupe `wireshark` pour effectuer une capture de trames.
+
+""": """
+## 1. Einführung
+
+**Wireshark** ist ein grafischer Analysator für Netzwerkprotokolle (*packet sniffer*). Er schneidet die Frames mit, die über ein Netzwerk-Interface laufen, und dekodiert sie Schicht für Schicht: Ethernet, IP, TCP/UDP, HTTP, DNS, TLS usw.
+
+Kommandozeilenwerkzeuge derselben Familie:
+
+- `tcpdump`: Mitschnitt/Textanzeige
+- `dumpcap`: von Wireshark verwendete Mitschnitt-Engine (schreibt `.pcap` / `.pcapng`)
+- `tshark`: CLI-Version von Wireshark
+
+Ein Mitschnitt erfordert Privilegien (roher Lesezugriff auf das Interface): Auf den Maschinen des Labors (auf denen Sie `root` sind) ist das kein Problem, aber
+im Allgemeinen muss ein Benutzer meist der Gruppe `wireshark` angehören, um Frames mitschneiden zu können.
+
+""",
+        """
+## 2. Interface graphique
+
+Au lancement, Wireshark affiche la liste des interfaces. Double-cliquer sur l'une d'elles démarre la capture. La fenêtre principale comporte trois zones :
+
+1. **Liste des paquets** (haut) — une ligne par trame : `No.`, `Time`, `Source`, `Destination`, `Protocol`, `Length`, `Info`.
+2. **Détails du paquet** (milieu) — arbre dépliable des couches : Frame → Ethernet II → IP → TCP/UDP → Application.
+3. **Octets bruts** (bas) — hexadécimal + ASCII ; en cliquant sur un champ du milieu, les octets correspondants sont surlignés.
+
+Boutons utiles dans la barre d'outils : ▶ démarrer, ⏹ arrêter, 🔄 redémarrer, 🔍 trouver un paquet, 💾 enregistrer.
+
+""": """
+## 2. Grafische Oberfläche
+
+Beim Start zeigt Wireshark die Liste der Interfaces an. Ein Doppelklick auf eines davon startet den Mitschnitt. Das Hauptfenster besteht aus drei Bereichen:
+
+1. **Paketliste** (oben) — eine Zeile pro Frame: `No.`, `Time`, `Source`, `Destination`, `Protocol`, `Length`, `Info`.
+2. **Paketdetails** (Mitte) — aufklappbarer Baum der Schichten: Frame → Ethernet II → IP → TCP/UDP → Application.
+3. **Rohe Bytes** (unten) — hexadezimal + ASCII; ein Klick auf ein Feld im mittleren Bereich hebt die zugehörigen Bytes hervor.
+
+Nützliche Schaltflächen der Werkzeugleiste: ▶ starten, ⏹ anhalten, 🔄 neu starten, 🔍 Paket suchen, 💾 speichern.
+
+""",
+        """
+## 3. Capture
+
+- Menu **Capture → Options** : choisir l'interface, activer le *promiscuous mode*, fixer un **capture filter** (syntaxe BPF, ex. `tcp port 80`, `host 10.0.0.1`, `not arp`).
+- **Capture → Start / Stop / Restart** (`Ctrl-E`).
+- Enregistrer : **File → Save As** (`.pcapng` par défaut, `.pcap` pour compatibilité).
+- Ouvrir un fichier existant : **File → Open**.
+
+Un *capture filter* limite ce qui est enregistré (irréversible). Un *display filter* (cf. §4) ne masque que l'affichage.
+
+""": """
+## 3. Mitschnitt
+
+- Menü **Capture → Options**: das Interface wählen, den *promiscuous mode* aktivieren, einen **capture filter** festlegen (BPF-Syntax, z. B. `tcp port 80`, `host 10.0.0.1`, `not arp`).
+- **Capture → Start / Stop / Restart** (`Ctrl-E`).
+- Speichern: **File → Save As** (standardmäßig `.pcapng`, `.pcap` für die Kompatibilität).
+- Eine vorhandene Datei öffnen: **File → Open**.
+
+Ein *capture filter* begrenzt, was aufgezeichnet wird (unumkehrbar). Ein *display filter* (vgl. §4) blendet Pakete nur in der Anzeige aus.
+
+""",
+        """
+## 4. Filtres d'affichage
+
+Saisis dans la barre verte sous la barre d'outils. Syntaxe Wireshark (différente de BPF) :
+
+| Filtre | Effet |
+|---|---|
+| `ip.addr == 10.0.0.1` | trames échangées avec cette IP |
+| `ip.src == 10.0.0.1` | source uniquement |
+| `tcp.port == 22` | port TCP 22 (src ou dst) |
+| `tcp.flags.syn == 1 && tcp.flags.ack == 0` | SYN initial |
+| `udp` / `tcp` / `icmp` / `arp` / `dns` / `http` | protocole |
+| `tcp.stream eq 0` | tous les paquets d'un flux TCP |
+| `frame.len > 1000` | grandes trames |
+| `!arp && !stp` | exclure ARP et STP |
+
+Opérateurs : `==`, `!=`, `<`, `>`, `&&` (ou `and`), `||` (ou `or`), `!` (ou `not`). Wireshark colore la barre en vert (valide), rouge (erreur), jaune (avertissement).
+
+""": """
+## 4. Anzeigefilter
+
+Sie werden in die grüne Leiste unter der Werkzeugleiste eingegeben. Wireshark-Syntax (anders als BPF):
+
+| Filter | Wirkung |
+|---|---|
+| `ip.addr == 10.0.0.1` | mit dieser IP ausgetauschte Frames |
+| `ip.src == 10.0.0.1` | nur Quelle |
+| `tcp.port == 22` | TCP-Port 22 (src oder dst) |
+| `tcp.flags.syn == 1 && tcp.flags.ack == 0` | initiales SYN |
+| `udp` / `tcp` / `icmp` / `arp` / `dns` / `http` | Protokoll |
+| `tcp.stream eq 0` | alle Pakete eines TCP-Streams |
+| `frame.len > 1000` | große Frames |
+| `!arp && !stp` | ARP und STP ausschließen |
+
+Operatoren: `==`, `!=`, `<`, `>`, `&&` (oder `and`), `||` (oder `or`), `!` (oder `not`). Wireshark färbt die Leiste grün (gültig), rot (Fehler), gelb (Warnung).
+
+""",
+        """
+## 5. Lecture d'un paquet TCP
+
+Dans l'arbre des détails, la section **Transmission Control Protocol** donne :
+
+- `Source Port` / `Destination Port`
+- `Sequence Number` (relatif par défaut ; clic-droit → *Protocol Preferences → Relative sequence numbers* pour basculer en absolu)
+- `Acknowledgment Number`
+- `Flags` : `SYN`, `ACK`, `FIN`, `RST`, `PSH`, `URG`
+- `Window size` : taille de fenêtre annoncée par l'émetteur
+
+Établissement d'une connexion (*3-way handshake*) : SYN → SYN/ACK → ACK. Fermeture : FIN/ACK ↔ FIN/ACK (ou RST).
+
+""": """
+## 5. Lesen eines TCP-Pakets
+
+Im Detailbaum liefert der Abschnitt **Transmission Control Protocol**:
+
+- `Source Port` / `Destination Port`
+- `Sequence Number` (standardmäßig relativ; Rechtsklick → *Protocol Preferences → Relative sequence numbers*, um auf absolut umzuschalten)
+- `Acknowledgment Number`
+- `Flags`: `SYN`, `ACK`, `FIN`, `RST`, `PSH`, `URG`
+- `Window size`: vom Sender angekündigte Fenstergröße
+
+Verbindungsaufbau (*3-way handshake*): SYN → SYN/ACK → ACK. Verbindungsabbau: FIN/ACK ↔ FIN/ACK (oder RST).
+
+""",
+        """
+## 6. Outils d'analyse
+
+- **Follow → TCP Stream** (clic-droit sur un paquet) : reconstitue le flux applicatif (utile pour HTTP, SMTP, telnet, etc.). Idem `UDP Stream`, `TLS Stream`, `HTTP Stream`.
+- **Statistics → Conversations** : liste des couples (src, dst) avec compteurs d'octets/paquets.
+- **Statistics → Protocol Hierarchy** : répartition du trafic par protocole.
+- **Statistics → I/O Graph** : débit en fonction du temps.
+- **Expert Information** (icône en bas à gauche) : retransmissions, paquets dupliqués, anomalies.
+- **Edit → Find Packet** (`Ctrl-F`) : recherche par chaîne, hex, ou expression de filtre.
+
+""": """
+## 6. Analysewerkzeuge
+
+- **Follow → TCP Stream** (Rechtsklick auf ein Paket): setzt den Datenstrom der Anwendung wieder zusammen (nützlich für HTTP, SMTP, telnet usw.). Ebenso `UDP Stream`, `TLS Stream`, `HTTP Stream`.
+- **Statistics → Conversations**: Liste der Paare (src, dst) mit Byte- und Paketzählern.
+- **Statistics → Protocol Hierarchy**: Verteilung des Verkehrs nach Protokoll.
+- **Statistics → I/O Graph**: Durchsatz im zeitlichen Verlauf.
+- **Expert Information** (Symbol unten links): Retransmissionen, doppelte Pakete, Anomalien.
+- **Edit → Find Packet** (`Ctrl-F`): Suche nach Zeichenkette, Hex-Wert oder Filterausdruck.
+
+""",
+        """
+## 7. Méthodes de capture
+
+Le plus simple est évidement d'utiliser `wireshark` directement sur la machine virtuelle où l'on désigne effectuer la capture de trâmes. 
+Mais souvent ce n'est pas possible. Trois méthodes sont alors proposées :
+
+""": """
+## 7. Mitschnittmethoden
+
+Am einfachsten ist es natürlich, `wireshark` direkt auf der virtuellen Maschine zu verwenden, auf der man die Frames mitschneiden möchte.
+Oft ist das aber nicht möglich. Dafür werden drei Methoden vorgeschlagen:
+
+""",
+        """
+### Méthode A — capturer puis transférer
+
+Sur une machine du TP :
+```
+dumpcap -i INTERFACE -w /shared/capture.pcap
+```
+Le répertoire `/shared` est partagé avec votre machine hôte sous `{_arg0}`. 
+Ouvrez le fichier avec **File → Open**, après avoir ajusté les droits de lecture (`chmod a+r /shared/capture.pcap`).
+
+""": """
+### Methode A — mitschneiden, dann übertragen
+
+Auf einer Maschine des Labors:
+```
+dumpcap -i INTERFACE -w /shared/capture.pcap
+```
+Das Verzeichnis `/shared` ist mit Ihrer Host-Maschine unter `{_arg0}` geteilt.
+Öffnen Sie die Datei mit **File → Open**, nachdem Sie die Leserechte angepasst haben (`chmod a+r /shared/capture.pcap`).
+
+""",
+        """
+### Méthode B — capture en direct via le réseau.
+
+La machine `gw` est reliée au poste de travail par `eth1` ; l'adresse IP de votre poste de travail est `172.17.0.1` sur ce lien.
+
+1. Sur le poste de travail :
+   ```
+   nc -l -p 9999 | wireshark -k -i -
+   ```
+2. Sur la machine virtuelle :
+   ```
+   dumpcap -i ethX -w - | nc 172.17.0.1 9999
+   ```
+
+Wireshark démarre alors en mode flux temps réel (`-k -i -`).
+
+Cette méthode suppose bien sûr que le routage soit correctement configuré pour qu'il soit possible d'établir une connexion TCP depuis la machine virtuelle 
+vers le poste de travail.
+
+""": """
+### Methode B — Live-Mitschnitt über das Netz.
+
+Die Maschine `gw` ist über `eth1` mit dem Arbeitsplatzrechner verbunden; die IP-Adresse Ihres Arbeitsplatzrechners auf diesem Link ist `172.17.0.1`.
+
+1. Auf dem Arbeitsplatzrechner:
+   ```
+   nc -l -p 9999 | wireshark -k -i -
+   ```
+2. Auf der virtuellen Maschine:
+   ```
+   dumpcap -i ethX -w - | nc 172.17.0.1 9999
+   ```
+
+Wireshark startet dann im Echtzeit-Streaming-Modus (`-k -i -`).
+
+Diese Methode setzt natürlich voraus, dass das Routing richtig konfiguriert ist, sodass eine TCP-Verbindung von der virtuellen Maschine
+zum Arbeitsplatzrechner aufgebaut werden kann.
+
+""",
+        """
+### Méthode C — capture distante via `ssh` (intégrée à Wireshark)
+
+Le plus simple, quand un serveur `ssh` est accessible sur la machine virtuelle, est d'utiliser l'interface de capture distante fournie d'origine par Wireshark (`sshdump`). Aucun `nc` ni `dumpcap` à lancer à la main : Wireshark ouvre lui-même la connexion `ssh` et rapatrie les trames en temps réel.
+
+1. Dans la liste des interfaces de l'écran d'accueil, repérez **SSH remote capture: sshdump**.
+2. Cliquez sur l'engrenage ⚙ à côté de cette interface pour ouvrir ses options :
+   - onglet **Server** : adresse IP de la machine distante et port `ssh` (22) ;
+   - onglet **Authentication** : nom d'utilisateur et mot de passe (ou clé privée) ;
+   - onglet **Capture** : interface distante à écouter (ex. `eth0`) et, éventuellement, un *capture filter* (ex. `not port 22` pour exclure le trafic `ssh` qui transporte la capture).
+3. Validez puis double-cliquez sur **SSH remote capture: sshdump** pour démarrer.
+""": """
+### Methode C — Fernmitschnitt über `ssh` (in Wireshark integriert)
+
+Wenn auf der virtuellen Maschine ein `ssh`-Server erreichbar ist, ist es am einfachsten, das Interface für Fernmitschnitte zu verwenden, das Wireshark von Haus aus mitbringt (`sshdump`). Weder `nc` noch `dumpcap` müssen von Hand gestartet werden: Wireshark baut die `ssh`-Verbindung selbst auf und holt die Frames in Echtzeit zurück.
+
+1. Suchen Sie in der Liste der Interfaces auf dem Startbildschirm **SSH remote capture: sshdump**.
+2. Klicken Sie auf das Zahnrad ⚙ neben diesem Interface, um seine Optionen zu öffnen:
+   - Reiter **Server**: IP-Adresse der entfernten Maschine und `ssh`-Port (22);
+   - Reiter **Authentication**: Benutzername und Passwort (oder privater Schlüssel);
+   - Reiter **Capture**: abzuhörendes entferntes Interface (z. B. `eth0`) und gegebenenfalls ein *capture filter* (z. B. `not port 22`, um den `ssh`-Verkehr auszuschließen, der den Mitschnitt transportiert).
+3. Bestätigen Sie und doppelklicken Sie dann auf **SSH remote capture: sshdump**, um den Mitschnitt zu starten.
+""",
+        """
+1. Vérifier par des `ping`s que les machines `m1` et `m2` sont bien joignables l'une par l'autre.
+2. Utiliser `nc -l -p PORT` pour créer un serveur TCP sur `m1`. 
+Sur un autre terminal vérifier par `lsof -n -i -P` ou `ss -ln` que ce serveur fonctionne
+3. Utiliser `nc IP PORT` sur `m2` pour vous connecter au serveur que vous venez de mettre en place.
+4. Recommencer en faisant une capture de trame. 
+                            """: """
+1. Prüfen Sie mit `ping`, dass die Maschinen `m1` und `m2` einander erreichen.
+2. Erstellen Sie mit `nc -l -p PORT` einen TCP-Server auf `m1`.
+Prüfen Sie in einem anderen Terminal mit `lsof -n -i -P` oder `ss -ln`, dass dieser Server läuft.
+3. Verbinden Sie sich mit `nc IP PORT` auf `m2` mit dem Server, den Sie gerade eingerichtet haben.
+4. Wiederholen Sie das Ganze mit einem Mitschnitt der Frames. 
+                            """,
+        'Analyse HTTP avec Follow TCP Stream': "HTTP-Analyse mit Follow TCP Stream",
+        "Analyse d'une capture de trames": "Analyse eines Frame-Mitschnitts",
+        "Analyse d'une requête DNS": "Analyse einer DNS-Anfrage",
+        "Capture d'échanges sur un réseau": "Mitschnitt des Datenaustauschs in einem Netz",
+        'Couches Ethernet et IP': "Ethernet- und IP-Schicht",
+        'Détection de retransmissions TCP': "Erkennung von TCP-Retransmissionen",
+        "Eléments d'une trame": "Elemente eines Frames",
+        """On considère la trame numéro {_arg0} du fichier`{_arg1}/{_arg2}`.
+Entrez les éléments suivants :
+
+adresse IP de la machine source : @@{{ip_src:[0-9]+\\.[0-9]+\\.[0-9]+\\.[0-9]+}}@@adresse IP de la machine destinataire : @@{{ip_dest:[0-9]+\\.[0-9]+\\.[0-9]+\\.[0-9]+}}@@port source : @@{{port_src:[0-9]+}}@@port destinataire : @@{{port_dest:[0-9]+}}@@taille en octets de la fenêtre de réception: @@{{rcpt:[0-9]+}}@@numéro de séquence (absolu) : @@{{seq:[0-9]+}}@@numéro d'acquittement (absolu) : @@{{ack:[0-9]+}}@@""": """Betrachten Sie den Frame mit der Nummer {_arg0} der Datei `{_arg1}/{_arg2}`.
+Geben Sie die folgenden Elemente ein:
+
+IP-Adresse der Quellmaschine: @@{{ip_src:[0-9]+\\.[0-9]+\\.[0-9]+\\.[0-9]+}}@@IP-Adresse der Zielmaschine: @@{{ip_dest:[0-9]+\\.[0-9]+\\.[0-9]+\\.[0-9]+}}@@Quellport: @@{{port_src:[0-9]+}}@@Zielport: @@{{port_dest:[0-9]+}}@@Größe des Empfangsfensters in Byte: @@{{rcpt:[0-9]+}}@@Sequenznummer (absolut): @@{{seq:[0-9]+}}@@Bestätigungsnummer (absolut): @@{{ack:[0-9]+}}@@""",
+        """Pour la trame numéro {_arg0} du fichier `{pcap_filename}`, dépliez les sections **Ethernet II** et **Internet Protocol** :
+
+adresse MAC source (format `xx:xx:xx:xx:xx:xx`) : @@{{mac_src:[0-9a-fA-F:]+}}@@adresse MAC destination : @@{{mac_dst:[0-9a-fA-F:]+}}@@valeur du champ `Time To Live` : @@{{ttl:[0-9]+}}@@numéro du protocole encapsulé dans IP (champ `Protocol`) : @@{{proto:[0-9]+}}@@""": """Klappen Sie für den Frame mit der Nummer {_arg0} der Datei `{pcap_filename}` die Abschnitte **Ethernet II** und **Internet Protocol** auf:
+
+Quell-MAC-Adresse (Format `xx:xx:xx:xx:xx:xx`): @@{{mac_src:[0-9a-fA-F:]+}}@@Ziel-MAC-Adresse: @@{{mac_dst:[0-9a-fA-F:]+}}@@Wert des Felds `Time To Live`: @@{{ttl:[0-9]+}}@@Nummer des in IP gekapselten Protokolls (Feld `Protocol`): @@{{proto:[0-9]+}}@@""",
+        """Pour répondre aux questions suivantes, ouvrez avec wireshark **sur votre poste de travail** le fichier
+
+**`{_arg0}/{_arg1}`**
+""": """Um die folgenden Fragen zu beantworten, öffnen Sie **auf Ihrem Arbeitsplatzrechner** mit wireshark die Datei
+
+**`{_arg0}/{_arg1}`**
+""",
+        """Sur `m3`, capturez le trafic sur l'interface `eth1` (côté `net2`) et appliquez le filtre d'affichage `http`.
+
+Remarque : vous ne pourrez pas exécuter `wireshark` sur `m3`. Reportez vous à la partie *Méthodes de capture* de l'onglet *Informations* pour effectuer cette capture de trames.
+
+Une requête HTTP est émise périodiquement sur ce réseau.
+
+Localisez-en une, clic-droit → **Follow → HTTP Stream**, puis répondez aux question suivantes :
+
+méthode HTTP utilisée : @@{method:[A-Z]+}@@chemin demandé (avec le `/` initial) : @@{path:/[^\\s]+}@@code de statut de la réponse : @@{status:[0-9]+}@@contenu du corps de la réponse (texte exact) : @@{body:.*}@@""": """Schneiden Sie auf `m3` den Verkehr auf dem Interface `eth1` (Seite `net2`) mit und wenden Sie den Anzeigefilter `http` an.
+
+Anmerkung: Sie können `wireshark` nicht auf `m3` ausführen. Lesen Sie im Abschnitt *Mitschnittmethoden* des Reiters *Informationen* nach, wie Sie diesen Mitschnitt der Frames durchführen.
+
+In diesem Netz wird regelmäßig eine HTTP-Anfrage gesendet.
+
+Suchen Sie eine davon, Rechtsklick → **Follow → HTTP Stream**, und beantworten Sie dann die folgenden Fragen:
+
+Verwendete HTTP-Methode: @@{method:[A-Z]+}@@Angefragter Pfad (mit dem führenden `/`): @@{path:/[^\\s]+}@@Statuscode der Antwort: @@{status:[0-9]+}@@Inhalt des Bodys der Antwort (exakter Text): @@{body:.*}@@""",
+        """Toujours sur `m3` en capturant le traffic de  l'interface  `eth1`, plusieurs flux TCP coexistent sur `net2`, mais **un seul** présente des retransmissions visibles.
+
+Utilisez :
+
+- filtre d'affichage : `tcp.analysis.retransmission`
+
+- menu **Analyze → Expert Information**
+
+puis répondez aux questions suivantes :
+
+port TCP de destination du flux avec retransmissions : @@{port:[0-9]+}@@le flux HTTP (port 80) montre-t-il aussi des retransmissions ? : @@{http_ok:>oui|non}@@""": """Weiterhin auf `m3`, beim Mitschnitt des Verkehrs auf dem Interface `eth1`: Auf `net2` laufen mehrere TCP-Flows nebeneinander, aber **nur einer** zeigt sichtbare Retransmissionen.
+
+Verwenden Sie:
+
+- den Anzeigefilter: `tcp.analysis.retransmission`
+
+- das Menü **Analyze → Expert Information**
+
+und beantworten Sie dann die folgenden Fragen:
+
+TCP-Zielport des Flows mit Retransmissionen: @@{port:[0-9]+}@@Zeigt der HTTP-Flow (Port 80) ebenfalls Retransmissionen?: @@{http_ok:>ja>>>oui|nein>>>non}@@""",
+        """Toujours sur `m3` en capturant le traffic de  l'interface  `eth1`, utiliser le Filtre d'affichage : `dns`.
+
+Des requêtes DNS sont émises périodiquement sur ce réseaux. Sélectionnez une paire requête/réponse et répondez aux questions suivantes :
+
+protocole de transport (UDP ou TCP) : @@{transport:>UDP|TCP}@@port du serveur DNS : @@{port:[0-9]+}@@nom de domaine interrogé (sans point final) : @@{qname:[^\\s]+}@@type d'enregistrement demandé (A, AAAA, MX, …) : @@{qtype:[A-Z]+}@@adresse IP retournée dans la réponse : @@{answer:[0-9.]+}@@""": """Weiterhin auf `m3`, beim Mitschnitt des Verkehrs auf dem Interface `eth1`: Verwenden Sie den Anzeigefilter `dns`.
+
+In diesem Netz werden regelmäßig DNS-Anfragen gesendet. Wählen Sie ein Paar aus Anfrage und Antwort und beantworten Sie die folgenden Fragen:
+
+Transportprotokoll (UDP oder TCP): @@{transport:>UDP|TCP}@@Port des DNS-Servers: @@{port:[0-9]+}@@Abgefragter Domainname (ohne abschließenden Punkt): @@{qname:[^\\s]+}@@Angefragter Record-Typ (A, AAAA, MX, …): @@{qtype:[A-Z]+}@@In der Antwort zurückgegebene IP-Adresse: @@{answer:[0-9.]+}@@""",
+        """Toujours sur le fichier `{_arg0}/{pcap_filename}`.
+
+Identifiez les trames clés du *3-way handshake* et de la fermeture.
+
+Astuce : utilisez le filtre `tcp.flags.syn == 1` ou `tcp.flags.fin == 1`.
+
+numéro de trame du `SYN` initial (SYN seul, sans ACK) : @@{{syn:[0-9]+}}@@numéro de trame du `SYN/ACK` : @@{{synack:[0-9]+}}@@numéro de la première trame portant le drapeau `FIN` : @@{{fin:[0-9]+}}@@""": """Weiterhin mit der Datei `{_arg0}/{pcap_filename}`.
+
+Bestimmen Sie die entscheidenden Frames des *3-way handshake* und des Verbindungsabbaus.
+
+Tipp: Verwenden Sie den Filter `tcp.flags.syn == 1` oder `tcp.flags.fin == 1`.
+
+Framenummer des initialen `SYN` (nur SYN, ohne ACK): @@{{syn:[0-9]+}}@@Framenummer des `SYN/ACK`: @@{{synack:[0-9]+}}@@Nummer des ersten Frames mit gesetztem `FIN`-Flag: @@{{fin:[0-9]+}}@@""",
+        '{_arg0}Capture de trames - IP destination': "{_arg0}Frame-Mitschnitt - Ziel-IP",
+        '{_arg0}Capture de trames - IP source': "{_arg0}Frame-Mitschnitt - Quell-IP",
+        "{_arg0}Capture de trames - Numéro d'acquittement": "{_arg0}Frame-Mitschnitt - Bestätigungsnummer",
+        '{_arg0}Capture de trames - Numéro de séquence': "{_arg0}Frame-Mitschnitt - Sequenznummer",
+        '{_arg0}Capture de trames - Port destination': "{_arg0}Frame-Mitschnitt - Zielport",
+        '{_arg0}Capture de trames - Port source': "{_arg0}Frame-Mitschnitt - Quellport",
+        '{_arg0}Capture de trames - Taille de la fenêtre de destination': "{_arg0}Frame-Mitschnitt - Größe des Fensters am Ziel",
+        '{_arg0}DNS - IP retournée': "{_arg0}DNS - Zurückgegebene IP",
+        '{_arg0}DNS - Nom interrogé': "{_arg0}DNS - Abgefragter Name",
+        '{_arg0}DNS - Port serveur': "{_arg0}DNS - Serverport",
+        '{_arg0}DNS - Protocole de transport': "{_arg0}DNS - Transportprotokoll",
+        "{_arg0}DNS - Type d'enregistrement": "{_arg0}DNS - Record-Typ",
+        '{_arg0}Ethernet/IP - MAC destination': "{_arg0}Ethernet/IP - Ziel-MAC",
+        '{_arg0}Ethernet/IP - MAC source': "{_arg0}Ethernet/IP - Quell-MAC",
+        '{_arg0}Ethernet/IP - Numéro de protocole': "{_arg0}Ethernet/IP - Protokollnummer",
+        '{_arg0}Ethernet/IP - TTL': "{_arg0}Ethernet/IP - TTL-Wert",
+        '{_arg0}HTTP - Chemin': "{_arg0}HTTP - Pfad",
+        '{_arg0}HTTP - Code de statut': "{_arg0}HTTP - Statuscode",
+        '{_arg0}HTTP - Corps de la réponse': "{_arg0}HTTP - Body der Antwort",
+        '{_arg0}HTTP - Méthode': "{_arg0}HTTP - Methode",
+        '{_arg0}Handshake - Première trame FIN': "{_arg0}Handshake - Erster FIN-Frame",
+        '{_arg0}Handshake - Trame SYN initiale': "{_arg0}Handshake - Initialer SYN-Frame",
+        '{_arg0}Handshake - Trame SYN/ACK': "{_arg0}Handshake - SYN/ACK-Frame",
+        '{_arg0}Retransmissions - HTTP non affecté': "{_arg0}Retransmissionen - HTTP nicht betroffen",
+        '{_arg0}Retransmissions - Port concerné': "{_arg0}Retransmissionen - Betroffener Port",
+        'Établissement et fermeture de la connexion TCP': "Auf- und Abbau der TCP-Verbindung",
+        """
+**Pour l'enseignant.** Cette question n'est pas évaluée : elle sert de prise en main. Les suivantes portent
+sur le fichier `{pcap_file}` (généré au démarrage par un transfert TCP entre les machines cachées `h1` et
+`h2`) et sur le trafic de `net2` (machines cachées `h5` et `h6`, derrière `m3`). L'état `final` ne configure
+rien (tout est en place dès le départ) mais remplit les formulaires avec les réponses attendues ; chaque
+question se termine par sa solution, calculée pour ce projet.
+
+Exemple : sur `m1`, `nc -l -p 4444` puis, dans un autre terminal, `ss -ltn` (ou `lsof -n -i -P`) ; sur `m2`,
+`nc {m1_ip} 4444` ; capture sur `m1` avec `wireshark` (ou `dumpcap -i eth0 -w /shared/nc.pcap`), filtre
+d'affichage `tcp.port == 4444`.
+""": """
+**Für die Lehrkraft.** Diese Frage wird nicht bewertet: Sie dient dem Einstieg. Die folgenden betreffen
+die Datei `{pcap_file}` (beim Start durch eine TCP-Übertragung zwischen den versteckten Maschinen `h1` und
+`h2` erzeugt) und den Verkehr von `net2` (versteckte Maschinen `h5` und `h6`, hinter `m3`). Der Zustand `final` konfiguriert
+nichts (alles ist von Anfang an eingerichtet), füllt aber die Formulare mit den erwarteten Antworten aus; jede
+Frage endet mit ihrer Lösung, berechnet für dieses Projekt.
+
+Beispiel: auf `m1` `nc -l -p 4444`, dann in einem anderen Terminal `ss -ltn` (oder `lsof -n -i -P`); auf `m2`
+`nc {m1_ip} 4444`; Mitschnitt auf `m1` mit `wireshark` (oder `dumpcap -i eth0 -w /shared/nc.pcap`), Anzeigefilter
+`tcp.port == 4444`.
+""",
+        """
+**Pour l'enseignant.** `{pcap_file}` est un transfert TCP de 100 Kio de `h1` (`{h1_ip}`, port client
+{client_port}) vers `h2` (`{h2_ip}`, port serveur {server_port}), capturé sur `h2` ; les valeurs attendues
+ci-dessous sont tirées du fichier (trame choisie au démarrage, relue à chaque évaluation).
+""": """
+**Für die Lehrkraft.** `{pcap_file}` ist eine TCP-Übertragung von 100 KiB von `h1` (`{h1_ip}`, Client-Port
+{client_port}) zu `h2` (`{h2_ip}`, Server-Port {server_port}), mitgeschnitten auf `h2`; die unten erwarteten
+Werte stammen aus der Datei (Frame beim Start gewählt, bei jeder Bewertung erneut gelesen).
+""",
+        """
+**Solution.** Sélectionner la trame {frame} (filtre `frame.number == {frame}`) et lire les sections
+*Internet Protocol* et *Transmission Control Protocol* ; pour les numéros absolus, désactiver *Relative
+sequence numbers* (clic droit sur la section TCP → *Protocol Preferences*) ou lire `Sequence Number (raw)`
+et `Acknowledgment Number (raw)`.
+
+| champ | valeur |
+|---|---|
+| IP source | `{ip_src}` |
+| IP destination | `{ip_dest}` |
+| port source | `{port_src}` |
+| port destination | `{port_dest}` |
+| fenêtre de réception | `{window}` |
+| numéro de séquence (absolu) | `{seq}` |
+| numéro d'acquittement (absolu) | `{ack}` |
+
+La trame va de `h1` vers `h2` : la fenêtre est celle que `h1` annonce
+(le *window scaling* est désactivé sur les deux machines, la valeur brute est la vraie).
+""": """
+**Lösung.** Wählen Sie den Frame {frame} (Filter `frame.number == {frame}`) und lesen Sie die Abschnitte
+*Internet Protocol* und *Transmission Control Protocol*; für die absoluten Nummern deaktivieren Sie *Relative
+sequence numbers* (Rechtsklick auf den TCP-Abschnitt → *Protocol Preferences*) oder lesen `Sequence Number (raw)`
+und `Acknowledgment Number (raw)`.
+
+| Feld | Wert |
+|---|---|
+| Quell-IP | `{ip_src}` |
+| Ziel-IP | `{ip_dest}` |
+| Quellport | `{port_src}` |
+| Zielport | `{port_dest}` |
+| Empfangsfenster | `{window}` |
+| Sequenznummer (absolut) | `{seq}` |
+| Bestätigungsnummer (absolut) | `{ack}` |
+
+Der Frame geht von `h1` zu `h2`: Das Fenster ist das von `h1` angekündigte
+(das *window scaling* ist auf beiden Maschinen deaktiviert, der Rohwert ist der tatsächliche Wert).
+""",
+        """
+**Solution.** Même trame {frame}, sections *Ethernet II* et *Internet Protocol* : MAC source `{mac_src}`
+(carte de `h1`), MAC destination `{mac_dst}` (carte de `h2`), `Time To Live` {ttl} (`h1` et `h2` sont sur
+le même réseau : la valeur initiale de Linux, 64, n'a été décrémentée par aucun routeur), `Protocol`
+{proto} (TCP).
+""": """
+**Lösung.** Derselbe Frame {frame}, Abschnitte *Ethernet II* und *Internet Protocol*: Quell-MAC `{mac_src}`
+(Netzwerkkarte von `h1`), Ziel-MAC `{mac_dst}` (Netzwerkkarte von `h2`), `Time To Live` {ttl} (`h1` und `h2` befinden sich im
+selben Netz: Der Anfangswert von Linux, 64, wurde von keinem Router verringert), `Protocol`
+{proto} (TCP).
+""",
+        """
+**Solution.** Filtre `tcp.flags.syn == 1` : le `SYN` seul est la trame {syn} et le `SYN/ACK` la trame
+{synack} (l'`ACK` qui termine le *3-way handshake* suit). Filtre `tcp.flags.fin == 1` : la première trame
+`FIN` est la {fin}, envoyée par le client `h1` une fois ses 100 Kio transmis ; `h2` acquitte puis envoie
+son propre `FIN`.
+""": """
+**Lösung.** Filter `tcp.flags.syn == 1`: Das alleinige `SYN` ist der Frame {syn} und das `SYN/ACK` der Frame
+{synack} (das `ACK`, das den *3-way handshake* abschließt, folgt darauf). Filter `tcp.flags.fin == 1`: Der erste
+`FIN`-Frame ist der Frame {fin}, gesendet vom Client `h1`, nachdem er seine 100 KiB übertragen hat; `h2` bestätigt ihn und sendet dann
+sein eigenes `FIN`.
+""",
+        """
+**Solution.** Sur `m3` : `dumpcap -i eth1 -w /shared/http.pcap` pendant une vingtaine de secondes
+(`Ctrl-C`), `chmod a+r /shared/http.pcap`, puis ouvrir le fichier sur le poste de travail (méthode A de
+l'onglet *Informations* ; les méthodes B et C conviennent aussi). Toutes les 7 s, `h5` (`{h5_ip}`) envoie
+`curl http://{h6_ip}:{port}{path}` au serveur `python3 -m http.server` de `h6`. Filtre `http`, clic droit
+→ *Follow* → *HTTP Stream* :
+
+```
+GET {path} HTTP/1.1
+Host: {h6_ip}:{port}
+User-Agent: curl/...
+Accept: */*
+
+HTTP/1.0 200 OK
+Server: SimpleHTTP/0.6 Python/3...
+Content-type: text/plain
+Content-Length: ...
+
+{secret}
+```
+
+Réponses : `GET`, `{path}`, `200`, `{secret}`.
+""": """
+**Lösung.** Auf `m3`: `dumpcap -i eth1 -w /shared/http.pcap` etwa zwanzig Sekunden lang
+(`Ctrl-C`), `chmod a+r /shared/http.pcap`, dann die Datei auf dem Arbeitsplatzrechner öffnen (Methode A des
+Reiters *Informationen*; die Methoden B und C eignen sich ebenfalls). Alle 7 s sendet `h5` (`{h5_ip}`)
+`curl http://{h6_ip}:{port}{path}` an den Server `python3 -m http.server` von `h6`. Filter `http`, Rechtsklick
+→ *Follow* → *HTTP Stream*:
+
+```
+GET {path} HTTP/1.1
+Host: {h6_ip}:{port}
+User-Agent: curl/...
+Accept: */*
+
+HTTP/1.0 200 OK
+Server: SimpleHTTP/0.6 Python/3...
+Content-type: text/plain
+Content-Length: ...
+
+{secret}
+```
+
+Antworten: `GET`, `{path}`, `200`, `{secret}`.
+""",
+        """
+**Solution.** Même capture (`eth1` de `m3`), filtre `dns`. Toutes les 11 s, `h6` (`{h6_ip}`) interroge le
+serveur `unbound` de `h5` (`{h5_ip}`) : `dig @{h5_ip} {name}`. La requête part en UDP vers le port {port}
+(section *User Datagram Protocol*, `Dst Port: {port}`) ; *Queries* donne `{name}: type A, class IN` et la
+réponse (`Standard query response`) porte dans *Answers* `{name}: type A, class IN, addr {answer}`.
+
+Réponses : `UDP`, `{port}`, `{name}`, `A`, `{answer}`.
+""": """
+**Lösung.** Derselbe Mitschnitt (`eth1` von `m3`), Filter `dns`. Alle 11 s fragt `h6` (`{h6_ip}`) den
+`unbound`-Server von `h5` (`{h5_ip}`) ab: `dig @{h5_ip} {name}`. Die Anfrage geht per UDP an den Port {port}
+(Abschnitt *User Datagram Protocol*, `Dst Port: {port}`); *Queries* zeigt `{name}: type A, class IN`, und die
+Antwort (`Standard query response`) enthält unter *Answers* `{name}: type A, class IN, addr {answer}`.
+
+Antworten: `UDP`, `{port}`, `{name}`, `A`, `{answer}`.
+""",
+        """
+**Solution.** Même capture, filtre `tcp.analysis.retransmission` (ou *Analyze* → *Expert Information*,
+entrées *Retransmission*, *Fast retransmission*, *Dup ACK*). Toutes les 5 s, `h5` (`{h5_ip}`) ouvre une
+connexion vers le port {port} de `h6` (`{h6_ip}`) ; sur `h5`, une discipline `tc` (`prio` + `netem loss 30%`,
+filtre `u32` sur ce port de destination) perd 30 % des segments de ce seul flux. Les retransmissions ne
+concernent que le port {port} ; le flux HTTP (port 80) n'en montre aucune.
+
+Réponses : `{port}`, `non`.
+""": """
+**Lösung.** Derselbe Mitschnitt, Filter `tcp.analysis.retransmission` (oder *Analyze* → *Expert Information*,
+Einträge *Retransmission*, *Fast retransmission*, *Dup ACK*). Alle 5 s öffnet `h5` (`{h5_ip}`) eine
+Verbindung zum Port {port} von `h6` (`{h6_ip}`); auf `h5` verwirft eine `tc`-Disziplin (`prio` + `netem loss 30%`,
+Filter `u32` auf diesen Zielport) 30 % der Segmente allein dieses Flows. Die Retransmissionen
+betreffen nur den Port {port}; der HTTP-Flow (Port 80) zeigt keine.
+
+Antworten: `{port}`, `nein`.
 """,
     },
 }

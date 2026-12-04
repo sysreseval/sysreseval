@@ -2,8 +2,8 @@
 hidden lines of islands A and C, their destinations and routes, the state ops (tool removal, hosts files without
 any hidden address, firewalls and silent router, the UDP probe of the final state), the two-pass
 grading contract with synthetic outputs (nothing done: 0, everything done: 100), the instructor
-texts, the stripped lab file, the English identifiers and the English translation of every text (the
-French texts in tr(), the English ones in _TRANSLATIONS).
+texts, the stripped lab file, the English identifiers and the English and German translations of every text
+(the French texts in tr(), the English and German ones in _TRANSLATIONS).
 
 No Docker: the outputs of the containers are rendered from the generated data in the format of the
 real tools (ping, ip route, sysctl).
@@ -582,6 +582,9 @@ LANGUAGES = ('fr', 'en')
 # whole French words that an English text never holds (code blocks included: the commands are the same)
 FRENCH_WORDS = re.compile(r"\b(le|les|des|une|du|routeurs?|réseaux?|chemin|saut|sondes?|cible|muet|réponses?|"
                           r"vers|depuis|avec|sans|aller|retour|côté)\b|[éèêàùç]", re.I)
+# the same for a German text, without the words German writes too (des, du, Sonde)
+FRENCH_WORDS_IN_GERMAN = re.compile(r"\b(le|les|une|routeurs?|réseaux?|chemin|saut|cible|muet|réponses?|"
+                                    r"vers|depuis|avec|sans|aller|retour|côté)\b|[éèêàùç]", re.I)
 
 
 def _all_texts(grade, ns, lang='fr'):
@@ -628,7 +631,11 @@ class TestTexts:
         assert '## <a id="ttl"></a>1. The TTL field' in english
         assert '## <a id="loops"></a>7. Routing loops' in english
         assert '- [7. Routing loops](#loops)' in english and '(see section [7](#loops))' in english
-        for text in (informations, english):
+        german = _text(resolved, 'de')
+        assert '## <a id="ttl"></a>1. Das TTL-Feld' in german
+        assert '## <a id="loops"></a>7. Routing-Schleifen' in german
+        assert '- [7. Routing-Schleifen](#loops)' in german and '(siehe Abschnitt [7](#loops))' in german
+        for text in (informations, english, german):
             assert 'IPv6' not in text and 'traceroute6' not in text
 
     def test_english_texts_are_english(self, lab, data, tmp_pub_dir):
@@ -642,18 +649,36 @@ class TestTexts:
         assert f"`{data.target}` (`target`)" in solution and f"`{data.target2}` (`target2`)" in solution
         assert f"`{data.silent}` (`*`)" in solution
 
+    def test_german_texts_are_german(self, lab, data, tmp_pub_dir):
+        """No French word in any German text, the instructor texts and the rows of the hidden paths included."""
+        g1, ns1 = _simulate(lab, data, tmp_pub_dir, instructor_mode=True)
+        for where, text in _all_texts(g1, ns1, 'de'):
+            words = sorted({m.group(0) for m in FRENCH_WORDS_IN_GERMAN.finditer(text)})
+            assert not words, (where, words)
+        solution = next(_text(q.description, 'de') for q in g1.get_questions_ordered()
+                        if '**Für die Lehrkraft.**' in _text(q.description, 'de'))
+        assert f"`{data.target}` (`target`)" in solution and f"`{data.target2}` (`target2`)" in solution
+        assert f"`{data.silent}` (`*`)" in solution
+
     def test_translations(self, lab):
-        """Every tr() text of the file has its English translation, the nine instructor texts included."""
+        """Every tr() text of the file has its English and German translations, the nine instructor texts
+        included."""
         import ast
         import check_sre_translations as cst
         tree = ast.parse(_LAB_PATH.read_text(encoding='utf-8'))
-        assert set(lab._TRANSLATIONS) == {'en'}
+        assert set(lab._TRANSLATIONS) == {'en', 'de'}
         assert set(lab._TRANSLATIONS['en']) == cst.get_tr_strings(tree)
         assert None not in lab._TRANSLATIONS['en'].values()
         heads = ('**Solution.**', '**Answers.**', '**For the instructor.**')
         assert sum(any(v.lstrip().startswith(h) for h in heads) for v in lab._TRANSLATIONS['en'].values()) == 9
-        # evaluated at import time, before _TRANSLATIONS: the inline English is the same
+        assert set(lab._TRANSLATIONS['de']) == cst.get_tr_strings(tree)
+        assert None not in lab._TRANSLATIONS['de'].values()
+        heads_de = ('**Lösung.**', '**Antworten.**', '**Für die Lehrkraft.**')
+        assert sum(any(v.lstrip().startswith(h) for h in heads_de) for v in lab._TRANSLATIONS['de'].values()) == 9
+        # evaluated at import time, before _TRANSLATIONS: the inline English and German are the same
         assert lab.title.resolve('en') == lab._TRANSLATIONS['en'][lab.title.resolve('fr')]
+        assert lab.title.resolve('de') == lab._TRANSLATIONS['de'][lab.title.resolve('fr')]
+        assert lab.title.resolve('de') == "Traceroute und TTL: einen Pfad verfolgen, Routing-Schleifen, asymmetrische Pfade"
 
     @pytest.mark.parametrize('lang', LANGUAGES)
     def test_student_texts_never_show_the_hidden_path(self, lab, data, tmp_pub_dir, lang):
@@ -709,25 +734,28 @@ class TestTexts:
         for q in g1.get_questions_ordered():
             fr, en = (form_fields(_text(q.description, lang)) for lang in LANGUAGES)
             assert fr == en, _text(q.title)
+            assert form_fields(_text(q.description, 'de')) == fr, _text(q.title)
 
     def test_strip_instructor(self, lab, data, tmp_pub_dir, tmp_path):
         from strip_instructor import strip_source
         result = strip_source(_LAB_PATH.read_bytes())
         assert result.calls == 9 and result.warnings == []
-        assert result.translations == 9 and b'_TRANSLATIONS = {' in result.data
+        assert result.translations == 2 * 9 and b'_TRANSLATIONS = {' in result.data   # nine per language
         stripped = tmp_path / 'traceroute_stripped.py'
         stripped.write_bytes(result.data)
         spec = importlib.util.spec_from_file_location('traceroute_lab_stripped', stripped)
         module = importlib.util.module_from_spec(spec)
         spec.loader.exec_module(module)
-        # the public translations are kept, the nine of the instructor texts dropped
-        kept = module._TRANSLATIONS['en']
-        assert set(module._TRANSLATIONS) == {'en'} and len(kept) == len(lab._TRANSLATIONS['en']) - 9
-        assert set(kept) <= set(lab._TRANSLATIONS['en'])
-        assert not any(has_instructor(v) or '**Solution.**' in v or '**Answers.**' in v for v in kept.values())
+        # the public translations are kept, the nine of the instructor texts dropped, in each language
+        assert set(module._TRANSLATIONS) == {'en', 'de'}
+        for lang, heads in (('en', ('**Solution.**', '**Answers.**')), ('de', ('**Lösung.**', '**Antworten.**'))):
+            kept = module._TRANSLATIONS[lang]
+            assert len(kept) == len(lab._TRANSLATIONS[lang]) - 9
+            assert set(kept) <= set(lab._TRANSLATIONS[lang])
+            assert not any(has_instructor(v) or any(h in v for h in heads) for v in kept.values())
         grade, _ = _simulate(module, data, tmp_pub_dir, instructor_mode=True)
         assert _totals(grade) == (100, 100)
-        for lang in LANGUAGES:
+        for lang in LANGUAGES + ('de',):
             assert not any(has_instructor(_text(q.description, lang)) for q in grade.get_questions_ordered())
 
     def test_english_identifiers(self, lab, data):

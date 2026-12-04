@@ -62,7 +62,8 @@ default_language = "fr"
 tr = make_tr(default_language)
 
 title = tr("DHCP (Dynamic Host Configuration Protocol)",
-           en="DHCP (Dynamic Host Configuration Protocol)")
+           en="DHCP (Dynamic Host Configuration Protocol)",
+           de="DHCP: dynamische Host-Konfiguration")
 shared_path = True
 allow_self_grade = True
 no_mark_on_self_grade = True
@@ -1556,6 +1557,7 @@ class Grade(Grade0):
 
         self.question_dummy(
             title=tr("Organisation du TP"),
+            hash="cad79605e287869d41befef1e8ce3b9793568600524440c9d803b88cf51c0db9",
             description= tr("""
 Ce TP met en œuvre **DHCP** (*Dynamic Host Configuration Protocol*,
 [RFC 2131](https://www.rfc-editor.org/rfc/rfc2131), 1997) avec les
@@ -1651,6 +1653,7 @@ projet.
         q1 = self.question_form(
             section=self.section(0),
             title=tr("Client DHCP et observation du protocole"),
+            hash="21f8750f4e4e26e279ca58a22daa9c5674db0376b291aa392f6a2986dd7714bb",
             description=tr("""
 Sur `m0` (réseau `lan0`, serveur `srv0`) :
 
@@ -5142,5 +5145,2364 @@ check that `m3` still obtains an address; **restart `srv1`**.
         'srv2 refuse (DHCPNAK) une adresse étrangère au réseau': 'srv2 refuses (DHCPNAK) an address foreign to the network',
         "valeur de l'option 121 dans le bail de m1": 'value of option 121 in the lease of m1',
         'état du bail de m1 dans dhcpd.leases': 'state of the lease of m1 in dhcpd.leases',
+    },
+    'de': {
+        """
+
+### @@sec@@ Utiliser `tcpdump`
+
+```
+tcpdump -n -e -v -i eth0 port 67 or port 68
+```
+
+affiche pour chaque message les adresses MAC et IP, puis le contenu DHCP : `Your-IP`
+(adresse proposée), `Gateway-IP` (`giaddr`), `Client-Ethernet-Address`, et les options
+(`DHCP-Message` donne le type du message). Ouvrez un second terminal sur la machine pour
+laisser la capture tourner pendant vos essais. Début d'un message (extrait simplifié) :
+
+```
+02:53:52:aa:bb:cc > ff:ff:ff:ff:ff:ff, ethertype IPv4 (0x0800), length 342: (tos 0x10, ttl 128, …)
+    0.0.0.0.68 > 255.255.255.255.67: BOOTP/DHCP, Request from 02:53:52:aa:bb:cc, length 300, xid 0x6b3f2a1c
+          Client-Ethernet-Address 02:53:52:aa:bb:cc
+          Vendor-rfc1048 Extensions
+            DHCP-Message (53), length 1: Discover
+            Hostname (12), length 2: "m0"
+            Parameter-Request (55), length 13:
+              Subnet-Mask (1), BR (28), Time-Zone (2), Default-Gateway (3), …
+```
+
+### @@sec@@ Utiliser `tshark`
+
+`tshark`, la version en ligne de commande de Wireshark, résume chaque
+trame en une ligne, avec son type et son identifiant de transaction :
+
+```
+tshark -n -i eth0 -f "port 67 or port 68"
+```
+
+```
+    1   0.000000      0.0.0.0 → 255.255.255.255 DHCP 342 DHCP Discover - Transaction ID 0x6b3f2a1c
+    2   1.001234     10.0.0.1 → 10.0.0.23    DHCP 342 DHCP Offer    - Transaction ID 0x6b3f2a1c
+```
+
+`-f` prend un *filtre de capture*, dans la syntaxe de `tcpdump` ; `-Y` un *filtre d'affichage*,
+qui utilise les noms de champs de Wireshark : `-Y dhcp` (tous les messages DHCP),
+`-Y "dhcp.option.dhcp == 2"` (les offres seulement). `-V` affiche le décodage complet de chaque
+message, `-O dhcp` seulement sa partie DHCP, chaque champ étant nommé en clair (extrait d'une offre) :
+
+```
+Dynamic Host Configuration Protocol (Offer)
+    Message type: Boot Reply (2)
+    Transaction ID: 0x6b3f2a1c
+    Your (client) IP address: 10.0.0.23
+    Relay agent IP address: 0.0.0.0
+    Client MAC address: 02:53:52:aa:bb:cc
+    Option: (53) DHCP Message Type (Offer)
+    Option: (54) DHCP Server Identifier (10.0.0.1)
+    Option: (51) IP Address Lease Time
+        IP Address Lease Time: (600s) 10 minutes
+```
+
+Enfin `-T fields -e <champ>` n'affiche que les champs demandés, un message par ligne, séparés
+par des tabulations :
+
+```
+tshark -n -i eth0 -f "port 67 or port 68" -T fields -e dhcp.option.dhcp -e dhcp.hw.mac_addr \\
+       -e dhcp.ip.your -e dhcp.ip.relay -e dhcp.option.dhcp_server_id -e dhcp.option.ip_address_lease_time
+```
+
+| ce que l'on cherche | où le lire dans `tcpdump` | champ Wireshark (`tshark -Y`, `-e`) |
+|---------------------|---------------------------|-------------------------------------|
+| adresses MAC source et destination | début de la première ligne (option `-e`) | `eth.src`, `eth.dst` |
+| adresses IP et ports | `0.0.0.0.68 > 255.255.255.255.67` : le dernier nombre de chaque côté est le port UDP | `ip.src`, `ip.dst`, `udp.srcport`, `udp.dstport` |
+| sens du message | `Request` (venant d'un client) ou `Reply` (venant d'un serveur) | `dhcp.type` : 1 (requête) ou 2 (réponse) |
+| type du message | option `DHCP-Message` | `dhcp.option.dhcp` : 1 Discover, 2 Offer, 3 Request, 5 ACK, 6 NAK |
+| adresse attribuée | `Your-IP` | `dhcp.ip.your` |
+| passage par un relais | `Gateway-IP` | `dhcp.ip.relay` |
+| serveur qui répond, ou serveur retenu par le client | option `Server-ID` | `dhcp.option.dhcp_server_id` |
+| durée du bail | option `Lease-Time` | `dhcp.option.ip_address_lease_time` (en secondes) |
+""": """
+
+### @@sec@@ `tcpdump` verwenden
+
+```
+tcpdump -n -e -v -i eth0 port 67 or port 68
+```
+
+zeigt für jede Nachricht die MAC- und IP-Adressen, dann den DHCP-Inhalt: `Your-IP`
+(angebotene Adresse), `Gateway-IP` (`giaddr`), `Client-Ethernet-Address` und die Optionen
+(`DHCP-Message` gibt den Typ der Nachricht an). Öffnen Sie ein zweites Terminal auf der Maschine, um
+den Mitschnitt während Ihrer Versuche laufen zu lassen. Anfang einer Nachricht (vereinfachter Auszug):
+
+```
+02:53:52:aa:bb:cc > ff:ff:ff:ff:ff:ff, ethertype IPv4 (0x0800), length 342: (tos 0x10, ttl 128, …)
+    0.0.0.0.68 > 255.255.255.255.67: BOOTP/DHCP, Request from 02:53:52:aa:bb:cc, length 300, xid 0x6b3f2a1c
+          Client-Ethernet-Address 02:53:52:aa:bb:cc
+          Vendor-rfc1048 Extensions
+            DHCP-Message (53), length 1: Discover
+            Hostname (12), length 2: "m0"
+            Parameter-Request (55), length 13:
+              Subnet-Mask (1), BR (28), Time-Zone (2), Default-Gateway (3), …
+```
+
+### @@sec@@ `tshark` verwenden
+
+`tshark`, die Kommandozeilenversion von Wireshark, fasst jeden Frame in einer Zeile zusammen,
+mit seinem Typ und seiner Transaktionskennung:
+
+```
+tshark -n -i eth0 -f "port 67 or port 68"
+```
+
+```
+    1   0.000000      0.0.0.0 → 255.255.255.255 DHCP 342 DHCP Discover - Transaction ID 0x6b3f2a1c
+    2   1.001234     10.0.0.1 → 10.0.0.23    DHCP 342 DHCP Offer    - Transaction ID 0x6b3f2a1c
+```
+
+`-f` nimmt einen *Capture-Filter* in der Syntax von `tcpdump`; `-Y` einen *Anzeigefilter*, der die
+Feldnamen von Wireshark verwendet: `-Y dhcp` (alle DHCP-Nachrichten), `-Y "dhcp.option.dhcp == 2"`
+(nur die Angebote). `-V` zeigt die vollständige Dekodierung jeder Nachricht, `-O dhcp` nur ihren
+DHCP-Teil, wobei jedes Feld im Klartext benannt ist (Auszug aus einem Angebot):
+
+```
+Dynamic Host Configuration Protocol (Offer)
+    Message type: Boot Reply (2)
+    Transaction ID: 0x6b3f2a1c
+    Your (client) IP address: 10.0.0.23
+    Relay agent IP address: 0.0.0.0
+    Client MAC address: 02:53:52:aa:bb:cc
+    Option: (53) DHCP Message Type (Offer)
+    Option: (54) DHCP Server Identifier (10.0.0.1)
+    Option: (51) IP Address Lease Time
+        IP Address Lease Time: (600s) 10 minutes
+```
+
+Schließlich gibt `-T fields -e <Feld>` nur die angeforderten Felder aus, eine Nachricht pro Zeile,
+durch Tabulatoren getrennt:
+
+```
+tshark -n -i eth0 -f "port 67 or port 68" -T fields -e dhcp.option.dhcp -e dhcp.hw.mac_addr \\
+       -e dhcp.ip.your -e dhcp.ip.relay -e dhcp.option.dhcp_server_id -e dhcp.option.ip_address_lease_time
+```
+
+| was man sucht | wo man es in `tcpdump` liest | Wireshark-Feld (`tshark -Y`, `-e`) |
+|---------------|------------------------------|------------------------------------|
+| Quell- und Ziel-MAC-Adressen | Anfang der ersten Zeile (Option `-e`) | `eth.src`, `eth.dst` |
+| IP-Adressen und Ports | `0.0.0.0.68 > 255.255.255.255.67`: Die letzte Zahl auf jeder Seite ist der UDP-Port | `ip.src`, `ip.dst`, `udp.srcport`, `udp.dstport` |
+| Richtung der Nachricht | `Request` (von einem Client) oder `Reply` (von einem Server) | `dhcp.type`: 1 (Anfrage) oder 2 (Antwort) |
+| Typ der Nachricht | Option `DHCP-Message` | `dhcp.option.dhcp`: 1 Discover, 2 Offer, 3 Request, 5 ACK, 6 NAK |
+| zugewiesene Adresse | `Your-IP` | `dhcp.ip.your` |
+| Weg über ein Relay | `Gateway-IP` | `dhcp.ip.relay` |
+| antwortender Server oder vom Client gewählter Server | Option `Server-ID` | `dhcp.option.dhcp_server_id` |
+| Leasedauer | Option `Lease-Time` | `dhcp.option.ip_address_lease_time` (in Sekunden) |
+""",
+        """
+
+DHCP ne comporte **aucune authentification** : le client fait confiance au premier serveur qui
+lui répond, et le serveur à l'adresse MAC que le client annonce. Cela permet de multiples attaques :
+
+- **Serveur pirate** (*rogue DHCP server*) : n'importe quelle machine du réseau peut répondre
+  aux `DHCPDISCOVER`. Ainsi un attaquant qui s'annonce comme routeur par défaut ou comme serveur DNS
+  voit passer ou détourne tout le trafic de ses victimes.
+- **Épuisement de la plage** (*DHCP starvation*) : un attaquant demande des baux sous des
+  milliers d'adresses MAC inventées, jusqu'à vider la plage : les vraies machines n'obtiennent
+  plus rien.
+- **Usurpation** : en prenant l'adresse MAC d'une machine, un attaquant obtient l'adresse qui lui est
+  réservée.
+""": """
+
+DHCP hat **keinerlei Authentifizierung**: Der Client vertraut dem ersten Server, der ihm
+antwortet, und der Server der MAC-Adresse, die der Client angibt. Das ermöglicht zahlreiche Angriffe:
+
+- **Unautorisierter Server** (*rogue DHCP server*): Jede beliebige Maschine des Netzes kann auf die
+  `DHCPDISCOVER`-Nachrichten antworten. So sieht ein Angreifer, der sich als Default-Router oder als DNS-Server
+  ausgibt, den gesamten Verkehr seiner Opfer oder leitet ihn um.
+- **Erschöpfung des Bereichs** (*DHCP starvation*): Ein Angreifer fordert Leases unter Tausenden
+  erfundener MAC-Adressen an, bis der Bereich leer ist: Die echten Maschinen erhalten
+  nichts mehr.
+- **Spoofing**: Indem ein Angreifer die MAC-Adresse einer Maschine übernimmt, erhält er die Adresse,
+  die für sie reserviert ist.
+""",
+        """
+
+L'adresse n'est pas donnée mais **allouée temporairement** : le bail a une durée (option 51) au terme de
+laquelle le client doit cesser d'utiliser l'adresse s'il n'a pas obtenu de prolongation.
+
+```
+  obtention            T1 = 50 %                 T2 = 87,5 %      expiration
+  |------------------------|--------------------------|----------------|
+  | bail en cours          | renouvellement :         | rattachement : |
+  | (rien n'est émis)      | DHCPREQUEST en unicast   | DHCPREQUEST    |
+  |                        | au serveur du bail       | diffusé        |
+```
+
+- **à T1**, la moitié du bail : le client demande la prolongation par un `DHCPREQUEST` envoyé
+  **en unicast au serveur qui a accordé le bail** ; celui-ci répond par un `DHCPACK` et le bail
+  repart pour une durée entière. Il n'y a ni `DHCPDISCOVER` ni `DHCPOFFER` ;
+- **à T2**, 87,5 % du bail, si ce serveur n'a pas répondu : le client **diffuse** son
+  `DHCPREQUEST`, pour que n'importe quel serveur du réseau puisse prolonger le bail ;
+- **à l'expiration** : le client retire l'adresse de son interface et reprend tout depuis le
+  `DHCPDISCOVER`.
+
+En fonctionnement normal un bail est donc prolongé bien avant son terme et la machine garde la
+même adresse indéfiniment : elle ne la perd que si aucun serveur ne lui répond pendant toute la
+seconde moitié du bail.
+
+### @@sec@@ Libération, redémarrage, changement de réseau
+
+- **Libération** : un client qui s'arrête proprement envoie un `DHCPRELEASE` et le serveur peut
+  réattribuer l'adresse aussitôt. Un client éteint brutalement n'envoie rien : son adresse reste
+  immobilisée jusqu'à l'expiration du bail.
+- **Redémarrage** : un client qui a gardé la trace d'un bail encore valide ne repart pas du
+  `DHCPDISCOVER`, il diffuse directement un `DHCPREQUEST` pour son ancienne adresse. Si elle
+  convient toujours, le serveur répond `DHCPACK`.
+- **Changement de réseau** : si l'adresse redemandée n'appartient pas au réseau où le client se
+  trouve maintenant (cas d'un téléphone ou d'un ordinateur portable déplacé), un serveur répond `DHCPNAK` ; le client abandonne cette adresse et recommence par un
+  `DHCPDISCOVER`. Sans ce refus, il attend inutilement avant de s'y résoudre.
+
+### @@sec@@ Éviter les doublons
+
+Pour éviter qu'une adresse de la plage d'allocation du serveur ne soit utilisée par une machine configurée à la main et ensuite attribuée par le serveur
+à une deuxième machine, deux garde-fous existent :
+
+- avant de proposer une adresse dynamique, `dhcpd` lui envoie un `ping` et attend une seconde
+  (c'est pourquoi une première offre arrive avec une seconde de retard). Si une machine répond,
+  l'adresse est mise à l'écart (*abandonnée*) et le client, qui répète sa demande, s'en voit
+  proposer une autre ;
+- le client peut vérifier de son côté, par une requête ARP, que personne n'utilise l'adresse
+  reçue et la refuser par un `DHCPDECLINE`.
+
+### @@sec@@ Durée de bail
+
+On configure la durée du bail proposée par les serveurs DHCP en fonction de l'usage :
+
+- si le bail est court (quelques minutes), les adresses des machines parties sont vite récupérées.
+  C'est le cas par exemple des réseaux des lieux publics, où il peut venir plus de machines en une
+  journée qu'il n'y a d'adresses disponibles ;
+- si le bail est long (plusieurs heures à plusieurs jours), il y a moins de trafic réseau et
+  surtout les postes restent fonctionnels malgré une longue panne du serveur.
+""": """
+
+Die Adresse wird nicht verschenkt, sondern **vorübergehend zugeteilt**: Die Lease hat eine Dauer (Option 51),
+nach deren Ablauf der Client die Adresse nicht mehr verwenden darf, wenn er keine Verlängerung erhalten hat.
+
+```
+  Erhalt               T1 = 50 %                 T2 = 87,5 %      Ablauf
+  |------------------------|--------------------------|----------------|
+  | laufende Lease         | Erneuerung:              | Rebinding:     |
+  | (nichts wird gesendet) | Unicast-DHCPREQUEST      | DHCPREQUEST    |
+  |                        | an den Server der Lease  | per Broadcast  |
+```
+
+- **bei T1**, der Hälfte der Lease: Der Client bittet um Verlängerung mit einem `DHCPREQUEST`, der
+  **per Unicast an den Server gesendet wird, der die Lease gewährt hat**; dieser antwortet mit einem
+  `DHCPACK`, und die Lease beginnt erneut für ihre volle Dauer. Es gibt weder `DHCPDISCOVER` noch `DHCPOFFER`;
+- **bei T2**, 87,5 % der Lease, wenn dieser Server nicht geantwortet hat: Der Client sendet seinen
+  `DHCPREQUEST` **per Broadcast**, damit jeder beliebige Server des Netzes die Lease verlängern kann;
+- **beim Ablauf**: Der Client entfernt die Adresse von seinem Interface und beginnt wieder ganz von vorn
+  mit dem `DHCPDISCOVER`.
+
+Im Normalbetrieb wird eine Lease also lange vor ihrem Ende verlängert, und die Maschine behält
+dieselbe Adresse unbegrenzt: Sie verliert sie nur, wenn während der gesamten zweiten Hälfte der
+Lease kein Server antwortet.
+
+### @@sec@@ Freigabe, Neustart, Netzwechsel
+
+- **Freigabe**: Ein Client, der sich ordnungsgemäß beendet, sendet ein `DHCPRELEASE`, und der Server
+  kann die Adresse sofort neu vergeben. Ein abrupt ausgeschalteter Client sendet nichts: Seine Adresse
+  bleibt bis zum Ablauf der Lease blockiert.
+- **Neustart**: Ein Client, der sich eine noch gültige Lease gemerkt hat, beginnt nicht beim
+  `DHCPDISCOVER`, sondern sendet direkt einen `DHCPREQUEST` für seine alte Adresse per Broadcast. Passt
+  sie noch, antwortet der Server mit `DHCPACK`.
+- **Netzwechsel**: Gehört die erneut angeforderte Adresse nicht zu dem Netz, in dem sich der Client
+  jetzt befindet (etwa ein Telefon oder ein Laptop, das den Ort gewechselt hat), antwortet ein Server mit `DHCPNAK`; der Client gibt diese Adresse auf und beginnt neu mit einem
+  `DHCPDISCOVER`. Ohne diese Ablehnung wartet er unnötig lange, bevor er sich damit abfindet.
+
+### @@sec@@ Doppelte Adressen vermeiden
+
+Damit eine Adresse aus dem Vergabebereich des Servers nicht von einer von Hand konfigurierten Maschine verwendet und anschließend vom Server
+einer zweiten Maschine zugewiesen wird, gibt es zwei Schutzmechanismen:
+
+- bevor `dhcpd` eine dynamische Adresse anbietet, sendet er einen `ping` an sie und wartet eine Sekunde
+  (deshalb kommt ein erstes Angebot mit einer Sekunde Verzögerung an). Antwortet eine Maschine, wird
+  die Adresse beiseitegelegt (*abandoned*), und dem Client, der seine Anfrage wiederholt, wird eine
+  andere angeboten;
+- der Client kann seinerseits mit einer ARP-Anfrage prüfen, dass niemand die erhaltene Adresse
+  verwendet, und sie mit einem `DHCPDECLINE` ablehnen.
+
+### @@sec@@ Leasedauer
+
+Die von den DHCP-Servern angebotene Leasedauer wird je nach Verwendung des Netzes konfiguriert:
+
+- bei einer kurzen Lease (einige Minuten) werden die Adressen der Maschinen, die gegangen sind, schnell
+  zurückgewonnen. Das ist zum Beispiel bei den Netzen öffentlicher Orte der Fall, wo an einem Tag mehr
+  Maschinen kommen können, als Adressen verfügbar sind;
+- bei einer langen Lease (mehrere Stunden bis mehrere Tage) gibt es weniger Netzverkehr, und vor
+  allem bleiben die Arbeitsplatzrechner trotz eines langen Ausfalls des Servers funktionsfähig.
+""",
+        """
+
+L'option `routers` ne donne au client qu'une **route par défaut**. C'est insuffisant lorsque le
+réseau comporte plusieurs routeurs et que le routeur par défaut ne connaît pas tous les réseaux. Dans ce cas le serveur
+ DHCP peut distribuer d'autres routes.
+
+| option | code | contenu |
+|--------|------|---------|
+| `static-routes` | 33 | des routes sans masque, vers des adresses : conçue avant les réseaux sans classe, à éviter |
+| routes sans classe (*classless static routes*) | 121 | des routes vers des réseaux de préfixe quelconque ([RFC 3442](https://www.rfc-editor.org/rfc/rfc3442), 2002) : c'est elle qu'on utilise |
+
+### @@sec@@ Le codage de l'option 121
+
+L'option est une suite d'octets. Chaque route s'y écrit : la **longueur du préfixe**, puis les
+seuls **octets significatifs** de l'adresse du réseau (ceux que couvre le préfixe), puis les
+**quatre octets du routeur**.
+
+| route | codage |
+|-------|--------|
+| `198.51.100.0/24` par `192.0.2.254` | `24, 198,51,100, 192,0,2,254` |
+| `172.16.0.0/12` par `192.0.2.254` | `12, 172,16, 192,0,2,254` |
+| `10.0.0.0/8` par `192.0.2.254` | `8, 10, 192,0,2,254` |
+| route par défaut par `192.0.2.1` | `0, 192,0,2,1` |
+
+### @@sec@@ Configuration du serveur
+
+`dhcpd` ne connaît pas cette option par son nom : il faut la **déclarer**, une fois et hors de
+tout bloc, avant de lui donner une valeur dans le `subnet` concerné.
+
+```
+option rfc3442-classless-static-routes code 121 = array of unsigned integer 8;
+
+subnet 192.0.2.0 netmask 255.255.255.0 {
+    range 192.0.2.100 192.0.2.150;
+    option routers 192.0.2.1;
+    option rfc3442-classless-static-routes 24, 198,51,100, 192,0,2,254, 0, 192,0,2,1;
+}
+```
+
+Trois règles :
+
+- **un client qui reçoit l'option 121 ignore l'option `routers`** : la route par défaut doit donc
+  figurer **aussi** dans l'option 121. On garde `option routers` pour les clients qui ne
+  connaissent pas l'option 121 ;
+- les routeurs cités doivent être sur le réseau du client : l'option se place dans le `subnet` de
+  ce réseau, pas parmi les options globales ;
+- `dhcpd` n'envoie l'option qu'aux clients qui la demandent (option 55), ce que fait `dhclient`.
+
+Le nom donné à l'option est libre, puisque seul le code 121 voyage. Celui de l'exemple est le nom
+qu'emploie `dhclient`.
+
+### @@sec@@ Utilisation par le client
+
+`dhclient` installe les routes reçues **à l'obtention d'un bail**, pas lors d'un simple
+renouvellement : après une modification sur le serveur, il faut dedemander un bail (`ifdown eth0` puis
+`ifup eth0`).
+
+```
+ip route                                             # les routes installées
+grep classless /var/lib/dhcp/dhclient.eth0.leases    # l'option reçue
+```
+
+Dans le fichier de baux, l'option apparaît telle que le serveur l'a envoyée :
+
+```
+  option rfc3442-classless-static-routes 24,198,51,100,192,0,2,254,0,192,0,2,1;
+```
+""": """
+
+Die Option `routers` gibt dem Client nur eine **Default-Route**. Das reicht nicht, wenn das
+Netz mehrere Router hat und der Default-Router nicht alle Netze kennt. In diesem Fall kann der
+DHCP-Server weitere Routen verteilen.
+
+| Option | Code | Inhalt |
+|--------|------|--------|
+| `static-routes` | 33 | Routen ohne Maske, zu Adressen: vor den klassenlosen Netzen entworfen, zu vermeiden |
+| klassenlose Routen (*classless static routes*) | 121 | Routen zu Netzen mit beliebiger Präfixlänge ([RFC 3442](https://www.rfc-editor.org/rfc/rfc3442), 2002): Diese Option verwendet man |
+
+### @@sec@@ Die Kodierung der Option 121
+
+Die Option ist eine Folge von Bytes. Jede Route wird darin so geschrieben: die **Präfixlänge**, dann
+nur die **signifikanten Bytes** der Netzadresse (die vom Präfix abgedeckten), dann die
+**vier Bytes des Routers**.
+
+| Route | Kodierung |
+|-------|-----------|
+| `198.51.100.0/24` über `192.0.2.254` | `24, 198,51,100, 192,0,2,254` |
+| `172.16.0.0/12` über `192.0.2.254` | `12, 172,16, 192,0,2,254` |
+| `10.0.0.0/8` über `192.0.2.254` | `8, 10, 192,0,2,254` |
+| Default-Route über `192.0.2.1` | `0, 192,0,2,1` |
+
+### @@sec@@ Konfiguration des Servers
+
+`dhcpd` kennt diese Option nicht unter ihrem Namen: Sie muss **deklariert** werden, einmal und
+außerhalb jedes Blocks, bevor ihr im betreffenden `subnet` ein Wert gegeben wird.
+
+```
+option rfc3442-classless-static-routes code 121 = array of unsigned integer 8;
+
+subnet 192.0.2.0 netmask 255.255.255.0 {
+    range 192.0.2.100 192.0.2.150;
+    option routers 192.0.2.1;
+    option rfc3442-classless-static-routes 24, 198,51,100, 192,0,2,254, 0, 192,0,2,1;
+}
+```
+
+Drei Regeln:
+
+- **Ein Client, der die Option 121 erhält, ignoriert die Option `routers`**: Die Default-Route muss
+  daher **auch** in der Option 121 stehen. `option routers` behält man für die Clients, die die
+  Option 121 nicht kennen;
+- die genannten Router müssen im Netz des Clients liegen: Die Option gehört in das `subnet` dieses
+  Netzes, nicht zu den globalen Optionen;
+- `dhcpd` sendet die Option nur an die Clients, die sie anfordern (Option 55), was `dhclient` tut.
+
+Der Name der Option ist frei wählbar, da nur der Code 121 übertragen wird. Der Name im Beispiel ist
+der, den `dhclient` verwendet.
+
+### @@sec@@ Verwendung durch den Client
+
+`dhclient` installiert die erhaltenen Routen **beim Erhalt einer Lease**, nicht bei einer bloßen
+Erneuerung: Nach einer Änderung am Server muss erneut eine Lease angefordert werden (`ifdown eth0`, dann
+`ifup eth0`).
+
+```
+ip route                                             # die installierten Routen
+grep classless /var/lib/dhcp/dhclient.eth0.leases    # die erhaltene Option
+```
+
+In der Lease-Datei erscheint die Option so, wie der Server sie gesendet hat:
+
+```
+  option rfc3442-classless-static-routes 24,198,51,100,192,0,2,254,0,192,0,2,1;
+```
+""",
+        """
+
+Pour communiquer en IPv4, une machine a besoin de multiples informations : son **adresse IP**,
+le **masque** de son réseau, l'adresse du **routeur par défaut** (et éventuellement
+les autres routes statiques nécessaires). et celle d'un **serveur DNS**.
+Les saisir à la main est fastidieux et de fait impossible dans le cas de portables qui se connectent
+à différents réseaux ou dès que le parc de machines considéré atteint une certaine taille.
+
+**DHCP** automatise cette configuration : un serveur DHCP fournit ces informations sur demande aux clients
+DHCP et s'assure qu'une adresse IP n'est allouée qu'à une machine à la fois.
+
+Le serveur peut également fournir d'autres informations au client comme par exemple son nom (*hostname*), les adresses des serveurs de synchronisation du temps (NTP).
+
+Un serveur peut attribuer une adresse de deux façons :
+
+- **adresse dynamique** : l'adresse est prise dans une plage et **allouée pour une durée limitée** (durée du *bail*). Rendue ou expirée, 
+elle pourra être attribuée à une autre machine.
+- **adresse fixe** (*réservation*) : l'administrateur a associé une adresse à une machine
+  précise, identifiée par l'adresse MAC de son interface réseau.
+
+DHCP a été créé en 1993. Il prolonge **BOOTP** (1985), conçu pour démarrer des stations sans disque,
+dont il garde le format de message et les ports UDP : c'est pourquoi les outils de capture
+parlent de `BOOTP/DHCP`. 
+
+Textes de référence actuels (en anglais) : [RFC 2131](https://www.rfc-editor.org/rfc/rfc2131) (le protocole, 1997),
+[RFC 2132](https://www.rfc-editor.org/rfc/rfc2132) (les options, 1997),
+[RFC 3046](https://www.rfc-editor.org/rfc/rfc3046) (l'option ajoutée par les relais, 2001).
+""": """
+
+Um über IPv4 zu kommunizieren, braucht eine Maschine zahlreiche Informationen: ihre **IP-Adresse**,
+die **Maske** ihres Netzes, die Adresse des **Default-Routers** (und gegebenenfalls die weiteren
+nötigen statischen Routen) und die eines **DNS-Servers**.
+Sie von Hand einzugeben ist mühsam und praktisch unmöglich bei Laptops, die sich mit verschiedenen
+Netzen verbinden, oder sobald der betrachtete Maschinenpark eine gewisse Größe erreicht.
+
+**DHCP** automatisiert diese Konfiguration: Ein DHCP-Server liefert diese Informationen auf Anfrage an die
+DHCP-Clients und stellt sicher, dass eine IP-Adresse immer nur einer Maschine zugeteilt ist.
+
+Der Server kann dem Client auch weitere Informationen liefern, zum Beispiel seinen Namen (*hostname*) oder die Adressen der Zeitserver (NTP).
+
+Ein Server kann eine Adresse auf zwei Arten zuweisen:
+
+- **dynamische Adresse**: Die Adresse wird aus einem Bereich genommen und **für eine begrenzte Zeit zugeteilt** (die Dauer der *Lease*).
+  Zurückgegeben oder abgelaufen, kann sie einer anderen Maschine zugewiesen werden.
+- **feste Adresse** (*Reservierung*): Der Administrator hat einer bestimmten Maschine, erkennbar an der
+  MAC-Adresse ihres Netzwerk-Interfaces, eine Adresse zugeordnet.
+
+DHCP wurde 1993 geschaffen. Es erweitert **BOOTP** (1985), das zum Starten plattenloser Arbeitsstationen
+entworfen wurde, und übernimmt dessen Nachrichtenformat und UDP-Ports: Deshalb sprechen die Mitschnittwerkzeuge
+von `BOOTP/DHCP`.
+
+Aktuelle Referenztexte (auf Englisch): [RFC 2131](https://www.rfc-editor.org/rfc/rfc2131) (das Protokoll, 1997),
+[RFC 2132](https://www.rfc-editor.org/rfc/rfc2132) (die Optionen, 1997),
+[RFC 3046](https://www.rfc-editor.org/rfc/rfc3046) (die von den Relays hinzugefügte Option, 2001).
+""",
+        """
+
+Pour pallier au risque de défaillance d'un serveur DHCP unique sur un réseau, rien
+n'interdit d'avoir plusieurs serveurs DHCP sur un réseau : tous reçoivent le `DHCPDISCOVER`,
+tous répondent par un `DHCPOFFER`, et le client choisit (en général la première offre). 
+
+On peut les configurer de deux façons :
+
+- avec des **plages disjointes** (*split scope*) : les deux serveurs sont indépendants et ne se
+  connaissent pas. Ils ne partagent pas leurs baux : leurs plages dynamiques ne doivent
+  donc avoir **aucune adresse commune**, tandis que les options et les réservations doivent
+  être **identiques** sur les deux ;
+- **failover** : les deux serveurs partagent **la même plage** et se synchronisent par une
+  connexion TCP.
+
+### @@sec@@ Plages disjointes
+
+C'est la solution la plus simple, et elle fonctionne avec n'importe quels serveurs. Ses limites :
+chaque serveur ne dispose que de sa part des adresses (si l'un tombe, l'autre doit pouvoir
+servir seul toutes les machines), toute modification est à reporter à la main sur les deux, et
+une machine peut changer d'adresse en changeant de serveur.
+
+### @@sec@@ Failover
+
+La plage est placée dans un `pool` rattaché à une relation `failover peer` déclarée sur les
+deux serveurs (l'un `primary`, l'autre `secondary`) :
+
+```
+failover peer "lan2" {
+    primary;                           # "secondary;" sur l'autre serveur
+    address 192.0.2.2;                 # adresse de ce serveur
+    port 647;
+    peer address 192.0.2.3;            # adresse de l'autre serveur
+    peer port 647;
+    max-response-delay 30;
+    max-unacked-updates 10;
+    load balance max seconds 3;
+    mclt 120;                          # sur le serveur primaire uniquement
+    split 128;                         # sur le serveur primaire uniquement
+}
+
+subnet 198.51.100.0 netmask 255.255.255.0 {
+    option routers 198.51.100.1;
+    pool {
+        failover peer "lan2";
+        deny dynamic bootp clients;
+        range 198.51.100.100 198.51.100.150;
+    }
+}
+```
+
+| paramètre | rôle |
+|-----------|------|
+| `address`, `port`, `peer address`, `peer port` | les deux extrémités de la connexion TCP entre les serveurs |
+| `max-response-delay` | secondes de silence du partenaire avant de considérer la liaison comme coupée |
+| `max-unacked-updates` | nombre de mises à jour qui peuvent rester sans accusé de réception du partenaire |
+| `split 128` | répartition des clients entre les serveurs : 128 sur 256, soit moitié-moitié |
+| `load balance max seconds` | au-delà de cette attente du client (champ `secs`), les deux serveurs lui répondent |
+| `mclt` | *Maximum Client Lead Time* : avance maximale d'un bail sur ce que le partenaire en sait |
+
+En fonctionnement normal (`Both servers normal` dans le journal) les serveurs se
+répartissent les clients (`split 128` : moitié-moitié) et un seul répond à un client donné ;
+si l'un tombe, l'autre sert tout le monde. Tant qu'un bail n'a pas été confirmé par les deux
+serveurs, sa durée est limitée au **MCLT** (*Maximum Client Lead Time*) : le premier bail d'un
+client est donc court, et c'est en le renouvelant qu'il obtient la durée normale.
+
+Les adresses libres du `pool` sont réparties entre les deux serveurs (`free` pour le primaire,
+`backup` pour le secondaire dans `dhcpd.leases`), si bien que chacun peut encore en attribuer
+quand il est seul. L'état de la relation est noté dans le journal et dans `dhcpd.leases` :
+
+| état | situation |
+|------|-----------|
+| `recover`, `recover-done` | démarrage : les serveurs échangent ce qu'ils savent des baux |
+| `normal` | les deux serveurs se voient et se synchronisent |
+| `communications-interrupted` | le partenaire ne répond plus : chacun continue avec ses propres adresses libres, les baux étant limités au MCLT |
+| `partner-down` | le partenaire est déclaré hors service par l'administrateur : le serveur restant reprend toute la plage |
+
+Les deux serveurs doivent déclarer le même `pool`, et leurs horloges doivent être à la même
+heure.
+""": """
+
+Um dem Risiko des Ausfalls eines einzigen DHCP-Servers in einem Netz zu begegnen, spricht
+nichts dagegen, mehrere DHCP-Server in einem Netz zu betreiben: Alle empfangen den `DHCPDISCOVER`,
+alle antworten mit einem `DHCPOFFER`, und der Client wählt (im Allgemeinen das erste Angebot).
+
+Man kann sie auf zwei Arten konfigurieren:
+
+- mit **disjunkten Bereichen** (*split scope*): Die beiden Server sind unabhängig und kennen
+  einander nicht. Sie teilen ihre Leases nicht: Ihre dynamischen Bereiche dürfen daher
+  **keine gemeinsame Adresse** haben, während die Optionen und die Reservierungen auf beiden
+  **identisch** sein müssen;
+- **Failover**: Die beiden Server teilen sich **denselben Bereich** und synchronisieren sich über eine
+  TCP-Verbindung.
+
+### @@sec@@ Disjunkte Bereiche
+
+Das ist die einfachste Lösung, und sie funktioniert mit beliebigen Servern. Ihre Grenzen:
+Jeder Server verfügt nur über seinen Teil der Adressen (fällt einer aus, muss der andere allein
+alle Maschinen versorgen können), jede Änderung muss von Hand auf beide übertragen werden, und
+eine Maschine kann ihre Adresse wechseln, wenn sie den Server wechselt.
+
+### @@sec@@ Failover
+
+Der Bereich wird in einen `pool` gelegt, der an eine auf beiden Servern deklarierte
+`failover peer`-Beziehung gebunden ist (der eine `primary`, der andere `secondary`):
+
+```
+failover peer "lan2" {
+    primary;                           # "secondary;" auf dem anderen Server
+    address 192.0.2.2;                 # Adresse dieses Servers
+    port 647;
+    peer address 192.0.2.3;            # Adresse des anderen Servers
+    peer port 647;
+    max-response-delay 30;
+    max-unacked-updates 10;
+    load balance max seconds 3;
+    mclt 120;                          # nur auf dem primären Server
+    split 128;                         # nur auf dem primären Server
+}
+
+subnet 198.51.100.0 netmask 255.255.255.0 {
+    option routers 198.51.100.1;
+    pool {
+        failover peer "lan2";
+        deny dynamic bootp clients;
+        range 198.51.100.100 198.51.100.150;
+    }
+}
+```
+
+| Parameter | Rolle |
+|-----------|-------|
+| `address`, `port`, `peer address`, `peer port` | die beiden Enden der TCP-Verbindung zwischen den Servern |
+| `max-response-delay` | Sekunden ohne Nachricht vom Partner, bevor die Verbindung als unterbrochen gilt |
+| `max-unacked-updates` | Anzahl der Aktualisierungen, die vom Partner unbestätigt bleiben dürfen |
+| `split 128` | Aufteilung der Clients auf die Server: 128 von 256, also je zur Hälfte |
+| `load balance max seconds` | wartet der Client länger (Feld `secs`), antworten ihm beide Server |
+| `mclt` | *Maximum Client Lead Time*: maximaler Vorsprung einer Lease gegenüber dem, was der Partner von ihr weiß |
+
+Im Normalbetrieb (`Both servers normal` im Journal) teilen sich die Server die
+Clients (`split 128`: je zur Hälfte), und nur einer antwortet einem bestimmten Client;
+fällt einer aus, versorgt der andere alle. Solange eine Lease nicht von beiden
+Servern bestätigt wurde, ist ihre Dauer auf die **MCLT** (*Maximum Client Lead Time*) begrenzt: Die erste
+Lease eines Clients ist daher kurz, und erst durch ihre Erneuerung erhält er die normale Dauer.
+
+Die freien Adressen des `pool` werden zwischen den beiden Servern aufgeteilt (`free` für den primären,
+`backup` für den sekundären in `dhcpd.leases`), sodass jeder noch welche vergeben kann,
+wenn er allein ist. Der Zustand der Beziehung wird im Journal und in `dhcpd.leases` vermerkt:
+
+| Zustand | Situation |
+|---------|-----------|
+| `recover`, `recover-done` | Start: Die Server tauschen aus, was sie über die Leases wissen |
+| `normal` | Die beiden Server sehen sich und synchronisieren sich |
+| `communications-interrupted` | Der Partner antwortet nicht mehr: Jeder macht mit seinen eigenen freien Adressen weiter, die Leases sind auf die MCLT begrenzt |
+| `partner-down` | Der Partner wurde vom Administrator für außer Betrieb erklärt: Der verbleibende Server übernimmt den ganzen Bereich |
+
+Die beiden Server müssen denselben `pool` deklarieren, und ihre Uhren müssen dieselbe Zeit
+anzeigen.
+""",
+        """
+
+Tous les messages ont le même format, hérité de BOOTP : des champs fixes, puis une liste
+d'**options**.
+
+| champ | contenu | dans `tcpdump -v` |
+|-------|---------|-------------------|
+| `op` | sens du message : requête (du client) ou réponse (du serveur) | `Request` / `Reply` |
+| `xid` | identifiant de transaction, choisi par le client et recopié par le serveur : il relie les réponses à la demande | `xid` |
+| `secs` | secondes écoulées depuis que le client cherche une adresse | `secs` |
+| `flags` | drapeau *broadcast* : « répondez-moi en diffusion » | `Flags` |
+| `ciaddr` | adresse **actuelle** du client, quand il en a déjà une (renouvellement) | `Client-IP` |
+| `yiaddr` | *your address* : l'adresse que le serveur attribue au client | `Your-IP` |
+| `siaddr` | serveur à contacter pour un démarrage par le réseau | `Server-IP` |
+| `giaddr` | adresse du relais qui a fait suivre la demande (nulle sans relais) | `Gateway-IP` |
+| `chaddr` | adresse matérielle (MAC) du client | `Client-Ethernet-Address` |
+| `hops` | nombre de relais traversés | `hops` |
+
+`tcpdump` n'affiche que les champs non nuls : pas de `Gateway-IP` sans relais, pas de `Your-IP`
+dans un message du client.
+
+Tout le reste voyage dans les options, chacune identifiée par un **code**. Le type du message
+est lui-même une option (53) ; le client liste les paramètres qu'il souhaite (option 55) et le
+serveur lui renvoie ceux qu'il connaît.
+
+| code | nom dans `dhcpd.conf` et dans les fichiers de baux | contenu | dans `tcpdump -v` |
+|------|------|---------|-------------------|
+| 1 | `subnet-mask` | masque du réseau | `Subnet-Mask` |
+| 3 | `routers` | routeur(s) par défaut | `Default-Gateway` |
+| 6 | `domain-name-servers` | serveur(s) DNS | `Domain-Name-Server` |
+| 12 | `host-name` | nom de la machine | `Hostname` |
+| 15 | `domain-name` | domaine DNS, qui complète les noms courts (`ping srv1`) | `Domain-Name` |
+| 28 | `broadcast-address` | adresse de diffusion du réseau | `BR` |
+| 33 | `static-routes` | routes vers des adresses, sans masque (section @@ref:routes@@) | `Static-Route` |
+| 42 | `ntp-servers` | serveurs de temps | `NTP` |
+| 50 | `dhcp-requested-address` | adresse que le client souhaite obtenir | `Requested-IP` |
+| 51 | `dhcp-lease-time` | durée du bail, en secondes | `Lease-Time` |
+| 53 | `dhcp-message-type` | type du message (`DHCPDISCOVER`, `DHCPOFFER`…) | `DHCP-Message` |
+| 54 | `dhcp-server-identifier` | adresse du serveur qui fait l'offre, ou que le client retient | `Server-ID` |
+| 55 | `dhcp-parameter-request-list` | liste des options demandées par le client | `Parameter-Request` |
+| 58 | `dhcp-renewal-time` | instant T1 (section @@ref:lease@@) | `RN` |
+| 59 | `dhcp-rebinding-time` | instant T2 (section @@ref:lease@@) | `RB` |
+| 61 | `dhcp-client-identifier` | identifiant du client, quand il n'utilise pas son adresse MAC | `Client-ID` |
+| 82 | (ajoutée par un relais) | informations sur le point de raccordement du client | `Agent-Information` |
+| 121 | `rfc3442-classless-static-routes` (à déclarer) | routes vers des réseaux, en plus de la route par défaut (section @@ref:routes@@) | `Classless-Static-Route` |
+""": """
+
+Alle Nachrichten haben dasselbe, von BOOTP geerbte Format: feste Felder, dann eine Liste von
+**Optionen**.
+
+| Feld | Inhalt | in `tcpdump -v` |
+|------|--------|-----------------|
+| `op` | Richtung der Nachricht: Anfrage (vom Client) oder Antwort (vom Server) | `Request` / `Reply` |
+| `xid` | Transaktionskennung, vom Client gewählt und vom Server übernommen: Sie ordnet die Antworten der Anfrage zu | `xid` |
+| `secs` | Sekunden, seit der Client nach einer Adresse sucht | `secs` |
+| `flags` | *Broadcast*-Flag: „Antworten Sie mir per Broadcast“ | `Flags` |
+| `ciaddr` | **aktuelle** Adresse des Clients, wenn er schon eine hat (Erneuerung) | `Client-IP` |
+| `yiaddr` | *your address*: die Adresse, die der Server dem Client zuweist | `Your-IP` |
+| `siaddr` | Server, der für einen Start über das Netz zu kontaktieren ist | `Server-IP` |
+| `giaddr` | Adresse des Relays, das die Anfrage weitergeleitet hat (null ohne Relay) | `Gateway-IP` |
+| `chaddr` | Hardwareadresse (MAC) des Clients | `Client-Ethernet-Address` |
+| `hops` | Anzahl der durchlaufenen Relays | `hops` |
+
+`tcpdump` zeigt nur die Felder an, die nicht null sind: kein `Gateway-IP` ohne Relay, kein `Your-IP`
+in einer Nachricht des Clients.
+
+Alles Übrige wird in den Optionen übertragen, jede durch einen **Code** gekennzeichnet. Der Nachrichtentyp
+ist selbst eine Option (53); der Client listet die gewünschten Parameter auf (Option 55), und der
+Server schickt ihm diejenigen zurück, die er kennt.
+
+| Code | Name in `dhcpd.conf` und in den Lease-Dateien | Inhalt | in `tcpdump -v` |
+|------|------|---------|-------------------|
+| 1 | `subnet-mask` | Netzmaske | `Subnet-Mask` |
+| 3 | `routers` | Default-Router | `Default-Gateway` |
+| 6 | `domain-name-servers` | DNS-Server | `Domain-Name-Server` |
+| 12 | `host-name` | Name der Maschine | `Hostname` |
+| 15 | `domain-name` | DNS-Domain, die kurze Namen ergänzt (`ping srv1`) | `Domain-Name` |
+| 28 | `broadcast-address` | Broadcast-Adresse des Netzes | `BR` |
+| 33 | `static-routes` | Routen zu Adressen, ohne Maske (Abschnitt @@ref:routes@@) | `Static-Route` |
+| 42 | `ntp-servers` | Zeitserver | `NTP` |
+| 50 | `dhcp-requested-address` | Adresse, die der Client erhalten möchte | `Requested-IP` |
+| 51 | `dhcp-lease-time` | Leasedauer in Sekunden | `Lease-Time` |
+| 53 | `dhcp-message-type` | Typ der Nachricht (`DHCPDISCOVER`, `DHCPOFFER`…) | `DHCP-Message` |
+| 54 | `dhcp-server-identifier` | Adresse des Servers, der das Angebot macht, oder den der Client wählt | `Server-ID` |
+| 55 | `dhcp-parameter-request-list` | Liste der vom Client angeforderten Optionen | `Parameter-Request` |
+| 58 | `dhcp-renewal-time` | Zeitpunkt T1 (Abschnitt @@ref:lease@@) | `RN` |
+| 59 | `dhcp-rebinding-time` | Zeitpunkt T2 (Abschnitt @@ref:lease@@) | `RB` |
+| 61 | `dhcp-client-identifier` | Kennung des Clients, wenn er nicht seine MAC-Adresse verwendet | `Client-ID` |
+| 82 | (von einem Relay hinzugefügt) | Informationen über den Anschlusspunkt des Clients | `Agent-Information` |
+| 121 | `rfc3442-classless-static-routes` (zu deklarieren) | Routen zu Netzen, zusätzlich zur Default-Route (Abschnitt @@ref:routes@@) | `Classless-Static-Route` |
+""",
+        """
+
+Une diffusion n'est jamais routé : un client ne peut pas atteindre un serveur situé
+sur un autre réseau. Un **agent relais**, placé sur le routeur, écoute les diffusions des
+clients et les retransmet **en unicast** au(x) serveur(s) après avoir inscrit dans le champ
+**`giaddr`** du message sa propre adresse sur le réseau du client.
+
+```
+   client                relais (routeur)                            serveur
+     |                          |                                        |
+     |--- DHCPDISCOVER -------->|                                        |
+     |    (diffusion)           |--- DHCPDISCOVER ---------------------->|
+     |                          |    unicast, giaddr = adresse du relais |
+     |                          |<--- DHCPOFFER -------------------------|
+     |<--- DHCPOFFER -----------|    envoyé à l'adresse giaddr           |
+     |                          |                                        |
+     |   puis, par le même chemin : DHCPREQUEST et DHCPACK               |
+```
+
+Le serveur :
+
+- choisit le `subnet` (et donc la plage) d'après `giaddr` : il lui faut une déclaration
+  `subnet` pour le réseau distant, avec une option `routers` **propre à ce réseau** ;
+- répond au relais, à l'adresse `giaddr` (il doit donc avoir une route vers ce réseau) ;
+  le relais remet la réponse au client.
+
+Un seul serveur peut ainsi servir tous les réseaux d'un site, sans y avoir d'interface. Les
+**renouvellements**, eux, ne passent pas par le relais : le client, qui a désormais une adresse,
+écrit directement au serveur, ce qui suppose que le routage fonctionne entre les deux réseaux.
+Un relais peut ajouter à la demande l'option 82, qui indique au serveur par où le client est
+raccordé. 
+
+Le serveur relais de l'ISC se configure dans `/etc/default/isc-dhcp-relay` :
+
+```
+SERVERS="192.0.2.2"          # adresse(s) du ou des serveurs, séparées par des espaces
+INTERFACES="eth1 eth2"       # interfaces d'écoute
+OPTIONS=""
+```
+
+`dhcrelay` doit écouter sur l'interface des **clients** et sur celle par laquelle arrivent
+les **réponses des serveurs** (sinon les demandes partent mais les réponses sont ignorées).
+On peut préciser le rôle de chaque interface avec `INTERFACES=""` et
+`OPTIONS="-id eth2 -iu eth1"` (`-id` : côté clients, `-iu` : côté serveurs).
+
+```
+systemctl restart isc-dhcp-relay
+ps -C dhcrelay -o pid,args             # seule vérification fiable que le relais tourne
+dhcrelay -d -i eth1 -i eth2 192.0.2.2  # au premier plan, avec les messages (Ctrl-C pour arrêter)
+```
+
+`systemctl` annonce le service actif même quand `dhcrelay` a refusé de démarrer.
+""": """
+
+Ein Broadcast wird nie geroutet: Ein Client kann keinen Server erreichen, der sich in einem
+anderen Netz befindet. Ein **Relay-Agent** auf dem Router empfängt die Broadcasts der
+Clients und leitet sie **per Unicast** an den oder die Server weiter, nachdem er in das Feld
+**`giaddr`** der Nachricht seine eigene Adresse im Netz des Clients eingetragen hat.
+
+```
+   Client                Relay (Router)                              Server
+     |                          |                                        |
+     |--- DHCPDISCOVER -------->|                                        |
+     |    (Broadcast)           |--- DHCPDISCOVER ---------------------->|
+     |                          |    Unicast, giaddr = Relay-Adresse     |
+     |                          |<--- DHCPOFFER -------------------------|
+     |<--- DHCPOFFER -----------|    an die Adresse giaddr gesendet      |
+     |                          |                                        |
+     |   dann auf demselben Weg: DHCPREQUEST und DHCPACK                 |
+```
+
+Der Server:
+
+- wählt das `subnet` (und damit den Bereich) anhand von `giaddr`: Er braucht eine `subnet`-Deklaration
+  für das entfernte Netz, mit einer Option `routers`, die **diesem Netz eigen** ist;
+- antwortet dem Relay an der Adresse `giaddr` (er muss also eine Route zu diesem Netz haben);
+  das Relay übergibt die Antwort dem Client.
+
+So kann ein einziger Server alle Netze eines Standorts versorgen, ohne dort ein Interface zu haben. Die
+**Erneuerungen** dagegen laufen nicht über das Relay: Der Client, der jetzt eine Adresse hat,
+schreibt direkt an den Server, was voraussetzt, dass das Routing zwischen den beiden Netzen funktioniert.
+Ein Relay kann der Anfrage die Option 82 hinzufügen, die dem Server mitteilt, wo der Client
+angeschlossen ist.
+
+Das Relay von ISC wird in `/etc/default/isc-dhcp-relay` konfiguriert:
+
+```
+SERVERS="192.0.2.2"          # Adresse(n) des Servers oder der Server, durch Leerzeichen getrennt
+INTERFACES="eth1 eth2"       # Interfaces, auf denen gelauscht wird
+OPTIONS=""
+```
+
+`dhcrelay` muss auf dem Interface der **Clients** lauschen und auf dem, über das die
+**Antworten der Server** ankommen (sonst gehen die Anfragen hinaus, aber die Antworten werden ignoriert).
+Die Rolle jedes Interfaces lässt sich mit `INTERFACES=""` und
+`OPTIONS="-id eth2 -iu eth1"` angeben (`-id`: Seite der Clients, `-iu`: Seite der Server).
+
+```
+systemctl restart isc-dhcp-relay
+ps -C dhcrelay -o pid,args             # einzige zuverlässige Prüfung, dass das Relay läuft
+dhcrelay -d -i eth1 -i eth2 192.0.2.2  # im Vordergrund, mit den Meldungen (Strg-C zum Beenden)
+```
+
+`systemctl` meldet den Dienst als aktiv, selbst wenn `dhcrelay` den Start verweigert hat.
+""",
+        """
+
+Une machine qui démarre sans configuration ne connaît ni son adresse, ni son réseau, ni même
+l'adresse d'un serveur : elle ne peut qu'envoyer une demande à l'adresse de broadcast de son réseau local.
+L'échange nécessaire à l'attribution d'une adresse IP comporte quatre messages :
+
+```
+   client                                            serveur
+     |                                                  |
+     |--- DHCPDISCOVER (diffusion) -------------------->|   y a-t-il un serveur sur le réseau ?
+     |<--- DHCPOFFER -----------------------------------|   proposition d'une adresse et d'une durée de bail par le serveur
+     |--- DHCPREQUEST (diffusion) --------------------->|   acceptation d'une offre (pour une certaine durée) par le client
+     |<--- DHCPACK -------------------------------------|   le serveur accuse réception de la demande du client, qui peut utiliser l'IP allouée
+     |                                                  |
+```
+
+| message | émetteur | rôle |
+|---------|----------|------|
+| `DHCPDISCOVER` | client | recherche des serveurs DHCP sur le réseau |
+| `DHCPOFFER` | serveur | propose une adresse, une durée de bail et des paramètres |
+| `DHCPREQUEST` | client | accepte **une** offre en nommant le serveur retenu et la durée de bail (ou prolonge un bail) |
+| `DHCPACK` | serveur | confirme : le bail est accordé, le client configure son interface |
+
+Sans réponse, le client répète son `DHCPDISCOVER` à intervalles de plus en plus longs. Si
+plusieurs serveurs répondent, il reçoit plusieurs offres et en retient une, en général la
+première. Une adresse proposée reste mise de côté par le serveur pendant deux minutes environ : si
+le client ne la confirme pas, elle redevient disponible.
+
+### @@sec@@ Transport et adresses
+
+
+DHCP est transporté par **UDP** : le serveur (comme le relais) écoute sur le port **67**, le
+client sur le port **68**. Tant que le client n'a pas d'adresse :
+
+- il émet avec l'adresse source `0.0.0.0` (« pas encore d'adresse ») vers l'adresse de diffusion
+  `255.255.255.255`, dans une trame Ethernet destinée à `ff:ff:ff:ff:ff:ff` : toutes les machines
+  du réseau local la reçoivent, aucun routeur ne la fait suivre ;
+- le serveur lui répond directement (trame envoyée à l'adresse MAC du client, paquet destiné à
+  l'adresse qu'il lui propose), ou en diffusion si le client l'a demandé par le drapeau
+  *broadcast* du message ;
+- le `DHCPREQUEST` est encore **diffusé**, alors que le client sait à quel serveur il s'adresse :
+  c'est ainsi que les **autres** serveurs apprennent que leur offre n'est pas retenue.
+
+### @@sec@@ Les autres messages
+
+| message | émetteur | rôle |
+|---------|----------|------|
+| `DHCPNAK` | serveur | refuse un `DHCPREQUEST` (adresse étrangère au réseau, bail expiré et réattribué…) : le client recommence à zéro par un `DHCPDISCOVER` |
+| `DHCPDECLINE` | client | signale que l'adresse reçue est déjà utilisée par une autre machine : le serveur la met à l'écart |
+| `DHCPRELEASE` | client | rend son adresse avant la fin du bail (arrêt propre de l'interface) |
+| `DHCPINFORM` | client | demande seulement des paramètres (DNS, domaine…) pour une adresse qu'il a déjà, configurée à la main |
+""": """
+
+Eine Maschine, die ohne Konfiguration startet, kennt weder ihre Adresse noch ihr Netz noch auch nur
+die Adresse eines Servers: Sie kann nur eine Anfrage an die Broadcast-Adresse ihres lokalen Netzes senden.
+Der Austausch, der für die Zuweisung einer IP-Adresse nötig ist, umfasst vier Nachrichten:
+
+```
+   Client                                            Server
+     |                                                  |
+     |--- DHCPDISCOVER (Broadcast) -------------------->|   gibt es einen Server im Netz?
+     |<--- DHCPOFFER -----------------------------------|   der Server schlägt eine Adresse und eine Leasedauer vor
+     |--- DHCPREQUEST (Broadcast) --------------------->|   der Client nimmt ein Angebot an (für eine bestimmte Dauer)
+     |<--- DHCPACK -------------------------------------|   der Server bestätigt die Anfrage: Der Client darf die zugeteilte IP verwenden
+     |                                                  |
+```
+
+| Nachricht | Absender | Rolle |
+|-----------|----------|-------|
+| `DHCPDISCOVER` | Client | sucht DHCP-Server im Netz |
+| `DHCPOFFER` | Server | schlägt eine Adresse, eine Leasedauer und Parameter vor |
+| `DHCPREQUEST` | Client | nimmt **ein** Angebot an und nennt dabei den gewählten Server und die Leasedauer (oder verlängert eine Lease) |
+| `DHCPACK` | Server | bestätigt: Die Lease ist gewährt, der Client konfiguriert sein Interface |
+
+Ohne Antwort wiederholt der Client seinen `DHCPDISCOVER` in immer längeren Abständen. Antworten
+mehrere Server, erhält er mehrere Angebote und wählt eines aus, im Allgemeinen das
+erste. Eine angebotene Adresse hält der Server etwa zwei Minuten lang zurück: Bestätigt
+der Client sie nicht, wird sie wieder verfügbar.
+
+### @@sec@@ Transport und Adressen
+
+
+DHCP wird über **UDP** übertragen: Der Server (wie auch das Relay) lauscht auf Port **67**, der
+Client auf Port **68**. Solange der Client keine Adresse hat:
+
+- sendet er mit der Quelladresse `0.0.0.0` („noch keine Adresse“) an die Broadcast-Adresse
+  `255.255.255.255`, in einem Ethernet-Frame an `ff:ff:ff:ff:ff:ff`: Alle Maschinen
+  des lokalen Netzes empfangen ihn, kein Router leitet ihn weiter;
+- antwortet ihm der Server direkt (Frame an die MAC-Adresse des Clients, Paket an
+  die Adresse, die er ihm anbietet) oder per Broadcast, wenn der Client dies mit dem
+  *Broadcast*-Flag der Nachricht verlangt hat;
+- wird der `DHCPREQUEST` noch **per Broadcast** gesendet, obwohl der Client weiß, an welchen Server er sich wendet:
+  So erfahren die **anderen** Server, dass ihr Angebot nicht angenommen wurde.
+
+### @@sec@@ Die übrigen Nachrichten
+
+| Nachricht | Absender | Rolle |
+|-----------|----------|-------|
+| `DHCPNAK` | Server | lehnt einen `DHCPREQUEST` ab (netzfremde Adresse, Lease abgelaufen und neu vergeben…): Der Client beginnt mit einem `DHCPDISCOVER` von vorn |
+| `DHCPDECLINE` | Client | meldet, dass die erhaltene Adresse bereits von einer anderen Maschine verwendet wird: Der Server legt sie beiseite |
+| `DHCPRELEASE` | Client | gibt seine Adresse vor dem Ende der Lease zurück (ordnungsgemäßes Deaktivieren des Interfaces) |
+| `DHCPINFORM` | Client | fordert nur Parameter an (DNS, Domain…) für eine Adresse, die er schon hat und die von Hand konfiguriert ist |
+""",
+        """
+
+```
+dhclient -v eth0       # demande un bail, configure l'interface, puis reste en arrière-plan
+dhclient -r -v eth0    # libère le bail et arrête le client
+```
+
+Avec `-v`, `dhclient` affiche le dialogue avec le serveur :
+
+```
+DHCPDISCOVER on eth0 to 255.255.255.255 port 67 interval 3
+DHCPOFFER of 192.0.2.101 from 192.0.2.2
+DHCPREQUEST for 192.0.2.101 on eth0 to 255.255.255.255 port 67
+DHCPACK of 192.0.2.101 from 192.0.2.2
+bound to 192.0.2.101 -- renewal in 1527 seconds.
+```
+
+Une fois le bail obtenu, `dhclient` configure l'adresse de l'interface, la route par défaut et
+`/etc/resolv.conf` (par le script `/sbin/dhclient-script`), puis reste en arrière-plan pour
+renouveler le bail. Dans `ip a`, l'adresse est marquée `dynamic` et sa durée de validité
+restante est affichée (`valid_lft`).
+
+| fichier | rôle |
+|---------|------|
+| `/etc/dhcp/dhclient.conf` | réglages du client |
+| `/var/lib/dhcp/dhclient.leases` | baux obtenus par un `dhclient` lancé à la main |
+| `/var/lib/dhcp/dhclient.eth0.leases` | baux obtenus par `ifup eth0` |
+
+### @@sec@@ Le fichier de baux du client
+
+`dhclient` y inscrit chaque bail obtenu ou prolongé ; le dernier bloc est le bail en cours.
+
+```
+lease {
+  interface "eth0";
+  fixed-address 192.0.2.101;                  # l'adresse obtenue
+  option subnet-mask 255.255.255.0;
+  option routers 192.0.2.1;
+  option dhcp-lease-time 3600;                # durée du bail
+  option dhcp-message-type 5;                 # 5 = DHCPACK
+  option domain-name-servers 192.0.2.53;
+  option dhcp-server-identifier 192.0.2.2;    # le serveur qui a accordé le bail
+  option domain-name "example.org";
+  renew 3 2026/10/07 08:28:11;                # T1
+  rebind 3 2026/10/07 08:52:30;               # T2
+  expire 3 2026/10/07 09:00:00;               # fin du bail
+}
+```
+
+Les dates sont en temps universel (UTC), précédées du numéro du jour de la semaine.
+
+### @@sec@@ Les réglages du client
+
+| instruction de `dhclient.conf` | effet |
+|--------------------------------|-------|
+| `request subnet-mask, routers, …;` | options demandées au serveur (option 55) |
+| `send dhcp-lease-time 86400;` | valeur envoyée au serveur, ici la durée de bail souhaitée |
+| `supersede domain-name "example.org";` | valeur imposée, quelle que soit la réponse du serveur |
+| `prepend domain-name-servers 192.0.2.53;` | valeur placée avant celles du serveur |
+| `timeout 60;` | secondes de recherche avant d'abandonner (60 par défaut) |
+
+### @@sec@@ Configuration persistante : ifupdown
+
+Pour une configuration **persistante** (appliquée à chaque démarrage), on déclare
+l'interface dans `/etc/network/interfaces` :
+
+```
+auto eth0
+iface eth0 inet dhcp
+```
+
+puis on l'active avec `ifup eth0` (et on la désactive avec `ifdown eth0`, qui libère le
+bail). `ifup` lance son propre `dhclient`, avec son propre fichier de baux
+(`/var/lib/dhcp/dhclient.eth0.leases`) : libérez d'abord un bail obtenu à la main
+(`dhclient -r eth0`) et n'utilisez ensuite plus que `ifup` / `ifdown`.
+""": """
+
+```
+dhclient -v eth0       # fordert eine Lease an, konfiguriert das Interface und bleibt dann im Hintergrund
+dhclient -r -v eth0    # gibt die Lease frei und beendet den Client
+```
+
+Mit `-v` zeigt `dhclient` den Dialog mit dem Server:
+
+```
+DHCPDISCOVER on eth0 to 255.255.255.255 port 67 interval 3
+DHCPOFFER of 192.0.2.101 from 192.0.2.2
+DHCPREQUEST for 192.0.2.101 on eth0 to 255.255.255.255 port 67
+DHCPACK of 192.0.2.101 from 192.0.2.2
+bound to 192.0.2.101 -- renewal in 1527 seconds.
+```
+
+Sobald die Lease erhalten ist, konfiguriert `dhclient` die Adresse des Interfaces, die Default-Route und
+`/etc/resolv.conf` (über das Skript `/sbin/dhclient-script`) und bleibt dann im Hintergrund, um
+die Lease zu erneuern. In `ip a` ist die Adresse als `dynamic` markiert, und ihre verbleibende
+Gültigkeitsdauer wird angezeigt (`valid_lft`).
+
+| Datei | Rolle |
+|-------|-------|
+| `/etc/dhcp/dhclient.conf` | Einstellungen des Clients |
+| `/var/lib/dhcp/dhclient.leases` | Leases, die ein von Hand gestarteter `dhclient` erhalten hat |
+| `/var/lib/dhcp/dhclient.eth0.leases` | Leases, die durch `ifup eth0` erhalten wurden |
+
+### @@sec@@ Die Lease-Datei des Clients
+
+`dhclient` trägt dort jede erhaltene oder verlängerte Lease ein; der letzte Block ist die laufende Lease.
+
+```
+lease {
+  interface "eth0";
+  fixed-address 192.0.2.101;                  # die erhaltene Adresse
+  option subnet-mask 255.255.255.0;
+  option routers 192.0.2.1;
+  option dhcp-lease-time 3600;                # Leasedauer
+  option dhcp-message-type 5;                 # 5 = DHCPACK
+  option domain-name-servers 192.0.2.53;
+  option dhcp-server-identifier 192.0.2.2;    # der Server, der die Lease gewährt hat
+  option domain-name "example.org";
+  renew 3 2026/10/07 08:28:11;                # T1
+  rebind 3 2026/10/07 08:52:30;               # T2
+  expire 3 2026/10/07 09:00:00;               # Ende der Lease
+}
+```
+
+Die Daten sind in Weltzeit (UTC) angegeben, mit der Nummer des Wochentags davor.
+
+### @@sec@@ Die Einstellungen des Clients
+
+| Anweisung in `dhclient.conf` | Wirkung |
+|------------------------------|---------|
+| `request subnet-mask, routers, …;` | beim Server angeforderte Optionen (Option 55) |
+| `send dhcp-lease-time 86400;` | an den Server gesendeter Wert, hier die gewünschte Leasedauer |
+| `supersede domain-name "example.org";` | erzwungener Wert, unabhängig von der Antwort des Servers |
+| `prepend domain-name-servers 192.0.2.53;` | Wert, der vor die Werte des Servers gesetzt wird |
+| `timeout 60;` | Sekunden der Suche, bevor aufgegeben wird (Standard: 60) |
+
+### @@sec@@ Dauerhafte Konfiguration: ifupdown
+
+Für eine **dauerhafte** Konfiguration (bei jedem Start angewandt) deklariert man
+das Interface in `/etc/network/interfaces`:
+
+```
+auto eth0
+iface eth0 inet dhcp
+```
+
+und aktiviert es dann mit `ifup eth0` (und deaktiviert es mit `ifdown eth0`, was die
+Lease freigibt). `ifup` startet seinen eigenen `dhclient` mit seiner eigenen Lease-Datei
+(`/var/lib/dhcp/dhclient.eth0.leases`): Geben Sie zuerst eine von Hand erhaltene Lease frei
+(`dhclient -r eth0`) und verwenden Sie danach nur noch `ifup` / `ifdown`.
+""",
+        """
+
+| fichier | rôle |
+|---------|------|
+| `/etc/default/isc-dhcp-server` | interfaces d'écoute : `INTERFACESv4="eth0"` |
+| `/etc/dhcp/dhcpd.conf` | configuration |
+| `/var/lib/dhcp/dhcpd.leases` | baux accordés (écrit par `dhcpd`, à ne pas modifier) |
+
+### @@sec@@ Structure de dhcpd.conf
+
+Le fichier contient des **paramètres** et des **déclarations**. Chaque instruction se termine
+par `;`, un bloc est délimité par des accolades, un commentaire commence par `#`.
+
+- un **paramètre** règle le comportement du serveur (`default-lease-time 3600;`) ; précédé du mot
+  `option`, il désigne une option DHCP envoyée aux clients (`option routers 192.0.2.1;`) ;
+- une **déclaration** décrit le réseau et délimite la **portée** des paramètres qu'elle contient :
+
+| déclaration | décrit |
+|-------------|--------|
+| `subnet … netmask … { }` | un réseau IP |
+| `range début fin;` | dans un `subnet` ou un `pool` : la plage des adresses attribuées dynamiquement |
+| `pool { }` | dans un `subnet` : une plage soumise à des règles particulières (clients admis, failover) |
+| `host nom { }` | une machine particulière : adresse fixe, options qui lui sont propres |
+| `group { }` | des déclarations qui partagent les mêmes paramètres |
+| `shared-network nom { }` | plusieurs réseaux IP portés par le même réseau physique |
+| `class "nom" { }` | une catégorie de clients, reconnus à ce qu'ils envoient |
+
+Un paramètre écrit hors de tout bloc est **global**. Pour un client donné, c'est la valeur de
+la portée **la plus précise** qui l'emporte : `host`, puis `class`, `pool`, `subnet`,
+`shared-network`, et enfin les paramètres globaux. On écrit donc une seule fois, globalement, ce
+qui vaut partout (serveur DNS, domaine, durées de bail) et dans chaque `subnet` ce qui lui est
+propre (le routeur).
+
+### @@sec@@ Exemple
+
+```
+authoritative;                         # ce serveur fait autorité sur ses réseaux
+default-lease-time 3600;               # durée de bail en secondes accordée si le client ne demande rien
+max-lease-time 7200;                   # bail maximal accordé si le client demande plus que default-lease-time
+option domain-name "example.org";      # options globales : valables pour tous les réseaux
+option domain-name-servers 192.0.2.53;
+
+subnet 192.0.2.0 netmask 255.255.255.0 {
+    range 192.0.2.100 192.0.2.150;     # plage des adresses attribuées dynamiquement
+    option routers 192.0.2.1;          # option propre à ce réseau
+}
+
+host imprimante {                      # adresse fixe (réservation) pour une machine
+    hardware ethernet 00:11:22:33:44:55;
+    fixed-address 192.0.2.10;          # en dehors de toute plage dynamique
+}
+```
+
+`dhcpd` exige une déclaration `subnet` pour le réseau de chaque interface sur laquelle il
+écoute, et il en faut une pour chaque réseau qu'il sert. Un serveur `authoritative` répond
+`DHCPNAK` à un client qui redemande une adresse étrangère au réseau (machine venant d'un autre
+réseau) : sans cela le client attend inutilement.
+
+### @@sec@@ Les durées de bail
+
+| paramètre | rôle | sans réglage |
+|-----------|------|--------------|
+| `default-lease-time` | durée accordée à un client qui ne demande rien | 43200 s (12 h) |
+| `max-lease-time` | plafond appliqué à un client qui demande une durée | 86400 s (24 h) |
+| `min-lease-time` | plancher : aucun bail plus court n'est accordé | 300 s |
+
+### @@sec@@ Les adresses fixes
+
+Une réservation (bloc `host`) identifie le client par son **adresse MAC** (`ip link show eth0`
+sur le client) et lui donne toujours la même adresse :
+
+- l'adresse fixe se choisit **en dehors** des plages dynamiques, mais dans le réseau défini par le serveur :
+la réservation ne s'applique que si le client se présente sur le `subnet` qui
+  contient cette adresse ;
+- Il est possible d'ajouter des options spécifiquement pour ce client dans le bloc `host`, en plus de celles du 
+`subnet` et des options globales ;
+- le nom donné au bloc `host` n'est pas utilisé : c'est l'adresse MAC qui désigne la machine.
+
+### @@sec@@ Choisir les clients servis
+
+Par défaut `dhcpd` sert toute machine qui se présente. L'option `deny unknown-clients;` réserve les adresses dynamiques 
+aux machines déclarées par un bloc `host`.
+
+### @@sec@@ Le registre des baux : dhcpd.leases
+
+`dhcpd` note dans `/var/lib/dhcp/dhcpd.leases` les baux des adresses de ses plages dynamiques,
+pour les retrouver après un redémarrage. C'est un journal : chaque changement **ajoute** un bloc,
+et pour une adresse donnée c'est le **dernier** bloc qui compte.
+
+```
+lease 192.0.2.101 {
+  starts 3 2026/10/07 08:00:00;          # début du bail (UTC)
+  ends 3 2026/10/07 09:00:00;            # fin du bail
+  cltt 3 2026/10/07 08:00:00;            # dernier échange avec le client
+  binding state active;                  # état du bail
+  next binding state free;               # état qu'il prendra à son terme
+  hardware ethernet 00:11:22:33:44:55;   # le client
+  client-hostname "portable";
+}
+```
+
+| état (`binding state`) | signification |
+|------------------------|---------------|
+| `active` | bail en cours |
+| `free` | adresse disponible : bail terminé ou rendu |
+| `abandoned` | adresse écartée : elle a répondu au `ping` du serveur, ou un client l'a refusée |
+| `backup` | failover : adresse disponible confiée au serveur secondaire |
+| `expired`, `released` | failover : états de passage d'un bail terminé ou rendu, avant `free` |
+
+Une offre n'est pas un bail : rien n'est écrit tant que le client n'a pas confirmé par un
+`DHCPREQUEST`. La commande `dhcp-lease-list` donne un résumé lisible des baux en cours.
+
+### @@sec@@ Lancer et contrôler le serveur
+
+```
+dhcpd -t -cf /etc/dhcp/dhcpd.conf      # vérifie la syntaxe sans lancer le serveur
+systemctl restart isc-dhcp-server      # à refaire après CHAQUE modification
+systemctl status isc-dhcp-server
+journalctl -u isc-dhcp-server -f       # journal en continu : une ligne par message DHCP
+ps -C dhcpd -o pid,args                # le processus et ses arguments
+dhcp-lease-list                        # résumé des baux en cours
+```
+
+Le journal montre chaque message reçu ou émis :
+
+```
+DHCPDISCOVER from 00:11:22:33:44:55 via eth0
+DHCPOFFER on 192.0.2.101 to 00:11:22:33:44:55 (portable) via eth0
+DHCPREQUEST for 192.0.2.101 (192.0.2.2) from 00:11:22:33:44:55 (portable) via eth0
+DHCPACK on 192.0.2.101 to 00:11:22:33:44:55 (portable) via eth0
+```
+
+`via eth0` désigne l'interface par laquelle la demande est arrivée ; dans le `DHCPREQUEST`,
+l'adresse entre parenthèses est celle du serveur que le client a retenu.
+
+Si `INTERFACESv4` est vide, le service est déclaré en échec alors qu'un `dhcpd` continue de
+tourner sur toutes les interfaces : corrigez le fichier, tuez ce processus (`pkill dhcpd`)
+puis relancez le service.
+""": """
+
+| Datei | Rolle |
+|-------|-------|
+| `/etc/default/isc-dhcp-server` | Interfaces, auf denen gelauscht wird: `INTERFACESv4="eth0"` |
+| `/etc/dhcp/dhcpd.conf` | Konfiguration |
+| `/var/lib/dhcp/dhcpd.leases` | gewährte Leases (von `dhcpd` geschrieben, nicht zu verändern) |
+
+### @@sec@@ Aufbau von dhcpd.conf
+
+Die Datei enthält **Parameter** und **Deklarationen**. Jede Anweisung endet
+mit `;`, ein Block wird durch geschweifte Klammern begrenzt, ein Kommentar beginnt mit `#`.
+
+- ein **Parameter** steuert das Verhalten des Servers (`default-lease-time 3600;`); mit vorangestelltem Wort
+  `option` bezeichnet er eine DHCP-Option, die an die Clients gesendet wird (`option routers 192.0.2.1;`);
+- eine **Deklaration** beschreibt das Netz und begrenzt den **Geltungsbereich** der Parameter, die sie enthält:
+
+| Deklaration | beschreibt |
+|-------------|------------|
+| `subnet … netmask … { }` | ein IP-Netz |
+| `range Anfang Ende;` | in einem `subnet` oder einem `pool`: den Bereich der dynamisch zugewiesenen Adressen |
+| `pool { }` | in einem `subnet`: einen Bereich mit besonderen Regeln (zugelassene Clients, Failover) |
+| `host Name { }` | eine bestimmte Maschine: feste Adresse, eigene Optionen |
+| `group { }` | Deklarationen, die dieselben Parameter teilen |
+| `shared-network Name { }` | mehrere IP-Netze auf demselben physischen Netz |
+| `class "Name" { }` | eine Kategorie von Clients, erkannt an dem, was sie senden |
+
+Ein Parameter außerhalb jedes Blocks ist **global**. Für einen bestimmten Client gilt der Wert
+des **genauesten** Geltungsbereichs: `host`, dann `class`, `pool`, `subnet`,
+`shared-network` und schließlich die globalen Parameter. Man schreibt also einmal, global, was
+überall gilt (DNS-Server, Domain, Leasedauern), und in jedes `subnet`, was ihm
+eigen ist (den Router).
+
+### @@sec@@ Beispiel
+
+```
+authoritative;                         # dieser Server ist für seine Netze autoritativ
+default-lease-time 3600;               # gewährte Leasedauer in Sekunden, wenn der Client nichts verlangt
+max-lease-time 7200;                   # maximale gewährte Lease, wenn der Client mehr als default-lease-time verlangt
+option domain-name "example.org";      # globale Optionen: gültig für alle Netze
+option domain-name-servers 192.0.2.53;
+
+subnet 192.0.2.0 netmask 255.255.255.0 {
+    range 192.0.2.100 192.0.2.150;     # Bereich der dynamisch zugewiesenen Adressen
+    option routers 192.0.2.1;          # Option, die diesem Netz eigen ist
+}
+
+host drucker {                         # feste Adresse (Reservierung) für eine Maschine
+    hardware ethernet 00:11:22:33:44:55;
+    fixed-address 192.0.2.10;          # außerhalb jedes dynamischen Bereichs
+}
+```
+
+`dhcpd` verlangt eine `subnet`-Deklaration für das Netz jedes Interfaces, auf dem er
+lauscht, und für jedes Netz, das er versorgt, braucht es eine. Ein `authoritative`-Server antwortet
+mit `DHCPNAK` auf einen Client, der erneut eine netzfremde Adresse anfordert (eine Maschine aus einem anderen
+Netz): Ohne dies wartet der Client unnötig.
+
+### @@sec@@ Die Leasedauern
+
+| Parameter | Rolle | ohne Einstellung |
+|-----------|-------|------------------|
+| `default-lease-time` | Dauer, die einem Client gewährt wird, der nichts verlangt | 43200 s (12 h) |
+| `max-lease-time` | Obergrenze für einen Client, der eine Dauer verlangt | 86400 s (24 h) |
+| `min-lease-time` | Untergrenze: Keine kürzere Lease wird gewährt | 300 s |
+
+### @@sec@@ Die festen Adressen
+
+Eine Reservierung (Block `host`) erkennt den Client an seiner **MAC-Adresse** (`ip link show eth0`
+auf dem Client) und gibt ihm immer dieselbe Adresse:
+
+- die feste Adresse wird **außerhalb** der dynamischen Bereiche gewählt, aber im vom Server definierten Netz:
+  Die Reservierung gilt nur, wenn sich der Client in dem `subnet` meldet, das
+  diese Adresse enthält;
+- im Block `host` können zusätzlich zu denen des `subnet` und den globalen Optionen weitere Optionen
+  speziell für diesen Client angegeben werden;
+- der Name des Blocks `host` wird nicht verwendet: Die MAC-Adresse bezeichnet die Maschine.
+
+### @@sec@@ Die versorgten Clients auswählen
+
+Standardmäßig versorgt `dhcpd` jede Maschine, die sich meldet. Die Anweisung `deny unknown-clients;` behält die dynamischen Adressen
+den Maschinen vor, die durch einen Block `host` deklariert sind.
+
+### @@sec@@ Das Lease-Register: dhcpd.leases
+
+`dhcpd` vermerkt in `/var/lib/dhcp/dhcpd.leases` die Leases der Adressen seiner dynamischen Bereiche,
+um sie nach einem Neustart wiederzufinden. Es ist ein Journal: Jede Änderung **hängt** einen Block **an**,
+und für eine bestimmte Adresse zählt der **letzte** Block.
+
+```
+lease 192.0.2.101 {
+  starts 3 2026/10/07 08:00:00;          # Beginn der Lease (UTC)
+  ends 3 2026/10/07 09:00:00;            # Ende der Lease
+  cltt 3 2026/10/07 08:00:00;            # letzter Austausch mit dem Client
+  binding state active;                  # Zustand der Lease
+  next binding state free;               # Zustand, den sie an ihrem Ende annimmt
+  hardware ethernet 00:11:22:33:44:55;   # der Client
+  client-hostname "laptop";
+}
+```
+
+| Zustand (`binding state`) | Bedeutung |
+|---------------------------|-----------|
+| `active` | laufende Lease |
+| `free` | Adresse verfügbar: Lease beendet oder zurückgegeben |
+| `abandoned` | Adresse beiseitegelegt: Sie hat auf den `ping` des Servers geantwortet, oder ein Client hat sie abgelehnt |
+| `backup` | Failover: verfügbare Adresse, die dem sekundären Server anvertraut ist |
+| `expired`, `released` | Failover: Übergangszustände einer beendeten oder zurückgegebenen Lease, vor `free` |
+
+Ein Angebot ist keine Lease: Es wird nichts geschrieben, solange der Client nicht mit einem
+`DHCPREQUEST` bestätigt hat. Der Befehl `dhcp-lease-list` gibt eine lesbare Übersicht über die laufenden Leases.
+
+### @@sec@@ Den Server starten und kontrollieren
+
+```
+dhcpd -t -cf /etc/dhcp/dhcpd.conf      # prüft die Syntax, ohne den Server zu starten
+systemctl restart isc-dhcp-server      # nach JEDER Änderung erneut auszuführen
+systemctl status isc-dhcp-server
+journalctl -u isc-dhcp-server -f       # Journal fortlaufend: eine Zeile pro DHCP-Nachricht
+ps -C dhcpd -o pid,args                # der Prozess und seine Argumente
+dhcp-lease-list                        # Übersicht über die laufenden Leases
+```
+
+Das Journal zeigt jede empfangene oder gesendete Nachricht:
+
+```
+DHCPDISCOVER from 00:11:22:33:44:55 via eth0
+DHCPOFFER on 192.0.2.101 to 00:11:22:33:44:55 (laptop) via eth0
+DHCPREQUEST for 192.0.2.101 (192.0.2.2) from 00:11:22:33:44:55 (laptop) via eth0
+DHCPACK on 192.0.2.101 to 00:11:22:33:44:55 (laptop) via eth0
+```
+
+`via eth0` bezeichnet das Interface, über das die Anfrage angekommen ist; im `DHCPREQUEST`
+ist die Adresse in Klammern die des Servers, den der Client gewählt hat.
+
+Ist `INTERFACESv4` leer, wird der Dienst als fehlgeschlagen gemeldet, während ein `dhcpd` auf allen
+Interfaces weiterläuft: Korrigieren Sie die Datei, beenden Sie diesen Prozess (`pkill dhcpd`)
+und starten Sie den Dienst dann neu.
+""",
+        """
+## Particularités du TP
+
+- chaque client doit recevoir une configuration **persistante** (`/etc/network/interfaces`)
+          activée par `ifup eth0` ;
+- après chaque modification d'un fichier de configuration, **relancez le service** et
+          vérifiez dans le journal qu'il a bien démarré ;
+- l'évaluation interroge les serveurs tels qu'ils tournent au moment où elle est lancée :
+          un serveur arrêté pour un essai doit être relancé.
+- Le réseau virtuel se comporte comme un **concentrateur** (*hub*) : une capture sur
+  n'importe quelle machine montre **toutes** les trames de son réseau, y compris les
+  échanges unicast entre d'autres machines (par exemple entre le relais et un serveur) ;
+- À chaque évaluation, une sonde émet sur `lan1` et `lan2` quelques requêtes DHCP de test.
+  Elles viennent d'adresses MAC commençant par `02:53:52` avec le nom d'hôte `sonde`, ou
+  reprennent l'adresse MAC de `m2` ou de `m4`. Vous les verrez dans les journaux et les
+  captures ; elles ne sont jamais suivies d'un `DHCPREQUEST`, donc aucun bail n'est
+  enregistré.
+- Les parties sont à faire **dans l'ordre**.
+""": """
+## Besonderheiten des Labors
+
+- jeder Client muss eine **dauerhafte** Konfiguration (`/etc/network/interfaces`) erhalten,
+  aktiviert durch `ifup eth0`;
+- starten Sie nach jeder Änderung einer Konfigurationsdatei **den Dienst neu** und
+  prüfen Sie im Journal, dass er tatsächlich gestartet ist;
+- die Bewertung fragt die Server so ab, wie sie zum Zeitpunkt ihres Starts laufen:
+  Ein für einen Versuch angehaltener Server muss wieder gestartet werden.
+- Das virtuelle Netz verhält sich wie ein **Hub**: Ein Mitschnitt auf einer
+  beliebigen Maschine zeigt **alle** Frames ihres Netzes, einschließlich des
+  Unicast-Austauschs zwischen anderen Maschinen (zum Beispiel zwischen dem Relay und einem Server);
+- Bei jeder Bewertung sendet eine Sonde auf `lan1` und `lan2` einige DHCP-Testanfragen.
+  Sie kommen von MAC-Adressen, die mit `02:53:52` beginnen, mit dem Hostnamen `sonde`, oder
+  übernehmen die MAC-Adresse von `m2` oder von `m4`. Sie sehen sie in den Journalen und den
+  Mitschnitten; auf sie folgt nie ein `DHCPREQUEST`, daher wird keine Lease
+  registriert.
+- Die Teile sind **der Reihe nach** zu bearbeiten.
+""",
+        """
+**Baux accordés.**
+
+- état (`binding state`) du bail de `m1` dans `dhcpd.leases` :
+  @@{state:>abandoned|active|backup|expired|free}@@
+- sur `m1`, ajoutez la ligne `send dhcp-lease-time 86400;` à `/etc/dhcp/dhclient.conf` puis
+  redemandez un bail (`ifdown eth0` puis `ifup eth0`). Durée du bail obtenu, en secondes :
+  @@{asked:[0-9]+}@@
+""": """
+**Gewährte Leases.**
+
+- Zustand (`binding state`) der Lease von `m1` in `dhcpd.leases`:
+  @@{state:>abandoned|active|backup|expired|free}@@
+- fügen Sie auf `m1` die Zeile `send dhcp-lease-time 86400;` zu `/etc/dhcp/dhclient.conf` hinzu und
+  fordern Sie dann erneut eine Lease an (`ifdown eth0`, dann `ifup eth0`). Dauer der erhaltenen Lease in Sekunden:
+  @@{asked:[0-9]+}@@
+""",
+        """
+**Deux serveurs.**
+
+- nombre de `DHCPOFFER` reçus par `m1` quand les deux serveurs tournent (avant la mise en
+  place du relais de la partie 6) : @@{offers:[0-9]+}@@
+- le serveur dont l'offre n'est pas retenue l'apprend :
+  @@{refusal:>en recevant un DHCPDECLINE|en recevant un DHCPNAK|en recevant le DHCPREQUEST diffusé|jamais}@@
+- si les deux plages dynamiques avaient des adresses communes :
+  @@{overlap:>dhcpd refuserait de démarrer|deux machines pourraient recevoir la même adresse|les serveurs se synchroniseraient}@@
+""": """
+**Zwei Server.**
+
+- Anzahl der von `m1` empfangenen `DHCPOFFER`, wenn beide Server laufen (vor der Einrichtung
+  des Relays in Teil 6): @@{offers:[0-9]+}@@
+- der Server, dessen Angebot nicht angenommen wird, erfährt es:
+  @@{refusal:>durch den Empfang eines DHCPDECLINE>>>en recevant un DHCPDECLINE|durch den Empfang eines DHCPNAK>>>en recevant un DHCPNAK|durch den Empfang des per Broadcast gesendeten DHCPREQUEST>>>en recevant le DHCPREQUEST diffusé|nie>>>jamais}@@
+- wenn die beiden dynamischen Bereiche gemeinsame Adressen hätten:
+  @@{overlap:>dhcpd würde den Start verweigern>>>dhcpd refuserait de démarrer|zwei Maschinen könnten dieselbe Adresse erhalten>>>deux machines pourraient recevoir la même adresse|die Server würden sich synchronisieren>>>les serveurs se synchroniseraient}@@
+""",
+        """
+**Failover.**
+
+- durée en secondes du **premier** bail accordé à `m3` après la mise en place du failover :
+  @@{first_lease:[0-9]+}@@
+- nombre de serveurs **différents** qui répondent au `DHCPDISCOVER` de `m3` quand les deux
+  sont en état `normal` : @@{responders:>0|1|2}@@
+""": """
+**Failover.**
+
+- Dauer in Sekunden der **ersten** Lease, die `m3` nach der Einrichtung des Failovers gewährt wird:
+  @@{first_lease:[0-9]+}@@
+- Anzahl der **verschiedenen** Server, die auf den `DHCPDISCOVER` von `m3` antworten, wenn beide
+  im Zustand `normal` sind: @@{responders:>0|1|2}@@
+""",
+        """
+**Le bail obtenu par m0.** D'après le fichier de baux de `m0` :
+
+- adresse IP du serveur DHCP (`dhcp-server-identifier`) : @@{server:[0-9.]+}@@
+- durée du bail en secondes : @@{lease:[0-9]+}@@
+- routeur par défaut : @@{router:[0-9.]+}@@ ; serveur DNS : @@{dns:[0-9.]+}@@
+- nom de domaine : @@{domain:[a-zA-Z0-9.-]+}@@
+""": """
+**Die von m0 erhaltene Lease.** Laut der Lease-Datei von `m0`:
+
+- IP-Adresse des DHCP-Servers (`dhcp-server-identifier`): @@{server:[0-9.]+}@@
+- Leasedauer in Sekunden: @@{lease:[0-9]+}@@
+- Default-Router: @@{router:[0-9.]+}@@; DNS-Server: @@{dns:[0-9.]+}@@
+- Domainname: @@{domain:[a-zA-Z0-9.-]+}@@
+""",
+        """
+**Les messages DHCP.** D'après la capture sur `m0` :
+
+- port UDP du serveur : @@{port_server:[0-9]+}@@ ; port UDP du client : @@{port_client:[0-9]+}@@
+- `DHCPDISCOVER` : adresse IP source @@{disc_src:[0-9.]+}@@, adresse IP destination
+  @@{disc_dst:[0-9.]+}@@, adresse MAC destination @@{disc_mac:[0-9a-fA-F:]+}@@
+- ordre des quatre messages de l'obtention d'un bail :
+  @@{msg1:>DHCPACK|DHCPDISCOVER|DHCPOFFER|DHCPREQUEST}@@ puis
+  @@{msg2:>DHCPACK|DHCPDISCOVER|DHCPOFFER|DHCPREQUEST}@@ puis
+  @@{msg3:>DHCPACK|DHCPDISCOVER|DHCPOFFER|DHCPREQUEST}@@ puis
+  @@{msg4:>DHCPACK|DHCPDISCOVER|DHCPOFFER|DHCPREQUEST}@@
+- message émis par `dhclient -r` : @@{release:>DHCPDECLINE|DHCPINFORM|DHCPNAK|DHCPRELEASE}@@
+- lors d'un renouvellement, le client envoie un
+  @@{renew_msg:>DHCPDISCOVER|DHCPINFORM|DHCPREQUEST}@@ qui est
+  @@{renew_dst:>diffusé sur le réseau|adressé en unicast au serveur}@@
+""": """
+**Die DHCP-Nachrichten.** Laut dem Mitschnitt auf `m0`:
+
+- UDP-Port des Servers: @@{port_server:[0-9]+}@@; UDP-Port des Clients: @@{port_client:[0-9]+}@@
+- `DHCPDISCOVER`: Quell-IP-Adresse @@{disc_src:[0-9.]+}@@, Ziel-IP-Adresse
+  @@{disc_dst:[0-9.]+}@@, Ziel-MAC-Adresse @@{disc_mac:[0-9a-fA-F:]+}@@
+- Reihenfolge der vier Nachrichten beim Erhalt einer Lease:
+  @@{msg1:>DHCPACK|DHCPDISCOVER|DHCPOFFER|DHCPREQUEST}@@ dann
+  @@{msg2:>DHCPACK|DHCPDISCOVER|DHCPOFFER|DHCPREQUEST}@@ dann
+  @@{msg3:>DHCPACK|DHCPDISCOVER|DHCPOFFER|DHCPREQUEST}@@ dann
+  @@{msg4:>DHCPACK|DHCPDISCOVER|DHCPOFFER|DHCPREQUEST}@@
+- von `dhclient -r` gesendete Nachricht: @@{release:>DHCPDECLINE|DHCPINFORM|DHCPNAK|DHCPRELEASE}@@
+- bei einer Erneuerung sendet der Client einen
+  @@{renew_msg:>DHCPDISCOVER|DHCPINFORM|DHCPREQUEST}@@, der
+  @@{renew_dst:>per Broadcast ins Netz gesendet wird>>>diffusé sur le réseau|per Unicast an den Server adressiert wird>>>adressé en unicast au serveur}@@
+""",
+        """
+**Messages relayés.**
+
+- valeur du champ `giaddr` (`Gateway-IP`) des messages relayés pour `m3` : @@{giaddr:[0-9.]+}@@
+- adresse IP **source** du `DHCPOFFER` tel que `m3` le reçoit : @@{offer_src:[0-9.]+}@@
+- adresse du serveur DHCP enregistrée dans le bail de `m3` (`dhcp-server-identifier`) :
+  @@{server:[0-9.]+}@@
+- `srv1` choisit le réseau (`subnet`) dans lequel prendre l'adresse d'après :
+  @@{choice:>l'adresse MAC du client|l'interface de réception|le champ giaddr|le nom du client}@@
+""": """
+**Weitergeleitete Nachrichten.**
+
+- Wert des Feldes `giaddr` (`Gateway-IP`) der für `m3` weitergeleiteten Nachrichten: @@{giaddr:[0-9.]+}@@
+- **Quell**-IP-Adresse des `DHCPOFFER`, so wie `m3` ihn empfängt: @@{offer_src:[0-9.]+}@@
+- in der Lease von `m3` eingetragene Adresse des DHCP-Servers (`dhcp-server-identifier`):
+  @@{server:[0-9.]+}@@
+- `srv1` wählt das Netz (`subnet`), aus dem die Adresse genommen wird, anhand:
+  @@{choice:>der MAC-Adresse des Clients>>>l'adresse MAC du client|des Empfangs-Interfaces>>>l'interface de réception|des Feldes giaddr>>>le champ giaddr|des Namens des Clients>>>le nom du client}@@
+""",
+        """
+**Pour l'enseignant.** Chaque question se termine par sa solution, calculée pour les adresses de ce
+projet.
+
+- L'état `final` (onglet *Appliquer une configuration*) applique toute la solution et remplit les
+  formulaires. Il efface les baux des serveurs et redemande ceux des clients : attendre une
+  dizaine de secondes, le temps que le failover passe en état `normal`, avant de lancer une évaluation.
+- L'évaluation porte sur le comportement des serveurs : la machine cachée `sonde`, reliée à `lan1` et à
+  `lan2`, émet des requêtes de test et l'on note ce que lui répond chaque serveur, reconnu à son
+  `dhcp-server-identifier`. La forme des fichiers `dhcpd.conf` est donc libre (seule la partie 7 y
+  cherche `failover peer`).
+- Sont lus en plus : la ligne de commande des processus `dhcpd` et `dhcrelay`, l'état du failover dans
+  `dhcpd.leases`, et sur chaque client l'adresse, la route par défaut, les baux de `dhclient` et
+  `/etc/network/interfaces`.
+- Un client n'est compté que si son adresse vient de DHCP (marquée `dynamic` dans `ip a` et inscrite
+  dans un fichier `/var/lib/dhcp/dhclient*.leases`) et s'il n'a qu'une route par défaut, vers le routeur
+  de son réseau : une adresse ajoutée avec `ip addr add` ne rapporte rien.
+- Configuration persistante d'un client : `iface eth0 inet dhcp` dans `/etc/network/interfaces` ; un
+  fichier de `/etc/network/interfaces.d/` n'est lu que si `/etc/network/interfaces` contient la ligne
+  `source /etc/network/interfaces.d/*`.
+""": """
+**Für die Lehrkraft.** Jede Frage endet mit ihrer Lösung, berechnet für die Adressen dieses
+Projekts.
+
+- Der Zustand `final` (Reiter *Konfiguration anwenden*) wendet die gesamte Lösung an und füllt die
+  Formulare aus. Er löscht die Leases der Server und fordert die der Clients neu an: Warten Sie etwa
+  zehn Sekunden, bis der Failover in den Zustand `normal` übergegangen ist, bevor Sie eine Bewertung starten.
+- Die Bewertung betrifft das Verhalten der Server: Die versteckte Maschine `sonde`, verbunden mit `lan1` und
+  `lan2`, sendet Testanfragen, und es wird festgehalten, was jeder Server ihr antwortet, erkannt an seinem
+  `dhcp-server-identifier`. Die Form der Dateien `dhcpd.conf` ist daher frei (nur Teil 7 sucht darin
+  nach `failover peer`).
+- Zusätzlich gelesen werden: die Befehlszeile der Prozesse `dhcpd` und `dhcrelay`, der Failover-Zustand in
+  `dhcpd.leases` sowie auf jedem Client die Adresse, die Default-Route, die Leases von `dhclient` und
+  `/etc/network/interfaces`.
+- Ein Client zählt nur, wenn seine Adresse von DHCP stammt (in `ip a` als `dynamic` markiert und in
+  einer Datei `/var/lib/dhcp/dhclient*.leases` eingetragen) und wenn er nur eine Default-Route hat, zum Router
+  seines Netzes: Eine mit `ip addr add` hinzugefügte Adresse bringt nichts.
+- Dauerhafte Konfiguration eines Clients: `iface eth0 inet dhcp` in `/etc/network/interfaces`; eine
+  Datei in `/etc/network/interfaces.d/` wird nur gelesen, wenn `/etc/network/interfaces` die Zeile
+  `source /etc/network/interfaces.d/*` enthält.
+""",
+        """
+**Routes reçues.**
+
+- valeur de l'option `rfc3442-classless-static-routes` dans le bail de `m1` (les nombres,
+  séparés par des virgules) : @@{option:[0-9, ]+}@@
+- à l'essai du point 4, `m1` :
+  @@{no_default:>garde sa route par défaut|n'a plus de route par défaut}@@
+""": """
+**Erhaltene Routen.**
+
+- Wert der Option `rfc3442-classless-static-routes` in der Lease von `m1` (die Zahlen,
+  durch Kommas getrennt): @@{option:[0-9, ]+}@@
+- `m1` beim Versuch aus Punkt 4:
+  @@{no_default:>behält seine Default-Route>>>garde sa route par défaut|hat keine Default-Route mehr>>>n'a plus de route par défaut}@@
+""",
+        """
+**Réponses.**
+
+- `giaddr` : `{giaddr}`, l'adresse de `r1` sur `lan2`
+- adresse source de l'offre : `{offer_src}`, c'est le relais qui la remet à `m3`
+- serveur inscrit dans le bail : `{server}` (`srv1` ; l'adresse de `srv2` est acceptée aussi, pour une
+  réponse donnée après la partie 7)
+- `srv1` choisit le réseau d'après {choice}
+""": """
+**Antworten.**
+
+- `giaddr`: `{giaddr}`, die Adresse von `r1` in `lan2`
+- Quelladresse des Angebots: `{offer_src}`, es ist das Relay, das es `m3` übergibt
+- in der Lease eingetragener Server: `{server}` (`srv1`; die Adresse von `srv2` wird ebenfalls akzeptiert, für eine
+  Antwort, die nach Teil 7 gegeben wurde)
+- `srv1` wählt das Netz anhand von: {choice}
+""",
+        """
+**Réponses.**
+
+- ports UDP : `{port_server}` (serveur) et `{port_client}` (client)
+- `DHCPDISCOVER` : de `{disc_src}` vers `{disc_dst}`, adresse MAC destination `{disc_mac}`
+- ordre des messages : `{msg1}`, `{msg2}`, `{msg3}`, `{msg4}`
+- `dhclient -r` émet un `{release}`
+- renouvellement : un `{renew_msg}` {renew_dst}
+""": """
+**Antworten.**
+
+- UDP-Ports: `{port_server}` (Server) und `{port_client}` (Client)
+- `DHCPDISCOVER`: von `{disc_src}` an `{disc_dst}`, Ziel-MAC-Adresse `{disc_mac}`
+- Reihenfolge der Nachrichten: `{msg1}`, `{msg2}`, `{msg3}`, `{msg4}`
+- `dhclient -r` sendet einen `{release}`
+- Erneuerung: ein `{renew_msg}`, {renew_dst}
+""",
+        """
+**Réponses.**
+
+- serveur DHCP : `{server}` (`srv0`)
+- durée du bail : `{lease}` s
+- routeur : `{router}` (`r1`) ; serveur DNS : `{dns}` (`srv0`)
+- nom de domaine : `{domain}`
+""": """
+**Antworten.**
+
+- DHCP-Server: `{server}` (`srv0`)
+- Leasedauer: `{lease}` s
+- Router: `{router}` (`r1`); DNS-Server: `{dns}` (`srv0`)
+- Domainname: `{domain}`
+""",
+        """
+**Réponses.** `{offers}` offres, une par serveur ; `{refusal}` ; `{overlap}`.
+
+Une fois le relais de la partie 6 à l'écoute sur `eth1`, il relaie aussi les diffusions de `lan1` : `m1`
+reçoit alors des offres supplémentaires (`giaddr` = `{giaddr}`), d'où la précision de la question.
+""": """
+**Antworten.** `{offers}` Angebote, eines pro Server; `{refusal}`; `{overlap}`.
+
+Sobald das Relay aus Teil 6 auf `eth1` lauscht, leitet es auch die Broadcasts von `lan1` weiter: `m1`
+erhält dann zusätzliche Angebote (`giaddr` = `{giaddr}`), daher die Einschränkung in der Frage.
+""",
+        """
+**Réponses.** adresse MAC `{mac}` ; `{in_leases}` : `dhcpd` n'inscrit rien dans `dhcpd.leases` pour une
+adresse fixe.
+""": """
+**Antworten.** MAC-Adresse `{mac}`; `{in_leases}`: `dhcpd` trägt für eine feste Adresse nichts in
+`dhcpd.leases` ein.
+""",
+        """
+**Réponses.** option `{option}` (les deux routes, dans n'importe quel ordre) ; à l'essai, `m1`
+{no_default}.
+""": """
+**Antworten.** Option `{option}` (die beiden Routen, in beliebiger Reihenfolge); beim Versuch: `m1`
+{no_default}.
+""",
+        """
+**Réponses.** premier bail de `{first_lease}` s, le MCLT ; `{responders}` seul serveur répond à `m3`.
+""": """
+**Antworten.** Erste Lease von `{first_lease}` s, die MCLT; nur `{responders}` Server antwortet `m3`.
+""",
+        """
+**Réponses.** état `{state}` ; bail de `{asked}` s : le serveur ramène les 86400 s demandées à son
+`max-lease-time`.
+""": """
+**Antworten.** Zustand `{state}`; Lease von `{asked}` s: Der Server begrenzt die angeforderten 86400 s auf seine
+`max-lease-time`.
+""",
+        """
+**Réservation.**
+
+- adresse MAC de `m2` : @@{mac:[0-9a-fA-F:]+}@@
+- le bail de `m2` est-il enregistré dans `dhcpd.leases` ? @@{in_leases:>non|oui}@@
+""": """
+**Reservierung.**
+
+- MAC-Adresse von `m2`: @@{mac:[0-9a-fA-F:]+}@@
+- ist die Lease von `m2` in `dhcpd.leases` eingetragen? @@{in_leases:>nein>>>non|ja>>>oui}@@
+""",
+        """
+**Solution.** Dans `/etc/dhcp/dhcpd.conf` sur `srv1`, déclarer l'option une fois, hors de tout bloc,
+puis lui donner sa valeur dans le `subnet` de `lan1` :
+
+```
+{declaration}
+
+{subnet}
+```
+
+puis `systemctl restart isc-dhcp-server`, et `ifdown eth0` puis `ifup eth0` sur `m1` et `m2`.
+`ip route` sur `m1` montre alors, entre autres :
+
+```
+default via {r1} dev eth0
+{lan3} via {r2} dev eth0
+```
+
+- Codage de l'option : pour chaque route, la longueur du préfixe, les octets significatifs du réseau,
+  puis les quatre octets du routeur ; `0` suivi d'un routeur est la route par défaut.
+- Sans la déclaration, `dhcpd` ne démarre pas (`unknown option dhcp.rfc3442-classless-static-routes`).
+  Le nom donné à l'option est libre : c'est le code 121 qui compte.
+- Un client qui reçoit l'option 121 ignore l'option `routers` : à l'essai du point 4, `m1` n'a plus de
+  route par défaut (`ping srv0` échoue), alors que `routers` est toujours envoyé.
+- `dhclient` n'installe ces routes qu'à l'obtention d'un bail, pas à son renouvellement : d'où
+  `ifdown` puis `ifup` après chaque changement sur le serveur.
+- Écrite hors du `subnet` de `lan1`, l'option serait aussi envoyée aux clients de `lan2` (partie 6), qui
+  perdraient leur route par défaut : les routeurs qu'elle cite ne sont pas sur leur réseau.
+- Évaluation : la sonde lit l'option 121 dans les offres de `srv1`. Sur `m1` et `m2`, la route doit être
+  installée **et** figurer dans le bail : une route ajoutée avec `ip route add` ne compte pas.
+""": """
+**Lösung.** In `/etc/dhcp/dhcpd.conf` auf `srv1` die Option einmal außerhalb jedes Blocks deklarieren
+und ihr dann im `subnet` von `lan1` ihren Wert geben:
+
+```
+{declaration}
+
+{subnet}
+```
+
+dann `systemctl restart isc-dhcp-server` und `ifdown eth0`, dann `ifup eth0` auf `m1` und `m2`.
+`ip route` auf `m1` zeigt dann unter anderem:
+
+```
+default via {r1} dev eth0
+{lan3} via {r2} dev eth0
+```
+
+- Kodierung der Option: für jede Route die Präfixlänge, die signifikanten Bytes des Netzes,
+  dann die vier Bytes des Routers; `0` gefolgt von einem Router ist die Default-Route.
+- Ohne die Deklaration startet `dhcpd` nicht (`unknown option dhcp.rfc3442-classless-static-routes`).
+  Der Name der Option ist frei wählbar: Es zählt der Code 121.
+- Ein Client, der die Option 121 erhält, ignoriert die Option `routers`: Beim Versuch aus Punkt 4 hat `m1` keine
+  Default-Route mehr (`ping srv0` schlägt fehl), obwohl `routers` weiterhin gesendet wird.
+- `dhclient` installiert diese Routen nur beim Erhalt einer Lease, nicht bei ihrer Erneuerung: daher
+  `ifdown`, dann `ifup` nach jeder Änderung am Server.
+- Außerhalb des `subnet` von `lan1` geschrieben, würde die Option auch an die Clients von `lan2` (Teil 6) gesendet, die
+  ihre Default-Route verlieren würden: Die Router, die sie nennt, liegen nicht in ihrem Netz.
+- Bewertung: Die Sonde liest die Option 121 in den Angeboten von `srv1`. Auf `m1` und `m2` muss die Route
+  installiert sein **und** in der Lease stehen: Eine mit `ip route add` hinzugefügte Route zählt nicht.
+""",
+        """
+**Solution.** L'adresse MAC de `m2` (`ip link show eth0` sur `m2`) est `{mac}`. À ajouter à
+`/etc/dhcp/dhcpd.conf` sur `srv1` :
+
+```
+{host}
+```
+
+puis `systemctl restart isc-dhcp-server`. Sur `m2` : `/etc/network/interfaces` comme sur `m0`, puis
+`ifup eth0`.
+
+- L'offre faite à `m2` est immédiate ; celle faite à `m1` suit son `DHCPDISCOVER` d'une seconde
+  environ, le temps pour `dhcpd` de vérifier par un `ping` que l'adresse dynamique est libre.
+- Une adresse fixe n'est jamais inscrite dans `dhcpd.leases`.
+- Évaluation : la sonde se présente avec l'adresse MAC de `m2`, et `srv1` doit lui proposer `{m2}`.
+""": """
+**Lösung.** Die MAC-Adresse von `m2` (`ip link show eth0` auf `m2`) ist `{mac}`. In
+`/etc/dhcp/dhcpd.conf` auf `srv1` hinzuzufügen:
+
+```
+{host}
+```
+
+dann `systemctl restart isc-dhcp-server`. Auf `m2`: `/etc/network/interfaces` wie auf `m0`, dann
+`ifup eth0`.
+
+- Das Angebot an `m2` kommt sofort; das an `m1` folgt seinem `DHCPDISCOVER` mit etwa einer Sekunde
+  Abstand, der Zeit, die `dhcpd` braucht, um mit einem `ping` zu prüfen, dass die dynamische Adresse frei ist.
+- Eine feste Adresse wird nie in `dhcpd.leases` eingetragen.
+- Bewertung: Die Sonde meldet sich mit der MAC-Adresse von `m2`, und `srv1` muss ihr `{m2}` anbieten.
+""",
+        """
+**Solution.** Sur `m0` :
+
+```
+dhclient -v eth0       # DHCPDISCOVER, DHCPOFFER, DHCPREQUEST, DHCPACK
+dhclient -r -v eth0    # DHCPRELEASE
+```
+
+puis, dans `/etc/network/interfaces` :
+
+```
+{interfaces}
+```
+
+et `ifup eth0`.
+
+- `srv0` donne à `m0` une adresse de `{pool_min}` à `{pool_max}`, la route par défaut `{router}`, le
+  serveur DNS `{dns}` et le domaine `{domain}` : `ping srv1` fonctionne alors (nom résolu par `srv0`,
+  paquets routés par `r1`).
+- Le bail dure {lease} s : un renouvellement (`DHCPREQUEST` puis `DHCPACK`, tous deux en unicast)
+  s'observe au plus tard à la moitié du bail, soit au bout de {renewal} s.
+""": """
+**Lösung.** Auf `m0`:
+
+```
+dhclient -v eth0       # DHCPDISCOVER, DHCPOFFER, DHCPREQUEST, DHCPACK
+dhclient -r -v eth0    # DHCPRELEASE
+```
+
+dann in `/etc/network/interfaces`:
+
+```
+{interfaces}
+```
+
+und `ifup eth0`.
+
+- `srv0` gibt `m0` eine Adresse von `{pool_min}` bis `{pool_max}`, die Default-Route `{router}`, den
+  DNS-Server `{dns}` und die Domain `{domain}`: `ping srv1` funktioniert dann (Name von `srv0` aufgelöst,
+  Pakete von `r1` geroutet).
+- Die Lease dauert {lease} s: Eine Erneuerung (`DHCPREQUEST`, dann `DHCPACK`, beide per Unicast)
+  ist spätestens nach der Hälfte der Lease zu beobachten, also nach {renewal} s.
+""",
+        """
+**Solution.** Sur `srv1`, `/etc/default/isc-dhcp-server` :
+
+```
+{defaults}
+```
+
+`/etc/dhcp/dhcpd.conf` :
+
+```
+{conf}
+```
+
+puis :
+
+```
+dhcpd -t -cf /etc/dhcp/dhcpd.conf
+systemctl restart isc-dhcp-server
+journalctl -u isc-dhcp-server -n 20
+```
+
+Sur `m1` : `/etc/network/interfaces` comme sur `m0`, puis `ifup eth0`.
+
+- La sonde doit recevoir de `srv1` une offre dans la plage, avec le masque, le routeur, le serveur DNS,
+  le domaine et un bail de {default_lease} s. Elle demande ensuite un bail très long, qui doit être
+  ramené à {max_lease} s. `authoritative` se vérifie au `DHCPNAK` opposé à la demande d'une adresse
+  étrangère au réseau.
+- Interface d'écoute : c'est la ligne de commande du processus qui est lue (`ps -C dhcpd -o args` ne
+  doit nommer que `eth0`). Avec `INTERFACESv4` vide, le service est en échec mais un `dhcpd` tourne sur
+  toutes les interfaces, et `systemctl restart` ne le remplace pas : `pkill dhcpd`, puis relancer.
+- `m1` peut tenir son adresse de `srv1` ou, à partir de la partie 5, de `srv2`.
+""": """
+**Lösung.** Auf `srv1`, `/etc/default/isc-dhcp-server`:
+
+```
+{defaults}
+```
+
+`/etc/dhcp/dhcpd.conf`:
+
+```
+{conf}
+```
+
+dann:
+
+```
+dhcpd -t -cf /etc/dhcp/dhcpd.conf
+systemctl restart isc-dhcp-server
+journalctl -u isc-dhcp-server -n 20
+```
+
+Auf `m1`: `/etc/network/interfaces` wie auf `m0`, dann `ifup eth0`.
+
+- Die Sonde muss von `srv1` ein Angebot im Bereich erhalten, mit der Maske, dem Router, dem DNS-Server,
+  der Domain und einer Lease von {default_lease} s. Anschließend fordert sie eine sehr lange Lease an, die
+  auf {max_lease} s begrenzt werden muss. `authoritative` wird am `DHCPNAK` geprüft, mit dem die Anfrage
+  nach einer netzfremden Adresse abgelehnt wird.
+- Interface, auf dem gelauscht wird: Gelesen wird die Befehlszeile des Prozesses (`ps -C dhcpd -o args`
+  darf nur `eth0` nennen). Mit leerem `INTERFACESv4` ist der Dienst fehlgeschlagen, aber ein `dhcpd` läuft auf
+  allen Interfaces, und `systemctl restart` ersetzt ihn nicht: `pkill dhcpd`, dann neu starten.
+- `m1` kann seine Adresse von `srv1` haben oder, ab Teil 5, von `srv2`.
+""",
+        """
+**Solution.** Sur `srv2`, `/etc/default/isc-dhcp-server` comme sur `srv1`, et `/etc/dhcp/dhcpd.conf`,
+celui de `srv1` à la plage près :
+
+```
+{conf}
+```
+
+puis `systemctl restart isc-dhcp-server`.
+
+- Capture sur `m1` : deux `DHCPOFFER`, un par serveur, chacun dans sa plage. Le `DHCPREQUEST`, diffusé,
+  désigne le serveur retenu par l'option 54 (`Server-ID` dans `tcpdump`) : l'autre serveur y lit que
+  son offre n'est pas retenue.
+- `srv1` arrêté, `srv2` répond seul : `m1` reçoit une adresse de `{b_min}` à `{b_max}`, et `m2` garde
+  `{m2}` puisque la réservation est déclarée sur les deux serveurs.
+- L'évaluation interroge les deux serveurs : un `srv1` resté arrêté perd tous ses points.
+- Sans l'option 121 sur `srv2`, une machine qui tient son bail de `srv2` n'a plus la route vers `lan3` :
+  les points de `m1` et de `m2` dans la partie 4 dépendent alors du serveur qui leur a répondu.
+""": """
+**Lösung.** Auf `srv2` `/etc/default/isc-dhcp-server` wie auf `srv1`, und `/etc/dhcp/dhcpd.conf`,
+das von `srv1` bis auf den Bereich:
+
+```
+{conf}
+```
+
+dann `systemctl restart isc-dhcp-server`.
+
+- Mitschnitt auf `m1`: zwei `DHCPOFFER`, einer pro Server, jeder in seinem Bereich. Der per Broadcast
+  gesendete `DHCPREQUEST` bezeichnet den gewählten Server mit der Option 54 (`Server-ID` in `tcpdump`): Der andere
+  Server liest darin, dass sein Angebot nicht angenommen wurde.
+- Ist `srv1` angehalten, antwortet `srv2` allein: `m1` erhält eine Adresse von `{b_min}` bis `{b_max}`, und `m2` behält
+  `{m2}`, da die Reservierung auf beiden Servern deklariert ist.
+- Die Bewertung fragt beide Server ab: Ein angehalten gebliebener `srv1` verliert alle seine Punkte.
+- Ohne die Option 121 auf `srv2` hat eine Maschine, die ihre Lease von `srv2` hat, keine Route mehr zu `lan3`:
+  Die Punkte von `m1` und `m2` in Teil 4 hängen dann davon ab, welcher Server ihnen geantwortet hat.
+""",
+        """
+**Solution.** `/etc/dhcp/dhcpd.conf` de `srv1` (primaire) :
+
+```
+{conf1}
+```
+
+et de `srv2` (secondaire) :
+
+```
+{conf2}
+```
+
+puis `systemctl restart isc-dhcp-server` sur les deux serveurs. Sur `r1`, `/etc/default/isc-dhcp-relay` :
+
+```
+{relay}
+```
+
+puis `systemctl restart isc-dhcp-relay`.
+
+- Partis de fichiers de baux vides (c'est ce que fait l'état `final`), les deux serveurs sont en état
+  `normal` en quelques secondes. L'évaluation lit cet état dans `dhcpd.leases`
+  (`failover peer "{failover}" state`) et demande que `dhcpd.conf` contienne au moins deux lignes
+  `failover peer` : la déclaration et le `pool`.
+- Premier bail de `m3` : {mclt} s, le MCLT ; dès le premier renouvellement, {default_lease} s.
+- En état `normal`, un seul serveur répond à un client donné, choisi d'après son adresse MAC. La sonde
+  annonce un champ `secs` supérieur à `load balance max seconds` : les deux serveurs lui répondent,
+  chacun avec une adresse de sa part de la plage et un bail de {mclt} s.
+- La configuration de `lan1` ne change pas : les parties 2 à 6 gardent leurs points.
+""": """
+**Lösung.** `/etc/dhcp/dhcpd.conf` von `srv1` (primär):
+
+```
+{conf1}
+```
+
+und von `srv2` (sekundär):
+
+```
+{conf2}
+```
+
+dann `systemctl restart isc-dhcp-server` auf beiden Servern. Auf `r1`, `/etc/default/isc-dhcp-relay`:
+
+```
+{relay}
+```
+
+dann `systemctl restart isc-dhcp-relay`.
+
+- Ausgehend von leeren Lease-Dateien (das macht der Zustand `final`) sind die beiden Server innerhalb weniger
+  Sekunden im Zustand `normal`. Die Bewertung liest diesen Zustand in `dhcpd.leases`
+  (`failover peer "{failover}" state`) und verlangt, dass `dhcpd.conf` mindestens zwei Zeilen
+  `failover peer` enthält: die Deklaration und den `pool`.
+- Erste Lease von `m3`: {mclt} s, die MCLT; ab der ersten Erneuerung {default_lease} s.
+- Im Zustand `normal` antwortet nur ein Server einem bestimmten Client, ausgewählt anhand seiner MAC-Adresse. Die Sonde
+  gibt ein Feld `secs` an, das größer als `load balance max seconds` ist: Beide Server antworten ihr,
+  jeder mit einer Adresse aus seinem Teil des Bereichs und einer Lease von {mclt} s.
+- Die Konfiguration von `lan1` ändert sich nicht: Die Teile 2 bis 6 behalten ihre Punkte.
+""",
+        """
+**Solution.** À ajouter à `/etc/dhcp/dhcpd.conf` sur `srv1` :
+
+```
+{conf}
+```
+
+puis `systemctl restart isc-dhcp-server`. Sur `r1`, `/etc/default/isc-dhcp-relay` :
+
+```
+{relay}
+```
+
+puis `systemctl restart isc-dhcp-relay` et `ps -C dhcrelay -o pid,args`. Sur `m3` et `m4` :
+`/etc/network/interfaces` comme sur `m0`, puis `ifup eth0`.
+
+- Le relais écoute sur `eth2` (les clients) **et** sur `eth1` (les réponses de `srv1`). Conviennent
+  aussi `INTERFACES=""` seul (toutes les interfaces) ou avec `OPTIONS="-id eth2 -iu eth1"` ; avec
+  `INTERFACES="eth2"`, les demandes partent mais les réponses sont perdues.
+- Évaluation du relais : un processus `dhcrelay` lancé vers l'adresse `{srv1}` (un nom dans `SERVERS`
+  n'est pas reconnu), pas de `dhcpd` sur `r1`, et sur `lan2` une offre de `srv1` portant
+  `giaddr` = `{giaddr}`.
+- Journal de `srv1` : une demande relayée est notée `via {giaddr}` au lieu de `via eth0`.
+- `srv1` joint déjà `lan2` par sa route par défaut (`r1`) : aucune route à ajouter.
+""": """
+**Lösung.** In `/etc/dhcp/dhcpd.conf` auf `srv1` hinzuzufügen:
+
+```
+{conf}
+```
+
+dann `systemctl restart isc-dhcp-server`. Auf `r1`, `/etc/default/isc-dhcp-relay`:
+
+```
+{relay}
+```
+
+dann `systemctl restart isc-dhcp-relay` und `ps -C dhcrelay -o pid,args`. Auf `m3` und `m4`:
+`/etc/network/interfaces` wie auf `m0`, dann `ifup eth0`.
+
+- Das Relay lauscht auf `eth2` (die Clients) **und** auf `eth1` (die Antworten von `srv1`). Ebenfalls geeignet
+  sind `INTERFACES=""` allein (alle Interfaces) oder mit `OPTIONS="-id eth2 -iu eth1"`; mit
+  `INTERFACES="eth2"` gehen die Anfragen hinaus, aber die Antworten gehen verloren.
+- Bewertung des Relays: ein `dhcrelay`-Prozess, der zur Adresse `{srv1}` gestartet wurde (ein Name in `SERVERS`
+  wird nicht erkannt), kein `dhcpd` auf `r1`, und in `lan2` ein Angebot von `srv1` mit
+  `giaddr` = `{giaddr}`.
+- Journal von `srv1`: Eine weitergeleitete Anfrage wird mit `via {giaddr}` statt `via eth0` vermerkt.
+- `srv1` erreicht `lan2` bereits über seine Default-Route (`r1`): Es ist keine Route hinzuzufügen.
+""",
+        """
+Ce TP met en œuvre **DHCP** (*Dynamic Host Configuration Protocol*,
+[RFC 2131](https://www.rfc-editor.org/rfc/rfc2131), 1997) avec les
+logiciels de l'**ISC** fournis par Debian : le client `dhclient`, le serveur `dhcpd` (paquet
+`isc-dhcp-server`) et le relais `dhcrelay` (paquet `isc-dhcp-relay`).
+
+Le routeur `r1` relie les réseaux `lan0`, `lan1` et `lan2`. Un second routeur, `r2`, relie
+`lan1` à `lan3` ; `r1` ne connaît pas `lan3` :
+""": """
+Dieses Labor setzt **DHCP** (*Dynamic Host Configuration Protocol*,
+[RFC 2131](https://www.rfc-editor.org/rfc/rfc2131), 1997) mit der
+Software von **ISC** ein, die Debian bereitstellt: den Client `dhclient`, den Server `dhcpd` (Paket
+`isc-dhcp-server`) und das Relay `dhcrelay` (Paket `isc-dhcp-relay`).
+
+Der Router `r1` verbindet die Netze `lan0`, `lan1` und `lan2`. Ein zweiter Router, `r2`, verbindet
+`lan1` mit `lan3`; `r1` kennt `lan3` nicht:
+""",
+        """
+Configurez `dhcpd` sur `srv1` pour le réseau `lan1` (`{lan1}`) :
+
+- écoute sur l'interface `eth0` **uniquement** ;
+- plage dynamique de `{a_min}` à `{a_max}` ;
+- routeur par défaut `{router}`, serveur DNS `{dns}`, nom de domaine `{domain}` ;
+- durée de bail par défaut **{default_lease} s**, durée maximale **{max_lease} s** ;
+- serveur `authoritative`.
+
+Vérifiez la syntaxe (`dhcpd -t`), lancez le service et contrôlez le journal. Puis sur `m1` :
+configuration persistante, `ifup eth0`, et vérifications (`ip a`, `ip route`, `ping srv0`).
+Sur `srv1`, suivez l'échange dans le journal et retrouvez le bail de `m1` dans
+`/var/lib/dhcp/dhcpd.leases`.
+""": """
+Konfigurieren Sie `dhcpd` auf `srv1` für das Netz `lan1` (`{lan1}`):
+
+- Lauschen **ausschließlich** auf dem Interface `eth0`;
+- dynamischer Bereich von `{a_min}` bis `{a_max}`;
+- Default-Router `{router}`, DNS-Server `{dns}`, Domainname `{domain}`;
+- Standard-Leasedauer **{default_lease} s**, maximale Leasedauer **{max_lease} s**;
+- `authoritative`-Server.
+
+Prüfen Sie die Syntax (`dhcpd -t`), starten Sie den Dienst und kontrollieren Sie das Journal. Dann auf `m1`:
+dauerhafte Konfiguration, `ifup eth0` und Prüfungen (`ip a`, `ip route`, `ping srv0`).
+Verfolgen Sie auf `srv1` den Austausch im Journal und suchen Sie die Lease von `m1` in
+`/var/lib/dhcp/dhcpd.leases`.
+""",
+        """
+La machine `m2` doit toujours recevoir l'adresse **`{m2}`** (en dehors de la plage dynamique).
+
+1. relevez l'adresse MAC de l'interface `eth0` de `m2` ;
+2. sur `srv1`, déclarez la réservation correspondante puis relancez le service ;
+3. sur `m2` : configuration persistante, `ifup eth0`, vérifications ;
+4. sur `srv1`, comparez les lignes du journal pour `m1` et pour `m2`, et cherchez `m2` dans
+   `/var/lib/dhcp/dhcpd.leases`.
+""": """
+Die Maschine `m2` muss immer die Adresse **`{m2}`** erhalten (außerhalb des dynamischen Bereichs).
+
+1. ermitteln Sie die MAC-Adresse des Interfaces `eth0` von `m2`;
+2. deklarieren Sie auf `srv1` die entsprechende Reservierung und starten Sie dann den Dienst neu;
+3. auf `m2`: dauerhafte Konfiguration, `ifup eth0`, Prüfungen;
+4. vergleichen Sie auf `srv1` die Zeilen des Journals für `m1` und für `m2`, und suchen Sie `m2` in
+   `/var/lib/dhcp/dhcpd.leases`.
+""",
+        """
+Le réseau `lan1` a un second routeur, `r2` (`{r2}`), qui mène au réseau `lan3` (`{lan3}`) où se
+trouve le serveur `srv3`. Le routeur `r1` ne connaît pas `lan3` : avec leur seule route par
+défaut, les machines de `lan1` ne peuvent pas joindre `srv3` (essayez `ping srv3` sur `m1`).
+
+Un serveur DHCP peut distribuer d'autres routes que la route par défaut, par l'option 121
+(voir l'onglet Informations, section @@ref:routes@@) :
+
+1. sur `srv1`, faites distribuer aux clients de `lan1`, et à eux seuls, la route vers `{lan3}`
+   par `{r2}`, **en plus** de la route par défaut par `{r1}`, puis relancez le service ;
+2. redemandez un bail sur `m1` et sur `m2` (`ifdown eth0` puis `ifup eth0`) ;
+3. vérifiez sur `m1` : `ip route`, `ping srv3`, `ping srv0`, et retrouvez l'option dans le
+   fichier de baux ;
+4. essai : retirez la route par défaut de l'option 121 (en laissant `option routers`),
+   relancez le service, redemandez un bail sur `m1` et regardez `ip route`. **Rétablissez
+   ensuite la configuration du point 1** et redemandez un bail sur `m1`.
+""": """
+Das Netz `lan1` hat einen zweiten Router, `r2` (`{r2}`), der zum Netz `lan3` (`{lan3}`) führt, in dem sich
+der Server `srv3` befindet. Der Router `r1` kennt `lan3` nicht: Mit ihrer Default-Route allein
+können die Maschinen von `lan1` `srv3` nicht erreichen (versuchen Sie `ping srv3` auf `m1`).
+
+Ein DHCP-Server kann außer der Default-Route weitere Routen verteilen, mit der Option 121
+(siehe Reiter Informationen, Abschnitt @@ref:routes@@):
+
+1. lassen Sie auf `srv1` den Clients von `lan1`, und nur ihnen, die Route zu `{lan3}`
+   über `{r2}` **zusätzlich** zur Default-Route über `{r1}` verteilen und starten Sie dann den Dienst neu;
+2. fordern Sie auf `m1` und auf `m2` erneut eine Lease an (`ifdown eth0`, dann `ifup eth0`);
+3. prüfen Sie auf `m1`: `ip route`, `ping srv3`, `ping srv0`, und suchen Sie die Option in der
+   Lease-Datei;
+4. Versuch: Entfernen Sie die Default-Route aus der Option 121 (`option routers` bleibt stehen),
+   starten Sie den Dienst neu, fordern Sie auf `m1` erneut eine Lease an und sehen Sie sich `ip route` an. **Stellen Sie
+   anschließend die Konfiguration aus Punkt 1 wieder her** und fordern Sie auf `m1` erneut eine Lease an.
+""",
+        """
+Le réseau `lan2` (`{lan2}`) n'a pas de serveur DHCP. Essayez `dhclient -v eth0` sur `m3` en
+capturant sur `m3` puis sur `m1` : les diffusions de `m3` ne sortent pas de `lan2`
+(interrompez `dhclient` avec Ctrl-C puis arrêtez-le complètement avec `dhclient -r eth0`).
+C'est `srv1` qui servira `lan2`, à travers un relais installé sur `r1` :
+
+1. sur `srv1`, ajoutez le réseau `lan2` : plage dynamique de `{c_min}` à `{c_max}`, routeur
+   par défaut `{router}`, et une réservation donnant toujours **`{m4}`** à `m4` ;
+2. sur `r1`, configurez et lancez le relais `isc-dhcp-relay` vers `srv1`
+   (`{srv1}`). `r1` ne doit pas devenir serveur DHCP ;
+3. sur `m3` et `m4` : configuration persistante, `ifup eth0`, vérifications (`ping srv0`).
+
+Observez l'échange complet : capture sur `m3` (côté client) et capture sur `m1` ou `srv1`
+(côté serveur : `lan1` montre les messages échangés entre `r1` et `srv1`). Repérez le
+champ `Gateway-IP` et regardez dans le journal de `srv1` comment la demande est notée.
+Le journal de `srv2` signale ces mêmes demandes avec `unknown network segment` : à cause du
+concentrateur il voit passer les messages destinés à `srv1`, mais il ne connaît pas `lan2`.
+""": """
+Das Netz `lan2` (`{lan2}`) hat keinen DHCP-Server. Versuchen Sie `dhclient -v eth0` auf `m3`, während Sie
+auf `m3` und dann auf `m1` mitschneiden: Die Broadcasts von `m3` verlassen `lan2` nicht
+(unterbrechen Sie `dhclient` mit Strg-C und beenden Sie ihn dann vollständig mit `dhclient -r eth0`).
+`srv1` wird `lan2` versorgen, über ein auf `r1` installiertes Relay:
+
+1. fügen Sie auf `srv1` das Netz `lan2` hinzu: dynamischer Bereich von `{c_min}` bis `{c_max}`, Default-Router
+   `{router}` und eine Reservierung, die `m4` immer **`{m4}`** gibt;
+2. konfigurieren und starten Sie auf `r1` das Relay `isc-dhcp-relay` zu `srv1`
+   (`{srv1}`). `r1` darf nicht zum DHCP-Server werden;
+3. auf `m3` und `m4`: dauerhafte Konfiguration, `ifup eth0`, Prüfungen (`ping srv0`).
+
+Beobachten Sie den vollständigen Austausch: Mitschnitt auf `m3` (Seite des Clients) und Mitschnitt auf `m1` oder `srv1`
+(Seite des Servers: `lan1` zeigt die zwischen `r1` und `srv1` ausgetauschten Nachrichten). Suchen Sie das
+Feld `Gateway-IP` und sehen Sie im Journal von `srv1` nach, wie die Anfrage vermerkt wird.
+Das Journal von `srv2` meldet dieselben Anfragen mit `unknown network segment`: Wegen des
+Hubs sieht `srv2` die für `srv1` bestimmten Nachrichten vorbeikommen, kennt aber `lan2` nicht.
+""",
+        """
+Le serveur `srv0` est **déjà configuré** : il est serveur DHCP pour `lan0` et serveur DNS du
+domaine `tp-dhcp.lan` (vous ne pouvez pas vous y connecter). Le routeur `r2` et le serveur
+`srv3` sont eux aussi déjà configurés, et vous ne pouvez pas non plus vous y connecter. Les
+serveurs `srv1` et `srv2` et le routeur `r1` ont leur configuration IP statique mais aucun
+service DHCP. Les machines `m0` à `m4` n'ont **aucune** configuration réseau : ni adresse, ni
+route, ni serveur DNS.
+
+Les noms `srv0` à `srv3`, `r1`, `r2`, `m2` et `m4` ne sont connus que du serveur DNS `srv0` :
+un client ne peut donc les utiliser (`ping srv1`) qu'après avoir été configuré par DHCP.
+""": """
+Der Server `srv0` ist **bereits konfiguriert**: Er ist DHCP-Server für `lan0` und DNS-Server der
+Domain `tp-dhcp.lan` (Sie können sich nicht bei ihm anmelden). Der Router `r2` und der Server
+`srv3` sind ebenfalls bereits konfiguriert, und auch bei ihnen können Sie sich nicht anmelden. Die
+Server `srv1` und `srv2` und der Router `r1` haben ihre statische IP-Konfiguration, aber keinen
+DHCP-Dienst. Die Maschinen `m0` bis `m4` haben **keinerlei** Netzkonfiguration: weder Adresse noch
+Route noch DNS-Server.
+
+Die Namen `srv0` bis `srv3`, `r1`, `r2`, `m2` und `m4` sind nur dem DNS-Server `srv0` bekannt:
+Ein Client kann sie also erst verwenden (`ping srv1`), nachdem er per DHCP konfiguriert wurde.
+""",
+        """
+Pour que `lan1` reste servi si `srv1` tombe en panne, configurez `srv2` comme second serveur
+DHCP **indépendant** du même réseau :
+
+- mêmes paramètres que `srv1` (interface, routeur, routes de l'option 121, DNS, domaine,
+  durées de bail, `authoritative`) ;
+- plage dynamique de `{b_min}` à `{b_max}` : elle n'a aucune adresse commune avec celle de
+  `srv1`, qui reste inchangée ;
+- même réservation pour `m2`.
+
+Observations, avec une capture sur `m1` :
+
+1. redemandez un bail sur `m1` (`ifdown eth0` puis `ifup eth0`) et comptez les `DHCPOFFER` ;
+   repérez dans le `DHCPREQUEST` l'option qui désigne le serveur retenu ;
+2. arrêtez `dhcpd` sur `srv1` (`systemctl stop isc-dhcp-server`), redemandez un bail sur
+   `m1` puis sur `m2` : qui répond ? quelles adresses obtiennent-elles ?
+3. **relancez `dhcpd` sur `srv1`**.
+""": """
+Damit `lan1` weiter versorgt wird, wenn `srv1` ausfällt, konfigurieren Sie `srv2` als zweiten,
+**unabhängigen** DHCP-Server desselben Netzes:
+
+- dieselben Parameter wie `srv1` (Interface, Router, Routen der Option 121, DNS, Domain,
+  Leasedauern, `authoritative`);
+- dynamischer Bereich von `{b_min}` bis `{b_max}`: Er hat keine gemeinsame Adresse mit dem von
+  `srv1`, der unverändert bleibt;
+- dieselbe Reservierung für `m2`.
+
+Beobachtungen, mit einem Mitschnitt auf `m1`:
+
+1. fordern Sie auf `m1` erneut eine Lease an (`ifdown eth0`, dann `ifup eth0`) und zählen Sie die `DHCPOFFER`;
+   suchen Sie im `DHCPREQUEST` die Option, die den gewählten Server bezeichnet;
+2. halten Sie `dhcpd` auf `srv1` an (`systemctl stop isc-dhcp-server`), fordern Sie erneut eine Lease auf
+   `m1` und dann auf `m2` an: Wer antwortet? Welche Adressen erhalten sie?
+3. **starten Sie `dhcpd` auf `srv1` wieder**.
+""",
+        """
+Sur `m0` (réseau `lan0`, serveur `srv0`) :
+
+1. constatez avec `ip a`, `ip route` et `cat /etc/resolv.conf` que rien n'est configuré ;
+2. dans un second terminal sur `m0`, lancez la capture
+   `tcpdump -n -e -v -i eth0 port 67 or port 68` et laissez-la tourner ;
+3. demandez un bail avec `dhclient -v eth0`. Refaites les vérifications du point 1, testez
+   `ping srv1`, et lisez le bail enregistré dans `/var/lib/dhcp/dhclient.leases` ;
+4. libérez le bail avec `dhclient -r -v eth0` et observez le message émis ;
+5. rendez la configuration **persistante** (`/etc/network/interfaces`) et activez-la avec
+   `ifup eth0` ;
+6. laissez la capture tourner quelques minutes pour observer un **renouvellement** du bail.
+""": """
+Auf `m0` (Netz `lan0`, Server `srv0`):
+
+1. stellen Sie mit `ip a`, `ip route` und `cat /etc/resolv.conf` fest, dass nichts konfiguriert ist;
+2. starten Sie in einem zweiten Terminal auf `m0` den Mitschnitt
+   `tcpdump -n -e -v -i eth0 port 67 or port 68` und lassen Sie ihn laufen;
+3. fordern Sie mit `dhclient -v eth0` eine Lease an. Wiederholen Sie die Prüfungen aus Punkt 1, testen Sie
+   `ping srv1` und lesen Sie die in `/var/lib/dhcp/dhclient.leases` gespeicherte Lease;
+4. geben Sie die Lease mit `dhclient -r -v eth0` frei und beobachten Sie die gesendete Nachricht;
+5. machen Sie die Konfiguration **dauerhaft** (`/etc/network/interfaces`) und aktivieren Sie sie mit
+   `ifup eth0`;
+6. lassen Sie den Mitschnitt einige Minuten laufen, um eine **Erneuerung** der Lease zu beobachten.
+""",
+        """
+`lan2` ne dépend encore que de `srv1`. Plutôt que de découper sa plage, faites
+partager **la même plage** (`{c_min}` à `{c_max}`) à `srv1` et `srv2` par le protocole
+**failover** (voir l'onglet Informations, section @@ref:servers@@) :
+
+1. sur `srv1` (**primaire**) et `srv2` (**secondaire**), déclarez la relation
+   `failover peer` avec le port 647 des deux côtés, `load balance max seconds 3`, et sur le
+   primaire `mclt {mclt}` et `split 128` ;
+2. sur les deux serveurs, déclarez le réseau `lan2` avec la plage placée dans un `pool`
+   rattaché à cette relation, le routeur `{router}` et la réservation de `m4`. La
+   configuration de `lan1` (plages disjointes) ne change pas ;
+3. relancez les deux serveurs et attendez `Both servers normal` dans leurs journaux ;
+4. sur `r1`, faites suivre les demandes aux **deux** serveurs (dans cette maquette `srv2`
+   voit déjà passer les demandes relayées vers `srv1`, à cause du concentrateur ; sur un
+   réseau commuté réel il ne les recevrait que grâce à cette configuration).
+
+Essais : redemandez un bail sur `m3` (`ifdown eth0` puis `ifup eth0`) en capturant sur
+`m3`, notez la durée du bail, puis celle obtenue au premier renouvellement. Arrêtez `srv1`
+et vérifiez que `m3` obtient toujours une adresse ; **relancez `srv1`**.
+""": """
+`lan2` hängt noch allein von `srv1` ab. Statt seinen Bereich aufzuteilen, lassen Sie
+`srv1` und `srv2` **denselben Bereich** (`{c_min}` bis `{c_max}`) über das Protokoll
+**Failover** gemeinsam nutzen (siehe Reiter Informationen, Abschnitt @@ref:servers@@):
+
+1. deklarieren Sie auf `srv1` (**primär**) und `srv2` (**sekundär**) die Beziehung
+   `failover peer` mit Port 647 auf beiden Seiten, `load balance max seconds 3` und auf dem
+   primären Server `mclt {mclt}` und `split 128`;
+2. deklarieren Sie auf beiden Servern das Netz `lan2` mit dem Bereich in einem `pool`, der an
+   diese Beziehung gebunden ist, dem Router `{router}` und der Reservierung von `m4`. Die
+   Konfiguration von `lan1` (disjunkte Bereiche) ändert sich nicht;
+3. starten Sie beide Server neu und warten Sie auf `Both servers normal` in ihren Journalen;
+4. lassen Sie auf `r1` die Anfragen an **beide** Server weiterleiten (in diesem Aufbau sieht `srv2`
+   die an `srv1` weitergeleiteten Anfragen bereits vorbeikommen, wegen des Hubs; in einem
+   realen geswitchten Netz würde er sie nur dank dieser Konfiguration erhalten).
+
+Versuche: Fordern Sie auf `m3` erneut eine Lease an (`ifdown eth0`, dann `ifup eth0`), während Sie auf
+`m3` mitschneiden, notieren Sie die Leasedauer und dann die bei der ersten Erneuerung erhaltene. Halten Sie `srv1` an
+und prüfen Sie, dass `m3` weiterhin eine Adresse erhält; **starten Sie `srv1` wieder**.
+""",
+        """**Sommaire**
+""": """**Inhalt**
+""",
+        'Adresse fixe pour m2': "Feste Adresse für m2",
+        'Capturer les échanges de trames': "Den Austausch der Frames mitschneiden",
+        'Client DHCP et observation du protocole': "DHCP-Client und Beobachtung des Protokolls",
+        'DHCP (Dynamic Host Configuration Protocol)': "DHCP: dynamische Host-Konfiguration",
+        "Distribuer d'autres routes statiques": "Weitere statische Routen verteilen",
+        'Failover pour lan2': "Failover für lan2",
+        'Introduction': "Einführung",
+        "La vie d'un bail": "Das Leben einer Lease",
+        'Le client : dhclient et ifupdown': "Der Client: dhclient und ifupdown",
+        'Le format des messages et les options': "Das Format der Nachrichten und die Optionen",
+        'Le relais DHCP': "Das DHCP-Relay",
+        'Le serveur : dhcpd': "Der Server: dhcpd",
+        "Obtention d'un bail": "Erhalt einer Lease",
+        'Organisation du TP': "Aufbau des Labors",
+        'Partie 1 — Client DHCP et observation du protocole': "Teil 1 — DHCP-Client und Beobachtung des Protokolls",
+        'Partie 2 — Serveur DHCP sur srv1': "Teil 2 — DHCP-Server auf srv1",
+        'Partie 3 — Adresse fixe pour m2': "Teil 3 — Feste Adresse für m2",
+        'Partie 4 — Routes distribuées par DHCP': "Teil 4 — Per DHCP verteilte Routen",
+        'Partie 5 — Second serveur DHCP sur lan1': "Teil 5 — Zweiter DHCP-Server in lan1",
+        'Partie 6 — Relais DHCP pour lan2': "Teil 6 — DHCP-Relay für lan2",
+        'Partie 7 — Failover pour lan2': "Teil 7 — Failover für lan2",
+        'Plusieurs serveurs sur un même réseau': "Mehrere Server in einem Netz",
+        'Relais DHCP pour lan2': "DHCP-Relay für lan2",
+        'Routes distribuées par DHCP': "Per DHCP verteilte Routen",
+        'Second serveur DHCP sur lan1': "Zweiter DHCP-Server in lan1",
+        'Serveur DHCP sur srv1': "DHCP-Server auf srv1",
+        'Sécurité': "Sicherheit",
+        'adresse MAC de m2 et absence de bail enregistré': "MAC-Adresse von m2 und fehlende eingetragene Lease",
+        'adresse proposée par srv1 dans la plage {a_min} – {a_max}': "von srv1 angebotene Adresse im Bereich {a_min} – {a_max}",
+        'adresse proposée sur lan2 dans la plage {c_min} – {c_max}': "in lan2 angebotene Adresse im Bereich {c_min} – {c_max}",
+        "adresses IP et MAC d'un DHCPDISCOVER": "IP- und MAC-Adressen eines DHCPDISCOVER",
+        'configuration persistante de m0': "dauerhafte Konfiguration von m0",
+        'configuration persistante de m2': "dauerhafte Konfiguration von m2",
+        'configuration persistante de m3 et m4': "dauerhafte Konfiguration von m3 und m4",
+        'dhcpd de srv1 lancé sur eth0 uniquement': "dhcpd von srv1 nur auf eth0 gestartet",
+        'dhcpd tourne sur srv1': "dhcpd läuft auf srv1",
+        'dhcpd tourne sur srv2, sur eth0 uniquement': "dhcpd läuft auf srv2, nur auf eth0",
+        "dhcrelay tourne sur r1 vers srv1 (et r1 n'est pas serveur DHCP)": "dhcrelay läuft auf r1 zu srv1 (und r1 ist kein DHCP-Server)",
+        'durée de bail maximale de srv1': "maximale Leasedauer von srv1",
+        'durée de bail par défaut de srv1': "Standard-Leasedauer von srv1",
+        'durée du premier bail et nombre de serveurs qui répondent': "Dauer der ersten Lease und Anzahl der antwortenden Server",
+        "durée obtenue quand le client demande un bail d'un jour": "erhaltene Dauer, wenn der Client eine Lease von einem Tag anfordert",
+        "effet d'une option 121 sans route par défaut": "Wirkung einer Option 121 ohne Default-Route",
+        "giaddr et adresse source de l'offre reçue par m3": "giaddr und Quelladresse des von m3 empfangenen Angebots",
+        'identifiant du serveur dans le bail de m3 et choix du réseau par le serveur': "Serverkennung in der Lease von m3 und Wahl des Netzes durch den Server",
+        'identifiant du serveur et durée du bail de m0': "Serverkennung und Leasedauer von m0",
+        "l'option 121 de srv1 contient aussi la route par défaut": "die Option 121 von srv1 enthält auch die Default-Route",
+        'le relais fait suivre les demandes à srv1 et à srv2': "das Relay leitet die Anfragen an srv1 und an srv2 weiter",
+        "libération et renouvellement d'un bail": "Freigabe und Erneuerung einer Lease",
+        'm0 a obtenu son adresse et sa route par défaut par DHCP': "m0 hat seine Adresse und seine Default-Route per DHCP erhalten",
+        'm0 résout le nom srv1': "m0 löst den Namen srv1 auf",
+        'm1 (configuration persistante) joint srv0 et résout son nom': "m1 (dauerhafte Konfiguration) erreicht srv0 und löst seinen Namen auf",
+        'm1 a obtenu par DHCP une adresse dynamique de lan1 et sa route par défaut': "m1 hat per DHCP eine dynamische Adresse aus lan1 und seine Default-Route erhalten",
+        'm1 a reçu par DHCP la route vers lan3 et garde sa route par défaut': "m1 hat per DHCP die Route zu lan3 erhalten und behält seine Default-Route",
+        'm1 joint srv3': "m1 erreicht srv3",
+        'm2 (adresse fixe) a reçu les mêmes routes': "m2 (feste Adresse) hat dieselben Routen erhalten",
+        'm2 a obtenu {m2} par DHCP': "m2 hat {m2} per DHCP erhalten",
+        'm3 a obtenu par DHCP une adresse dynamique de lan2 et sa route par défaut': "m3 hat per DHCP eine dynamische Adresse aus lan2 und seine Default-Route erhalten",
+        'm3 joint srv0 et résout son nom': "m3 erreicht srv0 und löst seinen Namen auf",
+        'm4 a obtenu {m4} par DHCP': "m4 hat {m4} per DHCP erhalten",
+        'masque et routeur par défaut proposés par srv1': "von srv1 angebotene Maske und Default-Router",
+        'masque et routeur par défaut proposés sur lan2': "in lan2 angebotene Maske und Default-Router",
+        'nom de domaine proposé par srv1': "von srv1 angebotener Domainname",
+        "nombre d'offres reçues par m1": "Anzahl der von m1 empfangenen Angebote",
+        'offre non retenue et risque des plages communes': "nicht angenommenes Angebot und Risiko gemeinsamer Bereiche",
+        'ordre des quatre messages': "Reihenfolge der vier Nachrichten",
+        'ports UDP du serveur et du client': "UDP-Ports des Servers und des Clients",
+        'relation failover déclarée et en état normal sur srv1 et srv2': "Failover-Beziehung auf srv1 und srv2 deklariert und im Zustand normal",
+        'routeur, serveur DNS et domaine reçus par m0': "von m0 empfangene Router, DNS-Server und Domain",
+        'serveur DNS proposé par srv1': "von srv1 angebotener DNS-Server",
+        'srv1 distribue la route vers lan3 par r2 (option 121)': "srv1 verteilt die Route zu lan3 über r2 (Option 121)",
+        'srv1 et srv2 servent la plage de lan2 en failover (bail limité au MCLT)': "srv1 und srv2 versorgen den Bereich von lan2 im Failover (Lease auf die MCLT begrenzt)",
+        "srv1 propose {m2} à l'adresse MAC de m2": "srv1 bietet der MAC-Adresse von m2 {m2} an",
+        "srv1 propose {m4} à l'adresse MAC de m4": "srv1 bietet der MAC-Adresse von m4 {m4} an",
+        'srv1 refuse (DHCPNAK) une adresse étrangère au réseau': "srv1 lehnt eine netzfremde Adresse ab (DHCPNAK)",
+        'srv1 répond sur lan2 à travers le relais (giaddr {giaddr})': "srv1 antwortet in lan2 über das Relay (giaddr {giaddr})",
+        'srv1 répond à un DHCPDISCOVER sur lan1': "srv1 antwortet auf einen DHCPDISCOVER in lan1",
+        'srv2 distribue les mêmes routes que srv1 (option 121)': "srv2 verteilt dieselben Routen wie srv1 (Option 121)",
+        "srv2 propose aussi {m2} à l'adresse MAC de m2": "srv2 bietet der MAC-Adresse von m2 ebenfalls {m2} an",
+        "srv2 propose aussi {m4} à l'adresse MAC de m4": "srv2 bietet der MAC-Adresse von m4 ebenfalls {m4} an",
+        'srv2 propose les mêmes options et durées de bail que srv1': "srv2 bietet dieselben Optionen und Leasedauern wie srv1 an",
+        'srv2 propose une adresse de la plage {b_min} – {b_max}': "srv2 bietet eine Adresse aus dem Bereich {b_min} – {b_max} an",
+        'srv2 refuse (DHCPNAK) une adresse étrangère au réseau': "srv2 lehnt eine netzfremde Adresse ab (DHCPNAK)",
+        "valeur de l'option 121 dans le bail de m1": "Wert der Option 121 in der Lease von m1",
+        'état du bail de m1 dans dhcpd.leases': "Zustand der Lease von m1 in dhcpd.leases",
     },
 }

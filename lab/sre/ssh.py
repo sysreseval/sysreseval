@@ -696,6 +696,7 @@ class Grade(Grade0):
 
         self.question_dummy(
             title=tr("Connection à la machine m0"),
+            hash="cee46fba012242a730fcba3bdb53a5df07eb3e9b29a38fd0267df2dcdb45bee0",
             description=tr("""
 - Toutes les connections se feront à partir de la machine **`m0`** sous l'identifiant
 **`admin`** (mot de passe **`admin`**).
@@ -720,6 +721,7 @@ class Grade(Grade0):
         self.question_dummy(
             section=self.section(0),
             title=tr("Connection ssh avec un mot de passe"),
+            hash="90704227c86b218500d5916dd61c5bf67cd3dad61f84e3bc50df89599c793a3e",
             description=tr(r"""
 Connectez-vous avec ssh vers la machine `m1` sous l'identifiant **`alpha`** et le mot de passe **`alpha1`**
 """)
@@ -747,6 +749,7 @@ ligne `Accepted password for alpha` dans `/var/log/auth.log` de `m1`.
         self.question_dummy(
             section=self.section(0),
             title=tr("Connection ssh avec une clé"),
+            hash="9cef9254b4bafcbc7a0613e398188dd073b10c13ea6978ebd054f770d2f417e6",
             description=tr(r"""
 Connectez-vous avec ssh vers la machine `r1` sous l'identifiant **`alpha`** et la clé privée `/home/admin/key1` dont le mot de passe est **`abcde`**
         """)
@@ -776,6 +779,7 @@ cherche `Accepted publickey for alpha` dans `/var/log/auth.log` de `r1`.
         question_agent_ssh = self.question_form(
             section=self.section(0),
             title=tr("Utilisation d'un agent ssh"),
+            hash="5a1f9a3c7bc64088ac95b7c817c7179dd931da09ae14255405e80faf1c67507e",
             description=tr(r"""
 - Démarrez l'agent `ssh` sur la machine `m0` puis ajouter la clé privée `~admin/key1` à cet agent.
 - Utiliser l'agent pour vous connecter à `r1` sous l'identifiant **`beta`** puis à `m5` sous l'identifiant **`beta`**.
@@ -874,6 +878,7 @@ agents (`ssh-add -L` sur les sockets `/tmp/ssh-*/agent.*`) et, dans le journal d
         self.question_dummy(
             section=self.section(0),
             title=tr("Création et utilisation d'une clé ssh"),
+            hash="a9578649613cf6983e8ca0e2f2fb516c85a94c5bcc071591f825becfc2ce7c7e",
             description=tr(r"""
 - Créez sur `m0` une clé ssh RSA de 4096 bits nommée '/home/admin/key2' et pourvue du mot de passe `123456`
 - Transférez cette clé sur le compte de l'utilisateur `alpha` (mot de passe : `alpha1`) sur les machines `m2`, `m3`, `m4`.
@@ -929,6 +934,7 @@ et la présence de la clé publique dans `authorized_keys` de `alpha` sur les tr
         self.question_dummy(
             section=self.section(0),
             title=tr("Suppression de la connnection ssh par mot de passe"),
+            hash="2b491cbce7ab3b0e3f203c8234a07522b3ba48bb1e811d14f58b0a446cbd9fb9",
             description=tr(r"""
 - Interdisez la connection par mot de passe sur `m3` (vous pourrez utiliser `su` ou `sudo` pour devenir administrateur de la machine).
 - Vérifiez ensuite que vous pouvez toujours vous connecter à `m3` avec une clé et que ce n'est plus possible de se connecter avec un mot de passe.
@@ -968,6 +974,7 @@ L'évaluation tente depuis `m0` une connexion par mot de passe vers `m3` (`Prefe
         self.question_dummy(
             section=self.section(0),
             title=tr("Utilisation de dsh"),
+            hash="b8aea00b95321c04e5822949358b064133150c2a8e3023379be89d3721adacc6",
             description=tr(r"Utiliser `dsh` pour créer ***simultanément*** sur `m2`, `m3` et `m4` un fichier nommé "
             """`/home/alpha/HELLO` et contenant le mot "Hello"
                             """)
@@ -1753,6 +1760,748 @@ dsh -c -m alpha@m2,alpha@m3,alpha@m4 -- 'echo Hello > /home/alpha/HELLO'
 `-r ssh` unnecessary. The evaluation requires the same content and the **same modification time** (to
 the second) on the three machines: a sequential run, without `-c` or with three `ssh` by hand, usually
 gives different times.
+""",
+    },
+    'de': {
+        """
+### 1. Connexion par mot de passe
+
+```
+ssh utilisateur@machine            # demande le mot de passe de `utilisateur`
+ssh -p 2222 utilisateur@machine    # port non standard
+ssh -v utilisateur@machine         # mode verbeux (-vv, -vvv pour plus de détails)
+```
+
+À la première connexion, l'**empreinte** de la clé publique du serveur est affichée et
+mémorisée dans `~/.ssh/known_hosts`. Si elle change ensuite, `ssh` refuse de se connecter
+(protection contre les attaques *man-in-the-middle*).
+
+---
+
+""": """
+### 1. Anmeldung mit Passwort
+
+```
+ssh benutzer@maschine              # fragt nach dem Passwort von `benutzer`
+ssh -p 2222 benutzer@maschine      # Nicht-Standard-Port
+ssh -v benutzer@maschine           # ausführlicher Modus (-vv, -vvv für mehr Details)
+```
+
+Bei der ersten Verbindung wird der **Fingerprint** des öffentlichen Schlüssels des Servers angezeigt und
+in `~/.ssh/known_hosts` gespeichert. Ändert er sich später, verweigert `ssh` die Verbindung
+(Schutz vor *Man-in-the-Middle*-Angriffen).
+
+---
+
+""",
+        """
+### 10. Exécution parallèle avec `dsh`
+
+`dsh` (*distributed shell*) lance la **même** commande sur plusieurs machines en s'appuyant
+sur ssh :
+
+```
+dsh -m m2,m3,m4 -c -- 'echo Hello > /home/alpha/HELLO'
+```
+
+L'option `-c` (*concurrent*) déclenche l'exécution simultanée sur toutes les cibles.
+
+---
+
+""": """
+### 10. Parallele Ausführung mit `dsh`
+
+`dsh` (*distributed shell*) führt **denselben** Befehl auf mehreren Maschinen aus und stützt sich
+dabei auf ssh:
+
+```
+dsh -m m2,m3,m4 -c -- 'echo Hello > /home/alpha/HELLO'
+```
+
+Die Option `-c` (*concurrent*) löst die gleichzeitige Ausführung auf allen Zielen aus.
+
+---
+
+""",
+        """
+### 2. Clés d'identification des machines (clés d'hôte)
+
+Chaque serveur SSH possède une paire de clés **d'hôte** générée automatiquement à
+l'installation du démon `sshd`. Elles identifient la **machine**, pas les utilisateurs,
+et sont stockées dans `/etc/ssh/` :
+
+```
+/etc/ssh/ssh_host_ed25519_key       # privée (mode 600, root)
+/etc/ssh/ssh_host_ed25519_key.pub   # publique (mode 644)
+/etc/ssh/ssh_host_rsa_key
+/etc/ssh/ssh_host_rsa_key.pub
+/etc/ssh/ssh_host_ecdsa_key
+/etc/ssh/ssh_host_ecdsa_key.pub
+```
+
+Lors d'une connexion, le serveur prouve son identité au client en signant un défi avec
+sa clé privée d'hôte. Le client vérifie cette signature avec la clé publique enregistrée
+dans son `~/.ssh/known_hosts` (ou dans `/etc/ssh/ssh_known_hosts` pour une configuration
+système).
+
+Afficher l'empreinte d'une clé d'hôte :
+```
+ssh-keygen -lf /etc/ssh/ssh_host_ed25519_key.pub
+```
+
+Régénérer les clés d'hôte (par exemple après un clonage de machine) :
+```
+rm /etc/ssh/ssh_host_*
+dpkg-reconfigure openssh-server
+```
+
+Si la clé d'un serveur change (réinstallation, clonage), le client refuse la connexion
+avec un message d'avertissement. Pour retirer l'ancienne entrée du `known_hosts` :
+```
+ssh-keygen -R machine
+```
+
+---
+
+""": """
+### 2. Identifikationsschlüssel der Maschinen (Host-Schlüssel)
+
+Jeder SSH-Server besitzt ein **Host**-Schlüsselpaar, das bei der Installation des Daemons `sshd`
+automatisch erzeugt wird. Diese Schlüssel identifizieren die **Maschine**, nicht die Benutzer,
+und liegen in `/etc/ssh/`:
+
+```
+/etc/ssh/ssh_host_ed25519_key       # privat (Modus 600, root)
+/etc/ssh/ssh_host_ed25519_key.pub   # öffentlich (Modus 644)
+/etc/ssh/ssh_host_rsa_key
+/etc/ssh/ssh_host_rsa_key.pub
+/etc/ssh/ssh_host_ecdsa_key
+/etc/ssh/ssh_host_ecdsa_key.pub
+```
+
+Bei einer Verbindung beweist der Server dem Client seine Identität, indem er eine Challenge mit
+seinem privaten Host-Schlüssel signiert. Der Client prüft diese Signatur mit dem öffentlichen Schlüssel,
+der in seiner `~/.ssh/known_hosts` (oder in `/etc/ssh/ssh_known_hosts` für eine systemweite
+Konfiguration) gespeichert ist.
+
+Den Fingerprint eines Host-Schlüssels anzeigen:
+```
+ssh-keygen -lf /etc/ssh/ssh_host_ed25519_key.pub
+```
+
+Die Host-Schlüssel neu erzeugen (zum Beispiel nach dem Klonen einer Maschine):
+```
+rm /etc/ssh/ssh_host_*
+dpkg-reconfigure openssh-server
+```
+
+Ändert sich der Schlüssel eines Servers (Neuinstallation, Klonen), verweigert der Client die Verbindung
+mit einer Warnmeldung. So entfernen Sie den alten Eintrag aus `known_hosts`:
+```
+ssh-keygen -R maschine
+```
+
+---
+
+""",
+        """
+### 3. Authentification par clé (recommandée)
+
+On génère sur le **client** une paire **clé privée / clé publique** :
+
+```
+ssh-keygen -t ed25519 -f ~/.ssh/ma_cle
+```
+ou 
+```      
+ssh-keygen -t rsa -b 4096 -f ~/.ssh/ma_cle 
+```
+
+- L'option `-t` détermine le crypto-système utilisé, l'option `-b` sert à indiquer la taille de la clé (en bits).
+- Une *passphrase* peut protéger la clé privée : la clé privée est chiffrée avant de la stocker.
+- Deux fichiers sont créés : `ma_cle` (privée, **mode 600**) et `ma_cle.pub` (publique).
+
+On dépose la clé **publique** dans le fichier `~/.ssh/authorized_keys` du compte cible par :
+
+```
+ssh-copy-id -i ~/.ssh/ma_cle.pub utilisateur@machine
+```
+
+Puis on se connecte sans mot de passe :
+
+```
+ssh -i ~/.ssh/ma_cle utilisateur@machine
+```
+
+
+Le fichier `~/.ssh/authorized_keys` contient toutes les clés publiques permettant de se connecter sur le compte de l'utilisateur.
+Il est possible de le modifier à la main en ajoutant simplement une clé publique à la fin du fichier mais attention, 
+SSH ne fonctionnera pas si le propriétaire des fichiers n'est pas l'utilisateur du compte ou si les permissions d'accès
+sont trop ouvertes.
+
+Sur le client comme sur le serveur on doit avoir :
+
+- `~/.ssh`                  → **700**
+- clé privée (`ma_cle`)     → **600**
+- `~/.ssh/authorized_keys`  → **600**
+- propriétaire = utilisateur du compte
+
+---
+
+
+---
+
+""": """
+### 3. Authentifizierung per Schlüssel (empfohlen)
+
+Auf dem **Client** wird ein Paar aus **privatem Schlüssel / öffentlichem Schlüssel** erzeugt:
+
+```
+ssh-keygen -t ed25519 -f ~/.ssh/ma_cle
+```
+oder
+```
+ssh-keygen -t rsa -b 4096 -f ~/.ssh/ma_cle
+```
+
+- Die Option `-t` bestimmt das verwendete Kryptosystem, die Option `-b` gibt die Schlüssellänge (in Bit) an.
+- Eine *Passphrase* kann den privaten Schlüssel schützen: Der private Schlüssel wird vor dem Speichern verschlüsselt.
+- Es werden zwei Dateien angelegt: `ma_cle` (privat, **Modus 600**) und `ma_cle.pub` (öffentlich).
+
+Den **öffentlichen** Schlüssel hinterlegt man in der Datei `~/.ssh/authorized_keys` des Zielkontos mit:
+
+```
+ssh-copy-id -i ~/.ssh/ma_cle.pub benutzer@maschine
+```
+
+Danach meldet man sich ohne Passwort an:
+
+```
+ssh -i ~/.ssh/ma_cle benutzer@maschine
+```
+
+
+Die Datei `~/.ssh/authorized_keys` enthält alle öffentlichen Schlüssel, mit denen man sich am Konto des Benutzers anmelden kann.
+Man kann sie von Hand bearbeiten, indem man einfach einen öffentlichen Schlüssel an das Ende der Datei anhängt, aber Vorsicht:
+SSH funktioniert nicht, wenn die Dateien nicht dem Benutzer des Kontos gehören oder wenn die Zugriffsrechte
+zu weit offen sind.
+
+Auf dem Client wie auf dem Server muss gelten:
+
+- `~/.ssh`                       → **700**
+- privater Schlüssel (`ma_cle`)  → **600**
+- `~/.ssh/authorized_keys`       → **600**
+- Eigentümer = Benutzer des Kontos
+
+---
+
+
+---
+
+""",
+        """
+### 4. Agent SSH
+
+L'agent retient en mémoire les clés déverrouillées : on ne tape la *passphrase* qu'une fois.
+
+```
+eval $(ssh-agent)         # lance l'agent, exporte SSH_AUTH_SOCK et SSH_AGENT_PID
+ssh-add ~/.ssh/ma_cle     # charge la clé (passphrase demandée une fois)
+ssh-add -l                # liste les clés chargées
+ssh-add -D                # vide l'agent
+ssh utilisateur@machine   # la clé est utilisée automatiquement
+```
+
+---
+
+""": """
+### 4. SSH-Agent
+
+Der Agent hält entsperrte Schlüssel im Speicher: Die *Passphrase* gibt man nur einmal ein.
+
+```
+eval $(ssh-agent)         # startet den Agenten, exportiert SSH_AUTH_SOCK und SSH_AGENT_PID
+ssh-add ~/.ssh/ma_cle     # lädt den Schlüssel (die Passphrase wird einmal abgefragt)
+ssh-add -l                # listet die geladenen Schlüssel auf
+ssh-add -D                # leert den Agenten
+ssh benutzer@maschine     # der Schlüssel wird automatisch verwendet
+```
+
+---
+
+""",
+        """
+### 5. Rebond et *agent forwarding*
+
+Pour atteindre `m5` qui n'est pas joignable directement, on rebondit via `r1`. Plutôt que
+de copier la clé privée sur `r1` (mauvaise pratique), on **transfère l'agent** : les
+opérations cryptographiques sont déléguées à l'agent qui tourne sur le poste initial.
+
+Activation ponctuelle :
+```
+ssh -A utilisateur@r1
+ssh utilisateur@m5        # depuis r1, utilise l'agent de m0
+```
+
+Ou dans `~/.ssh/config` du client :
+```
+Host r1
+    ForwardAgent yes
+```
+
+On peut aussi enchaîner directement avec `-J` (*ProxyJump*) :
+```
+ssh -J alpha@r1 beta@m5
+```
+
+---
+
+""": """
+### 5. Jump-Host und *Agent Forwarding*
+
+Um `m5` zu erreichen, das nicht direkt zugänglich ist, springt man über `r1`. Statt
+den privaten Schlüssel auf `r1` zu kopieren (schlechte Praxis), **leitet man den Agenten weiter**: Die
+kryptografischen Operationen werden an den Agenten delegiert, der auf dem Ausgangsrechner läuft.
+
+Einmalige Aktivierung:
+```
+ssh -A benutzer@r1
+ssh benutzer@m5           # von r1 aus, verwendet den Agenten von m0
+```
+
+Oder in der `~/.ssh/config` des Clients:
+```
+Host r1
+    ForwardAgent yes
+```
+
+Mit `-J` (*ProxyJump*) kann man die Sprünge auch direkt verketten:
+```
+ssh -J alpha@r1 beta@m5
+```
+
+---
+
+""",
+        """
+### 6. Fichier `~/.ssh/config` (côté client)
+
+Utiliser `man ssh_config` pour une documentation complète.
+
+Évite de retaper les options à chaque connexion :
+
+```
+Host m1
+    HostName 10.0.0.12
+    User alpha
+    IdentityFile ~/.ssh/ma_cle
+    ForwardAgent yes
+```
+
+Puis simplement : `ssh m1`.
+
+---
+
+""": """
+### 6. Datei `~/.ssh/config` (Client-Seite)
+
+Eine vollständige Dokumentation liefert `man ssh_config`.
+
+Erspart es, die Optionen bei jeder Verbindung erneut einzugeben:
+
+```
+Host m1
+    HostName 10.0.0.12
+    User alpha
+    IdentityFile ~/.ssh/ma_cle
+    ForwardAgent yes
+```
+
+Danach einfach: `ssh m1`.
+
+---
+
+""",
+        """
+### 7. Configuration du serveur (`/etc/ssh/sshd_config`)
+
+Utiliser `man sshd_config` pour une documentation complète. Quelques paramètres :
+
+| Directive                | Effet                                                  |
+|--------------------------|--------------------------------------------------------|
+| `Port 22`                | Port d'écoute du démon                                 |
+| `PermitRootLogin no`     | Interdit la connexion directe en `root`                |
+| `PasswordAuthentication no` | Force l'usage des clés (désactive les mots de passe) |
+
+Après modification :
+```
+systemctl restart ssh
+```
+
+---
+
+""": """
+### 7. Konfiguration des Servers (`/etc/ssh/sshd_config`)
+
+Eine vollständige Dokumentation liefert `man sshd_config`. Einige Parameter:
+
+| Direktive                   | Wirkung                                                 |
+|-----------------------------|---------------------------------------------------------|
+| `Port 22`                   | Port, auf dem der Daemon lauscht                        |
+| `PermitRootLogin no`        | Verbietet die direkte Anmeldung als `root`              |
+| `PasswordAuthentication no` | Erzwingt die Verwendung von Schlüsseln (deaktiviert die Passwörter) |
+
+Nach einer Änderung:
+```
+systemctl restart ssh
+```
+
+---
+
+""",
+        """
+### 8. Transfert de fichiers par SSH
+
+```
+scp fichier  utilisateur@machine:/chemin/        # copie d'un fichier
+scp -r dossier utilisateur@machine:.             # copie récursive
+sftp utilisateur@machine                         # session interactive
+```
+
+`rsync` utilise aussi `ssh` pour synchroniser des fichiers ou répertoires d'une machine à une autre.
+
+---
+
+""": """
+### 8. Dateiübertragung über SSH
+
+```
+scp datei  benutzer@maschine:/pfad/          # Kopie einer Datei
+scp -r ordner benutzer@maschine:.            # rekursive Kopie
+sftp benutzer@maschine                       # interaktive Sitzung
+```
+
+Auch `rsync` verwendet `ssh`, um Dateien oder Verzeichnisse von einer Maschine auf eine andere zu synchronisieren.
+
+---
+
+""",
+        """
+### 9. Tunnels SSH (port forwarding)
+
+```
+ssh -L 8080:cible:80  utilisateur@gw    # local 8080 -> cible:80 via gw
+ssh -R 9000:localhost:22 utilisateur@public     # expose son port 22 depuis "public"
+ssh -D 1080 utilisateur@gw              # proxy SOCKS local
+```
+
+---
+
+""": """
+### 9. SSH-Tunnel (Portweiterleitung)
+
+```
+ssh -L 8080:ziel:80  benutzer@gw        # lokal 8080 -> ziel:80 über gw
+ssh -R 9000:localhost:22 benutzer@public        # macht den eigenen Port 22 von "public" aus erreichbar
+ssh -D 1080 benutzer@gw                 # lokaler SOCKS-Proxy
+```
+
+---
+
+""",
+        """
+**SSH** (*Secure Shell*) est un protocole qui établit une connexion **chiffrée** et **authentifiée**
+entre un client et un serveur à travers un réseau non sûr. Il sert à administrer une machine
+à distance, transférer des fichiers et créer des tunnels.
+
+Côté serveur : démon `sshd` (port TCP 22 par défaut), configuration dans `/etc/ssh/sshd_config` et `/etc/ssh/sshd_config.d`.
+
+Côté client : commande `ssh`, configuration dans `~/.ssh/config` (ou `/etc/ssh/ssh_config` et `/etc/ssh/ssh_config.d`).
+
+---
+""": """
+**SSH** (*Secure Shell*) ist ein Protokoll, das eine **verschlüsselte** und **authentifizierte** Verbindung
+zwischen einem Client und einem Server über ein unsicheres Netz herstellt. Es dient dazu, eine Maschine
+aus der Ferne zu administrieren, Dateien zu übertragen und Tunnel aufzubauen.
+
+Server-Seite: Daemon `sshd` (standardmäßig TCP-Port 22), Konfiguration in `/etc/ssh/sshd_config` und `/etc/ssh/sshd_config.d`.
+
+Client-Seite: Befehl `ssh`, Konfiguration in `~/.ssh/config` (oder `/etc/ssh/ssh_config` und `/etc/ssh/ssh_config.d`).
+
+---
+""",
+        """
+- Créez sur `m0` une clé ssh RSA de 4096 bits nommée '/home/admin/key2' et pourvue du mot de passe `123456`
+- Transférez cette clé sur le compte de l'utilisateur `alpha` (mot de passe : `alpha1`) sur les machines `m2`, `m3`, `m4`.
+- Testez que vous pouvez bien vous connecter sur ces 3 machines sous le compte `alpha` à partir de `m0` en utilisant cette clé
+                """: """
+- Erstellen Sie auf `m0` einen RSA-ssh-Schlüssel mit 4096 Bit namens '/home/admin/key2', der mit dem Passwort `123456` geschützt ist
+- Übertragen Sie diesen Schlüssel auf das Konto des Benutzers `alpha` (Passwort: `alpha1`) auf den Maschinen `m2`, `m3`, `m4`.
+- Testen Sie, ob Sie sich von `m0` aus mit diesem Schlüssel unter dem Konto `alpha` an diesen 3 Maschinen anmelden können
+                """,
+        """
+- Démarrez l'agent `ssh` sur la machine `m0` puis ajouter la clé privée `~admin/key1` à cet agent.
+- Utiliser l'agent pour vous connecter à `r1` sous l'identifiant **`beta`** puis à `m5` sous l'identifiant **`beta`**.
+- Copiez dans la case réponse ci-dessous le contenu du fichier `/home/beta/secret` :
+@@{secret:.+}@@
+        """: """
+- Starten Sie den `ssh`-Agenten auf der Maschine `m0` und fügen Sie diesem Agenten anschließend den privaten Schlüssel `~admin/key1` hinzu.
+- Verwenden Sie den Agenten, um sich an `r1` als Benutzer **`beta`** und anschließend an `m5` als Benutzer **`beta`** anzumelden.
+- Kopieren Sie den Inhalt der Datei `/home/beta/secret` in das Antwortfeld unten:
+@@{secret:.+}@@
+        """,
+        """
+- Interdisez la connection par mot de passe sur `m3` (vous pourrez utiliser `su` ou `sudo` pour devenir administrateur de la machine).
+- Vérifiez ensuite que vous pouvez toujours vous connecter à `m3` avec une clé et que ce n'est plus possible de se connecter avec un mot de passe.
+                """: """
+- Verbieten Sie die Anmeldung per Passwort auf `m3` (Sie können `su` oder `sudo` verwenden, um Administrator der Maschine zu werden).
+- Prüfen Sie anschließend, ob Sie sich weiterhin mit einem Schlüssel an `m3` anmelden können und eine Anmeldung mit einem Passwort nicht mehr möglich ist.
+                """,
+        """
+- Toutes les connections se feront à partir de la machine **`m0`** sous l'identifiant
+**`admin`** (mot de passe **`admin`**).
+
+- Les fichiers **`/etc/hosts`** (sur toutes les machines) contiennent les adresses IP des différentes machines.
+        """: """
+- Alle Verbindungen erfolgen von der Maschine **`m0`** aus unter dem Benutzer
+**`admin`** (Passwort **`admin`**).
+
+- Die Dateien **`/etc/hosts`** (auf allen Maschinen) enthalten die IP-Adressen der verschiedenen Maschinen.
+        """,
+        """
+Connectez-vous avec ssh vers la machine `m1` sous l'identifiant **`alpha`** et le mot de passe **`alpha1`**
+""": """
+Melden Sie sich per ssh an der Maschine `m1` als Benutzer **`alpha`** mit dem Passwort **`alpha1`** an
+""",
+        """
+Connectez-vous avec ssh vers la machine `r1` sous l'identifiant **`alpha`** et la clé privée `/home/admin/key1` dont le mot de passe est **`abcde`**
+        """: """
+Melden Sie sich per ssh an der Maschine `r1` als Benutzer **`alpha`** mit dem privaten Schlüssel `/home/admin/key1` an, dessen Passwort **`abcde`** lautet
+        """,
+        'Connection ssh avec un mot de passe': "SSH-Verbindung mit einem Passwort",
+        'Connection ssh avec une clé': "SSH-Verbindung mit einem Schlüssel",
+        'Connection à la machine m0': "Verbindung zur Maschine m0",
+        'Connexion par ssh sur m1 avec identification par mot de passe': "SSH-Verbindung zu m1 mit Authentifizierung per Passwort",
+        "Connexion par ssh sur m5 (sous l'utilisateur beta) avec identification par clé et utilisation d'un agent": "SSH-Verbindung zu m5 (als Benutzer beta) mit Authentifizierung per Schlüssel und Verwendung eines Agenten",
+        "Connexion par ssh sur r1 (sous l'utilisateur alpha) avec identification par clé": "SSH-Verbindung zu r1 (als Benutzer alpha) mit Authentifizierung per Schlüssel",
+        "Connexion par ssh sur r1 (sous l'utilisateur beta) avec identification par clé et utilisation d'un agent": "SSH-Verbindung zu r1 (als Benutzer beta) mit Authentifizierung per Schlüssel und Verwendung eines Agenten",
+        'Création de la clé key2 sur m0': "Erstellung des Schlüssels key2 auf m0",
+        "Création et utilisation d'une clé ssh": "Erstellung und Verwendung eines ssh-Schlüssels",
+        "Création simultanée d'un fichier sur plusieurs machines": "Gleichzeitige Erstellung einer Datei auf mehreren Maschinen",
+        'La clé key2 est bien installée sur les machines m2, m3, m4 comme demandé': "Der Schlüssel key2 ist wie verlangt auf den Maschinen m2, m3, m4 installiert",
+        'La contenu de /home/beta/secret sur m5 est correct': "Der Inhalt von /home/beta/secret auf m5 ist korrekt",
+        'Suppression de la connection ssh par mot de passe sur m3': "Deaktivierung der ssh-Anmeldung per Passwort auf m3",
+        'Suppression de la connnection ssh par mot de passe': "Deaktivierung der ssh-Anmeldung per Passwort",
+        'Un agent ssh lancé par admin sur m0 contient la clé key1': "Ein von admin auf m0 gestarteter ssh-Agent enthält den Schlüssel key1",
+        'Un agent ssh lancé par admin sur m0 est bien présent': "Ein von admin auf m0 gestarteter ssh-Agent ist vorhanden",
+        "Utilisation d'un agent ssh": "Verwendung eines ssh-Agenten",
+        'Utilisation de dsh': "Verwendung von dsh",
+        """Utiliser `dsh` pour créer ***simultanément*** sur `m2`, `m3` et `m4` un fichier nommé `/home/alpha/HELLO` et contenant le mot "Hello"
+                            """: """Verwenden Sie `dsh`, um ***gleichzeitig*** auf `m2`, `m3` und `m4` eine Datei namens `/home/alpha/HELLO` mit dem Wort „Hello“ zu erstellen
+                            """,
+        """
+**Pour l'enseignant.** Chaque question se termine par sa solution.
+
+- L'état `final` (onglet *Appliquer une configuration*) réalise toute la solution depuis `m0` sous `admin`
+  (connexions, agent, clé `key2`, `PasswordAuthentication no` sur `m3`, fichiers `HELLO`) et remplit le
+  formulaire ; compter quelques secondes avant l'évaluation.
+- Comptes : `admin` / `admin` (`sudo`) sauf sur `r1` et `m5` ; `alpha` / `alpha1` sur `m1` à `m4` ; `alpha` et
+  `beta` sur `r1`, `beta` sur `m5`, par clé seulement (`/home/admin/key1`, phrase secrète `abcde`) ; `root` :
+  `root` sur `m1` à `m4`, `{root_password}` sur `m0`, `r1` et `m5` (mot de passe de `admin` aussi sur `r1` et `m5`).
+- Les connexions sont lues dans `/var/log/auth.log` des machines cibles (`Accepted password` /
+  `Accepted publickey`) ; sur `r1` et `m5`, un démon note dans `/var/log/.ssh_monitor.log` les clés de
+  l'agent transféré à chaque ouverture de session.
+""": """
+**Für die Lehrkraft.** Jede Frage endet mit ihrer Lösung.
+
+- Der Zustand `final` (Reiter *Konfiguration anwenden*) führt die gesamte Lösung von `m0` aus als `admin` durch
+  (Verbindungen, Agent, Schlüssel `key2`, `PasswordAuthentication no` auf `m3`, Dateien `HELLO`) und füllt das
+  Formular aus; warten Sie vor der Bewertung einige Sekunden.
+- Konten: `admin` / `admin` (`sudo`) außer auf `r1` und `m5`; `alpha` / `alpha1` auf `m1` bis `m4`; `alpha` und
+  `beta` auf `r1`, `beta` auf `m5`, nur per Schlüssel (`/home/admin/key1`, Passphrase `abcde`); `root`:
+  `root` auf `m1` bis `m4`, `{root_password}` auf `m0`, `r1` und `m5` (auf `r1` und `m5` auch das Passwort von `admin`).
+- Die Anmeldungen werden aus `/var/log/auth.log` der Zielmaschinen gelesen (`Accepted password` /
+  `Accepted publickey`); auf `r1` und `m5` notiert ein Daemon bei jeder Sitzungseröffnung in
+  `/var/log/.ssh_monitor.log` die Schlüssel des weitergeleiteten Agenten.
+""",
+        """
+**Solution.** Depuis `m0` (session `admin`) :
+
+```
+ssh alpha@m1          # mot de passe : alpha1
+```
+
+Accepter l'empreinte de la clé d'hôte de `m1` à la première connexion (`yes`). L'évaluation cherche une
+ligne `Accepted password for alpha` dans `/var/log/auth.log` de `m1`.
+""": """
+**Lösung.** Von `m0` aus (Sitzung `admin`):
+
+```
+ssh alpha@m1          # Passwort: alpha1
+```
+
+Bei der ersten Verbindung den Fingerprint des Host-Schlüssels von `m1` akzeptieren (`yes`). Die Bewertung sucht
+eine Zeile `Accepted password for alpha` in `/var/log/auth.log` von `m1`.
+""",
+        """
+**Solution.**
+
+```
+ssh -i /home/admin/key1 alpha@r1     # phrase secrète de la clé : abcde
+```
+
+`r1` n'accepte pas les mots de passe (`PasswordAuthentication no`) : sans `-i`, `ssh` n'essaie que les
+clés par défaut (`~/.ssh/id_*`) et la connexion est refusée (`Permission denied (publickey)`). L'évaluation
+cherche `Accepted publickey for alpha` dans `/var/log/auth.log` de `r1`.
+""": """
+**Lösung.**
+
+```
+ssh -i /home/admin/key1 alpha@r1     # Passphrase des Schlüssels: abcde
+```
+
+`r1` akzeptiert keine Passwörter (`PasswordAuthentication no`): Ohne `-i` probiert `ssh` nur die
+Standardschlüssel (`~/.ssh/id_*`) aus, und die Verbindung wird abgelehnt (`Permission denied (publickey)`). Die
+Bewertung sucht `Accepted publickey for alpha` in `/var/log/auth.log` von `r1`.
+""",
+        """
+**Solution.** Sur `m0` :
+
+```
+eval $(ssh-agent)             # lance l'agent, exporte SSH_AUTH_SOCK et SSH_AGENT_PID
+ssh-add /home/admin/key1      # phrase secrète : abcde
+ssh-add -l                    # la clé est chargée
+ssh beta@r1                   # ForwardAgent yes est déjà configuré sur m0 et r1 ; sinon ssh -A
+```
+
+puis, depuis `r1` :
+
+```
+ssh beta@m5                   # la clé est fournie par l'agent de m0, transféré
+cat /home/beta/secret
+```
+
+Réponse attendue : `{secret}`.
+
+L'évaluation vérifie un processus `ssh-agent` de `admin` sur `m0`, la présence de `key1` dans un de ses
+agents (`ssh-add -L` sur les sockets `/tmp/ssh-*/agent.*`) et, dans le journal du démon de `r1` **et** de
+`m5`, une session de `beta` ouverte avec `key1` dans l'agent transféré. Il faut donc une vraie session sur
+`r1` puis un rebond vers `m5` : `ssh -J beta@r1 beta@m5` n'ouvre pas de session avec agent sur `r1`.
+""": """
+**Lösung.** Auf `m0`:
+
+```
+eval $(ssh-agent)             # startet den Agenten, exportiert SSH_AUTH_SOCK und SSH_AGENT_PID
+ssh-add /home/admin/key1      # Passphrase: abcde
+ssh-add -l                    # der Schlüssel ist geladen
+ssh beta@r1                   # ForwardAgent yes ist auf m0 und r1 bereits konfiguriert; sonst ssh -A
+```
+
+dann von `r1` aus:
+
+```
+ssh beta@m5                   # der Schlüssel wird vom weitergeleiteten Agenten von m0 geliefert
+cat /home/beta/secret
+```
+
+Erwartete Antwort: `{secret}`.
+
+Die Bewertung prüft einen Prozess `ssh-agent` von `admin` auf `m0`, das Vorhandensein von `key1` in einem dieser
+Agenten (`ssh-add -L` auf den Sockets `/tmp/ssh-*/agent.*`) und, im Log des Daemons von `r1` **und** von
+`m5`, eine Sitzung von `beta`, die mit `key1` im weitergeleiteten Agenten geöffnet wurde. Es braucht also eine echte
+Sitzung auf `r1` und danach einen Sprung nach `m5`: `ssh -J beta@r1 beta@m5` öffnet keine Sitzung mit Agent auf `r1`.
+""",
+        """
+**Solution.** Sur `m0` :
+
+```
+ssh-keygen -t rsa -b 4096 -f /home/admin/key2                 # phrase secrète : 123456
+for m in m2 m3 m4; do ssh-copy-id -i /home/admin/key2.pub alpha@$m; done   # mot de passe : alpha1
+ssh-add /home/admin/key2                                       # facultatif : la phrase secrète n'est plus demandée
+ssh alpha@m2; ssh alpha@m3; ssh alpha@m4                       # ou ssh -i /home/admin/key2 alpha@m2 …
+```
+
+`ssh-copy-id` ajoute la clé publique à `~alpha/.ssh/authorized_keys` en créant `~/.ssh` avec les bons
+droits. L'évaluation vérifie `/home/admin/key2.pub` (RSA, 4096 bits), la phrase secrète de la clé privée
+et la présence de la clé publique dans `authorized_keys` de `alpha` sur les trois machines.
+""": """
+**Lösung.** Auf `m0`:
+
+```
+ssh-keygen -t rsa -b 4096 -f /home/admin/key2                 # Passphrase: 123456
+for m in m2 m3 m4; do ssh-copy-id -i /home/admin/key2.pub alpha@$m; done   # Passwort: alpha1
+ssh-add /home/admin/key2                                       # optional: die Passphrase wird nicht mehr abgefragt
+ssh alpha@m2; ssh alpha@m3; ssh alpha@m4                       # oder ssh -i /home/admin/key2 alpha@m2 …
+```
+
+`ssh-copy-id` hängt den öffentlichen Schlüssel an `~alpha/.ssh/authorized_keys` an und legt dabei `~/.ssh` mit den
+richtigen Rechten an. Die Bewertung prüft `/home/admin/key2.pub` (RSA, 4096 Bit), die Passphrase des privaten
+Schlüssels und das Vorhandensein des öffentlichen Schlüssels in der `authorized_keys` von `alpha` auf den drei
+Maschinen.
+""",
+        """
+**Solution.** Devenir `root` sur `m3` : `ssh alpha@m3` puis `su -` (mot de passe de `root` sur `m3` :
+`root`), ou `ssh admin@m3` (mot de passe `admin`) puis `sudo -i`. Ensuite :
+
+```
+sed -i 's/^#*PasswordAuthentication.*/PasswordAuthentication no/' /etc/ssh/sshd_config
+systemctl restart ssh
+```
+
+(ou une ligne `PasswordAuthentication no` dans un fichier `/etc/ssh/sshd_config.d/*.conf`, lu avant le
+reste). Vérification depuis `m0` :
+
+```
+ssh -o PubkeyAuthentication=no alpha@m3     # Permission denied (publickey)
+ssh alpha@m3                                # par la clé key2 : OK
+```
+
+L'évaluation tente depuis `m0` une connexion par mot de passe vers `m3` (`PreferredAuthentications=password`,
+`BatchMode=yes`) et attend un refus dont la liste des méthodes ne contient plus `password`.
+""": """
+**Lösung.** `root` auf `m3` werden: `ssh alpha@m3`, dann `su -` (Passwort von `root` auf `m3`:
+`root`), oder `ssh admin@m3` (Passwort `admin`), dann `sudo -i`. Anschließend:
+
+```
+sed -i 's/^#*PasswordAuthentication.*/PasswordAuthentication no/' /etc/ssh/sshd_config
+systemctl restart ssh
+```
+
+(oder eine Zeile `PasswordAuthentication no` in einer Datei `/etc/ssh/sshd_config.d/*.conf`, die vor dem
+Rest gelesen wird). Prüfung von `m0` aus:
+
+```
+ssh -o PubkeyAuthentication=no alpha@m3     # Permission denied (publickey)
+ssh alpha@m3                                # mit dem Schlüssel key2: OK
+```
+
+Die Bewertung versucht von `m0` aus eine Anmeldung per Passwort an `m3` (`PreferredAuthentications=password`,
+`BatchMode=yes`) und erwartet eine Ablehnung, deren Liste der Methoden `password` nicht mehr enthält.
+""",
+        """
+**Solution.** Depuis `m0`, avec `key2` chargée dans l'agent (`ssh-add /home/admin/key2`) pour qu'aucune
+phrase secrète ne soit demandée :
+
+```
+dsh -c -m alpha@m2,alpha@m3,alpha@m4 -- 'echo Hello > /home/alpha/HELLO'
+```
+
+`-c` (*concurrent*) lance les trois commandes en parallèle ; `/etc/dsh/dsh.conf` (`remoteshell = ssh`)
+rend `-r ssh` inutile. L'évaluation exige le même contenu et la **même date de modification** (à la seconde
+près) sur les trois machines : une exécution séquentielle, sans `-c` ou par trois `ssh` à la main, donne en
+général des dates différentes.
+""": """
+**Lösung.** Von `m0` aus, mit `key2` im Agenten geladen (`ssh-add /home/admin/key2`), damit keine
+Passphrase abgefragt wird:
+
+```
+dsh -c -m alpha@m2,alpha@m3,alpha@m4 -- 'echo Hello > /home/alpha/HELLO'
+```
+
+`-c` (*concurrent*) startet die drei Befehle parallel; `/etc/dsh/dsh.conf` (`remoteshell = ssh`)
+macht `-r ssh` überflüssig. Die Bewertung verlangt denselben Inhalt und **denselben Änderungszeitpunkt** (auf die
+Sekunde genau) auf den drei Maschinen: Eine sequenzielle Ausführung, ohne `-c` oder mit drei `ssh` von Hand, ergibt
+in der Regel unterschiedliche Zeitpunkte.
 """,
     },
 }
