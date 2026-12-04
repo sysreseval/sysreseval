@@ -527,6 +527,13 @@ container_engines_that_need_root = (container_engine_kathara,)
 # starts it).  In the directory the units of the machine make for its own sockets, beside the
 # state file: root and kvm_user alone enter it.
 kvm_observe_socket = os.path.dirname(kvm_state_file) + "/vm/observe.sock"
+# The ports the machines of the labs publish in that virtual machine are published on the host by
+# a relay of the host (kvm_relay.py ports-host, its unit sre-kvm-ports.service, as kvm_user),
+# which writes there what it serves and why it does not serve a port: the engine reads it when it
+# starts a project, and waits that long at most for the ports of the project.  The directory is
+# the runtime directory of that unit (/run/<one name>).
+kvm_ports_file = "/run/sre-kvm-ports/ports.json"
+kvm_ports_timeout = 10
 kvm_unit = "sre-kvm.service"    # the unit that runs that virtual machine (its cgroup tells what it holds of the memory of the host)
 kvm_memory_least_mb = 2048      # a virtual machine is never given less: its guest takes about 1 GiB for itself
 # What a machine of a lab costs that virtual machine beyond what it holds itself, in MiB: Docker

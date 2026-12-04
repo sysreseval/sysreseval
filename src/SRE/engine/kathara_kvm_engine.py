@@ -38,8 +38,15 @@ the same time (``eval.evaluation_groups``).
 **Files.**  The virtual machine sees ``params.sre_user_public_dir`` and nothing else of the
 host, through a file daemon that maps its users to the subordinate ids of ``params.kvm_user``:
 what the root of a machine writes in the shared directory of its project belongs to the first
-of those ids on the host, as with Podman (``machine_ids()``).  A volume outside that directory,
-and published ports, are refused for now (``add_machine()``).
+of those ids on the host, as with Podman (``machine_ids()``).  A volume outside that directory
+is refused for now (``add_machine()``).
+
+**Published ports.**  The Docker of the virtual machine publishes the ports of a machine with an
+outside interface in the virtual machine; a relay of the host (``kvm_relay.py ports-host``, the
+unit ``sre-kvm-ports.service``, as ``params.kvm_user``) follows the machines of that daemon and
+publishes the same ports on the host, writing what it serves to ``params.kvm_ports_file``.  A
+start waits until it serves those of the project (``deploy()``), and a port of the host that is
+taken, or below the first port an account may listen on, stops it.
 
 **What is in the virtual machine alone** (the management sockets of the switches, the files of
 the machines seen as the machines see them) is reached through a container kept there
@@ -88,6 +95,14 @@ _NO_ROOM = "this host has no room for this lab at the moment: close a project, o
 # (the `cgroup-parent` of its Docker daemon), whose memory is limited as a whole.  The helper
 # must answer when they are at their limit: that is when the room is asked.
 _HELPER_CGROUP_PARENT = 'system.slice'
+# The published ports (the relay of the host writes params.kvm_ports_file)
+_PORT_PROTOCOLS = ('tcp', 'udp')        # what the relay carries (Kathara also takes sctp)
+_KATHARA_HOST_PORT = 3000               # the port of the host Kathara gives a port named without one
+_UNPRIVILEGED_PORT_START = '/proc/sys/net/ipv4/ip_unprivileged_port_start'
+_PRIVILEGED_PORTS = 1024                # ... when that file cannot be read
+_PORTS_POLL = 0.1                       # seconds between two looks at what the relay serves
+_PORTS_GONE_WAIT = 5.0                  # seconds the relay has to close the ports of a project removed
+_PORTS_UNIT = 'sre-kvm-ports.service'
 
 # ---- the three answers given while a call of this engine runs --------------------------------
 
@@ -203,6 +218,39 @@ def _first_subordinate_id(path: str) -> int:
         pass
     raise EngineError(f"the account {params.kvm_user} has no range of {_ID_COUNT} ids in {path}: "
                       f"{params.kvm_setup_hint}")
+
+
+def _port_of(spec) -> tuple[str, int] | None:
+    """``(protocol, port of the host)`` of a published port as a lab gives it, Kathara's
+    ``[HOST:]GUEST[/PROTOCOL]``; None for what Kathara refuses itself."""
+    ports, _, protocol = str(spec).partition('/')
+    host = ports.split(':')[0] if ':' in ports else _KATHARA_HOST_PORT
+    try:
+        return (protocol or 'tcp').lower(), int(host)
+    except ValueError:
+        return None
+
+
+def _first_unprivileged_port() -> int:
+    """The first port of the host an account may listen on: the relay of the published ports
+    is an account without capability, so a port below it cannot be published."""
+    try:
+        with open(_UNPRIVILEGED_PORT_START, encoding='ascii') as f:
+            return int(f.read().strip())
+    except (OSError, ValueError):
+        return _PRIVILEGED_PORTS
+
+
+def _port_is_free(protocol: str, number: int) -> bool:
+    """Whether *number* can be listened on (every IPv4 address of the host, where the relay
+    publishes it), as ``lib_sre`` chooses the port of an ``XX`` port."""
+    kind = socket.SOCK_DGRAM if protocol == 'udp' else socket.SOCK_STREAM
+    with socket.socket(socket.AF_INET, kind) as probe:
+        try:
+            probe.bind(('', number))
+        except OSError:
+            return False
+    return True
 
 
 class _ImageArchive:
@@ -353,8 +401,16 @@ class KatharaKvmEngine(KatharaEngine):
     # ---- description of a project -------------------------------------------------------
 
     def add_machine(self, lab, name, **options):
-        if options.get('ports'):
-            raise EngineError("published ports are not available with the engine of this project")
+        for spec in options.get('ports') or ():
+            port = _port_of(spec)
+            if port is None:
+                continue        # what Kathara refuses itself
+            protocol, number = port
+            if protocol not in _PORT_PROTOCOLS:
+                raise EngineError(f"the port {number}/{protocol} cannot be published on this host: only tcp and udp ports can")
+            first = _first_unprivileged_port()
+            if number < first:
+                raise EngineError(f"the port {number}/{protocol} is below {first}: it cannot be published on this host")
         shared = os.path.realpath(params.sre_user_public_dir) + os.sep
         for volume in options.get('volumes') or ():
             host = str(volume).split('|')[0]
@@ -429,10 +485,106 @@ class KatharaKvmEngine(KatharaEngine):
             return None
         return answer if status == 0 and isinstance(answer, dict) and isinstance(answer.get('ok'), bool) else None
 
+    def deploy(self, lab):
+        wanted = self._published(lab)
+        self._require_free_ports(wanted)
+        super().deploy(lab)
+        self._serve_ports_or_undo(lab, wanted)
+
     def undeploy(self, lab_hash):
         if self._down():
             return      # no machine runs, and the next boot of the guest removes what is left
         super().undeploy(lab_hash)
+        self._wait_for_ports_to_go(lab_hash)
+
+    # ---- the published ports ------------------------------------------------------------
+    # The ports the machines of a project publish are published in the virtual machine by its
+    # Docker, then on the host by a relay of the host (kvm_relay.py ports-host), which follows
+    # the machines of the daemon and writes what it serves to params.kvm_ports_file.  A project
+    # that publishes ports is started once that relay serves them all, or not at all.
+
+    @staticmethod
+    def _published(lab) -> set:
+        """``{(protocol, host port)}`` of the machines of *lab* that have an outside interface:
+        Kathara publishes the ports of those alone (as the Podman engine).  Read in the meta of
+        Kathara's machines: ``bridged``, and ``ports`` = ``{(host port, protocol): port}``."""
+        wanted = set()
+        for machine in lab.machines.values():
+            meta = machine.meta
+            if meta.get('bridged'):
+                wanted.update((protocol, number) for number, protocol in meta.get('ports') or {})
+        return wanted
+
+    @staticmethod
+    def _require_free_ports(wanted: set):
+        """Before anything is made: a port of the host that is taken stops the start, as with
+        the other engines (the relay could not publish it)."""
+        for protocol, number in sorted(wanted):
+            if not _port_is_free(protocol, number):
+                raise EngineError(f"the port {number}/{protocol} of this host is taken: it cannot be published")
+
+    @staticmethod
+    def _ports_status() -> dict | None:
+        """What the relay of the ports serves: ``{(protocol, port): (lab hash, error or None)}``;
+        None when it says nothing (it does not run)."""
+        try:
+            with open(params.kvm_ports_file, encoding='utf-8') as f:
+                status = json.load(f)
+        except (OSError, ValueError):
+            return None
+        listed = status.get('ports') if isinstance(status, dict) else None
+        entries = {}
+        for entry in listed if isinstance(listed, list) else ():
+            try:
+                entries[(entry['protocol'], int(entry['port']))] = (entry.get('lab_hash'), entry.get('error'))
+            except (KeyError, TypeError, ValueError, AttributeError):
+                continue
+        return entries
+
+    def _wait_for_ports(self, lab_hash: str, wanted: set):
+        """Until the relay serves every port of *wanted* for the project *lab_hash*;
+        ``EngineError`` with its reason when it cannot, or after ``params.kvm_ports_timeout``."""
+        deadline = time.monotonic() + params.kvm_ports_timeout
+        while True:
+            entries = self._ports_status()
+            if entries is not None:
+                for key in sorted(wanted):
+                    owner, error = entries.get(key, (None, None))
+                    if owner == lab_hash and error:
+                        raise EngineError(error)
+                if all(entries.get(key) == (lab_hash, None) for key in wanted):
+                    return
+            if time.monotonic() >= deadline:
+                missing = ', '.join(f"{number}/{protocol}" for protocol, number in sorted(wanted)
+                                    if (entries or {}).get((protocol, number)) != (lab_hash, None))
+                raise EngineError(f"the port {missing} of this project was not published on this host within "
+                                  f"{params.kvm_ports_timeout:g} s: the relay of the published ports "
+                                  f"{'does not run' if entries is None else 'did not publish it'} "
+                                  f"(systemctl status {_PORTS_UNIT}; {params.kvm_setup_hint})")
+            time.sleep(_PORTS_POLL)
+
+    def _serve_ports_or_undo(self, lab, wanted: set):
+        """The ports of a project just deployed, or its machines removed again: the commands
+        undo a deployment only once it has returned."""
+        if not wanted:
+            return
+        lab_hash = lab.hash
+        try:
+            self._wait_for_ports(lab_hash, wanted)
+        except EngineError:
+            with contextlib.suppress(Exception):
+                self.undeploy(lab_hash)
+            raise
+
+    def _wait_for_ports_to_go(self, lab_hash: str):
+        """Once the machines of a project are removed, until the relay no longer serves its
+        ports (for a moment at most): a project started right after finds them free."""
+        deadline = time.monotonic() + _PORTS_GONE_WAIT
+        while time.monotonic() < deadline:
+            entries = self._ports_status()
+            if not entries or all(owner != lab_hash for owner, _ in entries.values()):
+                return
+            time.sleep(_PORTS_POLL)
 
     # ---- a project that exists ----------------------------------------------------------
     # A virtual machine that is down runs no machine of any project, and is not started to be
@@ -584,6 +736,13 @@ class KatharaKvmEngine(KatharaEngine):
         return save_format.mount_points(destinations)
 
     def restore(self, archive_path, lab, temp_dir):
+        """A project made again from a save: its published ports as at a start."""
+        wanted = self._published(lab)
+        self._require_free_ports(wanted)
+        self._restore(archive_path, lab, temp_dir)
+        self._serve_ports_or_undo(lab, wanted)
+
+    def _restore(self, archive_path, lab, temp_dir):
         """Kathara gives the saved files of a machine to the daemon, which unpacks them as the
         root of the virtual machine.  A directory of the host mounted in the machine is not
         that root's to own (a save made with Docker holds the directory a volume is mounted

@@ -3,7 +3,8 @@
 # (sre-kvm-boot.service).  It puts the image store of Docker on the data disk, grown to the size
 # the host gives it, and reads what the host says on its configuration disk: the secret of the
 # relays, the directory of the host to mount at the same path, the address the labs call the
-# host (the bridge of Docker here, where the relay of the X displays listens), and what it asks
+# host (the bridge of Docker here, where the relay of the X displays listens), the vsock ports of
+# the relays (the Docker API, the published ports), and what it asks
 # about the memory of the guest (sre-kvm-memory).
 # While the image is being built there is no configuration disk: the data disk alone is set up.
 set -u
@@ -29,8 +30,10 @@ if [ -b "$config" ] && mount -o ro "$config" "$mounted" 2>/dev/null; then
     if [ -r "$mounted/config.env" ]; then
         . "$mounted/config.env"
         (umask 077; printf '%s\n' "$SRE_KVM_TOKEN" > /etc/sre-kvm/token)
-        printf 'SRE_KVM_HOST_IP=%s\nSRE_KVM_API_PORT=%s\nSRE_KVM_DISPLAY_PORT=%s\nSRE_KVM_DISPLAY_PORTS=%s\n' \
-            "$SRE_KVM_HOST_IP" "$SRE_KVM_API_PORT" "$SRE_KVM_DISPLAY_PORT" "$SRE_KVM_DISPLAY_PORTS" > /etc/sre-kvm/relay.env
+        # (a configuration disk written before the relay of the published ports does not name its port)
+        printf 'SRE_KVM_HOST_IP=%s\nSRE_KVM_API_PORT=%s\nSRE_KVM_DISPLAY_PORT=%s\nSRE_KVM_DISPLAY_PORTS=%s\nSRE_KVM_PORTS_PORT=%s\n' \
+            "$SRE_KVM_HOST_IP" "$SRE_KVM_API_PORT" "$SRE_KVM_DISPLAY_PORT" "$SRE_KVM_DISPLAY_PORTS" \
+            "${SRE_KVM_PORTS_PORT:-2376}" > /etc/sre-kvm/relay.env
         bridge="$SRE_KVM_HOST_IP"
         # a configuration disk written before these two says nothing of them
         spare="${SRE_KVM_SPARE_MB:-0}"

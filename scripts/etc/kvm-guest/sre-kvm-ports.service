@@ -1,0 +1,15 @@
+[Unit]
+Description=SRE: the ports the machines of the labs publish, for the host (vsock), with the secret
+After=sre-kvm-boot.service docker.service
+ConditionPathExists=/etc/sre-kvm/token
+
+[Service]
+EnvironmentFile=/etc/sre-kvm/relay.env
+ExecStart=/usr/bin/python3 /usr/local/sbin/sre-kvm-relay ports-guest --listen vsock:${SRE_KVM_PORTS_PORT} --token /etc/sre-kvm/token
+Restart=always
+RestartSec=1
+StandardOutput=journal+console
+StandardError=journal+console
+
+[Install]
+WantedBy=multi-user.target

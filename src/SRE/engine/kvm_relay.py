@@ -8,7 +8,7 @@ any container can connect to a port of the host.  So every relayed connection st
 secret (``--token``: a file, one line) that the side receiving it checks before anything else.
 
 A program of its own, standard library only: the host runs the file of the SRE tree, the
-guest the copy its image holds.  Four roles, two per direction::
+guest the copy its image holds.  Six roles, two per service::
 
     kvm_relay.py api-host  --listen systemd|unix:PATH --connect vsock:CID:PORT --token FILE
                            [--idle SECONDS] [--state FILE] [--observe unix:PATH]
@@ -29,6 +29,18 @@ guest the copy its image holds.  Four roles, two per direction::
     kvm_relay.py display-host --listen vsock:PORT --ports 6000-6099 --token FILE [--peer-cid CID]
         on the host: such a connection is carried to the same port of the loopback, when the
         port is one of --ports, and nothing else of the host is reachable through it.
+
+    kvm_relay.py ports-host --api vsock:CID:PORT --connect vsock:CID:PORT --token FILE --status FILE [--bind ADDRESS]
+        on the host: the ports the machines of the labs publish in the guest, published on the
+        host as well (TCP and UDP, every IPv4 address of the host).  It asks the daemon of the
+        guest (--api) which ports its running machines publish, at each of their events, and
+        carries each connection, or the datagrams of each client, to the guest relay of the ports
+        (--connect).  What it serves, and why it does not serve a port, is written to --status
+        (JSON), which the engine reads when it starts a project.
+    kvm_relay.py ports-guest --listen vsock:PORT --token FILE [--target 127.0.0.1]
+        in the guest: only the host (CID 2) with the secret is served; one line says the port
+        (``tcp N``, ``udp N``), which is reached on the address where Docker publishes it.  The
+        datagrams of UDP go on the stream with their length first (two bytes).
 
 And one command that is no relay, for the unit that runs the machine on the host::
 
@@ -69,6 +81,28 @@ CONTAINERS_REQUEST = (b'GET /containers/json?limit=1&filters='
                       + quote(json.dumps(CONTAINERS_FILTERS, separators=(',', ':'))).encode()
                       + b' HTTP/1.0\r\nHost: docker\r\n\r\n')
 GONE_STATES = ('refused', 'failed', 'stopped')      # first word of the state file: no machine
+# The published ports: what the running machines of the projects publish in the guest (every
+# port, not one container), and the events of those machines, which say when to look again.  As
+# HTTP/1.0 the daemon sends the events as they come and no chunked encoding.
+PUBLISHED_REQUEST = (b'GET /containers/json?filters='
+                     + quote(json.dumps(CONTAINERS_FILTERS, separators=(',', ':'))).encode()
+                     + b' HTTP/1.0\r\nHost: docker\r\n\r\n')
+EVENTS_FILTERS = {'type': ['container'], 'label': ['app=kathara']}
+EVENTS_REQUEST = (b'GET /events?filters=' + quote(json.dumps(EVENTS_FILTERS, separators=(',', ':'))).encode()
+                  + b' HTTP/1.0\r\nHost: docker\r\n\r\n')
+PROTOCOLS = ('tcp', 'udp')
+PROBE = 'probe'                 # what the host asks to learn whether the guest has the relay of the ports
+PROBE_TRIES = 6                 # ... asked that many times,
+PROBE_PAUSE = 0.5               # ... that many seconds apart (a guest that is starting its relays)
+NO_GUEST_RELAY = ("the image of the virtual machine has no relay of the published ports: "
+                  "build it again (make kvm-image)")
+PORTS_RESYNC = 30.0             # seconds between two looks at the published ports without any event
+EVENTS_RETRY = 2.0              # seconds before the events of a daemon that does not answer are asked again
+EVENTS_SETTLE = 0.05            # seconds the events of one start are given to all come
+FRAME_HEAD = 2                  # a datagram on a stream: its length on two bytes, then the datagram
+UDP_IDLE = 60.0                 # seconds without a datagram either way that end the session of a client
+UDP_QUEUE = 64                  # datagrams of a client kept while its session connects
+UDP_BACKLOG = 1 << 20           # bytes a stream may have waiting before a datagram is dropped
 QMP_TIMEOUT = 10.0              # seconds QEMU has to answer on its control socket
 QMP_POWER_DOWN = ('qmp_capabilities', 'system_powerdown')
 
@@ -381,6 +415,378 @@ async def display_host(token: bytes, ports: range, target: str, guest_cid: int |
     await join(reader, writer, far_reader, far_writer)
 
 
+# ---- the published ports -----------------------------------------------------------------
+
+def parse_request(line: bytes) -> tuple[str, int] | None:
+    """What a connection of the host to the guest relay of the ports asks for: ``('tcp', N)``,
+    ``('udp', N)``, ``(PROBE, 0)``; None for anything else."""
+    try:
+        words = line.decode('ascii').split()
+    except UnicodeDecodeError:
+        return None
+    if words == [PROBE]:
+        return PROBE, 0
+    if len(words) != 2 or words[0] not in PROTOCOLS or not words[1].isdigit():
+        return None
+    port = int(words[1])
+    return (words[0], port) if 0 < port < 65536 else None
+
+
+def frame(datagram: bytes) -> bytes:
+    """A datagram as it goes on a stream: its length on two bytes, then the datagram."""
+    return len(datagram).to_bytes(FRAME_HEAD, 'big') + datagram
+
+
+async def read_frame(reader) -> bytes | None:
+    """The next datagram of a stream; None at its end."""
+    try:
+        head = await reader.readexactly(FRAME_HEAD)
+        return await reader.readexactly(int.from_bytes(head, 'big'))
+    except (asyncio.IncompleteReadError, ConnectionError, OSError):
+        return None
+
+
+def write_datagram(writer, datagram: bytes):
+    """A datagram framed on *writer*, or dropped when the stream is already that far behind:
+    what UDP does with a datagram it cannot carry."""
+    try:
+        if writer.transport.get_write_buffer_size() < UDP_BACKLOG:
+            writer.write(frame(datagram))
+    except (OSError, RuntimeError, AttributeError):
+        pass
+
+
+class Datagrams(asyncio.DatagramProtocol):
+    """A UDP socket whose datagrams go to *received(data, address)*."""
+
+    def __init__(self, received):
+        self.received = received
+        self.transport = None
+
+    def connection_made(self, transport):
+        self.transport = transport
+
+    def datagram_received(self, data, addr):
+        self.received(data, addr)
+
+    def error_received(self, exc):
+        pass        # an ICMP error (nothing listens on that port, yet): what UDP gives the sender
+
+
+async def udp_guest(target: str, port: int, reader, writer):
+    """In the guest: the datagrams of one client of the host, to *port* of *target* and back."""
+    loop = asyncio.get_running_loop()
+    try:
+        transport, _ = await loop.create_datagram_endpoint(
+            lambda: Datagrams(lambda data, _address: write_datagram(writer, data)), remote_addr=(target, port))
+    except OSError as e:
+        return refuse(writer, f"udp {port} is not reached ({e})")
+    try:
+        while (datagram := await read_frame(reader)) is not None:
+            transport.sendto(datagram)
+    finally:
+        transport.close()
+        try:
+            writer.close()
+        except (OSError, RuntimeError):
+            pass
+
+
+async def ports_guest(token: bytes, target: str, reader, writer):
+    """In the guest: the host alone, with the secret, reaches a port of *target*, where Docker
+    publishes the ports of the machines of the labs; one line says which (``tcp N``, ``udp N``)."""
+    cid = peer_cid(writer)
+    if cid is not None and cid != HOST_CID:
+        return refuse(writer, f"a peer that is not the host (CID {cid})")
+    if not await given_token(reader, token):
+        return refuse(writer, "no secret, or not the right one")
+    try:
+        line = await asyncio.wait_for(reader.readline(), TOKEN_TIMEOUT)
+    except (asyncio.TimeoutError, ValueError, ConnectionError, OSError):
+        return refuse(writer, "no port asked for")
+    request = parse_request(line)
+    if request is None:
+        return refuse(writer, "not a port: " + line[:40].decode('ascii', 'replace').strip())
+    protocol, port = request
+    if protocol == PROBE:       # the host asks whether this relay is there: it is
+        writer.close()
+        return
+    if protocol == 'udp':
+        return await udp_guest(target, port, reader, writer)
+    try:
+        far_reader, far_writer = await connect(f"tcp:{target}:{port}")
+    except OSError as e:
+        return refuse(writer, f"tcp {port} is not reached ({e})")
+    await join(reader, writer, far_reader, far_writer)
+
+
+class UdpSession:
+    """The datagrams of one client of a published UDP port: one stream to the guest, ended
+    after ``UDP_IDLE`` seconds without a datagram either way."""
+
+    def __init__(self, forward, address):
+        self.forward, self.address = forward, address
+        self.queue = asyncio.Queue(UDP_QUEUE)
+        self.last = time.monotonic()
+        self.task = asyncio.get_running_loop().create_task(self.run())
+
+    def send(self, datagram: bytes):
+        self.last = time.monotonic()
+        try:
+            self.queue.put_nowait(datagram)
+        except asyncio.QueueFull:
+            pass        # dropped, as a full buffer of UDP drops
+
+    async def back(self, reader):
+        while (datagram := await read_frame(reader)) is not None:
+            self.last = time.monotonic()
+            if self.forward.transport is not None:
+                self.forward.transport.sendto(datagram, self.address)
+
+    async def run(self):
+        ports = self.forward.ports
+        try:
+            reader, writer = await connect(ports.far)
+        except OSError as e:
+            log(f"udp {self.forward.port}: the guest is not reached ({e})")
+            self.forward.sessions.pop(self.address, None)
+            return
+        writer.write(ports.token + f"udp {self.forward.port}\n".encode())
+        back = asyncio.ensure_future(self.back(reader))
+        try:
+            while not back.done():
+                left = UDP_IDLE - (time.monotonic() - self.last)
+                if left <= 0:
+                    break
+                try:
+                    datagram = await asyncio.wait_for(self.queue.get(), min(left, UDP_IDLE))
+                except asyncio.TimeoutError:
+                    continue
+                write_datagram(writer, datagram)
+                await writer.drain()
+        except (ConnectionError, OSError):
+            pass
+        finally:
+            back.cancel()
+            try:
+                writer.close()
+            except (OSError, RuntimeError):
+                pass
+            if self.forward.sessions.get(self.address) is self:
+                del self.forward.sessions[self.address]
+
+
+class UdpForward(asyncio.DatagramProtocol):
+    """A published UDP port of the host: a session per client address."""
+
+    def __init__(self, ports, port: int):
+        self.ports, self.port = ports, port
+        self.sessions = {}
+        self.transport = None
+
+    def connection_made(self, transport):
+        self.transport = transport
+
+    def error_received(self, exc):
+        pass
+
+    def datagram_received(self, data, address):
+        session = self.sessions.get(address)
+        if session is None:
+            session = self.sessions[address] = UdpSession(self, address)
+        session.send(data)
+
+    def close(self):
+        for session in list(self.sessions.values()):
+            session.task.cancel()
+        self.sessions.clear()
+        if self.transport is not None:
+            self.transport.close()
+
+
+class PortsHost:
+    """On the host: the ports the machines of the labs publish in the guest, published on the
+    host too.  It asks the Docker daemon of the guest which ports its running machines publish
+    (at each event of a machine, and every ``PORTS_RESYNC`` seconds), opens on the host the ones
+    it does not serve yet and closes those no machine publishes any more.  A connection, or the
+    datagrams of a client, go to the guest relay of the ports with the secret.
+
+    What it serves is written to *status* after each change, for the engine that waits for the
+    ports of a project it starts: ``{"ports": [{"protocol", "port", "lab_hash", "error"}]}``,
+    ``error`` being None for a port it serves and why otherwise (a port of the host that is
+    taken, a guest without the relay)."""
+
+    def __init__(self, api: str, far: str, token: bytes, status: str, bind: str = '0.0.0.0'):
+        self.api, self.far, self.token, self.status, self.bind = api, far, token, status, bind
+        self.listeners = {}         # (protocol, port) -> a server (tcp) or a UdpForward (udp)
+        self.entries = {}           # (protocol, port) -> {'lab_hash', 'error'}
+        self.guest_relay = None     # whether the guest has the relay of the ports (None: not asked yet)
+        self.changed = asyncio.Event()
+
+    async def ask(self, request: bytes) -> bytes | None:
+        """The body of the answer of the daemon of the guest to *request*; None without one."""
+        try:
+            reader, writer = await asyncio.wait_for(connect(self.api), TOKEN_TIMEOUT)
+        except (OSError, asyncio.TimeoutError):
+            return None
+        try:
+            writer.write(self.token + request)
+            answer = await asyncio.wait_for(reader.read(), 4 * TOKEN_TIMEOUT)
+        except (OSError, asyncio.TimeoutError):
+            return None
+        finally:
+            writer.close()
+        head, _, body = answer.partition(b'\r\n\r\n')
+        return body if b' 200 ' in head.split(b'\r\n', 1)[0] else None
+
+    async def published(self) -> dict | None:
+        """``{(protocol, port): lab hash}`` of what the running machines publish; None when the
+        daemon does not say."""
+        body = await self.ask(PUBLISHED_REQUEST)
+        try:
+            containers = json.loads(body) if body is not None else None
+        except ValueError:
+            return None
+        if not isinstance(containers, list):
+            return None
+        wanted = {}
+        for container in containers:
+            if not isinstance(container, dict):
+                continue
+            lab_hash = (container.get('Labels') or {}).get('lab_hash')
+            for port in container.get('Ports') or ():
+                if not isinstance(port, dict) or port.get('Type') not in PROTOCOLS or ':' in str(port.get('IP', '')):
+                    continue
+                if isinstance(port.get('PublicPort'), int):
+                    wanted[(port['Type'], port['PublicPort'])] = lab_hash
+        return wanted
+
+    async def probe(self) -> bool:
+        """Whether the guest has the relay of the ports (an image built before it has not)."""
+        for attempt in range(PROBE_TRIES):
+            if attempt:
+                await asyncio.sleep(PROBE_PAUSE)
+            try:
+                reader, writer = await asyncio.wait_for(connect(self.far), TOKEN_TIMEOUT)
+            except (OSError, asyncio.TimeoutError):
+                continue
+            writer.write(self.token + f"{PROBE}\n".encode())
+            try:
+                await asyncio.wait_for(reader.read(), TOKEN_TIMEOUT)
+            except (OSError, asyncio.TimeoutError):
+                pass
+            writer.close()
+            return True
+        return False
+
+    async def carry_tcp(self, port: int, reader, writer):
+        try:
+            far_reader, far_writer = await connect(self.far)
+        except OSError as e:
+            return refuse(writer, f"tcp {port}: the guest is not reached ({e})")
+        far_writer.write(self.token + f"tcp {port}\n".encode())
+        await join(reader, writer, far_reader, far_writer)
+
+    async def open(self, protocol: str, port: int) -> str | None:
+        """Publish *port* on the host; why not, or None."""
+        try:
+            if protocol == 'tcp':
+                self.listeners[(protocol, port)] = await asyncio.start_server(
+                    held(bound(self.carry_tcp, port)), self.bind, port, reuse_address=True)
+            else:
+                forward = UdpForward(self, port)
+                await asyncio.get_running_loop().create_datagram_endpoint(lambda: forward, local_addr=(self.bind, port))
+                self.listeners[(protocol, port)] = forward
+        except OSError as e:
+            return f"the port {port}/{protocol} of this host cannot be published: {e.strerror or e}"
+        return None
+
+    def close(self, key):
+        listener = self.listeners.pop(key, None)
+        if listener is None:
+            return
+        listener.close()
+        close_clients = getattr(listener, 'close_clients', None)      # Python 3.13: its connections too
+        if close_clients is not None:
+            close_clients()
+
+    async def reconcile(self) -> bool:
+        """Serve what the machines publish now; False when the daemon did not say (what is
+        served stays as it is)."""
+        wanted = await self.published()
+        if wanted is None:
+            return False
+        for key in list(self.listeners):
+            if key not in wanted:
+                self.close(key)
+        missing = [key for key in wanted if key not in self.listeners]
+        if missing and self.guest_relay is not True:
+            self.guest_relay = await self.probe()
+        entries = {}
+        for key, lab_hash in sorted(wanted.items()):
+            if key in self.listeners:
+                error = None
+            elif not self.guest_relay:
+                error = NO_GUEST_RELAY
+            else:
+                error = await self.open(*key)
+            entries[key] = {'lab_hash': lab_hash, 'error': error}
+        if entries != self.entries:
+            for key, entry in entries.items():
+                if entry['error'] and self.entries.get(key) != entry:
+                    log(f"{key[1]}/{key[0]}: {entry['error']}")
+            self.entries = entries
+            self.write_status()
+        return True
+
+    def write_status(self):
+        ports = [{'protocol': protocol, 'port': port, **entry} for (protocol, port), entry in sorted(self.entries.items())]
+        temporary = f"{self.status}.tmp"
+        try:
+            with open(temporary, 'w', encoding='utf-8') as f:
+                json.dump({'ports': ports}, f)
+            os.chmod(temporary, 0o644)
+            os.replace(temporary, self.status)
+        except OSError as e:
+            log(f"the status of the ports is not written ({self.status}): {e}")
+
+    async def watch(self):
+        """Every event of a machine of a project wakes `keep_in_step`; so does each new
+        connection to the daemon (a guest that has just started)."""
+        while True:
+            try:
+                reader, writer = await asyncio.wait_for(connect(self.api), TOKEN_TIMEOUT)
+            except (OSError, asyncio.TimeoutError):
+                await asyncio.sleep(EVENTS_RETRY)
+                continue
+            try:
+                writer.write(self.token + EVENTS_REQUEST)
+                head = await reader.readuntil(b'\r\n\r\n')
+                if b' 200 ' in head.split(b'\r\n', 1)[0]:
+                    self.changed.set()
+                    while await reader.read(CHUNK):
+                        self.changed.set()
+            except (OSError, asyncio.IncompleteReadError, asyncio.LimitOverrunError):
+                pass
+            finally:
+                writer.close()
+            await asyncio.sleep(EVENTS_RETRY)
+
+    async def keep_in_step(self):
+        while True:
+            try:
+                await asyncio.wait_for(self.changed.wait(), PORTS_RESYNC)
+                await asyncio.sleep(EVENTS_SETTLE)      # a start makes several events: one look for all
+            except asyncio.TimeoutError:
+                pass
+            self.changed.clear()
+            await self.reconcile()
+
+    async def run(self):
+        self.write_status()
+        await asyncio.gather(self.watch(), self.keep_in_step())
+
+
 async def listen_when_there(address: str, serve):
     """`listen`, tried again while the address is not one of this machine yet (the bridge of
     Docker appears once its daemon has started)."""
@@ -462,9 +868,18 @@ async def run(args) -> int:
                     observed.close()
         log("api-host: the machine is gone: ending" if host.gone() else "api-host: no connection and no container: ending")
         return 0
+    if args.role == 'ports-host':
+        ports = PortsHost(args.api, args.connect, token, args.status, args.bind)
+        log(f"ports-host: the ports published in the guest ({args.api}) -> {args.bind}, carried to {args.connect}, "
+            f"status in {args.status}")
+        await ports.run()
+        return 0
     if args.role == 'api-guest':
         servers = [await listen(args.listen, bound(api_guest, token, args.connect))]
         log(f"api-guest: {args.listen} -> {args.connect}")
+    elif args.role == 'ports-guest':
+        servers = [await listen(args.listen, bound(ports_guest, token, args.target))]
+        log(f"ports-guest: {args.listen} -> the ports of {args.target}")
     elif args.role == 'display-guest':
         ports = parse_ports(args.ports)
         servers = [await listen_when_there(f"{args.listen}:{port}", bound(display_guest, token, args.connect, port))
@@ -480,21 +895,29 @@ async def run(args) -> int:
 
 def arguments(argv=None):
     parser = argparse.ArgumentParser(description="A relay of the virtual machine of the kathara-kvm engine.")
-    parser.add_argument('role', choices=['api-host', 'api-guest', 'display-guest', 'display-host', 'power-down'])
-    parser.add_argument('--listen', help="where the relay is reached")
-    parser.add_argument('--connect', help="where each connection is carried (not for display-host)")
+    parser.add_argument('role', choices=['api-host', 'api-guest', 'display-guest', 'display-host',
+                                         'ports-host', 'ports-guest', 'power-down'])
+    parser.add_argument('--listen', help="where the relay is reached (not for ports-host)")
+    parser.add_argument('--connect', help="where each connection is carried (not for display-host nor ports-guest)")
     parser.add_argument('--token', help="the file of the secret")
     parser.add_argument('--idle', type=float, default=0.0, help="api-host: seconds without use before it ends (0: never)")
     parser.add_argument('--state', help="api-host: the state file of the machine (it ends when the machine is gone)")
     parser.add_argument('--observe', help="api-host: a second place where the relay is reached, whose connections "
                                           "are not a use of the machine (they never keep it running)")
     parser.add_argument('--ports', help="display roles: the display ports, FIRST-LAST")
-    parser.add_argument('--target', default='127.0.0.1', help="display-host: the address the displays listen on")
+    parser.add_argument('--target', default='127.0.0.1',
+                        help="display-host: the address the displays listen on; ports-guest: the address the ports are published on")
     parser.add_argument('--peer-cid', type=int, default=None, help="display-host: the CID of the guest")
+    parser.add_argument('--api', help="ports-host: the Docker API of the guest (its vsock port)")
+    parser.add_argument('--status', help="ports-host: the file where what it serves is written")
+    parser.add_argument('--bind', default='0.0.0.0', help="ports-host: the address of the host the ports are published on")
     args = parser.parse_args(argv)
-    if args.role != 'display-host' and not args.connect:
+    if args.role not in ('display-host', 'ports-guest') and not args.connect:
         parser.error(f"{args.role} needs --connect")
-    if args.role != 'power-down' and not (args.listen and args.token):
+    if args.role == 'ports-host':
+        if not (args.api and args.status and args.token):
+            parser.error("ports-host needs --api, --status and --token")
+    elif args.role != 'power-down' and not (args.listen and args.token):
         parser.error(f"{args.role} needs --listen and --token")
     if args.role.startswith('display') and not args.ports:
         parser.error(f"{args.role} needs --ports")

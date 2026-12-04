@@ -59,7 +59,7 @@ done
 [ -z "$missing" ] || fail "not installed:$missing (Debian packages: qemu-system-x86 curl dosfstools coreutils util-linux)"
 [ "$(uname -m)" = x86_64 ] || fail "the image is built on an x86_64 host"
 for file in sre-kvm-boot sre-kvm-clean sre-kvm-memory sre-kvm-provision sre-kvm-boot.service \
-        sre-kvm-clean.service sre-kvm-api.service sre-kvm-display.service sre-kvm-memory.service; do
+        sre-kvm-clean.service sre-kvm-api.service sre-kvm-display.service sre-kvm-ports.service sre-kvm-memory.service; do
     [ -r "$GUEST/$file" ] || fail "$GUEST/$file is missing"
 done
 
@@ -114,7 +114,7 @@ put() {
     put "$GUEST/sre-kvm-memory" /usr/local/sbin/sre-kvm-memory 0755
     put "$GUEST/sre-kvm-provision" /usr/local/sbin/sre-kvm-provision 0755
     for unit in sre-kvm-boot.service sre-kvm-clean.service sre-kvm-api.service sre-kvm-display.service \
-            sre-kvm-memory.service; do
+            sre-kvm-ports.service sre-kvm-memory.service; do
         put "$GUEST/$unit" "/etc/systemd/system/$unit" 0644
     done
     printf 'fs.inotify.max_user_instances = 8192\nfs.inotify.max_user_watches = 1048576\n' > "$seed/sysctl"

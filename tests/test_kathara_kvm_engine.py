@@ -34,6 +34,12 @@ KVM = params.container_engine_kathara_kvm
 FIRST_ID = 196608
 
 
+def a_lab(lab_hash='h', **machines):
+    """What stands for a lab of Kathara: its hash and its machines, each given by its meta."""
+    return SimpleNamespace(hash=lab_hash, shared_path=None,
+                           machines={name: SimpleNamespace(meta=meta) for name, meta in machines.items()})
+
+
 @pytest.fixture
 def short_dir():
     """A directory with a short path: the path of a unix socket is limited to about 100 bytes."""
@@ -200,7 +206,7 @@ class TestItsOwnKathara:
     manager of this engine, never the Kathara of the process, each one a call of this engine."""
 
     def test_the_life_of_a_project(self, engine, no_other_kathara, tmp_path):
-        lab = object()
+        lab = a_lab()
         engine.deploy(lab)
         engine.undeploy('h')
         engine.remove_leftovers('h', [])
@@ -235,7 +241,7 @@ class TestItsOwnKathara:
     def test_a_failure_closes_the_call(self, engine):
         engine.manager.deploy_lab = MagicMock(side_effect=RuntimeError('no'))
         with pytest.raises(RuntimeError):
-            engine.deploy(object())
+            engine.deploy(a_lab())
         assert kathara_kvm_engine._calls == 0
 
     def test_calls_in_several_threads(self, engine):
@@ -247,7 +253,7 @@ class TestItsOwnKathara:
             inside.set()
             leave.wait(5)
         engine.manager.deploy_lab = deploy_lab
-        thread = threading.Thread(target=engine.deploy, args=(object(),))
+        thread = threading.Thread(target=engine.deploy, args=(a_lab(),))
         thread.start()
         assert inside.wait(5)
         seen.append(kathara_kvm_engine._calls)          # from another thread: a call is in progress
@@ -519,7 +525,7 @@ class TestWaitingForTheDaemon:
         order = []
         monkeypatch.setattr(waiting, '_wait_for_the_daemon', lambda: order.append('wait'))
         monkeypatch.setattr(waiting, '_new_manager', lambda: order.append('build') or Manager())
-        waiting.deploy(object())
+        waiting.deploy(a_lab())
         host.state.write_text('running\n')      # what the units of the machine wrote meanwhile
         waiting.exec('h', 'pc1', ['ls'])
         assert order == ['wait', 'build']
@@ -528,7 +534,7 @@ class TestWaitingForTheDaemon:
         host.state.write_text('refused virtualbox a VirtualBox machine runs on this host\n')
         thread, _ = serve(host.socket, [None, None])
         with pytest.raises(EngineError, match="while a VirtualBox machine runs"):
-            waiting.deploy(object())
+            waiting.deploy(a_lab())
         assert waiting._manager is None
 
 
@@ -589,7 +595,7 @@ class TestAMachineThatIsDown:
         """What is refused above is a project that exists: deploying one, or restoring one, is
         what starts the machine."""
         host.state.write_text('stopped\n')
-        engine.deploy(object())
+        engine.deploy(a_lab())
         assert engine.built == 1 and engine.manager.names() == ['deploy_lab']
 
 
@@ -650,21 +656,152 @@ class TestWhatAMachineMayMount:
         with pytest.raises(EngineError, match="is not available with the engine of this project"):
             engine.add_machine(engine.new_lab('p'), 'pc1', volumes=[f"{host.public}/link|/data|rw"])
 
-    def test_published_ports(self, engine, lab_class):
+    def test_published_ports(self, engine, lab_class, monkeypatch, tmp_path):
+        """TCP and UDP ports from the first port an account may listen on: the relay of the
+        host that publishes them has no capability."""
+        first = tmp_path / 'ip_unprivileged_port_start'
+        first.write_text('1024\n')
+        monkeypatch.setattr(kathara_kvm_engine, '_UNPRIVILEGED_PORT_START', str(first))
         lab = engine.new_lab('p')
-        with pytest.raises(EngineError) as error:
-            engine.add_machine(lab, 'pc1', image='i', ports=['8080:80/tcp'])
-        assert str(error.value) == "published ports are not available with the engine of this project"
-        engine.add_machine(lab, 'pc1', image='i', ports=[])
-        engine.add_machine(lab, 'pc2', image='i', ports=None)
-        assert lab.new_machine.call_count == 2
+        engine.add_machine(lab, 'pc1', image='i', bridged=True, ports=['8080:80/tcp', '5300:53/udp', '1024:22', '3000'])
+        engine.add_machine(lab, 'pc2', image='i', ports=[])
+        engine.add_machine(lab, 'pc3', image='i', ports=None)
+        engine.add_machine(lab, 'pc4', image='i', ports=['x:80/tcp'])     # Kathara refuses it itself
+        assert lab.new_machine.call_count == 4
+        for ports, said in ((['8080:80/tcp', '80:80/tcp'], "the port 80/tcp is below 1024: it cannot be published on this host"),
+                            (['1023:53/UDP'], "the port 1023/udp is below 1024: it cannot be published on this host"),
+                            (['9000:9000/sctp'], "the port 9000/sctp cannot be published on this host: only tcp and udp ports can")):
+            with pytest.raises(EngineError) as error:
+                engine.add_machine(lab, 'pc5', image='i', ports=ports)
+            assert str(error.value) == said
+        assert lab.new_machine.call_count == 4
+        first.write_text('80\n')                       # a host that lets every account listen from 80 on
+        engine.add_machine(lab, 'pc6', image='i', ports=['80:80/tcp'])
+        first.unlink()                                  # unreadable: the usual 1024
+        with pytest.raises(EngineError, match="below 1024"):
+            engine.add_machine(lab, 'pc7', image='i', ports=['80:80/tcp'])
 
     def test_the_texts_name_no_engine(self, engine, lab_class, tmp_path):
         """A student may read them."""
-        for options in ({'ports': ['80:80']}, {'volumes': [f"{tmp_path}/x|/data|rw"]}):
+        for options in ({'ports': ['80:80']}, {'ports': ['9000:9000/sctp']}, {'volumes': [f"{tmp_path}/x|/data|rw"]}):
             with pytest.raises(EngineError) as error:
                 engine.add_machine(engine.new_lab('p'), 'pc1', **options)
             assert not any(word in str(error.value).lower() for word in ('kvm', 'kathara', 'docker', 'virtual'))
+
+
+class TestThePublishedPorts:
+    """A relay of the host publishes the ports the machines publish in the virtual machine, and
+    writes what it serves to `params.kvm_ports_file`: a start waits for the ports of its
+    project, a taken port or one the relay cannot publish stops it, and a project removed waits
+    for its ports to be closed."""
+
+    @pytest.fixture
+    def ports(self, engine, monkeypatch, tmp_path):
+        status = tmp_path / 'ports.json'
+        monkeypatch.setattr(params, 'kvm_ports_file', str(status))
+        monkeypatch.setattr(params, 'kvm_ports_timeout', 1)
+        monkeypatch.setattr(params, 'kvm_setup_hint', 'run the set-up')
+        monkeypatch.setattr(kathara_kvm_engine, '_PORTS_POLL', 0.01)
+        monkeypatch.setattr(kathara_kvm_engine, '_PORTS_GONE_WAIT', 0.5)
+        taken = set()
+        monkeypatch.setattr(kathara_kvm_engine, '_port_is_free', lambda protocol, number: (protocol, number) not in taken)
+
+        def write(*entries):
+            status.write_text(json.dumps({'ports': [{'protocol': p, 'port': n, 'lab_hash': h, 'error': e}
+                                                    for p, n, h, e in entries]}))
+        return SimpleNamespace(status=status, write=write, taken=taken)
+
+    @staticmethod
+    def later(seconds, action):
+        thread = threading.Timer(seconds, action)
+        thread.start()
+        return thread
+
+    LAB = dict(gw={'bridged': True, 'ports': {(8000, 'tcp'): 80, (5300, 'udp'): 53}},
+               pc={'bridged': False, 'ports': {(9000, 'tcp'): 80}},          # not published: no outside interface
+               r1={})
+
+    def test_a_start_waits_for_the_ports_of_its_project(self, engine, ports):
+        # what the relay served of a project of before, on the same port
+        ports.write(('tcp', 8000, 'old', None))
+        self.later(0.15, lambda: ports.write(('tcp', 8000, 'h', None), ('udp', 5300, 'h', None)))
+        started = time.monotonic()
+        engine.deploy(a_lab(**self.LAB))
+        assert 0.1 < time.monotonic() - started < 1
+        assert engine.manager.names() == ['deploy_lab']
+
+    def test_a_lab_without_published_ports_does_not_wait(self, engine, ports):
+        engine.deploy(a_lab(pc=self.LAB['pc'], r1={}))       # no file at all: nothing asked of the relay
+        assert engine.manager.names() == ['deploy_lab'] and not ports.status.exists()
+
+    def test_a_port_the_relay_cannot_publish(self, engine, ports):
+        """The relay says why (something took the port meanwhile): the machines are removed and
+        the start says it."""
+        ports.write(('tcp', 8000, 'h', None), ('udp', 5300, 'h', 'the port 5300/udp of this host cannot be published: in use'))
+        with pytest.raises(EngineError) as error:
+            engine.deploy(a_lab(**self.LAB))
+        assert str(error.value) == 'the port 5300/udp of this host cannot be published: in use'
+        assert engine.manager.names()[:2] == ['deploy_lab', 'undeploy_lab']
+
+    def test_a_relay_that_does_not_run(self, engine, ports):
+        with pytest.raises(EngineError) as error:
+            engine.deploy(a_lab(**self.LAB))
+        assert str(error.value) == (
+            "the port 8000/tcp, 5300/udp of this project was not published on this host within 1 s: the relay of the "
+            "published ports does not run (systemctl status sre-kvm-ports.service; run the set-up)")
+        assert engine.manager.names()[:2] == ['deploy_lab', 'undeploy_lab']
+
+    def test_a_relay_that_does_not_publish_them(self, engine, ports):
+        ports.write(('tcp', 8000, 'h', None))
+        with pytest.raises(EngineError, match=r"^the port 5300/udp of this project was not published on this host "
+                                              r"within 1 s: the relay of the published ports did not publish it"):
+            engine.deploy(a_lab(**self.LAB))
+
+    def test_a_port_of_the_host_that_is_taken(self, engine, ports):
+        """Before anything is made, as with the other engines."""
+        ports.taken.add(('udp', 5300))
+        with pytest.raises(EngineError) as error:
+            engine.deploy(a_lab(**self.LAB))
+        assert str(error.value) == "the port 5300/udp of this host is taken: it cannot be published"
+        assert engine.manager.calls == [] and engine.built == 0
+        ports.taken.clear()
+        ports.taken.add(('tcp', 9000))           # the port of a machine without outside interface: not published
+        ports.write(('tcp', 8000, 'h', None), ('udp', 5300, 'h', None))
+        engine.deploy(a_lab(**self.LAB))
+
+    def test_a_project_removed_waits_for_its_ports_to_go(self, engine, ports):
+        ports.write(('tcp', 8000, 'h', None), ('tcp', 8001, 'other', None))
+        self.later(0.15, lambda: ports.write(('tcp', 8001, 'other', None)))
+        started = time.monotonic()
+        engine.undeploy('h')
+        assert 0.1 < time.monotonic() - started < 0.5
+        # a relay that keeps them: not for ever, and no error
+        ports.write(('tcp', 8000, 'h', None))
+        started = time.monotonic()
+        engine.undeploy('h')
+        assert 0.45 < time.monotonic() - started < 1.5
+        # nothing of that project, or no relay: at once
+        for write in (lambda: ports.write(('tcp', 8001, 'other', None)), ports.status.unlink):
+            write()
+            started = time.monotonic()
+            engine.undeploy('h')
+            assert time.monotonic() - started < 0.1
+
+    def test_what_the_relay_writes_that_is_not_an_entry(self, engine, ports):
+        for content in ('', '[]', '{"ports": 3}', '{"ports": [{"protocol": "tcp"}, {"port": "x"}, 5]}'):
+            ports.status.write_text(content)
+            assert engine._ports_status() in (None, {})
+
+    def test_a_restore_waits_for_them_too(self, engine, ports, monkeypatch, tmp_path):
+        restored = []
+        monkeypatch.setattr(engine, '_restore', lambda path, lab, temp: restored.append(path))
+        self.later(0.1, lambda: ports.write(('tcp', 8000, 'h', None), ('udp', 5300, 'h', None)))
+        engine.restore('save.tar', a_lab(**self.LAB), str(tmp_path))
+        assert restored == ['save.tar']
+        ports.taken.add(('tcp', 8000))
+        with pytest.raises(EngineError, match="is taken"):
+            engine.restore('save.tar', a_lab(**self.LAB), str(tmp_path))
+        assert restored == ['save.tar']
 
 
 class TestIdsOfTheMachines:

@@ -557,6 +557,373 @@ class Qemu:
         writer.close()
 
 
+def free_port_both() -> int:
+    """A port free for TCP and UDP on 127.0.0.1 (the host side) and on ::1 (the guest side)."""
+    for _ in range(50):
+        port = free_port()
+        try:
+            for family, address in ((socket.AF_INET, '127.0.0.1'), (socket.AF_INET6, '::1')):
+                for kind in (socket.SOCK_STREAM, socket.SOCK_DGRAM):
+                    with socket.socket(family, kind) as s:
+                        s.bind((address, port))
+        except OSError:
+            continue
+        return port
+    raise RuntimeError("no free port")
+
+
+@pytest.fixture
+def ipv6_loopback():
+    try:
+        with socket.socket(socket.AF_INET6, socket.SOCK_STREAM) as s:
+            s.bind(('::1', 0))
+    except OSError:
+        pytest.skip("no IPv6 loopback here: the guest side of the published ports stands on ::1")
+
+
+class Echo(asyncio.DatagramProtocol):
+    """A UDP service of a machine (its port published in the guest): it answers each datagram."""
+
+    def connection_made(self, transport):
+        self.transport = transport
+
+    def datagram_received(self, data, addr):
+        self.transport.sendto(b'echo:' + data, addr)
+
+
+class Collected(asyncio.DatagramProtocol):
+    """A UDP client: what comes back is put in a queue."""
+
+    def __init__(self):
+        self.queue = asyncio.Queue()
+
+    def datagram_received(self, data, addr):
+        self.queue.put_nowait(data)
+
+
+async def tcp_echo(reader, writer):
+    """A TCP service of a machine: it answers what it got, once the client has closed its side."""
+    data = await reader.read()
+    writer.write(b'echo:' + data)
+    await writer.drain()
+    writer.close()
+
+
+class FakeDaemon:
+    """The Docker daemon of the guest, for the relay of the ports: the running machines and
+    what they publish (``containers``), and the events, sent to who watches by `event()`."""
+
+    HEAD = b'HTTP/1.0 200 OK\r\nContent-Type: application/json\r\n\r\n'
+
+    def __init__(self):
+        self.containers, self.watchers, self.asked = [], [], []
+
+    async def serve(self, reader, writer):
+        head = await reader.readuntil(b'\r\n\r\n')
+        line = head.split(b'\r\n', 1)[0]
+        self.asked.append(line)
+        writer.write(self.HEAD)
+        if line.startswith(b'GET /events?'):
+            await writer.drain()
+            self.watchers.append(writer)
+            await reader.read()
+            return
+        writer.write(json.dumps(self.containers).encode())
+        await writer.drain()
+        writer.close()
+
+    def event(self):
+        for writer in self.watchers:
+            writer.write(b'{"Type":"container","Action":"start"}\n')
+
+    def publish(self, lab_hash, *ports):
+        """One running machine of *lab_hash* publishing ``(protocol, port)`` *ports*, as Docker
+        lists them: the IPv4 and the IPv6 binding of each, and a port that is not published."""
+        listed = [{'PrivatePort': 22, 'Type': 'tcp'}]
+        for protocol, port in ports:
+            listed += [{'IP': '0.0.0.0', 'PrivatePort': 80, 'PublicPort': port, 'Type': protocol},
+                       {'IP': '::', 'PrivatePort': 80, 'PublicPort': port, 'Type': protocol}]
+        self.containers.append({'Id': lab_hash * 2, 'Labels': {'app': 'kathara', 'lab_hash': lab_hash}, 'Ports': listed})
+
+
+async def until(predicate, timeout=8.0):
+    """Wait for *predicate()* to be true."""
+    deadline = asyncio.get_running_loop().time() + timeout
+    while not predicate():
+        if asyncio.get_running_loop().time() > deadline:
+            raise AssertionError("never came")
+        await asyncio.sleep(0.02)
+
+
+def status_of(path: Path):
+    try:
+        return json.loads(path.read_text())
+    except (OSError, ValueError):
+        return None
+
+
+async def tcp_exchange(port: int, sent: bytes) -> bytes:
+    """What a client of the host that sends *sent* to *port* and closes its side reads back."""
+    return await exchange(f"tcp:127.0.0.1:{port}", sent)
+
+
+async def udp_exchange(port: int, *datagrams: bytes, timeout=5.0) -> list:
+    loop = asyncio.get_running_loop()
+    transport, client = await loop.create_datagram_endpoint(Collected, remote_addr=('127.0.0.1', port))
+    try:
+        for datagram in datagrams:
+            transport.sendto(datagram)
+        return [await asyncio.wait_for(client.queue.get(), timeout) for _ in datagrams]
+    finally:
+        transport.close()
+
+
+async def ports_chain(directory: Path, daemon: FakeDaemon, guest_token=TOKEN, far=None):
+    """The daemon of the guest behind its API relay, the guest relay of the ports in front of
+    the services of the machines (on ::1), and the host side: ``(PortsHost, its task, status
+    file, servers)``."""
+    docker, api, ports = (f"unix:{directory}/{name}" for name in ('docker', 'api', 'ports'))
+    status = directory / 'ports.json'
+    servers = [await kvm_relay.listen(docker, daemon.serve),
+               await kvm_relay.listen(api, kvm_relay.bound(kvm_relay.api_guest, TOKEN, docker)),
+               await kvm_relay.listen(ports, kvm_relay.bound(kvm_relay.ports_guest, guest_token, '::1'))]
+    host = kvm_relay.PortsHost(api, far or ports, TOKEN, str(status), bind='127.0.0.1')
+    task = asyncio.ensure_future(host.run())
+    await until(lambda: status_of(status) == {'ports': []})
+    return host, task, status, servers
+
+
+async def stop_chain(host, task, servers):
+    task.cancel()
+    for key in list(host.listeners):
+        host.close(key)
+    close(servers)
+    await asyncio.sleep(0)
+
+
+def served(status: Path) -> dict:
+    return {(entry['protocol'], entry['port']): (entry['lab_hash'], entry['error'])
+            for entry in (status_of(status) or {}).get('ports', [])}
+
+
+class TestThePublishedPorts:
+    """The ports the machines of the labs publish in the guest, published on the host: the host
+    side learns them from the daemon of the guest and carries each connection, or the datagrams
+    of each client, to the guest side, which reaches the port where Docker publishes it."""
+
+    def test_what_the_guest_side_is_asked(self):
+        assert kvm_relay.parse_request(b'tcp 8000\n') == ('tcp', 8000)
+        assert kvm_relay.parse_request(b'udp 5300\n') == ('udp', 5300)
+        assert kvm_relay.parse_request(b'probe\n') == ('probe', 0)
+        for line in (b'tcp 0\n', b'tcp 65536\n', b'sctp 80\n', b'tcp -1\n', b'tcp 80 81\n', b'tcp\n', b'', b'\xff 80\n',
+                     b'tcp 8O\n'):
+            assert kvm_relay.parse_request(line) is None, line
+
+    def test_the_requests_to_the_daemon(self):
+        """What the running machines publish (every container, every state of a running one)
+        and the events of the machines of the projects, both as HTTP/1.0."""
+        def filters(request):
+            return json.loads(unquote(request.split(b'filters=')[1].split(b' ')[0].decode()))
+        assert kvm_relay.PUBLISHED_REQUEST.startswith(b'GET /containers/json?filters=') \
+            and b'limit=' not in kvm_relay.PUBLISHED_REQUEST
+        assert filters(kvm_relay.PUBLISHED_REQUEST) == {'label': ['app=kathara'], 'status': ['running', 'paused', 'restarting']}
+        assert kvm_relay.EVENTS_REQUEST.startswith(b'GET /events?filters=')
+        assert filters(kvm_relay.EVENTS_REQUEST) == {'type': ['container'], 'label': ['app=kathara']}
+        for request in (kvm_relay.PUBLISHED_REQUEST, kvm_relay.EVENTS_REQUEST):
+            assert request.endswith(b' HTTP/1.0\r\nHost: docker\r\n\r\n') and b' ' not in request[4:-27]
+
+    def test_the_guest_side_carries_tcp_and_udp(self, short_dir, ipv6_loopback):
+        async def go():
+            port = free_port_both()
+            loop = asyncio.get_running_loop()
+            servers = [await asyncio.start_server(tcp_echo, '::1', port)]
+            udp, _ = await loop.create_datagram_endpoint(Echo, local_addr=('::1', port))
+            relay = f"unix:{short_dir}/ports"
+            servers.append(await kvm_relay.listen(relay, kvm_relay.bound(kvm_relay.ports_guest, TOKEN, '::1')))
+            body = os.urandom(2 * kvm_relay.CHUNK + 5)
+            assert await exchange(relay, TOKEN + f"tcp {port}\n".encode() + body) == b'echo:' + body
+            # UDP: datagrams framed on the stream, their answers framed back
+            reader, writer = await kvm_relay.connect(relay)
+            writer.write(TOKEN + f"udp {port}\n".encode() + kvm_relay.frame(b'one') + kvm_relay.frame(b'') + kvm_relay.frame(b'two'))
+            answers = [await asyncio.wait_for(kvm_relay.read_frame(reader), 5) for _ in range(3)]
+            assert sorted(answers) == [b'echo:', b'echo:one', b'echo:two']
+            writer.close()
+            # the host asks whether the relay is there: it closes without a word
+            assert await exchange(relay, TOKEN + b'probe\n') == b''
+            udp.close()
+            close(servers)
+        run(go())
+
+    def test_the_guest_side_refuses(self, short_dir, ipv6_loopback, impatient):
+        async def go():
+            port = free_port_both()
+            servers = [await asyncio.start_server(tcp_echo, '::1', port)]
+            relay = f"unix:{short_dir}/ports"
+            servers.append(await kvm_relay.listen(relay, kvm_relay.bound(kvm_relay.ports_guest, TOKEN, '::1')))
+            for sent in (OTHER + f"tcp {port}\n".encode() + b'x',         # not the secret
+                         f"tcp {port}\n".encode() + b'x',                 # no secret at all
+                         TOKEN + b"sctp 80\nx", TOKEN + b"tcp 0\nx",      # not a port it carries
+                         TOKEN):                                          # no port asked for
+                assert await exchange(relay, sent) == b'', sent
+            closed = free_port_both()                                     # nothing published there
+            assert await exchange(relay, TOKEN + f"tcp {closed}\n".encode() + b'x') == b''
+            assert await exchange(relay, TOKEN + f"tcp {port}\n".encode() + b'x') == b'echo:x'
+            close(servers)
+        run(go())
+
+    def test_a_published_port_follows_the_machines(self, short_dir, ipv6_loopback):
+        """A machine starts publishing a TCP and a UDP port: both are published on the host and
+        reach the services of the machine; the machine goes: both are closed."""
+        async def go():
+            tcp, udp_port = free_port_both(), free_port_both()
+            loop = asyncio.get_running_loop()
+            services = [await asyncio.start_server(tcp_echo, '::1', tcp)]
+            udp, _ = await loop.create_datagram_endpoint(Echo, local_addr=('::1', udp_port))
+            daemon = FakeDaemon()
+            host, task, status, servers = await ports_chain(short_dir, daemon)
+            assert any(line.startswith(b'GET /events?') for line in daemon.asked)
+            daemon.publish('h1', ('tcp', tcp), ('udp', udp_port))
+            daemon.event()
+            await until(lambda: served(status) == {('tcp', tcp): ('h1', None), ('udp', udp_port): ('h1', None)})
+            assert oct(status.stat().st_mode & 0o777) == '0o644'
+            assert await tcp_exchange(tcp, b'GET / HTTP/1.0\r\n\r\n') == b'echo:GET / HTTP/1.0\r\n\r\n'
+            assert await udp_exchange(udp_port, b'query') == [b'echo:query']
+            daemon.containers.clear()
+            daemon.event()
+            await until(lambda: served(status) == {})
+            assert not host.listeners
+            with pytest.raises(OSError):
+                await kvm_relay.connect(f"tcp:127.0.0.1:{tcp}")
+            await stop_chain(host, task, servers)
+            udp.close()
+            close(services)
+        run(go())
+
+    def test_without_an_event_it_looks_again_now_and_then(self, short_dir, ipv6_loopback, monkeypatch):
+        monkeypatch.setattr(kvm_relay, 'PORTS_RESYNC', 0.2)
+
+        async def go():
+            tcp = free_port_both()
+            services = [await asyncio.start_server(tcp_echo, '::1', tcp)]
+            daemon = FakeDaemon()
+            host, task, status, servers = await ports_chain(short_dir, daemon)
+            daemon.publish('h2', ('tcp', tcp))                    # no event
+            await until(lambda: served(status) == {('tcp', tcp): ('h2', None)})
+            assert await tcp_exchange(tcp, b'x') == b'echo:x'
+            await stop_chain(host, task, servers)
+            close(services)
+        run(go())
+
+    def test_two_clients_of_a_udp_port_and_the_end_of_a_quiet_one(self, short_dir, ipv6_loopback, monkeypatch):
+        monkeypatch.setattr(kvm_relay, 'UDP_IDLE', 0.4)
+
+        async def go():
+            port = free_port_both()
+            udp, _ = await asyncio.get_running_loop().create_datagram_endpoint(Echo, local_addr=('::1', port))
+            daemon = FakeDaemon()
+            host, task, status, servers = await ports_chain(short_dir, daemon)
+            daemon.publish('h3', ('udp', port))
+            daemon.event()
+            await until(lambda: served(status) == {('udp', port): ('h3', None)})
+            first, second = await asyncio.gather(udp_exchange(port, b'a1', b'a2'), udp_exchange(port, b'b1'))
+            assert sorted(first) == [b'echo:a1', b'echo:a2'] and second == [b'echo:b1']
+            forward = host.listeners[('udp', port)]
+            assert len(forward.sessions) == 2
+            await until(lambda: not forward.sessions, timeout=5)      # each ends once quiet
+            assert await udp_exchange(port, b'c') == [b'echo:c']      # and a new one is made
+            await stop_chain(host, task, servers)
+            udp.close()
+        run(go())
+
+    def test_a_port_of_the_host_that_is_taken(self, short_dir, ipv6_loopback):
+        """Something of the host listens on the port already: the status says why it is not
+        served, and the port is taken once it is free."""
+        async def go():
+            port = free_port_both()
+            services = [await asyncio.start_server(tcp_echo, '::1', port)]
+            taken = socket.socket()
+            taken.bind(('127.0.0.1', port))
+            taken.listen(1)
+            daemon = FakeDaemon()
+            host, task, status, servers = await ports_chain(short_dir, daemon)
+            daemon.publish('h4', ('tcp', port))
+            daemon.event()
+            await until(lambda: ('tcp', port) in served(status))
+            lab_hash, error = served(status)[('tcp', port)]
+            assert lab_hash == 'h4' and error.startswith(f"the port {port}/tcp of this host cannot be published: ")
+            taken.close()
+            daemon.event()
+            await until(lambda: served(status) == {('tcp', port): ('h4', None)})
+            assert await tcp_exchange(port, b'y') == b'echo:y'
+            await stop_chain(host, task, servers)
+            close(services)
+        run(go())
+
+    def test_a_guest_without_the_relay_of_the_ports(self, short_dir, monkeypatch):
+        """An image built before the relay of the ports: the status says to build it again."""
+        monkeypatch.setattr(kvm_relay, 'PROBE_TRIES', 2)
+        monkeypatch.setattr(kvm_relay, 'PROBE_PAUSE', 0.05)
+
+        async def go():
+            daemon = FakeDaemon()
+            host, task, status, servers = await ports_chain(short_dir, daemon, far=f"unix:{short_dir}/nothing")
+            port = free_port_both()
+            daemon.publish('h5', ('tcp', port))
+            daemon.event()
+            await until(lambda: served(status) == {('tcp', port): ('h5', kvm_relay.NO_GUEST_RELAY)})
+            assert not host.listeners and 'make kvm-image' in kvm_relay.NO_GUEST_RELAY
+            await stop_chain(host, task, servers)
+        run(go())
+
+    def test_a_daemon_that_does_not_answer_changes_nothing(self, short_dir):
+        async def go():
+            status = short_dir / 'ports.json'
+            host = kvm_relay.PortsHost(f"unix:{short_dir}/nothing", f"unix:{short_dir}/nothing", TOKEN, str(status))
+            host.entries = {('tcp', 8000): {'lab_hash': 'h', 'error': None}}
+            assert await host.reconcile() is False and host.entries == {('tcp', 8000): {'lab_hash': 'h', 'error': None}}
+            assert not status.exists()
+        run(go())
+
+    def test_the_program(self, short_dir):
+        args = kvm_relay.arguments(['ports-host', '--api', 'vsock:42:2375', '--connect', 'vsock:42:2376', '--token', 't',
+                                    '--status', '/run/sre-kvm-ports/ports.json'])
+        assert (args.api, args.connect, args.status, args.bind) == ('vsock:42:2375', 'vsock:42:2376',
+                                                                    '/run/sre-kvm-ports/ports.json', '0.0.0.0')
+        args = kvm_relay.arguments(['ports-guest', '--listen', 'vsock:2376', '--token', 't'])
+        assert (args.listen, args.target, args.connect) == ('vsock:2376', '127.0.0.1', None)
+
+    def test_the_program_refuses(self, capsys):
+        for bad in (['ports-host', '--connect', 'vsock:42:2376', '--token', 't', '--status', 's'],   # no daemon to ask
+                    ['ports-host', '--api', 'vsock:42:2375', '--connect', 'vsock:42:2376', '--token', 't'],  # no status
+                    ['ports-host', '--api', 'vsock:42:2375', '--token', 't', '--status', 's'],     # nowhere to carry
+                    ['ports-guest', '--token', 't'],                                              # nowhere to listen
+                    ['ports-guest', '--listen', 'vsock:2376']):                                   # no secret
+            with pytest.raises(SystemExit):
+                kvm_relay.arguments(bad)
+        capsys.readouterr()
+
+    def test_it_runs_alone_with_the_standard_library(self, short_dir):
+        """The host side as its unit runs it: it writes its status at once, with nothing served."""
+        copy = short_dir / 'relay.py'
+        shutil.copy(RELAY, copy)
+        (short_dir / 'token').write_bytes(TOKEN)
+        status = short_dir / 'ports.json'
+        process = subprocess.Popen(
+            [sys.executable, '-I', str(copy), 'ports-host', '--api', f"unix:{short_dir}/nothing",
+             '--connect', f"unix:{short_dir}/nothing", '--token', str(short_dir / 'token'), '--status', str(status)],
+            stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True, cwd=short_dir)
+        try:
+            for _ in range(200):
+                if status_of(status) is not None:
+                    break
+                asyncio.run(asyncio.sleep(0.05))
+            assert status_of(status) == {'ports': []}
+        finally:
+            process.terminate()
+            _, stderr = process.communicate(timeout=30)
+        assert 'ports-host: ' in stderr and 'Traceback' not in stderr, stderr
+
+
 class TestPowerDown:
     """What stops the machine: QEMU asked, through its control socket, to power the guest down."""
 

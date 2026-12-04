@@ -91,7 +91,7 @@ PRIVATE_VOLUME_LAB = NON_PRIVILEGED_LAB.replace(
     "_machine_specs = {'router': {'volumes': [['data', '/data', 'rw', 'private']]}, 'client': {}}")
 PUBLISHED_PORT_LAB = NON_PRIVILEGED_LAB.replace(
     "_machine_specs = {'router': {}, 'client': {}}",
-    "_machine_specs = {'router': {'bridged': True, 'ports': ['184XX:80/tcp']}, 'client': {}}")
+    "_machine_specs = {'router': {'bridged': True, 'ports': ['184XX:80/tcp', '185XX:53/udp']}, 'client': {}}")
 OUTSIDE_LAB = NON_PRIVILEGED_LAB.replace(
     "_machine_specs = {'router': {}, 'client': {}}",
     "_machine_specs = {'router': {'bridged': True}, 'client': {}}")
@@ -296,12 +296,11 @@ class TestRootOnlyAtEntry:
 
 
 class TestWhatTheEngineRefuses:
-    """The virtual machine sees the public directory of the projects only, and nothing of it is
-    published on the host: refused at the start, which then leaves nothing."""
+    """The virtual machine sees the public directory of the projects only: a private volume is
+    refused at the start, which then leaves nothing."""
 
     @pytest.mark.parametrize('lab, said', [
         ('private_volume.py', "is not available with the engine of this project"),
-        ('published_port.py', "published ports are not available with the engine of this project"),
     ])
     def test_refused_and_nothing_left(self, vm_client, kvm_labs, lab, said):
         before = _project_dirs()
@@ -312,6 +311,93 @@ class TestWhatTheEngineRefuses:
         assert "machine 'router': " in r.stderr
         assert _project_dirs() == before and set(os.listdir(params.sre_user_public_dir)) == public
         assert {c.id for c in vm_client.containers.list(all=True, filters={'label': ['app=kathara']})} == machines
+
+
+# what the machine of the lab answers on the ports it publishes (its own Python)
+TCP_SERVICE = '''
+import socket
+s = socket.socket(); s.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1); s.bind(("", 80)); s.listen(8)
+while True:
+    c, _ = s.accept(); data = c.recv(100); c.sendall(b"from-router:" + data); c.close()
+'''
+UDP_SERVICE = '''
+import socket
+s = socket.socket(socket.AF_INET, socket.SOCK_DGRAM); s.bind(("", 53))
+while True:
+    data, peer = s.recvfrom(100); s.sendto(b"from-router:" + data, peer)
+'''
+
+
+def _served_ports(lab_hash) -> dict:
+    """``{protocol: (port, error)}`` of what the relay of the host serves for *lab_hash*."""
+    try:
+        status = json.loads(Path(params.kvm_ports_file).read_text())
+    except (OSError, ValueError):
+        return {}
+    return {entry['protocol']: (entry['port'], entry['error']) for entry in status['ports'] if entry['lab_hash'] == lab_hash}
+
+
+def _tcp_ask(port, sent=b'hello'):
+    with socket.create_connection(('127.0.0.1', port), timeout=5) as connection:
+        connection.sendall(sent)
+        return connection.recv(100)
+
+
+def _udp_ask(port, sent=b'query'):
+    with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as client:
+        client.settimeout(2)
+        client.sendto(sent, ('127.0.0.1', port))
+        return client.recv(100)
+
+
+def _until(ask, seconds=20):
+    """What *ask()* answers once the service is up (it is started in the machine by the test)."""
+    deadline = time.monotonic() + seconds
+    while True:
+        try:
+            return ask()
+        except OSError:
+            if time.monotonic() > deadline:
+                raise
+            time.sleep(0.5)
+
+
+def _free(protocol, port) -> bool:
+    kind = socket.SOCK_DGRAM if protocol == 'udp' else socket.SOCK_STREAM
+    with socket.socket(socket.AF_INET, kind) as probe:
+        try:
+            probe.bind(('', port))
+        except OSError:
+            return False
+    return True
+
+
+class TestThePublishedPorts:
+    """The ports a machine with an outside interface publishes, published on the host by the
+    relay of the host (TCP and UDP), as with Docker and Podman."""
+
+    def test_a_published_port_reaches_its_machine(self, vm_client, kvm_labs, projects):
+        running_lab_name, lab_hash = _start(projects, kvm_labs / 'published_port.py', *CHOSEN)
+        served = _served_ports(lab_hash)
+        (tcp, tcp_error), (udp, udp_error) = served['tcp'], served['udp']
+        assert tcp in range(18400, 18500) and udp in range(18500, 18600) and tcp_error is udp_error is None, served
+        router = _machine(vm_client, lab_hash, 'router')
+        for service in (TCP_SERVICE, UDP_SERVICE):
+            router.exec_run(['python3', '-c', service], detach=True)
+        assert _until(lambda: _tcp_ask(tcp)) == b'from-router:hello'
+        assert _until(lambda: _udp_ask(udp)) == b'from-router:query'
+        assert _tcp_ask(tcp, b'again') == b'from-router:again'
+        # the same port asked by another project: refused before anything is made
+        (kvm_labs / 'same_port.py').write_text(PUBLISHED_PORT_LAB.replace("'184XX:80/tcp'", f"'{tcp}:80/tcp'"))
+        (kvm_labs / 'same_port.py').chmod(0o644)
+        before, machines = _project_dirs(), {c.id for c in vm_client.containers.list(all=True)}
+        r = _sre('start', *CHOSEN, '-p', str(kvm_labs / 'same_port.py'))
+        assert r.returncode == 1 and f"the port {tcp}/tcp of this host is taken" in r.stderr, r.stderr[-2000:]
+        assert _project_dirs() == before and {c.id for c in vm_client.containers.list(all=True)} == machines
+        _stop(vm_client, running_lab_name, lab_hash)
+        # the ports are closed with the project
+        assert _served_ports(lab_hash) == {}
+        assert _free('tcp', tcp) and _free('udp', udp)
 
 
 AS_ANOTHER_USER = r'''

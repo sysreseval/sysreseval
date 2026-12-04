@@ -2,7 +2,7 @@
 # Prepare this host for the kathara-kvm engine of SRE: the labs run by Kathara and a Docker
 # daemon inside a KVM virtual machine of the host.  As root, once; running it again changes
 # nothing that is already right.  The parameters come from params.py (kvm_dir, kvm_user,
-# kvm_docker_socket, kvm_state_file, kvm_observe_socket, kvm_memory_mb, kvm_cpus, kvm_disk_gb,
+# kvm_docker_socket, kvm_state_file, kvm_observe_socket, kvm_ports_file, kvm_memory_mb, kvm_cpus, kvm_disk_gb,
 # kvm_idle_seconds, sre_user_public_dir, sre_host_ip, sre_user, and the functions
 # host_account_gid() and host_gives_root_up()).
 #
@@ -23,7 +23,10 @@
 #   virtual machine; the machine is stopped once it has no project and nothing has used its
 #   daemon for kvm_idle_seconds.  While it is down, no KVM module is loaded.  The web agent
 #   measures the projects of the machine through kvm_observe_socket, which the relay opens
-#   while it runs: what is asked there neither starts the machine nor keeps it running;
+#   while it runs: what is asked there neither starts the machine nor keeps it running.  While
+#   the machine runs, a relay of the host publishes on the host the ports its machines of the
+#   labs publish (TCP and UDP, from net.ipv4.ip_unprivileged_port_start up: it has no
+#   capability), and writes what it serves to kvm_ports_file for the engine;
 # - orders the units of SRE that stop projects (the web agent, the wipe at shutdown) after the
 #   virtual machine and its relay, so that a shutdown stops them, and their projects, first;
 # - on a host none of whose engines needs root, where sre gives root up before the code of a
@@ -54,6 +57,7 @@ UNIT_DIR=/etc/systemd/system
 API_PORT=2375                       # the vsock port of the Docker API in the guest
 DISPLAY_PORT=6000                   # the vsock port of the display relay on the host
 DISPLAY_PORTS=6000-6099             # the X displays :0 to :99 of the host
+PORTS_PORT=2376                     # the vsock port of the relay of the published ports in the guest
 : "${KVM_CID:=42}"
 : "${KVM_GUEST_ADDRESS:=10.0.2.15}"
 : "${KVM_GUEST_GATEWAY:=10.0.2.2}"
@@ -117,6 +121,14 @@ case "$dir" in /*) ;; *) fail "kvm_dir = $dir: an absolute path is expected";; e
 # the sockets of the machine (the relay, which runs as the account, creates it there)
 observe="$(param kvm_observe_socket)"
 [ "$(dirname "$observe")" = "$(dirname "$state")/vm" ] || fail "kvm_observe_socket = $observe: expected in $(dirname "$state")/vm"
+# what the relay of the published ports serves: a file of the runtime directory of its unit
+ports_file="$(param kvm_ports_file)"
+ports_dir="$(dirname "$ports_file")"
+case "$ports_dir" in
+    /run/*/*) fail "kvm_ports_file = $ports_file: expected in a directory of /run itself (/run/<name>/<file>)";;
+    /run/?*) ;;
+    *) fail "kvm_ports_file = $ports_file: expected in a directory of /run itself (/run/<name>/<file>)";;
+esac
 
 # ---- what must be installed -------------------------------------------------------------
 virtiofsd=""
@@ -353,6 +365,7 @@ esac
 configuration() {
     printf 'SRE_KVM_TOKEN=%s\nSRE_KVM_SHARED=%s\nSRE_KVM_HOST_IP=%s\nSRE_KVM_API_PORT=%s\nSRE_KVM_DISPLAY_PORT=%s\nSRE_KVM_DISPLAY_PORTS=%s\n' \
         "$token" "$shared" "$host_ip" "$API_PORT" "$DISPLAY_PORT" "$DISPLAY_PORTS"
+    printf 'SRE_KVM_PORTS_PORT=%s\n' "$PORTS_PORT"
     printf 'SRE_KVM_SPARE_MB=%s\nSRE_KVM_CACHE_MB=%s\n' "$spare" "$cache"
 }
 sum="$(configuration | sha256sum)"
@@ -428,7 +441,7 @@ write_if_changed "$UNIT_DIR/sre-kvm.service" "$header" \
     'StartLimitIntervalSec=0' \
     'Requires=sre-kvm-prepare.service sre-kvm-files.service sre-kvm-net.service' \
     'After=sre-kvm-prepare.service sre-kvm-files.service sre-kvm-net.service' \
-    'Wants=sre-kvm-display.service' \
+    'Wants=sre-kvm-display.service sre-kvm-ports.service' \
     '[Service]' "User=$user" 'SupplementaryGroups=kvm' "ExecStart=$vm run" \
     "ExecStartPost=+$vm state running" "ExecStop=$vm stop" "ExecStopPost=+$vm ended" \
     'TimeoutStopSec=60' 'KillMode=mixed' && changed=yes
@@ -437,6 +450,15 @@ write_if_changed "$UNIT_DIR/sre-kvm-display.service" "$header" \
     'PartOf=sre-kvm.service' 'After=sre-kvm.service' \
     '[Service]' "User=$user" \
     "ExecStart=$relay display-host --listen vsock:$DISPLAY_PORT --ports $DISPLAY_PORTS --token $dir/token --peer-cid $KVM_CID" \
+    'Restart=on-failure' 'RestartSec=2' && changed=yes
+# the ports the machines of the labs publish in the guest, published on the host (as the
+# account, no capability: the ports below net.ipv4.ip_unprivileged_port_start are refused by the
+# engine), and what is served written to its runtime directory for the engine
+write_if_changed "$UNIT_DIR/sre-kvm-ports.service" "$header" \
+    '[Unit]' 'Description=Published ports of the machines of the SRE virtual machine' \
+    'PartOf=sre-kvm.service' 'After=sre-kvm.service' \
+    '[Service]' "User=$user" "RuntimeDirectory=${ports_dir#/run/}" 'RuntimeDirectoryMode=0755' \
+    "ExecStart=$relay ports-host --api vsock:$KVM_CID:$API_PORT --connect vsock:$KVM_CID:$PORTS_PORT --token $dir/token --status $ports_file" \
     'Restart=on-failure' 'RestartSec=2' && changed=yes
 # the units of SRE that stop projects: after the machine at boot, so before it at a shutdown.
 # After its relay too: systemd would otherwise stop the relay while they stop their projects

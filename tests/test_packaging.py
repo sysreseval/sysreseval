@@ -258,7 +258,8 @@ class TestVirtualMachineOfTheKvmEngine:
     def test_the_units_of_the_host(self):
         units = set(re.findall(r'\$UNIT_DIR/(sre-kvm[a-z-]*\.(?:socket|service))', self.SETUP))
         assert units == {'sre-kvm-docker.socket', 'sre-kvm-relay.service', 'sre-kvm-prepare.service',
-                         'sre-kvm-files.service', 'sre-kvm-net.service', 'sre-kvm.service', 'sre-kvm-display.service'}
+                         'sre-kvm-files.service', 'sre-kvm-net.service', 'sre-kvm.service', 'sre-kvm-display.service',
+                         'sre-kvm-ports.service'}
         # the relay only wants the machine (a machine that cannot start must not keep the socket
         # from being served), ends with it, and neither has a start limit
         assert "'Wants=sre-kvm.service' 'After=sre-kvm.service' 'StartLimitIntervalSec=0'" in self.SETUP
@@ -279,6 +280,26 @@ class TestVirtualMachineOfTheKvmEngine:
         # running: its unit is not started again) is given to the account where it is
         live = self.SETUP.split('systemctl is-active --quiet sre-kvm-docker.socket || systemctl start', 1)[1]
         assert 'chown "$lab_user:root" "$socket"\n    chmod 0600 "$socket"' in live
+
+    def test_the_relay_of_the_published_ports(self):
+        """It runs with the machine, as its account and without any capability (a port below the
+        first port an account may listen on is refused by the engine), and writes what it serves
+        where the engine reads it: the runtime directory of its unit, open to read."""
+        unit = self.SETUP.split('write_if_changed "$UNIT_DIR/sre-kvm-ports.service"', 1)[1].split('&& changed=yes', 1)[0]
+        assert "'PartOf=sre-kvm.service' 'After=sre-kvm.service'" in unit and '"User=$user"' in unit
+        assert '"RuntimeDirectory=${ports_dir#/run/}" \'RuntimeDirectoryMode=0755\'' in unit
+        assert ('ports-host --api vsock:$KVM_CID:$API_PORT --connect vsock:$KVM_CID:$PORTS_PORT --token $dir/token '
+                '--status $ports_file"') in unit
+        assert 'Capabilit' not in unit and 'Capabilit' not in self.SETUP
+        assert "'Wants=sre-kvm-display.service sre-kvm-ports.service'" in self.SETUP
+        assert 'ports_file="$(param kvm_ports_file)"' in self.SETUP
+        assert re.fullmatch(r'/run/[^/]+/[^/]+', params.kvm_ports_file)
+        # the guest side listens on the port the set-up names, and an older configuration disk
+        # that names none gets the same one
+        port = re.search(r'^PORTS_PORT=(\d+)', self.SETUP, re.M).group(1)
+        assert f'"${{SRE_KVM_PORTS_PORT:-{port}}}"' in (self.GUEST / 'sre-kvm-boot').read_text()
+        guest = (self.GUEST / 'sre-kvm-ports.service').read_text()
+        assert 'ports-guest --listen vsock:${SRE_KVM_PORTS_PORT} --token /etc/sre-kvm/token' in guest
 
     def test_the_network_of_the_machine_does_not_lead_to_the_loopback_of_the_host(self):
         assert 'exec passt --foreground' in self.VM and '--no-map-gw' in self.VM
@@ -329,7 +350,7 @@ class TestVirtualMachineOfTheKvmEngine:
         shipped = sorted(path.name for path in self.GUEST.iterdir())
         assert shipped == ['sre-kvm-api.service', 'sre-kvm-boot', 'sre-kvm-boot.service', 'sre-kvm-clean',
                            'sre-kvm-clean.service', 'sre-kvm-display.service', 'sre-kvm-memory',
-                           'sre-kvm-memory.service', 'sre-kvm-provision']
+                           'sre-kvm-memory.service', 'sre-kvm-ports.service', 'sre-kvm-provision']
         for name in shipped:        # each one checked, and put in the image, by the build
             assert name in self.BUILD.split('# ---- is there anything to do?')[0], name
             assert name in self.BUILD.split("echo 'write_files:'")[1], name
@@ -337,7 +358,7 @@ class TestVirtualMachineOfTheKvmEngine:
         for unit in (name for name in shipped if name.endswith('.service')):
             assert unit in provision, f"{unit} is not enabled in the image"
         assert 'put "$RELAY" /usr/local/sbin/sre-kvm-relay' in self.BUILD
-        for unit in ('sre-kvm-api.service', 'sre-kvm-display.service'):
+        for unit in ('sre-kvm-api.service', 'sre-kvm-display.service', 'sre-kvm-ports.service'):
             assert '/usr/local/sbin/sre-kvm-relay' in (self.GUEST / unit).read_text()
 
     def test_no_ordering_cycle_in_the_guest(self):
@@ -354,7 +375,7 @@ class TestVirtualMachineOfTheKvmEngine:
         read = set(re.findall(r'\$\{?(SRE_KVM_[A-Z_]+)', boot))
         assert written == read == {'SRE_KVM_TOKEN', 'SRE_KVM_SHARED', 'SRE_KVM_HOST_IP', 'SRE_KVM_API_PORT',
                                    'SRE_KVM_DISPLAY_PORT', 'SRE_KVM_DISPLAY_PORTS', 'SRE_KVM_SPARE_MB',
-                                   'SRE_KVM_CACHE_MB'}
+                                   'SRE_KVM_CACHE_MB', 'SRE_KVM_PORTS_PORT'}
         for serial in ('sredata', 'sreconf'):
             assert f'serial={serial}' in self.VM and f'virtio-{serial}' in boot
         assert 'tag=srehome' in self.VM and 'virtiofs srehome' in boot
