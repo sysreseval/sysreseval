@@ -1868,22 +1868,44 @@ class TestPrivilegedMachines:
         assert ('--systemd' in srv) is systemd and srv[at:at + 4] == ['--cap-add', 'all', '--security-opt', 'unmask=/proc/sys']
         assert bool(engine.run.starting_with('podman', 'exec', f'sre_{HASH}_srv', 'systemctl')) is systemd
 
-    def test_the_start_up_commands_wait_for_systemd(self, engine, no_sleep):
-        """Right after the start `systemctl` finds no bus (measured: 2.8 s): the start-up commands
-        of the machine and the `initial` state of the lab come after the deployment."""
-        self.booting(engine, completed(1, b'', b'Failed to connect to system scope bus via local transport\n'),
-                     completed(1, b'starting\n'), completed(1, b'degraded\n'))
+    NO_BUS = completed(1, b'', b'Failed to connect to system scope bus via local transport: '
+                              b'No such file or directory\n')
+
+    def srv_commands(self, engine):
+        """What the engine ran in `srv` from its start on: the first words of each command."""
+        return [c.argv[1:5] for c in engine.run.calls if c.argv[0] == 'podman' and f'sre_{HASH}_srv' in c.argv[:4]
+                and c.argv[1] in ('start', 'exec')]
+
+    def test_the_start_up_commands_wait_for_the_first_answer_of_systemd(self, engine, no_sleep):
+        """Right after the start `systemctl` finds no bus (measured: for 30 ms): the start-up
+        commands of the machine and the `initial` state of the lab come once systemd answers.
+        The end of its boot, some 2 s later, is not waited for: the answer after `initializing`
+        is never asked."""
+        self.booting(engine, self.NO_BUS, self.NO_BUS, completed(1, b'initializing\n'), completed(1, b'starting\n'))
         engine.deploy(systemd_lab(engine))
-        srv = [c.argv[1:5] for c in engine.run.calls if c.argv[0] == 'podman' and f'sre_{HASH}_srv' in c.argv[:4]
-               and c.argv[1] in ('start', 'exec')]
         poll = ['exec', f'sre_{HASH}_srv', 'systemctl', 'is-system-running']
-        assert srv == [['start', f'sre_{HASH}_srv'], poll, poll, poll, ['exec', '--detach', f'sre_{HASH}_srv', '/bin/bash']]
+        assert self.srv_commands(engine) == [['start', f'sre_{HASH}_srv'], poll, poll, poll,
+                                             ['exec', '--detach', f'sre_{HASH}_srv', '/bin/bash']]
         # a machine that is not an init is not waited for
         assert engine.run.starting_with('podman', 'exec', f'sre_{HASH}_client', 'systemctl') == []
 
-    def test_a_machine_that_takes_too_long_is_left_to_boot(self, engine, no_sleep, monkeypatch):
+    @pytest.mark.parametrize('answer, status', [('initializing', 1), ('starting', 1), ('running', 0),
+                                                ('degraded', 1), ('maintenance', 1)])
+    def test_any_answer_of_systemd_ends_the_wait(self, engine, no_sleep, answer, status):
+        self.booting(engine, completed(status, answer.encode() + b'\n'))
+        engine.deploy(systemd_lab(engine))
+        assert len(engine.run.starting_with('podman', 'exec', f'sre_{HASH}_srv', 'systemctl')) == 1
+
+    @pytest.mark.parametrize('output', [b'offline\n', b'unknown\n', b'stopping\n', b''])
+    def test_what_is_not_an_answer_of_a_systemd_that_runs(self, engine, no_sleep, output):
+        """`offline` is what systemctl prints where no systemd runs (yet)."""
+        self.booting(engine, completed(1, output), completed(1, b'starting\n'))
+        engine.deploy(systemd_lab(engine))
+        assert len(engine.run.starting_with('podman', 'exec', f'sre_{HASH}_srv', 'systemctl')) == 2
+
+    def test_a_machine_whose_systemd_never_answers_is_left_alone(self, engine, no_sleep, monkeypatch):
         monkeypatch.setattr(podman_engine, '_SYSTEMD_BOOT_TIMEOUT', 0)
-        engine.run.reply('podman', 'exec', f'sre_{HASH}_srv', 'systemctl', returncode=1, stdout=b'starting\n')
+        engine.run.reply('podman', 'exec', f'sre_{HASH}_srv', 'systemctl', function=lambda argv: self.NO_BUS)
         engine.deploy(systemd_lab(engine))
         assert len(engine.run.starting_with('podman', 'exec', '--detach')) == 2
 

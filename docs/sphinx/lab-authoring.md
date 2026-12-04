@@ -424,6 +424,8 @@ Port wildcards: `"80XX:80/tcp"` allocates the first free port in 8000–8099.
 
 An image of your own meant for a privileged systemd machine needs the same block (the *host guard* of `images/init13/Dockerfile`). Without it, each such machine replays at its start an `add` event for every device of the host — on a workstation with a camera the PipeWire session manager of the logged-in user aborts, one core dump per machine — sets the host's `kernel.core_pattern` to `core` (those dumps are then written in the user's home directory), and takes the host's first virtual terminal.
 
+**A state may run while systemd is still booting.** With every engine the `initial` state and the start-up commands of a machine run a fraction of a second after its systemd started (measured: 0.3 s with Docker, 0.5 s with Podman), and its boot takes about two seconds more: `systemctl` answers and starts, stops or enables a unit, but a service the boot itself starts may not be up yet. A state that needs the boot finished waits for it: `WAIT_FOR_SYSTEMD_CMD` of `lib/state_helpers.py` (at most 30 s, until `systemctl is-system-running` says `running` or `degraded`), as the `restore` state of `lab/sre/dhcp.py` does.
+
 ### `Network` parameters
 
 Each `_network_specs` entry gives the keyword arguments of one network; a network that only appears in `_topology` takes the defaults.

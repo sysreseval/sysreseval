@@ -100,8 +100,10 @@ _NETWORKS_FILE = "networks.json"   # in the directory of a project: its switches
 _OUTSIDE_PREFIX = 16      # the outside network is Docker's bridge: sre_host_ip/16, the machine at the next address
 _OUTSIDE_MTU = 1500
 _INIT_PROGRAMS = ("init", "systemd")   # an entrypoint that is one of them makes a systemd machine
-_SYSTEMD_BOOT_TIMEOUT = 60             # seconds: a machine not up by then gets its start-up commands anyway
-_SYSTEMD_UP = ("running", "degraded", "maintenance")
+_SYSTEMD_BOOT_TIMEOUT = 60             # seconds: a machine whose systemd has not answered by then gets its start-up commands anyway
+# What `systemctl is-system-running` says once systemd answers at all: the two states of a boot
+# that is not over, then those of a system that is up.
+_SYSTEMD_ANSWERS = ("initializing", "starting", "running", "degraded", "maintenance")
 # Exit status of podman when podman itself failed (125) or could not reach the container (255).
 # A command may return them too: Podman's own failure ends with a message of its own on stderr.
 _PODMAN_FAILED = 125
@@ -839,16 +841,20 @@ class PodmanEngine(Engine):
         self._report(self._deploy_handler, "update", item=(machine.name,))
 
     def _wait_for_systemd(self, name: str):
-        """Wait until the systemd of a machine is up.  Until then `systemctl` finds no bus: the
-        start-up commands and the `initial` state of a lab, which follow at once, would fail.  A
-        machine that takes too long is left to boot: the deployment goes on, as under Docker."""
+        """Wait until the systemd of a machine answers.  For its first instants (measured: 30 ms
+        after the start) `systemctl` finds no bus: the start-up commands and the `initial` state
+        of a lab, which follow at once, would fail.  The end of its boot (some 2 s later) is not
+        waited for: Docker starts the commands of a lab that early too (0.3 s into the boot),
+        and a state that needs the boot over waits itself (`WAIT_FOR_SYSTEMD_CMD` of the lab
+        library).  A machine whose systemd never answers is left alone after a while: the
+        deployment goes on, as under Docker."""
         deadline = time.monotonic() + _SYSTEMD_BOOT_TIMEOUT
         while time.monotonic() < deadline:
             result = self.podman(["exec", name, "systemctl", "is-system-running"])
             if result.returncode in (_PODMAN_FAILED, _PODMAN_NO_CONTAINER) and _message(result.stderr).startswith(
                     _PODMAN_MESSAGE):
                 return      # the machine is gone: its start will say so
-            if (result.stdout or b"").decode(errors="replace").strip() in _SYSTEMD_UP:
+            if (result.stdout or b"").decode(errors="replace").strip() in _SYSTEMD_ANSWERS:
                 return
             time.sleep(0.2)
 

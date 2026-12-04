@@ -936,8 +936,11 @@ class TestPrivilegedMachines:
             pytest.skip("params.allow_privileged_machines is False")
         running_lab_name, lab_hash = _start(projects, labs_dir / 'privileged.py')
         assert {name: c['State'] for name, c in _containers(lab_hash).items()} == {'srv': 'running', 'client': 'running'}
-        # no wait here: the deployment returned once systemd was up
-        rc, out = _run(running_lab_name, 'srv', 'systemctl is-system-running; cat /proc/1/comm; ls /tmp/EOS')
+        # no wait here: the deployment returned once systemd answered; its boot may still go on,
+        # as with Docker
+        rc, out = _run(running_lab_name, 'srv', 'systemctl is-system-running')
+        assert out.strip() in ('initializing', 'starting', 'running', 'degraded'), out
+        rc, out = _run(running_lab_name, 'srv', 'systemctl is-system-running --wait; cat /proc/1/comm; ls /tmp/EOS')
         assert out.splitlines()[0] in ('running', 'degraded') and out.splitlines()[1:] == ['systemd', '/tmp/EOS'], out
         rc, out = _run(running_lab_name, 'srv', 'systemctl start ssh && systemctl is-active ssh && journalctl -q --no-pager -u ssh | wc -l')
         assert rc == 0 and out.splitlines()[0] == 'active' and int(out.splitlines()[1]) > 0, out
@@ -1018,7 +1021,7 @@ class TestPrivilegedMachines:
         assert r.returncode == 0, r.stderr[-3000:]
         assert {g['title']: g['grade'] for g in json.loads(r.stdout)['grades']} == {'not_root': 1, 'effective': 1}
         # the machines are reached all the same: a terminal command and a save
-        assert _run(running_lab_name, 'srv', 'systemctl is-system-running')[1].strip() in ('running', 'degraded')
+        assert _run(running_lab_name, 'srv', 'systemctl is-system-running --wait')[1].strip() in ('running', 'degraded')
         _save(running_lab_name, tmp_path / 'p.sre')
         rc, out = _run(running_lab_name, 'client', 'cat /root/ids_save')
         real, effective, saved = (int(n) for n in re.findall(r'\d+', out)[:3])
