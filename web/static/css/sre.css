@@ -547,6 +547,27 @@ dialog.pool-priority input[type="number"], dialog.pool-usable input[type="number
 /* the confirmation of Reset to initial settings: the hosts that change, a long list scrolls */
 dialog.pool-reset { width: 520px; }
 dialog.pool-reset ul { max-height: 50vh; overflow: auto; margin: 8px 0; padding-left: 20px; }
+/* Group priority… of the Pool page: the dialog listing the hosts associated with users and user
+   groups, the form of one association (the fieldsets of the exam form: the logins, the user
+   groups, the hosts by room) and the confirmation of Remove all.  After dialog.modal: same
+   weight, the later rule wins */
+dialog.pool-groups { width: 900px; overflow: auto; }
+dialog.pool-groups h2, dialog.pool-group-form h2, dialog.pool-groups-clear h2 { margin: 0 0 6px; font-size: 1.2em; }
+dialog.pool-groups table.grid.watch { width: 100%; margin: 8px 0; }
+dialog.pool-groups td.actions { white-space: nowrap; }
+dialog.pool-groups td.actions button { margin-right: 4px; }
+dialog.pool-groups td.since { white-space: nowrap; }
+dialog.pool-groups td.users .unknown, dialog.pool-groups td.hosts.missing { color: var(--muted); font-style: italic; }
+dialog.pool-group-form { width: 720px; }
+dialog.pool-group-form fieldset { border: 1px solid var(--border-light); border-radius: 3px; margin: 8px 0; padding: 6px 10px; }
+dialog.pool-group-form legend { color: var(--muted); padding: 0 4px; }
+dialog.pool-group-form label { display: block; margin: 6px 0; }
+dialog.pool-group-form select { display: block; width: 100%; margin-top: 3px; box-sizing: border-box; }
+dialog.pool-group-form .group-add .label { margin-right: 4px; }
+dialog.pool-group-form .exam-hosts label { display: inline-flex; margin: 0; }
+dialog.pool-group-form label.reserve { font-weight: bold; }
+dialog.pool-group-form .form-error { color: var(--danger); font-weight: bold; margin: 6px 0; }
+dialog.pool-groups-clear { width: 520px; }
 /* the History page of the administrators: the connection log read from its database */
 table.grid.history td.ts, table.grid.history td.num { white-space: nowrap; }
 table.grid.history td.details { font-family: var(--mono); font-size: 11px; white-space: pre-wrap; word-break: break-word; }

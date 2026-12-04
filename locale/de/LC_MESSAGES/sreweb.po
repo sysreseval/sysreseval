@@ -3224,3 +3224,86 @@ msgstr "{n} Projekt(e) schließen"
 
 msgid "Their machines will be stopped, after the last evaluation of the labs that ask for one:"
 msgstr "Ihre Maschinen werden gestoppt, nach der letzten Bewertung der Labore, die eine verlangen:"
+
+# --- Group priority… of the Pool page: pool.html, pool.js, pool_groups.js, pool_groups_model.js, open.js (the hosts
+# associated with users and user groups)
+msgid "Group priority…"
+msgstr "Gruppenpriorität…"
+
+msgid "Hosts associated with users and user groups: their projects go to these hosts first"
+msgstr "Rechner, die Benutzern und Benutzergruppen zugeordnet sind: Ihre Projekte gehen zuerst auf diese Rechner"
+
+msgid "Group priority"
+msgstr "Gruppenpriorität"
+
+msgid "Hosts associated with users and user groups: a new project of one of these users goes to these hosts first, and to another host of the pool when none of them can take it. Reserved hosts take the projects of these users alone."
+msgstr "Rechner, die Benutzern und Benutzergruppen zugeordnet sind: Ein neues Projekt eines dieser Benutzer geht zuerst auf diese Rechner, und auf einen anderen Rechner des Pools, wenn keiner von ihnen es aufnehmen kann. Reservierte Rechner nehmen nur die Projekte dieser Benutzer auf."
+
+msgid "Hosts"
+msgstr "Rechner"
+
+msgid "Reserved"
+msgstr "Reserviert"
+
+msgid "No group priority yet."
+msgstr "Noch keine Gruppenpriorität."
+
+msgid "New…"
+msgstr "Neu…"
+
+msgid "Remove all"
+msgstr "Alle entfernen"
+
+msgid "Remove every group priority ({n})? The projects of everybody are then placed on the hosts of the pool by their priority and their load alone, and no host is reserved."
+msgstr "Alle Gruppenprioritäten ({n}) entfernen? Die Projekte aller werden dann allein nach Priorität und Last auf die Rechner des Pools verteilt, und kein Rechner ist reserviert."
+
+msgid "New group priority"
+msgstr "Neue Gruppenpriorität"
+
+msgid "Change a group priority"
+msgstr "Gruppenpriorität ändern"
+
+msgid "No user group is known here: name the users by their login."
+msgstr "Hier ist keine Benutzergruppe bekannt: Geben Sie die Benutzer mit ihrem Benutzernamen an."
+
+msgid "The users listed and every member of the user groups chosen. Hold Ctrl (or Cmd) to choose several groups."
+msgstr "Die aufgeführten Benutzer und alle Mitglieder der gewählten Benutzergruppen. Halten Sie Strg (oder Cmd) gedrückt, um mehrere Gruppen zu wählen."
+
+msgid "A new project of these users goes to these hosts first: among them to the one the priorities and the load of the pool choose, and to another host of the pool when none of them can take it."
+msgstr "Ein neues Projekt dieser Benutzer geht zuerst auf diese Rechner: unter ihnen auf den, den die Prioritäten und die Last des Pools bestimmen, und auf einen anderen Rechner des Pools, wenn keiner von ihnen es aufnehmen kann."
+
+msgid "Reservation"
+msgstr "Reservierung"
+
+msgid "Reserve these hosts for these users"
+msgstr "Diese Rechner für diese Benutzer reservieren"
+
+msgid "Nobody else gets a project there automatically; an instructor may still name such a host on the \"Open a lab\" page. A reserved host is neither woken nor powered off automatically: it stays on until the reservation is removed, and the Wake button wakes it."
+msgstr "Niemand sonst erhält dort automatisch ein Projekt; eine Lehrkraft kann einen solchen Rechner auf der Seite „Ein Labor öffnen“ weiterhin angeben. Ein reservierter Rechner wird weder automatisch aufgeweckt noch ausgeschaltet: Er bleibt an, bis die Reservierung entfernt wird, und die Schaltfläche „Aufwecken“ weckt ihn auf."
+
+msgid "Name at least one user or one user group."
+msgstr "Geben Sie mindestens einen Benutzer oder eine Benutzergruppe an."
+
+msgid "Choose at least one host."
+msgstr "Wählen Sie mindestens einen Rechner."
+
+msgid "not among the user groups of the Groups page: nobody is a member of it"
+msgstr "nicht unter den Benutzergruppen der Seite „Gruppen“: niemand ist Mitglied"
+
+msgid "not in the pool any more: {names}"
+msgstr "nicht mehr im Pool: {names}"
+
+msgid "group priority"
+msgstr "Gruppenpriorität"
+
+msgid "reserved for groups"
+msgstr "für Gruppen reserviert"
+
+msgid "first for: {users}"
+msgstr "zuerst für: {users}"
+
+msgid "reserved for: {users}"
+msgstr "reserviert für: {users}"
+
+msgid "reserved for user groups"
+msgstr "für Benutzergruppen reserviert"

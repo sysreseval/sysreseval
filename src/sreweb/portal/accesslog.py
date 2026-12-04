@@ -63,6 +63,11 @@ EVENTS = {
     ('DELETE', '/api/pool/hosts/{name}'): 'admin',
     ('POST', '/api/pool/hosts/{name}/{action}'): 'admin',
     ('POST', '/api/pool/reset-settings'): 'admin',
+    # the hosts associated with users and user groups (the *Group priority* button of the Pool page)
+    ('POST', '/api/pool/group-priorities'): 'admin',
+    ('DELETE', '/api/pool/group-priorities'): 'admin',
+    ('PUT', '/api/pool/group-priorities/{id}'): 'admin',
+    ('DELETE', '/api/pool/group-priorities/{id}'): 'admin',
     # presentations: the start, the audience changes and the end by the presenter, the page
     # opened by a spectator (the project calls of a spectator keep their own events, with
     # ``spectator=1`` on the close lines of their sockets)
@@ -163,6 +168,7 @@ PROJECT_EVENTS = frozenset({'project', 'terminal', 'display', 'display_start', '
 KEEPALIVE = frozenset({('GET', '/api/projects'), ('GET', '/api/watch'), ('GET', '/api/watch/clients'),
                        ('GET', '/api/pool'),
                        ('GET', '/api/pool/status'), ('GET', '/api/pool/costs'),
+                       ('GET', '/api/pool/group-priorities'),
                        ('POST', '/api/projects/{host}/{rln}/touch'),
                        ('GET', '/api/presence'), ('GET', '/api/presentations'), ('GET', '/api/presentations/{id}'),
                        ('PUT', '/api/presentations/{id}/view'), ('PUT', '/api/presentations/{id}/evaluation'),

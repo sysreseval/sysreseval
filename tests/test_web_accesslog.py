@@ -93,6 +93,11 @@ class TestEventFor:
         ('POST', '/logout', 'logout'),
         ('POST', '/api/logout', 'logout'),
         ('POST', '/api/pool/hosts/{name}/{action}', 'admin'),
+        ('POST', '/api/pool/group-priorities', 'admin'),
+        ('DELETE', '/api/pool/group-priorities', 'admin'),
+        ('PUT', '/api/pool/group-priorities/{id}', 'admin'),
+        ('DELETE', '/api/pool/group-priorities/{id}', 'admin'),
+        ('GET', '/api/pool/group-priorities', None),
         ('POST', '/api/presentations', 'present_start'),
         ('PUT', '/api/presentations/{id}/audience', 'present_audience'),
         ('DELETE', '/api/presentations/{id}', 'present_stop'),
@@ -125,6 +130,7 @@ class TestEventFor:
         assert A.WS_EVENTS == {'project', 'terminal', 'display'}
         assert ('GET', '/api/projects') in A.KEEPALIVE and ('POST', '/api/projects/{host}/{rln}/touch') in A.KEEPALIVE
         assert ('GET', '/api/pool') in A.KEEPALIVE and ('GET', '/api/pool/status') in A.KEEPALIVE
+        assert ('GET', '/api/pool/group-priorities') in A.KEEPALIVE      # the poll of the Pool page
         assert ('GET', '/api/watch') in A.KEEPALIVE and ('GET', '/api/watch/clients') in A.KEEPALIVE   # the Watch polls
         assert '/static' in A.IGNORED and '' in A.IGNORED and '/i18n/{lang}.json' in A.IGNORED
         assert '/api/presence/ws' in A.IGNORED

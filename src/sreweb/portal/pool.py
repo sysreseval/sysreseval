@@ -30,6 +30,7 @@ from ..identity import (Identity, is_valid_login, running_lab_name_owner, ROLE_I
 from ..savestore import STATUS_SAVES, STATUS_SAVES_CONFIGURED, STATUS_SAVES_ERROR
 from .costs import (Cost, CostBook, HostLoad, Usage, host_capacity, host_load, vm_hold, vm_free, lab_key, figure,
                     DEFAULT_MEMORY_MB, DEFAULT_CPU, MAX_NAME)
+from .grouppriority import GroupPriorities, GroupPriority, MAX_GROUP_PRIORITIES
 
 log = logging.getLogger('sreweb.portal')
 
@@ -74,7 +75,8 @@ SOURCE_ADDED = 'added'
 #: the restart sent.  Every time is a wall-clock one (the runtime keeps monotonic ones).  A
 #: version 1 file had ``removed``, ``added`` and every disabled host in ``disabled``; a version
 #: 2 file written before the priorities has no ``priority`` key, one written before the shares
-#: no ``total_usable_capacity`` key.
+#: no ``total_usable_capacity`` key; ``group_priority``: the associations of hosts with users and
+#: user groups (``grouppriority.GroupPriorities.to_list``; no such key in a file of before them).
 STATE_VERSION = 2
 KEY_VERSION = 'version'
 KEY_SAVED_AT = 'saved_at'
@@ -87,6 +89,7 @@ KEY_PRIORITY = 'priority'
 PRIORITY_VALUE = 'value'
 PRIORITY_CONFIGURED = 'configured'
 KEY_USABLE_CAPACITY = USABLE_CAPACITY_KEY       # the entries of the priority: PRIORITY_VALUE, PRIORITY_CONFIGURED
+KEY_GROUP_PRIORITY = 'group_priority'
 KEY_CLOCKS = 'clocks'
 CLOCK_WOKEN_AT = 'woken_at'
 CLOCK_NEXT_WAKE_AT = 'next_wake_at'
@@ -109,6 +112,7 @@ CLOCK_SLACK = 5.0
 PLACEMENT_LOAD = 'load'          # the least loaded host
 PLACEMENT_SESSION = 'session'    # the host of a local login session of the user (follow_local_sessions)
 PLACEMENT_NAMED = 'named'        # the host an instructor named
+PLACEMENT_GROUP = 'group'        # a host associated with the user or one of their groups (group_priorities)
 #: The entries of the lab list (``sre list --with-titles`` through the agent) as the Open page
 #: reads them: ``kind`` dir / lab, ``sort`` the mode of the titles.json the entry is placed by.
 LAB_KIND_DIR = 'dir'
@@ -420,6 +424,13 @@ def usage_fields(value, cpus: int | None, mem_total_mb: int | None) -> list:
     return list(rows.values())
 
 
+def _group_priority_text(entry: GroupPriority) -> str:
+    """An association as the journal of the portal says it."""
+    return "users %s, groups %s, hosts %s%s" % (', '.join(sorted(entry.logins)) or '-',
+                                               ', '.join(sorted(entry.groups)) or '-',
+                                               ', '.join(entry.hosts), ', reserved' if entry.restricted else '')
+
+
 def _names(value) -> list:
     """The host names of a list of the state file (whatever else a hand edit left is ignored)."""
     return [x for x in value if isinstance(x, str)] if isinstance(value, list) else []
@@ -634,6 +645,10 @@ class Pool:
         #: lists it and is about to lock it, or is on it): no new web project goes there, the
         #: policy leaves it on.  Set by the portal (``examhosts.ExamHosts.held``); none = never.
         self.exam_hold = None
+        #: The hosts associated with users and user groups (the *Group priority* button of the
+        #: Pool page): their projects go there first, and a reserved host takes nobody else's
+        #: (``pick``).  Kept in the state file until removed.
+        self.group_priorities = GroupPriorities()
         for host in hosts:
             self._register(host, SOURCE_CONFIG)
         self.load_state()
@@ -744,6 +759,40 @@ class Pool:
                      len(changed), ', '.join(changed))
         return changed
 
+    # -- the group priorities --------------------------------------------------------------------
+
+    def add_group_priority(self, spec: dict, created_by: str = '') -> GroupPriority:
+        """A new association of hosts with users and user groups (*spec*: what
+        ``grouppriority.parse_group_priority`` gives), kept in the state file; 409 when the pool
+        has as many as it keeps."""
+        if len(self.group_priorities) >= MAX_GROUP_PRIORITIES:
+            raise PoolError(409, f"at most {MAX_GROUP_PRIORITIES} group priorities")
+        entry = self.group_priorities.add(**spec, created_by=created_by)
+        self.save_state()
+        log.info("pool: group priority %s added by %s: %s", entry.id, created_by or 'the administrator',
+                 _group_priority_text(entry))
+        return entry
+
+    def update_group_priority(self, id_: str, spec: dict) -> GroupPriority:
+        """The association *id_* with the users, the hosts and the reservation of *spec*; 404
+        when there is none."""
+        entry = self.group_priorities.update(id_, **spec)
+        if entry is None:
+            raise PoolError(404, "unknown group priority")
+        self.save_state()
+        log.info("pool: group priority %s changed: %s", entry.id, _group_priority_text(entry))
+        return entry
+
+    def remove_group_priorities(self, ids=None) -> list:
+        """The associations of *ids* removed (all of them without *ids*; an unknown id is
+        ignored): those that were there.  Their hosts are everybody's again at once."""
+        removed = self.group_priorities.clear() if ids is None else self.group_priorities.remove(ids)
+        if removed:
+            self.save_state()
+            log.info("pool: %d group priorit%s removed: %s", len(removed), 'y' if len(removed) == 1 else 'ies',
+                     ', '.join(entry.id for entry in removed))
+        return removed
+
     # -- the state file -------------------------------------------------------------------------
 
     def _forget(self, name: str):
@@ -768,6 +817,9 @@ class Pool:
                                       PRIORITY_CONFIGURED: self.hosts[n].total_usable_capacity}
                                   for n, r in sorted(self.runtime.items())
                                   if r.total_usable_capacity != self.hosts[n].total_usable_capacity},
+            # the hosts associated with users and user groups; a host that left the pool stays
+            # named (it is back in its associations when it comes back)
+            KEY_GROUP_PRIORITY: self.group_priorities.to_list(),
         }
 
     def _clocks(self) -> dict:
@@ -895,13 +947,14 @@ class Pool:
         self._load_overrides(state.get(KEY_PRIORITY), what='priority', attribute='priority', check=check_priority)
         self._load_overrides(state.get(KEY_USABLE_CAPACITY), what='usable capacity',
                              attribute='total_usable_capacity', check=check_usable_capacity)
+        self.group_priorities.load(state.get(KEY_GROUP_PRIORITY), f"{self.state_file}: group priorities")
         self._load_clocks(state.get(KEY_CLOCKS))
         settings = self._settings()
         log.info("pool state read from %s: %d removed, %d added, %d enabled and %d disabled by hand, %d draining, "
-                 "%d priorities set by hand, %d usable capacities set by hand",
+                 "%d priorities set by hand, %d usable capacities set by hand, %d group priorities",
                  self.state_file, len(settings[KEY_REMOVED]), len(settings[KEY_ADDED]), len(settings[KEY_ENABLED]),
                  len(settings[KEY_DISABLED]), len(settings[KEY_DRAIN]), len(settings[KEY_PRIORITY]),
-                 len(settings[KEY_USABLE_CAPACITY]))
+                 len(settings[KEY_USABLE_CAPACITY]), len(settings[KEY_GROUP_PRIORITY]))
         if not current or any(state.get(key) != value for key, value in settings.items()):
             self.save_state()
         else:
@@ -1207,6 +1260,7 @@ class Pool:
         now = time.monotonic() if now is None else now
         reference = self.reference_cost() if self.capacity == CAPACITY_RESOURCES else None
         vm_reference = self.vm_reference_cost() if self.capacity == CAPACITY_RESOURCES else None
+        associations, reserved = self.group_priorities.by_host(), self.group_priorities.restricted_hosts()
         rows = []
         for h in self.hosts.values():
             st, rt = self.status[h.name], self.runtime[h.name]
@@ -1229,6 +1283,9 @@ class Pool:
                 'wake_failures': rt.wake_failures,
                 'idle_for': round(now - rt.idle_since) if rt.idle_since is not None else None,
                 'exam_hold': self.held_for_exam(h.name),
+                # the ids of the associations with users and user groups that list the host
+                # (``group_priorities``), and whether one of them reserves it for its users
+                'group_priority': associations.get(h.name, []), 'group_restricted': h.name in reserved,
                 'memory_room': self.memory_room(h.name, reference),
                 'cpu_room': self.cpu_room(h.name, reference),
                 # the virtual machine of the host (the kathara-kvm engine; `vm_mem_mb` and
@@ -1635,7 +1692,7 @@ class Pool:
         self._told_projects.pop(name, None)
 
     def pick(self, identity: Identity | None = None, host: str | None = None, *, lab: str | None = None,
-             need_saves: bool = False, engine: str | None = None, but=()) -> tuple:
+             need_saves: bool = False, engine: str | None = None, but=(), groups=()) -> tuple:
         """The host of a new project and its reservation.  Without *host*: the host of a local
         login session of *identity* (``follow_local_sessions``: the workstation the user sits at,
         occupied by them, whatever its load), else, among the hosts up (enabled, reachable, not
@@ -1668,8 +1725,17 @@ class Pool:
         a project of that engine (``note_no_room``) is left out too while that answer is
         fresh (`NO_ROOM_FRESH`), then, for the rest of the minute, comes after every other
         candidate whatever their groups and loads: it is asked again only when nothing else
-        takes the project.  Neither applies to a host that is named."""
+        takes the project.  Neither applies to a host that is named.  *groups*: the canonical
+        keys of the user groups of *identity* (``saves.keys_of``), for the hosts associated with
+        users and user groups (``group_priorities``): among the hosts that can take the project,
+        those associated with the user or one of their groups come first, whatever the groups of
+        the priorities and the loads of the others, and are chosen among themselves as above
+        (the placement is then ``PLACEMENT_GROUP``; the host of their own session still comes
+        before them); a host reserved for others is no candidate, whoever asks, like a host
+        reserved for instructors for a student.  A named host is not looked at this way: an
+        instructor may put a project on a reserved host."""
         instructor = identity is not None and identity.is_instructor
+        preferred, closed = self.group_priorities.preference(identity.login if identity is not None else '', groups)
         now = time.monotonic()
         accepted = self.lab_engines(lab)
 
@@ -1714,7 +1780,7 @@ class Pool:
         unfit = False       # a host that would take the project, left out for its engines
         refused = False     # ... or because it said it had no room for such a project
         for h in self.hosts.values():
-            if h.instructors_only and not instructor:
+            if (h.instructors_only and not instructor) or h.name in closed:
                 continue
             state = self.state_of(h.name, now)
             waking = waking or state == STATE_WAKING or self.runtime[h.name].restart_sent is not None
@@ -1736,10 +1802,14 @@ class Pool:
             # the group before anything else: the candidates are the hosts that can take the
             # project, so the first one is in the lowest group that has such a host.  In a group
             # the order only tells the hosts without project apart: the least loaded host is one
-            # of them whenever there is one, and the loaded hosts are settled by their load
-            candidates.append((placement != PLACEMENT_SESSION, priority.group, fill,
-                               priority.order if st.projects == 0 else 0, load, h.name, h, placement, cost,
-                               engine_there, said is not None))
+            # of them whenever there is one, and the loaded hosts are settled by their load.
+            # Before the group: the hosts that said they had no room (the last resort, after all
+            # the others), the host of the user's own session, the hosts associated with them
+            if placement == PLACEMENT_LOAD and h.name in preferred:
+                placement = PLACEMENT_GROUP
+            candidates.append(((said is not None, placement != PLACEMENT_SESSION, h.name not in preferred,
+                                priority.group, fill, priority.order if st.projects == 0 else 0, load, h.name),
+                               (h, placement, cost, engine_there)))
         if not candidates:
             if waking:
                 raise PoolError(503, "a host is starting, please retry in a moment", retry_after=30)
@@ -1753,9 +1823,7 @@ class Pool:
                 raise PoolError(503, "no host available with an engine this lab accepts" if instructor
                                 else "no host available for this lab", retry_after=60)
             raise PoolError(503, "no host available for a new project", retry_after=60)
-        # the hosts that said they had no room, the last resort, after all the others
-        candidates.sort(key=lambda c: (c[10],) + c[:6])
-        return self._reserve(*candidates[0][6:10])
+        return self._reserve(*min(candidates, key=lambda c: c[0])[1])
 
     def _available_to(self, h: HostConfig, identity: Identity | None, state: str) -> tuple:
         """Whether a new project of *identity* may go on *h*, in *state*, and what the placement

@@ -619,6 +619,37 @@ class TestHostsAndLabs:
                 assert P.creations(h.second_dir) == 1 and len(sre_calls(tmp_path, 'restore')) == 2
         run(go())
 
+    def test_a_restore_follows_the_group_priorities(self, tmp_path):
+        """The hosts associated with user groups (the *Group priority* button of the Pool page)
+        count for a restore as for a start: a02 reserved for the department 2B takes no restore
+        of a student of 1A, though it is the host without project a restore would go to, and
+        takes those of the students of 2B, even once it is the fuller of the two."""
+        settled = P.TestGroupPriorityPlacement.settled
+
+        async def go():
+            async with harness(tmp_path, second={}, web_extra=P.TestAccessLog.over(tmp_path)) as h:
+                await ready(h)
+                kept = await saved(h, ALICE, await start(h, ALICE))             # on a01, the first of the two
+                assert (await share(h, PROF, kept, ['department:1A', 'department:2B']))[0] == 200
+                resp = await h.client.post('/api/pool/group-priorities', headers={**PROF, **P.CSRF},
+                                           json={'groups': ['2B'], 'hosts': ['a02'], 'restricted': True})
+                assert resp.status == 201, await resp.text()
+                hosts = []
+                for user in (ALICE, CAROL, CAROL):
+                    await settled(h)
+                    code, result = await restore(h, user, kept)
+                    assert code == 200 and result['status'] == 'created', result
+                    hosts.append(result['host'])
+                assert hosts == ['a01', 'a02', 'a02']
+                await settled(h)
+                status = h.portal.pool.status
+                assert (status['a01'].projects, status['a02'].projects) == (2, 2)   # of 9 and of 3
+            starts = [(l['login'], l['host'], l['placement'], 'restore' in l)
+                      for l in P.TestAccessLog.lines(tmp_path) if l['event'] == 'start']
+            assert starts == [('alice', 'a01', 'load', False), ('alice', 'a01', 'load', True),
+                              ('carol', 'a02', 'group', True), ('carol', 'a02', 'group', True)]
+        run(go())
+
     def test_a_named_host_without_the_saves(self, tmp_path):
         async def go():
             async with harness(tmp_path) as h:

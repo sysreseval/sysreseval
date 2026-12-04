@@ -3,6 +3,7 @@ in the state file across restarts) and the ``sre-web-tool`` command line on top 
 import asyncio
 import json
 import os
+import re
 import subprocess
 import sys
 import time
@@ -22,6 +23,7 @@ import test_web_portal as P   # noqa: E402  (the Harness: a real agent on the fa
 from sreweb.portal.accesslog import parse_line   # noqa: E402
 from sreweb.identity import Identity   # noqa: E402
 from sreweb.portal.costs import Usage   # noqa: E402
+from sreweb.portal.grouppriority import parse_group_priority   # noqa: E402
 from sreweb.portal.pool import PoolError   # noqa: E402
 
 SRC = Path(__file__).resolve().parent.parent / 'src'
@@ -661,6 +663,161 @@ class TestInstructorPage:
             assert done == [('prof', '0'), ('prof', '2'), ('', '1')]
         run(go())
 
+    def test_group_priorities(self, tmp_path):
+        """The hosts associated with users and user groups (the *Group priority* button of the
+        Pool page): listed, made, changed and removed by an instructor (with the CSRF header)
+        or the token; a student gets nothing of them, whatever they ask; kept in the state
+        file; each change is an ``admin`` line of the connection log."""
+        state = tmp_path / 'state' / 'pool.json'
+        over = {**P.PROXY_OVER, 'admin': {'token': ADMIN, 'state_file': str(state)}, 'pool': QUIET_POOL,
+                'access_log': {'file': str(tmp_path / 'access.log'), 'journal': False}}
+        teacher = P.who('prof', groups=P.TEACHERS)
+        bob, prof = {**P.who('bob', group='info1'), **CSRF}, {**teacher, **CSRF}
+        url = '/api/pool/group-priorities'
+        secret = {'logins': ['carol', 'bob'], 'groups': ['info1', 'custom:tp secret'], 'hosts': ['a02', 'a01']}
+
+        async def listed(h, headers=prof):
+            resp = await h.client.get(url, headers=headers)
+            assert resp.status == 200, await resp.text()
+            return (await resp.json())['group_priorities']
+
+        async def refusal(resp, status):
+            body = await resp.json()
+            assert resp.status == status, body
+            return body['error']
+
+        async def go():
+            async with P.Harness(tmp_path, auth_mode='proxy', web_over=over, second={}) as h:
+                assert await listed(h) == [] and await listed(h, auth(ADMIN)) == []
+                # made by an instructor: the groups as canonical keys, the lists in one order
+                resp = await h.client.post(url, json=secret, headers=prof)
+                made = await resp.json()
+                assert resp.status == 201, made
+                assert made == {'id': made['id'], 'logins': ['bob', 'carol'],
+                                'groups': ['custom:tp secret', 'department:info1'], 'hosts': ['a01', 'a02'],
+                                'restricted': False, 'created_by': 'prof', 'created_at': made['created_at']}
+                assert abs(made['created_at'] - time.time()) < 60 and len(made['id']) == 8
+                assert await listed(h) == [made]
+                assert json.loads(state.read_text())['group_priority'] == [made]
+                rows = {row['name']: row for row in await (await h.client.get('/api/pool', headers=prof)).json()}
+                assert {n: (r['group_priority'], r['group_restricted']) for n, r in rows.items()} == {
+                    'a01': ([made['id']], False), 'a02': ([made['id']], False)}
+                # by the token (no author), reserved
+                resp = await h.client.post(url, json={'groups': ['info2'], 'hosts': ['a02'], 'restricted': True},
+                                           headers=auth(ADMIN))
+                second = await resp.json()
+                assert resp.status == 201 and second['created_by'] == '' and second['restricted'] is True
+                assert [e['id'] for e in await listed(h)] == [made['id'], second['id']]
+                rows = {row['name']: row for row in await (await h.client.get('/api/pool', headers=prof)).json()}
+                assert rows['a02']['group_priority'] == [made['id'], second['id']] and rows['a02']['group_restricted']
+                assert not rows['a01']['group_restricted']
+                # a student learns nothing: every route refused, and nothing of the users in the answers
+                one = f"{url}/{made['id']}"
+                for method, path, body in (('GET', url, None), ('POST', url, secret), ('PUT', one, secret),
+                                           ('DELETE', one, None), ('DELETE', url, None),
+                                           ('GET', '/api/pool', None)):
+                    resp = await h.client.request(method, path, json=body, headers=bob)
+                    text = await resp.text()
+                    assert resp.status == 403 and 'instructors only' in text, (method, path, text)
+                    assert not any(word in text for word in ('carol', 'info1', 'tp secret', 'a02', made['id']))
+                # ... an instructor without the CSRF header, a bad token: refused too
+                resp = await h.client.post(url, json=secret, headers=teacher)
+                assert 'X-Requested-With' in await refusal(resp, 403)
+                assert 'X-Requested-With' in await refusal(await h.client.delete(url, headers=teacher), 403)
+                assert await refusal(await h.client.get(url, headers=auth('b' * 32)), 401) == 'bad administration token'
+                assert [e['id'] for e in await listed(h)] == [made['id'], second['id']]       # nothing changed
+                # what a request may not say
+                for body, message in (
+                        ([1], 'a JSON object is expected'),
+                        ({'hosts': ['a01']}, 'at least one user or one user group is needed'),
+                        ({'logins': ['bob']}, 'hosts must be a list of host names'),
+                        ({'logins': ['bob'], 'hosts': []}, 'at least one host is needed'),
+                        ({'logins': ['bob'], 'hosts': ['nope']}, "unknown host 'nope'"),
+                        ({'logins': ['a b'], 'hosts': ['a01']}, "invalid login 'a b'"),
+                        ({'groups': ['custom:'], 'hosts': ['a01']}, "invalid group 'custom:'"),
+                        ({'logins': ['bob'], 'hosts': ['a01'], 'restricted': 'yes'},
+                         'restricted must be true or false')):
+                    assert await refusal(await h.client.post(url, json=body, headers=prof), 400) == message
+                    assert await refusal(await h.client.put(one, json=body, headers=prof), 400) == message
+                resp = await h.client.post(url, data='not json', headers={**prof, 'Content-Type': 'application/json'})
+                assert await refusal(resp, 400) == 'a JSON body is expected'
+                # changed: the users, the hosts, the reservation; who made it and when stay
+                change = {'logins': ['alice'], 'hosts': ['a01'], 'restricted': True}
+                resp = await h.client.put(one, json=change, headers=prof)
+                changed = await resp.json()
+                assert resp.status == 200 and changed == {**made, 'logins': ['alice'], 'groups': [],
+                                                          'hosts': ['a01'], 'restricted': True}
+                assert await listed(h) == [changed, second]
+                unknown = f"{url}/{'0' * 8}"
+                assert await refusal(await h.client.put(unknown, json=change, headers=prof), 404) == \
+                    'unknown group priority'
+                assert await refusal(await h.client.delete(unknown, headers=prof), 404) == 'unknown group priority'
+                # a host that left the pool stays in an association that had it, and enters no other
+                assert (await h.client.delete('/api/pool/hosts/a01?force=1', headers=auth(ADMIN))).status == 200
+                resp = await h.client.put(one, json={**change, 'hosts': ['a01', 'a02']}, headers=prof)
+                assert resp.status == 200 and (await resp.json())['hosts'] == ['a01', 'a02']
+                resp = await h.client.post(url, json={'logins': ['zoe'], 'hosts': ['a01']}, headers=prof)
+                assert await refusal(resp, 400) == "unknown host 'a01'"
+            # the portal restarted: the associations are there
+            async with P.Harness(tmp_path / 'again', auth_mode='proxy', web_over=over, second={}) as h:
+                kept = await listed(h)
+                assert [(e['id'], e['hosts'], e['restricted']) for e in kept] == [
+                    (made['id'], ['a01', 'a02'], True), (second['id'], ['a02'], True)]
+                # removed: one, then all (nothing left: an empty list, not an error)
+                resp = await h.client.delete(one, headers=prof)
+                assert resp.status == 200 and await resp.json() == {'removed': [made['id']]}
+                assert await refusal(await h.client.delete(one, headers=prof), 404) == 'unknown group priority'
+                resp = await h.client.post(url, json=secret | {'hosts': ['a02']}, headers=prof)
+                third = (await resp.json())['id']
+                resp = await h.client.delete(url, headers=auth(ADMIN))
+                assert resp.status == 200 and await resp.json() == {'removed': [second['id'], third]}
+                resp = await h.client.delete(url, headers=prof)
+                assert resp.status == 200 and await resp.json() == {'removed': []}
+                assert await listed(h) == [] and json.loads(state.read_text())['group_priority'] == []
+            lines = [parse_line(l) for l in (tmp_path / 'access.log').read_text().splitlines()]
+            done = [(l['login'], l['method'], l['action'], l.get('group_priority') or l.get('count'),
+                     l.get('hosts'), l.get('restricted'))
+                    for l in lines if l['event'] == 'admin' and l['path'].startswith(url) and l['status'] in ('200', '201')]
+            assert done == [
+                ('prof', 'POST', 'group_priority_add', made['id'], '2', '0'),
+                ('', 'POST', 'group_priority_add', second['id'], '1', '1'),
+                ('prof', 'PUT', 'group_priority_change', made['id'], '1', '1'),
+                ('prof', 'PUT', 'group_priority_change', made['id'], '2', '1'),
+                ('prof', 'DELETE', 'group_priority_remove', made['id'], None, None),
+                ('prof', 'POST', 'group_priority_add', third, '1', '0'),
+                ('', 'DELETE', 'group_priority_remove_all', '2', None, None),
+                ('prof', 'DELETE', 'group_priority_remove_all', '0', None, None)]
+            # the reads of the list are polls: no line of their own; the refusals are told
+            assert {l['event'] for l in lines if l.get('path') == url and l.get('method') == 'GET'} == {'denied'}
+            assert [(l['login'], l['status']) for l in lines if l['event'] == 'denied' and l['method'] == 'GET'
+                    and l['path'] == url] == [('bob', '403'), ('', '401')]
+            assert [l['status'] for l in lines if l['login'] == 'bob' and l.get('path', '').startswith(url)] == ['403'] * 5
+        run(go())
+
+    def test_no_group_priority_for_guests(self, tmp_path):
+        """``auth.mode = "anonymous"``: the guests have neither a login known in advance nor a
+        group, so an association could only close hosts to all of them: none is made."""
+        over = {'admin': {'token': ADMIN, 'state_file': str(tmp_path / 'pool.json')}, 'pool': QUIET_POOL}
+        url = '/api/pool/group-priorities'
+
+        async def go():
+            async with P.Harness(tmp_path, web_over=over) as h:
+                resp = await h.client.get(url, headers=auth(ADMIN))
+                assert resp.status == 200 and await resp.json() == {'group_priorities': []}
+                resp = await h.client.post(url, json={'logins': ['bob'], 'hosts': ['a01']}, headers=auth(ADMIN))
+                assert resp.status == 409 and (await resp.json())['error'] == 'group priorities need personal accounts'
+                # one left in the state file by another mode can still be listed and removed
+                entry = h.portal.pool.add_group_priority(
+                    parse_group_priority({'logins': ['bob'], 'hosts': ['a01'], 'restricted': True}))
+                resp = await h.client.put(f'{url}/{entry.id}', json={'logins': ['bob'], 'hosts': ['a01']},
+                                          headers=auth(ADMIN))
+                assert resp.status == 409
+                resp = await h.client.delete(url, headers=auth(ADMIN))
+                assert resp.status == 200 and await resp.json() == {'removed': [entry.id]}
+                # a guest reaches none of the routes
+                assert (await h.client.get(url)).status in (401, 403)
+        run(go())
+
     def test_bulk_actions(self, tmp_path):
         """The bar of the Pool page sends one call per selected host, all at once: the per-host
         route serves them together, each answer being the row of its host, a failure (the wake
@@ -1126,6 +1283,152 @@ class TestCli:
                 assert r.returncode == 2
         run(go())
 
+    def test_group_priorities_commands(self, tmp_path):
+        """``sre-web-tool group-priorities`` and ``remove-group-priorities``: the associations of
+        the *Group priority* button of the Pool page listed with their ids, and removed by id,
+        by user group, or all of them (the line of a nightly cron); ``list`` tells the hosts
+        that have one."""
+        state = tmp_path / 'pool.json'
+        over = {**P.PROXY_OVER, 'admin': {'token': ADMIN, 'state_file': str(state)}, 'pool': QUIET_POOL,
+                'access_log': {'file': str(tmp_path / 'access.log'), 'journal': False}}
+        prof = {**P.who('prof', groups=P.TEACHERS), **CSRF}
+        api = '/api/pool/group-priorities'
+
+        def since(entry) -> str:
+            return time.strftime('%Y-%m-%d %H:%M', time.localtime(entry['created_at']))
+
+        def cells(line) -> list:
+            return re.split(r' {2,}', line)
+
+        async def go():
+            async with P.Harness(tmp_path, auth_mode='proxy', web_over=over, second={}) as h:
+                url = f"http://127.0.0.1:{h.client.port}"
+                env = {**os.environ, 'PYTHONPATH': str(SRC)}
+                loop = asyncio.get_running_loop()
+
+                async def cli(*args, token=ADMIN):
+                    return await loop.run_in_executor(None, lambda: subprocess.run(
+                        [sys.executable, '-m', 'sreweb.tool', '--url', url, '--token', token, *args],
+                        capture_output=True, text=True, env=env, timeout=120))
+
+                async def made(body, headers=prof) -> dict:
+                    resp = await h.client.post(api, json=body, headers=headers)
+                    assert resp.status == 201, await resp.text()
+                    return await resp.json()
+
+                async def ids() -> list:
+                    r = await cli('group-priorities', '--json')
+                    assert r.returncode == 0, r.stderr
+                    return [entry['id'] for entry in json.loads(r.stdout)]
+
+                # none yet: nothing to list, nothing to remove, and that is no failure (a cron)
+                r = await cli('group-priorities')
+                assert (r.returncode, r.stdout, r.stderr) == (0, 'no group priority\n', '')
+                assert await ids() == []
+                r = await cli('remove-group-priorities', '--all')
+                assert (r.returncode, r.stdout, r.stderr) == (0, 'no group priority to remove\n', '')
+                r = await cli('remove-group-priorities', '--all', '--json')
+                assert r.returncode == 0 and json.loads(r.stdout) == {'removed': []}
+                r = await cli('list')
+                assert 'group' not in r.stdout
+                # three made on the Pool page (the second one by the token: nobody's)
+                first = await made({'groups': ['info1'], 'logins': ['carol'], 'hosts': ['a01', 'a02']})
+                second = await made({'groups': ['custom:TP lundi', 'info1'], 'hosts': ['a02'], 'restricted': True},
+                                    auth(ADMIN))
+                third = await made({'logins': ['dave'], 'hosts': ['a01']})
+                r = await cli('group-priorities')
+                assert r.returncode == 0, r.stderr
+                lines = r.stdout.splitlines()
+                assert lines[0].split() == ['ID', 'USERS', 'HOSTS', 'RESERVED', 'BY', 'SINCE']
+                assert [cells(line) for line in lines[1:]] == [
+                    [first['id'], 'department:info1, carol', 'a01, a02', 'no', 'prof', since(first)],
+                    [second['id'], 'custom:TP lundi, department:info1', 'a02', 'yes', since(second)],
+                    [third['id'], 'dave', 'a01', 'no', 'prof', since(third)]]
+                r = await cli('group-priorities', '--json')
+                assert json.loads(r.stdout) == [first, second, third]
+                # list: the hosts where their projects go first, those kept for them
+                r = await cli('list')
+                lines = r.stdout.splitlines()
+                assert lines[1].split()[:4] == ['a01', 'up', '(group', 'priority)']
+                assert lines[2].split()[:7] == ['a02', 'up', '(reserved', 'for', 'groups,', 'priority', '0:1)']
+                # what the command line may not say
+                for args, message in (
+                        ((), 'give --all, ids, or --group'),
+                        (('--all', first['id']), 'give --all, ids, or --group'),
+                        (('--group', 'info1', first['id']), 'give --all, ids, or --group'),
+                        (('nope',), "'nope' is not the id of a group priority"),
+                        ((first['id'].upper() + 'x',), 'is not the id of a group priority'),
+                        (('--group', 'custom:'), "'custom:' is not a user group")):
+                    r = await cli('remove-group-priorities', *args)
+                    assert r.returncode == 2 and message in r.stderr and r.stdout == '', (args, r.stderr)
+                assert await ids() == [first['id'], second['id'], third['id']]
+                r = await cli('group-priorities', token='b' * 32)
+                assert r.returncode == 1 and r.stderr == 'sre-web-tool: bad administration token (401)\n'
+                r = await cli('remove-group-priorities', '--all', token='b' * 32)
+                assert r.returncode == 1 and 'bad administration token (401)' in r.stderr
+                assert await ids() == [first['id'], second['id'], third['id']]
+                # by user group: every association that names it, whatever else it names; a bare name is
+                # a department; a group nothing names is no failure
+                r = await cli('remove-group-priorities', '--group', 'info2', '--group', 'directory:info1')
+                assert (r.returncode, r.stdout, r.stderr) == (0, 'no group priority to remove\n', '')
+                r = await cli('remove-group-priorities', '--group', 'custom:TP lundi')
+                assert (r.returncode, r.stdout, r.stderr) == (
+                    0, f"1 group priority removed: {second['id']}\n", '')
+                assert await ids() == [first['id'], third['id']]
+                fourth = await made({'groups': ['info2', 'info1'], 'hosts': ['a02']})
+                r = await cli('remove-group-priorities', '--group', 'info3', '--group', 'info1', '--json')
+                assert r.returncode == 0 and json.loads(r.stdout) == {'removed': [first['id'], fourth['id']]}
+                # by id: one that names nothing is told, the others are removed
+                r = await cli('remove-group-priorities', '0' * 8, third['id'], third['id'])
+                assert r.returncode == 1 and r.stdout == f"1 group priority removed: {third['id']}\n"
+                assert r.stderr == f"sre-web-tool: {'0' * 8}: unknown group priority (404)\n"
+                r = await cli('remove-group-priorities', second['id'])     # removed before: its id names nothing
+                assert r.returncode == 1 and r.stdout == '' and 'unknown group priority (404)' in r.stderr
+                assert await ids() == [] and json.loads(state.read_text())['group_priority'] == []
+                # all of them
+                fifth, sixth = await made({'logins': ['bob'], 'hosts': ['a01']}), await made(
+                    {'groups': ['info1'], 'hosts': ['a02'], 'restricted': True})
+                r = await cli('remove-group-priorities', '--all')
+                assert (r.returncode, r.stdout, r.stderr) == (
+                    0, f"2 group priorities removed: {fifth['id']}, {sixth['id']}\n", '')
+                assert await ids() == [] and json.loads(state.read_text())['group_priority'] == []
+                r = await cli('list')
+                assert 'group' not in r.stdout
+            # what the tool removed is in the connection log, without a login
+            lines = [parse_line(l) for l in (tmp_path / 'access.log').read_text().splitlines()]
+            removed = [(l['action'], l.get('group_priority') or l.get('count')) for l in lines
+                       if l['event'] == 'admin' and l['method'] == 'DELETE' and l['status'] == '200']
+            assert removed == [('group_priority_remove_all', '0'), ('group_priority_remove_all', '0'),
+                               ('group_priority_remove', second['id']), ('group_priority_remove', first['id']),
+                               ('group_priority_remove', fourth['id']), ('group_priority_remove', third['id']),
+                               ('group_priority_remove_all', '2')]
+        run(go())
+
+    def test_group_priority_rows(self):
+        """What `group-priorities` prints of the answer of the portal, and the associations
+        `remove-group-priorities --group` picks."""
+        from sreweb.portal.poolctl import group_priority_rows, naming_a_group, table, GROUP_PRIORITY_COLUMNS
+        entries = [{'id': 'aaaaaaaa', 'logins': ['zoe', 'bob'], 'groups': ['department:info1'], 'hosts': ['h2', 'h1'],
+                    'restricted': True, 'created_by': 'prof', 'created_at': 0.0},
+                   {'id': 'bbbbbbbb', 'logins': 'bob', 'groups': None, 'hosts': 3, 'created_at': True},
+                   'not an association',
+                   {'id': 'cccccccc', 'logins': [], 'groups': ['custom:TP', 'department:info1'], 'hosts': ['h1'],
+                    'restricted': False, 'created_by': None, 'created_at': 1e30}]
+        rows = group_priority_rows(entries)
+        assert rows == [
+            {'id': 'aaaaaaaa', 'users': 'department:info1, zoe, bob', 'hosts': 'h2, h1', 'reserved': 'yes', 'by': 'prof',
+             'since': ''},
+            {'id': 'bbbbbbbb', 'users': '', 'hosts': '', 'reserved': 'no', 'by': '', 'since': ''},
+            {'id': 'cccccccc', 'users': 'custom:TP, department:info1', 'hosts': 'h1', 'reserved': 'no', 'by': '',
+             'since': ''}]
+        out = table(rows, GROUP_PRIORITY_COLUMNS).splitlines()
+        assert out[0].split() == ['ID', 'USERS', 'HOSTS', 'RESERVED', 'BY', 'SINCE'] and len(out) == 4
+        assert out[1].split() == ['aaaaaaaa', 'department:info1,', 'zoe,', 'bob', 'h2,', 'h1', 'yes', 'prof']
+        real = [entry for entry in entries if isinstance(entry, dict)]
+        assert [e['id'] for e in naming_a_group(real, ['department:info1'])] == ['aaaaaaaa', 'cccccccc']
+        assert [e['id'] for e in naming_a_group(real, ['custom:TP', 'custom:other'])] == ['cccccccc']
+        assert naming_a_group(real, ['info1']) == [] and naming_a_group(real, []) == []
+
     def test_table_cells(self):
         from sreweb.portal.poolctl import table
         rows = [{'name': 'a01', 'state': 'waking', 'waking_for': 12, 'wake_failures': 1, 'reachable': False,
@@ -1167,6 +1470,14 @@ class TestCli:
         assert _cell({'state': 'up', 'total_usable_capacity': 50}, 'state') == 'up (capacity 50%)'
         assert _cell({'state': 'off', 'instructors_only': True, 'priority': '2:12', 'total_usable_capacity': 1},
                      'state') == 'off (instructors, priority 2:12, capacity 1%)'
+        # the hosts associated with users and user groups (the Group priority button of the Pool page): where
+        # their projects go first, or kept for them alone (an older portal: nothing)
+        assert _cell({'state': 'up', 'group_priority': ['3f332635']}, 'state') == 'up (group priority)'
+        assert _cell({'state': 'up', 'group_priority': ['3f332635', '0a1b2c3d'], 'group_restricted': True},
+                     'state') == 'up (reserved for groups)'
+        assert _cell({'state': 'up', 'group_priority': [], 'group_restricted': False}, 'state') == 'up'
+        assert _cell({'state': 'off', 'instructors_only': True, 'group_priority': ['3f332635'], 'priority': '2:12'},
+                     'state') == 'off (instructors, group priority, priority 2:12)'
         # the free memory (an older agent or portal: none) and a host whose memory takes no more project
         assert _cell({'reachable': True, 'mem_available_mb': 2048}, 'mem_available_mb') == '2.0G'
         assert _cell({'reachable': True}, 'mem_available_mb') == '-'

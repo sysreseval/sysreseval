@@ -12,7 +12,9 @@ are configured and unusable, its flag and the agent's reason; the CPU column (th
 projects of a host are counted for / those they may use); the Capacity column (the whole host) and
 the Usable capacity one, its dialog for a host and for the selection, the values set by hand in
 bold, Reset to initial settings and its dialog; the costs of the labs are no longer on
-this page (the Costs table… button of the Open page: test_web_open_browser.py)."""
+this page (the Costs table… button of the Open page: test_web_open_browser.py); Group priority…
+and its dialog: the hosts associated with users and user groups made, changed, reserved and
+removed, the flags of their hosts, the associations still there on a portal started again."""
 import asyncio
 import contextlib
 import json
@@ -25,6 +27,7 @@ import pytest
 aiohttp = pytest.importorskip('aiohttp', reason="aiohttp is not installed: the web front-end needs it: run `make venv`")
 
 import test_web_portal as P                                   # noqa: E402  (the harness of the portal)
+import test_web_groups as G                                   # noqa: E402  (a source of user groups: a fake directory)
 from web_browser import Browser, IdentityProxy, find_chrome  # noqa: E402
 
 CHROME = find_chrome()
@@ -779,4 +782,271 @@ class TestEngines:
                 # the column sorts like the others
                 await page.click('#pool th[data-sort="engines"]')
                 await page.wait_for(f"{ENGINES} && {ENGINES}.textContent === 'kathara'", what="the row after the sort")
+        P.run(go())
+
+
+# -- Group priority…: the hosts associated with users and user groups ------------------------------
+
+GROUPS_BUTTON = '#pool-groups'
+# the dialog of the associations: its rows as the texts of their first four cells (users, hosts,
+# reserved, created by), the ids of the rows, the line of an empty list, its buttons
+LIST = "document.querySelector('dialog.pool-groups')"
+LIST_OPEN = f"Boolean({LIST} && {LIST}.open)"
+LIST_ROWS = (f"[...{LIST}.querySelectorAll('tbody tr[data-id]')].map((tr) => "
+             "[...tr.children].slice(0, 4).map((td) => td.textContent))")
+LIST_IDS = f"[...{LIST}.querySelectorAll('tbody tr[data-id]')].map((tr) => tr.dataset.id)"
+LIST_EMPTY = f"({LIST}.querySelector('tbody td.muted') || {{textContent: ''}}).textContent"
+LIST_NEW = 'dialog.pool-groups .buttons button.primary'
+LIST_CLEAR = 'dialog.pool-groups .buttons button.danger'
+LIST_CLOSE = 'dialog.pool-groups .buttons button:not(.primary):not(.danger)'
+# the form of one association: what it shows
+FORM = "document.querySelector('dialog.pool-group-form')"
+FORM_OPEN = f"Boolean({FORM} && {FORM}.open)"
+FORM_STATE = (f"(() => {{ const f = {FORM}, error = f.querySelector('.form-error'); return {{"
+              "title: f.querySelector('h2').textContent, "
+              "logins: [...f.querySelectorAll('.chip')].map((chip) => chip.firstChild.textContent), "
+              "groups: [...f.querySelectorAll('select[name=\"groups\"] option')].map((o) => [o.value, o.selected]), "
+              "hosts: [...f.querySelectorAll('.exam-host input')].map((box) => [box.value, box.checked]), "
+              "reserved: f.querySelector('input[name=\"restricted\"]').checked, "
+              "error: error.hidden ? '' : error.textContent, "
+              "save: f.querySelector('button[type=\"submit\"]').textContent}; })()")
+FORM_ERROR = f"(() => {{ const e = {FORM} && {FORM}.querySelector('.form-error'); return e && !e.hidden ? e.textContent : ''; }})()"
+FORM_SAVE = 'dialog.pool-group-form button[type="submit"]'
+FORM_RESERVE = 'dialog.pool-group-form input[name="restricted"]'
+# the confirmation of Remove all
+CLEAR = "document.querySelector('dialog.pool-groups-clear')"
+CLEAR_OPEN = f"Boolean({CLEAR} && {CLEAR}.open)"
+CLEAR_CANCEL = 'dialog.pool-groups-clear .buttons button:not(.danger)'
+CLEAR_CONFIRM = 'dialog.pool-groups-clear .buttons button.danger'
+# the requests of the page for the list (one per poll, and after each change)
+LIST_READS = ("performance.getEntriesByType('resource')"
+              ".filter((entry) => entry.name.endsWith('/api/pool/group-priorities')).length")
+
+
+def flags(name: str) -> str:
+    """``[text, tooltip]`` of the Flags cell of host *name*, as a JavaScript expression (null without row)."""
+    return (f"(() => {{ const td = document.querySelector('#pool tbody tr[data-host=\"{name}\"] td.flags'); "
+            f"return td ? [td.textContent, td.title] : null; }})()")
+
+
+def has_flags(name: str, text: str, title: str = '') -> str:
+    """Whether the Flags cell of host *name* shows *text* with the tooltip *title*: an expression to wait for."""
+    wanted = json.dumps([text, title], separators=(',', ':'))
+    return f"JSON.stringify({flags(name)}) === {json.dumps(wanted)}"
+
+
+def has_rows(rows: list) -> str:
+    """Whether the dialog lists exactly *rows*: an expression to wait for."""
+    return f"{LIST_OPEN} && JSON.stringify({LIST_ROWS}) === {json.dumps(json.dumps(rows, separators=(',', ':')))}"
+
+
+def row_button(id_: str, kind: str) -> str:
+    """The selector of the Edit (``kind`` = 'edit') or Remove button of the association *id_*."""
+    which = 'button.danger' if kind == 'remove' else 'button:not(.danger)'
+    return f'dialog.pool-groups tr[data-id="{id_}"] td.actions {which}'
+
+
+def host_box(name: str) -> str:
+    """The selector of the checkbox of host *name* in the form."""
+    return f'dialog.pool-group-form .exam-host input[value="{name}"]'
+
+
+def pick_group(key: str, chosen: bool = True) -> str:
+    """Select (or not) the user group *key* in the form, as a JavaScript statement."""
+    return (f"(() => {{ const o = [...{FORM}.querySelectorAll('select[name=\"groups\"] option')]"
+            f".find((option) => option.value === {json.dumps(key)}); o.selected = {json.dumps(chosen)}; }})()")
+
+
+@contextlib.asynccontextmanager
+async def groups_browser(tmp_path, state):
+    """The harness with two hosts that are up (a01, a02), the state file *state* and the fake
+    directory of test_web_groups.py as the source of the user groups (the departments 1A and 2B,
+    the groups etudiants and profs), the identity proxy making the browser the instructor, and
+    the browser: ``(h, browser, url)``."""
+    over = {**G.web_over(tmp_path, database=False), 'admin': {'token': ADMIN, 'state_file': str(state)},
+            'pool': QUIET_POOL}
+    h = P.Harness(tmp_path, auth_mode='proxy', web_over=over, directory_listing=G.FakeListing(), second={})
+    h.web_dir = WEB
+    async with h:
+        proxy = IdentityProxy(f'http://127.0.0.1:{h.client.port}', PROF)
+        await proxy.start()
+        try:
+            async with Browser(CHROME) as browser:
+                yield h, browser, proxy.url
+        finally:
+            await proxy.close()
+
+
+class TestGroupPriority:
+    """Group priority… of the toolbar: the dialog of the hosts associated with users and user
+    groups, and what the table of the hosts says of them."""
+
+    def test_associations_made_changed_reserved_and_removed(self, tmp_path):
+        """A new association takes the hosts selected in the table, the logins typed and the
+        user groups chosen; its hosts get the flag *group priority*, *reserved for groups* once
+        it reserves them, with its users in the tooltip; what the portal refuses is said in the
+        form; a poll that brings nothing new does not draw the list again; a user group nobody
+        lists and a host gone are marked; an association is removed alone, all of them after a
+        confirmation; a portal started again still has them."""
+        state = tmp_path / 'state' / 'pool.json'
+        token = {'Authorization': f'Bearer {ADMIN}'}
+        catalog = ['department:1A', 'department:2B', 'directory:etudiants', 'directory:profs']
+        first = ['1A, carol', 'a02', 'No', 'prof']
+        reserved = ['1A, carol', 'a01, a02', 'Yes', 'prof']
+        second = ['etudiants', 'a02, b03', 'No', 'prof']
+        third = ['gone', 'a01', 'No', '']
+        both = 'reserved for: 1A, carol\nreserved for: etudiants'
+
+        async def saved() -> list:
+            """The associations of the state file, as [users, hosts, reserved]."""
+            entries = json.loads(state.read_text()).get('group_priority', [])
+            return [[entry['groups'] + entry['logins'], entry['hosts'], entry['restricted']] for entry in entries]
+
+        async def go():
+            async with groups_browser(tmp_path / 'first', state) as (h, browser, url):
+                body = {'name': 'b03', 'url': 'http://127.0.0.1:9', 'token': P.TOKEN}     # a third host, down
+                assert (await h.client.post('/api/pool/hosts', json=body, headers=token)).status == 201
+                page = await browser.page(f'{url}/pool')
+                await page.wait_for(f"{flags('b03')} !== null && {STATE.replace('a01', 'a02')} === 'up'",
+                                    what="the rows of the three hosts")
+                assert [await page.evaluate(flags(name)) for name in ('a01', 'a02')] == [['', ''], ['', '']]
+                # the dialog: nothing yet, nothing to remove
+                await page.click('#pool tbody tr[data-host="a02"] td.select input')
+                await page.click(GROUPS_BUTTON)
+                await page.wait_for(LIST_OPEN, what="the dialog of the group priorities")
+                assert await page.evaluate(LIST_EMPTY) == 'No group priority yet.'
+                assert await page.evaluate(LIST_ROWS) == []
+                assert await page.evaluate(button(LIST_CLEAR)) == ['Remove all', True, '']
+                # a new association: the user groups of the site, the host selected in the table ticked
+                await page.click(LIST_NEW)
+                await page.wait_for(FORM_OPEN, what="the form of a new association")
+                assert await page.evaluate(FORM_STATE) == {
+                    'title': 'New group priority', 'logins': [], 'groups': [[key, False] for key in catalog],
+                    'hosts': [['a01', False], ['a02', True], ['b03', False]], 'reserved': False, 'error': '',
+                    'save': 'Create'}
+                assert await page.evaluate(f"document.activeElement === {FORM}.querySelector('input.group-login')")
+                # nobody named, then no host: said in the form, nothing asked
+                await page.click(FORM_SAVE)
+                assert await page.evaluate(FORM_ERROR) == 'Name at least one user or one user group.'
+                await page.insert_text('carol')            # the login field has the focus
+                await page.press_enter()
+                await page.evaluate(pick_group('department:1A'))
+                await page.click(host_box('a02'))
+                await page.click(FORM_SAVE)
+                assert await page.evaluate(FORM_ERROR) == 'Choose at least one host.'
+                assert len(h.portal.pool.group_priorities) == 0
+                await page.click(host_box('a02'))
+                await page.click(FORM_SAVE)
+                await page.wait_for(f"{FORM} === null && {has_rows([first])}", what="the association listed")
+                assert await page.evaluate(button(LIST_CLEAR)) == ['Remove all', False, '']
+                (entry,) = h.portal.pool.group_priorities.to_list()
+                assert (entry['logins'], entry['groups'], entry['hosts'], entry['restricted'], entry['created_by']) \
+                    == (['carol'], ['department:1A'], ['a02'], False, 'prof')
+                assert await saved() == [[['department:1A', 'carol'], ['a02'], False]]
+                # its host says so, with its users in the tooltip; the other hosts say nothing
+                await page.wait_for(has_flags('a02', 'group priority', 'first for: 1A, carol'), what="the flag of a02")
+                assert await page.evaluate(flags('a01')) == ['', '']
+                # a poll that brings nothing new leaves the list as it is drawn
+                await page.evaluate(f"{LIST}.querySelector('tbody tr').dataset.mark = 'kept'")
+                reads = await page.evaluate(LIST_READS)
+                await page.wait_for(f"{LIST_READS} > {reads}", timeout=POLL, what="one more poll of the page")
+                await page.evaluate("new Promise((done) => setTimeout(done, 200))")
+                assert await page.evaluate(f"{LIST}.querySelector('tbody tr').dataset.mark") == 'kept'
+                # changed: the form shows it; a login the portal refuses is said in the form, which stays
+                (id_,) = await page.evaluate(LIST_IDS)
+                assert id_ == entry['id']
+                await page.click(row_button(id_, 'edit'))
+                await page.wait_for(FORM_OPEN, what="the form of the association")
+                assert await page.evaluate(FORM_STATE) == {
+                    'title': 'Change a group priority', 'logins': ['carol'],
+                    'groups': [[key, key == 'department:1A'] for key in catalog],
+                    'hosts': [['a01', False], ['a02', True], ['b03', False]], 'reserved': False, 'error': '',
+                    'save': 'Save'}
+                await page.click(FORM_RESERVE)
+                await page.click(host_box('a01'))
+                await page.evaluate(f"{FORM}.querySelector('input.group-login').focus()")
+                await page.insert_text('x!y')
+                await page.press_enter()
+                await page.click(FORM_SAVE)
+                await page.wait_for(f"{FORM_ERROR} !== ''", what="the refusal of the portal")
+                assert await page.evaluate(FORM_ERROR) == "invalid login 'x!y'"
+                assert await page.evaluate(button(FORM_SAVE)) == ['Save', False, '']
+                assert await saved() == [[['department:1A', 'carol'], ['a02'], False]]
+                await page.evaluate(f"[...{FORM}.querySelectorAll('.chip')].find((chip) => "
+                                    "chip.firstChild.textContent === 'x!y').querySelector('button').click()")
+                await page.click(FORM_SAVE)
+                await page.wait_for(f"{FORM} === null && {has_rows([reserved])}", what="the association changed")
+                assert await page.evaluate(LIST_IDS) == [id_]
+                assert await saved() == [[['department:1A', 'carol'], ['a01', 'a02'], True]]
+                for name in ('a01', 'a02'):
+                    await page.wait_for(has_flags(name, 'reserved for groups', 'reserved for: 1A, carol'),
+                                        what=f"the flag of {name}")
+                # a second one, for a group of the directory, on a host of the first and one that is down
+                await page.click(LIST_NEW)
+                await page.wait_for(FORM_OPEN, what="the form of a second association")
+                await page.evaluate(pick_group('directory:etudiants'))
+                await page.click(host_box('b03'))
+                await page.click(FORM_SAVE)
+                await page.wait_for(f"{FORM} === null && {has_rows([reserved, second])}", what="two associations")
+                # a reserved host takes the users of each of its associations: one line each
+                await page.wait_for(has_flags('a02', 'reserved for groups', both), what="the two lines of a02")
+                await page.wait_for(has_flags('b03', 'group priority', 'first for: etudiants'), what="the flag of b03")
+                assert await page.evaluate(flags('a01')) == ['reserved for groups', 'reserved for: 1A, carol']
+                # made elsewhere (the API with the token) for a user group no page lists: shown at the next
+                # poll, the group marked; a host that left the pool is marked too
+                resp = await h.client.post('/api/pool/group-priorities', headers=token,
+                                           json={'groups': ['custom:gone'], 'hosts': ['a01']})
+                assert resp.status == 201, await resp.text()
+                assert (await h.client.delete('/api/pool/hosts/b03', headers=token)).status == 200
+                await page.wait_for(has_rows([reserved, second, third]), timeout=POLL, what="the third association")
+                unknown = f"[...{LIST}.querySelectorAll('td.users .unknown')].map((span) => [span.textContent, span.title])"
+                assert await page.evaluate(unknown) == [
+                    ['gone', 'not among the user groups of the Groups page: nobody is a member of it']]
+                await page.wait_for(f"{LIST}.querySelectorAll('td.hosts.missing').length === 1", timeout=POLL,
+                                    what="the host gone marked")
+                missing = f"(() => {{ const td = {LIST}.querySelector('td.hosts.missing'); return [td.textContent, td.title]; }})()"
+                assert await page.evaluate(missing) == ['a02, b03', 'a02, b03\nnot in the pool any more: b03']
+                # ... and in the form of its association
+                ids = await page.evaluate(LIST_IDS)
+                await page.click(row_button(ids[1], 'edit'))
+                await page.wait_for(FORM_OPEN, what="the form of the second association")
+                assert await page.evaluate(f"[...{FORM}.querySelectorAll('.exam-host.unknown input')].map((b) => b.value)") \
+                    == ['b03']
+                await page.click('dialog.pool-group-form .buttons button[type="button"]')        # Cancel
+                await page.wait_for(f"{FORM} === null", what="the form cancelled")
+                # the first one removed alone: its hosts are no longer reserved
+                await page.click(row_button(id_, 'remove'))
+                await page.wait_for(has_rows([second, third]), what="two associations left")
+                await page.wait_for(has_flags('a01', 'group priority', 'first for: gone'), what="a01 no longer reserved")
+                await page.wait_for(has_flags('a02', 'group priority', 'first for: etudiants'), what="a02 no longer reserved")
+                assert await saved() == [[['directory:etudiants'], ['a02', 'b03'], False], [['custom:gone'], ['a01'], False]]
+                await page.click(LIST_CLOSE)
+                await page.wait_for(f"{LIST} === null", what="the dialog closed")
+                assert page.errors == []
+            # the portal started again on the same state file: the associations are still there
+            async with groups_browser(tmp_path / 'again', state) as (h, browser, url):
+                page = await browser.page(f'{url}/pool')
+                await page.wait_for(has_flags('a02', 'group priority', 'first for: etudiants'), what="the flag of a02")
+                await page.wait_for(has_flags('a01', 'group priority', 'first for: gone'), what="the flag of a01")
+                await page.click(GROUPS_BUTTON)
+                await page.wait_for(has_rows([second, third]), what="the associations of before the restart")
+                # Remove all asks first, Cancel focused; cancelled, nothing changes
+                await page.click(LIST_CLEAR)
+                await page.wait_for(CLEAR_OPEN, what="the confirmation")
+                assert await page.evaluate(f"document.activeElement === document.querySelector('{CLEAR_CANCEL}')")
+                assert '(2)' in await page.evaluate(f"{CLEAR}.querySelector('p').textContent")
+                await page.click(CLEAR_CANCEL)
+                await page.wait_for(f"{CLEAR} === null", what="the confirmation cancelled")
+                assert await page.evaluate(LIST_ROWS) == [second, third] and len(h.portal.pool.group_priorities) == 2
+                # confirmed: no association, no flag, nothing in the state file
+                await page.click(LIST_CLEAR)
+                await page.wait_for(CLEAR_OPEN, what="the confirmation again")
+                await page.click(CLEAR_CONFIRM)
+                await page.wait_for(f"{CLEAR} === null && {LIST_EMPTY} === 'No group priority yet.'",
+                                    what="every association removed")
+                assert await page.evaluate(button(LIST_CLEAR)) == ['Remove all', True, '']
+                for name in ('a01', 'a02'):
+                    await page.wait_for(has_flags(name, ''), what=f"no flag on {name}")
+                assert len(h.portal.pool.group_priorities) == 0 and await saved() == []
+                assert page.errors == []
         P.run(go())

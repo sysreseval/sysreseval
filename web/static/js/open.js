@@ -30,6 +30,7 @@ import {costColumns, costCells, costNote, costRowOf, NOTE_SEPARATOR} from './lab
 import {createCostsDialog} from './lab_costs_dialog.js';
 import {createSharedLabsDialog} from './shared_labs.js';
 import {enginesOf, acceptedBy, hostFits, engineOffered} from './placement.js';
+import {hostDetail} from './pool_groups_model.js';
 
 const treeElement = document.getElementById('labs');
 const readmeElement = document.getElementById('lab-readme');
@@ -154,7 +155,8 @@ function hostAvailable(row) {
 
 // The Host and Engine selects of the instructors (students have none), both automatic by
 // default.  Host: one option per enabled host of the pool, with its state and its projects (a
-// host reserved for instructors is said so); the label stays hidden for a pool without host.
+// host reserved for instructors, or for user groups, is said so); the label stays hidden for a
+// pool without host.
 // Engine: one option per container engine a host allows; the label stays hidden unless the
 // hosts allow two engines at least (a pool with one engine has nothing to choose).
 async function fillHosts() {
@@ -173,6 +175,10 @@ async function fillHosts() {
     const detail = [row.reachable ? `${row.state}, ${row.projects}/${row.max_projects}` : row.state];
     if (row.instructors_only) {
       detail.push(_('reserved for instructors'));
+    }
+    const reserved = hostDetail(row);     // Group priority… of the Pool page: named here, it is still given
+    if (reserved) {
+      detail.push(reserved);
     }
     select.append(el('option', {value: row.name}, `${row.name} (${detail.join(', ')})`));
   }

@@ -455,7 +455,8 @@ class SaveRoutes:
                 self._log(request, result=obj.get('status'), rln=obj.get('running_lab_name'))
 
             def pick(but: tuple):
-                return self.r.pool.pick(identity, wanted, lab=lab, need_saves=True, but=but)
+                # the hosts associated with the user or one of their groups first, as for a start
+                return self.r.pool.pick(identity, wanted, lab=lab, need_saves=True, but=but, groups=own_keys)
 
             def on_host(host, reservation):
                 self._log(request, host=host.name, placement=reservation.placement)

@@ -493,7 +493,7 @@ session and the request following a logout opens another one. The other events:
 - `eval`, `state` (`state`), `stop`, `display_start`: the HTTP status and the duration;
 - `denied`: a call answered 401, 403 or 429 (`method`, `path`), `login=-` when nobody was logged
   in; `admin`: a call of `sre-web-tool` changing the pool, or an action of the Pool page of an
-  instructor (their `login`; `priority`, the `group:order` asked, when it sets one); `history`: an administrator read the log on the History page
+  instructor (their `login`; `priority`, the `group:order` asked, when it sets one; for the associations of *Group priority*, `action=group_priority_add` or `group_priority_change` with `group_priority`, the id of the association, `hosts`, how many hosts it has, and `restricted`; `group_priority_remove` with the id; `group_priority_remove_all` with `count`: neither the users nor the host names are written); `history`: an administrator read the log on the History page
   (*Administrators* below; the filters asked come as `login_filter`, `addr_filter`,
   `event_filter`, `host_filter`, `rln_filter`, `lab_filter`, `group_filter` (the key of the
   group, `kind:name`), `since_filter`, `until_filter`, `before_filter`; `view=sessions` for
@@ -1639,8 +1639,8 @@ out because it has just said it had no room: *A host with a virtual machine*). A
 on the Open page skips the ranking: the host must exist (404), be open to them (403 for a
 student), be available to them (503 "not available") and have room (503 "full", or "not enough
 free memory" with `project_memory_mb`). The `start`
-line of the connection log says why the host was chosen: `placement=load`, `session` or
-`named`. With `[pool] capacity = "resources"` the two figures of this rule that count projects
+line of the connection log says why the host was chosen: `placement=load`, `session`, `named`
+or `group` (*Group priority* below). With `[pool] capacity = "resources"` the two figures of this rule that count projects
 are replaced by the load of the host in memory and processors: "below their `max_projects`"
 gains "and with memory and processors for the cost of the lab", and "the lowest
 `projects / max_projects`" becomes "the least filled host"; the rest is unchanged (*The load of a
@@ -1723,6 +1723,62 @@ into `hosts.toml`.
 The priority used to be one integer: `priority = 5` in a `[[hosts]]` entry, a state file,
 `ROOM_PRIORITIES` or `sre-web-tool priority a03 5` is still read, as `0:5` (that order in group
 0), and behaves as it did.
+
+**Group priority.** The hosts of a room can be given to a class: *Group priority…* of the
+**Pool** page associates hosts with users and user groups (the groups of the **Groups** page:
+departments, groups of the directory, custom groups; and logins). A new project of one of these
+users is placed on these hosts first, and on another host of the pool, as before, when none of
+them can take it (full, off, occupied, draining, in exam mode, without an engine the lab
+accepts): nobody waits for a host of their group.
+
+- The hosts of an association are a set, not a list: among them the project goes where the
+  priorities and the load above send it (the lowest group, the least loaded host, the lowest
+  order among the hosts without project). To fill them in a given order, give them priorities.
+- A user is concerned by their login or by any of their groups; the hosts of every association
+  that concerns them add up. A host may be in several associations.
+- The host of the user's own local session still comes first (`follow_local_sessions`), and an
+  instructor naming a host on the Open page is obeyed as before.
+- The `start` line of the connection log says `placement=group` when the project went to a
+  host of its user's associations.
+
+**Reserved for them** (off by default): with *Reserve these hosts for these users* the automatic
+placement gives the hosts of the association to nobody else, student or instructor; a host in
+several associations takes the users of all of them once one of them reserves it. As for a host
+reserved for the instructors:
+
+- the others are placed on the rest of the pool, their own session on a reserved workstation
+  included, and are told the plain "no host available for a new project" when nothing else is
+  free: a student learns nothing of the associations (the routes and the Pool page are for the
+  instructors);
+- an instructor may still name the host on the Open page, whose *Host* select says *reserved
+  for user groups*;
+- the host is outside the elastic pool: its free slots count neither as spare capacity nor
+  towards `min_hosts_up`, the portal does not wake it by itself (*Wake* of the Pool page,
+  `sre-web-tool wake`) and does not power it off for being idle while it is reserved, so it
+  stays on until the association is removed; a drain asked by hand still powers it off. The
+  hosts of an association that reserves nothing are untouched by all of this.
+
+The associations are made, changed and removed in the dialog of the button by any instructor,
+without a restart, and are kept across the restarts of the portal until they are removed
+(*Restarting the portal* below; *Reset to initial settings* leaves them). `sre-web-tool
+group-priorities` lists them and `sre-web-tool remove-group-priorities` removes them, which a
+cron of the portal's host can do every night:
+
+```
+0 4 * * *  sre-web-tool remove-group-priorities --all
+```
+
+The Pool page and `sre-web-tool list` show *group priority* (`(group priority)`) on a host of an
+association and *reserved for groups* on a reserved one. Three limits: an association has no
+end time (the cron is the end); the sleeping hosts of a group are not woken for its members
+(wake them, or leave it to the spare capacity, which counts the hosts that are not reserved);
+and a custom group renamed or deleted on the Groups page is no longer matched by the
+associations that name it: the dialog shows such a group in italics, and with the reservation
+on its hosts are then closed to everybody until the association is changed or removed. The
+memberships are read when a project starts and never waited for more than two seconds: with a
+database or a directory that does not answer, a user is placed with the groups known at that
+moment, at worst as somebody the associations do not concern. A portal with
+`[auth] mode = "anonymous"` makes no association (its guests have neither login nor group).
 
 **Going down.** When the agent's unit stops because the system halts (the nightly cron, a
 `poweroff`), the agent closes the projects it manages as a Close would (the last evaluation,
@@ -1892,6 +1948,8 @@ sre-web-tool allow-local-drain a03 | forbid-local-drain a03   # whether the host
 sre-web-tool priority a03 1:0     # group:order: a new project goes to the lowest group that has an available host, then to the lowest order among its hosts without project
 sre-web-tool usable-capacity a03 50   # the share of the memory and processors of the host its projects may fill, in percent (capacity = "resources")
 sre-web-tool reset-settings       # the priority and the usable capacity of every host back to the values of the configuration
+sre-web-tool group-priorities     # the hosts associated with users and user groups (Group priority… of the Pool page): id, users, hosts, reserved, by whom, since when
+sre-web-tool remove-group-priorities --all | ID… | --group KEY…   # remove them: all, those of the ids given, or those that name a user group (department:info1, directory:…, custom:…; a bare name is a department)
 sre-web-tool restart a03 | --all [--wait] [--timeout 180]   # the agents restart themselves (new code), the projects stay
 sre-web-tool preload a03 | --all | --failed   # the hosts pull the Docker images of the labs, max_preloads of them at a time
 ```
@@ -1899,7 +1957,11 @@ sre-web-tool preload a03 | --all | --failed   # the hosts pull the Docker images
 `list` shows `config` or `added` per host; a config host removed by hand comes back, enabled,
 with `enable`. `--json` gives the raw rows. The instructors have the same actions on the
 **Pool** page of the portal (`/pool`, see *Instructors* below), except `add` and `remove`, which
-stay with the token.
+stay with the token. The tool does not make the associations of *Group priority* (the dialog of
+the Pool page does): it lists and removes them. `remove-group-priorities` takes exactly one of
+its three forms and prints the ids removed (`--json`: `{"removed": [...]}`); `--all` and
+`--group` with nothing to remove end with status 0 (a cron line stays quiet about an empty
+list), an id that names no association is an error (status 1, the other ids are removed).
 
 **Restarting the portal.** What is changed by hand, with the tool or on the Pool page, is kept in
 `[admin] state_file` (`pool.json`, written at every change through a temporary file renamed over
@@ -1913,6 +1975,7 @@ portal leaves the pool as it was:
 | a drain | `drain`, with the time it was asked; over when the host is gone, or was booted again while the portal was stopped (a drain the host asked for itself is not in the file: its agent says it again at every poll) |
 | a priority set by hand | `priority`: per host, the `value` set and the `configured` one, the `priority` of its `[[hosts]]` entry at that time, both written `"group:order"`, for the hosts where the two differ |
 | a usable capacity set by hand | `total_usable_capacity`: per host, the `value` set and the `configured` one, two percentages, in the same way |
+| the group priorities | `group_priority`: the associations of *Group priority*, each with its `id`, its `logins`, its `groups` (the keys `kind:name`), its `hosts`, `restricted`, and who made it and when; kept until removed, a host that left the pool staying named (without effect) |
 | a wake in progress, the pause after failed wakes or after a power off, a power off or a restart sent | `clocks` (written within one poll and when the portal stops); each is dropped at the start when too old to mean anything |
 
 The file only holds what differs from the configuration, and **an edit of the configuration
@@ -1927,9 +1990,9 @@ priority (which is then used) or the same one; so does a usable capacity set by 
 initial settings* of the Pool page drop both kinds of entries for every host at once: each host
 is back to the priority and the usable capacity of its `[[hosts]]` entry (of the entry it was
 added with, for a host added by hand); what else was changed by hand stays (a host enabled or
-disabled, a drain, the hosts added and removed). The start logs
+disabled, a drain, the hosts added and removed, the group priorities). The start logs
 `pool state read from …: 0 removed, 0 added, 21 enabled and 1 disabled by hand, 0 draining, 12
-priorities set by hand, 0 usable capacities set by hand`.
+priorities set by hand, 0 usable capacities set by hand, 2 group priorities`.
 
 A state file that cannot be written (a read-only directory, a container without its volume) would
 lose all of this at the next restart: the portal says so in its journal at the start and at every
@@ -2715,7 +2778,18 @@ What an instructor gets:
   the entry it was added with for a host added by hand): it first lists, in a dialog, the hosts
   that change and what changes on each (`a01: priority 2:3 → 0:0, usable capacity 50 % → 100 %`),
   and is disabled when no host differs; nothing else is touched (a host enabled or disabled, a
-  drain). Adding and removing hosts, and restarting the
+  drain, the group priorities). *Group priority…*, before it, opens the dialog of the hosts
+  associated with users and user groups (*Group priority* in *A pool of workstations* above):
+  one line per association (its users, its hosts, whether they are reserved, who made it and
+  when) with *Edit* and *Remove*, *New…*, and *Remove all*, which asks first. The form of an
+  association takes logins (typed, or picked among the suggestions of the directory), user
+  groups (those of the Groups page; logins only on a site without any), the hosts (one line of
+  checkboxes per room, the box of the room ticking all of them; the hosts selected in the table
+  are ticked in a new association) and *Reserve these hosts for these users*. The change
+  applies to the next project started; a host of an association has the flag *group priority*,
+  a reserved one *reserved for groups*, the tooltip of the flags naming the users of each of
+  its associations. A user group that no longer exists and a host that left the pool are shown
+  in italics. Adding and removing hosts, and restarting the
   agents (`restart`, shown as the flag *restart sent* while it lasts), stay with
   `sre-web-tool`. Every action, of a row or of the bar, is an `admin` line of the connection
   log with the instructor's login.

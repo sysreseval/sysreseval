@@ -279,6 +279,7 @@ class Portal:
             self._warmup.cancel()
             with contextlib.suppress(asyncio.CancelledError, Exception):
                 await self._warmup
+        await self.routes.stop()
         if self.archives is not None:
             await self.archives.stop()      # no fetch in flight when the session closes
         if self.archive_files is not None:

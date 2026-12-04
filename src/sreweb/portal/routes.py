@@ -39,10 +39,11 @@ from .exams import (Exams, Exam, Member, PHASE_STARTING, START_PHASES, REASON_AD
                     parse_exam, parse_labs, parse_selection, parse_extra_minutes, host_conflict)
 from .examprojects import ExamProjects, exam_payload, instructor_identity
 from .examhosts import ExamHosts
+from .grouppriority import parse_group_priority
 from .pool import LAB_KIND_LAB, LAB_SORT_NAME
 from .ratelimit import RateLimiter
 from .relay import Relay, RELAYED_KEY
-from .saves import SaveRoutes
+from .saves import SaveRoutes, keys_of
 from .sharing import Sharing, PARTICIPANT_KEY
 from .sharingroutes import SharingRoutes
 from .bulkclose import BulkClose
@@ -122,6 +123,13 @@ def json_error(status: int, message: str, **extra) -> web.Response:
     return web.json_response({'error': message, 'status': status, **extra}, status=status)
 
 
+def _groups_refreshed(task: asyncio.Task):
+    """The end of a read of the user groups started by a start (``Routes._placement_groups``):
+    ``Memberships.refresh`` tells its own failures; anything else is told here once."""
+    if not task.cancelled() and task.exception() is not None:
+        log.warning("the user groups could not be read again: %s", task.exception())
+
+
 class ExamRefusal(PoolError):
     """A project call of a student refused by the rules of their exam (403; the pages redirect
     to the Projects page, where the exam bar says why)."""
@@ -137,6 +145,10 @@ class ExamRefusal(PoolError):
 HEAVY_QUERIES = 2
 HEAVY_WAIT = 10.0
 HEAVY_RETRY_AFTER = 5
+#: The longest a start waits for the user groups to be read again (the directory, the database
+#: of the custom groups) when the pool has group priorities: past it the project is placed with
+#: the groups known at that moment, so a slow or dead source delays the starts by this at most.
+PLACEMENT_GROUPS_WAIT = 2.0
 #: How many hosts a report of the Archives page is tried on when the first ones do not answer.
 REPORT_HOSTS_TRIED = 3
 
@@ -210,6 +222,9 @@ class Routes:
             bound=lambda login, group: self.exams.for_login(login, group) is not None)
         self.bulk_close = BulkClose(pool, relay, on_closed=self.sharing.project_closed)
         self.shares = SharingRoutes(self)
+        # the read of the user groups the starts wait for (_placement_groups): one for all of them
+        self._groups_refresh: asyncio.Task | None = None
+        self.placement_groups_wait = PLACEMENT_GROUPS_WAIT
 
     def register(self, app: web.Application):
         r = app.router
@@ -238,6 +253,11 @@ class Routes:
         r.add_get('/api/pool/costs', self.api_pool_costs)
         r.add_post('/api/pool/hosts', self.api_pool_add)
         r.add_post('/api/pool/reset-settings', self.api_pool_reset_settings)
+        r.add_get('/api/pool/group-priorities', self.api_group_priorities)
+        r.add_post('/api/pool/group-priorities', self.api_group_priority_create)
+        r.add_delete('/api/pool/group-priorities', self.api_group_priorities_clear)
+        r.add_put('/api/pool/group-priorities/{id}', self.api_group_priority_update)
+        r.add_delete('/api/pool/group-priorities/{id}', self.api_group_priority_delete)
         r.add_delete('/api/pool/hosts/{name}', self.api_pool_remove)
         r.add_post('/api/pool/hosts/{name}/{action}', self.api_pool_action)
         r.add_get('/api/projects', self.api_projects)
@@ -900,6 +920,103 @@ class Routes:
 
     def _host_row(self, name: str) -> dict:
         return next((row for row in self.pool.summary() if row['name'] == name), {'name': name})
+
+    # -- the group priorities: hosts associated with users and user groups (the *Group priority*
+    # button of the Pool page, ``sre-web-tool group-priorities`` / ``remove-group-priorities``).
+    # They name logins and groups: every route is for the instructors and the admin token ------
+
+    async def api_group_priorities(self, request):
+        """The associations of the pool (``Pool.group_priorities``), in the order they were made."""
+        self._require_pool_access(request)
+        return web.json_response({'group_priorities': self.pool.group_priorities.to_list()})
+
+    async def _group_priority_spec(self, request, kept=()) -> dict:
+        """What the body of a request says of an association (``parse_group_priority``: 400);
+        *kept*: the hosts it already lists, accepted even when they left the pool.  Never with
+        ``auth.mode = "anonymous"`` (409): the guests have neither a login known in advance
+        nor a group, so an association could only close hosts to all of them."""
+        if self.cfg.auth.mode == AUTH_ANONYMOUS:
+            raise PoolError(409, "group priorities need personal accounts")
+        try:
+            body = await request.json()
+        except ValueError:
+            raise PoolError(400, "a JSON body is expected")
+        try:
+            return parse_group_priority(body, set(self.pool.hosts), kept)
+        except ValueError as e:
+            raise PoolError(400, str(e))
+
+    def _group_priority(self, request):
+        entry = self.pool.group_priorities.get(request.match_info['id'])
+        if entry is None:
+            raise PoolError(404, "unknown group priority")
+        return entry
+
+    @staticmethod
+    def _log_group_priority(request, action: str, **fields):
+        logged = request.get(ACCESS_KEY)      # the admin line of the connection log
+        if logged is not None:
+            logged.update(action=action, **fields)
+
+    async def api_group_priority_create(self, request):
+        """A new association: ``{"logins": [...], "groups": [...], "hosts": [...], "restricted":
+        bool}`` (the groups as keys ``kind:name``; ``restricted``: the hosts take nobody else)."""
+        identity = self._require_pool_access(request)
+        spec = await self._group_priority_spec(request)
+        entry = self.pool.add_group_priority(spec, identity.login if identity else '')
+        self._log_group_priority(request, 'group_priority_add', group_priority=entry.id, hosts=len(entry.hosts),
+                                 restricted=entry.restricted)
+        return web.json_response(entry.to_dict(), status=201)
+
+    async def api_group_priority_update(self, request):
+        """The users, the hosts and the reservation of an association replaced by those of
+        the body (the same as for a new one)."""
+        self._require_pool_access(request)
+        current = self._group_priority(request)
+        spec = await self._group_priority_spec(request, kept=current.hosts)
+        entry = self.pool.update_group_priority(current.id, spec)
+        self._log_group_priority(request, 'group_priority_change', group_priority=entry.id, hosts=len(entry.hosts),
+                                 restricted=entry.restricted)
+        return web.json_response(entry.to_dict())
+
+    async def api_group_priority_delete(self, request):
+        self._require_pool_access(request)
+        entry = self._group_priority(request)
+        self.pool.remove_group_priorities([entry.id])
+        self._log_group_priority(request, 'group_priority_remove', group_priority=entry.id)
+        return web.json_response({'removed': [entry.id]})
+
+    async def api_group_priorities_clear(self, request):
+        """Every association removed (``sre-web-tool remove-group-priorities --all``, the
+        *Remove all* button): the ids of those that were there."""
+        self._require_pool_access(request)
+        removed = self.pool.remove_group_priorities()
+        self._log_group_priority(request, 'group_priority_remove_all', count=len(removed))
+        return web.json_response({'removed': [entry.id for entry in removed]})
+
+    async def _placement_groups(self, identity: Identity) -> list:
+        """The canonical keys of the user groups of *identity*, for the placement of their new
+        project among the hosts associated with users and groups (``Pool.pick(groups=)``).
+        Nothing is asked while the pool has no association.  The groups are read again when
+        stale by one task the starts share, each waiting ``placement_groups_wait`` seconds at
+        most for it: with a source that is slow or down the project is placed with the groups
+        known at that moment (a member may then be placed as anybody else — never the reverse),
+        the login and the department of the identity needing no source."""
+        if not len(self.pool.group_priorities):
+            return []
+        task = self._groups_refresh
+        if task is None or task.done():
+            task = self._groups_refresh = asyncio.ensure_future(self.memberships.refresh())
+            task.add_done_callback(_groups_refreshed)
+        await asyncio.wait({task}, timeout=self.placement_groups_wait)
+        return keys_of(identity, self.memberships)
+
+    async def stop(self):
+        """At shutdown: the read of the user groups a start may have left running."""
+        task, self._groups_refresh = self._groups_refresh, None
+        if task is not None and not task.done():
+            task.cancel()
+            await asyncio.wait({task})
 
     async def api_projects(self, request):
         """The caller's running projects on the pool.  A student in an exam sees the exam
@@ -1709,8 +1826,12 @@ class Routes:
                            'host': asked[-1].name, 'owner': identity.login}
                     asyncio.ensure_future(self._exam_project_created(exam_member[0], identity, [row]))
 
+            # the hosts associated with the user or one of their groups first (an instructor
+            # naming a host is not placed)
+            groups = await self._placement_groups(identity) if wanted is None else ()
+
             def pick(but: tuple):
-                return self.pool.pick(identity, wanted, lab=body['lab'], engine=engine, but=but)
+                return self.pool.pick(identity, wanted, lab=body['lab'], engine=engine, but=but, groups=groups)
 
             def on_host(host, reservation):
                 asked.append(host)

@@ -20,6 +20,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 import test_pool_manager as M   # noqa: E402  (FakeSession: the agents of a pool, up(): a status)
 
 from sreweb.config import HostConfig, PoolConfig   # noqa: E402
+from sreweb.portal.grouppriority import parse_group_priority   # noqa: E402
 from sreweb.portal.manager import PoolManager   # noqa: E402
 from sreweb.portal.pool import (Pool, PoolError, STATE_VERSION, MAX_HOLD, MAX_WAKE_FAILURES,   # noqa: E402
                                 UNREADABLE_SUFFIX,
@@ -497,6 +498,129 @@ class TestResetSettings:
         pool.set_total_usable_capacity('z01', 5)
         assert pool.reset_settings() == ['s02', 'z01'] and pool.state_error == ''
         assert priorities(pool)['s02'] == '1:0' and shares(pool)['z01'] == 100
+
+
+class TestGroupPriorities:
+    """The hosts associated with users and user groups (``Pool.group_priorities``, the *Group
+    priority* button of the Pool page) are kept in the state file until they are removed."""
+
+    @staticmethod
+    def spec(hosts, logins=(), groups=(), restricted=False) -> dict:
+        return parse_group_priority({'logins': list(logins), 'groups': list(groups), 'hosts': list(hosts),
+                                     'restricted': restricted})
+
+    def test_kept_across_a_restart(self, tmp_path, caplog):
+        state = tmp_path / 'pool.json'
+        config = dict(s01=True, s02=True, z01=True)
+        pool = Pool(hosts(**config), None, state_file=str(state))
+        assert not state.exists() and pool.state_error == ''
+        first = pool.add_group_priority(self.spec(['s02', 's01'], logins=['bob'], groups=['info1', 'custom:tp']),
+                                        'prof')
+        file = saved(state)
+        assert file['version'] == STATE_VERSION and oct(state.stat().st_mode & 0o777) == '0o600'
+        assert file['group_priority'] == [{
+            'id': first.id, 'logins': ['bob'], 'groups': ['custom:tp', 'department:info1'], 'hosts': ['s01', 's02'],
+            'restricted': False, 'created_by': 'prof', 'created_at': first.created_at}]
+        second = pool.add_group_priority(self.spec(['z01'], groups=['info2'], restricted=True))
+        pool.update_group_priority(first.id, self.spec(['s01'], logins=['bob', 'alice']))
+        file = saved(state)
+        assert [(e['id'], e['hosts'], e['restricted'], e['created_by']) for e in file['group_priority']] == [
+            (first.id, ['s01'], False, 'prof'), (second.id, ['z01'], True, '')]
+        with caplog.at_level(logging.INFO, logger='sreweb.portal'):
+            again = Pool(hosts(**config), None, state_file=str(state))
+        assert '0 usable capacities set by hand, 2 group priorities' in caplog.text
+        assert again.group_priorities.to_list() == pool.group_priorities.to_list() == file['group_priority']
+        assert saved(state) == file                       # nothing to normalise: not written again
+        # the placement of the restarted portal follows them
+        for name in config:
+            again.status[name] = M.HostStatus(reachable=True, load1=1.0)
+        assert again.pick(M.Identity(login='alice'))[0].name == 's01'
+        assert again.pick(M.Identity(login='eve'), groups=['department:info2'])[0].name == 'z01'
+        assert {again.pick(M.Identity(login='eve'))[0].name for _ in range(4)} == {'s01', 's02'}   # z01 is reserved
+        # removed: gone from the file too
+        assert again.remove_group_priorities([first.id]) and [e['id'] for e in saved(state)['group_priority']] == [
+            second.id]
+        again.remove_group_priorities()
+        assert saved(state)['group_priority'] == []
+        assert Pool(hosts(**config), None, state_file=str(state)).group_priorities.to_list() == []
+
+    def test_a_file_written_before_them(self, tmp_path):
+        """A version 2 file without the key (an older portal wrote it) is read as it is; the
+        key is there afterwards."""
+        state = tmp_path / 'pool.json'
+        state.write_text(json.dumps({'version': STATE_VERSION, 'saved_at': 1.0, 'removed': [], 'added': [],
+                                     'enabled': ['z01'], 'disabled': [], 'drain': {}, 'clocks': {},
+                                     'priority': {}, 'total_usable_capacity': {}}))
+        pool = Pool(hosts(s01=True, z01=False), None, state_file=str(state))
+        assert flags(pool) == {'s01': True, 'z01': True} and len(pool.group_priorities) == 0
+        assert saved(state)['group_priority'] == [] and saved(state)['enabled'] == ['z01']
+
+    def test_entries_written_by_hand(self, tmp_path, caplog):
+        """An entry that is no association is told and dropped; one written loosely (a bare
+        department name, lists in any order, no author) is kept and written back in one form."""
+        state = tmp_path / 'pool.json'
+        state.write_text(json.dumps({'version': STATE_VERSION, 'group_priority': [
+            {'id': 'abcdef01', 'logins': ['zoe', 'bob'], 'groups': ['info1'], 'hosts': ['z01', 's01']},
+            {'id': 'nope', 'logins': ['bob'], 'hosts': ['s01']},
+            {'id': 'abcdef02', 'logins': [], 'groups': [], 'hosts': ['s01']},
+            'text']}))
+        with caplog.at_level(logging.ERROR, logger='sreweb.portal'):
+            pool = Pool(hosts(s01=True, z01=True), None, state_file=str(state))
+        assert f"{state}: group priorities: entry 2 is ignored: invalid id 'nope'" in caplog.text
+        assert 'entry 3 is ignored: at least one user or one user group is needed' in caplog.text
+        assert 'entry 4 is ignored: a JSON object is expected' in caplog.text
+        kept = [{'id': 'abcdef01', 'logins': ['bob', 'zoe'], 'groups': ['department:info1'], 'hosts': ['s01', 'z01'],
+                 'restricted': False, 'created_by': '', 'created_at': 0.0}]
+        assert pool.group_priorities.to_list() == kept and saved(state)['group_priority'] == kept
+        # anything but a list: no association, and a list in the file afterwards
+        state.write_text(json.dumps({'version': STATE_VERSION, 'group_priority': {'abcdef01': {}}}))
+        assert len(Pool(hosts(s01=True), None, state_file=str(state)).group_priorities) == 0
+        assert saved(state)['group_priority'] == []
+
+    def test_a_host_gone_stays_named(self, tmp_path):
+        """Removed by hand or taken out of the configuration, a host stays in its associations:
+        it is theirs again when it comes back."""
+        state = tmp_path / 'pool.json'
+        pool = Pool(hosts(s01=True, s02=True, z01=True), None, state_file=str(state))
+        entry = pool.add_group_priority(self.spec(['s02', 'z01'], groups=['info1'], restricted=True))
+        pool.remove_host('z01')
+        assert saved(state)['group_priority'][0]['hosts'] == ['s02', 'z01']
+        again = Pool(hosts(s01=True, z01=True), None, state_file=str(state))      # s02 left the configuration
+        assert again.group_priorities.get(entry.id).hosts == ('s02', 'z01') and 'z01' not in again.hosts
+        assert saved(state)['group_priority'][0]['hosts'] == ['s02', 'z01']
+        back = Pool(hosts(s01=True, s02=True, z01=True), None, state_file=str(state))
+        back.set_enabled('z01', True)
+        assert {row['name']: row['group_restricted'] for row in back.summary()} == {
+            's01': False, 's02': True, 'z01': True}
+
+    def test_the_reset_of_the_settings_leaves_them(self, tmp_path):
+        state = tmp_path / 'pool.json'
+        pool = Pool(ranked(s01=0, z01=2), None, state_file=str(state))
+        entry = pool.add_group_priority(self.spec(['z01'], logins=['bob']))
+        pool.set_priority('s01', M.prio('1:3'))
+        assert pool.reset_settings() == ['s01']
+        assert [e['id'] for e in saved(state)['group_priority']] == [entry.id] and saved(state)['priority'] == {}
+        assert len(pool.group_priorities) == 1
+
+    def test_no_state_file(self):
+        pool = Pool(hosts(s01=True, z01=True), None)
+        entry = pool.add_group_priority(self.spec(['z01'], logins=['bob']))
+        assert pool.remove_group_priorities([entry.id]) == [entry] and pool.state_error == ''
+
+    def test_a_file_that_cannot_be_written(self, tmp_path):
+        """As for every change made by hand: the association counts, and the pool says it
+        would be lost at the next restart."""
+        directory = tmp_path / 'state'
+        directory.mkdir()
+        pool = Pool(hosts(s01=True, z01=True), None, state_file=str(directory / 'pool.json'))
+        directory.chmod(0o500)
+        try:
+            if os.access(directory, os.W_OK):
+                pytest.skip('the directory stays writable (root)')
+            pool.add_group_priority(self.spec(['z01'], logins=['bob']))
+            assert len(pool.group_priorities) == 1 and pool.state_error
+        finally:
+            directory.chmod(0o700)
 
 
 class TestDrain:

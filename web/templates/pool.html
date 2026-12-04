@@ -6,6 +6,7 @@
   <h1>{{ _("The hosts of the pool") }}</h1>
   <input type="text" id="pool-filter" class="watch-filter" placeholder="{{ _("Filter…") }}" title="{{ _("Host name: one or several words, any of them") }}">
   <span id="pool-count" class="muted"></span>
+  <button type="button" id="pool-groups" title="{{ _("Hosts associated with users and user groups: their projects go to these hosts first") }}">{{ _("Group priority…") }}</button>
   <button type="button" id="pool-reset" disabled>{{ _("Reset to initial settings") }}</button>
 </div>
 <p id="pool-status" class="pool-status muted"></p>

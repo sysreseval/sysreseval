@@ -35,13 +35,19 @@
 // /api/pool/hosts/{name}/usable-capacity with {total_usable_capacity: N}).  A priority or a share
 // that is not the one of the configuration is in bold, its tooltip naming the configured value,
 // and Reset to initial settings puts both back on every host (POST /api/pool/reset-settings)
-// once its dialog, which lists what changes, is confirmed.
+// once its dialog, which lists what changes, is confirmed.  Group priority… opens the dialog
+// of the hosts associated with users and user groups (pool_groups.js; GET
+// /api/pool/group-priorities, read with every poll): a host where the projects of some users go
+// first has the flag "group priority", a host reserved for them "reserved for groups", the
+// tooltip of the Flags cell naming the users of each association of the host.
 
 import './base.js';
 import * as api from './api.js';
 import * as i18n from './i18n.js';
 import {_, format} from './i18n.js';
 import {el, clear, toast} from './ui.js';
+import {createGroupPriorities} from './pool_groups.js';
+import {entriesOf, hostFlag, hostLines} from './pool_groups_model.js';
 
 const REFRESH_INTERVAL = 5000;
 const ERROR_WIDTH = 60;        // the Last error cell (the whole text in its tooltip), as the tool
@@ -61,10 +67,19 @@ const selectAll = document.getElementById('pool-select-all');
 const selectedElement = document.getElementById('pool-selected');
 const bulkButtons = Array.from(document.querySelectorAll('#pool-selection button[data-action]'));
 const resetButton = document.getElementById('pool-reset');
+const groupsButton = document.getElementById('pool-groups');
 const pending = new Map();     // host name -> the action in progress: its buttons stay disabled across re-renders
 const selected = new Set();    // the names of the selected hosts, kept across re-renders
 
-const state = {rows: [], status: {}, sortKey: 'name', sortAsc: true, filter: '', resetting: false};
+// groupPriorities: the hosts associated with users and user groups (pool_groups_model.entriesOf)
+const state = {rows: [], status: {}, groupPriorities: [], sortKey: 'name', sortAsc: true, filter: '',
+               resetting: false};
+// the dialog of the Group priority… button: it reads the rows and the selection of the page
+const groupPriorities = createGroupPriorities({
+  getRows: () => state.rows,
+  getSelected: () => state.rows.filter((row) => selected.has(row.name)).map((row) => row.name),
+  onChanged: () => refresh(),
+});
 
 function columnCount() {
   return table.querySelectorAll('thead th').length;
@@ -97,6 +112,11 @@ function flagsText(row) {
   const flags = [];
   if (row.instructors_only) {
     flags.push(_('instructors'));
+  }
+  // the Group priority… button: the projects of some users go to this host first, or it is theirs alone
+  const groups = hostFlag(row);
+  if (groups) {
+    flags.push(groups);
   }
   if (row.power) {
     flags.push(_('power'));
@@ -191,10 +211,10 @@ function preloadFlag(row) {
 }
 
 // the tooltip of the Flags cell, one line per flag that has more to say, in the order of the
-// flags: where a local drain comes from, the image being pulled or why the preload failed, why
-// the saves are unusable
+// flags: the users of each association of the host (Group priority…), where a local drain comes
+// from, the image being pulled or why the preload failed, why the saves are unusable
 function flagsTitle(row) {
-  const lines = [];
+  const lines = hostLines(state.groupPriorities, row);
   if (row.local_drain) {
     lines.push(_('drain asked on the host itself (sre set-drain)'));
   }
@@ -972,8 +992,13 @@ function renderRow(row) {
 async function refresh() {
   let rows;
   let status;
+  let groups;
   try {
-    [rows, status] = await Promise.all([api.get('/api/pool'), api.get('/api/pool/status')]);
+    // the associations of Group priority… with the rows: a failure of that one request leaves
+    // the list of the last poll (the table of the hosts is still drawn)
+    [rows, status, groups] = await Promise.all([
+      api.get('/api/pool'), api.get('/api/pool/status'),
+      api.get('/api/pool/group-priorities').then(entriesOf, () => null)]);
   } catch (e) {
     clear(body);
     body.append(el('tr', {}, el('td', {colspan: columnCount(), class: 'error'}, e.message)));
@@ -981,6 +1006,10 @@ async function refresh() {
   }
   state.rows = Array.isArray(rows) ? rows : [];
   state.status = status && typeof status === 'object' ? status : {};
+  if (groups !== null) {
+    state.groupPriorities = groups;
+  }
+  groupPriorities.setEntries(state.groupPriorities);
   const names = new Set(state.rows.map((row) => row.name));
   for (const name of Array.from(selected)) {   // the hosts removed from the pool
     if (!names.has(name)) {
@@ -1021,6 +1050,7 @@ function setupControls() {
     button.addEventListener('click', () => actMany(button.dataset.action));
   }
   resetButton.addEventListener('click', resetSettings);
+  groupsButton.addEventListener('click', () => groupPriorities.open());
 }
 
 async function main() {

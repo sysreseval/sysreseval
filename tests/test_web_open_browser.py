@@ -990,6 +990,33 @@ class TestHostAndEngine:
                 assert text == 'a01 (up, 0/3, reserved for instructors)'
         P.run(go())
 
+    def test_a_host_reserved_for_user_groups_is_said_so(self, tmp_path):
+        """A host a group priority of the Pool page reserves for its users says so in the Host
+        select (an instructor may still name it); a host where their projects only go first
+        says nothing."""
+        option = "document.querySelector('#host option[value=\"a01\"]').textContent"
+        url_ = '/api/pool/group-priorities'
+
+        async def go():
+            async with browser_of(tmp_path, PROF) as (h, browser, url):
+                resp = await h.client.post(url_, headers={**PROF, **P.CSRF},
+                                           json={'logins': ['alice'], 'hosts': ['a01'], 'restricted': True})
+                assert resp.status == 201, await resp.text()
+                id_ = (await resp.json())['id']
+                await h.portal.pool.refresh()
+                page = await browser.page(f'{url}/open')
+                await page.wait_for(f"{SHOWN}('host-option')", what="the Host select")
+                assert await page.evaluate(option) == 'a01 (up, 0/3, reserved for user groups)'
+                assert await page.evaluate(f"{OPTIONS}('host')") == [['', False], ['a01', False]]      # still offered
+                resp = await h.client.put(f'{url_}/{id_}', headers={**PROF, **P.CSRF},
+                                          json={'logins': ['alice'], 'hosts': ['a01'], 'restricted': False})
+                assert resp.status == 200, await resp.text()
+                await page.goto(f'{url}/open')
+                await page.wait_for(f"{SHOWN}('host-option')", what="the Host select again")
+                assert await page.evaluate(option) == 'a01 (up, 0/3)'
+                assert page.errors == []
+        P.run(go())
+
     def test_students_have_neither(self, tmp_path):
         async def go():
             async with browser_of(tmp_path, ALICE, mock_env=BOTH_ENGINES) as (h, browser, url):

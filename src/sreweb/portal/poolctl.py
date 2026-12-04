@@ -13,6 +13,11 @@ through its administration API (``[admin] token`` of web.toml; stdlib ``urllib``
                                     may fill (100 by default; with [pool] capacity = "resources")
   sre-web-tool reset-settings       the priority and the usable capacity of every host back to the values of
                                     the configuration
+  sre-web-tool group-priorities     the hosts associated with users and user groups (the Group priority button
+                                    of the Pool page), with their ids
+  sre-web-tool remove-group-priorities --all | ID... | --group KEY [--group KEY...]
+                                    remove these associations: all of them (a nightly cron), those of the ids,
+                                    or every one that names one of the user groups
   sre-web-tool restart NAME | --all [--wait] [--timeout S]   the agents restart themselves (new code after an update)
   sre-web-tool preload NAME | --all | --failed   the hosts pull the Docker images of the labs, a few at a time
 """
@@ -28,6 +33,9 @@ import urllib.request
 from ..agent.runner import PRELOAD_PENDING, PRELOAD_RUNNING, PRELOAD_FAILED
 from ..config import (load_web_config, check_priority, check_usable_capacity, Priority, ConfigError,
                       DEFAULT_USABLE_CAPACITY, USABLE_CAPACITY_KEY)
+from .grouppriority import (ID_RE, KEY_ID, KEY_LOGINS, KEY_GROUPS, KEY_HOSTS, KEY_RESTRICTED, KEY_CREATED_BY,
+                            KEY_CREATED_AT)
+from .groups import group_key, parse_group_key
 
 PROG = 'sre-web-tool'
 ERROR_WIDTH = 60
@@ -45,6 +53,16 @@ COSTS_COLUMNS = [('lab', 'LAB'), ('weight', 'WEIGHT'), ('containers', 'CONTAINER
                  ('cpu', 'CPU'), ('samples', 'PROJECTS'), ('source', 'SOURCE')]
 # the column added after LAB on a pool that measured projects with two container engines
 COSTS_ENGINE_COLUMN = ('engine', 'ENGINE')
+# `group-priorities`: the hosts associated with users and user groups (the rows are formatted by
+# group_priority_rows())
+GROUP_PRIORITY_COLUMNS = [('id', 'ID'), ('users', 'USERS'), ('hosts', 'HOSTS'), ('reserved', 'RESERVED'),
+                          ('by', 'BY'), ('since', 'SINCE')]
+GROUP_PRIORITIES_PATH = '/api/pool/group-priorities'
+#: The keys of the rows of the pool and of the answers of the group priority routes.
+ROW_GROUP_PRIORITY = 'group_priority'
+ROW_GROUP_RESTRICTED = 'group_restricted'
+ANSWER_GROUP_PRIORITIES = 'group_priorities'
+ANSWER_REMOVED = 'removed'
 
 
 class CallError(Exception):
@@ -155,6 +173,10 @@ def _cell(row: dict, key: str) -> str:
             extra.append('saves unusable')
         if row.get('instructors_only'):
             extra.append('instructors')
+        if row.get(ROW_GROUP_RESTRICTED):       # the Group priority button of the Pool page: for its users alone
+            extra.append('reserved for groups')
+        elif row.get(ROW_GROUP_PRIORITY):       # ... or where their projects go first
+            extra.append('group priority')
         if row.get('priority') not in (None, 0, str(Priority())):    # group:order, not the default: the lowest is used first
             extra.append(f"priority {row['priority']}")
         if row.get(USABLE_CAPACITY_KEY) not in (None, DEFAULT_USABLE_CAPACITY):     # not the whole host
@@ -207,6 +229,73 @@ def cost_lines(costs: dict) -> list:
     else:
         lines.append(f"costs: {costs.get('file') or 'not kept (no state file)'}")
     return lines
+
+
+def group_priority_rows(entries: list) -> list:
+    """The associations of ``GET /api/pool/group-priorities`` as `group-priorities` prints them
+    (``GROUP_PRIORITY_COLUMNS``): the user groups (their keys) then the logins, the hosts, whether
+    the hosts are reserved for these users, who made it (empty: the tool) and when."""
+    def names(entry, key) -> list:
+        value = entry.get(key)
+        return [str(v) for v in value] if isinstance(value, list) else []
+
+    def since(entry) -> str:
+        at = entry.get(KEY_CREATED_AT)
+        if isinstance(at, bool) or not isinstance(at, (int, float)) or at <= 0:
+            return ''
+        try:
+            return time.strftime('%Y-%m-%d %H:%M', time.localtime(at))
+        except (OverflowError, OSError, ValueError):
+            return ''
+    return [{'id': str(entry.get(KEY_ID, '')), 'users': ', '.join(names(entry, KEY_GROUPS) + names(entry, KEY_LOGINS)),
+             'hosts': ', '.join(names(entry, KEY_HOSTS)), 'reserved': 'yes' if entry.get(KEY_RESTRICTED) else 'no',
+             'by': str(entry.get(KEY_CREATED_BY) or ''), 'since': since(entry)}
+            for entry in entries if isinstance(entry, dict)]
+
+
+def group_priorities(client: PoolClient) -> list:
+    answer = client.call('GET', GROUP_PRIORITIES_PATH)
+    entries = (answer or {}).get(ANSWER_GROUP_PRIORITIES)
+    return [entry for entry in entries if isinstance(entry, dict)] if isinstance(entries, list) else []
+
+
+def naming_a_group(entries: list, keys: list) -> list:
+    """The associations of *entries* that name one of the user groups *keys* (canonical)."""
+    wanted = set(keys)
+    return [entry for entry in entries
+            if isinstance(entry.get(KEY_GROUPS), list) and wanted.intersection(entry[KEY_GROUPS])]
+
+
+def remove_group_priorities(client: PoolClient, *, everything: bool, ids: list, groups: list, as_json: bool) -> int:
+    """``remove-group-priorities --all`` (one request: whatever is there when it arrives),
+    ``... ID...`` (an id that names nothing is a failure: 1 at the end, the others removed) or
+    ``... --group KEY`` (every association that names one of these user groups, whatever else it
+    names; none is not a failure).  The ids removed are printed, the failures on stderr."""
+    failures = []
+    if everything:
+        removed = (client.call('DELETE', GROUP_PRIORITIES_PATH) or {}).get(ANSWER_REMOVED) or []
+    else:
+        if groups:
+            ids = [entry[KEY_ID] for entry in naming_a_group(group_priorities(client), groups)
+                   if isinstance(entry.get(KEY_ID), str) and ID_RE.match(entry[KEY_ID])]
+        removed = []
+        for id_ in dict.fromkeys(ids):
+            try:
+                client.call('DELETE', f"{GROUP_PRIORITIES_PATH}/{id_}")
+                removed.append(id_)
+            except CallError as e:
+                if groups and e.code == 404:    # removed by somebody else since the list was read
+                    continue
+                failures.append(f"{id_}: {e}")
+    if as_json:
+        print(json.dumps({ANSWER_REMOVED: removed}, indent=2))
+    elif removed:
+        print(f"{len(removed)} group {'priority' if len(removed) == 1 else 'priorities'} removed: {', '.join(removed)}")
+    elif not failures:
+        print("no group priority to remove")
+    for failure in failures:
+        print(f"{PROG}: {failure}", file=sys.stderr)
+    return 1 if failures else 0
 
 
 def table(rows: list, columns=COLUMNS) -> str:
@@ -336,6 +425,24 @@ def _usable_capacity(text: str) -> int:
         raise argparse.ArgumentTypeError(str(e))
 
 
+def _group_priority_id(text: str) -> str:
+    """The id of an association, as `group-priorities` lists it (an argparse type)."""
+    if not ID_RE.match(text):
+        raise argparse.ArgumentTypeError(f"{text!r} is not the id of a group priority (eight hexadecimal digits: "
+                                         f"see `{PROG} group-priorities`)")
+    return text
+
+
+def _user_group(text: str) -> str:
+    """A user group given on the command line, as the portal keeps it: its key ``kind:name``, a
+    bare name being a department (an argparse type)."""
+    kind, name = parse_group_key(text.strip())
+    if not name:
+        raise argparse.ArgumentTypeError(f"{text!r} is not a user group (department:NAME, directory:NAME, "
+                                         f"custom:NAME, or the name of a department)")
+    return group_key(kind, name)
+
+
 def main(argv, default_config: str) -> int:
     parser = argparse.ArgumentParser(prog=PROG, description="manage the pool of the running portal")
     parser.add_argument('--config', default=default_config, help="web.toml (the portal address and the admin token)")
@@ -390,6 +497,19 @@ def main(argv, default_config: str) -> int:
     sub.add_parser('reset-settings', help="the priority and the usable capacity of every host back to the values "
                                           "of the configuration (web.toml; the entry it was added with for a "
                                           "host added by hand)", parents=[common])
+    sub.add_parser('group-priorities', help="the hosts associated with users and user groups (the Group priority "
+                                            "button of the Pool page): their projects go to these hosts first",
+                   parents=[common])
+    ungroup = sub.add_parser('remove-group-priorities',
+                             help="remove associations of hosts with users and user groups: all of them (--all, "
+                                  "e.g. from a nightly cron), those of the ids `group-priorities` lists, or "
+                                  "every one that names a user group (--group)", parents=[common])
+    ungroup.add_argument('ids', nargs='*', type=_group_priority_id, metavar='ID',
+                         help="the id of an association (see `group-priorities`)")
+    ungroup.add_argument('--all', action='store_true', help="every association")
+    ungroup.add_argument('--group', action='append', default=[], type=_user_group, metavar='KEY', dest='groups',
+                         help="every association that names this user group: department:NAME, directory:NAME, "
+                              "custom:NAME, or the name of a department (may be given several times)")
     for parser_with_priority in (add, priority):      # "-1:5" is a value there, as "-2" is everywhere
         parser_with_priority._negative_number_matcher = _NEGATIVE_VALUE_RE
     restart = sub.add_parser('restart', help="the agent of a host restarts itself (new code after an update; "
@@ -409,6 +529,8 @@ def main(argv, default_config: str) -> int:
         restart.error("give a host name or --all")
     if args.command == 'preload' and (bool(args.name), args.all, args.failed).count(True) != 1:
         preload.error("give a host name, --all or --failed")
+    if args.command == 'remove-group-priorities' and (bool(args.ids), args.all, bool(args.groups)).count(True) != 1:
+        ungroup.error("give --all, ids, or --group")
 
     url, token, cafile = args.url, args.token, ''
     if url is None or token is None:
@@ -512,6 +634,15 @@ def _dispatch(client: PoolClient, args) -> int:
             print(json.dumps(answer, indent=2))
         else:
             print(f"settings reset on {len(names)} host(s): {', '.join(names)}" if names else "nothing to reset")
+    elif args.command == 'group-priorities':
+        entries = group_priorities(client)
+        if args.json:
+            print(json.dumps(entries, indent=2))
+        else:
+            print(table(group_priority_rows(entries), GROUP_PRIORITY_COLUMNS) if entries else "no group priority")
+    elif args.command == 'remove-group-priorities':
+        return remove_group_priorities(client, everything=args.all, ids=args.ids, groups=args.groups,
+                                       as_json=args.json)
     elif args.command == 'remove':
         client.call('DELETE', f"/api/pool/hosts/{args.name}" + ('?force=1' if args.force else ''))
         print(f"{args.name} removed")

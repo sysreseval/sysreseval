@@ -5,6 +5,7 @@ import asyncio
 import json
 import stat
 import sys
+import time
 from pathlib import Path
 
 import pytest
@@ -724,6 +725,151 @@ class TestTheNextHostWhenOneHasNoRoom:
                 assert resp.status == 200, await resp.text()
                 again = await h.start()
                 assert (again['status'], again['host']) == ('created', 'a01') and self.asked(h) == (3, 1)
+        run(go())
+
+
+class TestGroupPriorityPlacement:
+    """The hosts associated with users and user groups (the *Group priority* button of the Pool
+    page), on a real portal in front of two real agents: a01, where a project goes while both
+    are empty, and a02, associated with the students of the department info1."""
+
+    URL = '/api/pool/group-priorities'
+    NO_HOST = (503, 'no host available for a new project', 60)      # what a full pool answers
+
+    @staticmethod
+    def over(tmp_path) -> dict:
+        return {**PROXY_OVER, 'limits': {'start_interval': 0}, **TestAccessLog.over(tmp_path)}
+
+    @staticmethod
+    async def settled(h):
+        """Both hosts polled, and no start still counted twice (its reservation and the project)."""
+        await TestTheNextHostWhenOneHasNoRoom.polled(h)
+        async with asyncio.timeout(10):
+            while any(h.portal.pool._reservations[name] for name in ('a01', 'a02')):
+                await asyncio.sleep(0.02)
+
+    async def start(self, h, headers, **body):
+        """A start as the user of *headers*: the host of the project, or the refusal."""
+        await self.settled(h)
+        status, answer = await TestTheNextHostWhenOneHasNoRoom.post(h, headers, **body)
+        if status != 200:
+            return status, answer['error'], answer.get('retry_after')
+        (result,) = TestTheNextHostWhenOneHasNoRoom.results(answer)
+        assert result['status'] == 'created', result
+        return result['host']
+
+    def test_their_hosts_first_and_reserved_hosts_for_them_alone(self, tmp_path):
+        bob, alice = who('bob', group='info1'), who('alice', group='info2')
+        prof = who('prof', groups=TEACHERS)
+        asked = TestTheNextHostWhenOneHasNoRoom.asked
+
+        async def act(h, path, method='POST', **kw):
+            resp = await h.client.request(method, path, headers={**prof, **CSRF}, **kw)
+            assert resp.status in (200, 201), await resp.text()
+            return await resp.json()
+
+        async def go():
+            async with Harness(tmp_path, auth_mode='proxy', web_over=self.over(tmp_path), second={}) as h:
+                # no association: everybody on a01, the first host of the pool
+                assert await self.start(h, bob) == 'a01'
+                entry = await act(h, self.URL, json={'groups': ['info1'], 'hosts': ['a02']})
+                # the students of info1 on their host, the others as before
+                assert await self.start(h, bob) == 'a02'
+                assert await self.start(h, alice) == 'a01'
+                assert asked(h) == (2, 1)
+                # their host takes no project (drained): the pool, as for anybody
+                await act(h, '/api/pool/hosts/a02/drain')
+                assert await self.start(h, bob) == 'a01'
+                await act(h, '/api/pool/hosts/a02/enable')
+                # reserved: nobody else gets there, even when nothing else takes the project ...
+                await act(h, f"{self.URL}/{entry['id']}", 'PUT',
+                          json={'groups': ['info1'], 'hosts': ['a02'], 'restricted': True})
+                await act(h, '/api/pool/hosts/a01/disable')
+                assert await self.start(h, alice) == self.NO_HOST
+                assert await self.start(h, prof) == self.NO_HOST
+                assert asked(h) == (3, 1)                                   # a02 was not even asked
+                # ... but an instructor naming the host, and its own students
+                assert await self.start(h, prof, host='a02') == 'a02'
+                assert await self.start(h, bob) == 'a02'
+                assert asked(h) == (3, 3)
+                # removed: the host is everybody's again (once it has room: one of its three projects closed)
+                await act(h, self.URL, 'DELETE')
+                assert await self.start(h, alice) == self.NO_HOST
+                mine = await (await h.client.get('/api/projects', headers=bob)).json()
+                rln = next(p['running_lab_name'] for p in mine if p['host'] == 'a02')
+                resp = await h.client.delete(f'/api/projects/a02/{rln}', headers={**bob, **CSRF})
+                assert resp.status == 200, await resp.text()
+                async with asyncio.timeout(10):
+                    while h.portal.pool.status['a02'].projects != 2:
+                        await asyncio.sleep(0.02)
+                assert await self.start(h, alice) == 'a02'
+            starts = [(l['login'], l.get('host'), l.get('placement'), l['status'])
+                      for l in TestAccessLog.lines(tmp_path) if l['event'] == 'start']
+            assert starts == [('bob', 'a01', 'load', '200'), ('bob', 'a02', 'group', '200'),
+                              ('alice', 'a01', 'load', '200'), ('bob', 'a01', 'load', '200'),
+                              ('alice', None, None, '503'), ('prof', None, None, '503'),
+                              ('prof', 'a02', 'named', '200'), ('bob', 'a02', 'group', '200'),
+                              ('alice', None, None, '503'), ('alice', 'a02', 'load', '200')]
+        run(go())
+
+    def test_a_user_by_their_login(self, tmp_path):
+        """An association may name users: one student, whatever their group."""
+        carol = who('carol')
+
+        async def go():
+            async with Harness(tmp_path, auth_mode='proxy', web_over=self.over(tmp_path), second={}) as h:
+                resp = await h.client.post(self.URL, json={'logins': ['carol'], 'hosts': ['a02']},
+                                           headers={**who('prof', groups=TEACHERS), **CSRF})
+                assert resp.status == 201, await resp.text()
+                assert await self.start(h, carol) == 'a02'
+                assert await self.start(h, who('dave')) == 'a01'
+        run(go())
+
+    def test_the_groups_are_not_waited_for(self, tmp_path):
+        """The user groups (the directory, the database of the custom groups) are read again by
+        one task the starts share and wait a bounded time for: with a source that does not
+        answer, the project is placed with the groups known at that moment — the department
+        of the session needs no source — and nothing is asked while there is no association."""
+        bob = who('bob', group='info1')
+
+        async def go():
+            async with Harness(tmp_path, auth_mode='proxy', web_over=self.over(tmp_path), second={}) as h:
+                routes, calls, release = h.portal.routes, [], asyncio.Event()
+
+                class Slow:
+                    """The memberships of the routes, whose read does not end until released
+                    (the exams keep the real ones: their tick reads them too)."""
+                    def __init__(self, real):
+                        self.real = real
+
+                    async def refresh(self, **kw):
+                        calls.append(kw)
+                        await release.wait()
+
+                    def __getattr__(self, name):
+                        return getattr(self.real, name)
+                routes.memberships = Slow(routes.memberships)
+                routes.placement_groups_wait = 0.2
+                assert await self.start(h, bob) == 'a01' and calls == []         # no association: nothing read
+                resp = await h.client.post(self.URL, json={'groups': ['info1'], 'hosts': ['a02']},
+                                           headers={**who('prof', groups=TEACHERS), **CSRF})
+                assert resp.status == 201, await resp.text()
+                await self.settled(h)
+                began = time.monotonic()
+                first, second = await asyncio.gather(
+                    TestTheNextHostWhenOneHasNoRoom.post(h, bob), TestTheNextHostWhenOneHasNoRoom.post(h, bob))
+                assert time.monotonic() - began < 5
+                hosts = [TestTheNextHostWhenOneHasNoRoom.results(lines)[0]['host'] for _, lines in (first, second)]
+                assert hosts == ['a02', 'a02'] and len(calls) == 1                # one read for both starts
+                release.set()
+                await asyncio.sleep(0)
+                assert await self.start(h, bob) == 'a02' and len(calls) == 2      # the next start reads again
+                # a read still running when the portal stops is not left behind
+                release.clear()
+                await TestTheNextHostWhenOneHasNoRoom.post(h, bob)
+                assert len(calls) == 3 and not routes._groups_refresh.done()
+                await routes.stop()
+                assert routes._groups_refresh is None
         run(go())
 
 

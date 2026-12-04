@@ -57,6 +57,10 @@ class HostView:
     # kept for an exam that lists the machine (``Pool.exam_hold``): no new web project there, so
     # it is no capacity of the pool, and the policy does not power it off
     held: bool = False
+    # reserved for the users of an association of hosts with users and user groups
+    # (``Pool.group_priorities``): no capacity for everybody, so the policy counts it neither in
+    # the spare capacity nor in the floor, does not wake it, and leaves it on while it is reserved
+    restricted: bool = False
     # group:order: the lowest is woken first, the highest powered off first when idle (``Pool.set_priority``)
     priority: Priority = Priority()
     # the new projects its free memory holds (``Pool.memory_room``; None: not checked or not told)
@@ -82,20 +86,25 @@ def free_slots(host) -> int:
     return free
 
 
+def shared(host) -> bool:
+    """Whether *host* takes the projects of everybody: not reserved for instructors, nor for the
+    users of a group priority, nor kept for an exam."""
+    return not host.instructors_only and not host.held and not host.restricted
+
+
 def awake_count(hosts) -> int:
     """The shared hosts awake (``AWAKE_STATES``) or waking: what the floor ``min_hosts_up``
-    counts (a host reserved for instructors, or kept for an exam, serves no student)."""
-    return sum(1 for h in hosts if not h.instructors_only and not h.held
-               and (h.state in AWAKE_STATES or h.state == STATE_WAKING))
+    counts (a host reserved for instructors or for the users of a group priority, or kept for
+    an exam, does not serve every student)."""
+    return sum(1 for h in hosts if shared(h) and (h.state in AWAKE_STATES or h.state == STATE_WAKING))
 
 
 def spare_capacity(hosts) -> int:
     """The free project slots of the shared hosts up (``free_slots``: a host short of memory
-    has none), plus the whole capacity of those waking (a host reserved for instructors, or
-    kept for an exam, is no capacity for the students)."""
-    return sum(free_slots(h) for h in hosts
-               if h.state == STATE_UP and not h.instructors_only and not h.held) + \
-        sum(h.max_projects for h in hosts if h.state == STATE_WAKING and not h.instructors_only and not h.held)
+    has none), plus the whole capacity of those waking (a host reserved for instructors or for
+    the users of a group priority, or kept for an exam, is no capacity for every student)."""
+    return sum(free_slots(h) for h in hosts if h.state == STATE_UP and shared(h)) + \
+        sum(h.max_projects for h in hosts if h.state == STATE_WAKING and shared(h))
 
 
 def wake_plan(hosts, cfg: PoolConfig, now: float, active: bool, last_wake_at: float) -> list:
@@ -103,15 +112,17 @@ def wake_plan(hosts, cfg: PoolConfig, now: float, active: bool, last_wake_at: fl
     order) and in configuration order among equal ones: enough sleeping hosts to bring
     the spare capacity back to ``spare_projects`` and, during the active hours, the awake hosts
     up to ``min_hosts_up``; at most one wake per ``wake_interval``.  A host reserved for
-    instructors is never woken by the policy (``sre-web-tool wake``, or its own boot)."""
+    instructors, or for the users of a group priority, is never woken by the policy
+    (``sre-web-tool wake``, the Wake button of the Pool page, or its own boot): awake, it
+    would add nothing to the capacity the policy looks for."""
     if now - last_wake_at < cfg.wake_interval:
         return []
     awake = awake_count(hosts)
     spare = spare_capacity(hosts)
     wanted = []
     for h in sorted(hosts, key=lambda h: h.priority):      # a stable sort: equal priorities keep their order
-        if h.state != STATE_OFF or not h.can_wake or not h.enabled or h.instructors_only or now < h.next_wake_at \
-                or h.restart_pending:
+        if h.state != STATE_OFF or not h.can_wake or not h.enabled or h.instructors_only or h.restricted \
+                or now < h.next_wake_at or h.restart_pending:
             continue
         if spare < cfg.spare_projects or (active and awake < cfg.min_hosts_up):
             wanted.append(h.name)
@@ -132,7 +143,9 @@ def poweroff_plan(hosts, cfg: PoolConfig, active: bool) -> list:
     ``idle_host_timeout``, one idle host that the floor and the spare capacity can spare (a
     host reserved for instructors counts for neither: idle long enough is enough), the one
     with the highest priority first (the group, then the order), then the longest idle: the
-    hosts left awake are those the placement prefers.  A disabled host is never powered off,
+    hosts left awake are those the placement prefers.  A host reserved for the users of a group
+    priority is left on while it is reserved (its users come to it; a drain asked by hand
+    still powers it off).  A disabled host is never powered off,
     unless it drains and its agent says a drain powers it off all the same
     (``allow_power_off_when_disabled``): it then goes as soon as it would be ``draining``
     were it enabled (reachable, nobody at its keyboard, no exam) and empty."""
@@ -152,6 +165,8 @@ def poweroff_plan(hosts, cfg: PoolConfig, active: bool) -> list:
             continue
         if h.held:
             continue    # a machine of an exam about to start (or running): the students come to it
+        if h.restricted:
+            continue    # reserved for the users of a group priority: on until it is removed (or drained by hand)
         if cfg.max_preloads > 0 and (is_preloading(h) or h.preload == PRELOAD_PENDING):
             continue    # pulling the images, or waiting for its turn to: off, it would never have them
         if h.instructors_only:
@@ -213,6 +228,7 @@ class PoolManager:
     def views(self, now: float | None = None) -> list:
         now = time.monotonic() if now is None else now
         reference = self.pool.reference_cost() if self.pool.capacity == CAPACITY_RESOURCES else None
+        reserved = self.pool.group_priorities.restricted_hosts()
         views = []
         for host in self.pool.hosts.values():
             st, rt = self.pool.status[host.name], self.pool.runtime[host.name]
@@ -230,7 +246,8 @@ class PoolManager:
                                   preload=st.preload, preload_since=float(st.preload_since or 0),
                                   preload_granted=rt.preload_granted is not None,
                                   preload_hold=now < rt.next_preload_at, exam_projects=st.exam_projects,
-                                  held=self.pool.held_for_exam(host.name), priority=rt.priority,
+                                  held=self.pool.held_for_exam(host.name), restricted=host.name in reserved,
+                                  priority=rt.priority,
                                   memory_room=self.pool.memory_room(host.name, reference),
                                   cpu_room=self.pool.cpu_room(host.name, reference),
                                   power_off_when_disabled=st.power_off_when_disabled_allowed,
@@ -249,7 +266,8 @@ class PoolManager:
                 'vm_full': [h.name for h in views if h.state == STATE_UP and self.pool.vm_room(h.name) == 0],
                 'vm_memory_reserve_mb': self.pool.vm_memory_reserve_mb,
                 'reference': {'mem_mb': round(reference.mem_mb, 1), 'cpu': round(reference.cpu, 3)},
-                'awake': sum(1 for h in views if h.state in AWAKE_STATES and not h.instructors_only),
+                'awake': sum(1 for h in views
+                             if h.state in AWAKE_STATES and not h.instructors_only and not h.restricted),
                 'min_hosts_up': self.cfg.min_hosts_up,
                 'active_hours': self.cfg.active_hours or 'always', 'active_now': self.active(),
                 'waking': [h.name for h in views if h.state == STATE_WAKING],

@@ -595,6 +595,20 @@ class TestTemplates:
         assert '<button type="button" id="pool-reset" disabled>Reset to initial settings</button>' in html
         pool_js = (JS / 'pool.js').read_text(encoding='utf-8')
         assert 'capacity {percent}%' not in pool_js and "'/api/pool/reset-settings'" in pool_js
+        # Group priority…: the hosts associated with users and user groups, a button of the toolbar
+        # before the reset; its dialog and its form are built by pool_groups.js (nothing in the page)
+        assert '<button type="button" id="pool-groups" title="Hosts associated with users and user groups: ' \
+               'their projects go to these hosts first">Group priority…</button>' in html
+        assert html.index('id="pool-count"') < html.index('id="pool-groups"') < html.index('id="pool-reset"')
+        assert 'pool-group' not in html.replace('id="pool-groups"', '')      # no dialog of it in the page
+        assert "from './pool_groups.js'" in pool_js and "'/api/pool/group-priorities'" in pool_js
+        dialog = (JS / 'pool_groups.js').read_text(encoding='utf-8')
+        assert "from './pool_groups_model.js'" in dialog and 'window.confirm(' not in dialog
+        # the pieces of the exam form and of the Groups page, not copies of them
+        for piece in ('fillGroupsSelect', 'renderHostChoices', 'hostsText', 'createLoginPicker'):
+            assert re.search(rf'import \{{[^}}]*\b{piece}\b[^}}]*\}} from', dialog), piece
+        # the Open page says a reserved host in its Host select, with the wording of the model
+        assert "import {hostDetail} from './pool_groups_model.js'" in (JS / 'open.js').read_text(encoding='utf-8')
 
     def test_project_page(self):
         html = render('project.html', host='a01', rln=RLN, api_base=API_BASE, instructor=True)
@@ -1544,6 +1558,75 @@ process.stdout.write(JSON.stringify({
   offered: input.offered.map(([engine, row, accepted, rows]) => engineOffered(engine, row, accepted, rows)),
 }));
 """
+
+
+POOL_GROUPS_RUNNER = """\
+import {entriesOf, usersText, unknownGroups, missingHosts, ofHost, hostFlag, hostLines, hostDetail}
+  from './pool_groups_model.js';
+
+const input = JSON.parse(process.argv[2]);
+const entries = entriesOf(input.answer);
+process.stdout.write(JSON.stringify({
+  entries,
+  nothing: input.nothing.map(entriesOf),
+  users: entries.map(usersText),
+  unknown: entries.map((entry) => unknownGroups(entry, input.catalog)),
+  unknownWithoutCatalog: entries.map((entry) => [unknownGroups(entry, []), unknownGroups(entry, null)]),
+  missing: entries.map((entry) => missingHosts(entry, input.rows)),
+  ofHost: input.rows.map((row) => ofHost(entries, row.name).map((entry) => entry.id)),
+  flags: input.rows.map(hostFlag),
+  lines: input.rows.map((row) => hostLines(entries, row)),
+  details: input.rows.map(hostDetail),
+  odd: [hostFlag(null), hostFlag({}), hostLines(entries, null), hostDetail(undefined), ofHost(null, 'a01')],
+}));
+"""
+
+
+class TestPoolGroupsModel:
+    """pool_groups_model.js: what the Pool page says of the hosts associated with users and user
+    groups (the Group priority… button): the cells of its dialog, the flag of a host and the
+    lines of its tooltip, the word of the Host select of the Open page; run by the ``js``
+    runtime, skipped without one."""
+
+    def test_texts_of_the_associations(self, tmp_path, js):
+        runner = js_project(tmp_path, POOL_GROUPS_RUNNER, 'pool_groups_model.js', 'groups_model.js', 'i18n.js')
+        first = {'id': '3f332635', 'logins': ['carol', 'bob'], 'groups': ['custom:TP lundi', 'department:info1'],
+                 'hosts': ['a01', 'a02'], 'restricted': False, 'created_by': 'prof', 'created_at': 1796400000.5}
+        second = {'id': '0a1b2c3d', 'logins': [], 'groups': ['info2'], 'hosts': ['a02', 'gone'], 'restricted': True,
+                  'created_by': '', 'created_at': 1796400100}
+        answer = {'group_priorities': [
+            first, second,
+            # what is no association of the portal: dropped, or read with what it has
+            None, 'text', {'logins': ['x']}, {'id': ''}, {'id': 7},
+            {'id': 'ffffffff', 'logins': 'bob', 'groups': [3, '', 'department:x'], 'hosts': None,
+             'restricted': 'yes', 'created_by': 5, 'created_at': 'now'}]}
+        rows = [{'name': 'a01', 'group_priority': ['3f332635'], 'group_restricted': False},
+                {'name': 'a02', 'group_priority': ['3f332635', '0a1b2c3d'], 'group_restricted': True},
+                {'name': 'a03', 'group_priority': [], 'group_restricted': False},
+                {'name': 'old'}]                # a portal that says nothing of them
+        catalog = [{'key': 'department:info1', 'kind': 'department', 'name': 'info1'},
+                   {'key': 'department:info2', 'kind': 'department', 'name': 'info2'}]
+        out = json.loads(js.run(tmp_path, runner, json.dumps({
+            'answer': answer, 'rows': rows, 'catalog': catalog,
+            'nothing': [None, {}, {'group_priorities': 'x'}, [first]]})))
+        third = {'id': 'ffffffff', 'logins': [], 'groups': ['department:x'], 'hosts': [], 'restricted': False,
+                 'created_by': '', 'created_at': 0}
+        assert out['entries'] == [first, second, third]
+        assert out['nothing'] == [[], [], [], []]
+        # the names of the user groups, then the logins, as they were given
+        assert out['users'] == ['TP lundi, info1, carol, bob', 'info2', 'x']
+        # a group the Groups page does not list (a bare name is a key no catalog has: the portal
+        # writes canonical keys); nothing can be said while no group is known
+        assert out['unknown'] == [['custom:TP lundi'], ['info2'], ['department:x']]
+        assert out['unknownWithoutCatalog'] == [[[], []], [[], []], [[], []]]
+        assert out['missing'] == [[], ['gone'], []]
+        assert out['ofHost'] == [['3f332635'], ['3f332635', '0a1b2c3d'], [], []]
+        assert out['flags'] == ['group priority', 'reserved for groups', '', '']
+        # one line per association of the host; on a reserved host every one of them names users it takes
+        assert out['lines'] == [['first for: TP lundi, info1, carol, bob'],
+                                ['reserved for: TP lundi, info1, carol, bob', 'reserved for: info2'], [], []]
+        assert out['details'] == ['', 'reserved for user groups', '', '']
+        assert out['odd'] == ['', '', [], '', []]
 
 
 class TestPlacement:

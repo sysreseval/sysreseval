@@ -5,6 +5,8 @@ database, the memberships, and the page with its API through the portal of test_
 import asyncio
 import json
 import re
+import threading
+import time
 import types
 
 import pytest
@@ -825,6 +827,91 @@ class TestGroupsThroughThePortal:
             reads = [(l.get('kind'), l.get('group')) for l in lines if l.get('event') == 'groups']
             assert (None, None) in reads and ('custom', 'TP lundi') in reads
             assert not any(l.get('event') == 'denied' for l in lines)
+        run(go())
+
+    def test_group_priority_for_a_custom_and_a_directory_group(self, tmp_path):
+        """The hosts associated with user groups (the *Group priority* button of the Pool page):
+        the members of a custom group and of a group of the directory are found, with a
+        database that is down (the memberships read last stay) and with one that does not
+        answer (the start waits a bounded time for it)."""
+        class HeldServer(FakeGroupsServer):
+            """A database whose connections wait for *gate* (when there is one)."""
+            gate = None
+
+            def connect(self):
+                if self.gate is not None:
+                    self.gate.wait(20)
+                return super().connect()
+
+        url = '/api/pool/group-priorities'
+        prof = {**P.who('prof', 'Pr. Of', groups=P.TEACHERS), **P.CSRF}
+        placed = P.TestGroupPriorityPlacement().start
+
+        async def go():
+            server = HeldServer()
+            async with harness(tmp_path, server, FakeListing(), second={}) as h:
+                routes = h.portal.routes
+
+                async def start(login):
+                    routes.limiter._last.clear()
+                    return await placed(h, P.who(login))
+
+                async def close_one(login, host):
+                    """One project of *login* on *host* closed, and the pool told (a02 holds three)."""
+                    await P.TestGroupPriorityPlacement.settled(h)       # the count of the host is the real one
+                    user, before = P.who(login), h.portal.pool.status[host].projects
+                    mine = await (await h.client.get('/api/projects', headers=user)).json()
+                    rln = next(p['running_lab_name'] for p in mine if p['host'] == host)
+                    resp = await h.client.delete(f'/api/projects/{host}/{rln}', headers={**user, **P.CSRF})
+                    assert resp.status == 200, await resp.text()
+                    async with asyncio.timeout(10):
+                        while h.portal.pool.status[host].projects != before - 1:
+                            await asyncio.sleep(0.02)
+
+                resp = await h.client.post('/api/groups', json={'name': 'TP lundi'}, headers=prof)
+                assert resp.status == 201, await resp.text()
+                resp = await h.client.post('/api/groups/custom/TP%20lundi/members', json={'logins': ['alice']},
+                                           headers=prof)
+                assert resp.status == 200, await resp.text()
+                resp = await h.client.post(url, json={'groups': ['custom:TP lundi'], 'hosts': ['a02']}, headers=prof)
+                entry = await resp.json()
+                assert resp.status == 201 and entry['groups'] == ['custom:TP lundi'], entry
+                assert await start('alice') == 'a02'
+                assert await start('bob') == 'a01'
+                # a member added now is one at the next start: a write reads the memberships again
+                resp = await h.client.post('/api/groups/custom/TP%20lundi/members', json={'logins': ['bob']},
+                                           headers=prof)
+                assert resp.status == 200, await resp.text()
+                assert await start('bob') == 'a02'
+                # the database is down: the memberships read last stay
+                server.down = True
+                routes.memberships.store.invalidate()
+                assert await start('alice') == 'a02'
+                assert routes.memberships.store.status()['connected'] is False
+                server.down = False
+                # the database does not answer: the start goes on after the bound
+                await close_one('alice', 'a02')
+                server.gate = threading.Event()
+                routes.placement_groups_wait = 0.2
+                routes.memberships.store.invalidate()
+                began = time.monotonic()
+                assert await start('alice') == 'a02'
+                assert time.monotonic() - began < 10 and not routes._groups_refresh.done()
+                server.gate.set()
+                await routes._groups_refresh
+                server.gate = None
+                # a group of the directory (etudiants: alice, bob and carol; not the instructor)
+                await close_one('bob', 'a02')
+                resp = await h.client.put(f"{url}/{entry['id']}", headers=prof,
+                                          json={'groups': ['directory:etudiants'], 'hosts': ['a01'], 'restricted': True})
+                assert resp.status == 200, await resp.text()
+                assert await start('carol') == 'a01'
+                assert await start('prof') == 'a02'             # a01 is the students' alone
+            lines = [parse_line(l) for l in (tmp_path / 'access.log').read_text().splitlines()]
+            starts = [(l['login'], l['host'], l['placement']) for l in lines if l['event'] == 'start']
+            assert starts == [('alice', 'a02', 'group'), ('bob', 'a01', 'load'), ('bob', 'a02', 'group'),
+                              ('alice', 'a02', 'group'), ('alice', 'a02', 'group'),
+                              ('carol', 'a01', 'group'), ('prof', 'a02', 'load')]
         run(go())
 
     def test_watch_presence_and_presentations_carry_the_groups(self, tmp_path):
