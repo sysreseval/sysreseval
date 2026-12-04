@@ -851,6 +851,11 @@ status_agent_configured_keyword = "configured"      # agent_config_file exists (
 status_agent_config_file_keyword = "config_file"    # agent_config_file
 status_projects_keyword = "projects"                # one dict per running project, in start order
 status_lab_name_keyword = "lab_name"
+# ... the container engines of the host (host_allowed_engines()); the three are null when the
+# engine parameters of params.py name no engine properly
+status_engines_keyword = "engines"                  # the engines the host allows, its default one first
+status_default_engine_keyword = "default_engine"    # host_container_engine()
+status_engines_not_set_up_keyword = "engines_not_set_up"  # engine -> the path it needs and that is missing ({} when none)
 # ... on a host where root is given up before the code of a lab (host_gives_root_up()): whether
 # what runs as sre_user can ask the Docker daemon of the host, which is root for whoever asks.
 # null on the other hosts, where the account reaches that daemon by design

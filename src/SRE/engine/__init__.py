@@ -94,6 +94,19 @@ def host_needs_no_root() -> bool:
     return params.host_needs_no_root()
 
 
+def missing_on_this_host(engine_name: str) -> str:
+    """The path the engine *engine_name* needs on this host and that is not there, `''` when
+    it is: whether the engine is set up here, not whether it runs.  Podman: its store
+    (``params.podman_dir``, made by its set-up); kathara-kvm: the socket of its relay
+    (``params.kvm_docker_socket``, socket-activated: there whether the virtual machine runs or
+    not); Kathara: the socket of the Docker daemon (``params.docker_socket_path``)."""
+    if engine_name == params.container_engine_podman:
+        return '' if os.path.isdir(params.podman_dir) else params.podman_dir
+    if engine_name == params.container_engine_kathara_kvm:
+        return '' if os.path.exists(params.kvm_docker_socket) else params.kvm_docker_socket
+    return '' if os.path.exists(params.docker_socket_path) else params.docker_socket_path
+
+
 def engine_name_of_project(running_lab_name: str) -> str:
     """The name of the engine of the running project *running_lab_name*: the one its origin
     file records, else the default engine of this host (a project created before the engine

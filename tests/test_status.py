@@ -143,6 +143,119 @@ class TestAgentLine:
         assert status.agent_line(None, True) == 'sre-agent: unknown (no /proc)'
 
 
+class TestTheEnginesOfTheHost:
+    """The ``container engines:`` line and the three keys of the document: the engines
+    ``params.py`` gives this host, its default one first, and those that are not set up on it."""
+
+    @pytest.fixture(autouse=True)
+    def stores(self, tmp_path, monkeypatch):
+        """What each engine needs on the host, all there: the socket of Docker, the store of
+        Podman, the socket of the relay of kathara-kvm.  A test removes what it wants missing."""
+        paths = {'kathara': tmp_path / 'docker.sock', 'podman': tmp_path / 'podman',
+                 'kathara-kvm': tmp_path / 'kvm.sock'}
+        paths['kathara'].write_text('')
+        paths['podman'].mkdir()
+        paths['kathara-kvm'].write_text('')
+        monkeypatch.setattr(params, 'docker_socket_path', str(paths['kathara']))
+        monkeypatch.setattr(params, 'podman_dir', str(paths['podman']))
+        monkeypatch.setattr(params, 'kvm_docker_socket', str(paths['kathara-kvm']))
+        return paths
+
+    @staticmethod
+    def document(engines) -> dict:
+        return {key: value for key, value in status.status_dict([], False, [], engines=engines).items()
+                if key in ('engines', 'default_engine', 'engines_not_set_up')}
+
+    def test_the_default_engine_alone(self):
+        engines = status.host_engines()
+        assert engines == (('kathara',), {}, '')
+        assert status.engines_line(engines) == 'container engines: kathara (default)'
+        assert self.document(engines) == {'engines': ['kathara'], 'default_engine': 'kathara',
+                                          'engines_not_set_up': {}}
+
+    def test_the_default_one_first_then_the_order_given(self, monkeypatch):
+        monkeypatch.setattr(params, 'container_engine', 'podman')
+        monkeypatch.setattr(params, 'container_engines_allowed', ('kathara-kvm', 'kathara', 'podman'))
+        engines = status.host_engines()
+        assert engines.names == ('podman', 'kathara-kvm', 'kathara')
+        assert status.engines_line(engines) == 'container engines: podman (default), kathara-kvm, kathara'
+        assert self.document(engines)['default_engine'] == 'podman'
+
+    def test_an_engine_that_is_not_set_up(self, monkeypatch, stores):
+        monkeypatch.setattr(params, 'container_engine', 'podman')
+        monkeypatch.setattr(params, 'container_engines_allowed', ('podman', 'kathara-kvm'))
+        stores['kathara-kvm'].unlink()
+        engines = status.host_engines()
+        assert status.engines_line(engines) == ("container engines: podman (default), "
+                                                f"kathara-kvm (not set up: {stores['kathara-kvm']} is missing)")
+        assert self.document(engines) == {'engines': ['podman', 'kathara-kvm'], 'default_engine': 'podman',
+                                          'engines_not_set_up': {'kathara-kvm': str(stores['kathara-kvm'])}}
+
+    def test_the_default_engine_not_set_up(self, monkeypatch, stores):
+        monkeypatch.setattr(params, 'container_engine', 'podman')
+        stores['podman'].rmdir()
+        stores['podman'].write_text('')         # a file is not the store
+        assert status.engines_line(status.host_engines()) == (
+            f"container engines: podman (default, not set up: {stores['podman']} is missing)")
+
+    def test_no_docker_daemon(self, stores):
+        stores['kathara'].unlink()
+        engines = status.host_engines()
+        assert engines.missing == {'kathara': str(stores['kathara'])}
+        assert status.engines_line(engines) == (
+            f"container engines: kathara (default, not set up: {stores['kathara']} is missing)")
+
+    def test_the_entries_of_the_host(self, monkeypatch):
+        monkeypatch.setattr(params, 'container_engine_by_host', {socket.gethostname(): 'podman'})
+        monkeypatch.setattr(params, 'container_engines_allowed_by_host',
+                            {socket.gethostname(): ('kathara', 'podman')})
+        assert status.host_engines().names == ('podman', 'kathara')
+
+    def test_the_functions_a_site_writes_again(self, monkeypatch):
+        monkeypatch.setattr(params, 'container_engine_of_host', lambda hostname: 'kathara-kvm')
+        monkeypatch.setattr(params, 'container_engines_allowed_of_host', lambda hostname: ('podman', 'kathara-kvm'))
+        assert status.host_engines().names == ('kathara-kvm', 'podman')
+
+    def test_parameters_that_name_no_engine(self, monkeypatch):
+        monkeypatch.setattr(params, 'container_engine', 'lxc')
+        engines = status.host_engines()
+        assert engines.names == () and engines.missing == {}
+        assert status.engines_line(engines) == (
+            "container engines: unknown (container_engine = 'lxc' in params.py: not a container engine "
+            f"({', '.join(params.container_engines)}))")
+        assert self.document(engines) == {'engines': None, 'default_engine': None, 'engines_not_set_up': None}
+
+    def test_the_default_engine_left_out_of_the_allowed_ones(self, monkeypatch):
+        monkeypatch.setattr(params, 'container_engines_allowed', ('podman',))
+        line = status.engines_line(status.host_engines())
+        assert line.startswith("container engines: unknown (container_engines_allowed = ('podman',) in params.py")
+
+    def test_no_line_and_no_engine_without_them(self):
+        assert not [line for line in status.status_lines([812], True, []) if line.startswith('container')]
+        assert self.document(None) == {'engines': None, 'default_engine': None, 'engines_not_set_up': None}
+
+    def test_the_command(self, tmp_pub_dir, monkeypatch, capsys, stores):
+        """Right after the version, and the three keys right after it in the document."""
+        monkeypatch.setattr(params, 'sre_version', '0.17.0')
+        monkeypatch.setattr(params, 'container_engine', 'podman')
+        monkeypatch.setattr(params, 'container_engines_allowed', ('podman', 'kathara-kvm'))
+        monkeypatch.setattr(status, 'agent_pids', lambda: [])
+        monkeypatch.setattr(status, 'docker_reach', lambda: None)
+        stores['kathara-kvm'].unlink()
+        status.action_status()
+        assert capsys.readouterr().out.splitlines()[:3] == [
+            'sre 0.17.0',
+            f"container engines: podman (default), kathara-kvm (not set up: {stores['kathara-kvm']} is missing)",
+            f"sre-agent: not running (no {params.agent_config_file})"]
+        status.action_status(as_json=True)
+        document = json.loads(capsys.readouterr().out)
+        assert list(document)[:4] == ['sre_version', 'engines', 'default_engine', 'engines_not_set_up']
+        assert self.document(status.host_engines()) == {
+            'engines': ['podman', 'kathara-kvm'], 'default_engine': 'podman',
+            'engines_not_set_up': {'kathara-kvm': str(stores['kathara-kvm'])}} == {
+            key: document[key] for key in ('engines', 'default_engine', 'engines_not_set_up')}
+
+
 class TestStatusDict:
     ROWS = [('web', 'alice', 'podman', ALICE), ('local', 'bob', 'kathara', BOB), ('?', 'carol', 'kathara', CAROL)]
 
@@ -154,6 +267,7 @@ class TestStatusDict:
     def test_running_agent_and_projects(self):
         assert status.status_dict([812], True, self.ROWS) == {
             'sre_version': '0.17.0',
+            'engines': None, 'default_engine': None, 'engines_not_set_up': None,
             'agent': {'running': True, 'pids': [812], 'configured': True, 'config_file': '/etc/sreweb/agent.toml',
                       'local_drain': None},
             'docker_daemon': None,
@@ -539,6 +653,7 @@ class TestTheQuestionIsAskedAsRoot:
         monkeypatch.setattr(status, 'agent_pids', noted('agent', []))
         monkeypatch.setattr(status, 'project_rows', noted('projects', []))
         monkeypatch.setattr(local_drain, 'summary', noted('drain', None))
+        monkeypatch.setattr(status, 'host_engines', noted('engines', status.HostEngines(('kathara',), {}, '')))
         seen.append(euid)
         return seen
 
@@ -546,7 +661,7 @@ class TestTheQuestionIsAskedAsRoot:
         status.action_status()
         euid, steps = who[0], who[1:]
         assert steps[0] == ('docker', 0) and euid.get('given_up') is True
-        assert sorted(steps[1:]) == [('agent', 1100), ('drain', 1100), ('projects', 1100)]
+        assert sorted(steps[1:]) == [('agent', 1100), ('drain', 1100), ('engines', 1100), ('projects', 1100)]
         assert capsys.readouterr().out.splitlines()[-1] == 'running projects: none'
 
     def test_root_is_given_up_when_the_question_fails(self, who, monkeypatch):
@@ -603,6 +718,9 @@ class TestAction:
         monkeypatch.setattr(params, 'agent_config_file', str(config))
         monkeypatch.setattr(params, 'sre_version', '0.17.0')
         monkeypatch.setattr(status, 'agent_pids', lambda: [812])
+        docker = tmp_path / 'docker.sock'       # (the engine of the tests is set up, whatever the host)
+        docker.write_text('')
+        monkeypatch.setattr(params, 'docker_socket_path', str(docker))
         return config
 
     def test_output(self, host, capsys):
@@ -612,6 +730,7 @@ class TestAction:
         status.action_status()
         assert capsys.readouterr().out == (
             "sre 0.17.0\n"
+            "container engines: kathara (default)\n"
             "sre-agent: running (pid 812)\n"
             "running projects: 3\n"
             "ORIGIN  USER   ENGINE   PROJECT\n"
@@ -622,7 +741,7 @@ class TestAction:
     def test_columns_follow_the_longest_user(self, host, capsys):
         make_project(ALICE, params.origin_web, user='guest-0123abcd')
         status.action_status()
-        assert capsys.readouterr().out.splitlines()[3:] == ["ORIGIN  USER            ENGINE   PROJECT",
+        assert capsys.readouterr().out.splitlines()[4:] == ["ORIGIN  USER            ENGINE   PROJECT",
                                                             f"web     guest-0123abcd  kathara  {ALICE}"]
 
     def test_no_project(self, host, capsys, monkeypatch):
@@ -630,6 +749,7 @@ class TestAction:
         monkeypatch.setattr(status, 'agent_pids', lambda: [])
         status.action_status()
         assert capsys.readouterr().out == ("sre 0.17.0\n"
+                                           "container engines: kathara (default)\n"
                                            f"sre-agent: not running (no {host})\n"
                                            "running projects: none\n")
 
@@ -642,6 +762,7 @@ class TestAction:
         assert out.count('\n') == 1
         assert json.loads(out) == {
             'sre_version': '0.17.0',
+            'engines': ['kathara'], 'default_engine': 'kathara', 'engines_not_set_up': {},
             'agent': {'running': True, 'pids': [812], 'configured': True, 'config_file': str(host),
                       'local_drain': None},
             'docker_daemon': None,
@@ -667,14 +788,15 @@ class TestAction:
         boot = local_drain.boot_id()
         local_drain.write_agent_state(local_drain.agent_state_path(), boot, allowed=True, default=True)
         status.action_status()
-        assert capsys.readouterr().out.splitlines()[:3] == [
-            'sre 0.17.0', 'sre-agent: running (pid 812)', 'local drain: allowed, not asked']
+        assert capsys.readouterr().out.splitlines()[:4] == [
+            'sre 0.17.0', 'container engines: kathara (default)', 'sre-agent: running (pid 812)',
+            'local drain: allowed, not asked']
         local_drain.write_request(local_drain.request_path(), boot, now=1795104130.0)
         status.action_status(as_json=True)
         assert json.loads(capsys.readouterr().out)['agent']['local_drain'] == {
             'allowed': True, 'asked': True, 'asked_at': 1795104130.0}
         status.action_status()
-        assert capsys.readouterr().out.splitlines()[2].startswith('local drain: allowed, asked on ')
+        assert capsys.readouterr().out.splitlines()[3].startswith('local drain: allowed, asked on ')
 
     @pytest.mark.parametrize('as_json', [False, True])
     def test_privileged_only(self, host, capsys, mock_sre_args, as_json):

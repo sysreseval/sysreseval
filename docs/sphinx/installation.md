@@ -466,7 +466,7 @@ def container_engine_of_host(hostname):
     return container_engine if entry is None else entry[1]
 ```
 
-What they return is checked as the parameters are: an unknown engine, or a function that fails, ends every `sre` command with a message naming the call (`container_engine_of_host('s17.example.org') = 'lxc' in params.py: …`). `sre update` keeps a function the site has changed, as it keeps a changed value. `scripts/install.sh` warns when they give the host other engines than those it was told.
+What they return is checked as the parameters are: an unknown engine, or a function that fails, ends every `sre` command with a message naming the call (`container_engine_of_host('s17.example.org') = 'lxc' in params.py: …`). `sre update` keeps a function the site has changed, as it keeps a changed value. `scripts/install.sh` warns when they give the host other engines than those it was told. `sre status` run on a host shows what it gets (`container engines: podman (default), kathara-kvm`) and which of those engines are not set up on it ([CLI Reference](cli.md#sre-status)).
 
 **Every command works with the Podman engine, and every lab starts: hubs, switches and managed switches with their console, machines with an outside interface, privileged machines, saved projects (a save file is the same with both engines).** For the students and for the web site the commands, the pages and `info.json` are the same; what a machine is differs in a few places, listed under *What differs from Docker* below.
 

@@ -1,9 +1,11 @@
 """``sre status``: what runs on this machine (privileged only, read-only).
 
-Prints the version of SRE, whether the web agent (``sre-agent``) runs, and every running project
-with its origin, the user who created it and its container engine::
+Prints the version of SRE, the container engines of the host, whether the web agent
+(``sre-agent``) runs, and every running project with its origin, the user who created it and its
+container engine::
 
     sre 0.17.0
+    container engines: podman (default), kathara-kvm (not set up: /run/sre-kvm/docker.sock is missing)
     sre-agent: running (pid 812)
     local drain: allowed, not asked
     running projects: 2
@@ -18,6 +20,15 @@ command asks for such a project: ``engine_name_of_project()``).
 The projects are those of ``sre stop-all`` run by a privileged caller: the directories holding an
 ``info.json``, in start order.
 
+The ``container engines:`` line names the engines the host allows, its default one first
+(``params.host_allowed_engines()``: ``container_engine`` / ``container_engines_allowed``, their
+``_by_host`` tables, or the two functions a site may write again), read from ``params.py`` alone;
+an engine whose store or socket is not on the host is *not set up* (:func:`host_engines`,
+``engine.missing_on_this_host()``: the checks ``sre update`` makes before its wipe).  Parameters
+that name no engine properly give ``container engines: unknown (<what is wrong with them>)``
+when the command runs as the account; run by root, ``sre.py`` ends every command on that
+message at its entry, before the action.
+
 The ``local drain:`` line is there on a pool host whose agent knows the drains asked on the host
 itself (``sre set-drain``, ``local_drain.py``): ``forbidden``, ``allowed, not asked`` or ``allowed,
 asked on 2026-11-19 at 17:02:10``.
@@ -26,11 +37,15 @@ With ``--json`` the same information is printed as one JSON document (:func:`sta
 scripts::
 
     {"sre_version": "0.17.0",
+     "engines": ["podman", "kathara-kvm"], "default_engine": "podman",
+     "engines_not_set_up": {"kathara-kvm": "/run/sre-kvm/docker.sock"},
      "agent": {"running": true, "pids": [812], "configured": true, "config_file": "/etc/sreweb/agent.toml",
                "local_drain": {"allowed": true, "asked": false, "asked_at": null}},
      "projects": [{"running_lab_name": "20261118091203@@@sre@dhcp.py@@@alice", "lab_name": "sre@dhcp.py",
                    "origin": "web", "user": "alice", "engine": "podman"}]}
 
+``engines``, ``default_engine`` and ``engines_not_set_up`` (an engine and the path it misses,
+``{}`` when every engine is set up) are ``null`` when the engine parameters are wrong;
 ``running`` and ``pids`` are ``null`` without ``/proc``; ``local_drain`` is ``null`` when the agent
 of the host says nothing about it (no agent, an older one), ``asked_at`` is in epoch seconds;
 ``origin`` is ``null`` where the table shows ``?`` (and ``engine`` when the engine parameters of
@@ -63,9 +78,10 @@ import json
 import os
 import stat
 import time
+from typing import NamedTuple
 
 from .. import local_drain, params
-from ..engine import EngineError, engine_name_of_project
+from ..engine import EngineError, engine_name_of_project, missing_on_this_host
 from ..origin import read_origin
 from ..procscan import command_lines, processes_by_groups, processes_with_group, runs_script
 from ..utils import user_not_allowed
@@ -107,6 +123,37 @@ def agent_line(pids: list[int] | None, configured: bool) -> str:
     else:
         state = f"not running (no {params.agent_config_file})"
     return f"sre-agent: {state}"
+
+
+class HostEngines(NamedTuple):
+    """The container engines of this host, as :func:`host_engines` finds them."""
+    names: tuple        # the engines the host allows, its default one first; () when the parameters are wrong
+    missing: dict       # engine -> the path it needs on the host and that is not there
+    problem: str        # what is wrong with the engine parameters of params.py, '' when nothing
+
+
+def host_engines() -> HostEngines:
+    """The engines this host allows (its default one first: ``params.host_allowed_engines()``,
+    from ``params.py`` alone, never from a project) and those of them that are not set up on
+    it (``missing_on_this_host()``)."""
+    try:
+        names = tuple(params.host_allowed_engines())
+    except ValueError as e:
+        return HostEngines((), {}, str(e))
+    return HostEngines(names, {name: path for name in names if (path := missing_on_this_host(name))}, '')
+
+
+def engines_line(engines: HostEngines) -> str:
+    """The ``container engines:`` line for the *engines* of :func:`host_engines`."""
+    if not engines.names:
+        return f"container engines: unknown ({engines.problem})"
+    shown = []
+    for index, name in enumerate(engines.names):
+        notes = ['default'] if index == 0 else []
+        if name in engines.missing:
+            notes.append(f"not set up: {engines.missing[name]} is missing")
+        shown.append(f"{name} ({', '.join(notes)})" if notes else name)
+    return f"container engines: {', '.join(shown)}"
 
 
 def _engine_of(running_lab_name: str) -> str:
@@ -276,11 +323,13 @@ def docker_line(reach: dict) -> str:
 
 
 def status_lines(pids: list[int] | None, configured: bool, rows: list[tuple[str, str, str, str]],
-                 drain: dict | None = None, docker: dict | None = None) -> list[str]:
+                 drain: dict | None = None, docker: dict | None = None,
+                 engines: HostEngines | None = None) -> list[str]:
     """*drain*: ``local_drain.summary()``, ``None`` when the agent of the host says nothing about
     the local drains (no line then).  *docker*: :func:`docker_reach`, ``None`` on a host where
-    it tells nothing (no line then)."""
-    lines = [f"sre {params.sre_version}", agent_line(pids, configured),
+    it tells nothing (no line then).  *engines*: :func:`host_engines` (no line without it)."""
+    lines = [f"sre {params.sre_version}", *([engines_line(engines)] if engines is not None else []),
+             agent_line(pids, configured),
              *([local_drain_line(drain)] if drain is not None else []),
              *([docker_line(docker)] if docker is not None else []),
              f"running projects: {len(rows) if rows else 'none'}"]
@@ -292,13 +341,19 @@ def status_lines(pids: list[int] | None, configured: bool, rows: list[tuple[str,
 
 
 def status_dict(pids: list[int] | None, configured: bool, rows: list[tuple[str, str, str, str]],
-                drain: dict | None = None, docker: dict | None = None) -> dict:
+                drain: dict | None = None, docker: dict | None = None,
+                engines: HostEngines | None = None) -> dict:
     """The document of ``sre status --json``: the inputs of :func:`status_lines`, without the
     display placeholders (``None`` for an unknown origin, without ``/proc``, for the local
-    drain of a host whose agent says nothing about it, or for the Docker daemon of a host the
-    account reaches it on by design)."""
+    drain of a host whose agent says nothing about it, for the Docker daemon of a host the
+    account reaches it on by design, or for the engines of a host whose parameters name none
+    properly)."""
+    known = engines is not None and bool(engines.names)
     return {
         params.status_sre_version_keyword: params.sre_version,
+        params.status_engines_keyword: list(engines.names) if known else None,
+        params.status_default_engine_keyword: engines.names[0] if known else None,
+        params.status_engines_not_set_up_keyword: dict(engines.missing) if known else None,
         params.status_agent_keyword: {
             params.status_agent_running_keyword: None if pids is None else bool(pids),
             params.status_agent_pids_keyword: pids,
@@ -328,8 +383,8 @@ def action_status(as_json: bool = False):
     finally:
         drop_privileges_permanently()
     pids, configured, rows = agent_pids(), os.path.exists(params.agent_config_file), project_rows()
-    drain = local_drain.summary()
+    drain, engines = local_drain.summary(), host_engines()
     if as_json:
-        print(json.dumps(status_dict(pids, configured, rows, drain, docker), ensure_ascii=False))
+        print(json.dumps(status_dict(pids, configured, rows, drain, docker, engines), ensure_ascii=False))
     else:
-        print('\n'.join(status_lines(pids, configured, rows, drain, docker)))
+        print('\n'.join(status_lines(pids, configured, rows, drain, docker, engines)))

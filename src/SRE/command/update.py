@@ -16,6 +16,7 @@ from pathlib import Path
 
 from .. import params
 from .. import update as upd
+from ..engine import missing_on_this_host
 from ..params import SRE
 from ..utils import error_quit, exam_mode_is_on, user_not_allowed
 from ..utils_privileges import drop_privileges_permanently, gain_privileges
@@ -135,15 +136,14 @@ def _print_summary(plan: upd.InstallPlan, manifest_source: str, params_report: l
 def _engine_not_here(engine_name: str) -> str:
     """Why the engine *engine_name* cannot be running anything on this host, `''` when what it
     needs is there."""
+    missing = missing_on_this_host(engine_name)
+    if not missing:
+        return ''
     if engine_name == params.container_engine_podman:
-        if not os.path.isdir(params.podman_dir):
-            return f"the Podman engine is not set up on this host ({params.podman_dir} is missing)"
-    elif engine_name == params.container_engine_kathara_kvm:
-        if not os.path.exists(params.kvm_docker_socket):
-            return f"the kathara-kvm engine is not set up on this host ({params.kvm_docker_socket} is missing)"
-    elif not os.path.exists(params.docker_socket_path):
-        return f"no Docker daemon on this host ({params.docker_socket_path} is missing)"
-    return ''
+        return f"the Podman engine is not set up on this host ({missing} is missing)"
+    if engine_name == params.container_engine_kathara_kvm:
+        return f"the kathara-kvm engine is not set up on this host ({missing} is missing)"
+    return f"no Docker daemon on this host ({missing} is missing)"
 
 
 def _no_project_here() -> str:

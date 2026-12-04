@@ -387,6 +387,34 @@ class TestTheEnginesAHostWideCommandGoesOver:
         assert engine_package.engine_names_in_use() == (PODMAN,)
 
 
+class TestWhetherAnEngineIsSetUpOnTheHost:
+    """``missing_on_this_host``: the path an engine needs and that is not there (what `sre
+    update` and `sre status` ask), not whether the engine runs."""
+
+    @pytest.fixture
+    def needs(self, tmp_path, monkeypatch):
+        paths = {KATHARA: tmp_path / 'docker.sock', PODMAN: tmp_path / 'podman', KVM: tmp_path / 'kvm.sock'}
+        monkeypatch.setattr(params, 'docker_socket_path', str(paths[KATHARA]))
+        monkeypatch.setattr(params, 'podman_dir', str(paths[PODMAN]))
+        monkeypatch.setattr(params, 'kvm_docker_socket', str(paths[KVM]))
+        return paths
+
+    @pytest.mark.parametrize('name', [KATHARA, PODMAN, KVM])
+    def test_missing(self, needs, name):
+        assert engine_package.missing_on_this_host(name) == str(needs[name])
+
+    @pytest.mark.parametrize('name', [KATHARA, PODMAN, KVM])
+    def test_there(self, needs, name):
+        needs[PODMAN].mkdir()
+        needs[KATHARA].write_text('')
+        needs[KVM].write_text('')
+        assert engine_package.missing_on_this_host(name) == ''
+
+    def test_the_store_of_podman_is_a_directory(self, needs):
+        needs[PODMAN].write_text('')
+        assert engine_package.missing_on_this_host(PODMAN) == str(needs[PODMAN])
+
+
 class _Store:
     """An engine as the copy of an image sees it: a store that writes an image out as the
     output of a real command, and one that loads what it is given."""
