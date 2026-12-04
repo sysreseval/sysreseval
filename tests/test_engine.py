@@ -90,7 +90,8 @@ class TestTheKatharaOfTheEngine:
         engine.restore(str(tmp_path / 'a'), 'lab', str(tmp_path))
         assert {call[0] for call in mine.method_calls} >= {
             'deploy_lab', 'undeploy_lab', 'get_machines_api_objects', 'get_links_api_objects', 'wipe',
-            'get_lab_from_api', 'get_machine_stats', 'exec', 'exec_link', 'get_link_ports', 'save_lab', 'restore_lab'}
+            'get_lab_from_api', 'get_machine_api_object', 'exec', 'exec_link', 'get_link_ports', 'save_lab',
+            'restore_lab'}
         kathara_class.get_instance.assert_not_called()
 
 
@@ -214,19 +215,35 @@ class TestRunningProject:
         kathara.get_lab_from_api.assert_called_once_with(lab_hash='h')
 
     def test_machine_status(self, engine, kathara):
+        """The status is the one of the container Kathara finds for the machine, running or
+        not: one description asked of Docker.  Kathara's statistics of the machine are not
+        asked: they wait for two frames of Docker's stream, a second each."""
         asked = []
 
-        def stats(**kwargs):  # keywords only, as Kathara's fakes of the other tests demand
+        def container(**kwargs):  # keywords only, as Kathara's fakes of the other tests demand
             asked.append(kwargs)
-            return iter([SimpleNamespace(status='running'), SimpleNamespace(status='later')])
+            return SimpleNamespace(status='exited' if kwargs['machine_name'] == 'halted' else 'running')
 
-        kathara.get_machine_stats.side_effect = stats
+        kathara.get_machine_api_object.side_effect = container
         assert engine.machine_status('h', 'pc1') == 'running'
-        assert asked == [{'lab_hash': 'h', 'machine_name': 'pc1'}]
+        assert engine.machine_status('h', 'halted') == 'exited'
+        assert asked == [{'machine_name': 'pc1', 'lab_hash': 'h'}, {'machine_name': 'halted', 'lab_hash': 'h'}]
+        kathara.get_machine_stats.assert_not_called()
 
     def test_machine_status_of_a_machine_that_does_not_exist(self, engine, kathara):
-        kathara.get_machine_stats.side_effect = lambda **kwargs: iter([])
+        """Kathara raises for a machine no container of the lab has: its exception is known by
+        its name, the module that defines it is not imported."""
+        class MachineNotFoundError(Exception):
+            pass
+
+        kathara.get_machine_api_object.side_effect = MachineNotFoundError("Device `ghost` not found.")
         assert engine.machine_status('h', 'ghost') is None
+
+    def test_machine_status_when_the_daemon_fails(self, engine, kathara):
+        """Anything else Kathara or Docker raises is not "no such machine"."""
+        kathara.get_machine_api_object.side_effect = ConnectionError('the Docker daemon does not answer')
+        with pytest.raises(ConnectionError, match='does not answer'):
+            engine.machine_status('h', 'pc1')
 
     def test_exec(self, engine, kathara):
         kathara.exec.return_value = (b'out', b'err', 3)

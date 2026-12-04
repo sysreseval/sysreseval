@@ -242,7 +242,7 @@ class TestActionConnectNoRecords:
         # Kathara: pretend the machine is running and connect_tty is a no-op so
         # action_connect can return cleanly when recording is skipped.
         kathara = MagicMock(name='Kathara')
-        kathara.get_machine_stats.return_value = iter([SimpleNamespace(status='running')])
+        kathara.get_machine_api_object.return_value = SimpleNamespace(status='running')
         kathara.connect_tty.return_value = None
         # The module attribute, not `get_instance` of the shared Kathara mock: since pytest 9.2 the
         # undo of monkeypatch.setattr() deletes an attribute a mock created on the fly, for good.

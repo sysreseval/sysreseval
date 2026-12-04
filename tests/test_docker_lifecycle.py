@@ -1376,6 +1376,23 @@ def _assert_state_files(running_lab_name):
         assert r.returncode == 0, f"{machine}: no {params.exetests_machines_path}"
 
 
+class TestMachineStatus:
+    """Whether a machine runs is what Docker says of its container: `sre exec` and `sre connect`
+    ask it before anything, and `info.json` keeps it for each machine."""
+
+    def test_the_status_of_the_machines(self, docker_client, labs_dir, projects):
+        running_lab_name, lab_hash = _start(projects, labs_dir / 'non_privileged.py')
+        assert {m['name']: m['status'] for m in _info(running_lab_name)['machines']} == {
+            'router': 'running', 'client': 'running'}
+        r = _sre('exec', running_lab_name, 'client', 'true')
+        assert r.returncode == 0, r.stderr
+        _machine(docker_client, lab_hash, 'client').stop(timeout=0)
+        r = _sre('exec', running_lab_name, 'client', 'true')
+        assert r.returncode == 1 and 'Machine not running' in r.stderr, (r.returncode, r.stderr)
+        r = _sre('exec', running_lab_name, 'router', 'true')     # the other machine still answers
+        assert r.returncode == 0, r.stderr
+
+
 class TestStateFiles:
     """The files a state writes (`NetScheme0.file()`) belong to who the lab says.  A file of
     root is not given to root by a command of its own: the archive it comes in says so, with

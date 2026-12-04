@@ -450,7 +450,7 @@ class TestConnectSwitch:
 
     def test_machines_still_connect_as_before(self, cli, monkeypatch):
         kathara = MagicMock()
-        kathara.get_machine_stats.return_value = iter([SimpleNamespace(status='running')])
+        kathara.get_machine_api_object.return_value = SimpleNamespace(status='running')
         # The module attribute, not `get_instance` of the shared Kathara mock: since pytest 9.2 the
         # undo of monkeypatch.setattr() deletes an attribute a mock created on the fly, for good.
         monkeypatch.setattr(kathara_engine, 'Kathara', SimpleNamespace(get_instance=lambda: kathara))

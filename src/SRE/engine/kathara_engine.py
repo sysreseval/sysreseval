@@ -25,6 +25,8 @@ from .base import Engine, MachineIds, SwitchModesUnsupported
 
 # Kathara's exception when its network plugin cannot do what a lab asks, recognised by its name
 _NETWORK_PLUGIN_ERROR = 'DockerPluginError'
+# Kathara's exception for a machine no container of the lab has, recognised by its name too
+_MACHINE_NOT_FOUND = 'MachineNotFoundError'
 
 
 def _install_privileged_cgroupns_patch():
@@ -184,8 +186,17 @@ class KatharaEngine(Engine):
         return self._kathara().get_lab_from_api(lab_hash=lab_hash)
 
     def machine_status(self, lab_hash, machine):
-        s = next(self._kathara().get_machine_stats(lab_hash=lab_hash, machine_name=machine), None)
-        return None if s is None else s.status
+        # The container Kathara finds for the machine, as Docker describes it now (running or
+        # not).  Not Kathara's statistics of the machine, which were asked until 2026-12-04:
+        # they are built from Docker's stream of statistics, whose first frame comes after
+        # one second and the next one a second later, for a status the description already has.
+        try:
+            container = self._kathara().get_machine_api_object(machine_name=machine, lab_hash=lab_hash)
+        except Exception as e:
+            if type(e).__name__ == _MACHINE_NOT_FOUND:
+                return None
+            raise
+        return container.status
 
     def exec(self, lab_hash, machine, command):
         return self._kathara().exec(machine, command, lab_hash=lab_hash, wait=True, stream=False)

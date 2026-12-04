@@ -70,6 +70,10 @@ def host(monkeypatch, tmp_path, short_dir):
                            subuid=subuid)
 
 
+class MachineNotFoundError(Exception):
+    """Stands for Kathara's exception of that name (the engine knows it by its name)."""
+
+
 class Manager:
     """What stands for Kathara's manager of the daemon of the virtual machine: it notes each
     call with the number of calls of the engine in progress when it was made."""
@@ -105,6 +109,12 @@ class Manager:
         for item in self.stats:
             self._note('get_machine_stats: an item')
             yield item
+
+    def get_machine_api_object(self, **kwargs):
+        self._note('get_machine_api_object', **kwargs)
+        if not self.stats:
+            raise MachineNotFoundError(f"Device `{kwargs.get('machine_name')}` not found.")
+        return self.stats[0]
 
     def exec(self, machine, command, **kwargs):
         self._note('exec', machine, command, **kwargs)
@@ -229,14 +239,21 @@ class TestItsOwnKathara:
         assert engine.built == 1, "one manager for the engine, built at the first need"
         no_other_kathara.get_instance.assert_not_called()
 
-    def test_what_kathara_does_when_its_result_is_read_is_a_call_too(self, engine):
-        """The status of a machine comes from a generator: Kathara looks for the machine (of
-        the user it takes the caller for) when the first item is asked."""
+    def test_the_status_of_a_machine_is_a_call(self, engine):
+        """Kathara looks for the container of the machine (of the user it takes the caller
+        for) in the daemon of the virtual machine."""
         assert engine.machine_status('h', 'pc1') == 'running'
-        assert engine.manager.calls == [('get_machine_stats', (), {'lab_hash': 'h', 'machine_name': 'pc1'}, 1),
-                                        ('get_machine_stats: an item', (), {}, 1)]
+        assert engine.manager.calls == [('get_machine_api_object', (), {'machine_name': 'pc1', 'lab_hash': 'h'}, 1)]
         engine.manager.stats = []
         assert engine.machine_status('h', 'nobody') is None
+
+    def test_what_kathara_does_when_its_result_is_read_is_a_call_too(self, engine):
+        """A generator of Kathara does its work when its items are asked, after the method
+        that made it has returned: each step is then a call of the engine."""
+        items = list(engine._kathara().get_machine_stats(lab_hash='h', machine_name='pc1'))
+        assert [item.status for item in items] == ['running']
+        assert engine.manager.calls == [('get_machine_stats', (), {'lab_hash': 'h', 'machine_name': 'pc1'}, 1),
+                                        ('get_machine_stats: an item', (), {}, 1)]
 
     def test_a_failure_closes_the_call(self, engine):
         engine.manager.deploy_lab = MagicMock(side_effect=RuntimeError('no'))

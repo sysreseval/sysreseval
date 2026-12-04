@@ -188,9 +188,9 @@ def functional_env(tmp_path, monkeypatch):
     kathara_instance.get_machines_api_objects.return_value = []
     kathara_instance.get_links_api_objects.return_value = []
 
-    # get_machine_stats returns an iterator; returning an empty one means
-    # next(..., None) yields None, so machine status is set to "" in info.json
-    kathara_instance.get_machine_stats.side_effect = lambda **kwargs: iter([])
+    # Kathara finds no container for a machine: the engine then says its status is None,
+    # and it is "" in info.json (the engine knows Kathara's exception by its name)
+    kathara_instance.get_machine_api_object.side_effect = type('MachineNotFoundError', (Exception,), {})
 
     fake_lab = MagicMock()
     fake_lab.machines = {
