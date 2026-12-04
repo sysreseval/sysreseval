@@ -268,6 +268,16 @@ def _message(output: bytes | None, first: bool = False) -> str:
     return (lines[0] if first else lines[-1]) if lines else ""
 
 
+def _cgroup_of(pid: int) -> str:
+    """The cgroup of the process *pid* of this host, as `/proc` tells it to anybody; nothing
+    when there is no such process (any more)."""
+    try:
+        with open(f"/proc/{int(pid)}/cgroup", encoding="utf-8", errors="replace") as f:
+            return f.read()
+    except (OSError, ValueError):
+        return ""
+
+
 def ids_of_range(id_map: list, first: int, size: int = _RANGE_SIZE) -> list[tuple[int, int, int]]:
     """The *size* ids from *first* of a user namespace whose map is *id_map* (lines ``(id in the
     namespace, id on the host, count)``), as ``(id in the machines, id on the host, count)``
@@ -310,9 +320,32 @@ class PodmanContainer:
     arguments and the results of the Docker SDK's.  A call raises when Podman itself fails or the
     container cannot be reached, as the SDK does."""
 
-    def __init__(self, engine, name: str):
+    def __init__(self, engine, name: str, pid: int | None = None, container_id: str | None = None):
         self._engine = engine
         self.name = name
+        # the first process of the machine and the id of its container, when who makes the
+        # handle knows them (a deployment, the listing of a project): asked of Podman otherwise
+        self._pid = pid or None
+        self._id = container_id or None
+
+    def _is_its_process(self) -> bool:
+        """Whether the process kept is, now, one of this very container: its cgroup is the
+        scope Podman made for the container (`…/libpod-<id>.scope`, with `/init.scope` below
+        for a systemd machine)."""
+        return bool(self._pid and self._id) and f"libpod-{self._id}" in _cgroup_of(self._pid)
+
+    def _process(self) -> int | None:
+        """The first process of the machine, whose namespaces are the machine's; None when the
+        machine does not run.  Never a process of anything else: a pid kept from an earlier
+        start of the machine, or one the host gave to another process since, is not in the
+        cgroup of this container, and Podman is then asked again."""
+        if not self._is_its_process():
+            result = self._engine.podman(["inspect", "--format", "{{.State.Pid}} {{.Id}}", self.name])
+            words = (result.stdout or b"").decode(errors="replace").split() if result.returncode == 0 else []
+            self._pid, self._id = (int(words[0]), words[1]) if len(words) == 2 and words[0].isdigit() else (None, None)
+            if not self._is_its_process():
+                return None
+        return self._pid
 
     def exec_run(self, cmd, stdout=True, stderr=True, stdin=False, tty=False, privileged=False, user="",
                  environment=None, workdir=None, **others):
@@ -346,18 +379,32 @@ class PodmanContainer:
     def put_archive(self, path, data):
         """Unpack the tar archive *data* (bytes, or a file open at its start) at *path*, as the
         root of the container, with the owners, modes and times the archive says.  Podman's own
-        copy is not used: it fails into a tmpfs of a container with a uid range of its own."""
-        arguments = ["exec", "--user", "0:0", "--interactive", self.name,
-                     "tar", "-x", "-p", "--numeric-owner", "-f", "-", "-C", path]
+        copy is not used: it fails into a tmpfs of a container with a uid range of its own.
+
+        The `tar` of the machine is run in the namespaces of the machine (`nsenter`, as the
+        files of a restore are put back), not by `podman exec`: an exec session costs some
+        200 ms, this 6 ms, and a state writes dozens of files.  There the account is the root
+        of the machine, `/` is the machine's, nothing of the host is in reach and the program
+        ends with the machine.  What it does not have of an exec session: the cgroup of the
+        machine, the bounds of its capabilities (it has every one of the user namespace of the
+        machine) and the seccomp filter of Podman.  The commands of the states and of the
+        grades keep `podman exec` (:meth:`exec_run`)."""
+        pid = self._process()
+        if pid is None:
+            raise EngineError(f"cannot unpack an archive at {path} of {self.name}: the machine is not running")
+        command = (["nsenter", "--target", str(pid)] + _ALL_NAMESPACES
+                   + ["tar", "-x", "-p", "--numeric-owner", "-f", "-", "-C", path])
+        # a directory the archive only implies is made by tar: 755, as in an exec session,
+        # whatever the mask of whoever runs sre
         if isinstance(data, (bytes, bytearray)):
-            result = self._engine.podman(arguments, input=bytes(data))
+            result = self._engine.run(command, input=bytes(data), umask=0o022)
         else:
             try:
                 data.fileno()
             except (AttributeError, OSError):
-                result = self._engine.podman(arguments, input=data.read())   # a file in memory
+                result = self._engine.run(command, input=data.read(), umask=0o022)   # a file in memory
             else:
-                result = self._engine.podman(arguments, stdin=data)
+                result = self._engine.run(command, stdin=data, umask=0o022)
         if result.returncode != 0:
             raise EngineError(f"cannot unpack an archive at {path} of {self.name}: "
                               f"{_message(result.stderr, first=True) or f'exit status {result.returncode}'}")
@@ -741,7 +788,8 @@ class PodmanEngine(Engine):
         then the start-up work."""
         name = self._container_name(lab.hash, machine.name)
         self._podman_checked(["init", name])
-        pids = self._podman_checked(["inspect", "--format", "{{.State.ConmonPid}} {{.State.Pid}}", name]).stdout.split()
+        pids = self._podman_checked(["inspect", "--format", "{{.State.ConmonPid}} {{.State.Pid}} {{.Id}}",
+                                     name]).stdout.split()
         if machine.saved is not None:
             self._put_back(lab, machine, int(pids[1]))
         # the user namespace of Podman (its monitor process is in it) and the network namespace
@@ -786,7 +834,8 @@ class PodmanEngine(Engine):
         startup = _STARTUP.format(machine=machine.name, commands="; ".join(commands) or ":")
         shell = machine.options.get("shell") or _DEFAULT_SHELL
         self.podman(["exec", "--detach", name, shell, "-c", startup])   # a shell that is missing: no start-up, as with Kathara
-        machine.api_object = PodmanContainer(self, name)
+        # the process `init` made is the one `start` ran: the handle needs no question of its own
+        machine.api_object = PodmanContainer(self, name, int(pids[1]), pids[2].decode() if len(pids) > 2 else None)
         self._report(self._deploy_handler, "update", item=(machine.name,))
 
     def _wait_for_systemd(self, name: str):
@@ -1047,7 +1096,8 @@ class PodmanEngine(Engine):
         lab = PodmanLab(None, lab_hash)
         for container in self._containers(lab_hash):
             machine = PodmanMachine(container["Labels"].get("name", ""))
-            machine.api_object = PodmanContainer(self, container["Names"][0])
+            machine.api_object = PodmanContainer(self, container["Names"][0], container.get("Pid"),
+                                                 container.get("Id"))
             lab.machines[machine.name] = machine
         return lab
 

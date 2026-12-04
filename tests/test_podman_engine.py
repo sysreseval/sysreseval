@@ -197,13 +197,41 @@ def two_machines(engine):
 IMAGE_ID = 'c82e7474' + '0' * 56
 
 
+def container_id(name):
+    """The id Podman is said to have given to the container of the machine *name*."""
+    return (name.encode().hex() + '0' * 64)[:64]
+
+
 def listing(*containers):
-    """The output of `podman ps --format json` for ``(machine, state, uid range)`` containers."""
+    """The output of `podman ps --format json` for ``(machine, state, uid range)`` containers:
+    a running one has a first process (1000, 1001… in the order given), another has none."""
     return json.dumps([{'Names': [f'sre_{HASH}_{name}'], 'State': state, 'Image': f'docker.io/{IMAGE}',
-                        'ImageID': IMAGE_ID,
+                        'ImageID': IMAGE_ID, 'Id': container_id(name),
+                        'Pid': 1000 + position if state == 'running' else 0,
                         'Labels': {'app': 'sre', 'name': name, 'lab_hash': HASH, 'shell': '/bin/bash',
                                    'uid_range': str(uid_range)}}
-                       for name, state, uid_range in containers]).encode()
+                       for position, (name, state, uid_range) in enumerate(containers)]).encode()
+
+
+PC1_ID = 'c0ffee' + '0' * 58        # the id of the container of the tests of the handle
+PC1_PID = 4321                      # its first process
+INSIDE_PC1 = ['nsenter', '--target', str(PC1_PID), '--user', '--mount', '--net', '--pid', '--ipc', '--uts', '--cgroup']
+UNPACK = ['tar', '-x', '-p', '--numeric-owner', '-f', '-', '-C', '/']
+
+
+def scope(identifier, below=''):
+    """The cgroup of a process of the container *identifier*, as /proc/<pid>/cgroup tells it."""
+    return (f'0::/user.slice/user-1100.slice/user@1100.service/srelab.slice/srelab-h.slice/'
+            f'libpod-{identifier}.scope{below}\n')
+
+
+@pytest.fixture
+def processes(monkeypatch):
+    """The processes of the host, for the engine: ``{pid: what /proc/<pid>/cgroup says}``; the
+    first process of the container of the handle tests is there."""
+    cgroups = {PC1_PID: scope(PC1_ID)}
+    monkeypatch.setattr(podman_engine, '_cgroup_of', lambda pid: cgroups.get(int(pid), ''))
+    return cgroups
 
 
 # ---------------------------------------------------------------------------
@@ -775,6 +803,18 @@ class TestDescription:
 # ---------------------------------------------------------------------------
 
 class TestDeploy:
+    def test_the_handle_of_a_machine_knows_its_process(self, engine, processes):
+        """`init` made the process `start` runs, and the deployment asked Podman about it for
+        the interfaces: a file written by the initial state costs no question."""
+        engine.run.reply('podman', 'inspect', stdout=f'111 {PC1_PID} {PC1_ID}\n'.encode())
+        lab = two_machines(engine)
+        engine.deploy(lab)
+        handle = lab.machines['pc1'].api_object
+        assert (handle._pid, handle._id) == (PC1_PID, PC1_ID)
+        before = len(engine.run.calls)
+        handle.put_archive('/', b'x')
+        assert engine.run.commands[before:] == [INSIDE_PC1 + UNPACK]
+
     def test_the_commands_in_order(self, engine, runtime_dir):
         lab = two_machines(engine)
         lab.shared_path = '/pub/x/shared'
@@ -813,7 +853,7 @@ class TestDeploy:
             '--label', 'shell=/bin/bash', '--label', 'uid_range=0', f'docker.io/{IMAGE}']
         assert engine.run.calls[6].environment == {'SRE_LAB_NAME': 'latency'}
         # the interfaces between `init` and `start`, from the user namespace of Podman's monitor
-        assert commands[9] == ['podman', 'inspect', '--format', '{{.State.ConmonPid}} {{.State.Pid}}',
+        assert commands[9] == ['podman', 'inspect', '--format', '{{.State.ConmonPid}} {{.State.Pid}} {{.Id}}',
                                f'sre_{HASH}_pc1']
         assert commands[10] == enter + ['sh', '-c', 'set -e\nip tuntap add dev eth0 mode tap\n'
                                                     'ip link set dev eth0 up']
@@ -1266,6 +1306,15 @@ class TestWipe:
 # A running project
 # ---------------------------------------------------------------------------
 
+class TestTheCgroupOfAProcess:
+    def test_of_this_process_and_of_none(self):
+        """Read from /proc, where there is one (Linux): a text, empty for a process that is not."""
+        own = podman_engine._cgroup_of(os.getpid())
+        assert isinstance(own, str) and (own or not os.path.exists('/proc/self/cgroup'))
+        assert podman_engine._cgroup_of(2 ** 22 + 1) == ''
+        assert podman_engine._cgroup_of('not a pid') == ''
+
+
 class TestRunningProject:
     def test_get_lab(self, engine):
         engine.run.reply('podman', 'ps', stdout=listing(('pc1', 'running', 0), ('r', 'running', 0)))
@@ -1273,6 +1322,14 @@ class TestRunningProject:
         assert lab.hash == HASH and list(lab.machines) == ['pc1', 'r']
         assert isinstance(lab.machines['r'].api_object, PodmanContainer)
         assert lab.machines['r'].api_object.name == f'sre_{HASH}_r'
+        # the listing tells the first process of each machine and the id of its container
+        assert [(m.api_object._pid, m.api_object._id) for m in lab.machines.values()] == [
+            (1000, container_id('pc1')), (1001, container_id('r'))]
+
+    def test_get_lab_with_a_machine_that_does_not_run(self, engine):
+        engine.run.reply('podman', 'ps', stdout=listing(('pc1', 'exited', 0)))
+        handle = engine.get_lab(HASH).machines['pc1'].api_object
+        assert (handle._pid, handle._id) == (None, container_id('pc1'))
 
     def test_get_lab_of_a_project_without_container(self, engine):
         assert engine.get_lab(HASH).machines == {}
@@ -1350,8 +1407,8 @@ class TestTerminal:
 
 class TestContainer:
     @pytest.fixture
-    def container(self, engine):
-        return PodmanContainer(engine, 'sre_h_pc1')
+    def container(self, engine, processes):
+        return PodmanContainer(engine, 'sre_h_pc1', PC1_PID, PC1_ID)
 
     def test_the_tests_of_an_evaluation(self, engine, container):
         """The call of `Grade0.run_tests_on_machine`."""
@@ -1394,14 +1451,14 @@ class TestContainer:
     def test_put_archive_of_bytes(self, engine, container):
         assert container.put_archive('/', b'tar-bytes') is True
         (call,) = engine.run.calls
-        assert call.argv == ['podman', 'exec', '--user', '0:0', '--interactive', 'sre_h_pc1',
-                             'tar', '-x', '-p', '--numeric-owner', '-f', '-', '-C', '/']
-        assert call.kwargs == {'input': b'tar-bytes'}
+        # the tar of the machine in the namespaces of its first process: no exec session
+        assert call.argv == INSIDE_PC1 + UNPACK
+        assert call.kwargs == {'input': b'tar-bytes', 'umask': 0o022}
 
     def test_put_archive_of_a_file_in_memory(self, engine, container):
         """What `put_file_in_container` gives: a BytesIO at its start."""
         container.put_archive('/', io.BytesIO(b'tar-bytes'))
-        assert engine.run.calls[0].kwargs == {'input': b'tar-bytes'}
+        assert engine.run.calls[0].kwargs == {'input': b'tar-bytes', 'umask': 0o022}
 
     def test_put_archive_of_a_real_file_is_not_read_into_memory(self, engine, container, tmp_path):
         """What `copy_state_files` gives: a temporary file, possibly large."""
@@ -1409,18 +1466,71 @@ class TestContainer:
             f.write(b'tar-bytes')
             f.seek(0)
             container.put_archive('/', f)
-            assert engine.run.calls[0].kwargs == {'stdin': f}
+            assert engine.run.calls[0].kwargs == {'stdin': f, 'umask': 0o022}
 
     def test_put_archive_that_fails_raises(self, engine, container):
         """`put_file_in_container` then writes the file in place (a bind-mounted file cannot be
         replaced)."""
-        engine.run.reply('podman', 'exec', returncode=2,
-                         stderr=b"tar: etc/hostname: Cannot open: Device or resource busy\n"
+        engine.run.reply('nsenter', returncode=2,
+                         stderr=b"tar: etc/hostname: Cannot open: File exists\n"
                                 b"tar: Exiting with failure status due to previous errors\n")
         with pytest.raises(EngineError) as error:
             container.put_archive('/', b'x')
         assert str(error.value) == ("cannot unpack an archive at / of sre_h_pc1: "
-                                    "tar: etc/hostname: Cannot open: Device or resource busy")
+                                    "tar: etc/hostname: Cannot open: File exists")
+
+    def test_put_archive_elsewhere_than_the_root(self, engine, container):
+        container.put_archive('/srv/www', b'x')
+        assert engine.run.commands == [INSIDE_PC1 + UNPACK[:-1] + ['/srv/www']]
+
+    def test_a_systemd_machine_is_its_container_too(self, engine, container, processes):
+        """Its first process is in `init.scope`, below the scope of the container."""
+        processes[PC1_PID] = scope(PC1_ID, '/init.scope')
+        container.put_archive('/', b'x')
+        assert engine.run.commands == [INSIDE_PC1 + UNPACK]
+
+    def test_a_handle_that_was_told_nothing_asks_podman_once(self, engine, processes):
+        engine.run.reply('podman', 'inspect', stdout=f'{PC1_PID} {PC1_ID}\n'.encode())
+        container = PodmanContainer(engine, 'sre_h_pc1')
+        container.put_archive('/', b'x')
+        container.put_archive('/', b'y')
+        assert engine.run.commands == [
+            ['podman', 'inspect', '--format', '{{.State.Pid}} {{.Id}}', 'sre_h_pc1'],
+            INSIDE_PC1 + UNPACK, INSIDE_PC1 + UNPACK]
+
+    def test_a_machine_started_again_is_asked_for_its_new_process(self, engine, container, processes):
+        """The process the handle knew is gone: Podman tells the one of now."""
+        del processes[PC1_PID]
+        processes[5000] = scope(PC1_ID)
+        engine.run.reply('podman', 'inspect', stdout=f'5000 {PC1_ID}\n'.encode())
+        container.put_archive('/', b'x')
+        assert engine.run.commands == [
+            ['podman', 'inspect', '--format', '{{.State.Pid}} {{.Id}}', 'sre_h_pc1'],
+            ['nsenter', '--target', '5000'] + INSIDE_PC1[3:] + UNPACK]
+
+    def test_the_process_of_another_container_is_never_entered(self, engine, container, processes):
+        """The host gave the number to a process of another machine since: Podman is asked,
+        and what it says is checked the same way."""
+        processes[PC1_PID] = scope('beef' + '0' * 60)
+        engine.run.reply('podman', 'inspect', stdout=f'{PC1_PID} {PC1_ID}\n'.encode())
+        with pytest.raises(EngineError) as error:
+            container.put_archive('/', b'x')
+        assert str(error.value) == 'cannot unpack an archive at / of sre_h_pc1: the machine is not running'
+        assert engine.run.starting_with('nsenter') == []
+
+    @pytest.mark.parametrize('answer', [
+        completed(0, b'0 ' + PC1_ID.encode() + b'\n'),                        # a machine that ended
+        completed(125, b'', b'Error: no such container sre_h_pc1\n'),         # one that was removed
+        completed(0, b'not what was asked\n'),
+    ])
+    def test_a_machine_that_does_not_run(self, engine, processes, answer):
+        processes.clear()
+        engine.run.reply('podman', 'inspect', function=lambda argv: answer)
+        container = PodmanContainer(engine, 'sre_h_pc1', PC1_PID, PC1_ID)
+        with pytest.raises(EngineError) as error:
+            container.put_archive('/', b'x')
+        assert str(error.value) == 'cannot unpack an archive at / of sre_h_pc1: the machine is not running'
+        assert engine.run.starting_with('nsenter') == []
 
     def test_get_archive(self, engine, container):
         buffer = io.BytesIO()

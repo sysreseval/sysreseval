@@ -66,6 +66,21 @@ import who_runs_lab  # noqa: E402
 ENGINE = PodmanEngine()     # asked as root: its commands run as the sre account, like those of the CLI
 START_TIMEOUT = 1800        # seconds: the first start pulls the image and copies it for the uid range
 
+# its initial state writes files where an archive is not simply unpacked: in a tmpfs of a systemd
+# machine (/run), on a file Podman mounts (/etc/hostname: written in place), in directories to make
+FILES_SYSTEMD_LAB = PRIVILEGED_LAB.replace(
+    'from SRE.lib_sre import Data0, NetScheme0, Grade0\n',
+    'from SRE.lib_sre import Data0, NetScheme0, Grade0, sre_state\n').replace(
+    "    _topology = {'lan': ['srv', 'client']}\n",
+    "    _topology = {'lan': ['srv', 'client']}\n\n"
+    "    @sre_state()\n"
+    "    def initial(self):\n"
+    "        for machine in ('srv', 'client'):\n"
+    "            self.file(machine, '/run/sre-file', 'in /run\\n', permissions=0o600)\n"
+    "            self.file(machine, '/etc/hostname', machine + '-renamed\\n')\n"
+    "            self.file(machine, '/srv/new/dir/file', 'x\\n')\n")
+assert 'def initial(self):' in FILES_SYSTEMD_LAB and 'sre_state\n' in FILES_SYSTEMD_LAB
+
 # fails in its initial state, once the machines run
 FAILING_LAB = NON_PRIVILEGED_LAB.replace(
     "        self.cmd('router', 'echo from-initial > /root/from_initial')",
@@ -230,7 +245,8 @@ def labs_dir():
                        ('outside.py', OUTSIDE_LAB), ('failing_privileged.py', FAILING_PRIVILEGED_LAB),
                        ('instructor_privileged.py', PRIVILEGED_INSTRUCTOR_LAB), ('keyed.py', KEYED_LAB),
                        ('privileged_saved.py', SAVED_PRIVILEGED_LAB), ('who_runs.py', WHO_RUNS_THE_LAB),
-                       ('failing_shared.py', FAILING_SHARED_LAB), ('files.py', FILES_LAB)):
+                       ('failing_shared.py', FAILING_SHARED_LAB), ('files.py', FILES_LAB),
+                       ('files_systemd.py', FILES_SYSTEMD_LAB)):
         (d / name).write_text(text)
     shutil.copy(SWITCH_LAB, d / 'switch_modes.py')
     for f in d.iterdir():
@@ -936,6 +952,23 @@ class TestPrivilegedMachines:
         assert _run(running_lab_name, 'srv', 'dmesg')[0] != 0
         _stop(running_lab_name, lab_hash)
         assert _left_running() == []
+
+    def test_the_files_of_a_state_where_an_archive_is_not_simply_unpacked(self, labs_dir, projects):
+        """The files of a state are unpacked by the tar of the machine in the namespaces of the
+        machine: also in a tmpfs the machine mounted itself (/run of a systemd machine), with
+        the directories to make on the way; a file Podman mounts cannot be replaced and is
+        written in place."""
+        if not params.allow_privileged_machines:
+            pytest.skip("params.allow_privileged_machines is False")
+        running_lab_name, lab_hash = _start(projects, labs_dir / 'files_systemd.py')
+        assert _run(running_lab_name, 'srv', 'findmnt -n -o FSTYPE /run')[1].split() == ['tmpfs']
+        for machine in ('srv', 'client'):
+            rc, out = _run(running_lab_name, machine,
+                           "stat -c '%n %u:%g %a' /run/sre-file /etc/hostname /srv/new /srv/new/dir /srv/new/dir/file "
+                           "&& cat /run/sre-file /etc/hostname")
+            assert rc == 0 and out.splitlines() == [
+                '/run/sre-file 0:0 600', '/etc/hostname 0:0 644', '/srv/new 0:0 755', '/srv/new/dir 0:0 755',
+                '/srv/new/dir/file 0:0 644', 'in /run', f'{machine}-renamed'], out
 
     def test_a_failed_start_leaves_nothing(self, labs_dir):
         """The lab fails in its `initial` state: the machines run, the command has dropped root."""
