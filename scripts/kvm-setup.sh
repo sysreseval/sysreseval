@@ -41,7 +41,9 @@
 # once on a host, the result being copied to the others (kvm_dir/image).
 #
 # Environment: KVM_CID (the vsock address of the guest, 42), KVM_SUBID_FIRST (the first
-# subordinate id when the account has none: above every existing range by default),
+# subordinate id when the account has none: by default the first range above every existing
+# range that holds no uid nor gid of an account or a group of the host; a KVM_SUBID_FIRST whose
+# range holds one is refused),
 # KVM_ORDERED_UNITS (the units ordered before the machine; empty: none), KVM_GUEST_ADDRESS,
 # KVM_GUEST_GATEWAY and KVM_GUEST_DNS (the network between the guest and the host's own stack,
 # a /24 that only exists between them: 10.0.2.15, 10.0.2.2, and 10.0.2.3 where the guest finds
@@ -52,6 +54,7 @@ set -e
 
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 RANGE_SIZE=65536
+ID_PROBE_STEP=1024                  # a directory that does not list its accounts is asked every that many ids of a range
 CONF_DIR=/etc/sre-kvm
 UNIT_DIR=/etc/systemd/system
 API_PORT=2375                       # the vsock port of the Docker API in the guest
@@ -283,15 +286,65 @@ fi
 id -nG "$user" | tr ' ' '\n' | grep -q -x kvm || { usermod --append --groups kvm "$user"; echo "$user added to the group kvm"; }
 range_of() { awk -F: -v u="$user" '$1 == u { print $2, $3; exit }' "$1" 2>/dev/null; }
 highest_end() { cat /etc/subuid /etc/subgid 2>/dev/null | awk -F: '$2 + $3 > m { m = $2 + $3 } END { print m + 0 }'; }
-if [ -z "$(range_of /etc/subuid)" ] && [ -z "$(range_of /etc/subgid)" ]; then
+# The users of the guest are the subordinate ids of the account on the host: an id of that range
+# that is also an account (or a group) of the host would give that account what the machines of
+# the labs write in the shared directory, and the reverse.  (Seen on a workstation: its LDAP
+# accounts went up to uid 220274, and the range this script picked started at 196608; only the two
+# ends of a range were checked.)
+# ids_taken FIRST LAST: the uids and gids of the accounts and groups of this host from FIRST to
+# LAST, highest first.  What a directory lists (getent passwd: the files, sssd with enumerate =
+# true) is seen whole; a directory that does not list its accounts is asked id by id, at the two
+# ends of the range and every ID_PROBE_STEP ids.
+ids_taken() {
+    local first="$1" last="$2" id
+    {
+        getent passwd | cut -d: -f3
+        getent group | cut -d: -f3
+        id="$first"
+        while :; do
+            getent passwd "$id" >/dev/null 2>&1 && echo "$id"
+            getent group "$id" >/dev/null 2>&1 && echo "$id"
+            [ "$id" -lt "$last" ] || break
+            id=$((id + ID_PROBE_STEP))
+            [ "$id" -le "$last" ] || id="$last"
+        done
+    } | awk -v first="$first" -v last="$last" '$1 ~ /^[0-9]+$/ && $1 + 0 >= first && $1 + 0 <= last { print $1 + 0 }' | sort -n -r -u
+}
+holder_of() {           # holder_of ID: who has that id on this host
+    local name
+    if name="$(getent passwd "$1" | cut -d: -f1)" && [ -n "$name" ]; then echo "the account $name"
+    elif name="$(getent group "$1" | cut -d: -f1)" && [ -n "$name" ]; then echo "the group $name"
+    else echo "an account or a group"; fi
+}
+# first_free_range FIRST: FIRST, or the first id above it, at a multiple of RANGE_SIZE, whose range
+# holds no id of an account or a group of this host
+first_free_range() {
+    local first="$1" taken
+    while taken="$(ids_taken "$first" $((first + RANGE_SIZE - 1)) | head -n 1)" && [ -n "$taken" ]; do
+        first=$(( (taken / RANGE_SIZE + 1) * RANGE_SIZE ))
+        [ "$first" -le $((2147483647 - RANGE_SIZE)) ] || fail "no range of $RANGE_SIZE ids is free of the accounts of this host"
+    done
+    echo "$first"
+}
+# subordinate_first: the first id of the range to give the account: KVM_SUBID_FIRST (refused when
+# its range holds an id of the host), else the first free range above every range given already
+subordinate_first() {
+    local end first taken
     end="$(highest_end)"
     first="${KVM_SUBID_FIRST:-$(( (end / RANGE_SIZE + 1) * RANGE_SIZE ))}"
     [ "$first" -ge "$end" ] || fail "KVM_SUBID_FIRST = $first is inside an existing range of subordinate ids"
     [ "$first" -ge 100000 ] || first=100000
+    if [ -n "${KVM_SUBID_FIRST:-}" ]; then
+        taken="$(ids_taken "$first" $((first + RANGE_SIZE - 1)) | head -n 1)"
+        [ -z "$taken" ] || fail "KVM_SUBID_FIRST = $first: the range $first-$((first + RANGE_SIZE - 1)) holds the id $taken of $(holder_of "$taken") of this host: choose another KVM_SUBID_FIRST"
+    else
+        first="$(first_free_range "$first")" || exit 1
+    fi
+    echo "$first"
+}
+if [ -z "$(range_of /etc/subuid)" ] && [ -z "$(range_of /etc/subgid)" ]; then
+    first="$(subordinate_first)" || exit 1
     last=$((first + RANGE_SIZE - 1))
-    for id in "$first" "$last"; do
-        ! getent passwd "$id" >/dev/null || fail "the uid $id is an account of this host: choose another KVM_SUBID_FIRST"
-    done
     usermod --add-subuids "$first-$last" --add-subgids "$first-$last" "$user"
     echo "subordinate ids of $user: $first-$last"
 fi
@@ -303,6 +356,10 @@ done
 set -- $(range_of /etc/subuid); base="$1"
 set -- $(range_of /etc/subgid)
 [ "$1" = "$base" ] || fail "the ranges of $user in /etc/subuid ($base) and /etc/subgid ($1) must start at the same id"
+# a range given before this check (by an older set-up, or by hand) is said, not changed: the
+# virtual machine runs with it, and making it again takes the machine down and its disks with it
+taken="$(ids_taken "$base" $((base + RANGE_SIZE - 1)) | head -n 1)"
+[ -z "$taken" ] || note "the subordinate ids of $user ($base-$((base + RANGE_SIZE - 1)), the users of the virtual machine) hold the id $taken of $(holder_of "$taken") of this host: what the machines of the labs write in the shared directory with that id belongs to it on the host. Give $user another range: with no project running, systemctl stop sre-kvm-docker.socket sre-kvm-relay.service sre-kvm.service; usermod --del-subuids $base-$((base + RANGE_SIZE - 1)) --del-subgids $base-$((base + RANGE_SIZE - 1)) $user; then run this script again (KVM_SUBID_FIRST to choose where)."
 
 # ---- the directory of the machine, its secret, its configuration disk -------------------
 # Root makes the directory and nothing in it.  What is in it is the account's, and a name there

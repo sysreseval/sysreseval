@@ -281,6 +281,81 @@ class TestVirtualMachineOfTheKvmEngine:
         live = self.SETUP.split('systemctl is-active --quiet sre-kvm-docker.socket || systemctl start', 1)[1]
         assert 'chown "$lab_user:root" "$socket"\n    chmod 0600 "$socket"' in live
 
+    def _subordinate_first(self, tmp_path, passwd=(), group=(), unlisted=(), first=None, end=165536, step=16384):
+        """`subordinate_first` of the set-up, cut out of the script, run under bash with a
+        stand-in for `getent`: *passwd* and *group* are what the host lists (`name:x:id`),
+        *unlisted* accounts a directory answers for one by one but does not list.  *step*: the
+        ID_PROBE_STEP of the run (None: the script's; larger by default, each lookup of the
+        stand-in being two processes).  Returns (status, the first id or the error, the number of
+        lookups of one id)."""
+        functions = re.search(r'^ids_taken\(\) \{\n.*?^subordinate_first\(\) \{\n.*?^\}\n', self.SETUP, re.M | re.S).group(0)
+        programs, state = tmp_path / 'bin', tmp_path / 'state'
+        programs.mkdir(parents=True)
+        state.mkdir()
+        for tool in ('awk', 'sort', 'cut', 'head', 'cat'):
+            (programs / tool).symlink_to(shutil.which(tool))
+        (state / 'passwd').write_text(''.join(f"{line}\n" for line in passwd))
+        (state / 'group').write_text(''.join(f"{line}\n" for line in group))
+        # one lookup is one process: a table of the accounts by database, id and name
+        cases = ''.join(f"    {db}:{line.split(':')[2]}|{db}:{line.split(':')[0]}) echo '{line}';;\n"
+                        for db, lines in (('passwd', passwd + tuple(unlisted)), ('group', group)) for line in lines)
+        (programs / 'getent').write_text(
+            '#!/bin/sh\n'
+            f'if [ -z "${{2:-}}" ]; then cat {state}/$1; exit 0; fi\n'
+            f'echo "$1 $2" >> {state}/lookups\n'
+            f'case "$1:$2" in\n{cases}    *) exit 2;;\nesac\n')
+        (programs / 'getent').chmod(0o755)
+        sizes = re.search(r'^RANGE_SIZE=.*$', self.SETUP, re.M).group(0) + '\n' + \
+            (re.search(r'^ID_PROBE_STEP=\S+', self.SETUP, re.M).group(0) if step is None else f'ID_PROBE_STEP={step}') + '\n'
+        script = tmp_path / 'subid.sh'
+        script.write_text(f'set -e\nfail() {{ echo "ERROR: $*" >&2; exit 1; }}\nhighest_end() {{ echo {end}; }}\n{sizes}'
+                          f'{functions}first="$(subordinate_first)" || exit 1\necho "$first"\n')
+        environment = {'PATH': str(programs), 'LANG': 'C'}
+        if first is not None:
+            environment['KVM_SUBID_FIRST'] = str(first)
+        result = subprocess.run([shutil.which('bash'), str(script)], capture_output=True, text=True, env=environment)
+        lookups = (state / 'lookups').read_text().count('\n') if (state / 'lookups').exists() else 0
+        return result.returncode, (result.stdout.strip() or result.stderr.strip()), lookups
+
+    LDAP = ('user1:x:1000:1000', 'tiutor1:x:216782:2000', 'tiutor4:x:220274:2000')
+
+    def test_the_range_of_the_virtual_machine_holds_no_account_of_the_host(self, tmp_path):
+        """Seen on a workstation (s16): its LDAP accounts went up to uid 220274 and the range the
+        set-up picked started at 196608, only its two ends being checked.  Now the whole range is
+        compared with what the host lists, and the next free one is taken."""
+        assert self._subordinate_first(tmp_path / 'ldap', passwd=self.LDAP)[:2] == (0, '262144')
+        # nothing above the ranges given already: the first one above them
+        assert self._subordinate_first(tmp_path / 'free', passwd=('user1:x:1000:1000',))[:2] == (0, '196608')
+        # a group counts as much as an account
+        assert self._subordinate_first(tmp_path / 'group', group=('labs:x:230000:',))[:2] == (0, '262144')
+        # several ranges in a row taken
+        assert self._subordinate_first(tmp_path / 'two', passwd=('a:x:200000:1', 'b:x:300000:1'))[:2] == (0, '327680')
+
+    def test_a_directory_that_does_not_list_its_accounts(self, tmp_path):
+        """sssd without enumerate: the accounts are found one by one only.  The range is asked at
+        its two ends and every ID_PROBE_STEP ids, a few lookups in all."""
+        step = int(re.search(r'^ID_PROBE_STEP=(\d+)', self.SETUP, re.M).group(1))
+        for uid in (196608, 196608 + 7 * step, 262143):
+            status, first, lookups = self._subordinate_first(tmp_path / str(uid), unlisted=(f'u:x:{uid}:1',), step=None)
+            assert (status, first) == (0, '262144'), uid
+        status, first, lookups = self._subordinate_first(tmp_path / 'none', unlisted=('u:x:5000:1',), step=None)
+        assert (status, first) == (0, '196608') and lookups <= 2 * (65536 // step + 2)
+
+    def test_a_first_id_given_by_the_administrator(self, tmp_path):
+        status, said, _ = self._subordinate_first(tmp_path / 'taken', passwd=self.LDAP, first=196608)
+        assert status == 1 and said == ("ERROR: KVM_SUBID_FIRST = 196608: the range 196608-262143 holds the id 220274 of the "
+                                        "account tiutor4 of this host: choose another KVM_SUBID_FIRST")
+        assert self._subordinate_first(tmp_path / 'free', passwd=self.LDAP, first=40000000)[:2] == (0, '40000000')
+        status, said, _ = self._subordinate_first(tmp_path / 'inside', first=100000)
+        assert status == 1 and 'is inside an existing range of subordinate ids' in said
+
+    def test_a_range_given_before_the_check_is_said(self):
+        """An older set-up may have given a range that holds an account: said, with how to give
+        another one, never changed by the script (the machine runs with it)."""
+        check = self.SETUP.split('# a range given before this check', 1)[1].split('\n# ----', 1)[0]
+        assert 'taken="$(ids_taken "$base" $((base + RANGE_SIZE - 1)) | head -n 1)"' in check
+        assert 'note "the subordinate ids of $user' in check and 'usermod --del-subuids' in check and 'fail' not in check
+
     def test_the_relay_of_the_published_ports(self):
         """It runs with the machine, as its account and without any capability (a port below the
         first port an account may listen on is refused by the engine), and writes what it serves
