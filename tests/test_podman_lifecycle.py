@@ -815,7 +815,11 @@ class TestSwitchModes:
         assert grades() == {'pc2 in the VLAN of pc1': 0, 'pc1 reaches pc2': 0}
         r = _sre_user('state', running_lab_name, 'move')
         assert r.returncode == 0, r.stderr
-        assert _ping(running_lab_name, 'pc1', PC2), "the state moved the port of pc2 to VLAN 10"
+        # asked twice: the evaluation has just looked for pc2 from pc1 and found nobody, and a
+        # packet sent while that resolution is still pending fails with it (the Docker file does
+        # the same; seen here once the states of this engine got faster)
+        assert _ping(running_lab_name, 'pc1', PC2) or _ping(running_lab_name, 'pc1', PC2), \
+            "the state moved the port of pc2 to VLAN 10"
         assert grades() == {'pc2 in the VLAN of pc1': 1, 'pc1 reaches pc2': 1}
         r = _sre('state', running_lab_name, 'back')
         assert r.returncode == 0, r.stderr
