@@ -117,7 +117,13 @@ LIGHT_COLUMNS = ('id', 'ts', 'rln', 'login', 'fullname', 'group', 'hostname', 'g
 REPORT_DETAILS_CHUNK = 500     # ids per SELECT of the details of the best evaluations
 REPORT_MAX_BODY = 64 << 20
 REPORT_EXPAND_OPTION = 'all_evaluations'
-REPORT_FLAG_OPTIONS = ('separate_instances', 'bonus_in_prefix', 'no_timeline', 'remaining_time', 'no_parts')
+REPORT_FLAG_OPTIONS = ('separate_instances', 'bonus_in_prefix', 'no_timeline', 'remaining_time', 'no_parts',
+                       'manifest')
+#: The flags the agents learnt after the others (``manifest``: the zip of ``outline`` tells whose
+#: report each PDF is, for the Moodle dialog of the page): sent only when set.  An agent that was
+#: not restarted since refuses an option it does not know, and a report that does not ask for
+#: the flag must still be built there.
+REPORT_LATER_FLAGS = ('manifest',)
 REPORT_OPTIONS = (REPORT_EXPAND_OPTION,) + REPORT_FLAG_OPTIONS
 
 DDL = """\
@@ -412,6 +418,14 @@ def parse_report_request(data) -> tuple[str, list, dict]:
     result = {REPORT_EXPAND_OPTION: True, **{key: False for key in REPORT_FLAG_OPTIONS}}
     result.update(options)
     return kind, clean, result
+
+
+def report_flags(options: dict) -> dict:
+    """What the agent is sent of the *options* of ``parse_report_request``, with the records:
+    its flags (``all_evaluations`` is the portal's own), one of ``REPORT_LATER_FLAGS`` only when
+    it is set."""
+    return {key: value for key, value in options.items()
+            if key != REPORT_EXPAND_OPTION and (value or key not in REPORT_LATER_FLAGS)}
 
 
 def build_report_select(table: str, ids: list, *, all_evaluations: bool, limit: int) -> tuple[str, list]:

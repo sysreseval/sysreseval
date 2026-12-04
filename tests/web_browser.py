@@ -25,6 +25,7 @@ import subprocess
 import sys
 import tempfile
 import time
+import urllib.parse
 
 import aiohttp
 from aiohttp import web
@@ -375,13 +376,18 @@ class IdentityProxy:
     (``{path fragment: seconds}``) holds what the server sends on the WebSockets whose path
     contains a fragment: the browser's socket opens at once, its first frame (and those behind
     it) comes that much later, so a test can fix the order of two sockets of a page.  ``paths``:
-    the path of every request the browser made, in order (what a page really fetched)."""
+    the path of every request the browser made, in order (what a page really fetched).
+    ``requests``: every one of them whole, ``(method, path with its query, headers, body)``, and
+    ``frames``: what the browser sent on its WebSockets; ``sent(text)`` names the places where
+    *text* was sent to the portal (the proof that a value typed in a page never left for it)."""
 
     def __init__(self, target: str, headers: dict, *, ws_delays: dict | None = None):
         self.target = target.rstrip('/')
         self.headers = dict(headers)
         self.ws_delays = dict(ws_delays or {})
         self.paths = []
+        self.requests = []
+        self.frames = []
         self.runner = None
         self.session = None
         self.url = None
@@ -404,6 +410,25 @@ class IdentityProxy:
         if self.session is not None:
             await self.session.close()
 
+    def sent(self, text: str) -> list:
+        """Where the browser sent *text* to the portal: ``'<method> <path>: url | header <name> |
+        body'`` per request, ``'websocket frame'`` per frame (percent-encoded forms included)."""
+        needles = {text.encode(), urllib.parse.quote(text, safe='').encode(), urllib.parse.quote_plus(text).encode()}
+        found = []
+        for method, path_qs, headers, body in self.requests:
+            where = []
+            if any(n in path_qs.encode() for n in needles):
+                where.append('url')
+            where += [f'header {name}' for name, value in headers.items() if any(n in value.encode() for n in needles)]
+            if any(n in body for n in needles):
+                where.append('body')
+            found += [f'{method} {path_qs.split("?")[0]}: {place}' for place in where]
+        for frame in self.frames:
+            data = frame.encode() if isinstance(frame, str) else frame
+            if any(n in data for n in needles):
+                found.append('websocket frame')
+        return found
+
     async def _handle(self, request):
         self.paths.append(request.path)
         url = self.target + request.path_qs
@@ -417,10 +442,14 @@ class IdentityProxy:
 
             held = max((delay for part, delay in self.ws_delays.items() if part in request.path), default=0.0)
 
+            self.requests.append((request.method, request.path_qs, dict(request.headers), b''))
+
             async def pump(src, dst, delay=0.0):
                 if delay:
                     await asyncio.sleep(delay)
                 async for msg in src:
+                    if src is ws and msg.type in (aiohttp.WSMsgType.TEXT, aiohttp.WSMsgType.BINARY):
+                        self.frames.append(msg.data)
                     if msg.type == aiohttp.WSMsgType.TEXT:
                         await dst.send_str(msg.data)
                     elif msg.type == aiohttp.WSMsgType.BINARY:
@@ -432,6 +461,7 @@ class IdentityProxy:
             await asyncio.gather(pump(upstream, ws, held), pump(ws, upstream), return_exceptions=True)
             return ws
         body = await request.read()
+        self.requests.append((request.method, request.path_qs, dict(request.headers), body))
         async with self.session.request(request.method, url, headers=headers, data=body,
                                         allow_redirects=False) as resp:
             data = await resp.read()

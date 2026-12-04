@@ -48,6 +48,7 @@
   <button type="button" data-report="sheet" disabled title="{{ _("A spreadsheet of the selected evaluations, as sre sheet gives it") }}">{{ _("Spreadsheet") }}</button>
   <button type="button" data-report="outline" disabled title="{{ _("One PDF report per student and the summary spreadsheet, as sre outline gives them") }}">{{ _("PDF reports") }}</button>
   <button type="button" data-report="summary" disabled title="{{ _("The summary spreadsheet alone: one row per student with the best evaluation, as sre outline -o gives it") }}">{{ _("Summary spreadsheet") }}</button>
+  {% if moodle_servers %}<button type="button" id="archives-moodle" disabled title="{{ _("Put the PDF report and the mark of each student in an assignment of a Moodle server, with your own Moodle account") }}">{{ _("Moodle…") }}</button>{% endif %}
   <details class="report-options">
     <summary>{{ _("Options") }}</summary>
     <label><input type="checkbox" name="all_evaluations" checked> {{ _("Every evaluation of the selected projects") }}</label>
@@ -59,7 +60,7 @@
   </details>
 </div>
 <p id="archives-notice" class="muted"{% if archives_database %} hidden{% endif %}>{% if not archives_database %}{{ _("The evaluations are not stored in a database: set [access_log.database] in web.toml to browse them here.") }}{% endif %}</p>
-<table id="archives" class="grid watch archives" data-database="{{ 'true' if archives_database else 'false' }}" data-files="{{ 'true' if archive_files else 'false' }}" data-groups="{{ 'true' if groups else 'false' }}">
+<table id="archives" class="grid watch archives" data-database="{{ 'true' if archives_database else 'false' }}" data-files="{{ 'true' if archive_files else 'false' }}" data-groups="{{ 'true' if groups else 'false' }}"{% if moodle_servers %} data-moodle-servers="{{ moodle_servers }}"{% endif %}>
   <thead>
     <tr>
       <th class="select"><input type="checkbox" id="archives-select-all" title="{{ _("Select the evaluations shown") }}"></th>

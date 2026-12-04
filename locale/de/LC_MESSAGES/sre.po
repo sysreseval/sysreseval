@@ -566,6 +566,14 @@ msgstr ""
 "die Notenzeilen im PDF nicht nach GradePart gruppieren (flache Liste, keine "
 "Zwischensummen)"
 
+msgid ""
+"outline: add manifest.json to the zip (for each PDF, its student and the "
+"result of the best evaluation) and store its members without compression"
+msgstr ""
+"outline: manifest.json in das Zip aufnehmen (zu jedem PDF der Studierende "
+"und das Ergebnis der besten Bewertung) und die Dateien unkomprimiert "
+"ablegen"
+
 msgid "Total for {part}"
 msgstr "Summe für {part}"
 

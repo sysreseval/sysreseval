@@ -464,6 +464,9 @@ def parse_args():
                                help=_('include the time remaining column in the evaluation history table'))
     parser_report.add_argument('--no-parts', action='store_true',
                                help=_('do not group PDF grade rows by GradePart (flat list, no subtotals)'))
+    parser_report.add_argument('--manifest', action='store_true',
+                               help=_('outline: add manifest.json to the zip (for each PDF, its student and the '
+                                      'result of the best evaluation) and store its members without compression'))
     parser_report.add_argument('-o', '--output', metavar='file', default='-',
                                help=_('output file (default: stdout)'))
 

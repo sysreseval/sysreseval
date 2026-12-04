@@ -358,6 +358,19 @@ session_timeout = "30m"
 #                            # bbb_hide_presentation_on_join: straight to the microphone)
 # bbb_listen_only_mode = true
 
+[moodle]
+# The Moodle servers of the "Moodle…" button of the Archives page: an instructor puts the PDF
+# report and the mark of each selected student in an assignment of one of them, as the feedback
+# file and the grade (see the documentation, "Sending the reports to Moodle").  Nothing here: no
+# button.  The portal itself never talks to these servers: the browser of the instructor does,
+# with the instructor's own Moodle login and password, which this site never receives; the list
+# is what the Archives page (and that page alone) is allowed to reach.  A server needs its web
+# services and its mobile service on (Site administration > Mobile app), and must let the
+# instructors log in with a password (not through a single sign-on only).  https only.
+# servers = [
+#     { name = "Moodle of the department", url = "https://moodle.example.org" },
+# ]
+
 # The saved projects: a user saves a running project whose lab allows it (allow_save_restore:
 # the Save Project button of its page), restores it later as a new project on any host, and may
 # share it with groups of theirs, whose members restore their own copy; the instructors see every

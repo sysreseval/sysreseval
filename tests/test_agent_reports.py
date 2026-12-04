@@ -53,11 +53,14 @@ class TestHelpers:
     def test_flags(self):
         every = {key: True for key in R.OPTION_FLAGS}
         assert R.report_flags('outline', every) == ['--separate-instances', '--bonus-in-prefix', '--no-timeline',
-                                                    '--remaining-time', '--no-parts']
+                                                    '--remaining-time', '--no-parts', '--manifest']
         assert R.report_flags('sheet', every) == ['--separate-instances', '--bonus-in-prefix']
         assert R.report_flags('summary', every) == ['--separate-instances', '--bonus-in-prefix']
         assert R.report_flags('outline', {'no_timeline': False, 'remaining_time': True}) == ['--remaining-time']
         assert R.report_flags('sheet', {}) == [] and R.report_flags('summary', {'no_parts': True}) == []
+        # the manifest is a member of the zip of the PDF reports: nothing of it in a spreadsheet
+        assert R.report_flags('outline', {'manifest': True}) == ['--manifest']
+        assert R.report_flags('sheet', {'manifest': True}) == [] and R.report_flags('summary', {'manifest': True}) == []
 
     def test_filename(self):
         assert R.report_filename('sheet', [record(), record(running_lab_name=RLN_BOB)], NOW) == 'evaluations_dhcp_20261025-1005.ods'
@@ -93,6 +96,40 @@ class TestMock:
         got = members(target.read_bytes())
         assert sorted(n for n in got if n.endswith('.pdf')) == ['alice__dhcp.pdf', 'bob__dhcp.pdf']
         assert got['outline.ods'] == b'ods' and got['flags.txt'] == b'--no-parts'
+
+    def test_outline_with_a_manifest(self, tmp_path):
+        """``--manifest``: stored members and one entry per PDF, the result being the one of the
+        best record of the student (the highest grade, then the earliest); without the option the
+        zip has no such member and is deflated, as before."""
+        later = record(archive='later.zst', eval_date='2026-10-25T10:30:00+01:00', grade=3.0, mark=12.0, hostname='pool3')
+        bob = record(running_lab_name=RLN_BOB, login='bob', fullname='', email='bob@example.org', hostname='pool2',
+                     grade=2.0, mark=None)
+        body = json.dumps({'records': [later, record(email='Alice@Example.org'), bob]}).encode()
+        completed = run_mock(tmp_path, 'report', 'outline', '--manifest', user=False, input=body)
+        assert completed.returncode == 0, completed.stderr.decode()
+        with zipfile.ZipFile(io.BytesIO(completed.stdout)) as archive:
+            assert {info.compress_type for info in archive.infolist()} == {zipfile.ZIP_STORED}
+        got = members(completed.stdout)
+        assert got['flags.txt'] == b'--manifest'
+        manifest = json.loads(got['manifest.json'])
+        assert manifest['version'] == 1
+        alice, robert = manifest['reports']
+        assert alice == {'file': 'alice__dhcp.pdf', 'login': 'alice', 'fullname': 'Alice A', 'email': 'Alice@Example.org',
+                         'lab': 'dhcp', 'lab_name': 'sre/dhcp', 'hostname': 'pool1', 'instance_start': None,
+                         'grade': 4.5, 'max_grade': 5.0, 'mark': 18.0, 'maximum_mark': 20.0,
+                         'eval_date': '2026-10-25T10:05:00+01:00'}
+        assert (robert['file'], robert['login'], robert['fullname'], robert['email'], robert['mark']) == (
+            'bob__dhcp.pdf', 'bob', '', 'bob@example.org', None)
+        assert all(entry['file'] in got for entry in manifest['reports'])
+        # each stub tells its own name: a test can see which file went where
+        assert got['alice__dhcp.pdf'] == b'%PDF-1.4 mock alice__dhcp'
+        plain = run_mock(tmp_path, 'report', 'outline', user=False, input=body)
+        assert 'manifest.json' not in members(plain.stdout) and members(plain.stdout)['alice__dhcp.pdf'] == b'%PDF-1.4 mock'
+        with zipfile.ZipFile(io.BytesIO(plain.stdout)) as archive:
+            assert {info.compress_type for info in archive.infolist()} == {zipfile.ZIP_DEFLATED}
+        # a spreadsheet has no manifest whatever the flag
+        sheet = members(run_mock(tmp_path, 'report', 'summary', '--manifest', user=False, input=body).stdout)
+        assert 'manifest.json' not in sheet
 
     def test_summary(self, tmp_path):
         body = json.dumps({'records': [record(), record(running_lab_name=RLN_BOB, login='bob')]}).encode()
@@ -177,6 +214,17 @@ class TestApi:
                 got = members(await resp.read())
                 assert got['flags.txt'].decode().splitlines() == ['--separate-instances', '--lang en'] and 'outline.ods' not in got
                 assert h.entries()[-1]['argv'] == ['report', '--lang', 'en', '--separate-instances', '--', 'summary']
+                # the zip of the Moodle dialog: the flag reaches sre, the zip names whose report each PDF is
+                resp = await h.client.post('/v1/reports/outline', headers=headers(PROF),
+                                           json={'records': records, 'options': {'manifest': True}})
+                assert resp.status == 200 and resp.headers['Content-Type'] == 'application/zip'
+                got = members(await resp.read())
+                assert [e['login'] for e in json.loads(got['manifest.json'])['reports']] == ['alice', 'bob']
+                assert h.entries()[-1]['argv'] == ['report', '--lang', 'en', '--manifest', '--', 'outline']
+                # ... and nothing of it for a spreadsheet
+                resp = await h.client.post('/v1/reports/summary', headers=headers(PROF),
+                                           json={'records': records, 'options': {'manifest': True}})
+                assert resp.status == 200 and h.entries()[-1]['argv'] == ['report', '--lang', 'en', '--', 'summary']
         run(go())
 
     def test_failure_of_sre(self, tmp_path):

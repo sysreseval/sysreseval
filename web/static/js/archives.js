@@ -36,6 +36,10 @@
 // the same projects goes in unless the option "Every evaluation of the selected projects" is
 // unticked (the ticked rows alone then); the other options are the flags of the two commands.
 // The file is built by one agent of the pool from the stored rows and saved by the browser.
+//
+// Moodle (the button is there when web.toml names Moodle servers, `[moodle]`): the PDF report and
+// the mark of each student of the selection put in an assignment of one of these servers by the
+// instructor's own Moodle account (moodle_dialog.js: the browser talks to Moodle itself).
 
 import './base.js';
 import * as api from './api.js';
@@ -47,6 +51,7 @@ import {labKey} from './lab_key.js';
 import {createArchiveDialog, startOf} from './archive_detail.js';
 import {inExoScope} from './evaluation_rows.js';
 import {attachmentName, saveBlob} from './download.js';
+import {createMoodleDialog} from './moodle_dialog.js';
 
 const FILTER_KEYS = ['student', 'group', 'lab', 'host', 'since', 'until', 'exam', 'show', 'limit'];
 const DEFAULT_LIMIT = '100';
@@ -74,6 +79,7 @@ const selectionBar = document.getElementById('archives-selection');
 const selectAll = document.getElementById('archives-select-all');
 const selectedElement = document.getElementById('archives-selected');
 const reportButtons = Array.from(document.querySelectorAll('#archives-selection button[data-report]'));
+const moodleButton = document.getElementById('archives-moodle');    // absent without [moodle] in web.toml
 const selected = new Set();    // the ids of the selected evaluations, kept across loads, pages and views
 let generating = false;        // a report is being built: the buttons disabled meanwhile
 
@@ -203,6 +209,9 @@ function renderSelection() {
   for (const button of reportButtons) {
     button.disabled = !count || generating;
   }
+  if (moodleButton) {
+    moodleButton.disabled = !count || generating;
+  }
 }
 
 // the options of the bar: the portal's (every evaluation of the selected projects) and the flags
@@ -248,6 +257,31 @@ async function download(kind) {
     }
     renderSelection();
   }
+}
+
+// the Moodle servers the page is given ([moodle] of web.toml): [{name, url}]
+function moodleServers() {
+  let servers;
+  try {
+    servers = JSON.parse(table.dataset.moodleServers || '[]');
+  } catch (e) {
+    servers = [];
+  }
+  return (Array.isArray(servers) ? servers : []).filter(
+    (server) => server && typeof server.name === 'string' && typeof server.url === 'string');
+}
+
+let moodleDialog = null;
+
+// the reports of the selection sent to an assignment of Moodle, with the options of the bar
+function openMoodle() {
+  if (!selected.size || generating) {
+    return;
+  }
+  if (!moodleDialog) {
+    moodleDialog = createMoodleDialog({servers: moodleServers(), login: document.body.dataset.login || ''});
+  }
+  moodleDialog.open({ids: Array.from(selected), options: readOptions()});
 }
 
 function timeText(ts) {
@@ -572,6 +606,9 @@ function setupControls() {
   });
   for (const button of reportButtons) {
     button.addEventListener('click', () => download(button.dataset.report));
+  }
+  if (moodleButton) {
+    moodleButton.addEventListener('click', openMoodle);
   }
 }
 

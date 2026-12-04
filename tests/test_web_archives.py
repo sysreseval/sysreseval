@@ -200,7 +200,7 @@ class TestReports:
         kind, ids, options = R.parse_report_request({'kind': 'sheet', 'ids': [3, 1, 3], 'options': {'no_parts': True}})
         assert (kind, ids) == ('sheet', [3, 1])
         assert options == {'all_evaluations': True, 'separate_instances': False, 'bonus_in_prefix': False,
-                           'no_timeline': False, 'remaining_time': False, 'no_parts': True}
+                           'no_timeline': False, 'remaining_time': False, 'no_parts': True, 'manifest': False}
         assert R.parse_report_request({'kind': 'outline', 'ids': [1]})[2]['all_evaluations'] is True
         assert R.parse_report_request({'kind': 'summary', 'ids': [1]})[0] == 'summary'
         assert R.parse_report_request({'kind': 'outline', 'ids': [1], 'options': {'all_evaluations': False}})[2]['all_evaluations'] is False
@@ -213,6 +213,20 @@ class TestReports:
                           ({'kind': 'sheet', 'ids': [1], 'options': {'no_parts': 'yes'}}, 'no_parts')):
             with pytest.raises(ValueError, match=key):
                 R.parse_report_request(body)
+
+    def test_report_flags(self):
+        """What goes to the agent: the portal's own option never, and ``manifest`` (a flag the
+        agents learnt after the others) only when it is set: an agent not restarted since refuses
+        an option it does not know, so a report that does not ask for it never names it."""
+        options = R.parse_report_request({'kind': 'outline', 'ids': [1]})[2]
+        assert R.report_flags(options) == {'separate_instances': False, 'bonus_in_prefix': False, 'no_timeline': False,
+                                           'remaining_time': False, 'no_parts': False}
+        options = R.parse_report_request({'kind': 'outline', 'ids': [1], 'options': {'manifest': True, 'no_parts': True}})[2]
+        assert R.report_flags(options) == {'separate_instances': False, 'bonus_in_prefix': False, 'no_timeline': False,
+                                           'remaining_time': False, 'no_parts': True, 'manifest': True}
+        assert set(R.REPORT_LATER_FLAGS) <= set(R.REPORT_FLAG_OPTIONS)
+        with pytest.raises(ValueError, match='manifest'):
+            R.parse_report_request({'kind': 'outline', 'ids': [1], 'options': {'manifest': 'yes'}})
 
     def test_report_select(self):
         sql, params = R.build_report_select('archives', [5, 9], all_evaluations=True, limit=100)
@@ -379,6 +393,27 @@ class TestLightReports:
                 for name in a.namelist()[:-1]:
                     assert self._pdf(b.read(name)) == self._pdf(a.read(name)), name
                 assert test_report._tables(b.read(a.namelist()[-1])) == test_report._tables(a.read(a.namelist()[-1]))
+
+    @pytest.mark.parametrize('hostnames', [None, ('hb', 'hc')])
+    def test_same_manifest_as_the_full_records(self, tmp_path, monkeypatch, hostnames):
+        """The zip of the Moodle dialog: who each report goes to and with which result is the
+        same from the light records (the e-mail of a light record is the one of its project)."""
+        import io
+        import zipfile
+        from SRE import params
+        from SRE.command import report
+        reader, rows, statements, test_report = self._database(tmp_path, monkeypatch, hostnames)
+        ids = [rows[0][0], rows[-1][0]]
+        whole = [R.record_of_row(r) for r in reader.report_rows_sync(ids, all_evaluations=True)['rows']]
+        light = json.loads(R.report_body(reader.light_report_sync(ids)['records'], {}))['records']
+        manifests = []
+        for records in (whole, light):
+            with zipfile.ZipFile(io.BytesIO(report.generate_report('outline', records, lang='en', manifest=True))) as z:
+                manifests.append(json.loads(z.read(params.report_manifest_name)))
+                assert z.namelist()[-1] == params.report_manifest_name
+        assert manifests[0] == manifests[1] and len(manifests[0]['reports']) == 2
+        alice = manifests[0]['reports'][0]
+        assert (alice['login'], alice['email'], alice['mark']) == ('alice', 'alice@example.org', 20.0)
 
     def test_cap(self, tmp_path, monkeypatch):
         reader, rows, statements, _ = self._database(tmp_path, monkeypatch)

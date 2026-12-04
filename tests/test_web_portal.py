@@ -2154,6 +2154,65 @@ class TestArchives:
             assert [l['status'] for l in lines if l['event'] == 'report'] == ['502']
         run(go())
 
+    def test_report_with_a_manifest(self, tmp_path):
+        """The zip of the Moodle dialog of the Archives page: ``manifest`` reaches ``sre report``
+        and the zip names whose report each PDF is; a report that does not ask for it never names
+        the option to the agent (an agent not restarted since refuses an option it does not know)."""
+        import io
+        import zipfile
+        from test_web_accessdb import FakeServer, Down
+        from test_web_archives import record as fake_record
+        from sreweb.portal.archives import COLUMNS, row_of_record
+        server = FakeServer(table_exists=True)
+        bob_rln = '20261025110000@@@sre@dhcp.py@@@bob'
+        server.select_names = ['id', *COLUMNS]
+        server.select_rows = [(5, *row_of_record('a01', fake_record())),
+                              (6, *row_of_record('a01', fake_record(archive=f'20261025110500_{bob_rln}.zst',
+                                                                    running_lab_name=bob_rln, login='bob', email='')))]
+        over = {**PROXY_OVER, 'access_log': {'file': str(tmp_path / 'access.log'), 'journal': False, 'database': self.DB},
+                'archives': {'poll_interval': '1h'}}
+        mock_log = tmp_path / 'mock.log'
+
+        async def go():
+            async with Harness(tmp_path, auth_mode='proxy', web_over=over, db_connect=(server.connect, (Down,)),
+                               mock_env={'MOCK_SRE_LOG': str(mock_log)}) as h:
+                prof = who('prof', groups=TEACHERS)
+                sent = []
+                forward = h.portal.relay.forward
+
+                async def spy(*args, **kwargs):
+                    sent.append(json.loads(kwargs['data']))
+                    return await forward(*args, **kwargs)
+
+                h.portal.relay.forward = spy
+
+                def post(body):
+                    return h.client.post('/api/archives/report', json=body, headers={**prof, **CSRF})
+
+                resp = await post({'kind': 'outline', 'ids': [5, 6], 'options': {'manifest': True, 'all_evaluations': False}})
+                assert resp.status == 200, await resp.text()
+                with zipfile.ZipFile(io.BytesIO(await resp.read())) as archive:
+                    assert {info.compress_type for info in archive.infolist()} == {zipfile.ZIP_STORED}
+                    manifest = json.loads(archive.read('manifest.json'))
+                    assert archive.read('flags.txt').decode().splitlines() == ['--manifest', '--lang en']
+                    assert all(entry['file'] in archive.namelist() for entry in manifest['reports'])
+                assert [(e['login'], e['email'], e['file']) for e in manifest['reports']] == [
+                    ('alice', 'a@x.org', 'alice__dhcp.pdf'), ('bob', '', 'bob__dhcp.pdf')]
+                assert sent[-1]['options']['manifest'] is True
+                assert json.loads(mock_log.read_text().splitlines()[-1])['argv'] == ['report', '--lang', 'en', '--manifest', '--', 'outline']
+                # without it: the option is not sent at all, false or left out, whatever the kind
+                for body in ({'kind': 'outline', 'ids': [5]}, {'kind': 'outline', 'ids': [5], 'options': {'manifest': False}},
+                             {'kind': 'sheet', 'ids': [5]}):
+                    resp = await post(body)
+                    assert resp.status == 200 and 'manifest' not in sent[-1]['options'], body
+                    with zipfile.ZipFile(io.BytesIO(await resp.read())) as archive:
+                        assert 'manifest.json' not in archive.namelist()
+                assert (await post({'kind': 'outline', 'ids': [5], 'options': {'manifest': 1}})).status == 400
+            lines = [parse_line(l) for l in (tmp_path / 'access.log').read_text().splitlines()]
+            reports = [l for l in lines if l['event'] == 'report' and l['status'] == '200']
+            assert reports[0]['options'] == 'manifest' and 'manifest' not in reports[1]['options']
+        run(go())
+
 
 class TestHistory:
     """The administrators (the instructors of [auth] administrators, of the administrator groups of the

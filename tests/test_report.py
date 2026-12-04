@@ -216,6 +216,77 @@ class TestGenerateOutline:
              f'bob__x__{second}__20260910110000.pdf']
         assert names[:-1] == expected
 
+    @pytest.mark.parametrize('separate', [False, True])
+    def test_manifest(self, tmp_path, separate):
+        """``manifest``: the zip of before plus ``manifest.json``, its last member: one entry per
+        PDF, in their order, saying whose report it is and the result the summary gives that
+        student; every member stored.  Without it the zip has the members of before, deflated."""
+        _fill(tmp_path, TWO_HOSTS)
+        records = _records(tmp_path)
+        plain = report.generate_report('outline', records, lang='en', separate_instances=separate)
+        data = report.generate_report('outline', records, lang='en', separate_instances=separate, manifest=True)
+        with zipfile.ZipFile(io.BytesIO(plain)) as archive:
+            before = archive.namelist()
+            assert {info.compress_type for info in archive.infolist()} == {zipfile.ZIP_DEFLATED}
+            assert params.report_manifest_name not in before
+        with zipfile.ZipFile(io.BytesIO(data)) as archive:
+            assert archive.namelist() == before + [params.report_manifest_name]
+            assert {info.compress_type for info in archive.infolist()} == {zipfile.ZIP_STORED}
+            manifest = json.loads(archive.read(params.report_manifest_name))
+            rows = next(iter(_tables(archive.read(report.OUTLINE_SUMMARY_NAME)).values()))
+            for name in before[:-1]:
+                assert archive.read(name).startswith(b'%PDF')
+        assert manifest['version'] == 1
+        entries = manifest['reports']
+        assert [entry['file'] for entry in entries] == before[:-1]
+        # the result of an entry is the row of the summary of the same student (and instance)
+        header = rows[0]
+        for entry, row in zip(entries, rows[1:], strict=True):
+            cells = dict(zip(header, row))
+            assert (entry['login'], entry['hostname'], entry['lab']) == (cells['login'], cells['hostname'], cells['project'])
+            # (an evaluation without a mark: null in the manifest, an empty cell in the summary)
+            assert [entry[key] if entry[key] is not None else '' for key in ('grade', 'max_grade', 'mark', 'maximum_mark')] \
+                == [cells['best_grade'], cells['max_points'], cells['mark'], cells['maximum_mark']]
+            assert entry['lab_name'] == 'lab/x' and entry['eval_date']
+            assert (entry['instance_start'] is not None) is separate
+        alice = entries[0]
+        assert (alice['login'], alice['fullname'], alice['email'], alice['mark']) == (
+            'alice', 'Alice A', 'alice@example.org', 20.0)
+        if separate:
+            assert [e['instance_start'] for e in entries] == ['20260910090000', '20260910100000', '20260910110000']
+
+    def test_manifest_has_no_entry_for_a_report_that_was_not_written(self, tmp_path, monkeypatch):
+        _fill(tmp_path)
+        real = outline._make_pdf
+
+        def failing(recs, path, **kwargs):
+            if path.name.startswith('bob'):
+                raise OSError('disk full')
+            return real(recs, path, **kwargs)
+
+        monkeypatch.setattr(outline, '_make_pdf', failing)
+        warnings = []
+        data = report.generate_report('outline', _records(tmp_path), lang='en', manifest=True, warn=warnings.append)
+        with zipfile.ZipFile(io.BytesIO(data)) as archive:
+            assert archive.namelist() == ['alice__x.pdf', report.OUTLINE_SUMMARY_NAME, params.report_manifest_name]
+            assert [e['file'] for e in json.loads(archive.read(params.report_manifest_name))['reports']] == ['alice__x.pdf']
+        assert len(warnings) == 1 and 'disk full' in warnings[0]
+
+    def test_the_email_of_a_group(self):
+        """The address a report is handed out by: the one the records of the student agree on,
+        none when they tell two (never one of them)."""
+        assert outline._group_email([{'email': ''}, {'email': 'A@x.org'}, {'email': ' a@X.org '}]) == 'A@x.org'
+        assert outline._group_email([{'email': 'a@x.org'}, {'email': 'b@x.org'}]) == ''
+        assert outline._group_email([{'email': ''}, {'email': None}, {}]) == ''
+        best = {'abbreviated_lab_name': 'x', 'hostname': 'h', 'instance_start': '20260910090000', 'total_grade': 1,
+                'total_max': 2, 'mark': 'B+', 'maximum_mark': 20, 'eval_date': '2026-09-10T09:30:00', 'fullname': '',
+                'email': 'a@x.org'}
+        entry = outline.manifest_entry(Path('/tmp/a__x.pdf'), 'lab/x', 'a', [dict(best, email='b@x.org'), best], best)
+        assert (entry['file'], entry['email'], entry['fullname'], entry['mark'], entry['instance_start']) == (
+            'a__x.pdf', '', '', 'B+', None)
+        assert outline.manifest_entry(Path('a.pdf'), 'lab/x', 'a', [best], dict(best, mark=True))['mark'] is None
+        assert outline.manifest_entry(Path('a.pdf'), 'lab/x', 'a', [best], dict(best, mark=None))['mark'] is None
+
     def test_flags_reach_the_builder(self, tmp_path, monkeypatch):
         _fill(tmp_path)
         seen = {}
@@ -351,6 +422,19 @@ class TestActionReport:
         assert out == b''
         with zipfile.ZipFile(target) as archive:
             assert report.OUTLINE_SUMMARY_NAME in archive.namelist() and len(archive.namelist()) == 3
+
+    def test_outline_with_a_manifest(self, tmp_path, monkeypatch):
+        _fill(tmp_path)
+        out = _run(monkeypatch, {'records': _records(tmp_path)}, kind='outline', lang='en', manifest=True)
+        with zipfile.ZipFile(io.BytesIO(out)) as archive:
+            assert archive.namelist()[-1] == params.report_manifest_name and len(archive.namelist()) == 4
+        # only True turns it on (an args object of a test answers anything), and it is the zip's alone
+        for value in (False, None, 1, 'yes'):
+            out = _run(monkeypatch, {'records': _records(tmp_path)}, kind='outline', lang='en', manifest=value)
+            with zipfile.ZipFile(io.BytesIO(out)) as archive:
+                assert params.report_manifest_name not in archive.namelist()
+        out = _run(monkeypatch, {'records': _records(tmp_path)}, kind='summary', manifest=True)
+        assert len(_tables(out)) == 1
 
     def test_summary_on_stdout(self, tmp_path, monkeypatch):
         _fill(tmp_path)

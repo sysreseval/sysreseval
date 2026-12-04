@@ -21,8 +21,8 @@ from .accesshistory import (parse_filters, session_filters, session_of_row, sess
                             UNLOGGED_FILTERS, HistoryError)
 from .accessstats import statistics_window, statistics_query, compute_statistics, MAX_ROWS
 from .archives import (ArchiveStore, parse_archive_filters, SHOW_STUDENT, MAX_SUMMARY_ROWS, parse_report_request,
-                       record_of_row, report_body, REPORT_EXPAND_OPTION, REPORT_LIGHT_KINDS, REPORT_MAX_BODY,
-                       REPORT_MAX_LIGHT_ROWS, REPORT_MAX_ROWS)
+                       record_of_row, report_body, report_flags, REPORT_EXPAND_OPTION, REPORT_LIGHT_KINDS,
+                       REPORT_MAX_BODY, REPORT_MAX_LIGHT_ROWS, REPORT_MAX_ROWS)
 from .archivefiles import ArchiveFileStore, ArchiveFileError, attachment, MAX_SAVED_NAME
 from .auth_ldap import LdapAuthenticator, LdapError
 from .groups import (Memberships, GroupError, KINDS, KIND_CUSTOM, MAX_BATCH, MAX_DESCRIPTION, check_group_name,
@@ -77,6 +77,17 @@ def security_policies(cfg: WebConfig) -> tuple:
     if cfg.bbb.enabled:
         csp = csp.replace("connect-src 'self'", f"connect-src 'self'; frame-src 'self' {cfg.bbb.origin}")
     return csp, csp.replace("frame-ancestors 'none'", "frame-ancestors 'self'")
+
+
+def archives_policy(cfg: WebConfig) -> str:
+    """The security policy of the Archives page: the one of every page, where ``connect-src``
+    also names the Moodle servers of ``[moodle]``, which the browser of an instructor calls itself
+    (their password and token never come to the portal).  No other page may reach them, and the
+    Archives page is the instructors' alone."""
+    csp = security_policies(cfg)[0]
+    if not cfg.moodle.enabled:
+        return csp
+    return csp.replace("connect-src 'self'", "connect-src 'self' " + ' '.join(cfg.moodle.origins))
 
 
 #: ``(method, canonical route)`` of the project calls a spectator of a presentation may make: they
@@ -186,6 +197,7 @@ class Routes:
                  archive_files: ArchiveFileStore | None = None, sharing: Sharing | None = None):
         self.cfg = cfg
         self.csp, self.csp_framed = security_policies(cfg)
+        self.csp_archives = archives_policy(cfg)
         self.pool = pool
         self.roles = roles       # the directory lookups (roles.RoleCache) completing the Watch rows' groups
         self.manager = manager
@@ -659,9 +671,16 @@ class Routes:
             raise web.HTTPFound(self._url('/login'))
         if request[IDENTITY_KEY].role != ROLE_INSTRUCTOR:
             raise web.HTTPForbidden(text="instructors only")
-        return aiohttp_jinja2.render_template('archives.html', request, self._page_context(
+        # the Moodle servers ([moodle]) are named to an instructor's Archives page only, with the
+        # one policy that lets a page reach them: both after the two refusals above
+        moodle = self.archives is not None and self.cfg.moodle.enabled
+        response = aiohttp_jinja2.render_template('archives.html', request, self._page_context(
             request, archives_database=self.archives is not None,
-            archive_files=self.archives is not None and self.archive_files is not None))
+            archive_files=self.archives is not None and self.archive_files is not None,
+            moodle_servers=json.dumps(self.cfg.moodle.servers) if moodle else ''))
+        if moodle:
+            response.headers['Content-Security-Policy'] = self.csp_archives
+        return response
 
     async def groups_page(self, request):
         """Instructors: the user groups (the departments and the groups of the directory, the
@@ -1365,7 +1384,7 @@ class Routes:
         if not await self._heavy_acquire():
             return json_error(503, "other reports are being computed, try again in a moment",
                               retry_after=HEAVY_RETRY_AFTER)
-        flags = {key: value for key, value in options.items() if key != REPORT_EXPAND_OPTION}
+        flags = report_flags(options)
         light = kind in REPORT_LIGHT_KINDS and options[REPORT_EXPAND_OPTION]
         cap = REPORT_MAX_LIGHT_ROWS if light else REPORT_MAX_ROWS
         try:

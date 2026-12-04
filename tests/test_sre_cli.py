@@ -392,6 +392,24 @@ class TestParsing:
         assert sre_cli([UPDATE, '--help']).code == 0
         assert 'dernière version publiée' in ' '.join(capsys.readouterr().out.split())
 
+    def test_report_manifest_option(self, sre_cli, capsys, monkeypatch):
+        """`sre report --manifest` (the zip of the PDF reports telling whose each one is, for the
+        Moodle dialog of the web site): off unless asked, a flag of that command alone."""
+        result = sre_cli(['report', 'outline'])
+        assert result.code == 0 and result.events[-1] == 'action_report'
+        assert result.args.manifest is False and result.args.kind == 'outline'
+        result = sre_cli(['report', '--lang', 'fr', '--manifest', '--', 'outline'])      # as the web agent writes it
+        assert result.code == 0 and result.args.manifest is True and result.args.lang == 'fr'
+        assert sre_cli(['sheet', '--manifest', '-o', 'x.ods', 'a.zst']).code == 2
+        capsys.readouterr()
+        assert sre_cli(['report', '--help']).code == 0
+        text = ' '.join(capsys.readouterr().out.split())
+        assert '--manifest' in text and 'add manifest.json to the zip' in text
+        for language, words in (('fr', 'ajouter manifest.json au zip'), ('de', 'manifest.json in das Zip aufnehmen')):
+            monkeypatch.setenv('LANGUAGE', language)
+            assert sre_cli(['report', '--help']).code == 0
+            assert words in ' '.join(capsys.readouterr().out.split()), language
+
     def test_re_eval_update_web_option(self, sre_cli, capsys, monkeypatch):
         """`sre re-eval --update-web`: a flag of that command alone; run by root it writes as the
         sre user (the permanent drop comes before the action: the queue for the web portal

@@ -302,7 +302,7 @@ pre-start-exam start-exam"
             # Internal (web front-end): the archive records are read as JSON on stdin.
             if [[ "$cur" == -* ]]; then
                 COMPREPLY=($(compgen -W "--lang --separate-instances --bonus-in-prefix \
---no-timeline --remaining-time --no-parts -o --output --help" -- "$cur"))
+--no-timeline --remaining-time --no-parts --manifest -o --output --help" -- "$cur"))
             else
                 local pos=0
                 for ((i = 1; i < cword; i++)); do

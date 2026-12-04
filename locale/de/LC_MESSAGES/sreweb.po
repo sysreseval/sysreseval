@@ -3307,3 +3307,235 @@ msgstr "reserviert für: {users}"
 
 msgid "reserved for user groups"
 msgstr "für Benutzergruppen reserviert"
+
+# the Moodle dialog of the Archives page (moodle_dialog.js)
+msgid "Moodle…"
+msgstr "Moodle…"
+
+msgid "Put the PDF report and the mark of each student in an assignment of a Moodle server, with your own Moodle account"
+msgstr "Den PDF-Bericht und die Note aller Studierenden in einer Aufgabe eines Moodle-Servers ablegen, mit Ihrem eigenen Moodle-Konto"
+
+msgid "Send to Moodle"
+msgstr "An Moodle senden"
+
+msgid "Preparing the reports…"
+msgstr "Berichte werden vorbereitet…"
+
+msgid "The reports could not be prepared: {error}"
+msgstr "Die Berichte konnten nicht vorbereitet werden: {error}"
+
+msgid "{n} report(s) ready ({lab})."
+msgstr "{n} Bericht(e) bereit ({lab})."
+
+msgid "{n} report(s) ready, of {labs} labs."
+msgstr "{n} Bericht(e) bereit, aus {labs} Laboren."
+
+msgid "Assignment"
+msgstr "Aufgabe"
+
+msgid "Back"
+msgstr "Zurück"
+
+msgid "Next"
+msgstr "Weiter"
+
+msgid "Send"
+msgstr "Senden"
+
+msgid "Stop"
+msgstr "Anhalten"
+
+msgid "Resume"
+msgstr "Fortsetzen"
+
+msgid "Moodle server"
+msgstr "Moodle-Server"
+
+msgid "Your browser sends your password to the Moodle server only: this site never receives it, nor the access Moodle gives in return."
+msgstr "Ihr Browser sendet Ihr Passwort nur an den Moodle-Server: diese Website erhält es nie, ebenso wenig den Zugang, den Moodle daraufhin gewährt."
+
+msgid "One attempt per click: after a few wrong passwords Moodle may lock the account for a while."
+msgstr "Ein Versuch pro Klick: nach einigen falschen Passwörtern kann Moodle das Konto eine Zeit lang sperren."
+
+msgid "Give your Moodle login and password."
+msgstr "Geben Sie Ihren Moodle-Benutzernamen und Ihr Passwort an."
+
+msgid "Connected to {server} as {name}."
+msgstr "Mit {server} verbunden als {name}."
+
+msgid "Disconnect"
+msgstr "Trennen"
+
+msgid "The Moodle server does not answer ({error})."
+msgstr "Der Moodle-Server antwortet nicht ({error})."
+
+msgid "Moodle answered: {error}"
+msgstr "Moodle hat geantwortet: {error}"
+
+msgid "The connection to Moodle is over, connect again ({error})."
+msgstr "Die Verbindung zu Moodle ist beendet, verbinden Sie sich erneut ({error})."
+
+msgid "This Moodle server does not offer what the sending needs ({functions})."
+msgstr "Dieser Moodle-Server bietet nicht, was das Senden braucht ({functions})."
+
+msgid "Course"
+msgstr "Kurs"
+
+msgid "Choose a course…"
+msgstr "Kurs wählen…"
+
+msgid "(no course)"
+msgstr "(kein Kurs)"
+
+msgid "Choose an assignment…"
+msgstr "Aufgabe wählen…"
+
+msgid "(no assignment)"
+msgstr "(keine Aufgabe)"
+
+msgid "This assignment cannot take the reports: {reasons}."
+msgstr "Diese Aufgabe kann die Berichte nicht aufnehmen: {reasons}."
+
+msgid "the feedback type \"Feedback files\" is not enabled"
+msgstr "der Feedback-Typ „Feedbackdateien“ ist nicht aktiviert"
+
+msgid "anonymous submissions are on"
+msgstr "anonyme Bewertung ist eingeschaltet"
+
+msgid "students submit in groups"
+msgstr "die Studierenden geben in Gruppen ab"
+
+msgid "the marking workflow is on"
+msgstr "der Bewertungsworkflow ist eingeschaltet"
+
+msgid "No assignment for these reports yet?"
+msgstr "Noch keine Aufgabe für diese Berichte?"
+
+msgid "Create it in Moodle…"
+msgstr "In Moodle anlegen…"
+
+msgid "Moodle opens in another tab; come back here and use Refresh once it is saved."
+msgstr "Moodle öffnet sich in einem anderen Tab; kommen Sie hierher zurück und klicken Sie auf Aktualisieren, sobald die Aufgabe gespeichert ist."
+
+msgid "In the form of Moodle:"
+msgstr "Im Formular von Moodle:"
+
+msgid "Submission types: untick everything (the students hand nothing in)."
+msgstr "Abgabetypen: alles abwählen (die Studierenden geben nichts ab)."
+
+msgid "Feedback types: tick \"Feedback files\"."
+msgstr "Feedback-Typen: „Feedbackdateien“ ankreuzen."
+
+msgid "Grade: the type \"Point\" and the maximum you want; the marks are brought to it."
+msgstr "Bewertung: der Typ „Punkt“ und die gewünschte Höchstpunktzahl; die Noten werden darauf umgerechnet."
+
+msgid "To hold the results back, hide the activity: Moodle tells a student nothing of an activity they cannot see."
+msgstr "Um die Ergebnisse zurückzuhalten, verbergen Sie die Aktivität: Moodle teilt Studierenden nichts über eine Aktivität mit, die sie nicht sehen können."
+
+msgid "An assignment holds one grade per student: one lab per sending."
+msgstr "Eine Aufgabe hat eine Note pro Person: ein Labor pro Sendevorgang."
+
+msgid "Send this report"
+msgstr "Diesen Bericht senden"
+
+msgid "Participant in Moodle"
+msgstr "Teilnehmer/in in Moodle"
+
+msgid "Grade to send"
+msgstr "Zu sendende Note"
+
+msgid "The grade Moodle holds now"
+msgstr "Die Note, die Moodle derzeit hat"
+
+msgid "In Moodle"
+msgstr "In Moodle"
+
+msgid "Result"
+msgstr "Ergebnis"
+
+msgid "Open the assignment in Moodle"
+msgstr "Aufgabe in Moodle öffnen"
+
+msgid "Moodle tells each student of their grade as it always does, unless the activity is hidden from them. The feedback files a student already has in this assignment are replaced."
+msgstr "Moodle benachrichtigt die Studierenden wie üblich über ihre Note, außer wenn die Aktivität für sie verborgen ist. Die Feedbackdateien, die eine Person in dieser Aufgabe bereits hat, werden ersetzt."
+
+msgid "{assignment}: no grade in points there, the files alone are sent."
+msgstr "{assignment}: dort keine Bewertung in Punkten, nur die Dateien werden gesendet."
+
+msgid "{assignment}: graded out of {max}."
+msgstr "{assignment}: bewertet mit höchstens {max} Punkten."
+
+msgid "One report per student is sent, whatever the option of the page."
+msgstr "Es wird ein Bericht pro Person gesendet, unabhängig von der Option der Seite."
+
+msgid "same e-mail address"
+msgstr "gleiche E-Mail-Adresse"
+
+msgid "same user name"
+msgstr "gleicher Benutzername"
+
+msgid "same name: check, then tick"
+msgstr "gleicher Name: prüfen, dann ankreuzen"
+
+msgid "chosen by hand"
+msgstr "von Hand gewählt"
+
+msgid "— nobody —"
+msgstr "— niemand —"
+
+msgid "the file alone"
+msgstr "nur die Datei"
+
+msgid "a number from 0 to {max}"
+msgstr "eine Zahl von 0 bis {max}"
+
+msgid "mark out of its range: the file alone"
+msgstr "Note außerhalb ihres Bereichs: nur die Datei"
+
+msgid "no mark: the file alone"
+msgstr "keine Note: nur die Datei"
+
+msgid "Sending…"
+msgstr "Wird gesendet…"
+
+msgid "Sent and verified"
+msgstr "Gesendet und geprüft"
+
+msgid "Failed: {error}"
+msgstr "Fehlgeschlagen: {error}"
+
+msgid "No report."
+msgstr "Kein Bericht."
+
+msgid "{n} of {total} report(s) ticked"
+msgstr "{n} von {total} Bericht(en) angekreuzt"
+
+msgid "{n} without participant"
+msgstr "{n} ohne Teilnehmer/in"
+
+msgid "{n} participant(s) of the assignment without report"
+msgstr "{n} Teilnehmer/in(nen) der Aufgabe ohne Bericht"
+
+msgid "Moodle does not show the file"
+msgstr "Moodle zeigt die Datei nicht"
+
+msgid "Moodle holds no grade"
+msgstr "Moodle hat keine Note"
+
+msgid "Moodle holds the grade {grade}"
+msgstr "Moodle hat die Note {grade}"
+
+msgid "Two reports go to the same participant: change one of them."
+msgstr "Zwei Berichte gehen an dieselbe Person: ändern Sie einen davon."
+
+msgid "A grade to send is not a number the assignment accepts."
+msgstr "Eine zu sendende Note ist keine Zahl, die die Aufgabe annimmt."
+
+msgid "{done} of {total} sent"
+msgstr "{done} von {total} gesendet"
+
+msgid "{verified} sent and verified"
+msgstr "{verified} gesendet und geprüft"
+
+msgid "{verified} sent and verified, {failed} failed"
+msgstr "{verified} gesendet und geprüft, {failed} fehlgeschlagen"

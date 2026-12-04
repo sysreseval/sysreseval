@@ -761,6 +761,82 @@ class BbbConfig:
         return next(iter(self.welcome.values()), '')
 
 
+#: The keys of an entry of ``[moodle] servers``.
+MOODLE_SERVER_KEYS = ('name', 'url')
+MOODLE_NAME_MAX = 80
+#: The host of a Moodle server as the security policy of the Archives page names it: a host name
+#: or an IPv4 address, nothing a policy could read as another directive (``;``, ``,``, a space).
+_MOODLE_HOST_RE = re.compile(r'^[a-z0-9]([a-z0-9.-]*[a-z0-9])?$')
+#: The hosts a Moodle server may be reached at without TLS (a test server on the portal's host).
+MOODLE_PLAIN_HOSTS = ('localhost', '127.0.0.1')
+
+
+@dataclass
+class MoodleConfig:
+    """``[moodle]``: the Moodle servers the instructors may send the PDF reports and the marks
+    of the Archives page to (the **Moodle…** button, ``web/static/js/moodle_dialog.js``).  The
+    browser of the instructor talks to the server itself: the portal only names the servers to
+    the page and lets it reach them (``connect-src`` of the security policy of that one page).
+    Off without a server."""
+    servers: list = field(default_factory=list)    # [{name, url}], url without its trailing slash
+
+    @property
+    def enabled(self) -> bool:
+        return bool(self.servers)
+
+    @property
+    def origins(self) -> list:
+        """``scheme://host[:port]`` of each server, once, in the order of the configuration."""
+        found = []
+        for server in self.servers:
+            parts = urllib.parse.urlsplit(server['url'])
+            origin = f"{parts.scheme}://{parts.netloc}"
+            if origin not in found:
+                found.append(origin)
+        return found
+
+
+def _check_moodle(moodle: MoodleConfig, path: str):
+    """The servers of ``[moodle]``, their URLs normalised in place (lower-case scheme and host,
+    no trailing slash): what the page is given and what its security policy names."""
+    where = f"{path}: moodle."
+    if not isinstance(moodle.servers, list):
+        raise ConfigError(f"{where}servers must be a list of tables with a name and a url")
+    servers = []
+    for i, server in enumerate(moodle.servers):
+        here = f"{where}servers[{i}]"
+        if not isinstance(server, dict):
+            raise ConfigError(f"{here} must be a table with a name and a url")
+        _check_keys(server, MOODLE_SERVER_KEYS, here)
+        name, url = server.get('name'), server.get('url')
+        if not isinstance(name, str) or not name.strip() or len(name) > MOODLE_NAME_MAX or not name.isprintable():
+            raise ConfigError(f"{here}.name must be the name shown to the instructors "
+                              f"(1 to {MOODLE_NAME_MAX} printable characters)")
+        if not isinstance(url, str) or not url.isprintable() or ' ' in url:
+            raise ConfigError(f"{here}.url must be the URL of the Moodle server (https://moodle.example.org)")
+        try:
+            parts = urllib.parse.urlsplit(url)
+            host, port = (parts.hostname or '').lower(), parts.port
+        except ValueError:
+            raise ConfigError(f"{here}.url must be the URL of the Moodle server (https://moodle.example.org)") from None
+        scheme = parts.scheme.lower()
+        if scheme not in ('https', 'http') or not _MOODLE_HOST_RE.match(host):
+            raise ConfigError(f"{here}.url must be the URL of the Moodle server (https://moodle.example.org)")
+        if scheme == 'http' and host not in MOODLE_PLAIN_HOSTS:
+            raise ConfigError(f"{here}.url must be an https:// URL (the password of the instructor is sent to it)")
+        if parts.username is not None or parts.password is not None or '@' in parts.netloc:
+            raise ConfigError(f"{here}.url cannot carry a user name or a password")
+        if parts.query or parts.fragment or '?' in url or '#' in url:
+            raise ConfigError(f"{here}.url cannot have a query or a fragment")
+        netloc = host if port is None else f"{host}:{port}"
+        servers.append({'name': name.strip(), 'url': f"{scheme}://{netloc}{parts.path.rstrip('/')}"})
+    for key in MOODLE_SERVER_KEYS:
+        values = [server[key] for server in servers]
+        if len(set(values)) != len(values):
+            raise ConfigError(f"{where}servers: each {key} must be given once")
+    moodle.servers = servers
+
+
 def _check_access_log(cfg: AccessLogConfig, path: str):
     where = f"{path}: access_log."
     if not isinstance(cfg.file, str):
@@ -926,6 +1002,7 @@ class WebConfig:
     exams: ExamsConfig = field(default_factory=ExamsConfig)
     site: SiteConfig = field(default_factory=SiteConfig)
     bbb: BbbConfig = field(default_factory=BbbConfig)
+    moodle: MoodleConfig = field(default_factory=MoodleConfig)
     saves: WebSavesConfig = field(default_factory=WebSavesConfig)
     sharing: SharingConfig = field(default_factory=SharingConfig)
     hosts: list = field(default_factory=list)
@@ -1240,6 +1317,8 @@ def web_config_from_dict(data: dict, path: str = 'web.toml') -> WebConfig:
                  duration=parse_duration(bbb_data.get('duration', 0), 'bbb.duration'),
                  poll_interval=parse_duration(bbb_data.get('poll_interval', 10.0), 'bbb.poll_interval'))
     _check_bbb(bbb, path)
+    moodle = _build(MoodleConfig, _section(data, 'moodle', path), f"{path}: [moodle]")
+    _check_moodle(moodle, path)
     hosts_data = data.get('hosts', [])
     if not isinstance(hosts_data, list):
         raise ConfigError(f"{path}: [[hosts]] must be an array of tables")
@@ -1248,10 +1327,10 @@ def web_config_from_dict(data: dict, path: str = 'web.toml') -> WebConfig:
         raise ConfigError(f"{path}: host names must be unique")
     top = {k: v for k, v in data.items()
            if k not in ('auth', 'pool', 'limits', 'admin', 'access_log', 'archives', 'groups', 'exams', 'site', 'bbb',
-                        'saves', 'sharing', 'hosts')}
+                        'moodle', 'saves', 'sharing', 'hosts')}
     cfg = _build(WebConfig, top, path, auth=auth, pool=pool, limits=limits, admin=admin, access_log=access_log,
-                 archives=archives, groups=groups, exams=exams, site=site, bbb=bbb, saves=saves, sharing=sharing,
-                 hosts=hosts,
+                 archives=archives, groups=groups, exams=exams, site=site, bbb=bbb, moodle=moodle, saves=saves,
+                 sharing=sharing, hosts=hosts,
                  listen=parse_listen(top.get('listen', '127.0.0.1:8450')),
                  base_path=parse_base_path(top.get('base_path', ''), f'{path}: base_path'),
                  trusted_proxies=parse_networks(top.get('trusted_proxies', []), f'{path}: trusted_proxies'))

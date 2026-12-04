@@ -1,0 +1,789 @@
+"""The Moodle button of the Archives page, without a browser: ``[moodle]`` of web.toml, the
+security policy and the markup of the one page that is told the servers, and the browser modules
+run by a JavaScript runtime (``zip_model.js``: the stored zip of the reports; ``moodle_model.js``:
+who each report goes to, the grade sent, the parameters and the answers of Moodle's web services;
+``moodle_client.js``: its requests, on a scripted ``fetch``).  The dialog itself, in a browser on
+a fake Moodle server: ``tests/test_web_moodle_browser.py``."""
+import html.parser
+import io
+import json
+import re
+import zipfile
+
+import pytest
+
+pytest.importorskip('aiohttp', reason="aiohttp is not installed: the web front-end needs it: run `make venv`")
+
+import test_web_portal as P                                                      # noqa: E402
+from test_web_accessdb import FakeServer, Down                                   # noqa: E402
+from test_web_templates import JS, WEB, js, js_project, render                   # noqa: E402, F401  (js: a fixture)
+from sreweb.config import ConfigError, web_config_from_dict                      # noqa: E402
+from sreweb.portal.routes import CSP, archives_policy, security_policies         # noqa: E402
+
+SECRET = 'x' * 32
+HOST = {'name': 'a01', 'url': 'https://a01.example.org:8443', 'token': 't' * 32}
+BASE = {'secret': SECRET, 'hosts': [HOST]}
+DB = {'host': 'db.example.org', 'user': 'sre_web', 'name': 'sre'}
+MOODLE_MODULES = ('zip_model.js', 'moodle_model.js', 'moodle_client.js', 'moodle_dialog.js')
+
+
+def config(servers, **over):
+    return web_config_from_dict({**BASE, 'moodle': {'servers': servers}, **over})
+
+
+class TestConfig:
+    def test_off_by_default(self):
+        cfg = web_config_from_dict(BASE)
+        assert not cfg.moodle.enabled and cfg.moodle.servers == [] and cfg.moodle.origins == []
+        assert not web_config_from_dict({**BASE, 'moodle': {}}).moodle.enabled
+        assert not config([]).moodle.enabled
+
+    def test_servers(self):
+        """The servers as the page is given them: the name, the URL without its trailing slash,
+        scheme and host in lower case; the origins, once each, are what the policy names."""
+        cfg = config([{'name': ' Cours ', 'url': 'HTTPS://Cours.Example.ORG/'},
+                      {'name': 'Under a path', 'url': 'https://www.example.org:8443/moodle/'},
+                      {'name': 'Same host', 'url': 'https://www.example.org:8443/other'},
+                      {'name': 'A test server', 'url': 'http://127.0.0.1:8081'},
+                      {'name': 'Another', 'url': 'http://localhost/m'}])
+        assert cfg.moodle.enabled
+        assert cfg.moodle.servers == [
+            {'name': 'Cours', 'url': 'https://cours.example.org'},
+            {'name': 'Under a path', 'url': 'https://www.example.org:8443/moodle'},
+            {'name': 'Same host', 'url': 'https://www.example.org:8443/other'},
+            {'name': 'A test server', 'url': 'http://127.0.0.1:8081'},
+            {'name': 'Another', 'url': 'http://localhost/m'}]
+        assert cfg.moodle.origins == ['https://cours.example.org', 'https://www.example.org:8443',
+                                      'http://127.0.0.1:8081', 'http://localhost']
+
+    @pytest.mark.parametrize('moodle, fragment', [
+        ({'servers': 'https://m.example.org'}, 'list of tables'),
+        ({'servers': ['https://m.example.org']}, 'a table'),
+        ({'servers': [{'name': 'M', 'url': 'https://m.example.org', 'token': 'x'}]}, 'token'),
+        ({'servers': [{'url': 'https://m.example.org'}]}, 'name'),
+        ({'servers': [{'name': '', 'url': 'https://m.example.org'}]}, 'name'),
+        ({'servers': [{'name': 'x' * 81, 'url': 'https://m.example.org'}]}, 'name'),
+        ({'servers': [{'name': 'a\nb', 'url': 'https://m.example.org'}]}, 'name'),
+        ({'servers': [{'name': 'M'}]}, 'url'),
+        ({'servers': [{'name': 'M', 'url': 3}]}, 'url'),
+        ({'servers': [{'name': 'M', 'url': 'm.example.org'}]}, 'url'),
+        ({'servers': [{'name': 'M', 'url': 'ftp://m.example.org'}]}, 'url'),
+        ({'servers': [{'name': 'M', 'url': 'https://'}]}, 'url'),
+        ({'servers': [{'name': 'M', 'url': 'https://m.example.org:port'}]}, 'url'),
+        # the password of the instructor goes there: never in clear but to the portal's own host
+        ({'servers': [{'name': 'M', 'url': 'http://m.example.org'}]}, 'https'),
+        ({'servers': [{'name': 'M', 'url': 'http://127.0.0.2'}]}, 'https'),
+        ({'servers': [{'name': 'M', 'url': 'https://prof:pw@m.example.org'}]}, 'user name'),
+        ({'servers': [{'name': 'M', 'url': 'https://prof@m.example.org'}]}, 'user name'),
+        ({'servers': [{'name': 'M', 'url': 'https://m.example.org/?a=1'}]}, 'query'),
+        ({'servers': [{'name': 'M', 'url': 'https://m.example.org/?'}]}, 'query'),
+        ({'servers': [{'name': 'M', 'url': 'https://m.example.org/#top'}]}, 'query'),
+        # nothing a security policy would read as more than one host
+        ({'servers': [{'name': 'M', 'url': "https://m.example.org;script-src *"}]}, 'url'),
+        ({'servers': [{'name': 'M', 'url': 'https://m.example.org *'}]}, 'url'),
+        ({'servers': [{'name': 'M', 'url': 'https://*.example.org'}]}, 'url'),
+        ({'servers': [{'name': 'M', 'url': 'https://[::1]/'}]}, 'url'),
+        ({'servers': [{'name': 'M', 'url': 'https://a.example.org'}, {'name': 'M', 'url': 'https://b.example.org'}]}, 'name'),
+        ({'servers': [{'name': 'A', 'url': 'https://m.example.org'}, {'name': 'B', 'url': 'https://M.example.org/'}]}, 'url'),
+        ({'typo': 1}, 'typo'),
+    ])
+    def test_refused(self, moodle, fragment):
+        with pytest.raises(ConfigError, match=fragment):
+            web_config_from_dict({**BASE, 'moodle': moodle})
+
+    def test_not_a_table(self):
+        with pytest.raises(ConfigError, match='moodle'):
+            web_config_from_dict({**BASE, 'moodle': ['https://m.example.org']})
+
+
+class TestPolicy:
+    """Only the policy of the Archives page names the Moodle servers."""
+
+    def test_without_servers(self):
+        cfg = web_config_from_dict(BASE)
+        assert archives_policy(cfg) == security_policies(cfg)[0] == CSP
+
+    def test_with_servers(self):
+        cfg = config([{'name': 'A', 'url': 'https://a.example.org/moodle'}, {'name': 'B', 'url': 'https://b.example.org:444'}])
+        page, framed = security_policies(cfg)
+        assert page == CSP and "connect-src 'self';" in page and 'example.org' not in page + framed
+        assert archives_policy(cfg) == CSP.replace(
+            "connect-src 'self'", "connect-src 'self' https://a.example.org https://b.example.org:444")
+        # every other directive as it was
+        assert [d for d in archives_policy(cfg).split('; ') if not d.startswith('connect-src')] == \
+            [d for d in CSP.split('; ') if not d.startswith('connect-src')]
+
+    def test_beside_a_conference_server(self):
+        cfg = config([{'name': 'A', 'url': 'https://a.example.org'}], bbb={'url': 'https://bbb.example.org', 'secret': 's'})
+        assert archives_policy(cfg) == security_policies(cfg)[0].replace(
+            "connect-src 'self'", "connect-src 'self' https://a.example.org")
+        assert "frame-src 'self' https://bbb.example.org" in archives_policy(cfg)
+
+
+class _Attributes(html.parser.HTMLParser):
+    """The attributes of the element of id *wanted* of a page."""
+
+    def __init__(self, wanted: str):
+        super().__init__()
+        self.wanted, self.found = wanted, None
+
+    def handle_starttag(self, tag, attrs):
+        attributes = dict(attrs)
+        if attributes.get('id') == self.wanted:
+            self.found = attributes
+
+
+def attributes_of(page: str, element_id: str) -> dict | None:
+    parser = _Attributes(element_id)
+    parser.feed(page)
+    return parser.found
+
+
+class TestTemplate:
+    def test_no_button_without_servers(self):
+        page = render('archives.html', instructor=True, archives_database=True)
+        assert 'archives-moodle' not in page and 'data-moodle-servers' not in page and 'Moodle' not in page
+
+    def test_button_and_servers(self):
+        """The fourth button of the selection bar, and the servers in an attribute of the table:
+        whatever their names hold, the page reads back what the portal wrote."""
+        servers = [{'name': 'Cours "IUT" <d\'Orsay> & co', 'url': 'https://cours.example.org/m'},
+                   {'name': 'Été', 'url': 'http://127.0.0.1:8081'}]
+        page = render('archives.html', instructor=True, archives_database=True, moodle_servers=json.dumps(servers))
+        button = attributes_of(page, 'archives-moodle')
+        assert button is not None and 'disabled' in button and button['type'] == 'button' and '>Moodle…</button>' in page
+        assert page.index('data-report="summary"') < page.index('id="archives-moodle"') < page.index('report-options')
+        assert json.loads(attributes_of(page, 'archives')['data-moodle-servers']) == servers
+        assert '<d\'Orsay>' not in page and '"IUT"' not in page          # escaped in the attribute
+
+    def test_scripts(self):
+        """What the modules promise in their sources: the page opens the dialog with the selection
+        and the options of the bar; the client never goes through the helper of the portal's API
+        and its requests carry no cookie nor Referer and follow no redirect; nothing of Moodle is
+        kept in a storage or a cookie; the only request of the dialog to the portal is the report."""
+        page = (JS / 'archives.js').read_text(encoding='utf-8')
+        assert "import {createMoodleDialog} from './moodle_dialog.js';" in page
+        assert 'moodleDialog.open({ids: Array.from(selected), options: readOptions()})' in page
+        assert "JSON.parse(table.dataset.moodleServers || '[]')" in page
+        client = (JS / 'moodle_client.js').read_text(encoding='utf-8')
+        assert re.findall(r"from '(\./[^']+)'", client) == ['./moodle_model.js']
+        for option in ("credentials: 'omit'", "redirect: 'error'", "referrerPolicy: 'no-referrer'", "method: 'POST'"):
+            assert option in client, option
+        assert "moodlewssettingraw" in client and 'XMLHttpRequest' not in client
+        # one place sends, to the server it was made for, at one of Moodle's three addresses
+        assert re.findall(r'\bfetch\(', client) == ['fetch('] and '=> fetch(url, options)' in client
+        assert re.findall(r'\bsend\(([^,]+),', client) == ['server.url + path']
+        assert re.findall(r'\bpost\((\w+),', client) == ['path', 'TOKEN_PATH', 'REST_PATH', 'UPLOAD_PATH']
+        assert 'WebSocket' not in client and 'sendBeacon' not in client and 'import(' not in client
+        model = (JS / 'moodle_model.js').read_text(encoding='utf-8')
+        assert not re.findall(r"^import ", model, flags=re.M)
+        dialog = (JS / 'moodle_dialog.js').read_text(encoding='utf-8')
+        assert re.findall(r"api\.\w+\(", dialog) == ['api.fetchRaw('] and "'/api/archives/report'" in dialog
+        assert 'separate_instances: false, manifest: true' in dialog
+        for name in MOODLE_MODULES:
+            source = (JS / name).read_text(encoding='utf-8')
+            for word in ('localStorage', 'sessionStorage', 'document.cookie', 'indexedDB', 'console.'):
+                assert word not in source, f'{name}: {word}'
+
+
+class _Rows(FakeServer):
+    """The archives table as far as the Archives page needs it here: no row."""
+
+    def __init__(self):
+        super().__init__(table_exists=True)
+
+
+def harness(tmp_path, servers, *, database=True) -> P.Harness:
+    """The portal in proxy mode on the real pages of ``web/``, ``[moodle]`` naming *servers*, with
+    the archives table (empty) unless *database* is false."""
+    over = {**P.PROXY_OVER, 'moodle': {'servers': servers}}
+    connect = None
+    if database:
+        over.update(access_log={'file': str(tmp_path / 'access.log'), 'journal': False, 'database': DB},
+                    archives={'poll_interval': '1h'})
+        connect = (_Rows().connect, (Down,))
+    h = P.Harness(tmp_path, auth_mode='proxy', web_over=over, db_connect=connect)
+    h.web_dir = WEB
+    return h
+
+
+def plain_policy(response) -> bool:
+    """Whether an answer has the policy of every page (an answer the portal raises, a refusal or
+    a redirect, has none at all): never one that names another host."""
+    return response.headers.get('Content-Security-Policy', CSP) == CSP
+
+
+class TestPages:
+    """Through the portal: the servers and the policy that reaches them are an instructor's
+    Archives page's alone."""
+
+    SERVERS = [{'name': 'Cours', 'url': 'https://cours.example.org/moodle'}]
+    ORIGIN = 'https://cours.example.org'
+    PAGES = ('/projects', '/open', '/watch', '/pool', '/groups', '/exams')
+
+    def test_only_the_archives_page_of_an_instructor(self, tmp_path):
+        async def go():
+            async with harness(tmp_path, self.SERVERS) as h:
+                prof, bob = P.who('prof', 'Prof Essor', groups=P.TEACHERS), P.who('bob')
+                resp = await h.client.get('/archives', headers=prof)
+                page = await resp.text()
+                assert resp.status == 200
+                policy = resp.headers['Content-Security-Policy']
+                assert policy == h.portal.routes.csp_archives and f"connect-src 'self' {self.ORIGIN};" in policy
+                assert json.loads(attributes_of(page, 'archives')['data-moodle-servers']) == self.SERVERS
+                assert attributes_of(page, 'archives-moodle') is not None
+                # a student: refused, told nothing, and the plain policy
+                resp = await h.client.get('/archives', headers=bob)
+                assert resp.status == 403 and 'example.org' not in await resp.text()
+                assert plain_policy(resp)
+                # every other page, of the instructor as of the student: the plain policy, no server
+                seen = []
+                for identity in (prof, bob):
+                    for path in self.PAGES:
+                        resp = await h.client.get(path, headers=identity, allow_redirects=False)
+                        assert plain_policy(resp), path
+                        assert 'cours.example.org' not in await resp.text(), path
+                        seen.append((identity is prof, path, resp.status, 'Content-Security-Policy' in resp.headers))
+                # ... nor does the API
+                for path in ('/api/me', '/api/archives', '/api/archives/options', '/api/pool'):
+                    resp = await h.client.get(path, headers=prof)
+                    assert resp.status == 200 and resp.headers['Content-Security-Policy'] == CSP, path
+                    assert 'cours.example.org' not in await resp.text(), path
+                # (the pages were really served: the instructor's all, the student's own ones)
+                assert all(status == 200 and policy for is_prof, _, status, policy in seen if is_prof), seen
+                assert [path for is_prof, path, status, _ in seen if not is_prof and status == 200] == ['/projects', '/open']
+        P.run(go())
+
+    def test_nothing_without_the_archives_database(self, tmp_path):
+        """No selection to send without the table of the archives: the page of such a portal is
+        not told the servers either."""
+        async def go():
+            async with harness(tmp_path, self.SERVERS, database=False) as h:
+                resp = await h.client.get('/archives', headers=P.who('prof', groups=P.TEACHERS))
+                page = await resp.text()
+                assert resp.status == 200 and resp.headers['Content-Security-Policy'] == CSP
+                assert 'example.org' not in page and 'archives-moodle' not in page
+        P.run(go())
+
+    def test_nothing_without_servers(self, tmp_path):
+        async def go():
+            async with harness(tmp_path, []) as h:
+                resp = await h.client.get('/archives', headers=P.who('prof', groups=P.TEACHERS))
+                page = await resp.text()
+                assert resp.status == 200 and resp.headers['Content-Security-Policy'] == CSP
+                assert 'archives-moodle' not in page and 'data-moodle-servers' not in page
+        P.run(go())
+
+
+# ---------------------------------------------------------------------------------------------
+# zip_model.js
+# ---------------------------------------------------------------------------------------------
+
+ZIP_RUNNER = """\
+import {readFileSync} from 'node:fs';
+import {crc32, findMember, memberBytes, readStoredZip, ZipError} from './zip_model.js';
+
+const out = [];
+for (const path of JSON.parse(process.argv[2])) {
+  try {
+    const bytes = new Uint8Array(readFileSync(path));
+    const members = readStoredZip(bytes);
+    const contents = members.map((m) => {
+      try {
+        return Buffer.from(memberBytes(bytes, m)).toString('latin1');
+      } catch (e) {
+        return {error: e instanceof ZipError ? e.message : 'not a ZipError: ' + e};
+      }
+    });
+    let missing;
+    try {
+      findMember(members, 'no-such-member');
+    } catch (e) {
+      missing = e instanceof ZipError;
+    }
+    out.push({names: members.map((m) => m.name), sizes: members.map((m) => m.size), contents, missing});
+  } catch (e) {
+    out.push({error: e instanceof ZipError ? e.message : 'not a ZipError: ' + e});
+  }
+}
+process.stdout.write(JSON.stringify({out, crc: [crc32(new Uint8Array([])), crc32(new TextEncoder().encode('123456789'))],
+                                     notBytes: (() => { try { readStoredZip('PK'); } catch (e) { return e instanceof ZipError; } })()}));
+"""
+
+
+def make_zip(path, members, *, method=zipfile.ZIP_STORED, comment=b'', **kwargs):
+    with zipfile.ZipFile(path, 'w', method, **kwargs) as archive:
+        for name, content in members:
+            archive.writestr(name, content)
+        archive.comment = comment
+    return str(path)
+
+
+class TestZipModel:
+    """zip_model.js on zips written by Python: the members of a stored zip are slices of the
+    bytes received; what it does not handle is refused, never guessed."""
+
+    MEMBERS = [('alice__dhcp.pdf', b'%PDF-1.4 alice ' + bytes(range(256))), ('é t é.pdf', b'%PDF-1.4 accents'),
+               ('outline.ods', b'PK\x03\x04 a zip in a zip'), ('manifest.json', b'{"version": 1}'), ('empty', b'')]
+
+    def test_stored_zip(self, tmp_path, js):
+        runner = js_project(tmp_path, ZIP_RUNNER, 'zip_model.js')
+        # (a member written with the zip64 fields in its own header only is a plain one in the directory)
+        local64 = tmp_path / 'local64.zip'
+        with zipfile.ZipFile(local64, 'w', zipfile.ZIP_STORED) as archive:
+            with archive.open('a.pdf', 'w', force_zip64=True) as member:
+                member.write(b'zip64')
+        paths = [make_zip(tmp_path / 'plain.zip', self.MEMBERS),
+                 make_zip(tmp_path / 'comment.zip', self.MEMBERS, comment=b'a comment PK\x05\x06 with a false end in it'),
+                 make_zip(tmp_path / 'none.zip', []), str(local64)]
+        out = json.loads(js.run(tmp_path, runner, json.dumps(paths)))
+        assert out['out'][3] == {'names': ['a.pdf'], 'sizes': [5], 'contents': ['zip64'], 'missing': True}
+        for result in out['out'][:2]:
+            assert result['names'] == [name for name, _ in self.MEMBERS]
+            assert result['sizes'] == [len(content) for _, content in self.MEMBERS]
+            assert result['contents'] == [content.decode('latin1') for _, content in self.MEMBERS]
+            assert result['missing'] is True
+        assert out['out'][2] == {'names': [], 'sizes': [], 'contents': [], 'missing': True}
+        assert out['crc'] == [0, 0xCBF43926] and out['notBytes'] is True
+
+    def test_what_is_refused(self, tmp_path, js):
+        runner = js_project(tmp_path, ZIP_RUNNER, 'zip_model.js')
+        plain = tmp_path / 'plain.zip'
+        make_zip(plain, self.MEMBERS)
+        data = plain.read_bytes()
+        cut = tmp_path / 'cut.zip'
+        cut.write_bytes(data[:-30])
+        junk = tmp_path / 'junk.zip'
+        junk.write_bytes(b'not a zip at all, but long enough to hold the end record of one')
+        short = tmp_path / 'short.zip'
+        short.write_bytes(b'PK')
+        # a member changed after the zip was written: found when its bytes are taken
+        damaged = tmp_path / 'damaged.zip'
+        at = data.index(b'%PDF-1.4 alice')
+        damaged.write_bytes(data[:at] + b'%PDF-1.4 ALICE' + data[at + 14:])
+        twice = tmp_path / 'twice.zip'
+        with pytest.warns(UserWarning):
+            make_zip(twice, [('a.pdf', b'1'), ('a.pdf', b'2')])
+        # the counts of the end record saying "see the zip64 record" (more than 65534 members)
+        big = tmp_path / 'big.zip'
+        big.write_bytes(data[:-14] + b'\xff\xff\xff\xff' + data[-10:])
+        assert zipfile.ZipFile(plain).comment == b'' and data[-22:-18] == b'PK\x05\x06'
+        paths = [make_zip(tmp_path / 'deflated.zip', self.MEMBERS, method=zipfile.ZIP_DEFLATED), str(cut), str(junk),
+                 str(short), str(damaged), str(twice), str(big)]
+        out = json.loads(js.run(tmp_path, runner, json.dumps(paths)))['out']
+        assert out[0] == {'error': 'the member alice__dhcp.pdf is compressed'}
+        assert out[1] == {'error': 'not a zip file'} and out[2] == {'error': 'not a zip file'}
+        assert out[3] == {'error': 'not a zip file'}
+        assert out[4]['contents'][0] == {'error': 'the member alice__dhcp.pdf is damaged'}
+        assert out[4]['contents'][1:] == [content.decode('latin1') for _, content in self.MEMBERS[1:]]
+        assert out[5] == {'error': 'the member a.pdf is there twice'}
+        assert out[6] == {'error': 'a zip64 file is not handled'}
+
+    def test_the_zip_of_the_reports(self, tmp_path, js):
+        """What ``sre report outline --manifest`` writes is read whole: the manifest names the
+        members, and the bytes of a PDF are those of the zip."""
+        test_report = pytest.importorskip('test_report')
+        from SRE.command import report
+        test_report._fill(tmp_path / 'archives')
+        data = report.generate_report('outline', test_report._records(tmp_path / 'archives'), lang='en', manifest=True)
+        (tmp_path / 'reports.zip').write_bytes(data)
+        runner = js_project(tmp_path, ZIP_RUNNER, 'zip_model.js')
+        out = json.loads(js.run(tmp_path, runner, json.dumps([str(tmp_path / 'reports.zip')])))['out'][0]
+        with zipfile.ZipFile(io.BytesIO(data)) as archive:
+            assert out['names'] == archive.namelist() == ['alice__x.pdf', 'bob__x.pdf', 'outline.ods', 'manifest.json']
+            assert out['contents'] == [archive.read(name).decode('latin1') for name in archive.namelist()]
+
+
+# ---------------------------------------------------------------------------------------------
+# moodle_model.js
+# ---------------------------------------------------------------------------------------------
+
+MODEL_RUNNER = """\
+import * as m from './moodle_model.js';
+
+const input = JSON.parse(process.argv[2]);
+const tried = (f) => { try { return f(); } catch (e) { return {error: e instanceof m.ModelError ? e.message : 'not a ModelError: ' + e}; } };
+const out = {};
+if (input.manifests) {
+  out.manifests = input.manifests.map(([text, names]) => tried(() => m.parseManifest(text, names)));
+}
+if (input.labs) {
+  out.labs = m.labsOf(input.labs);
+}
+if (input.flatten) {
+  out.flatten = input.flatten.map((params) => m.flatten(params));
+}
+if (input.site) {
+  out.missing = input.site.map((info) => m.missingFunctions(info));
+}
+if (input.courses) {
+  out.courses = m.coursesOf(input.courses);
+}
+if (input.assignments) {
+  out.assignments = m.assignmentsOf(input.assignments);
+}
+if (input.participants) {
+  out.participants = m.participantsOf(input.participants);
+}
+if (input.grades) {
+  out.grades = input.grades.map(([answer, id]) => Array.from(m.existingGrades(answer, id)));
+}
+if (input.status) {
+  out.feedback = input.status.map((status) => m.feedbackOf(status));
+  out.checks = input.checks.map(([i, sent]) => m.checkSent(m.feedbackOf(input.status[i]), sent));
+}
+if (input.save) {
+  out.save = input.save.map((args) => m.flatten(m.saveGradeParams(args)));
+}
+if (input.proposed) {
+  out.proposed = input.proposed.map(([report, max]) => m.proposedGrade(report, max));
+  out.parsed = input.typed.map(([typed, max]) => m.parseGrade(typed, max));
+  out.formatted = input.formatted.map((value) => m.formatGrade(value));
+}
+if (input.match) {
+  out.match = input.match.map(([reports, participants]) => m.matchReports(reports, m.participantsOf(participants))
+    .map((row) => [row.report.login, row.participant, row.how, row.proposed]));
+}
+if (input.chosen) {
+  out.free = input.chosen.map(([participants, chosen, index]) => m.freeParticipants(participants, chosen, index).map((p) => p.id));
+  out.twice = input.chosen.map(([, chosen]) => Array.from(m.givenTwice(chosen)));
+}
+if (input.urls) {
+  out.urls = input.urls.map(([server, id]) => [m.createAssignmentUrl(server, id), m.gradingUrl(server, id)]);
+}
+out.names = [m.normalizeEmail('  Alice@Example.ORG '), m.normalizeName('  Élodie   DURAND-Müller '), m.normalizeName(null),
+             m.MOBILE_SERVICE, m.MANIFEST_NAME, m.NO_GRADE];
+process.stdout.write(JSON.stringify(out));
+"""
+
+
+def report(login, **over) -> dict:
+    entry = {'file': f'{login}__dhcp.pdf', 'login': login, 'fullname': '', 'email': '', 'lab': 'dhcp', 'lab_name': 'sre/dhcp',
+             'hostname': 'a01', 'instance_start': None, 'grade': 1.0, 'max_grade': 3.0, 'mark': 6.7, 'maximum_mark': 20.0,
+             'eval_date': '2026-10-25T08:01:02+00:00'}
+    entry.update(over)
+    return entry
+
+
+def manifest(*reports, version=1) -> str:
+    return json.dumps({'version': version, 'reports': list(reports)})
+
+
+def model(tmp_path, js, **inputs) -> dict:
+    runner = js_project(tmp_path, MODEL_RUNNER, 'moodle_model.js')
+    return json.loads(js.run(tmp_path, runner, json.dumps(inputs)))
+
+
+class TestMoodleModel:
+    def test_manifest(self, tmp_path, js):
+        names = ['alice__dhcp.pdf', 'bob__dhcp.pdf', 'outline.ods', 'manifest.json']
+        good = manifest(report('alice', fullname=' Alice A ', email='a@x.org'), report('bob', mark=None, maximum_mark=None))
+        out = model(tmp_path, js, manifests=[
+            [good, names], ['{not json', names], [manifest(report('alice'), version=2), names], ['[1]', names],
+            [manifest(report('carol')), names],                             # a file the zip does not hold
+            [manifest(report('alice'), report('alice')), names],            # the same file twice
+            [manifest({**report('alice'), 'login': ''}), names], [manifest(report('alice', mark='12', grade=True)), names],
+            [json.dumps({'version': 1, 'reports': [None]}), names]])['manifests']
+        assert [r['login'] for r in out[0]] == ['alice', 'bob']
+        assert out[0][0] == {'file': 'alice__dhcp.pdf', 'login': 'alice', 'fullname': 'Alice A', 'email': 'a@x.org',
+                             'lab': 'dhcp', 'lab_name': 'sre/dhcp', 'hostname': 'a01', 'grade': 1, 'max_grade': 3, 'mark': 6.7,
+                             'maximum_mark': 20, 'eval_date': '2026-10-25T08:01:02+00:00'}
+        assert (out[0][1]['mark'], out[0][1]['maximum_mark']) == (None, None)
+        assert out[1] == {'error': 'the manifest of the reports cannot be read'}
+        assert out[2] == out[3] == {'error': 'the manifest of the reports is of another version'}
+        assert out[4] == out[5] == out[6] == out[8] == {'error': 'the manifest of the reports does not match the files'}
+        assert (out[7][0]['mark'], out[7][0]['grade']) == (None, None)       # what is no number is no mark
+
+    def test_labs_and_names(self, tmp_path, js):
+        out = model(tmp_path, js, labs=[report('a'), report('b', lab_name='sre/dns'), report('c', lab_name='sre/dns'),
+                                        report('d', lab_name='sre/arp')])
+        assert out['labs'] == [{'lab': 'sre/dns', 'count': 2}, {'lab': 'sre/arp', 'count': 1}, {'lab': 'sre/dhcp', 'count': 1}]
+        assert out['names'] == ['alice@example.org', 'elodie durand-muller', '', 'moodle_mobile_app', 'manifest.json', -1]
+
+    def test_the_parameters_of_a_function(self, tmp_path, js):
+        """The form Moodle's REST server reads, and the parameters of a grade: the draft area of
+        the PDF always, the comment only when the assignment has comments."""
+        out = model(tmp_path, js, flatten=[
+            {'courseids': [3, 4], 'includenotenrolledcourses': 1},
+            {'assignid': 7, 'groupid': 0, 'filter': '', 'onlyids': False, 'skipped': None},
+            {'a': {'b': [{'c': 'x y'}, {'c': True}]}}, {}],
+            save=[{'assignId': 7, 'userId': 12, 'grade': 12.5, 'draftId': 99, 'comment': None},
+                  {'assignId': 7, 'userId': 12, 'grade': -1, 'draftId': 99, 'comment': {'text': 'Vu & <b>ok</b>', 'format': 2}}])
+        assert out['flatten'] == [
+            [['courseids[0]', '3'], ['courseids[1]', '4'], ['includenotenrolledcourses', '1']],
+            [['assignid', '7'], ['groupid', '0'], ['filter', ''], ['onlyids', '0']],
+            [['a[b][0][c]', 'x y'], ['a[b][1][c]', '1']], []]
+        common = [['attemptnumber', '-1'], ['addattempt', '0'], ['workflowstate', ''], ['applytoall', '0'],
+                  ['plugindata[files_filemanager]', '99']]
+        assert out['save'][0] == [['assignmentid', '7'], ['userid', '12'], ['grade', '12.5'], *common]
+        assert out['save'][1] == [['assignmentid', '7'], ['userid', '12'], ['grade', '-1'], *common,
+                                  ['plugindata[assignfeedbackcomments_editor][text]', 'Vu & <b>ok</b>'],
+                                  ['plugindata[assignfeedbackcomments_editor][format]', '2']]
+
+    def test_what_moodle_answers(self, tmp_path, js):
+        every = ['core_enrol_get_users_courses', 'mod_assign_get_assignments', 'mod_assign_list_participants',
+                 'mod_assign_save_grade', 'mod_assign_get_grades', 'mod_assign_get_submission_status']
+
+        def configs(**plugins):
+            return [{'plugin': name, 'subtype': 'assignfeedback', 'name': 'enabled', 'value': '1' if on else '0'}
+                    for name, on in plugins.items()] + [{'plugin': 'file', 'subtype': 'assignsubmission', 'name': 'enabled',
+                                                         'value': '1'}]
+
+        out = model(
+            tmp_path, js,
+            site=[{'functions': [{'name': n} for n in every + ['other']]}, {'functions': [{'name': n} for n in every[:4]]}, {}, None],
+            courses=[{'id': 5, 'fullname': 'Réseaux', 'shortname': 'R1'}, {'id': 4, 'fullname': '', 'shortname': 'Admin'},
+                     {'id': 'x'}, None],
+            assignments={'courses': [{'id': 5, 'assignments': [
+                {'id': 1, 'cmid': 11, 'name': 'TP dhcp', 'grade': 20, 'configs': configs(file=True, comments=True)},
+                {'id': 2, 'cmid': 12, 'name': 'Sans fichiers', 'grade': 10, 'configs': configs(file=False)},
+                {'id': 3, 'cmid': 13, 'name': 'Anonyme', 'grade': 20, 'blindmarking': 1, 'teamsubmission': 1,
+                 'markingworkflow': 1, 'configs': configs(file=True)},
+                {'id': 4, 'cmid': 14, 'name': 'Barème', 'grade': -3, 'configs': configs(file=True)},
+                {'id': 5, 'cmid': 15, 'name': 'Aucune note', 'grade': 0, 'configs': configs(file=True)},
+                {'id': 6, 'cmid': 16, 'name': 'Rendu de fichiers', 'grade': 20,
+                 'configs': [{'plugin': 'file', 'subtype': 'assignsubmission', 'name': 'enabled', 'value': '1'}]}]}]},
+            participants=[{'id': 9, 'fullname': 'Zoé Z'}, {'id': 3, 'fullname': 'Alice A', 'email': 'a@x.org', 'username': 'alice',
+                                                             'idnumber': '42'}, {'fullname': 'no id'}],
+            grades=[[{'assignments': [{'assignmentid': 1, 'grades': [
+                {'userid': 3, 'attemptnumber': 0, 'grade': '4.00000'}, {'userid': 3, 'attemptnumber': 1, 'grade': '12.50000'},
+                {'userid': 9, 'attemptnumber': 0, 'grade': '-1.00000'}, {'userid': 8, 'attemptnumber': 0, 'grade': '0.00000'},
+                {'userid': 7, 'attemptnumber': 0, 'grade': ''}]},
+                {'assignmentid': 2, 'grades': [{'userid': 3, 'attemptnumber': 0, 'grade': '1.00000'}]}]}, 1],
+                [{'assignments': [], 'warnings': []}, 1], [None, 1]])
+        assert out['missing'] == [[], every[4:], every, every]
+        assert out['courses'] == [{'id': 4, 'name': 'Admin', 'shortname': 'Admin'}, {'id': 5, 'name': 'Réseaux', 'shortname': 'R1'}]
+        by_id = {a['id']: a for a in out['assignments']}
+        assert by_id[1] == {'id': 1, 'cmid': 11, 'name': 'TP dhcp', 'max': 20, 'comments': True, 'problems': []}
+        assert by_id[2]['problems'] == ['feedback_files'] and by_id[6]['problems'] == ['feedback_files']
+        assert by_id[3]['problems'] == ['blind', 'team', 'workflow'] and not by_id[3]['comments']
+        assert (by_id[4]['max'], by_id[5]['max'], by_id[4]['problems']) == (None, None, [])
+        assert out['participants'] == [
+            {'id': 3, 'fullname': 'Alice A', 'email': 'a@x.org', 'username': 'alice', 'idnumber': '42'},
+            {'id': 9, 'fullname': 'Zoé Z', 'email': '', 'username': '', 'idnumber': ''}]
+        assert out['grades'] == [[[3, 12.5], [8, 0]], [], []]
+
+    def test_the_feedback_read_back(self, tmp_path, js):
+        def status(grade=None, files=(), comment=None):
+            plugins = [{'type': 'file', 'name': 'Feedback files', 'fileareas': [
+                {'area': 'feedback_files', 'files': [{'filename': n, 'filesize': s} for n, s in files]}]}]
+            if comment is not None:
+                plugins.append({'type': 'comments', 'name': 'Feedback comments', 'editorfields': [
+                    {'name': 'comments', 'text': comment[0], 'format': comment[1]}]})
+            return {'feedback': {'grade': {'grade': grade}, 'plugins': plugins}}
+
+        statuses = [status('12.50000', [('alice__dhcp.pdf', 300)], ('Vu', 2)), status('-1.00000', [('alice__dhcp.pdf', 300)]),
+                    {'warnings': []}, status('12.50000', [('other.pdf', 300)])]
+        sent = {'name': 'alice__dhcp.pdf', 'size': 300, 'grade': 12.5}
+        out = model(tmp_path, js, status=statuses, checks=[
+            [0, sent], [0, {**sent, 'grade': 12.504}], [0, {**sent, 'grade': 12}], [0, {**sent, 'size': 301}],
+            [1, {**sent, 'grade': -1}], [1, sent], [2, sent], [3, sent]])
+        assert out['feedback'][0] == {'grade': 12.5, 'files': [{'name': 'alice__dhcp.pdf', 'size': 300}],
+                                      'comment': {'text': 'Vu', 'format': 2}}
+        assert out['feedback'][1]['grade'] is None and out['feedback'][1]['comment'] == {'text': '', 'format': 1}
+        assert out['feedback'][2] == {'grade': None, 'files': [], 'comment': {'text': '', 'format': 1}}
+        assert out['checks'] == ['', '', 'grade', 'file', '', 'grade', 'file', 'file']
+
+    def test_the_grade_sent(self, tmp_path, js):
+        """The mark brought to the maximum of the assignment; none without a mark, nor for a mark
+        out of its own range (Moodle drops a grade out of range without a word)."""
+        out = model(tmp_path, js, proposed=[
+            [report('a', mark=6.7, maximum_mark=20.0), 20], [report('a', mark=6.7, maximum_mark=20.0), 10],
+            [report('a', mark=13.334, maximum_mark=20.0), 100], [report('a', mark=20.0, maximum_mark=20.0), 20],
+            [report('a', mark=0, maximum_mark=20.0), 20], [report('a', mark=21.0, maximum_mark=20.0), 20],
+            [report('a', mark=-1, maximum_mark=20.0), 20], [report('a', mark=None, maximum_mark=20.0), 20],
+            [report('a', mark=5, maximum_mark=None), 20], [report('a', mark=5, maximum_mark=0), 20],
+            [report('a', mark=6.7, maximum_mark=20.0), None]],
+            typed=[['12,5', 20], [' 12.5 ', 20], ['20', 20], ['20.004', 20], ['20.01', 20], ['', 20], [None, 20], ['-1', 20],
+                   ['abc', 20], ['1e1', 20], ['12', None], ['', None], ['0', 20], ['1.999', 20]],
+            formatted=[12.5, 12, 6.666666, None, 0])
+        assert out['proposed'] == [
+            {'value': 6.7, 'reason': ''}, {'value': 3.35, 'reason': ''}, {'value': 66.67, 'reason': ''},
+            {'value': 20, 'reason': ''}, {'value': 0, 'reason': ''}, {'value': None, 'reason': 'range'},
+            {'value': None, 'reason': 'range'}, {'value': None, 'reason': 'no_mark'}, {'value': None, 'reason': 'no_mark'},
+            {'value': None, 'reason': 'no_mark'}, {'value': None, 'reason': 'no_mark'}]
+        assert out['parsed'] == [
+            {'value': 12.5, 'valid': True}, {'value': 12.5, 'valid': True}, {'value': 20, 'valid': True},
+            {'value': 20, 'valid': True}, {'value': None, 'valid': False}, {'value': None, 'valid': True},
+            {'value': None, 'valid': True}, {'value': None, 'valid': False}, {'value': None, 'valid': False},
+            {'value': None, 'valid': False}, {'value': None, 'valid': False}, {'value': None, 'valid': True},
+            {'value': 0, 'valid': True}, {'value': 2, 'valid': True}]
+        assert out['formatted'] == ['12.5', '12', '6.67', '', '0']
+
+    def test_who_a_report_goes_to(self, tmp_path, js):
+        """By itself only on the exact e-mail address or user name; the same name is proposed,
+        never taken; a participant never gets two reports."""
+        participants = [
+            {'id': 1, 'fullname': 'Alice A', 'email': 'Alice@X.org', 'username': 'aalice'},
+            {'id': 2, 'fullname': 'Bob B', 'username': 'bob'},
+            {'id': 3, 'fullname': 'Élodie  Durand'},
+            {'id': 4, 'fullname': 'Jean Martin', 'email': 'jm1@x.org'},
+            {'id': 5, 'fullname': 'Jean Martin', 'email': 'jm2@x.org'},
+            {'id': 6, 'fullname': 'Twin One', 'email': 'twin@x.org'},
+            {'id': 7, 'fullname': 'Twin Two', 'email': 'twin@x.org'},
+            {'id': 8, 'fullname': 'Zed Z', 'email': 'zed@x.org', 'username': 'zed'},
+            {'id': 9, 'fullname': 'Yan Y', 'username': 'yan'}]
+        reports = [
+            report('alice', email='alice@x.ORG', fullname='Somebody Else'),      # the address, whatever the name
+            report('BOB'),                                                       # the user name, whatever the case
+            report('edurand', fullname='elodie durand'),                         # the name alone: proposed
+            report('jmartin', fullname='Jean Martin'),                           # two of that name: nobody
+            report('twin', email='twin@x.org', fullname='Twin One'),             # an address two participants have: the name
+            report('zed', email='yan@x.org'),                                    # no such address: the user name
+            report('yan', email='zed@x.org'),                                    # address and user name disagree: nobody
+            report('nobody', fullname='Nobody N', email='n@x.org')]
+        out = model(tmp_path, js, match=[
+            [reports, participants],
+            # two reports claim one participant (an address shared by two logins): neither gets it
+            [[report('a1', email='alice@x.org'), report('aalice')], participants],
+            # two reports of the same name: no proposal for either
+            [[report('e1', fullname='Élodie Durand'), report('e2', fullname='ELODIE DURAND')], participants],
+            # a participant taken by an address is not proposed to a namesake
+            [[report('alice', email='alice@x.org'), report('other', fullname='Alice A')], participants],
+            [[report('x')], []]])['match']
+        assert out[0] == [['alice', 1, 'email', None], ['BOB', 2, 'username', None], ['edurand', None, 'name', 3],
+                          ['jmartin', None, '', None], ['twin', None, 'name', 6], ['zed', 8, 'username', None],
+                          ['yan', None, '', None], ['nobody', None, '', None]]
+        assert out[1] == [['a1', None, '', None], ['aalice', None, '', None]]
+        assert out[2] == [['e1', None, '', None], ['e2', None, '', None]]
+        assert out[3] == [['alice', 1, 'email', None], ['other', None, '', None]]
+        assert out[4] == [['x', None, '', None]]
+
+    def test_one_report_per_participant(self, tmp_path, js):
+        participants = [{'id': 1}, {'id': 2}, {'id': 3}]
+        out = model(tmp_path, js, chosen=[[participants, [1, None, 3], 1], [participants, [1, None, 3], 0],
+                                          [participants, [2, 2, None, 3, 3, 3], 5]],
+                    urls=[[{'url': 'https://m.example.org/moodle/'}, 12], [{'url': 'http://127.0.0.1:8081'}, 7]])
+        assert out['free'] == [[2], [1, 2], [1]] and out['twice'] == [[], [], [2, 3]]
+        assert out['urls'] == [
+            ['https://m.example.org/moodle/course/modedit.php?add=assign&course=12&section=0',
+             'https://m.example.org/moodle/mod/assign/view.php?id=12&action=grading'],
+            ['http://127.0.0.1:8081/course/modedit.php?add=assign&course=7&section=0',
+             'http://127.0.0.1:8081/mod/assign/view.php?id=7&action=grading']]
+
+
+# ---------------------------------------------------------------------------------------------
+# moodle_client.js
+# ---------------------------------------------------------------------------------------------
+
+CLIENT_RUNNER = """\
+import {createMoodleClient, MoodleError} from './moodle_client.js';
+
+const script = JSON.parse(process.argv[2]);     // the answers of the server, in order
+const requests = [];
+const fetchFunction = async (url, options) => {
+  const answer = script.shift();
+  const body = [];
+  for (const [key, value] of options.body.entries()) {
+    body.push([key, typeof value === 'string' ? value : {name: value.name, size: value.size, text: await value.text()}]);
+  }
+  const {body: sent, ...rest} = options;
+  requests.push({url, options: rest, kind: sent.constructor.name, body});
+  if (answer.network) {
+    throw new TypeError(answer.network);
+  }
+  return {status: answer.status || 200, text: async () => answer.text};
+};
+const client = createMoodleClient({name: 'M', url: 'https://m.example.org/moodle'}, {fetch: fetchFunction});
+const steps = [];
+const attempt = async (name, work) => {
+  try {
+    steps.push([name, await work(), client.connected()]);
+  } catch (e) {
+    steps.push([name, e instanceof MoodleError ? {message: e.message, code: e.code, unreachable: e.unreachable, token: e.token}
+                                               : 'not a MoodleError: ' + e, client.connected()]);
+  }
+};
+await attempt('call before login', () => client.call('f', {}));
+await attempt('upload before login', () => client.upload(new Blob(['x']), 'x.pdf'));
+await attempt('wrong password', () => client.login('prof', 'bad'));
+await attempt('no answer', () => client.login('prof', 'bad'));
+await attempt('not moodle', () => client.login('prof', 'bad'));
+await attempt('login', () => client.login('prof', 'the pass&word'));
+await attempt('call', () => client.call('mod_assign_get_grades', {assignmentids: [7]}));
+await attempt('raw call', () => client.call('mod_assign_get_submission_status', {assignid: 7, userid: 3}, {raw: true}));
+await attempt('null answer', () => client.call('mod_assign_save_grade', {assignmentid: 7}));
+await attempt('an error', () => client.call('mod_assign_save_grade', {assignmentid: 7}));
+await attempt('upload', () => client.upload(new Blob(['%PDF-1.4 x'], {type: 'application/pdf'}), 'alice__dhcp.pdf'));
+await attempt('upload refused', () => client.upload(new Blob(['x']), 'x.pdf'));
+await attempt('token refused', () => client.call('f', {}));
+await attempt('after it', () => client.call('f', {}));
+await attempt('login again', () => client.login('prof', 'p'));
+await attempt('upload with a dead token', () => client.upload(new Blob(['x']), 'x.pdf'));
+await attempt('login once more', () => client.login('prof', 'p'));
+client.disconnect();
+await attempt('disconnected', () => client.call('f', {}));
+process.stdout.write(JSON.stringify({steps, requests, left: script.length}));
+"""
+
+
+class TestMoodleClient:
+    def test_requests_and_answers(self, tmp_path, js):
+        """moodle_client.js on a scripted ``fetch``: what it sends where, and what it makes of
+        the answers.  Every request is a form POST to the configured server, without cookies nor
+        Referer, never following a redirect; the token is in the body, never in the URL."""
+        runner = js_project(tmp_path, CLIENT_RUNNER, 'moodle_client.js', 'moodle_model.js')
+        script = [
+            {'text': json.dumps({'error': 'Invalid login, please try again', 'errorcode': 'invalidlogin'})},
+            {'network': 'Failed to fetch'},
+            {'status': 502, 'text': '<html>Bad gateway</html>'},
+            {'text': json.dumps({'token': 'tok-1', 'privatetoken': 'priv'})},
+            {'text': json.dumps({'assignments': [], 'warnings': []})},
+            {'text': json.dumps({'feedback': {}})},
+            {'text': 'null'},
+            {'text': json.dumps({'exception': 'dml_write_exception', 'errorcode': 'dmlwriteexception',
+                                 'message': 'Error writing to database'})},
+            {'text': json.dumps([{'itemid': 4321, 'filename': 'alice__dhcp.pdf'}])},
+            {'text': json.dumps([{'filename': 'x.pdf', 'error': 'File too big', 'errortype': 'fileoversized'}])},
+            {'text': json.dumps({'exception': 'moodle_exception', 'errorcode': 'invalidtoken',
+                                 'message': 'Invalid token - token not found'})},
+            {'text': json.dumps({'token': 'tok-2'})},
+            {'text': json.dumps({'error': 'Invalid token - token expired', 'errorcode': 'accessexception'})},
+            {'text': json.dumps({'token': 'tok-3'})},
+        ]
+        out = json.loads(js.run(tmp_path, runner, json.dumps(script)))
+        assert out['left'] == 0
+        steps = {name: (value, connected) for name, value, connected in out['steps']}
+        not_connected = {'message': 'not connected', 'code': '', 'unreachable': False, 'token': True}
+        assert steps['call before login'] == (not_connected, False) and steps['upload before login'] == (not_connected, False)
+        assert steps['wrong password'] == ({'message': 'Invalid login, please try again', 'code': 'invalidlogin',
+                                            'unreachable': False, 'token': False}, False)
+        assert steps['no answer'] == ({'message': 'Failed to fetch', 'code': '', 'unreachable': True, 'token': False}, False)
+        assert steps['not moodle'] == ({'message': 'HTTP 502', 'code': '', 'unreachable': True, 'token': False}, False)
+        assert steps['login'] == (None, True)
+        assert steps['call'] == ({'assignments': [], 'warnings': []}, True)
+        assert steps['raw call'] == ({'feedback': {}}, True) and steps['null answer'] == (None, True)
+        assert steps['an error'] == ({'message': 'Error writing to database', 'code': 'dmlwriteexception',
+                                      'unreachable': False, 'token': False}, True)
+        assert steps['upload'] == (4321, True)
+        assert steps['upload refused'] == ({'message': 'File too big', 'code': '', 'unreachable': False, 'token': False}, True)
+        # a token Moodle no longer accepts is forgotten at once: connect again
+        assert steps['token refused'] == ({'message': 'Invalid token - token not found', 'code': 'invalidtoken',
+                                           'unreachable': False, 'token': True}, False)
+        assert steps['after it'] == (not_connected, False) and steps['login again'] == (None, True)
+        assert steps['upload with a dead token'][0]['token'] is True and steps['upload with a dead token'][1] is False
+        assert steps['login once more'] == (None, True) and steps['disconnected'] == (not_connected, False)
+
+        requests = out['requests']
+        assert len(requests) == len(script)
+        for request in requests:
+            assert request['options'] == {'method': 'POST', 'mode': 'cors', 'credentials': 'omit', 'redirect': 'error',
+                                          'referrerPolicy': 'no-referrer', 'cache': 'no-store'}
+            assert request['url'].startswith('https://m.example.org/moodle/') and '?' not in request['url']
+            assert 'tok-' not in request['url'] and 'pass' not in request['url']
+        login = requests[3]
+        assert login['url'] == 'https://m.example.org/moodle/login/token.php' and login['kind'] == 'URLSearchParams'
+        assert login['body'] == [['username', 'prof'], ['password', 'the pass&word'], ['service', 'moodle_mobile_app']]
+        call = requests[4]
+        assert call['url'] == 'https://m.example.org/moodle/webservice/rest/server.php' and call['kind'] == 'URLSearchParams'
+        assert call['body'] == [['wstoken', 'tok-1'], ['wsfunction', 'mod_assign_get_grades'], ['moodlewsrestformat', 'json'],
+                                ['assignmentids[0]', '7']]
+        assert requests[5]['body'] == [['wstoken', 'tok-1'], ['wsfunction', 'mod_assign_get_submission_status'],
+                                       ['moodlewsrestformat', 'json'], ['moodlewssettingraw', '1'],
+                                       ['moodlewssettingfileurl', '0'], ['assignid', '7'], ['userid', '3']]
+        upload = requests[8]
+        assert upload['url'] == 'https://m.example.org/moodle/webservice/upload.php' and upload['kind'] == 'FormData'
+        assert upload['body'] == [['token', 'tok-1'], ['itemid', '0'], ['filepath', '/'],
+                                  ['file_1', {'name': 'alice__dhcp.pdf', 'size': 10, 'text': '%PDF-1.4 x'}]]
+        # the token of each connection, never the one before
+        assert requests[10]['body'][0] == ['wstoken', 'tok-1'] and requests[12]['body'][0] == ['token', 'tok-2']

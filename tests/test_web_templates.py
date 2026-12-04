@@ -2432,7 +2432,8 @@ class TestBasePath:
     def test_requests_and_sockets_go_through_api_js(self):
         """api.js adds the sub-path to every request and WebSocket URL: no module calls fetch()
         itself (i18n.js does, with siteUrl()), and a module opening a WebSocket builds its URL
-        with wsUrl()."""
+        with wsUrl().  moodle_client.js alone calls another site, a Moodle server of web.toml
+        (tests/test_web_moodle.py: every address it asks starts with the URL of that server)."""
         api = (JS / 'api.js').read_text(encoding='utf-8')
         assert 'response = await fetch(siteUrl(url), options);' in api
         assert 'return scheme + window.location.host + siteUrl(path);' in api
@@ -2442,7 +2443,7 @@ class TestBasePath:
         for module in js_modules():
             name = module.relative_to(JS).as_posix()
             text = module.read_text(encoding='utf-8')
-            if name not in ('api.js', 'i18n.js'):
+            if name not in ('api.js', 'i18n.js', 'moodle_client.js'):
                 assert not re.search(r'\bfetch\(', text), name
             if 'new WebSocket(' in text:
                 assert 'wsUrl(' in text and not re.search(r"new WebSocket\(\s*[`'\"]", text), name

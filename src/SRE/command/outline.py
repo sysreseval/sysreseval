@@ -169,6 +169,43 @@ def _best_record(records: list) -> dict:
                                        -(datetime.fromisoformat(r['eval_date']).timestamp() if r['eval_date'] else 0)))
 
 
+def _group_email(records: list) -> str:
+    """The e-mail of the student of a group of records: the one address its records tell
+    (compared without case), ``''`` when none tells one **or when they tell several**: what
+    reads it hands a report to the student of that address, and must not be given one of two."""
+    emails = {}
+    for rec in records:
+        email = rec.get('email')
+        if isinstance(email, str) and email.strip():
+            emails.setdefault(email.strip().lower(), email.strip())
+    return next(iter(emails.values())) if len(emails) == 1 else ''
+
+
+def manifest_entry(pdf_path: Path, lab_name: str, login: str, records: list, best: dict,
+                   separate_instances: bool = False) -> dict:
+    """The entry of one PDF in the manifest of ``sre report outline --manifest``: the file, the
+    student (login, the first full name told, the e-mail of ``_group_email``), the lab (its
+    file name and its whole path), and of *best*, the best evaluation of the group: its host,
+    totals, mark (``None`` unless a number or a letter) and date.  The start of the instance
+    only with *separate_instances*, where a group is one instance."""
+    mark = best.get('mark')
+    return {
+        params.report_manifest_file_keyword: pdf_path.name,
+        params.login_keyword: login,
+        params.fullname_keyword: next((r['fullname'] for r in records if r.get('fullname')), ''),
+        params.email_keyword: _group_email(records),
+        params.report_manifest_lab_keyword: best['abbreviated_lab_name'],
+        params.report_manifest_lab_name_keyword: lab_name,
+        params.hostname_keyword: best['hostname'],
+        params.report_manifest_instance_start_keyword: (best['instance_start'] or None) if separate_instances else None,
+        params.report_manifest_grade_keyword: best['total_grade'],
+        params.report_manifest_max_grade_keyword: best['total_max'],
+        params.report_manifest_mark_keyword: mark if isinstance(mark, (int, float, str)) and not isinstance(mark, bool) else None,
+        params.report_manifest_maximum_mark_keyword: best.get('maximum_mark'),
+        params.eval_date_keyword: best['eval_date'],
+    }
+
+
 def _tt_str(v, lang='en') -> str:
     """Resolve a possibly-multilingual title/description to a plain string: the language asked,
     else English (a German report of a French lab with English texts), else the first one."""
@@ -592,7 +629,7 @@ def action_outline():
 def build_outline(records: list, *, pdf_dir: Path | None, summary_path=None, lang: str | None = None,
                   separate_instances: bool = False, bonus_in_prefix: bool = False, no_timeline: bool = False,
                   remaining_time: bool = False, no_parts: bool = False, user_info: dict | None = None,
-                  merge_hosts: bool = False, log=None, warn=None) -> list[Path]:
+                  merge_hosts: bool = False, log=None, warn=None, manifest: list | None = None) -> list[Path]:
     """The reports of *records* (``_record_of_raw`` dicts): one PDF per group of
     ``_group_records`` (per student, lab and host; per running instance with
     *separate_instances*) named ``<login>__<lab>__<host>[__<start>].pdf`` in *pdf_dir* (``None``:
@@ -603,7 +640,11 @@ def build_outline(records: list, *, pdf_dir: Path | None, summary_path=None, lan
     ``<lab>`` is the file name of the lab, or its whole path (``sre-dns1``) for the second of
     two labs that would give the same PDF name.  *log* receives the ``written:`` line of each PDF, *warn* the warnings and the error of a PDF
     that could not be written (that group is skipped); both silent when ``None``.  The paths of
-    the PDFs written are returned; an ``OSError`` of the summary save propagates."""
+    the PDFs written are returned; an ``OSError`` of the summary save propagates.
+
+    *manifest*, a list, receives one ``manifest_entry`` per PDF written, in the order of the
+    groups: who the report is about and the result of the best evaluation, for a program that
+    hands each PDF to its student (``sre report outline --manifest``).  ``None``: nothing."""
     log = log or (lambda text: None)
     warn = warn or (lambda text: None)
     if pdf_dir is not None:
@@ -677,6 +718,8 @@ def build_outline(records: list, *, pdf_dir: Path | None, summary_path=None, lan
                 continue
             written.append(pdf_path)
             log(_("written: {path}").format(path=pdf_path))
+            if manifest is not None:
+                manifest.append(manifest_entry(pdf_path, lab_name, login, recs, best, separate_instances))
 
         if sheet is not None:
             info = user_info.get(login) if user_info else None

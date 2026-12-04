@@ -19,9 +19,11 @@ PREFIXES = {'sheet': 'evaluations', 'outline': 'reports', 'summary': 'summary'}
 SPREADSHEETS = frozenset({'sheet', 'summary'})
 #: option of the request -> the flag of ``sre report`` (every option is a boolean).
 OPTION_FLAGS = {'separate_instances': '--separate-instances', 'bonus_in_prefix': '--bonus-in-prefix',
-                'no_timeline': '--no-timeline', 'remaining_time': '--remaining-time', 'no_parts': '--no-parts'}
-#: The options of the PDF reports alone: dropped for a spreadsheet.
-PDF_ONLY = frozenset({'no_timeline', 'remaining_time', 'no_parts'})
+                'no_timeline': '--no-timeline', 'remaining_time': '--remaining-time', 'no_parts': '--no-parts',
+                'manifest': '--manifest'}
+#: The options of the PDF reports alone: dropped for a spreadsheet.  ``manifest`` is the one of
+#: the Moodle dialog of the Archives page: the zip then tells whose report each PDF is.
+PDF_ONLY = frozenset({'no_timeline', 'remaining_time', 'no_parts', 'manifest'})
 #: The biggest request body (the app caps the other requests at the size of the answers).
 MAX_REPORT_BODY = 64 << 20
 MAX_FILENAME_PART = 60

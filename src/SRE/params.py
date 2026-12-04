@@ -906,6 +906,22 @@ running_lab_name_keyword = "running_lab_name"
 eval_date_keyword = "eval_date"
 re_eval_date_keyword = "re_eval_date"
 archive_engine_keyword = "container_engine"     # the container engine of the evaluated project; missing in an archive written before it was recorded
+# `sre report outline --manifest`: the member of the zip that tells, for each PDF, whose report it is
+# and the result of its best evaluation (read by the Archives page of the web site, which hands each
+# report to its student).  An entry also uses login_keyword, fullname_keyword, email_keyword,
+# hostname_keyword and eval_date_keyword
+report_manifest_name = "manifest.json"
+report_manifest_version = 1
+report_manifest_version_keyword = "version"
+report_manifest_reports_keyword = "reports"           # one entry per PDF, in the order of the PDFs
+report_manifest_file_keyword = "file"                 # the name of the PDF in the zip
+report_manifest_lab_keyword = "lab"                   # the file name of the lab, as in the name of the PDF
+report_manifest_lab_name_keyword = "lab_name"         # its whole path: two labs may have one file name
+report_manifest_instance_start_keyword = "instance_start"  # the start of the instance, with --separate-instances; else null
+report_manifest_grade_keyword = "grade"               # the total of the best evaluation
+report_manifest_max_grade_keyword = "max_grade"
+report_manifest_mark_keyword = "mark"                 # null when the evaluation has none
+report_manifest_maximum_mark_keyword = "maximum_mark"
 
 sysreseval_answers_updated_at = 'answers_updated_at'
 sysreseval_exam_time_remaining = 'exam_time_remaining'

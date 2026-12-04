@@ -576,6 +576,14 @@ msgstr ""
 "ne pas regrouper les lignes de notes du PDF par GradePart (liste à plat, "
 "sans sous-totaux)"
 
+msgid ""
+"outline: add manifest.json to the zip (for each PDF, its student and the "
+"result of the best evaluation) and store its members without compression"
+msgstr ""
+"outline : ajouter manifest.json au zip (pour chaque PDF, son étudiant et le "
+"résultat de la meilleure évaluation) et y ranger les fichiers sans "
+"compression"
+
 msgid "Total for {part}"
 msgstr "Total pour {part}"
 

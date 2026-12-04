@@ -276,6 +276,7 @@ root, write the file the link named.
 | `[sharing]` | | the shared projects (*Shared projects* below): `allowed` (`"no-by-default"`: the owner of a running project may share it with other students only once an instructor allowed it on the Watch page; `"yes-by-default"`: unless an instructor forbade it there), `request_timeout` (`2m`: how long a request to join waits for the owner's answer), `max_participants` (`4`: the students a project takes beside its owner); nothing is shared in anonymous mode |
 | `[site]` | none | the institution shown next to the SRE logo in the header of every page, the login page included: `logo` (the absolute path of an image file, JPG / PNG / SVG…, readable by `sre-web`, served at `/site/logo`), `name` (a string, or one per language: `{ fr = "IUT de Démo", en = "Demo Institute" }`, the first configured language when the page's one is missing), `url` (the page the two link to; none: plain text) |
 | `[bbb]` | none | the BigBlueButton server behind the **Webconf** button of the instructors (*Web conference* below): `url` (the server, or its `bigbluebutton/` / `bigbluebutton/api/` path) and `secret` (the shared secret of its API, `bbb-conf --secret`; both or none), `checksum` (`sha1`; `sha256` or `sha512` when the server is restricted to them), `welcome` (the welcome message of the client: a string, or one per language; the server's message by default), `record` (`false`), `mute_on_start` (`false`), `duration` (`0` = unlimited; a duration, `"2h"`: the server ends the meeting after it), `max_participants` (`0` = unlimited), `poll_interval` (`10s`: how often the participants and the ended meetings are read from the server), `[bbb.userdata]` (the `bbb_*` client settings sent with every join, e.g. `bbb_skip_check_audio = true`), `private_rooms` (`true`: the **Talk privately** button of an instructor on a student's project, *Private conversations* below; `false` removes it), `[bbb.private_userdata]` (the `bbb_*` client settings of the joins of a private conversation, over `[bbb.userdata]` and the portal's own) |
+| `[moodle]` | none | the Moodle servers of the **Moodle…** button of the Archives page (*Sending the reports to Moodle* below): `servers`, a list of `{ name = "…", url = "https://moodle.example.org" }` (the name shown to the instructors, 1 to 80 characters, and the address of the site, a path included when Moodle lives under one; `https` only, no user name, query or fragment; each name and each address once). The portal never contacts them: they are what the browser of an instructor may reach from that page |
 | `[[hosts]]` | required | one per pool host: `name` (what the URLs show), `url` of its agent, `token` of its `agent.toml`, `max_projects` (`25`); to wake it, `mac` (Wake-on-LAN) or `wake_command` (`{name}`, `{mac}` substituted); `power = true` lets the portal power it off; `enabled = false` keeps it polled without placing projects; `instructors_only = true` reserves it for the instructors' projects (a student is never placed there and does not see its labs; a project already running there stays reachable; outside the elastic pool, see *Reserved hosts*); `priority` (`"group:order"`, two integers from -9999 to 9999, `"0:0"`): a new project goes to the lowest group that has an available host and, in it, to the lowest order among the hosts without project; the lowest host is woken first, see *Priorities*; `total_usable_capacity` (`100`): the share of the memory and of the processors of the host its projects may fill, a percentage (an integer from 1 to 100), counted with `capacity = "resources"` only (*The load of a host*) |
 | `import` | none | other files merged into this one before it is checked: a path or a list of paths, relative to the directory of `web.toml`: a directory (its `*.toml` files, by name), a glob pattern (`"web.d/*.toml"`, possibly matching nothing) or a file. Tables merge, `[[hosts]]` entries add up; a key given in two files is refused, naming both; an imported file cannot `import` |
 
@@ -856,6 +857,96 @@ once. The Watch page reads the archive files of the running projects, not the ta
   without `[access_log.database]`, never asks for it: the files wait on the host. Whatever waited
   for more than a day is dropped when the queue is next read by the agent or written by `sre
   re-eval --update-web`, which then warns that the portal never took them.
+
+### Sending the reports to Moodle
+
+The **Moodle…** button of the Archives page puts the PDF report of each selected student in an
+assignment of a Moodle server, as the *feedback file* of that student, with the mark as the
+grade: what an instructor otherwise does by hand (download the reports, download the grading
+worksheet of the assignment, rename every PDF after the participant it is for, upload the zip and
+the worksheet). The button is there when `web.toml` names at least one server:
+
+```toml
+[moodle]
+servers = [
+    { name = "Moodle of the department", url = "https://moodle.example.org" },
+]
+```
+
+**Who talks to whom.** The portal builds the reports, as for the *PDF reports* button, and
+nothing else: it never contacts a Moodle server and holds no account there. The browser of the
+instructor talks to Moodle itself, with **the instructor's own Moodle login and password**,
+through Moodle's web services (the ones its mobile application uses). The password goes from
+the browser to the Moodle server and nowhere else; the token Moodle gives in return stays in the
+memory of the page until it is left or *Disconnect* is clicked. Neither ever reaches the portal
+(*Security* below), and what is done in Moodle is done by that teacher's account, with its
+rights, and appears under its name in Moodle's own logs.
+
+**What the Moodle server needs.** Its web services and its mobile service enabled (*Site
+administration > Mobile app > Mobile settings*: they are on most sites, since the Moodle
+application needs them), and a login by password for the instructors: a site whose accounts
+sign in through a single sign-on only gives no token for a password, and the button cannot be
+used there. Moodle 4.1 or later. The servers are listed by the administrator of the portal
+because the page must be allowed to reach them: the security policy of the Archives page of an
+instructor names them, and that of no other page does.
+
+**The assignment is made in Moodle.** Moodle's web services cannot create an activity, so the
+dialog sends into an assignment that exists. To make one for the occasion, its second step has a
+link that opens Moodle's own form for a new assignment of the chosen course in another tab, and
+says what to set there: *Submission types*: nothing ticked (the students hand nothing in);
+*Feedback types*: **Feedback files**; *Grade*: type *Point* and the maximum wanted. *Refresh*
+then lists it. To hold the results back, hide the activity: Moodle tells a student nothing of
+an activity they cannot see, and tells them when it is shown.
+
+**The three steps of the dialog.** Nothing is written to Moodle before the last button.
+
+1. **Connect**: the server, the login (the one of the portal is proposed) and the password.
+   One request per click and never a second try by itself: Moodle may lock an account after a
+   few wrong passwords. Moodle's own answer is shown when it refuses.
+2. **Assignment**: one of the courses of the instructor, one of its assignments. An assignment
+   that cannot take the reports says why and goes no further: the feedback type *Feedback files*
+   is off, the submissions are anonymous (nobody could be matched), the students submit in
+   groups, or a marking workflow is on (what was sent could not be read back before the grades
+   are released).
+3. **Students**: one row per report, with the participant of the assignment it goes to, how the
+   two were matched, the grade that will be sent and the one Moodle holds now. **Send** then
+   does one student at a time: the PDF is uploaded, the grade is saved with it, and what Moodle
+   shows for that student is read back; the row ends *Sent and verified* or *Failed* with the
+   reason. **Stop** ends after the student in hand, **Resume** sends the rows that are not
+   verified. When Moodle ends the connection meanwhile the dialog asks for the password again
+   and keeps the table.
+
+**Who gets which report.** A report is matched by itself with a participant only on **the same
+e-mail address** (the one of the archives against the one Moodle shows the teacher, whatever the
+case) or on **a Moodle user name equal to the login**; when the two disagree, on nobody. A
+participant with the same full name is *proposed*: the row is not ticked, and nothing is sent
+for it until the instructor ticks it. Every other report has a list of the participants left,
+for the instructor to choose from. A participant never gets two reports. A site that hides the
+e-mail addresses and the user names from its teachers leaves the names: every row is then the
+instructor's to confirm.
+
+**The grade.** The mark of the report brought to the maximum of the assignment (13.4 out of 20
+gives 6.7 in an assignment out of 10), rounded to two decimals; the cell can be changed, or
+emptied. Without a grade the file alone is sent and the grade the student already has stays:
+that is what happens for a report without a mark (a lab graded by letters) and for an assignment
+graded by a scale or not at all. Moodle drops a grade out of the range of the assignment without
+an error: the dialog refuses to send one, and the read-back after each student would show it.
+
+**What a student already has there.** The feedback files of the student in that assignment are
+replaced by the report (sending twice leaves one file); a feedback comment is kept as it is;
+the grade is replaced by the one sent. Moodle notifies the students of their grade as it does
+for a grade typed by hand.
+
+**One lab at a time.** An assignment holds one grade per student, so one sending is the reports
+of one lab: when the selection covers several, the dialog asks which. For the same reason one
+report per student is sent whatever the option *One report / row per project instance* says.
+The reports are the PDF reports the other button gives, with the other options of the bar.
+
+The reports come to the page in the zip of the *PDF reports* button with one more member,
+`manifest.json`, that says which student and which mark each PDF is for (`sre report outline
+--manifest`: [the command reference](cli.md)); the portal asks an agent for it only for this
+dialog, and a pool host whose agent is older than the option answers that request with an error
+the dialog shows (*The reports could not be prepared*): the other reports are not affected.
 
 ### User groups
 
@@ -2721,6 +2812,11 @@ What an instructor gets:
   of the pool from the stored rows (*The archives of the evaluations* above) in the language of
   the page, and is saved by the browser; the buttons read *Generating…* meanwhile, a few seconds
   for a class.
+  **Moodle.** When the site names Moodle servers (`[moodle]` of `web.toml`), a fourth button,
+  **Moodle…**, sends the PDF report and the mark of each selected student into an assignment of
+  one of them, as the feedback file and the grade of that student, with your own Moodle account:
+  connect, choose the course and the assignment (a link opens Moodle's form to make one), check
+  who gets what, send (*Sending the reports to Moodle* above).
 - **Pool** (the link in the header, `/pool`): every host of the pool, one row per host with its
   state as `sre-web-tool list` shows it (the seconds and the failed attempts of a wake), its
   projects and terminals, its load, its free memory, the cores its projects are counted for
@@ -3155,7 +3251,9 @@ once.
   sign-in (a change in the directory applies at the next sign-in: Logout, or the expiry); the
   state-changing calls need the `X-Requested-With: sre-web` header and the WebSockets a
   matching `Origin`; the pages carry a `Content-Security-Policy` (the origin of the BigBlueButton
-  server added to its `frame-src` when `[bbb]` is set: the only other origin a page may frame).
+  server added to its `frame-src` when `[bbb]` is set: the only other origin a page may frame;
+  the Moodle servers of `[moodle]` added to the `connect-src` of the Archives page of an
+  instructor, and of that page alone: the only other origins a script may call).
   These checks tell origins apart, not the applications of one host name: a portal served under
   a sub-path (`base_path`) trusts what else that host name serves (*Under a sub-path*).
 - In proxy mode nothing is stored in a cookie: every request carries the identity set by the
@@ -3300,8 +3398,26 @@ the host itself, not through `docker0`: the rule must let the loopback in too
 runs as `sreweb-x11` with no menu, no launcher and no key binding running a program of the host;
 the browser reaches a desktop through the owner check of the portal and of the agent.
 
+- **The Moodle account of an instructor** (*Sending the reports to Moodle*). The password typed
+  in the dialog of the Archives page is sent by the browser to the Moodle server chosen, and the
+  token Moodle answers with is kept in the memory of that page alone: neither is sent to the
+  portal, written in a cookie or a storage of the browser, nor put in an address. The requests
+  to Moodle carry no cookie and no `Referer`, and follow no redirect. The portal learns that
+  reports were made (the `report` line of the connection log, with the option `manifest`), not
+  where they went: what is written in Moodle is in Moodle's logs, under the teacher's name. The
+  servers a browser may reach are those the administrator listed, and only the Archives page of
+  an instructor may reach them: a student is told neither the list nor a policy that would let a
+  script of their page call one. A report goes by itself only to the participant with the same
+  e-mail address or user name; a match on the name alone waits for the instructor.
+
 ## Limitations
 
+- Sending the reports to Moodle needs an assignment made in Moodle first (its web services
+  create no activity) and a Moodle account that logs in with a password: on a site that signs in
+  through a single sign-on only, the reports are downloaded and put there by hand. The marks by
+  letters are not in the table of the archives: such a report goes without a grade. An e-mail
+  address the archives lack is not looked up in the directory: the user name, or the
+  instructor's choice, matches the student.
 - The saved projects are listed by a pool host: with every host powered off, the page shows the
   last list it had (flagged) and nothing can be restored until a host is up. A save made a
   moment ago through another portal may be missing from the list for the two minutes a host

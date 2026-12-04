@@ -1021,7 +1021,10 @@ class Mock:
         ``<login>__<lab>.pdf`` (per running instance with ``--separate-instances``:
         ``<login>__<lab>__<host>__<start>.pdf``), like the real command, and the summary
         ``outline.ods`` (``sheet`` and ``summary`` get the ODS ``mimetype`` member instead), so
-        that the tests see what reached the command."""
+        that the tests see what reached the command.  With ``--manifest`` (``outline``) the members
+        are stored and ``manifest.json`` is added: one entry per PDF, the student and the result
+        of the best record of its group (the highest grade, then the earliest), like the real
+        command."""
         if self.user_mode:
             error_quit("you're not allowed to run this command")
         try:
@@ -1034,17 +1037,19 @@ class Mock:
         args = self.args
         flags = [flag for flag, given in (('--separate-instances', args.separate_instances),
                                           ('--bonus-in-prefix', args.bonus_in_prefix), ('--no-timeline', args.no_timeline),
-                                          ('--remaining-time', args.remaining_time), ('--no-parts', args.no_parts)) if given]
+                                          ('--remaining-time', args.remaining_time), ('--no-parts', args.no_parts),
+                                          ('--manifest', args.manifest)) if given]
         if args.lang:
             flags.append(f'--lang {args.lang}')
+        manifest = args.manifest and args.kind == 'outline'
         buf = io.BytesIO()
-        with zipfile.ZipFile(buf, 'w', zipfile.ZIP_DEFLATED) as zf:
+        with zipfile.ZipFile(buf, 'w', zipfile.ZIP_STORED if manifest else zipfile.ZIP_DEFLATED) as zf:
             if args.kind in ('sheet', 'summary'):
                 zf.writestr('mimetype', 'application/vnd.oasis.opendocument.spreadsheet')
             zf.writestr('records.json', json.dumps(records))
             zf.writestr('flags.txt', '\n'.join(flags))
             if args.kind == 'outline':
-                names = set()
+                groups = {}
                 for r in records:
                     if not isinstance(r, dict):
                         continue
@@ -1052,16 +1057,46 @@ class Mock:
                     name = f"{r.get('login', '')}__{params.get_abbreviated_lab_name_from_running_lab_name(rln)}"
                     if args.separate_instances:
                         name += f"__{r.get('hostname', '')}__{params.get_start_date_string_from_running_lab_name(rln)}"
-                    names.add(name)
-                for name in sorted(names):
-                    zf.writestr(f'{name}.pdf', '%PDF-1.4 mock')
+                    groups.setdefault(name, []).append(r)
+                for name in sorted(groups):
+                    zf.writestr(f'{name}.pdf', f'%PDF-1.4 mock {name}' if manifest else '%PDF-1.4 mock')
                 zf.writestr('outline.ods', 'ods')
+                if manifest:
+                    zf.writestr(params.report_manifest_name, json.dumps({
+                        params.report_manifest_version_keyword: params.report_manifest_version,
+                        params.report_manifest_reports_keyword: [
+                            self._manifest_entry(f'{name}.pdf', groups[name]) for name in sorted(groups)]}))
         out = buf.getvalue()
         if args.output and args.output != '-':
             Path(args.output).write_bytes(out)
         else:
             sys.stdout.buffer.write(out)
             sys.stdout.buffer.flush()
+
+    def _manifest_entry(self, file: str, records: list) -> dict:
+        """The entry of one PDF stub in the manifest of ``sre report outline --manifest``, with
+        the keys of the real command (``SRE.command.outline.manifest_entry``)."""
+        best = min(records, key=lambda r: (-(r.get('grade') or 0), str(r.get('eval_date') or '')))
+        rln = str(best.get('running_lab_name', ''))
+        emails = {str(r.get('email') or '').strip().lower(): str(r.get('email') or '').strip()
+                  for r in records if str(r.get('email') or '').strip()}
+        mark = best.get('mark')
+        return {
+            params.report_manifest_file_keyword: file,
+            params.login_keyword: str(best.get('login', '')),
+            params.fullname_keyword: next((str(r['fullname']) for r in records if r.get('fullname')), ''),
+            params.email_keyword: next(iter(emails.values())) if len(emails) == 1 else '',
+            params.report_manifest_lab_keyword: params.get_abbreviated_lab_name_from_running_lab_name(rln),
+            params.report_manifest_lab_name_keyword: str(best.get('lab') or '').removesuffix('.py'),
+            params.hostname_keyword: str(best.get('hostname', '')),
+            params.report_manifest_instance_start_keyword: (
+                params.get_start_date_string_from_running_lab_name(rln) if self.args.separate_instances else None),
+            params.report_manifest_grade_keyword: best.get('grade') or 0,
+            params.report_manifest_max_grade_keyword: best.get('max_grade') or 0,
+            params.report_manifest_mark_keyword: mark if isinstance(mark, (int, float)) and not isinstance(mark, bool) else None,
+            params.report_manifest_maximum_mark_keyword: best.get('maximum_mark'),
+            params.eval_date_keyword: str(best.get('eval_date') or ''),
+        }
 
     def action_preload_images(self):
         """``sre preload-images [--progress] <file_or_dir...>`` (privileged only): the images of
@@ -1179,7 +1214,8 @@ def build_parser() -> argparse.ArgumentParser:
     parser_report = subparsers.add_parser('report')
     parser_report.add_argument('kind', choices=['sheet', 'outline', 'summary'])
     parser_report.add_argument('--lang', metavar='lang', default=None)
-    for flag in ('--separate-instances', '--bonus-in-prefix', '--no-timeline', '--remaining-time', '--no-parts'):
+    for flag in ('--separate-instances', '--bonus-in-prefix', '--no-timeline', '--remaining-time', '--no-parts',
+                 '--manifest'):
         parser_report.add_argument(flag, action='store_true')
     parser_report.add_argument('-o', '--output', metavar='file', default='-')
 

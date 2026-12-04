@@ -492,6 +492,31 @@ table.archive-answers thead th:first-child { width: 240px; }
 table.archive-answers th[scope="row"] { overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
                                         font-family: var(--mono); font-size: 12px; font-weight: normal; text-align: left; vertical-align: top; }
 table.archive-saved td.number { text-align: right; white-space: nowrap; }
+/* the Moodle dialog of the Archives page (moodle_dialog.js): three steps, the table of the
+   students scrolling inside the dialog.  After dialog.modal: same weight, the later rule wins. */
+dialog.moodle { width: 1000px; }
+dialog.moodle h2 { margin: 0 0 6px; font-size: 1.2em; }
+dialog.moodle .moodle-reports-line { margin: 0 0 6px; }
+.moodle-steps { display: flex; gap: 6px; margin: 0 0 8px; padding: 0; list-style: none; counter-reset: moodle-step; }
+.moodle-steps li { counter-increment: moodle-step; padding: 2px 10px; border: 1px solid var(--border-light); border-radius: 4px;
+                   color: var(--muted); }
+.moodle-steps li::before { content: counter(moodle-step) ". "; }
+.moodle-steps li[aria-current="step"] { border-color: var(--border); background: var(--bar-bg); color: inherit; font-weight: bold; }
+.moodle-error { margin: 6px 0; overflow-wrap: anywhere; }
+.moodle-form label { display: flex; align-items: center; gap: 8px; margin: 6px 0; }
+.moodle-form label > span:first-child { flex: 0 0 110px; }
+.moodle-form select, .moodle-form input { flex: 0 1 420px; min-width: 0; }
+.moodle-create { margin-top: 10px; padding: 8px 10px; border: 1px solid var(--border-light); border-radius: 4px; }
+.moodle-create p { margin: 0 0 4px; }
+.moodle-create ul { margin: 0; padding-left: 20px; }
+.moodle-lab { display: flex; align-items: center; gap: 8px; margin: 0 0 6px; }
+.moodle-table { max-height: 48vh; overflow: auto; }
+table.moodle-students { width: 100%; margin: 0; }
+table.moodle-students select { max-width: 320px; }
+table.moodle-students input.invalid { border-color: var(--danger); }
+table.moodle-students td.moodle-grade { white-space: nowrap; }
+table.moodle-students td.moodle-verified { background: var(--ok-bg); }
+table.moodle-students tr[data-status="failed"] td.error { background: var(--fail-bg); color: inherit; overflow-wrap: anywhere; }
 .evaluation-errors { margin: 4px 0; padding-left: 20px; }
 .evaluation-errors li.error { color: var(--danger); }
 .evaluation-errors li.warning { color: var(--muted); }
