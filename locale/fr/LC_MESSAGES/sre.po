@@ -612,6 +612,9 @@ msgstr "télécharger les images pour ce moteur de conteneurs seulement ; l'opti
 msgid "pull an image only when no engine of this host has it: an image the store of an engine lacks is copied from the store of another engine, and an image it has is left as it is"
 msgstr "ne télécharger une image que si aucun moteur de cette machine ne l'a : une image absente du stockage local d'un moteur est copiée depuis celui d'un autre moteur, et une image qu'il a est laissée telle quelle"
 
+msgid "with the Podman engine, also prepare each image for the first N uid ranges of this host, so that the first project of a range does not wait for the copy Podman makes of the image for that range (default: 0, none)"
+msgstr "avec le moteur Podman, préparer aussi chaque image pour les N premières plages d'uid de cette machine, pour que le premier projet d'une plage n'attende pas la copie que Podman fait de l'image pour cette plage (par défaut : 0, aucune)"
+
 msgid "lab .py file(s) or director(ies) to scan recursively"
 msgstr "fichiers projets sre (.py) ou répertoires à parcourir récursivement"
 

@@ -391,6 +391,8 @@ class TestStartStop:
         second, second_hash = _start(projects, labs_dir / 'non_privileged.py')
         ranges = {h: {c['Labels']['uid_range'] for c in _containers(h).values()} for h in (first_hash, second_hash)}
         assert all(len(r) == 1 for r in ranges.values()) and ranges[first_hash] != ranges[second_hash], ranges
+        # never the first range, whose ids are those of the files of the images in the store
+        assert '0' not in ranges[first_hash] | ranges[second_hash], ranges
         assert abs(_host_uid(first_hash, 'router') - _host_uid(second_hash, 'router')) >= 65536
         _stop(first, first_hash)
         # the second project is untouched by the stop of the first
@@ -556,6 +558,19 @@ class TestCommands:
         assert (r.returncode, r.stdout, r.stderr) == (3, 'out\n', 'err\n')
         r = _sre('exec', running_lab_name, 'nobody', 'true')
         assert r.returncode == 1 and 'device nobody is unknown' in r.stderr
+
+    def test_the_files_of_the_image_keep_their_owners(self, labs_dir, projects):
+        """In the first uid range of the account the files of an image owned by the user or the
+        group of id 1 (`daemon`: the at spool) were root's, and `at` failed for the first
+        project of a host: no project is given that range."""
+        running_lab_name, lab_hash = _start(projects, labs_dir / 'non_privileged.py')
+        rc, out = _run(running_lab_name, 'router',
+                       "stat -c '%U:%G %n' /var/spool/cron/atjobs /var/spool/cron/atspool /usr/bin/at /etc/at.deny"
+                       " && atq && echo true | at now + 2 days 2>&1 && atq | wc -l")
+        assert rc == 0, out
+        assert out.splitlines()[:4] == ['daemon:daemon /var/spool/cron/atjobs', 'daemon:daemon /var/spool/cron/atspool',
+                                        'daemon:daemon /usr/bin/at', 'root:daemon /etc/at.deny'], out
+        assert out.splitlines()[-1] == '1', out
 
     def test_the_owner_of_the_files_a_state_writes(self, labs_dir, projects):
         """A file of root is not given to root by a command of its own (the archive it comes in

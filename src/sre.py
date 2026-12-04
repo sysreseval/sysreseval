@@ -12,6 +12,17 @@ from SRE.utils import error_quit
 from SRE.utils_privileges import drop_privileges_temporarily, drop_privileges_permanently, root_only_at_entry
 
 
+def _count(text: str) -> int:
+    """An argument that counts something: an integer, 0 or more."""
+    try:
+        value = int(text)
+    except ValueError:
+        value = -1
+    if value < 0:
+        raise argparse.ArgumentTypeError(f"{text!r}: an integer, 0 or more, is expected")
+    return value
+
+
 # i18n — the catalog of the language of LANGUAGE / LC_ALL / LC_MESSAGES / LANG (fr, de), English without one.
 # Searches params.locale_dirs: <repo>/locale/ then <main_sre_dir>/locale/ on a checkout,
 # /usr/share/locale for the Debian package.
@@ -277,6 +288,11 @@ def parse_args():
                                 help=_('pull an image only when no engine of this host has it: an image the '
                                        'store of an engine lacks is copied from the store of another engine, '
                                        'and an image it has is left as it is'))
+    parser_preload.add_argument('--uid-ranges', dest='uid_ranges', type=_count, default=0, metavar='N',
+                                help=_('with the Podman engine, also prepare each image for the first N uid '
+                                       'ranges of this host, so that the first project of a range does not '
+                                       'wait for the copy Podman makes of the image for that range '
+                                       '(default: 0, none)'))
     parser_preload.add_argument('paths', nargs='+', metavar='file_or_dir',
                                 help=_('lab .py file(s) or director(ies) to scan recursively'))
 

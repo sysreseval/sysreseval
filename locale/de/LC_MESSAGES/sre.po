@@ -600,6 +600,9 @@ msgstr "die Images nur für diese Container-Engine herunterladen; die Option kan
 msgid "pull an image only when no engine of this host has it: an image the store of an engine lacks is copied from the store of another engine, and an image it has is left as it is"
 msgstr "ein Image nur dann herunterladen, wenn keine Engine dieses Rechners es hat: ein Image, das im lokalen Image-Speicher einer Engine fehlt, wird aus dem einer anderen Engine kopiert, und ein vorhandenes bleibt unverändert"
 
+msgid "with the Podman engine, also prepare each image for the first N uid ranges of this host, so that the first project of a range does not wait for the copy Podman makes of the image for that range (default: 0, none)"
+msgstr "mit der Podman-Engine jedes Image auch für die ersten N UID-Bereiche dieses Rechners vorbereiten, damit das erste Projekt eines Bereichs nicht auf die Kopie wartet, die Podman für diesen Bereich vom Image anlegt (Standard: 0, keine)"
+
 msgid "lab .py file(s) or director(ies) to scan recursively"
 msgstr "rekursiv zu durchsuchende Labordatei(en) (.py) oder Verzeichnis(se)"
 

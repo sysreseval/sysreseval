@@ -56,9 +56,10 @@ def pulls(monkeypatch):
     return pull
 
 
-def run(paths, *, progress=False, random_delay=0, user=False, engine=None, from_other_stores=False):
+def run(paths, *, progress=False, random_delay=0, user=False, engine=None, from_other_stores=False, uid_ranges=0):
     SRE.args = SimpleNamespace(paths=[str(p) for p in paths], progress=progress, random_delay=random_delay,
-                               user=user, debug=False, engine=engine, from_other_stores=from_other_stores)
+                               user=user, debug=False, engine=engine, from_other_stores=from_other_stores,
+                               uid_ranges=uid_ranges)
     preload_images.action_preload_images()
 
 
@@ -302,6 +303,96 @@ class TestEveryEngineOfTheHost:
         assert preload_images._pull_image('debian:12', 'podman') and preload_images._pull_image('debian:12')
         assert asked == ['podman', None]
         assert capsys.readouterr().out == "  pulling debian:12 (podman) …\n  pulling debian:12 …\n"
+
+
+class TestUidRanges:
+    """`--uid-ranges N`: once the images are there, each is made ready for the first N uid
+    ranges by the engines whose projects have a range each (Podman): the first project of a
+    range then does not wait for the copy of the image Podman makes for it."""
+
+    @pytest.fixture
+    def engines(self, monkeypatch):
+        """The engines of the host by name; what the Podman one was asked to prepare is in
+        ``engines.prepared``, and the images of ``engines.failing`` cannot be prepared."""
+        prepared, failing, asked = [], set(), []
+
+        def prepare(image, count):
+            prepared.append((image, count))
+            return (False, 'uid range 1: Error: no space left on device') if image in failing else (True, '')
+
+        def engine(name=None):
+            asked.append(name)
+            podman = (name or params.host_container_engine()) == params.container_engine_podman
+            return SimpleNamespace(prepares_uid_ranges=podman, prepare_uid_ranges=prepare)
+
+        monkeypatch.setattr(preload_images, 'get_engine', engine)
+        engine.prepared, engine.failing, engine.asked = prepared, failing, asked
+        return engine
+
+    @pytest.fixture
+    def podman(self, monkeypatch):
+        monkeypatch.setattr(params, 'container_engine', params.container_engine_podman)
+
+    def test_nothing_without_the_option(self, lab_dir, pulls, engines, podman, capsys):
+        run([lab_dir], progress=True)
+        captured = capsys.readouterr()
+        assert engines.prepared == [] and engines.asked == [] and 'preparing' not in captured.out
+        assert {e['status'] for e in events(captured.err)} == {'start', 'pull'}
+
+    @pytest.mark.parametrize('value', [0, True, '3', None, 2.0])
+    def test_only_a_positive_integer_asks_for_it(self, lab_dir, pulls, engines, podman, value):
+        run([lab_dir], uid_ranges=value)
+        assert engines.prepared == []
+
+    def test_each_image_once_the_images_are_there(self, lab_dir, pulls, engines, podman, capsys):
+        run([lab_dir], progress=True, uid_ranges=3)
+        assert engines.prepared == [(image, 3) for image in EXPECTED]
+        captured = capsys.readouterr()
+        total = 2 * len(EXPECTED)
+        steps = events(captured.err)
+        assert steps[0] == {'phase': 'preload', 'status': 'start', 'total': total}
+        assert steps[1:] == [{'phase': 'preload', 'status': 'pull', 'image': image, 'current': i, 'total': total}
+                             for i, image in enumerate(EXPECTED, 1)] + [
+            {'phase': 'preload', 'status': 'prepare', 'image': image, 'current': i, 'total': total}
+            for i, image in enumerate(EXPECTED, len(EXPECTED) + 1)]
+        lines = captured.out.splitlines()
+        assert lines[-len(EXPECTED) - 1:-1] == [f"  preparing {image} for 3 uid range(s) …" for image in EXPECTED]
+        assert lines[-1] == f"All {len(EXPECTED)} image(s) preloaded successfully."
+
+    def test_an_image_that_was_not_pulled_is_not_prepared(self, lab_dir, pulls, engines, podman, capsys):
+        pulls.failing = {'debian:12'}
+        with pytest.raises(SystemExit) as e:
+            run([lab_dir], progress=True, uid_ranges=2)
+        assert e.value.code == 1
+        assert engines.prepared == [(image, 2) for image in EXPECTED if image != 'debian:12']
+        # its step is still counted: the total told at the start holds
+        assert [s['image'] for s in events(capsys.readouterr().err) if s['status'] == 'prepare'] == EXPECTED
+
+    def test_a_range_that_cannot_be_prepared_is_no_error_of_the_preload(self, lab_dir, pulls, engines, podman, capsys):
+        engines.failing.add('alpine:3.20')
+        run([lab_dir], uid_ranges=2)
+        captured = capsys.readouterr()
+        assert engines.prepared == [(image, 2) for image in EXPECTED]
+        assert ("  warning: alpine:3.20: its uid ranges are not prepared:\n"
+                "uid range 1: Error: no space left on device\n") in captured.err
+        assert f"All {len(EXPECTED)} image(s) preloaded successfully." in captured.out
+
+    def test_only_the_engines_whose_projects_have_a_range_each(self, lab_dir, pulls, engines, monkeypatch, capsys):
+        monkeypatch.setattr(params, 'container_engine', params.container_engine_kathara)
+        monkeypatch.setattr(params, 'container_engines_allowed', ('kathara', 'podman'))
+        run([lab_dir], progress=True, uid_ranges=4)
+        assert engines.prepared == [(image, 4) for image in EXPECTED]
+        captured = capsys.readouterr()
+        assert f"  preparing {EXPECTED[0]} for 4 uid range(s) (podman) …" in captured.out
+        assert '(kathara) …' not in ''.join(line for line in captured.out.splitlines() if 'preparing' in line)
+        steps = events(captured.err)
+        assert steps[0]['total'] == 3 * len(EXPECTED) and len([s for s in steps if s['status'] == 'prepare']) == len(EXPECTED)
+
+    def test_a_host_whose_engine_has_no_range(self, lab_dir, pulls, engines, capsys):
+        run([lab_dir], progress=True, uid_ranges=4)     # Kathara alone: nothing to prepare
+        captured = capsys.readouterr()
+        assert engines.prepared == [] and 'preparing' not in captured.out
+        assert events(captured.err)[0]['total'] == len(EXPECTED)
 
 
 class FakeHost:

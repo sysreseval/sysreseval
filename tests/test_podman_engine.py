@@ -74,6 +74,14 @@ class Recorder:
         return [call for call in self.calls if call.argv[:len(words)] == list(words)]
 
 
+REAL_ID_MAPS = PodmanEngine._id_maps     # the engine of the tests is given the maps below
+
+# The user namespace of the account on the host of the tests: itself, then its subordinate
+# ids, enough for 32 projects and the range left to the images (what the set-up gives).
+NAMESPACE_UIDS = [(0, 1100, 1), (1, 20000000, 33 * 65536)]
+NAMESPACE_GIDS = [(0, 1100, 1), (1, 30000000, 33 * 65536)]
+
+
 @pytest.fixture
 def runtime_dir(tmp_path, monkeypatch):
     path = tmp_path / 'run'
@@ -105,9 +113,11 @@ def engine(tmp_path, monkeypatch, runtime_dir):
     monkeypatch.setattr(podman_engine.shutil, 'which', lambda program, path=None: f'/usr/bin/{program}')
     monkeypatch.setattr(PodmanEngine, '_host_has', staticmethod(lambda address: True))
     monkeypatch.setattr(PodmanEngine, '_namespace_alive', lambda self: True)
+    monkeypatch.setattr(PodmanEngine, '_id_maps', lambda self: (NAMESPACE_UIDS, NAMESPACE_GIDS))
     engine = PodmanEngine()
     engine.run = Recorder()
     engine.run.reply('podman', 'ps', stdout=b'[]')
+    engine.run.reply('podman', 'ps', '--all', '--quiet', stdout=b'')     # ids, one per line: none
     engine.run.reply('podman', 'inspect', stdout=b'111 222\n')
     engine.run.reply('systemd-run', function=open_hub_socket)
     engine._console = Consoles(engine.run)
@@ -848,9 +858,9 @@ class TestDeploy:
             '--cap-add', 'NET_ADMIN,NET_RAW,NET_BROADCAST,NET_BIND_SERVICE,SYS_ADMIN,MKNOD,AUDIT_WRITE',
             *[word for sysctl in DEFAULT_SYSCTLS for word in ('--sysctl', sysctl)],
             '--env', 'SRE_LAB_NAME', '--volume', '/pub/x/shared:/shared:rw',
-            '--uidmap', '0:1:65536', '--gidmap', '0:1:65536',
+            '--uidmap', '0:65537:65536', '--gidmap', '0:65537:65536',
             '--label', 'app=sre', '--label', 'name=pc1', '--label', f'lab_hash={HASH}',
-            '--label', 'shell=/bin/bash', '--label', 'uid_range=0', f'docker.io/{IMAGE}']
+            '--label', 'shell=/bin/bash', '--label', 'uid_range=1', f'docker.io/{IMAGE}']
         assert engine.run.calls[6].environment == {'SRE_LAB_NAME': 'latency'}
         # the interfaces between `init` and `start`, from the user namespace of Podman's monitor
         assert commands[9] == ['podman', 'inspect', '--format', '{{.State.ConmonPid}} {{.State.Pid}} {{.Id}}',
@@ -1103,24 +1113,65 @@ class TestUidRanges:
         assert self.uidmap(engine) == ('0:131073:65536', '0:131073:65536', 'uid_range=2')
         assert len({c.argv[c.argv.index('--uidmap') + 1] for c in engine.run.starting_with('podman', 'create')}) == 1
 
-    def test_the_root_of_a_machine_is_never_the_account(self, engine):
-        """Id 0 of the account's namespace is the account: a range starts at 1."""
+    def test_no_project_in_the_first_range(self, engine):
+        """Id 0 of the account's namespace is the account, and the ids from 1 are those the
+        files of the images have in the store: a map that starts at one of them leaves the
+        files of that id to the root of the machine (measured: from 1, those of `daemon`).
+        The first project of a host is in the second range, where no id of an image is."""
         engine.deploy(two_machines(engine))
-        assert self.uidmap(engine)[0] == '0:1:65536'
+        assert self.uidmap(engine) == ('0:65537:65536', '0:65537:65536', 'uid_range=1')
+
+    def test_a_project_of_before_in_the_first_range_is_in_nobodys_way(self, engine):
+        self.others(engine, 0)
+        engine.deploy(two_machines(engine))
+        assert self.uidmap(engine)[2] == 'uid_range=1'
 
     def test_no_range_left(self, engine, monkeypatch):
         monkeypatch.setattr(params, 'podman_uid_ranges', 2)
-        self.others(engine, 0, 1)
-        with pytest.raises(EngineError, match="2 projects already run on this host.*podman_uid_ranges = 2"):
+        self.others(engine, 1, 2)
+        with pytest.raises(EngineError) as error:
             engine.deploy(two_machines(engine))
+        assert str(error.value) == ("2 projects already run on this host, each in a uid range of its own "
+                                    "(podman_uid_ranges = 2 in params.py): close one first")
         assert engine.run.starting_with('podman', 'create') == []
+
+    def test_the_last_range_of_the_parameter_is_used(self, engine, monkeypatch):
+        monkeypatch.setattr(params, 'podman_uid_ranges', 2)
+        self.others(engine, 0, 1)
+        engine.deploy(two_machines(engine))
+        assert self.uidmap(engine) == ('0:131073:65536', '0:131073:65536', 'uid_range=2')
+
+    def test_an_account_without_the_range_to_spare_runs_one_project_fewer(self, engine, monkeypatch):
+        """Its subordinate ids are those of three ranges, for three projects: the first range is
+        not used, two are left."""
+        monkeypatch.setattr(params, 'podman_uid_ranges', 3)
+        three = ([(0, 1100, 1), (1, 20000000, 3 * 65536)], [(0, 1100, 1), (1, 30000000, 3 * 65536)])
+        monkeypatch.setattr(engine, '_id_maps', lambda: three)
+        assert engine._uid_ranges() == [1, 2]
+        self.others(engine, 1, 2)
+        with pytest.raises(EngineError, match=r"2 projects already run on this host.*podman_uid_ranges = 3 in "
+                                              r"params\.py; the subordinate ids of sre are enough for 2: "):
+            engine.deploy(two_machines(engine))
+
+    def test_a_range_must_be_whole_for_uids_and_for_gids(self, engine, monkeypatch):
+        monkeypatch.setattr(engine, '_id_maps', lambda: ([(0, 1100, 1), (1, 20000000, 4 * 65536)],
+                                                         [(0, 1100, 1), (1, 30000000, 3 * 65536 - 1)]))
+        assert engine._uid_ranges() == [1]
+
+    def test_an_account_with_a_single_range_keeps_it(self, engine, monkeypatch):
+        """Given by hand: there is no other range, the first one is used as before."""
+        monkeypatch.setattr(engine, '_id_maps', lambda: ([(0, 1100, 1), (1, 20000000, 65536)],
+                                                         [(0, 1100, 1), (1, 30000000, 65536)]))
+        assert engine._uid_ranges() == [0]
+        engine.deploy(two_machines(engine))
+        assert self.uidmap(engine) == ('0:1:65536', '0:1:65536', 'uid_range=0')
 
     @pytest.mark.parametrize('ranges', [1, 0, -3])
     def test_one_range_for_every_project(self, engine, monkeypatch, ranges):
         monkeypatch.setattr(params, 'podman_uid_ranges', ranges)
-        self.others(engine, 0, 0)
+        self.others(engine, 1, 1)
         engine.deploy(two_machines(engine))
-        assert self.uidmap(engine) == ('0:1:65536', '0:1:65536', 'uid_range=0')
+        assert self.uidmap(engine) == ('0:65537:65536', '0:65537:65536', 'uid_range=1')
 
     def test_the_ranges_are_locked_until_the_containers_exist(self, engine, monkeypatch):
         events = []
@@ -1132,6 +1183,64 @@ class TestUidRanges:
         engine.run.reply('podman', 'init', function=lambda argv: (events.append('init'), completed())[1])
         engine.deploy(two_machines(engine))
         assert events == [('lock', True, True), 'create', 'create', 'unlock', 'init', 'init']
+
+
+class TestPreparedUidRanges:
+    """Podman copies an image for each uid range that uses it, when the first container of the
+    range is created (some seconds): `sre preload-images --uid-ranges N` has it done before."""
+
+    def prepared(self, engine):
+        return [(c.argv[c.argv.index('--uidmap') + 1], c.argv[c.argv.index('--gidmap') + 1], c.argv[-1])
+                for c in engine.run.starting_with('podman', 'create')]
+
+    def test_a_container_is_created_in_each_range_and_removed(self, engine):
+        assert engine.prepare_uid_ranges(IMAGE, 2) == (True, '')
+        name = f'sre-prepare-{os.getpid()}-'
+        assert engine.run.commands == [
+            ['podman', 'ps', '--all', '--quiet', '--filter', 'label=app=sre-prepare'],
+            ['podman', 'create', '--name', name + '1', '--pull', 'never', '--network', 'none',
+             '--uidmap', '0:65537:65536', '--gidmap', '0:65537:65536', '--label', 'app=sre-prepare', f'docker.io/{IMAGE}'],
+            ['podman', 'rm', '--force', '--volumes', '--ignore', name + '1'],
+            ['podman', 'create', '--name', name + '2', '--pull', 'never', '--network', 'none',
+             '--uidmap', '0:131073:65536', '--gidmap', '0:131073:65536', '--label', 'app=sre-prepare', f'docker.io/{IMAGE}'],
+            ['podman', 'rm', '--force', '--volumes', '--ignore', name + '2']]
+
+    def test_it_is_no_machine_of_a_project(self, engine):
+        """No label of the engine: such a container holds no range and no wipe looks for it."""
+        engine.prepare_uid_ranges(IMAGE, 1)
+        create = engine.run.starting_with('podman', 'create')[0].argv
+        assert 'app=sre' not in create and not [word for word in create if word.startswith(('uid_range=', 'lab_hash='))]
+
+    @pytest.mark.parametrize('count, ranges', [(0, 0), (-1, 0), (3, 3), (40, 32)])
+    def test_as_many_ranges_as_asked_and_as_the_host_has(self, engine, count, ranges):
+        assert engine.prepare_uid_ranges(IMAGE, count) == (True, '')
+        assert len(self.prepared(engine)) == ranges
+
+    def test_the_first_range_is_never_prepared(self, engine, monkeypatch):
+        """An account with a single range runs its projects there: nothing to prepare, the
+        images are used as they are stored but for their owners."""
+        monkeypatch.setattr(engine, '_id_maps', lambda: ([(0, 1100, 1), (1, 20000000, 65536)],
+                                                         [(0, 1100, 1), (1, 30000000, 65536)]))
+        assert engine.prepare_uid_ranges(IMAGE, 4) == (True, '')
+        assert self.prepared(engine) == []
+
+    def test_what_a_killed_run_left_is_removed_first(self, engine):
+        engine.run.reply('podman', 'ps', '--all', '--quiet', stdout=b'0123abcd\n4567ef01\n')
+        engine.prepare_uid_ranges(IMAGE, 1)
+        assert engine.run.commands[1] == ['podman', 'rm', '--force', '--volumes', '--ignore', '0123abcd', '4567ef01']
+        assert engine.run.commands[2][:2] == ['podman', 'create']
+
+    def test_a_range_that_cannot_be_prepared(self, engine):
+        engine.run.reply('podman', 'create', returncode=125,
+                         stderr=b'Error: creating container storage: no space left on device\n')
+        ok, text = engine.prepare_uid_ranges(IMAGE, 3)
+        assert (ok, text) == (False, 'uid range 1: Error: creating container storage: no space left on device')
+        # what was created is removed all the same, and the other ranges are not tried
+        assert [argv[:2] for argv in engine.run.commands] == [['podman', 'ps'], ['podman', 'create'], ['podman', 'rm']]
+
+    def test_an_engine_that_is_not_set_up(self, engine, monkeypatch):
+        monkeypatch.setattr(engine, '_id_maps', lambda: (_ for _ in ()).throw(EngineError('no user namespace')))
+        assert engine.prepare_uid_ranges(IMAGE, 2) == (False, 'no user namespace')
 
 
 class TestIdsOfTheMachines:
@@ -1192,7 +1301,7 @@ class TestIdsOfTheMachines:
         # the next deployment of the process chooses for itself again
         engine.deploy(two_machines(engine))
         assert events == ['lock', 'create', 'create', 'unlock', 'lock', 'create', 'create', 'unlock']
-        assert 'uid_range=0' in engine.run.starting_with('podman', 'create')[-1].argv
+        assert 'uid_range=1' in engine.run.starting_with('podman', 'create')[-1].argv
 
     def test_a_reservation_is_given_up_when_the_deployment_fails(self, engine, maps, monkeypatch):
         closed = []
@@ -1209,7 +1318,7 @@ class TestIdsOfTheMachines:
         monkeypatch.setattr(params, 'podman_uid_ranges', 1 + 1)
         engine.run.reply('podman', 'ps', stdout=json.dumps(
             [{'Names': [f'sre_other{r}_m'], 'State': 'running', 'Labels': {'app': 'sre', 'uid_range': str(r)}}
-             for r in (0, 1)]).encode())
+             for r in (1, 2)]).encode())
         closed = []
         real_close = os.close
         monkeypatch.setattr(podman_engine.os, 'close', lambda fd: (closed.append(fd), real_close(fd))[1])
@@ -1219,12 +1328,14 @@ class TestIdsOfTheMachines:
 
     @pytest.mark.skipif(not os.path.exists('/proc/self/uid_map'), reason="needs /proc/<pid>/uid_map (Linux)")
     def test_the_maps_are_read_from_the_namespace_of_the_account(self, engine, monkeypatch):
+        monkeypatch.setattr(PodmanEngine, '_id_maps', REAL_ID_MAPS)
         monkeypatch.setattr(engine, '_pause_pid', lambda: os.getpid())
         uid_map, gid_map = engine._id_maps()
         assert uid_map and gid_map and all(len(line) == 3 and all(isinstance(v, int) for v in line)
                                            for line in uid_map + gid_map)
 
     def test_maps_that_cannot_be_read(self, engine, monkeypatch):
+        monkeypatch.setattr(PodmanEngine, '_id_maps', REAL_ID_MAPS)
         monkeypatch.setattr(engine, '_pause_pid', lambda: 2 ** 31 - 1)
         with pytest.raises(EngineError, match="cannot read the ids of the user namespace"):
             engine._id_maps()
@@ -1850,7 +1961,7 @@ class TestPrivilegedMachines:
         srv, client = (c.argv for c in engine.run.starting_with('podman', 'create'))
         at = srv.index('--cap-add')
         assert srv[at:at + 6] == ['--cap-add', 'all', '--security-opt', 'unmask=/proc/sys', '--systemd', 'always']
-        assert srv[srv.index('--uidmap') + 1] == '0:1:65536' and '--privileged' not in srv
+        assert srv[srv.index('--uidmap') + 1] == '0:65537:65536' and '--privileged' not in srv
         assert srv[-3:] == ['--entrypoint', '["/sbin/init"]', 'docker.io/sysreseval/init13:1.36']
         assert client[at:at + 2] == ['--cap-add',
                                      'NET_ADMIN,NET_RAW,NET_BROADCAST,NET_BIND_SERVICE,SYS_ADMIN,MKNOD,AUDIT_WRITE']

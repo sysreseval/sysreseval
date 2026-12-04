@@ -31,10 +31,13 @@ PRELOAD_COMMAND = 'preload-images'
 PROGRESS_OPTION = '--progress'
 #: ``[preload] from_other_stores``: an image is copied from another store of the host first.
 FROM_OTHER_STORES_OPTION = '--from-other-stores'
+#: ``[preload] uid_ranges``: each image is also made ready for that many uid ranges (Podman).
+UID_RANGES_OPTION = '--uid-ranges'
 PRELOAD_USER = 'root'           # the LOGNAME of the privileged call: no user is behind a preload
 #: The ``status`` of the ``preload`` events of ``sre preload-images --progress`` (``SRE/progress.py``).
 EVENT_START = 'start'
 EVENT_PULL = 'pull'
+EVENT_PREPARE = 'prepare'       # an image made ready for the uid ranges: a step like a pull
 EVENT_ERROR = 'error'
 STOP_GRACE = 5.0                # seconds a stopped preload gets to end before it is killed
 MAX_NAMED_IMAGES = 5            # the failed images named in the error (the others are counted)
@@ -148,6 +151,8 @@ class Preloader:
         log.info("preload of the images of %s", ', '.join(self.paths))
         try:
             options = [PROGRESS_OPTION] + ([FROM_OTHER_STORES_OPTION] if self.cfg.from_other_stores else [])
+            if self.cfg.uid_ranges > 0:
+                options.append(f'{UID_RANGES_OPTION}={self.cfg.uid_ranges}')
             run = await self.runner.stream(PRELOAD_USER, sre_args(PRELOAD_COMMAND, *self.paths, options=options),
                                            privileged=True, timeout=self.cfg.timeout)
         except OSError as e:
@@ -177,7 +182,7 @@ class Preloader:
         status = event.get('status')
         if status == EVENT_START:
             self.total = _count(event.get('total'))
-        elif status == EVENT_PULL:
+        elif status in (EVENT_PULL, EVENT_PREPARE):
             self.image = str(event.get('image', ''))
             self.current = _count(event.get('current'))
             self.total = _count(event.get('total')) or self.total

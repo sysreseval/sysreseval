@@ -942,6 +942,24 @@ class TestRootInTheDirectoriesOfAnAccount:
         assert (state / 'home').is_symlink()
 
 
+class TestTheUidRangesOfTheAccount:
+    """The Podman engine runs no project in the first uid range of the account (the ids the
+    files of the images have in its store): the set-up gives one range more than the projects."""
+    SETUP = (ROOT / 'scripts' / 'podman-setup.sh').read_text()
+
+    def test_one_range_more_than_the_projects(self):
+        assert 'count=$(( (ranges + 1) * RANGE_SIZE ))' in self.SETUP
+        assert 'the first one is left to the images' in self.SETUP
+
+    def test_an_account_given_fewer_ids_is_told_and_not_refused(self):
+        """What passed the set-up before still passes it: one project fewer, said in a note."""
+        assert 'needed=$((ranges * RANGE_SIZE))' in self.SETUP
+        at = self.SETUP.index('if [ "$2" -lt $(( (ranges + 1) * RANGE_SIZE )) ] && [ "$ranges" -gt 1 ]; then')
+        block = self.SETUP[at:self.SETUP.index('\n        fi\n', at)]
+        assert 'note "' in block and 'fail' not in block
+        assert '$((ranges - 1)) project(s) run at a time on this host, not $ranges' in block
+
+
 class TestHostWithoutDocker:
     """A host may run the Podman engine and have no Docker at all: the units start there, the
     package sysreseval-podman brings what the engine needs without bringing Docker, and the

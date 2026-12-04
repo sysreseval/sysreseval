@@ -121,11 +121,15 @@ user = "sreweb-x11"
 # from_other_stores: on a host with several container engines, each with an image store of its
 # own, an image the store of one lacks is copied from the store of another that has it instead
 # of being downloaded again (the store of an engine the host no longer allows counts too).
+# uid_ranges: with the Podman engine, each image is also made ready for the first N uid ranges
+# of the host (`sre preload-images --uid-ranges N`), so that the first project of a range does
+# not wait for the copy Podman makes of the image for it; 0: none.
 [preload]
 at_start = false
 # paths = ["/opt/sre/lab"]
 # timeout = "2h"
 # from_other_stores = false
+# uid_ranges = 0
 # What the running projects use, measured by this agent for the portal: their containers, the
 # memory and the processor time of each (read in its cgroup, version 2), and the processors the
 # whole host uses.  The portal learns from these figures what a project of each lab costs

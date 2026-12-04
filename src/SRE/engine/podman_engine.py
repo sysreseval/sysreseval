@@ -89,6 +89,9 @@ from .base import Engine, EngineError, MachineIds, SwitchModesUnsupported
 _CAPABILITIES = ("NET_ADMIN", "NET_RAW", "NET_BROADCAST", "NET_BIND_SERVICE", "SYS_ADMIN", "MKNOD", "AUDIT_WRITE")
 _RANGE_SIZE = 65536  # uids (and gids) of a project
 _APP = "sre"         # label `app` of every container of this engine, and the start of their names
+# label `app` and start of the name of a container made to prepare a uid range for an image
+# (`prepare_uid_ranges`): never a machine, never listed with the projects
+_PREPARE_APP = "sre-prepare"
 _UNIT_PREFIX = "srelab"   # start of the names of the units of this engine
 _NETWORKS_DIR = "sre-net"  # under the runtime directory of the account: <hash>/<index>/ per network
 _DEFAULT_SHELL = "/bin/bash"
@@ -671,22 +674,71 @@ class PodmanEngine(Engine):
         finally:
             self._report(self._pull_handler, "ended")
 
+    def _uid_ranges(self) -> list[int]:
+        """The uid ranges a project may be given, lowest first: 1 to ``podman_uid_ranges``,
+        those the user namespace of the account maps whole.
+
+        Never 0, the ids from 1 of the namespace: they are the ids the files of the images
+        have in the store of Podman (the user 1 of an image, `daemon`, is the id 1), and the
+        copy Podman makes of an image for a map leaves to the root of the machines every file
+        whose id is the first of the map.  Measured: with `--uidmap 0:1:65536` the files of
+        `daemon` are root's (`at` fails), with a map from 4 those of the group `adm`, with one
+        from 33 those of `www-data`; from 65537 on no id of an image is in the way.  The set-up
+        gives the account one range more than the projects it may run.  An account given a
+        single range by hand has only range 0: it is used, as before."""
+        ranges = max(1, int(params.podman_uid_ranges))
+        maps = self._id_maps()
+
+        def whole(index: int) -> bool:
+            first = 1 + index * _RANGE_SIZE
+            return all(sum(count for _, _, count in ids_of_range(id_map, first)) == _RANGE_SIZE for id_map in maps)
+
+        return [index for index in range(1, ranges + 1) if whole(index)] or [0]
+
     def _free_uid_range(self) -> int:
         """The lowest uid range no project holds (to be called with the ranges locked)."""
         ranges = max(1, int(params.podman_uid_ranges))
+        indexes = self._uid_ranges()
         if ranges == 1:
-            return 0
+            return indexes[0]
         held = set()
         for container in self._containers():
             try:
                 held.add(int(container["Labels"].get("uid_range")))
             except (TypeError, ValueError):
                 pass
-        for index in range(ranges):
+        for index in indexes:
             if index not in held:
                 return index
-        raise EngineError(f"{ranges} projects already run on this host, each in a uid range of its own "
-                          f"(podman_uid_ranges = {ranges} in params.py): close one first")
+        fewer = "" if len(indexes) == ranges else (f"; the subordinate ids of {params.sre_user} are enough "
+                                                   f"for {len(indexes)}: {params.podman_setup_hint}")
+        raise EngineError(f"{len(indexes)} projects already run on this host, each in a uid range of its own "
+                          f"(podman_uid_ranges = {ranges} in params.py{fewer}): close one first")
+
+    prepares_uid_ranges = True
+
+    def prepare_uid_ranges(self, image, count):
+        """Have Podman make now the copy of *image* it makes for each uid range that uses it,
+        for the first *count* ranges a project is given: a container is created with the map of
+        the range (the copy is made then, and stays with the image) and removed at once.  It
+        is no machine: another label, no network, never started."""
+        try:
+            left = self.podman(["ps", "--all", "--quiet", "--filter", f"label=app={_PREPARE_APP}"])
+            names = (left.stdout or b"").decode(errors="replace").split()
+            if names:   # what a run that was killed left
+                self.podman(["rm", "--force", "--volumes", "--ignore"] + names)
+            for index in [i for i in self._uid_ranges() if i][:max(0, int(count))]:
+                first = 1 + index * _RANGE_SIZE
+                name = f"{_PREPARE_APP}-{os.getpid()}-{index}"
+                created = self.podman(["create", "--name", name, "--pull", "never", "--network", "none",
+                                       "--uidmap", f"0:{first}:{_RANGE_SIZE}", "--gidmap", f"0:{first}:{_RANGE_SIZE}",
+                                       "--label", f"app={_PREPARE_APP}", qualified_image(image)])
+                self.podman(["rm", "--force", "--volumes", "--ignore", name])
+                if created.returncode != 0:
+                    return False, f"uid range {index}: {_message(created.stderr) or f'exit status {created.returncode}'}"
+        except EngineError as e:
+            return False, str(e)
+        return True, ""
 
     @staticmethod
     def _outside_interface(machine) -> str | None:

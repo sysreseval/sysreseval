@@ -108,9 +108,11 @@ def emit_project_created(running_lab_name: str):
 
 
 def emit_preload(status: str, **fields):
-    """One step of ``sre preload-images --progress``: ``start`` (``total`` images), ``pull``
+    """One step of ``sre preload-images --progress``: ``start`` (``total`` steps), ``pull``
     (``image``, ``current``, ``total``: the pull that begins), ``error`` (``image``: its pull
-    failed); the web agent reads them to say how far the preload of its host is."""
+    failed), and with ``--uid-ranges`` ``prepare`` (``image``, ``current``, ``total``: the
+    image being made ready for the uid ranges, counted after the pulls); the web agent reads
+    them to say how far the preload of its host is."""
     _emit({"phase": "preload", "status": status, **fields})
 
 

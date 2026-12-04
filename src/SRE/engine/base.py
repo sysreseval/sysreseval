@@ -280,6 +280,16 @@ class Engine(ABC):
         """Whether the store of the engine holds *image*.  False too when the store cannot be
         asked (the programs of the engine are not there, the caller may not reach it)."""
 
+    #: Whether :meth:`prepare_uid_ranges` has something to do with this engine.
+    prepares_uid_ranges = False
+
+    def prepare_uid_ranges(self, image: str, count: int) -> tuple[bool, str]:
+        """Make ready now what the first project of each of the first *count* uid ranges of
+        this host would otherwise wait for at its start, for *image*, which the store holds:
+        ``(whether it worked, what failed)``.  Nothing to do for an engine whose projects all
+        use the images as they are stored."""
+        return True, ""
+
     def store_is_up(self) -> bool:
         """Whether the store of the engine can be asked now without anything being started for
         it.  True for an engine whose store is on the host itself; an engine whose store is

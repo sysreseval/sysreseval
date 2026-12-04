@@ -336,9 +336,11 @@ if [ -z "$(range_of /etc/subuid)" ] && [ -z "$(range_of /etc/subgid)" ]; then
         first=$(( (end / RANGE_SIZE + 1) * RANGE_SIZE ))
         say "$first instead: the next multiple of $RANGE_SIZE above them"
     fi
-    count=$(( (ranges + 1) * RANGE_SIZE ))      # one range to spare for a container without a range of its own
+    # one range more than the projects: the first one is left to the images as Podman stores
+    # them (a project in it would see the files of the user of id 1 of an image as root's)
+    count=$(( (ranges + 1) * RANGE_SIZE ))
     last=$((first + count - 1))
-    say "$((ranges + 1)) ranges (one to spare for a container without a range of its own): $count ids, $first-$last"
+    say "$((ranges + 1)) ranges (the first one is left to the images, no project runs in it): $count ids, $first-$last"
     for id in "$first" "$last"; do
         ! getent passwd "$id" >/dev/null || fail "the uid $id is an account of this host: choose another PODMAN_SUBID_FIRST"
     done
@@ -351,6 +353,10 @@ else
         [ -n "${2:-}" ] || fail "$user has a range in /etc/subuid or /etc/subgid but none in $file"
         [ "$2" -ge "$needed" ] || fail "the range of $user in $file has $2 ids: $needed are needed for podman_uid_ranges = $ranges"
         [ -z "$verbose" ] || say "$file: $1-$(($1 + $2 - 1)), $2 ids: enough, kept"
+        # the first uid range is left to the images: without one range more, one project fewer
+        if [ "$2" -lt $(( (ranges + 1) * RANGE_SIZE )) ] && [ "$ranges" -gt 1 ]; then
+            note "the range of $user in $file has $2 ids: no project runs in the first uid range (the ids of the images as Podman stores them), so $((ranges - 1)) project(s) run at a time on this host, not $ranges (podman_uid_ranges). $(( (ranges + 1) * RANGE_SIZE )) ids give the $ranges."
+        fi
     done
 fi
 

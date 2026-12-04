@@ -1356,6 +1356,9 @@ class PreloadConfig:
     # an image the store of an engine lacks is copied from the store of another engine of the
     # host when one has it, instead of being downloaded (`sre preload-images --from-other-stores`)
     from_other_stores: bool = False
+    # with the Podman engine, each image is also made ready for the first N uid ranges of the
+    # host (`sre preload-images --uid-ranges N`): the first project of a range does not wait
+    uid_ranges: int = 0
 
 
 def _check_preload(p: PreloadConfig, path: str):
@@ -1364,6 +1367,8 @@ def _check_preload(p: PreloadConfig, path: str):
         raise ConfigError(f"{where}at_start must be true or false")
     if not isinstance(p.from_other_stores, bool):
         raise ConfigError(f"{where}from_other_stores must be true or false")
+    if not isinstance(p.uid_ranges, int) or isinstance(p.uid_ranges, bool) or p.uid_ranges < 0:
+        raise ConfigError(f"{where}uid_ranges must be an integer, 0 or more")
     if not isinstance(p.paths, list) or not all(isinstance(x, str) and x.startswith('/') for x in p.paths):
         raise ConfigError(f"{where}paths must be a list of absolute paths")
     if p.timeout <= 0:

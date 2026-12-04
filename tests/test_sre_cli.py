@@ -101,6 +101,15 @@ class TestParsing:
         assert sre_cli(['preload-images', 'labs']).args.from_other_stores is False
         assert sre_cli(['preload-images', '--engine', 'lxc', 'labs']).code == 2
 
+    def test_the_uid_ranges_of_a_preload(self, sre_cli):
+        """`--uid-ranges N`: how many uid ranges each image is made ready for; none by default."""
+        result = sre_cli(['preload-images', '--uid-ranges', '4', 'labs'])
+        assert result.code == 0 and result.events[-1] == 'action_preload_images' and result.args.uid_ranges == 4
+        assert sre_cli(['preload-images', '--uid-ranges=0', 'labs']).args.uid_ranges == 0
+        assert sre_cli(['preload-images', 'labs']).args.uid_ranges == 0
+        for wrong in ('-1', 'many', '2.5', ''):
+            assert sre_cli(['preload-images', f'--uid-ranges={wrong}', 'labs']).code == 2
+
     def test_an_engine_option_that_names_no_engine(self, sre_cli, capsys):
         result = sre_cli(['start', '--engine', 'lxc', 'mylab'])
         assert result.code == 2 and result.events == []

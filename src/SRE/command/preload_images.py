@@ -185,6 +185,25 @@ def _found_on_this_host(image: str, engine_name: str | None, unreachable: set) -
                for source_name in image_sources(image, engine_name, unreachable))
 
 
+def _uid_ranges() -> int:
+    """`--uid-ranges N`: how many uid ranges are prepared for each image (0: none).  Read
+    strictly: only a positive integer turns the preparation on."""
+    asked = getattr(SRE.args, 'uid_ranges', 0)
+    return asked if isinstance(asked, int) and not isinstance(asked, bool) and asked > 0 else 0
+
+
+def _prepare_uid_ranges(image: str, count: int, engine_name: str | None = None) -> bool:
+    """Have the engine *engine_name* make *image* ready for its first *count* uid ranges
+    (``Engine.prepare_uid_ranges``).  A failure is told and is no error of the preload: the
+    first project of a range then waits for it, as without the option."""
+    where = f" ({engine_name})" if engine_name else ""
+    print(f"  preparing {image} for {count} uid range(s){where} …", flush=True)
+    prepared, output = get_engine(engine_name).prepare_uid_ranges(image, count)
+    if not prepared:
+        print(f"  warning: {image}{where}: its uid ranges are not prepared:\n{output}", file=sys.stderr)
+    return prepared
+
+
 def _engines_to_preload() -> list:
     """The engines whose store gets the images: those named with `--engine` (once or several
     times, in the order given; the host must allow each), else every engine the host allows.
@@ -228,8 +247,14 @@ def action_preload_images():
         print(f"  {img}")
     # one pull per image and engine: each engine has a store of its own
     pulls = [(engine_name, image) for engine_name in engines for image in sorted(images)]
+    # `--uid-ranges N`: then one more step per image, for the engines whose projects each have
+    # a uid range and a copy of the image for it
+    uid_ranges = _uid_ranges()
+    prepares = [(engine_name, image) for engine_name in engines for image in sorted(images)
+                if get_engine(engine_name).prepares_uid_ranges] if uid_ranges else []
+    steps = len(pulls) + len(prepares)
     if progress:
-        emit_preload("start", total=len(pulls))
+        emit_preload("start", total=steps)
 
     if random_delay:
         delay = random.uniform(0, random_delay)
@@ -237,16 +262,24 @@ def action_preload_images():
         time.sleep(delay)
 
     errors = 0
+    failed = set()          # the (engine, image) the store did not get
     unreachable = set()     # the engines whose store did not answer: asked once
     for current, (engine_name, image) in enumerate(pulls, 1):
         if progress:
-            emit_preload("pull", image=image, current=current, total=len(pulls))
+            emit_preload("pull", image=image, current=current, total=steps)
         if from_other_stores and _found_on_this_host(image, engine_name, unreachable):
             continue
         if not (_pull_image(image) if engine_name is None else _pull_image(image, engine_name)):
             errors += 1
+            failed.add((engine_name, image))
             if progress:
                 emit_preload("error", image=image)
+
+    for current, (engine_name, image) in enumerate(prepares, len(pulls) + 1):
+        if progress:
+            emit_preload("prepare", image=image, current=current, total=steps)
+        if (engine_name, image) not in failed:
+            _prepare_uid_ranges(image, uid_ranges, engine_name)
 
     if errors:
         error_quit(f"{errors} image(s) failed to pull")

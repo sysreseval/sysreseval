@@ -58,6 +58,12 @@ class TestGetEngine:
         assert KatharaEngine.__abstractmethods__ == frozenset()
         assert Engine.__abstractmethods__, "the contract lists what an engine provides"
 
+    def test_an_engine_without_uid_ranges_has_none_to_prepare(self, engine):
+        """`sre preload-images --uid-ranges`: only an engine whose projects each have a uid range
+        (and a copy of the image for it) says it prepares them; the others are asked nothing."""
+        assert Engine.prepares_uid_ranges is False and engine.prepares_uid_ranges is False
+        assert engine.prepare_uid_ranges('sysreseval/base13:1.38', 4) == (True, '')
+
 
 class TestTheKatharaOfTheEngine:
     """Every method that acts on a daemon asks one place for Kathara: an engine whose daemon is

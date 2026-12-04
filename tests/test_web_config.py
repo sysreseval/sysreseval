@@ -793,6 +793,7 @@ class TestAgentConfig:
         cfg = agent_config_from_dict({'token': 't' * 32}, sre_exe='/x', state_dir='/y')
         assert cfg.preload.at_start is False and cfg.preload.paths == [] and cfg.preload.timeout == 7200.0
         assert cfg.preload.from_other_stores is False       # the images are downloaded, as before
+        assert cfg.preload.uid_ranges == 0                   # and no uid range is prepared
         assert 'preload' not in cfg.timeouts and 'preload-images' not in cfg.timeouts
         p = agent_config_from_dict({'token': 't' * 32, 'preload': {
             'at_start': True, 'paths': ['/opt/sre/lab', '/srv/labs/x.py'], 'timeout': '45m'}},
@@ -800,6 +801,8 @@ class TestAgentConfig:
         assert p.at_start is True and p.paths == ['/opt/sre/lab', '/srv/labs/x.py'] and p.timeout == 2700.0
         assert agent_config_from_dict({'token': 't' * 32, 'preload': {'from_other_stores': True}},
                                       sre_exe='/x', state_dir='/y').preload.from_other_stores is True
+        assert agent_config_from_dict({'token': 't' * 32, 'preload': {'uid_ranges': 8}},
+                                      sre_exe='/x', state_dir='/y').preload.uid_ranges == 8
         with pytest.raises(ValueError, match=r'\[preload\] must be a table'):
             agent_config_from_dict({'token': 't' * 32, 'preload': True}, sre_exe='/x', state_dir='/y')
 
@@ -808,6 +811,10 @@ class TestAgentConfig:
         ({'at_start': 'yes'}, 'at_start'),
         ({'from_other_stores': 'yes'}, 'from_other_stores'),
         ({'from_other_stores': 1}, 'from_other_stores'),
+        ({'uid_ranges': -1}, 'uid_ranges'),
+        ({'uid_ranges': True}, 'uid_ranges'),
+        ({'uid_ranges': '4'}, 'uid_ranges'),
+        ({'uid_ranges': 2.5}, 'uid_ranges'),
         ({'paths': '/opt/sre/lab'}, 'paths'),
         ({'paths': ['lab']}, 'paths'),
         ({'paths': [1]}, 'paths'),

@@ -628,6 +628,33 @@ class TestPreload:
                                                  str(tmp_path)], 'root')
         run(go())
 
+    def test_a_step_that_prepares_uid_ranges_counts_like_a_pull(self):
+        """The `prepare` events of `sre preload-images --uid-ranges` move the same counters as
+        the `pull` ones; an event the agent does not know moves nothing."""
+        from sreweb.agent.preload import Preloader
+        from sreweb.config import PreloadConfig
+        preloader = Preloader(None, PreloadConfig())
+        preloader._event({'phase': 'preload', 'status': 'start', 'total': 4})
+        preloader._event({'phase': 'preload', 'status': 'pull', 'image': 'debian:12', 'current': 2, 'total': 4})
+        preloader._event({'phase': 'preload', 'status': 'prepare', 'image': 'debian:12', 'current': 3, 'total': 4})
+        assert (preloader.current, preloader.total, preloader.image) == (3, 4, 'debian:12')
+        preloader._event({'phase': 'preload', 'status': 'of a later sre', 'image': 'x', 'current': 4, 'total': 9})
+        assert (preloader.current, preloader.total, preloader.image) == (3, 4, 'debian:12')
+
+    def test_the_uid_ranges_when_the_configuration_says_so(self, tmp_path):
+        """``[preload] uid_ranges``: the agent adds the option of `sre preload-images` that makes
+        each image ready for that many uid ranges; nothing of it without the key."""
+        async def go():
+            async with Harness(tmp_path, mock_env={'MOCK_PRELOAD_IMAGES': json.dumps(['debian:12'])},
+                               preload={'paths': [str(tmp_path)], 'uid_ranges': 4}) as h:
+                assert (await h.client.post('/v1/preload/request', headers=self.PORTAL)).status == 200
+                assert (await h.client.post('/v1/preload/start', headers=self.PORTAL)).status == 200
+                done = await preload_until(h, lambda p: p['state'] != 'running')
+                assert done['state'] == 'done'
+                privileged_call(h.entries()[0], ['preload-images', '--progress', '--uid-ranges=4', '--',
+                                                 str(tmp_path)], 'root')
+        run(go())
+
     def test_at_start_waits_for_its_turn_then_runs(self, tmp_path):
         images = ['debian:12', 'sysreseval/base:1.0', 'sysreseval/routing-frr:1.0']
         async def go():
