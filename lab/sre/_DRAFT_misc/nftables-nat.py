@@ -248,10 +248,11 @@ adresses dans leurs données (FTP, SIP) ne fonctionnent qu'avec des modules d'as
 **Comment lire ce cours.** La section @@ref:basics@@ résume nftables (hooks, tables, chaînes,
 règles, commande `nft`) : parcourez-la si le filtrage avec nftables vous est familier, lisez-la
 sinon. Les sections @@ref:conntrack@@ et @@ref:chains@@ valent pour toutes les traductions ; les
-sections @@ref:snat@@ à @@ref:redirect@@ traitent chacune d'un usage (sortir d'un réseau privé,
-publier un serveur, filtrer ce qui est traduit, répartir la charge, détourner vers un proxy) ; la
-section @@ref:observe@@ dit comment vérifier une traduction, et les deux dernières rassemblent les
-bonnes pratiques et les commandes.
+sections @@ref:snat@@ à @@ref:nat-filter@@ traitent chacune d'un usage, dans l'ordre des parties du
+TP (sortir d'un réseau privé, publier un serveur, répartir la charge, détourner vers un proxy,
+filtrer ce qui est traduit) ; la section @@ref:observe@@ dit comment vérifier une traduction, et
+les deux dernières rassemblent les bonnes pratiques et les commandes. Les sous-sections marquées
+« pour aller plus loin » ne servent pas au TP.
 """)
             + info_subtitle(tr("nftables en bref"), tag="basics")
             + tr("""
@@ -310,6 +311,16 @@ libres.
 - une **chaîne régulière** n'a pas de hook : on y arrive par un saut (`jump`, `goto`) depuis une
   autre chaîne de la même table.
 
+En ligne de commande :
+
+```
+nft add table <famille> <table>
+nft 'add chain <famille> <table> <chaîne> { type <type> hook <hook> priority <priorité>; policy <politique>; }'
+nft add chain <famille> <table> <chaîne>          # une chaîne régulière
+```
+
+Par exemple, la table `ip nat` et sa chaîne `postrouting` :
+
 ```
 nft add table ip nat
 nft 'add chain ip nat postrouting { type nat hook postrouting priority srcnat; policy accept; }'
@@ -343,6 +354,12 @@ Une **règle** est une suite de **critères** puis d'**actions**, évalués de g
 qu'un critère n'est pas satisfait, le paquet passe à la règle suivante. Les règles d'une chaîne
 sont évaluées **dans l'ordre**, et la première qui rend un verdict décide : l'ordre des règles
 fait partie de la politique.
+
+```
+nft add rule <famille> <table> <chaîne> <critères…> <actions…>
+```
+
+par exemple `nft add rule ip nat postrouting ip saddr 192.168.1.0/24 masquerade`.
 
 | critère | signification |
 |---------|---------------|
@@ -390,18 +407,36 @@ nft add table ip nat
 nft 'add chain ip nat prerouting { type nat hook prerouting priority dstnat; policy accept; }'
 nft 'add rule ip nat prerouting iifname "eth1" tcp dport 8080 dnat to 192.168.1.10:80'
 nft 'insert rule ip nat prerouting iifname "eth0" tcp dport 80 redirect to :3128'
-nft delete rule ip nat prerouting handle 7
+nft delete rule ip nat prerouting handle 3
 nft flush chain ip nat prerouting
 nft delete table ip nat
 nft flush ruleset
 ```
 
 - `add rule` ajoute la règle en **fin** de chaîne, `insert rule` en **tête** ;
-- `delete rule … handle 7` supprime la règle dont `nft -a list ruleset` affiche `# handle 7` ;
+- `delete rule … handle 3` supprime la règle dont `nft -a list ruleset` affiche `# handle 3` ;
   `flush chain` vide une chaîne, `delete table` supprime une table et tout son contenu, `flush
   ruleset` efface **toutes** les tables ;
 - **le shell passe avant `nft`** : les points-virgules, les guillemets et les accolades ont un
   sens pour lui. Dès qu'une commande en contient, entourez d'apostrophes tout ce qui suit `nft`.
+
+Le **handle** d'une règle est le numéro que `nft -a` affiche en fin de ligne :
+
+```
+r3:~# nft -a list chain ip nat prerouting
+table ip nat {
+        chain prerouting { # handle 1
+                type nat hook prerouting priority dstnat; policy accept;
+                iifname "eth1" tcp dport 8080 dnat to 192.168.1.10:80 # handle 2
+                iifname "eth1" tcp dport 8443 dnat to 192.168.1.10:443 # handle 3
+        }
+}
+```
+
+`nft insert rule ip nat prerouting handle 3 …` place une règle avant la règle 3, `add rule …
+handle 3` après ; `replace rule … handle 3` la remplace. Un handle n'est pas un numéro de ligne :
+il ne change pas quand on ajoute ou retire d'autres règles, et un handle qui n'existe pas donne
+`Error: Could not process rule: No such file or directory`.
 
 Sur un vrai routeur, les règles s'écrivent dans un **fichier**, dans la syntaxe qu'affiche `nft
 list ruleset` :
@@ -427,8 +462,10 @@ nft -f /etc/nftables.conf         # le charge
 
 Le chargement est **atomique** : le fichier est appliqué en entier ou, à la moindre erreur, pas
 du tout. Il commence par `flush ruleset` : sans cela, le recharger ajouterait ses règles une
-seconde fois à la suite des premières. `nft -s list ruleset > regles.nft` sauvegarde le jeu de
-règles en place (ajoutez `flush ruleset` en tête du fichier). Les règles tapées avec `nft` sont
+seconde fois à la suite des premières ; pour ne remplacer que sa propre table, il commence par
+`destroy table ip nat` à la place.
+`{ echo 'flush ruleset'; nft -s list ruleset; } > /etc/nftables.conf` sauvegarde le jeu de règles
+en place, `flush ruleset` en tête. Les règles tapées avec `nft` sont
 **volatiles** : elles disparaissent au redémarrage ; sous Debian, le service `nftables` charge
 `/etc/nftables.conf` au démarrage.
 """)
@@ -453,13 +490,13 @@ La traduction d'adresses repose entièrement sur le **suivi de connexion**
 L'entrée d'une connexion contient deux descriptions : le sens **aller** (*original*), tel que
 le premier paquet est arrivé, et le sens **retour** (*reply*), tel que les réponses sont
 attendues. Sans traduction, la seconde est le miroir de la première ; une traduction la modifie.
-La commande `conntrack -L` (paquet `conntrack`, quand il est installé) affiche les connexions
-suivies, chacune sur une ligne (coupée en deux ici) : le sens aller, puis le sens retour. Après
-un SNAT :
+La commande `conntrack -L` (paquet `conntrack`, installé sur les machines du TP) affiche les
+connexions suivies, chacune sur une ligne (coupée en deux ici) : le sens aller, puis le sens
+retour. Après un SNAT :
 
 ```
-tcp  6 431995 ESTABLISHED src=192.168.1.20 dst=198.51.100.7 sport=40312 dport=80
-                          src=198.51.100.7 dst=203.0.113.1 sport=80 dport=40312 [ASSURED]
+tcp      6 431995 ESTABLISHED src=192.168.1.20 dst=198.51.100.7 sport=40312 dport=80
+                              src=198.51.100.7 dst=203.0.113.1 sport=80 dport=40312 [ASSURED] mark=0 use=1
 ```
 
 le client `192.168.1.20` s'adresse à `198.51.100.7`, dont les réponses sont attendues vers
@@ -467,8 +504,8 @@ le client `192.168.1.20` s'adresse à `198.51.100.7`, dont les réponses sont at
 Après un DNAT du port 8080 du routeur vers le port 80 du serveur interne `192.168.1.10` :
 
 ```
-tcp  6 431990 ESTABLISHED src=198.51.100.7 dst=203.0.113.1 sport=51514 dport=8080
-                          src=192.168.1.10 dst=198.51.100.7 sport=80 dport=51514 [ASSURED]
+tcp      6 431990 ESTABLISHED src=198.51.100.7 dst=203.0.113.1 sport=51514 dport=8080
+                              src=192.168.1.10 dst=198.51.100.7 sport=80 dport=51514 [ASSURED] mark=0 use=1
 ```
 
 le client a visé `203.0.113.1:8080`, et les réponses sont attendues de `192.168.1.10:80`.
@@ -502,9 +539,9 @@ dans les familles `ip`, `ip6` et `inet`.
 | hook | priorité | traductions permises | paquets concernés |
 |------|----------|----------------------|-------------------|
 | `prerouting` | `dstnat` (-100) | `dnat`, `redirect` | ce qui **arrive** par une interface |
-| `output` | -100 | `dnat`, `redirect` | ce que le routeur **émet lui-même** |
+| `output` | `dstnat` (-100) | `dnat`, `redirect` | ce que le routeur **émet lui-même** |
 | `postrouting` | `srcnat` (100) | `snat`, `masquerade` | ce qui **part** par une interface |
-| `input` | 100 | `snat` | ce qui est **destiné au routeur** (rare) |
+| `input` | `srcnat` (100) | `snat` | ce qui est **destiné au routeur** (rare) |
 
 - le **DNAT** se fait **avant** la décision de routage : la destination doit être changée avant
   que le noyau décide si le paquet est pour lui ou à faire suivre, et par où l'envoyer ;
@@ -513,8 +550,9 @@ dans les familles `ip`, `ip6` et `inet`.
 - les paquets que le routeur émet lui-même ne passent pas par `prerouting` : un DNAT qui doit
   valoir pour eux s'écrit dans une chaîne `output` (section @@ref:nat-output@@).
 
-`nft` refuse une traduction placée au mauvais hook : un `dnat` ou un `redirect` en
-`postrouting`, un `masquerade` en `prerouting`.
+`nft` refuse une traduction placée au mauvais hook (un `dnat` ou un `redirect` en `postrouting`, un
+`masquerade` en `prerouting`) ou dans une chaîne de type `filter` :
+`Error: Could not process rule: Operation not supported`.
 
 ### @@sec:nat-table@@ Déclarer la table et ses chaînes
 
@@ -559,11 +597,13 @@ besoin. La politique reste `accept` : une chaîne `nat` traduit, elle ne filtre 
   filtrage se fait dans des chaînes de type `filter` (section @@ref:nat-filter@@) ;
 - le routeur doit **router** : `sysctl net.ipv4.ip_forward` doit afficher 1.
 
-### @@sec:nat-inet@@ Dans une table inet
+### @@sec:nat-inet@@ Dans une table inet (pour aller plus loin)
 
 Une table de la famille `inet` traduit IPv4 et IPv6 (depuis le noyau 5.2). Quand la traduction
-donne une adresse, on précise alors la version d'IP : `dnat ip to 192.168.1.10:80`, `snat ip to
-203.0.113.1`. `masquerade` et `redirect`, qui n'en donnent pas, s'écrivent sans changement.
+donne une adresse, on précise la version d'IP : `dnat ip to 192.168.1.10:80`, `snat ip to
+203.0.113.1`. Sans elle, `nft` refuse la règle et demande `dnat ip` ou `dnat ip6`, sauf si la règle
+teste déjà un champ IPv4 (`ip daddr …`) ; il la réaffiche de toute façon avec `dnat ip to`.
+`masquerade` et `redirect`, qui ne donnent pas d'adresse, s'écrivent sans changement.
 """)
             + info_subtitle(tr("SNAT et masquerade"), tag="snat")
             + tr("""
@@ -572,6 +612,12 @@ le réseau privé est `192.168.1.0/24`, du côté de l'interface `eth0` du route
 du côté de son interface `eth1`, dont l'adresse publique est `203.0.113.1`.
 
 ### @@sec:snat-to@@ snat : une adresse fixe
+
+```
+<critères…> snat to <adresse>
+```
+
+Par exemple :
 
 ```
 chain postrouting {
@@ -590,6 +636,12 @@ routeur reconnaît la connexion et rend la réponse à la bonne machine interne.
 laquelle la connexion sort.
 
 ```
+<critères…> masquerade
+```
+
+Par exemple :
+
+```
 ip saddr 192.168.1.0/24 oifname "eth1" masquerade
 ```
 
@@ -599,7 +651,7 @@ ip saddr 192.168.1.0/24 oifname "eth1" masquerade
 | à utiliser quand | l'adresse publique est fixe, ou l'interface en porte plusieurs | l'adresse n'est pas connue d'avance (DHCP, PPP…) |
 | hook | `postrouting` (et `input`) | `postrouting` seulement |
 
-### @@sec:snat-options@@ Ports, groupes d'adresses et options
+### @@sec:snat-options@@ Ports, groupes d'adresses et options (pour aller plus loin)
 
 - le routeur garde le **port source** quand il le peut ; si ce port sert déjà à une autre
   connexion traduite, il en choisit un autre : c'est ainsi que plusieurs machines partagent une
@@ -626,6 +678,13 @@ La traduction de la destination s'écrit dans la chaîne `prerouting`.
 ### @@sec:dnat-to@@ dnat : publier un serveur interne
 
 ```
+<critères…> dnat to <adresse>
+<critères…> dnat to <adresse>:<port>
+```
+
+Par exemple :
+
+```
 chain prerouting {
         type nat hook prerouting priority dstnat; policy accept;
         iifname "eth1" tcp dport 8080 dnat to 192.168.1.10:80
@@ -644,8 +703,41 @@ interne derrière l'adresse du routeur.
 | `ip daddr 203.0.113.1 tcp dport 8080 dnat to 192.168.1.10:80` | ne vaut que pour une des adresses du routeur, quelle que soit l'interface d'arrivée |
 
 Une traduction qui nomme un port (`:80`) exige que la règle dise le protocole : `tcp dport …`
-le fait. Restreignez la règle à ce que vous publiez (interface ou adresse visée, protocole,
-port) : un `dnat` sans critère enverrait au serveur tout ce qui arrive au routeur.
+le fait (sinon : `transport protocol mapping is only valid after transport protocol match`).
+Restreignez la règle à ce que vous publiez (interface ou adresse visée, protocole, port) : un
+`dnat` sans critère enverrait au serveur tout ce qui arrive au routeur.
+
+### @@sec:static-nat@@ NAT statique : une adresse publique pour une machine
+
+Quand le routeur dispose de **plusieurs adresses publiques**, il peut en consacrer une à une
+machine interne : c'est le NAT statique, ou « un pour un » (1:1). L'adresse publique `203.0.113.2`,
+seconde adresse de l'interface `eth1` du routeur, est ici celle du serveur `192.168.1.10` :
+
+```
+chain prerouting {
+        type nat hook prerouting priority dstnat; policy accept;
+        ip daddr 203.0.113.2 dnat to 192.168.1.10
+}
+chain postrouting {
+        type nat hook postrouting priority srcnat; policy accept;
+        ip saddr 192.168.1.10 oifname "eth1" snat to 203.0.113.2
+        ip saddr 192.168.1.0/24 oifname "eth1" masquerade
+}
+```
+
+- **ce qui entre** : tout ce qui est destiné à `203.0.113.2` est envoyé au serveur. La règle n'a
+  ni protocole ni port : tous les ports sont concernés, et conservés ;
+- **ce qui sort** : les connexions que le serveur ouvre partent sous cette même adresse. `snat
+  to` est ici nécessaire : `masquerade` prendrait l'adresse **principale** de l'interface (la
+  première, `203.0.113.1`) ;
+- **l'ordre** : la règle du serveur précède la règle générale du réseau. Placée après, elle ne
+  serait jamais atteinte, la règle `masquerade` convenant déjà aux connexions du serveur
+  (section @@ref:nat-rules@@) ;
+- le routeur doit **porter** l'adresse (`ip addr add 203.0.113.2/24 dev eth1`) : c'est lui qui
+  répond aux requêtes ARP qui la cherchent.
+
+Vu d'Internet, le serveur a alors sa propre adresse publique, dans les deux sens ; le filtrage de
+ce qui lui parvient reste l'affaire de la chaîne `forward` (section @@ref:nat-filter@@).
 
 ### @@sec:return-path@@ Le chemin du retour
 
@@ -697,84 +789,6 @@ chain postrouting {
 
 Le serveur ne voit plus alors que l'adresse du routeur pour ces clients internes ; l'autre
 solution est de leur faire résoudre le nom du service en l'adresse interne du serveur.
-
-### @@sec:static-nat@@ NAT statique : une adresse publique pour une machine
-
-Quand le routeur dispose de **plusieurs adresses publiques**, il peut en consacrer une à une
-machine interne : c'est le NAT statique, ou « un pour un » (1:1). L'adresse publique `203.0.113.2`,
-seconde adresse de l'interface `eth1` du routeur, est ici celle du serveur `192.168.1.10` :
-
-```
-chain prerouting {
-        type nat hook prerouting priority dstnat; policy accept;
-        ip daddr 203.0.113.2 dnat to 192.168.1.10
-}
-chain postrouting {
-        type nat hook postrouting priority srcnat; policy accept;
-        ip saddr 192.168.1.10 oifname "eth1" snat to 203.0.113.2
-        ip saddr 192.168.1.0/24 oifname "eth1" masquerade
-}
-```
-
-- **ce qui entre** : tout ce qui est destiné à `203.0.113.2` est envoyé au serveur. La règle n'a
-  ni protocole ni port : tous les ports sont concernés, et conservés ;
-- **ce qui sort** : les connexions que le serveur ouvre partent sous cette même adresse. `snat
-  to` est ici nécessaire : `masquerade` prendrait l'adresse **principale** de l'interface (la
-  première, `203.0.113.1`) ;
-- **l'ordre** : la règle du serveur précède la règle générale du réseau. Placée après, elle ne
-  serait jamais atteinte, la règle `masquerade` convenant déjà aux connexions du serveur
-  (section @@ref:nat-rules@@) ;
-- le routeur doit **porter** l'adresse (`ip addr add 203.0.113.2/24 dev eth1`) : c'est lui qui
-  répond aux requêtes ARP qui la cherchent.
-
-Vu d'Internet, le serveur a alors sa propre adresse publique, dans les deux sens ; le filtrage de
-ce qui lui parvient reste l'affaire de la chaîne `forward` (section @@ref:nat-filter@@).
-""")
-            + info_subtitle(tr("Traduction et filtrage"), tag="nat-filter")
-            + tr("""
-Sur un vrai routeur, la traduction (chaînes `nat`) et le filtrage (chaînes `filter`)
-cohabitent. Un routeur qui traduit sans filtrer fait suivre tout ce qu'il sait router, traduit ou
-non : c'est le filtre, et lui seul, qui décide de ce qui passe.
-
-### @@sec:what-forward-sees@@ Ce que voit la chaîne forward
-
-Les priorités (section @@ref:structure@@) fixent ce que chaque chaîne voit : le DNAT se fait en
-`prerouting`, **avant** le filtrage ; le SNAT en `postrouting`, **après** lui. Une chaîne
-`forward` de type `filter` voit donc les paquets **après le DNAT et avant le SNAT** :
-
-| connexion | ce que voit la chaîne `forward` |
-|-----------|---------------------------------|
-| du réseau interne vers l'extérieur (SNAT) | la source **d'origine** : l'adresse privée du client, pas l'adresse publique du routeur |
-| de l'extérieur vers un serveur publié (DNAT) | la destination **réelle** : l'adresse et le port du serveur interne, pas ceux du routeur |
-
-Il en va de même des réponses, puisque la traduction inverse se fait aux hooks symétriques
-(section @@ref:tuples@@) : la chaîne `forward` raisonne toujours sur les adresses **internes**.
-
-### @@sec:filter-rules@@ Les règles de filtrage d'un routeur qui traduit
-
-```
-table ip filter {
-        chain forward {
-                type filter hook forward priority filter; policy drop;
-                ct state established,related accept
-                iifname "eth0" oifname "eth1" accept
-                iifname "eth1" ip daddr 192.168.1.10 tcp dport 80 accept
-        }
-}
-```
-
-- la première règle accepte les réponses, dans les deux sens ;
-- la deuxième laisse sortir le réseau interne ;
-- la troisième ouvre le service publié, par son adresse et son port **internes** : le port 8080
-  du routeur n'apparaît pas dans le filtre. On peut aussi écrire `ct status dnat accept`, qui
-  accepte toute connexion à laquelle une règle de DNAT s'est appliquée : une seule règle pour
-  tous les services publiés.
-
-Une redirection de port demande donc **deux** règles : la traduction, dans une chaîne `nat`, et
-l'autorisation, dans la chaîne `forward`. Oublier la seconde est l'erreur la plus courante sur
-un routeur dont la politique est `drop`. De même, un trafic remis à un processus du routeur par
-`redirect` (section @@ref:redirect@@) arrive dans sa chaîne `input`, avec le port du processus
-comme destination : c'est ce port-là que le filtre doit ouvrir.
 """)
             + info_subtitle(tr("Dictionnaires et répartition de charge"), tag="load-balancing")
             + tr("""
@@ -845,7 +859,13 @@ hache plusieurs champs à la fois.
 ### @@sec:redirect-to@@ redirect : vers la machine elle-même
 
 **`redirect`** est un DNAT vers **la machine elle-même** : la destination devient l'adresse du
-routeur sur l'interface par laquelle le paquet est arrivé, et le port celui que l'on indique.
+routeur sur l'interface par laquelle le paquet est arrivé, et le port celui que l'on indique :
+
+```
+<critères…> redirect to :<port>
+```
+
+Par exemple :
 
 ```
 iifname "eth0" tcp dport 80 redirect to :3128
@@ -869,6 +889,52 @@ place du client. Les portails captifs des réseaux Wi-Fi publics fonctionnent ai
 
 Ses limites : le serveur final voit l'adresse du proxy, pas celle du client ; et HTTPS ne se
 laisse pas intercepter ainsi, le proxy n'ayant pas le certificat du serveur visé.
+""")
+            + info_subtitle(tr("Translation et filtrage"), tag="nat-filter")
+            + tr("""
+Sur un vrai routeur, la traduction (chaînes `nat`) et le filtrage (chaînes `filter`)
+cohabitent. Un routeur qui traduit sans filtrer fait suivre tout ce qu'il sait router, traduit ou
+non : c'est le filtre, et lui seul, qui décide de ce qui passe.
+
+### @@sec:what-forward-sees@@ Ce que voit la chaîne forward
+
+Les priorités (section @@ref:structure@@) fixent ce que chaque chaîne voit : le DNAT se fait en
+`prerouting`, **avant** le filtrage ; le SNAT en `postrouting`, **après** lui. Une chaîne
+`forward` de type `filter` voit donc les paquets **après le DNAT et avant le SNAT** :
+
+| connexion | ce que voit la chaîne `forward` |
+|-----------|---------------------------------|
+| du réseau interne vers l'extérieur (SNAT) | la source **d'origine** : l'adresse privée du client, pas l'adresse publique du routeur |
+| de l'extérieur vers un serveur publié (DNAT) | la destination **réelle** : l'adresse et le port du serveur interne, pas ceux du routeur |
+
+Il en va de même des réponses, puisque la traduction inverse se fait aux hooks symétriques
+(section @@ref:tuples@@) : la chaîne `forward` raisonne toujours sur les adresses **internes**.
+
+### @@sec:filter-rules@@ Les règles de filtrage d'un routeur qui traduit
+
+```
+table ip filter {
+        chain forward {
+                type filter hook forward priority filter; policy drop;
+                ct state established,related accept
+                iifname "eth0" oifname "eth1" accept
+                iifname "eth1" ip daddr 192.168.1.10 tcp dport 80 accept
+        }
+}
+```
+
+- la première règle accepte les réponses, dans les deux sens ;
+- la deuxième laisse sortir le réseau interne ;
+- la troisième ouvre le service publié, par son adresse et son port **internes** : le port 8080
+  du routeur n'apparaît pas dans le filtre. On peut aussi écrire `ct status dnat accept`, qui
+  accepte toute connexion à laquelle une règle de DNAT s'est appliquée : une seule règle pour
+  tous les services publiés.
+
+Une redirection de port demande donc **deux** règles : la traduction, dans une chaîne `nat`, et
+l'autorisation, dans la chaîne `forward`. Oublier la seconde est l'erreur la plus courante sur
+un routeur dont la politique est `drop`. De même, un trafic remis à un processus du routeur par
+`redirect` (section @@ref:redirect@@) arrive dans sa chaîne `input`, avec le port du processus
+comme destination : c'est ce port-là que le filtre doit ouvrir.
 """)
             + info_subtitle(tr("Observer et vérifier une traduction"), tag="observe")
             + tr("""
@@ -934,7 +1000,7 @@ nft monitor trace
 | le serveur reçoit la requête, le client n'a pas de réponse | la route de retour du serveur ne passe pas par le routeur (section @@ref:return-path@@) |
 | le serveur ne voit plus que l'adresse du routeur | un `masquerade` trop large traduit aussi ce qui entre (section @@ref:snat-scope@@) |
 | la traduction se fait, mais la connexion n'aboutit pas | sur un routeur qui filtre, la chaîne `forward` ne l'autorise pas (section @@ref:nat-filter@@) |
-| `nft` refuse la règle | une traduction dans une chaîne de type `filter`, ou au mauvais hook (section @@ref:nat-hooks@@) ; des guillemets ou des accolades que le shell a interprétés |
+| `nft` refuse la règle | `Operation not supported` : une traduction dans une chaîne de type `filter`, ou au mauvais hook (section @@ref:nat-hooks@@) ; `transport protocol mapping…` : un port traduit sans protocole dans la règle (section @@ref:dnat-to@@) ; des guillemets ou des accolades que le shell a interprétés |
 """)
             + info_subtitle(tr("Bonnes pratiques"), tag="practices")
             + tr("""
@@ -1000,7 +1066,7 @@ table ip filter {
 | proxy transparent | `iifname "eth0" tcp dport 80 redirect to :3128` |
 | filtrer ce qui est traduit | chaîne `forward` de type `filter` : `ip daddr 192.168.1.10 tcp dport 80 accept`, ou `ct status dnat accept` |
 | supprimer | `nft delete rule ip nat prerouting handle N`, `nft flush chain ip nat prerouting`, `nft delete table ip nat` |
-| fichier de règles | `nft -c -f fichier` (vérifier), `nft -f fichier` (charger) ; le fichier commence par `flush ruleset` et se charge d'un bloc |
+| fichier de règles | `nft -c -f fichier` (vérifier), `nft -f fichier` (charger) ; le fichier commence par `flush ruleset` et se charge d'un bloc ; `{ echo 'flush ruleset'; nft -s list ruleset; } > fichier` (sauvegarder) |
 | tests | `curl -s -m 3 http://ADRESSE:PORT/`, `tcpdump -n -i eth1 tcp port 80`, `sysctl net.ipv4.ip_forward`, `conntrack -L` |
 """)
         )
@@ -1294,7 +1360,7 @@ class Grade(Grade0):
             description=tr("""
 Lisez l'onglet **Informations** : il présente la traduction d'adresses avec nftables (suivi de
 connexion, chaînes de type `nat`, SNAT et masquerade, DNAT et redirection de port, NAT statique,
-*hairpin*, répartition de charge, `redirect` et proxy transparent, traduction et filtrage) et la
+*hairpin*, répartition de charge, `redirect` et proxy transparent, translation et filtrage) et la
 façon de vérifier une traduction.
 
 **La maquette** (onglet *Schéma*). Six petits sites sont reliés au réseau `wan`, qui joue
@@ -2458,10 +2524,11 @@ adresses dans leurs données (FTP, SIP) ne fonctionnent qu'avec des modules d'as
 **Comment lire ce cours.** La section @@ref:basics@@ résume nftables (hooks, tables, chaînes,
 règles, commande `nft`) : parcourez-la si le filtrage avec nftables vous est familier, lisez-la
 sinon. Les sections @@ref:conntrack@@ et @@ref:chains@@ valent pour toutes les traductions ; les
-sections @@ref:snat@@ à @@ref:redirect@@ traitent chacune d'un usage (sortir d'un réseau privé,
-publier un serveur, filtrer ce qui est traduit, répartir la charge, détourner vers un proxy) ; la
-section @@ref:observe@@ dit comment vérifier une traduction, et les deux dernières rassemblent les
-bonnes pratiques et les commandes.
+sections @@ref:snat@@ à @@ref:nat-filter@@ traitent chacune d'un usage, dans l'ordre des parties du
+TP (sortir d'un réseau privé, publier un serveur, répartir la charge, détourner vers un proxy,
+filtrer ce qui est traduit) ; la section @@ref:observe@@ dit comment vérifier une traduction, et
+les deux dernières rassemblent les bonnes pratiques et les commandes. Les sous-sections marquées
+« pour aller plus loin » ne servent pas au TP.
 """: """
 **Address translation** (NAT, *Network Address Translation*) means that a router **rewrites the
 IP addresses**, and often the ports, of the packets that cross it.
@@ -2504,10 +2571,11 @@ assistance modules of the kernel (*helpers*).
 **How to read this course.** Section @@ref:basics@@ sums up nftables (hooks, tables, chains,
 rules, the `nft` command): skim through it if filtering with nftables is familiar to you, read it
 otherwise. Sections @@ref:conntrack@@ and @@ref:chains@@ hold for every translation; sections
-@@ref:snat@@ to @@ref:redirect@@ each deal with one use (leaving a private network, publishing a
-server, filtering what is translated, balancing the load, diverting to a proxy); section
-@@ref:observe@@ says how to check a translation, and the last two gather the good practices and
-the commands.
+@@ref:snat@@ to @@ref:nat-filter@@ each deal with one use, in the order of the parts of the lab
+(leaving a private network, publishing a server, balancing the load, diverting to a proxy,
+filtering what is translated); section @@ref:observe@@ says how to check a translation, and the
+last two gather the good practices and the commands. The sub-sections marked "going further" are
+not needed for the lab.
 """,
     "nftables en bref": "nftables in brief",
     """
@@ -2566,6 +2634,16 @@ libres.
 - une **chaîne régulière** n'a pas de hook : on y arrive par un saut (`jump`, `goto`) depuis une
   autre chaîne de la même table.
 
+En ligne de commande :
+
+```
+nft add table <famille> <table>
+nft 'add chain <famille> <table> <chaîne> { type <type> hook <hook> priority <priorité>; policy <politique>; }'
+nft add chain <famille> <table> <chaîne>          # une chaîne régulière
+```
+
+Par exemple, la table `ip nat` et sa chaîne `postrouting` :
+
 ```
 nft add table ip nat
 nft 'add chain ip nat postrouting { type nat hook postrouting priority srcnat; policy accept; }'
@@ -2599,6 +2677,12 @@ Une **règle** est une suite de **critères** puis d'**actions**, évalués de g
 qu'un critère n'est pas satisfait, le paquet passe à la règle suivante. Les règles d'une chaîne
 sont évaluées **dans l'ordre**, et la première qui rend un verdict décide : l'ordre des règles
 fait partie de la politique.
+
+```
+nft add rule <famille> <table> <chaîne> <critères…> <actions…>
+```
+
+par exemple `nft add rule ip nat postrouting ip saddr 192.168.1.0/24 masquerade`.
 
 | critère | signification |
 |---------|---------------|
@@ -2646,18 +2730,36 @@ nft add table ip nat
 nft 'add chain ip nat prerouting { type nat hook prerouting priority dstnat; policy accept; }'
 nft 'add rule ip nat prerouting iifname "eth1" tcp dport 8080 dnat to 192.168.1.10:80'
 nft 'insert rule ip nat prerouting iifname "eth0" tcp dport 80 redirect to :3128'
-nft delete rule ip nat prerouting handle 7
+nft delete rule ip nat prerouting handle 3
 nft flush chain ip nat prerouting
 nft delete table ip nat
 nft flush ruleset
 ```
 
 - `add rule` ajoute la règle en **fin** de chaîne, `insert rule` en **tête** ;
-- `delete rule … handle 7` supprime la règle dont `nft -a list ruleset` affiche `# handle 7` ;
+- `delete rule … handle 3` supprime la règle dont `nft -a list ruleset` affiche `# handle 3` ;
   `flush chain` vide une chaîne, `delete table` supprime une table et tout son contenu, `flush
   ruleset` efface **toutes** les tables ;
 - **le shell passe avant `nft`** : les points-virgules, les guillemets et les accolades ont un
   sens pour lui. Dès qu'une commande en contient, entourez d'apostrophes tout ce qui suit `nft`.
+
+Le **handle** d'une règle est le numéro que `nft -a` affiche en fin de ligne :
+
+```
+r3:~# nft -a list chain ip nat prerouting
+table ip nat {
+        chain prerouting { # handle 1
+                type nat hook prerouting priority dstnat; policy accept;
+                iifname "eth1" tcp dport 8080 dnat to 192.168.1.10:80 # handle 2
+                iifname "eth1" tcp dport 8443 dnat to 192.168.1.10:443 # handle 3
+        }
+}
+```
+
+`nft insert rule ip nat prerouting handle 3 …` place une règle avant la règle 3, `add rule …
+handle 3` après ; `replace rule … handle 3` la remplace. Un handle n'est pas un numéro de ligne :
+il ne change pas quand on ajoute ou retire d'autres règles, et un handle qui n'existe pas donne
+`Error: Could not process rule: No such file or directory`.
 
 Sur un vrai routeur, les règles s'écrivent dans un **fichier**, dans la syntaxe qu'affiche `nft
 list ruleset` :
@@ -2683,8 +2785,10 @@ nft -f /etc/nftables.conf         # le charge
 
 Le chargement est **atomique** : le fichier est appliqué en entier ou, à la moindre erreur, pas
 du tout. Il commence par `flush ruleset` : sans cela, le recharger ajouterait ses règles une
-seconde fois à la suite des premières. `nft -s list ruleset > regles.nft` sauvegarde le jeu de
-règles en place (ajoutez `flush ruleset` en tête du fichier). Les règles tapées avec `nft` sont
+seconde fois à la suite des premières ; pour ne remplacer que sa propre table, il commence par
+`destroy table ip nat` à la place.
+`{ echo 'flush ruleset'; nft -s list ruleset; } > /etc/nftables.conf` sauvegarde le jeu de règles
+en place, `flush ruleset` en tête. Les règles tapées avec `nft` sont
 **volatiles** : elles disparaissent au redémarrage ; sous Debian, le service `nftables` charge
 `/etc/nftables.conf` au démarrage.
 """: """
@@ -2742,6 +2846,16 @@ empty at first, and the names of the tables and chains are free.
 - a **regular chain** has no hook: it is reached by a jump (`jump`, `goto`) from another
   chain of the same table.
 
+On the command line:
+
+```
+nft add table <family> <table>
+nft 'add chain <family> <table> <chain> { type <type> hook <hook> priority <priority>; policy <policy>; }'
+nft add chain <family> <table> <chain>            # a regular chain
+```
+
+For example, the `ip nat` table and its `postrouting` chain:
+
 ```
 nft add table ip nat
 nft 'add chain ip nat postrouting { type nat hook postrouting priority srcnat; policy accept; }'
@@ -2775,6 +2889,12 @@ A **rule** is a sequence of **matches** then **actions**, evaluated from left to
 as a match is not satisfied, the packet moves on to the next rule. The rules of a chain are
 evaluated **in order**, and the first one that returns a verdict decides: the order of the rules
 is part of the policy.
+
+```
+nft add rule <family> <table> <chain> <matches…> <actions…>
+```
+
+for example `nft add rule ip nat postrouting ip saddr 192.168.1.0/24 masquerade`.
 
 | match | meaning |
 |---------|---------------|
@@ -2822,18 +2942,36 @@ nft add table ip nat
 nft 'add chain ip nat prerouting { type nat hook prerouting priority dstnat; policy accept; }'
 nft 'add rule ip nat prerouting iifname "eth1" tcp dport 8080 dnat to 192.168.1.10:80'
 nft 'insert rule ip nat prerouting iifname "eth0" tcp dport 80 redirect to :3128'
-nft delete rule ip nat prerouting handle 7
+nft delete rule ip nat prerouting handle 3
 nft flush chain ip nat prerouting
 nft delete table ip nat
 nft flush ruleset
 ```
 
 - `add rule` adds the rule at the **end** of the chain, `insert rule` at the **head**;
-- `delete rule … handle 7` deletes the rule for which `nft -a list ruleset` shows `# handle 7`;
+- `delete rule … handle 3` deletes the rule for which `nft -a list ruleset` shows `# handle 3`;
   `flush chain` empties a chain, `delete table` deletes a table and all its content, `flush
   ruleset` erases **all** the tables;
 - **the shell comes before `nft`**: semicolons, quotes and braces mean something to it. As soon
   as a command contains any, put everything that follows `nft` between single quotes.
+
+The **handle** of a rule is the number `nft -a` shows at the end of the line:
+
+```
+r3:~# nft -a list chain ip nat prerouting
+table ip nat {
+        chain prerouting { # handle 1
+                type nat hook prerouting priority dstnat; policy accept;
+                iifname "eth1" tcp dport 8080 dnat to 192.168.1.10:80 # handle 2
+                iifname "eth1" tcp dport 8443 dnat to 192.168.1.10:443 # handle 3
+        }
+}
+```
+
+`nft insert rule ip nat prerouting handle 3 …` places a rule before rule 3, `add rule … handle 3`
+after it; `replace rule … handle 3` replaces it. A handle is not a line number: it does not change
+when other rules are added or removed, and a handle that does not exist gives
+`Error: Could not process rule: No such file or directory`.
 
 On a real router, the rules are written in a **file**, in the syntax that `nft list ruleset`
 prints:
@@ -2859,8 +2997,9 @@ nft -f /etc/nftables.conf         # loads it
 
 Loading is **atomic**: the file is applied as a whole or, at the slightest error, not at all. It
 starts with `flush ruleset`: without it, reloading it would add its rules a second time after the
-first ones. `nft -s list ruleset > rules.nft` saves the ruleset in place (add `flush ruleset` at
-the head of the file). The rules typed with `nft` are **volatile**: they disappear at reboot; on
+first ones; to replace only one's own table, it starts with `destroy table ip nat` instead.
+`{ echo 'flush ruleset'; nft -s list ruleset; } > /etc/nftables.conf` saves the ruleset in place,
+`flush ruleset` at its head. The rules typed with `nft` are **volatile**: they disappear at reboot; on
 Debian, the `nftables` service loads `/etc/nftables.conf` at boot.
 """,
     "NAT et suivi de connexion": "NAT and connection tracking",
@@ -2884,13 +3023,13 @@ La traduction d'adresses repose entièrement sur le **suivi de connexion**
 L'entrée d'une connexion contient deux descriptions : le sens **aller** (*original*), tel que
 le premier paquet est arrivé, et le sens **retour** (*reply*), tel que les réponses sont
 attendues. Sans traduction, la seconde est le miroir de la première ; une traduction la modifie.
-La commande `conntrack -L` (paquet `conntrack`, quand il est installé) affiche les connexions
-suivies, chacune sur une ligne (coupée en deux ici) : le sens aller, puis le sens retour. Après
-un SNAT :
+La commande `conntrack -L` (paquet `conntrack`, installé sur les machines du TP) affiche les
+connexions suivies, chacune sur une ligne (coupée en deux ici) : le sens aller, puis le sens
+retour. Après un SNAT :
 
 ```
-tcp  6 431995 ESTABLISHED src=192.168.1.20 dst=198.51.100.7 sport=40312 dport=80
-                          src=198.51.100.7 dst=203.0.113.1 sport=80 dport=40312 [ASSURED]
+tcp      6 431995 ESTABLISHED src=192.168.1.20 dst=198.51.100.7 sport=40312 dport=80
+                              src=198.51.100.7 dst=203.0.113.1 sport=80 dport=40312 [ASSURED] mark=0 use=1
 ```
 
 le client `192.168.1.20` s'adresse à `198.51.100.7`, dont les réponses sont attendues vers
@@ -2898,8 +3037,8 @@ le client `192.168.1.20` s'adresse à `198.51.100.7`, dont les réponses sont at
 Après un DNAT du port 8080 du routeur vers le port 80 du serveur interne `192.168.1.10` :
 
 ```
-tcp  6 431990 ESTABLISHED src=198.51.100.7 dst=203.0.113.1 sport=51514 dport=8080
-                          src=192.168.1.10 dst=198.51.100.7 sport=80 dport=51514 [ASSURED]
+tcp      6 431990 ESTABLISHED src=198.51.100.7 dst=203.0.113.1 sport=51514 dport=8080
+                              src=192.168.1.10 dst=198.51.100.7 sport=80 dport=51514 [ASSURED] mark=0 use=1
 ```
 
 le client a visé `203.0.113.1:8080`, et les réponses sont attendues de `192.168.1.10:80`.
@@ -2941,12 +3080,12 @@ Address translation relies entirely on **connection tracking**
 The entry of a connection holds two descriptions: the **original** direction, as the first
 packet arrived, and the **reply** direction, as the replies are expected. Without translation,
 the second is the mirror of the first; a translation modifies it. The command `conntrack -L`
-(package `conntrack`, when it is installed) shows the tracked connections, each on one line
-(split in two here): the original direction, then the reply direction. After a SNAT:
+(package `conntrack`, installed on the machines of the lab) shows the tracked connections, each
+on one line (split in two here): the original direction, then the reply direction. After a SNAT:
 
 ```
-tcp  6 431995 ESTABLISHED src=192.168.1.20 dst=198.51.100.7 sport=40312 dport=80
-                          src=198.51.100.7 dst=203.0.113.1 sport=80 dport=40312 [ASSURED]
+tcp      6 431995 ESTABLISHED src=192.168.1.20 dst=198.51.100.7 sport=40312 dport=80
+                              src=198.51.100.7 dst=203.0.113.1 sport=80 dport=40312 [ASSURED] mark=0 use=1
 ```
 
 the client `192.168.1.20` talks to `198.51.100.7`, whose replies are expected towards
@@ -2955,8 +3094,8 @@ to the client. After a DNAT of port 8080 of the router to port 80 of the interna
 `192.168.1.10`:
 
 ```
-tcp  6 431990 ESTABLISHED src=198.51.100.7 dst=203.0.113.1 sport=51514 dport=8080
-                          src=192.168.1.10 dst=198.51.100.7 sport=80 dport=51514 [ASSURED]
+tcp      6 431990 ESTABLISHED src=198.51.100.7 dst=203.0.113.1 sport=51514 dport=8080
+                              src=192.168.1.10 dst=198.51.100.7 sport=80 dport=51514 [ASSURED] mark=0 use=1
 ```
 
 the client aimed at `203.0.113.1:8080`, and the replies are expected from `192.168.1.10:80`.
@@ -2991,9 +3130,9 @@ dans les familles `ip`, `ip6` et `inet`.
 | hook | priorité | traductions permises | paquets concernés |
 |------|----------|----------------------|-------------------|
 | `prerouting` | `dstnat` (-100) | `dnat`, `redirect` | ce qui **arrive** par une interface |
-| `output` | -100 | `dnat`, `redirect` | ce que le routeur **émet lui-même** |
+| `output` | `dstnat` (-100) | `dnat`, `redirect` | ce que le routeur **émet lui-même** |
 | `postrouting` | `srcnat` (100) | `snat`, `masquerade` | ce qui **part** par une interface |
-| `input` | 100 | `snat` | ce qui est **destiné au routeur** (rare) |
+| `input` | `srcnat` (100) | `snat` | ce qui est **destiné au routeur** (rare) |
 
 - le **DNAT** se fait **avant** la décision de routage : la destination doit être changée avant
   que le noyau décide si le paquet est pour lui ou à faire suivre, et par où l'envoyer ;
@@ -3002,8 +3141,9 @@ dans les familles `ip`, `ip6` et `inet`.
 - les paquets que le routeur émet lui-même ne passent pas par `prerouting` : un DNAT qui doit
   valoir pour eux s'écrit dans une chaîne `output` (section @@ref:nat-output@@).
 
-`nft` refuse une traduction placée au mauvais hook : un `dnat` ou un `redirect` en
-`postrouting`, un `masquerade` en `prerouting`.
+`nft` refuse une traduction placée au mauvais hook (un `dnat` ou un `redirect` en `postrouting`, un
+`masquerade` en `prerouting`) ou dans une chaîne de type `filter` :
+`Error: Could not process rule: Operation not supported`.
 
 ### @@sec:nat-table@@ Déclarer la table et ses chaînes
 
@@ -3048,11 +3188,13 @@ besoin. La politique reste `accept` : une chaîne `nat` traduit, elle ne filtre 
   filtrage se fait dans des chaînes de type `filter` (section @@ref:nat-filter@@) ;
 - le routeur doit **router** : `sysctl net.ipv4.ip_forward` doit afficher 1.
 
-### @@sec:nat-inet@@ Dans une table inet
+### @@sec:nat-inet@@ Dans une table inet (pour aller plus loin)
 
 Une table de la famille `inet` traduit IPv4 et IPv6 (depuis le noyau 5.2). Quand la traduction
-donne une adresse, on précise alors la version d'IP : `dnat ip to 192.168.1.10:80`, `snat ip to
-203.0.113.1`. `masquerade` et `redirect`, qui n'en donnent pas, s'écrivent sans changement.
+donne une adresse, on précise la version d'IP : `dnat ip to 192.168.1.10:80`, `snat ip to
+203.0.113.1`. Sans elle, `nft` refuse la règle et demande `dnat ip` ou `dnat ip6`, sauf si la règle
+teste déjà un champ IPv4 (`ip daddr …`) ; il la réaffiche de toute façon avec `dnat ip to`.
+`masquerade` et `redirect`, qui ne donnent pas d'adresse, s'écrivent sans changement.
 """: """
 Translation rules are placed in base chains of **type `nat`**, and nowhere else: `nft` refuses
 a translation in a chain of type `filter`. The `nat` type exists in the families `ip`, `ip6`
@@ -3063,9 +3205,9 @@ and `inet`.
 | hook | priority | translations allowed | packets concerned |
 |------|----------|----------------------|-------------------|
 | `prerouting` | `dstnat` (-100) | `dnat`, `redirect` | what **arrives** through an interface |
-| `output` | -100 | `dnat`, `redirect` | what the router **sends itself** |
+| `output` | `dstnat` (-100) | `dnat`, `redirect` | what the router **sends itself** |
 | `postrouting` | `srcnat` (100) | `snat`, `masquerade` | what **leaves** through an interface |
-| `input` | 100 | `snat` | what is **destined to the router** (rare) |
+| `input` | `srcnat` (100) | `snat` | what is **destined to the router** (rare) |
 
 - **DNAT** is done **before** the routing decision: the destination must be changed before
   the kernel decides whether the packet is for it or to be forwarded, and where to send it;
@@ -3074,8 +3216,9 @@ and `inet`.
 - the packets the router sends itself do not go through `prerouting`: a DNAT that must hold for
   them is written in an `output` chain (section @@ref:nat-output@@).
 
-`nft` refuses a translation placed at the wrong hook: a `dnat` or a `redirect` in
-`postrouting`, a `masquerade` in `prerouting`.
+`nft` refuses a translation placed at the wrong hook (a `dnat` or a `redirect` in `postrouting`, a
+`masquerade` in `prerouting`) or in a chain of type `filter`:
+`Error: Could not process rule: Operation not supported`.
 
 ### @@sec:nat-table@@ Declaring the table and its chains
 
@@ -3120,11 +3263,13 @@ declared. The policy stays `accept`: a `nat` chain translates, it does not filte
   is done in chains of type `filter` (section @@ref:nat-filter@@);
 - the router must **route**: `sysctl net.ipv4.ip_forward` must print 1.
 
-### @@sec:nat-inet@@ In an inet table
+### @@sec:nat-inet@@ In an inet table (going further)
 
 A table of the `inet` family translates IPv4 and IPv6 (since kernel 5.2). When the translation
-gives an address, the IP version is then specified: `dnat ip to 192.168.1.10:80`, `snat ip to
-203.0.113.1`. `masquerade` and `redirect`, which give none, are written unchanged.
+gives an address, the IP version is specified: `dnat ip to 192.168.1.10:80`, `snat ip to
+203.0.113.1`. Without it, `nft` refuses the rule and asks for `dnat ip` or `dnat ip6`, unless the
+rule already matches an IPv4 field (`ip daddr …`); it lists it with `dnat ip to` anyway.
+`masquerade` and `redirect`, which give no address, are written unchanged.
 """,
     "SNAT et masquerade": "SNAT and masquerade",
     """
@@ -3133,6 +3278,12 @@ le réseau privé est `192.168.1.0/24`, du côté de l'interface `eth0` du route
 du côté de son interface `eth1`, dont l'adresse publique est `203.0.113.1`.
 
 ### @@sec:snat-to@@ snat : une adresse fixe
+
+```
+<critères…> snat to <adresse>
+```
+
+Par exemple :
 
 ```
 chain postrouting {
@@ -3151,6 +3302,12 @@ routeur reconnaît la connexion et rend la réponse à la bonne machine interne.
 laquelle la connexion sort.
 
 ```
+<critères…> masquerade
+```
+
+Par exemple :
+
+```
 ip saddr 192.168.1.0/24 oifname "eth1" masquerade
 ```
 
@@ -3160,7 +3317,7 @@ ip saddr 192.168.1.0/24 oifname "eth1" masquerade
 | à utiliser quand | l'adresse publique est fixe, ou l'interface en porte plusieurs | l'adresse n'est pas connue d'avance (DHCP, PPP…) |
 | hook | `postrouting` (et `input`) | `postrouting` seulement |
 
-### @@sec:snat-options@@ Ports, groupes d'adresses et options
+### @@sec:snat-options@@ Ports, groupes d'adresses et options (pour aller plus loin)
 
 - le routeur garde le **port source** quand il le peut ; si ce port sert déjà à une autre
   connexion traduite, il en choisit un autre : c'est ainsi que plusieurs machines partagent une
@@ -3187,6 +3344,12 @@ outside on the side of its `eth1` interface, whose public address is `203.0.113.
 ### @@sec:snat-to@@ snat: a fixed address
 
 ```
+<matches…> snat to <address>
+```
+
+For example:
+
+```
 chain postrouting {
         type nat hook postrouting priority srcnat; policy accept;
         ip saddr 192.168.1.0/24 oifname "eth1" snat to 203.0.113.1
@@ -3204,6 +3367,12 @@ machine.
 through which the connection leaves.
 
 ```
+<matches…> masquerade
+```
+
+For example:
+
+```
 ip saddr 192.168.1.0/24 oifname "eth1" masquerade
 ```
 
@@ -3213,7 +3382,7 @@ ip saddr 192.168.1.0/24 oifname "eth1" masquerade
 | to be used when | the public address is fixed, or the interface carries several | the address is not known in advance (DHCP, PPP…) |
 | hook | `postrouting` (and `input`) | `postrouting` only |
 
-### @@sec:snat-options@@ Ports, address pools and options
+### @@sec:snat-options@@ Ports, address pools and options (going further)
 
 - the router keeps the **source port** when it can; if that port is already used by another
   translated connection, it picks another one: this is how several machines share a single
@@ -3240,6 +3409,13 @@ La traduction de la destination s'écrit dans la chaîne `prerouting`.
 ### @@sec:dnat-to@@ dnat : publier un serveur interne
 
 ```
+<critères…> dnat to <adresse>
+<critères…> dnat to <adresse>:<port>
+```
+
+Par exemple :
+
+```
 chain prerouting {
         type nat hook prerouting priority dstnat; policy accept;
         iifname "eth1" tcp dport 8080 dnat to 192.168.1.10:80
@@ -3258,8 +3434,41 @@ interne derrière l'adresse du routeur.
 | `ip daddr 203.0.113.1 tcp dport 8080 dnat to 192.168.1.10:80` | ne vaut que pour une des adresses du routeur, quelle que soit l'interface d'arrivée |
 
 Une traduction qui nomme un port (`:80`) exige que la règle dise le protocole : `tcp dport …`
-le fait. Restreignez la règle à ce que vous publiez (interface ou adresse visée, protocole,
-port) : un `dnat` sans critère enverrait au serveur tout ce qui arrive au routeur.
+le fait (sinon : `transport protocol mapping is only valid after transport protocol match`).
+Restreignez la règle à ce que vous publiez (interface ou adresse visée, protocole, port) : un
+`dnat` sans critère enverrait au serveur tout ce qui arrive au routeur.
+
+### @@sec:static-nat@@ NAT statique : une adresse publique pour une machine
+
+Quand le routeur dispose de **plusieurs adresses publiques**, il peut en consacrer une à une
+machine interne : c'est le NAT statique, ou « un pour un » (1:1). L'adresse publique `203.0.113.2`,
+seconde adresse de l'interface `eth1` du routeur, est ici celle du serveur `192.168.1.10` :
+
+```
+chain prerouting {
+        type nat hook prerouting priority dstnat; policy accept;
+        ip daddr 203.0.113.2 dnat to 192.168.1.10
+}
+chain postrouting {
+        type nat hook postrouting priority srcnat; policy accept;
+        ip saddr 192.168.1.10 oifname "eth1" snat to 203.0.113.2
+        ip saddr 192.168.1.0/24 oifname "eth1" masquerade
+}
+```
+
+- **ce qui entre** : tout ce qui est destiné à `203.0.113.2` est envoyé au serveur. La règle n'a
+  ni protocole ni port : tous les ports sont concernés, et conservés ;
+- **ce qui sort** : les connexions que le serveur ouvre partent sous cette même adresse. `snat
+  to` est ici nécessaire : `masquerade` prendrait l'adresse **principale** de l'interface (la
+  première, `203.0.113.1`) ;
+- **l'ordre** : la règle du serveur précède la règle générale du réseau. Placée après, elle ne
+  serait jamais atteinte, la règle `masquerade` convenant déjà aux connexions du serveur
+  (section @@ref:nat-rules@@) ;
+- le routeur doit **porter** l'adresse (`ip addr add 203.0.113.2/24 dev eth1`) : c'est lui qui
+  répond aux requêtes ARP qui la cherchent.
+
+Vu d'Internet, le serveur a alors sa propre adresse publique, dans les deux sens ; le filtrage de
+ce qui lui parvient reste l'affaire de la chaîne `forward` (section @@ref:nat-filter@@).
 
 ### @@sec:return-path@@ Le chemin du retour
 
@@ -3311,42 +3520,17 @@ chain postrouting {
 
 Le serveur ne voit plus alors que l'adresse du routeur pour ces clients internes ; l'autre
 solution est de leur faire résoudre le nom du service en l'adresse interne du serveur.
-
-### @@sec:static-nat@@ NAT statique : une adresse publique pour une machine
-
-Quand le routeur dispose de **plusieurs adresses publiques**, il peut en consacrer une à une
-machine interne : c'est le NAT statique, ou « un pour un » (1:1). L'adresse publique `203.0.113.2`,
-seconde adresse de l'interface `eth1` du routeur, est ici celle du serveur `192.168.1.10` :
-
-```
-chain prerouting {
-        type nat hook prerouting priority dstnat; policy accept;
-        ip daddr 203.0.113.2 dnat to 192.168.1.10
-}
-chain postrouting {
-        type nat hook postrouting priority srcnat; policy accept;
-        ip saddr 192.168.1.10 oifname "eth1" snat to 203.0.113.2
-        ip saddr 192.168.1.0/24 oifname "eth1" masquerade
-}
-```
-
-- **ce qui entre** : tout ce qui est destiné à `203.0.113.2` est envoyé au serveur. La règle n'a
-  ni protocole ni port : tous les ports sont concernés, et conservés ;
-- **ce qui sort** : les connexions que le serveur ouvre partent sous cette même adresse. `snat
-  to` est ici nécessaire : `masquerade` prendrait l'adresse **principale** de l'interface (la
-  première, `203.0.113.1`) ;
-- **l'ordre** : la règle du serveur précède la règle générale du réseau. Placée après, elle ne
-  serait jamais atteinte, la règle `masquerade` convenant déjà aux connexions du serveur
-  (section @@ref:nat-rules@@) ;
-- le routeur doit **porter** l'adresse (`ip addr add 203.0.113.2/24 dev eth1`) : c'est lui qui
-  répond aux requêtes ARP qui la cherchent.
-
-Vu d'Internet, le serveur a alors sa propre adresse publique, dans les deux sens ; le filtrage de
-ce qui lui parvient reste l'affaire de la chaîne `forward` (section @@ref:nat-filter@@).
 """: """
 Destination translation is written in the `prerouting` chain.
 
 ### @@sec:dnat-to@@ dnat: publishing an internal server
+
+```
+<matches…> dnat to <address>
+<matches…> dnat to <address>:<port>
+```
+
+For example:
 
 ```
 chain prerouting {
@@ -3367,8 +3551,41 @@ service behind the address of the router.
 | `ip daddr 203.0.113.1 tcp dport 8080 dnat to 192.168.1.10:80` | only holds for one of the addresses of the router, whatever the incoming interface |
 
 A translation that names a port (`:80`) requires the rule to state the protocol: `tcp dport …`
-does so. Restrict the rule to what you publish (interface or address aimed at, protocol,
-port): a `dnat` without any match would send to the server everything that reaches the router.
+does so (otherwise: `transport protocol mapping is only valid after transport protocol match`).
+Restrict the rule to what you publish (interface or address aimed at, protocol, port): a `dnat`
+without any match would send to the server everything that reaches the router.
+
+### @@sec:static-nat@@ Static NAT: one public address for one machine
+
+When the router has **several public addresses**, it can dedicate one of them to an internal
+machine: this is static NAT, or "one to one" (1:1) NAT. The public address `203.0.113.2`, second
+address of the `eth1` interface of the router, is here that of the server `192.168.1.10`:
+
+```
+chain prerouting {
+        type nat hook prerouting priority dstnat; policy accept;
+        ip daddr 203.0.113.2 dnat to 192.168.1.10
+}
+chain postrouting {
+        type nat hook postrouting priority srcnat; policy accept;
+        ip saddr 192.168.1.10 oifname "eth1" snat to 203.0.113.2
+        ip saddr 192.168.1.0/24 oifname "eth1" masquerade
+}
+```
+
+- **what comes in**: everything destined to `203.0.113.2` is sent to the server. The rule has
+  neither protocol nor port: every port is concerned, and kept;
+- **what goes out**: the connections the server opens leave under this same address. `snat
+  to` is needed here: `masquerade` would take the **primary** address of the interface (the
+  first one, `203.0.113.1`);
+- **the order**: the rule of the server comes before the general rule of the network. Placed
+  after it, it would never be reached, the `masquerade` rule already matching the connections of
+  the server (section @@ref:nat-rules@@);
+- the router must **carry** the address (`ip addr add 203.0.113.2/24 dev eth1`): it is the
+  router that answers the ARP requests looking for it.
+
+Seen from the Internet, the server then has its own public address, in both directions;
+filtering what reaches it remains the business of the `forward` chain (section @@ref:nat-filter@@).
 
 ### @@sec:return-path@@ The return path
 
@@ -3420,40 +3637,8 @@ chain postrouting {
 
 The server then only sees the address of the router for these internal clients; the other
 solution is to have them resolve the name of the service to the internal address of the server.
-
-### @@sec:static-nat@@ Static NAT: one public address for one machine
-
-When the router has **several public addresses**, it can dedicate one of them to an internal
-machine: this is static NAT, or "one to one" (1:1) NAT. The public address `203.0.113.2`, second
-address of the `eth1` interface of the router, is here that of the server `192.168.1.10`:
-
-```
-chain prerouting {
-        type nat hook prerouting priority dstnat; policy accept;
-        ip daddr 203.0.113.2 dnat to 192.168.1.10
-}
-chain postrouting {
-        type nat hook postrouting priority srcnat; policy accept;
-        ip saddr 192.168.1.10 oifname "eth1" snat to 203.0.113.2
-        ip saddr 192.168.1.0/24 oifname "eth1" masquerade
-}
-```
-
-- **what comes in**: everything destined to `203.0.113.2` is sent to the server. The rule has
-  neither protocol nor port: every port is concerned, and kept;
-- **what goes out**: the connections the server opens leave under this same address. `snat
-  to` is needed here: `masquerade` would take the **primary** address of the interface (the
-  first one, `203.0.113.1`);
-- **the order**: the rule of the server comes before the general rule of the network. Placed
-  after it, it would never be reached, the `masquerade` rule already matching the connections of
-  the server (section @@ref:nat-rules@@);
-- the router must **carry** the address (`ip addr add 203.0.113.2/24 dev eth1`): it is the
-  router that answers the ARP requests looking for it.
-
-Seen from the Internet, the server then has its own public address, in both directions;
-filtering what reaches it remains the business of the `forward` chain (section @@ref:nat-filter@@).
 """,
-    "Traduction et filtrage": "Translation and filtering",
+    "Translation et filtrage": "Translation and filtering",
     """
 Sur un vrai routeur, la traduction (chaînes `nat`) et le filtrage (chaînes `filter`)
 cohabitent. Un routeur qui traduit sans filtrer fait suivre tout ce qu'il sait router, traduit ou
@@ -3673,7 +3858,13 @@ hashes several fields at once.
 ### @@sec:redirect-to@@ redirect : vers la machine elle-même
 
 **`redirect`** est un DNAT vers **la machine elle-même** : la destination devient l'adresse du
-routeur sur l'interface par laquelle le paquet est arrivé, et le port celui que l'on indique.
+routeur sur l'interface par laquelle le paquet est arrivé, et le port celui que l'on indique :
+
+```
+<critères…> redirect to :<port>
+```
+
+Par exemple :
 
 ```
 iifname "eth0" tcp dport 80 redirect to :3128
@@ -3701,7 +3892,13 @@ laisse pas intercepter ainsi, le proxy n'ayant pas le certificat du serveur vis�
 ### @@sec:redirect-to@@ redirect: towards the machine itself
 
 **`redirect`** is a DNAT towards **the machine itself**: the destination becomes the address of
-the router on the interface through which the packet arrived, and the port the one given.
+the router on the interface through which the packet arrived, and the port the one given:
+
+```
+<matches…> redirect to :<port>
+```
+
+For example:
 
 ```
 iifname "eth0" tcp dport 80 redirect to :3128
@@ -3791,7 +3988,7 @@ nft monitor trace
 | le serveur reçoit la requête, le client n'a pas de réponse | la route de retour du serveur ne passe pas par le routeur (section @@ref:return-path@@) |
 | le serveur ne voit plus que l'adresse du routeur | un `masquerade` trop large traduit aussi ce qui entre (section @@ref:snat-scope@@) |
 | la traduction se fait, mais la connexion n'aboutit pas | sur un routeur qui filtre, la chaîne `forward` ne l'autorise pas (section @@ref:nat-filter@@) |
-| `nft` refuse la règle | une traduction dans une chaîne de type `filter`, ou au mauvais hook (section @@ref:nat-hooks@@) ; des guillemets ou des accolades que le shell a interprétés |
+| `nft` refuse la règle | `Operation not supported` : une traduction dans une chaîne de type `filter`, ou au mauvais hook (section @@ref:nat-hooks@@) ; `transport protocol mapping…` : un port traduit sans protocole dans la règle (section @@ref:dnat-to@@) ; des guillemets ou des accolades que le shell a interprétés |
 """: """
 ### @@sec:test-servers@@ The test servers
 
@@ -3856,7 +4053,7 @@ nft monitor trace
 | the server receives the request, the client gets no answer | the return route of the server does not go through the router (section @@ref:return-path@@) |
 | the server only sees the address of the router | a `masquerade` that is too broad also translates what comes in (section @@ref:snat-scope@@) |
 | the translation is done, but the connection does not succeed | on a router that filters, the `forward` chain does not allow it (section @@ref:nat-filter@@) |
-| `nft` refuses the rule | a translation in a chain of type `filter`, or at the wrong hook (section @@ref:nat-hooks@@); quotes or braces that the shell interpreted |
+| `nft` refuses the rule | `Operation not supported`: a translation in a chain of type `filter`, or at the wrong hook (section @@ref:nat-hooks@@); `transport protocol mapping…`: a translated port without a protocol in the rule (section @@ref:dnat-to@@); quotes or braces that the shell interpreted |
 """,
     "Bonnes pratiques": "Good practices",
     """
@@ -3967,7 +4164,7 @@ table ip filter {
 | proxy transparent | `iifname "eth0" tcp dport 80 redirect to :3128` |
 | filtrer ce qui est traduit | chaîne `forward` de type `filter` : `ip daddr 192.168.1.10 tcp dport 80 accept`, ou `ct status dnat accept` |
 | supprimer | `nft delete rule ip nat prerouting handle N`, `nft flush chain ip nat prerouting`, `nft delete table ip nat` |
-| fichier de règles | `nft -c -f fichier` (vérifier), `nft -f fichier` (charger) ; le fichier commence par `flush ruleset` et se charge d'un bloc |
+| fichier de règles | `nft -c -f fichier` (vérifier), `nft -f fichier` (charger) ; le fichier commence par `flush ruleset` et se charge d'un bloc ; `{ echo 'flush ruleset'; nft -s list ruleset; } > fichier` (sauvegarder) |
 | tests | `curl -s -m 3 http://ADRESSE:PORT/`, `tcpdump -n -i eth1 tcp port 80`, `sysctl net.ipv4.ip_forward`, `conntrack -L` |
 """: """
 | need | command or rule |
@@ -3985,7 +4182,7 @@ table ip filter {
 | transparent proxy | `iifname "eth0" tcp dport 80 redirect to :3128` |
 | filter what is translated | `forward` chain of type `filter`: `ip daddr 192.168.1.10 tcp dport 80 accept`, or `ct status dnat accept` |
 | delete | `nft delete rule ip nat prerouting handle N`, `nft flush chain ip nat prerouting`, `nft delete table ip nat` |
-| rule file | `nft -c -f file` (check), `nft -f file` (load); the file starts with `flush ruleset` and is loaded in one go |
+| rule file | `nft -c -f file` (check), `nft -f file` (load); the file starts with `flush ruleset` and is loaded in one go; `{ echo 'flush ruleset'; nft -s list ruleset; } > file` (save) |
 | tests | `curl -s -m 3 http://ADDRESS:PORT/`, `tcpdump -n -i eth1 tcp port 80`, `sysctl net.ipv4.ip_forward`, `conntrack -L` |
 """,
     """
@@ -4013,7 +4210,7 @@ table ip filter {
     """
 Lisez l'onglet **Informations** : il présente la traduction d'adresses avec nftables (suivi de
 connexion, chaînes de type `nat`, SNAT et masquerade, DNAT et redirection de port, NAT statique,
-*hairpin*, répartition de charge, `redirect` et proxy transparent, traduction et filtrage) et la
+*hairpin*, répartition de charge, `redirect` et proxy transparent, translation et filtrage) et la
 façon de vérifier une traduction.
 
 **La maquette** (onglet *Schéma*). Six petits sites sont reliés au réseau `wan`, qui joue

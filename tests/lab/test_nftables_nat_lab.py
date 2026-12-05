@@ -600,7 +600,7 @@ def test_only_choice_answers_are_exo_only(lab, data, tmp_pub_dir):
 # ---------------------------------------------------------------------------
 
 #: the numbered sections of the course (level 1), in order
-_TAGS = ['nat', 'basics', 'conntrack', 'chains', 'snat', 'dnat', 'nat-filter', 'load-balancing', 'redirect', 'observe',
+_TAGS = ['nat', 'basics', 'conntrack', 'chains', 'snat', 'dnat', 'load-balancing', 'redirect', 'nat-filter', 'observe',
          'practices', 'cheatsheet']
 
 
@@ -646,7 +646,7 @@ def test_questions_and_instructor_fragments(lab, data, tmp_pub_dir):
     resolved = [_text(resolve_text(q.description, numbering)) for q in questions]
     assert all('@@ref' not in text and '@@sec' not in text for text in resolved)
     assert 'section 10.1 des Informations' in resolved[0]          # the test servers
-    assert '6.4' in resolved[11] and '6.5' in resolved[5]          # hairpin, static NAT
+    assert '6.5' in resolved[11] and '6.2' in resolved[5]          # hairpin, static NAT
     descriptions = [_text(q.description) for q in questions]
     assert all(has_instructor(text) for text in descriptions)      # a solution (or the reference file) everywhere
     all_text = "".join(descriptions)
@@ -691,7 +691,7 @@ def test_course_html(lab, data, tmp_pub_dir):
     resolved, _ = resolve_informations(ns.informations)
     html = markdown_to_html(_text(resolved))
     assert '```' not in html and html.count('<table>') >= 10 and html.count('<pre>') >= 16
-    assert '<h3><a id="hairpin"></a>6.4.' in html and '<h3><a id="static-nat"></a>6.5.' in html
+    assert '<h3><a id="hairpin"></a>6.5.' in html and '<h3><a id="static-nat"></a>6.2.' in html
     assert 'redirect to :3128</code>' in html
     _consistent_tables(html)
 
