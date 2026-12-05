@@ -1,0 +1,295 @@
+{
+ "answers": {
+  "auto_eval_count": 0,
+  "edfa9678500abc96": "{\"f12\": \"area\", \"f23\": \"network\", \"f34\": \"mtu\", \"transit\": \"overload\"}"
+ },
+ "data": "{\"__type__\": \"srelab.Data\", \"data\": {\"bas_area\": \"49.8615\", \"lvl_area_a\": \"49.4087\", \"lvl_area_b\": \"49.0448\", \"lvl_area_c\": \"49.9405\", \"lan_area\": \"49.7365\", \"lan_priority\": 112, \"lan_metric\": 609, \"auth_area\": \"49.3282\", \"auth_hello_key\": \"X5sHrBnp4f\", \"auth_domain_key\": \"BlIIglwPD4\", \"fix_area\": \"49.7204\", \"fix_wrong_area\": \"49.7447\", \"ext_area\": \"49.7109\", \"ips\": {\"bas_r1_bas_l12\": \"10.81.16.1/30\", \"bas_r2_bas_l12\": \"10.81.16.2/30\", \"bas_r2_bas_l23\": \"10.81.16.5/30\", \"bas_r3_bas_l23\": \"10.81.16.6/30\", \"bas_r3_bas_l34\": \"10.81.16.9/30\", \"bas_r4_bas_l34\": \"10.81.16.10/30\", \"bas_r1_bas_l14\": \"10.81.16.13/30\", \"bas_r4_bas_l14\": \"10.81.16.14/30\", \"lvl_r1_lvl_l12\": \"10.81.36.1/30\", \"lvl_r2_lvl_l12\": \"10.81.36.2/30\", \"lvl_r2_lvl_l23\": \"10.81.32.5/30\", \"lvl_r3_lvl_l23\": \"10.81.32.6/30\", \"lvl_r3_lvl_l34\": \"10.81.32.9/30\", \"lvl_r4_lvl_l34\": \"10.81.32.10/30\", \"lvl_r4_lvl_l45\": \"10.81.40.1/30\", \"lvl_r5_lvl_l45\": \"10.81.40.2/30\", \"lan_r1_lan_l14\": \"10.81.48.1/30\", \"lan_r4_lan_l14\": \"10.81.48.2/30\", \"lan_r3_lan_l34\": \"10.81.48.5/30\", \"lan_r4_lan_l34\": \"10.81.48.6/30\", \"auth_r1_auth_l12\": \"10.81.64.1/30\", \"auth_r2_auth_l12\": \"10.81.64.2/30\", \"fix_r1_fix_l12\": \"10.81.80.1/30\", \"fix_r2_fix_l12\": \"10.81.80.2/30\", \"fix_r2_fix_l23\": \"10.81.80.5/30\", \"fix_r3_fix_l23\": \"10.81.80.6/30\", \"fix_r3_fix_l34\": \"10.81.80.9/30\", \"fix_r4_fix_l34\": \"10.81.80.10/30\", \"ext_r1_ext_l12\": \"10.81.96.1/30\", \"ext_r2_ext_l12\": \"10.81.96.2/30\", \"ext_r1_ext_wan\": \"10.81.96.5/30\", \"ext_isp_ext_wan\": \"10.81.96.6/30\", \"bas_r1_bas_lan1\": \"10.81.17.1/24\", \"bas_r4_bas_lan4\": \"10.81.18.1/24\", \"lvl_r1_lvl_lan1\": \"10.81.37.1/24\", \"lvl_r5_lvl_lan5\": \"10.81.41.1/24\", \"lan_r1_lan_seg\": \"10.81.49.1/24\", \"lan_r2_lan_seg\": \"10.81.49.2/24\", \"lan_r3_lan_seg\": \"10.81.49.3/24\", \"lan_r2_lan_lan2\": \"10.81.50.1/24\", \"lan_r4_lan_lan4\": \"10.81.51.1/24\", \"auth_r1_auth_lan1\": \"10.81.65.1/24\", \"auth_r2_auth_lan2\": \"10.81.66.1/24\", \"fix_r1_fix_lan1\": \"10.81.81.1/24\", \"fix_r4_fix_lan4\": \"10.81.82.1/24\", \"ext_r2_ext_lan2\": \"10.81.97.1/24\", \"bas_h1\": \"10.81.17.112/24\", \"bas_h4\": \"10.81.18.197/24\", \"lvl_h1\": \"10.81.37.158/24\", \"lvl_h5\": \"10.81.41.214/24\", \"lan_h2\": \"10.81.50.211/24\", \"lan_h4\": \"10.81.51.173/24\", \"auth_h1\": \"10.81.65.47/24\", \"auth_h2\": \"10.81.66.36/24\", \"fix_h1\": \"10.81.81.64/24\", \"fix_h4\": \"10.81.82.40/24\", \"ext_h2\": \"10.81.97.89/24\", \"bas_r1_lo\": \"10.81.31.1/32\", \"bas_r2_lo\": \"10.81.31.2/32\", \"bas_r3_lo\": \"10.81.31.3/32\", \"bas_r4_lo\": \"10.81.31.4/32\", \"lvl_r1_lo\": \"10.81.38.1/32\", \"lvl_r2_lo\": \"10.81.38.2/32\", \"lvl_r3_lo\": \"10.81.47.3/32\", \"lvl_r4_lo\": \"10.81.42.4/32\", \"lvl_r5_lo\": \"10.81.42.5/32\", \"lan_r1_lo\": \"10.81.63.1/32\", \"lan_r2_lo\": \"10.81.63.2/32\", \"lan_r3_lo\": \"10.81.63.3/32\", \"lan_r4_lo\": \"10.81.63.4/32\", \"auth_r1_lo\": \"10.81.79.1/32\", \"auth_r2_lo\": \"10.81.79.2/32\", \"fix_r1_lo\": \"10.81.95.1/32\", \"fix_r2_lo\": \"10.81.95.2/32\", \"fix_r3_lo\": \"10.81.95.3/32\", \"fix_r4_lo\": \"10.81.95.4/32\", \"ext_r1_lo\": \"10.81.111.1/32\", \"ext_r2_lo\": \"10.81.111.2/32\"}, \"nets\": {\"instance\": \"10.81.0.0/16\", \"bas_l12\": \"10.81.16.0/30\", \"bas_l23\": \"10.81.16.4/30\", \"bas_l34\": \"10.81.16.8/30\", \"bas_l14\": \"10.81.16.12/30\", \"bas_lan1\": \"10.81.17.0/24\", \"bas_lan4\": \"10.81.18.0/24\", \"bas_lo\": \"10.81.31.0/24\", \"lvl_l12\": \"10.81.36.0/30\", \"lvl_l23\": \"10.81.32.4/30\", \"lvl_l34\": \"10.81.32.8/30\", \"lvl_l45\": \"10.81.40.0/30\", \"lvl_lan1\": \"10.81.37.0/24\", \"lvl_lan5\": \"10.81.41.0/24\", \"lvl_lo\": \"10.81.47.0/24\", \"lan_l14\": \"10.81.48.0/30\", \"lan_l34\": \"10.81.48.4/30\", \"lan_seg\": \"10.81.49.0/24\", \"lan_lan2\": \"10.81.50.0/24\", \"lan_lan4\": \"10.81.51.0/24\", \"lan_lo\": \"10.81.63.0/24\", \"auth_l12\": \"10.81.64.0/30\", \"auth_lan1\": \"10.81.65.0/24\", \"auth_lan2\": \"10.81.66.0/24\", \"auth_lo\": \"10.81.79.0/24\", \"fix_l12\": \"10.81.80.0/30\", \"fix_l23\": \"10.81.80.4/30\", \"fix_l34\": \"10.81.80.8/30\", \"fix_lan1\": \"10.81.81.0/24\", \"fix_lan4\": \"10.81.82.0/24\", \"fix_lo\": \"10.81.95.0/24\", \"ext_l12\": \"10.81.96.0/30\", \"ext_wan\": \"10.81.96.4/30\", \"ext_lan2\": \"10.81.97.0/24\", \"ext_lo\": \"10.81.111.0/24\", \"lvl_area_a_block\": \"10.81.36.0/22\", \"lvl_area_c_block\": \"10.81.40.0/22\"}, \"ips6\": {}, \"nets6\": {}, \"macs\": {}, \"__current_srelab_file\": \"/var/tmp/sre-stage-review/lab/sre/_DRAFT_misc/isis.py\"}}",
+ "outputs": {
+  "auth_h1 1": {
+   "ping -c 3 -w 5 10.81.66.36": [
+    "PING 10.81.66.36 (10.81.66.36) 56(84) bytes of data.\nFrom 10.81.65.1 icmp_seq=1 Destination Net Unreachable\n\n--- 10.81.66.36 ping statistics ---\n1 packets transmitted, 0 received, +1 errors, 100% packet loss, time 0ms\n\n",
+    1
+   ]
+  },
+  "auth_h2 1": {
+   "ping -c 3 -w 5 10.81.65.47": [
+    "PING 10.81.65.47 (10.81.65.47) 56(84) bytes of data.\nFrom 10.81.66.1 icmp_seq=1 Destination Net Unreachable\n\n--- 10.81.65.47 ping statistics ---\n1 packets transmitted, 0 received, +1 errors, 100% packet loss, time 0ms\n\n",
+    1
+   ]
+  },
+  "auth_r1 1": {
+   "vtysh -c \"show running-config\"": [
+    "Building configuration...\n\nCurrent configuration:\n!\nfrr version 10.3\nfrr defaults traditional\nhostname auth_r1\nlog file /var/log/frr/frr.log\nno ipv6 forwarding\nservice integrated-vtysh-config\n!\ninterface eth0\n ip router isis CORE\n isis passive\nexit\n!\ninterface eth1\n ip router isis CORE\n isis network point-to-point\nexit\n!\ninterface lo\n ip router isis CORE\n isis passive\nexit\n!\nrouter isis CORE\n is-type level-2-only\n net 49.3282.0100.8107.9001.00\nexit\n!\nend\n",
+    0
+   ]
+  },
+  "auth_r2 1": {
+   "ip -j route": [
+    "[{\"dst\":\"10.81.64.0/30\",\"dev\":\"eth1\",\"protocol\":\"kernel\",\"scope\":\"link\",\"prefsrc\":\"10.81.64.2\",\"flags\":[]},{\"dst\":\"10.81.66.0/24\",\"dev\":\"eth0\",\"protocol\":\"kernel\",\"scope\":\"link\",\"prefsrc\":\"10.81.66.1\",\"flags\":[]}]\n",
+    0
+   ],
+   "vtysh -c \"show isis neighbor detail\"": [
+    "Area CORE:\n",
+    0
+   ]
+  },
+  "bas_h1 1": {
+   "ping -c 3 -w 5 10.81.18.197": [
+    "PING 10.81.18.197 (10.81.18.197) 56(84) bytes of data.\nFrom 10.81.17.1 icmp_seq=1 Destination Net Unreachable\n\n--- 10.81.18.197 ping statistics ---\n1 packets transmitted, 0 received, +1 errors, 100% packet loss, time 0ms\n\n",
+    1
+   ]
+  },
+  "bas_h4 1": {
+   "ping -c 3 -w 5 10.81.17.112": [
+    "PING 10.81.17.112 (10.81.17.112) 56(84) bytes of data.\nFrom 10.81.18.1 icmp_seq=1 Destination Net Unreachable\n\n--- 10.81.17.112 ping statistics ---\n1 packets transmitted, 0 received, +1 errors, 100% packet loss, time 0ms\n\n",
+    1
+   ]
+  },
+  "bas_r1 1": {
+   "ip -j route": [
+    "[{\"dst\":\"10.81.16.0/30\",\"dev\":\"eth1\",\"protocol\":\"kernel\",\"scope\":\"link\",\"prefsrc\":\"10.81.16.1\",\"flags\":[]},{\"dst\":\"10.81.16.4/30\",\"nhid\":10,\"gateway\":\"10.81.16.2\",\"dev\":\"eth1\",\"protocol\":\"isis\",\"metric\":20,\"flags\":[]},{\"dst\":\"10.81.16.12/30\",\"dev\":\"eth2\",\"protocol\":\"kernel\",\"scope\":\"link\",\"prefsrc\":\"10.81.16.13\",\"flags\":[]},{\"dst\":\"10.81.17.0/24\",\"dev\":\"eth0\",\"protocol\":\"kernel\",\"scope\":\"link\",\"prefsrc\":\"10.81.17.1\",\"flags\":[]},{\"dst\":\"10.81.31.2\",\"nhid\":10,\"gateway\":\"10.81.16.2\",\"dev\":\"eth1\",\"protocol\":\"isis\",\"metric\":20,\"flags\":[]}]\n",
+    0
+   ],
+   "vtysh -c \"show running-config\"": [
+    "Building configuration...\n\nCurrent configuration:\n!\nfrr version 10.3\nfrr defaults traditional\nhostname bas_r1\nlog file /var/log/frr/frr.log\nno ipv6 forwarding\nservice integrated-vtysh-config\n!\ninterface eth0\n ip router isis CORE\n isis passive\nexit\n!\ninterface eth1\n ip router isis CORE\n isis network point-to-point\nexit\n!\ninterface eth2\n ip router isis CORE\n isis network point-to-point\nexit\n!\ninterface lo\n ip router isis CORE\n isis passive\nexit\n!\nrouter isis CORE\n is-type level-2-only\n net 49.8615.0100.8103.1001.00\nexit\n!\nend\n",
+    0
+   ]
+  },
+  "bas_r2 1": {
+   "ip -j route": [
+    "[{\"dst\":\"10.81.16.0/30\",\"dev\":\"eth0\",\"protocol\":\"kernel\",\"scope\":\"link\",\"prefsrc\":\"10.81.16.2\",\"flags\":[]},{\"dst\":\"10.81.16.4/30\",\"dev\":\"eth1\",\"protocol\":\"kernel\",\"scope\":\"link\",\"prefsrc\":\"10.81.16.5\",\"flags\":[]},{\"dst\":\"10.81.16.12/30\",\"nhid\":8,\"gateway\":\"10.81.16.1\",\"dev\":\"eth0\",\"protocol\":\"isis\",\"metric\":20,\"flags\":[]},{\"dst\":\"10.81.17.0/24\",\"nhid\":8,\"gateway\":\"10.81.16.1\",\"dev\":\"eth0\",\"protocol\":\"isis\",\"metric\":20,\"flags\":[]},{\"dst\":\"10.81.31.1\",\"nhid\":8,\"gateway\":\"10.81.16.1\",\"dev\":\"eth0\",\"protocol\":\"isis\",\"metric\":20,\"flags\":[]}]\n",
+    0
+   ],
+   "vtysh -c \"show running-config\"": [
+    "Building configuration...\n\nCurrent configuration:\n!\nfrr version 10.3\nfrr defaults traditional\nhostname bas_r2\nlog file /var/log/frr/frr.log\nno ipv6 forwarding\nservice integrated-vtysh-config\n!\ninterface eth0\n ip router isis CORE\n isis network point-to-point\nexit\n!\ninterface eth1\n ip router isis CORE\n isis network point-to-point\nexit\n!\ninterface lo\n ip router isis CORE\n isis passive\nexit\n!\nrouter isis CORE\n is-type level-2-only\n net 49.8615.0100.8103.1002.00\nexit\n!\nend\n",
+    0
+   ]
+  },
+  "bas_r3 1": {
+   "vtysh -c \"show isis interface detail json\"": [
+    "{}\n",
+    0
+   ],
+   "vtysh -c \"show isis neighbor detail\"": [
+    "",
+    0
+   ],
+   "vtysh -c \"show running-config\"": [
+    "Building configuration...\n\nCurrent configuration:\n!\nfrr version 10.3\nfrr defaults traditional\nhostname bas_r3\nlog file /var/log/frr/frr.log\nno ipv6 forwarding\nservice integrated-vtysh-config\n!\nend\n",
+    0
+   ]
+  },
+  "bas_r4 1": {
+   "vtysh -c \"show isis interface detail json\"": [
+    "{}\n",
+    0
+   ],
+   "vtysh -c \"show isis neighbor detail\"": [
+    "",
+    0
+   ],
+   "vtysh -c \"show running-config\"": [
+    "Building configuration...\n\nCurrent configuration:\n!\nfrr version 10.3\nfrr defaults traditional\nhostname bas_r4\nlog file /var/log/frr/frr.log\nno ipv6 forwarding\nservice integrated-vtysh-config\n!\nend\n",
+    0
+   ]
+  },
+  "ext_h2 1": {
+   "ping -c 3 -w 5 203.0.113.1": [
+    "PING 203.0.113.1 (203.0.113.1) 56(84) bytes of data.\nFrom 10.81.97.1 icmp_seq=1 Destination Net Unreachable\n\n--- 203.0.113.1 ping statistics ---\n1 packets transmitted, 0 received, +1 errors, 100% packet loss, time 0ms\n\n",
+    1
+   ]
+  },
+  "ext_r1 1": {
+   "vtysh -c \"show running-config\"": [
+    "Building configuration...\n\nCurrent configuration:\n!\nfrr version 10.3\nfrr defaults traditional\nhostname ext_r1\nlog file /var/log/frr/frr.log\nno ipv6 forwarding\nservice integrated-vtysh-config\n!\nip route 0.0.0.0/0 10.81.96.6\nip route 203.0.113.0/24 10.81.96.6\n!\ninterface eth1\n ip router isis CORE\n isis network point-to-point\nexit\n!\ninterface lo\n ip router isis CORE\n isis passive\nexit\n!\nrouter isis CORE\n is-type level-2-only\n net 49.7109.0100.8111.1001.00\nexit\n!\nend\n",
+    0
+   ]
+  },
+  "ext_r2 1": {
+   "ip -j route": [
+    "[{\"dst\":\"10.81.96.0/30\",\"dev\":\"eth1\",\"protocol\":\"kernel\",\"scope\":\"link\",\"prefsrc\":\"10.81.96.2\",\"flags\":[]},{\"dst\":\"10.81.97.0/24\",\"dev\":\"eth0\",\"protocol\":\"kernel\",\"scope\":\"link\",\"prefsrc\":\"10.81.97.1\",\"flags\":[]},{\"dst\":\"10.81.111.1\",\"nhid\":8,\"gateway\":\"10.81.96.1\",\"dev\":\"eth1\",\"protocol\":\"isis\",\"metric\":20,\"flags\":[]}]\n",
+    0
+   ],
+   "vtysh -c \"show running-config\"": [
+    "Building configuration...\n\nCurrent configuration:\n!\nfrr version 10.3\nfrr defaults traditional\nhostname ext_r2\nlog file /var/log/frr/frr.log\nno ipv6 forwarding\nservice integrated-vtysh-config\n!\ninterface eth0\n ip router isis CORE\n isis passive\nexit\n!\ninterface eth1\n ip router isis CORE\n isis network point-to-point\nexit\n!\ninterface lo\n ip router isis CORE\n isis passive\nexit\n!\nrouter isis CORE\n is-type level-2-only\n net 49.7109.0100.8111.1002.00\nexit\n!\nend\n",
+    0
+   ]
+  },
+  "fix_h1 1": {
+   "ping -c 3 -w 5 10.81.82.40": [
+    "PING 10.81.82.40 (10.81.82.40) 56(84) bytes of data.\n64 bytes from 10.81.82.40: icmp_seq=1 ttl=60 time=1.34 ms\n64 bytes from 10.81.82.40: icmp_seq=2 ttl=60 time=2.62 ms\n64 bytes from 10.81.82.40: icmp_seq=3 ttl=60 time=2.36 ms\n\n--- 10.81.82.40 ping statistics ---\n3 packets transmitted, 3 received, 0% packet loss, time 2003ms\nrtt min/avg/max/mdev = 1.341/2.108/2.623/0.553 ms\n",
+    0
+   ]
+  },
+  "fix_h4 1": {
+   "ping -c 3 -w 5 10.81.81.64": [
+    "PING 10.81.81.64 (10.81.81.64) 56(84) bytes of data.\n64 bytes from 10.81.81.64: icmp_seq=1 ttl=60 time=3.47 ms\n64 bytes from 10.81.81.64: icmp_seq=2 ttl=60 time=3.00 ms\n64 bytes from 10.81.81.64: icmp_seq=3 ttl=60 time=2.75 ms\n\n--- 10.81.81.64 ping statistics ---\n3 packets transmitted, 3 received, 0% packet loss, time 2003ms\nrtt min/avg/max/mdev = 2.751/3.073/3.471/0.298 ms\n",
+    0
+   ]
+  },
+  "fix_r1 1": {
+   "vtysh -c \"show isis neighbor detail\"": [
+    "Area CORE:\n fix_r2              \n    Interface: eth1, Level: 1, State: Up, Expires in 28s\n    Adjacency flaps: 1, Last: 36s ago\n    Circuit type: L1, Speaks: IPv4\n    SNPA: 2020.2020.2020\n    Area Address(es):\n      49.7204\n    IPv4 Address(es):\n      10.81.80.2\n\n",
+    0
+   ],
+   "vtysh -c \"show running-config\"": [
+    "Building configuration...\n\nCurrent configuration:\n!\nfrr version 10.3\nfrr defaults traditional\nhostname fix_r1\nlog file /var/log/frr/frr.log\nno ipv6 forwarding\nservice integrated-vtysh-config\n!\ninterface eth0\n ip router isis CORE\n isis passive\nexit\n!\ninterface eth1\n ip router isis CORE\n isis network point-to-point\nexit\n!\ninterface lo\n ip router isis CORE\n isis passive\nexit\n!\nrouter isis CORE\n is-type level-1\n net 49.7204.0100.8109.5001.00\nexit\n!\nend\n",
+    0
+   ]
+  },
+  "fix_r2 1": {
+   "vtysh -c \"show isis neighbor detail\"": [
+    "Area CORE:\n fix_r1              \n    Interface: eth0, Level: 1, State: Up, Expires in 29s\n    Adjacency flaps: 1, Last: 36s ago\n    Circuit type: L1, Speaks: IPv4\n    SNPA: 2020.2020.2020\n    Area Address(es):\n      49.7204\n    IPv4 Address(es):\n      10.81.80.1\n\n fix_r3              \n    Interface: eth1, Level: 2, State: Up, Expires in 28s\n    Adjacency flaps: 1, Last: 36s ago\n    Circuit type: L2, Speaks: IPv4\n    SNPA: 2020.2020.2020\n    Area Address(es):\n      49.7204\n    IPv4 Address(es):\n      10.81.80.6\n\n",
+    0
+   ],
+   "vtysh -c \"show running-config\"": [
+    "Building configuration...\n\nCurrent configuration:\n!\nfrr version 10.3\nfrr defaults traditional\nhostname fix_r2\nlog file /var/log/frr/frr.log\nno ipv6 forwarding\nservice integrated-vtysh-config\n!\nip route 10.81.81.0/24 10.81.80.1\n!\ninterface eth0\n ip router isis CORE\n isis network point-to-point\nexit\n!\ninterface eth1\n ip router isis CORE\n isis network point-to-point\nexit\n!\ninterface lo\n ip router isis CORE\n isis passive\nexit\n!\nrouter isis CORE\n net 49.7204.0100.8109.5002.00\n redistribute ipv4 static level-2\nexit\n!\nend\n",
+    0
+   ]
+  },
+  "fix_r3 1": {
+   "vtysh -c \"show isis database detail json\"": [
+    "{\n  \"areas\":[\n    {\n      \"area\":{\n        \"name\":\"CORE\"\n      },\n      \"levels\":[\n        {\n          \"id\":2,\n          \"lsps\":[\n            {\n              \"lsp\":{\n                \"id\":\"fix_r2.00-00\",\n                \"own\":\" \"\n              },\n              \"pduLen\":113,\n              \"seqNumber\":\"0x00000002\",\n              \"chksum\":\"0x9646\",\n              \"holdtime\":1150,\n              \"attPOl\":\"0/0/0\",\n              \"supportedProtocols\":{\n                \"0\":\"IPv4\"\n              },\n              \"areaAddr\":\"49.7204\",\n              \"hostname\":\"fix_r2\",\n              \"teRouterId\":\"10.81.95.2\",\n              \"routerCapability\":{\n                \"id\":\"10.81.95.2\",\n                \"flagD\":false,\n                \"flagS\":false\n              },\n              \"extReach\":[\n                {\n                  \"mtId\":\"Extended\",\n                  \"id\":\"0100.8109.5003.00\",\n                  \"metric\":10\n                }\n              ],\n              \"ipv4\":\"10.81.95.2\",\n              \"extIpReach\":[\n                {\n                  \"mtId\":\"Extended\",\n                  \"ipReach\":\"10.81.80.0/30\",\n                  \"ipReachMetric\":10,\n                  \"down\":false\n                },\n                {\n                  \"mtId\":\"Extended\",\n                  \"ipReach\":\"10.81.80.4/30\",\n                  \"ipReachMetric\":10,\n                  \"down\":false\n                },\n                {\n                  \"mtId\":\"Extended\",\n                  \"ipReach\":\"10.81.95.2/32\",\n                  \"ipReachMetric\":10,\n                  \"down\":false\n                },\n                {\n                  \"mtId\":\"Extended\",\n                  \"ipReach\":\"10.81.81.0/24\",\n                  \"ipReachMetric\":0,\n                  \"down\":false\n                }\n              ]\n            },\n            {\n              \"lsp\":{\n                \"id\":\"fix_r3.00-00\",\n                \"own\":\"*\",\n                \"ownLSP\":true\n              },\n              \"pduLen\":116,\n              \"seqNumber\":\"0x00000002\",\n              \"chksum\":\"0xacfa\",\n              \"holdtime\":1147,\n              \"attPOl\":\"0/0/0\",\n              \"supportedProtocols\":{\n                \"0\":\"IPv4\"\n              },\n              \"areaAddr\":\"49.7204\",\n              \"hostname\":\"fix_r3\",\n              \"teRouterId\":\"10.81.95.3\",\n              \"routerCapability\":{\n                \"id\":\"10.81.95.3\",\n                \"flagD\":false,\n                \"flagS\":false\n              },\n              \"segmentRoutingAlgorithm\":{\n                \"0\":\"SPF\"\n              },\n              \"extReach\":[\n                {\n                  \"mtId\":\"Extended\",\n                  \"id\":\"0100.8109.5004.00\",\n                  \"metric\":10\n                },\n                {\n                  \"mtId\":\"Extended\",\n                  \"id\":\"0100.8109.5002.00\",\n                  \"metric\":10\n                }\n              ],\n              \"ipv4\":\"10.81.95.3\",\n              \"extIpReach\":[\n                {\n                  \"mtId\":\"Extended\",\n                  \"ipReach\":\"10.81.80.8/30\",\n                  \"ipReachMetric\":10,\n                  \"down\":false\n                },\n                {\n                  \"mtId\":\"Extended\",\n                  \"ipReach\":\"10.81.95.3/32\",\n                  \"ipReachMetric\":10,\n                  \"down\":false\n                },\n                {\n                  \"mtId\":\"Extended\",\n                  \"ipReach\":\"10.81.80.4/30\",\n                  \"ipReachMetric\":10,\n                  \"down\":false\n                }\n              ]\n            },\n            {\n              \"lsp\":{\n                \"id\":\"fix_r4.00-00\",\n                \"own\":\" \"\n              },\n              \"pduLen\":104,\n              \"seqNumber\":\"0x00000002\",\n              \"chksum\":\"0x8a14\",\n              \"holdtime\":1153,\n              \"attPOl\":\"0/0/0\",\n              \"supportedProtocols\":{\n                \"0\":\"IPv4\"\n              },\n              \"areaAddr\":\"49.7204\",\n              \"hostname\":\"fix_r4\",\n              \"teRouterId\":\"10.81.95.4\",\n              \"routerCapability\":{\n                \"id\":\"10.81.95.4\",\n                \"flagD\":false,\n                \"flagS\":false\n              },\n              \"extReach\":[\n                {\n                  \"mtId\":\"Extended\",\n                  \"id\":\"0100.8109.5003.00\",\n                  \"metric\":10\n                }\n              ],\n              \"ipv4\":\"10.81.95.4\",\n              \"extIpReach\":[\n                {\n                  \"mtId\":\"Extended\",\n                  \"ipReach\":\"10.81.82.0/24\",\n                  \"ipReachMetric\":10,\n                  \"down\":false\n                },\n                {\n                  \"mtId\":\"Extended\",\n                  \"ipReach\":\"10.81.80.8/30\",\n                  \"ipReachMetric\":10,\n                  \"down\":false\n                },\n                {\n                  \"mtId\":\"Extended\",\n                  \"ipReach\":\"10.81.95.4/32\",\n                  \"ipReachMetric\":10,\n                  \"down\":false\n                }\n              ]\n            }\n          ],\n          \"count\":3\n        }\n      ]\n    }\n  ]\n}\n",
+    0
+   ],
+   "vtysh -c \"show isis neighbor detail\"": [
+    "Area CORE:\n fix_r4              \n    Interface: eth1, Level: 2, State: Up, Expires in 29s\n    Adjacency flaps: 1, Last: 35s ago\n    Circuit type: L2, Speaks: IPv4\n    SNPA: 2020.2020.2020\n    Area Address(es):\n      49.7204\n    IPv4 Address(es):\n      10.81.80.10\n\n fix_r2              \n    Interface: eth0, Level: 2, State: Up, Expires in 28s\n    Adjacency flaps: 1, Last: 36s ago\n    Circuit type: L2, Speaks: IPv4\n    SNPA: 2020.2020.2020\n    Area Address(es):\n      49.7204\n    IPv4 Address(es):\n      10.81.80.5\n\n",
+    0
+   ],
+   "vtysh -c \"show running-config\"": [
+    "Building configuration...\n\nCurrent configuration:\n!\nfrr version 10.3\nfrr defaults traditional\nhostname fix_r3\nlog file /var/log/frr/frr.log\nno ipv6 forwarding\nservice integrated-vtysh-config\n!\ninterface eth0\n ip router isis CORE\n isis network point-to-point\nexit\n!\ninterface eth1\n ip router isis CORE\n isis network point-to-point\nexit\n!\ninterface lo\n ip router isis CORE\n isis passive\nexit\n!\nrouter isis CORE\n is-type level-2-only\n net 49.7204.0100.8109.5003.00\nexit\n!\nend\n",
+    0
+   ]
+  },
+  "fix_r4 1": {
+   "vtysh -c \"show isis neighbor detail\"": [
+    "Area CORE:\n fix_r3              \n    Interface: eth1, Level: 2, State: Up, Expires in 27s\n    Adjacency flaps: 1, Last: 35s ago\n    Circuit type: L2, Speaks: IPv4\n    SNPA: 2020.2020.2020\n    Area Address(es):\n      49.7204\n    IPv4 Address(es):\n      10.81.80.9\n\n",
+    0
+   ],
+   "vtysh -c \"show running-config\"": [
+    "Building configuration...\n\nCurrent configuration:\n!\nfrr version 10.3\nfrr defaults traditional\nhostname fix_r4\nlog file /var/log/frr/frr.log\nno ipv6 forwarding\nservice integrated-vtysh-config\n!\ninterface eth0\n ip router isis CORE\n isis passive\nexit\n!\ninterface eth1\n ip router isis CORE\n isis network point-to-point\nexit\n!\ninterface lo\n ip router isis CORE\n isis passive\nexit\n!\nrouter isis CORE\n is-type level-2-only\n net 49.7204.0100.8109.5004.00\nexit\n!\nend\n",
+    0
+   ]
+  },
+  "lan_h4 1": {
+   "ping -c 3 -w 5 10.81.63.1": [
+    "PING 10.81.63.1 (10.81.63.1) 56(84) bytes of data.\n64 bytes from 10.81.63.1: icmp_seq=1 ttl=63 time=1.54 ms\n64 bytes from 10.81.63.1: icmp_seq=2 ttl=63 time=1.07 ms\n64 bytes from 10.81.63.1: icmp_seq=3 ttl=63 time=1.17 ms\n\n--- 10.81.63.1 ping statistics ---\n3 packets transmitted, 3 received, 0% packet loss, time 2003ms\nrtt min/avg/max/mdev = 1.067/1.257/1.536/0.201 ms\n",
+    0
+   ]
+  },
+  "lan_r1 1": {
+   "ip -j route": [
+    "[{\"dst\":\"10.81.48.0/30\",\"dev\":\"eth1\",\"protocol\":\"kernel\",\"scope\":\"link\",\"prefsrc\":\"10.81.48.1\",\"flags\":[]},{\"dst\":\"10.81.48.4/30\",\"nhid\":12,\"protocol\":\"isis\",\"metric\":20,\"flags\":[],\"nexthops\":[{\"gateway\":\"10.81.48.2\",\"dev\":\"eth1\",\"weight\":1,\"flags\":[]},{\"gateway\":\"10.81.49.3\",\"dev\":\"eth0\",\"weight\":1,\"flags\":[]}]},{\"dst\":\"10.81.49.0/24\",\"dev\":\"eth0\",\"protocol\":\"kernel\",\"scope\":\"link\",\"prefsrc\":\"10.81.49.1\",\"flags\":[]},{\"dst\":\"10.81.50.0/24\",\"nhid\":15,\"gateway\":\"10.81.49.2\",\"dev\":\"eth0\",\"protocol\":\"isis\",\"metric\":20,\"flags\":[]},{\"dst\":\"10.81.51.0/24\",\"nhid\":13,\"gateway\":\"10.81.48.2\",\"dev\":\"eth1\",\"protocol\":\"isis\",\"metric\":20,\"flags\":[]},{\"dst\":\"10.81.63.2\",\"nhid\":15,\"gateway\":\"10.81.49.2\",\"dev\":\"eth0\",\"protocol\":\"isis\",\"metric\":20,\"flags\":[]},{\"dst\":\"10.81.63.3\",\"nhid\":14,\"gateway\":\"10.81.49.3\",\"dev\":\"eth0\",\"protocol\":\"isis\",\"metric\":20,\"flags\":[]},{\"dst\":\"10.81.63.4\",\"nhid\":13,\"gateway\":\"10.81.48.2\",\"dev\":\"eth1\",\"protocol\":\"isis\",\"metric\":20,\"flags\":[]}]\n",
+    0
+   ],
+   "vtysh -c \"show isis interface detail json\"": [
+    "{\n  \"areas\":[\n    {\n      \"area\":\"CORE\",\n      \"circuits\":[\n        {\n          \"circuit\":132,\n          \"interface\":{\n            \"name\":\"eth0\",\n            \"state\":\"Up\",\n            \"is-passive\":\"active\",\n            \"circuit-id\":\"0x84\",\n            \"type\":\"lan\",\n            \"level\":\"L2\",\n            \"snpa\":\"fe32.926a.3cea\",\n            \"levels\":[\n              {\n                \"level\":\"L2\",\n                \"metric\":10,\n                \"active-neighbors\":2,\n                \"hello-interval\":3,\n                \"holddown\":{\n                  \"count\":10,\n                  \"pad\":\"yes\"\n                },\n                \"cnsp-interval\":10,\n                \"psnp-interval\":2,\n                \"lan\":{\n                  \"priority\":80,\n                  \"is-dis\":\"yes\"\n                }\n              }\n            ],\n            \"ip-prefix\":{\n              \"ip\":\"10.81.49.1/24\"\n            }\n          }\n        },\n        {\n          \"circuit\":0,\n          \"interface\":{\n            \"name\":\"eth1\",\n            \"state\":\"Up\",\n            \"is-passive\":\"active\",\n            \"circuit-id\":\"0x0\",\n            \"type\":\"p2p\",\n            \"level\":\"L2\",\n            \"levels\":[\n              {\n                \"level\":\"L2\",\n                \"metric\":10,\n                \"active-neighbors\":1,\n                \"hello-interval\":3,\n                \"holddown\":{\n                  \"count\":10,\n                  \"pad\":\"yes\"\n                },\n                \"cnsp-interval\":10,\n                \"psnp-interval\":2\n              }\n            ],\n            \"ip-prefix\":{\n              \"ip\":\"10.81.48.1/30\"\n            }\n          }\n        },\n        {\n          \"circuit\":0,\n          \"interface\":{\n            \"name\":\"lo\",\n            \"state\":\"Up\",\n            \"is-passive\":\"passive\",\n            \"circuit-id\":\"0x0\",\n            \"type\":\"loopback\",\n            \"level\":\"L2\",\n            \"levels\":[\n              {\n                \"level\":\"L2\",\n                \"metric\":10\n              }\n            ],\n            \"ip-prefix\":{\n              \"ip\":\"10.81.63.1/32\"\n            }\n          }\n        }\n      ]\n    }\n  ]\n}\n",
+    0
+   ],
+   "vtysh -c \"show running-config\"": [
+    "Building configuration...\n\nCurrent configuration:\n!\nfrr version 10.3\nfrr defaults traditional\nhostname lan_r1\nlog file /var/log/frr/frr.log\nno ipv6 forwarding\nservice integrated-vtysh-config\n!\ninterface eth0\n ip router isis CORE\n isis priority 80\nexit\n!\ninterface eth1\n ip router isis CORE\n isis network point-to-point\nexit\n!\ninterface lo\n ip router isis CORE\n isis passive\nexit\n!\nrouter isis CORE\n is-type level-2-only\n net 49.7365.0100.8106.3001.00\nexit\n!\nend\n",
+    0
+   ]
+  },
+  "lan_r2 1": {
+   "ip -j route": [
+    "[{\"dst\":\"10.81.48.0/30\",\"nhid\":10,\"gateway\":\"10.81.49.1\",\"dev\":\"eth1\",\"protocol\":\"isis\",\"metric\":20,\"flags\":[]},{\"dst\":\"10.81.48.4/30\",\"nhid\":11,\"gateway\":\"10.81.49.3\",\"dev\":\"eth1\",\"protocol\":\"isis\",\"metric\":20,\"flags\":[]},{\"dst\":\"10.81.49.0/24\",\"dev\":\"eth1\",\"protocol\":\"kernel\",\"scope\":\"link\",\"prefsrc\":\"10.81.49.2\",\"flags\":[]},{\"dst\":\"10.81.50.0/24\",\"dev\":\"eth0\",\"protocol\":\"kernel\",\"scope\":\"link\",\"prefsrc\":\"10.81.50.1\",\"flags\":[]},{\"dst\":\"10.81.51.0/24\",\"nhid\":12,\"protocol\":\"isis\",\"metric\":20,\"flags\":[],\"nexthops\":[{\"gateway\":\"10.81.49.1\",\"dev\":\"eth1\",\"weight\":1,\"flags\":[]},{\"gateway\":\"10.81.49.3\",\"dev\":\"eth1\",\"weight\":1,\"flags\":[]}]},{\"dst\":\"10.81.63.1\",\"nhid\":10,\"gateway\":\"10.81.49.1\",\"dev\":\"eth1\",\"protocol\":\"isis\",\"metric\":20,\"flags\":[]},{\"dst\":\"10.81.63.3\",\"nhid\":11,\"gateway\":\"10.81.49.3\",\"dev\":\"eth1\",\"protocol\":\"isis\",\"metric\":20,\"flags\":[]},{\"dst\":\"10.81.63.4\",\"nhid\":12,\"protocol\":\"isis\",\"metric\":20,\"flags\":[],\"nexthops\":[{\"gateway\":\"10.81.49.1\",\"dev\":\"eth1\",\"weight\":1,\"flags\":[]},{\"gateway\":\"10.81.49.3\",\"dev\":\"eth1\",\"weight\":1,\"flags\":[]}]}]\n",
+    0
+   ],
+   "vtysh -c \"show isis database detail json\"": [
+    "{\n  \"areas\":[\n    {\n      \"area\":{\n        \"name\":\"CORE\"\n      },\n      \"levels\":[\n        {\n          \"id\":2,\n          \"lsps\":[\n            {\n              \"lsp\":{\n                \"id\":\"lan_r1.00-00\",\n                \"own\":\" \"\n              },\n              \"pduLen\":115,\n              \"seqNumber\":\"0x00000002\",\n              \"chksum\":\"0xc253\",\n              \"holdtime\":1151,\n              \"attPOl\":\"0/0/0\",\n              \"supportedProtocols\":{\n                \"0\":\"IPv4\"\n              },\n              \"areaAddr\":\"49.7365\",\n              \"hostname\":\"lan_r1\",\n              \"teRouterId\":\"10.81.63.1\",\n              \"routerCapability\":{\n                \"id\":\"10.81.63.1\",\n                \"flagD\":false,\n                \"flagS\":false\n              },\n              \"extReach\":[\n                {\n                  \"mtId\":\"Extended\",\n                  \"id\":\"0100.8106.3001.84\",\n                  \"metric\":10\n                },\n                {\n                  \"mtId\":\"Extended\",\n                  \"id\":\"0100.8106.3004.00\",\n                  \"metric\":10\n                }\n              ],\n              \"ipv4\":\"10.81.63.1\",\n              \"extIpReach\":[\n                {\n                  \"mtId\":\"Extended\",\n                  \"ipReach\":\"10.81.49.0/24\",\n                  \"ipReachMetric\":10,\n                  \"down\":false\n                },\n                {\n                  \"mtId\":\"Extended\",\n                  \"ipReach\":\"10.81.48.0/30\",\n                  \"ipReachMetric\":10,\n                  \"down\":false\n                },\n                {\n                  \"mtId\":\"Extended\",\n                  \"ipReach\":\"10.81.63.1/32\",\n                  \"ipReachMetric\":10,\n                  \"down\":false\n                }\n              ]\n            },\n            {\n              \"lsp\":{\n                \"id\":\"lan_r1.84-00\",\n                \"own\":\" \"\n              },\n              \"pduLen\":62,\n              \"seqNumber\":\"0x00000001\",\n              \"chksum\":\"0xe570\",\n              \"holdtime\":1136,\n              \"attPOl\":\"0/0/0\",\n              \"extReach\":[\n                {\n                  \"mtId\":\"Extended\",\n                  \"id\":\"0100.8106.3001.00\",\n                  \"metric\":0\n                },\n                {\n                  \"mtId\":\"Extended\",\n                  \"id\":\"0100.8106.3002.00\",\n                  \"metric\":0\n                },\n                {\n                  \"mtId\":\"Extended\",\n                  \"id\":\"0100.8106.3003.00\",\n                  \"metric\":0\n                }\n              ]\n            },\n            {\n              \"lsp\":{\n                \"id\":\"lan_r2.00-00\",\n                \"own\":\"*\",\n                \"ownLSP\":true\n              },\n              \"pduLen\":103,\n              \"seqNumber\":\"0x00000002\",\n              \"chksum\":\"0xa73f\",\n              \"holdtime\":1153,\n              \"attPOl\":\"0/0/0\",\n              \"supportedProtocols\":{\n                \"0\":\"IPv4\"\n              },\n              \"areaAddr\":\"49.7365\",\n              \"hostname\":\"lan_r2\",\n              \"teRouterId\":\"10.81.63.2\",\n              \"routerCapability\":{\n                \"id\":\"10.81.63.2\",\n                \"flagD\":false,\n                \"flagS\":false\n              },\n              \"segmentRoutingAlgorithm\":{\n                \"0\":\"SPF\"\n              },\n              \"extReach\":[\n                {\n                  \"mtId\":\"Extended\",\n                  \"id\":\"0100.8106.3001.84\",\n                  \"metric\":10\n                }\n              ],\n              \"ipv4\":\"10.81.63.2\",\n              \"extIpReach\":[\n                {\n                  \"mtId\":\"Extended\",\n                  \"ipReach\":\"10.81.50.0/24\",\n                  \"ipReachMetric\":10,\n                  \"down\":false\n                },\n                {\n                  \"mtId\":\"Extended\",\n                  \"ipReach\":\"10.81.49.0/24\",\n                  \"ipReachMetric\":10,\n                  \"down\":false\n                },\n                {\n                  \"mtId\":\"Extended\",\n                  \"ipReach\":\"10.81.63.2/32\",\n                  \"ipReachMetric\":10,\n                  \"down\":false\n                }\n              ]\n            },\n            {\n              \"lsp\":{\n                \"id\":\"lan_r3.00-00\",\n                \"own\":\" \"\n              },\n              \"pduLen\":115,\n              \"seqNumber\":\"0x00000002\",\n              \"chksum\":\"0xb352\",\n              \"holdtime\":1187,\n              \"attPOl\":\"0/0/0\",\n              \"supportedProtocols\":{\n                \"0\":\"IPv4\"\n              },\n              \"areaAddr\":\"49.7365\",\n              \"hostname\":\"lan_r3\",\n              \"teRouterId\":\"10.81.63.3\",\n              \"routerCapability\":{\n                \"id\":\"10.81.63.3\",\n                \"flagD\":false,\n                \"flagS\":false\n              },\n              \"extReach\":[\n                {\n                  \"mtId\":\"Extended\",\n                  \"id\":\"0100.8106.3001.84\",\n                  \"metric\":10\n                },\n                {\n                  \"mtId\":\"Extended\",\n                  \"id\":\"0100.8106.3004.00\",\n                  \"metric\":10\n                }\n              ],\n              \"ipv4\":\"10.81.63.3\",\n              \"extIpReach\":[\n                {\n                  \"mtId\":\"Extended\",\n                  \"ipReach\":\"10.81.49.0/24\",\n                  \"ipReachMetric\":10,\n                  \"down\":false\n                },\n                {\n                  \"mtId\":\"Extended\",\n                  \"ipReach\":\"10.81.48.4/30\",\n                  \"ipReachMetric\":10,\n                  \"down\":false\n                },\n                {\n                  \"mtId\":\"Extended\",\n                  \"ipReach\":\"10.81.63.3/32\",\n                  \"ipReachMetric\":10,\n                  \"down\":false\n                }\n              ]\n            },\n            {\n              \"lsp\":{\n                \"id\":\"lan_r4.00-00\",\n                \"own\":\" \"\n              },\n              \"pduLen\":124,\n              \"seqNumber\":\"0x00000002\",\n              \"chksum\":\"0x7d49\",\n              \"holdtime\":1156,\n              \"attPOl\":\"0/0/0\",\n              \"supportedProtocols\":{\n                \"0\":\"IPv4\"\n              },\n              \"areaAddr\":\"49.7365\",\n              \"hostname\":\"lan_r4\",\n              \"teRouterId\":\"10.81.63.4\",\n              \"routerCapability\":{\n                \"id\":\"10.81.63.4\",\n                \"flagD\":false,\n                \"flagS\":false\n              },\n              \"extReach\":[\n                {\n                  \"mtId\":\"Extended\",\n                  \"id\":\"0100.8106.3001.00\",\n                  \"metric\":10\n                },\n                {\n                  \"mtId\":\"Extended\",\n                  \"id\":\"0100.8106.3003.00\",\n                  \"metric\":10\n                }\n              ],\n              \"ipv4\":\"10.81.63.4\",\n              \"extIpReach\":[\n                {\n                  \"mtId\":\"Extended\",\n                  \"ipReach\":\"10.81.51.0/24\",\n                  \"ipReachMetric\":10,\n                  \"down\":false\n                },\n                {\n                  \"mtId\":\"Extended\",\n                  \"ipReach\":\"10.81.48.0/30\",\n                  \"ipReachMetric\":10,\n                  \"down\":false\n                },\n                {\n                  \"mtId\":\"Extended\",\n                  \"ipReach\":\"10.81.48.4/30\",\n                  \"ipReachMetric\":10,\n                  \"down\":false\n                },\n                {\n                  \"mtId\":\"Extended\",\n                  \"ipReach\":\"10.81.63.4/32\",\n                  \"ipReachMetric\":10,\n                  \"down\":false\n                }\n              ]\n            }\n          ],\n          \"count\":5\n        }\n      ]\n    }\n  ]\n}\n",
+    0
+   ],
+   "vtysh -c \"show running-config\"": [
+    "Building configuration...\n\nCurrent configuration:\n!\nfrr version 10.3\nfrr defaults traditional\nhostname lan_r2\nlog file /var/log/frr/frr.log\nno ipv6 forwarding\nservice integrated-vtysh-config\n!\ninterface eth0\n ip router isis CORE\n isis passive\nexit\n!\ninterface eth1\n ip router isis CORE\nexit\n!\ninterface lo\n ip router isis CORE\n isis passive\nexit\n!\nrouter isis CORE\n is-type level-2-only\n net 49.7365.0100.8106.3002.00\nexit\n!\nend\n",
+    0
+   ]
+  },
+  "lan_r3 1": {
+   "vtysh -c \"show isis interface detail json\"": [
+    "{\n  \"areas\":[\n    {\n      \"area\":\"CORE\",\n      \"circuits\":[\n        {\n          \"circuit\":129,\n          \"interface\":{\n            \"name\":\"eth0\",\n            \"state\":\"Up\",\n            \"is-passive\":\"active\",\n            \"circuit-id\":\"0x81\",\n            \"type\":\"lan\",\n            \"level\":\"L2\",\n            \"snpa\":\"6643.0839.cffc\",\n            \"levels\":[\n              {\n                \"level\":\"L2\",\n                \"metric\":10,\n                \"active-neighbors\":2,\n                \"hello-interval\":3,\n                \"holddown\":{\n                  \"count\":10,\n                  \"pad\":\"yes\"\n                },\n                \"cnsp-interval\":10,\n                \"psnp-interval\":2,\n                \"lan\":{\n                  \"priority\":64,\n                  \"is-dis\":\"no\"\n                }\n              }\n            ],\n            \"ip-prefix\":{\n              \"ip\":\"10.81.49.3/24\"\n            }\n          }\n        },\n        {\n          \"circuit\":0,\n          \"interface\":{\n            \"name\":\"eth1\",\n            \"state\":\"Up\",\n            \"is-passive\":\"active\",\n            \"circuit-id\":\"0x0\",\n            \"type\":\"p2p\",\n            \"level\":\"L2\",\n            \"levels\":[\n              {\n                \"level\":\"L2\",\n                \"metric\":10,\n                \"active-neighbors\":1,\n                \"hello-interval\":3,\n                \"holddown\":{\n                  \"count\":10,\n                  \"pad\":\"yes\"\n                },\n                \"cnsp-interval\":10,\n                \"psnp-interval\":2\n              }\n            ],\n            \"ip-prefix\":{\n              \"ip\":\"10.81.48.5/30\"\n            }\n          }\n        },\n        {\n          \"circuit\":0,\n          \"interface\":{\n            \"name\":\"lo\",\n            \"state\":\"Up\",\n            \"is-passive\":\"passive\",\n            \"circuit-id\":\"0x0\",\n            \"type\":\"loopback\",\n            \"level\":\"L2\",\n            \"levels\":[\n              {\n                \"level\":\"L2\",\n                \"metric\":10\n              }\n            ],\n            \"ip-prefix\":{\n              \"ip\":\"10.81.63.3/32\"\n            }\n          }\n        }\n      ]\n    }\n  ]\n}\n",
+    0
+   ],
+   "vtysh -c \"show running-config\"": [
+    "Building configuration...\n\nCurrent configuration:\n!\nfrr version 10.3\nfrr defaults traditional\nhostname lan_r3\nlog file /var/log/frr/frr.log\nno ipv6 forwarding\nservice integrated-vtysh-config\n!\ninterface eth0\n ip router isis CORE\nexit\n!\ninterface eth1\n ip router isis CORE\n isis network point-to-point\nexit\n!\ninterface lo\n ip router isis CORE\n isis passive\nexit\n!\nrouter isis CORE\n is-type level-2-only\n net 49.7365.0100.8106.3003.00\nexit\n!\nend\n",
+    0
+   ]
+  },
+  "lan_r4 1": {
+   "vtysh -c \"show isis interface detail json\"": [
+    "{\n  \"areas\":[\n    {\n      \"area\":\"CORE\",\n      \"circuits\":[\n        {\n          \"circuit\":0,\n          \"interface\":{\n            \"name\":\"eth0\",\n            \"state\":\"Up\",\n            \"is-passive\":\"passive\",\n            \"circuit-id\":\"0x0\",\n            \"type\":\"lan\",\n            \"level\":\"L2\",\n            \"snpa\":\"0000.0000.0000\",\n            \"levels\":[\n              {\n                \"level\":\"L2\",\n                \"metric\":10\n              }\n            ],\n            \"ip-prefix\":{\n              \"ip\":\"10.81.51.1/24\"\n            }\n          }\n        },\n        {\n          \"circuit\":0,\n          \"interface\":{\n            \"name\":\"eth1\",\n            \"state\":\"Up\",\n            \"is-passive\":\"active\",\n            \"circuit-id\":\"0x0\",\n            \"type\":\"p2p\",\n            \"level\":\"L2\",\n            \"levels\":[\n              {\n                \"level\":\"L2\",\n                \"metric\":10,\n                \"active-neighbors\":1,\n                \"hello-interval\":3,\n                \"holddown\":{\n                  \"count\":10,\n                  \"pad\":\"yes\"\n                },\n                \"cnsp-interval\":10,\n                \"psnp-interval\":2\n              }\n            ],\n            \"ip-prefix\":{\n              \"ip\":\"10.81.48.2/30\"\n            }\n          }\n        },\n        {\n          \"circuit\":0,\n          \"interface\":{\n            \"name\":\"eth2\",\n            \"state\":\"Up\",\n            \"is-passive\":\"active\",\n            \"circuit-id\":\"0x0\",\n            \"type\":\"p2p\",\n            \"level\":\"L2\",\n            \"levels\":[\n              {\n                \"level\":\"L2\",\n                \"metric\":10,\n                \"active-neighbors\":1,\n                \"hello-interval\":3,\n                \"holddown\":{\n                  \"count\":10,\n                  \"pad\":\"yes\"\n                },\n                \"cnsp-interval\":10,\n                \"psnp-interval\":2\n              }\n            ],\n            \"ip-prefix\":{\n              \"ip\":\"10.81.48.6/30\"\n            }\n          }\n        },\n        {\n          \"circuit\":0,\n          \"interface\":{\n            \"name\":\"lo\",\n            \"state\":\"Up\",\n            \"is-passive\":\"passive\",\n            \"circuit-id\":\"0x0\",\n            \"type\":\"loopback\",\n            \"level\":\"L2\",\n            \"levels\":[\n              {\n                \"level\":\"L2\",\n                \"metric\":10\n              }\n            ],\n            \"ip-prefix\":{\n              \"ip\":\"10.81.63.4/32\"\n            }\n          }\n        }\n      ]\n    }\n  ]\n}\n",
+    0
+   ],
+   "vtysh -c \"show running-config\"": [
+    "Building configuration...\n\nCurrent configuration:\n!\nfrr version 10.3\nfrr defaults traditional\nhostname lan_r4\nlog file /var/log/frr/frr.log\nno ipv6 forwarding\nservice integrated-vtysh-config\n!\ninterface eth0\n ip router isis CORE\n isis passive\nexit\n!\ninterface eth1\n ip router isis CORE\n isis network point-to-point\nexit\n!\ninterface eth2\n ip router isis CORE\n isis network point-to-point\nexit\n!\ninterface lo\n ip router isis CORE\n isis passive\nexit\n!\nrouter isis CORE\n is-type level-2-only\n net 49.7365.0100.8106.3004.00\nexit\n!\nend\n",
+    0
+   ]
+  },
+  "lvl_h1 1": {
+   "ping -c 3 -w 5 10.81.41.214": [
+    "PING 10.81.41.214 (10.81.41.214) 56(84) bytes of data.\nFrom 10.81.37.1 icmp_seq=1 Destination Net Unreachable\n\n--- 10.81.41.214 ping statistics ---\n1 packets transmitted, 0 received, +1 errors, 100% packet loss, time 0ms\n\n",
+    1
+   ]
+  },
+  "lvl_h5 1": {
+   "ping -c 3 -w 5 10.81.37.158": [
+    "PING 10.81.37.158 (10.81.37.158) 56(84) bytes of data.\nFrom 10.81.40.1 icmp_seq=1 Destination Net Unreachable\n\n--- 10.81.37.158 ping statistics ---\n1 packets transmitted, 0 received, +1 errors, 100% packet loss, time 0ms\n\n",
+    1
+   ]
+  },
+  "lvl_r1 1": {
+   "ip -j route": [
+    "[{\"dst\":\"10.81.36.0/30\",\"dev\":\"eth1\",\"protocol\":\"kernel\",\"scope\":\"link\",\"prefsrc\":\"10.81.36.1\",\"flags\":[]},{\"dst\":\"10.81.37.0/24\",\"dev\":\"eth0\",\"protocol\":\"kernel\",\"scope\":\"link\",\"prefsrc\":\"10.81.37.1\",\"flags\":[]}]\n",
+    0
+   ],
+   "vtysh -c \"show isis neighbor detail\"": [
+    "",
+    0
+   ],
+   "vtysh -c \"show running-config\"": [
+    "Building configuration...\n\nCurrent configuration:\n!\nfrr version 10.3\nfrr defaults traditional\nhostname lvl_r1\nlog file /var/log/frr/frr.log\nno ipv6 forwarding\nservice integrated-vtysh-config\n!\nend\n",
+    0
+   ]
+  },
+  "lvl_r2 1": {
+   "vtysh -c \"show isis neighbor detail\"": [
+    "",
+    0
+   ],
+   "vtysh -c \"show running-config\"": [
+    "Building configuration...\n\nCurrent configuration:\n!\nfrr version 10.3\nfrr defaults traditional\nhostname lvl_r2\nlog file /var/log/frr/frr.log\nno ipv6 forwarding\nservice integrated-vtysh-config\n!\nend\n",
+    0
+   ]
+  },
+  "lvl_r3 1": {
+   "ip -j route": [
+    "[{\"dst\":\"10.81.32.4/30\",\"dev\":\"eth0\",\"protocol\":\"kernel\",\"scope\":\"link\",\"prefsrc\":\"10.81.32.6\",\"flags\":[]},{\"dst\":\"10.81.32.8/30\",\"dev\":\"eth1\",\"protocol\":\"kernel\",\"scope\":\"link\",\"prefsrc\":\"10.81.32.9\",\"flags\":[]},{\"dst\":\"10.81.40.0/30\",\"nhid\":8,\"gateway\":\"10.81.32.10\",\"dev\":\"eth1\",\"protocol\":\"isis\",\"metric\":20,\"flags\":[]},{\"dst\":\"10.81.40.0/22\",\"nhid\":8,\"gateway\":\"10.81.32.10\",\"dev\":\"eth1\",\"protocol\":\"isis\",\"metric\":20,\"flags\":[]},{\"dst\":\"10.81.42.4\",\"nhid\":8,\"gateway\":\"10.81.32.10\",\"dev\":\"eth1\",\"protocol\":\"isis\",\"metric\":20,\"flags\":[]}]\n",
+    0
+   ],
+   "vtysh -c \"show isis neighbor detail\"": [
+    "Area CORE:\n lvl_r4              \n    Interface: eth1, Level: 2, State: Up, Expires in 29s\n    Adjacency flaps: 1, Last: 38s ago\n    Circuit type: L2, Speaks: IPv4\n    SNPA: 2020.2020.2020\n    Area Address(es):\n      49.9405\n    IPv4 Address(es):\n      10.81.32.10\n\n",
+    0
+   ],
+   "vtysh -c \"show running-config\"": [
+    "Building configuration...\n\nCurrent configuration:\n!\nfrr version 10.3\nfrr defaults traditional\nhostname lvl_r3\nlog file /var/log/frr/frr.log\nno ipv6 forwarding\nservice integrated-vtysh-config\n!\ninterface eth0\n ip router isis CORE\n isis network point-to-point\nexit\n!\ninterface eth1\n ip router isis CORE\n isis network point-to-point\nexit\n!\ninterface lo\n ip router isis CORE\n isis passive\nexit\n!\nrouter isis CORE\n is-type level-2-only\n net 49.0448.0100.8104.7003.00\nexit\n!\nend\n",
+    0
+   ]
+  },
+  "lvl_r4 1": {
+   "vtysh -c \"show running-config\"": [
+    "Building configuration...\n\nCurrent configuration:\n!\nfrr version 10.3\nfrr defaults traditional\nhostname lvl_r4\nlog file /var/log/frr/frr.log\nno ipv6 forwarding\nservice integrated-vtysh-config\n!\nip route 10.81.40.0/22 blackhole\n!\ninterface eth0\n ip router isis CORE\n isis circuit-type level-2-only\n isis network point-to-point\nexit\n!\ninterface eth1\n ip router isis CORE\n isis circuit-type level-1\n isis network point-to-point\nexit\n!\ninterface lo\n ip router isis CORE\n isis passive\nexit\n!\nrouter isis CORE\n net 49.9405.0100.8104.2004.00\n redistribute ipv4 static level-2\nexit\n!\nend\n",
+    0
+   ]
+  },
+  "lvl_r5 1": {
+   "vtysh -c \"show running-config\"": [
+    "Building configuration...\n\nCurrent configuration:\n!\nfrr version 10.3\nfrr defaults traditional\nhostname lvl_r5\nlog file /var/log/frr/frr.log\nno ipv6 forwarding\nservice integrated-vtysh-config\n!\ninterface eth0\n ip router isis CORE\n isis passive\nexit\n!\ninterface eth1\n ip router isis CORE\n isis network point-to-point\nexit\n!\ninterface lo\n ip router isis CORE\n isis passive\nexit\n!\nrouter isis CORE\n is-type level-1\n net 49.9405.0100.8104.2005.00\nexit\n!\nend\n",
+    0
+   ]
+  }
+ },
+ "total": [
+  22.0,
+  0.0
+ ]
+}

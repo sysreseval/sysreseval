@@ -8,7 +8,8 @@ adjacency Up on the side with the large MTU only, a router without hello passwor
 neighbour Up, a router with a domain password rejects unsigned LSPs, the overload bit stops the
 transit only.  Covers the data, the topology, the state ops, the two-pass grading contract (nothing
 done: 0; everything: 100 + 6 bonus points; **each part alone gives exactly its points and everything
-but one part the rest**) and the texts.
+but one part the rest**) and the texts.  ``TestReplay`` grades again the evaluations recorded live
+(``tests/mock_data/isis/``: untouched, final and every solve_* state).
 """
 import ast
 import datetime
@@ -787,17 +788,60 @@ class TestTexts:
         from SRE.informations import resolve_informations, resolve_text
         resolved, numbering = resolve_informations(ns1.informations)
         informations = _text(resolved)
+        # the sections follow the parts: FRR and vtysh (part 1) right after the adjacencies
         assert [s.tag for s in numbering.sections('fr') if s.level == 1] == [
-            'principle', 'net', 'pdus', 'adjacency', 'levels', 'dis', 'metrics', 'overload', 'auth', 'external', 'frr',
+            'principle', 'net', 'pdus', 'adjacency', 'frr', 'levels', 'dis', 'metrics', 'overload', 'auth', 'external',
             'diagnostic']
         assert '@@' not in informations
         for q in g1.get_questions_ordered():
             description = _text(resolve_text(q.description, numbering))
             assert '@@ref' not in description and '@@sec' not in description, _text(q.title)
-        # the course has no summary of the questions and no value of the instance
-        for value in (str(data.nets.instance.network_address), data.bas_area, str(data.lan_metric), data.auth_hello_key,
-                      'Partie 1', 'bas_r1', 'fix_r3'):
+        # the course has no summary of the questions (fixed strings only: a drawn number may be a TLV number)
+        for value in ('Partie 1', 'bas_r1', 'fix_r3'):
             assert not _mentions(informations, value), value
+
+    def test_the_course_is_the_same_for_every_instance(self, lab, data):
+        """The course holds no value of the instance: a second instance whose drawn values all differ has the
+        same course, in every language; its examples lie outside the draws (10.0.0.0/8, areas other than
+        49.0001)."""
+        from SRE.informations import resolve_informations
+        drawn = ('bas_area', 'lvl_area_a', 'lvl_area_c', 'lan_area', 'auth_area', 'fix_area', 'lan_priority',
+                 'lan_metric', 'auth_hello_key', 'auth_domain_key')
+        while True:
+            other = lab.Data.generate()
+            other.compute_post_generate()
+            if (other.nets.instance != data.nets.instance
+                    and all(getattr(other, k) != getattr(data, k) for k in drawn)):
+                break
+        texts = []
+        for d in (data, other):
+            resolved, _ = resolve_informations(lab.NetScheme(data=d, running_lab_name=_running_name()).informations)
+            texts.append({lang: _text(resolved, lang) for lang in ('fr', 'en', 'de')})
+        assert texts[0] == texts[1]
+        course = texts[0]['fr']
+        for example in ('192.0.2.12', '1920.0000.2012', '49.0001.1920.0000.2012.00', '172.16.36.0/22'):
+            assert example in course, example
+        assert not re.search(r'(?<![0-9.])10\.[0-9]+\.[0-9]+\.[0-9]+', course)
+        assert not any(_mentions(course, getattr(data, k)) for k in drawn if k.endswith('_area'))
+
+    def test_the_loopbacks_lie_in_the_prefix_of_their_row(self, lab, data, tmp_pub_dir):
+        """The address table of the session question: every loopback is inside the /24 of its row (those of the
+        lvl site's areas A and C have rows of their own, lvl_lo_a / lvl_lo_c, inside the area's /22)."""
+        g0, ns = _simulate(lab, data, tmp_pub_dir)
+        first = _text(g0.get_questions_ordered()[0].description)
+        rows = re.findall(r"^\| `([a-z]+_lo(?:_[ac])?)` \| `([0-9./]+)` \| (.*) \|$", first, re.M)
+        assert [label for label, _, _ in rows] == ['bas_lo', 'lvl_lo_a', 'lvl_lo', 'lvl_lo_c', 'lan_lo', 'auth_lo',
+                                                    'fix_lo', 'ext_lo']
+        seen = []
+        for label, prefix, members in rows:
+            for router, address in re.findall(r"`([a-z]+_r[0-9])` `([0-9.]+)`", members):
+                assert IPv4Network(f"{address}/32").subnet_of(IPv4Network(prefix)), (label, router)
+                assert address == str(ns.lo(router))
+                seen.append(router)
+        assert sorted(seen) == sorted(lab.ROUTER_IFACES)
+        for area in ('a', 'c'):
+            assert IPv4Network(dict((r[0], r[1]) for r in rows)[f"lvl_lo_{area}"]).subnet_of(
+                ns.net(f"lvl_area_{area}_block"))
 
     def test_values_of_the_instance_in_the_questions(self, lab, data, tmp_pub_dir):
         g0, ns = _simulate(lab, data, tmp_pub_dir, instructor_mode=False)
@@ -905,3 +949,73 @@ class TestTexts:
         assert 'initial' in names and 'final' in names and 'solve_fix' in names and 'fix_r3' in names
         bad = [n for n in names if french.search(n) or not re.fullmatch(r'[a-z0-9_.:-]+', n)]
         assert bad == []
+
+
+# ---------------------------------------------------------------------------
+# replay of live evaluations
+# ---------------------------------------------------------------------------
+
+MOCK = _REPO / 'tests' / 'mock_data' / 'isis'
+
+
+def _replay(lab, run, answers=True):
+    """The multi-pass grade() of run_tests() on what the grader read live (tests/mock_data/isis/<run>.json,
+    recorded by live_review.py of the sre-review-lab skill: {"data": the project's data_json, "outputs":
+    {"<machine> <step>": {command: [stdout, exit code]}}, "answers": the answers graded (question hashes),
+    "total": [points, bonus]}).  Returns (grade, captured)."""
+    captured = json.loads((MOCK / f'{run}.json').read_text())
+    stored = json.loads(captured['data'])
+    stored['__type__'] = f"{lab.Data.__module__}.{lab.Data.__qualname__}"   # the lab ran as `srelab`
+    data = lab.Data.from_json(json.dumps(stored))
+    grade = lab.Grade(net_scheme=lab.NetScheme(data=data, running_lab_name=_running_name()))
+    keys, step = None, 1
+    while True:
+        grade.reset_before_grade()
+        grade.grade()
+        current = {(m, s): set(cmds) for (m, s), cmds in grade.get_tests().items()}
+        if keys is None:
+            keys = current
+            grade._answers = dict(captured['answers']) if answers else {}
+        else:
+            assert current == keys, "the registered tests changed between two passes"
+        if step > grade.max_step:
+            break
+        for (m, s), cmds in grade.get_tests().items():
+            if s == step:
+                for key in list(cmds):
+                    out, code = captured['outputs'][f"{m} {s}"][key[0]]
+                    cmds[key] = (out, code)
+        step += 1
+    return grade, captured
+
+
+class TestReplay:
+    """Evaluations recorded live on x03 (2026-12-05, Docker engine, sysreseval/netdev13:1.38, FRR 10.3), each on a
+    fresh project: untouched, final and every solve_* state, graded again by the current lab file."""
+
+    def test_untouched(self, lab, tmp_pub_dir):
+        grade, captured = _replay(lab, 'untouched')
+        assert _totals(grade) == (0, 0) == tuple(captured['total'])
+        assert set(_parts(grade).values()) == {0}
+
+    def test_final(self, lab, tmp_pub_dir):
+        grade, captured = _replay(lab, 'final')
+        assert _lost(grade) == set()
+        assert _totals(grade) == (100, 6) == tuple(captured['total'])
+
+    @pytest.mark.parametrize('part', list(POINTS))
+    def test_each_solve_state_gives_its_part_only(self, lab, tmp_pub_dir, part):
+        grade, captured = _replay(lab, SOLVE_STATE[part])
+        assert _parts(grade) == {p: (POINTS[p] if p == part else 0) for p in POINTS}
+        assert _totals(grade) == tuple(captured['total'])
+
+    def test_final_without_the_forms(self, lab, tmp_pub_dir):
+        """Without its answers, final loses the form elements and nothing else."""
+        grade, _ = _replay(lab, 'final', answers=False)
+        assert _lost(grade) == set(FORM_ELEMENTS)
+        assert _totals(grade) == (100 - sum(FORM_POINTS.values()), 6)
+
+    def test_the_captures_hold_no_personal_data(self):
+        for path in sorted(MOCK.glob('*.json')):
+            answers = json.loads(path.read_text())['answers']
+            assert all(re.fullmatch(r'[0-9a-f]{16}', k) or k == 'auto_eval_count' for k in answers), path.name

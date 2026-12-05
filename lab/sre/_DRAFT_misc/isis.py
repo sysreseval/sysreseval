@@ -1,25 +1,43 @@
 """IS-IS lab with FRR (isisd): the protocol, levels and areas, broadcast networks, authentication.
 
 IPv4 only.  Five independent sites, one per part, and a bonus site (completing a part gives all its
-points whatever the others):
+points whatever the others); 100 points and 6 of bonus:
 
-- ``bas``: a square of four routers; ``bas_r1`` and ``bas_r2`` run IS-IS (level 2, one area), the
-  students configure ``bas_r3`` and ``bas_r4`` (NET built from the loopback, point-to-point links,
-  passive interfaces) and observe the protocol;
-- ``lvl``: a line of five routers across three areas; the students configure ``lvl_r1`` (level 1)
-  and ``lvl_r2`` (level 1-2, circuit types) and observe the ATT bit and the default route;
-- ``lan``: three routers on a broadcast network and a fourth one behind; the students make
-  ``lan_r3`` the DIS, change a metric (wide metrics) and put ``lan_r1`` in overload;
-- ``auth``: ``auth_r2`` (no terminal) signs its hellos and its level 2 LSPs; the students
-  configure the passwords on ``auth_r1``;
-- ``fix``: a line of four routers shipped with four faults (areas of a level 1 adjacency, network
-  types, MTU, overload bit left set);
-- ``ext`` (bonus): ``ext_r1`` redistributes its static routes and a default route.
+- ``bas`` (part 1, 22 points): a square of four routers; ``bas_r1`` and ``bas_r2`` run IS-IS
+  (level 2, one area), the students configure ``bas_r3`` and ``bas_r4`` (NET built from the
+  loopback, point-to-point links, passive interfaces) and observe the protocol.  Graded: the
+  adjacencies of ``bas_r3`` and ``bas_r4`` (2 + 2), their NETs (2), level 2 only (1), the
+  point-to-point links (2), the passive interfaces (1), their loopbacks in the routes of ``bas_r1``
+  (1), ``bas_h1`` and ``bas_h4`` reaching each other (3), the two equal-cost paths of ``bas_r2``
+  (2), the observations form (6);
+- ``lvl`` (part 2, 24): a line of five routers across three areas; the students configure
+  ``lvl_r1`` (level 1) and ``lvl_r2`` (level 1-2, circuit types, the area summary announced in
+  level 2) and observe the ATT bit and the default route.  Graded: type and NET of ``lvl_r1`` and
+  ``lvl_r2`` (2 + 2), the level 1 and level 2 adjacencies seen from both sides (2 + 2), the circuit
+  types (2), the summary in the routes of ``lvl_r3`` (2), the default route of ``lvl_r1`` (3) and no
+  route of another area there (1), ``lvl_h1`` and ``lvl_h5`` reaching each other (3), the form (5);
+- ``lan`` (part 3, 20): three routers on a broadcast network and a fourth one behind; the students
+  make ``lan_r3`` the DIS, change a metric (wide metrics) and put ``lan_r1`` in overload.  Graded:
+  ``lan_r3`` DIS (3) with its priority (2), the metric at both ends (2), the paths of ``lan_r1`` and
+  ``lan_r2`` to ``lan_lan4`` (2 + 2), the OL bit of ``lan_r1`` in the database of ``lan_r2`` (3)
+  with its loopback still reachable (1), the form (5);
+- ``auth`` (part 4, 12): ``auth_r2`` (no terminal) signs its hellos and its level 2 LSPs; the
+  students configure the passwords on ``auth_r1``.  Graded: the adjacency seen by ``auth_r2`` (4),
+  the route of ``auth_r2`` to ``auth_lan1`` (3: the LSPs of ``auth_r1`` accepted), both passwords
+  in md5 on ``auth_r1`` (2), the ping (1), the form (2);
+- ``fix`` (part 5, 22): a line of four routers shipped with four faults (areas of a level 1
+  adjacency, network types, MTU, overload bit left set).  Graded: each adjacency seen from both
+  sides (3 × 4), the LSP of ``fix_r3`` without the OL bit (3), the ping (3), the causes form (4);
+- ``ext`` (bonus, 6): ``ext_r1`` redistributes its static routes and a default route.  Graded: the
+  IS-IS routes of ``ext_r2`` to 203.0.113.0/24 and 0.0.0.0/0 (2 + 2), ``ext_h2`` reaching
+  ``internet`` (2).
 
 Grading reads the text of ``show isis neighbor detail`` (the json form loses adjacencies of
 broadcast circuits) and the json of the interfaces and of the database (lib/frr.py), the running
-configuration, the kernel routes and real pings.  The states ``solve_<part>`` apply the reference
-solution of one part, ``final`` all of them.
+configuration, the kernel routes and real pings.  A form answer picked from a list counts in the
+instructor's evaluation only (``CHOICE_SCOPE``); typed answers count in both.  The states
+``solve_<part>`` apply the reference solution of one part and fill its form, ``final`` all of them;
+each waits ``CONVERGE_WAIT`` s for the LSPs.
 """
 import random
 from dataclasses import dataclass
@@ -408,7 +426,7 @@ Un routeur IS-IS est identifié par son **NET** (*Network Entity Title*), une ad
 écrite en hexadécimal par groupes séparés de points :
 
 ```
-49.0001.0100.0003.1002.00
+49.0001.1920.0000.2012.00
 \\_____/ \\____________/ \\/
   aire     system-id   NSEL
 ```
@@ -422,7 +440,7 @@ Un routeur IS-IS est identifié par son **NET** (*Network Entity Title*), une ad
 
 Une convention répandue fabrique le system-id à partir de l'adresse de l'interface de bouclage :
 chaque octet est écrit sur trois chiffres décimaux, puis les douze chiffres sont regroupés par
-quatre : `10.0.31.2` → `010.000.031.002` → `0100.0003.1002`.
+quatre : `192.0.2.12` → `192.000.002.012` → `1920.0000.2012`.
 
 Un routeur peut avoir jusqu'à trois NET, avec le même system-id et des aires différentes (pour
 renuméroter ou fusionner des aires sans coupure). Les commandes de FRR affichent les routeurs par
@@ -433,7 +451,7 @@ leur nom (TLV *dynamic hostname*) quand ils l'annoncent, sinon par leur system-i
 | PDU | rôle |
 |-----|------|
 | **IIH** (*IS-IS Hello*) | découverte des voisins et maintien des adjacences : sur un réseau à diffusion un type par niveau (L1, L2), sur un lien point à point un seul |
-| **LSP** (*Link State PDU*) | description d'un routeur : ses voisins avec la métrique, ses préfixes, ses aires, son nom… Identifiée par son **LSP-ID** : `system-id.pseudo-nœud-fragment`, par exemple `0100.0003.1002.00-00` |
+| **LSP** (*Link State PDU*) | description d'un routeur : ses voisins avec la métrique, ses préfixes, ses aires, son nom… Identifiée par son **LSP-ID** : `system-id.pseudo-nœud-fragment`, par exemple `1920.0000.2012.00-00` |
 | **CSNP** (*Complete Sequence Numbers PDU*) | la liste de toutes les LSP connues (identifiant, numéro de séquence), pour comparer les bases |
 | **PSNP** (*Partial SNP*) | demande d'une LSP manquante, ou accusé de réception d'une LSP sur un lien point à point |
 
@@ -479,6 +497,63 @@ l'adjacence, avant qu'il ne coupe le trafic. Il apparaît **d'un seul côté** :
 grande MTU reçoit les IIH (plus petites) de son voisin et l'affiche `Initializing` (ou le garde
 `Up` si l'adjacence existait quand la MTU a changé), l'autre ne voit rien. Vérifiez toujours une
 adjacence des deux côtés.
+""")
+            + info_subtitle(tr("FRR et vtysh"), tag="frr")
+            + tr("""
+**FRRouting** (FRR) est une suite de démons de routage pour Linux : `zebra` installe dans le noyau
+les routes choisies, `isisd` est le démon d'IS-IS (activé dans `/etc/frr/daemons` sur les routeurs
+du TP). On le configure avec **`vtysh`**. La forme générale d'une configuration IS-IS :
+
+```
+router isis <nom>                        # le processus IS-IS
+ net <aire>.<system-id>.00               # le NET du routeur
+ is-type level-1 | level-1-2 | level-2-only
+ exit
+interface <interface>
+ ip router isis <nom>                    # IS-IS sur cette interface
+ isis network point-to-point             # facultatif : lien point à point
+ isis passive                            # facultatif : interface passive
+ exit
+```
+
+Le NET est présenté à la section @@ref:net@@, les niveaux (`is-type`) à la section @@ref:levels@@,
+le type de réseau à la section @@ref:dis@@. Par exemple, dans `vtysh` :
+
+```
+vtysh
+configure terminal
+ router isis CORE                        # le processus IS-IS, nommé CORE
+  net 49.0001.1920.0000.2012.00
+  is-type level-2-only
+  exit
+ interface eth1
+  ip router isis CORE                    # IS-IS sur cette interface (le nom du processus)
+  isis network point-to-point
+  exit
+ interface lo
+  ip router isis CORE
+  isis passive                           # annoncée, mais aucun IIH envoyé
+  exit
+ end
+write                                    # sauvegarde dans /etc/frr/frr.conf
+```
+
+Une interface **passive** est annoncée dans IS-IS mais n'émet aucun IIH : c'est le réglage de
+l'interface de bouclage et des réseaux d'hôtes. Une commande se supprime en la préfixant par `no`.
+Une commande peut aussi être passée depuis le shell : `vtysh -c "show isis neighbor"`.
+
+| commande | ce qu'elle montre |
+|----------|-------------------|
+| `show isis summary` | system-id, NET, compteurs de PDU |
+| `show isis interface [detail]` | les interfaces : type, niveaux, métrique, priorité, DIS, temporisateurs |
+| `show isis neighbor [detail]` | les adjacences : niveau, état, temps restant, aires, DIS |
+| `show isis database [detail]` | la base : les LSP et leurs bits ATT/P/OL, leur contenu avec `detail` |
+| `show isis route` | les routes calculées, avec leur coût |
+| `show isis topology` | l'arbre des plus courts chemins |
+| `show ip route` | les routes de zebra (`I` pour IS-IS, distance 115) |
+| `clear isis neighbor` | relance les adjacences |
+
+Documentation : [FRR — IS-IS](https://docs.frrouting.org/en/latest/isisd.html).
 """)
             + info_subtitle(tr("Niveaux et aires"), tag="levels")
             + tr("""
@@ -528,10 +603,13 @@ préférence sous la forme d'un **résumé** : une route statique sans issue (`b
 préfixe qui couvre toute l'aire, redistribuée au niveau 2 (section @@ref:external@@) :
 
 ```
-ip route 10.0.36.0/22 blackhole
-router isis CORE
+ip route <préfixe de l'aire> blackhole
+router isis <nom>
  redistribute ipv4 static level-2
 ```
+
+Par exemple, pour une aire dont tous les réseaux sont dans `172.16.36.0/22` :
+`ip route 172.16.36.0/22 blackhole`.
 
 Les routeurs de niveau 2 lui envoient alors tout le trafic destiné à l'aire, et il l'achemine avec
 ses routes de niveau 1, plus précises (la route `blackhole` ne sert qu'aux adresses de l'aire qui
@@ -596,12 +674,15 @@ IS-IS peut signer ses PDU avec un mot de passe, en clair (`clear`, lisible dans 
 
 | réglage (FRR) | mode | protège |
 |---------------|------|---------|
-| `isis password md5 SECRET` | interface | les **IIH** de l'interface : sans le bon mot de passe, pas d'adjacence |
-| `area-password md5 SECRET` | `router isis` | les **LSP, CSNP et PSNP de niveau 1** (toute l'aire) |
-| `domain-password md5 SECRET` | `router isis` | les **LSP, CSNP et PSNP de niveau 2** (tout le domaine) |
+| `isis password md5 <mot de passe>` | interface | les **IIH** de l'interface : sans le bon mot de passe, pas d'adjacence |
+| `area-password md5 <mot de passe>` | `router isis` | les **LSP de niveau 1** (toute l'aire) |
+| `domain-password md5 <mot de passe>` | `router isis` | les **LSP de niveau 2** (tout le domaine) |
 
-- Un routeur qui a un mot de passe rejette les PDU qui n'ont pas le bon. Un routeur **sans** mot de
-  passe accepte les PDU signées : il voit son voisin (`Initializing`), qui, lui, ne le voit pas.
+- Les CSNP et PSNP peuvent aussi être signés, mais FRR ne le fait pas par défaut : avec
+  `area-password` ou `domain-password` seuls, ils partent sans TLV 10 ; l'option
+  `authenticate snp send-only`, ajoutée à la fin de la commande, les signe aussi.
+- Un routeur qui a un mot de passe rejette les IIH ou les LSP qui n'ont pas le bon. Un routeur
+  **sans** mot de passe accepte les PDU signées : il voit son voisin (`Initializing`), qui, lui, ne le voit pas.
 - Un routeur qui a un `domain-password` rejette les LSP de niveau 2 non signées : l'adjacence peut
   être `Up` des deux côtés alors que les bases ne se synchronisent pas, et des routes manquent.
 """)
@@ -622,48 +703,6 @@ défaut, `metric N` pour la changer). `redistribute` n'annonce jamais la route p
 rôle de `default-information originate` (`always` pour l'annoncer même sans route par défaut).
 `redistribute ipv4 static` ne concerne que les routes statiques déclarées dans FRR, pas celles
 ajoutées par `ip route add` (des routes du noyau).
-""")
-            + info_subtitle(tr("FRR et vtysh"), tag="frr")
-            + tr("""
-**FRRouting** (FRR) est une suite de démons de routage pour Linux : `zebra` installe dans le noyau
-les routes choisies, `isisd` est le démon d'IS-IS (activé dans `/etc/frr/daemons` sur les routeurs
-du TP). On le configure avec **`vtysh`** :
-
-```
-vtysh
-configure terminal
- router isis CORE                        # le processus IS-IS, nommé CORE
-  net 49.0001.0100.0003.1002.00
-  is-type level-2-only
-  exit
- interface eth1
-  ip router isis CORE                    # IS-IS sur cette interface (le nom du processus)
-  isis network point-to-point
-  exit
- interface lo
-  ip router isis CORE
-  isis passive                           # annoncée, mais aucun IIH envoyé
-  exit
- end
-write                                    # sauvegarde dans /etc/frr/frr.conf
-```
-
-Une interface **passive** est annoncée dans IS-IS mais n'émet aucun IIH : c'est le réglage de
-l'interface de bouclage et des réseaux d'hôtes. Une commande se supprime en la préfixant par `no`.
-Une commande peut aussi être passée depuis le shell : `vtysh -c "show isis neighbor"`.
-
-| commande | ce qu'elle montre |
-|----------|-------------------|
-| `show isis summary` | system-id, NET, compteurs de PDU |
-| `show isis interface [detail]` | les interfaces : type, niveaux, métrique, priorité, DIS, temporisateurs |
-| `show isis neighbor [detail]` | les adjacences : niveau, état, temps restant, aires, DIS |
-| `show isis database [detail]` | la base : les LSP et leurs bits ATT/P/OL, leur contenu avec `detail` |
-| `show isis route` | les routes calculées, avec leur coût |
-| `show isis topology` | l'arbre des plus courts chemins |
-| `show ip route` | les routes de zebra (`I` pour IS-IS, distance 115) |
-| `clear isis neighbor` | relance les adjacences |
-
-Documentation : [FRR — IS-IS](https://docs.frrouting.org/en/latest/isisd.html).
 """)
             + info_subtitle(tr("Diagnostic"), tag="diagnostic")
             + tr("""
@@ -903,7 +942,9 @@ Documentation : [FRR — IS-IS](https://docs.frrouting.org/en/latest/isisd.html)
         self._apply_vtysh(self.solution_external())
         self.cmd('ext_r1', f"sleep {CONVERGE_WAIT}", step=2)
 
-    @sre_state(user_allowed=False)
+    @sre_state(user_allowed=False, description=tr("Toutes les parties et le bonus : solution, formulaires remplis",
+                                                  en="Every part and the bonus: solution, forms filled",
+                                                  de="Alle Teile und der Bonus: Lösung, Formulare ausgefüllt"))
     def final(self):
         """Reference solution of every part: every grade element is at its maximum when the state
         returns (it waits for the LSPs).  Form questions are filled through cheat_answers."""
@@ -1074,9 +1115,14 @@ class Grade(Grade0):
             members[n].append(f"`{h}` (`{getattr(d.ips, h).ip}`)")
         members['ext_wan'].append(f"`{ISP}` (`{addr(ISP, 'ext_wan')}`)")
         address_rows = [f"| `{n}` | `{net(n)}` | {', '.join(members[n])} |" for n in list(LINKS) + LANS]
-        address_rows += [f"| `{site}_lo` | `{net(site + '_lo')}` | "
-                         + ", ".join(f"`{r}` `{lo(r)}`" for r in ROUTER_IFACES if site_of(r) == site) + " |"
-                         for site in SITE_NUMBER]
+        # the loopbacks by the /24 that holds them: those of the lvl site's areas A and C lie in the area's /22
+        # (lvl_lo_a, lvl_lo_c), the others in the /24 of their site (bas_lo, lvl_lo…)
+        loopback_rows: Dict[str, List[str]] = {}
+        for r in ROUTER_IFACES:
+            area = next((a for a, (_link, _lan, routers) in LVL_AREA_MEMBERS.items() if r in routers), None)
+            loopback_rows.setdefault(f"lvl_lo_{area}" if area else f"{site_of(r)}_lo", []).append(r)
+        address_rows += [f"| `{label}` | `{IPv4Network((lo(rs[0]), 24), strict=False)}` | "
+                         + ", ".join(f"`{r}` `{lo(r)}`" for r in rs) + " |" for label, rs in loopback_rows.items()]
         addressing = "\n".join(address_rows)
 
         # ---------------- organisation ---------------------------------------------
@@ -1098,8 +1144,10 @@ sur le schéma :
   `vtysh`. Le processus IS-IS s'appelle **`{name}`** partout (`router isis {name}`, `ip router isis
   {name}`).
 - Toutes les adresses sont en place, y compris les adresses des interfaces de bouclage (`lo`, une
-  /32 par routeur), ainsi que la route par défaut des hôtes. Les routeurs n'ont aucune route
-  statique : seul IS-IS les renseigne.
+  /32 par routeur), ainsi que la route par défaut des hôtes. Les seules routes statiques des
+  routeurs sont celles que décrivent les parties : le résumé de l'aire de `lvl_r4`, la route de
+  `fix_r2` vers le réseau de `fix_h1` et les deux routes de `ext_r1`. IS-IS fournit toutes les
+  autres.
 - Les fichiers `/etc/hosts` contiennent les noms : `bas_r2-eth1` désigne l'adresse de l'interface
   `eth1` de `bas_r2`, `bas_r2-lo` son adresse de bouclage, `bas_h4` l'hôte.
 - **Convention de ce TP** : le system-id de chaque routeur est fabriqué à partir de son adresse de
@@ -1568,7 +1616,7 @@ l'enseignant seulement, `lan_q_preemptive` (1).
 authentification (section @@ref:auth@@) :
 
 - les IIH du lien `auth_l12` sont signés avec HMAC-MD5 et le mot de passe **`{hello}`** ;
-- les LSP, CSNP et PSNP de niveau 2 sont signées avec HMAC-MD5 et le mot de passe **`{domain}`**.
+- les LSP de niveau 2 sont signées avec HMAC-MD5 et le mot de passe **`{domain}`**.
 
 1. Regardez les voisins de `auth_r1` : que voit-il de `auth_r2` ? Pourquoi `auth_h1` ne joint-il pas
    `auth_h2` ?
@@ -1600,10 +1648,11 @@ IS-IS vers `auth_lan1`), `auth_md5` (2 : les deux mots de passe en `md5` sur `au
             description=tr("""
 - numéro du TLV qui porte l'authentification : @@{tlv:[0-9]+}@@
 - `domain-password` protège :
-  @@{domain:>les LSP, CSNP et PSNP de niveau 2>>>l2_lsp_snp|les IIH de toutes les interfaces>>>iih|les LSP de niveau 1>>>l1_lsp|tout le trafic IP entre les routeurs>>>ip}@@
+  @@{domain:>les LSP de niveau 2>>>l2_lsp_snp|les IIH de toutes les interfaces>>>iih|les LSP de niveau 1>>>l1_lsp|tout le trafic IP entre les routeurs>>>ip}@@
 """)
             + instructor(tr("""
-**Solution.** TLV **10** ; **les LSP, CSNP et PSNP de niveau 2**.
+**Solution.** TLV **10** ; **les LSP de niveau 2** (FRR ne signe les CSNP et PSNP que si on le lui
+demande : `authenticate snp send-only`).
 
 Évaluation : `auth_q_tlv` (1) et, pour l'enseignant seulement, `auth_q_domain` (1).
 """)),
@@ -1856,7 +1905,7 @@ Un routeur IS-IS est identifié par son **NET** (*Network Entity Title*), une ad
 écrite en hexadécimal par groupes séparés de points :
 
 ```
-49.0001.0100.0003.1002.00
+49.0001.1920.0000.2012.00
 \\_____/ \\____________/ \\/
   aire     system-id   NSEL
 ```
@@ -1870,7 +1919,7 @@ Un routeur IS-IS est identifié par son **NET** (*Network Entity Title*), une ad
 
 Une convention répandue fabrique le system-id à partir de l'adresse de l'interface de bouclage :
 chaque octet est écrit sur trois chiffres décimaux, puis les douze chiffres sont regroupés par
-quatre : `10.0.31.2` → `010.000.031.002` → `0100.0003.1002`.
+quatre : `192.0.2.12` → `192.000.002.012` → `1920.0000.2012`.
 
 Un routeur peut avoir jusqu'à trois NET, avec le même system-id et des aires différentes (pour
 renuméroter ou fusionner des aires sans coupure). Les commandes de FRR affichent les routeurs par
@@ -1880,7 +1929,7 @@ An IS-IS router is identified by its **NET** (*Network Entity Title*), an OSI ad
 written in hexadecimal, in groups separated by dots:
 
 ```
-49.0001.0100.0003.1002.00
+49.0001.1920.0000.2012.00
 \\_____/ \\____________/ \\/
   area     system-id   NSEL
 ```
@@ -1894,7 +1943,7 @@ written in hexadecimal, in groups separated by dots:
 
 A widespread convention builds the system-id from the address of the loopback interface: each
 byte is written as three decimal digits, then the twelve digits are grouped by four:
-`10.0.31.2` → `010.000.031.002` → `0100.0003.1002`.
+`192.0.2.12` → `192.000.002.012` → `1920.0000.2012`.
 
 A router may have up to three NETs, with the same system-id and different areas (to renumber or
 merge areas without an outage). The FRR commands show the routers by their name (TLV *dynamic
@@ -1905,7 +1954,7 @@ hostname*) when they announce it, otherwise by their system-id.
 | PDU | rôle |
 |-----|------|
 | **IIH** (*IS-IS Hello*) | découverte des voisins et maintien des adjacences : sur un réseau à diffusion un type par niveau (L1, L2), sur un lien point à point un seul |
-| **LSP** (*Link State PDU*) | description d'un routeur : ses voisins avec la métrique, ses préfixes, ses aires, son nom… Identifiée par son **LSP-ID** : `system-id.pseudo-nœud-fragment`, par exemple `0100.0003.1002.00-00` |
+| **LSP** (*Link State PDU*) | description d'un routeur : ses voisins avec la métrique, ses préfixes, ses aires, son nom… Identifiée par son **LSP-ID** : `system-id.pseudo-nœud-fragment`, par exemple `1920.0000.2012.00-00` |
 | **CSNP** (*Complete Sequence Numbers PDU*) | la liste de toutes les LSP connues (identifiant, numéro de séquence), pour comparer les bases |
 | **PSNP** (*Partial SNP*) | demande d'une LSP manquante, ou accusé de réception d'une LSP sur un lien point à point |
 
@@ -1929,7 +1978,7 @@ la colonne `ATT/P/OL` donne trois bits de la LSP (sections @@ref:att@@ et @@ref:
 | PDU | role |
 |-----|------|
 | **IIH** (*IS-IS Hello*) | discovering neighbours and maintaining adjacencies: on a broadcast network one type per level (L1, L2), on a point-to-point link a single one |
-| **LSP** (*Link State PDU*) | description of a router: its neighbours with the metric, its prefixes, its areas, its name… Identified by its **LSP-ID**: `system-id.pseudonode-fragment`, for example `0100.0003.1002.00-00` |
+| **LSP** (*Link State PDU*) | description of a router: its neighbours with the metric, its prefixes, its areas, its name… Identified by its **LSP-ID**: `system-id.pseudonode-fragment`, for example `1920.0000.2012.00-00` |
 | **CSNP** (*Complete Sequence Numbers PDU*) | the list of every known LSP (identifier, sequence number), to compare the databases |
 | **PSNP** (*Partial SNP*) | request for a missing LSP, or acknowledgement of an LSP on a point-to-point link |
 
@@ -2048,10 +2097,13 @@ préférence sous la forme d'un **résumé** : une route statique sans issue (`b
 préfixe qui couvre toute l'aire, redistribuée au niveau 2 (section @@ref:external@@) :
 
 ```
-ip route 10.0.36.0/22 blackhole
-router isis CORE
+ip route <préfixe de l'aire> blackhole
+router isis <nom>
  redistribute ipv4 static level-2
 ```
+
+Par exemple, pour une aire dont tous les réseaux sont dans `172.16.36.0/22` :
+`ip route 172.16.36.0/22 blackhole`.
 
 Les routeurs de niveau 2 lui envoient alors tout le trafic destiné à l'aire, et il l'achemine avec
 ses routes de niveau 1, plus précises (la route `blackhole` ne sert qu'aux adresses de l'aire qui
@@ -2104,10 +2156,13 @@ preferably as a **summary**: a dead-end static route (`blackhole`) to a prefix c
 area, redistributed in level 2 (section @@ref:external@@):
 
 ```
-ip route 10.0.36.0/22 blackhole
-router isis CORE
+ip route <area prefix> blackhole
+router isis <name>
  redistribute ipv4 static level-2
 ```
+
+For example, for an area whose networks all lie in `172.16.36.0/22`:
+`ip route 172.16.36.0/22 blackhole`.
 
 The level 2 routers then send it all the traffic for the area, and it forwards that traffic with
 its level 1 routes, which are more specific (the `blackhole` route only serves the addresses of the
@@ -2217,12 +2272,15 @@ IS-IS peut signer ses PDU avec un mot de passe, en clair (`clear`, lisible dans 
 
 | réglage (FRR) | mode | protège |
 |---------------|------|---------|
-| `isis password md5 SECRET` | interface | les **IIH** de l'interface : sans le bon mot de passe, pas d'adjacence |
-| `area-password md5 SECRET` | `router isis` | les **LSP, CSNP et PSNP de niveau 1** (toute l'aire) |
-| `domain-password md5 SECRET` | `router isis` | les **LSP, CSNP et PSNP de niveau 2** (tout le domaine) |
+| `isis password md5 <mot de passe>` | interface | les **IIH** de l'interface : sans le bon mot de passe, pas d'adjacence |
+| `area-password md5 <mot de passe>` | `router isis` | les **LSP de niveau 1** (toute l'aire) |
+| `domain-password md5 <mot de passe>` | `router isis` | les **LSP de niveau 2** (tout le domaine) |
 
-- Un routeur qui a un mot de passe rejette les PDU qui n'ont pas le bon. Un routeur **sans** mot de
-  passe accepte les PDU signées : il voit son voisin (`Initializing`), qui, lui, ne le voit pas.
+- Les CSNP et PSNP peuvent aussi être signés, mais FRR ne le fait pas par défaut : avec
+  `area-password` ou `domain-password` seuls, ils partent sans TLV 10 ; l'option
+  `authenticate snp send-only`, ajoutée à la fin de la commande, les signe aussi.
+- Un routeur qui a un mot de passe rejette les IIH ou les LSP qui n'ont pas le bon. Un routeur
+  **sans** mot de passe accepte les PDU signées : il voit son voisin (`Initializing`), qui, lui, ne le voit pas.
 - Un routeur qui a un `domain-password` rejette les LSP de niveau 2 non signées : l'adjacence peut
   être `Up` des deux côtés alors que les bases ne se synchronisent pas, et des routes manquent.
 """: """
@@ -2231,11 +2289,14 @@ IS-IS can sign its PDUs with a password, in clear text (`clear`, readable in the
 
 | setting (FRR) | mode | protects |
 |---------------|------|---------|
-| `isis password md5 SECRET` | interface | the **IIHs** of the interface: without the right password, no adjacency |
-| `area-password md5 SECRET` | `router isis` | the **level 1 LSPs, CSNPs and PSNPs** (the whole area) |
-| `domain-password md5 SECRET` | `router isis` | the **level 2 LSPs, CSNPs and PSNPs** (the whole domain) |
+| `isis password md5 <password>` | interface | the **IIHs** of the interface: without the right password, no adjacency |
+| `area-password md5 <password>` | `router isis` | the **level 1 LSPs** (the whole area) |
+| `domain-password md5 <password>` | `router isis` | the **level 2 LSPs** (the whole domain) |
 
-- A router that has a password rejects the PDUs that do not carry the right one. A router
+- CSNPs and PSNPs can be signed too, but FRR does not do it by default: with `area-password` or
+  `domain-password` alone, they leave without TLV 10; the option `authenticate snp send-only`,
+  added at the end of the command, signs them as well.
+- A router that has a password rejects the IIHs or LSPs that do not carry the right one. A router
   **without** a password accepts signed PDUs: it sees its neighbour (`Initializing`), which does
   not see it.
 - A router that has a `domain-password` rejects unsigned level 2 LSPs: the adjacency can be `Up` on
@@ -2279,13 +2340,28 @@ The redistributed prefixes are announced in TLV 135 like the others (with metric
     """
 **FRRouting** (FRR) est une suite de démons de routage pour Linux : `zebra` installe dans le noyau
 les routes choisies, `isisd` est le démon d'IS-IS (activé dans `/etc/frr/daemons` sur les routeurs
-du TP). On le configure avec **`vtysh`** :
+du TP). On le configure avec **`vtysh`**. La forme générale d'une configuration IS-IS :
+
+```
+router isis <nom>                        # le processus IS-IS
+ net <aire>.<system-id>.00               # le NET du routeur
+ is-type level-1 | level-1-2 | level-2-only
+ exit
+interface <interface>
+ ip router isis <nom>                    # IS-IS sur cette interface
+ isis network point-to-point             # facultatif : lien point à point
+ isis passive                            # facultatif : interface passive
+ exit
+```
+
+Le NET est présenté à la section @@ref:net@@, les niveaux (`is-type`) à la section @@ref:levels@@,
+le type de réseau à la section @@ref:dis@@. Par exemple, dans `vtysh` :
 
 ```
 vtysh
 configure terminal
  router isis CORE                        # le processus IS-IS, nommé CORE
-  net 49.0001.0100.0003.1002.00
+  net 49.0001.1920.0000.2012.00
   is-type level-2-only
   exit
  interface eth1
@@ -2319,13 +2395,28 @@ Documentation : [FRR — IS-IS](https://docs.frrouting.org/en/latest/isisd.html)
 """: """
 **FRRouting** (FRR) is a suite of routing daemons for Linux: `zebra` installs the chosen routes in
 the kernel, `isisd` is the IS-IS daemon (enabled in `/etc/frr/daemons` on the routers of the
-lab). It is configured with **`vtysh`**:
+lab). It is configured with **`vtysh`**. The general form of an IS-IS configuration:
+
+```
+router isis <name>                       # the IS-IS process
+ net <area>.<system-id>.00               # the NET of the router
+ is-type level-1 | level-1-2 | level-2-only
+ exit
+interface <interface>
+ ip router isis <name>                   # IS-IS on this interface
+ isis network point-to-point             # optional: point-to-point link
+ isis passive                            # optional: passive interface
+ exit
+```
+
+The NET is presented in section @@ref:net@@, the levels (`is-type`) in section @@ref:levels@@, the
+network type in section @@ref:dis@@. For example, in `vtysh`:
 
 ```
 vtysh
 configure terminal
  router isis CORE                        # the IS-IS process, named CORE
-  net 49.0001.0100.0003.1002.00
+  net 49.0001.1920.0000.2012.00
   is-type level-2-only
   exit
  interface eth1
@@ -2389,6 +2480,8 @@ Documentation: [FRR — IS-IS](https://docs.frrouting.org/en/latest/isisd.html).
     "Partie 4 : solution (authentification)": "Part 4: solution (authentication)",
     "Partie 5 : solution (dépannage)": "Part 5: solution (troubleshooting)",
     "Bonus : solution (routes externes)": "Bonus: solution (external routes)",
+    "Toutes les parties et le bonus : solution, formulaires remplis":
+        "Every part and the bonus: solution, forms filled",
     "Organisation du TP": "Organisation of the lab",
     """
 Lisez l'onglet **Informations** : il présente IS-IS (NET, PDU, adjacences, niveaux et aires, DIS,
@@ -2405,8 +2498,10 @@ sur le schéma :
   `vtysh`. Le processus IS-IS s'appelle **`{name}`** partout (`router isis {name}`, `ip router isis
   {name}`).
 - Toutes les adresses sont en place, y compris les adresses des interfaces de bouclage (`lo`, une
-  /32 par routeur), ainsi que la route par défaut des hôtes. Les routeurs n'ont aucune route
-  statique : seul IS-IS les renseigne.
+  /32 par routeur), ainsi que la route par défaut des hôtes. Les seules routes statiques des
+  routeurs sont celles que décrivent les parties : le résumé de l'aire de `lvl_r4`, la route de
+  `fix_r2` vers le réseau de `fix_h1` et les deux routes de `ext_r1`. IS-IS fournit toutes les
+  autres.
 - Les fichiers `/etc/hosts` contiennent les noms : `bas_r2-eth1` désigne l'adresse de l'interface
   `eth1` de `bas_r2`, `bas_r2-lo` son adresse de bouclage, `bas_h4` l'hôte.
 - **Convention de ce TP** : le system-id de chaque routeur est fabriqué à partir de son adresse de
@@ -2445,8 +2540,9 @@ colour in the *Schema* tab:
   `vtysh`. The IS-IS process is called **`{name}`** everywhere (`router isis {name}`, `ip router isis
   {name}`).
 - Every address is in place, including the addresses of the loopback interfaces (`lo`, one /32 per
-  router), as well as the default route of the hosts. The routers have no static route: IS-IS
-  alone fills their tables.
+  router), as well as the default route of the hosts. The only static routes of the routers are
+  the ones the parts describe: the area summary of `lvl_r4`, the route of `fix_r2` to the network
+  of `fix_h1` and the two routes of `ext_r1`. IS-IS provides all the others.
 - The `/etc/hosts` files contain the names: `bas_r2-eth1` denotes the address of interface `eth1`
   of `bas_r2`, `bas_r2-lo` its loopback address, `bas_h4` the host.
 - **Convention of this lab**: the system-id of each router is built from its loopback address
@@ -2859,7 +2955,7 @@ instructor only, `lan_q_preemptive` (1).
 authentification (section @@ref:auth@@) :
 
 - les IIH du lien `auth_l12` sont signés avec HMAC-MD5 et le mot de passe **`{hello}`** ;
-- les LSP, CSNP et PSNP de niveau 2 sont signées avec HMAC-MD5 et le mot de passe **`{domain}`**.
+- les LSP de niveau 2 sont signées avec HMAC-MD5 et le mot de passe **`{domain}`**.
 
 1. Regardez les voisins de `auth_r1` : que voit-il de `auth_r2` ? Pourquoi `auth_h1` ne joint-il pas
    `auth_h2` ?
@@ -2873,7 +2969,7 @@ authentification (section @@ref:auth@@) :
 authentication (section @@ref:auth@@):
 
 - the IIHs of the link `auth_l12` are signed with HMAC-MD5 and the password **`{hello}`**;
-- the level 2 LSPs, CSNPs and PSNPs are signed with HMAC-MD5 and the password **`{domain}`**.
+- the level 2 LSPs are signed with HMAC-MD5 and the password **`{domain}`**.
 
 1. Look at the neighbours of `auth_r1`: what does it see of `auth_r2`? Why does `auth_h1` not
    reach `auth_h2`?
@@ -2914,18 +3010,20 @@ route to `auth_lan1`), `auth_md5` (2: both passwords as `md5` on `auth_r1`), `au
     """
 - numéro du TLV qui porte l'authentification : @@{tlv:[0-9]+}@@
 - `domain-password` protège :
-  @@{domain:>les LSP, CSNP et PSNP de niveau 2>>>l2_lsp_snp|les IIH de toutes les interfaces>>>iih|les LSP de niveau 1>>>l1_lsp|tout le trafic IP entre les routeurs>>>ip}@@
+  @@{domain:>les LSP de niveau 2>>>l2_lsp_snp|les IIH de toutes les interfaces>>>iih|les LSP de niveau 1>>>l1_lsp|tout le trafic IP entre les routeurs>>>ip}@@
 """: """
 - number of the TLV that carries the authentication: @@{tlv:[0-9]+}@@
 - `domain-password` protects:
-  @@{domain:>the level 2 LSPs, CSNPs and PSNPs>>>l2_lsp_snp|the IIHs of every interface>>>iih|the level 1 LSPs>>>l1_lsp|all the IP traffic between the routers>>>ip}@@
+  @@{domain:>the level 2 LSPs>>>l2_lsp_snp|the IIHs of every interface>>>iih|the level 1 LSPs>>>l1_lsp|all the IP traffic between the routers>>>ip}@@
 """,
     """
-**Solution.** TLV **10** ; **les LSP, CSNP et PSNP de niveau 2**.
+**Solution.** TLV **10** ; **les LSP de niveau 2** (FRR ne signe les CSNP et PSNP que si on le lui
+demande : `authenticate snp send-only`).
 
 Évaluation : `auth_q_tlv` (1) et, pour l'enseignant seulement, `auth_q_domain` (1).
 """: """
-**Solution.** TLV **10**; **the level 2 LSPs, CSNPs and PSNPs**.
+**Solution.** TLV **10**; **the level 2 LSPs** (FRR signs the CSNPs and PSNPs only when asked to:
+`authenticate snp send-only`).
 
 Grading: `auth_q_tlv` (1) and, for the instructor only, `auth_q_domain` (1).
 """,
@@ -3146,7 +3244,7 @@ Un routeur IS-IS est identifié par son **NET** (*Network Entity Title*), une ad
 écrite en hexadécimal par groupes séparés de points :
 
 ```
-49.0001.0100.0003.1002.00
+49.0001.1920.0000.2012.00
 \\_____/ \\____________/ \\/
   aire     system-id   NSEL
 ```
@@ -3160,7 +3258,7 @@ Un routeur IS-IS est identifié par son **NET** (*Network Entity Title*), une ad
 
 Une convention répandue fabrique le system-id à partir de l'adresse de l'interface de bouclage :
 chaque octet est écrit sur trois chiffres décimaux, puis les douze chiffres sont regroupés par
-quatre : `10.0.31.2` → `010.000.031.002` → `0100.0003.1002`.
+quatre : `192.0.2.12` → `192.000.002.012` → `1920.0000.2012`.
 
 Un routeur peut avoir jusqu'à trois NET, avec le même system-id et des aires différentes (pour
 renuméroter ou fusionner des aires sans coupure). Les commandes de FRR affichent les routeurs par
@@ -3170,7 +3268,7 @@ Ein IS-IS-Router wird durch sein **NET** (*Network Entity Title*) identifiziert,
 (NSAP), hexadezimal geschrieben, in durch Punkte getrennten Gruppen:
 
 ```
-49.0001.0100.0003.1002.00
+49.0001.1920.0000.2012.00
 \\_____/ \\____________/ \\/
   Area     system-id   NSEL
 ```
@@ -3184,7 +3282,7 @@ Ein IS-IS-Router wird durch sein **NET** (*Network Entity Title*) identifiziert,
 
 Eine verbreitete Konvention bildet die System-ID aus der Adresse des Loopback-Interfaces: Jedes
 Byte wird mit drei Dezimalziffern geschrieben, dann werden die zwölf Ziffern in Vierergruppen
-zusammengefasst: `10.0.31.2` → `010.000.031.002` → `0100.0003.1002`.
+zusammengefasst: `192.0.2.12` → `192.000.002.012` → `1920.0000.2012`.
 
 Ein Router kann bis zu drei NETs haben, mit derselben System-ID und verschiedenen Areas (um Areas
 ohne Unterbrechung umzunummerieren oder zusammenzulegen). Die Befehle von FRR zeigen die Router mit
@@ -3195,7 +3293,7 @@ ihrem Namen an (TLV *dynamic hostname*), wenn sie ihn ankündigen, sonst mit ihr
 | PDU | rôle |
 |-----|------|
 | **IIH** (*IS-IS Hello*) | découverte des voisins et maintien des adjacences : sur un réseau à diffusion un type par niveau (L1, L2), sur un lien point à point un seul |
-| **LSP** (*Link State PDU*) | description d'un routeur : ses voisins avec la métrique, ses préfixes, ses aires, son nom… Identifiée par son **LSP-ID** : `system-id.pseudo-nœud-fragment`, par exemple `0100.0003.1002.00-00` |
+| **LSP** (*Link State PDU*) | description d'un routeur : ses voisins avec la métrique, ses préfixes, ses aires, son nom… Identifiée par son **LSP-ID** : `system-id.pseudo-nœud-fragment`, par exemple `1920.0000.2012.00-00` |
 | **CSNP** (*Complete Sequence Numbers PDU*) | la liste de toutes les LSP connues (identifiant, numéro de séquence), pour comparer les bases |
 | **PSNP** (*Partial SNP*) | demande d'une LSP manquante, ou accusé de réception d'une LSP sur un lien point à point |
 
@@ -3219,7 +3317,7 @@ la colonne `ATT/P/OL` donne trois bits de la LSP (sections @@ref:att@@ et @@ref:
 | PDU | Rolle |
 |-----|------|
 | **IIH** (*IS-IS Hello*) | Erkennen der Nachbarn und Aufrechterhalten der Nachbarschaften: auf einem Broadcast-Netz ein Typ pro Level (L1, L2), auf einem Punkt-zu-Punkt-Link nur einer |
-| **LSP** (*Link State PDU*) | Beschreibung eines Routers: seine Nachbarn mit der Metrik, seine Präfixe, seine Areas, sein Name… Identifiziert durch ihre **LSP-ID**: `system-id.pseudonode-fragment`, zum Beispiel `0100.0003.1002.00-00` |
+| **LSP** (*Link State PDU*) | Beschreibung eines Routers: seine Nachbarn mit der Metrik, seine Präfixe, seine Areas, sein Name… Identifiziert durch ihre **LSP-ID**: `system-id.pseudonode-fragment`, zum Beispiel `1920.0000.2012.00-00` |
 | **CSNP** (*Complete Sequence Numbers PDU*) | die Liste aller bekannten LSPs (Kennung, Sequenznummer), um die Datenbanken zu vergleichen |
 | **PSNP** (*Partial SNP*) | Anforderung einer fehlenden LSP oder Empfangsbestätigung einer LSP auf einem Punkt-zu-Punkt-Link |
 
@@ -3339,10 +3437,13 @@ préférence sous la forme d'un **résumé** : une route statique sans issue (`b
 préfixe qui couvre toute l'aire, redistribuée au niveau 2 (section @@ref:external@@) :
 
 ```
-ip route 10.0.36.0/22 blackhole
-router isis CORE
+ip route <préfixe de l'aire> blackhole
+router isis <nom>
  redistribute ipv4 static level-2
 ```
+
+Par exemple, pour une aire dont tous les réseaux sont dans `172.16.36.0/22` :
+`ip route 172.16.36.0/22 blackhole`.
 
 Les routeurs de niveau 2 lui envoient alors tout le trafic destiné à l'aire, et il l'achemine avec
 ses routes de niveau 1, plus précises (la route `blackhole` ne sert qu'aux adresses de l'aire qui
@@ -3396,10 +3497,13 @@ nicht erreichbar. Man muss ihn die Präfixe seiner Area ankündigen lassen, vorz
 Area abdeckt, in Level 2 redistribuiert (Abschnitt @@ref:external@@):
 
 ```
-ip route 10.0.36.0/22 blackhole
-router isis CORE
+ip route <Präfix der Area> blackhole
+router isis <Name>
  redistribute ipv4 static level-2
 ```
+
+Zum Beispiel für eine Area, deren Netze alle in `172.16.36.0/22` liegen:
+`ip route 172.16.36.0/22 blackhole`.
 
 Die Level-2-Router schicken ihm dann den gesamten Verkehr für die Area, und er leitet ihn mit
 seinen genaueren Level-1-Routen weiter (die `blackhole`-Route dient nur den Adressen der Area, die
@@ -3511,12 +3615,15 @@ IS-IS peut signer ses PDU avec un mot de passe, en clair (`clear`, lisible dans 
 
 | réglage (FRR) | mode | protège |
 |---------------|------|---------|
-| `isis password md5 SECRET` | interface | les **IIH** de l'interface : sans le bon mot de passe, pas d'adjacence |
-| `area-password md5 SECRET` | `router isis` | les **LSP, CSNP et PSNP de niveau 1** (toute l'aire) |
-| `domain-password md5 SECRET` | `router isis` | les **LSP, CSNP et PSNP de niveau 2** (tout le domaine) |
+| `isis password md5 <mot de passe>` | interface | les **IIH** de l'interface : sans le bon mot de passe, pas d'adjacence |
+| `area-password md5 <mot de passe>` | `router isis` | les **LSP de niveau 1** (toute l'aire) |
+| `domain-password md5 <mot de passe>` | `router isis` | les **LSP de niveau 2** (tout le domaine) |
 
-- Un routeur qui a un mot de passe rejette les PDU qui n'ont pas le bon. Un routeur **sans** mot de
-  passe accepte les PDU signées : il voit son voisin (`Initializing`), qui, lui, ne le voit pas.
+- Les CSNP et PSNP peuvent aussi être signés, mais FRR ne le fait pas par défaut : avec
+  `area-password` ou `domain-password` seuls, ils partent sans TLV 10 ; l'option
+  `authenticate snp send-only`, ajoutée à la fin de la commande, les signe aussi.
+- Un routeur qui a un mot de passe rejette les IIH ou les LSP qui n'ont pas le bon. Un routeur
+  **sans** mot de passe accepte les PDU signées : il voit son voisin (`Initializing`), qui, lui, ne le voit pas.
 - Un routeur qui a un `domain-password` rejette les LSP de niveau 2 non signées : l'adjacence peut
   être `Up` des deux côtés alors que les bases ne se synchronisent pas, et des routes manquent.
 """: """
@@ -3525,11 +3632,14 @@ oder mit **HMAC-MD5** (`md5`, RFC 5304), im TLV 10. Drei unabhängige Einstellun
 
 | Einstellung (FRR) | Modus | schützt |
 |---------------|------|---------|
-| `isis password md5 SECRET` | Interface | die **IIHs** des Interfaces: ohne das richtige Passwort keine Nachbarschaft |
-| `area-password md5 SECRET` | `router isis` | die **LSPs, CSNPs und PSNPs von Level 1** (die ganze Area) |
-| `domain-password md5 SECRET` | `router isis` | die **LSPs, CSNPs und PSNPs von Level 2** (die ganze Domäne) |
+| `isis password md5 <Passwort>` | Interface | die **IIHs** des Interfaces: ohne das richtige Passwort keine Nachbarschaft |
+| `area-password md5 <Passwort>` | `router isis` | die **LSPs von Level 1** (die ganze Area) |
+| `domain-password md5 <Passwort>` | `router isis` | die **LSPs von Level 2** (die ganze Domäne) |
 
-- Ein Router mit Passwort verwirft die PDUs, die nicht das richtige tragen. Ein Router **ohne**
+- CSNPs und PSNPs können ebenfalls signiert werden, doch FRR tut das standardmäßig nicht: Mit
+  `area-password` oder `domain-password` allein gehen sie ohne TLV 10 hinaus; die Option
+  `authenticate snp send-only` am Ende des Befehls signiert sie zusätzlich.
+- Ein Router mit Passwort verwirft die IIHs oder LSPs, die nicht das richtige tragen. Ein Router **ohne**
   Passwort akzeptiert signierte PDUs: Er sieht seinen Nachbarn (`Initializing`), der ihn aber nicht
   sieht.
 - Ein Router mit `domain-password` verwirft unsignierte Level-2-LSPs: Die Nachbarschaft kann auf
@@ -3573,13 +3683,28 @@ nicht die mit `ip route add` hinzugefügten (Kernel-Routen).
     """
 **FRRouting** (FRR) est une suite de démons de routage pour Linux : `zebra` installe dans le noyau
 les routes choisies, `isisd` est le démon d'IS-IS (activé dans `/etc/frr/daemons` sur les routeurs
-du TP). On le configure avec **`vtysh`** :
+du TP). On le configure avec **`vtysh`**. La forme générale d'une configuration IS-IS :
+
+```
+router isis <nom>                        # le processus IS-IS
+ net <aire>.<system-id>.00               # le NET du routeur
+ is-type level-1 | level-1-2 | level-2-only
+ exit
+interface <interface>
+ ip router isis <nom>                    # IS-IS sur cette interface
+ isis network point-to-point             # facultatif : lien point à point
+ isis passive                            # facultatif : interface passive
+ exit
+```
+
+Le NET est présenté à la section @@ref:net@@, les niveaux (`is-type`) à la section @@ref:levels@@,
+le type de réseau à la section @@ref:dis@@. Par exemple, dans `vtysh` :
 
 ```
 vtysh
 configure terminal
  router isis CORE                        # le processus IS-IS, nommé CORE
-  net 49.0001.0100.0003.1002.00
+  net 49.0001.1920.0000.2012.00
   is-type level-2-only
   exit
  interface eth1
@@ -3613,13 +3738,29 @@ Documentation : [FRR — IS-IS](https://docs.frrouting.org/en/latest/isisd.html)
 """: """
 **FRRouting** (FRR) ist eine Sammlung von Routing-Daemons für Linux: `zebra` installiert die
 gewählten Routen im Kernel, `isisd` ist der Daemon von IS-IS (auf den Routern des Labors in
-`/etc/frr/daemons` aktiviert). Man konfiguriert ihn mit **`vtysh`**:
+`/etc/frr/daemons` aktiviert). Man konfiguriert ihn mit **`vtysh`**. Die allgemeine Form einer
+IS-IS-Konfiguration:
+
+```
+router isis <Name>                       # der IS-IS-Prozess
+ net <Area>.<System-ID>.00               # das NET des Routers
+ is-type level-1 | level-1-2 | level-2-only
+ exit
+interface <Interface>
+ ip router isis <Name>                   # IS-IS auf diesem Interface
+ isis network point-to-point             # optional: Punkt-zu-Punkt-Link
+ isis passive                            # optional: passives Interface
+ exit
+```
+
+Das NET wird in Abschnitt @@ref:net@@ vorgestellt, die Levels (`is-type`) in Abschnitt
+@@ref:levels@@, der Netztyp in Abschnitt @@ref:dis@@. Zum Beispiel in `vtysh`:
 
 ```
 vtysh
 configure terminal
  router isis CORE                        # der IS-IS-Prozess, namens CORE
-  net 49.0001.0100.0003.1002.00
+  net 49.0001.1920.0000.2012.00
   is-type level-2-only
   exit
  interface eth1
@@ -3683,6 +3824,8 @@ Dokumentation: [FRR — IS-IS](https://docs.frrouting.org/en/latest/isisd.html).
     "Partie 4 : solution (authentification)": "Teil 4: Lösung (Authentifizierung)",
     "Partie 5 : solution (dépannage)": "Teil 5: Lösung (Fehlersuche)",
     "Bonus : solution (routes externes)": "Bonus: Lösung (externe Routen)",
+    "Toutes les parties et le bonus : solution, formulaires remplis":
+        "Alle Teile und der Bonus: Lösung, Formulare ausgefüllt",
     "Organisation du TP": "Aufbau des Labors",
     """
 Lisez l'onglet **Informations** : il présente IS-IS (NET, PDU, adjacences, niveaux et aires, DIS,
@@ -3699,8 +3842,10 @@ sur le schéma :
   `vtysh`. Le processus IS-IS s'appelle **`{name}`** partout (`router isis {name}`, `ip router isis
   {name}`).
 - Toutes les adresses sont en place, y compris les adresses des interfaces de bouclage (`lo`, une
-  /32 par routeur), ainsi que la route par défaut des hôtes. Les routeurs n'ont aucune route
-  statique : seul IS-IS les renseigne.
+  /32 par routeur), ainsi que la route par défaut des hôtes. Les seules routes statiques des
+  routeurs sont celles que décrivent les parties : le résumé de l'aire de `lvl_r4`, la route de
+  `fix_r2` vers le réseau de `fix_h1` et les deux routes de `ext_r1`. IS-IS fournit toutes les
+  autres.
 - Les fichiers `/etc/hosts` contiennent les noms : `bas_r2-eth1` désigne l'adresse de l'interface
   `eth1` de `bas_r2`, `bas_r2-lo` son adresse de bouclage, `bas_h4` l'hôte.
 - **Convention de ce TP** : le system-id de chaque routeur est fabriqué à partir de son adresse de
@@ -3740,8 +3885,9 @@ seine eigene Farbe auf dem Schema:
   mit `vtysh`. Der IS-IS-Prozess heißt überall **`{name}`** (`router isis {name}`, `ip router isis
   {name}`).
 - Alle Adressen sind eingerichtet, einschließlich der Adressen der Loopback-Interfaces (`lo`, eine
-  /32 pro Router), ebenso die Default-Route der Hosts. Die Router haben keine statische Route: Nur
-  IS-IS füllt ihre Tabellen.
+  /32 pro Router), ebenso die Default-Route der Hosts. Die einzigen statischen Routen der Router
+  sind die, die die Teile beschreiben: die Zusammenfassung der Area von `lvl_r4`, die Route von
+  `fix_r2` zum Netz von `fix_h1` und die beiden Routen von `ext_r1`. Alle anderen liefert IS-IS.
 - Die Dateien `/etc/hosts` enthalten die Namen: `bas_r2-eth1` bezeichnet die Adresse des Interfaces
   `eth1` von `bas_r2`, `bas_r2-lo` seine Loopback-Adresse, `bas_h4` den Host.
 - **Konvention dieses Labors**: Die System-ID jedes Routers wird aus seiner Loopback-Adresse gebildet
@@ -4157,7 +4303,7 @@ Lehrkraft, `lan_q_preemptive` (1).
 authentification (section @@ref:auth@@) :
 
 - les IIH du lien `auth_l12` sont signés avec HMAC-MD5 et le mot de passe **`{hello}`** ;
-- les LSP, CSNP et PSNP de niveau 2 sont signées avec HMAC-MD5 et le mot de passe **`{domain}`**.
+- les LSP de niveau 2 sont signées avec HMAC-MD5 et le mot de passe **`{domain}`**.
 
 1. Regardez les voisins de `auth_r1` : que voit-il de `auth_r2` ? Pourquoi `auth_h1` ne joint-il pas
    `auth_h2` ?
@@ -4171,8 +4317,7 @@ authentification (section @@ref:auth@@) :
 verlangt eine Authentifizierung (Abschnitt @@ref:auth@@):
 
 - die IIHs des Links `auth_l12` werden mit HMAC-MD5 und dem Passwort **`{hello}`** signiert;
-- die LSPs, CSNPs und PSNPs von Level 2 werden mit HMAC-MD5 und dem Passwort **`{domain}`**
-  signiert.
+- die LSPs von Level 2 werden mit HMAC-MD5 und dem Passwort **`{domain}`** signiert.
 
 1. Sehen Sie sich die Nachbarn von `auth_r1` an: Was sieht er von `auth_r2`? Warum erreicht
    `auth_h1` `auth_h2` nicht?
@@ -4214,18 +4359,20 @@ hat eine IS-IS-Route zu `auth_lan1`), `auth_md5` (2: beide Passwörter als `md5`
     """
 - numéro du TLV qui porte l'authentification : @@{tlv:[0-9]+}@@
 - `domain-password` protège :
-  @@{domain:>les LSP, CSNP et PSNP de niveau 2>>>l2_lsp_snp|les IIH de toutes les interfaces>>>iih|les LSP de niveau 1>>>l1_lsp|tout le trafic IP entre les routeurs>>>ip}@@
+  @@{domain:>les LSP de niveau 2>>>l2_lsp_snp|les IIH de toutes les interfaces>>>iih|les LSP de niveau 1>>>l1_lsp|tout le trafic IP entre les routeurs>>>ip}@@
 """: """
 - Nummer des TLV, das die Authentifizierung trägt: @@{tlv:[0-9]+}@@
 - `domain-password` schützt:
-  @@{domain:>die LSPs, CSNPs und PSNPs von Level 2>>>l2_lsp_snp|die IIHs aller Interfaces>>>iih|die LSPs von Level 1>>>l1_lsp|den gesamten IP-Verkehr zwischen den Routern>>>ip}@@
+  @@{domain:>die LSPs von Level 2>>>l2_lsp_snp|die IIHs aller Interfaces>>>iih|die LSPs von Level 1>>>l1_lsp|den gesamten IP-Verkehr zwischen den Routern>>>ip}@@
 """,
     """
-**Solution.** TLV **10** ; **les LSP, CSNP et PSNP de niveau 2**.
+**Solution.** TLV **10** ; **les LSP de niveau 2** (FRR ne signe les CSNP et PSNP que si on le lui
+demande : `authenticate snp send-only`).
 
 Évaluation : `auth_q_tlv` (1) et, pour l'enseignant seulement, `auth_q_domain` (1).
 """: """
-**Lösung.** TLV **10**; **die LSPs, CSNPs und PSNPs von Level 2**.
+**Lösung.** TLV **10**; **die LSPs von Level 2** (CSNPs und PSNPs signiert FRR nur auf Verlangen:
+`authenticate snp send-only`).
 
 Bewertung: `auth_q_tlv` (1) und, nur für die Lehrkraft, `auth_q_domain` (1).
 """,
