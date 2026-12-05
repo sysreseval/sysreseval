@@ -1,3 +1,55 @@
+sysreseval (0.22.0-1) unstable; urgency=medium
+
+  * 1. Moodle: the Archives page has a new Moodle… button. It puts each selected
+    student's PDF report and mark into a Moodle assignment, sent from the
+    instructor's browser with their own Moodle account. For a Moodle that only
+    allows single sign-on, a files mode fills in the grading worksheet and
+    builds the zip of reports to upload by hand. Configure it in [moodle] of
+    web.toml (off by default). The agents must be updated too.
+  * 2. Group priority: on the Pool page you can link hosts to users and user
+    groups. Their projects go to those hosts first, and the hosts can be
+    reserved for them. The page shows how many links exist. Command line:
+    sre-web-tool group-priorities / remove-group-priorities.
+  * 3. Inactive projects: sre-web-tool close-inactive-labs TIME closes the web
+    projects whose owner has done nothing for TIME. Instructors' projects are
+    closed only with --instructors, exam projects only with --exams, and -n
+    shows what would be closed. Projects on agents that are not updated yet are
+    left alone.
+  * 4. kathara-kvm: published ports now work as with Docker and Podman (TCP and
+    UDP, port 1024 and above). A fixed port can be used again right after its
+    project stops. Run make kvm-setup and make kvm-image again on each host. The
+    new image empties the image store of the virtual machine.
+  * 5. Podman setup: on a host where Docker is installed but disabled, or where
+    the Docker bridge has another address, podman-setup.sh now installs
+    sre-host-address.service. Before, labs with an outside interface were
+    refused on those hosts. Run make podman-setup again there.
+  * 6. Podman uid ranges: projects no longer use the first uid range of the
+    account. In that range some image files looked like root's files, so atd
+    failed in the first project of a host (lab linux-scheduling). An account set
+    up with exactly the ranges its projects need now gets one project fewer. sre
+    preload-images --uid-ranges N ([preload] uid_ranges in agent.toml) prepares
+    the ranges ahead of time, so the first project in each range starts sooner.
+  * 7. Faster: with Podman, a state copies its files to all machines at once and
+    systemd machines count as ready sooner, so a start takes several seconds
+    less. With Kathara and kathara-kvm, sre exec, sre connect and starts no
+    longer spend about a second checking each machine's status.
+  * 8. kvm-setup.sh: the subordinate uid range of sre-kvm no longer overlaps
+    accounts from an LDAP directory (only the two ends of the range were
+    checked). If a range set up earlier overlaps, the script reports it and
+    leaves it unchanged.
+  * 9. sre status lists the container engines of the host, the default one
+    first, and flags any engine that is not set up.
+  * 10. params.py: a site can redefine container_engine_of_host() and
+    container_engines_allowed_of_host(), for example with a regular expression
+    on host names. sre update keeps a function the site changed, as it keeps a
+    changed value.
+  * 11. install.sh: sre-agent (pool hosts) and sre-web (the portal host) now
+    have separate questions, each with an explanation. web.toml is now readable
+    by the portal on a host where the sre-web user already existed.
+  * 12. Labs: some new German translations and various fixes.
+
+ -- emotchane <emmanuel.motchane@gmail.com>  Sat, 05 Dec 2026 16:31:58 +0100
+
 sysreseval (0.21.2-1) unstable; urgency=medium
 
   * 1. Root only at entry: on a host that uses only Podman and kathara-kvm, lab
