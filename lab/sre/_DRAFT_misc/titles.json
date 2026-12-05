@@ -46,7 +46,7 @@
     "ntp.py": 13,
     "openvpn.py": 42,
     "openvswitch.py": 26,
-    "ospf.py": 48,
+    "ospf.py": 158,
     "ospfv3-bgp-ipv6.py": 210,
     "policy-routing.py": 21,
     "prometheus.py": 58,

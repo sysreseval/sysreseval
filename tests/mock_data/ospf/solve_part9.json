@@ -1,0 +1,873 @@
+{
+ "answers": {
+  "auto_eval_count": 0,
+  "dcc4543b2b921412": "{\"link_down\": \"moins de 5 s\", \"silent\": \"environ l'intervalle Dead\"}"
+ },
+ "data": "{\"__type__\": \"srelab.Data\", \"data\": {\"cost_l14\": 376, \"ref_bandwidth\": 200000, \"md5_key\": \"c1Pjl5NjTbx7\", \"hello_l24\": 3, \"ips\": {\"a0_r1_net1\": \"192.168.206.37/24\", \"a0_m1\": \"192.168.206.27/24\", \"a0_r1_core\": \"192.168.124.147/24\", \"a0_r2_core\": \"192.168.124.230/24\", \"a0_r3_core\": \"192.168.124.134/24\", \"a0_r1_l14\": \"172.30.83.110/30\", \"a0_r4_l14\": \"172.30.83.109/30\", \"a0_r2_l24\": \"192.168.21.41/30\", \"a0_r4_l24\": \"192.168.21.42/30\", \"a0_r4_net4\": \"172.16.204.223/24\", \"a0_m4\": \"172.16.204.37/24\", \"co_r1_net1\": \"172.20.124.107/24\", \"co_m1\": \"172.20.124.49/24\", \"co_r1_core\": \"10.52.30.231/24\", \"co_r2_core\": \"10.52.30.195/24\", \"co_r1_l14\": \"10.46.1.41/30\", \"co_r4_l14\": \"10.46.1.42/30\", \"co_r2_l24\": \"192.168.209.17/30\", \"co_r4_l24\": \"192.168.209.18/30\", \"co_r4_net4\": \"10.165.1.200/24\", \"co_m4\": \"10.165.1.195/24\", \"dr_r1_net1\": \"192.168.146.211/24\", \"dr_r1_core\": \"192.168.18.103/24\", \"dr_r2_core\": \"192.168.18.113/24\", \"dr_r3_core\": \"192.168.18.222/24\", \"a2_r1_net1\": \"10.202.47.98/24\", \"a2_m1\": \"10.202.47.49/24\", \"a2_r1_l14\": \"10.249.116.221/30\", \"a2_r4_l14\": \"10.249.116.222/30\", \"a2_r4_l46\": \"10.196.70.1/30\", \"a2_r6_l46\": \"10.196.70.2/30\", \"a2_r6_net6\": \"10.196.68.216/24\", \"a2_m6\": \"10.196.68.213/24\", \"a2_r6_l67\": \"10.196.70.6/30\", \"a2_r7_l67\": \"10.196.70.5/30\", \"a2_r7_net7\": \"10.196.69.161/24\", \"a2_m7\": \"10.196.69.143/24\", \"ex_r1_l17\": \"10.224.140.169/30\", \"ex_r7_l17\": \"10.224.140.170/30\", \"ex_r1_ext\": \"172.31.55.122/30\", \"ex_isp\": \"172.31.55.121/30\", \"ex_r7_net7\": \"172.16.147.24/24\", \"ex_m7\": \"172.16.147.28/24\", \"st_r1_net1\": \"192.168.151.182/24\", \"st_m1\": \"192.168.151.194/24\", \"st_r1_core\": \"192.168.207.250/24\", \"st_r3_core\": \"192.168.207.118/24\", \"st_r1_ext\": \"10.48.130.225/30\", \"st_isp\": \"10.48.130.226/30\", \"st_r3_l35\": \"10.129.111.190/30\", \"st_r5_l35\": \"10.129.111.189/30\", \"st_r5_net5\": \"172.23.96.220/24\", \"st_m5\": \"172.23.96.240/24\", \"au_r1_l14\": \"10.65.26.46/30\", \"au_r4_l14\": \"10.65.26.45/30\", \"ti_r1_net1\": \"10.239.27.35/24\", \"ti_m1\": \"10.239.27.66/24\", \"ti_r1_core\": \"10.248.20.130/24\", \"ti_r2_core\": \"10.248.20.246/24\", \"ti_r1_l14\": \"10.183.205.46/30\", \"ti_r4_l14\": \"10.183.205.45/30\", \"ti_r2_l24\": \"10.58.169.178/30\", \"ti_r4_l24\": \"10.58.169.177/30\", \"ti_r4_net4\": \"10.106.2.81/24\", \"ti_m4\": \"10.106.2.177/24\"}, \"nets\": {\"a0_net1\": \"192.168.206.0/24\", \"a0_core\": \"192.168.124.0/24\", \"a0_l14\": \"172.30.83.108/30\", \"a0_l24\": \"192.168.21.40/30\", \"a0_net4\": \"172.16.204.0/24\", \"co_net1\": \"172.20.124.0/24\", \"co_core\": \"10.52.30.0/24\", \"co_l14\": \"10.46.1.40/30\", \"co_l24\": \"192.168.209.16/30\", \"co_net4\": \"10.165.1.0/24\", \"dr_net1\": \"192.168.146.0/24\", \"dr_core\": \"192.168.18.0/24\", \"a2_net1\": \"10.202.47.0/24\", \"a2_l14\": \"10.249.116.220/30\", \"ex_l17\": \"10.224.140.168/30\", \"ex_ext\": \"172.31.55.120/30\", \"ex_net7\": \"172.16.147.0/24\", \"st_net1\": \"192.168.151.0/24\", \"st_core\": \"192.168.207.0/24\", \"st_ext\": \"10.48.130.224/30\", \"st_l35\": \"10.129.111.188/30\", \"st_net5\": \"172.23.96.0/24\", \"au_l14\": \"10.65.26.44/30\", \"ti_net1\": \"10.239.27.0/24\", \"ti_core\": \"10.248.20.0/24\", \"ti_l14\": \"10.183.205.44/30\", \"ti_l24\": \"10.58.169.176/30\", \"ti_net4\": \"10.106.2.0/24\", \"a2_block\": \"10.196.0.0/16\", \"a2_range\": \"10.196.68.0/22\", \"a2_net6\": \"10.196.68.0/24\", \"a2_net7\": \"10.196.69.0/24\", \"a2_l46\": \"10.196.70.0/30\", \"a2_l67\": \"10.196.70.4/30\"}, \"ips6\": {}, \"nets6\": {}, \"macs\": {}, \"__current_srelab_file\": \"/var/tmp/sre-stage-review/lab/sre/_DRAFT_misc/ospf.py\"}}",
+ "outputs": {
+  "a0_m1 1": {
+   "ping -c 3 -w 5 172.16.204.37": [
+    "PING 172.16.204.37 (172.16.204.37) 56(84) bytes of data.\nFrom 192.168.206.37 icmp_seq=1 Destination Net Unreachable\n\n--- 172.16.204.37 ping statistics ---\n1 packets transmitted, 0 received, +1 errors, 100% packet loss, time 0ms\n\n",
+    1
+   ]
+  },
+  "a0_m4 1": {
+   "ping -c 3 -w 5 192.168.206.27": [
+    "PING 192.168.206.27 (192.168.206.27) 56(84) bytes of data.\nFrom 172.16.204.223 icmp_seq=1 Destination Net Unreachable\n\n--- 192.168.206.27 ping statistics ---\n1 packets transmitted, 0 received, +1 errors, 100% packet loss, time 0ms\n\n",
+    1
+   ]
+  },
+  "a0_r1 1": {
+   "ip -j route": [
+    "[{\"dst\":\"172.30.83.108/30\",\"dev\":\"eth2\",\"protocol\":\"kernel\",\"scope\":\"link\",\"prefsrc\":\"172.30.83.110\",\"flags\":[]},{\"dst\":\"192.168.21.40/30\",\"nhid\":12,\"gateway\":\"192.168.124.230\",\"dev\":\"eth1\",\"protocol\":\"ospf\",\"metric\":20,\"flags\":[]},{\"dst\":\"192.168.124.0/24\",\"dev\":\"eth1\",\"protocol\":\"kernel\",\"scope\":\"link\",\"prefsrc\":\"192.168.124.147\",\"flags\":[]},{\"dst\":\"192.168.206.0/24\",\"dev\":\"eth0\",\"protocol\":\"kernel\",\"scope\":\"link\",\"prefsrc\":\"192.168.206.37\",\"flags\":[]}]\n",
+    0
+   ],
+   "vtysh -c \"show ip ospf database\"": [
+    "\n       OSPF Router with ID (1.1.1.1)\n\n                Router Link States (Area 0.0.0.0)\n\nLink ID         ADV Router      Age  Seq#       CkSum  Link count\n1.1.1.1        1.1.1.1           22 0x80000007 0xdf22 3\n192.168.124.230192.168.124.230   22 0x80000005 0x86ce 2\n\n                Net Link States (Area 0.0.0.0)\n\nLink ID         ADV Router      Age  Seq#       CkSum\n192.168.124.230192.168.124.230   23 0x80000001 0xd916\n\n\n",
+    0
+   ],
+   "vtysh -c \"show ip ospf interface\"": [
+    "eth0 is up\n  ifindex 1532, MTU 1500 bytes, BW 10000 Mbit <UP,LOWER_UP,BROADCAST,RUNNING,MULTICAST>\n  Internet Address 192.168.206.37/24, Broadcast 192.168.206.255, Area 0.0.0.0\n  MTU mismatch detection: enabled\n  Router ID 1.1.1.1, Network Type BROADCAST, Cost: 10\n  Transmit Delay is 1 sec, State DR, Priority 1\n  Designated Router (ID) 1.1.1.1 Interface Address 192.168.206.37/24\n  No backup designated router on this network\n  Multicast group memberships: <None>\n  Timer intervals configured, Hello 10s, Dead 40s, Wait 40s, Retransmit 5\n    No Hellos (Passive interface)\n  Neighbor Count is 0, Adjacent neighbor count is 0\n  Graceful Restart hello delay: 10s\n  LSA retransmissions: 0\neth1 is up\n  ifindex 1544, MTU 1500 bytes, BW 10000 Mbit <UP,LOWER_UP,BROADCAST,RUNNING,MULTICAST>\n  Internet Address 192.168.124.147/24, Broadcast 192.168.124.255, Area 0.0.0.0\n  MTU mismatch detection: enabled\n  Router ID 1.1.1.1, Network Type BROADCAST, Cost: 10\n  Transmit Delay is 1 sec, State Backup, Priority 1\n  Designated Router (ID) 192.168.124.230 Interface Address 192.168.124.230/24\n  Backup Designated Router (ID) 1.1.1.1, Interface Address 192.168.124.147\n  Multicast group memberships: OSPFAllRouters OSPFDesignatedRouters\n  Timer intervals configured, Hello 10s, Dead 40s, Wait 40s, Retransmit 5\n    Hello due in 1.978s\n  Neighbor Count is 1, Adjacent neighbor count is 1\n  Graceful Restart hello delay: 10s\n  LSA retransmissions: 1\neth2 is up\n  ifindex 1551, MTU 1500 bytes, BW 10000 Mbit <UP,LOWER_UP,BROADCAST,RUNNING,MULTICAST>\n  Internet Address 172.30.83.110/30, Broadcast 172.30.83.111, Area 0.0.0.0\n  MTU mismatch detection: enabled\n  Router ID 1.1.1.1, Network Type BROADCAST, Cost: 10\n  Transmit Delay is 1 sec, State DR, Priority 1\n  Designated Router (ID) 1.1.1.1 Interface Address 172.30.83.110/30\n  No backup designated router on this network\n  Multicast group memberships: OSPFAllRouters OSPFDesignatedRouters\n  Timer intervals configured, Hello 10s, Dead 40s, Wait 40s, Retransmit 5\n    Hello due in 1.978s\n  Neighbor Count is 0, Adjacent neighbor count is 0\n  Graceful Restart hello delay: 10s\n  LSA retransmissions: 0\n\n",
+    0
+   ],
+   "vtysh -c \"show ip ospf neighbor\"": [
+    "\nNeighbor ID     Pri State           Up Time         Dead Time Address         Interface                        RXmtL RqstL DBsmL\n192.168.124.230   1 Full/DR         23.039s           31.958s 192.168.124.230 eth1:192.168.124.147                 0     0     0\n\n",
+    0
+   ],
+   "vtysh -c \"show ip ospf route\"": [
+    "============ OSPF network routing table ============\nN    172.30.83.108/30      [10] area: 0.0.0.0\n                           directly attached to eth2\nN    192.168.21.40/30      [20] area: 0.0.0.0\n                           via 192.168.124.230, eth1\nN    192.168.124.0/24      [10] area: 0.0.0.0\n                           directly attached to eth1\nN    192.168.206.0/24      [10] area: 0.0.0.0\n                           directly attached to eth0\n\n============ OSPF router routing table =============\n\n============ OSPF external routing table ===========\n\n\n",
+    0
+   ],
+   "vtysh -c \"show ip ospf\"": [
+    " OSPF Routing Process, Router ID: 1.1.1.1\n Supports only single TOS (TOS0) routes\n This implementation conforms to RFC2328\n RFC1583Compatibility flag is disabled\n OpaqueCapability flag is disabled\n Initial SPF scheduling delay 0 millisec(s)\n Minimum hold time between consecutive SPFs 50 millisec(s)\n Maximum hold time between consecutive SPFs 5000 millisec(s)\n Hold time multiplier is currently 1\n SPF algorithm last executed 18.008s ago\n Last SPF duration 94 usecs\n SPF timer is inactive\n LSA minimum interval 5000 msecs\n LSA minimum arrival 1000 msecs\n Write Multiplier set to 20 \n Refresh timer 10 secs\n Maximum multiple paths(ECMP) supported 256\n Administrative distance 110\n Number of external LSA 0. Checksum Sum 0x00000000\n Number of opaque AS LSA 0. Checksum Sum 0x00000000\n Number of areas attached to this router: 1\n Area ID: 0.0.0.0 (Backbone)\n   Number of interfaces in this area: Total: 3, Active: 3\n   Number of fully adjacent neighbors in this area: 1\n   Area has no authentication\n   SPF algorithm executed 5 times\n   Number of LSA 3\n   Number of router LSA 2. Checksum Sum 0x000165f0\n   Number of network LSA 1. Checksum Sum 0x0000d916\n   Number of summary LSA 0. Checksum Sum 0x00000000\n   Number of ASBR summary LSA 0. Checksum Sum 0x00000000\n   Number of NSSA LSA 0. Checksum Sum 0x00000000\n   Number of opaque link LSA 0. Checksum Sum 0x00000000\n   Number of opaque area LSA 0. Checksum Sum 0x00000000\n\n\n",
+    0
+   ],
+   "vtysh -c \"show ip route\"": [
+    "Codes: K - kernel route, C - connected, L - local, S - static,\n       R - RIP, O - OSPF, I - IS-IS, B - BGP, E - EIGRP, N - NHRP,\n       T - Table, v - VNC, V - VNC-Direct, A - Babel, F - PBR,\n       f - OpenFabric, t - Table-Direct,\n       > - selected route, * - FIB route, q - queued, r - rejected, b - backup\n       t - trapped, o - offload failure\n\nIPv4 unicast VRF default:\nO   172.30.83.108/30 [110/10] is directly connected, eth2, weight 1, 00:01:08\nC>* 172.30.83.108/30 is directly connected, eth2, weight 1, 00:01:08\nL>* 172.30.83.110/32 is directly connected, eth2, weight 1, 00:01:08\nO>* 192.168.21.40/30 [110/20] via 192.168.124.230, eth1, weight 1, 00:00:18\nO   192.168.124.0/24 [110/10] is directly connected, eth1, weight 1, 00:00:23\nC>* 192.168.124.0/24 is directly connected, eth1, weight 1, 00:01:08\nL>* 192.168.124.147/32 is directly connected, eth1, weight 1, 00:01:08\nO   192.168.206.0/24 [110/10] is directly connected, eth0, weight 1, 00:01:08\nC>* 192.168.206.0/24 is directly connected, eth0, weight 1, 00:01:08\nL>* 192.168.206.37/32 is directly connected, eth0, weight 1, 00:01:08\n",
+    0
+   ],
+   "vtysh -c \"show running-config\"": [
+    "Building configuration...\n\nCurrent configuration:\n!\nfrr version 10.3\nfrr defaults traditional\nhostname a0_r1\nlog file /var/log/frr/frr.log\nno ipv6 forwarding\nservice integrated-vtysh-config\n!\ninterface eth0\n ip ospf passive\nexit\n!\nrouter ospf\n ospf router-id 1.1.1.1\n network 172.30.83.108/30 area 0\n network 192.168.124.0/24 area 0\n network 192.168.206.0/24 area 0\nexit\n!\nend\n",
+    0
+   ]
+  },
+  "a0_r2 1": {
+   "ip -j route": [
+    "[{\"dst\":\"172.30.83.108/30\",\"nhid\":8,\"gateway\":\"192.168.124.147\",\"dev\":\"eth0\",\"protocol\":\"ospf\",\"metric\":20,\"flags\":[]},{\"dst\":\"192.168.21.40/30\",\"dev\":\"eth1\",\"protocol\":\"kernel\",\"scope\":\"link\",\"prefsrc\":\"192.168.21.41\",\"flags\":[]},{\"dst\":\"192.168.124.0/24\",\"dev\":\"eth0\",\"protocol\":\"kernel\",\"scope\":\"link\",\"prefsrc\":\"192.168.124.230\",\"flags\":[]},{\"dst\":\"192.168.206.0/24\",\"nhid\":8,\"gateway\":\"192.168.124.147\",\"dev\":\"eth0\",\"protocol\":\"ospf\",\"metric\":20,\"flags\":[]}]\n",
+    0
+   ],
+   "vtysh -c \"show ip ospf database\"": [
+    "\n       OSPF Router with ID (192.168.124.230)\n\n                Router Link States (Area 0.0.0.0)\n\nLink ID         ADV Router      Age  Seq#       CkSum  Link count\n1.1.1.1        1.1.1.1           22 0x80000007 0xdf22 3\n192.168.124.230192.168.124.230   22 0x80000005 0x86ce 2\n\n                Net Link States (Area 0.0.0.0)\n\nLink ID         ADV Router      Age  Seq#       CkSum\n192.168.124.230192.168.124.230   22 0x80000001 0xd916\n\n\n",
+    0
+   ],
+   "vtysh -c \"show ip ospf interface\"": [
+    "eth0 is up\n  ifindex 1538, MTU 1500 bytes, BW 10000 Mbit <UP,LOWER_UP,BROADCAST,RUNNING,MULTICAST>\n  Internet Address 192.168.124.230/24, Broadcast 192.168.124.255, Area 0.0.0.0\n  MTU mismatch detection: enabled\n  Router ID 192.168.124.230, Network Type BROADCAST, Cost: 10\n  Transmit Delay is 1 sec, State DR, Priority 1\n  Designated Router (ID) 192.168.124.230 Interface Address 192.168.124.230/24\n  Backup Designated Router (ID) 1.1.1.1, Interface Address 192.168.124.147\n  Multicast group memberships: OSPFAllRouters OSPFDesignatedRouters\n  Timer intervals configured, Hello 10s, Dead 40s, Wait 40s, Retransmit 5\n    Hello due in 1.975s\n  Neighbor Count is 1, Adjacent neighbor count is 1\n  Graceful Restart hello delay: 10s\n  LSA retransmissions: 1\neth1 is up\n  ifindex 1549, MTU 1500 bytes, BW 10000 Mbit <UP,LOWER_UP,BROADCAST,RUNNING,MULTICAST>\n  Internet Address 192.168.21.41/30, Broadcast 192.168.21.43, Area 0.0.0.0\n  MTU mismatch detection: enabled\n  Router ID 192.168.124.230, Network Type BROADCAST, Cost: 10\n  Transmit Delay is 1 sec, State DR, Priority 1\n  Designated Router (ID) 192.168.124.230 Interface Address 192.168.21.41/30\n  No backup designated router on this network\n  Multicast group memberships: OSPFAllRouters OSPFDesignatedRouters\n  Timer intervals configured, Hello 10s, Dead 40s, Wait 40s, Retransmit 5\n    Hello due in 1.975s\n  Neighbor Count is 0, Adjacent neighbor count is 0\n  Graceful Restart hello delay: 10s\n  LSA retransmissions: 0\n\n",
+    0
+   ],
+   "vtysh -c \"show ip ospf neighbor\"": [
+    "\nNeighbor ID     Pri State           Up Time         Dead Time Address         Interface                        RXmtL RqstL DBsmL\n1.1.1.1           1 Full/Backup     23.039s           31.963s 192.168.124.147 eth0:192.168.124.230                 0     0     0\n\n",
+    0
+   ],
+   "vtysh -c \"show ip ospf route\"": [
+    "============ OSPF network routing table ============\nN    172.30.83.108/30      [20] area: 0.0.0.0\n                           via 192.168.124.147, eth0\nN    192.168.21.40/30      [10] area: 0.0.0.0\n                           directly attached to eth1\nN    192.168.124.0/24      [10] area: 0.0.0.0\n                           directly attached to eth0\nN    192.168.206.0/24      [20] area: 0.0.0.0\n                           via 192.168.124.147, eth0\n\n============ OSPF router routing table =============\n\n============ OSPF external routing table ===========\n\n\n",
+    0
+   ],
+   "vtysh -c \"show ip ospf\"": [
+    " OSPF Routing Process, Router ID: 192.168.124.230\n Supports only single TOS (TOS0) routes\n This implementation conforms to RFC2328\n RFC1583Compatibility flag is disabled\n OpaqueCapability flag is disabled\n Initial SPF scheduling delay 0 millisec(s)\n Minimum hold time between consecutive SPFs 50 millisec(s)\n Maximum hold time between consecutive SPFs 5000 millisec(s)\n Hold time multiplier is currently 1\n SPF algorithm last executed 18.007s ago\n Last SPF duration 93 usecs\n SPF timer is inactive\n LSA minimum interval 5000 msecs\n LSA minimum arrival 1000 msecs\n Write Multiplier set to 20 \n Refresh timer 10 secs\n Maximum multiple paths(ECMP) supported 256\n Administrative distance 110\n Number of external LSA 0. Checksum Sum 0x00000000\n Number of opaque AS LSA 0. Checksum Sum 0x00000000\n Number of areas attached to this router: 1\n Area ID: 0.0.0.0 (Backbone)\n   Number of interfaces in this area: Total: 2, Active: 2\n   Number of fully adjacent neighbors in this area: 1\n   Area has no authentication\n   SPF algorithm executed 3 times\n   Number of LSA 3\n   Number of router LSA 2. Checksum Sum 0x000165f0\n   Number of network LSA 1. Checksum Sum 0x0000d916\n   Number of summary LSA 0. Checksum Sum 0x00000000\n   Number of ASBR summary LSA 0. Checksum Sum 0x00000000\n   Number of NSSA LSA 0. Checksum Sum 0x00000000\n   Number of opaque link LSA 0. Checksum Sum 0x00000000\n   Number of opaque area LSA 0. Checksum Sum 0x00000000\n\n\n",
+    0
+   ],
+   "vtysh -c \"show ip route\"": [
+    "Codes: K - kernel route, C - connected, L - local, S - static,\n       R - RIP, O - OSPF, I - IS-IS, B - BGP, E - EIGRP, N - NHRP,\n       T - Table, v - VNC, V - VNC-Direct, A - Babel, F - PBR,\n       f - OpenFabric, t - Table-Direct,\n       > - selected route, * - FIB route, q - queued, r - rejected, b - backup\n       t - trapped, o - offload failure\n\nIPv4 unicast VRF default:\nO>* 172.30.83.108/30 [110/20] via 192.168.124.147, eth0, weight 1, 00:00:18\nO   192.168.21.40/30 [110/10] is directly connected, eth1, weight 1, 00:01:08\nC>* 192.168.21.40/30 is directly connected, eth1, weight 1, 00:01:08\nL>* 192.168.21.41/32 is directly connected, eth1, weight 1, 00:01:08\nO   192.168.124.0/24 [110/10] is directly connected, eth0, weight 1, 00:01:08\nC>* 192.168.124.0/24 is directly connected, eth0, weight 1, 00:01:08\nL>* 192.168.124.230/32 is directly connected, eth0, weight 1, 00:01:08\nO>* 192.168.206.0/24 [110/20] via 192.168.124.147, eth0, weight 1, 00:00:18\n",
+    0
+   ],
+   "vtysh -c \"show running-config\"": [
+    "Building configuration...\n\nCurrent configuration:\n!\nfrr version 10.3\nfrr defaults traditional\nhostname a0_r2\nlog file /var/log/frr/frr.log\nno ipv6 forwarding\nservice integrated-vtysh-config\n!\nrouter ospf\n network 192.168.21.40/30 area 0\n network 192.168.124.0/24 area 0\nexit\n!\nend\n",
+    0
+   ]
+  },
+  "a0_r3 1": {
+   "ip -j route": [
+    "[{\"dst\":\"192.168.124.0/24\",\"dev\":\"eth0\",\"protocol\":\"kernel\",\"scope\":\"link\",\"prefsrc\":\"192.168.124.134\",\"flags\":[]}]\n",
+    0
+   ],
+   "vtysh -c \"show ip ospf database\"": [
+    "% OSPF instance not found\n",
+    0
+   ],
+   "vtysh -c \"show ip ospf interface\"": [
+    "% OSPF is not enabled in vrf default\n",
+    0
+   ],
+   "vtysh -c \"show ip ospf neighbor\"": [
+    "% OSPF is not enabled in vrf default\n",
+    0
+   ],
+   "vtysh -c \"show ip ospf route\"": [
+    "% OSPF is not enabled in vrf default\n",
+    0
+   ],
+   "vtysh -c \"show ip ospf\"": [
+    "",
+    0
+   ],
+   "vtysh -c \"show ip route\"": [
+    "Codes: K - kernel route, C - connected, L - local, S - static,\n       R - RIP, O - OSPF, I - IS-IS, B - BGP, E - EIGRP, N - NHRP,\n       T - Table, v - VNC, V - VNC-Direct, A - Babel, F - PBR,\n       f - OpenFabric, t - Table-Direct,\n       > - selected route, * - FIB route, q - queued, r - rejected, b - backup\n       t - trapped, o - offload failure\n\nIPv4 unicast VRF default:\nC>* 192.168.124.0/24 is directly connected, eth0, weight 1, 00:01:08\nL>* 192.168.124.134/32 is directly connected, eth0, weight 1, 00:01:08\n",
+    0
+   ],
+   "vtysh -c \"show running-config\"": [
+    "Building configuration...\n\nCurrent configuration:\n!\nfrr version 10.3\nfrr defaults traditional\nhostname a0_r3\nlog file /var/log/frr/frr.log\nno ipv6 forwarding\nservice integrated-vtysh-config\n!\nend\n",
+    0
+   ]
+  },
+  "a0_r4 1": {
+   "ip -j route": [
+    "[{\"dst\":\"172.16.204.0/24\",\"dev\":\"eth0\",\"protocol\":\"kernel\",\"scope\":\"link\",\"prefsrc\":\"172.16.204.223\",\"flags\":[]},{\"dst\":\"172.30.83.108/30\",\"dev\":\"eth1\",\"protocol\":\"kernel\",\"scope\":\"link\",\"prefsrc\":\"172.30.83.109\",\"flags\":[]},{\"dst\":\"192.168.21.40/30\",\"dev\":\"eth2\",\"protocol\":\"kernel\",\"scope\":\"link\",\"prefsrc\":\"192.168.21.42\",\"flags\":[]}]\n",
+    0
+   ],
+   "vtysh -c \"show ip ospf database\"": [
+    "% OSPF instance not found\n",
+    0
+   ],
+   "vtysh -c \"show ip ospf interface\"": [
+    "% OSPF is not enabled in vrf default\n",
+    0
+   ],
+   "vtysh -c \"show ip ospf neighbor\"": [
+    "% OSPF is not enabled in vrf default\n",
+    0
+   ],
+   "vtysh -c \"show ip ospf route\"": [
+    "% OSPF is not enabled in vrf default\n",
+    0
+   ],
+   "vtysh -c \"show ip ospf\"": [
+    "",
+    0
+   ],
+   "vtysh -c \"show ip route\"": [
+    "Codes: K - kernel route, C - connected, L - local, S - static,\n       R - RIP, O - OSPF, I - IS-IS, B - BGP, E - EIGRP, N - NHRP,\n       T - Table, v - VNC, V - VNC-Direct, A - Babel, F - PBR,\n       f - OpenFabric, t - Table-Direct,\n       > - selected route, * - FIB route, q - queued, r - rejected, b - backup\n       t - trapped, o - offload failure\n\nIPv4 unicast VRF default:\nC>* 172.16.204.0/24 is directly connected, eth0, weight 1, 00:01:08\nL>* 172.16.204.223/32 is directly connected, eth0, weight 1, 00:01:08\nC>* 172.30.83.108/30 is directly connected, eth1, weight 1, 00:01:08\nL>* 172.30.83.109/32 is directly connected, eth1, weight 1, 00:01:08\nC>* 192.168.21.40/30 is directly connected, eth2, weight 1, 00:01:08\nL>* 192.168.21.42/32 is directly connected, eth2, weight 1, 00:01:08\n",
+    0
+   ],
+   "vtysh -c \"show running-config\"": [
+    "Building configuration...\n\nCurrent configuration:\n!\nfrr version 10.3\nfrr defaults traditional\nhostname a0_r4\nlog file /var/log/frr/frr.log\nno ipv6 forwarding\nservice integrated-vtysh-config\n!\nend\n",
+    0
+   ]
+  },
+  "a2_m1 1": {
+   "ping -c 3 -w 5 10.196.68.213": [
+    "PING 10.196.68.213 (10.196.68.213) 56(84) bytes of data.\nFrom 10.202.47.98 icmp_seq=1 Destination Net Unreachable\n\n--- 10.196.68.213 ping statistics ---\n1 packets transmitted, 0 received, +1 errors, 100% packet loss, time 0ms\n\n",
+    1
+   ],
+   "ping -c 3 -w 5 10.196.69.143": [
+    "PING 10.196.69.143 (10.196.69.143) 56(84) bytes of data.\nFrom 10.202.47.98 icmp_seq=2 Destination Net Unreachable\n\n--- 10.196.69.143 ping statistics ---\n2 packets transmitted, 0 received, +1 errors, 100% packet loss, time 1030ms\n\n",
+    1
+   ]
+  },
+  "a2_m7 1": {
+   "ping -c 3 -w 5 10.202.47.49": [
+    "PING 10.202.47.49 (10.202.47.49) 56(84) bytes of data.\nFrom 10.196.69.161 icmp_seq=1 Destination Net Unreachable\n\n--- 10.202.47.49 ping statistics ---\n1 packets transmitted, 0 received, +1 errors, 100% packet loss, time 0ms\n\n",
+    1
+   ]
+  },
+  "a2_r1 1": {
+   "ip -j route": [
+    "[{\"dst\":\"10.202.47.0/24\",\"dev\":\"eth0\",\"protocol\":\"kernel\",\"scope\":\"link\",\"prefsrc\":\"10.202.47.98\",\"flags\":[]},{\"dst\":\"10.249.116.220/30\",\"dev\":\"eth1\",\"protocol\":\"kernel\",\"scope\":\"link\",\"prefsrc\":\"10.249.116.221\",\"flags\":[]}]\n",
+    0
+   ],
+   "vtysh -c \"show ip ospf database\"": [
+    "\n       OSPF Router with ID (1.1.1.1)\n\n                Router Link States (Area 0.0.0.0)\n\nLink ID         ADV Router      Age  Seq#       CkSum  Link count\n1.1.1.1        1.1.1.1           22 0x80000005 0x2b47 2\n4.4.4.4        4.4.4.4           22 0x80000003 0x5e1b 1\n\n                Net Link States (Area 0.0.0.0)\n\nLink ID         ADV Router      Age  Seq#       CkSum\n10.249.116.222 4.4.4.4           23 0x80000001 0xf1ef\n\n\n",
+    0
+   ],
+   "vtysh -c \"show ip ospf interface\"": [
+    "eth0 is up\n  ifindex 1537, MTU 1500 bytes, BW 10000 Mbit <UP,LOWER_UP,BROADCAST,RUNNING,MULTICAST>\n  Internet Address 10.202.47.98/24, Broadcast 10.202.47.255, Area 0.0.0.0\n  MTU mismatch detection: enabled\n  Router ID 1.1.1.1, Network Type BROADCAST, Cost: 10\n  Transmit Delay is 1 sec, State DR, Priority 1\n  Designated Router (ID) 1.1.1.1 Interface Address 10.202.47.98/24\n  No backup designated router on this network\n  Multicast group memberships: <None>\n  Timer intervals configured, Hello 10s, Dead 40s, Wait 40s, Retransmit 5\n    No Hellos (Passive interface)\n  Neighbor Count is 0, Adjacent neighbor count is 0\n  Graceful Restart hello delay: 10s\n  LSA retransmissions: 0\neth1 is up\n  ifindex 1547, MTU 1500 bytes, BW 10000 Mbit <UP,LOWER_UP,BROADCAST,RUNNING,MULTICAST>\n  Internet Address 10.249.116.221/30, Broadcast 10.249.116.223, Area 0.0.0.0\n  MTU mismatch detection: enabled\n  Router ID 1.1.1.1, Network Type BROADCAST, Cost: 10\n  Transmit Delay is 1 sec, State Backup, Priority 1\n  Designated Router (ID) 4.4.4.4 Interface Address 10.249.116.222/30\n  Backup Designated Router (ID) 1.1.1.1, Interface Address 10.249.116.221\n  Multicast group memberships: OSPFAllRouters OSPFDesignatedRouters\n  Timer intervals configured, Hello 10s, Dead 40s, Wait 40s, Retransmit 5\n    Hello due in 2.194s\n  Neighbor Count is 1, Adjacent neighbor count is 1\n  Graceful Restart hello delay: 10s\n  LSA retransmissions: 1\n\n",
+    0
+   ],
+   "vtysh -c \"show ip ospf neighbor\"": [
+    "\nNeighbor ID     Pri State           Up Time         Dead Time Address         Interface                        RXmtL RqstL DBsmL\n4.4.4.4           1 Full/DR         22.851s           32.147s 10.249.116.222  eth1:10.249.116.221                  0     0     0\n\n",
+    0
+   ],
+   "vtysh -c \"show ip ospf route\"": [
+    "============ OSPF network routing table ============\nN    10.202.47.0/24        [10] area: 0.0.0.0\n                           directly attached to eth0\nN    10.249.116.220/30     [10] area: 0.0.0.0\n                           directly attached to eth1\n\n============ OSPF router routing table =============\n\n============ OSPF external routing table ===========\n\n\n",
+    0
+   ],
+   "vtysh -c \"show ip ospf\"": [
+    " OSPF Routing Process, Router ID: 1.1.1.1\n Supports only single TOS (TOS0) routes\n This implementation conforms to RFC2328\n RFC1583Compatibility flag is disabled\n OpaqueCapability flag is disabled\n Initial SPF scheduling delay 0 millisec(s)\n Minimum hold time between consecutive SPFs 50 millisec(s)\n Maximum hold time between consecutive SPFs 5000 millisec(s)\n Hold time multiplier is currently 1\n SPF algorithm last executed 17.806s ago\n Last SPF duration 43 usecs\n SPF timer is inactive\n LSA minimum interval 5000 msecs\n LSA minimum arrival 1000 msecs\n Write Multiplier set to 20 \n Refresh timer 10 secs\n Maximum multiple paths(ECMP) supported 256\n Administrative distance 110\n Number of external LSA 0. Checksum Sum 0x00000000\n Number of opaque AS LSA 0. Checksum Sum 0x00000000\n Number of areas attached to this router: 1\n Area ID: 0.0.0.0 (Backbone)\n   Number of interfaces in this area: Total: 2, Active: 2\n   Number of fully adjacent neighbors in this area: 1\n   Area has no authentication\n   SPF algorithm executed 5 times\n   Number of LSA 3\n   Number of router LSA 2. Checksum Sum 0x00008962\n   Number of network LSA 1. Checksum Sum 0x0000f1ef\n   Number of summary LSA 0. Checksum Sum 0x00000000\n   Number of ASBR summary LSA 0. Checksum Sum 0x00000000\n   Number of NSSA LSA 0. Checksum Sum 0x00000000\n   Number of opaque link LSA 0. Checksum Sum 0x00000000\n   Number of opaque area LSA 0. Checksum Sum 0x00000000\n\n\n",
+    0
+   ],
+   "vtysh -c \"show ip route\"": [
+    "Codes: K - kernel route, C - connected, L - local, S - static,\n       R - RIP, O - OSPF, I - IS-IS, B - BGP, E - EIGRP, N - NHRP,\n       T - Table, v - VNC, V - VNC-Direct, A - Babel, F - PBR,\n       f - OpenFabric, t - Table-Direct,\n       > - selected route, * - FIB route, q - queued, r - rejected, b - backup\n       t - trapped, o - offload failure\n\nIPv4 unicast VRF default:\nO   10.202.47.0/24 [110/10] is directly connected, eth0, weight 1, 00:01:08\nC>* 10.202.47.0/24 is directly connected, eth0, weight 1, 00:01:08\nL>* 10.202.47.98/32 is directly connected, eth0, weight 1, 00:01:08\nO   10.249.116.220/30 [110/10] is directly connected, eth1, weight 1, 00:00:23\nC>* 10.249.116.220/30 is directly connected, eth1, weight 1, 00:01:08\nL>* 10.249.116.221/32 is directly connected, eth1, weight 1, 00:01:08\n",
+    0
+   ],
+   "vtysh -c \"show running-config\"": [
+    "Building configuration...\n\nCurrent configuration:\n!\nfrr version 10.3\nfrr defaults traditional\nhostname a2_r1\nlog file /var/log/frr/frr.log\nno ipv6 forwarding\nservice integrated-vtysh-config\n!\ninterface eth0\n ip ospf passive\nexit\n!\nrouter ospf\n ospf router-id 1.1.1.1\n network 10.202.47.0/24 area 0\n network 10.249.116.220/30 area 0\nexit\n!\nend\n",
+    0
+   ]
+  },
+  "a2_r4 1": {
+   "ip -j route": [
+    "[{\"dst\":\"10.196.70.0/30\",\"dev\":\"eth1\",\"protocol\":\"kernel\",\"scope\":\"link\",\"prefsrc\":\"10.196.70.1\",\"flags\":[]},{\"dst\":\"10.202.47.0/24\",\"nhid\":7,\"gateway\":\"10.249.116.221\",\"dev\":\"eth0\",\"protocol\":\"ospf\",\"metric\":20,\"flags\":[]},{\"dst\":\"10.249.116.220/30\",\"dev\":\"eth0\",\"protocol\":\"kernel\",\"scope\":\"link\",\"prefsrc\":\"10.249.116.222\",\"flags\":[]}]\n",
+    0
+   ],
+   "vtysh -c \"show ip ospf database\"": [
+    "\n       OSPF Router with ID (4.4.4.4)\n\n                Router Link States (Area 0.0.0.0)\n\nLink ID         ADV Router      Age  Seq#       CkSum  Link count\n1.1.1.1        1.1.1.1           22 0x80000005 0x2b47 2\n4.4.4.4        4.4.4.4           22 0x80000003 0x5e1b 1\n\n                Net Link States (Area 0.0.0.0)\n\nLink ID         ADV Router      Age  Seq#       CkSum\n10.249.116.222 4.4.4.4           22 0x80000001 0xf1ef\n\n\n",
+    0
+   ],
+   "vtysh -c \"show ip ospf interface\"": [
+    "eth0 is up\n  ifindex 1539, MTU 1500 bytes, BW 10000 Mbit <UP,LOWER_UP,BROADCAST,RUNNING,MULTICAST>\n  Internet Address 10.249.116.222/30, Broadcast 10.249.116.223, Area 0.0.0.0\n  MTU mismatch detection: enabled\n  Router ID 4.4.4.4, Network Type BROADCAST, Cost: 10\n  Transmit Delay is 1 sec, State DR, Priority 1\n  Designated Router (ID) 4.4.4.4 Interface Address 10.249.116.222/30\n  Backup Designated Router (ID) 1.1.1.1, Interface Address 10.249.116.221\n  Multicast group memberships: OSPFAllRouters OSPFDesignatedRouters\n  Timer intervals configured, Hello 10s, Dead 40s, Wait 40s, Retransmit 5\n    Hello due in 2.067s\n  Neighbor Count is 1, Adjacent neighbor count is 1\n  Graceful Restart hello delay: 10s\n  LSA retransmissions: 1\n\n",
+    0
+   ],
+   "vtysh -c \"show ip ospf neighbor\"": [
+    "\nNeighbor ID     Pri State           Up Time         Dead Time Address         Interface                        RXmtL RqstL DBsmL\n1.1.1.1           1 Full/Backup     22.948s           32.083s 10.249.116.221  eth0:10.249.116.222                  0     0     0\n\n",
+    0
+   ],
+   "vtysh -c \"show ip ospf route\"": [
+    "============ OSPF network routing table ============\nN    10.202.47.0/24        [20] area: 0.0.0.0\n                           via 10.249.116.221, eth0\nN    10.249.116.220/30     [10] area: 0.0.0.0\n                           directly attached to eth0\n\n============ OSPF router routing table =============\n\n============ OSPF external routing table ===========\n\n\n",
+    0
+   ],
+   "vtysh -c \"show ip ospf\"": [
+    " OSPF Routing Process, Router ID: 4.4.4.4\n Supports only single TOS (TOS0) routes\n This implementation conforms to RFC2328\n RFC1583Compatibility flag is disabled\n OpaqueCapability flag is disabled\n Initial SPF scheduling delay 0 millisec(s)\n Minimum hold time between consecutive SPFs 50 millisec(s)\n Maximum hold time between consecutive SPFs 5000 millisec(s)\n Hold time multiplier is currently 1\n SPF algorithm last executed 17.916s ago\n Last SPF duration 75 usecs\n SPF timer is inactive\n LSA minimum interval 5000 msecs\n LSA minimum arrival 1000 msecs\n Write Multiplier set to 20 \n Refresh timer 10 secs\n Maximum multiple paths(ECMP) supported 256\n Administrative distance 110\n Number of external LSA 0. Checksum Sum 0x00000000\n Number of opaque AS LSA 0. Checksum Sum 0x00000000\n Number of areas attached to this router: 1\n Area ID: 0.0.0.0 (Backbone)\n   Number of interfaces in this area: Total: 1, Active: 1\n   Number of fully adjacent neighbors in this area: 1\n   Area has no authentication\n   SPF algorithm executed 3 times\n   Number of LSA 3\n   Number of router LSA 2. Checksum Sum 0x00008962\n   Number of network LSA 1. Checksum Sum 0x0000f1ef\n   Number of summary LSA 0. Checksum Sum 0x00000000\n   Number of ASBR summary LSA 0. Checksum Sum 0x00000000\n   Number of NSSA LSA 0. Checksum Sum 0x00000000\n   Number of opaque link LSA 0. Checksum Sum 0x00000000\n   Number of opaque area LSA 0. Checksum Sum 0x00000000\n\n\n",
+    0
+   ],
+   "vtysh -c \"show ip route\"": [
+    "Codes: K - kernel route, C - connected, L - local, S - static,\n       R - RIP, O - OSPF, I - IS-IS, B - BGP, E - EIGRP, N - NHRP,\n       T - Table, v - VNC, V - VNC-Direct, A - Babel, F - PBR,\n       f - OpenFabric, t - Table-Direct,\n       > - selected route, * - FIB route, q - queued, r - rejected, b - backup\n       t - trapped, o - offload failure\n\nIPv4 unicast VRF default:\nC>* 10.196.70.0/30 is directly connected, eth1, weight 1, 00:01:08\nL>* 10.196.70.1/32 is directly connected, eth1, weight 1, 00:01:08\nO>* 10.202.47.0/24 [110/20] via 10.249.116.221, eth0, weight 1, 00:00:18\nO   10.249.116.220/30 [110/10] is directly connected, eth0, weight 1, 00:01:08\nC>* 10.249.116.220/30 is directly connected, eth0, weight 1, 00:01:08\nL>* 10.249.116.222/32 is directly connected, eth0, weight 1, 00:01:08\n",
+    0
+   ],
+   "vtysh -c \"show running-config\"": [
+    "Building configuration...\n\nCurrent configuration:\n!\nfrr version 10.3\nfrr defaults traditional\nhostname a2_r4\nlog file /var/log/frr/frr.log\nno ipv6 forwarding\nservice integrated-vtysh-config\n!\nrouter ospf\n ospf router-id 4.4.4.4\n network 10.249.116.220/30 area 0\nexit\n!\nend\n",
+    0
+   ]
+  },
+  "a2_r6 1": {
+   "ip -j route": [
+    "[{\"dst\":\"10.196.68.0/24\",\"dev\":\"eth0\",\"protocol\":\"kernel\",\"scope\":\"link\",\"prefsrc\":\"10.196.68.216\",\"flags\":[]},{\"dst\":\"10.196.70.0/30\",\"dev\":\"eth1\",\"protocol\":\"kernel\",\"scope\":\"link\",\"prefsrc\":\"10.196.70.2\",\"flags\":[]},{\"dst\":\"10.196.70.4/30\",\"dev\":\"eth2\",\"protocol\":\"kernel\",\"scope\":\"link\",\"prefsrc\":\"10.196.70.6\",\"flags\":[]}]\n",
+    0
+   ],
+   "vtysh -c \"show ip ospf database\"": [
+    "% OSPF instance not found\n",
+    0
+   ],
+   "vtysh -c \"show ip ospf interface\"": [
+    "% OSPF is not enabled in vrf default\n",
+    0
+   ],
+   "vtysh -c \"show ip ospf neighbor\"": [
+    "% OSPF is not enabled in vrf default\n",
+    0
+   ],
+   "vtysh -c \"show ip ospf route\"": [
+    "% OSPF is not enabled in vrf default\n",
+    0
+   ],
+   "vtysh -c \"show ip ospf\"": [
+    "",
+    0
+   ],
+   "vtysh -c \"show ip route\"": [
+    "Codes: K - kernel route, C - connected, L - local, S - static,\n       R - RIP, O - OSPF, I - IS-IS, B - BGP, E - EIGRP, N - NHRP,\n       T - Table, v - VNC, V - VNC-Direct, A - Babel, F - PBR,\n       f - OpenFabric, t - Table-Direct,\n       > - selected route, * - FIB route, q - queued, r - rejected, b - backup\n       t - trapped, o - offload failure\n\nIPv4 unicast VRF default:\nC>* 10.196.68.0/24 is directly connected, eth0, weight 1, 00:01:08\nL>* 10.196.68.216/32 is directly connected, eth0, weight 1, 00:01:08\nC>* 10.196.70.0/30 is directly connected, eth1, weight 1, 00:01:08\nL>* 10.196.70.2/32 is directly connected, eth1, weight 1, 00:01:08\nC>* 10.196.70.4/30 is directly connected, eth2, weight 1, 00:01:08\nL>* 10.196.70.6/32 is directly connected, eth2, weight 1, 00:01:08\n",
+    0
+   ],
+   "vtysh -c \"show running-config\"": [
+    "Building configuration...\n\nCurrent configuration:\n!\nfrr version 10.3\nfrr defaults traditional\nhostname a2_r6\nlog file /var/log/frr/frr.log\nno ipv6 forwarding\nservice integrated-vtysh-config\n!\nend\n",
+    0
+   ]
+  },
+  "a2_r7 1": {
+   "ip -j route": [
+    "[{\"dst\":\"10.196.69.0/24\",\"dev\":\"eth0\",\"protocol\":\"kernel\",\"scope\":\"link\",\"prefsrc\":\"10.196.69.161\",\"flags\":[]},{\"dst\":\"10.196.70.4/30\",\"dev\":\"eth1\",\"protocol\":\"kernel\",\"scope\":\"link\",\"prefsrc\":\"10.196.70.5\",\"flags\":[]}]\n",
+    0
+   ],
+   "vtysh -c \"show ip ospf database\"": [
+    "% OSPF instance not found\n",
+    0
+   ],
+   "vtysh -c \"show ip ospf interface\"": [
+    "% OSPF is not enabled in vrf default\n",
+    0
+   ],
+   "vtysh -c \"show ip ospf neighbor\"": [
+    "% OSPF is not enabled in vrf default\n",
+    0
+   ],
+   "vtysh -c \"show ip ospf route\"": [
+    "% OSPF is not enabled in vrf default\n",
+    0
+   ],
+   "vtysh -c \"show ip ospf\"": [
+    "",
+    0
+   ],
+   "vtysh -c \"show ip route\"": [
+    "Codes: K - kernel route, C - connected, L - local, S - static,\n       R - RIP, O - OSPF, I - IS-IS, B - BGP, E - EIGRP, N - NHRP,\n       T - Table, v - VNC, V - VNC-Direct, A - Babel, F - PBR,\n       f - OpenFabric, t - Table-Direct,\n       > - selected route, * - FIB route, q - queued, r - rejected, b - backup\n       t - trapped, o - offload failure\n\nIPv4 unicast VRF default:\nC>* 10.196.69.0/24 is directly connected, eth0, weight 1, 00:01:08\nL>* 10.196.69.161/32 is directly connected, eth0, weight 1, 00:01:08\nC>* 10.196.70.4/30 is directly connected, eth1, weight 1, 00:01:08\nL>* 10.196.70.5/32 is directly connected, eth1, weight 1, 00:01:08\n",
+    0
+   ],
+   "vtysh -c \"show running-config\"": [
+    "Building configuration...\n\nCurrent configuration:\n!\nfrr version 10.3\nfrr defaults traditional\nhostname a2_r7\nlog file /var/log/frr/frr.log\nno ipv6 forwarding\nservice integrated-vtysh-config\n!\nend\n",
+    0
+   ]
+  },
+  "au_r1 1": {
+   "ip -j route": [
+    "[{\"dst\":\"10.65.26.44/30\",\"dev\":\"eth0\",\"protocol\":\"kernel\",\"scope\":\"link\",\"prefsrc\":\"10.65.26.46\",\"flags\":[]}]\n",
+    0
+   ],
+   "vtysh -c \"show ip ospf database\"": [
+    "\n       OSPF Router with ID (1.1.1.1)\n\n                Router Link States (Area 0.0.0.0)\n\nLink ID         ADV Router      Age  Seq#       CkSum  Link count\n1.1.1.1        1.1.1.1           16 0x80000004 0x74a4 1\n4.4.4.4        4.4.4.4           21 0x80000003 0x837f 1\n\n                Net Link States (Area 0.0.0.0)\n\nLink ID         ADV Router      Age  Seq#       CkSum\n10.65.26.45    4.4.4.4           22 0x80000001 0x3d69\n\n\n",
+    0
+   ],
+   "vtysh -c \"show ip ospf interface\"": [
+    "eth0 is up\n  ifindex 1555, MTU 1500 bytes, BW 10000 Mbit <UP,LOWER_UP,BROADCAST,RUNNING,MULTICAST>\n  Internet Address 10.65.26.46/30, Broadcast 10.65.26.47, Area 0.0.0.0\n  MTU mismatch detection: enabled\n  Router ID 1.1.1.1, Network Type BROADCAST, Cost: 10\n  Transmit Delay is 1 sec, State Backup, Priority 1\n  Designated Router (ID) 4.4.4.4 Interface Address 10.65.26.45/30\n  Backup Designated Router (ID) 1.1.1.1, Interface Address 10.65.26.46\n  Multicast group memberships: OSPFAllRouters OSPFDesignatedRouters\n  Timer intervals configured, Hello 10s, Dead 40s, Wait 40s, Retransmit 5\n    Hello due in 3.611s\n  Neighbor Count is 1, Adjacent neighbor count is 1\n  Graceful Restart hello delay: 10s\n  LSA retransmissions: 0\n\n",
+    0
+   ],
+   "vtysh -c \"show ip ospf neighbor\"": [
+    "\nNeighbor ID     Pri State           Up Time         Dead Time Address         Interface                        RXmtL RqstL DBsmL\n4.4.4.4           1 Full/DR         21.400s           33.596s 10.65.26.45     eth0:10.65.26.46                     0     0     0\n\n",
+    0
+   ],
+   "vtysh -c \"show ip ospf route\"": [
+    "============ OSPF network routing table ============\nN    10.65.26.44/30        [10] area: 0.0.0.0\n                           directly attached to eth0\n\n============ OSPF router routing table =============\n\n============ OSPF external routing table ===========\n\n\n",
+    0
+   ],
+   "vtysh -c \"show ip ospf\"": [
+    " OSPF Routing Process, Router ID: 1.1.1.1\n Supports only single TOS (TOS0) routes\n This implementation conforms to RFC2328\n RFC1583Compatibility flag is disabled\n OpaqueCapability flag is disabled\n Initial SPF scheduling delay 0 millisec(s)\n Minimum hold time between consecutive SPFs 50 millisec(s)\n Maximum hold time between consecutive SPFs 5000 millisec(s)\n Hold time multiplier is currently 1\n SPF algorithm last executed 16.353s ago\n Last SPF duration 32 usecs\n SPF timer is inactive\n LSA minimum interval 5000 msecs\n LSA minimum arrival 1000 msecs\n Write Multiplier set to 20 \n Refresh timer 10 secs\n Maximum multiple paths(ECMP) supported 256\n Administrative distance 110\n Number of external LSA 0. Checksum Sum 0x00000000\n Number of opaque AS LSA 0. Checksum Sum 0x00000000\n Number of areas attached to this router: 1\n Area ID: 0.0.0.0 (Backbone)\n   Number of interfaces in this area: Total: 1, Active: 1\n   Number of fully adjacent neighbors in this area: 1\n   Area has no authentication\n   SPF algorithm executed 4 times\n   Number of LSA 3\n   Number of router LSA 2. Checksum Sum 0x0000f823\n   Number of network LSA 1. Checksum Sum 0x00003d69\n   Number of summary LSA 0. Checksum Sum 0x00000000\n   Number of ASBR summary LSA 0. Checksum Sum 0x00000000\n   Number of NSSA LSA 0. Checksum Sum 0x00000000\n   Number of opaque link LSA 0. Checksum Sum 0x00000000\n   Number of opaque area LSA 0. Checksum Sum 0x00000000\n\n\n",
+    0
+   ],
+   "vtysh -c \"show ip route\"": [
+    "Codes: K - kernel route, C - connected, L - local, S - static,\n       R - RIP, O - OSPF, I - IS-IS, B - BGP, E - EIGRP, N - NHRP,\n       T - Table, v - VNC, V - VNC-Direct, A - Babel, F - PBR,\n       f - OpenFabric, t - Table-Direct,\n       > - selected route, * - FIB route, q - queued, r - rejected, b - backup\n       t - trapped, o - offload failure\n\nIPv4 unicast VRF default:\nO   10.65.26.44/30 [110/10] is directly connected, eth0, weight 1, 00:00:22\nC>* 10.65.26.44/30 is directly connected, eth0, weight 1, 00:01:07\nL>* 10.65.26.46/32 is directly connected, eth0, weight 1, 00:01:07\n",
+    0
+   ],
+   "vtysh -c \"show running-config\"": [
+    "Building configuration...\n\nCurrent configuration:\n!\nfrr version 10.3\nfrr defaults traditional\nhostname au_r1\nlog file /var/log/frr/frr.log\nno ipv6 forwarding\nservice integrated-vtysh-config\n!\nrouter ospf\n ospf router-id 1.1.1.1\n network 10.65.26.44/30 area 0\nexit\n!\nend\n",
+    0
+   ]
+  },
+  "au_r4 1": {
+   "ip -j route": [
+    "[{\"dst\":\"10.65.26.44/30\",\"dev\":\"eth0\",\"protocol\":\"kernel\",\"scope\":\"link\",\"prefsrc\":\"10.65.26.45\",\"flags\":[]}]\n",
+    0
+   ],
+   "vtysh -c \"show ip ospf database\"": [
+    "\n       OSPF Router with ID (4.4.4.4)\n\n                Router Link States (Area 0.0.0.0)\n\nLink ID         ADV Router      Age  Seq#       CkSum  Link count\n1.1.1.1        1.1.1.1           17 0x80000004 0x74a4 1\n4.4.4.4        4.4.4.4           21 0x80000003 0x837f 1\n\n                Net Link States (Area 0.0.0.0)\n\nLink ID         ADV Router      Age  Seq#       CkSum\n10.65.26.45    4.4.4.4           21 0x80000001 0x3d69\n\n\n",
+    0
+   ],
+   "vtysh -c \"show ip ospf interface\"": [
+    "eth0 is up\n  ifindex 1563, MTU 1500 bytes, BW 10000 Mbit <UP,LOWER_UP,BROADCAST,RUNNING,MULTICAST>\n  Internet Address 10.65.26.45/30, Broadcast 10.65.26.47, Area 0.0.0.0\n  MTU mismatch detection: enabled\n  Router ID 4.4.4.4, Network Type BROADCAST, Cost: 10\n  Transmit Delay is 1 sec, State DR, Priority 1\n  Designated Router (ID) 4.4.4.4 Interface Address 10.65.26.45/30\n  Backup Designated Router (ID) 1.1.1.1, Interface Address 10.65.26.46\n  Multicast group memberships: OSPFAllRouters OSPFDesignatedRouters\n  Timer intervals configured, Hello 10s, Dead 40s, Wait 40s, Retransmit 5\n    Hello due in 3.575s\n  Neighbor Count is 1, Adjacent neighbor count is 1\n  Graceful Restart hello delay: 10s\n  LSA retransmissions: 1\n\n",
+    0
+   ],
+   "vtysh -c \"show ip ospf neighbor\"": [
+    "\nNeighbor ID     Pri State           Up Time         Dead Time Address         Interface                        RXmtL RqstL DBsmL\n1.1.1.1           1 Full/Backup     21.451s           33.547s 10.65.26.46     eth0:10.65.26.45                     0     0     0\n\n",
+    0
+   ],
+   "vtysh -c \"show ip ospf route\"": [
+    "============ OSPF network routing table ============\nN    10.65.26.44/30        [10] area: 0.0.0.0\n                           directly attached to eth0\n\n============ OSPF router routing table =============\n\n============ OSPF external routing table ===========\n\n\n",
+    0
+   ],
+   "vtysh -c \"show ip ospf\"": [
+    " OSPF Routing Process, Router ID: 4.4.4.4\n Supports only single TOS (TOS0) routes\n This implementation conforms to RFC2328\n RFC1583Compatibility flag is disabled\n OpaqueCapability flag is disabled\n Initial SPF scheduling delay 0 millisec(s)\n Minimum hold time between consecutive SPFs 50 millisec(s)\n Maximum hold time between consecutive SPFs 5000 millisec(s)\n Hold time multiplier is currently 1\n SPF algorithm last executed 16.402s ago\n Last SPF duration 36 usecs\n SPF timer is inactive\n LSA minimum interval 5000 msecs\n LSA minimum arrival 1000 msecs\n Write Multiplier set to 20 \n Refresh timer 10 secs\n Maximum multiple paths(ECMP) supported 256\n Administrative distance 110\n Number of external LSA 0. Checksum Sum 0x00000000\n Number of opaque AS LSA 0. Checksum Sum 0x00000000\n Number of areas attached to this router: 1\n Area ID: 0.0.0.0 (Backbone)\n   Number of interfaces in this area: Total: 1, Active: 1\n   Number of fully adjacent neighbors in this area: 1\n   Area has no authentication\n   SPF algorithm executed 3 times\n   Number of LSA 3\n   Number of router LSA 2. Checksum Sum 0x0000f823\n   Number of network LSA 1. Checksum Sum 0x00003d69\n   Number of summary LSA 0. Checksum Sum 0x00000000\n   Number of ASBR summary LSA 0. Checksum Sum 0x00000000\n   Number of NSSA LSA 0. Checksum Sum 0x00000000\n   Number of opaque link LSA 0. Checksum Sum 0x00000000\n   Number of opaque area LSA 0. Checksum Sum 0x00000000\n\n\n",
+    0
+   ],
+   "vtysh -c \"show ip route\"": [
+    "Codes: K - kernel route, C - connected, L - local, S - static,\n       R - RIP, O - OSPF, I - IS-IS, B - BGP, E - EIGRP, N - NHRP,\n       T - Table, v - VNC, V - VNC-Direct, A - Babel, F - PBR,\n       f - OpenFabric, t - Table-Direct,\n       > - selected route, * - FIB route, q - queued, r - rejected, b - backup\n       t - trapped, o - offload failure\n\nIPv4 unicast VRF default:\nO   10.65.26.44/30 [110/10] is directly connected, eth0, weight 1, 00:01:07\nC>* 10.65.26.44/30 is directly connected, eth0, weight 1, 00:01:07\nL>* 10.65.26.45/32 is directly connected, eth0, weight 1, 00:01:07\n",
+    0
+   ],
+   "vtysh -c \"show running-config\"": [
+    "Building configuration...\n\nCurrent configuration:\n!\nfrr version 10.3\nfrr defaults traditional\nhostname au_r4\nlog file /var/log/frr/frr.log\nno ipv6 forwarding\nservice integrated-vtysh-config\n!\nrouter ospf\n ospf router-id 4.4.4.4\n network 10.65.26.44/30 area 0\nexit\n!\nend\n",
+    0
+   ]
+  },
+  "co_r1 1": {
+   "ip -j route": [
+    "[{\"dst\":\"10.46.1.40/30\",\"dev\":\"eth2\",\"protocol\":\"kernel\",\"scope\":\"link\",\"prefsrc\":\"10.46.1.41\",\"flags\":[]},{\"dst\":\"10.52.30.0/24\",\"dev\":\"eth1\",\"protocol\":\"kernel\",\"scope\":\"link\",\"prefsrc\":\"10.52.30.231\",\"flags\":[]},{\"dst\":\"10.165.1.0/24\",\"nhid\":13,\"gateway\":\"10.46.1.42\",\"dev\":\"eth2\",\"protocol\":\"ospf\",\"metric\":20,\"flags\":[]},{\"dst\":\"172.20.124.0/24\",\"dev\":\"eth0\",\"protocol\":\"kernel\",\"scope\":\"link\",\"prefsrc\":\"172.20.124.107\",\"flags\":[]},{\"dst\":\"192.168.209.16/30\",\"nhid\":17,\"protocol\":\"ospf\",\"metric\":20,\"flags\":[],\"nexthops\":[{\"gateway\":\"10.46.1.42\",\"dev\":\"eth2\",\"weight\":1,\"flags\":[]},{\"gateway\":\"10.52.30.195\",\"dev\":\"eth1\",\"weight\":1,\"flags\":[]}]}]\n",
+    0
+   ],
+   "vtysh -c \"show ip ospf database\"": [
+    "\n       OSPF Router with ID (1.1.1.1)\n\n                Router Link States (Area 0.0.0.0)\n\nLink ID         ADV Router      Age  Seq#       CkSum  Link count\n1.1.1.1        1.1.1.1           22 0x80000009 0xafef 3\n2.2.2.2        2.2.2.2           22 0x80000007 0xa0a0 2\n4.4.4.4        4.4.4.4           27 0x80000008 0xeeee 3\n\n                Net Link States (Area 0.0.0.0)\n\nLink ID         ADV Router      Age  Seq#       CkSum\n10.46.1.42     4.4.4.4           28 0x80000001 0x8451\n10.52.30.195   2.2.2.2           23 0x80000001 0xd550\n192.168.209.18 4.4.4.4           28 0x80000001 0x994e\n\n\n",
+    0
+   ],
+   "vtysh -c \"show ip ospf interface\"": [
+    "eth0 is up\n  ifindex 1534, MTU 1500 bytes, BW 10000 Mbit <UP,LOWER_UP,BROADCAST,RUNNING,MULTICAST>\n  Internet Address 172.20.124.107/24, Broadcast 172.20.124.255, Area 0.0.0.0\n  MTU mismatch detection: enabled\n  Router ID 1.1.1.1, Network Type BROADCAST, Cost: 10\n  Transmit Delay is 1 sec, State DR, Priority 1\n  Designated Router (ID) 1.1.1.1 Interface Address 172.20.124.107/24\n  No backup designated router on this network\n  Multicast group memberships: <None>\n  Timer intervals configured, Hello 10s, Dead 40s, Wait 40s, Retransmit 5\n    No Hellos (Passive interface)\n  Neighbor Count is 0, Adjacent neighbor count is 0\n  Graceful Restart hello delay: 10s\n  LSA retransmissions: 0\neth1 is up\n  ifindex 1546, MTU 1500 bytes, BW 10000 Mbit <UP,LOWER_UP,BROADCAST,RUNNING,MULTICAST>\n  Internet Address 10.52.30.231/24, Broadcast 10.52.30.255, Area 0.0.0.0\n  MTU mismatch detection: enabled\n  Router ID 1.1.1.1, Network Type BROADCAST, Cost: 10\n  Transmit Delay is 1 sec, State Backup, Priority 1\n  Designated Router (ID) 2.2.2.2 Interface Address 10.52.30.195/24\n  Backup Designated Router (ID) 1.1.1.1, Interface Address 10.52.30.231\n  Multicast group memberships: OSPFAllRouters OSPFDesignatedRouters\n  Timer intervals configured, Hello 10s, Dead 40s, Wait 40s, Retransmit 5\n    Hello due in 2.027s\n  Neighbor Count is 1, Adjacent neighbor count is 1\n  Graceful Restart hello delay: 10s\n  LSA retransmissions: 1\neth2 is up\n  ifindex 1553, MTU 1500 bytes, BW 10000 Mbit <UP,LOWER_UP,BROADCAST,RUNNING,MULTICAST>\n  Internet Address 10.46.1.41/30, Broadcast 10.46.1.43, Area 0.0.0.0\n  MTU mismatch detection: enabled\n  Router ID 1.1.1.1, Network Type BROADCAST, Cost: 10\n  Transmit Delay is 1 sec, State Backup, Priority 1\n  Designated Router (ID) 4.4.4.4 Interface Address 10.46.1.42/30\n  Backup Designated Router (ID) 1.1.1.1, Interface Address 10.46.1.41\n  Multicast group memberships: OSPFAllRouters OSPFDesignatedRouters\n  Timer intervals configured, Hello 10s, Dead 40s, Wait 40s, Retransmit 5\n    Hello due in 2.028s\n  Neighbor Count is 1, Adjacent neighbor count is 1\n  Graceful Restart hello delay: 10s\n  LSA retransmissions: 2\n\n",
+    0
+   ],
+   "vtysh -c \"show ip ospf neighbor\"": [
+    "\nNeighbor ID     Pri State           Up Time         Dead Time Address         Interface                        RXmtL RqstL DBsmL\n2.2.2.2           1 Full/DR         22.994s           32.004s 10.52.30.195    eth1:10.52.30.231                    0     0     0\n4.4.4.4           1 Full/DR         27.939s           32.060s 10.46.1.42      eth2:10.46.1.41                      0     0     0\n\n",
+    0
+   ],
+   "vtysh -c \"show ip ospf route\"": [
+    "============ OSPF network routing table ============\nN    10.46.1.40/30         [10] area: 0.0.0.0\n                           directly attached to eth2\nN    10.52.30.0/24         [10] area: 0.0.0.0\n                           directly attached to eth1\nN    10.165.1.0/24         [20] area: 0.0.0.0\n                           via 10.46.1.42, eth2\nN    172.20.124.0/24       [10] area: 0.0.0.0\n                           directly attached to eth0\nN    192.168.209.16/30     [20] area: 0.0.0.0\n                           via 10.46.1.42, eth2\n                           via 10.52.30.195, eth1\n\n============ OSPF router routing table =============\n\n============ OSPF external routing table ===========\n\n\n",
+    0
+   ],
+   "vtysh -c \"show ip ospf\"": [
+    " OSPF Routing Process, Router ID: 1.1.1.1\n Supports only single TOS (TOS0) routes\n This implementation conforms to RFC2328\n RFC1583Compatibility flag is disabled\n OpaqueCapability flag is disabled\n Initial SPF scheduling delay 0 millisec(s)\n Minimum hold time between consecutive SPFs 50 millisec(s)\n Maximum hold time between consecutive SPFs 5000 millisec(s)\n Hold time multiplier is currently 1\n SPF algorithm last executed 17.963s ago\n Last SPF duration 117 usecs\n SPF timer is inactive\n LSA minimum interval 5000 msecs\n LSA minimum arrival 1000 msecs\n Write Multiplier set to 20 \n Refresh timer 10 secs\n Maximum multiple paths(ECMP) supported 256\n Administrative distance 110\n Number of external LSA 0. Checksum Sum 0x00000000\n Number of opaque AS LSA 0. Checksum Sum 0x00000000\n Number of areas attached to this router: 1\n Area ID: 0.0.0.0 (Backbone)\n   Number of interfaces in this area: Total: 3, Active: 3\n   Number of fully adjacent neighbors in this area: 2\n   Area has no authentication\n   SPF algorithm executed 8 times\n   Number of LSA 6\n   Number of router LSA 3. Checksum Sum 0x00023f7d\n   Number of network LSA 3. Checksum Sum 0x0001f2ef\n   Number of summary LSA 0. Checksum Sum 0x00000000\n   Number of ASBR summary LSA 0. Checksum Sum 0x00000000\n   Number of NSSA LSA 0. Checksum Sum 0x00000000\n   Number of opaque link LSA 0. Checksum Sum 0x00000000\n   Number of opaque area LSA 0. Checksum Sum 0x00000000\n\n\n",
+    0
+   ],
+   "vtysh -c \"show ip route\"": [
+    "Codes: K - kernel route, C - connected, L - local, S - static,\n       R - RIP, O - OSPF, I - IS-IS, B - BGP, E - EIGRP, N - NHRP,\n       T - Table, v - VNC, V - VNC-Direct, A - Babel, F - PBR,\n       f - OpenFabric, t - Table-Direct,\n       > - selected route, * - FIB route, q - queued, r - rejected, b - backup\n       t - trapped, o - offload failure\n\nIPv4 unicast VRF default:\nO   10.46.1.40/30 [110/10] is directly connected, eth2, weight 1, 00:00:28\nC>* 10.46.1.40/30 is directly connected, eth2, weight 1, 00:01:08\nL>* 10.46.1.41/32 is directly connected, eth2, weight 1, 00:01:08\nO   10.52.30.0/24 [110/10] is directly connected, eth1, weight 1, 00:00:23\nC>* 10.52.30.0/24 is directly connected, eth1, weight 1, 00:01:08\nL>* 10.52.30.231/32 is directly connected, eth1, weight 1, 00:01:08\nO>* 10.165.1.0/24 [110/20] via 10.46.1.42, eth2, weight 1, 00:00:23\nO   172.20.124.0/24 [110/10] is directly connected, eth0, weight 1, 00:01:08\nC>* 172.20.124.0/24 is directly connected, eth0, weight 1, 00:01:08\nL>* 172.20.124.107/32 is directly connected, eth0, weight 1, 00:01:08\nO>* 192.168.209.16/30 [110/20] via 10.46.1.42, eth2, weight 1, 00:00:18\n  *                            via 10.52.30.195, eth1, weight 1, 00:00:18\n",
+    0
+   ],
+   "vtysh -c \"show running-config\"": [
+    "Building configuration...\n\nCurrent configuration:\n!\nfrr version 10.3\nfrr defaults traditional\nhostname co_r1\nlog file /var/log/frr/frr.log\nno ipv6 forwarding\nservice integrated-vtysh-config\n!\ninterface eth0\n ip ospf passive\nexit\n!\nrouter ospf\n ospf router-id 1.1.1.1\n network 10.46.1.40/30 area 0\n network 10.52.30.0/24 area 0\n network 172.20.124.0/24 area 0\nexit\n!\nend\n",
+    0
+   ]
+  },
+  "co_r2 1": {
+   "ip -j route": [
+    "[{\"dst\":\"10.46.1.40/30\",\"nhid\":13,\"protocol\":\"ospf\",\"metric\":20,\"flags\":[],\"nexthops\":[{\"gateway\":\"192.168.209.18\",\"dev\":\"eth1\",\"weight\":1,\"flags\":[]},{\"gateway\":\"10.52.30.231\",\"dev\":\"eth0\",\"weight\":1,\"flags\":[]}]},{\"dst\":\"10.52.30.0/24\",\"dev\":\"eth0\",\"protocol\":\"kernel\",\"scope\":\"link\",\"prefsrc\":\"10.52.30.195\",\"flags\":[]},{\"dst\":\"10.165.1.0/24\",\"nhid\":9,\"gateway\":\"192.168.209.18\",\"dev\":\"eth1\",\"protocol\":\"ospf\",\"metric\":20,\"flags\":[]},{\"dst\":\"172.20.124.0/24\",\"nhid\":14,\"gateway\":\"10.52.30.231\",\"dev\":\"eth0\",\"protocol\":\"ospf\",\"metric\":20,\"flags\":[]},{\"dst\":\"192.168.209.16/30\",\"dev\":\"eth1\",\"protocol\":\"kernel\",\"scope\":\"link\",\"prefsrc\":\"192.168.209.17\",\"flags\":[]}]\n",
+    0
+   ],
+   "vtysh -c \"show ip ospf database\"": [
+    "\n       OSPF Router with ID (2.2.2.2)\n\n                Router Link States (Area 0.0.0.0)\n\nLink ID         ADV Router      Age  Seq#       CkSum  Link count\n1.1.1.1        1.1.1.1           23 0x80000009 0xafef 3\n2.2.2.2        2.2.2.2           23 0x80000007 0xa0a0 2\n4.4.4.4        4.4.4.4           27 0x80000008 0xeeee 3\n\n                Net Link States (Area 0.0.0.0)\n\nLink ID         ADV Router      Age  Seq#       CkSum\n10.46.1.42     4.4.4.4           28 0x80000001 0x8451\n10.52.30.195   2.2.2.2           23 0x80000001 0xd550\n192.168.209.18 4.4.4.4           28 0x80000001 0x994e\n\n\n",
+    0
+   ],
+   "vtysh -c \"show ip ospf interface\"": [
+    "eth0 is up\n  ifindex 1535, MTU 1500 bytes, BW 10000 Mbit <UP,LOWER_UP,BROADCAST,RUNNING,MULTICAST>\n  Internet Address 10.52.30.195/24, Broadcast 10.52.30.255, Area 0.0.0.0\n  MTU mismatch detection: enabled\n  Router ID 2.2.2.2, Network Type BROADCAST, Cost: 10\n  Transmit Delay is 1 sec, State DR, Priority 1\n  Designated Router (ID) 2.2.2.2 Interface Address 10.52.30.195/24\n  Backup Designated Router (ID) 1.1.1.1, Interface Address 10.52.30.231\n  Multicast group memberships: OSPFAllRouters OSPFDesignatedRouters\n  Timer intervals configured, Hello 10s, Dead 40s, Wait 40s, Retransmit 5\n    Hello due in 1.950s\n  Neighbor Count is 1, Adjacent neighbor count is 1\n  Graceful Restart hello delay: 10s\n  LSA retransmissions: 1\neth1 is up\n  ifindex 1545, MTU 1500 bytes, BW 10000 Mbit <UP,LOWER_UP,BROADCAST,RUNNING,MULTICAST>\n  Internet Address 192.168.209.17/30, Broadcast 192.168.209.19, Area 0.0.0.0\n  MTU mismatch detection: enabled\n  Router ID 2.2.2.2, Network Type BROADCAST, Cost: 10\n  Transmit Delay is 1 sec, State Backup, Priority 1\n  Designated Router (ID) 4.4.4.4 Interface Address 192.168.209.18/30\n  Backup Designated Router (ID) 2.2.2.2, Interface Address 192.168.209.17\n  Multicast group memberships: OSPFAllRouters OSPFDesignatedRouters\n  Timer intervals configured, Hello 10s, Dead 40s, Wait 40s, Retransmit 5\n    Hello due in 1.950s\n  Neighbor Count is 1, Adjacent neighbor count is 1\n  Graceful Restart hello delay: 10s\n  LSA retransmissions: 0\n\n",
+    0
+   ],
+   "vtysh -c \"show ip ospf neighbor\"": [
+    "\nNeighbor ID     Pri State           Up Time         Dead Time Address         Interface                        RXmtL RqstL DBsmL\n1.1.1.1           1 Full/Backup     23.061s           31.947s 10.52.30.231    eth0:10.52.30.195                    0     0     0\n4.4.4.4           1 Full/DR         28.005s           31.993s 192.168.209.18  eth1:192.168.209.17                  0     0     0\n\n",
+    0
+   ],
+   "vtysh -c \"show ip ospf route\"": [
+    "============ OSPF network routing table ============\nN    10.46.1.40/30         [20] area: 0.0.0.0\n                           via 10.52.30.231, eth0\n                           via 192.168.209.18, eth1\nN    10.52.30.0/24         [10] area: 0.0.0.0\n                           directly attached to eth0\nN    10.165.1.0/24         [20] area: 0.0.0.0\n                           via 192.168.209.18, eth1\nN    172.20.124.0/24       [20] area: 0.0.0.0\n                           via 10.52.30.231, eth0\nN    192.168.209.16/30     [10] area: 0.0.0.0\n                           directly attached to eth1\n\n============ OSPF router routing table =============\n\n============ OSPF external routing table ===========\n\n\n",
+    0
+   ],
+   "vtysh -c \"show ip ospf\"": [
+    " OSPF Routing Process, Router ID: 2.2.2.2\n Supports only single TOS (TOS0) routes\n This implementation conforms to RFC2328\n RFC1583Compatibility flag is disabled\n OpaqueCapability flag is disabled\n Initial SPF scheduling delay 0 millisec(s)\n Minimum hold time between consecutive SPFs 50 millisec(s)\n Maximum hold time between consecutive SPFs 5000 millisec(s)\n Hold time multiplier is currently 1\n SPF algorithm last executed 18.032s ago\n Last SPF duration 121 usecs\n SPF timer is inactive\n LSA minimum interval 5000 msecs\n LSA minimum arrival 1000 msecs\n Write Multiplier set to 20 \n Refresh timer 10 secs\n Maximum multiple paths(ECMP) supported 256\n Administrative distance 110\n Number of external LSA 0. Checksum Sum 0x00000000\n Number of opaque AS LSA 0. Checksum Sum 0x00000000\n Number of areas attached to this router: 1\n Area ID: 0.0.0.0 (Backbone)\n   Number of interfaces in this area: Total: 2, Active: 2\n   Number of fully adjacent neighbors in this area: 2\n   Area has no authentication\n   SPF algorithm executed 7 times\n   Number of LSA 6\n   Number of router LSA 3. Checksum Sum 0x00023f7d\n   Number of network LSA 3. Checksum Sum 0x0001f2ef\n   Number of summary LSA 0. Checksum Sum 0x00000000\n   Number of ASBR summary LSA 0. Checksum Sum 0x00000000\n   Number of NSSA LSA 0. Checksum Sum 0x00000000\n   Number of opaque link LSA 0. Checksum Sum 0x00000000\n   Number of opaque area LSA 0. Checksum Sum 0x00000000\n\n\n",
+    0
+   ],
+   "vtysh -c \"show ip route\"": [
+    "Codes: K - kernel route, C - connected, L - local, S - static,\n       R - RIP, O - OSPF, I - IS-IS, B - BGP, E - EIGRP, N - NHRP,\n       T - Table, v - VNC, V - VNC-Direct, A - Babel, F - PBR,\n       f - OpenFabric, t - Table-Direct,\n       > - selected route, * - FIB route, q - queued, r - rejected, b - backup\n       t - trapped, o - offload failure\n\nIPv4 unicast VRF default:\nO>* 10.46.1.40/30 [110/20] via 10.52.30.231, eth0, weight 1, 00:00:18\n  *                        via 192.168.209.18, eth1, weight 1, 00:00:18\nO   10.52.30.0/24 [110/10] is directly connected, eth0, weight 1, 00:01:08\nC>* 10.52.30.0/24 is directly connected, eth0, weight 1, 00:01:08\nL>* 10.52.30.195/32 is directly connected, eth0, weight 1, 00:01:08\nO>* 10.165.1.0/24 [110/20] via 192.168.209.18, eth1, weight 1, 00:00:23\nO>* 172.20.124.0/24 [110/20] via 10.52.30.231, eth0, weight 1, 00:00:18\nO   192.168.209.16/30 [110/10] is directly connected, eth1, weight 1, 00:00:28\nC>* 192.168.209.16/30 is directly connected, eth1, weight 1, 00:01:08\nL>* 192.168.209.17/32 is directly connected, eth1, weight 1, 00:01:08\n",
+    0
+   ],
+   "vtysh -c \"show running-config\"": [
+    "Building configuration...\n\nCurrent configuration:\n!\nfrr version 10.3\nfrr defaults traditional\nhostname co_r2\nlog file /var/log/frr/frr.log\nno ipv6 forwarding\nservice integrated-vtysh-config\n!\nrouter ospf\n ospf router-id 2.2.2.2\n network 10.52.30.0/24 area 0\n network 192.168.209.16/30 area 0\nexit\n!\nend\n",
+    0
+   ]
+  },
+  "co_r4 1": {
+   "ip -j route": [
+    "[{\"dst\":\"10.46.1.40/30\",\"dev\":\"eth1\",\"protocol\":\"kernel\",\"scope\":\"link\",\"prefsrc\":\"10.46.1.42\",\"flags\":[]},{\"dst\":\"10.52.30.0/24\",\"nhid\":13,\"protocol\":\"ospf\",\"metric\":20,\"flags\":[],\"nexthops\":[{\"gateway\":\"10.46.1.41\",\"dev\":\"eth1\",\"weight\":1,\"flags\":[]},{\"gateway\":\"192.168.209.17\",\"dev\":\"eth2\",\"weight\":1,\"flags\":[]}]},{\"dst\":\"10.165.1.0/24\",\"dev\":\"eth0\",\"protocol\":\"kernel\",\"scope\":\"link\",\"prefsrc\":\"10.165.1.200\",\"flags\":[]},{\"dst\":\"172.20.124.0/24\",\"nhid\":14,\"gateway\":\"10.46.1.41\",\"dev\":\"eth1\",\"protocol\":\"ospf\",\"metric\":20,\"flags\":[]},{\"dst\":\"192.168.209.16/30\",\"dev\":\"eth2\",\"protocol\":\"kernel\",\"scope\":\"link\",\"prefsrc\":\"192.168.209.18\",\"flags\":[]}]\n",
+    0
+   ],
+   "vtysh -c \"show ip ospf database\"": [
+    "\n       OSPF Router with ID (4.4.4.4)\n\n                Router Link States (Area 0.0.0.0)\n\nLink ID         ADV Router      Age  Seq#       CkSum  Link count\n1.1.1.1        1.1.1.1           22 0x80000009 0xafef 3\n2.2.2.2        2.2.2.2           23 0x80000007 0xa0a0 2\n4.4.4.4        4.4.4.4           27 0x80000008 0xeeee 3\n\n                Net Link States (Area 0.0.0.0)\n\nLink ID         ADV Router      Age  Seq#       CkSum\n10.46.1.42     4.4.4.4           27 0x80000001 0x8451\n10.52.30.195   2.2.2.2           23 0x80000001 0xd550\n192.168.209.18 4.4.4.4           27 0x80000001 0x994e\n\n\n",
+    0
+   ],
+   "vtysh -c \"show ip ospf interface\"": [
+    "eth0 is up\n  ifindex 1530, MTU 1500 bytes, BW 10000 Mbit <UP,LOWER_UP,BROADCAST,RUNNING,MULTICAST>\n  Internet Address 10.165.1.200/24, Broadcast 10.165.1.255, Area 0.0.0.0\n  MTU mismatch detection: enabled\n  Router ID 4.4.4.4, Network Type BROADCAST, Cost: 10\n  Transmit Delay is 1 sec, State DR, Priority 1\n  Designated Router (ID) 4.4.4.4 Interface Address 10.165.1.200/24\n  No backup designated router on this network\n  Multicast group memberships: <None>\n  Timer intervals configured, Hello 10s, Dead 40s, Wait 40s, Retransmit 5\n    No Hellos (Passive interface)\n  Neighbor Count is 0, Adjacent neighbor count is 0\n  Graceful Restart hello delay: 10s\n  LSA retransmissions: 0\neth1 is up\n  ifindex 1542, MTU 1500 bytes, BW 10000 Mbit <UP,LOWER_UP,BROADCAST,RUNNING,MULTICAST>\n  Internet Address 10.46.1.42/30, Broadcast 10.46.1.43, Area 0.0.0.0\n  MTU mismatch detection: enabled\n  Router ID 4.4.4.4, Network Type BROADCAST, Cost: 10\n  Transmit Delay is 1 sec, State DR, Priority 1\n  Designated Router (ID) 4.4.4.4 Interface Address 10.46.1.42/30\n  Backup Designated Router (ID) 1.1.1.1, Interface Address 10.46.1.41\n  Multicast group memberships: OSPFAllRouters OSPFDesignatedRouters\n  Timer intervals configured, Hello 10s, Dead 40s, Wait 40s, Retransmit 5\n    Hello due in 2.039s\n  Neighbor Count is 1, Adjacent neighbor count is 1\n  Graceful Restart hello delay: 10s\n  LSA retransmissions: 2\neth2 is up\n  ifindex 1548, MTU 1500 bytes, BW 10000 Mbit <UP,LOWER_UP,BROADCAST,RUNNING,MULTICAST>\n  Internet Address 192.168.209.18/30, Broadcast 192.168.209.19, Area 0.0.0.0\n  MTU mismatch detection: enabled\n  Router ID 4.4.4.4, Network Type BROADCAST, Cost: 10\n  Transmit Delay is 1 sec, State DR, Priority 1\n  Designated Router (ID) 4.4.4.4 Interface Address 192.168.209.18/30\n  Backup Designated Router (ID) 2.2.2.2, Interface Address 192.168.209.17\n  Multicast group memberships: OSPFAllRouters OSPFDesignatedRouters\n  Timer intervals configured, Hello 10s, Dead 40s, Wait 40s, Retransmit 5\n    Hello due in 2.039s\n  Neighbor Count is 1, Adjacent neighbor count is 1\n  Graceful Restart hello delay: 10s\n  LSA retransmissions: 1\n\n",
+    0
+   ],
+   "vtysh -c \"show ip ospf neighbor\"": [
+    "\nNeighbor ID     Pri State           Up Time         Dead Time Address         Interface                        RXmtL RqstL DBsmL\n1.1.1.1           1 Full/Backup     27.976s           31.978s 10.46.1.41      eth1:10.46.1.42                      0     0     0\n2.2.2.2           1 Full/Backup     27.976s           31.967s 192.168.209.17  eth2:192.168.209.18                  0     0     0\n\n",
+    0
+   ],
+   "vtysh -c \"show ip ospf route\"": [
+    "============ OSPF network routing table ============\nN    10.46.1.40/30         [10] area: 0.0.0.0\n                           directly attached to eth1\nN    10.52.30.0/24         [20] area: 0.0.0.0\n                           via 10.46.1.41, eth1\n                           via 192.168.209.17, eth2\nN    10.165.1.0/24         [10] area: 0.0.0.0\n                           directly attached to eth0\nN    172.20.124.0/24       [20] area: 0.0.0.0\n                           via 10.46.1.41, eth1\nN    192.168.209.16/30     [10] area: 0.0.0.0\n                           directly attached to eth2\n\n============ OSPF router routing table =============\n\n============ OSPF external routing table ===========\n\n\n",
+    0
+   ],
+   "vtysh -c \"show ip ospf\"": [
+    " OSPF Routing Process, Router ID: 4.4.4.4\n Supports only single TOS (TOS0) routes\n This implementation conforms to RFC2328\n RFC1583Compatibility flag is disabled\n OpaqueCapability flag is disabled\n Initial SPF scheduling delay 0 millisec(s)\n Minimum hold time between consecutive SPFs 50 millisec(s)\n Maximum hold time between consecutive SPFs 5000 millisec(s)\n Hold time multiplier is currently 1\n SPF algorithm last executed 18.000s ago\n Last SPF duration 125 usecs\n SPF timer is inactive\n LSA minimum interval 5000 msecs\n LSA minimum arrival 1000 msecs\n Write Multiplier set to 20 \n Refresh timer 10 secs\n Maximum multiple paths(ECMP) supported 256\n Administrative distance 110\n Number of external LSA 0. Checksum Sum 0x00000000\n Number of opaque AS LSA 0. Checksum Sum 0x00000000\n Number of areas attached to this router: 1\n Area ID: 0.0.0.0 (Backbone)\n   Number of interfaces in this area: Total: 3, Active: 3\n   Number of fully adjacent neighbors in this area: 2\n   Area has no authentication\n   SPF algorithm executed 5 times\n   Number of LSA 6\n   Number of router LSA 3. Checksum Sum 0x00023f7d\n   Number of network LSA 3. Checksum Sum 0x0001f2ef\n   Number of summary LSA 0. Checksum Sum 0x00000000\n   Number of ASBR summary LSA 0. Checksum Sum 0x00000000\n   Number of NSSA LSA 0. Checksum Sum 0x00000000\n   Number of opaque link LSA 0. Checksum Sum 0x00000000\n   Number of opaque area LSA 0. Checksum Sum 0x00000000\n\n\n",
+    0
+   ],
+   "vtysh -c \"show ip route\"": [
+    "Codes: K - kernel route, C - connected, L - local, S - static,\n       R - RIP, O - OSPF, I - IS-IS, B - BGP, E - EIGRP, N - NHRP,\n       T - Table, v - VNC, V - VNC-Direct, A - Babel, F - PBR,\n       f - OpenFabric, t - Table-Direct,\n       > - selected route, * - FIB route, q - queued, r - rejected, b - backup\n       t - trapped, o - offload failure\n\nIPv4 unicast VRF default:\nO   10.46.1.40/30 [110/10] is directly connected, eth1, weight 1, 00:01:08\nC>* 10.46.1.40/30 is directly connected, eth1, weight 1, 00:01:08\nL>* 10.46.1.42/32 is directly connected, eth1, weight 1, 00:01:08\nO>* 10.52.30.0/24 [110/20] via 10.46.1.41, eth1, weight 1, 00:00:18\n  *                        via 192.168.209.17, eth2, weight 1, 00:00:18\nO   10.165.1.0/24 [110/10] is directly connected, eth0, weight 1, 00:01:08\nC>* 10.165.1.0/24 is directly connected, eth0, weight 1, 00:01:08\nL>* 10.165.1.200/32 is directly connected, eth0, weight 1, 00:01:08\nO>* 172.20.124.0/24 [110/20] via 10.46.1.41, eth1, weight 1, 00:00:23\nO   192.168.209.16/30 [110/10] is directly connected, eth2, weight 1, 00:01:08\nC>* 192.168.209.16/30 is directly connected, eth2, weight 1, 00:01:08\nL>* 192.168.209.18/32 is directly connected, eth2, weight 1, 00:01:08\n",
+    0
+   ],
+   "vtysh -c \"show running-config\"": [
+    "Building configuration...\n\nCurrent configuration:\n!\nfrr version 10.3\nfrr defaults traditional\nhostname co_r4\nlog file /var/log/frr/frr.log\nno ipv6 forwarding\nservice integrated-vtysh-config\n!\ninterface eth0\n ip ospf passive\nexit\n!\nrouter ospf\n ospf router-id 4.4.4.4\n network 10.46.1.40/30 area 0\n network 10.165.1.0/24 area 0\n network 192.168.209.16/30 area 0\nexit\n!\nend\n",
+    0
+   ]
+  },
+  "dr_r1 1": {
+   "ip -j route": [
+    "[{\"dst\":\"192.168.18.0/24\",\"dev\":\"eth1\",\"protocol\":\"kernel\",\"scope\":\"link\",\"prefsrc\":\"192.168.18.103\",\"flags\":[]},{\"dst\":\"192.168.146.0/24\",\"dev\":\"eth0\",\"protocol\":\"kernel\",\"scope\":\"link\",\"prefsrc\":\"192.168.146.211\",\"flags\":[]}]\n",
+    0
+   ],
+   "vtysh -c \"show ip ospf database\"": [
+    "\n       OSPF Router with ID (1.1.1.1)\n\n                Router Link States (Area 0.0.0.0)\n\nLink ID         ADV Router      Age  Seq#       CkSum  Link count\n1.1.1.1        1.1.1.1           22 0x80000006 0x78de 2\n2.2.2.2        2.2.2.2           23 0x80000004 0xbca0 1\n3.3.3.3        3.3.3.3           28 0x80000003 0x6e7a 1\n\n                Net Link States (Area 0.0.0.0)\n\nLink ID         ADV Router      Age  Seq#       CkSum\n192.168.18.113 2.2.2.2           23 0x80000002 0xb196\n\n\n",
+    0
+   ],
+   "vtysh -c \"show ip ospf interface\"": [
+    "eth0 is up\n  ifindex 1531, MTU 1500 bytes, BW 10000 Mbit <UP,LOWER_UP,BROADCAST,RUNNING,MULTICAST>\n  Internet Address 192.168.146.211/24, Broadcast 192.168.146.255, Area 0.0.0.0\n  MTU mismatch detection: enabled\n  Router ID 1.1.1.1, Network Type BROADCAST, Cost: 10\n  Transmit Delay is 1 sec, State DR, Priority 1\n  Designated Router (ID) 1.1.1.1 Interface Address 192.168.146.211/24\n  No backup designated router on this network\n  Multicast group memberships: <None>\n  Timer intervals configured, Hello 10s, Dead 40s, Wait 40s, Retransmit 5\n    No Hellos (Passive interface)\n  Neighbor Count is 0, Adjacent neighbor count is 0\n  Graceful Restart hello delay: 10s\n  LSA retransmissions: 0\neth1 is up\n  ifindex 1543, MTU 1500 bytes, BW 10000 Mbit <UP,LOWER_UP,BROADCAST,RUNNING,MULTICAST>\n  Internet Address 192.168.18.103/24, Broadcast 192.168.18.255, Area 0.0.0.0\n  MTU mismatch detection: enabled\n  Router ID 1.1.1.1, Network Type BROADCAST, Cost: 10\n  Transmit Delay is 1 sec, State Backup, Priority 1\n  Designated Router (ID) 2.2.2.2 Interface Address 192.168.18.113/24\n  Backup Designated Router (ID) 1.1.1.1, Interface Address 192.168.18.103\n  Multicast group memberships: OSPFAllRouters OSPFDesignatedRouters\n  Timer intervals configured, Hello 10s, Dead 40s, Wait 40s, Retransmit 5\n    Hello due in 2.158s\n  Neighbor Count is 2, Adjacent neighbor count is 2\n  Graceful Restart hello delay: 10s\n  LSA retransmissions: 4\n\n",
+    0
+   ],
+   "vtysh -c \"show ip ospf neighbor\"": [
+    "\nNeighbor ID     Pri State           Up Time         Dead Time Address         Interface                        RXmtL RqstL DBsmL\n2.2.2.2           1 Full/DR         22.878s           32.121s 192.168.18.113  eth1:192.168.18.103                  0     0     0\n3.3.3.3           0 Full/DROther    27.874s           32.123s 192.168.18.222  eth1:192.168.18.103                  0     0     0\n\n",
+    0
+   ],
+   "vtysh -c \"show ip ospf route\"": [
+    "============ OSPF network routing table ============\nN    192.168.18.0/24       [10] area: 0.0.0.0\n                           directly attached to eth1\nN    192.168.146.0/24      [10] area: 0.0.0.0\n                           directly attached to eth0\n\n============ OSPF router routing table =============\n\n============ OSPF external routing table ===========\n\n\n",
+    0
+   ],
+   "vtysh -c \"show ip ospf\"": [
+    " OSPF Routing Process, Router ID: 1.1.1.1\n Supports only single TOS (TOS0) routes\n This implementation conforms to RFC2328\n RFC1583Compatibility flag is disabled\n OpaqueCapability flag is disabled\n Initial SPF scheduling delay 0 millisec(s)\n Minimum hold time between consecutive SPFs 50 millisec(s)\n Maximum hold time between consecutive SPFs 5000 millisec(s)\n Hold time multiplier is currently 1\n SPF algorithm last executed 17.835s ago\n Last SPF duration 73 usecs\n SPF timer is inactive\n LSA minimum interval 5000 msecs\n LSA minimum arrival 1000 msecs\n Write Multiplier set to 20 \n Refresh timer 10 secs\n Maximum multiple paths(ECMP) supported 256\n Administrative distance 110\n Number of external LSA 0. Checksum Sum 0x00000000\n Number of opaque AS LSA 0. Checksum Sum 0x00000000\n Number of areas attached to this router: 1\n Area ID: 0.0.0.0 (Backbone)\n   Number of interfaces in this area: Total: 2, Active: 2\n   Number of fully adjacent neighbors in this area: 2\n   Area has no authentication\n   SPF algorithm executed 5 times\n   Number of LSA 4\n   Number of router LSA 3. Checksum Sum 0x0001a3f8\n   Number of network LSA 1. Checksum Sum 0x0000b196\n   Number of summary LSA 0. Checksum Sum 0x00000000\n   Number of ASBR summary LSA 0. Checksum Sum 0x00000000\n   Number of NSSA LSA 0. Checksum Sum 0x00000000\n   Number of opaque link LSA 0. Checksum Sum 0x00000000\n   Number of opaque area LSA 0. Checksum Sum 0x00000000\n\n\n",
+    0
+   ],
+   "vtysh -c \"show ip route\"": [
+    "Codes: K - kernel route, C - connected, L - local, S - static,\n       R - RIP, O - OSPF, I - IS-IS, B - BGP, E - EIGRP, N - NHRP,\n       T - Table, v - VNC, V - VNC-Direct, A - Babel, F - PBR,\n       f - OpenFabric, t - Table-Direct,\n       > - selected route, * - FIB route, q - queued, r - rejected, b - backup\n       t - trapped, o - offload failure\n\nIPv4 unicast VRF default:\nO   192.168.18.0/24 [110/10] is directly connected, eth1, weight 1, 00:00:18\nC>* 192.168.18.0/24 is directly connected, eth1, weight 1, 00:01:08\nL>* 192.168.18.103/32 is directly connected, eth1, weight 1, 00:01:08\nO   192.168.146.0/24 [110/10] is directly connected, eth0, weight 1, 00:01:08\nC>* 192.168.146.0/24 is directly connected, eth0, weight 1, 00:01:08\nL>* 192.168.146.211/32 is directly connected, eth0, weight 1, 00:01:08\n",
+    0
+   ],
+   "vtysh -c \"show running-config\"": [
+    "Building configuration...\n\nCurrent configuration:\n!\nfrr version 10.3\nfrr defaults traditional\nhostname dr_r1\nlog file /var/log/frr/frr.log\nno ipv6 forwarding\nservice integrated-vtysh-config\n!\ninterface eth0\n ip ospf passive\nexit\n!\nrouter ospf\n ospf router-id 1.1.1.1\n network 192.168.18.0/24 area 0\n network 192.168.146.0/24 area 0\nexit\n!\nend\n",
+    0
+   ]
+  },
+  "dr_r2 1": {
+   "ip -j route": [
+    "[{\"dst\":\"192.168.18.0/24\",\"dev\":\"eth0\",\"protocol\":\"kernel\",\"scope\":\"link\",\"prefsrc\":\"192.168.18.113\",\"flags\":[]},{\"dst\":\"192.168.146.0/24\",\"nhid\":5,\"gateway\":\"192.168.18.103\",\"dev\":\"eth0\",\"protocol\":\"ospf\",\"metric\":20,\"flags\":[]}]\n",
+    0
+   ],
+   "vtysh -c \"show ip ospf database\"": [
+    "\n       OSPF Router with ID (2.2.2.2)\n\n                Router Link States (Area 0.0.0.0)\n\nLink ID         ADV Router      Age  Seq#       CkSum  Link count\n1.1.1.1        1.1.1.1           22 0x80000006 0x78de 2\n2.2.2.2        2.2.2.2           22 0x80000004 0xbca0 1\n3.3.3.3        3.3.3.3           28 0x80000003 0x6e7a 1\n\n                Net Link States (Area 0.0.0.0)\n\nLink ID         ADV Router      Age  Seq#       CkSum\n192.168.18.113 2.2.2.2           22 0x80000002 0xb196\n\n\n",
+    0
+   ],
+   "vtysh -c \"show ip ospf interface\"": [
+    "eth0 is up\n  ifindex 1541, MTU 1500 bytes, BW 10000 Mbit <UP,LOWER_UP,BROADCAST,RUNNING,MULTICAST>\n  Internet Address 192.168.18.113/24, Broadcast 192.168.18.255, Area 0.0.0.0\n  MTU mismatch detection: enabled\n  Router ID 2.2.2.2, Network Type BROADCAST, Cost: 10\n  Transmit Delay is 1 sec, State DR, Priority 1\n  Designated Router (ID) 2.2.2.2 Interface Address 192.168.18.113/24\n  Backup Designated Router (ID) 1.1.1.1, Interface Address 192.168.18.103\n  Saved Network-LSA sequence number 0x80000002\n  Multicast group memberships: OSPFAllRouters OSPFDesignatedRouters\n  Timer intervals configured, Hello 10s, Dead 40s, Wait 40s, Retransmit 5\n    Hello due in 2.011s\n  Neighbor Count is 2, Adjacent neighbor count is 2\n  Graceful Restart hello delay: 10s\n  LSA retransmissions: 4\n\n",
+    0
+   ],
+   "vtysh -c \"show ip ospf neighbor\"": [
+    "\nNeighbor ID     Pri State           Up Time         Dead Time Address         Interface                        RXmtL RqstL DBsmL\n1.1.1.1           1 Full/Backup     23.002s           32.019s 192.168.18.103  eth0:192.168.18.113                  0     0     0\n3.3.3.3           0 Full/DROther    27.999s           31.999s 192.168.18.222  eth0:192.168.18.113                  0     0     0\n\n",
+    0
+   ],
+   "vtysh -c \"show ip ospf route\"": [
+    "============ OSPF network routing table ============\nN    192.168.18.0/24       [10] area: 0.0.0.0\n                           directly attached to eth0\nN    192.168.146.0/24      [20] area: 0.0.0.0\n                           via 192.168.18.103, eth0\n\n============ OSPF router routing table =============\n\n============ OSPF external routing table ===========\n\n\n",
+    0
+   ],
+   "vtysh -c \"show ip ospf\"": [
+    " OSPF Routing Process, Router ID: 2.2.2.2\n Supports only single TOS (TOS0) routes\n This implementation conforms to RFC2328\n RFC1583Compatibility flag is disabled\n OpaqueCapability flag is disabled\n Initial SPF scheduling delay 0 millisec(s)\n Minimum hold time between consecutive SPFs 50 millisec(s)\n Maximum hold time between consecutive SPFs 5000 millisec(s)\n Hold time multiplier is currently 1\n SPF algorithm last executed 17.973s ago\n Last SPF duration 85 usecs\n SPF timer is inactive\n LSA minimum interval 5000 msecs\n LSA minimum arrival 1000 msecs\n Write Multiplier set to 20 \n Refresh timer 10 secs\n Maximum multiple paths(ECMP) supported 256\n Administrative distance 110\n Number of external LSA 0. Checksum Sum 0x00000000\n Number of opaque AS LSA 0. Checksum Sum 0x00000000\n Number of areas attached to this router: 1\n Area ID: 0.0.0.0 (Backbone)\n   Number of interfaces in this area: Total: 1, Active: 1\n   Number of fully adjacent neighbors in this area: 2\n   Area has no authentication\n   SPF algorithm executed 5 times\n   Number of LSA 4\n   Number of router LSA 3. Checksum Sum 0x0001a3f8\n   Number of network LSA 1. Checksum Sum 0x0000b196\n   Number of summary LSA 0. Checksum Sum 0x00000000\n   Number of ASBR summary LSA 0. Checksum Sum 0x00000000\n   Number of NSSA LSA 0. Checksum Sum 0x00000000\n   Number of opaque link LSA 0. Checksum Sum 0x00000000\n   Number of opaque area LSA 0. Checksum Sum 0x00000000\n\n\n",
+    0
+   ],
+   "vtysh -c \"show ip route\"": [
+    "Codes: K - kernel route, C - connected, L - local, S - static,\n       R - RIP, O - OSPF, I - IS-IS, B - BGP, E - EIGRP, N - NHRP,\n       T - Table, v - VNC, V - VNC-Direct, A - Babel, F - PBR,\n       f - OpenFabric, t - Table-Direct,\n       > - selected route, * - FIB route, q - queued, r - rejected, b - backup\n       t - trapped, o - offload failure\n\nIPv4 unicast VRF default:\nO   192.168.18.0/24 [110/10] is directly connected, eth0, weight 1, 00:01:08\nC>* 192.168.18.0/24 is directly connected, eth0, weight 1, 00:01:08\nL>* 192.168.18.113/32 is directly connected, eth0, weight 1, 00:01:08\nO>* 192.168.146.0/24 [110/20] via 192.168.18.103, eth0, weight 1, 00:00:18\n",
+    0
+   ],
+   "vtysh -c \"show running-config\"": [
+    "Building configuration...\n\nCurrent configuration:\n!\nfrr version 10.3\nfrr defaults traditional\nhostname dr_r2\nlog file /var/log/frr/frr.log\nno ipv6 forwarding\nservice integrated-vtysh-config\n!\nrouter ospf\n ospf router-id 2.2.2.2\n network 192.168.18.0/24 area 0\nexit\n!\nend\n",
+    0
+   ]
+  },
+  "dr_r3 1": {
+   "ip -j route": [
+    "[{\"dst\":\"192.168.18.0/24\",\"dev\":\"eth0\",\"protocol\":\"kernel\",\"scope\":\"link\",\"prefsrc\":\"192.168.18.222\",\"flags\":[]},{\"dst\":\"192.168.146.0/24\",\"nhid\":6,\"gateway\":\"192.168.18.103\",\"dev\":\"eth0\",\"protocol\":\"ospf\",\"metric\":20,\"flags\":[]}]\n",
+    0
+   ],
+   "vtysh -c \"show ip ospf database\"": [
+    "\n       OSPF Router with ID (3.3.3.3)\n\n                Router Link States (Area 0.0.0.0)\n\nLink ID         ADV Router      Age  Seq#       CkSum  Link count\n1.1.1.1        1.1.1.1           23 0x80000006 0x78de 2\n2.2.2.2        2.2.2.2           23 0x80000004 0xbca0 1\n3.3.3.3        3.3.3.3           27 0x80000003 0x6e7a 1\n\n                Net Link States (Area 0.0.0.0)\n\nLink ID         ADV Router      Age  Seq#       CkSum\n192.168.18.113 2.2.2.2           23 0x80000002 0xb196\n\n\n",
+    0
+   ],
+   "vtysh -c \"show ip ospf interface\"": [
+    "eth0 is up\n  ifindex 1536, MTU 1500 bytes, BW 10000 Mbit <UP,LOWER_UP,BROADCAST,RUNNING,MULTICAST>\n  Internet Address 192.168.18.222/24, Broadcast 192.168.18.255, Area 0.0.0.0\n  MTU mismatch detection: enabled\n  Router ID 3.3.3.3, Network Type BROADCAST, Cost: 10\n  Transmit Delay is 1 sec, State DROther, Priority 0\n  Designated Router (ID) 2.2.2.2 Interface Address 192.168.18.113/24\n  Backup Designated Router (ID) 1.1.1.1, Interface Address 192.168.18.103\n  Multicast group memberships: OSPFAllRouters\n  Timer intervals configured, Hello 10s, Dead 40s, Wait 40s, Retransmit 5\n    Hello due in 2.018s\n  Neighbor Count is 2, Adjacent neighbor count is 2\n  Graceful Restart hello delay: 10s\n  LSA retransmissions: 7\n\n",
+    0
+   ],
+   "vtysh -c \"show ip ospf neighbor\"": [
+    "\nNeighbor ID     Pri State           Up Time         Dead Time Address         Interface                        RXmtL RqstL DBsmL\n1.1.1.1           1 Full/Backup     27.994s           32.023s 192.168.18.103  eth0:192.168.18.222                  0     0     0\n2.2.2.2           1 Full/DR         27.995s           32.001s 192.168.18.113  eth0:192.168.18.222                  0     0     0\n\n",
+    0
+   ],
+   "vtysh -c \"show ip ospf route\"": [
+    "============ OSPF network routing table ============\nN    192.168.18.0/24       [10] area: 0.0.0.0\n                           directly attached to eth0\nN    192.168.146.0/24      [20] area: 0.0.0.0\n                           via 192.168.18.103, eth0\n\n============ OSPF router routing table =============\n\n============ OSPF external routing table ===========\n\n\n",
+    0
+   ],
+   "vtysh -c \"show ip ospf\"": [
+    " OSPF Routing Process, Router ID: 3.3.3.3\n Supports only single TOS (TOS0) routes\n This implementation conforms to RFC2328\n RFC1583Compatibility flag is disabled\n OpaqueCapability flag is disabled\n Initial SPF scheduling delay 0 millisec(s)\n Minimum hold time between consecutive SPFs 50 millisec(s)\n Maximum hold time between consecutive SPFs 5000 millisec(s)\n Hold time multiplier is currently 2\n SPF algorithm last executed 22.916s ago\n Last SPF duration 72 usecs\n SPF timer is inactive\n LSA minimum interval 5000 msecs\n LSA minimum arrival 1000 msecs\n Write Multiplier set to 20 \n Refresh timer 10 secs\n Maximum multiple paths(ECMP) supported 256\n Administrative distance 110\n Number of external LSA 0. Checksum Sum 0x00000000\n Number of opaque AS LSA 0. Checksum Sum 0x00000000\n Number of areas attached to this router: 1\n Area ID: 0.0.0.0 (Backbone)\n   Number of interfaces in this area: Total: 1, Active: 1\n   Number of fully adjacent neighbors in this area: 2\n   Area has no authentication\n   SPF algorithm executed 5 times\n   Number of LSA 4\n   Number of router LSA 3. Checksum Sum 0x0001a3f8\n   Number of network LSA 1. Checksum Sum 0x0000b196\n   Number of summary LSA 0. Checksum Sum 0x00000000\n   Number of ASBR summary LSA 0. Checksum Sum 0x00000000\n   Number of NSSA LSA 0. Checksum Sum 0x00000000\n   Number of opaque link LSA 0. Checksum Sum 0x00000000\n   Number of opaque area LSA 0. Checksum Sum 0x00000000\n\n\n",
+    0
+   ],
+   "vtysh -c \"show ip route\"": [
+    "Codes: K - kernel route, C - connected, L - local, S - static,\n       R - RIP, O - OSPF, I - IS-IS, B - BGP, E - EIGRP, N - NHRP,\n       T - Table, v - VNC, V - VNC-Direct, A - Babel, F - PBR,\n       f - OpenFabric, t - Table-Direct,\n       > - selected route, * - FIB route, q - queued, r - rejected, b - backup\n       t - trapped, o - offload failure\n\nIPv4 unicast VRF default:\nO   192.168.18.0/24 [110/10] is directly connected, eth0, weight 1, 00:00:28\nC>* 192.168.18.0/24 is directly connected, eth0, weight 1, 00:01:08\nL>* 192.168.18.222/32 is directly connected, eth0, weight 1, 00:01:08\nO>* 192.168.146.0/24 [110/20] via 192.168.18.103, eth0, weight 1, 00:00:23\n",
+    0
+   ],
+   "vtysh -c \"show running-config\"": [
+    "Building configuration...\n\nCurrent configuration:\n!\nfrr version 10.3\nfrr defaults traditional\nhostname dr_r3\nlog file /var/log/frr/frr.log\nno ipv6 forwarding\nservice integrated-vtysh-config\n!\ninterface eth0\n ip ospf priority 0\nexit\n!\nrouter ospf\n ospf router-id 3.3.3.3\n network 192.168.18.0/24 area 0\nexit\n!\nend\n",
+    0
+   ]
+  },
+  "ex_m7 1": {
+   "ping -c 3 -w 5 203.0.113.1": [
+    "PING 203.0.113.1 (203.0.113.1) 56(84) bytes of data.\nFrom 172.16.147.24 icmp_seq=1 Destination Net Unreachable\n\n--- 203.0.113.1 ping statistics ---\n1 packets transmitted, 0 received, +1 errors, 100% packet loss, time 0ms\n\n",
+    1
+   ]
+  },
+  "ex_r1 1": {
+   "ip -j route": [
+    "[{\"dst\":\"default\",\"nhid\":6,\"gateway\":\"172.31.55.121\",\"dev\":\"eth1\",\"protocol\":\"static\",\"metric\":20,\"flags\":[]},{\"dst\":\"10.224.140.168/30\",\"dev\":\"eth0\",\"protocol\":\"kernel\",\"scope\":\"link\",\"prefsrc\":\"10.224.140.169\",\"flags\":[]},{\"dst\":\"172.16.147.0/24\",\"nhid\":10,\"gateway\":\"10.224.140.170\",\"dev\":\"eth0\",\"protocol\":\"ospf\",\"metric\":20,\"flags\":[]},{\"dst\":\"172.31.55.120/30\",\"dev\":\"eth1\",\"protocol\":\"kernel\",\"scope\":\"link\",\"prefsrc\":\"172.31.55.122\",\"flags\":[]},{\"dst\":\"203.0.113.0/24\",\"nhid\":6,\"gateway\":\"172.31.55.121\",\"dev\":\"eth1\",\"protocol\":\"static\",\"metric\":20,\"flags\":[]}]\n",
+    0
+   ],
+   "vtysh -c \"show ip ospf database\"": [
+    "\n       OSPF Router with ID (1.1.1.1)\n\n                Router Link States (Area 0.0.0.0)\n\nLink ID         ADV Router      Age  Seq#       CkSum  Link count\n1.1.1.1        1.1.1.1           27 0x80000004 0x6a91 1\n7.7.7.7        7.7.7.7           27 0x80000005 0xd985 2\n\n                Net Link States (Area 0.0.0.0)\n\nLink ID         ADV Router      Age  Seq#       CkSum\n10.224.140.170 7.7.7.7           28 0x80000001 0x5ca2\n\n\n",
+    0
+   ],
+   "vtysh -c \"show ip ospf interface\"": [
+    "eth0 is up\n  ifindex 1564, MTU 1500 bytes, BW 10000 Mbit <UP,LOWER_UP,BROADCAST,RUNNING,MULTICAST>\n  Internet Address 10.224.140.169/30, Broadcast 10.224.140.171, Area 0.0.0.0\n  MTU mismatch detection: enabled\n  Router ID 1.1.1.1, Network Type BROADCAST, Cost: 10\n  Transmit Delay is 1 sec, State Backup, Priority 1\n  Designated Router (ID) 7.7.7.7 Interface Address 10.224.140.170/30\n  Backup Designated Router (ID) 1.1.1.1, Interface Address 10.224.140.169\n  Multicast group memberships: OSPFAllRouters OSPFDesignatedRouters\n  Timer intervals configured, Hello 10s, Dead 40s, Wait 40s, Retransmit 5\n    Hello due in 2.259s\n  Neighbor Count is 1, Adjacent neighbor count is 1\n  Graceful Restart hello delay: 10s\n  LSA retransmissions: 1\n\n",
+    0
+   ],
+   "vtysh -c \"show ip ospf neighbor\"": [
+    "\nNeighbor ID     Pri State           Up Time         Dead Time Address         Interface                        RXmtL RqstL DBsmL\n7.7.7.7           1 Full/DR         27.721s           32.278s 10.224.140.170  eth0:10.224.140.169                  0     0     0\n\n",
+    0
+   ],
+   "vtysh -c \"show ip ospf route\"": [
+    "============ OSPF network routing table ============\nN    10.224.140.168/30     [10] area: 0.0.0.0\n                           directly attached to eth0\nN    172.16.147.0/24       [20] area: 0.0.0.0\n                           via 10.224.140.170, eth0\n\n============ OSPF router routing table =============\n\n============ OSPF external routing table ===========\n\n\n",
+    0
+   ],
+   "vtysh -c \"show ip ospf\"": [
+    " OSPF Routing Process, Router ID: 1.1.1.1\n Supports only single TOS (TOS0) routes\n This implementation conforms to RFC2328\n RFC1583Compatibility flag is disabled\n OpaqueCapability flag is disabled\n Initial SPF scheduling delay 0 millisec(s)\n Minimum hold time between consecutive SPFs 50 millisec(s)\n Maximum hold time between consecutive SPFs 5000 millisec(s)\n Hold time multiplier is currently 1\n SPF algorithm last executed 22.668s ago\n Last SPF duration 71 usecs\n SPF timer is inactive\n LSA minimum interval 5000 msecs\n LSA minimum arrival 1000 msecs\n Write Multiplier set to 20 \n Refresh timer 10 secs\n Maximum multiple paths(ECMP) supported 256\n Administrative distance 110\n Number of external LSA 0. Checksum Sum 0x00000000\n Number of opaque AS LSA 0. Checksum Sum 0x00000000\n Number of areas attached to this router: 1\n Area ID: 0.0.0.0 (Backbone)\n   Number of interfaces in this area: Total: 1, Active: 1\n   Number of fully adjacent neighbors in this area: 1\n   Area has no authentication\n   SPF algorithm executed 4 times\n   Number of LSA 3\n   Number of router LSA 2. Checksum Sum 0x00014416\n   Number of network LSA 1. Checksum Sum 0x00005ca2\n   Number of summary LSA 0. Checksum Sum 0x00000000\n   Number of ASBR summary LSA 0. Checksum Sum 0x00000000\n   Number of NSSA LSA 0. Checksum Sum 0x00000000\n   Number of opaque link LSA 0. Checksum Sum 0x00000000\n   Number of opaque area LSA 0. Checksum Sum 0x00000000\n\n\n",
+    0
+   ],
+   "vtysh -c \"show ip route\"": [
+    "Codes: K - kernel route, C - connected, L - local, S - static,\n       R - RIP, O - OSPF, I - IS-IS, B - BGP, E - EIGRP, N - NHRP,\n       T - Table, v - VNC, V - VNC-Direct, A - Babel, F - PBR,\n       f - OpenFabric, t - Table-Direct,\n       > - selected route, * - FIB route, q - queued, r - rejected, b - backup\n       t - trapped, o - offload failure\n\nIPv4 unicast VRF default:\nS>* 0.0.0.0/0 [1/0] via 172.31.55.121, eth1, weight 1, 00:01:08\nO   10.224.140.168/30 [110/10] is directly connected, eth0, weight 1, 00:00:28\nC>* 10.224.140.168/30 is directly connected, eth0, weight 1, 00:01:08\nL>* 10.224.140.169/32 is directly connected, eth0, weight 1, 00:01:08\nO>* 172.16.147.0/24 [110/20] via 10.224.140.170, eth0, weight 1, 00:00:23\nC>* 172.31.55.120/30 is directly connected, eth1, weight 1, 00:01:08\nL>* 172.31.55.122/32 is directly connected, eth1, weight 1, 00:01:08\nS>* 203.0.113.0/24 [1/0] via 172.31.55.121, eth1, weight 1, 00:01:08\n",
+    0
+   ],
+   "vtysh -c \"show running-config\"": [
+    "Building configuration...\n\nCurrent configuration:\n!\nfrr version 10.3\nfrr defaults traditional\nhostname ex_r1\nlog file /var/log/frr/frr.log\nno ipv6 forwarding\nservice integrated-vtysh-config\n!\nip route 0.0.0.0/0 172.31.55.121\nip route 203.0.113.0/24 172.31.55.121\n!\nrouter ospf\n ospf router-id 1.1.1.1\n network 10.224.140.168/30 area 0\nexit\n!\nend\n",
+    0
+   ]
+  },
+  "ex_r7 1": {
+   "ip -j route": [
+    "[{\"dst\":\"10.224.140.168/30\",\"dev\":\"eth1\",\"protocol\":\"kernel\",\"scope\":\"link\",\"prefsrc\":\"10.224.140.170\",\"flags\":[]},{\"dst\":\"172.16.147.0/24\",\"dev\":\"eth0\",\"protocol\":\"kernel\",\"scope\":\"link\",\"prefsrc\":\"172.16.147.24\",\"flags\":[]}]\n",
+    0
+   ],
+   "vtysh -c \"show ip ospf database\"": [
+    "\n       OSPF Router with ID (7.7.7.7)\n\n                Router Link States (Area 0.0.0.0)\n\nLink ID         ADV Router      Age  Seq#       CkSum  Link count\n1.1.1.1        1.1.1.1           27 0x80000004 0x6a91 1\n7.7.7.7        7.7.7.7           27 0x80000005 0xd985 2\n\n                Net Link States (Area 0.0.0.0)\n\nLink ID         ADV Router      Age  Seq#       CkSum\n10.224.140.170 7.7.7.7           27 0x80000001 0x5ca2\n\n\n",
+    0
+   ],
+   "vtysh -c \"show ip ospf interface\"": [
+    "eth0 is up\n  ifindex 1565, MTU 1500 bytes, BW 10000 Mbit <UP,LOWER_UP,BROADCAST,RUNNING,MULTICAST>\n  Internet Address 172.16.147.24/24, Broadcast 172.16.147.255, Area 0.0.0.0\n  MTU mismatch detection: enabled\n  Router ID 7.7.7.7, Network Type BROADCAST, Cost: 10\n  Transmit Delay is 1 sec, State DR, Priority 1\n  Designated Router (ID) 7.7.7.7 Interface Address 172.16.147.24/24\n  No backup designated router on this network\n  Multicast group memberships: <None>\n  Timer intervals configured, Hello 10s, Dead 40s, Wait 40s, Retransmit 5\n    No Hellos (Passive interface)\n  Neighbor Count is 0, Adjacent neighbor count is 0\n  Graceful Restart hello delay: 10s\n  LSA retransmissions: 0\neth1 is up\n  ifindex 1578, MTU 1500 bytes, BW 10000 Mbit <UP,LOWER_UP,BROADCAST,RUNNING,MULTICAST>\n  Internet Address 10.224.140.170/30, Broadcast 10.224.140.171, Area 0.0.0.0\n  MTU mismatch detection: enabled\n  Router ID 7.7.7.7, Network Type BROADCAST, Cost: 10\n  Transmit Delay is 1 sec, State DR, Priority 1\n  Designated Router (ID) 7.7.7.7 Interface Address 10.224.140.170/30\n  Backup Designated Router (ID) 1.1.1.1, Interface Address 10.224.140.169\n  Multicast group memberships: OSPFAllRouters OSPFDesignatedRouters\n  Timer intervals configured, Hello 10s, Dead 40s, Wait 40s, Retransmit 5\n    Hello due in 2.330s\n  Neighbor Count is 1, Adjacent neighbor count is 1\n  Graceful Restart hello delay: 10s\n  LSA retransmissions: 1\n\n",
+    0
+   ],
+   "vtysh -c \"show ip ospf neighbor\"": [
+    "\nNeighbor ID     Pri State           Up Time         Dead Time Address         Interface                        RXmtL RqstL DBsmL\n1.1.1.1           1 Full/Backup     27.686s           32.263s 10.224.140.169  eth1:10.224.140.170                  0     0     0\n\n",
+    0
+   ],
+   "vtysh -c \"show ip ospf route\"": [
+    "============ OSPF network routing table ============\nN    10.224.140.168/30     [10] area: 0.0.0.0\n                           directly attached to eth1\nN    172.16.147.0/24       [10] area: 0.0.0.0\n                           directly attached to eth0\n\n============ OSPF router routing table =============\n\n============ OSPF external routing table ===========\n\n\n",
+    0
+   ],
+   "vtysh -c \"show ip ospf\"": [
+    " OSPF Routing Process, Router ID: 7.7.7.7\n Supports only single TOS (TOS0) routes\n This implementation conforms to RFC2328\n RFC1583Compatibility flag is disabled\n OpaqueCapability flag is disabled\n Initial SPF scheduling delay 0 millisec(s)\n Minimum hold time between consecutive SPFs 50 millisec(s)\n Maximum hold time between consecutive SPFs 5000 millisec(s)\n Hold time multiplier is currently 1\n SPF algorithm last executed 22.655s ago\n Last SPF duration 33 usecs\n SPF timer is inactive\n LSA minimum interval 5000 msecs\n LSA minimum arrival 1000 msecs\n Write Multiplier set to 20 \n Refresh timer 10 secs\n Maximum multiple paths(ECMP) supported 256\n Administrative distance 110\n Number of external LSA 0. Checksum Sum 0x00000000\n Number of opaque AS LSA 0. Checksum Sum 0x00000000\n Number of areas attached to this router: 1\n Area ID: 0.0.0.0 (Backbone)\n   Number of interfaces in this area: Total: 2, Active: 2\n   Number of fully adjacent neighbors in this area: 1\n   Area has no authentication\n   SPF algorithm executed 4 times\n   Number of LSA 3\n   Number of router LSA 2. Checksum Sum 0x00014416\n   Number of network LSA 1. Checksum Sum 0x00005ca2\n   Number of summary LSA 0. Checksum Sum 0x00000000\n   Number of ASBR summary LSA 0. Checksum Sum 0x00000000\n   Number of NSSA LSA 0. Checksum Sum 0x00000000\n   Number of opaque link LSA 0. Checksum Sum 0x00000000\n   Number of opaque area LSA 0. Checksum Sum 0x00000000\n\n\n",
+    0
+   ],
+   "vtysh -c \"show ip route\"": [
+    "Codes: K - kernel route, C - connected, L - local, S - static,\n       R - RIP, O - OSPF, I - IS-IS, B - BGP, E - EIGRP, N - NHRP,\n       T - Table, v - VNC, V - VNC-Direct, A - Babel, F - PBR,\n       f - OpenFabric, t - Table-Direct,\n       > - selected route, * - FIB route, q - queued, r - rejected, b - backup\n       t - trapped, o - offload failure\n\nIPv4 unicast VRF default:\nO   10.224.140.168/30 [110/10] is directly connected, eth1, weight 1, 00:01:08\nC>* 10.224.140.168/30 is directly connected, eth1, weight 1, 00:01:08\nL>* 10.224.140.170/32 is directly connected, eth1, weight 1, 00:01:08\nO   172.16.147.0/24 [110/10] is directly connected, eth0, weight 1, 00:01:08\nC>* 172.16.147.0/24 is directly connected, eth0, weight 1, 00:01:08\nL>* 172.16.147.24/32 is directly connected, eth0, weight 1, 00:01:08\n",
+    0
+   ],
+   "vtysh -c \"show running-config\"": [
+    "Building configuration...\n\nCurrent configuration:\n!\nfrr version 10.3\nfrr defaults traditional\nhostname ex_r7\nlog file /var/log/frr/frr.log\nno ipv6 forwarding\nservice integrated-vtysh-config\n!\ninterface eth0\n ip ospf passive\nexit\n!\nrouter ospf\n ospf router-id 7.7.7.7\n network 10.224.140.168/30 area 0\n network 172.16.147.0/24 area 0\nexit\n!\nend\n",
+    0
+   ]
+  },
+  "st_m5 1": {
+   "ping -c 3 -w 5 192.168.151.194": [
+    "PING 192.168.151.194 (192.168.151.194) 56(84) bytes of data.\nFrom 172.23.96.220 icmp_seq=1 Destination Net Unreachable\n\n--- 192.168.151.194 ping statistics ---\n1 packets transmitted, 0 received, +1 errors, 100% packet loss, time 0ms\n\n",
+    1
+   ],
+   "ping -c 3 -w 5 203.0.113.1": [
+    "PING 203.0.113.1 (203.0.113.1) 56(84) bytes of data.\nFrom 172.23.96.220 icmp_seq=2 Destination Net Unreachable\n\n--- 203.0.113.1 ping statistics ---\n2 packets transmitted, 0 received, +1 errors, 100% packet loss, time 1008ms\n\n",
+    1
+   ]
+  },
+  "st_r1 1": {
+   "ip -j route": [
+    "[{\"dst\":\"default\",\"nhid\":9,\"gateway\":\"10.48.130.226\",\"dev\":\"eth2\",\"protocol\":\"static\",\"metric\":20,\"flags\":[]},{\"dst\":\"10.48.130.224/30\",\"dev\":\"eth2\",\"protocol\":\"kernel\",\"scope\":\"link\",\"prefsrc\":\"10.48.130.225\",\"flags\":[]},{\"dst\":\"10.129.111.188/30\",\"nhid\":13,\"gateway\":\"192.168.207.118\",\"dev\":\"eth1\",\"protocol\":\"ospf\",\"metric\":20,\"flags\":[]},{\"dst\":\"192.168.151.0/24\",\"dev\":\"eth0\",\"protocol\":\"kernel\",\"scope\":\"link\",\"prefsrc\":\"192.168.151.182\",\"flags\":[]},{\"dst\":\"192.168.207.0/24\",\"dev\":\"eth1\",\"protocol\":\"kernel\",\"scope\":\"link\",\"prefsrc\":\"192.168.207.250\",\"flags\":[]},{\"dst\":\"203.0.113.0/24\",\"nhid\":9,\"gateway\":\"10.48.130.226\",\"dev\":\"eth2\",\"protocol\":\"static\",\"metric\":20,\"flags\":[]}]\n",
+    0
+   ],
+   "vtysh -c \"show ip ospf database\"": [
+    "\n       OSPF Router with ID (1.1.1.1)\n\n                Router Link States (Area 0.0.0.0)\n\nLink ID         ADV Router      Age  Seq#       CkSum  Link count\n1.1.1.1        1.1.1.1           26 0x80000007 0x2d0e 2\n3.3.3.3        3.3.3.3           27 0x80000004 0x3a94 1\n\n                Net Link States (Area 0.0.0.0)\n\nLink ID         ADV Router      Age  Seq#       CkSum\n192.168.207.1183.3.3.3           27 0x80000001 0x7f0f\n\n                Summary Link States (Area 0.0.0.0)\n\nLink ID         ADV Router      Age  Seq#       CkSum  Route\n10.129.111.188 3.3.3.3           66 0x80000001 0xa5ec 10.129.111.188/30\n\n                AS External Link States\n\nLink ID         ADV Router      Age  Seq#       CkSum  Route\n0.0.0.0        1.1.1.1           66 0x80000001 0x299b E2 0.0.0.0/0 [0x0]\n203.0.113.0    1.1.1.1           66 0x80000001 0x5429 E2 203.0.113.0/24 [0x0]\n\n\n",
+    0
+   ],
+   "vtysh -c \"show ip ospf interface\"": [
+    "eth0 is up\n  ifindex 1556, MTU 1500 bytes, BW 10000 Mbit <UP,LOWER_UP,BROADCAST,RUNNING,MULTICAST>\n  Internet Address 192.168.151.182/24, Broadcast 192.168.151.255, Area 0.0.0.0\n  MTU mismatch detection: enabled\n  Router ID 1.1.1.1, Network Type BROADCAST, Cost: 10\n  Transmit Delay is 1 sec, State DR, Priority 1\n  Designated Router (ID) 1.1.1.1 Interface Address 192.168.151.182/24\n  No backup designated router on this network\n  Multicast group memberships: <None>\n  Timer intervals configured, Hello 10s, Dead 40s, Wait 40s, Retransmit 5\n    No Hellos (Passive interface)\n  Neighbor Count is 0, Adjacent neighbor count is 0\n  Graceful Restart hello delay: 10s\n  LSA retransmissions: 0\neth1 is up\n  ifindex 1568, MTU 1500 bytes, BW 10000 Mbit <UP,LOWER_UP,BROADCAST,RUNNING,MULTICAST>\n  Internet Address 192.168.207.250/24, Broadcast 192.168.207.255, Area 0.0.0.0\n  MTU mismatch detection: enabled\n  Router ID 1.1.1.1, Network Type BROADCAST, Cost: 10\n  Transmit Delay is 1 sec, State Backup, Priority 1\n  Designated Router (ID) 3.3.3.3 Interface Address 192.168.207.118/24\n  Backup Designated Router (ID) 1.1.1.1, Interface Address 192.168.207.250\n  Multicast group memberships: OSPFAllRouters OSPFDesignatedRouters\n  Timer intervals configured, Hello 10s, Dead 40s, Wait 40s, Retransmit 5\n    Hello due in 3.541s\n  Neighbor Count is 1, Adjacent neighbor count is 1\n  Graceful Restart hello delay: 10s\n  LSA retransmissions: 1\n\n",
+    0
+   ],
+   "vtysh -c \"show ip ospf neighbor\"": [
+    "\nNeighbor ID     Pri State           Up Time         Dead Time Address         Interface                        RXmtL RqstL DBsmL\n3.3.3.3           1 Full/DR         26.453s           33.545s 192.168.207.118 eth1:192.168.207.250                 0     0     0\n\n",
+    0
+   ],
+   "vtysh -c \"show ip ospf route\"": [
+    "============ OSPF network routing table ============\nN IA 10.129.111.188/30     [20] area: 0.0.0.0\n                           via 192.168.207.118, eth1\nN    192.168.151.0/24      [10] area: 0.0.0.0\n                           directly attached to eth0\nN    192.168.207.0/24      [10] area: 0.0.0.0\n                           directly attached to eth1\n\n============ OSPF router routing table =============\nR    3.3.3.3               [10] area: 0.0.0.0, ABR\n                           via 192.168.207.118, eth1\n\n============ OSPF external routing table ===========\n\n\n",
+    0
+   ],
+   "vtysh -c \"show ip ospf\"": [
+    " OSPF Routing Process, Router ID: 1.1.1.1\n Supports only single TOS (TOS0) routes\n This implementation conforms to RFC2328\n RFC1583Compatibility flag is disabled\n OpaqueCapability flag is disabled\n Initial SPF scheduling delay 0 millisec(s)\n Minimum hold time between consecutive SPFs 50 millisec(s)\n Maximum hold time between consecutive SPFs 5000 millisec(s)\n Hold time multiplier is currently 1\n SPF algorithm last executed 21.406s ago\n Last SPF duration 79 usecs\n SPF timer is inactive\n LSA minimum interval 5000 msecs\n LSA minimum arrival 1000 msecs\n Write Multiplier set to 20 \n Refresh timer 10 secs\n Maximum multiple paths(ECMP) supported 256\n Administrative distance 110\n This router is an ASBR (injecting external routing information)\n Number of external LSA 2. Checksum Sum 0x00007dc4\n Number of opaque AS LSA 0. Checksum Sum 0x00000000\n Number of areas attached to this router: 1\n Area ID: 0.0.0.0 (Backbone)\n   Number of interfaces in this area: Total: 2, Active: 2\n   Number of fully adjacent neighbors in this area: 1\n   Area has no authentication\n   SPF algorithm executed 5 times\n   Number of LSA 4\n   Number of router LSA 2. Checksum Sum 0x000067a2\n   Number of network LSA 1. Checksum Sum 0x00007f0f\n   Number of summary LSA 1. Checksum Sum 0x0000a5ec\n   Number of ASBR summary LSA 0. Checksum Sum 0x00000000\n   Number of NSSA LSA 0. Checksum Sum 0x00000000\n   Number of opaque link LSA 0. Checksum Sum 0x00000000\n   Number of opaque area LSA 0. Checksum Sum 0x00000000\n\n\n",
+    0
+   ],
+   "vtysh -c \"show ip route\"": [
+    "Codes: K - kernel route, C - connected, L - local, S - static,\n       R - RIP, O - OSPF, I - IS-IS, B - BGP, E - EIGRP, N - NHRP,\n       T - Table, v - VNC, V - VNC-Direct, A - Babel, F - PBR,\n       f - OpenFabric, t - Table-Direct,\n       > - selected route, * - FIB route, q - queued, r - rejected, b - backup\n       t - trapped, o - offload failure\n\nIPv4 unicast VRF default:\nS>* 0.0.0.0/0 [1/0] via 10.48.130.226, eth2, weight 1, 00:01:07\nC>* 10.48.130.224/30 is directly connected, eth2, weight 1, 00:01:07\nL>* 10.48.130.225/32 is directly connected, eth2, weight 1, 00:01:07\nO>* 10.129.111.188/30 [110/20] via 192.168.207.118, eth1, weight 1, 00:00:22\nO   192.168.151.0/24 [110/10] is directly connected, eth0, weight 1, 00:01:07\nC>* 192.168.151.0/24 is directly connected, eth0, weight 1, 00:01:07\nL>* 192.168.151.182/32 is directly connected, eth0, weight 1, 00:01:07\nO   192.168.207.0/24 [110/10] is directly connected, eth1, weight 1, 00:00:27\nC>* 192.168.207.0/24 is directly connected, eth1, weight 1, 00:01:07\nL>* 192.168.207.250/32 is directly connected, eth1, weight 1, 00:01:07\nS>* 203.0.113.0/24 [1/0] via 10.48.130.226, eth2, weight 1, 00:01:07\n",
+    0
+   ],
+   "vtysh -c \"show running-config\"": [
+    "Building configuration...\n\nCurrent configuration:\n!\nfrr version 10.3\nfrr defaults traditional\nhostname st_r1\nlog file /var/log/frr/frr.log\nno ipv6 forwarding\nservice integrated-vtysh-config\n!\nip route 0.0.0.0/0 10.48.130.226\nip route 203.0.113.0/24 10.48.130.226\n!\ninterface eth0\n ip ospf passive\nexit\n!\nrouter ospf\n ospf router-id 1.1.1.1\n redistribute static\n network 192.168.151.0/24 area 0\n network 192.168.207.0/24 area 0\n default-information originate\nexit\n!\nend\n",
+    0
+   ]
+  },
+  "st_r3 1": {
+   "ip -j route": [
+    "[{\"dst\":\"default\",\"nhid\":8,\"gateway\":\"192.168.207.250\",\"dev\":\"eth0\",\"protocol\":\"ospf\",\"metric\":20,\"flags\":[]},{\"dst\":\"10.129.111.188/30\",\"dev\":\"eth1\",\"protocol\":\"kernel\",\"scope\":\"link\",\"prefsrc\":\"10.129.111.190\",\"flags\":[]},{\"dst\":\"192.168.151.0/24\",\"nhid\":8,\"gateway\":\"192.168.207.250\",\"dev\":\"eth0\",\"protocol\":\"ospf\",\"metric\":20,\"flags\":[]},{\"dst\":\"192.168.207.0/24\",\"dev\":\"eth0\",\"protocol\":\"kernel\",\"scope\":\"link\",\"prefsrc\":\"192.168.207.118\",\"flags\":[]},{\"dst\":\"203.0.113.0/24\",\"nhid\":8,\"gateway\":\"192.168.207.250\",\"dev\":\"eth0\",\"protocol\":\"ospf\",\"metric\":20,\"flags\":[]}]\n",
+    0
+   ],
+   "vtysh -c \"show ip ospf database\"": [
+    "\n       OSPF Router with ID (3.3.3.3)\n\n                Router Link States (Area 0.0.0.0)\n\nLink ID         ADV Router      Age  Seq#       CkSum  Link count\n1.1.1.1        1.1.1.1           27 0x80000007 0x2d0e 2\n3.3.3.3        3.3.3.3           26 0x80000004 0x3a94 1\n\n                Net Link States (Area 0.0.0.0)\n\nLink ID         ADV Router      Age  Seq#       CkSum\n192.168.207.1183.3.3.3           26 0x80000001 0x7f0f\n\n                Summary Link States (Area 0.0.0.0)\n\nLink ID         ADV Router      Age  Seq#       CkSum  Route\n10.129.111.188 3.3.3.3           66 0x80000001 0xa5ec 10.129.111.188/30\n\n                Router Link States (Area 0.0.0.1)\n\nLink ID         ADV Router      Age  Seq#       CkSum  Link count\n3.3.3.3        3.3.3.3           26 0x80000003 0x0c6d 1\n\n                Summary Link States (Area 0.0.0.1)\n\nLink ID         ADV Router      Age  Seq#       CkSum  Route\n192.168.151.0  3.3.3.3           21 0x80000001 0xa497 192.168.151.0/24\n192.168.207.0  3.3.3.3           66 0x80000001 0xd538 192.168.207.0/24\n\n                ASBR-Summary Link States (Area 0.0.0.1)\n\nLink ID         ADV Router      Age  Seq#       CkSum\n1.1.1.1        3.3.3.3           21 0x80000001 0x3909\n\n                AS External Link States\n\nLink ID         ADV Router      Age  Seq#       CkSum  Route\n0.0.0.0        1.1.1.1           67 0x80000001 0x299b E2 0.0.0.0/0 [0x0]\n203.0.113.0    1.1.1.1           67 0x80000001 0x5429 E2 203.0.113.0/24 [0x0]\n\n\n",
+    0
+   ],
+   "vtysh -c \"show ip ospf interface\"": [
+    "eth0 is up\n  ifindex 1561, MTU 1500 bytes, BW 10000 Mbit <UP,LOWER_UP,BROADCAST,RUNNING,MULTICAST>\n  Internet Address 192.168.207.118/24, Broadcast 192.168.207.255, Area 0.0.0.0\n  MTU mismatch detection: enabled\n  Router ID 3.3.3.3, Network Type BROADCAST, Cost: 10\n  Transmit Delay is 1 sec, State DR, Priority 1\n  Designated Router (ID) 3.3.3.3 Interface Address 192.168.207.118/24\n  Backup Designated Router (ID) 1.1.1.1, Interface Address 192.168.207.250\n  Multicast group memberships: OSPFAllRouters OSPFDesignatedRouters\n  Timer intervals configured, Hello 10s, Dead 40s, Wait 40s, Retransmit 5\n    Hello due in 3.632s\n  Neighbor Count is 1, Adjacent neighbor count is 1\n  Graceful Restart hello delay: 10s\n  LSA retransmissions: 1\neth1 is up\n  ifindex 1572, MTU 1500 bytes, BW 10000 Mbit <UP,LOWER_UP,BROADCAST,RUNNING,MULTICAST>\n  Internet Address 10.129.111.190/30, Broadcast 10.129.111.191, Area 0.0.0.1\n  MTU mismatch detection: enabled\n  Router ID 3.3.3.3, Network Type BROADCAST, Cost: 10\n  Transmit Delay is 1 sec, State DR, Priority 1\n  Designated Router (ID) 3.3.3.3 Interface Address 10.129.111.190/30\n  No backup designated router on this network\n  Multicast group memberships: OSPFAllRouters OSPFDesignatedRouters\n  Timer intervals configured, Hello 10s, Dead 40s, Wait 40s, Retransmit 5\n    Hello due in 3.632s\n  Neighbor Count is 0, Adjacent neighbor count is 0\n  Graceful Restart hello delay: 10s\n  LSA retransmissions: 0\n\n",
+    0
+   ],
+   "vtysh -c \"show ip ospf neighbor\"": [
+    "\nNeighbor ID     Pri State           Up Time         Dead Time Address         Interface                        RXmtL RqstL DBsmL\n1.1.1.1           1 Full/Backup     26.383s           33.598s 192.168.207.250 eth0:192.168.207.118                 0     0     0\n\n",
+    0
+   ],
+   "vtysh -c \"show ip ospf route\"": [
+    "============ OSPF network routing table ============\nN    10.129.111.188/30     [10] area: 0.0.0.1\n                           directly attached to eth1\nN    192.168.151.0/24      [20] area: 0.0.0.0\n                           via 192.168.207.250, eth0\nN    192.168.207.0/24      [10] area: 0.0.0.0\n                           directly attached to eth0\n\n============ OSPF router routing table =============\nR    1.1.1.1               [10] area: 0.0.0.0, ASBR\n                           via 192.168.207.250, eth0\n\n============ OSPF external routing table ===========\nN E2 0.0.0.0/0             [10/10] tag: 0\n                           via 192.168.207.250, eth0\nN E2 203.0.113.0/24        [10/20] tag: 0\n                           via 192.168.207.250, eth0\n\n\n",
+    0
+   ],
+   "vtysh -c \"show ip ospf\"": [
+    " OSPF Routing Process, Router ID: 3.3.3.3\n Supports only single TOS (TOS0) routes\n This implementation conforms to RFC2328\n RFC1583Compatibility flag is disabled\n OpaqueCapability flag is disabled\n Initial SPF scheduling delay 0 millisec(s)\n Minimum hold time between consecutive SPFs 50 millisec(s)\n Maximum hold time between consecutive SPFs 5000 millisec(s)\n Hold time multiplier is currently 1\n SPF algorithm last executed 21.333s ago\n Last SPF duration 91 usecs\n SPF timer is inactive\n LSA minimum interval 5000 msecs\n LSA minimum arrival 1000 msecs\n Write Multiplier set to 20 \n Refresh timer 10 secs\n Maximum multiple paths(ECMP) supported 256\n Administrative distance 110\n This router is an ABR, ABR type is: Alternative Cisco\n Number of external LSA 2. Checksum Sum 0x00007dc4\n Number of opaque AS LSA 0. Checksum Sum 0x00000000\n Number of areas attached to this router: 2\n Area ID: 0.0.0.0 (Backbone)\n   Number of interfaces in this area: Total: 1, Active: 1\n   Number of fully adjacent neighbors in this area: 1\n   Area has no authentication\n   SPF algorithm executed 4 times\n   Number of LSA 4\n   Number of router LSA 2. Checksum Sum 0x000067a2\n   Number of network LSA 1. Checksum Sum 0x00007f0f\n   Number of summary LSA 1. Checksum Sum 0x0000a5ec\n   Number of ASBR summary LSA 0. Checksum Sum 0x00000000\n   Number of NSSA LSA 0. Checksum Sum 0x00000000\n   Number of opaque link LSA 0. Checksum Sum 0x00000000\n   Number of opaque area LSA 0. Checksum Sum 0x00000000\n\n Area ID: 0.0.0.1\n   Shortcutting mode: Default, S-bit consensus: ok\n   Number of interfaces in this area: Total: 1, Active: 1\n   Number of fully adjacent neighbors in this area: 0\n   Area has no authentication\n   Number of full virtual adjacencies going through this area: 0\n   SPF algorithm executed 3 times\n   Number of LSA 4\n   Number of router LSA 1. Checksum Sum 0x00000c6d\n   Number of network LSA 0. Checksum Sum 0x00000000\n   Number of summary LSA 2. Checksum Sum 0x000179cf\n   Number of ASBR summary LSA 1. Checksum Sum 0x00003909\n   Number of NSSA LSA 0. Checksum Sum 0x00000000\n   Number of opaque link LSA 0. Checksum Sum 0x00000000\n   Number of opaque area LSA 0. Checksum Sum 0x00000000\n\n\n",
+    0
+   ],
+   "vtysh -c \"show ip route\"": [
+    "Codes: K - kernel route, C - connected, L - local, S - static,\n       R - RIP, O - OSPF, I - IS-IS, B - BGP, E - EIGRP, N - NHRP,\n       T - Table, v - VNC, V - VNC-Direct, A - Babel, F - PBR,\n       f - OpenFabric, t - Table-Direct,\n       > - selected route, * - FIB route, q - queued, r - rejected, b - backup\n       t - trapped, o - offload failure\n\nIPv4 unicast VRF default:\nO>* 0.0.0.0/0 [110/10] via 192.168.207.250, eth0, weight 1, 00:00:21\nO   10.129.111.188/30 [110/10] is directly connected, eth1, weight 1, 00:01:07\nC>* 10.129.111.188/30 is directly connected, eth1, weight 1, 00:01:07\nL>* 10.129.111.190/32 is directly connected, eth1, weight 1, 00:01:07\nO>* 192.168.151.0/24 [110/20] via 192.168.207.250, eth0, weight 1, 00:00:22\nO   192.168.207.0/24 [110/10] is directly connected, eth0, weight 1, 00:01:07\nC>* 192.168.207.0/24 is directly connected, eth0, weight 1, 00:01:07\nL>* 192.168.207.118/32 is directly connected, eth0, weight 1, 00:01:07\nO>* 203.0.113.0/24 [110/20] via 192.168.207.250, eth0, weight 1, 00:00:21\n",
+    0
+   ],
+   "vtysh -c \"show running-config\"": [
+    "Building configuration...\n\nCurrent configuration:\n!\nfrr version 10.3\nfrr defaults traditional\nhostname st_r3\nlog file /var/log/frr/frr.log\nno ipv6 forwarding\nservice integrated-vtysh-config\n!\nrouter ospf\n ospf router-id 3.3.3.3\n network 10.129.111.188/30 area 1\n network 192.168.207.0/24 area 0\nexit\n!\nend\n",
+    0
+   ]
+  },
+  "st_r5 1": {
+   "ip -j route": [
+    "[{\"dst\":\"10.129.111.188/30\",\"dev\":\"eth1\",\"protocol\":\"kernel\",\"scope\":\"link\",\"prefsrc\":\"10.129.111.189\",\"flags\":[]},{\"dst\":\"172.23.96.0/24\",\"dev\":\"eth0\",\"protocol\":\"kernel\",\"scope\":\"link\",\"prefsrc\":\"172.23.96.220\",\"flags\":[]}]\n",
+    0
+   ],
+   "vtysh -c \"show ip ospf database\"": [
+    "% OSPF instance not found\n",
+    0
+   ],
+   "vtysh -c \"show ip ospf interface\"": [
+    "% OSPF is not enabled in vrf default\n",
+    0
+   ],
+   "vtysh -c \"show ip ospf neighbor\"": [
+    "% OSPF is not enabled in vrf default\n",
+    0
+   ],
+   "vtysh -c \"show ip ospf route\"": [
+    "% OSPF is not enabled in vrf default\n",
+    0
+   ],
+   "vtysh -c \"show ip ospf\"": [
+    "",
+    0
+   ],
+   "vtysh -c \"show ip route\"": [
+    "Codes: K - kernel route, C - connected, L - local, S - static,\n       R - RIP, O - OSPF, I - IS-IS, B - BGP, E - EIGRP, N - NHRP,\n       T - Table, v - VNC, V - VNC-Direct, A - Babel, F - PBR,\n       f - OpenFabric, t - Table-Direct,\n       > - selected route, * - FIB route, q - queued, r - rejected, b - backup\n       t - trapped, o - offload failure\n\nIPv4 unicast VRF default:\nC>* 10.129.111.188/30 is directly connected, eth1, weight 1, 00:01:07\nL>* 10.129.111.189/32 is directly connected, eth1, weight 1, 00:01:07\nC>* 172.23.96.0/24 is directly connected, eth0, weight 1, 00:01:07\nL>* 172.23.96.220/32 is directly connected, eth0, weight 1, 00:01:07\n",
+    0
+   ],
+   "vtysh -c \"show running-config\"": [
+    "Building configuration...\n\nCurrent configuration:\n!\nfrr version 10.3\nfrr defaults traditional\nhostname st_r5\nlog file /var/log/frr/frr.log\nno ipv6 forwarding\nservice integrated-vtysh-config\n!\nend\n",
+    0
+   ]
+  },
+  "ti_r1 1": {
+   "ip -j route": [
+    "[{\"dst\":\"10.58.169.176/30\",\"nhid\":13,\"gateway\":\"10.248.20.246\",\"dev\":\"eth1\",\"protocol\":\"ospf\",\"metric\":20,\"flags\":[]},{\"dst\":\"10.106.2.0/24\",\"nhid\":13,\"gateway\":\"10.248.20.246\",\"dev\":\"eth1\",\"protocol\":\"ospf\",\"metric\":20,\"flags\":[]},{\"dst\":\"10.183.205.44/30\",\"dev\":\"eth2\",\"protocol\":\"kernel\",\"scope\":\"link\",\"prefsrc\":\"10.183.205.46\",\"flags\":[]},{\"dst\":\"10.239.27.0/24\",\"dev\":\"eth0\",\"protocol\":\"kernel\",\"scope\":\"link\",\"prefsrc\":\"10.239.27.35\",\"flags\":[]},{\"dst\":\"10.248.20.0/24\",\"dev\":\"eth1\",\"protocol\":\"kernel\",\"scope\":\"link\",\"prefsrc\":\"10.248.20.130\",\"flags\":[]}]\n",
+    0
+   ],
+   "vtysh -c \"show ip ospf database\"": [
+    "\n       OSPF Router with ID (1.1.1.1)\n\n                Router Link States (Area 0.0.0.0)\n\nLink ID         ADV Router      Age  Seq#       CkSum  Link count\n1.1.1.1        1.1.1.1           26 0x8000000a 0x4c28 3\n2.2.2.2        2.2.2.2           22 0x80000007 0xe5d8 2\n4.4.4.4        4.4.4.4           22 0x80000008 0x2f37 3\n\n                Net Link States (Area 0.0.0.0)\n\nLink ID         ADV Router      Age  Seq#       CkSum\n10.58.169.177  4.4.4.4           22 0x80000001 0x6b2a\n10.183.205.45  4.4.4.4           27 0x80000001 0xf685\n10.248.20.246  2.2.2.2           27 0x80000001 0x1b1d\n\n\n",
+    0
+   ],
+   "vtysh -c \"show ip ospf interface\"": [
+    "eth0 is up\n  ifindex 1557, MTU 1500 bytes, BW 10000 Mbit <UP,LOWER_UP,BROADCAST,RUNNING,MULTICAST>\n  Internet Address 10.239.27.35/24, Broadcast 10.239.27.255, Area 0.0.0.0\n  MTU mismatch detection: enabled\n  Router ID 1.1.1.1, Network Type BROADCAST, Cost: 10\n  Transmit Delay is 1 sec, State DR, Priority 1\n  Designated Router (ID) 1.1.1.1 Interface Address 10.239.27.35/24\n  No backup designated router on this network\n  Multicast group memberships: <None>\n  Timer intervals configured, Hello 10s, Dead 40s, Wait 40s, Retransmit 5\n    No Hellos (Passive interface)\n  Neighbor Count is 0, Adjacent neighbor count is 0\n  Graceful Restart hello delay: 10s\n  LSA retransmissions: 0\neth1 is up\n  ifindex 1569, MTU 1500 bytes, BW 10000 Mbit <UP,LOWER_UP,BROADCAST,RUNNING,MULTICAST>\n  Internet Address 10.248.20.130/24, Broadcast 10.248.20.255, Area 0.0.0.0\n  MTU mismatch detection: enabled\n  Router ID 1.1.1.1, Network Type BROADCAST, Cost: 10\n  Transmit Delay is 1 sec, State Backup, Priority 1\n  Designated Router (ID) 2.2.2.2 Interface Address 10.248.20.246/24\n  Backup Designated Router (ID) 1.1.1.1, Interface Address 10.248.20.130\n  Multicast group memberships: OSPFAllRouters OSPFDesignatedRouters\n  Timer intervals configured, Hello 10s, Dead 40s, Wait 40s, Retransmit 5\n    Hello due in 3.626s\n  Neighbor Count is 1, Adjacent neighbor count is 1\n  Graceful Restart hello delay: 10s\n  LSA retransmissions: 1\neth2 is up\n  ifindex 1577, MTU 1500 bytes, BW 10000 Mbit <UP,LOWER_UP,BROADCAST,RUNNING,MULTICAST>\n  Internet Address 10.183.205.46/30, Broadcast 10.183.205.47, Area 0.0.0.0\n  MTU mismatch detection: enabled\n  Router ID 1.1.1.1, Network Type BROADCAST, Cost: 100\n  Transmit Delay is 1 sec, State Backup, Priority 1\n  Designated Router (ID) 4.4.4.4 Interface Address 10.183.205.45/30\n  Backup Designated Router (ID) 1.1.1.1, Interface Address 10.183.205.46\n  Multicast group memberships: OSPFAllRouters OSPFDesignatedRouters\n  Timer intervals configured, Hello 10s, Dead 40s, Wait 40s, Retransmit 5\n    Hello due in 3.626s\n  Neighbor Count is 1, Adjacent neighbor count is 1\n  Graceful Restart hello delay: 10s\n  LSA retransmissions: 2\n\n",
+    0
+   ],
+   "vtysh -c \"show ip ospf neighbor\"": [
+    "\nNeighbor ID     Pri State           Up Time         Dead Time Address         Interface                        RXmtL RqstL DBsmL\n2.2.2.2           1 Full/DR         26.368s           33.631s 10.248.20.246   eth1:10.248.20.130                   0     0     0\n4.4.4.4           1 Full/DR         26.387s           33.611s 10.183.205.45   eth2:10.183.205.46                   0     0     0\n\n",
+    0
+   ],
+   "vtysh -c \"show ip ospf route\"": [
+    "============ OSPF network routing table ============\nN    10.58.169.176/30      [20] area: 0.0.0.0\n                           via 10.248.20.246, eth1\nN    10.106.2.0/24         [30] area: 0.0.0.0\n                           via 10.248.20.246, eth1\nN    10.183.205.44/30      [100] area: 0.0.0.0\n                           directly attached to eth2\nN    10.239.27.0/24        [10] area: 0.0.0.0\n                           directly attached to eth0\nN    10.248.20.0/24        [10] area: 0.0.0.0\n                           directly attached to eth1\n\n============ OSPF router routing table =============\n\n============ OSPF external routing table ===========\n\n\n",
+    0
+   ],
+   "vtysh -c \"show ip ospf\"": [
+    " OSPF Routing Process, Router ID: 1.1.1.1\n Supports only single TOS (TOS0) routes\n This implementation conforms to RFC2328\n RFC1583Compatibility flag is disabled\n OpaqueCapability flag is disabled\n Initial SPF scheduling delay 0 millisec(s)\n Minimum hold time between consecutive SPFs 50 millisec(s)\n Maximum hold time between consecutive SPFs 5000 millisec(s)\n Hold time multiplier is currently 2\n SPF algorithm last executed 21.305s ago\n Last SPF duration 123 usecs\n SPF timer is inactive\n LSA minimum interval 5000 msecs\n LSA minimum arrival 1000 msecs\n Write Multiplier set to 20 \n Refresh timer 10 secs\n Maximum multiple paths(ECMP) supported 256\n Administrative distance 110\n Number of external LSA 0. Checksum Sum 0x00000000\n Number of opaque AS LSA 0. Checksum Sum 0x00000000\n Number of areas attached to this router: 1\n Area ID: 0.0.0.0 (Backbone)\n   Number of interfaces in this area: Total: 3, Active: 3\n   Number of fully adjacent neighbors in this area: 2\n   Area has no authentication\n   SPF algorithm executed 6 times\n   Number of LSA 6\n   Number of router LSA 3. Checksum Sum 0x00016137\n   Number of network LSA 3. Checksum Sum 0x00017ccc\n   Number of summary LSA 0. Checksum Sum 0x00000000\n   Number of ASBR summary LSA 0. Checksum Sum 0x00000000\n   Number of NSSA LSA 0. Checksum Sum 0x00000000\n   Number of opaque link LSA 0. Checksum Sum 0x00000000\n   Number of opaque area LSA 0. Checksum Sum 0x00000000\n\n\n",
+    0
+   ],
+   "vtysh -c \"show ip route\"": [
+    "Codes: K - kernel route, C - connected, L - local, S - static,\n       R - RIP, O - OSPF, I - IS-IS, B - BGP, E - EIGRP, N - NHRP,\n       T - Table, v - VNC, V - VNC-Direct, A - Babel, F - PBR,\n       f - OpenFabric, t - Table-Direct,\n       > - selected route, * - FIB route, q - queued, r - rejected, b - backup\n       t - trapped, o - offload failure\n\nIPv4 unicast VRF default:\nO>* 10.58.169.176/30 [110/20] via 10.248.20.246, eth1, weight 1, 00:00:22\nO>* 10.106.2.0/24 [110/30] via 10.248.20.246, eth1, weight 1, 00:00:22\nO   10.183.205.44/30 [110/100] is directly connected, eth2, weight 1, 00:01:07\nC>* 10.183.205.44/30 is directly connected, eth2, weight 1, 00:01:07\nL>* 10.183.205.46/32 is directly connected, eth2, weight 1, 00:01:07\nO   10.239.27.0/24 [110/10] is directly connected, eth0, weight 1, 00:01:07\nC>* 10.239.27.0/24 is directly connected, eth0, weight 1, 00:01:07\nL>* 10.239.27.35/32 is directly connected, eth0, weight 1, 00:01:07\nO   10.248.20.0/24 [110/10] is directly connected, eth1, weight 1, 00:01:07\nC>* 10.248.20.0/24 is directly connected, eth1, weight 1, 00:01:07\nL>* 10.248.20.130/32 is directly connected, eth1, weight 1, 00:01:07\n",
+    0
+   ],
+   "vtysh -c \"show running-config\"": [
+    "Building configuration...\n\nCurrent configuration:\n!\nfrr version 10.3\nfrr defaults traditional\nhostname ti_r1\nlog file /var/log/frr/frr.log\nno ipv6 forwarding\nservice integrated-vtysh-config\n!\ninterface eth2\n ip ospf cost 100\nexit\n!\ninterface eth0\n ip ospf passive\nexit\n!\nrouter ospf\n ospf router-id 1.1.1.1\n network 10.183.205.44/30 area 0\n network 10.239.27.0/24 area 0\n network 10.248.20.0/24 area 0\nexit\n!\nend\n",
+    0
+   ]
+  },
+  "ti_r2 1": {
+   "ip -j route": [
+    "[{\"dst\":\"10.58.169.176/30\",\"dev\":\"eth1\",\"protocol\":\"kernel\",\"scope\":\"link\",\"prefsrc\":\"10.58.169.178\",\"flags\":[]},{\"dst\":\"10.106.2.0/24\",\"nhid\":11,\"gateway\":\"10.58.169.177\",\"dev\":\"eth1\",\"protocol\":\"ospf\",\"metric\":20,\"flags\":[]},{\"dst\":\"10.183.205.44/30\",\"nhid\":12,\"protocol\":\"ospf\",\"metric\":20,\"flags\":[],\"nexthops\":[{\"gateway\":\"10.58.169.177\",\"dev\":\"eth1\",\"weight\":1,\"flags\":[]},{\"gateway\":\"10.248.20.130\",\"dev\":\"eth0\",\"weight\":1,\"flags\":[]}]},{\"dst\":\"10.239.27.0/24\",\"nhid\":13,\"gateway\":\"10.248.20.130\",\"dev\":\"eth0\",\"protocol\":\"ospf\",\"metric\":20,\"flags\":[]},{\"dst\":\"10.248.20.0/24\",\"dev\":\"eth0\",\"protocol\":\"kernel\",\"scope\":\"link\",\"prefsrc\":\"10.248.20.246\",\"flags\":[]}]\n",
+    0
+   ],
+   "vtysh -c \"show ip ospf database\"": [
+    "\n       OSPF Router with ID (2.2.2.2)\n\n                Router Link States (Area 0.0.0.0)\n\nLink ID         ADV Router      Age  Seq#       CkSum  Link count\n1.1.1.1        1.1.1.1           27 0x8000000a 0x4c28 3\n2.2.2.2        2.2.2.2           21 0x80000007 0xe5d8 2\n4.4.4.4        4.4.4.4           22 0x80000008 0x2f37 3\n\n                Net Link States (Area 0.0.0.0)\n\nLink ID         ADV Router      Age  Seq#       CkSum\n10.58.169.177  4.4.4.4           22 0x80000001 0x6b2a\n10.183.205.45  4.4.4.4           28 0x80000001 0xf685\n10.248.20.246  2.2.2.2           26 0x80000001 0x1b1d\n\n\n",
+    0
+   ],
+   "vtysh -c \"show ip ospf interface\"": [
+    "eth0 is up\n  ifindex 1560, MTU 1500 bytes, BW 10000 Mbit <UP,LOWER_UP,BROADCAST,RUNNING,MULTICAST>\n  Internet Address 10.248.20.246/24, Broadcast 10.248.20.255, Area 0.0.0.0\n  MTU mismatch detection: enabled\n  Router ID 2.2.2.2, Network Type BROADCAST, Cost: 10\n  Transmit Delay is 1 sec, State DR, Priority 1\n  Designated Router (ID) 2.2.2.2 Interface Address 10.248.20.246/24\n  Backup Designated Router (ID) 1.1.1.1, Interface Address 10.248.20.130\n  Multicast group memberships: OSPFAllRouters OSPFDesignatedRouters\n  Timer intervals configured, Hello 10s, Dead 40s, Wait 40s, Retransmit 5\n    Hello due in 3.631s\n  Neighbor Count is 1, Adjacent neighbor count is 1\n  Graceful Restart hello delay: 10s\n  LSA retransmissions: 0\neth1 is up\n  ifindex 1571, MTU 1500 bytes, BW 10000 Mbit <UP,LOWER_UP,BROADCAST,RUNNING,MULTICAST>\n  Internet Address 10.58.169.178/30, Broadcast 10.58.169.179, Area 0.0.0.0\n  MTU mismatch detection: enabled\n  Router ID 2.2.2.2, Network Type BROADCAST, Cost: 10\n  Transmit Delay is 1 sec, State Backup, Priority 1\n  Designated Router (ID) 4.4.4.4 Interface Address 10.58.169.177/30\n  Backup Designated Router (ID) 2.2.2.2, Interface Address 10.58.169.178\n  Multicast group memberships: OSPFAllRouters OSPFDesignatedRouters\n  Timer intervals configured, Hello 3s, Dead 12s, Wait 12s, Retransmit 5\n    Hello due in 0.764s\n  Neighbor Count is 1, Adjacent neighbor count is 1\n  Graceful Restart hello delay: 10s\n  LSA retransmissions: 0\n\n",
+    0
+   ],
+   "vtysh -c \"show ip ospf neighbor\"": [
+    "\nNeighbor ID     Pri State           Up Time         Dead Time Address         Interface                        RXmtL RqstL DBsmL\n1.1.1.1           1 Full/Backup     26.380s           33.599s 10.248.20.130   eth0:10.248.20.246                   0     0     0\n4.4.4.4           1 Full/DR         21.399s            9.752s 10.58.169.177   eth1:10.58.169.178                   0     0     0\n\n",
+    0
+   ],
+   "vtysh -c \"show ip ospf route\"": [
+    "============ OSPF network routing table ============\nN    10.58.169.176/30      [10] area: 0.0.0.0\n                           directly attached to eth1\nN    10.106.2.0/24         [20] area: 0.0.0.0\n                           via 10.58.169.177, eth1\nN    10.183.205.44/30      [110] area: 0.0.0.0\n                           via 10.58.169.177, eth1\n                           via 10.248.20.130, eth0\nN    10.239.27.0/24        [20] area: 0.0.0.0\n                           via 10.248.20.130, eth0\nN    10.248.20.0/24        [10] area: 0.0.0.0\n                           directly attached to eth0\n\n============ OSPF router routing table =============\n\n============ OSPF external routing table ===========\n\n\n",
+    0
+   ],
+   "vtysh -c \"show ip ospf\"": [
+    " OSPF Routing Process, Router ID: 2.2.2.2\n Supports only single TOS (TOS0) routes\n This implementation conforms to RFC2328\n RFC1583Compatibility flag is disabled\n OpaqueCapability flag is disabled\n Initial SPF scheduling delay 0 millisec(s)\n Minimum hold time between consecutive SPFs 50 millisec(s)\n Maximum hold time between consecutive SPFs 5000 millisec(s)\n Hold time multiplier is currently 2\n SPF algorithm last executed 21.301s ago\n Last SPF duration 147 usecs\n SPF timer is inactive\n LSA minimum interval 5000 msecs\n LSA minimum arrival 1000 msecs\n Write Multiplier set to 20 \n Refresh timer 10 secs\n Maximum multiple paths(ECMP) supported 256\n Administrative distance 110\n Number of external LSA 0. Checksum Sum 0x00000000\n Number of opaque AS LSA 0. Checksum Sum 0x00000000\n Number of areas attached to this router: 1\n Area ID: 0.0.0.0 (Backbone)\n   Number of interfaces in this area: Total: 2, Active: 2\n   Number of fully adjacent neighbors in this area: 2\n   Area has no authentication\n   SPF algorithm executed 5 times\n   Number of LSA 6\n   Number of router LSA 3. Checksum Sum 0x00016137\n   Number of network LSA 3. Checksum Sum 0x00017ccc\n   Number of summary LSA 0. Checksum Sum 0x00000000\n   Number of ASBR summary LSA 0. Checksum Sum 0x00000000\n   Number of NSSA LSA 0. Checksum Sum 0x00000000\n   Number of opaque link LSA 0. Checksum Sum 0x00000000\n   Number of opaque area LSA 0. Checksum Sum 0x00000000\n\n\n",
+    0
+   ],
+   "vtysh -c \"show ip route\"": [
+    "Codes: K - kernel route, C - connected, L - local, S - static,\n       R - RIP, O - OSPF, I - IS-IS, B - BGP, E - EIGRP, N - NHRP,\n       T - Table, v - VNC, V - VNC-Direct, A - Babel, F - PBR,\n       f - OpenFabric, t - Table-Direct,\n       > - selected route, * - FIB route, q - queued, r - rejected, b - backup\n       t - trapped, o - offload failure\n\nIPv4 unicast VRF default:\nO   10.58.169.176/30 [110/10] is directly connected, eth1, weight 1, 00:00:22\nC>* 10.58.169.176/30 is directly connected, eth1, weight 1, 00:01:07\nL>* 10.58.169.178/32 is directly connected, eth1, weight 1, 00:01:07\nO>* 10.106.2.0/24 [110/20] via 10.58.169.177, eth1, weight 1, 00:00:22\nO>* 10.183.205.44/30 [110/110] via 10.58.169.177, eth1, weight 1, 00:00:22\n  *                            via 10.248.20.130, eth0, weight 1, 00:00:22\nO>* 10.239.27.0/24 [110/20] via 10.248.20.130, eth0, weight 1, 00:00:22\nO   10.248.20.0/24 [110/10] is directly connected, eth0, weight 1, 00:01:07\nC>* 10.248.20.0/24 is directly connected, eth0, weight 1, 00:01:07\nL>* 10.248.20.246/32 is directly connected, eth0, weight 1, 00:01:07\n",
+    0
+   ],
+   "vtysh -c \"show running-config\"": [
+    "Building configuration...\n\nCurrent configuration:\n!\nfrr version 10.3\nfrr defaults traditional\nhostname ti_r2\nlog file /var/log/frr/frr.log\nno ipv6 forwarding\nservice integrated-vtysh-config\n!\ninterface eth1\n ip ospf dead-interval 12\n ip ospf hello-interval 3\nexit\n!\nrouter ospf\n ospf router-id 2.2.2.2\n network 10.58.169.176/30 area 0\n network 10.248.20.0/24 area 0\nexit\n!\nend\n",
+    0
+   ]
+  },
+  "ti_r4 1": {
+   "ip -j route": [
+    "[{\"dst\":\"10.58.169.176/30\",\"dev\":\"eth2\",\"protocol\":\"kernel\",\"scope\":\"link\",\"prefsrc\":\"10.58.169.177\",\"flags\":[]},{\"dst\":\"10.106.2.0/24\",\"dev\":\"eth0\",\"protocol\":\"kernel\",\"scope\":\"link\",\"prefsrc\":\"10.106.2.81\",\"flags\":[]},{\"dst\":\"10.183.205.44/30\",\"dev\":\"eth1\",\"protocol\":\"kernel\",\"scope\":\"link\",\"prefsrc\":\"10.183.205.45\",\"flags\":[]},{\"dst\":\"10.239.27.0/24\",\"nhid\":13,\"gateway\":\"10.58.169.178\",\"dev\":\"eth2\",\"protocol\":\"ospf\",\"metric\":20,\"flags\":[]},{\"dst\":\"10.248.20.0/24\",\"nhid\":13,\"gateway\":\"10.58.169.178\",\"dev\":\"eth2\",\"protocol\":\"ospf\",\"metric\":20,\"flags\":[]}]\n",
+    0
+   ],
+   "vtysh -c \"show ip ospf database\"": [
+    "\n       OSPF Router with ID (4.4.4.4)\n\n                Router Link States (Area 0.0.0.0)\n\nLink ID         ADV Router      Age  Seq#       CkSum  Link count\n1.1.1.1        1.1.1.1           26 0x8000000a 0x4c28 3\n2.2.2.2        2.2.2.2           22 0x80000007 0xe5d8 2\n4.4.4.4        4.4.4.4           21 0x80000008 0x2f37 3\n\n                Net Link States (Area 0.0.0.0)\n\nLink ID         ADV Router      Age  Seq#       CkSum\n10.58.169.177  4.4.4.4           21 0x80000001 0x6b2a\n10.183.205.45  4.4.4.4           26 0x80000001 0xf685\n10.248.20.246  2.2.2.2           28 0x80000001 0x1b1d\n\n\n",
+    0
+   ],
+   "vtysh -c \"show ip ospf interface\"": [
+    "eth0 is up\n  ifindex 1562, MTU 1500 bytes, BW 10000 Mbit <UP,LOWER_UP,BROADCAST,RUNNING,MULTICAST>\n  Internet Address 10.106.2.81/24, Broadcast 10.106.2.255, Area 0.0.0.0\n  MTU mismatch detection: enabled\n  Router ID 4.4.4.4, Network Type BROADCAST, Cost: 10\n  Transmit Delay is 1 sec, State DR, Priority 1\n  Designated Router (ID) 4.4.4.4 Interface Address 10.106.2.81/24\n  No backup designated router on this network\n  Multicast group memberships: <None>\n  Timer intervals configured, Hello 10s, Dead 40s, Wait 40s, Retransmit 5\n    No Hellos (Passive interface)\n  Neighbor Count is 0, Adjacent neighbor count is 0\n  Graceful Restart hello delay: 10s\n  LSA retransmissions: 0\neth1 is up\n  ifindex 1567, MTU 1500 bytes, BW 10000 Mbit <UP,LOWER_UP,BROADCAST,RUNNING,MULTICAST>\n  Internet Address 10.183.205.45/30, Broadcast 10.183.205.47, Area 0.0.0.0\n  MTU mismatch detection: enabled\n  Router ID 4.4.4.4, Network Type BROADCAST, Cost: 100\n  Transmit Delay is 1 sec, State DR, Priority 1\n  Designated Router (ID) 4.4.4.4 Interface Address 10.183.205.45/30\n  Backup Designated Router (ID) 1.1.1.1, Interface Address 10.183.205.46\n  Multicast group memberships: OSPFAllRouters OSPFDesignatedRouters\n  Timer intervals configured, Hello 10s, Dead 40s, Wait 40s, Retransmit 5\n    Hello due in 3.645s\n  Neighbor Count is 1, Adjacent neighbor count is 1\n  Graceful Restart hello delay: 10s\n  LSA retransmissions: 1\neth2 is up\n  ifindex 1579, MTU 1500 bytes, BW 10000 Mbit <UP,LOWER_UP,BROADCAST,RUNNING,MULTICAST>\n  Internet Address 10.58.169.177/30, Broadcast 10.58.169.179, Area 0.0.0.0\n  MTU mismatch detection: enabled\n  Router ID 4.4.4.4, Network Type BROADCAST, Cost: 10\n  Transmit Delay is 1 sec, State DR, Priority 1\n  Designated Router (ID) 4.4.4.4 Interface Address 10.58.169.177/30\n  Backup Designated Router (ID) 2.2.2.2, Interface Address 10.58.169.178\n  Multicast group memberships: OSPFAllRouters OSPFDesignatedRouters\n  Timer intervals configured, Hello 3s, Dead 12s, Wait 12s, Retransmit 5\n    Hello due in 0.798s\n  Neighbor Count is 1, Adjacent neighbor count is 1\n  Graceful Restart hello delay: 10s\n  LSA retransmissions: 0\n\n",
+    0
+   ],
+   "vtysh -c \"show ip ospf neighbor\"": [
+    "\nNeighbor ID     Pri State           Up Time         Dead Time Address         Interface                        RXmtL RqstL DBsmL\n1.1.1.1           1 Full/Backup     26.373s           33.627s 10.183.205.46   eth1:10.183.205.45                   0     0     0\n2.2.2.2           1 Full/Backup     21.371s            9.779s 10.58.169.178   eth2:10.58.169.177                   0     0     0\n\n",
+    0
+   ],
+   "vtysh -c \"show ip ospf route\"": [
+    "============ OSPF network routing table ============\nN    10.58.169.176/30      [10] area: 0.0.0.0\n                           directly attached to eth2\nN    10.106.2.0/24         [10] area: 0.0.0.0\n                           directly attached to eth0\nN    10.183.205.44/30      [100] area: 0.0.0.0\n                           directly attached to eth1\nN    10.239.27.0/24        [30] area: 0.0.0.0\n                           via 10.58.169.178, eth2\nN    10.248.20.0/24        [20] area: 0.0.0.0\n                           via 10.58.169.178, eth2\n\n============ OSPF router routing table =============\n\n============ OSPF external routing table ===========\n\n\n",
+    0
+   ],
+   "vtysh -c \"show ip ospf\"": [
+    " OSPF Routing Process, Router ID: 4.4.4.4\n Supports only single TOS (TOS0) routes\n This implementation conforms to RFC2328\n RFC1583Compatibility flag is disabled\n OpaqueCapability flag is disabled\n Initial SPF scheduling delay 0 millisec(s)\n Minimum hold time between consecutive SPFs 50 millisec(s)\n Maximum hold time between consecutive SPFs 5000 millisec(s)\n Hold time multiplier is currently 1\n SPF algorithm last executed 16.335s ago\n Last SPF duration 108 usecs\n SPF timer is inactive\n LSA minimum interval 5000 msecs\n LSA minimum arrival 1000 msecs\n Write Multiplier set to 20 \n Refresh timer 10 secs\n Maximum multiple paths(ECMP) supported 256\n Administrative distance 110\n Number of external LSA 0. Checksum Sum 0x00000000\n Number of opaque AS LSA 0. Checksum Sum 0x00000000\n Number of areas attached to this router: 1\n Area ID: 0.0.0.0 (Backbone)\n   Number of interfaces in this area: Total: 3, Active: 3\n   Number of fully adjacent neighbors in this area: 2\n   Area has no authentication\n   SPF algorithm executed 7 times\n   Number of LSA 6\n   Number of router LSA 3. Checksum Sum 0x00016137\n   Number of network LSA 3. Checksum Sum 0x00017ccc\n   Number of summary LSA 0. Checksum Sum 0x00000000\n   Number of ASBR summary LSA 0. Checksum Sum 0x00000000\n   Number of NSSA LSA 0. Checksum Sum 0x00000000\n   Number of opaque link LSA 0. Checksum Sum 0x00000000\n   Number of opaque area LSA 0. Checksum Sum 0x00000000\n\n\n",
+    0
+   ],
+   "vtysh -c \"show ip route\"": [
+    "Codes: K - kernel route, C - connected, L - local, S - static,\n       R - RIP, O - OSPF, I - IS-IS, B - BGP, E - EIGRP, N - NHRP,\n       T - Table, v - VNC, V - VNC-Direct, A - Babel, F - PBR,\n       f - OpenFabric, t - Table-Direct,\n       > - selected route, * - FIB route, q - queued, r - rejected, b - backup\n       t - trapped, o - offload failure\n\nIPv4 unicast VRF default:\nO   10.58.169.176/30 [110/10] is directly connected, eth2, weight 1, 00:01:07\nC>* 10.58.169.176/30 is directly connected, eth2, weight 1, 00:01:07\nL>* 10.58.169.177/32 is directly connected, eth2, weight 1, 00:01:07\nO   10.106.2.0/24 [110/10] is directly connected, eth0, weight 1, 00:01:07\nC>* 10.106.2.0/24 is directly connected, eth0, weight 1, 00:01:07\nL>* 10.106.2.81/32 is directly connected, eth0, weight 1, 00:01:07\nO   10.183.205.44/30 [110/100] is directly connected, eth1, weight 1, 00:01:07\nC>* 10.183.205.44/30 is directly connected, eth1, weight 1, 00:01:07\nL>* 10.183.205.45/32 is directly connected, eth1, weight 1, 00:01:07\nO>* 10.239.27.0/24 [110/30] via 10.58.169.178, eth2, weight 1, 00:00:17\nO>* 10.248.20.0/24 [110/20] via 10.58.169.178, eth2, weight 1, 00:00:22\n",
+    0
+   ],
+   "vtysh -c \"show running-config\"": [
+    "Building configuration...\n\nCurrent configuration:\n!\nfrr version 10.3\nfrr defaults traditional\nhostname ti_r4\nlog file /var/log/frr/frr.log\nno ipv6 forwarding\nservice integrated-vtysh-config\n!\ninterface eth1\n ip ospf cost 100\nexit\n!\ninterface eth2\n ip ospf dead-interval 12\n ip ospf hello-interval 3\nexit\n!\ninterface eth0\n ip ospf passive\nexit\n!\nrouter ospf\n ospf router-id 4.4.4.4\n network 10.58.169.176/30 area 0\n network 10.106.2.0/24 area 0\n network 10.183.205.44/30 area 0\nexit\n!\nend\n",
+    0
+   ]
+  }
+ },
+ "total": [
+  4.0,
+  0.0
+ ]
+}
