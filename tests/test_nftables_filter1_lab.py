@@ -919,7 +919,7 @@ def test_only_choice_answers_are_exo_only(lab, data, tmp_pub_dir):
 # texts
 # ---------------------------------------------------------------------------
 
-_LEVEL_1 = ['intro', 'hooks', 'structure', 'selectors', 'verdicts', 'conntrack', 'output', 'nft-cli', 'logging', 'sets',
+_LEVEL_1 = ['intro', 'hooks', 'structure', 'selectors', 'verdicts', 'conntrack', 'nft-cli', 'logging', 'output', 'sets',
             'limits', 'nat', 'testing', 'practices', 'from-iptables', 'cheatsheet']
 
 
@@ -939,7 +939,7 @@ def test_texts_and_instructor_fragments(lab, data, tmp_pub_dir):
     assert {s.level for s in sections} == {1, 2} and all(s.tag for s in sections)
     hooks = [s.tag for s in sections if s.number.startswith('2.')]
     assert hooks == ['hooks-ip', 'ingress', 'families']        # the ingress / egress hooks have their own section
-    assert [s.tag for s in sections if s.number.startswith('7.')] == ['why-output', 'output-view', 'output-state',
+    assert [s.tag for s in sections if s.number.startswith('9.')] == ['why-output', 'output-view', 'output-state',
                                                                      'output-policies', 'skuid']
     assert [s.tag for s in sections if s.number.startswith('10.')] == ['anonymous-sets', 'named-sets', 'dynamic-sets', 'maps']
     for hook in ('prerouting', 'input', 'forward', 'output', 'postrouting', 'ingress', 'egress'):
@@ -951,8 +951,9 @@ def test_texts_and_instructor_fragments(lab, data, tmp_pub_dir):
                    'iptables-nft', 'iptables-legacy', '`-j LOG --log-prefix "input drop: "`'):
         assert needle in info, needle
     assert '## <a id="conntrack"></a>6. Le suivi de connexion' in course
-    assert '- [7. Filtrer ce qui sort : la chaîne output](#output)' in course and '- [8. La commande nft](#nft-cli)' in course
-    assert '    - [2.2. Les hooks ingress et egress](#ingress)' in course
+    assert '- [9. Filtrer ce qui sort : la chaîne output](#output)' in course and '- [7. La commande nft](#nft-cli)' in course
+    assert '    - [2.2. Les hooks ingress et egress (pour aller plus loin)](#ingress)' in course
+    assert '- [11. Limiter le trafic (pour aller plus loin)](#limits)' in course
     assert '@@' not in course
     # the course says what the lab relies on (facts checked on a live host)
     for needle in ("Couldn't connect to server", 'ping: sendmsg: Operation not permitted', "You must add 'flags interval'",
@@ -967,10 +968,10 @@ def test_texts_and_instructor_fragments(lab, data, tmp_pub_dir):
     resolved_questions = [_text(resolve_text(q.description, numbering)) for q in questions]
     assert all('@@ref' not in q and '@@sec' not in q for q in resolved_questions)
     assert 'section 13 des Informations' in resolved_questions[0] and 'section 3 des Informations' in resolved_questions[2]
-    assert 'section 2 des' in resolved_questions[3] and 'sections 6 et\n8 des Informations' in resolved_questions[7]
-    assert 'section 8 des Informations' in resolved_questions[8] and 'section 9 des Informations' in resolved_questions[9]
-    assert 'section 7\ndes Informations' in resolved_questions[10] and 'section 10 des Informations' in resolved_questions[11]
-    assert 'section 8.3 des Informations' in resolved_questions[12]
+    assert 'section 2 des' in resolved_questions[3] and 'sections 6 et\n7 des Informations' in resolved_questions[7]
+    assert 'section 7 des Informations' in resolved_questions[8] and 'section 8 des Informations' in resolved_questions[9]
+    assert 'section 9\ndes Informations' in resolved_questions[10] and 'section 10 des Informations' in resolved_questions[11]
+    assert 'section 7.3 des Informations' in resolved_questions[12]
     assert 'section 10.2 des Informations' in resolved_questions[13] and 'section 10.3 des Informations' in resolved_questions[14]
     with_instructor = [q for q in questions if has_instructor(_text(q.description))]
     assert len(with_instructor) == 15
