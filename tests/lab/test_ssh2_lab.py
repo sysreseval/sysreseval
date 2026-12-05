@@ -8,6 +8,10 @@ TestRealEvaluations replays what the grader's commands really printed (an untouc
 reference solution twice, two projects where only some parts were solved, one of them before the
 solution created ``~admin/.ssh``), and changes one output at a time to check that each element is
 graded on what it claims.
+
+The captures of tests/mock_data/ssh2/<run>.json are the evaluations of the lab as reviewed on
+2026-12-05, one fresh project per run of live_review.py on x04 (sysreseval/base13:1.38, OpenSSH
+10.0p2): untouched, final and every solve state; TestReplay grades them again.
 """
 import datetime
 import importlib.util
@@ -32,6 +36,7 @@ import ssh as ssh_lib  # noqa: E402
 
 _LAB_PATH = _REPO / 'lab' / 'sre' / '_DRAFT_misc' / 'ssh2.py'
 _ARCHIVES = _REPO / 'tests' / 'mock_data' / 'ssh2' / 'lab'
+_CAPTURES = _REPO / 'tests' / 'mock_data' / 'ssh2'
 PARTS = {'part1': 14, 'part2': 10, 'part3': 8, 'part4': 7, 'part5': 11, 'part6': 10, 'part7': 12, 'bonus': 6}
 TOTAL, BONUS = 72, 6
 FORM_ELEMENTS = {'answer_vault_secret': 2, 'answer_intranet_secret': 1, 'answer_intranet_client': 1,
@@ -198,9 +203,9 @@ class TestData:
             assert d.principal in lab.PRINCIPALS
             secrets_ = [d.secret_vault, d.secret_intranet, d.secret_db, d.secret_wiki, d.secret_git, d.secret_nas]
             assert len(set(secrets_)) == 6 and all(re.fullmatch(r'[a-z]+-[0-9a-f]{6}', s) for s in secrets_)
-            pubs = [d.backup_pub, d.intern_pub, d.ref_admin_pub, d.ref_deploy_pub, d.ref_host_ca_pub,
-                    d.ref_user_ca_pub]
-            assert len({ssh_lib.public_key_fingerprint(p) for p in pubs}) == 6
+            pubs = [d.backup_pub, d.intern_pub, d.ref_admin_pub, d.ref_tunnel_pub, d.ref_deploy_pub,
+                    d.ref_host_ca_pub, d.ref_user_ca_pub]
+            assert len({ssh_lib.public_key_fingerprint(p) for p in pubs}) == 7
             assert all(p.startswith('ssh-ed25519 AAAA') for p in pubs)
             assert d.backup_key.startswith('-----BEGIN OPENSSH PRIVATE KEY-----')
 
@@ -282,6 +287,24 @@ class TestStates:
             for key, op_list in _state_ops(ns, f'solve_{part}').items():
                 for op in op_list:
                     assert _op_signature(op) in final[key], (part, key, _op_signature(op)[:2])
+
+    @pytest.mark.parametrize('state, servers', [('solve_part2', ('bastion', 'db')), ('solve_part4', ('bastion',))])
+    def test_reference_tunnels_use_a_key_of_their_own(self, lab, data, state, servers):
+        # admin's key of part 1 is neither written nor authorized: the state gives no point to part 1
+        ns = lab.NetScheme(data=data, running_lab_name=_running_name())
+        ops = _state_ops(ns, state)
+        laptop = _files(ops, 1, 'laptop')
+        assert lab.ADMIN_KEY not in laptop and laptop[lab.TUNNEL_KEY] == data.ref_tunnel_key
+        for m in servers:
+            authorized = " ".join(_cmds(ops, 1, m))
+            assert data.ref_tunnel_pub in authorized and data.ref_admin_pub not in authorized
+        tunnels = [c for c in _cmds(ops, 2, 'laptop') if ' -f -N ' in c]
+        assert len(tunnels) == len(servers)
+        for command in tunnels:
+            # the -i of the command line would not reach a -J jump host: the jump is a ProxyCommand
+            assert f' -i {lab.TUNNEL_KEY} -o IdentitiesOnly=yes ' in command and ' -J ' not in command
+        if state == 'solve_part2':
+            assert f'ProxyCommand="ssh -i {lab.TUNNEL_KEY} -o IdentitiesOnly=yes' in tunnels[1]
 
     def test_reference_files(self, lab, data):
         ns = lab.NetScheme(data=data, running_lab_name=_running_name())
@@ -385,6 +408,19 @@ class TestTexts:
         for q in g1.get_questions_ordered():
             assert '@@ref' not in resolve_text(TranslatedText.from_value(q.description, 'fr'), numbering).resolve('fr')
 
+    def test_course_follows_the_parts(self, lab, data):
+        # multiplexing (bonus only) comes after the Match / SFTP section of part 7; the two sections of the
+        # bonus are marked in their titles
+        ns = lab.NetScheme(data=data, running_lab_name=_running_name())
+        _, numbering = resolve_informations(ns.informations)
+        for lang in ('fr', 'en'):
+            sections = [s for s in numbering.sections(lang) if s.level == 1]
+            assert [s.tag for s in sections] == [
+                'intro', 'sshd-config', 'config', 'jump', 'tunnels', 'local', 'remote', 'dynamic',
+                'server-forwarding', 'pki', 'host-certs', 'user-certs', 'krl', 'key-options', 'match', 'multiplex',
+                'cheatsheet']
+            assert {s.tag for s in sections if s.title.endswith('(bonus)')} == {'krl', 'multiplex'}
+
     def test_course_examples_stay_outside_the_draws(self, lab):
         # the numbers written in the course are never values of an instance
         ns_text = None
@@ -487,7 +523,8 @@ class TestRealEvaluations:
         assert _missing(grade) == [] and _by_part(grade) == PARTS and _totals(grade) == (TOTAL, TOTAL, BONUS)
 
     def test_some_parts_alone(self, lab, tmp_pub_dir):
-        # parts 2, 4, 6 and the bonus; the reference keys of parts 2 / 4 count in part 1 (key made, on bastion)
+        # parts 2, 4, 6 and the bonus, recorded with the solve states of 2026-11-25, whose tunnels used
+        # admin's key of part 1 (key made, on bastion: 2 points); today's use a key of their own (TestReplay)
         grade, _ = _replay(lab, 'parts_2_4_6_bonus')
         assert _by_part(grade) == {'part1': 2, 'part2': 10, 'part3': 0, 'part4': 7, 'part5': 0, 'part6': 10,
                                    'part7': 0, 'bonus': 6}
@@ -536,6 +573,18 @@ class TestRealEvaluations:
               'Host key verification failed.'), {'bastion_trusted'}),
         ('deploy certificate for a year', _on('laptop', 'deploy-cert.pub'), _sub('to 2026-11-26', 'to 2027-11-26'),
          {'deploy_cert'}),
+        # what is left of the validity counts, not a start set in the past
+        ('deploy certificate dated back a week', _on('laptop', 'deploy-cert.pub'),
+         _sub('from 2026-11-25T21:43:41', 'from 2026-11-18T21:43:41'), set()),
+        ('deploy certificate -V -1h:+7d', _on('laptop', 'deploy-cert.pub'),
+         _sub('from 2026-11-25T21:43:41 to 2026-11-26T21:48:41', 'from 2026-11-25T20:48:58 to 2026-12-02T21:48:58'),
+         set()),
+        ('deploy certificate for 8 days', _on('laptop', 'deploy-cert.pub'),
+         _sub('to 2026-11-26T21:48:41', 'to 2026-12-03T21:48:41'), {'deploy_cert'}),
+        ('bastion certificate dated back a month', _on('bastion', 'ssh-keygen -L'),
+         _sub('from 2026-11-25T21:43:40', 'from 2026-10-25T21:43:40'), set()),
+        ('relay certificate for two years', _on('relay', 'ssh-keygen -L'), _sub('to 2027-11-24', 'to 2028-11-24'),
+         {'relay_host_cert', 'relay_host_cert_served'}),
         ('deploy never logged in on relay', _on('relay', 'auth.log'), _drop('Accepted publickey for deploy'),
          {'deploy_login_relay'}),
         ('root may log in on files', _on('files', 'sshd -T'), _sub('permitrootlogin no', 'permitrootlogin yes'),
@@ -556,3 +605,64 @@ class TestRealEvaluations:
     def test_one_output_changed(self, lab, tmp_pub_dir, name, predicate, change, lost):
         grade, _ = _replay(lab, 'final', mutate=_when(predicate, change))
         assert set(_missing(grade)) == lost, name
+
+
+# ---------------------------------------------------------------------------
+# the live captures of the reviewed lab
+# ---------------------------------------------------------------------------
+
+
+def _capture(lab, run):
+    """tests/mock_data/ssh2/<run>.json: {"data", "outputs": {"<machine> <step>": {command: [stdout, code]}},
+    "answers" (question hashes only), "total": [points, bonus]}."""
+    captured = json.loads((_CAPTURES / f"{run}.json").read_text())
+    stored = json.loads(captured['data'])
+    stored['__type__'] = f"{lab.__name__}.Data"
+    data = lab.Data.from_json(json.dumps(stored))
+    outputs = {}
+    for key, cmds in captured['outputs'].items():
+        machine = key.rsplit(' ', 1)[0]
+        for command, result in cmds.items():
+            outputs[(machine, command)] = tuple(result)
+    return data, outputs, captured
+
+
+class TestReplay:
+    """What x04 answered on 2026-12-05 (one fresh project per run): 0 untouched, the maximum after
+    ``final``, each solve state its own part."""
+
+    @staticmethod
+    def _grade(lab, run, answers=True):
+        data, outputs, captured = _capture(lab, run)
+
+        def respond(machine, command):
+            result = outputs.get((machine, command))
+            assert result is not None, f"not in the capture {run!r}: {machine}: {command[:140]}"
+            return result
+
+        grade, _ = _run(lab, data, (captured.get('answers') or {}) if answers else {}, respond)
+        return grade, captured
+
+    def test_untouched(self, lab, tmp_pub_dir):
+        grade, captured = self._grade(lab, 'untouched')
+        assert _totals(grade) == (0, TOTAL, 0) and captured['total'] == [0, 0]
+
+    def test_final(self, lab, tmp_pub_dir):
+        grade, captured = self._grade(lab, 'final')
+        assert _missing(grade) == [] and _by_part(grade) == PARTS
+        assert _totals(grade) == (TOTAL, TOTAL, BONUS) and captured['total'] == [TOTAL, BONUS]
+
+    def test_final_without_the_forms(self, lab, tmp_pub_dir):
+        grade, _ = self._grade(lab, 'final', answers=False)
+        assert set(_missing(grade)) == set(FORM_ELEMENTS)
+
+    @pytest.mark.parametrize('part', list(PARTS))
+    def test_each_solve_state_gives_its_part(self, lab, tmp_pub_dir, part):
+        grade, captured = self._grade(lab, f'solve_{part}')
+        expected = {p: 0 for p in PARTS}
+        expected[part] = PARTS[part]
+        if part == 'bonus':
+            # the revocation needs the user CA of part 6, the multiplexed connection admin's key of part 1
+            expected.update(part1=1, part6=1)
+        assert _by_part(grade) == expected
+        assert captured['total'] == [sum(v for p, v in expected.items() if p != 'bonus'), expected['bonus']]

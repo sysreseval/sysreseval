@@ -958,6 +958,15 @@ class SshCertificate:
             return None
         return (self.valid_to - self.valid_from).total_seconds()
 
+    def seconds_left(self, when: Optional[_datetime] = None) -> Optional[float]:
+        """Seconds from *when* (default: the clock of the machine, ``now``) to the end of the
+        validity, negative once expired; None without an end or without a clock.  Unlike
+        ``lifetime_seconds``, a start set in the past (``-V -1h:+7d``) does not count."""
+        when = when or self.now
+        if when is None or self.valid_to is None:
+            return None
+        return (self.valid_to - when).total_seconds()
+
 
 def _cert_time(text: str) -> Optional[_datetime]:
     try:

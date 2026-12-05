@@ -3,24 +3,31 @@
 The sequel of ``lab/sre/ssh.py`` (passwords, keys, agent).  The student is ``admin`` on ``laptop``,
 on the Internet; the company ``corp.lan`` is reached only through SSH:
 
-- part 1: ``~/.ssh/config`` and a chained ProxyJump ``laptop → bastion → ops → vault``; ``ops``
-  starts with ``AllowTcpForwarding no`` (the troubleshooting);
-- part 2: local tunnels (``-L``) to the intranet and to a console of ``db`` that listens on its
-  loopback only;
-- part 3: a remote tunnel (``-R``) from ``nas``, behind the NAT of ``homegw``, published on
+- part 1 (14 points): ``~/.ssh/config`` and a chained ProxyJump ``laptop → bastion → ops →
+  vault``; ``ops`` starts with ``AllowTcpForwarding no`` (the troubleshooting);
+- part 2 (10): local tunnels (``-L``) to the intranet and to a console of ``db`` that listens on
+  its loopback only;
+- part 3 (8): a remote tunnel (``-R``) from ``nas``, behind the NAT of ``homegw``, published on
   ``relay`` (``GatewayPorts``);
-- part 4: a dynamic tunnel (``-D``, SOCKS) to virtual hosts whose names only the company knows;
-- part 5: host certificates for ``bastion`` and ``relay`` and ``@cert-authority`` on the client;
-- part 6: user certificates for the account ``deploy`` (``TrustedUserCAKeys``, principals);
-- part 7: restrictions on ``files``: ``PermitRootLogin no``, a chrooted SFTP-only account and a
-  restricted key in ``authorized_keys`` (``from=``, ``restrict``, ``command=``);
-- bonus: revocation of a certificate (KRL) and connection multiplexing (ControlMaster).
+- part 4 (7): a dynamic tunnel (``-D``, SOCKS) to virtual hosts whose names only the company knows;
+- part 5 (11): host certificates for ``bastion`` and ``relay`` and ``@cert-authority`` on the client;
+- part 6 (10): user certificates for the account ``deploy`` (``TrustedUserCAKeys``, principals);
+- part 7 (12): restrictions on ``files``: ``PermitRootLogin no``, a chrooted SFTP-only account and
+  a restricted key in ``authorized_keys`` (``from=``, ``restrict``, ``command=``);
+- bonus (6): revocation of a certificate (KRL) and connection multiplexing (ControlMaster).
 
-The grader reads ``ssh -G`` / ``sshd -T`` / ``ssh-keygen -L`` / ``auth.log`` on the machines,
-tests the tunnels from ``laptop`` and the published services from the hidden machine ``probe``
-(on the Internet: ``relay``'s published port, ``ssh-keyscan -c``, the SFTP account, the backup key
-from another address).  The state ``final`` applies the reference solution (``solve_<part>`` one
-part); every question ends with its solution, shown to the instructor only.
+72 points and 6 of bonus.  The grader reads ``ssh -G`` / ``sshd -T`` / ``ssh-keygen -L`` / ``auth.log``
+on the machines, tests the tunnels from ``laptop`` and the published services from the hidden machine
+``probe`` (on the Internet: ``relay``'s published port, ``ssh-keyscan -c``, the SFTP account, the backup
+key from another address).  The certificates are checked on what is left of their validity at the
+evaluation (a start set in the past does not count).  The state ``final`` applies the reference solution
+(``solve_<part>`` one part); every question ends with its solution, shown to the instructor only.
+
+Each ``solve_<part>`` state gives its own part in full and nothing elsewhere, except ``solve_bonus``: the
+revocation needs the user CA of part 6 (``user_ca``, 1 point; its question says so) and the multiplexed
+connection uses admin's key of part 1 (``admin_key``, 1 point).  The reference tunnels of parts 2 and 4
+use a key of their own (``~admin/.ssh/ref_tunnels``), so ``solve_part2`` / ``solve_part4`` leave part 1
+at 0.
 
 Every machine runs the default image ``base13`` (OpenSSH 10.0).  ``/run/systemd/system`` is
 created so that ``service ssh …`` goes through the ``systemctl`` of the image: mixing
@@ -89,6 +96,7 @@ SECRET_WORDS = ("amber", "basalt", "cobalt", "dune", "ember", "fjord", "garnet",
                 "kestrel", "lagoon", "marble", "nimbus", "onyx", "pebble", "quartz", "raven", "saffron", "tundra")
 # laptop / nas files
 ADMIN_KEY = f"{ADMIN_HOME}/.ssh/id_ed25519"
+TUNNEL_KEY = f"{ADMIN_HOME}/.ssh/ref_tunnels"
 HOST_CA = f"{ADMIN_HOME}/ca/host_ca"
 USER_CA = f"{ADMIN_HOME}/ca/user_ca"
 DEPLOY_KEY = f"{ADMIN_HOME}/.ssh/deploy"
@@ -108,6 +116,7 @@ PROBE_ASKPASS = f"{PROBE_DIR}/askpass"
 # Never `@@@` in a grader command (the separator of exetests.py).
 MARK = "==SRE-SSH2=="
 STRICT_NAMES = ("bastion", f"bastion.{PUBLIC_DOMAIN}", "relay", f"relay.{PUBLIC_DOMAIN}")
+# what may be left of a certificate's validity at the evaluation (10 min of margin for the clocks)
 MAX_USER_CERT_SECONDS = 7 * 86400 + 600
 MAX_HOST_CERT_SECONDS = 366 * 86400 + 600
 MIN_CONTROL_PERSIST = 600
@@ -153,6 +162,9 @@ class Data(Data0):
     # the keys of the reference solution (solve states only)
     ref_admin_key: str = ""
     ref_admin_pub: str = ""
+    # the reference tunnels of parts 2 and 4 (not admin's key of part 1)
+    ref_tunnel_key: str = ""
+    ref_tunnel_pub: str = ""
     ref_deploy_key: str = ""
     ref_deploy_pub: str = ""
     ref_host_ca: str = ""
@@ -177,6 +189,7 @@ class Data(Data0):
         data.backup_key, data.backup_pub = generate_ed25519_keypair("backupbot@laptop")
         data.intern_key, data.intern_pub = generate_ed25519_keypair("intern@laptop")
         data.ref_admin_key, data.ref_admin_pub = generate_ed25519_keypair("admin@laptop")
+        data.ref_tunnel_key, data.ref_tunnel_pub = generate_ed25519_keypair("tunnels@laptop")
         data.ref_deploy_key, data.ref_deploy_pub = generate_ed25519_keypair("deploy@laptop")
         data.ref_host_ca, data.ref_host_ca_pub = generate_ed25519_keypair("CA des serveurs corp.lan")
         data.ref_user_ca, data.ref_user_ca_pub = generate_ed25519_keypair("CA des utilisateurs corp.lan")
@@ -267,7 +280,8 @@ class NetScheme(NetScheme0):
 
 SSH ne sert pas qu'à ouvrir un shell : dans une seule connexion chiffrée, il transporte des
 **canaux** multiplexés (sessions, flux TCP relayés, agent, SFTP). Ce TP fait suite au TP SSH (mots de
-passe, clés, `authorized_keys`, agent), dont il suppose les bases.
+passe, clés, `authorized_keys`, agent), dont il suppose les bases. Les sections suivent l'ordre des
+parties (la révocation reste à côté des certificats) ; celles marquées (bonus) ne servent qu'au bonus.
 
 | commande | ce qu'elle montre |
 |----------|-------------------|
@@ -319,7 +333,8 @@ Host *
 
 - `Host` accepte plusieurs motifs (`*`, `?`, la négation `!`), comparés au nom **tapé** (`ssh web`),
   pas au `HostName`.
-- `Include config.d/*.conf` lit d'autres fichiers (chemins relatifs à `~/.ssh`).
+- `Include config.d/*.conf` lit d'autres fichiers (chemins relatifs à `~/.ssh`). Placez-le **en tête**
+  du fichier : écrit après une ligne `Host`, il fait partie de ce bloc et ne vaut que pour ses hôtes.
 - Le fichier doit appartenir à l'utilisateur et n'être modifiable que par lui.
 - `scp`, `sftp`, `rsync`, `git` et `ssh-copy-id` lisent le même fichier : `scp fichier web:` marche aussi.
 - `ssh -G web` affiche ce que donne la configuration (`hostname`, `user`, `proxyjump`…).
@@ -330,6 +345,12 @@ Host *
 Une machine interne n'est souvent joignable qu'à travers une machine d'entrée, le **bastion**. Au
 lieu d'ouvrir un shell sur le bastion puis un second `ssh` (la clé ou l'agent devraient alors se
 trouver sur le bastion), on demande au client de **rebondir** :
+
+```
+ssh -J [utilisateur@]rebond1[:port][,[utilisateur@]rebond2[:port]…]  [utilisateur@]destination
+```
+
+Par exemple :
 
 ```
 ssh -J alice@gw alice@srv1.interne              # un rebond
@@ -361,7 +382,8 @@ Host db
     ProxyJump srv1            # rebonds en chaîne : gw, puis srv1
 ```
 
-`ProxyJump` remplace l'ancienne écriture `ProxyCommand ssh -W %h:%p gw`. Contrairement à l'*agent
+`ProxyJump` prend la même liste que `-J` (`ProxyJump rebond1[,rebond2…]`, chaque rebond étant le nom
+d'un bloc `Host` ou `[utilisateur@]hôte[:port]`) et remplace l'ancienne écriture `ProxyCommand ssh -W %h:%p gw`. Contrairement à l'*agent
 forwarding* (`ssh -A`), il ne laisse aucun accès à votre agent sur les machines intermédiaires.
 
 Le bastion doit autoriser le relais de flux (`AllowTcpForwarding`, section @@ref:server-forwarding@@).
@@ -449,6 +471,12 @@ Un tunnel déjà ouvert garde son adresse d'écoute : après avoir changé `Gate
             + tr("""
 
 ```
+ssh -D [adresse_écoute:]port  utilisateur@serveur
+```
+
+Exemple :
+
+```
 ssh -f -N -D 1080 alice@gw
 ```
 
@@ -479,32 +507,10 @@ indispensable quand seuls les serveurs internes connaissent les noms. Un navigat
 | `DisableForwarding yes` | coupe tout : tunnels, agent, X11 |
 
 On place souvent ces directives dans un bloc `Match` (section @@ref:match@@) pour ne viser que certains
-comptes. Un refus apparaît côté client comme `administratively prohibited`.
-""")
-            + info_subtitle(tr("Multiplexer les connexions"), tag="multiplex")
-            + tr("""
-
-Chaque `ssh` ouvre une connexion TCP, négocie le chiffrement et s'authentifie. Le **multiplexage**
-fait passer les connexions suivantes vers le même serveur dans une connexion **maîtresse** déjà
-ouverte : elles s'ouvrent instantanément, sans nouvelle authentification.
-
-```
-Host web
-    HostName web.example.org
-    ControlMaster auto          # devenir maître s'il n'y en a pas, sinon s'y rattacher
-    ControlPath ~/.ssh/cm-%C    # la socket du maître (%C : empreinte de l'hôte, du port, du compte…)
-    ControlPersist 10m          # le maître reste 10 min après la dernière session (yes : toujours)
-```
-
-```
-ssh -O check web                             # Master running (pid=…)
-ssh -O forward -L 5000:localhost:80 web      # ajouter un tunnel au maître
-ssh -O exit web                              # fermer le maître
-```
-
-Les tunnels demandés par une connexion rattachée appartiennent au **maître** : ils disparaissent
-avec lui (fin de `ControlPersist`, `ssh -O exit`). `-o ControlMaster=no` (ou `-S none`) ouvre une
-connexion indépendante.
+comptes. Côté client, un refus de `-L`, de `-D` ou d'un rebond s'affiche
+`channel N: open failed: administratively prohibited: open failed` ; un refus de `-R`,
+`Warning: remote port forwarding failed for listen port 2222` (`Error: …`, et `ssh` s'arrête, avec
+`-o ExitOnForwardFailure=yes`).
 """)
             + info_subtitle(tr("Pourquoi des certificats SSH ?"), tag="pki")
             + tr("""
@@ -530,6 +536,12 @@ On utilise deux CA différentes, et la clé privée d'une CA ne quitte pas la ma
             + tr("""
 
 ```
+ssh-keygen -s clé_ca -h -I identité -n nom[,nom…] -V validité [-z série]  clé_hôte.pub
+```
+
+Exemple :
+
+```
 ssh-keygen -t ed25519 -f ca_serveurs -C "CA des serveurs"      # une seule fois
 
 # pour chaque serveur : signer sa clé publique d'hôte
@@ -540,7 +552,8 @@ ssh-keygen -s ca_serveurs -h -I web.example.org -n web,web.example.org -V +52w s
 - `-s` : la clé privée de la CA ; `-h` : un certificat d'**hôte** ;
 - `-I` : l'identité du certificat (libre, reprise dans les journaux) ;
 - `-n` : les *principals*, ici les noms sous lesquels on joint le serveur ; le client vérifie que le
-  nom **qu'il a tapé** y figure ;
+  nom de l'hôte **qu'il joint** y figure : le `HostName` de `~/.ssh/config` s'il y en a un, sinon le
+  nom tapé (`HostKeyAlias` remplace l'un et l'autre) ;
 - `-V` : la validité (`+52w`, `-5m:+1d`, `20270101:20280101`) ; `-z` : un numéro de série.
 
 Sur le serveur, dans un fichier de `sshd_config.d/`, puis `systemctl reload ssh` :
@@ -556,17 +569,34 @@ Sur le client, une ligne de `~/.ssh/known_hosts` (ou de `/etc/ssh/ssh_known_host
 utilisateurs) donne la CA et les noms pour lesquels on lui fait confiance :
 
 ```
+@cert-authority motif[,motif…]  clé_publique_de_la_ca
+```
+
+Par exemple :
+
+```
 @cert-authority web,*.example.org ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAA… CA des serveurs
 ```
 
-Les motifs sont comparés au nom tapé (`ssh web` : `web` ; `ssh web.example.org` : le nom complet).
+Les motifs sont comparés au même nom : `ssh web.example.org` cherche `web.example.org` ; `ssh web` cherche
+`web.example.org` aussi si `~/.ssh/config` donne `HostName web.example.org` pour `web`, et `web` sinon.
 Un serveur signé est alors accepté sans question, même la première fois, même réinstallé (avec un
 nouveau certificat). Si son certificat ne convient pas (CA inconnue, nom absent des *principals*,
-expiré), `ssh` se rabat sur la clé brute et sur les entrées habituelles de `known_hosts`. Les anciennes
-entrées d'un serveur se retirent avec `ssh-keygen -R serveur`.
+expiré), `ssh` se rabat sur la clé brute et sur les entrées habituelles de `known_hosts`.
+
+`known_hosts` note aussi chaque serveur sous ce nom, et Debian n'en garde qu'une empreinte
+(`HashKnownHosts yes` dans `/etc/ssh/ssh_config` : des lignes `|1|…`, que `grep` ne trouve pas). On y
+cherche un serveur avec `ssh-keygen -F nom` et on retire ses anciennes entrées avec `ssh-keygen -R nom`
+(les lignes `@cert-authority` restent).
 """)
             + info_subtitle(tr("Certificats d'utilisateur"), tag="user-certs")
             + tr("""
+
+```
+ssh-keygen -s clé_ca -I identité -n principal[,principal…] -V validité [-z série] [-O option…]  clé.pub
+```
+
+Exemple :
 
 ```
 ssh-keygen -t ed25519 -f ca_utilisateurs -C "CA des utilisateurs"
@@ -599,7 +629,7 @@ Le journal du serveur note l'identité, le numéro de série et la CA :
 Accepted publickey for www from 192.0.2.7 port 51000 ssh2: ED25519-CERT SHA256:… ID alice@pc (serial 42) CA ED25519 SHA256:…
 ```
 """)
-            + info_subtitle(tr("Révoquer : les KRL"), tag="krl")
+            + info_subtitle(tr("Révoquer : les KRL (bonus)"), tag="krl")
             + tr("""
 
 Un certificat reste valable jusqu'à sa date de fin, même si la clé est volée. On le **révoque** avec
@@ -612,15 +642,24 @@ ssh-keygen -k -f revoked_keys -s ca_utilisateurs.pub spec   # par série / ident
 ssh-keygen -Q -f /etc/ssh/revoked_keys cle.pub              # tester : REVOKED ou ok
 ```
 
-Sur le serveur, `RevokedKeys /etc/ssh/revoked_keys`, puis redémarrer. Une tentative avec une clé
-révoquée est notée dans le journal (`Authentication key … revoked by file …`). Si le fichier est
-illisible, sshd refuse **toutes** les clés : créez-le avant d'ajouter la directive.
+Sur le serveur, `RevokedKeys /etc/ssh/revoked_keys` dans un fichier de `sshd_config.d/`, puis
+`systemctl reload ssh`. La liste elle-même est relue à chaque connexion : la mettre à jour (`-u`) ne
+demande pas de recharger sshd. Une tentative avec une clé révoquée est notée dans le journal
+(`Authentication key … revoked by file …`). Si le fichier est illisible, sshd refuse **toutes** les
+clés : créez-le avant d'ajouter la directive (`ssh-keygen -k -f /etc/ssh/revoked_keys`, sans clé,
+crée une liste vide).
 """)
             + info_subtitle(tr("Restreindre une clé : les options de authorized_keys"), tag="key-options")
             + tr("""
 
 Chaque ligne de `authorized_keys` peut commencer par des options, séparées par des virgules, sans
 espace :
+
+```
+[option[,option…]]  type  clé_publique  [commentaire]
+```
+
+Par exemple :
 
 ```
 from="192.0.2.7",restrict,command="/usr/local/bin/rapport" ssh-ed25519 AAAA… robot@pc
@@ -663,6 +702,32 @@ Match User depot                 # aussi : Group, Address 192.0.2.0/24, Host, Lo
   peut donc pas écrire à la racine de sa prison : on lui donne un sous-répertoire à lui.
 - `internal-sftp` n'a besoin d'aucun fichier dans la prison, contrairement à un shell.
 - `sudo sshd -T -C user=depot,host=pc,addr=192.0.2.7` montre la configuration obtenue pour ce compte.
+""")
+            + info_subtitle(tr("Multiplexer les connexions (bonus)"), tag="multiplex")
+            + tr("""
+
+Chaque `ssh` ouvre une connexion TCP, négocie le chiffrement et s'authentifie. Le **multiplexage**
+fait passer les connexions suivantes vers le même serveur dans une connexion **maîtresse** déjà
+ouverte : elles s'ouvrent instantanément, sans nouvelle authentification.
+
+```
+Host web
+    HostName web.example.org
+    ControlMaster auto          # devenir maître s'il n'y en a pas, sinon s'y rattacher
+    ControlPath ~/.ssh/cm-%C    # la socket du maître (%C : empreinte de l'hôte, du port, du compte…)
+    ControlPersist 10m          # le maître reste 10 min après la dernière session (yes : toujours)
+```
+
+```
+ssh -O check web                             # Master running (pid=…)
+ssh -O forward -L 5000:localhost:80 web      # ajouter un tunnel au maître
+ssh -O exit web                              # fermer le maître
+```
+
+Les tunnels demandés par une connexion rattachée appartiennent au **maître** : ils disparaissent
+avec lui (fin de `ControlPersist`, `ssh -O exit`). `-S none` (ou `-o ControlPath=none`) ouvre une
+connexion indépendante ; `-o ControlMaster=no` ne suffit pas : il empêche seulement de devenir maître,
+et se rattache au maître s'il y en a un.
 """)
             + info_subtitle(tr("Aide-mémoire"), tag="cheatsheet")
             + tr("""
@@ -789,6 +854,9 @@ Match User depot                 # aussi : Group, Address 192.0.2.0/24, Host, Lo
     def admin_key_on(self, machine: str, step: int = 1):
         self.write_key(machine, ADMIN_KEY, self.data.ref_admin_key, self.data.ref_admin_pub, step=step)
 
+    def tunnel_key_on_laptop(self, step: int = 1):
+        self.write_key("laptop", TUNNEL_KEY, self.data.ref_tunnel_key, self.data.ref_tunnel_pub, step=step)
+
     def trust_user_ca(self, machine: str, step: int = 1):
         d = self.data
         self.file(machine, USER_CA_ON_SERVER, d.ref_user_ca_pub + "\n", step=step)
@@ -812,14 +880,21 @@ Match User depot                 # aussi : Group, Address 192.0.2.0/24, Host, Lo
         self.cmd("laptop", f"sleep 2; su - admin -c 'ssh -o BatchMode=yes vault cat secret' >/dev/null 2>&1; true",
                  step=2, timeout=60)
 
+    # The reference tunnels of parts 2 and 4 authenticate with a key of their own (TUNNEL_KEY), not with
+    # admin's key of part 1, so that solve_part2 / solve_part4 give no point to part 1.  The jump to db is a
+    # ProxyCommand: the -i of the command line does not reach a -J jump host.
+    TUNNEL_AUTH = f"-i {TUNNEL_KEY} -o IdentitiesOnly=yes"
+
     def _solve_part2(self):
         d = self.data
-        self.admin_key_on("laptop")
+        self.tunnel_key_on_laptop()
         self.client_config("part2", "")
         for m in ("bastion", "db"):
-            self.authorize(m, SYSOP, d.ref_admin_pub)
-        tunnels = ((d.port_intranet, f"-L {d.port_intranet}:intranet.{CORP_DOMAIN}:80 {SYSOP}@bastion.{PUBLIC_DOMAIN}"),
-                   (d.port_db, f"-L {d.port_db}:localhost:{DB_CONSOLE_PORT} -J {SYSOP}@bastion.{PUBLIC_DOMAIN} "
+            self.authorize(m, SYSOP, d.ref_tunnel_pub)
+        jump = f'-o ProxyCommand="ssh {self.TUNNEL_AUTH} -o BatchMode=yes -W %h:%p {SYSOP}@bastion.{PUBLIC_DOMAIN}"'
+        tunnels = ((d.port_intranet, f"{self.TUNNEL_AUTH} -L {d.port_intranet}:intranet.{CORP_DOMAIN}:80 "
+                                     f"{SYSOP}@bastion.{PUBLIC_DOMAIN}"),
+                   (d.port_db, f"{self.TUNNEL_AUTH} {jump} -L {d.port_db}:localhost:{DB_CONSOLE_PORT} "
                                f"{SYSOP}@db.{CORP_DOMAIN}"))
         for port, spec in tunnels:
             self.cmd("laptop", f"sleep 1; ss -Hltn | grep -q ':{port} ' || su - admin -c "
@@ -839,11 +914,11 @@ Match User depot                 # aussi : Group, Address 192.0.2.0/24, Host, Lo
 
     def _solve_part4(self):
         d = self.data
-        self.admin_key_on("laptop")
+        self.tunnel_key_on_laptop()
         self.client_config("part4", "")
-        self.authorize("bastion", SYSOP, d.ref_admin_pub)
+        self.authorize("bastion", SYSOP, d.ref_tunnel_pub)
         self.cmd("laptop", f"sleep 1; ss -Hltn | grep -q ':{d.port_socks} ' || su - admin -c "
-                           f"'timeout 30 ssh -o BatchMode=yes -o ExitOnForwardFailure=yes -f -N "
+                           f"'timeout 30 ssh {self.TUNNEL_AUTH} -o BatchMode=yes -o ExitOnForwardFailure=yes -f -N "
                            f"-D 127.0.0.1:{d.port_socks} {SYSOP}@bastion.{PUBLIC_DOMAIN}'; true", step=2, timeout=60)
 
     def _solve_part5(self):
@@ -873,7 +948,7 @@ Match User depot                 # aussi : Group, Address 192.0.2.0/24, Host, Lo
             self.cmd(m, RELOAD_SSHD)
         for m in ("bastion", "relay"):
             self.cmd("laptop", f"sleep 1; su - admin -c 'ssh -i {DEPLOY_KEY} -o IdentitiesOnly=yes -o BatchMode=yes "
-                               f"-o StrictHostKeyChecking=accept-new -o ControlMaster=no "
+                               f"-o StrictHostKeyChecking=accept-new -S none "
                                f"{DEPLOY}@{m}.{PUBLIC_DOMAIN} true' >/dev/null 2>&1; true", step=2, timeout=60)
 
     def _solve_part7(self):
@@ -1060,6 +1135,13 @@ def _jump_hops(cfg: Dict[str, List[str]]) -> List[str]:
     if command.lower() != "none" and "-W" in words and words:
         return [words[-1].rsplit("@", 1)[-1].lower()]
     return []
+
+
+def _expires_within(cert, seconds: float) -> bool:
+    """The certificate ends at most *seconds* after the clock of its machine: "valid from now, N days at
+    most" whatever its start (a start set in the past, ``-V -1h:+7d``, is still valid from now)."""
+    left = cert.seconds_left()
+    return left is not None and left <= seconds
 
 
 def _listening(listeners, port: int) -> bool:
@@ -1536,7 +1618,8 @@ curl -x socks5h://127.0.0.1:{port_socks} http://git.corp.lan/
 ```
 
 Réponses : `{wiki}` ; `{git}` ; `--socks5-hostname` (ou `socks5h://`). Avec `--socks5`, c'est `laptop`
-qui cherche le nom : `Could not resolve host`. L'évaluation regarde le port en écoute et passe par le
+qui cherche le nom, en vain : `curl: (97) Could not resolve proxy: 127.0.0.1` (curl nomme le proxy,
+mais c'est le nom du site qu'il n'a pas trouvé). L'évaluation regarde le port en écoute et passe par le
 proxy pour lire le wiki.
 """).format(port_socks=d.port_socks, sysop=SYSOP, wiki=d.secret_wiki, git=d.secret_git)
             ),
@@ -1575,7 +1658,9 @@ connecting » pour les serveurs publics de l'entreprise :
 3. Sur `laptop`, faites confiance à cette CA pour ces quatre noms (dans `~/.ssh/known_hosts` de `admin`,
    ou dans `/etc/ssh/ssh_known_hosts`).
 
-Vérifiez : après `ssh-keygen -R bastion`, `ssh bastion` ne pose plus de question (`ssh -v` affiche
+Vérifiez : retirez les anciennes entrées de `bastion` (`ssh-keygen -R bastion.example.net`, et
+`ssh-keygen -R bastion` : `known_hosts` note le nom réellement joint, le `HostName` de votre
+configuration s'il y en a un) ; `ssh bastion` ne pose plus de question (`ssh -v` affiche
 `Server host certificate`). La clé publique d'un serveur se récupère avec `scp`, la signature se fait
 sur `laptop`, où reste la clé privée de la CA.
 """)
@@ -1594,11 +1679,12 @@ for h in bastion relay; do
     sudo systemctl reload ssh"
 done
 echo "@cert-authority {names} $(cat ~/ca/host_ca.pub)" >> ~/.ssh/known_hosts
-ssh-keygen -R bastion; ssh-keygen -R relay; ssh bastion
+for n in bastion bastion.example.net relay relay.example.net; do ssh-keygen -R $n; done
+ssh bastion
 ```
 
 L'évaluation : la CA sur `laptop` ; sur chaque serveur, `ssh-keygen -L` du certificat (hôte, signé par
-cette CA, les deux noms, valable, pour la clé ed25519 du serveur) ; le certificat présenté
+cette CA, les deux noms, valable et expirant dans un an au plus, pour la clé ed25519 du serveur) ; le certificat présenté
 (`ssh-keyscan -c` depuis la machine cachée) ; enfin, sur `laptop`, une connexion stricte vers chacun des
 quatre noms avec un `known_hosts` réduit aux lignes `@cert-authority` (une entrée ordinaire ne compte pas).
 """).format(sysop=SYSOP, names=",".join(STRICT_NAMES))
@@ -1615,7 +1701,7 @@ quatre noms avec un `known_hosts` réduit aux lignes `@cert-authority` (une entr
             key = host_key[m]
             cert_ok = (host_ca_ok and cert is not None and cert.kind == "host" and cert.ca == host_ca_fp.fingerprint
                        and {m, f"{m}.{PUBLIC_DOMAIN}"} <= set(cert.principals) and cert.valid_at()
-                       and cert.lifetime_seconds is not None and cert.lifetime_seconds <= MAX_HOST_CERT_SECONDS
+                       and _expires_within(cert, MAX_HOST_CERT_SECONDS)
                        and key is not None and cert.public_key == key.fingerprint)
             blob = public_key_blob(host_cert_file[m])
             served = cert_ok and bool(blob) and blob in parse_keyscan_certificates(keyscan[m])
@@ -1668,7 +1754,7 @@ done
 ```
 
 L'évaluation : la CA (différente de celle des serveurs) ; `ssh-keygen -L` de `~/.ssh/deploy-cert.pub`
-(utilisateur, signé par la CA, principal `{principal}`, validité de 7 jours au plus, pour la clé
+(utilisateur, signé par la CA, principal `{principal}`, valable et expirant dans 7 jours au plus, pour la clé
 `~/.ssh/deploy`) ; dans `auth.log` de `bastion` et de `relay`, une connexion de `{deploy}` par un
 certificat de cette CA (`ED25519-CERT … CA ED25519 SHA256:…`), hors clé du stagiaire.
 """).format(principal=d.principal, sysop=SYSOP, deploy=DEPLOY)
@@ -1679,8 +1765,7 @@ certificat de cette CA (`ED25519-CERT … CA ED25519 SHA256:…`), hors clé du 
                       and (host_ca_fp is None or host_ca_fp.fingerprint != user_ca_fp.fingerprint))
         deploy_cert_ok = (user_ca_ok and deploy_cert is not None and deploy_cert.kind == "user"
                           and deploy_cert.ca == user_ca_fp.fingerprint and d.principal in deploy_cert.principals
-                          and deploy_cert.valid_at() and deploy_cert.lifetime_seconds is not None
-                          and deploy_cert.lifetime_seconds <= MAX_USER_CERT_SECONDS
+                          and deploy_cert.valid_at() and _expires_within(deploy_cert, MAX_USER_CERT_SECONDS)
                           and deploy_fp is not None and deploy_cert.public_key == deploy_fp.fingerprint)
         intern_fp = public_key_fingerprint(d.intern_pub)
         self.add_grade_element(title=no_tr("user_ca"), max_grade=1, grade_part=part6, grade=int(user_ca_ok),
@@ -1846,7 +1931,8 @@ _TRANSLATIONS = {'en': {
 
 SSH ne sert pas qu'à ouvrir un shell : dans une seule connexion chiffrée, il transporte des
 **canaux** multiplexés (sessions, flux TCP relayés, agent, SFTP). Ce TP fait suite au TP SSH (mots de
-passe, clés, `authorized_keys`, agent), dont il suppose les bases.
+passe, clés, `authorized_keys`, agent), dont il suppose les bases. Les sections suivent l'ordre des
+parties (la révocation reste à côté des certificats) ; celles marquées (bonus) ne servent qu'au bonus.
 
 | commande | ce qu'elle montre |
 |----------|-------------------|
@@ -1860,7 +1946,8 @@ passe, clés, `authorized_keys`, agent), dont il suppose les bases.
 
 SSH is not only for opening a shell: inside a single encrypted connection, it carries multiplexed
 **channels** (sessions, relayed TCP streams, agent, SFTP). This lab follows the SSH lab (passwords,
-keys, `authorized_keys`, agent) and assumes its basics.
+keys, `authorized_keys`, agent) and assumes its basics. The sections follow the order of the parts
+(revocation stays next to the certificates); those marked (bonus) are needed for the bonus only.
 
 | command | what it shows |
 |---------|---------------|
@@ -1928,7 +2015,8 @@ Host *
 
 - `Host` accepte plusieurs motifs (`*`, `?`, la négation `!`), comparés au nom **tapé** (`ssh web`),
   pas au `HostName`.
-- `Include config.d/*.conf` lit d'autres fichiers (chemins relatifs à `~/.ssh`).
+- `Include config.d/*.conf` lit d'autres fichiers (chemins relatifs à `~/.ssh`). Placez-le **en tête**
+  du fichier : écrit après une ligne `Host`, il fait partie de ce bloc et ne vaut que pour ses hôtes.
 - Le fichier doit appartenir à l'utilisateur et n'être modifiable que par lui.
 - `scp`, `sftp`, `rsync`, `git` et `ssh-copy-id` lisent le même fichier : `scp fichier web:` marche aussi.
 - `ssh -G web` affiche ce que donne la configuration (`hostname`, `user`, `proxyjump`…).
@@ -1954,7 +2042,8 @@ Host *
 
 - `Host` accepts several patterns (`*`, `?`, the negation `!`), compared with the name **typed** (`ssh web`),
   not with the `HostName`.
-- `Include config.d/*.conf` reads other files (paths relative to `~/.ssh`).
+- `Include config.d/*.conf` reads other files (paths relative to `~/.ssh`). Put it **at the top**
+  of the file: written after a `Host` line, it belongs to that block and applies to its hosts only.
 - The file must belong to the user and be writable by them only.
 - `scp`, `sftp`, `rsync`, `git` and `ssh-copy-id` read the same file: `scp file web:` works too.
 - `ssh -G web` shows what the configuration gives (`hostname`, `user`, `proxyjump`…).
@@ -1965,6 +2054,12 @@ Host *
 Une machine interne n'est souvent joignable qu'à travers une machine d'entrée, le **bastion**. Au
 lieu d'ouvrir un shell sur le bastion puis un second `ssh` (la clé ou l'agent devraient alors se
 trouver sur le bastion), on demande au client de **rebondir** :
+
+```
+ssh -J [utilisateur@]rebond1[:port][,[utilisateur@]rebond2[:port]…]  [utilisateur@]destination
+```
+
+Par exemple :
 
 ```
 ssh -J alice@gw alice@srv1.interne              # un rebond
@@ -1996,7 +2091,8 @@ Host db
     ProxyJump srv1            # rebonds en chaîne : gw, puis srv1
 ```
 
-`ProxyJump` remplace l'ancienne écriture `ProxyCommand ssh -W %h:%p gw`. Contrairement à l'*agent
+`ProxyJump` prend la même liste que `-J` (`ProxyJump rebond1[,rebond2…]`, chaque rebond étant le nom
+d'un bloc `Host` ou `[utilisateur@]hôte[:port]`) et remplace l'ancienne écriture `ProxyCommand ssh -W %h:%p gw`. Contrairement à l'*agent
 forwarding* (`ssh -A`), il ne laisse aucun accès à votre agent sur les machines intermédiaires.
 
 Le bastion doit autoriser le relais de flux (`AllowTcpForwarding`, section @@ref:server-forwarding@@).
@@ -2011,6 +2107,12 @@ stdio forwarding failed
 An internal machine is often reachable only through an entry machine, the **bastion**. Instead
 of opening a shell on the bastion and then a second `ssh` (the key or the agent would then have to
 be on the bastion), you ask the client to **jump**:
+
+```
+ssh -J [user@]jump1[:port][,[user@]jump2[:port]…]  [user@]destination
+```
+
+For example:
 
 ```
 ssh -J alice@gw alice@srv1.internal             # one jump
@@ -2042,7 +2144,8 @@ Host db
     ProxyJump srv1            # chained jumps: gw, then srv1
 ```
 
-`ProxyJump` replaces the older form `ProxyCommand ssh -W %h:%p gw`. Unlike *agent
+`ProxyJump` takes the same list as `-J` (`ProxyJump jump1[,jump2…]`, each jump being the name of a
+`Host` block or `[user@]host[:port]`) and replaces the older form `ProxyCommand ssh -W %h:%p gw`. Unlike *agent
 forwarding* (`ssh -A`), it leaves no access to your agent on the intermediate machines.
 
 The bastion must allow stream relaying (`AllowTcpForwarding`, section @@ref:server-forwarding@@).
@@ -2197,6 +2300,12 @@ A tunnel already open keeps its listening address: after changing `GatewayPorts`
     """
 
 ```
+ssh -D [adresse_écoute:]port  utilisateur@serveur
+```
+
+Exemple :
+
+```
 ssh -f -N -D 1080 alice@gw
 ```
 
@@ -2215,6 +2324,12 @@ Avec SOCKS 5, le nom peut être transmis tel quel au proxy (`socks5h`, `--socks5
 indispensable quand seuls les serveurs internes connaissent les noms. Un navigateur se règle de même
 (proxy SOCKS 5 et « DNS par le proxy »).
 """: """
+
+```
+ssh -D [bind_address:]port  user@server
+```
+
+Example:
 
 ```
 ssh -f -N -D 1080 alice@gw
@@ -2247,7 +2362,10 @@ essential when only the internal servers know the names. A browser is set up the
 | `DisableForwarding yes` | coupe tout : tunnels, agent, X11 |
 
 On place souvent ces directives dans un bloc `Match` (section @@ref:match@@) pour ne viser que certains
-comptes. Un refus apparaît côté client comme `administratively prohibited`.
+comptes. Côté client, un refus de `-L`, de `-D` ou d'un rebond s'affiche
+`channel N: open failed: administratively prohibited: open failed` ; un refus de `-R`,
+`Warning: remote port forwarding failed for listen port 2222` (`Error: …`, et `ssh` s'arrête, avec
+`-o ExitOnForwardFailure=yes`).
 """: """
 
 | directive (`sshd_config`) | effect |
@@ -2259,55 +2377,10 @@ comptes. Un refus apparaît côté client comme `administratively prohibited`.
 | `DisableForwarding yes` | cuts everything: tunnels, agent, X11 |
 
 These directives are often placed in a `Match` block (section @@ref:match@@) so as to target only some
-accounts. A refusal shows on the client side as `administratively prohibited`.
-""",
-    "Multiplexer les connexions": "Multiplexing connections",
-    """
-
-Chaque `ssh` ouvre une connexion TCP, négocie le chiffrement et s'authentifie. Le **multiplexage**
-fait passer les connexions suivantes vers le même serveur dans une connexion **maîtresse** déjà
-ouverte : elles s'ouvrent instantanément, sans nouvelle authentification.
-
-```
-Host web
-    HostName web.example.org
-    ControlMaster auto          # devenir maître s'il n'y en a pas, sinon s'y rattacher
-    ControlPath ~/.ssh/cm-%C    # la socket du maître (%C : empreinte de l'hôte, du port, du compte…)
-    ControlPersist 10m          # le maître reste 10 min après la dernière session (yes : toujours)
-```
-
-```
-ssh -O check web                             # Master running (pid=…)
-ssh -O forward -L 5000:localhost:80 web      # ajouter un tunnel au maître
-ssh -O exit web                              # fermer le maître
-```
-
-Les tunnels demandés par une connexion rattachée appartiennent au **maître** : ils disparaissent
-avec lui (fin de `ControlPersist`, `ssh -O exit`). `-o ControlMaster=no` (ou `-S none`) ouvre une
-connexion indépendante.
-""": """
-
-Each `ssh` opens a TCP connection, negotiates encryption and authenticates. **Multiplexing**
-sends the following connections to the same server through a **master** connection that is already
-open: they open instantly, without a new authentication.
-
-```
-Host web
-    HostName web.example.org
-    ControlMaster auto          # become the master if there is none, otherwise attach to it
-    ControlPath ~/.ssh/cm-%C    # the socket of the master (%C: hash of the host, the port, the account…)
-    ControlPersist 10m          # the master stays 10 min after the last session (yes: forever)
-```
-
-```
-ssh -O check web                             # Master running (pid=…)
-ssh -O forward -L 5000:localhost:80 web      # add a tunnel to the master
-ssh -O exit web                              # close the master
-```
-
-The tunnels requested by an attached connection belong to the **master**: they disappear
-with it (end of `ControlPersist`, `ssh -O exit`). `-o ControlMaster=no` (or `-S none`) opens an
-independent connection.
+accounts. On the client side, a refusal of `-L`, `-D` or a jump shows as
+`channel N: open failed: administratively prohibited: open failed`; a refusal of `-R`, as
+`Warning: remote port forwarding failed for listen port 2222` (`Error: …`, and `ssh` stops, with
+`-o ExitOnForwardFailure=yes`).
 """,
     "Pourquoi des certificats SSH ?": "Why SSH certificates?",
     """
@@ -2351,6 +2424,12 @@ Two different CAs are used, and the private key of a CA never leaves the machine
     """
 
 ```
+ssh-keygen -s clé_ca -h -I identité -n nom[,nom…] -V validité [-z série]  clé_hôte.pub
+```
+
+Exemple :
+
+```
 ssh-keygen -t ed25519 -f ca_serveurs -C "CA des serveurs"      # une seule fois
 
 # pour chaque serveur : signer sa clé publique d'hôte
@@ -2361,7 +2440,8 @@ ssh-keygen -s ca_serveurs -h -I web.example.org -n web,web.example.org -V +52w s
 - `-s` : la clé privée de la CA ; `-h` : un certificat d'**hôte** ;
 - `-I` : l'identité du certificat (libre, reprise dans les journaux) ;
 - `-n` : les *principals*, ici les noms sous lesquels on joint le serveur ; le client vérifie que le
-  nom **qu'il a tapé** y figure ;
+  nom de l'hôte **qu'il joint** y figure : le `HostName` de `~/.ssh/config` s'il y en a un, sinon le
+  nom tapé (`HostKeyAlias` remplace l'un et l'autre) ;
 - `-V` : la validité (`+52w`, `-5m:+1d`, `20270101:20280101`) ; `-z` : un numéro de série.
 
 Sur le serveur, dans un fichier de `sshd_config.d/`, puis `systemctl reload ssh` :
@@ -2377,15 +2457,32 @@ Sur le client, une ligne de `~/.ssh/known_hosts` (ou de `/etc/ssh/ssh_known_host
 utilisateurs) donne la CA et les noms pour lesquels on lui fait confiance :
 
 ```
+@cert-authority motif[,motif…]  clé_publique_de_la_ca
+```
+
+Par exemple :
+
+```
 @cert-authority web,*.example.org ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAA… CA des serveurs
 ```
 
-Les motifs sont comparés au nom tapé (`ssh web` : `web` ; `ssh web.example.org` : le nom complet).
+Les motifs sont comparés au même nom : `ssh web.example.org` cherche `web.example.org` ; `ssh web` cherche
+`web.example.org` aussi si `~/.ssh/config` donne `HostName web.example.org` pour `web`, et `web` sinon.
 Un serveur signé est alors accepté sans question, même la première fois, même réinstallé (avec un
 nouveau certificat). Si son certificat ne convient pas (CA inconnue, nom absent des *principals*,
-expiré), `ssh` se rabat sur la clé brute et sur les entrées habituelles de `known_hosts`. Les anciennes
-entrées d'un serveur se retirent avec `ssh-keygen -R serveur`.
+expiré), `ssh` se rabat sur la clé brute et sur les entrées habituelles de `known_hosts`.
+
+`known_hosts` note aussi chaque serveur sous ce nom, et Debian n'en garde qu'une empreinte
+(`HashKnownHosts yes` dans `/etc/ssh/ssh_config` : des lignes `|1|…`, que `grep` ne trouve pas). On y
+cherche un serveur avec `ssh-keygen -F nom` et on retire ses anciennes entrées avec `ssh-keygen -R nom`
+(les lignes `@cert-authority` restent).
 """: """
+
+```
+ssh-keygen -s ca_key -h -I identity -n name[,name…] -V validity [-z serial]  host_key.pub
+```
+
+Example:
 
 ```
 ssh-keygen -t ed25519 -f server_ca -C "server CA"              # once only
@@ -2398,7 +2495,8 @@ ssh-keygen -s server_ca -h -I web.example.org -n web,web.example.org -V +52w ssh
 - `-s`: the private key of the CA; `-h`: a **host** certificate;
 - `-I`: the identity of the certificate (free text, repeated in the logs);
 - `-n`: the *principals*, here the names under which the server is reached; the client checks that the
-  name **you typed** is among them;
+  name of the host **it connects to** is among them: the `HostName` of `~/.ssh/config` if there is one,
+  otherwise the name typed (`HostKeyAlias` replaces both);
 - `-V`: the validity (`+52w`, `-5m:+1d`, `20270101:20280101`); `-z`: a serial number.
 
 On the server, in a file of `sshd_config.d/`, then `systemctl reload ssh`:
@@ -2414,17 +2512,34 @@ On the client, a line of `~/.ssh/known_hosts` (or of `/etc/ssh/ssh_known_hosts`,
 user) gives the CA and the names for which it is trusted:
 
 ```
+@cert-authority pattern[,pattern…]  ca_public_key
+```
+
+For example:
+
+```
 @cert-authority web,*.example.org ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAA… server CA
 ```
 
-The patterns are compared with the name typed (`ssh web`: `web`; `ssh web.example.org`: the full name).
+The patterns are compared with the same name: `ssh web.example.org` looks up `web.example.org`; `ssh web`
+looks up `web.example.org` too when `~/.ssh/config` gives `HostName web.example.org` for `web`, and `web` otherwise.
 A signed server is then accepted without a question, even the first time, even reinstalled (with a
 new certificate). If its certificate does not fit (unknown CA, name missing from the *principals*,
-expired), `ssh` falls back on the plain key and on the usual entries of `known_hosts`. The old
-entries of a server are removed with `ssh-keygen -R server`.
+expired), `ssh` falls back on the plain key and on the usual entries of `known_hosts`.
+
+`known_hosts` also records each server under that name, and Debian keeps only a hash of it
+(`HashKnownHosts yes` in `/etc/ssh/ssh_config`: lines `|1|…`, which `grep` does not find). A server is
+looked up there with `ssh-keygen -F name` and its old entries are removed with `ssh-keygen -R name`
+(the `@cert-authority` lines stay).
 """,
     "Certificats d'utilisateur": "User certificates",
     """
+
+```
+ssh-keygen -s clé_ca -I identité -n principal[,principal…] -V validité [-z série] [-O option…]  clé.pub
+```
+
+Exemple :
 
 ```
 ssh-keygen -t ed25519 -f ca_utilisateurs -C "CA des utilisateurs"
@@ -2459,6 +2574,12 @@ Accepted publickey for www from 192.0.2.7 port 51000 ssh2: ED25519-CERT SHA256:�
 """: """
 
 ```
+ssh-keygen -s ca_key -I identity -n principal[,principal…] -V validity [-z serial] [-O option…]  key.pub
+```
+
+Example:
+
+```
 ssh-keygen -t ed25519 -f user_ca -C "user CA"
 
 # sign the public key of a user
@@ -2489,7 +2610,7 @@ The server log records the identity, the serial number and the CA:
 Accepted publickey for www from 192.0.2.7 port 51000 ssh2: ED25519-CERT SHA256:… ID alice@pc (serial 42) CA ED25519 SHA256:…
 ```
 """,
-    "Révoquer : les KRL": "Revoking: KRLs",
+    "Révoquer : les KRL (bonus)": "Revoking: KRLs (bonus)",
     """
 
 Un certificat reste valable jusqu'à sa date de fin, même si la clé est volée. On le **révoque** avec
@@ -2502,9 +2623,12 @@ ssh-keygen -k -f revoked_keys -s ca_utilisateurs.pub spec   # par série / ident
 ssh-keygen -Q -f /etc/ssh/revoked_keys cle.pub              # tester : REVOKED ou ok
 ```
 
-Sur le serveur, `RevokedKeys /etc/ssh/revoked_keys`, puis redémarrer. Une tentative avec une clé
-révoquée est notée dans le journal (`Authentication key … revoked by file …`). Si le fichier est
-illisible, sshd refuse **toutes** les clés : créez-le avant d'ajouter la directive.
+Sur le serveur, `RevokedKeys /etc/ssh/revoked_keys` dans un fichier de `sshd_config.d/`, puis
+`systemctl reload ssh`. La liste elle-même est relue à chaque connexion : la mettre à jour (`-u`) ne
+demande pas de recharger sshd. Une tentative avec une clé révoquée est notée dans le journal
+(`Authentication key … revoked by file …`). Si le fichier est illisible, sshd refuse **toutes** les
+clés : créez-le avant d'ajouter la directive (`ssh-keygen -k -f /etc/ssh/revoked_keys`, sans clé,
+crée une liste vide).
 """: """
 
 A certificate stays valid until its end date, even if the key is stolen. It is **revoked** with
@@ -2517,15 +2641,24 @@ ssh-keygen -k -f revoked_keys -s user_ca.pub spec           # by serial / identi
 ssh-keygen -Q -f /etc/ssh/revoked_keys key.pub              # test: REVOKED or ok
 ```
 
-On the server, `RevokedKeys /etc/ssh/revoked_keys`, then restart. An attempt with a revoked
-key is recorded in the log (`Authentication key … revoked by file …`). If the file is
-unreadable, sshd refuses **every** key: create it before adding the directive.
+On the server, `RevokedKeys /etc/ssh/revoked_keys` in a file of `sshd_config.d/`, then
+`systemctl reload ssh`. The list itself is read again at each connection: updating it (`-u`) does
+not require reloading sshd. An attempt with a revoked key is recorded in the log
+(`Authentication key … revoked by file …`). If the file is unreadable, sshd refuses **every**
+key: create it before adding the directive (`ssh-keygen -k -f /etc/ssh/revoked_keys`, without a key,
+creates an empty list).
 """,
     "Restreindre une clé : les options de authorized_keys": "Restricting a key: the options of authorized_keys",
     """
 
 Chaque ligne de `authorized_keys` peut commencer par des options, séparées par des virgules, sans
 espace :
+
+```
+[option[,option…]]  type  clé_publique  [commentaire]
+```
+
+Par exemple :
 
 ```
 from="192.0.2.7",restrict,command="/usr/local/bin/rapport" ssh-ed25519 AAAA… robot@pc
@@ -2547,6 +2680,12 @@ aucune commande n'est lancée et le tunnel s'ouvre : ajoutez `restrict` (ou au m
 
 Each line of `authorized_keys` may start with options, separated by commas, without
 spaces:
+
+```
+[option[,option…]]  type  public_key  [comment]
+```
+
+For example:
 
 ```
 from="192.0.2.7",restrict,command="/usr/local/bin/report" ssh-ed25519 AAAA… robot@pc
@@ -2612,6 +2751,56 @@ Match User depot                 # also: Group, Address 192.0.2.0/24, Host, Loca
   cannot write at the root of its jail: it is given a subdirectory of its own.
 - `internal-sftp` needs no file inside the jail, unlike a shell.
 - `sudo sshd -T -C user=depot,host=pc,addr=192.0.2.7` shows the configuration obtained for this account.
+""",
+    "Multiplexer les connexions (bonus)": "Multiplexing connections (bonus)",
+    """
+
+Chaque `ssh` ouvre une connexion TCP, négocie le chiffrement et s'authentifie. Le **multiplexage**
+fait passer les connexions suivantes vers le même serveur dans une connexion **maîtresse** déjà
+ouverte : elles s'ouvrent instantanément, sans nouvelle authentification.
+
+```
+Host web
+    HostName web.example.org
+    ControlMaster auto          # devenir maître s'il n'y en a pas, sinon s'y rattacher
+    ControlPath ~/.ssh/cm-%C    # la socket du maître (%C : empreinte de l'hôte, du port, du compte…)
+    ControlPersist 10m          # le maître reste 10 min après la dernière session (yes : toujours)
+```
+
+```
+ssh -O check web                             # Master running (pid=…)
+ssh -O forward -L 5000:localhost:80 web      # ajouter un tunnel au maître
+ssh -O exit web                              # fermer le maître
+```
+
+Les tunnels demandés par une connexion rattachée appartiennent au **maître** : ils disparaissent
+avec lui (fin de `ControlPersist`, `ssh -O exit`). `-S none` (ou `-o ControlPath=none`) ouvre une
+connexion indépendante ; `-o ControlMaster=no` ne suffit pas : il empêche seulement de devenir maître,
+et se rattache au maître s'il y en a un.
+""": """
+
+Each `ssh` opens a TCP connection, negotiates encryption and authenticates. **Multiplexing**
+sends the following connections to the same server through a **master** connection that is already
+open: they open instantly, without a new authentication.
+
+```
+Host web
+    HostName web.example.org
+    ControlMaster auto          # become the master if there is none, otherwise attach to it
+    ControlPath ~/.ssh/cm-%C    # the socket of the master (%C: hash of the host, the port, the account…)
+    ControlPersist 10m          # the master stays 10 min after the last session (yes: forever)
+```
+
+```
+ssh -O check web                             # Master running (pid=…)
+ssh -O forward -L 5000:localhost:80 web      # add a tunnel to the master
+ssh -O exit web                              # close the master
+```
+
+The tunnels requested by an attached connection belong to the **master**: they disappear
+with it (end of `ControlPersist`, `ssh -O exit`). `-S none` (or `-o ControlPath=none`) opens an
+independent connection; `-o ControlMaster=no` is not enough: it only prevents becoming a master,
+and attaches to the master if there is one.
 """,
     "Aide-mémoire": "Cheat sheet",
     """
@@ -3032,7 +3221,8 @@ curl -x socks5h://127.0.0.1:{port_socks} http://git.corp.lan/
 ```
 
 Réponses : `{wiki}` ; `{git}` ; `--socks5-hostname` (ou `socks5h://`). Avec `--socks5`, c'est `laptop`
-qui cherche le nom : `Could not resolve host`. L'évaluation regarde le port en écoute et passe par le
+qui cherche le nom, en vain : `curl: (97) Could not resolve proxy: 127.0.0.1` (curl nomme le proxy,
+mais c'est le nom du site qu'il n'a pas trouvé). L'évaluation regarde le port en écoute et passe par le
 proxy pour lire le wiki.
 """: """
 **Solution.**
@@ -3044,7 +3234,8 @@ curl -x socks5h://127.0.0.1:{port_socks} http://git.corp.lan/
 ```
 
 Answers: `{wiki}`; `{git}`; `--socks5-hostname` (or `socks5h://`). With `--socks5`, it is `laptop`
-that looks up the name: `Could not resolve host`. The evaluation looks at the listening port and goes
+that looks up the name, in vain: `curl: (97) Could not resolve proxy: 127.0.0.1` (curl names the proxy,
+but it is the name of the site it could not find). The evaluation looks at the listening port and goes
 through the proxy to read the wiki.
 """,
     "proxy SOCKS ouvert et fonctionnel": "SOCKS proxy open and working",
@@ -3065,7 +3256,9 @@ connecting » pour les serveurs publics de l'entreprise :
 3. Sur `laptop`, faites confiance à cette CA pour ces quatre noms (dans `~/.ssh/known_hosts` de `admin`,
    ou dans `/etc/ssh/ssh_known_hosts`).
 
-Vérifiez : après `ssh-keygen -R bastion`, `ssh bastion` ne pose plus de question (`ssh -v` affiche
+Vérifiez : retirez les anciennes entrées de `bastion` (`ssh-keygen -R bastion.example.net`, et
+`ssh-keygen -R bastion` : `known_hosts` note le nom réellement joint, le `HostName` de votre
+configuration s'il y en a un) ; `ssh bastion` ne pose plus de question (`ssh -v` affiche
 `Server host certificate`). La clé publique d'un serveur se récupère avec `scp`, la signature se fait
 sur `laptop`, où reste la clé privée de la CA.
 """: """
@@ -3080,7 +3273,9 @@ connecting" question for the public servers of the company:
 3. On `laptop`, trust this CA for these four names (in `~/.ssh/known_hosts` of `admin`,
    or in `/etc/ssh/ssh_known_hosts`).
 
-Check: after `ssh-keygen -R bastion`, `ssh bastion` no longer asks a question (`ssh -v` shows
+Check: remove the old entries of `bastion` (`ssh-keygen -R bastion.example.net`, and
+`ssh-keygen -R bastion`: `known_hosts` records the name really reached, the `HostName` of your
+configuration if there is one); `ssh bastion` no longer asks a question (`ssh -v` shows
 `Server host certificate`). The public key of a server is fetched with `scp`; the signing is done
 on `laptop`, where the private key of the CA stays.
 """,
@@ -3098,11 +3293,12 @@ for h in bastion relay; do
     sudo systemctl reload ssh"
 done
 echo "@cert-authority {names} $(cat ~/ca/host_ca.pub)" >> ~/.ssh/known_hosts
-ssh-keygen -R bastion; ssh-keygen -R relay; ssh bastion
+for n in bastion bastion.example.net relay relay.example.net; do ssh-keygen -R $n; done
+ssh bastion
 ```
 
 L'évaluation : la CA sur `laptop` ; sur chaque serveur, `ssh-keygen -L` du certificat (hôte, signé par
-cette CA, les deux noms, valable, pour la clé ed25519 du serveur) ; le certificat présenté
+cette CA, les deux noms, valable et expirant dans un an au plus, pour la clé ed25519 du serveur) ; le certificat présenté
 (`ssh-keyscan -c` depuis la machine cachée) ; enfin, sur `laptop`, une connexion stricte vers chacun des
 quatre noms avec un `known_hosts` réduit aux lignes `@cert-authority` (une entrée ordinaire ne compte pas).
 """: """
@@ -3119,11 +3315,12 @@ for h in bastion relay; do
     sudo systemctl reload ssh"
 done
 echo "@cert-authority {names} $(cat ~/ca/host_ca.pub)" >> ~/.ssh/known_hosts
-ssh-keygen -R bastion; ssh-keygen -R relay; ssh bastion
+for n in bastion bastion.example.net relay relay.example.net; do ssh-keygen -R $n; done
+ssh bastion
 ```
 
 The evaluation: the CA on `laptop`; on each server, `ssh-keygen -L` of the certificate (host, signed by
-this CA, both names, valid, for the ed25519 key of the server); the certificate presented
+this CA, both names, valid and expiring within a year, for the ed25519 key of the server); the certificate presented
 (`ssh-keyscan -c` from the hidden machine); finally, on `laptop`, a strict connection to each of the
 four names with a `known_hosts` reduced to the `@cert-authority` lines (an ordinary entry does not count).
 """,
@@ -3175,7 +3372,7 @@ done
 ```
 
 L'évaluation : la CA (différente de celle des serveurs) ; `ssh-keygen -L` de `~/.ssh/deploy-cert.pub`
-(utilisateur, signé par la CA, principal `{principal}`, validité de 7 jours au plus, pour la clé
+(utilisateur, signé par la CA, principal `{principal}`, valable et expirant dans 7 jours au plus, pour la clé
 `~/.ssh/deploy`) ; dans `auth.log` de `bastion` et de `relay`, une connexion de `{deploy}` par un
 certificat de cette CA (`ED25519-CERT … CA ED25519 SHA256:…`), hors clé du stagiaire.
 """: """
@@ -3197,7 +3394,7 @@ done
 ```
 
 The evaluation: the CA (different from the server CA); `ssh-keygen -L` of `~/.ssh/deploy-cert.pub`
-(user, signed by the CA, principal `{principal}`, validity of 7 days at most, for the key
+(user, signed by the CA, principal `{principal}`, valid and expiring within 7 days, for the key
 `~/.ssh/deploy`); in `auth.log` of `bastion` and of `relay`, a login of `{deploy}` with a
 certificate of this CA (`ED25519-CERT … CA ED25519 SHA256:…`), the intern's key excluded.
 """,

@@ -499,6 +499,23 @@ class TestCertificates:
             'Valid: from 2026-11-25T21:43:40 to 2027-11-24T21:48:40', 'Valid: after 2026-11-26T00:00:00'))
         assert after.valid_to is None and not after.valid_at() and after.lifetime_seconds is None
 
+    def test_seconds_left(self):
+        # what is left of the validity from the clock of the machine: a start in the past does not count
+        from datetime import datetime
+        from ssh import parse_ssh_certificate
+        cert = parse_ssh_certificate(HOST_CERT_L)
+        assert cert.seconds_left() == (datetime(2027, 11, 24, 21, 48, 40) - datetime(2026, 11, 25, 21, 48, 57)).total_seconds()
+        backdated = parse_ssh_certificate(HOST_CERT_L.replace('from 2026-11-25T21:43:40', 'from 2026-11-18T21:43:40'))
+        assert backdated.seconds_left() == cert.seconds_left()
+        assert backdated.lifetime_seconds == cert.lifetime_seconds + 7 * 86400
+        assert cert.seconds_left(datetime(2027, 11, 24, 21, 48, 50)) == -10
+        user = parse_ssh_certificate(USER_CERT_L)
+        assert user.now is None and user.seconds_left() is None
+        assert user.seconds_left(user.valid_from) == 86400 + 300
+        forever = parse_ssh_certificate(HOST_CERT_L.replace(
+            'Valid: from 2026-11-25T21:43:40 to 2027-11-24T21:48:40', 'Valid: forever'))
+        assert forever.seconds_left() is None
+
     def test_no_certificate(self):
         from ssh import get_ssh_certificate, parse_ssh_certificate
         assert parse_ssh_certificate('') is None
