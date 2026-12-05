@@ -53,7 +53,7 @@
     "quic.py": 52,
     "redistribution.py": 164,
     "reverse-proxy.py": 45,
-    "rip.py": 30,
+    "rip.py": 144,
     "rsyslog.py": 43,
     "scan-hardening.py": 61,
     "sdn1.py": 28,

@@ -1,14 +1,14 @@
-"""Offline tests of the RIP lab (lab/sre/_DRAFT_misc/rip.py).
+"""Offline tests of the RIP lab (lab/sre/_DRAFT_misc/rip.py): nine sites, one per part.
 
-No Docker and no FRR: a small model of the site (``World``) interprets the FRR configuration the
-lab itself writes — the frr.conf files of the ``initial`` state, then the vtysh sessions of the
-``final`` state, or a few commands a student would type —, runs the distance-vector algorithm
-with the rules of ripd (split horizon, poisoned reverse, output offsets, ECMP, authentication,
-redistribution, a rogue speaker believed on any RIP interface) and renders the outputs the
-grader reads: ``show ip rip``, ``show ip rip status``, ``ip -j route``, ``ip -j -6 route``, the
-pings and the document of the hidden probe.  Covers the data, the topology, the state ops, the
-two-pass grading contract (nothing done: 0; the final state: 100 + 6 bonus points; variants) and
-the texts.
+No Docker and no FRR: a small model of the sites (``World``) interprets the FRR configuration the lab itself
+writes — the frr.conf files of the ``initial`` state, then the vtysh sessions of any other state (``final``,
+``solve_partN``), or a few commands a student would type —, runs the distance-vector algorithm with the rules
+of ripd (split horizon, poisoned reverse, output offsets, ECMP, authentication, redistribution, a rogue
+speaker believed on any RIP interface) in every site, and renders the outputs the grader reads: ``show ip
+rip``, ``show ip rip status``, ``ip -j route``, ``ip -j -6 route``, the pings and the document of the hidden
+probe.  Covers the data, the topology, the state ops, the two-pass grading contract (nothing done: 0; the
+final state: 100 + 6 bonus points; each part alone gives its points and nothing else; variants), the texts
+and the replay of the captures of a live run (tests/mock_data/rip/untouched.json, final.json).
 """
 import ast
 import datetime
@@ -33,8 +33,10 @@ from frr import parse_kernel_routes, parse_rip_routes, parse_rip_status  # noqa:
 from rip import RIP_PROBE_PATH, rip_window  # noqa: E402
 
 _LAB_PATH = _REPO / 'lab' / 'sre' / '_DRAFT_misc' / 'rip.py'
+_MOCK_DIR = _REPO / 'tests' / 'mock_data' / 'rip'
 DEFAULT = '0.0.0.0/0'
 INFINITY = 16
+PART_MAXIMA = [9, 14, 13, 10, 11, 10, 15, 18, 6]           # part 9: bonus
 
 
 @pytest.fixture(scope='module')
@@ -89,16 +91,21 @@ def _vtysh_commands(command):
     return lines[1:-2]
 
 
+def _routers_of(lab, site):
+    return [r for r in lab.ROUTER_IFACES if lab.site_of(r) == site]
+
+
 # ---------------------------------------------------------------------------
-# a model of the site: FRR configuration -> what the grader reads
+# a model of the sites: FRR configuration -> what the grader reads
 # ---------------------------------------------------------------------------
 
 
 class Router:
     def __init__(self, name, lab, data):
         self.name = name
-        self.nets = [net for net, _attr in lab.ROUTER_IFACES[name]]          # index = eth number
-        self.ips = {net: getattr(data.ips, attr) for net, attr in lab.ROUTER_IFACES[name]}
+        self.nets = list(lab.ROUTER_IFACES[name])                           # index = eth number
+        ips = data.ips6 if lab.site_of(name) == lab.IPV6_SITE else data.ips
+        self.ips = {net: getattr(ips, lab.addr_attr(name, net)) for net in self.nets}
         self.rip = False
         self.version2 = False
         self.statements = []            # `network` statements, as written
@@ -112,6 +119,7 @@ class Router:
         self.string_of = {}             # network -> `ip rip authentication string`
         self.key_chains = {}            # name -> {key id: secret}
         self.static = {}                # prefix -> gateway (FRR static routes)
+        self.kernel_static = {}         # prefix -> gateway (routes added with `ip route add`, proto boot)
         self.redistribute_static = None
         self.default_originate = False
         self.offsets = {}               # network -> metric added on output
@@ -235,9 +243,9 @@ class Path_:
 
 
 class World:
-    """The four routers, configured from what the lab writes."""
+    """The routers of every site, configured from what the lab writes."""
 
-    def __init__(self, lab, ns, final=False):
+    def __init__(self, lab, ns, state=None):
         self.lab, self.ns, self.d = lab, ns, ns.data
         self.routers = {name: Router(name, lab, ns.data) for name in lab.ROUTER_IFACES}
         self.probe_uptime, self.probe_heartbeat_age, self.probe_answers = 600.0, 0.4, True
@@ -246,11 +254,20 @@ class World:
         initial = _state_ops(ns, 'initial')
         for name, router in self.routers.items():
             router.configure(_files(initial, 1, name)['/etc/frr/frr.conf'].splitlines())
-        if final:
-            ops = _state_ops(ns, 'final')
-            for name, router in self.routers.items():
-                for command in _cmds(ops, 1, name):
-                    router.configure(_vtysh_commands(command))
+        if state:
+            self.apply_state(state)
+
+    def apply_state(self, state):
+        """The vtysh configuration sessions of *state*, in step order (clear ip rip and the waits change
+        nothing in the model)."""
+        ops = _state_ops(self.ns, state)
+        for step, name in sorted(ops):
+            for command in _cmds(ops, step, name):
+                if command.startswith('vtysh -c "configure terminal"'):
+                    self.routers[name].configure(_vtysh_commands(command))
+                else:
+                    assert command in ('vtysh -c "clear ip rip"',) or command.startswith('sleep '), command
+        return self
 
     def configure(self, router, *lines):
         self.routers[router].configure(lines)
@@ -297,8 +314,9 @@ class World:
         return out
 
     def tables(self):
-        """{router: {prefix: [Path_]}} at the fixed point."""
+        """{router: {prefix: [Path_]}} at the fixed point (the sites never exchange anything)."""
         d, lab = self.d, self.lab
+        rogue_router = lab.NETWORKS[lab.ROGUE_LAN][0]
         tables = {name: self.local_paths(name) for name in self.routers}
         for _round in range(40):
             new = {}
@@ -306,7 +324,7 @@ class World:
                 local = self.local_paths(name)
                 candidates = {}
                 if router.rip:
-                    for link, ends in lab.TRANSIT.items():
+                    for link, ends in lab.LINKS.items():
                         if name not in ends:
                             continue
                         peer = ends[0] if ends[1] == name else ends[1]
@@ -317,12 +335,13 @@ class World:
                             if metric + 1 < INFINITY:
                                 candidates.setdefault(prefix, []).append(
                                     Path_(metric + 1, 'R', 'n', net=link, via=peer, source=source, nexthop=source))
-                    # the rogue speaker of lan3 is believed on any interface RIP runs on
-                    if (self.rogue and name == 'r3' and 'lan3' in router.enabled and 'lan3' not in router.deaf
-                            and router.key('lan3') is None):
+                    # the rogue speaker is believed on any interface RIP runs on, a passive one included
+                    rogue_lan = lab.ROGUE_LAN
+                    if (self.rogue and name == rogue_router and rogue_lan in router.enabled
+                            and rogue_lan not in router.deaf and router.key(rogue_lan) is None):
                         rogue = str(d.ips.intruder.ip)
                         candidates.setdefault(str(d.nets.ghost), []).append(
-                            Path_(2, 'R', 'n', net='lan3', via='intruder', source=rogue, nexthop=rogue))
+                            Path_(2, 'R', 'n', net=rogue_lan, via='intruder', source=rogue, nexthop=rogue))
                 table = dict(local)
                 for prefix, paths in candidates.items():
                     if prefix in local:
@@ -342,10 +361,12 @@ class World:
     def kernel(self, router, tables):
         """ip -j route of *router* as a list of dicts."""
         r, routes = self.routers[router], []
-        for prefix, gateway in r.static.items():
-            net = next(n for n, ip in r.ips.items() if gateway in ip.network)
-            routes.append({'dst': 'default' if prefix == DEFAULT else prefix, 'gateway': str(gateway),
-                           'dev': r.eth(net), 'protocol': 'static', 'metric': 20})
+        for statics, protocol in ((r.static, 'static'), (r.kernel_static, 'boot')):
+            for prefix, gateway in statics.items():
+                net = next(n for n, ip in r.ips.items() if gateway in ip.network)
+                routes.append({'dst': 'default' if prefix == DEFAULT else prefix, 'gateway': str(gateway),
+                               'dev': r.eth(net), 'protocol': protocol, **({'metric': 20} if protocol == 'static'
+                                                                        else {})})
         for net, ip in r.ips.items():
             routes.append({'dst': str(ip.network), 'dev': r.eth(net), 'protocol': 'kernel', 'scope': 'link',
                            'prefsrc': str(ip.ip)})
@@ -363,40 +384,50 @@ class World:
                     {'gateway': p.nexthop, 'dev': r.eth(p.net), 'weight': 1, 'flags': []} for p in learned]})
         return routes
 
-    def ripng_complete(self):
-        return all(set(r.nets) - {'wan'} <= r.ripng for r in self.routers.values())
+    def ripng_learns(self, router, net):
+        """*router* of the IPv6 site learns the LAN *net* of its neighbour through RIPng."""
+        lab = self.lab
+        link = next(n for n in lab.LINKS if lab.site_of(n) == lab.IPV6_SITE)
+        peer = next(p for p in lab.LINKS[link] if p != router)
+        me, other = self.routers[router], self.routers[peer]
+        return link in me.ripng and link in other.ripng and net in other.ripng and net in other.nets
 
     def kernel6(self, router):
         r, routes = self.routers[router], []
         for net in r.nets:
-            if net != 'wan':
-                routes.append({'dst': str(getattr(self.d.nets6, net)), 'dev': r.eth(net), 'protocol': 'kernel',
-                               'metric': 256, 'pref': 'medium'})
-        if self.ripng_complete():
-            for net in self.lab.SITE_NETS:
-                if net not in r.nets:
-                    routes.append({'dst': str(getattr(self.d.nets6, net)), 'gateway': 'fe80::42:acff:fe11:2',
-                                   'dev': 'eth1', 'protocol': 'ripng', 'metric': 20, 'pref': 'medium'})
+            routes.append({'dst': str(getattr(self.d.nets6, net)), 'dev': r.eth(net), 'protocol': 'kernel',
+                           'metric': 256, 'pref': 'medium'})
+        for net in self.lab.NETWORKS:
+            if self.lab.site_of(net) == self.lab.IPV6_SITE and net not in r.nets and self.ripng_learns(router, net):
+                routes.append({'dst': str(getattr(self.d.nets6, net)), 'gateway': 'fe80::42:acff:fe11:2',
+                               'dev': 'eth1', 'protocol': 'ripng', 'metric': 20, 'pref': 'medium'})
         return routes
 
     # -- forwarding (the pings) -------------------------------------------------
 
     def _owner(self, address):
-        """(machine, network it sits on) of an IPv4 address the grader pings."""
-        d = self.d
-        for host, (_router, router_attr) in self.lab.HOST_ROUTER.items():
-            if address == getattr(d.ips, host).ip:
-                return host, router_attr.split('_')[1]
+        """(machine, network of a host) of an IPv4 address the grader pings."""
+        d, lab = self.d, self.lab
+        for host, (net, _gw) in lab.HOSTS.items():
+            if lab.site_of(host) != lab.IPV6_SITE and address == getattr(d.ips, host).ip:
+                return host, net
+        for name, r in self.routers.items():
+            if any(address == ip.ip for ip in r.ips.values()):
+                return name, None
         if address in d.nets.vmnet:
             return 'vm', None
-        if address in self.lab.INTERNET:
+        if address in lab.INTERNET:
             return 'internet', None
         raise AssertionError(f"unknown ping destination {address}")
 
     def _forward(self, router, address, tables):
         """True when a packet for *address* entering *router* is delivered."""
+        lab, d = self.lab, self.d
         owner, lan = self._owner(address)
+        hv, isp = getattr(d.ips, lab.HYPERVISOR).ip, getattr(d.ips, lab.ISP).ip
         for _hop in range(20):
+            if router == owner:
+                return True
             routes = parse_kernel_routes(json.dumps(self.kernel(router, tables)))
             matches = [p for p in routes if address in IPv4Network(p)]
             if not matches:
@@ -404,26 +435,36 @@ class World:
             best = max(matches, key=lambda p: IPv4Network(p).prefixlen)
             gateways = [gw for gw, _dev in routes[best]['nexthops']]
             if gateways == [None]:                                    # connected: delivered on the LAN
-                return lan is not None and str(getattr(self.d.nets, lan)) == best
+                return lan is not None and str(getattr(d.nets, lan)) == best
             gateway = IPv4Address(gateways[0])
-            if gateway == self.d.ips.hv.ip:
-                return owner in ('vm', 'hv')
-            if gateway == self.d.ips.isp.ip:
+            if gateway == hv:
+                return owner in ('vm', lab.HYPERVISOR)
+            if gateway == isp:
                 return owner == 'internet'
-            if gateway == self.d.ips.intruder.ip:
+            if gateway == d.ips.intruder.ip:
                 return False
             router = next(name for name, r in self.routers.items() if gateway in [ip.ip for ip in r.ips.values()])
         return False
 
     def ping(self, src, address, tables):
         """*src* (a host) gets an answer from *address*."""
+        lab = self.lab
         if address.version == 6:
-            return self.ripng_complete()
-        first = self.lab.HOST_ROUTER[src][0]
+            r1, r2 = (r for r in lab.ROUTER_IFACES if lab.site_of(r) == lab.IPV6_SITE)
+            lan_of = {r: next(n for n in lab.ROUTER_IFACES[r] if lab.code_of(n).startswith('lan')) for r in (r1, r2)}
+            return self.ripng_learns(r1, lan_of[r2]) and self.ripng_learns(r2, lan_of[r1])
+        first = lab.HOSTS[src][1]
         if not self._forward(first, address, tables):
             return False
         owner, _lan = self._owner(address)
-        back = {'vm': 'r3', 'internet': 'r4'}.get(owner) or self.lab.HOST_ROUTER[owner][0]
+        if owner in self.routers:
+            back = owner
+        elif owner == 'vm':
+            back = lab.HOSTS[lab.HYPERVISOR][1]
+        elif owner == 'internet':
+            back = 'dfl_r2'
+        else:
+            back = lab.HOSTS[owner][1]
         return self._forward(back, getattr(self.d.ips, src).ip, tables)
 
     # -- outputs ----------------------------------------------------------------
@@ -502,7 +543,7 @@ class World:
                            for prefix, metric in self.announcement(tables, name, net).items()}
                 sources[str(r.ips[net].ip)] = {'age': age, 'packets': 40, 'version': 2, 'dst': '224.0.0.9',
                                                'auth': auth, 'requests': 1, 'unicast': 0, 'entries': entries}
-            if net == 'lan3' and self.rogue:
+            if net == self.lab.ROGUE_LAN and self.rogue:
                 sources[str(self.d.ips.intruder.ip)] = {
                     'age': 0.7, 'packets': 300, 'version': 2, 'dst': '224.0.0.9', 'auth': {'type': 'none'},
                     'requests': 0, 'unicast': 0,
@@ -528,14 +569,15 @@ class World:
             return json.dumps(self.kernel(machine, tables)), 0
         if command == 'ip -j -6 route show':
             return json.dumps(self.kernel6(machine)), 0
-        if command in ('vtysh -c "show running-config"', 'vtysh -c "show ip route"'):
+        if command in ('vtysh -c "show running-config"', 'vtysh -c "show ip route"', 'vtysh -c "show ipv6 route"'):
             return 'Building configuration...\n', 0
         raise AssertionError(f"unexpected command on {machine}: {command}")
 
 
-def _simulate(lab, data, tmp_pub_dir, world=None, final=True, instructor_mode=False, answers=True):
-    """Multi-pass grade() like run_tests(): returns (grade, net_scheme).  *world*: a function
-    ``World -> None`` changing the model after it was configured (the final state when *final*)."""
+def _simulate(lab, data, tmp_pub_dir, world=None, state='final', instructor_mode=False, answers=True):
+    """Multi-pass grade() like run_tests(): returns (grade, net_scheme).  *state*: the state applied on top
+    of `initial` (None: nothing); *world*: a function ``World -> None`` changing the model afterwards;
+    *answers*: the cheat answers of *state* (True), of another state (its name), or none (False)."""
     name = _running_name()
     marker = Path(params.instructor_mode_marker_filename(name))
     if instructor_mode:
@@ -544,12 +586,13 @@ def _simulate(lab, data, tmp_pub_dir, world=None, final=True, instructor_mode=Fa
     elif marker.exists():
         marker.unlink()
     ns = lab.NetScheme(data=data, running_lab_name=name)
-    model = World(lab, ns, final=final)
+    model = World(lab, ns, state=state)
     if world is not None:
         world(model)
     tables = model.tables()
     ns = lab.NetScheme(data=data, running_lab_name=name)
     grade = lab.Grade(net_scheme=ns)
+    cheat_state = (state or 'final') if answers is True else answers
     keys, step = None, 1
     while True:
         grade.reset_before_grade()
@@ -557,8 +600,8 @@ def _simulate(lab, data, tmp_pub_dir, world=None, final=True, instructor_mode=Fa
         current = {(m, s): set(cmds) for (m, s), cmds in grade.get_tests().items()}
         if keys is None:
             keys = current
-            if answers:
-                grade._answers = dict(grade.get_cheat_answers('final') or {})
+            if cheat_state:
+                grade._answers = dict(grade.get_cheat_answers(cheat_state) or {})
         else:
             assert current == keys, "the registered tests changed between two passes"
         if step > grade.max_step:
@@ -596,24 +639,21 @@ def _lost(grade):
     return {title for title, (got, best) in _grades(grade).items() if got != best}
 
 
-def _part(grade, key):
-    """Points earned in the grade part *key* (``part3``)."""
-    title = next(str(p.title) for p in grade.get_grade_parts() if str(p.title) == key)
-    return sum(e.grade for e in grade.get_grade_list() if str(e.grade_part) == title)
+def _parts(grade):
+    """Points earned in each grade part, part1 ... part9."""
+    points = {str(p.title): 0 for p in grade.get_grade_parts()}
+    for e in grade.get_grade_list():
+        points[str(e.grade_part)] += e.grade
+    return [points[f'part{n}'] for n in range(1, 10)]
 
 
-# what a student types, part by part (the solutions of the instructor texts)
-def _part1(w):
-    w.configure('r1', 'router rip', f'network {w.d.nets.lan1}', 'exit')
-
-
-def _part2(w):
-    d = w.d
-    w.configure('r3', 'router rip', 'version 2', f'network {d.nets.lan3}', f'network {d.nets.l13}',
-                f'network {d.nets.l23}', f'network {d.nets.l34}', 'exit')
-    w.configure('r4', 'router rip', 'version 2', f'network {d.nets.l14}', f'network {d.nets.l34}', 'exit')
-    w.configure('r1', 'router rip', f'network {d.nets.l13}', f'network {d.nets.l14}', 'exit')
-    w.configure('r2', 'router rip', f'network {d.nets.l23}', 'exit')
+def _solve(lab, ns, part):
+    """World -> None: the reference solution of *part* (its vtysh lines, as the lab registers them)."""
+    def apply(w):
+        for _step, routers in sorted(lab.NetScheme._solution(ns, part).items()):
+            for router, lines in routers.items():
+                w.configure(router, *lines)
+    return apply
 
 
 # ---------------------------------------------------------------------------
@@ -631,75 +671,109 @@ class TestData:
             assert (d.update_timer, d.timeout_timer, d.garbage_timer) in lab.TIMER_PRESETS
             assert 5 <= d.update_timer and d.timeout_timer == 3 * d.update_timer
             # the backup link must lose against the ring (metric 3), without reaching infinity
-            assert 2 + d.backup_offset > 3 and d.static_metric + d.backup_offset + 2 < INFINITY
+            assert 2 + d.backup_offset > 3 and 2 + d.backup_offset < INFINITY
             assert 2 <= d.key_id <= 255 and len(d.key_secret) <= 16 and d.key_secret.isalnum()
 
     def test_addressing(self, lab):
         for d in [lab.Data.generate() for _ in range(40)]:
-            site = d.nets.site
-            assert site.prefixlen == 16 and site.subnet_of(IPv4Network('10.0.0.0/8'))
-            assert site != IPv4Network('10.0.0.0/16')
-            for net, octet in lab.SITE_OCTETS.items():
+            seconds = []
+            for site, part in lab.SITES.items():
+                if site == lab.IPV6_SITE:
+                    assert not hasattr(d.nets, site)
+                    continue
+                block = getattr(d.nets, site)
+                second = int(str(block.network_address).split('.')[1])
+                assert block.prefixlen == 16 and block.subnet_of(IPv4Network('10.0.0.0/8')) and second % 16 == part
+                assert second >= 16                     # never 10.0 nor 10.1: the examples of the course
+                seconds.append(second)
+            assert len({s - s % 16 for s in seconds}) == 1
+            for net in lab.NETWORKS:
+                site = lab.site_of(net)
+                if site == lab.IPV6_SITE:
+                    assert str(getattr(d.nets6, net)).endswith(f":{lab.octet_of(net)}::/64")
+                    assert getattr(d.nets6, net).subnet_of(d.nets6.ng)
+                    continue
                 prefix = getattr(d.nets, net)
-                assert prefix.subnet_of(site) and int(str(prefix.network_address).split('.')[2]) == octet
-                assert prefix.prefixlen == (24 if net in lab.LANS else 30)
-                assert str(getattr(d.nets6, net)).endswith(f":{octet}::/64")
-            assert d.nets.vmnet.subnet_of(site) and d.nets.vmnet not in [getattr(d.nets, n) for n in lab.SITE_NETS]
-            for outside in (d.nets.wan, d.nets.ghost):
+                if net == lab.WAN:
+                    assert prefix.prefixlen == 30 and not prefix.overlaps(IPv4Network('10.0.0.0/8'))
+                    continue
+                assert prefix.subnet_of(getattr(d.nets, site))
+                assert int(str(prefix.network_address).split('.')[2]) == lab.octet_of(net)
+                assert prefix.prefixlen == (24 if lab.code_of(net).startswith('lan') else 30)
+                for router in lab.NETWORKS[net]:
+                    assert getattr(d.ips, lab.addr_attr(router, net)).ip in prefix
+            assert d.nets.vmnet.subnet_of(d.nets.red)
+            assert d.nets.vmnet not in [getattr(d.nets, n) for n in lab.NETWORKS if lab.site_of(n) == 'red']
+            for outside in (getattr(d.nets, lab.WAN), d.nets.ghost):
                 assert not outside.overlaps(IPv4Network('10.0.0.0/8'))
                 assert not outside.overlaps(IPv4Network('172.17.0.0/16')) and outside.is_private
-            assert d.ips.vm.ip in d.nets.vmnet and d.ips.intruder.ip in d.nets.lan3
+            assert d.ips.vm.ip in d.nets.vmnet and d.ips.intruder.ip in getattr(d.nets, lab.ROGUE_LAN)
+            for host, (net, _gw) in lab.HOSTS.items():
+                ips, nets = (d.ips6, d.nets6) if lab.site_of(host) == lab.IPV6_SITE else (d.ips, d.nets)
+                assert getattr(ips, host).ip in getattr(nets, net)
             addresses = [ip.ip for ip in vars(d.ips).values()]
             assert len(addresses) == len(set(addresses))
-            for router, ifaces in lab.ROUTER_IFACES.items():
-                for net, attr in ifaces:
-                    assert getattr(d.ips, attr).ip in getattr(d.nets, net)
-                    if net != 'wan':
-                        assert str(getattr(d.ips6, attr).ip).endswith(f"::{router[1:]}")
-            assert not hasattr(d.ips6, 'r4_wan')
-            assert str(d.ips6.pc1.ip).endswith('::100') and d.ips6.hv.ip in d.nets6.lan3
+            for router in _routers_of(lab, lab.IPV6_SITE):
+                for net in lab.ROUTER_IFACES[router]:
+                    assert str(getattr(d.ips6, lab.addr_attr(router, net)).ip).endswith(f"::{router[-1]}")
+                    assert not hasattr(d.ips, lab.addr_attr(router, net))
+            assert str(d.ips6.ng_h1.ip).endswith('::100') and set(vars(d.ips6)) == {
+                'ng_r1_lan1', 'ng_r1_l12', 'ng_r2_lan2', 'ng_r2_l12', 'ng_h1'}
 
 
 class TestTopology:
     def test_machines(self, lab, data):
         ns = lab.NetScheme(data=data, running_lab_name=_running_name())
-        assert set(ns.get_machine_names()) == {'r1', 'r2', 'r3', 'r4', 'pc1', 'pc2', 'hv', 'isp', 'probe', 'intruder'}
+        names = set(ns.get_machine_names())
+        assert names == set(lab.ROUTER_IFACES) | set(lab.HOSTS) | {lab.ISP, 'probe', 'intruder'}
+        assert len(names) == 34 and len(lab.ROUTER_IFACES) == 22
+        assert set(lab.SITES) == {lab.site_of(m) for m in names - {'probe', 'intruder'}}
         specs = lab.NetScheme._machine_specs
         for router in lab.ROUTER_IFACES:
             assert specs[router]['image'].startswith('sysreseval/netdev13:')
-            assert 'net.ipv6.conf.all.keep_addr_on_down=1' in specs[router]['sysctls']
+        for machine in [*lab.ROUTER_IFACES, *lab.HOSTS]:
+            assert specs[machine]['ipv6'] is (lab.site_of(machine) == lab.IPV6_SITE)
         for hidden in ('probe', 'intruder'):
             assert specs[hidden] == {'hidden': True, 'allow_connection': False, 'ipv6': False}
-        assert specs['isp']['allow_connection'] is False and specs['isp']['ipv6'] is False
-        assert lab.ipv6 is True and lab.export_kathara_project is False
+        assert specs[lab.ISP]['allow_connection'] is False and specs[lab.ISP]['ipv6'] is False
+        assert not hasattr(lab, 'ipv6') and lab.export_kathara_project is False
+        assert set(lab.TO_CONFIGURE) <= set(lab.ROUTER_IFACES)
+        # every site has a router to configure, and its part a grade part
+        assert {lab.site_of(r) for r in lab.TO_CONFIGURE} == set(lab.SITES)
+
+    def test_sites_are_separate(self, lab):
+        """No network joins two sites: each site is a RIP domain of its own."""
+        for net, members in lab._TOPOLOGY.items():
+            sites = {lab.site_of(m) for m in members if m not in ('probe', 'intruder')}
+            assert sites == {lab.site_of(net)}, net
+        for link, ends in lab.LINKS.items():
+            assert len(ends) == 2 and {lab.site_of(r) for r in ends} == {lab.site_of(link)}
 
     def test_interfaces_follow_the_tables(self, lab):
-        for router, ifaces in lab.ROUTER_IFACES.items():
-            for n, (net, attr) in enumerate(ifaces):
-                assert lab._TOPOLOGY[net][router] == n and attr == f"{router}_{net}"
-                assert lab.iface(router, net) == f"eth{n}"
-        # the probe listens on every site network, in the order of PROBE_IFACES, and nowhere else
-        assert list(lab.PROBE_IFACES) == lab.SITE_NETS
+        for router, nets in lab.ROUTER_IFACES.items():
+            for n, net in enumerate(nets):
+                assert lab._TOPOLOGY[net][router] == n and lab.iface(router, net) == f"eth{n}"
+        # the probe listens on the graded networks, in the order of PROBE_IFACES, and nowhere else
+        assert lab.PROBE_NETS == ['cvg_l12', 'pas_lan1', 'pas_lan2', 'pas_lan3', 'met_l13', 'sec_l12']
         for net, interface in lab.PROBE_IFACES.items():
             assert f"eth{lab._TOPOLOGY[net]['probe']}" == interface
-        assert 'probe' not in lab._TOPOLOGY['wan'] and lab._TOPOLOGY['lan3']['intruder'] == 0
-        for link, ends in lab.TRANSIT.items():
-            assert set(lab._TOPOLOGY[link]) == set(ends) | {'probe'}
-        for lan, router in lab.LANS.items():
-            assert lab._TOPOLOGY[lan][router] == 0
+        assert {net for net, members in lab._TOPOLOGY.items() if 'probe' in members} == set(lab.PROBE_NETS)
+        assert {net for net, members in lab._TOPOLOGY.items() if 'intruder' in members} == {lab.ROGUE_LAN}
+        assert lab._TOPOLOGY[lab.WAN] == {'dfl_r2': 1, lab.ISP: 0}
 
     def test_net_config(self, lab, data):
         ns = lab.NetScheme(data=data, running_lab_name=_running_name())
-        assert ns.net_config['probe'] == [([], [])] * 8                    # up, without any address
+        assert ns.net_config['probe'] == [([], [])] * 6                    # up, without any address
         assert ns.net_config['intruder'] == [([data.ips.intruder], [])]
-        assert ns.net_config['r4'][2] == ([data.ips.r4_wan], [])           # no IPv6 towards the ISP
-        assert ns.net_config['r1'][1] == ([data.ips.r1_l12, data.ips6.r1_l12], [])
-        addresses, routes = ns.net_config['pc1'][0]
-        assert addresses == [data.ips.pc1, data.ips6.pc1]
-        assert [str(net) for net, _gw in routes] == ['0.0.0.0/0', '::/0']
-        assert [gw for _net, gw in routes] == [data.ips.r1_lan1.ip, data.ips6.r1_lan1.ip]
-        isp_addresses, isp_routes = ns.net_config['isp'][0]
-        assert isp_addresses == [data.ips.isp, lab.INTERNET_HOST] and isp_routes == [(data.nets.site, data.ips.r4_wan.ip)]
+        assert ns.net_config['dfl_r2'] == [([data.ips.dfl_r2_l12], []), ([data.ips.dfl_r2_wan], [])]
+        assert ns.net_config['ng_r1'] == [([data.ips6.ng_r1_lan1], []), ([data.ips6.ng_r1_l12], [])]
+        addresses, routes = ns.net_config['dis_h1'][0]
+        assert addresses == [data.ips.dis_h1] and routes == [(IPv4Network('0.0.0.0/0'), data.ips.dis_r1_lan1.ip)]
+        addresses6, routes6 = ns.net_config['ng_h1'][0]
+        assert addresses6 == [data.ips6.ng_h1] and [str(net) for net, _gw in routes6] == ['::/0']
+        isp_addresses, isp_routes = ns.net_config[lab.ISP][0]
+        assert isp_addresses == [data.ips.dfl_isp, lab.INTERNET_HOST]
+        assert isp_routes == [(data.nets.dfl, data.ips.dfl_r2_wan.ip)]
 
 
 # ---------------------------------------------------------------------------
@@ -719,20 +793,27 @@ class TestStates:
             assert 'ripd=yes' in files['/etc/frr/daemons'] and 'ripngd=yes' in files['/etc/frr/daemons']
             assert 'ospfd=no' in files['/etc/frr/daemons']
             assert files['/etc/frr/vtysh.conf'] == 'service integrated-vtysh-config\n'
-            assert f'sysctl -w net.ipv4.ip_forward=1' in _cmds(ops, 1, router)
+            assert 'sysctl -w net.ipv4.ip_forward=1' in _cmds(ops, 1, router)
         conf = {router: _files(ops, 1, router)['/etc/frr/frr.conf'] for router in lab.ROUTER_IFACES}
-        assert f' network {data.nets.l12}\n' in conf['r1'] and str(data.nets.lan1) not in conf['r1']
-        assert f' network {data.nets.l12}\n' in conf['r2'] and f' network {data.nets.lan2}\n' in conf['r2']
-        assert 'router rip' not in conf['r3'] and 'router rip' not in conf['r4']
-        assert f'ip route 0.0.0.0/0 {data.ips.isp.ip}\n' in conf['r4']
-        for router in ('r1', 'r2'):
+        for router in lab.ROUTER_IFACES:
+            nets = lab.INITIAL_RIP.get(router)
+            if nets is None:
+                assert 'router rip' not in conf[router], router
+                continue
             assert ' version 2\n' in conf[router]
-        for host in lab.HOST_ROUTER:
+            assert re.findall(r'^ network (\S+)$', conf[router], flags=re.M) == [str(getattr(data.nets, n)) for n in nets]
+        assert 'router rip' not in conf['ext_r3'] and 'router ripng' not in conf['ng_r1']
+        assert str(data.nets.dis_lan1) not in conf['dis_r1'] and str(data.nets.ext_l23) not in conf['ext_r2']
+        assert str(data.nets.dfl_wan) not in conf['dfl_r2']
+        assert f'ip route 0.0.0.0/0 {data.ips.dfl_isp.ip}\n' in conf['dfl_r2']
+        assert ' passive-interface eth0\n' in conf['sec_r2'] and 'passive' not in conf['sec_r1']
+        for host in lab.HOSTS:
             assert 'sysctl -w net.ipv4.ip_forward=0' in _cmds(ops, 1, host)
-            assert 'sysctl -w net.ipv6.conf.all.forwarding=0' in _cmds(ops, 1, host)
-        assert f'ip addr add {data.ips.vm} dev lo' in _cmds(ops, 1, 'hv')
-        for router in lab.TRANSIT[lab.BACKUP_LINK]:
-            assert f'tc qdisc replace dev {lab.iface(router, lab.BACKUP_LINK)} root netem delay 20ms' in _cmds(ops, 1, router)
+            assert ('sysctl -w net.ipv6.conf.all.forwarding=0' in _cmds(ops, 1, host)) is (host == 'ng_h1')
+        assert f'ip addr add {data.ips.vm} dev lo' in _cmds(ops, 1, lab.HYPERVISOR)
+        for router in lab.LINKS[lab.BACKUP_LINK]:
+            assert f'tc qdisc replace dev {lab.iface(router, lab.BACKUP_LINK)} root netem delay 20ms' in _cmds(
+                ops, 1, router)
 
     def test_hidden_machines(self, lab, data):
         ns = lab.NetScheme(data=data, running_lab_name=_running_name())
@@ -745,65 +826,81 @@ class TestStates:
         listen = _cmds(ops, 1, 'probe')[-1]
         assert f'python3 {RIP_PROBE_PATH} listen ' in listen
         spec = rip_probe._spec(listen.rstrip("'").split()[-1])
-        assert spec == {'interfaces': [f'eth{n}' for n in range(8)], 'keys': {str(data.key_id): data.key_secret}}
-        assert [c for c in _cmds(ops, 1, 'probe') if c.startswith('ip ')] == [f'ip link set eth{n} up' for n in range(8)]
+        assert spec == {'interfaces': [f'eth{n}' for n in range(6)], 'keys': {str(data.key_id): data.key_secret}}
+        assert [c for c in _cmds(ops, 1, 'probe') if c.startswith('ip ')] == [f'ip link set eth{n} up' for n in range(6)]
         announce = _cmds(ops, 1, 'intruder')[-1]
         assert rip_probe._spec(announce.rstrip("'").split()[-1]) == {
             'source': str(data.ips.intruder.ip), 'interval': lab.GHOST_INTERVAL, 'routes': [[str(data.nets.ghost), 1]]}
-        # the rogue announcements must outpace the shortest timeout of `timers basic`
         assert lab.GHOST_INTERVAL < 5
-        # nothing a student can read names a hidden machine or what it announces
-        for machine in list(lab.ROUTER_IFACES) + list(lab.HOST_ROUTER):
+        # nothing a student can read names a hidden machine or what it announces; each site its own names
+        for machine in list(lab.ROUTER_IFACES) + list(lab.HOSTS):
             hosts = _files(ops, 1, machine)['/etc/hosts']
             assert str(data.ips.intruder.ip) not in hosts and 'intruder' not in hosts and 'probe' not in hosts
-            assert f"{data.ips.vm.ip}\tvm\n" in hosts and "203.0.113.1\tinternet\n" in hosts
-            assert f"{data.ips.r3_l23.ip}\tr3-eth2\n" in hosts and f"{data.ips6.hv.ip}\thv-v6\n" in hosts
-        assert '/etc/hosts' not in _files(ops, 1, 'isp')
+            names = set(re.findall(r'\t(\S+)', hosts)) - {'localhost', 'ip6-localhost'}
+            assert {lab.site_of(n) for n in names if n not in ('vm', 'internet')} == {lab.site_of(machine)}, machine
+        red = _files(ops, 1, 'red_h2')['/etc/hosts']
+        assert f"{data.ips.vm.ip}\tvm\n" in red and f"{data.ips.red_r3_l23.ip}\tred_r3-eth1\n" in red
+        dfl = _files(ops, 1, 'dfl_h1')['/etc/hosts']
+        assert "203.0.113.1\tinternet\n" in dfl and f"{data.ips.dfl_isp.ip}\tdfl_isp\n" in dfl
+        assert f"{data.ips6.ng_r2_lan2.ip}\tng_r2\tng_r2-eth0\n" in _files(ops, 1, 'ng_h1')['/etc/hosts']
+        assert '/etc/hosts' not in _files(ops, 1, lab.ISP)
 
-    def test_final(self, lab, data):
+    def test_final_is_every_solution(self, lab, data):
         ns = lab.NetScheme(data=data, running_lab_name=_running_name())
-        ops = _state_ops(ns, 'final')
-        assert set(ops) == {(step, router) for step in (1, 2, 3) for router in lab.ROUTER_IFACES} | {(4, 'r1')}
-        for router in lab.ROUTER_IFACES:
-            (command,) = _cmds(ops, 1, router)
-            lines = _vtysh_commands(command)
-            assert lines[:5] == [f'key chain {lab.KEY_CHAIN}', f'key {data.key_id}', f'key-string {data.key_secret}',
-                                 'exit', 'exit']
-            assert f'timers basic {data.update_timer} {data.timeout_timer} {data.garbage_timer}' in lines
-            assert '"' not in ' '.join(lines)
-        # the routes are cleared on the four routers at once, twice (a router cleared alone learns
-        # the rogue route again from its neighbours); the wait covers a whole window
-        for step in (2, 3):
-            for router in lab.ROUTER_IFACES:
-                assert _cmds(ops, step, router) == ['vtysh -c "clear ip rip"']
-        (wait,) = _cmds(ops, 4, 'r1')
-        assert int(wait.split()[1]) > rip_window(data.update_timer) and int(wait.split()[1]) < 60
-        r3 = _vtysh_commands(_cmds(ops, 1, 'r3')[0])
-        assert f'ip route {data.nets.vmnet} {data.ips.hv.ip}' in r3
-        assert f'redistribute static metric {data.static_metric}' in r3 and 'ip rip receive version none' in r3
-        assert f'offset-list {lab.OFFSET_ACL} out {data.backup_offset} eth1' in r3 and 'allow-ecmp' in r3
-        r4 = _vtysh_commands(_cmds(ops, 1, 'r4')[0])
-        assert 'default-information originate' in r4 and 'passive-interface eth0' not in r4
-        assert not any('eth2' in line for line in r4)                       # nothing on wan
-        r1 = _vtysh_commands(_cmds(ops, 1, 'r1')[0])
-        assert r1.count('ip rip authentication mode md5') == 3 and 'ip rip split-horizon poisoned-reverse' in r1
+        final = _state_ops(ns, 'final')
+        configured = {(step, m): cmds for (step, m), cmds in final.items() if step <= 2}
+        expected = {}
+        for part in range(1, 10):
+            for step, routers in ns._solution(part).items():
+                for router, lines in routers.items():
+                    expected.setdefault((step, router), []).append(lines)
+        assert {key: [_vtysh_commands(c) for c in _cmds(configured, *key)] for key in configured} == expected
+        # the routes are cleared on both routers of the met and sec sites at once, twice; one wait
+        for step in (3, 4):
+            assert {m for s, m in final if s == step} == {'met_r1', 'met_r3', 'sec_r1', 'sec_r2'}
+            for router in ('met_r1', 'met_r3', 'sec_r1', 'sec_r2'):
+                assert _cmds(final, step, router) == ['vtysh -c "clear ip rip"']
+        ((step, sleeper),) = [key for key in final if key[0] == 5]
+        (wait,) = _cmds(final, 5, sleeper)
+        assert int(wait.split()[1]) == rip_window(30) + 8 and int(wait.split()[1]) > rip_window(data.update_timer) + 8
+        for (step, _m), op_list in final.items():
+            for command in _cmds(final, step, _m):
+                assert '"' not in ' '.join(_vtysh_commands(command)) if command.startswith('vtysh -c "conf') else True
+
+    def test_solve_states_touch_their_site_only(self, lab, data):
+        ns = lab.NetScheme(data=data, running_lab_name=_running_name())
+        for site, part in lab.SITES.items():
+            ops = _state_ops(ns, f'solve_part{part}')
+            machines = {m for _step, m in ops}
+            assert machines and machines <= set(_routers_of(lab, site)), (part, machines)
+            assert machines <= set(lab.TO_CONFIGURE), (part, machines)
+            state = getattr(lab.NetScheme, f'solve_part{part}')
+            assert state._sre_state_user_allowed is False
+            description = state._sre_state_description
+            assert {'fr', 'en', 'de'} <= set(description) and f'site {site}' in description['fr']
+        assert lab.NetScheme.final._sre_state_description['en'].startswith('Complete solution')
 
     def test_the_model_reads_the_final_state(self, lab, data):
         """The interpreter of the tests understands every command of the reference solution."""
         ns = lab.NetScheme(data=data, running_lab_name=_running_name())
-        world = World(lab, ns, final=True)
-        for name, router in world.routers.items():
-            assert router.rip and router.version2
-            assert router.enabled == set(router.nets) - {'wan'} and router.ripng == router.enabled
-            assert router.timers == (data.update_timer, data.timeout_timer, data.garbage_timer)
-            for link in router.nets:
-                if link in lab.TRANSIT:
-                    assert router.key(link) == (data.key_id, data.key_secret)
-        assert world.routers['r1'].passive == {'lan1'} and world.routers['r4'].passive == set()
-        assert world.routers['r3'].deaf == {'lan3'} and world.routers['r3'].redistribute_static == data.static_metric
-        assert world.routers['r1'].offsets == {'l13': data.backup_offset} and world.routers['r3'].ecmp
-        assert world.routers['r1'].poisoned == {'l12'} == world.routers['r2'].poisoned
-        assert world.routers['r4'].default_originate and world.routers['r4'].static == {DEFAULT: data.ips.isp.ip}
+        world = World(lab, ns, state='final')
+        r = world.routers
+        for name in lab.ROUTER_IFACES:
+            if lab.site_of(name) == lab.IPV6_SITE:
+                assert not r[name].rip and r[name].ripng == set(r[name].nets)
+                continue
+            assert r[name].rip and r[name].version2, name
+            assert r[name].enabled == set(r[name].nets) - {lab.WAN}, name
+        for name in _routers_of(lab, 'cvg'):
+            assert r[name].timers == (data.update_timer, data.timeout_timer, data.garbage_timer)
+        assert r['cvg_r1'].poisoned == {'cvg_l12'} == r['cvg_r2'].poisoned
+        assert r['pas_r1'].passive == {'pas_lan1', 'pas_lan3'} and r['pas_r2'].passive == {'pas_lan2'}
+        assert r['dfl_r2'].default_originate and r['dfl_r2'].static == {DEFAULT: data.ips.dfl_isp.ip}
+        assert r['red_r3'].redistribute_static == data.static_metric
+        assert r['met_r1'].offsets == {'met_l13': data.backup_offset} and r['met_r3'].ecmp
+        for name in ('sec_r1', 'sec_r2'):
+            assert r[name].key('sec_l12') == (data.key_id, data.key_secret)
+        assert r['sec_r2'].deaf == {'sec_lan2'} and r['sec_r2'].passive == {'sec_lan2'}
 
 
 # ---------------------------------------------------------------------------
@@ -814,55 +911,55 @@ class TestStates:
 class TestModel:
     def test_final_tables(self, lab, data):
         ns = lab.NetScheme(data=data, running_lab_name=_running_name())
-        world = World(lab, ns, final=True)
+        world = World(lab, ns, state='final')
         tables = world.tables()
-        lan3, vmnet = str(data.nets.lan3), str(data.nets.vmnet)
-        # r1 reaches lan3 by the ring, with both next hops
-        assert sorted((p.via, p.metric) for p in tables['r1'][lan3]) == [('r2', 3), ('r4', 3)]
-        assert [(p.via, p.metric) for p in tables['r2'][vmnet]] == [('r3', data.static_metric + 1)]
-        assert [(p.via, p.metric) for p in tables['r2'][DEFAULT]] in ([('r1', 3)], [('r3', 3)])
-        assert str(data.nets.ghost) not in tables['r3']
+        lan3, vmnet = str(data.nets.met_lan3), str(data.nets.vmnet)
+        # met_r1 reaches met_lan3 by the ring, with both next hops
+        assert sorted((p.via, p.metric) for p in tables['met_r1'][lan3]) == [('met_r2', 3), ('met_r4', 3)]
+        assert [(p.via, p.metric) for p in tables['red_r2'][vmnet]] == [('red_r3', data.static_metric + 1)]
+        assert [(p.via, p.metric) for p in tables['dfl_r1'][DEFAULT]] == [('dfl_r2', 2)]
+        assert str(data.nets.ghost) not in tables['sec_r2']
+        # each site only knows its own networks
+        for router, table in tables.items():
+            site = lab.site_of(router)
+            assert all(prefix in (DEFAULT, vmnet) or IPv4Network(prefix).subnet_of(getattr(data.nets, site))
+                       for prefix in table), router
         # what the outputs say is what the parsers of the grader read
-        routes = parse_rip_routes(world.show_ip_rip('r1', tables))
-        assert [(p['nexthop'], p['metric']) for p in routes[lan3]] in (
-            [(str(data.ips.r2_l12.ip), 3), (str(data.ips.r4_l14.ip), 3)],
-            [(str(data.ips.r4_l14.ip), 3), (str(data.ips.r2_l12.ip), 3)])
-        status = parse_rip_status(world.show_ip_rip_status('r3', tables))
+        routes = parse_rip_routes(world.show_ip_rip('met_r1', tables))
+        assert sorted((p['nexthop'], p['metric']) for p in routes[lan3]) == sorted(
+            [(str(data.ips.met_r2_l12.ip), 3), (str(data.ips.met_r4_l14.ip), 3)])
+        status = parse_rip_status(world.show_ip_rip_status('sec_r2', tables))
+        assert status['passive_interfaces'] == ['eth0'] and status['interfaces']['eth0']['receive'] == 'none'
+        assert status['interfaces']['eth1']['key_chain'] == lab.KEY_CHAIN
+        status = parse_rip_status(world.show_ip_rip_status('cvg_r3', tables))
         assert (status['update'], status['timeout'], status['garbage']) == (
             data.update_timer, data.timeout_timer, data.garbage_timer)
-        assert status['passive_interfaces'] == ['eth0'] and status['redistribute'] == ['static']
-        assert status['interfaces']['eth0']['receive'] == 'none'
-        assert status['interfaces']['eth1']['key_chain'] == lab.KEY_CHAIN
-        # on the backup link r3 offers lan3 with the offset; on l12 r1 poisons what it got from r2
-        assert world.announcement(tables, 'r3', 'l13')[lan3] == 1 + data.backup_offset
-        on_l12 = world.announcement(tables, 'r1', 'l12')
-        assert on_l12[str(data.nets.lan2)] == INFINITY and on_l12[str(data.nets.l12)] == INFINITY
-        assert on_l12[str(data.nets.lan1)] == 1
+        # on the backup link met_r3 offers met_lan3 with the offset; on cvg_l12 cvg_r1 poisons what it got
+        assert world.announcement(tables, 'met_r3', 'met_l13')[lan3] == 1 + data.backup_offset
+        on_l12 = world.announcement(tables, 'cvg_r1', 'cvg_l12')
+        assert on_l12[str(data.nets.cvg_lan2)] == INFINITY and on_l12[str(data.nets.cvg_l12)] == INFINITY
+        assert on_l12[str(data.nets.cvg_lan1)] == 1
 
     def test_initial_tables(self, lab, data):
         ns = lab.NetScheme(data=data, running_lab_name=_running_name())
         world = World(lab, ns)
         tables = world.tables()
-        assert set(tables['r1']) == {str(data.nets.l12), str(data.nets.lan2)}
-        assert set(tables['r2']) == {str(data.nets.l12), str(data.nets.lan2)}
-        assert tables['r3'] == {} and tables['r4'] == {}
-        assert world.show_ip_rip('r3', tables) == "% RIP instance not found\n"
-        assert not world.ping('pc1', data.ips.pc2.ip, tables) and not world.ping('pc2', data.ips.pc1.ip, tables)
-        # simple split horizon: nothing about lan2 nor about the link itself goes back to r2
-        assert world.announcement(tables, 'r1', 'l12') == {}
-
-    def test_rogue_route_spreads(self, lab, data):
-        ns = lab.NetScheme(data=data, running_lab_name=_running_name())
-        world = World(lab, ns)
-        _part1(world)
-        _part2(world)
-        tables = world.tables()
+        assert set(tables['dis_r1']) == {str(data.nets.dis_l12), str(data.nets.dis_lan2)}
+        assert tables['ext_r3'] == {} and world.show_ip_rip('ext_r3', tables) == "% RIP instance not found\n"
+        assert not world.ping('dis_h1', data.ips.dis_r2_lan2.ip, tables)
+        assert not world.ping('ext_h3', data.ips.ext_r1_lan1.ip, tables)
+        assert not world.ping('dfl_h1', lab.INTERNET_HOST.ip, tables)
+        # simple split horizon: nothing about dis_lan2 nor about the link itself goes back to dis_r2
+        assert world.announcement(tables, 'dis_r1', 'dis_l12') == {}
+        # the rogue route is believed at once in the sec site, behind a passive interface
         ghost = str(data.nets.ghost)
-        assert [(p.via, p.metric) for p in tables['r3'][ghost]] == [('intruder', 2)]
-        assert tables['r1'][ghost][0].metric == 3 and tables['r4'][ghost][0].metric == 3
-        # a passive interface still listens
-        world.configure('r3', 'router rip', 'passive-interface eth0', 'exit')
-        assert ghost in world.tables()['r1']
+        assert [(p.via, p.metric) for p in tables['sec_r2'][ghost]] == [('intruder', 2)]
+        assert tables['sec_r1'][ghost][0].metric == 3
+        # the sites that start from a running RIP are complete
+        for site in ('cvg', 'pas', 'red', 'met', 'sec'):
+            nets = {str(getattr(data.nets, n)) for n in lab.NETWORKS if lab.site_of(n) == site}
+            for router in _routers_of(lab, site):
+                assert nets <= set(tables[router]), router
 
 
 # ---------------------------------------------------------------------------
@@ -872,18 +969,50 @@ class TestModel:
 
 class TestGrading:
     def test_nothing_done(self, lab, data, tmp_pub_dir):
-        grade, _ = _simulate(lab, data, tmp_pub_dir, final=False, answers=False)
+        grade, _ = _simulate(lab, data, tmp_pub_dir, state=None, answers=False)
         assert {title: got for title, (got, _best) in _grades(grade).items() if got} == {}
         elements = grade.get_grade_list()
         assert sum(e.max_grade for e in elements if not e.bonus) == 100
         assert sum(e.max_grade for e in elements if e.bonus) == 6
-        assert len(elements) == 51 and len({str(e.title) for e in elements}) == 51
+        assert len(elements) == 46 and len({str(e.title) for e in elements}) == 46
 
     def test_everything_done(self, lab, data, tmp_pub_dir):
         grade, _ = _simulate(lab, data, tmp_pub_dir)
         assert _lost(grade) == set()
-        assert _totals(grade) == (100, 6)
-        assert [_part(grade, f'part{n}') for n in range(1, 10)] == [9, 14, 13, 10, 11, 10, 15, 18, 6]
+        assert _totals(grade) == (100, 6) and _parts(grade) == PART_MAXIMA
+
+    def test_each_part_alone(self, lab, data, tmp_pub_dir):
+        """The user's rule: a part done alone gives all its points, and nothing else gives any."""
+        for part in range(1, 10):
+            grade, _ = _simulate(lab, data, tmp_pub_dir, state=f'solve_part{part}')
+            expected = [best if n == part else 0 for n, best in enumerate(PART_MAXIMA, 1)]
+            assert _parts(grade) == expected, part
+
+    def test_every_part_but_one(self, lab, data, tmp_pub_dir):
+        """A part left undone (configuration and answers) costs its points only."""
+        ns = lab.NetScheme(data=data, running_lab_name=_running_name())
+        for left_out in range(1, 10):
+            def others(w, left_out=left_out):
+                for part in range(1, 10):
+                    if part != left_out:
+                        _solve(lab, ns, part)(w)
+            grade, _ = _simulate(lab, data, tmp_pub_dir, world=others, state=None, answers='final')
+            got = _parts(grade)
+            config_only = {str(e.title) for e in grade.get_grade_list() if str(e.grade_part) == f'part{left_out}'}
+            assert [g for n, g in enumerate(got, 1) if n != left_out] == \
+                [b for n, b in enumerate(PART_MAXIMA, 1) if n != left_out], left_out
+            # the part left out keeps only the points of its forms (the answers were given)
+            assert _lost(grade) == config_only - FORM_ELEMENTS, left_out
+
+    def test_solve_states_give_their_cheat_answers_only(self, lab, data, tmp_pub_dir):
+        grade, _ = _simulate(lab, data, tmp_pub_dir)
+        forms = [q for q in grade.get_questions_ordered() if getattr(q, 'fields', None)]
+        final = grade.get_cheat_answers('final')
+        for part in range(1, 10):
+            cheat = grade.get_cheat_answers(f'solve_part{part}') or {}
+            assert set(cheat) <= set(final) and all(final[h] == a for h, a in cheat.items())
+            assert len(cheat) == (0 if part == 9 else 1), part
+        assert len(final) == len(forms) == 8
 
     def test_scopes(self, lab, data, tmp_pub_dir):
         grade, _ = _simulate(lab, data, tmp_pub_dir)
@@ -894,13 +1023,11 @@ class TestGrading:
         assert {str(e.title) for e in exo} < FORM_ELEMENTS
         assert [str(e.title) for e in elements if e.bonus] == ['ripng_routes', 'ripng_pings']
         # the answers alone, without any configuration, only give the points of the forms
-        answers_only, _ = _simulate(lab, data, tmp_pub_dir, final=False)
+        answers_only, _ = _simulate(lab, data, tmp_pub_dir, state=None, answers='final')
         assert _totals(answers_only) == (23, 0)
         assert _lost(answers_only) == {str(e.title) for e in elements} - FORM_ELEMENTS
 
     def test_only_choice_answers_are_exo_only(self, lab, data, tmp_pub_dir):
-        # an answer picked from a short list is hidden from the self-evaluation (every choice could be
-        # tried), a typed answer is not
         choices = {'discovery_destination', 'discovery_message', 'convergence_triggered_update',
                    'convergence_silent_failure', 'convergence_split_horizon', 'passive_listens',
                    'default_answers', 'static_answers', 'rogue_answers'}
@@ -908,72 +1035,41 @@ class TestGrading:
         for e in grade.get_grade_list():
             expected = params.EXO_EVAL_SCOPE if str(e.title) in choices else params.BOTH_EVAL_SCOPE
             assert e.scope == expected, e.title
-        # a split element keeps its points: the typed half then the dropdown half
-        grades = _grades(grade)
-        assert [grades[f'{t}_typed'][1] + grades[t][1]
-                for t in ('discovery_destination', 'default_answers', 'static_answers', 'rogue_answers')] \
-            == [1, 2, 2, 3]
 
     def test_every_data_set(self, lab, tmp_pub_dir):
         for _ in range(12):
             d = lab.Data.generate()
             d.compute_post_generate()
             assert _totals(_simulate(lab, d, tmp_pub_dir)[0]) == (100, 6)
-            assert _totals(_simulate(lab, d, tmp_pub_dir, final=False, answers=False)[0]) == (0, 0)
-
-    def test_part_by_part(self, lab, data, tmp_pub_dir):
-        """A part does not give the points of the next ones."""
-        grade, _ = _simulate(lab, data, tmp_pub_dir, world=_part1, final=False, answers=False)
-        assert {t: g for t, (g, _m) in _grades(grade).items() if g} == {
-            'discovery_lan1_announced': 2, 'discovery_pings': 2}
-
-        def parts_1_2(w):
-            _part1(w)
-            _part2(w)
-        grade, _ = _simulate(lab, data, tmp_pub_dir, world=parts_1_2, final=False, answers=False)
-        assert {t: g for t, (g, _m) in _grades(grade).items() if g} == {
-            'discovery_lan1_announced': 2, 'discovery_pings': 2,
-            'site_r3': 2, 'site_r4': 2, 'site_tables': 4, 'site_pings': 4}
-
-        def parts_1_2_4(w):
-            parts_1_2(w)
-            for router in ('r1', 'r2', 'r3'):
-                w.configure(router, 'router rip', 'passive-interface eth0', 'exit')
-        grade, _ = _simulate(lab, data, tmp_pub_dir, world=parts_1_2_4, final=False, answers=False)
-        assert _part(grade, 'part4') == 9 and _part(grade, 'part8') == 0 and _totals(grade) == (16 + 9, 0)
+            assert _totals(_simulate(lab, d, tmp_pub_dir, state=None, answers=False)[0]) == (0, 0)
 
     def test_interface_not_heard_yet_is_not_passive(self, lab, data, tmp_pub_dir):
-        """Right after `network lan1` r1 has sent no update on lan1 yet (the first one is due up
-        to a period later): that silence is not a passive interface.  Seen on the live lab."""
+        """Right after `network` RIP has sent no update on a LAN yet (the first one is due up to a period
+        later): that silence is not a passive interface.  Seen on the live lab of before."""
         def just_enabled(w):
-            _part1(w)
-            w.unheard.add(('r1', 'lan1'))
-        grade, _ = _simulate(lab, data, tmp_pub_dir, world=just_enabled, final=False, answers=False)
-        assert _grades(grade)['passive_lan1'] == (0, 3)
-        assert {t: g for t, (g, _m) in _grades(grade).items() if g} == {
-            'discovery_lan1_announced': 2, 'discovery_pings': 2}
+            w.configure('pas_r2', 'router rip', f'no network {w.d.nets.pas_lan2}', f'network {w.d.nets.pas_lan2}',
+                        'exit')
+            w.unheard.add(('pas_r2', 'pas_lan2'))
+        grade, _ = _simulate(lab, data, tmp_pub_dir, world=just_enabled, state=None, answers=False)
+        assert _grades(grade)['passive_lan2'] == (0, 3)
 
     def test_passive_from_the_start_is_never_heard(self, lab, data, tmp_pub_dir):
-        """The final state makes lan1 passive in the session that enables RIP on it: r1 only
-        ever sent a request there (as on the live lab), and the element is given."""
         def never_heard(w):
-            w.unheard.add(('r1', 'lan1'))
+            w.unheard.add(('pas_r1', 'pas_lan1'))
         assert _lost(_simulate(lab, data, tmp_pub_dir, world=never_heard)[0]) == set()
 
     def test_version_2_is_asked(self, lab, data, tmp_pub_dir):
         def no_version(w):
-            _part1(w)
-            _part2(w)
-            w.configure('r3', 'router rip', 'no version 2', 'exit')
-        grade, _ = _simulate(lab, data, tmp_pub_dir, world=no_version, final=False, answers=False)
-        assert _grades(grade)['site_r3'] == (0, 2) and _grades(grade)['site_r4'] == (2, 2)
+            w.configure('ext_r3', 'router rip', 'no version 2', 'exit')
+        grade, _ = _simulate(lab, data, tmp_pub_dir, world=no_version)
+        assert _lost(grade) == {'site_r3'}
 
     def test_probe_that_just_started(self, lab, data, tmp_pub_dir):
         """A silence is trusted only when the probe has listened for a whole window."""
         def restarted(w):
             w.probe_uptime = 4.0
-        grade, _ = _simulate(lab, data, tmp_pub_dir, world=restarted)
-        assert _lost(grade) == {'passive_lan1', 'passive_lan2', 'passive_lan3'}
+        assert _lost(_simulate(lab, data, tmp_pub_dir, world=restarted)[0]) == {
+            'passive_lan1', 'passive_lan2', 'passive_lan3'}
 
     def test_dead_probe(self, lab, data, tmp_pub_dir):
         def dead(w):
@@ -988,77 +1084,69 @@ class TestGrading:
         assert _lost(_simulate(lab, data, tmp_pub_dir, world=silent)[0]) == {
             'convergence_poisoned_reverse', 'passive_lan1', 'passive_lan2', 'passive_lan3',
             'backup_offset_r1', 'backup_offset_r3', 'backup_path_r1', 'backup_path_r3', 'ecmp_r1', 'ecmp_r3',
-            'auth_l12', 'auth_l13', 'auth_l14', 'auth_l23', 'auth_l34'}
+            'auth_l12'}
 
     def test_passive_forgotten(self, lab, data, tmp_pub_dir):
         def forgotten(w):
-            w.configure('r2', 'router rip', 'no passive-interface eth0', 'exit')
+            w.configure('pas_r2', 'router rip', 'no passive-interface eth0', 'exit')
         assert _lost(_simulate(lab, data, tmp_pub_dir, world=forgotten)[0]) == {'passive_lan2'}
 
     def test_lan_removed_instead_of_passive(self, lab, data, tmp_pub_dir):
-        """`no network` silences the LAN, but nobody learns it any more."""
+        """`no network` silences the LAN, but the other router does not learn it any more."""
         def removed(w):
-            w.configure('r2', 'router rip', f'no network {w.d.nets.lan2}', 'exit')
-        lost = _lost(_simulate(lab, data, tmp_pub_dir, world=removed)[0])
-        assert 'passive_lan2' in lost and 'passive_lan1' not in lost and 'discovery_pings' in lost
+            w.configure('pas_r2', 'router rip', f'no network {w.d.nets.pas_lan2}', 'exit')
+        assert _lost(_simulate(lab, data, tmp_pub_dir, world=removed)[0]) == {'passive_lan2'}
 
     def test_backup_link_out_of_rip(self, lab, data, tmp_pub_dir):
-        """Leaving l13 out of RIP also sends the traffic round the ring: not what is asked."""
-        def without_l13(w):
-            for router in ('r1', 'r3'):
-                w.configure(router, 'router rip', f'no network {w.d.nets.l13}', 'exit')
-        world_tables = {}
+        """Leaving met_l13 out of RIP also sends the traffic round the ring: not what is asked."""
+        captured = {}
 
-        def capture(w):
-            without_l13(w)
-            world_tables.update(w.tables())
-        lost = _lost(_simulate(lab, data, tmp_pub_dir, world=capture)[0])
-        # the tables are those of the reference solution...
-        assert sorted(p.via for p in world_tables['r1'][str(data.nets.lan3)]) == ['r2', 'r4']
-        # ... but nothing of part 7 is given, nor the authentication of the link; and r2 and r4
-        # do not know the network of l13 any more
+        def without_l13(w):
+            for router in ('met_r1', 'met_r3'):
+                w.configure(router, 'router rip', f'no network {w.d.nets.met_l13}', 'exit')
+            captured.update(w.tables())
+        lost = _lost(_simulate(lab, data, tmp_pub_dir, world=without_l13)[0])
+        assert sorted(p.via for p in captured['met_r1'][str(data.nets.met_lan3)]) == ['met_r2', 'met_r4']
         assert lost == {'backup_offset_r1', 'backup_offset_r3', 'backup_path_r1', 'backup_path_r3', 'ecmp_r1',
-                        'ecmp_r3', 'auth_l13', 'site_tables'}
+                        'ecmp_r3'}
 
     def test_no_offset(self, lab, data, tmp_pub_dir):
         def no_offset(w):
-            for router in ('r1', 'r3'):
+            for router in ('met_r1', 'met_r3'):
                 w.routers[router].offsets.clear()
         assert _lost(_simulate(lab, data, tmp_pub_dir, world=no_offset)[0]) == {
             'backup_offset_r1', 'backup_offset_r3', 'backup_path_r1', 'backup_path_r3', 'ecmp_r1', 'ecmp_r3'}
 
     def test_no_ecmp(self, lab, data, tmp_pub_dir):
         def no_ecmp(w):
-            w.configure('r1', 'router rip', 'no allow-ecmp', 'exit')
+            w.configure('met_r1', 'router rip', 'no allow-ecmp', 'exit')
         assert _lost(_simulate(lab, data, tmp_pub_dir, world=no_ecmp)[0]) == {'ecmp_r1'}
 
     def test_poisoned_reverse_on_one_end(self, lab, data, tmp_pub_dir):
         def one_end(w):
-            w.routers['r2'].poisoned.clear()
+            w.routers['cvg_r2'].poisoned.clear()
         grade, _ = _simulate(lab, data, tmp_pub_dir, world=one_end)
         assert _lost(grade) == {'convergence_poisoned_reverse'}
         assert _grades(grade)['convergence_poisoned_reverse'] == (2, 4)
 
     def test_timers_missing_on_one_router(self, lab, data, tmp_pub_dir):
         def default_timers(w):
-            w.routers['r4'].timers = (30, 180, 120)
+            w.routers['cvg_r3'].timers = (30, 180, 120)
         grade, _ = _simulate(lab, data, tmp_pub_dir, world=default_timers)
-        assert _lost(grade) == {'convergence_timers'} and _grades(grade)['convergence_timers'] == (3, 4)
+        assert _lost(grade) == {'convergence_timers'} and _grades(grade)['convergence_timers'] == (2, 4)
 
     def test_rogue_still_believed(self, lab, data, tmp_pub_dir):
         def believed(w):
-            w.routers['r3'].deaf.clear()
+            w.routers['sec_r2'].deaf.clear()
         assert _lost(_simulate(lab, data, tmp_pub_dir, world=believed)[0]) == {'rogue_ignored'}
 
-    def test_rogue_stopped_by_redistribution(self, lab, data, tmp_pub_dir):
-        """Another accepted answer: no RIP on lan3, which is announced as a connected network.
-        (The model has no `redistribute connected`: lan3 is then unknown elsewhere.)"""
-        def no_rip_on_lan3(w):
-            w.routers['r3'].deaf.clear()
-            w.configure('r3', 'router rip', f'no network {w.d.nets.lan3}', 'exit')
-        lost = _lost(_simulate(lab, data, tmp_pub_dir, world=no_rip_on_lan3)[0])
-        # the bogus route is gone, but lan3 must still be announced for the points
-        assert 'rogue_ignored' in lost and 'passive_lan3' in lost
+    def test_rogue_stopped_by_removing_rip_from_the_lan(self, lab, data, tmp_pub_dir):
+        """No RIP on the LAN stops the intruder, but the LAN must still be announced for the points.  (The
+        model has no `redistribute connected`: the LAN is then unknown to sec_r1.)"""
+        def no_rip_on_lan(w):
+            w.routers['sec_r2'].deaf.clear()
+            w.configure('sec_r2', 'router rip', f'no network {w.d.nets.sec_lan2}', 'exit')
+        assert _lost(_simulate(lab, data, tmp_pub_dir, world=no_rip_on_lan)[0]) == {'rogue_ignored'}
 
     def test_authentication_string(self, lab, data, tmp_pub_dir):
         """The right secret without the key chain: the neighbours agree, but the key id is 1."""
@@ -1066,52 +1154,52 @@ class TestGrading:
             for router in w.routers.values():
                 for net in list(router.md5):
                     router.string_of[net] = w.d.key_secret
-        assert _lost(_simulate(lab, data, tmp_pub_dir, world=string)[0]) == {
-            'auth_l12', 'auth_l13', 'auth_l14', 'auth_l23', 'auth_l34'}
+        assert _lost(_simulate(lab, data, tmp_pub_dir, world=string)[0]) == {'auth_l12'}
 
     def test_another_secret(self, lab, data, tmp_pub_dir):
         def other(w):
             for router in w.routers.values():
-                router.key_chains[lab.KEY_CHAIN] = {w.d.key_id: 'anotherSecret'}
-        assert _lost(_simulate(lab, data, tmp_pub_dir, world=other)[0]) == {
-            'auth_l12', 'auth_l13', 'auth_l14', 'auth_l23', 'auth_l34'}
+                if lab.KEY_CHAIN in router.key_chains:
+                    router.key_chains[lab.KEY_CHAIN] = {w.d.key_id: 'anotherSecret'}
+        assert _lost(_simulate(lab, data, tmp_pub_dir, world=other)[0]) == {'auth_l12'}
 
     def test_authentication_on_one_end(self, lab, data, tmp_pub_dir):
-        """r2 without authentication on l23: the two routers reject each other on that link."""
+        """sec_r1 without authentication: the two routers reject each other, sec_r1 loses sec_lan2."""
         def one_end(w):
-            w.routers['r2'].md5.discard('l23')
+            w.routers['sec_r1'].md5.clear()
         grade, _ = _simulate(lab, data, tmp_pub_dir, world=one_end)
-        assert _grades(grade)['auth_l23'] == (1, 2)
-        # the site is still connected, but r2 is one hop further from lan3 and from vmnet: the
-        # ring no longer offers two equal paths between r1 and r3
-        assert _lost(grade) == {'auth_l23', 'ecmp_r1', 'ecmp_r3', 'static_metric'}
-
-    def test_no_authentication(self, lab, data, tmp_pub_dir):
-        def none(w):
-            for router in w.routers.values():
-                router.md5.clear()
-        assert _lost(_simulate(lab, data, tmp_pub_dir, world=none)[0]) == {
-            'auth_l12', 'auth_l13', 'auth_l14', 'auth_l23', 'auth_l34'}
+        assert _grades(grade)['auth_l12'] == (4, 8)
+        assert _lost(grade) == {'auth_l12', 'rogue_ignored'}
 
     def test_no_default_route(self, lab, data, tmp_pub_dir):
         def no_default(w):
-            w.configure('r4', 'router rip', 'no default-information originate', 'exit')
+            w.configure('dfl_r2', 'router rip', 'no default-information originate', 'exit')
         assert _lost(_simulate(lab, data, tmp_pub_dir, world=no_default)[0]) == {'default_routes', 'default_pings'}
 
     def test_static_route_not_redistributed(self, lab, data, tmp_pub_dir):
         def local_only(w):
-            w.configure('r3', 'router rip', 'no redistribute static', 'exit')
+            w.configure('red_r3', 'router rip', 'no redistribute static', 'exit')
         assert _lost(_simulate(lab, data, tmp_pub_dir, world=local_only)[0]) == {
             'static_redistributed', 'static_metric', 'static_pings'}
 
     def test_static_route_with_the_default_metric(self, lab, data, tmp_pub_dir):
         def metric_1(w):
-            w.configure('r3', 'router rip', 'redistribute static', 'exit')
+            w.configure('red_r3', 'router rip', 'redistribute static', 'exit')
         assert _lost(_simulate(lab, data, tmp_pub_dir, world=metric_1)[0]) == {'static_metric'}
+
+    def test_linux_route_instead_of_frr(self, lab, data, tmp_pub_dir):
+        """`ip route add` makes a kernel route (proto boot): not the FRR static route the question asks for,
+        and `redistribute static` does not announce it."""
+        def linux(w):
+            r3 = w.routers['red_r3']
+            r3.kernel_static = dict(r3.static)
+            r3.static.clear()
+        assert _lost(_simulate(lab, data, tmp_pub_dir, world=linux)[0]) == {
+            'static_route_r3', 'static_redistributed', 'static_metric', 'static_pings'}
 
     def test_no_ripng(self, lab, data, tmp_pub_dir):
         def ipv4_only(w):
-            w.routers['r2'].ripng.clear()
+            w.routers['ng_r2'].ripng.clear()
         grade, _ = _simulate(lab, data, tmp_pub_dir, world=ipv4_only)
         assert _lost(grade) == {'ripng_routes', 'ripng_pings'} and _totals(grade) == (100, 0)
 
@@ -1134,6 +1222,67 @@ class TestGrading:
                     assert answers[field['name']] in field['choices'], (field['name'], answers[field['name']])
                 elif 'regex' in field:
                     assert re.fullmatch(field['regex'], answers[field['name']]), (field['name'], answers[field['name']])
+
+
+# ---------------------------------------------------------------------------
+# replay of a live run (tests/mock_data/rip/<run>.json, recorded by live_review.py on x02)
+# ---------------------------------------------------------------------------
+
+
+def _replay(lab, capture, answers=True):
+    """grade() over the outputs of a recorded run: returns the grade."""
+    stored = json.loads(capture['data']) if isinstance(capture['data'], str) else dict(capture['data'])
+    stored['__type__'] = f"{lab.Data.__module__}.{lab.Data.__qualname__}"     # the lab ran as `srelab`
+    d = lab.Data.from_json(json.dumps(stored))
+    ns = lab.NetScheme(data=d, running_lab_name=_running_name())
+    grade = lab.Grade(net_scheme=ns)
+    outputs = capture['outputs']
+    keys, step = None, 1
+    while True:
+        grade.reset_before_grade()
+        grade.grade()
+        current = {(m, s): set(cmds) for (m, s), cmds in grade.get_tests().items()}
+        if keys is None:
+            keys = current
+            grade._answers = dict(capture['answers']) if answers else {}
+        if step > grade.max_step:
+            break
+        for (m, s), cmds in grade.get_tests().items():
+            if s == step:
+                recorded = outputs.get(f"{m} {s}", {})
+                for key in list(cmds):
+                    out, code = recorded.get(key[0], ['', 0])
+                    cmds[key] = (out, code)
+        step += 1
+    return grade
+
+
+@pytest.mark.skipif(not (_MOCK_DIR / 'final.json').exists(), reason="no live capture recorded yet")
+class TestReplay:
+    def _capture(self, run):
+        return json.loads((_MOCK_DIR / f'{run}.json').read_text())
+
+    def test_untouched(self, lab, tmp_pub_dir):
+        capture = self._capture('untouched')
+        grade = _replay(lab, capture)
+        assert _totals(grade) == (0, 0) == tuple(capture['total'])
+
+    def test_final(self, lab, tmp_pub_dir):
+        capture = self._capture('final')
+        grade = _replay(lab, capture)
+        assert _lost(grade) == set() and _totals(grade) == (100, 6) == tuple(capture['total'])
+
+    def test_final_without_the_forms(self, lab, tmp_pub_dir):
+        grade = _replay(lab, self._capture('final'), answers=False)
+        assert _lost(grade) == FORM_ELEMENTS and _totals(grade) == (77, 6)
+
+    def test_each_solve_state(self, lab, tmp_pub_dir):
+        for part in range(1, 10):
+            path = _MOCK_DIR / f'solve_part{part}.json'
+            if not path.exists():
+                continue
+            grade = _replay(lab, json.loads(path.read_text()))
+            assert _parts(grade) == [best if n == part else 0 for n, best in enumerate(PART_MAXIMA, 1)], part
 
 
 # ---------------------------------------------------------------------------
@@ -1172,6 +1321,15 @@ class TestTexts:
         with_fragment = [w for w, t in _all_texts(g1, ns1) if has_instructor(t)]
         assert len(with_fragment) == 18 and 'informations' not in with_fragment
 
+    def test_hashes_are_those_of_before(self, lab, data, tmp_pub_dir):
+        """The redesign kept the 18 questions and their fixed hashes (the user's rule 10: no hash changed)."""
+        grade, _ = _simulate(lab, data, tmp_pub_dir)
+        assert [q.question_hash for q in grade.get_questions_ordered()] == [
+            'c83057820b205e2e', '620a9c0483de4aaa', 'f1374dcda21527a8', '899d297dca3b9e40', '01f7efb5906b225a',
+            'a6a252949b8c86ee', '0214e11681c78267', 'af7c3ff1374e91c0', '69d353ace6611058', '512feb5693a8e1b5',
+            'dcc205f5ea0421ca', 'a86f35f54bcda17b', 'dd9ec5ff18a34228', '9faa189b2943d570', '5fce4673e7d70824',
+            '14c81b86f24a5270', '1689d4cbcd245441', '20c337f6bf82f58a']
+
     def test_texts_are_formatted_and_numbered(self, lab, data, tmp_pub_dir):
         g1, ns1 = _simulate(lab, data, tmp_pub_dir, instructor_mode=True)
         for where, text in _all_texts(g1, ns1):
@@ -1190,13 +1348,30 @@ class TestTexts:
         assert '## <a id="timers"></a>3. Les temporisateurs' in informations
         assert '- [3. Les temporisateurs](#timers)' in informations and '(section [4](#loops))' in informations
         assert '@@' not in informations
+        # the fixes of the review: the timers command, the generic syntax, RIPv1 on the broadcast of the link
+        assert 'timers basic <update> <timeout> <garbage>' in informations
+        assert ' offset-list <liste d\'accès> in|out <décalage> [<interface>]' in informations
+        assert 'diffusion sur le réseau du lien (192.0.2.255 pour 192.0.2.0/24)' in informations
+        assert '255.255.255.255' not in informations and 'ou clear ip rip' not in informations
         # every reference of a question names a section of the course
         for q in g1.get_questions_ordered():
             description = _text(resolve_text(q.description, numbering))
             assert '@@ref' not in description and '@@sec' not in description, _text(q.title)
         # the course has no summary of the questions and no value of the instance
-        for value in (str(data.nets.site), str(data.key_secret), str(data.nets.ghost), 'Partie 1'):
+        for value in (str(data.nets.dis), str(data.key_secret), str(data.nets.ghost), 'Partie 1', 'dis_r1'):
             assert value not in informations
+
+    def test_course_examples_are_never_drawn(self, lab, data, tmp_pub_dir):
+        """The IPv4 examples of the course (10.0.x, the documentation ranges) are outside every draw."""
+        g1, ns1 = _simulate(lab, data, tmp_pub_dir, instructor_mode=True)
+        examples = {IPv4Network(m, strict=False) for m in re.findall(r'\b(?:\d{1,3}\.){3}\d{1,3}/\d{1,2}\b',
+                                                                       _text(ns1.informations))} - {IPv4Network('0.0.0.0/0')}
+        assert examples >= {IPv4Network('10.0.2.0/24'), IPv4Network('10.0.12.0/30')}
+        for _ in range(60):
+            d = lab.Data.generate()
+            drawn = [v for v in vars(d.nets).values()] + [getattr(d.ips, a).network for a in vars(d.ips)]
+            for example in examples:
+                assert not any(example.overlaps(net) for net in drawn), example
 
     def test_students_never_read_the_hidden_machines(self, lab, data, tmp_pub_dir):
         g0, ns0 = _simulate(lab, data, tmp_pub_dir, instructor_mode=False)
@@ -1208,8 +1383,11 @@ class TestTexts:
         assert str(data.ips.intruder.ip) in instructor and str(data.nets.ghost) in instructor
         # the values of the instance are in the first question, not in the course
         first = _text(g0.get_questions_ordered()[0].description)
-        for value in (data.key_secret, str(data.nets.site), str(data.nets.vmnet), f"**{data.key_id}**"):
+        for value in (data.key_secret, str(data.nets.dfl), str(data.nets.vmnet), f"**{data.key_id}**",
+                      str(data.nets6.ng_lan1), '`dis_r1`'):
             assert value in first
+        for site in lab.SITES:
+            assert f"| `{site}` |" in first
 
     def test_form_fields_are_well_formed(self, lab, data, tmp_pub_dir):
         g1, _ = _simulate(lab, data, tmp_pub_dir, instructor_mode=True)
@@ -1228,7 +1406,7 @@ class TestTexts:
         source = _LAB_PATH.read_bytes()
         result = strip_source(source)
         assert result.calls == source.count(b'instructor(tr(') == 18 and result.warnings == []
-        assert b'Solution' not in result.data and b"Pour l'enseignant" not in result.data
+        assert b'Solution.' not in result.data and b"Pour l'enseignant" not in result.data
         assert b'For the instructor' not in result.data
         stripped = tmp_path / 'rip_stripped.py'
         stripped.write_bytes(result.data)
@@ -1254,9 +1432,8 @@ class TestTexts:
         assert set(english) == cst.get_tr_strings(ast.parse(_LAB_PATH.read_text()))
         assert all(english.values())
         assert set(german) == set(english) and all(german.values())
-        # two titles read the same in both languages
-        assert {key for key, value in english.items() if value == key} == {"Observations", "RIPng (bonus)"}
-        assert german["Observations"] == "Beobachtungen" and german["RIPng (bonus)"] == "RIPng (Bonus)"
+        assert {key for key, value in english.items() if value == key} == {"Observations", "RIPng (bonus, site ng)"}
+        assert german["Observations"] == "Beobachtungen" and german["RIPng (bonus, site ng)"] == "RIPng (Bonus, Standort ng)"
         # no French left in the German prose (the form fields and the code keep their French values)
         prose = {key: re.sub(r'```.*?```|`[^`\n]*`|@@\{.*?\}@@', '', value, flags=re.S) for key, value in german.items()}
         french = re.compile(r"[éèêàùçôîâûœ]|\b(?:les|une|est|avec|pour|sur|dans|Partie|Solution)\b")
@@ -1275,7 +1452,7 @@ class TestTexts:
         g1, ns1 = _simulate(lab, data, tmp_pub_dir, instructor_mode=True)
         for (where, fr), (_, en), (_, de) in zip(_all_texts(g1, ns1), _all_texts(g1, ns1, 'en'),
                                                  _all_texts(g1, ns1, 'de')):
-            assert en != fr, where
+            assert en != fr or where == 'Observations', where
             assert de != fr and de != en, where
             for text in (en, de):
                 assert "{'" not in text and not re.search(r"(?<!\{)\{[a-z_0-9]+\}(?!\})", text), where
@@ -1296,6 +1473,6 @@ class TestTexts:
         grade.grade()
         names += [str(e.title) for e in grade.get_grade_list()] + [str(p.title) for p in grade.get_grade_parts()]
         names += [field['name'] for q in grade.get_questions_ordered() for field in getattr(q, 'fields', None) or []]
-        assert 'initial' in names and 'final' in names and 'part9' in names and 'rogue_address' in names
+        assert 'initial' in names and 'final' in names and 'solve_part9' in names and 'part9' in names
         bad = [n for n in names if french.search(n) or not re.fullmatch(r'[a-z0-9_.]+', n)]
         assert not bad, bad
