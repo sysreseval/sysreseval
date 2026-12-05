@@ -1,0 +1,287 @@
+{
+ "answers": {
+  "a79715b4b7db4a5e": "{\"as_ispa\": \"65100\", \"port\": \"179\", \"state\": \"Established\", \"nb_prefixes\": \"3\", \"aspath_web\": \"65100 65000\", \"ad\": \"20\", \"hold\": \"180\", \"keepalive\": \"60\", \"why_m3\": \"r3 n'a aucune route vers ce réseau\"}",
+  "auto_eval_count": 0
+ },
+ "data": "{\"__type__\": \"srelab.Data\", \"data\": {\"local_pref\": 200, \"prepend\": 3, \"keepalive\": 16, \"cust_tag\": 937, \"md5_key\": \"XSKMC0s9gvhm\", \"ips\": {\"r1_net1\": \"10.113.108.188/24\", \"m1\": \"10.113.108.235/24\", \"r3_net3\": \"10.113.109.227/24\", \"m3\": \"10.113.109.112/24\", \"r1_l12\": \"10.113.110.2/30\", \"r2_l12\": \"10.113.110.1/30\", \"r2_l23\": \"10.113.110.6/30\", \"r3_l23\": \"10.113.110.5/30\", \"r1_la\": \"192.168.29.225/30\", \"ispa_la\": \"192.168.29.226/30\", \"r3_lb\": \"172.25.209.114/30\", \"ispb_lb\": \"172.25.209.113/30\", \"r3_l34\": \"192.168.93.86/30\", \"r4_l34\": \"192.168.93.85/30\", \"r4_net4\": \"172.19.70.33/24\", \"m4\": \"172.19.70.13/24\", \"ispa_neta\": \"192.168.134.214/24\", \"ispb_netb\": \"192.168.30.40/24\", \"ispa_lab\": \"192.168.48.94/30\", \"ispb_lab\": \"192.168.48.93/30\", \"ispa_lai\": \"172.26.59.186/30\", \"inet_lai\": \"172.26.59.185/30\", \"ispb_lbi\": \"172.27.48.229/30\", \"inet_lbi\": \"172.27.48.230/30\", \"inet_netweb\": \"203.0.113.254/24\", \"web\": \"203.0.113.1/24\", \"lo1\": \"10.113.111.1/32\", \"lo2\": \"10.113.111.2/32\", \"lo3\": \"10.113.111.3/32\"}, \"nets\": {\"neta\": \"192.168.134.0/24\", \"netb\": \"192.168.30.0/24\", \"net4\": \"172.19.70.0/24\", \"la\": \"192.168.29.224/30\", \"lb\": \"172.25.209.112/30\", \"lab\": \"192.168.48.92/30\", \"lai\": \"172.26.59.184/30\", \"lbi\": \"172.27.48.228/30\", \"l34\": \"192.168.93.84/30\", \"as1_block\": \"10.113.108.0/22\", \"net1\": \"10.113.108.0/24\", \"net3\": \"10.113.109.0/24\", \"loops\": \"10.113.111.0/24\", \"l12\": \"10.113.110.0/30\", \"l23\": \"10.113.110.4/30\", \"netweb\": \"203.0.113.0/24\"}, \"ips6\": {}, \"nets6\": {}, \"macs\": {}, \"__current_srelab_file\": \"/var/tmp/sre-stage-review/lab/sre/_DRAFT_misc/bgp.py\"}}",
+ "outputs": {
+  "inet 1": {
+   "vtysh -c \"show bgp ipv4 unicast 172.19.70.0/24 json\"": [
+    "{}\n",
+    0
+   ],
+   "vtysh -c \"show bgp ipv4 unicast json\"": [
+    "{\n \"vrfId\": 0,\n \"vrfName\": \"default\",\n \"tableVersion\": 1,\n \"routerId\": \"250.250.250.250\",\n \"defaultLocPrf\": 100,\n \"localAS\": 65000,\n \"routes\": { \"203.0.113.0/24\": [{\"valid\":true,\"bestpath\":true,\"selectionReason\":\"First path received\",\"pathFrom\":\"external\",\"prefix\":\"203.0.113.0\",\"prefixLen\":24,\"network\":\"203.0.113.0/24\",\"version\":1,\"metric\":0,\"weight\":32768,\"peerId\":\"(unspec)\",\"path\":\"\",\"origin\":\"IGP\",\"nexthops\":[{\"ip\":\"0.0.0.0\",\"hostname\":\"inet\",\"afi\":\"ipv4\",\"used\":true}]}]\n } , \"totalRoutes\": 1, \"totalPaths\": 1 } \n",
+    0
+   ],
+   "vtysh -c \"show bgp ipv4 unicast summary json\"": [
+    "{\n  \"routerId\":\"250.250.250.250\",\n  \"as\":65000,\n  \"vrfId\":0,\n  \"vrfName\":\"default\",\n  \"tableVersion\":1,\n  \"ribCount\":1,\n  \"ribMemory\":128,\n  \"peerCount\":2,\n  \"peerMemory\":48112,\n  \"peers\":{\n    \"172.26.59.186\":{\n      \"hostname\":\"ispa\",\n      \"softwareVersion\":\"n/a\",\n      \"remoteAs\":65100,\n      \"localAs\":65000,\n      \"version\":4,\n      \"msgRcvd\":2,\n      \"msgSent\":2,\n      \"tableVersion\":0,\n      \"outq\":0,\n      \"inq\":0,\n      \"peerUptime\":\"00:00:01\",\n      \"peerUptimeMsec\":1000,\n      \"peerUptimeEstablishedEpoch\":1796508140,\n      \"pfxRcd\":0,\n      \"pfxSnt\":0,\n      \"state\":\"Established\",\n      \"peerState\":\"OK\",\n      \"connectionsEstablished\":1,\n      \"connectionsDropped\":0,\n      \"desc\":\"ISP-A\",\n      \"idType\":\"ipv4\"\n    },\n    \"172.27.48.229\":{\n      \"hostname\":\"ispb\",\n      \"softwareVersion\":\"n/a\",\n      \"remoteAs\":65200,\n      \"localAs\":65000,\n      \"version\":4,\n      \"msgRcvd\":2,\n      \"msgSent\":3,\n      \"tableVersion\":0,\n      \"outq\":0,\n      \"inq\":0,\n      \"peerUptime\":\"00:00:01\",\n      \"peerUptimeMsec\":1000,\n      \"peerUptimeEstablishedEpoch\":1796508140,\n      \"pfxRcd\":0,\n      \"pfxSnt\":0,\n      \"state\":\"Established\",\n      \"peerState\":\"OK\",\n      \"connectionsEstablished\":1,\n      \"connectionsDropped\":0,\n      \"desc\":\"ISP-B\",\n      \"idType\":\"ipv4\"\n    }\n  },\n  \"failedPeers\":0,\n  \"displayedPeers\":2,\n  \"totalPeers\":2,\n  \"dynamicPeers\":0,\n  \"bestPath\":{\n    \"multiPathRelax\":\"false\",\n    \"compareRouterId\":\"true\"\n  }\n}\n",
+    0
+   ],
+   "vtysh -c \"show ip bgp summary\"": [
+    "\nIPv4 Unicast Summary:\nBGP router identifier 250.250.250.250, local AS number 65000 VRF default vrf-id 0\nBGP table version 1\nRIB entries 1, using 128 bytes of memory\nPeers 2, using 47 KiB of memory\n\nNeighbor        V         AS   MsgRcvd   MsgSent   TblVer  InQ OutQ  Up/Down State/PfxRcd   PfxSnt Desc\n172.26.59.186   4      65100         2         2        0    0    0 00:00:01            0        0 ISP-A\n172.27.48.229   4      65200         2         3        0    0    0 00:00:01            0        0 ISP-B\n\nTotal number of neighbors 2\n",
+    0
+   ],
+   "vtysh -c \"show ip bgp\"": [
+    "BGP table version is 1, local router ID is 250.250.250.250, vrf id 0\nDefault local pref 100, local AS 65000\nStatus codes:  s suppressed, d damped, h history, u unsorted, * valid, > best, = multipath,\n               i internal, r RIB-failure, S Stale, R Removed\nNexthop codes: @NNN nexthop's vrf id, < announce-nh-self\nOrigin codes:  i - IGP, e - EGP, ? - incomplete\nRPKI validation codes: V valid, I invalid, N Not found\n\n     Network          Next Hop            Metric LocPrf Weight Path\n *>  203.0.113.0/24   0.0.0.0                  0         32768 i\n\nDisplayed 1 routes and 1 total paths\n",
+    0
+   ],
+   "vtysh -c \"show ip route\"": [
+    "Codes: K - kernel route, C - connected, L - local, S - static,\n       R - RIP, O - OSPF, I - IS-IS, B - BGP, E - EIGRP, N - NHRP,\n       T - Table, v - VNC, V - VNC-Direct, A - Babel, F - PBR,\n       f - OpenFabric, t - Table-Direct,\n       > - selected route, * - FIB route, q - queued, r - rejected, b - backup\n       t - trapped, o - offload failure\n\nIPv4 unicast VRF default:\nC>* 172.26.59.184/30 is directly connected, eth1, weight 1, 00:00:02\nL>* 172.26.59.185/32 is directly connected, eth1, weight 1, 00:00:02\nC>* 172.27.48.228/30 is directly connected, eth2, weight 1, 00:00:02\nL>* 172.27.48.230/32 is directly connected, eth2, weight 1, 00:00:02\nC>* 203.0.113.0/24 is directly connected, eth0, weight 1, 00:00:02\nL>* 203.0.113.254/32 is directly connected, eth0, weight 1, 00:00:02\n",
+    0
+   ],
+   "vtysh -c \"show running-config\"": [
+    "Building configuration...\n\nCurrent configuration:\n!\nfrr version 10.3\nfrr defaults traditional\nhostname inet\nlog file /var/log/frr/frr.log\nno ipv6 forwarding\nservice integrated-vtysh-config\n!\nrouter bgp 65000\n bgp router-id 250.250.250.250\n no bgp ebgp-requires-policy\n bgp bestpath compare-routerid\n neighbor 172.26.59.186 remote-as 65100\n neighbor 172.26.59.186 description ISP-A\n neighbor 172.27.48.229 remote-as 65200\n neighbor 172.27.48.229 description ISP-B\n !\n address-family ipv4 unicast\n  network 203.0.113.0/24\n exit-address-family\nexit\n!\nend\n",
+    0
+   ]
+  },
+  "ispa 1": {
+   "vtysh -c \"show bgp ipv4 unicast 172.19.70.0/24 json\"": [
+    "{}\n",
+    0
+   ],
+   "vtysh -c \"show bgp ipv4 unicast json\"": [
+    "{\n \"vrfId\": 0,\n \"vrfName\": \"default\",\n \"tableVersion\": 1,\n \"routerId\": \"100.100.100.100\",\n \"defaultLocPrf\": 100,\n \"localAS\": 65100,\n \"routes\": { \"192.168.134.0/24\": [{\"valid\":true,\"bestpath\":true,\"selectionReason\":\"First path received\",\"pathFrom\":\"external\",\"prefix\":\"192.168.134.0\",\"prefixLen\":24,\"network\":\"192.168.134.0/24\",\"version\":1,\"metric\":0,\"weight\":32768,\"peerId\":\"(unspec)\",\"path\":\"\",\"origin\":\"IGP\",\"nexthops\":[{\"ip\":\"0.0.0.0\",\"hostname\":\"ispa\",\"afi\":\"ipv4\",\"used\":true}]}]\n } , \"totalRoutes\": 1, \"totalPaths\": 1 } \n",
+    0
+   ],
+   "vtysh -c \"show bgp ipv4 unicast summary json\"": [
+    "{\n  \"routerId\":\"100.100.100.100\",\n  \"as\":65100,\n  \"vrfId\":0,\n  \"vrfName\":\"default\",\n  \"tableVersion\":1,\n  \"ribCount\":1,\n  \"ribMemory\":128,\n  \"peerCount\":3,\n  \"peerMemory\":72168,\n  \"peers\":{\n    \"172.26.59.185\":{\n      \"hostname\":\"inet\",\n      \"softwareVersion\":\"n/a\",\n      \"remoteAs\":65000,\n      \"localAs\":65100,\n      \"version\":4,\n      \"msgRcvd\":2,\n      \"msgSent\":3,\n      \"tableVersion\":0,\n      \"outq\":0,\n      \"inq\":0,\n      \"peerUptime\":\"00:00:01\",\n      \"peerUptimeMsec\":1000,\n      \"peerUptimeEstablishedEpoch\":1796508140,\n      \"pfxRcd\":0,\n      \"pfxSnt\":0,\n      \"state\":\"Established\",\n      \"peerState\":\"OK\",\n      \"connectionsEstablished\":1,\n      \"connectionsDropped\":0,\n      \"desc\":\"TRANSIT-INET\",\n      \"idType\":\"ipv4\"\n    },\n    \"192.168.29.225\":{\n      \"hostname\":\"r1\",\n      \"softwareVersion\":\"n/a\",\n      \"remoteAs\":65001,\n      \"localAs\":65100,\n      \"version\":4,\n      \"msgRcvd\":2,\n      \"msgSent\":3,\n      \"tableVersion\":0,\n      \"outq\":0,\n      \"inq\":0,\n      \"peerUptime\":\"00:00:01\",\n      \"peerUptimeMsec\":1000,\n      \"peerUptimeEstablishedEpoch\":1796508140,\n      \"pfxRcd\":0,\n      \"pfxSnt\":0,\n      \"state\":\"Established\",\n      \"peerState\":\"OK\",\n      \"connectionsEstablished\":1,\n      \"connectionsDropped\":0,\n      \"desc\":\"CLIENT-AS65001\",\n      \"idType\":\"ipv4\"\n    },\n    \"192.168.48.93\":{\n      \"hostname\":\"ispb\",\n      \"softwareVersion\":\"n/a\",\n      \"remoteAs\":65200,\n      \"localAs\":65100,\n      \"version\":4,\n      \"msgRcvd\":2,\n      \"msgSent\":3,\n      \"tableVersion\":0,\n      \"outq\":0,\n      \"inq\":0,\n      \"peerUptime\":\"00:00:01\",\n      \"peerUptimeMsec\":1000,\n      \"peerUptimeEstablishedEpoch\":1796508140,\n      \"pfxRcd\":0,\n      \"pfxSnt\":0,\n      \"state\":\"Established\",\n      \"peerState\":\"OK\",\n      \"connectionsEstablished\":1,\n      \"connectionsDropped\":0,\n      \"desc\":\"PEER-ISPB\",\n      \"idType\":\"ipv4\"\n    }\n  },\n  \"failedPeers\":0,\n  \"displayedPeers\":3,\n  \"totalPeers\":3,\n  \"dynamicPeers\":0,\n  \"bestPath\":{\n    \"multiPathRelax\":\"false\",\n    \"compareRouterId\":\"true\"\n  }\n}\n",
+    0
+   ],
+   "vtysh -c \"show ip bgp summary\"": [
+    "\nIPv4 Unicast Summary:\nBGP router identifier 100.100.100.100, local AS number 65100 VRF default vrf-id 0\nBGP table version 1\nRIB entries 1, using 128 bytes of memory\nPeers 3, using 70 KiB of memory\n\nNeighbor        V         AS   MsgRcvd   MsgSent   TblVer  InQ OutQ  Up/Down State/PfxRcd   PfxSnt Desc\n172.26.59.185   4      65000         2         3        0    0    0 00:00:01            0        0 TRANSIT-INET\n192.168.29.225  4      65001         2         3        0    0    0 00:00:01            0        0 CLIENT-AS65001\n192.168.48.93   4      65200         2         3        0    0    0 00:00:01            0        0 PEER-ISPB\n\nTotal number of neighbors 3\n",
+    0
+   ],
+   "vtysh -c \"show ip bgp\"": [
+    "BGP table version is 1, local router ID is 100.100.100.100, vrf id 0\nDefault local pref 100, local AS 65100\nStatus codes:  s suppressed, d damped, h history, u unsorted, * valid, > best, = multipath,\n               i internal, r RIB-failure, S Stale, R Removed\nNexthop codes: @NNN nexthop's vrf id, < announce-nh-self\nOrigin codes:  i - IGP, e - EGP, ? - incomplete\nRPKI validation codes: V valid, I invalid, N Not found\n\n     Network          Next Hop            Metric LocPrf Weight Path\n *>  192.168.134.0/24 0.0.0.0                  0         32768 i\n\nDisplayed 1 routes and 1 total paths\n",
+    0
+   ],
+   "vtysh -c \"show ip route\"": [
+    "Codes: K - kernel route, C - connected, L - local, S - static,\n       R - RIP, O - OSPF, I - IS-IS, B - BGP, E - EIGRP, N - NHRP,\n       T - Table, v - VNC, V - VNC-Direct, A - Babel, F - PBR,\n       f - OpenFabric, t - Table-Direct,\n       > - selected route, * - FIB route, q - queued, r - rejected, b - backup\n       t - trapped, o - offload failure\n\nIPv4 unicast VRF default:\nC>* 172.26.59.184/30 is directly connected, eth3, weight 1, 00:00:02\nL>* 172.26.59.186/32 is directly connected, eth3, weight 1, 00:00:02\nC>* 192.168.29.224/30 is directly connected, eth1, weight 1, 00:00:02\nL>* 192.168.29.226/32 is directly connected, eth1, weight 1, 00:00:02\nC>* 192.168.48.92/30 is directly connected, eth2, weight 1, 00:00:02\nL>* 192.168.48.94/32 is directly connected, eth2, weight 1, 00:00:02\nC>* 192.168.134.0/24 is directly connected, eth0, weight 1, 00:00:02\nL>* 192.168.134.214/32 is directly connected, eth0, weight 1, 00:00:02\n",
+    0
+   ],
+   "vtysh -c \"show running-config\"": [
+    "Building configuration...\n\nCurrent configuration:\n!\nfrr version 10.3\nfrr defaults traditional\nhostname ispa\nlog file /var/log/frr/frr.log\nno ipv6 forwarding\nservice integrated-vtysh-config\n!\nrouter bgp 65100\n bgp router-id 100.100.100.100\n no bgp ebgp-requires-policy\n bgp bestpath compare-routerid\n neighbor 172.26.59.185 remote-as 65000\n neighbor 172.26.59.185 description TRANSIT-INET\n neighbor 192.168.29.225 remote-as 65001\n neighbor 192.168.29.225 description CLIENT-AS65001\n neighbor 192.168.48.93 remote-as 65200\n neighbor 192.168.48.93 description PEER-ISPB\n !\n address-family ipv4 unicast\n  network 192.168.134.0/24\n exit-address-family\nexit\n!\nend\n",
+    0
+   ]
+  },
+  "ispb 1": {
+   "vtysh -c \"show bgp ipv4 unicast json\"": [
+    "{\n \"vrfId\": 0,\n \"vrfName\": \"default\",\n \"tableVersion\": 1,\n \"routerId\": \"200.200.200.200\",\n \"defaultLocPrf\": 100,\n \"localAS\": 65200,\n \"routes\": { \"192.168.30.0/24\": [{\"valid\":true,\"bestpath\":true,\"selectionReason\":\"First path received\",\"pathFrom\":\"external\",\"prefix\":\"192.168.30.0\",\"prefixLen\":24,\"network\":\"192.168.30.0/24\",\"version\":1,\"metric\":0,\"weight\":32768,\"peerId\":\"(unspec)\",\"path\":\"\",\"origin\":\"IGP\",\"nexthops\":[{\"ip\":\"0.0.0.0\",\"hostname\":\"ispb\",\"afi\":\"ipv4\",\"used\":true}]}]\n } , \"totalRoutes\": 1, \"totalPaths\": 1 } \n",
+    0
+   ],
+   "vtysh -c \"show bgp ipv4 unicast summary json\"": [
+    "{\n  \"routerId\":\"200.200.200.200\",\n  \"as\":65200,\n  \"vrfId\":0,\n  \"vrfName\":\"default\",\n  \"tableVersion\":1,\n  \"ribCount\":1,\n  \"ribMemory\":128,\n  \"peerCount\":3,\n  \"peerMemory\":72168,\n  \"peers\":{\n    \"172.25.209.114\":{\n      \"softwareVersion\":\"n/a\",\n      \"remoteAs\":65001,\n      \"localAs\":65200,\n      \"version\":4,\n      \"msgRcvd\":0,\n      \"msgSent\":0,\n      \"tableVersion\":0,\n      \"outq\":0,\n      \"inq\":0,\n      \"peerUptime\":\"never\",\n      \"peerUptimeMsec\":0,\n      \"pfxRcd\":0,\n      \"pfxSnt\":0,\n      \"state\":\"Active\",\n      \"peerState\":\"OK\",\n      \"connectionsEstablished\":0,\n      \"connectionsDropped\":0,\n      \"desc\":\"CLIENT-AS65001\",\n      \"idType\":\"ipv4\"\n    },\n    \"172.27.48.230\":{\n      \"hostname\":\"inet\",\n      \"softwareVersion\":\"n/a\",\n      \"remoteAs\":65000,\n      \"localAs\":65200,\n      \"version\":4,\n      \"msgRcvd\":2,\n      \"msgSent\":2,\n      \"tableVersion\":0,\n      \"outq\":0,\n      \"inq\":0,\n      \"peerUptime\":\"00:00:01\",\n      \"peerUptimeMsec\":1000,\n      \"peerUptimeEstablishedEpoch\":1796508140,\n      \"pfxRcd\":0,\n      \"pfxSnt\":0,\n      \"state\":\"Established\",\n      \"peerState\":\"OK\",\n      \"connectionsEstablished\":1,\n      \"connectionsDropped\":0,\n      \"desc\":\"TRANSIT-INET\",\n      \"idType\":\"ipv4\"\n    },\n    \"192.168.48.94\":{\n      \"hostname\":\"ispa\",\n      \"softwareVersion\":\"n/a\",\n      \"remoteAs\":65100,\n      \"localAs\":65200,\n      \"version\":4,\n      \"msgRcvd\":2,\n      \"msgSent\":2,\n      \"tableVersion\":0,\n      \"outq\":0,\n      \"inq\":0,\n      \"peerUptime\":\"00:00:01\",\n      \"peerUptimeMsec\":1000,\n      \"peerUptimeEstablishedEpoch\":1796508140,\n      \"pfxRcd\":0,\n      \"pfxSnt\":0,\n      \"state\":\"Established\",\n      \"peerState\":\"OK\",\n      \"connectionsEstablished\":1,\n      \"connectionsDropped\":0,\n      \"desc\":\"PEER-ISPA\",\n      \"idType\":\"ipv4\"\n    }\n  },\n  \"failedPeers\":1,\n  \"displayedPeers\":3,\n  \"totalPeers\":3,\n  \"dynamicPeers\":0,\n  \"bestPath\":{\n    \"multiPathRelax\":\"false\",\n    \"compareRouterId\":\"true\"\n  }\n}\n",
+    0
+   ],
+   "vtysh -c \"show ip bgp summary\"": [
+    "\nIPv4 Unicast Summary:\nBGP router identifier 200.200.200.200, local AS number 65200 VRF default vrf-id 0\nBGP table version 1\nRIB entries 1, using 128 bytes of memory\nPeers 3, using 70 KiB of memory\n\nNeighbor        V         AS   MsgRcvd   MsgSent   TblVer  InQ OutQ  Up/Down State/PfxRcd   PfxSnt Desc\n172.25.209.114  4      65001         0         0        0    0    0    never       Active        0 CLIENT-AS65001\n172.27.48.230   4      65000         2         2        0    0    0 00:00:01            0        0 TRANSIT-INET\n192.168.48.94   4      65100         2         2        0    0    0 00:00:01            0        0 PEER-ISPA\n\nTotal number of neighbors 3\n",
+    0
+   ],
+   "vtysh -c \"show ip bgp\"": [
+    "BGP table version is 1, local router ID is 200.200.200.200, vrf id 0\nDefault local pref 100, local AS 65200\nStatus codes:  s suppressed, d damped, h history, u unsorted, * valid, > best, = multipath,\n               i internal, r RIB-failure, S Stale, R Removed\nNexthop codes: @NNN nexthop's vrf id, < announce-nh-self\nOrigin codes:  i - IGP, e - EGP, ? - incomplete\nRPKI validation codes: V valid, I invalid, N Not found\n\n     Network          Next Hop            Metric LocPrf Weight Path\n *>  192.168.30.0/24  0.0.0.0                  0         32768 i\n\nDisplayed 1 routes and 1 total paths\n",
+    0
+   ],
+   "vtysh -c \"show ip route\"": [
+    "Codes: K - kernel route, C - connected, L - local, S - static,\n       R - RIP, O - OSPF, I - IS-IS, B - BGP, E - EIGRP, N - NHRP,\n       T - Table, v - VNC, V - VNC-Direct, A - Babel, F - PBR,\n       f - OpenFabric, t - Table-Direct,\n       > - selected route, * - FIB route, q - queued, r - rejected, b - backup\n       t - trapped, o - offload failure\n\nIPv4 unicast VRF default:\nC>* 172.25.209.112/30 is directly connected, eth1, weight 1, 00:00:02\nL>* 172.25.209.113/32 is directly connected, eth1, weight 1, 00:00:02\nC>* 172.27.48.228/30 is directly connected, eth3, weight 1, 00:00:02\nL>* 172.27.48.229/32 is directly connected, eth3, weight 1, 00:00:02\nC>* 192.168.30.0/24 is directly connected, eth0, weight 1, 00:00:02\nL>* 192.168.30.40/32 is directly connected, eth0, weight 1, 00:00:02\nC>* 192.168.48.92/30 is directly connected, eth2, weight 1, 00:00:02\nL>* 192.168.48.93/32 is directly connected, eth2, weight 1, 00:00:02\n",
+    0
+   ],
+   "vtysh -c \"show running-config\"": [
+    "Building configuration...\n\nCurrent configuration:\n!\nfrr version 10.3\nfrr defaults traditional\nhostname ispb\nlog file /var/log/frr/frr.log\nno ipv6 forwarding\nservice integrated-vtysh-config\n!\nrouter bgp 65200\n bgp router-id 200.200.200.200\n no bgp ebgp-requires-policy\n bgp bestpath compare-routerid\n neighbor 172.25.209.114 remote-as 65001\n neighbor 172.25.209.114 description CLIENT-AS65001\n neighbor 172.27.48.230 remote-as 65000\n neighbor 172.27.48.230 description TRANSIT-INET\n neighbor 192.168.48.94 remote-as 65100\n neighbor 192.168.48.94 description PEER-ISPA\n !\n address-family ipv4 unicast\n  network 192.168.30.0/24\n exit-address-family\nexit\n!\nend\n",
+    0
+   ]
+  },
+  "m1 1": {
+   "ping -c 3 -w 5 192.168.30.40": [
+    "PING 192.168.30.40 (192.168.30.40) 56(84) bytes of data.\nFrom 10.113.108.188 icmp_seq=1 Destination Net Unreachable\n\n--- 192.168.30.40 ping statistics ---\n1 packets transmitted, 0 received, +1 errors, 100% packet loss, time 0ms\n\n",
+    1
+   ]
+  },
+  "m3 1": {
+   "ping -c 3 -w 5 192.168.134.214": [
+    "PING 192.168.134.214 (192.168.134.214) 56(84) bytes of data.\nFrom 10.113.109.227 icmp_seq=2 Destination Net Unreachable\n\n--- 192.168.134.214 ping statistics ---\n2 packets transmitted, 0 received, +1 errors, 100% packet loss, time 1002ms\n\n",
+    1
+   ],
+   "ping -c 3 -w 5 192.168.30.40": [
+    "PING 192.168.30.40 (192.168.30.40) 56(84) bytes of data.\nFrom 10.113.109.227 icmp_seq=2 Destination Net Unreachable\n\n--- 192.168.30.40 ping statistics ---\n2 packets transmitted, 0 received, +1 errors, 100% packet loss, time 1016ms\n\n",
+    1
+   ],
+   "ping -c 3 -w 5 203.0.113.1": [
+    "PING 203.0.113.1 (203.0.113.1) 56(84) bytes of data.\nFrom 10.113.109.227 icmp_seq=1 Destination Net Unreachable\n\n--- 203.0.113.1 ping statistics ---\n1 packets transmitted, 0 received, +1 errors, 100% packet loss, time 0ms\n\n",
+    1
+   ]
+  },
+  "m4 1": {
+   "ping -c 3 -w 5 10.113.108.235": [
+    "PING 10.113.108.235 (10.113.108.235) 56(84) bytes of data.\nFrom 172.19.70.33 icmp_seq=2 Destination Net Unreachable\n\n--- 10.113.108.235 ping statistics ---\n2 packets transmitted, 0 received, +1 errors, 100% packet loss, time 1023ms\n\n",
+    1
+   ],
+   "ping -c 3 -w 5 203.0.113.1": [
+    "PING 203.0.113.1 (203.0.113.1) 56(84) bytes of data.\nFrom 172.19.70.33 icmp_seq=1 Destination Net Unreachable\n\n--- 203.0.113.1 ping statistics ---\n1 packets transmitted, 0 received, +1 errors, 100% packet loss, time 0ms\n\n",
+    1
+   ]
+  },
+  "r1 1": {
+   "ip -j route": [
+    "[{\"dst\":\"10.113.108.0/24\",\"dev\":\"eth0\",\"protocol\":\"kernel\",\"scope\":\"link\",\"prefsrc\":\"10.113.108.188\",\"flags\":[]},{\"type\":\"blackhole\",\"dst\":\"10.113.108.0/22\",\"protocol\":\"static\",\"metric\":20,\"flags\":[]},{\"dst\":\"10.113.110.0/30\",\"dev\":\"eth1\",\"protocol\":\"kernel\",\"scope\":\"link\",\"prefsrc\":\"10.113.110.2\",\"flags\":[]},{\"dst\":\"192.168.29.224/30\",\"dev\":\"eth2\",\"protocol\":\"kernel\",\"scope\":\"link\",\"prefsrc\":\"192.168.29.225\",\"flags\":[]}]\n",
+    0
+   ],
+   "vtysh -c \"show bgp ipv4 unicast json\"": [
+    "{\n \"vrfId\": 0,\n \"vrfName\": \"default\",\n \"tableVersion\": 1,\n \"routerId\": \"10.113.111.1\",\n \"defaultLocPrf\": 100,\n \"localAS\": 65001,\n \"routes\": { \"10.113.108.0/22\": [{\"valid\":true,\"bestpath\":true,\"selectionReason\":\"First path received\",\"pathFrom\":\"external\",\"prefix\":\"10.113.108.0\",\"prefixLen\":22,\"network\":\"10.113.108.0/22\",\"version\":1,\"metric\":0,\"weight\":32768,\"peerId\":\"(unspec)\",\"path\":\"\",\"origin\":\"IGP\",\"nexthops\":[{\"ip\":\"0.0.0.0\",\"hostname\":\"r1\",\"afi\":\"ipv4\",\"used\":true}]}]\n } , \"totalRoutes\": 1, \"totalPaths\": 1 } \n",
+    0
+   ],
+   "vtysh -c \"show bgp ipv4 unicast neighbors 192.168.29.226 advertised-routes json\"": [
+    "{\n\"bgpTableVersion\":1,\"bgpLocalRouterId\":\"10.113.111.1\",\"defaultLocPrf\":100,\"localAS\":65001,\"advertisedRoutes\": {}\n,\"totalPrefixCounter\":0,\"filteredPrefixCounter\":0}\n",
+    0
+   ],
+   "vtysh -c \"show bgp ipv4 unicast summary json\"": [
+    "{\n  \"routerId\":\"10.113.111.1\",\n  \"as\":65001,\n  \"vrfId\":0,\n  \"vrfName\":\"default\",\n  \"tableVersion\":1,\n  \"ribCount\":1,\n  \"ribMemory\":128,\n  \"peerCount\":1,\n  \"peerMemory\":24056,\n  \"peers\":{\n    \"192.168.29.226\":{\n      \"hostname\":\"ispa\",\n      \"softwareVersion\":\"n/a\",\n      \"remoteAs\":65100,\n      \"localAs\":65001,\n      \"version\":4,\n      \"msgRcvd\":2,\n      \"msgSent\":2,\n      \"tableVersion\":0,\n      \"outq\":0,\n      \"inq\":0,\n      \"peerUptime\":\"00:00:01\",\n      \"peerUptimeMsec\":1000,\n      \"peerUptimeEstablishedEpoch\":1796508140,\n      \"pfxRcd\":0,\n      \"pfxSnt\":0,\n      \"state\":\"Established\",\n      \"peerState\":\"OK\",\n      \"connectionsEstablished\":1,\n      \"connectionsDropped\":0,\n      \"desc\":\"ISP-A\",\n      \"idType\":\"ipv4\"\n    }\n  },\n  \"failedPeers\":0,\n  \"displayedPeers\":1,\n  \"totalPeers\":1,\n  \"dynamicPeers\":0,\n  \"bestPath\":{\n    \"multiPathRelax\":\"false\"\n  }\n}\n",
+    0
+   ],
+   "vtysh -c \"show ip bgp summary\"": [
+    "\nIPv4 Unicast Summary:\nBGP router identifier 10.113.111.1, local AS number 65001 VRF default vrf-id 0\nBGP table version 1\nRIB entries 1, using 128 bytes of memory\nPeers 1, using 23 KiB of memory\n\nNeighbor        V         AS   MsgRcvd   MsgSent   TblVer  InQ OutQ  Up/Down State/PfxRcd   PfxSnt Desc\n192.168.29.226  4      65100         2         2        0    0    0 00:00:01            0        0 ISP-A\n\nTotal number of neighbors 1\n",
+    0
+   ],
+   "vtysh -c \"show ip bgp\"": [
+    "BGP table version is 1, local router ID is 10.113.111.1, vrf id 0\nDefault local pref 100, local AS 65001\nStatus codes:  s suppressed, d damped, h history, u unsorted, * valid, > best, = multipath,\n               i internal, r RIB-failure, S Stale, R Removed\nNexthop codes: @NNN nexthop's vrf id, < announce-nh-self\nOrigin codes:  i - IGP, e - EGP, ? - incomplete\nRPKI validation codes: V valid, I invalid, N Not found\n\n     Network          Next Hop            Metric LocPrf Weight Path\n *>  10.113.108.0/22  0.0.0.0                  0         32768 i\n\nDisplayed 1 routes and 1 total paths\n",
+    0
+   ],
+   "vtysh -c \"show ip route\"": [
+    "Codes: K - kernel route, C - connected, L - local, S - static,\n       R - RIP, O - OSPF, I - IS-IS, B - BGP, E - EIGRP, N - NHRP,\n       T - Table, v - VNC, V - VNC-Direct, A - Babel, F - PBR,\n       f - OpenFabric, t - Table-Direct,\n       > - selected route, * - FIB route, q - queued, r - rejected, b - backup\n       t - trapped, o - offload failure\n\nIPv4 unicast VRF default:\nS>* 10.113.108.0/22 [1/0] unreachable (blackhole), weight 1, 00:00:02\nO   10.113.108.0/24 [110/10] is directly connected, eth0, weight 1, 00:00:02\nC>* 10.113.108.0/24 is directly connected, eth0, weight 1, 00:00:02\nL>* 10.113.108.188/32 is directly connected, eth0, weight 1, 00:00:02\nO   10.113.110.0/30 [110/10] is directly connected, eth1, weight 1, 00:00:02\nC>* 10.113.110.0/30 is directly connected, eth1, weight 1, 00:00:02\nL>* 10.113.110.2/32 is directly connected, eth1, weight 1, 00:00:02\nO   10.113.111.1/32 [110/0] is directly connected, lo, weight 1, 00:00:01\nL * 10.113.111.1/32 is directly connected, lo, weight 1, 00:00:01\nC>* 10.113.111.1/32 is directly connected, lo, weight 1, 00:00:01\nC>* 192.168.29.224/30 is directly connected, eth2, weight 1, 00:00:02\nL>* 192.168.29.225/32 is directly connected, eth2, weight 1, 00:00:02\n",
+    0
+   ],
+   "vtysh -c \"show running-config\"": [
+    "Building configuration...\n\nCurrent configuration:\n!\nfrr version 10.3\nfrr defaults traditional\nhostname r1\nlog file /var/log/frr/frr.log\nno ipv6 forwarding\nservice integrated-vtysh-config\n!\nip route 10.113.108.0/22 blackhole\n!\ninterface lo\n ip address 10.113.111.1/32\n ip ospf passive\nexit\n!\ninterface eth0\n ip ospf passive\nexit\n!\nrouter bgp 65001\n bgp router-id 10.113.111.1\n no bgp ebgp-requires-policy\n neighbor 192.168.29.226 remote-as 65100\n neighbor 192.168.29.226 description ISP-A\n !\n address-family ipv4 unicast\n  network 10.113.108.0/22\n exit-address-family\nexit\n!\nrouter ospf\n ospf router-id 10.113.111.1\n network 10.113.108.0/24 area 0\n network 10.113.110.0/30 area 0\n network 10.113.111.1/32 area 0\nexit\n!\nend\n",
+    0
+   ]
+  },
+  "r2 1": {
+   "ip -j route": [
+    "[{\"dst\":\"10.113.110.0/30\",\"dev\":\"eth0\",\"protocol\":\"kernel\",\"scope\":\"link\",\"prefsrc\":\"10.113.110.1\",\"flags\":[]},{\"dst\":\"10.113.110.4/30\",\"dev\":\"eth1\",\"protocol\":\"kernel\",\"scope\":\"link\",\"prefsrc\":\"10.113.110.6\",\"flags\":[]}]\n",
+    0
+   ],
+   "vtysh -c \"show bgp ipv4 unicast json\"": [
+    "{\n  \"warning\":\"Default BGP instance not found\"\n}\n",
+    0
+   ],
+   "vtysh -c \"show bgp ipv4 unicast summary json\"": [
+    "{}\n",
+    0
+   ],
+   "vtysh -c \"show bgp neighbors 10.113.111.1 json\"": [
+    "{}\n",
+    0
+   ],
+   "vtysh -c \"show bgp neighbors 10.113.111.3 json\"": [
+    "{}\n",
+    0
+   ],
+   "vtysh -c \"show ip bgp summary\"": [
+    "% BGP instance not found\n",
+    0
+   ],
+   "vtysh -c \"show ip bgp\"": [
+    "Default BGP instance not found\n",
+    0
+   ],
+   "vtysh -c \"show ip route\"": [
+    "Codes: K - kernel route, C - connected, L - local, S - static,\n       R - RIP, O - OSPF, I - IS-IS, B - BGP, E - EIGRP, N - NHRP,\n       T - Table, v - VNC, V - VNC-Direct, A - Babel, F - PBR,\n       f - OpenFabric, t - Table-Direct,\n       > - selected route, * - FIB route, q - queued, r - rejected, b - backup\n       t - trapped, o - offload failure\n\nIPv4 unicast VRF default:\nO   10.113.110.0/30 [110/10] is directly connected, eth0, weight 1, 00:00:02\nC>* 10.113.110.0/30 is directly connected, eth0, weight 1, 00:00:02\nL>* 10.113.110.1/32 is directly connected, eth0, weight 1, 00:00:02\nO   10.113.110.4/30 [110/10] is directly connected, eth1, weight 1, 00:00:02\nC>* 10.113.110.4/30 is directly connected, eth1, weight 1, 00:00:02\nL>* 10.113.110.6/32 is directly connected, eth1, weight 1, 00:00:02\nO   10.113.111.2/32 [110/0] is directly connected, lo, weight 1, 00:00:01\nL * 10.113.111.2/32 is directly connected, lo, weight 1, 00:00:01\nC>* 10.113.111.2/32 is directly connected, lo, weight 1, 00:00:01\n",
+    0
+   ],
+   "vtysh -c \"show running-config\"": [
+    "Building configuration...\n\nCurrent configuration:\n!\nfrr version 10.3\nfrr defaults traditional\nhostname r2\nlog file /var/log/frr/frr.log\nno ipv6 forwarding\nservice integrated-vtysh-config\n!\ninterface lo\n ip address 10.113.111.2/32\n ip ospf passive\nexit\n!\nrouter ospf\n ospf router-id 10.113.111.2\n network 10.113.110.0/30 area 0\n network 10.113.110.4/30 area 0\n network 10.113.111.2/32 area 0\nexit\n!\nend\n",
+    0
+   ]
+  },
+  "r3 1": {
+   "ip -j route": [
+    "[{\"dst\":\"10.113.109.0/24\",\"dev\":\"eth0\",\"protocol\":\"kernel\",\"scope\":\"link\",\"prefsrc\":\"10.113.109.227\",\"flags\":[]},{\"dst\":\"10.113.110.4/30\",\"dev\":\"eth1\",\"protocol\":\"kernel\",\"scope\":\"link\",\"prefsrc\":\"10.113.110.5\",\"flags\":[]},{\"dst\":\"172.25.209.112/30\",\"dev\":\"eth2\",\"protocol\":\"kernel\",\"scope\":\"link\",\"prefsrc\":\"172.25.209.114\",\"flags\":[]},{\"dst\":\"192.168.93.84/30\",\"dev\":\"eth3\",\"protocol\":\"kernel\",\"scope\":\"link\",\"prefsrc\":\"192.168.93.86\",\"flags\":[]}]\n",
+    0
+   ],
+   "vtysh -c \"show bgp ipv4 unicast 192.168.134.0/24 json\"": [
+    "{\n  \"warning\":\"Default BGP instance not found\"\n}\n",
+    0
+   ],
+   "vtysh -c \"show bgp ipv4 unicast json\"": [
+    "{\n  \"warning\":\"Default BGP instance not found\"\n}\n",
+    0
+   ],
+   "vtysh -c \"show bgp ipv4 unicast neighbors 172.25.209.113 advertised-routes json\"": [
+    "{\n  \"warning\":\"Default BGP instance not found\"\n}\n",
+    0
+   ],
+   "vtysh -c \"show bgp ipv4 unicast neighbors 192.168.93.85 advertised-routes json\"": [
+    "{\n  \"warning\":\"Default BGP instance not found\"\n}\n",
+    0
+   ],
+   "vtysh -c \"show bgp ipv4 unicast summary json\"": [
+    "{}\n",
+    0
+   ],
+   "vtysh -c \"show bgp neighbors 172.25.209.113 json\"": [
+    "{}\n",
+    0
+   ],
+   "vtysh -c \"show ip bgp summary\"": [
+    "% BGP instance not found\n",
+    0
+   ],
+   "vtysh -c \"show ip bgp\"": [
+    "Default BGP instance not found\n",
+    0
+   ],
+   "vtysh -c \"show ip route\"": [
+    "Codes: K - kernel route, C - connected, L - local, S - static,\n       R - RIP, O - OSPF, I - IS-IS, B - BGP, E - EIGRP, N - NHRP,\n       T - Table, v - VNC, V - VNC-Direct, A - Babel, F - PBR,\n       f - OpenFabric, t - Table-Direct,\n       > - selected route, * - FIB route, q - queued, r - rejected, b - backup\n       t - trapped, o - offload failure\n\nIPv4 unicast VRF default:\nO   10.113.109.0/24 [110/10] is directly connected, eth0, weight 1, 00:00:02\nC>* 10.113.109.0/24 is directly connected, eth0, weight 1, 00:00:02\nL>* 10.113.109.227/32 is directly connected, eth0, weight 1, 00:00:02\nO   10.113.110.4/30 [110/10] is directly connected, eth1, weight 1, 00:00:02\nC>* 10.113.110.4/30 is directly connected, eth1, weight 1, 00:00:02\nL>* 10.113.110.5/32 is directly connected, eth1, weight 1, 00:00:02\nO   10.113.111.3/32 [110/0] is directly connected, lo, weight 1, 00:00:01\nL * 10.113.111.3/32 is directly connected, lo, weight 1, 00:00:01\nC>* 10.113.111.3/32 is directly connected, lo, weight 1, 00:00:01\nC>* 172.25.209.112/30 is directly connected, eth2, weight 1, 00:00:02\nL>* 172.25.209.114/32 is directly connected, eth2, weight 1, 00:00:02\nC>* 192.168.93.84/30 is directly connected, eth3, weight 1, 00:00:02\nL>* 192.168.93.86/32 is directly connected, eth3, weight 1, 00:00:02\n",
+    0
+   ],
+   "vtysh -c \"show running-config\"": [
+    "Building configuration...\n\nCurrent configuration:\n!\nfrr version 10.3\nfrr defaults traditional\nhostname r3\nlog file /var/log/frr/frr.log\nno ipv6 forwarding\nservice integrated-vtysh-config\n!\ninterface lo\n ip address 10.113.111.3/32\n ip ospf passive\nexit\n!\ninterface eth0\n ip ospf passive\nexit\n!\nrouter ospf\n ospf router-id 10.113.111.3\n network 10.113.109.0/24 area 0\n network 10.113.110.4/30 area 0\n network 10.113.111.3/32 area 0\nexit\n!\nend\n",
+    0
+   ]
+  },
+  "r4 1": {
+   "ip -j route": [
+    "[{\"dst\":\"172.19.70.0/24\",\"dev\":\"eth0\",\"protocol\":\"kernel\",\"scope\":\"link\",\"prefsrc\":\"172.19.70.33\",\"flags\":[]},{\"dst\":\"192.168.93.84/30\",\"dev\":\"eth1\",\"protocol\":\"kernel\",\"scope\":\"link\",\"prefsrc\":\"192.168.93.85\",\"flags\":[]}]\n",
+    0
+   ],
+   "vtysh -c \"show bgp ipv4 unicast json\"": [
+    "{\n  \"warning\":\"Default BGP instance not found\"\n}\n",
+    0
+   ],
+   "vtysh -c \"show bgp ipv4 unicast summary json\"": [
+    "{}\n",
+    0
+   ],
+   "vtysh -c \"show ip bgp summary\"": [
+    "% BGP instance not found\n",
+    0
+   ],
+   "vtysh -c \"show ip bgp\"": [
+    "Default BGP instance not found\n",
+    0
+   ],
+   "vtysh -c \"show ip route\"": [
+    "Codes: K - kernel route, C - connected, L - local, S - static,\n       R - RIP, O - OSPF, I - IS-IS, B - BGP, E - EIGRP, N - NHRP,\n       T - Table, v - VNC, V - VNC-Direct, A - Babel, F - PBR,\n       f - OpenFabric, t - Table-Direct,\n       > - selected route, * - FIB route, q - queued, r - rejected, b - backup\n       t - trapped, o - offload failure\n\nIPv4 unicast VRF default:\nC>* 172.19.70.0/24 is directly connected, eth0, weight 1, 00:00:02\nL>* 172.19.70.33/32 is directly connected, eth0, weight 1, 00:00:02\nC>* 192.168.93.84/30 is directly connected, eth1, weight 1, 00:00:02\nL>* 192.168.93.85/32 is directly connected, eth1, weight 1, 00:00:02\n",
+    0
+   ],
+   "vtysh -c \"show running-config\"": [
+    "Building configuration...\n\nCurrent configuration:\n!\nfrr version 10.3\nfrr defaults traditional\nhostname r4\nlog file /var/log/frr/frr.log\nno ipv6 forwarding\nservice integrated-vtysh-config\n!\nend\n",
+    0
+   ]
+  },
+  "web 1": {
+   "ping -c 3 -w 5 172.19.70.13": [
+    "PING 172.19.70.13 (172.19.70.13) 56(84) bytes of data.\nFrom 203.0.113.254 icmp_seq=2 Destination Net Unreachable\n\n--- 172.19.70.13 ping statistics ---\n2 packets transmitted, 0 received, +1 errors, 100% packet loss, time 1028ms\n\n",
+    1
+   ],
+   "traceroute -n -q 1 -w 1 -m 8 10.113.108.235": [
+    "traceroute to 10.113.108.235 (10.113.108.235), 8 hops max, 60 byte packets\n 1  203.0.113.254  1.327 ms !N\n",
+    0
+   ]
+  }
+ },
+ "total": [
+  5.0,
+  0.0
+ ]
+}
