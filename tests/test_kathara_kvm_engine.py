@@ -698,8 +698,13 @@ class TestWhatAMachineMayMount:
         with pytest.raises(EngineError, match="below 1024"):
             engine.add_machine(lab, 'pc7', image='i', ports=['80:80/tcp'])
 
-    def test_the_texts_name_no_engine(self, engine, lab_class, tmp_path):
+    def test_the_texts_name_no_engine(self, engine, lab_class, monkeypatch, tmp_path):
         """A student may read them."""
+        # the first port of the host is fixed: a Docker container (the build of the Debian
+        # packages) lets every account listen from 0 on, where port 80 would be accepted
+        first = tmp_path / 'ip_unprivileged_port_start'
+        first.write_text('1024\n')
+        monkeypatch.setattr(kathara_kvm_engine, '_UNPRIVILEGED_PORT_START', str(first))
         for options in ({'ports': ['80:80']}, {'ports': ['9000:9000/sctp']}, {'volumes': [f"{tmp_path}/x|/data|rw"]}):
             with pytest.raises(EngineError) as error:
                 engine.add_machine(engine.new_lab('p'), 'pc1', **options)
