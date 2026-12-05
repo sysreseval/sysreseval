@@ -17,7 +17,7 @@ import importlib.util
 import json
 import re
 import sys
-from ipaddress import IPv4Network
+from ipaddress import IPv4Network, ip_address
 from pathlib import Path
 
 import pytest
@@ -81,6 +81,11 @@ def _state_ops(ns, name):
 
 def _cmds(ops, machine, step=1):
     return [str(op) for op in ops.get((step, machine), []) if isinstance(op, str)]
+
+
+def _op(op):
+    """An operation of a state as a comparable value: a command, or a file with its content."""
+    return op if isinstance(op, str) else (op.filename, op.content, getattr(op, 'permissions', None))
 
 
 def _files(ops, machine, step=1):
@@ -350,9 +355,12 @@ class Model:
         return "", 0
 
 
-def _simulate(lab, data, tmp_pub_dir, done, instructor_mode=False, cheat=True, **model_options):
-    """Multi-pass grade() like run_tests(), the probes answered by the model of *done*: returns (grade, net_scheme)."""
-    model = Model(lab, data, **model_options, **done)
+def _simulate(lab, data, tmp_pub_dir, done, instructor_mode=False, cheat=True, outputs=None, answers=None,
+              **model_options):
+    """Multi-pass grade() like run_tests(), the probes answered by the model of *done*: returns (grade, net_scheme).
+    *cheat*: the cheat answers of `final` (True), of the state it names, or none (False); *outputs*(machine,
+    command, step) answers the probes instead of the model (the replay of live captures), with *answers*."""
+    model = Model(lab, data, **model_options, **done) if outputs is None else None
     name = _running_name()
     marker = Path(params.instructor_mode_marker_filename(name))
     if instructor_mode:
@@ -368,8 +376,10 @@ def _simulate(lab, data, tmp_pub_dir, done, instructor_mode=False, cheat=True, *
         grade.grade()
         current = {key: set(cmds) for key, cmds in grade.get_tests().items()}
         if registered is None:
-            if cheat:
-                grade._answers = dict(grade.get_cheat_answers('final') or {})
+            if answers is not None:
+                grade._answers = dict(answers)
+            elif cheat:
+                grade._answers = dict(grade.get_cheat_answers(cheat if isinstance(cheat, str) else 'final') or {})
         else:
             assert current == registered, "the registered tests changed between two passes"
         registered = current
@@ -377,7 +387,7 @@ def _simulate(lab, data, tmp_pub_dir, done, instructor_mode=False, cheat=True, *
         for (machine, step), cmds in grade.get_tests().items():
             if step == grade.step:
                 for key in list(cmds):
-                    cmds[key] = model(machine, key[0])
+                    cmds[key] = model(machine, key[0]) if outputs is None else outputs(machine, key[0], step)
     return grade, ns
 
 
@@ -576,9 +586,61 @@ def test_failure_states(lab, data, tmp_pub_dir):
     assert _cmds(_state_ops(ns, 'isp1_down'), 'isp1') == ["ip link set eth0 down"]
     assert _cmds(_state_ops(ns, 'isp1_up'), 'isp1') == ["ip link set eth0 up"]
     states = {name: value for name, value in vars(lab.NetScheme).items() if getattr(value, '_is_sre_state', False)}
-    assert sorted(states) == ['final', 'initial', 'isp1_down', 'isp1_up']
+    assert sorted(states) == ['final', 'initial', 'isp1_down', 'isp1_up'] + [f'solve_part{n}' for n in PARTS]
     assert {name for name, value in states.items() if value._sre_state_user_allowed} == {'isp1_down', 'isp1_up'}
-    assert all(_text(states[name]._sre_state_description) for name in ('isp1_down', 'isp1_up'))
+    for name, value in states.items():
+        if name != 'initial':          # the States menu shows the description, in every language of the lab
+            texts = {lang: value._sre_state_description.resolve(lang) for lang in ('fr', 'en', 'de')}
+            assert all(texts.values()) and len(set(texts.values())) == 3, (name, texts)
+
+
+def test_solve_states_ops(lab, data, tmp_pub_dir):
+    """Each solve_partN works on the router of its part alone; final is the six of them, nothing more."""
+    ns = _net_scheme(lab, data)
+    final = _state_ops(ns, 'final')
+    assert lab.PART_ROUTER == {1: 'r1', 2: 'r2', 3: 'r3', 4: 'r4', 5: 'r5', 6: 'r6'}
+    union = {}
+    for n, router in lab.PART_ROUTER.items():
+        ops = _state_ops(_net_scheme(lab, data), f'solve_part{n}')
+        assert {m for _, m in ops} == {router}, n
+        assert [_op(op) for op in ops[(1, router)]] == [_op(op) for op in final[(1, router)]], n
+        union.update(ops)
+    assert set(union) == set(final)
+    # the router of part 3 loosens eth2 and gets the bonus chain; that of part 6 its sysctl and the leak
+    r3 = _cmds(_state_ops(_net_scheme(lab, data), 'solve_part3'), 'r3')
+    assert "sysctl -w net.ipv4.conf.eth2.rp_filter=2" in r3
+    assert 'type route hook output' in _files(_state_ops(_net_scheme(lab, data), 'solve_part3'), 'r3')[lab.CONF_FILE]
+    r6 = _cmds(_state_ops(_net_scheme(lab, data), 'solve_part6'), 'r6')
+    assert "sysctl -w net.ipv4.tcp_l3mdev_accept=1" in r6 and f"ip route replace {data.nets.blue_a} dev vrf-blue" in r6
+
+
+@pytest.mark.parametrize('n', sorted(PARTS))
+def test_solve_states_give_their_part(lab, data, tmp_pub_dir, n):
+    """The work of solve_partN with its cheat answers: every point of part N (bonus included), nothing elsewhere."""
+    grade, _ = _simulate(lab, data, tmp_pub_dir, _only(n), cheat=f'solve_part{n}')
+    assert {m: _part(grade, m) for m in PARTS} == {m: (PROBE_POINTS[m] + FORM_POINTS[m] if m == n else 0)
+                                                   for m in PARTS}
+    assert set(_lost(grade)) == {str(e.title) for e in grade.get_grade_list() if str(e.grade_part) != f'part{n}'}
+    forms = {q.question_hash for q in grade.get_questions_ordered() if getattr(q, 'fields', None)}
+    cheat = grade.get_cheat_answers(f'solve_part{n}') or {}
+    assert set(cheat) <= forms and len(cheat) == (FORM_POINTS[n] > 0)
+
+
+def test_draws_avoid_the_networks_of_the_course(lab, data, tmp_pub_dir):
+    """No private network of a session is one of the course's examples (192.168.1.0/24 was drawn 1 time in
+    230, which failed test_course_sections), and every private address the course names is in COURSE_NETWORKS
+    or in a range never drawn."""
+    never = [IPv4Network("172.17.0.0/16"), IPv4Network("10.0.0.0/16"), *lab.COURSE_NETWORKS]
+    for _ in range(300):
+        d = lab.Data.generate()
+        private = [net for name, net in vars(d.nets).items() if not name.startswith(('core', 'acc', 'svc'))]
+        assert len(private) == 11 and not any(net.overlaps(ex) for net in private for ex in never)
+    documentation = [IPv4Network(n) for n in ("192.0.2.0/24", "198.51.100.0/24", "203.0.113.0/24", "127.0.0.0/8")]
+    ns = _net_scheme(lab, data)
+    for lang in ('fr', 'en', 'de'):
+        named = {ip_address(a) for a in re.findall(r'\b(?:\d{1,3}\.){3}\d{1,3}\b', ns.informations.resolve(lang))}
+        private = {a for a in named if a.is_private and not any(a in n for n in documentation)}
+        assert private and all(any(a in n for n in never) for a in private), (lang, sorted(map(str, private)))
 
 
 # ---------------------------------------------------------------------------
@@ -794,8 +856,39 @@ def test_course_sections(lab, data, tmp_pub_dir):
                   'nexthop via 192.0.2.1 dev eth1 weight 3', 'fib_multipath_hash_policy', 'fib_multipath_use_neigh',
                   'ip link add vrf-blue type vrf table 10', 'ip link set eth0 master vrf-blue', '[l3mdev-table]',
                   'unreachable default metric 4278198272', 'tcp_l3mdev_accept', 'ip route add 192.168.1.0/24 dev vrf-blue',
-                  'ip route get 203.0.113.80 from 192.168.2.10 iif eth3 mark 2', '/etc/iproute2/rt_tables', 'BCP 38'):
+                  'ip route get 203.0.113.80 from 192.168.2.10 iif eth3 mark 2', 'BCP 38'):
         assert words in info, words
+    # the facts of base13 1.38 (iproute2 7.3.0, kernel 6.12), measured on x03 / s13 (the review of 2026-12-05)
+    flat = ' '.join(info.split())
+    for words in ('echo "102 isp2" > /etc/iproute2/rt_tables.d/isp2.conf', 'finit par `.conf`',
+                  '`Error: ipv4: FIB table does not exist.`', "elle n'existe pas tant qu'on n'y met pas de route",
+                  '**avec la même priorité** échoue', '**sauf celle de `local`** (priorité 0)',
+                  '`ip rule add from all lookup main priority 32766`', 'marqué `dead`, puis rétabli',
+                  '`linkdown` et sert encore', 'ignore_routes_with_linkdown=1',
+                  'une priorité **plus petite** qu\'une éventuelle règle `from <adresse du routeur>`'):
+        assert words in flat, words
+    for words in ('Trois existent toujours', '| `default` | 253 | vide |', 'au fichier `/etc/iproute2/rt_tables`',
+                  'Ajouter deux fois la même règle échoue', 'que si **son interface** tombe'):
+        assert words not in flat, words
+    # the reading guide, and the one section no question needs
+    assert '**Comment lire ce cours.**' in info and '« pour aller plus loin »' in info
+    assert '- [9. Rendre la configuration permanente (pour aller plus loin)](#persist)' in course
+    assert sum('pour aller plus loin' in s.title for s in sections) == 1
+    titles = {lang: [s.title for s in numbering.sections(lang) if s.tag == 'persist'][0]
+              for lang in ('fr', 'en', 'de')}
+    assert titles['en'].endswith('(going further)') and titles['de'].endswith('(zur Vertiefung)')
+    # a generic form before the examples
+    for words in ('ip route add <préfixe> via <passerelle> dev <interface> table <table>',
+                  'ip rule add [not] <sélecteurs…> <action> priority <priorité>',
+                  'ip route get <destination> [from <source> iif <interface>] [mark <marque>]',
+                  '<critères…> meta mark set <marque>', 'ip rule add fwmark <marque>[/<masque>] lookup <table>',
+                  '<critères…> ct mark set <valeur>', 'sysctl -w net.ipv4.conf.<interface>.rp_filter=<valeur>',
+                  'ip route replace default nexthop via <passerelle> dev <interface> weight <poids>',
+                  'ip link add <vrf> type vrf table <table>', 'ip link set <interface> master <vrf>',
+                  'ip route add unreachable default metric 4278198272 vrf <vrf>',
+                  'ip route add <réseau du client> dev <vrf>'):
+        assert words in info, words
+    assert not re.search(r'\b(?:SÉLECTEURS|ACTION|DEST|SOURCE|INTERFACE|COMMANDE)\b', info)
     # the examples use documentation addresses; the course says nothing of this session
     assert '192.0.2.1' in info and '198.51.100.1' in info and '203.0.113.80' in info
     for value in (data.nets.acc1, data.nets.acc2, data.nets.svc, data.ips.www.ip, data.nets.lan1b, data.nets.blue_a):
@@ -820,6 +913,10 @@ def test_questions_and_instructor_fragments(lab, data, tmp_pub_dir):
     assert all('@@ref' not in text and '@@sec' not in text for text in resolved)
     first = ' '.join(resolved[0].split())
     assert 'section 4.1)' in first and 'section 6)' in first and 'section 9 dit' in first     # BCP 38, rp_filter, persistence
+    # conntrack 1.4.8 is in base13 1.38: the session question says how to see and forget the tracked connections
+    assert '`conntrack -L`' in first and '`conntrack -F`' in first and "n'est pas installée" not in first
+    assert 'nom, section 2.1)' in ' '.join(resolved[3].split())                  # question 1.2: naming a table
+    assert '`solve_part1` … `solve_part6`' in first
     descriptions = [_text(q.description) for q in questions]
     assert all(has_instructor(text) for text in descriptions)      # a solution (or the reference) everywhere
     all_text = "".join(descriptions)
@@ -870,10 +967,19 @@ def test_course_html(lab, data, tmp_pub_dir):
     source = _text(resolved)
     html = markdown_to_html(source)
     assert '```' not in html
-    assert html.count('<table>') == 7 and html.count('<pre>') == 23
+    assert html.count('<table>') == 7 and html.count('<pre>') == 34
+    # the generic forms: their <…> placeholders are text, never tags
+    assert 'ip route add &lt;préfixe&gt; via &lt;passerelle&gt; dev &lt;interface&gt; table &lt;table&gt;' in html
+    assert 'ip rule add [not] &lt;sélecteurs…&gt; &lt;action&gt; priority &lt;priorité&gt;' in html
+    assert not re.search(r'<(?:préfixe|passerelle|interface|vrf|marque|critères|sélecteurs|destination|commande)\b',
+                         html)
     assert '<h3><a id="connected"></a>3.3.' in html and '<h3><a id="vrf-leak"></a>8.5.' in html
     assert '<h2><a id="diag"></a>10.' in html
     _consistent_tables(html)
+    # a row of a table is one line: a row wrapped in the source makes a stray row of its own
+    for lang in ('fr', 'en', 'de'):
+        lines = ns.informations.resolve(lang).splitlines()
+        assert not [line for line in lines if line.rstrip().endswith('|') != line.startswith('|')], lang
     # the commands shown inside the two list items stay in their item, as code
     assert 'ip route add 192.168.1.0/24 dev eth0 table 102' in html and html.count('<ol>') == 1
     # every word of the source reaches the page: nothing is swallowed by a stray tag
@@ -961,3 +1067,60 @@ def test_translations_and_english_identifiers(lab, data, tmp_pub_dir):
     names += [value for q in grade.get_questions_ordered() for f in getattr(q, 'fields', []) for value in f.get('choices', [])]
     bad = [n for n in names if french.search(n)]
     assert not bad, bad
+
+
+# ---------------------------------------------------------------------------
+# the replay of live captures
+# ---------------------------------------------------------------------------
+
+def _totals(grade):
+    """(points, bonus points) of a graded project."""
+    elements = grade.get_grade_list()
+    return (sum(e.grade for e in elements if not e.bonus), sum(e.grade for e in elements if e.bonus))
+
+
+class TestReplay:
+    """What the grader read on x03 (2026-12-05, Docker, sysreseval/base13:1.38, live_review.py of the review):
+    tests/mock_data/policy_routing/<run>.json = {"data": the project's data_json, "outputs": {"<machine> <step>":
+    {"<command>": [stdout, exit code]}}, "answers" (question hashes), "total": [points, bonus]}, one fresh project
+    per run: untouched, final and each solve_partN with the cheat answers of its state merged."""
+
+    @staticmethod
+    def _replay(lab, run):
+        captured = json.loads((_MOCK / f'{run}.json').read_text())
+        stored = json.loads(captured['data'])
+        stored['__type__'] = f"{lab.Data.__module__}.{lab.Data.__qualname__}"   # the lab ran as `srelab`
+        data = lab.Data.from_json(json.dumps(stored))
+
+        def outputs(machine, command, step):
+            out, code = captured['outputs'][f"{machine} {step}"][command]
+            return out, code
+
+        return data, outputs, captured
+
+    def _grade(self, lab, tmp_pub_dir, run, answers=True):
+        data, outputs, captured = self._replay(lab, run)
+        grade, _ = _simulate(lab, data, tmp_pub_dir, DONE, outputs=outputs,
+                             answers=captured['answers'] if answers else {})
+        return grade, captured
+
+    def test_untouched(self, lab, tmp_pub_dir):
+        grade, captured = self._grade(lab, tmp_pub_dir, 'untouched')
+        assert _totals(grade) == (0, 0) == tuple(captured['total'])
+        assert all(e.grade == 0 for e in grade.get_grade_list())
+
+    def test_final(self, lab, tmp_pub_dir):
+        grade, captured = self._grade(lab, tmp_pub_dir, 'final')
+        assert not _lost(grade) and _totals(grade) == (100, 6) == tuple(captured['total'])
+
+    def test_final_without_the_forms(self, lab, tmp_pub_dir):
+        grade, _ = self._grade(lab, tmp_pub_dir, 'final', answers=False)
+        assert set(_lost(grade)) == {t for t in _grades(grade) if t.startswith('q_')}
+        assert _totals(grade) == (100 - sum(FORM_POINTS.values()), 6)
+
+    @pytest.mark.parametrize('n', sorted(PARTS))
+    def test_solve_state(self, lab, tmp_pub_dir, n):
+        grade, captured = self._grade(lab, tmp_pub_dir, f'solve_part{n}')
+        assert {m: _part(grade, m) for m in PARTS} == {m: (PROBE_POINTS[m] + FORM_POINTS[m] if m == n else 0)
+                                                       for m in PARTS}
+        assert _totals(grade) == tuple(captured['total'])

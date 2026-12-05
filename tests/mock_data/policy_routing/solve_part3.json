@@ -1,0 +1,269 @@
+{
+ "answers": {
+  "55cf6fd7be3a524e": "{\"dropper\": \"rpf\", \"loose\": \"2\"}",
+  "auto_eval_count": 0
+ },
+ "data": "{\"__type__\": \"srelab.Data\", \"data\": {\"ips\": {\"isp1_acc1\": \"198.19.189.1/24\", \"isp2_acc2\": \"198.19.18.1/24\", \"isp1_core\": \"198.18.117.1/24\", \"isp2_core\": \"198.18.117.2/24\", \"www\": \"198.18.117.80/24\", \"ext\": \"198.18.117.100/24\", \"r1_acc1\": \"198.19.189.11/24\", \"r1_acc2\": \"198.19.18.11/24\", \"r1_lan1a\": \"192.168.185.1/24\", \"pc1a\": \"192.168.185.10/24\", \"r1_lan1b\": \"172.29.93.1/24\", \"pc1b\": \"172.29.93.10/24\", \"r2_acc1\": \"198.19.189.12/24\", \"r2_acc2\": \"198.19.18.12/24\", \"r2_lan2\": \"192.168.228.1/24\", \"pc2\": \"192.168.228.10/24\", \"r3_acc1\": \"198.19.189.13/24\", \"r3_acc2\": \"198.19.18.13/24\", \"r3_lan3\": \"172.22.184.1/24\", \"pc3\": \"172.22.184.10/24\", \"r4_acc1\": \"198.19.189.14/24\", \"r4_acc2\": \"198.19.18.14/24\", \"r4_lan4\": \"172.23.111.1/24\", \"web4\": \"172.23.111.80/24\", \"r5_acc1\": \"198.19.189.15/24\", \"r5_acc2\": \"198.19.18.15/24\", \"r5_lan5\": \"172.18.174.1/24\", \"pc5\": \"172.18.174.10/24\", \"r6_blue_a\": \"192.168.84.1/24\", \"blue1\": \"192.168.84.10/24\", \"r6_blue_b\": \"192.168.93.1/24\", \"blue2\": \"192.168.93.10/24\", \"r6_red_a\": \"192.168.84.1/24\", \"red1\": \"192.168.84.10/24\", \"r6_red_b\": \"192.168.93.1/24\", \"red2\": \"192.168.93.10/24\", \"r6_mgmt\": \"10.142.62.1/24\", \"admin\": \"10.142.62.10/24\"}, \"nets\": {\"core\": \"198.18.117.0/24\", \"acc1\": \"198.19.189.0/24\", \"acc2\": \"198.19.18.0/24\", \"svc\": \"198.19.63.0/24\", \"lan1a\": \"192.168.185.0/24\", \"lan1b\": \"172.29.93.0/24\", \"lan2\": \"192.168.228.0/24\", \"lan3\": \"172.22.184.0/24\", \"lan4\": \"172.23.111.0/24\", \"lan5\": \"172.18.174.0/24\", \"mgmt\": \"10.142.62.0/24\", \"blue_a\": \"192.168.84.0/24\", \"blue_b\": \"192.168.93.0/24\", \"red_a\": \"192.168.84.0/24\", \"red_b\": \"192.168.93.0/24\"}, \"ips6\": {}, \"nets6\": {}, \"macs\": {}, \"__current_srelab_file\": \"/var/tmp/sre-stage-polrev/lab/sre/_DRAFT_misc/policy-routing.py\"}}",
+ "outputs": {
+  "admin 1": {
+   "curl -s -m 3 http://192.168.84.10:80/": [
+    "",
+    7
+   ]
+  },
+  "blue1 1": {
+   "curl -s -m 3 http://192.168.84.1:80/": [
+    "",
+    7
+   ],
+   "curl -s -m 3 http://192.168.93.10:80/": [
+    "",
+    28
+   ]
+  },
+  "isp1 1": {
+   "ip -j -d link show": [
+    "[{\"ifindex\":1,\"ifname\":\"lo\",\"flags\":[\"LOOPBACK\",\"UP\",\"LOWER_UP\"],\"mtu\":65536,\"qdisc\":\"noqueue\",\"operstate\":\"UNKNOWN\",\"linkmode\":\"DEFAULT\",\"group\":\"default\",\"txqlen\":1000,\"link_type\":\"loopback\",\"address\":\"00:00:00:00:00:00\",\"broadcast\":\"00:00:00:00:00:00\",\"promiscuity\":0,\"allmulti\":0,\"min_mtu\":0,\"max_mtu\":0,\"inet6_addr_gen_mode\":\"eui64\",\"num_tx_queues\":1,\"num_rx_queues\":1,\"gso_max_size\":65536,\"gso_max_segs\":65535,\"tso_max_size\":524280,\"tso_max_segs\":65535,\"gro_max_size\":65536,\"gso_ipv4_max_size\":65536,\"gro_ipv4_max_size\":65536},{\"ifindex\":1469,\"ifname\":\"eth0\",\"flags\":[\"BROADCAST\",\"MULTICAST\",\"UP\",\"LOWER_UP\"],\"mtu\":1500,\"qdisc\":\"fq_codel\",\"operstate\":\"UP\",\"linkmode\":\"DEFAULT\",\"group\":\"default\",\"txqlen\":1000,\"link_type\":\"ether\",\"address\":\"aa:78:92:9c:8b:cb\",\"broadcast\":\"ff:ff:ff:ff:ff:ff\",\"promiscuity\":0,\"allmulti\":0,\"min_mtu\":68,\"max_mtu\":65521,\"linkinfo\":{\"info_kind\":\"tun\",\"info_data\":{\"type\":\"tap\",\"pi\":false,\"vnet_hdr\":false,\"multi_queue\":false,\"persist\":true,\"user\":\"root\",\"group\":\"root\"}},\"inet6_addr_gen_mode\":\"eui64\",\"num_tx_queues\":1,\"num_rx_queues\":1,\"gso_max_size\":65536,\"gso_max_segs\":65535,\"tso_max_size\":65536,\"tso_max_segs\":65535,\"gro_max_size\":65536,\"gso_ipv4_max_size\":65536,\"gro_ipv4_max_size\":65536},{\"ifindex\":1479,\"ifname\":\"eth1\",\"flags\":[\"BROADCAST\",\"MULTICAST\",\"UP\",\"LOWER_UP\"],\"mtu\":1500,\"qdisc\":\"fq_codel\",\"operstate\":\"UP\",\"linkmode\":\"DEFAULT\",\"group\":\"default\",\"txqlen\":1000,\"link_type\":\"ether\",\"address\":\"f6:a5:48:ec:9b:fc\",\"broadcast\":\"ff:ff:ff:ff:ff:ff\",\"promiscuity\":0,\"allmulti\":0,\"min_mtu\":68,\"max_mtu\":65521,\"linkinfo\":{\"info_kind\":\"tun\",\"info_data\":{\"type\":\"tap\",\"pi\":false,\"vnet_hdr\":false,\"multi_queue\":false,\"persist\":true,\"user\":\"root\",\"group\":\"root\"}},\"inet6_addr_gen_mode\":\"eui64\",\"num_tx_queues\":1,\"num_rx_queues\":1,\"gso_max_size\":65536,\"gso_max_segs\":65535,\"tso_max_size\":65536,\"tso_max_segs\":65535,\"gro_max_size\":65536,\"gso_ipv4_max_size\":65536,\"gro_ipv4_max_size\":65536}]\n",
+    0
+   ],
+   "nft list table ip bcp38": [
+    "table ip bcp38 {\n\tchain prerouting {\n\t\ttype filter hook prerouting priority raw; policy accept;\n\t\tiifname \"eth0\" ip saddr != 198.19.189.0/24 counter packets 0 bytes 0 drop\n\t}\n}\n",
+    0
+   ]
+  },
+  "isp2 1": {
+   "nft list table ip bcp38": [
+    "table ip bcp38 {\n\tchain prerouting {\n\t\ttype filter hook prerouting priority raw; policy accept;\n\t\tiifname \"eth0\" ip saddr != 198.19.18.0/24 counter packets 0 bytes 0 drop\n\t}\n}\n",
+    0
+   ]
+  },
+  "pc1a 1": {
+   "curl -s -m 3 http://198.18.117.80:80/": [
+    "SERVER=www\nSERVER_IP=198.18.117.80\nSERVER_PORT=80\nCLIENT_IP=198.19.189.11\nCLIENT_PORT=37144\nTTL=62\n",
+    0
+   ]
+  },
+  "pc1b 1": {
+   "curl -s -m 3 http://192.168.185.10:80/": [
+    "SERVER=pc1a\nSERVER_IP=192.168.185.10\nSERVER_PORT=80\nCLIENT_IP=172.29.93.10\nCLIENT_PORT=56284\nTTL=63\n",
+    0
+   ],
+   "curl -s -m 3 http://198.18.117.80:80/": [
+    "SERVER=www\nSERVER_IP=198.18.117.80\nSERVER_PORT=80\nCLIENT_IP=198.19.189.11\nCLIENT_PORT=35464\nTTL=62\n",
+    0
+   ]
+  },
+  "pc2 1": {
+   "curl -s -m 3 http://198.19.18.12:80/": [
+    "SERVER=r2\nSERVER_IP=198.19.18.12\nSERVER_PORT=80\nCLIENT_IP=192.168.228.10\nCLIENT_PORT=60952\nTTL=64\n",
+    0
+   ]
+  },
+  "pc3 1": {
+   "curl -s -m 3 http://198.18.117.80:80/": [
+    "SERVER=www\nSERVER_IP=198.18.117.80\nSERVER_PORT=80\nCLIENT_IP=198.19.189.13\nCLIENT_PORT=58800\nTTL=62\n",
+    0
+   ],
+   "curl -s -m 3 http://198.18.117.80:8080/": [
+    "SERVER=www\nSERVER_IP=198.18.117.80\nSERVER_PORT=8080\nCLIENT_IP=198.19.18.13\nCLIENT_PORT=60780\nTTL=62\n",
+    0
+   ]
+  },
+  "pc5 1": {
+   "seq 1 64 | xargs -P 8 -I {} curl -s -m 3 http://198.19.63.{}:80/": [
+    "SERVER=www\nSERVER_IP=198.19.63.2\nSERVER_PORT=80\nCLIENT_IP=198.19.189.15\nCLIENT_PORT=37176\nTTL=62\nSERVER=www\nSERVER_IP=198.19.63.1\nSERVER_PORT=80\nCLIENT_IP=198.19.189.15\nCLIENT_PORT=47740\nTTL=62\nSERVER=www\nSERVER_IP=198.19.63.3\nSERVER_PORT=80\nCLIENT_IP=198.19.189.15\nCLIENT_PORT=35566\nTTL=62\nSERVER=www\nSERVER_IP=198.19.63.4\nSERVER_PORT=80\nCLIENT_IP=198.19.189.15\nCLIENT_PORT=59648\nTTL=62\nSERVER=www\nSERVER_IP=198.19.63.5\nSERVER_PORT=80\nCLIENT_IP=198.19.189.15\nCLIENT_PORT=42642\nTTL=62\nSERVER=www\nSERVER_IP=198.19.63.9\nSERVER_PORT=80\nCLIENT_IP=198.19.189.15\nCLIENT_PORT=44552\nTTL=62\nSERVER=www\nSERVER_IP=198.19.63.6\nSERVER_PORT=80\nCLIENT_IP=198.19.189.15\nCLIENT_PORT=50026\nTTL=62\nSERVER=www\nSERVER_IP=198.19.63.7\nSERVER_PORT=80\nCLIENT_IP=198.19.189.15\nCLIENT_PORT=44032\nTTL=62\nSERVER=www\nSERVER_IP=198.19.63.10\nSERVER_PORT=80\nCLIENT_IP=198.19.189.15\nCLIENT_PORT=59044\nTTL=62\nSERVER=www\nSERVER_IP=198.19.63.8\nSERVER_PORT=80\nCLIENT_IP=198.19.189.15\nCLIENT_PORT=60212\nTTL=62\nSERVER=www\nSERVER_IP=198.19.63.12\nSERVER_PORT=80\nCLIENT_IP=198.19.189.15\nCLIENT_PORT=48912\nTTL=62\nSERVER=www\nSERVER_IP=198.19.63.11\nSERVER_PORT=80\nCLIENT_IP=198.19.189.15\nCLIENT_PORT=57874\nTTL=62\nSERVER=www\nSERVER_IP=198.19.63.13\nSERVER_PORT=80\nCLIENT_IP=198.19.189.15\nCLIENT_PORT=49570\nTTL=62\nSERVER=www\nSERVER_IP=198.19.63.15\nSERVER_PORT=80\nCLIENT_IP=198.19.189.15\nCLIENT_PORT=39690\nTTL=62\nSERVER=www\nSERVER_IP=198.19.63.14\nSERVER_PORT=80\nCLIENT_IP=198.19.189.15\nCLIENT_PORT=40490\nTTL=62\nSERVER=www\nSERVER_IP=198.19.63.17\nSERVER_PORT=80\nCLIENT_IP=198.19.189.15\nCLIENT_PORT=51636\nTTL=62\nSERVER=www\nSERVER_IP=198.19.63.18\nSERVER_PORT=80\nCLIENT_IP=198.19.189.15\nCLIENT_PORT=40452\nTTL=62\nSERVER=www\nSERVER_IP=198.19.63.20\nSERVER_PORT=80\nCLIENT_IP=198.19.189.15\nCLIENT_PORT=55636\nTTL=62\nSERVER=www\nSERVER_IP=198.19.63.19\nSERVER_PORT=80\nCLIENT_IP=198.19.189.15\nCLIENT_PORT=45022\nTTL=62\nSERVER=www\nSERVER_IP=198.19.63.16\nSERVER_PORT=80\nCLIENT_IP=198.19.189.15\nCLIENT_PORT=49778\nTTL=62\nSERVER=www\nSERVER_IP=198.19.63.21\nSERVER_PORT=80\nCLIENT_IP=198.19.189.15\nCLIENT_PORT=53342\nTTL=62\nSERVER=www\nSERVER_IP=198.19.63.22\nSERVER_PORT=80\nCLIENT_IP=198.19.189.15\nCLIENT_PORT=40326\nTTL=62\nSERVER=www\nSERVER_IP=198.19.63.23\nSERVER_PORT=80\nCLIENT_IP=198.19.189.15\nCLIENT_PORT=53910\nTTL=62\nSERVER=www\nSERVER_IP=198.19.63.24\nSERVER_PORT=80\nCLIENT_IP=198.19.189.15\nCLIENT_PORT=39820\nTTL=62\nSERVER=www\nSERVER_IP=198.19.63.25\nSERVER_PORT=80\nCLIENT_IP=198.19.189.15\nCLIENT_PORT=42146\nTTL=62\nSERVER=www\nSERVER_IP=198.19.63.26\nSERVER_PORT=80\nCLIENT_IP=198.19.189.15\nCLIENT_PORT=50380\nTTL=62\nSERVER=www\nSERVER_IP=198.19.63.27\nSERVER_PORT=80\nCLIENT_IP=198.19.189.15\nCLIENT_PORT=37630\nTTL=62\nSERVER=www\nSERVER_IP=198.19.63.28\nSERVER_PORT=80\nCLIENT_IP=198.19.189.15\nCLIENT_PORT=42442\nTTL=62\nSERVER=www\nSERVER_IP=198.19.63.29\nSERVER_PORT=80\nCLIENT_IP=198.19.189.15\nCLIENT_PORT=59170\nTTL=62\nSERVER=www\nSERVER_IP=198.19.63.31\nSERVER_PORT=80\nCLIENT_IP=198.19.189.15\nCLIENT_PORT=49520\nTTL=62\nSERVER=www\nSERVER_IP=198.19.63.30\nSERVER_PORT=80\nCLIENT_IP=198.19.189.15\nCLIENT_PORT=51068\nTTL=62\nSERVER=www\nSERVER_IP=198.19.63.32\nSERVER_PORT=80\nCLIENT_IP=198.19.189.15\nCLIENT_PORT=37988\nTTL=62\nSERVER=www\nSERVER_IP=198.19.63.33\nSERVER_PORT=80\nCLIENT_IP=198.19.189.15\nCLIENT_PORT=47398\nTTL=?\nSERVER=www\nSERVER_IP=198.19.63.34\nSERVER_PORT=80\nCLIENT_IP=198.19.189.15\nCLIENT_PORT=50310\nTTL=62\nSERVER=www\nSERVER_IP=198.19.63.35\nSERVER_PORT=80\nCLIENT_IP=198.19.189.15\nCLIENT_PORT=53632\nTTL=62\nSERVER=www\nSERVER_IP=198.19.63.36\nSERVER_PORT=80\nCLIENT_IP=198.19.189.15\nCLIENT_PORT=40142\nTTL=62\nSERVER=www\nSERVER_IP=198.19.63.37\nSERVER_PORT=80\nCLIENT_IP=198.19.189.15\nCLIENT_PORT=57120\nTTL=62\nSERVER=www\nSERVER_IP=198.19.63.38\nSERVER_PORT=80\nCLIENT_IP=198.19.189.15\nCLIENT_PORT=38384\nTTL=62\nSERVER=www\nSERVER_IP=198.19.63.39\nSERVER_PORT=80\nCLIENT_IP=198.19.189.15\nCLIENT_PORT=46488\nTTL=62\nSERVER=www\nSERVER_IP=198.19.63.40\nSERVER_PORT=80\nCLIENT_IP=198.19.189.15\nCLIENT_PORT=52232\nTTL=62\nSERVER=www\nSERVER_IP=198.19.63.41\nSERVER_PORT=80\nCLIENT_IP=198.19.189.15\nCLIENT_PORT=46518\nTTL=62\nSERVER=www\nSERVER_IP=198.19.63.43\nSERVER_PORT=80\nCLIENT_IP=198.19.189.15\nCLIENT_PORT=38436\nTTL=62\nSERVER=www\nSERVER_IP=198.19.63.42\nSERVER_PORT=80\nCLIENT_IP=198.19.189.15\nCLIENT_PORT=48746\nTTL=62\nSERVER=www\nSERVER_IP=198.19.63.45\nSERVER_PORT=80\nCLIENT_IP=198.19.189.15\nCLIENT_PORT=50742\nTTL=?\nSERVER=www\nSERVER_IP=198.19.63.44\nSERVER_PORT=80\nCLIENT_IP=198.19.189.15\nCLIENT_PORT=37668\nTTL=62\nSERVER=www\nSERVER_IP=198.19.63.46\nSERVER_PORT=80\nCLIENT_IP=198.19.189.15\nCLIENT_PORT=45554\nTTL=62\nSERVER=www\nSERVER_IP=198.19.63.49\nSERVER_PORT=80\nCLIENT_IP=198.19.189.15\nCLIENT_PORT=49834\nTTL=62\nSERVER=www\nSERVER_IP=198.19.63.47\nSERVER_PORT=80\nCLIENT_IP=198.19.189.15\nCLIENT_PORT=44586\nTTL=62\nSERVER=www\nSERVER_IP=198.19.63.48\nSERVER_PORT=80\nCLIENT_IP=198.19.189.15\nCLIENT_PORT=53510\nTTL=62\nSERVER=www\nSERVER_IP=198.19.63.50\nSERVER_PORT=80\nCLIENT_IP=198.19.189.15\nCLIENT_PORT=54262\nTTL=62\nSERVER=www\nSERVER_IP=198.19.63.51\nSERVER_PORT=80\nCLIENT_IP=198.19.189.15\nCLIENT_PORT=49252\nTTL=62\nSERVER=www\nSERVER_IP=198.19.63.52\nSERVER_PORT=80\nCLIENT_IP=198.19.189.15\nCLIENT_PORT=47576\nTTL=62\nSERVER=www\nSERVER_IP=198.19.63.54\nSERVER_PORT=80\nCLIENT_IP=198.19.189.15\nCLIENT_PORT=56586\nTTL=62\nSERVER=www\nSERVER_IP=198.19.63.55\nSERVER_PORT=80\nCLIENT_IP=198.19.189.15\nCLIENT_PORT=38426\nTTL=62\nSERVER=www\nSERVER_IP=198.19.63.56\nSERVER_PORT=80\nCLIENT_IP=198.19.189.15\nCLIENT_PORT=40650\nTTL=62\nSERVER=www\nSERVER_IP=198.19.63.57\nSERVER_PORT=80\nCLIENT_IP=198.19.189.15\nCLIENT_PORT=57840\nTTL=62\nSERVER=www\nSERVER_IP=198.19.63.53\nSERVER_PORT=80\nCLIENT_IP=198.19.189.15\nCLIENT_PORT=45492\nTTL=62\nSERVER=www\nSERVER_IP=198.19.63.60\nSERVER_PORT=80\nCLIENT_IP=198.19.189.15\nCLIENT_PORT=57066\nTTL=62\nSERVER=www\nSERVER_IP=198.19.63.59\nSERVER_PORT=80\nCLIENT_IP=198.19.189.15\nCLIENT_PORT=45986\nTTL=62\nSERVER=www\nSERVER_IP=198.19.63.58\nSERVER_PORT=80\nCLIENT_IP=198.19.189.15\nCLIENT_PORT=34698\nTTL=62\nSERVER=www\nSERVER_IP=198.19.63.61\nSERVER_PORT=80\nCLIENT_IP=198.19.189.15\nCLIENT_PORT=34262\nTTL=62\nSERVER=www\nSERVER_IP=198.19.63.62\nSERVER_PORT=80\nCLIENT_IP=198.19.189.15\nCLIENT_PORT=55428\nTTL=62\nSERVER=www\nSERVER_IP=198.19.63.63\nSERVER_PORT=80\nCLIENT_IP=198.19.189.15\nCLIENT_PORT=54380\nTTL=62\nSERVER=www\nSERVER_IP=198.19.63.64\nSERVER_PORT=80\nCLIENT_IP=198.19.189.15\nCLIENT_PORT=45992\nTTL=62\n",
+    0
+   ]
+  },
+  "r1 1": {
+   "curl -s -m 3 http://198.18.117.80:80/": [
+    "SERVER=www\nSERVER_IP=198.18.117.80\nSERVER_PORT=80\nCLIENT_IP=198.19.189.11\nCLIENT_PORT=42560\nTTL=63\n",
+    0
+   ],
+   "ip -4 -br addr": [
+    "lo               UNKNOWN        127.0.0.1/8 \neth0             UP             192.168.185.1/24 \neth1             UP             198.19.189.11/24 \neth2             UP             198.19.18.11/24 \neth3             UP             172.29.93.1/24 \n",
+    0
+   ],
+   "ip route show table all": [
+    "default via 198.19.189.1 dev eth1 \n172.29.93.0/24 dev eth3 proto kernel scope link src 172.29.93.1 \n192.168.185.0/24 dev eth0 proto kernel scope link src 192.168.185.1 \n198.19.18.0/24 dev eth2 proto kernel scope link src 198.19.18.11 \n198.19.189.0/24 dev eth1 proto kernel scope link src 198.19.189.11 \nlocal 127.0.0.0/8 dev lo table local proto kernel scope host src 127.0.0.1 \nlocal 127.0.0.1 dev lo table local proto kernel scope host src 127.0.0.1 \nbroadcast 127.255.255.255 dev lo table local proto kernel scope link src 127.0.0.1 \nlocal 172.29.93.1 dev eth3 table local proto kernel scope host src 172.29.93.1 \nbroadcast 172.29.93.255 dev eth3 table local proto kernel scope link src 172.29.93.1 \nlocal 192.168.185.1 dev eth0 table local proto kernel scope host src 192.168.185.1 \nbroadcast 192.168.185.255 dev eth0 table local proto kernel scope link src 192.168.185.1 \nlocal 198.19.18.11 dev eth2 table local proto kernel scope host src 198.19.18.11 \nbroadcast 198.19.18.255 dev eth2 table local proto kernel scope link src 198.19.18.11 \nlocal 198.19.189.11 dev eth1 table local proto kernel scope host src 198.19.189.11 \nbroadcast 198.19.189.255 dev eth1 table local proto kernel scope link src 198.19.189.11 \n",
+    0
+   ],
+   "ip rule": [
+    "0:\tfrom all lookup local\n32766:\tfrom all lookup main\n32767:\tfrom all lookup default\n",
+    0
+   ],
+   "nft list ruleset": [
+    "table ip nat {\n\tchain postrouting {\n\t\ttype nat hook postrouting priority srcnat; policy accept;\n\t\toifname \"eth1\" masquerade\n\t\toifname \"eth2\" masquerade\n\t}\n}\n",
+    0
+   ]
+  },
+  "r2 1": {
+   "curl -s -m 3 --interface 198.19.18.12 http://198.18.117.80:80/": [
+    "SERVER=www\nSERVER_IP=198.18.117.80\nSERVER_PORT=80\nCLIENT_IP=198.19.189.12\nCLIENT_PORT=35992\nTTL=63\n",
+    0
+   ],
+   "curl -s -m 3 http://198.18.117.80:80/": [
+    "SERVER=www\nSERVER_IP=198.18.117.80\nSERVER_PORT=80\nCLIENT_IP=198.19.189.12\nCLIENT_PORT=40992\nTTL=63\n",
+    0
+   ],
+   "ip -4 -br addr": [
+    "lo               UNKNOWN        127.0.0.1/8 \neth0             UP             192.168.228.1/24 \neth1             UP             198.19.189.12/24 \neth2             UP             198.19.18.12/24 \n",
+    0
+   ],
+   "ip route show table all": [
+    "default via 198.19.189.1 dev eth1 \n192.168.228.0/24 dev eth0 proto kernel scope link src 192.168.228.1 \n198.19.18.0/24 dev eth2 proto kernel scope link src 198.19.18.12 \n198.19.189.0/24 dev eth1 proto kernel scope link src 198.19.189.12 \nlocal 127.0.0.0/8 dev lo table local proto kernel scope host src 127.0.0.1 \nlocal 127.0.0.1 dev lo table local proto kernel scope host src 127.0.0.1 \nbroadcast 127.255.255.255 dev lo table local proto kernel scope link src 127.0.0.1 \nlocal 192.168.228.1 dev eth0 table local proto kernel scope host src 192.168.228.1 \nbroadcast 192.168.228.255 dev eth0 table local proto kernel scope link src 192.168.228.1 \nlocal 198.19.18.12 dev eth2 table local proto kernel scope host src 198.19.18.12 \nbroadcast 198.19.18.255 dev eth2 table local proto kernel scope link src 198.19.18.12 \nlocal 198.19.189.12 dev eth1 table local proto kernel scope host src 198.19.189.12 \nbroadcast 198.19.189.255 dev eth1 table local proto kernel scope link src 198.19.189.12 \n",
+    0
+   ],
+   "ip rule": [
+    "0:\tfrom all lookup local\n32766:\tfrom all lookup main\n32767:\tfrom all lookup default\n",
+    0
+   ],
+   "nft list ruleset": [
+    "table ip nat {\n\tchain postrouting {\n\t\ttype nat hook postrouting priority srcnat; policy accept;\n\t\toifname \"eth1\" masquerade\n\t\toifname \"eth2\" masquerade\n\t}\n}\n",
+    0
+   ]
+  },
+  "r3 1": {
+   "curl -s -m 3 http://198.18.117.80:80/": [
+    "SERVER=www\nSERVER_IP=198.18.117.80\nSERVER_PORT=80\nCLIENT_IP=198.19.189.13\nCLIENT_PORT=49218\nTTL=?\n",
+    0
+   ],
+   "curl -s -m 3 http://198.18.117.80:8080/": [
+    "SERVER=www\nSERVER_IP=198.18.117.80\nSERVER_PORT=8080\nCLIENT_IP=198.19.18.13\nCLIENT_PORT=41870\nTTL=63\n",
+    0
+   ],
+   "ip -4 -br addr": [
+    "lo               UNKNOWN        127.0.0.1/8 \neth0             UP             172.22.184.1/24 \neth1             UP             198.19.189.13/24 \neth2             UP             198.19.18.13/24 \n",
+    0
+   ],
+   "ip -j route show table all 2>/dev/null": [
+    "[{\"dst\":\"default\",\"gateway\":\"198.19.18.1\",\"dev\":\"eth2\",\"table\":\"102\",\"flags\":[]},{\"dst\":\"172.22.184.0/24\",\"dev\":\"eth0\",\"table\":\"102\",\"scope\":\"link\",\"flags\":[]},{\"dst\":\"default\",\"gateway\":\"198.19.189.1\",\"dev\":\"eth1\",\"flags\":[]},{\"dst\":\"172.22.184.0/24\",\"dev\":\"eth0\",\"protocol\":\"kernel\",\"scope\":\"link\",\"prefsrc\":\"172.22.184.1\",\"flags\":[]},{\"dst\":\"198.19.18.0/24\",\"dev\":\"eth2\",\"protocol\":\"kernel\",\"scope\":\"link\",\"prefsrc\":\"198.19.18.13\",\"flags\":[]},{\"dst\":\"198.19.189.0/24\",\"dev\":\"eth1\",\"protocol\":\"kernel\",\"scope\":\"link\",\"prefsrc\":\"198.19.189.13\",\"flags\":[]},{\"type\":\"local\",\"dst\":\"127.0.0.0/8\",\"dev\":\"lo\",\"table\":\"local\",\"protocol\":\"kernel\",\"scope\":\"host\",\"prefsrc\":\"127.0.0.1\",\"flags\":[]},{\"type\":\"local\",\"dst\":\"127.0.0.1\",\"dev\":\"lo\",\"table\":\"local\",\"protocol\":\"kernel\",\"scope\":\"host\",\"prefsrc\":\"127.0.0.1\",\"flags\":[]},{\"type\":\"broadcast\",\"dst\":\"127.255.255.255\",\"dev\":\"lo\",\"table\":\"local\",\"protocol\":\"kernel\",\"scope\":\"link\",\"prefsrc\":\"127.0.0.1\",\"flags\":[]},{\"type\":\"local\",\"dst\":\"172.22.184.1\",\"dev\":\"eth0\",\"table\":\"local\",\"protocol\":\"kernel\",\"scope\":\"host\",\"prefsrc\":\"172.22.184.1\",\"flags\":[]},{\"type\":\"broadcast\",\"dst\":\"172.22.184.255\",\"dev\":\"eth0\",\"table\":\"local\",\"protocol\":\"kernel\",\"scope\":\"link\",\"prefsrc\":\"172.22.184.1\",\"flags\":[]},{\"type\":\"local\",\"dst\":\"198.19.18.13\",\"dev\":\"eth2\",\"table\":\"local\",\"protocol\":\"kernel\",\"scope\":\"host\",\"prefsrc\":\"198.19.18.13\",\"flags\":[]},{\"type\":\"broadcast\",\"dst\":\"198.19.18.255\",\"dev\":\"eth2\",\"table\":\"local\",\"protocol\":\"kernel\",\"scope\":\"link\",\"prefsrc\":\"198.19.18.13\",\"flags\":[]},{\"type\":\"local\",\"dst\":\"198.19.189.13\",\"dev\":\"eth1\",\"table\":\"local\",\"protocol\":\"kernel\",\"scope\":\"host\",\"prefsrc\":\"198.19.189.13\",\"flags\":[]},{\"type\":\"broadcast\",\"dst\":\"198.19.189.255\",\"dev\":\"eth1\",\"table\":\"local\",\"protocol\":\"kernel\",\"scope\":\"link\",\"prefsrc\":\"198.19.189.13\",\"flags\":[]}]\n",
+    0
+   ],
+   "ip -j rule 2>/dev/null": [
+    "[{\"priority\":0,\"src\":\"all\",\"table\":\"local\"},{\"priority\":1000,\"src\":\"all\",\"fwmark\":\"0x2\",\"table\":\"102\"},{\"priority\":32766,\"src\":\"all\",\"table\":\"main\"},{\"priority\":32767,\"src\":\"all\",\"table\":\"default\"}]\n",
+    0
+   ],
+   "ip route show table all": [
+    "default via 198.19.18.1 dev eth2 table 102 \n172.22.184.0/24 dev eth0 table 102 scope link \ndefault via 198.19.189.1 dev eth1 \n172.22.184.0/24 dev eth0 proto kernel scope link src 172.22.184.1 \n198.19.18.0/24 dev eth2 proto kernel scope link src 198.19.18.13 \n198.19.189.0/24 dev eth1 proto kernel scope link src 198.19.189.13 \nlocal 127.0.0.0/8 dev lo table local proto kernel scope host src 127.0.0.1 \nlocal 127.0.0.1 dev lo table local proto kernel scope host src 127.0.0.1 \nbroadcast 127.255.255.255 dev lo table local proto kernel scope link src 127.0.0.1 \nlocal 172.22.184.1 dev eth0 table local proto kernel scope host src 172.22.184.1 \nbroadcast 172.22.184.255 dev eth0 table local proto kernel scope link src 172.22.184.1 \nlocal 198.19.18.13 dev eth2 table local proto kernel scope host src 198.19.18.13 \nbroadcast 198.19.18.255 dev eth2 table local proto kernel scope link src 198.19.18.13 \nlocal 198.19.189.13 dev eth1 table local proto kernel scope host src 198.19.189.13 \nbroadcast 198.19.189.255 dev eth1 table local proto kernel scope link src 198.19.189.13 \n",
+    0
+   ],
+   "ip rule": [
+    "0:\tfrom all lookup local\n1000:\tfrom all fwmark 0x2 lookup 102\n32766:\tfrom all lookup main\n32767:\tfrom all lookup default\n",
+    0
+   ],
+   "nft -j list ruleset": [
+    "{\"nftables\": [{\"metainfo\": {\"version\": \"1.1.3\", \"release_name\": \"Commodore Bullmoose #4\", \"json_schema_version\": 1}}, {\"table\": {\"family\": \"ip\", \"name\": \"nat\", \"handle\": 3}}, {\"chain\": {\"family\": \"ip\", \"table\": \"nat\", \"name\": \"postrouting\", \"handle\": 1, \"type\": \"nat\", \"hook\": \"postrouting\", \"prio\": 100, \"policy\": \"accept\"}}, {\"rule\": {\"family\": \"ip\", \"table\": \"nat\", \"chain\": \"postrouting\", \"handle\": 2, \"expr\": [{\"match\": {\"op\": \"==\", \"left\": {\"meta\": {\"key\": \"oifname\"}}, \"right\": \"eth1\"}}, {\"masquerade\": null}]}}, {\"rule\": {\"family\": \"ip\", \"table\": \"nat\", \"chain\": \"postrouting\", \"handle\": 3, \"expr\": [{\"match\": {\"op\": \"==\", \"left\": {\"meta\": {\"key\": \"oifname\"}}, \"right\": \"eth2\"}}, {\"masquerade\": null}]}}, {\"table\": {\"family\": \"ip\", \"name\": \"mangle\", \"handle\": 4}}, {\"chain\": {\"family\": \"ip\", \"table\": \"mangle\", \"name\": \"prerouting\", \"handle\": 1, \"type\": \"filter\", \"hook\": \"prerouting\", \"prio\": -150, \"policy\": \"accept\"}}, {\"chain\": {\"family\": \"ip\", \"table\": \"mangle\", \"name\": \"output\", \"handle\": 2, \"type\": \"route\", \"hook\": \"output\", \"prio\": -150, \"policy\": \"accept\"}}, {\"rule\": {\"family\": \"ip\", \"table\": \"mangle\", \"chain\": \"prerouting\", \"handle\": 3, \"expr\": [{\"match\": {\"op\": \"==\", \"left\": {\"meta\": {\"key\": \"iifname\"}}, \"right\": \"eth0\"}}, {\"match\": {\"op\": \"==\", \"left\": {\"payload\": {\"protocol\": \"tcp\", \"field\": \"dport\"}}, \"right\": 8080}}, {\"mangle\": {\"key\": {\"meta\": {\"key\": \"mark\"}}, \"value\": 2}}]}}, {\"rule\": {\"family\": \"ip\", \"table\": \"mangle\", \"chain\": \"output\", \"handle\": 4, \"expr\": [{\"match\": {\"op\": \"==\", \"left\": {\"meta\": {\"key\": \"oifname\"}}, \"right\": \"eth1\"}}, {\"match\": {\"op\": \"==\", \"left\": {\"payload\": {\"protocol\": \"tcp\", \"field\": \"dport\"}}, \"right\": 8080}}, {\"mangle\": {\"key\": {\"meta\": {\"key\": \"mark\"}}, \"value\": 2}}]}}]}\n",
+    0
+   ],
+   "nft list ruleset": [
+    "table ip nat {\n\tchain postrouting {\n\t\ttype nat hook postrouting priority srcnat; policy accept;\n\t\toifname \"eth1\" masquerade\n\t\toifname \"eth2\" masquerade\n\t}\n}\ntable ip mangle {\n\tchain prerouting {\n\t\ttype filter hook prerouting priority mangle; policy accept;\n\t\tiifname \"eth0\" tcp dport 8080 meta mark set 0x00000002\n\t}\n\n\tchain output {\n\t\ttype route hook output priority mangle; policy accept;\n\t\toifname \"eth1\" tcp dport 8080 meta mark set 0x00000002\n\t}\n}\n",
+    0
+   ]
+  },
+  "r4 1": {
+   "ip -4 -br addr": [
+    "lo               UNKNOWN        127.0.0.1/8 \neth0             UP             172.23.111.1/24 \neth1             UP             198.19.189.14/24 \neth2             UP             198.19.18.14/24 \n",
+    0
+   ],
+   "ip route show table all": [
+    "default via 198.19.189.1 dev eth1 \n172.23.111.0/24 dev eth0 proto kernel scope link src 172.23.111.1 \n198.19.18.0/24 dev eth2 proto kernel scope link src 198.19.18.14 \n198.19.189.0/24 dev eth1 proto kernel scope link src 198.19.189.14 \nlocal 127.0.0.0/8 dev lo table local proto kernel scope host src 127.0.0.1 \nlocal 127.0.0.1 dev lo table local proto kernel scope host src 127.0.0.1 \nbroadcast 127.255.255.255 dev lo table local proto kernel scope link src 127.0.0.1 \nlocal 172.23.111.1 dev eth0 table local proto kernel scope host src 172.23.111.1 \nbroadcast 172.23.111.255 dev eth0 table local proto kernel scope link src 172.23.111.1 \nlocal 198.19.18.14 dev eth2 table local proto kernel scope host src 198.19.18.14 \nbroadcast 198.19.18.255 dev eth2 table local proto kernel scope link src 198.19.18.14 \nlocal 198.19.189.14 dev eth1 table local proto kernel scope host src 198.19.189.14 \nbroadcast 198.19.189.255 dev eth1 table local proto kernel scope link src 198.19.189.14 \n",
+    0
+   ],
+   "ip rule": [
+    "0:\tfrom all lookup local\n32766:\tfrom all lookup main\n32767:\tfrom all lookup default\n",
+    0
+   ],
+   "nft list ruleset": [
+    "table ip nat {\n\tchain prerouting {\n\t\ttype nat hook prerouting priority dstnat; policy accept;\n\t\tiifname { \"eth1\", \"eth2\" } tcp dport 8080 dnat to 172.23.111.80:80\n\t}\n\n\tchain postrouting {\n\t\ttype nat hook postrouting priority srcnat; policy accept;\n\t\toifname \"eth1\" masquerade\n\t\toifname \"eth2\" masquerade\n\t}\n}\n",
+    0
+   ]
+  },
+  "r5 1": {
+   "ip -4 -br addr": [
+    "lo               UNKNOWN        127.0.0.1/8 \neth0             UP             172.18.174.1/24 \neth1             UP             198.19.189.15/24 \neth2             UP             198.19.18.15/24 \n",
+    0
+   ],
+   "ip -j route show table all 2>/dev/null": [
+    "[{\"dst\":\"default\",\"gateway\":\"198.19.189.1\",\"dev\":\"eth1\",\"flags\":[]},{\"dst\":\"172.18.174.0/24\",\"dev\":\"eth0\",\"protocol\":\"kernel\",\"scope\":\"link\",\"prefsrc\":\"172.18.174.1\",\"flags\":[]},{\"dst\":\"198.19.18.0/24\",\"dev\":\"eth2\",\"protocol\":\"kernel\",\"scope\":\"link\",\"prefsrc\":\"198.19.18.15\",\"flags\":[]},{\"dst\":\"198.19.189.0/24\",\"dev\":\"eth1\",\"protocol\":\"kernel\",\"scope\":\"link\",\"prefsrc\":\"198.19.189.15\",\"flags\":[]},{\"type\":\"local\",\"dst\":\"127.0.0.0/8\",\"dev\":\"lo\",\"table\":\"local\",\"protocol\":\"kernel\",\"scope\":\"host\",\"prefsrc\":\"127.0.0.1\",\"flags\":[]},{\"type\":\"local\",\"dst\":\"127.0.0.1\",\"dev\":\"lo\",\"table\":\"local\",\"protocol\":\"kernel\",\"scope\":\"host\",\"prefsrc\":\"127.0.0.1\",\"flags\":[]},{\"type\":\"broadcast\",\"dst\":\"127.255.255.255\",\"dev\":\"lo\",\"table\":\"local\",\"protocol\":\"kernel\",\"scope\":\"link\",\"prefsrc\":\"127.0.0.1\",\"flags\":[]},{\"type\":\"local\",\"dst\":\"172.18.174.1\",\"dev\":\"eth0\",\"table\":\"local\",\"protocol\":\"kernel\",\"scope\":\"host\",\"prefsrc\":\"172.18.174.1\",\"flags\":[]},{\"type\":\"broadcast\",\"dst\":\"172.18.174.255\",\"dev\":\"eth0\",\"table\":\"local\",\"protocol\":\"kernel\",\"scope\":\"link\",\"prefsrc\":\"172.18.174.1\",\"flags\":[]},{\"type\":\"local\",\"dst\":\"198.19.18.15\",\"dev\":\"eth2\",\"table\":\"local\",\"protocol\":\"kernel\",\"scope\":\"host\",\"prefsrc\":\"198.19.18.15\",\"flags\":[]},{\"type\":\"broadcast\",\"dst\":\"198.19.18.255\",\"dev\":\"eth2\",\"table\":\"local\",\"protocol\":\"kernel\",\"scope\":\"link\",\"prefsrc\":\"198.19.18.15\",\"flags\":[]},{\"type\":\"local\",\"dst\":\"198.19.189.15\",\"dev\":\"eth1\",\"table\":\"local\",\"protocol\":\"kernel\",\"scope\":\"host\",\"prefsrc\":\"198.19.189.15\",\"flags\":[]},{\"type\":\"broadcast\",\"dst\":\"198.19.189.255\",\"dev\":\"eth1\",\"table\":\"local\",\"protocol\":\"kernel\",\"scope\":\"link\",\"prefsrc\":\"198.19.189.15\",\"flags\":[]}]\n",
+    0
+   ],
+   "ip route show table all": [
+    "default via 198.19.189.1 dev eth1 \n172.18.174.0/24 dev eth0 proto kernel scope link src 172.18.174.1 \n198.19.18.0/24 dev eth2 proto kernel scope link src 198.19.18.15 \n198.19.189.0/24 dev eth1 proto kernel scope link src 198.19.189.15 \nlocal 127.0.0.0/8 dev lo table local proto kernel scope host src 127.0.0.1 \nlocal 127.0.0.1 dev lo table local proto kernel scope host src 127.0.0.1 \nbroadcast 127.255.255.255 dev lo table local proto kernel scope link src 127.0.0.1 \nlocal 172.18.174.1 dev eth0 table local proto kernel scope host src 172.18.174.1 \nbroadcast 172.18.174.255 dev eth0 table local proto kernel scope link src 172.18.174.1 \nlocal 198.19.18.15 dev eth2 table local proto kernel scope host src 198.19.18.15 \nbroadcast 198.19.18.255 dev eth2 table local proto kernel scope link src 198.19.18.15 \nlocal 198.19.189.15 dev eth1 table local proto kernel scope host src 198.19.189.15 \nbroadcast 198.19.189.255 dev eth1 table local proto kernel scope link src 198.19.189.15 \n",
+    0
+   ],
+   "ip rule": [
+    "0:\tfrom all lookup local\n32766:\tfrom all lookup main\n32767:\tfrom all lookup default\n",
+    0
+   ],
+   "nft list ruleset": [
+    "table ip nat {\n\tchain postrouting {\n\t\ttype nat hook postrouting priority srcnat; policy accept;\n\t\toifname \"eth1\" masquerade\n\t\toifname \"eth2\" masquerade\n\t}\n}\n",
+    0
+   ]
+  },
+  "r6 1": {
+   "ip -4 -br addr": [
+    "lo               UNKNOWN        127.0.0.1/8 \neth4             UP             10.142.62.1/24 \n",
+    0
+   ],
+   "ip -j -d link show": [
+    "[{\"ifindex\":1,\"ifname\":\"lo\",\"flags\":[\"LOOPBACK\",\"UP\",\"LOWER_UP\"],\"mtu\":65536,\"qdisc\":\"noqueue\",\"operstate\":\"UNKNOWN\",\"linkmode\":\"DEFAULT\",\"group\":\"default\",\"txqlen\":1000,\"link_type\":\"loopback\",\"address\":\"00:00:00:00:00:00\",\"broadcast\":\"00:00:00:00:00:00\",\"promiscuity\":0,\"allmulti\":0,\"min_mtu\":0,\"max_mtu\":0,\"inet6_addr_gen_mode\":\"eui64\",\"num_tx_queues\":1,\"num_rx_queues\":1,\"gso_max_size\":65536,\"gso_max_segs\":65535,\"tso_max_size\":524280,\"tso_max_segs\":65535,\"gro_max_size\":65536,\"gso_ipv4_max_size\":65536,\"gro_ipv4_max_size\":65536},{\"ifindex\":1475,\"ifname\":\"eth0\",\"flags\":[\"BROADCAST\",\"MULTICAST\",\"UP\",\"LOWER_UP\"],\"mtu\":1500,\"qdisc\":\"fq_codel\",\"operstate\":\"UP\",\"linkmode\":\"DEFAULT\",\"group\":\"default\",\"txqlen\":1000,\"link_type\":\"ether\",\"address\":\"2e:c8:5d:21:3b:c3\",\"broadcast\":\"ff:ff:ff:ff:ff:ff\",\"promiscuity\":0,\"allmulti\":0,\"min_mtu\":68,\"max_mtu\":65521,\"linkinfo\":{\"info_kind\":\"tun\",\"info_data\":{\"type\":\"tap\",\"pi\":false,\"vnet_hdr\":false,\"multi_queue\":false,\"persist\":true,\"user\":\"root\",\"group\":\"root\"}},\"inet6_addr_gen_mode\":\"eui64\",\"num_tx_queues\":1,\"num_rx_queues\":1,\"gso_max_size\":65536,\"gso_max_segs\":65535,\"tso_max_size\":65536,\"tso_max_segs\":65535,\"gro_max_size\":65536,\"gso_ipv4_max_size\":65536,\"gro_ipv4_max_size\":65536},{\"ifindex\":1480,\"ifname\":\"eth1\",\"flags\":[\"BROADCAST\",\"MULTICAST\",\"UP\",\"LOWER_UP\"],\"mtu\":1500,\"qdisc\":\"fq_codel\",\"operstate\":\"UP\",\"linkmode\":\"DEFAULT\",\"group\":\"default\",\"txqlen\":1000,\"link_type\":\"ether\",\"address\":\"8e:89:85:dd:e1:6e\",\"broadcast\":\"ff:ff:ff:ff:ff:ff\",\"promiscuity\":0,\"allmulti\":0,\"min_mtu\":68,\"max_mtu\":65521,\"linkinfo\":{\"info_kind\":\"tun\",\"info_data\":{\"type\":\"tap\",\"pi\":false,\"vnet_hdr\":false,\"multi_queue\":false,\"persist\":true,\"user\":\"root\",\"group\":\"root\"}},\"inet6_addr_gen_mode\":\"eui64\",\"num_tx_queues\":1,\"num_rx_queues\":1,\"gso_max_size\":65536,\"gso_max_segs\":65535,\"tso_max_size\":65536,\"tso_max_segs\":65535,\"gro_max_size\":65536,\"gso_ipv4_max_size\":65536,\"gro_ipv4_max_size\":65536},{\"ifindex\":1486,\"ifname\":\"eth2\",\"flags\":[\"BROADCAST\",\"MULTICAST\",\"UP\",\"LOWER_UP\"],\"mtu\":1500,\"qdisc\":\"fq_codel\",\"operstate\":\"UP\",\"linkmode\":\"DEFAULT\",\"group\":\"default\",\"txqlen\":1000,\"link_type\":\"ether\",\"address\":\"ee:b0:1b:ed:b6:45\",\"broadcast\":\"ff:ff:ff:ff:ff:ff\",\"promiscuity\":0,\"allmulti\":0,\"min_mtu\":68,\"max_mtu\":65521,\"linkinfo\":{\"info_kind\":\"tun\",\"info_data\":{\"type\":\"tap\",\"pi\":false,\"vnet_hdr\":false,\"multi_queue\":false,\"persist\":true,\"user\":\"root\",\"group\":\"root\"}},\"inet6_addr_gen_mode\":\"eui64\",\"num_tx_queues\":1,\"num_rx_queues\":1,\"gso_max_size\":65536,\"gso_max_segs\":65535,\"tso_max_size\":65536,\"tso_max_segs\":65535,\"gro_max_size\":65536,\"gso_ipv4_max_size\":65536,\"gro_ipv4_max_size\":65536},{\"ifindex\":1491,\"ifname\":\"eth3\",\"flags\":[\"BROADCAST\",\"MULTICAST\",\"UP\",\"LOWER_UP\"],\"mtu\":1500,\"qdisc\":\"fq_codel\",\"operstate\":\"UP\",\"linkmode\":\"DEFAULT\",\"group\":\"default\",\"txqlen\":1000,\"link_type\":\"ether\",\"address\":\"5a:60:a0:80:4b:d2\",\"broadcast\":\"ff:ff:ff:ff:ff:ff\",\"promiscuity\":0,\"allmulti\":0,\"min_mtu\":68,\"max_mtu\":65521,\"linkinfo\":{\"info_kind\":\"tun\",\"info_data\":{\"type\":\"tap\",\"pi\":false,\"vnet_hdr\":false,\"multi_queue\":false,\"persist\":true,\"user\":\"root\",\"group\":\"root\"}},\"inet6_addr_gen_mode\":\"eui64\",\"num_tx_queues\":1,\"num_rx_queues\":1,\"gso_max_size\":65536,\"gso_max_segs\":65535,\"tso_max_size\":65536,\"tso_max_segs\":65535,\"gro_max_size\":65536,\"gso_ipv4_max_size\":65536,\"gro_ipv4_max_size\":65536},{\"ifindex\":1493,\"ifname\":\"eth4\",\"flags\":[\"BROADCAST\",\"MULTICAST\",\"UP\",\"LOWER_UP\"],\"mtu\":1500,\"qdisc\":\"fq_codel\",\"operstate\":\"UP\",\"linkmode\":\"DEFAULT\",\"group\":\"default\",\"txqlen\":1000,\"link_type\":\"ether\",\"address\":\"f2:e5:d9:60:d0:52\",\"broadcast\":\"ff:ff:ff:ff:ff:ff\",\"promiscuity\":0,\"allmulti\":0,\"min_mtu\":68,\"max_mtu\":65521,\"linkinfo\":{\"info_kind\":\"tun\",\"info_data\":{\"type\":\"tap\",\"pi\":false,\"vnet_hdr\":false,\"multi_queue\":false,\"persist\":true,\"user\":\"root\",\"group\":\"root\"}},\"inet6_addr_gen_mode\":\"eui64\",\"num_tx_queues\":1,\"num_rx_queues\":1,\"gso_max_size\":65536,\"gso_max_segs\":65535,\"tso_max_size\":65536,\"tso_max_segs\":65535,\"gro_max_size\":65536,\"gso_ipv4_max_size\":65536,\"gro_ipv4_max_size\":65536}]\n",
+    0
+   ],
+   "ip route show table all": [
+    "10.142.62.0/24 dev eth4 proto kernel scope link src 10.142.62.1 \nlocal 10.142.62.1 dev eth4 table local proto kernel scope host src 10.142.62.1 \nbroadcast 10.142.62.255 dev eth4 table local proto kernel scope link src 10.142.62.1 \nlocal 127.0.0.0/8 dev lo table local proto kernel scope host src 127.0.0.1 \nlocal 127.0.0.1 dev lo table local proto kernel scope host src 127.0.0.1 \nbroadcast 127.255.255.255 dev lo table local proto kernel scope link src 127.0.0.1 \n",
+    0
+   ],
+   "ip rule": [
+    "0:\tfrom all lookup local\n32766:\tfrom all lookup main\n32767:\tfrom all lookup default\n",
+    0
+   ],
+   "nft list ruleset": [
+    "table ip nat {\n\tchain DOCKER_OUTPUT {\n\t\tip daddr 127.0.0.11 tcp dport 53 counter packets 0 bytes 0 dnat to 127.0.0.11:44641\n\t\tip daddr 127.0.0.11 udp dport 53 counter packets 0 bytes 0 dnat to 127.0.0.11:50521\n\t}\n\n\tchain OUTPUT {\n\t\ttype nat hook output priority dstnat; policy accept;\n\t\tip daddr 127.0.0.11 counter packets 0 bytes 0 jump DOCKER_OUTPUT\n\t}\n\n\tchain DOCKER_POSTROUTING {\n\t\tip saddr 127.0.0.11 tcp sport 44641 counter packets 0 bytes 0 snat to :53\n\t\tip saddr 127.0.0.11 udp sport 50521 counter packets 0 bytes 0 snat to :53\n\t}\n\n\tchain POSTROUTING {\n\t\ttype nat hook postrouting priority srcnat; policy accept;\n\t\tip daddr 127.0.0.11 counter packets 0 bytes 0 jump DOCKER_POSTROUTING\n\t}\n}\n",
+    0
+   ]
+  },
+  "red1 1": {
+   "curl -s -m 3 http://192.168.84.1:80/": [
+    "",
+    7
+   ],
+   "curl -s -m 3 http://192.168.93.10:80/": [
+    "",
+    28
+   ],
+   "ping -n -c 1 -W 1 10.142.62.10 2>&1; true": [
+    "PING 10.142.62.10 (10.142.62.10) 56(84) bytes of data.\n\n--- 10.142.62.10 ping statistics ---\n1 packets transmitted, 0 received, 100% packet loss, time 0ms\n\n",
+    0
+   ]
+  },
+  "web4 1": {
+   "curl -s -m 3 http://198.18.117.80:80/": [
+    "SERVER=www\nSERVER_IP=198.18.117.80\nSERVER_PORT=80\nCLIENT_IP=198.19.189.14\nCLIENT_PORT=33774\nTTL=62\n",
+    0
+   ]
+  },
+  "www 1": {
+   "curl -s -m 3 http://198.19.18.12:80/": [
+    "",
+    28
+   ],
+   "curl -s -m 3 http://198.19.18.14:8080/": [
+    "",
+    28
+   ],
+   "curl -s -m 3 http://198.19.189.12:80/": [
+    "SERVER=r2\nSERVER_IP=198.19.189.12\nSERVER_PORT=80\nCLIENT_IP=198.18.117.80\nCLIENT_PORT=54180\nTTL=63\n",
+    0
+   ],
+   "curl -s -m 3 http://198.19.189.14:8080/": [
+    "SERVER=web4\nSERVER_IP=172.23.111.80\nSERVER_PORT=80\nCLIENT_IP=198.18.117.80\nCLIENT_PORT=55956\nTTL=62\n",
+    0
+   ]
+  }
+ },
+ "total": [
+  18.0,
+  3.0
+ ]
+}
