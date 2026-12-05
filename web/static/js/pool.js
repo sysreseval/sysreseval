@@ -39,7 +39,8 @@
 // of the hosts associated with users and user groups (pool_groups.js; GET
 // /api/pool/group-priorities, read with every poll): a host where the projects of some users go
 // first has the flag "group priority", a host reserved for them "reserved for groups", the
-// tooltip of the Flags cell naming the users of each association of the host.
+// tooltip of the Flags cell naming the users of each association of the host, and a bold line
+// under the summary says how many associations there are (none before the list was read once).
 
 import './base.js';
 import * as api from './api.js';
@@ -63,6 +64,7 @@ const body = table.querySelector('tbody');
 const filterInput = document.getElementById('pool-filter');
 const countElement = document.getElementById('pool-count');
 const statusElement = document.getElementById('pool-status');
+const groupCountElement = document.getElementById('pool-group-count');
 const selectAll = document.getElementById('pool-select-all');
 const selectedElement = document.getElementById('pool-selected');
 const bulkButtons = Array.from(document.querySelectorAll('#pool-selection button[data-action]'));
@@ -71,9 +73,10 @@ const groupsButton = document.getElementById('pool-groups');
 const pending = new Map();     // host name -> the action in progress: its buttons stay disabled across re-renders
 const selected = new Set();    // the names of the selected hosts, kept across re-renders
 
-// groupPriorities: the hosts associated with users and user groups (pool_groups_model.entriesOf)
-const state = {rows: [], status: {}, groupPriorities: [], sortKey: 'name', sortAsc: true, filter: '',
-               resetting: false};
+// groupPriorities: the hosts associated with users and user groups (pool_groups_model.entriesOf);
+// groupPrioritiesRead: that list was answered once (before, its count is not known)
+const state = {rows: [], status: {}, groupPriorities: [], groupPrioritiesRead: false, sortKey: 'name',
+               sortAsc: true, filter: '', resetting: false};
 // the dialog of the Group priority… button: it reads the rows and the selection of the page
 const groupPriorities = createGroupPriorities({
   getRows: () => state.rows,
@@ -927,9 +930,19 @@ function renderStatus() {
   statusElement.textContent = pieces.join(' — ');
 }
 
+// the bold line under the summary: how many associations of Group priority… there are, zero
+// included; hidden while the list was never read (a first request that failed says nothing)
+function renderGroupCount() {
+  groupCountElement.hidden = !state.groupPrioritiesRead;
+  groupCountElement.textContent = state.groupPrioritiesRead
+    ? format(_('Group priorities: {n}'), {n: state.groupPriorities.length}) : '';
+  groupCountElement.title = _('Hosts associated with users and user groups: their projects go to these hosts first');
+}
+
 function render() {
   clear(body);
   renderStatus();
+  renderGroupCount();
   renderSelection();
   renderReset();
   const rows = shownRows().sort(compare);
@@ -1008,6 +1021,7 @@ async function refresh() {
   state.status = status && typeof status === 'object' ? status : {};
   if (groups !== null) {
     state.groupPriorities = groups;
+    state.groupPrioritiesRead = true;
   }
   groupPriorities.setEntries(state.groupPriorities);
   const names = new Set(state.rows.map((row) => row.name));

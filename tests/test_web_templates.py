@@ -599,8 +599,12 @@ class TestTemplates:
         # before the reset; its dialog and its form are built by pool_groups.js (nothing in the page)
         assert '<button type="button" id="pool-groups" title="Hosts associated with users and user groups: ' \
                'their projects go to these hosts first">Group priority…</button>' in html
+        # how many there are: a bold line under the summary of the pool, filled by pool.js
+        assert '<p id="pool-group-count" class="pool-group-count" hidden></p>' in html
+        assert html.index('id="pool-status"') < html.index('id="pool-group-count"') < html.index('id="pool-selection"')
         assert html.index('id="pool-count"') < html.index('id="pool-groups"') < html.index('id="pool-reset"')
-        assert 'pool-group' not in html.replace('id="pool-groups"', '')      # no dialog of it in the page
+        assert 'pool-group' not in html.replace('id="pool-groups"', '').replace(       # no dialog of it in the page
+            '<p id="pool-group-count" class="pool-group-count" hidden></p>', '')
         assert "from './pool_groups.js'" in pool_js and "'/api/pool/group-priorities'" in pool_js
         dialog = (JS / 'pool_groups.js').read_text(encoding='utf-8')
         assert "from './pool_groups_model.js'" in dialog and 'window.confirm(' not in dialog

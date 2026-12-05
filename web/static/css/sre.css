@@ -562,6 +562,7 @@ table.grid.pool td.state.draining { background-color: var(--debug-bg); }
 table.grid.pool td.state.off { background-color: var(--fail-bg); }   /* a host that does not answer: red, the grey is for a disabled one */
 table.grid.pool td.state.disabled { background-color: var(--bar-bg); color: var(--muted); }
 .pool-status { margin: 0 8px 8px; }
+.pool-group-count { margin: 0 8px 8px; font-weight: bold; }   /* how many group priorities, under the status line */
 
 .pool-status.unsaved { color: var(--danger); font-weight: bold; }   /* the state file cannot be written */
 /* the Priority cell and the Usable capacity one: the value (group:order, a percentage) is a

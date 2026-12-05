@@ -821,6 +821,27 @@ CLEAR_CONFIRM = 'dialog.pool-groups-clear .buttons button.danger'
 # the requests of the page for the list (one per poll, and after each change)
 LIST_READS = ("performance.getEntriesByType('resource')"
               ".filter((entry) => entry.name.endsWith('/api/pool/group-priorities')).length")
+# the bold line under the summary of the pool that counts them: [text, hidden, font weight]
+GROUP_COUNT = ("(() => { const p = document.getElementById('pool-group-count'); "
+               "return [p.textContent, p.hidden, getComputedStyle(p).fontWeight]; })()")
+# a script run before the page's own: its requests for the list fail while window.failGroups is true
+FAIL_GROUPS = """
+window.failGroups = true;
+const realFetch = window.fetch;
+window.fetch = (input, init) => {
+  const url = String(input instanceof Request ? input.url : input);
+  if (window.failGroups && url.endsWith('/api/pool/group-priorities')) {
+    return Promise.reject(new TypeError('the list of the group priorities refused by the test'));
+  }
+  return realFetch(input, init);
+};
+"""
+
+
+def group_count(n: int) -> str:
+    """Whether the bold line says *n* group priorities and is shown: an expression to wait for."""
+    return (f"(() => {{ const p = document.getElementById('pool-group-count'); "
+            f"return !p.hidden && p.textContent === 'Group priorities: {n}'; }})()")
 
 
 def flags(name: str) -> str:
@@ -910,6 +931,10 @@ class TestGroupPriority:
                 await page.wait_for(f"{flags('b03')} !== null && {STATE.replace('a01', 'a02')} === 'up'",
                                     what="the rows of the three hosts")
                 assert [await page.evaluate(flags(name)) for name in ('a01', 'a02')] == [['', ''], ['', '']]
+                # the bold line under the summary: none yet, said all the same
+                assert await page.evaluate(GROUP_COUNT) == ['Group priorities: 0', False, '700']
+                assert await page.evaluate("document.getElementById('pool-group-count').title") \
+                    == 'Hosts associated with users and user groups: their projects go to these hosts first'
                 # the dialog: nothing yet, nothing to remove
                 await page.click('#pool tbody tr[data-host="a02"] td.select input')
                 await page.click(GROUPS_BUTTON)
@@ -938,6 +963,7 @@ class TestGroupPriority:
                 await page.click(host_box('a02'))
                 await page.click(FORM_SAVE)
                 await page.wait_for(f"{FORM} === null && {has_rows([first])}", what="the association listed")
+                await page.wait_for(group_count(1), what="one group priority counted")
                 assert await page.evaluate(button(LIST_CLEAR)) == ['Remove all', False, '']
                 (entry,) = h.portal.pool.group_priorities.to_list()
                 assert (entry['logins'], entry['groups'], entry['hosts'], entry['restricted'], entry['created_by']) \
@@ -988,6 +1014,7 @@ class TestGroupPriority:
                 await page.click(host_box('b03'))
                 await page.click(FORM_SAVE)
                 await page.wait_for(f"{FORM} === null && {has_rows([reserved, second])}", what="two associations")
+                await page.wait_for(group_count(2), what="two group priorities counted")
                 # a reserved host takes the users of each of its associations: one line each
                 await page.wait_for(has_flags('a02', 'reserved for groups', both), what="the two lines of a02")
                 await page.wait_for(has_flags('b03', 'group priority', 'first for: etudiants'), what="the flag of b03")
@@ -999,6 +1026,7 @@ class TestGroupPriority:
                 assert resp.status == 201, await resp.text()
                 assert (await h.client.delete('/api/pool/hosts/b03', headers=token)).status == 200
                 await page.wait_for(has_rows([reserved, second, third]), timeout=POLL, what="the third association")
+                await page.wait_for(group_count(3), what="the one made elsewhere counted")
                 unknown = f"[...{LIST}.querySelectorAll('td.users .unknown')].map((span) => [span.textContent, span.title])"
                 assert await page.evaluate(unknown) == [
                     ['gone', 'not among the user groups of the Groups page: nobody is a member of it']]
@@ -1017,6 +1045,7 @@ class TestGroupPriority:
                 # the first one removed alone: its hosts are no longer reserved
                 await page.click(row_button(id_, 'remove'))
                 await page.wait_for(has_rows([second, third]), what="two associations left")
+                await page.wait_for(group_count(2), what="two group priorities left counted")
                 await page.wait_for(has_flags('a01', 'group priority', 'first for: gone'), what="a01 no longer reserved")
                 await page.wait_for(has_flags('a02', 'group priority', 'first for: etudiants'), what="a02 no longer reserved")
                 assert await saved() == [[['directory:etudiants'], ['a02', 'b03'], False], [['custom:gone'], ['a01'], False]]
@@ -1028,6 +1057,7 @@ class TestGroupPriority:
                 page = await browser.page(f'{url}/pool')
                 await page.wait_for(has_flags('a02', 'group priority', 'first for: etudiants'), what="the flag of a02")
                 await page.wait_for(has_flags('a01', 'group priority', 'first for: gone'), what="the flag of a01")
+                await page.wait_for(group_count(2), what="the two of before the restart counted")
                 await page.click(GROUPS_BUTTON)
                 await page.wait_for(has_rows([second, third]), what="the associations of before the restart")
                 # Remove all asks first, Cancel focused; cancelled, nothing changes
@@ -1044,9 +1074,39 @@ class TestGroupPriority:
                 await page.click(CLEAR_CONFIRM)
                 await page.wait_for(f"{CLEAR} === null && {LIST_EMPTY} === 'No group priority yet.'",
                                     what="every association removed")
+                await page.wait_for(group_count(0), what="no group priority counted")
+                assert await page.evaluate(GROUP_COUNT) == ['Group priorities: 0', False, '700']
                 assert await page.evaluate(button(LIST_CLEAR)) == ['Remove all', True, '']
                 for name in ('a01', 'a02'):
                     await page.wait_for(has_flags(name, ''), what=f"no flag on {name}")
                 assert len(h.portal.pool.group_priorities) == 0 and await saved() == []
+                assert page.errors == []
+        P.run(go())
+
+    def test_the_count_waits_for_the_list(self, tmp_path):
+        """The bold line that counts the group priorities says nothing while the list was never
+        read (a first request that failed must not say 0 when there are some), the table of the
+        hosts being drawn all the same; it says how many at the first poll that reads it."""
+        state = tmp_path / 'state' / 'pool.json'
+        token = {'Authorization': f'Bearer {ADMIN}'}
+
+        async def go():
+            async with groups_browser(tmp_path / 'pool', state) as (h, browser, url):
+                resp = await h.client.post('/api/pool/group-priorities', headers=token,
+                                           json={'logins': ['carol'], 'hosts': ['a01']})
+                assert resp.status == 201, await resp.text()
+                page = await browser.page()
+                await browser.send('Page.addScriptToEvaluateOnNewDocument', {'source': FAIL_GROUPS},
+                                   session_id=page.session_id)
+                await page.goto(f'{url}/pool')
+                await page.wait_for(f"{STATE} === 'up'", what="the rows of the hosts")
+                # the list refused: no line; the rows of the hosts drawn, the flag of a01 too (it comes
+                # with the row) but without the users of its association (they come with the list)
+                assert await page.evaluate(GROUP_COUNT) == ['', True, '700']
+                assert await page.evaluate(flags('a01')) == ['group priority', '']
+                # the list given at the next poll: counted, the users of the association in the tooltip
+                await page.evaluate('window.failGroups = false')
+                await page.wait_for(group_count(1), timeout=POLL, what="the group priority counted")
+                await page.wait_for(has_flags('a01', 'group priority', 'first for: carol'), what="the flag of a01")
                 assert page.errors == []
         P.run(go())

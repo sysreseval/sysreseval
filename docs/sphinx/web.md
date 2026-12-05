@@ -2988,7 +2988,8 @@ What an instructor gets:
   applies to the next project started; a host of an association has the flag *group priority*,
   a reserved one *reserved for groups*, the tooltip of the flags naming the users of each of
   its associations. A user group that no longer exists and a host that left the pool are shown
-  in italics. Adding and removing hosts, and restarting the
+  in italics. A line in bold under the summary of the pool says how many associations there
+  are (*Group priorities: 2*, also when there is none). Adding and removing hosts, and restarting the
   agents (`restart`, shown as the flag *restart sent* while it lasts), stay with
   `sre-web-tool`. Every action, of a row or of the bar, is an `admin` line of the connection
   log with the instructor's login.

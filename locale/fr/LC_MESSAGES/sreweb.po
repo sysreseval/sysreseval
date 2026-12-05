@@ -3045,6 +3045,9 @@ msgstr "Leurs machines seront arrêtées, après la dernière évaluation des TP
 msgid "Group priority…"
 msgstr "Priorité de groupe…"
 
+msgid "Group priorities: {n}"
+msgstr "Priorités de groupe : {n}"
+
 msgid "Hosts associated with users and user groups: their projects go to these hosts first"
 msgstr "Machines associées à des utilisateurs et à des groupes d'utilisateurs : leurs projets vont d'abord sur ces machines"
 

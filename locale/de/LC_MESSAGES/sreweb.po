@@ -3230,6 +3230,9 @@ msgstr "Ihre Maschinen werden gestoppt, nach der letzten Bewertung der Labore, d
 msgid "Group priority…"
 msgstr "Gruppenpriorität…"
 
+msgid "Group priorities: {n}"
+msgstr "Gruppenprioritäten: {n}"
+
 msgid "Hosts associated with users and user groups: their projects go to these hosts first"
 msgstr "Rechner, die Benutzern und Benutzergruppen zugeordnet sind: Ihre Projekte gehen zuerst auf diese Rechner"
 
