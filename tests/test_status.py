@@ -234,9 +234,10 @@ class TestTheEnginesOfTheHost:
         assert not [line for line in status.status_lines([812], True, []) if line.startswith('container')]
         assert self.document(None) == {'engines': None, 'default_engine': None, 'engines_not_set_up': None}
 
-    def test_the_command(self, tmp_pub_dir, monkeypatch, capsys, stores):
+    def test_the_command(self, tmp_pub_dir, tmp_path, monkeypatch, capsys, stores):
         """Right after the version, and the three keys right after it in the document."""
         monkeypatch.setattr(params, 'sre_version', '0.17.0')
+        monkeypatch.setattr(params, 'agent_config_file', str(tmp_path / 'agent.toml'))  # (a pool host has one)
         monkeypatch.setattr(params, 'container_engine', 'podman')
         monkeypatch.setattr(params, 'container_engines_allowed', ('podman', 'kathara-kvm'))
         monkeypatch.setattr(status, 'agent_pids', lambda: [])
@@ -480,8 +481,7 @@ class TestTheDockerDaemonWithinReach:
         daemon(0o660, 0, 4242)
         assert self.reach(daemon, groups=(1100, 4242))['group'] == '4242'
 
-    def test_no_docker_daemon(self, daemon, monkeypatch, tmp_path):
-        monkeypatch.undo()
+    def test_no_docker_daemon(self, monkeypatch, tmp_path):
         monkeypatch.setattr(params, 'container_engine', 'podman')
         for path in (tmp_path / 'absent.sock', tmp_path):       # nothing there, something that is no socket
             monkeypatch.setattr(params, 'docker_socket_path', str(path))

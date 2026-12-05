@@ -1352,15 +1352,26 @@ class TestTheInstallerAsksForTheEngines:
         return result.stdout.splitlines()
 
     def written(self, tmp_path, engine='"kathara"', allowed='None') -> Path:
-        """A copy of the params.py of the tree whose two engine lines have these values."""
+        """A copy of the params.py of the tree whose two engine lines have these values (the
+        tree may be one whose site chose its engines: whatever the two lines say, and with the
+        comments they have there, or none)."""
         text, one = re.subn(r'^container_engine = "[^"]*"', f'container_engine = {engine}',
                             self.PARAMS.read_text(), flags=re.M)
-        text, two = re.subn(r'^container_engines_allowed = (?:None|\([^)]*\))',
+        text, two = re.subn(r'^container_engines_allowed = (?:None|[\[(][^\])]*[\])])',
                             f'container_engines_allowed = {allowed}', text, flags=re.M)
         assert (one, two) == (1, 1)
         path = tmp_path / 'params.py'
         path.write_text(text)
         return path
+
+    @staticmethod
+    def line_of(path, name: str) -> tuple:
+        """`(value, rest)` of the line of the file *path* that sets the parameter *name*: the
+        line up to its comment, without the spaces before it, and what follows: those spaces
+        and the comment (`''` for a line without comment)."""
+        line, = [line for line in Path(path).read_text().splitlines() if line.startswith(f'{name} = ')]
+        value = line.partition('#')[0].rstrip()
+        return value, line[len(value):]
 
     def said(self, path) -> list:
         """What that copy, imported, says of a host no per-host entry names: its default engine,
@@ -1484,11 +1495,11 @@ class TestTheInstallerAsksForTheEngines:
         after = path.read_text().splitlines()
         assert len(after) == len(before) and not (tmp_path / 'params.py.engines').exists()
         changed = [(old, new) for old, new in zip(before, after) if old != new]
-        # nothing but the two lines, whose comments are kept
+        # nothing but the two lines, whose comments are kept (a line a site wrote may have none)
         assert {new.split(' = ')[0] for _, new in changed} <= {'container_engine', 'container_engines_allowed'}
-        assert all(old.split('#', 1)[1] == new.split('#', 1)[1] for old, new in changed)
-        assert [line for line in after if line.startswith('container_engines_allowed = ')][0].split('  ')[0] \
-            == f'container_engines_allowed = {allowed}'
+        for name in ('container_engine', 'container_engines_allowed'):
+            assert self.line_of(path, name)[1] == self.line_of(self.PARAMS, name)[1], name
+        assert self.line_of(path, 'container_engines_allowed')[0] == f'container_engines_allowed = {allowed}'
         assert self.said(path) == [default, [default] + [name for name in engines.split() if name != default], no_root]
         assert path.read_text().endswith('\n') and path.read_text().count('\n') == self.PARAMS.read_text().count('\n')
 
@@ -1497,7 +1508,9 @@ class TestTheInstallerAsksForTheEngines:
         assert self.said(path) == ['podman', ['podman', 'kathara-kvm'], True]
         self.lines(f'set_engines {shlex.quote(str(path))} kathara kathara')
         assert self.said(path) == ['kathara', ['kathara'], False]
-        assert re.search(r'^container_engines_allowed = None {2,}# ', path.read_text(), re.M)
+        # None again, before the comment the line has in the tree (none, when a site wrote the line)
+        assert self.line_of(path, 'container_engines_allowed') == (
+            'container_engines_allowed = None', self.line_of(self.PARAMS, 'container_engines_allowed')[1])
 
     def test_a_tree_whose_default_engine_is_the_virtual_machine(self, tmp_path):
         """The installer read and rewrote `container_engine` with a pattern, "[a-z]*", that the

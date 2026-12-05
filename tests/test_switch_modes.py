@@ -335,6 +335,7 @@ module = importlib.util.module_from_spec(spec)
 sys.modules['srelab'] = module
 spec.loader.exec_module(module)
 scheme = module.NetScheme(data=module.Data.generate(), running_lab_name={RUNNING_LAB!r})
+scheme.engine_name = 'kathara'      # as `sre start` after its choice: the default engine of the host may be another
 lab = scheme.get_new_lab_from_scheme()
 lab.check_integrity()
 print(json.dumps({{

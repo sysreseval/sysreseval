@@ -523,10 +523,18 @@ SRC = Path(__file__).parent.parent / 'src'
 ENGINE_COMMANDS = ('docker', 'podman', 'systemd-run', 'nsenter', 'vde_switch', 'vde_plug')
 
 
-def _engine_names(source: str) -> list[str]:
+def _only_engines(node) -> bool:
+    """Whether a list or tuple of a source holds nothing but names of container engines."""
+    return all(isinstance(item, ast.Constant) and item.value in params.container_engines for item in node.elts)
+
+
+def _engine_names(source: str, lists_of_engines: bool = False) -> list[str]:
     """What a source text takes from Kathara, the Docker SDK or the programs of an engine:
     `"<line>: <what>"` for every import of one of the two packages and every list or tuple
-    starting with the name of one of the programs (a command line)."""
+    starting with the name of one of the programs (a command line).  With *lists_of_engines*
+    (the parameters file, where a site lists the engines of its hosts, `podman` being a
+    program and an engine: `container_engines_allowed = ("podman", "kathara-kvm")`), a list or
+    tuple of names of engines alone is not a command line."""
     found = []
     for node in ast.walk(ast.parse(source)):
         if isinstance(node, ast.Import):
@@ -538,7 +546,8 @@ def _engine_names(source: str) -> list[str]:
         found += [f"{node.lineno}: import of {module}" for module in modules
                   if module.split('.')[0] in ('Kathara', 'docker')]
         if (isinstance(node, (ast.List, ast.Tuple)) and node.elts
-                and isinstance(node.elts[0], ast.Constant) and node.elts[0].value in ENGINE_COMMANDS):
+                and isinstance(node.elts[0], ast.Constant) and node.elts[0].value in ENGINE_COMMANDS
+                and not (lists_of_engines and _only_engines(node))):
             found.append(f"{node.lineno}: {node.elts[0].value} command")
     return found
 
@@ -561,13 +570,26 @@ class TestOnlyTheEngineNamesKatharaAndDocker:
                                          '5: import of docker.models', '6: docker command',
                                          '7: docker command', '10: podman command', '11: vde_plug command']
 
+    def test_a_list_of_engines_in_the_parameters_is_no_command(self):
+        """What a site (or `scripts/install.sh`) writes in params.py for a host with several
+        engines; anywhere else such a list is still taken for the beginning of a command
+        (`["podman"] + arguments`)."""
+        source = ('container_engines_allowed = ("podman", "kathara-kvm")\n'
+                  "container_engines_allowed_by_host = {'s17': ['podman'], 's16': ('podman', 'kathara')}\n"
+                  "run(('podman', 'ps'))\nrun(['podman', 'kathara', image])\nrun(['podman'] + arguments)\n")
+        assert _engine_names(source) == ['1: podman command', '2: podman command', '2: podman command',
+                                         '3: podman command', '4: podman command', '5: podman command']
+        assert _engine_names(source, lists_of_engines=True) == ['3: podman command', '4: podman command']
+
     def test_the_cli(self):
         engine = SRC / 'SRE' / 'engine'
         files = [SRC / 'sre.py'] + sorted(path for path in (SRC / 'SRE').rglob('*.py')
                                           if engine not in path.parents)
         assert len(files) > 50, "the files of the CLI were not found"
+        parameters = SRC / 'SRE' / 'params.py'      # it runs no command, and a site lists its engines there
+        assert parameters in files
         found = {str(path.relative_to(SRC)): names for path in files
-                 if (names := _engine_names(path.read_text(encoding='utf-8')))}
+                 if (names := _engine_names(path.read_text(encoding='utf-8'), lists_of_engines=path == parameters))}
         assert found == {}
 
     def test_the_engines_themselves_do(self):
