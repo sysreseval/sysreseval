@@ -107,6 +107,11 @@ class Project:
     #: in the state file; ``None``: none seen.  Not the idle clock above, which every open page
     #: resets, an instructor's and a spectator's included: the Last action column of the Watch page.
     last_action_at: float | None = None
+    #: Whether the owner is an instructor, as the role of their identity said when the agent
+    #: created the project or at their last request on it (kept in the state file); ``None``:
+    #: not known (a project of an agent older than the key the owner has not opened since).
+    #: ``sre-web-tool close-inactive-labs`` keeps the instructors' projects unless asked.
+    owner_instructor: bool | None = None
     idle_timeout: float | None = None       # seconds, None: the default of the agent, 0: never
     next_eval_at: float | None = None
     closing: bool = False
@@ -258,6 +263,30 @@ class Project:
         at = datetime.fromtimestamp(self.last_action_at, timezone.utc).astimezone()
         return {'age_s': max(0, int(time.time() - self.last_action_at)), 'at': at.isoformat(timespec='seconds')}
 
+    def inactive_seconds(self) -> int:
+        """Whole seconds since the last action of the owner (:meth:`acted`), or since the
+        project was created when none was seen: what ``sre-web-tool close-inactive-labs``
+        compares with its time.  Not the idle clock, which an open page resets."""
+        since = self.last_action_at if self.last_action_at is not None else self.created_at
+        return max(0, int(time.time() - since))
+
+    def owner_is_instructor(self) -> bool | None:
+        """:attr:`owner_instructor`, ``True`` for a debug or an instructor-mode project
+        whatever it says (only an instructor starts one)."""
+        return True if self.debug or self.instructor else self.owner_instructor
+
+    def note_owner_role(self, identity) -> bool:
+        """The role of *identity*, when it is the owner's own (neither a spectator, relayed
+        under the presenter's identity, nor a participant), kept as :attr:`owner_instructor`;
+        whether it changed."""
+        if identity.login != self.owner or identity.spectator or identity.participant:
+            return False
+        role = bool(identity.is_instructor)
+        if self.owner_instructor is role:
+            return False
+        self.owner_instructor = role
+        return True
+
     def to_dict(self) -> dict:
         return {
             'running_lab_name': self.rln,
@@ -353,6 +382,9 @@ class Registry:
             created = state.get('created_at')
             if isinstance(created, (int, float)):
                 project.created_at = created
+            role = state.get('owner_instructor')
+            if isinstance(role, bool):
+                project.owner_instructor = role
             display = state.get('display')
             if (isinstance(display, dict) and isinstance(display.get('number'), int)
                     and not isinstance(display.get('number'), bool) and 0 <= display['number'] <= MAX_DISPLAY
@@ -376,6 +408,8 @@ class Registry:
                  'last_activity_at': time.time() - project.idle_seconds(), 'owner': project.owner}
         if project.last_action_at is not None:
             state['last_action_at'] = project.last_action_at
+        if project.owner_instructor is not None:
+            state['owner_instructor'] = project.owner_instructor
         if project.display:
             state['display'] = dict(project.display)
         if project.exam is not None:

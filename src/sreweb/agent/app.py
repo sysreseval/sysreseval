@@ -403,6 +403,9 @@ class Agent:
             access.check_shareable(project.info, managed=project.managed, exam=project.exam is not None)
         if touch and not (project.exam_over and identity.login == project.owner):
             project.touch()
+        # the role of the owner, learnt at their requests (a project of an older agent)
+        if project.note_owner_role(identity):
+            self.registry.write_state(project, force=True)
         return project
 
     @staticmethod
@@ -874,7 +877,9 @@ class Agent:
         with its owner's full name and student group (the answers metadata), the summary of its
         last archived evaluation, the number of self-evaluations the student has run (the
         lines of ``.private/auto_eval.log``, live) and the last action of its owner
-        (``Project.last_action()``, null when none was seen): the Watch page."""
+        (``Project.last_action()``, null when none was seen): the Watch page; ``inactive_s`` and
+        ``owner_instructor`` (true, false or null when not known): what ``sre-web-tool
+        close-inactive-labs`` selects on."""
         identity = request[IDENTITY_KEY]
         everyone = request.query.get('all', '') in ('1', 'true')
         if everyone and not identity.is_instructor:
@@ -893,6 +898,8 @@ class Agent:
                 row['last_eval'] = summary.to_json() if summary is not None else None
                 row[params.auto_eval_count_keyword] = p.self_eval_count()
                 row['last_action'] = p.last_action()
+                row['inactive_s'] = p.inactive_seconds()
+                row['owner_instructor'] = p.owner_is_instructor()
             rows.append(row)
         return web.json_response(rows)
 
@@ -1065,6 +1072,7 @@ class Agent:
         if idle is not None:
             project.idle_timeout = idle
         project.touch()
+        project.note_owner_role(identity)       # written with the state below
         if reservation is not None and access.display_available(project.info, identity):
             self.displays.commit(project, reservation)
         if exam is not None:

@@ -232,6 +232,67 @@ class TestRegistry:
         run(reg4.tick())
         assert reg4.get(RLN).last_action() is None
 
+    def test_inactivity_for_close_inactive_labs(self, tmp_pub_dir):
+        """``sre-web-tool close-inactive-labs``: the seconds since the last action of the owner,
+        since the creation of the project when none was seen (the idle clock is another clock);
+        the creation time read back from the state file after a restart of the agent."""
+        make_project(tmp_pub_dir)
+        reg = registry()
+        run(reg.tick())
+        p = reg.get(RLN)
+        p.created_at = time.time() - 7200
+        p.touch()                                   # an open page: no action
+        assert 7199 <= p.inactive_seconds() <= 7201
+        p.acted(600)
+        assert 600 <= p.inactive_seconds() <= 602
+        p.last_action_at = time.time() + 30         # never negative
+        assert p.inactive_seconds() == 0
+        p.last_action_at = None
+        reg.write_state(p, force=True)
+        reg2 = registry()
+        run(reg2.tick())
+        assert 7199 <= reg2.get(RLN).inactive_seconds() <= 7202
+
+    def test_role_of_the_owner(self, tmp_pub_dir):
+        """Whether the owner is an instructor: learnt from the identity of the owner's own
+        requests (never a spectator nor a participant, whose identity is not theirs to give,
+        nor somebody else), kept in the state file, true for a debug or instructor-mode project
+        whatever it says, unknown (None) until then."""
+        make_project(tmp_pub_dir)
+        reg = registry()
+        run(reg.tick())
+        p = reg.get(RLN)
+        assert p.owner_instructor is None and p.owner_is_instructor() is None
+        assert not p.note_owner_role(PROF) and not p.note_owner_role(BOB)
+        assert not p.note_owner_role(Identity(login='alice', role='instructor', spectator=True))
+        assert not p.note_owner_role(Identity(login='alice', participant=True))
+        assert p.owner_instructor is None
+        assert p.note_owner_role(ALICE) and p.owner_instructor is False
+        assert not p.note_owner_role(ALICE)          # unchanged: nothing to write
+        assert p.note_owner_role(Identity(login='alice', role='instructor'))
+        assert p.owner_is_instructor() is True
+        reg.write_state(p, force=True)
+        state_file = tmp_pub_dir / 'web-agent' / f'{RLN}.json'
+        assert json.loads(state_file.read_text())['owner_instructor'] is True
+        reg2 = registry()
+        run(reg2.tick())
+        assert reg2.get(RLN).owner_instructor is True
+        # an older agent's file, or a value that is no boolean: not known
+        state = json.loads(state_file.read_text())
+        for value in ('yes', 1, None):
+            state_file.write_text(json.dumps(dict(state, owner_instructor=value)))
+            reg3 = registry()
+            run(reg3.tick())
+            assert reg3.get(RLN).managed and reg3.get(RLN).owner_instructor is None, value
+        # a debug or an instructor-mode project: an instructor's, whatever was stored
+        for marker in (params.debug_project_marker_name, params.instructor_mode_marker_name):
+            marker_file = tmp_pub_dir / 'projects' / RLN / params.private_dir_name / marker
+            marker_file.write_text('')
+            reg4 = registry()
+            run(reg4.tick())
+            assert reg4.get(RLN).owner_instructor is None and reg4.get(RLN).owner_is_instructor() is True
+            marker_file.unlink()
+
     def test_adopt(self, tmp_pub_dir):
         reg = registry()
         run(reg.tick())

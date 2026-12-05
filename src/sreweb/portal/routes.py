@@ -47,6 +47,7 @@ from .saves import SaveRoutes, keys_of
 from .sharing import Sharing, PARTICIPANT_KEY
 from .sharingroutes import SharingRoutes
 from .bulkclose import BulkClose
+from . import closeinactive as CI
 from .roles import complete_owners
 from ..agent.runner import RESULT_FLAVOR_FORM, RESULT_FLAVOR_ERROR, RESULT_CREATED, RESULT_FULL
 from ..config import (WebConfig, AUTH_LDAP, AUTH_ANONYMOUS, AUTH_PROXY, host_config_from_dict, check_priority,
@@ -161,6 +162,9 @@ HEAVY_RETRY_AFTER = 5
 #: of the custom groups) when the pool has group priorities: past it the project is placed with
 #: the groups known at that moment, so a slow or dead source delays the starts by this at most.
 PLACEMENT_GROUPS_WAIT = 2.0
+#: Who closes the projects of ``sre-web-tool close-inactive-labs`` (the admin token has no
+#: identity): an instructor of no project, in whose name the agents list and close them.
+TOOL_IDENTITY = Identity(login='sre-web-tool', role=ROLE_INSTRUCTOR)
 #: How many hosts a report of the Archives page is tried on when the first ones do not answer.
 REPORT_HOSTS_TRIED = 3
 
@@ -266,6 +270,8 @@ class Routes:
         r.add_get('/api/pool/costs', self.api_pool_costs)
         r.add_post('/api/pool/hosts', self.api_pool_add)
         r.add_post('/api/pool/reset-settings', self.api_pool_reset_settings)
+        r.add_post('/api/pool/close-inactive', self.api_pool_close_inactive)
+        r.add_get('/api/pool/close-inactive', self.api_pool_close_inactive_status)
         r.add_get('/api/pool/group-priorities', self.api_group_priorities)
         r.add_post('/api/pool/group-priorities', self.api_group_priority_create)
         r.add_delete('/api/pool/group-priorities', self.api_group_priorities_clear)
@@ -941,6 +947,51 @@ class Routes:
 
     def _host_row(self, name: str) -> dict:
         return next((row for row in self.pool.summary() if row['name'] == name), {'name': name})
+
+    async def api_pool_close_inactive(self, request):
+        """``sre-web-tool close-inactive-labs``: the web projects of every reachable host whose
+        owner has not acted for ``inactive`` seconds (``closeinactive.select``: neither the
+        instructors' projects nor the exam ones unless ``instructors`` / ``exams``) are closed
+        by a job in the background, as the Watch page closes a selection (``BulkClose``, in the
+        name of ``TOOL_IDENTITY``: the evaluation the lab asks for, then the stop); 202 with the
+        job, which ``GET`` reads back.  ``dry_run``: nothing closed, 200.  The answer lists the
+        projects selected, those kept with their reason, the number of the active ones and the
+        hosts not asked (unreachable).  The admin token only; 409 while the previous job runs."""
+        self._require_admin(request)
+        try:
+            body = await request.json()
+        except ValueError:
+            return json_error(400, "a JSON body is expected")
+        try:
+            inactive, instructors, exams, dry_run = CI.parse_body(body)
+        except ValueError as e:
+            return json_error(400, str(e))
+        running = self.bulk_close.job_of(TOOL_IDENTITY.login)
+        if not dry_run and running is not None and running.running:
+            raise PoolError(409, "the previous close of inactive projects is still running")
+        rows = await self.pool.projects_of(TOOL_IDENTITY, all_projects=True)
+        selected, kept, active = CI.select(rows, inactive_s=inactive, instructors=instructors, exams=exams,
+                                           exam_hosts=self.pool.exam_hosts(), closing=self.bulk_close.closing())
+        job = None
+        if not dry_run and selected:
+            job = self.bulk_close.start(TOOL_IDENTITY, [(e[CI.KEY_HOST], e[CI.KEY_RLN]) for e in selected])
+        logged = request.get(ACCESS_KEY)
+        if logged is not None:
+            logged.update(count=len(selected), kept=len(kept), inactive=int(inactive), instructors=int(instructors),
+                          exams=int(exams), dry_run=int(dry_run))
+        log.info("pool: %d inactive project(s) %s, %d kept (%s s, instructors %s, exams %s)", len(selected),
+                 "selected (dry run)" if dry_run else "to close", len(kept), int(inactive), instructors, exams)
+        return web.json_response({CI.ANSWER_SELECTED: selected, CI.ANSWER_KEPT: kept, CI.ANSWER_ACTIVE: active,
+                                  CI.ANSWER_UNREACHABLE: self.pool.unreachable_hosts(),
+                                  CI.ANSWER_JOB: job.to_dict() if job is not None else None},
+                                 status=202 if job is not None else 200)
+
+    async def api_pool_close_inactive_status(self, request):
+        """The job of the last ``POST /api/pool/close-inactive`` (null when none, or kept longer
+        than ``bulkclose.CLOSE_KEEP``): what ``sre-web-tool close-inactive-labs`` waits on."""
+        self._require_admin(request)
+        job = self.bulk_close.job_of(TOOL_IDENTITY.login)
+        return web.json_response({CI.ANSWER_JOB: job.to_dict() if job is not None else None})
 
     # -- the group priorities: hosts associated with users and user groups (the *Group priority*
     # button of the Pool page, ``sre-web-tool group-priorities`` / ``remove-group-priorities``).

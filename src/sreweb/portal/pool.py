@@ -1522,6 +1522,17 @@ class Pool:
                 found[h.name] = [dict(user) for user in st.gui_users]
         return found
 
+    def exam_hosts(self) -> set:
+        """The names of the reachable hosts in exam mode (an exam file, ``sre set-exam`` or an
+        exam of the web site that lists the machine), as their last status said."""
+        return {h.name for h in self.hosts.values()
+                if self.status[h.name].reachable and (self.status[h.name].exam_mode or self.status[h.name].exam is not None)}
+
+    def unreachable_hosts(self) -> list:
+        """The names of the hosts of the pool whose last status did not answer: their projects
+        are listed by nobody (a sleeping host has none)."""
+        return [h.name for h in self.hosts.values() if not self.status[h.name].reachable]
+
     # -- placement ------------------------------------------------------------------------------
 
     def _resources(self, name: str) -> HostLoad | None:

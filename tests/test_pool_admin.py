@@ -1644,3 +1644,144 @@ class TestCostsPerEngine:
         rows = poolctl.cost_rows([{'lab': 'sre/dhcp.py', 'weight': 15, 'mem_mb': 75.0, 'cpu': 0.015, 'samples': 0,
                                    'source': 'declared'}])
         assert poolctl.cost_columns(rows) == poolctl.COSTS_COLUMNS
+
+
+class TestCloseInactiveLabs:
+    """``sre-web-tool close-inactive-labs TIME``: the web projects whose owner has not acted for
+    TIME are closed through the portal (``POST /api/pool/close-inactive``, a close job in the
+    background); the instructors' projects (an owner whose role is not known counting as one)
+    and the exam ones only when asked, the Qt GUI's never; ``-n`` / ``--dry-run`` closes
+    nothing."""
+
+    DAY = 86400
+
+    def test_close_inactive_labs(self, tmp_path):
+        from test_agent_exam import start_by_hand, exam_body
+        from sreweb.agent.exam import parse_exam
+        from sreweb.portal.bulkclose import CloseJob
+        log_file = tmp_path / 'access.log'
+        over = {**P.PROXY_OVER, 'admin': {'token': ADMIN}, 'pool': QUIET_POOL, 'limits': {'start_interval': 0},
+                'access_log': {'file': str(log_file), 'journal': False}}
+        api = '/api/pool/close-inactive'
+
+        def stops() -> list:
+            calls = [json.loads(line)['argv'] for line in (tmp_path / 'sre.log').read_text().splitlines()]
+            return sorted(argv[-1] for argv in calls if 'stop' in argv)
+
+        async def go():
+            async with P.Harness(tmp_path, auth_mode='proxy', web_over=over, host_over={'max_projects': 8}) as h:
+                url = f"http://127.0.0.1:{h.client.port}"
+                env = {**os.environ, 'PYTHONPATH': str(SRC)}
+                loop = asyncio.get_running_loop()
+
+                async def cli(*args, token=ADMIN):
+                    return await loop.run_in_executor(None, lambda: subprocess.run(
+                        [sys.executable, '-m', 'sreweb.tool', '--url', url, '--token', token, *args],
+                        capture_output=True, text=True, env=env, timeout=120))
+
+                async def start(login, groups='') -> str:
+                    resp = await h.client.post('/api/projects', json={'lab': 'sre/dhcp.py'},
+                                               headers={**P.who(login, groups=groups), **CSRF})
+                    assert resp.status == 200, await resp.text()
+                    result = json.loads((await resp.text()).splitlines()[-1])
+                    assert result['status'] == 'created', result
+                    await reservations_consumed(h)
+                    return result['running_lab_name']
+
+                alice, bob, carol, eve = [await start(login) for login in ('alice', 'bob', 'carol', 'eve')]
+                prof = await start('prof', groups=P.TEACHERS)
+                dave = start_by_hand(h, login='dave')       # the Qt GUI of a student: not managed
+                await h.agent.registry.tick()
+                projects = h.agent.registry.projects
+                assert projects[alice].owner_instructor is False and projects[prof].owner_instructor is True
+                for rln in (alice, bob, eve, prof, dave):    # nobody acted for two days; carol is at work
+                    projects[rln].created_at -= 2 * self.DAY
+                projects[bob].exam, _ = parse_exam(exam_body())
+                projects[eve].owner_instructor = None        # a project of an older agent
+
+                # the dry run: what would be closed, what is kept and why; nothing stopped
+                r = await cli('close-inactive-labs', '--dry-run', '24h')
+                assert r.returncode == 0 and r.stderr == '', r.stderr
+                lines = r.stdout.splitlines()
+                assert lines[0] == 'would close 1 project(s) inactive for 1d00h00 or more:'
+                assert lines[1].split() == ['HOST', 'OWNER', 'LAB', 'INACTIVE']
+                assert lines[2].split()[:3] == ['a01', 'alice', 'sre@dhcp.py'] and lines[2].split()[3] >= '2d00h00'
+                assert lines[3] == "kept: 4 (Qt GUI 1, instructor 1, owner's role unknown 1, exam 1)"
+                assert lines[4].split() == ['HOST', 'OWNER', 'LAB', 'INACTIVE', 'REASON']
+                assert [line.split()[1] for line in lines[5:9]] == ['dave', 'prof', 'eve', 'bob']
+                assert lines[5].split()[3:] == ['-', 'Qt', 'GUI'] and lines[7].endswith("owner's role unknown")
+                assert len(lines) == 9
+                r = await cli('close-inactive-labs', '-n', '--json', '1d')
+                assert r.returncode == 0, r.stderr
+                answer = json.loads(r.stdout)
+                assert [e['running_lab_name'] for e in answer['selected']] == [alice]
+                assert {e['running_lab_name']: e['reason'] for e in answer['kept']} == {
+                    dave: 'qt_gui', prof: 'instructor', eve: 'role_unknown', bob: 'exam'}
+                assert answer['active'] == 1 and answer['unreachable'] == [] and answer['job'] is None
+                assert stops() == [] and len(projects) == 6
+
+                # the real run: the student's project closed, the others kept
+                r = await cli('close-inactive-labs', '24h')
+                assert r.returncode == 0, r.stderr
+                lines = r.stdout.splitlines()
+                assert lines[0] == 'closing 1 project(s) inactive for 1d00h00 or more:'
+                assert lines[-1] == '1 closed, 0 failed'
+                assert stops() == [alice] and alice not in projects
+                # the instructors' projects, and the one whose owner's role is not known
+                r = await cli('close-inactive-labs', '--instructors', '24h')
+                assert r.returncode == 0 and r.stdout.splitlines()[-2:] == ['kept: 2 (Qt GUI 1, exam 1)',
+                                                                            '2 closed, 0 failed'], r.stdout
+                assert stops() == sorted([alice, eve, prof])
+                # the exam project (the evaluation of its exam first, as the Close button does)
+                r = await cli('close-inactive-labs', '--exams', '24h')
+                assert r.returncode == 0 and r.stdout.splitlines()[-1] == '1 closed, 0 failed', r.stdout
+                assert stops() == sorted([alice, bob, eve, prof])
+                # nothing more: the project of the Qt GUI is never closed, the active one stays
+                r = await cli('close-inactive-labs', '--instructors', '--exams', '1h')
+                assert (r.returncode, r.stdout, r.stderr) == (
+                    0, 'nothing to close (no project inactive for 1h00 or more that is not kept)\n'
+                       'kept: 1 (Qt GUI 1)\n', '')
+                assert set(projects) == {carol, dave}
+                # carol's turn once she has not acted for long enough
+                projects[carol].last_action_at = time.time() - 7200
+                r = await cli('close-inactive-labs', '90m')
+                assert r.returncode == 0 and r.stdout.splitlines()[-1] == '1 closed, 0 failed', r.stdout
+                assert set(projects) == {dave}
+
+                # the token only: nobody (403 without the CSRF header, 401 with it), a wrong
+                # token, an instructor's session
+                body = {'inactive': 60}
+                assert (await h.client.post(api, json=body)).status == 403
+                assert (await h.client.post(api, json=body, headers=CSRF)).status == 401
+                assert (await h.client.post(api, json=body, headers=auth('x' * 32))).status == 401
+                assert (await h.client.get(api)).status == 401
+                teacher = {**P.who('prof', groups=P.TEACHERS), **CSRF}
+                assert (await h.client.post(api, json=body, headers=teacher)).status == 401
+                for bad in ({}, {'inactive': 0}, {'inactive': '24h'}, {'inactive': 60, 'exams': 'yes'},
+                            {'inactive': 60, 'all': True}):
+                    resp = await h.client.post(api, json=bad, headers=auth(ADMIN))
+                    assert resp.status == 400, bad
+                resp = await h.client.post(api, data='not json', headers=auth(ADMIN))
+                assert resp.status == 400
+                # while a close of the tool runs: refused, the dry run answered
+                job = CloseJob('sre-web-tool', 1, time.time(), pending={('a01', 'x')})
+                h.portal.routes.bulk_close._jobs['sre-web-tool'] = job
+                resp = await h.client.post(api, json=body, headers=auth(ADMIN))
+                assert resp.status == 409 and 'still running' in (await resp.json())['error']
+                resp = await h.client.post(api, json={**body, 'dry_run': True}, headers=auth(ADMIN))
+                assert resp.status == 200 and (await resp.json())['job'] is None
+                r = await cli('close-inactive-labs', '1h')
+                assert r.returncode == 1 and 'still running (409)' in r.stderr
+                resp = await h.client.get(api, headers=auth(ADMIN))
+                assert (await resp.json())['job']['running'] is True
+                job.finished_at = time.time()
+            # each call is an admin line of the connection log, with what was asked and its count
+            lines = [parse_line(l) for l in log_file.read_text().splitlines()]
+            asked = [(l['status'], l.get('count'), l.get('kept'), l.get('instructors'), l.get('exams'), l.get('dry_run'))
+                     for l in lines if l['event'] == 'admin' and l['path'] == api]
+            assert asked[:7] == [('200', '1', '4', '0', '0', '1'), ('200', '1', '4', '0', '0', '1'),
+                                 ('202', '1', '4', '0', '0', '0'), ('202', '2', '2', '1', '0', '0'),
+                                 ('202', '1', '1', '0', '1', '0'), ('200', '0', '1', '1', '1', '0'),
+                                 ('202', '1', '1', '0', '0', '0')]
+            assert not any(l['event'] == 'admin' and l['method'] == 'GET' for l in lines)
+        run(go())

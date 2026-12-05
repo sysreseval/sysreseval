@@ -136,7 +136,9 @@ ldap_roles_ttl = "10m"
 logout_url = ""
 
 [pool]
-# A project nobody touched for this long is evaluated (if the lab asks) and closed.
+# A project nobody touched for this long is evaluated (if the lab asks) and closed.  An open page,
+# terminal or display counts as a touch: `sre-web-tool close-inactive-labs 24h` (a cron line)
+# closes the projects whose owner has not acted for that long.
 idle_timeout_anonymous = "2h"
 idle_timeout_authenticated = "24h"
 # Seconds between two polls of the agents.

@@ -20,6 +20,9 @@ through its administration API (``[admin] token`` of web.toml; stdlib ``urllib``
                                     or every one that names one of the user groups
   sre-web-tool restart NAME | --all [--wait] [--timeout S]   the agents restart themselves (new code after an update)
   sre-web-tool preload NAME | --all | --failed   the hosts pull the Docker images of the labs, a few at a time
+  sre-web-tool close-inactive-labs [--instructors] [--exams] [-n | --dry-run] [--timeout S] TIME
+                                    close the web projects whose owner has not acted for TIME (24h, 90m,
+                                    1d...): neither the instructors' projects nor the exam ones unless asked
 """
 import argparse
 import json
@@ -31,8 +34,9 @@ import urllib.error
 import urllib.request
 
 from ..agent.runner import PRELOAD_PENDING, PRELOAD_RUNNING, PRELOAD_FAILED
-from ..config import (load_web_config, check_priority, check_usable_capacity, Priority, ConfigError,
+from ..config import (load_web_config, check_priority, check_usable_capacity, parse_duration, Priority, ConfigError,
                       DEFAULT_USABLE_CAPACITY, USABLE_CAPACITY_KEY)
+from . import closeinactive as CI
 from .grouppriority import (ID_RE, KEY_ID, KEY_LOGINS, KEY_GROUPS, KEY_HOSTS, KEY_RESTRICTED, KEY_CREATED_BY,
                             KEY_CREATED_AT)
 from .groups import group_key, parse_group_key
@@ -63,6 +67,15 @@ ROW_GROUP_PRIORITY = 'group_priority'
 ROW_GROUP_RESTRICTED = 'group_restricted'
 ANSWER_GROUP_PRIORITIES = 'group_priorities'
 ANSWER_REMOVED = 'removed'
+# `close-inactive-labs`: the projects whose owner has not acted for a time (closeinactive.py)
+CLOSE_INACTIVE_PATH = '/api/pool/close-inactive'
+CLOSE_WAIT_TIMEOUT = 3600.0     # seconds the closes are waited for (each evaluates first when its lab asks)
+CLOSE_POLL = 2.0                # seconds between two readings of the job
+INACTIVE_COLUMNS = [('host', 'HOST'), ('owner', 'OWNER'), ('lab', 'LAB'), ('inactive', 'INACTIVE')]
+KEPT_COLUMNS = [*INACTIVE_COLUMNS, ('reason', 'REASON')]
+REASON_TEXTS = {CI.REASON_NOT_WEB: 'Qt GUI', CI.REASON_OLD_AGENT: 'agent too old', CI.REASON_INSTRUCTOR: 'instructor',
+                CI.REASON_ROLE_UNKNOWN: "owner's role unknown", CI.REASON_EXAM: 'exam',
+                CI.REASON_CLOSING: 'being closed'}
 
 
 class CallError(Exception):
@@ -298,6 +311,88 @@ def remove_group_priorities(client: PoolClient, *, everything: bool, ids: list, 
     return 1 if failures else 0
 
 
+def duration_text(seconds) -> str:
+    """``2d03h05`` (a day or more), ``5h07``, ``0h12``; ``-`` for what is no number."""
+    if isinstance(seconds, bool) or not isinstance(seconds, (int, float)) or seconds < 0:
+        return '-'
+    hours, minutes = divmod(int(seconds) // 60, 60)
+    days, hours = divmod(hours, 24)
+    return f"{days}d{hours:02d}h{minutes:02d}" if days else f"{hours}h{minutes:02d}"
+
+
+def inactive_rows(entries: list) -> list:
+    """The entries of ``POST /api/pool/close-inactive`` as `close-inactive-labs` prints them
+    (``INACTIVE_COLUMNS`` / ``KEPT_COLUMNS``)."""
+    return [{'host': str(e.get(CI.KEY_HOST, '')), 'owner': str(e.get(CI.KEY_OWNER, '')),
+             'lab': str(e.get(CI.KEY_LAB, '')), 'inactive': duration_text(e.get(CI.KEY_INACTIVE)),
+             'reason': REASON_TEXTS.get(e.get(CI.KEY_REASON), str(e.get(CI.KEY_REASON, '')))}
+            for e in entries if isinstance(e, dict)]
+
+
+def kept_line(kept: list) -> str:
+    """``kept: 4 (instructor 2, exam 1, Qt GUI 1)``: the projects inactive for the time that
+    stay, counted by reason in the order of ``closeinactive.REASONS``."""
+    counts = {}
+    for e in kept:
+        if isinstance(e, dict):
+            counts[e.get(CI.KEY_REASON)] = counts.get(e.get(CI.KEY_REASON), 0) + 1
+    order = [r for r in CI.REASONS if r in counts] + [r for r in counts if r not in CI.REASONS]
+    return f"kept: {sum(counts.values())} (" + ', '.join(f"{REASON_TEXTS.get(r, r)} {counts[r]}" for r in order) + ")"
+
+
+def close_inactive(client: PoolClient, *, inactive: float, instructors: bool, exams: bool, dry_run: bool,
+                   timeout: float, as_json: bool) -> int:
+    """``close-inactive-labs``: the portal selects the web projects whose owner has not acted
+    for *inactive* seconds and closes them in the background (the evaluation their lab asks
+    for, then the stop); the job is read every CLOSE_POLL seconds until it ends, at most
+    *timeout* seconds.  With *dry_run* nothing is closed: what would be, and what is kept with
+    its reason.  1 when a close failed or the job did not end in time."""
+    answer = client.call('POST', CLOSE_INACTIVE_PATH, {CI.BODY_INACTIVE: inactive, CI.BODY_INSTRUCTORS: instructors,
+                                                       CI.BODY_EXAMS: exams, CI.BODY_DRY_RUN: dry_run}) or {}
+    selected = [e for e in answer.get(CI.ANSWER_SELECTED) or [] if isinstance(e, dict)]
+    kept = [e for e in answer.get(CI.ANSWER_KEPT) or [] if isinstance(e, dict)]
+    job = answer.get(CI.ANSWER_JOB)
+    if not as_json:
+        if selected:
+            print(f"{'would close' if dry_run else 'closing'} {len(selected)} project(s) inactive for "
+                  f"{duration_text(inactive)} or more:")
+            print(table(inactive_rows(selected), INACTIVE_COLUMNS))
+        else:
+            print(f"nothing to close (no project inactive for {duration_text(inactive)} or more"
+                  f"{' that is not kept' if kept else ''})")
+        if kept:
+            print(kept_line(kept))
+            if dry_run:
+                print(table(inactive_rows(kept), KEPT_COLUMNS))
+        if dry_run and answer.get(CI.ANSWER_UNREACHABLE):
+            print(f"not asked (unreachable): {', '.join(map(str, answer[CI.ANSWER_UNREACHABLE]))}")
+    failures = []
+    if isinstance(job, dict) and job.get('running'):
+        deadline = time.monotonic() + timeout
+        while job.get('running') and time.monotonic() < deadline:
+            time.sleep(min(CLOSE_POLL, max(0.0, deadline - time.monotonic())))
+            latest = (client.call('GET', CLOSE_INACTIVE_PATH) or {}).get(CI.ANSWER_JOB)
+            if not isinstance(latest, dict):
+                break
+            job = latest
+        if job.get('running'):
+            failures.append(f"the closes go on: {job.get('done', 0)} of {job.get('total', '?')} done after "
+                            f"{timeout:.0f} s")
+    if isinstance(job, dict):
+        for error in job.get('errors') or []:
+            if isinstance(error, dict):
+                failures.append(f"{error.get('host', '?')} {error.get('rln', '?')}: {error.get('error', '')}")
+        if job.get('failed', 0) > len(job.get('errors') or []):
+            failures.append(f"{job['failed'] - len(job.get('errors') or [])} more close(s) failed")
+    if as_json:
+        print(json.dumps({**answer, CI.ANSWER_JOB: job}, indent=2))
+    elif isinstance(job, dict) and not job.get('running'):
+        print(f"{job.get('closed', 0)} closed, {job.get('failed', 0)} failed")
+    for failure in failures:
+        print(f"{PROG}: {failure}", file=sys.stderr)
+    return 1 if failures else 0
+
+
 def table(rows: list, columns=COLUMNS) -> str:
     cells = [[_cell(row, key) for key, _ in columns] for row in rows]
     widths = [max(len(title), *(len(c[i]) for c in cells)) if cells else len(title) for i, (_, title) in enumerate(columns)]
@@ -425,6 +520,18 @@ def _usable_capacity(text: str) -> int:
         raise argparse.ArgumentTypeError(str(e))
 
 
+def _inactive_time(text: str) -> float:
+    """The time of `close-inactive-labs`: ``24h``, ``90m``, ``1d``, ``3600`` (seconds), above
+    zero (an argparse type)."""
+    try:
+        seconds = parse_duration(text.strip(), "the time")
+    except ConfigError as e:
+        raise argparse.ArgumentTypeError(str(e))
+    if seconds <= 0:
+        raise argparse.ArgumentTypeError("the time must be above zero")
+    return seconds
+
+
 def _group_priority_id(text: str) -> str:
     """The id of an association, as `group-priorities` lists it (an argparse type)."""
     if not ID_RE.match(text):
@@ -524,6 +631,22 @@ def main(argv, default_config: str) -> int:
     preload.add_argument('name', nargs='?', help="the host (or --all, --failed)")
     preload.add_argument('--all', action='store_true', help="every reachable host of the pool")
     preload.add_argument('--failed', action='store_true', help="the hosts whose last preload failed")
+    inactive = sub.add_parser('close-inactive-labs',
+                              help="close the projects started from the web site whose owner has not acted for "
+                                   "TIME (typed in a terminal, answered, evaluated, applied a state, used the "
+                                   "project page; an open page alone is no activity): each is evaluated first "
+                                   "when its lab asks, then stopped; the projects of the Qt GUI are never closed",
+                              parents=[common])
+    inactive.add_argument('time', type=_inactive_time, metavar='TIME',
+                          help="24h, 90m, 1d, or a number of seconds")
+    inactive.add_argument('--instructors', action='store_true',
+                          help="the projects of instructors too (and those whose owner's role is not known)")
+    inactive.add_argument('--exams', action='store_true',
+                          help="the exam projects too, and the projects of a host in exam mode")
+    inactive.add_argument('-n', '--dry-run', action='store_true',
+                          help="close nothing: list what would be closed and what is kept, with the reason")
+    inactive.add_argument('--timeout', type=float, default=CLOSE_WAIT_TIMEOUT,
+                          help="seconds to wait for the closes (default: %(default)s)")
     args = parser.parse_args(argv)
     if args.command == 'restart' and bool(args.name) == args.all:
         restart.error("give a host name or --all")
@@ -651,6 +774,9 @@ def _dispatch(client: PoolClient, args) -> int:
                              as_json=args.json)
     elif args.command == 'preload':
         return preload_hosts(client, [args.name] if args.name else None, failed_only=args.failed, as_json=args.json)
+    elif args.command == 'close-inactive-labs':
+        return close_inactive(client, inactive=args.time, instructors=args.instructors, exams=args.exams,
+                              dry_run=args.dry_run, timeout=args.timeout, as_json=args.json)
     else:
         row = client.call('POST', f"/api/pool/hosts/{args.name}/{args.command}")
         print(json.dumps(row, indent=2) if args.json else table([row]))

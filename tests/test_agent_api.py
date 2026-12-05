@@ -1710,6 +1710,43 @@ class TestInstructor:
                 await end_terminal(alice)
         run(go())
 
+    def test_inactivity_and_role_of_the_owner(self, tmp_path):
+        """What ``sre-web-tool close-inactive-labs`` selects on, in the rows of the Watch page:
+        ``inactive_s`` (since the last action of the owner, else since the start) and
+        ``owner_instructor``, the role of the creator, learnt again at the owner's requests for
+        a project an older agent started (never at an instructor's), kept in the state file;
+        true for an instructor-mode project."""
+        async def go():
+            async with Harness(tmp_path) as h:
+                mine = await h.started()
+                profs = await h.started(PROF_NOVIEW)
+                instructor_mode = await h.started(PROF_NOVIEW, instructor_mode=True)
+
+                async def rows() -> dict:
+                    answer = await (await h.client.get('/v1/projects?all=1', headers=headers(PROF))).json()
+                    return {r['running_lab_name']: r for r in answer}
+                got = await rows()
+                assert [got[r]['owner_instructor'] for r in (mine, profs, instructor_mode)] == [False, True, True]
+                assert all(0 <= got[r]['inactive_s'] <= 5 for r in got)
+                # the student's own list carries neither key
+                own = await (await h.client.get('/v1/projects', headers=headers())).json()
+                assert own and not {'inactive_s', 'owner_instructor'} & set(own[0])
+                project = h.agent.registry.get(mine)
+                project.created_at = time.time() - 2 * 86400
+                assert 2 * 86400 <= (await rows())[mine]['inactive_s'] <= 2 * 86400 + 5
+                project.acted(3600)
+                assert 3600 <= (await rows())[mine]['inactive_s'] <= 3605
+                # a project of an older agent: an instructor's page says nothing of the owner,
+                # the owner's own page does, and the state file keeps it
+                project.owner_instructor = None
+                assert (await h.client.get(f'/v1/projects/{mine}', headers=headers(PROF))).status == 200
+                assert (await rows())[mine]['owner_instructor'] is None
+                assert (await h.client.get(f'/v1/projects/{mine}', headers=headers())).status == 200
+                assert (await rows())[mine]['owner_instructor'] is False
+                state = json.loads((Path(h.agent.registry.state_dir) / f'{mine}.json').read_text())
+                assert state['owner_instructor'] is False
+        run(go())
+
     def test_non_owner_actions_run_privileged(self, tmp_path):
         """An instructor on a student's project: sre runs privileged for them (their login, no
         --user): no cooldown, no counter, no answer of the student touched; the owner, instructor
