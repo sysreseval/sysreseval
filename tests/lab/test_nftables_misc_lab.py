@@ -23,8 +23,8 @@ sys.path.insert(0, str(_REPO / 'src' / 'tools'))
 import strip_instructor  # noqa: E402
 
 _LAB_PATH = _REPO / 'lab' / 'sre' / '_DRAFT_misc' / 'nftables-misc.py'
-_LEVEL_1 = ['intro', 'hooks', 'structure', 'conntrack', 'base', 'sets', 'dynamic-sets', 'maps', 'reject-drop',
-            'limit', 'counters-log', 'more', 'testing', 'practices', 'cheatsheet']
+_LEVEL_1 = ['intro', 'hooks', 'structure', 'conntrack', 'base', 'sets', 'reject-drop', 'limit', 'counters-log',
+            'dynamic-sets', 'maps', 'more', 'testing', 'practices', 'cheatsheet']
 
 
 @pytest.fixture(scope='module')
