@@ -34,6 +34,9 @@ SHIPPED_SITE_LINES = {
     'debug_mode': 'False', 'sre_uid': '1100', 'sre_gid': '1100', 'docker_gid': '988', 'admin_uids': '[]',
     'admin_gids': '[2000]', 'sre_pub_dir': '"/var/lib/sre"', 'sre_user_public_dir': 'None', 'lab_dir': 'None',
     'authorized_src_dir': 'None', 'archive_dirs': 'None', 'install_layout': '"checkout"', 'site_params_file': 'None',
+    # the engines of the hosts (the installer asks for them; a site lists them per host)
+    'container_engine': '"kathara"', 'container_engine_by_host': '{}',
+    'container_engines_allowed': 'None', 'container_engines_allowed_by_host': '{}',
 }
 
 
