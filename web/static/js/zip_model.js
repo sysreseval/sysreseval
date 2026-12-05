@@ -2,7 +2,9 @@
 // asked with their manifest come in a zip whose members are stored (`sre report outline
 // --manifest`), so a member is a slice of the bytes received.  The reader refuses what it does
 // not handle (a compressed or encrypted member, zip64, several disks, a name written twice)
-// instead of guessing.  Pure functions on a Uint8Array: no DOM, tested without a page.
+// instead of guessing.  And a zip written the same way (writeStoredZip): the reports under the
+// names Moodle wants, for the files mode of the Moodle dialog.  Pure functions on a Uint8Array:
+// no DOM, tested without a page.
 
 const END_SIGNATURE = 0x06054b50;        // the end of the central directory
 const CENTRAL_SIGNATURE = 0x02014b50;    // an entry of the central directory
@@ -12,6 +14,9 @@ const CENTRAL_SIZE = 46;
 const LOCAL_SIZE = 30;
 const MAX_COMMENT = 0xffff;
 const STORED = 0;
+const VERSION = 20;                      // the version of the format a stored member needs
+const MAX_COUNT = 0xffff;                // above: zip64, which is not written
+const MAX_SIZE = 0xffffffff;
 const FLAG_ENCRYPTED = 0x0001;
 const FLAG_UTF8 = 0x0800;
 
@@ -141,4 +146,77 @@ export function findMember(members, name) {
     throw new ZipError(`no member ${name}`);
   }
   return member;
+}
+
+// the two words of a zip for a date: (time, day), in the local time of the browser
+function dosDate(date) {
+  const year = Math.min(Math.max(date.getFullYear(), 1980), 2107);
+  return [(date.getHours() << 11) | (date.getMinutes() << 5) | (date.getSeconds() >> 1),
+          ((year - 1980) << 9) | ((date.getMonth() + 1) << 5) | date.getDate()];
+}
+
+// a zip of `entries` ([{name, data (a Uint8Array), crc (when it is known already)}]) whose
+// members are stored, their names in UTF-8, dated `date`: a Uint8Array.  A name written twice,
+// or more than a zip without zip64 can hold, is a ZipError
+export function writeStoredZip(entries, date = new Date()) {
+  const encoder = new TextEncoder();
+  const names = entries.map((entry) => encoder.encode(entry.name));
+  const seen = new Set();
+  let size = END_SIZE;
+  entries.forEach((entry, i) => {
+    if (seen.has(entry.name)) {
+      throw new ZipError(`the member ${entry.name} is there twice`);
+    }
+    seen.add(entry.name);
+    size += LOCAL_SIZE + CENTRAL_SIZE + 2 * names[i].length + entry.data.byteLength;
+  });
+  if (entries.length >= MAX_COUNT || size >= MAX_SIZE || names.some((name) => name.length > 0xffff)) {
+    throw new ZipError('too much for one zip file');
+  }
+  const [time, day] = dosDate(date);
+  const bytes = new Uint8Array(size);
+  const view = new DataView(bytes.buffer);
+  const members = [];
+  let at = 0;
+  entries.forEach((entry, i) => {
+    const crc = entry.crc === undefined ? crc32(entry.data) : entry.crc;
+    const length = entry.data.byteLength;
+    members.push({offset: at, crc, length});
+    view.setUint32(at, LOCAL_SIGNATURE, true);
+    view.setUint16(at + 4, VERSION, true);
+    view.setUint16(at + 6, FLAG_UTF8, true);
+    view.setUint16(at + 8, STORED, true);
+    view.setUint16(at + 10, time, true);
+    view.setUint16(at + 12, day, true);
+    view.setUint32(at + 14, crc, true);
+    view.setUint32(at + 18, length, true);
+    view.setUint32(at + 22, length, true);
+    view.setUint16(at + 26, names[i].length, true);
+    bytes.set(names[i], at + LOCAL_SIZE);
+    bytes.set(entry.data, at + LOCAL_SIZE + names[i].length);
+    at += LOCAL_SIZE + names[i].length + length;
+  });
+  const directory = at;
+  members.forEach((member, i) => {
+    view.setUint32(at, CENTRAL_SIGNATURE, true);
+    view.setUint16(at + 4, VERSION, true);
+    view.setUint16(at + 6, VERSION, true);
+    view.setUint16(at + 8, FLAG_UTF8, true);
+    view.setUint16(at + 10, STORED, true);
+    view.setUint16(at + 12, time, true);
+    view.setUint16(at + 14, day, true);
+    view.setUint32(at + 16, member.crc, true);
+    view.setUint32(at + 20, member.length, true);
+    view.setUint32(at + 24, member.length, true);
+    view.setUint16(at + 28, names[i].length, true);
+    view.setUint32(at + 42, member.offset, true);
+    bytes.set(names[i], at + CENTRAL_SIZE);
+    at += CENTRAL_SIZE + names[i].length;
+  });
+  view.setUint32(at, END_SIGNATURE, true);
+  view.setUint16(at + 8, entries.length, true);
+  view.setUint16(at + 10, entries.length, true);
+  view.setUint32(at + 12, at - directory, true);
+  view.setUint32(at + 16, directory, true);
+  return bytes;
 }

@@ -23,23 +23,55 @@
 //      time: the PDF uploaded, the grade saved with it (the comment the student already has sent
 //      back as it is), then the result read back from Moodle: a row ends verified or failed with
 //      Moodle's message.  Stop ends after the student in hand, Resume sends what is not verified.
+//
+// A second way, "With files" (`files = true` of `[moodle]`), for a Moodle that gives no access
+// for a password (single sign-on): no connection at all.  The instructor gives the grading
+// worksheet downloaded from the assignment (worksheet_model.js reads it; it never leaves the
+// browser), the same table of students matches each report with a participant of the worksheet
+// by the same rules, and the last step hands two files to upload in Moodle by hand: the
+// worksheet with the grades written in, and a zip of the reports under the names Moodle reads
+// the participant from.  With both ways configured, two buttons above the steps choose.
 
 import * as api from './api.js';
 import {el, clear} from './ui.js';
 import {_, format} from './i18n.js';
-import {readStoredZip, memberBytes, findMember} from './zip_model.js';
+import {saveBlob} from './download.js';
+import {readStoredZip, memberBytes, findMember, writeStoredZip} from './zip_model.js';
 import * as model from './moodle_model.js';
+import * as worksheet from './worksheet_model.js';
 import {createMoodleClient} from './moodle_client.js';
 
-const STEPS = ['connect', 'assignment', 'students'];
+const DIRECT = 'direct';      // the page calls Moodle with the instructor's account
+const FILES = 'files';        // two files the instructor uploads in Moodle
+const STEPS = {[DIRECT]: ['connect', 'assignment', 'students'], [FILES]: ['worksheet', 'students', 'files']};
+const MAX_WORKSHEET = 8 * 1024 * 1024;      // bytes: a worksheet is some hundreds of short rows
 const SENDING = 'sending';
 const VERIFIED = 'verified';
 const FAILED = 'failed';
 
-export function createMoodleDialog({servers, login = '', clientFactory = createMoodleClient}) {
+export function createMoodleDialog({servers, files = false, login = '', clientFactory = createMoodleClient}) {
+  const modes = [servers.length ? DIRECT : '', files ? FILES : ''].filter(Boolean);
+  let lastMode = modes[0];    // the way of the dialog opened last on this page
   let client = null;      // the connection to Moodle: kept while the page lives, across the dialogs
   let site = null;        // what Moodle says of the connected user
   let current = null;     // the open dialog
+
+  function stepText(step) {
+    if (step === 'connect') {
+      return _('Connect');
+    }
+    if (step === 'assignment') {
+      return _('Assignment');
+    }
+    if (step === 'worksheet') {
+      return _('Worksheet');
+    }
+    return step === 'files' ? _('Files') : _('Students');
+  }
+
+  function firstStep(mode) {
+    return mode === FILES ? 'worksheet' : (client ? 'assignment' : 'connect');
+  }
 
   function problemText(problem) {
     if (problem === model.PROBLEM_FEEDBACK_FILES) {
@@ -81,25 +113,33 @@ export function createMoodleDialog({servers, login = '', clientFactory = createM
       current.dialog.close();
     }
     const c = {
-      ids, options, reports: null, zip: null, step: client ? 'assignment' : 'connect', busy: false,
+      ids, options, mode: lastMode, reports: null, zip: null, step: firstStep(lastMode), busy: false,
       courses: null, courseId: null, assignments: [], assignment: null, lab: null, participants: [], grades: new Map(),
       rows: [], rowsServer: null, running: false, stopAsked: false,
+      sheet: null, sheetName: '', columns: null, outputs: null,
     };
     c.reportsStatus = el('span', {class: 'moodle-reports muted'}, _('Preparing the reports…'));
     c.reportsRetry = el('button', {type: 'button', hidden: true, onclick: () => prepare(c)}, _('Retry'));
-    c.steps = el('ol', {class: 'moodle-steps'},
-                 el('li', {dataset: {step: 'connect'}}, _('Connect')),
-                 el('li', {dataset: {step: 'assignment'}}, _('Assignment')),
-                 el('li', {dataset: {step: 'students'}}, _('Students')));
+    c.modeButtons = {
+      [DIRECT]: el('button', {type: 'button', role: 'tab', dataset: {mode: DIRECT}, onclick: () => setMode(c, DIRECT)},
+                   _('Direct sending')),
+      [FILES]: el('button', {type: 'button', role: 'tab', dataset: {mode: FILES}, onclick: () => setMode(c, FILES)},
+                  _('With files')),
+    };
+    c.modes = el('div', {class: 'moodle-modes', role: 'tablist', hidden: modes.length < 2},
+                 c.modeButtons[DIRECT], c.modeButtons[FILES]);
+    c.steps = el('ol', {class: 'moodle-steps'});
     c.error = el('p', {class: 'moodle-error error', hidden: true, role: 'alert'});
-    c.panes = {connect: connectPane(c), assignment: assignmentPane(c), students: studentsPane(c)};
+    c.panes = {connect: connectPane(c), assignment: assignmentPane(c), students: studentsPane(c),
+               worksheet: worksheetPane(c), files: filesPane(c)};
     c.back = el('button', {type: 'button', onclick: () => back(c)}, _('Back'));
     c.action = el('button', {type: 'button', class: 'primary', onclick: () => act(c)});
     const close = el('button', {type: 'button'}, _('Close'));
     c.dialog = el('dialog', {class: 'modal moodle'},
       el('h2', {}, _('Send to Moodle')),
+      c.modes,
       el('p', {class: 'moodle-reports-line'}, c.reportsStatus, ' ', c.reportsRetry),
-      c.steps, c.error, c.panes.connect, c.panes.assignment, c.panes.students,
+      c.steps, c.error, c.panes.connect, c.panes.assignment, c.panes.worksheet, c.panes.students, c.panes.files,
       el('div', {class: 'buttons'}, c.back, el('span', {class: 'spacer'}), c.action, close));
     close.addEventListener('click', () => c.dialog.close());
     c.dialog.addEventListener('cancel', (event) => {
@@ -119,7 +159,30 @@ export function createMoodleDialog({servers, login = '', clientFactory = createM
     c.dialog.showModal();
     show(c);
     prepare(c);
-    if (client) {
+    if (client && c.mode === DIRECT) {
+      loadCourses(c);
+    }
+  }
+
+  // the other way: what the table of the students holds belongs to the way left, none of it stays
+  function setMode(c, mode) {
+    if (mode === c.mode || c.busy || c.running) {
+      return;
+    }
+    c.mode = mode;
+    lastMode = mode;
+    c.rows = [];
+    c.rowsServer = null;
+    c.assignment = null;
+    c.participants = [];
+    c.grades = new Map();
+    c.outputs = null;
+    renderRows(c);
+    fillAssignments(c, c.assignments);
+    c.step = firstStep(mode);
+    showError(c, '');
+    show(c);
+    if (mode === DIRECT && client && !c.courses) {
       loadCourses(c);
     }
   }
@@ -131,18 +194,25 @@ export function createMoodleDialog({servers, login = '', clientFactory = createM
 
   // the step shown, and what its buttons say and allow
   function show(c) {
-    for (const item of c.steps.children) {
-      if (item.dataset.step === c.step) {
+    const steps = STEPS[c.mode];
+    clear(c.steps);
+    for (const step of steps) {
+      const item = el('li', {dataset: {step}}, stepText(step));
+      if (step === c.step) {
         item.setAttribute('aria-current', 'step');
-      } else {
-        item.removeAttribute('aria-current');
       }
+      c.steps.append(item);
     }
-    for (const step of STEPS) {
-      c.panes[step].hidden = step !== c.step;
+    for (const [mode, button] of Object.entries(c.modeButtons)) {
+      button.setAttribute('aria-selected', mode === c.mode ? 'true' : 'false');
+      button.disabled = c.busy || c.running;
     }
-    c.back.hidden = c.step === 'connect';
+    for (const [step, pane] of Object.entries(c.panes)) {
+      pane.hidden = step !== c.step;
+    }
+    c.back.hidden = c.step === steps[0];
     c.back.disabled = c.busy || c.running;
+    c.action.hidden = c.step === 'files';      // the two downloads are all there is to do there
     c.connected.hidden = !client;
     c.connectForm.hidden = Boolean(client);
     if (client && site) {
@@ -155,6 +225,13 @@ export function createMoodleDialog({servers, login = '', clientFactory = createM
     } else if (c.step === 'assignment') {
       c.action.textContent = _('Next');
       c.action.disabled = c.busy || !c.assignment || c.assignment.problems.length > 0 || !c.reports;
+    } else if (c.step === 'worksheet') {
+      c.action.textContent = _('Next');
+      c.action.disabled = c.busy || !c.sheet || !c.reports;
+    } else if (c.mode === FILES) {
+      c.action.textContent = _('Next');
+      c.action.disabled = c.busy || c.step !== 'students' || !toSend(c).length;
+      c.labSelect.disabled = false;
     } else {
       const pending = toSend(c).length;
       const begun = c.rows.some((row) => row.status === VERIFIED || row.status === FAILED);
@@ -166,8 +243,9 @@ export function createMoodleDialog({servers, login = '', clientFactory = createM
   }
 
   function back(c) {
+    const steps = STEPS[c.mode];
     showError(c, '');
-    c.step = STEPS[Math.max(0, STEPS.indexOf(c.step) - 1)];
+    c.step = steps[Math.max(0, steps.indexOf(c.step) - 1)];
     show(c);
   }
 
@@ -185,6 +263,10 @@ export function createMoodleDialog({servers, login = '', clientFactory = createM
       }
     } else if (c.step === 'assignment') {
       loadStudents(c);
+    } else if (c.step === 'worksheet') {
+      sheetStudents(c);
+    } else if (c.mode === FILES) {
+      makeFiles(c);
     } else if (c.running) {
       c.stopAsked = true;
       show(c);
@@ -480,24 +562,43 @@ export function createMoodleDialog({servers, login = '', clientFactory = createM
     c.labLine = el('label', {class: 'moodle-lab', hidden: true}, el('span', {}, _('Lab')), c.labSelect,
                    el('span', {class: 'muted'}, ' ' + _('An assignment holds one grade per student: one lab per sending.')));
     c.target = el('p', {class: 'muted'});
+    c.thead = el('thead', {});
     c.tbody = el('tbody', {});
-    c.table = el('table', {class: 'grid moodle-students'},
-      el('thead', {}, el('tr', {},
-         el('th', {class: 'select', title: _('Send this report')}, ''),
-         el('th', {}, _('Student')),
-         el('th', {}, _('Participant in Moodle')),
-         el('th', {}, _('Grade to send')),
-         el('th', {title: _('The grade Moodle holds now')}, _('In Moodle')),
-         el('th', {}, _('Result')))),
-      c.tbody);
+    c.table = el('table', {class: 'grid moodle-students'}, c.thead, c.tbody);
     c.counts = el('p', {class: 'muted moodle-counts'});
     c.progressLabel = el('div', {class: 'label'});
     c.progressBar = el('progress', {max: '1', value: '0'});
     c.progress = el('div', {class: 'progress-box', hidden: true}, c.progressLabel, c.progressBar);
     c.gradingLink = el('a', {target: '_blank', rel: 'noopener noreferrer'}, _('Open the assignment in Moodle'));
+    c.directNote = el('p', {class: 'muted'}, _('Moodle tells each student of their grade as it always does, unless the activity is hidden from them. The feedback files a student already has in this assignment are replaced.'), ' ', c.gradingLink);
+    c.filesNote = el('p', {class: 'muted', hidden: true}, _('Nothing is sent from here: the next step gives the two files to upload in Moodle. There, a feedback file of the same name is replaced and the other files of a student stay.'));
     return el('div', {class: 'moodle-step', dataset: {step: 'students'}, hidden: true},
-      c.labLine, c.target, el('div', {class: 'moodle-table'}, c.table), c.counts, c.progress,
-      el('p', {class: 'muted'}, _('Moodle tells each student of their grade as it always does, unless the activity is hidden from them. The feedback files a student already has in this assignment are replaced.'), ' ', c.gradingLink));
+      c.labLine, c.target, el('div', {class: 'moodle-table'}, c.table), c.counts, c.progress, c.directNote, c.filesNote);
+  }
+
+  // the head of the table: the result of each sending is a column of the direct way alone
+  function renderHead(c) {
+    const direct = c.mode === DIRECT;
+    clear(c.thead);
+    c.thead.append(el('tr', {},
+      el('th', {class: 'select', title: _('Send this report')}, ''),
+      el('th', {}, _('Student')),
+      el('th', {}, _('Participant in Moodle')),
+      el('th', {}, _('Grade to send')),
+      el('th', {title: direct ? _('The grade Moodle holds now') : _('The grade of the worksheet')}, _('In Moodle')),
+      direct ? el('th', {}, _('Result')) : ''));
+    c.directNote.hidden = !direct;
+    c.filesNote.hidden = direct;
+  }
+
+  // what the reports go into: the assignment (its name and its maximum)
+  function describeTarget(c) {
+    const assignment = c.assignment;
+    const target = assignment.max === null
+      ? format(_('{assignment}: no grade in points there, the files alone are sent.'), {assignment: assignment.name})
+      : format(_('{assignment}: graded out of {max}.'), {assignment: assignment.name, max: model.formatGrade(assignment.max)});
+    c.target.textContent = c.options.separate_instances
+      ? target + ' ' + _('One report per student is sent, whatever the option of the page.') : target;
   }
 
   async function loadStudents(c) {
@@ -515,11 +616,7 @@ export function createMoodleDialog({servers, login = '', clientFactory = createM
       c.step = 'students';
       c.rowsServer = client.server.url;
       c.gradingLink.href = model.gradingUrl(client.server, assignment.cmid);
-      const target = assignment.max === null
-        ? format(_('{assignment}: no grade in points there, the files alone are sent.'), {assignment: assignment.name})
-        : format(_('{assignment}: graded out of {max}.'), {assignment: assignment.name, max: model.formatGrade(assignment.max)});
-      c.target.textContent = c.options.separate_instances
-        ? target + ' ' + _('One report per student is sent, whatever the option of the page.') : target;
+      describeTarget(c);
       buildRows(c);
     });
   }
@@ -534,6 +631,7 @@ export function createMoodleDialog({servers, login = '', clientFactory = createM
               gradeText: model.formatGrade(proposed.value), reason: proposed.reason, status: '', message: ''};
     });
     c.progress.hidden = true;
+    renderHead(c);
     renderRows(c);
     show(c);
   }
@@ -627,14 +725,14 @@ export function createMoodleDialog({servers, login = '', clientFactory = createM
       participantCell(c, row, index),
       gradeCell(c, row),
       el('td', {class: 'num'}, held === undefined ? '' : model.formatGrade(held)),
-      resultCell(row));
+      c.mode === DIRECT ? resultCell(row) : '');
   }
 
   function renderRows(c) {
     clear(c.tbody);
     c.rows.forEach((row, index) => c.tbody.append(renderRow(c, row, index)));
     if (!c.rows.length) {
-      c.tbody.append(el('tr', {}, el('td', {colspan: '6', class: 'muted'}, _('No report.'))));
+      c.tbody.append(el('tr', {}, el('td', {colspan: c.mode === DIRECT ? '6' : '5', class: 'muted'}, _('No report.'))));
     }
     renderCounts(c);
   }
@@ -748,6 +846,175 @@ export function createMoodleDialog({servers, login = '', clientFactory = createM
     } else {
       show(c);
     }
+  }
+
+  // -- with files, step 1: the grading worksheet -------------------------------------------------
+
+  function worksheetPane(c) {
+    c.sheetInput = el('input', {type: 'file', name: 'worksheet', accept: '.csv,text/csv'});
+    c.sheetInput.addEventListener('change', () => readSheet(c));
+    c.sheetSummary = el('p', {class: 'moodle-sheet-summary'});
+    c.sheetColumns = el('div', {class: 'moodle-form'});
+    c.sheetBox = el('div', {class: 'moodle-sheet', hidden: true}, c.sheetSummary,
+                    el('p', {class: 'muted'}, _('The columns of the worksheet the students are found and graded with:')),
+                    c.sheetColumns);
+    return el('div', {class: 'moodle-step', dataset: {step: 'worksheet'}, hidden: true},
+      el('p', {}, _('For a Moodle you sign in to through your institution, where no password can be given here: the grades and the reports go through two files that you upload in Moodle yourself.')),
+      el('ol', {class: 'muted'},
+         el('li', {}, _('The assignment in Moodle needs the feedback types "Feedback files" and "Offline grading worksheet" (and no submission type when the students hand nothing in).')),
+         el('li', {}, _('On the page of its submissions, choose "Download grading worksheet" and give that file here as Moodle wrote it.'))),
+      el('div', {class: 'moodle-form'}, el('label', {}, el('span', {}, _('Grading worksheet')), c.sheetInput)),
+      el('p', {class: 'muted'}, _('The worksheet stays in your browser: this site does not receive it.')),
+      c.sheetBox);
+  }
+
+  function sheetError(e) {
+    if (!(e instanceof worksheet.WorksheetError)) {
+      return format(_('The worksheet cannot be read: {error}'), {error: (e && e.message) || ''});
+    }
+    if (e.code === worksheet.NOT_TEXT) {
+      return _('This file is not a worksheet as Moodle writes it (a CSV text in UTF-8): download it again from the assignment and give it without opening it in a spreadsheet.');
+    }
+    if (e.code === worksheet.IRREGULAR) {
+      return format(_('The row {row} of this file has not the columns of the first one: it is not a worksheet as Moodle writes it.'),
+                    {row: e.detail});
+    }
+    return _('This file is not the grading worksheet of a Moodle assignment: no column of participant identifiers in it.');
+  }
+
+  // the file the instructor chose, read here and nowhere else
+  async function readSheet(c) {
+    const file = c.sheetInput.files && c.sheetInput.files[0];
+    c.sheet = null;
+    c.columns = null;
+    c.sheetBox.hidden = true;
+    showError(c, '');
+    show(c);
+    if (!file) {
+      return;
+    }
+    let sheet;
+    try {
+      if (file.size > MAX_WORKSHEET) {
+        throw new worksheet.WorksheetError(worksheet.NOT_WORKSHEET);
+      }
+      sheet = worksheet.readWorksheet(worksheet.decodeWorksheet(new Uint8Array(await file.arrayBuffer())));
+    } catch (e) {
+      if (current === c && c.sheetInput.files[0] === file) {
+        showError(c, sheetError(e));
+      }
+      return;
+    }
+    if (current !== c || c.sheetInput.files[0] !== file) {
+      return;
+    }
+    c.sheet = sheet;
+    c.sheetName = file.name;
+    c.columns = worksheet.guessColumns(sheet);
+    clear(c.sheetColumns);
+    for (const [key, label] of [['fullname', _('Column of the names')], ['email', _('Column of the e-mail addresses')],
+                                ['username', _('Column of the user names')], ['grade', _('Column of the grades')]]) {
+      const select = el('select', {name: `column-${key}`}, el('option', {value: String(worksheet.NO_COLUMN)}, _('— none —')));
+      sheet.header.forEach((name, index) => {
+        if (index !== sheet.id) {
+          select.append(el('option', {value: String(index)}, name || `#${index + 1}`));
+        }
+      });
+      select.value = String(c.columns[key]);
+      select.addEventListener('change', () => {
+        c.columns[key] = Number(select.value);
+        summarizeSheet(c);
+      });
+      c.sheetColumns.append(el('label', {}, el('span', {}, label), select));
+    }
+    c.sheetBox.hidden = false;
+    summarizeSheet(c);
+    show(c);
+  }
+
+  function summarizeSheet(c) {
+    const max = worksheet.maximumOf(c.sheet, c.columns.grade);
+    c.sheetSummary.textContent = max === null
+      ? format(_('{n} participant(s) in the worksheet; no grade in points there: the zip of the reports alone is made.'),
+               {n: c.sheet.records.length})
+      : format(_('{n} participant(s) in the worksheet, graded out of {max}.'),
+               {n: c.sheet.records.length, max: model.formatGrade(max)});
+  }
+
+  // the table of the students from the worksheet: its participants, the grades it holds
+  function sheetStudents(c) {
+    c.participants = worksheet.participantsOf(c.sheet, c.columns);
+    c.grades = worksheet.gradesOf(c.sheet, c.columns);
+    c.assignment = {id: null, cmid: null, name: c.sheetName, max: worksheet.maximumOf(c.sheet, c.columns.grade),
+                    comments: false, problems: []};
+    c.step = 'students';
+    describeTarget(c);
+    buildRows(c);
+  }
+
+  // -- with files, step 3: the two files to upload in Moodle --------------------------------------
+
+  function filesPane(c) {
+    c.filesSummary = el('p', {class: 'moodle-files-summary'});
+    c.saveSheet = el('button', {type: 'button', dataset: {file: 'worksheet'},
+                                onclick: () => saveBlob(c.outputs.sheet, c.outputs.sheetName, c.dialog)},
+                     _('Download the worksheet with the grades'));
+    c.saveZip = el('button', {type: 'button', dataset: {file: 'zip'},
+                              onclick: () => saveBlob(c.outputs.zip, c.outputs.zipName, c.dialog)},
+                   _('Download the zip of the reports'));
+    c.sheetUpload = el('li', {}, _('On the page of the submissions of the assignment, choose "Upload grading worksheet", give the worksheet downloaded here and tick "Allow updating records that have been modified more recently in Moodle than in the spreadsheet"; Moodle shows the grades it is about to change: confirm.'));
+    return el('div', {class: 'moodle-step', dataset: {step: 'files'}, hidden: true},
+      c.filesSummary,
+      el('p', {class: 'moodle-downloads'}, c.saveSheet, ' ', c.saveZip),
+      el('p', {}, _('Then, in Moodle:')),
+      el('ol', {}, c.sheetUpload,
+         el('li', {}, _('On the same page, choose "Upload feedback files in a zip" and give the zip; Moodle lists each file with its student: confirm.'))),
+      el('p', {class: 'muted'}, _('The worksheet first: once feedback files are there, Moodle no longer takes the grades of a worksheet downloaded before them, unless that box is ticked. Moodle tells each student of their grade as it always does, unless the activity is hidden from them.')));
+  }
+
+  // the two files of the ticked rows: the reports under the names Moodle reads their participant
+  // from, and the worksheet as it was given with the grades of these rows written in
+  function makeFiles(c) {
+    const rows = toSend(c);
+    if (model.givenTwice(rows.map((row) => row.participantId)).size) {
+      showError(c, _('Two reports go to the same participant: change one of them.'));
+      return;
+    }
+    if (rows.some((row) => !model.parseGrade(row.gradeText, c.assignment.max).valid)) {
+      showError(c, _('A grade to send is not a number the assignment accepts.'));
+      return;
+    }
+    const grades = new Map();
+    const entries = [];
+    try {
+      for (const row of rows) {
+        const member = findMember(c.zip.members, row.report.file);
+        entries.push({name: worksheet.feedbackFileName(participantOf(c, row.participantId), row.report.file),
+                      data: memberBytes(c.zip.bytes, member), crc: member.crc});
+        const typed = model.parseGrade(row.gradeText, c.assignment.max);
+        if (typed.value !== null) {
+          grades.set(row.participantId, typed.value);
+        }
+      }
+      const filled = grades.size ? worksheet.encodeWorksheet(worksheet.fillWorksheet(c.sheet, c.columns, grades)) : null;
+      c.outputs = {
+        zip: new Blob([writeStoredZip(entries)], {type: 'application/zip'}),
+        zipName: `feedback-${rows[0].report.lab.replace(/[^\w.-]+/g, '_') || 'reports'}.zip`,
+        sheet: filled ? new Blob([filled], {type: 'text/csv'}) : null,
+        sheetName: `${c.sheetName.replace(/\.[^.]*$/, '')}-grades.csv`,
+      };
+    } catch (e) {
+      showError(c, format(_('The files could not be made: {error}'), {error: (e && e.message) || ''}));
+      return;
+    }
+    c.filesSummary.textContent = grades.size
+      ? format(_('{grades} grade(s) written in the worksheet, {files} report(s) in the zip.'),
+               {grades: grades.size, files: entries.length})
+      : format(_('{files} report(s) in the zip; no grade to write: the worksheet is not needed.'), {files: entries.length});
+    c.saveSheet.hidden = !grades.size;
+    c.sheetUpload.hidden = !grades.size;
+    c.step = 'files';
+    show(c);
   }
 
   return {open};

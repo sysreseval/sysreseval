@@ -37,7 +37,7 @@
 // unticked (the ticked rows alone then); the other options are the flags of the two commands.
 // The file is built by one agent of the pool from the stored rows and saved by the browser.
 //
-// Moodle (the button is there when web.toml names Moodle servers, `[moodle]`): the PDF report and
+// Moodle (the button is there when web.toml names Moodle servers or the files mode, `[moodle]`): the PDF report and
 // the mark of each student of the selection put in an assignment of one of these servers by the
 // instructor's own Moodle account (moodle_dialog.js: the browser talks to Moodle itself).
 
@@ -279,7 +279,8 @@ function openMoodle() {
     return;
   }
   if (!moodleDialog) {
-    moodleDialog = createMoodleDialog({servers: moodleServers(), login: document.body.dataset.login || ''});
+    moodleDialog = createMoodleDialog({servers: moodleServers(), files: table.dataset.moodleFiles === 'true',
+                                       login: document.body.dataset.login || ''});
   }
   moodleDialog.open({ids: Array.from(selected), options: readOptions()});
 }

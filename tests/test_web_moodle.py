@@ -4,6 +4,8 @@ run by a JavaScript runtime (``zip_model.js``: the stored zip of the reports; ``
 who each report goes to, the grade sent, the parameters and the answers of Moodle's web services;
 ``moodle_client.js``: its requests, on a scripted ``fetch``).  The dialog itself, in a browser on
 a fake Moodle server: ``tests/test_web_moodle_browser.py``."""
+import base64
+import csv
 import html.parser
 import io
 import json
@@ -16,6 +18,7 @@ pytest.importorskip('aiohttp', reason="aiohttp is not installed: the web front-e
 
 import test_web_portal as P                                                      # noqa: E402
 from test_web_accessdb import FakeServer, Down                                   # noqa: E402
+from fake_moodle import FakeMoodle, MoodleFailure, WORDS, BOM                    # noqa: E402
 from test_web_templates import JS, WEB, js, js_project, render                   # noqa: E402, F401  (js: a fixture)
 from sreweb.config import ConfigError, web_config_from_dict                      # noqa: E402
 from sreweb.portal.routes import CSP, archives_policy, security_policies         # noqa: E402
@@ -24,7 +27,7 @@ SECRET = 'x' * 32
 HOST = {'name': 'a01', 'url': 'https://a01.example.org:8443', 'token': 't' * 32}
 BASE = {'secret': SECRET, 'hosts': [HOST]}
 DB = {'host': 'db.example.org', 'user': 'sre_web', 'name': 'sre'}
-MOODLE_MODULES = ('zip_model.js', 'moodle_model.js', 'moodle_client.js', 'moodle_dialog.js')
+MOODLE_MODULES = ('zip_model.js', 'moodle_model.js', 'worksheet_model.js', 'moodle_client.js', 'moodle_dialog.js')
 
 
 def config(servers, **over):
@@ -91,6 +94,20 @@ class TestConfig:
         with pytest.raises(ConfigError, match=fragment):
             web_config_from_dict({**BASE, 'moodle': moodle})
 
+    def test_the_files_mode(self):
+        """``files``: the way without a connection, off unless asked; alone it turns the button on
+        and names no server."""
+        assert config([{'name': 'M', 'url': 'https://m.example.org'}]).moodle.files is False
+        cfg = web_config_from_dict({**BASE, 'moodle': {'files': True}})
+        assert cfg.moodle.files is True and cfg.moodle.enabled is True
+        assert cfg.moodle.servers == [] and cfg.moodle.origins == []
+        both = web_config_from_dict({**BASE, 'moodle': {'files': True, 'servers': [{'name': 'M', 'url': 'https://m.example.org'}]}})
+        assert both.moodle.files is True and both.moodle.origins == ['https://m.example.org']
+        assert web_config_from_dict({**BASE, 'moodle': {'files': False}}).moodle.enabled is False
+        for value in ('yes', 1, 0, None, []):
+            with pytest.raises(ConfigError, match='moodle.files must be true or false'):
+                web_config_from_dict({**BASE, 'moodle': {'files': value}})
+
     def test_not_a_table(self):
         with pytest.raises(ConfigError, match='moodle'):
             web_config_from_dict({**BASE, 'moodle': ['https://m.example.org']})
@@ -101,6 +118,11 @@ class TestPolicy:
 
     def test_without_servers(self):
         cfg = web_config_from_dict(BASE)
+        assert archives_policy(cfg) == security_policies(cfg)[0] == CSP
+
+    def test_with_the_files_mode_alone(self):
+        """No server to call: the Archives page keeps the policy of every page."""
+        cfg = web_config_from_dict({**BASE, 'moodle': {'files': True}})
         assert archives_policy(cfg) == security_policies(cfg)[0] == CSP
 
     def test_with_servers(self):
@@ -156,6 +178,19 @@ class TestTemplate:
         assert json.loads(attributes_of(page, 'archives')['data-moodle-servers']) == servers
         assert '<d\'Orsay>' not in page and '"IUT"' not in page          # escaped in the attribute
 
+    def test_the_files_mode(self):
+        """The button without any server, and the mode told to the page in an attribute of the
+        table; nothing of it without the mode."""
+        page = render('archives.html', instructor=True, archives_database=True, moodle_servers='[]', moodle_files=True)
+        table = attributes_of(page, 'archives')
+        assert attributes_of(page, 'archives-moodle') is not None
+        assert table['data-moodle-files'] == 'true' and json.loads(table['data-moodle-servers']) == []
+        servers = json.dumps([{'name': 'M', 'url': 'https://m.example.org'}])
+        page = render('archives.html', instructor=True, archives_database=True, moodle_servers=servers)
+        assert 'data-moodle-files' not in page
+        page = render('archives.html', instructor=True, archives_database=True, moodle_files=True)
+        assert 'data-moodle-files' not in page and 'archives-moodle' not in page
+
     def test_scripts(self):
         """What the modules promise in their sources: the page opens the dialog with the selection
         and the options of the bar; the client never goes through the helper of the portal's API
@@ -165,6 +200,7 @@ class TestTemplate:
         assert "import {createMoodleDialog} from './moodle_dialog.js';" in page
         assert 'moodleDialog.open({ids: Array.from(selected), options: readOptions()})' in page
         assert "JSON.parse(table.dataset.moodleServers || '[]')" in page
+        assert "files: table.dataset.moodleFiles === 'true'" in page
         client = (JS / 'moodle_client.js').read_text(encoding='utf-8')
         assert re.findall(r"from '(\./[^']+)'", client) == ['./moodle_model.js']
         for option in ("credentials: 'omit'", "redirect: 'error'", "referrerPolicy: 'no-referrer'", "method: 'POST'"):
@@ -180,6 +216,13 @@ class TestTemplate:
         dialog = (JS / 'moodle_dialog.js').read_text(encoding='utf-8')
         assert re.findall(r"api\.\w+\(", dialog) == ['api.fetchRaw('] and "'/api/archives/report'" in dialog
         assert 'separate_instances: false, manifest: true' in dialog
+        # the worksheet of the files mode is read and written where it is: its module asks nobody
+        sheet = (JS / 'worksheet_model.js').read_text(encoding='utf-8')
+        assert re.findall(r"from '(\./[^']+)'", sheet) == ['./moodle_model.js']
+        for name in ('worksheet_model.js', 'zip_model.js', 'moodle_model.js', 'moodle_dialog.js'):
+            text = (JS / name).read_text(encoding='utf-8')
+            for word in ('fetch(', 'XMLHttpRequest', 'WebSocket', 'sendBeacon', 'import('):
+                assert word not in text, f'{name}: {word}'
         for name in MOODLE_MODULES:
             source = (JS / name).read_text(encoding='utf-8')
             for word in ('localStorage', 'sessionStorage', 'document.cookie', 'indexedDB', 'console.'):
@@ -193,10 +236,10 @@ class _Rows(FakeServer):
         super().__init__(table_exists=True)
 
 
-def harness(tmp_path, servers, *, database=True) -> P.Harness:
-    """The portal in proxy mode on the real pages of ``web/``, ``[moodle]`` naming *servers*, with
-    the archives table (empty) unless *database* is false."""
-    over = {**P.PROXY_OVER, 'moodle': {'servers': servers}}
+def harness(tmp_path, servers, *, database=True, files=False) -> P.Harness:
+    """The portal in proxy mode on the real pages of ``web/``, ``[moodle]`` naming *servers* (and
+    the files mode with *files*), with the archives table (empty) unless *database* is false."""
+    over = {**P.PROXY_OVER, 'moodle': {'servers': servers, 'files': files}}
     connect = None
     if database:
         over.update(access_log={'file': str(tmp_path / 'access.log'), 'journal': False, 'database': DB},
@@ -263,6 +306,24 @@ class TestPages:
                 page = await resp.text()
                 assert resp.status == 200 and resp.headers['Content-Security-Policy'] == CSP
                 assert 'example.org' not in page and 'archives-moodle' not in page
+        P.run(go())
+
+    def test_the_files_mode_alone(self, tmp_path):
+        """``files`` without a server: the instructor's Archives page has the button and is told
+        the mode, under the policy of every page; a student gets neither."""
+        async def go():
+            async with harness(tmp_path, [], files=True) as h:
+                response = await h.client.get('/archives', headers=P.who('prof', groups=P.TEACHERS))
+                page = await response.text()
+                assert response.status == 200 and response.headers['Content-Security-Policy'] == CSP
+                assert attributes_of(page, 'archives-moodle') is not None
+                table = attributes_of(page, 'archives')
+                assert table['data-moodle-files'] == 'true' and json.loads(table['data-moodle-servers']) == []
+                assert (await h.client.get('/archives', headers=P.who('bob'))).status == 403
+            # without the archives database: no button, nothing told
+            async with harness(tmp_path / 'none', [], files=True, database=False) as h:
+                page = await (await h.client.get('/archives', headers=P.who('prof', groups=P.TEACHERS))).text()
+                assert 'archives-moodle' not in page and 'data-moodle' not in page
         P.run(go())
 
     def test_nothing_without_servers(self, tmp_path):
@@ -787,3 +848,377 @@ class TestMoodleClient:
                                   ['file_1', {'name': 'alice__dhcp.pdf', 'size': 10, 'text': '%PDF-1.4 x'}]]
         # the token of each connection, never the one before
         assert requests[10]['body'][0] == ['wstoken', 'tok-1'] and requests[12]['body'][0] == ['token', 'tok-2']
+
+
+# ---------------------------------------------------------------------------------------------
+# the files mode: worksheet_model.js, the zip written by zip_model.js, and what Moodle makes of
+# the two files (the rules of its source, as tests/fake_moodle.py applies them)
+# ---------------------------------------------------------------------------------------------
+
+WORKSHEET_RUNNER = """\
+import * as w from './worksheet_model.js';
+import {writeStoredZip, readStoredZip, memberBytes, ZipError} from './zip_model.js';
+
+const input = JSON.parse(process.argv[2]);
+const bytesOf = (text) => new Uint8Array(Buffer.from(text, 'base64'));
+const b64 = (bytes) => Buffer.from(bytes).toString('base64');
+const out = {};
+out.sheets = (input.sheets || []).map((job) => {
+  try {
+    const sheet = w.readWorksheet(w.decodeWorksheet(bytesOf(job.data)));
+    const columns = {...w.guessColumns(sheet), ...(job.columns || {})};
+    return {delimiter: sheet.delimiter, header: sheet.header, id: sheet.id, numbers: sheet.numbers, columns,
+            max: w.maximumOf(sheet, columns.grade), participants: w.participantsOf(sheet, columns),
+            grades: Array.from(w.gradesOf(sheet, columns)),
+            untouched: b64(w.encodeWorksheet(w.fillWorksheet(sheet, columns, new Map()))) === job.data,
+            filled: b64(w.encodeWorksheet(w.fillWorksheet(sheet, columns, new Map(job.grades || []))))};
+  } catch (e) {
+    return {error: e instanceof w.WorksheetError ? [e.code, e.detail] : 'not a WorksheetError: ' + e};
+  }
+});
+out.csv = (input.csv || []).map(([text, delimiter]) =>
+  w.parseCsv(text, delimiter).map((row) => row.map((cell) => [cell.text, text.slice(cell.start, cell.end)])));
+out.numbers = (input.numbers || []).map(w.parseNumber);
+out.names = (input.names || []).map(([participant, file]) => w.feedbackFileName(participant, file));
+out.zips = (input.zips || []).map((entries) => {
+  try {
+    const zip = writeStoredZip(entries.map(([name, data, crc]) => ({name, data: bytesOf(data), ...(crc === null ? {} : {crc})})),
+                               new Date(2026, 11, 4, 10, 30, 14));
+    const members = readStoredZip(zip);
+    return {zip: b64(zip), names: members.map((m) => m.name),
+            back: members.map((m) => { try { return b64(memberBytes(zip, m)); } catch (e) { return e.message; } })};
+  } catch (e) {
+    return {error: e instanceof ZipError ? e.message : 'not a ZipError: ' + e};
+  }
+});
+process.stdout.write(JSON.stringify(out));
+"""
+
+FIXED_TIME = 1796378400.0
+NO_COLUMN = -1
+
+
+def b64(data: bytes) -> str:
+    return base64.b64encode(data).decode('ascii')
+
+
+def worksheets(tmp_path, js, **inputs) -> dict:
+    runner = js_project(tmp_path, WORKSHEET_RUNNER, 'worksheet_model.js', 'moodle_model.js', 'zip_model.js')
+    return json.loads(js.run(tmp_path, runner, json.dumps(inputs)))
+
+
+def classroom(*, identity=('email', 'username'), **assignment) -> tuple:
+    """A fake Moodle with an assignment out of 20 and four participants, one of them graded with a
+    comment that a CSV must quote: ``(moodle, assignment id, {login: user id})``."""
+    moodle = FakeMoodle()
+    moodle.clock = lambda: FIXED_TIME
+    moodle.identity = list(identity)
+    users = {'alice': moodle.add_user('Alice Martin', email='alice@example.org', username='alice'),
+             'bob': moodle.add_user('Bob "le B" Durand, Jr', email='bob@example.org', username='bob'),
+             'zoe': moodle.add_user('Zo\u00e9 M\u00fcller-O\u2019Neil', email='zoe@example.org', username='zmuller'),
+             'li': moodle.add_user('Li', email='', username='li')}
+    assign = moodle.add_assignment(moodle.add_course('Networks'), 'Lab report', users.values(),
+                                   **{'grade': 20, 'comments': True, **assignment})
+    moodle.set_feedback(assign, users['bob'], grade=12.5, comment='Bien, "vu" en s\u00e9ance\n- deux lignes; et un =2+3')
+    return moodle, assign, users
+
+
+def table_of(data: bytes) -> list:
+    """The rows of a worksheet as a CSV reader of Python finds them."""
+    return list(csv.reader(io.StringIO(data.decode('utf-8').removeprefix(BOM), newline=''), delimiter=','))
+
+
+class TestWorksheetModel:
+    """worksheet_model.js on the worksheets the fake Moodle writes as the real one does."""
+
+    def test_csv(self, tmp_path, js):
+        """The rows of a CSV text, each cell with its place in the text: quotes, doubled quotes,
+        a separator and line ends inside a cell, every kind of line end, empty lines passed over."""
+        texts = [
+            ('a,b,c\n1,2,3\n', ','),
+            ('\ufeffa,"b ""x"", y","l1\nl2"\r\n1,,3\r\n\r\n4,5,\r\n', ','),
+            ('a;b\rc;"d;e"\r', ';'),
+            ('a\tb\n"x\ty"\tz', '\t'),
+            ('"ab"cd,e\n"never closed,x\ny', ','),
+            ('', ','), ('\n\n', ','), ('""\n', ','),
+        ]
+        rows = worksheets(tmp_path, js, csv=texts)['csv']
+        assert rows[0] == [[['a', 'a'], ['b', 'b'], ['c', 'c']], [['1', '1'], ['2', '2'], ['3', '3']]]
+        assert rows[1] == [[['a', 'a'], ['b "x", y', '"b ""x"", y"'], ['l1\nl2', '"l1\nl2"']],
+                           [['1', '1'], ['', ''], ['3', '3']], [['4', '4'], ['5', '5'], ['', '']]]
+        assert rows[2] == [[['a', 'a'], ['b', 'b']], [['c', 'c'], ['d;e', '"d;e"']]]
+        assert rows[3] == [[['a', 'a'], ['b', 'b']], [['x\ty', '"x\ty"'], ['z', 'z']]]
+        assert rows[4] == [[['abcd', '"ab"cd'], ['e', 'e']], [['never closed,x\ny', '"never closed,x\ny']]]
+        assert rows[5] == [] and rows[6] == [] and rows[7] == [[['', '""']]]
+        # as a CSV reader of Python reads the regular ones
+        for (text, delimiter), found in zip(texts[:4], rows[:4]):
+            expected = [row for row in csv.reader(io.StringIO(text.removeprefix(BOM), newline=''), delimiter=delimiter) if row]
+            assert [[cell for cell, _ in row] for row in found] == expected
+
+    def test_numbers(self, tmp_path, js):
+        values = ['20,00', '20.00', ' 7 ', '0', '12.5', '', '-', '1e3', '-1', '1 000', '1,2,3', 'A', '12,']
+        assert worksheets(tmp_path, js, numbers=values)['numbers'] == [20, 20, 7, 0, 12.5, None, None, None, None, None,
+                                                                      None, None, None]
+
+    @pytest.mark.parametrize('lang', ['en', 'fr', 'de'])
+    def test_the_worksheet_of_each_language(self, tmp_path, js, lang):
+        """The worksheet Moodle writes in English, French and German: its columns found by their
+        names, the participant numbers (not the user ids), the grade and the maximum read with
+        either decimal sign; given back untouched, it is the same bytes."""
+        moodle, assign, users = classroom()
+        data = moodle.worksheet(assign, lang)
+        words, header = WORDS[lang], table_of(data)[0]
+        assert data.startswith(BOM.encode()) and words['decsep'] in table_of(data)[2][header.index(words['grade'])]
+        sheet = worksheets(tmp_path, js, sheets=[{'data': b64(data)}])['sheets'][0]
+        numbers = {login: moodle.unique_id(assign, user) for login, user in users.items()}
+        assert sheet['delimiter'] == ',' and sheet['header'] == header and sheet['id'] == 0
+        assert sheet['numbers'] == [numbers[login] for login in ('alice', 'bob', 'zoe', 'li')]
+        assert not set(sheet['numbers']) & set(users.values())
+        assert sheet['columns'] == {'fullname': 1, 'email': 2, 'username': 3, 'grade': header.index(words['grade'])}
+        assert sheet['max'] == 20 and sheet['grades'] == [[numbers['bob'], 12.5]]
+        assert sheet['participants'] == [
+            {'id': numbers['alice'], 'fullname': 'Alice Martin', 'email': 'alice@example.org', 'username': 'alice', 'idnumber': ''},
+            {'id': numbers['bob'], 'fullname': 'Bob "le B" Durand, Jr', 'email': 'bob@example.org', 'username': 'bob', 'idnumber': ''},
+            {'id': numbers['li'], 'fullname': 'Li', 'email': '', 'username': 'li', 'idnumber': ''},
+            {'id': numbers['zoe'], 'fullname': 'Zo\u00e9 M\u00fcller-O\u2019Neil', 'email': 'zoe@example.org', 'username': 'zmuller',
+             'idnumber': ''}]
+        assert sheet['untouched'] is True
+
+    def test_a_worksheet_in_another_language(self, tmp_path, js):
+        """Column names the module does not know: the identifiers, the names, the addresses and
+        the grades are found by what the columns hold; the user names are not guessed."""
+        moodle, assign, users = classroom()
+        rows = table_of(moodle.worksheet(assign, 'fr'))
+        rows[0] = ['Identificador', 'Nombre completo', 'Direcci\u00f3n de correo', 'Nombre de usuario', 'Estado',
+                   'Calificaci\u00f3n', 'Calificaci\u00f3n m\u00e1xima', 'La calificaci\u00f3n puede ser cambiada',
+                   '\u00daltima modificaci\u00f3n (calificaci\u00f3n)', 'Comentarios de retroalimentaci\u00f3n']
+        out = io.StringIO(newline='')
+        csv.writer(out, lineterminator='\n').writerows(rows)
+        sheet = worksheets(tmp_path, js, sheets=[{'data': b64(out.getvalue().encode())}])['sheets'][0]
+        assert sheet['id'] == 0 and sheet['columns'] == {'fullname': 1, 'email': 2, 'username': NO_COLUMN, 'grade': 5}
+        assert sheet['max'] == 20 and [p['username'] for p in sheet['participants']] == ['', '', '', '']
+        # ... until the instructor names the column
+        named = worksheets(tmp_path, js, sheets=[{'data': b64(out.getvalue().encode()), 'columns': {'username': 3}}])
+        assert [p['username'] for p in named['sheets'][0]['participants']] == ['alice', 'bob', 'li', 'zmuller']
+
+    def test_without_addresses_nor_points(self, tmp_path, js):
+        """A site that shows a teacher no identity field, an assignment graded with a scale: no
+        address column, no maximum (the reports alone can go)."""
+        moodle, assign, users = classroom(identity=(), grade=-3)
+        sheet = worksheets(tmp_path, js, sheets=[{'data': b64(moodle.worksheet(assign, 'en'))}])['sheets'][0]
+        header = table_of(moodle.worksheet(assign, 'en'))[0]
+        assert sheet['columns'] == {'fullname': 1, 'email': NO_COLUMN, 'username': NO_COLUMN, 'grade': header.index('Grade')}
+        assert sheet['max'] is None and sheet['grades'] == []
+        assert [p['email'] for p in sheet['participants']] == ['', '', '', '']
+
+    def test_separators_a_spreadsheet_writes(self, tmp_path, js):
+        """The worksheet saved again with semicolons or tabs is still read, and given back with
+        the separator it came with."""
+        moodle, assign, users = classroom()
+        rows = table_of(moodle.worksheet(assign, 'fr'))
+        number = moodle.unique_id(assign, users['alice'])
+        jobs = []
+        for delimiter in (';', '\t'):
+            out = io.StringIO(newline='')
+            csv.writer(out, delimiter=delimiter, lineterminator='\r\n').writerows(rows)
+            jobs.append({'data': b64(out.getvalue().encode()), 'grades': [[number, 15.25]]})
+        for delimiter, sheet in zip((';', '\t'), worksheets(tmp_path, js, sheets=jobs)['sheets']):
+            assert sheet['delimiter'] == delimiter and sheet['max'] == 20 and sheet['untouched'] is True
+            filled = list(csv.reader(io.StringIO(base64.b64decode(sheet['filled']).decode(), newline=''), delimiter=delimiter))
+            assert filled[1][5] == '15.25' and filled[2:] == rows[2:] and filled[0] == rows[0]
+
+    def test_what_is_not_a_worksheet(self, tmp_path, js):
+        moodle, assign, users = classroom()
+        good = moodle.worksheet(assign, 'fr')
+        lines = good.decode().split('\n')
+        numbers_only = 'Student number,Name,Grade,Maximum grade\n2023001,Alice,,20\n2023002,Bob,,20\n'
+        under_its_name = 'Identifier,Name,Grade,Maximum grade\n2023001,Alice,,20\n2023002,Bob,,20\n'
+        twice = good.decode().replace(str(moodle.unique_id(assign, users['bob'])), str(moodle.unique_id(assign, users['alice'])))
+        jobs = [b'%PDF-1.4 \xff\xfe not a text', good.decode().encode('latin-1', 'replace'), good.decode().encode('utf-16'),
+                b'just a sentence, with a comma\n', (lines[0] + '\n').encode(), b'', b'\n\n',
+                '\n'.join([lines[0], lines[1] + ',one more', *lines[2:]]).encode(), numbers_only.encode(), twice.encode(),
+                b'a,b,c\nx,y,z\n', under_its_name.encode()]
+        sheets = worksheets(tmp_path, js, sheets=[{'data': b64(job)} for job in jobs])['sheets']
+        assert [sheet.get('error') for sheet in sheets[:11]] == [
+            ['text', ''], ['text', ''], ['text', ''], ['worksheet', ''], ['worksheet', ''], ['worksheet', ''],
+            ['worksheet', ''], ['irregular', '2'], ['worksheet', ''], ['worksheet', ''], ['worksheet', '']]
+        # a column of plain numbers is the identifiers only under Moodle's own name
+        assert sheets[11]['id'] == 0 and sheets[11]['numbers'] == [2023001, 2023002]
+
+    @pytest.mark.parametrize('lang', ['en', 'fr', 'de'])
+    def test_the_grades_written(self, tmp_path, js, lang):
+        """Only the grade cells of the participants given a grade change, with a point as the
+        decimal sign whatever the language; and Moodle, reading the file in that language by its
+        own rules, records exactly these grades and touches no comment."""
+        moodle, assign, users = classroom()
+        data = moodle.worksheet(assign, lang)
+        numbers = {login: moodle.unique_id(assign, user) for login, user in users.items()}
+        grades = [[numbers['alice'], 12.5], [numbers['zoe'], 7], [numbers['li'], 0], [424242, 3]]
+        sheet = worksheets(tmp_path, js, sheets=[{'data': b64(data), 'grades': grades}])['sheets'][0]
+        filled = base64.b64decode(sheet['filled'])
+        before, after = table_of(data), table_of(filled)
+        at = before[0].index(WORDS[lang]['grade'])
+        assert [row[at] for row in after[1:]] == ['12.5', before[2][at], '7', '0']
+        for old, new in zip(before, after):
+            assert old[:at] == new[:at] and old[at + 1:] == new[at + 1:]
+        # the bytes: what is around the three cells is what was received
+        text, parts = data.decode(), filled.decode()
+        assert filled.startswith(BOM.encode()) and len(parts.split('\n')) == len(text.split('\n'))
+        for old, new in zip(text.split('\n'), parts.split('\n')):
+            assert old == new or (new.startswith(old.split(',')[0] + ',') and new.count('"') == old.count('"'))
+        assert moodle.import_worksheet(assign, filled, lang) == {'grades': 3, 'comments': 0}
+        assert {login: moodle.feedback(assign, user)['grade'] for login, user in users.items()} == \
+            {'alice': 12.5, 'bob': 12.5, 'zoe': 7.0, 'li': 0.0}
+        assert moodle.feedback(assign, users['bob'])['comment'] == 'Bien, "vu" en s\u00e9ance\n- deux lignes; et un =2+3'
+        # the same file again: nothing to change
+        assert moodle.import_worksheet(assign, filled, lang, ignore_modified=True) == {'grades': 0, 'comments': 0}
+
+    def test_why_a_point(self):
+        """The rule of Moodle this module writes for: a grade with a comma is cut where the
+        language of the teacher has a point (12,5 read 12), a grade with a point is read whole in
+        every language."""
+        for lang, expected in (('en', 12.0), ('fr', 12.5), ('de', 12.5)):
+            moodle, assign, users = classroom()
+            rows = table_of(moodle.worksheet(assign, lang))
+            at = rows[0].index(WORDS[lang]['grade'])
+            for text, grade in (('12,5', expected), ('12.5', 12.5)):
+                moodle.records.clear()
+                rows[1][at] = text
+                out = io.StringIO(newline='')
+                csv.writer(out, lineterminator='\n').writerows(rows)
+                moodle.import_worksheet(assign, out.getvalue().encode(), lang)
+                assert moodle.feedback(assign, users['alice'])['grade'] == grade, (lang, text)
+
+    def test_names_of_the_feedback_files(self, tmp_path, js):
+        """``<name>_<participant number>_assignsubmission_file_<file>``: Moodle splits at the
+        first four underscores, so the name has none, and starts with no point (a hidden file)."""
+        cases = [({'id': 70001, 'fullname': 'Alice Martin'}, 'alice__dhcp.pdf'),
+                 ({'id': 70014, 'fullname': 'Jean_Paul  O\u2019Neil/../x <b>'}, 'jp_oneil__dhcp_v2.pdf'),
+                 ({'id': 70027, 'fullname': '.~_hidden'}, 'h__dhcp.pdf'),
+                 ({'id': 70040, 'fullname': ''}, 'nobody__dhcp.pdf'),
+                 ({'id': 70053, 'fullname': 'Zo\u00e9 M\u00fcller-Dupont 2'}, 'zmuller__dhcp.pdf')]
+        names = worksheets(tmp_path, js, names=cases)['names']
+        assert names == ['Alice Martin_70001_assignsubmission_file_alice__dhcp.pdf',
+                         'Jean Paul O Neil .. x b_70014_assignsubmission_file_jp_oneil__dhcp_v2.pdf',
+                         'hidden_70027_assignsubmission_file_h__dhcp.pdf',
+                         'student_70040_assignsubmission_file_nobody__dhcp.pdf',
+                         'Zo\u00e9 M\u00fcller-Dupont 2_70053_assignsubmission_file_zmuller__dhcp.pdf']
+        for name, (participant, file) in zip(names, cases):
+            assert name.split('_', 4)[1:] == [str(participant['id']), 'assignsubmission', 'file', file]
+            assert name[0] not in '.~' and '/' not in name
+
+
+class TestZipWriter:
+    """writeStoredZip() of zip_model.js: a zip Python reads, and the module itself."""
+
+    FILES = [('Alice Martin_70001_assignsubmission_file_alice__dhcp.pdf', b'%PDF-1.4 alice ' + bytes(range(256))),
+             ('Zo\u00e9 M\u00fcller_70027_assignsubmission_file_z__dhcp.pdf', b'%PDF-1.4 zoe'), ('empty.pdf', b'')]
+
+    def test_a_zip_python_reads(self, tmp_path, js):
+        entries = [[name, b64(content), None] for name, content in self.FILES]
+        out = worksheets(tmp_path, js, zips=[entries, []])['zips']
+        data = base64.b64decode(out[0]['zip'])
+        with zipfile.ZipFile(io.BytesIO(data)) as archive:
+            assert archive.testzip() is None and archive.namelist() == [name for name, _ in self.FILES]
+            for info, (name, content) in zip(archive.infolist(), self.FILES):
+                assert archive.read(info) == content and info.compress_type == zipfile.ZIP_STORED
+                assert info.flag_bits & 0x800 and info.date_time == (2026, 12, 4, 10, 30, 14)
+                assert info.file_size == info.compress_size == len(content)
+        assert out[0]['names'] == [name for name, _ in self.FILES]
+        assert [base64.b64decode(item) for item in out[0]['back']] == [content for _, content in self.FILES]
+        with zipfile.ZipFile(io.BytesIO(base64.b64decode(out[1]['zip']))) as archive:
+            assert archive.namelist() == []
+
+    def test_a_known_checksum_and_what_is_refused(self, tmp_path, js):
+        """The checksum of a member already known is written as given (the one of the zip of the
+        reports, checked when the member was taken); a name twice is refused."""
+        import zlib
+        name, content = self.FILES[0]
+        out = worksheets(tmp_path, js, zips=[[[name, b64(content), zlib.crc32(content)]],
+                                             [[name, b64(content), 12345]],
+                                             [[name, b64(content), None], [name, b64(b'other'), None]]])['zips']
+        with zipfile.ZipFile(io.BytesIO(base64.b64decode(out[0]['zip']))) as archive:
+            assert archive.testzip() is None and archive.read(name) == content
+        with zipfile.ZipFile(io.BytesIO(base64.b64decode(out[1]['zip']))) as archive:
+            assert archive.testzip() == name
+        assert out[1]['back'] == [f'the member {name} is damaged']
+        assert out[2] == {'error': f'the member {name} is there twice'}
+
+
+class TestTheFilesMoodleTakes:
+    """The two files of the files mode read by the rules of Moodle's source."""
+
+    def files(self, tmp_path, js, moodle, assign, users, lang, grades: dict, reports: dict) -> tuple:
+        """The worksheet of *lang* filled with *grades* ``{login: points}`` and the zip of
+        *reports* ``{login: content}``, both written by the modules of the page."""
+        data = moodle.worksheet(assign, lang)
+        sheet = worksheets(tmp_path, js, sheets=[{'data': b64(data)}])['sheets'][0]
+        by_number = {moodle.unique_id(assign, user): login for login, user in users.items()}
+        people = {by_number[p['id']]: p for p in sheet['participants']}
+        made = worksheets(
+            tmp_path, js,
+            sheets=[{'data': b64(data), 'grades': [[people[login]['id'], value] for login, value in grades.items()]}],
+            names=[[people[login], f'{login}__dhcp.pdf'] for login in reports])
+        zipped = worksheets(tmp_path, js, zips=[[[name, b64(content), None]
+                                                 for name, content in zip(made['names'], reports.values())]])['zips'][0]
+        return base64.b64decode(made['sheets'][0]['filled']), base64.b64decode(zipped['zip'])
+
+    @pytest.mark.parametrize('lang', ['en', 'fr', 'de'])
+    def test_each_student_gets_their_grade_and_their_report(self, tmp_path, js, lang):
+        moodle, assign, users = classroom()
+        reports = {login: f'%PDF-1.4 the report of {login}'.encode() for login in ('alice', 'zoe', 'li')}
+        sheet, archive = self.files(tmp_path, js, moodle, assign, users, lang, {'alice': 15.5, 'zoe': 8}, reports)
+        assert moodle.import_worksheet(assign, sheet, lang) == {'grades': 2, 'comments': 0}
+        assert moodle.import_feedback_zip(assign, archive) == {'users': 3, 'added': 3, 'updated': 0}
+        found = {login: moodle.feedback(assign, user) for login, user in users.items()}
+        assert {login: record['grade'] for login, record in found.items()} == {'alice': 15.5, 'bob': 12.5, 'zoe': 8.0, 'li': -1.0}
+        for login, content in reports.items():
+            assert found[login]['files'] == [{'filename': f'{login}__dhcp.pdf', 'content': content}]
+        assert found['bob']['files'] == []
+        # the zip again: the same names are replaced, nothing is added
+        assert moodle.import_feedback_zip(assign, archive) == {'users': 3, 'added': 0, 'updated': 3}
+
+    def test_the_worksheet_after_the_zip_needs_the_box(self, tmp_path, js):
+        """What the dialog tells the instructor: once the feedback files are in, the grades of a
+        worksheet downloaded before them are passed over, in every language, unless Moodle is
+        told to take them; and in French the same holds for any student already graded, since the
+        date of the worksheet cannot be read back."""
+        for lang in ('en', 'fr'):
+            moodle, assign, users = classroom()
+            reports = {'alice': b'%PDF-1.4 alice'}
+            sheet, archive = self.files(tmp_path, js, moodle, assign, users, lang, {'alice': 15.5, 'bob': 18}, reports)
+            moodle.clock = lambda: FIXED_TIME + 3600          # the zip an hour after the download
+            moodle.import_feedback_zip(assign, archive)
+            expected = {'en': 1, 'fr': 0}[lang]                # bob: graded before the download
+            assert moodle.import_worksheet(assign, sheet, lang) == {'grades': expected, 'comments': 0}, lang
+            assert moodle.feedback(assign, users['alice'])['grade'] == -1.0
+            assert moodle.import_worksheet(assign, sheet, lang, ignore_modified=True) == \
+                {'grades': 2 - expected, 'comments': 0}
+            assert moodle.feedback(assign, users['alice'])['grade'] == 15.5
+            assert moodle.feedback(assign, users['bob'])['grade'] == 18.0
+
+    def test_what_moodle_passes_over(self, tmp_path, js):
+        """The rules the fake applies, on files this module did not write: a grade out of range
+        and a worksheet of another language or with a row too long; a file named for nobody, a
+        hidden one, an unknown plugin."""
+        moodle, assign, users = classroom()
+        rows = table_of(moodle.worksheet(assign, 'en'))
+        rows[1][rows[0].index('Grade')] = '21'
+        out = io.StringIO(newline='')
+        csv.writer(out, lineterminator='\n').writerows(rows)
+        assert moodle.import_worksheet(assign, out.getvalue().encode(), 'en') == {'grades': 0, 'comments': 0}
+        with pytest.raises(MoodleFailure, match='could not read'):
+            moodle.import_worksheet(assign, moodle.worksheet(assign, 'fr'), 'en')
+        with pytest.raises(MoodleFailure, match='columns'):
+            moodle.import_worksheet(assign, out.getvalue().replace('21', '21,x').encode(), 'en')
+        number = moodle.unique_id(assign, users['alice'])
+        archive = io.BytesIO()
+        with zipfile.ZipFile(archive, 'w') as z:
+            z.writestr(f'Alice_{number}_assignsubmission_file_a.pdf', b'1')
+            z.writestr(f'Alice_{users["alice"]}_assignsubmission_file_by-user-id.pdf', b'2')
+            z.writestr(f'.Alice_{number}_assignsubmission_file_hidden.pdf', b'3')
+            z.writestr(f'Alice_{number}_assignsubmission_nothing_x.pdf', b'4')
+            z.writestr(f'Alice Martin {number}.pdf', b'5')
+            z.writestr(f'Al_ice_{number}_assignsubmission_file_shifted.pdf', b'6')
+        assert moodle.import_feedback_zip(assign, archive.getvalue()) == {'users': 1, 'added': 1, 'updated': 0}
+        assert moodle.feedback(assign, users['alice'])['files'] == [{'filename': 'a.pdf', 'content': b'1'}]

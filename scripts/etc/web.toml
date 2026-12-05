@@ -370,6 +370,13 @@ session_timeout = "30m"
 # servers = [
 #     { name = "Moodle of the department", url = "https://moodle.example.org" },
 # ]
+# For a Moodle that signs in through a single sign-on only: files = true adds a second way to
+# the same button, without any connection.  The instructor gives the dialog the grading worksheet
+# downloaded from the Moodle assignment, and gets it back with the grades written in, with a zip
+# of the reports named for Moodle to hand each to its student; both are then uploaded in Moodle
+# by hand.  The worksheet is read in the browser: this site does not receive it.  With files
+# alone (no server listed) the button offers that way only.
+# files = true
 
 # The saved projects: a user saves a running project whose lab allows it (allow_save_restore:
 # the Save Project button of its page), restores it later as a new project on any host, and may

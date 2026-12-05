@@ -276,7 +276,7 @@ root, write the file the link named.
 | `[sharing]` | | the shared projects (*Shared projects* below): `allowed` (`"no-by-default"`: the owner of a running project may share it with other students only once an instructor allowed it on the Watch page; `"yes-by-default"`: unless an instructor forbade it there), `request_timeout` (`2m`: how long a request to join waits for the owner's answer), `max_participants` (`4`: the students a project takes beside its owner); nothing is shared in anonymous mode |
 | `[site]` | none | the institution shown next to the SRE logo in the header of every page, the login page included: `logo` (the absolute path of an image file, JPG / PNG / SVG…, readable by `sre-web`, served at `/site/logo`), `name` (a string, or one per language: `{ fr = "IUT de Démo", en = "Demo Institute" }`, the first configured language when the page's one is missing), `url` (the page the two link to; none: plain text) |
 | `[bbb]` | none | the BigBlueButton server behind the **Webconf** button of the instructors (*Web conference* below): `url` (the server, or its `bigbluebutton/` / `bigbluebutton/api/` path) and `secret` (the shared secret of its API, `bbb-conf --secret`; both or none), `checksum` (`sha1`; `sha256` or `sha512` when the server is restricted to them), `welcome` (the welcome message of the client: a string, or one per language; the server's message by default), `record` (`false`), `mute_on_start` (`false`), `duration` (`0` = unlimited; a duration, `"2h"`: the server ends the meeting after it), `max_participants` (`0` = unlimited), `poll_interval` (`10s`: how often the participants and the ended meetings are read from the server), `[bbb.userdata]` (the `bbb_*` client settings sent with every join, e.g. `bbb_skip_check_audio = true`), `private_rooms` (`true`: the **Talk privately** button of an instructor on a student's project, *Private conversations* below; `false` removes it), `[bbb.private_userdata]` (the `bbb_*` client settings of the joins of a private conversation, over `[bbb.userdata]` and the portal's own) |
-| `[moodle]` | none | the Moodle servers of the **Moodle…** button of the Archives page (*Sending the reports to Moodle* below): `servers`, a list of `{ name = "…", url = "https://moodle.example.org" }` (the name shown to the instructors, 1 to 80 characters, and the address of the site, a path included when Moodle lives under one; `https` only, no user name, query or fragment; each name and each address once). The portal never contacts them: they are what the browser of an instructor may reach from that page |
+| `[moodle]` | none | the Moodle servers of the **Moodle…** button of the Archives page (*Sending the reports to Moodle* below): `servers`, a list of `{ name = "…", url = "https://moodle.example.org" }` (the name shown to the instructors, 1 to 80 characters, and the address of the site, a path included when Moodle lives under one; `https` only, no user name, query or fragment; each name and each address once). The portal never contacts them: they are what the browser of an instructor may reach from that page. `files` (`false`): `true` adds the way *With files* to the button, for a Moodle that signs in through a single sign-on only (the grading worksheet of the assignment given to the dialog, a filled worksheet and a zip of the reports given back, uploaded in Moodle by hand); alone, without any server, it is the only way of the button |
 | `[[hosts]]` | required | one per pool host: `name` (what the URLs show), `url` of its agent, `token` of its `agent.toml`, `max_projects` (`25`); to wake it, `mac` (Wake-on-LAN) or `wake_command` (`{name}`, `{mac}` substituted); `power = true` lets the portal power it off; `enabled = false` keeps it polled without placing projects; `instructors_only = true` reserves it for the instructors' projects (a student is never placed there and does not see its labs; a project already running there stays reachable; outside the elastic pool, see *Reserved hosts*); `priority` (`"group:order"`, two integers from -9999 to 9999, `"0:0"`): a new project goes to the lowest group that has an available host and, in it, to the lowest order among the hosts without project; the lowest host is woken first, see *Priorities*; `total_usable_capacity` (`100`): the share of the memory and of the processors of the host its projects may fill, a percentage (an integer from 1 to 100), counted with `capacity = "resources"` only (*The load of a host*) |
 | `import` | none | other files merged into this one before it is checked: a path or a list of paths, relative to the directory of `web.toml`: a directory (its `*.toml` files, by name), a glob pattern (`"web.d/*.toml"`, possibly matching nothing) or a file. Tables merge, `[[hosts]]` entries add up; a key given in two files is refused, naming both; an imported file cannot `import` |
 
@@ -864,14 +864,20 @@ The **Moodle…** button of the Archives page puts the PDF report of each select
 assignment of a Moodle server, as the *feedback file* of that student, with the mark as the
 grade: what an instructor otherwise does by hand (download the reports, download the grading
 worksheet of the assignment, rename every PDF after the participant it is for, upload the zip and
-the worksheet). The button is there when `web.toml` names at least one server:
+the worksheet). The button is there when `web.toml` names at least one server, or turns the
+files mode on (*With files* below), or both:
 
 ```toml
 [moodle]
 servers = [
     { name = "Moodle of the department", url = "https://moodle.example.org" },
 ]
+# files = true
 ```
+
+The dialog then has one or two ways, chosen at its top: **Direct sending** (the page writes into
+the assignment itself, with the instructor's Moodle account: what follows) and **With files**
+(no connection: two files the instructor uploads in Moodle).
 
 **Who talks to whom.** The portal builds the reports, as for the *PDF reports* button, and
 nothing else: it never contacts a Moodle server and holds no account there. The browser of the
@@ -941,6 +947,61 @@ for a grade typed by hand.
 of one lab: when the selection covers several, the dialog asks which. For the same reason one
 report per student is sent whatever the option *One report / row per project instance* says.
 The reports are the PDF reports the other button gives, with the other options of the bar.
+
+#### With files
+
+For a Moodle whose accounts sign in through a single sign-on only (no password to give, so no
+token), `files = true` of `[moodle]` adds a second way that asks Moodle nothing: it automates
+the route a teacher follows by hand. The page reaches no Moodle server for it, so none has to be
+listed, and the security policy of the page stays the one of every page when none is.
+
+1. **Worksheet.** In Moodle, the assignment needs the feedback types **Feedback files** and
+   **Offline grading worksheet** (*Fichiers de feedback*, *Formulaire d'évaluation hors ligne*),
+   and no submission type when the students hand nothing in. On the page of its submissions,
+   *Download grading worksheet* gives a CSV file with one row per participant: that file is
+   given to the dialog **as Moodle wrote it** (a spreadsheet that saves it again may change its
+   encoding, and Moodle would no longer read it). The dialog shows the columns it took for the
+   names, the e-mail addresses, the user names and the grades: they are found by the names
+   Moodle gives them in English, French and German, and otherwise by what they hold; each can
+   be corrected. The column of the user names is never guessed.
+2. **Students.** The same table and the same rules as the direct sending (*Who gets which
+   report*, *The grade*), against the participants of the worksheet; the column *In Moodle* is
+   the grade the worksheet holds. Nothing is sent.
+3. **Files.** Two downloads: **the worksheet with the grades** (the file given, with the grade
+   cells of the ticked rows replaced and nothing else changed: same columns, same separator,
+   same other cells), and **the zip of the reports**, each named
+   `<name>_<participant number>_assignsubmission_file_<login>__<lab>.pdf`, which is how Moodle
+   knows whose it is. In Moodle, on the page of the submissions: *Upload grading worksheet* with
+   the box *Allow updating records that have been modified more recently in Moodle than in the
+   spreadsheet* ticked, then *Upload feedback files in a zip*; Moodle shows what it is about to
+   change both times, and asks to confirm.
+
+What to know of Moodle there (read in its source, 4.5 and 5.2; reproduced by the tests):
+
+- **The box, and the worksheet first.** Moodle passes over the grade of a student whose record
+  it holds is newer than the worksheet says, without a word. Uploading the zip touches the
+  record of each student, so a worksheet downloaded before is then stale; and in a language
+  other than English Moodle cannot read back the date it wrote in the worksheet, so that every
+  student already graded is stale from the start. With the box ticked the grades are taken.
+- **The decimal sign.** Moodle reads a grade with the sign of the teacher's language, where a
+  point is accepted everywhere and a comma only where it is the sign (elsewhere `12,5` is read
+  12). The grades are written with a point, whatever the worksheet used.
+- **What a student already has.** A grade is replaced by the one of the worksheet; a row
+  without a grade to send keeps its cell, and Moodle leaves that student's grade alone. A
+  feedback file of the same name is replaced, the other feedback files of the student stay
+  (the direct sending replaces them all). The other cells of the worksheet, the feedback
+  comments among them, are given back as they came: Moodle changes a comment only when its cell
+  differs from the text it holds.
+- **The language.** Moodle finds its columns in the worksheet by their names in the language of
+  the teacher who uploads it: upload it with Moodle in the language it was downloaded in
+  (otherwise Moodle refuses the file, and nothing is changed).
+- **Without points** (a scale, no grade): the zip alone is made.
+- The worksheet shows the e-mail address or the user name only when the site shows them to its
+  teachers (*Site administration > Users > Permissions > User policies*, *Show user identity*);
+  without them every row is the instructor's to choose or confirm.
+
+The worksheet is read by the page and stays in the browser: it is not sent to the portal, which
+is asked the reports and nothing else (*Security* below).
 
 The reports come to the page in the zip of the *PDF reports* button with one more member,
 `manifest.json`, that says which student and which mark each PDF is for (`sre report outline
@@ -2816,7 +2877,10 @@ What an instructor gets:
   **Moodle…**, sends the PDF report and the mark of each selected student into an assignment of
   one of them, as the feedback file and the grade of that student, with your own Moodle account:
   connect, choose the course and the assignment (a link opens Moodle's form to make one), check
-  who gets what, send (*Sending the reports to Moodle* above).
+  who gets what, send (*Sending the reports to Moodle* above). Where the site offers it, the way
+  **With files** needs no connection: give the grading worksheet downloaded from the assignment,
+  check who gets what, and download the worksheet with the grades and the zip of the reports to
+  upload in Moodle yourself.
 - **Pool** (the link in the header, `/pool`): every host of the pool, one row per host with its
   state as `sre-web-tool list` shows it (the seconds and the failed attempts of a wake), its
   projects and terminals, its load, its free memory, the cores its projects are counted for
@@ -3408,13 +3472,19 @@ the browser reaches a desktop through the owner check of the portal and of the a
   servers a browser may reach are those the administrator listed, and only the Archives page of
   an instructor may reach them: a student is told neither the list nor a policy that would let a
   script of their page call one. A report goes by itself only to the participant with the same
-  e-mail address or user name; a match on the name alone waits for the instructor.
+  e-mail address or user name; a match on the name alone waits for the instructor. With files
+  (`files = true`), the grading worksheet the instructor gives the dialog, with the names and
+  the addresses of the participants of the Moodle assignment, is read by the page and never sent
+  to the portal, and the page asks no Moodle server anything; a site with that way alone gives
+  the Archives page the policy of every page.
 
 ## Limitations
 
 - Sending the reports to Moodle needs an assignment made in Moodle first (its web services
   create no activity) and a Moodle account that logs in with a password: on a site that signs in
-  through a single sign-on only, the reports are downloaded and put there by hand. The marks by
+  through a single sign-on only, the way *With files* makes the two files to upload there by
+  hand, and nothing of it can be checked from the page (what Moodle took is what Moodle shows
+  after each upload). The marks by
   letters are not in the table of the archives: such a report goes without a grade. An e-mail
   address the archives lack is not looked up in the directory: the user name, or the
   instructor's choice, matches the student.

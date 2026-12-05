@@ -11,11 +11,20 @@ once the instructor ticked or chose; what the student already had is kept (the c
 when none is sent) or replaced (the file); Stop, Resume, a connection Moodle ended, a server that
 does not answer, the assignments that cannot take the reports; and what must never happen: the
 Moodle password or a token sent to the portal, kept in the browser, or a page other than an
-instructor's Archives page reaching the Moodle server."""
+instructor's Archives page reaching the Moodle server.
+
+The files mode (``TestFiles``): the grading worksheet given to the dialog and the two files it
+gives back, which the fake Moodle then reads by the rules of the real one (each report and each
+grade with the participant of its own login), without one request to a Moodle server and without
+anything of the worksheet sent to the portal."""
 import asyncio
+import base64
 import contextlib
+import csv
+import io
 import json
 import socket
+import zipfile
 from pathlib import Path
 
 import pytest
@@ -28,6 +37,7 @@ from test_web_accessdb import FakeServer, Down                       # noqa: E40
 from test_web_archives import record as agent_record                 # noqa: E402  (a record of the agent)
 from web_browser import Browser, IdentityProxy, find_chrome         # noqa: E402
 from sreweb.portal.archives import COLUMNS, row_of_record            # noqa: E402
+from sreweb.portal.routes import CSP                                 # noqa: E402  (the policy of every page)
 
 CHROME = find_chrome()
 pytestmark = pytest.mark.skipif(CHROME is None, reason="no Google Chrome / Chromium found (SRE_TEST_CHROME names one)")
@@ -162,7 +172,7 @@ ROWS = f"""[...document.querySelectorAll('{D} table.moodle-students tbody tr[dat
           choices: pick ? [...pick.options].map((o) => o.textContent) : null,
           grade: grade ? grade.value : cells[3].textContent.trim(),
           note: grade ? cells[3].querySelector('span').textContent : '',
-          held: cells[4].textContent, result: cells[5].textContent}};
+          held: cells[4].textContent, result: cells[5] ? cells[5].textContent : null}};
 }})"""
 
 
@@ -233,14 +243,15 @@ async def to_the_table(page, moodle, course: int, assignment: int, *, evaluation
 
 
 @contextlib.asynccontextmanager
-async def site(tmp_path, moodle: FakeMoodle, rows: list, *, servers: list | None = None):
+async def site(tmp_path, moodle: FakeMoodle, rows: list, *, servers: list | None = None, files: bool = False):
     """The portal (proxy mode, the real web directory, the archives table of *rows*, ``[moodle]``
-    naming the fake server or *servers*), the identity proxy making the browser the instructor,
-    and the browser: ``(harness, proxy, browser)``."""
+    naming the fake server or *servers*, with the files mode when *files*), the identity proxy
+    making the browser the instructor, and the browser: ``(harness, proxy, browser)``."""
     database = ReportsServer(rows)
+    if servers is None:
+        servers = [{'name': 'Fake Moodle', 'url': moodle.url}]
     over = {**P.PROXY_OVER, 'access_log': {'file': str(tmp_path / 'access.log'), 'journal': False, 'database': DB},
-            'archives': {'poll_interval': '1h'},
-            'moodle': {'servers': servers or [{'name': 'Fake Moodle', 'url': moodle.url}]}}
+            'archives': {'poll_interval': '1h'}, 'moodle': {'servers': servers, 'files': files}}
     h = P.Harness(tmp_path, auth_mode='proxy', web_over=over, db_connect=(database.connect, (Down,)))
     h.web_dir = WEB
     async with h:
@@ -275,8 +286,10 @@ class TestSending:
                 async with site(tmp_path, moodle, the_class()) as (h, proxy, browser):
                     page = await browser.page(f'{proxy.url}/archives')
                     await open_dialog(page, 5)
-                    # step 1: the server of web.toml, the login of the portal proposed, no password
+                    # step 1: the server of web.toml, the login of the portal proposed, no password; one way only
                     assert await step(page) == 'connect'
+                    assert await page.evaluate(shown(f'{D} .moodle-modes')) is False
+                    assert await page.evaluate(texts(f'{D} .moodle-steps li')) == ['Connect', 'Assignment', 'Students']
                     assert await page.evaluate(texts(f'{D} select[name=server] option')) == ['Fake Moodle']
                     assert await page.evaluate(f"document.querySelector('{D} input[name=username]').value") == 'prof'
                     await page.wait_for(f"{text(D + ' .moodle-reports')} === '5 report(s) ready (sre/dhcp).'",
@@ -724,6 +737,339 @@ class TestAssignment:
                     assert await page.evaluate(f"document.querySelector('{D} select[name=lab]').disabled") is True
                     body = next(json.loads(body) for method, path, _, body in proxy.requests if path == '/api/archives/report')
                     assert body['options']['separate_instances'] is False and body['options']['manifest'] is True
+        P.run(go())
+
+
+# ---------------------------------------------------------------------------------------------
+# the files mode
+# ---------------------------------------------------------------------------------------------
+
+#: What the browser is given to save is recorded instead of written: the link clicked, its blob.
+SAVE_HOOK = ("(() => { window.saved = []; window.blobs = []; const make = URL.createObjectURL;"
+             " URL.createObjectURL = (blob) => { window.blobs.push(blob); return make.call(URL, blob); };"
+             " HTMLAnchorElement.prototype.click = function () {"
+             " window.saved.push({name: this.download, href: this.href, inDialog: !!this.closest('dialog')}); }; })()")
+SHEET = f'{D} input[name=worksheet]'
+SHEET_BOX = f'{D} .moodle-sheet'
+ERROR = f'{D} .moodle-error'
+NOT_CSV = ('This file is not a worksheet as Moodle writes it (a CSV text in UTF-8): download it again from the '
+           'assignment and give it without opening it in a spreadsheet.')
+NO_IDENTIFIERS = 'This file is not the grading worksheet of a Moodle assignment: no column of participant identifiers in it.'
+
+
+def give_file(name: str, data: bytes) -> str:
+    """Put a file in the worksheet field as a file chosen by the instructor is (the page is told)."""
+    return ("(() => { const input = document.querySelector(%s);"
+            " const bytes = Uint8Array.from(atob(%s), (c) => c.charCodeAt(0));"
+            " const data = new DataTransfer(); data.items.add(new File([bytes], %s, {type: 'text/csv'}));"
+            " input.files = data.files; input.dispatchEvent(new Event('change', {bubbles: true}));"
+            " return input.files.length; })()"
+            % (json.dumps(SHEET), json.dumps(base64.b64encode(data).decode('ascii')), json.dumps(name)))
+
+
+async def saved_file(page, index: int) -> tuple:
+    """``(name, content)`` of the *index*-th file handed to the browser (``SAVE_HOOK``)."""
+    await page.wait_for(f"window.saved.length > {index}", what="a file handed to the browser")
+    saved = await page.evaluate(f"window.saved[{index}]")
+    assert saved['href'].startswith('blob:') and saved['inDialog'] is True
+    content = await page.evaluate(
+        f"window.blobs[{index}].arrayBuffer().then((b) => {{ let s = ''; "
+        "for (const x of new Uint8Array(b)) { s += String.fromCharCode(x); } return btoa(s); })")
+    return saved['name'], base64.b64decode(content)
+
+
+def table_of(data: bytes, delimiter: str = ',') -> list:
+    """The rows of a worksheet."""
+    return list(csv.reader(io.StringIO(data.decode('utf-8').removeprefix('\ufeff'), newline=''), delimiter=delimiter))
+
+
+def written(rows: list) -> bytes:
+    out = io.StringIO(newline='')
+    csv.writer(out, lineterminator='\n').writerows(rows)
+    return out.getvalue().encode('utf-8')
+
+
+async def column_choice(page, key: str) -> str:
+    """The name of the worksheet column the dialog takes for *key*."""
+    return await page.evaluate(f"(() => {{ const s = document.querySelector('{D} select[name=column-{key}]'); "
+                               "return s.selectedOptions[0].textContent; })()")
+
+
+async def give_worksheet(page, name: str, data: bytes):
+    """A worksheet given, up to the box of its columns."""
+    assert await page.evaluate(give_file(name, data)) == 1
+    await page.wait_for(shown(SHEET_BOX), what="the worksheet read")
+
+
+async def next_step(page, expected: str):
+    await page.wait_for(f"!document.querySelector('{PRIMARY}').disabled", what=f"Next allowed, to {expected}")
+    assert await page.evaluate(text(PRIMARY)) == 'Next'
+    await page.click(PRIMARY)
+    await page.wait_for(f"document.querySelector('{D} .moodle-steps [aria-current=step]').dataset.step === '{expected}'",
+                        what=f"the step {expected}")
+
+
+class TestFiles:
+    def test_the_two_files_reach_their_students(self, tmp_path):
+        """The whole way with a worksheet in French: the reports matched on its columns, the two
+        files, and Moodle reading them; nothing asked to a Moodle server, nothing of the worksheet
+        sent to the portal."""
+        async def go():
+            async with FakeMoodle() as moodle:
+                moodle.identity = ['email', 'username']
+                ids, course, assign = school(moodle)
+                # what two students already have there: Alice a comment, a grade and a file, Erin a grade
+                moodle.set_feedback(assign, ids['alice'], grade=4.0, files=[('old.pdf', b'old')], comment='Vu & <b>ok</b>',
+                                    comment_format=FORMAT_PLAIN)
+                moodle.set_feedback(assign, ids['erin'], grade=8.0)
+                sheet = moodle.worksheet(assign, 'fr')
+                numbers = {name: moodle.unique_id(assign, user) for name, user in ids.items()}
+                header = table_of(sheet)[0]
+                assert header[:3] == ['Identifiant', 'Nom complet', 'Adresse de courriel'] and header[5] == 'Note'
+                async with site(tmp_path, moodle, the_class(), files=True) as (h, proxy, browser):
+                    page = await browser.page(f'{proxy.url}/archives')
+                    await open_dialog(page, 5)
+                    # the two ways of this site; the direct one first
+                    assert await page.evaluate(shown(f'{D} .moodle-modes')) is True
+                    assert await page.evaluate(texts(f'{D} .moodle-modes button')) == ['Direct sending', 'With files']
+                    assert await page.evaluate(texts(f'{D} .moodle-modes button[aria-selected=true]')) == ['Direct sending']
+                    assert await step(page) == 'connect'
+                    await page.click(f'{D} .moodle-modes button[data-mode=files]')
+                    assert await step(page) == 'worksheet'
+                    assert await page.evaluate(texts(f'{D} .moodle-steps li')) == ['Worksheet', 'Students', 'Files']
+                    assert await page.evaluate(texts(f'{D} .moodle-modes button[aria-selected=true]')) == ['With files']
+                    assert await page.evaluate(shown(f'{D} .moodle-step[data-step=connect]')) is False
+                    await page.wait_for(f"{text(D + ' .moodle-reports')} === '5 report(s) ready (sre/dhcp).'",
+                                        what="the reports of the selection")
+                    # no worksheet: no next step
+                    assert await page.evaluate(f"document.querySelector('{PRIMARY}').disabled") is True
+                    assert await page.evaluate(shown(SHEET_BOX)) is False
+                    before = len(proxy.requests)
+
+                    # step 1: the worksheet, its columns found by their French names
+                    await give_worksheet(page, 'Notes-TP dhcp.csv', sheet)
+                    assert await page.evaluate(text(f'{D} .moodle-sheet-summary')) == \
+                        '6 participant(s) in the worksheet, graded out of 10.'
+                    assert [await column_choice(page, key) for key in ('fullname', 'email', 'username', 'grade')] == \
+                        [header[1], header[2], header[3], 'Note']
+                    # (the identifiers are no choice: every other column is)
+                    assert await page.evaluate(texts(f'{D} select[name=column-grade] option')) == ['\u2014 none \u2014', *header[1:]]
+
+                    # step 2: who gets what
+                    await next_step(page, 'students')
+                    await page.wait_for(f"{count(D + ' tr[data-login]')} === 5", what="the rows of the students")
+                    assert await page.evaluate(text(f'{D} .moodle-step[data-step=students] > p.muted')) == \
+                        'Notes-TP dhcp.csv: graded out of 10.'
+                    assert await page.evaluate(texts(f'{D} table.moodle-students thead th')) == \
+                        ['', 'Student', 'Participant in Moodle', 'Grade to send', 'In Moodle']
+                    rows = await rows_of(page)
+                    assert list(rows) == ['alice', 'bob', 'carol', 'dave', 'erin']
+                    assert rows['alice']['participant'] == 'Alice Martin (same e-mail address)'
+                    assert rows['bob']['participant'] == 'Robert B (same user name)'
+                    assert rows['erin']['participant'] == 'Erin E (same e-mail address)'
+                    free = ['\u2014 nobody \u2014', 'Carol C', 'David Dupont <david@x.org>', 'Zo\u00e9 Sansrapport <zoe@x.org>']
+                    assert (rows['carol']['participant'], rows['carol']['choices']) == (str(numbers['carol']), free)
+                    assert (rows['dave']['participant'], rows['dave']['choices']) == ('', free[:1] + free[2:])
+                    assert [r['ticked'] for r in rows.values()] == [True, True, False, False, True]
+                    assert [r['grade'] for r in rows.values()] == ['3.35', '7.5', '10', '0', '']
+                    assert rows['erin']['note'] == 'no mark: the file alone'
+                    # the grades the worksheet holds, read with their comma
+                    assert [r['held'] for r in rows.values()] == ['4', '', '', '', '8']
+                    assert [r['result'] for r in rows.values()] == [None] * 5
+                    assert await page.evaluate(text(f'{D} .moodle-counts')) == \
+                        '3 of 5 report(s) ticked \u00b7 1 without participant \u00b7 2 participant(s) of the assignment without report'
+                    notes = f'{D} .moodle-step[data-step=students] > p.muted:not(.moodle-counts)'
+                    assert await page.evaluate(f"[...document.querySelectorAll({json.dumps(notes)})]"
+                                               ".filter((p) => !p.hidden).map((p) => p.textContent.slice(0, 26))") == \
+                        ['Notes-TP dhcp.csv: graded ', 'Nothing is sent from here:']
+                    # the instructor ticks Carol, chooses David for Dave, and types a grade with a comma for Bob
+                    await page.click(f'{D} tr[data-login="carol"] input[type=checkbox]')
+                    await page.evaluate(set_value(f'{D} tr[data-login="dave"] select', str(numbers['david'])))
+                    await page.evaluate(set_value(f'{D} tr[data-login="bob"] td.moodle-grade input', '8,25'))
+                    assert await column(page, 'ticked') == [True] * 5
+
+                    # step 3: the two files
+                    await page.evaluate(SAVE_HOOK)
+                    await next_step(page, 'files')
+                    assert await page.evaluate(shown(PRIMARY)) is False
+                    assert await page.evaluate(text(f'{D} .moodle-files-summary')) == \
+                        '4 grade(s) written in the worksheet, 5 report(s) in the zip.'
+                    await page.click(f'{D} button[data-file=worksheet]')
+                    name, filled = await saved_file(page, 0)
+                    assert name == 'Notes-TP dhcp-grades.csv'
+                    await page.click(f'{D} button[data-file=zip]')
+                    name, archive = await saved_file(page, 1)
+                    assert name == 'feedback-dhcp.zip'
+                    assert page.errors == []
+
+                    # the worksheet: the one given, with four grades written, a point as their decimal sign
+                    old, new = table_of(sheet), table_of(filled)
+                    at = header.index('Note')
+                    by_number = {row[0]: row for row in new[1:]}
+                    assert {name: by_number[f'Participant{number}'][at] for name, number in numbers.items()} == \
+                        {'alice': '3.35', 'bob': '8.25', 'carol': '10', 'david': '0', 'erin': '8,00', 'zoe': ''}
+                    assert [row[:at] + row[at + 1:] for row in new] == [row[:at] + row[at + 1:] for row in old]
+                    assert filled.startswith('\ufeff'.encode()) and filled.count(b'\n') == sheet.count(b'\n')
+                    # the zip: each report under the name Moodle reads its participant from
+                    with zipfile.ZipFile(io.BytesIO(archive)) as z:
+                        assert z.testzip() is None
+                        assert sorted(z.namelist()) == sorted([
+                            f"Alice Martin_{numbers['alice']}_assignsubmission_file_alice__dhcp.pdf",
+                            f"Robert B_{numbers['bob']}_assignsubmission_file_bob__dhcp.pdf",
+                            f"Carol C_{numbers['carol']}_assignsubmission_file_carol__dhcp.pdf",
+                            f"David Dupont_{numbers['david']}_assignsubmission_file_dave__dhcp.pdf",
+                            f"Erin E_{numbers['erin']}_assignsubmission_file_erin__dhcp.pdf"])
+
+                    # in Moodle, as the dialog says: the worksheet first, with the box ticked, then the zip
+                    assert moodle.calls == [] and moodle.preflights == []
+                    assert moodle.import_worksheet(assign, filled, 'fr', ignore_modified=True) == {'grades': 4, 'comments': 0}
+                    assert moodle.import_feedback_zip(assign, archive) == {'users': 5, 'added': 5, 'updated': 0}
+                    grades = {name: moodle.feedback(assign, ids[name])['grade'] for name in ('alice', 'bob', 'carol', 'david', 'erin')}
+                    assert grades == {'alice': 3.35, 'bob': 8.25, 'carol': 10.0, 'david': 0.0, 'erin': 8.0}
+                    # each participant has the report of their own login; the file Alice had stays, and her comment
+                    assert files_of(moodle, assign, ids['alice']) == [('old.pdf', b'old'), pdf('alice')]
+                    for login, name in (('bob', 'bob'), ('carol', 'carol'), ('dave', 'david'), ('erin', 'erin')):
+                        assert files_of(moodle, assign, ids[name]) == [pdf(login)], login
+                    assert moodle.feedback(assign, ids['zoe']) is None
+                    assert moodle.feedback(assign, ids['alice'])['comment'] == 'Vu & <b>ok</b>'
+
+                    # -- what never left the browser ------------------------------------------------
+                    # no Moodle server was asked anything
+                    assert moodle.calls == [] and moodle.preflights == []
+                    # the portal was asked the reports, once, and nothing since the worksheet was given
+                    posts = [(path, json.loads(body)) for method, path, _, body in proxy.requests if method == 'POST']
+                    assert [path for path, _ in posts] == ['/api/archives/report']
+                    assert posts[0][1]['options']['manifest'] is True
+                    assert [(method, path) for method, path, _, body in proxy.requests[before:] if method != 'GET' or body] == []
+                    # ... and nothing of the worksheet is in any request or WebSocket frame it received
+                    for value in ('Zo\u00e9 Sansrapport', 'zoe@x.org', 'David Dupont', 'david@x.org', 'Robert B', 'Identifiant',
+                                  'Notes-TP dhcp', 'assignsubmission', *[f'Participant{n}' for n in numbers.values()],
+                                  *[str(n) for n in numbers.values()]):
+                        assert proxy.sent(value) == [], value
+                    kept = await page.evaluate("JSON.stringify([Object.entries(localStorage), Object.entries(sessionStorage), "
+                                               "document.cookie, location.href])")
+                    assert 'zoe@x.org' not in kept and str(numbers['zoe']) not in kept
+
+                    # Back, and the direct way again: nothing of the worksheet's table there
+                    await page.click(f'{D} .buttons button')
+                    assert await step(page) == 'students'
+                    await page.click(f'{D} .moodle-modes button[data-mode=direct]')
+                    assert await step(page) == 'connect' and await page.evaluate(count(f'{D} tr[data-login]')) == 0
+                    # the way chosen last is the one the dialog opens with
+                    await page.click(f'{D} .moodle-modes button[data-mode=files]')
+                    await page.evaluate(f"[...document.querySelectorAll('{D} .buttons button')].pop().click()")
+                    await page.wait_for(f"{count(D)} === 0", what="the dialog closed")
+                    await open_dialog(page, 5)
+                    assert await step(page) == 'worksheet'
+                    assert await page.evaluate(f"document.querySelector('{SHEET}').files.length") == 0
+        P.run(go())
+
+    def test_a_site_with_the_files_mode_alone(self, tmp_path):
+        """``files = true`` without a server: one way, no Moodle server the page may reach; a
+        worksheet in a language whose column names are not known, the column of the user names
+        named by the instructor; an assignment without points; files that are no worksheet."""
+        async def go():
+            data = FakeMoodle()                 # the content of a Moodle: what its files hold, how it reads them
+            data.identity = ['email', 'username']
+            ids, course, assign = school(data)
+            scale = data.add_assignment(course, 'Avis', ids.values(), grade=-3)
+            rows = table_of(data.worksheet(assign, 'fr'))
+            rows[0] = ['Identificador', 'Nombre completo', 'Direcci\u00f3n de correo', 'Nombre de usuario', 'Estado',
+                       'Calificaci\u00f3n', 'Calificaci\u00f3n m\u00e1xima', 'La calificaci\u00f3n puede ser cambiada',
+                       '\u00daltima modificaci\u00f3n (calificaci\u00f3n)', 'Comentarios de retroalimentaci\u00f3n']
+            spanish = written(rows)
+            numbers = {name: data.unique_id(assign, user) for name, user in ids.items()}
+            async with FakeMoodle() as moodle:
+                async with site(tmp_path, moodle, the_class(), servers=[], files=True) as (h, proxy, browser):
+                    async with aiohttp.ClientSession() as session:
+                        async with session.get(f'{proxy.url}/archives') as resp:
+                            assert resp.status == 200 and resp.headers['Content-Security-Policy'] == CSP
+                    page = await browser.page(f'{proxy.url}/archives')
+                    # the policy of every page: a Moodle server is out of reach
+                    answer = await page.evaluate(FETCH % json.dumps(moodle.url + TOKEN_PATH))
+                    assert answer.startswith('refused: ') and moodle.calls == [] and moodle.preflights == []
+                    await open_dialog(page, 5)
+                    assert await page.evaluate(shown(f'{D} .moodle-modes')) is False
+                    assert await step(page) == 'worksheet'
+                    assert await page.evaluate(texts(f'{D} .moodle-steps li')) == ['Worksheet', 'Students', 'Files']
+                    assert await page.evaluate(shown(f'{D} .buttons button')) is False          # no step before
+
+                    # files that are no worksheet: said, and no next step
+                    for name, content, message in (
+                            ('report.pdf', b'%PDF-1.4 \xff\xfe\x00 binary', NOT_CSV),
+                            ('notes.csv', written(rows).decode().encode('utf-16'), NOT_CSV),
+                            ('list.csv', b'Name,Group,Grade\nAlice,A,12\nBob,B,13\n', NO_IDENTIFIERS),
+                            ('cut.csv', written([rows[0], rows[1], rows[2] + ['x'], *rows[3:]]),
+                             'The row 3 of this file has not the columns of the first one: it is not a worksheet as Moodle '
+                             'writes it.')):
+                        assert await page.evaluate(give_file(name, content)) == 1
+                        await page.wait_for(f"{text(ERROR)} === {json.dumps(message)}", what=f"{name} refused")
+                        assert await page.evaluate(shown(SHEET_BOX)) is False
+                        assert await page.evaluate(f"document.querySelector('{PRIMARY}').disabled") is True
+
+                    # a worksheet whose column names are not known: found by what the columns hold, but the user names
+                    await give_worksheet(page, 'calificaciones.csv', spanish)
+                    assert await page.evaluate(shown(ERROR)) is False
+                    assert await page.evaluate(text(f'{D} .moodle-sheet-summary')) == \
+                        '6 participant(s) in the worksheet, graded out of 10.'
+                    assert [await column_choice(page, key) for key in ('fullname', 'email', 'username', 'grade')] == \
+                        ['Nombre completo', 'Direcci\u00f3n de correo', '\u2014 none \u2014', 'Calificaci\u00f3n']
+                    await next_step(page, 'students')
+                    rows_shown = await rows_of(page)
+                    assert rows_shown['alice']['participant'] == 'Alice Martin (same e-mail address)'
+                    assert rows_shown['bob']['participant'] == ''                         # nobody: no user name to go by
+                    assert [r['ticked'] for r in rows_shown.values()] == [True, False, False, False, True]
+                    # the instructor names the column: Bob is found
+                    await page.click(f'{D} .buttons button')
+                    assert await step(page) == 'worksheet'
+                    await page.evaluate(set_value(f'{D} select[name=column-username]', '3'))
+                    await next_step(page, 'students')
+                    rows_shown = await rows_of(page)
+                    assert rows_shown['bob']['participant'] == 'Robert B (same user name)'
+                    assert [r['ticked'] for r in rows_shown.values()] == [True, True, False, False, True]
+                    await page.evaluate(SAVE_HOOK)
+                    await next_step(page, 'files')
+                    assert await page.evaluate(text(f'{D} .moodle-files-summary')) == \
+                        '2 grade(s) written in the worksheet, 3 report(s) in the zip.'
+                    await page.click(f'{D} button[data-file=worksheet]')
+                    name, filled = await saved_file(page, 0)
+                    assert name == 'calificaciones-grades.csv'
+                    grades = {row[0]: row[5] for row in table_of(filled)[1:]}
+                    assert grades == {f"Participant{numbers['alice']}": '3.35', f"Participant{numbers['bob']}": '7.5',
+                                      f"Participant{numbers['carol']}": '', f"Participant{numbers['david']}": '',
+                                      f"Participant{numbers['erin']}": '', f"Participant{numbers['zoe']}": ''}
+                    await page.click(f'{D} button[data-file=zip]')
+                    name, archive = await saved_file(page, 1)
+                    assert data.import_feedback_zip(assign, archive) == {'users': 3, 'added': 3, 'updated': 0}
+                    for login in ('alice', 'bob', 'erin'):
+                        assert files_of(data, assign, ids[login]) == [pdf(login)], login
+                    assert data.feedback(assign, ids['carol']) is None and data.feedback(assign, ids['david']) is None
+
+                    # another worksheet, of an assignment graded with a scale: the reports alone
+                    await page.click(f'{D} .buttons button')
+                    await page.click(f'{D} .buttons button')
+                    assert await step(page) == 'worksheet'
+                    await give_worksheet(page, 'Avis.csv', data.worksheet(scale, 'en'))
+                    assert await page.evaluate(text(f'{D} .moodle-sheet-summary')) == \
+                        '6 participant(s) in the worksheet; no grade in points there: the zip of the reports alone is made.'
+                    await next_step(page, 'students')
+                    assert await page.evaluate(text(f'{D} .moodle-step[data-step=students] > p.muted')) == \
+                        'Avis.csv: no grade in points there, the files alone are sent.'
+                    assert set(await column(page, 'grade')) == {'the file alone'}
+                    assert await column(page, 'ticked') == [True, True, False, False, True]
+                    await next_step(page, 'files')
+                    assert await page.evaluate(text(f'{D} .moodle-files-summary')) == \
+                        '3 report(s) in the zip; no grade to write: the worksheet is not needed.'
+                    assert await page.evaluate(shown(f'{D} button[data-file=worksheet]')) is False
+                    assert await page.evaluate(shown(f'{D} button[data-file=zip]')) is True
+                    await page.click(f'{D} button[data-file=zip]')
+                    name, archive = await saved_file(page, 2)
+                    assert data.import_feedback_zip(scale, archive) == {'users': 3, 'added': 3, 'updated': 0}
+                    assert files_of(data, scale, ids['bob']) == [pdf('bob')]
+                    assert page.errors == []
+                    # nothing but the reports was asked to the portal, and no Moodle server anything
+                    assert [path for method, path, _, _ in proxy.requests if method == 'POST'] == ['/api/archives/report']
+                    assert moodle.calls == [] and moodle.preflights == []
         P.run(go())
 
 

@@ -21,11 +21,36 @@ tokens no longer accepted), ``drop_grades`` (no grade is ever saved, silently), 
 before every answer), ``functions`` (those of the service).  ``issued``: every token it gave,
 the private ones included.  ``calls`` keeps every request:
 ``{'path', 'function', 'params', 'headers'}``; ``preflights`` the OPTIONS requests (there must be
-none: the browser sends plain forms)."""
+none: the browser sends plain forms).
+
+**The files a teacher moves by hand** (the files mode of the dialog, for a Moodle without password
+login; no request: three methods on the content of the fake, written from the source of
+``mod/assign/gradingtable.php``, ``feedback/offline`` and ``feedback/file``):
+
+- ``worksheet(assignment, lang)``: the grading worksheet as it is downloaded, a CSV in UTF-8 with
+  a byte order mark, its column names and its decimal sign in the language of the teacher, the
+  identifier of a row made of a word and of the participant number (``unique_id()``, which is
+  **not** the user id);
+- ``import_worksheet(assignment, data, lang, ignore_modified)``: the columns found back by their
+  names in that language; a row that has not the cells of the first one, or a missing column,
+  refuses the file; a grade is read with the decimal sign of the language (a comma elsewhere cuts
+  the number: ``12,5`` is 12); a row is passed over without a word when its grade is empty, the
+  one Moodle holds, out of range, or when the grade record changed after the date of the row — a
+  date that only the English one can be read back from, so that in another language any existing
+  record is "changed since" unless *ignore_modified*; a comment cell that differs is stored;
+- ``import_feedback_zip(assignment, data)``: a member named ``<text>_<participant number>_
+  <subtype>_<plugin>_<file name>`` is a feedback file of that participant (a same name replaced,
+  the others kept); a hidden file, another name, an unknown participant or plugin are passed
+  over; the grade record is created or touched, which is what makes a worksheet downloaded before
+  stale."""
 import asyncio
+import csv
+import datetime
+import io
 import re
 import secrets
 import time
+import zipfile
 
 from aiohttp import web
 from aiohttp.test_utils import TestServer
@@ -55,6 +80,41 @@ PARAMETERS = {
     'mod_assign_get_submission_status': {'assignid': True, 'userid': False, 'groupid': False},
 }
 SETTINGS = ('moodlewssettingraw', 'moodlewssettingfileurl', 'moodlewssettingfilter', 'moodlewssettinglang')
+
+#: The words of a grading worksheet (Moodle's language packs, 4.5 and 5.2) and the decimal sign.
+WORDS = {
+    'en': {'recordid': 'Identifier', 'hiddenuser': 'Participant ', 'fullname': 'Full name', 'email': 'Email address',
+           'username': 'Username', 'idnumber': 'ID number', 'status': 'Status', 'nosubmission': 'No submission',
+           'grade': 'Grade', 'maxgrade': 'Maximum grade', 'scale': 'Scale', 'gradecanbechanged': 'Grade can be changed',
+           'yes': 'Yes', 'lastmodifiedgrade': 'Last modified (grade)', 'comments': 'Feedback comments', 'decsep': '.'},
+    'fr': {'recordid': 'Identifiant', 'hiddenuser': 'Participant', 'fullname': 'Nom complet',
+           'email': 'Adresse de courriel', 'username': 'Nom d\u2019utilisateur', 'idnumber': 'Num\u00e9ro d\u2019identification',
+           'status': 'Statut', 'nosubmission': 'Pas de travail remis', 'grade': 'Note', 'maxgrade': 'Note maximale',
+           'scale': 'Bar\u00e8me', 'gradecanbechanged': 'La note peut \u00eatre modifi\u00e9e', 'yes': 'Oui',
+           'lastmodifiedgrade': 'Derni\u00e8re modification (note)', 'comments': 'Feedback par commentaires', 'decsep': ','},
+    'de': {'recordid': 'ID', 'hiddenuser': 'Teilnehmer/in', 'fullname': 'Vollst\u00e4ndiger Name', 'email': 'E-Mail-Adresse',
+           'username': 'Anmeldename', 'idnumber': 'ID-Nummer', 'status': 'Status', 'nosubmission': 'Keine Abgabe',
+           'grade': 'Bewertung', 'maxgrade': 'Bestwertung', 'scale': 'Skala',
+           'gradecanbechanged': 'Bewertung kann ge\u00e4ndert werden', 'yes': 'Ja',
+           'lastmodifiedgrade': 'Zuletzt ge\u00e4ndert (Bewertung)', 'comments': 'Feedback als Kommentar', 'decsep': ','},
+}
+#: The date of a grade in a worksheet: only the English one is read back by PHP's strtotime().
+DATE_FORMATS = {'en': '%A, %d %B %Y, %I:%M %p', 'fr': '%A %d %B %Y, %H:%M', 'de': '%A, %d. %B %Y, %H:%M'}
+DAYS = {'fr': ('lundi', 'mardi', 'mercredi', 'jeudi', 'vendredi', 'samedi', 'dimanche'),
+        'de': ('Montag', 'Dienstag', 'Mittwoch', 'Donnerstag', 'Freitag', 'Samstag', 'Sonntag')}
+MONTHS = {'fr': ('janvier', 'f\u00e9vrier', 'mars', 'avril', 'mai', 'juin', 'juillet', 'ao\u00fbt', 'septembre', 'octobre',
+                 'novembre', 'd\u00e9cembre'),
+          'de': ('Januar', 'Februar', 'M\u00e4rz', 'April', 'Mai', 'Juni', 'Juli', 'August', 'September', 'Oktober',
+                 'November', 'Dezember')}
+EN_DAYS = ('Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday', 'Sunday')
+EN_MONTHS = ('January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October',
+             'November', 'December')
+#: The plugins of an assignment a feedback file may be named after: ``(subtype, type)``.
+PLUGINS = {('assignsubmission', 'file'), ('assignsubmission', 'onlinetext'), ('assignsubmission', 'comments'),
+           ('assignfeedback', 'file'), ('assignfeedback', 'comments'), ('assignfeedback', 'offline'),
+           ('assignfeedback', 'editpdf')}
+BOM = '\ufeff'
+_PHP_FLOAT_RE = re.compile(r'[+-]?(\d+(\.\d*)?|\.\d+)([eE][+-]?\d+)?')
 _KEY_RE = re.compile(r'^([^\[\]]+)((?:\[[^\[\]]*\])*)$')
 
 
@@ -103,6 +163,64 @@ def grade_text(grade: float) -> str:
     return f'{grade:.5f}'
 
 
+def format_float(value: float, lang: str) -> str:
+    """``format_float($value, 2)``: two decimals, the decimal sign of the language, no other sign."""
+    return f'{value:.2f}'.replace('.', WORDS[lang]['decsep'])
+
+
+def php_float(text: str) -> float:
+    """``(float)`` of a string: the number it starts with, 0 without one."""
+    match = _PHP_FLOAT_RE.match(text.lstrip())
+    return float(match.group(0)) if match else 0.0
+
+
+def unformat_float(text: str, lang: str):
+    """``unformat_float()``: None for an empty text; else the spaces removed, the decimal sign of
+    the language made a point, and whatever number the text then starts with."""
+    text = text.strip()
+    if text == '':
+        return None
+    return php_float(text.replace(' ', '').replace(WORDS[lang]['decsep'], '.'))
+
+
+def is_numeric(text: str) -> bool:
+    return bool(re.fullmatch(r'\s*[+-]?(\d+(\.\d*)?|\.\d+)([eE][+-]?\d+)?\s*', text))
+
+
+def userdate(timestamp: float, lang: str) -> str:
+    """A date as a worksheet shows it, in the language of the teacher."""
+    moment = datetime.datetime.fromtimestamp(timestamp)
+    days, months = DAYS.get(lang, EN_DAYS), MONTHS.get(lang, EN_MONTHS)
+    text = DATE_FORMATS[lang].replace('%A', days[moment.weekday()]).replace('%B', months[moment.month - 1])
+    text = text.replace('%d', str(moment.day)).replace('%Y', str(moment.year)).replace('%H', f'{moment.hour:02d}')
+    text = text.replace('%I', f'{(moment.hour % 12) or 12:02d}').replace('%M', f'{moment.minute:02d}')
+    return text.replace('%p', 'AM' if moment.hour < 12 else 'PM')
+
+
+def strtotime(text: str):
+    """What PHP reads back from a date of a worksheet: the English date alone; None (PHP's false)
+    for the placeholder of a row without grade and for a date in another language."""
+    match = re.fullmatch(r'(\w+), (\d+) (\w+) (\d+), (\d+):(\d+) (AM|PM)', text.strip())
+    if not match or match.group(1) not in EN_DAYS or match.group(3) not in EN_MONTHS:
+        return None
+    hour = int(match.group(5)) % 12 + (12 if match.group(7) == 'PM' else 0)
+    return datetime.datetime(int(match.group(4)), EN_MONTHS.index(match.group(3)) + 1, int(match.group(2)), hour,
+                             int(match.group(6))).timestamp()
+
+
+def spreadsheet_cell(value: str) -> str:
+    """``escape_spreadsheet_formula()``: a text a spreadsheet would run gets a quote before it;
+    the lone dash of an empty cell is left."""
+    return "'" + value if value != '-' and value.lstrip()[:1] in ('=', '+', '-', '@') else value
+
+
+def csv_line(cells: list) -> str:
+    """One row as PHP's ``fputcsv`` writes it: a cell in quotes when it holds a comma, a quote, a
+    line end, a tab or a space."""
+    return ','.join('"' + cell.replace('"', '""') + '"' if re.search(r'[,"\n\r\t ]', cell) else cell
+                    for cell in cells) + '\n'
+
+
 class FakeMoodle:
     def __init__(self, *, username='prof', password='moodle-password', fullname='Prof Essor'):
         self.username, self.password, self.fullname = username, password, fullname
@@ -112,6 +230,10 @@ class FakeMoodle:
         self.issued = []              # every token ever given, private ones included (none may reach the portal)
         self.wrong_passwords = 0
         self.hide = set()             # among 'email', 'username', 'idnumber': not shown to the teacher
+        self.identity = ['email']     # the identity fields a grading worksheet has a column for
+        self.clock = time.time        # the time of a change of a grade record
+        self.unique_ids = {}          # (assignment id, user id) -> the participant number of the worksheet
+        self._numbers = iter(range(70001, 99999, 13))
         self.drop_grades = False
         self.delay = 0.0
         self.users = {}               # id -> {'id', 'fullname', 'email', 'username', 'idnumber'}
@@ -152,7 +274,7 @@ class FakeMoodle:
         """What a student already has in an assignment: *files* = ``[(name, content)]``."""
         self.records[(assignment, user)] = {
             'grade': float(grade), 'files': [{'filename': n, 'content': c} for n, c in files], 'comment': comment,
-            'format': comment_format, 'saves': 0}
+            'format': comment_format, 'saves': 0, 'modified': self.clock()}
 
     def feedback(self, assignment: int, user: int) -> dict | None:
         return self.records.get((assignment, user))
@@ -164,6 +286,133 @@ class FakeMoodle:
     def called(self, function: str) -> list:
         """The parameters of the calls of *function*, in order."""
         return [call['params'] for call in self.calls if call['function'] == function]
+
+    # -- the files a teacher moves by hand -------------------------------------------------------
+
+    def unique_id(self, assignment: int, user: int) -> int:
+        """The participant number of a student in an assignment: what a worksheet shows and a
+        feedback file is named after, never the user id."""
+        key = (assignment, user)
+        if key not in self.unique_ids:
+            self.unique_ids[key] = next(self._numbers)
+        return self.unique_ids[key]
+
+    def _record(self, assignment: int, user: int) -> dict:
+        """The grade record of a student, made when there is none (``get_user_grade(..., true)``)."""
+        return self.records.setdefault((assignment, user), {'grade': NO_GRADE, 'files': [], 'comment': '',
+                                                            'format': FORMAT_HTML, 'saves': 0, 'modified': self.clock()})
+
+    def worksheet(self, assignment: int, lang: str = 'en') -> bytes:
+        """The grading worksheet of an assignment as a teacher using Moodle in *lang* downloads it."""
+        a, words = self.assignments[assignment], WORDS[lang]
+        fields = [key for key in self.identity if key not in self.hide]
+        points = a['grade'] > 0
+        header = [words['recordid'], words['fullname'], *[words[key] for key in fields], words['status'], words['grade']]
+        if a['grade'] != 0:
+            header.append(words['maxgrade'] if points else words['scale'])
+        header += [words['gradecanbechanged'], words['lastmodifiedgrade']]
+        if a['comments']:
+            header.append(words['comments'])
+        rows = [header]
+        for user_id in a['participants']:
+            user, record = self.users[user_id], self.records.get((assignment, user_id))
+            graded = record is not None and record['grade'] != NO_GRADE
+            row = [words['hiddenuser'] + str(self.unique_id(assignment, user_id)), user['fullname'],
+                   *[user[key] for key in fields], words['nosubmission'],
+                   format_float(record['grade'], lang) if graded and points else '']
+            if a['grade'] != 0:
+                row.append(format_float(a['grade'], lang) if points else 'A, B, C')
+            row += [words['yes'], userdate(record['modified'], lang) if record is not None else '-']
+            if a['comments']:
+                row.append(record['comment'] if record is not None else '')
+            rows.append([spreadsheet_cell(cell) for cell in row])
+        return (BOM + ''.join(csv_line(row) for row in rows)).encode('utf-8')
+
+    def import_worksheet(self, assignment: int, data: bytes, lang: str = 'en', *, ignore_modified: bool = False) -> dict:
+        """A grading worksheet uploaded by a teacher using Moodle in *lang*:
+        ``{'grades': n, 'comments': n}`` (the two counts Moodle shows), or a ``MoodleFailure``."""
+        a, words = self.assignments[assignment], WORDS[lang]
+        try:
+            content = data.decode('utf-8')
+        except UnicodeDecodeError:
+            raise MoodleFailure('invalidgradeimport', 'Moodle could not read the uploaded worksheet.') from None
+        content = re.sub(r'\r\n?', '\n', content.removeprefix(BOM)).strip()
+        rows = [row for row in csv.reader(io.StringIO(content, newline=''), delimiter=',', quotechar='"') if row]
+        if not rows or any(len(row) != len(rows[0]) for row in rows):
+            raise MoodleFailure('csvweirdcolumns', 'CSV file format is invalid: the number of columns is not constant.')
+        header = rows[0]
+        if not all(words[key] in header for key in ('grade', 'recordid', 'lastmodifiedgrade')):
+            raise MoodleFailure('invalidgradeimport', 'Moodle could not read the uploaded worksheet.')
+        # (a name written twice: the last column of that name, as the loop of Moodle leaves it)
+        grade_at, id_at, modified_at = (len(header) - 1 - header[::-1].index(words[key])
+                                        for key in ('grade', 'recordid', 'lastmodifiedgrade'))
+        comment_at = header.index(words['comments']) if a['comments'] and words['comments'] in header else None
+        by_number = {self.unique_id(assignment, user_id): user_id for user_id in a['participants']}
+        updated = {'grades': 0, 'comments': 0}
+        for row in rows[1:]:
+            number_text = row[id_at][len(words['hiddenuser']):]
+            user_id = by_number.get(int(number_text)) if number_text.strip().isdigit() else None
+            if user_id is None:
+                continue
+            existing = self.records.get((assignment, user_id))
+            grade = unformat_float(row[grade_at], lang) if a['grade'] >= 0 else None
+            modified = strtotime(row[modified_at])
+            stale = existing is not None and existing['modified'] > (modified or 0) + 60
+            skip = ((existing is not None and grade is not None and existing['grade'] == grade)
+                    or grade is None or grade < 0
+                    or (not ignore_modified and stale)
+                    or grade > a['grade'])
+            if not skip and not self.drop_grades:
+                record = self._record(assignment, user_id)
+                record['grade'], record['modified'] = grade, self.clock()
+                updated['grades'] += 1
+            if comment_at is not None and (ignore_modified or not stale):
+                if row[comment_at] != (existing['comment'] if existing is not None else ''):
+                    record = self._record(assignment, user_id)
+                    record['comment'], record['modified'] = row[comment_at], self.clock()
+                    updated['comments'] += 1
+        return updated
+
+    def import_feedback_zip(self, assignment: int, data: bytes) -> dict:
+        """A zip of feedback files uploaded by a teacher: ``{'users': n, 'added': n, 'updated': n}``."""
+        a = self.assignments[assignment]
+        if not a['feedback_files']:
+            raise MoodleFailure('nopermissions', 'the feedback files are not enabled in this assignment')
+        by_number = {self.unique_id(assignment, user_id): user_id for user_id in a['participants']}
+        found = {'users': set(), 'added': 0, 'updated': 0}
+        with zipfile.ZipFile(io.BytesIO(data)) as archive:
+            if archive.testzip() is not None:
+                raise MoodleFailure('cannotunzipfile', 'Cannot unzip file')
+            for info in archive.infolist():
+                parts = info.filename.split('/')
+                if info.is_dir() or parts[-1][:1] in ('.', '~'):
+                    continue
+                parts = ['', 'import', *parts]
+                while parts:
+                    pieces = parts.pop(0).split('_', 4)
+                    if len(pieces) < 4 or not is_numeric(pieces[1]):
+                        continue
+                    user_id = by_number.get(php_float(pieces[1]))
+                    if user_id is None or (pieces[2], pieces[3]) not in PLUGINS:
+                        continue
+                    name = '/'.join([pieces[4] if len(pieces) > 4 else '', *parts])
+                    content = archive.read(info)
+                    existing = self.records.get((assignment, user_id))
+                    if pieces[2] == 'assignfeedback' and existing is not None and any(
+                            f['filename'] == name and f['content'] == content for f in existing['files']):
+                        break                       # the same file is there already: not a change
+                    record = self._record(assignment, user_id)
+                    same = [f for f in record['files'] if f['filename'] == name]
+                    if same:
+                        same[0]['content'] = content
+                        found['updated'] += 1
+                    else:
+                        record['files'].append({'filename': name, 'content': content})
+                        found['added'] += 1
+                    record['modified'] = self.clock()
+                    found['users'].add(user_id)
+                    break
+        return {**found, 'users': len(found['users'])}
 
     # -- the server ------------------------------------------------------------------------------
 
@@ -357,8 +606,7 @@ class FakeMoodle:
         if unknown:
             raise MoodleFailure('invalidparameter', 'Invalid parameter value detected: Unexpected keys '
                                 f"({', '.join(unknown)}) detected in parameter array.", 'invalid_parameter_exception')
-        record = self.records.setdefault((assignment['id'], user_id), {'grade': NO_GRADE, 'files': [], 'comment': '',
-                                                                       'format': FORMAT_HTML, 'saves': 0})
+        record = self._record(assignment['id'], user_id)
         if assignment['comments']:
             editor = plugindata.get('assignfeedbackcomments_editor')
             if not isinstance(editor, dict) or 'text' not in editor or 'format' not in editor:
@@ -375,6 +623,7 @@ class FakeMoodle:
         if in_range and not self.drop_grades:
             record['grade'] = grade
         record['saves'] += 1
+        record['modified'] = self.clock()
         return None
 
     def _mod_assign_get_submission_status(self, params, raw):

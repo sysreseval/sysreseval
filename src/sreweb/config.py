@@ -777,12 +777,17 @@ class MoodleConfig:
     of the Archives page to (the **Moodle…** button, ``web/static/js/moodle_dialog.js``).  The
     browser of the instructor talks to the server itself: the portal only names the servers to
     the page and lets it reach them (``connect-src`` of the security policy of that one page).
-    Off without a server."""
+    ``files``: the dialog also offers the way without any connection, for a Moodle that gives no
+    access for a password (single sign-on): the instructor gives it the grading worksheet of the
+    assignment and gets back that worksheet with the grades and a zip of the reports named for
+    Moodle, to upload there by hand; nothing of it leaves the browser, and no server need be
+    listed.  Off without a server and without ``files``."""
     servers: list = field(default_factory=list)    # [{name, url}], url without its trailing slash
+    files: bool = False
 
     @property
     def enabled(self) -> bool:
-        return bool(self.servers)
+        return bool(self.servers) or self.files
 
     @property
     def origins(self) -> list:
@@ -800,6 +805,8 @@ def _check_moodle(moodle: MoodleConfig, path: str):
     """The servers of ``[moodle]``, their URLs normalised in place (lower-case scheme and host,
     no trailing slash): what the page is given and what its security policy names."""
     where = f"{path}: moodle."
+    if not isinstance(moodle.files, bool):
+        raise ConfigError(f"{where}files must be true or false")
     if not isinstance(moodle.servers, list):
         raise ConfigError(f"{where}servers must be a list of tables with a name and a url")
     servers = []

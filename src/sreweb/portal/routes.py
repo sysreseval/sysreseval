@@ -83,9 +83,10 @@ def archives_policy(cfg: WebConfig) -> str:
     """The security policy of the Archives page: the one of every page, where ``connect-src``
     also names the Moodle servers of ``[moodle]``, which the browser of an instructor calls itself
     (their password and token never come to the portal).  No other page may reach them, and the
-    Archives page is the instructors' alone."""
+    Archives page is the instructors' alone.  Without a server (the files mode alone, which calls
+    nobody) it is the policy of every page."""
     csp = security_policies(cfg)[0]
-    if not cfg.moodle.enabled:
+    if not cfg.moodle.origins:
         return csp
     return csp.replace("connect-src 'self'", "connect-src 'self' " + ' '.join(cfg.moodle.origins))
 
@@ -677,7 +678,8 @@ class Routes:
         response = aiohttp_jinja2.render_template('archives.html', request, self._page_context(
             request, archives_database=self.archives is not None,
             archive_files=self.archives is not None and self.archive_files is not None,
-            moodle_servers=json.dumps(self.cfg.moodle.servers) if moodle else ''))
+            moodle_servers=json.dumps(self.cfg.moodle.servers) if moodle else '',
+            moodle_files=moodle and self.cfg.moodle.files))
         if moodle:
             response.headers['Content-Security-Policy'] = self.csp_archives
         return response

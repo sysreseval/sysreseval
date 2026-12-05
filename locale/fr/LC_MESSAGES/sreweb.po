@@ -3354,3 +3354,100 @@ msgstr "{verified} envoyé(s) et vérifié(s)"
 
 msgid "{verified} sent and verified, {failed} failed"
 msgstr "{verified} envoyé(s) et vérifié(s), {failed} en échec"
+
+# the files mode of the Moodle dialog (moodle_dialog.js, worksheet_model.js)
+msgid "Direct sending"
+msgstr "Envoi direct"
+
+msgid "With files"
+msgstr "Par fichiers"
+
+msgid "Worksheet"
+msgstr "Formulaire d'évaluation"
+
+msgid "Files"
+msgstr "Fichiers"
+
+msgid "For a Moodle you sign in to through your institution, where no password can be given here: the grades and the reports go through two files that you upload in Moodle yourself."
+msgstr "Pour un Moodle où l'on se connecte par son établissement, où aucun mot de passe ne peut être donné ici : les notes et les rapports passent par deux fichiers que vous déposez vous-même dans Moodle."
+
+msgid "The assignment in Moodle needs the feedback types \"Feedback files\" and \"Offline grading worksheet\" (and no submission type when the students hand nothing in)."
+msgstr "Le devoir dans Moodle doit avoir les types de feedback « Fichiers de feedback » et « Formulaire d'évaluation hors ligne » (et aucun type de remise si les étudiants ne remettent rien)."
+
+msgid "On the page of its submissions, choose \"Download grading worksheet\" and give that file here as Moodle wrote it."
+msgstr "Sur la page de ses travaux remis, choisissez « Télécharger le formulaire d'évaluation » et donnez ici ce fichier tel que Moodle l'a écrit."
+
+msgid "Grading worksheet"
+msgstr "Formulaire d'évaluation"
+
+msgid "The worksheet stays in your browser: this site does not receive it."
+msgstr "Le formulaire reste dans votre navigateur : ce site ne le reçoit pas."
+
+msgid "The columns of the worksheet the students are found and graded with:"
+msgstr "Les colonnes du formulaire qui servent à retrouver les étudiants et à les noter :"
+
+msgid "Column of the names"
+msgstr "Colonne des noms"
+
+msgid "Column of the e-mail addresses"
+msgstr "Colonne des adresses de courriel"
+
+msgid "Column of the user names"
+msgstr "Colonne des noms d'utilisateur"
+
+msgid "Column of the grades"
+msgstr "Colonne des notes"
+
+msgid "— none —"
+msgstr "— aucune —"
+
+msgid "{n} participant(s) in the worksheet, graded out of {max}."
+msgstr "{n} participant(s) dans le formulaire, noté(s) sur {max}."
+
+msgid "{n} participant(s) in the worksheet; no grade in points there: the zip of the reports alone is made."
+msgstr "{n} participant(s) dans le formulaire ; pas de note en points : seul le zip des rapports est fabriqué."
+
+msgid "The worksheet cannot be read: {error}"
+msgstr "Le formulaire ne peut pas être lu : {error}"
+
+msgid "This file is not a worksheet as Moodle writes it (a CSV text in UTF-8): download it again from the assignment and give it without opening it in a spreadsheet."
+msgstr "Ce fichier n'est pas un formulaire tel que Moodle l'écrit (un texte CSV en UTF-8) : téléchargez-le de nouveau depuis le devoir et donnez-le sans l'ouvrir dans un tableur."
+
+msgid "The row {row} of this file has not the columns of the first one: it is not a worksheet as Moodle writes it."
+msgstr "La ligne {row} de ce fichier n'a pas les colonnes de la première : ce n'est pas un formulaire tel que Moodle l'écrit."
+
+msgid "This file is not the grading worksheet of a Moodle assignment: no column of participant identifiers in it."
+msgstr "Ce fichier n'est pas le formulaire d'évaluation d'un devoir Moodle : il n'a pas de colonne des identifiants de participants."
+
+msgid "The grade of the worksheet"
+msgstr "La note du formulaire"
+
+msgid "Nothing is sent from here: the next step gives the two files to upload in Moodle. There, a feedback file of the same name is replaced and the other files of a student stay."
+msgstr "Rien n'est envoyé d'ici : l'étape suivante donne les deux fichiers à déposer dans Moodle. Là, un fichier de feedback du même nom est remplacé et les autres fichiers d'un étudiant restent."
+
+msgid "Download the worksheet with the grades"
+msgstr "Télécharger le formulaire avec les notes"
+
+msgid "Download the zip of the reports"
+msgstr "Télécharger le zip des rapports"
+
+msgid "Then, in Moodle:"
+msgstr "Puis, dans Moodle :"
+
+msgid "On the page of the submissions of the assignment, choose \"Upload grading worksheet\", give the worksheet downloaded here and tick \"Allow updating records that have been modified more recently in Moodle than in the spreadsheet\"; Moodle shows the grades it is about to change: confirm."
+msgstr "Sur la page des travaux remis du devoir, choisissez « Déposer un formulaire d'évaluation », donnez le formulaire téléchargé ici et cochez « Autorise la modification de données modifiées plus récemment dans Moodle que dans le formulaire d'évaluation » ; Moodle montre les notes qu'il va modifier : confirmez."
+
+msgid "On the same page, choose \"Upload feedback files in a zip\" and give the zip; Moodle lists each file with its student: confirm."
+msgstr "Sur la même page, choisissez « Déposer des fichiers de feedback dans un ZIP » et donnez le zip ; Moodle liste chaque fichier avec son étudiant : confirmez."
+
+msgid "The worksheet first: once feedback files are there, Moodle no longer takes the grades of a worksheet downloaded before them, unless that box is ticked. Moodle tells each student of their grade as it always does, unless the activity is hidden from them."
+msgstr "Le formulaire d'abord : une fois des fichiers de feedback déposés, Moodle ne prend plus les notes d'un formulaire téléchargé avant eux, sauf si cette case est cochée. Moodle prévient chaque étudiant de sa note comme il le fait toujours, sauf si l'activité lui est cachée."
+
+msgid "The files could not be made: {error}"
+msgstr "Les fichiers n'ont pas pu être fabriqués : {error}"
+
+msgid "{grades} grade(s) written in the worksheet, {files} report(s) in the zip."
+msgstr "{grades} note(s) écrite(s) dans le formulaire, {files} rapport(s) dans le zip."
+
+msgid "{files} report(s) in the zip; no grade to write: the worksheet is not needed."
+msgstr "{files} rapport(s) dans le zip ; aucune note à écrire : le formulaire n'est pas nécessaire."

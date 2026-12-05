@@ -3539,3 +3539,100 @@ msgstr "{verified} gesendet und geprüft"
 
 msgid "{verified} sent and verified, {failed} failed"
 msgstr "{verified} gesendet und geprüft, {failed} fehlgeschlagen"
+
+# the files mode of the Moodle dialog (moodle_dialog.js, worksheet_model.js)
+msgid "Direct sending"
+msgstr "Direkt senden"
+
+msgid "With files"
+msgstr "Mit Dateien"
+
+msgid "Worksheet"
+msgstr "Bewertungstabelle"
+
+msgid "Files"
+msgstr "Dateien"
+
+msgid "For a Moodle you sign in to through your institution, where no password can be given here: the grades and the reports go through two files that you upload in Moodle yourself."
+msgstr "Für ein Moodle, bei dem Sie sich über Ihre Einrichtung anmelden und hier kein Passwort angegeben werden kann: Die Noten und die Berichte gehen über zwei Dateien, die Sie selbst in Moodle hochladen."
+
+msgid "The assignment in Moodle needs the feedback types \"Feedback files\" and \"Offline grading worksheet\" (and no submission type when the students hand nothing in)."
+msgstr "Die Aufgabe in Moodle braucht die Feedback-Typen „Feedbackdateien“ und „Offline-Bewertungstabelle“ (und keinen Abgabetyp, wenn die Studierenden nichts abgeben)."
+
+msgid "On the page of its submissions, choose \"Download grading worksheet\" and give that file here as Moodle wrote it."
+msgstr "Wählen Sie auf der Seite ihrer Abgaben „Bewertungstabelle herunterladen“ und geben Sie diese Datei hier so an, wie Moodle sie geschrieben hat."
+
+msgid "Grading worksheet"
+msgstr "Bewertungstabelle"
+
+msgid "The worksheet stays in your browser: this site does not receive it."
+msgstr "Die Bewertungstabelle bleibt in Ihrem Browser: Diese Website erhält sie nicht."
+
+msgid "The columns of the worksheet the students are found and graded with:"
+msgstr "Die Spalten der Bewertungstabelle, mit denen die Studierenden gefunden und benotet werden:"
+
+msgid "Column of the names"
+msgstr "Spalte der Namen"
+
+msgid "Column of the e-mail addresses"
+msgstr "Spalte der E-Mail-Adressen"
+
+msgid "Column of the user names"
+msgstr "Spalte der Anmeldenamen"
+
+msgid "Column of the grades"
+msgstr "Spalte der Noten"
+
+msgid "— none —"
+msgstr "— keine —"
+
+msgid "{n} participant(s) in the worksheet, graded out of {max}."
+msgstr "{n} Teilnehmer/in(nen) in der Bewertungstabelle, bewertet mit höchstens {max} Punkten."
+
+msgid "{n} participant(s) in the worksheet; no grade in points there: the zip of the reports alone is made."
+msgstr "{n} Teilnehmer/in(nen) in der Bewertungstabelle; dort keine Note in Punkten: Es wird nur das ZIP der Berichte erstellt."
+
+msgid "The worksheet cannot be read: {error}"
+msgstr "Die Bewertungstabelle kann nicht gelesen werden: {error}"
+
+msgid "This file is not a worksheet as Moodle writes it (a CSV text in UTF-8): download it again from the assignment and give it without opening it in a spreadsheet."
+msgstr "Diese Datei ist keine Bewertungstabelle, wie Moodle sie schreibt (ein CSV-Text in UTF-8): Laden Sie sie erneut aus der Aufgabe herunter und geben Sie sie an, ohne sie in einer Tabellenkalkulation zu öffnen."
+
+msgid "The row {row} of this file has not the columns of the first one: it is not a worksheet as Moodle writes it."
+msgstr "Die Zeile {row} dieser Datei hat nicht die Spalten der ersten: Sie ist keine Bewertungstabelle, wie Moodle sie schreibt."
+
+msgid "This file is not the grading worksheet of a Moodle assignment: no column of participant identifiers in it."
+msgstr "Diese Datei ist nicht die Bewertungstabelle einer Moodle-Aufgabe: Sie hat keine Spalte mit den IDs der Teilnehmer/innen."
+
+msgid "The grade of the worksheet"
+msgstr "Die Note der Bewertungstabelle"
+
+msgid "Nothing is sent from here: the next step gives the two files to upload in Moodle. There, a feedback file of the same name is replaced and the other files of a student stay."
+msgstr "Von hier aus wird nichts gesendet: Der nächste Schritt liefert die beiden Dateien, die in Moodle hochzuladen sind. Dort wird eine Feedbackdatei gleichen Namens ersetzt, die anderen Dateien einer Person bleiben."
+
+msgid "Download the worksheet with the grades"
+msgstr "Bewertungstabelle mit den Noten herunterladen"
+
+msgid "Download the zip of the reports"
+msgstr "ZIP der Berichte herunterladen"
+
+msgid "Then, in Moodle:"
+msgstr "Dann in Moodle:"
+
+msgid "On the page of the submissions of the assignment, choose \"Upload grading worksheet\", give the worksheet downloaded here and tick \"Allow updating records that have been modified more recently in Moodle than in the spreadsheet\"; Moodle shows the grades it is about to change: confirm."
+msgstr "Wählen Sie auf der Seite der Abgaben der Aufgabe „Bewertungstabelle hochladen“, geben Sie die hier heruntergeladene Bewertungstabelle an und kreuzen Sie „Update von Datensätzen zulassen, die seit dem letzten Upload angepasst wurden“ an; Moodle zeigt die Noten, die es ändern wird: bestätigen Sie."
+
+msgid "On the same page, choose \"Upload feedback files in a zip\" and give the zip; Moodle lists each file with its student: confirm."
+msgstr "Wählen Sie auf derselben Seite „Feedbackdateien als ZIP-Datei hochladen“ und geben Sie das ZIP an; Moodle listet jede Datei mit ihrer Person auf: bestätigen Sie."
+
+msgid "The worksheet first: once feedback files are there, Moodle no longer takes the grades of a worksheet downloaded before them, unless that box is ticked. Moodle tells each student of their grade as it always does, unless the activity is hidden from them."
+msgstr "Zuerst die Bewertungstabelle: Sobald Feedbackdateien vorhanden sind, übernimmt Moodle die Noten einer davor heruntergeladenen Bewertungstabelle nicht mehr, außer wenn dieses Kästchen angekreuzt ist. Moodle benachrichtigt die Studierenden wie üblich über ihre Note, außer wenn die Aktivität für sie verborgen ist."
+
+msgid "The files could not be made: {error}"
+msgstr "Die Dateien konnten nicht erstellt werden: {error}"
+
+msgid "{grades} grade(s) written in the worksheet, {files} report(s) in the zip."
+msgstr "{grades} Note(n) in die Bewertungstabelle geschrieben, {files} Bericht(e) im ZIP."
+
+msgid "{files} report(s) in the zip; no grade to write: the worksheet is not needed."
+msgstr "{files} Bericht(e) im ZIP; keine Note zu schreiben: Die Bewertungstabelle wird nicht gebraucht."
