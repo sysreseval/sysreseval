@@ -912,7 +912,7 @@ entre `drop` et `reject` se voit dans le programme :
 
 | programme | avec `drop` | avec `reject` |
 |-----------|-------------|---------------|
-| `curl` | attend son délai : `curl: (28) Connection timed out` | échec immédiat : `curl: (7) Failed to connect … Couldn't connect to server` |
+| `curl` | attend son délai : `curl: (28) Connection timed out` | échec immédiat : `curl: (7) Failed to connect … Could not connect to server` |
 | `nc -v` | attend son délai : `timed out: Operation now in progress` | échec immédiat : `Connection refused` |
 | `ping` | `100% packet loss`, sans autre message | `Destination Port Unreachable` venant de la machine elle-même, et `ping: sendmsg: Operation not permitted` |
 
@@ -2712,7 +2712,7 @@ nft flush chain inet filter output
 Avec `drop`, rien ne sort (`tcpdump` ne montre aucun paquet vers `ext2` : il capture après le hook
 `output`) : `curl` attend ses 5 secondes (`curl: (28) Connection timed out`) et `ping` n'affiche que
 `100% packet loss`. Avec `reject`, le noyau fabrique un message ICMP *port unreachable* pour le
-programme : `curl` échoue aussitôt (`curl: (7) Failed to connect to ext2 port 80 … Couldn't connect
+programme : `curl` échoue aussitôt (`curl: (7) Failed to connect to ext2 port 80 … Could not connect
 to server` ; `nc -v ext2 80` : `Connection refused`), `ping` affiche `Destination Port Unreachable`
 venant de `m1` elle-même et `ping: sendmsg: Operation not permitted`. Ce message revient au
 programme par l'interface `lo` : les règles `ct state established,related accept` (il est `related`)
@@ -4155,7 +4155,7 @@ entre `drop` et `reject` se voit dans le programme :
 
 | programme | avec `drop` | avec `reject` |
 |-----------|-------------|---------------|
-| `curl` | attend son délai : `curl: (28) Connection timed out` | échec immédiat : `curl: (7) Failed to connect … Couldn't connect to server` |
+| `curl` | attend son délai : `curl: (28) Connection timed out` | échec immédiat : `curl: (7) Failed to connect … Could not connect to server` |
 | `nc -v` | attend son délai : `timed out: Operation now in progress` | échec immédiat : `Connection refused` |
 | `ping` | `100% packet loss`, sans autre message | `Destination Port Unreachable` venant de la machine elle-même, et `ping: sendmsg: Operation not permitted` |
 
@@ -4260,7 +4260,7 @@ between `drop` and `reject` shows in the program:
 
 | program | with `drop` | with `reject` |
 |-----------|-------------|---------------|
-| `curl` | waits for its timeout: `curl: (28) Connection timed out` | immediate failure: `curl: (7) Failed to connect … Couldn't connect to server` |
+| `curl` | waits for its timeout: `curl: (28) Connection timed out` | immediate failure: `curl: (7) Failed to connect … Could not connect to server` |
 | `nc -v` | waits for its timeout: `timed out: Operation now in progress` | immediate failure: `Connection refused` |
 | `ping` | `100% packet loss`, with no other message | `Destination Port Unreachable` coming from the machine itself, and `ping: sendmsg: Operation not permitted` |
 
@@ -6786,7 +6786,7 @@ nft flush chain inet filter output
 Avec `drop`, rien ne sort (`tcpdump` ne montre aucun paquet vers `ext2` : il capture après le hook
 `output`) : `curl` attend ses 5 secondes (`curl: (28) Connection timed out`) et `ping` n'affiche que
 `100% packet loss`. Avec `reject`, le noyau fabrique un message ICMP *port unreachable* pour le
-programme : `curl` échoue aussitôt (`curl: (7) Failed to connect to ext2 port 80 … Couldn't connect
+programme : `curl` échoue aussitôt (`curl: (7) Failed to connect to ext2 port 80 … Could not connect
 to server` ; `nc -v ext2 80` : `Connection refused`), `ping` affiche `Destination Port Unreachable`
 venant de `m1` elle-même et `ping: sendmsg: Operation not permitted`. Ce message revient au
 programme par l'interface `lo` : les règles `ct state established,related accept` (il est `related`)
@@ -6838,7 +6838,7 @@ nft flush chain inet filter output
 With `drop`, nothing leaves (`tcpdump` shows no packet to `ext2`: it captures after the `output`
 hook): `curl` waits its 5 seconds (`curl: (28) Connection timed out`) and `ping` only shows
 `100% packet loss`. With `reject`, the kernel builds an ICMP *port unreachable* message for the
-program: `curl` fails at once (`curl: (7) Failed to connect to ext2 port 80 … Couldn't connect
+program: `curl` fails at once (`curl: (7) Failed to connect to ext2 port 80 … Could not connect
 to server`; `nc -v ext2 80`: `Connection refused`), `ping` shows `Destination Port Unreachable`
 coming from `m1` itself and `ping: sendmsg: Operation not permitted`. This message comes back to
 the program through the `lo` interface: the rules `ct state established,related accept` (it is

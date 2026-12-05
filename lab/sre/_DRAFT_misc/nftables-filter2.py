@@ -184,7 +184,7 @@ class NetScheme(NetScheme0):
             + info_subtitle(tr("Du pare-feu d'une machine au pare-feu d'un réseau"), tag="zones")
             + tr("""
 
-Un **pare-feu** applique une politique aux paquets : les accepter, les détruire ou les refuser.
+Un **pare-feu** rend un **verdict** sur chaque paquet : l'accepter, le détruire ou le refuser.
 Sous Linux il s'écrit avec **nftables** (commande **`nft`**) : des règles accrochées aux points
 de passage des paquets dans le noyau, que fournit **Netfilter**. Ce cours rappelle d'abord
 l'essentiel de nftables, puis traite ce qui fait l'objet de ce TP : filtrer ce qui **sort**
@@ -195,7 +195,9 @@ d'une machine et, surtout, ce qui **traverse un routeur**. Les machines du TP on
 s'appuient sur les sections @@ref:hooks@@ à @@ref:conntrack@@ ; la question 4 (la chaîne
 `output`) sur les sections @@ref:verdicts@@ et @@ref:output@@ ; les questions 5 et 6 (le routeur)
 sur les sections @@ref:chain-roles@@ et @@ref:forward@@ ; la question 7 sur la
-section @@ref:sets@@ (les ensembles). La section @@ref:testing@@ sert tout au long du TP.
+section @@ref:sets@@ (les ensembles). La section @@ref:testing@@ sert tout au long du TP, avec les
+compteurs et le journal de la section @@ref:logging@@ pour savoir quelle règle a vu un paquet. Les
+sous-sections marquées « pour aller plus loin » ne servent pas au TP.
 
 ### @@sec:two-places@@ Deux places pour un pare-feu
 
@@ -326,7 +328,15 @@ libres ; `filter`, `input` ou `forward` ne sont que des habitudes.
 ### @@sec:base-chains@@ Tables et chaînes de base
 
 Une **chaîne de base** est accrochée à un hook. Sa déclaration donne son **type**, son **hook**,
-sa **priorité** et sa **politique**. Une même table peut porter une chaîne par hook :
+sa **priorité** et sa **politique**, entre accolades après le nom de la chaîne et celui de sa
+table :
+
+```
+nft add table <famille> <table>
+nft 'add chain <famille> <table> <chaîne> { type <type> hook <hook> priority <priorité>; policy <politique>; }'
+```
+
+Par exemple, une table `inet filter` qui porte une chaîne par hook de filtrage :
 
 ```
 nft add table inet filter
@@ -357,39 +367,71 @@ passe à la chaîne suivante, puis aux hooks suivants, qui peuvent encore le dé
 
 ### @@sec:regular-chains@@ Les chaînes régulières
 
-Une **chaîne régulière** n'a ni hook, ni type, ni politique (`nft add chain inet filter
-int_ext`). Elle ne voit que les paquets qu'une règle lui envoie, par **`jump`** ou par
-**`goto`**, depuis une autre chaîne de la même table. À la fin d'une chaîne atteinte par `jump`,
-l'évaluation **reprend dans la chaîne appelante**, à la règle qui suit le saut ; avec `goto`,
-elle n'y revient pas. Ces chaînes servent à structurer un jeu de règles : une chaîne par couple
-de zones sur un routeur (section @@ref:zone-chains@@), une chaîne « journaliser puis détruire »
-(section @@ref:logging@@).
+Une **chaîne régulière** n'a ni hook, ni type, ni politique : elle se déclare par son seul nom,
+
+```
+nft add chain <famille> <table> <chaîne>
+```
+
+par exemple `nft add chain inet filter int_ext`. Elle ne voit que les paquets qu'une règle lui
+envoie, par **`jump`** ou par **`goto`**, depuis une autre chaîne de la même table. À la fin
+d'une chaîne atteinte par `jump`, l'évaluation **reprend dans la chaîne appelante**, à la règle
+qui suit le saut ; avec `goto`, elle n'y revient pas. Ces chaînes servent à structurer un jeu de
+règles : une chaîne par couple de zones sur un routeur (section @@ref:zone-chains@@), une chaîne
+« journaliser puis détruire » (section @@ref:logging@@).
 
 ### @@sec:rules@@ Les règles : l'ordre compte
 
 Une **règle** est une suite d'expressions évaluées **de gauche à droite** : des critères
 (section @@ref:selectors@@), puis des actions et, le plus souvent, un verdict
-(section @@ref:verdicts@@). Dès qu'un critère n'est pas satisfait, le paquet passe à la règle
-suivante. Les règles d'une chaîne sont évaluées **dans l'ordre** ; la première règle satisfaite
-qui porte un verdict décide, et les suivantes ne sont pas consultées : une règle `accept` placée
-après une règle `reject` qui couvre les mêmes paquets ne sert à rien. L'ordre se choisit à
-l'ajout :
+(section @@ref:verdicts@@) :
+
+```
+nft add rule <famille> <table> <chaîne> <critères…> <actions…> <verdict>
+```
+
+par exemple `nft add rule inet filter input tcp dport 22 counter accept`. Dès qu'un critère n'est
+pas satisfait, le paquet passe à la règle suivante. Les règles d'une chaîne sont évaluées **dans
+l'ordre** ; la première règle satisfaite qui porte un verdict décide, et les suivantes ne sont
+pas consultées : une règle `accept` placée après une règle `reject` qui couvre les mêmes paquets
+ne sert à rien. L'ordre se choisit à l'ajout :
 
 ```
 nft add rule inet filter input iif lo accept           # à la FIN de la chaîne
 nft insert rule inet filter input iif lo accept        # au DÉBUT
-nft -a list ruleset                                    # affiche le numéro (handle) de chaque règle
-nft insert rule inet filter input handle 7 …           # avant la règle 7 (add rule … handle 7 : après)
-nft replace rule inet filter input handle 7 …          # remplace la règle 7
-nft delete rule inet filter input handle 7             # supprime la règle 7
+```
+
+Pour viser un autre endroit, on désigne une règle par son **handle**, que `nft -a` affiche en fin
+de ligne :
+
+```
+ext1:~# nft -a list chain inet filter input
+table inet filter {
+    chain input { # handle 1
+        type filter hook input priority filter; policy drop;
+        iif "lo" accept # handle 2
+        tcp dport 22 accept # handle 3
+        tcp dport 80 accept # handle 4
+        ip saddr 192.0.2.7 drop # handle 5
+    }
+}
+```
+
+Les commandes suivantes visent la règle 5 de cette chaîne :
+
+```
+nft insert rule inet filter input handle 5 …           # avant la règle 5 (add rule … handle 5 : après)
+nft replace rule inet filter input handle 5 …          # remplace la règle 5
+nft delete rule inet filter input handle 5             # supprime la règle 5
 nft flush chain inet filter output                     # vide une chaîne (sa politique reste)
 nft delete table inet filter                           # supprime la table et tout son contenu
 ```
 
 Le **handle** d'une règle est un numéro que le noyau lui attribue et qui ne change plus : ce
-n'est pas un numéro de ligne. **Le shell passe avant `nft`** : dès qu'une commande contient des
-accolades, un point-virgule, des guillemets ou un `*`, entourez d'apostrophes tout ce qui suit
-`nft`.
+n'est pas un numéro de ligne. Un handle qui n'existe pas donne
+`Error: Could not process rule: No such file or directory`. **Le shell passe avant `nft`** : dès
+qu'une commande contient des accolades, un point-virgule, des guillemets ou un `*`, entourez
+d'apostrophes tout ce qui suit `nft`.
 
 ### @@sec:files@@ Un pare-feu dans un fichier
 
@@ -418,8 +460,8 @@ table inet filter {
 - le fichier commence par **`flush ruleset`** : sans cela, le recharger ajouterait ses règles
   une seconde fois, à la suite des premières ;
 - `define` nomme une valeur, reprise par `$NOM` ;
-- `nft -s list ruleset > /root/firewall.nft` écrit un tel fichier à partir des règles en place
-  (ajoutez-lui `flush ruleset` en tête) ;
+- `{ echo 'flush ruleset'; nft -s list ruleset; } > /root/firewall.nft` écrit un tel fichier
+  à partir des règles en place, `flush ruleset` en tête ;
 - les règles tapées avec `nft` sont **volatiles** : elles disparaissent au redémarrage. Sous
   Debian, le service `nftables` charge `/etc/nftables.conf` au démarrage.
 """)
@@ -445,9 +487,10 @@ ensemble de valeurs ou plusieurs règles.
 | `ct state established,related`, `ct state new` | état dans le suivi de connexion (section @@ref:conntrack@@) |
 
 **`iif` ou `iifname` ?** `iif lo` compare le numéro (l'index) de l'interface : c'est rapide,
-mais l'interface doit exister quand la règle est chargée. `iifname eth0` compare son nom : un
-peu plus lent, mais valable pour une interface qui n'existe pas encore. `nft list ruleset`
-réaffiche les noms entre guillemets (`iifname "eth0"`).
+mais l'interface doit exister quand la règle est chargée, et une interface supprimée puis
+recréée (un tunnel, une interface `ppp`) reçoit un autre numéro, que la règle ne suit pas.
+`iifname eth0` compare son nom : un peu plus lent, mais valable pour une interface qui n'existe
+pas encore. `nft list ruleset` réaffiche les noms entre guillemets (`iifname "eth0"`).
 
 ### @@sec:values@@ Les formes de valeur
 
@@ -565,12 +608,13 @@ suivante.
 
 | règle | réponse envoyée à l'émetteur |
 |-------|------------------------------|
-| `reject` | un message ICMP *port unreachable* (`nft list ruleset` affiche la forme complète, `reject with icmp port-unreachable`, ou `icmpx` quand la règle ne dit pas la version d'IP) |
+| `reject` | un message ICMP *port unreachable* (`nft list ruleset` réaffiche `reject`, ou `reject with icmp port-unreachable` quand la règle nomme une adresse IPv4) |
 | `reject with tcp reset` | un segment TCP RST : ce que répond une machine sans pare-feu dont le port est fermé (TCP seulement) |
 | `reject with icmpx admin-prohibited` | l'erreur « interdit par l'administrateur », en ICMP ou en ICMPv6 selon le paquet |
 
-Côté client, l'erreur est `Connection refused` avec la réponse par défaut ou un RST, `No route to
-host` avec `admin-prohibited`.
+Côté client, `nc` et `ssh` disent `Connection refused` avec la réponse par défaut ou un RST,
+`No route to host` avec `admin-prohibited` ; `curl` dit `Could not connect to server` dans tous
+les cas.
 
 ### @@sec:drop-or-reject@@ Détruire ou refuser ?
 
@@ -585,52 +629,12 @@ différence entre `drop` et `reject` se voit dans le programme :
 
 | programme | avec `drop` | avec `reject` |
 |-----------|-------------|---------------|
-| une connexion TCP (`nc`, `curl`) | rien ne signale le blocage : le programme attend son délai (`timed out`) | échec immédiat : `Connection refused` |
+| une connexion TCP (`nc`, `curl`) | rien ne signale le blocage : le programme attend son délai (`timed out`) | échec immédiat : `Connection refused` (`nc`), `Could not connect to server` (`curl`) |
 | `ping` | `100% packet loss`, sans autre message | `Destination Port Unreachable` venant de la machine elle-même, et `ping: sendmsg: Operation not permitted` |
 
 Le message d'erreur d'un `reject` est fabriqué par le noyau et **revient au programme par
 l'interface `lo`** : la chaîne `input` doit l'accepter (`iif lo accept`), sinon le programme
 attend comme avec `drop`.
-""")
-            + info_subtitle(tr("Compter et journaliser"), tag="logging")
-            + tr("""
-
-### @@sec:counters@@ Compter
-
-**`counter`** compte les paquets et les octets qui atteignent cet endroit de la règle :
-`tcp dport 25 counter reject`. `nft list ruleset` affiche alors `counter packets 3 bytes 180` sur
-la règle : c'est le moyen le plus simple de savoir **quelle règle** a vu un paquet. Pour compter
-ce que la politique d'une chaîne détruit, on termine la chaîne par une règle `counter drop`. Les
-compteurs des règles se remettent à zéro avec `nft reset rules` (`nft reset counters` ne
-concerne que les compteurs nommés, déclarés par `nft add counter`).
-
-### @@sec:log@@ Journaliser
-
-**`log`** produit une ligne par paquet (interface, adresses, protocole, ports). Il existe sous
-deux formes :
-
-- `log prefix "fw: "` écrit dans le **journal du noyau**, lu sur une vraie machine avec
-  `dmesg -w` ou `journalctl -k -f`. **Dans un conteneur, cette forme ne donne rien** : par défaut
-  le noyau ne journalise ainsi que les paquets de la machine hôte (réglage
-  `net.netfilter.nf_log_all_netns`), et son journal n'est pas lisible depuis un conteneur ;
-- `log prefix "fw: " group 0` remet les paquets à **nflog**, où un programme vient les lire :
-  **`tcpdump -n -i nflog:0`**. C'est la forme à utiliser dans ce TP.
-
-`log` n'est pas un verdict : on le fait suivre d'un `drop` ou d'un `reject`. Pour ne pas remplir
-le journal, on le limite : `limit rate 5/minute log prefix "fw: " group 0` journalise cinq
-paquets d'un coup au plus, puis un toutes les 12 secondes ; les autres continuent vers la règle
-suivante sans être journalisés. L'usage est de réunir les deux dans une chaîne régulière, où
-l'on saute en dernière règle des chaînes concernées :
-
-```
-nft add chain inet filter logdrop
-nft 'add rule inet filter logdrop limit rate 5/minute log prefix "fw: " group 0'
-nft add rule inet filter logdrop counter drop
-nft add rule inet filter forward jump logdrop
-```
-
-Le préfixe contient des guillemets : dans un shell, toute la règle se protège par des
-apostrophes.
 """)
             + info_subtitle(tr("Filtrer ce qui sort : la chaîne output"), tag="output")
             + tr("""
@@ -724,7 +728,7 @@ rien du tout, le port 8080 du serveur reste fermé. Les erreurs ICMP utiles (*po
 *time exceeded*…) reviennent par la règle à états, puisqu'elles sont `related` ; un `ping` ne
 traverse que si une règle accepte ses `echo-request`.
 
-### @@sec:zone-chains@@ Structurer : une chaîne par couple de zones
+### @@sec:zone-chains@@ Structurer : une chaîne par couple de zones (pour aller plus loin)
 
 Quand les règles se multiplient, on range celles de chaque couple (zone source, zone
 destination) dans une **chaîne régulière**, et la chaîne `forward` ne fait plus qu'aiguiller :
@@ -792,7 +796,7 @@ nft add rule inet filter prerouting fib saddr . iif oif missing drop
 Cette vérification suppose un routage symétrique : chaque réseau n'est joint que par une
 interface.
 
-### @@sec:forward-nat@@ Quand le routeur traduit aussi les adresses
+### @@sec:forward-nat@@ Quand le routeur traduit aussi les adresses (pour aller plus loin)
 
 Un routeur fait souvent aussi de la traduction d'adresses (NAT), dans des chaînes de type `nat`.
 La chaîne `forward` voit un paquet **après** le changement de son adresse de destination (fait
@@ -861,7 +865,7 @@ coupe les échanges déjà en cours que si elle est placée **avant la règle à
 elle ne voit plus que les ouvertures. On construit ainsi un bannissement temporaire, une limite
 par adresse ou un *port knocking*.
 
-### @@sec:vmaps@@ Les dictionnaires de verdicts
+### @@sec:vmaps@@ Les dictionnaires de verdicts (pour aller plus loin)
 
 Un **dictionnaire de verdicts** (*verdict map*, `vmap`) associe un verdict à chaque valeur d'un
 champ, en une seule consultation :
@@ -873,6 +877,47 @@ nft 'add rule inet filter input ct state vmap { established : accept, related : 
 ```
 
 Un paquet dont le champ n'est pas une clé du dictionnaire passe à la règle suivante.
+""")
+            + info_subtitle(tr("Compter et journaliser"), tag="logging")
+            + tr("""
+
+### @@sec:counters@@ Compter
+
+**`counter`** compte les paquets et les octets qui atteignent cet endroit de la règle :
+`tcp dport 25 counter reject`. `nft list ruleset` affiche alors `counter packets 3 bytes 180` sur
+la règle : c'est le moyen le plus simple de savoir **quelle règle** a vu un paquet. Pour compter
+ce que la politique d'une chaîne détruit, on termine la chaîne par une règle `counter drop`. Les
+compteurs des règles se remettent à zéro avec `nft reset rules` (`nft reset counters` ne
+concerne que les compteurs nommés, déclarés par `nft add counter`).
+
+### @@sec:log@@ Journaliser
+
+**`log`** produit une ligne par paquet (interface, adresses, protocole, ports). Il existe sous
+deux formes :
+
+- `log prefix "fw: "` écrit dans le **journal du noyau**, lu sur une vraie machine avec
+  `dmesg -w` ou `journalctl -k -f`. **Dans un conteneur, cette forme ne donne rien** : par défaut
+  le noyau ne journalise ainsi que les paquets de la machine hôte (réglage
+  `net.netfilter.nf_log_all_netns`), et son journal n'est pas lisible depuis un conteneur ;
+- `log prefix "fw: " group 0` remet les paquets à **nflog**, où un programme vient les lire :
+  **`tcpdump -n -i nflog:0`**. C'est la forme à utiliser dans ce TP.
+
+`log` n'est pas un verdict : on le fait suivre d'un `drop` ou d'un `reject`. Pour ne pas remplir
+le journal, on le limite : `limit rate 5/minute log prefix "fw: " group 0` journalise cinq
+paquets d'un coup au plus, puis un toutes les 12 secondes ; les autres continuent vers la règle
+suivante sans être journalisés (`nft list ruleset` affiche la rafale par défaut :
+`limit rate 5/minute burst 5 packets`). L'usage est de réunir les deux dans une chaîne
+régulière, où l'on saute en dernière règle des chaînes concernées :
+
+```
+nft add chain inet filter logdrop
+nft 'add rule inet filter logdrop limit rate 5/minute log prefix "fw: " group 0'
+nft add rule inet filter logdrop counter drop
+nft add rule inet filter forward jump logdrop
+```
+
+Le préfixe contient des guillemets : dans un shell, toute la règle se protège par des
+apostrophes.
 """)
             + info_subtitle(tr("Observer et tester"), tag="testing")
             + tr("""
@@ -899,7 +944,7 @@ pare-feu.
 | symptôme | cause probable |
 |----------|----------------|
 | `Connection timed out`, `100% packet loss`, après le délai | un paquet est **détruit** (`drop`), à l'aller ou au retour |
-| `Connection refused`, immédiat | un `reject`, ou aucun serveur sur ce port |
+| `Connection refused` (`nc`, `ssh`) ou `Could not connect to server` (`curl`), immédiat | un `reject`, ou aucun serveur sur ce port |
 | `Could not resolve host`, `Temporary failure in name resolution` | le **DNS** ne répond pas : la question ou la réponse est filtrée. Essayez avec l'adresse |
 | `ping: sendmsg: Operation not permitted`, avec `Destination Port Unreachable` venant de la machine elle-même | un `reject` dans sa propre chaîne `output` (un `drop` n'y donne que `100% packet loss`) |
 | `no servers could be reached` (`dig`) | la question DNS ou sa réponse est détruite |
@@ -937,7 +982,6 @@ nft monitor trace
 ```
 trace id a95ea7ef inet filter forward packet: iif "eth2" ip saddr 192.0.2.10 … tcp dport 8080 …
 trace id a95ea7ef inet filter forward rule ip saddr 192.0.2.10 meta nftrace set 1 (verdict continue)
-trace id a95ea7ef inet filter forward verdict continue
 trace id a95ea7ef inet filter forward policy drop
 ```
 
@@ -986,8 +1030,9 @@ Supprimez la règle de trace quand vous avez fini.
   n'est jamais consultée (`nft insert rule`, ou `handle`) ;
 - **se couper l'accès** : sur un routeur administré à distance, une chaîne `input` en `policy
   drop` sans règle pour SSH coupe la session en cours. Chargez un fichier complet, d'un bloc ;
-- **`flush ruleset`** efface **toutes** les tables, pas seulement les vôtres, et les règles
-  tapées avec `nft` disparaissent au redémarrage.
+- **`flush ruleset`** efface **toutes** les tables, pas seulement les vôtres : pour ne remplacer
+  que la sienne, le fichier commence par `destroy table inet filter` au lieu de `flush ruleset`.
+  Les règles tapées avec `nft` disparaissent au redémarrage.
 """)
             + info_subtitle(tr("Aide-mémoire"), tag="cheatsheet")
             + tr("""
@@ -1000,7 +1045,7 @@ Supprimez la règle de trace quand vous avez fini.
 | critères | `iif lo`, `iifname eth2`, `oifname eth0`, `ip saddr A`, `ip daddr A`, `tcp dport 80`, `udp sport 53`, `icmp type echo-request`, `ct state established,related` |
 | verdicts et actions | `accept`, `drop`, `reject`, `jump chaine`, `counter`, `log prefix "…" group 0` (lu avec `tcpdump -n -i nflog:0`) |
 | ensembles | `tcp dport { 80, 8080 }`, `nft 'add set inet filter banned { type ipv4_addr; flags dynamic,timeout; timeout 60s; }'`, `ip saddr @banned drop`, `add @banned { ip saddr }`, `nft list set inet filter banned`, `nft flush set inet filter banned` |
-| fichier | `nft -c -f /root/firewall.nft` (vérifier), `nft -f /root/firewall.nft` (charger ; le fichier commence par `flush ruleset`), `nft -s list ruleset > /root/firewall.nft` (sauvegarder) |
+| fichier | `nft -c -f /root/firewall.nft` (vérifier), `nft -f /root/firewall.nft` (charger ; le fichier commence par `flush ruleset`), `{ echo 'flush ruleset'; nft -s list ruleset; } > /root/firewall.nft` (sauvegarder) |
 | tout effacer | `nft flush chain inet filter forward`, `nft delete table inet filter`, `nft flush ruleset` |
 | tests | `ping -c 2 -W 1 A`, `curl -m 3 http://A/`, `dig @S nom +time=1 +tries=1`, `nc -v -w 3 A 25`, `ss -tulnp`, `tcpdump -n -i eth0 icmp or port 80` |
 | suivre un paquet | `… counter …` puis `nft list ruleset` ; `meta nftrace set 1` et `nft monitor trace` |
@@ -2147,8 +2192,9 @@ deux formes :
 `log` n'est pas un verdict : on le fait suivre d'un `drop` ou d'un `reject`. Pour ne pas remplir
 le journal, on le limite : `limit rate 5/minute log prefix "fw: " group 0` journalise cinq
 paquets d'un coup au plus, puis un toutes les 12 secondes ; les autres continuent vers la règle
-suivante sans être journalisés. L'usage est de réunir les deux dans une chaîne régulière, où
-l'on saute en dernière règle des chaînes concernées :
+suivante sans être journalisés (`nft list ruleset` affiche la rafale par défaut :
+`limit rate 5/minute burst 5 packets`). L'usage est de réunir les deux dans une chaîne
+régulière, où l'on saute en dernière règle des chaînes concernées :
 
 ```
 nft add chain inet filter logdrop
@@ -2183,8 +2229,9 @@ forms:
 
 `log` is not a verdict: follow it with a `drop` or a `reject`. So as not to fill the log, limit
 it: `limit rate 5/minute log prefix "fw: " group 0` logs five packets in a burst at most, then
-one every 12 seconds; the others go on to the next rule without being logged. The usual way is
-to put both in a regular chain, jumped to as the last rule of the chains concerned:
+one every 12 seconds; the others go on to the next rule without being logged (`nft list ruleset`
+shows the default burst: `limit rate 5/minute burst 5 packets`). The usual way is to put both in a
+regular chain, jumped to as the last rule of the chains concerned:
 
 ```
 nft add chain inet filter logdrop
@@ -2228,8 +2275,9 @@ The prefix holds double quotes: in a shell, the whole rule is protected by singl
   n'est jamais consultée (`nft insert rule`, ou `handle`) ;
 - **se couper l'accès** : sur un routeur administré à distance, une chaîne `input` en `policy
   drop` sans règle pour SSH coupe la session en cours. Chargez un fichier complet, d'un bloc ;
-- **`flush ruleset`** efface **toutes** les tables, pas seulement les vôtres, et les règles
-  tapées avec `nft` disparaissent au redémarrage.
+- **`flush ruleset`** efface **toutes** les tables, pas seulement les vôtres : pour ne remplacer
+  que la sienne, le fichier commence par `destroy table inet filter` au lieu de `flush ruleset`.
+  Les règles tapées avec `nft` disparaissent au redémarrage.
 """: """
 
 ### @@sec:principles@@ The principles
@@ -2261,8 +2309,9 @@ The prefix holds double quotes: in a shell, the whole rule is protected by singl
   never consulted (`nft insert rule`, or `handle`);
 - **locking oneself out**: on a router administered remotely, an `input` chain with `policy
   drop` and no rule for SSH cuts the session in progress. Load a complete file, in one go;
-- **`flush ruleset`** erases **all** the tables, not only yours, and the rules typed with `nft`
-  are gone after a reboot.
+- **`flush ruleset`** erases **all** the tables, not only yours: to replace only one's own, the
+  file starts with `destroy table inet filter` instead of `flush ruleset`. The rules typed with
+  `nft` are gone after a reboot.
 """,
         """
 
@@ -2284,12 +2333,13 @@ suivante.
 
 | règle | réponse envoyée à l'émetteur |
 |-------|------------------------------|
-| `reject` | un message ICMP *port unreachable* (`nft list ruleset` affiche la forme complète, `reject with icmp port-unreachable`, ou `icmpx` quand la règle ne dit pas la version d'IP) |
+| `reject` | un message ICMP *port unreachable* (`nft list ruleset` réaffiche `reject`, ou `reject with icmp port-unreachable` quand la règle nomme une adresse IPv4) |
 | `reject with tcp reset` | un segment TCP RST : ce que répond une machine sans pare-feu dont le port est fermé (TCP seulement) |
 | `reject with icmpx admin-prohibited` | l'erreur « interdit par l'administrateur », en ICMP ou en ICMPv6 selon le paquet |
 
-Côté client, l'erreur est `Connection refused` avec la réponse par défaut ou un RST, `No route to
-host` avec `admin-prohibited`.
+Côté client, `nc` et `ssh` disent `Connection refused` avec la réponse par défaut ou un RST,
+`No route to host` avec `admin-prohibited` ; `curl` dit `Could not connect to server` dans tous
+les cas.
 
 ### @@sec:drop-or-reject@@ Détruire ou refuser ?
 
@@ -2304,7 +2354,7 @@ différence entre `drop` et `reject` se voit dans le programme :
 
 | programme | avec `drop` | avec `reject` |
 |-----------|-------------|---------------|
-| une connexion TCP (`nc`, `curl`) | rien ne signale le blocage : le programme attend son délai (`timed out`) | échec immédiat : `Connection refused` |
+| une connexion TCP (`nc`, `curl`) | rien ne signale le blocage : le programme attend son délai (`timed out`) | échec immédiat : `Connection refused` (`nc`), `Could not connect to server` (`curl`) |
 | `ping` | `100% packet loss`, sans autre message | `Destination Port Unreachable` venant de la machine elle-même, et `ping: sendmsg: Operation not permitted` |
 
 Le message d'erreur d'un `reject` est fabriqué par le noyau et **revient au programme par
@@ -2329,12 +2379,13 @@ A rule without a verdict (`counter`, `log`…) acts, then lets the packet go on 
 
 | rule | answer sent to the sender |
 |------|---------------------------|
-| `reject` | an ICMP *port unreachable* message (`nft list ruleset` prints the full form, `reject with icmp port-unreachable`, or `icmpx` when the rule does not say the IP version) |
+| `reject` | an ICMP *port unreachable* message (`nft list ruleset` prints `reject`, or `reject with icmp port-unreachable` when the rule names an IPv4 address) |
 | `reject with tcp reset` | a TCP RST segment: what a machine without a firewall answers when the port is closed (TCP only) |
 | `reject with icmpx admin-prohibited` | the "administratively prohibited" error, in ICMP or in ICMPv6 according to the packet |
 
-On the client side, the error is `Connection refused` with the default answer or a RST, `No
-route to host` with `admin-prohibited`.
+On the client side, `nc` and `ssh` say `Connection refused` with the default answer or a RST,
+`No route to host` with `admin-prohibited`; `curl` says `Could not connect to server` in every
+case.
 
 ### @@sec:drop-or-reject@@ Drop or reject?
 
@@ -2349,7 +2400,7 @@ difference between `drop` and `reject` shows in the program:
 
 | program | with `drop` | with `reject` |
 |---------|-------------|---------------|
-| a TCP connection (`nc`, `curl`) | nothing signals the blockage: the program waits for its timeout (`timed out`) | immediate failure: `Connection refused` |
+| a TCP connection (`nc`, `curl`) | nothing signals the blockage: the program waits for its timeout (`timed out`) | immediate failure: `Connection refused` (`nc`), `Could not connect to server` (`curl`) |
 | `ping` | `100% packet loss`, with no other message | `Destination Port Unreachable` coming from the machine itself, and `ping: sendmsg: Operation not permitted` |
 
 The error message of a `reject` is built by the kernel and **comes back to the program through
@@ -2494,7 +2545,7 @@ rien du tout, le port 8080 du serveur reste fermé. Les erreurs ICMP utiles (*po
 *time exceeded*…) reviennent par la règle à états, puisqu'elles sont `related` ; un `ping` ne
 traverse que si une règle accepte ses `echo-request`.
 
-### @@sec:zone-chains@@ Structurer : une chaîne par couple de zones
+### @@sec:zone-chains@@ Structurer : une chaîne par couple de zones (pour aller plus loin)
 
 Quand les règles se multiplient, on range celles de chaque couple (zone source, zone
 destination) dans une **chaîne régulière**, et la chaîne `forward` ne fait plus qu'aiguiller :
@@ -2562,7 +2613,7 @@ nft add rule inet filter prerouting fib saddr . iif oif missing drop
 Cette vérification suppose un routage symétrique : chaque réseau n'est joint que par une
 interface.
 
-### @@sec:forward-nat@@ Quand le routeur traduit aussi les adresses
+### @@sec:forward-nat@@ Quand le routeur traduit aussi les adresses (pour aller plus loin)
 
 Un routeur fait souvent aussi de la traduction d'adresses (NAT), dans des chaînes de type `nat`.
 La chaîne `forward` voit un paquet **après** le changement de son adresse de destination (fait
@@ -2609,7 +2660,7 @@ opens nothing at all, port 8080 of the server stays closed. The useful ICMP erro
 unreachable*, *time exceeded*…) come back through the stateful rule, since they are `related`; a
 `ping` only crosses when a rule accepts its `echo-request` packets.
 
-### @@sec:zone-chains@@ Structuring: one chain per pair of zones
+### @@sec:zone-chains@@ Structuring: one chain per pair of zones (going further)
 
 When rules pile up, those of each pair (source zone, destination zone) are put in a **regular
 chain**, and the `forward` chain only dispatches:
@@ -2676,7 +2727,7 @@ nft add rule inet filter prerouting fib saddr . iif oif missing drop
 
 This check assumes symmetric routing: each network is reached through one interface only.
 
-### @@sec:forward-nat@@ When the router also translates addresses
+### @@sec:forward-nat@@ When the router also translates addresses (going further)
 
 A router often does address translation (NAT) too, in chains of type `nat`. The `forward` chain
 sees a packet **after** the change of its destination address (done in `prerouting`) and
@@ -2835,7 +2886,7 @@ pare-feu.
 | symptôme | cause probable |
 |----------|----------------|
 | `Connection timed out`, `100% packet loss`, après le délai | un paquet est **détruit** (`drop`), à l'aller ou au retour |
-| `Connection refused`, immédiat | un `reject`, ou aucun serveur sur ce port |
+| `Connection refused` (`nc`, `ssh`) ou `Could not connect to server` (`curl`), immédiat | un `reject`, ou aucun serveur sur ce port |
 | `Could not resolve host`, `Temporary failure in name resolution` | le **DNS** ne répond pas : la question ou la réponse est filtrée. Essayez avec l'adresse |
 | `ping: sendmsg: Operation not permitted`, avec `Destination Port Unreachable` venant de la machine elle-même | un `reject` dans sa propre chaîne `output` (un `drop` n'y donne que `100% packet loss`) |
 | `no servers could be reached` (`dig`) | la question DNS ou sa réponse est détruite |
@@ -2873,7 +2924,6 @@ nft monitor trace
 ```
 trace id a95ea7ef inet filter forward packet: iif "eth2" ip saddr 192.0.2.10 … tcp dport 8080 …
 trace id a95ea7ef inet filter forward rule ip saddr 192.0.2.10 meta nftrace set 1 (verdict continue)
-trace id a95ea7ef inet filter forward verdict continue
 trace id a95ea7ef inet filter forward policy drop
 ```
 
@@ -2910,7 +2960,7 @@ listening ports: a closed port answers `Connection refused` even without a firew
 | symptom | likely cause |
 |---------|--------------|
 | `Connection timed out`, `100% packet loss`, after the timeout | a packet is **dropped**, on the way out or on the way back |
-| `Connection refused`, at once | a `reject`, or no server on that port |
+| `Connection refused` (`nc`, `ssh`) or `Could not connect to server` (`curl`), at once | a `reject`, or no server on that port |
 | `Could not resolve host`, `Temporary failure in name resolution` | the **DNS** does not answer: the question or the reply is filtered. Try with the address |
 | `ping: sendmsg: Operation not permitted`, with `Destination Port Unreachable` coming from the machine itself | a `reject` in its own `output` chain (a `drop` there only gives `100% packet loss`) |
 | `no servers could be reached` (`dig`) | the DNS question or its reply is dropped |
@@ -2947,7 +2997,6 @@ nft monitor trace
 ```
 trace id a95ea7ef inet filter forward packet: iif "eth2" ip saddr 192.0.2.10 … tcp dport 8080 …
 trace id a95ea7ef inet filter forward rule ip saddr 192.0.2.10 meta nftrace set 1 (verdict continue)
-trace id a95ea7ef inet filter forward verdict continue
 trace id a95ea7ef inet filter forward policy drop
 ```
 
@@ -3023,7 +3072,7 @@ coupe les échanges déjà en cours que si elle est placée **avant la règle à
 elle ne voit plus que les ouvertures. On construit ainsi un bannissement temporaire, une limite
 par adresse ou un *port knocking*.
 
-### @@sec:vmaps@@ Les dictionnaires de verdicts
+### @@sec:vmaps@@ Les dictionnaires de verdicts (pour aller plus loin)
 
 Un **dictionnaire de verdicts** (*verdict map*, `vmap`) associe un verdict à chaque valeur d'un
 champ, en une seule consultation :
@@ -3095,7 +3144,7 @@ cuts the exchanges already in progress when it is placed **before the stateful r
 it, it only sees the openings. This is how a temporary ban, a limit per address or *port
 knocking* are built.
 
-### @@sec:vmaps@@ Verdict maps
+### @@sec:vmaps@@ Verdict maps (going further)
 
 A **verdict map** (`vmap`) associates a verdict with each value of a field, in a single lookup:
 
@@ -3263,7 +3312,7 @@ prevent a machine from finding the MAC address of its neighbours.
 """,
         """
 
-Un **pare-feu** applique une politique aux paquets : les accepter, les détruire ou les refuser.
+Un **pare-feu** rend un **verdict** sur chaque paquet : l'accepter, le détruire ou le refuser.
 Sous Linux il s'écrit avec **nftables** (commande **`nft`**) : des règles accrochées aux points
 de passage des paquets dans le noyau, que fournit **Netfilter**. Ce cours rappelle d'abord
 l'essentiel de nftables, puis traite ce qui fait l'objet de ce TP : filtrer ce qui **sort**
@@ -3274,7 +3323,9 @@ d'une machine et, surtout, ce qui **traverse un routeur**. Les machines du TP on
 s'appuient sur les sections @@ref:hooks@@ à @@ref:conntrack@@ ; la question 4 (la chaîne
 `output`) sur les sections @@ref:verdicts@@ et @@ref:output@@ ; les questions 5 et 6 (le routeur)
 sur les sections @@ref:chain-roles@@ et @@ref:forward@@ ; la question 7 sur la
-section @@ref:sets@@ (les ensembles). La section @@ref:testing@@ sert tout au long du TP.
+section @@ref:sets@@ (les ensembles). La section @@ref:testing@@ sert tout au long du TP, avec les
+compteurs et le journal de la section @@ref:logging@@ pour savoir quelle règle a vu un paquet. Les
+sous-sections marquées « pour aller plus loin » ne servent pas au TP.
 
 ### @@sec:two-places@@ Deux places pour un pare-feu
 
@@ -3316,7 +3367,7 @@ interdit**. On l'obtient avec une politique par défaut `drop` et une règle par
 jamais l'inverse.
 """: """
 
-A **firewall** applies a policy to packets: accept them, drop them or reject them. Under Linux
+A **firewall** gives each packet a **verdict**: accept it, drop it or reject it. Under Linux
 it is written with **nftables** (the **`nft`** command): rules hooked to the places packets go
 through in the kernel, provided by **Netfilter**. This course first recalls the essentials of
 nftables, then deals with the subject of this lab: filtering what **leaves** a machine and,
@@ -3327,7 +3378,9 @@ above all, what **crosses a router**. The machines of the lab have nftables 1.1.
 rely on sections @@ref:hooks@@ to @@ref:conntrack@@; question 4 (the `output` chain) on
 sections @@ref:verdicts@@ and @@ref:output@@; questions 5 and 6 (the router) on
 sections @@ref:chain-roles@@ and @@ref:forward@@; question 7 on section @@ref:sets@@ (sets).
-Section @@ref:testing@@ is useful throughout the lab.
+Section @@ref:testing@@ is useful throughout the lab, with the counters and the log of
+section @@ref:logging@@ to find which rule saw a packet. The sub-sections marked "going further" are
+not needed for the lab.
 
 ### @@sec:two-places@@ Two places for a firewall
 
@@ -3389,9 +3442,10 @@ ensemble de valeurs ou plusieurs règles.
 | `ct state established,related`, `ct state new` | état dans le suivi de connexion (section @@ref:conntrack@@) |
 
 **`iif` ou `iifname` ?** `iif lo` compare le numéro (l'index) de l'interface : c'est rapide,
-mais l'interface doit exister quand la règle est chargée. `iifname eth0` compare son nom : un
-peu plus lent, mais valable pour une interface qui n'existe pas encore. `nft list ruleset`
-réaffiche les noms entre guillemets (`iifname "eth0"`).
+mais l'interface doit exister quand la règle est chargée, et une interface supprimée puis
+recréée (un tunnel, une interface `ppp`) reçoit un autre numéro, que la règle ne suit pas.
+`iifname eth0` compare son nom : un peu plus lent, mais valable pour une interface qui n'existe
+pas encore. `nft list ruleset` réaffiche les noms entre guillemets (`iifname "eth0"`).
 
 ### @@sec:values@@ Les formes de valeur
 
@@ -3442,9 +3496,10 @@ a set of values or several rules.
 | `ct state established,related`, `ct state new` | state in connection tracking (section @@ref:conntrack@@) |
 
 **`iif` or `iifname`?** `iif lo` compares the number (the index) of the interface: it is fast,
-but the interface must exist when the rule is loaded. `iifname eth0` compares its name: a little
-slower, but valid for an interface that does not exist yet. `nft list ruleset` prints the names
-between double quotes (`iifname "eth0"`).
+but the interface must exist when the rule is loaded, and an interface deleted then created again
+(a tunnel, a `ppp` interface) gets another number, which the rule does not follow. `iifname eth0`
+compares its name: a little slower, but valid for an interface that does not exist yet.
+`nft list ruleset` prints the names between double quotes (`iifname "eth0"`).
 
 ### @@sec:values@@ The forms of a value
 
@@ -3486,7 +3541,15 @@ libres ; `filter`, `input` ou `forward` ne sont que des habitudes.
 ### @@sec:base-chains@@ Tables et chaînes de base
 
 Une **chaîne de base** est accrochée à un hook. Sa déclaration donne son **type**, son **hook**,
-sa **priorité** et sa **politique**. Une même table peut porter une chaîne par hook :
+sa **priorité** et sa **politique**, entre accolades après le nom de la chaîne et celui de sa
+table :
+
+```
+nft add table <famille> <table>
+nft 'add chain <famille> <table> <chaîne> { type <type> hook <hook> priority <priorité>; policy <politique>; }'
+```
+
+Par exemple, une table `inet filter` qui porte une chaîne par hook de filtrage :
 
 ```
 nft add table inet filter
@@ -3517,39 +3580,71 @@ passe à la chaîne suivante, puis aux hooks suivants, qui peuvent encore le dé
 
 ### @@sec:regular-chains@@ Les chaînes régulières
 
-Une **chaîne régulière** n'a ni hook, ni type, ni politique (`nft add chain inet filter
-int_ext`). Elle ne voit que les paquets qu'une règle lui envoie, par **`jump`** ou par
-**`goto`**, depuis une autre chaîne de la même table. À la fin d'une chaîne atteinte par `jump`,
-l'évaluation **reprend dans la chaîne appelante**, à la règle qui suit le saut ; avec `goto`,
-elle n'y revient pas. Ces chaînes servent à structurer un jeu de règles : une chaîne par couple
-de zones sur un routeur (section @@ref:zone-chains@@), une chaîne « journaliser puis détruire »
-(section @@ref:logging@@).
+Une **chaîne régulière** n'a ni hook, ni type, ni politique : elle se déclare par son seul nom,
+
+```
+nft add chain <famille> <table> <chaîne>
+```
+
+par exemple `nft add chain inet filter int_ext`. Elle ne voit que les paquets qu'une règle lui
+envoie, par **`jump`** ou par **`goto`**, depuis une autre chaîne de la même table. À la fin
+d'une chaîne atteinte par `jump`, l'évaluation **reprend dans la chaîne appelante**, à la règle
+qui suit le saut ; avec `goto`, elle n'y revient pas. Ces chaînes servent à structurer un jeu de
+règles : une chaîne par couple de zones sur un routeur (section @@ref:zone-chains@@), une chaîne
+« journaliser puis détruire » (section @@ref:logging@@).
 
 ### @@sec:rules@@ Les règles : l'ordre compte
 
 Une **règle** est une suite d'expressions évaluées **de gauche à droite** : des critères
 (section @@ref:selectors@@), puis des actions et, le plus souvent, un verdict
-(section @@ref:verdicts@@). Dès qu'un critère n'est pas satisfait, le paquet passe à la règle
-suivante. Les règles d'une chaîne sont évaluées **dans l'ordre** ; la première règle satisfaite
-qui porte un verdict décide, et les suivantes ne sont pas consultées : une règle `accept` placée
-après une règle `reject` qui couvre les mêmes paquets ne sert à rien. L'ordre se choisit à
-l'ajout :
+(section @@ref:verdicts@@) :
+
+```
+nft add rule <famille> <table> <chaîne> <critères…> <actions…> <verdict>
+```
+
+par exemple `nft add rule inet filter input tcp dport 22 counter accept`. Dès qu'un critère n'est
+pas satisfait, le paquet passe à la règle suivante. Les règles d'une chaîne sont évaluées **dans
+l'ordre** ; la première règle satisfaite qui porte un verdict décide, et les suivantes ne sont
+pas consultées : une règle `accept` placée après une règle `reject` qui couvre les mêmes paquets
+ne sert à rien. L'ordre se choisit à l'ajout :
 
 ```
 nft add rule inet filter input iif lo accept           # à la FIN de la chaîne
 nft insert rule inet filter input iif lo accept        # au DÉBUT
-nft -a list ruleset                                    # affiche le numéro (handle) de chaque règle
-nft insert rule inet filter input handle 7 …           # avant la règle 7 (add rule … handle 7 : après)
-nft replace rule inet filter input handle 7 …          # remplace la règle 7
-nft delete rule inet filter input handle 7             # supprime la règle 7
+```
+
+Pour viser un autre endroit, on désigne une règle par son **handle**, que `nft -a` affiche en fin
+de ligne :
+
+```
+ext1:~# nft -a list chain inet filter input
+table inet filter {
+    chain input { # handle 1
+        type filter hook input priority filter; policy drop;
+        iif "lo" accept # handle 2
+        tcp dport 22 accept # handle 3
+        tcp dport 80 accept # handle 4
+        ip saddr 192.0.2.7 drop # handle 5
+    }
+}
+```
+
+Les commandes suivantes visent la règle 5 de cette chaîne :
+
+```
+nft insert rule inet filter input handle 5 …           # avant la règle 5 (add rule … handle 5 : après)
+nft replace rule inet filter input handle 5 …          # remplace la règle 5
+nft delete rule inet filter input handle 5             # supprime la règle 5
 nft flush chain inet filter output                     # vide une chaîne (sa politique reste)
 nft delete table inet filter                           # supprime la table et tout son contenu
 ```
 
 Le **handle** d'une règle est un numéro que le noyau lui attribue et qui ne change plus : ce
-n'est pas un numéro de ligne. **Le shell passe avant `nft`** : dès qu'une commande contient des
-accolades, un point-virgule, des guillemets ou un `*`, entourez d'apostrophes tout ce qui suit
-`nft`.
+n'est pas un numéro de ligne. Un handle qui n'existe pas donne
+`Error: Could not process rule: No such file or directory`. **Le shell passe avant `nft`** : dès
+qu'une commande contient des accolades, un point-virgule, des guillemets ou un `*`, entourez
+d'apostrophes tout ce qui suit `nft`.
 
 ### @@sec:files@@ Un pare-feu dans un fichier
 
@@ -3578,8 +3673,8 @@ table inet filter {
 - le fichier commence par **`flush ruleset`** : sans cela, le recharger ajouterait ses règles
   une seconde fois, à la suite des premières ;
 - `define` nomme une valeur, reprise par `$NOM` ;
-- `nft -s list ruleset > /root/firewall.nft` écrit un tel fichier à partir des règles en place
-  (ajoutez-lui `flush ruleset` en tête) ;
+- `{ echo 'flush ruleset'; nft -s list ruleset; } > /root/firewall.nft` écrit un tel fichier
+  à partir des règles en place, `flush ruleset` en tête ;
 - les règles tapées avec `nft` sont **volatiles** : elles disparaissent au redémarrage. Sous
   Debian, le service `nftables` charge `/etc/nftables.conf` au démarrage.
 """: """
@@ -3592,7 +3687,14 @@ habits.
 ### @@sec:base-chains@@ Tables and base chains
 
 A **base chain** is attached to a hook. Its declaration gives its **type**, its **hook**, its
-**priority** and its **policy**. One table can carry one chain per hook:
+**priority** and its **policy**, in braces after the name of the chain and that of its table:
+
+```
+nft add table <family> <table>
+nft 'add chain <family> <table> <chain> { type <type> hook <hook> priority <priority>; policy <policy>; }'
+```
+
+For example, an `inet filter` table carrying one chain per filtering hook:
 
 ```
 nft add table inet filter
@@ -3623,36 +3725,71 @@ cannot be "rescued" by another.
 
 ### @@sec:regular-chains@@ Regular chains
 
-A **regular chain** has no hook, no type and no policy (`nft add chain inet filter int_ext`).
-It only sees the packets a rule sends to it, with **`jump`** or **`goto`**, from another chain
-of the same table. At the end of a chain reached by `jump`, evaluation **resumes in the calling
-chain**, at the rule following the jump; with `goto`, it does not come back. These chains give
-a ruleset its structure: one chain per pair of zones on a router
-(section @@ref:zone-chains@@), a "log then drop" chain (section @@ref:logging@@).
+A **regular chain** has no hook, no type and no policy: it is declared by its name alone,
+
+```
+nft add chain <family> <table> <chain>
+```
+
+for example `nft add chain inet filter int_ext`. It only sees the packets a rule sends to it,
+with **`jump`** or **`goto`**, from another chain of the same table. At the end of a chain
+reached by `jump`, evaluation **resumes in the calling chain**, at the rule following the jump;
+with `goto`, it does not come back. These chains give a ruleset its structure: one chain per pair
+of zones on a router (section @@ref:zone-chains@@), a "log then drop" chain
+(section @@ref:logging@@).
 
 ### @@sec:rules@@ Rules: order matters
 
 A **rule** is a sequence of expressions evaluated **from left to right**: selectors
 (section @@ref:selectors@@), then actions and, most often, a verdict
-(section @@ref:verdicts@@). As soon as a selector does not match, the packet goes on to the next
-rule. The rules of a chain are evaluated **in order**; the first matching rule that carries a
-verdict decides, and the following ones are not consulted: an `accept` rule placed after a
-`reject` rule covering the same packets is useless. The order is chosen when the rule is added:
+(section @@ref:verdicts@@):
+
+```
+nft add rule <family> <table> <chain> <selectors…> <actions…> <verdict>
+```
+
+for example `nft add rule inet filter input tcp dport 22 counter accept`. As soon as a selector
+does not match, the packet goes on to the next rule. The rules of a chain are evaluated **in
+order**; the first matching rule that carries a verdict decides, and the following ones are not
+consulted: an `accept` rule placed after a `reject` rule covering the same packets is useless.
+The order is chosen when the rule is added:
 
 ```
 nft add rule inet filter input iif lo accept           # at the END of the chain
 nft insert rule inet filter input iif lo accept        # at the BEGINNING
-nft -a list ruleset                                    # prints the number (handle) of each rule
-nft insert rule inet filter input handle 7 …           # before rule 7 (add rule … handle 7: after)
-nft replace rule inet filter input handle 7 …          # replaces rule 7
-nft delete rule inet filter input handle 7             # deletes rule 7
+```
+
+To aim at another place, designate a rule by its **handle**, which `nft -a` shows at the end of
+the line:
+
+```
+ext1:~# nft -a list chain inet filter input
+table inet filter {
+    chain input { # handle 1
+        type filter hook input priority filter; policy drop;
+        iif "lo" accept # handle 2
+        tcp dport 22 accept # handle 3
+        tcp dport 80 accept # handle 4
+        ip saddr 192.0.2.7 drop # handle 5
+    }
+}
+```
+
+The following commands aim at rule 5 of this chain:
+
+```
+nft insert rule inet filter input handle 5 …           # before rule 5 (add rule … handle 5: after)
+nft replace rule inet filter input handle 5 …          # replaces rule 5
+nft delete rule inet filter input handle 5             # deletes rule 5
 nft flush chain inet filter output                     # empties a chain (its policy stays)
 nft delete table inet filter                           # deletes the table and all its content
 ```
 
 The **handle** of a rule is a number the kernel gives it and that never changes afterwards: it
-is not a line number. **The shell comes before `nft`**: as soon as a command holds braces, a
-semicolon, double quotes or a `*`, put single quotes around everything that follows `nft`.
+is not a line number. A handle that does not exist gives
+`Error: Could not process rule: No such file or directory`. **The shell comes before `nft`**: as
+soon as a command holds braces, a semicolon, double quotes or a `*`, put single quotes around
+everything that follows `nft`.
 
 ### @@sec:files@@ A firewall in a file
 
@@ -3681,8 +3818,8 @@ table inet filter {
 - the file starts with **`flush ruleset`**: without it, loading it again would add its rules a
   second time, after the first ones;
 - `define` names a value, used again as `$NAME`;
-- `nft -s list ruleset > /root/firewall.nft` writes such a file from the rules in place (add
-  `flush ruleset` at its top);
+- `{ echo 'flush ruleset'; nft -s list ruleset; } > /root/firewall.nft` writes such a file from
+  the rules in place, `flush ruleset` at its top;
 - the rules typed with `nft` are **volatile**: they are gone after a reboot. Under Debian, the
   `nftables` service loads `/etc/nftables.conf` at boot.
 """,
@@ -3696,7 +3833,7 @@ table inet filter {
 | critères | `iif lo`, `iifname eth2`, `oifname eth0`, `ip saddr A`, `ip daddr A`, `tcp dport 80`, `udp sport 53`, `icmp type echo-request`, `ct state established,related` |
 | verdicts et actions | `accept`, `drop`, `reject`, `jump chaine`, `counter`, `log prefix "…" group 0` (lu avec `tcpdump -n -i nflog:0`) |
 | ensembles | `tcp dport { 80, 8080 }`, `nft 'add set inet filter banned { type ipv4_addr; flags dynamic,timeout; timeout 60s; }'`, `ip saddr @banned drop`, `add @banned { ip saddr }`, `nft list set inet filter banned`, `nft flush set inet filter banned` |
-| fichier | `nft -c -f /root/firewall.nft` (vérifier), `nft -f /root/firewall.nft` (charger ; le fichier commence par `flush ruleset`), `nft -s list ruleset > /root/firewall.nft` (sauvegarder) |
+| fichier | `nft -c -f /root/firewall.nft` (vérifier), `nft -f /root/firewall.nft` (charger ; le fichier commence par `flush ruleset`), `{ echo 'flush ruleset'; nft -s list ruleset; } > /root/firewall.nft` (sauvegarder) |
 | tout effacer | `nft flush chain inet filter forward`, `nft delete table inet filter`, `nft flush ruleset` |
 | tests | `ping -c 2 -W 1 A`, `curl -m 3 http://A/`, `dig @S nom +time=1 +tries=1`, `nc -v -w 3 A 25`, `ss -tulnp`, `tcpdump -n -i eth0 icmp or port 80` |
 | suivre un paquet | `… counter …` puis `nft list ruleset` ; `meta nftrace set 1` et `nft monitor trace` |
@@ -3710,7 +3847,7 @@ table inet filter {
 | selectors | `iif lo`, `iifname eth2`, `oifname eth0`, `ip saddr A`, `ip daddr A`, `tcp dport 80`, `udp sport 53`, `icmp type echo-request`, `ct state established,related` |
 | verdicts and actions | `accept`, `drop`, `reject`, `jump chain`, `counter`, `log prefix "…" group 0` (read with `tcpdump -n -i nflog:0`) |
 | sets | `tcp dport { 80, 8080 }`, `nft 'add set inet filter banned { type ipv4_addr; flags dynamic,timeout; timeout 60s; }'`, `ip saddr @banned drop`, `add @banned { ip saddr }`, `nft list set inet filter banned`, `nft flush set inet filter banned` |
-| file | `nft -c -f /root/firewall.nft` (check), `nft -f /root/firewall.nft` (load; the file starts with `flush ruleset`), `nft -s list ruleset > /root/firewall.nft` (save) |
+| file | `nft -c -f /root/firewall.nft` (check), `nft -f /root/firewall.nft` (load; the file starts with `flush ruleset`), `{ echo 'flush ruleset'; nft -s list ruleset; } > /root/firewall.nft` (save) |
 | erase everything | `nft flush chain inet filter forward`, `nft delete table inet filter`, `nft flush ruleset` |
 | tests | `ping -c 2 -W 1 A`, `curl -m 3 http://A/`, `dig @S name +time=1 +tries=1`, `nc -v -w 3 A 25`, `ss -tulnp`, `tcpdump -n -i eth0 icmp or port 80` |
 | following a packet | `… counter …` then `nft list ruleset`; `meta nftrace set 1` and `nft monitor trace` |

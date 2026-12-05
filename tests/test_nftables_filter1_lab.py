@@ -956,7 +956,7 @@ def test_texts_and_instructor_fragments(lab, data, tmp_pub_dir):
     assert '- [11. Limiter le trafic (pour aller plus loin)](#limits)' in course
     assert '@@' not in course
     # the course says what the lab relies on (facts checked on a live host)
-    for needle in ("Couldn't connect to server", 'ping: sendmsg: Operation not permitted', "You must add 'flags interval'",
+    for needle in ('Could not connect to server', 'ping: sendmsg: Operation not permitted', "You must add 'flags interval'",
                    'flags interval', 'ip saddr . tcp dport @allowed', 'flags dynamic,timeout', 'meta skuid', 'oif "lo" accept'):
         assert needle in info, needle
     questions = list(grade.get_questions_ordered())

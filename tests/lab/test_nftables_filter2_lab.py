@@ -715,7 +715,7 @@ def test_cheat_answers_fill_every_form(lab, data, tmp_pub_dir):
 # ---------------------------------------------------------------------------
 
 #: the numbered sections of the course (level 1), in order; the questions refer to eight of them by tag
-_TAGS = ['zones', 'hooks', 'ruleset', 'selectors', 'conntrack', 'verdicts', 'logging', 'output', 'forward', 'sets',
+_TAGS = ['zones', 'hooks', 'ruleset', 'selectors', 'conntrack', 'verdicts', 'output', 'forward', 'sets', 'logging',
          'testing', 'practices', 'cheatsheet']
 #: sub-sections the texts refer to (the reading guide, cross-references inside the course)
 _SUB_TAGS = ['matrix', 'hook-list', 'three-paths', 'chain-roles', 'families', 'files', 'output-view', 'zone-chains',
@@ -752,8 +752,8 @@ def test_texts_and_instructor_fragments(lab, data, tmp_pub_dir, lang):
     assert f'({section}\n3 ' in resolved_questions[2] and f'({section} 5)' in resolved_questions[2]
     assert f'({section} 6 ' in resolved_questions[4]        # question 4: drop or reject in the output chain
     assert f'({section} 2 ' in resolved_questions[5] and f'({section} 4)' in resolved_questions[5]
-    assert f'({section} 9 ' in resolved_questions[6] and f'({section} 11)' in resolved_questions[6]
-    assert re.search(rf'{section}\s+10\s', resolved_questions[7])     # question 7: the sets
+    assert f'({section} 8 ' in resolved_questions[6] and f'({section} 11)' in resolved_questions[6]
+    assert re.search(rf'{section}\s+9\s', resolved_questions[7])      # question 7: the sets
     assert all(has_instructor(_text(q.description, lang)) for q in questions)
     all_text = info + "".join(_text(q.description, lang) for q in questions)
     assert "{'" not in all_text and not re.search(r"(?<!@@)\{[a-z_0-9]+\}", all_text)
@@ -776,7 +776,7 @@ def test_texts_and_instructor_fragments(lab, data, tmp_pub_dir, lang):
     assert ns2.cmds_router_ban()[1] in student_text and ns2.cmds_router_forward()[3] not in student_text
     html = markdown_to_html(info)
     assert html.count('<table>') == 12 and '<code>nft -f /root/firewall.nft</code>' in html
-    assert '```' not in html and html.count('<pre>') == 18      # every fenced block is rendered as code
+    assert '```' not in html and html.count('<pre>') == 23      # every fenced block is rendered as code
 
 
 def test_french_and_english_differ(lab, data, tmp_pub_dir):
