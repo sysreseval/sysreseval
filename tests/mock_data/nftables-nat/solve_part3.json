@@ -1,0 +1,412 @@
+{
+ "answers": {
+  "a49656c054ec64d3": "{\"server_ip\": \"10.182.159.219\", \"client_ip\": \"198.19.177.104\"}",
+  "auto_eval_count": 0,
+  "b0aadb90bc8a4d54": "{\"reply_src\": \"10.182.159.219\", \"client_after\": \"10.182.159.134\"}"
+ },
+ "data": "{\"__type__\": \"srelab.Data\", \"data\": {\"ips\": {\"r1_lan1\": \"172.22.191.128/24\", \"r1_wan\": \"198.19.177.150/24\", \"pc1\": \"172.22.191.50/24\", \"r2_lan2\": \"192.168.37.89/24\", \"r2_wan\": \"198.19.177.57/24\", \"srv2\": \"192.168.37.214/24\", \"pc2\": \"192.168.37.201/24\", \"r3_lan3\": \"10.182.159.134/24\", \"r3_wan\": \"198.19.177.202/24\", \"web3\": \"10.182.159.219/24\", \"pc3\": \"10.182.159.147/24\", \"r4_lan4\": \"10.88.206.45/24\", \"r4_wan\": \"198.19.177.78/24\", \"web4a\": \"10.88.206.135/24\", \"web4b\": \"10.88.206.151/24\", \"r5_lan5\": \"172.23.166.245/24\", \"r5_wan\": \"198.19.177.72/24\", \"pc5\": \"172.23.166.180/24\", \"admin\": \"172.23.166.202/24\", \"r6_lan6\": \"10.67.139.53/24\", \"r6_wan\": \"198.19.177.101/24\", \"srv6\": \"10.67.139.102/24\", \"ext1\": \"198.19.177.233/24\", \"ext2\": \"198.19.177.104/24\", \"r2_public\": \"198.19.177.105/24\", \"r1_h_lan1_h\": \"172.22.191.128/24\", \"r1_h_wan_h\": \"198.19.177.150/24\", \"pc1_h\": \"172.22.191.50/24\", \"r2_h_lan2_h\": \"192.168.37.89/24\", \"r2_h_wan_h\": \"198.19.177.57/24\", \"srv2_h\": \"192.168.37.214/24\", \"pc2_h\": \"192.168.37.201/24\", \"r3_h_lan3_h\": \"10.182.159.134/24\", \"r3_h_wan_h\": \"198.19.177.202/24\", \"web3_h\": \"10.182.159.219/24\", \"pc3_h\": \"10.182.159.147/24\", \"r4_h_lan4_h\": \"10.88.206.45/24\", \"r4_h_wan_h\": \"198.19.177.78/24\", \"web4a_h\": \"10.88.206.135/24\", \"web4b_h\": \"10.88.206.151/24\", \"r5_h_lan5_h\": \"172.23.166.245/24\", \"r5_h_wan_h\": \"198.19.177.72/24\", \"pc5_h\": \"172.23.166.180/24\", \"admin_h\": \"172.23.166.202/24\", \"r6_h_lan6_h\": \"10.67.139.53/24\", \"r6_h_wan_h\": \"198.19.177.101/24\", \"srv6_h\": \"10.67.139.102/24\", \"ext1_h\": \"198.19.177.233/24\", \"ext2_h\": \"198.19.177.104/24\"}, \"nets\": {\"wan\": \"198.19.177.0/24\", \"lan1\": \"172.22.191.0/24\", \"lan2\": \"192.168.37.0/24\", \"lan3\": \"10.182.159.0/24\", \"lan4\": \"10.88.206.0/24\", \"lan5\": \"172.23.166.0/24\", \"lan6\": \"10.67.139.0/24\", \"lan1_h\": \"172.22.191.0/24\", \"lan2_h\": \"192.168.37.0/24\", \"lan3_h\": \"10.182.159.0/24\", \"lan4_h\": \"10.88.206.0/24\", \"lan5_h\": \"172.23.166.0/24\", \"lan6_h\": \"10.67.139.0/24\", \"wan_h\": \"198.19.177.0/24\"}, \"ips6\": {}, \"nets6\": {}, \"macs\": {}, \"__current_srelab_file\": \"/var/tmp/sre-stage-review-nftables-nat/lab/sre/_DRAFT_misc/nftables-nat.py\"}}",
+ "outputs": {
+  "admin_h 3": {
+   "curl -s -m 5 http://198.19.177.233:80/": [
+    "SERVER=ext1\nSERVER_IP=198.19.177.233\nSERVER_PORT=80\nCLIENT_IP=198.19.177.72\nCLIENT_PORT=60340\n",
+    0
+   ]
+  },
+  "ext1_h 3": {
+   "curl -s -m 5 http://198.19.177.78:80/?probe=0": [
+    "",
+    7
+   ],
+   "curl -s -m 5 http://198.19.177.78:80/?probe=1": [
+    "",
+    7
+   ],
+   "curl -s -m 5 http://198.19.177.78:80/?probe=2": [
+    "",
+    7
+   ],
+   "curl -s -m 5 http://198.19.177.78:80/?probe=3": [
+    "",
+    7
+   ],
+   "curl -s -m 5 http://198.19.177.78:80/?probe=4": [
+    "",
+    7
+   ],
+   "curl -s -m 5 http://198.19.177.78:80/?probe=5": [
+    "",
+    7
+   ],
+   "curl -s -m 5 http://198.19.177.78:80/?probe=6": [
+    "",
+    7
+   ],
+   "curl -s -m 5 http://198.19.177.78:80/?probe=7": [
+    "",
+    7
+   ]
+  },
+  "ext2_h 3": {
+   "bash -c 'timeout 4 bash -c \"exec 3<>/dev/tcp/10.67.139.102/8081\" >/dev/null 2>&1; echo RC=$?'": [
+    "RC=0\n",
+    0
+   ],
+   "curl -s -m 5 http://172.22.191.50:80/": [
+    "SERVER=pc1\nSERVER_IP=172.22.191.50\nSERVER_PORT=80\nCLIENT_IP=198.19.177.104\nCLIENT_PORT=52160\n",
+    0
+   ],
+   "curl -s -m 5 http://198.19.177.101:8080/": [
+    "SERVER=srv6\nSERVER_IP=10.67.139.102\nSERVER_PORT=80\nCLIENT_IP=198.19.177.104\nCLIENT_PORT=35808\n",
+    0
+   ],
+   "curl -s -m 5 http://198.19.177.105:80/": [
+    "",
+    7
+   ],
+   "curl -s -m 5 http://198.19.177.202:8080/": [
+    "SERVER=web3\nSERVER_IP=10.182.159.219\nSERVER_PORT=80\nCLIENT_IP=198.19.177.104\nCLIENT_PORT=47792\n",
+    0
+   ],
+   "curl -s -m 5 http://198.19.177.72:80/": [
+    "",
+    7
+   ],
+   "ping -c 1 -W 2 10.67.139.102": [
+    "PING 10.67.139.102 (10.67.139.102) 56(84) bytes of data.\n64 bytes from 10.67.139.102: icmp_seq=1 ttl=63 time=0.195 ms\n\n--- 10.67.139.102 ping statistics ---\n1 packets transmitted, 1 received, 0% packet loss, time 0ms\nrtt min/avg/max/mdev = 0.195/0.195/0.195/0.000 ms\n",
+    0
+   ]
+  },
+  "pc1_h 3": {
+   "curl -s -m 5 http://198.19.177.233:9000/": [
+    "SERVER=ext1\nSERVER_IP=198.19.177.233\nSERVER_PORT=9000\nCLIENT_IP=172.22.191.50\nCLIENT_PORT=41366\n",
+    0
+   ]
+  },
+  "pc2_h 3": {
+   "curl -s -m 5 http://198.19.177.233:9000/": [
+    "SERVER=ext1\nSERVER_IP=198.19.177.233\nSERVER_PORT=9000\nCLIENT_IP=198.19.177.57\nCLIENT_PORT=33878\n",
+    0
+   ]
+  },
+  "pc3_h 3": {
+   "curl -s -m 5 http://198.19.177.202:8080/": [
+    "SERVER=web3\nSERVER_IP=10.182.159.219\nSERVER_PORT=80\nCLIENT_IP=10.182.159.134\nCLIENT_PORT=39388\n",
+    0
+   ]
+  },
+  "pc5_h 3": {
+   "curl -s -m 5 http://198.19.177.233:80/": [
+    "SERVER=ext1\nSERVER_IP=198.19.177.233\nSERVER_PORT=80\nCLIENT_IP=198.19.177.72\nCLIENT_PORT=48326\n",
+    0
+   ]
+  },
+  "r1 1": {
+   "cat /proc/sys/net/ipv4/ip_forward": [
+    "1\n",
+    0
+   ],
+   "ip -4 addr": [
+    "1: lo: <LOOPBACK,UP,LOWER_UP> mtu 65536 qdisc noqueue state UNKNOWN group default qlen 1000\n    inet 127.0.0.1/8 scope host lo\n       valid_lft forever preferred_lft forever\n750: eth0: <BROADCAST,MULTICAST,UP,LOWER_UP> mtu 1500 qdisc fq_codel state UP group default qlen 1000\n    inet 172.22.191.128/24 scope global eth0\n       valid_lft forever preferred_lft forever\n759: eth1: <BROADCAST,MULTICAST,UP,LOWER_UP> mtu 1500 qdisc fq_codel state UP group default qlen 1000\n    inet 198.19.177.150/24 scope global eth1\n       valid_lft forever preferred_lft forever\n",
+    0
+   ],
+   "ip route": [
+    "172.22.191.0/24 dev eth0 proto kernel scope link src 172.22.191.128 \n198.19.177.0/24 dev eth1 proto kernel scope link src 198.19.177.150 \n",
+    0
+   ],
+   "nft list ruleset": [
+    "",
+    0
+   ]
+  },
+  "r1_h 1": {
+   "cat /proc/sys/net/ipv4/ip_forward": [
+    "1\n",
+    0
+   ],
+   "ip -4 addr": [
+    "1: lo: <LOOPBACK,UP,LOWER_UP> mtu 65536 qdisc noqueue state UNKNOWN group default qlen 1000\n    inet 127.0.0.1/8 scope host lo\n       valid_lft forever preferred_lft forever\n763: eth0: <BROADCAST,MULTICAST,UP,LOWER_UP> mtu 1500 qdisc fq_codel state UP group default qlen 1000\n    inet 172.22.191.128/24 scope global eth0\n       valid_lft forever preferred_lft forever\n772: eth1: <BROADCAST,MULTICAST,UP,LOWER_UP> mtu 1500 qdisc fq_codel state UP group default qlen 1000\n    inet 198.19.177.150/24 scope global eth1\n       valid_lft forever preferred_lft forever\n",
+    0
+   ],
+   "ip route": [
+    "172.22.191.0/24 dev eth0 proto kernel scope link src 172.22.191.128 \n198.19.177.0/24 dev eth1 proto kernel scope link src 198.19.177.150 \n",
+    0
+   ]
+  },
+  "r1_h 2": {
+   "nft flush ruleset": [
+    "",
+    0
+   ]
+  },
+  "r1_h 3": {
+   "nft list ruleset": [
+    "",
+    0
+   ]
+  },
+  "r2 1": {
+   "cat /proc/sys/net/ipv4/ip_forward": [
+    "1\n",
+    0
+   ],
+   "ip -4 addr": [
+    "1: lo: <LOOPBACK,UP,LOWER_UP> mtu 65536 qdisc noqueue state UNKNOWN group default qlen 1000\n    inet 127.0.0.1/8 scope host lo\n       valid_lft forever preferred_lft forever\n752: eth0: <BROADCAST,MULTICAST,UP,LOWER_UP> mtu 1500 qdisc fq_codel state UP group default qlen 1000\n    inet 192.168.37.89/24 scope global eth0\n       valid_lft forever preferred_lft forever\n758: eth1: <BROADCAST,MULTICAST,UP,LOWER_UP> mtu 1500 qdisc fq_codel state UP group default qlen 1000\n    inet 198.19.177.57/24 scope global eth1\n       valid_lft forever preferred_lft forever\n    inet 198.19.177.105/24 scope global secondary eth1\n       valid_lft forever preferred_lft forever\n",
+    0
+   ],
+   "ip route": [
+    "192.168.37.0/24 dev eth0 proto kernel scope link src 192.168.37.89 \n198.19.177.0/24 dev eth1 proto kernel scope link src 198.19.177.57 \n",
+    0
+   ],
+   "nft list ruleset": [
+    "table ip nat {\n\tchain postrouting {\n\t\ttype nat hook postrouting priority srcnat; policy accept;\n\t\tip saddr 192.168.37.0/24 oifname \"eth1\" masquerade\n\t}\n}\n",
+    0
+   ]
+  },
+  "r2_h 1": {
+   "cat /proc/sys/net/ipv4/ip_forward": [
+    "1\n",
+    0
+   ],
+   "ip -4 addr": [
+    "1: lo: <LOOPBACK,UP,LOWER_UP> mtu 65536 qdisc noqueue state UNKNOWN group default qlen 1000\n    inet 127.0.0.1/8 scope host lo\n       valid_lft forever preferred_lft forever\n770: eth0: <BROADCAST,MULTICAST,UP,LOWER_UP> mtu 1500 qdisc fq_codel state UP group default qlen 1000\n    inet 192.168.37.89/24 scope global eth0\n       valid_lft forever preferred_lft forever\n773: eth1: <BROADCAST,MULTICAST,UP,LOWER_UP> mtu 1500 qdisc fq_codel state UP group default qlen 1000\n    inet 198.19.177.57/24 scope global eth1\n       valid_lft forever preferred_lft forever\n    inet 198.19.177.105/24 scope global secondary eth1\n       valid_lft forever preferred_lft forever\n",
+    0
+   ],
+   "ip route": [
+    "192.168.37.0/24 dev eth0 proto kernel scope link src 192.168.37.89 \n198.19.177.0/24 dev eth1 proto kernel scope link src 198.19.177.57 \n",
+    0
+   ]
+  },
+  "r2_h 2": {
+   "nft flush ruleset": [
+    "",
+    0
+   ],
+   "sh -c 'nft flush ruleset; echo dGFibGUgaXAgbmF0IHsKCWNoYWluIHBvc3Ryb3V0aW5nIHsKCQl0eXBlIG5hdCBob29rIHBvc3Ryb3V0aW5nIHByaW9yaXR5IHNyY25hdDsgcG9saWN5IGFjY2VwdDsKCQlpcCBzYWRkciAxOTIuMTY4LjM3LjAvMjQgb2lmbmFtZSAiZXRoMSIgbWFzcXVlcmFkZQoJfQp9Cg== | base64 -d | nft -f -'": [
+    "",
+    0
+   ]
+  },
+  "r2_h 3": {
+   "nft list ruleset": [
+    "table ip nat {\n\tchain postrouting {\n\t\ttype nat hook postrouting priority srcnat; policy accept;\n\t\tip saddr 192.168.37.0/24 oifname \"eth1\" masquerade\n\t}\n}\n",
+    0
+   ]
+  },
+  "r3 1": {
+   "cat /proc/sys/net/ipv4/ip_forward": [
+    "1\n",
+    0
+   ],
+   "ip -4 addr": [
+    "1: lo: <LOOPBACK,UP,LOWER_UP> mtu 65536 qdisc noqueue state UNKNOWN group default qlen 1000\n    inet 127.0.0.1/8 scope host lo\n       valid_lft forever preferred_lft forever\n747: eth0: <BROADCAST,MULTICAST,UP,LOWER_UP> mtu 1500 qdisc fq_codel state UP group default qlen 1000\n    inet 10.182.159.134/24 scope global eth0\n       valid_lft forever preferred_lft forever\n755: eth1: <BROADCAST,MULTICAST,UP,LOWER_UP> mtu 1500 qdisc fq_codel state UP group default qlen 1000\n    inet 198.19.177.202/24 scope global eth1\n       valid_lft forever preferred_lft forever\n",
+    0
+   ],
+   "ip route": [
+    "10.182.159.0/24 dev eth0 proto kernel scope link src 10.182.159.134 \n198.19.177.0/24 dev eth1 proto kernel scope link src 198.19.177.202 \n",
+    0
+   ],
+   "nft list ruleset": [
+    "table ip nat {\n\tchain prerouting {\n\t\ttype nat hook prerouting priority dstnat; policy accept;\n\t\tip daddr 198.19.177.202 tcp dport 8080 dnat to 10.182.159.219:80\n\t}\n\n\tchain output {\n\t\ttype nat hook output priority dstnat; policy accept;\n\t\tip daddr 198.19.177.202 tcp dport 8080 dnat to 10.182.159.219:80\n\t}\n\n\tchain postrouting {\n\t\ttype nat hook postrouting priority srcnat; policy accept;\n\t\tip saddr 10.182.159.0/24 ip daddr 10.182.159.219 tcp dport 80 masquerade\n\t}\n}\n",
+    0
+   ]
+  },
+  "r3_h 1": {
+   "cat /proc/sys/net/ipv4/ip_forward": [
+    "1\n",
+    0
+   ],
+   "ip -4 addr": [
+    "1: lo: <LOOPBACK,UP,LOWER_UP> mtu 65536 qdisc noqueue state UNKNOWN group default qlen 1000\n    inet 127.0.0.1/8 scope host lo\n       valid_lft forever preferred_lft forever\n771: eth0: <BROADCAST,MULTICAST,UP,LOWER_UP> mtu 1500 qdisc fq_codel state UP group default qlen 1000\n    inet 10.182.159.134/24 scope global eth0\n       valid_lft forever preferred_lft forever\n774: eth1: <BROADCAST,MULTICAST,UP,LOWER_UP> mtu 1500 qdisc fq_codel state UP group default qlen 1000\n    inet 198.19.177.202/24 scope global eth1\n       valid_lft forever preferred_lft forever\n",
+    0
+   ],
+   "ip route": [
+    "10.182.159.0/24 dev eth0 proto kernel scope link src 10.182.159.134 \n198.19.177.0/24 dev eth1 proto kernel scope link src 198.19.177.202 \n",
+    0
+   ]
+  },
+  "r3_h 2": {
+   "nft flush ruleset": [
+    "",
+    0
+   ],
+   "sh -c 'nft flush ruleset; echo dGFibGUgaXAgbmF0IHsKCWNoYWluIHByZXJvdXRpbmcgewoJCXR5cGUgbmF0IGhvb2sgcHJlcm91dGluZyBwcmlvcml0eSBkc3RuYXQ7IHBvbGljeSBhY2NlcHQ7CgkJaXAgZGFkZHIgMTk4LjE5LjE3Ny4yMDIgdGNwIGRwb3J0IDgwODAgZG5hdCB0byAxMC4xODIuMTU5LjIxOTo4MAoJfQoKCWNoYWluIG91dHB1dCB7CgkJdHlwZSBuYXQgaG9vayBvdXRwdXQgcHJpb3JpdHkgZHN0bmF0OyBwb2xpY3kgYWNjZXB0OwoJCWlwIGRhZGRyIDE5OC4xOS4xNzcuMjAyIHRjcCBkcG9ydCA4MDgwIGRuYXQgdG8gMTAuMTgyLjE1OS4yMTk6ODAKCX0KCgljaGFpbiBwb3N0cm91dGluZyB7CgkJdHlwZSBuYXQgaG9vayBwb3N0cm91dGluZyBwcmlvcml0eSBzcmNuYXQ7IHBvbGljeSBhY2NlcHQ7CgkJaXAgc2FkZHIgMTAuMTgyLjE1OS4wLzI0IGlwIGRhZGRyIDEwLjE4Mi4xNTkuMjE5IHRjcCBkcG9ydCA4MCBtYXNxdWVyYWRlCgl9Cn0K | base64 -d | nft -f -'": [
+    "",
+    0
+   ]
+  },
+  "r3_h 3": {
+   "curl -s -m 5 http://198.19.177.202:8080/": [
+    "SERVER=web3\nSERVER_IP=10.182.159.219\nSERVER_PORT=80\nCLIENT_IP=198.19.177.202\nCLIENT_PORT=36030\n",
+    0
+   ],
+   "nft list ruleset": [
+    "table ip nat {\n\tchain prerouting {\n\t\ttype nat hook prerouting priority dstnat; policy accept;\n\t\tip daddr 198.19.177.202 tcp dport 8080 dnat to 10.182.159.219:80\n\t}\n\n\tchain output {\n\t\ttype nat hook output priority dstnat; policy accept;\n\t\tip daddr 198.19.177.202 tcp dport 8080 dnat to 10.182.159.219:80\n\t}\n\n\tchain postrouting {\n\t\ttype nat hook postrouting priority srcnat; policy accept;\n\t\tip saddr 10.182.159.0/24 ip daddr 10.182.159.219 tcp dport 80 masquerade\n\t}\n}\n",
+    0
+   ]
+  },
+  "r4 1": {
+   "cat /proc/sys/net/ipv4/ip_forward": [
+    "1\n",
+    0
+   ],
+   "ip -4 addr": [
+    "1: lo: <LOOPBACK,UP,LOWER_UP> mtu 65536 qdisc noqueue state UNKNOWN group default qlen 1000\n    inet 127.0.0.1/8 scope host lo\n       valid_lft forever preferred_lft forever\n749: eth0: <BROADCAST,MULTICAST,UP,LOWER_UP> mtu 1500 qdisc fq_codel state UP group default qlen 1000\n    inet 10.88.206.45/24 scope global eth0\n       valid_lft forever preferred_lft forever\n756: eth1: <BROADCAST,MULTICAST,UP,LOWER_UP> mtu 1500 qdisc fq_codel state UP group default qlen 1000\n    inet 198.19.177.78/24 scope global eth1\n       valid_lft forever preferred_lft forever\n",
+    0
+   ],
+   "ip route": [
+    "10.88.206.0/24 dev eth0 proto kernel scope link src 10.88.206.45 \n198.19.177.0/24 dev eth1 proto kernel scope link src 198.19.177.78 \n",
+    0
+   ],
+   "nft list ruleset": [
+    "",
+    0
+   ]
+  },
+  "r4_h 1": {
+   "cat /proc/sys/net/ipv4/ip_forward": [
+    "1\n",
+    0
+   ],
+   "ip -4 addr": [
+    "1: lo: <LOOPBACK,UP,LOWER_UP> mtu 65536 qdisc noqueue state UNKNOWN group default qlen 1000\n    inet 127.0.0.1/8 scope host lo\n       valid_lft forever preferred_lft forever\n778: eth0: <BROADCAST,MULTICAST,UP,LOWER_UP> mtu 1500 qdisc fq_codel state UP group default qlen 1000\n    inet 10.88.206.45/24 scope global eth0\n       valid_lft forever preferred_lft forever\n787: eth1: <BROADCAST,MULTICAST,UP,LOWER_UP> mtu 1500 qdisc fq_codel state UP group default qlen 1000\n    inet 198.19.177.78/24 scope global eth1\n       valid_lft forever preferred_lft forever\n",
+    0
+   ],
+   "ip route": [
+    "10.88.206.0/24 dev eth0 proto kernel scope link src 10.88.206.45 \n198.19.177.0/24 dev eth1 proto kernel scope link src 198.19.177.78 \n",
+    0
+   ]
+  },
+  "r4_h 2": {
+   "nft flush ruleset": [
+    "",
+    0
+   ]
+  },
+  "r4_h 3": {
+   "nft list ruleset": [
+    "",
+    0
+   ]
+  },
+  "r5 1": {
+   "cat /proc/sys/net/ipv4/ip_forward": [
+    "1\n",
+    0
+   ],
+   "ip -4 addr": [
+    "1: lo: <LOOPBACK,UP,LOWER_UP> mtu 65536 qdisc noqueue state UNKNOWN group default qlen 1000\n    inet 127.0.0.1/8 scope host lo\n       valid_lft forever preferred_lft forever\n745: eth0: <BROADCAST,MULTICAST,UP,LOWER_UP> mtu 1500 qdisc fq_codel state UP group default qlen 1000\n    inet 172.23.166.245/24 scope global eth0\n       valid_lft forever preferred_lft forever\n754: eth1: <BROADCAST,MULTICAST,UP,LOWER_UP> mtu 1500 qdisc fq_codel state UP group default qlen 1000\n    inet 198.19.177.72/24 scope global eth1\n       valid_lft forever preferred_lft forever\n",
+    0
+   ],
+   "ip route": [
+    "172.23.166.0/24 dev eth0 proto kernel scope link src 172.23.166.245 \n198.19.177.0/24 dev eth1 proto kernel scope link src 198.19.177.72 \n",
+    0
+   ],
+   "nft list ruleset": [
+    "table ip nat {\n\tchain postrouting {\n\t\ttype nat hook postrouting priority srcnat; policy accept;\n\t\tip saddr 172.23.166.0/24 oifname \"eth1\" masquerade\n\t}\n}\n",
+    0
+   ]
+  },
+  "r5_h 1": {
+   "cat /proc/sys/net/ipv4/ip_forward": [
+    "1\n",
+    0
+   ],
+   "ip -4 addr": [
+    "1: lo: <LOOPBACK,UP,LOWER_UP> mtu 65536 qdisc noqueue state UNKNOWN group default qlen 1000\n    inet 127.0.0.1/8 scope host lo\n       valid_lft forever preferred_lft forever\n785: eth0: <BROADCAST,MULTICAST,UP,LOWER_UP> mtu 1500 qdisc fq_codel state UP group default qlen 1000\n    inet 172.23.166.245/24 scope global eth0\n       valid_lft forever preferred_lft forever\n789: eth1: <BROADCAST,MULTICAST,UP,LOWER_UP> mtu 1500 qdisc fq_codel state UP group default qlen 1000\n    inet 198.19.177.72/24 scope global eth1\n       valid_lft forever preferred_lft forever\n",
+    0
+   ],
+   "ip route": [
+    "172.23.166.0/24 dev eth0 proto kernel scope link src 172.23.166.245 \n198.19.177.0/24 dev eth1 proto kernel scope link src 198.19.177.72 \n",
+    0
+   ]
+  },
+  "r5_h 2": {
+   "nft flush ruleset": [
+    "",
+    0
+   ],
+   "sh -c 'nft flush ruleset; echo dGFibGUgaXAgbmF0IHsKCWNoYWluIHBvc3Ryb3V0aW5nIHsKCQl0eXBlIG5hdCBob29rIHBvc3Ryb3V0aW5nIHByaW9yaXR5IHNyY25hdDsgcG9saWN5IGFjY2VwdDsKCQlpcCBzYWRkciAxNzIuMjMuMTY2LjAvMjQgb2lmbmFtZSAiZXRoMSIgbWFzcXVlcmFkZQoJfQp9Cg== | base64 -d | nft -f -'": [
+    "",
+    0
+   ]
+  },
+  "r5_h 3": {
+   "nft list ruleset": [
+    "table ip nat {\n\tchain postrouting {\n\t\ttype nat hook postrouting priority srcnat; policy accept;\n\t\tip saddr 172.23.166.0/24 oifname \"eth1\" masquerade\n\t}\n}\n",
+    0
+   ]
+  },
+  "r6 1": {
+   "cat /proc/sys/net/ipv4/ip_forward": [
+    "1\n",
+    0
+   ],
+   "ip -4 addr": [
+    "1: lo: <LOOPBACK,UP,LOWER_UP> mtu 65536 qdisc noqueue state UNKNOWN group default qlen 1000\n    inet 127.0.0.1/8 scope host lo\n       valid_lft forever preferred_lft forever\n751: eth0: <BROADCAST,MULTICAST,UP,LOWER_UP> mtu 1500 qdisc fq_codel state UP group default qlen 1000\n    inet 10.67.139.53/24 scope global eth0\n       valid_lft forever preferred_lft forever\n757: eth1: <BROADCAST,MULTICAST,UP,LOWER_UP> mtu 1500 qdisc fq_codel state UP group default qlen 1000\n    inet 198.19.177.101/24 scope global eth1\n       valid_lft forever preferred_lft forever\n",
+    0
+   ],
+   "ip route": [
+    "10.67.139.0/24 dev eth0 proto kernel scope link src 10.67.139.53 \n198.19.177.0/24 dev eth1 proto kernel scope link src 198.19.177.101 \n",
+    0
+   ],
+   "nft -j list ruleset": [
+    "{\"nftables\": [{\"metainfo\": {\"version\": \"1.1.3\", \"release_name\": \"Commodore Bullmoose #4\", \"json_schema_version\": 1}}, {\"table\": {\"family\": \"ip\", \"name\": \"nat\", \"handle\": 2}}, {\"chain\": {\"family\": \"ip\", \"table\": \"nat\", \"name\": \"prerouting\", \"handle\": 1, \"type\": \"nat\", \"hook\": \"prerouting\", \"prio\": -100, \"policy\": \"accept\"}}, {\"chain\": {\"family\": \"ip\", \"table\": \"nat\", \"name\": \"postrouting\", \"handle\": 2, \"type\": \"nat\", \"hook\": \"postrouting\", \"prio\": 100, \"policy\": \"accept\"}}, {\"rule\": {\"family\": \"ip\", \"table\": \"nat\", \"chain\": \"prerouting\", \"handle\": 3, \"expr\": [{\"match\": {\"op\": \"==\", \"left\": {\"meta\": {\"key\": \"iifname\"}}, \"right\": \"eth1\"}}, {\"match\": {\"op\": \"==\", \"left\": {\"payload\": {\"protocol\": \"tcp\", \"field\": \"dport\"}}, \"right\": 8080}}, {\"dnat\": {\"addr\": \"10.67.139.102\", \"port\": 80}}]}}, {\"rule\": {\"family\": \"ip\", \"table\": \"nat\", \"chain\": \"postrouting\", \"handle\": 4, \"expr\": [{\"match\": {\"op\": \"==\", \"left\": {\"payload\": {\"protocol\": \"ip\", \"field\": \"saddr\"}}, \"right\": {\"prefix\": {\"addr\": \"10.67.139.0\", \"len\": 24}}}}, {\"match\": {\"op\": \"==\", \"left\": {\"meta\": {\"key\": \"oifname\"}}, \"right\": \"eth1\"}}, {\"masquerade\": null}]}}]}\n",
+    0
+   ],
+   "nft list ruleset": [
+    "table ip nat {\n\tchain prerouting {\n\t\ttype nat hook prerouting priority dstnat; policy accept;\n\t\tiifname \"eth1\" tcp dport 8080 dnat to 10.67.139.102:80\n\t}\n\n\tchain postrouting {\n\t\ttype nat hook postrouting priority srcnat; policy accept;\n\t\tip saddr 10.67.139.0/24 oifname \"eth1\" masquerade\n\t}\n}\n",
+    0
+   ]
+  },
+  "r6_h 1": {
+   "cat /proc/sys/net/ipv4/ip_forward": [
+    "1\n",
+    0
+   ],
+   "ip -4 addr": [
+    "1: lo: <LOOPBACK,UP,LOWER_UP> mtu 65536 qdisc noqueue state UNKNOWN group default qlen 1000\n    inet 127.0.0.1/8 scope host lo\n       valid_lft forever preferred_lft forever\n780: eth0: <BROADCAST,MULTICAST,UP,LOWER_UP> mtu 1500 qdisc fq_codel state UP group default qlen 1000\n    inet 10.67.139.53/24 scope global eth0\n       valid_lft forever preferred_lft forever\n788: eth1: <BROADCAST,MULTICAST,UP,LOWER_UP> mtu 1500 qdisc fq_codel state UP group default qlen 1000\n    inet 198.19.177.101/24 scope global eth1\n       valid_lft forever preferred_lft forever\n",
+    0
+   ],
+   "ip route": [
+    "10.67.139.0/24 dev eth0 proto kernel scope link src 10.67.139.53 \n198.19.177.0/24 dev eth1 proto kernel scope link src 198.19.177.101 \n",
+    0
+   ]
+  },
+  "r6_h 2": {
+   "nft flush ruleset": [
+    "",
+    0
+   ],
+   "sh -c 'nft flush ruleset; echo dGFibGUgaXAgbmF0IHsKCWNoYWluIHByZXJvdXRpbmcgewoJCXR5cGUgbmF0IGhvb2sgcHJlcm91dGluZyBwcmlvcml0eSBkc3RuYXQ7IHBvbGljeSBhY2NlcHQ7CgkJaWlmbmFtZSAiZXRoMSIgdGNwIGRwb3J0IDgwODAgZG5hdCB0byAxMC42Ny4xMzkuMTAyOjgwCgl9CgoJY2hhaW4gcG9zdHJvdXRpbmcgewoJCXR5cGUgbmF0IGhvb2sgcG9zdHJvdXRpbmcgcHJpb3JpdHkgc3JjbmF0OyBwb2xpY3kgYWNjZXB0OwoJCWlwIHNhZGRyIDEwLjY3LjEzOS4wLzI0IG9pZm5hbWUgImV0aDEiIG1hc3F1ZXJhZGUKCX0KfQo= | base64 -d | nft -f -'": [
+    "",
+    0
+   ]
+  },
+  "r6_h 3": {
+   "curl -s -m 5 http://10.67.139.102:8081/": [
+    "SERVER=intranet\nSERVER_IP=10.67.139.102\nSERVER_PORT=8081\nCLIENT_IP=10.67.139.53\nCLIENT_PORT=35610\n",
+    0
+   ],
+   "nft list ruleset": [
+    "table ip nat {\n\tchain prerouting {\n\t\ttype nat hook prerouting priority dstnat; policy accept;\n\t\tiifname \"eth1\" tcp dport 8080 dnat to 10.67.139.102:80\n\t}\n\n\tchain postrouting {\n\t\ttype nat hook postrouting priority srcnat; policy accept;\n\t\tip saddr 10.67.139.0/24 oifname \"eth1\" masquerade\n\t}\n}\n",
+    0
+   ]
+  },
+  "srv2_h 3": {
+   "curl -s -m 5 http://198.19.177.233:9000/": [
+    "SERVER=ext1\nSERVER_IP=198.19.177.233\nSERVER_PORT=9000\nCLIENT_IP=198.19.177.57\nCLIENT_PORT=40022\n",
+    0
+   ]
+  },
+  "srv6_h 3": {
+   "curl -s -m 5 http://198.19.177.233:9000/": [
+    "SERVER=ext1\nSERVER_IP=198.19.177.233\nSERVER_PORT=9000\nCLIENT_IP=198.19.177.101\nCLIENT_PORT=52592\n",
+    0
+   ]
+  }
+ },
+ "total": [
+  22.0,
+  0.0
+ ]
+}

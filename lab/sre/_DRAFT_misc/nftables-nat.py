@@ -22,9 +22,12 @@ HTTP servers (which answer SERVER / SERVER_IP / SERVER_PORT / CLIENT_IP / CLIENT
 questioned from the clones of the hosts, so that the effect of each translation is *observed*.  No
 NAT statement is parsed: any correct way of writing a rule is accepted.  The clones of the Internet
 hosts have a route to every LAN (the visible ones have none), so that no probe needs a translation
-for its return path.  The forms (typed observations) are graded from the generated data.  The
-``final`` state applies the reference solution (100/100).  Texts are French (``tr()``) with their
-English in ``_TRANSLATIONS``, identifiers English.
+for its return path.  What blocks counts only when a flow of the same part that must pass does (part 6:
+the intrusion of the neighbour is blocked only if a connection that must cross ``r6`` still does).  The
+forms (typed observations) are graded from the generated data.  States: ``solve_part1`` to
+``solve_part6``, each writing and loading the reference file of its router only, with the forms of its
+part (each gives its part and nothing else); ``final``, the six of them (100/100).  Texts are French
+(``tr()``) with their English in ``_TRANSLATIONS``, identifiers English.
 """
 
 from dataclasses import dataclass
@@ -1222,12 +1225,48 @@ table ip filter {
             for machine, port, name in SERVERS:
                 firewall.setup_http_server(self, machine + suffix, port, name)
 
-    @sre_state(user_allowed=False)
+    def _apply_reference(self, router: str):
+        """The reference file of *router* written and loaded (the other routers untouched)."""
+        self.file(router, CONF_FILE, self.reference_conf(router), permissions=0o644)
+        self.cmd(router, f"nft -f {CONF_FILE}")
+
+    @sre_state(user_allowed=False, description=tr("Partie 1 : le fichier de référence de r1 et les formulaires",
+                                                  en="Part 1: the reference file of r1 and the forms"))
+    def solve_part1(self):
+        self._apply_reference("r1")
+
+    @sre_state(user_allowed=False, description=tr("Partie 2 : le fichier de référence de r2 et le formulaire",
+                                                  en="Part 2: the reference file of r2 and the form"))
+    def solve_part2(self):
+        self._apply_reference("r2")
+
+    @sre_state(user_allowed=False, description=tr("Partie 3 : le fichier de référence de r3 et les formulaires",
+                                                  en="Part 3: the reference file of r3 and the forms"))
+    def solve_part3(self):
+        self._apply_reference("r3")
+
+    @sre_state(user_allowed=False, description=tr("Partie 4 : le fichier de référence de r4 et le formulaire",
+                                                  en="Part 4: the reference file of r4 and the form"))
+    def solve_part4(self):
+        self._apply_reference("r4")
+
+    @sre_state(user_allowed=False, description=tr("Partie 5 : le fichier de référence de r5 et les formulaires",
+                                                  en="Part 5: the reference file of r5 and the forms"))
+    def solve_part5(self):
+        self._apply_reference("r5")
+
+    @sre_state(user_allowed=False, description=tr("Partie 6 : le fichier de référence de r6 et les formulaires",
+                                                  en="Part 6: the reference file of r6 and the forms"))
+    def solve_part6(self):
+        self._apply_reference("r6")
+
+    @sre_state(user_allowed=False, description=tr("Toutes les parties : le fichier de référence de chaque routeur et les "
+                                                  "formulaires",
+                                                  en="Every part: the reference file of each router and the forms"))
     def final(self):
         """The reference solution (every point): the file of each router written and loaded."""
         for router in ROUTERS:
-            self.file(router, CONF_FILE, self.reference_conf(router), permissions=0o644)
-            self.cmd(router, f"nft -f {CONF_FILE}")
+            self._apply_reference(router)
 
 
 # ---------------------------------------------------------------------------
@@ -1332,11 +1371,13 @@ class Grade(Grade0):
         admin_spared = field(p5_admin, "SERVER") == "ext1"
 
         forward_drop = firewall.hook_policy(p6_rules, "forward") == "drop"
-        # the negative probes only mean something while the service runs on the clone
-        service_up = field(p6_service, "SERVER") == "intranet"
-        intrusion_blocked = service_up and p6_direct in ("dropped", "refused") and not p6_ping
         lan_out = field(p6_out, "SERVER") == "ext1"
         published = field(p6_published, "SERVER") == "srv6"
+        # the negative probes only mean something while the service runs on the clone and while a connection that
+        # must cross r6 still does (a bare policy drop blocks the intrusion and everything else)
+        service_up = field(p6_service, "SERVER") == "intranet"
+        intrusion_blocked = (service_up and p6_direct in ("dropped", "refused") and not p6_ping
+                             and (lan_out or published))
 
         # The texts of a question are not indented: the first one starts at the margin, so an
         # indented one would be drawn as a code block.
@@ -1414,8 +1455,8 @@ Chaque `curl` ouvre une nouvelle connexion : c'est ce qu'il faut pour essayer un
 
 `tcpdump -n -i eth0 tcp` (ou `-i eth1`) montre ce qui circule d'un côté d'un routeur (section
 @@ref:capture@@) ; les réseaux de la maquette sont des concentrateurs (*hubs*) : une machine y
-voit aussi les paquets destinés à ses voisines. La commande `conntrack` n'est pas installée sur
-les machines du TP.
+voit aussi les paquets destinés à ses voisines. Sur un routeur, `conntrack -L` affiche les
+connexions suivies et la traduction retenue pour chacune (section @@ref:tuples@@).
 
 Règles valables pour tout le TP :
 
@@ -1474,8 +1515,11 @@ nft list ruleset                  # ce qui est réellement chargé
             + instructor(tr("""
 **Pour l'enseignant.** Chaque question se termine par sa solution, calculée pour les adresses de ce
 projet. L'état `final` (onglet *Appliquer une configuration*) applique toute la solution : il écrit
-dans `{conf_file}` de chaque routeur le fichier donné au début de sa partie (questions 1 à 6) et le
-charge ; il remplit aussi les formulaires. Il est ré-applicable et donne 100/100.
+dans `{conf_file}` de chaque routeur son fichier de référence, celui que montre le début de sa partie
+(questions 1 à 6), et le charge ; il remplit aussi les formulaires. Il est ré-applicable et donne
+100/100. Les états `solve_part1` à `solve_part6` font de même pour un seul routeur, avec les
+formulaires de sa partie : appliqué seul, chacun donne tous les points de sa partie et aucun des
+autres.
 
 L'évaluation (miroir caché, `lib/hidden_mirror.py` / `lib/firewall.py`) : `nft list ruleset` sur
 `r1` … `r6` (étape 1), chargé tel quel sur leurs copies `r1_h` … `r6_h` après un `nft flush ruleset`
@@ -1550,7 +1594,7 @@ répondre à une adresse privée. `curl` attend ses 5 secondes : `code 28`.
 - Cette question n'est évaluée que par le formulaire (`q_without_nat_typed` et `q_without_nat`,
   1 point par réponse).
 """).format(pc1=host["pc1"], ext1=ext1, svc=SVC_PORT, wan_net=d.nets.wan, lan=lan[1])),
-            cheat_answers={"final": q11_answers},
+            cheat_answers={"final": q11_answers, "solve_part1": q11_answers},
         )
         self.add_grade_element(
             title=no_tr("q_without_nat_typed"), max_grade=1, grade_part=part1,
@@ -1660,7 +1704,7 @@ paquet, est inscrite dans l'entrée de la connexion, et les réponses sont tradu
 - Cette question n'est évaluée que par le formulaire (`q_masquerade_typed` et `q_masquerade`,
   1 point par réponse).
 """).format(wan=wan[1], pc1=host["pc1"], ext1=ext1, svc=SVC_PORT)),
-            cheat_answers={"final": q13_answers},
+            cheat_answers={"final": q13_answers, "solve_part1": q13_answers},
         )
         self.add_grade_element(
             title=no_tr("q_masquerade_typed"), max_grade=3, grade_part=part1,
@@ -1808,7 +1852,7 @@ celle de la chaîne donnée : elle ne décide pas non plus.
 """).format(rule=nft_rule(NAT_TABLE, "postrouting", ns.rule_static_out(), verb="insert"),
             conf=render_tables({NAT_TABLE: {"postrouting": [ns.rule_static_out(), ns.rule_masquerade(2)]}}),
             wan=wan[2], public2=public2, ext1=ext1, svc=SVC_PORT)),
-            cheat_answers={"final": q22_answers},
+            cheat_answers={"final": q22_answers, "solve_part2": q22_answers},
         )
         self.add_grade_element(
             title=no_tr("static_out"), max_grade=5, grade_part=part2, grade=5 * int(static_out),
@@ -1904,7 +1948,7 @@ Pièges : la règle écrite dans une chaîne `postrouting` (`nft` refuse `dnat` 
             rule=nft_rule(NAT_TABLE, "prerouting", ns.rule_port_forward(3, by_interface=True)),
             conf=render_tables({NAT_TABLE: {"prerouting": [ns.rule_port_forward(3, by_interface=True)]}}),
             wan=wan[3], fwd=FWD_PORT, web3=host["web3"], ext2=ext2, lan=lan[3])),
-            cheat_answers={"final": q31_answers},
+            cheat_answers={"final": q31_answers, "solve_part3": q31_answers},
         )
         self.add_grade_element(
             title=no_tr("port_forward"), max_grade=6, grade_part=part3, grade=6 * int(port_forward),
@@ -2026,7 +2070,7 @@ par habitude (ces connexions sortent par `eth0`).
             table=NAT_TABLE, forward=nft_rule(NAT_TABLE, "prerouting", ns.rule_port_forward(3)),
             chain=nft_chain(NAT_TABLE, "postrouting"), hairpin=nft_rule(NAT_TABLE, "postrouting", ns.rule_hairpin()),
             fwd=FWD_PORT, pc3=host["pc3"], web3=host["web3"], wan=wan[3], gw=gw[3], lan=lan[3], ext2=ext2)),
-            cheat_answers={"final": q33_answers},
+            cheat_answers={"final": q33_answers, "solve_part3": q33_answers},
         )
         self.add_grade_element(
             title=no_tr("hairpin"), max_grade=6, grade_part=part3, grade=6 * int(hairpin),
@@ -2126,7 +2170,7 @@ même serveur et ne rapporte que 4 points sur 9, comme un simple `dnat to {web4a
             rule=nft_rule(NAT_TABLE, "prerouting", ns.rule_load_balancing()),
             conf=render_tables(ns.reference_tables("r4")), vip=VIP_PORT, ext2=ext2, web4a=host["web4a"],
             wan=wan[4], n=LB_REQUESTS)),
-            cheat_answers={"final": q41_answers},
+            cheat_answers={"final": q41_answers, "solve_part4": q41_answers},
         )
         self.add_grade_element(
             title=no_tr("load_balancing"), max_grade=9, grade_part=part4,
@@ -2225,7 +2269,7 @@ alors `SERVER=proxy` en visant `{wan}`) ; `oifname` n'a pas de sens en `prerouti
 """).format(chain=nft_chain(NAT_TABLE, "prerouting"), rule=nft_rule(NAT_TABLE, "prerouting", ns.rule_proxy()),
             table=NAT_TABLE, conf=render_tables({NAT_TABLE: {"prerouting": [ns.rule_proxy()]}}),
             wan=wan[5], gw=gw[5], proxy=PROXY_PORT, pc5=host["pc5"], ext1=ext1)),
-            cheat_answers={"final": q51_answers},
+            cheat_answers={"final": q51_answers, "solve_part5": q51_answers},
         )
         self.add_grade_element(
             title=no_tr("redirect"), max_grade=6, grade_part=part5, grade=6 * int(redirect),
@@ -2285,7 +2329,7 @@ Piège : la règle ajoutée avec `nft add rule`, donc après le `redirect`, qui 
 """).format(rule=nft_rule(NAT_TABLE, "prerouting", ns.rule_proxy_exception(), verb="insert"),
             conf=render_tables({NAT_TABLE: {"prerouting": [ns.rule_proxy_exception(), ns.rule_proxy()]}}),
             wan=wan[5], admin=host["admin"], ext1=ext1)),
-            cheat_answers={"final": q52_answers},
+            cheat_answers={"final": q52_answers, "solve_part5": q52_answers},
         )
         self.add_grade_element(
             title=no_tr("proxy_exception"), max_grade=5, grade_part=part5, grade=5 * int(redirect and admin_spared),
@@ -2374,7 +2418,7 @@ la concerne pas, elle repart telle quelle. `curl` renvoie `SERVER=intranet`, `SE
 - Cette question n'est évaluée que par le formulaire (`q_intrusion_typed` et `q_intrusion`,
   1 point par réponse).
 """).format(srv6=host["srv6"], ext2=ext2, lan=lan[6])),
-            cheat_answers={"final": q61_answers},
+            cheat_answers={"final": q61_answers, "solve_part6": q61_answers},
         )
         self.add_grade_element(
             title=no_tr("q_intrusion_typed"), max_grade=1, grade_part=part6,
@@ -2438,7 +2482,9 @@ réponse ne passe) ; ouvrir le port {fwd} dans le filtre (la chaîne `forward` n
 - L'évaluation : `forward_policy` (2 points : `nft -j list ruleset` de `r6` montre une chaîne de
   base de type `filter` accrochée à `forward` dont la politique est `drop`), `intrusion_blocked`
   (5 points : depuis la copie de `ext2`, qui a la route, la connexion TCP au port {intranet} de
-  `{srv6}` et le `ping` échouent, alors que la copie de `r6` joint ce service), puis, comptés
+  `{srv6}` et le `ping` échouent, alors que la copie de `r6` joint ce service et qu'une connexion
+  qui doit traverser `r6` aboutit : celle de `srv6` vers Internet ou celle du service publié ; une
+  politique `drop` seule n'y suffit donc pas), puis, comptés
   seulement quand l'intrusion est bloquée, `lan_out` (3 points : depuis la copie de `srv6`, `curl`
   vers `http://{ext1}:{svc}/` répond) et `published_kept` (4 points : depuis la copie de `ext2`,
   `curl` vers `http://{wan}:{fwd}/` renvoie `SERVER=srv6`) ; et le formulaire `q_forward` (1 point
@@ -2446,7 +2492,7 @@ réponse ne passe) ; ouvrir le port {fwd} dans le filtre (la chaîne `forward` n
 """).format(table=FILTER_TABLE, chain=nft_chain(FILTER_TABLE, "forward"),
             conf=render_tables({FILTER_TABLE: {"forward": ns.rules_forward()}}), srv6=host["srv6"],
             wan=wan[6], fwd=FWD_PORT, intranet=INTRANET_PORT, ext1=ext1, svc=SVC_PORT)),
-            cheat_answers={"final": q62_answers},
+            cheat_answers={"final": q62_answers, "solve_part6": q62_answers},
         )
         self.add_grade_element(
             title=no_tr("forward_policy"), max_grade=2, grade_part=part6, grade=2 * int(forward_drop),
@@ -2454,7 +2500,8 @@ réponse ne passe) ; ouvrir le port {fwd} dans le filtre (la chaîne `forward` n
         )
         self.add_grade_element(
             title=no_tr("intrusion_blocked"), max_grade=5, grade_part=part6, grade=5 * int(intrusion_blocked),
-            description=tr("le voisin qui a une route n'atteint plus le service interne de srv6, ni son ping"),
+            description=tr("le voisin qui a une route n'atteint plus le service interne de srv6, ni son ping (compté quand une "
+                           "connexion qui doit traverser r6 passe)"),
         )
         self.add_grade_element(
             title=no_tr("lan_out"), max_grade=3, grade_part=part6, grade=3 * int(intrusion_blocked and lan_out),
@@ -4277,8 +4324,8 @@ Chaque `curl` ouvre une nouvelle connexion : c'est ce qu'il faut pour essayer un
 
 `tcpdump -n -i eth0 tcp` (ou `-i eth1`) montre ce qui circule d'un côté d'un routeur (section
 @@ref:capture@@) ; les réseaux de la maquette sont des concentrateurs (*hubs*) : une machine y
-voit aussi les paquets destinés à ses voisines. La commande `conntrack` n'est pas installée sur
-les machines du TP.
+voit aussi les paquets destinés à ses voisines. Sur un routeur, `conntrack -L` affiche les
+connexions suivies et la traduction retenue pour chacune (section @@ref:tuples@@).
 
 Règles valables pour tout le TP :
 
@@ -4335,7 +4382,8 @@ Each `curl` opens a new connection: this is what is needed to try a rule (sectio
 
 `tcpdump -n -i eth0 tcp` (or `-i eth1`) shows what travels on one side of a router (section
 @@ref:capture@@); the networks of the setup are *hubs*: a machine also sees on them the packets
-destined to its neighbours. The `conntrack` command is not installed on the machines of the lab.
+destined to its neighbours. On a router, `conntrack -L` shows the tracked connections and the
+translation chosen for each of them (section @@ref:tuples@@).
 
 Rules for the whole lab:
 
@@ -4431,8 +4479,11 @@ nft list ruleset                  # what is really loaded
     """
 **Pour l'enseignant.** Chaque question se termine par sa solution, calculée pour les adresses de ce
 projet. L'état `final` (onglet *Appliquer une configuration*) applique toute la solution : il écrit
-dans `{conf_file}` de chaque routeur le fichier donné au début de sa partie (questions 1 à 6) et le
-charge ; il remplit aussi les formulaires. Il est ré-applicable et donne 100/100.
+dans `{conf_file}` de chaque routeur son fichier de référence, celui que montre le début de sa partie
+(questions 1 à 6), et le charge ; il remplit aussi les formulaires. Il est ré-applicable et donne
+100/100. Les états `solve_part1` à `solve_part6` font de même pour un seul routeur, avec les
+formulaires de sa partie : appliqué seul, chacun donne tous les points de sa partie et aucun des
+autres.
 
 L'évaluation (miroir caché, `lib/hidden_mirror.py` / `lib/firewall.py`) : `nft list ruleset` sur
 `r1` … `r6` (étape 1), chargé tel quel sur leurs copies `r1_h` … `r6_h` après un `nft flush ruleset`
@@ -4447,8 +4498,10 @@ l'évaluation finale ; ceux des valeurs tapées (`q_…_typed`, `q_publish`, `q_
 """: """
 **For the instructor.** Each question ends with its solution, computed for the addresses of this
 project. The `final` state (*Apply Configuration* tab) applies the whole solution: it writes into
-`{conf_file}` of each router the file given at the start of its part (questions 1 to 6) and loads
-it; it also fills in the forms. It can be applied again and gives 100/100.
+`{conf_file}` of each router its reference file, the one the start of its part shows (questions 1
+to 6), and loads it; it also fills in the forms. It can be applied again and gives 100/100. The
+states `solve_part1` to `solve_part6` do the same for one router only, with the forms of its part:
+applied alone, each gives every point of its part and none of the others.
 
 The evaluation (hidden mirror, `lib/hidden_mirror.py` / `lib/firewall.py`): `nft list ruleset` on
 `r1` … `r6` (step 1), loaded as is on their copies `r1_h` … `r6_h` after an `nft flush ruleset`
@@ -5709,7 +5762,9 @@ réponse ne passe) ; ouvrir le port {fwd} dans le filtre (la chaîne `forward` n
 - L'évaluation : `forward_policy` (2 points : `nft -j list ruleset` de `r6` montre une chaîne de
   base de type `filter` accrochée à `forward` dont la politique est `drop`), `intrusion_blocked`
   (5 points : depuis la copie de `ext2`, qui a la route, la connexion TCP au port {intranet} de
-  `{srv6}` et le `ping` échouent, alors que la copie de `r6` joint ce service), puis, comptés
+  `{srv6}` et le `ping` échouent, alors que la copie de `r6` joint ce service et qu'une connexion
+  qui doit traverser `r6` aboutit : celle de `srv6` vers Internet ou celle du service publié ; une
+  politique `drop` seule n'y suffit donc pas), puis, comptés
   seulement quand l'intrusion est bloquée, `lan_out` (3 points : depuis la copie de `srv6`, `curl`
   vers `http://{ext1}:{svc}/` répond) et `published_kept` (4 points : depuis la copie de `ext2`,
   `curl` vers `http://{wan}:{fwd}/` renvoie `SERVER=srv6`) ; et le formulaire `q_forward` (1 point
@@ -5733,14 +5788,27 @@ gets through any more); opening port {fwd} in the filter (the `forward` chain ne
 - The evaluation: `forward_policy` (2 points: `nft -j list ruleset` of `r6` shows a base chain
   of type `filter` attached to `forward` whose policy is `drop`), `intrusion_blocked`
   (5 points: from the copy of `ext2`, which has the route, the TCP connection to port {intranet}
-  of `{srv6}` and the `ping` fail, whereas the copy of `r6` reaches this service), then, counted
+  of `{srv6}` and the `ping` fail, whereas the copy of `r6` reaches this service and a connection
+  that must cross `r6` gets through: the one of `srv6` to the Internet or the one of the published
+  service; a bare `drop` policy is therefore not enough), then, counted
   only when the intrusion is blocked, `lan_out` (3 points: from the copy of `srv6`, `curl`
   to `http://{ext1}:{svc}/` answers) and `published_kept` (4 points: from the copy of `ext2`,
   `curl` to `http://{wan}:{fwd}/` returns `SERVER=srv6`); and the form `q_forward` (1 point
   per answer).
 """,
     "une chaîne forward de type filter dont la politique est drop": "a forward chain of type filter whose policy is drop",
-    "le voisin qui a une route n'atteint plus le service interne de srv6, ni son ping": "the neighbour with a route no longer reaches the internal service of srv6, and its ping fails",
+    "le voisin qui a une route n'atteint plus le service interne de srv6, ni son ping (compté quand une "
+    "connexion qui doit traverser r6 passe)":
+        "the neighbour with a route no longer reaches the internal service of srv6, and its ping fails (counted when "
+        "a connection that must cross r6 gets through)",
+    "Partie 1 : le fichier de référence de r1 et les formulaires": "Part 1: the reference file of r1 and the forms",
+    "Partie 2 : le fichier de référence de r2 et le formulaire": "Part 2: the reference file of r2 and the form",
+    "Partie 3 : le fichier de référence de r3 et les formulaires": "Part 3: the reference file of r3 and the forms",
+    "Partie 4 : le fichier de référence de r4 et le formulaire": "Part 4: the reference file of r4 and the form",
+    "Partie 5 : le fichier de référence de r5 et les formulaires": "Part 5: the reference file of r5 and the forms",
+    "Partie 6 : le fichier de référence de r6 et les formulaires": "Part 6: the reference file of r6 and the forms",
+    "Toutes les parties : le fichier de référence de chaque routeur et les formulaires":
+        "Every part: the reference file of each router and the forms",
     "srv6 accède toujours à Internet (compté une fois l'intrusion bloquée)": "srv6 still accesses the Internet (counted once the intrusion is blocked)",
     "le service publié répond toujours à Internet (compté une fois l'intrusion bloquée)": "the published service still answers the Internet (counted once the intrusion is blocked)",
     "ce que voit la chaîne forward pour le service publié : adresse et port de destination": "what the forward chain sees for the published service: destination address and port",

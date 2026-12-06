@@ -3,9 +3,10 @@
 private LANs on the Internet hosts, except on their hidden clones), the ops of the states (rules given on
 r2 / r5 / r6, test servers, the six reference files of `final`), the multi-pass grading contract with
 synthetic outputs (nothing done: 0, the reference solution: 100, each part alone, each part missing, one
-mistake at a time), the forms and their cheat answers, the numbered course, the questions and their
-instructor fragments, the HTML of every text, the stripped lab file, the English translations and the English
-identifiers.
+mistake at a time, a bare policy drop on the forward chain of r6), the solve states (one router each), the forms
+and their cheat answers, the numbered course, the questions and their instructor fragments, the HTML of every
+text, the stripped lab file, the English translations and the English identifiers, and the replay of the outputs
+of real evaluations (tests/mock_data/nftables-nat/, recorded on x03 on 2026-12-06).
 
 No Docker: a model of the six routers answers the probes as the test HTTP servers / bash / ping do, from one
 flag per piece of work.  The lab gives each part its own router so that the parts are independent:
@@ -33,6 +34,7 @@ sys.path.insert(0, str(_REPO / 'src' / 'tools'))
 import strip_instructor  # noqa: E402
 
 _LAB_PATH = _REPO / 'lab' / 'sre' / '_DRAFT_misc' / 'nftables-nat.py'
+MOCK = _REPO / 'tests' / 'mock_data' / 'nftables-nat'
 
 
 @pytest.fixture(scope='module')
@@ -114,7 +116,7 @@ DONE = {
     'balancing': 'round_robin',    # part 4: None | 'round_robin' | 'single' (one backend only)
     'redirect': 'lan',             # part 5: None | 'lan' | 'any' (no iifname)
     'exception': True,             # admin spared
-    'filter': 'complete',          # part 6: None | 'complete' | 'no_dnat' | 'no_lan' | 'policy_accept'
+    'filter': 'complete',          # part 6: None | 'complete' | 'no_dnat' | 'no_lan' | 'policy_accept' | 'policy_only'
 }
 NOTHING = dict.fromkeys(DONE)
 #: the flags of each part, and what its probes are worth (the forms apart)
@@ -151,7 +153,7 @@ class Model:
         self.public2 = _ip(d.ips.r2_public)
 
     def filtering(self):
-        return self.done['filter'] in ('complete', 'no_dnat', 'no_lan')
+        return self.done['filter'] in ('complete', 'no_dnat', 'no_lan', 'policy_only')
 
     def has_rules(self, router):
         """The router has a ruleset to transplant (r2, r5 and r6 always do: their given rules)."""
@@ -207,9 +209,9 @@ class Model:
         if key == ('r6', addr['srv6'], 8081):
             return _answer('intranet', addr['srv6'], 8081, gw[6]) if self.service_up else REFUSED
         if key == ('srv6', ext1, 9000):
-            return TIMEOUT if done['filter'] == 'no_lan' else _answer('ext1', ext1, 9000, wan[6])
+            return TIMEOUT if done['filter'] in ('no_lan', 'policy_only') else _answer('ext1', ext1, 9000, wan[6])
         if key == ('ext2', wan[6], 8080):
-            return TIMEOUT if done['filter'] == 'no_dnat' else _answer('srv6', addr['srv6'], 80, ext2)
+            return TIMEOUT if done['filter'] in ('no_dnat', 'policy_only') else _answer('srv6', addr['srv6'], 80, ext2)
         raise AssertionError(f"unexpected probe {key}")
 
     def __call__(self, machine, command):
@@ -244,9 +246,11 @@ def _outputs(model):
     return outputs
 
 
-def _simulate(lab, data, tmp_pub_dir, done, instructor_mode=False, cheat=True, **model_options):
-    """Multi-pass grade() like run_tests(), the probes answered by the model of *done*: returns (grade, net_scheme)."""
-    outputs = _outputs(Model(lab, data, **model_options, **done))
+def _simulate(lab, data, tmp_pub_dir, done, instructor_mode=False, cheat=True, answers=None, outputs=None,
+              **model_options):
+    """Multi-pass grade() like run_tests(), the probes answered by the model of *done* (or by *outputs*): returns
+    (grade, net_scheme).  The answers: *answers* when given, else the cheat answers of `final` (none with cheat=False)."""
+    outputs = outputs or _outputs(Model(lab, data, **model_options, **done))
     name = _running_name()
     marker = Path(params.instructor_mode_marker_filename(name))
     if instructor_mode:
@@ -262,7 +266,9 @@ def _simulate(lab, data, tmp_pub_dir, done, instructor_mode=False, cheat=True, *
         grade.grade()
         current = {(m, s): set(cmds) for (m, s), cmds in grade.get_tests().items()}
         if keys is None:
-            if cheat:
+            if answers is not None:
+                grade._answers = dict(answers)
+            elif cheat:
                 grade._answers = dict(grade.get_cheat_answers('final') or {})
         else:
             # the transplants are registered once the rulesets are known: commands only join later steps
@@ -411,6 +417,30 @@ def test_final_ops(lab, data, tmp_pub_dir):
     assert 'numgen inc mod 2 map' in _files(ops, 1, 'r4')[lab.CONF_FILE]
 
 
+def test_solve_state_ops(lab, data, tmp_pub_dir):
+    """solve_partN writes and loads the reference file of rN, and touches nothing else; each says what it applies,
+    in both languages; final applies the six of them."""
+    ns = _net_scheme(lab, data)
+    for n in lab.SITES:
+        router = f"r{n}"
+        ops = _state_ops(ns, f"solve_part{n}")
+        assert sorted(ops) == [(1, router)]
+        assert _files(ops, 1, router) == {lab.CONF_FILE: ns.reference_conf(router)}
+        assert _cmds(ops, 1, router) == [f"nft -f {lab.CONF_FILE}"]
+    final = _state_ops(ns, 'final')
+    merged = {}
+    for n in lab.SITES:
+        merged.update(_state_ops(ns, f"solve_part{n}"))
+
+    def shape(ops):
+        return {key: (_cmds(ops, *key), _files(ops, *key)) for key in ops}
+    assert shape(final) == shape(merged)
+    for state, method in vars(lab.NetScheme).items():
+        if getattr(method, '_is_sre_state', False) and state != 'initial':
+            description = method._sre_state_description
+            assert description.resolve('fr') and description.resolve('fr') != description.resolve('en'), state
+
+
 # ---------------------------------------------------------------------------
 # grading
 # ---------------------------------------------------------------------------
@@ -493,6 +523,9 @@ def test_parts_are_independent(lab, data, tmp_pub_dir, n):
     ({'filter': 'no_dnat'}, {'published_kept': 4}),
     ({'filter': 'no_lan'}, {'lan_out': 3}),
     ({'filter': 'policy_accept'}, {'forward_policy': 2, 'intrusion_blocked': 5, 'lan_out': 3, 'published_kept': 4}),
+    # a bare policy drop blocks the intrusion and everything else: the policy alone counts (it gave 7 / 18, live on
+    # x03 on 2026-12-06, before the intrusion was tied to a connection that must cross r6)
+    ({'filter': 'policy_only'}, {'intrusion_blocked': 5, 'lan_out': 3, 'published_kept': 4}),
     ({'filter': None}, {'forward_policy': 2, 'intrusion_blocked': 5, 'lan_out': 3, 'published_kept': 4}),
 ])
 def test_one_thing_wrong(lab, data, tmp_pub_dir, change, lost):
@@ -547,6 +580,67 @@ def test_cheat_answers_fill_every_form(lab, data, tmp_pub_dir):
             else:
                 assert re.fullmatch(f['regex'], value), (f['name'], value)
     assert first_choice == 0          # an untouched dropdown shows its first option: never the right answer
+
+
+def test_each_solve_state_fills_the_forms_of_its_part(lab, data, tmp_pub_dir):
+    grade, _ = _simulate(lab, data, tmp_pub_dir, DONE)
+    cheat, forms = grade.get_cheat_answers('final'), _forms(grade)
+    for n in lab.SITES:
+        expected = {q.question_hash: cheat[q.question_hash] for number, q in forms.items() if number.startswith(f"{n}.")}
+        assert grade.get_cheat_answers(f"solve_part{n}") == expected, n
+
+
+@pytest.mark.parametrize('n', [1, 2, 3, 4, 5, 6])
+def test_a_solve_state_alone(lab, data, tmp_pub_dir, n):
+    """The work of solve_partN with its forms: all the points of part N, none elsewhere."""
+    grade, _ = _simulate(lab, data, tmp_pub_dir, DONE, cheat=False)
+    answers = grade.get_cheat_answers(f"solve_part{n}")
+    grade, _ = _simulate(lab, data, tmp_pub_dir, _only(n), answers=answers)
+    assert {m: _part(grade, m) for m in lab.SITES} == {m: (PART_POINTS[m] if m == n else 0) for m in lab.SITES}
+
+
+class TestReplay:
+    """The outputs the grader read on x03 (2026-12-06, Kathara on Docker, base13 1.38, nftables 1.1.3), extracted
+    from the evaluation archives by live_review.py: tests/mock_data/nftables-nat/<run>.json = {"data": the project's
+    data_json, "outputs": {"<machine> <step>": {"<command>": [stdout, exit code]}}, "answers": by question hash,
+    "total": [points, bonus]}."""
+
+    @staticmethod
+    def _replay(lab, run):
+        captured = json.loads((MOCK / f'{run}.json').read_text())
+        stored = json.loads(captured['data'])
+        stored['__type__'] = f"{lab.Data.__module__}.{lab.Data.__qualname__}"   # the lab ran as `srelab`
+        data = lab.Data.from_json(json.dumps(stored))
+
+        def outputs(lab_, ns, machine, command, step):
+            out, code = captured['outputs'][f"{machine} {step}"][command]
+            return out, code
+
+        answers = {k: v for k, v in captured['answers'].items() if k != 'auto_eval_count'}
+        return data, outputs, answers, captured
+
+    def test_untouched(self, lab, tmp_pub_dir):
+        data, outputs, answers, captured = self._replay(lab, 'untouched')
+        grade, _ = _simulate(lab, data, tmp_pub_dir, NOTHING, outputs=outputs, answers=answers)
+        assert _total(grade) == 0 and captured['total'] == [0, 0]
+
+    def test_final(self, lab, tmp_pub_dir):
+        data, outputs, answers, captured = self._replay(lab, 'final')
+        grade, _ = _simulate(lab, data, tmp_pub_dir, DONE, outputs=outputs, answers=answers)
+        assert _lost(grade) == {} and _total(grade) == 100 and captured['total'] == [100, 0]
+
+    def test_final_without_the_forms(self, lab, tmp_pub_dir):
+        data, outputs, _, _ = self._replay(lab, 'final')
+        grade, _ = _simulate(lab, data, tmp_pub_dir, DONE, outputs=outputs, cheat=False)
+        assert {n: _part(grade, n) for n in lab.SITES} == PROBE_POINTS
+
+    @pytest.mark.parametrize('n', [1, 2, 3, 4, 5, 6])
+    def test_solve_states(self, lab, tmp_pub_dir, n):
+        """Each solve state applied alone on a fresh project of x03: its own part full, the others at 0."""
+        data, outputs, answers, captured = self._replay(lab, f'solve_part{n}')
+        grade, _ = _simulate(lab, data, tmp_pub_dir, DONE, outputs=outputs, answers=answers)
+        assert {m: _part(grade, m) for m in lab.SITES} == {m: (PART_POINTS[m] if m == n else 0) for m in lab.SITES}
+        assert captured['total'] == [PART_POINTS[n], 0]
 
 
 def test_form_answers(lab, data, tmp_pub_dir):
@@ -783,4 +877,4 @@ def test_english_identifiers(lab, data, tmp_pub_dir):
     bad = [n for n in names if french.search(n)]
     assert not bad, bad
     own_states = [n for n, v in vars(lab.NetScheme).items() if getattr(v, '_is_sre_state', False)]
-    assert sorted(own_states) == ['final', 'initial']
+    assert sorted(own_states) == ['final', 'initial'] + [f'solve_part{n}' for n in lab.SITES]
