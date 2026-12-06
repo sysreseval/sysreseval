@@ -370,25 +370,28 @@ web-exam-tests:
 # evaluated again (every point, bonus included; about two minutes for the six labs, one lab
 # alone: `pytest tests/test_docker_labs.py -k dhcp`); the database of the connection log against a
 # MariaDB container (SRE_TEST_MYSQL=mysql://user:password@host:3306/db for a server of yours,
-# empty to skip it).
+# empty to skip it).  Each of the three engine targets names its engine in SRE_TEST_ENGINE
+# (tests/engine_of_the_tests.py): the projects of the Docker files run with it on any host that
+# allows it and has it set up (`sre start --engine` when it is not the default engine of the
+# host), skipped otherwise; here Kathara, also on a host whose default engine is Podman.
 SRE_TEST_MYSQL ?= docker
 docker-tests:
-	$(PYTEST) $(DOCKER_TESTS) $(BOTH_ENGINES_TESTS)
+	SRE_TEST_ENGINE=kathara $(PYTEST) $(DOCKER_TESTS) $(BOTH_ENGINES_TESTS)
 
-# The same with the Podman engine, on a host whose default engine it is (container_engine or
-# container_engine_by_host of params.py, after `make podman-setup`; as root, skipped otherwise):
-# the life of a project checked on Podman itself, then the lab files of lab/sre/ as above.
+# The same with the Podman engine: the life of a project checked on Podman itself, on a host whose
+# default engine it is (container_engine or container_engine_by_host of params.py, after `make
+# podman-setup`; as root, skipped otherwise), then the lab files of lab/sre/ as above.
 podman-tests:
-	$(PYTEST) $(PODMAN_TESTS) $(BOTH_ENGINES_TESTS) ${ROOT_DIR}/tests/test_docker_labs.py
+	SRE_TEST_ENGINE=podman $(PYTEST) $(PODMAN_TESTS) $(BOTH_ENGINES_TESTS) ${ROOT_DIR}/tests/test_docker_labs.py
 
 # The kathara-kvm engine with its real virtual machine, on a host that allows the engine
 # (container_engines_allowed of params.py, after `make kvm-setup` and `make kvm-image`; as root,
 # skipped otherwise): the machine started by the first project and stopped after the last, what
-# the engine refuses, a user of the host who may not reach its daemon.  On a host whose default
-# engine it is, also the Docker lifecycle tests and the lab files of lab/sre/, which then ask the
-# daemon of the virtual machine.
+# the engine refuses, a user of the host who may not reach its daemon; then the Docker lifecycle
+# tests and the lab files of lab/sre/ with the engine (whatever the default engine of the host),
+# which then ask the daemon of the virtual machine.
 kvm-tests:
-	$(PYTEST) $(KVM_TESTS) ${ROOT_DIR}/tests/test_docker_lifecycle.py ${ROOT_DIR}/tests/test_docker_labs.py
+	SRE_TEST_ENGINE=kathara-kvm $(PYTEST) $(KVM_TESTS) ${ROOT_DIR}/tests/test_docker_lifecycle.py ${ROOT_DIR}/tests/test_docker_labs.py
 
 # `make tests` already runs the functional tests; the Docker tests need root and a Docker daemon,
 # the exam tests (the two series) root and debug_mode = True.

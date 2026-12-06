@@ -10,7 +10,8 @@ the evaluations of both kinds of projects in one `sre eval-all`, a save made wit
 restored with the other, and nothing left by a stop.
 
 Requirements — the file is skipped otherwise: run as root, both engines among
-`params.container_engines_allowed` of the host (after `make podman-setup`), a reachable Docker
+`params.container_engines_allowed` of the host and set up there (`/var/lib/sre/podman` made by
+`make podman-setup`, the Docker socket: `SRE.engine.missing_on_this_host`), a reachable Docker
 daemon, the SRE images in both stores, and a writable directory of `params.authorized_src_dir`.
 Excluded from `make tests`; run by `make docker-tests` and `make podman-tests`.
 
@@ -38,6 +39,12 @@ except ValueError as e:
 if not {params.container_engine_kathara, params.container_engine_podman} <= set(_ALLOWED):
     pytest.skip("this host does not allow both Kathara and Podman (container_engines_allowed / "
                 "container_engines_allowed_by_host)", allow_module_level=True)
+
+from SRE.engine import missing_on_this_host  # noqa: E402
+
+for _name in (params.container_engine_kathara, params.container_engine_podman):
+    if _missing := missing_on_this_host(_name):
+        pytest.skip(f"the {_name} engine is not set up on this host: {_missing} is missing", allow_module_level=True)
 
 from SRE.archive_summary import read_archive  # noqa: E402
 from SRE.engine.podman_engine import PodmanEngine, qualified_image  # noqa: E402

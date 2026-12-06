@@ -17,6 +17,13 @@ Requirements — the tests are skipped otherwise: run as root, a reachable Docke
 (python `docker` package), the SRE images, and a writable directory listed in
 `params.authorized_src_dir` (the temporary labs are written there).  Excluded from
 `make tests`; run with `make docker-tests`.
+
+The engine of the projects (`engine_of_the_tests.py`): the one `SRE_TEST_ENGINE` names
+(`make docker-tests` sets kathara, `make kvm-tests` kathara-kvm), else the default engine of the
+host; a privileged start or restore names it when it is not the default one.  The tests are
+skipped when the host does not allow it or it is not set up there, and with Podman (its own
+lifecycle file, `make podman-tests`).  Other test files import the helpers and fixtures of this
+one: none of these skips is a module-level one.
 """
 import gzip
 import io
@@ -35,6 +42,7 @@ from pathlib import Path
 import pytest
 
 from SRE import params
+from engine_of_the_tests import of_this_host
 from net_config import REMOUNT_PROC_SYS_CMD
 
 # Skipped as a whole, like the Linux-only GUI tests: one line of the `-ra` summary of
@@ -48,17 +56,25 @@ SRE_PY = Path(params.__file__).resolve().parents[2] / 'src' / 'sre.py'
 SWITCH_LAB = Path(__file__).parent / 'labs' / 'switch_test_lab.py'
 PROJECTS = Path(params.sre_projects_dir)
 
-# The default engine of the host, read when the module is collected (the fixture of conftest.py
-# gives every test the Kathara one).  With kathara-kvm the daemon of these tests is the one of
-# the virtual machine of the host: the same Kathara and the same Docker, somewhere else.  What
-# differs there: the root of a machine is not root on the host (a privileged lab is deployed
-# without root, and a file a machine writes in a directory of the host belongs to a subordinate
-# id of the account of the virtual machine), and the machines only see the public directory
-# of a project (no private volume).
-try:
-    KVM = params.host_container_engine() == params.container_engine_kathara_kvm
-except ValueError:      # `sre start` will say it
-    KVM = False
+# The engine of the projects, read when the module is collected (the fixture of conftest.py
+# gives every test the Kathara one): `SRE_TEST_ENGINE`, else the default engine of the host.
+# ENGINE_OPTIONS go after the command of every privileged start and restore (`_sre_new`).
+DEFAULT_ENGINE, ENGINE, ENGINE_OPTIONS, ENGINE_SKIP = of_this_host()
+if ENGINE == params.container_engine_podman:
+    _NOT_HERE = ("the Docker lifecycle tests run with kathara or kathara-kvm, not podman: make docker-tests "
+                 "(or SRE_TEST_ENGINE=kathara), and make podman-tests for Podman")
+else:
+    _NOT_HERE = ENGINE_SKIP
+# A mark, not a module-level skip: the files that import this one (the lab test, the lifecycle
+# files of the other engines) decide for themselves.
+pytestmark = pytest.mark.skipif(bool(_NOT_HERE), reason=_NOT_HERE or 'runs')
+
+# With kathara-kvm the daemon of these tests is the one of the virtual machine of the host: the
+# same Kathara and the same Docker, somewhere else.  What differs there: the root of a machine is
+# not root on the host (a privileged lab is deployed without root, and a file a machine writes in
+# a directory of the host belongs to a subordinate id of the account of the virtual machine), and
+# the machines only see the public directory of a project (no private volume).
+KVM = ENGINE == params.container_engine_kathara_kvm
 
 
 def _host_id(machine_id: int) -> int:
@@ -348,6 +364,12 @@ def _sre(*args, timeout=600):
                           capture_output=True, text=True, timeout=timeout, env=env)
 
 
+def _sre_new(command, *args, timeout=600):
+    """A privileged `sre start` or `sre restore` (*command*) of the engine of these tests:
+    ENGINE_OPTIONS right after the command (nothing when it is the default engine of the host)."""
+    return _sre(command, *ENGINE_OPTIONS, *args, timeout=timeout)
+
+
 def _project_dirs():
     if not PROJECTS.exists():
         return set()
@@ -468,7 +490,7 @@ def projects(docker_client):
 
 def _start(projects, lab_path, *options):
     before = _project_dirs()
-    r = _sre('start', *options, '-p', str(lab_path))
+    r = _sre_new('start', *options, '-p', str(lab_path))
     assert r.returncode == 0, f"sre start failed:\n{r.stderr[-3000:]}"
     new = _project_dirs() - before
     assert len(new) == 1, f"expected exactly one new project, got {new}"
@@ -561,7 +583,7 @@ class TestStartFailure:
         before_networks = _kathara_networks(docker_client)
         before_projects, before_home = _project_dirs(), _user_public_entries()
         try:
-            r = _sre('start', '-p', str(labs_dir / 'failing_privileged.py'))
+            r = _sre_new('start', '-p', str(labs_dir / 'failing_privileged.py'))
             assert r.returncode != 0, "the lab is meant to fail once deployed"
             assert 'deliberate failure after deploy' in r.stderr, r.stderr[-2000:]
             assert _project_dirs() == before_projects
@@ -604,7 +626,7 @@ class TestSaveRestore:
         assert 'restore_hook' not in r.stdout, "restore() must not run in the saved instance"
 
         before = _project_dirs()
-        r = _sre('restore', str(save_file))
+        r = _sre_new('restore', str(save_file))
         assert r.returncode == 0, r.stderr[-3000:]
         new = _project_dirs() - before
         assert len(new) == 1, new
@@ -643,7 +665,7 @@ class TestSaveRestore:
         lab, never against an image a restore built here."""
         def restore(save_file):
             before = _project_dirs()
-            r = _sre('restore', str(save_file))
+            r = _sre_new('restore', str(save_file))
             assert r.returncode == 0, r.stderr[-3000:]
             name = (_project_dirs() - before).pop()
             projects.append((name, _lab_hash(name)))
@@ -721,7 +743,7 @@ class TestSaveRestore:
         assert r.returncode == 0, r.stderr
 
         before = _project_dirs()
-        r = _sre('restore', str(save_file))
+        r = _sre_new('restore', str(save_file))
         assert r.returncode == 0, r.stderr[-3000:]
         (restored,) = _project_dirs() - before
         restored_hash = _lab_hash(restored)
@@ -755,7 +777,7 @@ class TestSaveRestore:
         _with_inner_archive(here, _archive_of_another_engine(SAVED_WITH_PODMAN, image), foreign)
 
         before = _project_dirs()
-        r = _sre('restore', str(foreign))
+        r = _sre_new('restore', str(foreign))
         assert r.returncode == 0, r.stderr[-3000:]
         restored = (_project_dirs() - before).pop()
         restored_hash = _lab_hash(restored)
@@ -785,7 +807,7 @@ class TestSaveRestore:
         assert b'data.json' not in payload, "encrypted payload must not expose tar member names"
 
         before = _project_dirs()
-        r = _sre('restore', str(save_file))
+        r = _sre_new('restore', str(save_file))
         assert r.returncode == 0, r.stderr[-3000:]
         restored = (_project_dirs() - before).pop()
         restored_hash = _lab_hash(restored)
@@ -799,7 +821,7 @@ class TestSaveRestore:
         lab_file.write_text(KEYED_LAB.replace('docker-tests-key', 'another-key'))
         try:
             before = _project_dirs()
-            r = _sre('restore', str(save_file))
+            r = _sre_new('restore', str(save_file))
             assert r.returncode != 0 and 'cannot decrypt' in r.stderr, (r.returncode, r.stderr[-500:])
             assert _project_dirs() == before
         finally:
@@ -820,7 +842,10 @@ class TestWipe:
     """`sre wipe` removes every project of the host: the test only runs when there is none."""
 
     def test_wipe_removes_root_owned_dirs(self, docker_client, labs_dir, projects):
-        others = _project_dirs() | {c.name for c in docker_client.containers.list(all=True, filters={'name': 'kathara_'})}
+        if ENGINE != DEFAULT_ENGINE:
+            pytest.skip(f"sre wipe removes the projects of every engine of the host, and {ENGINE} is not its "
+                        f"default engine ({DEFAULT_ENGINE})")
+        others =_project_dirs() | {c.name for c in docker_client.containers.list(all=True, filters={'name': 'kathara_'})}
         if others:
             pytest.skip(f"sre wipe would remove projects that are not the test's: {sorted(others)}")
         running_lab_name, lab_hash = _start(projects, labs_dir / 'shared.py')
@@ -1072,7 +1097,7 @@ class TestInstructorMode:
 
         def restore(*options):
             before = _project_dirs()
-            r = _sre('restore', *options, str(save_file))
+            r = _sre_new('restore', *options, str(save_file))
             assert r.returncode == 0, r.stderr[-3000:]
             (restored,) = _project_dirs() - before
             projects.append((restored, _lab_hash(restored)))
@@ -1158,7 +1183,7 @@ def _start_switch_lab(projects, labs_dir):
     """Start the switch lab, or skip when this host cannot run it: Kathara or its network plugin
     without switch modes (a lab with hubs only does not need them)."""
     before = _project_dirs()
-    r = _sre('start', '-p', str(labs_dir / 'switch_modes.py'))
+    r = _sre_new('start', '-p', str(labs_dir / 'switch_modes.py'))
     if r.returncode != 0 and ('does not support it' in r.stderr or 'needs a Kathara with switch modes' in r.stderr):
         pytest.skip(f"no switch modes on this host: {r.stderr.strip().splitlines()[-1]}")
     assert r.returncode == 0, f"sre start failed:\n{r.stderr[-3000:]}"
@@ -1340,7 +1365,7 @@ class TestSwitchModes:
         r = _sre('save', running_lab_name, '-o', str(save_file))
         assert r.returncode == 0, r.stderr
         before = _project_dirs()
-        r = _sre('restore', str(save_file))
+        r = _sre_new('restore', str(save_file))
         assert r.returncode == 0, r.stderr[-3000:]
         (restored,) = _project_dirs() - before
         restored_hash = _lab_hash(restored)

@@ -20,8 +20,12 @@ host.  Excluded from `make tests`; run with `make docker-tests`, or one lab alon
 `pytest tests/test_docker_labs.py -k dhcp`.  About two minutes for the six labs on a 12-core
 workstation that has the images.
 
-On a host whose engine is Podman (`make podman-tests`) the same procedure runs on Podman: what
-is left of a project is asked of that engine.
+The engine of the projects is the one of `test_docker_lifecycle.py` (`engine_of_the_tests.py`):
+the one `SRE_TEST_ENGINE` names (`make docker-tests` kathara, `make podman-tests` podman, `make
+kvm-tests` kathara-kvm), else the default engine of the host; `sre start` names it when it is not
+the default one, and a lab whose `@engines` (titles.json) leaves it out is then skipped.  With
+Podman what is left of a project is asked of that engine.  The file is skipped as a whole when
+the host does not allow the engine or it is not set up there.
 
 Two environment variables, for a campaign over the labs (both engines, the drafts):
 - `SRE_TEST_LABS=_DRAFT_misc` runs the lab files of that sub-directory of `lab/sre/` in place of
@@ -50,14 +54,14 @@ if os.geteuid() != 0:
 
 from SRE.answers import answers_lock, consume_cheat_file, load_answers, merge_cheat, save_answers  # noqa: E402
 from SRE.origin import recorded_engine  # noqa: E402
-from test_docker_lifecycle import PROJECTS, _lab_hash, _project_dirs, _sre, no_exam  # noqa: E402, F401  (no_exam: a fixture)
+from test_docker_lifecycle import (  # noqa: E402, F401  (no_exam: a fixture)
+    ENGINE, ENGINE_OPTIONS, ENGINE_SKIP, PROJECTS, _lab_hash, _project_dirs, _sre, no_exam)
 
-# The engine of the host, read when the module is collected (the fixture of conftest.py gives
-# every test the Kathara one): it says who is asked what a stopped project left.
-try:
-    PODMAN = params.host_container_engine() == params.container_engine_podman
-except ValueError:      # `sre start` will say it
-    PODMAN = False
+# The engine of the projects, read when the module is collected (`test_docker_lifecycle.py`): it
+# says who is asked what a stopped project left.
+if ENGINE_SKIP:
+    pytest.skip(ENGINE_SKIP, allow_module_level=True)
+PODMAN = ENGINE == params.container_engine_podman
 if PODMAN:
     from test_podman_lifecycle import _leftovers, projects  # noqa: E402, F401  (projects: a fixture)
 else:
@@ -90,6 +94,18 @@ STDERR_TAIL = 2000          # characters of a command's stderr quoted in a failu
 PRIVILEGED_MACHINE = re.compile(r'''["']privileged["']\s*:\s*True\b''')
 
 
+def _accepted_engines(lab):
+    """The engines the lab *lab* accepts as its `titles.json` says them (`"@engines"`, written by
+    `sre make-titles` for the labs whose `container_engines` restricts them), ``None`` for every
+    engine."""
+    try:
+        titles = json.loads((LABS_DIR / params.titles_file_name).read_text(encoding='utf-8'))
+    except (OSError, ValueError):
+        return None
+    engines = (titles.get(params.titles_engines_key) or {}).get(lab) if isinstance(titles, dict) else None
+    return engines if isinstance(engines, list) and engines else None
+
+
 def _created_project(stderr):
     """The running lab name of the project `sre start` created, from its last progress event
     (`progress.emit_project_created`), or None."""
@@ -109,7 +125,7 @@ def _start(projects, lab):
     rather than from the projects directory alone: on a shared host somebody else may start a
     project meanwhile."""
     before = _project_dirs()
-    r = _sre('start', f'{CATALOG}/{lab}', timeout=START_TIMEOUT)
+    r = _sre('start', *ENGINE_OPTIONS, f'{CATALOG}/{lab}', timeout=START_TIMEOUT)
     assert r.returncode == 0, f"sre start failed:\n{r.stderr[-3000:]}"
     running_lab_name = _created_project(r.stderr)
     if running_lab_name is None:
@@ -226,8 +242,11 @@ def test_the_labs_are_found():
 def test_final_state_gives_every_point(leftovers, projects, no_exam, lab):
     if not params.allow_privileged_machines and PRIVILEGED_MACHINE.search((LABS_DIR / lab).read_text()):
         pytest.skip("params.allow_privileged_machines is False")
+    accepted = _accepted_engines(lab)
+    if ENGINE_OPTIONS and accepted is not None and ENGINE not in accepted:
+        pytest.skip(f"this lab does not accept the engine {ENGINE} (it accepts: {', '.join(accepted)})")
     record = {'lab': f'{CATALOG}/{lab}', 'host': socket.gethostname(), 'seconds': {}, 'errors': {},
-              'engine': params.container_engine_podman if PODMAN else params.container_engine_kathara}
+              'engine': ENGINE}
     try:
         _from_nothing_to_every_point(leftovers, projects, lab, record)
         record['outcome'] = 'passed'
