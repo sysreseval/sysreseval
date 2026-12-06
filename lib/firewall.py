@@ -361,6 +361,28 @@ def input_policy(parsed: Dict[str, Any], families=IPV4_FAMILIES) -> Optional[str
     return hook_policy(parsed, 'input', families=families)
 
 
+def open_hook_chains(grade: Grade0, machine: str, parsed: Dict[str, Any], hook: str, step: int,
+                     families=IPV4_FAMILIES) -> List[Tuple[str, str, str]]:
+    """Register on *machine* (a hidden clone holding a transplanted copy of *parsed*) the commands
+    that empty every base chain of *hook* and give it the policy ``accept``: ``nft flush chain
+    f t c`` then ``nft 'chain f t c { policy accept; }'`` (nftables 1.1.3: the declaration
+    changes the policy alone).  What the other hooks do is kept, so the probes of one part see
+    what that part configured and nothing of the part written on *hook*.  Register them after the
+    load, at its step.  Every base chain of the hook counts, whatever its type; a chain whose
+    family is unknown or whose table / name are not made of ``NFT_NAME_RE`` (they come from a
+    machine the student controls and end up in a shell command) is left alone.  Returns the
+    ``(family, table, name)`` opened."""
+    opened = []
+    for chain in base_chains(parsed, hook=hook, families=families, chain_type=None):
+        family, table, name = chain.get('family'), chain.get('table'), chain.get('name')
+        if family not in NFT_FAMILIES or not all(isinstance(x, str) and NFT_NAME_RE.fullmatch(x) for x in (table, name)):
+            continue
+        grade.test(machine, f"nft flush chain {family} {table} {name}", step=step, allow_error=True)
+        grade.test(machine, f"nft 'chain {family} {table} {name} {{ policy accept; }}'", step=step, allow_error=True)
+        opened.append((family, table, name))
+    return opened
+
+
 def chain_rules(parsed: Dict[str, Any], family: str, table: str, chain: str) -> List[Dict[str, Any]]:
     """The rules of one chain, in order."""
     return [rule for rule in parsed.get('rules', [])

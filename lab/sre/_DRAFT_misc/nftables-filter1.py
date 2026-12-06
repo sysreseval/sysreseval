@@ -1,48 +1,54 @@
 """Host firewall lab (TP2 "Parefeux" of the R306 course, converted from the iptables / Marionnet
-handout to nftables): the students write, on ``m1``, the ``input`` chain of an nftables ruleset,
-question after question: default policy ``drop``, the loopback interface, ICMP echo replies, UDP
-from one server, ``drop`` versus ``reject``, the stateful rule (``ct state established,related``),
-one open TCP port placed before an earlier ``reject`` (rule order, handles), then a named chain
-logging (``limit rate``) and dropping what is left (questions 1 to 9, 100 points).  Questions 10
-to 14 (40 points and a bonus of 6) go on with the same ruleset: the ``output`` chain as a
-whitelist (policy ``drop``, the stateful rule, one forbidden destination), then the sets: a
-blocklist with ``flags interval``, a set of ports looked up by the output chain, a set of
-address . port pairs, and a dynamic set banning whoever touches a trap port.
+handout to nftables).  Questions 1 to 9 (100 points), on ``m1``: the ``input`` chain of an
+nftables ruleset, question after question: default policy ``drop``, the loopback interface, ICMP
+echo replies, UDP from one server, ``drop`` versus ``reject``, the stateful rule (``ct state
+established,related``), one open TCP port placed before an earlier ``reject`` (rule order,
+handles), then a named chain logging (``limit rate``) and dropping what is left.  Questions 10 to
+14 (40 points and a bonus of 6), on a second firewall ``m4`` that starts with an empty ruleset
+(nothing given there, so nothing of the solution of questions 1 to 9 can be read on it): the
+``output`` chain as a whitelist (policy ``drop``, the stateful rule, one forbidden destination),
+then the sets: a blocklist with ``flags interval`` in an ``input`` chain of policy ``accept``, a
+set of ports looked up by the output chain (question 12 changes the chain of question 10), a set
+of address . port pairs followed by a rule closing those ports to the others, and a dynamic set
+banning whoever touches a trap port.
 
 Topology::
 
-    m1 (firewall) ---+                                    +-- ext1
-    m2 --------------+-- [switch lan] -- eth0 gw eth1 -- [switch ext] --+-- ext2
-    m3 --------------+                    eth2                          +-- ext3
-                                           |
-                                     [switch guest] -- guest1
+    m1 (firewall, questions 1 to 9) ---+                                    +-- ext1
+    m2 --------------------------------+-- [switch lan] -- eth0 gw eth1 -- [switch ext] --+-- ext2
+    m3 --------------------------------+                    eth2                          +-- ext3
+    m4 (firewall, questions 10 to 14) -+                     |
+                                                       [switch guest] -- guest1
 
 ``gw`` routes between ``lan``, ``ext`` and ``guest`` (the default route of every host); ``ext1``
 plays the "server of the exterior" whose UDP is accepted in question 5 and the client "from
-outside" of the probes of questions 1 to 9.  The other machines belong to the later questions,
-so that no question undoes what an earlier one grades: ``ext2`` is the destination ``m1`` must not
-contact (question 10) and a member of the allowlist (question 13), ``ext3`` and the whole
-``guest`` network are blocklisted (question 11).  Every machine runs the echo server of
-``lib/server_echo.py`` (HTTP on TCP 80, 8080 and 8888, UDP on 530 and 630: the answer gives the
-addresses and ports of both ends and the TTL of the packet), the services the students open or
-close.
+outside" of the probes.  ``ext2`` is the destination ``m4`` must not contact (question 10) and a
+member of the allowlist (question 13), ``ext3`` and the whole ``guest`` network are blocklisted
+(question 11).  Every machine runs the echo server of ``lib/server_echo.py`` (HTTP on TCP 80,
+8080 and 8888, UDP on 530 and 630: the answer gives the addresses and ports of both ends and the
+TTL of the packet), the services the students open or close.
 
-**No question costs the points of another**: the output whitelist allows what the probes of
-questions 1 to 9 emit from ``m1`` (``lo``, ping, TCP 80, UDP 530 / 630, and every reply through
-``ct state established,related``, the ICMP error of the ``reject`` of question 6 included: it is
-``related``), every later restriction is observed on a machine or a port no earlier question
-probes, and every later rule of ``input`` is inserted.  What is graded is the final ruleset: a
-*wrong* output chain does cost the earlier probes it breaks.
+**Independent parts**: questions 1 to 9 and questions 10 to 14 are graded on two machines, so
+nothing done on one costs a point of the other.  On ``m4`` the output chain belongs to questions
+10 and 12 and the input chain to questions 11, 13 and 14: its ruleset is loaded twice on its
+clone, once with the input base chains emptied and opened (``policy accept``) for the probes of
+questions 10 and 12, once with the output base chains emptied and opened for those of 11, 13 and
+14.  Question 12 modifies the chain of question 10 and needs it.  The questions of ``m1`` build
+one firewall in order: their positive probes count only under its ``drop`` policy, their
+"blocked" probes only when a witness of their own question passes.
 
 Grading uses the "hidden mirror" of ``lib/hidden_mirror.py`` / ``lib/firewall.py``: a hidden clone
 of the whole topology (``m1_h`` … ``guest1_h`` on ``lan_h`` / ``ext_h`` / ``guest_h``, same
-addresses, same echo servers), onto which the live ruleset of ``m1`` (``nft list ruleset``) is
-transplanted at each evaluation; the probes then run from and to the clones, where the expected
-result is known and the students cannot interfere.  What the ruleset *says* is read from ``nft -j
-list ruleset`` of ``m1`` (policy, selectors, verdicts, rule order, ``log`` / ``limit``, sets),
-what it *does* from the probes (step 3; steps 4 and 5 for the ban of the bonus question).  The
-``final`` state applies the reference solution (140/140 and the bonus).  Texts are French
-(``tr()``) with their English in ``_TRANSLATIONS``, identifiers English.
+addresses, same echo servers), onto which the live rulesets of ``m1`` and ``m4`` (``nft list
+ruleset``) are transplanted at each evaluation; the probes then run from and to the clones, where
+the expected result is known and the students cannot interfere.  What a ruleset *says* is read
+from ``nft -j list ruleset`` of its machine (policy, selectors, verdicts, rule order, ``log`` /
+``limit``, sets), what it *does* from the probes (step 3: questions 1 to 9 and 10, 12; step 5:
+questions 11, 13; steps 6 and 7: the ban of the bonus question).  The ``final`` state applies the
+reference solution (140/140 and the bonus); ``solve_part1_9`` the firewall of ``m1``,
+``solve_part10`` … ``solve_part14`` one question of ``m4`` each (``solve_part12`` with the chain
+of question 10).  Texts are French (``tr()``) with their English in ``_TRANSLATIONS``,
+identifiers English.
 """
 from dataclasses import dataclass
 from ipaddress import IPv4Interface, IPv4Network, ip_address
@@ -70,7 +76,8 @@ eval_interval_without_exam_mode = 120
 eval_before_exit = True
 record_sessions = False
 
-FIREWALL = 'm1'                 # the machine whose input and output chains the students write
+FIREWALL = 'm1'                 # questions 1 to 9: the machine whose input chain the students write
+SECOND_FIREWALL = 'm4'          # questions 10 to 14: its output chain, its sets and an input chain
 MIRROR = '_h'                   # suffix of the hidden clones (hidden_mirror.expand_topology)
 FAMILY, TABLE, CHAIN = 'inet', 'filter', 'input'   # the table and base chain of the reference solution
 OUT_CHAIN = 'output'            # question 10: the base chain of the output hook
@@ -86,44 +93,47 @@ UDP_PORTS = (530, 630)          # ... and UDP ports
 UDP_PORT = UDP_PORTS[0]         # the UDP port of the probes
 UDP_SERVER = 'ext1'             # question 5: the machine whose UDP is accepted
 REJECTED = 'm2'                 # question 6: the machine whose packets are rejected (the others are dropped)
-# Questions 10 to 14 only use machines and ports that questions 1 to 9 never probe.
-FORBIDDEN = 'ext2'              # question 10: the machine m1 must not open anything to
+# Questions 10 to 14, on m4.
+FORBIDDEN = 'ext2'              # question 10: the machine m4 must not open anything to
 BLOCKED_HOST = 'ext3'           # question 11: the blocklisted address...
 BLOCKED_NET = 'guest'           # ... and the blocklisted network,
 BLOCKED_NET_HOST = 'guest1'     # ... probed from this machine of it
 BLOCK_SET = 'blocklist'         # question 11: the set of the blocklisted addresses (flags interval)
-PORT_SET = 'web_ports'          # question 12: the set of the TCP ports m1 may contact
+PORT_SET = 'web_ports'          # question 12: the set of the TCP ports m4 may contact
 ALLOW_SET = 'allowed'           # question 13: the set of the (address . port) pairs let in
-ALLOWED = (('ext2', CLOSED_PORT), ('m3', SET_PORT))   # ... and its pairs (machine, port of m1)
+ALLOWED = (('ext2', CLOSED_PORT), ('m3', SET_PORT))   # ... and its pairs (machine, port of m4)
 BAN_SET = 'banned'              # question 14 (bonus): the set fed by the trap rule
-TRAP_PORT = 23                  # ... whoever opens a connection to this port of m1 is banned
+TRAP_PORT = 23                  # ... whoever opens a connection to this port of m4 is banned
 BAN_SECONDS = 60                # ... for that long
 BAN_SOURCE, BAN_SPARED = 'ext1', 'm3'   # the clone walking into the trap, and one that does not
 DOMAIN = 'lab'
-LOAD_STEP = 2                   # the ruleset of m1 is read at step 1 and loaded on its clone at step 2
-PROBE_STEP = 3                  # the probes run after the transplant
-TRAP_STEP, BAN_STEP = 4, 5      # question 14: the connection to the trap port, then the probes of the ban
+LOAD_STEP = 2                   # the rulesets of m1 and m4 are read at step 1 and loaded on their clones at step 2
+PROBE_STEP = 3                  # the probes of questions 1 to 9 (m1) and 10, 12 (m4, its input chains opened)
+SET_LOAD_STEP = 4               # m4's ruleset loaded again on its clone, its output chains opened
+SET_PROBE_STEP = 5              # ... the probes of questions 11 and 13
+TRAP_STEP, BAN_STEP = 6, 7      # question 14: the connection to the trap port, then the probes of the ban
 PROBE_TIMEOUT = 4               # bash /dev/tcp connection timeout: a dropped SYN is declared after that
-OUT_TIMEOUT = 3                 # ... for what m1 itself opens (a local reject is seen with the SYN retransmission, after 1 s)
-VISIBLE_MACHINES = ('m1', 'm2', 'm3', 'gw', 'ext1', 'ext2', 'ext3', 'guest1')
-HOSTS = ('m1', 'm2', 'm3', 'ext1', 'ext2', 'ext3', 'guest1')   # single-homed machines (gw has gw_lan / gw_ext / gw_guest)
+OUT_TIMEOUT = 3                 # ... for what m4 itself opens (a local reject is seen with the SYN retransmission, after 1 s)
+VISIBLE_MACHINES = ('m1', 'm2', 'm3', 'm4', 'gw', 'ext1', 'ext2', 'ext3', 'guest1')
+HOSTS = ('m1', 'm2', 'm3', 'm4', 'ext1', 'ext2', 'ext3', 'guest1')   # single-homed machines (gw has gw_lan / gw_ext / gw_guest)
 
 #: ips.<key> -> network, host part (m1 = .1 ... gw = .254 on every side, ext1 = .51 ...)
-HOST_PARTS = {'m1': 1, 'm2': 2, 'm3': 3, 'gw_lan': 254, 'gw_ext': 254, 'ext1': 51, 'ext2': 52, 'ext3': 53,
+HOST_PARTS = {'m1': 1, 'm2': 2, 'm3': 3, 'm4': 4, 'gw_lan': 254, 'gw_ext': 254, 'ext1': 51, 'ext2': 52, 'ext3': 53,
               'gw_guest': 254, 'guest1': 1}
-ADDRESSED = {'m1': 'lan', 'm2': 'lan', 'm3': 'lan', 'gw_lan': 'lan', 'gw_ext': 'ext', 'ext1': 'ext', 'ext2': 'ext',
-             'ext3': 'ext', 'gw_guest': 'guest', 'guest1': 'guest'}
+ADDRESSED = {'m1': 'lan', 'm2': 'lan', 'm3': 'lan', 'm4': 'lan', 'gw_lan': 'lan', 'gw_ext': 'ext', 'ext1': 'ext',
+             'ext2': 'ext', 'ext3': 'ext', 'gw_guest': 'guest', 'guest1': 'guest'}
 NETWORKS = ('lan', 'ext', 'guest')
 
 # The visible topology and its hidden mirror (clones m1_h ... guest1_h on lan_h / ext_h / guest_h).
 _TOPOLOGY = {
-    'lan': {'m1': 0, 'm2': 0, 'm3': 0, 'gw': 0},
+    'lan': {'m1': 0, 'm2': 0, 'm3': 0, 'm4': 0, 'gw': 0},
     'ext': {'gw': 1, 'ext1': 0, 'ext2': 0, 'ext3': 0},
     'guest': {'gw': 2, 'guest1': 0},
 }
 _SPECS = {
     'm1': {'color': 'lightblue'},
     'm2': {}, 'm3': {},
+    'm4': {'color': 'lightblue'},
     'gw': {'color': 'lightgreen'},
     'ext1': {'color': 'lightgrey'}, 'ext2': {'color': 'lightgrey'}, 'ext3': {'color': 'lightgrey'},
     'guest1': {'color': 'lightyellow'},
@@ -213,7 +223,7 @@ ports ou l'état de la connexion, rend sur chacun un **verdict** :
 - le refuser en prévenant l'émetteur (*reject*).
 
 Un pare-feu *de machine* (*host firewall*) protège la machine sur laquelle il tourne : c'est le
-sujet de ce TP, qui filtre ce qui **entre** dans `m1`, puis ce qui en **sort**. Un pare-feu *de
+sujet de ce TP, qui filtre ce qui **entre** dans `m1`, puis ce qui **sort** de `m4`. Un pare-feu *de
 réseau* tourne sur un routeur et filtre ce qui le traverse (prochain TP).
 
 Sous Linux, tout se passe **dans le noyau**. **Netfilter** y fournit des points d'accrochage
@@ -295,8 +305,8 @@ Un paquet émis par `m1` vers `m2` passe par `output` puis `postrouting` ; la r�
 arrive par `prerouting` puis `input`. Un paquet de `m1` vers elle-même (`127.0.0.1`, ou sa propre
 adresse) fait les deux trajets à la suite, à travers l'interface `lo` : `output`, `postrouting`,
 puis `prerouting` et `input`. Un pare-feu qui détruit tout en `input` casse donc aussi les
-communications locales. Dans ce TP, on travaille dans le hook **`input`** de `m1`, puis dans son
-hook **`output`**.
+communications locales. Dans ce TP, on travaille dans le hook **`input`** de `m1`, puis dans le
+hook **`output`** de `m4`.
 
 ### @@sec:ingress@@ Les hooks ingress et egress (pour aller plus loin)
 
@@ -618,8 +628,10 @@ la réponse :
 | `reject with icmp host-unreachable` | ICMP *host unreachable* ; autres codes : `net-unreachable`, `prot-unreachable`, `admin-prohibited`… |
 | `reject with icmpx admin-prohibited` | dans une table `inet` : l'erreur « interdit par l'administrateur » en ICMP ou en ICMPv6, selon le paquet |
 
-Côté client, l'erreur est **immédiate** au lieu d'un long délai : `Connection refused` avec la
-réponse par défaut ou un RST, `No route to host` avec `host-unreachable` ou `admin-prohibited`.
+Côté client, l'erreur est **immédiate** au lieu d'un long délai : `nc` et `ssh` disent
+`Connection refused` avec la réponse par défaut ou un RST, `No route to host` avec
+`host-unreachable` ou `admin-prohibited` ; `curl` dit `Could not connect to server` dans tous
+les cas.
 
 ### @@sec:statements@@ Les actions sans verdict
 
@@ -1580,11 +1592,24 @@ ses règles. Quelques conséquences :
                 f"nft add rule {FAMILY} {TABLE} {LOG_CHAIN} counter drop",
                 f"nft add rule {FAMILY} {TABLE} {CHAIN} jump {LOG_CHAIN}"]
 
+    def cmds_m1(self) -> List[str]:
+        """The firewall of m1: questions 2 to 9, in question order."""
+        return (self.cmds_policy() + self.cmds_lo() + self.cmds_icmp() + self.cmds_udp_server() + self.cmds_reject()
+                + self.cmds_established() + self.cmds_open_port() + self.cmds_log())
+
+    def cmds_table(self) -> List[str]:
+        """m4 starts with an empty ruleset: the table of questions 10 to 14."""
+        return [f"nft add table {FAMILY} {TABLE}"]
+
+    def cmds_input_chain(self) -> List[str]:
+        """Questions 11, 13 and 14: the input base chain of m4, policy accept (only what the rules
+        name is dropped)."""
+        return [f"nft 'add chain {FAMILY} {TABLE} {CHAIN} {{ type filter hook input priority 0; policy accept; }}'"]
+
     def cmds_output(self) -> List[str]:
-        """Question 10: the output chain, in the order of the question: (a) / (b) the chain and the
-        destination m1 must not contact, (c) the stateful rule inserted first, (d) what m1 may emit,
-        a final reject, and the policy drop last (every intermediate ruleset keeps what questions 1
-        to 9 grade)."""
+        """Question 10, on m4: the output chain, in the order of the question: (a) / (b) the chain and
+        the destination m4 must not contact, (c) the stateful rule inserted first, (d) what m4 may
+        emit, a final reject, and the policy drop last."""
         chain = f"{FAMILY} {TABLE} {OUT_CHAIN}"
         declaration = f"nft 'add chain {chain} {{{{ type filter hook output priority 0; policy {{policy}}; }}}}'"
         return [declaration.format(policy='accept'),
@@ -1598,17 +1623,17 @@ ses règles. Quelques conséquences :
                 declaration.format(policy='drop')]
 
     def cmds_blocklist(self) -> List[str]:
-        """Question 11: the named set of the blocklisted addresses (one host, then a whole network)
-        and its rule, inserted before the rule opening a port to everybody."""
+        """Question 11, on m4: the named set of the blocklisted addresses (one host, then a whole
+        network) and its rule in the input chain (declared by :meth:`cmds_input_chain`)."""
         d = self.data
         return [f"nft 'add set {FAMILY} {TABLE} {BLOCK_SET} {{ type ipv4_addr; flags interval; }}'",
                 f"nft 'add element {FAMILY} {TABLE} {BLOCK_SET} {{ {ip_of(d, BLOCKED_HOST).ip} }}'",
-                f"nft insert rule {FAMILY} {TABLE} {CHAIN} ip saddr @{BLOCK_SET} drop",
+                f"nft add rule {FAMILY} {TABLE} {CHAIN} ip saddr @{BLOCK_SET} drop",
                 f"nft 'add element {FAMILY} {TABLE} {BLOCK_SET} {{ {getattr(d.nets, BLOCKED_NET)} }}'"]
 
     def cmds_port_set(self) -> List[str]:
-        """Question 12: the TCP ports m1 may contact move to a named set (the rule of question 10 is
-        replaced: its handle is read from the listing), then one more port is added to the set."""
+        """Question 12, on m4: the TCP ports m4 may contact move to a named set (the rule of question
+        10 is replaced: its handle is read from the listing), then one more port is added to the set."""
         chain = f"{FAMILY} {TABLE} {OUT_CHAIN}"
         handle = f"$(nft -a list chain {chain} | awk '/tcp dport {CLOSED_PORT} accept/ {{print $NF}}')"
         return [f"nft 'add set {FAMILY} {TABLE} {PORT_SET} {{ type inet_service; }}'",
@@ -1617,32 +1642,37 @@ ses règles. Quelques conséquences :
                 f"nft 'add element {FAMILY} {TABLE} {PORT_SET} {{ {SET_PORT} }}'"]
 
     def cmds_allowed(self) -> List[str]:
-        """Question 13: the set of (address . port) pairs and its single rule, inserted (appended, it
-        would come after the jump to the logging chain)."""
+        """Question 13, on m4: the set of (address . port) pairs, its single rule, then the rule
+        closing the two ports to every other source (appended: after the accept)."""
         pairs = ", ".join(f"{address} . {port}" for address, port in allowed_pairs(self.data))
+        ports = ", ".join(str(port) for port in sorted({port for _, port in ALLOWED}))
         return [f"nft 'add set {FAMILY} {TABLE} {ALLOW_SET} {{ type ipv4_addr . inet_service; }}'",
                 f"nft 'add element {FAMILY} {TABLE} {ALLOW_SET} {{ {pairs} }}'",
-                f"nft insert rule {FAMILY} {TABLE} {CHAIN} ip saddr . tcp dport @{ALLOW_SET} accept"]
+                f"nft add rule {FAMILY} {TABLE} {CHAIN} ip saddr . tcp dport @{ALLOW_SET} accept",
+                f"nft 'add rule {FAMILY} {TABLE} {CHAIN} tcp dport {{ {ports} }} drop'"]
 
     def cmds_ban(self) -> List[str]:
-        """Question 14 (bonus): the dynamic set and its two rules, inserted at the head of input (the
-        second insert puts the drop rule first)."""
+        """Question 14 (bonus), on m4: the dynamic set and its two rules, inserted at the head of
+        input (the second insert puts the drop rule first)."""
         return [f"nft 'add set {FAMILY} {TABLE} {BAN_SET} {{ type ipv4_addr; flags dynamic,timeout; timeout {BAN_SECONDS}s; }}'",
                 f"nft 'insert rule {FAMILY} {TABLE} {CHAIN} tcp dport {TRAP_PORT} add @{BAN_SET} {{ ip saddr }} drop'",
                 f"nft insert rule {FAMILY} {TABLE} {CHAIN} ip saddr @{BAN_SET} drop"]
 
+    def cmds_m4(self) -> List[str]:
+        """The firewall of m4: questions 10 to 14, in question order."""
+        return (self.cmds_table() + self.cmds_output() + self.cmds_input_chain() + self.cmds_blocklist()
+                + self.cmds_port_set() + self.cmds_allowed() + self.cmds_ban())
+
     def cmds_all(self) -> List[str]:
-        """The whole reference solution, in question order."""
-        return (self.cmds_policy() + self.cmds_lo() + self.cmds_icmp() + self.cmds_udp_server() + self.cmds_reject()
-                + self.cmds_established() + self.cmds_open_port() + self.cmds_log()
-                + self.cmds_output() + self.cmds_blocklist() + self.cmds_port_set() + self.cmds_allowed()
-                + self.cmds_ban())
+        """The whole reference solution, in question order (m1, then m4)."""
+        return self.cmds_m1() + self.cmds_m4()
 
     # -- states -----------------------------------------------------------------------------
 
     def hosts_content(self, machine: str) -> str:
         d = self.data
-        entries = [('m1', d.ips.m1), ('m2', d.ips.m2), ('m3', d.ips.m3), ('gw', d.ips.gw_lan), ('gw_ext', d.ips.gw_ext),
+        entries = [('m1', d.ips.m1), ('m2', d.ips.m2), ('m3', d.ips.m3), ('m4', d.ips.m4), ('gw', d.ips.gw_lan),
+                   ('gw_ext', d.ips.gw_ext),
                    ('gw_guest', d.ips.gw_guest), ('ext1', d.ips.ext1), ('ext2', d.ips.ext2), ('ext3', d.ips.ext3),
                    ('guest1', d.ips.guest1)]
         lines = ["127.0.0.1\tlocalhost", f"127.0.1.1\t{visible(machine)}", ""]
@@ -1653,7 +1683,7 @@ ses règles. Quelques conséquences :
         """Addresses and routes of the visible machines and of their clones (same values)."""
         d = self.data
         for suffix in ('', MIRROR):
-            for m in ('m1', 'm2', 'm3'):
+            for m in ('m1', 'm2', 'm3', 'm4'):
                 self.cmd(m + suffix, f"ip address add {getattr(d.ips, m)} dev eth0")
                 self.cmd(m + suffix, f"ip route add default via {d.ips.gw_lan.ip}")
             self.cmd('gw' + suffix, f"ip address add {d.ips.gw_lan} dev eth0")
@@ -1682,12 +1712,55 @@ ses règles. Quelques conséquences :
             # the echo server (HTTP 80 / 8080 / 8888, UDP 530 / 630); a clone answers with the visible name
             install_echo_server(net_scheme=self, machine=m, name=visible(m), ports=HTTP_PORTS, udp_ports=UDP_PORTS)
 
-    @sre_state(user_allowed=False)
+    def _apply(self, machine: str, commands: List[str]):
+        for c in commands:
+            self.cmd(machine, c)
+
+    # the descriptions are evaluated at import time, before _TRANSLATIONS (end of the file): the English inline too
+    @sre_state(user_allowed=False, description=tr("Solution complète : pare-feu de m1 (questions 2 à 9) et de m4 "
+                                                  "(questions 10 à 14), formulaires remplis",
+                                                  en="Complete solution: firewall of m1 (questions 2 to 9) and of m4 "
+                                                     "(questions 10 to 14), forms filled in"))
     def final(self):
-        """Reference solution of the fourteen questions on m1, applicable more than once."""
+        """Reference solution of the fourteen questions (m1, then m4), applicable more than once."""
         self.cmd(FIREWALL, "nft flush ruleset")
-        for c in self.cmds_all():
-            self.cmd(FIREWALL, c)
+        self._apply(FIREWALL, self.cmds_m1())
+        self.cmd(SECOND_FIREWALL, "nft flush ruleset")
+        self._apply(SECOND_FIREWALL, self.cmds_m4())
+
+    @sre_state(user_allowed=False, description=tr("Questions 1 à 9 : pare-feu de m1, formulaires remplis",
+                                                  en="Questions 1 to 9: firewall of m1, forms filled in"))
+    def solve_part1_9(self):
+        """The firewall of m1 (questions 2 to 9) and the forms of questions 1 to 9; m4 untouched."""
+        self.cmd(FIREWALL, "nft flush ruleset")
+        self._apply(FIREWALL, self.cmds_m1())
+
+    # Each question of m4 alone: the table and the chain it needs are declared again (nft add is
+    # idempotent); the output chain is recreated by the two states that write it.
+    @sre_state(user_allowed=False, description=tr("Question 10 : chaîne output de m4", en="Question 10: output chain of m4"))
+    def solve_part10(self):
+        self._apply(SECOND_FIREWALL, self.cmds_table() + [f"nft destroy chain {FAMILY} {TABLE} {OUT_CHAIN}"]
+                    + self.cmds_output())
+
+    @sre_state(user_allowed=False, description=tr("Question 11 : liste noire de m4", en="Question 11: blocklist of m4"))
+    def solve_part11(self):
+        self._apply(SECOND_FIREWALL, self.cmds_table() + self.cmds_input_chain() + self.cmds_blocklist())
+
+    @sre_state(user_allowed=False, description=tr("Question 12 : ensemble de ports de m4 (avec la chaîne output de la "
+                                                  "question 10)",
+                                                  en="Question 12: set of ports of m4 (with the output chain of question 10)"))
+    def solve_part12(self):
+        self._apply(SECOND_FIREWALL, self.cmds_table() + [f"nft destroy chain {FAMILY} {TABLE} {OUT_CHAIN}"]
+                    + self.cmds_output() + self.cmds_port_set())
+
+    @sre_state(user_allowed=False, description=tr("Question 13 : liste blanche de m4", en="Question 13: allowlist of m4"))
+    def solve_part13(self):
+        self._apply(SECOND_FIREWALL, self.cmds_table() + self.cmds_input_chain() + self.cmds_allowed())
+
+    @sre_state(user_allowed=False, description=tr("Question 14 (bonus) : bannissement sur m4",
+                                                  en="Question 14 (bonus): ban on m4"))
+    def solve_part14(self):
+        self._apply(SECOND_FIREWALL, self.cmds_table() + self.cmds_input_chain() + self.cmds_ban())
 
 
 # ---------------------------------------------------------------------------
@@ -1741,11 +1814,18 @@ class Grade(Grade0):
         super().__init__(net_scheme)
         self.section_fmt = [("N", 1), ("N", 2), ("l", 3), ("N", 4)]
 
+    @staticmethod
+    def _volatile_sets(parsed, sets) -> List[tuple]:
+        """The sets of a listing that the rules feed or whose elements expire: emptied on the clone."""
+        volatile = firewall.updated_sets(parsed)
+        return volatile + [key for key in firewall.expiring_sets(sets) if key not in volatile]
+
     def grade(self):
         super().grade()
         d = self.get_data()
-        m1, m2, m3, ext1 = d.ips.m1, d.ips.m2, d.ips.m3, d.ips.ext1
+        m1, m2, m3, m4, ext1 = d.ips.m1, d.ips.m2, d.ips.m3, d.ips.m4, d.ips.ext1
         fw, fw_h = FIREWALL, clone(FIREWALL)
+        fw2, fw2_h = SECOND_FIREWALL, clone(SECOND_FIREWALL)
         m2_h, m3_h, ext1_h = clone('m2'), clone('m3'), clone('ext1')
         # the machines of questions 10 to 14
         forbidden, forbidden_h = ip_of(d, FORBIDDEN), clone(FORBIDDEN)
@@ -1753,25 +1833,44 @@ class Grade(Grade0):
         blocked_net, blocked_net_h = getattr(d.nets, BLOCKED_NET), clone(BLOCKED_NET_HOST)
 
         # ---------------- diagnostics kept in the archive ---------------------------------
-        for c in ("nft -a list ruleset", "ss -tulnp", "ip -br address"):
-            self.test(fw, c, allow_error=True)
-        clone_listing, _ = self.test(fw_h, "nft list ruleset", step=PROBE_STEP, allow_error=True)   # the transplanted ruleset
-        self.test(fw_h, "nft list ruleset", step=BAN_STEP, allow_error=True)                        # ... and its sets after the trap
+        for machine in (fw, fw2):
+            for c in ("nft -a list ruleset", "ss -tulnp", "ip -br address"):
+                self.test(machine, c, allow_error=True)
+        clone_listing, _ = self.test(fw_h, "nft list ruleset", step=PROBE_STEP, allow_error=True)    # the transplanted ruleset
+        out_listing, _ = self.test(fw2_h, "nft list ruleset", step=PROBE_STEP, allow_error=True)     # m4, its input opened
+        set_listing, _ = self.test(fw2_h, "nft list ruleset", step=SET_PROBE_STEP, allow_error=True)  # m4, its output opened
+        self.test(fw2_h, "nft list ruleset", step=BAN_STEP, allow_error=True)                        # ... and its sets after the trap
 
-        # ---------------- the ruleset of m1: transplanted on its clone, and read as JSON ----
+        # ---------------- the rulesets: transplanted on the clones, and read as JSON --------
+        # m1 (questions 1 to 9): one load.
         ruleset = firewall.transplant_ruleset(self, src=fw, dst=fw_h, apply_step=LOAD_STEP)
         parsed = firewall.get_nft_json(self, fw)
-        sets = firewall.get_nft_sets(self, fw)
-        # The sets the rules feed, and those whose elements expire, start empty on the clone: an
-        # address banned on m1 while the student was testing would otherwise fail the probes.
-        volatile = firewall.updated_sets(parsed)
-        volatile += [key for key in firewall.expiring_sets(sets) if key not in volatile]
-        for family, table, name in volatile:
+        # The sets the rules feed, and those whose elements expire, start empty on a clone: an
+        # address banned while the student was testing would otherwise fail the probes.
+        for family, table, name in self._volatile_sets(parsed, firewall.get_nft_sets(self, fw)):
             self.test(fw_h, f"nft flush set {family} {table} {name}", step=LOAD_STEP, allow_error=True)
-        if ruleset.strip() and not (clone_listing or '').strip():
-            # without this the clone would silently stay open and every "blocked" probe would fail
-            self.add_warning(f"the ruleset of {fw} was not loaded on its hidden copy {fw_h}: the probes ran without it",
-                             step=PROBE_STEP)
+        # m4 (questions 10 to 14): its output chain belongs to questions 10 and 12, its input chain to
+        # 11, 13 and 14.  Loaded once with its input chains emptied and opened (the probes of 10 and
+        # 12), once with its output chains emptied and opened (those of 11, 13, 14): a mistake in one
+        # group costs nothing to the other.
+        ruleset2 = firewall.transplant_ruleset(self, src=fw2, dst=fw2_h, apply_step=LOAD_STEP)
+        parsed2 = firewall.get_nft_json(self, fw2)
+        sets2 = firewall.get_nft_sets(self, fw2)
+        firewall.open_hook_chains(self, fw2_h, parsed2, 'input', step=LOAD_STEP)
+        firewall.transplant_ruleset(self, src=fw2, dst=fw2_h, apply_step=SET_LOAD_STEP)
+        firewall.open_hook_chains(self, fw2_h, parsed2, 'output', step=SET_LOAD_STEP)
+        volatile = self._volatile_sets(parsed2, sets2)
+        for family, table, name in volatile:
+            self.test(fw2_h, f"nft flush set {family} {table} {name}", step=SET_LOAD_STEP, allow_error=True)
+        # without this a clone would silently stay open and every "blocked" probe would fail
+        for source, text, clone_name, listing, step in ((fw, ruleset, fw_h, clone_listing, PROBE_STEP),
+                                                        (fw2, ruleset2, fw2_h, out_listing, PROBE_STEP),
+                                                        (fw2, ruleset2, fw2_h, set_listing, SET_PROBE_STEP)):
+            if text.strip() and not (listing or '').strip():
+                self.add_warning(f"the ruleset of {source} was not loaded on its hidden copy {clone_name}: the probes "
+                                 f"ran without it", step=step)
+
+        # questions 1 to 9: the input chain of m1
         input_chains = firewall.base_chains(parsed, hook='input')
         rules = firewall.hook_rules(parsed, 'input')
         policy = firewall.input_policy(parsed)
@@ -1784,7 +1883,7 @@ class Grade(Grade0):
         open_index = firewall.rule_index(rules, lambda r: bool(firewall.find_rules([r], 'accept', dport=OPEN_PORT, l4proto='tcp')))
         reject_index = firewall.rule_index(rules, lambda r: r in reject_rules)
         # question 9: the named chain (of a table holding an input chain) that logs, the one input
-        # jumps to when there are several (a later question may add chains); the jump to it
+        # jumps to when there are several; the jump to it, the last rule of input
         log_chain, log_rule, log_chain_drops, jump_rule, jump_last = None, None, False, None, False
         candidates = []
         for base in input_chains:
@@ -1801,46 +1900,41 @@ class Grade(Grade0):
             for position, r in enumerate(base_rules):
                 verdict = firewall.rule_verdict(r)
                 if isinstance(verdict, tuple) and verdict[1] == log_chain['name']:
-                    jump_rule = r
-                    # The last rule of input.  A rule of the set questions appended after it by mistake
-                    # (it is dead there, and the student then inserts the right one) does not undo
-                    # question 9; a rule of questions 2 to 9 placed after the jump still does.
-                    jump_last = all(firewall.rule_set_lookups(later) or firewall.rule_set_updates(later)
-                                    for later in base_rules[position + 1:])
+                    jump_rule, jump_last = r, position == len(base_rules) - 1
         log_limit = firewall.rule_limit(log_rule) if log_rule is not None else None
 
-        # questions 10 to 14: the output chain, and the rules looking a named set up
-        out_rules = firewall.hook_rules(parsed, 'output')
-        out_policy = firewall.hook_policy(parsed, 'output')
+        # questions 10 to 14: the output chain of m4, and the rules of its input chain looking a named set up
+        rules2 = firewall.hook_rules(parsed2, 'input')
+        out_rules = firewall.hook_rules(parsed2, 'output')
+        out_policy = firewall.hook_policy(parsed2, 'output')
         out_ct_rules = firewall.find_rules(out_rules, 'accept', ct_state={'established', 'related'})
         out_ct_rules_partial = firewall.find_rules(out_rules, 'accept', ct_state='established')
 
         def looked_up(rule, *fields):
             """The named sets *rule* looks up with exactly *fields* (``'saddr'``; ``'saddr', 'dport'``
-            in either order), the sets the rules feed left out: entries of ``sets``."""
+            in either order), the sets the rules feed left out: entries of ``sets2``."""
             found = []
             for lookup in firewall.rule_set_lookups(rule):
                 if lookup['negated'] or sorted(key or '' for key in lookup['keys']) != sorted(fields):
                     continue
                 if (rule.get('family'), rule.get('table'), lookup['set']) in volatile:
                     continue
-                nft_set = firewall.rule_set(sets, rule, lookup['set'])
+                nft_set = firewall.rule_set(sets2, rule, lookup['set'])
                 if nft_set is not None:
                     found.append(nft_set)
             return found
 
         # question 11: a rule of input dropping (or sending to a chain) what comes from a set of addresses
-        block_index, block_covers = None, False
-        for index, rule in enumerate(rules):
+        block_found, block_covers = False, False
+        for rule in rules2:
             verdict = firewall.rule_verdict(rule)
             if not (verdict in ('drop', 'reject') or isinstance(verdict, tuple)):
                 continue
             for nft_set in looked_up(rule, 'saddr'):
                 addresses = firewall.set_addresses(nft_set)
-                covers = (firewall.addresses_cover(addresses, blocked_host.ip)
-                          and firewall.addresses_cover(addresses, blocked_net))
-                if block_index is None or (covers and not block_covers):
-                    block_index, block_covers = index, covers
+                block_found = True
+                block_covers = block_covers or (firewall.addresses_cover(addresses, blocked_host.ip)
+                                                and firewall.addresses_cover(addresses, blocked_net))
         # question 12: a rule of output accepting the TCP destination ports of a set
         port_rule, port_set_full = False, False
         for rule in firewall.find_rules(out_rules, 'accept', l4proto='tcp'):
@@ -1851,22 +1945,21 @@ class Grade(Grade0):
                                                   and firewall.ports_cover(ports, SET_PORT))
         # question 13: a rule of input accepting the (source address . destination port) pairs of a set
         allow_rule, allow_full = False, False
-        for rule in firewall.find_rules(rules, 'accept'):
+        for rule in firewall.find_rules(rules2, 'accept'):
             for nft_set in looked_up(rule, 'saddr', 'dport'):
                 allow_rule = True
                 allow_full = allow_full or set(allowed_pairs(d)) <= _set_pairs(nft_set)
         # question 14: the rules of input feeding a set with the sources of the trap port, and the drop on that set
-        ban_updates = [update for r in rules for update in firewall.rule_set_updates(r)
+        ban_updates = [update for r in rules2 for update in firewall.rule_set_updates(r)
                        if update['key'] == 'saddr' and firewall.find_rules([r], dport=TRAP_PORT)]
         ban_names = {update['set'] for update in ban_updates}
         ban_timed = (any(update['timeout'] == BAN_SECONDS for update in ban_updates)
-                     or any(s['timeout'] == BAN_SECONDS for key, s in sets.items() if key[2] in ban_names))
-        ban_index = firewall.rule_index(
-            rules, lambda r: firewall.rule_verdict(r) == 'drop' and any(
-                lookup['key'] == 'saddr' and not lookup['negated'] and lookup['set'] in ban_names
-                for lookup in firewall.rule_set_lookups(r)))
+                     or any(s['timeout'] == BAN_SECONDS for key, s in sets2.items() if key[2] in ban_names))
+        ban_rule = any(firewall.rule_verdict(r) == 'drop' and any(
+            lookup['key'] == 'saddr' and not lookup['negated'] and lookup['set'] in ban_names
+            for lookup in firewall.rule_set_lookups(r)) for r in rules2)
 
-        # ---------------- the probes, from and to the hidden clones (step 3) ----------------
+        # ---------------- the probes of m1 (questions 1 to 9), from and to the clones (step 3) ----
         lo_echo = get_http_echo(self, fw_h, '127.0.0.1', CLOSED_PORT, step=PROBE_STEP)
         ping_m2 = firewall.probe_ping(self, fw_h, m2, step=PROBE_STEP)
         ping_ext1 = firewall.probe_ping(self, fw_h, ext1, step=PROBE_STEP)
@@ -1882,49 +1975,61 @@ class Grade(Grade0):
         verdict_ext1 = firewall.probe_tcp_verdict(self, ext1_h, m1, CLOSED_PORT, step=PROBE_STEP, connect_timeout=PROBE_TIMEOUT)
         open_from = {src: firewall.probe_tcp(self, src, m1, OPEN_PORT, step=PROBE_STEP, connect_timeout=PROBE_TIMEOUT)
                      for src in (m2_h, m3_h, ext1_h)}
-        # questions 10 and 12: what m1 itself opens (a local reject is seen after the first SYN
-        # retransmission, one second: the timeout stays above it)
-        lo_other_port = get_http_echo(self, fw_h, '127.0.0.1', OPEN_PORT, step=PROBE_STEP, timeout=OUT_TIMEOUT)
-        http_to_m3 = get_http_echo(self, fw_h, m3, CLOSED_PORT, step=PROBE_STEP, timeout=OUT_TIMEOUT)
-        http_set_port = get_http_echo(self, fw_h, m3, SET_PORT, step=PROBE_STEP, timeout=OUT_TIMEOUT)
-        out_forbidden = firewall.probe_tcp_verdict(self, fw_h, forbidden, CLOSED_PORT, step=PROBE_STEP,
+        # what m1 lets through only counts once it filters: an empty ruleset passes everything
+        filtering = int(policy == 'drop')
+
+        # ---------------- the probes of m4, questions 10 and 12 (step 3, its input opened) ------
+        # what m4 itself opens (a local reject is seen after the first SYN retransmission, one
+        # second: the timeout stays above it)
+        lo_other_port = get_http_echo(self, fw2_h, '127.0.0.1', OPEN_PORT, step=PROBE_STEP, timeout=OUT_TIMEOUT)
+        out_to_ext1 = get_http_echo(self, fw2_h, ext1, CLOSED_PORT, step=PROBE_STEP, timeout=OUT_TIMEOUT)
+        http_to_m3 = get_http_echo(self, fw2_h, m3, CLOSED_PORT, step=PROBE_STEP, timeout=OUT_TIMEOUT)
+        http_set_port = get_http_echo(self, fw2_h, m3, SET_PORT, step=PROBE_STEP, timeout=OUT_TIMEOUT)
+        out_forbidden = firewall.probe_tcp_verdict(self, fw2_h, forbidden, CLOSED_PORT, step=PROBE_STEP,
                                                    connect_timeout=OUT_TIMEOUT)
-        out_other_port = firewall.probe_tcp_verdict(self, fw_h, m3, OPEN_PORT, step=PROBE_STEP, connect_timeout=OUT_TIMEOUT)
-        from_forbidden = firewall.probe_tcp(self, forbidden_h, m1, OPEN_PORT, step=PROBE_STEP, connect_timeout=PROBE_TIMEOUT)
-        # question 11: the blocklisted machines, on the port open to everybody
-        verdict_blocked_host = firewall.probe_tcp_verdict(self, blocked_host_h, m1, OPEN_PORT, step=PROBE_STEP,
+        out_other_port = firewall.probe_tcp_verdict(self, fw2_h, m3, OPEN_PORT, step=PROBE_STEP, connect_timeout=OUT_TIMEOUT)
+        from_forbidden = firewall.probe_tcp(self, forbidden_h, m4, OPEN_PORT, step=PROBE_STEP, connect_timeout=PROBE_TIMEOUT)
+        out_filtering = int(out_policy == 'drop')
+        # what m4 must no longer open only counts when the same kind of connection still works elsewhere
+        forbidden_blocked = _blocked(out_forbidden) and out_to_ext1['server'] == 'ext1'
+        other_port_blocked = _blocked(out_other_port) and http_to_m3['server'] == 'm3'
+        # the output chain filters: its drop policy, or the final reject of the whitelist (same effect)
+        out_filters = int(out_filtering or other_port_blocked)
+
+        # ---------------- the probes of m4, questions 11, 13 and 14 (steps 5 to 7, its output opened)
+        # the witness of the blocked probes: the port open to everybody answers a machine that is not in a set
+        witness_open = firewall.probe_tcp(self, ext1_h, m4, OPEN_PORT, step=SET_PROBE_STEP, connect_timeout=PROBE_TIMEOUT)
+        verdict_blocked_host = firewall.probe_tcp_verdict(self, blocked_host_h, m4, OPEN_PORT, step=SET_PROBE_STEP,
                                                           connect_timeout=PROBE_TIMEOUT)
-        verdict_blocked_net = firewall.probe_tcp_verdict(self, blocked_net_h, m1, OPEN_PORT, step=PROBE_STEP,
+        verdict_blocked_net = firewall.probe_tcp_verdict(self, blocked_net_h, m4, OPEN_PORT, step=SET_PROBE_STEP,
                                                          connect_timeout=PROBE_TIMEOUT)
         # question 13: the pairs of the allowlist, and two pairs that are not in it
-        allowed_in = {(machine, port): firewall.probe_tcp(self, clone(machine), m1, port, step=PROBE_STEP,
+        allowed_in = {(machine, port): firewall.probe_tcp(self, clone(machine), m4, port, step=SET_PROBE_STEP,
                                                           connect_timeout=PROBE_TIMEOUT)
                       for machine, port in ALLOWED}
         (first_machine, first_port), (second_machine, second_port) = ALLOWED
-        other_port_in = firewall.probe_tcp(self, clone(first_machine), m1, second_port, step=PROBE_STEP,
+        other_port_in = firewall.probe_tcp(self, clone(first_machine), m4, second_port, step=SET_PROBE_STEP,
                                            connect_timeout=PROBE_TIMEOUT)
-        other_machine_in = firewall.probe_tcp(self, ext1_h, m1, second_port, step=PROBE_STEP, connect_timeout=PROBE_TIMEOUT)
-        # question 14: one clone walks into the trap (step 4), then asks for the open port again (step 5)
+        other_machine_in = firewall.probe_tcp(self, ext1_h, m4, second_port, step=SET_PROBE_STEP,
+                                              connect_timeout=PROBE_TIMEOUT)
+        # question 14: one clone walks into the trap (step 6), then asks for the open port again (step 7)
         ban_source_h, ban_spared_h = clone(BAN_SOURCE), clone(BAN_SPARED)
-        firewall.probe_tcp_verdict(self, ban_source_h, m1, TRAP_PORT, step=TRAP_STEP, connect_timeout=2)
-        ban_before = open_from[ban_source_h]
-        ban_after = firewall.probe_tcp(self, ban_source_h, m1, OPEN_PORT, step=BAN_STEP, connect_timeout=PROBE_TIMEOUT)
-        ban_spared = firewall.probe_tcp(self, ban_spared_h, m1, OPEN_PORT, step=BAN_STEP, connect_timeout=PROBE_TIMEOUT)
-        # what the firewall lets through only counts once it filters: an empty ruleset passes everything
-        filtering = int(policy == 'drop')
-        out_filtering = int(out_policy == 'drop')
+        firewall.probe_tcp_verdict(self, ban_source_h, m4, TRAP_PORT, step=TRAP_STEP, connect_timeout=2)
+        ban_before = firewall.probe_tcp(self, ban_source_h, m4, OPEN_PORT, step=SET_PROBE_STEP, connect_timeout=PROBE_TIMEOUT)
+        ban_after = firewall.probe_tcp(self, ban_source_h, m4, OPEN_PORT, step=BAN_STEP, connect_timeout=PROBE_TIMEOUT)
+        ban_spared = firewall.probe_tcp(self, ban_spared_h, m4, OPEN_PORT, step=BAN_STEP, connect_timeout=PROBE_TIMEOUT)
 
         # The texts of a question are not indented: the first one starts at the margin, so an
         # indented one would be drawn as a code block.
         addressing = tr("""
 | réseau | préfixe | machines |
 |--------|---------|----------|
-| `lan` (switch `lan`) | `{lan}` | **`m1`** (`{m1}`, **le pare-feu à configurer**), `m2` (`{m2}`), `m3` (`{m3}`), `gw` eth0 (`{gw_lan}`, la passerelle) |
+| `lan` (switch `lan`) | `{lan}` | **`m1`** (`{m1}`, **pare-feu des questions 1 à 9**), `m2` (`{m2}`), `m3` (`{m3}`), **`m4`** (`{m4}`, **pare-feu des questions 10 à 14**), `gw` eth0 (`{gw_lan}`, la passerelle) |
 | `ext` (« l'extérieur ») | `{ext}` | `ext1` (`{ext1}`), `ext2` (`{ext2}`), `ext3` (`{ext3}`), `gw` eth1 (`{gw_ext}`) |
 | `guest` (le réseau des invités) | `{guest}` | `guest1` (`{guest1}`), `gw` eth2 (`{gw_guest}`) |
-""").format(lan=d.nets.lan, m1=m1.ip, m2=m2.ip, m3=m3.ip, gw_lan=d.ips.gw_lan.ip, ext=d.nets.ext, ext1=ext1.ip,
-            ext2=d.ips.ext2.ip, ext3=d.ips.ext3.ip, gw_ext=d.ips.gw_ext.ip, guest=d.nets.guest, guest1=d.ips.guest1.ip,
-            gw_guest=d.ips.gw_guest.ip)
+""").format(lan=d.nets.lan, m1=m1.ip, m2=m2.ip, m3=m3.ip, m4=m4.ip, gw_lan=d.ips.gw_lan.ip, ext=d.nets.ext,
+            ext1=ext1.ip, ext2=d.ips.ext2.ip, ext3=d.ips.ext3.ip, gw_ext=d.ips.gw_ext.ip, guest=d.nets.guest,
+            guest1=d.ips.guest1.ip, gw_guest=d.ips.gw_guest.ip)
 
         self.question_dummy(
             title=tr("Organisation du TP"),
@@ -1934,18 +2039,19 @@ Lisez l'onglet **Informations** : il présente les pare-feux, Netfilter et nftab
 chaînes, règles, critères, verdicts, suivi de connexion), le filtrage de ce qui sort, la commande
 `nft`, la journalisation, les ensembles et la façon de tester un pare-feu.
 
-**La maquette** (onglet *Schéma*) : un réseau local `lan` avec trois machines `m1`, `m2`, `m3` et
-une passerelle `gw`, qui route vers un réseau `ext`, « l'extérieur », où se trouvent `ext1`, `ext2`
-et `ext3`, et vers un réseau `guest`, celui des invités, où se trouve `guest1`. Vous configurez le
-pare-feu de **`m1`** et de `m1` seulement : les autres machines servent de clients (et de serveurs)
-pour vos tests. Les questions 1 à 9 n'utilisent que `m2`, `m3` et `ext1`.
+**La maquette** (onglet *Schéma*) : un réseau local `lan` avec quatre machines `m1`, `m2`, `m3`,
+`m4` et une passerelle `gw`, qui route vers un réseau `ext`, « l'extérieur », où se trouvent
+`ext1`, `ext2` et `ext3`, et vers un réseau `guest`, celui des invités, où se trouve `guest1`.
+Vous configurez **deux pare-feux** : celui de **`m1`** pour les questions 1 à 9, celui de
+**`m4`** pour les questions 10 à 14. Les autres machines servent de clients (et de serveurs) pour
+vos tests ; les questions 1 à 9 n'utilisent que `m2`, `m3` et `ext1`.
 """)
             + addressing
             + tr("""
 **Déjà en place** (ne pas modifier) :
 
 - les adresses, la route par défaut de toutes les machines vers `gw` et le routage sur `gw` ;
-- les noms dans `/etc/hosts` (`m1`, `m2`, `m3`, `gw`, `gw_ext`, `gw_guest`, `ext1`, `ext2`,
+- les noms dans `/etc/hosts` (`m1`, `m2`, `m3`, `m4`, `gw`, `gw_ext`, `gw_guest`, `ext1`, `ext2`,
   `ext3`, `guest1`) ; il n'y a pas de DNS ;
 - sur **chaque** machine, un **serveur de test** HTTP (ports TCP **80**, **8080** et **8888**) et
   UDP (ports **530** et **630**) qui répond par son nom, les adresses et ports des deux bouts et
@@ -1956,44 +2062,46 @@ Le jeu de règles nftables de toutes les machines est vide au départ.
 
 Règles valables pour tout le TP :
 
-- les questions sont à faire **dans l'ordre** et la configuration d'une question terminée reste
-  en place : l'évaluation vérifie le jeu de règles **final** (une seule table, `inet filter` : sa
-  chaîne de base `input`, puis, à partir de la question 10 seulement, sa chaîne `output` ; ne
-  filtrez jamais `forward`) ;
-- les questions 10 à 14 **complètent** le pare-feu des questions 2 à 9 sans rien en défaire : à la
-  fin du TP, tout ce que les questions précédentes demandent doit encore fonctionner ;
-- travaillez dans **votre** table, `inet filter`, créée à la main (`nft add table inet filter`)
-  ou déclarée dans un fichier (méthode conseillée plus bas) ; les règles tapées avec `nft` sont
-  volatiles : elles ne survivent pas à un redémarrage de la machine ;
-- l'évaluation lit le jeu de règles de `m1` (`nft list ruleset`) et le **recopie sur une machine
-  cachée identique** à `m1` (mêmes adresses, mêmes serveurs de test), qu'elle sonde depuis des
-  copies cachées des autres machines : seul ce que dit **le jeu de règles chargé sur `m1`**
-  compte, pas l'état de ses serveurs ni ce que vous faites sur les autres machines ;
+- **questions 1 à 9, sur `m1`** : à faire **dans l'ordre** ; chacune complète le pare-feu des
+  précédentes et la configuration d'une question terminée reste en place ; une seule table,
+  `inet filter`, et sa chaîne de base `input` ;
+- **questions 10 à 14, sur `m4`** : une table `inet filter` elle aussi, avec une chaîne `output`
+  (questions 10 et 12) puis des ensembles et une chaîne `input` de politique `accept` (questions
+  11, 13 et 14). Elles ne dépendent pas de `m1` ni les unes des autres, sauf la 12, qui modifie la
+  chaîne `output` de la 10 ;
+- ne filtrez jamais `forward` ; les règles tapées avec `nft` sont volatiles : elles ne survivent
+  pas à un redémarrage de la machine ;
+- l'évaluation lit le jeu de règles de `m1` et celui de `m4` (`nft list ruleset`) et les
+  **recopie sur des machines cachées identiques** (mêmes adresses, mêmes serveurs de test),
+  qu'elle sonde depuis des copies cachées des autres machines : seul ce que disent **les jeux de
+  règles chargés sur `m1` et `m4`** compte, pas l'état de leurs serveurs ni ce que vous faites sur
+  les autres machines ;
 - pour tester sans attendre, utilisez des délais courts : `curl -m 3 …`, `ping -c 2 -W 1 …`,
   `nc -u -w 1 …`.
 
-**Méthode conseillée : le pare-feu dans un fichier.** Plutôt que de taper les règles une à une,
-écrivez le pare-feu de `m1` dans **`/etc/nftables.conf`**, complétez-le de question en question et
-rechargez-le d'un bloc (section @@ref:nft-files@@ des Informations). Vous y gagnez :
+**Méthode conseillée : chaque pare-feu dans un fichier.** Plutôt que de taper les règles une à
+une, écrivez le pare-feu de `m1`, puis celui de `m4`, dans le fichier **`/etc/nftables.conf`** de
+la machine, complétez-le de question en question et rechargez-le d'un bloc (section
+@@ref:nft-files@@ des Informations). Vous y gagnez :
 
 - plus de guillemets pour le shell ;
 - plus de handle à chercher pour placer une règle : on l'écrit à sa place ;
 - des commentaires (`#`) pour s'y retrouver.
 
 Le fichier existe déjà : le paquet Debian y a mis un squelette, une table `inet filter` aux
-chaînes vides `input`, `forward` et `output`. Remplacez-le à partir de la question 2 (la
-question 1 observe `m1` sans pare-feu) en gardant cette forme :
+chaînes vides `input`, `forward` et `output`. Remplacez-le, sur `m1` à partir de la question 2 (la
+question 1 observe `m1` sans pare-feu), sur `m4` à partir de la question 10, en gardant cette
+forme :
 
 ```
 #!/usr/sbin/nft -f
 flush ruleset
 
 table inet filter {
-        chain input {
-                # la déclaration de la chaîne de base (question 2), puis ses règles,
-                # dans l'ordre où les paquets doivent les rencontrer
-        }
-        # à partir de la question 10 : chain output { … } ; questions 11 à 14 : les ensembles
+        # sur m1 : chain input { … }, la déclaration de la chaîne de base (question 2) puis
+        # ses règles, dans l'ordre où les paquets doivent les rencontrer
+        # sur m4 : chain output { … } (questions 10 et 12), les ensembles et chain input { … }
+        # (questions 11, 13 et 14)
 }
 ```
 
@@ -2008,11 +2116,12 @@ nft -a list ruleset               # ce qui est réellement chargé (avec les han
 - chaque erreur est signalée par le nom du fichier, les numéros de ligne et de colonne, et des
   `^^^` sous le mot fautif. Le chargement est atomique : en cas d'erreur, **rien** ne change et l'ancien
   jeu de règles reste en place ;
-- **l'évaluation ne lit pas le fichier**, seulement le jeu de règles chargé sur `m1` : un fichier
-  modifié mais pas rechargé ne compte pas, et aucun service ne le charge dans les machines du TP ;
+- **l'évaluation ne lit pas les fichiers**, seulement les jeux de règles chargés sur `m1` et
+  `m4` : un fichier modifié mais pas rechargé ne compte pas, et aucun service ne le charge dans
+  les machines du TP ;
 - `flush ruleset` en tête : recharger le fichier remplace tout, sans doublon (aucune autre table
-  n'est à garder sur `m1`). Cela remet aussi à zéro les compteurs et vide les ensembles remplis par
-  les règles (question 14) ;
+  n'est à garder sur `m1` ni sur `m4`). Cela remet aussi à zéro les compteurs et vide les
+  ensembles remplis par les règles (question 14) ;
 - les questions qui font pratiquer une commande (`nft insert rule`, `nft replace rule … handle`,
   `nft add element`, un changement de politique) se font dans le fichier par la modification
   correspondante : la règle écrite à sa place, l'élément ajouté à la liste, la politique changée.
@@ -2023,41 +2132,47 @@ nft -a list ruleset               # ce qui est réellement chargé (avec les han
 """)
             + instructor(tr("""
 **Pour l'enseignant.** Chaque question se termine par sa solution, calculée pour les adresses de ce
-projet. L'état `final` (onglet *Appliquer une configuration*) vide le jeu de règles de `m1` puis
-applique toute la solution et remplit les formulaires ; il est ré-applicable et une évaluation
-lancée juste après donne 140/140 et les 6 points de bonus (questions 1 à 9 : 100 points ; questions
-10 à 13 : 40 points ; question 14 : bonus). Le fichier `/etc/nftables.conf` n'est qu'une méthode
-conseillée aux étudiants : l'évaluation ne le lit pas (seul compte le jeu de règles chargé), et
-l'état `final` passe par des commandes `nft`.
+projet. L'état `final` (onglet *Appliquer une configuration*) vide les jeux de règles de `m1` et de
+`m4` puis applique toute la solution et remplit les formulaires ; il est ré-applicable et une
+évaluation lancée juste après donne 140/140 et les 6 points de bonus (questions 1 à 9 : 100
+points ; questions 10 à 13 : 40 points ; question 14 : bonus). `solve_part1_9` applique le
+pare-feu de `m1` seul, `solve_part10` … `solve_part14` une question de `m4` chacun
+(`solve_part12` avec la chaîne de la question 10). Le fichier `/etc/nftables.conf` n'est qu'une
+méthode conseillée aux étudiants : l'évaluation ne le lit pas (seul compte le jeu de règles
+chargé), et les états passent par des commandes `nft`.
 
-**Aucune question n'en pénalise une autre.** La chaîne `output` de la question 10 autorise tout ce
-que les sondes des questions 1 à 9 font émettre à `m1` (`lo`, `ping`, TCP {closed}, UDP {udp_port} et
-{udp_other}, et toutes ses réponses par la règle à états, message d'erreur du `reject` de la
-question 6 compris) ; les restrictions des questions 10 à 14 ne s'observent que sur des machines et
-des ports que les questions 1 à 9 ne sondent pas (`ext2`, `ext3`, `guest1`, les ports {set_port} et
-{trap}, le port {open} en sortie) ; leurs règles de `input` sont insérées, aucune règle déjà évaluée
-n'est réécrite. En revanche c'est le jeu de règles **final** qui est évalué : une chaîne `output`
-**fausse** fait perdre les points de ce qu'elle casse réellement (sans `related`, `m2` n'est plus
-prévenue du refus de la question 6 ; sans règle à états, le port {open} ne répond plus à personne).
+**Les parties sont indépendantes.** Les questions 1 à 9 sont évaluées sur `m1`, les questions 10
+à 14 sur `m4`, qui part d'un jeu de règles vide (rien n'y est donné, donc rien de la solution des
+questions 1 à 9 ne s'y lit) : rien de ce qui est fait sur l'une ne coûte un point à l'autre. Sur
+`m4`, la chaîne `output` appartient aux questions 10 et 12, la chaîne `input` aux questions 11, 13
+et 14 : le jeu de règles de `m4` est chargé deux fois sur sa copie, une fois chaînes `input`
+vidées et ouvertes (politique `accept`) pour les sondes des questions 10 et 12, une fois chaînes
+`output` vidées et ouvertes pour celles des questions 11, 13 et 14. Seule la question 12 dépend
+d'une autre : elle modifie la chaîne de la question 10. Les questions de `m1` construisent un seul
+pare-feu, dans l'ordre : ce qu'il **laisse passer** (sondes positives) ne compte qu'une fois la
+politique `drop` en place, ce qu'il **arrête** ne compte que si une sonde témoin de la même
+question passe (`m1` pingue `m2` pour la question 4, `m2` est refusée pour la 6, `m1` obtient la
+réponse UDP de `m3` pour la 7, le port {open} répond à `ext1` pour la 8) : un jeu de règles vide
+vaut 0, et la politique `drop` seule ne rapporte que les points de la question 2.
 
-L'évaluation (miroir caché, `lib/hidden_mirror.py` / `lib/firewall.py`) : `nft list ruleset` sur `m1`
-(étape 1), chargé tel quel sur `{fw_h}` après un `nft flush ruleset` (étape 2 ; un jeu de règles
-vide laisse la copie sans filtre ; les ensembles alimentés par les règles ou à délai d'expiration y
-sont vidés : une adresse bannie sur `m1` pendant vos essais ne fausse rien), puis les sondes
-(étape 3) depuis les copies cachées de `m2`, `m3`, `ext1`, `ext2`, `ext3`, `guest1` et depuis
-`{fw_h}` elle-même : `curl` des serveurs de test (HTTP {closed} / {open} / {set_port}), `nc -u`
-(UDP {udp_port}), `ping`, connexions TCP par `bash` (`/dev/tcp`, délai {timeout} s : `RC=0` ouvert,
-`RC=124` détruit, autre code refusé). La question 14 ajoute une connexion au port {trap} (étape 4)
-puis deux sondes (étape 5). Les copies cachées répondent sous les noms visibles (`SERVER=m2`…). La
-structure du jeu de règles (politique, critères, verdicts, ordre, `log` / `limit`, ensembles) est
-lue dans `nft -j list ruleset` de `m1` : les chaînes de base des hooks `input` et `output`, famille
-`inet` ou `ip`. Ce que le pare-feu **laisse passer** (sondes positives) ne compte qu'une fois la
-politique `drop` en place : un jeu de règles vide laisse tout passer et vaut 0 ; ce qu'il **arrête**
-ne compte que si une sonde témoin passe. Une évaluation dure une vingtaine de secondes (les sondes
-que le pare-feu doit détruire attendent {timeout} s). Les machines ne peuvent pas lire le journal du
-noyau (pas de `CAP_SYSLOG`) : la question 9 journalise vers nflog (`log … group {group}`,
-`tcpdump -n -i nflog:0`), mais toute règle `log` est acceptée.
-""").format(fw_h=fw_h, udp_port=UDP_PORT, udp_other=UDP_PORTS[1], timeout=PROBE_TIMEOUT, group=NFLOG_GROUP,
+L'évaluation (miroir caché, `lib/hidden_mirror.py` / `lib/firewall.py`) : `nft list ruleset` sur
+`m1` et sur `m4` (étape 1), chargés tels quels sur `{fw_h}` et `{fw2_h}` après un
+`nft flush ruleset` (étape 2 ; un jeu de règles vide laisse la copie sans filtre ; les ensembles
+alimentés par les règles ou à délai d'expiration y sont vidés : une adresse bannie pendant vos
+essais ne fausse rien), les sondes des questions 1 à 9, 10 et 12 (étape 3), le jeu de règles de
+`m4` chargé de nouveau sur `{fw2_h}` (étape 4), les sondes des questions 11 et 13 (étape 5), une
+connexion au port {trap} (étape 6) et les sondes du bannissement (étape 7). Les sondes partent
+des copies cachées de `m2`, `m3`, `ext1`, `ext2`, `ext3`, `guest1` et des copies de `m1` et `m4`
+elles-mêmes : `curl` des serveurs de test (HTTP {closed} / {open} / {set_port}), `nc -u` (UDP
+{udp_port}), `ping`, connexions TCP par `bash` (`/dev/tcp`, délai {timeout} s : `RC=0` ouvert,
+`RC=124` détruit, autre code refusé). Les copies cachées répondent sous les noms visibles
+(`SERVER=m2`…). La structure des jeux de règles (politique, critères, verdicts, ordre, `log` /
+`limit`, ensembles) est lue dans `nft -j list ruleset` de `m1` et de `m4` : les chaînes de base des
+hooks `input` et `output`, famille `inet` ou `ip`. Une évaluation dure une vingtaine de secondes
+(les sondes que le pare-feu doit détruire attendent {timeout} s). Les machines ne peuvent pas lire
+le journal du noyau (pas de `CAP_SYSLOG`) : la question 9 journalise vers nflog (`log … group
+{group}`, `tcpdump -n -i nflog:0`), mais toute règle `log` est acceptée.
+""").format(fw_h=fw_h, fw2_h=fw2_h, udp_port=UDP_PORT, timeout=PROBE_TIMEOUT, group=NFLOG_GROUP,
             closed=CLOSED_PORT, open=OPEN_PORT, set_port=SET_PORT, trap=TRAP_PORT)),
         )
 
@@ -2096,12 +2211,12 @@ Enfin, sur `m1`, affichez les ports en écoute (`ss -tulnp`) et l'état du pare-
 **Solution.** Rien à configurer. `TTL=64` depuis `m2` (même réseau), `TTL=63` depuis `ext1` (un
 routeur traversé, `gw`), `CLIENT_IP={m1}` (pas de traduction d'adresses sur `gw`), et `nft list
 ruleset` n'affiche rien : le jeu de règles est vide, tout passe. `ss -tulnp` montre un `python3` en
-écoute sur `0.0.0.0:80`, `:8080` (TCP) et `:530`, `:630` (UDP).
+écoute sur `0.0.0.0:80`, `:8080`, `:8888` (TCP) et `:530`, `:630` (UDP).
 
 - Réponses : 64 ; 63 ; `{m1}` ; rien.
 - Cette question n'est évaluée que par le formulaire.
 """).format(m1=m1.ip)),
-            cheat_answers={"final": q1_answers},
+            cheat_answers={"final": q1_answers, "solve_part1_9": q1_answers},
         )
 
         self.add_grade_element(
@@ -2160,7 +2275,7 @@ Refaites alors les essais de la question 1 **depuis `m1`** (`curl -m 3 http://m2
 - L'évaluation lit `nft -j list ruleset` sur `m1` : une chaîne de base de type `filter` accrochée au
   hook `input` (famille `inet` ou `ip`) avec `policy drop`, de priorité 0.
 """).format(cmds=_lines(self.net_scheme.cmds_policy()))),
-            cheat_answers={"final": q2_answers},
+            cheat_answers={"final": q2_answers, "solve_part1_9": q2_answers},
         )
 
         self.add_grade_element(
@@ -2254,7 +2369,8 @@ rendrait `m1` pingable ; la règle à états de la question 7 acceptera aussi le
 réponse est `established`), mais la règle explicite reste.
 
 - L'évaluation : `ping` de la copie de `m1` vers `m2` et `ext1` (réponses), `ping` de la copie de
-  `m2` vers `m1` (doit échouer), une règle `accept` avec `icmp type echo-reply`.
+  `m2` vers `m1` (doit échouer ; compté seulement si `m1` pingue `m2`), une règle `accept` avec
+  `icmp type echo-reply`.
 """).format(cmds=_lines(self.net_scheme.cmds_icmp()))),
         )
 
@@ -2265,8 +2381,9 @@ réponse est `established`), mais la règle explicite reste.
         )
         self.add_grade_element(
             title=no_tr("ping_in_blocked"), max_grade=3, grade_part=part4,
-            grade=3 * int(not ping_from_m2),
-            description=tr("m2 ne pingue pas m1 (les echo-request sont détruits)"),
+            # blocked only counts with the witness of the question: m1's own ping gets its reply
+            grade=3 * int(ping_m2 and not ping_from_m2),
+            description=tr("m2 ne pingue pas m1 (les echo-request sont détruits), alors que m1 pingue m2"),
         )
         self.add_grade_element(
             title=no_tr("icmp_rule"), max_grade=2, grade_part=part4,
@@ -2319,7 +2436,7 @@ bonne réponse au besoin « recevoir les réponses à mes requêtes » ; celle-c
   vers `m1` (port {p0}, conséquence de la règle sans état), une règle `accept` avec `ip saddr {ext1}`
   et le protocole `udp`.
 """).format(cmds=_lines(self.net_scheme.cmds_udp_server()), p0=UDP_PORTS[0], p1=UDP_PORTS[1], ext1=ext1.ip)),
-            cheat_answers={"final": q5_answers},
+            cheat_answers={"final": q5_answers, "solve_part1_9": q5_answers},
         )
 
         self.add_grade_element(
@@ -2369,8 +2486,8 @@ Pendant l'essai depuis `m2`, capturez sur `m2` avec `tcpdump -n -i eth0 'icmp or
 que reçoit `m2` de `m1` ?
 """).format(m2=m2.ip, m3=m3.ip)
             + tr("""
-- depuis `m2`, `curl http://m1/` : @@{from_m2:>échoue immédiatement, « Connection refused » : m1 répond par une erreur (ICMP port unreachable) au SYN de m2>>>refused|attend puis expire (délai d'attente) : rien ne revient>>>timeout|la page s'affiche>>>works}@@
-- depuis `m3`, `curl http://m1/` : @@{from_m3:>attend puis expire (délai d'attente) : le SYN est détruit sans réponse>>>timeout|échoue immédiatement, « Connection refused »>>>refused|la page s'affiche>>>works}@@
+- depuis `m2`, `curl http://m1/` : @@{from_m2:>échoue immédiatement, « Could not connect to server » : m1 répond par une erreur (ICMP port unreachable) au SYN de m2>>>refused|attend puis expire (délai d'attente) : rien ne revient>>>timeout|la page s'affiche>>>works}@@
+- depuis `m3`, `curl http://m1/` : @@{from_m3:>attend puis expire (délai d'attente) : le SYN est détruit sans réponse>>>timeout|échoue immédiatement, « Could not connect to server »>>>refused|la page s'affiche>>>works}@@
 - depuis `m1`, vers `m2` et vers `m3` : @@{from_m1:>les deux échouent après le délai : les requêtes partent mais les réponses (SYN-ACK) arrivent dans input, rejetée pour m2 (c'est m2 qui reçoit l'erreur), détruite pour m3>>>both_fail|seule m3 répond>>>only_m3|seule m2 répond>>>only_m2|les deux pages s'affichent : output n'est pas filtré>>>both_work}@@
 """)
             + instructor(tr("""
@@ -2379,7 +2496,7 @@ que reçoit `m2` de `m1` ?
 ```
 {cmds}```
 
-Depuis `m2`, `curl` échoue **aussitôt** : `curl: (7) Failed to connect to m1 port 80 … Couldn't
+Depuis `m2`, `curl` échoue **aussitôt** : `curl: (7) Failed to connect to m1 port 80 … Could not
 connect to server` (`nc -v m1 80` : `Connection refused`) ; `tcpdump` sur `m2` montre son SYN puis
 `IP {m1} > {m2}: ICMP {m1} tcp port 80 unreachable`
 (`reject with tcp reset` donnerait un RST ; `nft list ruleset` affiche la règle sous sa forme complète,
@@ -2392,9 +2509,10 @@ part vers `m2`, pas vers le processus `curl`), celui de `m3` est détruit.
 - L'évaluation ouvre une connexion TCP vers le port {port} de la copie de `m1` depuis les copies de
   `m2` (refus immédiat attendu) et de `m3` (expiration attendue : {timeout} s), et cherche une règle
   `reject` avec `ip saddr {m2}`. Le port {port} est servi sur la copie : un refus ne peut venir que
-  du `reject`.
+  du `reject`. L'expiration de `m3` ne compte qu'avec le refus de `m2` (la politique `drop` seule
+  ne suffit pas).
 """).format(cmds=_lines(self.net_scheme.cmds_reject()), m1=m1.ip, m2=m2.ip, port=CLOSED_PORT, timeout=PROBE_TIMEOUT)),
-            cheat_answers={"final": q6_answers},
+            cheat_answers={"final": q6_answers, "solve_part1_9": q6_answers},
         )
 
         self.add_grade_element(
@@ -2404,8 +2522,10 @@ part vers `m2`, pas vers le processus `curl`), celui de `m3` est détruit.
         )
         self.add_grade_element(
             title=no_tr("drop_m3"), max_grade=3, grade_part=part6,
-            grade=3 * int(verdict_m3 == 'dropped'),
-            description=tr("m3 n'a aucune réponse du port {port} de m1 (drop)").format(port=CLOSED_PORT),
+            # the contrast the question is about: m2 refused, m3 dropped
+            grade=3 * int(verdict_m2 == 'refused' and verdict_m3 == 'dropped'),
+            description=tr("m3 n'a aucune réponse du port {port} de m1 (drop), alors que m2 est refusée").format(
+                port=CLOSED_PORT),
         )
         self.add_grade_element(
             title=no_tr("reject_rule"), max_grade=2, grade_part=part6,
@@ -2463,8 +2583,8 @@ La règle de la question 5 est devenue inutile pour les réponses de `ext1` et r
 qu'elle accepte aussi ses requêtes ; on la garde pour l'évaluation.
 
 - L'évaluation : depuis la copie de `m1`, HTTP vers `m2` et `ext1` et UDP vers `m3` (réponses
-  acceptées), depuis la copie de `m3` UDP vers `m1` (sans réponse), une règle `accept` avec
-  `ct state established,related`.
+  acceptées), depuis la copie de `m3` UDP vers `m1` (sans réponse ; compté seulement si `m1`
+  obtient la réponse UDP de `m3`), une règle `accept` avec `ct state established,related`.
 """).format(cmds=_lines(self.net_scheme.cmds_established()))),
         )
 
@@ -2480,8 +2600,10 @@ qu'elle accepte aussi ses requêtes ; on la garde pour l'évaluation.
         )
         self.add_grade_element(
             title=no_tr("inbound_still_blocked"), max_grade=2, grade_part=part7,
-            grade=2 * int(udp_from_m3['server'] == ''),
-            description=tr("m3 n'obtient rien du serveur UDP de m1 (nouvelle connexion entrante)"),
+            # the witness: the reply to what m1 opens gets in (the stateful rule)
+            grade=2 * int(udp_to_m3['server'] == 'm3' and udp_from_m3['server'] == ''),
+            description=tr("m3 n'obtient rien du serveur UDP de m1 (nouvelle connexion entrante), alors que m1 obtient "
+                           "la réponse de m3"),
         )
         self.add_grade_element(
             title=no_tr("ct_rule"), max_grade=4, grade_part=part7,
@@ -2527,8 +2649,9 @@ le port {open} répond (`SERVER=m1`, `TTL=63` pour `ext1`) ; le port {closed} re
 sans réponse pour `m3` et `ext1`.
 
 - L'évaluation : connexion TCP vers le port {open} de la copie de `m1` depuis les copies de `m2`,
-  `m3` et `ext1` (ouvert), vers le port {closed} depuis `ext1` (détruit), et une règle `accept` avec
-  `tcp dport {open}` placée **avant** la règle `reject` de `m2` dans `input`.
+  `m3` et `ext1` (ouvert), vers le port {closed} depuis `ext1` (détruit ; compté seulement si le
+  port {open} répond à `ext1`), et une règle `accept` avec `tcp dport {open}` placée **avant** la
+  règle `reject` de `m2` dans `input`.
 """).format(cmds=_lines(self.net_scheme.cmds_open_port()), open=OPEN_PORT, closed=CLOSED_PORT)),
         )
 
@@ -2539,8 +2662,10 @@ sans réponse pour `m3` et `ext1`.
         )
         self.add_grade_element(
             title=no_tr("closed_port_blocked"), max_grade=3, grade_part=part8,
-            grade=2 * int(verdict_ext1 != 'open') + int(verdict_ext1 == 'dropped'),
-            description=tr("le port {closed} de m1 reste fermé à ext1 (détruit)").format(closed=CLOSED_PORT),
+            # the witness: the port the question opens answers ext1
+            grade=int(open_from[ext1_h]) * (2 * int(verdict_ext1 != 'open') + int(verdict_ext1 == 'dropped')),
+            description=tr("le port {closed} de m1 reste fermé à ext1 (détruit), alors que le port {open} lui répond").format(
+                closed=CLOSED_PORT, open=OPEN_PORT),
         )
         self.add_grade_element(
             title=no_tr("open_rule_order"), max_grade=3, grade_part=part8,
@@ -2606,7 +2731,7 @@ n'affiche que les premiers (une seule ligne si des paquets détruits juste avant
   règle `log` et une règle `drop`, un `jump` (ou `goto`) vers elle en dernière règle de `input`, et
   `limit rate {rate}/minute` dans la règle `log`. Toute forme de `log` est acceptée.
 """).format(cmds=_lines(self.net_scheme.cmds_log()), group=NFLOG_GROUP, chain=LOG_CHAIN, rate=LOG_RATE)),
-            cheat_answers={"final": q9_answers},
+            cheat_answers={"final": q9_answers, "solve_part1_9": q9_answers},
         )
 
         self.add_grade_element(
@@ -2632,40 +2757,40 @@ n'affiche que les premiers (une seule ligne si des paquets détruits juste avant
         )
 
         # =====================================================================
-        # Part 10 — the output chain (question 10)
+        # Part 10 — the output chain of m4 (question 10)
         # =====================================================================
         part10 = self.add_grade_part(no_tr("part10"), tr("Partie 10 — Filtrer ce qui sort (question 10)"))
 
-        q10_answers ={"with_drop": "timeout", "with_reject": "refused", "from_forbidden": "synack_rejected"}
+        q10_answers = {"with_drop": "timeout", "with_reject": "refused", "from_forbidden": "synack_rejected"}
         q10 = self.question_form(
             section=self.section(0),
             title=tr("Filtrer ce qui sort : la chaîne output"),
             hash="5f792a319c111434",
             description=tr("""
-Jusqu'ici `m1` émet ce qu'elle veut : seule sa chaîne `input` filtre. On contrôle maintenant ce
-qu'elle **émet**, dans une chaîne de base accrochée au hook **`output`** (section @@ref:output@@
-des Informations). `ext2` (`{forbidden}`) est une machine de l'extérieur vers laquelle `m1` ne doit
-rien **initier**.
+Les questions 10 à 14 se font sur **`m4`** (`{m4}`), dont le jeu de règles est vide : elle émet
+ce qu'elle veut et accepte tout ce qui arrive. On contrôle d'abord ce qu'elle **émet**, dans une
+chaîne de base accrochée au hook **`output`** (section @@ref:output@@ des Informations). `ext2`
+(`{forbidden}`) est une machine de l'extérieur vers laquelle `m4` ne doit rien **initier**.
 
-**(a)** Ajoutez à la table `inet filter` une chaîne de base **`output`** (type `filter`, hook
-`output`, priorité 0, politique **`accept`** pour l'instant) et, dedans, une règle qui **détruit**
-tout ce que `m1` envoie à `ext2` (critère `ip daddr`).
+**(a)** Sur `m4`, créez une table `inet filter` et, dedans, une chaîne de base **`output`**
+(type `filter`, hook `output`, priorité 0, politique **`accept`** pour l'instant) contenant une
+règle qui **détruit** tout ce que `m4` envoie à `ext2` (critère `ip daddr`).
 
-Depuis `m1`, essayez `curl -m 5 http://ext2/` et `ping -c 2 -W 1 ext2`. Avec
+Depuis `m4`, essayez `curl -m 5 http://ext2/` et `ping -c 2 -W 1 ext2`. Avec
 `tcpdump -n -i eth0 host ext2`, voit-on partir un paquet ?
 
 **(b)** Remplacez `drop` par **`reject`** dans cette règle (`nft -a list ruleset` puis `nft replace
 rule …`, ou `nft flush chain inet filter output` puis ajoutez-la de nouveau), et refaites les deux
 essais.
 
-**(c)** Depuis `ext2`, essayez `curl -m 5 http://m1:{open}/` : le port {open}, ouvert à tous depuis
-la question 8, ne répond plus à `ext2`.
+**(c)** Depuis `ext2`, essayez `curl -m 5 http://m4:{open}/` : le port {open}, que `m4` sert à
+tous (elle ne filtre pas ce qui entre), ne répond plus à `ext2`.
 
 Insérez **en tête** de la chaîne `output` la règle à états `ct state established,related accept`,
-et refaites l'essai : `ext2` est de nouveau servie, alors que `m1` ne peut toujours rien initier
+et refaites l'essai : `ext2` est de nouveau servie, alors que `m4` ne peut toujours rien initier
 vers elle.
 
-**(d)** `m1` ne doit plus émettre que ce qui est prévu. Ajoutez à la fin de la chaîne `output` les
+**(d)** `m4` ne doit plus émettre que ce qui est prévu. Ajoutez à la fin de la chaîne `output` les
 règles qui acceptent :
 
 - tout ce qui sort par l'interface `lo` (`oif lo`) ;
@@ -2674,35 +2799,33 @@ règles qui acceptent :
 - les datagrammes UDP vers les ports **{udp0}** et **{udp1}** (un ensemble anonyme, `udp dport
   {{ {udp0}, {udp1} }}` : dans le shell, toute la règle entre apostrophes) ;
 
-puis une dernière règle **`reject`** sans critère, pour que les programmes de `m1` soient prévenus
+puis une dernière règle **`reject`** sans critère, pour que les programmes de `m4` soient prévenus
 aussitôt de ce qui leur est interdit.
 
 **Ensuite seulement**, passez la politique de la chaîne à **`drop`** : on déclare la chaîne de
 nouveau, à l'identique, avec `policy drop`.
 
-Vérifiez que **tout ce qui marchait marche encore** :
+Vérifiez que ce qui est prévu marche encore :
 
-- depuis `m1` : `curl http://127.0.0.1:{open}/`, `ping -c 2 -W 1` vers `m2` et `ext1`,
-  `curl -m 3 http://m2/`, `curl -m 3 http://ext1/`, `echo bonjour | nc -u -w 1 ext1 {udp0}`,
-  `echo bonjour | nc -u -w 1 m3 {udp0}` ;
-- depuis `m3` et `ext1` : `curl -m 5 http://m1:{open}/` ;
-- depuis `m2` : `curl -m 5 http://m1/`, toujours refusé aussitôt.
+- depuis `m4` : `curl http://127.0.0.1:{open}/`, `ping -c 2 -W 1` vers `m2` et `ext1`,
+  `curl -m 3 http://m2/`, `curl -m 3 http://ext1/`, `echo bonjour | nc -u -w 1 ext1 {udp0}` ;
+- depuis `m3` et `ext1` : `curl -m 5 http://m4:{open}/` (les réponses de `m4` sortent par la
+  règle à états).
 
-Vérifiez aussi que le reste est refusé : depuis `m1`, `curl -m 5 http://m3:{open}/` et
+Vérifiez aussi que le reste est refusé : depuis `m4`, `curl -m 5 http://m3:{open}/` et
 `curl -m 5 http://ext2/`.
-
-C'est le jeu de règles final qui est évalué : une chaîne `output` incomplète défait ce que
-vérifient les questions précédentes.
-""").format(forbidden=forbidden.ip, open=OPEN_PORT, closed=CLOSED_PORT, udp0=UDP_PORTS[0], udp1=UDP_PORTS[1])
+""").format(m4=m4.ip, forbidden=forbidden.ip, open=OPEN_PORT, closed=CLOSED_PORT, udp0=UDP_PORTS[0],
+            udp1=UDP_PORTS[1])
             + tr("""
-- (a) avec `drop`, depuis `m1`, `curl -m 5 http://ext2/` : @@{with_drop:>attend puis abandonne au bout du délai : le SYN est détruit avant de quitter m1, rien ne signale le blocage>>>timeout|échoue immédiatement : le noyau prévient le programme>>>refused|la page s'affiche>>>works}@@
+- (a) avec `drop`, depuis `m4`, `curl -m 5 http://ext2/` : @@{with_drop:>attend puis abandonne au bout du délai : le SYN est détruit avant de quitter m4, rien ne signale le blocage>>>timeout|échoue immédiatement : le noyau prévient le programme>>>refused|la page s'affiche>>>works}@@
 - (b) avec `reject`, la même commande : @@{with_reject:>échoue immédiatement : le noyau fabrique un message d'erreur pour le programme>>>refused|attend puis abandonne au bout du délai>>>timeout|la page s'affiche>>>works}@@
-- (c) avant la règle à états, pourquoi `ext2` n'obtient-elle plus le port 8080 de `m1` ? @@{from_forbidden:>son SYN entre (input accepte le port), mais la réponse de m1, un SYN-ACK adressé à ext2, sort par output où la règle la rejette>>>synack_rejected|la chaîne input rejette maintenant ext2>>>input_rejects|ext2 ne sait plus joindre le réseau de m1>>>no_route}@@
+- (c) avant la règle à états, pourquoi `ext2` n'obtient-elle plus le port 8080 de `m4` ? @@{from_forbidden:>son SYN entre (m4 ne filtre pas ce qui arrive), mais la réponse de m4, un SYN-ACK adressé à ext2, sort par output où la règle la rejette>>>synack_rejected|la chaîne input rejette maintenant ext2>>>input_rejects|ext2 ne sait plus joindre le réseau de m4>>>no_route}@@
 """)
             + instructor(tr("""
-**Solution.** (a) puis (b), sur `m1` :
+**Solution.** (a) puis (b), sur `m4` :
 
 ```
+{table}
 {chain}
 nft add rule inet filter output ip daddr {forbidden} drop
 nft flush chain inet filter output
@@ -2714,11 +2837,12 @@ Avec `drop`, rien ne sort (`tcpdump` ne montre aucun paquet vers `ext2` : il cap
 `100% packet loss`. Avec `reject`, le noyau fabrique un message ICMP *port unreachable* pour le
 programme : `curl` échoue aussitôt (`curl: (7) Failed to connect to ext2 port 80 … Could not connect
 to server` ; `nc -v ext2 80` : `Connection refused`), `ping` affiche `Destination Port Unreachable`
-venant de `m1` elle-même et `ping: sendmsg: Operation not permitted`. Ce message revient au
-programme par l'interface `lo` : les règles `ct state established,related accept` (il est `related`)
-et `iif lo accept` de `input` le laissent entrer.
+venant de `m4` elle-même et `ping: sendmsg: Operation not permitted`. Ce message revient au
+programme par l'interface `lo` : `m4` ne filtre pas ce qui entre, il passe (avec une chaîne
+`input` de politique `drop`, il faudrait `iif lo accept` ou `ct state established,related accept` :
+il est `related`).
 
-(c) Le SYN de `ext2` est accepté par `input` (port {open}), mais la réponse de `m1`, un SYN-ACK
+(c) Le SYN de `ext2` entre (rien ne filtre l'entrée de `m4`), mais la réponse de `m4`, un SYN-ACK
 adressé à `ext2`, sort par `output` où la règle la rejette : `ext2` attend, puis abandonne. Avec
 
 ```
@@ -2726,44 +2850,42 @@ adressé à `ext2`, sort par `output` où la règle la rejette : `ext2` attend, 
 ```
 
 les paquets des connexions déjà acceptées sortent avant d'atteindre la règle `ip daddr` : il ne
-reste d'interdit que ce que `m1` **initie** vers `ext2`.
+reste d'interdit que ce que `m4` **initie** vers `ext2`.
 
 (d)
 
 ```
 {whitelist}```
 
-La règle `reject` finale prévient les programmes de `m1` ; la politique `drop` n'est plus qu'un
-filet de sécurité. Dans cet ordre, aucun état intermédiaire ne coupe quoi que ce soit. `related`
-laisse aussi sortir les messages d'erreur que `m1` fabrique elle-même, comme le *port unreachable*
-du `reject` de la question 6 : avec `ct state established accept` seul, `m2` ne serait plus
-prévenue (un délai au lieu du refus immédiat : la question 6 y perd des points). Sans `oif lo
-accept`, `curl http://127.0.0.1:{open}/` serait refusé. Sans la règle à états, le port {open} ne
-répondrait plus à personne.
+La règle `reject` finale prévient les programmes de `m4` ; la politique `drop` n'est plus qu'un
+filet de sécurité. Dans cet ordre, aucun état intermédiaire ne coupe ce qui est prévu. Sans la
+règle à états, le port {open} ne répondrait plus à personne ; avec `ct state established accept`
+seul, les messages d'erreur ICMP que `m4` envoie en réponse (un port UDP fermé, un `reject` de
+`input`) ne sortiraient plus. Sans `oif lo accept`, `curl http://127.0.0.1:{open}/` serait refusé.
 
-- Réponses : délai avec `drop` ; refus immédiat avec `reject` ; le SYN-ACK de `m1` est rejeté dans
+- Réponses : délai avec `drop` ; refus immédiat avec `reject` ; le SYN-ACK de `m4` est rejeté dans
   `output`.
-- L'évaluation, sur la copie de `m1` : une chaîne de base du hook `output` de politique `drop` et
-  sa règle `ct state established,related accept` ; `curl http://127.0.0.1:{open}/` (la règle
-  `oif lo`) ; une connexion TCP vers le port {closed} de `ext2` (refusée ; un simple délai,
-  c'est-à-dire un `drop`, ne donne qu'une partie des points) alors que `ext1` répond ; depuis la
-  copie de `ext2`, le port {open} de `m1` (ouvert) ; une connexion vers le port {open} de `m3`
-  (refusée) alors que son port {closed} répond. Une sonde lancée par `bash` ne voit le refus d'un
-  `reject` local qu'à la première retransmission du SYN, une seconde plus tard (`curl` et `nc` le
-  voient aussitôt) : le délai de ces sondes est de {out_timeout} s.
-""").format(chain=self.net_scheme.cmds_output()[0], reject=self.net_scheme.cmds_output()[1],
-            stateful=self.net_scheme.cmds_output()[2], whitelist=_lines(self.net_scheme.cmds_output()[3:]),
-            forbidden=forbidden.ip, open=OPEN_PORT, closed=CLOSED_PORT, out_timeout=OUT_TIMEOUT)),
-            cheat_answers={"final": q10_answers},
+- L'évaluation, sur la copie de `m4` (ses chaînes `input` vidées et ouvertes : seule la chaîne
+  `output` compte ici) : une chaîne de base du hook `output` de politique `drop` et sa règle
+  `ct state established,related accept` ; `curl http://127.0.0.1:{open}/` (la règle `oif lo`) ;
+  une connexion TCP vers le port {closed} de `ext2` (refusée ; un simple délai, c'est-à-dire un
+  `drop`, ne donne qu'une partie des points) alors que `ext1` répond ; depuis la copie de `ext2`,
+  le port {open} de `m4` (ouvert) ; une connexion vers le port {open} de `m3` (refusée) alors que
+  son port {closed} répond. Le point de `oif lo` demande que la chaîne filtre : politique `drop`,
+  ou `reject` final. Une sonde lancée par `bash` ne voit le refus d'un `reject` local qu'à la
+  première retransmission du SYN, une seconde plus tard (`curl` et `nc` le voient aussitôt) : le
+  délai de ces sondes est de {out_timeout} s.
+""").format(table=self.net_scheme.cmds_table()[0], chain=self.net_scheme.cmds_output()[0],
+            reject=self.net_scheme.cmds_output()[1], stateful=self.net_scheme.cmds_output()[2],
+            whitelist=_lines(self.net_scheme.cmds_output()[3:]), forbidden=forbidden.ip, open=OPEN_PORT,
+            closed=CLOSED_PORT, out_timeout=OUT_TIMEOUT)),
+            cheat_answers={"final": q10_answers, "solve_part10": q10_answers},
         )
 
-        # what m1 must no longer open only counts when the same kind of connection still works elsewhere
-        forbidden_blocked = _blocked(out_forbidden) and http_to_ext1['server'] == 'ext1'
-        other_port_blocked = _blocked(out_other_port) and http_to_m3['server'] == 'm3'
         self.add_grade_element(
             title=no_tr("out_policy"), max_grade=2, grade_part=part10,
             grade=2 * out_filtering,
-            description=tr("une chaîne de base du hook output avec la politique drop"),
+            description=tr("m4 : une chaîne de base du hook output avec la politique drop"),
         )
         self.add_grade_element(
             title=no_tr("out_ct_rule"), max_grade=2, grade_part=part10,
@@ -2772,24 +2894,25 @@ répondrait plus à personne.
         )
         self.add_grade_element(
             title=no_tr("out_lo"), max_grade=1, grade_part=part10,
-            grade=out_filtering * int(lo_other_port['server'] == FIREWALL),
-            description=tr("sur m1, curl http://127.0.0.1:{open}/ répond encore (oif lo accept)").format(open=OPEN_PORT),
+            grade=out_filters * int(lo_other_port['server'] == SECOND_FIREWALL),
+            description=tr("sur m4, curl http://127.0.0.1:{open}/ répond encore alors que output filtre (oif lo accept)").format(
+                open=OPEN_PORT),
         )
         self.add_grade_element(
             title=no_tr("out_forbidden"), max_grade=3, grade_part=part10,
             grade=int(forbidden_blocked) * (2 + int(out_forbidden == 'refused')),
-            description=tr("m1 n'ouvre pas de connexion vers ext2 (refus immédiat : reject), alors qu'elle joint ext1"),
+            description=tr("m4 n'ouvre pas de connexion vers ext2 (refus immédiat : reject), alors qu'elle joint ext1"),
         )
         self.add_grade_element(
             title=no_tr("out_replies"), max_grade=3, grade_part=part10,
             grade=3 * int(forbidden_blocked and from_forbidden),
-            description=tr("ext2 obtient toujours le port {open} de m1 (règle à états avant la règle ip daddr)").format(
+            description=tr("ext2 obtient toujours le port {open} de m4 (règle à états avant la règle ip daddr)").format(
                 open=OPEN_PORT),
         )
         self.add_grade_element(
             title=no_tr("out_whitelist"), max_grade=3, grade_part=part10,
             grade=int(other_port_blocked) * (2 + int(out_other_port == 'refused')),
-            description=tr("m1 n'ouvre pas de connexion vers le port {open} de m3 (refus immédiat : reject final), alors "
+            description=tr("m4 n'ouvre pas de connexion vers le port {open} de m3 (refus immédiat : reject final), alors "
                            "qu'elle joint son port {closed}").format(open=OPEN_PORT, closed=CLOSED_PORT),
         )
         self.add_grade_element(
@@ -2801,31 +2924,33 @@ répondrait plus à personne.
         )
 
         # =====================================================================
-        # Part 11 — a named set with intervals: the blocklist (question 11)
+        # Part 11 — a named set with intervals: the blocklist of m4 (question 11)
         # =====================================================================
         part11 = self.add_grade_part(no_tr("part11"), tr("Partie 11 — Ensemble nommé : une liste noire (question 11)"))
 
-        q11_answers = {"no_interval": "refused", "rule_place": "before_accept"}
+        q11_answers = {"no_interval": "refused", "own_connections": "replies_dropped"}
         q11 = self.question_form(
             section=self.section(0),
             title=tr("Ensembles nommés : une liste noire"),
             hash="3f46bd4c54bf6d19",
             description=tr("""
 `ext3` (`{host}`) et toutes les machines du réseau `guest` (`{net}`, où se trouve `guest1`) ne
-doivent plus rien obtenir de `m1`, pas même son port {open}. Plutôt qu'une règle par adresse, on
+doivent plus rien obtenir de `m4`, pas même son port {open}. Plutôt qu'une règle par adresse, on
 utilise un **ensemble nommé** (section @@ref:sets@@ des Informations) : une seule règle le
 consulte, et l'on en modifie le contenu sans toucher à cette règle.
 
-**(a)** Créez dans la table `inet filter` un ensemble **`{name}`** d'adresses IPv4 (`type
-ipv4_addr`) portant le drapeau **`interval`**, qui lui permet de contenir aussi des réseaux, et
-ajoutez-y l'adresse de `ext3` (`nft add element`).
+**(a)** Créez dans la table `inet filter` de `m4` (si elle n'existe pas encore :
+`nft add table inet filter`) un ensemble **`{name}`** d'adresses IPv4 (`type ipv4_addr`) portant
+le drapeau **`interval`**, qui lui permet de contenir aussi des réseaux, et ajoutez-y l'adresse de
+`ext3` (`nft add element`).
 
-**(b)** Ajoutez à la chaîne `input` une règle qui **détruit** ce qui vient d'une adresse de
-l'ensemble (`ip saddr @{name} drop`). Où faut-il la placer pour que `ext3` n'atteigne plus le port
-{open} ?
+**(b)** `m4` ne filtre pas encore ce qui entre. Ajoutez à sa table une chaîne de base
+**`input`** : type `filter`, hook `input`, priorité 0, politique **`accept`** (on ne détruit que
+ce que les règles désignent ; les questions 13 et 14 compléteront cette chaîne). Ajoutez-y une
+règle qui **détruit** ce qui vient d'une adresse de l'ensemble (`ip saddr @{name} drop`).
 
-Vérifiez depuis `ext3` (`curl -m 5 http://m1:{open}/`), puis depuis `ext1` que le port répond
-toujours.
+Vérifiez depuis `ext3` (`curl -m 5 http://m4:{open}/`), puis depuis `ext1` que le port répond
+toujours. Depuis `m4`, essayez aussi `curl -m 5 http://ext3/`.
 
 **(c)** Sans toucher à la règle, ajoutez à l'ensemble le réseau `guest` **entier** (`{net}`) et
 vérifiez depuis `guest1`.
@@ -2835,41 +2960,38 @@ Affichez ensuite l'ensemble (`nft list set inet filter {name}`), puis retirez et
 """).format(host=blocked_host.ip, net=blocked_net, open=OPEN_PORT, name=BLOCK_SET)
             + tr("""
 - sans le drapeau `interval`, l'ajout d'un réseau à l'ensemble : @@{no_interval:>est refusé par nft (« You must add 'flags interval' to your set declaration ») : sans ce drapeau, un ensemble ne contient que des valeurs isolées>>>refused|ajoute une à une toutes les adresses du réseau>>>expanded|n'ajoute que l'adresse du réseau>>>network_address}@@
-- la règle `ip saddr @blocklist drop` doit être placée : @@{rule_place:>avant la règle qui accepte le port 8080 (nft insert rule) : la première règle satisfaite décide>>>before_accept|en fin de chaîne (nft add rule)>>>at_end|n'importe où : un drop l'emporte toujours sur un accept>>>anywhere}@@
+- depuis `m4`, `curl -m 5 http://ext3/` : @@{own_connections:>attend puis abandonne : la réponse de ext3 arrive dans input, où la règle la détruit comme tout ce qui vient de ext3>>>replies_dropped|répond : seules les connexions que ext3 ouvre sont bloquées>>>works|échoue immédiatement : la règle prévient m4>>>refused}@@
 """)
             + instructor(tr("""
-**Solution.** Sur `m1` :
+**Solution.** Sur `m4` :
 
 ```
 {cmds}```
 
-`nft insert rule` place la règle en tête de chaîne, donc avant `tcp dport {open} accept` ; ajoutée
-en fin de chaîne (`nft add rule`), elle viendrait après `jump logdrop` et ne verrait jamais un
-paquet. Le contenu de l'ensemble se modifie ensuite sans toucher à la règle (`nft list set inet
-filter {name}` affiche `elements = {{ {host}, {net} }}`). Sans `flags interval`, l'ajout du réseau
-est refusé : `Error: You must add 'flags interval' to your set declaration if you want to add
-prefix elements` ; et les drapeaux ne se changent pas après coup (`nft add set` : *File exists*) :
-il faut supprimer la règle, puis l'ensemble (*Device or resource busy* tant qu'une règle le
-consulte), et les recréer. Placée en tête, avant la règle à états, la règle détruit aussi les
-**réponses** de `ext3` et de `guest1` : `m1` ne peut plus les joindre non plus.
+(La table vient de la question 10 ; sinon, `nft add table inet filter` d'abord.) La chaîne `input`
+de politique `accept` ne détruit que ce que désigne sa règle : tout ce qui vient d'une adresse de
+l'ensemble, y compris les **réponses** à ce que `m4` ouvre (`curl http://ext3/` depuis `m4`
+expire : `curl: (28) Connection timed out`). Le contenu de l'ensemble se modifie ensuite sans
+toucher à la règle (`nft list set inet filter {name}` affiche `elements = {{ {host}, {net} }}`).
+Sans `flags interval`, l'ajout du réseau est refusé : `Error: You must add 'flags interval' to your
+set declaration if you want to add prefix elements` ; et les drapeaux ne se changent pas après
+coup (`nft add set` : *File exists*) : il faut supprimer la règle, puis l'ensemble (*Device or
+resource busy* tant qu'une règle le consulte), et les recréer.
 
-- Réponses : refusé sans `flags interval` ; avant la règle qui accepte le port {open}.
-- L'évaluation : dans `input`, une règle `drop` sur `ip saddr @ensemble` placée avant la règle
-  `tcp dport {open} accept`, l'ensemble contenant `{host}` et tout `{net}` ; depuis les copies de
-  `ext3` et de `guest1`, le port {open} de `m1` ne répond pas, alors qu'il répond à `ext1`.
-""").format(cmds=_lines(self.net_scheme.cmds_blocklist()), open=OPEN_PORT, name=BLOCK_SET, host=blocked_host.ip,
-            net=blocked_net)),
-            cheat_answers={"final": q11_answers},
+- Réponses : refusé sans `flags interval` ; la réponse de `ext3` est détruite dans `input`.
+- L'évaluation, sur la copie de `m4` (ses chaînes `output` vidées et ouvertes : seule la chaîne
+  `input` compte ici) : dans `input`, une règle `drop` sur `ip saddr @ensemble`, l'ensemble
+  contenant `{host}` et tout `{net}` ; depuis les copies de `ext3` et de `guest1`, le port {open}
+  de `m4` ne répond pas, alors qu'il répond à `ext1`.
+""").format(cmds=_lines(self.net_scheme.cmds_input_chain() + self.net_scheme.cmds_blocklist()), name=BLOCK_SET,
+            host=blocked_host.ip, net=blocked_net, open=OPEN_PORT)),
+            cheat_answers={"final": q11_answers, "solve_part11": q11_answers},
         )
 
-        # the witness of the blocked probes: the port still answers a machine that is not in the set
-        witness_open = open_from[ext1_h]
         self.add_grade_element(
             title=no_tr("blocklist_rule"), max_grade=2, grade_part=part11,
-            grade=int(block_index is not None)
-                  + int(block_index is not None and open_index is not None and block_index < open_index),
-            description=tr("input : une règle drop sur ip saddr @ensemble, avant la règle qui accepte le port {open}").format(
-                open=OPEN_PORT),
+            grade=2 * int(block_found),
+            description=tr("input de m4 : une règle drop sur ip saddr @ensemble"),
         )
         self.add_grade_element(
             title=no_tr("blocklist_elements"), max_grade=1, grade_part=part11,
@@ -2879,21 +3001,22 @@ consulte), et les recréer. Placée en tête, avant la règle à états, la règ
         self.add_grade_element(
             title=no_tr("blocklist_host"), max_grade=2, grade_part=part11,
             grade=2 * int(witness_open and _blocked(verdict_blocked_host)),
-            description=tr("ext3 n'obtient plus le port {open} de m1, alors que ext1 l'obtient").format(open=OPEN_PORT),
+            description=tr("ext3 n'obtient plus le port {open} de m4, alors que ext1 l'obtient").format(open=OPEN_PORT),
         )
         self.add_grade_element(
             title=no_tr("blocklist_net"), max_grade=2, grade_part=part11,
             grade=2 * int(witness_open and _blocked(verdict_blocked_net)),
-            description=tr("guest1 n'obtient plus le port {open} de m1, alors que ext1 l'obtient").format(open=OPEN_PORT),
+            description=tr("guest1 n'obtient plus le port {open} de m4, alors que ext1 l'obtient").format(open=OPEN_PORT),
         )
         self.add_grade_element(
             title=no_tr("q_blocklist"), max_grade=2, grade_part=part11, scope=CHOICE_SCOPE,
-            grade=int(_norm(q11.get("no_interval")) == "refused") + int(_norm(q11.get("rule_place")) == "before_accept"),
-            description=tr("un réseau dans un ensemble (flags interval) ; la place de la règle qui le consulte"),
+            grade=int(_norm(q11.get("no_interval")) == "refused")
+                  + int(_norm(q11.get("own_connections")) == "replies_dropped"),
+            description=tr("un réseau dans un ensemble (flags interval) ; la liste noire arrête aussi les réponses"),
         )
 
         # =====================================================================
-        # Part 12 — a set of ports looked up by the output chain (question 12)
+        # Part 12 — a set of ports looked up by the output chain of m4 (question 12)
         # =====================================================================
         part12 = self.add_grade_part(no_tr("part12"), tr("Partie 12 — Ensemble de ports (question 12)"))
 
@@ -2903,9 +3026,12 @@ consulte), et les recréer. Placée en tête, avant la règle à états, la règ
             title=tr("Un ensemble de ports pour la sortie"),
             hash="0c64c797fab9a9ee",
             description=tr("""
+Cette question modifie la chaîne `output` de `m4` écrite à la question 10 : faites celle-ci
+d'abord.
+
 Un ensemble ne contient pas forcément des adresses. Toutes les machines servent aussi leur page de
-test sur le port TCP **{set_port}**, que la chaîne `output` de `m1` refuse pour l'instant (depuis
-`m1` : `curl -m 5 http://m3:{set_port}/`).
+test sur le port TCP **{set_port}**, que la chaîne `output` de `m4` refuse pour l'instant (depuis
+`m4` : `curl -m 5 http://m3:{set_port}/`).
 
 **(a)** Créez un ensemble **`{name}`** de ports (`type inet_service`) contenant le port {closed}.
 
@@ -2928,7 +3054,7 @@ refusé.
 - pour autoriser le port 8888, il a fallu modifier : @@{rules_changed:>seulement le contenu de l'ensemble (nft add element) : la règle qui le consulte n'a pas changé>>>element_only|la règle de la chaîne output, remplacée une seconde fois>>>rule|toute la chaîne output, vidée puis réécrite>>>whole_chain}@@
 """)
             + instructor(tr("""
-**Solution.** Sur `m1` :
+**Solution.** Sur `m4` :
 
 ```
 {cmds}```
@@ -2940,12 +3066,12 @@ filter output handle N tcp dport @{name} accept`. La règle garde sa place et so
 `elements = {{ {closed}, {set_port} }}`.
 
 - Réponse : seulement le contenu de l'ensemble.
-- L'évaluation : dans `output`, une règle `accept` sur `tcp dport @ensemble`, l'ensemble contenant
-  les ports {closed} et {set_port} ; depuis la copie de `m1`, `curl http://m3:{set_port}/` répond
-  (sous la politique `drop` de `output`). Une règle `tcp dport {closed} accept` restée en place ne
-  coûte rien.
+- L'évaluation, sur la copie de `m4` (ses chaînes `input` vidées et ouvertes) : dans `output`, une
+  règle `accept` sur `tcp dport @ensemble`, l'ensemble contenant les ports {closed} et {set_port} ;
+  `curl http://m3:{set_port}/` répond alors que la chaîne `output` filtre (politique `drop`, ou
+  `reject` final). Une règle `tcp dport {closed} accept` restée en place ne coûte rien.
 """).format(cmds=_lines(self.net_scheme.cmds_port_set()), closed=CLOSED_PORT, set_port=SET_PORT, name=PORT_SET)),
-            cheat_answers={"final": q12_answers},
+            cheat_answers={"final": q12_answers, "solve_part12": q12_answers},
         )
 
         self.add_grade_element(
@@ -2956,8 +3082,8 @@ filter output handle N tcp dport @{name} accept`. La règle garde sa place et so
         )
         self.add_grade_element(
             title=no_tr("port_set_works"), max_grade=3, grade_part=part12,
-            grade=3 * out_filtering * int(http_set_port['server'] == 'm3'),
-            description=tr("m1 joint le port {set_port} de m3 (sous la politique drop de output)").format(set_port=SET_PORT),
+            grade=3 * out_filters * int(http_set_port['server'] == 'm3'),
+            description=tr("m4 joint le port {set_port} de m3 alors que sa chaîne output filtre").format(set_port=SET_PORT),
         )
         self.add_grade_element(
             title=no_tr("q_port_set"), max_grade=1, grade_part=part12, scope=CHOICE_SCOPE,
@@ -2966,7 +3092,7 @@ filter output handle N tcp dport @{name} accept`. La règle garde sa place et so
         )
 
         # =====================================================================
-        # Part 13 — a set of (address . port) pairs: the allowlist (question 13)
+        # Part 13 — a set of (address . port) pairs: the allowlist of m4 (question 13)
         # =====================================================================
         part13 = self.add_grade_part(no_tr("part13"), tr("Partie 13 — Ensemble de couples adresse . port (question 13)"))
 
@@ -2977,56 +3103,69 @@ filter output handle N tcp dport @{name} accept`. La règle garde sa place et so
             title=tr("Associations adresse . port : une liste blanche"),
             hash="051bad66d25f6604",
             description=tr("""
-Le port {first_port} de `m1` n'est ouvert à personne, son port {second_port} non plus. On veut
-ouvrir le port {first_port} à `{first}` (`{first_address}`) et le port {second_port} à `{second}`
-(`{second_address}`), et rien d'autre, avec **un seul ensemble et une seule règle** : chaque
-élément de l'ensemble est un couple *adresse . port* (une concaténation,
-section @@ref:named-sets@@ des Informations).
+Les ports {first_port} et {second_port} de `m4` répondent à tout le monde : `m4` ne filtre pas ce
+qui entre (en dehors d'une liste noire). On veut ouvrir le port {first_port} à `{first}`
+(`{first_address}`) et le port {second_port} à `{second}` (`{second_address}`), et à personne
+d'autre : **un seul ensemble et une seule règle** pour les couples autorisés, puis une règle qui
+ferme ces deux ports aux autres. Chaque élément de l'ensemble est un couple *adresse . port* (une
+concaténation, section @@ref:named-sets@@ des Informations).
 
-**(a)** Créez l'ensemble **`{name}`** (`type ipv4_addr . inet_service`) et ajoutez-y les deux
-couples : `{first_address} . {first_port}` et `{second_address} . {second_port}`.
+**(a)** Créez dans la table `inet filter` de `m4` (si elle n'existe pas encore :
+`nft add table inet filter`) l'ensemble **`{name}`** (`type ipv4_addr . inet_service`) et
+ajoutez-y les deux couples : `{first_address} . {first_port}` et
+`{second_address} . {second_port}`.
 
-**(b)** Ajoutez à la chaîne `input` la règle `ip saddr . tcp dport @{name} accept`.
+**(b)** Dans la chaîne `input` de `m4` (si elle n'existe pas encore : une chaîne de base de type
+`filter`, hook `input`, priorité 0, politique `accept`, comme à la question 11), ajoutez la règle
+`ip saddr . tcp dport @{name} accept`, puis, **après** elle, la règle qui détruit toute autre
+connexion vers ces deux ports : `tcp dport {{ {ports} }} drop` (dans le shell, toute la règle
+entre apostrophes). Gardez la politique `accept` : le port {open} reste ouvert à tous.
 
-Attention à sa place : ajoutée en fin de chaîne, elle viendrait après `jump logdrop` et ne verrait
-jamais un paquet.
+Attention à l'ordre : la première règle satisfaite décide ; dans l'autre ordre, le `drop`
+arrêterait aussi les couples autorisés.
 
 Vérifiez :
 
-- depuis `{first}` : `curl -m 3 http://m1/` répond et `curl -m 5 http://m1:{second_port}/` échoue ;
-- depuis `{second}` : `curl -m 3 http://m1:{second_port}/` répond et `curl -m 5 http://m1/`
-  échoue toujours.
+- depuis `{first}` : `curl -m 3 http://m4/` répond et `curl -m 5 http://m4:{second_port}/` échoue ;
+- depuis `{second}` : `curl -m 3 http://m4:{second_port}/` répond et `curl -m 5 http://m4/`
+  échoue.
 
 Depuis `ext1`, les deux échouent.
 """).format(first=first_machine, first_address=first_address, first_port=first_port, second=second_machine,
-            second_address=second_address, second_port=second_port, name=ALLOW_SET)
+            second_address=second_address, second_port=second_port, name=ALLOW_SET, open=OPEN_PORT,
+            ports=", ".join(str(port) for port in sorted({first_port, second_port})))
             + tr("""
-- depuis `ext2`, `curl -m 5 http://m1:8888/` : @@{pair_missing:>attend puis abandonne : le couple (ext2, 8888) n'est pas dans l'ensemble, seul (ext2, 80) y est ; le paquet finit dans logdrop>>>timeout|la page s'affiche : l'adresse de ext2 est dans l'ensemble>>>works|échoue immédiatement : la règle reject de la question 6 s'applique>>>refused}@@
+- depuis `ext2`, `curl -m 5 http://m4:8888/` : @@{pair_missing:>attend puis abandonne : le couple (ext2, 8888) n'est pas dans l'ensemble, seul (ext2, 80) y est ; la règle qui ferme les ports 80 et 8888 le détruit>>>timeout|la page s'affiche : l'adresse de ext2 est dans l'ensemble>>>works|échoue immédiatement : m4 refuse la connexion>>>refused}@@
 """)
             + instructor(tr("""
-**Solution.** Sur `m1` :
+**Solution.** Sur `m4` :
 
 ```
 {cmds}```
 
-`nft insert rule` place la règle en tête ; toute place avant `jump logdrop` convient (`nft insert
-rule inet filter input handle N …`, N étant le handle du saut). La règle ne vaut que pour TCP (le
-critère `tcp dport`) et pour un couple **entier** : `{first}` obtient le port {first_port} mais pas
-le port {second_port}, `{second}` l'inverse, `ext1` aucun des deux. La réponse de `m1` à `{first}`
-sort grâce à la règle à états de la chaîne `output` (question 10) : sans elle, la règle `ip daddr`
-la rejetterait.
+(Avec la table de la question 10 et la chaîne `input` de la question 11 ; sinon, les déclarer
+d'abord.) La règle de l'ensemble ne vaut que pour TCP (le critère `tcp dport`) et pour un couple
+**entier** : `{first}` obtient le port {first_port} mais pas le port {second_port}, `{second}`
+l'inverse, `ext1` aucun des deux ; tout le reste, vers ces deux ports, finit dans la règle `drop`.
+Dans l'autre ordre (le `drop` d'abord), personne n'obtiendrait plus ces ports. Sur `m4` avec la
+chaîne `output` de la question 10, la réponse à `{first}` sort grâce à la règle à états de
+`output`, placée avant la règle `ip daddr`.
 
 - Réponse : délai, le couple n'est pas dans l'ensemble.
-- L'évaluation : dans `input`, une règle `accept` sur `ip saddr . tcp dport @ensemble`, l'ensemble
-  contenant les deux couples ; depuis la copie de `{first}`, le port {first_port} de `m1` est
-  ouvert et son port {second_port} ne l'est pas ; depuis celle de `{second}`, le port
-  {second_port} est ouvert ; depuis celle de `ext1`, il ne l'est pas.
+- L'évaluation, sur la copie de `m4` (ses chaînes `output` vidées et ouvertes) : dans `input`, une
+  règle `accept` sur `ip saddr . tcp dport @ensemble`, l'ensemble contenant les deux couples ;
+  depuis la copie de `{first}`, le port {first_port} de `m4` est ouvert et son port {second_port}
+  ne l'est pas ; depuis celle de `{second}`, le port {second_port} est ouvert ; depuis celle de
+  `ext1`, il ne l'est pas. Les couples ouverts ne comptent que si les deux connexions qui ne sont
+  pas dans l'ensemble échouent.
 """).format(cmds=_lines(self.net_scheme.cmds_allowed()), first=first_machine, first_port=first_port,
             second=second_machine, second_port=second_port)),
-            cheat_answers={"final": q13_answers},
+            cheat_answers={"final": q13_answers, "solve_part13": q13_answers},
         )
 
         first_in, second_in = allowed_in[ALLOWED[0]], allowed_in[ALLOWED[1]]
+        # the pairs only count when the ports are closed to the others (an open machine answers everybody)
+        pairs_closed = int(not other_port_in and not other_machine_in)
         self.add_grade_element(
             title=no_tr("allowed_set"), max_grade=2, grade_part=part13,
             grade=int(allow_rule) + int(allow_rule and allow_full),
@@ -3034,14 +3173,14 @@ la rejetterait.
         )
         self.add_grade_element(
             title=no_tr("allowed_pairs"), max_grade=4, grade_part=part13,
-            grade=filtering * (2 * int(first_in) + 2 * int(second_in)),
-            description=tr("{first} obtient le port {first_port} de m1, {second} son port {second_port}").format(
+            grade=pairs_closed * (2 * int(first_in) + 2 * int(second_in)),
+            description=tr("{first} obtient le port {first_port} de m4, {second} son port {second_port} (les autres non)").format(
                 first=first_machine, first_port=first_port, second=second_machine, second_port=second_port),
         )
         self.add_grade_element(
             title=no_tr("allowed_only"), max_grade=2, grade_part=part13,
-            grade=filtering * (int(first_in and not other_port_in) + int(second_in and not other_machine_in)),
-            description=tr("le port {second_port} de m1 reste fermé à {first} et à ext1 (couples absents de l'ensemble)").format(
+            grade=int(first_in and not other_port_in) + int(second_in and not other_machine_in),
+            description=tr("le port {second_port} de m4 reste fermé à {first} et à ext1 (couples absents de l'ensemble)").format(
                 first=first_machine, second_port=second_port),
         )
         self.add_grade_element(
@@ -3051,7 +3190,7 @@ la rejetterait.
         )
 
         # =====================================================================
-        # Part 14 — bonus: a set fed by the rules, the ban (question 14)
+        # Part 14 — bonus: a set fed by the rules, the ban on m4 (question 14)
         # =====================================================================
         part14 = self.add_grade_part(no_tr("part14"), tr("Partie 14 — Bonus : ensemble dynamique (question 14)"))
 
@@ -3061,15 +3200,17 @@ la rejetterait.
             title=tr("Bonus — ensemble dynamique : bannir les curieux"),
             hash="a7b1ad1938916674",
             description=tr("""
-Personne n'a de raison de se connecter au port TCP {trap} (telnet) de `m1` : celui qui essaie
+Personne n'a de raison de se connecter au port TCP {trap} (telnet) de `m4` : celui qui essaie
 explore la machine. On veut le **bannir pendant {seconds} secondes** : pendant ce temps, tout ce
 qui vient de son adresse est détruit, même vers le port {open}. Ce sont les règles elles-mêmes qui
 alimentent l'ensemble (section @@ref:dynamic-sets@@ des Informations).
 
-**(a)** Créez l'ensemble **`{name}`** : `type ipv4_addr`, drapeaux `dynamic,timeout`, délai
-`timeout {seconds}s`.
+**(a)** Créez dans la table `inet filter` de `m4` (si elle n'existe pas encore :
+`nft add table inet filter`) l'ensemble **`{name}`** : `type ipv4_addr`, drapeaux
+`dynamic,timeout`, délai `timeout {seconds}s`.
 
-**(b)** Insérez en tête de la chaîne `input` :
+**(b)** Insérez en tête de la chaîne `input` de `m4` (si elle n'existe pas encore : une chaîne de
+base de type `filter`, hook `input`, priorité 0, politique `accept`, comme à la question 11) :
 
 - la règle qui, pour un paquet TCP destiné au port {trap}, **ajoute son adresse source à
   l'ensemble** puis le détruit (`tcp dport {trap} add @{name} {{ ip saddr }} drop` : dans le
@@ -3079,40 +3220,41 @@ alimentent l'ensemble (section @@ref:dynamic-sets@@ des Informations).
 
 **(c)** Testez depuis `m3` :
 
-1. `curl -m 3 http://m1:{open}/` (répond) ;
-2. `nc -v -w 2 m1 {trap}` ;
-3. de nouveau `curl -m 5 http://m1:{open}/`.
+1. `curl -m 3 http://m4:{open}/` (répond) ;
+2. `nc -v -w 2 m4 {trap}` ;
+3. de nouveau `curl -m 5 http://m4:{open}/`.
 
-Sur `m1`, `nft list set inet filter {name}` montre l'adresse de `m3` et le délai qui lui reste
+Sur `m4`, `nft list set inet filter {name}` montre l'adresse de `m3` et le délai qui lui reste
 (`expires`). Attendez une minute et recommencez.
 """).format(trap=TRAP_PORT, seconds=BAN_SECONDS, open=OPEN_PORT, name=BAN_SET)
             + tr("""
-- après `nc -v -w 2 m1 23` depuis `m3`, `curl -m 5 http://m1:8080/` depuis `m3` : @@{ban_effect:>échoue pendant 60 secondes, puis répond de nouveau : l'adresse de m3 est dans l'ensemble, d'où elle disparaît toute seule à la fin du délai>>>banned_then_back|répond : seul le port 23 est concerné>>>only_trap|ne répond plus jamais : il faut retirer l'adresse à la main>>>forever}@@
+- après `nc -v -w 2 m4 23` depuis `m3`, `curl -m 5 http://m4:8080/` depuis `m3` : @@{ban_effect:>échoue pendant 60 secondes, puis répond de nouveau : l'adresse de m3 est dans l'ensemble, d'où elle disparaît toute seule à la fin du délai>>>banned_then_back|répond : seul le port 23 est concerné>>>only_trap|ne répond plus jamais : il faut retirer l'adresse à la main>>>forever}@@
 """)
             + instructor(tr("""
-**Solution.** Sur `m1` :
+**Solution.** Sur `m4` :
 
 ```
 {cmds}```
 
-Le second `insert` place la règle `ip saddr @{name} drop` devant la première. La tentative de `m3`
-sur le port {trap} range son adresse dans l'ensemble (`elements = {{ {m3} expires 57s }}`) ; pendant
-{seconds} secondes tout ce qui vient d'elle est détruit, y compris ses réponses aux requêtes de
-`m1` (la règle précède la règle à états). `update @{name} {{ ip saddr }}` au lieu de `add`
-relancerait le délai à chaque nouvelle tentative ; `nft flush set inet filter {name}` lève tous les
-bannissements.
+(Avec la table de la question 10 et la chaîne `input` de la question 11 ; sinon, les déclarer
+d'abord.) Le second `insert` place la règle `ip saddr @{name} drop` devant la première. La
+tentative de `m3` sur le port {trap} range son adresse dans l'ensemble
+(`elements = {{ {m3} expires 57s312ms }}`) ; pendant {seconds} secondes tout ce qui vient d'elle est
+détruit, y compris ses réponses aux requêtes de `m4`. `update @{name} {{ ip saddr }}` au lieu de
+`add` relancerait le délai à chaque nouvelle tentative ; `nft flush set inet filter {name}` lève
+tous les bannissements.
 
 - Réponse : échoue pendant {seconds} secondes, puis répond de nouveau.
-- L'évaluation (bonus) : une règle de `input` qui ajoute `ip saddr` à un ensemble pour `tcp dport
-  {trap}`, avec un délai de {seconds} s ; une règle `drop` sur `ip saddr @ensemble` placée avant la
-  règle qui accepte le port {open} ; puis, sur les copies cachées, `{source}` obtient le port {open}
+- L'évaluation (bonus), sur la copie de `m4` (ses chaînes `output` vidées et ouvertes) : une règle
+  de `input` qui ajoute `ip saddr` à un ensemble pour `tcp dport {trap}`, avec un délai de
+  {seconds} s ; une règle `drop` sur `ip saddr @ensemble` ; puis `{source}` obtient le port {open}
   (étape {probe_step}), tente le port {trap} (étape {trap_step}), n'obtient plus le port {open}
   alors que `{spared}` l'obtient toujours (étape {ban_step}). L'ensemble est vidé sur la copie
-  avant les sondes : un bannissement en cours sur `m1` ne fausse pas l'évaluation.
+  avant les sondes : un bannissement en cours sur `m4` ne fausse pas l'évaluation.
 """).format(cmds=_lines(self.net_scheme.cmds_ban()), name=BAN_SET, trap=TRAP_PORT, seconds=BAN_SECONDS, open=OPEN_PORT,
-            m3=m3.ip, source=BAN_SOURCE, spared=BAN_SPARED, probe_step=PROBE_STEP, trap_step=TRAP_STEP,
+            m3=m3.ip, source=BAN_SOURCE, spared=BAN_SPARED, probe_step=SET_PROBE_STEP, trap_step=TRAP_STEP,
             ban_step=BAN_STEP)),
-            cheat_answers={"final": q14_answers},
+            cheat_answers={"final": q14_answers, "solve_part14": q14_answers},
         )
 
         self.add_grade_element(
@@ -3123,15 +3265,14 @@ bannissements.
         )
         self.add_grade_element(
             title=no_tr("ban_rules"), max_grade=2, grade_part=part14, bonus=True,
-            grade=int(ban_index is not None)
-                  + int(ban_index is not None and (open_index is None or ban_index < open_index)),
-            description=tr("une règle drop sur ip saddr @ensemble, placée avant la règle qui accepte le port {open}").format(
-                open=OPEN_PORT),
+            grade=2 * int(ban_rule),
+            description=tr("une règle drop sur ip saddr @ensemble, l'ensemble alimenté par la règle du port {trap}").format(
+                trap=TRAP_PORT),
         )
         self.add_grade_element(
             title=no_tr("ban_works"), max_grade=2, grade_part=part14, bonus=True,
             grade=2 * int(ban_before and not ban_after and ban_spared),
-            description=tr("après une tentative sur le port {trap}, {source} n'obtient plus le port {open} de m1 (mais "
+            description=tr("après une tentative sur le port {trap}, {source} n'obtient plus le port {open} de m4 (mais "
                            "{spared} toujours)").format(trap=TRAP_PORT, source=BAN_SOURCE, open=OPEN_PORT, spared=BAN_SPARED),
         )
         self.add_grade_element(
@@ -3158,7 +3299,7 @@ ports ou l'état de la connexion, rend sur chacun un **verdict** :
 - le refuser en prévenant l'émetteur (*reject*).
 
 Un pare-feu *de machine* (*host firewall*) protège la machine sur laquelle il tourne : c'est le
-sujet de ce TP, qui filtre ce qui **entre** dans `m1`, puis ce qui en **sort**. Un pare-feu *de
+sujet de ce TP, qui filtre ce qui **entre** dans `m1`, puis ce qui **sort** de `m4`. Un pare-feu *de
 réseau* tourne sur un routeur et filtre ce qui le traverse (prochain TP).
 
 Sous Linux, tout se passe **dans le noyau**. **Netfilter** y fournit des points d'accrochage
@@ -3208,7 +3349,7 @@ of the connection, gives each of them a **verdict**:
 - refuse it and notify the sender (*reject*).
 
 A *host firewall* protects the machine it runs on: that is the subject of this lab, which filters
-what **enters** `m1`, then what **leaves** it. A *network firewall* runs on a router and filters
+what **enters** `m1`, then what **leaves** `m4`. A *network firewall* runs on a router and filters
 what crosses it (next lab).
 
 On Linux, everything happens **in the kernel**. **Netfilter** provides hooks along the path of
@@ -3288,8 +3429,8 @@ Un paquet émis par `m1` vers `m2` passe par `output` puis `postrouting` ; la r�
 arrive par `prerouting` puis `input`. Un paquet de `m1` vers elle-même (`127.0.0.1`, ou sa propre
 adresse) fait les deux trajets à la suite, à travers l'interface `lo` : `output`, `postrouting`,
 puis `prerouting` et `input`. Un pare-feu qui détruit tout en `input` casse donc aussi les
-communications locales. Dans ce TP, on travaille dans le hook **`input`** de `m1`, puis dans son
-hook **`output`**.
+communications locales. Dans ce TP, on travaille dans le hook **`input`** de `m1`, puis dans le
+hook **`output`** de `m4`.
 
 ### @@sec:ingress@@ Les hooks ingress et egress (pour aller plus loin)
 
@@ -3370,8 +3511,8 @@ A packet sent by `m1` to `m2` goes through `output` then `postrouting`; the repl
 through `prerouting` then `input`. A packet from `m1` to itself (`127.0.0.1`, or its own address)
 makes both journeys one after the other, through the `lo` interface: `output`, `postrouting`, then
 `prerouting` and `input`. A firewall that drops everything in `input` therefore also breaks local
-communications. In this lab, we work in the **`input`** hook of `m1`, then in its **`output`**
-hook.
+communications. In this lab, we work in the **`input`** hook of `m1`, then in the **`output`**
+hook of `m4`.
 
 ### @@sec:ingress@@ The ingress and egress hooks (going further)
 
@@ -3928,8 +4069,10 @@ la réponse :
 | `reject with icmp host-unreachable` | ICMP *host unreachable* ; autres codes : `net-unreachable`, `prot-unreachable`, `admin-prohibited`… |
 | `reject with icmpx admin-prohibited` | dans une table `inet` : l'erreur « interdit par l'administrateur » en ICMP ou en ICMPv6, selon le paquet |
 
-Côté client, l'erreur est **immédiate** au lieu d'un long délai : `Connection refused` avec la
-réponse par défaut ou un RST, `No route to host` avec `host-unreachable` ou `admin-prohibited`.
+Côté client, l'erreur est **immédiate** au lieu d'un long délai : `nc` et `ssh` disent
+`Connection refused` avec la réponse par défaut ou un RST, `No route to host` avec
+`host-unreachable` ou `admin-prohibited` ; `curl` dit `Could not connect to server` dans tous
+les cas.
 
 ### @@sec:statements@@ Les actions sans verdict
 
@@ -3987,8 +4130,10 @@ same answer. The answer can be chosen:
 | `reject with icmp host-unreachable` | ICMP *host unreachable*; other codes: `net-unreachable`, `prot-unreachable`, `admin-prohibited`… |
 | `reject with icmpx admin-prohibited` | in an `inet` table: the "administratively prohibited" error in ICMP or in ICMPv6, depending on the packet |
 
-On the client side, the error is **immediate** instead of a long delay: `Connection refused` with
-the default answer or a RST, `No route to host` with `host-unreachable` or `admin-prohibited`.
+On the client side, the error is **immediate** instead of a long delay: `nc` and `ssh` say
+`Connection refused` with the default answer or a RST, `No route to host` with
+`host-unreachable` or `admin-prohibited`; `curl` says `Could not connect to server` in every
+case.
 
 ### @@sec:statements@@ Actions without a verdict
 
@@ -5768,13 +5913,13 @@ few consequences:
     """
 | réseau | préfixe | machines |
 |--------|---------|----------|
-| `lan` (switch `lan`) | `{lan}` | **`m1`** (`{m1}`, **le pare-feu à configurer**), `m2` (`{m2}`), `m3` (`{m3}`), `gw` eth0 (`{gw_lan}`, la passerelle) |
+| `lan` (switch `lan`) | `{lan}` | **`m1`** (`{m1}`, **pare-feu des questions 1 à 9**), `m2` (`{m2}`), `m3` (`{m3}`), **`m4`** (`{m4}`, **pare-feu des questions 10 à 14**), `gw` eth0 (`{gw_lan}`, la passerelle) |
 | `ext` (« l'extérieur ») | `{ext}` | `ext1` (`{ext1}`), `ext2` (`{ext2}`), `ext3` (`{ext3}`), `gw` eth1 (`{gw_ext}`) |
 | `guest` (le réseau des invités) | `{guest}` | `guest1` (`{guest1}`), `gw` eth2 (`{gw_guest}`) |
 """: """
 | network | prefix | machines |
 |--------|---------|----------|
-| `lan` (switch `lan`) | `{lan}` | **`m1`** (`{m1}`, **the firewall to configure**), `m2` (`{m2}`), `m3` (`{m3}`), `gw` eth0 (`{gw_lan}`, the gateway) |
+| `lan` (switch `lan`) | `{lan}` | **`m1`** (`{m1}`, **firewall of questions 1 to 9**), `m2` (`{m2}`), `m3` (`{m3}`), **`m4`** (`{m4}`, **firewall of questions 10 to 14**), `gw` eth0 (`{gw_lan}`, the gateway) |
 | `ext` ("the outside") | `{ext}` | `ext1` (`{ext1}`), `ext2` (`{ext2}`), `ext3` (`{ext3}`), `gw` eth1 (`{gw_ext}`) |
 | `guest` (the guest network) | `{guest}` | `guest1` (`{guest1}`), `gw` eth2 (`{gw_guest}`) |
 """,
@@ -5784,27 +5929,29 @@ Lisez l'onglet **Informations** : il présente les pare-feux, Netfilter et nftab
 chaînes, règles, critères, verdicts, suivi de connexion), le filtrage de ce qui sort, la commande
 `nft`, la journalisation, les ensembles et la façon de tester un pare-feu.
 
-**La maquette** (onglet *Schéma*) : un réseau local `lan` avec trois machines `m1`, `m2`, `m3` et
-une passerelle `gw`, qui route vers un réseau `ext`, « l'extérieur », où se trouvent `ext1`, `ext2`
-et `ext3`, et vers un réseau `guest`, celui des invités, où se trouve `guest1`. Vous configurez le
-pare-feu de **`m1`** et de `m1` seulement : les autres machines servent de clients (et de serveurs)
-pour vos tests. Les questions 1 à 9 n'utilisent que `m2`, `m3` et `ext1`.
+**La maquette** (onglet *Schéma*) : un réseau local `lan` avec quatre machines `m1`, `m2`, `m3`,
+`m4` et une passerelle `gw`, qui route vers un réseau `ext`, « l'extérieur », où se trouvent
+`ext1`, `ext2` et `ext3`, et vers un réseau `guest`, celui des invités, où se trouve `guest1`.
+Vous configurez **deux pare-feux** : celui de **`m1`** pour les questions 1 à 9, celui de
+**`m4`** pour les questions 10 à 14. Les autres machines servent de clients (et de serveurs) pour
+vos tests ; les questions 1 à 9 n'utilisent que `m2`, `m3` et `ext1`.
 """: """
 Read the **Informations** tab: it presents firewalls, Netfilter and nftables (hooks, tables,
 chains, rules, selectors, verdicts, connection tracking), filtering what leaves, the `nft`
 command, logging, sets and the way to test a firewall.
 
-**The setup** (*Schema* tab): a local network `lan` with three machines `m1`, `m2`, `m3` and a
-gateway `gw`, which routes to a network `ext`, "the outside", where `ext1`, `ext2` and `ext3` are,
-and to a network `guest`, the guest network, where `guest1` is. You configure the firewall of
-**`m1`** and of `m1` only: the other machines act as clients (and servers) for your tests.
-Questions 1 to 9 only use `m2`, `m3` and `ext1`.
+**The setup** (*Schema* tab): a local network `lan` with four machines `m1`, `m2`, `m3`, `m4` and
+a gateway `gw`, which routes to a network `ext`, "the outside", where `ext1`, `ext2` and `ext3`
+are, and to a network `guest`, the guest network, where `guest1` is. You configure **two
+firewalls**: that of **`m1`** for questions 1 to 9, that of **`m4`** for questions 10 to 14. The
+other machines act as clients (and servers) for your tests; questions 1 to 9 only use `m2`, `m3`
+and `ext1`.
 """,
     """
 **Déjà en place** (ne pas modifier) :
 
 - les adresses, la route par défaut de toutes les machines vers `gw` et le routage sur `gw` ;
-- les noms dans `/etc/hosts` (`m1`, `m2`, `m3`, `gw`, `gw_ext`, `gw_guest`, `ext1`, `ext2`,
+- les noms dans `/etc/hosts` (`m1`, `m2`, `m3`, `m4`, `gw`, `gw_ext`, `gw_guest`, `ext1`, `ext2`,
   `ext3`, `guest1`) ; il n'y a pas de DNS ;
 - sur **chaque** machine, un **serveur de test** HTTP (ports TCP **80**, **8080** et **8888**) et
   UDP (ports **530** et **630**) qui répond par son nom, les adresses et ports des deux bouts et
@@ -5815,44 +5962,46 @@ Le jeu de règles nftables de toutes les machines est vide au départ.
 
 Règles valables pour tout le TP :
 
-- les questions sont à faire **dans l'ordre** et la configuration d'une question terminée reste
-  en place : l'évaluation vérifie le jeu de règles **final** (une seule table, `inet filter` : sa
-  chaîne de base `input`, puis, à partir de la question 10 seulement, sa chaîne `output` ; ne
-  filtrez jamais `forward`) ;
-- les questions 10 à 14 **complètent** le pare-feu des questions 2 à 9 sans rien en défaire : à la
-  fin du TP, tout ce que les questions précédentes demandent doit encore fonctionner ;
-- travaillez dans **votre** table, `inet filter`, créée à la main (`nft add table inet filter`)
-  ou déclarée dans un fichier (méthode conseillée plus bas) ; les règles tapées avec `nft` sont
-  volatiles : elles ne survivent pas à un redémarrage de la machine ;
-- l'évaluation lit le jeu de règles de `m1` (`nft list ruleset`) et le **recopie sur une machine
-  cachée identique** à `m1` (mêmes adresses, mêmes serveurs de test), qu'elle sonde depuis des
-  copies cachées des autres machines : seul ce que dit **le jeu de règles chargé sur `m1`**
-  compte, pas l'état de ses serveurs ni ce que vous faites sur les autres machines ;
+- **questions 1 à 9, sur `m1`** : à faire **dans l'ordre** ; chacune complète le pare-feu des
+  précédentes et la configuration d'une question terminée reste en place ; une seule table,
+  `inet filter`, et sa chaîne de base `input` ;
+- **questions 10 à 14, sur `m4`** : une table `inet filter` elle aussi, avec une chaîne `output`
+  (questions 10 et 12) puis des ensembles et une chaîne `input` de politique `accept` (questions
+  11, 13 et 14). Elles ne dépendent pas de `m1` ni les unes des autres, sauf la 12, qui modifie la
+  chaîne `output` de la 10 ;
+- ne filtrez jamais `forward` ; les règles tapées avec `nft` sont volatiles : elles ne survivent
+  pas à un redémarrage de la machine ;
+- l'évaluation lit le jeu de règles de `m1` et celui de `m4` (`nft list ruleset`) et les
+  **recopie sur des machines cachées identiques** (mêmes adresses, mêmes serveurs de test),
+  qu'elle sonde depuis des copies cachées des autres machines : seul ce que disent **les jeux de
+  règles chargés sur `m1` et `m4`** compte, pas l'état de leurs serveurs ni ce que vous faites sur
+  les autres machines ;
 - pour tester sans attendre, utilisez des délais courts : `curl -m 3 …`, `ping -c 2 -W 1 …`,
   `nc -u -w 1 …`.
 
-**Méthode conseillée : le pare-feu dans un fichier.** Plutôt que de taper les règles une à une,
-écrivez le pare-feu de `m1` dans **`/etc/nftables.conf`**, complétez-le de question en question et
-rechargez-le d'un bloc (section @@ref:nft-files@@ des Informations). Vous y gagnez :
+**Méthode conseillée : chaque pare-feu dans un fichier.** Plutôt que de taper les règles une à
+une, écrivez le pare-feu de `m1`, puis celui de `m4`, dans le fichier **`/etc/nftables.conf`** de
+la machine, complétez-le de question en question et rechargez-le d'un bloc (section
+@@ref:nft-files@@ des Informations). Vous y gagnez :
 
 - plus de guillemets pour le shell ;
 - plus de handle à chercher pour placer une règle : on l'écrit à sa place ;
 - des commentaires (`#`) pour s'y retrouver.
 
 Le fichier existe déjà : le paquet Debian y a mis un squelette, une table `inet filter` aux
-chaînes vides `input`, `forward` et `output`. Remplacez-le à partir de la question 2 (la
-question 1 observe `m1` sans pare-feu) en gardant cette forme :
+chaînes vides `input`, `forward` et `output`. Remplacez-le, sur `m1` à partir de la question 2 (la
+question 1 observe `m1` sans pare-feu), sur `m4` à partir de la question 10, en gardant cette
+forme :
 
 ```
 #!/usr/sbin/nft -f
 flush ruleset
 
 table inet filter {
-        chain input {
-                # la déclaration de la chaîne de base (question 2), puis ses règles,
-                # dans l'ordre où les paquets doivent les rencontrer
-        }
-        # à partir de la question 10 : chain output { … } ; questions 11 à 14 : les ensembles
+        # sur m1 : chain input { … }, la déclaration de la chaîne de base (question 2) puis
+        # ses règles, dans l'ordre où les paquets doivent les rencontrer
+        # sur m4 : chain output { … } (questions 10 et 12), les ensembles et chain input { … }
+        # (questions 11, 13 et 14)
 }
 ```
 
@@ -5867,11 +6016,12 @@ nft -a list ruleset               # ce qui est réellement chargé (avec les han
 - chaque erreur est signalée par le nom du fichier, les numéros de ligne et de colonne, et des
   `^^^` sous le mot fautif. Le chargement est atomique : en cas d'erreur, **rien** ne change et l'ancien
   jeu de règles reste en place ;
-- **l'évaluation ne lit pas le fichier**, seulement le jeu de règles chargé sur `m1` : un fichier
-  modifié mais pas rechargé ne compte pas, et aucun service ne le charge dans les machines du TP ;
+- **l'évaluation ne lit pas les fichiers**, seulement les jeux de règles chargés sur `m1` et
+  `m4` : un fichier modifié mais pas rechargé ne compte pas, et aucun service ne le charge dans
+  les machines du TP ;
 - `flush ruleset` en tête : recharger le fichier remplace tout, sans doublon (aucune autre table
-  n'est à garder sur `m1`). Cela remet aussi à zéro les compteurs et vide les ensembles remplis par
-  les règles (question 14) ;
+  n'est à garder sur `m1` ni sur `m4`). Cela remet aussi à zéro les compteurs et vide les
+  ensembles remplis par les règles (question 14) ;
 - les questions qui font pratiquer une commande (`nft insert rule`, `nft replace rule … handle`,
   `nft add element`, un changement de politique) se font dans le fichier par la modification
   correspondante : la règle écrite à sa place, l'élément ajouté à la liste, la politique changée.
@@ -5883,7 +6033,7 @@ nft -a list ruleset               # ce qui est réellement chargé (avec les han
 **Already in place** (do not modify):
 
 - the addresses, the default route of every machine through `gw` and routing on `gw`;
-- the names in `/etc/hosts` (`m1`, `m2`, `m3`, `gw`, `gw_ext`, `gw_guest`, `ext1`, `ext2`,
+- the names in `/etc/hosts` (`m1`, `m2`, `m3`, `m4`, `gw`, `gw_ext`, `gw_guest`, `ext1`, `ext2`,
   `ext3`, `guest1`); there is no DNS;
 - on **every** machine, an HTTP (TCP ports **80**, **8080** and **8888**) and UDP (ports **530**
   and **630**) **test server** that answers with its name, the addresses and ports of both ends and
@@ -5894,43 +6044,44 @@ The nftables ruleset of every machine is empty at the start.
 
 Rules for the whole lab:
 
-- the questions are to be done **in order** and the configuration of a finished question stays in
-  place: the evaluation checks the **final** ruleset (a single table, `inet filter`: its base chain
-  `input`, then, from question 10 only, its `output` chain; never filter `forward`);
-- questions 10 to 14 **complete** the firewall of questions 2 to 9 without undoing any of it: at
-  the end of the lab, everything the earlier questions ask for must still work;
-- work in **your** table, `inet filter`, created by hand (`nft add table inet filter`) or declared
-  in a file (recommended method below); the rules typed with `nft` are volatile: they do not
-  survive a reboot of the machine;
-- the evaluation reads the ruleset of `m1` (`nft list ruleset`) and **copies it onto a hidden
-  machine identical** to `m1` (same addresses, same test servers), which it probes from hidden
-  copies of the other machines: only what **the ruleset loaded on `m1`** says counts, not the
-  state of its servers nor what you do on the other machines;
+- **questions 1 to 9, on `m1`**: to be done **in order**; each one completes the firewall of the
+  previous ones and the configuration of a finished question stays in place; a single table,
+  `inet filter`, and its base chain `input`;
+- **questions 10 to 14, on `m4`**: an `inet filter` table too, with an `output` chain (questions
+  10 and 12) then sets and an `input` chain with policy `accept` (questions 11, 13 and 14). They
+  depend neither on `m1` nor on each other, except question 12, which changes the `output` chain of
+  question 10;
+- never filter `forward`; the rules typed with `nft` are volatile: they do not survive a reboot
+  of the machine;
+- the evaluation reads the ruleset of `m1` and that of `m4` (`nft list ruleset`) and **copies them
+  onto identical hidden machines** (same addresses, same test servers), which it probes from
+  hidden copies of the other machines: only what **the rulesets loaded on `m1` and `m4`** say
+  counts, not the state of their servers nor what you do on the other machines;
 - to test without waiting, use short timeouts: `curl -m 3 …`, `ping -c 2 -W 1 …`,
   `nc -u -w 1 …`.
 
-**Recommended method: the firewall in a file.** Rather than typing the rules one by one, write the
-firewall of `m1` in **`/etc/nftables.conf`**, complete it question after question and reload it in
-one go (section @@ref:nft-files@@ of the Informations tab). What you gain:
+**Recommended method: each firewall in a file.** Rather than typing the rules one by one, write
+the firewall of `m1`, then that of `m4`, in the file **`/etc/nftables.conf`** of the machine,
+complete it question after question and reload it in one go (section @@ref:nft-files@@ of the
+Informations tab). What you gain:
 
 - no more quotes for the shell;
 - no handle to look up to place a rule: you write it in its place;
 - comments (`#`) to find your way.
 
 The file already exists: the Debian package put a skeleton in it, an `inet filter` table with empty
-chains `input`, `forward` and `output`. Replace it from question 2 onwards (question 1 observes
-`m1` without a firewall), keeping this form:
+chains `input`, `forward` and `output`. Replace it, on `m1` from question 2 onwards (question 1
+observes `m1` without a firewall), on `m4` from question 10 onwards, keeping this form:
 
 ```
 #!/usr/sbin/nft -f
 flush ruleset
 
 table inet filter {
-        chain input {
-                # the declaration of the base chain (question 2), then its rules,
-                # in the order in which the packets must meet them
-        }
-        # from question 10: chain output { … }; questions 11 to 14: the sets
+        # on m1: chain input { … }, the declaration of the base chain (question 2) then
+        # its rules, in the order in which the packets must meet them
+        # on m4: chain output { … } (questions 10 and 12), the sets and chain input { … }
+        # (questions 11, 13 and 14)
 }
 ```
 
@@ -5945,11 +6096,11 @@ nft -a list ruleset               # what is really loaded (with the handles)
 - each error is reported with the name of the file, the line and column numbers, and `^^^` under
   the faulty word. Loading is atomic: in case of an error, **nothing** changes and the old ruleset
   stays in place;
-- **the evaluation does not read the file**, only the ruleset loaded on `m1`: a file modified but
-  not reloaded does not count, and no service loads it in the machines of the lab;
+- **the evaluation does not read the files**, only the rulesets loaded on `m1` and `m4`: a file
+  modified but not reloaded does not count, and no service loads it in the machines of the lab;
 - `flush ruleset` at the top: reloading the file replaces everything, without duplicates (no other
-  table is to be kept on `m1`). It also resets the counters and empties the sets filled by the
-  rules (question 14);
+  table is to be kept on `m1` or on `m4`). It also resets the counters and empties the sets filled
+  by the rules (question 14);
 - the questions that practise a command (`nft insert rule`, `nft replace rule … handle`,
   `nft add element`, a change of policy) are done in the file by the matching change: the rule
   written in its place, the element added to the list, the policy changed. Try the command if you
@@ -5960,75 +6111,87 @@ nft -a list ruleset               # what is really loaded (with the handles)
 """,
     """
 **Pour l'enseignant.** Chaque question se termine par sa solution, calculée pour les adresses de ce
-projet. L'état `final` (onglet *Appliquer une configuration*) vide le jeu de règles de `m1` puis
-applique toute la solution et remplit les formulaires ; il est ré-applicable et une évaluation
-lancée juste après donne 140/140 et les 6 points de bonus (questions 1 à 9 : 100 points ; questions
-10 à 13 : 40 points ; question 14 : bonus). Le fichier `/etc/nftables.conf` n'est qu'une méthode
-conseillée aux étudiants : l'évaluation ne le lit pas (seul compte le jeu de règles chargé), et
-l'état `final` passe par des commandes `nft`.
+projet. L'état `final` (onglet *Appliquer une configuration*) vide les jeux de règles de `m1` et de
+`m4` puis applique toute la solution et remplit les formulaires ; il est ré-applicable et une
+évaluation lancée juste après donne 140/140 et les 6 points de bonus (questions 1 à 9 : 100
+points ; questions 10 à 13 : 40 points ; question 14 : bonus). `solve_part1_9` applique le
+pare-feu de `m1` seul, `solve_part10` … `solve_part14` une question de `m4` chacun
+(`solve_part12` avec la chaîne de la question 10). Le fichier `/etc/nftables.conf` n'est qu'une
+méthode conseillée aux étudiants : l'évaluation ne le lit pas (seul compte le jeu de règles
+chargé), et les états passent par des commandes `nft`.
 
-**Aucune question n'en pénalise une autre.** La chaîne `output` de la question 10 autorise tout ce
-que les sondes des questions 1 à 9 font émettre à `m1` (`lo`, `ping`, TCP {closed}, UDP {udp_port} et
-{udp_other}, et toutes ses réponses par la règle à états, message d'erreur du `reject` de la
-question 6 compris) ; les restrictions des questions 10 à 14 ne s'observent que sur des machines et
-des ports que les questions 1 à 9 ne sondent pas (`ext2`, `ext3`, `guest1`, les ports {set_port} et
-{trap}, le port {open} en sortie) ; leurs règles de `input` sont insérées, aucune règle déjà évaluée
-n'est réécrite. En revanche c'est le jeu de règles **final** qui est évalué : une chaîne `output`
-**fausse** fait perdre les points de ce qu'elle casse réellement (sans `related`, `m2` n'est plus
-prévenue du refus de la question 6 ; sans règle à états, le port {open} ne répond plus à personne).
+**Les parties sont indépendantes.** Les questions 1 à 9 sont évaluées sur `m1`, les questions 10
+à 14 sur `m4`, qui part d'un jeu de règles vide (rien n'y est donné, donc rien de la solution des
+questions 1 à 9 ne s'y lit) : rien de ce qui est fait sur l'une ne coûte un point à l'autre. Sur
+`m4`, la chaîne `output` appartient aux questions 10 et 12, la chaîne `input` aux questions 11, 13
+et 14 : le jeu de règles de `m4` est chargé deux fois sur sa copie, une fois chaînes `input`
+vidées et ouvertes (politique `accept`) pour les sondes des questions 10 et 12, une fois chaînes
+`output` vidées et ouvertes pour celles des questions 11, 13 et 14. Seule la question 12 dépend
+d'une autre : elle modifie la chaîne de la question 10. Les questions de `m1` construisent un seul
+pare-feu, dans l'ordre : ce qu'il **laisse passer** (sondes positives) ne compte qu'une fois la
+politique `drop` en place, ce qu'il **arrête** ne compte que si une sonde témoin de la même
+question passe (`m1` pingue `m2` pour la question 4, `m2` est refusée pour la 6, `m1` obtient la
+réponse UDP de `m3` pour la 7, le port {open} répond à `ext1` pour la 8) : un jeu de règles vide
+vaut 0, et la politique `drop` seule ne rapporte que les points de la question 2.
 
-L'évaluation (miroir caché, `lib/hidden_mirror.py` / `lib/firewall.py`) : `nft list ruleset` sur `m1`
-(étape 1), chargé tel quel sur `{fw_h}` après un `nft flush ruleset` (étape 2 ; un jeu de règles
-vide laisse la copie sans filtre ; les ensembles alimentés par les règles ou à délai d'expiration y
-sont vidés : une adresse bannie sur `m1` pendant vos essais ne fausse rien), puis les sondes
-(étape 3) depuis les copies cachées de `m2`, `m3`, `ext1`, `ext2`, `ext3`, `guest1` et depuis
-`{fw_h}` elle-même : `curl` des serveurs de test (HTTP {closed} / {open} / {set_port}), `nc -u`
-(UDP {udp_port}), `ping`, connexions TCP par `bash` (`/dev/tcp`, délai {timeout} s : `RC=0` ouvert,
-`RC=124` détruit, autre code refusé). La question 14 ajoute une connexion au port {trap} (étape 4)
-puis deux sondes (étape 5). Les copies cachées répondent sous les noms visibles (`SERVER=m2`…). La
-structure du jeu de règles (politique, critères, verdicts, ordre, `log` / `limit`, ensembles) est
-lue dans `nft -j list ruleset` de `m1` : les chaînes de base des hooks `input` et `output`, famille
-`inet` ou `ip`. Ce que le pare-feu **laisse passer** (sondes positives) ne compte qu'une fois la
-politique `drop` en place : un jeu de règles vide laisse tout passer et vaut 0 ; ce qu'il **arrête**
-ne compte que si une sonde témoin passe. Une évaluation dure une vingtaine de secondes (les sondes
-que le pare-feu doit détruire attendent {timeout} s). Les machines ne peuvent pas lire le journal du
-noyau (pas de `CAP_SYSLOG`) : la question 9 journalise vers nflog (`log … group {group}`,
-`tcpdump -n -i nflog:0`), mais toute règle `log` est acceptée.
+L'évaluation (miroir caché, `lib/hidden_mirror.py` / `lib/firewall.py`) : `nft list ruleset` sur
+`m1` et sur `m4` (étape 1), chargés tels quels sur `{fw_h}` et `{fw2_h}` après un
+`nft flush ruleset` (étape 2 ; un jeu de règles vide laisse la copie sans filtre ; les ensembles
+alimentés par les règles ou à délai d'expiration y sont vidés : une adresse bannie pendant vos
+essais ne fausse rien), les sondes des questions 1 à 9, 10 et 12 (étape 3), le jeu de règles de
+`m4` chargé de nouveau sur `{fw2_h}` (étape 4), les sondes des questions 11 et 13 (étape 5), une
+connexion au port {trap} (étape 6) et les sondes du bannissement (étape 7). Les sondes partent
+des copies cachées de `m2`, `m3`, `ext1`, `ext2`, `ext3`, `guest1` et des copies de `m1` et `m4`
+elles-mêmes : `curl` des serveurs de test (HTTP {closed} / {open} / {set_port}), `nc -u` (UDP
+{udp_port}), `ping`, connexions TCP par `bash` (`/dev/tcp`, délai {timeout} s : `RC=0` ouvert,
+`RC=124` détruit, autre code refusé). Les copies cachées répondent sous les noms visibles
+(`SERVER=m2`…). La structure des jeux de règles (politique, critères, verdicts, ordre, `log` /
+`limit`, ensembles) est lue dans `nft -j list ruleset` de `m1` et de `m4` : les chaînes de base des
+hooks `input` et `output`, famille `inet` ou `ip`. Une évaluation dure une vingtaine de secondes
+(les sondes que le pare-feu doit détruire attendent {timeout} s). Les machines ne peuvent pas lire
+le journal du noyau (pas de `CAP_SYSLOG`) : la question 9 journalise vers nflog (`log … group
+{group}`, `tcpdump -n -i nflog:0`), mais toute règle `log` est acceptée.
 """: """
 **For the instructor.** Each question ends with its solution, computed for the addresses of this
-project. The `final` state (*Apply Configuration* tab) empties the ruleset of `m1` then applies
-the whole solution and fills in the forms; it can be applied again and an evaluation run right
-after gives 140/140 and the 6 bonus points (questions 1 to 9: 100 points; questions 10 to 13: 40
-points; question 14: bonus). The file `/etc/nftables.conf` is only a method recommended to the
-students: the evaluation does not read it (only the loaded ruleset counts), and the `final` state
-goes through `nft` commands.
+project. The `final` state (*Apply Configuration* tab) empties the rulesets of `m1` and `m4` then
+applies the whole solution and fills in the forms; it can be applied again and an evaluation run
+right after gives 140/140 and the 6 bonus points (questions 1 to 9: 100 points; questions 10 to
+13: 40 points; question 14: bonus). `solve_part1_9` applies the firewall of `m1` alone,
+`solve_part10` … `solve_part14` one question of `m4` each (`solve_part12` with the chain of
+question 10). The file `/etc/nftables.conf` is only a method recommended to the students: the
+evaluation does not read it (only the loaded ruleset counts), and the states go through `nft`
+commands.
 
-**No question penalises another.** The `output` chain of question 10 allows everything the probes
-of questions 1 to 9 make `m1` send (`lo`, `ping`, TCP {closed}, UDP {udp_port} and {udp_other},
-and all its replies through the stateful rule, the error message of the `reject` of question 6
-included); the restrictions of questions 10 to 14 are only observed on machines and ports that
-questions 1 to 9 do not probe (`ext2`, `ext3`, `guest1`, ports {set_port} and {trap}, port {open}
-on the way out); their `input` rules are inserted, no rule already evaluated is rewritten. On the
-other hand it is the **final** ruleset that is evaluated: a **wrong** `output` chain loses the
-points of what it really breaks (without `related`, `m2` is no longer notified of the refusal of
-question 6; without a stateful rule, port {open} no longer answers anybody).
+**The parts are independent.** Questions 1 to 9 are graded on `m1`, questions 10 to 14 on `m4`,
+which starts with an empty ruleset (nothing is given there, so nothing of the solution of
+questions 1 to 9 can be read on it): nothing done on one costs a point of the other. On `m4`, the
+`output` chain belongs to questions 10 and 12, the `input` chain to questions 11, 13 and 14: the
+ruleset of `m4` is loaded twice on its copy, once with the `input` chains emptied and opened
+(policy `accept`) for the probes of questions 10 and 12, once with the `output` chains emptied and
+opened for those of questions 11, 13 and 14. Only question 12 depends on another one: it changes
+the chain of question 10. The questions of `m1` build a single firewall, in order: what it **lets
+through** (positive probes) only counts once the `drop` policy is in place, what it **stops** only
+counts if a control probe of the same question gets through (`m1` pings `m2` for question 4, `m2`
+is refused for question 6, `m1` gets the UDP reply of `m3` for question 7, port {open} answers
+`ext1` for question 8): an empty ruleset is worth 0, and the `drop` policy alone only gives the
+points of question 2.
 
 The evaluation (hidden mirror, `lib/hidden_mirror.py` / `lib/firewall.py`): `nft list ruleset` on
-`m1` (step 1), loaded as is on `{fw_h}` after an `nft flush ruleset` (step 2; an empty ruleset
-leaves the copy without a filter; the sets fed by the rules or with a timeout are emptied there: an
-address banned on `m1` during your tries does not skew anything), then the probes (step 3) from
-the hidden copies of `m2`, `m3`, `ext1`, `ext2`, `ext3`, `guest1` and from `{fw_h}` itself: `curl`
-of the test servers (HTTP {closed} / {open} / {set_port}), `nc -u` (UDP {udp_port}), `ping`, TCP
+`m1` and on `m4` (step 1), loaded as they are on `{fw_h}` and `{fw2_h}` after an
+`nft flush ruleset` (step 2; an empty ruleset leaves the copy without a filter; the sets fed by
+the rules or with a timeout are emptied there: an address banned during your tries does not skew
+anything), the probes of questions 1 to 9, 10 and 12 (step 3), the ruleset of `m4` loaded again on
+`{fw2_h}` (step 4), the probes of questions 11 and 13 (step 5), a connection to port {trap}
+(step 6) and the probes of the ban (step 7). The probes leave from the hidden copies of `m2`, `m3`,
+`ext1`, `ext2`, `ext3`, `guest1` and from the copies of `m1` and `m4` themselves: `curl` of the
+test servers (HTTP {closed} / {open} / {set_port}), `nc -u` (UDP {udp_port}), `ping`, TCP
 connections through `bash` (`/dev/tcp`, timeout {timeout} s: `RC=0` open, `RC=124` dropped, any
-other code refused). Question 14 adds a connection to port {trap} (step 4) then two probes (step
-5). The hidden copies answer under the visible names (`SERVER=m2`…). The structure of the ruleset
-(policy, selectors, verdicts, order, `log` / `limit`, sets) is read from `nft -j list ruleset` of
-`m1`: the base chains of the `input` and `output` hooks, family `inet` or `ip`. What the firewall
-**lets through** (positive probes) only counts once the `drop` policy is in place: an empty ruleset
-lets everything through and is worth 0; what it **stops** only counts if a control probe gets
-through. An evaluation takes about twenty seconds (the probes the firewall must drop wait
-{timeout} s). The machines cannot read the kernel log (no `CAP_SYSLOG`): question 9 logs to nflog
-(`log … group {group}`, `tcpdump -n -i nflog:0`), but any `log` rule is accepted.
+other code refused). The hidden copies answer under the visible names (`SERVER=m2`…). The
+structure of the rulesets (policy, selectors, verdicts, order, `log` / `limit`, sets) is read from
+`nft -j list ruleset` of `m1` and of `m4`: the base chains of the `input` and `output` hooks,
+family `inet` or `ip`. An evaluation takes about twenty seconds (the probes the firewall must drop
+wait {timeout} s). The machines cannot read the kernel log (no `CAP_SYSLOG`): question 9 logs to
+nflog (`log … group {group}`, `tcpdump -n -i nflog:0`), but any `log` rule is accepted.
 """,
     "Partie 1 — Avant le pare-feu (question 1)": "Part 1 — Before the firewall (question 1)",
     "Tests avant le pare-feu": "Tests before the firewall",
@@ -6076,7 +6239,7 @@ Finally, on `m1`, show the listening ports (`ss -tulnp`) and the state of the fi
 **Solution.** Rien à configurer. `TTL=64` depuis `m2` (même réseau), `TTL=63` depuis `ext1` (un
 routeur traversé, `gw`), `CLIENT_IP={m1}` (pas de traduction d'adresses sur `gw`), et `nft list
 ruleset` n'affiche rien : le jeu de règles est vide, tout passe. `ss -tulnp` montre un `python3` en
-écoute sur `0.0.0.0:80`, `:8080` (TCP) et `:530`, `:630` (UDP).
+écoute sur `0.0.0.0:80`, `:8080`, `:8888` (TCP) et `:530`, `:630` (UDP).
 
 - Réponses : 64 ; 63 ; `{m1}` ; rien.
 - Cette question n'est évaluée que par le formulaire.
@@ -6084,7 +6247,7 @@ ruleset` n'affiche rien : le jeu de règles est vide, tout passe. `ss -tulnp` mo
 **Solution.** Nothing to configure. `TTL=64` from `m2` (same network), `TTL=63` from `ext1` (one
 router crossed, `gw`), `CLIENT_IP={m1}` (no address translation on `gw`), and `nft list
 ruleset` shows nothing: the ruleset is empty, everything gets through. `ss -tulnp` shows a
-`python3` listening on `0.0.0.0:80`, `:8080` (TCP) and `:530`, `:630` (UDP).
+`python3` listening on `0.0.0.0:80`, `:8080`, `:8888` (TCP) and `:530`, `:630` (UDP).
 
 - Answers: 64; 63; `{m1}`; nothing.
 - This question is only graded through the form.
@@ -6240,7 +6403,8 @@ rendrait `m1` pingable ; la règle à états de la question 7 acceptera aussi le
 réponse est `established`), mais la règle explicite reste.
 
 - L'évaluation : `ping` de la copie de `m1` vers `m2` et `ext1` (réponses), `ping` de la copie de
-  `m2` vers `m1` (doit échouer), une règle `accept` avec `icmp type echo-reply`.
+  `m2` vers `m1` (doit échouer ; compté seulement si `m1` pingue `m2`), une règle `accept` avec
+  `icmp type echo-reply`.
 """: """
 **Solution.** On `m1`:
 
@@ -6253,10 +6417,11 @@ make `m1` pingable; the stateful rule of question 7 will also accept the `echo-r
 `established`), but the explicit rule stays.
 
 - The evaluation: `ping` from the copy of `m1` to `m2` and `ext1` (replies), `ping` from the copy
-  of `m2` to `m1` (must fail), an `accept` rule with `icmp type echo-reply`.
+  of `m2` to `m1` (must fail; counted only if `m1` pings `m2`), an `accept` rule with
+  `icmp type echo-reply`.
 """,
     "m1 pingue m2 et ext1 (les echo-reply entrent)": "m1 pings m2 and ext1 (the echo-reply get in)",
-    "m2 ne pingue pas m1 (les echo-request sont détruits)": "m2 does not ping m1 (the echo-request are dropped)",
+    "m2 ne pingue pas m1 (les echo-request sont détruits), alors que m1 pingue m2": "m2 does not ping m1 (the echo-request are dropped), whereas m1 pings m2",
     "une règle accept avec icmp type echo-reply": "an accept rule with icmp type echo-reply",
     "Partie 5 — Filtrage par protocole et adresse source (question 5)": "Part 5 — Filtering by protocol and source address (question 5)",
     "Filtrage par protocole et adresse source : UDP": "Filtering by protocol and source address: UDP",
@@ -6361,12 +6526,12 @@ During the try from `m2`, capture on `m2` with `tcpdump -n -i eth0 'icmp or tcp 
 does `m2` receive from `m1`?
 """,
     """
-- depuis `m2`, `curl http://m1/` : @@{from_m2:>échoue immédiatement, « Connection refused » : m1 répond par une erreur (ICMP port unreachable) au SYN de m2>>>refused|attend puis expire (délai d'attente) : rien ne revient>>>timeout|la page s'affiche>>>works}@@
-- depuis `m3`, `curl http://m1/` : @@{from_m3:>attend puis expire (délai d'attente) : le SYN est détruit sans réponse>>>timeout|échoue immédiatement, « Connection refused »>>>refused|la page s'affiche>>>works}@@
+- depuis `m2`, `curl http://m1/` : @@{from_m2:>échoue immédiatement, « Could not connect to server » : m1 répond par une erreur (ICMP port unreachable) au SYN de m2>>>refused|attend puis expire (délai d'attente) : rien ne revient>>>timeout|la page s'affiche>>>works}@@
+- depuis `m3`, `curl http://m1/` : @@{from_m3:>attend puis expire (délai d'attente) : le SYN est détruit sans réponse>>>timeout|échoue immédiatement, « Could not connect to server »>>>refused|la page s'affiche>>>works}@@
 - depuis `m1`, vers `m2` et vers `m3` : @@{from_m1:>les deux échouent après le délai : les requêtes partent mais les réponses (SYN-ACK) arrivent dans input, rejetée pour m2 (c'est m2 qui reçoit l'erreur), détruite pour m3>>>both_fail|seule m3 répond>>>only_m3|seule m2 répond>>>only_m2|les deux pages s'affichent : output n'est pas filtré>>>both_work}@@
 """: """
-- from `m2`, `curl http://m1/`: @@{from_m2:>fails immediately, "Connection refused": m1 answers the SYN of m2 with an error (ICMP port unreachable)>>>refused|waits then times out: nothing comes back>>>timeout|the page is shown>>>works}@@
-- from `m3`, `curl http://m1/`: @@{from_m3:>waits then times out: the SYN is dropped without an answer>>>timeout|fails immediately, "Connection refused">>>refused|the page is shown>>>works}@@
+- from `m2`, `curl http://m1/`: @@{from_m2:>fails immediately, "Could not connect to server": m1 answers the SYN of m2 with an error (ICMP port unreachable)>>>refused|waits then times out: nothing comes back>>>timeout|the page is shown>>>works}@@
+- from `m3`, `curl http://m1/`: @@{from_m3:>waits then times out: the SYN is dropped without an answer>>>timeout|fails immediately, "Could not connect to server">>>refused|the page is shown>>>works}@@
 - from `m1`, to `m2` and to `m3`: @@{from_m1:>both fail after the timeout: the requests leave but the replies (SYN-ACK) arrive in input, rejected for m2 (it is m2 that receives the error), dropped for m3>>>both_fail|only m3 answers>>>only_m3|only m2 answers>>>only_m2|both pages are shown: output is not filtered>>>both_work}@@
 """,
     """
@@ -6375,7 +6540,7 @@ does `m2` receive from `m1`?
 ```
 {cmds}```
 
-Depuis `m2`, `curl` échoue **aussitôt** : `curl: (7) Failed to connect to m1 port 80 … Couldn't
+Depuis `m2`, `curl` échoue **aussitôt** : `curl: (7) Failed to connect to m1 port 80 … Could not
 connect to server` (`nc -v m1 80` : `Connection refused`) ; `tcpdump` sur `m2` montre son SYN puis
 `IP {m1} > {m2}: ICMP {m1} tcp port 80 unreachable`
 (`reject with tcp reset` donnerait un RST ; `nft list ruleset` affiche la règle sous sa forme complète,
@@ -6388,14 +6553,15 @@ part vers `m2`, pas vers le processus `curl`), celui de `m3` est détruit.
 - L'évaluation ouvre une connexion TCP vers le port {port} de la copie de `m1` depuis les copies de
   `m2` (refus immédiat attendu) et de `m3` (expiration attendue : {timeout} s), et cherche une règle
   `reject` avec `ip saddr {m2}`. Le port {port} est servi sur la copie : un refus ne peut venir que
-  du `reject`.
+  du `reject`. L'expiration de `m3` ne compte qu'avec le refus de `m2` (la politique `drop` seule
+  ne suffit pas).
 """: """
 **Solution.** On `m1`:
 
 ```
 {cmds}```
 
-From `m2`, `curl` fails **at once**: `curl: (7) Failed to connect to m1 port 80 … Couldn't
+From `m2`, `curl` fails **at once**: `curl: (7) Failed to connect to m1 port 80 … Could not
 connect to server` (`nc -v m1 80`: `Connection refused`); `tcpdump` on `m2` shows its SYN then
 `IP {m1} > {m2}: ICMP {m1} tcp port 80 unreachable`
 (`reject with tcp reset` would give a RST; `nft list ruleset` shows the rule in its full form,
@@ -6408,10 +6574,11 @@ to `m2`, not to the `curl` process), that of `m3` is dropped.
 - The evaluation opens a TCP connection to port {port} of the copy of `m1` from the copies of
   `m2` (immediate refusal expected) and of `m3` (timeout expected: {timeout} s), and looks for a
   `reject` rule with `ip saddr {m2}`. Port {port} is served on the copy: a refusal can only come
-  from the `reject`.
+  from the `reject`. The timeout of `m3` only counts with the refusal of `m2` (the `drop` policy
+  alone is not enough).
 """,
     "m2 est refusée immédiatement sur le port {port} de m1 (reject)": "m2 is refused immediately on port {port} of m1 (reject)",
-    "m3 n'a aucune réponse du port {port} de m1 (drop)": "m3 gets no answer from port {port} of m1 (drop)",
+    "m3 n'a aucune réponse du port {port} de m1 (drop), alors que m2 est refusée": "m3 gets no answer from port {port} of m1 (drop), whereas m2 is refused",
     "une règle reject pour ip saddr m2": "a reject rule for ip saddr m2",
     "drop ou reject : ce que voient m2, m3 et m1": "drop or reject: what m2, m3 and m1 see",
     "Partie 7 — Connexions initiées localement (question 7)": "Part 7 — Locally initiated connections (question 7)",
@@ -6471,8 +6638,8 @@ La règle de la question 5 est devenue inutile pour les réponses de `ext1` et r
 qu'elle accepte aussi ses requêtes ; on la garde pour l'évaluation.
 
 - L'évaluation : depuis la copie de `m1`, HTTP vers `m2` et `ext1` et UDP vers `m3` (réponses
-  acceptées), depuis la copie de `m3` UDP vers `m1` (sans réponse), une règle `accept` avec
-  `ct state established,related`.
+  acceptées), depuis la copie de `m3` UDP vers `m1` (sans réponse ; compté seulement si `m1`
+  obtient la réponse UDP de `m3`), une règle `accept` avec `ct state established,related`.
 """: """
 **Solution.** On `m1`:
 
@@ -6487,12 +6654,12 @@ following segments, return UDP datagrams, `echo-reply`) to what `m1` has sent: t
 because it also accepts its requests; it is kept for the evaluation.
 
 - The evaluation: from the copy of `m1`, HTTP to `m2` and `ext1` and UDP to `m3` (replies
-  accepted), from the copy of `m3` UDP to `m1` (no answer), an `accept` rule with
-  `ct state established,related`.
+  accepted), from the copy of `m3` UDP to `m1` (no answer; counted only if `m1` gets the UDP
+  reply of `m3`), an `accept` rule with `ct state established,related`.
 """,
     "m1 initie des connexions TCP vers m2 et ext1 (réponses acceptées)": "m1 initiates TCP connections to m2 and ext1 (replies accepted)",
     "m1 initie un échange UDP avec m3 (réponse acceptée)": "m1 initiates a UDP exchange with m3 (reply accepted)",
-    "m3 n'obtient rien du serveur UDP de m1 (nouvelle connexion entrante)": "m3 gets nothing from the UDP server of m1 (new incoming connection)",
+    "m3 n'obtient rien du serveur UDP de m1 (nouvelle connexion entrante), alors que m1 obtient la réponse de m3": "m3 gets nothing from the UDP server of m1 (new incoming connection), whereas m1 gets the reply of m3",
     "une règle accept avec ct state established,related": "an accept rule with ct state established,related",
     "Partie 8 — Filtrage par protocole et port (question 8)": "Part 8 — Filtering by protocol and port (question 8)",
     "Filtrage par protocole et port : ouvrir un service": "Filtering by protocol and port: opening a service",
@@ -6541,8 +6708,9 @@ le port {open} répond (`SERVER=m1`, `TTL=63` pour `ext1`) ; le port {closed} re
 sans réponse pour `m3` et `ext1`.
 
 - L'évaluation : connexion TCP vers le port {open} de la copie de `m1` depuis les copies de `m2`,
-  `m3` et `ext1` (ouvert), vers le port {closed} depuis `ext1` (détruit), et une règle `accept` avec
-  `tcp dport {open}` placée **avant** la règle `reject` de `m2` dans `input`.
+  `m3` et `ext1` (ouvert), vers le port {closed} depuis `ext1` (détruit ; compté seulement si le
+  port {open} répond à `ext1`), et une règle `accept` avec `tcp dport {open}` placée **avant** la
+  règle `reject` de `m2` dans `input`.
 """: """
 **Solution.** On `m1`, at the top of the chain:
 
@@ -6555,11 +6723,12 @@ port {open} answers (`SERVER=m1`, `TTL=63` for `ext1`); port {closed} is still r
 without an answer for `m3` and `ext1`.
 
 - The evaluation: TCP connection to port {open} of the copy of `m1` from the copies of `m2`, `m3`
-  and `ext1` (open), to port {closed} from `ext1` (dropped), and an `accept` rule with
-  `tcp dport {open}` placed **before** the `reject` rule of `m2` in `input`.
+  and `ext1` (open), to port {closed} from `ext1` (dropped; counted only if port {open} answers
+  `ext1`), and an `accept` rule with `tcp dport {open}` placed **before** the `reject` rule of
+  `m2` in `input`.
 """,
     "le port {open} de m1 est ouvert depuis m2, m3 et ext1": "port {open} of m1 is open from m2, m3 and ext1",
-    "le port {closed} de m1 reste fermé à ext1 (détruit)": "port {closed} of m1 stays closed to ext1 (dropped)",
+    "le port {closed} de m1 reste fermé à ext1 (détruit), alors que le port {open} lui répond": "port {closed} of m1 stays closed to ext1 (dropped), whereas port {open} answers it",
     "une règle accept tcp dport {open}, avant la règle reject de m2": "an accept rule tcp dport {open}, before the reject rule of m2",
     "Partie 9 — Journal des paquets et chaîne nommée (question 9)": "Part 9 — Packet log and named chain (question 9)",
     "Journal des paquets et chaîne nommée": "Packet log and named chain",
@@ -6661,31 +6830,32 @@ counts 20 of them.
     "la journalisation est limitée à {rate} paquets par minute (limit rate)": "logging is limited to {rate} packets per minute (limit rate)",
     "où lire les paquets journalisés (nflog / journal du noyau)": "where to read the logged packets (nflog / kernel log)",
     "Partie 10 — Filtrer ce qui sort (question 10)": "Part 10 — Filtering what leaves (question 10)",
+    "Filtrer ce qui sort : la chaîne output": "Filtering what leaves: the output chain",
     """
-Jusqu'ici `m1` émet ce qu'elle veut : seule sa chaîne `input` filtre. On contrôle maintenant ce
-qu'elle **émet**, dans une chaîne de base accrochée au hook **`output`** (section @@ref:output@@
-des Informations). `ext2` (`{forbidden}`) est une machine de l'extérieur vers laquelle `m1` ne doit
-rien **initier**.
+Les questions 10 à 14 se font sur **`m4`** (`{m4}`), dont le jeu de règles est vide : elle émet
+ce qu'elle veut et accepte tout ce qui arrive. On contrôle d'abord ce qu'elle **émet**, dans une
+chaîne de base accrochée au hook **`output`** (section @@ref:output@@ des Informations). `ext2`
+(`{forbidden}`) est une machine de l'extérieur vers laquelle `m4` ne doit rien **initier**.
 
-**(a)** Ajoutez à la table `inet filter` une chaîne de base **`output`** (type `filter`, hook
-`output`, priorité 0, politique **`accept`** pour l'instant) et, dedans, une règle qui **détruit**
-tout ce que `m1` envoie à `ext2` (critère `ip daddr`).
+**(a)** Sur `m4`, créez une table `inet filter` et, dedans, une chaîne de base **`output`**
+(type `filter`, hook `output`, priorité 0, politique **`accept`** pour l'instant) contenant une
+règle qui **détruit** tout ce que `m4` envoie à `ext2` (critère `ip daddr`).
 
-Depuis `m1`, essayez `curl -m 5 http://ext2/` et `ping -c 2 -W 1 ext2`. Avec
+Depuis `m4`, essayez `curl -m 5 http://ext2/` et `ping -c 2 -W 1 ext2`. Avec
 `tcpdump -n -i eth0 host ext2`, voit-on partir un paquet ?
 
 **(b)** Remplacez `drop` par **`reject`** dans cette règle (`nft -a list ruleset` puis `nft replace
 rule …`, ou `nft flush chain inet filter output` puis ajoutez-la de nouveau), et refaites les deux
 essais.
 
-**(c)** Depuis `ext2`, essayez `curl -m 5 http://m1:{open}/` : le port {open}, ouvert à tous depuis
-la question 8, ne répond plus à `ext2`.
+**(c)** Depuis `ext2`, essayez `curl -m 5 http://m4:{open}/` : le port {open}, que `m4` sert à
+tous (elle ne filtre pas ce qui entre), ne répond plus à `ext2`.
 
 Insérez **en tête** de la chaîne `output` la règle à états `ct state established,related accept`,
-et refaites l'essai : `ext2` est de nouveau servie, alors que `m1` ne peut toujours rien initier
+et refaites l'essai : `ext2` est de nouveau servie, alors que `m4` ne peut toujours rien initier
 vers elle.
 
-**(d)** `m1` ne doit plus émettre que ce qui est prévu. Ajoutez à la fin de la chaîne `output` les
+**(d)** `m4` ne doit plus émettre que ce qui est prévu. Ajoutez à la fin de la chaîne `output` les
 règles qui acceptent :
 
 - tout ce qui sort par l'interface `lo` (`oif lo`) ;
@@ -6694,48 +6864,44 @@ règles qui acceptent :
 - les datagrammes UDP vers les ports **{udp0}** et **{udp1}** (un ensemble anonyme, `udp dport
   {{ {udp0}, {udp1} }}` : dans le shell, toute la règle entre apostrophes) ;
 
-puis une dernière règle **`reject`** sans critère, pour que les programmes de `m1` soient prévenus
+puis une dernière règle **`reject`** sans critère, pour que les programmes de `m4` soient prévenus
 aussitôt de ce qui leur est interdit.
 
 **Ensuite seulement**, passez la politique de la chaîne à **`drop`** : on déclare la chaîne de
 nouveau, à l'identique, avec `policy drop`.
 
-Vérifiez que **tout ce qui marchait marche encore** :
+Vérifiez que ce qui est prévu marche encore :
 
-- depuis `m1` : `curl http://127.0.0.1:{open}/`, `ping -c 2 -W 1` vers `m2` et `ext1`,
-  `curl -m 3 http://m2/`, `curl -m 3 http://ext1/`, `echo bonjour | nc -u -w 1 ext1 {udp0}`,
-  `echo bonjour | nc -u -w 1 m3 {udp0}` ;
-- depuis `m3` et `ext1` : `curl -m 5 http://m1:{open}/` ;
-- depuis `m2` : `curl -m 5 http://m1/`, toujours refusé aussitôt.
+- depuis `m4` : `curl http://127.0.0.1:{open}/`, `ping -c 2 -W 1` vers `m2` et `ext1`,
+  `curl -m 3 http://m2/`, `curl -m 3 http://ext1/`, `echo bonjour | nc -u -w 1 ext1 {udp0}` ;
+- depuis `m3` et `ext1` : `curl -m 5 http://m4:{open}/` (les réponses de `m4` sortent par la
+  règle à états).
 
-Vérifiez aussi que le reste est refusé : depuis `m1`, `curl -m 5 http://m3:{open}/` et
+Vérifiez aussi que le reste est refusé : depuis `m4`, `curl -m 5 http://m3:{open}/` et
 `curl -m 5 http://ext2/`.
-
-C'est le jeu de règles final qui est évalué : une chaîne `output` incomplète défait ce que
-vérifient les questions précédentes.
 """: """
-So far `m1` sends whatever it likes: only its `input` chain filters. We now control what it
-**sends**, in a base chain attached to the **`output`** hook (section @@ref:output@@ of the
-Informations tab). `ext2` (`{forbidden}`) is a machine of the outside to which `m1` must
-**initiate** nothing.
+Questions 10 to 14 are done on **`m4`** (`{m4}`), whose ruleset is empty: it sends whatever it
+likes and accepts everything that arrives. We first control what it **sends**, in a base chain
+attached to the **`output`** hook (section @@ref:output@@ of the Informations tab). `ext2`
+(`{forbidden}`) is a machine of the outside to which `m4` must **initiate** nothing.
 
-**(a)** Add to the `inet filter` table a base chain **`output`** (type `filter`, hook `output`,
-priority 0, policy **`accept`** for now) and, in it, a rule that **drops** everything `m1` sends
-to `ext2` (selector `ip daddr`).
+**(a)** On `m4`, create an `inet filter` table and, in it, a base chain **`output`** (type
+`filter`, hook `output`, priority 0, policy **`accept`** for now) holding a rule that **drops**
+everything `m4` sends to `ext2` (selector `ip daddr`).
 
-From `m1`, try `curl -m 5 http://ext2/` and `ping -c 2 -W 1 ext2`. With
+From `m4`, try `curl -m 5 http://ext2/` and `ping -c 2 -W 1 ext2`. With
 `tcpdump -n -i eth0 host ext2`, do you see a packet leave?
 
 **(b)** Replace `drop` with **`reject`** in this rule (`nft -a list ruleset` then `nft replace
 rule …`, or `nft flush chain inet filter output` then add it again), and do both tries again.
 
-**(c)** From `ext2`, try `curl -m 5 http://m1:{open}/`: port {open}, open to everybody since
-question 8, no longer answers `ext2`.
+**(c)** From `ext2`, try `curl -m 5 http://m4:{open}/`: port {open}, which `m4` serves to
+everybody (it does not filter what comes in), no longer answers `ext2`.
 
 Insert **at the top** of the `output` chain the stateful rule `ct state established,related accept`,
-and try again: `ext2` is served again, whereas `m1` still cannot initiate anything to it.
+and try again: `ext2` is served again, whereas `m4` still cannot initiate anything to it.
 
-**(d)** `m1` must now only send what is planned. Add at the end of the `output` chain the rules
+**(d)** `m4` must now only send what is planned. Add at the end of the `output` chain the rules
 that accept:
 
 - everything that leaves through the `lo` interface (`oif lo`);
@@ -6744,39 +6910,36 @@ that accept:
 - the UDP datagrams to ports **{udp0}** and **{udp1}** (an anonymous set, `udp dport
   {{ {udp0}, {udp1} }}`: in the shell, the whole rule between single quotes);
 
-then a last **`reject`** rule without a selector, so that the programs of `m1` are told at once
+then a last **`reject`** rule without a selector, so that the programs of `m4` are told at once
 what is forbidden to them.
 
 **Only then**, switch the policy of the chain to **`drop`**: the chain is declared again,
 identically, with `policy drop`.
 
-Check that **everything that worked still works**:
+Check that what is planned still works:
 
-- from `m1`: `curl http://127.0.0.1:{open}/`, `ping -c 2 -W 1` to `m2` and `ext1`,
-  `curl -m 3 http://m2/`, `curl -m 3 http://ext1/`, `echo bonjour | nc -u -w 1 ext1 {udp0}`,
-  `echo bonjour | nc -u -w 1 m3 {udp0}`;
-- from `m3` and `ext1`: `curl -m 5 http://m1:{open}/`;
-- from `m2`: `curl -m 5 http://m1/`, still refused at once.
+- from `m4`: `curl http://127.0.0.1:{open}/`, `ping -c 2 -W 1` to `m2` and `ext1`,
+  `curl -m 3 http://m2/`, `curl -m 3 http://ext1/`, `echo bonjour | nc -u -w 1 ext1 {udp0}`;
+- from `m3` and `ext1`: `curl -m 5 http://m4:{open}/` (the replies of `m4` leave through the
+  stateful rule).
 
-Check also that the rest is refused: from `m1`, `curl -m 5 http://m3:{open}/` and
+Check also that the rest is refused: from `m4`, `curl -m 5 http://m3:{open}/` and
 `curl -m 5 http://ext2/`.
-
-It is the final ruleset that is evaluated: an incomplete `output` chain undoes what the earlier
-questions check.
 """,
     """
-- (a) avec `drop`, depuis `m1`, `curl -m 5 http://ext2/` : @@{with_drop:>attend puis abandonne au bout du délai : le SYN est détruit avant de quitter m1, rien ne signale le blocage>>>timeout|échoue immédiatement : le noyau prévient le programme>>>refused|la page s'affiche>>>works}@@
+- (a) avec `drop`, depuis `m4`, `curl -m 5 http://ext2/` : @@{with_drop:>attend puis abandonne au bout du délai : le SYN est détruit avant de quitter m4, rien ne signale le blocage>>>timeout|échoue immédiatement : le noyau prévient le programme>>>refused|la page s'affiche>>>works}@@
 - (b) avec `reject`, la même commande : @@{with_reject:>échoue immédiatement : le noyau fabrique un message d'erreur pour le programme>>>refused|attend puis abandonne au bout du délai>>>timeout|la page s'affiche>>>works}@@
-- (c) avant la règle à états, pourquoi `ext2` n'obtient-elle plus le port 8080 de `m1` ? @@{from_forbidden:>son SYN entre (input accepte le port), mais la réponse de m1, un SYN-ACK adressé à ext2, sort par output où la règle la rejette>>>synack_rejected|la chaîne input rejette maintenant ext2>>>input_rejects|ext2 ne sait plus joindre le réseau de m1>>>no_route}@@
+- (c) avant la règle à états, pourquoi `ext2` n'obtient-elle plus le port 8080 de `m4` ? @@{from_forbidden:>son SYN entre (m4 ne filtre pas ce qui arrive), mais la réponse de m4, un SYN-ACK adressé à ext2, sort par output où la règle la rejette>>>synack_rejected|la chaîne input rejette maintenant ext2>>>input_rejects|ext2 ne sait plus joindre le réseau de m4>>>no_route}@@
 """: """
-- (a) with `drop`, from `m1`, `curl -m 5 http://ext2/`: @@{with_drop:>waits then gives up after the timeout: the SYN is dropped before leaving m1, nothing signals the block>>>timeout|fails immediately: the kernel notifies the program>>>refused|the page is shown>>>works}@@
+- (a) with `drop`, from `m4`, `curl -m 5 http://ext2/`: @@{with_drop:>waits then gives up after the timeout: the SYN is dropped before leaving m4, nothing signals the block>>>timeout|fails immediately: the kernel notifies the program>>>refused|the page is shown>>>works}@@
 - (b) with `reject`, the same command: @@{with_reject:>fails immediately: the kernel builds an error message for the program>>>refused|waits then gives up after the timeout>>>timeout|the page is shown>>>works}@@
-- (c) before the stateful rule, why does `ext2` no longer get port 8080 of `m1`? @@{from_forbidden:>its SYN gets in (input accepts the port), but the reply of m1, a SYN-ACK addressed to ext2, leaves through output where the rule rejects it>>>synack_rejected|the input chain now rejects ext2>>>input_rejects|ext2 can no longer reach the network of m1>>>no_route}@@
+- (c) before the stateful rule, why does `ext2` no longer get port 8080 of `m4`? @@{from_forbidden:>its SYN gets in (m4 does not filter what arrives), but the reply of m4, a SYN-ACK addressed to ext2, leaves through output where the rule rejects it>>>synack_rejected|the input chain now rejects ext2>>>input_rejects|ext2 can no longer reach the network of m4>>>no_route}@@
 """,
     """
-**Solution.** (a) puis (b), sur `m1` :
+**Solution.** (a) puis (b), sur `m4` :
 
 ```
+{table}
 {chain}
 nft add rule inet filter output ip daddr {forbidden} drop
 nft flush chain inet filter output
@@ -6788,11 +6951,12 @@ Avec `drop`, rien ne sort (`tcpdump` ne montre aucun paquet vers `ext2` : il cap
 `100% packet loss`. Avec `reject`, le noyau fabrique un message ICMP *port unreachable* pour le
 programme : `curl` échoue aussitôt (`curl: (7) Failed to connect to ext2 port 80 … Could not connect
 to server` ; `nc -v ext2 80` : `Connection refused`), `ping` affiche `Destination Port Unreachable`
-venant de `m1` elle-même et `ping: sendmsg: Operation not permitted`. Ce message revient au
-programme par l'interface `lo` : les règles `ct state established,related accept` (il est `related`)
-et `iif lo accept` de `input` le laissent entrer.
+venant de `m4` elle-même et `ping: sendmsg: Operation not permitted`. Ce message revient au
+programme par l'interface `lo` : `m4` ne filtre pas ce qui entre, il passe (avec une chaîne
+`input` de politique `drop`, il faudrait `iif lo accept` ou `ct state established,related accept` :
+il est `related`).
 
-(c) Le SYN de `ext2` est accepté par `input` (port {open}), mais la réponse de `m1`, un SYN-ACK
+(c) Le SYN de `ext2` entre (rien ne filtre l'entrée de `m4`), mais la réponse de `m4`, un SYN-ACK
 adressé à `ext2`, sort par `output` où la règle la rejette : `ext2` attend, puis abandonne. Avec
 
 ```
@@ -6800,35 +6964,36 @@ adressé à `ext2`, sort par `output` où la règle la rejette : `ext2` attend, 
 ```
 
 les paquets des connexions déjà acceptées sortent avant d'atteindre la règle `ip daddr` : il ne
-reste d'interdit que ce que `m1` **initie** vers `ext2`.
+reste d'interdit que ce que `m4` **initie** vers `ext2`.
 
 (d)
 
 ```
 {whitelist}```
 
-La règle `reject` finale prévient les programmes de `m1` ; la politique `drop` n'est plus qu'un
-filet de sécurité. Dans cet ordre, aucun état intermédiaire ne coupe quoi que ce soit. `related`
-laisse aussi sortir les messages d'erreur que `m1` fabrique elle-même, comme le *port unreachable*
-du `reject` de la question 6 : avec `ct state established accept` seul, `m2` ne serait plus
-prévenue (un délai au lieu du refus immédiat : la question 6 y perd des points). Sans `oif lo
-accept`, `curl http://127.0.0.1:{open}/` serait refusé. Sans la règle à états, le port {open} ne
-répondrait plus à personne.
+La règle `reject` finale prévient les programmes de `m4` ; la politique `drop` n'est plus qu'un
+filet de sécurité. Dans cet ordre, aucun état intermédiaire ne coupe ce qui est prévu. Sans la
+règle à états, le port {open} ne répondrait plus à personne ; avec `ct state established accept`
+seul, les messages d'erreur ICMP que `m4` envoie en réponse (un port UDP fermé, un `reject` de
+`input`) ne sortiraient plus. Sans `oif lo accept`, `curl http://127.0.0.1:{open}/` serait refusé.
 
-- Réponses : délai avec `drop` ; refus immédiat avec `reject` ; le SYN-ACK de `m1` est rejeté dans
+- Réponses : délai avec `drop` ; refus immédiat avec `reject` ; le SYN-ACK de `m4` est rejeté dans
   `output`.
-- L'évaluation, sur la copie de `m1` : une chaîne de base du hook `output` de politique `drop` et
-  sa règle `ct state established,related accept` ; `curl http://127.0.0.1:{open}/` (la règle
-  `oif lo`) ; une connexion TCP vers le port {closed} de `ext2` (refusée ; un simple délai,
-  c'est-à-dire un `drop`, ne donne qu'une partie des points) alors que `ext1` répond ; depuis la
-  copie de `ext2`, le port {open} de `m1` (ouvert) ; une connexion vers le port {open} de `m3`
-  (refusée) alors que son port {closed} répond. Une sonde lancée par `bash` ne voit le refus d'un
-  `reject` local qu'à la première retransmission du SYN, une seconde plus tard (`curl` et `nc` le
-  voient aussitôt) : le délai de ces sondes est de {out_timeout} s.
+- L'évaluation, sur la copie de `m4` (ses chaînes `input` vidées et ouvertes : seule la chaîne
+  `output` compte ici) : une chaîne de base du hook `output` de politique `drop` et sa règle
+  `ct state established,related accept` ; `curl http://127.0.0.1:{open}/` (la règle `oif lo`) ;
+  une connexion TCP vers le port {closed} de `ext2` (refusée ; un simple délai, c'est-à-dire un
+  `drop`, ne donne qu'une partie des points) alors que `ext1` répond ; depuis la copie de `ext2`,
+  le port {open} de `m4` (ouvert) ; une connexion vers le port {open} de `m3` (refusée) alors que
+  son port {closed} répond. Le point de `oif lo` demande que la chaîne filtre : politique `drop`,
+  ou `reject` final. Une sonde lancée par `bash` ne voit le refus d'un `reject` local qu'à la
+  première retransmission du SYN, une seconde plus tard (`curl` et `nc` le voient aussitôt) : le
+  délai de ces sondes est de {out_timeout} s.
 """: """
-**Solution.** (a) then (b), on `m1`:
+**Solution.** (a) then (b), on `m4`:
 
 ```
+{table}
 {chain}
 nft add rule inet filter output ip daddr {forbidden} drop
 nft flush chain inet filter output
@@ -6840,11 +7005,12 @@ hook): `curl` waits its 5 seconds (`curl: (28) Connection timed out`) and `ping`
 `100% packet loss`. With `reject`, the kernel builds an ICMP *port unreachable* message for the
 program: `curl` fails at once (`curl: (7) Failed to connect to ext2 port 80 … Could not connect
 to server`; `nc -v ext2 80`: `Connection refused`), `ping` shows `Destination Port Unreachable`
-coming from `m1` itself and `ping: sendmsg: Operation not permitted`. This message comes back to
-the program through the `lo` interface: the rules `ct state established,related accept` (it is
-`related`) and `iif lo accept` of `input` let it in.
+coming from `m4` itself and `ping: sendmsg: Operation not permitted`. This message comes back to
+the program through the `lo` interface: `m4` does not filter what comes in, so it gets through
+(with an `input` chain of policy `drop`, `iif lo accept` or `ct state established,related accept`
+would be needed: it is `related`).
 
-(c) The SYN of `ext2` is accepted by `input` (port {open}), but the reply of `m1`, a SYN-ACK
+(c) The SYN of `ext2` gets in (nothing filters what enters `m4`), but the reply of `m4`, a SYN-ACK
 addressed to `ext2`, leaves through `output` where the rule rejects it: `ext2` waits, then gives
 up. With
 
@@ -6853,57 +7019,58 @@ up. With
 ```
 
 the packets of the connections already accepted leave before reaching the `ip daddr` rule: all
-that remains forbidden is what `m1` **initiates** to `ext2`.
+that remains forbidden is what `m4` **initiates** to `ext2`.
 
 (d)
 
 ```
 {whitelist}```
 
-The final `reject` rule notifies the programs of `m1`; the `drop` policy is now only a safety net.
-In this order, no intermediate state cuts anything. `related` also lets out the error messages
-`m1` builds itself, such as the *port unreachable* of the `reject` of question 6: with
-`ct state established accept` alone, `m2` would no longer be notified (a timeout instead of the
-immediate refusal: question 6 loses points). Without `oif lo accept`,
-`curl http://127.0.0.1:{open}/` would be refused. Without the stateful rule, port {open} would no
-longer answer anybody.
+The final `reject` rule notifies the programs of `m4`; the `drop` policy is now only a safety net.
+In this order, no intermediate state cuts what is planned. Without the stateful rule, port {open}
+would no longer answer anybody; with `ct state established accept` alone, the ICMP error messages
+`m4` sends in reply (a closed UDP port, a `reject` of `input`) would no longer leave. Without
+`oif lo accept`, `curl http://127.0.0.1:{open}/` would be refused.
 
-- Answers: timeout with `drop`; immediate refusal with `reject`; the SYN-ACK of `m1` is rejected
+- Answers: timeout with `drop`; immediate refusal with `reject`; the SYN-ACK of `m4` is rejected
   in `output`.
-- The evaluation, on the copy of `m1`: a base chain of the `output` hook with policy `drop` and
-  its rule `ct state established,related accept`; `curl http://127.0.0.1:{open}/` (the `oif lo`
-  rule); a TCP connection to port {closed} of `ext2` (refused; a mere timeout, that is a `drop`,
-  only gives part of the points) whereas `ext1` answers; from the copy of `ext2`, port {open} of
-  `m1` (open); a connection to port {open} of `m3` (refused) whereas its port {closed} answers. A
-  probe run by `bash` only sees the refusal of a local `reject` at the first retransmission of the
-  SYN, one second later (`curl` and `nc` see it at once): the timeout of these probes is
-  {out_timeout} s.
+- The evaluation, on the copy of `m4` (its `input` chains emptied and opened: only the `output`
+  chain counts here): a base chain of the `output` hook with policy `drop` and its rule
+  `ct state established,related accept`; `curl http://127.0.0.1:{open}/` (the `oif lo` rule); a
+  TCP connection to port {closed} of `ext2` (refused; a mere timeout, that is a `drop`, only gives
+  part of the points) whereas `ext1` answers; from the copy of `ext2`, port {open} of `m4` (open);
+  a connection to port {open} of `m3` (refused) whereas its port {closed} answers. The point of
+  `oif lo` needs the chain to filter: policy `drop`, or a final `reject`. A probe run by `bash`
+  only sees the refusal of a local `reject` at the first retransmission of the SYN, one second
+  later (`curl` and `nc` see it at once): the timeout of these probes is {out_timeout} s.
 """,
-    "une chaîne de base du hook output avec la politique drop": "a base chain of the output hook with the drop policy",
+    "m4 : une chaîne de base du hook output avec la politique drop": "m4: a base chain of the output hook with the drop policy",
     "output : une règle accept avec ct state established,related": "output: an accept rule with ct state established,related",
-    "sur m1, curl http://127.0.0.1:{open}/ répond encore (oif lo accept)": "on m1, curl http://127.0.0.1:{open}/ still answers (oif lo accept)",
-    "m1 n'ouvre pas de connexion vers ext2 (refus immédiat : reject), alors qu'elle joint ext1": "m1 opens no connection to ext2 (immediate refusal: reject), whereas it reaches ext1",
-    "ext2 obtient toujours le port {open} de m1 (règle à états avant la règle ip daddr)": "ext2 still gets port {open} of m1 (stateful rule before the ip daddr rule)",
-    "m1 n'ouvre pas de connexion vers le port {open} de m3 (refus immédiat : reject final), alors qu'elle joint son port {closed}": "m1 opens no connection to port {open} of m3 (immediate refusal: final reject), whereas it reaches its port {closed}",
+    "sur m4, curl http://127.0.0.1:{open}/ répond encore alors que output filtre (oif lo accept)": "on m4, curl http://127.0.0.1:{open}/ still answers while output filters (oif lo accept)",
+    "m4 n'ouvre pas de connexion vers ext2 (refus immédiat : reject), alors qu'elle joint ext1": "m4 opens no connection to ext2 (immediate refusal: reject), whereas it reaches ext1",
+    "ext2 obtient toujours le port {open} de m4 (règle à états avant la règle ip daddr)": "ext2 still gets port {open} of m4 (stateful rule before the ip daddr rule)",
+    "m4 n'ouvre pas de connexion vers le port {open} de m3 (refus immédiat : reject final), alors qu'elle joint son port {closed}": "m4 opens no connection to port {open} of m3 (immediate refusal: final reject), whereas it reaches its port {closed}",
     "drop ou reject dans output : ce que voit le programme ; pourquoi ext2 perdait le port {open}": "drop or reject in output: what the program sees; why ext2 lost port {open}",
     "Partie 11 — Ensemble nommé : une liste noire (question 11)": "Part 11 — Named set: a blocklist (question 11)",
     "Ensembles nommés : une liste noire": "Named sets: a blocklist",
     """
 `ext3` (`{host}`) et toutes les machines du réseau `guest` (`{net}`, où se trouve `guest1`) ne
-doivent plus rien obtenir de `m1`, pas même son port {open}. Plutôt qu'une règle par adresse, on
+doivent plus rien obtenir de `m4`, pas même son port {open}. Plutôt qu'une règle par adresse, on
 utilise un **ensemble nommé** (section @@ref:sets@@ des Informations) : une seule règle le
 consulte, et l'on en modifie le contenu sans toucher à cette règle.
 
-**(a)** Créez dans la table `inet filter` un ensemble **`{name}`** d'adresses IPv4 (`type
-ipv4_addr`) portant le drapeau **`interval`**, qui lui permet de contenir aussi des réseaux, et
-ajoutez-y l'adresse de `ext3` (`nft add element`).
+**(a)** Créez dans la table `inet filter` de `m4` (si elle n'existe pas encore :
+`nft add table inet filter`) un ensemble **`{name}`** d'adresses IPv4 (`type ipv4_addr`) portant
+le drapeau **`interval`**, qui lui permet de contenir aussi des réseaux, et ajoutez-y l'adresse de
+`ext3` (`nft add element`).
 
-**(b)** Ajoutez à la chaîne `input` une règle qui **détruit** ce qui vient d'une adresse de
-l'ensemble (`ip saddr @{name} drop`). Où faut-il la placer pour que `ext3` n'atteigne plus le port
-{open} ?
+**(b)** `m4` ne filtre pas encore ce qui entre. Ajoutez à sa table une chaîne de base
+**`input`** : type `filter`, hook `input`, priorité 0, politique **`accept`** (on ne détruit que
+ce que les règles désignent ; les questions 13 et 14 compléteront cette chaîne). Ajoutez-y une
+règle qui **détruit** ce qui vient d'une adresse de l'ensemble (`ip saddr @{name} drop`).
 
-Vérifiez depuis `ext3` (`curl -m 5 http://m1:{open}/`), puis depuis `ext1` que le port répond
-toujours.
+Vérifiez depuis `ext3` (`curl -m 5 http://m4:{open}/`), puis depuis `ext1` que le port répond
+toujours. Depuis `m4`, essayez aussi `curl -m 5 http://ext3/`.
 
 **(c)** Sans toucher à la règle, ajoutez à l'ensemble le réseau `guest` **entier** (`{net}`) et
 vérifiez depuis `guest1`.
@@ -6911,85 +7078,94 @@ vérifiez depuis `guest1`.
 Affichez ensuite l'ensemble (`nft list set inet filter {name}`), puis retirez et remettez un
 élément (`nft delete element`, `nft add element`).
 """: """
-`ext3` (`{host}`) and all the machines of the `guest` network (`{net}`, where `guest1` is) must no
-longer get anything from `m1`, not even its port {open}. Rather than one rule per address, we use
+`ext3` (`{host}`) and every machine of the `guest` network (`{net}`, where `guest1` is) must no
+longer get anything from `m4`, not even its port {open}. Rather than one rule per address, we use
 a **named set** (section @@ref:sets@@ of the Informations tab): a single rule looks it up, and its
-contents are changed without touching that rule.
+content is changed without touching that rule.
 
-**(a)** Create in the `inet filter` table a set **`{name}`** of IPv4 addresses (`type
-ipv4_addr`) carrying the **`interval`** flag, which lets it contain networks as well, and add the
-address of `ext3` to it (`nft add element`).
+**(a)** Create in the `inet filter` table of `m4` (if it does not exist yet:
+`nft add table inet filter`) a set **`{name}`** of IPv4 addresses (`type ipv4_addr`) carrying the
+**`interval`** flag, which lets it also hold networks, and add the address of `ext3` to it
+(`nft add element`).
 
-**(b)** Add to the `input` chain a rule that **drops** what comes from an address of the set
-(`ip saddr @{name} drop`). Where must it be placed so that `ext3` no longer reaches port {open}?
+**(b)** `m4` does not filter what comes in yet. Add to its table a base chain **`input`**: type
+`filter`, hook `input`, priority 0, policy **`accept`** (only what the rules name is dropped;
+questions 13 and 14 will complete this chain). Add to it a rule that **drops** what comes from an
+address of the set (`ip saddr @{name} drop`).
 
-Check from `ext3` (`curl -m 5 http://m1:{open}/`), then from `ext1` that the port still answers.
+Check from `ext3` (`curl -m 5 http://m4:{open}/`), then from `ext1` that the port still answers.
+From `m4`, also try `curl -m 5 http://ext3/`.
 
 **(c)** Without touching the rule, add the **whole** `guest` network (`{net}`) to the set and check
 from `guest1`.
 
-Then show the set (`nft list set inet filter {name}`), and remove then put back an element
+Then show the set (`nft list set inet filter {name}`), then remove and put back an element
 (`nft delete element`, `nft add element`).
 """,
     """
 - sans le drapeau `interval`, l'ajout d'un réseau à l'ensemble : @@{no_interval:>est refusé par nft (« You must add 'flags interval' to your set declaration ») : sans ce drapeau, un ensemble ne contient que des valeurs isolées>>>refused|ajoute une à une toutes les adresses du réseau>>>expanded|n'ajoute que l'adresse du réseau>>>network_address}@@
-- la règle `ip saddr @blocklist drop` doit être placée : @@{rule_place:>avant la règle qui accepte le port 8080 (nft insert rule) : la première règle satisfaite décide>>>before_accept|en fin de chaîne (nft add rule)>>>at_end|n'importe où : un drop l'emporte toujours sur un accept>>>anywhere}@@
+- depuis `m4`, `curl -m 5 http://ext3/` : @@{own_connections:>attend puis abandonne : la réponse de ext3 arrive dans input, où la règle la détruit comme tout ce qui vient de ext3>>>replies_dropped|répond : seules les connexions que ext3 ouvre sont bloquées>>>works|échoue immédiatement : la règle prévient m4>>>refused}@@
 """: """
-- without the `interval` flag, adding a network to the set: @@{no_interval:>is refused by nft ("You must add 'flags interval' to your set declaration"): without this flag, a set only contains single values>>>refused|adds all the addresses of the network one by one>>>expanded|only adds the network address>>>network_address}@@
-- the rule `ip saddr @blocklist drop` must be placed: @@{rule_place:>before the rule that accepts port 8080 (nft insert rule): the first matching rule decides>>>before_accept|at the end of the chain (nft add rule)>>>at_end|anywhere: a drop always wins over an accept>>>anywhere}@@
+- without the `interval` flag, adding a network to the set: @@{no_interval:>is refused by nft ("You must add 'flags interval' to your set declaration"): without this flag, a set only holds single values>>>refused|adds every address of the network one by one>>>expanded|only adds the network address>>>network_address}@@
+- from `m4`, `curl -m 5 http://ext3/`: @@{own_connections:>waits then gives up: the reply of ext3 arrives in input, where the rule drops it like everything that comes from ext3>>>replies_dropped|answers: only the connections ext3 opens are blocked>>>works|fails immediately: the rule notifies m4>>>refused}@@
 """,
     """
-**Solution.** Sur `m1` :
+**Solution.** Sur `m4` :
 
 ```
 {cmds}```
 
-`nft insert rule` place la règle en tête de chaîne, donc avant `tcp dport {open} accept` ; ajoutée
-en fin de chaîne (`nft add rule`), elle viendrait après `jump logdrop` et ne verrait jamais un
-paquet. Le contenu de l'ensemble se modifie ensuite sans toucher à la règle (`nft list set inet
-filter {name}` affiche `elements = {{ {host}, {net} }}`). Sans `flags interval`, l'ajout du réseau
-est refusé : `Error: You must add 'flags interval' to your set declaration if you want to add
-prefix elements` ; et les drapeaux ne se changent pas après coup (`nft add set` : *File exists*) :
-il faut supprimer la règle, puis l'ensemble (*Device or resource busy* tant qu'une règle le
-consulte), et les recréer. Placée en tête, avant la règle à états, la règle détruit aussi les
-**réponses** de `ext3` et de `guest1` : `m1` ne peut plus les joindre non plus.
+(La table vient de la question 10 ; sinon, `nft add table inet filter` d'abord.) La chaîne `input`
+de politique `accept` ne détruit que ce que désigne sa règle : tout ce qui vient d'une adresse de
+l'ensemble, y compris les **réponses** à ce que `m4` ouvre (`curl http://ext3/` depuis `m4`
+expire : `curl: (28) Connection timed out`). Le contenu de l'ensemble se modifie ensuite sans
+toucher à la règle (`nft list set inet filter {name}` affiche `elements = {{ {host}, {net} }}`).
+Sans `flags interval`, l'ajout du réseau est refusé : `Error: You must add 'flags interval' to your
+set declaration if you want to add prefix elements` ; et les drapeaux ne se changent pas après
+coup (`nft add set` : *File exists*) : il faut supprimer la règle, puis l'ensemble (*Device or
+resource busy* tant qu'une règle le consulte), et les recréer.
 
-- Réponses : refusé sans `flags interval` ; avant la règle qui accepte le port {open}.
-- L'évaluation : dans `input`, une règle `drop` sur `ip saddr @ensemble` placée avant la règle
-  `tcp dport {open} accept`, l'ensemble contenant `{host}` et tout `{net}` ; depuis les copies de
-  `ext3` et de `guest1`, le port {open} de `m1` ne répond pas, alors qu'il répond à `ext1`.
+- Réponses : refusé sans `flags interval` ; la réponse de `ext3` est détruite dans `input`.
+- L'évaluation, sur la copie de `m4` (ses chaînes `output` vidées et ouvertes : seule la chaîne
+  `input` compte ici) : dans `input`, une règle `drop` sur `ip saddr @ensemble`, l'ensemble
+  contenant `{host}` et tout `{net}` ; depuis les copies de `ext3` et de `guest1`, le port {open}
+  de `m4` ne répond pas, alors qu'il répond à `ext1`.
 """: """
-**Solution.** On `m1`:
+**Solution.** On `m4`:
 
 ```
 {cmds}```
 
-`nft insert rule` places the rule at the top of the chain, hence before `tcp dport {open} accept`;
-added at the end of the chain (`nft add rule`), it would come after `jump logdrop` and would never
-see a packet. The contents of the set are then changed without touching the rule (`nft list set
-inet filter {name}` shows `elements = {{ {host}, {net} }}`). Without `flags interval`, adding the
-network is refused: `Error: You must add 'flags interval' to your set declaration if you want to
-add prefix elements`; and the flags cannot be changed afterwards (`nft add set`: *File exists*):
-the rule must be deleted, then the set (*Device or resource busy* as long as a rule looks it up),
-and both created again. Placed at the top, before the stateful rule, the rule also drops the
-**replies** of `ext3` and `guest1`: `m1` can no longer reach them either.
+(The table comes from question 10; otherwise, `nft add table inet filter` first.) The `input`
+chain with policy `accept` only drops what its rule names: everything that comes from an address
+of the set, including the **replies** to what `m4` opens (`curl http://ext3/` from `m4` times out:
+`curl: (28) Connection timed out`). The content of the set is then changed without touching the
+rule (`nft list set inet filter {name}` shows `elements = {{ {host}, {net} }}`). Without
+`flags interval`, adding the network is refused: `Error: You must add 'flags interval' to your set
+declaration if you want to add prefix elements`; and the flags cannot be changed afterwards
+(`nft add set`: *File exists*): you must delete the rule, then the set (*Device or resource busy*
+as long as a rule looks it up), and create them again.
 
-- Answers: refused without `flags interval`; before the rule that accepts port {open}.
-- The evaluation: in `input`, a `drop` rule on `ip saddr @set` placed before the rule
-  `tcp dport {open} accept`, the set containing `{host}` and the whole of `{net}`; from the copies
-  of `ext3` and `guest1`, port {open} of `m1` does not answer, whereas it answers `ext1`.
+- Answers: refused without `flags interval`; the reply of `ext3` is dropped in `input`.
+- The evaluation, on the copy of `m4` (its `output` chains emptied and opened: only the `input`
+  chain counts here): in `input`, a `drop` rule on `ip saddr @set`, the set holding `{host}` and
+  the whole of `{net}`; from the copies of `ext3` and `guest1`, port {open} of `m4` does not
+  answer, whereas it answers `ext1`.
 """,
-    "input : une règle drop sur ip saddr @ensemble, avant la règle qui accepte le port {open}": "input: a drop rule on ip saddr @set, before the rule that accepts port {open}",
+    "input de m4 : une règle drop sur ip saddr @ensemble": "input of m4: a drop rule on ip saddr @set",
     "l'ensemble contient l'adresse de ext3 et tout le réseau guest (flags interval)": "the set contains the address of ext3 and the whole guest network (flags interval)",
-    "ext3 n'obtient plus le port {open} de m1, alors que ext1 l'obtient": "ext3 no longer gets port {open} of m1, whereas ext1 gets it",
-    "guest1 n'obtient plus le port {open} de m1, alors que ext1 l'obtient": "guest1 no longer gets port {open} of m1, whereas ext1 gets it",
-    "un réseau dans un ensemble (flags interval) ; la place de la règle qui le consulte": "a network in a set (flags interval); the place of the rule that looks it up",
+    "ext3 n'obtient plus le port {open} de m4, alors que ext1 l'obtient": "ext3 no longer gets port {open} of m4, whereas ext1 gets it",
+    "guest1 n'obtient plus le port {open} de m4, alors que ext1 l'obtient": "guest1 no longer gets port {open} of m4, whereas ext1 gets it",
+    "un réseau dans un ensemble (flags interval) ; la liste noire arrête aussi les réponses": "a network in a set (flags interval); the blocklist also stops the replies",
     "Partie 12 — Ensemble de ports (question 12)": "Part 12 — Set of ports (question 12)",
     "Un ensemble de ports pour la sortie": "A set of ports for the way out",
     """
+Cette question modifie la chaîne `output` de `m4` écrite à la question 10 : faites celle-ci
+d'abord.
+
 Un ensemble ne contient pas forcément des adresses. Toutes les machines servent aussi leur page de
-test sur le port TCP **{set_port}**, que la chaîne `output` de `m1` refuse pour l'instant (depuis
-`m1` : `curl -m 5 http://m3:{set_port}/`).
+test sur le port TCP **{set_port}**, que la chaîne `output` de `m4` refuse pour l'instant (depuis
+`m4` : `curl -m 5 http://m3:{set_port}/`).
 
 **(a)** Créez un ensemble **`{name}`** de ports (`type inet_service`) contenant le port {closed}.
 
@@ -7008,11 +7184,13 @@ Rien ne doit avoir changé : `curl -m 3 http://m3/` répond, `curl -m 5 http://m
 Vérifiez : `curl -m 3 http://m3:{set_port}/` répond, `curl -m 5 http://m3:{open}/` est toujours
 refusé.
 """: """
-A set does not necessarily contain addresses. All the machines also serve their test page on TCP
-port **{set_port}**, which the `output` chain of `m1` refuses for now (from `m1`:
+This question changes the `output` chain of `m4` written in question 10: do that one first.
+
+A set does not necessarily hold addresses. Every machine also serves its test page on TCP port
+**{set_port}**, which the `output` chain of `m4` refuses for now (from `m4`:
 `curl -m 5 http://m3:{set_port}/`).
 
-**(a)** Create a set **`{name}`** of ports (`type inet_service`) containing port {closed}.
+**(a)** Create a set **`{name}`** of ports (`type inet_service`) holding port {closed}.
 
 Then **replace**, in the `output` chain, the rule `tcp dport {closed} accept` with
 `tcp dport @{name} accept` (section @@ref:nft-edit@@ of the Informations tab):
@@ -7030,10 +7208,10 @@ Check: `curl -m 3 http://m3:{set_port}/` answers, `curl -m 5 http://m3:{open}/` 
     """
 - pour autoriser le port 8888, il a fallu modifier : @@{rules_changed:>seulement le contenu de l'ensemble (nft add element) : la règle qui le consulte n'a pas changé>>>element_only|la règle de la chaîne output, remplacée une seconde fois>>>rule|toute la chaîne output, vidée puis réécrite>>>whole_chain}@@
 """: """
-- to allow port 8888, what had to be modified: @@{rules_changed:>only the contents of the set (nft add element): the rule that looks it up has not changed>>>element_only|the rule of the output chain, replaced a second time>>>rule|the whole output chain, emptied then rewritten>>>whole_chain}@@
+- to allow port 8888, you had to change: @@{rules_changed:>only the content of the set (nft add element): the rule that looks it up did not change>>>element_only|the rule of the output chain, replaced a second time>>>rule|the whole output chain, emptied then rewritten>>>whole_chain}@@
 """,
     """
-**Solution.** Sur `m1` :
+**Solution.** Sur `m4` :
 
 ```
 {cmds}```
@@ -7045,135 +7223,156 @@ filter output handle N tcp dport @{name} accept`. La règle garde sa place et so
 `elements = {{ {closed}, {set_port} }}`.
 
 - Réponse : seulement le contenu de l'ensemble.
-- L'évaluation : dans `output`, une règle `accept` sur `tcp dport @ensemble`, l'ensemble contenant
-  les ports {closed} et {set_port} ; depuis la copie de `m1`, `curl http://m3:{set_port}/` répond
-  (sous la politique `drop` de `output`). Une règle `tcp dport {closed} accept` restée en place ne
-  coûte rien.
+- L'évaluation, sur la copie de `m4` (ses chaînes `input` vidées et ouvertes) : dans `output`, une
+  règle `accept` sur `tcp dport @ensemble`, l'ensemble contenant les ports {closed} et {set_port} ;
+  `curl http://m3:{set_port}/` répond alors que la chaîne `output` filtre (politique `drop`, ou
+  `reject` final). Une règle `tcp dport {closed} accept` restée en place ne coûte rien.
 """: """
-**Solution.** On `m1`:
+**Solution.** On `m4`:
 
 ```
 {cmds}```
 
-The third command reads the handle of the rule to replace by itself; by hand: `nft -a list
-chain inet filter output` (`tcp dport {closed} accept # handle N`), then `nft replace rule inet
-filter output handle N tcp dport @{name} accept`. The rule keeps its place and its handle. Port
+The third command reads the handle of the rule to replace by itself; by hand: `nft -a list chain
+inet filter output` (`tcp dport {closed} accept # handle N`), then `nft replace rule inet filter
+output handle N tcp dport @{name} accept`. The rule keeps its place and its handle. Port
 {set_port} is then opened by `nft add element` alone: `nft list set inet filter {name}` shows
 `elements = {{ {closed}, {set_port} }}`.
 
-- Answer: only the contents of the set.
-- The evaluation: in `output`, an `accept` rule on `tcp dport @set`, the set containing ports
-  {closed} and {set_port}; from the copy of `m1`, `curl http://m3:{set_port}/` answers (under the
-  `drop` policy of `output`). A `tcp dport {closed} accept` rule left in place costs nothing.
+- Answer: only the content of the set.
+- The evaluation, on the copy of `m4` (its `input` chains emptied and opened): in `output`, an
+  `accept` rule on `tcp dport @set`, the set holding ports {closed} and {set_port};
+  `curl http://m3:{set_port}/` answers while the `output` chain filters (policy `drop`, or a final
+  `reject`). A `tcp dport {closed} accept` rule left in place costs nothing.
 """,
     "output : une règle accept sur tcp dport @ensemble, l'ensemble contenant les ports {closed} et {set_port}": "output: an accept rule on tcp dport @set, the set containing ports {closed} and {set_port}",
-    "m1 joint le port {set_port} de m3 (sous la politique drop de output)": "m1 reaches port {set_port} of m3 (under the drop policy of output)",
+    "m4 joint le port {set_port} de m3 alors que sa chaîne output filtre": "m4 reaches port {set_port} of m3 while its output chain filters",
     "un port de plus : seul le contenu de l'ensemble change": "one more port: only the contents of the set change",
     "Partie 13 — Ensemble de couples adresse . port (question 13)": "Part 13 — Set of address . port pairs (question 13)",
     "Associations adresse . port : une liste blanche": "Address . port pairs: an allowlist",
     """
-Le port {first_port} de `m1` n'est ouvert à personne, son port {second_port} non plus. On veut
-ouvrir le port {first_port} à `{first}` (`{first_address}`) et le port {second_port} à `{second}`
-(`{second_address}`), et rien d'autre, avec **un seul ensemble et une seule règle** : chaque
-élément de l'ensemble est un couple *adresse . port* (une concaténation,
-section @@ref:named-sets@@ des Informations).
+Les ports {first_port} et {second_port} de `m4` répondent à tout le monde : `m4` ne filtre pas ce
+qui entre (en dehors d'une liste noire). On veut ouvrir le port {first_port} à `{first}`
+(`{first_address}`) et le port {second_port} à `{second}` (`{second_address}`), et à personne
+d'autre : **un seul ensemble et une seule règle** pour les couples autorisés, puis une règle qui
+ferme ces deux ports aux autres. Chaque élément de l'ensemble est un couple *adresse . port* (une
+concaténation, section @@ref:named-sets@@ des Informations).
 
-**(a)** Créez l'ensemble **`{name}`** (`type ipv4_addr . inet_service`) et ajoutez-y les deux
-couples : `{first_address} . {first_port}` et `{second_address} . {second_port}`.
+**(a)** Créez dans la table `inet filter` de `m4` (si elle n'existe pas encore :
+`nft add table inet filter`) l'ensemble **`{name}`** (`type ipv4_addr . inet_service`) et
+ajoutez-y les deux couples : `{first_address} . {first_port}` et
+`{second_address} . {second_port}`.
 
-**(b)** Ajoutez à la chaîne `input` la règle `ip saddr . tcp dport @{name} accept`.
+**(b)** Dans la chaîne `input` de `m4` (si elle n'existe pas encore : une chaîne de base de type
+`filter`, hook `input`, priorité 0, politique `accept`, comme à la question 11), ajoutez la règle
+`ip saddr . tcp dport @{name} accept`, puis, **après** elle, la règle qui détruit toute autre
+connexion vers ces deux ports : `tcp dport {{ {ports} }} drop` (dans le shell, toute la règle
+entre apostrophes). Gardez la politique `accept` : le port {open} reste ouvert à tous.
 
-Attention à sa place : ajoutée en fin de chaîne, elle viendrait après `jump logdrop` et ne verrait
-jamais un paquet.
+Attention à l'ordre : la première règle satisfaite décide ; dans l'autre ordre, le `drop`
+arrêterait aussi les couples autorisés.
 
 Vérifiez :
 
-- depuis `{first}` : `curl -m 3 http://m1/` répond et `curl -m 5 http://m1:{second_port}/` échoue ;
-- depuis `{second}` : `curl -m 3 http://m1:{second_port}/` répond et `curl -m 5 http://m1/`
-  échoue toujours.
+- depuis `{first}` : `curl -m 3 http://m4/` répond et `curl -m 5 http://m4:{second_port}/` échoue ;
+- depuis `{second}` : `curl -m 3 http://m4:{second_port}/` répond et `curl -m 5 http://m4/`
+  échoue.
 
 Depuis `ext1`, les deux échouent.
 """: """
-Port {first_port} of `m1` is open to nobody, nor is its port {second_port}. We want to open port
-{first_port} to `{first}` (`{first_address}`) and port {second_port} to `{second}`
-(`{second_address}`), and nothing else, with **a single set and a single rule**: each element of
-the set is an *address . port* pair (a concatenation, section @@ref:named-sets@@ of the
+Ports {first_port} and {second_port} of `m4` answer everybody: `m4` does not filter what comes in
+(apart from a blocklist). We want to open port {first_port} to `{first}` (`{first_address}`) and
+port {second_port} to `{second}` (`{second_address}`), and to nobody else: **a single set and a
+single rule** for the allowed pairs, then a rule that closes these two ports to the others. Each
+element of the set is an *address . port* pair (a concatenation, section @@ref:named-sets@@ of the
 Informations tab).
 
-**(a)** Create the set **`{name}`** (`type ipv4_addr . inet_service`) and add the two pairs to it:
-`{first_address} . {first_port}` and `{second_address} . {second_port}`.
+**(a)** Create in the `inet filter` table of `m4` (if it does not exist yet:
+`nft add table inet filter`) the set **`{name}`** (`type ipv4_addr . inet_service`) and add the
+two pairs to it: `{first_address} . {first_port}` and `{second_address} . {second_port}`.
 
-**(b)** Add to the `input` chain the rule `ip saddr . tcp dport @{name} accept`.
+**(b)** In the `input` chain of `m4` (if it does not exist yet: a base chain of type `filter`,
+hook `input`, priority 0, policy `accept`, as in question 11), add the rule
+`ip saddr . tcp dport @{name} accept`, then, **after** it, the rule that drops any other
+connection to these two ports: `tcp dport {{ {ports} }} drop` (in the shell, the whole rule
+between single quotes). Keep the `accept` policy: port {open} stays open to everybody.
 
-Mind its place: added at the end of the chain, it would come after `jump logdrop` and would never
-see a packet.
+Mind the order: the first rule that matches decides; in the other order, the `drop` would also
+stop the allowed pairs.
 
 Check:
 
-- from `{first}`: `curl -m 3 http://m1/` answers and `curl -m 5 http://m1:{second_port}/` fails;
-- from `{second}`: `curl -m 3 http://m1:{second_port}/` answers and `curl -m 5 http://m1/` still
+- from `{first}`: `curl -m 3 http://m4/` answers and `curl -m 5 http://m4:{second_port}/` fails;
+- from `{second}`: `curl -m 3 http://m4:{second_port}/` answers and `curl -m 5 http://m4/`
   fails.
 
 From `ext1`, both fail.
 """,
     """
-- depuis `ext2`, `curl -m 5 http://m1:8888/` : @@{pair_missing:>attend puis abandonne : le couple (ext2, 8888) n'est pas dans l'ensemble, seul (ext2, 80) y est ; le paquet finit dans logdrop>>>timeout|la page s'affiche : l'adresse de ext2 est dans l'ensemble>>>works|échoue immédiatement : la règle reject de la question 6 s'applique>>>refused}@@
+- depuis `ext2`, `curl -m 5 http://m4:8888/` : @@{pair_missing:>attend puis abandonne : le couple (ext2, 8888) n'est pas dans l'ensemble, seul (ext2, 80) y est ; la règle qui ferme les ports 80 et 8888 le détruit>>>timeout|la page s'affiche : l'adresse de ext2 est dans l'ensemble>>>works|échoue immédiatement : m4 refuse la connexion>>>refused}@@
 """: """
-- from `ext2`, `curl -m 5 http://m1:8888/`: @@{pair_missing:>waits then gives up: the pair (ext2, 8888) is not in the set, only (ext2, 80) is; the packet ends up in logdrop>>>timeout|the page is shown: the address of ext2 is in the set>>>works|fails immediately: the reject rule of question 6 applies>>>refused}@@
+- from `ext2`, `curl -m 5 http://m4:8888/`: @@{pair_missing:>waits then gives up: the pair (ext2, 8888) is not in the set, only (ext2, 80) is; the rule that closes ports 80 and 8888 drops it>>>timeout|the page is shown: the address of ext2 is in the set>>>works|fails immediately: m4 refuses the connection>>>refused}@@
 """,
     """
-**Solution.** Sur `m1` :
+**Solution.** Sur `m4` :
 
 ```
 {cmds}```
 
-`nft insert rule` place la règle en tête ; toute place avant `jump logdrop` convient (`nft insert
-rule inet filter input handle N …`, N étant le handle du saut). La règle ne vaut que pour TCP (le
-critère `tcp dport`) et pour un couple **entier** : `{first}` obtient le port {first_port} mais pas
-le port {second_port}, `{second}` l'inverse, `ext1` aucun des deux. La réponse de `m1` à `{first}`
-sort grâce à la règle à états de la chaîne `output` (question 10) : sans elle, la règle `ip daddr`
-la rejetterait.
+(Avec la table de la question 10 et la chaîne `input` de la question 11 ; sinon, les déclarer
+d'abord.) La règle de l'ensemble ne vaut que pour TCP (le critère `tcp dport`) et pour un couple
+**entier** : `{first}` obtient le port {first_port} mais pas le port {second_port}, `{second}`
+l'inverse, `ext1` aucun des deux ; tout le reste, vers ces deux ports, finit dans la règle `drop`.
+Dans l'autre ordre (le `drop` d'abord), personne n'obtiendrait plus ces ports. Sur `m4` avec la
+chaîne `output` de la question 10, la réponse à `{first}` sort grâce à la règle à états de
+`output`, placée avant la règle `ip daddr`.
 
 - Réponse : délai, le couple n'est pas dans l'ensemble.
-- L'évaluation : dans `input`, une règle `accept` sur `ip saddr . tcp dport @ensemble`, l'ensemble
-  contenant les deux couples ; depuis la copie de `{first}`, le port {first_port} de `m1` est
-  ouvert et son port {second_port} ne l'est pas ; depuis celle de `{second}`, le port
-  {second_port} est ouvert ; depuis celle de `ext1`, il ne l'est pas.
+- L'évaluation, sur la copie de `m4` (ses chaînes `output` vidées et ouvertes) : dans `input`, une
+  règle `accept` sur `ip saddr . tcp dport @ensemble`, l'ensemble contenant les deux couples ;
+  depuis la copie de `{first}`, le port {first_port} de `m4` est ouvert et son port {second_port}
+  ne l'est pas ; depuis celle de `{second}`, le port {second_port} est ouvert ; depuis celle de
+  `ext1`, il ne l'est pas. Les couples ouverts ne comptent que si les deux connexions qui ne sont
+  pas dans l'ensemble échouent.
 """: """
-**Solution.** On `m1`:
+**Solution.** On `m4`:
 
 ```
 {cmds}```
 
-`nft insert rule` places the rule at the top; any place before `jump logdrop` will do (`nft insert
-rule inet filter input handle N …`, N being the handle of the jump). The rule only applies to TCP
-(the `tcp dport` selector) and to a **whole** pair: `{first}` gets port {first_port} but not port
-{second_port}, `{second}` the reverse, `ext1` neither. The reply of `m1` to `{first}` leaves thanks
-to the stateful rule of the `output` chain (question 10): without it, the `ip daddr` rule would
-reject it.
+(With the table of question 10 and the `input` chain of question 11; otherwise, declare them
+first.) The rule of the set only holds for TCP (the `tcp dport` selector) and for a **whole**
+pair: `{first}` gets port {first_port} but not port {second_port}, `{second}` the reverse, `ext1`
+neither; everything else, to these two ports, ends in the `drop` rule. In the other order (the
+`drop` first), nobody would get these ports any more. On `m4` with the `output` chain of question
+10, the reply to `{first}` leaves thanks to the stateful rule of `output`, placed before the
+`ip daddr` rule.
 
 - Answer: timeout, the pair is not in the set.
-- The evaluation: in `input`, an `accept` rule on `ip saddr . tcp dport @set`, the set containing
-  the two pairs; from the copy of `{first}`, port {first_port} of `m1` is open and its port
-  {second_port} is not; from that of `{second}`, port {second_port} is open; from that of `ext1`,
-  it is not.
+- The evaluation, on the copy of `m4` (its `output` chains emptied and opened): in `input`, an
+  `accept` rule on `ip saddr . tcp dport @set`, the set holding both pairs; from the copy of
+  `{first}`, port {first_port} of `m4` is open and its port {second_port} is not; from that of
+  `{second}`, port {second_port} is open; from that of `ext1`, it is not. The open pairs only
+  count if the two connections that are not in the set fail.
 """,
     "input : une règle accept sur ip saddr . tcp dport @ensemble, l'ensemble contenant les deux couples": "input: an accept rule on ip saddr . tcp dport @set, the set containing the two pairs",
-    "{first} obtient le port {first_port} de m1, {second} son port {second_port}": "{first} gets port {first_port} of m1, {second} its port {second_port}",
-    "le port {second_port} de m1 reste fermé à {first} et à ext1 (couples absents de l'ensemble)": "port {second_port} of m1 stays closed to {first} and to ext1 (pairs not in the set)",
+    "{first} obtient le port {first_port} de m4, {second} son port {second_port} (les autres non)": "{first} gets port {first_port} of m4, {second} its port {second_port} (the others do not)",
+    "le port {second_port} de m4 reste fermé à {first} et à ext1 (couples absents de l'ensemble)": "port {second_port} of m4 stays closed to {first} and to ext1 (pairs not in the set)",
     "un couple absent de l'ensemble n'est pas accepté": "a pair missing from the set is not accepted",
     "Partie 14 — Bonus : ensemble dynamique (question 14)": "Part 14 — Bonus: dynamic set (question 14)",
     "Bonus — ensemble dynamique : bannir les curieux": "Bonus — dynamic set: banning the curious",
     """
-Personne n'a de raison de se connecter au port TCP {trap} (telnet) de `m1` : celui qui essaie
+Personne n'a de raison de se connecter au port TCP {trap} (telnet) de `m4` : celui qui essaie
 explore la machine. On veut le **bannir pendant {seconds} secondes** : pendant ce temps, tout ce
 qui vient de son adresse est détruit, même vers le port {open}. Ce sont les règles elles-mêmes qui
 alimentent l'ensemble (section @@ref:dynamic-sets@@ des Informations).
 
-**(a)** Créez l'ensemble **`{name}`** : `type ipv4_addr`, drapeaux `dynamic,timeout`, délai
-`timeout {seconds}s`.
+**(a)** Créez dans la table `inet filter` de `m4` (si elle n'existe pas encore :
+`nft add table inet filter`) l'ensemble **`{name}`** : `type ipv4_addr`, drapeaux
+`dynamic,timeout`, délai `timeout {seconds}s`.
 
-**(b)** Insérez en tête de la chaîne `input` :
+**(b)** Insérez en tête de la chaîne `input` de `m4` (si elle n'existe pas encore : une chaîne de
+base de type `filter`, hook `input`, priorité 0, politique `accept`, comme à la question 11) :
 
 - la règle qui, pour un paquet TCP destiné au port {trap}, **ajoute son adresse source à
   l'ensemble** puis le détruit (`tcp dport {trap} add @{name} {{ ip saddr }} drop` : dans le
@@ -7183,86 +7382,99 @@ alimentent l'ensemble (section @@ref:dynamic-sets@@ des Informations).
 
 **(c)** Testez depuis `m3` :
 
-1. `curl -m 3 http://m1:{open}/` (répond) ;
-2. `nc -v -w 2 m1 {trap}` ;
-3. de nouveau `curl -m 5 http://m1:{open}/`.
+1. `curl -m 3 http://m4:{open}/` (répond) ;
+2. `nc -v -w 2 m4 {trap}` ;
+3. de nouveau `curl -m 5 http://m4:{open}/`.
 
-Sur `m1`, `nft list set inet filter {name}` montre l'adresse de `m3` et le délai qui lui reste
+Sur `m4`, `nft list set inet filter {name}` montre l'adresse de `m3` et le délai qui lui reste
 (`expires`). Attendez une minute et recommencez.
 """: """
-Nobody has any reason to connect to TCP port {trap} (telnet) of `m1`: whoever tries is exploring
-the machine. We want to **ban them for {seconds} seconds**: during that time, everything coming
-from their address is dropped, even to port {open}. It is the rules themselves that feed the set
-(section @@ref:dynamic-sets@@ of the Informations tab).
+Nobody has a reason to connect to TCP port {trap} (telnet) of `m4`: whoever tries is exploring the
+machine. We want to **ban them for {seconds} seconds**: during that time, everything that comes
+from their address is dropped, even to port {open}. The rules themselves feed the set (section
+@@ref:dynamic-sets@@ of the Informations tab).
 
-**(a)** Create the set **`{name}`**: `type ipv4_addr`, flags `dynamic,timeout`, timeout
-`timeout {seconds}s`.
+**(a)** Create in the `inet filter` table of `m4` (if it does not exist yet:
+`nft add table inet filter`) the set **`{name}`**: `type ipv4_addr`, flags `dynamic,timeout`,
+delay `timeout {seconds}s`.
 
-**(b)** Insert at the top of the `input` chain:
+**(b)** Insert at the top of the `input` chain of `m4` (if it does not exist yet: a base chain of
+type `filter`, hook `input`, priority 0, policy `accept`, as in question 11):
 
-- the rule that, for a TCP packet addressed to port {trap}, **adds its source address to the set**
-  then drops it (`tcp dport {trap} add @{name} {{ ip saddr }} drop`: in the shell, the whole rule
+- the rule that, for a TCP packet to port {trap}, **adds its source address to the set** then
+  drops it (`tcp dport {trap} add @{name} {{ ip saddr }} drop`: in the shell, the whole rule
   between single quotes);
-- then, also at the top, the rule that drops everything coming from an address of the set
+- then, at the top too, the rule that drops everything coming from an address of the set
   (`ip saddr @{name} drop`).
 
 **(c)** Test from `m3`:
 
-1. `curl -m 3 http://m1:{open}/` (answers);
-2. `nc -v -w 2 m1 {trap}`;
-3. `curl -m 5 http://m1:{open}/` again.
+1. `curl -m 3 http://m4:{open}/` (answers);
+2. `nc -v -w 2 m4 {trap}`;
+3. again `curl -m 5 http://m4:{open}/`.
 
-On `m1`, `nft list set inet filter {name}` shows the address of `m3` and the time it has left
+On `m4`, `nft list set inet filter {name}` shows the address of `m3` and the time it has left
 (`expires`). Wait a minute and try again.
 """,
     """
-- après `nc -v -w 2 m1 23` depuis `m3`, `curl -m 5 http://m1:8080/` depuis `m3` : @@{ban_effect:>échoue pendant 60 secondes, puis répond de nouveau : l'adresse de m3 est dans l'ensemble, d'où elle disparaît toute seule à la fin du délai>>>banned_then_back|répond : seul le port 23 est concerné>>>only_trap|ne répond plus jamais : il faut retirer l'adresse à la main>>>forever}@@
+- après `nc -v -w 2 m4 23` depuis `m3`, `curl -m 5 http://m4:8080/` depuis `m3` : @@{ban_effect:>échoue pendant 60 secondes, puis répond de nouveau : l'adresse de m3 est dans l'ensemble, d'où elle disparaît toute seule à la fin du délai>>>banned_then_back|répond : seul le port 23 est concerné>>>only_trap|ne répond plus jamais : il faut retirer l'adresse à la main>>>forever}@@
 """: """
-- after `nc -v -w 2 m1 23` from `m3`, `curl -m 5 http://m1:8080/` from `m3`: @@{ban_effect:>fails for 60 seconds, then answers again: the address of m3 is in the set, from which it disappears by itself at the end of the timeout>>>banned_then_back|answers: only port 23 is concerned>>>only_trap|never answers again: the address must be removed by hand>>>forever}@@
+- after `nc -v -w 2 m4 23` from `m3`, `curl -m 5 http://m4:8080/` from `m3`: @@{ban_effect:>fails for 60 seconds, then answers again: the address of m3 is in the set, from which it disappears by itself at the end of the delay>>>banned_then_back|answers: only port 23 is concerned>>>only_trap|never answers again: the address must be removed by hand>>>forever}@@
 """,
     """
-**Solution.** Sur `m1` :
+**Solution.** Sur `m4` :
 
 ```
 {cmds}```
 
-Le second `insert` place la règle `ip saddr @{name} drop` devant la première. La tentative de `m3`
-sur le port {trap} range son adresse dans l'ensemble (`elements = {{ {m3} expires 57s }}`) ; pendant
-{seconds} secondes tout ce qui vient d'elle est détruit, y compris ses réponses aux requêtes de
-`m1` (la règle précède la règle à états). `update @{name} {{ ip saddr }}` au lieu de `add`
-relancerait le délai à chaque nouvelle tentative ; `nft flush set inet filter {name}` lève tous les
-bannissements.
+(Avec la table de la question 10 et la chaîne `input` de la question 11 ; sinon, les déclarer
+d'abord.) Le second `insert` place la règle `ip saddr @{name} drop` devant la première. La
+tentative de `m3` sur le port {trap} range son adresse dans l'ensemble
+(`elements = {{ {m3} expires 57s312ms }}`) ; pendant {seconds} secondes tout ce qui vient d'elle est
+détruit, y compris ses réponses aux requêtes de `m4`. `update @{name} {{ ip saddr }}` au lieu de
+`add` relancerait le délai à chaque nouvelle tentative ; `nft flush set inet filter {name}` lève
+tous les bannissements.
 
 - Réponse : échoue pendant {seconds} secondes, puis répond de nouveau.
-- L'évaluation (bonus) : une règle de `input` qui ajoute `ip saddr` à un ensemble pour `tcp dport
-  {trap}`, avec un délai de {seconds} s ; une règle `drop` sur `ip saddr @ensemble` placée avant la
-  règle qui accepte le port {open} ; puis, sur les copies cachées, `{source}` obtient le port {open}
+- L'évaluation (bonus), sur la copie de `m4` (ses chaînes `output` vidées et ouvertes) : une règle
+  de `input` qui ajoute `ip saddr` à un ensemble pour `tcp dport {trap}`, avec un délai de
+  {seconds} s ; une règle `drop` sur `ip saddr @ensemble` ; puis `{source}` obtient le port {open}
   (étape {probe_step}), tente le port {trap} (étape {trap_step}), n'obtient plus le port {open}
   alors que `{spared}` l'obtient toujours (étape {ban_step}). L'ensemble est vidé sur la copie
-  avant les sondes : un bannissement en cours sur `m1` ne fausse pas l'évaluation.
+  avant les sondes : un bannissement en cours sur `m4` ne fausse pas l'évaluation.
 """: """
-**Solution.** On `m1`:
+**Solution.** On `m4`:
 
 ```
 {cmds}```
 
-The second `insert` places the rule `ip saddr @{name} drop` in front of the first one. The attempt
-of `m3` on port {trap} stores its address in the set (`elements = {{ {m3} expires 57s }}`); for
-{seconds} seconds everything coming from it is dropped, including its replies to the requests of
-`m1` (the rule comes before the stateful rule). `update @{name} {{ ip saddr }}` instead of `add`
-would restart the timeout at each new attempt; `nft flush set inet filter {name}` lifts all the
-bans.
+(With the table of question 10 and the `input` chain of question 11; otherwise, declare them
+first.) The second `insert` puts the rule `ip saddr @{name} drop` before the first one. The try of
+`m3` on port {trap} puts its address in the set (`elements = {{ {m3} expires 57s312ms }}`); for
+{seconds} seconds everything that comes from it is dropped, including its replies to the requests
+of `m4`. `update @{name} {{ ip saddr }}` instead of `add` would restart the delay at each new try;
+`nft flush set inet filter {name}` lifts every ban.
 
 - Answer: fails for {seconds} seconds, then answers again.
-- The evaluation (bonus): an `input` rule that adds `ip saddr` to a set for `tcp dport
-  {trap}`, with a timeout of {seconds} s; a `drop` rule on `ip saddr @set` placed before the rule
-  that accepts port {open}; then, on the hidden copies, `{source}` gets port {open}
-  (step {probe_step}), tries port {trap} (step {trap_step}), no longer gets port {open}
-  whereas `{spared}` still gets it (step {ban_step}). The set is emptied on the copy before the
-  probes: a ban in progress on `m1` does not skew the evaluation.
+- The evaluation (bonus), on the copy of `m4` (its `output` chains emptied and opened): a rule of
+  `input` that adds `ip saddr` to a set for `tcp dport {trap}`, with a delay of {seconds} s; a
+  `drop` rule on `ip saddr @set`; then `{source}` gets port {open} (step {probe_step}), tries port
+  {trap} (step {trap_step}), no longer gets port {open} whereas `{spared}` still gets it (step
+  {ban_step}). The set is emptied on the copy before the probes: a ban in progress on `m4` does not
+  skew the evaluation.
 """,
     "un ensemble alimenté par une règle de input (ip saddr, tcp dport {trap}), éléments expirant après {seconds} s": "a set fed by an input rule (ip saddr, tcp dport {trap}), elements expiring after {seconds} s",
-    "une règle drop sur ip saddr @ensemble, placée avant la règle qui accepte le port {open}": "a drop rule on ip saddr @set, placed before the rule that accepts port {open}",
-    "après une tentative sur le port {trap}, {source} n'obtient plus le port {open} de m1 (mais {spared} toujours)": "after an attempt on port {trap}, {source} no longer gets port {open} of m1 (but {spared} still does)",
+    "une règle drop sur ip saddr @ensemble, l'ensemble alimenté par la règle du port {trap}": "a drop rule on ip saddr @set, the set fed by the rule of port {trap}",
+    "après une tentative sur le port {trap}, {source} n'obtient plus le port {open} de m4 (mais {spared} toujours)": "after a try on port {trap}, {source} no longer gets port {open} of m4 (but {spared} still does)",
     "un bannissement temporaire : l'élément expire de lui-même": "a temporary ban: the element expires by itself",
+    # the state descriptions (also inline: they are evaluated at import time)
+    "Solution complète : pare-feu de m1 (questions 2 à 9) et de m4 (questions 10 à 14), formulaires remplis":
+        "Complete solution: firewall of m1 (questions 2 to 9) and of m4 (questions 10 to 14), forms filled in",
+    "Questions 1 à 9 : pare-feu de m1, formulaires remplis": "Questions 1 to 9: firewall of m1, forms filled in",
+    "Question 10 : chaîne output de m4": "Question 10: output chain of m4",
+    "Question 11 : liste noire de m4": "Question 11: blocklist of m4",
+    "Question 12 : ensemble de ports de m4 (avec la chaîne output de la question 10)":
+        "Question 12: set of ports of m4 (with the output chain of question 10)",
+    "Question 13 : liste blanche de m4": "Question 13: allowlist of m4",
+    "Question 14 (bonus) : bannissement sur m4": "Question 14 (bonus): ban on m4",
 }}

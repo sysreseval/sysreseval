@@ -394,6 +394,47 @@ def test_live_capture_of_the_full_filter1_ruleset():
     assert out[1]['expr'][-1] == {'reject': {'type': 'icmp', 'expr': 'port-unreachable'}}
 
 
+def test_open_hook_chains():
+    """Every base chain of the hook is emptied and opened on the clone, at the step given, after
+    nothing else; a name that cannot go into a shell command is skipped."""
+    class FakeGrade:
+        def __init__(self):
+            self.calls = []
+
+        def test(self, machine, command, step=1, timeout=None, allow_error=False, **kw):
+            self.calls.append((machine, step, command, allow_error))
+            return '', 0
+
+    parsed = {'chains': {
+        ('inet', 'filter', 'input'): {'family': 'inet', 'table': 'filter', 'name': 'input', 'hook': 'input',
+                                      'type': 'filter', 'policy': 'drop'},
+        ('inet', 'filter', 'output'): {'family': 'inet', 'table': 'filter', 'name': 'output', 'hook': 'output',
+                                       'type': 'filter', 'policy': 'drop'},
+        ('ip', 'mangle', 'out_route'): {'family': 'ip', 'table': 'mangle', 'name': 'out_route', 'hook': 'output',
+                                        'type': 'route', 'policy': 'accept'},
+        ('ip6', 'filter', 'output'): {'family': 'ip6', 'table': 'filter', 'name': 'output', 'hook': 'output',
+                                      'type': 'filter', 'policy': 'drop'},
+        ('inet', 'filter', 'logdrop'): {'family': 'inet', 'table': 'filter', 'name': 'logdrop'},
+        ('inet', 'x;reboot', 'output'): {'family': 'inet', 'table': 'x;reboot', 'name': 'output', 'hook': 'output',
+                                         'type': 'filter', 'policy': 'drop'},
+        ('inet', 'filter', 'o p'): {'family': 'inet', 'table': 'filter', 'name': 'o p', 'hook': 'output',
+                                    'type': 'filter', 'policy': 'drop'},
+    }}
+    grade = FakeGrade()
+    opened = firewall.open_hook_chains(grade, 'm4_h', parsed, 'output', step=2)
+    assert opened == [('inet', 'filter', 'output'), ('ip', 'mangle', 'out_route')]
+    assert grade.calls == [
+        ('m4_h', 2, 'nft flush chain inet filter output', True),
+        ('m4_h', 2, "nft 'chain inet filter output { policy accept; }'", True),
+        ('m4_h', 2, 'nft flush chain ip mangle out_route', True),
+        ('m4_h', 2, "nft 'chain ip mangle out_route { policy accept; }'", True),
+    ]
+    grade = FakeGrade()
+    assert firewall.open_hook_chains(grade, 'm4_h', parsed, 'input', step=4) == [('inet', 'filter', 'input')]
+    assert [c[1] for c in grade.calls] == [4, 4]
+    assert firewall.open_hook_chains(FakeGrade(), 'm4_h', {}, 'input', step=4) == []
+
+
 def test_expiring_sets_names():
     """The names of `expiring_sets()` end up in shell commands, like those of `updated_sets()`."""
     sets = {('inet', 'filter', 'banned'): {'flags': {'timeout'}, 'timeout': 60},

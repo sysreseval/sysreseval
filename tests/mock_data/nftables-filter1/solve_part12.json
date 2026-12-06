@@ -1,0 +1,275 @@
+{
+ "answers": {
+  "0c64c797fab9a9ee": "{\"rules_changed\": \"element_only\"}",
+  "auto_eval_count": 0
+ },
+ "data": "{\"__type__\": \"srelab.Data\", \"data\": {\"ips\": {\"m1\": \"10.75.75.1/24\", \"m2\": \"10.75.75.2/24\", \"m3\": \"10.75.75.3/24\", \"m4\": \"10.75.75.4/24\", \"gw_lan\": \"10.75.75.254/24\", \"gw_ext\": \"172.30.57.254/24\", \"ext1\": \"172.30.57.51/24\", \"ext2\": \"172.30.57.52/24\", \"ext3\": \"172.30.57.53/24\", \"gw_guest\": \"172.21.137.254/24\", \"guest1\": \"172.21.137.1/24\", \"m1_h\": \"10.75.75.1/24\", \"m2_h\": \"10.75.75.2/24\", \"m3_h\": \"10.75.75.3/24\", \"m4_h\": \"10.75.75.4/24\", \"gw_h_lan_h\": \"10.75.75.254/24\", \"gw_h_ext_h\": \"172.30.57.254/24\", \"gw_h_guest_h\": \"172.21.137.254/24\", \"ext1_h\": \"172.30.57.51/24\", \"ext2_h\": \"172.30.57.52/24\", \"ext3_h\": \"172.30.57.53/24\", \"guest1_h\": \"172.21.137.1/24\"}, \"nets\": {\"lan\": \"10.75.75.0/24\", \"ext\": \"172.30.57.0/24\", \"guest\": \"172.21.137.0/24\", \"lan_h\": \"10.75.75.0/24\", \"ext_h\": \"172.30.57.0/24\", \"guest_h\": \"172.21.137.0/24\"}, \"ips6\": {}, \"nets6\": {}, \"macs\": {}, \"__current_srelab_file\": \"/var/tmp/sre-stage-review/lab/sre/_DRAFT_misc/nftables-filter1.py\"}}",
+ "outputs": {
+  "ext1_h 3": {
+   "bash -c 'timeout 4 bash -c \"exec 3<>/dev/tcp/10.75.75.1/80\" >/dev/null 2>&1; echo RC=$?'": [
+    "RC=0\n",
+    0
+   ],
+   "bash -c 'timeout 4 bash -c \"exec 3<>/dev/tcp/10.75.75.1/8080\" >/dev/null 2>&1; echo RC=$?'": [
+    "RC=0\n",
+    0
+   ],
+   "printf x | nc -u -w 2 10.75.75.1 530": [
+    "SERVER=m1\nSERVER_IP=10.75.75.1\nSERVER_PORT=530\nCLIENT_IP=172.30.57.51\nCLIENT_PORT=32824\nTTL=63\n",
+    0
+   ]
+  },
+  "ext1_h 5": {
+   "bash -c 'timeout 4 bash -c \"exec 3<>/dev/tcp/10.75.75.4/8080\" >/dev/null 2>&1; echo RC=$?'": [
+    "RC=0\n",
+    0
+   ],
+   "bash -c 'timeout 4 bash -c \"exec 3<>/dev/tcp/10.75.75.4/8888\" >/dev/null 2>&1; echo RC=$?'": [
+    "RC=0\n",
+    0
+   ]
+  },
+  "ext1_h 6": {
+   "bash -c 'timeout 2 bash -c \"exec 3<>/dev/tcp/10.75.75.4/23\" >/dev/null 2>&1; echo RC=$?'": [
+    "RC=1\n",
+    0
+   ]
+  },
+  "ext1_h 7": {
+   "bash -c 'timeout 4 bash -c \"exec 3<>/dev/tcp/10.75.75.4/8080\" >/dev/null 2>&1; echo RC=$?'": [
+    "RC=0\n",
+    0
+   ]
+  },
+  "ext2_h 3": {
+   "bash -c 'timeout 4 bash -c \"exec 3<>/dev/tcp/10.75.75.4/8080\" >/dev/null 2>&1; echo RC=$?'": [
+    "RC=0\n",
+    0
+   ]
+  },
+  "ext2_h 5": {
+   "bash -c 'timeout 4 bash -c \"exec 3<>/dev/tcp/10.75.75.4/80\" >/dev/null 2>&1; echo RC=$?'": [
+    "RC=0\n",
+    0
+   ],
+   "bash -c 'timeout 4 bash -c \"exec 3<>/dev/tcp/10.75.75.4/8888\" >/dev/null 2>&1; echo RC=$?'": [
+    "RC=0\n",
+    0
+   ]
+  },
+  "ext3_h 5": {
+   "bash -c 'timeout 4 bash -c \"exec 3<>/dev/tcp/10.75.75.4/8080\" >/dev/null 2>&1; echo RC=$?'": [
+    "RC=0\n",
+    0
+   ]
+  },
+  "guest1_h 5": {
+   "bash -c 'timeout 4 bash -c \"exec 3<>/dev/tcp/10.75.75.4/8080\" >/dev/null 2>&1; echo RC=$?'": [
+    "RC=0\n",
+    0
+   ]
+  },
+  "m1 1": {
+   "ip -br address": [
+    "lo               UNKNOWN        127.0.0.1/8 \ngre0@NONE        DOWN           \ngretap0@NONE     DOWN           \nerspan0@NONE     DOWN           \neth0             UP             10.75.75.1/24 \n",
+    0
+   ],
+   "nft -a list ruleset": [
+    "",
+    0
+   ],
+   "nft -j list ruleset": [
+    "{\"nftables\": [{\"metainfo\": {\"version\": \"1.1.3\", \"release_name\": \"Commodore Bullmoose #4\", \"json_schema_version\": 1}}]}\n",
+    0
+   ],
+   "nft list ruleset": [
+    "",
+    0
+   ],
+   "ss -tulnp": [
+    "Netid State  Recv-Q Send-Q Local Address:Port  Peer Address:PortProcess\nudp   UNCONN 0      0         127.0.0.11:55585      0.0.0.0:*   \nudp   UNCONN 0      0            0.0.0.0:530        0.0.0.0:*    users:((\"python3\",pid=77,fd=6))\nudp   UNCONN 0      0            0.0.0.0:630        0.0.0.0:*    users:((\"python3\",pid=77,fd=7))\ntcp   LISTEN 0      5            0.0.0.0:80         0.0.0.0:*    users:((\"python3\",pid=77,fd=3))\ntcp   LISTEN 0      5            0.0.0.0:8888       0.0.0.0:*    users:((\"python3\",pid=77,fd=5))\ntcp   LISTEN 0      4096      127.0.0.11:37551      0.0.0.0:*   \ntcp   LISTEN 0      5            0.0.0.0:8080       0.0.0.0:*    users:((\"python3\",pid=77,fd=4))\n",
+    0
+   ]
+  },
+  "m1_h 2": {
+   "nft flush ruleset": [
+    "",
+    0
+   ]
+  },
+  "m1_h 3": {
+   "curl -s -m 5 http://10.75.75.2:80/": [
+    "SERVER=m2\nSERVER_IP=10.75.75.2\nSERVER_PORT=80\nCLIENT_IP=10.75.75.1\nCLIENT_PORT=37728\nTTL=64\n",
+    0
+   ],
+   "curl -s -m 5 http://127.0.0.1:80/": [
+    "SERVER=m1\nSERVER_IP=127.0.0.1\nSERVER_PORT=80\nCLIENT_IP=127.0.0.1\nCLIENT_PORT=42056\nTTL=64\n",
+    0
+   ],
+   "curl -s -m 5 http://172.30.57.51:80/": [
+    "SERVER=ext1\nSERVER_IP=172.30.57.51\nSERVER_PORT=80\nCLIENT_IP=10.75.75.1\nCLIENT_PORT=38620\nTTL=63\n",
+    0
+   ],
+   "nft list ruleset": [
+    "",
+    0
+   ],
+   "ping -c 1 -W 2 10.75.75.2": [
+    "PING 10.75.75.2 (10.75.75.2) 56(84) bytes of data.\n64 bytes from 10.75.75.2: icmp_seq=1 ttl=64 time=0.048 ms\n\n--- 10.75.75.2 ping statistics ---\n1 packets transmitted, 1 received, 0% packet loss, time 0ms\nrtt min/avg/max/mdev = 0.048/0.048/0.048/0.000 ms\n",
+    0
+   ],
+   "ping -c 1 -W 2 172.30.57.51": [
+    "PING 172.30.57.51 (172.30.57.51) 56(84) bytes of data.\n64 bytes from 172.30.57.51: icmp_seq=1 ttl=63 time=0.091 ms\n\n--- 172.30.57.51 ping statistics ---\n1 packets transmitted, 1 received, 0% packet loss, time 0ms\nrtt min/avg/max/mdev = 0.091/0.091/0.091/0.000 ms\n",
+    0
+   ],
+   "printf x | nc -u -w 2 10.75.75.3 530": [
+    "SERVER=m3\nSERVER_IP=10.75.75.3\nSERVER_PORT=530\nCLIENT_IP=10.75.75.1\nCLIENT_PORT=42128\nTTL=64\n",
+    0
+   ],
+   "printf x | nc -u -w 2 172.30.57.51 530": [
+    "SERVER=ext1\nSERVER_IP=172.30.57.51\nSERVER_PORT=530\nCLIENT_IP=10.75.75.1\nCLIENT_PORT=47416\nTTL=63\n",
+    0
+   ],
+   "printf x | nc -u -w 2 172.30.57.51 630": [
+    "SERVER=ext1\nSERVER_IP=172.30.57.51\nSERVER_PORT=630\nCLIENT_IP=10.75.75.1\nCLIENT_PORT=47081\nTTL=63\n",
+    0
+   ]
+  },
+  "m2_h 3": {
+   "bash -c 'timeout 4 bash -c \"exec 3<>/dev/tcp/10.75.75.1/80\" >/dev/null 2>&1; echo RC=$?'": [
+    "RC=0\n",
+    0
+   ],
+   "bash -c 'timeout 4 bash -c \"exec 3<>/dev/tcp/10.75.75.1/8080\" >/dev/null 2>&1; echo RC=$?'": [
+    "RC=0\n",
+    0
+   ],
+   "ping -c 1 -W 2 10.75.75.1": [
+    "PING 10.75.75.1 (10.75.75.1) 56(84) bytes of data.\n64 bytes from 10.75.75.1: icmp_seq=1 ttl=64 time=0.084 ms\n\n--- 10.75.75.1 ping statistics ---\n1 packets transmitted, 1 received, 0% packet loss, time 0ms\nrtt min/avg/max/mdev = 0.084/0.084/0.084/0.000 ms\n",
+    0
+   ]
+  },
+  "m3_h 3": {
+   "bash -c 'timeout 4 bash -c \"exec 3<>/dev/tcp/10.75.75.1/80\" >/dev/null 2>&1; echo RC=$?'": [
+    "RC=0\n",
+    0
+   ],
+   "bash -c 'timeout 4 bash -c \"exec 3<>/dev/tcp/10.75.75.1/8080\" >/dev/null 2>&1; echo RC=$?'": [
+    "RC=0\n",
+    0
+   ],
+   "printf x | nc -u -w 2 10.75.75.1 530": [
+    "SERVER=m1\nSERVER_IP=10.75.75.1\nSERVER_PORT=530\nCLIENT_IP=10.75.75.3\nCLIENT_PORT=41008\nTTL=64\n",
+    0
+   ]
+  },
+  "m3_h 5": {
+   "bash -c 'timeout 4 bash -c \"exec 3<>/dev/tcp/10.75.75.4/8888\" >/dev/null 2>&1; echo RC=$?'": [
+    "RC=0\n",
+    0
+   ]
+  },
+  "m3_h 7": {
+   "bash -c 'timeout 4 bash -c \"exec 3<>/dev/tcp/10.75.75.4/8080\" >/dev/null 2>&1; echo RC=$?'": [
+    "RC=0\n",
+    0
+   ]
+  },
+  "m4 1": {
+   "ip -br address": [
+    "lo               UNKNOWN        127.0.0.1/8 \ngre0@NONE        DOWN           \ngretap0@NONE     DOWN           \nerspan0@NONE     DOWN           \neth0             UP             10.75.75.4/24 \n",
+    0
+   ],
+   "nft -a list ruleset": [
+    "table inet filter { # handle 2\n\tset web_ports { # handle 10\n\t\ttype inet_service\n\t\telements = { 80, 8888 }\n\t}\n\n\tchain output { # handle 1\n\t\ttype filter hook output priority filter; policy drop;\n\t\tct state established,related accept # handle 3\n\t\tip daddr 172.30.57.52 reject with icmp port-unreachable # handle 2\n\t\toif \"lo\" accept # handle 4\n\t\ticmp type echo-request accept # handle 5\n\t\ttcp dport @web_ports accept # handle 6\n\t\tudp dport { 530, 630 } accept # handle 8\n\t\treject # handle 9\n\t}\n}\n",
+    0
+   ],
+   "nft -j list ruleset": [
+    "{\"nftables\": [{\"metainfo\": {\"version\": \"1.1.3\", \"release_name\": \"Commodore Bullmoose #4\", \"json_schema_version\": 1}}, {\"table\": {\"family\": \"inet\", \"name\": \"filter\", \"handle\": 2}}, {\"chain\": {\"family\": \"inet\", \"table\": \"filter\", \"name\": \"output\", \"handle\": 1, \"type\": \"filter\", \"hook\": \"output\", \"prio\": 0, \"policy\": \"drop\"}}, {\"set\": {\"family\": \"inet\", \"name\": \"web_ports\", \"table\": \"filter\", \"type\": \"inet_service\", \"handle\": 10, \"elem\": [80, 8888]}}, {\"rule\": {\"family\": \"inet\", \"table\": \"filter\", \"chain\": \"output\", \"handle\": 3, \"expr\": [{\"match\": {\"op\": \"in\", \"left\": {\"ct\": {\"key\": \"state\"}}, \"right\": [\"established\", \"related\"]}}, {\"accept\": null}]}}, {\"rule\": {\"family\": \"inet\", \"table\": \"filter\", \"chain\": \"output\", \"handle\": 2, \"expr\": [{\"match\": {\"op\": \"==\", \"left\": {\"payload\": {\"protocol\": \"ip\", \"field\": \"daddr\"}}, \"right\": \"172.30.57.52\"}}, {\"reject\": {\"type\": \"icmp\", \"expr\": \"port-unreachable\"}}]}}, {\"rule\": {\"family\": \"inet\", \"table\": \"filter\", \"chain\": \"output\", \"handle\": 4, \"expr\": [{\"match\": {\"op\": \"==\", \"left\": {\"meta\": {\"key\": \"oif\"}}, \"right\": \"lo\"}}, {\"accept\": null}]}}, {\"rule\": {\"family\": \"inet\", \"table\": \"filter\", \"chain\": \"output\", \"handle\": 5, \"expr\": [{\"match\": {\"op\": \"==\", \"left\": {\"payload\": {\"protocol\": \"icmp\", \"field\": \"type\"}}, \"right\": \"echo-request\"}}, {\"accept\": null}]}}, {\"rule\": {\"family\": \"inet\", \"table\": \"filter\", \"chain\": \"output\", \"handle\": 6, \"expr\": [{\"match\": {\"op\": \"==\", \"left\": {\"payload\": {\"protocol\": \"tcp\", \"field\": \"dport\"}}, \"right\": \"@web_ports\"}}, {\"accept\": null}]}}, {\"rule\": {\"family\": \"inet\", \"table\": \"filter\", \"chain\": \"output\", \"handle\": 8, \"expr\": [{\"match\": {\"op\": \"==\", \"left\": {\"payload\": {\"protocol\": \"udp\", \"field\": \"dport\"}}, \"right\": {\"set\": [530, 630]}}}, {\"accept\": null}]}}, {\"rule\": {\"family\": \"inet\", \"table\": \"filter\", \"chain\": \"output\", \"handle\": 9, \"expr\": [{\"reject\": {\"type\": \"icmpx\", \"expr\": \"port-unreachable\"}}]}}]}\n",
+    0
+   ],
+   "nft list ruleset": [
+    "table inet filter {\n\tset web_ports {\n\t\ttype inet_service\n\t\telements = { 80, 8888 }\n\t}\n\n\tchain output {\n\t\ttype filter hook output priority filter; policy drop;\n\t\tct state established,related accept\n\t\tip daddr 172.30.57.52 reject with icmp port-unreachable\n\t\toif \"lo\" accept\n\t\ticmp type echo-request accept\n\t\ttcp dport @web_ports accept\n\t\tudp dport { 530, 630 } accept\n\t\treject\n\t}\n}\n",
+    0
+   ],
+   "ss -tulnp": [
+    "Netid State  Recv-Q Send-Q Local Address:Port  Peer Address:PortProcess\nudp   UNCONN 0      0         127.0.0.11:46288      0.0.0.0:*   \nudp   UNCONN 0      0            0.0.0.0:530        0.0.0.0:*    users:((\"python3\",pid=77,fd=6))\nudp   UNCONN 0      0            0.0.0.0:630        0.0.0.0:*    users:((\"python3\",pid=77,fd=7))\ntcp   LISTEN 0      5            0.0.0.0:8888       0.0.0.0:*    users:((\"python3\",pid=77,fd=5))\ntcp   LISTEN 0      5            0.0.0.0:80         0.0.0.0:*    users:((\"python3\",pid=77,fd=3))\ntcp   LISTEN 0      4096      127.0.0.11:38295      0.0.0.0:*   \ntcp   LISTEN 0      5            0.0.0.0:8080       0.0.0.0:*    users:((\"python3\",pid=77,fd=4))\n",
+    0
+   ]
+  },
+  "m4_h 2": {
+   "nft flush ruleset": [
+    "",
+    0
+   ],
+   "sh -c 'nft flush ruleset; echo dGFibGUgaW5ldCBmaWx0ZXIgewoJc2V0IHdlYl9wb3J0cyB7CgkJdHlwZSBpbmV0X3NlcnZpY2UKCQllbGVtZW50cyA9IHsgODAsIDg4ODggfQoJfQoKCWNoYWluIG91dHB1dCB7CgkJdHlwZSBmaWx0ZXIgaG9vayBvdXRwdXQgcHJpb3JpdHkgZmlsdGVyOyBwb2xpY3kgZHJvcDsKCQljdCBzdGF0ZSBlc3RhYmxpc2hlZCxyZWxhdGVkIGFjY2VwdAoJCWlwIGRhZGRyIDE3Mi4zMC41Ny41MiByZWplY3Qgd2l0aCBpY21wIHBvcnQtdW5yZWFjaGFibGUKCQlvaWYgImxvIiBhY2NlcHQKCQlpY21wIHR5cGUgZWNoby1yZXF1ZXN0IGFjY2VwdAoJCXRjcCBkcG9ydCBAd2ViX3BvcnRzIGFjY2VwdAoJCXVkcCBkcG9ydCB7IDUzMCwgNjMwIH0gYWNjZXB0CgkJcmVqZWN0Cgl9Cn0K | base64 -d | nft -f -'": [
+    "",
+    0
+   ]
+  },
+  "m4_h 3": {
+   "bash -c 'timeout 3 bash -c \"exec 3<>/dev/tcp/10.75.75.3/8080\" >/dev/null 2>&1; echo RC=$?'": [
+    "RC=1\n",
+    0
+   ],
+   "bash -c 'timeout 3 bash -c \"exec 3<>/dev/tcp/172.30.57.52/80\" >/dev/null 2>&1; echo RC=$?'": [
+    "RC=1\n",
+    0
+   ],
+   "curl -s -m 3 http://10.75.75.3:80/": [
+    "SERVER=m3\nSERVER_IP=10.75.75.3\nSERVER_PORT=80\nCLIENT_IP=10.75.75.4\nCLIENT_PORT=39196\nTTL=64\n",
+    0
+   ],
+   "curl -s -m 3 http://10.75.75.3:8888/": [
+    "SERVER=m3\nSERVER_IP=10.75.75.3\nSERVER_PORT=8888\nCLIENT_IP=10.75.75.4\nCLIENT_PORT=59228\nTTL=64\n",
+    0
+   ],
+   "curl -s -m 3 http://127.0.0.1:8080/": [
+    "SERVER=m4\nSERVER_IP=127.0.0.1\nSERVER_PORT=8080\nCLIENT_IP=127.0.0.1\nCLIENT_PORT=41390\nTTL=64\n",
+    0
+   ],
+   "curl -s -m 3 http://172.30.57.51:80/": [
+    "SERVER=ext1\nSERVER_IP=172.30.57.51\nSERVER_PORT=80\nCLIENT_IP=10.75.75.4\nCLIENT_PORT=44104\nTTL=63\n",
+    0
+   ],
+   "nft list ruleset": [
+    "table inet filter {\n\tset web_ports {\n\t\ttype inet_service\n\t\telements = { 80, 8888 }\n\t}\n\n\tchain output {\n\t\ttype filter hook output priority filter; policy drop;\n\t\tct state established,related accept\n\t\tip daddr 172.30.57.52 reject with icmp port-unreachable\n\t\toif \"lo\" accept\n\t\ticmp type echo-request accept\n\t\ttcp dport @web_ports accept\n\t\tudp dport { 530, 630 } accept\n\t\treject\n\t}\n}\n",
+    0
+   ]
+  },
+  "m4_h 4": {
+   "nft 'chain inet filter output { policy accept; }'": [
+    "",
+    0
+   ],
+   "nft flush chain inet filter output": [
+    "",
+    0
+   ],
+   "nft flush ruleset": [
+    "",
+    0
+   ],
+   "sh -c 'nft flush ruleset; echo dGFibGUgaW5ldCBmaWx0ZXIgewoJc2V0IHdlYl9wb3J0cyB7CgkJdHlwZSBpbmV0X3NlcnZpY2UKCQllbGVtZW50cyA9IHsgODAsIDg4ODggfQoJfQoKCWNoYWluIG91dHB1dCB7CgkJdHlwZSBmaWx0ZXIgaG9vayBvdXRwdXQgcHJpb3JpdHkgZmlsdGVyOyBwb2xpY3kgZHJvcDsKCQljdCBzdGF0ZSBlc3RhYmxpc2hlZCxyZWxhdGVkIGFjY2VwdAoJCWlwIGRhZGRyIDE3Mi4zMC41Ny41MiByZWplY3Qgd2l0aCBpY21wIHBvcnQtdW5yZWFjaGFibGUKCQlvaWYgImxvIiBhY2NlcHQKCQlpY21wIHR5cGUgZWNoby1yZXF1ZXN0IGFjY2VwdAoJCXRjcCBkcG9ydCBAd2ViX3BvcnRzIGFjY2VwdAoJCXVkcCBkcG9ydCB7IDUzMCwgNjMwIH0gYWNjZXB0CgkJcmVqZWN0Cgl9Cn0K | base64 -d | nft -f -'": [
+    "",
+    0
+   ]
+  },
+  "m4_h 5": {
+   "nft list ruleset": [
+    "table inet filter {\n\tset web_ports {\n\t\ttype inet_service\n\t\telements = { 80, 8888 }\n\t}\n\n\tchain output {\n\t\ttype filter hook output priority filter; policy accept;\n\t}\n}\n",
+    0
+   ]
+  },
+  "m4_h 7": {
+   "nft list ruleset": [
+    "table inet filter {\n\tset web_ports {\n\t\ttype inet_service\n\t\telements = { 80, 8888 }\n\t}\n\n\tchain output {\n\t\ttype filter hook output priority filter; policy accept;\n\t}\n}\n",
+    0
+   ]
+  }
+ },
+ "total": [
+  20.0,
+  0.0
+ ]
+}

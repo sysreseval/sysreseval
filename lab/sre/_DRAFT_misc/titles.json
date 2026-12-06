@@ -38,7 +38,7 @@
     "netflow.py": 32,
     "network-performance.py": 28,
     "nfs.py": 6,
-    "nftables-filter1.py": 16,
+    "nftables-filter1.py": 18,
     "nftables-filter2.py": 14,
     "nftables-misc.py": 8,
     "nftables-nat.py": 36,

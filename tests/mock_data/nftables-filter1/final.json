@@ -1,0 +1,300 @@
+{
+ "answers": {
+  "051bad66d25f6604": "{\"pair_missing\": \"timeout\"}",
+  "0c64c797fab9a9ee": "{\"rules_changed\": \"element_only\"}",
+  "260e3ca2383cb788": "{\"why\": \"replies_dropped\"}",
+  "29afd008751f17ac": "{\"from_m2\": \"refused\", \"from_m3\": \"timeout\", \"from_m1\": \"both_fail\"}",
+  "3282e30672aee614": "{\"ext1_queries\": \"yes_stateless\"}",
+  "3f46bd4c54bf6d19": "{\"no_interval\": \"refused\", \"own_connections\": \"replies_dropped\"}",
+  "5f792a319c111434": "{\"with_drop\": \"timeout\", \"with_reject\": \"refused\", \"from_forbidden\": \"synack_rejected\"}",
+  "6a195a54c0888cf1": "{\"where_logs\": \"nflog\"}",
+  "a7b1ad1938916674": "{\"ban_effect\": \"banned_then_back\"}",
+  "auto_eval_count": 0,
+  "f98bfc4ef14ed62a": "{\"ttl_lan\": \"64\", \"ttl_ext\": \"63\", \"client_ip\": \"10.215.43.1\", \"ruleset\": \"empty\"}"
+ },
+ "data": "{\"__type__\": \"srelab.Data\", \"data\": {\"ips\": {\"m1\": \"10.215.43.1/24\", \"m2\": \"10.215.43.2/24\", \"m3\": \"10.215.43.3/24\", \"m4\": \"10.215.43.4/24\", \"gw_lan\": \"10.215.43.254/24\", \"gw_ext\": \"192.168.206.254/24\", \"ext1\": \"192.168.206.51/24\", \"ext2\": \"192.168.206.52/24\", \"ext3\": \"192.168.206.53/24\", \"gw_guest\": \"172.24.246.254/24\", \"guest1\": \"172.24.246.1/24\", \"m1_h\": \"10.215.43.1/24\", \"m2_h\": \"10.215.43.2/24\", \"m3_h\": \"10.215.43.3/24\", \"m4_h\": \"10.215.43.4/24\", \"gw_h_lan_h\": \"10.215.43.254/24\", \"gw_h_ext_h\": \"192.168.206.254/24\", \"gw_h_guest_h\": \"172.24.246.254/24\", \"ext1_h\": \"192.168.206.51/24\", \"ext2_h\": \"192.168.206.52/24\", \"ext3_h\": \"192.168.206.53/24\", \"guest1_h\": \"172.24.246.1/24\"}, \"nets\": {\"lan\": \"10.215.43.0/24\", \"ext\": \"192.168.206.0/24\", \"guest\": \"172.24.246.0/24\", \"lan_h\": \"10.215.43.0/24\", \"ext_h\": \"192.168.206.0/24\", \"guest_h\": \"172.24.246.0/24\"}, \"ips6\": {}, \"nets6\": {}, \"macs\": {}, \"__current_srelab_file\": \"/var/tmp/sre-stage-review/lab/sre/_DRAFT_misc/nftables-filter1.py\"}}",
+ "outputs": {
+  "ext1_h 3": {
+   "bash -c 'timeout 4 bash -c \"exec 3<>/dev/tcp/10.215.43.1/80\" >/dev/null 2>&1; echo RC=$?'": [
+    "RC=124\n",
+    0
+   ],
+   "bash -c 'timeout 4 bash -c \"exec 3<>/dev/tcp/10.215.43.1/8080\" >/dev/null 2>&1; echo RC=$?'": [
+    "RC=0\n",
+    0
+   ],
+   "printf x | nc -u -w 2 10.215.43.1 530": [
+    "SERVER=m1\nSERVER_IP=10.215.43.1\nSERVER_PORT=530\nCLIENT_IP=192.168.206.51\nCLIENT_PORT=58204\nTTL=63\n",
+    0
+   ]
+  },
+  "ext1_h 5": {
+   "bash -c 'timeout 4 bash -c \"exec 3<>/dev/tcp/10.215.43.4/8080\" >/dev/null 2>&1; echo RC=$?'": [
+    "RC=0\n",
+    0
+   ],
+   "bash -c 'timeout 4 bash -c \"exec 3<>/dev/tcp/10.215.43.4/8888\" >/dev/null 2>&1; echo RC=$?'": [
+    "RC=124\n",
+    0
+   ]
+  },
+  "ext1_h 6": {
+   "bash -c 'timeout 2 bash -c \"exec 3<>/dev/tcp/10.215.43.4/23\" >/dev/null 2>&1; echo RC=$?'": [
+    "RC=124\n",
+    0
+   ]
+  },
+  "ext1_h 7": {
+   "bash -c 'timeout 4 bash -c \"exec 3<>/dev/tcp/10.215.43.4/8080\" >/dev/null 2>&1; echo RC=$?'": [
+    "RC=124\n",
+    0
+   ]
+  },
+  "ext2_h 3": {
+   "bash -c 'timeout 4 bash -c \"exec 3<>/dev/tcp/10.215.43.4/8080\" >/dev/null 2>&1; echo RC=$?'": [
+    "RC=0\n",
+    0
+   ]
+  },
+  "ext2_h 5": {
+   "bash -c 'timeout 4 bash -c \"exec 3<>/dev/tcp/10.215.43.4/80\" >/dev/null 2>&1; echo RC=$?'": [
+    "RC=0\n",
+    0
+   ],
+   "bash -c 'timeout 4 bash -c \"exec 3<>/dev/tcp/10.215.43.4/8888\" >/dev/null 2>&1; echo RC=$?'": [
+    "RC=124\n",
+    0
+   ]
+  },
+  "ext3_h 5": {
+   "bash -c 'timeout 4 bash -c \"exec 3<>/dev/tcp/10.215.43.4/8080\" >/dev/null 2>&1; echo RC=$?'": [
+    "RC=124\n",
+    0
+   ]
+  },
+  "guest1_h 5": {
+   "bash -c 'timeout 4 bash -c \"exec 3<>/dev/tcp/10.215.43.4/8080\" >/dev/null 2>&1; echo RC=$?'": [
+    "RC=124\n",
+    0
+   ]
+  },
+  "m1 1": {
+   "ip -br address": [
+    "lo               UNKNOWN        127.0.0.1/8 \ngre0@NONE        DOWN           \ngretap0@NONE     DOWN           \nerspan0@NONE     DOWN           \neth0             UP             10.215.43.1/24 \n",
+    0
+   ],
+   "nft -a list ruleset": [
+    "table inet filter { # handle 2\n\tchain input { # handle 1\n\t\ttype filter hook input priority filter; policy drop;\n\t\ttcp dport 8080 accept # handle 7\n\t\tct state established,related accept # handle 6\n\t\tiif \"lo\" accept # handle 2\n\t\ticmp type echo-reply accept # handle 3\n\t\tip saddr 192.168.206.51 meta l4proto udp accept # handle 4\n\t\tip saddr 10.215.43.2 reject with icmp port-unreachable # handle 5\n\t\tjump logdrop # handle 16\n\t}\n\n\tchain logdrop { # handle 8\n\t\tlimit rate 5/minute burst 5 packets log prefix \"input drop: \" group 0 # handle 14\n\t\tcounter packets 0 bytes 0 drop # handle 15\n\t}\n}\n",
+    0
+   ],
+   "nft -j list ruleset": [
+    "{\"nftables\": [{\"metainfo\": {\"version\": \"1.1.3\", \"release_name\": \"Commodore Bullmoose #4\", \"json_schema_version\": 1}}, {\"table\": {\"family\": \"inet\", \"name\": \"filter\", \"handle\": 2}}, {\"chain\": {\"family\": \"inet\", \"table\": \"filter\", \"name\": \"input\", \"handle\": 1, \"type\": \"filter\", \"hook\": \"input\", \"prio\": 0, \"policy\": \"drop\"}}, {\"chain\": {\"family\": \"inet\", \"table\": \"filter\", \"name\": \"logdrop\", \"handle\": 8}}, {\"rule\": {\"family\": \"inet\", \"table\": \"filter\", \"chain\": \"input\", \"handle\": 7, \"expr\": [{\"match\": {\"op\": \"==\", \"left\": {\"payload\": {\"protocol\": \"tcp\", \"field\": \"dport\"}}, \"right\": 8080}}, {\"accept\": null}]}}, {\"rule\": {\"family\": \"inet\", \"table\": \"filter\", \"chain\": \"input\", \"handle\": 6, \"expr\": [{\"match\": {\"op\": \"in\", \"left\": {\"ct\": {\"key\": \"state\"}}, \"right\": [\"established\", \"related\"]}}, {\"accept\": null}]}}, {\"rule\": {\"family\": \"inet\", \"table\": \"filter\", \"chain\": \"input\", \"handle\": 2, \"expr\": [{\"match\": {\"op\": \"==\", \"left\": {\"meta\": {\"key\": \"iif\"}}, \"right\": \"lo\"}}, {\"accept\": null}]}}, {\"rule\": {\"family\": \"inet\", \"table\": \"filter\", \"chain\": \"input\", \"handle\": 3, \"expr\": [{\"match\": {\"op\": \"==\", \"left\": {\"payload\": {\"protocol\": \"icmp\", \"field\": \"type\"}}, \"right\": \"echo-reply\"}}, {\"accept\": null}]}}, {\"rule\": {\"family\": \"inet\", \"table\": \"filter\", \"chain\": \"input\", \"handle\": 4, \"expr\": [{\"match\": {\"op\": \"==\", \"left\": {\"payload\": {\"protocol\": \"ip\", \"field\": \"saddr\"}}, \"right\": \"192.168.206.51\"}}, {\"match\": {\"op\": \"==\", \"left\": {\"meta\": {\"key\": \"l4proto\"}}, \"right\": \"udp\"}}, {\"accept\": null}]}}, {\"rule\": {\"family\": \"inet\", \"table\": \"filter\", \"chain\": \"input\", \"handle\": 5, \"expr\": [{\"match\": {\"op\": \"==\", \"left\": {\"payload\": {\"protocol\": \"ip\", \"field\": \"saddr\"}}, \"right\": \"10.215.43.2\"}}, {\"reject\": {\"type\": \"icmp\", \"expr\": \"port-unreachable\"}}]}}, {\"rule\": {\"family\": \"inet\", \"table\": \"filter\", \"chain\": \"input\", \"handle\": 16, \"expr\": [{\"jump\": {\"target\": \"logdrop\"}}]}}, {\"rule\": {\"family\": \"inet\", \"table\": \"filter\", \"chain\": \"logdrop\", \"handle\": 14, \"expr\": [{\"limit\": {\"rate\": 5, \"burst\": 5, \"per\": \"minute\"}}, {\"log\": {\"prefix\": \"input drop: \", \"group\": 0}}]}}, {\"rule\": {\"family\": \"inet\", \"table\": \"filter\", \"chain\": \"logdrop\", \"handle\": 15, \"expr\": [{\"counter\": {\"packets\": 0, \"bytes\": 0}}, {\"drop\": null}]}}]}\n",
+    0
+   ],
+   "nft list ruleset": [
+    "table inet filter {\n\tchain input {\n\t\ttype filter hook input priority filter; policy drop;\n\t\ttcp dport 8080 accept\n\t\tct state established,related accept\n\t\tiif \"lo\" accept\n\t\ticmp type echo-reply accept\n\t\tip saddr 192.168.206.51 meta l4proto udp accept\n\t\tip saddr 10.215.43.2 reject with icmp port-unreachable\n\t\tjump logdrop\n\t}\n\n\tchain logdrop {\n\t\tlimit rate 5/minute burst 5 packets log prefix \"input drop: \" group 0\n\t\tcounter packets 0 bytes 0 drop\n\t}\n}\n",
+    0
+   ],
+   "ss -tulnp": [
+    "Netid State  Recv-Q Send-Q Local Address:Port  Peer Address:PortProcess\nudp   UNCONN 0      0            0.0.0.0:530        0.0.0.0:*    users:((\"python3\",pid=78,fd=6))\nudp   UNCONN 0      0            0.0.0.0:630        0.0.0.0:*    users:((\"python3\",pid=78,fd=7))\nudp   UNCONN 0      0         127.0.0.11:34474      0.0.0.0:*   \ntcp   LISTEN 0      5            0.0.0.0:8080       0.0.0.0:*    users:((\"python3\",pid=78,fd=4))\ntcp   LISTEN 0      4096      127.0.0.11:34957      0.0.0.0:*   \ntcp   LISTEN 0      5            0.0.0.0:8888       0.0.0.0:*    users:((\"python3\",pid=78,fd=5))\ntcp   LISTEN 0      5            0.0.0.0:80         0.0.0.0:*    users:((\"python3\",pid=78,fd=3))\n",
+    0
+   ]
+  },
+  "m1_h 2": {
+   "nft flush ruleset": [
+    "",
+    0
+   ],
+   "sh -c 'nft flush ruleset; echo dGFibGUgaW5ldCBmaWx0ZXIgewoJY2hhaW4gaW5wdXQgewoJCXR5cGUgZmlsdGVyIGhvb2sgaW5wdXQgcHJpb3JpdHkgZmlsdGVyOyBwb2xpY3kgZHJvcDsKCQl0Y3AgZHBvcnQgODA4MCBhY2NlcHQKCQljdCBzdGF0ZSBlc3RhYmxpc2hlZCxyZWxhdGVkIGFjY2VwdAoJCWlpZiAibG8iIGFjY2VwdAoJCWljbXAgdHlwZSBlY2hvLXJlcGx5IGFjY2VwdAoJCWlwIHNhZGRyIDE5Mi4xNjguMjA2LjUxIG1ldGEgbDRwcm90byB1ZHAgYWNjZXB0CgkJaXAgc2FkZHIgMTAuMjE1LjQzLjIgcmVqZWN0IHdpdGggaWNtcCBwb3J0LXVucmVhY2hhYmxlCgkJanVtcCBsb2dkcm9wCgl9CgoJY2hhaW4gbG9nZHJvcCB7CgkJbGltaXQgcmF0ZSA1L21pbnV0ZSBidXJzdCA1IHBhY2tldHMgbG9nIHByZWZpeCAiaW5wdXQgZHJvcDogIiBncm91cCAwCgkJY291bnRlciBwYWNrZXRzIDAgYnl0ZXMgMCBkcm9wCgl9Cn0K | base64 -d | nft -f -'": [
+    "",
+    0
+   ]
+  },
+  "m1_h 3": {
+   "curl -s -m 5 http://10.215.43.2:80/": [
+    "SERVER=m2\nSERVER_IP=10.215.43.2\nSERVER_PORT=80\nCLIENT_IP=10.215.43.1\nCLIENT_PORT=52886\nTTL=64\n",
+    0
+   ],
+   "curl -s -m 5 http://127.0.0.1:80/": [
+    "SERVER=m1\nSERVER_IP=127.0.0.1\nSERVER_PORT=80\nCLIENT_IP=127.0.0.1\nCLIENT_PORT=54650\nTTL=64\n",
+    0
+   ],
+   "curl -s -m 5 http://192.168.206.51:80/": [
+    "SERVER=ext1\nSERVER_IP=192.168.206.51\nSERVER_PORT=80\nCLIENT_IP=10.215.43.1\nCLIENT_PORT=54242\nTTL=63\n",
+    0
+   ],
+   "nft list ruleset": [
+    "table inet filter {\n\tchain input {\n\t\ttype filter hook input priority filter; policy drop;\n\t\ttcp dport 8080 accept\n\t\tct state established,related accept\n\t\tiif \"lo\" accept\n\t\ticmp type echo-reply accept\n\t\tip saddr 192.168.206.51 meta l4proto udp accept\n\t\tip saddr 10.215.43.2 reject with icmp port-unreachable\n\t\tjump logdrop\n\t}\n\n\tchain logdrop {\n\t\tlimit rate 5/minute burst 5 packets log prefix \"input drop: \" group 0\n\t\tcounter packets 1 bytes 29 drop\n\t}\n}\n",
+    0
+   ],
+   "ping -c 1 -W 2 10.215.43.2": [
+    "PING 10.215.43.2 (10.215.43.2) 56(84) bytes of data.\n64 bytes from 10.215.43.2: icmp_seq=1 ttl=64 time=0.084 ms\n\n--- 10.215.43.2 ping statistics ---\n1 packets transmitted, 1 received, 0% packet loss, time 0ms\nrtt min/avg/max/mdev = 0.084/0.084/0.084/0.000 ms\n",
+    0
+   ],
+   "ping -c 1 -W 2 192.168.206.51": [
+    "PING 192.168.206.51 (192.168.206.51) 56(84) bytes of data.\n64 bytes from 192.168.206.51: icmp_seq=1 ttl=63 time=0.161 ms\n\n--- 192.168.206.51 ping statistics ---\n1 packets transmitted, 1 received, 0% packet loss, time 0ms\nrtt min/avg/max/mdev = 0.161/0.161/0.161/0.000 ms\n",
+    0
+   ],
+   "printf x | nc -u -w 2 10.215.43.3 530": [
+    "SERVER=m3\nSERVER_IP=10.215.43.3\nSERVER_PORT=530\nCLIENT_IP=10.215.43.1\nCLIENT_PORT=59916\nTTL=64\n",
+    0
+   ],
+   "printf x | nc -u -w 2 192.168.206.51 530": [
+    "SERVER=ext1\nSERVER_IP=192.168.206.51\nSERVER_PORT=530\nCLIENT_IP=10.215.43.1\nCLIENT_PORT=57173\nTTL=63\n",
+    0
+   ],
+   "printf x | nc -u -w 2 192.168.206.51 630": [
+    "SERVER=ext1\nSERVER_IP=192.168.206.51\nSERVER_PORT=630\nCLIENT_IP=10.215.43.1\nCLIENT_PORT=47304\nTTL=63\n",
+    0
+   ]
+  },
+  "m2_h 3": {
+   "bash -c 'timeout 4 bash -c \"exec 3<>/dev/tcp/10.215.43.1/80\" >/dev/null 2>&1; echo RC=$?'": [
+    "RC=1\n",
+    0
+   ],
+   "bash -c 'timeout 4 bash -c \"exec 3<>/dev/tcp/10.215.43.1/8080\" >/dev/null 2>&1; echo RC=$?'": [
+    "RC=0\n",
+    0
+   ],
+   "ping -c 1 -W 2 10.215.43.1": [
+    "PING 10.215.43.1 (10.215.43.1) 56(84) bytes of data.\nFrom 10.215.43.1 icmp_seq=1 Destination Port Unreachable\n\n--- 10.215.43.1 ping statistics ---\n1 packets transmitted, 0 received, +1 errors, 100% packet loss, time 0ms\n\n",
+    1
+   ]
+  },
+  "m3_h 3": {
+   "bash -c 'timeout 4 bash -c \"exec 3<>/dev/tcp/10.215.43.1/80\" >/dev/null 2>&1; echo RC=$?'": [
+    "RC=124\n",
+    0
+   ],
+   "bash -c 'timeout 4 bash -c \"exec 3<>/dev/tcp/10.215.43.1/8080\" >/dev/null 2>&1; echo RC=$?'": [
+    "RC=0\n",
+    0
+   ],
+   "printf x | nc -u -w 2 10.215.43.1 530": [
+    "",
+    0
+   ]
+  },
+  "m3_h 5": {
+   "bash -c 'timeout 4 bash -c \"exec 3<>/dev/tcp/10.215.43.4/8888\" >/dev/null 2>&1; echo RC=$?'": [
+    "RC=0\n",
+    0
+   ]
+  },
+  "m3_h 7": {
+   "bash -c 'timeout 4 bash -c \"exec 3<>/dev/tcp/10.215.43.4/8080\" >/dev/null 2>&1; echo RC=$?'": [
+    "RC=0\n",
+    0
+   ]
+  },
+  "m4 1": {
+   "ip -br address": [
+    "lo               UNKNOWN        127.0.0.1/8 \ngre0@NONE        DOWN           \ngretap0@NONE     DOWN           \nerspan0@NONE     DOWN           \neth0             UP             10.215.43.4/24 \n",
+    0
+   ],
+   "nft -a list ruleset": [
+    "table inet filter { # handle 2\n\tset blocklist { # handle 11\n\t\ttype ipv4_addr\n\t\tflags interval\n\t\telements = { 172.24.246.0/24, 192.168.206.53 }\n\t}\n\n\tset web_ports { # handle 13\n\t\ttype inet_service\n\t\telements = { 80, 8888 }\n\t}\n\n\tset allowed { # handle 14\n\t\ttype ipv4_addr . inet_service\n\t\telements = { 192.168.206.52 . 80,\n\t\t\t     10.215.43.3 . 8888 }\n\t}\n\n\tset banned { # handle 18\n\t\ttype ipv4_addr\n\t\tsize 65535\n\t\tflags dynamic,timeout\n\t\ttimeout 1m\n\t}\n\n\tchain output { # handle 1\n\t\ttype filter hook output priority filter; policy drop;\n\t\tct state established,related accept # handle 3\n\t\tip daddr 192.168.206.52 reject with icmp port-unreachable # handle 2\n\t\toif \"lo\" accept # handle 4\n\t\ticmp type echo-request accept # handle 5\n\t\ttcp dport @web_ports accept # handle 6\n\t\tudp dport { 530, 630 } accept # handle 8\n\t\treject # handle 9\n\t}\n\n\tchain input { # handle 10\n\t\ttype filter hook input priority filter; policy accept;\n\t\tip saddr @banned drop # handle 20\n\t\ttcp dport 23 add @banned { ip saddr } drop # handle 19\n\t\tip saddr @blocklist drop # handle 12\n\t\tip saddr . tcp dport @allowed accept # handle 15\n\t\ttcp dport { 80, 8888 } drop # handle 17\n\t}\n}\n",
+    0
+   ],
+   "nft -j list ruleset": [
+    "{\"nftables\": [{\"metainfo\": {\"version\": \"1.1.3\", \"release_name\": \"Commodore Bullmoose #4\", \"json_schema_version\": 1}}, {\"table\": {\"family\": \"inet\", \"name\": \"filter\", \"handle\": 2}}, {\"chain\": {\"family\": \"inet\", \"table\": \"filter\", \"name\": \"output\", \"handle\": 1, \"type\": \"filter\", \"hook\": \"output\", \"prio\": 0, \"policy\": \"drop\"}}, {\"chain\": {\"family\": \"inet\", \"table\": \"filter\", \"name\": \"input\", \"handle\": 10, \"type\": \"filter\", \"hook\": \"input\", \"prio\": 0, \"policy\": \"accept\"}}, {\"set\": {\"family\": \"inet\", \"name\": \"blocklist\", \"table\": \"filter\", \"type\": \"ipv4_addr\", \"handle\": 11, \"flags\": [\"interval\"], \"elem\": [{\"prefix\": {\"addr\": \"172.24.246.0\", \"len\": 24}}, \"192.168.206.53\"]}}, {\"set\": {\"family\": \"inet\", \"name\": \"web_ports\", \"table\": \"filter\", \"type\": \"inet_service\", \"handle\": 13, \"elem\": [80, 8888]}}, {\"set\": {\"family\": \"inet\", \"name\": \"allowed\", \"table\": \"filter\", \"type\": [\"ipv4_addr\", \"inet_service\"], \"handle\": 14, \"elem\": [{\"concat\": [\"192.168.206.52\", 80]}, {\"concat\": [\"10.215.43.3\", 8888]}]}}, {\"set\": {\"family\": \"inet\", \"name\": \"banned\", \"table\": \"filter\", \"type\": \"ipv4_addr\", \"handle\": 18, \"size\": 65535, \"flags\": [\"timeout\", \"dynamic\"], \"timeout\": 60}}, {\"rule\": {\"family\": \"inet\", \"table\": \"filter\", \"chain\": \"output\", \"handle\": 3, \"expr\": [{\"match\": {\"op\": \"in\", \"left\": {\"ct\": {\"key\": \"state\"}}, \"right\": [\"established\", \"related\"]}}, {\"accept\": null}]}}, {\"rule\": {\"family\": \"inet\", \"table\": \"filter\", \"chain\": \"output\", \"handle\": 2, \"expr\": [{\"match\": {\"op\": \"==\", \"left\": {\"payload\": {\"protocol\": \"ip\", \"field\": \"daddr\"}}, \"right\": \"192.168.206.52\"}}, {\"reject\": {\"type\": \"icmp\", \"expr\": \"port-unreachable\"}}]}}, {\"rule\": {\"family\": \"inet\", \"table\": \"filter\", \"chain\": \"output\", \"handle\": 4, \"expr\": [{\"match\": {\"op\": \"==\", \"left\": {\"meta\": {\"key\": \"oif\"}}, \"right\": \"lo\"}}, {\"accept\": null}]}}, {\"rule\": {\"family\": \"inet\", \"table\": \"filter\", \"chain\": \"output\", \"handle\": 5, \"expr\": [{\"match\": {\"op\": \"==\", \"left\": {\"payload\": {\"protocol\": \"icmp\", \"field\": \"type\"}}, \"right\": \"echo-request\"}}, {\"accept\": null}]}}, {\"rule\": {\"family\": \"inet\", \"table\": \"filter\", \"chain\": \"output\", \"handle\": 6, \"expr\": [{\"match\": {\"op\": \"==\", \"left\": {\"payload\": {\"protocol\": \"tcp\", \"field\": \"dport\"}}, \"right\": \"@web_ports\"}}, {\"accept\": null}]}}, {\"rule\": {\"family\": \"inet\", \"table\": \"filter\", \"chain\": \"output\", \"handle\": 8, \"expr\": [{\"match\": {\"op\": \"==\", \"left\": {\"payload\": {\"protocol\": \"udp\", \"field\": \"dport\"}}, \"right\": {\"set\": [530, 630]}}}, {\"accept\": null}]}}, {\"rule\": {\"family\": \"inet\", \"table\": \"filter\", \"chain\": \"output\", \"handle\": 9, \"expr\": [{\"reject\": {\"type\": \"icmpx\", \"expr\": \"port-unreachable\"}}]}}, {\"rule\": {\"family\": \"inet\", \"table\": \"filter\", \"chain\": \"input\", \"handle\": 20, \"expr\": [{\"match\": {\"op\": \"==\", \"left\": {\"payload\": {\"protocol\": \"ip\", \"field\": \"saddr\"}}, \"right\": \"@banned\"}}, {\"drop\": null}]}}, {\"rule\": {\"family\": \"inet\", \"table\": \"filter\", \"chain\": \"input\", \"handle\": 19, \"expr\": [{\"match\": {\"op\": \"==\", \"left\": {\"payload\": {\"protocol\": \"tcp\", \"field\": \"dport\"}}, \"right\": 23}}, {\"set\": {\"op\": \"add\", \"elem\": {\"payload\": {\"protocol\": \"ip\", \"field\": \"saddr\"}}, \"set\": \"@banned\"}}, {\"drop\": null}]}}, {\"rule\": {\"family\": \"inet\", \"table\": \"filter\", \"chain\": \"input\", \"handle\": 12, \"expr\": [{\"match\": {\"op\": \"==\", \"left\": {\"payload\": {\"protocol\": \"ip\", \"field\": \"saddr\"}}, \"right\": \"@blocklist\"}}, {\"drop\": null}]}}, {\"rule\": {\"family\": \"inet\", \"table\": \"filter\", \"chain\": \"input\", \"handle\": 15, \"expr\": [{\"match\": {\"op\": \"==\", \"left\": {\"concat\": [{\"payload\": {\"protocol\": \"ip\", \"field\": \"saddr\"}}, {\"payload\": {\"protocol\": \"tcp\", \"field\": \"dport\"}}]}, \"right\": \"@allowed\"}}, {\"accept\": null}]}}, {\"rule\": {\"family\": \"inet\", \"table\": \"filter\", \"chain\": \"input\", \"handle\": 17, \"expr\": [{\"match\": {\"op\": \"==\", \"left\": {\"payload\": {\"protocol\": \"tcp\", \"field\": \"dport\"}}, \"right\": {\"set\": [80, 8888]}}}, {\"drop\": null}]}}]}\n",
+    0
+   ],
+   "nft list ruleset": [
+    "table inet filter {\n\tset blocklist {\n\t\ttype ipv4_addr\n\t\tflags interval\n\t\telements = { 172.24.246.0/24, 192.168.206.53 }\n\t}\n\n\tset web_ports {\n\t\ttype inet_service\n\t\telements = { 80, 8888 }\n\t}\n\n\tset allowed {\n\t\ttype ipv4_addr . inet_service\n\t\telements = { 192.168.206.52 . 80,\n\t\t\t     10.215.43.3 . 8888 }\n\t}\n\n\tset banned {\n\t\ttype ipv4_addr\n\t\tsize 65535\n\t\tflags dynamic,timeout\n\t\ttimeout 1m\n\t}\n\n\tchain output {\n\t\ttype filter hook output priority filter; policy drop;\n\t\tct state established,related accept\n\t\tip daddr 192.168.206.52 reject with icmp port-unreachable\n\t\toif \"lo\" accept\n\t\ticmp type echo-request accept\n\t\ttcp dport @web_ports accept\n\t\tudp dport { 530, 630 } accept\n\t\treject\n\t}\n\n\tchain input {\n\t\ttype filter hook input priority filter; policy accept;\n\t\tip saddr @banned drop\n\t\ttcp dport 23 add @banned { ip saddr } drop\n\t\tip saddr @blocklist drop\n\t\tip saddr . tcp dport @allowed accept\n\t\ttcp dport { 80, 8888 } drop\n\t}\n}\n",
+    0
+   ],
+   "ss -tulnp": [
+    "Netid State  Recv-Q Send-Q Local Address:Port  Peer Address:PortProcess\nudp   UNCONN 0      0            0.0.0.0:530        0.0.0.0:*    users:((\"python3\",pid=77,fd=6))\nudp   UNCONN 0      0            0.0.0.0:630        0.0.0.0:*    users:((\"python3\",pid=77,fd=7))\nudp   UNCONN 0      0         127.0.0.11:36596      0.0.0.0:*   \ntcp   LISTEN 0      4096      127.0.0.11:35005      0.0.0.0:*   \ntcp   LISTEN 0      5            0.0.0.0:8080       0.0.0.0:*    users:((\"python3\",pid=77,fd=4))\ntcp   LISTEN 0      5            0.0.0.0:8888       0.0.0.0:*    users:((\"python3\",pid=77,fd=5))\ntcp   LISTEN 0      5            0.0.0.0:80         0.0.0.0:*    users:((\"python3\",pid=77,fd=3))\n",
+    0
+   ]
+  },
+  "m4_h 2": {
+   "nft 'chain inet filter input { policy accept; }'": [
+    "",
+    0
+   ],
+   "nft flush chain inet filter input": [
+    "",
+    0
+   ],
+   "nft flush ruleset": [
+    "",
+    0
+   ],
+   "sh -c 'nft flush ruleset; echo dGFibGUgaW5ldCBmaWx0ZXIgewoJc2V0IGJsb2NrbGlzdCB7CgkJdHlwZSBpcHY0X2FkZHIKCQlmbGFncyBpbnRlcnZhbAoJCWVsZW1lbnRzID0geyAxNzIuMjQuMjQ2LjAvMjQsIDE5Mi4xNjguMjA2LjUzIH0KCX0KCglzZXQgd2ViX3BvcnRzIHsKCQl0eXBlIGluZXRfc2VydmljZQoJCWVsZW1lbnRzID0geyA4MCwgODg4OCB9Cgl9CgoJc2V0IGFsbG93ZWQgewoJCXR5cGUgaXB2NF9hZGRyIC4gaW5ldF9zZXJ2aWNlCgkJZWxlbWVudHMgPSB7IDE5Mi4xNjguMjA2LjUyIC4gODAsCgkJCSAgICAgMTAuMjE1LjQzLjMgLiA4ODg4IH0KCX0KCglzZXQgYmFubmVkIHsKCQl0eXBlIGlwdjRfYWRkcgoJCXNpemUgNjU1MzUKCQlmbGFncyBkeW5hbWljLHRpbWVvdXQKCQl0aW1lb3V0IDFtCgl9CgoJY2hhaW4gb3V0cHV0IHsKCQl0eXBlIGZpbHRlciBob29rIG91dHB1dCBwcmlvcml0eSBmaWx0ZXI7IHBvbGljeSBkcm9wOwoJCWN0IHN0YXRlIGVzdGFibGlzaGVkLHJlbGF0ZWQgYWNjZXB0CgkJaXAgZGFkZHIgMTkyLjE2OC4yMDYuNTIgcmVqZWN0IHdpdGggaWNtcCBwb3J0LXVucmVhY2hhYmxlCgkJb2lmICJsbyIgYWNjZXB0CgkJaWNtcCB0eXBlIGVjaG8tcmVxdWVzdCBhY2NlcHQKCQl0Y3AgZHBvcnQgQHdlYl9wb3J0cyBhY2NlcHQKCQl1ZHAgZHBvcnQgeyA1MzAsIDYzMCB9IGFjY2VwdAoJCXJlamVjdAoJfQoKCWNoYWluIGlucHV0IHsKCQl0eXBlIGZpbHRlciBob29rIGlucHV0IHByaW9yaXR5IGZpbHRlcjsgcG9saWN5IGFjY2VwdDsKCQlpcCBzYWRkciBAYmFubmVkIGRyb3AKCQl0Y3AgZHBvcnQgMjMgYWRkIEBiYW5uZWQgeyBpcCBzYWRkciB9IGRyb3AKCQlpcCBzYWRkciBAYmxvY2tsaXN0IGRyb3AKCQlpcCBzYWRkciAuIHRjcCBkcG9ydCBAYWxsb3dlZCBhY2NlcHQKCQl0Y3AgZHBvcnQgeyA4MCwgODg4OCB9IGRyb3AKCX0KfQo= | base64 -d | nft -f -'": [
+    "",
+    0
+   ]
+  },
+  "m4_h 3": {
+   "bash -c 'timeout 3 bash -c \"exec 3<>/dev/tcp/10.215.43.3/8080\" >/dev/null 2>&1; echo RC=$?'": [
+    "RC=1\n",
+    0
+   ],
+   "bash -c 'timeout 3 bash -c \"exec 3<>/dev/tcp/192.168.206.52/80\" >/dev/null 2>&1; echo RC=$?'": [
+    "RC=1\n",
+    0
+   ],
+   "curl -s -m 3 http://10.215.43.3:80/": [
+    "SERVER=m3\nSERVER_IP=10.215.43.3\nSERVER_PORT=80\nCLIENT_IP=10.215.43.4\nCLIENT_PORT=47338\nTTL=64\n",
+    0
+   ],
+   "curl -s -m 3 http://10.215.43.3:8888/": [
+    "SERVER=m3\nSERVER_IP=10.215.43.3\nSERVER_PORT=8888\nCLIENT_IP=10.215.43.4\nCLIENT_PORT=54340\nTTL=64\n",
+    0
+   ],
+   "curl -s -m 3 http://127.0.0.1:8080/": [
+    "SERVER=m4\nSERVER_IP=127.0.0.1\nSERVER_PORT=8080\nCLIENT_IP=127.0.0.1\nCLIENT_PORT=55350\nTTL=64\n",
+    0
+   ],
+   "curl -s -m 3 http://192.168.206.51:80/": [
+    "SERVER=ext1\nSERVER_IP=192.168.206.51\nSERVER_PORT=80\nCLIENT_IP=10.215.43.4\nCLIENT_PORT=59710\nTTL=63\n",
+    0
+   ],
+   "nft list ruleset": [
+    "table inet filter {\n\tset blocklist {\n\t\ttype ipv4_addr\n\t\tflags interval\n\t\telements = { 172.24.246.0/24, 192.168.206.53 }\n\t}\n\n\tset web_ports {\n\t\ttype inet_service\n\t\telements = { 80, 8888 }\n\t}\n\n\tset allowed {\n\t\ttype ipv4_addr . inet_service\n\t\telements = { 192.168.206.52 . 80,\n\t\t\t     10.215.43.3 . 8888 }\n\t}\n\n\tset banned {\n\t\ttype ipv4_addr\n\t\tsize 65535\n\t\tflags dynamic,timeout\n\t\ttimeout 1m\n\t}\n\n\tchain output {\n\t\ttype filter hook output priority filter; policy drop;\n\t\tct state established,related accept\n\t\tip daddr 192.168.206.52 reject with icmp port-unreachable\n\t\toif \"lo\" accept\n\t\ticmp type echo-request accept\n\t\ttcp dport @web_ports accept\n\t\tudp dport { 530, 630 } accept\n\t\treject\n\t}\n\n\tchain input {\n\t\ttype filter hook input priority filter; policy accept;\n\t}\n}\n",
+    0
+   ]
+  },
+  "m4_h 4": {
+   "nft 'chain inet filter output { policy accept; }'": [
+    "",
+    0
+   ],
+   "nft flush chain inet filter output": [
+    "",
+    0
+   ],
+   "nft flush ruleset": [
+    "",
+    0
+   ],
+   "nft flush set inet filter banned": [
+    "",
+    0
+   ],
+   "sh -c 'nft flush ruleset; echo dGFibGUgaW5ldCBmaWx0ZXIgewoJc2V0IGJsb2NrbGlzdCB7CgkJdHlwZSBpcHY0X2FkZHIKCQlmbGFncyBpbnRlcnZhbAoJCWVsZW1lbnRzID0geyAxNzIuMjQuMjQ2LjAvMjQsIDE5Mi4xNjguMjA2LjUzIH0KCX0KCglzZXQgd2ViX3BvcnRzIHsKCQl0eXBlIGluZXRfc2VydmljZQoJCWVsZW1lbnRzID0geyA4MCwgODg4OCB9Cgl9CgoJc2V0IGFsbG93ZWQgewoJCXR5cGUgaXB2NF9hZGRyIC4gaW5ldF9zZXJ2aWNlCgkJZWxlbWVudHMgPSB7IDE5Mi4xNjguMjA2LjUyIC4gODAsCgkJCSAgICAgMTAuMjE1LjQzLjMgLiA4ODg4IH0KCX0KCglzZXQgYmFubmVkIHsKCQl0eXBlIGlwdjRfYWRkcgoJCXNpemUgNjU1MzUKCQlmbGFncyBkeW5hbWljLHRpbWVvdXQKCQl0aW1lb3V0IDFtCgl9CgoJY2hhaW4gb3V0cHV0IHsKCQl0eXBlIGZpbHRlciBob29rIG91dHB1dCBwcmlvcml0eSBmaWx0ZXI7IHBvbGljeSBkcm9wOwoJCWN0IHN0YXRlIGVzdGFibGlzaGVkLHJlbGF0ZWQgYWNjZXB0CgkJaXAgZGFkZHIgMTkyLjE2OC4yMDYuNTIgcmVqZWN0IHdpdGggaWNtcCBwb3J0LXVucmVhY2hhYmxlCgkJb2lmICJsbyIgYWNjZXB0CgkJaWNtcCB0eXBlIGVjaG8tcmVxdWVzdCBhY2NlcHQKCQl0Y3AgZHBvcnQgQHdlYl9wb3J0cyBhY2NlcHQKCQl1ZHAgZHBvcnQgeyA1MzAsIDYzMCB9IGFjY2VwdAoJCXJlamVjdAoJfQoKCWNoYWluIGlucHV0IHsKCQl0eXBlIGZpbHRlciBob29rIGlucHV0IHByaW9yaXR5IGZpbHRlcjsgcG9saWN5IGFjY2VwdDsKCQlpcCBzYWRkciBAYmFubmVkIGRyb3AKCQl0Y3AgZHBvcnQgMjMgYWRkIEBiYW5uZWQgeyBpcCBzYWRkciB9IGRyb3AKCQlpcCBzYWRkciBAYmxvY2tsaXN0IGRyb3AKCQlpcCBzYWRkciAuIHRjcCBkcG9ydCBAYWxsb3dlZCBhY2NlcHQKCQl0Y3AgZHBvcnQgeyA4MCwgODg4OCB9IGRyb3AKCX0KfQo= | base64 -d | nft -f -'": [
+    "",
+    0
+   ]
+  },
+  "m4_h 5": {
+   "nft list ruleset": [
+    "table inet filter {\n\tset blocklist {\n\t\ttype ipv4_addr\n\t\tflags interval\n\t\telements = { 172.24.246.0/24, 192.168.206.53 }\n\t}\n\n\tset web_ports {\n\t\ttype inet_service\n\t\telements = { 80, 8888 }\n\t}\n\n\tset allowed {\n\t\ttype ipv4_addr . inet_service\n\t\telements = { 192.168.206.52 . 80,\n\t\t\t     10.215.43.3 . 8888 }\n\t}\n\n\tset banned {\n\t\ttype ipv4_addr\n\t\tsize 65535\n\t\tflags dynamic,timeout\n\t\ttimeout 1m\n\t}\n\n\tchain output {\n\t\ttype filter hook output priority filter; policy accept;\n\t}\n\n\tchain input {\n\t\ttype filter hook input priority filter; policy accept;\n\t\tip saddr @banned drop\n\t\ttcp dport 23 add @banned { ip saddr } drop\n\t\tip saddr @blocklist drop\n\t\tip saddr . tcp dport @allowed accept\n\t\ttcp dport { 80, 8888 } drop\n\t}\n}\n",
+    0
+   ]
+  },
+  "m4_h 7": {
+   "nft list ruleset": [
+    "table inet filter {\n\tset blocklist {\n\t\ttype ipv4_addr\n\t\tflags interval\n\t\telements = { 172.24.246.0/24, 192.168.206.53 }\n\t}\n\n\tset web_ports {\n\t\ttype inet_service\n\t\telements = { 80, 8888 }\n\t}\n\n\tset allowed {\n\t\ttype ipv4_addr . inet_service\n\t\telements = { 192.168.206.52 . 80,\n\t\t\t     10.215.43.3 . 8888 }\n\t}\n\n\tset banned {\n\t\ttype ipv4_addr\n\t\tsize 65535\n\t\tflags dynamic,timeout\n\t\ttimeout 1m\n\t\telements = { 192.168.206.51 expires 57s880ms }\n\t}\n\n\tchain output {\n\t\ttype filter hook output priority filter; policy accept;\n\t}\n\n\tchain input {\n\t\ttype filter hook input priority filter; policy accept;\n\t\tip saddr @banned drop\n\t\ttcp dport 23 add @banned { ip saddr } drop\n\t\tip saddr @blocklist drop\n\t\tip saddr . tcp dport @allowed accept\n\t\ttcp dport { 80, 8888 } drop\n\t}\n}\n",
+    0
+   ]
+  }
+ },
+ "total": [
+  140.0,
+  6.0
+ ]
+}
