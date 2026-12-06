@@ -1,4 +1,4 @@
-"""Offline tests of the SSH 2 lab (lab/sre/_DRAFT_misc/ssh2.py): the data (keys, ports, secrets), the
+"""Offline tests of the SSH 2 lab (lab/sre/ssh2.py): the data (keys, ports, secrets), the
 topology and the names each machine knows, the state ops (``initial``, the ``solve_*`` states and
 ``final``, every command on one line), the multi-pass grading contract, the instructor texts, the
 numbered course, the stripped lab file and the English identifiers.
@@ -34,7 +34,7 @@ sys.path.insert(0, str(_REPO / 'src' / 'tools'))
 
 import ssh as ssh_lib  # noqa: E402
 
-_LAB_PATH = _REPO / 'lab' / 'sre' / '_DRAFT_misc' / 'ssh2.py'
+_LAB_PATH = _REPO / 'lab' / 'sre' / 'ssh2.py'
 _ARCHIVES = _REPO / 'tests' / 'mock_data' / 'ssh2' / 'lab'
 _CAPTURES = _REPO / 'tests' / 'mock_data' / 'ssh2'
 PARTS = {'part1': 14, 'part2': 10, 'part3': 8, 'part4': 7, 'part5': 11, 'part6': 10, 'part7': 12, 'bonus': 6}

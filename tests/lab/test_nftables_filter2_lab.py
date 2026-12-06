@@ -1,4 +1,4 @@
-"""Offline tests of the network-firewall lab (lab/sre/_DRAFT_misc/nftables-filter2.py): data generation with the
+"""Offline tests of the network-firewall lab (lab/sre/nftables-filter2.py): data generation with the
 hidden mirror, topology, the ops of the states (echo servers, DNS servers, sshd, mail banners,
 resolvers, the solve states), the multi-pass grading contract with synthetic outputs (nothing done: 0,
 the reference solution: 100 + the bonus, a bare policy drop: the policy points only, each part alone and
@@ -35,7 +35,7 @@ sys.path.insert(0, str(_REPO / 'src' / 'tools'))
 import check_sre_translations  # noqa: E402
 import strip_instructor  # noqa: E402
 
-_LAB_PATH = _REPO / 'lab' / 'sre' / '_DRAFT_misc' / 'nftables-filter2.py'
+_LAB_PATH = _REPO / 'lab' / 'sre' / 'nftables-filter2.py'
 MOCK = _REPO / 'tests' / 'mock_data' / 'nftables-filter2'
 
 #: points of each part (part 7: the bonus), and those of its form

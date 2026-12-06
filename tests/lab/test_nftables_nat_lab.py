@@ -1,4 +1,4 @@
-"""Offline tests of the NAT lab (lab/sre/_DRAFT_misc/nftables-nat.py): data generation with the hidden mirror
+"""Offline tests of the NAT lab (lab/sre/nftables-nat.py): data generation with the hidden mirror
 (six sites behind one WAN, a second public address), the routes of a real access network (none towards the
 private LANs on the Internet hosts, except on their hidden clones), the ops of the states (rules given on
 r2 / r5 / r6, test servers, the six reference files of `final`), the multi-pass grading contract with
@@ -33,7 +33,7 @@ sys.path.insert(0, str(_REPO / 'src' / 'tools'))
 
 import strip_instructor  # noqa: E402
 
-_LAB_PATH = _REPO / 'lab' / 'sre' / '_DRAFT_misc' / 'nftables-nat.py'
+_LAB_PATH = _REPO / 'lab' / 'sre' / 'nftables-nat.py'
 MOCK = _REPO / 'tests' / 'mock_data' / 'nftables-nat'
 
 

@@ -1,4 +1,4 @@
-"""Offline tests of the advanced-nftables lab (lab/sre/_DRAFT_misc/nftables-misc.py): the numbered course of the
+"""Offline tests of the advanced-nftables lab (lab/sre/nftables-misc.py): the numbered course of the
 Informations tab (sections, the hooks with ingress / egress, no iptables section, documentation addresses only,
 the markdown the GUI converts), the references of the questions to the course, the translations and the
 stripped lab file; the grading, from a model of the firewall of srv (one switch per question over the base:
@@ -27,7 +27,7 @@ sys.path.insert(0, str(_REPO / 'src' / 'tools'))
 
 import strip_instructor  # noqa: E402
 
-_LAB_PATH = _REPO / 'lab' / 'sre' / '_DRAFT_misc' / 'nftables-misc.py'
+_LAB_PATH = _REPO / 'lab' / 'sre' / 'nftables-misc.py'
 MOCK = _REPO / 'tests' / 'mock_data' / 'nftables-misc'
 _LEVEL_1 = ['intro', 'hooks', 'structure', 'conntrack', 'base', 'sets', 'reject-drop', 'limit', 'counters-log',
             'dynamic-sets', 'maps', 'more', 'testing', 'practices', 'cheatsheet']

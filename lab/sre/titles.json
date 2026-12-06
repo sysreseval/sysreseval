@@ -5,7 +5,12 @@
     "dns1.py": 30,
     "latency.py": 5,
     "mtu.py": 7,
+    "nftables-filter1.py": 18,
+    "nftables-filter2.py": 16,
+    "nftables-misc.py": 8,
+    "nftables-nat.py": 36,
     "ssh.py": 9,
+    "ssh2.py": 11,
     "static_routing.py": 13,
     "traceroute.py": 23,
     "wireshark.py": 10
@@ -31,9 +36,29 @@
       "de",
       "en"
     ],
+    "nftables-filter1.py": [
+      "fr",
+      "en"
+    ],
+    "nftables-filter2.py": [
+      "fr",
+      "en"
+    ],
+    "nftables-misc.py": [
+      "fr",
+      "en"
+    ],
+    "nftables-nat.py": [
+      "fr",
+      "en"
+    ],
     "ssh.py": [
       "fr",
       "de",
+      "en"
+    ],
+    "ssh2.py": [
+      "fr",
       "en"
     ],
     "static_routing.py": [
@@ -104,12 +129,32 @@
     "en": "Firewalls and NAT",
     "fr": "Pare-feu et NAT"
   },
+  "nftables-filter1.py": {
+    "en": "nftables: a host firewall",
+    "fr": "nftables : pare-feu d'une machine"
+  },
+  "nftables-filter2.py": {
+    "en": "nftables: network firewall (client, server, router and DMZ)",
+    "fr": "nftables : pare-feu d'un réseau (client, serveur, routeur et DMZ)"
+  },
+  "nftables-nat.py": {
+    "en": "nftables: NAT, load balancing and proxy (nat)",
+    "fr": "nftables : NAT, répartition de charge et proxy (nat)"
+  },
+  "nftables-misc.py": {
+    "en": "nftables: advanced features (sets, limit, reject) (misc)",
+    "fr": "nftables : aspects avancés (sets, limit, reject) (misc)"
+  },
   "@subtitle vpn": {
     "de": "Tunnel und VPN",
     "en": "Tunnels and VPN",
     "fr": "Tunnels et VPN"
   },
   "ssh.py": "SSH",
+  "ssh2.py": {
+    "en": "SSH 2: tunnels, jump hosts and certificates",
+    "fr": "SSH 2 : tunnels, rebonds et certificats"
+  },
   "@subtitle security": {
     "en": "Security",
     "fr": "Sécurité"

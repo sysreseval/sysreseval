@@ -1,4 +1,4 @@
-"""Offline tests of the host-firewall lab (lab/sre/_DRAFT_misc/nftables-filter1.py): data generation
+"""Offline tests of the host-firewall lab (lab/sre/nftables-filter1.py): data generation
 with the hidden mirror, topology, the ops of the states (echo servers everywhere, flushed rulesets,
 the solve states), the multi-pass grading contract with synthetic outputs (nothing done: 0, the
 firewall of m1 alone: 100, that of m4 alone: 40 and the bonus, the reference solution: 140 and
@@ -31,7 +31,7 @@ sys.path.insert(0, str(Path(__file__).parent.parent / 'src' / 'tools'))
 
 import strip_instructor  # noqa: E402
 
-_LAB_PATH = Path(__file__).parent.parent / 'lab' / 'sre' / '_DRAFT_misc' / 'nftables-filter1.py'
+_LAB_PATH = Path(__file__).parent.parent / 'lab' / 'sre' / 'nftables-filter1.py'
 _MOCK = Path(__file__).parent / 'mock_data' / 'nftables-filter1'
 
 

@@ -2400,7 +2400,7 @@ from ssh import (check_ssh_key, eval_ssh_public_key_in_authorized_keys,
 | `eval_ssh_connection_with_ssh_agent(grade, machine_name, username, key_on_host, password=None, step=1)` | `bool` | Read `/var/log/.ssh_monitor.log` (written by `add_ssh_monitor_agent`); return `True` if `username` logged in using an agent carrying `key_on_host`. |
 | `eval_synchronized_file(grade, machine_list, filename, step=1)` | `tuple[bool, str]` | Return `(True, content)` if `filename` has identical content and mtime on every machine in `machine_list`; `(False, '')` otherwise. |
 
-Keys, configurations, certificates and logins (written for `lab/sre/_DRAFT_misc/ssh2.py`; one command per
+Keys, configurations, certificates and logins (written for `lab/sre/ssh2.py`; one command per
 reader, the parsing done in Python, so that the commands are the same on every pass of `grade()`):
 
 ```python

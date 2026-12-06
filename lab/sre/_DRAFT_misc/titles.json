@@ -38,10 +38,6 @@
     "netflow.py": 32,
     "network-performance.py": 28,
     "nfs.py": 6,
-    "nftables-filter1.py": 18,
-    "nftables-filter2.py": 16,
-    "nftables-misc.py": 8,
-    "nftables-nat.py": 36,
     "nsm-forensics.py": 94,
     "ntp.py": 13,
     "openvpn.py": 42,
@@ -60,7 +56,6 @@
     "sdn2.py": 22,
     "sdwan.py": 53,
     "snmp.py": 84,
-    "ssh2.py": 11,
     "suricata-fail2ban.py": 64,
     "tc.py": 14,
     "tcp.py": 5,
@@ -238,22 +233,6 @@
       "fr",
       "en"
     ],
-    "nftables-filter1.py": [
-      "fr",
-      "en"
-    ],
-    "nftables-filter2.py": [
-      "fr",
-      "en"
-    ],
-    "nftables-misc.py": [
-      "fr",
-      "en"
-    ],
-    "nftables-nat.py": [
-      "fr",
-      "en"
-    ],
     "nsm-forensics.py": [
       "fr",
       "en"
@@ -328,10 +307,6 @@
       "en"
     ],
     "snmp.py": [
-      "fr",
-      "en"
-    ],
-    "ssh2.py": [
       "fr",
       "en"
     ],
@@ -556,29 +531,9 @@
     "en": "Firewalls and NAT",
     "fr": "Pare-feu et NAT"
   },
-  "nftables-filter1.py": {
-    "en": "nftables: a host firewall",
-    "fr": "nftables : pare-feu d'une machine"
-  },
-  "nftables-filter2.py": {
-    "en": "nftables: network firewall (client, server, router and DMZ)",
-    "fr": "nftables : pare-feu d'un réseau (client, serveur, routeur et DMZ)"
-  },
-  "nftables-nat.py": {
-    "en": "nftables: NAT, load balancing and proxy (nat)",
-    "fr": "nftables : NAT, répartition de charge et proxy (nat)"
-  },
-  "nftables-misc.py": {
-    "en": "nftables: advanced features (sets, limit, reject) (misc)",
-    "fr": "nftables : aspects avancés (sets, limit, reject) (misc)"
-  },
   "@subtitle vpn": {
     "en": "Tunnels and VPN",
     "fr": "Tunnels et VPN"
-  },
-  "ssh2.py": {
-    "en": "SSH 2: tunnels, jump hosts and certificates",
-    "fr": "SSH 2 : tunnels, rebonds et certificats"
   },
   "openvpn.py": {
     "en": "OpenVPN: tunnels, PKI, remote access, site to site",
