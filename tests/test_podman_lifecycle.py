@@ -1,18 +1,25 @@
 """
 Podman integration tests of the lab lifecycle with REAL containers: the counterpart of
-`test_docker_lifecycle.py` on a host whose engine is the Podman one.
+`test_docker_lifecycle.py` with the Podman engine.
 
 Each test drives the CLI of the tree that provides the SRE package (`src/sre.py`, run with the
 current interpreter as root, and as a student for the user-mode commands), then asks Podman and
 the user manager of the sre account what is left: containers, units (the hubs and the plugs of
 the interfaces), the directory of the networks.
 
-Requirements — the module is skipped otherwise: run as root, on a host whose engine is Podman
-(`container_engine` or `container_engine_by_host` of `params.py`) and that
-`scripts/podman-setup.sh` prepared, with the switch program (`make vde-switch`), pasta, the
+Requirements — the module is skipped otherwise: run as root, the engine of the tests Podman
+(`engine_of_the_tests.py`: `SRE_TEST_ENGINE=podman`, which `make podman-tests` sets, else the
+default engine of the host), a host that allows it (`container_engines_allowed` of `params.py`)
+and that `scripts/podman-setup.sh` prepared, with the switch program (`make vde-switch`), pasta, the
 address `params.sre_host_ip` on the host (Docker's bridge has it), the images of the labs (pulled
 by the first start) and a writable directory listed in `params.authorized_src_dir` (the temporary
 labs are written there).  Excluded from `make tests`; run with `make podman-tests`.
+
+On a host whose default engine is another one, a privileged start or restore names the engine
+(`--engine podman`), and the labs a student starts or restores, which cannot name it, declare it
+(`container_engines`): the trace lab of the scenarios of `who_runs_lab.py` and the lab of the
+student's restore.  `sre wipe` is tested only where Podman is the default engine (it removes the
+projects of every engine of the host).
 """
 import io
 import ipaddress
@@ -37,20 +44,28 @@ from pathlib import Path
 import pytest
 
 from SRE import params
+from engine_of_the_tests import of_this_host
 from net_config import REMOUNT_PROC_SYS_CMD
 
-# Skipped as a whole (one line of the `-ra` summary), like the Docker lifecycle tests.  The
-# engine of the host is read here, when the module is collected: the fixture of conftest.py
-# gives every test the Kathara engine.
+# Skipped as a whole (one line of the `-ra` summary).  The engine of the tests is read here,
+# when the module is collected (the fixture of conftest.py gives every test the Kathara engine):
+# `SRE_TEST_ENGINE`, else the default engine of the host.  Only the lab test imports this file,
+# and only when that engine is Podman: a module-level skip is the right one here.
 if os.geteuid() != 0:
     pytest.skip("Podman lifecycle tests must run as root", allow_module_level=True)
 try:
-    _HOST_ENGINE = params.host_container_engine()
+    params.host_allowed_engines()
 except ValueError as e:
     pytest.skip(str(e), allow_module_level=True)
-if _HOST_ENGINE != params.container_engine_podman:
-    pytest.skip("the container engine of this host is not Podman (container_engine / container_engine_by_host)",
-                allow_module_level=True)
+DEFAULT_ENGINE, TEST_ENGINE, ENGINE_OPTIONS, _ENGINE_SKIP = of_this_host()
+if TEST_ENGINE != params.container_engine_podman:
+    pytest.skip(f"the Podman lifecycle tests run with podman, not {TEST_ENGINE}: make podman-tests "
+                "(or SRE_TEST_ENGINE=podman)", allow_module_level=True)
+if _ENGINE_SKIP:
+    pytest.skip(_ENGINE_SKIP, allow_module_level=True)
+# What a lab declares so that a start or a restore a student makes, which cannot name the engine,
+# lands on Podman all the same: nothing where Podman is the default engine of the host.
+DECLARED_ENGINES = (params.container_engine_podman,) if ENGINE_OPTIONS else ()
 
 from SRE.engine.podman_engine import PodmanEngine, lab_hash_of, project_slices  # noqa: E402
 from test_docker_lifecycle import (  # noqa: E402, F401  (no_exam: a fixture)
@@ -60,7 +75,8 @@ from test_docker_lifecycle import (  # noqa: E402, F401  (no_exam: a fixture)
     PROJECTS, R1_VLAN10, ROOT_OWNED_DIRS_CMD, SAVED_WITH_DOCKER, SHARED_LAB, SRE_PY, STUDENT, SWITCH_LAB,
     _archive_of_another_engine, _assert_instructor_project, _assert_normal_project, _assert_owned_by_sre,
     _assert_state_files, _info,
-    _lab_hash, _operations_log, _project_dirs, _sre, _sre_user, _user_public_dir, _with_inner_archive, no_exam)
+    _lab_hash, _operations_log, _project_dirs, _sre, _sre_new, _sre_user, _user_public_dir, _with_inner_archive,
+    no_exam)
 import who_runs_lab  # noqa: E402
 
 ENGINE = PodmanEngine()     # asked as root: its commands run as the sre account, like those of the CLI
@@ -274,7 +290,7 @@ def projects():
 
 def _start(projects, lab_path, *options):
     before = _project_dirs()
-    r = _sre('start', *options, '-p', str(lab_path), timeout=START_TIMEOUT)
+    r = _sre_new('start', *options, '-p', str(lab_path), timeout=START_TIMEOUT)
     assert r.returncode == 0, f"sre start failed:\n{r.stderr[-3000:]}"
     new = _project_dirs() - before
     assert len(new) == 1, f"expected exactly one new project, got {new}"
@@ -282,6 +298,18 @@ def _start(projects, lab_path, *options):
     lab_hash = _lab_hash(running_lab_name)
     projects.append((running_lab_name, lab_hash))
     return running_lab_name, lab_hash
+
+
+def _declaring_the_engine(labs_dir, lab_file):
+    """The lab *lab_file* of *labs_dir*, or where Podman is not the default engine of the host a
+    copy of it that declares the engine (`container_engines`): what a start or a restore of a
+    student, which cannot name it, then runs with."""
+    if not DECLARED_ENGINES:
+        return labs_dir / lab_file
+    copy = labs_dir / f'podman_{lab_file}'
+    copy.write_text((labs_dir / lab_file).read_text() + f'\n{params.lab_engines_attribute} = {DECLARED_ENGINES!r}\n')
+    copy.chmod(0o644)
+    return copy
 
 
 def _stop(running_lab_name, lab_hash):
@@ -299,7 +327,7 @@ def _save(running_lab_name, save_file):
 
 def _restore(projects, save_file, *options):
     before = _project_dirs()
-    r = _sre('restore', *options, str(save_file), timeout=START_TIMEOUT)
+    r = _sre_new('restore', *options, str(save_file), timeout=START_TIMEOUT)
     assert r.returncode == 0, f"sre restore failed:\n{r.stderr[-3000:]}"
     new = _project_dirs() - before
     assert len(new) == 1, f"expected exactly one new project, got {new}"
@@ -347,7 +375,7 @@ class TestStartStop:
 
     def test_the_progress_of_a_start(self, labs_dir, projects):
         """What the GUI and the web agent read on stderr."""
-        r = _sre('start', '-p', str(labs_dir / 'non_privileged.py'), timeout=START_TIMEOUT)
+        r = _sre_new('start', '-p', str(labs_dir / 'non_privileged.py'), timeout=START_TIMEOUT)
         assert r.returncode == 0, r.stderr
         events = [json.loads(line) for line in r.stderr.splitlines() if line.startswith('{')]
         created = [e for e in events if e.get('phase') == 'project']
@@ -688,7 +716,7 @@ class TestSharedDirectories:
         user may not enter: the engine removes it from inside the user namespace of the account."""
         before, projects_before = _everything(), _project_dirs()
         public_before = sorted(p.name for p in Path(params.sre_user_public_dir).iterdir())
-        r = _sre('start', '-p', str(labs_dir / 'failing_shared.py'), timeout=START_TIMEOUT)
+        r = _sre_new('start', '-p', str(labs_dir / 'failing_shared.py'), timeout=START_TIMEOUT)
         assert r.returncode != 0 and 'deliberate failure after deploy' in r.stderr, r.stderr[-3000:]
         assert _everything() == before and _project_dirs() == projects_before
         assert sorted(p.name for p in Path(params.sre_user_public_dir).iterdir()) == public_before, \
@@ -696,6 +724,9 @@ class TestSharedDirectories:
 
     def test_wipe(self, labs_dir, projects):
         """`sre wipe` removes every project of the host: the test only runs when there is none."""
+        if TEST_ENGINE != DEFAULT_ENGINE:
+            pytest.skip(f"sre wipe removes the projects of every engine of the host, and {TEST_ENGINE} is not its "
+                        f"default engine ({DEFAULT_ENGINE})")
         others = _project_dirs() | set(_containers())
         if others:
             pytest.skip(f"sre wipe would remove projects that are not the test's: {sorted(others)}")
@@ -997,7 +1028,7 @@ class TestPrivilegedMachines:
         if not params.allow_privileged_machines:
             pytest.skip("params.allow_privileged_machines is False")
         before, projects_before = _everything(), _project_dirs()
-        r = _sre('start', '-p', str(labs_dir / 'failing_privileged.py'), timeout=START_TIMEOUT)
+        r = _sre_new('start', '-p', str(labs_dir / 'failing_privileged.py'), timeout=START_TIMEOUT)
         assert r.returncode != 0 and 'deliberate failure after deploy' in r.stderr, r.stderr[-3000:]
         assert _everything() == before and _project_dirs() == projects_before
         assert _left_running() == []
@@ -1075,7 +1106,7 @@ class TestPrivilegedMachines:
 
 @pytest.fixture(scope='module')
 def lab_that_tells(labs_dir):
-    return who_runs_lab.Trace(labs_dir)
+    return who_runs_lab.Trace(labs_dir, engines=DECLARED_ENGINES)
 
 
 @pytest.fixture
@@ -1248,7 +1279,7 @@ class TestSaveRestore:
         lab_file.write_text(KEYED_LAB.replace('docker-tests-key', 'another-key'))
         try:
             before, projects_before = _everything(), _project_dirs()
-            r = _sre('restore', str(tmp_path / 'keyed.sre'))
+            r = _sre_new('restore', str(tmp_path / 'keyed.sre'))
             assert r.returncode != 0 and 'cannot decrypt' in r.stderr, (r.returncode, r.stderr[-500:])
             assert _project_dirs() == projects_before and _everything() == before
         finally:
@@ -1333,8 +1364,9 @@ class TestSaveRestore:
 
     def test_a_student_saves_and_restores(self, labs_dir, projects, tmp_path):
         """The student path: the save on the standard output, the restore from the standard
-        input; the new project is the student's."""
-        running_lab_name, lab_hash = _start(projects, labs_dir / 'non_privileged.py')
+        input; the new project is the student's.  The restore of a student cannot name the
+        engine: where Podman is not the default one, the lab declares it."""
+        running_lab_name, lab_hash = _start(projects, _declaring_the_engine(labs_dir, 'non_privileged.py'))
         assert _run(running_lab_name, 'router', 'echo marker > /root/marker')[0] == 0
         env = dict(os.environ, LOGNAME='root', SUDO_USER=STUDENT, USER_USERNAME=STUDENT)
         env.pop('SUDO_COMMAND', None)
@@ -1507,7 +1539,7 @@ class TestFailures:
     ])
     def test_a_failed_start_leaves_nothing(self, labs_dir, lab_file, said):
         before, projects_before = _everything(), _project_dirs()
-        r = _sre('start', '-p', str(labs_dir / lab_file), timeout=START_TIMEOUT)
+        r = _sre_new('start', '-p', str(labs_dir / lab_file), timeout=START_TIMEOUT)
         assert r.returncode != 0 and said in r.stderr, r.stderr[-3000:]
         if lab_file == 'missing_image.py':
             assert 'Traceback' not in r.stderr, r.stderr[-3000:]
@@ -1554,7 +1586,7 @@ class TestFailures:
                 tar.addfile(info, io.BytesIO(data))
         _with_inner_archive(tmp_path / 'p.sre', inner.getvalue(), tmp_path / 'node.sre')
         before, projects_before = _everything(), _project_dirs()
-        r = _sre('restore', str(tmp_path / 'node.sre'), timeout=START_TIMEOUT)
+        r = _sre_new('restore', str(tmp_path / 'node.sre'), timeout=START_TIMEOUT)
         assert r.returncode == 1 and 'Traceback' not in r.stderr, r.stderr[-3000:]
         assert "machine 'router': its saved files could not be put back: tar: srv/null: Cannot mknod" in r.stderr
         assert _everything() == before and _project_dirs() == projects_before

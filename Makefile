@@ -380,9 +380,10 @@ SRE_TEST_MYSQL ?= docker
 docker-tests:
 	SRE_TEST_ENGINE=kathara $(PYTEST) $(DOCKER_TESTS) $(BOTH_ENGINES_TESTS)
 
-# The same with the Podman engine: the life of a project checked on Podman itself, on a host whose
-# default engine it is (container_engine or container_engine_by_host of params.py, after `make
-# podman-setup`; as root, skipped otherwise), then the lab files of lab/sre/ as above.
+# The same with the Podman engine, on any host that allows it and has it set up
+# (container_engines_allowed of params.py, after `make podman-setup`; as root, skipped otherwise),
+# also where the default engine is Kathara: the life of a project checked on Podman itself, then
+# the lab files of lab/sre/ as above.
 podman-tests:
 	SRE_TEST_ENGINE=podman $(PYTEST) $(PODMAN_TESTS) $(BOTH_ENGINES_TESTS) ${ROOT_DIR}/tests/test_docker_labs.py
 
