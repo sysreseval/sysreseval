@@ -114,6 +114,15 @@ def run(coro):
     return asyncio.run(coro)
 
 
+def recently_active() -> float:
+    """A value of the idle clock (`Project.last_activity`, on `time.monotonic()`) that a test
+    sets to see that a request leaves it alone: one minute ago, far below the idle timeout of
+    the agent (24 h).  Never 0.0: idle_seconds() would then be the uptime of the host, and on a
+    host up for more than a day the idle reaper closed the projects while the test went on
+    (an empty list of evaluations, a 404)."""
+    return time.monotonic() - 60.0
+
+
 class TestAuth:
     def test_token_and_identity(self, tmp_path):
         async def go():
@@ -1816,11 +1825,11 @@ class TestInstructor:
                 assert (await h.client.get(f'/v1/projects/{rln}/evaluation', headers=headers(PROF))).status == 404
                 await h.client.post(f'/v1/projects/{rln}/eval', headers=headers())
                 project = h.agent.registry.require(rln)
-                project.last_activity = 0.0
+                project.last_activity = stamp = recently_active()
                 resp = await h.client.get(f'/v1/projects/{rln}/evaluation', headers=headers(PROF))
                 data = await resp.json()
                 assert resp.status == 200
-                assert project.last_activity == 0.0     # reading the results is not the student's activity
+                assert project.last_activity == stamp   # reading the results is not the student's activity
                 assert data['header'] == ['Element', 'Grade', 'Max grade']
                 assert [r['kind'] for r in data['rows']][-1] == 'mark' and any(r['kind'] == 'total' for r in data['rows'])
                 assert (data['grade'], data['max_grade'], data['mark'], data['maximum_mark']) == (4.5, 5, 18.0, 20)
@@ -1873,12 +1882,13 @@ class TestInstructor:
                 assert (await h.client.get('/v1/evaluations?lab=sre@dhcp.py', headers=headers())).status == 403
                 assert (await h.client.get('/v1/evaluations', headers=headers(PROF))).status == 400
                 assert await (await h.client.get('/v1/evaluations?lab=other/lab.py', headers=headers(PROF))).json() == []
+                stamp = recently_active()
                 for p in h.agent.registry.visible_to(PROF, all_projects=True):
-                    p.last_activity = 0.0
+                    p.last_activity = stamp
                 rows = await (await h.client.get('/v1/evaluations?lab=sre@dhcp.py', headers=headers(PROF))).json()
                 assert [(r['running_lab_name'], r['owner'], r['fullname'], r['group'], r['managed']) for r in rows] == \
                     [(alice_rln, 'alice', 'Alice A', 'INFO1', True), (bob_rln, 'bob', '', '', True)]
-                assert all(p.last_activity == 0.0 for p in h.agent.registry.visible_to(PROF, all_projects=True))   # idle clocks untouched
+                assert all(p.last_activity == stamp for p in h.agent.registry.visible_to(PROF, all_projects=True))   # idle clocks untouched
                 alice, bob = rows
                 assert (bob['last_eval'], bob['elements'], bob['parts']) == (None, None, None)
                 assert alice['last_eval']['grade'] == 4.5 and alice['last_eval']['archive'].endswith('.zst')
