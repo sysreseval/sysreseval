@@ -1,0 +1,382 @@
+{
+ "answers": {
+  "auto_eval_count": 0
+ },
+ "data": "{\"__type__\": \"srelab.Data\", \"data\": {\"ips\": {\"router_ext\": \"10.110.205.254/24\", \"router_dmz\": \"10.180.87.1/24\", \"router_int\": \"10.156.50.1/24\", \"ext1\": \"10.110.205.51/24\", \"ext2\": \"10.110.205.52/24\", \"ext3\": \"10.110.205.53/24\", \"dmz1\": \"10.180.87.101/24\", \"dmz2\": \"10.180.87.102/24\", \"int1\": \"10.156.50.10/24\", \"int2\": \"10.156.50.20/24\", \"ext1_h\": \"10.110.205.51/24\", \"ext2_h\": \"10.110.205.52/24\", \"ext3_h\": \"10.110.205.53/24\", \"router_h_ext_h\": \"10.110.205.254/24\", \"router_h_dmz_h\": \"10.180.87.1/24\", \"router_h_int_h\": \"10.156.50.1/24\", \"dmz1_h\": \"10.180.87.101/24\", \"dmz2_h\": \"10.180.87.102/24\", \"int1_h\": \"10.156.50.10/24\", \"int2_h\": \"10.156.50.20/24\"}, \"nets\": {\"ext\": \"10.110.205.0/24\", \"dmz\": \"10.180.87.0/24\", \"int\": \"10.156.50.0/24\", \"ext_h\": \"10.110.205.0/24\", \"dmz_h\": \"10.180.87.0/24\", \"int_h\": \"10.156.50.0/24\"}, \"ips6\": {}, \"nets6\": {}, \"macs\": {}, \"__current_srelab_file\": \"/var/tmp/sre-stage-review-nftables-filter2/lab/sre/_DRAFT_misc/nftables-filter2.py\"}}",
+ "outputs": {
+  "dmz1_h 3": {
+   "bash -c 'timeout 3 bash -c \"exec 3<>/dev/tcp/10.110.205.53/22\" >/dev/null 2>&1; echo RC=$?'": [
+    "RC=124\n",
+    0
+   ]
+  },
+  "dmz1_h 5": {
+   "bash -c 'timeout 3 bash -c \"exec 3<>/dev/tcp/10.180.87.1/22\" >/dev/null 2>&1; echo RC=$?'": [
+    "RC=0\n",
+    0
+   ],
+   "dig +time=2 +tries=1 +short -p 53 @10.110.205.52 ext1.lab A": [
+    "10.110.205.51\n",
+    0
+   ],
+   "ping -c 1 -W 2 10.156.50.10": [
+    "PING 10.156.50.10 (10.156.50.10) 56(84) bytes of data.\n64 bytes from 10.156.50.10: icmp_seq=1 ttl=63 time=0.383 ms\n\n--- 10.156.50.10 ping statistics ---\n1 packets transmitted, 1 received, 0% packet loss, time 0ms\nrtt min/avg/max/mdev = 0.383/0.383/0.383/0.000 ms\n",
+    0
+   ],
+   "ping -c 1 -W 2 10.180.87.1": [
+    "PING 10.180.87.1 (10.180.87.1) 56(84) bytes of data.\n64 bytes from 10.180.87.1: icmp_seq=1 ttl=64 time=0.169 ms\n\n--- 10.180.87.1 ping statistics ---\n1 packets transmitted, 1 received, 0% packet loss, time 0ms\nrtt min/avg/max/mdev = 0.169/0.169/0.169/0.000 ms\n",
+    0
+   ]
+  },
+  "dmz2_h 5": {
+   "dig +time=2 +tries=1 +short -p 53 @10.110.205.52 ext1.lab A": [
+    "10.110.205.51\n",
+    0
+   ]
+  },
+  "ext1 1": {
+   "ip -br address": [
+    "lo               UNKNOWN        127.0.0.1/8 \neth0             UP             10.110.205.51/24 \n",
+    0
+   ],
+   "nft -a list ruleset": [
+    "",
+    0
+   ],
+   "nft -j list ruleset": [
+    "{\"nftables\": [{\"metainfo\": {\"version\": \"1.1.3\", \"release_name\": \"Commodore Bullmoose #4\", \"json_schema_version\": 1}}]}\n",
+    0
+   ],
+   "nft list ruleset": [
+    "",
+    0
+   ],
+   "ss -tulnp": [
+    "Netid State  Recv-Q Send-Q Local Address:Port  Peer Address:PortProcess\nudp   UNCONN 0      0            0.0.0.0:53         0.0.0.0:*   \nudp   UNCONN 0      0         127.0.0.11:44472      0.0.0.0:*   \ntcp   LISTEN 0      128          0.0.0.0:22         0.0.0.0:*    users:((\"sshd\",pid=101,fd=6))\ntcp   LISTEN 0      256          0.0.0.0:53         0.0.0.0:*   \ntcp   LISTEN 0      5            0.0.0.0:80         0.0.0.0:*    users:((\"python3\",pid=76,fd=3))\ntcp   LISTEN 0      4096      127.0.0.11:33987      0.0.0.0:*   \ntcp   LISTEN 0      5            0.0.0.0:8080       0.0.0.0:*    users:((\"python3\",pid=76,fd=4))\ntcp   LISTEN 0      128             [::]:22            [::]:*    users:((\"sshd\",pid=101,fd=7))\n",
+    0
+   ]
+  },
+  "ext1_h 2": {
+   "nft flush ruleset": [
+    "",
+    0
+   ]
+  },
+  "ext1_h 3": {
+   "curl -s -m 3 http://10.110.205.52:80/": [
+    "SERVER=ext2\nSERVER_IP=10.110.205.52\nSERVER_PORT=80\nCLIENT_IP=10.110.205.51\nCLIENT_PORT=39768\nTTL=64\n",
+    0
+   ],
+   "curl -s -m 3 http://10.180.87.101:8080/": [
+    "SERVER=dmz1\nSERVER_IP=10.180.87.101\nSERVER_PORT=8080\nCLIENT_IP=10.110.205.51\nCLIENT_PORT=58030\nTTL=63\n",
+    0
+   ],
+   "curl -s -m 3 http://127.0.0.1:80/": [
+    "SERVER=ext1\nSERVER_IP=127.0.0.1\nSERVER_PORT=80\nCLIENT_IP=127.0.0.1\nCLIENT_PORT=38936\nTTL=64\n",
+    0
+   ],
+   "dig +time=2 +tries=1 +short -p 53 @10.110.205.52 ext1.lab A": [
+    "10.110.205.51\n",
+    0
+   ],
+   "dig +time=2 +tries=1 +short -p 53 @10.180.87.101 ext1.lab A": [
+    "10.110.205.51\n",
+    0
+   ],
+   "nft list ruleset": [
+    "",
+    0
+   ],
+   "ping -c 1 -W 2 10.110.205.52": [
+    "PING 10.110.205.52 (10.110.205.52) 56(84) bytes of data.\n64 bytes from 10.110.205.52: icmp_seq=1 ttl=64 time=0.166 ms\n\n--- 10.110.205.52 ping statistics ---\n1 packets transmitted, 1 received, 0% packet loss, time 0ms\nrtt min/avg/max/mdev = 0.166/0.166/0.166/0.000 ms\n",
+    0
+   ],
+   "ping -c 1 -W 2 10.180.87.101": [
+    "PING 10.180.87.101 (10.180.87.101) 56(84) bytes of data.\n64 bytes from 10.180.87.101: icmp_seq=1 ttl=63 time=0.235 ms\n\n--- 10.180.87.101 ping statistics ---\n1 packets transmitted, 1 received, 0% packet loss, time 0ms\nrtt min/avg/max/mdev = 0.235/0.235/0.235/0.000 ms\n",
+    0
+   ]
+  },
+  "ext1_h 4": {
+   "nft flush ruleset": [
+    "",
+    0
+   ]
+  },
+  "ext1_h 5": {
+   "bash -c 'timeout 3 bash -c \"exec 3<>/dev/tcp/10.156.50.10/80\" >/dev/null 2>&1; echo RC=$?'": [
+    "RC=0\n",
+    0
+   ],
+   "bash -c 'timeout 3 bash -c \"exec 3<>/dev/tcp/10.180.87.102/80\" >/dev/null 2>&1; echo RC=$?'": [
+    "RC=0\n",
+    0
+   ],
+   "ping -c 1 -W 2 10.156.50.10": [
+    "PING 10.156.50.10 (10.156.50.10) 56(84) bytes of data.\n64 bytes from 10.156.50.10: icmp_seq=1 ttl=63 time=0.191 ms\n\n--- 10.156.50.10 ping statistics ---\n1 packets transmitted, 1 received, 0% packet loss, time 0ms\nrtt min/avg/max/mdev = 0.191/0.191/0.191/0.000 ms\n",
+    0
+   ]
+  },
+  "ext1_h 6": {
+   "bash -c 'timeout 2 bash -c \"exec 3<>/dev/tcp/10.156.50.20/22\" >/dev/null 2>&1; echo RC=$?'": [
+    "RC=1\n",
+    0
+   ]
+  },
+  "ext1_h 8": {
+   "nft flush ruleset": [
+    "",
+    0
+   ]
+  },
+  "ext1_h 9": {
+   "bash -c 'timeout 3 bash -c \"exec 3<>/dev/tcp/10.110.205.52/25\" >/dev/null 2>&1; echo RC=$?'": [
+    "RC=0\n",
+    0
+   ],
+   "bash -c 'timeout 3 bash -c \"exec 3<>/dev/tcp/10.180.87.101/25\" >/dev/null 2>&1; echo RC=$?'": [
+    "RC=0\n",
+    0
+   ],
+   "nft list ruleset": [
+    "",
+    0
+   ]
+  },
+  "ext2_h 3": {
+   "bash -c 'timeout 3 bash -c \"exec 3<>/dev/tcp/10.110.205.53/22\" >/dev/null 2>&1; echo RC=$?'": [
+    "RC=124\n",
+    0
+   ],
+   "bash -c 'timeout 3 bash -c \"exec 3<>/dev/tcp/10.110.205.53/80\" >/dev/null 2>&1; echo RC=$?'": [
+    "RC=0\n",
+    0
+   ],
+   "bash -c 'timeout 3 bash -c \"exec 3<>/dev/tcp/10.110.205.53/8080\" >/dev/null 2>&1; echo RC=$?'": [
+    "RC=124\n",
+    0
+   ],
+   "dig +time=2 +tries=1 +short -p 53 @10.110.205.51 ext1.lab A": [
+    "10.110.205.51\n",
+    0
+   ],
+   "ping -c 1 -W 2 10.110.205.51": [
+    "PING 10.110.205.51 (10.110.205.51) 56(84) bytes of data.\n64 bytes from 10.110.205.51: icmp_seq=1 ttl=64 time=0.592 ms\n\n--- 10.110.205.51 ping statistics ---\n1 packets transmitted, 1 received, 0% packet loss, time 0ms\nrtt min/avg/max/mdev = 0.592/0.592/0.592/0.000 ms\n",
+    0
+   ]
+  },
+  "ext2_h 5": {
+   "bash -c 'timeout 3 bash -c \"exec 3<>/dev/tcp/10.110.205.254/22\" >/dev/null 2>&1; echo RC=$?'": [
+    "RC=0\n",
+    0
+   ],
+   "bash -c 'timeout 3 bash -c \"exec 3<>/dev/tcp/10.180.87.101/80\" >/dev/null 2>&1; echo RC=$?'": [
+    "RC=0\n",
+    0
+   ],
+   "bash -c 'timeout 3 bash -c \"exec 3<>/dev/tcp/10.180.87.101/8080\" >/dev/null 2>&1; echo RC=$?'": [
+    "RC=0\n",
+    0
+   ],
+   "ping -c 1 -W 2 10.110.205.254": [
+    "PING 10.110.205.254 (10.110.205.254) 56(84) bytes of data.\n64 bytes from 10.110.205.254: icmp_seq=1 ttl=64 time=0.096 ms\n\n--- 10.110.205.254 ping statistics ---\n1 packets transmitted, 1 received, 0% packet loss, time 0ms\nrtt min/avg/max/mdev = 0.096/0.096/0.096/0.000 ms\n",
+    0
+   ],
+   "ping -c 1 -W 2 10.180.87.101": [
+    "PING 10.180.87.101 (10.180.87.101) 56(84) bytes of data.\n64 bytes from 10.180.87.101: icmp_seq=1 ttl=63 time=0.183 ms\n\n--- 10.180.87.101 ping statistics ---\n1 packets transmitted, 1 received, 0% packet loss, time 0ms\nrtt min/avg/max/mdev = 0.183/0.183/0.183/0.000 ms\n",
+    0
+   ]
+  },
+  "ext3 1": {
+   "ip -br address": [
+    "lo               UNKNOWN        127.0.0.1/8 \neth0             UP             10.110.205.53/24 \n",
+    0
+   ],
+   "nft -a list ruleset": [
+    "table inet filter { # handle 2\n\tchain input { # handle 1\n\t\ttype filter hook input priority filter; policy drop;\n\t\tiif \"lo\" accept # handle 2\n\t\ttcp dport 80 accept # handle 3\n\t\tip saddr 10.156.50.0/24 tcp dport 22 accept # handle 4\n\t}\n}\n",
+    0
+   ],
+   "nft -j list ruleset": [
+    "{\"nftables\": [{\"metainfo\": {\"version\": \"1.1.3\", \"release_name\": \"Commodore Bullmoose #4\", \"json_schema_version\": 1}}, {\"table\": {\"family\": \"inet\", \"name\": \"filter\", \"handle\": 2}}, {\"chain\": {\"family\": \"inet\", \"table\": \"filter\", \"name\": \"input\", \"handle\": 1, \"type\": \"filter\", \"hook\": \"input\", \"prio\": 0, \"policy\": \"drop\"}}, {\"rule\": {\"family\": \"inet\", \"table\": \"filter\", \"chain\": \"input\", \"handle\": 2, \"expr\": [{\"match\": {\"op\": \"==\", \"left\": {\"meta\": {\"key\": \"iif\"}}, \"right\": \"lo\"}}, {\"accept\": null}]}}, {\"rule\": {\"family\": \"inet\", \"table\": \"filter\", \"chain\": \"input\", \"handle\": 3, \"expr\": [{\"match\": {\"op\": \"==\", \"left\": {\"payload\": {\"protocol\": \"tcp\", \"field\": \"dport\"}}, \"right\": 80}}, {\"accept\": null}]}}, {\"rule\": {\"family\": \"inet\", \"table\": \"filter\", \"chain\": \"input\", \"handle\": 4, \"expr\": [{\"match\": {\"op\": \"==\", \"left\": {\"payload\": {\"protocol\": \"ip\", \"field\": \"saddr\"}}, \"right\": {\"prefix\": {\"addr\": \"10.156.50.0\", \"len\": 24}}}}, {\"match\": {\"op\": \"==\", \"left\": {\"payload\": {\"protocol\": \"tcp\", \"field\": \"dport\"}}, \"right\": 22}}, {\"accept\": null}]}}]}\n",
+    0
+   ],
+   "nft list ruleset": [
+    "table inet filter {\n\tchain input {\n\t\ttype filter hook input priority filter; policy drop;\n\t\tiif \"lo\" accept\n\t\ttcp dport 80 accept\n\t\tip saddr 10.156.50.0/24 tcp dport 22 accept\n\t}\n}\n",
+    0
+   ],
+   "ss -tulnp": [
+    "Netid State  Recv-Q Send-Q Local Address:Port  Peer Address:PortProcess\nudp   UNCONN 0      0         127.0.0.11:49584      0.0.0.0:*   \ntcp   LISTEN 0      5            0.0.0.0:80         0.0.0.0:*    users:((\"python3\",pid=78,fd=3))\ntcp   LISTEN 0      128          0.0.0.0:22         0.0.0.0:*    users:((\"sshd\",pid=92,fd=6))\ntcp   LISTEN 0      4096      127.0.0.11:35459      0.0.0.0:*   \ntcp   LISTEN 0      5            0.0.0.0:8080       0.0.0.0:*    users:((\"python3\",pid=78,fd=4))\ntcp   LISTEN 0      128             [::]:22            [::]:*    users:((\"sshd\",pid=92,fd=7))\n",
+    0
+   ]
+  },
+  "ext3_h 2": {
+   "nft flush ruleset": [
+    "",
+    0
+   ],
+   "sh -c 'nft flush ruleset; echo dGFibGUgaW5ldCBmaWx0ZXIgewoJY2hhaW4gaW5wdXQgewoJCXR5cGUgZmlsdGVyIGhvb2sgaW5wdXQgcHJpb3JpdHkgZmlsdGVyOyBwb2xpY3kgZHJvcDsKCQlpaWYgImxvIiBhY2NlcHQKCQl0Y3AgZHBvcnQgODAgYWNjZXB0CgkJaXAgc2FkZHIgMTAuMTU2LjUwLjAvMjQgdGNwIGRwb3J0IDIyIGFjY2VwdAoJfQp9Cg== | base64 -d | nft -f -'": [
+    "",
+    0
+   ]
+  },
+  "ext3_h 3": {
+   "nft list ruleset": [
+    "table inet filter {\n\tchain input {\n\t\ttype filter hook input priority filter; policy drop;\n\t\tiif \"lo\" accept\n\t\ttcp dport 80 accept\n\t\tip saddr 10.156.50.0/24 tcp dport 22 accept\n\t}\n}\n",
+    0
+   ]
+  },
+  "int1 1": {
+   "cat /etc/resolv.conf": [
+    "search lab\nnameserver 10.110.205.52\noptions timeout:1 attempts:1\n",
+    0
+   ]
+  },
+  "int1_h 3": {
+   "bash -c 'timeout 3 bash -c \"exec 3<>/dev/tcp/10.110.205.53/22\" >/dev/null 2>&1; echo RC=$?'": [
+    "RC=0\n",
+    0
+   ],
+   "bash -c 'timeout 3 bash -c \"exec 3<>/dev/tcp/10.110.205.53/80\" >/dev/null 2>&1; echo RC=$?'": [
+    "RC=0\n",
+    0
+   ]
+  },
+  "int1_h 5": {
+   "bash -c 'timeout 3 bash -c \"exec 3<>/dev/tcp/10.110.205.52/8080\" >/dev/null 2>&1; echo RC=$?'": [
+    "RC=0\n",
+    0
+   ],
+   "bash -c 'timeout 3 bash -c \"exec 3<>/dev/tcp/10.156.50.1/22\" >/dev/null 2>&1; echo RC=$?'": [
+    "RC=0\n",
+    0
+   ],
+   "bash -c 'timeout 3 bash -c \"exec 3<>/dev/tcp/10.180.87.101/80\" >/dev/null 2>&1; echo RC=$?'": [
+    "RC=0\n",
+    0
+   ],
+   "dig +time=2 +tries=1 +short -p 53 @10.110.205.51 ext1.lab A": [
+    "10.110.205.51\n",
+    0
+   ],
+   "dig +time=2 +tries=1 +short -p 53 @10.110.205.52 ext1.lab A": [
+    "10.110.205.51\n",
+    0
+   ],
+   "dig +time=2 +tries=1 +short -p 53 @10.180.87.102 ext1.lab A": [
+    "10.110.205.51\n",
+    0
+   ],
+   "ping -c 1 -W 2 10.110.205.52": [
+    "PING 10.110.205.52 (10.110.205.52) 56(84) bytes of data.\n64 bytes from 10.110.205.52: icmp_seq=1 ttl=63 time=0.179 ms\n\n--- 10.110.205.52 ping statistics ---\n1 packets transmitted, 1 received, 0% packet loss, time 0ms\nrtt min/avg/max/mdev = 0.179/0.179/0.179/0.000 ms\n",
+    0
+   ],
+   "ping -c 1 -W 2 10.156.50.1": [
+    "PING 10.156.50.1 (10.156.50.1) 56(84) bytes of data.\n64 bytes from 10.156.50.1: icmp_seq=1 ttl=64 time=0.121 ms\n\n--- 10.156.50.1 ping statistics ---\n1 packets transmitted, 1 received, 0% packet loss, time 0ms\nrtt min/avg/max/mdev = 0.121/0.121/0.121/0.000 ms\n",
+    0
+   ],
+   "ping -c 1 -W 2 10.180.87.101": [
+    "PING 10.180.87.101 (10.180.87.101) 56(84) bytes of data.\n64 bytes from 10.180.87.101: icmp_seq=1 ttl=63 time=0.238 ms\n\n--- 10.180.87.101 ping statistics ---\n1 packets transmitted, 1 received, 0% packet loss, time 0ms\nrtt min/avg/max/mdev = 0.238/0.238/0.238/0.000 ms\n",
+    0
+   ]
+  },
+  "int2_h 3": {
+   "bash -c 'timeout 3 bash -c \"exec 3<>/dev/tcp/10.110.205.53/22\" >/dev/null 2>&1; echo RC=$?'": [
+    "RC=0\n",
+    0
+   ]
+  },
+  "int2_h 5": {
+   "bash -c 'timeout 3 bash -c \"exec 3<>/dev/tcp/10.156.50.1/22\" >/dev/null 2>&1; echo RC=$?'": [
+    "RC=0\n",
+    0
+   ],
+   "curl -s -m 3 http://10.110.205.51:80/": [
+    "SERVER=ext1\nSERVER_IP=10.110.205.51\nSERVER_PORT=80\nCLIENT_IP=10.156.50.20\nCLIENT_PORT=57072\nTTL=63\n",
+    0
+   ],
+   "curl -s -m 3 http://10.110.205.52:80/": [
+    "SERVER=ext2\nSERVER_IP=10.110.205.52\nSERVER_PORT=80\nCLIENT_IP=10.156.50.20\nCLIENT_PORT=50426\nTTL=63\n",
+    0
+   ]
+  },
+  "int2_h 7": {
+   "curl -s -m 3 http://10.110.205.51:80/": [
+    "SERVER=ext1\nSERVER_IP=10.110.205.51\nSERVER_PORT=80\nCLIENT_IP=10.156.50.20\nCLIENT_PORT=57074\nTTL=63\n",
+    0
+   ],
+   "curl -s -m 3 http://10.110.205.52:80/": [
+    "SERVER=ext2\nSERVER_IP=10.110.205.52\nSERVER_PORT=80\nCLIENT_IP=10.156.50.20\nCLIENT_PORT=50432\nTTL=63\n",
+    0
+   ]
+  },
+  "router 1": {
+   "ip -br address": [
+    "lo               UNKNOWN        127.0.0.1/8 \neth0             UP             10.110.205.254/24 \neth1             UP             10.180.87.1/24 \neth2             UP             10.156.50.1/24 \n",
+    0
+   ],
+   "nft -a list ruleset": [
+    "",
+    0
+   ],
+   "nft -j list ruleset": [
+    "{\"nftables\": [{\"metainfo\": {\"version\": \"1.1.3\", \"release_name\": \"Commodore Bullmoose #4\", \"json_schema_version\": 1}}]}\n",
+    0
+   ],
+   "nft list ruleset": [
+    "",
+    0
+   ],
+   "ss -tulnp": [
+    "Netid State  Recv-Q Send-Q Local Address:Port  Peer Address:PortProcess\nudp   UNCONN 0      0         127.0.0.11:38338      0.0.0.0:*   \ntcp   LISTEN 0      128          0.0.0.0:22         0.0.0.0:*    users:((\"sshd\",pid=95,fd=6))\ntcp   LISTEN 0      5            0.0.0.0:80         0.0.0.0:*    users:((\"python3\",pid=81,fd=3))\ntcp   LISTEN 0      4096      127.0.0.11:41041      0.0.0.0:*   \ntcp   LISTEN 0      5            0.0.0.0:8080       0.0.0.0:*    users:((\"python3\",pid=81,fd=4))\ntcp   LISTEN 0      128             [::]:22            [::]:*    users:((\"sshd\",pid=95,fd=7))\n",
+    0
+   ]
+  },
+  "router_h 2": {
+   "nft flush ruleset": [
+    "",
+    0
+   ]
+  },
+  "router_h 4": {
+   "nft flush ruleset": [
+    "",
+    0
+   ]
+  },
+  "router_h 5": {
+   "curl -s -m 3 http://10.110.205.52:80/": [
+    "SERVER=ext2\nSERVER_IP=10.110.205.52\nSERVER_PORT=80\nCLIENT_IP=10.110.205.254\nCLIENT_PORT=34024\nTTL=64\n",
+    0
+   ],
+   "curl -s -m 3 http://127.0.0.1:80/": [
+    "SERVER=router\nSERVER_IP=127.0.0.1\nSERVER_PORT=80\nCLIENT_IP=127.0.0.1\nCLIENT_PORT=43288\nTTL=64\n",
+    0
+   ],
+   "dig +time=2 +tries=1 +short -p 53 @10.180.87.101 ext1.lab A": [
+    "10.110.205.51\n",
+    0
+   ],
+   "nft list ruleset": [
+    "",
+    0
+   ],
+   "ping -c 1 -W 2 10.110.205.52": [
+    "PING 10.110.205.52 (10.110.205.52) 56(84) bytes of data.\n64 bytes from 10.110.205.52: icmp_seq=1 ttl=64 time=0.074 ms\n\n--- 10.110.205.52 ping statistics ---\n1 packets transmitted, 1 received, 0% packet loss, time 0ms\nrtt min/avg/max/mdev = 0.074/0.074/0.074/0.000 ms\n",
+    0
+   ],
+   "ping -c 1 -W 2 10.156.50.10": [
+    "PING 10.156.50.10 (10.156.50.10) 56(84) bytes of data.\n64 bytes from 10.156.50.10: icmp_seq=1 ttl=64 time=0.095 ms\n\n--- 10.156.50.10 ping statistics ---\n1 packets transmitted, 1 received, 0% packet loss, time 0ms\nrtt min/avg/max/mdev = 0.095/0.095/0.095/0.000 ms\n",
+    0
+   ]
+  },
+  "router_h 8": {
+   "nft flush ruleset": [
+    "",
+    0
+   ]
+  }
+ },
+ "total": [
+  12.0,
+  0.0
+ ]
+}

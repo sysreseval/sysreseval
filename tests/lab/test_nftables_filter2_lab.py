@@ -1,17 +1,19 @@
 """Offline tests of the network-firewall lab (lab/sre/_DRAFT_misc/nftables-filter2.py): data generation with the
 hidden mirror, topology, the ops of the states (echo servers, DNS servers, sshd, mail banners,
-resolvers), the multi-pass grading contract with synthetic outputs (nothing done: 0, the reference
-solution: 100 + the bonus, one firewall only, variants of the rules, a ban placed too late), the
-two phases of the hidden mirror, the texts in both languages, the instructor fragments, the stripped
-lab file and the English identifiers.
+resolvers, the solve states), the multi-pass grading contract with synthetic outputs (nothing done: 0,
+the reference solution: 100 + the bonus, a bare policy drop: the policy points only, each part alone and
+each part left out, one mistake at a time, variants of the rules, a ban placed too late), the three
+phases of the hidden mirror, the texts in both languages, the instructor fragments, the stripped lab
+file and the English identifiers, and the replay of the outputs a real project gave.
 
-No Docker: the `nft -j list ruleset` of ext1 and of the router are built from the generated data in
-the JSON shape of nftables 1.0.6, and a model of the two firewalls answers the probes as the echo
-servers / dig / bash / ping do.  The model gave, before the lab ever ran, the points a workstation
-then gave for real on 2026-11-11 (0, 100 + 6, 97 with a drop in output, 98 with one general stateful
-rule, a bonus of 3 with the ban rules placed too late); the rulesets captured that day
-(tests/mock_data/firewall/nft_json_filter2_*_live.json) are graded as they are by
-test_live_captures_get_full_marks.
+No Docker: the `nft -j list ruleset` of ext1, ext3 and the router are built from the generated data in
+the JSON shape of nftables 1.0.6, and a model of the three firewalls answers the probes as the echo
+servers / dig / bash / ping do; one switch per piece of work (_work) builds both from the same choice.
+The model gave, before the lab ever ran, the points a workstation then gave for real on 2026-11-11 (0,
+100 + 6, 97 with a drop in output, 98 with one general stateful rule, a bonus of 3 with the ban rules
+placed too late); the rulesets captured that day (tests/mock_data/firewall/nft_json_filter2_*_live.json)
+are graded as they are by test_live_captures_get_full_marks, and the outputs of whole evaluations on
+x03 (2026-12-06, tests/mock_data/nftables-filter2/) by TestReplay.
 """
 import datetime
 import importlib.util
@@ -34,6 +36,11 @@ import check_sre_translations  # noqa: E402
 import strip_instructor  # noqa: E402
 
 _LAB_PATH = _REPO / 'lab' / 'sre' / '_DRAFT_misc' / 'nftables-filter2.py'
+MOCK = _REPO / 'tests' / 'mock_data' / 'nftables-filter2'
+
+#: points of each part (part 7: the bonus), and those of its form
+PART_POINTS = {1: 5, 2: 20, 3: 12, 4: 13, 5: 20, 6: 30, 7: 6}
+FORM_POINTS = {1: 5, 2: 0, 3: 0, 4: 2, 5: 0, 6: 2, 7: 1}
 
 
 @pytest.fixture(scope='module')
@@ -125,24 +132,36 @@ def _ruleset(family, chains, rules, sets=()):
     return json.dumps({"nftables": objs})
 
 
-def _host_json(lab, d, family='inet', generic_ct=False, output='reject', policy='drop', by_name=False):
-    """ext1 after `final` (or a variant: one general stateful rule, a drop in output, iifname, two ICMP rules)."""
+def _internal(d):
+    return {"prefix": {"addr": str(d.nets.int.network_address), "len": d.nets.int.prefixlen}}
+
+
+def _host_json(lab, d, family='inet', generic_ct=False, output='reject', policy='drop', by_name=False, input_rules=True,
+               tcp_return=True, lo=True, legacy_server_rules=False):
+    """ext1 after `final` (or a variant: one general stateful rule, a drop in output, iifname, two ICMP rules, no
+    input chain, an input chain without its TCP return rule or without lo, the server rules of question 3 as they
+    were on ext1 before the server got a machine of its own)."""
     ext2 = _ip(d.ips.ext2)
-    internal = {"prefix": {"addr": str(d.nets.int.network_address), "len": d.nets.int.prefixlen}}
-    rules = [('input', [_match(_meta("iifname" if by_name else "iif"), "lo"), ACCEPT])]
-    if generic_ct:
-        rules.append(('input', [_ct("established", "related"), ACCEPT]))
-    else:
-        rules += [('input', [_match(_payload("ip", "saddr"), ext2), _match(_payload("udp", "sport"), 53), _ct("established"), ACCEPT]),
-                  ('input', [_match(_meta("l4proto"), "tcp"), _ct("established", "related"), ACCEPT])]
-    if by_name:
-        rules += [('input', [_match(_payload("icmp", "type"), "echo-request"), ACCEPT]),
-                  ('input', [_match(_payload("icmp", "type"), "echo-reply"), ACCEPT])]
-    else:
-        rules.append(('input', [_match(_payload("icmp", "type"), {"set": ["echo-reply", "echo-request"]}), ACCEPT]))
-    rules += [('input', [_match(_payload("tcp", "dport"), 80), ACCEPT]),
-              ('input', [_match(_payload("ip", "saddr"), internal), _match(_payload("tcp", "dport"), 22), ACCEPT])]
-    chains = [('input', 'input', policy)]
+    chains, rules = [], []
+    if input_rules:
+        chains.append(('input', 'input', policy))
+        if lo:
+            rules.append(('input', [_match(_meta("iifname" if by_name else "iif"), "lo"), ACCEPT]))
+        if generic_ct:
+            rules.append(('input', [_ct("established", "related"), ACCEPT]))
+        else:
+            rules.append(('input', [_match(_payload("ip", "saddr"), ext2), _match(_payload("udp", "sport"), 53),
+                                    _ct("established"), ACCEPT]))
+            if tcp_return:
+                rules.append(('input', [_match(_meta("l4proto"), "tcp"), _ct("established", "related"), ACCEPT]))
+        if by_name:
+            rules += [('input', [_match(_payload("icmp", "type"), "echo-request"), ACCEPT]),
+                      ('input', [_match(_payload("icmp", "type"), "echo-reply"), ACCEPT])]
+        else:
+            rules.append(('input', [_match(_payload("icmp", "type"), {"set": ["echo-reply", "echo-request"]}), ACCEPT]))
+        if legacy_server_rules:
+            rules += [('input', [_match(_payload("tcp", "dport"), 80), ACCEPT]),
+                      ('input', [_match(_payload("ip", "saddr"), _internal(d)), _match(_payload("tcp", "dport"), 22), ACCEPT])]
     if output:
         chains.append(('output', 'output', 'accept'))
         if by_name:      # one rule: ip daddr != ext2 tcp dport 25 reject
@@ -150,49 +169,60 @@ def _host_json(lab, d, family='inet', generic_ct=False, output='reject', policy=
         else:
             rules += [('output', [_match(_payload("ip", "daddr"), ext2), _match(_payload("tcp", "dport"), 25), ACCEPT]),
                       ('output', [_match(_payload("tcp", "dport"), 25), REJECT if output == 'reject' else DROP])]
-    return _ruleset(family, chains, rules)
+    return _ruleset(family, chains, rules) if chains else ""
+
+
+def _server_json(lab, d, family='inet', policy='drop'):
+    """ext3 after `final`: its input chain."""
+    rules = [('input', [_match(_meta("iif"), "lo"), ACCEPT]),
+             ('input', [_match(_payload("tcp", "dport"), 80), ACCEPT]),
+             ('input', [_match(_payload("ip", "saddr"), _internal(d)), _match(_payload("tcp", "dport"), 22), ACCEPT])]
+    return _ruleset(family, [('input', 'input', policy)], rules)
 
 
 def _iface(key, name):
     return _match(_meta(key), name)
 
 
-def _router_json(lab, d, family='inet', forward=True, forward_policy='drop', ban='first', by_index=False,
-                 set_name=None, banned=()):
-    """The router after `final` (or a variant: no forward chain, a forward chain that accepts, the ban rules
-    after the stateful rule or missing, iif / oif, a crafted set name, elements in the set)."""
+def _router_json(lab, d, family='inet', router_input=True, forward=True, forward_policy='drop', flows=True, ban='first',
+                 by_index=False, set_name=None, banned=()):
+    """The router after `final` (or a variant: no input chain, no forward chain, a forward chain that accepts, a
+    forward chain holding the ban rules only, the ban rules after the stateful rule or missing, iif / oif, a crafted
+    set name, elements in the set)."""
     dmz1, dmz2, ext2, int1 = (_ip(getattr(d.ips, m)) for m in ('dmz1', 'dmz2', 'ext2', 'int1'))
     iif, oif = ('iif', 'oif') if by_index else ('iifname', 'oifname')
     set_name = set_name or lab.BAN_SET
-    rules = [('input', [_iface('iif', 'lo'), ACCEPT]),
-             ('input', [_match(_meta(iif), {"set": ["eth1", "eth2"]}), _match(_payload("icmp", "type"), "echo-request"), ACCEPT]),
-             ('input', [_match(_payload("icmp", "type"), "echo-reply"), ACCEPT]),
-             ('input', [_match(_payload("ip", "saddr"), dmz1), _match(_payload("udp", "sport"), 53), _ct("established"), ACCEPT]),
-             ('input', [_iface(iif, 'eth0'), _match(_meta("l4proto"), "tcp"), _ct("established", "related"), ACCEPT]),
-             ('input', [_iface(iif, 'eth2'), _match(_payload("ip", "saddr"), int1), _match(_payload("tcp", "dport"), 22), ACCEPT])]
-    chains, sets = [('input', 'input', 'drop')], []
+    chains, rules, sets = [], [], []
+    if router_input:
+        chains.append(('input', 'input', 'drop'))
+        rules += [('input', [_iface('iif', 'lo'), ACCEPT]),
+                  ('input', [_match(_meta(iif), {"set": ["eth1", "eth2"]}), _match(_payload("icmp", "type"), "echo-request"), ACCEPT]),
+                  ('input', [_match(_payload("icmp", "type"), "echo-reply"), ACCEPT]),
+                  ('input', [_match(_payload("ip", "saddr"), dmz1), _match(_payload("udp", "sport"), 53), _ct("established"), ACCEPT]),
+                  ('input', [_iface(iif, 'eth0'), _match(_meta("l4proto"), "tcp"), _ct("established", "related"), ACCEPT]),
+                  ('input', [_iface(iif, 'eth2'), _match(_payload("ip", "saddr"), int1), _match(_payload("tcp", "dport"), 22), ACCEPT])]
     if forward:
         chains.append(('forward', 'forward', forward_policy))
-        established = ('forward', [_ct("established", "related"), ACCEPT])
+        established = [('forward', [_ct("established", "related"), ACCEPT])] if flows else []
         ban_rules = [('forward', [_iface(iif, 'eth0'), _iface(oif, 'eth2'), _match(_payload("ip", "saddr"), "@" + set_name), DROP]),
                      ('forward', [_iface(iif, 'eth0'), _iface(oif, 'eth2'), _match(_payload("tcp", "dport"), 22),
                                   {"set": {"op": "add", "elem": _payload("ip", "saddr"), "set": "@" + set_name}}])]
-        flows = [('forward', [_iface(iif, 'eth2'), _iface(oif, 'eth1'), _match(_payload("icmp", "type"), "echo-request"), ACCEPT]),
-                 ('forward', [_iface(iif, 'eth2'), _iface(oif, 'eth0'), _match(_payload("ip", "daddr"), ext2),
-                              _match(_payload("udp", "dport"), 53), ACCEPT]),
-                 ('forward', [_iface(iif, 'eth2'), _iface(oif, 'eth0'), _match(_payload("tcp", "dport"), 80), ACCEPT]),
-                 ('forward', [_match(_meta(iif), {"set": ["eth0", "eth2"]}), _iface(oif, 'eth1'), _match(_payload("ip", "daddr"), dmz1),
-                              _match(_payload("tcp", "dport"), 80), ACCEPT]),
-                 ('forward', [_iface(iif, 'eth1'), _iface(oif, 'eth0'), _match(_payload("ip", "saddr"), dmz2),
-                              _match(_payload("udp", "dport"), 53), ACCEPT]),
-                 ('forward', [_iface(iif, 'eth2'), _iface(oif, 'eth1'), _match(_payload("ip", "daddr"), dmz2),
-                              _match(_payload("udp", "dport"), 53), ACCEPT])]
+        flow_rules = [('forward', [_iface(iif, 'eth2'), _iface(oif, 'eth1'), _match(_payload("icmp", "type"), "echo-request"), ACCEPT]),
+                      ('forward', [_iface(iif, 'eth2'), _iface(oif, 'eth0'), _match(_payload("ip", "daddr"), ext2),
+                                   _match(_payload("udp", "dport"), 53), ACCEPT]),
+                      ('forward', [_iface(iif, 'eth2'), _iface(oif, 'eth0'), _match(_payload("tcp", "dport"), 80), ACCEPT]),
+                      ('forward', [_match(_meta(iif), {"set": ["eth0", "eth2"]}), _iface(oif, 'eth1'), _match(_payload("ip", "daddr"), dmz1),
+                                   _match(_payload("tcp", "dport"), 80), ACCEPT]),
+                      ('forward', [_iface(iif, 'eth1'), _iface(oif, 'eth0'), _match(_payload("ip", "saddr"), dmz2),
+                                   _match(_payload("udp", "dport"), 53), ACCEPT]),
+                      ('forward', [_iface(iif, 'eth2'), _iface(oif, 'eth1'), _match(_payload("ip", "daddr"), dmz2),
+                                   _match(_payload("udp", "dport"), 53), ACCEPT])] if flows else []
         if ban == 'first':
-            rules += ban_rules + [established] + flows
+            rules += ban_rules + established + flow_rules
         elif ban == 'last':
-            rules += [established] + flows + ban_rules
+            rules += established + flow_rules + ban_rules
         else:
-            rules += [established] + flows
+            rules += established + flow_rules
         if ban:
             # nftables 1.0.6 lists the `timeout` flag only for a set declared `flags dynamic,timeout`
             ban_set = {"name": set_name, "type": "ipv4_addr", "handle": 9, "size": 65535, "flags": ["timeout"],
@@ -200,11 +230,11 @@ def _router_json(lab, d, family='inet', forward=True, forward_policy='drop', ban
             if banned:
                 ban_set["elem"] = [{"elem": {"val": address, "expires": 40}} for address in banned]
             sets.append(ban_set)
-    return _ruleset(family, chains, rules, sets)
+    return _ruleset(family, chains, rules, sets) if chains else ""
 
 
 # ---------------------------------------------------------------------------
-# a model of the two firewalls, as the probes see them on the hidden clones
+# a model of the three firewalls, as the probes see them on the hidden clones
 # ---------------------------------------------------------------------------
 
 _CURL = re.compile(r"curl -s -m \d+ http://([0-9.]+):(\d+)/")
@@ -214,15 +244,19 @@ _PING = re.compile(r"ping -c \d+ -W \d+ ([0-9.]+)")
 
 
 class Model:
-    """host: the reference ruleset of ext1 is loaded (phase 1 only); router / forward: the input and forward
-    chains of the router (phase 2 and later); ban: 'first' (the reference), 'last' (after the stateful rule)
-    or None; generic_ct: ext1 accepts every reply; output: 'reject', 'drop' or None on ext1."""
+    """The pieces of work done, as the probes of the three phases see them.  host: the input chain of ext1
+    (question 2, probed at step 3, its output chains opened; host_tcp: with its TCP return rule, host_lo: with lo,
+    generic_ct: one general stateful rule instead of the DNS and TCP rules); output: its output chain ('reject',
+    'drop' or None, probed at step 9, its input chains opened); server: the input chain of ext3 (question 3, step
+    3); router: the input chain of the router (question 5); forward: its forward chain (question 6); ban: 'first'
+    (the reference), 'last' (after the stateful rule) or None; the router filters from step 5 to step 7."""
 
-    def __init__(self, lab, d, host=True, router=True, forward=True, ban='first', generic_ct=False, output='reject',
-                 resolver=None):
+    def __init__(self, lab, d, host=True, server=True, output='reject', router=True, forward=True, ban='first',
+                 generic_ct=False, host_tcp=True, host_lo=True, resolver=None):
         self.lab, self.d = lab, d
-        self.host, self.router, self.forward, self.ban = host, router, forward, ban
-        self.generic_ct, self.output = generic_ct, output
+        self.host, self.server, self.output = host, server, output
+        self.router, self.forward, self.ban = router, forward, ban
+        self.generic_ct, self.host_tcp, self.host_lo = generic_ct, host_tcp, host_lo
         self.resolver = resolver
         self.banned = set()
         self.owner = {_ip(getattr(d.ips, m)): m for m in lab.HOSTS}
@@ -231,20 +265,23 @@ class Model:
     def zone(self, machine):
         return self.lab.ZONE_OF.get(machine, 'router')
 
+    def router_phase(self, step):
+        return self.lab.ROUTER_PROBE_STEP <= step <= self.lab.BAN_STEP
+
     def listens(self, machine, port):
         return (port in (80, 8080) or (port == 22 and machine in self.lab.SSH_SERVERS)
                 or (port == 25 and machine in self.lab.MAIL_SERVERS))
 
     def crossing(self, src, dst, step, kind, port=None):
         """True when the forward chain lets a NEW exchange src -> dst through, and its replies back."""
-        if 'router' in (src, dst) or self.zone(src) == self.zone(dst):
-            return True
-        if not (self.forward and step >= self.lab.ROUTER_PROBE_STEP):
+        if 'router' in (src, dst) or self.zone(src) == self.zone(dst) or not self.router_phase(step):
             return True
         a, b = self.zone(src), self.zone(dst)
         if self.ban == 'first' and ((a == 'ext' and b == 'int' and src in self.banned)
                                     or (a == 'int' and b == 'ext' and dst in self.banned)):
             return False
+        if not self.forward:
+            return True
         if kind == 'icmp':
             return (a, b) == ('int', 'dmz')
         if kind == 'udp':
@@ -252,30 +289,36 @@ class Model:
         return ((a, b) == ('int', 'ext') and port == 80) or (a in ('ext', 'int') and dst == 'dmz1' and port == 80)
 
     def filters(self, machine, step):
-        """True when *machine* runs its firewall at *step*."""
+        """True when the input chain of *machine* filters at *step*."""
         if machine == 'ext1':
             return self.host and step == self.lab.HOST_PROBE_STEP
+        if machine == 'ext3':
+            return self.server and step == self.lab.HOST_PROBE_STEP
         if machine == 'router':
-            return self.router and step >= self.lab.ROUTER_PROBE_STEP
+            return self.router and self.router_phase(step)
         return False
 
     def tcp(self, src, dst, port, step):
         if src == dst:
+            if self.filters(src, step) and src == 'ext1' and not self.host_lo:
+                return 'dropped'
             return 'open' if self.listens(dst, port) else 'refused'
-        if self.filters('ext1', step) and src == 'ext1' and self.output and port == 25 and dst != 'ext2':
+        if src == 'ext1' and self.output and step == self.lab.OUTPUT_PROBE_STEP and port == 25 and dst != 'ext2':
             return 'refused' if self.output == 'reject' else 'dropped'
-        if (self.forward and step >= self.lab.ROUTER_PROBE_STEP and self.ban and port == 22
-                and self.zone(src) == 'ext' and self.zone(dst) == 'int'):
+        if self.ban and self.router_phase(step) and port == 22 and self.zone(src) == 'ext' and self.zone(dst) == 'int':
             self.banned.add(src)            # the trap: the packet reached the `add @banned` rule
         if not self.crossing(src, dst, step, 'tcp', port):
             return 'dropped'
         if self.filters(dst, step):
-            allowed = ((dst == 'ext1' and (port == 80 or (port == 22 and self.zone(src) == 'int')))
+            allowed = ((dst == 'ext3' and (port == 80 or (port == 22 and self.zone(src) == 'int')))
                        or (dst == 'router' and port == 22 and src == 'int1'))
             if not allowed:
                 return 'dropped'
-        if self.filters(src, step) and src == 'router' and self.zone(dst) != 'ext':
-            return 'dropped'                # the router only accepts the TCP replies arriving on eth0
+        if self.filters(src, step):
+            if src == 'router' and self.zone(dst) != 'ext':
+                return 'dropped'            # the router only accepts the TCP replies arriving on eth0
+            if src == 'ext1' and not (self.host_tcp or self.generic_ct):
+                return 'dropped'            # no rule lets the SYN-ACK in
         return 'open' if self.listens(dst, port) else 'refused'
 
     def dns(self, src, dst, step):
@@ -324,10 +367,10 @@ class Model:
         return None
 
 
-def _outputs(model, host_json="", router_json=""):
-    """The outputs function of _simulate for a model and the JSON of the two rulesets ('' = nothing loaded)."""
+def _outputs(model, host_json="", router_json="", server_json=""):
+    """The outputs function of _simulate for a model and the JSON of the three rulesets ('' = nothing loaded)."""
     def outputs(lab, ns, machine, command, step):
-        listings = {'ext1': host_json, 'router': router_json}
+        listings = {'ext1': host_json, 'ext3': server_json, 'router': router_json}
         if command == 'nft -j list ruleset' and machine in listings:
             return listings[machine], 0
         if command == 'nft list ruleset' and machine in listings:
@@ -339,13 +382,31 @@ def _outputs(model, host_json="", router_json=""):
     return outputs
 
 
-def _done(lab, d, **model_options):
-    """Everything done: the reference rulesets, their model, int1 asking dmz2."""
-    return _outputs(Model(lab, d, resolver=lab.DMZ_DNS, **model_options), _host_json(lab, d), _router_json(lab, d))
+def _work(lab, d, host=True, server=True, output='reject', router=True, forward=True, ban='first', generic_ct=False,
+          host_tcp=True, host_lo=True, resolver='dmz2', family='inet', by_name=False, by_index=False, banned=()):
+    """The outputs of a project where the pieces of work given are done (the reference by default): the listings
+    and the model are built from the same choice.  resolver: the DNS server of int1 (question 6 (h))."""
+    host_json = (_host_json(lab, d, family=family, generic_ct=generic_ct, output=output, by_name=by_name,
+                            input_rules=host, tcp_return=host_tcp, lo=host_lo) if (host or output) else "")
+    server_json = _server_json(lab, d, family=family) if server else ""
+    router_json = (_router_json(lab, d, family=family, router_input=router, forward=bool(forward or ban),
+                                forward_policy='drop' if forward else 'accept', flows=forward, ban=ban,
+                                by_index=by_index, banned=banned) if (router or forward or ban) else "")
+    model = Model(lab, d, host=host, server=server, output=output, router=router, forward=forward, ban=ban,
+                  generic_ct=generic_ct, host_tcp=host_tcp, host_lo=host_lo, resolver=resolver)
+    return _outputs(model, host_json, router_json, server_json)
 
 
-def _simulate(lab, data, tmp_pub_dir, outputs, instructor_mode=False, cheat=True):
-    """Multi-pass grade() like run_tests(): returns (grade, net_scheme)."""
+def _parts_done(lab, d, parts):
+    """_work for the parts *parts* done and the others untouched."""
+    return _work(lab, d, host=2 in parts, server=3 in parts, output='reject' if 4 in parts else None,
+                 router=5 in parts, forward=6 in parts, ban='first' if 7 in parts else None,
+                 resolver='dmz2' if 6 in parts else None)
+
+
+def _simulate(lab, data, tmp_pub_dir, outputs, instructor_mode=False, cheat=True, answers=None):
+    """Multi-pass grade() like run_tests(): returns (grade, net_scheme).  The answers: *answers* when given, else the
+    cheat answers of `final` (none with cheat=False)."""
     name = _running_name()
     marker = Path(params.instructor_mode_marker_filename(name))
     if instructor_mode:
@@ -361,7 +422,9 @@ def _simulate(lab, data, tmp_pub_dir, outputs, instructor_mode=False, cheat=True
         grade.grade()
         current = {(m, s): set(cmds) for (m, s), cmds in grade.get_tests().items()}
         if keys is None:
-            if cheat:
+            if answers is not None:
+                grade._answers = dict(answers)
+            elif cheat:
                 grade._answers = dict(grade.get_cheat_answers('final') or {})
         else:
             # the transplants are registered once the rulesets are known: commands only join later steps
@@ -379,6 +442,15 @@ def _simulate(lab, data, tmp_pub_dir, outputs, instructor_mode=False, cheat=True
     return grade, ns
 
 
+def _cheat(lab, data, tmp_pub_dir, states):
+    """The cheat answers of the solve states *states*, merged (each form belongs to one part)."""
+    grade, _ = _simulate(lab, data, tmp_pub_dir, _work(lab, data), cheat=False)
+    answers = {}
+    for state in states:
+        answers.update(grade.get_cheat_answers(state) or {})
+    return answers
+
+
 def _grades(grade):
     return {str(e.title): (e.grade, e.max_grade) for e in grade.get_grade_list()}
 
@@ -391,6 +463,15 @@ def _totals(grade):
 
 def _part(grade, title):
     return sum(e.grade for e in grade.get_grade_list() if str(e.grade_part) == title)
+
+
+def _parts(grade):
+    return [_part(grade, f'part{i}') for i in range(1, 8)]
+
+
+def _lost(grade):
+    """{element: points below its maximum}."""
+    return {str(e.title): e.max_grade - e.grade for e in grade.get_grade_list() if e.grade != e.max_grade}
 
 
 # ---------------------------------------------------------------------------
@@ -411,6 +492,7 @@ def test_data_generation_and_round_trip(lab, data):
         router = getattr(d.ips, f"router_{zone}")
         assert router.ip == getattr(d.nets, zone).network_address + lab.ROUTER_PARTS[zone]
         assert getattr(d.ips, f"router_h_{zone}_h") == router and getattr(d.nets, zone + '_h') == getattr(d.nets, zone)
+    assert d.ips.ext3.ip == d.nets.ext.network_address + 53
     blob = d.to_json()
     again = lab.Data.from_json(blob)
     assert again.to_json() == blob and again.ips.dmz2 == d.ips.dmz2
@@ -423,11 +505,12 @@ def test_data_generation_and_round_trip(lab, data):
 
 def test_topology_and_machines(lab, data):
     ns = lab.NetScheme(data=data, running_lab_name=_running_name())
-    visible = ['ext1', 'ext2', 'router', 'dmz1', 'dmz2', 'int1', 'int2']
+    visible = ['ext1', 'ext2', 'ext3', 'router', 'dmz1', 'dmz2', 'int1', 'int2']
     assert ns.get_machine_names() == visible + [m + '_h' for m in visible]
     nets = {n.name: n for n in ns.get_networks()}
     assert set(nets) == {'ext', 'dmz', 'int', 'ext_h', 'dmz_h', 'int_h'}
     assert all(n.mode == params.default_network_mode for n in nets.values())      # hubs: no network plugin needed
+    assert [m.name for m in nets['ext'].get_machines()] == ['ext1', 'ext2', 'ext3', 'router']
     assert [m.name for m in nets['dmz'].get_machines()] == ['dmz1', 'dmz2', 'router']
     assert [m.name for m in nets['int_h'].get_machines()] == ['int1_h', 'int2_h', 'router_h']
     assert [n.name for n in ns.get_visible_networks()] == ['ext', 'dmz', 'int']
@@ -460,14 +543,16 @@ def test_initial_ops(lab, data):
         if name in lab.MAIL_SERVERS:
             assert files['/var/lib/sre_tcp_server_25.answer'] == f"220 {name}.lab ESMTP\r\n"
         assert (_cmds(ops, 2, m) == ['systemctl start ssh']) == (name in lab.SSH_SERVERS)
+    assert lab.SSH_SERVERS == ('ext1', 'ext3', 'router')
     conf = _files(ops, 1, 'dmz2_h')['/etc/unbound/unbound.conf']
     for machine in lab.HOSTS:
         assert f'local-data: "{machine}.lab. IN A {_ip(getattr(d.ips, machine))}"' in conf
     assert f'local-data: "router-dmz.lab. IN A {_ip(d.ips.router_dmz)}"' in conf and 'local-zone: "lab." static' in conf
-    assert lab.RESOLVER == {'ext1': 'ext2', 'ext2': None, 'dmz1': None, 'dmz2': None, 'int1': 'ext2', 'int2': 'ext2',
-                            'router': 'dmz1'}
+    assert lab.RESOLVER == {'ext1': 'ext2', 'ext2': None, 'ext3': 'ext2', 'dmz1': None, 'dmz2': None, 'int1': 'ext2',
+                            'int2': 'ext2', 'router': 'dmz1'}
     for suffix in ('', '_h'):
         assert f"ip address add {d.ips.ext1} dev eth0" in _cmds(ops, 1, 'ext1' + suffix)
+        assert f"ip address add {d.ips.ext3} dev eth0" in _cmds(ops, 1, 'ext3' + suffix)
         assert f"ip route add default via {_ip(d.ips.router_dmz)}" in _cmds(ops, 1, 'dmz2' + suffix)
         assert f"ip route add default via {_ip(d.ips.router_int)}" in _cmds(ops, 1, 'int1' + suffix)
         router = _cmds(ops, 1, 'router' + suffix)
@@ -478,15 +563,17 @@ def test_initial_ops(lab, data):
 def test_final_ops(lab, data):
     ns = lab.NetScheme(data=data, running_lab_name=_running_name())
     ops = _state_ops(ns, 'final')
-    assert sorted(ops) == [(1, 'ext1'), (1, 'int1'), (1, 'router')]
-    host, router = _cmds(ops, 1, 'ext1'), _cmds(ops, 1, 'router')
-    assert host[0] == 'nft flush ruleset' and host[1:] == ns.cmds_host() and len(host) == 12
+    assert sorted(ops) == [(1, 'ext1'), (1, 'ext3'), (1, 'int1'), (1, 'router')]
+    host, server, router = _cmds(ops, 1, 'ext1'), _cmds(ops, 1, 'ext3'), _cmds(ops, 1, 'router')
+    assert host[0] == 'nft flush ruleset' and host[1:] == ns.cmds_host() and len(host) == 10
+    assert server[0] == 'nft flush ruleset' and server[1:] == ns.cmds_server() and len(server) == 6
     assert router[0] == 'nft flush ruleset' and router[1:] == ns.cmds_router() and len(router) == 20
-    assert all(c.startswith('nft ') for c in host + router)
-    text = "\n".join(host + router)
+    assert all(c.startswith('nft ') for c in host + server + router)
+    text = "\n".join(host + server + router)
     d = data
     assert f"input ip saddr {_ip(d.ips.ext2)} udp sport 53 ct state established accept" in text
-    assert f"input ip saddr {d.nets.int} tcp dport 22 accept" in text
+    assert f"input ip saddr {d.nets.int} tcp dport 22 accept" in "\n".join(server)
+    assert "tcp dport 80" not in "\n".join(host) and "tcp dport 22" not in "\n".join(host)    # the server is ext3
     assert f"output ip daddr {_ip(d.ips.ext2)} tcp dport 25 accept" in text and "output tcp dport 25 reject" in text
     assert "nft 'add rule inet filter input iifname { eth1, eth2 } icmp type echo-request accept'" in text
     assert f"input iifname eth2 ip saddr {_ip(d.ips.int1)} tcp dport 22 accept" in text
@@ -497,9 +584,39 @@ def test_final_ops(lab, data):
     assert router[-2:] == ["nft 'insert rule inet filter forward iifname eth0 oifname eth2 tcp dport 22 add @banned { ip saddr }'",
                            "nft insert rule inet filter forward iifname eth0 oifname eth2 ip saddr @banned drop"]
     # every brace and every quoted word is inside single quotes: the shell passes them to nft untouched
-    for c in host + router:
+    for c in host + server + router:
         assert ('{' in c) == c.startswith("nft '") and '"' not in c
     assert _files(ops, 1, 'int1')['/etc/resolv.conf'].splitlines()[1] == f"nameserver {_ip(d.ips.dmz2)}"
+
+
+def test_solve_state_ops(lab, data):
+    """Each solve state applies its part only: its chain destroyed and declared again, the other chains kept."""
+    ns = lab.NetScheme(data=data, running_lab_name=_running_name())
+    replace = ["nft add table inet filter"]
+    expected = {
+        'solve_part2': ('ext1', 'input', ns.cmds_host_input()),
+        'solve_part3': ('ext3', 'input', ns.cmds_server()),
+        'solve_part4': ('ext1', 'output', ns.cmds_host_output()),
+        'solve_part5': ('router', 'input', ns.cmds_router_input()),
+        'solve_part6': ('router', 'forward', ns.cmds_router_forward()),
+    }
+    for state, (machine, chain, commands) in expected.items():
+        ops = _state_ops(ns, state)
+        machines = {m for (_, m) in ops}
+        assert machines == ({machine, 'int1'} if state == 'solve_part6' else {machine}), state
+        assert _cmds(ops, 1, machine) == replace + [f"nft destroy chain inet filter {chain}"] + commands, state
+    assert _files(_state_ops(ns, 'solve_part6'), 1, 'int1')['/etc/resolv.conf'].splitlines()[1] == f"nameserver {_ip(data.ips.dmz2)}"
+    assert _state_ops(ns, 'solve_part1') == {}
+    ban = _cmds(_state_ops(ns, 'solve_part7'), 1, 'router')
+    assert ban[:2] == replace + ["nft 'add chain inet filter forward { type filter hook forward priority 0; }'"]
+    assert ban[2].startswith("nft -a list chain inet filter forward | sed -n 's/.*@banned .*# handle \\([0-9]*\\)$/\\1/p'")
+    assert ban[2].endswith("| while read h; do nft delete rule inet filter forward handle $h; done")
+    assert ban[3:] == ns.cmds_router_ban()
+    # every state but initial says what it applies, in both languages (the States menu shows it)
+    for state, method in vars(lab.NetScheme).items():
+        if getattr(method, '_is_sre_state', False) and state != 'initial':
+            description = method._sre_state_description
+            assert _text(description, 'fr') and _text(description, 'fr') != _text(description, 'en'), state
 
 
 # ---------------------------------------------------------------------------
@@ -508,7 +625,7 @@ def test_final_ops(lab, data):
 
 
 def test_grading_nothing_done(lab, data, tmp_pub_dir):
-    grade, _ = _simulate(lab, data, tmp_pub_dir, _outputs(Model(lab, data, host=False, router=False, forward=False)), cheat=False)
+    grade, _ = _simulate(lab, data, tmp_pub_dir, _parts_done(lab, data, ()), cheat=False)
     grades = _grades(grade)
     assert _totals(grade) == (0, 0), {k: v for k, v in grades.items() if v[0]}
     elements = grade.get_grade_list()
@@ -517,104 +634,171 @@ def test_grading_nothing_done(lab, data, tmp_pub_dir):
     assert sum(e.max_grade for e in elements if e.bonus) == 6
     assert [str(p.title) for p in grade.get_grade_parts()] == [f'part{i}' for i in range(1, 8)]
     tests = grade.get_tests()
-    # empty rulesets: the clones are flushed in both phases, nothing is loaded
-    for machine in ('ext1_h', 'router_h'):
-        for step in (lab.HOST_LOAD_STEP, lab.ROUTER_LOAD_STEP):
-            assert [c for c, _ in tests[(machine, step)]] == ['nft flush ruleset']
+    # empty rulesets: the clones are flushed in the three phases, nothing is loaded, no chain is opened
+    for machine, step in (('ext1_h', lab.HOST_LOAD_STEP), ('ext3_h', lab.HOST_LOAD_STEP), ('router_h', lab.HOST_LOAD_STEP),
+                          ('ext1_h', lab.ROUTER_LOAD_STEP), ('router_h', lab.ROUTER_LOAD_STEP),
+                          ('ext1_h', lab.OUTPUT_LOAD_STEP), ('router_h', lab.OUTPUT_LOAD_STEP)):
+        assert [c for c, _ in tests[(machine, step)]] == ['nft flush ruleset'], (machine, step)
 
 
 def test_grading_everything_done(lab, data, tmp_pub_dir):
-    grade, ns = _simulate(lab, data, tmp_pub_dir, _done(lab, data))
+    grade, ns = _simulate(lab, data, tmp_pub_dir, _work(lab, data))
     grades = _grades(grade)
     short = {k: v for k, v in grades.items() if v[0] != v[1]}
     assert not short, short
     assert _totals(grade) == (100, 6)
-    assert [_part(grade, f'part{i}') for i in range(1, 8)] == [5, 20, 12, 13, 20, 30, 6]
+    assert _parts(grade) == [PART_POINTS[i] for i in range(1, 8)]
     tests = grade.get_tests()
-    assert grade.max_step == lab.BAN_STEP == 7
-    # phase 1: ext1 loaded, the router open; phase 2: ext1 open, the router loaded, its fed set emptied
-    host_load = [c for c, _ in tests[('ext1_h', lab.HOST_LOAD_STEP)]]
-    assert host_load[0] == 'nft flush ruleset' and len(host_load) == 2 and 'base64 -d | nft -f -' in host_load[1]
-    assert [c for c, _ in tests[('router_h', lab.HOST_LOAD_STEP)]] == ['nft flush ruleset']
-    assert [c for c, _ in tests[('ext1_h', lab.ROUTER_LOAD_STEP)]] == ['nft flush ruleset']
-    router_load = [c for c, _ in tests[('router_h', lab.ROUTER_LOAD_STEP)]]
+    assert grade.max_step == lab.OUTPUT_PROBE_STEP == 9
+
+    def commands(machine, step):
+        return [c for c, _ in tests[(machine, step)]]
+
+    # phase 1: ext1 loaded without its output chain, ext3 loaded, the router open
+    host_load = commands('ext1_h', lab.HOST_LOAD_STEP)
+    assert host_load[0] == 'nft flush ruleset' and 'base64 -d | nft -f -' in host_load[1]
+    assert host_load[2:] == ['nft flush chain inet filter output', "nft 'chain inet filter output { policy accept; }'"]
+    server_load = commands('ext3_h', lab.HOST_LOAD_STEP)
+    assert server_load[0] == 'nft flush ruleset' and len(server_load) == 2 and 'base64 -d | nft -f -' in server_load[1]
+    assert commands('router_h', lab.HOST_LOAD_STEP) == ['nft flush ruleset']
+    # phase 2: ext1 open, the router loaded, its fed set emptied
+    assert commands('ext1_h', lab.ROUTER_LOAD_STEP) == ['nft flush ruleset']
+    router_load = commands('router_h', lab.ROUTER_LOAD_STEP)
     assert router_load[0] == 'nft flush ruleset' and 'base64 -d | nft -f -' in router_load[1]
     assert router_load[2:] == ['nft flush set inet filter banned']
+    # phase 3: ext1 loaded again without its input chain, the router open
+    output_load = commands('ext1_h', lab.OUTPUT_LOAD_STEP)
+    assert output_load[0] == 'nft flush ruleset' and output_load[1] == host_load[1]
+    assert output_load[2:] == ['nft flush chain inet filter input', "nft 'chain inet filter input { policy accept; }'"]
+    assert commands('router_h', lab.OUTPUT_LOAD_STEP) == ['nft flush ruleset']
     # nothing but the listings runs on the machines of the students
     visible = {m for (m, s) in tests if not m.endswith('_h')}
-    assert visible == {'ext1', 'router', 'int1'} and all(s == 1 for (m, s) in tests if not m.endswith('_h'))
-    assert {m for (m, s) in tests if s == lab.HOST_PROBE_STEP} == {'ext1_h', 'ext2_h', 'dmz1_h', 'int1_h', 'int2_h'}
+    assert visible == {'ext1', 'ext3', 'router', 'int1'} and all(s == 1 for (m, s) in tests if not m.endswith('_h'))
+    assert {m for (m, s) in tests if s == lab.HOST_PROBE_STEP} == {'ext1_h', 'ext3_h', 'ext2_h', 'dmz1_h', 'int1_h', 'int2_h'}
     assert {m for (m, s) in tests if s == lab.ROUTER_PROBE_STEP} == {'router_h', 'ext1_h', 'ext2_h', 'dmz1_h', 'dmz2_h',
                                                                     'int1_h', 'int2_h'}
     assert [(m, len(c)) for (m, s), c in tests.items() if s == lab.TRAP_STEP] == [('ext1_h', 1)]
     assert [(m, len(c)) for (m, s), c in tests.items() if s == lab.BAN_STEP] == [('int2_h', 2)]
+    # the listing of the clone and the two mail probes
+    assert [(m, len(c)) for (m, s), c in tests.items() if s == lab.OUTPUT_PROBE_STEP] == [('ext1_h', 3)]
 
 
-def test_one_firewall_at_a_time(lab, data, tmp_pub_dir):
-    """The two phases are independent: ext1 alone gives parts 2 to 4, the router alone parts 5 to 7."""
-    d = data
-    grade, _ = _simulate(lab, data, tmp_pub_dir, _outputs(Model(lab, d, router=False, forward=False), _host_json(lab, d)),
-                         cheat=False)
-    assert [_part(grade, f'part{i}') for i in range(1, 8)] == [0, 20, 12, 11, 0, 0, 0], _grades(grade)
-    grade, _ = _simulate(lab, data, tmp_pub_dir,
-                         _outputs(Model(lab, d, host=False, resolver=lab.DMZ_DNS), "", _router_json(lab, d)), cheat=False)
-    assert [_part(grade, f'part{i}') for i in range(1, 8)] == [0, 0, 0, 0, 20, 28, 5], _grades(grade)
-    # the input chain of the router without its forward chain: part 5 only, the transit is open
-    grade, _ = _simulate(lab, data, tmp_pub_dir,
-                         _outputs(Model(lab, d, host=False, forward=False), "", _router_json(lab, d, forward=False)), cheat=False)
-    assert [_part(grade, f'part{i}') for i in range(1, 8)] == [0, 0, 0, 0, 20, 0, 0], _grades(grade)
+def _bare_outputs(lab, d, host=False, server=False, router_input=False, forward=False):
+    """Base chains with the policy drop and no rule: every probe crossing a dropping chain fails."""
+    host_json = lab_json = ""
+    if host:
+        host_json = _ruleset('inet', [('input', 'input', 'drop')], [])
+    server_json = _ruleset('inet', [('input', 'input', 'drop')], []) if server else ""
+    chains = ([('input', 'input', 'drop')] if router_input else []) + ([('forward', 'forward', 'drop')] if forward else [])
+    lab_json = _ruleset('inet', chains, []) if chains else ""
+    owner = {_ip(getattr(d.ips, m)): m for m in lab.HOSTS}
+    owner.update({_ip(getattr(d.ips, f"router_{z}")): 'router' for z in lab.ZONES})
+
+    def blocked(src, dst, step):
+        if step == lab.HOST_PROBE_STEP:
+            return (host and 'ext1' in (src, dst)) or (server and dst == 'ext3')
+        if lab.ROUTER_PROBE_STEP <= step <= lab.BAN_STEP:
+            if router_input and 'router' in (src, dst):
+                return True
+            return forward and 'router' not in (src, dst) and lab.ZONE_OF[src] != lab.ZONE_OF[dst]
+        return False                    # step 9: the input chains of ext1 are opened
+
+    def outputs(lab_, ns, machine, command, step):
+        listings = {'ext1': host_json, 'ext3': server_json, 'router': lab_json}
+        if command == 'nft -j list ruleset' and machine in listings:
+            return listings[machine], 0
+        if command == 'cat /etc/resolv.conf':
+            return ns.resolv_conf(lab.RESOLVER['int1']), 0
+        src = lab.visible(machine)
+        for regexp, kind in ((_CURL, 'curl'), (_DIG, 'dig'), (_TCP, 'tcp'), (_PING, 'ping')):
+            m = regexp.search(command)
+            if not m:
+                continue
+            dst = src if m.group(1) == '127.0.0.1' else owner[m.group(1)]
+            bad = blocked(src, dst, step)
+            if kind == 'curl':
+                return ("", 28) if bad else (f"SERVER={dst}\nTTL=63\n", 0)
+            if kind == 'dig':
+                return ("", 9) if bad or dst not in lab.DNS_SERVERS else (_ip(d.ips.ext1) + "\n", 0)
+            if kind == 'tcp':
+                port = int(m.group(2))
+                listens = port in (80, 8080) or (port == 22 and dst in lab.SSH_SERVERS) or (port == 25 and dst in lab.MAIL_SERVERS)
+                return ("RC=124\n" if bad else ("RC=0\n" if listens else "RC=1\n")), 0
+            return ("1 packets transmitted, 0 received" if bad else "64 bytes from x"), 0
+        return "", 0
+    return outputs
 
 
-def test_host_variants(lab, data, tmp_pub_dir):
-    d = data
-    router_json = _router_json(lab, d)
-    # one general stateful rule on ext1: every DNS server is answered, the restriction of (c) is lost
-    outputs = _outputs(Model(lab, d, generic_ct=True, resolver=lab.DMZ_DNS), _host_json(lab, d, generic_ct=True), router_json)
-    grade, _ = _simulate(lab, data, tmp_pub_dir, outputs)
-    grades = _grades(grade)
-    assert grades['host_dns_restricted'] == (1, 3) and grades['host_dns_default'] == (4, 4) and _totals(grade) == (98, 6)
-    # a drop in output: blocked, but not rejected
-    outputs = _outputs(Model(lab, d, output='drop', resolver=lab.DMZ_DNS), _host_json(lab, d, output='drop'), router_json)
-    grade, _ = _simulate(lab, data, tmp_pub_dir, outputs)
-    grades = _grades(grade)
-    assert grades['out_mail_reject'] == (0, 3) and grades['out_mail_blocked'] == (3, 3) and grades['out_rule'] == (2, 2)
-    assert _totals(grade) == (97, 6)
-    # no output chain: mail goes everywhere
-    outputs = _outputs(Model(lab, d, output=None, resolver=lab.DMZ_DNS), _host_json(lab, d, output=None), router_json)
-    grade, _ = _simulate(lab, data, tmp_pub_dir, outputs)
-    assert _part(grade, 'part4') == 2 and _grades(grade)['out_mail_allowed'] == (0, 3)        # the form only
-    # other spellings: the ip family, iifname lo, two ICMP rules, one negated reject rule
-    outputs = _outputs(Model(lab, d, resolver=lab.DMZ_DNS), _host_json(lab, d, family='ip', by_name=True), router_json)
-    grade, _ = _simulate(lab, data, tmp_pub_dir, outputs)
-    assert _totals(grade) == (100, 6), {k: v for k, v in _grades(grade).items() if v[0] != v[1]}
-    # the same rules under a policy accept: ext1 does not filter, what it lets through does not count
-    outputs = _outputs(Model(lab, d, host=False, resolver=lab.DMZ_DNS), _host_json(lab, d, policy='accept'), router_json)
-    grade, _ = _simulate(lab, data, tmp_pub_dir, outputs)
-    grades = _grades(grade)
-    assert grades['host_policy_drop'] == (0, 3) and grades['host_tcp_out'] == (0, 4) and grades['host_http_open'] == (0, 4)
-    assert _part(grade, 'part2') == 1 and _part(grade, 'part3') == 0          # the DNS rule is still there
-
-
-def test_router_variants(lab, data, tmp_pub_dir):
-    d = data
-    host_json = _host_json(lab, d)
-    # iif / oif and the ip family
-    outputs = _outputs(Model(lab, d, resolver=lab.DMZ_DNS), host_json, _router_json(lab, d, family='ip', by_index=True))
-    grade, _ = _simulate(lab, data, tmp_pub_dir, outputs)
-    assert _totals(grade) == (100, 6), {k: v for k, v in _grades(grade).items() if v[0] != v[1]}
-    # the ban rules after the stateful rule: the replies of ext1 still pass
-    outputs = _outputs(Model(lab, d, ban='last', resolver=lab.DMZ_DNS), host_json, _router_json(lab, d, ban='last'))
-    grade, _ = _simulate(lab, data, tmp_pub_dir, outputs)
-    grades = _grades(grade)
-    assert grades['ban_set'] == (1, 1) and grades['ban_rules'] == (1, 2) and grades['ban_works'] == (0, 2)
-    assert _totals(grade) == (100, 3)
-    # no ban at all
-    outputs = _outputs(Model(lab, d, ban=None, resolver=lab.DMZ_DNS), host_json, _router_json(lab, d, ban=None))
+def test_a_bare_policy_drop_scores_only_the_policy(lab, data, tmp_pub_dir):
+    """The four input / forward chains with the policy drop and no rule: what they block counts only when the
+    neighbouring flow that must pass does, so only the three policy elements score (it was 29 / 100 live on x03,
+    2026-12-06, before the elements that block were tied to a flow of their own part)."""
+    outputs = _bare_outputs(lab, data, host=True, server=True, router_input=True, forward=True)
     grade, _ = _simulate(lab, data, tmp_pub_dir, outputs, cheat=False)
-    assert _part(grade, 'part7') == 0 and _totals(grade) == (91, 0)
-    assert all('flush set' not in c for (m, s), cmds in grade.get_tests().items() for c, _ in cmds)
-    # a forward chain that accepts: nothing is filtered, int1 still asks ext2
-    outputs = _outputs(Model(lab, d, forward=False), host_json, _router_json(lab, d, forward_policy='accept', ban=None))
+    scoring = {k: v for k, v in _grades(grade).items() if v[0]}
+    assert scoring == {'host_policy_drop': (3, 3), 'router_policy_drop': (3, 3), 'forward_policy_drop': (2, 2)}
+    assert _totals(grade) == (8, 0)
+
+
+@pytest.mark.parametrize('n', [1, 2, 3, 4, 5, 6, 7])
+def test_parts_are_independent(lab, data, tmp_pub_dir, n):
+    """A part done alone gives all its points and nothing to the others; left out alone, it costs its points and no
+    others.  The forms: those of the solve states of the parts done."""
+    others = [m for m in PART_POINTS if m != n]
+    grade, _ = _simulate(lab, data, tmp_pub_dir, _parts_done(lab, data, [n]),
+                         answers=_cheat(lab, data, tmp_pub_dir, [f'solve_part{n}']))
+    assert _part(grade, f'part{n}') == PART_POINTS[n], _grades(grade)
+    assert all(_part(grade, f'part{m}') == 0 for m in others), _grades(grade)
+    grade, _ = _simulate(lab, data, tmp_pub_dir, _parts_done(lab, data, others),
+                         answers=_cheat(lab, data, tmp_pub_dir, [f'solve_part{m}' for m in others]))
+    assert _part(grade, f'part{n}') == 0, _grades(grade)
+    assert all(_part(grade, f'part{m}') == PART_POINTS[m] for m in others), _grades(grade)
+    # without the forms: the points of the probes and of the rulesets only
+    grade, _ = _simulate(lab, data, tmp_pub_dir, _parts_done(lab, data, [n]), cheat=False)
+    assert _part(grade, f'part{n}') == PART_POINTS[n] - FORM_POINTS[n]
+
+
+@pytest.mark.parametrize('change, lost', [
+    ({'host_tcp': False}, {'host_tcp_out': 4}),                         # part 4 no longer pays for it (it lost 3)
+    ({'host_lo': False}, {'host_loopback': 2}),                         # nor for this (it lost 6)
+    ({'host': False}, {'host_policy_drop': 3, 'host_loopback': 2, 'host_dns_default': 4, 'host_dns_restricted': 3,
+                       'host_tcp_out': 4, 'host_ping': 4}),
+    ({'generic_ct': True}, {'host_dns_restricted': 2}),                 # every DNS server is answered
+    ({'server': False}, {'host_http_open': 4, 'host_alt_closed': 2, 'host_ssh_internal': 3, 'host_ssh_others': 3}),
+    ({'output': 'drop'}, {'out_mail_reject': 3}),
+    ({'output': None}, {'out_mail_allowed': 3, 'out_mail_blocked': 3, 'out_mail_reject': 3, 'out_rule': 2}),
+    ({'router': False}, {'router_policy_drop': 3, 'router_loopback': 1, 'router_ping_inside': 4, 'router_ping_outside': 2,
+                         'router_ping_out': 2, 'router_dns': 2, 'router_tcp_out': 2, 'router_ssh_admin': 2,
+                         'router_ssh_others': 2}),
+    ({'resolver': None}, {'forward_int_dns_dmz': 1}),
+    ({'ban': 'last'}, {'ban_rules': 1, 'ban_works': 2}),                # the replies of ext1 still pass
+    ({'ban': None}, {'ban_set': 1, 'ban_rules': 2, 'ban_works': 2}),
+])
+def test_one_thing_wrong(lab, data, tmp_pub_dir, change, lost):
+    grade, _ = _simulate(lab, data, tmp_pub_dir, _work(lab, data, **change))
+    assert _lost(grade) == lost
+
+
+def test_spellings_and_policies(lab, data, tmp_pub_dir):
+    d = data
+    # other spellings: the ip family, iifname lo, two ICMP rules, one negated reject rule, iif / oif
+    grade, _ = _simulate(lab, data, tmp_pub_dir, _work(lab, d, family='ip', by_name=True, by_index=True))
+    assert _totals(grade) == (100, 6), _lost(grade)
+    # the rules of ext1 under a policy accept: ext1 does not filter, what it lets through does not count
+    host_json = _host_json(lab, d, policy='accept')
+    outputs = _outputs(Model(lab, d, host=False, resolver=lab.DMZ_DNS), host_json, _router_json(lab, d), _server_json(lab, d))
+    grade, _ = _simulate(lab, data, tmp_pub_dir, outputs)
+    grades = _grades(grade)
+    assert grades['host_policy_drop'] == (0, 3) and grades['host_tcp_out'] == (0, 4)
+    assert _part(grade, 'part2') == 1 and _part(grade, 'part3') == 12      # the DNS rule is still there; ext3 apart
+    # the same for ext3
+    outputs = _outputs(Model(lab, d, server=False, resolver=lab.DMZ_DNS), _host_json(lab, d), _router_json(lab, d),
+                       _server_json(lab, d, policy='accept'))
+    grade, _ = _simulate(lab, data, tmp_pub_dir, outputs)
+    assert _part(grade, 'part3') == 0 and _totals(grade) == (88, 6)
+    # a forward chain that accepts: nothing is filtered, the stateful rule is there
+    outputs = _outputs(Model(lab, d, forward=False, ban=None), _host_json(lab, d),
+                       _router_json(lab, d, forward_policy='accept', ban=None), _server_json(lab, d))
     grade, _ = _simulate(lab, data, tmp_pub_dir, outputs, cheat=False)
     grades = _grades(grade)
     assert grades['forward_policy_drop'] == (0, 2) and grades['forward_established'] == (2, 2) and _part(grade, 'part6') == 2
@@ -624,20 +808,21 @@ def test_a_ban_in_progress_does_not_reach_the_clone(lab, data, tmp_pub_dir):
     """The set of the real router holds ext2 (the student was testing): the clone starts with an empty set,
     so the model, which knows nothing of that element, is right and the grade is whole."""
     d = data
-    router_json = _router_json(lab, d, banned=(_ip(d.ips.ext2),))
-    grade, _ = _simulate(lab, data, tmp_pub_dir, _outputs(Model(lab, d, resolver=lab.DMZ_DNS), _host_json(lab, d), router_json))
+    grade, _ = _simulate(lab, data, tmp_pub_dir, _work(lab, d, banned=(_ip(d.ips.ext2),)))
     assert _totals(grade) == (100, 6)
     assert [c for c, _ in grade.get_tests()[('router_h', lab.ROUTER_LOAD_STEP)]][-1] == 'nft flush set inet filter banned'
     # a set name that is not a plain identifier never reaches a shell command
     router_json = _router_json(lab, d, set_name='x;reboot')
-    grade, _ = _simulate(lab, data, tmp_pub_dir, _outputs(Model(lab, d, resolver=lab.DMZ_DNS), _host_json(lab, d), router_json))
+    outputs = _outputs(Model(lab, d, resolver=lab.DMZ_DNS), _host_json(lab, d), router_json, _server_json(lab, d))
+    grade, _ = _simulate(lab, data, tmp_pub_dir, outputs)
     commands = [c for (m, s), cmds in grade.get_tests().items() for c, _ in cmds]
     assert not any('reboot' in c for c in commands) and not any('flush set' in c for c in commands)
 
 
 def test_live_captures_get_full_marks(lab, tmp_pub_dir, monkeypatch):
-    """The rulesets `final` left on ext1 and on the router of a real project (the router with the address of
-    ext1 in its set: a ban in progress), graded with the addresses of that project."""
+    """The rulesets `final` left on ext1 and on the router of a real project on 2026-11-11 (the router with the
+    address of ext1 in its set: a ban in progress; ext1 still with the server rules of question 3, which had no
+    machine of its own then), graded with the addresses of that project and the server of ext3 built here."""
     captured = [lab.IPv4Network(n) for n in ('172.31.243.0/24', '10.230.6.0/24', '192.168.147.0/24')]
     monkeypatch.setattr(lab, 'random_ipv4networks', lambda **kwargs: captured)
     d = lab.Data.generate()
@@ -647,9 +832,11 @@ def test_live_captures_get_full_marks(lab, tmp_pub_dir, monkeypatch):
     host_json = (mock / 'nft_json_filter2_host_live.json').read_text()
     router_json = (mock / 'nft_json_filter2_router_live.json').read_text()
     assert '"expires"' in router_json
-    grade, ns = _simulate(lab, d, tmp_pub_dir, _outputs(Model(lab, d, resolver=lab.DMZ_DNS), host_json, router_json))
-    assert _totals(grade) == (100, 6), {k: v for k, v in _grades(grade).items() if v[0] != v[1]}
+    outputs = _outputs(Model(lab, d, resolver=lab.DMZ_DNS), host_json, router_json, _server_json(lab, d))
+    grade, ns = _simulate(lab, d, tmp_pub_dir, outputs)
+    assert _totals(grade) == (100, 6), _lost(grade)
     assert [c for c, _ in grade.get_tests()[('router_h', lab.ROUTER_LOAD_STEP)]][-1] == 'nft flush set inet filter banned'
+
     # the builder of this file gives the same JSON as nft for the reference solution (the handles apart)
     def shape(text):
         objects = json.loads(text)['nftables']
@@ -657,12 +844,56 @@ def test_live_captures_get_full_marks(lab, tmp_pub_dir, monkeypatch):
         sets = [{k: v for k, v in o['set'].items() if k not in ('handle', 'elem')} for o in objects if 'set' in o]
         chains = [{k: v for k, v in o['chain'].items() if k != 'handle'} for o in objects if 'chain' in o]
         return rules, sets, chains
-    assert shape(_host_json(lab, d)) == shape(host_json)
+    assert shape(_host_json(lab, d, legacy_server_rules=True)) == shape(host_json)
     assert shape(_router_json(lab, d)) == shape(router_json)
 
 
+class TestReplay:
+    """The outputs the grader read on x03 (2026-12-06, Kathara on Docker, base13 1.38, nftables 1.1.3), extracted from
+    the evaluation archives by live_review.py: tests/mock_data/nftables-filter2/<run>.json = {"data": the project's
+    data_json, "outputs": {"<machine> <step>": {"<command>": [stdout, exit code]}}, "answers": by question hash,
+    "total": [points, bonus]}."""
+
+    @staticmethod
+    def _replay(lab, run):
+        captured = json.loads((MOCK / f'{run}.json').read_text())
+        stored = json.loads(captured['data'])
+        stored['__type__'] = f"{lab.Data.__module__}.{lab.Data.__qualname__}"   # the lab ran as `srelab`
+        data = lab.Data.from_json(json.dumps(stored))
+
+        def outputs(lab_, ns, machine, command, step):
+            out, code = captured['outputs'][f"{machine} {step}"][command]
+            return out, code
+
+        answers = {k: v for k, v in captured['answers'].items() if k != 'auto_eval_count'}
+        return data, outputs, answers, captured
+
+    def test_untouched(self, lab, tmp_pub_dir):
+        data, outputs, answers, captured = self._replay(lab, 'untouched')
+        grade, _ = _simulate(lab, data, tmp_pub_dir, outputs, answers=answers)
+        assert _totals(grade) == (0, 0) == tuple(captured['total'])
+
+    def test_final(self, lab, tmp_pub_dir):
+        data, outputs, answers, captured = self._replay(lab, 'final')
+        grade, _ = _simulate(lab, data, tmp_pub_dir, outputs, answers=answers)
+        assert _lost(grade) == {} and _totals(grade) == (100, 6) == tuple(captured['total'])
+
+    def test_final_without_the_forms(self, lab, tmp_pub_dir):
+        data, outputs, _, _ = self._replay(lab, 'final')
+        grade, _ = _simulate(lab, data, tmp_pub_dir, outputs, cheat=False)
+        assert _lost(grade) == {'q_before_typed': 4, 'q_before': 1, 'q_output': 2, 'q_forward': 2, 'q_ban': 1}
+
+    @pytest.mark.parametrize('n', [1, 2, 3, 4, 5, 6, 7])
+    def test_solve_states(self, lab, tmp_pub_dir, n):
+        """Each solve state applied alone on a fresh project of x03: its own part full, the others at 0."""
+        data, outputs, answers, captured = self._replay(lab, f'solve_part{n}')
+        grade, _ = _simulate(lab, data, tmp_pub_dir, outputs, answers=answers)
+        assert _parts(grade) == [PART_POINTS[i] if i == n else 0 for i in range(1, 8)], _grades(grade)
+        assert sum(_totals(grade)) == PART_POINTS[n] == sum(captured['total'])
+
+
 def test_form_answers(lab, data, tmp_pub_dir):
-    grade, _ = _simulate(lab, data, tmp_pub_dir, _done(lab, data))
+    grade, _ = _simulate(lab, data, tmp_pub_dir, _work(lab, data))
     forms = [q for q in grade.get_questions_ordered() if getattr(q, 'fields', None)]
     assert [[f['name'] for f in q.fields] for q in forms] == [['ttl', 'client_ip', 'resolver', 'ruleset'],
                                                              ['with_drop', 'with_reject'],
@@ -688,14 +919,14 @@ def test_only_choice_answers_are_exo_only(lab, data, tmp_pub_dir):
     # an answer picked from a short list is hidden from the self-evaluation (every choice could be
     # tried), a typed answer is not
     choices = {'q_before', 'q_output', 'q_forward', 'q_ban'}
-    grade, _ = _simulate(lab, data, tmp_pub_dir, _done(lab, data))
+    grade, _ = _simulate(lab, data, tmp_pub_dir, _work(lab, data))
     for e in grade.get_grade_list():
         expected = params.EXO_EVAL_SCOPE if str(e.title) in choices else params.BOTH_EVAL_SCOPE
         assert e.scope == expected, e.title
 
 
 def test_cheat_answers_fill_every_form(lab, data, tmp_pub_dir):
-    grade, _ = _simulate(lab, data, tmp_pub_dir, _done(lab, data))
+    grade, _ = _simulate(lab, data, tmp_pub_dir, _work(lab, data))
     cheat = grade.get_cheat_answers('final')
     forms = [q for q in grade.get_questions_ordered() if getattr(q, 'fields', None)]
     assert len(forms) == 4
@@ -708,6 +939,12 @@ def test_cheat_answers_fill_every_form(lab, data, tmp_pub_dir):
                 assert answers[field['name']] in field['choices'], (field['name'], answers[field['name']])
             elif 'regex' in field:
                 assert re.fullmatch(field['regex'], answers[field['name']]), (field['name'], answers[field['name']])
+    # each solve state fills the form of its own part, as final does, and no other
+    for state, form in (('solve_part1', forms[0]), ('solve_part4', forms[1]), ('solve_part6', forms[2]),
+                        ('solve_part7', forms[3])):
+        assert grade.get_cheat_answers(state) == {form.question_hash: cheat[form.question_hash]}, state
+    for state in ('solve_part2', 'solve_part3', 'solve_part5'):
+        assert not grade.get_cheat_answers(state), state
 
 
 # ---------------------------------------------------------------------------
@@ -724,7 +961,7 @@ _SUB_TAGS = ['matrix', 'hook-list', 'three-paths', 'chain-roles', 'families', 'f
 
 @pytest.mark.parametrize('lang', ['fr', 'en'])
 def test_texts_and_instructor_fragments(lab, data, tmp_pub_dir, lang):
-    grade, ns = _simulate(lab, data, tmp_pub_dir, _done(lab, data), instructor_mode=True)
+    grade, ns = _simulate(lab, data, tmp_pub_dir, _work(lab, data), instructor_mode=True)
     info = _text(ns.informations, lang)
     assert info.count('\n## ') == len(_TAGS) and 'ct state established,related' in info and '@banned' in info
     for value in (data.nets.ext, data.nets.dmz, data.nets.int, data.ips.ext2.ip):
@@ -758,10 +995,11 @@ def test_texts_and_instructor_fragments(lab, data, tmp_pub_dir, lang):
     all_text = info + "".join(_text(q.description, lang) for q in questions)
     assert "{'" not in all_text and not re.search(r"(?<!@@)\{[a-z_0-9]+\}", all_text)
     first = _text(questions[0].description, lang)
-    for value in (data.nets.ext, data.nets.dmz, data.nets.int, data.ips.ext1.ip, data.ips.dmz2.ip, data.ips.int2.ip,
-                  data.ips.router_ext.ip, data.ips.router_dmz.ip, data.ips.router_int.ip):
+    for value in (data.nets.ext, data.nets.dmz, data.nets.int, data.ips.ext1.ip, data.ips.ext3.ip, data.ips.dmz2.ip,
+                  data.ips.int2.ip, data.ips.router_ext.ip, data.ips.router_dmz.ip, data.ips.router_int.ip):
         assert str(value) in first
-    for cmd in ns.cmds_host() + ns.cmds_router():
+    assert '`ext3`' in _text(questions[3].description, lang) and 'ext1' not in _text(questions[3].title, lang)
+    for cmd in ns.cmds_host() + ns.cmds_server() + ns.cmds_router():
         assert cmd in all_text, cmd                        # every command of the solution is in a question text
     for e in grade.get_grade_list():
         desc = _text(e.description, lang)
@@ -769,7 +1007,7 @@ def test_texts_and_instructor_fragments(lab, data, tmp_pub_dir, lang):
     for part in grade.get_grade_parts():
         assert _text(part.description, lang).startswith('Partie' if lang == 'fr' else 'Part ')
     # the student's view: no instructor fragment, no hidden machine, the ban commands still given
-    grade2, ns2 = _simulate(lab, data, tmp_pub_dir, _done(lab, data), instructor_mode=False)
+    grade2, ns2 = _simulate(lab, data, tmp_pub_dir, _work(lab, data), instructor_mode=False)
     student_text = _text(ns2.informations, lang) + "".join(_text(q.description, lang) for q in grade2.get_questions_ordered())
     assert not has_instructor(student_text) and 'Solution' not in student_text
     assert '_h`' not in student_text and 'ext1_h' not in student_text and 'router_h' not in student_text
@@ -780,7 +1018,7 @@ def test_texts_and_instructor_fragments(lab, data, tmp_pub_dir, lang):
 
 
 def test_french_and_english_differ(lab, data, tmp_pub_dir):
-    grade, ns = _simulate(lab, data, tmp_pub_dir, _done(lab, data), instructor_mode=True)
+    grade, ns = _simulate(lab, data, tmp_pub_dir, _work(lab, data), instructor_mode=True)
     texts = [ns.informations] + [q.description for q in grade.get_questions_ordered()]
     texts += [q.title for q in grade.get_questions_ordered()] + [e.description for e in grade.get_grade_list()]
     for text in texts:
@@ -794,6 +1032,7 @@ def test_french_and_english_differ(lab, data, tmp_pub_dir):
         assert fields == form_spec.form_fields(_text(q.description, 'en'))
         with_fields += bool(fields)
     assert with_fields == 4
+    assert 'device' not in _text(grade.get_questions_ordered()[7].description, 'en')     # a dispositif is a setup
 
 
 def test_stripped_lab_file(lab):
@@ -823,4 +1062,5 @@ def test_english_identifiers(lab, data):
     bad = [n for n in names if french.search(n)]
     assert not bad, bad
     own_states = [n for n, v in vars(lab.NetScheme).items() if getattr(v, '_is_sre_state', False)]
-    assert sorted(own_states) == ['final', 'initial']       # save / restore are the empty lifecycle states of NetScheme0
+    # save / restore are the empty lifecycle states of NetScheme0
+    assert sorted(own_states) == ['final', 'initial'] + [f'solve_part{i}' for i in range(1, 8)]

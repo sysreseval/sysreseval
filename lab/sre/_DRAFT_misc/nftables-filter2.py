@@ -1,11 +1,12 @@
 """Network firewall lab (TP3 "Parefeu 2" of the R306 course, converted from the iptables / Marionnet
 handout to nftables): a router between three zones (the outside ``ext``, a DMZ ``dmz`` and the
-internal network ``int``) and two firewalls written by the students, question after question:
+internal network ``int``) and three firewalls written by the students, question after question:
 
-* on ``ext1``, a host firewall: the ``input`` chain of a client (default policy ``drop``, the
+* on ``ext1``, a workstation: the ``input`` chain of a client (default policy ``drop``, the
   loopback, the replies of its own DNS server only, the TCP connections it opens, pings both
-  ways), then of a server (HTTP for everybody, SSH for the internal network only), then the
-  ``output`` chain (outgoing mail: ``drop``, ``reject``, one authorised server);
+  ways), then the ``output`` chain (outgoing mail: ``drop``, ``reject``, one authorised server);
+* on ``ext3``, a server: its ``input`` chain (HTTP for everybody, SSH for the internal network
+  only), a machine of its own so that the server part does not rest on the client part;
 * on ``router``, the ``input`` chain protecting the router itself (pings from the inside zones
   only, its own DNS and TCP requests, SSH from one machine by interface and address) and the
   ``forward`` chain filtering what crosses it (policy ``drop``, the stateful rule, one rule per
@@ -17,25 +18,32 @@ Topology::
 
     ext1 ---+                              +--- dmz1
     ext2 ---+-- [ext] -- eth0 router eth1 -- [dmz] --+--- dmz2
-                              eth2
+    ext3 ---+                 eth2
                                 |
                               [int] --+--- int1
                                       +--- int2
 
 Every machine runs the echo server of ``lib/server_echo.py`` (HTTP on TCP 80 and 8080); ``ext1``,
-``ext2``, ``dmz1`` and ``dmz2`` run a DNS server (unbound, the static zone ``lab.``), ``ext1`` and
-``router`` an SSH server, ``ext2``, ``dmz1`` and ``dmz2`` a banner server on TCP 25.  Names are
-resolved by DNS only (``/etc/resolv.conf``: ``ext1``, ``int1``, ``int2`` ask ``ext2``, ``router``
-asks ``dmz1``), so a firewall that forgets the DNS breaks every command given a name.
+``ext2``, ``dmz1`` and ``dmz2`` run a DNS server (unbound, the static zone ``lab.``), ``ext1``,
+``ext3`` and ``router`` an SSH server, ``ext2``, ``dmz1`` and ``dmz2`` a banner server on TCP 25.
+Names are resolved by DNS only (``/etc/resolv.conf``: ``ext1``, ``ext3``, ``int1``, ``int2`` ask
+``ext2``, ``router`` asks ``dmz1``), so a firewall that forgets the DNS breaks every command given a
+name.
 
-Grading uses the "hidden mirror" of ``lib/hidden_mirror.py`` / ``lib/firewall.py`` in two phases,
-because the two firewalls would hide each other: the ruleset of ``ext1`` is loaded on its hidden
-clone and probed while the clone of the router is open (steps 2 and 3), then the clone of ``ext1``
-is flushed, the ruleset of ``router`` is loaded on its clone and probed (steps 4 and 5); steps 6
-and 7 trigger the ban of the bonus part and check it.  What a ruleset *says* is read from
-``nft -j list ruleset``, what it *does* from the probes.  The ``final`` state applies the reference
-solution.  Texts are French (``tr()``) with their English translation in ``_TRANSLATIONS``,
-identifiers English.
+Grading uses the "hidden mirror" of ``lib/hidden_mirror.py`` / ``lib/firewall.py`` in three phases,
+so that each part is graded on what it configures alone (the firewalls of ``ext1`` and of the router
+would hide each other, and so would the input and output chains of ``ext1``): the rulesets of
+``ext1`` (its output chains emptied and opened) and of ``ext3`` are loaded on their hidden clones and
+probed while the clone of the router is open (steps 2 and 3); the clone of ``ext1`` is flushed, the
+ruleset of ``router`` is loaded on its clone and probed (steps 4 and 5); steps 6 and 7 trigger the ban
+of the bonus part and check it; the ruleset of ``ext1`` is loaded again with its input chains emptied
+and opened, the clone of the router flushed, and its output chain is probed (steps 8 and 9).  What a
+firewall lets through counts once its policy drops, what it blocks only when the neighbouring flow
+that must pass does: a bare ``policy drop`` is worth the policy points alone.  What a ruleset *says*
+is read from ``nft -j list ruleset``, what it *does* from the probes.  States: ``initial``;
+``solve_part1`` to ``solve_part7``, each applying the solution of its own part (its chain replaced,
+the other chains kept) with its form; ``final``, the whole reference solution.  Texts are French
+(``tr()``) with their English translation in ``_TRANSLATIONS``, identifiers English.
 """
 from dataclasses import dataclass
 from ipaddress import IPv4Interface, IPv4Network, ip_address
@@ -61,12 +69,13 @@ allow_self_grade = True
 no_mark_on_self_grade = True
 delay_between_self_grade = 60
 export_kathara_project = True
-# An evaluation runs seven steps and waits for the probes the firewalls must block.
+# An evaluation runs nine steps and waits for the probes the firewalls must block.
 eval_interval_without_exam_mode = 180
 eval_before_exit = True
 record_sessions = False
 
-HOST = 'ext1'                   # the machine whose input and output chains the students write (questions 2 to 4)
+HOST = 'ext1'                   # the machine whose input and output chains the students write (questions 2 and 4)
+SERVER = 'ext3'                 # the server whose input chain they write (question 3)
 ROUTER = 'router'               # the router whose input and forward chains they write (questions 5 to 7)
 MIRROR = '_h'                   # suffix of the hidden clones (hidden_mirror.expand_topology)
 FAMILY, TABLE = 'inet', 'filter'                    # the table of the reference solution, on both machines
@@ -76,10 +85,11 @@ HTTP_PORT, ALT_PORT = 80, 8080                      # the echo server of every m
 HTTP_PORTS = (HTTP_PORT, ALT_PORT)
 DNS_PORT, SSH_PORT, MAIL_PORT = 53, 22, 25
 DNS_SERVERS = ('ext1', 'ext2', 'dmz1', 'dmz2')      # unbound, the static zone DOMAIN
-SSH_SERVERS = (HOST, ROUTER)                        # sshd
+SSH_SERVERS = (HOST, SERVER, ROUTER)                # sshd
 MAIL_SERVERS = ('ext2', 'dmz1', 'dmz2')             # a banner server on MAIL_PORT
 #: the DNS server of /etc/resolv.conf at start (None: the machine itself)
-RESOLVER = {'ext1': 'ext2', 'ext2': None, 'dmz1': None, 'dmz2': None, 'int1': 'ext2', 'int2': 'ext2', ROUTER: 'dmz1'}
+RESOLVER = {'ext1': 'ext2', 'ext2': None, 'ext3': 'ext2', 'dmz1': None, 'dmz2': None, 'int1': 'ext2', 'int2': 'ext2',
+            ROUTER: 'dmz1'}
 HOST_DNS = RESOLVER[HOST]       # question 2: the only server whose DNS replies ext1 accepts
 MAIL_ALLOWED = 'ext2'           # question 4: the only server ext1 may reach on MAIL_PORT
 SSH_ADMIN = 'int1'              # question 5: the only machine allowed on the SSH server of the router
@@ -92,25 +102,26 @@ DNS_NAME = 'ext1'               # the name the DNS probes ask (every server know
 HOST_LOAD_STEP, HOST_PROBE_STEP = 2, 3              # the ruleset of ext1 on its clone, then its probes
 ROUTER_LOAD_STEP, ROUTER_PROBE_STEP = 4, 5          # the clone of ext1 flushed, the ruleset of the router, its probes
 TRAP_STEP, BAN_STEP = 6, 7                          # the SSH attempt that bans its source, then the checks
+OUTPUT_LOAD_STEP, OUTPUT_PROBE_STEP = 8, 9          # ext1's ruleset again without its input chains, then its output probes
 PROBE_TIMEOUT = 3               # bash /dev/tcp connection timeout: a dropped SYN is declared after that
 HTTP_TIMEOUT = 3                # curl -m
 DIG_TIMEOUT = 3                 # dig +time=2
-HOSTS = ('ext1', 'ext2', 'dmz1', 'dmz2', 'int1', 'int2')   # single-homed machines (the router has router_<zone>)
+HOSTS = ('ext1', 'ext2', 'ext3', 'dmz1', 'dmz2', 'int1', 'int2')   # single-homed machines (the router has router_<zone>)
 ZONES = ('ext', 'dmz', 'int')
-ZONE_OF = {'ext1': 'ext', 'ext2': 'ext', 'dmz1': 'dmz', 'dmz2': 'dmz', 'int1': 'int', 'int2': 'int'}
+ZONE_OF = {'ext1': 'ext', 'ext2': 'ext', 'ext3': 'ext', 'dmz1': 'dmz', 'dmz2': 'dmz', 'int1': 'int', 'int2': 'int'}
 ROUTER_IFACES = {'ext': EXT_IF, 'dmz': DMZ_IF, 'int': INT_IF}
 #: host part of every address (the handout: ext1 .51, dmz1 .101, int1 .10, the router .254 outside and .1 inside)
-HOST_PARTS = {'ext1': 51, 'ext2': 52, 'dmz1': 101, 'dmz2': 102, 'int1': 10, 'int2': 20}
+HOST_PARTS = {'ext1': 51, 'ext2': 52, 'ext3': 53, 'dmz1': 101, 'dmz2': 102, 'int1': 10, 'int2': 20}
 ROUTER_PARTS = {'ext': 254, 'dmz': 1, 'int': 1}
 
 # The visible topology and its hidden mirror (clones ext1_h ... router_h on ext_h / dmz_h / int_h).
 _TOPOLOGY = {
-    'ext': {'ext1': 0, 'ext2': 0, ROUTER: 0},
+    'ext': {'ext1': 0, 'ext2': 0, 'ext3': 0, ROUTER: 0},
     'dmz': {'dmz1': 0, 'dmz2': 0, ROUTER: 1},
     'int': {'int1': 0, 'int2': 0, ROUTER: 2},
 }
 _SPECS = {
-    'ext1': {'color': 'lightblue'}, 'ext2': {'color': 'lightgrey'},
+    'ext1': {'color': 'lightblue'}, 'ext2': {'color': 'lightgrey'}, 'ext3': {'color': 'lightblue'},
     ROUTER: {'color': 'lightgreen'},
     'dmz1': {'color': 'moccasin'}, 'dmz2': {'color': 'moccasin'},
     'int1': {}, 'int2': {},
@@ -1064,9 +1075,12 @@ Supprimez la règle de trace quand vous avez fini.
                 f"nft add rule {FAMILY} {TABLE} input meta l4proto tcp ct state established,related accept",
                 f"nft 'add rule {FAMILY} {TABLE} input icmp type {{ echo-request, echo-reply }} accept'"]
 
-    def cmds_host_server(self) -> List[str]:
-        """Question 3: the services of ext1 (HTTP for everybody, SSH for the internal network)."""
-        return [f"nft add rule {FAMILY} {TABLE} input tcp dport {HTTP_PORT} accept",
+    def cmds_server(self) -> List[str]:
+        """Question 3: the input chain of the server ext3 (HTTP for everybody, SSH for the internal network)."""
+        return [f"nft add table {FAMILY} {TABLE}",
+                f"nft 'add chain {FAMILY} {TABLE} input {{ type filter hook input priority 0; policy drop; }}'",
+                f"nft add rule {FAMILY} {TABLE} input iif lo accept",
+                f"nft add rule {FAMILY} {TABLE} input tcp dport {HTTP_PORT} accept",
                 f"nft add rule {FAMILY} {TABLE} input ip saddr {self.data.nets.int} tcp dport {SSH_PORT} accept"]
 
     def cmds_host_output(self) -> List[str]:
@@ -1076,8 +1090,8 @@ Supprimez la règle de trace quand vous avez fini.
                 f"nft add rule {FAMILY} {TABLE} output tcp dport {MAIL_PORT} reject"]
 
     def cmds_host(self) -> List[str]:
-        """The whole reference solution of ext1, in question order."""
-        return self.cmds_host_input() + self.cmds_host_server() + self.cmds_host_output()
+        """The whole reference solution of ext1 (questions 2 and 4), in question order."""
+        return self.cmds_host_input() + self.cmds_host_output()
 
     def cmds_router_input(self) -> List[str]:
         """Question 5: the input chain of the router."""
@@ -1181,10 +1195,65 @@ Supprimez la règle de trace quand vous avez fini.
                             "/etc/pam.d/sshd")
                 self.cmd(m, "systemctl start ssh", step=2)
 
-    @sre_state(user_allowed=False)
+    def _replace_chain(self, machine: str, chain: str, commands: List[str]):
+        """*commands* (the table, the chain *chain*, its rules) on *machine* in place of the chain of that name, the
+        other chains of the table kept: a solve state applied alone, after another one, or again."""
+        self.cmd(machine, f"nft add table {FAMILY} {TABLE}")
+        self.cmd(machine, f"nft destroy chain {FAMILY} {TABLE} {chain}")
+        for c in commands:
+            self.cmd(machine, c)
+
+    @sre_state(user_allowed=False, description=tr("Partie 1 : le formulaire rempli (rien à configurer)",
+                                                  en="Part 1: the form filled in (nothing to configure)"))
+    def solve_part1(self):
+        """Question 1 only looks at the machines: the state fills its form (its cheat answers)."""
+
+    @sre_state(user_allowed=False, description=tr("Partie 2 : la chaîne input de ext1",
+                                                  en="Part 2: the input chain of ext1"))
+    def solve_part2(self):
+        self._replace_chain(HOST, 'input', self.cmds_host_input())
+
+    @sre_state(user_allowed=False, description=tr("Partie 3 : la chaîne input du serveur ext3",
+                                                  en="Part 3: the input chain of the server ext3"))
+    def solve_part3(self):
+        self._replace_chain(SERVER, 'input', self.cmds_server())
+
+    @sre_state(user_allowed=False, description=tr("Partie 4 : la chaîne output de ext1 et le formulaire",
+                                                  en="Part 4: the output chain of ext1 and the form"))
+    def solve_part4(self):
+        self._replace_chain(HOST, 'output', self.cmds_host_output())
+
+    @sre_state(user_allowed=False, description=tr("Partie 5 : la chaîne input de router",
+                                                  en="Part 5: the input chain of router"))
+    def solve_part5(self):
+        self._replace_chain(ROUTER, 'input', self.cmds_router_input())
+
+    @sre_state(user_allowed=False, description=tr(
+        "Partie 6 : la chaîne forward de router, dmz2 serveur DNS de int1, et le formulaire",
+        en="Part 6: the forward chain of router, dmz2 as the DNS server of int1, and the form"))
+    def solve_part6(self):
+        self._replace_chain(ROUTER, 'forward', self.cmds_router_forward())
+        self.file('int1', "/etc/resolv.conf", self.resolv_conf(DMZ_DNS))
+
+    @sre_state(user_allowed=False, description=tr(
+        "Partie 7 (bonus) : l'ensemble dynamique et ses deux règles en tête de forward, et le formulaire",
+        en="Part 7 (bonus): the dynamic set and its two rules at the head of forward, and the form"))
+    def solve_part7(self):
+        self.cmd(ROUTER, f"nft add table {FAMILY} {TABLE}")
+        # the forward chain of question 6 when it is there (a declaration without a policy keeps it), else an open one
+        self.cmd(ROUTER, f"nft 'add chain {FAMILY} {TABLE} forward {{ type filter hook forward priority 0; }}'")
+        # the rules of an earlier application go first: the state can be applied again
+        self.cmd(ROUTER, f"nft -a list chain {FAMILY} {TABLE} forward | sed -n 's/.*@{BAN_SET} .*# handle \\([0-9]*\\)$/\\1/p'"
+                         f" | while read h; do nft delete rule {FAMILY} {TABLE} forward handle $h; done")
+        for c in self.cmds_router_ban():
+            self.cmd(ROUTER, c)
+
+    @sre_state(user_allowed=False, description=tr(
+        "Toutes les parties : les pare-feux de ext1, ext3 et router, dmz2 serveur DNS de int1, et les formulaires",
+        en="Every part: the firewalls of ext1, ext3 and router, dmz2 as the DNS server of int1, and the forms"))
     def final(self):
-        """Reference solution of the seven questions on ext1 and the router, applicable more than once."""
-        for machine, commands in ((HOST, self.cmds_host()), (ROUTER, self.cmds_router())):
+        """Reference solution of the seven questions on ext1, ext3 and the router, applicable more than once."""
+        for machine, commands in ((HOST, self.cmds_host()), (SERVER, self.cmds_server()), (ROUTER, self.cmds_router())):
             self.cmd(machine, "nft flush ruleset")
             for c in commands:
                 self.cmd(machine, c)
@@ -1244,9 +1313,9 @@ class Grade(Grade0):
     def grade(self):
         super().grade()
         d = self.get_data()
-        ext1, ext2, dmz1, dmz2, int1, int2 = (ip_of(d, m) for m in HOSTS)
+        ext1, ext2, ext3, dmz1, dmz2, int1, int2 = (ip_of(d, m) for m in HOSTS)
         r_ext, r_dmz, r_int = (getattr(d.ips, f"{ROUTER}_{zone}") for zone in ZONES)
-        host_h, router_h = clone(HOST), clone(ROUTER)
+        host_h, server_h, router_h = clone(HOST), clone(SERVER), clone(ROUTER)
         ext2_h, dmz1_h, dmz2_h, int1_h, int2_h = (clone(m) for m in ('ext2', 'dmz1', 'dmz2', 'int1', 'int2'))
         dns_request, dns_answer = f"{DNS_NAME}.{DOMAIN} A", str(ip_of(d, DNS_NAME).ip)
 
@@ -1265,27 +1334,37 @@ class Grade(Grade0):
             return firewall.probe_ping(self, src, server, step=step)
 
         # ---------------- diagnostics kept in the archive ---------------------------------
-        for machine in (HOST, ROUTER):
+        for machine in (HOST, SERVER, ROUTER):
             for c in ("nft -a list ruleset", "ss -tulnp", "ip -br address"):
                 self.test(machine, c, allow_error=True)
-        self.test(host_h, "nft list ruleset", step=HOST_PROBE_STEP, allow_error=True)      # the transplanted rulesets
-        self.test(router_h, "nft list ruleset", step=ROUTER_PROBE_STEP, allow_error=True)
+        for machine, step in ((host_h, HOST_PROBE_STEP), (server_h, HOST_PROBE_STEP), (router_h, ROUTER_PROBE_STEP),
+                              (host_h, OUTPUT_PROBE_STEP)):          # the transplanted rulesets, as probed
+            self.test(machine, "nft list ruleset", step=step, allow_error=True)
         resolv_conf, _ = self.test('int1', "cat /etc/resolv.conf", allow_error=True)
 
-        # ---------------- the two rulesets: transplanted in turn, and read as JSON ----------
-        # phase 1: ext1 filters, the clone of the router is open
+        # ---------------- the rulesets: transplanted in turn, and read as JSON ---------------
+        # Each part is probed with what it configures alone: the firewalls of ext1 and of the router would hide
+        # each other, and so would the input chain of ext1 (question 2) and its output chain (question 4).
+        host_rules = firewall.get_nft_json(self, HOST)
+        server_rules = firewall.get_nft_json(self, SERVER)
+        router_rules = firewall.get_nft_json(self, ROUTER)
+        router_sets = firewall.get_nft_sets(self, ROUTER)
+        # phase 1: ext1 without its output chains, and ext3, filter; the clone of the router is open
         firewall.transplant_ruleset(self, src=HOST, dst=host_h, apply_step=HOST_LOAD_STEP)
+        firewall.open_hook_chains(self, host_h, host_rules, 'output', step=HOST_LOAD_STEP)
+        firewall.transplant_ruleset(self, src=SERVER, dst=server_h, apply_step=HOST_LOAD_STEP)
         self.test(router_h, "nft flush ruleset", step=HOST_LOAD_STEP, allow_error=True)
         # phase 2: the router filters, the clone of ext1 is open
         self.test(host_h, "nft flush ruleset", step=ROUTER_LOAD_STEP, allow_error=True)
         firewall.transplant_ruleset(self, src=ROUTER, dst=router_h, apply_step=ROUTER_LOAD_STEP)
-        host_rules = firewall.get_nft_json(self, HOST)
-        router_rules = firewall.get_nft_json(self, ROUTER)
-        router_sets = firewall.get_nft_sets(self, ROUTER)
         # the sets fed by the rules start empty on the clone: an address banned on the real router
         # while the student was testing would otherwise fail the probes of question 6
         for family, table, name in firewall.updated_sets(router_rules):
             self.test(router_h, f"nft flush set {family} {table} {name}", step=ROUTER_LOAD_STEP, allow_error=True)
+        # phase 3, after the ban: ext1 without its input chains filters, the clone of the router is open again
+        firewall.transplant_ruleset(self, src=HOST, dst=host_h, apply_step=OUTPUT_LOAD_STEP)
+        firewall.open_hook_chains(self, host_h, host_rules, 'input', step=OUTPUT_LOAD_STEP)
+        self.test(router_h, "nft flush ruleset", step=OUTPUT_LOAD_STEP, allow_error=True)
 
         host_in = firewall.hook_rules(host_rules, 'input')
         host_out = firewall.hook_rules(host_rules, 'output')
@@ -1293,6 +1372,7 @@ class Grade(Grade0):
         forward = firewall.hook_rules(router_rules, 'forward')
         # what a firewall lets through only counts once it filters: an empty ruleset passes everything
         host_filtering = int(firewall.input_policy(host_rules) == 'drop')
+        server_filtering = int(firewall.input_policy(server_rules) == 'drop')
         router_filtering = int(firewall.input_policy(router_rules) == 'drop')
         forward_filtering = int(firewall.hook_policy(router_rules, 'forward') == 'drop')
         dns_rules = firewall.find_rules(host_in, 'accept', saddr=ext2, l4proto='udp', ct_state='established')
@@ -1313,7 +1393,7 @@ class Grade(Grade0):
                 lookup['key'] == 'saddr' and not lookup['negated'] and lookup['set'] in ban_names
                 for lookup in firewall.rule_set_lookups(r)))
 
-        # ---------------- phase 1: the firewall of ext1 (the clone of the router is open) ----
+        # ---------------- phase 1: the input chain of ext1, the firewall of ext3 (the router open) ----
         step = HOST_PROBE_STEP
         lo_ok = http(host_h, '127.0.0.1', HTTP_PORT, step, HOST)
         dns_default = dig(host_h, ext2, step)
@@ -1322,17 +1402,15 @@ class Grade(Grade0):
         tcp_out_far = http(host_h, dmz1, ALT_PORT, step, 'dmz1')
         ping_out_near = ping(host_h, ext2, step)
         ping_out_far = ping(host_h, dmz1, step)
-        mail_allowed = tcp(host_h, ip_of(d, MAIL_ALLOWED), MAIL_PORT, step)
-        mail_other = tcp(host_h, dmz1, MAIL_PORT, step)
         ping_in = ping(ext2_h, ext1, step)
         dns_inbound = dig(ext2_h, ext1, step)
-        http_near = tcp(ext2_h, ext1, HTTP_PORT, step)
-        alt_near = tcp(ext2_h, ext1, ALT_PORT, step)
-        ssh_near = tcp(ext2_h, ext1, SSH_PORT, step)
-        http_far = tcp(int1_h, ext1, HTTP_PORT, step)
-        ssh_int1 = tcp(int1_h, ext1, SSH_PORT, step)
-        ssh_int2 = tcp(int2_h, ext1, SSH_PORT, step)
-        ssh_dmz = tcp(dmz1_h, ext1, SSH_PORT, step)
+        http_near = tcp(ext2_h, ext3, HTTP_PORT, step)
+        alt_near = tcp(ext2_h, ext3, ALT_PORT, step)
+        ssh_near = tcp(ext2_h, ext3, SSH_PORT, step)
+        http_far = tcp(int1_h, ext3, HTTP_PORT, step)
+        ssh_int1 = tcp(int1_h, ext3, SSH_PORT, step)
+        ssh_int2 = tcp(int2_h, ext3, SSH_PORT, step)
+        ssh_dmz = tcp(dmz1_h, ext3, SSH_PORT, step)
 
         # ---------------- phase 2: the firewall of the router (the clone of ext1 is open) ----
         step = ROUTER_PROBE_STEP
@@ -1371,16 +1449,21 @@ class Grade(Grade0):
         ban_after = http(int2_h, ext1, HTTP_PORT, BAN_STEP, HOST)
         ban_spared = http(int2_h, ext2, HTTP_PORT, BAN_STEP, 'ext2')
 
+        # ---------------- phase 3: the output chain of ext1 (its input chains and the router open) ----
+        step = OUTPUT_PROBE_STEP
+        mail_allowed = tcp(host_h, ip_of(d, MAIL_ALLOWED), MAIL_PORT, step)
+        mail_other = tcp(host_h, dmz1, MAIL_PORT, step)
+
         # The texts of a question are not indented: the first one starts at the margin, so an
         # indented one would be drawn as a code block.
         addressing = tr("""
 | zone | réseau | interface de `router` | machines |
 |------|--------|-----------------------|----------|
-| **extérieur** (`ext`) | `{net_ext}` | `eth0` : `{r_ext}` | **`ext1`** (`{ext1}`), `ext2` (`{ext2}`) |
+| **extérieur** (`ext`) | `{net_ext}` | `eth0` : `{r_ext}` | **`ext1`** (`{ext1}`), `ext2` (`{ext2}`), **`ext3`** (`{ext3}`) |
 | **DMZ** (`dmz`) | `{net_dmz}` | `eth1` : `{r_dmz}` | `dmz1` (`{dmz1}`), `dmz2` (`{dmz2}`) |
 | **interne** (`int`) | `{net_int}` | `eth2` : `{r_int}` | `int1` (`{int1}`), `int2` (`{int2}`) |
 """).format(net_ext=d.nets.ext, net_dmz=d.nets.dmz, net_int=d.nets.int, r_ext=r_ext.ip, r_dmz=r_dmz.ip, r_int=r_int.ip,
-            ext1=ext1.ip, ext2=ext2.ip, dmz1=dmz1.ip, dmz2=dmz2.ip, int1=int1.ip, int2=int2.ip)
+            ext1=ext1.ip, ext2=ext2.ip, ext3=ext3.ip, dmz1=dmz1.ip, dmz2=dmz2.ip, int1=int1.ip, int2=int2.ip)
 
         self.question_dummy(
             title=tr("Organisation du TP"),
@@ -1390,9 +1473,10 @@ Lisez l'onglet **Informations** : il présente les zones d'un réseau, les trois
 (`input`, `output`, `forward`), le suivi de connexion, la façon d'écrire la politique d'un
 routeur, les ensembles et les outils de test.
 
-**La maquette** (onglet *Schéma*) : le routeur `router` relie trois zones. Vous écrivez deux
-pare-feux : celui de la machine **`ext1`** (questions 2 à 4), puis celui de **`router`**
-(questions 5 à 7). Les autres machines servent de clients et de serveurs pour vos tests.
+**La maquette** (onglet *Schéma*) : le routeur `router` relie trois zones. Vous écrivez trois
+pare-feux : celui du poste **`ext1`** (questions 2 et 4), celui du serveur **`ext3`** (question 3),
+puis celui de **`router`** (questions 5 à 7). Les autres machines servent de clients et de serveurs
+pour vos tests.
 """)
             + addressing
             + tr("""
@@ -1405,16 +1489,16 @@ pare-feux : celui de la machine **`ext1`** (questions 2 à 4), puis celui de **`
   (`curl http://dmz1/`, `curl http://dmz1:8080/`) : il répond par son nom, l'adresse du client tel
   qu'il le voit et le TTL du paquet reçu (section @@ref:testing@@ des Informations) ;
 - sur `ext1`, `ext2`, `dmz1` et `dmz2`, un **serveur DNS** (UDP 53) qui connaît les noms
-  `ext1.lab`, `ext2.lab`, `dmz1.lab`, `dmz2.lab`, `int1.lab`, `int2.lab` et `router-ext.lab`,
-  `router-dmz.lab`, `router-int.lab` ;
-- sur `ext1` et `router`, un **serveur SSH** (port 22 ; compte `root`, mot de passe `root`) ;
+  `ext1.lab`, `ext2.lab`, `ext3.lab`, `dmz1.lab`, `dmz2.lab`, `int1.lab`, `int2.lab` et
+  `router-ext.lab`, `router-dmz.lab`, `router-int.lab` ;
+- sur `ext1`, `ext3` et `router`, un **serveur SSH** (port 22 ; compte `root`, mot de passe `root`) ;
 - sur `ext2`, `dmz1` et `dmz2`, un **faux serveur de courrier** sur le port TCP 25 : il envoie
   une bannière `220 …` puis ferme la connexion (`nc -v -w 3 ext2 25`).
 
 **Les noms passent par le DNS** : `/etc/hosts` ne connaît que la machine elle-même, et
 `/etc/resolv.conf` désigne le serveur DNS de chaque machine :
 
-- `ext2` pour `ext1`, `int1` et `int2` ;
+- `ext2` pour `ext1`, `ext3`, `int1` et `int2` ;
 - `dmz1` pour `router` ;
 - eux-mêmes pour `ext2`, `dmz1` et `dmz2`.
 
@@ -1424,12 +1508,12 @@ Quand un pare-feu bloque le DNS, toute commande qui utilise un nom échoue
 Règles valables pour tout le TP :
 
 - les questions sont à faire **dans l'ordre** et la configuration d'une question terminée reste
-  en place : l'évaluation vérifie le jeu de règles **final** de `ext1` et de `router` (sur
-  chacune, une seule table, `inet filter`) ;
+  en place : l'évaluation vérifie le jeu de règles **final** de `ext1`, de `ext3` et de `router`
+  (sur chacune, une seule table, `inet filter`) ;
 - les règles tapées avec `nft` sont volatiles : elles ne survivent pas à un redémarrage. Écrire
   chaque pare-feu dans un fichier rechargé d'un bloc évite bien des erreurs d'ordre (méthode
   conseillée plus bas) ;
-- l'évaluation lit le jeu de règles de `ext1` et de `router` (`nft list ruleset`) et le **recopie
+- l'évaluation lit le jeu de règles de `ext1`, de `ext3` et de `router` (`nft list ruleset`) et le **recopie
   sur des machines cachées identiques**, qu'elle sonde depuis des copies cachées des autres
   machines : seuls comptent **les jeux de règles chargés** (et, à la question 6, le fichier
   `/etc/resolv.conf` de `int1`), pas l'état des serveurs ni ce que vous faites sur les autres
@@ -1439,7 +1523,7 @@ Règles valables pour tout le TP :
 """)
             + tr("""
 **Méthode conseillée : chaque pare-feu dans un fichier.** Plutôt que de taper les règles une à une,
-écrivez chaque pare-feu dans le fichier **`/etc/nftables.conf` de sa machine**, `ext1` ou `router`,
+écrivez chaque pare-feu dans le fichier **`/etc/nftables.conf` de sa machine**, `ext1`, `ext3` ou `router`,
 complétez-le de question en question et rechargez-le d'un bloc (section @@ref:files@@ des
 Informations, qui l'appelle `/root/firewall.nft` : le nom importe peu, `/etc/nftables.conf` est
 celui que Debian charge au démarrage). Vous y gagnez :
@@ -1477,8 +1561,8 @@ nft -a list ruleset               # ce qui est réellement chargé (avec les han
 - chaque erreur est signalée par le nom du fichier, les numéros de ligne et de colonne, et des
   `^^^` sous le mot fautif. Le chargement est atomique : en cas d'erreur, **rien** ne change et
   l'ancien jeu de règles reste en place ;
-- **l'évaluation ne lit pas ces fichiers**, seulement les jeux de règles chargés sur `ext1` et
-  `router` : un fichier modifié mais pas rechargé ne compte pas, et aucun service ne les charge
+- **l'évaluation ne lit pas ces fichiers**, seulement les jeux de règles chargés sur `ext1`, `ext3`
+  et `router` : un fichier modifié mais pas rechargé ne compte pas, et aucun service ne les charge
   dans les machines du TP ;
 - `flush ruleset` en tête : recharger le fichier remplace tout, sans doublon (aucune autre table
   n'est à garder). Cela remet aussi à zéro les compteurs et vide l'ensemble que remplissent les
@@ -1492,35 +1576,45 @@ nft -a list ruleset               # ce qui est réellement chargé (avec les han
 """)
             + instructor(tr("""
 **Pour l'enseignant.** Chaque question se termine par sa solution, calculée pour les adresses de ce
-projet. L'état `final` (onglet *Appliquer une configuration*) vide les jeux de règles de `ext1` et
-de `router`, applique toute la solution, fait de `dmz2` le serveur DNS de `int1` et remplit les
-formulaires ; il est ré-applicable et une évaluation lancée juste après donne 100/100, plus les
-points de bonus de la question 7. Le fichier `/etc/nftables.conf` n'est qu'une méthode conseillée
-aux étudiants : l'évaluation ne le lit pas (seuls comptent les jeux de règles chargés), et l'état
-`final` passe par des commandes `nft`.
+projet. L'état `final` (onglet *Appliquer une configuration*) vide les jeux de règles de `ext1`,
+`ext3` et `router`, applique toute la solution, fait de `dmz2` le serveur DNS de `int1` et remplit
+les formulaires ; il est ré-applicable et une évaluation lancée juste après donne 100/100, plus les
+points de bonus de la question 7. Les états `solve_part1` à `solve_part7` appliquent chacun la
+solution d'une seule partie, avec son formulaire : la chaîne de la partie est remplacée, les autres
+restent en place, et la partie 7 se place après la partie 6 si l'on applique les deux. Appliqué
+seul, chacun donne tous les points de sa partie et aucun des autres. Le fichier
+`/etc/nftables.conf` n'est qu'une méthode conseillée aux étudiants : l'évaluation ne le lit pas
+(seuls comptent les jeux de règles chargés), et les états passent par des commandes `nft`.
 
-L'évaluation (miroir caché, `lib/hidden_mirror.py` / `lib/firewall.py`) se fait en deux temps, parce
-que les deux pare-feux se masqueraient l'un l'autre (après la question 6, `router` ne laisse plus
-passer le SSH de `int1` vers `ext1`) :
+L'évaluation (miroir caché, `lib/hidden_mirror.py` / `lib/firewall.py`) se fait en trois temps, pour
+que chaque partie ne soit notée que sur ce qu'elle configure : les pare-feux de `ext1` et de
+`router` se masqueraient l'un l'autre (après la question 6, `router` ne laisse plus passer le SSH
+de `int1` vers `ext1`), les chaînes `input` et `output` de `ext1` aussi :
 
-1. étape 1 : `nft list ruleset` et `nft -j list ruleset` sur `ext1` et `router` ;
-2. étapes {load1} et {probe1} : le jeu de règles de `ext1` est chargé sur `{host_h}`, celui de
-   `{router_h}` est vidé (routeur ouvert), puis les sondes des questions 2 à 4 ;
+1. étape 1 : `nft list ruleset` et `nft -j list ruleset` sur `ext1`, `ext3` et `router` ;
+2. étapes {load1} et {probe1} : les jeux de règles de `ext1` et de `ext3` sont chargés sur `{host_h}`
+   et `{server_h}`, les chaînes `output` de `{host_h}` vidées et ouvertes (politique `accept`),
+   `{router_h}` vidé (routeur ouvert), puis les sondes des questions 2 et 3 ;
 3. étapes {load2} et {probe2} : `{host_h}` est vidée, le jeu de règles de `router` est chargé sur
    `{router_h}`, puis les sondes des questions 5 et 6 ;
 4. étapes {trap} et {ban} : la question 7 (une tentative SSH de `{host_h}` vers `int2`, puis HTTP
-   de `int2` vers `ext1` et `ext2`).
+   de `int2` vers `ext1` et `ext2`) ;
+5. étapes {load3} et {probe3} : le jeu de règles de `ext1` de nouveau sur `{host_h}`, ses chaînes
+   `input` vidées et ouvertes, `{router_h}` vidé, puis les sondes de la question 4.
 
 Les sondes : `curl` des serveurs de test, `dig +time=2 +tries=1` (`{name}.{domain}`), `ping -c 1
 -W 2`, connexions TCP par `bash` (`/dev/tcp`, délai {timeout} s : `RC=0` ouvert, `RC=124` détruit,
 autre code refusé). Les copies cachées répondent sous les noms visibles. La structure (politiques,
 règle à états, ensemble) est lue dans `nft -j list ruleset`. Ce qu'un pare-feu **laisse passer** ne
 compte qu'une fois sa politique `drop` en place : un jeu de règles vide laisse tout passer et vaut 0.
+Ce qu'il **bloque** ne compte que si le flux voisin qui doit passer passe (le port 8080 fermé avec
+le port 80 ouvert, le `ping` de l'extérieur refusé avec celui de l'intérieur accepté…) : une
+politique `drop` seule ne vaut que les points de la politique.
 Une évaluation dure environ 25 secondes quand tout est en place (les sondes que les pare-feux
 doivent détruire attendent leur délai), une ou deux secondes sans pare-feu.
 """).format(load1=HOST_LOAD_STEP, probe1=HOST_PROBE_STEP, load2=ROUTER_LOAD_STEP, probe2=ROUTER_PROBE_STEP,
-            trap=TRAP_STEP, ban=BAN_STEP, host_h=host_h, router_h=router_h, name=DNS_NAME, domain=DOMAIN,
-            timeout=PROBE_TIMEOUT)),
+            trap=TRAP_STEP, ban=BAN_STEP, load3=OUTPUT_LOAD_STEP, probe3=OUTPUT_PROBE_STEP, host_h=host_h,
+            server_h=server_h, router_h=router_h, name=DNS_NAME, domain=DOMAIN, timeout=PROBE_TIMEOUT)),
         )
 
         # =====================================================================
@@ -1562,7 +1656,7 @@ aucun filtrage, tout passe.
 - Réponses : 63 ; `{int1}` ; `{ext2}` ; rien.
 - Cette question n'est évaluée que par le formulaire.
 """).format(int1=int1.ip, ext2=ext2.ip)),
-            cheat_answers={"final": q1_answers},
+            cheat_answers={"final": q1_answers, "solve_part1": q1_answers},
         )
 
         self.add_grade_element(
@@ -1610,8 +1704,8 @@ Testez après chaque règle :
 
 - `nft list ruleset` ;
 - depuis `ext1` : `curl -m 3 http://ext2/`, `curl -m 3 http://dmz1:8080/`, `ping -c 2 -W 1 dmz1` ;
-- depuis `ext2` : `ping -c 2 -W 1 ext1` (accepté) et `curl -m 3 http://ext1/` (bloqué : aucun
-  service n'est encore ouvert).
+- depuis `ext2` : `ping -c 2 -W 1 ext1` (accepté) et `curl -m 3 http://ext1/` (bloqué : `ext1`
+  n'ouvre aucun service).
 
 Tant que (c) n'est pas faite, les noms ne sont plus résolus sur `ext1` : pourquoi ?
 """).format(ext2=ext2.ip, dmz1=dmz1.ip)
@@ -1630,7 +1724,8 @@ ouverte par `ext1`. (e) deux types ICMP dans un ensemble anonyme (deux règles c
 Une règle générale `ct state established,related accept` satisferait (d) et les réponses de (e),
 mais pas (c) : elle accepterait les réponses de n'importe quel serveur DNS.
 
-- L'évaluation, sur la copie cachée de `ext1` : `curl http://127.0.0.1/`, `dig @{ext2}` (réponse)
+- L'évaluation, sur la copie cachée de `ext1`, ses chaînes `output` vidées et ouvertes (la question
+  4 n'y change rien) : `curl http://127.0.0.1/`, `dig @{ext2}` (réponse)
   et `dig @{dmz1}` (aucune réponse), HTTP vers `ext2` et vers `dmz1:8080` (à travers le routeur),
   `ping` vers `ext2` et `dmz1` ; depuis la copie de `ext2` : `ping` de `ext1` (réponse), `dig
   @{ext1}` (aucune réponse). Dans `nft -j list ruleset` : la politique `drop` de `input` et une
@@ -1655,7 +1750,7 @@ mais pas (c) : elle accepterait les réponses de n'importe quel serveur DNS.
         )
         self.add_grade_element(
             title=no_tr("host_dns_restricted"), max_grade=3, grade_part=part2,
-            grade=int(not dns_other) + int(not dns_inbound) + int(bool(dns_rules)),
+            grade=int(dns_default and not dns_other) + int(dns_default and not dns_inbound) + int(bool(dns_rules)),
             description=tr("ext1 : pas de réponse d'un autre serveur DNS, ext2 n'interroge pas le DNS de ext1, "
                            "règle sur l'adresse du serveur, UDP et ct state established"),
         )
@@ -1680,57 +1775,68 @@ mais pas (c) : elle accepterait les réponses de n'importe quel serveur DNS.
             title=tr("Pare-feu d'un serveur : ouvrir des services"),
             hash="f89e3daa0f68ff62",
             description=tr("""
-`ext1` est aussi un serveur. Complétez sa chaîne `input` :
+`ext3` est un serveur de la zone extérieure, distinct du poste `ext1`. Sur **`ext3`**, créez une
+table `inet filter` et sa chaîne de base **`input`** de telle sorte que :
 
-**(a)** le serveur web du port **{http}** doit être accessible depuis **toutes** les machines
-(celui du port {alt} reste fermé) ;
+**(a)** les paquets entrants soient détruits par défaut, sauf ce qui arrive par `lo` ;
 
-**(b)** le serveur SSH (port {ssh}) doit être accessible depuis les machines du **réseau interne**
+**(b)** le serveur web du port **{http}** soit accessible depuis **toutes** les machines (celui du
+port {alt} reste fermé) ;
+
+**(c)** le serveur SSH (port {ssh}) soit accessible depuis les machines du **réseau interne**
 (`{net_int}`) et d'elles seules.
+
+`ext3` ne fait ici que servir : ses propres requêtes (DNS, connexions qu'il ouvrirait) n'ont pas
+besoin de passer.
 
 Testez :
 
-- le web : `curl -m 3 http://ext1/` depuis `ext2` et `int1` (réponse),
-  `curl -m 3 http://ext1:{alt}/` (délai) ;
-- le SSH : `nc -v -w 3 ext1 {ssh}` ou `ssh root@ext1` depuis `int1` (la bannière `SSH-2.0-…` ou
+- le web : `curl -m 3 http://ext3/` depuis `ext2` et `int1` (réponse),
+  `curl -m 3 http://ext3:{alt}/` (délai) ;
+- le SSH : `nc -v -w 3 ext3 {ssh}` ou `ssh root@ext3` depuis `int1` (la bannière `SSH-2.0-…` ou
   l'invite du mot de passe), puis depuis `ext2` et `dmz1` (délai).
 """).format(http=HTTP_PORT, alt=ALT_PORT, ssh=SSH_PORT, net_int=d.nets.int)
             + instructor(tr("""
-**Solution.** Sur `ext1` :
+**Solution.** Sur `ext3` :
 
 ```
 {cmds}```
 
 Les nouvelles connexions vers le port {http} sont acceptées d'où qu'elles viennent ; le port {ssh}
 n'est ouvert qu'aux adresses source du réseau interne (`ip saddr` prend une adresse ou un réseau).
-`ext1` ne voit que l'adresse source, qu'une machine de son propre réseau peut falsifier ; sur le
-routeur, on exigera aussi l'interface d'entrée (question 5).
+Servir ne demande pas de règle à états : la suite de chaque connexion arrive elle aussi sur le port
+{http} ou {ssh}, et les réponses de `ext3` partent par `output`, sans filtre ; une règle `ct state
+established,related accept` en tête ne gêne pas. `ext3` ne voit que l'adresse source, qu'une
+machine de son propre réseau peut falsifier ; sur le routeur, on exigera aussi l'interface d'entrée
+(question 5).
 
-- L'évaluation ouvre des connexions TCP vers la copie de `ext1` : port {http} depuis `ext2` et
-  `int1` (ouvert), port {alt} depuis `ext2` (détruit), port {ssh} depuis `int1` et `int2` (ouvert),
-  depuis `ext2` et `dmz1` (détruit). Pendant ces sondes, la copie du routeur n'a aucun pare-feu.
-""").format(cmds=_lines(self.net_scheme.cmds_host_server()), http=HTTP_PORT, alt=ALT_PORT, ssh=SSH_PORT)),
+- L'évaluation ouvre des connexions TCP vers la copie cachée de `ext3` : port {http} depuis `ext2`
+  et `int1` (ouvert), port {alt} depuis `ext2` (détruit), port {ssh} depuis `int1` et `int2`
+  (ouvert), depuis `ext2` et `dmz1` (détruit). Rien ne compte sans la politique `drop` de `input`,
+  et un port fermé ne compte que si le port ouvert voisin répond. Pendant ces sondes, la copie du
+  routeur n'a aucun pare-feu.
+""").format(cmds=_lines(self.net_scheme.cmds_server()), http=HTTP_PORT, alt=ALT_PORT, ssh=SSH_PORT)),
         )
 
         self.add_grade_element(
             title=no_tr("host_http_open"), max_grade=4, grade_part=part3,
-            grade=host_filtering * (2 * int(http_near == 'open') + 2 * int(http_far == 'open')),
-            description=tr("le port 80 de ext1 est ouvert à ext2 et à int1"),
+            grade=server_filtering * (2 * int(http_near == 'open') + 2 * int(http_far == 'open')),
+            description=tr("le port 80 de ext3 est ouvert à ext2 et à int1"),
         )
         self.add_grade_element(
             title=no_tr("host_alt_closed"), max_grade=2, grade_part=part3,
-            grade=2 * int(_blocked(alt_near)),
-            description=tr("le port 8080 de ext1 reste fermé"),
+            grade=2 * int(http_near == 'open' and _blocked(alt_near)),
+            description=tr("le port 8080 de ext3 reste fermé"),
         )
         self.add_grade_element(
             title=no_tr("host_ssh_internal"), max_grade=3, grade_part=part3,
-            grade=host_filtering * (2 * int(ssh_int1 == 'open') + int(ssh_int2 == 'open')),
-            description=tr("le port 22 de ext1 est ouvert à int1 et int2"),
+            grade=server_filtering * (2 * int(ssh_int1 == 'open') + int(ssh_int2 == 'open')),
+            description=tr("le port 22 de ext3 est ouvert à int1 et int2"),
         )
         self.add_grade_element(
             title=no_tr("host_ssh_others"), max_grade=3, grade_part=part3,
-            grade=2 * int(_blocked(ssh_near)) + int(_blocked(ssh_dmz)),
-            description=tr("le port 22 de ext1 est fermé à ext2 et à dmz1"),
+            grade=int(ssh_int1 == 'open') * (2 * int(_blocked(ssh_near)) + int(_blocked(ssh_dmz))),
+            description=tr("le port 22 de ext3 est fermé à ext2 et à dmz1"),
         )
 
         # =====================================================================
@@ -1787,13 +1893,14 @@ devient :
 (une seule règle `ip daddr != {ext2} tcp dport {mail} reject` convient aussi.)
 
 - Réponses : délai avec `drop` ; refus immédiat avec `reject`.
-- L'évaluation, depuis la copie de `ext1` : connexion TCP vers le port {mail} de `ext2` (ouverte)
-  et de `dmz1` (refusée immédiatement ; un simple délai, c'est-à-dire un `drop`, ne donne qu'une
-  partie des points), et une règle `reject` ou `drop` sur `tcp dport {mail}` dans une chaîne du
-  hook `output`.
+- L'évaluation, depuis la copie de `ext1`, ses chaînes `input` alors vidées et ouvertes (la
+  question 2 n'y change rien) : connexion TCP vers le port {mail} de `ext2` (ouverte) et de `dmz1`
+  (refusée immédiatement ; un simple délai, c'est-à-dire un `drop`, ne donne qu'une partie des
+  points ; le blocage ne compte qu'avec une règle sur le port {mail}), et une règle `reject` ou
+  `drop` sur `tcp dport {mail}` dans une chaîne du hook `output`.
 """).format(chain=self.net_scheme.cmds_host_output()[0], cmds=_lines(self.net_scheme.cmds_host_output()[1:]),
             mail=MAIL_PORT, ext2=ext2.ip)),
-            cheat_answers={"final": q4_answers},
+            cheat_answers={"final": q4_answers, "solve_part4": q4_answers},
         )
 
         self.add_grade_element(
@@ -1803,7 +1910,7 @@ devient :
         )
         self.add_grade_element(
             title=no_tr("out_mail_blocked"), max_grade=3, grade_part=part4,
-            grade=3 * int(_blocked(mail_other)),
+            grade=3 * int(_blocked(mail_other) and bool(mail_rules)),
             description=tr("ext1 ne joint pas le port 25 de dmz1"),
         )
         self.add_grade_element(
@@ -1900,7 +2007,7 @@ ici. Ces règles ne concernent que les paquets destinés à `router` : ce qui le
         )
         self.add_grade_element(
             title=no_tr("router_ping_outside"), max_grade=2, grade_part=part5,
-            grade=2 * int(not r_ping_ext),
+            grade=2 * int((r_ping_int or r_ping_dmz) and not r_ping_ext),
             description=tr("router ne répond pas aux ping de l'extérieur"),
         )
         self.add_grade_element(
@@ -1925,7 +2032,8 @@ ici. Ces règles ne concernent que les paquets destinés à `router` : ce qui le
         )
         self.add_grade_element(
             title=no_tr("router_ssh_others"), max_grade=2, grade_part=part5,
-            grade=int(_blocked(r_ssh_int2) and _blocked(r_ssh_ext) and _blocked(r_ssh_dmz)) + int(bool(ssh_rules)),
+            grade=int(r_ssh_admin == 'open' and _blocked(r_ssh_int2) and _blocked(r_ssh_ext) and _blocked(r_ssh_dmz))
+                  + int(bool(ssh_rules)),
             description=tr("le port 22 de router est fermé à int2, ext2 et dmz1 ; la règle exige l'interface "
                            "eth2 et l'adresse de int1"),
         )
@@ -2016,7 +2124,7 @@ autorisés, et elles seules. (f) `iifname {{ eth0, eth2 }}` : `dmz2` est sur le 
   established,related`.
 """).format(cmds=_lines(self.net_scheme.cmds_router_forward()), resolv=self.net_scheme.resolv_conf(DMZ_DNS),
             ext1=ext1.ip, ext2=ext2.ip, dmz2=dmz2.ip, http=HTTP_PORT, alt=ALT_PORT)),
-            cheat_answers={"final": q6_answers},
+            cheat_answers={"final": q6_answers, "solve_part6": q6_answers},
         )
 
         self.add_grade_element(
@@ -2036,7 +2144,8 @@ autorisés, et elles seules. (f) `iifname {{ eth0, eth2 }}` : `dmz2` est sur le 
         )
         self.add_grade_element(
             title=no_tr("forward_ping_blocked"), max_grade=3, grade_part=part6,
-            grade=int(not f_ping_int_ext) + int(not f_ping_dmz_int) + int(not f_ping_ext_dmz and not f_ping_ext_int),
+            grade=int(f_ping_int_dmz) * (int(not f_ping_int_ext) + int(not f_ping_dmz_int)
+                                         + int(not f_ping_ext_dmz and not f_ping_ext_int)),
             description=tr("pas de ping de int1 vers ext2, de dmz1 vers int1, de l'extérieur vers la DMZ et la zone interne"),
         )
         self.add_grade_element(
@@ -2051,7 +2160,8 @@ autorisés, et elles seules. (f) `iifname {{ eth0, eth2 }}` : `dmz2` est sur le 
         )
         self.add_grade_element(
             title=no_tr("forward_initiated_only"), max_grade=3, grade_part=part6,
-            grade=int(_blocked(f_ext_to_int)) + int(_blocked(f_alt_out)) + int(not f_dns_other),
+            grade=int(f_http_out and _blocked(f_ext_to_int)) + int(f_http_out and _blocked(f_alt_out))
+                  + int(f_dns_out and not f_dns_other),
             description=tr("rien n'entre dans la zone interne depuis l'extérieur ; vers l'extérieur, ni le port 8080 "
                            "ni un autre serveur DNS que ext2"),
         )
@@ -2062,7 +2172,8 @@ autorisés, et elles seules. (f) `iifname {{ eth0, eth2 }}` : `dmz2` est sur le 
         )
         self.add_grade_element(
             title=no_tr("forward_dmz_closed"), max_grade=2, grade_part=part6,
-            grade=int(_blocked(f_web_alt) and _blocked(f_dmz_other)) + int(not f_dmz_dns_other),
+            grade=int(f_web_ext == 'open' and _blocked(f_web_alt) and _blocked(f_dmz_other))
+                  + int(f_dmz_dns_out and not f_dmz_dns_other),
             description=tr("le port 8080 de dmz1 et le port 80 de dmz2 sont fermés à l'extérieur ; dmz1 n'interroge pas "
                            "les serveurs DNS de l'extérieur"),
         )
@@ -2137,7 +2248,7 @@ déjà détruites par la politique.
   copie est vidé au chargement : un bannissement en cours sur `router` ne fausse pas les autres
   sondes.
 """).format(set=BAN_SET, ssh=SSH_PORT, seconds=BAN_SECONDS)),
-            cheat_answers={"final": q7_answers},
+            cheat_answers={"final": q7_answers, "solve_part7": q7_answers},
         )
 
         self.add_grade_element(
@@ -3854,58 +3965,77 @@ table inet filter {
 """,
         """
 **Pour l'enseignant.** Chaque question se termine par sa solution, calculée pour les adresses de ce
-projet. L'état `final` (onglet *Appliquer une configuration*) vide les jeux de règles de `ext1` et
-de `router`, applique toute la solution, fait de `dmz2` le serveur DNS de `int1` et remplit les
-formulaires ; il est ré-applicable et une évaluation lancée juste après donne 100/100, plus les
-points de bonus de la question 7. Le fichier `/etc/nftables.conf` n'est qu'une méthode conseillée
-aux étudiants : l'évaluation ne le lit pas (seuls comptent les jeux de règles chargés), et l'état
-`final` passe par des commandes `nft`.
+projet. L'état `final` (onglet *Appliquer une configuration*) vide les jeux de règles de `ext1`,
+`ext3` et `router`, applique toute la solution, fait de `dmz2` le serveur DNS de `int1` et remplit
+les formulaires ; il est ré-applicable et une évaluation lancée juste après donne 100/100, plus les
+points de bonus de la question 7. Les états `solve_part1` à `solve_part7` appliquent chacun la
+solution d'une seule partie, avec son formulaire : la chaîne de la partie est remplacée, les autres
+restent en place, et la partie 7 se place après la partie 6 si l'on applique les deux. Appliqué
+seul, chacun donne tous les points de sa partie et aucun des autres. Le fichier
+`/etc/nftables.conf` n'est qu'une méthode conseillée aux étudiants : l'évaluation ne le lit pas
+(seuls comptent les jeux de règles chargés), et les états passent par des commandes `nft`.
 
-L'évaluation (miroir caché, `lib/hidden_mirror.py` / `lib/firewall.py`) se fait en deux temps, parce
-que les deux pare-feux se masqueraient l'un l'autre (après la question 6, `router` ne laisse plus
-passer le SSH de `int1` vers `ext1`) :
+L'évaluation (miroir caché, `lib/hidden_mirror.py` / `lib/firewall.py`) se fait en trois temps, pour
+que chaque partie ne soit notée que sur ce qu'elle configure : les pare-feux de `ext1` et de
+`router` se masqueraient l'un l'autre (après la question 6, `router` ne laisse plus passer le SSH
+de `int1` vers `ext1`), les chaînes `input` et `output` de `ext1` aussi :
 
-1. étape 1 : `nft list ruleset` et `nft -j list ruleset` sur `ext1` et `router` ;
-2. étapes {load1} et {probe1} : le jeu de règles de `ext1` est chargé sur `{host_h}`, celui de
-   `{router_h}` est vidé (routeur ouvert), puis les sondes des questions 2 à 4 ;
+1. étape 1 : `nft list ruleset` et `nft -j list ruleset` sur `ext1`, `ext3` et `router` ;
+2. étapes {load1} et {probe1} : les jeux de règles de `ext1` et de `ext3` sont chargés sur `{host_h}`
+   et `{server_h}`, les chaînes `output` de `{host_h}` vidées et ouvertes (politique `accept`),
+   `{router_h}` vidé (routeur ouvert), puis les sondes des questions 2 et 3 ;
 3. étapes {load2} et {probe2} : `{host_h}` est vidée, le jeu de règles de `router` est chargé sur
    `{router_h}`, puis les sondes des questions 5 et 6 ;
 4. étapes {trap} et {ban} : la question 7 (une tentative SSH de `{host_h}` vers `int2`, puis HTTP
-   de `int2` vers `ext1` et `ext2`).
+   de `int2` vers `ext1` et `ext2`) ;
+5. étapes {load3} et {probe3} : le jeu de règles de `ext1` de nouveau sur `{host_h}`, ses chaînes
+   `input` vidées et ouvertes, `{router_h}` vidé, puis les sondes de la question 4.
 
 Les sondes : `curl` des serveurs de test, `dig +time=2 +tries=1` (`{name}.{domain}`), `ping -c 1
 -W 2`, connexions TCP par `bash` (`/dev/tcp`, délai {timeout} s : `RC=0` ouvert, `RC=124` détruit,
 autre code refusé). Les copies cachées répondent sous les noms visibles. La structure (politiques,
 règle à états, ensemble) est lue dans `nft -j list ruleset`. Ce qu'un pare-feu **laisse passer** ne
 compte qu'une fois sa politique `drop` en place : un jeu de règles vide laisse tout passer et vaut 0.
+Ce qu'il **bloque** ne compte que si le flux voisin qui doit passer passe (le port 8080 fermé avec
+le port 80 ouvert, le `ping` de l'extérieur refusé avec celui de l'intérieur accepté…) : une
+politique `drop` seule ne vaut que les points de la politique.
 Une évaluation dure environ 25 secondes quand tout est en place (les sondes que les pare-feux
 doivent détruire attendent leur délai), une ou deux secondes sans pare-feu.
 """: """
 **For the instructor.** Each question ends with its solution, computed for the addresses of this
-project. The state `final` (*Apply Configuration* tab) flushes the rulesets of `ext1` and
+project. The state `final` (*Apply Configuration* tab) flushes the rulesets of `ext1`, `ext3` and
 `router`, applies the whole solution, makes `dmz2` the DNS server of `int1` and fills the forms;
 it can be applied again and an evaluation run right after gives 100/100, plus the bonus points
-of question 7. The file `/etc/nftables.conf` is only a method recommended to the students: the
-evaluation does not read it (only the loaded rulesets count), and the state `final` uses `nft`
-commands.
+of question 7. The states `solve_part1` to `solve_part7` each apply the solution of one part only,
+with its form: the chain of the part is replaced, the others stay in place, and part 7 goes after
+part 6 when both are applied. Applied alone, each gives every point of its part and none of the
+others. The file `/etc/nftables.conf` is only a method recommended to the students: the
+evaluation does not read it (only the loaded rulesets count), and the states use `nft` commands.
 
-The evaluation (hidden mirror, `lib/hidden_mirror.py` / `lib/firewall.py`) runs in two phases,
-because the two firewalls would hide each other (after question 6, `router` no longer lets the
-SSH of `int1` through to `ext1`):
+The evaluation (hidden mirror, `lib/hidden_mirror.py` / `lib/firewall.py`) runs in three phases,
+so that each part is graded on what it configures alone: the firewalls of `ext1` and of `router`
+would hide each other (after question 6, `router` no longer lets the SSH of `int1` through to
+`ext1`), and so would the `input` and `output` chains of `ext1`:
 
-1. step 1: `nft list ruleset` and `nft -j list ruleset` on `ext1` and `router`;
-2. steps {load1} and {probe1}: the ruleset of `ext1` is loaded on `{host_h}`, the one of
-   `{router_h}` is flushed (open router), then the probes of questions 2 to 4;
+1. step 1: `nft list ruleset` and `nft -j list ruleset` on `ext1`, `ext3` and `router`;
+2. steps {load1} and {probe1}: the rulesets of `ext1` and of `ext3` are loaded on `{host_h}` and
+   `{server_h}`, the `output` chains of `{host_h}` emptied and opened (policy `accept`),
+   `{router_h}` flushed (open router), then the probes of questions 2 and 3;
 3. steps {load2} and {probe2}: `{host_h}` is flushed, the ruleset of `router` is loaded on
    `{router_h}`, then the probes of questions 5 and 6;
 4. steps {trap} and {ban}: question 7 (an SSH attempt from `{host_h}` to `int2`, then HTTP from
-   `int2` to `ext1` and `ext2`).
+   `int2` to `ext1` and `ext2`);
+5. steps {load3} and {probe3}: the ruleset of `ext1` again on `{host_h}`, its `input` chains
+   emptied and opened, `{router_h}` flushed, then the probes of question 4.
 
 The probes: `curl` of the test servers, `dig +time=2 +tries=1` (`{name}.{domain}`), `ping -c 1
 -W 2`, TCP connections with `bash` (`/dev/tcp`, timeout {timeout} s: `RC=0` open, `RC=124`
 dropped, another code refused). The hidden copies answer under the visible names. The structure
 (policies, stateful rule, set) is read in `nft -j list ruleset`. What a firewall **lets through**
 only counts once its `drop` policy is in place: an empty ruleset passes everything and is worth 0.
+What it **blocks** only counts when the neighbouring flow that must pass does (port 8080 closed
+with port 80 open, the `ping` from the outside refused with the one from the inside accepted…): a
+bare `drop` policy is only worth the points of the policy.
 An evaluation takes about 25 seconds once everything is in place (the probes the firewalls must
 drop wait for their timeout), one or two seconds without a firewall.
 """,
@@ -3932,10 +4062,11 @@ devient :
 (une seule règle `ip daddr != {ext2} tcp dport {mail} reject` convient aussi.)
 
 - Réponses : délai avec `drop` ; refus immédiat avec `reject`.
-- L'évaluation, depuis la copie de `ext1` : connexion TCP vers le port {mail} de `ext2` (ouverte)
-  et de `dmz1` (refusée immédiatement ; un simple délai, c'est-à-dire un `drop`, ne donne qu'une
-  partie des points), et une règle `reject` ou `drop` sur `tcp dport {mail}` dans une chaîne du
-  hook `output`.
+- L'évaluation, depuis la copie de `ext1`, ses chaînes `input` alors vidées et ouvertes (la
+  question 2 n'y change rien) : connexion TCP vers le port {mail} de `ext2` (ouverte) et de `dmz1`
+  (refusée immédiatement ; un simple délai, c'est-à-dire un `drop`, ne donne qu'une partie des
+  points ; le blocage ne compte qu'avec une règle sur le port {mail}), et une règle `reject` ou
+  `drop` sur `tcp dport {mail}` dans une chaîne du hook `output`.
 """: """
 **Solution.** (a) then (b), on `ext1`:
 
@@ -3959,9 +4090,11 @@ output`, the chain becomes:
 (a single rule `ip daddr != {ext2} tcp dport {mail} reject` does as well.)
 
 - Answers: a timeout with `drop`; an immediate refusal with `reject`.
-- The evaluation, from the copy of `ext1`: a TCP connection to port {mail} of `ext2` (open) and
-  of `dmz1` (refused at once; a mere timeout, that is a `drop`, only gives part of the points),
-  and a `reject` or `drop` rule on `tcp dport {mail}` in a chain of the `output` hook.
+- The evaluation, from the copy of `ext1`, its `input` chains then emptied and opened (question 2
+  changes nothing there): a TCP connection to port {mail} of `ext2` (open) and of `dmz1` (refused
+  at once; a mere timeout, that is a `drop`, only gives part of the points; the block only counts
+  with a rule on port {mail}), and a `reject` or `drop` rule on `tcp dport {mail}` in a chain of
+  the `output` hook.
 """,
         """
 **Solution.** Les trois commandes de l'énoncé. La chaîne `forward` commence alors par la règle
@@ -4037,7 +4170,8 @@ ouverte par `ext1`. (e) deux types ICMP dans un ensemble anonyme (deux règles c
 Une règle générale `ct state established,related accept` satisferait (d) et les réponses de (e),
 mais pas (c) : elle accepterait les réponses de n'importe quel serveur DNS.
 
-- L'évaluation, sur la copie cachée de `ext1` : `curl http://127.0.0.1/`, `dig @{ext2}` (réponse)
+- L'évaluation, sur la copie cachée de `ext1`, ses chaînes `output` vidées et ouvertes (la question
+  4 n'y change rien) : `curl http://127.0.0.1/`, `dig @{ext2}` (réponse)
   et `dig @{dmz1}` (aucune réponse), HTTP vers `ext2` et vers `dmz1:8080` (à travers le routeur),
   `ping` vers `ext2` et `dmz1` ; depuis la copie de `ext2` : `ping` de `ext1` (réponse), `dig
   @{ext1}` (aucune réponse). Dans `nft -j list ruleset` : la politique `drop` de `input` et une
@@ -4057,40 +4191,51 @@ by `ext1`. (e) two ICMP types in an anonymous set (two rules do as well). A gene
 state established,related accept` would satisfy (d) and the replies of (e), but not (c): it would
 accept the replies of any DNS server.
 
-- The evaluation, on the hidden copy of `ext1`: `curl http://127.0.0.1/`, `dig @{ext2}` (an
+- The evaluation, on the hidden copy of `ext1`, its `output` chains emptied and opened (question
+  4 changes nothing there): `curl http://127.0.0.1/`, `dig @{ext2}` (an
   answer) and `dig @{dmz1}` (no answer), HTTP to `ext2` and to `dmz1:8080` (across the router),
   `ping` to `ext2` and `dmz1`; from the copy of `ext2`: `ping` of `ext1` (a reply), `dig
   @{ext1}` (no answer). In `nft -j list ruleset`: the `drop` policy of `input` and an `accept`
   rule with `ip saddr {ext2}`, UDP and `ct state established`.
 """,
         """
-**Solution.** Sur `ext1` :
+**Solution.** Sur `ext3` :
 
 ```
 {cmds}```
 
 Les nouvelles connexions vers le port {http} sont acceptées d'où qu'elles viennent ; le port {ssh}
 n'est ouvert qu'aux adresses source du réseau interne (`ip saddr` prend une adresse ou un réseau).
-`ext1` ne voit que l'adresse source, qu'une machine de son propre réseau peut falsifier ; sur le
-routeur, on exigera aussi l'interface d'entrée (question 5).
+Servir ne demande pas de règle à états : la suite de chaque connexion arrive elle aussi sur le port
+{http} ou {ssh}, et les réponses de `ext3` partent par `output`, sans filtre ; une règle `ct state
+established,related accept` en tête ne gêne pas. `ext3` ne voit que l'adresse source, qu'une
+machine de son propre réseau peut falsifier ; sur le routeur, on exigera aussi l'interface d'entrée
+(question 5).
 
-- L'évaluation ouvre des connexions TCP vers la copie de `ext1` : port {http} depuis `ext2` et
-  `int1` (ouvert), port {alt} depuis `ext2` (détruit), port {ssh} depuis `int1` et `int2` (ouvert),
-  depuis `ext2` et `dmz1` (détruit). Pendant ces sondes, la copie du routeur n'a aucun pare-feu.
+- L'évaluation ouvre des connexions TCP vers la copie cachée de `ext3` : port {http} depuis `ext2`
+  et `int1` (ouvert), port {alt} depuis `ext2` (détruit), port {ssh} depuis `int1` et `int2`
+  (ouvert), depuis `ext2` et `dmz1` (détruit). Rien ne compte sans la politique `drop` de `input`,
+  et un port fermé ne compte que si le port ouvert voisin répond. Pendant ces sondes, la copie du
+  routeur n'a aucun pare-feu.
 """: """
-**Solution.** On `ext1`:
+**Solution.** On `ext3`:
 
 ```
 {cmds}```
 
 New connections to port {http} are accepted wherever they come from; port {ssh} is only open to
-the source addresses of the internal network (`ip saddr` takes an address or a network). `ext1`
-only sees the source address, which a machine of its own network can forge; on the router, the
-input interface will be required too (question 5).
+the source addresses of the internal network (`ip saddr` takes an address or a network). Serving
+needs no stateful rule: the rest of each connection arrives on port {http} or {ssh} too, and the
+replies of `ext3` leave through `output`, which filters nothing; a rule `ct state
+established,related accept` at the head does no harm. `ext3` only sees the source address, which
+a machine of its own network can forge; on the router, the input interface will be required too
+(question 5).
 
-- The evaluation opens TCP connections to the copy of `ext1`: port {http} from `ext2` and `int1`
-  (open), port {alt} from `ext2` (dropped), port {ssh} from `int1` and `int2` (open), from `ext2`
-  and `dmz1` (dropped). During these probes, the copy of the router has no firewall.
+- The evaluation opens TCP connections to the hidden copy of `ext3`: port {http} from `ext2` and
+  `int1` (open), port {alt} from `ext2` (dropped), port {ssh} from `int1` and `int2` (open), from
+  `ext2` and `dmz1` (dropped). Nothing counts without the `drop` policy of `input`, and a closed
+  port only counts when the open port next to it answers. During these probes, the copy of the
+  router has no firewall.
 """,
         """
 **Solution.** Sur `router` :
@@ -4215,7 +4360,7 @@ here. These rules only concern the packets addressed to `router`: what crosses i
         """
 - ce dispositif : @@{ban_effect:>détruit pendant 60 s tous les paquets vers la zone interne d'une machine de l'extérieur qui a tenté une connexion SSH vers cette zone, même les réponses aux connexions ouvertes par la zone interne>>>ban_source|interdit définitivement le SSH de l'extérieur vers la zone interne, et rien d'autre>>>ssh_only|limite l'extérieur à une connexion SSH par minute vers la zone interne>>>rate_limit|bannit pendant 60 s la machine interne visée par la tentative>>>ban_target}@@
 """: """
-- this device: @@{ban_effect:>drops for 60 s every packet towards the internal zone from a machine of the outside that tried an SSH connection to that zone, even the replies to the connections opened by the internal zone>>>ban_source|forbids SSH from the outside to the internal zone for good, and nothing else>>>ssh_only|limits the outside to one SSH connection per minute towards the internal zone>>>rate_limit|bans for 60 s the internal machine the attempt was aimed at>>>ban_target}@@
+- this setup: @@{ban_effect:>drops for 60 s every packet towards the internal zone from a machine of the outside that tried an SSH connection to that zone, even the replies to the connections opened by the internal zone>>>ban_source|forbids SSH from the outside to the internal zone for good, and nothing else>>>ssh_only|limits the outside to one SSH connection per minute towards the internal zone>>>rate_limit|bans for 60 s the internal machine the attempt was aimed at>>>ban_target}@@
 """,
         """
 - pour laisser revenir les réponses HTTP sans suivi de connexion, on écrirait `iifname eth0 oifname eth2 tcp sport 80 accept`. Que permet cette règle à une machine de l'extérieur ? @@{stateless_hole:>d'ouvrir une connexion vers n'importe quel port TCP d'une machine interne, pourvu qu'elle utilise 80 comme port source>>>any_port|rien de plus : seules les réponses à une requête interne ont 80 pour port source>>>nothing|d'interroger le port 80 des machines internes, et lui seul>>>port_80|de traverser le routeur dans les deux sens, sur tous les ports>>>everything}@@
@@ -4261,16 +4406,16 @@ Read the `TTL=` and `CLIENT_IP=` lines of the answers of the web servers.
   (`curl http://dmz1/`, `curl http://dmz1:8080/`) : il répond par son nom, l'adresse du client tel
   qu'il le voit et le TTL du paquet reçu (section @@ref:testing@@ des Informations) ;
 - sur `ext1`, `ext2`, `dmz1` et `dmz2`, un **serveur DNS** (UDP 53) qui connaît les noms
-  `ext1.lab`, `ext2.lab`, `dmz1.lab`, `dmz2.lab`, `int1.lab`, `int2.lab` et `router-ext.lab`,
-  `router-dmz.lab`, `router-int.lab` ;
-- sur `ext1` et `router`, un **serveur SSH** (port 22 ; compte `root`, mot de passe `root`) ;
+  `ext1.lab`, `ext2.lab`, `ext3.lab`, `dmz1.lab`, `dmz2.lab`, `int1.lab`, `int2.lab` et
+  `router-ext.lab`, `router-dmz.lab`, `router-int.lab` ;
+- sur `ext1`, `ext3` et `router`, un **serveur SSH** (port 22 ; compte `root`, mot de passe `root`) ;
 - sur `ext2`, `dmz1` et `dmz2`, un **faux serveur de courrier** sur le port TCP 25 : il envoie
   une bannière `220 …` puis ferme la connexion (`nc -v -w 3 ext2 25`).
 
 **Les noms passent par le DNS** : `/etc/hosts` ne connaît que la machine elle-même, et
 `/etc/resolv.conf` désigne le serveur DNS de chaque machine :
 
-- `ext2` pour `ext1`, `int1` et `int2` ;
+- `ext2` pour `ext1`, `ext3`, `int1` et `int2` ;
 - `dmz1` pour `router` ;
 - eux-mêmes pour `ext2`, `dmz1` et `dmz2`.
 
@@ -4280,12 +4425,12 @@ Quand un pare-feu bloque le DNS, toute commande qui utilise un nom échoue
 Règles valables pour tout le TP :
 
 - les questions sont à faire **dans l'ordre** et la configuration d'une question terminée reste
-  en place : l'évaluation vérifie le jeu de règles **final** de `ext1` et de `router` (sur
-  chacune, une seule table, `inet filter`) ;
+  en place : l'évaluation vérifie le jeu de règles **final** de `ext1`, de `ext3` et de `router`
+  (sur chacune, une seule table, `inet filter`) ;
 - les règles tapées avec `nft` sont volatiles : elles ne survivent pas à un redémarrage. Écrire
   chaque pare-feu dans un fichier rechargé d'un bloc évite bien des erreurs d'ordre (méthode
   conseillée plus bas) ;
-- l'évaluation lit le jeu de règles de `ext1` et de `router` (`nft list ruleset`) et le **recopie
+- l'évaluation lit le jeu de règles de `ext1`, de `ext3` et de `router` (`nft list ruleset`) et le **recopie
   sur des machines cachées identiques**, qu'elle sonde depuis des copies cachées des autres
   machines : seuls comptent **les jeux de règles chargés** (et, à la question 6, le fichier
   `/etc/resolv.conf` de `int1`), pas l'état des serveurs ni ce que vous faites sur les autres
@@ -4303,16 +4448,16 @@ Règles valables pour tout le TP :
   client as it sees it and the TTL of the packet received (section @@ref:testing@@ of the
   Informations);
 - on `ext1`, `ext2`, `dmz1` and `dmz2`, a **DNS server** (UDP 53) that knows the names
-  `ext1.lab`, `ext2.lab`, `dmz1.lab`, `dmz2.lab`, `int1.lab`, `int2.lab` and `router-ext.lab`,
-  `router-dmz.lab`, `router-int.lab`;
-- on `ext1` and `router`, an **SSH server** (port 22; account `root`, password `root`);
+  `ext1.lab`, `ext2.lab`, `ext3.lab`, `dmz1.lab`, `dmz2.lab`, `int1.lab`, `int2.lab` and
+  `router-ext.lab`, `router-dmz.lab`, `router-int.lab`;
+- on `ext1`, `ext3` and `router`, an **SSH server** (port 22; account `root`, password `root`);
 - on `ext2`, `dmz1` and `dmz2`, a **fake mail server** on TCP port 25: it sends a `220 …` banner
   then closes the connection (`nc -v -w 3 ext2 25`).
 
 **Names go through the DNS**: `/etc/hosts` only knows the machine itself, and `/etc/resolv.conf`
 names the DNS server of each machine:
 
-- `ext2` for `ext1`, `int1` and `int2`;
+- `ext2` for `ext1`, `ext3`, `int1` and `int2`;
 - `dmz1` for `router`;
 - themselves for `ext2`, `dmz1` and `dmz2`.
 
@@ -4322,11 +4467,11 @@ is intended. When in doubt, test with the addresses of the table.
 Rules for the whole lab:
 
 - the questions are to be done **in order** and the configuration of a finished question stays
-  in place: the evaluation checks the **final** ruleset of `ext1` and of `router` (on each, one
-  table only, `inet filter`);
+  in place: the evaluation checks the **final** ruleset of `ext1`, of `ext3` and of `router` (on
+  each, one table only, `inet filter`);
 - the rules typed with `nft` are volatile: they do not survive a reboot. Writing each firewall
   in a file loaded in one go avoids many ordering mistakes (recommended method below);
-- the evaluation reads the ruleset of `ext1` and of `router` (`nft list ruleset`) and **copies it
+- the evaluation reads the ruleset of `ext1`, of `ext3` and of `router` (`nft list ruleset`) and **copies it
   onto identical hidden machines**, which it probes from hidden copies of the other machines:
   only **the loaded rulesets** count (and, in question 6, the file `/etc/resolv.conf` of
   `int1`), not the state of the servers nor what you do on the other machines;
@@ -4335,7 +4480,7 @@ Rules for the whole lab:
 """,
         """
 **Méthode conseillée : chaque pare-feu dans un fichier.** Plutôt que de taper les règles une à une,
-écrivez chaque pare-feu dans le fichier **`/etc/nftables.conf` de sa machine**, `ext1` ou `router`,
+écrivez chaque pare-feu dans le fichier **`/etc/nftables.conf` de sa machine**, `ext1`, `ext3` ou `router`,
 complétez-le de question en question et rechargez-le d'un bloc (section @@ref:files@@ des
 Informations, qui l'appelle `/root/firewall.nft` : le nom importe peu, `/etc/nftables.conf` est
 celui que Debian charge au démarrage). Vous y gagnez :
@@ -4373,8 +4518,8 @@ nft -a list ruleset               # ce qui est réellement chargé (avec les han
 - chaque erreur est signalée par le nom du fichier, les numéros de ligne et de colonne, et des
   `^^^` sous le mot fautif. Le chargement est atomique : en cas d'erreur, **rien** ne change et
   l'ancien jeu de règles reste en place ;
-- **l'évaluation ne lit pas ces fichiers**, seulement les jeux de règles chargés sur `ext1` et
-  `router` : un fichier modifié mais pas rechargé ne compte pas, et aucun service ne les charge
+- **l'évaluation ne lit pas ces fichiers**, seulement les jeux de règles chargés sur `ext1`, `ext3`
+  et `router` : un fichier modifié mais pas rechargé ne compte pas, et aucun service ne les charge
   dans les machines du TP ;
 - `flush ruleset` en tête : recharger le fichier remplace tout, sans doublon (aucune autre table
   n'est à garder). Cela remet aussi à zéro les compteurs et vide l'ensemble que remplissent les
@@ -4387,7 +4532,7 @@ nft -a list ruleset               # ce qui est réellement chargé (avec les han
   transforme le jeu de règles en place en fichier.
 """: """
 **Recommended method: each firewall in a file.** Rather than typing the rules one by one, write
-each firewall in the file **`/etc/nftables.conf` of its machine**, `ext1` or `router`, complete it
+each firewall in the file **`/etc/nftables.conf` of its machine**, `ext1`, `ext3` or `router`, complete it
 question after question and reload it in one go (section @@ref:files@@ of the Informations, which
 calls it `/root/firewall.nft`: the name hardly matters, `/etc/nftables.conf` is the one Debian
 loads at boot). What you gain:
@@ -4425,7 +4570,7 @@ nft -a list ruleset               # what is really loaded (with the handles)
 - each error is reported with the name of the file, the line and column numbers, and `^^^` under
   the faulty word. Loading is atomic: on an error, **nothing** changes and the old ruleset stays
   in place;
-- **the evaluation does not read these files**, only the rulesets loaded on `ext1` and `router`:
+- **the evaluation does not read these files**, only the rulesets loaded on `ext1`, `ext3` and `router`:
   a file changed but not reloaded does not count, and no service loads them in the machines of the
   lab;
 - `flush ruleset` at the top: reloading the file replaces everything, without duplicates (no other
@@ -4520,17 +4665,19 @@ Lisez l'onglet **Informations** : il présente les zones d'un réseau, les trois
 (`input`, `output`, `forward`), le suivi de connexion, la façon d'écrire la politique d'un
 routeur, les ensembles et les outils de test.
 
-**La maquette** (onglet *Schéma*) : le routeur `router` relie trois zones. Vous écrivez deux
-pare-feux : celui de la machine **`ext1`** (questions 2 à 4), puis celui de **`router`**
-(questions 5 à 7). Les autres machines servent de clients et de serveurs pour vos tests.
+**La maquette** (onglet *Schéma*) : le routeur `router` relie trois zones. Vous écrivez trois
+pare-feux : celui du poste **`ext1`** (questions 2 et 4), celui du serveur **`ext3`** (question 3),
+puis celui de **`router`** (questions 5 à 7). Les autres machines servent de clients et de serveurs
+pour vos tests.
 """: """
 Read the **Informations** tab: it presents the zones of a network, the three filtering chains
 (`input`, `output`, `forward`), connection tracking, how to write the policy of a router, sets
 and the test tools.
 
-**The setup** (*Schema* tab): the router `router` joins three zones. You write two firewalls:
-the one of the machine **`ext1`** (questions 2 to 4), then the one of **`router`** (questions 5
-to 7). The other machines are clients and servers for your tests.
+**The setup** (*Schema* tab): the router `router` joins three zones. You write three firewalls:
+the one of the workstation **`ext1`** (questions 2 and 4), the one of the server **`ext3`**
+(question 3), then the one of **`router`** (questions 5 to 7). The other machines are clients and
+servers for your tests.
 """,
         """
 On passe à **`router`**. Créez-y une table `inet filter` et sa chaîne de base **`input`**, qui
@@ -4644,8 +4791,8 @@ Testez après chaque règle :
 
 - `nft list ruleset` ;
 - depuis `ext1` : `curl -m 3 http://ext2/`, `curl -m 3 http://dmz1:8080/`, `ping -c 2 -W 1 dmz1` ;
-- depuis `ext2` : `ping -c 2 -W 1 ext1` (accepté) et `curl -m 3 http://ext1/` (bloqué : aucun
-  service n'est encore ouvert).
+- depuis `ext2` : `ping -c 2 -W 1 ext1` (accepté) et `curl -m 3 http://ext1/` (bloqué : `ext1`
+  n'ouvre aucun service).
 
 Tant que (c) n'est pas faite, les noms ne sont plus résolus sur `ext1` : pourquoi ?
 """: """
@@ -4671,40 +4818,51 @@ Test after each rule:
 
 - `nft list ruleset`;
 - from `ext1`: `curl -m 3 http://ext2/`, `curl -m 3 http://dmz1:8080/`, `ping -c 2 -W 1 dmz1`;
-- from `ext2`: `ping -c 2 -W 1 ext1` (accepted) and `curl -m 3 http://ext1/` (blocked: no service
-  is open yet).
+- from `ext2`: `ping -c 2 -W 1 ext1` (accepted) and `curl -m 3 http://ext1/` (blocked: `ext1`
+  opens no service).
 
 Until (c) is done, names are no longer resolved on `ext1`: why?
 """,
         """
-`ext1` est aussi un serveur. Complétez sa chaîne `input` :
+`ext3` est un serveur de la zone extérieure, distinct du poste `ext1`. Sur **`ext3`**, créez une
+table `inet filter` et sa chaîne de base **`input`** de telle sorte que :
 
-**(a)** le serveur web du port **{http}** doit être accessible depuis **toutes** les machines
-(celui du port {alt} reste fermé) ;
+**(a)** les paquets entrants soient détruits par défaut, sauf ce qui arrive par `lo` ;
 
-**(b)** le serveur SSH (port {ssh}) doit être accessible depuis les machines du **réseau interne**
+**(b)** le serveur web du port **{http}** soit accessible depuis **toutes** les machines (celui du
+port {alt} reste fermé) ;
+
+**(c)** le serveur SSH (port {ssh}) soit accessible depuis les machines du **réseau interne**
 (`{net_int}`) et d'elles seules.
+
+`ext3` ne fait ici que servir : ses propres requêtes (DNS, connexions qu'il ouvrirait) n'ont pas
+besoin de passer.
 
 Testez :
 
-- le web : `curl -m 3 http://ext1/` depuis `ext2` et `int1` (réponse),
-  `curl -m 3 http://ext1:{alt}/` (délai) ;
-- le SSH : `nc -v -w 3 ext1 {ssh}` ou `ssh root@ext1` depuis `int1` (la bannière `SSH-2.0-…` ou
+- le web : `curl -m 3 http://ext3/` depuis `ext2` et `int1` (réponse),
+  `curl -m 3 http://ext3:{alt}/` (délai) ;
+- le SSH : `nc -v -w 3 ext3 {ssh}` ou `ssh root@ext3` depuis `int1` (la bannière `SSH-2.0-…` ou
   l'invite du mot de passe), puis depuis `ext2` et `dmz1` (délai).
 """: """
-`ext1` is also a server. Complete its `input` chain:
+`ext3` is a server of the outside zone, apart from the workstation `ext1`. On **`ext3`**, create
+a table `inet filter` and its base chain **`input`** so that:
 
-**(a)** the web server of port **{http}** must be reachable from **every** machine (the one of
-port {alt} stays closed);
+**(a)** incoming packets are dropped by default, except what arrives on `lo`;
 
-**(b)** the SSH server (port {ssh}) must be reachable from the machines of the **internal
-network** (`{net_int}`) and from them only.
+**(b)** the web server of port **{http}** is reachable from **every** machine (the one of port
+{alt} stays closed);
+
+**(c)** the SSH server (port {ssh}) is reachable from the machines of the **internal network**
+(`{net_int}`) and from them only.
+
+`ext3` only serves here: its own requests (DNS, connections it would open) need not get through.
 
 Test:
 
-- the web: `curl -m 3 http://ext1/` from `ext2` and `int1` (an answer),
-  `curl -m 3 http://ext1:{alt}/` (a timeout);
-- SSH: `nc -v -w 3 ext1 {ssh}` or `ssh root@ext1` from `int1` (the banner `SSH-2.0-…` or the
+- the web: `curl -m 3 http://ext3/` from `ext2` and `int1` (an answer),
+  `curl -m 3 http://ext3:{alt}/` (a timeout);
+- SSH: `nc -v -w 3 ext3 {ssh}` or `ssh root@ext3` from `int1` (the banner `SSH-2.0-…` or the
   password prompt), then from `ext2` and `dmz1` (a timeout).
 """,
         """
@@ -4735,7 +4893,7 @@ of the Informations). On `router`, without removing anything of question 6:
 The two `insert` put these rules **at the head** of the `forward` chain, the second one before
 the first.
 
-Test this device:
+Test this setup:
 
 1. from `int1`, `curl -m 3 http://{ext1}/` answers;
 2. from `ext1`, `nc -v -w 2 {int1} {ssh}` (an attempt to open an SSH connection to the internal
@@ -4748,13 +4906,13 @@ What is it for?
         """
 | zone | réseau | interface de `router` | machines |
 |------|--------|-----------------------|----------|
-| **extérieur** (`ext`) | `{net_ext}` | `eth0` : `{r_ext}` | **`ext1`** (`{ext1}`), `ext2` (`{ext2}`) |
+| **extérieur** (`ext`) | `{net_ext}` | `eth0` : `{r_ext}` | **`ext1`** (`{ext1}`), `ext2` (`{ext2}`), **`ext3`** (`{ext3}`) |
 | **DMZ** (`dmz`) | `{net_dmz}` | `eth1` : `{r_dmz}` | `dmz1` (`{dmz1}`), `dmz2` (`{dmz2}`) |
 | **interne** (`int`) | `{net_int}` | `eth2` : `{r_int}` | `int1` (`{int1}`), `int2` (`{int2}`) |
 """: """
 | zone | network | interface of `router` | machines |
 |------|---------|-----------------------|----------|
-| **outside** (`ext`) | `{net_ext}` | `eth0`: `{r_ext}` | **`ext1`** (`{ext1}`), `ext2` (`{ext2}`) |
+| **outside** (`ext`) | `{net_ext}` | `eth0`: `{r_ext}` | **`ext1`** (`{ext1}`), `ext2` (`{ext2}`), **`ext3`** (`{ext3}`) |
 | **DMZ** (`dmz`) | `{net_dmz}` | `eth1`: `{r_dmz}` | `dmz1` (`{dmz1}`), `dmz2` (`{dmz2}`) |
 | **internal** (`int`) | `{net_int}` | `eth2`: `{r_int}` | `int1` (`{int1}`), `int2` (`{int2}`) |
 """,
@@ -4783,6 +4941,17 @@ What is it for?
         'Partie 5 — Protection du routeur (question 5)': 'Part 5 — Protecting the router (question 5)',
         'Partie 6 — Pare-feu du routeur (question 6)': 'Part 6 — Firewall of the router (question 6)',
         'Partie 7 — Bonus : ensemble dynamique (question 7)': 'Part 7 — Bonus: dynamic set (question 7)',
+        'Partie 1 : le formulaire rempli (rien à configurer)': 'Part 1: the form filled in (nothing to configure)',
+        'Partie 2 : la chaîne input de ext1': 'Part 2: the input chain of ext1',
+        'Partie 3 : la chaîne input du serveur ext3': 'Part 3: the input chain of the server ext3',
+        'Partie 4 : la chaîne output de ext1 et le formulaire': 'Part 4: the output chain of ext1 and the form',
+        'Partie 5 : la chaîne input de router': 'Part 5: the input chain of router',
+        'Partie 6 : la chaîne forward de router, dmz2 serveur DNS de int1, et le formulaire':
+            'Part 6: the forward chain of router, dmz2 as the DNS server of int1, and the form',
+        "Partie 7 (bonus) : l'ensemble dynamique et ses deux règles en tête de forward, et le formulaire":
+            'Part 7 (bonus): the dynamic set and its two rules at the head of forward, and the form',
+        'Toutes les parties : les pare-feux de ext1, ext3 et router, dmz2 serveur DNS de int1, et les formulaires':
+            'Every part: the firewalls of ext1, ext3 and router, dmz2 as the DNS server of int1, and the forms',
         'Protéger le routeur lui-même': 'Protecting the router itself',
         'Tables, chaînes et règles : rappels': 'Tables, chains and rules: a reminder',
         'Tests avant les pare-feux': 'Tests before the firewalls',
@@ -4808,14 +4977,14 @@ What is it for?
         'int1 interroge son serveur DNS par défaut (ext2)': 'int1 queries its default DNS server (ext2)',
         'int1 pingue dmz1 à travers le routeur': 'int1 pings dmz1 across the router',
         'int2 interroge le serveur web de ext2 (port 80)': 'int2 queries the web server of ext2 (port 80)',
-        'le port 22 de ext1 est fermé à ext2 et à dmz1': 'port 22 of ext1 is closed to ext2 and dmz1',
-        'le port 22 de ext1 est ouvert à int1 et int2': 'port 22 of ext1 is open to int1 and int2',
+        'le port 22 de ext3 est fermé à ext2 et à dmz1': 'port 22 of ext3 is closed to ext2 and dmz1',
+        'le port 22 de ext3 est ouvert à int1 et int2': 'port 22 of ext3 is open to int1 and int2',
         "le port 22 de router est fermé à int2, ext2 et dmz1 ; la règle exige l'interface eth2 et l'adresse de int1": 'port 22 of router is closed to int2, ext2 and dmz1; the rule requires the interface eth2 and the address of int1',
         'le port 22 de router est ouvert à int1': 'port 22 of router is open to int1',
         "le port 80 de dmz1 est ouvert à l'extérieur (ext2) et à la zone interne (int1)": 'port 80 of dmz1 is open to the outside (ext2) and to the internal zone (int1)',
-        'le port 80 de ext1 est ouvert à ext2 et à int1': 'port 80 of ext1 is open to ext2 and int1',
+        'le port 80 de ext3 est ouvert à ext2 et à int1': 'port 80 of ext3 is open to ext2 and int1',
         "le port 8080 de dmz1 et le port 80 de dmz2 sont fermés à l'extérieur ; dmz1 n'interroge pas les serveurs DNS de l'extérieur": 'port 8080 of dmz1 and port 80 of dmz2 are closed to the outside; dmz1 cannot query the DNS servers of the outside',
-        'le port 8080 de ext1 reste fermé': 'port 8080 of ext1 stays closed',
+        'le port 8080 de ext3 reste fermé': 'port 8080 of ext3 stays closed',
         'le refus est immédiat (reject, pas drop)': 'the refusal is immediate (reject, not drop)',
         "pas de ping de int1 vers ext2, de dmz1 vers int1, de l'extérieur vers la DMZ et la zone interne": 'no ping from int1 to ext2, from dmz1 to int1, from the outside to the DMZ and the internal zone',
         "rien n'entre dans la zone interne depuis l'extérieur ; vers l'extérieur, ni le port 8080 ni un autre serveur DNS que ext2": 'nothing enters the internal zone from the outside; towards the outside, neither port 8080 nor a DNS server other than ext2',
