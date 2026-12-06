@@ -455,6 +455,34 @@ def test_grading_nothing_done(lab, data, tmp_pub_dir):
     assert [str(p.title) for p in grade._grade_parts] == [f'part{i}' for i in range(1, 7)]
 
 
+def test_grading_untouched_trunk_answers(lab, data, tmp_pub_dir):
+    """A real untouched project: initial addresses the trunk, so b1 already reaches b2 and router there
+    (live on x07, 2026-12-06: trunk_reachable 1 / 1).  The point waits for the VLAN sub-interfaces."""
+    trunk = {_ip(data.ips.b2_trunk), _ip(data.ips.router_trunk)}
+
+    def untouched(lab_, ns, machine, command):
+        if machine == 'b1' and command.startswith('ping ') and command.split()[-1] in trunk:
+            return _synthetic(lab_, ns, machine, command)
+        return _nothing(lab_, ns, machine, command)
+
+    grade, _ = _simulate(lab, data, tmp_pub_dir, untouched, cheat=False)
+    grades = _grades(grade)
+    assert sum(g for g, _ in grades.values()) == 0, {k: v for k, v in grades.items() if v[0]}
+
+
+def test_grading_trunk_point_needs_the_vlan_interfaces(lab, data, tmp_pub_dir):
+    """Everything done but eth0.<even> missing on b1: trunk_reachable is lost with vlan_interfaces."""
+    def no_even(lab_, ns, machine, command):
+        out, code = _synthetic(lab_, ns, machine, command)
+        if machine == 'b1' and command == 'ip -j -d link show':
+            out = json.dumps([link for link in json.loads(out) if link['ifname'] != f'eth0.{lab_.VLAN_EVEN}'])
+        return out, code
+
+    grade, _ = _simulate(lab, data, tmp_pub_dir, no_even)
+    grades = _grades(grade)
+    assert grades['trunk_reachable'] == (0, 1) and grades['vlan_interfaces'] == (3, 4)
+
+
 def test_grading_everything_done(lab, data, tmp_pub_dir):
     grade, ns = _simulate(lab, data, tmp_pub_dir, _synthetic)
     grades = _grades(grade)

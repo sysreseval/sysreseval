@@ -819,10 +819,12 @@ C'est la **réponse** ARP (opération 2), reçue en unicast, qui alimente le cac
             description=tr("requête en diffusion ; la réponse alimente le cache"),
         )
 
+        # the grader's own ping fills m1's cache: it counts once the student has given the gateway's MAC
+        # (an answer of the form: hidden from the self-evaluation, like q_gateway)
         self.add_grade_element(
-            title=no_tr("resolves_gateway"), max_grade=4, grade_part=part1,
-            grade=4 * int(resolves_gw),
-            description=tr("m1 résout la passerelle (cache ARP correct pour l'IP de la passerelle)"),
+            title=no_tr("resolves_gateway"), max_grade=4, grade_part=part1, scope=params.EXO_EVAL_SCOPE,
+            grade=4 * int(resolves_gw and _same_mac(q1.get("gw_mac"), gw_mac)),
+            description=tr("m1 résout la passerelle (cache ARP correct pour l'IP de la passerelle), dont l'adresse MAC est donnée dans la question"),
         )
 
         q3_answers = {"why": "no_auth"}
@@ -1959,7 +1961,7 @@ It is the ARP **reply** (operation 2), received in unicast, that feeds the cache
 (sender IP, sender MAC). Question graded only by the form.
 """,
     "requête en diffusion ; la réponse alimente le cache": "request sent as a broadcast; the reply feeds the cache",
-    "m1 résout la passerelle (cache ARP correct pour l'IP de la passerelle)": "m1 resolves the gateway (correct ARP cache entry for the IP of the gateway)",
+    "m1 résout la passerelle (cache ARP correct pour l'IP de la passerelle), dont l'adresse MAC est donnée dans la question": "m1 resolves the gateway (correct ARP cache entry for the IP of the gateway), whose MAC address is given in the question",
     """
 D'après la section @@ref:why-insecure@@ des Informations :
 

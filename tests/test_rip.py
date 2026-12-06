@@ -25,9 +25,11 @@ import pytest
 sys.path.insert(0, str(Path(__file__).parent.parent / 'lib'))
 
 import rip_probe  # noqa: E402
+from frr import parse_rip_status  # noqa: E402
 from rip import (RIP_ANNOUNCE_PID_FILE, RIP_LISTEN_PID_FILE, RIP_PROBE_PATH, RipProbe, announced,  # noqa: E402
-                 announced_metric, get_rip_probe, heard, install_rip_probe, md5_authenticated, parse_rip_probe,
-                 probe_ready, rip_announce_cmd, rip_dump_cmd, rip_listen_cmd, rip_source, rip_window)
+                 announced_metric, config_blocks, get_rip_probe, heard, install_rip_probe, md5_authenticated,
+                 parse_rip_probe, probe_ready, refuses_updates, rip_announce_cmd, rip_dump_cmd, rip_listen_cmd,
+                 rip_source, rip_window)
 
 R1 = '10.1.12.1'
 R2 = '10.1.12.2'
@@ -654,3 +656,75 @@ class TestLiveDumps:
         # every LAN gets updates (no passive interface yet), the diagonal offers lan3 with 1
         assert heard(probe, 'eth0', '10.62.1.102', window) and heard(probe, 'eth1', '10.62.2.87', window)
         assert announced_metric(probe, 'eth4', '10.62.13.1', '10.62.3.0/24', window) == 1
+
+
+# ---------------------------------------------------------------------------
+# what a router refuses: sec_r2 of the RIP lab, `final` live on x02 (FRR 10.3, 2026-12-05)
+# ---------------------------------------------------------------------------
+
+
+class TestRefusesUpdates:
+    """refuses_updates() on the outputs of sec_r2 (eth0 on the LAN of the rogue speaker) captured in
+    tests/mock_data/rip/final.json, then on variants of them: each way of refusing, and the untouched
+    router, whose absent route (an evaluation before the first rogue update) proves nothing."""
+
+    @pytest.fixture(scope='class')
+    def live(self):
+        outputs = json.loads((FIXTURES / 'final.json').read_text())['outputs']['sec_r2 1']
+        return (outputs['vtysh -c "show ip rip status"'][0], outputs['vtysh -c "show running-config"'][0])
+
+    def test_blocks_of_the_live_configuration(self, live):
+        blocks = config_blocks(live[1])
+        assert blocks['interface eth0'] == ['ip rip receive version none']
+        assert blocks['interface eth1'] == ['ip rip authentication key-chain RIPKEYS', 'ip rip authentication mode md5']
+        assert blocks['router rip'][-2:] == ['passive-interface eth0', 'version 2']
+        assert blocks['key chain RIPKEYS'][0] == 'key 12' and blocks['hostname sec_r2'] == []
+        assert config_blocks('') == {} and config_blocks(None) == {}
+
+    def test_live_receive_version_none(self, live):
+        status = parse_rip_status(live[0])
+        assert status['interfaces']['eth0']['receive'] == 'none'
+        assert refuses_updates(status, live[1], 'eth0') is True
+        # eth1 is authenticated (a key chain in the status table): it refuses unsigned updates too
+        assert refuses_updates(status, live[1], 'eth1') is True
+
+    def _untouched(self, live):
+        status_text = live[0].replace('    eth0             2     none    \n', '    eth0             2     2       \n')
+        status_text = status_text.replace('    eth1             2     2      RIPKEYS\n', '    eth1             2     2       \n')
+        config = live[1].replace('interface eth0\n ip rip receive version none\nexit\n!\n', '')
+        config = config.replace('interface eth1\n ip rip authentication key-chain RIPKEYS\n'
+                                ' ip rip authentication mode md5\nexit\n!\n', '')
+        assert status_text != live[0] and '\ninterface ' not in config
+        return status_text, config
+
+    def test_the_untouched_router_refuses_nothing(self, live):
+        status_text, config = self._untouched(live)
+        assert refuses_updates(parse_rip_status(status_text), config, 'eth0') is False
+        assert refuses_updates({}, config, 'eth0') is False             # no RIP instance, or a first pass
+
+    def test_rip_removed_from_the_interface(self, live):
+        status_text, config = self._untouched(live)
+        status = parse_rip_status(status_text)
+        del status['interfaces']['eth0']
+        assert refuses_updates(status, config, 'eth0') is True
+
+    def test_authentication_string_on_the_interface(self, live):
+        status_text, config = self._untouched(live)
+        config = config.replace('router rip\n', 'interface eth0\n ip rip authentication string S3cret\n'
+                                                 ' ip rip authentication mode md5\nexit\n!\nrouter rip\n')
+        assert refuses_updates(parse_rip_status(status_text), config, 'eth0') is True
+        assert refuses_updates(parse_rip_status(status_text), config, 'eth1') is False
+
+    @pytest.mark.parametrize('line, refused', [
+        (' distribute-list prefix NOGHOST in eth0', True),
+        (' distribute-list NOGHOST in eth0', True),
+        (' distribute-list prefix NOGHOST in', True),            # every interface
+        (' distribute-list prefix NOGHOST in eth1', False),       # another interface
+        (' distribute-list prefix NOGHOST out eth0', False),      # what it sends
+        (' distribute-list prefix NOGHOST out', False),
+    ])
+    def test_distribute_list(self, live, line, refused):
+        status_text, config = self._untouched(live)
+        config = config.replace(' version 2\nexit\n', f' version 2\n{line}\nexit\n')
+        assert line in config
+        assert refuses_updates(parse_rip_status(status_text), config, 'eth0') is refused

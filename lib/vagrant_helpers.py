@@ -13,7 +13,8 @@ State side (commands for ``NetScheme0.cmd()``):
 - :func:`docker_box_files` / :func:`box_catalog_json` / :func:`build_box_cmd`: a docker box (a
   ``metadata.json`` naming the provider and a Vagrantfile naming the image) and the catalog that
   versions it, so that ``vagrant box add <catalog>`` installs it as from a registry;
-- :func:`vagrant_cmd`: ``cd <dir> && vagrant <args>`` without colours.
+- :func:`vagrant_cmd`: ``cd <dir> && vagrant <args>`` without colours; :func:`vagrant_retry_cmd`: the
+  same, tried again until every machine of the project is created.
 
 Grade side (a command and the parser of its output):
 
@@ -122,6 +123,21 @@ def build_box_cmd(build_dir: str, box_file: str) -> str:
 def vagrant_cmd(directory: str, args: str) -> str:
     """``vagrant <args>`` in *directory*, without colours nor TTY (its exit code kept)."""
     return f"cd {shlex.quote(directory)} && vagrant {args} --no-color --no-tty 2>&1"
+
+
+def vagrant_retry_cmd(directory: str, args: str = "up", attempts: int = 3, pause: int = 5) -> str:
+    """``vagrant <args>`` in *directory* (as :func:`vagrant_cmd`) tried up to *attempts* times, *pause*
+    seconds apart, until it exits 0 **and** ``vagrant status --machine-readable`` lists no machine of the
+    project as ``not_created``.  Exit code 0 then, 1 after the last failed attempt; each failed attempt
+    prints ``== attempt N of M failed``.  For the states of a lab: a ``vagrant up`` of the Vagrant lab's
+    ``final`` once left a project without its machine while the projects around it came up (live, x02,
+    2026-12-06: 1 run in 5, the output not kept)."""
+    attempt = (f"vagrant {args} --no-color --no-tty 2>&1 && "
+               f"! vagrant status --machine-readable 2>/dev/null | grep -q ',state,not_created$'")
+    numbers = " ".join(str(i) for i in range(1, attempts + 1))
+    return (f"cd {shlex.quote(directory)} && ok=1 && for i in {numbers}; do if {attempt}; then ok=0; break; fi; "
+            f"echo \"== attempt $i of {attempts} failed\"; [ $i -lt {attempts} ] && sleep {pause}; done; "
+            f"[ \"$ok\" = 0 ]")
 
 
 # ---------------------------------------------------------------------------

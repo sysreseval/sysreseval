@@ -1702,8 +1702,10 @@ et de `r1` :
         )
         self.add_grade_element(
             title=no_tr("route_hotes"), max_grade=1, grade_part=part2,
-            grade=int(not fwd6['m1'] and not fwd6['m2'] and not fwd6['srv']),
-            description=tr("routage IPv6 désactivé sur m1, m2 et srv"),
+            # initial already turns forwarding off on the hosts: it counts once their default routes are set
+            grade=int(not fwd6['m1'] and not fwd6['m2'] and not fwd6['srv']
+                      and all(results[m].default_route == 1 for m in ('m1', 'm2', 'srv'))),
+            description=tr("routage IPv6 désactivé sur m1, m2 et srv, une fois leurs routes par défaut en place"),
         )
         for m, pts in (('m1', 1), ('r1', 2)):
             r = eval_net_config(self, family6(nc[m]), current=family6(persistent[m]))
@@ -4213,7 +4215,7 @@ and of `r1`:
     "adresse IPv6 de {m} et route par défaut vers r2": "IPv6 address of {m} and default route to r2",
     "route par défaut de m1 vers r1": "default route of m1 to r1",
     "routage IPv6 activé sur r1 et r2": "IPv6 routing enabled on r1 and r2",
-    "routage IPv6 désactivé sur m1, m2 et srv": "IPv6 routing disabled on m1, m2 and srv",
+    "routage IPv6 désactivé sur m1, m2 et srv, une fois leurs routes par défaut en place": "IPv6 routing disabled on m1, m2 and srv, once their default routes are in place",
     "configuration IPv6 persistante de {m} (/etc/network/interfaces)": "persistent IPv6 configuration of {m} (/etc/network/interfaces)",
     "ping -6 de h1 (lan1) vers h2 (lan2) à travers l'opérateur": "ping -6 from h1 (lan1) to h2 (lan2) across the operator",
     "ping -6 de h2 vers h1": "ping -6 from h2 to h1",

@@ -126,6 +126,74 @@ class TestStateSide:
             "cd /root/vagrant/web && vagrant reload --no-color --no-tty 2>&1"
 
 
+#: a stand-in for vagrant: `up` / `reload` take their exit code and the state they leave the machine db in
+#: from line N of $PLAN ("<code> <state>") at their Nth call, `status --machine-readable` prints that state
+FAKE_VAGRANT = """#!/bin/sh
+echo "$*" >> "$LOG"
+case "$1" in
+  status) echo "1765000000,db,metadata,provider,docker"
+          echo "1765000000,db,state,$(cat "$STATE" 2>/dev/null || echo not_created)"
+          echo "1765000000,db,state-human-short,whatever"; exit 0 ;;
+esac
+n=$(( $(cat "$COUNT" 2>/dev/null || echo 0) + 1 )); echo "$n" > "$COUNT"
+set -- $(sed -n "${n}p" "$PLAN")
+echo "$2" > "$STATE"; echo "vagrant exits $1"; exit "$1"
+"""
+
+
+class TestRetry:
+    """vagrant_retry_cmd run by sh against the stand-in: tried again on a failure and on a machine left
+    not created, at most three times, its exit code telling the result."""
+
+    def _run(self, tmp_path, plan, directory=None):
+        fake = tmp_path / "bin"
+        fake.mkdir()
+        (fake / "vagrant").write_text(FAKE_VAGRANT)
+        (fake / "vagrant").chmod(0o755)
+        project = tmp_path / "provision"
+        project.mkdir()
+        (tmp_path / "plan").write_text("".join(f"{line}\n" for line in plan))
+        env = {"PATH": f"{fake}:/usr/bin:/bin", "LOG": str(tmp_path / "log"), "STATE": str(tmp_path / "state"),
+               "COUNT": str(tmp_path / "count"), "PLAN": str(tmp_path / "plan")}
+        cmd = vh.vagrant_retry_cmd(str(directory or project), "up", pause=0)
+        done = subprocess.run(["sh", "-c", cmd], env=env, capture_output=True, text=True)
+        log = (tmp_path / "log").read_text().splitlines() if (tmp_path / "log").exists() else []
+        return done.returncode, done.stdout, log
+
+    def test_first_attempt(self, tmp_path):
+        code, out, log = self._run(tmp_path, ["0 running"])
+        assert code == 0 and "attempt" not in out
+        assert log == ["up --no-color --no-tty", "status --machine-readable"]
+
+    def test_a_failure_then_success(self, tmp_path):
+        code, out, log = self._run(tmp_path, ["1 not_created", "0 running"])
+        assert code == 0 and out.count("== attempt 1 of 3 failed") == 1 and "attempt 2" not in out
+        assert log == ["up --no-color --no-tty", "up --no-color --no-tty", "status --machine-readable"]
+
+    def test_exit_0_with_a_machine_not_created(self, tmp_path):
+        """What the live run of 2026-12-06 looked like from outside: the state went on, no container."""
+        code, out, log = self._run(tmp_path, ["0 not_created", "0 running"])
+        assert code == 0 and "== attempt 1 of 3 failed" in out
+        assert log.count("up --no-color --no-tty") == 2 and log.count("status --machine-readable") == 2
+
+    def test_three_failures(self, tmp_path):
+        code, out, log = self._run(tmp_path, ["1 not_created"] * 3 + ["0 running"])
+        assert code == 1
+        assert [line for line in out.splitlines() if "attempt" in line] == [
+            "== attempt 1 of 3 failed", "== attempt 2 of 3 failed", "== attempt 3 of 3 failed"]
+        assert log.count("up --no-color --no-tty") == 3
+
+    def test_missing_directory(self, tmp_path):
+        code, _out, log = self._run(tmp_path, ["0 running"], directory=tmp_path / "nowhere")
+        assert code != 0 and log == []
+
+    def test_the_command(self):
+        cmd = vh.vagrant_retry_cmd("/root/vagrant/web", "reload")
+        assert cmd.startswith("cd /root/vagrant/web && ok=1 && for i in 1 2 3; do if vagrant reload --no-color "
+                              "--no-tty 2>&1 && ! vagrant status --machine-readable")
+        assert "sleep 5" in cmd and cmd.endswith('[ "$ok" = 0 ]')
+
+
 class TestMachines:
     def test_parse(self):
         machines = vh.parse_vagrant_machines(LISTING)

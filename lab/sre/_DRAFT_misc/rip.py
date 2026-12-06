@@ -44,7 +44,7 @@ from frr import (
 from ipv6 import get_ip6_routes, ipv6_subnet
 from rip import (
     RIP_DEFAULT_UPDATE, RIP_INFINITY, announced_metric, get_rip_probe, heard, install_rip_probe, md5_authenticated,
-    probe_ready, rip_announce_cmd, rip_listen_cmd, rip_window,
+    probe_ready, refuses_updates, rip_announce_cmd, rip_listen_cmd, rip_window,
 )
 from tcp import netem_cmd
 
@@ -976,8 +976,9 @@ class Grade(Grade0):
             return [r for r in ROUTER_IFACES if site_of(r) == site]
 
         # ---------------- diagnostics kept in the archive -------------------------
+        running = {}
         for r in ROUTER_IFACES:
-            self.test(r, 'vtysh -c "show running-config"', allow_error=True)
+            running[r], _ = self.test(r, 'vtysh -c "show running-config"', allow_error=True)
             self.test(r, 'vtysh -c "show ipv6 route"' if r in ng_routers else 'vtysh -c "show ip route"',
                       allow_error=True)
 
@@ -1888,8 +1889,10 @@ plus activer RIP sur `eth0` (`no network {lan2}`) et annoncer le LAN avec `redis
 filtre en entrée (`distribute-list prefix … in eth0`) ; l'authentification sur `eth0`.
 
 Évaluation : `auth_l12` (8 points : 4 par extrémité dont les annonces entendues sur le lien portent une
-empreinte MD5 valide pour la clé {key_id}), `rogue_ignored` (7 : `{ghost}` n'est plus dans la table de
-routage des deux routeurs, alors que `sec_r1` apprend toujours `sec_lan2` par RIP).
+empreinte MD5 valide pour la clé {key_id}), `rogue_ignored` (7 : `sec_r2` refuse ce qu'il reçoit sur `eth0`
+(RIP retiré de l'interface, `receive version none`, authentification ou filtre en entrée), `{ghost}`
+n'est plus dans la table de routage des deux routeurs et `sec_r1` apprend toujours `sec_lan2` par RIP ;
+l'absence seule ne suffit pas : juste après le démarrage, `sec_r2` n'a pas encore entendu l'intrus).
 """).format(chain=KEY_CHAIN, key_id=d.key_id, secret=d.key_secret, intruder=d.ips.intruder.ip,
             ghost=d.nets.ghost, lan2=d.nets.sec_lan2)),
         )
@@ -1921,10 +1924,14 @@ passives).
         # an absence only counts on routers that answered, and while the LAN of the intruder is still announced
         ghost_free = all(kroutes[r] and str(d.nets.ghost) not in kroutes[r] for r in routers_of('sec'))
         lan_announced = has_rip_route('sec_r1', prefix(ROGUE_LAN))
+        # the absence alone is no proof: evaluated right after the start (2 s, seen live on 2026-12-06),
+        # sec_r2 had not heard the intruder yet; it must refuse what arrives on the LAN of the intruder
+        rogue_router = NETWORKS[ROGUE_LAN][0]
+        refused = refuses_updates(status[rogue_router], running[rogue_router], iface(rogue_router, ROGUE_LAN))
         self.add_grade_element(
             title=no_tr("rogue_ignored"), max_grade=7, grade_part=part8,
-            grade=7 * int(ghost_free and lan_announced),
-            description=tr("le réseau annoncé par l'intrus n'est plus dans les tables"),
+            grade=7 * int(refused and ghost_free and lan_announced),
+            description=tr("sec_r2 refuse les annonces reçues sur sec_lan2, et le réseau annoncé par l'intrus n'est plus dans les tables"),
         )
         self.add_grade_element(
             title=no_tr("rogue_answers_typed"), max_grade=2, grade_part=part8,
@@ -2770,7 +2777,7 @@ Evaluation: `rogue_answers_typed` (2 points: 1 for the address, 1 for the prefix
 instructor only (answer chosen from a list): `rogue_answers` (1: the passive interfaces).
 """,
     "annonces authentifiées en MD5 sur {link}": "updates authenticated with MD5 on {link}",
-    "le réseau annoncé par l'intrus n'est plus dans les tables": "the network announced by the rogue speaker is no longer in the tables",
+    "sec_r2 refuse les annonces reçues sur sec_lan2, et le réseau annoncé par l'intrus n'est plus dans les tables": "sec_r2 refuses the updates received on sec_lan2, and the network announced by the rogue speaker is no longer in the tables",
     "adresse de l'intrus, préfixe annoncé": "address of the rogue speaker, announced prefix",
     "limite des interfaces passives": "limit of the passive interfaces",
     "Partie 1 : solution (site dis, découverte de RIP)": "Part 1: solution (site dis, discovering RIP)",
@@ -3698,8 +3705,10 @@ plus activer RIP sur `eth0` (`no network {lan2}`) et annoncer le LAN avec `redis
 filtre en entrée (`distribute-list prefix … in eth0`) ; l'authentification sur `eth0`.
 
 Évaluation : `auth_l12` (8 points : 4 par extrémité dont les annonces entendues sur le lien portent une
-empreinte MD5 valide pour la clé {key_id}), `rogue_ignored` (7 : `{ghost}` n'est plus dans la table de
-routage des deux routeurs, alors que `sec_r1` apprend toujours `sec_lan2` par RIP).
+empreinte MD5 valide pour la clé {key_id}), `rogue_ignored` (7 : `sec_r2` refuse ce qu'il reçoit sur `eth0`
+(RIP retiré de l'interface, `receive version none`, authentification ou filtre en entrée), `{ghost}`
+n'est plus dans la table de routage des deux routeurs et `sec_r1` apprend toujours `sec_lan2` par RIP ;
+l'absence seule ne suffit pas : juste après le démarrage, `sec_r2` n'a pas encore entendu l'intrus).
 """: """
 **Solution.** On `sec_r1` and on `sec_r2`, the key chain then interface `eth1` of the link:
 
@@ -3733,8 +3742,10 @@ enabling RIP on `eth0` (`no network {lan2}`) and announcing the LAN with `redist
 input filter (`distribute-list prefix … in eth0`); authentication on `eth0`.
 
 Evaluation: `auth_l12` (8 points: 4 per end whose updates heard on the link carry an MD5 digest
-valid for key {key_id}), `rogue_ignored` (7: `{ghost}` is no longer in the routing table of the two
-routers, while `sec_r1` still learns `sec_lan2` through RIP).
+valid for key {key_id}), `rogue_ignored` (7: `sec_r2` refuses what it receives on `eth0`
+(RIP removed from the interface, `receive version none`, authentication or an inbound filter), `{ghost}`
+is no longer in the routing table of the two routers and `sec_r1` still learns `sec_lan2` through RIP;
+the absence alone is not enough: right after the start, `sec_r2` has not heard the intruder yet).
 """,
     "Partie 9 — RIPng (bonus, site ng)": "Part 9 — RIPng (bonus, site ng)",
     "RIPng (bonus, site ng)": "RIPng (bonus, site ng)",
@@ -4565,7 +4576,7 @@ die Lehrkraft (Antwort aus einer Liste gewählt): `rogue_answers` (1: die passiv
 Interfaces).
 """,
     "annonces authentifiées en MD5 sur {link}": "mit MD5 authentifizierte Ankündigungen auf {link}",
-    "le réseau annoncé par l'intrus n'est plus dans les tables": "das vom Eindringling angekündigte Netz ist nicht mehr in den Tabellen",
+    "sec_r2 refuse les annonces reçues sur sec_lan2, et le réseau annoncé par l'intrus n'est plus dans les tables": "sec_r2 weist die auf sec_lan2 empfangenen Ankündigungen zurück, und das vom Eindringling angekündigte Netz ist nicht mehr in den Tabellen",
     "adresse de l'intrus, préfixe annoncé": "Adresse des Eindringlings, angekündigtes Präfix",
     "limite des interfaces passives": "Grenze der passiven Interfaces",
     "Partie 1 : solution (site dis, découverte de RIP)": "Teil 1: Lösung (Standort dis, RIP erkunden)",
@@ -5508,8 +5519,10 @@ plus activer RIP sur `eth0` (`no network {lan2}`) et annoncer le LAN avec `redis
 filtre en entrée (`distribute-list prefix … in eth0`) ; l'authentification sur `eth0`.
 
 Évaluation : `auth_l12` (8 points : 4 par extrémité dont les annonces entendues sur le lien portent une
-empreinte MD5 valide pour la clé {key_id}), `rogue_ignored` (7 : `{ghost}` n'est plus dans la table de
-routage des deux routeurs, alors que `sec_r1` apprend toujours `sec_lan2` par RIP).
+empreinte MD5 valide pour la clé {key_id}), `rogue_ignored` (7 : `sec_r2` refuse ce qu'il reçoit sur `eth0`
+(RIP retiré de l'interface, `receive version none`, authentification ou filtre en entrée), `{ghost}`
+n'est plus dans la table de routage des deux routeurs et `sec_r1` apprend toujours `sec_lan2` par RIP ;
+l'absence seule ne suffit pas : juste après le démarrage, `sec_r2` n'a pas encore entendu l'intrus).
 """: """
 **Lösung.** Auf `sec_r1` und auf `sec_r2` den Schlüsselbund, dann das Interface `eth1` des Links:
 
@@ -5543,8 +5556,11 @@ RIP auf `eth0` nicht mehr aktivieren (`no network {lan2}`) und das LAN mit `redi
 ankündigen; ein Eingangsfilter (`distribute-list prefix … in eth0`); Authentifizierung auf `eth0`.
 
 Bewertung: `auth_l12` (8 Punkte: 4 pro Ende, dessen auf dem Link gehörte Ankündigungen einen für den
-Schlüssel {key_id} gültigen MD5-Digest tragen), `rogue_ignored` (7: `{ghost}` steht in der
-Routing-Tabelle keines der beiden Router mehr, während `sec_r1` `sec_lan2` weiterhin über RIP lernt).
+Schlüssel {key_id} gültigen MD5-Digest tragen), `rogue_ignored` (7: `sec_r2` weist zurück, was es auf
+`eth0` empfängt (RIP von dem Interface entfernt, `receive version none`, Authentifizierung oder ein
+Eingangsfilter), `{ghost}` steht in der Routing-Tabelle keines der beiden Router mehr, und `sec_r1` lernt
+`sec_lan2` weiterhin über RIP; das Fehlen allein genügt nicht: direkt nach dem Start hat `sec_r2` den
+Eindringling noch nicht gehört).
 """,
     "Partie 9 — RIPng (bonus, site ng)": "Teil 9 — RIPng (Bonus, Standort ng)",
     "RIPng (bonus, site ng)": "RIPng (Bonus, Standort ng)",

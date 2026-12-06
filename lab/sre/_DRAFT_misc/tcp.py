@@ -1106,7 +1106,8 @@ sysctl -w net.ipv4.tcp_rmem="4096 131072 6291456"
 bornée à quelques ko ; `m1` ne peut avoir qu'une dizaine de ko en vol par aller-retour : le débit
 est limité à fenêtre / RTT ≈ 10 ko / 20 ms ≈ 4 Mbit/s au lieu de quelques dizaines de Mbit/s
 (produit délai × bande passante). L'évaluation vérifie `tcp_moderate_rcvbuf = 1` et un
-`tcp_rmem` max ≥ 1 Mo sur `serveur1`.
+`tcp_rmem` max ≥ 1 Mo sur `serveur1`, une fois les deux réponses données (ce sont aussi les valeurs
+par défaut du noyau).
 """)),
             cheat_answers={"final": q22_answers},
         )
@@ -1118,8 +1119,11 @@ est limité à fenêtre / RTT ≈ 10 ko / 20 ms ≈ 4 Mbit/s au lieu de quelques
         )
         self.add_grade_element(
             title=no_tr("autotuning_retabli"), max_grade=2, grade_part=part2,
-            grade=int(_norm(s1_sys.get('net.ipv4.tcp_moderate_rcvbuf')) == "1") + int(rmem is not None and rmem[2] >= 1000000),
-            description=tr("serveur1 : autotuning rétabli (tcp_moderate_rcvbuf = 1, tcp_rmem max ≥ 1 Mo)"),
+            # the kernel defaults are already these: they count once the fixed-window experiment is reported
+            # (both answers given, right or wrong: rcvbuf_fixe grades them, hidden from the self-evaluation)
+            grade=int(bool(_norm(q22.get("fenetre"))) and bool(_norm(q22.get("debit"))))
+                  * (int(_norm(s1_sys.get('net.ipv4.tcp_moderate_rcvbuf')) == "1") + int(rmem is not None and rmem[2] >= 1000000)),
+            description=tr("serveur1 : autotuning rétabli après l'expérience de la fenêtre fixe (question répondue ; tcp_moderate_rcvbuf = 1, tcp_rmem max ≥ 1 Mo)"),
         )
 
         # =====================================================================
@@ -2530,16 +2534,18 @@ sysctl -w net.ipv4.tcp_rmem="4096 131072 6291456"
 bornée à quelques ko ; `m1` ne peut avoir qu'une dizaine de ko en vol par aller-retour : le débit
 est limité à fenêtre / RTT ≈ 10 ko / 20 ms ≈ 4 Mbit/s au lieu de quelques dizaines de Mbit/s
 (produit délai × bande passante). L'évaluation vérifie `tcp_moderate_rcvbuf = 1` et un
-`tcp_rmem` max ≥ 1 Mo sur `serveur1`.
+`tcp_rmem` max ≥ 1 Mo sur `serveur1`, une fois les deux réponses données (ce sont aussi les valeurs
+par défaut du noyau).
 """: """
 **Solution.** With `tcp_rmem` max = 10240 the announced scale factor drops to 0 and the window stays
 bounded to a few kB; `m1` can only have about ten kB in flight per round trip: the throughput
 is limited to window / RTT ≈ 10 kB / 20 ms ≈ 4 Mbit/s instead of a few tens of Mbit/s
 (bandwidth-delay product). The evaluation checks `tcp_moderate_rcvbuf = 1` and a
-`tcp_rmem` max ≥ 1 MB on `serveur1`.
+`tcp_rmem` max ≥ 1 MB on `serveur1`, once both answers are given (these are also the kernel's
+default values).
 """,
     "effet d'un tampon de réception fixe de 10 ko : fenêtre bornée, débit = fenêtre / RTT": "effect of a fixed 10 kB receive buffer: bounded window, throughput = window / RTT",
-    "serveur1 : autotuning rétabli (tcp_moderate_rcvbuf = 1, tcp_rmem max ≥ 1 Mo)": "serveur1: autotuning restored (tcp_moderate_rcvbuf = 1, tcp_rmem max ≥ 1 MB)",
+    "serveur1 : autotuning rétabli après l'expérience de la fenêtre fixe (question répondue ; tcp_moderate_rcvbuf = 1, tcp_rmem max ≥ 1 Mo)": "serveur1: autotuning restored after the fixed-window experiment (question answered; tcp_moderate_rcvbuf = 1, tcp_rmem max ≥ 1 MB)",
     "Partie 3 — L'algorithme de Nagle": "Part 3 — Nagle's algorithm",
     "Nagle et TCP_NODELAY": "Nagle and TCP_NODELAY",
     """

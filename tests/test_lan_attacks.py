@@ -315,11 +315,14 @@ def _synth(command, data, *, protected):
     return ""
 
 
-def _run_grade(lab, data, ns, *, protected, answers=None):
+def _run_grade(lab, data, ns, *, protected, answers=None, clean_cache=False):
+    """*clean_cache*: as on a real project, the cache of m1 holds the true MAC of the gateway at step 2
+    (filled by the grader's own ping of step 1) even when unprotected: the forged reply comes at step 3."""
+    gw_ip, gw_mac = str(data.ips.routeur.ip), normalize_mac(data.macs.routeur)
     g = lab.Grade(net_scheme=ns)
     g._default_language = 'fr'
     g.grade()
-    cheat = dict(g._cheat_answers.get("final", {})) if answers == 'cheat' else {}
+    cheat = dict(g._cheat_answers.get("final", {})) if answers == 'cheat' else dict(answers or {})
     step = 1
     while True:
         g.reset_before_grade()
@@ -329,7 +332,10 @@ def _run_grade(lab, data, ns, *, protected, answers=None):
         g.grade()
         for (_m, _s), cmds in g._tests.items():
             for key in list(cmds.keys()):
-                cmds[key] = (_synth(key[0], data, protected=protected), 0)
+                out = _synth(key[0], data, protected=protected)
+                if clean_cache and key[0] == "ip -j neigh show" and _s == 2:
+                    out = json.dumps([{"dst": gw_ip, "dev": "eth0", "lladdr": gw_mac, "state": ["REACHABLE"]}])
+                cmds[key] = (out, 0)
         if step > g.max_step:
             break
         step += 1
@@ -340,6 +346,17 @@ def test_grade_nothing_done(lab):
     ns, data = _net_scheme(lab)
     grades = _run_grade(lab, data, ns, protected=False)
     assert sum(g for g, _ in grades.values()) == 0                        # no answers, no config, poisoned
+
+
+def test_grade_untouched_with_a_clean_cache(lab):
+    """A real untouched project (live on x04, 2026-12-06: resolves_gateway 4 / 4): m1 resolves the gateway
+    because the grader pings it.  The element waits for the gateway's MAC in the form."""
+    ns, data = _net_scheme(lab)
+    grades = _run_grade(lab, data, ns, protected=False, clean_cache=True)
+    assert sum(g for g, _ in grades.values()) == 0, {k: v for k, v in grades.items() if v[0]}
+    gw = {"1f45516b42850b66": json.dumps({"gw_ip": str(data.ips.routeur.ip), "gw_mac": normalize_mac(data.macs.routeur)})}
+    grades = _run_grade(lab, data, ns, protected=False, clean_cache=True, answers=gw)
+    assert {k: v for k, v in grades.items() if v[0]} == {'q_gateway': (6, 6), 'resolves_gateway': (4, 4)}
 
 
 def test_grade_everything_done(lab):

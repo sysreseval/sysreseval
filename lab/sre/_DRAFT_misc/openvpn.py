@@ -1665,10 +1665,11 @@ et sur `srv` (fichier `/etc/nftables.conf`, chargé par `nft -f /etc/nftables.co
             grade=int(half1[1].startswith('tun')) + int(half2[1].startswith('tun')),
             description=tr("routes 0.0.0.0/1 et 128.0.0.0/1 par tun0 sur nomade"),
         )
+        # gwb has its default route via inet from the start: it counts once the nomad's full tunnel is pushed
         self.add_grade_element(
             title=no_tr("gwb_route_defaut"), max_grade=1, grade_part=part6,
-            grade=int(gwb_default[0] == str(d.ips.inet_wan.ip)),
-            description=tr("gwb a gardé sa route par défaut vers inet (pas de tunnel complet pour le site B)"),
+            grade=int(pushes(ccd_nomade, 'redirect-gateway', 'def1') and gwb_default[0] == str(d.ips.inet_wan.ip)),
+            description=tr("ccd/nomade pousse redirect-gateway, et gwb a gardé sa route par défaut vers inet (pas de tunnel complet pour le site B)"),
         )
         self.add_grade_element(
             title=no_tr("srv_nat"), max_grade=2, grade_part=part6,
@@ -3215,7 +3216,7 @@ and on `srv` (file `/etc/nftables.conf`, loaded by `nft -f /etc/nftables.conf`):
 """,
     "ccd/nomade pousse redirect-gateway def1 (au nomade seulement)": "ccd/nomade pushes redirect-gateway def1 (to nomade only)",
     "routes 0.0.0.0/1 et 128.0.0.0/1 par tun0 sur nomade": "routes 0.0.0.0/1 and 128.0.0.0/1 through tun0 on nomade",
-    "gwb a gardé sa route par défaut vers inet (pas de tunnel complet pour le site B)": "gwb kept its default route to inet (no full tunnel for site B)",
+    "ccd/nomade pousse redirect-gateway, et gwb a gardé sa route par défaut vers inet (pas de tunnel complet pour le site B)": "ccd/nomade pushes redirect-gateway, and gwb kept its default route to inet (no full tunnel for site B)",
     "règle masquerade (nftables ou iptables) sur srv": "masquerade rule (nftables or iptables) on srv",
     "http://web/ vu du nomade affiche l'adresse publique de srv : tout le trafic passe par le VPN": "http://web/ seen from nomade shows the public address of srv: all the traffic goes through the VPN",
     "sur le wan : requêtes TCP 80 vers web depuis srv, aucune depuis l'adresse publique du nomade": "on the wan: TCP 80 requests to web from srv, none from the public address of nomade",

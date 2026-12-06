@@ -12,14 +12,16 @@ State side: :func:`install_rip_probe`, :func:`rip_listen_cmd` (the listener),
 :func:`get_rip_probe` runs the static ``dump`` command and returns a :class:`RipProbe`;
 :func:`rip_window` gives how long ago an update still counts as current, :func:`probe_ready`
 says whether a silence may be trusted, :func:`heard` / :func:`announced` / :func:`announced_metric`
-/ :func:`md5_authenticated` read it.  The vtysh side (``show ip rip``, ``show ip rip status``) is
-in ``lib/frr.py``.  Tests: ``tests/test_rip.py``.
+/ :func:`md5_authenticated` read it; :func:`refuses_updates` says whether a router ignores what it
+receives on an interface (``show ip rip status`` and the running configuration).  The vtysh side
+(``show ip rip``, ``show ip rip status``) is in ``lib/frr.py``.  Tests: ``tests/test_rip.py``.
 
 An evaluation only sees a configuration change once the router has sent an update with it: at
 most one update period later (30 s by default, plus a quarter of jitter).
 """
 import base64
 import json
+import re
 from dataclasses import dataclass, field
 from ipaddress import IPv4Address, IPv4Network
 from pathlib import Path
@@ -265,3 +267,53 @@ def md5_authenticated(probe: RipProbe, interface: str, address, window: float, k
     if source.auth_type != 'md5' or not source.auth_valid:
         return False
     return key_id is None or source.key_id == int(key_id)
+
+
+# ---------------------------------------------------------------------------
+# what a router refuses (vtysh outputs)
+# ---------------------------------------------------------------------------
+
+_DISTRIBUTE_IN_RE = re.compile(r'^distribute-list\s+(?:prefix\s+)?\S+\s+in(?:\s+(?P<ifname>\S+))?$')
+
+
+def config_blocks(running_config: str) -> Dict[str, List[str]]:
+    """The blocks of ``show running-config``: the line that opens a block (``interface eth0``,
+    ``router rip``, ``key chain K``...) -> its indented lines, stripped.  ``!``, ``exit`` and ``end`` at
+    the margin close a block; a top-level line of its own (``hostname r1``) is a block without lines."""
+    blocks: Dict[str, List[str]] = {}
+    current = None
+    for line in (running_config or '').splitlines():
+        if not line.strip():
+            continue
+        if line[0] not in ' \t':
+            word = line.strip()
+            current = None if word in ('!', 'exit', 'end') else word
+            if current is not None:
+                blocks.setdefault(current, [])
+        elif current is not None:
+            blocks[current].append(line.strip())
+    return blocks
+
+
+def refuses_updates(status: dict, running_config: str, interface: str) -> bool:
+    """True when ripd ignores the updates it receives on *interface*: RIP does not run there (the
+    interface is missing from the table of ``show ip rip status``: *status* as ``frr.parse_rip_status``
+    gives it), ``ip rip receive version none`` (``none`` in that table), authentication required there
+    (a key chain in that table, or an ``ip rip authentication`` line in the block of the interface in
+    *running_config*), or an inbound ``distribute-list`` of ``router rip`` on that interface or on
+    every interface.  False when *status* is empty (no RIP instance, or the placeholder of a first
+    pass).  A route that is merely absent proves nothing: an evaluation right after the start may come
+    before the first update of a rogue speaker."""
+    if not status:
+        return False
+    row = status.get('interfaces', {}).get(interface)
+    if row is None or row.get('receive') == 'none' or row.get('key_chain'):
+        return True
+    blocks = config_blocks(running_config)
+    if any(line.startswith('ip rip authentication') for line in blocks.get(f'interface {interface}', [])):
+        return True
+    for line in blocks.get('router rip', []):
+        m = _DISTRIBUTE_IN_RE.match(line)
+        if m and m.group('ifname') in (None, interface):
+            return True
+    return False

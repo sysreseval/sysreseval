@@ -54,7 +54,7 @@ from vagrant_helpers import (
     DAEMON_JSON, DAEMON_JSON_PATH, INSECURE_KEY_BLOBS, box_catalog_json, build_box_cmd, docker_box_files,
     docker_containers_cmd, docker_networks_cmd, import_rootfs_cmd, parse_docker_containers, parse_docker_networks,
     parse_vagrant_inventory, parse_vagrant_machines, start_docker_cmd, started_after_creation,
-    strip_ruby_comments, vagrant_cmd, vagrant_machines_cmd,
+    strip_ruby_comments, vagrant_machines_cmd, vagrant_retry_cmd,
 )
 
 default_language = 'fr'
@@ -898,7 +898,9 @@ vagrant up --debug                  # tout ce que fait Vagrant (commandes docker
         self.file('dev', f"{_project(project)}/{name}", content, step=1)
 
     def _vagrant(self, project: str, args: str = "up", step: int = 2):
-        self.cmd('dev', vagrant_cmd(_project(project), args), step=step, timeout=UP_TIMEOUT)
+        # tried again until every machine of the project exists: once in five live runs of final (x02,
+        # 2026-12-06), the project provision was left without its machine db, and sre state exited 0
+        self.cmd('dev', vagrant_retry_cmd(_project(project), args), step=step, timeout=UP_TIMEOUT)
 
     def _solve_hello(self):
         self._write(HELLO, "Vagrantfile", self.vf_hello())

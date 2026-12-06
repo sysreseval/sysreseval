@@ -801,7 +801,8 @@ et {vlan_even}) et celui de `m7`.
 **Solution.** Rien à configurer : les trois adresses sont en place à l'ouverture. `vlan/print` montre
 le VLAN `0000` (tous les ports, `tagged=0`) et les VLAN `0111` / `0222` avec les quatre ports trunk
 `tagged=1` ; `port/print` donne `untagged_vlan=0000` pour chacun, dont celui de `m7`
-(`kathara m7:eth0`). L'évaluation fait `ping` depuis `b1` vers `b2` et `router`.
+(`kathara m7:eth0`). L'évaluation fait `ping` depuis `b1` vers `b2` et `router` ; le point compte une fois
+les sous-interfaces VLAN de la question suivante créées.
 """)),
         )
 
@@ -848,8 +849,11 @@ trames qu'aux ports membres du VLAN {odd}.
 
         self.add_grade_element(
             title=no_tr("trunk_reachable"), max_grade=1, grade_part=part1,
-            grade=int(p['b1_b2_trunk'] and p['b1_router_trunk']),
-            description=tr("b1 joint b2 et router sur le réseau trunk (trames non étiquetées)"),
+            # the trunk is addressed by initial: it counts once the VLAN sub-interfaces of b1 and b2 are there
+            grade=int(p['b1_b2_trunk'] and p['b1_router_trunk']
+                      and all(_has_vlan(links[m], f"eth0.{vid}", 'eth0', vid)
+                              for m in ('b1', 'b2') for vid in (VLAN_ODD, VLAN_EVEN))),
+            description=tr("b1 joint toujours b2 et router sur le réseau trunk (trames non étiquetées) une fois les sous-interfaces VLAN créées"),
         )
         self.add_grade_element(
             title=no_tr("vlan_interfaces"), max_grade=4, grade_part=part1,
@@ -1992,12 +1996,14 @@ cross the `trunk` switch **untagged** (default VLAN of the trunk ports). Open th
 **Solution.** Rien à configurer : les trois adresses sont en place à l'ouverture. `vlan/print` montre
 le VLAN `0000` (tous les ports, `tagged=0`) et les VLAN `0111` / `0222` avec les quatre ports trunk
 `tagged=1` ; `port/print` donne `untagged_vlan=0000` pour chacun, dont celui de `m7`
-(`kathara m7:eth0`). L'évaluation fait `ping` depuis `b1` vers `b2` et `router`.
+(`kathara m7:eth0`). L'évaluation fait `ping` depuis `b1` vers `b2` et `router` ; le point compte une fois
+les sous-interfaces VLAN de la question suivante créées.
 """: """
 **Solution.** Nothing to configure: the three addresses are in place when the project opens.
 `vlan/print` shows VLAN `0000` (all the ports, `tagged=0`) and VLANs `0111` / `0222` with the
 four trunk ports `tagged=1`; `port/print` gives `untagged_vlan=0000` for each of them, including
-that of `m7` (`kathara m7:eth0`). The evaluation runs `ping` from `b1` to `b2` and `router`.
+that of `m7` (`kathara m7:eth0`). The evaluation runs `ping` from `b1` to `b2` and `router`; the point counts once the
+VLAN sub-interfaces of the next question are created.
 """,
     "VLAN {odd} et {even} sur b1 et b2": "VLANs {odd} and {even} on b1 and b2",
     """
@@ -2063,7 +2069,7 @@ frames only to the ports that are members of VLAN {odd}.
 - The evaluation checks `eth0.{odd}` / `eth0.{even}` (`ip -d link`: `vlan id`), the `ping` from
   `b1` to `{b2_odd}` and the form.
 """,
-    "b1 joint b2 et router sur le réseau trunk (trames non étiquetées)": "b1 reaches b2 and router on the trunk network (untagged frames)",
+    "b1 joint toujours b2 et router sur le réseau trunk (trames non étiquetées) une fois les sous-interfaces VLAN créées": "b1 still reaches b2 and router on the trunk network (untagged frames) once the VLAN sub-interfaces are created",
     "eth0.{odd} et eth0.{even} (type vlan, bons identifiants, up) sur b1 et sur b2": "eth0.{odd} and eth0.{even} (type vlan, right identifiers, up) on b1 and on b2",
     "b1 joint {b2_odd} (b2) à travers le VLAN {odd}": "b1 reaches {b2_odd} (b2) through VLAN {odd}",
     "captures sur eth0 et eth0.{odd} : numéro de VLAN, taille de l'étiquette": "captures on eth0 and eth0.{odd}: VLAN number, size of the tag",

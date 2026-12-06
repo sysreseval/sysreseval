@@ -249,8 +249,9 @@ class World:
         self.lab, self.ns, self.d = lab, ns, ns.data
         self.routers = {name: Router(name, lab, ns.data) for name in lab.ROUTER_IFACES}
         self.probe_uptime, self.probe_heartbeat_age, self.probe_answers = 600.0, 0.4, True
-        self.rogue = True
+        self.rogue = True               # False: no update of the intruder received (yet, or filtered)
         self.unheard = set()            # (router, network): RIP just enabled, no update sent yet
+        self.running_config = {}        # router -> `show running-config` (else a stub without any block)
         initial = _state_ops(ns, 'initial')
         for name, router in self.routers.items():
             router.configure(_files(initial, 1, name)['/etc/frr/frr.conf'].splitlines())
@@ -569,7 +570,9 @@ class World:
             return json.dumps(self.kernel(machine, tables)), 0
         if command == 'ip -j -6 route show':
             return json.dumps(self.kernel6(machine)), 0
-        if command in ('vtysh -c "show running-config"', 'vtysh -c "show ip route"', 'vtysh -c "show ipv6 route"'):
+        if command == 'vtysh -c "show running-config"':
+            return self.running_config.get(machine, 'Building configuration...\n'), 0
+        if command in ('vtysh -c "show ip route"', 'vtysh -c "show ipv6 route"'):
             return 'Building configuration...\n', 0
         raise AssertionError(f"unexpected command on {machine}: {command}")
 
@@ -1139,6 +1142,34 @@ class TestGrading:
         def believed(w):
             w.routers['sec_r2'].deaf.clear()
         assert _lost(_simulate(lab, data, tmp_pub_dir, world=believed)[0]) == {'rogue_ignored'}
+
+    def test_rogue_not_heard_yet(self, lab, data, tmp_pub_dir):
+        """Right after the start the ghost route is not there yet (live on x08, 2026-12-06: an evaluation 2 s
+        after ripd started gave rogue_ignored 7 / 7 to an untouched project): an absence alone is no refusal."""
+        def not_yet(w):
+            w.routers['sec_r2'].deaf.clear()
+            w.rogue = False
+        assert _lost(_simulate(lab, data, tmp_pub_dir, world=not_yet)[0]) == {'rogue_ignored'}
+
+    def test_rogue_not_heard_yet_on_an_untouched_project(self, lab, data, tmp_pub_dir):
+        def not_yet(w):
+            w.rogue = False
+        grade = _simulate(lab, data, tmp_pub_dir, world=not_yet, state=None, answers=False)[0]
+        assert _totals(grade) == (0, 0)
+
+    def test_rogue_stopped_by_an_inbound_filter(self, lab, data, tmp_pub_dir):
+        """A distribute-list in on the LAN of the intruder (read in the running configuration of sec_r2;
+        the model does not filter, so its updates are taken as never received)."""
+        lan2 = lab.iface('sec_r2', lab.ROGUE_LAN)
+
+        def filtered(w):
+            w.routers['sec_r2'].deaf.clear()
+            w.rogue = False
+            w.running_config['sec_r2'] = (f"ip prefix-list NOGHOST seq 5 deny {w.d.nets.ghost}\n"
+                                          f"ip prefix-list NOGHOST seq 10 permit any\n!\nrouter rip\n"
+                                          f" network {w.d.nets.sec_lan2}\n distribute-list prefix NOGHOST in {lan2}\n"
+                                          f"exit\n!\nend\n")
+        assert _lost(_simulate(lab, data, tmp_pub_dir, world=filtered)[0]) == set()
 
     def test_rogue_stopped_by_removing_rip_from_the_lan(self, lab, data, tmp_pub_dir):
         """No RIP on the LAN stops the intruder, but the LAN must still be announced for the points.  (The

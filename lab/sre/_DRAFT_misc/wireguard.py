@@ -1558,10 +1558,12 @@ et sur `srv` (fichier `/etc/nftables.conf`, chargé par `nft -f /etc/nftables.co
                   + int(default_route_dev(table_laptop).startswith('wg') and rget['web']['dev'].startswith('wg')),
             description=tr("règles ip rule (not fwmark 51820, suppress_prefixlength 0) et route par défaut de la table 51820 par wg0 sur laptop"),
         )
+        # gwb has its default route via inet from the start: it counts once the nomad's full tunnel is set
         self.add_grade_element(
             title=no_tr("gwb_default_route"), max_grade=1, grade_part=part6,
-            grade=int(gwb_default[0] == str(d.ips.inet_wan.ip)),
-            description=tr("gwb a gardé sa route par défaut vers inet (pas de tunnel complet pour le site B)"),
+            grade=int(laptop_peer_srv is not None and '0.0.0.0/0' in laptop_peer_srv['allowed_ips']
+                      and gwb_default[0] == str(d.ips.inet_wan.ip)),
+            description=tr("sur laptop, le tunnel complet est en place, et gwb a gardé sa route par défaut vers inet (pas de tunnel complet pour le site B)"),
         )
         self.add_grade_element(
             title=no_tr("srv_nat"), max_grade=2, grade_part=part6,
@@ -3137,7 +3139,7 @@ and on `srv` (file `/etc/nftables.conf`, loaded by `nft -f /etc/nftables.conf`):
 """,
     "sur laptop, les AllowedIPs du pair srv contiennent 0.0.0.0/0": "on laptop, the AllowedIPs of the peer srv contain 0.0.0.0/0",
     "règles ip rule (not fwmark 51820, suppress_prefixlength 0) et route par défaut de la table 51820 par wg0 sur laptop": "ip rule rules (not fwmark 51820, suppress_prefixlength 0) and default route of table 51820 through wg0 on laptop",
-    "gwb a gardé sa route par défaut vers inet (pas de tunnel complet pour le site B)": "gwb has kept its default route to inet (no full tunnel for site B)",
+    "sur laptop, le tunnel complet est en place, et gwb a gardé sa route par défaut vers inet (pas de tunnel complet pour le site B)": "on laptop, the full tunnel is in place, and gwb has kept its default route to inet (no full tunnel for site B)",
     "règle masquerade (nftables ou iptables) sur srv": "masquerade rule (nftables or iptables) on srv",
     "http://web/ vu de laptop affiche l'adresse publique de srv : tout le trafic passe par le VPN": "http://web/ seen from laptop shows the public address of srv: all the traffic goes through the VPN",
     "sur le wan : requêtes TCP 80 vers web depuis srv, aucune depuis la box": "on the wan: TCP 80 requests to web from srv, none from the box",

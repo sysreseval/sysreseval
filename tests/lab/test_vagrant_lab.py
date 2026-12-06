@@ -30,7 +30,7 @@ _REPO = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(_REPO / 'lib'))
 sys.path.insert(0, str(_REPO / 'src' / 'tools'))
 
-from vagrant_helpers import parse_vagrant_machines  # noqa: E402
+from vagrant_helpers import parse_vagrant_machines, vagrant_retry_cmd  # noqa: E402
 
 _LAB_PATH = _REPO / 'lab' / 'sre' / '_DRAFT_misc' / 'vagrant.py'
 LIVE = json.loads((_REPO / 'tests' / 'mock_data' / 'vagrant' / 'vagrant_live.json').read_text())
@@ -120,11 +120,13 @@ def _files(ops, step, machine):
 
 
 def _ups(ops, step):
-    """The project directories of the `vagrant <args>` commands of *step*: [(project, args)]."""
+    """The project directories of the `vagrant <args>` commands of *step*: [(project, args)], each the
+    command of vagrant_retry_cmd (tried until every machine of the project is created)."""
     out = []
     for c in _cmds(ops, step, 'dev'):
-        m = re.match(r'cd /root/vagrant/(\S+) && vagrant (\w+) --no-color --no-tty 2>&1$', c)
+        m = re.match(r'cd /root/vagrant/(\S+) && ok=1 && for i in 1 2 3; do if vagrant (\w+) --no-color --no-tty 2>&1 ', c)
         if m:
+            assert c == vagrant_retry_cmd(f'/root/vagrant/{m.group(1)}', m.group(2)), c
             out.append((m.group(1), m.group(2)))
     return out
 

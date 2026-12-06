@@ -395,10 +395,12 @@ class TestGrading:
                  'pmtu_q_fragmentation')
         assert [by_title[f'{t}_typed'] + by_title[t] for t in split] == [2, 1, 2, 1, 1, 1, 1]
 
-    def test_nothing_done_scores_almost_nothing(self, lab, data, tmp_pub_dir):
+    def test_nothing_done_scores_nothing(self, lab, data, tmp_pub_dir):
+        # forwarding is off on the hosts from the start: route_hotes waits for their default routes
+        # (it gave 1 point to an untouched project, live on x01, 2026-12-06)
         grade, _ = _simulate(lab, data, tmp_pub_dir, everything=False)
         scored = {str(e.title): e.grade for e in grade.get_grade_list() if e.grade}
-        assert scored == {'route_hotes': 1}   # forwarding is off on the hosts from the start
+        assert scored == {}
 
     def test_probe_spec_depends_on_data_only(self, lab, data, tmp_pub_dir):
         grade, _ = _simulate(lab, data, tmp_pub_dir, everything=False)
