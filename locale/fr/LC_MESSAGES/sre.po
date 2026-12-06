@@ -29,8 +29,11 @@ msgstr "afficher les messages de débogage sur stderr"
 msgid "lab directory"
 msgstr "répertoire du lab"
 
-msgid "Remove all files and stop kathara (privileged only)"
-msgstr "Supprimer tous les fichiers et arrêter kathara (privilégiés uniquement)"
+msgid "Stop every project of every container engine and remove all their files (privileged only)"
+msgstr "Arrêter tous les projets de tous les moteurs de conteneurs et supprimer tous leurs fichiers (privilégiés uniquement)"
+
+msgid "wipe only the projects and the machines of this container engine; the option may be given several times (by default every engine of the host)"
+msgstr "n'effacer que les projets et les machines de ce moteur de conteneurs ; l'option peut être donnée plusieurs fois (par défaut tous les moteurs de cette machine)"
 
 msgid "Stop every local project, the web projects are left running (privileged only)"
 msgstr "Arrêter tous les projets locaux, les projets web continuent de tourner (privilégiés uniquement)"

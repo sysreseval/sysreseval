@@ -283,6 +283,20 @@ class TestParsing:
         assert result.code == 2 and result.events == []
         assert 'unrecognized arguments' in capsys.readouterr().err
 
+    def test_wipe_and_its_engines(self, sre_cli, capsys):
+        """`--engine` may be given several times, an engine name only; none: every engine."""
+        result = sre_cli(['wipe'])
+        assert result.code == 0 and result.events == ['temporary drop', 'action_wipe']
+        assert result.args.engine is None
+        result = sre_cli(['wipe', '--engine', 'podman', '--engine', 'kathara-kvm'])
+        assert result.code == 0 and result.events == ['temporary drop', 'action_wipe']
+        assert result.args.engine == ['podman', 'kathara-kvm']
+        result = sre_cli(['wipe', '--engine', 'lxc'])
+        assert result.code == 2 and result.events == []
+        assert "invalid choice: 'lxc'" in capsys.readouterr().err
+        result = sre_cli(['wipe', 'PROJECT'])
+        assert result.code == 2 and result.events == []
+
     def test_wipe_local_takes_no_argument(self, sre_cli, capsys):
         result = sre_cli(['wipe-local'])
         assert result.code == 0 and result.events == ['temporary drop', 'action_wipe_local']
@@ -331,7 +345,7 @@ class TestParsing:
         assert 'Put a running project in instructor mode (privileged only)' in text
         assert 'Take a running project out of instructor mode (privileged only)' in text
         assert 'Stop every running project the caller may access' in text
-        assert 'Remove all files and stop kathara (privileged only)' in text
+        assert 'Stop every project of every container engine and remove all their files (privileged only)' in text
         assert 'Show the version, the state of sre-agent and the running projects (privileged only)' in text
 
     @pytest.mark.parametrize('command', ['start', 'restore'])

@@ -226,7 +226,12 @@ def parse_args():
     parser_exec.add_argument('device', help=_('target device'))
     parser_exec.add_argument('command', nargs=argparse.REMAINDER, help=_('command to execute'))
 
-    subparsers.add_parser('wipe', help=_('Remove all files and stop kathara (privileged only)'))
+    parser_wipe = subparsers.add_parser('wipe', help=_('Stop every project of every container engine and remove '
+                                                      'all their files (privileged only)'))
+    parser_wipe.add_argument('--engine', metavar='engine', dest='engine', default=None, action='append',
+                             choices=params.container_engines,
+                             help=_('wipe only the projects and the machines of this container engine; the option '
+                                    'may be given several times (by default every engine of the host)'))
     subparsers.add_parser('wipe-local', help=_('Stop every local project, the web projects are left running '
                                                '(privileged only)'))
 

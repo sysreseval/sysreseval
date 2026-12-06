@@ -331,7 +331,10 @@ pre-start-exam start-exam"
                 COMPREPLY=($(_sre_running_labs "$cur"))
             fi
             ;;
-        wipe|wipe-local|stop-all|set-drain|remove-drain|del-exam|eval-exam|end-exam|pre-start-exam|start-exam)
+        wipe)
+            COMPREPLY=($(compgen -W "--engine --help" -- "$cur"))
+            ;;
+        wipe-local|stop-all|set-drain|remove-drain|del-exam|eval-exam|end-exam|pre-start-exam|start-exam)
             COMPREPLY=($(compgen -W "--help" -- "$cur"))
             ;;
     esac

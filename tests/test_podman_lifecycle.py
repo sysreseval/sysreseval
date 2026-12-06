@@ -18,8 +18,8 @@ labs are written there).  Excluded from `make tests`; run with `make podman-test
 On a host whose default engine is another one, a privileged start or restore names the engine
 (`--engine podman`), and the labs a student starts or restores, which cannot name it, declare it
 (`container_engines`): the trace lab of the scenarios of `who_runs_lab.py` and the lab of the
-student's restore.  `sre wipe` is tested only where Podman is the default engine (it removes the
-projects of every engine of the host).
+student's restore.  `sre wipe` is tested with `--engine podman`: the projects of the other engines
+go on.
 """
 import io
 import ipaddress
@@ -75,8 +75,8 @@ from test_docker_lifecycle import (  # noqa: E402, F401  (no_exam: a fixture)
     PROJECTS, R1_VLAN10, ROOT_OWNED_DIRS_CMD, SAVED_WITH_DOCKER, SHARED_LAB, SRE_PY, STUDENT, SWITCH_LAB,
     _archive_of_another_engine, _assert_instructor_project, _assert_normal_project, _assert_owned_by_sre,
     _assert_state_files, _info,
-    _lab_hash, _operations_log, _project_dirs, _sre, _sre_new, _sre_user, _user_public_dir, _with_inner_archive,
-    no_exam)
+    _lab_hash, _operations_log, _project_dirs, _projects_of_engine, _sre, _sre_new, _sre_user, _user_public_dir,
+    _with_inner_archive, no_exam)
 import who_runs_lab  # noqa: E402
 
 ENGINE = PodmanEngine()     # asked as root: its commands run as the sre account, like those of the CLI
@@ -723,17 +723,16 @@ class TestSharedDirectories:
             "the public directory of the failed project was left"
 
     def test_wipe(self, labs_dir, projects):
-        """`sre wipe` removes every project of the host: the test only runs when there is none."""
-        if TEST_ENGINE != DEFAULT_ENGINE:
-            pytest.skip(f"sre wipe removes the projects of every engine of the host, and {TEST_ENGINE} is not its "
-                        f"default engine ({DEFAULT_ENGINE})")
-        others = _project_dirs() | set(_containers())
+        """`sre wipe --engine podman` removes every project of Podman and every machine of its
+        store: the test only runs when there is none but its own.  The projects of the other
+        engines go on (`test_both_engines_lifecycle.py`)."""
+        others = _projects_of_engine(params.container_engine_podman) | set(_containers())
         if others:
             pytest.skip(f"sre wipe would remove projects that are not the test's: {sorted(others)}")
         running_lab_name, lab_hash = _start(projects, labs_dir / 'shared.py')
         assert _run(running_lab_name, 'router', ROOT_OWNED_DIRS_CMD)[0] == 0
         user_public_dir = _user_public_dir(running_lab_name)
-        r = _sre('wipe')
+        r = _sre('wipe', '--engine', params.container_engine_podman)
         assert r.returncode == 0, r.stderr
         assert _everything() == ([], [], [])
         assert not (PROJECTS / running_lab_name).exists() and not user_public_dir.exists()

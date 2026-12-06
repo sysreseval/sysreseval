@@ -1,8 +1,9 @@
 from pathlib import Path
 import multiprocessing
+import os
 
 from . import params, project_files
-from .engine import ENGINES_THAT_NEED_ROOT, engine_names_in_use, get_engine
+from .engine import ENGINES_THAT_NEED_ROOT, EngineError, engine_name_of_project, engine_names_in_use, get_engine
 from .utils import error_quit, cannot_remove_message
 from .utils_privileges import drop_privileges_permanently, drop_privileges_temporarily, gain_privileges, \
     root_only_at_entry
@@ -69,13 +70,41 @@ def _wipe_engine(engine_name: str) -> str:
     return ''
 
 
-def wipe():
+def _projects_of(engine_names) -> list[str]:
+    """The projects of the projects directory (its directories whose name holds the separator of
+    a running lab name) that one of the engines *engine_names* runs: the engine each records,
+    else the default engine of the host (`engine_name_of_project`).  A project whose engine
+    cannot be told is none of them."""
+    try:
+        entries = sorted(os.scandir(params.sre_projects_dir), key=lambda entry: entry.name)
+    except FileNotFoundError:
+        return []
+    projects = []
+    for entry in entries:
+        if params.exetests_separator not in entry.name or not entry.is_dir(follow_symlinks=False):
+            continue
+        try:
+            if engine_name_of_project(entry.name) in engine_names:
+                projects.append(entry.name)
+        except EngineError:
+            continue
+    return projects
+
+
+def wipe(engine_names=None):
     """Undeploy every container of every engine of the host (those it allows, and those the
     projects still there record: `engine_names_in_use()`), then remove every project dir and
     every user public dir while still root: the containers run as host root and leave
     root-owned files in `shared/` and the volume dirs that the sre user cannot delete.
     Privileges are dropped permanently afterwards, before the entries left behind (if any) are
     reported.
+
+    *engine_names* (`sre wipe --engine`): those engines only, each of which must be in use on
+    the host (refused before anything otherwise).  Their machines are removed as above, on the
+    whole host (for Kathara, those of every user); of the directories only those of the projects
+    they run (`_projects_of`, read before anything is touched), each as `sre stop` removes them
+    (`stop.remove_project_directories`).  The projects of the other engines go on, and the stray
+    entries of the two directories stay.
 
     The two directories are the sre account's: root removes what they hold through
     descriptors, never by a path, and stays on their filesystem (`project_files`).  On a host
@@ -88,7 +117,17 @@ def wipe():
     the end, with exit status 1."""
     errors: list[str] = []
     engine_errors: list[str] = []
-    engine_names = engine_names_in_use()    # read before the records of the projects go
+    in_use = engine_names_in_use()    # read before the records of the projects go
+    projects = None                     # every project, and the directories emptied
+    if engine_names:
+        asked = list(dict.fromkeys(engine_names))
+        for name in asked:
+            if name not in in_use:
+                error_quit(f"this host does not use the engine {name} (it uses: {', '.join(in_use)})")
+        projects = _projects_of(set(asked))
+        engine_names = [name for name in in_use if name in asked]       # in the order of the host
+    else:
+        engine_names = in_use
     only_at_entry = root_only_at_entry()
     try:
         if not only_at_entry:
@@ -107,8 +146,13 @@ def wipe():
                 engine_errors.append(engine_error if len(engine_names) == 1 else f"{engine_name}: {engine_error}")
         if only_at_entry:
             gain_privileges()
-        _remove_entries(Path(params.sre_projects_dir), errors)
-        _remove_entries(Path(params.sre_user_public_dir), errors, keep=_KEEP_IN_USER_PUBLIC_DIR)
+        if projects is None:
+            _remove_entries(Path(params.sre_projects_dir), errors)
+            _remove_entries(Path(params.sre_user_public_dir), errors, keep=_KEEP_IN_USER_PUBLIC_DIR)
+        else:
+            from .command.stop import remove_project_directories    # stop imports this module
+            for running_lab_name in projects:
+                remove_project_directories(running_lab_name, errors)
     finally:
         drop_privileges_permanently()
     messages = [f"the machines of the projects may still run: {'; '.join(engine_errors)}"] if engine_errors else []

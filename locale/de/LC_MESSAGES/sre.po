@@ -28,8 +28,11 @@ msgstr "Debug-Meldungen auf stderr ausgeben"
 msgid "lab directory"
 msgstr "Laborverzeichnis"
 
-msgid "Remove all files and stop kathara (privileged only)"
-msgstr "Alle Dateien entfernen und Kathara stoppen (nur privilegierte Benutzer)"
+msgid "Stop every project of every container engine and remove all their files (privileged only)"
+msgstr "Alle Projekte aller Container-Engines stoppen und alle ihre Dateien entfernen (nur privilegierte Benutzer)"
+
+msgid "wipe only the projects and the machines of this container engine; the option may be given several times (by default every engine of the host)"
+msgstr "nur die Projekte und die Maschinen dieser Container-Engine löschen; die Option kann mehrfach angegeben werden (standardmäßig jede Engine dieses Rechners)"
 
 msgid "Stop every local project, the web projects are left running (privileged only)"
 msgstr "Alle lokalen Projekte stoppen, die Web-Projekte laufen weiter (nur privilegierte Benutzer)"

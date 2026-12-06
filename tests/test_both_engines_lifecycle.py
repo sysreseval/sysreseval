@@ -15,7 +15,9 @@ Requirements — the file is skipped otherwise: run as root, both engines among
 daemon, the SRE images in both stores, and a writable directory of `params.authorized_src_dir`.
 Excluded from `make tests`; run by `make docker-tests` and `make podman-tests`.
 
-No test here runs `sre wipe`: with Kathara it removes the containers of every user of the host.
+No test here runs `sre wipe` without `--engine`, nor for Kathara: Kathara's wipe removes the
+containers of every user of the host.  `test_a_wipe_of_podman_leaves_the_projects_of_kathara`
+wipes Podman alone.
 
 The test of an image copied from the store of the other engine when a project starts runs only
 where `params.images_from_other_stores` is True (it is skipped elsewhere, with that reason).
@@ -47,6 +49,7 @@ for _name in (params.container_engine_kathara, params.container_engine_podman):
         pytest.skip(f"the {_name} engine is not set up on this host: {_missing} is missing", allow_module_level=True)
 
 from SRE.archive_summary import read_archive  # noqa: E402
+from SRE.origin import recorded_engine  # noqa: E402
 from SRE.engine.podman_engine import PodmanEngine, qualified_image  # noqa: E402
 from test_docker_lifecycle import (  # noqa: E402, F401  (docker_client, labs_dir, no_exam: fixtures)
     NON_PRIVILEGED_LAB, PROJECTS, STUDENT, _containers, _lab_hash, _networks, _project_dirs, _sre, _sre_user,
@@ -73,9 +76,9 @@ def _of_podman(lab_hash) -> list:
     return sorted(c['Names'][0] for c in PODMAN_ENGINE._containers(lab_hash))
 
 
-def _recorded(running_lab_name) -> str:
-    record = PROJECTS / running_lab_name / params.private_dir_name / params.origin_json_name
-    return json.loads(record.read_text()).get(params.origin_engine_keyword)
+def _recorded(running_lab_name) -> str | None:
+    """The engine the project records, ``None`` without a record."""
+    return recorded_engine(params.origin_filename(running_lab_name))
 
 
 def _machines_of(docker_client, lab_hash) -> dict:
@@ -168,6 +171,37 @@ def test_the_engine_nobody_chose(projects, labs_dir, docker_client, no_exam):
     # info.json, what the interface of a student reads, does not name the engine
     info = json.loads((PROJECTS / by_the_lab / params.info_json_name).read_text())
     assert info['container_engine'] == ''
+
+
+def test_a_wipe_of_podman_leaves_the_projects_of_kathara(projects, labs_dir, docker_client, no_exam):
+    """`sre wipe --engine podman`: the machines of the Podman store and the directories of the
+    Podman projects go, a Kathara project goes on as if nothing happened (its machines, its
+    directories, its commands).  Only Podman is wiped, and only when the Podman store and the
+    Podman projects of this tree are the test's."""
+    others = ({name for name in _project_dirs() if _recorded(name) in (PODMAN, None)}
+              | {c['Names'][0] for c in PODMAN_ENGINE._containers()})
+    if others:
+        pytest.skip(f"sre wipe --engine podman would remove what is not the test's: {sorted(others)}")
+    lab = labs_dir / 'shared.py'
+    with_kathara, kathara_hash = _start(projects, lab, '--engine', KATHARA)
+    with_podman, podman_hash = _start(projects, lab, '--engine', PODMAN)
+    kathara_public, podman_public = _user_public_dir(with_kathara), _user_public_dir(with_podman)
+    kathara_machines = _of_docker(docker_client, kathara_hash)
+    assert len(kathara_machines) == 2 and len(_of_podman(podman_hash)) == 2
+
+    r = _sre('wipe', '--engine', PODMAN)
+    assert r.returncode == 0, r.stderr[-2000:]
+
+    assert _of_podman(podman_hash) == [] and PODMAN_ENGINE._containers() == []
+    assert not (PROJECTS / with_podman).exists() and not podman_public.exists()
+    assert _of_docker(docker_client, kathara_hash) == kathara_machines
+    assert all(c.status == 'running' for c in _containers(docker_client, kathara_hash))
+    assert (PROJECTS / with_kathara / params.info_json_name).is_file() and kathara_public.is_dir()
+    r = _sre('exec', with_kathara, 'router', 'cat', '/root/from_initial')
+    assert r.returncode == 0 and r.stdout.strip() == 'from-initial', r.stderr[-1000:]
+    assert _sre('eval', with_kathara).returncode == 0
+    assert _sre('stop', with_kathara).returncode == 0
+    assert _of_docker(docker_client, kathara_hash) == [] and not (PROJECTS / with_kathara).exists()
 
 
 def test_what_is_refused(projects, labs_dir, no_exam):

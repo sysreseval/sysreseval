@@ -838,21 +838,29 @@ class TestSaveRestore:
 # sre wipe
 # ---------------------------------------------------------------------------
 
+def _projects_of_engine(engine):
+    """The projects of this tree that *engine* may run: those whose record names it, and those
+    without a record (the default engine's, which a test cannot tell: the fixture of conftest.py
+    replaces the engines of the host)."""
+    from SRE.origin import recorded_engine
+    return {name for name in _project_dirs() if recorded_engine(params.origin_filename(name)) in (engine, None)}
+
+
 class TestWipe:
-    """`sre wipe` removes every project of the host: the test only runs when there is none."""
+    """`sre wipe --engine <the engine of these tests>` removes every project of that engine and
+    its machines on the whole host: the test only runs when there is none but its own.  The
+    projects of the other engines go on (`test_both_engines_lifecycle.py`)."""
 
     def test_wipe_removes_root_owned_dirs(self, docker_client, labs_dir, projects):
-        if ENGINE != DEFAULT_ENGINE:
-            pytest.skip(f"sre wipe removes the projects of every engine of the host, and {ENGINE} is not its "
-                        f"default engine ({DEFAULT_ENGINE})")
-        others =_project_dirs() | {c.name for c in docker_client.containers.list(all=True, filters={'name': 'kathara_'})}
+        others = (_projects_of_engine(ENGINE)
+                  | {c.name for c in docker_client.containers.list(all=True, filters={'name': 'kathara_'})})
         if others:
             pytest.skip(f"sre wipe would remove projects that are not the test's: {sorted(others)}")
         running_lab_name, lab_hash = _start(projects, labs_dir / 'shared.py')
         _leave_root_owned_dirs(running_lab_name)
         user_public_dir = _user_public_dir(running_lab_name)
 
-        r = _sre('wipe')
+        r = _sre('wipe', '--engine', ENGINE)
         assert r.returncode == 0, r.stderr
 
         assert _containers(docker_client, lab_hash) == []

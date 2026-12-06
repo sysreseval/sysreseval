@@ -95,7 +95,13 @@ In user mode a caller sees, restores and deletes their own saved projects only (
 
 ### `sre wipe`
 
-Stops every running project of the container engine of the host and removes everything under `/var/lib/sre/projects/` and the user public directories. When the engine cannot stop the machines (at a shutdown, what it needs may be gone already), the directories are removed all the same, and the command says so with exit status 1. Privileged only: the user-mode form is `sre stop-all`. On a pool host of the web site it also stops the projects of the web users placed there: `sre wipe-local` leaves those running.
+```
+sre wipe [--engine <engine>]...
+```
+
+Stops every running project of every container engine of the host (those it allows, and those the projects still there record) and removes everything under `/var/lib/sre/projects/` and the user public directories. When an engine cannot stop the machines (at a shutdown, what it needs may be gone already), the directories are removed all the same, and the command says so with exit status 1. Privileged only: the user-mode form is `sre stop-all`. On a pool host of the web site it also stops the projects of the web users placed there: `sre wipe-local` leaves those running.
+
+`--engine <engine>` (`kathara`, `podman` or `kathara-kvm`; may be given several times) wipes those engines only: their machines are removed on the whole host (for Kathara, those of every user of the host), and of the directories only those of the projects they run, each as `sre stop` removes it (a project that records no engine belongs to the default engine of the host). The projects of the other engines go on, and the stray entries of the two directories stay. An engine the host does not use is refused before anything is touched. The tests of `sre wipe` use it, so that they never stop what another engine runs.
 
 ### `sre wipe-local`
 

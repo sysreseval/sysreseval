@@ -386,3 +386,104 @@ class TestWhereRootIsGivenUpBeforeALab:
         assert wipe_env['events'] == [('gain',), ('wipe', 'podman', 0), ('wipe', 'kathara-kvm', 0),
                                       ('remove', wipe_env['projects'], 0), ('remove', wipe_env['home_sre'], 0),
                                       ('drop', 'permanent')]
+
+
+class TestWipeOfOneEngine:
+    """`sre wipe --engine`: the machines of the engines named, and of the directories only those
+    of the projects they run, each as `sre stop` removes them; the projects of the other engines
+    go on (what lets a test of one engine wipe on a host that runs others)."""
+
+    @pytest.fixture
+    def host(self, wipe_env, monkeypatch):
+        """Podman by default, Kathara and kathara-kvm allowed: a project of each of the first two
+        engines (each with its public directory, named by its link), one without a record (the
+        default engine's), a stray entry in each directory.  Each removed tree is recorded."""
+        from SRE import origin
+        monkeypatch.setattr(params, 'container_engine', 'podman')
+        monkeypatch.setattr(params, 'container_engines_allowed', ('podman', 'kathara', 'kathara-kvm'))
+        real_remove_tree = project_files.remove_tree
+
+        def recording_remove_tree(path, errors, base=None):
+            if Path(path).exists():
+                wipe_env['events'].append(('remove_tree', Path(path), wipe_env['euid']))
+            return real_remove_tree(path, errors, base=base)
+        monkeypatch.setattr(project_files, 'remove_tree', recording_remove_tree)
+        projects = {}
+        for name, engine in (('lab_k', 'kathara'), ('lab_p', 'podman'), ('lab_n', None)):
+            running_lab_name = f'20260101000000@@@{name}@@@em'
+            private = wipe_env['projects'] / running_lab_name / params.private_dir_name
+            private.mkdir(parents=True)
+            (wipe_env['projects'] / running_lab_name / params.info_json_name).write_text('{}')
+            public = wipe_env['home_sre'] / name
+            (public / params.shared_dir_name).mkdir(parents=True)
+            (public / params.shared_dir_name / 'f').write_text('x')
+            (private / params.user_public_dir_name).symlink_to(public)
+            if engine:
+                origin.write_origin(params.origin_filename(running_lab_name), params.origin_local, 'em', engine=engine)
+            projects[name] = running_lab_name
+        (wipe_env['projects'] / 'stray').write_text('')
+        (wipe_env['home_sre'] / 'orphan').mkdir()
+        return projects
+
+    def _left(self, wipe_env):
+        return (sorted(p.name for p in wipe_env['projects'].iterdir()),
+                sorted(p.name for p in wipe_env['home_sre'].iterdir()))
+
+    def test_only_the_engine_named_and_its_projects(self, wipe_env, host):
+        wipe_mod.wipe(['kathara'])
+        assert _FakeProcess.wiped == ['kathara']
+        assert self._left(wipe_env) == (sorted([host['lab_p'], host['lab_n'], 'stray']),
+                                        ['lab_n', 'lab_p', 'orphan'])
+
+    def test_a_project_without_a_record_is_the_default_engines(self, wipe_env, host):
+        wipe_mod.wipe(['podman'])
+        assert _FakeProcess.wiped == ['podman']
+        assert self._left(wipe_env) == (sorted([host['lab_k'], 'stray']), ['lab_k', 'orphan'])
+
+    def test_several_engines_in_the_order_of_the_host(self, wipe_env, host):
+        wipe_mod.wipe(['kathara-kvm', 'kathara', 'kathara'])
+        assert _FakeProcess.wiped == ['kathara', 'kathara-kvm']
+        assert self._left(wipe_env) == (sorted([host['lab_p'], host['lab_n'], 'stray']),
+                                        ['lab_n', 'lab_p', 'orphan'])
+
+    def test_the_directories_as_root_then_the_drop(self, wipe_env, host):
+        """Each project as `sre stop` removes it: its public directory, then the project's."""
+        wipe_mod.wipe(['kathara'])
+        assert wipe_env['events'] == [('gain',), ('wipe', 'kathara', 0),
+                                      ('remove_tree', wipe_env['home_sre'] / 'lab_k', 0),
+                                      ('remove_tree', wipe_env['projects'] / host['lab_k'], 0),
+                                      ('drop', 'permanent')]
+
+    def test_an_engine_the_host_does_not_use_is_refused_before_anything(self, wipe_env, host, monkeypatch, capsys):
+        monkeypatch.setattr(params, 'container_engines_allowed', ('podman', 'kathara'))
+        before = self._left(wipe_env)
+        with pytest.raises(SystemExit) as exit_info:
+            wipe_mod.wipe(['kathara-kvm'])
+        assert exit_info.value.code == 1
+        assert "this host does not use the engine kathara-kvm (it uses: podman, kathara)" in capsys.readouterr().err
+        assert _FakeProcess.wiped == [] and wipe_env['events'] == [] and self._left(wipe_env) == before
+
+    def test_the_engine_of_a_project_the_host_no_longer_allows(self, wipe_env, host, monkeypatch):
+        """A project still there records an engine the host gave up: that engine is in use."""
+        monkeypatch.setattr(params, 'container_engines_allowed', ('podman',))
+        wipe_mod.wipe(['kathara'])
+        assert _FakeProcess.wiped == ['kathara']
+        assert host['lab_k'] not in self._left(wipe_env)[0]
+
+    def test_a_link_to_another_directory_is_not_followed(self, wipe_env, host, tmp_path):
+        """The link of a project is the account's: one that names a directory outside the public
+        directories is not believed (`project_files.public_directory_of`)."""
+        victim = tmp_path.resolve() / 'victim'
+        victim.mkdir()
+        (victim / 'f').write_text('x')
+        link = wipe_env['projects'] / host['lab_k'] / params.private_dir_name / params.user_public_dir_name
+        link.unlink()
+        link.symlink_to(victim)
+        wipe_mod.wipe(['kathara'])
+        assert (victim / 'f').read_text() == 'x'
+        assert host['lab_k'] not in self._left(wipe_env)[0]
+
+    def test_without_the_option_everything_as_before(self, wipe_env, host):
+        wipe_mod.wipe(None)
+        assert _FakeProcess.wiped == ['podman', 'kathara', 'kathara-kvm']
+        assert self._left(wipe_env) == ([], [])

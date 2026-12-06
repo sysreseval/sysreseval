@@ -147,14 +147,17 @@ class TestStopAll:
 class TestWipe:
     def test_privileged_only(self, mock_sre_args, monkeypatch, capsys):
         calls = []
-        monkeypatch.setattr(wipe_cmd, 'wipe', lambda: calls.append('wipe'))
+        monkeypatch.setattr(wipe_cmd, 'wipe', lambda engine_names=None: calls.append(('wipe', engine_names)))
         mock_sre_args.user = True
         with pytest.raises(SystemExit):
             wipe_cmd.action_wipe()
         assert calls == [] and "not allowed to run this command" in capsys.readouterr().err
         mock_sre_args.user = False
         wipe_cmd.action_wipe()
-        assert calls == ['wipe']
+        assert calls == [('wipe', None)]                # every engine
+        mock_sre_args.engine = ['podman']
+        wipe_cmd.action_wipe()
+        assert calls[-1] == ('wipe', ['podman'])        # --engine podman
 
 
 class TestVisibleProjects:
