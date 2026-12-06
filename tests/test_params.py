@@ -339,6 +339,8 @@ class TestCheckoutDefaults:
         assert (p.kvm_memory_mb, p.kvm_cpus, p.kvm_disk_gb, p.kvm_idle_seconds, p.kvm_start_timeout) == (None, None, 40, 300, 90)
         # the memory of its guest: what the machines of the labs leave it, the file cache it keeps
         assert (p.kvm_spare_mb, p.kvm_cache_mb) == (256, 512)
+        # the Docker of its guest pulls straight from the registries unless a site names its mirror
+        assert p.kvm_docker_config is None
         assert p.web_dir == root + '/web' and p.web_config_file == '/etc/sreweb/web.toml'
         assert p.agent_config_file == '/etc/sreweb/agent.toml'
 

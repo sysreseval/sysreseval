@@ -5,7 +5,8 @@
 # relays, the directory of the host to mount at the same path, the address the labs call the
 # host (the bridge of Docker here, where the relay of the X displays listens), the vsock ports of
 # the relays (the Docker API, the published ports), and what it asks
-# about the memory of the guest (sre-kvm-memory).
+# about the memory of the guest (sre-kvm-memory).  It writes the daemon.json of Docker, with the
+# registry mirrors and proxies of the site when the image was built with them (kvm_docker_config).
 # While the image is being built there is no configuration disk: the data disk alone is set up.
 set -u
 
@@ -13,6 +14,8 @@ data=/dev/disk/by-id/virtio-sredata
 config=/dev/disk/by-id/virtio-sreconf
 mounted=/run/sre-kvm-config
 bridge=172.17.0.1
+daemon_json=/etc/docker/daemon.json
+registry=/etc/sre-kvm/docker-registry.json   # put in the image by its build (kvm-image-build.sh)
 spare=0
 cache=0
 
@@ -50,10 +53,33 @@ printf 'SRE_KVM_SPARE_MB=%s\nSRE_KVM_CACHE_MB=%s\n' "$spare" "$cache" > /etc/sre
 # twice), the bridge of Docker at the address the labs call the host, and one slice for every
 # container: the machines of the labs, whose memory sre-kvm-memory limits as a whole
 printf '{\n  "features": {"containerd-snapshotter": false},\n  "bip": "%s/16",\n  "cgroup-parent": "srelabs.slice"\n}\n' \
-    "$bridge" > /etc/docker/daemon.json
+    "$bridge" > "$daemon_json"
+# the registry mirrors, the registries reached without a trusted certificate and the proxies of
+# the site the image was built at, added to those keys (which win); without them Docker still
+# starts, and pulls straight from the registries
+registry_said=none
+if [ -s "$registry" ]; then
+    if keys="$(python3 -I -c 'import json, sys
+daemon, registry = sys.argv[1:3]
+with open(daemon) as stream:
+    config = json.load(stream)
+with open(registry) as stream:
+    site = json.load(stream)
+with open(daemon + ".new", "w") as stream:
+    json.dump({**site, **config}, stream, indent=2)
+    stream.write("\n")
+print(", ".join(sorted(set(site) - set(config))))' "$daemon_json" "$registry")" \
+            && mv "$daemon_json.new" "$daemon_json"; then
+        registry_said="the settings of the build ($keys)"
+    else
+        rm -f "$daemon_json.new"
+        registry_said="the settings of the build could not be given to Docker"
+    fi
+fi
 echo "sre-kvm-boot: data $(df -h --output=size,used /var/lib/sredata 2>/dev/null | tail -n 1 | tr -s ' '), bridge $bridge," \
     "secret $([ -s /etc/sre-kvm/token ] && echo read || echo none)," \
     "shared ${SRE_KVM_SHARED:-none} $(mountpoint -q "${SRE_KVM_SHARED:-/nonexistent}" && echo mounted || echo 'not mounted')," \
     "memory: $([ "$spare" = 0 ] && echo 'no limit of the machines of the labs' || echo "$spare MiB spared")," \
-    "$([ "$cache" = 0 ] && echo 'file cache kept' || echo "file cache above $cache MiB given back")"
+    "$([ "$cache" = 0 ] && echo 'file cache kept' || echo "file cache above $cache MiB given back")," \
+    "registry: $registry_said"
 exit 0

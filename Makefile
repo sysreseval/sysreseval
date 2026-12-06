@@ -143,7 +143,9 @@ kvm-setup:
 # The image of that virtual machine (kvm_dir/image): the Debian 13 cloud image, pinned by its
 # checksum, with Docker, the network plugin with the switch types and the relays of SRE.  As root,
 # after `make kvm-setup`, with the Internet; a few minutes.  Nothing is done when the image is
-# there and up to date (FORCE=1 builds it again); the same image serves every host (copy it).
+# there and up to date (FORCE=1 builds it again); the same image serves every host of a site (copy
+# it).  Its Docker gets the registry mirror and proxies of kvm_docker_config of params.py, if any
+# (KVM_DOCKER_CONFIG=<daemon.json> in its place for one build, empty for none).
 kvm-image:
 	@FORCE="$(FORCE)" $(ROOT_DIR)/scripts/kvm-image-build.sh
 

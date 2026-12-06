@@ -253,7 +253,7 @@ class TestVirtualMachineOfTheKvmEngine:
     def test_what_the_helper_reads_is_written_by_the_setup(self):
         read = set(re.findall(r'\$\{?(KVM_[A-Z_]+)', self.VM)) | set(re.findall(r'\$\{?(KVM_[A-Z_]+)', self.BUILD))
         written = set(re.findall(r'"(KVM_[A-Z_]+)=', self.SETUP))
-        assert read - {'KVM_IMAGE_TIMEOUT'} <= written, read - written
+        assert read - {'KVM_IMAGE_TIMEOUT', 'KVM_DOCKER_CONFIG'} <= written, read - written
 
     def test_the_units_of_the_host(self):
         units = set(re.findall(r'\$UNIT_DIR/(sre-kvm[a-z-]*\.(?:socket|service))', self.SETUP))
@@ -463,6 +463,154 @@ class TestVirtualMachineOfTheKvmEngine:
     def test_the_image_is_pinned(self):
         assert re.search(r'^DEBIAN_SHA512=[0-9a-f]{128}$', self.BUILD, re.M)
         assert 'sha512sum' in self.BUILD and 'curl -fsSL' in self.BUILD
+
+    # ---- the registry mirror and the proxies of a site (kvm_docker_config) -------------------
+    # x02's /etc/docker/daemon.json: the Docker daemons of that site pull through its proxy, and
+    # a daemon that goes straight to Docker Hub there gets the certificate of the site
+    SITE_DAEMON_JSON = {
+        "insecure-registries": ["docker-proxy.example.org"],
+        "registry-mirrors": ["https://docker-proxy.example.org"],
+        "proxies": {"http-proxy": "http://docker-proxy.example.org",
+                    "https-proxy": "https://docker-proxy.example.org",
+                    "no-proxy": "*.example.org,10.0.0.0/16,127.0.0.0/8"},
+    }
+
+    def _registry_settings(self, tmp_path, content=None, name='daemon.json'):
+        """`registry_settings FILE` of the build, cut out of the script and run under bash with
+        this Python: (status, stdout, stderr).  *content*: a dict written as JSON, a string as it
+        is, None for no file."""
+        function = re.search(r'^registry_settings\(\) \{\n.*?^\}\n', self.BUILD, re.M | re.S).group(0)
+        path = tmp_path / name
+        if content is not None:
+            path.write_text(content if isinstance(content, str) else json.dumps(content, indent=4))
+        script = tmp_path / 'registry.sh'
+        script.write_text(f'set -eu\nPYTHON={shlex.quote(sys.executable)}\n{function}registry_settings "$1"\n')
+        result = subprocess.run([shutil.which('bash'), str(script), str(path)], capture_output=True, text=True)
+        return result.returncode, result.stdout, result.stderr
+
+    def test_the_registry_settings_of_a_site(self, tmp_path):
+        status, out, err = self._registry_settings(tmp_path, self.SITE_DAEMON_JSON)
+        assert (status, err) == (0, '')
+        assert json.loads(out) == self.SITE_DAEMON_JSON
+        # the form the guest strips nothing from: one JSON object, sorted keys
+        assert out == json.dumps(self.SITE_DAEMON_JSON, indent=2, sort_keys=True) + '\n'
+
+    def test_the_other_keys_of_a_daemon_json_are_left_out(self, tmp_path):
+        """The guest sets its own bridge, store and slice: a host's whole daemon.json would fight
+        with them.  What is left out is said."""
+        content = {**self.SITE_DAEMON_JSON, 'bip': '172.18.0.1/16', 'data-root': '/srv/docker', 'log-driver': 'journald'}
+        status, out, err = self._registry_settings(tmp_path, content)
+        assert status == 0 and json.loads(out) == self.SITE_DAEMON_JSON
+        assert err.strip() == f"NOTE: left out of {tmp_path / 'daemon.json'} (the virtual machine sets its own): bip, data-root, log-driver"
+        # one key alone is enough
+        (tmp_path / 'one').mkdir()
+        status, out, _ = self._registry_settings(tmp_path / 'one', {'registry-mirrors': ['https://mirror.example.org']})
+        assert status == 0 and json.loads(out) == {'registry-mirrors': ['https://mirror.example.org']}
+
+    @pytest.mark.parametrize('content, reason', [
+        (None, 'No such file or directory'),
+        ('{"registry-mirrors": [', 'not JSON'),
+        ('["https://mirror.example.org"]', 'not a JSON object'),
+        ({'bip': '172.18.0.1/16', 'log-driver': 'journald'}, 'none of insecure-registries, proxies, registry-mirrors'),
+        ({'registry-mirrors': 'https://mirror.example.org'}, 'registry-mirrors: a list of names is expected'),
+        ({'insecure-registries': ['']}, 'insecure-registries: a list of names is expected'),
+        ({'proxies': 'http://proxy.example.org'}, 'proxies: an object of strings is expected'),
+        ({'proxies': {'ftp-proxy': 'http://proxy.example.org'}}, 'proxies: an object of strings is expected, whose keys are among http-proxy'),
+        ({'proxies': {'http-proxy': 3128}}, 'proxies: an object of strings is expected'),
+    ])
+    def test_a_daemon_json_that_cannot_be_taken(self, tmp_path, content, reason):
+        status, out, err = self._registry_settings(tmp_path, content)
+        assert status == 1 and out == ''
+        assert err.startswith(f"{tmp_path / 'daemon.json'}: ") and reason in err, err
+
+    def _setting(self, tmp_path, environment, parameter):
+        """The block of the build that chooses the file, cut out of the script and run with
+        stand-ins for `param` (*parameter*: what params.py prints) and `registry_settings`: the
+        file it read, or the error."""
+        block = self.BUILD.split('# the registry settings of the site given to the Docker of the image', 1)[1]
+        block = block.split('\n# ---- is there anything to do?', 1)[0]
+        script = tmp_path / 'setting.sh'
+        script.write_text('set -eu\nfail() { echo "ERROR: $*" >&2; exit 1; }\n'
+                          f'param() {{ [ "$1" = kvm_docker_config ] && echo {shlex.quote(parameter)}; }}\n'
+                          'registry_settings() { echo "{\\"from\\": \\"$1\\"}"; }\n'
+                          f'{block}\necho "registry=$registry"\n')
+        result = subprocess.run([shutil.which('bash'), str(script)], capture_output=True, text=True,
+                                env={'PATH': os.environ['PATH'], **environment})
+        return result.stdout.strip() if result.returncode == 0 else result.stderr.strip()
+
+    def test_the_setting_comes_from_params_unless_the_environment_names_one(self, tmp_path):
+        """kvm_docker_config keeps the setting for every build of the image; KVM_DOCKER_CONFIG
+        changes it for one build, and set empty builds without any."""
+        assert self._setting(tmp_path, {}, 'None') == 'registry='
+        assert self._setting(tmp_path, {}, '/etc/docker/daemon.json') == 'registry={"from": "/etc/docker/daemon.json"}'
+        assert self._setting(tmp_path, {'KVM_DOCKER_CONFIG': '/srv/site.json'}, '/etc/docker/daemon.json') \
+            == 'registry={"from": "/srv/site.json"}'
+        assert self._setting(tmp_path, {'KVM_DOCKER_CONFIG': ''}, '/etc/docker/daemon.json') == 'registry='
+        assert self._setting(tmp_path, {'KVM_DOCKER_CONFIG': '/srv/site.json'}, 'None') == 'registry={"from": "/srv/site.json"}'
+        assert 'docker_config="$(param kvm_docker_config)"' in self.BUILD
+
+    def test_the_registry_settings_go_into_the_image(self):
+        """Put in the guest only when there are any, closed (the address of a proxy may hold a
+        password), and part of the recipe: an image built with other settings is built again."""
+        user_data = self.BUILD.split("echo 'write_files:'")[1].split("echo 'runcmd:'")[0]
+        assert ('    if [ -n "$registry" ]; then\n        printf \'%s\\n\' "$registry" > "$seed/docker-registry.json"\n'
+                '        put "$seed/docker-registry.json" /etc/sre-kvm/docker-registry.json 0600\n    fi\n') in user_data
+        recipe = self.BUILD.split('recipe="$(', 1)[1].split('| sha256sum', 1)[0]
+        assert '[ -z "$registry" ] || printf \'%s\\n\' "$registry"' in recipe
+        # chosen before the recipe is computed
+        assert self.BUILD.index('registry="$(registry_settings "$docker_config")"') < self.BUILD.index('recipe="$(')
+        # where the guest reads them, before Docker starts (the plugin of the build is pulled through them)
+        boot = (self.GUEST / 'sre-kvm-boot').read_text()
+        assert 'registry=/etc/sre-kvm/docker-registry.json' in boot
+        assert (self.GUEST / 'sre-kvm-provision').read_text().index('/usr/local/sbin/sre-kvm-boot') \
+            < (self.GUEST / 'sre-kvm-provision').read_text().index('docker plugin install')
+
+    def _boot_daemon_json(self, tmp_path, registry=None):
+        """The part of sre-kvm-boot that writes the daemon.json of the guest, cut out of the script
+        and run under sh, `python3` being this Python: (daemon.json as text, what the boot line says)."""
+        part = re.search(r"^printf '\{\\n  \"features\".*?^fi\n", (self.GUEST / 'sre-kvm-boot').read_text(), re.M | re.S).group(0)
+        programs = tmp_path / 'bin'
+        programs.mkdir()
+        (programs / 'python3').symlink_to(sys.executable)
+        daemon_json, registry_file = tmp_path / 'daemon.json', tmp_path / 'docker-registry.json'
+        if registry is not None:
+            registry_file.write_text(registry if isinstance(registry, str) else json.dumps(registry, indent=2, sort_keys=True) + '\n')
+        script = tmp_path / 'boot.sh'
+        script.write_text(f'set -u\nbridge=172.17.0.1\ndaemon_json={shlex.quote(str(daemon_json))}\n'
+                          f'registry={shlex.quote(str(registry_file))}\n{part}echo "registry: $registry_said"\n')
+        result = subprocess.run(['sh', str(script)], capture_output=True, text=True,
+                                env={'PATH': f"{programs}:{os.environ['PATH']}"})
+        assert result.returncode == 0, result.stderr
+        assert sorted(path.name for path in tmp_path.iterdir()) \
+            == sorted(['bin', 'boot.sh', 'daemon.json'] + (['docker-registry.json'] if registry is not None else []))
+        return daemon_json.read_text(), result.stdout.strip()
+
+    GUEST_DAEMON_JSON = {"features": {"containerd-snapshotter": False}, "bip": "172.17.0.1/16",
+                         "cgroup-parent": "srelabs.slice"}
+
+    def test_the_daemon_json_of_the_guest_without_registry_settings(self, tmp_path):
+        """An image built without them: the file of before, byte for byte."""
+        text, said = self._boot_daemon_json(tmp_path)
+        assert text == ('{\n  "features": {"containerd-snapshotter": false},\n  "bip": "172.17.0.1/16",\n'
+                        '  "cgroup-parent": "srelabs.slice"\n}\n')
+        assert said == 'registry: none'
+
+    def test_the_daemon_json_of_the_guest_with_the_settings_of_a_site(self, tmp_path):
+        text, said = self._boot_daemon_json(tmp_path, self.SITE_DAEMON_JSON)
+        assert json.loads(text) == {**self.SITE_DAEMON_JSON, **self.GUEST_DAEMON_JSON}
+        assert said == 'registry: the settings of the build (insecure-registries, proxies, registry-mirrors)'
+        # the keys of the guest win (the build gives none of them; a file changed by hand might)
+        (tmp_path / 'hand').mkdir()
+        text, said = self._boot_daemon_json(tmp_path / 'hand', {'bip': '10.9.0.1/16', 'registry-mirrors': ['https://m']})
+        assert json.loads(text) == {**self.GUEST_DAEMON_JSON, 'registry-mirrors': ['https://m']}
+        assert said == 'registry: the settings of the build (registry-mirrors)'
+
+    def test_registry_settings_the_guest_cannot_read(self, tmp_path):
+        """Docker still starts, with the daemon.json of before, and the console says why it may
+        not pull."""
+        text, said = self._boot_daemon_json(tmp_path, '{"registry-mirrors": [')
+        assert json.loads(text) == self.GUEST_DAEMON_JSON
+        assert said == 'registry: the settings of the build could not be given to Docker'
 
     def test_the_memory_of_the_machine_is_one_figure(self):
         """The set-up gives the machine what `kvm_memory_of_host()` says, and the web agent tells

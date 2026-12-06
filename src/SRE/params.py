@@ -127,6 +127,7 @@ kvm_room_check = True        # a lab that does not fit in the memory that machin
 kvm_weight_mb = 5.0          # for that check, the memory one unit of the weight of a lab stands for, in MiB (the figure the web site counts a lab with before it is measured: [pool] weight_memory_mb of web.toml)
 kvm_cpus = None              # its processors; None: half of those of the host
 kvm_disk_gb = 40             # the size of its data disk (the images of the labs it runs); the file grows as it fills
+kvm_docker_config = None     # a daemon.json of Docker (e.g. "/etc/docker/daemon.json") whose registry-mirrors, insecure-registries and proxies the Docker daemon of that machine gets when its image is built (make kvm-image; KVM_DOCKER_CONFIG=<file> or empty overrides it for one build): the registry mirror or proxy of a site that does not let its hosts reach Docker Hub directly; None: none
 kvm_idle_seconds = 300       # the virtual machine is stopped once it has no project and nothing has used its daemon for this long; 0: it is never stopped
 kvm_start_timeout = 90       # seconds a command waits for the daemon of a virtual machine that is being started
 web_dir = None              # None: main_sre_dir/web (checkout), /usr/share/sysreseval/web (fhs): templates and static files of sre-web

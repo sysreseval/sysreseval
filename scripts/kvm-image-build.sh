@@ -2,8 +2,8 @@
 # Build the image of the virtual machine of the kathara-kvm engine of SRE: <kvm_dir>/image
 # (system.qcow2, data-seed.img, stamp).  As root, on a host prepared by kvm-setup.sh, with the
 # Internet (the Debian cloud image, the packages of Docker, the network plugin of Kathara with
-# the switch types); a few minutes.  The image is the same for every host: build it once and
-# copy <kvm_dir>/image to the others (its owner there: the account of the virtual machine).
+# the switch types); a few minutes.  The image is the same for every host of a site: build it
+# once and copy <kvm_dir>/image to the others (its owner there: the account of the virtual machine).
 #
 # What it does: downloads the Debian 13 cloud image (one dated build, pinned by its checksum)
 # and starts it once with QEMU under the account of the machine.  cloud-init puts in it the
@@ -12,12 +12,21 @@
 # clean-up, the program that keeps its memory), no ssh, AppArmor off as on the workstations.  The guest then powers itself off and the two disks
 # become the image.  Nobody can log in to the machine: it has no password and no ssh.
 #
-# Nothing is done when the image is there and was built from the same files (FORCE=1 builds
-# it again, with the packages of the day).  The disks of a host are made again from a new
-# image at the next start of its virtual machine: the images of the labs it held are gone
-# and must be preloaded again (sre preload-images --engine kathara-kvm).
+# The Docker daemon of the image pulls straight from the registries, unless kvm_docker_config of
+# params.py names a daemon.json of Docker (at a site whose hosts reach the registries through a
+# mirror or a proxy: the host's own /etc/docker/daemon.json): its registry-mirrors,
+# insecure-registries and proxies are given to the Docker of the image, during the build too (the
+# network plugin is pulled through them); its other keys are left out, the guest setting its own.
+# An image then carries the registry settings of the site it was built at: copy it only to the
+# hosts of that site.
 #
-# Environment: FORCE=1; KVM_IMAGE_TIMEOUT (seconds given to the guest, 1500).
+# Nothing is done when the image is there and was built from the same files and the same registry
+# settings (FORCE=1 builds it again, with the packages of the day).  The disks of a host are made
+# again from a new image at the next start of its virtual machine: the images of the labs it held
+# are gone and must be preloaded again (sre preload-images --engine kathara-kvm).
+#
+# Environment: FORCE=1; KVM_IMAGE_TIMEOUT (seconds given to the guest, 1500); KVM_DOCKER_CONFIG
+# (the daemon.json of this build in place of kvm_docker_config; empty: none).
 set -eu
 
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
@@ -25,6 +34,9 @@ CONF="${SRE_KVM_CONF:-/etc/sre-kvm/host.env}"
 GUEST="$ROOT/scripts/etc/kvm-guest"
 RELAY="$ROOT/src/SRE/engine/kvm_relay.py"
 VM="$ROOT/scripts/kvm-vm.sh"
+SRC="$ROOT/src"
+PYTHON="$ROOT/venv/bin/python"
+[ -x "$PYTHON" ] || PYTHON=python3
 # one dated build of the Debian 13 "generic" image (the "genericcloud" one has a reduced kernel),
 # pinned by its SHA-512; cloud.debian.org sends the download to a mirror
 DEBIAN_BUILD=20261123-2671
@@ -48,12 +60,54 @@ esac
 
 fail() { echo "ERROR: $*" >&2; exit 1; }
 
+param() {
+    "$PYTHON" -W ignore -c 'import sys; sys.path.insert(0, sys.argv[1]); from SRE import params; print(getattr(params, sys.argv[2]))' \
+        "$SRC" "$1" || fail "cannot read $1 in $SRC/SRE/params.py"
+}
+
+# registry_settings FILE: what the Docker of the guest takes of a daemon.json of Docker (its
+# registry mirrors, the registries it reaches without a certificate it trusts, its proxies), as
+# JSON on stdout; the other keys of the file, which would fight with what the guest sets, are
+# named on stderr.  Exit 1, the reason on stderr, for a file that cannot be taken.
+registry_settings() {
+    "$PYTHON" -I -c '
+import json, sys
+path = sys.argv[1]
+KEPT = ("insecure-registries", "proxies", "registry-mirrors")
+PROXIES = ("http-proxy", "https-proxy", "no-proxy")
+def refuse(why):
+    sys.exit(f"{path}: {why}")
+try:
+    with open(path, encoding="utf-8") as stream:
+        config = json.load(stream)
+except OSError as e:
+    refuse(e.strerror or str(e))
+except ValueError as e:
+    refuse(f"not JSON ({e})")
+if not isinstance(config, dict):
+    refuse("not a JSON object")
+kept = {key: config[key] for key in KEPT if key in config}
+if not kept:
+    refuse("none of " + ", ".join(KEPT))
+for key in ("insecure-registries", "registry-mirrors"):
+    if key in kept and not (isinstance(kept[key], list) and all(isinstance(v, str) and v for v in kept[key])):
+        refuse(f"{key}: a list of names is expected")
+proxies = kept.get("proxies", {})
+if not (isinstance(proxies, dict) and set(proxies) <= set(PROXIES) and all(isinstance(v, str) for v in proxies.values())):
+    refuse("proxies: an object of strings is expected, whose keys are among " + ", ".join(PROXIES))
+left = sorted(set(config) - set(KEPT))
+if left:
+    print(f"NOTE: left out of {path} (the virtual machine sets its own): " + ", ".join(left), file=sys.stderr)
+print(json.dumps(kept, indent=2, sort_keys=True))
+' "$1"
+}
+
 [ "$(id -u)" = 0 ] || fail "run this script as root"
 [ -r "$CONF" ] || fail "$CONF is missing: prepare this host first (kvm-setup.sh)"
 # shellcheck disable=SC1090
 . "$CONF"
 missing=""
-for program in qemu-system-x86_64 curl mkfs.vfat sha512sum sha256sum base64 setpriv timeout; do
+for program in qemu-system-x86_64 curl mkfs.vfat sha512sum sha256sum base64 setpriv timeout python3; do
     command -v "$program" >/dev/null 2>&1 || missing="$missing $program"
 done
 [ -z "$missing" ] || fail "not installed:$missing (Debian packages: qemu-system-x86 curl dosfstools coreutils util-linux)"
@@ -63,9 +117,24 @@ for file in sre-kvm-boot sre-kvm-clean sre-kvm-memory sre-kvm-provision sre-kvm-
     [ -r "$GUEST/$file" ] || fail "$GUEST/$file is missing"
 done
 
+# the registry settings of the site given to the Docker of the image: kvm_docker_config of
+# params.py, or KVM_DOCKER_CONFIG for this build (empty: none)
+if [ "${KVM_DOCKER_CONFIG+set}" = set ]; then
+    docker_config="$KVM_DOCKER_CONFIG"; docker_config_from=KVM_DOCKER_CONFIG
+else
+    docker_config="$(param kvm_docker_config)"; docker_config_from="kvm_docker_config of params.py"
+    [ "$docker_config" != None ] || docker_config=""
+fi
+registry=""
+if [ -n "$docker_config" ]; then
+    registry="$(registry_settings "$docker_config")" \
+        || fail "$docker_config_from = $docker_config: its registry settings cannot be given to the virtual machine"
+fi
+
 # ---- is there anything to do? -----------------------------------------------------------
-# what the image is made from: the pinned build and every file put in the guest
-recipe="$( { echo "$DEBIAN_BUILD $DEBIAN_SHA512 $SEED_DISK_SIZE $NIC_MAC"; cat "$GUEST"/sre-kvm-* "$RELAY"; } | sha256sum | cut -d' ' -f1)"
+# what the image is made from: the pinned build, every file put in the guest and the registry settings
+recipe="$( { echo "$DEBIAN_BUILD $DEBIAN_SHA512 $SEED_DISK_SIZE $NIC_MAC"; cat "$GUEST"/sre-kvm-* "$RELAY"
+             [ -z "$registry" ] || printf '%s\n' "$registry"; } | sha256sum | cut -d' ' -f1)"
 image="$KVM_DIR/image"
 if [ -z "$FORCE" ] && [ -s "$image/system.qcow2" ] && [ -s "$image/data-seed.img" ] \
         && [ "$(cut -d' ' -f1 "$image/stamp" 2>/dev/null)" = "$recipe" ]; then
@@ -122,6 +191,12 @@ put() {
     # shellcheck disable=SC2016
     printf 'GRUB_CMDLINE_LINUX="$GRUB_CMDLINE_LINUX apparmor=0"\n' > "$seed/grub"
     put "$seed/grub" /etc/default/grub.d/90-sre-kvm.cfg 0644
+    # the registry settings of the site, which sre-kvm-boot adds to the daemon.json of the guest
+    # (0600: the address of a proxy may hold a password)
+    if [ -n "$registry" ]; then
+        printf '%s\n' "$registry" > "$seed/docker-registry.json"
+        put "$seed/docker-registry.json" /etc/sre-kvm/docker-registry.json 0600
+    fi
     echo 'runcmd:'
     echo "  - [ sh, -c, \"if /usr/local/sbin/sre-kvm-provision > /var/log/sre-kvm-provision.log 2>&1; then echo $DONE_MARK > /dev/ttyS0; else tail -n 30 /var/log/sre-kvm-provision.log > /dev/ttyS0; echo $FAILED_MARK > /dev/ttyS0; fi\" ]"
     echo 'power_state:'
@@ -141,6 +216,9 @@ mounted=""
 chown "$KVM_USER:$KVM_USER" "$build"/system.qcow2 "$build"/data-seed.img "$build"/seed.img
 
 # ---- the one boot -------------------------------------------------------------------------
+if [ -n "$registry" ]; then
+    echo "The Docker daemon of the image gets the $(printf '%s\n' "$registry" | sed -n 's/^  "\([^"]*\)": .*/\1/p' | paste -sd, - | sed 's/,/, /g') of $docker_config"
+fi
 "$VM" modules || fail "the KVM modules cannot be loaded (a VirtualBox machine running?)"
 echo "Building the image in a virtual machine (its console: $build/console.log)"
 status=0
