@@ -1,0 +1,102 @@
+{
+ "answers": {
+  "auto_eval_count": 0
+ },
+ "data": "{\"__type__\": \"srelab.Data\", \"data\": {\"ips\": {\"srv\": \"172.16.18.93/24\", \"admin\": \"172.16.18.190/24\", \"user\": \"172.16.18.186/24\", \"bad\": \"172.16.18.79/24\", \"srv_h\": \"172.16.18.93/24\", \"admin_h\": \"172.16.18.190/24\", \"user_h\": \"172.16.18.186/24\", \"bad_h\": \"172.16.18.79/24\"}, \"nets\": {\"net1\": \"172.16.18.0/24\", \"net1_h\": \"172.16.18.0/24\"}, \"ips6\": {}, \"nets6\": {}, \"macs\": {}, \"__current_srelab_file\": \"/var/tmp/sre-stage-review-nftables-misc/lab/sre/_DRAFT_misc/nftables-misc.py\"}}",
+ "outputs": {
+  "admin_h 1": {
+   "ip -4 addr": [
+    "1: lo: <LOOPBACK,UP,LOWER_UP> mtu 65536 qdisc noqueue state UNKNOWN group default qlen 1000\n    inet 127.0.0.1/8 scope host lo\n       valid_lft forever preferred_lft forever\n1076: eth0: <BROADCAST,MULTICAST,UP,LOWER_UP> mtu 1500 qdisc fq_codel state UP group default qlen 1000\n    inet 172.16.18.190/24 scope global eth0\n       valid_lft forever preferred_lft forever\n",
+    0
+   ],
+   "nft list ruleset": [
+    "table ip nat {\n\tchain DOCKER_OUTPUT {\n\t\tip daddr 127.0.0.11 tcp dport 53 counter packets 0 bytes 0 dnat to 127.0.0.11:41191\n\t\tip daddr 127.0.0.11 udp dport 53 counter packets 0 bytes 0 dnat to 127.0.0.11:48219\n\t}\n\n\tchain OUTPUT {\n\t\ttype nat hook output priority dstnat; policy accept;\n\t\tip daddr 127.0.0.11 counter packets 0 bytes 0 jump DOCKER_OUTPUT\n\t}\n\n\tchain DOCKER_POSTROUTING {\n\t\tip saddr 127.0.0.11 tcp sport 41191 counter packets 0 bytes 0 snat to :53\n\t\tip saddr 127.0.0.11 udp sport 48219 counter packets 0 bytes 0 snat to :53\n\t}\n\n\tchain POSTROUTING {\n\t\ttype nat hook postrouting priority srcnat; policy accept;\n\t\tip daddr 127.0.0.11 counter packets 0 bytes 0 jump DOCKER_POSTROUTING\n\t}\n}\n",
+    0
+   ]
+  },
+  "admin_h 3": {
+   "bash -c 'timeout 4 bash -c \"exec 3<>/dev/tcp/172.16.18.93/22\" >/dev/null 2>&1; echo RC=$?'": [
+    "RC=0\n",
+    0
+   ]
+  },
+  "bad_h 1": {
+   "ip -4 addr": [
+    "1: lo: <LOOPBACK,UP,LOWER_UP> mtu 65536 qdisc noqueue state UNKNOWN group default qlen 1000\n    inet 127.0.0.1/8 scope host lo\n       valid_lft forever preferred_lft forever\n1077: eth0: <BROADCAST,MULTICAST,UP,LOWER_UP> mtu 1500 qdisc fq_codel state UP group default qlen 1000\n    inet 172.16.18.79/24 scope global eth0\n       valid_lft forever preferred_lft forever\n",
+    0
+   ],
+   "nft list ruleset": [
+    "table ip nat {\n\tchain DOCKER_OUTPUT {\n\t\tip daddr 127.0.0.11 tcp dport 53 counter packets 0 bytes 0 dnat to 127.0.0.11:36669\n\t\tip daddr 127.0.0.11 udp dport 53 counter packets 0 bytes 0 dnat to 127.0.0.11:56503\n\t}\n\n\tchain OUTPUT {\n\t\ttype nat hook output priority dstnat; policy accept;\n\t\tip daddr 127.0.0.11 counter packets 0 bytes 0 jump DOCKER_OUTPUT\n\t}\n\n\tchain DOCKER_POSTROUTING {\n\t\tip saddr 127.0.0.11 tcp sport 36669 counter packets 0 bytes 0 snat to :53\n\t\tip saddr 127.0.0.11 udp sport 56503 counter packets 0 bytes 0 snat to :53\n\t}\n\n\tchain POSTROUTING {\n\t\ttype nat hook postrouting priority srcnat; policy accept;\n\t\tip daddr 127.0.0.11 counter packets 0 bytes 0 jump DOCKER_POSTROUTING\n\t}\n}\n",
+    0
+   ]
+  },
+  "bad_h 3": {
+   "bash -c 'timeout 4 bash -c \"exec 3<>/dev/tcp/172.16.18.93/80\" >/dev/null 2>&1; echo RC=$?'": [
+    "RC=0\n",
+    0
+   ]
+  },
+  "srv 1": {
+   "ip -4 addr": [
+    "1: lo: <LOOPBACK,UP,LOWER_UP> mtu 65536 qdisc noqueue state UNKNOWN group default qlen 1000\n    inet 127.0.0.1/8 scope host lo\n       valid_lft forever preferred_lft forever\n1073: eth0: <BROADCAST,MULTICAST,UP,LOWER_UP> mtu 1500 qdisc fq_codel state UP group default qlen 1000\n    inet 172.16.18.93/24 scope global eth0\n       valid_lft forever preferred_lft forever\n",
+    0
+   ],
+   "nft -j list ruleset": [
+    "{\"nftables\": [{\"metainfo\": {\"version\": \"1.1.3\", \"release_name\": \"Commodore Bullmoose #4\", \"json_schema_version\": 1}}]}\n",
+    0
+   ],
+   "nft list ruleset": [
+    "",
+    0
+   ]
+  },
+  "srv_h 1": {
+   "ip -4 addr": [
+    "1: lo: <LOOPBACK,UP,LOWER_UP> mtu 65536 qdisc noqueue state UNKNOWN group default qlen 1000\n    inet 127.0.0.1/8 scope host lo\n       valid_lft forever preferred_lft forever\n1074: eth0: <BROADCAST,MULTICAST,UP,LOWER_UP> mtu 1500 qdisc fq_codel state UP group default qlen 1000\n    inet 172.16.18.93/24 scope global eth0\n       valid_lft forever preferred_lft forever\n",
+    0
+   ],
+   "nft list ruleset": [
+    "",
+    0
+   ]
+  },
+  "srv_h 2": {
+   "nft flush ruleset": [
+    "",
+    0
+   ]
+  },
+  "user_h 1": {
+   "ip -4 addr": [
+    "1: lo: <LOOPBACK,UP,LOWER_UP> mtu 65536 qdisc noqueue state UNKNOWN group default qlen 1000\n    inet 127.0.0.1/8 scope host lo\n       valid_lft forever preferred_lft forever\n1071: eth0: <BROADCAST,MULTICAST,UP,LOWER_UP> mtu 1500 qdisc fq_codel state UP group default qlen 1000\n    inet 172.16.18.186/24 scope global eth0\n       valid_lft forever preferred_lft forever\n",
+    0
+   ],
+   "nft list ruleset": [
+    "table ip nat {\n\tchain DOCKER_OUTPUT {\n\t\tip daddr 127.0.0.11 tcp dport 53 counter packets 0 bytes 0 dnat to 127.0.0.11:45125\n\t\tip daddr 127.0.0.11 udp dport 53 counter packets 0 bytes 0 dnat to 127.0.0.11:37734\n\t}\n\n\tchain OUTPUT {\n\t\ttype nat hook output priority dstnat; policy accept;\n\t\tip daddr 127.0.0.11 counter packets 0 bytes 0 jump DOCKER_OUTPUT\n\t}\n\n\tchain DOCKER_POSTROUTING {\n\t\tip saddr 127.0.0.11 tcp sport 45125 counter packets 0 bytes 0 snat to :53\n\t\tip saddr 127.0.0.11 udp sport 37734 counter packets 0 bytes 0 snat to :53\n\t}\n\n\tchain POSTROUTING {\n\t\ttype nat hook postrouting priority srcnat; policy accept;\n\t\tip daddr 127.0.0.11 counter packets 0 bytes 0 jump DOCKER_POSTROUTING\n\t}\n}\n",
+    0
+   ]
+  },
+  "user_h 3": {
+   "bash -c 'timeout 4 bash -c \"exec 3<>/dev/tcp/172.16.18.93/22\" >/dev/null 2>&1; echo RC=$?'": [
+    "RC=0\n",
+    0
+   ],
+   "bash -c 'timeout 4 bash -c \"exec 3<>/dev/tcp/172.16.18.93/80\" >/dev/null 2>&1; echo RC=$?'": [
+    "RC=0\n",
+    0
+   ],
+   "bash -c 'timeout 4 bash -c \"exec 3<>/dev/tcp/172.16.18.93/8080\" >/dev/null 2>&1; echo RC=$?'": [
+    "RC=0\n",
+    0
+   ],
+   "bash -c 'timeout 4 bash -c \"exec 3<>/dev/tcp/172.16.18.93/9090\" >/dev/null 2>&1; echo RC=$?'": [
+    "RC=0\n",
+    0
+   ]
+  }
+ },
+ "total": [
+  0.0,
+  0.0
+ ]
+}

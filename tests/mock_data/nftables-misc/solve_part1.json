@@ -1,0 +1,107 @@
+{
+ "answers": {
+  "413ca79d34b9b10e": "{\"bad_code\": \"28\", \"after_add\": \"at_once\"}",
+  "auto_eval_count": 0
+ },
+ "data": "{\"__type__\": \"srelab.Data\", \"data\": {\"ips\": {\"srv\": \"10.88.120.82/24\", \"admin\": \"10.88.120.87/24\", \"user\": \"10.88.120.151/24\", \"bad\": \"10.88.120.172/24\", \"srv_h\": \"10.88.120.82/24\", \"admin_h\": \"10.88.120.87/24\", \"user_h\": \"10.88.120.151/24\", \"bad_h\": \"10.88.120.172/24\"}, \"nets\": {\"net1\": \"10.88.120.0/24\", \"net1_h\": \"10.88.120.0/24\"}, \"ips6\": {}, \"nets6\": {}, \"macs\": {}, \"__current_srelab_file\": \"/var/tmp/sre-stage-review-nftables-misc/lab/sre/_DRAFT_misc/nftables-misc.py\"}}",
+ "outputs": {
+  "admin_h 1": {
+   "ip -4 addr": [
+    "1: lo: <LOOPBACK,UP,LOWER_UP> mtu 65536 qdisc noqueue state UNKNOWN group default qlen 1000\n    inet 127.0.0.1/8 scope host lo\n       valid_lft forever preferred_lft forever\n1087: eth0: <BROADCAST,MULTICAST,UP,LOWER_UP> mtu 1500 qdisc fq_codel state UP group default qlen 1000\n    inet 10.88.120.87/24 scope global eth0\n       valid_lft forever preferred_lft forever\n",
+    0
+   ],
+   "nft list ruleset": [
+    "table ip nat {\n\tchain DOCKER_OUTPUT {\n\t\tip daddr 127.0.0.11 tcp dport 53 counter packets 0 bytes 0 dnat to 127.0.0.11:41513\n\t\tip daddr 127.0.0.11 udp dport 53 counter packets 0 bytes 0 dnat to 127.0.0.11:49551\n\t}\n\n\tchain OUTPUT {\n\t\ttype nat hook output priority dstnat; policy accept;\n\t\tip daddr 127.0.0.11 counter packets 0 bytes 0 jump DOCKER_OUTPUT\n\t}\n\n\tchain DOCKER_POSTROUTING {\n\t\tip saddr 127.0.0.11 tcp sport 41513 counter packets 0 bytes 0 snat to :53\n\t\tip saddr 127.0.0.11 udp sport 49551 counter packets 0 bytes 0 snat to :53\n\t}\n\n\tchain POSTROUTING {\n\t\ttype nat hook postrouting priority srcnat; policy accept;\n\t\tip daddr 127.0.0.11 counter packets 0 bytes 0 jump DOCKER_POSTROUTING\n\t}\n}\n",
+    0
+   ]
+  },
+  "admin_h 3": {
+   "bash -c 'timeout 4 bash -c \"exec 3<>/dev/tcp/10.88.120.82/22\" >/dev/null 2>&1; echo RC=$?'": [
+    "RC=124\n",
+    0
+   ]
+  },
+  "bad_h 1": {
+   "ip -4 addr": [
+    "1: lo: <LOOPBACK,UP,LOWER_UP> mtu 65536 qdisc noqueue state UNKNOWN group default qlen 1000\n    inet 127.0.0.1/8 scope host lo\n       valid_lft forever preferred_lft forever\n1093: eth0: <BROADCAST,MULTICAST,UP,LOWER_UP> mtu 1500 qdisc fq_codel state UP group default qlen 1000\n    inet 10.88.120.172/24 scope global eth0\n       valid_lft forever preferred_lft forever\n",
+    0
+   ],
+   "nft list ruleset": [
+    "table ip nat {\n\tchain DOCKER_OUTPUT {\n\t\tip daddr 127.0.0.11 tcp dport 53 counter packets 0 bytes 0 dnat to 127.0.0.11:33503\n\t\tip daddr 127.0.0.11 udp dport 53 counter packets 0 bytes 0 dnat to 127.0.0.11:46181\n\t}\n\n\tchain OUTPUT {\n\t\ttype nat hook output priority dstnat; policy accept;\n\t\tip daddr 127.0.0.11 counter packets 0 bytes 0 jump DOCKER_OUTPUT\n\t}\n\n\tchain DOCKER_POSTROUTING {\n\t\tip saddr 127.0.0.11 tcp sport 33503 counter packets 0 bytes 0 snat to :53\n\t\tip saddr 127.0.0.11 udp sport 46181 counter packets 0 bytes 0 snat to :53\n\t}\n\n\tchain POSTROUTING {\n\t\ttype nat hook postrouting priority srcnat; policy accept;\n\t\tip daddr 127.0.0.11 counter packets 0 bytes 0 jump DOCKER_POSTROUTING\n\t}\n}\n",
+    0
+   ]
+  },
+  "bad_h 3": {
+   "bash -c 'timeout 4 bash -c \"exec 3<>/dev/tcp/10.88.120.82/80\" >/dev/null 2>&1; echo RC=$?'": [
+    "RC=124\n",
+    0
+   ]
+  },
+  "srv 1": {
+   "ip -4 addr": [
+    "1: lo: <LOOPBACK,UP,LOWER_UP> mtu 65536 qdisc noqueue state UNKNOWN group default qlen 1000\n    inet 127.0.0.1/8 scope host lo\n       valid_lft forever preferred_lft forever\n1088: eth0: <BROADCAST,MULTICAST,UP,LOWER_UP> mtu 1500 qdisc fq_codel state UP group default qlen 1000\n    inet 10.88.120.82/24 scope global eth0\n       valid_lft forever preferred_lft forever\n",
+    0
+   ],
+   "nft -j list ruleset": [
+    "{\"nftables\": [{\"metainfo\": {\"version\": \"1.1.3\", \"release_name\": \"Commodore Bullmoose #4\", \"json_schema_version\": 1}}, {\"table\": {\"family\": \"inet\", \"name\": \"filter\", \"handle\": 2}}, {\"chain\": {\"family\": \"inet\", \"table\": \"filter\", \"name\": \"input\", \"handle\": 1, \"type\": \"filter\", \"hook\": \"input\", \"prio\": 0, \"policy\": \"drop\"}}, {\"set\": {\"family\": \"inet\", \"name\": \"blacklist\", \"table\": \"filter\", \"type\": \"ipv4_addr\", \"handle\": 2, \"elem\": [\"10.88.120.172\"]}}, {\"rule\": {\"family\": \"inet\", \"table\": \"filter\", \"chain\": \"input\", \"handle\": 3, \"expr\": [{\"match\": {\"op\": \"in\", \"left\": {\"ct\": {\"key\": \"state\"}}, \"right\": [\"established\", \"related\"]}}, {\"accept\": null}]}}, {\"rule\": {\"family\": \"inet\", \"table\": \"filter\", \"chain\": \"input\", \"handle\": 4, \"expr\": [{\"match\": {\"op\": \"in\", \"left\": {\"ct\": {\"key\": \"state\"}}, \"right\": \"invalid\"}}, {\"drop\": null}]}}, {\"rule\": {\"family\": \"inet\", \"table\": \"filter\", \"chain\": \"input\", \"handle\": 5, \"expr\": [{\"match\": {\"op\": \"==\", \"left\": {\"meta\": {\"key\": \"iif\"}}, \"right\": \"lo\"}}, {\"accept\": null}]}}, {\"rule\": {\"family\": \"inet\", \"table\": \"filter\", \"chain\": \"input\", \"handle\": 6, \"expr\": [{\"match\": {\"op\": \"==\", \"left\": {\"payload\": {\"protocol\": \"ip\", \"field\": \"saddr\"}}, \"right\": \"@blacklist\"}}, {\"drop\": null}]}}, {\"rule\": {\"family\": \"inet\", \"table\": \"filter\", \"chain\": \"input\", \"handle\": 7, \"expr\": [{\"match\": {\"op\": \"==\", \"left\": {\"payload\": {\"protocol\": \"tcp\", \"field\": \"dport\"}}, \"right\": 80}}, {\"accept\": null}]}}]}\n",
+    0
+   ],
+   "nft list ruleset": [
+    "table inet filter {\n\tset blacklist {\n\t\ttype ipv4_addr\n\t\telements = { 10.88.120.172 }\n\t}\n\n\tchain input {\n\t\ttype filter hook input priority filter; policy drop;\n\t\tct state established,related accept\n\t\tct state invalid drop\n\t\tiif \"lo\" accept\n\t\tip saddr @blacklist drop\n\t\ttcp dport 80 accept\n\t}\n}\n",
+    0
+   ]
+  },
+  "srv_h 1": {
+   "ip -4 addr": [
+    "1: lo: <LOOPBACK,UP,LOWER_UP> mtu 65536 qdisc noqueue state UNKNOWN group default qlen 1000\n    inet 127.0.0.1/8 scope host lo\n       valid_lft forever preferred_lft forever\n1090: eth0: <BROADCAST,MULTICAST,UP,LOWER_UP> mtu 1500 qdisc fq_codel state UP group default qlen 1000\n    inet 10.88.120.82/24 scope global eth0\n       valid_lft forever preferred_lft forever\n",
+    0
+   ],
+   "nft list ruleset": [
+    "",
+    0
+   ]
+  },
+  "srv_h 2": {
+   "nft flush ruleset": [
+    "",
+    0
+   ],
+   "sh -c 'nft flush ruleset; echo dGFibGUgaW5ldCBmaWx0ZXIgewoJc2V0IGJsYWNrbGlzdCB7CgkJdHlwZSBpcHY0X2FkZHIKCQllbGVtZW50cyA9IHsgMTAuODguMTIwLjE3MiB9Cgl9CgoJY2hhaW4gaW5wdXQgewoJCXR5cGUgZmlsdGVyIGhvb2sgaW5wdXQgcHJpb3JpdHkgZmlsdGVyOyBwb2xpY3kgZHJvcDsKCQljdCBzdGF0ZSBlc3RhYmxpc2hlZCxyZWxhdGVkIGFjY2VwdAoJCWN0IHN0YXRlIGludmFsaWQgZHJvcAoJCWlpZiAibG8iIGFjY2VwdAoJCWlwIHNhZGRyIEBibGFja2xpc3QgZHJvcAoJCXRjcCBkcG9ydCA4MCBhY2NlcHQKCX0KfQo= | base64 -d | nft -f -'": [
+    "",
+    0
+   ]
+  },
+  "user_h 1": {
+   "ip -4 addr": [
+    "1: lo: <LOOPBACK,UP,LOWER_UP> mtu 65536 qdisc noqueue state UNKNOWN group default qlen 1000\n    inet 127.0.0.1/8 scope host lo\n       valid_lft forever preferred_lft forever\n1092: eth0: <BROADCAST,MULTICAST,UP,LOWER_UP> mtu 1500 qdisc fq_codel state UP group default qlen 1000\n    inet 10.88.120.151/24 scope global eth0\n       valid_lft forever preferred_lft forever\n",
+    0
+   ],
+   "nft list ruleset": [
+    "table ip nat {\n\tchain DOCKER_OUTPUT {\n\t\tip daddr 127.0.0.11 tcp dport 53 counter packets 0 bytes 0 dnat to 127.0.0.11:33127\n\t\tip daddr 127.0.0.11 udp dport 53 counter packets 0 bytes 0 dnat to 127.0.0.11:34387\n\t}\n\n\tchain OUTPUT {\n\t\ttype nat hook output priority dstnat; policy accept;\n\t\tip daddr 127.0.0.11 counter packets 0 bytes 0 jump DOCKER_OUTPUT\n\t}\n\n\tchain DOCKER_POSTROUTING {\n\t\tip saddr 127.0.0.11 tcp sport 33127 counter packets 0 bytes 0 snat to :53\n\t\tip saddr 127.0.0.11 udp sport 34387 counter packets 0 bytes 0 snat to :53\n\t}\n\n\tchain POSTROUTING {\n\t\ttype nat hook postrouting priority srcnat; policy accept;\n\t\tip daddr 127.0.0.11 counter packets 0 bytes 0 jump DOCKER_POSTROUTING\n\t}\n}\n",
+    0
+   ]
+  },
+  "user_h 3": {
+   "bash -c 'timeout 4 bash -c \"exec 3<>/dev/tcp/10.88.120.82/22\" >/dev/null 2>&1; echo RC=$?'": [
+    "RC=124\n",
+    0
+   ],
+   "bash -c 'timeout 4 bash -c \"exec 3<>/dev/tcp/10.88.120.82/80\" >/dev/null 2>&1; echo RC=$?'": [
+    "RC=0\n",
+    0
+   ],
+   "bash -c 'timeout 4 bash -c \"exec 3<>/dev/tcp/10.88.120.82/8080\" >/dev/null 2>&1; echo RC=$?'": [
+    "RC=124\n",
+    0
+   ],
+   "bash -c 'timeout 4 bash -c \"exec 3<>/dev/tcp/10.88.120.82/9090\" >/dev/null 2>&1; echo RC=$?'": [
+    "RC=124\n",
+    0
+   ]
+  }
+ },
+ "total": [
+  6.0,
+  0.0
+ ]
+}
