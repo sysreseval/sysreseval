@@ -250,6 +250,29 @@ class TestVirtualMachineOfTheKvmEngine:
         assert 'runuser -u "$user" -- test -r "$shared" -a -x "$shared"' in self.SETUP
         assert 'cannot enter $shared (sre_user_public_dir of params.py)' in self.SETUP and 'chmod 755 $shared' in self.SETUP
 
+    def test_the_unit_that_gives_a_cloned_host_its_own_secret(self):
+        """Hosts cloned from one master image would share the secret of the relays, which a
+        privileged machine of a lab can read in its own virtual machine.  The unit of
+        scripts/etc runs the set-up at boot when the secret is missing; the set-up then makes
+        a new one and the configuration disk with it (its content changes, so its sum).  It is
+        ordered before the agents only: never before the socket of the engine (a socket starts
+        before every service, an ordering cycle)."""
+        text = (ROOT / 'scripts' / 'etc' / 'sre-kvm-secret.service').read_text()
+        directives = dict(line.split('=', 1) for line in text.splitlines() if '=' in line and not line.startswith('#'))
+        assert directives['ConditionPathExists'] == '!/var/lib/sre-kvm/token'     # the default kvm_dir
+        assert directives['ExecStart'] == '/opt/sre/scripts/kvm-setup.sh'
+        assert (ROOT / 'scripts' / 'kvm-setup.sh').is_file()
+        assert directives['Type'] == 'oneshot' and directives['User'] == 'root'
+        assert {'network-online.target', 'remote-fs.target'} <= set(directives['After'].split())
+        assert directives['RequiresMountsFor'] == '/opt/sre'
+        assert set(directives['Before'].split()) == {'sre-agent.service', 'sysreseval-agent.service'}
+        assert directives['WantedBy'] == 'multi-user.target'
+        assert not {'Requires', 'BindsTo', 'PartOf'} & set(directives)
+        # what the unit relies on in the set-up: a secret made when missing, on the disk the guest reads
+        assert 'if ! as_account test -s "$dir/token"; then' in self.SETUP
+        assert "printf 'SRE_KVM_TOKEN=%s" in self.SETUP
+        assert '[ "$(as_account cat "$dir/config.sum" 2>/dev/null)" != "$sum" ]' in self.SETUP
+
     def test_what_the_helper_reads_is_written_by_the_setup(self):
         read = set(re.findall(r'\$\{?(KVM_[A-Z_]+)', self.VM)) | set(re.findall(r'\$\{?(KVM_[A-Z_]+)', self.BUILD))
         written = set(re.findall(r'"(KVM_[A-Z_]+)=', self.SETUP))
