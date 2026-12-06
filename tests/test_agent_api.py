@@ -2799,8 +2799,8 @@ BOTH_ENGINES = {'MOCK_ENGINES': '["podman", "kathara"]'}
 
 class TestContainerEngines:
     """A host may run projects with several container engines: the agent tells the portal
-    which, an instructor may name the one of a project, and nobody else is told the engine of
-    a project."""
+    which, an instructor may name the one of a project, the rows of the instructors (the Watch
+    page) tell the engine of every project, and a student is never told it."""
 
     def test_the_status_tells_the_engines_of_the_host(self, tmp_path):
         async def go():
@@ -2917,6 +2917,33 @@ class TestContainerEngines:
                 assert [rows[rln]['container_engine'] for rln in (plain, chosen, debug)] == ['', '', 'podman']
                 mine = await (await h.client.get('/v1/projects', headers=headers())).json()
                 assert [row['container_engine'] for row in mine] == ['']
+        run(go())
+
+    def test_the_rows_of_the_instructors_tell_the_engine_of_every_project(self, tmp_path):
+        """The Engine column of the Watch page: ``?all=1`` (instructors only) gives the engine
+        each project records, whatever its mode, ``''`` for a project older than the record; a
+        user's own list never has the key, an instructor's included."""
+        async def go():
+            async with Harness(tmp_path, mock_env=BOTH_ENGINES) as h:
+                plain = await h.started()
+                chosen = await h.started(PROF_NOVIEW, engine='kathara')
+                debug = await h.started(PROF_NOVIEW, debug_project=True)
+                older = await h.started(PROF_NOVIEW, lab='s4/tp_ssh')
+                record = h.pub / 'projects' / older / '.private' / 'origin.json'
+                content = json.loads(record.read_text())
+                del content['engine']
+                record.write_text(json.dumps(content))
+                h.agent.registry.projects[older].read_markers()
+                rows = {row['running_lab_name']: row for row in
+                        await (await h.client.get('/v1/projects?all=1', headers=headers(PROF))).json()}
+                assert [rows[rln]['engine'] for rln in (plain, chosen, debug, older)] == ['podman', 'kathara', 'podman', '']
+                # container_engine is unchanged: info.json, the debug project alone
+                assert [rows[rln]['container_engine'] for rln in (plain, chosen, debug, older)] == ['', '', 'podman', '']
+                mine = await (await h.client.get('/v1/projects', headers=headers())).json()
+                assert [row['running_lab_name'] for row in mine] == [plain] and 'engine' not in mine[0]
+                own = await (await h.client.get('/v1/projects', headers=headers(PROF))).json()
+                assert len(own) == 3 and all('engine' not in row for row in own)
+                assert (await h.client.get('/v1/projects?all=1', headers=headers())).status == 403
         run(go())
 
     def test_the_usage_rows_name_the_engine_of_each_project(self, tmp_path):

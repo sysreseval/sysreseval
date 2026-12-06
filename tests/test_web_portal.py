@@ -2659,3 +2659,23 @@ class TestContainerEngines:
                 assert (resp.status, answer['error'], answer['retry_after']) == (503, 'no host available for this lab', 60)
                 assert 'kathara' not in json.dumps(answer) and 'podman' not in json.dumps(answer)
         run(go())
+
+    def test_the_watch_page_tells_the_engine_of_every_project(self, tmp_path):
+        """The Engine column: the rows of the Watch page carry the engine of each project (the
+        portal passes on what the agents give the instructors); a student's own rows do not."""
+        async def go():
+            over = {**PROXY_OVER, 'limits': {'start_interval': 0}}
+            # room to spare: see test_an_instructor_starts_a_project_with_an_engine
+            async with Harness(tmp_path, web_over=over, mock_env=BOTH_ENGINES, host_over={'max_projects': 4}) as h:
+                bob, prof = who('bob'), who('alice', 'Alice', '', TEACHERS)
+                await h.portal.pool.refresh()
+                for identity, body in ((bob, {}), (prof, {'engine': 'kathara'})):
+                    resp = await h.client.post('/api/projects', json={'lab': 'sre/dhcp.py', **body},
+                                               headers={**identity, **CSRF})
+                    assert json.loads((await resp.text()).splitlines()[-1])['status'] == 'created'
+                rows = await (await h.client.get('/api/watch', headers=prof)).json()
+                assert sorted((row['owner'], row['engine']) for row in rows) == [('alice', 'kathara'), ('bob', 'podman')]
+                mine = await (await h.client.get('/api/projects', headers=bob)).json()
+                assert len(mine) == 1 and 'engine' not in mine[0] and mine[0]['container_engine'] == ''
+                assert (await h.client.get('/api/watch', headers=bob)).status == 403
+        run(go())

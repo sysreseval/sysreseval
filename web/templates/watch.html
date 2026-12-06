@@ -50,10 +50,11 @@
       <th class="sortable" data-sort="clients" title="{{ _("The clients of the owner on the project: their browsers showing its page, and their local GUI on the host") }}">{{ _("Clients") }}</th>
       <th class="sortable" data-sort="sharing" title="{{ _("Whether the owner may share the project with other students, and how many take part in it; click a cell to see them and to decide") }}"{% if not sharing %} hidden{% endif %}>{{ _("Sharing") }}</th>
       <th class="sortable" data-sort="managed">{{ _("Mode") }}</th>
+      <th class="sortable" data-sort="engine" title="{{ _("The container engine that runs the project") }}">{{ _("Engine") }}</th>
       <th>{{ _("Actions") }}</th>
     </tr>
   </thead>
-  <tbody><tr><td colspan="18" class="muted">{{ _("Loading…") }}</td></tr></tbody>
+  <tbody><tr><td colspan="19" class="muted">{{ _("Loading…") }}</td></tr></tbody>
 </table>
 </div>
 <div id="watch-clients" class="watch-clients" hidden>

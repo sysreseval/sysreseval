@@ -1282,6 +1282,9 @@ msgstr "Automatisch"
 msgid "(the container engine of the project; by default the host chooses)"
 msgstr "(die Container-Engine des Projekts; standardmäßig wählt der Rechner)"
 
+msgid "The container engine that runs the project"
+msgstr "Die Container-Engine, die das Projekt ausführt"
+
 msgid "reserved for instructors"
 msgstr "für Lehrkräfte reserviert"
 

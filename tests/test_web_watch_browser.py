@@ -70,14 +70,14 @@ def choose(kind: str, value: str = '') -> str:
 
 
 @contextlib.asynccontextmanager
-async def browser_of(tmp_path, *others, administrators=()):
+async def browser_of(tmp_path, *others, administrators=(), mock_env=None):
     """The harness (proxy mode, the real web directory, the fake database of the custom groups as
     the group source), the identity proxy making the browser the instructor, and the browser:
     ``(h, browser, url)``, followed by the address of one more proxy per identity of *others*
     (the pages of a student in the same browser).  The proxies are closed after the browser: a
     proxy closed under an open page waits a minute for its WebSockets.  *administrators*: the
-    logins of ``[auth] administrators``."""
-    h = harness(tmp_path, server=FakeGroupsServer())
+    logins of ``[auth] administrators``; *mock_env*: the ``MOCK_*`` variables of the fake sre."""
+    h = harness(tmp_path, server=FakeGroupsServer(), mock_env=mock_env)
     h.web_dir = WEB
     if administrators:
         h.web_over['auth'] = {**h.web_over['auth'], 'administrators': list(administrators)}
@@ -93,10 +93,10 @@ async def browser_of(tmp_path, *others, administrators=()):
                 await proxy.close()
 
 
-async def start(h, identity):
+async def start(h, identity, **body):
     """A project of *identity* started through the API (its group lands in the answers metadata,
-    hence in the rows of the Watch page)."""
-    resp = await h.client.post('/api/projects', json={'lab': DHCP}, headers={**identity, **P.CSRF})
+    hence in the rows of the Watch page); *body*: more keys of the request (``engine``)."""
+    resp = await h.client.post('/api/projects', json={'lab': DHCP, **body}, headers={**identity, **P.CSRF})
     result = [json.loads(line) for line in (await resp.text()).splitlines()][-1]
     assert result['status'] == 'created', result
 
@@ -404,4 +404,40 @@ class TestClientsView:
                 await watch.goto(f'{url}/watch?view=clients')
                 await watch.wait_for(f"{WEB_ROWS}.length >= 2", what="the clients of the link")
                 assert await watch.evaluate(VIEW) == 'clients'
+        P.run(go())
+
+
+# the owner and the Engine cell of each row, in the order of the table
+ENGINES = ("[...document.querySelectorAll('#watch tbody tr')].filter((tr) => tr.querySelector('td.engine'))"
+           ".map((tr) => [tr.children[2].textContent, tr.querySelector('td.engine').textContent])")
+BOTH_ENGINES = {'MOCK_ENGINES': '["podman", "kathara"]'}
+
+
+class TestEngineColumn:
+    def test_engine_of_each_project(self, tmp_path):
+        """The container engine of each project, as its agent tells the instructors: sortable
+        by its header, and matched by the text filter."""
+        async def go():
+            async with browser_of(tmp_path, mock_env=BOTH_ENGINES) as (h, browser, url):
+                await start(h, ALICE)                         # the default engine of the host
+                await start(h, PROF, engine='kathara')        # an instructor names the engine
+                page = await browser.page(f'{url}/watch')
+                await page.wait_for(f"{ENGINES}.length === 2", what="the two projects")
+                header = await page.evaluate("(() => { const th = document.querySelector('#watch th[data-sort=\"engine\"]');"
+                                             " return [th.textContent, th.title,"
+                                             " th.nextElementSibling.textContent, th.previousElementSibling.textContent]; })()")
+                assert header == ['Engine', 'The container engine that runs the project', 'Actions', 'Mode']
+                # by owner, then by engine: ascending first, then back
+                await page.click('#watch th[data-sort="owner"]')
+                assert await page.evaluate(ENGINES) == [['alice', 'podman'], ['prof', 'kathara']]
+                await page.click('#watch th[data-sort="engine"]')
+                assert await page.evaluate(ENGINES) == [['prof', 'kathara'], ['alice', 'podman']]
+                assert await page.evaluate("document.querySelector('#watch th[data-sort=\"engine\"]')"
+                                           ".getAttribute('aria-sort')") == 'ascending'
+                await page.click('#watch th[data-sort="engine"]')
+                assert await page.evaluate(ENGINES) == [['alice', 'podman'], ['prof', 'kathara']]
+                # the filter matches the engine
+                assert await page.evaluate(type_filter('Podman'))
+                assert await page.evaluate(ENGINES) == [['alice', 'podman']]
+                assert await page.evaluate(COUNT) == '1 of 2 project(s)'
         P.run(go())

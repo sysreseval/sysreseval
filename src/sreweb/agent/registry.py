@@ -91,8 +91,9 @@ class Project:
     debug: bool = False
     instructor: bool = False
     #: The container engine that runs the project, as its origin file records it (``''``: a
-    #: project older than the record).  For the portal alone: the usage of the project is
-    #: counted in the cost of its lab with that engine (``usage.py``); no page is told.
+    #: project older than the record).  The usage of the project is counted in the cost of its
+    #: lab with that engine (``usage.py``), and the rows of ``GET /v1/projects?all=1`` carry it
+    #: (instructors only: the Engine column of the Watch page); a student is never told.
     engine: str = ''
     #: The lab file the project really runs, symlinks resolved, in the form of ``lab_name``
     #: (``SRE.utils.canonical_lab_name``): what the summaries of the Watch page group by, so

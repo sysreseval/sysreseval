@@ -877,9 +877,11 @@ class Agent:
         with its owner's full name and student group (the answers metadata), the summary of its
         last archived evaluation, the number of self-evaluations the student has run (the
         lines of ``.private/auto_eval.log``, live) and the last action of its owner
-        (``Project.last_action()``, null when none was seen): the Watch page; ``inactive_s`` and
-        ``owner_instructor`` (true, false or null when not known): what ``sre-web-tool
-        close-inactive-labs`` selects on."""
+        (``Project.last_action()``, null when none was seen) and ``engine``, the container engine
+        that runs it (its origin file, ``''`` for a project older than the record): the Watch
+        page; ``inactive_s`` and ``owner_instructor`` (true, false or null when not known): what
+        ``sre-web-tool close-inactive-labs`` selects on.  A student's own list never names the
+        engine: only ``container_engine``, which info.json fills for a debug project alone."""
         identity = request[IDENTITY_KEY]
         everyone = request.query.get('all', '') in ('1', 'true')
         if everyone and not identity.is_instructor:
@@ -898,6 +900,7 @@ class Agent:
                 row['last_eval'] = summary.to_json() if summary is not None else None
                 row[params.auto_eval_count_keyword] = p.self_eval_count()
                 row['last_action'] = p.last_action()
+                row['engine'] = p.engine
                 row['inactive_s'] = p.inactive_seconds()
                 row['owner_instructor'] = p.owner_is_instructor()
             rows.append(row)

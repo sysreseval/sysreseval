@@ -326,9 +326,9 @@ class TestTemplates:
         assert 'id="watch"' in html and 'id="watch-filter"' in html and 'id="watch-count"' in html
         assert '/static/js/watch.js' in html and 'href="/watch"' in html
         for key in ('host', 'owner', 'fullname', 'group', 'title', 'started_at', 'last_action', 'last_eval', 'grade', 'mark',
-                    'errors', 'auto_eval_count', 'terminals', 'clients', 'managed'):
+                    'errors', 'auto_eval_count', 'terminals', 'clients', 'managed', 'engine'):
             assert f'data-sort="{key}"' in html, key
-        assert 'data-sort="fullname">Name</th>' in html and 'colspan="18"' in html   # the full name as a column
+        assert 'data-sort="fullname">Name</th>' in html and 'colspan="19"' in html   # the full name as a column
         # the selection: a checkbox column first, the one of the header for the rows shown, and
         # the bar acting on it; without the shared projects on the site (here) the bar only
         # closes, and the Sharing column, between the clients and the mode, is hidden
@@ -346,6 +346,9 @@ class TestTemplates:
         # the clients of the owner on the project, between the terminals and the mode
         assert html.index('data-sort="terminals"') < html.index('data-sort="clients"') < html.index('data-sort="managed"')
         assert 'their browsers showing its page, and their local GUI on the host">Clients</th>' in html
+        # the container engine of the project, after the mode and before the actions
+        assert html.index('data-sort="managed"') < html.index('data-sort="engine"') < html.index('>Actions</th>')
+        assert 'data-sort="engine" title="The container engine that runs the project">Engine</th>' in html
         # the two views (Projects first and pressed: the page lands on it), the buttons of the History page
         assert 'id="watch-title">All running projects</h1>' in html and '<div class="history-views">' in html
         assert 'data-view="projects" aria-pressed="true">Projects<' in html

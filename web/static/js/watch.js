@@ -5,7 +5,8 @@
 // agent keeps it; blank when it saw none), its last archived evaluation (age, grade,
 // mark, errors), the number of self-evaluations the student has run (counted live by the agent
 // from the project's auto_eval.log: the archives hold the count before their evaluation), its
-// terminals and whether the web (or the Qt GUI) runs it.  The rows can be
+// terminals, whether the web (or the Qt GUI) runs it and the container engine that runs it
+// (the `engine` of the rows, blank when not known).  The rows can be
 // sorted by any column, filtered by text and restricted to one group (the select, by kind: the
 // departments, the directory groups and the custom groups of GET /api/groups and of the rows,
 // groups_model.js; kept in the URL as ?group=kind:name, a bare name being a department, and
@@ -107,6 +108,13 @@ function title(row) {
   return resolveText(row.title) || row.lab_name || '';
 }
 
+// the container engine of the project: the `engine` the agent reads in its origin file ('' for
+// a project older than the record); for an agent older than the key, the `container_engine` it
+// sends for a debug project alone
+function engineOf(row) {
+  return typeof row.engine === 'string' ? row.engine : (row.container_engine || '');
+}
+
 function staleAfter(row) {
   return Math.max(STALE_AFTER_S, 2 * (Number(row.eval_interval) || 0));
 }
@@ -159,6 +167,7 @@ function sortValue(row, key) {
     case 'clients': return typeof row.clients === 'number' ? row.clients : -1;
     case 'sharing': return watchSharingRank(row.sharing);
     case 'managed': return row.managed ? 1 : 0;
+    case 'engine': return engineOf(row);
     default: return '';
   }
 }
@@ -190,7 +199,8 @@ function matches(row) {
     return true;
   }
   const names = [...rowGroupKeys(row)].map((key) => parseKey(key).name);
-  const haystack = [row.host, row.owner, row.fullname, row.group, ...names, title(row), row.lab_name].join(' ').toLowerCase();
+  const haystack = [row.host, row.owner, row.fullname, row.group, ...names, title(row), row.lab_name, engineOf(row)]
+    .join(' ').toLowerCase();
   return state.filter.split(/\s+/).every((word) => haystack.includes(word));
 }
 
@@ -561,6 +571,7 @@ function renderRow(row) {
               onclick: shares ? () => sharingDialog.open(row) : null},
        watchSharingText(row.sharing)),
     el('td', {}, row.managed ? _('web') : _('local')),
+    el('td', {class: 'engine'}, engineOf(row)),
     el('td', {class: 'actions'},
       el('a', {class: 'button primary', href: projectUrl(row.host, rln)}, _('Open')),
       closeButton));

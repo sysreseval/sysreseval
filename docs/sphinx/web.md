@@ -2298,8 +2298,9 @@ being only told that no host is available for this lab. A host whose agent tells
 (an older version) is never left out. Two limits: the elastic pool does not look at engines
 (it does not wake a host because the hosts that are up lack one), and a start that names an
 engine does not ask the flavor form of the lab. The web site never tells a student which
-engine runs a project; an instructor reads it on the card and at the top of the log of a
-debug project, and `sre status` on the host names it for every project.
+engine runs a project; an instructor reads it for every project in the Engine column of the
+Watch page, on the card and at the top of the log of a debug project, and `sre status` on the
+host names it for every project.
 
 **The load of a host.** `project_memory_mb` is one figure for every lab, sized on the heaviest
 one, and nothing counts the processors: a project of thirty routing daemons and one of four idle
@@ -2752,8 +2753,11 @@ What an instructor gets:
   browsers of the owner show the project's page, plus one when the owner has the Qt GUI open
   on the project's host, which shows every project they have there — the tooltip of the cell
   says so; nobody else counts: neither an instructor who opened the page nor the spectators of
-  a presentation; blank for a portal older than the column) and whether the web or the Qt GUI
-  runs it; sortable by any column, filtered by text (host, owner, group, lab) and, with a group source,
+  a presentation; blank for a portal older than the column), whether the web or the Qt GUI
+  runs it, and the **container engine** that runs it (`kathara`, `podman` or `kathara-kvm`, as
+  the project's origin file records it; blank for a project started before the engine was
+  recorded; the students are never told it); sortable by any column, filtered by text (host,
+  owner, group, lab, engine) and, with a group source,
   by the select listing the groups by kind (the departments of the rows, the directory groups
   and the custom groups of the Groups page, *User groups* above; every group, one group, or *No
   group*: the projects whose owner has no department, those started on the Qt GUI carrying none
