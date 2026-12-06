@@ -246,3 +246,80 @@ class TestDockerNetwork:
         monkeypatch.setattr(lab, 'docker_network', IPv4Network('172.31.0.0/16'))
         with pytest.raises(ValueError, match=r'172\.31\.0\.0/16: net0 = 172\.31\.128\.0/24$'):
             self._nets(lab, 'set1')
+
+
+_REAL_LAB_PATH = Path(__file__).resolve().parents[1] / 'lab' / 'sre' / 'static_routing.py'
+
+
+@pytest.fixture(params=[_LAB_PATH, _REAL_LAB_PATH], ids=['copy', 'lab'])
+def both_labs(request, tmp_pub_dir):
+    """The copy of the tests and the lab itself: both give gw the same rules."""
+    spec = importlib.util.spec_from_file_location(f'static_routing_{request.param.parent.name}', request.param)
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
+
+
+def _scheme(lab, size='small', ip_choice='random'):
+    flavor = lab.Flavor(network_size=size, ip_choice=ip_choice)
+    lab.Data.compute_pre_generate(flavor)
+    data = lab.Data.generate(flavor=flavor)
+    data.compute_post_generate()
+    object.__setattr__(data, 'flavor', flavor)
+    running_lab_name = params.get_running_lab_name(
+        lab_name=_LAB_PATH.name, instance_start_date=datetime.datetime(2000, 1, 1), username='check')
+    return lab.NetScheme(data=data, running_lab_name=running_lab_name)
+
+
+def _commands(scheme, state):
+    """``{machine: [command, ...]}`` of what *state* runs, in step order."""
+    ops_by_step, _ = scheme.compute_state_ops(state)
+    commands = {}
+    for step in sorted(ops_by_step):
+        for machine, ops in ops_by_step[step].items():
+            commands.setdefault(machine, []).extend(str(op) for op in ops if isinstance(op, str))   # _CmdOp
+    return commands
+
+
+def _rules(command):
+    return [line for line in command.splitlines() if line.startswith('ip rule ')]
+
+
+class TestLabNetworksStayInside:
+    """`gw` reaches the outside through Docker's bridge: an address the lab draws that is also one
+    of the site would answer a ping that left through it (a point given for nothing, seen on a
+    pool host).  `initial()` gives gw, for each network of the lab, the main table without its
+    default route, then unreachable."""
+
+    @pytest.mark.parametrize('size', ['small', 'medium', 'large'])
+    def test_two_rules_per_network_of_the_lab(self, both_labs, size):
+        scheme = _scheme(both_labs, size)
+        networks = [network for _name, network in sorted(vars(scheme.data.nets).items())]
+        (command,) = [c for c in _commands(scheme, 'initial')['gw'] if 'ip rule' in c]
+        expected = []
+        for network in networks:
+            expected += [f"ip rule add to {network} table main suppress_prefixlength 0 priority 100",
+                         f"ip rule add to {network} unreachable priority 101"]
+        assert _rules(command) == expected
+        assert len(networks) == len(scheme.get_topology())
+        assert command.splitlines()[0] == 'set -e'      # a rule refused is an error of the state
+
+    def test_the_main_table_comes_before_unreachable(self, both_labs):
+        """A route of the lab (connected, or added by the student) is found before the rule that
+        makes the network unreachable: only the default route is passed over."""
+        command = both_labs.lab_networks_stay_inside_cmd([IPv4Network('192.168.217.0/24')])
+        assert _rules(command) == [
+            'ip rule add to 192.168.217.0/24 table main suppress_prefixlength 0 priority 100',
+            'ip rule add to 192.168.217.0/24 unreachable priority 101']
+
+    def test_only_gw_and_never_in_final(self, both_labs):
+        """The other machines reach the outside through gw; the rules are set once, at start."""
+        scheme = _scheme(both_labs, 'large', 'set2')
+        initial = _commands(scheme, 'initial')
+        assert [m for m, commands in initial.items() if any('ip rule' in c for c in commands)] == ['gw']
+        assert not any('ip rule' in c for commands in _commands(scheme, 'final').values() for c in commands)
+
+    def test_the_routes_shown_are_unchanged(self, both_labs):
+        """No `ip route` of gw is added: the grade of the routes reads `ip route`."""
+        scheme = _scheme(both_labs, 'medium', 'set1')
+        assert not any('ip route add' in c for c in _commands(scheme, 'initial')['gw'])

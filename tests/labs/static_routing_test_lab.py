@@ -55,6 +55,27 @@ forwarding_maximum_penalty = 3
 # `Data.generate()` refuses any set of addresses that does.
 docker_network = IPv4Network("172.17.0.0/16")
 
+# The pings of the grade must stay in the lab.  `gw` reaches the outside through that bridge (its
+# default route, toward the host), and an address the lab draws may also be one of a real network
+# of the site, which then answers a ping that left through it: seen on a pool host, a ping from an
+# untouched gw to a drawn 192.168.217.70 answered by a host of the site (ttl 55), a point for
+# nothing; a project with the default routes set and a route missing would leak the same way,
+# through gw.  So on gw a network of the lab is looked up in the main table without its default
+# route (`suppress_prefixlength 0`), and is unreachable otherwise: the routes of the lab (the
+# connected one, those the student adds) are used as before, nothing addressed to the lab leaves
+# through the outside interface, and `ip route` shows nothing new.  `initial()` sets the rules.
+lab_rules_priority = 100
+
+
+def lab_networks_stay_inside_cmd(networks) -> str:
+    """The command that gives `gw` the two rules of each network of *networks*: the main table
+    without its default route first, then unreachable."""
+    commands = ["set -e"]
+    for network in networks:
+        commands.append(f"ip rule add to {network} table main suppress_prefixlength 0 priority {lab_rules_priority}")
+        commands.append(f"ip rule add to {network} unreachable priority {lab_rules_priority + 1}")
+    return "\n".join(commands)
+
 default_language = "fr"
 tr = make_tr(default_language)
 
@@ -499,6 +520,10 @@ Si un `ping` échoue :
 
             # Kathara has all the containers start with ip_forward=1...
             net_config.set_ip_forward(net_scheme=self, machine_name=m, ip_forward=False)
+
+        # what is addressed to the lab never leaves it through gw (see lab_networks_stay_inside_cmd)
+        self.cmd("gw", lab_networks_stay_inside_cmd(
+            network for _name, network in sorted(vars(self.data.nets).items())))
 
         if self.data.flavor.hosts:
             create_hosts_file(net_scheme=self, domain_extension="srenet")
