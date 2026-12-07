@@ -1308,12 +1308,13 @@ class TestReplay:
         assert _lost(grade) == FORM_ELEMENTS and _totals(grade) == (77, 6)
 
     def test_each_solve_state(self, lab, tmp_pub_dir):
+        # captured on s04 on 2026-12-07 (second review): each solve state alone, at its first evaluation
         for part in range(1, 10):
-            path = _MOCK_DIR / f'solve_part{part}.json'
-            if not path.exists():
-                continue
-            grade = _replay(lab, json.loads(path.read_text()))
-            assert _parts(grade) == [best if n == part else 0 for n, best in enumerate(PART_MAXIMA, 1)], part
+            capture = self._capture(f'solve_part{part}')
+            grade = _replay(lab, capture)
+            expected = [best if n == part else 0 for n, best in enumerate(PART_MAXIMA, 1)]
+            assert _parts(grade) == expected, part
+            assert _totals(grade) == tuple(capture['total']), part
 
 
 # ---------------------------------------------------------------------------

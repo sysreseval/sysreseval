@@ -417,7 +417,11 @@ aussi les installer toutes les deux (section @@ref:tuning@@).
 RIP est transporté par **UDP**, port **520** (source et destination). Il n'a que deux messages :
 
 - la **requête** (*request*, commande 1) : « envoie-moi ta table » ; un routeur en émet une au
-  démarrage de RIP sur une interface, pour ne pas attendre la prochaine annonce de ses voisins ;
+  démarrage de RIP sur une interface, pour ne pas attendre la prochaine annonce de ses voisins, et
+  de nouveau quand les drapeaux de l'interface changent. Lancer `tcpdump` sur une interface d'un
+  routeur la passe en mode promiscuité : la capture commence donc par une requête du routeur, puis la
+  réponse de son voisin, adressée au routeur lui-même et non à 224.0.0.9 (`tcpdump -p` n'active pas
+  ce mode) ;
 - la **réponse** (*response*, commande 2) : une liste de routes. C'est la réponse à une requête,
   mais aussi l'**annonce périodique** que chaque routeur envoie spontanément, et la **mise à jour
   déclenchée** (*triggered update*) envoyée dès qu'une route change, sans attendre la période
@@ -472,7 +476,9 @@ Deux pannes se comportent donc très différemment :
   vue tout de suite : ses routes sont invalidées et une mise à jour déclenchée part aussitôt ;
 - une panne **silencieuse** — le voisin s'arrête, ou le lien est coupé plus loin alors que
   l'interface reste active — n'est détectée que par l'absence d'annonces, au bout du *timeout* :
-  trois minutes avec les valeurs par défaut.
+  trois minutes avec les valeurs par défaut, comptées depuis la dernière annonce reçue. Un autre
+  chemin n'est adopté qu'à l'annonce suivante du voisin qui le propose : la coupure dure donc jusqu'à
+  une période de plus.
 
 Des temporisateurs plus courts accélèrent la détection au prix d'annonces plus fréquentes. Ils
 doivent être **identiques sur tous les routeurs** du domaine : un routeur dont le *timeout* est
@@ -1375,9 +1381,12 @@ interface eth1
   déclenchée** qui les annonce avec la métrique **16** (empoisonnement de route) ; il ne retrouve
   `cvg_lan2` par `cvg_r3` qu'à l'annonce périodique suivante de celui-ci.
 - `cvg_r2` ne voit rien : sa route vers `cvg_lan1` par `cvg_r1` reste en place jusqu'à l'expiration du
-  *timeout*, **180 s** par défaut, pendant lesquelles `cvg_h2` ne joint plus `cvg_r1`. Ce n'est qu'alors
-  qu'il accepte la route, plus longue, annoncée par `cvg_r3`. Avec les nouveaux temporisateurs, ce délai
-  tombe à **{timeout} s**.
+  *timeout*, compté depuis la dernière annonce de `cvg_r1` : **180 s** au plus avec les valeurs par
+  défaut (la colonne *Time* au moment de la coupure dit ce qu'il en reste). Il n'accepte ensuite la
+  route, plus longue, de `cvg_r3` qu'à l'annonce suivante de celui-ci : `cvg_h2` reste coupé de
+  `cvg_r1` jusqu'à une période de plus (mesuré : route gardée 165 s, coupure d'environ 200 s). Avec
+  les nouveaux temporisateurs, la route est gardée au plus **{timeout} s**, et la coupure dure jusqu'à
+  une période ({update} s, à un quart près) de plus.
 - Avec l'horizon partagé simple, `cvg_r1` ne dit rien de `cvg_lan2` sur `cvg_l12` ; avec
   l'empoisonnement inverse, il l'y annonce avec la métrique 16, ainsi que le réseau de `cvg_l12`
   lui-même.
@@ -1398,9 +1407,9 @@ interface eth1
   @@{poison_metric:[0-9]+}@@
 - Message par lequel `cvg_r1` l'annonce sans attendre :
   @@{trigger:>annonce périodique|mise à jour déclenchée|requête}@@
-- Avec les temporisateurs par défaut, temps pendant lequel `cvg_r2` garde sa route vers `cvg_lan1` par
-  `cvg_r1` après la coupure : @@{silent_delay:>30 s|120 s|180 s|300 s}@@
-- Ce même temps, en secondes, avec vos nouveaux temporisateurs : @@{new_delay:[0-9]+}@@
+- Avec les temporisateurs par défaut, durée **maximale** pendant laquelle `cvg_r2` peut garder sa
+  route vers `cvg_lan1` par `cvg_r1` après la coupure : @@{silent_delay:>30 s|120 s|180 s|300 s}@@
+- Cette durée maximale, en secondes, avec vos nouveaux temporisateurs : @@{new_delay:[0-9]+}@@
 - Avec l'horizon partagé simple (avant l'empoisonnement inverse), `cvg_r1` annonce-t-il `cvg_lan2` sur
   `cvg_l12` ? @@{split_horizon:>oui|non}@@
 """)
@@ -1767,9 +1776,9 @@ router rip
 `met_r3` annonce désormais `met_lan3` sur `met_l13` avec la métrique {announced} : pour `met_r1`, le
 chemin direct vaut {backup}, l'anneau 3. `ip route show {lan3}` sur `met_r1` affiche deux `nexthop`,
 `{r2_l12}` (`met_r2`) et `{r4_l14}` (`met_r4`). Un décalage en entrée (`in`) aurait le même effet sur
-les tables, mais c'est l'annonce qui est demandée et évaluée. Une route déjà apprise par `met_l13` ne
-cède la place à l'anneau qu'aux annonces suivantes : `clear ip rip` sur les deux routeurs accélère le
-changement.
+les tables, mais c'est l'annonce qui est demandée et évaluée. Une route déjà apprise par `met_l13` cède
+la place à l'anneau en une ou deux périodes, sans rien faire d'autre (mesuré : un prochain saut de
+l'anneau 40 s après la commande, les deux 75 s après ; `clear ip rip` n'est pas nécessaire).
 
 Évaluation : `backup_offset_r1` et `backup_offset_r3` (2 points chacun : sur `met_l13`, le routeur
 annonce son LAN avec la métrique {announced}), `backup_path_r1` et `backup_path_r3` (2 chacun : la route
@@ -2077,7 +2086,11 @@ install both (section @@ref:tuning@@).
 RIP est transporté par **UDP**, port **520** (source et destination). Il n'a que deux messages :
 
 - la **requête** (*request*, commande 1) : « envoie-moi ta table » ; un routeur en émet une au
-  démarrage de RIP sur une interface, pour ne pas attendre la prochaine annonce de ses voisins ;
+  démarrage de RIP sur une interface, pour ne pas attendre la prochaine annonce de ses voisins, et
+  de nouveau quand les drapeaux de l'interface changent. Lancer `tcpdump` sur une interface d'un
+  routeur la passe en mode promiscuité : la capture commence donc par une requête du routeur, puis la
+  réponse de son voisin, adressée au routeur lui-même et non à 224.0.0.9 (`tcpdump -p` n'active pas
+  ce mode) ;
 - la **réponse** (*response*, commande 2) : une liste de routes. C'est la réponse à une requête,
   mais aussi l'**annonce périodique** que chaque routeur envoie spontanément, et la **mise à jour
   déclenchée** (*triggered update*) envoyée dès qu'une route change, sans attendre la période
@@ -2114,7 +2127,10 @@ type du message et, pour chaque route, le préfixe, la métrique et le prochain 
 RIP is carried over **UDP**, port **520** (source and destination). It has only two messages:
 
 - the **request** (command 1): "send me your table"; a router sends one when RIP starts on an
-  interface, so as not to wait for the next update of its neighbours;
+  interface, so as not to wait for the next update of its neighbours, and again when the flags of the
+  interface change. Starting `tcpdump` on an interface of a router puts it in promiscuous mode: the
+  capture therefore begins with a request from the router, then the answer of its neighbour, sent to
+  the router itself and not to 224.0.0.9 (`tcpdump -p` does not turn that mode on);
 - the **response** (command 2): a list of routes. It is the answer to a request, but also the
   **periodic update** that each router sends spontaneously, and the **triggered update** sent as
   soon as a route changes, without waiting for the period (it then contains only the changed
@@ -2168,7 +2184,9 @@ Deux pannes se comportent donc très différemment :
   vue tout de suite : ses routes sont invalidées et une mise à jour déclenchée part aussitôt ;
 - une panne **silencieuse** — le voisin s'arrête, ou le lien est coupé plus loin alors que
   l'interface reste active — n'est détectée que par l'absence d'annonces, au bout du *timeout* :
-  trois minutes avec les valeurs par défaut.
+  trois minutes avec les valeurs par défaut, comptées depuis la dernière annonce reçue. Un autre
+  chemin n'est adopté qu'à l'annonce suivante du voisin qui le propose : la coupure dure donc jusqu'à
+  une période de plus.
 
 Des temporisateurs plus courts accélèrent la détection au prix d'annonces plus fréquentes. Ils
 doivent être **identiques sur tous les routeurs** du domaine : un routeur dont le *timeout* est
@@ -2198,7 +2216,9 @@ Two failures therefore behave very differently:
   seen at once: its routes are invalidated and a triggered update leaves immediately;
 - a **silent** failure — the neighbour stops, or the link is cut further away while the
   interface stays up — is only detected through the absence of updates, at the end of the
-  *timeout*: three minutes with the default values.
+  *timeout*: three minutes with the default values, counted from the last update received. Another
+  path is only adopted at the next update of the neighbour that offers it: the outage therefore lasts
+  up to one period more.
 
 Shorter timers speed up detection at the cost of more frequent updates. They must be **identical
 on every router** of the domain: a router whose *timeout* is shorter than the period of its
@@ -3228,9 +3248,12 @@ interface eth1
   déclenchée** qui les annonce avec la métrique **16** (empoisonnement de route) ; il ne retrouve
   `cvg_lan2` par `cvg_r3` qu'à l'annonce périodique suivante de celui-ci.
 - `cvg_r2` ne voit rien : sa route vers `cvg_lan1` par `cvg_r1` reste en place jusqu'à l'expiration du
-  *timeout*, **180 s** par défaut, pendant lesquelles `cvg_h2` ne joint plus `cvg_r1`. Ce n'est qu'alors
-  qu'il accepte la route, plus longue, annoncée par `cvg_r3`. Avec les nouveaux temporisateurs, ce délai
-  tombe à **{timeout} s**.
+  *timeout*, compté depuis la dernière annonce de `cvg_r1` : **180 s** au plus avec les valeurs par
+  défaut (la colonne *Time* au moment de la coupure dit ce qu'il en reste). Il n'accepte ensuite la
+  route, plus longue, de `cvg_r3` qu'à l'annonce suivante de celui-ci : `cvg_h2` reste coupé de
+  `cvg_r1` jusqu'à une période de plus (mesuré : route gardée 165 s, coupure d'environ 200 s). Avec
+  les nouveaux temporisateurs, la route est gardée au plus **{timeout} s**, et la coupure dure jusqu'à
+  une période ({update} s, à un quart près) de plus.
 - Avec l'horizon partagé simple, `cvg_r1` ne dit rien de `cvg_lan2` sur `cvg_l12` ; avec
   l'empoisonnement inverse, il l'y annonce avec la métrique 16, ainsi que le réseau de `cvg_l12`
   lui-même.
@@ -3257,9 +3280,12 @@ interface eth1
   update** that announces them with metric **16** (route poisoning); it only finds `cvg_lan2`
   again through `cvg_r3` at the next periodic update of the latter.
 - `cvg_r2` sees nothing: its route to `cvg_lan1` through `cvg_r1` stays in place until the
-  *timeout* expires, **180 s** by default, during which `cvg_h2` cannot reach `cvg_r1`. Only then
-  does it accept the longer route announced by `cvg_r3`. With the new timers, this delay drops to
-  **{timeout} s**.
+  *timeout* expires, counted from the last update of `cvg_r1`: at most **180 s** with the default
+  values (the *Time* column at the moment of the cut tells how much is left). It then accepts the
+  longer route of `cvg_r3` only at the next update of the latter: `cvg_h2` stays cut off from
+  `cvg_r1` for up to one period more (measured: route kept 165 s, outage of about 200 s). With the
+  new timers, the route is kept at most **{timeout} s**, and the outage lasts up to one period
+  ({update} s, give or take a quarter) more.
 - With simple split horizon, `cvg_r1` says nothing about `cvg_lan2` on `cvg_l12`; with poisoned
   reverse, it announces it there with metric 16, together with the network of `cvg_l12` itself.
 
@@ -3272,9 +3298,9 @@ Evaluation: `convergence_timers` (4 points: 1 per router whose `show ip rip stat
   @@{poison_metric:[0-9]+}@@
 - Message par lequel `cvg_r1` l'annonce sans attendre :
   @@{trigger:>annonce périodique|mise à jour déclenchée|requête}@@
-- Avec les temporisateurs par défaut, temps pendant lequel `cvg_r2` garde sa route vers `cvg_lan1` par
-  `cvg_r1` après la coupure : @@{silent_delay:>30 s|120 s|180 s|300 s}@@
-- Ce même temps, en secondes, avec vos nouveaux temporisateurs : @@{new_delay:[0-9]+}@@
+- Avec les temporisateurs par défaut, durée **maximale** pendant laquelle `cvg_r2` peut garder sa
+  route vers `cvg_lan1` par `cvg_r1` après la coupure : @@{silent_delay:>30 s|120 s|180 s|300 s}@@
+- Cette durée maximale, en secondes, avec vos nouveaux temporisateurs : @@{new_delay:[0-9]+}@@
 - Avec l'horizon partagé simple (avant l'empoisonnement inverse), `cvg_r1` annonce-t-il `cvg_lan2` sur
   `cvg_l12` ? @@{split_horizon:>oui|non}@@
 """: """
@@ -3282,9 +3308,9 @@ Evaluation: `convergence_timers` (4 points: 1 per router whose `show ip rip stat
   @@{poison_metric:[0-9]+}@@
 - Message with which `cvg_r1` announces it without waiting:
   @@{trigger:>periodic update>>>annonce périodique|triggered update>>>mise à jour déclenchée|request>>>requête}@@
-- With the default timers, how long `cvg_r2` keeps its route to `cvg_lan1` via `cvg_r1` after the
-  cut: @@{silent_delay:>30 s|120 s|180 s|300 s}@@
-- The same time, in seconds, with your new timers: @@{new_delay:[0-9]+}@@
+- With the default timers, the **longest** time `cvg_r2` can keep its route to `cvg_lan1` via
+  `cvg_r1` after the cut: @@{silent_delay:>30 s|120 s|180 s|300 s}@@
+- That longest time, in seconds, with your new timers: @@{new_delay:[0-9]+}@@
 - With simple split horizon (before poisoned reverse), does `cvg_r1` announce `cvg_lan2` on
   `cvg_l12`? @@{split_horizon:>yes>>>oui|no>>>non}@@
 """,
@@ -3575,9 +3601,9 @@ router rip
 `met_r3` annonce désormais `met_lan3` sur `met_l13` avec la métrique {announced} : pour `met_r1`, le
 chemin direct vaut {backup}, l'anneau 3. `ip route show {lan3}` sur `met_r1` affiche deux `nexthop`,
 `{r2_l12}` (`met_r2`) et `{r4_l14}` (`met_r4`). Un décalage en entrée (`in`) aurait le même effet sur
-les tables, mais c'est l'annonce qui est demandée et évaluée. Une route déjà apprise par `met_l13` ne
-cède la place à l'anneau qu'aux annonces suivantes : `clear ip rip` sur les deux routeurs accélère le
-changement.
+les tables, mais c'est l'annonce qui est demandée et évaluée. Une route déjà apprise par `met_l13` cède
+la place à l'anneau en une ou deux périodes, sans rien faire d'autre (mesuré : un prochain saut de
+l'anneau 40 s après la commande, les deux 75 s après ; `clear ip rip` n'est pas nécessaire).
 
 Évaluation : `backup_offset_r1` et `backup_offset_r3` (2 points chacun : sur `met_l13`, le routeur
 annonce son LAN avec la métrique {announced}), `backup_path_r1` et `backup_path_r3` (2 chacun : la route
@@ -3605,7 +3631,8 @@ router rip
 is worth {backup}, the ring 3. `ip route show {lan3}` on `met_r1` shows two `nexthop`, `{r2_l12}`
 (`met_r2`) and `{r4_l14}` (`met_r4`). An offset on input (`in`) would have the same effect on the
 tables, but the update is what is asked for and graded. A route already learned through `met_l13`
-only gives way to the ring at the next updates: `clear ip rip` on both routers speeds up the change.
+gives way to the ring within one or two update periods, with nothing else to do (measured: one next
+hop of the ring 40 s after the command, both 75 s after; `clear ip rip` is not needed).
 
 Evaluation: `backup_offset_r1` and `backup_offset_r3` (2 points each: on `met_l13`, the router
 announces its LAN with metric {announced}), `backup_path_r1` and `backup_path_r3` (2 each: the route
@@ -3875,7 +3902,11 @@ auch beide installieren (Abschnitt @@ref:tuning@@).
 RIP est transporté par **UDP**, port **520** (source et destination). Il n'a que deux messages :
 
 - la **requête** (*request*, commande 1) : « envoie-moi ta table » ; un routeur en émet une au
-  démarrage de RIP sur une interface, pour ne pas attendre la prochaine annonce de ses voisins ;
+  démarrage de RIP sur une interface, pour ne pas attendre la prochaine annonce de ses voisins, et
+  de nouveau quand les drapeaux de l'interface changent. Lancer `tcpdump` sur une interface d'un
+  routeur la passe en mode promiscuité : la capture commence donc par une requête du routeur, puis la
+  réponse de son voisin, adressée au routeur lui-même et non à 224.0.0.9 (`tcpdump -p` n'active pas
+  ce mode) ;
 - la **réponse** (*response*, commande 2) : une liste de routes. C'est la réponse à une requête,
   mais aussi l'**annonce périodique** que chaque routeur envoie spontanément, et la **mise à jour
   déclenchée** (*triggered update*) envoyée dès qu'une route change, sans attendre la période
@@ -3912,7 +3943,11 @@ type du message et, pour chaque route, le préfixe, la métrique et le prochain 
 RIP wird über **UDP** transportiert, Port **520** (Quelle und Ziel). Es kennt nur zwei Nachrichten:
 
 - die **Anfrage** (*request*, Befehl 1): „schick mir deine Tabelle“; ein Router sendet eine beim
-  Start von RIP auf einem Interface, um nicht auf die nächste Ankündigung seiner Nachbarn zu warten;
+  Start von RIP auf einem Interface, um nicht auf die nächste Ankündigung seiner Nachbarn zu warten,
+  und erneut, wenn sich die Flags des Interfaces ändern. `tcpdump` auf einem Interface eines Routers
+  versetzt es in den Promiscuous-Modus: Die Aufzeichnung beginnt daher mit einer Anfrage des Routers,
+  dann der Antwort seines Nachbarn, die an den Router selbst und nicht an 224.0.0.9 geht (`tcpdump -p`
+  schaltet diesen Modus nicht ein);
 - die **Antwort** (*response*, Befehl 2): eine Liste von Routen. Sie ist die Antwort auf eine Anfrage,
   aber auch die **periodische Ankündigung**, die jeder Router von sich aus sendet, und das **ausgelöste
   Update** (*triggered update*), das gesendet wird, sobald sich eine Route ändert, ohne das Intervall abzuwarten
@@ -3967,7 +4002,9 @@ Deux pannes se comportent donc très différemment :
   vue tout de suite : ses routes sont invalidées et une mise à jour déclenchée part aussitôt ;
 - une panne **silencieuse** — le voisin s'arrête, ou le lien est coupé plus loin alors que
   l'interface reste active — n'est détectée que par l'absence d'annonces, au bout du *timeout* :
-  trois minutes avec les valeurs par défaut.
+  trois minutes avec les valeurs par défaut, comptées depuis la dernière annonce reçue. Un autre
+  chemin n'est adopté qu'à l'annonce suivante du voisin qui le propose : la coupure dure donc jusqu'à
+  une période de plus.
 
 Des temporisateurs plus courts accélèrent la détection au prix d'annonces plus fréquentes. Ils
 doivent être **identiques sur tous les routeurs** du domaine : un routeur dont le *timeout* est
@@ -3997,7 +4034,9 @@ Zwei Fehler verhalten sich daher sehr unterschiedlich:
   sofort bemerkt: Seine Routen werden für ungültig erklärt, und ein ausgelöstes Update geht sofort hinaus;
 - ein **stiller** Fehler — der Nachbar stoppt, oder der Link ist weiter entfernt unterbrochen, während
   das Interface aktiv bleibt — wird nur am Ausbleiben der Ankündigungen erkannt, nach Ablauf des *timeout*:
-  drei Minuten mit den Standardwerten.
+  drei Minuten mit den Standardwerten, gezählt ab der letzten empfangenen Ankündigung. Ein anderer
+  Pfad wird erst mit der nächsten Ankündigung des Nachbarn übernommen, der ihn anbietet: Die
+  Unterbrechung dauert daher bis zu ein Intervall länger.
 
 Kürzere Timer beschleunigen die Erkennung auf Kosten häufigerer Ankündigungen. Sie
 müssen **auf allen Routern** der Domäne **identisch** sein: Ein Router, dessen *timeout*
@@ -5031,9 +5070,12 @@ interface eth1
   déclenchée** qui les annonce avec la métrique **16** (empoisonnement de route) ; il ne retrouve
   `cvg_lan2` par `cvg_r3` qu'à l'annonce périodique suivante de celui-ci.
 - `cvg_r2` ne voit rien : sa route vers `cvg_lan1` par `cvg_r1` reste en place jusqu'à l'expiration du
-  *timeout*, **180 s** par défaut, pendant lesquelles `cvg_h2` ne joint plus `cvg_r1`. Ce n'est qu'alors
-  qu'il accepte la route, plus longue, annoncée par `cvg_r3`. Avec les nouveaux temporisateurs, ce délai
-  tombe à **{timeout} s**.
+  *timeout*, compté depuis la dernière annonce de `cvg_r1` : **180 s** au plus avec les valeurs par
+  défaut (la colonne *Time* au moment de la coupure dit ce qu'il en reste). Il n'accepte ensuite la
+  route, plus longue, de `cvg_r3` qu'à l'annonce suivante de celui-ci : `cvg_h2` reste coupé de
+  `cvg_r1` jusqu'à une période de plus (mesuré : route gardée 165 s, coupure d'environ 200 s). Avec
+  les nouveaux temporisateurs, la route est gardée au plus **{timeout} s**, et la coupure dure jusqu'à
+  une période ({update} s, à un quart près) de plus.
 - Avec l'horizon partagé simple, `cvg_r1` ne dit rien de `cvg_lan2` sur `cvg_l12` ; avec
   l'empoisonnement inverse, il l'y annonce avec la métrique 16, ainsi que le réseau de `cvg_l12`
   lui-même.
@@ -5060,9 +5102,12 @@ interface eth1
   **ausgelöstes Update**, das sie mit der Metrik **16** ankündigt (Route Poisoning); `cvg_lan2` findet
   er über `cvg_r3` erst bei dessen nächster periodischer Ankündigung wieder.
 - `cvg_r2` bemerkt nichts: Seine Route zu `cvg_lan1` über `cvg_r1` bleibt bis zum Ablauf des
-  *timeout* bestehen, standardmäßig **180 s**, während derer `cvg_h2` `cvg_r1` nicht erreicht. Erst
-  dann akzeptiert er die längere Route, die `cvg_r3` ankündigt. Mit den neuen Timern sinkt diese
-  Verzögerung auf **{timeout} s**.
+  *timeout* bestehen, gezählt ab der letzten Ankündigung von `cvg_r1`: mit den Standardwerten
+  höchstens **180 s** (die Spalte *Time* im Moment der Unterbrechung zeigt, wie viel davon bleibt).
+  Die längere Route von `cvg_r3` akzeptiert er erst mit dessen nächster Ankündigung: `cvg_h2` bleibt
+  bis zu ein Intervall länger von `cvg_r1` abgeschnitten (gemessen: Route 165 s behalten,
+  Unterbrechung von etwa 200 s). Mit den neuen Timern wird die Route höchstens **{timeout} s**
+  behalten, und die Unterbrechung dauert bis zu ein Intervall ({update} s, auf ein Viertel genau) länger.
 - Mit einfachem Split Horizon sagt `cvg_r1` auf `cvg_l12` nichts über `cvg_lan2`; mit Poisoned
   Reverse kündigt er es dort mit der Metrik 16 an, ebenso das Netz von `cvg_l12` selbst.
 
@@ -5076,9 +5121,9 @@ Ankündigungen Routen mit 16 enthalten).
   @@{poison_metric:[0-9]+}@@
 - Message par lequel `cvg_r1` l'annonce sans attendre :
   @@{trigger:>annonce périodique|mise à jour déclenchée|requête}@@
-- Avec les temporisateurs par défaut, temps pendant lequel `cvg_r2` garde sa route vers `cvg_lan1` par
-  `cvg_r1` après la coupure : @@{silent_delay:>30 s|120 s|180 s|300 s}@@
-- Ce même temps, en secondes, avec vos nouveaux temporisateurs : @@{new_delay:[0-9]+}@@
+- Avec les temporisateurs par défaut, durée **maximale** pendant laquelle `cvg_r2` peut garder sa
+  route vers `cvg_lan1` par `cvg_r1` après la coupure : @@{silent_delay:>30 s|120 s|180 s|300 s}@@
+- Cette durée maximale, en secondes, avec vos nouveaux temporisateurs : @@{new_delay:[0-9]+}@@
 - Avec l'horizon partagé simple (avant l'empoisonnement inverse), `cvg_r1` annonce-t-il `cvg_lan2` sur
   `cvg_l12` ? @@{split_horizon:>oui|non}@@
 """: """
@@ -5086,9 +5131,9 @@ Ankündigungen Routen mit 16 enthalten).
   @@{poison_metric:[0-9]+}@@
 - Nachricht, mit der `cvg_r1` es ohne Wartezeit ankündigt:
   @@{trigger:>periodische Ankündigung>>>annonce périodique|ausgelöstes Update>>>mise à jour déclenchée|Anfrage>>>requête}@@
-- Mit den Standard-Timern: Zeit, während der `cvg_r2` seine Route zu `cvg_lan1` über `cvg_r1` nach
-  der Unterbrechung behält: @@{silent_delay:>30 s|120 s|180 s|300 s}@@
-- Dieselbe Zeit in Sekunden mit Ihren neuen Timern: @@{new_delay:[0-9]+}@@
+- Mit den Standard-Timern: **längste** Zeit, während der `cvg_r2` seine Route zu `cvg_lan1` über
+  `cvg_r1` nach der Unterbrechung behalten kann: @@{silent_delay:>30 s|120 s|180 s|300 s}@@
+- Diese längste Zeit in Sekunden mit Ihren neuen Timern: @@{new_delay:[0-9]+}@@
 - Kündigt `cvg_r1` mit einfachem Split Horizon (vor Poisoned Reverse) `cvg_lan2` auf
   `cvg_l12` an? @@{split_horizon:>ja>>>oui|nein>>>non}@@
 """,
@@ -5385,9 +5430,9 @@ router rip
 `met_r3` annonce désormais `met_lan3` sur `met_l13` avec la métrique {announced} : pour `met_r1`, le
 chemin direct vaut {backup}, l'anneau 3. `ip route show {lan3}` sur `met_r1` affiche deux `nexthop`,
 `{r2_l12}` (`met_r2`) et `{r4_l14}` (`met_r4`). Un décalage en entrée (`in`) aurait le même effet sur
-les tables, mais c'est l'annonce qui est demandée et évaluée. Une route déjà apprise par `met_l13` ne
-cède la place à l'anneau qu'aux annonces suivantes : `clear ip rip` sur les deux routeurs accélère le
-changement.
+les tables, mais c'est l'annonce qui est demandée et évaluée. Une route déjà apprise par `met_l13` cède
+la place à l'anneau en une ou deux périodes, sans rien faire d'autre (mesuré : un prochain saut de
+l'anneau 40 s après la commande, les deux 75 s après ; `clear ip rip` n'est pas nécessaire).
 
 Évaluation : `backup_offset_r1` et `backup_offset_r3` (2 points chacun : sur `met_l13`, le routeur
 annonce son LAN avec la métrique {announced}), `backup_path_r1` et `backup_path_r3` (2 chacun : la route
@@ -5415,8 +5460,8 @@ router rip
 direkte Weg {backup} wert, der Ring 3. `ip route show {lan3}` auf `met_r1` zeigt zwei `nexthop`,
 `{r2_l12}` (`met_r2`) und `{r4_l14}` (`met_r4`). Ein Aufschlag beim Empfang (`in`) hätte dieselbe
 Wirkung auf die Tabellen, aber verlangt und bewertet wird die Ankündigung. Eine bereits über `met_l13`
-gelernte Route weicht dem Ring erst bei den nächsten Ankündigungen: `clear ip rip` auf beiden Routern
-beschleunigt den Wechsel.
+gelernte Route weicht dem Ring innerhalb von ein oder zwei Intervallen, ohne weiteres Zutun (gemessen:
+ein Next Hop des Rings 40 s nach dem Befehl, beide 75 s danach; `clear ip rip` ist nicht nötig).
 
 Bewertung: `backup_offset_r1` und `backup_offset_r3` (je 2 Punkte: Auf `met_l13` kündigt der Router
 sein LAN mit der Metrik {announced} an), `backup_path_r1` und `backup_path_r3` (je 2: Die Route zum

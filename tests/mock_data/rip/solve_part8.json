@@ -1,0 +1,517 @@
+{
+ "answers": {
+  "1689d4cbcd245441": "{\"rogue_address\": \"10.120.2.58\", \"rogue_prefix\": \"172.26.226.0/24\", \"passive_protects\": \"non\"}",
+  "auto_eval_count": 0
+ },
+ "data": "{\"__type__\": \"srelab.Data\", \"data\": {\"update_timer\": 5, \"timeout_timer\": 15, \"garbage_timer\": 10, \"static_metric\": 4, \"backup_offset\": 4, \"key_id\": 215, \"key_secret\": \"1Y5iGRQiL0zw\", \"ips\": {\"dis_r1_lan1\": \"10.113.1.214/24\", \"dis_h1\": \"10.113.1.236/24\", \"dis_r1_l12\": \"10.113.12.2/30\", \"dis_r2_l12\": \"10.113.12.1/30\", \"dis_r2_lan2\": \"10.113.2.69/24\", \"ext_r1_lan1\": \"10.114.1.52/24\", \"ext_r1_l12\": \"10.114.12.2/30\", \"ext_r2_l12\": \"10.114.12.1/30\", \"ext_r2_l23\": \"10.114.23.2/30\", \"ext_r3_l23\": \"10.114.23.1/30\", \"ext_r3_lan3\": \"10.114.3.187/24\", \"ext_h3\": \"10.114.3.125/24\", \"cvg_r1_lan1\": \"10.115.1.225/24\", \"cvg_r1_l12\": \"10.115.12.2/30\", \"cvg_r2_l12\": \"10.115.12.1/30\", \"cvg_r1_l13\": \"10.115.13.1/30\", \"cvg_r3_l13\": \"10.115.13.2/30\", \"cvg_r2_lan2\": \"10.115.2.173/24\", \"cvg_h2\": \"10.115.2.163/24\", \"cvg_r2_l23\": \"10.115.23.1/30\", \"cvg_r3_l23\": \"10.115.23.2/30\", \"pas_r1_lan1\": \"10.116.1.140/24\", \"pas_h1\": \"10.116.1.215/24\", \"pas_r1_l12\": \"10.116.12.2/30\", \"pas_r2_l12\": \"10.116.12.1/30\", \"pas_r1_lan3\": \"10.116.3.215/24\", \"pas_r2_lan2\": \"10.116.2.74/24\", \"dfl_r1_lan1\": \"10.117.1.217/24\", \"dfl_h1\": \"10.117.1.210/24\", \"dfl_r1_l12\": \"10.117.12.1/30\", \"dfl_r2_l12\": \"10.117.12.2/30\", \"dfl_r2_wan\": \"172.23.36.46/30\", \"dfl_isp\": \"172.23.36.45/30\", \"red_r2_lan2\": \"10.118.2.171/24\", \"red_h2\": \"10.118.2.141/24\", \"red_r2_l23\": \"10.118.23.1/30\", \"red_r3_l23\": \"10.118.23.2/30\", \"red_r3_lan3\": \"10.118.3.232/24\", \"red_hv\": \"10.118.3.174/24\", \"met_r1_lan1\": \"10.119.1.53/24\", \"met_h1\": \"10.119.1.218/24\", \"met_r1_l12\": \"10.119.12.1/30\", \"met_r2_l12\": \"10.119.12.2/30\", \"met_r1_l13\": \"10.119.13.2/30\", \"met_r3_l13\": \"10.119.13.1/30\", \"met_r1_l14\": \"10.119.14.2/30\", \"met_r4_l14\": \"10.119.14.1/30\", \"met_r2_l23\": \"10.119.23.1/30\", \"met_r3_l23\": \"10.119.23.2/30\", \"met_r3_lan3\": \"10.119.3.196/24\", \"met_r3_l34\": \"10.119.34.2/30\", \"met_r4_l34\": \"10.119.34.1/30\", \"sec_r1_lan1\": \"10.120.1.191/24\", \"sec_r1_l12\": \"10.120.12.2/30\", \"sec_r2_l12\": \"10.120.12.1/30\", \"sec_r2_lan2\": \"10.120.2.139/24\", \"intruder\": \"10.120.2.58/24\", \"vm\": \"10.118.56.61/24\"}, \"nets\": {\"dis\": \"10.113.0.0/16\", \"ext\": \"10.114.0.0/16\", \"cvg\": \"10.115.0.0/16\", \"pas\": \"10.116.0.0/16\", \"dfl\": \"10.117.0.0/16\", \"red\": \"10.118.0.0/16\", \"met\": \"10.119.0.0/16\", \"sec\": \"10.120.0.0/16\", \"dis_lan1\": \"10.113.1.0/24\", \"dis_l12\": \"10.113.12.0/30\", \"dis_lan2\": \"10.113.2.0/24\", \"ext_lan1\": \"10.114.1.0/24\", \"ext_l12\": \"10.114.12.0/30\", \"ext_l23\": \"10.114.23.0/30\", \"ext_lan3\": \"10.114.3.0/24\", \"cvg_lan1\": \"10.115.1.0/24\", \"cvg_l12\": \"10.115.12.0/30\", \"cvg_l13\": \"10.115.13.0/30\", \"cvg_lan2\": \"10.115.2.0/24\", \"cvg_l23\": \"10.115.23.0/30\", \"pas_lan1\": \"10.116.1.0/24\", \"pas_l12\": \"10.116.12.0/30\", \"pas_lan3\": \"10.116.3.0/24\", \"pas_lan2\": \"10.116.2.0/24\", \"dfl_lan1\": \"10.117.1.0/24\", \"dfl_l12\": \"10.117.12.0/30\", \"red_lan2\": \"10.118.2.0/24\", \"red_l23\": \"10.118.23.0/30\", \"red_lan3\": \"10.118.3.0/24\", \"met_lan1\": \"10.119.1.0/24\", \"met_l12\": \"10.119.12.0/30\", \"met_l13\": \"10.119.13.0/30\", \"met_l14\": \"10.119.14.0/30\", \"met_l23\": \"10.119.23.0/30\", \"met_lan3\": \"10.119.3.0/24\", \"met_l34\": \"10.119.34.0/30\", \"sec_lan1\": \"10.120.1.0/24\", \"sec_l12\": \"10.120.12.0/30\", \"sec_lan2\": \"10.120.2.0/24\", \"vmnet\": \"10.118.56.0/24\", \"ghost\": \"172.26.226.0/24\", \"dfl_wan\": \"172.23.36.44/30\"}, \"ips6\": {\"ng_r1_lan1\": \"fdfa:7b87:8229:1::1/64\", \"ng_r1_l12\": \"fdfa:7b87:8229:12::1/64\", \"ng_r2_l12\": \"fdfa:7b87:8229:12::2/64\", \"ng_r2_lan2\": \"fdfa:7b87:8229:2::2/64\", \"ng_h1\": \"fdfa:7b87:8229:1::100/64\"}, \"nets6\": {\"ng\": \"fdfa:7b87:8229::/48\", \"ng_lan1\": \"fdfa:7b87:8229:1::/64\", \"ng_l12\": \"fdfa:7b87:8229:12::/64\", \"ng_lan2\": \"fdfa:7b87:8229:2::/64\"}, \"macs\": {}, \"__current_srelab_file\": \"/var/tmp/sre-stage-review-rip/lab/sre/_DRAFT_misc/rip.py\"}}",
+ "outputs": {
+  "cvg_r1 1": {
+   "ip -j route": [
+    "[{\"dst\":\"10.115.1.0/24\",\"dev\":\"eth0\",\"protocol\":\"kernel\",\"scope\":\"link\",\"prefsrc\":\"10.115.1.225\",\"flags\":[]},{\"dst\":\"10.115.2.0/24\",\"nhid\":8,\"gateway\":\"10.115.12.1\",\"dev\":\"eth1\",\"protocol\":\"rip\",\"metric\":20,\"flags\":[]},{\"dst\":\"10.115.12.0/30\",\"dev\":\"eth1\",\"protocol\":\"kernel\",\"scope\":\"link\",\"prefsrc\":\"10.115.12.2\",\"flags\":[]},{\"dst\":\"10.115.13.0/30\",\"dev\":\"eth2\",\"protocol\":\"kernel\",\"scope\":\"link\",\"prefsrc\":\"10.115.13.1\",\"flags\":[]},{\"dst\":\"10.115.23.0/30\",\"nhid\":8,\"gateway\":\"10.115.12.1\",\"dev\":\"eth1\",\"protocol\":\"rip\",\"metric\":20,\"flags\":[]}]\n",
+    0
+   ],
+   "vtysh -c \"show ip rip status\"": [
+    "Routing Protocol is \"rip\"\n  Sending updates every 30 seconds with +/-50%, next due in 3 seconds\n  Timeout after 180 seconds, garbage collect after 120 seconds\n  Outgoing update filter list for all interface is not set\n  Incoming update filter list for all interface is not set\n  Default redistribution metric is 1\n  Redistributing:\n  Default version control: send version 2, receive version 2 \n    Interface        Send  Recv   Key-chain\n    eth0             2     2      \n    eth1             2     2      \n    eth2             2     2      \n  Routing for Networks:\n    10.115.1.0/24\n    10.115.12.0/30\n    10.115.13.0/30\n  Routing Information Sources:\n    Gateway          BadPackets BadRoutes  Distance Last Update\n    10.115.12.1               0         0       120    00:00:23\n    10.115.13.2               0         0       120    00:00:25\n  Distance: (default is 120)\n",
+    0
+   ],
+   "vtysh -c \"show ip rip\"": [
+    "Codes: K - kernel route, C - connected, L - local, S - static,\n       R - RIP, O - OSPF, I - IS-IS, B - BGP, E - EIGRP, N - NHRP,\n       T - Table, v - VNC, V - VNC-Direct, A - Babel, F - PBR,\n       f - OpenFabric, t - Table-Direct\nSub-codes:\n      (n) - normal, (s) - static, (d) - default, (r) - redistribute,\n      (i) - interface\n\n     Network            Next Hop         Metric From            Tag Time\nC(i) 10.115.1.0/24      0.0.0.0               1 self              0\nR(n) 10.115.2.0/24      10.115.12.1           2 10.115.12.1       0 02:37\nC(i) 10.115.12.0/30     0.0.0.0               1 self              0\nC(i) 10.115.13.0/30     0.0.0.0               1 self              0\nR(n) 10.115.23.0/30     10.115.12.1           2 10.115.12.1       0 02:37\n",
+    0
+   ],
+   "vtysh -c \"show ip route\"": [
+    "Codes: K - kernel route, C - connected, L - local, S - static,\n       R - RIP, O - OSPF, I - IS-IS, B - BGP, E - EIGRP, N - NHRP,\n       T - Table, v - VNC, V - VNC-Direct, A - Babel, F - PBR,\n       f - OpenFabric, t - Table-Direct,\n       > - selected route, * - FIB route, q - queued, r - rejected, b - backup\n       t - trapped, o - offload failure\n\nIPv4 unicast VRF default:\nC>* 10.115.1.0/24 is directly connected, eth0, weight 1, 00:00:52\nL>* 10.115.1.225/32 is directly connected, eth0, weight 1, 00:00:52\nR>* 10.115.2.0/24 [120/2] via 10.115.12.1, eth1, weight 1, 00:00:50\nC>* 10.115.12.0/30 is directly connected, eth1, weight 1, 00:00:52\nL>* 10.115.12.2/32 is directly connected, eth1, weight 1, 00:00:52\nC>* 10.115.13.0/30 is directly connected, eth2, weight 1, 00:00:52\nL>* 10.115.13.1/32 is directly connected, eth2, weight 1, 00:00:52\nR>* 10.115.23.0/30 [120/2] via 10.115.12.1, eth1, weight 1, 00:00:50\n",
+    0
+   ],
+   "vtysh -c \"show running-config\"": [
+    "Building configuration...\n\nCurrent configuration:\n!\nfrr version 10.3\nfrr defaults traditional\nhostname cvg_r1\nlog file /var/log/frr/frr.log\nno ipv6 forwarding\nservice integrated-vtysh-config\n!\nrouter rip\n network 10.115.1.0/24\n network 10.115.12.0/30\n network 10.115.13.0/30\n version 2\nexit\n!\nend\n",
+    0
+   ]
+  },
+  "cvg_r2 1": {
+   "ip -j route": [
+    "[{\"dst\":\"10.115.1.0/24\",\"nhid\":8,\"gateway\":\"10.115.12.2\",\"dev\":\"eth1\",\"protocol\":\"rip\",\"metric\":20,\"flags\":[]},{\"dst\":\"10.115.2.0/24\",\"dev\":\"eth0\",\"protocol\":\"kernel\",\"scope\":\"link\",\"prefsrc\":\"10.115.2.173\",\"flags\":[]},{\"dst\":\"10.115.12.0/30\",\"dev\":\"eth1\",\"protocol\":\"kernel\",\"scope\":\"link\",\"prefsrc\":\"10.115.12.1\",\"flags\":[]},{\"dst\":\"10.115.13.0/30\",\"nhid\":8,\"gateway\":\"10.115.12.2\",\"dev\":\"eth1\",\"protocol\":\"rip\",\"metric\":20,\"flags\":[]},{\"dst\":\"10.115.23.0/30\",\"dev\":\"eth2\",\"protocol\":\"kernel\",\"scope\":\"link\",\"prefsrc\":\"10.115.23.1\",\"flags\":[]}]\n",
+    0
+   ],
+   "vtysh -c \"show ip rip status\"": [
+    "Routing Protocol is \"rip\"\n  Sending updates every 30 seconds with +/-50%, next due in 2 seconds\n  Timeout after 180 seconds, garbage collect after 120 seconds\n  Outgoing update filter list for all interface is not set\n  Incoming update filter list for all interface is not set\n  Default redistribution metric is 1\n  Redistributing:\n  Default version control: send version 2, receive version 2 \n    Interface        Send  Recv   Key-chain\n    eth0             2     2      \n    eth1             2     2      \n    eth2             2     2      \n  Routing for Networks:\n    10.115.2.0/24\n    10.115.12.0/30\n    10.115.23.0/30\n  Routing Information Sources:\n    Gateway          BadPackets BadRoutes  Distance Last Update\n    10.115.12.2               0         0       120    00:00:22\n    10.115.23.2               0         0       120    00:00:25\n  Distance: (default is 120)\n",
+    0
+   ],
+   "vtysh -c \"show ip rip\"": [
+    "Codes: K - kernel route, C - connected, L - local, S - static,\n       R - RIP, O - OSPF, I - IS-IS, B - BGP, E - EIGRP, N - NHRP,\n       T - Table, v - VNC, V - VNC-Direct, A - Babel, F - PBR,\n       f - OpenFabric, t - Table-Direct\nSub-codes:\n      (n) - normal, (s) - static, (d) - default, (r) - redistribute,\n      (i) - interface\n\n     Network            Next Hop         Metric From            Tag Time\nR(n) 10.115.1.0/24      10.115.12.2           2 10.115.12.2       0 02:38\nC(i) 10.115.2.0/24      0.0.0.0               1 self              0\nC(i) 10.115.12.0/30     0.0.0.0               1 self              0\nR(n) 10.115.13.0/30     10.115.12.2           2 10.115.12.2       0 02:38\nC(i) 10.115.23.0/30     0.0.0.0               1 self              0\n",
+    0
+   ],
+   "vtysh -c \"show ip route\"": [
+    "Codes: K - kernel route, C - connected, L - local, S - static,\n       R - RIP, O - OSPF, I - IS-IS, B - BGP, E - EIGRP, N - NHRP,\n       T - Table, v - VNC, V - VNC-Direct, A - Babel, F - PBR,\n       f - OpenFabric, t - Table-Direct,\n       > - selected route, * - FIB route, q - queued, r - rejected, b - backup\n       t - trapped, o - offload failure\n\nIPv4 unicast VRF default:\nR>* 10.115.1.0/24 [120/2] via 10.115.12.2, eth1, weight 1, 00:00:51\nC>* 10.115.2.0/24 is directly connected, eth0, weight 1, 00:00:52\nL>* 10.115.2.173/32 is directly connected, eth0, weight 1, 00:00:52\nC>* 10.115.12.0/30 is directly connected, eth1, weight 1, 00:00:52\nL>* 10.115.12.1/32 is directly connected, eth1, weight 1, 00:00:52\nR>* 10.115.13.0/30 [120/2] via 10.115.12.2, eth1, weight 1, 00:00:51\nC>* 10.115.23.0/30 is directly connected, eth2, weight 1, 00:00:52\nL>* 10.115.23.1/32 is directly connected, eth2, weight 1, 00:00:52\n",
+    0
+   ],
+   "vtysh -c \"show running-config\"": [
+    "Building configuration...\n\nCurrent configuration:\n!\nfrr version 10.3\nfrr defaults traditional\nhostname cvg_r2\nlog file /var/log/frr/frr.log\nno ipv6 forwarding\nservice integrated-vtysh-config\n!\nrouter rip\n network 10.115.2.0/24\n network 10.115.12.0/30\n network 10.115.23.0/30\n version 2\nexit\n!\nend\n",
+    0
+   ]
+  },
+  "cvg_r3 1": {
+   "ip -j route": [
+    "[{\"dst\":\"10.115.1.0/24\",\"nhid\":7,\"gateway\":\"10.115.13.1\",\"dev\":\"eth0\",\"protocol\":\"rip\",\"metric\":20,\"flags\":[]},{\"dst\":\"10.115.2.0/24\",\"nhid\":8,\"gateway\":\"10.115.23.1\",\"dev\":\"eth1\",\"protocol\":\"rip\",\"metric\":20,\"flags\":[]},{\"dst\":\"10.115.12.0/30\",\"nhid\":8,\"gateway\":\"10.115.23.1\",\"dev\":\"eth1\",\"protocol\":\"rip\",\"metric\":20,\"flags\":[]},{\"dst\":\"10.115.13.0/30\",\"dev\":\"eth0\",\"protocol\":\"kernel\",\"scope\":\"link\",\"prefsrc\":\"10.115.13.2\",\"flags\":[]},{\"dst\":\"10.115.23.0/30\",\"dev\":\"eth1\",\"protocol\":\"kernel\",\"scope\":\"link\",\"prefsrc\":\"10.115.23.2\",\"flags\":[]}]\n",
+    0
+   ],
+   "vtysh -c \"show ip rip status\"": [
+    "Routing Protocol is \"rip\"\n  Sending updates every 30 seconds with +/-50%, next due in 6 seconds\n  Timeout after 180 seconds, garbage collect after 120 seconds\n  Outgoing update filter list for all interface is not set\n  Incoming update filter list for all interface is not set\n  Default redistribution metric is 1\n  Redistributing:\n  Default version control: send version 2, receive version 2 \n    Interface        Send  Recv   Key-chain\n    eth0             2     2      \n    eth1             2     2      \n  Routing for Networks:\n    10.115.13.0/30\n    10.115.23.0/30\n  Routing Information Sources:\n    Gateway          BadPackets BadRoutes  Distance Last Update\n    10.115.13.1               0         0       120    00:00:22\n    10.115.23.1               0         0       120    00:00:23\n  Distance: (default is 120)\n",
+    0
+   ],
+   "vtysh -c \"show ip rip\"": [
+    "Codes: K - kernel route, C - connected, L - local, S - static,\n       R - RIP, O - OSPF, I - IS-IS, B - BGP, E - EIGRP, N - NHRP,\n       T - Table, v - VNC, V - VNC-Direct, A - Babel, F - PBR,\n       f - OpenFabric, t - Table-Direct\nSub-codes:\n      (n) - normal, (s) - static, (d) - default, (r) - redistribute,\n      (i) - interface\n\n     Network            Next Hop         Metric From            Tag Time\nR(n) 10.115.1.0/24      10.115.13.1           2 10.115.13.1       0 02:38\nR(n) 10.115.2.0/24      10.115.23.1           2 10.115.23.1       0 02:37\nR(n) 10.115.12.0/30     10.115.23.1           2 10.115.23.1       0 02:37\nC(i) 10.115.13.0/30     0.0.0.0               1 self              0\nC(i) 10.115.23.0/30     0.0.0.0               1 self              0\n",
+    0
+   ],
+   "vtysh -c \"show ip route\"": [
+    "Codes: K - kernel route, C - connected, L - local, S - static,\n       R - RIP, O - OSPF, I - IS-IS, B - BGP, E - EIGRP, N - NHRP,\n       T - Table, v - VNC, V - VNC-Direct, A - Babel, F - PBR,\n       f - OpenFabric, t - Table-Direct,\n       > - selected route, * - FIB route, q - queued, r - rejected, b - backup\n       t - trapped, o - offload failure\n\nIPv4 unicast VRF default:\nR>* 10.115.1.0/24 [120/2] via 10.115.13.1, eth0, weight 1, 00:00:51\nR>* 10.115.2.0/24 [120/2] via 10.115.23.1, eth1, weight 1, 00:00:51\nR>* 10.115.12.0/30 [120/2] via 10.115.23.1, eth1, weight 1, 00:00:51\nC>* 10.115.13.0/30 is directly connected, eth0, weight 1, 00:00:52\nL>* 10.115.13.2/32 is directly connected, eth0, weight 1, 00:00:52\nC>* 10.115.23.0/30 is directly connected, eth1, weight 1, 00:00:52\nL>* 10.115.23.2/32 is directly connected, eth1, weight 1, 00:00:52\n",
+    0
+   ],
+   "vtysh -c \"show running-config\"": [
+    "Building configuration...\n\nCurrent configuration:\n!\nfrr version 10.3\nfrr defaults traditional\nhostname cvg_r3\nlog file /var/log/frr/frr.log\nno ipv6 forwarding\nservice integrated-vtysh-config\n!\nrouter rip\n network 10.115.13.0/30\n network 10.115.23.0/30\n version 2\nexit\n!\nend\n",
+    0
+   ]
+  },
+  "dfl_h1 1": {
+   "ping -c 2 -w 3 203.0.113.1": [
+    "PING 203.0.113.1 (203.0.113.1) 56(84) bytes of data.\nFrom 10.117.1.217 icmp_seq=1 Destination Net Unreachable\n\n--- 203.0.113.1 ping statistics ---\n1 packets transmitted, 0 received, +1 errors, 100% packet loss, time 0ms\n\n",
+    1
+   ]
+  },
+  "dfl_r1 1": {
+   "ip -j route": [
+    "[{\"dst\":\"10.117.1.0/24\",\"dev\":\"eth0\",\"protocol\":\"kernel\",\"scope\":\"link\",\"prefsrc\":\"10.117.1.217\",\"flags\":[]},{\"dst\":\"10.117.12.0/30\",\"dev\":\"eth1\",\"protocol\":\"kernel\",\"scope\":\"link\",\"prefsrc\":\"10.117.12.1\",\"flags\":[]}]\n",
+    0
+   ],
+   "vtysh -c \"show ip rip status\"": [
+    "Routing Protocol is \"rip\"\n  Sending updates every 30 seconds with +/-50%, next due in 6 seconds\n  Timeout after 180 seconds, garbage collect after 120 seconds\n  Outgoing update filter list for all interface is not set\n  Incoming update filter list for all interface is not set\n  Default redistribution metric is 1\n  Redistributing:\n  Default version control: send version 2, receive version 2 \n    Interface        Send  Recv   Key-chain\n    eth0             2     2      \n    eth1             2     2      \n  Routing for Networks:\n    10.117.1.0/24\n    10.117.12.0/30\n  Routing Information Sources:\n    Gateway          BadPackets BadRoutes  Distance Last Update\n  Distance: (default is 120)\n",
+    0
+   ],
+   "vtysh -c \"show ip rip\"": [
+    "Codes: K - kernel route, C - connected, L - local, S - static,\n       R - RIP, O - OSPF, I - IS-IS, B - BGP, E - EIGRP, N - NHRP,\n       T - Table, v - VNC, V - VNC-Direct, A - Babel, F - PBR,\n       f - OpenFabric, t - Table-Direct\nSub-codes:\n      (n) - normal, (s) - static, (d) - default, (r) - redistribute,\n      (i) - interface\n\n     Network            Next Hop         Metric From            Tag Time\nC(i) 10.117.1.0/24      0.0.0.0               1 self              0\nC(i) 10.117.12.0/30     0.0.0.0               1 self              0\n",
+    0
+   ],
+   "vtysh -c \"show ip route\"": [
+    "Codes: K - kernel route, C - connected, L - local, S - static,\n       R - RIP, O - OSPF, I - IS-IS, B - BGP, E - EIGRP, N - NHRP,\n       T - Table, v - VNC, V - VNC-Direct, A - Babel, F - PBR,\n       f - OpenFabric, t - Table-Direct,\n       > - selected route, * - FIB route, q - queued, r - rejected, b - backup\n       t - trapped, o - offload failure\n\nIPv4 unicast VRF default:\nC>* 10.117.1.0/24 is directly connected, eth0, weight 1, 00:00:52\nL>* 10.117.1.217/32 is directly connected, eth0, weight 1, 00:00:52\nC>* 10.117.12.0/30 is directly connected, eth1, weight 1, 00:00:52\nL>* 10.117.12.1/32 is directly connected, eth1, weight 1, 00:00:52\n",
+    0
+   ],
+   "vtysh -c \"show running-config\"": [
+    "Building configuration...\n\nCurrent configuration:\n!\nfrr version 10.3\nfrr defaults traditional\nhostname dfl_r1\nlog file /var/log/frr/frr.log\nno ipv6 forwarding\nservice integrated-vtysh-config\n!\nrouter rip\n network 10.117.1.0/24\n network 10.117.12.0/30\n version 2\nexit\n!\nend\n",
+    0
+   ]
+  },
+  "dfl_r2 1": {
+   "ip -j route": [
+    "[{\"dst\":\"default\",\"nhid\":6,\"gateway\":\"172.23.36.45\",\"dev\":\"eth1\",\"protocol\":\"static\",\"metric\":20,\"flags\":[]},{\"dst\":\"10.117.1.0/24\",\"nhid\":8,\"gateway\":\"10.117.12.1\",\"dev\":\"eth0\",\"protocol\":\"rip\",\"metric\":20,\"flags\":[]},{\"dst\":\"10.117.12.0/30\",\"dev\":\"eth0\",\"protocol\":\"kernel\",\"scope\":\"link\",\"prefsrc\":\"10.117.12.2\",\"flags\":[]},{\"dst\":\"172.23.36.44/30\",\"dev\":\"eth1\",\"protocol\":\"kernel\",\"scope\":\"link\",\"prefsrc\":\"172.23.36.46\",\"flags\":[]}]\n",
+    0
+   ],
+   "vtysh -c \"show ip rip status\"": [
+    "Routing Protocol is \"rip\"\n  Sending updates every 30 seconds with +/-50%, next due in 3 seconds\n  Timeout after 180 seconds, garbage collect after 120 seconds\n  Outgoing update filter list for all interface is not set\n  Incoming update filter list for all interface is not set\n  Default redistribution metric is 1\n  Redistributing:\n  Default version control: send version 2, receive version 2 \n    Interface        Send  Recv   Key-chain\n    eth0             2     2      \n  Routing for Networks:\n    10.117.12.0/30\n  Routing Information Sources:\n    Gateway          BadPackets BadRoutes  Distance Last Update\n    10.117.12.1               0         0       120    00:00:25\n  Distance: (default is 120)\n",
+    0
+   ],
+   "vtysh -c \"show ip rip\"": [
+    "Codes: K - kernel route, C - connected, L - local, S - static,\n       R - RIP, O - OSPF, I - IS-IS, B - BGP, E - EIGRP, N - NHRP,\n       T - Table, v - VNC, V - VNC-Direct, A - Babel, F - PBR,\n       f - OpenFabric, t - Table-Direct\nSub-codes:\n      (n) - normal, (s) - static, (d) - default, (r) - redistribute,\n      (i) - interface\n\n     Network            Next Hop         Metric From            Tag Time\nR(n) 10.117.1.0/24      10.117.12.1           2 10.117.12.1       0 02:35\nC(i) 10.117.12.0/30     0.0.0.0               1 self              0\n",
+    0
+   ],
+   "vtysh -c \"show ip route\"": [
+    "Codes: K - kernel route, C - connected, L - local, S - static,\n       R - RIP, O - OSPF, I - IS-IS, B - BGP, E - EIGRP, N - NHRP,\n       T - Table, v - VNC, V - VNC-Direct, A - Babel, F - PBR,\n       f - OpenFabric, t - Table-Direct,\n       > - selected route, * - FIB route, q - queued, r - rejected, b - backup\n       t - trapped, o - offload failure\n\nIPv4 unicast VRF default:\nS>* 0.0.0.0/0 [1/0] via 172.23.36.45, eth1, weight 1, 00:00:52\nR>* 10.117.1.0/24 [120/2] via 10.117.12.1, eth0, weight 1, 00:00:50\nC>* 10.117.12.0/30 is directly connected, eth0, weight 1, 00:00:52\nL>* 10.117.12.2/32 is directly connected, eth0, weight 1, 00:00:52\nC>* 172.23.36.44/30 is directly connected, eth1, weight 1, 00:00:52\nL>* 172.23.36.46/32 is directly connected, eth1, weight 1, 00:00:52\n",
+    0
+   ],
+   "vtysh -c \"show running-config\"": [
+    "Building configuration...\n\nCurrent configuration:\n!\nfrr version 10.3\nfrr defaults traditional\nhostname dfl_r2\nlog file /var/log/frr/frr.log\nno ipv6 forwarding\nservice integrated-vtysh-config\n!\nip route 0.0.0.0/0 172.23.36.45\n!\nrouter rip\n network 10.117.12.0/30\n version 2\nexit\n!\nend\n",
+    0
+   ]
+  },
+  "dis_h1 1": {
+   "ping -c 2 -w 3 10.113.2.69": [
+    "PING 10.113.2.69 (10.113.2.69) 56(84) bytes of data.\n\n--- 10.113.2.69 ping statistics ---\n3 packets transmitted, 0 received, 100% packet loss, time 2028ms\n\n",
+    1
+   ]
+  },
+  "dis_r1 1": {
+   "ip -j route": [
+    "[{\"dst\":\"10.113.1.0/24\",\"dev\":\"eth0\",\"protocol\":\"kernel\",\"scope\":\"link\",\"prefsrc\":\"10.113.1.214\",\"flags\":[]},{\"dst\":\"10.113.2.0/24\",\"nhid\":6,\"gateway\":\"10.113.12.1\",\"dev\":\"eth1\",\"protocol\":\"rip\",\"metric\":20,\"flags\":[]},{\"dst\":\"10.113.12.0/30\",\"dev\":\"eth1\",\"protocol\":\"kernel\",\"scope\":\"link\",\"prefsrc\":\"10.113.12.2\",\"flags\":[]}]\n",
+    0
+   ],
+   "vtysh -c \"show ip rip status\"": [
+    "Routing Protocol is \"rip\"\n  Sending updates every 30 seconds with +/-50%, next due in 2 seconds\n  Timeout after 180 seconds, garbage collect after 120 seconds\n  Outgoing update filter list for all interface is not set\n  Incoming update filter list for all interface is not set\n  Default redistribution metric is 1\n  Redistributing:\n  Default version control: send version 2, receive version 2 \n    Interface        Send  Recv   Key-chain\n    eth1             2     2      \n  Routing for Networks:\n    10.113.12.0/30\n  Routing Information Sources:\n    Gateway          BadPackets BadRoutes  Distance Last Update\n    10.113.12.1               0         0       120    00:00:25\n  Distance: (default is 120)\n",
+    0
+   ],
+   "vtysh -c \"show ip rip\"": [
+    "Codes: K - kernel route, C - connected, L - local, S - static,\n       R - RIP, O - OSPF, I - IS-IS, B - BGP, E - EIGRP, N - NHRP,\n       T - Table, v - VNC, V - VNC-Direct, A - Babel, F - PBR,\n       f - OpenFabric, t - Table-Direct\nSub-codes:\n      (n) - normal, (s) - static, (d) - default, (r) - redistribute,\n      (i) - interface\n\n     Network            Next Hop         Metric From            Tag Time\nR(n) 10.113.2.0/24      10.113.12.1           2 10.113.12.1       0 02:35\nC(i) 10.113.12.0/30     0.0.0.0               1 self              0\n",
+    0
+   ],
+   "vtysh -c \"show ip route\"": [
+    "Codes: K - kernel route, C - connected, L - local, S - static,\n       R - RIP, O - OSPF, I - IS-IS, B - BGP, E - EIGRP, N - NHRP,\n       T - Table, v - VNC, V - VNC-Direct, A - Babel, F - PBR,\n       f - OpenFabric, t - Table-Direct,\n       > - selected route, * - FIB route, q - queued, r - rejected, b - backup\n       t - trapped, o - offload failure\n\nIPv4 unicast VRF default:\nC>* 10.113.1.0/24 is directly connected, eth0, weight 1, 00:00:52\nL>* 10.113.1.214/32 is directly connected, eth0, weight 1, 00:00:52\nR>* 10.113.2.0/24 [120/2] via 10.113.12.1, eth1, weight 1, 00:00:50\nC>* 10.113.12.0/30 is directly connected, eth1, weight 1, 00:00:52\nL>* 10.113.12.2/32 is directly connected, eth1, weight 1, 00:00:52\n",
+    0
+   ],
+   "vtysh -c \"show running-config\"": [
+    "Building configuration...\n\nCurrent configuration:\n!\nfrr version 10.3\nfrr defaults traditional\nhostname dis_r1\nlog file /var/log/frr/frr.log\nno ipv6 forwarding\nservice integrated-vtysh-config\n!\nrouter rip\n network 10.113.12.0/30\n version 2\nexit\n!\nend\n",
+    0
+   ]
+  },
+  "dis_r2 1": {
+   "ip -j route": [
+    "[{\"dst\":\"10.113.2.0/24\",\"dev\":\"eth0\",\"protocol\":\"kernel\",\"scope\":\"link\",\"prefsrc\":\"10.113.2.69\",\"flags\":[]},{\"dst\":\"10.113.12.0/30\",\"dev\":\"eth1\",\"protocol\":\"kernel\",\"scope\":\"link\",\"prefsrc\":\"10.113.12.1\",\"flags\":[]}]\n",
+    0
+   ],
+   "vtysh -c \"show ip rip status\"": [
+    "Routing Protocol is \"rip\"\n  Sending updates every 30 seconds with +/-50%, next due in 6 seconds\n  Timeout after 180 seconds, garbage collect after 120 seconds\n  Outgoing update filter list for all interface is not set\n  Incoming update filter list for all interface is not set\n  Default redistribution metric is 1\n  Redistributing:\n  Default version control: send version 2, receive version 2 \n    Interface        Send  Recv   Key-chain\n    eth0             2     2      \n    eth1             2     2      \n  Routing for Networks:\n    10.113.2.0/24\n    10.113.12.0/30\n  Routing Information Sources:\n    Gateway          BadPackets BadRoutes  Distance Last Update\n  Distance: (default is 120)\n",
+    0
+   ],
+   "vtysh -c \"show ip rip\"": [
+    "Codes: K - kernel route, C - connected, L - local, S - static,\n       R - RIP, O - OSPF, I - IS-IS, B - BGP, E - EIGRP, N - NHRP,\n       T - Table, v - VNC, V - VNC-Direct, A - Babel, F - PBR,\n       f - OpenFabric, t - Table-Direct\nSub-codes:\n      (n) - normal, (s) - static, (d) - default, (r) - redistribute,\n      (i) - interface\n\n     Network            Next Hop         Metric From            Tag Time\nC(i) 10.113.2.0/24      0.0.0.0               1 self              0\nC(i) 10.113.12.0/30     0.0.0.0               1 self              0\n",
+    0
+   ],
+   "vtysh -c \"show ip route\"": [
+    "Codes: K - kernel route, C - connected, L - local, S - static,\n       R - RIP, O - OSPF, I - IS-IS, B - BGP, E - EIGRP, N - NHRP,\n       T - Table, v - VNC, V - VNC-Direct, A - Babel, F - PBR,\n       f - OpenFabric, t - Table-Direct,\n       > - selected route, * - FIB route, q - queued, r - rejected, b - backup\n       t - trapped, o - offload failure\n\nIPv4 unicast VRF default:\nC>* 10.113.2.0/24 is directly connected, eth0, weight 1, 00:00:52\nL>* 10.113.2.69/32 is directly connected, eth0, weight 1, 00:00:52\nC>* 10.113.12.0/30 is directly connected, eth1, weight 1, 00:00:52\nL>* 10.113.12.1/32 is directly connected, eth1, weight 1, 00:00:52\n",
+    0
+   ],
+   "vtysh -c \"show running-config\"": [
+    "Building configuration...\n\nCurrent configuration:\n!\nfrr version 10.3\nfrr defaults traditional\nhostname dis_r2\nlog file /var/log/frr/frr.log\nno ipv6 forwarding\nservice integrated-vtysh-config\n!\nrouter rip\n network 10.113.2.0/24\n network 10.113.12.0/30\n version 2\nexit\n!\nend\n",
+    0
+   ]
+  },
+  "ext_h3 1": {
+   "ping -c 2 -w 3 10.114.1.52": [
+    "PING 10.114.1.52 (10.114.1.52) 56(84) bytes of data.\nFrom 10.114.3.187 icmp_seq=1 Destination Net Unreachable\n\n--- 10.114.1.52 ping statistics ---\n1 packets transmitted, 0 received, +1 errors, 100% packet loss, time 0ms\n\n",
+    1
+   ]
+  },
+  "ext_r1 1": {
+   "ip -j route": [
+    "[{\"dst\":\"10.114.1.0/24\",\"dev\":\"eth0\",\"protocol\":\"kernel\",\"scope\":\"link\",\"prefsrc\":\"10.114.1.52\",\"flags\":[]},{\"dst\":\"10.114.12.0/30\",\"dev\":\"eth1\",\"protocol\":\"kernel\",\"scope\":\"link\",\"prefsrc\":\"10.114.12.2\",\"flags\":[]}]\n",
+    0
+   ],
+   "vtysh -c \"show ip rip status\"": [
+    "Routing Protocol is \"rip\"\n  Sending updates every 30 seconds with +/-50%, next due in 6 seconds\n  Timeout after 180 seconds, garbage collect after 120 seconds\n  Outgoing update filter list for all interface is not set\n  Incoming update filter list for all interface is not set\n  Default redistribution metric is 1\n  Redistributing:\n  Default version control: send version 2, receive version 2 \n    Interface        Send  Recv   Key-chain\n    eth0             2     2      \n    eth1             2     2      \n  Routing for Networks:\n    10.114.1.0/24\n    10.114.12.0/30\n  Routing Information Sources:\n    Gateway          BadPackets BadRoutes  Distance Last Update\n  Distance: (default is 120)\n",
+    0
+   ],
+   "vtysh -c \"show ip rip\"": [
+    "Codes: K - kernel route, C - connected, L - local, S - static,\n       R - RIP, O - OSPF, I - IS-IS, B - BGP, E - EIGRP, N - NHRP,\n       T - Table, v - VNC, V - VNC-Direct, A - Babel, F - PBR,\n       f - OpenFabric, t - Table-Direct\nSub-codes:\n      (n) - normal, (s) - static, (d) - default, (r) - redistribute,\n      (i) - interface\n\n     Network            Next Hop         Metric From            Tag Time\nC(i) 10.114.1.0/24      0.0.0.0               1 self              0\nC(i) 10.114.12.0/30     0.0.0.0               1 self              0\n",
+    0
+   ],
+   "vtysh -c \"show ip route\"": [
+    "Codes: K - kernel route, C - connected, L - local, S - static,\n       R - RIP, O - OSPF, I - IS-IS, B - BGP, E - EIGRP, N - NHRP,\n       T - Table, v - VNC, V - VNC-Direct, A - Babel, F - PBR,\n       f - OpenFabric, t - Table-Direct,\n       > - selected route, * - FIB route, q - queued, r - rejected, b - backup\n       t - trapped, o - offload failure\n\nIPv4 unicast VRF default:\nC>* 10.114.1.0/24 is directly connected, eth0, weight 1, 00:00:52\nL>* 10.114.1.52/32 is directly connected, eth0, weight 1, 00:00:52\nC>* 10.114.12.0/30 is directly connected, eth1, weight 1, 00:00:52\nL>* 10.114.12.2/32 is directly connected, eth1, weight 1, 00:00:52\n",
+    0
+   ],
+   "vtysh -c \"show running-config\"": [
+    "Building configuration...\n\nCurrent configuration:\n!\nfrr version 10.3\nfrr defaults traditional\nhostname ext_r1\nlog file /var/log/frr/frr.log\nno ipv6 forwarding\nservice integrated-vtysh-config\n!\nrouter rip\n network 10.114.1.0/24\n network 10.114.12.0/30\n version 2\nexit\n!\nend\n",
+    0
+   ]
+  },
+  "ext_r2 1": {
+   "ip -j route": [
+    "[{\"dst\":\"10.114.1.0/24\",\"nhid\":6,\"gateway\":\"10.114.12.2\",\"dev\":\"eth0\",\"protocol\":\"rip\",\"metric\":20,\"flags\":[]},{\"dst\":\"10.114.12.0/30\",\"dev\":\"eth0\",\"protocol\":\"kernel\",\"scope\":\"link\",\"prefsrc\":\"10.114.12.1\",\"flags\":[]},{\"dst\":\"10.114.23.0/30\",\"dev\":\"eth1\",\"protocol\":\"kernel\",\"scope\":\"link\",\"prefsrc\":\"10.114.23.2\",\"flags\":[]}]\n",
+    0
+   ],
+   "vtysh -c \"show ip rip status\"": [
+    "Routing Protocol is \"rip\"\n  Sending updates every 30 seconds with +/-50%, next due in 3 seconds\n  Timeout after 180 seconds, garbage collect after 120 seconds\n  Outgoing update filter list for all interface is not set\n  Incoming update filter list for all interface is not set\n  Default redistribution metric is 1\n  Redistributing:\n  Default version control: send version 2, receive version 2 \n    Interface        Send  Recv   Key-chain\n    eth0             2     2      \n  Routing for Networks:\n    10.114.12.0/30\n  Routing Information Sources:\n    Gateway          BadPackets BadRoutes  Distance Last Update\n    10.114.12.2               0         0       120    00:00:25\n  Distance: (default is 120)\n",
+    0
+   ],
+   "vtysh -c \"show ip rip\"": [
+    "Codes: K - kernel route, C - connected, L - local, S - static,\n       R - RIP, O - OSPF, I - IS-IS, B - BGP, E - EIGRP, N - NHRP,\n       T - Table, v - VNC, V - VNC-Direct, A - Babel, F - PBR,\n       f - OpenFabric, t - Table-Direct\nSub-codes:\n      (n) - normal, (s) - static, (d) - default, (r) - redistribute,\n      (i) - interface\n\n     Network            Next Hop         Metric From            Tag Time\nR(n) 10.114.1.0/24      10.114.12.2           2 10.114.12.2       0 02:35\nC(i) 10.114.12.0/30     0.0.0.0               1 self              0\n",
+    0
+   ],
+   "vtysh -c \"show ip route\"": [
+    "Codes: K - kernel route, C - connected, L - local, S - static,\n       R - RIP, O - OSPF, I - IS-IS, B - BGP, E - EIGRP, N - NHRP,\n       T - Table, v - VNC, V - VNC-Direct, A - Babel, F - PBR,\n       f - OpenFabric, t - Table-Direct,\n       > - selected route, * - FIB route, q - queued, r - rejected, b - backup\n       t - trapped, o - offload failure\n\nIPv4 unicast VRF default:\nR>* 10.114.1.0/24 [120/2] via 10.114.12.2, eth0, weight 1, 00:00:50\nC>* 10.114.12.0/30 is directly connected, eth0, weight 1, 00:00:52\nL>* 10.114.12.1/32 is directly connected, eth0, weight 1, 00:00:52\nC>* 10.114.23.0/30 is directly connected, eth1, weight 1, 00:00:52\nL>* 10.114.23.2/32 is directly connected, eth1, weight 1, 00:00:52\n",
+    0
+   ],
+   "vtysh -c \"show running-config\"": [
+    "Building configuration...\n\nCurrent configuration:\n!\nfrr version 10.3\nfrr defaults traditional\nhostname ext_r2\nlog file /var/log/frr/frr.log\nno ipv6 forwarding\nservice integrated-vtysh-config\n!\nrouter rip\n network 10.114.12.0/30\n version 2\nexit\n!\nend\n",
+    0
+   ]
+  },
+  "ext_r3 1": {
+   "ip -j route": [
+    "[{\"dst\":\"10.114.3.0/24\",\"dev\":\"eth0\",\"protocol\":\"kernel\",\"scope\":\"link\",\"prefsrc\":\"10.114.3.187\",\"flags\":[]},{\"dst\":\"10.114.23.0/30\",\"dev\":\"eth1\",\"protocol\":\"kernel\",\"scope\":\"link\",\"prefsrc\":\"10.114.23.1\",\"flags\":[]}]\n",
+    0
+   ],
+   "vtysh -c \"show ip rip status\"": [
+    "% RIP instance not found\n",
+    0
+   ],
+   "vtysh -c \"show ip rip\"": [
+    "% RIP instance not found\n",
+    0
+   ],
+   "vtysh -c \"show ip route\"": [
+    "Codes: K - kernel route, C - connected, L - local, S - static,\n       R - RIP, O - OSPF, I - IS-IS, B - BGP, E - EIGRP, N - NHRP,\n       T - Table, v - VNC, V - VNC-Direct, A - Babel, F - PBR,\n       f - OpenFabric, t - Table-Direct,\n       > - selected route, * - FIB route, q - queued, r - rejected, b - backup\n       t - trapped, o - offload failure\n\nIPv4 unicast VRF default:\nC>* 10.114.3.0/24 is directly connected, eth0, weight 1, 00:00:52\nL>* 10.114.3.187/32 is directly connected, eth0, weight 1, 00:00:52\nC>* 10.114.23.0/30 is directly connected, eth1, weight 1, 00:00:52\nL>* 10.114.23.1/32 is directly connected, eth1, weight 1, 00:00:52\n",
+    0
+   ],
+   "vtysh -c \"show running-config\"": [
+    "Building configuration...\n\nCurrent configuration:\n!\nfrr version 10.3\nfrr defaults traditional\nhostname ext_r3\nlog file /var/log/frr/frr.log\nno ipv6 forwarding\nservice integrated-vtysh-config\n!\nend\n",
+    0
+   ]
+  },
+  "met_r1 1": {
+   "ip -j route": [
+    "[{\"dst\":\"10.119.1.0/24\",\"dev\":\"eth0\",\"protocol\":\"kernel\",\"scope\":\"link\",\"prefsrc\":\"10.119.1.53\",\"flags\":[]},{\"dst\":\"10.119.3.0/24\",\"nhid\":15,\"gateway\":\"10.119.13.1\",\"dev\":\"eth2\",\"protocol\":\"rip\",\"metric\":20,\"flags\":[]},{\"dst\":\"10.119.12.0/30\",\"dev\":\"eth1\",\"protocol\":\"kernel\",\"scope\":\"link\",\"prefsrc\":\"10.119.12.1\",\"flags\":[]},{\"dst\":\"10.119.13.0/30\",\"dev\":\"eth2\",\"protocol\":\"kernel\",\"scope\":\"link\",\"prefsrc\":\"10.119.13.2\",\"flags\":[]},{\"dst\":\"10.119.14.0/30\",\"dev\":\"eth3\",\"protocol\":\"kernel\",\"scope\":\"link\",\"prefsrc\":\"10.119.14.2\",\"flags\":[]},{\"dst\":\"10.119.23.0/30\",\"nhid\":10,\"gateway\":\"10.119.12.2\",\"dev\":\"eth1\",\"protocol\":\"rip\",\"metric\":20,\"flags\":[]},{\"dst\":\"10.119.34.0/30\",\"nhid\":13,\"gateway\":\"10.119.14.1\",\"dev\":\"eth3\",\"protocol\":\"rip\",\"metric\":20,\"flags\":[]}]\n",
+    0
+   ],
+   "vtysh -c \"show ip rip status\"": [
+    "Routing Protocol is \"rip\"\n  Sending updates every 30 seconds with +/-50%, next due in 7 seconds\n  Timeout after 180 seconds, garbage collect after 120 seconds\n  Outgoing update filter list for all interface is not set\n  Incoming update filter list for all interface is not set\n  Default redistribution metric is 1\n  Redistributing:\n  Default version control: send version 2, receive version 2 \n    Interface        Send  Recv   Key-chain\n    eth0             2     2      \n    eth1             2     2      \n    eth2             2     2      \n    eth3             2     2      \n  Routing for Networks:\n    10.119.1.0/24\n    10.119.12.0/30\n    10.119.13.0/30\n    10.119.14.0/30\n  Routing Information Sources:\n    Gateway          BadPackets BadRoutes  Distance Last Update\n    10.119.12.2               0         0       120    00:00:25\n    10.119.13.1               0         0       120    00:00:18\n    10.119.14.1               0         0       120    00:00:16\n  Distance: (default is 120)\n",
+    0
+   ],
+   "vtysh -c \"show ip rip\"": [
+    "Codes: K - kernel route, C - connected, L - local, S - static,\n       R - RIP, O - OSPF, I - IS-IS, B - BGP, E - EIGRP, N - NHRP,\n       T - Table, v - VNC, V - VNC-Direct, A - Babel, F - PBR,\n       f - OpenFabric, t - Table-Direct\nSub-codes:\n      (n) - normal, (s) - static, (d) - default, (r) - redistribute,\n      (i) - interface\n\n     Network            Next Hop         Metric From            Tag Time\nC(i) 10.119.1.0/24      0.0.0.0               1 self              0\nR(n) 10.119.3.0/24      10.119.13.1           2 10.119.13.1       0 02:42\nC(i) 10.119.12.0/30     0.0.0.0               1 self              0\nC(i) 10.119.13.0/30     0.0.0.0               1 self              0\nC(i) 10.119.14.0/30     0.0.0.0               1 self              0\nR(n) 10.119.23.0/30     10.119.12.2           2 10.119.12.2       0 02:35\nR(n) 10.119.34.0/30     10.119.14.1           2 10.119.14.1       0 02:44\n",
+    0
+   ],
+   "vtysh -c \"show ip route\"": [
+    "Codes: K - kernel route, C - connected, L - local, S - static,\n       R - RIP, O - OSPF, I - IS-IS, B - BGP, E - EIGRP, N - NHRP,\n       T - Table, v - VNC, V - VNC-Direct, A - Babel, F - PBR,\n       f - OpenFabric, t - Table-Direct,\n       > - selected route, * - FIB route, q - queued, r - rejected, b - backup\n       t - trapped, o - offload failure\n\nIPv4 unicast VRF default:\nC>* 10.119.1.0/24 is directly connected, eth0, weight 1, 00:00:51\nL>* 10.119.1.53/32 is directly connected, eth0, weight 1, 00:00:51\nR>* 10.119.3.0/24 [120/2] via 10.119.13.1, eth2, weight 1, 00:00:48\nC>* 10.119.12.0/30 is directly connected, eth1, weight 1, 00:00:51\nL>* 10.119.12.1/32 is directly connected, eth1, weight 1, 00:00:51\nC>* 10.119.13.0/30 is directly connected, eth2, weight 1, 00:00:51\nL>* 10.119.13.2/32 is directly connected, eth2, weight 1, 00:00:51\nC>* 10.119.14.0/30 is directly connected, eth3, weight 1, 00:00:51\nL>* 10.119.14.2/32 is directly connected, eth3, weight 1, 00:00:51\nR>* 10.119.23.0/30 [120/2] via 10.119.12.2, eth1, weight 1, 00:00:50\nR>* 10.119.34.0/30 [120/2] via 10.119.14.1, eth3, weight 1, 00:00:48\n",
+    0
+   ],
+   "vtysh -c \"show running-config\"": [
+    "Building configuration...\n\nCurrent configuration:\n!\nfrr version 10.3\nfrr defaults traditional\nhostname met_r1\nlog file /var/log/frr/frr.log\nno ipv6 forwarding\nservice integrated-vtysh-config\n!\nrouter rip\n network 10.119.1.0/24\n network 10.119.12.0/30\n network 10.119.13.0/30\n network 10.119.14.0/30\n version 2\nexit\n!\nend\n",
+    0
+   ]
+  },
+  "met_r2 1": {
+   "ip -j route": [
+    "[{\"dst\":\"10.119.1.0/24\",\"nhid\":6,\"gateway\":\"10.119.12.1\",\"dev\":\"eth0\",\"protocol\":\"rip\",\"metric\":20,\"flags\":[]},{\"dst\":\"10.119.3.0/24\",\"nhid\":8,\"gateway\":\"10.119.23.2\",\"dev\":\"eth1\",\"protocol\":\"rip\",\"metric\":20,\"flags\":[]},{\"dst\":\"10.119.12.0/30\",\"dev\":\"eth0\",\"protocol\":\"kernel\",\"scope\":\"link\",\"prefsrc\":\"10.119.12.2\",\"flags\":[]},{\"dst\":\"10.119.13.0/30\",\"nhid\":6,\"gateway\":\"10.119.12.1\",\"dev\":\"eth0\",\"protocol\":\"rip\",\"metric\":20,\"flags\":[]},{\"dst\":\"10.119.14.0/30\",\"nhid\":6,\"gateway\":\"10.119.12.1\",\"dev\":\"eth0\",\"protocol\":\"rip\",\"metric\":20,\"flags\":[]},{\"dst\":\"10.119.23.0/30\",\"dev\":\"eth1\",\"protocol\":\"kernel\",\"scope\":\"link\",\"prefsrc\":\"10.119.23.1\",\"flags\":[]},{\"dst\":\"10.119.34.0/30\",\"nhid\":8,\"gateway\":\"10.119.23.2\",\"dev\":\"eth1\",\"protocol\":\"rip\",\"metric\":20,\"flags\":[]}]\n",
+    0
+   ],
+   "vtysh -c \"show ip rip status\"": [
+    "Routing Protocol is \"rip\"\n  Sending updates every 30 seconds with +/-50%, next due in 2 seconds\n  Timeout after 180 seconds, garbage collect after 120 seconds\n  Outgoing update filter list for all interface is not set\n  Incoming update filter list for all interface is not set\n  Default redistribution metric is 1\n  Redistributing:\n  Default version control: send version 2, receive version 2 \n    Interface        Send  Recv   Key-chain\n    eth0             2     2      \n    eth1             2     2      \n  Routing for Networks:\n    10.119.12.0/30\n    10.119.23.0/30\n  Routing Information Sources:\n    Gateway          BadPackets BadRoutes  Distance Last Update\n    10.119.12.1               0         0       120    00:00:27\n    10.119.23.2               0         0       120    00:00:18\n  Distance: (default is 120)\n",
+    0
+   ],
+   "vtysh -c \"show ip rip\"": [
+    "Codes: K - kernel route, C - connected, L - local, S - static,\n       R - RIP, O - OSPF, I - IS-IS, B - BGP, E - EIGRP, N - NHRP,\n       T - Table, v - VNC, V - VNC-Direct, A - Babel, F - PBR,\n       f - OpenFabric, t - Table-Direct\nSub-codes:\n      (n) - normal, (s) - static, (d) - default, (r) - redistribute,\n      (i) - interface\n\n     Network            Next Hop         Metric From            Tag Time\nR(n) 10.119.1.0/24      10.119.12.1           2 10.119.12.1       0 02:33\nR(n) 10.119.3.0/24      10.119.23.2           2 10.119.23.2       0 02:42\nC(i) 10.119.12.0/30     0.0.0.0               1 self              0\nR(n) 10.119.13.0/30     10.119.12.1           2 10.119.12.1       0 02:33\nR(n) 10.119.14.0/30     10.119.12.1           2 10.119.12.1       0 02:33\nC(i) 10.119.23.0/30     0.0.0.0               1 self              0\nR(n) 10.119.34.0/30     10.119.23.2           2 10.119.23.2       0 02:42\n",
+    0
+   ],
+   "vtysh -c \"show ip route\"": [
+    "Codes: K - kernel route, C - connected, L - local, S - static,\n       R - RIP, O - OSPF, I - IS-IS, B - BGP, E - EIGRP, N - NHRP,\n       T - Table, v - VNC, V - VNC-Direct, A - Babel, F - PBR,\n       f - OpenFabric, t - Table-Direct,\n       > - selected route, * - FIB route, q - queued, r - rejected, b - backup\n       t - trapped, o - offload failure\n\nIPv4 unicast VRF default:\nR>* 10.119.1.0/24 [120/2] via 10.119.12.1, eth0, weight 1, 00:00:49\nR>* 10.119.3.0/24 [120/2] via 10.119.23.2, eth1, weight 1, 00:00:48\nC>* 10.119.12.0/30 is directly connected, eth0, weight 1, 00:00:51\nL>* 10.119.12.2/32 is directly connected, eth0, weight 1, 00:00:51\nR>* 10.119.13.0/30 [120/2] via 10.119.12.1, eth0, weight 1, 00:00:49\nR>* 10.119.14.0/30 [120/2] via 10.119.12.1, eth0, weight 1, 00:00:49\nC>* 10.119.23.0/30 is directly connected, eth1, weight 1, 00:00:51\nL>* 10.119.23.1/32 is directly connected, eth1, weight 1, 00:00:51\nR>* 10.119.34.0/30 [120/2] via 10.119.23.2, eth1, weight 1, 00:00:48\n",
+    0
+   ],
+   "vtysh -c \"show running-config\"": [
+    "Building configuration...\n\nCurrent configuration:\n!\nfrr version 10.3\nfrr defaults traditional\nhostname met_r2\nlog file /var/log/frr/frr.log\nno ipv6 forwarding\nservice integrated-vtysh-config\n!\nrouter rip\n network 10.119.12.0/30\n network 10.119.23.0/30\n version 2\nexit\n!\nend\n",
+    0
+   ]
+  },
+  "met_r3 1": {
+   "ip -j route": [
+    "[{\"dst\":\"10.119.1.0/24\",\"nhid\":12,\"gateway\":\"10.119.13.2\",\"dev\":\"eth1\",\"protocol\":\"rip\",\"metric\":20,\"flags\":[]},{\"dst\":\"10.119.3.0/24\",\"dev\":\"eth0\",\"protocol\":\"kernel\",\"scope\":\"link\",\"prefsrc\":\"10.119.3.196\",\"flags\":[]},{\"dst\":\"10.119.12.0/30\",\"nhid\":10,\"gateway\":\"10.119.23.1\",\"dev\":\"eth2\",\"protocol\":\"rip\",\"metric\":20,\"flags\":[]},{\"dst\":\"10.119.13.0/30\",\"dev\":\"eth1\",\"protocol\":\"kernel\",\"scope\":\"link\",\"prefsrc\":\"10.119.13.1\",\"flags\":[]},{\"dst\":\"10.119.14.0/30\",\"nhid\":12,\"gateway\":\"10.119.13.2\",\"dev\":\"eth1\",\"protocol\":\"rip\",\"metric\":20,\"flags\":[]},{\"dst\":\"10.119.23.0/30\",\"dev\":\"eth2\",\"protocol\":\"kernel\",\"scope\":\"link\",\"prefsrc\":\"10.119.23.2\",\"flags\":[]},{\"dst\":\"10.119.34.0/30\",\"dev\":\"eth3\",\"protocol\":\"kernel\",\"scope\":\"link\",\"prefsrc\":\"10.119.34.2\",\"flags\":[]}]\n",
+    0
+   ],
+   "vtysh -c \"show ip rip status\"": [
+    "Routing Protocol is \"rip\"\n  Sending updates every 30 seconds with +/-50%, next due in 10 seconds\n  Timeout after 180 seconds, garbage collect after 120 seconds\n  Outgoing update filter list for all interface is not set\n  Incoming update filter list for all interface is not set\n  Default redistribution metric is 1\n  Redistributing:\n  Default version control: send version 2, receive version 2 \n    Interface        Send  Recv   Key-chain\n    eth0             2     2      \n    eth1             2     2      \n    eth2             2     2      \n    eth3             2     2      \n  Routing for Networks:\n    10.119.3.0/24\n    10.119.13.0/30\n    10.119.23.0/30\n    10.119.34.0/30\n  Routing Information Sources:\n    Gateway          BadPackets BadRoutes  Distance Last Update\n    10.119.13.2               0         0       120    00:00:27\n    10.119.23.1               0         0       120    00:00:25\n    10.119.34.1               0         0       120    00:00:16\n  Distance: (default is 120)\n",
+    0
+   ],
+   "vtysh -c \"show ip rip\"": [
+    "Codes: K - kernel route, C - connected, L - local, S - static,\n       R - RIP, O - OSPF, I - IS-IS, B - BGP, E - EIGRP, N - NHRP,\n       T - Table, v - VNC, V - VNC-Direct, A - Babel, F - PBR,\n       f - OpenFabric, t - Table-Direct\nSub-codes:\n      (n) - normal, (s) - static, (d) - default, (r) - redistribute,\n      (i) - interface\n\n     Network            Next Hop         Metric From            Tag Time\nR(n) 10.119.1.0/24      10.119.13.2           2 10.119.13.2       0 02:33\nC(i) 10.119.3.0/24      0.0.0.0               1 self              0\nR(n) 10.119.12.0/30     10.119.23.1           2 10.119.23.1       0 02:35\nC(i) 10.119.13.0/30     0.0.0.0               1 self              0\nR(n) 10.119.14.0/30     10.119.13.2           2 10.119.13.2       0 02:33\nC(i) 10.119.23.0/30     0.0.0.0               1 self              0\nC(i) 10.119.34.0/30     0.0.0.0               1 self              0\n",
+    0
+   ],
+   "vtysh -c \"show ip route\"": [
+    "Codes: K - kernel route, C - connected, L - local, S - static,\n       R - RIP, O - OSPF, I - IS-IS, B - BGP, E - EIGRP, N - NHRP,\n       T - Table, v - VNC, V - VNC-Direct, A - Babel, F - PBR,\n       f - OpenFabric, t - Table-Direct,\n       > - selected route, * - FIB route, q - queued, r - rejected, b - backup\n       t - trapped, o - offload failure\n\nIPv4 unicast VRF default:\nR>* 10.119.1.0/24 [120/2] via 10.119.13.2, eth1, weight 1, 00:00:49\nC>* 10.119.3.0/24 is directly connected, eth0, weight 1, 00:00:50\nL>* 10.119.3.196/32 is directly connected, eth0, weight 1, 00:00:50\nR>* 10.119.12.0/30 [120/2] via 10.119.23.1, eth2, weight 1, 00:00:49\nC>* 10.119.13.0/30 is directly connected, eth1, weight 1, 00:00:50\nL>* 10.119.13.1/32 is directly connected, eth1, weight 1, 00:00:50\nR>* 10.119.14.0/30 [120/2] via 10.119.13.2, eth1, weight 1, 00:00:49\nC>* 10.119.23.0/30 is directly connected, eth2, weight 1, 00:00:50\nL>* 10.119.23.2/32 is directly connected, eth2, weight 1, 00:00:50\nC>* 10.119.34.0/30 is directly connected, eth3, weight 1, 00:00:50\nL>* 10.119.34.2/32 is directly connected, eth3, weight 1, 00:00:50\n",
+    0
+   ],
+   "vtysh -c \"show running-config\"": [
+    "Building configuration...\n\nCurrent configuration:\n!\nfrr version 10.3\nfrr defaults traditional\nhostname met_r3\nlog file /var/log/frr/frr.log\nno ipv6 forwarding\nservice integrated-vtysh-config\n!\nrouter rip\n network 10.119.3.0/24\n network 10.119.13.0/30\n network 10.119.23.0/30\n network 10.119.34.0/30\n version 2\nexit\n!\nend\n",
+    0
+   ]
+  },
+  "met_r4 1": {
+   "ip -j route": [
+    "[{\"dst\":\"10.119.1.0/24\",\"nhid\":7,\"gateway\":\"10.119.14.2\",\"dev\":\"eth0\",\"protocol\":\"rip\",\"metric\":20,\"flags\":[]},{\"dst\":\"10.119.3.0/24\",\"nhid\":8,\"gateway\":\"10.119.34.2\",\"dev\":\"eth1\",\"protocol\":\"rip\",\"metric\":20,\"flags\":[]},{\"dst\":\"10.119.12.0/30\",\"nhid\":7,\"gateway\":\"10.119.14.2\",\"dev\":\"eth0\",\"protocol\":\"rip\",\"metric\":20,\"flags\":[]},{\"dst\":\"10.119.13.0/30\",\"nhid\":8,\"gateway\":\"10.119.34.2\",\"dev\":\"eth1\",\"protocol\":\"rip\",\"metric\":20,\"flags\":[]},{\"dst\":\"10.119.14.0/30\",\"dev\":\"eth0\",\"protocol\":\"kernel\",\"scope\":\"link\",\"prefsrc\":\"10.119.14.1\",\"flags\":[]},{\"dst\":\"10.119.23.0/30\",\"nhid\":8,\"gateway\":\"10.119.34.2\",\"dev\":\"eth1\",\"protocol\":\"rip\",\"metric\":20,\"flags\":[]},{\"dst\":\"10.119.34.0/30\",\"dev\":\"eth1\",\"protocol\":\"kernel\",\"scope\":\"link\",\"prefsrc\":\"10.119.34.1\",\"flags\":[]}]\n",
+    0
+   ],
+   "vtysh -c \"show ip rip status\"": [
+    "Routing Protocol is \"rip\"\n  Sending updates every 30 seconds with +/-50%, next due in 15 seconds\n  Timeout after 180 seconds, garbage collect after 120 seconds\n  Outgoing update filter list for all interface is not set\n  Incoming update filter list for all interface is not set\n  Default redistribution metric is 1\n  Redistributing:\n  Default version control: send version 2, receive version 2 \n    Interface        Send  Recv   Key-chain\n    eth0             2     2      \n    eth1             2     2      \n  Routing for Networks:\n    10.119.14.0/30\n    10.119.34.0/30\n  Routing Information Sources:\n    Gateway          BadPackets BadRoutes  Distance Last Update\n    10.119.14.2               0         0       120    00:00:27\n    10.119.34.2               0         0       120    00:00:18\n  Distance: (default is 120)\n",
+    0
+   ],
+   "vtysh -c \"show ip rip\"": [
+    "Codes: K - kernel route, C - connected, L - local, S - static,\n       R - RIP, O - OSPF, I - IS-IS, B - BGP, E - EIGRP, N - NHRP,\n       T - Table, v - VNC, V - VNC-Direct, A - Babel, F - PBR,\n       f - OpenFabric, t - Table-Direct\nSub-codes:\n      (n) - normal, (s) - static, (d) - default, (r) - redistribute,\n      (i) - interface\n\n     Network            Next Hop         Metric From            Tag Time\nR(n) 10.119.1.0/24      10.119.14.2           2 10.119.14.2       0 02:33\nR(n) 10.119.3.0/24      10.119.34.2           2 10.119.34.2       0 02:42\nR(n) 10.119.12.0/30     10.119.14.2           2 10.119.14.2       0 02:33\nR(n) 10.119.13.0/30     10.119.34.2           2 10.119.34.2       0 02:42\nC(i) 10.119.14.0/30     0.0.0.0               1 self              0\nR(n) 10.119.23.0/30     10.119.34.2           2 10.119.34.2       0 02:42\nC(i) 10.119.34.0/30     0.0.0.0               1 self              0\n",
+    0
+   ],
+   "vtysh -c \"show ip route\"": [
+    "Codes: K - kernel route, C - connected, L - local, S - static,\n       R - RIP, O - OSPF, I - IS-IS, B - BGP, E - EIGRP, N - NHRP,\n       T - Table, v - VNC, V - VNC-Direct, A - Babel, F - PBR,\n       f - OpenFabric, t - Table-Direct,\n       > - selected route, * - FIB route, q - queued, r - rejected, b - backup\n       t - trapped, o - offload failure\n\nIPv4 unicast VRF default:\nR>* 10.119.1.0/24 [120/2] via 10.119.14.2, eth0, weight 1, 00:00:49\nR>* 10.119.3.0/24 [120/2] via 10.119.34.2, eth1, weight 1, 00:00:49\nR>* 10.119.12.0/30 [120/2] via 10.119.14.2, eth0, weight 1, 00:00:49\nR>* 10.119.13.0/30 [120/2] via 10.119.34.2, eth1, weight 1, 00:00:49\nC>* 10.119.14.0/30 is directly connected, eth0, weight 1, 00:00:50\nL>* 10.119.14.1/32 is directly connected, eth0, weight 1, 00:00:50\nR>* 10.119.23.0/30 [120/2] via 10.119.34.2, eth1, weight 1, 00:00:49\nC>* 10.119.34.0/30 is directly connected, eth1, weight 1, 00:00:50\nL>* 10.119.34.1/32 is directly connected, eth1, weight 1, 00:00:50\n",
+    0
+   ],
+   "vtysh -c \"show running-config\"": [
+    "Building configuration...\n\nCurrent configuration:\n!\nfrr version 10.3\nfrr defaults traditional\nhostname met_r4\nlog file /var/log/frr/frr.log\nno ipv6 forwarding\nservice integrated-vtysh-config\n!\nrouter rip\n network 10.119.14.0/30\n network 10.119.34.0/30\n version 2\nexit\n!\nend\n",
+    0
+   ]
+  },
+  "ng_h1 1": {
+   "ping -c 2 -w 3 fdfa:7b87:8229:2::2": [
+    "PING fdfa:7b87:8229:2::2 (fdfa:7b87:8229:2::2) 56 data bytes\nFrom fdfa:7b87:8229:1::1 icmp_seq=1 Destination unreachable: No route\n\n--- fdfa:7b87:8229:2::2 ping statistics ---\n1 packets transmitted, 0 received, +1 errors, 100% packet loss, time 0ms\n\n",
+    1
+   ]
+  },
+  "ng_r1 1": {
+   "ip -j -6 route show": [
+    "[{\"dst\":\"fdfa:7b87:8229:1::/64\",\"dev\":\"eth0\",\"protocol\":\"kernel\",\"metric\":256,\"flags\":[],\"pref\":\"medium\"},{\"dst\":\"fdfa:7b87:8229:12::/64\",\"dev\":\"eth1\",\"protocol\":\"kernel\",\"metric\":256,\"flags\":[],\"pref\":\"medium\"},{\"dst\":\"fe80::/64\",\"dev\":\"eth0\",\"protocol\":\"kernel\",\"metric\":256,\"flags\":[],\"pref\":\"medium\"},{\"dst\":\"fe80::/64\",\"dev\":\"eth1\",\"protocol\":\"kernel\",\"metric\":256,\"flags\":[],\"pref\":\"medium\"}]\n",
+    0
+   ],
+   "vtysh -c \"show ipv6 route\"": [
+    "Codes: K - kernel route, C - connected, L - local, S - static,\n       R - RIPng, O - OSPFv3, I - IS-IS, B - BGP, N - NHRP,\n       T - Table, v - VNC, V - VNC-Direct, A - Babel, F - PBR,\n       f - OpenFabric, t - Table-Direct,\n       > - selected route, * - FIB route, q - queued, r - rejected, b - backup\n       t - trapped, o - offload failure\n\nIPv6 unicast VRF default:\nC>* fdfa:7b87:8229:1::/64 is directly connected, eth0, weight 1, 00:00:50\nL>* fdfa:7b87:8229:1::1/128 is directly connected, eth0, weight 1, 00:00:50\nC>* fdfa:7b87:8229:12::/64 is directly connected, eth1, weight 1, 00:00:50\nL>* fdfa:7b87:8229:12::1/128 is directly connected, eth1, weight 1, 00:00:50\nC * fe80::/64 is directly connected, eth1, weight 1, 00:00:50\nC>* fe80::/64 is directly connected, eth0, weight 1, 00:00:50\n",
+    0
+   ],
+   "vtysh -c \"show running-config\"": [
+    "Building configuration...\n\nCurrent configuration:\n!\nfrr version 10.3\nfrr defaults traditional\nhostname ng_r1\nlog file /var/log/frr/frr.log\nservice integrated-vtysh-config\n!\nend\n",
+    0
+   ]
+  },
+  "ng_r2 1": {
+   "ip -j -6 route show": [
+    "[{\"dst\":\"fdfa:7b87:8229:2::/64\",\"dev\":\"eth0\",\"protocol\":\"kernel\",\"metric\":256,\"flags\":[],\"pref\":\"medium\"},{\"dst\":\"fdfa:7b87:8229:12::/64\",\"dev\":\"eth1\",\"protocol\":\"kernel\",\"metric\":256,\"flags\":[],\"pref\":\"medium\"},{\"dst\":\"fe80::/64\",\"dev\":\"eth0\",\"protocol\":\"kernel\",\"metric\":256,\"flags\":[],\"pref\":\"medium\"},{\"dst\":\"fe80::/64\",\"dev\":\"eth1\",\"protocol\":\"kernel\",\"metric\":256,\"flags\":[],\"pref\":\"medium\"}]\n",
+    0
+   ],
+   "vtysh -c \"show ipv6 route\"": [
+    "Codes: K - kernel route, C - connected, L - local, S - static,\n       R - RIPng, O - OSPFv3, I - IS-IS, B - BGP, N - NHRP,\n       T - Table, v - VNC, V - VNC-Direct, A - Babel, F - PBR,\n       f - OpenFabric, t - Table-Direct,\n       > - selected route, * - FIB route, q - queued, r - rejected, b - backup\n       t - trapped, o - offload failure\n\nIPv6 unicast VRF default:\nC>* fdfa:7b87:8229:2::/64 is directly connected, eth0, weight 1, 00:00:50\nL>* fdfa:7b87:8229:2::2/128 is directly connected, eth0, weight 1, 00:00:50\nC>* fdfa:7b87:8229:12::/64 is directly connected, eth1, weight 1, 00:00:50\nL>* fdfa:7b87:8229:12::2/128 is directly connected, eth1, weight 1, 00:00:50\nC * fe80::/64 is directly connected, eth1, weight 1, 00:00:50\nC>* fe80::/64 is directly connected, eth0, weight 1, 00:00:50\n",
+    0
+   ],
+   "vtysh -c \"show running-config\"": [
+    "Building configuration...\n\nCurrent configuration:\n!\nfrr version 10.3\nfrr defaults traditional\nhostname ng_r2\nlog file /var/log/frr/frr.log\nservice integrated-vtysh-config\n!\nend\n",
+    0
+   ]
+  },
+  "pas_r1 1": {
+   "ip -j route": [
+    "[{\"dst\":\"10.116.1.0/24\",\"dev\":\"eth0\",\"protocol\":\"kernel\",\"scope\":\"link\",\"prefsrc\":\"10.116.1.140\",\"flags\":[]},{\"dst\":\"10.116.2.0/24\",\"nhid\":8,\"gateway\":\"10.116.12.1\",\"dev\":\"eth1\",\"protocol\":\"rip\",\"metric\":20,\"flags\":[]},{\"dst\":\"10.116.3.0/24\",\"dev\":\"eth2\",\"protocol\":\"kernel\",\"scope\":\"link\",\"prefsrc\":\"10.116.3.215\",\"flags\":[]},{\"dst\":\"10.116.12.0/30\",\"dev\":\"eth1\",\"protocol\":\"kernel\",\"scope\":\"link\",\"prefsrc\":\"10.116.12.2\",\"flags\":[]}]\n",
+    0
+   ],
+   "vtysh -c \"show ip rip status\"": [
+    "Routing Protocol is \"rip\"\n  Sending updates every 30 seconds with +/-50%, next due in 2 seconds\n  Timeout after 180 seconds, garbage collect after 120 seconds\n  Outgoing update filter list for all interface is not set\n  Incoming update filter list for all interface is not set\n  Default redistribution metric is 1\n  Redistributing:\n  Default version control: send version 2, receive version 2 \n    Interface        Send  Recv   Key-chain\n    eth0             2     2      \n    eth1             2     2      \n    eth2             2     2      \n  Routing for Networks:\n    10.116.1.0/24\n    10.116.3.0/24\n    10.116.12.0/30\n  Routing Information Sources:\n    Gateway          BadPackets BadRoutes  Distance Last Update\n    10.116.12.1               0         0       120    00:00:25\n  Distance: (default is 120)\n",
+    0
+   ],
+   "vtysh -c \"show ip rip\"": [
+    "Codes: K - kernel route, C - connected, L - local, S - static,\n       R - RIP, O - OSPF, I - IS-IS, B - BGP, E - EIGRP, N - NHRP,\n       T - Table, v - VNC, V - VNC-Direct, A - Babel, F - PBR,\n       f - OpenFabric, t - Table-Direct\nSub-codes:\n      (n) - normal, (s) - static, (d) - default, (r) - redistribute,\n      (i) - interface\n\n     Network            Next Hop         Metric From            Tag Time\nC(i) 10.116.1.0/24      0.0.0.0               1 self              0\nR(n) 10.116.2.0/24      10.116.12.1           2 10.116.12.1       0 02:35\nC(i) 10.116.3.0/24      0.0.0.0               1 self              0\nC(i) 10.116.12.0/30     0.0.0.0               1 self              0\n",
+    0
+   ],
+   "vtysh -c \"show ip route\"": [
+    "Codes: K - kernel route, C - connected, L - local, S - static,\n       R - RIP, O - OSPF, I - IS-IS, B - BGP, E - EIGRP, N - NHRP,\n       T - Table, v - VNC, V - VNC-Direct, A - Babel, F - PBR,\n       f - OpenFabric, t - Table-Direct,\n       > - selected route, * - FIB route, q - queued, r - rejected, b - backup\n       t - trapped, o - offload failure\n\nIPv4 unicast VRF default:\nC>* 10.116.1.0/24 is directly connected, eth0, weight 1, 00:00:52\nL>* 10.116.1.140/32 is directly connected, eth0, weight 1, 00:00:52\nR>* 10.116.2.0/24 [120/2] via 10.116.12.1, eth1, weight 1, 00:00:51\nC>* 10.116.3.0/24 is directly connected, eth2, weight 1, 00:00:52\nL>* 10.116.3.215/32 is directly connected, eth2, weight 1, 00:00:52\nC>* 10.116.12.0/30 is directly connected, eth1, weight 1, 00:00:52\nL>* 10.116.12.2/32 is directly connected, eth1, weight 1, 00:00:52\n",
+    0
+   ],
+   "vtysh -c \"show running-config\"": [
+    "Building configuration...\n\nCurrent configuration:\n!\nfrr version 10.3\nfrr defaults traditional\nhostname pas_r1\nlog file /var/log/frr/frr.log\nno ipv6 forwarding\nservice integrated-vtysh-config\n!\nrouter rip\n network 10.116.1.0/24\n network 10.116.3.0/24\n network 10.116.12.0/30\n version 2\nexit\n!\nend\n",
+    0
+   ]
+  },
+  "pas_r2 1": {
+   "ip -j route": [
+    "[{\"dst\":\"10.116.1.0/24\",\"nhid\":6,\"gateway\":\"10.116.12.2\",\"dev\":\"eth1\",\"protocol\":\"rip\",\"metric\":20,\"flags\":[]},{\"dst\":\"10.116.2.0/24\",\"dev\":\"eth0\",\"protocol\":\"kernel\",\"scope\":\"link\",\"prefsrc\":\"10.116.2.74\",\"flags\":[]},{\"dst\":\"10.116.3.0/24\",\"nhid\":6,\"gateway\":\"10.116.12.2\",\"dev\":\"eth1\",\"protocol\":\"rip\",\"metric\":20,\"flags\":[]},{\"dst\":\"10.116.12.0/30\",\"dev\":\"eth1\",\"protocol\":\"kernel\",\"scope\":\"link\",\"prefsrc\":\"10.116.12.1\",\"flags\":[]}]\n",
+    0
+   ],
+   "vtysh -c \"show ip rip status\"": [
+    "Routing Protocol is \"rip\"\n  Sending updates every 30 seconds with +/-50%, next due in 3 seconds\n  Timeout after 180 seconds, garbage collect after 120 seconds\n  Outgoing update filter list for all interface is not set\n  Incoming update filter list for all interface is not set\n  Default redistribution metric is 1\n  Redistributing:\n  Default version control: send version 2, receive version 2 \n    Interface        Send  Recv   Key-chain\n    eth0             2     2      \n    eth1             2     2      \n  Routing for Networks:\n    10.116.2.0/24\n    10.116.12.0/30\n  Routing Information Sources:\n    Gateway          BadPackets BadRoutes  Distance Last Update\n    10.116.12.2               0         0       120    00:00:23\n  Distance: (default is 120)\n",
+    0
+   ],
+   "vtysh -c \"show ip rip\"": [
+    "Codes: K - kernel route, C - connected, L - local, S - static,\n       R - RIP, O - OSPF, I - IS-IS, B - BGP, E - EIGRP, N - NHRP,\n       T - Table, v - VNC, V - VNC-Direct, A - Babel, F - PBR,\n       f - OpenFabric, t - Table-Direct\nSub-codes:\n      (n) - normal, (s) - static, (d) - default, (r) - redistribute,\n      (i) - interface\n\n     Network            Next Hop         Metric From            Tag Time\nR(n) 10.116.1.0/24      10.116.12.2           2 10.116.12.2       0 02:37\nC(i) 10.116.2.0/24      0.0.0.0               1 self              0\nR(n) 10.116.3.0/24      10.116.12.2           2 10.116.12.2       0 02:37\nC(i) 10.116.12.0/30     0.0.0.0               1 self              0\n",
+    0
+   ],
+   "vtysh -c \"show ip route\"": [
+    "Codes: K - kernel route, C - connected, L - local, S - static,\n       R - RIP, O - OSPF, I - IS-IS, B - BGP, E - EIGRP, N - NHRP,\n       T - Table, v - VNC, V - VNC-Direct, A - Babel, F - PBR,\n       f - OpenFabric, t - Table-Direct,\n       > - selected route, * - FIB route, q - queued, r - rejected, b - backup\n       t - trapped, o - offload failure\n\nIPv4 unicast VRF default:\nR>* 10.116.1.0/24 [120/2] via 10.116.12.2, eth1, weight 1, 00:00:50\nC>* 10.116.2.0/24 is directly connected, eth0, weight 1, 00:00:52\nL>* 10.116.2.74/32 is directly connected, eth0, weight 1, 00:00:52\nR>* 10.116.3.0/24 [120/2] via 10.116.12.2, eth1, weight 1, 00:00:50\nC>* 10.116.12.0/30 is directly connected, eth1, weight 1, 00:00:52\nL>* 10.116.12.1/32 is directly connected, eth1, weight 1, 00:00:52\n",
+    0
+   ],
+   "vtysh -c \"show running-config\"": [
+    "Building configuration...\n\nCurrent configuration:\n!\nfrr version 10.3\nfrr defaults traditional\nhostname pas_r2\nlog file /var/log/frr/frr.log\nno ipv6 forwarding\nservice integrated-vtysh-config\n!\nrouter rip\n network 10.116.2.0/24\n network 10.116.12.0/30\n version 2\nexit\n!\nend\n",
+    0
+   ]
+  },
+  "probe 1": {
+   "python3 /usr/local/sbin/rip_probe.py dump": [
+    "{\"errors\": [], \"heartbeat_age\": 0.491, \"interfaces\": {\"eth0\": {\"10.115.12.1\": {\"age\": 22.641, \"auth\": {\"type\": \"none\"}, \"dst\": \"224.0.0.9\", \"entries\": {\"10.115.2.0/24\": {\"age\": 22.641, \"metric\": 1, \"next_hop\": \"0.0.0.0\", \"tag\": 0}, \"10.115.23.0/30\": {\"age\": 22.641, \"metric\": 1, \"next_hop\": \"0.0.0.0\", \"tag\": 0}}, \"packets\": 2, \"requests\": 1, \"unicast\": 0, \"version\": 2}, \"10.115.12.2\": {\"age\": 21.679, \"auth\": {\"type\": \"none\"}, \"dst\": \"224.0.0.9\", \"entries\": {\"10.115.1.0/24\": {\"age\": 21.679, \"metric\": 1, \"next_hop\": \"0.0.0.0\", \"tag\": 0}, \"10.115.13.0/30\": {\"age\": 21.679, \"metric\": 1, \"next_hop\": \"0.0.0.0\", \"tag\": 0}}, \"packets\": 2, \"requests\": 1, \"unicast\": 1, \"version\": 2}}, \"eth1\": {\"10.116.1.140\": {\"age\": 22.515, \"auth\": {\"type\": \"none\"}, \"dst\": \"224.0.0.9\", \"entries\": {\"10.116.12.0/30\": {\"age\": 22.515, \"metric\": 1, \"next_hop\": \"0.0.0.0\", \"tag\": 0}, \"10.116.2.0/24\": {\"age\": 22.515, \"metric\": 2, \"next_hop\": \"0.0.0.0\", \"tag\": 0}, \"10.116.3.0/24\": {\"age\": 22.515, \"metric\": 1, \"next_hop\": \"0.0.0.0\", \"tag\": 0}}, \"packets\": 3, \"requests\": 1, \"unicast\": 0, \"version\": 2}}, \"eth2\": {\"10.116.2.74\": {\"age\": 24.582, \"auth\": {\"type\": \"none\"}, \"dst\": \"224.0.0.9\", \"entries\": {\"10.116.1.0/24\": {\"age\": 24.582, \"metric\": 2, \"next_hop\": \"0.0.0.0\", \"tag\": 0}, \"10.116.12.0/30\": {\"age\": 24.582, \"metric\": 1, \"next_hop\": \"0.0.0.0\", \"tag\": 0}, \"10.116.3.0/24\": {\"age\": 24.582, \"metric\": 2, \"next_hop\": \"0.0.0.0\", \"tag\": 0}}, \"packets\": 3, \"requests\": 1, \"unicast\": 0, \"version\": 2}}, \"eth3\": {\"10.116.3.215\": {\"age\": 22.517, \"auth\": {\"type\": \"none\"}, \"dst\": \"224.0.0.9\", \"entries\": {\"10.116.1.0/24\": {\"age\": 22.517, \"metric\": 1, \"next_hop\": \"0.0.0.0\", \"tag\": 0}, \"10.116.12.0/30\": {\"age\": 22.517, \"metric\": 1, \"next_hop\": \"0.0.0.0\", \"tag\": 0}, \"10.116.2.0/24\": {\"age\": 22.517, \"metric\": 2, \"next_hop\": \"0.0.0.0\", \"tag\": 0}}, \"packets\": 3, \"requests\": 1, \"unicast\": 0, \"version\": 2}}, \"eth4\": {\"10.119.13.1\": {\"age\": 17.539, \"auth\": {\"type\": \"none\"}, \"dst\": \"224.0.0.9\", \"entries\": {\"10.119.12.0/30\": {\"age\": 17.539, \"metric\": 2, \"next_hop\": \"0.0.0.0\", \"tag\": 0}, \"10.119.23.0/30\": {\"age\": 17.539, \"metric\": 1, \"next_hop\": \"0.0.0.0\", \"tag\": 0}, \"10.119.3.0/24\": {\"age\": 17.539, \"metric\": 1, \"next_hop\": \"0.0.0.0\", \"tag\": 0}, \"10.119.34.0/30\": {\"age\": 17.539, \"metric\": 1, \"next_hop\": \"0.0.0.0\", \"tag\": 0}}, \"packets\": 2, \"requests\": 1, \"unicast\": 0, \"version\": 2}, \"10.119.13.2\": {\"age\": 26.531, \"auth\": {\"type\": \"none\"}, \"dst\": \"224.0.0.9\", \"entries\": {\"10.119.1.0/24\": {\"age\": 26.531, \"metric\": 1, \"next_hop\": \"0.0.0.0\", \"tag\": 0}, \"10.119.12.0/30\": {\"age\": 26.531, \"metric\": 1, \"next_hop\": \"0.0.0.0\", \"tag\": 0}, \"10.119.14.0/30\": {\"age\": 26.531, \"metric\": 1, \"next_hop\": \"0.0.0.0\", \"tag\": 0}, \"10.119.23.0/30\": {\"age\": 26.531, \"metric\": 2, \"next_hop\": \"0.0.0.0\", \"tag\": 0}, \"10.119.3.0/24\": {\"age\": 48.535, \"metric\": 3, \"next_hop\": \"0.0.0.0\", \"tag\": 0}, \"10.119.34.0/30\": {\"age\": 26.531, \"metric\": 2, \"next_hop\": \"0.0.0.0\", \"tag\": 0}}, \"packets\": 5, \"requests\": 1, \"unicast\": 1, \"version\": 2}}, \"eth5\": {\"10.120.12.1\": {\"age\": 17.569, \"auth\": {\"auth_len\": 20, \"key_id\": 215, \"type\": \"md5\", \"valid\": true}, \"dst\": \"224.0.0.9\", \"entries\": {\"10.120.2.0/24\": {\"age\": 17.569, \"metric\": 1, \"next_hop\": \"0.0.0.0\", \"tag\": 0}}, \"packets\": 2, \"requests\": 1, \"unicast\": 1, \"version\": 2}, \"10.120.12.2\": {\"age\": 17.567, \"auth\": {\"auth_len\": 20, \"key_id\": 215, \"type\": \"md5\", \"valid\": true}, \"dst\": \"224.0.0.9\", \"entries\": {\"10.120.1.0/24\": {\"age\": 17.567, \"metric\": 1, \"next_hop\": \"0.0.0.0\", \"tag\": 0}}, \"packets\": 2, \"requests\": 1, \"unicast\": 0, \"version\": 2}}}, \"uptime\": 52.722}\n",
+    0
+   ]
+  },
+  "red_h2 1": {
+   "ping -c 2 -w 3 10.118.56.61": [
+    "PING 10.118.56.61 (10.118.56.61) 56(84) bytes of data.\nFrom 10.118.2.171 icmp_seq=1 Destination Net Unreachable\n\n--- 10.118.56.61 ping statistics ---\n1 packets transmitted, 0 received, +1 errors, 100% packet loss, time 0ms\n\n",
+    1
+   ]
+  },
+  "red_r2 1": {
+   "ip -j route": [
+    "[{\"dst\":\"10.118.2.0/24\",\"dev\":\"eth0\",\"protocol\":\"kernel\",\"scope\":\"link\",\"prefsrc\":\"10.118.2.171\",\"flags\":[]},{\"dst\":\"10.118.3.0/24\",\"nhid\":6,\"gateway\":\"10.118.23.2\",\"dev\":\"eth1\",\"protocol\":\"rip\",\"metric\":20,\"flags\":[]},{\"dst\":\"10.118.23.0/30\",\"dev\":\"eth1\",\"protocol\":\"kernel\",\"scope\":\"link\",\"prefsrc\":\"10.118.23.1\",\"flags\":[]}]\n",
+    0
+   ],
+   "vtysh -c \"show ip rip status\"": [
+    "Routing Protocol is \"rip\"\n  Sending updates every 30 seconds with +/-50%, next due in 3 seconds\n  Timeout after 180 seconds, garbage collect after 120 seconds\n  Outgoing update filter list for all interface is not set\n  Incoming update filter list for all interface is not set\n  Default redistribution metric is 1\n  Redistributing:\n  Default version control: send version 2, receive version 2 \n    Interface        Send  Recv   Key-chain\n    eth0             2     2      \n    eth1             2     2      \n  Routing for Networks:\n    10.118.2.0/24\n    10.118.23.0/30\n  Routing Information Sources:\n    Gateway          BadPackets BadRoutes  Distance Last Update\n    10.118.23.2               0         0       120    00:00:25\n  Distance: (default is 120)\n",
+    0
+   ],
+   "vtysh -c \"show ip rip\"": [
+    "Codes: K - kernel route, C - connected, L - local, S - static,\n       R - RIP, O - OSPF, I - IS-IS, B - BGP, E - EIGRP, N - NHRP,\n       T - Table, v - VNC, V - VNC-Direct, A - Babel, F - PBR,\n       f - OpenFabric, t - Table-Direct\nSub-codes:\n      (n) - normal, (s) - static, (d) - default, (r) - redistribute,\n      (i) - interface\n\n     Network            Next Hop         Metric From            Tag Time\nC(i) 10.118.2.0/24      0.0.0.0               1 self              0\nR(n) 10.118.3.0/24      10.118.23.2           2 10.118.23.2       0 02:35\nC(i) 10.118.23.0/30     0.0.0.0               1 self              0\n",
+    0
+   ],
+   "vtysh -c \"show ip route\"": [
+    "Codes: K - kernel route, C - connected, L - local, S - static,\n       R - RIP, O - OSPF, I - IS-IS, B - BGP, E - EIGRP, N - NHRP,\n       T - Table, v - VNC, V - VNC-Direct, A - Babel, F - PBR,\n       f - OpenFabric, t - Table-Direct,\n       > - selected route, * - FIB route, q - queued, r - rejected, b - backup\n       t - trapped, o - offload failure\n\nIPv4 unicast VRF default:\nC>* 10.118.2.0/24 is directly connected, eth0, weight 1, 00:00:51\nL>* 10.118.2.171/32 is directly connected, eth0, weight 1, 00:00:51\nR>* 10.118.3.0/24 [120/2] via 10.118.23.2, eth1, weight 1, 00:00:49\nC>* 10.118.23.0/30 is directly connected, eth1, weight 1, 00:00:51\nL>* 10.118.23.1/32 is directly connected, eth1, weight 1, 00:00:51\n",
+    0
+   ],
+   "vtysh -c \"show running-config\"": [
+    "Building configuration...\n\nCurrent configuration:\n!\nfrr version 10.3\nfrr defaults traditional\nhostname red_r2\nlog file /var/log/frr/frr.log\nno ipv6 forwarding\nservice integrated-vtysh-config\n!\nrouter rip\n network 10.118.2.0/24\n network 10.118.23.0/30\n version 2\nexit\n!\nend\n",
+    0
+   ]
+  },
+  "red_r3 1": {
+   "ip -j route": [
+    "[{\"dst\":\"10.118.2.0/24\",\"nhid\":6,\"gateway\":\"10.118.23.1\",\"dev\":\"eth1\",\"protocol\":\"rip\",\"metric\":20,\"flags\":[]},{\"dst\":\"10.118.3.0/24\",\"dev\":\"eth0\",\"protocol\":\"kernel\",\"scope\":\"link\",\"prefsrc\":\"10.118.3.232\",\"flags\":[]},{\"dst\":\"10.118.23.0/30\",\"dev\":\"eth1\",\"protocol\":\"kernel\",\"scope\":\"link\",\"prefsrc\":\"10.118.23.2\",\"flags\":[]}]\n",
+    0
+   ],
+   "vtysh -c \"show ip rip status\"": [
+    "Routing Protocol is \"rip\"\n  Sending updates every 30 seconds with +/-50%, next due in 6 seconds\n  Timeout after 180 seconds, garbage collect after 120 seconds\n  Outgoing update filter list for all interface is not set\n  Incoming update filter list for all interface is not set\n  Default redistribution metric is 1\n  Redistributing:\n  Default version control: send version 2, receive version 2 \n    Interface        Send  Recv   Key-chain\n    eth0             2     2      \n    eth1             2     2      \n  Routing for Networks:\n    10.118.3.0/24\n    10.118.23.0/30\n  Routing Information Sources:\n    Gateway          BadPackets BadRoutes  Distance Last Update\n    10.118.23.1               0         0       120    00:00:25\n  Distance: (default is 120)\n",
+    0
+   ],
+   "vtysh -c \"show ip rip\"": [
+    "Codes: K - kernel route, C - connected, L - local, S - static,\n       R - RIP, O - OSPF, I - IS-IS, B - BGP, E - EIGRP, N - NHRP,\n       T - Table, v - VNC, V - VNC-Direct, A - Babel, F - PBR,\n       f - OpenFabric, t - Table-Direct\nSub-codes:\n      (n) - normal, (s) - static, (d) - default, (r) - redistribute,\n      (i) - interface\n\n     Network            Next Hop         Metric From            Tag Time\nR(n) 10.118.2.0/24      10.118.23.1           2 10.118.23.1       0 02:35\nC(i) 10.118.3.0/24      0.0.0.0               1 self              0\nC(i) 10.118.23.0/30     0.0.0.0               1 self              0\n",
+    0
+   ],
+   "vtysh -c \"show ip route\"": [
+    "Codes: K - kernel route, C - connected, L - local, S - static,\n       R - RIP, O - OSPF, I - IS-IS, B - BGP, E - EIGRP, N - NHRP,\n       T - Table, v - VNC, V - VNC-Direct, A - Babel, F - PBR,\n       f - OpenFabric, t - Table-Direct,\n       > - selected route, * - FIB route, q - queued, r - rejected, b - backup\n       t - trapped, o - offload failure\n\nIPv4 unicast VRF default:\nR>* 10.118.2.0/24 [120/2] via 10.118.23.1, eth1, weight 1, 00:00:50\nC>* 10.118.3.0/24 is directly connected, eth0, weight 1, 00:00:51\nL>* 10.118.3.232/32 is directly connected, eth0, weight 1, 00:00:51\nC>* 10.118.23.0/30 is directly connected, eth1, weight 1, 00:00:51\nL>* 10.118.23.2/32 is directly connected, eth1, weight 1, 00:00:51\n",
+    0
+   ],
+   "vtysh -c \"show running-config\"": [
+    "Building configuration...\n\nCurrent configuration:\n!\nfrr version 10.3\nfrr defaults traditional\nhostname red_r3\nlog file /var/log/frr/frr.log\nno ipv6 forwarding\nservice integrated-vtysh-config\n!\nrouter rip\n network 10.118.3.0/24\n network 10.118.23.0/30\n version 2\nexit\n!\nend\n",
+    0
+   ]
+  },
+  "sec_r1 1": {
+   "ip -j route": [
+    "[{\"dst\":\"10.120.1.0/24\",\"dev\":\"eth0\",\"protocol\":\"kernel\",\"scope\":\"link\",\"prefsrc\":\"10.120.1.191\",\"flags\":[]},{\"dst\":\"10.120.2.0/24\",\"nhid\":6,\"gateway\":\"10.120.12.1\",\"dev\":\"eth1\",\"protocol\":\"rip\",\"metric\":20,\"flags\":[]},{\"dst\":\"10.120.12.0/30\",\"dev\":\"eth1\",\"protocol\":\"kernel\",\"scope\":\"link\",\"prefsrc\":\"10.120.12.2\",\"flags\":[]}]\n",
+    0
+   ],
+   "vtysh -c \"show ip rip status\"": [
+    "Routing Protocol is \"rip\"\n  Sending updates every 30 seconds with +/-50%, next due in 10 seconds\n  Timeout after 180 seconds, garbage collect after 120 seconds\n  Outgoing update filter list for all interface is not set\n  Incoming update filter list for all interface is not set\n  Default redistribution metric is 1\n  Redistributing:\n  Default version control: send version 2, receive version 2 \n    Interface        Send  Recv   Key-chain\n    eth0             2     2      \n    eth1             2     2      RIPKEYS\n  Routing for Networks:\n    10.120.1.0/24\n    10.120.12.0/30\n  Routing Information Sources:\n    Gateway          BadPackets BadRoutes  Distance Last Update\n    10.120.12.1               0         0       120    00:00:18\n  Distance: (default is 120)\n",
+    0
+   ],
+   "vtysh -c \"show ip rip\"": [
+    "Codes: K - kernel route, C - connected, L - local, S - static,\n       R - RIP, O - OSPF, I - IS-IS, B - BGP, E - EIGRP, N - NHRP,\n       T - Table, v - VNC, V - VNC-Direct, A - Babel, F - PBR,\n       f - OpenFabric, t - Table-Direct\nSub-codes:\n      (n) - normal, (s) - static, (d) - default, (r) - redistribute,\n      (i) - interface\n\n     Network            Next Hop         Metric From            Tag Time\nC(i) 10.120.1.0/24      0.0.0.0               1 self              0\nR(n) 10.120.2.0/24      10.120.12.1           2 10.120.12.1       0 02:42\nC(i) 10.120.12.0/30     0.0.0.0               1 self              0\n",
+    0
+   ],
+   "vtysh -c \"show ip route\"": [
+    "Codes: K - kernel route, C - connected, L - local, S - static,\n       R - RIP, O - OSPF, I - IS-IS, B - BGP, E - EIGRP, N - NHRP,\n       T - Table, v - VNC, V - VNC-Direct, A - Babel, F - PBR,\n       f - OpenFabric, t - Table-Direct,\n       > - selected route, * - FIB route, q - queued, r - rejected, b - backup\n       t - trapped, o - offload failure\n\nIPv4 unicast VRF default:\nC>* 10.120.1.0/24 is directly connected, eth0, weight 1, 00:00:50\nL>* 10.120.1.191/32 is directly connected, eth0, weight 1, 00:00:50\nR>* 10.120.2.0/24 [120/2] via 10.120.12.1, eth1, weight 1, 00:00:48\nC>* 10.120.12.0/30 is directly connected, eth1, weight 1, 00:00:50\nL>* 10.120.12.2/32 is directly connected, eth1, weight 1, 00:00:50\n",
+    0
+   ],
+   "vtysh -c \"show running-config\"": [
+    "Building configuration...\n\nCurrent configuration:\n!\nfrr version 10.3\nfrr defaults traditional\nhostname sec_r1\nlog file /var/log/frr/frr.log\nno ipv6 forwarding\nservice integrated-vtysh-config\n!\nkey chain RIPKEYS\n key 215\n  key-string 1Y5iGRQiL0zw\n exit\nexit\n!\ninterface eth1\n ip rip authentication key-chain RIPKEYS\n ip rip authentication mode md5\nexit\n!\nrouter rip\n network 10.120.1.0/24\n network 10.120.12.0/30\n version 2\nexit\n!\nend\n",
+    0
+   ]
+  },
+  "sec_r2 1": {
+   "ip -j route": [
+    "[{\"dst\":\"10.120.1.0/24\",\"nhid\":6,\"gateway\":\"10.120.12.2\",\"dev\":\"eth1\",\"protocol\":\"rip\",\"metric\":20,\"flags\":[]},{\"dst\":\"10.120.2.0/24\",\"dev\":\"eth0\",\"protocol\":\"kernel\",\"scope\":\"link\",\"prefsrc\":\"10.120.2.139\",\"flags\":[]},{\"dst\":\"10.120.12.0/30\",\"dev\":\"eth1\",\"protocol\":\"kernel\",\"scope\":\"link\",\"prefsrc\":\"10.120.12.1\",\"flags\":[]}]\n",
+    0
+   ],
+   "vtysh -c \"show ip rip status\"": [
+    "Routing Protocol is \"rip\"\n  Sending updates every 30 seconds with +/-50%, next due in 16 seconds\n  Timeout after 180 seconds, garbage collect after 120 seconds\n  Outgoing update filter list for all interface is not set\n  Incoming update filter list for all interface is not set\n  Default redistribution metric is 1\n  Redistributing:\n  Default version control: send version 2, receive version 2 \n    Interface        Send  Recv   Key-chain\n    eth0             2     none    \n    eth1             2     2      RIPKEYS\n  Routing for Networks:\n    10.120.2.0/24\n    10.120.12.0/30\n  Passive Interface(s):\n    eth0\n  Routing Information Sources:\n    Gateway          BadPackets BadRoutes  Distance Last Update\n    10.120.2.58              25         0       120    00:00:01\n    10.120.12.2               0         0       120    00:00:18\n  Distance: (default is 120)\n",
+    0
+   ],
+   "vtysh -c \"show ip rip\"": [
+    "Codes: K - kernel route, C - connected, L - local, S - static,\n       R - RIP, O - OSPF, I - IS-IS, B - BGP, E - EIGRP, N - NHRP,\n       T - Table, v - VNC, V - VNC-Direct, A - Babel, F - PBR,\n       f - OpenFabric, t - Table-Direct\nSub-codes:\n      (n) - normal, (s) - static, (d) - default, (r) - redistribute,\n      (i) - interface\n\n     Network            Next Hop         Metric From            Tag Time\nR(n) 10.120.1.0/24      10.120.12.2           2 10.120.12.2       0 02:42\nC(i) 10.120.2.0/24      0.0.0.0               1 self              0\nC(i) 10.120.12.0/30     0.0.0.0               1 self              0\n",
+    0
+   ],
+   "vtysh -c \"show ip route\"": [
+    "Codes: K - kernel route, C - connected, L - local, S - static,\n       R - RIP, O - OSPF, I - IS-IS, B - BGP, E - EIGRP, N - NHRP,\n       T - Table, v - VNC, V - VNC-Direct, A - Babel, F - PBR,\n       f - OpenFabric, t - Table-Direct,\n       > - selected route, * - FIB route, q - queued, r - rejected, b - backup\n       t - trapped, o - offload failure\n\nIPv4 unicast VRF default:\nR>* 10.120.1.0/24 [120/2] via 10.120.12.2, eth1, weight 1, 00:00:48\nC>* 10.120.2.0/24 is directly connected, eth0, weight 1, 00:00:50\nL>* 10.120.2.139/32 is directly connected, eth0, weight 1, 00:00:50\nC>* 10.120.12.0/30 is directly connected, eth1, weight 1, 00:00:50\nL>* 10.120.12.1/32 is directly connected, eth1, weight 1, 00:00:50\n",
+    0
+   ],
+   "vtysh -c \"show running-config\"": [
+    "Building configuration...\n\nCurrent configuration:\n!\nfrr version 10.3\nfrr defaults traditional\nhostname sec_r2\nlog file /var/log/frr/frr.log\nno ipv6 forwarding\nservice integrated-vtysh-config\n!\nkey chain RIPKEYS\n key 215\n  key-string 1Y5iGRQiL0zw\n exit\nexit\n!\ninterface eth0\n ip rip receive version none\nexit\n!\ninterface eth1\n ip rip authentication key-chain RIPKEYS\n ip rip authentication mode md5\nexit\n!\nrouter rip\n network 10.120.2.0/24\n network 10.120.12.0/30\n passive-interface eth0\n version 2\nexit\n!\nend\n",
+    0
+   ]
+  }
+ },
+ "total": [
+  18.0,
+  0.0
+ ]
+}
