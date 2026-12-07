@@ -71,6 +71,19 @@
 #                                        neither has 100, the default (the whole host).  A share changed
 #                                        since with `sre-web-tool usable-capacity` holds until this value
 #                                        changes
+#   ROOM_OCCUPIED_CHECKS none            when the hosts of a room or one machine report themselves
+#                                        occupied (no new web project there, the users logged in there
+#                                        apart), "<room|machine>=<check>" pairs, the check being sessions
+#                                        (a local login session), projects (projects of the Qt GUI), both
+#                                        or never ("srv=never s3=sessions"): occupied_check = "<check>" in
+#                                        agent-<name>.toml.  E.g. never on a server whose local projects
+#                                        must not keep the web projects away, sessions to keep them away
+#                                        only while somebody is logged in at its console.  The keys are
+#                                        read as those of ROOM_PRIORITIES (the machine before its room); a
+#                                        host named by neither gets no line (the occupied_check of its
+#                                        shared agent.toml, else both).  The shared agent.toml of a host
+#                                        that gets the line must have no occupied_check line (a key given
+#                                        twice is refused: the agent does not start)
 #   DOMAIN              none             when set, DNS:<name>.<DOMAIN> is a SAN of the certificate too
 #   PORTAL_ADDRESS      none             when set, allowed_clients = ["<it>"] in agent-<name>.toml
 #   TLS_DIR_ON_HOSTS    /etc/sreweb/tls  where the hosts and the portal keep the files (the paths
@@ -95,16 +108,16 @@
 #                                         [pool] TLS lines in its header
 #   agent-<name>.toml                     the host-specific lines of the agent.toml of that host (listen =
 #                                         "<ip>:AGENT_PORT", token, tls_*, allowed_clients, allow_power_off,
-#                                         allow_local_drain, allow_power_off_when_disabled;
+#                                         allow_local_drain, allow_power_off_when_disabled, occupied_check;
 #                                         the shared agent.toml must then have no listen line)
 # Every run computes hosts.toml and every agent-<name>.toml from the variables of the moment (REGEXP /
 # ROOMS / DISABLED_ROOMS / INSTRUCTOR_ROOMS / INSTRUCTOR_MACHINES / ROOM_PRIORITIES / ROOM_USABLE_CAPACITIES /
-# POWER / LOCAL_DRAIN / POWER_OFF_WHEN_DISABLED... may change at any time)
+# ROOM_OCCUPIED_CHECKS / POWER / LOCAL_DRAIN / POWER_OFF_WHEN_DISABLED... may change at any time)
 # and compares them with the files of the previous run: a file whose content did not change is left
 # as it is (its date too), the others are replaced, and what changed is printed per host (hosts.toml:
 # enabled, instructors_only, priority, total_usable_capacity, url, max_projects, mac, power;
 # agent-<name>.toml: listen, tls_*,
-# allowed_clients, allow_power_off, allow_local_drain, allow_power_off_when_disabled), with the new hosts
+# allowed_clients, allow_power_off, allow_local_drain, allow_power_off_when_disabled, occupied_check), with the new hosts
 # and those no longer selected (their entry is
 # dropped, their files are left in OUT_DIR); the last line says whether hosts.toml and which
 # agent-<name>.toml are to deploy again.  The CA and the portal's certificate are made once and kept.
@@ -139,6 +152,10 @@ priority_of() {   # priority_of NAME ROOM: the priority ("group:order") ROOM_PRI
 usable_capacity_of() {   # usable_capacity_of NAME ROOM: the percentage ROOM_USABLE_CAPACITIES gives the host NAME
                          # (lower-cased) of ROOM: that of its name, else of its room, else 100
     pair_value "$ROOM_USABLE_CAPACITIES" "$1" || pair_value "$ROOM_USABLE_CAPACITIES" "$2" || printf '100'
+}
+occupied_check_of() {   # occupied_check_of NAME ROOM: the occupied_check ROOM_OCCUPIED_CHECKS gives the host NAME
+                        # (lower-cased) of ROOM: that of its name, else of its room, else "" (no line)
+    pair_value "$ROOM_OCCUPIED_CHECKS" "$1" || pair_value "$ROOM_OCCUPIED_CHECKS" "$2" || true
 }
 entries_of() {   # entries_of FILE: the [[hosts]] entries of a hosts.toml, one line each, to compare two runs:
                  # "name;url;token;max_projects;mac;power;enabled;instructors_only;priority;total_usable_capacity"
@@ -186,7 +203,7 @@ agent_changes() {   # agent_changes OLD NEW [ignore_token]: the keys whose line 
     local key o n changes="" token_differs=false
     cmp -s "$1" "$2" && return 0
     for key in listen token tls_cert tls_key tls_ca allowed_clients allow_power_off allow_local_drain \
-               allow_power_off_when_disabled; do
+               allow_power_off_when_disabled occupied_check; do
         o=$(grep "^$key = " "$1" || true); n=$(grep "^$key = " "$2" || true)
         [ "$o" != "$n" ] || continue
         if [ "$key" = token ]; then
@@ -224,6 +241,7 @@ INSTRUCTOR_ROOMS="${INSTRUCTOR_ROOMS:-}"
 INSTRUCTOR_MACHINES="${INSTRUCTOR_MACHINES:-}"
 ROOM_PRIORITIES="${ROOM_PRIORITIES:-}"
 ROOM_USABLE_CAPACITIES="${ROOM_USABLE_CAPACITIES:-}"
+ROOM_OCCUPIED_CHECKS="${ROOM_OCCUPIED_CHECKS:-}"
 DOMAIN="${DOMAIN:-}"
 PORTAL_ADDRESS="${PORTAL_ADDRESS:-}"
 TLS_DIR_ON_HOSTS="${TLS_DIR_ON_HOSTS:-/etc/sreweb/tls}"
@@ -249,6 +267,7 @@ ROOMS=$(lower "$ROOMS"); DISABLED_ROOMS=$(lower "$DISABLED_ROOMS")
 INSTRUCTOR_ROOMS=$(lower "$INSTRUCTOR_ROOMS"); INSTRUCTOR_MACHINES=$(lower "$INSTRUCTOR_MACHINES")
 ROOM_PRIORITIES=$(lower "$ROOM_PRIORITIES")
 ROOM_USABLE_CAPACITIES=$(lower "$ROOM_USABLE_CAPACITIES")
+ROOM_OCCUPIED_CHECKS=$(lower "$ROOM_OCCUPIED_CHECKS")
 # <room|machine>=<group>:<order> (or <room|machine>=<order>, in group 0), integers written without a
 # leading zero from -9999 to 9999, a key once
 priority_int='(0|-?[1-9][0-9]{0,3})'
@@ -266,6 +285,14 @@ for pair in $ROOM_USABLE_CAPACITIES; do
     [[ $pair =~ $capacity_re ]] || die "ROOM_USABLE_CAPACITIES: '$pair' is not <room|machine>=<percent> (an integer from 1 to 100)"
     ! in_list "${pair%%=*}" "$capacity_keys" || die "ROOM_USABLE_CAPACITIES: '${pair%%=*}' is given twice"
     capacity_keys="$capacity_keys ${pair%%=*}"
+done
+# <room|machine>=<check>, one of the values of occupied_check in agent.toml, a key once
+occupied_re='^[^=]+=(sessions|projects|both|never)$'
+occupied_keys=""
+for pair in $ROOM_OCCUPIED_CHECKS; do
+    [[ $pair =~ $occupied_re ]] || die "ROOM_OCCUPIED_CHECKS: '$pair' is not <room|machine>=<sessions|projects|both|never>"
+    ! in_list "${pair%%=*}" "$occupied_keys" || die "ROOM_OCCUPIED_CHECKS: '${pair%%=*}' is given twice"
+    occupied_keys="$occupied_keys ${pair%%=*}"
 done
 if [ -n "$ROOMS" ]; then
     for room in $DISABLED_ROOMS; do
@@ -319,11 +346,15 @@ selected_names=$(printf '%s\n' "$hosts" | cut -d';' -f1 | tr '[:upper:]' '[:lowe
 for machine in $INSTRUCTOR_MACHINES; do
     in_list "$machine" "$selected_names" || warn "instructor machine '$machine' is not one of the selected hosts: ignored"
 done
-# a key of ROOM_PRIORITIES / ROOM_USABLE_CAPACITIES names a selected host or the room of one
+# a key of ROOM_PRIORITIES / ROOM_USABLE_CAPACITIES / ROOM_OCCUPIED_CHECKS names a selected host or the room of one
 selected_rooms=$(printf '%s\n' "$hosts" | cut -d';' -f4 | awk 'NF && !seen[$0]++' | tr '\n' ' ')
 selected_rooms=${selected_rooms% }
-for var in ROOM_PRIORITIES ROOM_USABLE_CAPACITIES; do
-    keys=$priority_keys; [ "$var" = ROOM_PRIORITIES ] || keys=$capacity_keys
+for var in ROOM_PRIORITIES ROOM_USABLE_CAPACITIES ROOM_OCCUPIED_CHECKS; do
+    case "$var" in
+        ROOM_PRIORITIES) keys=$priority_keys;;
+        ROOM_USABLE_CAPACITIES) keys=$capacity_keys;;
+        *) keys=$occupied_keys;;
+    esac
     for key in $keys; do
         in_list "$key" "$selected_names" || in_list "$key" "$selected_rooms" \
             || warn "$var: '$key' is neither a room of the selected hosts${selected_rooms:+ ($selected_rooms)} nor one of these hosts: ignored"
@@ -388,6 +419,7 @@ while IFS=';' read -r name ip mac room; do
     power=false; [ "$POWER" != true ] || power=true
     priority=$(priority_of "$(lower "$name")" "$room")
     share=$(usable_capacity_of "$(lower "$name")" "$room")
+    occupied_check=$(occupied_check_of "$(lower "$name")" "$room")
     entry="$name;https://$ip:$AGENT_PORT;$token;$MAX_PROJECTS;$mac;$power;$enabled;$instructors_only;$priority;$share"
     new_entries="$new_entries$entry
 "
@@ -420,6 +452,10 @@ while IFS=';' read -r name ip mac room; do
         if [ "$POWER" = true ]; then echo "allow_power_off = true"; fi
         if [ "$LOCAL_DRAIN" = true ]; then echo "allow_local_drain = true"; fi
         if [ "$POWER_OFF_WHEN_DISABLED" = true ]; then echo "allow_power_off_when_disabled = true"; fi
+        if [ -n "$occupied_check" ]; then
+            echo "# occupied_check (ROOM_OCCUPIED_CHECKS): the shared agent.toml must have no occupied_check line."
+            echo "occupied_check = \"$occupied_check\""
+        fi
     } > "$agent_toml.tmp")
     # the agent file is replaced only when its content changed; what changed since the previous run
     # is reported per host (nothing on the first run, when everything is new)

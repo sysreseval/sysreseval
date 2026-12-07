@@ -1711,12 +1711,14 @@ get `instructors_only = true`) and `INSTRUCTOR_MACHINES` (the names of the hosts
 their own, whatever their room), `ROOM_PRIORITIES` (`"z=0:1 h=1:0"`: the `priority`, `group:order`, of
 the hosts of a room, `0:0` for a host it does not name; see *Priorities*), `ROOM_USABLE_CAPACITIES`
 (`"z=80 h=50"`: the `total_usable_capacity`, a percentage, of the hosts of a room, `100` for a host it
-does not name; see *The load of a host*), `TLS_DIR_ON_HOSTS` (`/etc/sreweb/tls`,
+does not name; see *The load of a host*), `ROOM_OCCUPIED_CHECKS` (`"srv=never s3=sessions"`: the
+`occupied_check` of the agents of a room, `sessions`, `projects`, `both` or `never`, no line for a host
+it does not name; see *Occupied hosts*), `TLS_DIR_ON_HOSTS` (`/etc/sreweb/tls`,
 the paths written in the files) and `CA_KEY` / `CA_CRT` (both set: an existing CA copied into
 `OUT_DIR` instead of a new one, so that the hosts of a new `OUT_DIR` are signed by the CA the
 portal already knows; refused when `OUT_DIR` holds another CA) are optional.
 
-A key of `ROOM_PRIORITIES` and `ROOM_USABLE_CAPACITIES` is a room or a single machine: the name of
+A key of `ROOM_PRIORITIES`, `ROOM_USABLE_CAPACITIES` and `ROOM_OCCUPIED_CHECKS` is a room or a single machine: the name of
 a selected host (as in the list, any case) is that machine, any other key a room. A host takes the
 value of its own name, else that of its room, whatever the order of the pairs: with
 `ROOM_PRIORITIES="a=50 a3=35 b=10"` the host `a3` gets `0:35` and the other hosts of room `a` `0:50`.
@@ -1732,9 +1734,9 @@ the CA and the portal's client certificate once, then per host a key and a certi
   lines of `web.toml` in its header; a file of `web.d/` (`import = ["web.d"]`) or pasted at the
   end of `web.toml`;
 - `agent-<name>.toml`: the host-specific lines of that host's `agent.toml` (`listen = "<ip>:8451"`,
-  `token`, `tls_*`, and `allowed_clients` / `allow_power_off` / `allow_local_drain` when asked), to complete with the
+  `token`, `tls_*`, and `allowed_clients` / `allow_power_off` / `allow_local_drain` / `occupied_check` when asked), to complete with the
   example file, whose own `listen` and `token` lines are then removed (a key given twice is
-  refused).
+  refused: the shared file of a host that gets an `occupied_check` line must have none either).
 
 Copy `<name>.crt`, `<name>.key` and `ca.crt` to `TLS_DIR_ON_HOSTS` of each host, and `ca.crt`,
 `portal.crt`, `portal.key` to the portal's. Every run computes `hosts.toml` and the agent files
@@ -1812,7 +1814,13 @@ enabled systemd unit on every host (boot → agent up → the portal sees it).
 
 **Occupied hosts.** The agent reports `occupied` when a local login session exists (`loginctl`,
 `who` as a fallback) or when projects of the Qt GUI run on the host; the portal places nothing
-there and never powers it off. The web projects already running there continue. One exception,
+there and never powers it off. The web projects already running there continue. What counts is
+the `occupied_check` of each agent: on a server whose local projects must not keep the web
+projects away, set `occupied_check = "never"` in its `agent.toml` (`"sessions"` keeps them away
+only while somebody is logged in at its console), by hand or with `ROOM_OCCUPIED_CHECKS` of
+`make-web-hosts.sh`. Its local projects still count against its `max_projects` (and in its
+measured memory with `capacity = "resources"`), and a host with any project is never powered
+off. One exception,
 `follow_local_sessions` (`true` by default): the user logged in at the keyboard of a pool host
 gets their new projects on that host, whatever its load, so that a student working at a
 classroom workstation uses their own machine through the web too. The agent names the sessions

@@ -2,7 +2,8 @@
 directory: the selection by REGEXP / ROOMS and the order of the entries, the disabled and the
 reserved hosts (DISABLED_ROOMS, INSTRUCTOR_ROOMS, INSTRUCTOR_MACHINES), the priorities of the rooms
 and of single machines (ROOM_PRIORITIES), the share of their hosts the projects may fill
-(ROOM_USABLE_CAPACITIES, rooms and machines too), the TLS material and its SANs, the tokens,
+(ROOM_USABLE_CAPACITIES, rooms and machines too), the occupied_check of their agents
+(ROOM_OCCUPIED_CHECKS, rooms and machines too), the TLS material and its SANs, the tokens,
 hosts.toml and agent-<name>.toml loaded by sreweb.config, the plain rerun against --keep, the
 change report of a second run, an existing CA, the errors."""
 import os
@@ -290,6 +291,48 @@ class TestSelection:
         assert ("make-web-hosts: ROOM_PRIORITIES: 'h' is neither a room of the selected hosts "
                 'nor one of these hosts: ignored') in result.stderr
 
+    def test_room_occupied_checks(self, site):
+        """ROOM_OCCUPIED_CHECKS: ``occupied_check = "<check>"`` in the agent file of the hosts of
+        the rooms and machines it names (any case, the machine before its room), no line for the
+        others, nothing in hosts.toml; the file loads in the agent's configuration when the shared
+        agent.toml has no such line, and is refused when it has one; a key that is neither a room
+        nor a host is reported; a second run reports the agent files that changed, and only them."""
+        result = site.run(env={'ROOM_OCCUPIED_CHECKS': 's=never H0=sessions h=projects z=both',
+                               'TLS_DIR_ON_HOSTS': str(site.out)})
+        assert [site.agent(name).get('occupied_check') for name in SELECTED] == [None, None, 'projects', 'sessions', 'never']
+        assert ("make-web-hosts: ROOM_OCCUPIED_CHECKS: 'z' is neither a room of the selected hosts (a h s) "
+                'nor one of these hosts: ignored') in result.stderr
+        header, entries = (site.out / 'hosts.toml').read_text().split('\n[[hosts]]', 1)
+        assert 'occupied' not in entries and 'never' not in header      # (the path of tmp_path names the test)
+        assert 'the shared agent.toml must have no occupied_check line' in (site.out / 'agent-h0.toml').read_text()
+        # the agent file of h0 imported by a shared agent.toml: without the key, then with it
+        etc = site.dir / 'etc'
+        (etc / 'agent.d').mkdir(parents=True)
+        shutil.copy(site.out / 'agent-h0.toml', etc / 'agent.d' / 'host.toml')
+        (etc / 'agent.toml').write_text('import = ["agent.d"]\nmax_idle = "2h"\n')
+        assert load_agent_config(etc / 'agent.toml').occupied_check == 'sessions'
+        (etc / 'agent.toml').write_text('import = ["agent.d"]\noccupied_check = "both"\n')
+        with pytest.raises(ConfigError, match='occupied_check is also given'):
+            load_agent_config(etc / 'agent.toml')
+        # the room h to never: the agent files of h01 alone change (h0 keeps its own), hosts.toml stays
+        hosts_before = (site.out / 'hosts.toml').read_text()
+        result = site.run('--keep', env={'ROOM_OCCUPIED_CHECKS': 's=never h0=sessions h=never',
+                                         'TLS_DIR_ON_HOSTS': str(site.out)})
+        lines = result.stdout.splitlines()
+        assert [line for line in lines if line.startswith('make-web-hosts: ') and '.toml: ' in line] == [
+            'make-web-hosts: h01: agent-h01.toml: occupied_check']
+        assert lines[-1] == ('make-web-hosts: hosts.toml unchanged; agent-<name>.toml changed for h01, '
+                             'to deploy on those hosts')
+        assert (site.out / 'hosts.toml').read_text() == hosts_before
+        assert site.agent('h01')['occupied_check'] == 'never'
+        # the variable gone: the line leaves the three files, each reported
+        result = site.run('--keep', env={'TLS_DIR_ON_HOSTS': str(site.out)})
+        lines = result.stdout.splitlines()
+        assert [line for line in lines if line.startswith('make-web-hosts: ') and '.toml: ' in line] == [
+            f'make-web-hosts: {name}: agent-{name}.toml: occupied_check' for name in ('h01', 'h0', 'S0')]
+        assert not any('occupied_check' in site.agent(name) for name in SELECTED)
+        assert 'shared agent.toml must have no occupied_check' not in (site.out / 'agent-h0.toml').read_text()
+
     def test_names_not_selected_are_reported(self, site):
         result = site.run(env={'ROOMS': 'a', 'DISABLED_ROOMS': 'h', 'INSTRUCTOR_ROOMS': 's', 'INSTRUCTOR_MACHINES': 's0 a02 nope'})
         assert "disabled room 'h' is not in ROOMS (a)" in result.stderr
@@ -477,6 +520,13 @@ class TestErrors:
         ({'ROOM_USABLE_CAPACITIES': 'a=12.5'}, [], "ROOM_USABLE_CAPACITIES: 'a=12.5' is not <room|machine>=<percent>"),
         ({'ROOM_USABLE_CAPACITIES': 'a=50%'}, [], "ROOM_USABLE_CAPACITIES: 'a=50%' is not <room|machine>=<percent>"),
         ({'ROOM_USABLE_CAPACITIES': 'a=50 h=60 A=70'}, [], "ROOM_USABLE_CAPACITIES: 'a' is given twice"),
+        ({'ROOM_OCCUPIED_CHECKS': 's'}, [],
+         "ROOM_OCCUPIED_CHECKS: 's' is not <room|machine>=<sessions|projects|both|never>"),
+        ({'ROOM_OCCUPIED_CHECKS': 'a=never s=off'}, [],
+         "ROOM_OCCUPIED_CHECKS: 's=off' is not <room|machine>=<sessions|projects|both|never>"),
+        ({'ROOM_OCCUPIED_CHECKS': 's=never='}, [],
+         "ROOM_OCCUPIED_CHECKS: 's=never=' is not <room|machine>=<sessions|projects|both|never>"),
+        ({'ROOM_OCCUPIED_CHECKS': 's=never S=both'}, [], "ROOM_OCCUPIED_CHECKS: 's' is given twice"),
     ])
     def test_variables(self, site, env, unset, message):
         result = site.run(env=env, unset=unset, check=False)
