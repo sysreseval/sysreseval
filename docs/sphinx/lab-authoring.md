@@ -2165,6 +2165,31 @@ from ntp import (get_chrony_snapshot, parse_snapshot, snapshot_cmd, ntp_probe_ch
 
 The machines that run chrony take the image `sysreseval/netdev13` (`images/netdev13/Dockerfile`, base13 + FRR, chrony 4.6...) with `'weight': 1` (no FRR runs), and must never be privileged: the clock of a container is the clock of the host (Linux has no time namespace for `CLOCK_REALTIME`), a non-privileged Kathara machine lacks `CAP_SYS_TIME` (chronyd without `-x` stops on `adjtimex(0x8001) failed : Operation not permitted`), a privileged one would let a chronyd steer the host's clock. With `-x`, chronyd measures, selects (a falseticker is marked `x`, an unsynchronised server `?`), serves (LI = 3 while unsynchronised, `local stratum` answers at once), authenticates with symmetric keys (`SK`) and NTS (the server key must be readable by `_chrony`, otherwise the TLS handshake of the client fails) exactly as on a real host. Verified on Debian 13 (s17, 2026-11-23): Debian's unit runs chronyd as `User=_chrony` under a sandbox the systemctl stand-in of base13 cannot start, and its init script could not stop a daemon of another user (`--exec` reads `/proc/<pid>/exe`, unreadable without `CAP_SYS_PTRACE`): the image replaces the unit and stops by `--name`; a chronyd starting without a drift file knows its frequency to ±1000000 ppm and, once synchronised, announces a root dispersion growing by one second per second for about a minute, during which its clients and `chronyd -Q` reject it (the image and the lab seed the drift file); `chronyd -Q` works beside a running chronyd and several run in parallel with their own `pidfile`; `ratelimit interval 1 burst 4` answered 12 of 30 requests sent every 50 ms; `tcpdump -v` decodes NTP (a chrony client puts a random transmit timestamp). Example: `lab/sre/_DRAFT_misc/ntp.py`.
 
+### Process journal helpers (from `/opt/sre/lib/proc_journal.py`)
+
+For a lab that grades a sequence of actions undone later (a terminal killed, a program started again, a shell
+killed and its job left to PID 1): what an evaluation sees at its own time is not enough, so two recorders run in
+the machine and the grader reads their history.
+
+```python
+from proc_journal import (install, start_cmd, get_timeline, Timeline, STARTING, same_terminal, is_kill, is_tree,
+                          finds, shows_tty, counts_own, is_exactly, runs, written_to, normalize_text,
+                          session_files, session_prepare_cmd, session_cmd)
+```
+
+| Function | Returns / does |
+|----------|----------------|
+| `install(ns, machine, user, step=1)` | in a state (`initial`): the journal program (`/usr/local/sbin/sre-proc-journal`, stdlib Python) and the hook (`/etc/sre-proc-hook.bash`, sourced by `/etc/bash.bashrc`), the directory `/var/lib/sre-proc` with the command log owned by *user*; on *step* + 1 the journal started as root by `start_cmd(user)` (`setsid -f`, output to `/dev/null`; one instance per file, a second start is a no-op) |
+| the journal | every 0.2 s the processes of *user* in `/proc`, as JSON lines in `journal.jsonl`: `new` once seen by two scans (pid, start time from the kernel, ppid, pgid, sid, `pts/N`, `fg` = in the foreground group of its terminal, stopped, comm, argv), `chg` when ppid, terminal, argv or the stopped state change, `end` (a zombie counts as gone) |
+| the command log | a `PROMPT_COMMAND` function of the interactive shells of the accounts of uid ≥ 1000 that may write the log: one line per command typed, written at the next prompt (`EPOCHREALTIME`, `$$`, `$PPID`, the terminal, `$?`, the text); `HISTCONTROL` / `HISTIGNORE` emptied at each prompt and `HISTFILE` emptied, so that a repeated command or one starting with a space is logged and the first prompt logs nothing |
+| `get_timeline(grade, machine)` / `Timeline.from_output(text)` | one test (`journal_cmd()`), its output in the archive: `procs` (`Proc`: `program`, `alive_at(t)`, `ppid_at(t)`, `tty_at(t)`, `option('-name')`, `stops()`), `commands` (`Command`: `t`, `shell`, `tty`, `status`, `text`); `xterms(name)` (`-name`, else `-T` / `-title`), `shells_of(xterm)`, `owner_of_tty(tty, t)` (the pseudo-terminal numbers are reused: time-aware), `terminal_at(tty, t)` / `terminal_of(proc)` / `command_terminal(cmd)` (an xterm, `STARTING` for another terminal, `None` without one), `started_by_shell_of(proc, terminal)`, `commands_in([terminals])`, `parent(proc)`, `died_near(proc, t)` (an end within 3 s around the prompt of a command) |
+| `is_kill`, `is_tree`, `finds(text, name)`, `shows_tty(text, *names)`, `counts_own(text, user)`, `is_exactly(text, *words)`, `runs(text, *programs)`, `written_to(text)` | families of commands read from a command line (`shlex` words, simple commands split at `|`, `;`, `&&`, `&`; a small parser of the ps options, BSD letters included): kill / pkill / killall / xkill; pstree or ps with `--forest`, `f`, `-H`; a command showing the PID of a program; a ps showing the TTY column; a count of the user's processes; the pseudo-terminals written to (`> /dev/pts/N`, `tee`, `write user pts/N`) |
+| `session_files(name, {terminal: script})`, `session_prepare_cmd(name, user)`, `session_cmd(name, user, timeout)` | the solution states: real interactive shells of *user* (the session's own one in a pseudo-terminal started by `runuser`, as Connect does; xterms started from it with `-e bash --rcfile <dir>/<key>.rc -i`), each rcfile starting with `SESSION_PRELUDE`: `__sre_type 'cmd'` (history, run by the shell with job control, logged by the hook), `__sre_wait`, `__sre_mark` / `__sre_await` (marker files), `__sre_ctrl_z SECONDS` (SIGTSTP to the foreground group of the terminal), `__sre_fail`; `session_cmd` waits for the marker `done` |
+
+The forms of such a lab only ask questions with fixed answers: the cheat answers are computed by `grade()` before
+any test runs, so a live value (a PID, a `pts/N`) cannot be one; a live value is graded from the timeline. The
+solution states start X programs and need the display of the project. Example: the processes and terminals lab, `lab/_DRAFT_IUT/processes-terminals` (private).
+
 ### nmap helpers (from `/opt/sre/lib/nmap_scan.py` and `/opt/sre/lib/asset_service.py`)
 
 ```python
