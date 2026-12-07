@@ -270,6 +270,17 @@ class TestStates:
             assert '/etc/sudoers.d/sysop' in _files(ops, 1, m)
         assert '/etc/sudoers.d/sysop' not in _files(ops, 1, 'vault')
 
+    def test_ipv6_loopback(self, lab, data):
+        # IPv6 on, which Kathara turns off: without ::1 on lo every ssh -L / -D printed "bind [::1]:P: Cannot
+        # assign requested address" (s03, 2026-12-07).  IPv6 forwarding off everywhere, IPv4 on homegw only.
+        assert lab.ipv6 is True
+        ns = lab.NetScheme(data=data, running_lab_name=_running_name())
+        ops = _state_ops(ns, 'initial')
+        for m in lab.NetScheme._machine_specs:
+            assert 'sysctl -w net.ipv6.conf.all.forwarding=0' in _cmds(ops, 1, m)
+            ipv4 = 'sysctl -w net.ipv4.ip_forward=1' if m == 'homegw' else 'sysctl -w net.ipv4.ip_forward=0'
+            assert ipv4 in _cmds(ops, 1, m)
+
     @pytest.mark.parametrize('state', ['initial', 'final', 'solve_part1', 'solve_part2', 'solve_part3',
                                        'solve_part4', 'solve_part5', 'solve_part6', 'solve_part7', 'solve_bonus'])
     def test_commands_are_single_lines(self, lab, data, state):

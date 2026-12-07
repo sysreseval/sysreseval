@@ -42,7 +42,7 @@ from typing import Dict, List, Optional
 
 from SRE.lib_sre import Data0, NetScheme0, Grade0, sre_state, make_tr, no_tr, instructor, info_subtitle, info_toc
 from ips import random_ipv4networks, random_ipv4s
-from net_config import set_net_config_entry, set_ip_forward
+from net_config import set_net_config_entry, set_ip_forward, set_ipv6_forward
 from state_helpers import create_user, change_password
 from ssh import (
     config_value,
@@ -74,6 +74,10 @@ export_kathara_project = False
 eval_interval_without_exam_mode = 180
 eval_before_exit = True
 record_sessions = False
+# IPv6 on in every machine (Kathara turns it off by default): without ::1 on lo, every ssh -L / -D printed
+# "bind [::1]:P: Cannot assign requested address" and every -R logged it on the server.  No IPv6 address
+# beyond the loopback and the link-local ones; forwarding off (initial).
+ipv6 = True
 
 PUBLIC_DOMAIN = "example.net"
 CORP_DOMAIN = "corp.lan"
@@ -989,6 +993,8 @@ et se rattache au maître s'il y en a un.
         for m, nc in self.net_config.items():
             set_net_config_entry(net_scheme=self, machine_name=m, nc_entry=nc)
             set_ip_forward(net_scheme=self, machine_name=m, ip_forward=(m == "homegw"))
+            # Kathara starts an IPv6 machine with forwarding on; nothing here routes IPv6
+            set_ipv6_forward(net_scheme=self, machine_name=m, ipv6_forward=False)
             self.file(m, "/etc/hosts", self.hosts_content(m))
             self.file(m, "/etc/resolv.conf", "")
         for m in self.net_config:
