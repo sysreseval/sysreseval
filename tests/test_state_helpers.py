@@ -1103,3 +1103,126 @@ class TestSavedNetworkState:
         s = _make_bare()
         save_network_state(s, 'host')
         assert _cmd_ops(s, 'host') == [f"rm -rf {SAVED_NETWORK_DIR}", save_routes_cmd()]
+
+
+# ---------------------------------------------------------------------------
+# The owners and modes of the directories across a save and a restore
+# ---------------------------------------------------------------------------
+
+import stat  # noqa: E402
+import sys  # noqa: E402
+
+from state_helpers import (  # noqa: E402
+    RESTORE_DIRECTORIES_PATH, RESTORE_DIRECTORIES_SCRIPT, SAVED_DIRECTORIES_FILE, restore_directories,
+    restore_directories_cmd, save_directories, save_directories_cmd,
+)
+
+
+def _gnu_find():
+    probe = subprocess.run(['find', '.', '-maxdepth', '0', '-printf', '%m'], capture_output=True, text=True)
+    return probe.returncode == 0 and probe.stdout.strip().isdigit()
+
+
+class TestSavedDirectories:
+    """Neither engine keeps the mode and the owners of a directory that holds changed paths: the
+    save archives what no other changed path lies below, the restore makes the directories around
+    it owned by root, mode 755.  save_directories() records them in a file of the machine,
+    restore_directories() puts back those that differ."""
+
+    @staticmethod
+    def _put_back(tmp_path, records):
+        record = tmp_path / 'record'
+        record.write_bytes(b''.join(f"{kind} {mode:o} {uid} {gid} {path}".encode() + b'\0'
+                                    for kind, mode, uid, gid, path in records))
+        script = tmp_path / 'restore.py'
+        script.write_text(RESTORE_DIRECTORIES_SCRIPT)
+        return subprocess.run([sys.executable, '-I', str(script), str(record)], capture_output=True, text=True)
+
+    def test_the_directories_that_differ_are_put_back(self, tmp_path):
+        uid = os.getuid()
+        data, work, same = tmp_path / 'var lib mysql', tmp_path / 'work', tmp_path / 'same'
+        for d in (data, work, same):
+            d.mkdir(mode=0o755)
+            d.chmod(0o755)                     # what a restore leaves
+        gid = same.stat().st_gid               # macOS: a new directory takes the group of its parent
+        (tmp_path / 'now a file').write_text('x')
+        (tmp_path / 'link').symlink_to(work)
+        page = work / 'cinema.php'
+        page.write_text('<?php')
+        page.chmod(0o777)                      # what Kathara's start-up leaves under /var/www
+        result = self._put_back(tmp_path, [
+            ('d', 0o700, uid, gid, data), ('d', 0o2775, uid, gid, work), ('d', 0o755, uid, gid, same),
+            ('f', 0o764, uid, gid, page),
+            ('d', 0o700, uid, gid, tmp_path / 'now a file'),    # no longer a directory: left alone
+            ('f', 0o600, uid, gid, same),                       # no longer a file: left alone
+            ('d', 0o700, uid, gid, tmp_path / 'link'),          # a link is never followed
+            ('d', 0o700, uid, gid, tmp_path / 'gone')])          # no longer there
+        assert result.returncode == 0, result.stderr
+        assert result.stdout.strip() == "put back: 3"
+        assert stat.S_IMODE(page.stat().st_mode) == 0o764
+        assert stat.S_IMODE(data.stat().st_mode) == 0o700
+        # the set-group-id bit too, where the system lets a user set it (macOS drops it silently on a
+        # directory whose group is not one of the user's)
+        kept = os.geteuid() == 0 or gid in os.getgroups()
+        assert stat.S_IMODE(work.stat().st_mode) == (0o2775 if kept else 0o775)
+        assert stat.S_IMODE(same.stat().st_mode) == 0o755
+        assert stat.S_IMODE((tmp_path / 'now a file').stat().st_mode) != 0o700
+
+    @pytest.mark.skipif(os.geteuid() != 0, reason="giving a directory to another owner needs root")
+    def test_the_owners_are_put_back(self, tmp_path):
+        d = tmp_path / 'home'
+        d.mkdir()
+        d.chmod(0o755)
+        assert self._put_back(tmp_path, [('d', 0o2770, 4242, 4343, d)]).returncode == 0
+        st = d.stat()
+        assert (st.st_uid, st.st_gid, stat.S_IMODE(st.st_mode)) == (4242, 4343, 0o2770)
+
+    def test_without_a_record_nothing_happens(self, tmp_path):
+        script = tmp_path / 'restore.py'
+        script.write_text(RESTORE_DIRECTORIES_SCRIPT)
+        result = subprocess.run([sys.executable, '-I', str(script), str(tmp_path / 'none')],
+                                capture_output=True, text=True)
+        assert result.returncode == 0 and result.stdout == ''
+
+    @pytest.mark.skipif(not _gnu_find(), reason="the record is written by GNU find (-printf)")
+    def test_the_record(self, tmp_path):
+        root = tmp_path / 'machine'
+        (root / 'work' / 'bin').mkdir(parents=True)
+        (root / 'work' / 'bin').chmod(0o2775)
+        (root / 'proc' / 'skipped').mkdir(parents=True)
+        (root / 'work' / 'file').write_text('a file is not recorded')
+        (root / 'www' / 'html').mkdir(parents=True)
+        (root / 'www' / 'html' / 'cinema.php').write_text('a file of the tree named')
+        (root / 'www' / 'html' / 'cinema.php').chmod(0o764)
+        record = tmp_path / 'record of the machine'           # a space: the paths are quoted
+        result = subprocess.run(['sh', '-c', save_directories_cmd(str(record), root=str(root),
+                                                                  files_under=[str(root / 'www')])],
+                                capture_output=True, text=True)
+        assert result.returncode == 0, result.stderr
+        entries = {r.split(b' ', 4)[4].decode(): r.split(b' ', 4)[:4] for r in record.read_bytes().split(b'\0') if r}
+        assert set(entries) == {str(root / p) if p else str(root) for p in
+                                ('', 'work', 'work/bin', 'www', 'www/html', 'www/html/cinema.php')}
+        assert entries[str(root / 'work' / 'bin')][:2] == [b'd', b'2775']
+        assert entries[str(root / 'www' / 'html' / 'cinema.php')][:2] == [b'f', b'764']
+        assert entries[str(root)][2:] == [str(os.getuid()).encode(), str(root.stat().st_gid).encode()]
+        assert not (tmp_path / 'record of the machine.tmp').exists()
+        # a tree of files that is not there leaves the record of the directories
+        result = subprocess.run(['sh', '-c', save_directories_cmd(str(record), root=str(root),
+                                                                  files_under=[str(root / 'none')])],
+                                capture_output=True, text=True)
+        assert result.returncode == 0 and record.read_bytes().count(b'\0') == 5
+
+    def test_the_commands_of_the_states(self):
+        s = _make_bare()
+        save_directories(s, 'host')
+        assert _cmd_ops(s, 'host') == [save_directories_cmd()]
+        assert save_directories_cmd().startswith("{ find / -xdev \\( -path /proc -o -path /sys")
+        assert "find /var/www -xdev -type f" in save_directories_cmd(files_under=["/var/www"])
+        assert SAVED_DIRECTORIES_FILE in save_directories_cmd()
+        s = _make_bare()
+        restore_directories(s, 'host')
+        ops = s._ops[1]['host']
+        assert isinstance(ops[0], _FileOp) and ops[0].filename == RESTORE_DIRECTORIES_PATH
+        assert ops[0].permissions == 0o755
+        assert str(ops[1]) == restore_directories_cmd() == (
+            f"python3 -I {RESTORE_DIRECTORIES_PATH} {SAVED_DIRECTORIES_FILE} && rm -f {SAVED_DIRECTORIES_FILE}")

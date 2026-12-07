@@ -691,6 +691,27 @@ def restore(self):
 - Not kept: the addresses, the IPv6 routes, the rules of a table that is not named.
 - `lab/sre/traceroute.py` uses it on every machine: the routes of its loop, the two kernel parameters of its last part and, on its firewall, the counter that tells a probe went through. Without it a project with every point came back with 74 of 100.
 
+The **owner and mode of a directory** are lost too when something below it changed: a save (with either engine) archives the paths no other changed path lies below, and the restore makes the directories around them as tar does, owned by root, mode 755. A database whose data directory belongs to its daemon does not start any more, a home directory closed to the others or a setgid directory comes back open. And at every start of a machine Kathara's start-up (copied by the Podman engine) runs `chmod -R 777 /var/www/*`. `save_directories()` records, in `save()`, the mode, owner and group of every directory of the machine (and of the files below the trees `files_under`); `restore_directories()` puts back, in `restore()`, those that differ, before the services that use them are started again:
+
+```python
+from state_helpers import save_directories, restore_directories, WAIT_FOR_SYSTEMD_CMD
+
+@sre_state(user_allowed=False)
+def save(self):
+    save_directories(self, 'server', files_under=('/var/www',))
+
+@sre_state(user_allowed=False)
+def restore(self):
+    self._configure_network()
+    restore_directories(self, 'server')
+    self.cmd('server', WAIT_FOR_SYSTEMD_CMD, timeout=60)
+    self.cmd('server', 'systemctl restart mariadb apache2', timeout=120)
+```
+
+- The record is `/var/lib/sre_saved_directories` (`SAVED_DIRECTORIES_FILE`): one record `<d|f> <octal mode> <uid> <gid> <path>` per path, separated by NUL bytes, written by GNU `find -xdev` (the trees a save leaves out skipped). The program that puts it back (`RESTORE_DIRECTORIES_PATH`, stdlib Python) changes only the paths that differ, never follows a link, leaves a path that is no longer of its recorded kind, and removes the record.
+- A machine without a record is left as the restore made it.
+- Used by the S103 server project of the IUT (MariaDB's `/var/lib/mysql`, `/work`, the homes and their `.ssh`, `/var/www/html`): without it a project with every point came back with 28.6 of 42 (MariaDB stopped on errno 13), then 41.5 once the directories were back (the web page left 777 by the start-up).
+
 Lifecycle states are never user-allowed, never listed in the GUI, and `sre check` runs `save()` / `restore()` when the lab allows save/restore. `<srelab_dir>/save/` and `<srelab_dir>/restore/` are therefore reserved state-file directories (see [State file transfer](internals.md)).
 
 ### `@sre_state` decorator

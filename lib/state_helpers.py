@@ -504,6 +504,53 @@ def forget_saved_daemons(net_scheme: NetScheme0, machine: str, step: int = 1,
 
 SAVED_NETWORK_DIR = '/var/lib/sre_saved_network'
 
+# The owners and modes of the directories (save_directories / restore_directories below): the
+# record, the trees a save leaves out (those of SRE.engine.save_format), the program that puts
+# them back (stdlib only: the machines have python3, exetests.py is Python).
+SAVED_DIRECTORIES_FILE = '/var/lib/sre_saved_directories'
+_UNSAVED_TREES = ('/proc', '/sys', '/dev', '/run', '/tmp', '/hosthome', '/shared', '/hostlab')
+RESTORE_DIRECTORIES_PATH = '/usr/local/sbin/sre_restore_directories.py'
+RESTORE_DIRECTORIES_SCRIPT = r'''#!/usr/bin/env python3
+"""Put back the mode, owner and group of the directories recorded by save_directories() of SRE's
+lib/state_helpers.py (records "<d|f> <octal mode> <uid> <gid> <path>" separated by NUL bytes: a
+directory, or a file of the trees named to it); only the paths that differ are changed, links are
+never followed."""
+import os
+import stat
+import sys
+
+
+def main(path):
+    try:
+        with open(path, 'rb') as f:
+            data = f.read()
+    except FileNotFoundError:
+        return 0
+    fixed = 0
+    for record in data.split(b'\0'):
+        parts = record.split(b' ', 4)
+        if len(parts) != 5 or parts[0] not in (b'd', b'f'):
+            continue
+        try:
+            mode, uid, gid = int(parts[1], 8), int(parts[2]), int(parts[3])
+            st = os.lstat(parts[4])
+        except (ValueError, OSError):
+            continue
+        if not (stat.S_ISDIR(st.st_mode) if parts[0] == b'd' else stat.S_ISREG(st.st_mode)):
+            continue                                        # no longer what it was: left alone
+        owners = (st.st_uid, st.st_gid) != (uid, gid)
+        if owners:
+            os.lchown(parts[4], uid, gid)
+        if owners or stat.S_IMODE(st.st_mode) != mode:     # a chown may clear the set-id bits
+            os.chmod(parts[4], mode)
+            fixed += 1
+    print(f"put back: {fixed}")
+    return 0
+
+
+sys.exit(main(sys.argv[1]))
+'''
+
 # One route per line as `ip route replace` takes it back: a multipath route on one line
 # (`ip -o` ends its lines with a backslash), without the words that tell the state of a link.
 # The routes of the addresses themselves (proto kernel) come back with the addresses.
@@ -590,6 +637,48 @@ def save_network_state(net_scheme: NetScheme0, machine: str, sysctls=(), nft_tab
         net_scheme.cmd(machine, save_sysctls_cmd(sysctls, directory), step=step)
     for table in nft_tables:
         net_scheme.cmd(machine, save_nft_table_cmd(table, directory), step=step)
+
+
+def save_directories_cmd(path: str = None, root: str = '/', files_under=()) -> str:
+    """The command recording, in *path*, the mode, owner and group of every directory of the machine
+    below *root* (one file system: `-xdev`; the trees a save leaves out are skipped), and of the
+    regular files below the trees *files_under*: one record ``<d|f> <octal mode> <uid> <gid> <path>``
+    per path, separated by NUL bytes.  GNU find."""
+    path = shlex.quote(path or SAVED_DIRECTORIES_FILE)
+    base = root.rstrip('/')
+    prune = ' -o '.join(f"-path {shlex.quote(base + tree)}" for tree in _UNSAVED_TREES)
+    # a tree that is not there records nothing and does not cancel the record
+    files = "".join(f"; find {shlex.quote(tree)} -xdev -type f -printf 'f %m %U %G %p\\0' 2>/dev/null || true"
+                    for tree in files_under)
+    return (f"{{ find {shlex.quote(root)} -xdev \\( {prune} \\) -prune -o -type d -printf 'd %m %U %G %p\\0'"
+            f"{files}; }} > {path}.tmp && mv -f {path}.tmp {path}")
+
+
+def restore_directories_cmd(path: str = None) -> str:
+    """The command putting back the recorded mode, owner and group of every directory that differs
+    (nothing without a record), then removing the record; it prints how many were put back."""
+    p = shlex.quote(path or SAVED_DIRECTORIES_FILE)
+    return f"python3 -I {RESTORE_DIRECTORIES_PATH} {p} && rm -f {p}"
+
+
+def save_directories(net_scheme: NetScheme0, machine: str, step: int = 1, path: str = None,
+                     files_under=()) -> None:
+    """Record on *machine* the mode, owner and group of its directories, and of the files below the
+    trees *files_under* (call it from the save() state).  Why: neither engine keeps them for a
+    directory that holds changed paths (a save archives the paths no other changed path lies below;
+    the restore makes the directories around them as tar does, owned by root, mode 755): a database
+    whose data directory belongs to its daemon, a home directory closed to the others, a setgid
+    directory come back changed.  *files_under*: the trees an engine changes at each start of a
+    machine (Kathara's start-up, which the Podman engine copies, runs `chmod -R 777 /var/www/*`)."""
+    net_scheme.cmd(machine, save_directories_cmd(path, files_under=files_under), step=step, timeout=120)
+
+
+def restore_directories(net_scheme: NetScheme0, machine: str, step: int = 1, path: str = None) -> None:
+    """Put back on *machine* what save_directories() recorded (call it from restore(), before the
+    services that use those directories are started again).  Only the directories that differ
+    are changed; a machine without a record is left as it is."""
+    net_scheme.file(machine, RESTORE_DIRECTORIES_PATH, RESTORE_DIRECTORIES_SCRIPT, permissions=0o755, step=step)
+    net_scheme.cmd(machine, restore_directories_cmd(path), step=step, timeout=120)
 
 
 def restore_network_state(net_scheme: NetScheme0, machine: str, step: int = 1,

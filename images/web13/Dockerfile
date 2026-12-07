@@ -2,6 +2,50 @@ ARG VERSION=latest
 # version of the parent image: its own when it has one (images/Makefile), else the same as this image
 ARG PARENT_VERSION=${VERSION}
 ARG NAMESPACE=sysreseval
+
+#
+# Since 1.40: the pool of .deb files of the S103 server project (lab/_DRAFT_IUT/s103-server, a
+# directory lab kept out of this repository).  Its `server` machine is an init13 machine from which
+# the lab purges what base13 brings of Apache / mod_php; the students install the web server, PHP
+# and MariaDB again with apt, from a `mirror` machine of this image that serves this pool (the lab
+# machines have no Internet).  The lab's `initial` also installs dbus and systemd-timesyncd from it
+# (timedatectl / hostnamectl need the bus; base13 and init13 do not change).
+#
+# This throwaway stage is FROM the init13 the server runs (the same PARENT_VERSION as the image
+# below): it purges exactly what the lab purges (UNPROVISION_PACKAGES of the lab's srelab.py, which
+# its test compares with the line below), downloads what `apt install` of the students' packages
+# needs on that machine (Recommends included, as apt does by default there), then proves it: the
+# same install from the pool alone, offline, succeeds.  A new version of init13 means a new pool:
+# build this image again (and give it a new version).
+#
+FROM ${NAMESPACE}/init13:${PARENT_VERSION} AS s103-pool
+ARG DEBIAN_FRONTEND="noninteractive"
+# mariadb-client-compat (the `mysql` command, a link to `mariadb`) is downloaded when Debian has it.
+RUN printf '#!/bin/sh\nexit 101\n' >/usr/sbin/policy-rc.d && chmod 755 /usr/sbin/policy-rc.d \
+ && apt-get purge -y --autoremove apache2 apache2-bin libapache2-mod-php libapache2-mod-php8.4 \
+ && apt-get update \
+ && extra=$(apt-cache show mariadb-client-compat >/dev/null 2>&1 && echo mariadb-client-compat) \
+ && echo "$extra" >/extra-packages \
+ && mkdir -p /pool/partial \
+ && apt-get install -y --download-only -o Dir::Cache::Archives=/pool/ \
+    mariadb-server mariadb-client apache2 php libapache2-mod-php php-mysql dbus systemd-timesyncd $extra \
+ && rm -rf /pool/partial /pool/lock \
+ && ls /pool/*.deb >/dev/null
+# The proof: every other source put aside, the lists removed, the pool as the only repository.
+RUN mkdir -p /etc/apt/sources-disabled \
+ && mv /etc/apt/sources.list.d/* /etc/apt/sources-disabled/ 2>/dev/null; rm -f /etc/apt/sources.list \
+ && rm -rf /var/lib/apt/lists/* \
+ && cd /pool && apt-ftparchive packages . >Packages \
+ && echo 'deb [trusted=yes] file:/pool ./' >/etc/apt/sources.list.d/pool.list \
+ && apt-get update \
+ && apt-get install -y mariadb-server mariadb-client apache2 php libapache2-mod-php php-mysql dbus \
+    systemd-timesyncd $(cat /extra-packages) \
+ && test -x /usr/sbin/apache2 && test -x /usr/sbin/mariadbd && test -x /usr/lib/systemd/systemd-timesyncd \
+ && test -f /etc/php/8.4/mods-available/pdo_mysql.ini \
+ && apache2ctl -M 2>/dev/null | grep -q php_module \
+ && (command -v mysql >/dev/null || echo "NOTE: the pool gives no mysql command (mariadb only)") \
+ && rm -f /pool/Packages
+
 FROM ${NAMESPACE}/init13:${PARENT_VERSION}
 ARG VERSION
 LABEL org.opencontainers.image.authors="SysResEval"
@@ -74,6 +118,10 @@ RUN apt-get update && apt-get install -y --no-install-recommends mariadb-backup 
  && apt-get clean \
  && rm -rf /tmp/* /var/lib/apt/lists/* /var/tmp/* \
  && mariadb-backup --version 2>&1 | grep -q "11\.8"
+
+# Since 1.40: the pool of the S103 server project (the first stage above), served by its `mirror`
+# machine; nothing of it is installed here.
+COPY --from=s103-pool /pool/ /srv/sre-debian/pool/
 
 WORKDIR /
 
