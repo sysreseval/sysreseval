@@ -1770,7 +1770,7 @@ règle `fwmark` dont la table sort par le FAI 2), `flows_split` 10 (le port {bul
 """).format(mark=MARK, bulk=BULK_PORT, g2=isp_gw[2], lan3=lan["lan3"], www=www, pc3=host["pc3"], a1=pub[3, 1])
             + instructor(tr("""
 **Solution.** Sur `r3`, la table nftables (à taper avec `nft add table` / `add chain` / `add rule`,
-ou à ajouter à `{conf_file}`) :
+ou à ajouter à la fin de `{conf_file}`, puis `nft -f {conf_file}` pour recharger le fichier) :
 
 ```
 {table}```
@@ -1844,7 +1844,8 @@ suffit-elle pas ?
             + instructor(tr("""
 **Solution.** Une chaîne de type **`route`** accrochée à `output` : quand une de ses règles change
 la marque, le noyau refait la recherche de route du paquet. Une chaîne de type `filter` poserait la
-marque trop tard, la route étant déjà choisie. La table complète :
+marque trop tard, la route étant déjà choisie. La table complète, à mettre dans `{conf_file}` à la
+place de la table `ip mangle` écrite plus haut (puis `nft -f {conf_file}`) :
 
 ```
 {table}```
@@ -1853,7 +1854,8 @@ Le paquet a pris l'adresse source `{a1}` avant d'être rerouté : c'est le `masq
 écrit sans critère sur la source, qui lui donne l'adresse `{a2}`. `www` doit voir `CLIENT_IP={a2}`
 pour le port {bulk} et `CLIENT_IP={a1}` pour le port {http} (bonus `router_flows`, qui exige une
 marque posée dans une chaîne d'`output`).
-""").format(table=ns.mangle_table("r3"), a1=pub[3, 1], a2=pub[3, 2], bulk=BULK_PORT, http=HTTP_PORT)))
+""").format(conf_file=CONF_FILE, table=ns.mangle_table("r3"), a1=pub[3, 1], a2=pub[3, 2], bulk=BULK_PORT,
+            http=HTTP_PORT)))
 
         self.add_grade_element(
             title=no_tr("mark_routing"), max_grade=4, grade_part=part3, grade=4 * int(mark_routed),
@@ -1958,7 +1960,8 @@ requêtes arrivées par le FAI 1.
    que `curl -s -m 3 http://www/` affiche toujours `CLIENT_IP={a1}`.
 """).format(a1=pub[4, 1])
             + instructor(tr("""
-**Solution.** La table nftables de `r4` :
+**Solution.** La table nftables de `r4`, à ajouter à la fin de `{conf_file}` (puis
+`nft -f {conf_file}`) :
 
 ```
 {table}```
@@ -1972,7 +1975,8 @@ La marque de connexion est posée par le premier paquet arrivé par `eth2` et re
 connexion ; chaque réponse de `web4` la retrouve, reçoit la marque de paquet {mark} avant le
 routage et suit la table {t2}. Les connexions arrivées par `eth1`, et celles que `web4` ouvre
 lui-même, n'ont pas de marque : elles suivent la table `main`.
-""").format(table=ns.mangle_table("r4"), commands=_block(ns.reference_commands("r4")), mark=MARK, t2=TABLE[2])))
+""").format(conf_file=CONF_FILE, table=ns.mangle_table("r4"), commands=_block(ns.reference_commands("r4")),
+            mark=MARK, t2=TABLE[2])))
 
         self.add_grade_element(
             title=no_tr("published"), max_grade=9, grade_part=part4, grade=9 * int(published),
@@ -2066,8 +2070,11 @@ Cette question n'est pas notée.
    Qu'apporte `sysctl -w net.ipv4.fib_multipath_use_neigh=1` ? Que faudrait-il pour un vrai secours
    (section @@ref:failover@@) ?
 4. Appliquez l'état `isp1_up` avant de continuer : tant que le FAI 1 est coupé, les autres parties
-   perdent des points.
-""")
+   perdent des points. Sur `r5`, regardez de nouveau `ip neigh` et relancez la boucle : si vous
+   avez activé `fib_multipath_use_neigh`, la passerelle du FAI 1 reste `FAILED` et tout passe
+   encore par le FAI 2. Pourquoi ? Lancez `ping -c 1 {g1}` sur `r5`, puis vérifiez que la boucle
+   utilise de nouveau les deux FAI.
+""").format(g1=isp_gw[1])
             + instructor(tr("""
 **Solution.** Les destinations que l'empreinte attribue au FAI 1 (les trois quarts) ne répondent
 plus ; les autres continuent. La route n'a pas changé : le noyau ne retire un prochain saut que si
@@ -2144,7 +2151,8 @@ Barème de la partie : `vrf_devices` 4 (deux VRF actives, de tables différentes
    {red_table}`, puis `curl -s -m 3 http://{h2}/` sur `blue1` (réponse `SERVER=blue2`) et sur `red1`
    (`SERVER=red2`).
 5. Sur `r6`, `ping -c 1 {h2}` échoue (*Network is unreachable*) alors que `ping -c 1 -I {blue}
-   {h2}` répond. Pourquoi (section @@ref:vrf-tools@@) ?
+   {h2}` répond (il affiche aussi `ping: Warning: source address might be selected on device other
+   than: {blue}`, un avertissement sans conséquence). Pourquoi (section @@ref:vrf-tools@@) ?
 """).format(blue=blue_name, red=red_name, blue_table=blue_table, red_table=red_table, gw_a=gw_a, gw_b=gw_b,
             len_a=cust_a.prefixlen, len_b=cust_b.prefixlen, h2=host["blue2"])
             + instructor(tr("""
@@ -2195,9 +2203,10 @@ la VRF de l'interface par laquelle il est arrivé.
             + instructor(tr("""
 **Solution.** Après la table de la VRF (règle 1000), la recherche continue avec les règles
 suivantes : la table `main` (32766) connaît `{mgmt}`, et le paquet du client rouge est remis à
-`admin`. Seule la réponse échoue, `admin` n'ayant pas de chemin de retour vers le client. On ferme
-chaque table par une route par défaut qui refuse, de métrique très élevée pour qu'une vraie route
-par défaut, le jour venu, lui soit préférée :
+`admin`. Seule la réponse échoue : `admin` la remet à sa passerelle `r6`, dont la table `main` n'a
+pas de route vers le réseau du client ; `r6` la jette et renvoie à `admin` une erreur ICMP (*net
+unreachable*). On ferme chaque table par une route par défaut qui refuse, de métrique très élevée
+pour qu'une vraie route par défaut, le jour venu, lui soit préférée :
 
 ```
 {commands}```
@@ -4142,7 +4151,7 @@ bonus `router_flows` 3.
 """,
     """
 **Solution.** Sur `r3`, la table nftables (à taper avec `nft add table` / `add chain` / `add rule`,
-ou à ajouter à `{conf_file}`) :
+ou à ajouter à la fin de `{conf_file}`, puis `nft -f {conf_file}` pour recharger le fichier) :
 
 ```
 {table}```
@@ -4160,7 +4169,7 @@ ip rule add fwmark {mark} lookup {t2} priority 1000
 (question suivante).
 """: """
 **Solution.** On `r3`, the nftables table (to type with `nft add table` / `add chain` / `add rule`,
-or to add to `{conf_file}`):
+or to add at the end of `{conf_file}`, then `nft -f {conf_file}` to reload the file):
 
 ```
 {table}```
@@ -4259,7 +4268,8 @@ needed, and why is a chain of type `filter` attached to `output` not enough?
     """
 **Solution.** Une chaîne de type **`route`** accrochée à `output` : quand une de ses règles change
 la marque, le noyau refait la recherche de route du paquet. Une chaîne de type `filter` poserait la
-marque trop tard, la route étant déjà choisie. La table complète :
+marque trop tard, la route étant déjà choisie. La table complète, à mettre dans `{conf_file}` à la
+place de la table `ip mangle` écrite plus haut (puis `nft -f {conf_file}`) :
 
 ```
 {table}```
@@ -4271,7 +4281,8 @@ marque posée dans une chaîne d'`output`).
 """: """
 **Solution.** A chain of type **`route`** attached to `output`: when one of its rules changes the
 mark, the kernel runs the route lookup of the packet again. A chain of type `filter` would set the
-mark too late, the route being already chosen. The complete table:
+mark too late, the route being already chosen. The complete table, to put in `{conf_file}` in
+place of the `ip mangle` table written above (then `nft -f {conf_file}`):
 
 ```
 {table}```
@@ -4402,7 +4413,8 @@ replies to the requests that arrived through ISP 1.
    `curl -s -m 3 http://www/` still shows `CLIENT_IP={a1}`.
 """,
     """
-**Solution.** La table nftables de `r4` :
+**Solution.** La table nftables de `r4`, à ajouter à la fin de `{conf_file}` (puis
+`nft -f {conf_file}`) :
 
 ```
 {table}```
@@ -4417,7 +4429,8 @@ connexion ; chaque réponse de `web4` la retrouve, reçoit la marque de paquet {
 routage et suit la table {t2}. Les connexions arrivées par `eth1`, et celles que `web4` ouvre
 lui-même, n'ont pas de marque : elles suivent la table `main`.
 """: """
-**Solution.** The nftables table of `r4`:
+**Solution.** The nftables table of `r4`, to add at the end of `{conf_file}` (then
+`nft -f {conf_file}`):
 
 ```
 {table}```
@@ -4537,7 +4550,10 @@ Cette question n'est pas notée.
    Qu'apporte `sysctl -w net.ipv4.fib_multipath_use_neigh=1` ? Que faudrait-il pour un vrai secours
    (section @@ref:failover@@) ?
 4. Appliquez l'état `isp1_up` avant de continuer : tant que le FAI 1 est coupé, les autres parties
-   perdent des points.
+   perdent des points. Sur `r5`, regardez de nouveau `ip neigh` et relancez la boucle : si vous
+   avez activé `fib_multipath_use_neigh`, la passerelle du FAI 1 reste `FAILED` et tout passe
+   encore par le FAI 2. Pourquoi ? Lancez `ping -c 1 {g1}` sur `r5`, puis vérifiez que la boucle
+   utilise de nouveau les deux FAI.
 """: """
 This question is not graded.
 
@@ -4549,7 +4565,9 @@ This question is not graded.
    `sysctl -w net.ipv4.fib_multipath_use_neigh=1` bring? What would a real failover require
    (section @@ref:failover@@)?
 4. Apply the state `isp1_up` before going on: as long as ISP 1 is cut off, the other parts lose
-   points.
+   points. On `r5`, look at `ip neigh` again and run the loop again: if you enabled
+   `fib_multipath_use_neigh`, the gateway of ISP 1 stays `FAILED` and everything still goes
+   through ISP 2. Why? Run `ping -c 1 {g1}` on `r5`, then check that the loop uses both ISPs again.
 """,
     """
 **Solution.** Les destinations que l'empreinte attribue au FAI 1 (les trois quarts) ne répondent
@@ -4635,7 +4653,8 @@ Marking scheme of the part: `vrf_devices` 4 (two VRFs up, with different tables)
    {red_table}`, puis `curl -s -m 3 http://{h2}/` sur `blue1` (réponse `SERVER=blue2`) et sur `red1`
    (`SERVER=red2`).
 5. Sur `r6`, `ping -c 1 {h2}` échoue (*Network is unreachable*) alors que `ping -c 1 -I {blue}
-   {h2}` répond. Pourquoi (section @@ref:vrf-tools@@) ?
+   {h2}` répond (il affiche aussi `ping: Warning: source address might be selected on device other
+   than: {blue}`, un avertissement sans conséquence). Pourquoi (section @@ref:vrf-tools@@) ?
 """: """
 1. Create two VRFs, `{blue}` with table {blue_table} and `{red}` with table {red_table} for example,
    and bring them up (section @@ref:vrf-create@@).
@@ -4646,7 +4665,8 @@ Marking scheme of the part: `vrf_devices` 4 (two VRFs up, with different tables)
    {red_table}`, then `curl -s -m 3 http://{h2}/` on `blue1` (answer `SERVER=blue2`) and on `red1`
    (`SERVER=red2`).
 5. On `r6`, `ping -c 1 {h2}` fails (*Network is unreachable*) whereas `ping -c 1 -I {blue}
-   {h2}` answers. Why (section @@ref:vrf-tools@@)?
+   {h2}` answers (it also prints `ping: Warning: source address might be selected on device other
+   than: {blue}`, a harmless warning). Why (section @@ref:vrf-tools@@)?
 """,
     """
 **Solution.** Sur `r6` :
@@ -4715,9 +4735,10 @@ table (32766).
     """
 **Solution.** Après la table de la VRF (règle 1000), la recherche continue avec les règles
 suivantes : la table `main` (32766) connaît `{mgmt}`, et le paquet du client rouge est remis à
-`admin`. Seule la réponse échoue, `admin` n'ayant pas de chemin de retour vers le client. On ferme
-chaque table par une route par défaut qui refuse, de métrique très élevée pour qu'une vraie route
-par défaut, le jour venu, lui soit préférée :
+`admin`. Seule la réponse échoue : `admin` la remet à sa passerelle `r6`, dont la table `main` n'a
+pas de route vers le réseau du client ; `r6` la jette et renvoie à `admin` une erreur ICMP (*net
+unreachable*). On ferme chaque table par une route par défaut qui refuse, de métrique très élevée
+pour qu'une vraie route par défaut, le jour venu, lui soit préférée :
 
 ```
 {commands}```
@@ -4726,7 +4747,9 @@ par défaut, le jour venu, lui soit préférée :
 """: """
 **Solution.** After the table of the VRF (rule 1000), the lookup goes on with the following rules:
 the `main` table (32766) knows `{mgmt}`, and the packet of the red customer is delivered to
-`admin`. Only the reply fails, as `admin` has no way back to the customer. Each table is closed
+`admin`. Only the reply fails: `admin` hands it to its gateway `r6`, whose `main` table has no
+route to the network of the customer; `r6` drops it and sends `admin` an ICMP error (*net
+unreachable*). Each table is closed
 with a default route that refuses, with a very high metric so that a real default route, when the
 day comes, is preferred to it:
 
@@ -6703,7 +6726,7 @@ und `q_loose_mode` 2; Bonus `router_flows` 3.
 """,
     """
 **Solution.** Sur `r3`, la table nftables (à taper avec `nft add table` / `add chain` / `add rule`,
-ou à ajouter à `{conf_file}`) :
+ou à ajouter à la fin de `{conf_file}`, puis `nft -f {conf_file}` pour recharger le fichier) :
 
 ```
 {table}```
@@ -6721,7 +6744,7 @@ ip rule add fwmark {mark} lookup {t2} priority 1000
 (question suivante).
 """: """
 **Lösung.** Auf `r3` die nftables-Tabelle (einzugeben mit `nft add table` / `add chain` / `add rule`
-oder zu `{conf_file}` hinzuzufügen):
+oder am Ende von `{conf_file}` hinzuzufügen, dann `nft -f {conf_file}`, um die Datei neu zu laden):
 
 ```
 {table}```
@@ -6822,7 +6845,8 @@ Typ `filter` nicht?
     """
 **Solution.** Une chaîne de type **`route`** accrochée à `output` : quand une de ses règles change
 la marque, le noyau refait la recherche de route du paquet. Une chaîne de type `filter` poserait la
-marque trop tard, la route étant déjà choisie. La table complète :
+marque trop tard, la route étant déjà choisie. La table complète, à mettre dans `{conf_file}` à la
+place de la table `ip mangle` écrite plus haut (puis `nft -f {conf_file}`) :
 
 ```
 {table}```
@@ -6835,7 +6859,8 @@ marque posée dans une chaîne d'`output`).
 **Lösung.** Eine an `output` gehängte Kette vom Typ **`route`**: Wenn eine ihrer Regeln die
 Markierung ändert, führt der Kernel die Routensuche des Pakets erneut aus. Eine Kette vom Typ
 `filter` würde die Markierung zu spät setzen, da die Route bereits gewählt ist. Die vollständige
-Tabelle:
+Tabelle, in `{conf_file}` an die Stelle der weiter oben geschriebenen Tabelle `ip mangle` zu setzen
+(dann `nft -f {conf_file}`):
 
 ```
 {table}```
@@ -6967,7 +6992,8 @@ Antworten auf die über ISP 1 angekommenen Anfragen.
    `web4`, dass `curl -s -m 3 http://www/` weiterhin `CLIENT_IP={a1}` anzeigt.
 """,
     """
-**Solution.** La table nftables de `r4` :
+**Solution.** La table nftables de `r4`, à ajouter à la fin de `{conf_file}` (puis
+`nft -f {conf_file}`) :
 
 ```
 {table}```
@@ -6982,7 +7008,8 @@ connexion ; chaque réponse de `web4` la retrouve, reçoit la marque de paquet {
 routage et suit la table {t2}. Les connexions arrivées par `eth1`, et celles que `web4` ouvre
 lui-même, n'ont pas de marque : elles suivent la table `main`.
 """: """
-**Lösung.** Die nftables-Tabelle von `r4`:
+**Lösung.** Die nftables-Tabelle von `r4`, am Ende von `{conf_file}` hinzuzufügen (dann
+`nft -f {conf_file}`):
 
 ```
 {table}```
@@ -7104,7 +7131,10 @@ Cette question n'est pas notée.
    Qu'apporte `sysctl -w net.ipv4.fib_multipath_use_neigh=1` ? Que faudrait-il pour un vrai secours
    (section @@ref:failover@@) ?
 4. Appliquez l'état `isp1_up` avant de continuer : tant que le FAI 1 est coupé, les autres parties
-   perdent des points.
+   perdent des points. Sur `r5`, regardez de nouveau `ip neigh` et relancez la boucle : si vous
+   avez activé `fib_multipath_use_neigh`, la passerelle du FAI 1 reste `FAILED` et tout passe
+   encore par le FAI 2. Pourquoi ? Lancez `ping -c 1 {g1}` sur `r5`, puis vérifiez que la boucle
+   utilise de nouveau les deux FAI.
 """: """
 Diese Frage wird nicht bewertet.
 
@@ -7116,7 +7146,10 @@ Diese Frage wird nicht bewertet.
    `sysctl -w net.ipv4.fib_multipath_use_neigh=1`? Was wäre für eine echte Ausfallsicherung nötig
    (Abschnitt @@ref:failover@@)?
 4. Wenden Sie den Zustand `isp1_up` an, bevor Sie weitermachen: Solange ISP 1 abgeschaltet ist,
-   verlieren die anderen Teile Punkte.
+   verlieren die anderen Teile Punkte. Sehen Sie sich auf `r5` erneut `ip neigh` an und starten Sie
+   die Schleife erneut: Wenn Sie `fib_multipath_use_neigh` aktiviert haben, bleibt das Gateway von
+   ISP 1 `FAILED`, und alles läuft weiterhin über ISP 2. Warum? Führen Sie `ping -c 1 {g1}` auf
+   `r5` aus und prüfen Sie dann, dass die Schleife wieder beide Zugänge nutzt.
 """,
     """
 **Solution.** Les destinations que l'empreinte attribue au FAI 1 (les trois quarts) ne répondent
@@ -7204,7 +7237,8 @@ Nummern vorgeschrieben), `customers_routed` 7 (`blue1` erreicht `blue2` **und** 
    {red_table}`, puis `curl -s -m 3 http://{h2}/` sur `blue1` (réponse `SERVER=blue2`) et sur `red1`
    (`SERVER=red2`).
 5. Sur `r6`, `ping -c 1 {h2}` échoue (*Network is unreachable*) alors que `ping -c 1 -I {blue}
-   {h2}` répond. Pourquoi (section @@ref:vrf-tools@@) ?
+   {h2}` répond (il affiche aussi `ping: Warning: source address might be selected on device other
+   than: {blue}`, un avertissement sans conséquence). Pourquoi (section @@ref:vrf-tools@@) ?
 """: """
 1. Legen Sie zwei VRFs an, zum Beispiel `{blue}` mit der Tabelle {blue_table} und `{red}` mit der
    Tabelle {red_table}, und aktivieren Sie sie (Abschnitt @@ref:vrf-create@@).
@@ -7215,7 +7249,8 @@ Nummern vorgeschrieben), `customers_routed` 7 (`blue1` erreicht `blue2` **und** 
    {red_table}`, dann `curl -s -m 3 http://{h2}/` auf `blue1` (Antwort `SERVER=blue2`) und auf `red1`
    (`SERVER=red2`).
 5. Auf `r6` schlägt `ping -c 1 {h2}` fehl (*Network is unreachable*), während `ping -c 1 -I {blue}
-   {h2}` antwortet. Warum (Abschnitt @@ref:vrf-tools@@)?
+   {h2}` antwortet (es zeigt außerdem `ping: Warning: source address might be selected on device
+   other than: {blue}` an, eine harmlose Warnung). Warum (Abschnitt @@ref:vrf-tools@@)?
 """,
     """
 **Solution.** Sur `r6` :
@@ -7284,9 +7319,10 @@ des Interfaces abfragen, über das es angekommen ist.
     """
 **Solution.** Après la table de la VRF (règle 1000), la recherche continue avec les règles
 suivantes : la table `main` (32766) connaît `{mgmt}`, et le paquet du client rouge est remis à
-`admin`. Seule la réponse échoue, `admin` n'ayant pas de chemin de retour vers le client. On ferme
-chaque table par une route par défaut qui refuse, de métrique très élevée pour qu'une vraie route
-par défaut, le jour venu, lui soit préférée :
+`admin`. Seule la réponse échoue : `admin` la remet à sa passerelle `r6`, dont la table `main` n'a
+pas de route vers le réseau du client ; `r6` la jette et renvoie à `admin` une erreur ICMP (*net
+unreachable*). On ferme chaque table par une route par défaut qui refuse, de métrique très élevée
+pour qu'une vraie route par défaut, le jour venu, lui soit préférée :
 
 ```
 {commands}```
@@ -7295,7 +7331,9 @@ par défaut, le jour venu, lui soit préférée :
 """: """
 **Lösung.** Nach der Tabelle der VRF (Regel 1000) geht die Suche mit den folgenden Regeln weiter:
 Die Tabelle `main` (32766) kennt `{mgmt}`, und das Paket des roten Kunden wird an `admin` zugestellt.
-Nur die Antwort scheitert, da `admin` keinen Rückweg zum Kunden hat. Man schließt jede Tabelle mit
+Nur die Antwort scheitert: `admin` übergibt sie seinem Gateway `r6`, dessen Tabelle `main` keine
+Route zum Netz des Kunden hat; `r6` verwirft sie und schickt `admin` einen ICMP-Fehler (*net
+unreachable*). Man schließt jede Tabelle mit
 einer Default-Route, die abweist, mit einer sehr hohen Metrik, damit ihr eine echte Default-Route,
 wenn es so weit ist, vorgezogen wird:
 
