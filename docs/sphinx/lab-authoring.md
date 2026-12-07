@@ -2552,7 +2552,7 @@ Declare these at the top level of `srelab.py` to customize behavior. They are re
 | `shared_path` | `bool` | `False` | Create `/home/sre/{running_lab_name}/` (mode `0o777`) and bind-mount it into each container for file exchange between host and containers |
 | `export_kathara_project` | `bool` | `True` | If `False`, disable **File → Export Kathara Project** in the GUI and refuse `sre export` for this lab. The exported project never holds the `hidden` machines; when one of them is part of the network the students work on (a router they do not see), the exported lab lacks it |
 | `export_schema_pdf` | `bool` | `True` | If `False`, disable **File → Export Schema to PDF** in the GUI: the drawing of the *Schema* tab (the visible machines only, with the tab's lines / spacing / order / icons settings) written to a PDF by graphviz. See [Exporting a project](gui.md#exporting-a-project) |
-| `allow_save_restore` | `bool` | `False` | If `True`, students may save a running project to a file (**File → Save Project**, `sre save`) and restore it later as a new instance (**File → Restore Project**, `sre restore`); on the web site, when it has the saved projects, the project page gets its **Save Project** button and the saves are kept by the pool hosts (see *Saved projects* in [Web front-end](web.md)). The save file holds `data.json` and `.private/files` — in clear unless `save_key` is set — so enable it only for labs whose `Data` holds nothing the student must not read, or set `save_key`. Without `save_key` the student may also **change** them before restoring: the restored project is built from that `Data` and those host files. A lab that uses them in what it does on the host (`host_cmd()`, `host_callback()`, `cp_from_host()` of a file of its host directory, `test_host()`) must therefore set `save_key`: `sre check` refuses it otherwise |
+| `allow_save_restore` | `bool` | `False` | If `True`, students may save a running project to a file (**File → Save Project**, `sre save`) and restore it later as a new instance (**File → Restore Project**, `sre restore`); on the web site, when it has the saved projects, the project page gets its **Save Project** button and the saves are kept by the pool hosts (see *Saved projects* in [Web front-end](web.md)). Both lab pickers mark such a lab with the word *save* when their **Details** button is pressed, once `sre make-titles` has been run on its directory (see *The details of a lab* above). The save file holds `data.json` and `.private/files` — in clear unless `save_key` is set — so enable it only for labs whose `Data` holds nothing the student must not read, or set `save_key`. Without `save_key` the student may also **change** them before restoring: the restored project is built from that `Data` and those host files. A lab that uses them in what it does on the host (`host_cmd()`, `host_callback()`, `cp_from_host()` of a file of its host directory, `test_host()`) must therefore set `save_key`: `sre check` refuses it otherwise |
 | `allow_local_save_restore` | `bool` | `True` | Only read with `allow_save_restore = True`. If `False`, the lab is saved and restored through the saved projects of the web site only (the web site, and **File → Save Project** / **Restore Project** of the GUI on a workstation that has them: `sre save --store`, `sre restore --store`): a student neither saves it to a file nor restores it from one, so they never hold a save file they could change or pass on. `sre check` then accepts a lab that works on the host without `save_key`. On a workstation without saved projects such a lab is not saved at all. Privileged callers (`sre save -o`, `sre restore <file>` as root) are not concerned |
 | `save_key` | `str` | _(unset)_ | Non-empty secret string. When set, the payload of every save file is encrypted (AES-256-GCM, key derived from `save_key`); only a lab with the same key can restore it, and students cannot restore cleartext files. Keep the lab file unreadable by students |
 
@@ -2723,9 +2723,16 @@ lab_weight = 13
 }
 ```
 
-### The languages of a lab
+### The details of a lab: its languages, save and restore
 
-Both pickers have a **Languages** button (the *Open project* dialog of the GUI, the Open page of the web front-end): pressed, it shows beside each lab the languages the lab exists in, as codes, the lab's own language first (`fr en`, `fr de en`). The button is remembered as the user left it, and it is not there while no lab of the list tells its languages.
+Both pickers have a **Details** button (the *Open project* dialog of the GUI, the Open page of the web front-end): pressed, it shows beside each lab, in two columns at the right of the tree:
+
+- the **languages** the lab exists in, as codes, the lab's own language first (`fr en`, `fr de en`);
+- the word **save** (« sauvegarde », „Sichern“) on a lab whose projects can be saved and restored (`allow_save_restore = True`), and nothing on the others.
+
+The button is remembered as the user left it, and it is not there while no lab of the list has either detail. (It was the *Languages* button before the second column: a user who had pressed that one finds this one pressed.) Both details are computed by `sre make-titles` into the `titles.json` of the directory, never read from the lab files when the list is shown: a directory without `titles.json` shows none.
+
+**Languages.**
 
 - `sre make-titles` computes the languages of every lab and stores them in the `titles.json` of the directory under the option `"@languages"`; `sre list --with-titles` gives each lab its `languages`. Like the weights they are computed, never written by hand: every run replaces them, so run the command again when a lab is translated into one more language.
 - The first language is the `default_language` of the module (`'en'` when it sets none). The others, by code, are the languages the lab has a text in: those of `_TRANSLATIONS` that hold at least one translation (a table with nothing but `None` or empty texts, the placeholders of the translation tools, is not a language of the lab yet), those of the `title` (translations given inline: `tr("Exemple 1", en="Example 1")`), and those of the `informations` of the `NetScheme` when the lab can be built without Docker. These are the languages the Language menu offers once a project of the lab runs.
@@ -2740,6 +2747,23 @@ Both pickers have a **Languages** button (the *Open project* dialog of the GUI, 
 ```
 
 The title of `dns1.py` is one text for every language, so `titles.json` writes it as a string: only `"@languages"` says the lab exists in French and in English.
+
+**Save and restore.**
+
+- `sre make-titles` stores the labs whose module sets `allow_save_restore = True` under the option `"@save_restore"` of the `titles.json` of the directory, each with `true`; a lab that does not allow it is not listed (never `false`). `sre list --with-titles` gives those labs `"save_restore": true`. Like the weights and the languages it is computed, never written by hand: every run replaces it, so run the command again when a lab starts or stops allowing its projects to be saved.
+- In the GUI the mark is the attribute of the lab alone. A lab that also sets `allow_local_save_restore = False` is marked like the others, although its **Save Project** entry only appears on a workstation that has the saved projects of the web site.
+- On the web site the mark is shown only where saving works: a site with the saved projects (`[saves]` of `web.toml`), to a user with a personal account. Elsewhere (a site without them, an anonymous guest) the portal leaves it out of the list it sends, and a host that tells no language then has no Details button at all.
+
+```json
+{
+  "@languages": {"dhcp.py": ["fr", "de", "en"], "dns1.py": ["fr", "de", "en"]},
+  "@save_restore": {"dhcp.py": true},
+  "dhcp.py": {"de": "DHCP: dynamische Host-Konfiguration", "en": "DHCP (Dynamic Host Configuration Protocol)", "fr": "DHCP (Dynamic Host Configuration Protocol)"},
+  "dns1.py": "DNS 1"
+}
+```
+
+Here the projects of `dhcp.py` can be saved, those of `dns1.py` cannot.
 
 ### The order of a directory: `"@sort"`
 

@@ -43,6 +43,10 @@ Environment variables (all optional but the first):
                       `list --with-titles` gives the entry of a lab whose titles.json tells the
                       languages it exists in (`sre make-titles`), the lab's own first; none by
                       default, and a lab the list does not hold is ignored
+  MOCK_LAB_SAVE_RESTORE  JSON list of lab names: the labs whose entry of `list --with-titles`
+                      has "save_restore": true (their titles.json says their projects may be
+                      saved and restored, `sre make-titles`); none by default, and a lab the
+                      list does not hold is ignored
   MOCK_LAB_SUBTITLES  JSON {entry name: subtitle} (a text or {language: text}): the "subtitle" key
                       `list --with-titles` gives the first entry of a group of a titles.json in
                       the "manual" mode; the entries of the directory of a named entry are then
@@ -146,6 +150,7 @@ ENV_LAB_SUBTITLES = 'MOCK_LAB_SUBTITLES'
 ENV_ENGINES = 'MOCK_ENGINES'
 ENV_LAB_ENGINES = 'MOCK_LAB_ENGINES'
 ENV_LAB_LANGUAGES = 'MOCK_LAB_LANGUAGES'
+ENV_LAB_SAVE_RESTORE = 'MOCK_LAB_SAVE_RESTORE'
 ENV_FLAVOR_FORM = 'MOCK_FLAVOR_FORM'
 ENV_FLAVOR_REFUSE = 'MOCK_FLAVOR_REFUSE'
 ENV_FLAVOR_PRESETS = 'MOCK_FLAVOR_PRESETS'
@@ -382,7 +387,8 @@ class Mock:
         """The entries of `list --with-titles` as the real CLI prints them: the tree of the lab
         names flattened in display order, a directory entry (no title) right before its content,
         the sub-directories of a directory before its labs, each group by name; a lab named by
-        MOCK_LAB_WEIGHTS has its "weight", one named by MOCK_LAB_LANGUAGES its "languages"; an
+        MOCK_LAB_WEIGHTS has its "weight", one named by MOCK_LAB_LANGUAGES its "languages", one
+        named by MOCK_LAB_SAVE_RESTORE "save_restore": true; an
         entry named by MOCK_LAB_SUBTITLES has its "subtitle", and it and its siblings the
         "manual" mode."""
         value = self.env.get(ENV_LAB_WEIGHTS)
@@ -391,6 +397,8 @@ class Mock:
         subtitles = json.loads(value) if value else {}
         value = self.env.get(ENV_LAB_LANGUAGES)
         languages = json.loads(value) if value else {}
+        value = self.env.get(ENV_LAB_SAVE_RESTORE)
+        savable = set(json.loads(value)) if value else set()
         engines = self.lab_engines()
         tree: dict = {}
         for lab in labs:
@@ -414,6 +422,8 @@ class Mock:
                     result[-1]["engines"] = list(engines[prefix + name])
                 if prefix + name in languages:
                     result[-1]["languages"] = list(languages[prefix + name])
+                if prefix + name in savable:
+                    result[-1]["save_restore"] = True
             return result
 
         def directory(name):

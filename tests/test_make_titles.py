@@ -449,10 +449,12 @@ def _make(directory, **options):
                        recursive=options.pop('recursive', False), **options)
 
 
-def _but_languages(titles: dict) -> dict:
-    """*titles* without the "@languages" option every real lab gets (``TestLanguages``): what the
-    tests of the other computed options compare whole files with."""
-    return {key: value for key, value in titles.items() if key != params.titles_languages_key}
+def _but_details(titles: dict) -> dict:
+    """*titles* without the two options every real lab of these tests gets, "@languages"
+    (``TestLanguages``) and "@save_restore" (``TestSaveRestore``: the fixture lab allows it):
+    what the tests of the other computed options compare whole files with."""
+    return {key: value for key, value in titles.items()
+            if key not in (params.titles_languages_key, params.titles_save_restore_key)}
 
 
 class TestWeights:
@@ -470,8 +472,8 @@ class TestWeights:
         _write(tmp_lab_dir / 'b.py', 'title = "B"\n')           # no NetScheme: not a lab, no weight
         _make(tmp_lab_dir)
         path = tmp_lab_dir / 'titles.json'
-        assert _but_languages(_read_titles(path)) == {"@weights": {"a.py": 2}, "a.py": "A", "b.py": "B"}
-        assert list(_read_titles(path)) == ["@weights", "@languages", "a.py", "b.py"]
+        assert _but_details(_read_titles(path)) == {"@weights": {"a.py": 2}, "a.py": "A", "b.py": "B"}
+        assert list(_read_titles(path)) == ["@weights", "@languages", "@save_restore", "a.py", "b.py"]
 
     def test_no_key_without_a_lab_to_weigh(self, tmp_lab_dir, capsys):
         _write(tmp_lab_dir / 'b.py', 'title = "B"\n')
@@ -484,7 +486,7 @@ class TestWeights:
         _write(tmp_lab_dir / 'a.py', _lab(
             f"{{'router': {{'image': {frr!r}}}, 'client': {{'weight': 0.25}}, 'probe': {{'hidden': True}}}}"))
         _make(tmp_lab_dir)
-        assert _but_languages(_read_titles(tmp_lab_dir / 'titles.json')) == {"@weights": {"a.py": 4.25}}
+        assert _but_details(_read_titles(tmp_lab_dir / 'titles.json')) == {"@weights": {"a.py": 4.25}}
 
     def test_the_default_image_of_the_lab(self, tmp_lab_dir):
         """The machines without image take the `default_image` of their lab: the module is the
@@ -493,12 +495,12 @@ class TestWeights:
         _write(tmp_lab_dir / 'a.py', _lab(head=f"default_image = {frr!r}\n"))
         _write(tmp_lab_dir / 'b.py', _lab())
         _make(tmp_lab_dir)
-        assert _but_languages(_read_titles(tmp_lab_dir / 'titles.json')) == {"@weights": {"a.py": 6, "b.py": 2}}
+        assert _but_details(_read_titles(tmp_lab_dir / 'titles.json')) == {"@weights": {"a.py": 6, "b.py": 2}}
 
     def test_directory_lab(self, tmp_lab_dir):
         _write(tmp_lab_dir / 'tp' / 'srelab.py', _lab(head='title = "TP"\n'))
         _make(tmp_lab_dir)
-        assert _but_languages(_read_titles(tmp_lab_dir / 'titles.json')) == {"@weights": {"tp": 2}, "tp": "TP"}
+        assert _but_details(_read_titles(tmp_lab_dir / 'titles.json')) == {"@weights": {"tp": 2}, "tp": "TP"}
 
     def test_the_weight_the_module_declares_wins(self, tmp_lab_dir, capsys):
         _write(tmp_lab_dir / 'a.py', _lab(head='lab_weight = 13\n'))
@@ -506,14 +508,14 @@ class TestWeights:
         _write(tmp_lab_dir / 'b.py', _lab(head='lab_weight = 7.126\n').replace(
             'return cls(value=42)', 'raise RuntimeError("no generation here")'))
         _make(tmp_lab_dir)
-        assert _but_languages(_read_titles(tmp_lab_dir / 'titles.json')) == {"@weights": {"a.py": 13, "b.py": 7.13}}
+        assert _but_details(_read_titles(tmp_lab_dir / 'titles.json')) == {"@weights": {"a.py": 13, "b.py": 7.13}}
         err = capsys.readouterr().err
         assert err.count("no weight") == 0 and "no generation here" not in err
 
     def test_a_bad_declared_weight_is_warned_about(self, tmp_lab_dir, capsys):
         _write(tmp_lab_dir / 'a.py', _lab(head='lab_weight = "heavy"\ntitle = "A"\n'))
         _make(tmp_lab_dir)
-        assert _but_languages(_read_titles(tmp_lab_dir / 'titles.json')) == {"a.py": "A"}
+        assert _but_details(_read_titles(tmp_lab_dir / 'titles.json')) == {"a.py": "A"}
         err = capsys.readouterr().err
         assert "no weight for" in err and "lab_weight = 'heavy'" in err and err.count("no weight") == 1
 
@@ -524,7 +526,7 @@ class TestWeights:
         _write(tmp_lab_dir / 'b.py', _lab("{'router': {'ports': ['80:80']}, 'client': {}}"))
         _write(tmp_lab_dir / 'c.py', _lab())
         _make(tmp_lab_dir)
-        assert _but_languages(_read_titles(tmp_lab_dir / 'titles.json')) == {"@weights": {"c.py": 2}, "a.py": "A"}
+        assert _but_details(_read_titles(tmp_lab_dir / 'titles.json')) == {"@weights": {"c.py": 2}, "a.py": "A"}
         err = capsys.readouterr().err
         assert "a.py: RuntimeError: no generation here" in err
         assert "b.py: the lab cannot be built here" in err
@@ -535,8 +537,8 @@ class TestWeights:
             {"@sort": "manual", "@weights": {"a.py": 99, "ghost.py": 5}, "a.py": "Hand"}))
         _make(tmp_lab_dir)
         path = tmp_lab_dir / 'titles.json'
-        assert _but_languages(_read_titles(path)) == {"@sort": "manual", "@weights": {"a.py": 2}, "a.py": "Hand"}
-        assert list(_read_titles(path)) == ["@sort", "@weights", "@languages", "a.py"]
+        assert _but_details(_read_titles(path)) == {"@sort": "manual", "@weights": {"a.py": 2}, "a.py": "Hand"}
+        assert list(_read_titles(path)) == ["@sort", "@weights", "@languages", "@save_restore", "a.py"]
 
     def test_the_weights_of_the_file_go_with_the_last_lab(self, tmp_lab_dir):
         _write(tmp_lab_dir / 'b.py', 'title = "B"\n')
@@ -557,7 +559,7 @@ class TestWeights:
     def test_recursive_writes_the_weights_of_untitled_labs(self, tmp_lab_dir):
         _write(tmp_lab_dir / 's4' / 'x.py', _lab())
         _make(tmp_lab_dir, recursive=True)
-        assert _but_languages(_read_titles(tmp_lab_dir / 's4' / 'titles.json')) == {"@weights": {"x.py": 2}}
+        assert _but_details(_read_titles(tmp_lab_dir / 's4' / 'titles.json')) == {"@weights": {"x.py": 2}}
         assert not (tmp_lab_dir / 'titles.json').exists()
 
     def test_the_new_directories_stay_after_the_options(self, tmp_lab_dir):
@@ -567,13 +569,14 @@ class TestWeights:
         _write(tmp_lab_dir / 's4' / 'x.py', '# a lab\n')
         (tmp_lab_dir / 'titles.json').write_text(json.dumps({"@sort": "manual", "a.py": "A"}))
         _make(tmp_lab_dir, directories=True)
-        assert list(_read_titles(tmp_lab_dir / 'titles.json')) == ["@sort", "@weights", "@languages", "s4", "a.py"]
+        assert list(_read_titles(tmp_lab_dir / 'titles.json')) == ["@sort", "@weights", "@languages",
+                                                                   "@save_restore", "s4", "a.py"]
 
     def test_output_file(self, tmp_lab_dir, tmp_path):
         _write(tmp_lab_dir / 'a.py', _lab())
         out = tmp_path / 'elsewhere.json'
         _make(tmp_lab_dir, output_file=str(out))
-        assert _but_languages(_read_titles(out)) == {"@weights": {"a.py": 2}}
+        assert _but_details(_read_titles(out)) == {"@weights": {"a.py": 2}}
         assert not (tmp_lab_dir / 'titles.json').exists()
 
     def test_the_lab_module_of_the_process_is_left_as_it_was(self, tmp_lab_dir, monkeypatch):
@@ -594,7 +597,7 @@ class TestWeights:
         utils._titles_cache.clear()
         entries = {e['name']: e for e in get_lab_list_with_titles()}
         assert entries['a.py'] == {'name': 'a.py', 'title': 'A', 'kind': 'lab', 'sort': 'name', 'weight': 2,
-                                   'languages': ['en']}
+                                   'languages': ['en'], 'save_restore': True}
         assert entries['s4/x.py']['weight'] == 40
         assert 'weight' not in entries['b.py'] and 'weight' not in entries['s4']
 
@@ -641,9 +644,9 @@ class TestEngines:
         _write(tmp_lab_dir / 'c.py', _lab(head='container_engines = ["podman", "kathara", "podman"]\n'))
         _make(tmp_lab_dir)
         path = tmp_lab_dir / 'titles.json'
-        assert _but_languages(_read_titles(path)) == {"@weights": {"a.py": 2, "b.py": 2, "c.py": 2},
-                                                      "@engines": {"a.py": ["kathara"], "c.py": ["podman", "kathara"]},
-                                                      "a.py": "A", "b.py": "B"}
+        assert _but_details(_read_titles(path)) == {"@weights": {"a.py": 2, "b.py": 2, "c.py": 2},
+                                                    "@engines": {"a.py": ["kathara"], "c.py": ["podman", "kathara"]},
+                                                    "a.py": "A", "b.py": "B"}
         assert list(_read_titles(path))[:2] == ["@weights", "@engines"]
 
     def test_no_key_when_no_lab_restricts_them(self, tmp_lab_dir):
@@ -714,8 +717,8 @@ def _translated(head: str = '', tail: str = '', informations: str | None = None)
     return text + tail
 
 
-def _languages(directory) -> dict:
-    return _read_titles(Path(directory) / 'titles.json').get(params.titles_languages_key)
+def _languages(directory, name: str = 'titles.json') -> dict:
+    return _read_titles(Path(directory) / name).get(params.titles_languages_key)
 
 
 class TestLanguages:
@@ -737,11 +740,11 @@ class TestLanguages:
         _make(tmp_lab_dir)
         assert _languages(tmp_lab_dir) == {"a.py": ["fr", "de", "en"], "b.py": ["en", "fr"], "c.py": ["en"]}
 
-    def test_written_last_of_the_computed_options(self, tmp_lab_dir):
+    def test_written_after_the_engines(self, tmp_lab_dir):
         _write(tmp_lab_dir / 'a.py', _translated(head='title = "A"\ncontainer_engines = ("kathara",)\n'))
         (tmp_lab_dir / 'titles.json').write_text(json.dumps({"@sort": "manual", "a.py": "A"}))
         _make(tmp_lab_dir)
-        assert list(_read_titles(tmp_lab_dir / 'titles.json')) == ["@sort", "@weights", "@engines", "@languages", "a.py"]
+        assert list(_read_titles(tmp_lab_dir / 'titles.json'))[:4] == ["@sort", "@weights", "@engines", "@languages"]
 
     def test_a_language_needs_a_translation(self, tmp_lab_dir):
         """A table of `_TRANSLATIONS` that translates nothing yet (no entry, `None` or empty
@@ -844,7 +847,8 @@ class TestLanguages:
         _write(tmp_lab_dir / 'a.py', _translated(head='default_language = "fr"\n'))
         out = tmp_path / 'elsewhere.json'
         _make(tmp_lab_dir, output_file=str(out))
-        assert _read_titles(out) == {"@weights": {"a.py": 2}, "@languages": {"a.py": ["fr"]}}
+        assert _but_details(_read_titles(out)) == {"@weights": {"a.py": 2}}
+        assert _languages(out.parent, out.name) == {"a.py": ["fr"]}
 
     def test_the_lab_list_carries_the_languages(self, tmp_lab_dir):
         _write(tmp_lab_dir / 'a.py', _translated(head='default_language = "fr"\ntitle = "A"\n',
@@ -855,7 +859,7 @@ class TestLanguages:
         utils._titles_cache.clear()
         entries = {e['name']: e for e in get_lab_list_with_titles()}
         assert entries['a.py'] == {'name': 'a.py', 'title': 'A', 'kind': 'lab', 'sort': 'name', 'weight': 2,
-                                   'languages': ['fr', 'en']}
+                                   'languages': ['fr', 'en'], 'save_restore': True}
         assert entries['s4/x.py']['languages'] == ['en']
         assert 'languages' not in entries['b.py'] and 'languages' not in entries['s4']
 
@@ -883,3 +887,152 @@ class TestShippedLanguages:
                 stale[str(path.parent.relative_to(SHIPPED_LABS.parent.parent))] = changed
         assert not stale, f"languages (stored, computed) to refresh with `sre make-titles`: {stale}"
         assert told, "the shipped titles.json tell the languages of no lab: run `sre make-titles` on them"
+
+
+# --- the labs whose projects may be saved and restored ("@save_restore") ---------------------------
+
+_FIXTURE_SAVE = "allow_save_restore = True"
+
+
+def _save_restore(directory, name: str = 'titles.json'):
+    return _read_titles(Path(directory) / name).get(params.titles_save_restore_key)
+
+
+def _not_savable(text: str, line: str = '') -> str:
+    """The lab *text* (of ``_lab()``, which allows save / restore) with *line* in place of its
+    ``allow_save_restore = True``: nothing by default, the lab then says nothing about it."""
+    assert text.count(_FIXTURE_SAVE) == 1
+    return text.replace(_FIXTURE_SAVE, line)
+
+
+class TestSaveRestore:
+    """`sre make-titles` stores, under the "@save_restore" option of titles.json, the labs whose
+    projects may be saved and restored (`allow_save_restore = True`): what `sre list
+    --with-titles` gives both lab pickers for their Details button."""
+
+    @pytest.fixture(autouse=True)
+    def _table(self, monkeypatch):
+        monkeypatch.setattr(params, 'default_machine_weight', 1.0)
+        monkeypatch.setattr(params, 'image_weights', {})
+
+    def test_only_the_labs_that_allow_it(self, tmp_lab_dir):
+        _write(tmp_lab_dir / 'a.py', _lab())
+        _write(tmp_lab_dir / 'b.py', _not_savable(_lab()))                          # says nothing: False
+        _write(tmp_lab_dir / 'c.py', _not_savable(_lab(), 'allow_save_restore = False'))
+        _write(tmp_lab_dir / 'd.py', _not_savable(_lab(), 'allow_save_restore = 1'))  # read as `sre save` does
+        _make(tmp_lab_dir)
+        assert _save_restore(tmp_lab_dir) == {"a.py": True, "d.py": True}
+
+    def test_no_option_without_such_a_lab(self, tmp_lab_dir):
+        _write(tmp_lab_dir / 'a.py', _not_savable(_lab(head='title = "A"\n')))
+        _make(tmp_lab_dir)
+        titles = _read_titles(tmp_lab_dir / 'titles.json')
+        assert params.titles_save_restore_key not in titles and titles["a.py"] == "A"
+
+    def test_a_module_that_is_no_lab(self, tmp_lab_dir):
+        """A helper module of the lab tree (no `Data`, no `NetScheme`) starts no project."""
+        _write(tmp_lab_dir / 'helper.py', 'title = "Helper"\nallow_save_restore = True\n')
+        _make(tmp_lab_dir)
+        assert _read_titles(tmp_lab_dir / 'titles.json') == {"helper.py": "Helper"}
+
+    def test_a_lab_that_cannot_be_built(self, tmp_lab_dir, capsys):
+        """The attribute is read from the module: no build of the lab is needed."""
+        _write(tmp_lab_dir / 'a.py', _lab().replace('return cls(value=42)', 'raise RuntimeError("no generation here")'))
+        _make(tmp_lab_dir)
+        assert _save_restore(tmp_lab_dir) == {"a.py": True}
+        assert "no weight for" in capsys.readouterr().err
+
+    def test_written_last_of_the_computed_options(self, tmp_lab_dir):
+        _write(tmp_lab_dir / 'a.py', _lab(head='title = "A"\ncontainer_engines = ("kathara",)\n'))
+        (tmp_lab_dir / 'titles.json').write_text(json.dumps({"@sort": "manual", "a.py": "A"}))
+        _make(tmp_lab_dir)
+        assert list(_read_titles(tmp_lab_dir / 'titles.json')) == [
+            "@sort", "@weights", "@engines", "@languages", "@save_restore", "a.py"]
+
+    def test_the_option_of_the_file_is_replaced(self, tmp_lab_dir):
+        """Computed, never written by hand: a lab that no longer allows it, a lab that is gone
+        and a value that is no `true` leave the file; the other options stay."""
+        _write(tmp_lab_dir / 'a.py', _lab())
+        _write(tmp_lab_dir / 'b.py', _not_savable(_lab()))
+        (tmp_lab_dir / 'titles.json').write_text(json.dumps({
+            "@sort": "manual", "@save_restore": {"b.py": True, "gone.py": True, "a.py": "yes"},
+            "b.py": "Hand B", "a.py": "Hand A"}))
+        _make(tmp_lab_dir)
+        titles = _read_titles(tmp_lab_dir / 'titles.json')
+        assert titles["@save_restore"] == {"a.py": True}
+        assert titles["@sort"] == "manual" and [titles["b.py"], titles["a.py"]] == ["Hand B", "Hand A"]
+        assert [key for key in titles if not key.startswith('@')] == ["b.py", "a.py"]
+
+    def test_the_option_goes_with_the_last_savable_lab(self, tmp_lab_dir):
+        _write(tmp_lab_dir / 'b.py', 'title = "B"\n')
+        (tmp_lab_dir / 'titles.json').write_text(json.dumps({"@save_restore": {"gone.py": True}, "b.py": "B"}))
+        _make(tmp_lab_dir)
+        assert _read_titles(tmp_lab_dir / 'titles.json') == {"b.py": "B"}
+
+    def test_a_lab_in_a_directory(self, tmp_lab_dir):
+        _write(tmp_lab_dir / 'tp' / 'srelab.py', _lab(head='title = "TP"\n'))
+        _make(tmp_lab_dir)
+        assert _save_restore(tmp_lab_dir) == {"tp": True}
+
+    def test_recursive_each_directory_has_its_own(self, tmp_lab_dir):
+        _write(tmp_lab_dir / 'a.py', _lab())
+        _write(tmp_lab_dir / 's4' / 'b.py', _lab())
+        _write(tmp_lab_dir / 's5' / 'c.py', _not_savable(_lab()))
+        _make(tmp_lab_dir, recursive=True)
+        assert _save_restore(tmp_lab_dir) == {"a.py": True}
+        assert _save_restore(tmp_lab_dir / 's4') == {"b.py": True}
+        assert _save_restore(tmp_lab_dir / 's5') is None
+
+    def test_output_file(self, tmp_lab_dir, tmp_path):
+        _write(tmp_lab_dir / 'a.py', _lab())
+        out = tmp_path / 'elsewhere.json'
+        _make(tmp_lab_dir, output_file=str(out))
+        assert _save_restore(out.parent, out.name) == {"a.py": True}
+        assert not (tmp_lab_dir / 'titles.json').exists()
+
+    def test_the_lab_list_carries_the_mark(self, tmp_lab_dir):
+        _write(tmp_lab_dir / 'a.py', _lab(head='title = "A"\n'))
+        _write(tmp_lab_dir / 'b.py', _not_savable(_lab(head='title = "B"\n')))
+        _write(tmp_lab_dir / 's4' / 'x.py', _lab())
+        _make(tmp_lab_dir, recursive=True)
+        utils._titles_cache.clear()
+        entries = {e['name']: e for e in get_lab_list_with_titles()}
+        assert entries['a.py'] == {'name': 'a.py', 'title': 'A', 'kind': 'lab', 'sort': 'name', 'weight': 2,
+                                   'languages': ['en'], 'save_restore': True}
+        assert entries['s4/x.py']['save_restore'] is True
+        assert 'save_restore' not in entries['b.py'] and 'save_restore' not in entries['s4']
+
+
+class TestShippedSaveRestore:
+    """The marks committed with the shipped labs are those `sre make-titles` computes: a lab
+    that starts or stops allowing save / restore asks for a new run of `sre make-titles
+    <directory>` on the directories named here.  Both ways for the labs a file lists (a mark
+    missing or left behind fails); a lab the file does not list yet (a new one) is no failure:
+    the pickers show nothing for it until the next run."""
+
+    def test_the_stored_marks_are_not_stale(self, tmp_path):
+        files = sorted(SHIPPED_LABS.rglob(params.titles_file_name)) if SHIPPED_LABS.is_dir() else []
+        if not files:
+            pytest.skip(f"no titles.json readable under {SHIPPED_LABS}")
+        stale = {}
+        for number, path in enumerate(files):
+            out = tmp_path / f'{number}.json'
+            action_make_titles(str(path.parent), output_file=str(out), recursive=False)
+            titles = _read_titles(path)
+            stored = titles.get(params.titles_save_restore_key, {})
+            computed = _read_titles(out).get(params.titles_save_restore_key, {})
+            listed = {name for name in titles if not name.startswith(params.titles_reserved_prefix)}
+            changed = {name: (stored.get(name), computed.get(name)) for name in sorted(set(stored) | set(computed))
+                       if stored.get(name) != computed.get(name) and (name in stored or name in listed)}
+            if changed:
+                stale[str(path.parent.relative_to(SHIPPED_LABS.parent.parent))] = changed
+        assert not stale, f"save / restore marks (stored, computed) to refresh with `sre make-titles`: {stale}"
+
+    def test_the_published_labs_have_marks(self):
+        """The option is there at all: without it the Details button would show the languages
+        alone, and the test above would have nothing to compare."""
+        path = SHIPPED_LABS / params.titles_file_name
+        if not path.is_file():
+            pytest.skip(f"no {path}")
+        assert _read_titles(path).get(params.titles_save_restore_key), \
+            "lab/sre/titles.json marks no lab as savable: run `sre make-titles` on it"

@@ -594,7 +594,18 @@ def _languages_of(titles: dict, local_name: str):
     return list(dict.fromkeys(value))
 
 
-def _lab_list_entry(name: str, title, kind: str, mode: str, weight=None, engines=None, languages=None) -> dict:
+def _save_restore_of(titles: dict, local_name: str):
+    """``True`` when a ``titles.json`` dict says the projects of the lab *local_name* may be
+    saved and restored (its ``params.titles_save_restore_key`` option, written by
+    ``sre make-titles`` for the labs that set ``allow_save_restore``); ``None`` when the file
+    does not say so, or holds something else than ``true`` there.  For the lab pickers, which
+    mark such a lab: ``sre save`` and ``sre restore`` read the lab itself."""
+    marks = titles.get(params.titles_save_restore_key)
+    return True if isinstance(marks, dict) and marks.get(local_name) is True else None
+
+
+def _lab_list_entry(name: str, title, kind: str, mode: str, weight=None, engines=None, languages=None,
+                    save_restore=None) -> dict:
     entry = {params.lab_list_name_key: name, params.lab_list_title_key: title,
              params.lab_list_kind_key: kind, params.lab_list_sort_key: mode}
     if weight is not None:
@@ -603,6 +614,8 @@ def _lab_list_entry(name: str, title, kind: str, mode: str, weight=None, engines
         entry[params.lab_list_engines_key] = engines
     if languages is not None:
         entry[params.lab_list_languages_key] = languages
+    if save_restore is True:
+        entry[params.lab_list_save_restore_key] = True
     return entry
 
 
@@ -652,7 +665,10 @@ def get_lab_list_with_titles(include_exam_only_labs=False, with_readmes=False):
     a ``lab`` entry also having ``"weight": number`` when the ``titles.json`` of its directory
     stores one (``params.titles_weights_key``, computed by ``sre make-titles``), and
     ``"languages": [code, ...]``, the languages the lab exists in, its own first, when the file
-    tells them (``params.titles_languages_key``, computed the same way).
+    tells them (``params.titles_languages_key``, computed the same way), and
+    ``"save_restore": true`` when the file says its projects may be saved and restored
+    (``params.titles_save_restore_key``, computed the same way; never ``false``: the key is
+    absent for the other labs).
 
     A directory (``kind`` ``dir``, listed only when a lab lies below) comes right before its
     content; the sub-directories of a directory come before its labs (a directory lab is a
@@ -703,7 +719,8 @@ def get_lab_list_with_titles(include_exam_only_labs=False, with_readmes=False):
                 result.append(_lab_list_entry(os.path.join(rel, name), _title_of(titles, name),
                                               params.lab_list_kind_lab, mode, weight=_weight_of(titles, name),
                                               engines=_engines_of(titles, name),
-                                              languages=_languages_of(titles, name)))
+                                              languages=_languages_of(titles, name),
+                                              save_restore=_save_restore_of(titles, name)))
             if subtitle is not None and len(result) > first:
                 result[first][params.lab_list_subtitle_key] = subtitle
         return result

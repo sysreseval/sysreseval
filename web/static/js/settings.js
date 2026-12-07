@@ -1,6 +1,6 @@
 // The settings of the user, kept in localStorage (the Qt GUI keeps them in ~/.config/sysreseval):
 // the content font size (Informations, Questions, Log), the terminal font size and colour scheme,
-// the schema options, the word wrap, the languages of the labs shown or not on the Open page.
+// the schema options, the word wrap, the details of the labs shown or not on the Open page.
 // The content font size is applied through the CSS variable --content-font-size; the other
 // values are read by the views through get() / onChange().
 
@@ -16,8 +16,12 @@ const DEFAULTS = {
   schema_curved: false,
   schema_sep: 3,
   schema_icons: false,
-  lab_languages: false,                       // the Languages button of the Open page, as the user left it
+  lab_details: false,                         // the Details button of the Open page, as the user left it
 };
+
+// A setting stored under another name before: read from it until the new name is stored (the
+// Details button of the Open page was its Languages button at first).
+const FORMER_NAMES = {lab_details: 'lab_languages'};
 
 const FONT_SIZES = ['content_font_size', 'terminal_font_size'];
 
@@ -29,8 +33,9 @@ function load() {
     const stored = JSON.parse(window.localStorage.getItem(STORAGE_KEY) || '{}');
     if (stored && typeof stored === 'object') {
       for (const name of Object.keys(DEFAULTS)) {
-        if (name in stored && typeof stored[name] === typeof DEFAULTS[name]) {
-          values[name] = stored[name];
+        const key = name in stored ? name : FORMER_NAMES[name];
+        if (key in stored && typeof stored[key] === typeof DEFAULTS[name]) {
+          values[name] = stored[key];
         }
       }
     }

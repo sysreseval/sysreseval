@@ -1531,6 +1531,25 @@ class TestLabs:
             assert [name for name, lab in labs.items() if 'languages' in lab] == ['s4/a.py', 's4/b.py']
             assert many[:2] == ['aa', 'ab'] and len(many) == MAX_LAB_LANGUAGES      # a bounded list
 
+    def test_save_restore_of_the_labs(self):
+        """The mark an agent gives the labs whose projects may be saved and restored
+        (`save_restore: true`) is kept on its entry: `true` itself only, never on a directory,
+        and for a student as for an instructor (the route of the lab list decides who sees it)."""
+        pool, session = self._pool()
+        session.labs['http://a'] = [
+            {'name': 's4', 'kind': 'dir', 'sort': 'name', 'save_restore': True},
+            {'name': 's4/a.py', 'kind': 'lab', 'sort': 'name', 'save_restore': True},
+            {'name': 's4/b.py', 'kind': 'lab', 'sort': 'name', 'save_restore': False},
+            {'name': 's4/c.py', 'kind': 'lab', 'sort': 'name', 'save_restore': 1},
+            {'name': 's4/d.py', 'kind': 'lab', 'sort': 'name', 'save_restore': 'true'},
+            {'name': 's4/e.py', 'kind': 'lab', 'sort': 'name', 'save_restore': [True]},
+            {'name': 's4/f.py', 'kind': 'lab', 'sort': 'name'}]
+        pool.status['a'] = HostStatus(reachable=True, load1=0.0)
+        for identity in (Identity(login='bob'), Identity(login='prof', role=ROLE_INSTRUCTOR)):
+            labs = run(pool.labs(identity))
+            assert [lab['name'] for lab in labs if 'save_restore' in lab] == ['s4/a.py'], identity.login
+            assert {lab['name']: lab for lab in labs}['s4/a.py']['save_restore'] is True
+
     def test_subtitles_of_the_manual_order(self):
         """The subtitle an agent gives with the first entry of a group (`subtitle`: a text, or
         texts by language) is kept on the entries of the manual mode, directories and labs, its

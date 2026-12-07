@@ -794,6 +794,22 @@ class TestLabsAndStart:
                 assert all(set(lab) == {'name', 'title', 'kind', 'sort'} for lab in labs)
         run(go())
 
+    def test_labs_carry_what_the_cli_tells_of_each_lab(self, tmp_path):
+        """The details `sre list --with-titles` gives a lab entry (its languages, whether its
+        projects may be saved and restored) pass as they are, to a student as to an instructor:
+        the agent does not know the keys, the portal decides who sees what."""
+        env = {'MOCK_LAB_LANGUAGES': json.dumps({'sre/dhcp.py': ['fr', 'de', 'en']}),
+               'MOCK_LAB_SAVE_RESTORE': json.dumps(['sre/dhcp.py'])}
+
+        async def go():
+            async with Harness(tmp_path, mock_env=env) as h:
+                for who in (ALICE, PROF):
+                    labs = {lab['name']: lab for lab in await (await h.client.get('/v1/labs', headers=headers(who))).json()}
+                    assert labs['sre/dhcp.py']['languages'] == ['fr', 'de', 'en']
+                    assert labs['sre/dhcp.py']['save_restore'] is True
+                    assert all(set(labs[name]) == {'name', 'title', 'kind', 'sort'} for name in ('s4', 's4/tp_ssh', 'sre'))
+        run(go())
+
     def test_labs_carry_the_readmes_rendered(self, tmp_path):
         """The README of the directories (`sre list --with-readmes`: markdown by language) comes
         as html by language on their entries, the top directory as a first entry without name,

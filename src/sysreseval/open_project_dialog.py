@@ -26,13 +26,16 @@ ROLE_README = Qt.UserRole + 4
 #: entry of the lab list, a row of text heading the entries that follow it in their directory.
 KIND_SUBTITLE = "subtitle"
 
-# The second column of the tree: the languages a lab exists in (its codes, the lab's own
-# language first), a text of the lab items alone; hidden unless the Languages button is on.
+# The columns of the details of a lab, right of the tree: texts of the lab items alone, hidden
+# unless the Details button is on.  The languages the lab exists in (its codes, the lab's own
+# language first), then a word on a lab whose projects can be saved and restored.
 # (Plain comments: lupdate copies a "#:" comment into the catalogs, as a note to translators.)
 COLUMN_LANGUAGES = 1
-# What separates two language codes of that column, and the room left around its widest text.
+COLUMN_SAVE_RESTORE = 2
+DETAIL_COLUMNS = (COLUMN_LANGUAGES, COLUMN_SAVE_RESTORE)
+# What separates two language codes, and the room left around the widest text of a column.
 LANGUAGES_SEPARATOR = " "
-LANGUAGES_MARGIN = 16
+DETAILS_MARGIN = 16
 
 #: The size of the dialog: the one it always had, and the one it opens with when a directory
 #: of the tree has a README to show under the tree.
@@ -40,7 +43,8 @@ DIALOG_SIZE = (500, 500)
 DIALOG_SIZE_WITH_README = (640, 720)
 
 
-def _populate_tree(root: QTreeWidgetItem | QTreeWidget, entries: list[dict], lang_priority: list):
+def _populate_tree(root: QTreeWidgetItem | QTreeWidget, entries: list[dict], lang_priority: list,
+                   save_restore_text: str = '', save_restore_tip: str = ''):
     """Build the lab tree from the entries of ``sre list --with-titles``, in their order, the
     display order of the CLI (a directory entry right before its content, the sub-directories of
     a directory before its labs, each group in the ``name`` or ``manual`` order of its
@@ -69,6 +73,11 @@ def _populate_tree(root: QTreeWidgetItem | QTreeWidget, entries: list[dict], lan
     A ``lab`` entry may carry ``"languages": [code, ...]``, the languages the lab exists in,
     its own first (the ``titles.json`` of its directory tells them): the codes are the text of
     the second column of its item (``COLUMN_LANGUAGES``), in the colour of a secondary text.
+
+    A ``lab`` entry may carry ``"save_restore": true``: the projects of the lab can be saved
+    and restored (its ``titles.json`` says so).  *save_restore_text*, the word of the dialog
+    for it, is then the text of the third column of its item (``COLUMN_SAVE_RESTORE``), in
+    the same colour, with *save_restore_tip* as its tooltip; without that word nothing is set.
     """
     root_item = root.invisibleRootItem() if isinstance(root, QTreeWidget) else root
     muted = QGuiApplication.palette().brush(QPalette.Active, QPalette.PlaceholderText)
@@ -122,6 +131,10 @@ def _populate_tree(root: QTreeWidgetItem | QTreeWidget, entries: list[dict], lan
                 if codes:
                     item.setText(COLUMN_LANGUAGES, LANGUAGES_SEPARATOR.join(codes))
                     item.setForeground(COLUMN_LANGUAGES, muted)
+                if save_restore_text and entry.get(params.lab_list_save_restore_key) is True:
+                    item.setText(COLUMN_SAVE_RESTORE, save_restore_text)
+                    item.setForeground(COLUMN_SAVE_RESTORE, muted)
+                    item.setToolTip(COLUMN_SAVE_RESTORE, save_restore_tip)
     _reorder(root_item)
 
 
@@ -131,11 +144,11 @@ def _language_codes(value) -> list:
     return [code for code in value if isinstance(code, str) and code] if isinstance(value, list) else []
 
 
-def _language_texts(item: QTreeWidgetItem) -> list:
-    """The texts of the languages column of *item* and of every item below it."""
-    texts = [item.text(COLUMN_LANGUAGES)] if item.text(COLUMN_LANGUAGES) else []
+def _column_texts(item: QTreeWidgetItem, column: int) -> list:
+    """The texts of the detail column *column* of *item* and of every item below it."""
+    texts = [item.text(column)] if item.text(column) else []
     for i in range(item.childCount()):
-        texts.extend(_language_texts(item.child(i)))
+        texts.extend(_column_texts(item.child(i), column))
     return texts
 
 
@@ -212,6 +225,7 @@ class OpenProjectDialog(QDialog):
         self.selected_project = None
         self._readme_text = ''          # the markdown shown in readme_view ('' = the pane is hidden)
         self._readme_sized = False      # the pane was given its share of the splitter once
+        self._detail_columns = []       # the detail columns a lab of the list has a text in
 
         layout = QVBoxLayout(self)
 
@@ -219,15 +233,16 @@ class OpenProjectDialog(QDialog):
         layout.addWidget(self.status_label)
 
         self.tree = QTreeWidget()
-        self.tree.setColumnCount(COLUMN_LANGUAGES + 1)
+        self.tree.setColumnCount(max(DETAIL_COLUMNS) + 1)
         self.tree.setHeaderHidden(True)
-        # the entries take the width the languages column leaves, which is as wide as its
-        # widest text (set once the list is loaded) and hidden until the Languages button is on
+        # the entries take the width the detail columns leave, each as wide as its widest text
+        # (set once the list is loaded) and hidden until the Details button is on
         header = self.tree.header()
         header.setStretchLastSection(False)
         header.setSectionResizeMode(0, QHeaderView.Stretch)
-        header.setSectionResizeMode(COLUMN_LANGUAGES, QHeaderView.Fixed)
-        self.tree.setColumnHidden(COLUMN_LANGUAGES, True)
+        for column in DETAIL_COLUMNS:
+            header.setSectionResizeMode(column, QHeaderView.Fixed)
+            self.tree.setColumnHidden(column, True)
         self.tree.itemSelectionChanged.connect(self._on_selection_changed)
         self.tree.itemDoubleClicked.connect(self._on_double_click)
 
@@ -253,17 +268,19 @@ class OpenProjectDialog(QDialog):
         self.open_button.clicked.connect(self.accept)
         cancel_button = QPushButton(self.tr("Cancel"))
         cancel_button.clicked.connect(self.reject)
-        # shows and hides the languages of each lab; hidden itself while no lab of the list
-        # tells its languages; never the default button: Enter opens the selected lab
-        self.languages_button = QPushButton(self.tr("Languages"))
-        self.languages_button.setToolTip(
-            self.tr("Show or hide the languages each project is available in (its own language first)"))
-        self.languages_button.setCheckable(True)
-        self.languages_button.setAutoDefault(False)
-        self.languages_button.hide()
-        self.languages_button.toggled.connect(self._show_languages)
-        self.languages_button.clicked.connect(settings.set_show_lab_languages)   # the user's own clicks
-        buttons.addWidget(self.languages_button)
+        # shows and hides the details of each lab (its languages, whether it can be saved);
+        # hidden itself while the list tells no detail of any lab; never the default button:
+        # Enter opens the selected lab
+        self.details_button = QPushButton(self.tr("Details"))
+        self.details_button.setToolTip(
+            self.tr("Show or hide the details of each project: the languages it is available in "
+                    "(its own language first), and whether it can be saved and restored"))
+        self.details_button.setCheckable(True)
+        self.details_button.setAutoDefault(False)
+        self.details_button.hide()
+        self.details_button.toggled.connect(self._show_details)
+        self.details_button.clicked.connect(settings.set_show_lab_details)   # the user's own clicks
+        buttons.addWidget(self.details_button)
         buttons.addStretch()
         buttons.addWidget(cancel_button)
         buttons.addWidget(self.open_button)
@@ -290,26 +307,34 @@ class OpenProjectDialog(QDialog):
             return
 
         self.status_label.hide()
-        _populate_tree(self.tree, entries, settings.get_language_priority())
+        _populate_tree(self.tree, entries, settings.get_language_priority(),
+                       save_restore_text=self.tr("save"),
+                       save_restore_tip=self.tr("This project can be saved, and restored later"))
         self.tree.collapseAll()
         if _has_readme(self.tree.invisibleRootItem()):
             self.resize(*DIALOG_SIZE_WITH_README)
-        languages = _language_texts(self.tree.invisibleRootItem())
-        if languages:
-            metrics = self.tree.fontMetrics()
-            self.tree.header().resizeSection(
-                COLUMN_LANGUAGES, max(metrics.horizontalAdvance(text) for text in languages) + LANGUAGES_MARGIN)
-            self.languages_button.show()
-            self.languages_button.setChecked(settings.get_show_lab_languages())
+        metrics = self.tree.fontMetrics()
+        for column in DETAIL_COLUMNS:
+            texts = _column_texts(self.tree.invisibleRootItem(), column)
+            if texts:
+                self._detail_columns.append(column)
+                self.tree.header().resizeSection(
+                    column, max(metrics.horizontalAdvance(text) for text in texts) + DETAILS_MARGIN)
+        if self._detail_columns:
+            self.details_button.show()
+            self.details_button.setChecked(settings.get_show_lab_details())
         # connected once the tree is built and closed: only what the user opens and closes counts
         self.tree.itemExpanded.connect(self._show_readme)
         self.tree.itemCollapsed.connect(self._on_collapsed)
         self.tree.itemClicked.connect(self._on_clicked)
         self._show_readme(None)
 
-    def _show_languages(self, shown: bool):
-        """The Languages button pressed or released: the column of the languages of the labs."""
-        self.tree.setColumnHidden(COLUMN_LANGUAGES, not shown)
+    def _show_details(self, shown: bool):
+        """The Details button pressed or released: the columns of the details of the labs, those
+        a lab of the list has a text in (a column without text stays hidden: it has no width
+        of its own)."""
+        for column in self._detail_columns:
+            self.tree.setColumnHidden(column, not shown)
 
     def _show_readme(self, item):
         """Show the README of the directory browsed through *item* (a directory opened or

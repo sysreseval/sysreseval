@@ -291,6 +291,37 @@ class TestLabTree:
         assert [(e["name"], e["languages"]) for e in get_lab_list_with_titles()] == [
             ("b.py", ["en", "fr"]), ("a.py", ["fr"])]
 
+    def test_save_restore_of_the_labs(self, tmp_lab_dir):
+        """The "@save_restore" option of a titles.json (`sre make-titles`) gives the labs whose
+        projects may be saved and restored `save_restore: true`: the lab entries only, and only
+        those whose value is `true` itself; never `false`, the key is absent otherwise."""
+        _touch(tmp_lab_dir, 'a.py', 'b.py', 'c.py', 'd.py', 'e.py', 'f.py', 's4/x.py', 's4/tp/srelab.py')
+        _titles(tmp_lab_dir, '', {"@save_restore": {"a.py": True, "b.py": False, "c.py": 1, "d.py": "true",
+                                                    "e.py": None, "s4": True, "ghost.py": True},
+                                  "a.py": "A"})
+        _titles(tmp_lab_dir, 's4', {"@save_restore": {"tp": True}})
+        entries = {e["name"]: e for e in get_lab_list_with_titles()}
+        assert entries['a.py'] == {"name": "a.py", "title": "A", "kind": "lab", "sort": "name",
+                                   "save_restore": True}
+        assert entries['s4/tp']["save_restore"] is True
+        # not `true`; no entry; a directory; a lab of another directory
+        for name in ('b.py', 'c.py', 'd.py', 'e.py', 'f.py', 's4', 's4/x.py'):
+            assert params.lab_list_save_restore_key not in entries[name], name
+        assert 'ghost.py' not in entries
+
+    @pytest.mark.parametrize('marks', [None, 7, True, "a.py", ["a.py"], {"a.py": {"a.py": True}}])
+    def test_a_save_restore_option_that_is_not_a_table_is_ignored(self, tmp_lab_dir, marks):
+        _touch(tmp_lab_dir, 'a.py')
+        _titles(tmp_lab_dir, '', {"@save_restore": marks})
+        assert get_lab_list_with_titles() == [{"name": "a.py", "title": None, "kind": "lab", "sort": "name"}]
+
+    def test_save_restore_leaves_the_manual_order_alone(self, tmp_lab_dir):
+        """An option is no entry: the table names labs without listing them."""
+        _touch(tmp_lab_dir, 'a.py', 'b.py')
+        _titles(tmp_lab_dir, '', {"@sort": "manual", "@save_restore": {"a.py": True}, "b.py": "B", "a.py": "A"})
+        assert [(e["name"], e.get("save_restore")) for e in get_lab_list_with_titles()] == [
+            ("b.py", None), ("a.py", True)]
+
     def test_no_weight_without_the_option(self, tmp_lab_dir):
         _touch(tmp_lab_dir, 'a.py', 'b.py')
         _titles(tmp_lab_dir, '', {"a.py": "A"})

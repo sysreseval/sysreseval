@@ -162,19 +162,24 @@ def save_schema(curved: bool, sep: int, use_icons: bool):
         _cfg.write(f)
 
 
-def get_show_lab_languages() -> bool:
-    """The Languages button of the Open project dialog as the user left it: the languages each
-    lab exists in are shown beside it (not shown until the button is pressed once)."""
-    try:
-        return _cfg.getboolean("labs", "show_languages", fallback=False)
-    except ValueError:      # a value written by hand that is no boolean
-        return False
+def get_show_lab_details() -> bool:
+    """The Details button of the Open project dialog as the user left it: the details of each
+    lab (the languages it exists in, whether its projects can be saved) are shown beside it
+    (not shown until the button is pressed once).  The button was the Languages button at
+    first: its state (``show_languages``) is read until the new one is written."""
+    for key in ("show_details", "show_languages"):
+        if _cfg.has_option("labs", key):
+            try:
+                return _cfg.getboolean("labs", key)
+            except ValueError:      # a value written by hand that is no boolean
+                return False
+    return False
 
 
-def set_show_lab_languages(shown: bool):
+def set_show_lab_details(shown: bool):
     if "labs" not in _cfg:
         _cfg["labs"] = {}
-    _cfg["labs"]["show_languages"] = str(bool(shown)).lower()
+    _cfg["labs"]["show_details"] = str(bool(shown)).lower()
     _CONFIG_FILE.parent.mkdir(parents=True, exist_ok=True)
     with open(_CONFIG_FILE, "w") as f:
         _cfg.write(f)

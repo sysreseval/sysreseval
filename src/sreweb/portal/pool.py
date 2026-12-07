@@ -128,11 +128,15 @@ LAB_SUBTITLE_KEY = 'subtitle'
 #: first estimate of what a project of the lab costs (``costs.CostBook.declare``).
 LAB_WEIGHT_KEY = 'weight'
 #: The languages a ``lab`` entry of the list exists in (``sre make-titles``), when its host tells
-#: them: language codes, the lab's own language first, shown beside the lab by the Languages
+#: them: language codes, the lab's own language first, shown beside the lab by the Details
 #: button of the Open page.  What a code looks like here (``fr``, ``pt-BR``) and how many are kept.
 LAB_LANGUAGES_KEY = 'languages'
 LANGUAGE_CODE_RE = re.compile(r'[a-z]{2,3}(?:[-_][A-Za-z0-9]{2,8})?')
 MAX_LAB_LANGUAGES = 32
+#: ``true`` on a ``lab`` entry of the list whose projects may be saved and restored (the lab's
+#: ``allow_save_restore``, told by ``sre make-titles``): the Details button of the Open page
+#: marks such a lab, for the users the site lets save a project (``routes.api_labs``).
+LAB_SAVE_RESTORE_KEY = 'save_restore'
 #: The file of the costs of the labs is written at most this often (and when the portal stops).
 COSTS_SAVE_INTERVAL = 60.0
 
@@ -1982,7 +1986,8 @@ class Pool:
         keeps its ``weight`` when the host tells one that is a number (``LAB_WEIGHT_KEY``),
         the container engines it accepts when it restricts them (``LAB_ENGINES_KEY``), and the
         languages it exists in when the host tells them (``language_codes``:
-        ``LAB_LANGUAGES_KEY``, for every user).  A directory
+        ``LAB_LANGUAGES_KEY``, for every user), and ``LAB_SAVE_RESTORE_KEY`` when the host says
+        its projects may be saved and restored (``true``, nothing else).  A directory
         entry keeps its README (``readme_of``: ``LAB_README_KEY``, shown under the tree of the
         Open page when the directory is opened), and the entry without name, the top of the lab
         directory, is kept for its README only: it is no entry of the tree.  An entry of the
@@ -2029,4 +2034,6 @@ class Pool:
             languages = language_codes(entry.get(LAB_LANGUAGES_KEY)) if kind != LAB_KIND_DIR else None
             if languages is not None:
                 seen[entry['name']][LAB_LANGUAGES_KEY] = languages
+            if kind != LAB_KIND_DIR and entry.get(LAB_SAVE_RESTORE_KEY) is True:
+                seen[entry['name']][LAB_SAVE_RESTORE_KEY] = True
         return list(seen.values())

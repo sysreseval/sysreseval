@@ -123,11 +123,14 @@ msgstr "Démarrer"
 msgid "No lab is available."
 msgstr "Aucun TP n'est disponible."
 
-msgid "Languages"
-msgstr "Langues"
+msgid "Show or hide the details of each lab: the languages it is available in (its own language first), and whether its projects can be saved and restored"
+msgstr "Afficher ou masquer les détails de chaque TP : les langues dans lesquelles il est disponible (sa langue d'origine en premier), et si ses projets peuvent être enregistrés et restaurés"
 
-msgid "Show or hide the languages each lab is available in (its own language first)"
-msgstr "Afficher ou masquer les langues dans lesquelles chaque TP est disponible (sa langue d'origine en premier)"
+msgid "save"
+msgstr "sauvegarde"
+
+msgid "A project of this lab can be saved, and restored later"
+msgstr "Un projet de ce TP peut être enregistré, puis restauré plus tard"
 
 msgid "Starting…"
 msgstr "Démarrage…"

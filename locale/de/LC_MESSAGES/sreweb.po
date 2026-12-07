@@ -129,11 +129,14 @@ msgstr "Starten"
 msgid "No lab is available."
 msgstr "Kein Labor verfügbar."
 
-msgid "Languages"
-msgstr "Sprachen"
+msgid "Show or hide the details of each lab: the languages it is available in (its own language first), and whether its projects can be saved and restored"
+msgstr "Die Details jedes Labors ein- oder ausblenden: die Sprachen, in denen es verfügbar ist (seine Originalsprache zuerst), und ob seine Projekte gesichert und wiederhergestellt werden können"
 
-msgid "Show or hide the languages each lab is available in (its own language first)"
-msgstr "Die Sprachen, in denen jedes Labor verfügbar ist, ein- oder ausblenden (seine Originalsprache zuerst)"
+msgid "save"
+msgstr "Sichern"
+
+msgid "A project of this lab can be saved, and restored later"
+msgstr "Ein Projekt dieses Labors kann gesichert und später wiederhergestellt werden"
 
 msgid "Starting…"
 msgstr "Wird gestartet…"

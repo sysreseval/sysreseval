@@ -8,7 +8,8 @@ debug project started from the page, the Full Schema tab of its page drawing the
 with the Instructor mode button off, the Projects page saying the mode of each project of
 an instructor (the Mode line of the cards, the suffix of the title), the README of the directory
 being browsed, the lab costs of the instructors, the subtitles of the manual order of a
-titles.json, and the languages of the labs the Languages button shows."""
+titles.json, and the details of the labs the Details button shows (their languages, and
+whether their projects can be saved and restored, on a site where the user can save)."""
 import asyncio
 import contextlib
 import json
@@ -1028,19 +1029,19 @@ class TestHostAndEngine:
         P.run(go())
 
 
-# -- the languages of the labs (the Languages button of every user) -------------------------------
+# -- the languages of the labs (the Details button of every user) ---------------------------------
 
 #: the labs of the lab costs tests; the titles.json of four of them tell their languages (the
 #: lab's own first), the lab at the top of the tree has none
 LANGUAGES_ENV = {**COSTS_ENV, 'MOCK_LAB_LANGUAGES': json.dumps(
     {DHCP: ['fr', 'de', 'en'], SSH: ['en'], DEEP: ['fr', 'en'], EXAM_ONLY: ['fr']})}
-LANGUAGES_TOGGLE = '#languages-toggle'
+DETAILS_TOGGLE = '#details-toggle'
 #: the button: shown or not, pressed or not
-LANGUAGES_BUTTON = """(() => {
-  const button = document.getElementById('languages-toggle');
+DETAILS_BUTTON = """(() => {
+  const button = document.getElementById('details-toggle');
   return [getComputedStyle(button).display !== 'none', button.getAttribute('aria-pressed')];
 })()"""
-WITH_LANGUAGES = "document.getElementById('labs').classList.contains('with-languages')"
+WITH_DETAILS = "document.getElementById('labs').classList.contains('with-details')"
 #: {lab: [the text drawn after it, whether the style sheet shows it]} of the labs that have one
 LANGUAGES = """(() => {
   const out = {};
@@ -1084,10 +1085,10 @@ def languages(shown: bool, labs: dict = STUDENT_LANGUAGES) -> dict:
 
 
 class TestLanguages:
-    """The Languages button of the Open page, for every user: not pressed the first time; pressed,
+    """The Details button of the Open page, for every user: not pressed the first time; pressed,
     the languages each lab exists in show in a column at the right of the labs; it is found as it
-    was left at the next load of the page, and is not there while the list tells the languages
-    of no lab."""
+    was left at the next load of the page, and is not there while the list tells no detail of
+    any lab."""
 
     def test_shown_hidden_and_remembered(self, tmp_path):
         async def go():
@@ -1095,13 +1096,13 @@ class TestLanguages:
                 page = await browser.page(f'{url}/open')
                 await page.wait_for(has_lab(DHCP), what="the lab tree")
                 # the first time: the button is there, not pressed, and nothing shows
-                assert await page.evaluate(LANGUAGES_BUTTON) == [True, 'false']
-                assert await page.evaluate(WITH_LANGUAGES) is False
+                assert await page.evaluate(DETAILS_BUTTON) == [True, 'false']
+                assert await page.evaluate(WITH_DETAILS) is False
                 assert await page.evaluate(LANGUAGES) == languages(False)
                 # pressed: the codes of each lab that tells them, the lab's own language first
-                await page.click(LANGUAGES_TOGGLE)
-                assert await page.evaluate(LANGUAGES_BUTTON) == [True, 'true']
-                assert await page.evaluate(WITH_LANGUAGES) is True
+                await page.click(DETAILS_TOGGLE)
+                assert await page.evaluate(DETAILS_BUTTON) == [True, 'true']
+                assert await page.evaluate(WITH_DETAILS) is True
                 assert await page.evaluate(LANGUAGES) == languages(True)
                 # a column at the right of the tree: each list on the line of its lab, right of
                 # its name, the lists starting at the same place at every depth of the tree
@@ -1121,33 +1122,36 @@ class TestLanguages:
                 # the page loaded again: as the user left it
                 await page.goto(f'{url}/open')
                 await page.wait_for(has_lab(DHCP), what="the lab tree again")
-                assert await page.evaluate(LANGUAGES_BUTTON) == [True, 'true']
+                assert await page.evaluate(DETAILS_BUTTON) == [True, 'true']
                 assert await page.evaluate(LANGUAGES) == languages(True)
                 # released: hidden, and hidden at the next load
-                await page.click(LANGUAGES_TOGGLE)
-                assert await page.evaluate(LANGUAGES_BUTTON) == [True, 'false']
-                assert await page.evaluate(WITH_LANGUAGES) is False
+                await page.click(DETAILS_TOGGLE)
+                assert await page.evaluate(DETAILS_BUTTON) == [True, 'false']
+                assert await page.evaluate(WITH_DETAILS) is False
                 assert await page.evaluate(LANGUAGES) == languages(False)
                 await page.goto(f'{url}/open')
                 await page.wait_for(has_lab(DHCP), what="the lab tree a third time")
-                assert await page.evaluate(LANGUAGES_BUTTON) == [True, 'false']
+                assert await page.evaluate(DETAILS_BUTTON) == [True, 'false']
                 assert await page.evaluate(LANGUAGES) == languages(False)
         P.run(go())
 
-    def test_no_button_when_no_lab_tells_its_languages(self, tmp_path):
+    def test_no_button_when_no_lab_has_a_detail(self, tmp_path):
         """A host whose titles.json tell no language (or an older one): the page of before, even
-        for a user who left the button pressed on another list."""
+        for a user who left the button pressed on another list (under its name of today or
+        under the one of the Languages button it was)."""
         async def go():
             async with browser_of(tmp_path, ALICE) as (h, browser, url):
                 page = await browser.page(f'{url}/open')
                 await page.wait_for(has_lab(DHCP), what="the lab tree")
-                assert await page.evaluate(LANGUAGES_BUTTON) == [False, 'false']
+                assert await page.evaluate(DETAILS_BUTTON) == [False, 'false']
                 assert await page.evaluate(LANGUAGES) == {}
-                await page.evaluate("window.localStorage.setItem('sreweb.settings', JSON.stringify({lab_languages: true}))")
-                await page.goto(f'{url}/open')
-                await page.wait_for(has_lab(DHCP), what="the lab tree again")
-                assert (await page.evaluate(LANGUAGES_BUTTON))[0] is False
-                assert await page.evaluate(LANGUAGES) == {}
+                for stored in ('{lab_details: true}', '{lab_languages: true}'):
+                    await page.evaluate(f"window.localStorage.setItem('sreweb.settings', JSON.stringify({stored}))")
+                    await page.goto(f'{url}/open')
+                    await page.wait_for(has_lab(DHCP), what="the lab tree again")
+                    assert (await page.evaluate(DETAILS_BUTTON))[0] is False, stored
+                    assert await page.evaluate(LANGUAGES) == {}, stored
+                    assert await page.evaluate(SAVE_MARKS) == {}, stored
         P.run(go())
 
     def test_beside_the_lab_costs_of_an_instructor(self, tmp_path):
@@ -1158,7 +1162,7 @@ class TestLanguages:
             async with browser_of(tmp_path, PROF, mock_env=LANGUAGES_ENV) as (h, browser, url):
                 page = await browser.page(f'{url}/open')
                 await page.wait_for(has_lab(DHCP), what="the lab tree")
-                await page.click(LANGUAGES_TOGGLE)
+                await page.click(DETAILS_TOGGLE)
                 await page.click(COSTS_TOGGLE)
                 await page.wait_for(shows(DHCP, ['15', '', '75 MiB', '0.015', '0', 'declared']), what="the costs of the labs")
                 for name in ('sre', 's4', 'a', 'b', 'c'):
@@ -1179,5 +1183,202 @@ class TestLanguages:
                 await page.click('#mode-debug')
                 await page.wait_for(has_lab(EXAM_ONLY), what="the exam-only lab in debug mode")
                 assert await page.evaluate(LANGUAGES) == languages(True, {**STUDENT_LANGUAGES, EXAM_ONLY: 'fr'})
-                assert await page.evaluate(LANGUAGES_BUTTON) == [True, 'true']
+                assert await page.evaluate(DETAILS_BUTTON) == [True, 'true']
+        P.run(go())
+
+
+# -- the labs whose projects can be saved and restored (the same Details button) -------------------
+
+#: the labs of the languages tests; the titles.json of three of them say their projects may be
+#: saved and restored: one of the catalog with three languages, one deep in the tree, the
+#: exam-only one
+SAVE_ENV = {**LANGUAGES_ENV, 'MOCK_LAB_SAVE_RESTORE': json.dumps([DHCP, DEEP, EXAM_ONLY])}
+#: the same marks on a host that tells no language
+SAVE_ALONE_ENV = {**COSTS_ENV, 'MOCK_LAB_SAVE_RESTORE': json.dumps([DHCP])}
+#: a site with the saved projects: its users (personal accounts, here the proxy mode) can save
+SAVES_OVER = {**P.PROXY_OVER, 'saves': {'enabled': True}}
+SAVE_WORD = 'save'
+SAVE_TIP = 'A project of this lab can be saved, and restored later'
+#: {lab: [the word at the end of its row, whether it can be seen, its tooltip, its aria-hidden]}
+#: of the labs that have the element
+SAVE_MARKS = """(() => {
+  const out = {};
+  for (const leaf of document.querySelectorAll('#labs li.leaf')) {
+    const mark = leaf.querySelector(':scope > .lab-save');
+    if (mark) {
+      const style = getComputedStyle(mark);
+      out[leaf.querySelector('button.lab').dataset.lab] = [
+        mark.textContent, style.display !== 'none' && style.visibility !== 'hidden', mark.title,
+        mark.getAttribute('aria-hidden')];
+    }
+  }
+  return out;
+})()"""
+#: where the word of each lab is drawn (the invisible ones too): its left and right edges, whether
+#: it is on the line of the lab and right of its name, right of the languages of the lab (null
+#: without languages) and left of its cost cells (null without cells)
+SAVE_LAYOUT = """(() => {
+  const rows = {};
+  for (const leaf of document.querySelectorAll('#labs li.leaf')) {
+    const mark = leaf.querySelector(':scope > .lab-save');
+    if (!mark) {
+      continue;
+    }
+    const button = leaf.querySelector('button.lab');
+    const languages = leaf.querySelector(':scope > .lab-languages');
+    const costs = leaf.querySelector(':scope > .lab-costs');
+    const b = button.getBoundingClientRect();
+    const m = mark.getBoundingClientRect();
+    rows[button.dataset.lab] = {
+      left: Math.round(m.left), right: Math.round(m.right), beside: b.right <= m.left + 1,
+      line: Math.abs((b.top + b.bottom) / 2 - (m.top + m.bottom) / 2) <= 2 && m.height > 0,
+      afterLanguages: languages ? languages.getBoundingClientRect().right <= m.left + 1 : null,
+      beforeCosts: costs ? m.right <= costs.getBoundingClientRect().left + 1 : null,
+    };
+  }
+  return rows;
+})()"""
+STORED_DETAILS = "JSON.parse(window.localStorage.getItem('sreweb.settings')).lab_details"
+
+
+def save_marks(shown: bool, savable=(DHCP, DEEP), others=(TOP, SSH)) -> dict:
+    """What ``SAVE_MARKS`` gives for a list with a savable lab at least: the word with its
+    tooltip on the *savable* labs, shown or not; the same word on the *others*, never to be seen
+    nor read."""
+    return {**{lab: [SAVE_WORD, shown, SAVE_TIP, None] for lab in savable},
+            **{lab: [SAVE_WORD, False, '', 'true'] for lab in others}}
+
+
+class TestSaveRestore:
+    """The Details button also tells, by a word at the right of the languages, the labs whose
+    projects can be saved and restored: on a site with the saved projects, for a user with a
+    personal account; one button and one remembered state for both details."""
+
+    def test_a_word_beside_the_labs_that_can_be_saved(self, tmp_path):
+        async def go():
+            async with browser_of(tmp_path, ALICE, over=SAVES_OVER, mock_env=SAVE_ENV) as (h, browser, url):
+                page = await browser.page(f'{url}/open')
+                await page.wait_for(has_lab(DHCP), what="the lab tree")
+                # the first time: the button is there, not pressed, and nothing shows
+                assert await page.evaluate(DETAILS_BUTTON) == [True, 'false']
+                assert await page.evaluate(SAVE_MARKS) == save_marks(False)
+                assert await page.evaluate(LANGUAGES) == languages(False)
+                # pressed: the word on the labs that can be saved, with the languages
+                await page.click(DETAILS_TOGGLE)
+                assert await page.evaluate(SAVE_MARKS) == save_marks(True)
+                assert await page.evaluate(LANGUAGES) == languages(True)
+                # a column of its own at the right of the tree: the word (seen or not) at the same
+                # place on every row at every depth, on the line of its lab, right of its name
+                # and of its languages, which still start at the same place
+                for name in ('sre', 's4', 'a', 'b', 'c'):
+                    await toggle(page, name)
+                rows = await page.evaluate(SAVE_LAYOUT)
+                assert sorted(rows) == sorted([TOP, DHCP, SSH, DEEP])
+                for lab, row in rows.items():
+                    assert row['beside'] and row['line'] and row['beforeCosts'] is None, (lab, row)
+                    assert row['afterLanguages'] is (None if lab == TOP else True), (lab, row)
+                assert max(row['left'] for row in rows.values()) - min(row['left'] for row in rows.values()) <= 1, rows
+                assert max(row['right'] for row in rows.values()) - min(row['right'] for row in rows.values()) <= 1, rows
+                layout = await page.evaluate(LANGUAGES_LAYOUT)
+                lefts = [row['left'] for row in layout['rows'].values()]
+                assert max(lefts) - min(lefts) <= 1, layout
+                assert all(row['right'] <= layout['tree'] for row in rows.values()), (rows, layout)
+                # a lab is still selected by a click on its name
+                await page.click(lab_button(DEEP))
+                assert await page.evaluate(SELECTED) == DEEP
+                # the page loaded again: as the user left it; released: hidden
+                await page.goto(f'{url}/open')
+                await page.wait_for(has_lab(DHCP), what="the lab tree again")
+                assert await page.evaluate(DETAILS_BUTTON) == [True, 'true']
+                assert await page.evaluate(SAVE_MARKS) == save_marks(True)
+                await page.click(DETAILS_TOGGLE)
+                assert await page.evaluate(DETAILS_BUTTON) == [True, 'false']
+                assert await page.evaluate(SAVE_MARKS) == save_marks(False)
+        P.run(go())
+
+    def test_the_button_with_marks_alone(self, tmp_path):
+        """A host that tells no language: the button is there for the marks."""
+        async def go():
+            async with browser_of(tmp_path, ALICE, over=SAVES_OVER, mock_env=SAVE_ALONE_ENV) as (h, browser, url):
+                page = await browser.page(f'{url}/open')
+                await page.wait_for(has_lab(DHCP), what="the lab tree")
+                assert await page.evaluate(DETAILS_BUTTON) == [True, 'false']
+                await page.click(DETAILS_TOGGLE)
+                assert await page.evaluate(SAVE_MARKS) == save_marks(True, savable=(DHCP,), others=(TOP, SSH, DEEP))
+                assert await page.evaluate(LANGUAGES) == {}
+        P.run(go())
+
+    def test_no_mark_on_a_site_without_the_saved_projects(self, tmp_path):
+        """Nobody can save a project there: the page has the languages alone, and no button on a
+        host that tells no language."""
+        async def go():
+            async with browser_of(tmp_path, ALICE, mock_env=SAVE_ENV) as (h, browser, url):
+                page = await browser.page(f'{url}/open')
+                await page.wait_for(has_lab(DHCP), what="the lab tree")
+                await page.click(DETAILS_TOGGLE)
+                assert await page.evaluate(LANGUAGES) == languages(True)
+                assert await page.evaluate(SAVE_MARKS) == {}
+                assert SAVE_WORD not in await page.evaluate("document.getElementById('labs').textContent")
+        P.run(go())
+
+    def test_no_button_for_marks_alone_on_a_site_without_the_saved_projects(self, tmp_path):
+        async def go():
+            async with browser_of(tmp_path, ALICE, mock_env=SAVE_ALONE_ENV) as (h, browser, url):
+                page = await browser.page(f'{url}/open')
+                await page.wait_for(has_lab(DHCP), what="the lab tree")
+                assert await page.evaluate(DETAILS_BUTTON) == [False, 'false']
+                assert await page.evaluate(SAVE_MARKS) == {}
+        P.run(go())
+
+    def test_the_setting_of_the_languages_button_is_still_read(self, tmp_path):
+        """The button was the Languages button at first: a user who had pressed it finds the
+        Details button pressed; what they choose next is stored under the new name and wins."""
+        async def go():
+            async with browser_of(tmp_path, ALICE, over=SAVES_OVER, mock_env=SAVE_ENV) as (h, browser, url):
+                page = await browser.page(f'{url}/open')
+                await page.wait_for(has_lab(DHCP), what="the lab tree")
+                await page.evaluate("window.localStorage.setItem('sreweb.settings', JSON.stringify({lab_languages: true}))")
+                await page.goto(f'{url}/open')
+                await page.wait_for(has_lab(DHCP), what="the lab tree again")
+                assert await page.evaluate(DETAILS_BUTTON) == [True, 'true']
+                assert await page.evaluate(SAVE_MARKS) == save_marks(True)
+                assert await page.evaluate(LANGUAGES) == languages(True)
+                await page.click(DETAILS_TOGGLE)
+                assert await page.evaluate(STORED_DETAILS) is False
+                await page.goto(f'{url}/open')
+                await page.wait_for(has_lab(DHCP), what="the lab tree a third time")
+                assert await page.evaluate(DETAILS_BUTTON) == [True, 'false']
+                assert await page.evaluate(SAVE_MARKS) == save_marks(False)
+        P.run(go())
+
+    def test_beside_the_lab_costs_of_an_instructor(self, tmp_path):
+        """Both buttons pressed: the languages, the word, then the six cost cells, which stay
+        under their titles on every row; and the tree built again (the debug mode) shows the
+        mark of its labs without another click."""
+        async def go():
+            async with browser_of(tmp_path, PROF, over=SAVES_OVER, mock_env=SAVE_ENV) as (h, browser, url):
+                page = await browser.page(f'{url}/open')
+                await page.wait_for(has_lab(DHCP), what="the lab tree")
+                await page.click(DETAILS_TOGGLE)
+                await page.click(COSTS_TOGGLE)
+                await page.wait_for(shows(DHCP, ['15', '', '75 MiB', '0.015', '0', 'declared']), what="the costs of the labs")
+                for name in ('sre', 's4', 'a', 'b', 'c'):
+                    await toggle(page, name)
+                rows = await page.evaluate(SAVE_LAYOUT)
+                assert sorted(rows) == sorted([TOP, DHCP, SSH, DEEP])
+                for lab, row in rows.items():
+                    assert row['beside'] and row['line'] and row['beforeCosts'] is True, (lab, row)
+                    assert row['afterLanguages'] is (None if lab == TOP else True), (lab, row)
+                assert max(row['left'] for row in rows.values()) - min(row['left'] for row in rows.values()) <= 1, rows
+                costs = await page.evaluate(COSTS_LAYOUT)
+                assert sorted(costs['rows']) == sorted([TOP, DHCP, SSH, DEEP])
+                for lab, row in costs['rows'].items():
+                    assert row['beside'] and row['line'], (lab, row)
+                    for (left, right), (head_left, head_right) in zip(row['cells'], costs['head']):
+                        assert abs(left - head_left) <= 1 and abs(right - head_right) <= 1, (lab, row, costs['head'])
+                # the debug mode lists the exam-only lab, which can be saved: marked at once
+                await page.click('#mode-debug')
+                await page.wait_for(has_lab(EXAM_ONLY), what="the exam-only lab in debug mode")
+                assert await page.evaluate(SAVE_MARKS) == save_marks(True, savable=(DHCP, DEEP, EXAM_ONLY))
+                assert await page.evaluate(DETAILS_BUTTON) == [True, 'true']
         P.run(go())

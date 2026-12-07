@@ -259,13 +259,14 @@ class TestTemplates:
         # a student has nothing of the lab costs: neither button, no note
         assert 'costs-toggle' not in html and 'lab-costs' not in html and 'Lab costs' not in html
         assert 'costs-table' not in html and 'Costs table' not in html
-        # the Languages button of every user, a toggle of the toolbar: not pressed, and hidden
-        # until the script finds a lab that tells its languages in the list (and reads how the
-        # user left it)
-        languages = (r'<button type="button" id="languages-toggle" class="toggle" aria-pressed="false" '
-                     r'title="[^"]+" hidden>Languages</button>')
-        assert re.search(languages, html)
-        assert html.index('<h1>') < html.index('id="languages-toggle"') < html.index('Back to the projects')
+        # the Details button of every user, a toggle of the toolbar: not pressed, and hidden
+        # until the script finds in the list a lab that tells its languages or whose projects
+        # can be saved (and reads how the user left it); the Languages button it was is gone
+        details = (r'<button type="button" id="details-toggle" class="toggle" aria-pressed="false" '
+                   r'title="[^"]*languages[^"]*saved and restored[^"]*" hidden>Details</button>')
+        assert re.search(details, html)
+        assert html.index('<h1>') < html.index('id="details-toggle"') < html.index('Back to the projects')
+        assert 'languages-toggle' not in html and '>Languages<' not in html
         # the instructor's extras: the project mode radios (standard, instructor mode, debug mode) and
         # the Host select of the Open page, the Watch and Pool links of every page
         html = render('open.html', instructor=True)
@@ -286,8 +287,8 @@ class TestTemplates:
         assert re.search(r'<button type="button" id="costs-table" title="[^"]+">Costs table…</button>', html)
         assert html.index('<h1>') < html.index('id="costs-toggle"') < html.index('id="costs-table"') \
             < html.index('Back to the projects')
-        # ... after the Languages button they have like everybody
-        assert re.search(languages, html) and html.index('id="languages-toggle"') < html.index('id="costs-toggle"')
+        # ... after the Details button they have like everybody
+        assert re.search(details, html) and html.index('id="details-toggle"') < html.index('id="costs-toggle"')
         assert '<p id="lab-costs-note" class="lab-costs-note muted" hidden></p>' in html
         assert html.index('id="lab-costs-note"') < html.index('id="labs"')
         assert 'lab-costs-head' not in html and 'lab-costs-table' not in html and 'Measured projects' not in html
@@ -1274,6 +1275,52 @@ class TestLabTreeLanguages:
             ['s4', [], [['s4/dns.py', ['en'], []], ['s4/old.py', [], []], ['s4/ospf.py', ['fr', 'de', 'en'], []]]],
             ['a.py', [], []], ['b.py', ['fr', 'en'], []], ['c.py', [], []], ['d.py', [], []]]
         assert out['codes'] == [['fr', 'en'], [], [], []]
+
+
+#: what GET /api/labs gives a user who can save projects: `save_restore: true` on the labs whose
+#: projects may be saved and restored, nothing (or something that is not `true`) on the others;
+#: never read on a directory
+SAVE_TREE_IN = [
+    {'name': 's4', 'title': None, 'kind': 'dir', 'sort': 'name', 'save_restore': True},
+    {'name': 's4/ospf.py', 'title': 'OSPF', 'kind': 'lab', 'sort': 'title', 'save_restore': True},
+    {'name': 's4/dns.py', 'title': 'DNS', 'kind': 'lab', 'sort': 'title'},
+    {'name': 'a.py', 'title': None, 'kind': 'lab', 'sort': 'name', 'save_restore': True, 'languages': ['fr']},
+    {'name': 'b.py', 'title': None, 'kind': 'lab', 'sort': 'name', 'save_restore': False},
+    {'name': 'c.py', 'title': None, 'kind': 'lab', 'sort': 'name', 'save_restore': 1},
+    {'name': 'd.py', 'title': None, 'kind': 'lab', 'sort': 'name', 'save_restore': 'true'},
+    {'name': 'e.py', 'title': None, 'kind': 'lab', 'sort': 'name', 'save_restore': [True]},
+]
+
+SAVE_TREE_RUNNER = """\
+import {labTree, savable} from './tree.js';
+
+const outline = (node) => node.children.map((child) => [child.name, child.saveRestore, outline(child)]);
+const root = labTree(JSON.parse(process.argv[2]), 'en');
+process.stdout.write(JSON.stringify({
+  outline: outline(root),
+  root: root.saveRestore,
+  languages: root.leaves.map((leaf) => leaf.languages),
+  marks: [savable({save_restore: true}), savable({save_restore: 1}), savable({save_restore: 'true'}), savable({}),
+          savable(undefined), savable(null)],
+}));
+"""
+
+
+class TestLabTreeSaveRestore:
+    """``labTree()`` of tree.js under the ``js`` runtime: the mark of the labs whose projects may
+    be saved and restored, a boolean on every node, true for the ``save_restore: true`` of a lab
+    entry alone (never a directory, never a value that is only truthy); it follows the lab in a
+    directory sorted by title and leaves the languages alone."""
+
+    def test_save_mark_of_the_labs(self, tmp_path, js):
+        runner = js_project(tmp_path, SAVE_TREE_RUNNER, 'tree.js', 'i18n.js', 'ui.js')
+        out = json.loads(js.run(tmp_path, runner, json.dumps(SAVE_TREE_IN)))
+        assert out['outline'] == [
+            ['s4', False, [['s4/dns.py', False, []], ['s4/ospf.py', True, []]]],
+            ['a.py', True, []], ['b.py', False, []], ['c.py', False, []], ['d.py', False, []], ['e.py', False, []]]
+        assert out['root'] is False
+        assert out['languages'] == [['fr'], [], [], [], []]
+        assert out['marks'] == [True, False, False, False, False, False]
 
 
 #: resolveText() of i18n.js for a page language (argv[2]) on [value, defaultLanguage] pairs (argv[3])

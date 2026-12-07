@@ -16,13 +16,15 @@
 // directory, kept for its README only: the Open page shows the README of the directory being
 // browsed under the tree (buildTree onDirectory).
 //
-// A lab entry may carry the languages the lab exists in (languages: [code, ...], the lab's own
-// language first, told by the titles.json of its directory): they are drawn after the lab, in an
-// element the style sheet only shows in a tree with the class "with-languages" (the Languages
+// A lab entry may carry the details of the lab, told by the titles.json of its directory: the
+// languages the lab exists in (languages: [code, ...], the lab's own language first) and
+// whether its projects can be saved and restored (save_restore: true; the portal leaves the key
+// out for a user who cannot save a project on the site).  They are drawn after the lab, in
+// elements the style sheet only shows in a tree with the class "with-details" (the Details
 // button of the Open page).
 
 import {el} from './ui.js';
-import {resolveText, currentLanguage} from './i18n.js';
+import {_, resolveText, currentLanguage} from './i18n.js';
 
 const KIND_DIR = 'dir';
 const KIND_LAB = 'lab';
@@ -34,10 +36,17 @@ const README_DEFAULT = '';        // the language of README.md
 const README_FALLBACK = 'en';
 const LANGUAGES_KEY = 'languages';
 const LANGUAGES_SEPARATOR = ' ';
+const SAVE_RESTORE_KEY = 'save_restore';
 
 function newNode(kind, segment, name, label) {
   return {kind, segment, name, label, titled: false, childSort: 'name', readme: '', subtitle: '',
-          languages: [], dirs: [], leaves: [], children: []};
+          languages: [], saveRestore: false, dirs: [], leaves: [], children: []};
+}
+
+// Whether a lab entry says the projects of the lab can be saved and restored: true itself,
+// nothing else (an older host, a titles.json without the option, a user who cannot save).  Pure.
+export function savable(entry) {
+  return Boolean(entry) && entry[SAVE_RESTORE_KEY] === true;
 }
 
 // The languages of a lab entry as they are shown: the texts of its list, in their order; nothing
@@ -66,6 +75,7 @@ export function pickReadme(readme, lang = currentLanguage()) {
 
 // The tree of the entries: {kind, segment, name, label, titled, childSort, readme, subtitle,
 // languages: [code] (a lab: the languages it exists in, [] when its entry tells none),
+// saveRestore: bool (a lab: its entry says its projects can be saved and restored),
 // dirs: [node], leaves: [node], children: [node]}, the lists in display order: children is the
 // content of a directory as it is drawn, its sub-directories (dirs) then its labs (leaves), or,
 // in the "manual" mode, both in the order of the entries.  readme: the html of the README of a
@@ -109,6 +119,7 @@ export function labTree(labs, lang = currentLanguage()) {
       leaf.titled = Boolean(title);
       leaf.subtitle = subtitle;
       leaf.languages = languageCodes(entry[LANGUAGES_KEY]);
+      leaf.saveRestore = savable(entry);
       node.leaves.push(leaf);
       node.children.push(leaf);
     }
@@ -137,9 +148,13 @@ function orderNodes(node, lang) {
 // across a rebuild of the tree), its directories opened, when the list holds it.
 // A lab is `li.leaf > button.lab[data-lab=<its name>]`: what the Open page hangs the costs of
 // the lab on (open.js); a lab that tells its languages has `span.lab-languages` (their codes)
-// right after its button, hidden by the style sheet outside a tree `.with-languages`.  A
-// subtitle is `li.subtitle`, a row of text right before the first entry of its group: nothing
-// to click.
+// right after its button, and, in a list where a lab at least can be saved and restored, every
+// lab then has `span.lab-save`: the word of that mark, which shows on the labs that have the
+// feature only (the others carry it with the class "none", invisible and hidden from a screen
+// reader: the same width on every row, so that what stands at its left and at its right lines
+// up whatever the language of the page).  Both are hidden by the style sheet outside a tree
+// `.with-details`.  A subtitle is `li.subtitle`, a row of text right before the first entry of
+// its group: nothing to click.
 // onDirectory(node) (optional) follows the directory being browsed, node being its node of
 // labTree (node.readme: the html of its README, '' without one): the root when the tree is
 // built (the directory of the lab drawn selected when there is one), a directory when it is
@@ -148,6 +163,15 @@ function orderNodes(node, lang) {
 export function buildTree(container, labs, {onSelect, onOpen, selected: initial = null, onDirectory = null}) {
   let selected = null;
   let browsed = null;      // the directory of the lab drawn selected
+  const saveMarks = labs.some((lab) => lab && lab.kind !== KIND_DIR && savable(lab));
+  const saveMark = (leaf) => {
+    if (!saveMarks) {
+      return null;
+    }
+    return leaf.saveRestore
+      ? el('span', {class: 'lab-save', title: _('A project of this lab can be saved, and restored later')}, _('save'))
+      : el('span', {class: 'lab-save none', 'aria-hidden': 'true'}, _('save'));
+  };
   const browse = (node) => {
     if (onDirectory) {
       onDirectory(node);
@@ -181,7 +205,8 @@ export function buildTree(container, labs, {onSelect, onOpen, selected: initial 
     button.addEventListener('dblclick', () => onOpen(leaf.name));
     return el('li', {class: 'leaf'}, button,
               leaf.languages.length
-                ? el('span', {class: 'lab-languages'}, leaf.languages.join(LANGUAGES_SEPARATOR)) : null);
+                ? el('span', {class: 'lab-languages'}, leaf.languages.join(LANGUAGES_SEPARATOR)) : null,
+              saveMark(leaf));
   };
   function render(node) {
     const list = el('ul');

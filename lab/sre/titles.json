@@ -77,6 +77,14 @@
       "en"
     ]
   },
+  "@save_restore": {
+    "dhcp.py": true,
+    "nftables-filter1.py": true,
+    "nftables-filter2.py": true,
+    "nftables-misc.py": true,
+    "nftables-nat.py": true,
+    "traceroute.py": true
+  },
   "_DRAFT_dummy": null,
   "_DRAFT_misc": {
     "en": "*** Works in progress: various projects not yet completed and tested (some maybe bogus and/or incompletes)",

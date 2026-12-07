@@ -791,6 +791,10 @@ titles_engines_key = "@engines"
 # The languages the labs of a directory exist in ({local name: [code, ...]}, the lab's own
 # language first), computed by `sre make-titles` like the weights and never written by hand
 titles_languages_key = "@languages"
+# The labs of a directory whose projects may be saved and restored ({local name: true}, only the
+# labs that set allow_save_restore), computed by `sre make-titles` like the weights and never
+# written by hand
+titles_save_restore_key = "@save_restore"
 language_code_pattern = r"[a-z]{2,3}(?:[-_][A-Za-z0-9]{2,8})?"   # a language code as stored there: fr, en, pt-BR
 lab_weight_attribute = "lab_weight"  # the module attribute of a lab that sets its weight itself
 lab_weight_decimals = 2             # a stored weight is rounded to this many decimals
@@ -802,6 +806,7 @@ lab_list_sort_key = "sort"          # the titles_sort_* mode the entry is placed
 lab_list_weight_key = "weight"      # the weight of a "lab" entry, when titles.json has one
 lab_list_engines_key = "engines"    # the engines a "lab" entry accepts, when titles.json restricts them
 lab_list_languages_key = "languages"  # the languages a "lab" entry exists in, when titles.json tells them
+lab_list_save_restore_key = "save_restore"  # true on a "lab" entry whose projects may be saved and restored, when titles.json tells it
 lab_list_subtitle_key = "subtitle"  # the subtitle shown right before the entry (the first one shown of its group)
 lab_list_kind_dir = "dir"
 lab_list_kind_lab = "lab"

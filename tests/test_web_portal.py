@@ -402,6 +402,51 @@ class TestProjectsThroughThePortal:
                 assert all('languages' not in labs[name] for name in ('s4', 's4/tp_ssh', 'sre'))
         run(go())
 
+    def test_labs_carry_their_save_mark_where_saving_works(self, tmp_path):
+        """The labs whose projects may be saved and restored (told by the titles.json of their
+        directory, read by `sre list` on the host) are marked on the Open page of a user the
+        site lets save a project: a site with the saved projects, a personal account; a student
+        as an instructor, the plain list as `?all=1`.  The other labs have no key."""
+        env = {'MOCK_LAB_SAVE_RESTORE': json.dumps(['sre/dhcp.py'])}
+        alice, prof = who('alice', group='1A'), who('prof', groups=TEACHERS)
+
+        async def go():
+            async with Harness(tmp_path, auth_mode='proxy', mock_env=env,
+                               web_over={**PROXY_OVER, 'saves': {'enabled': True}}) as h:
+                for headers, path in ((alice, '/api/labs'), (prof, '/api/labs'), (prof, '/api/labs?all=1')):
+                    labs = {l['name']: l for l in await (await h.client.get(path, headers=headers)).json()}
+                    assert labs['sre/dhcp.py']['save_restore'] is True, path
+                    assert all('save_restore' not in labs[name] for name in ('s4', 's4/tp_ssh', 'sre')), path
+        run(go())
+
+    def test_no_save_mark_on_a_site_without_the_saved_projects(self, tmp_path):
+        """Without `[saves]` nobody has a Save button on the site: the mark would promise one.
+        The rest of the entry is what the host told."""
+        env = {'MOCK_LAB_SAVE_RESTORE': json.dumps(['sre/dhcp.py']),
+               'MOCK_LAB_LANGUAGES': json.dumps({'sre/dhcp.py': ['fr', 'en']})}
+        alice, prof = who('alice', group='1A'), who('prof', groups=TEACHERS)
+
+        async def go():
+            async with Harness(tmp_path, auth_mode='proxy', mock_env=env, web_over=PROXY_OVER) as h:
+                for headers, path in ((alice, '/api/labs'), (prof, '/api/labs'), (prof, '/api/labs?all=1')):
+                    labs = await (await h.client.get(path, headers=headers)).json()
+                    assert all('save_restore' not in lab for lab in labs), path
+                    assert {l['name']: l for l in labs}['sre/dhcp.py']['languages'] == ['fr', 'en'], path
+                # the list of the pool, shared by every user, still has what the host told
+                cached = {l['name']: l for l in await h.portal.pool.labs(Identity(login='alice'))}
+                assert cached['sre/dhcp.py']['save_restore'] is True
+        run(go())
+
+    def test_no_save_mark_for_an_anonymous_guest(self, tmp_path):
+        """A pseudonym lasts as long as its cookie: it has no saved projects, hence no mark."""
+        async def go():
+            async with Harness(tmp_path, mock_env={'MOCK_LAB_SAVE_RESTORE': json.dumps(['sre/dhcp.py'])}) as h:
+                me = await h.login()
+                assert me['anonymous']
+                labs = await (await h.client.get('/api/labs')).json()
+                assert {l['name'] for l in labs} >= {'sre/dhcp.py'} and all('save_restore' not in lab for lab in labs)
+        run(go())
+
     def test_start_open_use_and_close(self, tmp_path):
         async def go():
             async with Harness(tmp_path) as h:

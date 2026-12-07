@@ -5,8 +5,9 @@ directory first), the titles resolved against the language priority (the directo
 children of a directory in the "title" mode reordered by label, the raw path rebuilt from the
 segments; the README of the directory being browsed (`--with-readmes`), shown under the
 tree by the dialog, built here on a fake `sre-wrapper`; the subtitle rows of the manual
-order of a titles.json; and the languages of the labs, a second column of the tree that the
-Languages button of the dialog shows and hides.  Offscreen Qt.
+order of a titles.json; and the details of the labs (their languages, a second column of the
+tree; whether their projects can be saved and restored, a third one) that the Details button of
+the dialog shows and hides.  Offscreen Qt.
 """
 import json
 import os
@@ -25,7 +26,7 @@ from sysreseval import settings  # noqa: E402
 from sysreseval.open_project_dialog import (  # noqa: E402
     _populate_tree, _full_path, _is_leaf, _readme_of, _has_readme, OpenProjectDialog,
     ROLE_SEGMENT, ROLE_KIND, ROLE_README, KIND_SUBTITLE, DIALOG_SIZE, DIALOG_SIZE_WITH_README,
-    COLUMN_LANGUAGES)
+    COLUMN_LANGUAGES, COLUMN_SAVE_RESTORE)
 
 _app = QApplication.instance() or QApplication([])
 
@@ -159,7 +160,7 @@ class TestReadmeOfTheTree:
 def dialog_of(tmp_path, monkeypatch):
     """Build the dialog on a fake `sre-wrapper` printing *entries*: ``(dialog, argv)``, *argv*
     the arguments the wrapper was run with.  The settings of the GUI are those of an account
-    that never ran it, kept in a file of the test: the dialog reads one of them (the Languages
+    that never ran it, kept in a file of the test: the dialog reads one of them (the Details
     button) and its button writes it."""
     monkeypatch.setattr(settings, '_CONFIG_FILE', tmp_path / 'config' / 'sysreseval')
     monkeypatch.setattr(settings, '_cfg', settings.configparser.ConfigParser())
@@ -425,8 +426,8 @@ def _languages_of(item):
 
 class TestLanguages:
     """The languages each lab exists in, its own first: the text of the second column of the lab
-    items, which the Languages button of the dialog shows and hides; the button is remembered,
-    and is not there when the list tells the languages of no lab."""
+    items, which the Details button of the dialog shows and hides; the button is remembered,
+    and is not there when the list tells no detail of any lab."""
 
     def test_codes_in_the_second_column_of_the_labs(self):
         widget, tree = _tree(LANGUAGE_ENTRIES)
@@ -446,58 +447,186 @@ class TestLanguages:
         widget, _ = _tree([_lab('b.py', 'Zebra', ['fr'], sort='title'), _lab('a.py', 'Alpha', ['en', 'fr'], sort='title')])
         assert _languages_of(widget.invisibleRootItem()) == [('Alpha', 'en fr'), ('Zebra', 'fr')]
 
-    def test_no_button_when_no_lab_tells_its_languages(self, dialog_of):
+    def test_no_button_when_no_lab_has_a_detail(self, dialog_of):
         dialog, _ = dialog_of(PLAIN_ENTRIES)
-        assert dialog.languages_button.isHidden()
-        assert dialog.tree.isColumnHidden(COLUMN_LANGUAGES)
+        assert dialog.details_button.isHidden()
+        assert dialog.tree.isColumnHidden(COLUMN_LANGUAGES) and dialog.tree.isColumnHidden(COLUMN_SAVE_RESTORE)
 
     def test_hidden_at_first_shown_and_hidden_by_the_button(self, dialog_of):
         dialog, _ = dialog_of(LANGUAGE_ENTRIES)
-        button = dialog.languages_button
-        assert not button.isHidden() and button.text() == 'Languages' and button.toolTip()
+        button = dialog.details_button
+        assert not button.isHidden() and button.text() == 'Details' and button.toolTip()
         assert button.isCheckable() and not button.isChecked()
         assert dialog.tree.isColumnHidden(COLUMN_LANGUAGES)
         button.click()
         assert button.isChecked() and not dialog.tree.isColumnHidden(COLUMN_LANGUAGES)
-        assert settings.get_show_lab_languages() is True
+        assert settings.get_show_lab_details() is True
         button.click()
         assert not button.isChecked() and dialog.tree.isColumnHidden(COLUMN_LANGUAGES)
-        assert settings.get_show_lab_languages() is False
+        assert settings.get_show_lab_details() is False
 
     def test_remembered_at_the_next_opening(self, dialog_of):
         dialog, _ = dialog_of(LANGUAGE_ENTRIES)
-        dialog.languages_button.click()
-        assert 'show_languages = true' in settings._CONFIG_FILE.read_text()
+        dialog.details_button.click()
+        assert 'show_details = true' in settings._CONFIG_FILE.read_text()
         again, _ = dialog_of(LANGUAGE_ENTRIES)
-        assert again.languages_button.isChecked() and not again.tree.isColumnHidden(COLUMN_LANGUAGES)
+        assert again.details_button.isChecked() and not again.tree.isColumnHidden(COLUMN_LANGUAGES)
         # a list that tells no language: no button, no column, and the choice is kept
         plain, _ = dialog_of(PLAIN_ENTRIES)
-        assert plain.languages_button.isHidden() and plain.tree.isColumnHidden(COLUMN_LANGUAGES)
-        assert settings.get_show_lab_languages() is True
+        assert plain.details_button.isHidden() and plain.tree.isColumnHidden(COLUMN_LANGUAGES)
+        assert settings.get_show_lab_details() is True
 
     def test_opening_the_dialog_writes_no_setting(self, dialog_of):
         dialog_of(LANGUAGE_ENTRIES)
         assert not settings._CONFIG_FILE.exists()
 
-    def test_a_setting_that_is_no_boolean_is_read_as_hidden(self, dialog_of):
-        settings._cfg['labs'] = {'show_languages': 'perhaps'}
+    @pytest.mark.parametrize('key', ['show_details', 'show_languages'])
+    def test_a_setting_that_is_no_boolean_is_read_as_hidden(self, dialog_of, key):
+        settings._cfg['labs'] = {key: 'perhaps'}
         dialog, _ = dialog_of(LANGUAGE_ENTRIES)
-        assert not dialog.languages_button.isChecked() and dialog.tree.isColumnHidden(COLUMN_LANGUAGES)
+        assert not dialog.details_button.isChecked() and dialog.tree.isColumnHidden(COLUMN_LANGUAGES)
 
     def test_the_column_holds_its_widest_text(self, dialog_of):
         dialog, _ = dialog_of(LANGUAGE_ENTRIES)
-        dialog.languages_button.click()
-        assert dialog.tree.columnCount() == 2 and dialog.tree.isHeaderHidden()
+        dialog.details_button.click()
+        assert dialog.tree.columnCount() == 3 and dialog.tree.isHeaderHidden()
         assert dialog.tree.columnWidth(COLUMN_LANGUAGES) > dialog.tree.fontMetrics().horizontalAdvance('fr de en')
+        # no lab of this list is told savable: the third column has no text and is not shown
+        assert dialog.tree.isColumnHidden(COLUMN_SAVE_RESTORE)
 
     def test_enter_still_opens_the_selected_lab(self, dialog_of):
         """The button is never the default one of the dialog, and a lab is opened as before with
         the column shown."""
         dialog, _ = dialog_of(LANGUAGE_ENTRIES)
-        dialog.languages_button.click()
-        assert not dialog.languages_button.autoDefault() and not dialog.languages_button.isDefault()
+        dialog.details_button.click()
+        assert not dialog.details_button.autoDefault() and not dialog.details_button.isDefault()
         s4 = dialog.tree.topLevelItem(0)
         dialog.tree.setCurrentItem(s4.child(0))
         assert dialog.open_button.isEnabled()
         dialog.accept()
         assert dialog.selected_project == 's4/ospf.py'
+
+
+# --- the labs whose projects can be saved: `"save_restore": true` of a lab entry -------------------
+
+SAVE_WORD = 'save'
+SAVE_TIP = 'This project can be saved, and restored later'
+
+
+def _savable(entry, value=True):
+    return {**entry, 'save_restore': value}
+
+
+SAVE_ENTRIES = [
+    _savable(_entry('s4', 'Semester 4', kind='dir')),       # a directory starts no project
+    _savable(_lab('s4/ospf.py', 'OSPF', ['fr', 'de', 'en'])),
+    _lab('s4/dns.py', 'DNS', ['en']),
+    _savable(_entry('ssh.py', 'SSH')),                      # savable, and no language told
+]
+
+#: The save marks are the only details of this list: no lab tells its languages.
+MARKS_ONLY_ENTRIES = [_entry('a.py', 'A'), _savable(_entry('b.py', 'B'))]
+
+
+def _marked(entries, word=SAVE_WORD, tip=SAVE_TIP):
+    widget = QTreeWidget()
+    _populate_tree(widget, entries, ['en'], save_restore_text=word, save_restore_tip=tip)
+    return widget
+
+
+def _marks_of(item):
+    """``(label, save / restore text, its tooltip)`` of every child of *item*, in order."""
+    return [(child.text(0), child.text(COLUMN_SAVE_RESTORE), child.toolTip(COLUMN_SAVE_RESTORE))
+            for child in (item.child(i) for i in range(item.childCount()))]
+
+
+class TestSaveRestore:
+    """The labs whose projects can be saved and restored: a word in the third column of their
+    item, shown and hidden with the languages by the one Details button of the dialog; a column
+    no lab has a text in stays hidden; the button is there for either detail."""
+
+    def test_a_word_in_the_third_column_of_the_savable_labs(self):
+        widget = _marked(SAVE_ENTRIES)
+        assert _marks_of(widget.invisibleRootItem()) == [('Semester 4', '', ''), ('SSH', SAVE_WORD, SAVE_TIP)]
+        assert _marks_of(widget.topLevelItem(0)) == [('OSPF', SAVE_WORD, SAVE_TIP), ('DNS', '', '')]
+        # the other columns are those of the list without the key
+        assert _languages_of(widget.topLevelItem(0)) == [('OSPF', 'fr de en'), ('DNS', 'en')]
+        assert _flatten(widget.invisibleRootItem()) == _tree(
+            [{key: value for key, value in entry.items() if key != 'save_restore'} for entry in SAVE_ENTRIES])[1]
+
+    @pytest.mark.parametrize('value', [False, None, 1, 'true', 'yes', [True], {'a.py': True}])
+    def test_only_true_is_a_mark(self, value):
+        widget = _marked([_savable(_entry('a.py', 'A'), value)])
+        assert _marks_of(widget.invisibleRootItem()) == [('A', '', '')]
+
+    def test_nothing_without_the_word(self):
+        """The tree built without the texts of the dialog (the callers of before)."""
+        widget, _ = _tree(SAVE_ENTRIES)
+        assert _marks_of(widget.invisibleRootItem()) == [('Semester 4', '', ''), ('SSH', '', '')]
+        assert _marks_of(widget.topLevelItem(0)) == [('OSPF', '', ''), ('DNS', '', '')]
+
+    def test_the_mark_follows_its_lab_in_the_title_order(self):
+        widget = _marked([_savable(_entry('b.py', 'Zebra', sort='title')), _entry('a.py', 'Alpha', sort='title')])
+        assert [mark[:2] for mark in _marks_of(widget.invisibleRootItem())] == [('Alpha', ''), ('Zebra', SAVE_WORD)]
+
+    def test_the_word_of_the_dialog_in_the_colour_of_the_codes(self, dialog_of):
+        dialog, _ = dialog_of(SAVE_ENTRIES)
+        ospf = dialog.tree.topLevelItem(0).child(0)
+        assert _marks_of(dialog.tree.topLevelItem(0)) == [('OSPF', SAVE_WORD, SAVE_TIP), ('DNS', '', '')]
+        assert ospf.foreground(COLUMN_SAVE_RESTORE) == ospf.foreground(COLUMN_LANGUAGES)
+        assert ospf.foreground(COLUMN_SAVE_RESTORE) != ospf.foreground(0)
+
+    def test_both_columns_shown_and_hidden_by_the_button(self, dialog_of):
+        dialog, _ = dialog_of(SAVE_ENTRIES)
+        button, tree = dialog.details_button, dialog.tree
+        assert not button.isHidden() and not button.isChecked()
+        assert tree.isColumnHidden(COLUMN_LANGUAGES) and tree.isColumnHidden(COLUMN_SAVE_RESTORE)
+        button.click()
+        assert not tree.isColumnHidden(COLUMN_LANGUAGES) and not tree.isColumnHidden(COLUMN_SAVE_RESTORE)
+        assert tree.columnWidth(COLUMN_SAVE_RESTORE) > tree.fontMetrics().horizontalAdvance(SAVE_WORD)
+        button.click()
+        assert tree.isColumnHidden(COLUMN_LANGUAGES) and tree.isColumnHidden(COLUMN_SAVE_RESTORE)
+
+    def test_the_button_with_marks_alone(self, dialog_of):
+        """A list that tells no language: the button is there for the marks, and the column of
+        the languages, which has no text, stays hidden when it is pressed."""
+        dialog, _ = dialog_of(MARKS_ONLY_ENTRIES)
+        assert not dialog.details_button.isHidden()
+        dialog.details_button.click()
+        assert not dialog.tree.isColumnHidden(COLUMN_SAVE_RESTORE)
+        assert dialog.tree.isColumnHidden(COLUMN_LANGUAGES)
+
+    def test_languages_alone_leave_the_third_column_hidden(self, dialog_of):
+        dialog, _ = dialog_of(LANGUAGE_ENTRIES)
+        dialog.details_button.click()
+        assert not dialog.tree.isColumnHidden(COLUMN_LANGUAGES)
+        assert dialog.tree.isColumnHidden(COLUMN_SAVE_RESTORE)
+
+    def test_one_setting_for_both_columns(self, dialog_of):
+        dialog, _ = dialog_of(MARKS_ONLY_ENTRIES)
+        dialog.details_button.click()
+        written = settings._CONFIG_FILE.read_text()
+        assert 'show_details = true' in written and 'show_languages' not in written
+        again, _ = dialog_of(SAVE_ENTRIES)
+        assert again.details_button.isChecked()
+        assert not again.tree.isColumnHidden(COLUMN_LANGUAGES) and not again.tree.isColumnHidden(COLUMN_SAVE_RESTORE)
+
+    def test_the_setting_of_the_languages_button_is_still_read(self, dialog_of):
+        """The button was the Languages button at first: a user who had pressed it finds the
+        Details button pressed; what they choose next is written under the new name and wins."""
+        settings._cfg['labs'] = {'show_languages': 'true'}
+        dialog, _ = dialog_of(SAVE_ENTRIES)
+        assert dialog.details_button.isChecked() and not dialog.tree.isColumnHidden(COLUMN_SAVE_RESTORE)
+        assert not settings._CONFIG_FILE.exists()                       # reading writes nothing
+        dialog.details_button.click()
+        assert settings.get_show_lab_details() is False
+        again, _ = dialog_of(SAVE_ENTRIES)
+        assert not again.details_button.isChecked() and again.tree.isColumnHidden(COLUMN_SAVE_RESTORE)
+
+    def test_a_lab_is_opened_as_before_with_the_columns_shown(self, dialog_of):
+        dialog, _ = dialog_of(SAVE_ENTRIES)
+        dialog.details_button.click()
+        dialog.tree.setCurrentItem(dialog.tree.topLevelItem(1))
+        assert dialog.open_button.isEnabled()
+        dialog.accept()
+        assert dialog.selected_project == 'ssh.py'

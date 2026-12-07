@@ -275,6 +275,20 @@ class TestList:
         assert [{k: v for k, v in entry.items() if k != 'languages'} for entry in data] == plain
         assert json.loads(run_mock(pub, 'list', extra_env=env).stdout) == ['sre/dhcp.py', 's4/tp_ssh']
 
+    def test_save_restore(self, pub):
+        """MOCK_LAB_SAVE_RESTORE: "save_restore": true of `list --with-titles` on the labs whose
+        titles.json says their projects may be saved and restored (`sre make-titles`), like the
+        real CLI; on no lab by default, never on a directory nor on the other labs, and the
+        plain list is the names alone."""
+        env = {'MOCK_LAB_SAVE_RESTORE': json.dumps(['sre/dhcp.py', 'sre', 'gone.py'])}
+        plain = json.loads(run_mock(pub, 'list', '--with-titles').stdout)
+        assert all('save_restore' not in entry for entry in plain)
+        data = json.loads(run_mock(pub, 'list', '--with-titles', extra_env=env).stdout)
+        assert {entry['name']: entry.get('save_restore') for entry in data} == {
+            's4': None, 's4/tp_ssh': None, 'sre': None, 'sre/dhcp.py': True}
+        assert [{k: v for k, v in entry.items() if k != 'save_restore'} for entry in data] == plain
+        assert json.loads(run_mock(pub, 'list', extra_env=env).stdout) == ['sre/dhcp.py', 's4/tp_ssh']
+
     def test_subtitles(self, pub):
         """MOCK_LAB_SUBTITLES: the "subtitle" `list --with-titles` gives the first entry of a
         group of a titles.json in the manual mode, like the real CLI: the entry named has it,

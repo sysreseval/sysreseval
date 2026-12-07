@@ -4,7 +4,7 @@
 {% block content %}
 <div class="toolbar">
   <h1>{{ _("Open a lab") }}</h1>
-  <button type="button" id="languages-toggle" class="toggle" aria-pressed="false" title="{{ _("Show or hide the languages each lab is available in (its own language first)") }}" hidden>{{ _("Languages") }}</button>
+  <button type="button" id="details-toggle" class="toggle" aria-pressed="false" title="{{ _("Show or hide the details of each lab: the languages it is available in (its own language first), and whether its projects can be saved and restored") }}" hidden>{{ _("Details") }}</button>
   {% if sharing and not instructor %}
   <button type="button" id="open-shared" title="{{ _("Join the running project of another student who shares it") }}">{{ _("Open a shared lab…") }}</button>
   {% endif %}

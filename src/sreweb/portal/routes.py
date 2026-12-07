@@ -40,7 +40,7 @@ from .exams import (Exams, Exam, Member, PHASE_STARTING, START_PHASES, REASON_AD
 from .examprojects import ExamProjects, exam_payload, instructor_identity
 from .examhosts import ExamHosts
 from .grouppriority import parse_group_priority
-from .pool import LAB_KIND_LAB, LAB_SORT_NAME
+from .pool import LAB_KIND_LAB, LAB_SAVE_RESTORE_KEY, LAB_SORT_NAME
 from .ratelimit import RateLimiter
 from .relay import Relay, RELAYED_KEY
 from .saves import SaveRoutes, keys_of
@@ -788,7 +788,7 @@ class Routes:
         identity = self._require_identity(request)
         if request.query.get('all', '') in ('1', 'true'):
             self._require_instructor(request)
-            return web.json_response(await self.pool.labs(identity, all_labs=True))
+            return web.json_response(self._savable_marks(identity, await self.pool.labs(identity, all_labs=True)))
         binding = self._exam_binding(identity)
         if binding is not None:
             exam, member, phase = binding
@@ -797,7 +797,17 @@ class Routes:
             titles = await self._lab_titles(exam)
             return web.json_response([{'name': l.lab, 'title': titles.get(l.lab), 'kind': LAB_KIND_LAB,
                                        'sort': LAB_SORT_NAME} for l in exam.labs_of(identity.login)])
-        return web.json_response(await self.pool.labs(identity))
+        return web.json_response(self._savable_marks(identity, await self.pool.labs(identity)))
+
+    def _savable_marks(self, identity: Identity, labs: list) -> list:
+        """The lab list *labs* as *identity* gets it: the mark of the labs whose projects may be
+        saved and restored (``LAB_SAVE_RESTORE_KEY``) is kept for a user the site lets save a
+        project (``SaveRoutes.shown_to``: a site with the saved projects, a personal account),
+        and left out for the others: there the mark promises a Save button they do not have.
+        The list of the pool is shared and cached: never changed, copied."""
+        if self.saves.shown_to(identity):
+            return labs
+        return [{key: value for key, value in entry.items() if key != LAB_SAVE_RESTORE_KEY} for entry in labs]
 
     # -- the pool: sre-web-tool with the admin token; the listing and the actions (not add /
     # remove) for the instructors too (the Pool page) ---------------------------------------
