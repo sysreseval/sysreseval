@@ -355,6 +355,9 @@
       "en"
     ]
   },
+  "@save_restore": {
+    "isis.py": true
+  },
   "@subtitle linux-admin": {
     "en": "Linux system administration",
     "fr": "Administration système Linux"

@@ -899,8 +899,9 @@ import shlex  # noqa: E402
 
 from state_helpers import (  # noqa: E402
     SAVED_FIREWALL_DIR, SAVED_NETWORK_DIR, restore_files_cmd, restore_firewall, restore_firewall_cmd,
-    restore_network_state, restore_nft_tables_cmd, restore_routes_cmd, restore_sysctls_cmd, save_files_cmd,
-    save_firewall, save_firewall_cmd, save_network_state, save_nft_table_cmd, save_routes_cmd, save_sysctls_cmd,
+    restore_mtus_cmd, restore_network_state, restore_nft_tables_cmd, restore_routes_cmd, restore_sysctls_cmd,
+    save_files_cmd, save_firewall, save_firewall_cmd, save_mtus_cmd, save_network_state, save_nft_table_cmd,
+    save_routes_cmd, save_sysctls_cmd,
 )
 
 # What the stand-ins of ip, sysctl, nft and mount do: they answer from files of $FAKE and
@@ -913,6 +914,10 @@ case "$*" in
     "-4 route replace "*)
         case "$*" in *192.0.2.99*) echo "Error: Nexthop has invalid gateway." >&2; exit 2;; esac
         shift 3; echo "replace $*" >> "$FAKE/log";;
+    "-o link show") cat "$FAKE/links" 2>/dev/null;;
+    "link set dev "*)
+        [ "$4" != gone ] || { echo "Cannot find device \"gone\"" >&2; exit 1; }
+        echo "mtu $4 $6" >> "$FAKE/log";;
     *) echo "unexpected: ip $*" >> "$FAKE/log"; exit 9;;
 esac
 """,
@@ -1127,7 +1132,8 @@ class TestSavedNetworkState:
 
     @pytest.mark.parametrize('command', [
         save_routes_cmd(), restore_routes_cmd(), save_sysctls_cmd(['net.ipv4.ip_default_ttl']), restore_sysctls_cmd(),
-        save_nft_table_cmd('ttlfw'), restore_nft_tables_cmd(), save_files_cmd(['/etc/hosts', '/etc/resolv.conf']), restore_files_cmd()])
+        save_nft_table_cmd('ttlfw'), restore_nft_tables_cmd(), save_files_cmd(['/etc/hosts', '/etc/resolv.conf']), restore_files_cmd(),
+        save_mtus_cmd(), restore_mtus_cmd()])
     def test_commands_parse_as_sh(self, command):
         assert subprocess.run(['sh', '-n', '-c', command]).returncode == 0
         assert SAVED_NETWORK_DIR in command
@@ -1154,6 +1160,48 @@ class TestSavedNetworkState:
         s = _make_bare()
         save_network_state(s, 'host')
         assert _cmd_ops(s, 'host') == [f"rm -rf {SAVED_NETWORK_DIR}", save_routes_cmd()]
+
+    def test_the_mtus_are_recorded_by_interface_name(self, fake):
+        # `ip -o link show` of a container: the peer of a veth after @, an interface without one
+        (fake.dir / 'links').write_text(
+            "1: lo: <LOOPBACK,UP,LOWER_UP> mtu 65536 qdisc noqueue state UNKNOWN mode DEFAULT group default qlen 1000"
+            "\\    link/loopback 00:00:00:00:00:00 brd 00:00:00:00:00:00\n"
+            "2: eth0@if45: <BROADCAST,MULTICAST,UP,LOWER_UP> mtu 1500 qdisc noqueue state UP mode DEFAULT group default"
+            " qlen 1000\\    link/ether 02:42:ac:11:00:02 brd ff:ff:ff:ff:ff:ff link-netnsid 0\n"
+            "3: eth1@if47: <BROADCAST,MULTICAST,UP,LOWER_UP> mtu 1400 qdisc noqueue state UP mode DEFAULT group default"
+            " qlen 1000\\    link/ether 02:42:ac:12:00:02 brd ff:ff:ff:ff:ff:ff link-netnsid 1\n"
+            "4: dummy0: <BROADCAST,NOARP> mtu 9000 qdisc noop state DOWN mode DEFAULT group default qlen 1000"
+            "\\    link/ether 6a:1f:3c:00:00:01 brd ff:ff:ff:ff:ff:ff\n")
+        assert fake(save_mtus_cmd(str(fake.saved))).returncode == 0
+        assert (fake.saved / 'mtus').read_text().splitlines() == ['lo 65536', 'eth0 1500', 'eth1 1400', 'dummy0 9000']
+        assert fake.log() == []
+
+    def test_the_recorded_mtus_are_set_again(self, fake):
+        fake.saved.mkdir()
+        (fake.saved / 'mtus').write_text('lo 65536\neth0 1500\neth1 1400\n')
+        result = fake(restore_mtus_cmd(str(fake.saved)))
+        assert result.returncode == 0, result.stderr
+        assert fake.log() == ['mtu lo 65536', 'mtu eth0 1500', 'mtu eth1 1400']
+
+    def test_an_mtu_that_cannot_be_set_is_reported_and_the_others_are_set(self, fake):
+        fake.saved.mkdir()
+        (fake.saved / 'mtus').write_text('gone 1500\neth1 1400\n')
+        result = fake(restore_mtus_cmd(str(fake.saved)))
+        assert result.returncode == 1 and 'Cannot find device' in result.stderr
+        assert fake.log() == ['mtu eth1 1400']
+
+    def test_mtus_without_a_record(self, fake):
+        assert fake(restore_mtus_cmd(str(fake.saved))).returncode == 0 and fake.log() == []
+
+    def test_save_and_restore_of_a_machine_of_a_routing_daemon(self):
+        """routes=False: the daemon computes its routes again (their next-hop objects would not exist after
+        the restore); mtus=True on both sides."""
+        s = _make_bare()
+        save_network_state(s, 'host', routes=False, mtus=True)
+        assert _cmd_ops(s, 'host') == [f"rm -rf {SAVED_NETWORK_DIR}", save_mtus_cmd()]
+        restore_network_state(s, 'host', step=2, mtus=True)
+        assert _cmd_ops(s, 'host', step=2) == [restore_mtus_cmd(), restore_nft_tables_cmd(), restore_sysctls_cmd(),
+                                               restore_routes_cmd(), restore_files_cmd(), f"rm -rf {SAVED_NETWORK_DIR}"]
 
 
 # ---------------------------------------------------------------------------

@@ -35,28 +35,28 @@ _LAB_PATH = _REPO / 'lab' / 'sre' / '_DRAFT_misc' / 'isis.py'
 
 # what each part configures (the features of the model) and its points
 PARTS = {
-    'basics': {'bas_r3', 'bas_r4'},
-    'levels': {'lvl_r1', 'lvl_r2', 'lvl_circuits', 'lvl_summary'},
-    'lan': {'lan_dis', 'lan_metric', 'lan_overload'},
-    'auth': {'auth_hello', 'auth_domain'},
-    'fix': {'fix_area', 'fix_network', 'fix_mtu', 'fix_overload'},
-    'external': {'ext_static', 'ext_default'},
+    'part1': {'bas_r3', 'bas_r4'},
+    'part2': {'lvl_r1', 'lvl_r2', 'lvl_circuits', 'lvl_summary'},
+    'part3': {'lan_dis', 'lan_metric', 'lan_overload'},
+    'part4': {'auth_hello', 'auth_domain'},
+    'part5': {'fix_area', 'fix_network', 'fix_mtu', 'fix_overload'},
+    'bonus': {'ext_static', 'ext_default'},
 }
-POINTS = {'basics': 22, 'levels': 24, 'lan': 20, 'auth': 12, 'fix': 22, 'external': 6}
-SOLVE_STATE = {'basics': 'solve_basics', 'levels': 'solve_levels', 'lan': 'solve_lan', 'auth': 'solve_auth',
-               'fix': 'solve_fix', 'external': 'solve_external'}
+POINTS = {'part1': 22, 'part2': 24, 'part3': 20, 'part4': 12, 'part5': 22, 'bonus': 6}
+# rule 7 of the lab rules: the solve state of a part is named after it
+SOLVE_STATE = {part: f"solve_{part}" for part in PARTS}
 ALL_FEATURES = set().union(*PARTS.values())
 FORM_ELEMENTS = {
-    'bas_q_sysid': 'basics', 'bas_q_afi': 'basics', 'bas_q_hold': 'basics', 'bas_q_metric': 'basics',
-    'bas_q_transport': 'basics', 'bas_q_mac': 'basics',
-    'lvl_q_databases': 'levels', 'lvl_q_l2_lsps': 'levels', 'lvl_q_default_metric': 'levels', 'lvl_q_bit': 'levels',
-    'lvl_q_l1_areas': 'levels',
-    'lan_q_csnp': 'lan', 'lan_q_pseudonode': 'lan', 'lan_q_metric': 'lan', 'lan_q_narrow': 'lan',
-    'lan_q_preemptive': 'lan',
-    'auth_q_tlv': 'auth', 'auth_q_domain': 'auth',
-    'fix_q_12': 'fix', 'fix_q_23': 'fix', 'fix_q_34': 'fix', 'fix_q_transit': 'fix',
+    'bas_q_sysid': 'part1', 'bas_q_afi': 'part1', 'bas_q_hold': 'part1', 'bas_q_metric': 'part1',
+    'bas_q_transport': 'part1', 'bas_q_mac': 'part1',
+    'lvl_q_databases': 'part2', 'lvl_q_l2_lsps': 'part2', 'lvl_q_default_metric': 'part2', 'lvl_q_bit': 'part2',
+    'lvl_q_l1_areas': 'part2',
+    'lan_q_csnp': 'part3', 'lan_q_pseudonode': 'part3', 'lan_q_metric': 'part3', 'lan_q_narrow': 'part3',
+    'lan_q_preemptive': 'part3',
+    'auth_q_tlv': 'part4', 'auth_q_domain': 'part4',
+    'fix_q_12': 'part5', 'fix_q_23': 'part5', 'fix_q_34': 'part5', 'fix_q_transit': 'part5',
 }
-FORM_POINTS = {'basics': 6, 'levels': 5, 'lan': 5, 'auth': 2, 'fix': 4}
+FORM_POINTS = {'part1': 6, 'part2': 5, 'part3': 5, 'part4': 2, 'part5': 4}
 CHOICE_ELEMENTS = {'bas_q_transport', 'bas_q_mac', 'lvl_q_bit', 'lvl_q_l1_areas', 'lan_q_preemptive', 'auth_q_domain',
                    'fix_q_12', 'fix_q_23', 'fix_q_34', 'fix_q_transit'}
 BONUS_ELEMENTS = ['ext_static', 'ext_default', 'ext_ping']
@@ -344,7 +344,7 @@ class World:
         if src in ('auth_h1', 'auth_h2'):
             return {'auth_hello', 'auth_domain'} <= f
         if src in ('fix_h1', 'fix_h4'):
-            return PARTS['fix'] <= f
+            return PARTS['part5'] <= f
         if src == 'ext_h2':
             return bool({'ext_static', 'ext_default'} & f)
         raise AssertionError((src, dest))
@@ -567,28 +567,28 @@ class TestStates:
     def test_solutions(self, lab, data):
         ns = lab.NetScheme(data=data, running_lab_name=_running_name())
         expected = {
-            'solve_basics': {'bas_r3', 'bas_r4'}, 'solve_levels': {'lvl_r1', 'lvl_r2'},
-            'solve_lan': {'lan_r1', 'lan_r3', 'lan_r4'}, 'solve_auth': {'auth_r1'},
-            'solve_fix': {'fix_r1', 'fix_r3', 'fix_r4'}, 'solve_external': {'ext_r1'},
+            'solve_part1': {'bas_r3', 'bas_r4'}, 'solve_part2': {'lvl_r1', 'lvl_r2'},
+            'solve_part3': {'lan_r1', 'lan_r3', 'lan_r4'}, 'solve_part4': {'auth_r1'},
+            'solve_part5': {'fix_r1', 'fix_r3', 'fix_r4'}, 'solve_bonus': {'ext_r1'},
         }
         for state, routers in expected.items():
             ops = _state_ops(ns, state)
             assert {m for (step, m) in ops if step == 1} == routers, state
             assert any(c.startswith('sleep ') for (step, m) in ops if step == 2 for c in _cmds(ops, 2, m)), state
-        ops = _state_ops(ns, 'solve_lan')
+        ops = _state_ops(ns, 'solve_part3')
         r1 = _vtysh_commands(_cmds(ops, 1, 'lan_r1')[0])
         assert f"isis metric {data.lan_metric}" in r1 and 'set-overload-bit' in r1
         assert f"isis priority {data.lan_priority}" in _vtysh_commands(_cmds(ops, 1, 'lan_r3')[0])
-        ops = _state_ops(ns, 'solve_fix')
+        ops = _state_ops(ns, 'solve_part5')
         assert _cmds(ops, 1, 'fix_r4') == ["ip link set eth1 mtu 1500"]
         r1 = _vtysh_commands(_cmds(ops, 1, 'fix_r1')[0])
         assert f"net {ns.net_title('fix_r1', data.fix_area)}" in r1
         assert f"no net {ns.net_title('fix_r1', data.fix_wrong_area)}" in r1
-        ops = _state_ops(ns, 'solve_basics')
+        ops = _state_ops(ns, 'solve_part1')
         r3 = parse_frr_config(_as_frr_config(_vtysh_commands(_cmds(ops, 1, 'bas_r3')[0])))
         assert r3['router_isis']['nets'] == [ns.net_title('bas_r3', data.bas_area)]
         assert r3['interfaces']['eth0']['isis']['network_type'] == 'point-to-point' and r3['interfaces']['lo']['isis']['passive']
-        ops = _state_ops(ns, 'solve_levels')
+        ops = _state_ops(ns, 'solve_part2')
         r2 = parse_frr_config(_as_frr_config(_vtysh_commands(_cmds(ops, 1, 'lvl_r2')[0])))
         assert r2['router_isis']['is_type'] is None
         assert r2['static_routes'] == [(str(data.nets.lvl_area_a_block), 'blackhole')]
@@ -605,6 +605,57 @@ class TestStates:
                     union.setdefault(m, []).extend(str(o) for o in op_list)
         final = {m: [str(o) for o in op_list] for (step, m), op_list in _state_ops(ns, 'final').items() if step == 1}
         assert {m: sorted(v) for m, v in final.items()} == {m: sorted(v) for m, v in union.items()}
+
+    def test_the_solve_states_are_named_after_their_parts(self, lab, data, tmp_pub_dir):
+        """Rule 7 of the lab rules: live_review.py pairs solve_<part> with the grade part <part>."""
+        grade, _ = _simulate(lab, data, tmp_pub_dir, features=set(), answers=None)
+        assert [str(p.title) for p in grade.get_grade_parts()] == list(PARTS)
+        states = [n for n in dir(lab.NetScheme) if getattr(getattr(lab.NetScheme, n), '_is_sre_state', False)]
+        assert sorted(n for n in states if n.startswith('solve_')) == sorted(SOLVE_STATE.values())
+
+
+class TestSaveRestore:
+    """A save keeps files only.  The work of the students is the running configuration of FRR (kept
+    in /etc/frr/frr.conf once written) and, on the fix site, the MTU of an interface (kernel state);
+    the addresses and the loopbacks of the start are kernel state too, and FRR must be started again."""
+
+    def test_allowed(self, lab):
+        assert lab.allow_save_restore is True
+        # no save_key: the Data holds addresses, areas and the passwords the questions give
+        assert getattr(lab, 'save_key', None) is None
+
+    def test_save_writes_the_configuration_and_records_the_mtus_of_the_routers(self, lab, data):
+        from state_helpers import SAVED_NETWORK_DIR, save_mtus_cmd
+        ns = lab.NetScheme(data=data, running_lab_name=_running_name())
+        ops = _state_ops(ns, 'save')
+        assert set(ops) == {(1, r) for r in lab.ROUTER_IFACES}          # neither the hosts nor ext_isp
+        for r in lab.ROUTER_IFACES:
+            # no route recorded: IS-IS computes them again (zebra's next-hop objects would not exist)
+            assert _cmds(ops, 1, r) == ['vtysh -c "write memory"', f"rm -rf {SAVED_NETWORK_DIR}", save_mtus_cmd()], r
+            assert not _files(ops, 1, r)
+        # a router whose FRR does not answer still records its MTUs
+        assert ns._allow_errors_in_cmds.get(('fix_r4', 1, 'vtysh -c "write memory"', params.default_state_cmd_timeout))
+
+    def test_restore_is_the_network_of_the_start_then_the_mtus_and_frr(self, lab, data):
+        from state_helpers import (SAVED_NETWORK_DIR, restore_files_cmd, restore_mtus_cmd, restore_nft_tables_cmd,
+                                   restore_routes_cmd, restore_sysctls_cmd)
+        initial = _state_ops(lab.NetScheme(data=data, running_lab_name=_running_name()), 'initial')
+        restore = _state_ops(lab.NetScheme(data=data, running_lab_name=_running_name()), 'restore')
+        # step 1: the addresses, routes of the hosts, forwarding, /etc/hosts and loopbacks of the start, without
+        # the MTU fault of fix_r4 (the record brings back whatever MTU the save found)
+        mtu_fault = f"ip link set eth1 mtu {lab.FIX_MTU}"
+        assert {k for k in restore if k[0] == 1} == {k for k in initial if k[0] == 1}
+        for key in (k for k in initial if k[0] == 1):
+            assert _cmds(restore, *key) == [c for c in _cmds(initial, *key) if c != mtu_fault], key
+            assert _files(restore, *key) == _files(initial, *key) == {'/etc/hosts': _files(initial, *key)['/etc/hosts']}
+        assert mtu_fault in _cmds(initial, 1, 'fix_r4')
+        # step 2, routers only: the records (MTUs first), then FRR on the saved frr.conf, which nothing writes
+        assert {k for k in restore if k[0] != 1} == {(2, r) for r in lab.ROUTER_IFACES}
+        for r in lab.ROUTER_IFACES:
+            assert _cmds(restore, 2, r) == [restore_mtus_cmd(), restore_nft_tables_cmd(), restore_sysctls_cmd(),
+                                            restore_routes_cmd(), restore_files_cmd(), f"rm -rf {SAVED_NETWORK_DIR}",
+                                            "systemctl start frr"], r
+            assert not _files(restore, 2, r)
 
 
 # ---------------------------------------------------------------------------
@@ -688,7 +739,7 @@ class TestGrading:
         assert _grades(grade)['auth_md5'] == (1, 2)
         # the overload alone already leaves lan_r2 a single path (through lan_r3)
         grade, _ = _simulate(lab, data, tmp_pub_dir, features={'lan_overload'}, answers=None)
-        assert _parts(grade)['lan'] == 2 + 3 + 1
+        assert _parts(grade)['part3'] == 2 + 3 + 1
 
     def test_other_answer_spellings(self, lab, data, tmp_pub_dir):
         grade, ns = _simulate(lab, data, tmp_pub_dir)
@@ -728,7 +779,7 @@ class TestGrading:
                     elif 'regex' in field:
                         assert re.fullmatch(field['regex'], answers[field['name']]), field['name']
         assert len(grade.get_cheat_answers('final')) == 5
-        assert grade.get_cheat_answers('solve_external') is None
+        assert grade.get_cheat_answers('solve_bonus') is None
 
 
 def _simulate_with_answers(lab, data, tmp_pub_dir, cheat):
@@ -882,9 +933,9 @@ class TestTexts:
         assert len(literals) == 12 and set(literals) <= set(english)
         assert all(english[t].lstrip().startswith(('**Solution.**', '**For the instructor.**')) for t in literals)
         assert lab.title.resolve('en') == "IS-IS: dynamic routing"
-        assert lab.NetScheme.solve_fix._sre_state_description.resolve('en') == "Part 5: solution (troubleshooting)"
+        assert lab.NetScheme.solve_part5._sre_state_description.resolve('en') == "Part 5: solution (troubleshooting)"
         assert lab.title.resolve('de') == "IS-IS: dynamisches Routing"
-        assert lab.NetScheme.solve_fix._sre_state_description.resolve('de') == "Teil 5: Lösung (Fehlersuche)"
+        assert lab.NetScheme.solve_part5._sre_state_description.resolve('de') == "Teil 5: Lösung (Fehlersuche)"
         g1, _ = _simulate(lab, data, tmp_pub_dir, instructor_mode=True)
         questions = g1.get_questions_ordered()
         for q in questions:
@@ -897,12 +948,12 @@ class TestTexts:
         organisation_de = _text(questions[0].description, 'de')
         assert "| 1 — erste Domäne | `bas_*` |" in organisation_de and "premier domaine" not in organisation_de
         basics = {lang: _text(questions[1].description, lang) for lang in ('fr', 'en')}
-        assert "`bas_r3` :\n\n```\nconfigure terminal" in basics['fr']
-        assert "`bas_r3`:\n\n```\nconfigure terminal" in basics['en']
+        assert "`bas_r3`, dans `vtysh` :\n\n```\nconfigure terminal" in basics['fr']
+        assert "`bas_r3`, in `vtysh`:\n\n```\nconfigure terminal" in basics['en']
         causes = _text(questions[-2].description, 'en')
         assert "different areas>>>area|" in causes and "aires différentes" not in causes
         basics_de = _text(questions[1].description, 'de')
-        assert "`bas_r3`:\n\n```\nconfigure terminal" in basics_de
+        assert "`bas_r3`, in `vtysh`:\n\n```\nconfigure terminal" in basics_de
         causes_de = _text(questions[-2].description, 'de')
         assert "verschiedene Areas>>>area|" in causes_de and "aires différentes" not in causes_de
         for q in questions:
@@ -946,7 +997,7 @@ class TestTexts:
         names += [field['name'] for q in grade.get_questions_ordered() for field in getattr(q, 'fields', None) or []]
         names += [c for q in grade.get_questions_ordered() for field in getattr(q, 'fields', None) or []
                   for c in field.get('choices', [])]
-        assert 'initial' in names and 'final' in names and 'solve_fix' in names and 'fix_r3' in names
+        assert 'initial' in names and 'final' in names and 'solve_part5' in names and 'fix_r3' in names
         bad = [n for n in names if french.search(n) or not re.fullmatch(r'[a-z0-9_.:-]+', n)]
         assert bad == []
 
@@ -990,7 +1041,7 @@ def _replay(lab, run, answers=True):
 
 
 class TestReplay:
-    """Evaluations recorded live on x03 (2026-12-05, Docker engine, sysreseval/netdev13:1.38, FRR 10.3), each on a
+    """Evaluations recorded live on s03 (2026-12-07, Docker engine, sysreseval/netdev13:1.38, FRR 10.3), each on a
     fresh project: untouched, final and every solve_* state, graded again by the current lab file."""
 
     def test_untouched(self, lab, tmp_pub_dir):

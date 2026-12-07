@@ -36,8 +36,14 @@ Grading reads the text of ``show isis neighbor detail`` (the json form loses adj
 broadcast circuits) and the json of the interfaces and of the database (lib/frr.py), the running
 configuration, the kernel routes and real pings.  A form answer picked from a list counts in the
 instructor's evaluation only (``CHOICE_SCOPE``); typed answers count in both.  The states
-``solve_<part>`` apply the reference solution of one part and fill its form, ``final`` all of them;
-each waits ``CONVERGE_WAIT`` s for the LSPs.
+``solve_part1`` … ``solve_part5`` and ``solve_bonus`` apply the reference solution of one part (grade
+parts ``part1`` … ``part5``, ``bonus``) and fill its form, ``final`` all of them; each waits
+``CONVERGE_WAIT`` s for the LSPs.
+
+Save / restore: the work is the running configuration of FRR and, on the fix site, an MTU.  ``save()``
+writes the running configuration of every router to /etc/frr/frr.conf (``write``) and records the MTUs
+of its interfaces; ``restore()`` sets the addresses of the start again, then the recorded MTUs, and
+starts FRR, which reads the saved configuration.  IS-IS converges again within ``CONVERGE_WAIT`` s.
 """
 import random
 from dataclasses import dataclass
@@ -52,6 +58,7 @@ from SRE.params import sre_docker_image
 from ips import random_ipv4networks
 from net_config import NetConfigEntry, set_net_config_entry, set_ip_forward
 from ping import eval_ping
+from state_helpers import restore_network_state, save_network_state
 from frr import (
     get_frr_running_config, get_isis_database, get_isis_interfaces, get_isis_neighbors, get_kernel_routes,
     is_isis_protocol, isis_adjacency_levels, isis_adjacency_up, isis_lsps_of, isis_system_id_from_ipv4,
@@ -69,6 +76,8 @@ delay_between_self_grade = 30
 eval_interval_without_exam_mode = 120
 eval_before_exit = True
 record_sessions = False
+# no save_key: the Data holds addresses, areas and the two passwords students are given anyway
+allow_save_restore = True
 
 # ---------------------------------------------------------------------------
 # topology
@@ -712,7 +721,7 @@ ajoutées par `ip route add` (des routes du noyau).
 
 | symptôme | causes à vérifier |
 |----------|-------------------|
-| aucun voisin | IS-IS pas activé sur l'interface (`ip router isis`), interface passive, niveaux incompatibles, aires différentes pour le niveau 1, types de réseau différents (le journal dit `p2p hello on non p2p circuit`), mot de passe |
+| aucun voisin | IS-IS pas activé sur l'interface (`ip router isis`), interface passive, niveaux incompatibles, aires différentes pour le niveau 1, types de réseau différents (le journal du routeur dont l'interface est à diffusion dit `p2p hello on non p2p circuit`), mot de passe |
 | voisin vu d'un seul côté (`Initializing`) | MTU différentes (remplissage des IIH), mot de passe configuré d'un seul côté |
 | voisins `Up` mais routes manquantes | préfixe non annoncé (interface hors IS-IS), `domain-password` / `area-password` différents, LSP pas encore régénérée |
 | trafic qui contourne un routeur | métriques, bit de surcharge (`OL` dans `show isis database`) |
@@ -882,8 +891,10 @@ ajoutées par `ip route add` (des routes du noyau).
 
     # -- states ------------------------------------------------------------------
 
-    @sre_state(user_allowed=False)
-    def initial(self):
+    def _start_network(self):
+        """What the machines need at start, set again by restore(): a save keeps files only (no
+        address, route, MTU or process), and Kathara's diff leaves /etc/hosts out.  No file of FRR
+        is written here."""
         for m, nc in self.net_config.items():
             set_net_config_entry(net_scheme=self, machine_name=m, nc_entry=nc)
         for m in self.get_machine_names():
@@ -893,6 +904,10 @@ ajoutées par `ip route add` (des routes du noyau).
         for r in ROUTER_IFACES:
             self.cmd(r, f"ip addr add {getattr(self.data.ips, f'{r}_lo')} dev lo")
         self.cmd(ISP, f"ip addr add {EXT_SERVER}/32 dev lo")
+
+    @sre_state(user_allowed=False)
+    def initial(self):
+        self._start_network()
         self.cmd('fix_r4', f"ip link set {iface('fix_r4', 'fix_l34')} mtu {FIX_MTU}")
         for r in ROUTER_IFACES:
             self.file(r, "/etc/frr/daemons", FRR_DAEMONS, permissions=0o640, owner="frr:frr", step=2)
@@ -900,45 +915,68 @@ ajoutées par `ip route add` (des routes du noyau).
             self.file(r, "/etc/frr/frr.conf", self._frr_conf(r), permissions=0o640, owner="frr:frr", step=2)
             self.cmd(r, "systemctl start frr", step=2)
 
+    @sre_state(user_allowed=False)
+    def save(self):
+        """The work of the students is the running configuration of FRR (the grade reads `show
+        running-config` and the state of IS-IS) and, on the fix site, the MTU of an interface: every
+        router writes its running configuration to /etc/frr/frr.conf (`write`: a configuration typed
+        without it is kept too) and records the MTUs of its interfaces.  Its routes are not recorded:
+        IS-IS computes them again."""
+        for r in ROUTER_IFACES:
+            self.cmd(r, 'vtysh -c "write memory"', allow_error=True)
+            save_network_state(self, r, routes=False, mtus=True)
+
+    @sre_state(user_allowed=False)
+    def restore(self):
+        """The addresses of the start, then (step 2) on every router the MTUs save() recorded (the
+        1400 of fix_r4, or the 1500 a student set back) and FRR, which reads the saved frr.conf;
+        the records are removed.  The adjacencies come back within seconds, the routes within
+        CONVERGE_WAIT s."""
+        self._start_network()
+        for r in ROUTER_IFACES:
+            restore_network_state(self, r, step=2, mtus=True)
+            # after the MTUs: isisd pads its hellos to the MTU it finds
+            self.cmd(r, "systemctl start frr", step=2)
+
     @sre_state(user_allowed=False, description=tr("Partie 1 : solution (premier domaine)",
                                                   en="Part 1: solution (first domain)",
                                                   de="Teil 1: Lösung (erste Domäne)"))
-    def solve_basics(self):
+    def solve_part1(self):
         self._apply_vtysh(self.solution_basics())
         self.cmd('bas_r3', f"sleep {CONVERGE_WAIT}", step=2)
 
     @sre_state(user_allowed=False, description=tr("Partie 2 : solution (niveaux et aires)",
                                                   en="Part 2: solution (levels and areas)",
                                                   de="Teil 2: Lösung (Levels und Areas)"))
-    def solve_levels(self):
+    def solve_part2(self):
         self._apply_vtysh(self.solution_levels())
         self.cmd('lvl_r1', f"sleep {CONVERGE_WAIT}", step=2)
 
     @sre_state(user_allowed=False, description=tr("Partie 3 : solution (DIS, métriques, surcharge)",
                                                   en="Part 3: solution (DIS, metrics, overload)",
                                                   de="Teil 3: Lösung (DIS, Metriken, Overload)"))
-    def solve_lan(self):
+    def solve_part3(self):
         self._apply_vtysh(self.solution_lan())
         self.cmd('lan_r1', f"sleep {CONVERGE_WAIT}", step=2)
 
     @sre_state(user_allowed=False, description=tr("Partie 4 : solution (authentification)",
                                                   en="Part 4: solution (authentication)",
                                                   de="Teil 4: Lösung (Authentifizierung)"))
-    def solve_auth(self):
+    def solve_part4(self):
         self._apply_vtysh(self.solution_auth())
         self.cmd('auth_r1', f"sleep {CONVERGE_WAIT}", step=2)
 
     @sre_state(user_allowed=False, description=tr("Partie 5 : solution (dépannage)",
                                                   en="Part 5: solution (troubleshooting)",
                                                   de="Teil 5: Lösung (Fehlersuche)"))
-    def solve_fix(self):
+    def solve_part5(self):
         self._apply_fix()
         self.cmd('fix_r1', f"sleep {CONVERGE_WAIT}", step=2)
 
     @sre_state(user_allowed=False, description=tr("Bonus : solution (routes externes)",
                                                   en="Bonus: solution (external routes)",
                                                   de="Bonus: Lösung (externe Routen)"))
-    def solve_external(self):
+    def solve_bonus(self):
         self._apply_vtysh(self.solution_external())
         self.cmd('ext_r1', f"sleep {CONVERGE_WAIT}", step=2)
 
@@ -988,8 +1026,8 @@ def _vtysh_text(solution: Dict[str, List[str]]) -> Dict[str, str]:
             if c.startswith(("router ", "interface ")):
                 depth += 1
         blocks.append((router, "\n".join(body + ["end", "write"])))
-    return {lang: "\n\n".join(f"`{router}`{colon}\n\n```\n{text}\n```" for router, text in blocks)
-            for lang, colon in (('fr', " :"), ('en', ":"), ('de', ":"))}
+    return {lang: "\n\n".join(f"`{router}`{where}\n\n```\n{text}\n```" for router, text in blocks)
+            for lang, where in (('fr', ", dans `vtysh` :"), ('en', ", in `vtysh`:"), ('de', ", in `vtysh`:"))}
 
 
 def _by_language(text: TranslatedText, **values) -> TranslatedText:
@@ -1174,23 +1212,27 @@ hôtes.
 """), site_rows=site_rows, addressing=addressing, name=ISIS_NAME)
             + instructor(tr("""
 **Pour l'enseignant.** Chaque question se termine par sa solution pour les valeurs de cette
-instance. Les états `solve_basics`, `solve_levels`, `solve_lan`, `solve_auth`, `solve_fix` et
-`solve_external` (onglet *Appliquer une configuration*) appliquent la solution d'une seule partie et
-remplissent ses formulaires. L'état `final` les applique toutes, attend {wait} s (régénération des
-LSP) puis remplit tous les formulaires : une évaluation lancée dès son retour donne tous les points,
-bonus compris.
+instance. Les états `solve_part1` à `solve_part5` et `solve_bonus` (onglet *Appliquer une
+configuration*) appliquent la solution d'une seule partie et remplissent ses formulaires. L'état
+`final` les applique toutes, attend {wait} s (régénération des LSP) puis remplit tous les
+formulaires : une évaluation lancée dès son retour donne tous les points, bonus compris.
 
 Les pannes du site `fix` : `fix_r1` configuré dans l'aire `{wrong}` au lieu de `{area}` (niveau 1
 seulement : aucune adjacence avec `fix_r2`) ; `fix_r3` sans `isis network point-to-point` vers
 `fix_r2` ; MTU de {mtu} sur l'interface de `fix_r4` vers `fix_r3` ; `set-overload-bit` laissé sur
 `fix_r3`.
+
+*Enregistrer le projet* fait écrire à chaque routeur sa configuration courante dans
+`/etc/frr/frr.conf` (`write`) et relève les MTU de ses interfaces ; la restauration remet les
+adresses, puis ces MTU, et démarre FRR. Comptez {wait} s après une restauration avant d'évaluer
+(régénération des LSP).
 """).format(wait=CONVERGE_WAIT, wrong=d.fix_wrong_area, area=d.fix_area, mtu=FIX_MTU)),
         )
 
         # =====================================================================
         # Part 1 — basics (bas)
         # =====================================================================
-        part1 = self.add_grade_part(no_tr("basics"), tr("Partie 1 — premier domaine IS-IS (site bas)"))
+        part1 = self.add_grade_part(no_tr("part1"), tr("Partie 1 — premier domaine IS-IS (site bas)"))
         self.question_dummy(
             section=self.section(0),
             title=tr("Premier domaine IS-IS"),
@@ -1253,7 +1295,7 @@ deux adresses de bouclage), `bas_ping` (3), `bas_ecmp` (2 : deux prochains sauts
 Évaluation : `bas_q_sysid`, `bas_q_afi`, `bas_q_hold`, `bas_q_metric` (1 chacun) et, pour l'enseignant
 seulement (choix dans une liste), `bas_q_transport`, `bas_q_mac` (1 chacun).
 """).format(sysid=sysid('bas_r3'), lo=lo('bas_r3'))),
-            cheat_answers={"final": cheat_bas, "solve_basics": cheat_bas},
+            cheat_answers={"final": cheat_bas, "solve_part1": cheat_bas},
         )
         adj_r3 = [isis_adjacency_up(bas_nb['bas_r3'], names('bas_r2'), iface('bas_r3', 'bas_l23'), 2),
                   isis_adjacency_up(bas_nb['bas_r3'], names('bas_r4'), iface('bas_r3', 'bas_l34'), 2)]
@@ -1333,7 +1375,7 @@ seulement (choix dans une liste), `bas_q_transport`, `bas_q_mac` (1 chacun).
         # =====================================================================
         # Part 2 — levels and areas (lvl)
         # =====================================================================
-        part2 = self.add_grade_part(no_tr("levels"), tr("Partie 2 — niveaux et aires (site lvl)"))
+        part2 = self.add_grade_part(no_tr("part2"), tr("Partie 2 — niveaux et aires (site lvl)"))
         self.question_dummy(
             section=self.section(0),
             title=tr("Niveaux et aires"),
@@ -1371,8 +1413,9 @@ Les réseaux de l'aire `{a}` sont tous dans `{block_a}`, ceux de l'aire `{c}` da
 
 {solution}
 
-`lvl_r1` (niveau 1) n'a, en dehors de son aire, qu'une route par défaut vers `lvl_r2`, installée à
-cause du bit ATT de la LSP de niveau 1 de `lvl_r2`. `lvl_r2` et `lvl_r3` forment une adjacence de
+`lvl_r1` (niveau 1) ne connaît que les préfixes annoncés par les routeurs de son aire (y compris
+`lvl_l23`, un réseau de `lvl_r2`) et, pour tout le reste, une route par défaut vers `lvl_r2`,
+installée à cause du bit ATT de la LSP de niveau 1 de `lvl_r2`. `lvl_r2` et `lvl_r3` forment une adjacence de
 niveau 2 bien que leurs aires diffèrent. FRR n'annonce pas au niveau 2 les préfixes appris au niveau
 1 : sans le résumé redistribué par `lvl_r2`, `lvl_r3` et `lvl_r4` ne connaissent pas `lvl_lan1`, et
 les réponses de `lvl_h5` se perdent.
@@ -1407,7 +1450,7 @@ routeurs de niveau 2) ; coût **10** (la distance jusqu'à `lvl_r2`) ; **non**.
 Évaluation : `lvl_q_databases`, `lvl_q_l2_lsps`, `lvl_q_default_metric` (1 chacun) et, pour
 l'enseignant seulement, `lvl_q_bit`, `lvl_q_l1_areas` (1 chacun).
 """)),
-            cheat_answers={"final": cheat_lvl, "solve_levels": cheat_lvl},
+            cheat_answers={"final": cheat_lvl, "solve_part2": cheat_lvl},
         )
         r1c, r2c = lvl_cfg['lvl_r1'], lvl_cfg['lvl_r2']
         self.add_grade_element(
@@ -1483,7 +1526,7 @@ l'enseignant seulement, `lvl_q_bit`, `lvl_q_l1_areas` (1 chacun).
         # =====================================================================
         # Part 3 — DIS, metrics, overload (lan)
         # =====================================================================
-        part3 = self.add_grade_part(no_tr("lan"), tr("Partie 3 — DIS, métriques et surcharge (site lan)"))
+        part3 = self.add_grade_part(no_tr("part3"), tr("Partie 3 — DIS, métriques et surcharge (site lan)"))
         seg = ROUTER_LAN
         self.question_dummy(
             section=self.section(0),
@@ -1543,7 +1586,7 @@ contre {via_l14} par `lan_l14`). La surcharge de `lan_r1` ne change rien à ses 
 Évaluation : `lan_q_csnp`, `lan_q_pseudonode`, `lan_q_metric`, `lan_q_narrow` (1 chacun) et, pour
 l'enseignant seulement, `lan_q_preemptive` (1).
 """)),
-            cheat_answers={"final": cheat_lan, "solve_lan": cheat_lan},
+            cheat_answers={"final": cheat_lan, "solve_part3": cheat_lan},
         )
         r3seg = (lan_if['lan_r3'].get(iface('lan_r3', seg)) or {}).get('levels', {}).get(2) or {}
         self.add_grade_element(
@@ -1604,7 +1647,7 @@ l'enseignant seulement, `lan_q_preemptive` (1).
         # =====================================================================
         # Part 4 — authentication (auth)
         # =====================================================================
-        part4 = self.add_grade_part(no_tr("auth"), tr("Partie 4 — authentification (site auth)"))
+        part4 = self.add_grade_part(no_tr("part4"), tr("Partie 4 — authentification (site auth)"))
         self.question_dummy(
             section=self.section(0),
             title=tr("Authentification"),
@@ -1656,7 +1699,7 @@ demande : `authenticate snp send-only`).
 
 Évaluation : `auth_q_tlv` (1) et, pour l'enseignant seulement, `auth_q_domain` (1).
 """)),
-            cheat_answers={"final": cheat_auth, "solve_auth": cheat_auth},
+            cheat_answers={"final": cheat_auth, "solve_part4": cheat_auth},
         )
         self.add_grade_element(
             title=no_tr("auth_adj"), max_grade=4, grade_part=part4,
@@ -1691,7 +1734,7 @@ demande : `authenticate snp send-only`).
         # =====================================================================
         # Part 5 — troubleshooting (fix)
         # =====================================================================
-        part5 = self.add_grade_part(no_tr("fix"), tr("Partie 5 — dépannage (site fix)"))
+        part5 = self.add_grade_part(no_tr("part5"), tr("Partie 5 — dépannage (site fix)"))
         self.question_dummy(
             section=self.section(0),
             title=tr("Dépannage"),
@@ -1716,7 +1759,8 @@ journal `/var/log/frr/frr.log`.
 
 `fix_r4` : `{mtu_cmd}` (la MTU revient à 1500). Les pannes : aire `{wrong}` sur `fix_r1`
 (niveau 1 : aucune adjacence avec `fix_r2`, d'une autre aire) ; type de réseau à diffusion sur
-`fix_r3` vers `fix_r2` (`p2p hello on non p2p circuit` dans le journal) ; MTU de {mtu} sur `fix_r4`
+`fix_r3` vers `fix_r2` (`p2p hello on non p2p circuit` dans le journal de `fix_r3`, rien dans celui de
+`fix_r2`) ; MTU de {mtu} sur `fix_r4`
 (les IIH de 1500 octets de `fix_r3` sont jetés : `fix_r3` voit `fix_r4` `Initializing`, `fix_r4` ne
 voit rien) ;
 `set-overload-bit` sur `fix_r3`, routeur de transit (adjacences `Up`, mais aucun chemin ne passe par
@@ -1752,7 +1796,7 @@ lui).
 Évaluation, pour l'enseignant seulement : `fix_q_12`, `fix_q_23`, `fix_q_34`, `fix_q_transit` (1
 chacun).
 """)),
-            cheat_answers={"final": cheat_fix, "solve_fix": cheat_fix},
+            cheat_answers={"final": cheat_fix, "solve_part5": cheat_fix},
         )
         self.add_grade_element(
             title=no_tr("fix_adj_12"), max_grade=4, grade_part=part5,
@@ -1788,7 +1832,7 @@ chacun).
         # =====================================================================
         # Bonus — external routes (ext)
         # =====================================================================
-        part6 = self.add_grade_part(no_tr("external"), tr("Bonus — routes externes (site ext)"))
+        part6 = self.add_grade_part(no_tr("bonus"), tr("Bonus — routes externes (site ext)"))
         self.question_dummy(
             section=self.section(0),
             title=tr("Routes externes (bonus)"),
@@ -2456,7 +2500,7 @@ Documentation: [FRR — IS-IS](https://docs.frrouting.org/en/latest/isisd.html).
 
 | symptôme | causes à vérifier |
 |----------|-------------------|
-| aucun voisin | IS-IS pas activé sur l'interface (`ip router isis`), interface passive, niveaux incompatibles, aires différentes pour le niveau 1, types de réseau différents (le journal dit `p2p hello on non p2p circuit`), mot de passe |
+| aucun voisin | IS-IS pas activé sur l'interface (`ip router isis`), interface passive, niveaux incompatibles, aires différentes pour le niveau 1, types de réseau différents (le journal du routeur dont l'interface est à diffusion dit `p2p hello on non p2p circuit`), mot de passe |
 | voisin vu d'un seul côté (`Initializing`) | MTU différentes (remplissage des IIH), mot de passe configuré d'un seul côté |
 | voisins `Up` mais routes manquantes | préfixe non annoncé (interface hors IS-IS), `domain-password` / `area-password` différents, LSP pas encore régénérée |
 | trafic qui contourne un routeur | métriques, bit de surcharge (`OL` dans `show isis database`) |
@@ -2468,7 +2512,7 @@ Documentation: [FRR — IS-IS](https://docs.frrouting.org/en/latest/isisd.html).
 
 | symptom | causes to check |
 |----------|-------------------|
-| no neighbour | IS-IS not enabled on the interface (`ip router isis`), passive interface, incompatible levels, different areas for level 1, different network types (the log says `p2p hello on non p2p circuit`), password |
+| no neighbour | IS-IS not enabled on the interface (`ip router isis`), passive interface, incompatible levels, different areas for level 1, different network types (the log of the router whose interface is broadcast says `p2p hello on non p2p circuit`), password |
 | neighbour seen on one side only (`Initializing`) | different MTUs (IIH padding), password configured on one side only |
 | neighbours `Up` but routes missing | prefix not announced (interface outside IS-IS), different `domain-password` / `area-password`, LSP not regenerated yet |
 | traffic that avoids a router | metrics, overload bit (`OL` in `show isis database`) |
@@ -2567,27 +2611,35 @@ interfaces, database, configuration), the routing tables, and runs `ping`s betwe
 """,
     """
 **Pour l'enseignant.** Chaque question se termine par sa solution pour les valeurs de cette
-instance. Les états `solve_basics`, `solve_levels`, `solve_lan`, `solve_auth`, `solve_fix` et
-`solve_external` (onglet *Appliquer une configuration*) appliquent la solution d'une seule partie et
-remplissent ses formulaires. L'état `final` les applique toutes, attend {wait} s (régénération des
-LSP) puis remplit tous les formulaires : une évaluation lancée dès son retour donne tous les points,
-bonus compris.
+instance. Les états `solve_part1` à `solve_part5` et `solve_bonus` (onglet *Appliquer une
+configuration*) appliquent la solution d'une seule partie et remplissent ses formulaires. L'état
+`final` les applique toutes, attend {wait} s (régénération des LSP) puis remplit tous les
+formulaires : une évaluation lancée dès son retour donne tous les points, bonus compris.
 
 Les pannes du site `fix` : `fix_r1` configuré dans l'aire `{wrong}` au lieu de `{area}` (niveau 1
 seulement : aucune adjacence avec `fix_r2`) ; `fix_r3` sans `isis network point-to-point` vers
 `fix_r2` ; MTU de {mtu} sur l'interface de `fix_r4` vers `fix_r3` ; `set-overload-bit` laissé sur
 `fix_r3`.
+
+*Enregistrer le projet* fait écrire à chaque routeur sa configuration courante dans
+`/etc/frr/frr.conf` (`write`) et relève les MTU de ses interfaces ; la restauration remet les
+adresses, puis ces MTU, et démarre FRR. Comptez {wait} s après une restauration avant d'évaluer
+(régénération des LSP).
 """: """
 **For the instructor.** Each question ends with its solution for the values of this instance. The
-states `solve_basics`, `solve_levels`, `solve_lan`, `solve_auth`, `solve_fix` and
-`solve_external` (*Apply Configuration* tab) apply the solution of a single part and fill in its
-forms. The `final` state applies them all, waits {wait} s (regeneration of the LSPs) then fills in
-every form: an evaluation started as soon as it returns gives every point, bonus included.
+states `solve_part1` to `solve_part5` and `solve_bonus` (*Apply Configuration* tab) apply the
+solution of a single part and fill in its forms. The `final` state applies them all, waits {wait} s
+(regeneration of the LSPs) then fills in every form: an evaluation started as soon as it returns
+gives every point, bonus included.
 
 The faults of the `fix` site: `fix_r1` configured in area `{wrong}` instead of `{area}` (level 1
 only: no adjacency with `fix_r2`); `fix_r3` without `isis network point-to-point` towards
 `fix_r2`; an MTU of {mtu} on the interface of `fix_r4` towards `fix_r3`; `set-overload-bit` left
 on `fix_r3`.
+
+*Save Project* makes every router write its running configuration to `/etc/frr/frr.conf`
+(`write`) and records the MTUs of its interfaces; the restore sets the addresses again, then those
+MTUs, and starts FRR. Allow {wait} s after a restore before evaluating (regeneration of the LSPs).
 """,
     "Partie 1 — premier domaine IS-IS (site bas)": "Part 1 — first IS-IS domain (bas site)",
     "Premier domaine IS-IS": "First IS-IS domain",
@@ -2764,8 +2816,9 @@ The networks of area `{a}` are all in `{block_a}`, those of area `{c}` in `{bloc
 
 {solution}
 
-`lvl_r1` (niveau 1) n'a, en dehors de son aire, qu'une route par défaut vers `lvl_r2`, installée à
-cause du bit ATT de la LSP de niveau 1 de `lvl_r2`. `lvl_r2` et `lvl_r3` forment une adjacence de
+`lvl_r1` (niveau 1) ne connaît que les préfixes annoncés par les routeurs de son aire (y compris
+`lvl_l23`, un réseau de `lvl_r2`) et, pour tout le reste, une route par défaut vers `lvl_r2`,
+installée à cause du bit ATT de la LSP de niveau 1 de `lvl_r2`. `lvl_r2` et `lvl_r3` forment une adjacence de
 niveau 2 bien que leurs aires diffèrent. FRR n'annonce pas au niveau 2 les préfixes appris au niveau
 1 : sans le résumé redistribué par `lvl_r2`, `lvl_r3` et `lvl_r4` ne connaissent pas `lvl_lan1`, et
 les réponses de `lvl_h5` se perdent.
@@ -2781,8 +2834,9 @@ par défaut), `lvl_ping` (3).
 
 {solution}
 
-`lvl_r1` (level 1) has, outside its area, only a default route towards `lvl_r2`, installed because
-of the ATT bit in the level 1 LSP of `lvl_r2`. `lvl_r2` and `lvl_r3` form a level 2 adjacency
+`lvl_r1` (level 1) knows only the prefixes announced by the routers of its area (`lvl_l23`
+included, a network of `lvl_r2`) and, for everything else, a default route towards `lvl_r2`,
+installed because of the ATT bit in the level 1 LSP of `lvl_r2`. `lvl_r2` and `lvl_r3` form a level 2 adjacency
 although their areas differ. FRR does not announce in level 2 the prefixes learnt in level 1:
 without the summary redistributed by `lvl_r2`, `lvl_r3` and `lvl_r4` do not know `lvl_lan1`, and
 the replies of `lvl_h5` get lost.
@@ -3067,7 +3121,8 @@ log `/var/log/frr/frr.log`.
 
 `fix_r4` : `{mtu_cmd}` (la MTU revient à 1500). Les pannes : aire `{wrong}` sur `fix_r1`
 (niveau 1 : aucune adjacence avec `fix_r2`, d'une autre aire) ; type de réseau à diffusion sur
-`fix_r3` vers `fix_r2` (`p2p hello on non p2p circuit` dans le journal) ; MTU de {mtu} sur `fix_r4`
+`fix_r3` vers `fix_r2` (`p2p hello on non p2p circuit` dans le journal de `fix_r3`, rien dans celui de
+`fix_r2`) ; MTU de {mtu} sur `fix_r4`
 (les IIH de 1500 octets de `fix_r3` sont jetés : `fix_r3` voit `fix_r4` `Initializing`, `fix_r4` ne
 voit rien) ;
 `set-overload-bit` sur `fix_r3`, routeur de transit (adjacences `Up`, mais aucun chemin ne passe par
@@ -3082,7 +3137,8 @@ lui).
 
 `fix_r4`: `{mtu_cmd}` (the MTU goes back to 1500). The faults: area `{wrong}` on `fix_r1`
 (level 1: no adjacency with `fix_r2`, which is in another area); broadcast network type on
-`fix_r3` towards `fix_r2` (`p2p hello on non p2p circuit` in the log); an MTU of {mtu} on `fix_r4`
+`fix_r3` towards `fix_r2` (`p2p hello on non p2p circuit` in the log of `fix_r3`, nothing in that of
+`fix_r2`); an MTU of {mtu} on `fix_r4`
 (the 1500-byte IIHs of `fix_r3` are dropped: `fix_r3` sees `fix_r4` `Initializing`, `fix_r4` sees
 nothing);
 `set-overload-bit` on `fix_r3`, a transit router (adjacencies `Up`, but no path goes through
@@ -3800,7 +3856,7 @@ Dokumentation: [FRR — IS-IS](https://docs.frrouting.org/en/latest/isisd.html).
 
 | symptôme | causes à vérifier |
 |----------|-------------------|
-| aucun voisin | IS-IS pas activé sur l'interface (`ip router isis`), interface passive, niveaux incompatibles, aires différentes pour le niveau 1, types de réseau différents (le journal dit `p2p hello on non p2p circuit`), mot de passe |
+| aucun voisin | IS-IS pas activé sur l'interface (`ip router isis`), interface passive, niveaux incompatibles, aires différentes pour le niveau 1, types de réseau différents (le journal du routeur dont l'interface est à diffusion dit `p2p hello on non p2p circuit`), mot de passe |
 | voisin vu d'un seul côté (`Initializing`) | MTU différentes (remplissage des IIH), mot de passe configuré d'un seul côté |
 | voisins `Up` mais routes manquantes | préfixe non annoncé (interface hors IS-IS), `domain-password` / `area-password` différents, LSP pas encore régénérée |
 | trafic qui contourne un routeur | métriques, bit de surcharge (`OL` dans `show isis database`) |
@@ -3812,7 +3868,7 @@ Dokumentation: [FRR — IS-IS](https://docs.frrouting.org/en/latest/isisd.html).
 
 | Symptom | zu prüfende Ursachen |
 |----------|-------------------|
-| kein Nachbar | IS-IS auf dem Interface nicht aktiviert (`ip router isis`), passives Interface, inkompatible Levels, verschiedene Areas für Level 1, verschiedene Netztypen (das Log meldet `p2p hello on non p2p circuit`), Passwort |
+| kein Nachbar | IS-IS auf dem Interface nicht aktiviert (`ip router isis`), passives Interface, inkompatible Levels, verschiedene Areas für Level 1, verschiedene Netztypen (das Log des Routers, dessen Interface Broadcast ist, meldet `p2p hello on non p2p circuit`), Passwort |
 | Nachbar nur auf einer Seite sichtbar (`Initializing`) | verschiedene MTUs (Padding der IIHs), Passwort nur auf einer Seite konfiguriert |
 | Nachbarn `Up`, aber Routen fehlen | Präfix nicht angekündigt (Interface außerhalb von IS-IS), verschiedene `domain-password` / `area-password`, LSP noch nicht neu erzeugt |
 | Verkehr, der einen Router umgeht | Metriken, Overload-Bit (`OL` in `show isis database`) |
@@ -3914,20 +3970,24 @@ zwischen den Hosts aus.
 """,
     """
 **Pour l'enseignant.** Chaque question se termine par sa solution pour les valeurs de cette
-instance. Les états `solve_basics`, `solve_levels`, `solve_lan`, `solve_auth`, `solve_fix` et
-`solve_external` (onglet *Appliquer une configuration*) appliquent la solution d'une seule partie et
-remplissent ses formulaires. L'état `final` les applique toutes, attend {wait} s (régénération des
-LSP) puis remplit tous les formulaires : une évaluation lancée dès son retour donne tous les points,
-bonus compris.
+instance. Les états `solve_part1` à `solve_part5` et `solve_bonus` (onglet *Appliquer une
+configuration*) appliquent la solution d'une seule partie et remplissent ses formulaires. L'état
+`final` les applique toutes, attend {wait} s (régénération des LSP) puis remplit tous les
+formulaires : une évaluation lancée dès son retour donne tous les points, bonus compris.
 
 Les pannes du site `fix` : `fix_r1` configuré dans l'aire `{wrong}` au lieu de `{area}` (niveau 1
 seulement : aucune adjacence avec `fix_r2`) ; `fix_r3` sans `isis network point-to-point` vers
 `fix_r2` ; MTU de {mtu} sur l'interface de `fix_r4` vers `fix_r3` ; `set-overload-bit` laissé sur
 `fix_r3`.
+
+*Enregistrer le projet* fait écrire à chaque routeur sa configuration courante dans
+`/etc/frr/frr.conf` (`write`) et relève les MTU de ses interfaces ; la restauration remet les
+adresses, puis ces MTU, et démarre FRR. Comptez {wait} s après une restauration avant d'évaluer
+(régénération des LSP).
 """: """
 **Für die Lehrkraft.** Jede Frage endet mit ihrer Lösung für die Werte dieser Instanz. Die Zustände
-`solve_basics`, `solve_levels`, `solve_lan`, `solve_auth`, `solve_fix` und `solve_external` (Reiter
-*Konfiguration anwenden*) wenden die Lösung eines einzigen Teils an und füllen seine Formulare aus.
+`solve_part1` bis `solve_part5` und `solve_bonus` (Reiter *Konfiguration anwenden*) wenden die
+Lösung eines einzigen Teils an und füllen seine Formulare aus.
 Der Zustand `final` wendet sie alle an, wartet {wait} s (Neuerzeugung der LSPs) und füllt dann alle
 Formulare aus: Eine Bewertung, die direkt nach seinem Abschluss gestartet wird, bringt alle Punkte,
 Bonus inbegriffen.
@@ -3936,6 +3996,11 @@ Die Fehler des Standorts `fix`: `fix_r1` in der Area `{wrong}` statt `{area}` ko
 Level 1: keine Nachbarschaft mit `fix_r2`); `fix_r3` ohne `isis network point-to-point` zu
 `fix_r2`; MTU von {mtu} auf dem Interface von `fix_r4` zu `fix_r3`; `set-overload-bit` auf `fix_r3`
 stehen gelassen.
+
+*Projekt sichern* lässt jeden Router seine laufende Konfiguration in `/etc/frr/frr.conf` schreiben
+(`write`) und hält die MTUs seiner Interfaces fest; die Wiederherstellung setzt die Adressen wieder,
+dann diese MTUs, und startet FRR. Warten Sie nach einer Wiederherstellung {wait} s, bevor Sie
+bewerten (Neuerzeugung der LSPs).
 """,
     "Partie 1 — premier domaine IS-IS (site bas)": "Teil 1 — erste IS-IS-Domäne (Standort bas)",
     "Premier domaine IS-IS": "Erste IS-IS-Domäne",
@@ -4112,8 +4177,9 @@ Die Netze der Area `{a}` liegen alle in `{block_a}`, die der Area `{c}` in `{blo
 
 {solution}
 
-`lvl_r1` (niveau 1) n'a, en dehors de son aire, qu'une route par défaut vers `lvl_r2`, installée à
-cause du bit ATT de la LSP de niveau 1 de `lvl_r2`. `lvl_r2` et `lvl_r3` forment une adjacence de
+`lvl_r1` (niveau 1) ne connaît que les préfixes annoncés par les routeurs de son aire (y compris
+`lvl_l23`, un réseau de `lvl_r2`) et, pour tout le reste, une route par défaut vers `lvl_r2`,
+installée à cause du bit ATT de la LSP de niveau 1 de `lvl_r2`. `lvl_r2` et `lvl_r3` forment une adjacence de
 niveau 2 bien que leurs aires diffèrent. FRR n'annonce pas au niveau 2 les préfixes appris au niveau
 1 : sans le résumé redistribué par `lvl_r2`, `lvl_r3` et `lvl_r4` ne connaissent pas `lvl_lan1`, et
 les réponses de `lvl_h5` se perdent.
@@ -4129,7 +4195,8 @@ par défaut), `lvl_ping` (3).
 
 {solution}
 
-`lvl_r1` (Level 1) hat außerhalb seiner Area nur eine Default-Route zu `lvl_r2`, die wegen des
+`lvl_r1` (Level 1) kennt nur die Präfixe, die die Router seiner Area ankündigen (auch `lvl_l23`,
+ein Netz von `lvl_r2`), und für alles andere eine Default-Route zu `lvl_r2`, die wegen des
 ATT-Bits in der Level-1-LSP von `lvl_r2` installiert wird. `lvl_r2` und `lvl_r3` bilden eine
 Level-2-Nachbarschaft, obwohl ihre Areas verschieden sind. FRR kündigt die in Level 1 gelernten
 Präfixe nicht in Level 2 an: Ohne die von `lvl_r2` redistribuierte Zusammenfassung kennen `lvl_r3`
@@ -4416,7 +4483,8 @@ und das Log `/var/log/frr/frr.log`.
 
 `fix_r4` : `{mtu_cmd}` (la MTU revient à 1500). Les pannes : aire `{wrong}` sur `fix_r1`
 (niveau 1 : aucune adjacence avec `fix_r2`, d'une autre aire) ; type de réseau à diffusion sur
-`fix_r3` vers `fix_r2` (`p2p hello on non p2p circuit` dans le journal) ; MTU de {mtu} sur `fix_r4`
+`fix_r3` vers `fix_r2` (`p2p hello on non p2p circuit` dans le journal de `fix_r3`, rien dans celui de
+`fix_r2`) ; MTU de {mtu} sur `fix_r4`
 (les IIH de 1500 octets de `fix_r3` sont jetés : `fix_r3` voit `fix_r4` `Initializing`, `fix_r4` ne
 voit rien) ;
 `set-overload-bit` sur `fix_r3`, routeur de transit (adjacences `Up`, mais aucun chemin ne passe par
@@ -4431,7 +4499,8 @@ lui).
 
 `fix_r4`: `{mtu_cmd}` (die MTU kehrt auf 1500 zurück). Die Fehler: Area `{wrong}` auf `fix_r1`
 (Level 1: keine Nachbarschaft mit `fix_r2`, der in einer anderen Area liegt); Broadcast-Netztyp auf
-`fix_r3` zu `fix_r2` (`p2p hello on non p2p circuit` im Log); MTU von {mtu} auf `fix_r4` (die
+`fix_r3` zu `fix_r2` (`p2p hello on non p2p circuit` im Log von `fix_r3`, nichts in dem von
+`fix_r2`); MTU von {mtu} auf `fix_r4` (die
 1500-Byte-IIHs von `fix_r3` werden verworfen: `fix_r3` sieht `fix_r4` als `Initializing`, `fix_r4`
 sieht nichts);
 `set-overload-bit` auf `fix_r3`, einem Transitrouter (Nachbarschaften `Up`, aber kein Pfad geht über

@@ -502,7 +502,8 @@ def forget_saved_daemons(net_scheme: NetScheme0, machine: str, step: int = 1,
 # the lab has redone its own configuration, on a later step (restore_network_state), and the
 # record is removed.  IPv4 routes only.  Not kept: the addresses, the neighbour tables, the
 # rules of a table that is not named (save_firewall() below records the whole firewall).  Files
-# a save leaves out (/etc/hosts, /etc/resolv.conf) can be recorded too and written back in place.
+# a save leaves out (/etc/hosts, /etc/resolv.conf) can be recorded too and written back in place,
+# and so can the MTU of every interface (`ip link set … mtu`), on request.
 
 SAVED_NETWORK_DIR = '/var/lib/sre_saved_network'
 
@@ -665,16 +666,38 @@ def restore_files_cmd(directory: str = SAVED_NETWORK_DIR) -> str:
             "for p in $(find . -type f); do cat \"$p\" > \"${p#.}\" || rc=1; done; exit $rc )")
 
 
+def save_mtus_cmd(directory: str = SAVED_NETWORK_DIR) -> str:
+    """The command recording the MTU of every interface of a machine, one `name mtu` line each
+    (`ip -o link`: the names without their `@ifN` peer)."""
+    d = shlex.quote(directory)
+    return (f"mkdir -p {d} && ip -o link show | sed -n -E "
+            f"'s/^[0-9]+: ([^:@ ]+)(@[^: ]*)?: .* mtu ([0-9]+) .*/\\1 \\3/p' > {d}/mtus")
+
+
+def restore_mtus_cmd(directory: str = SAVED_NETWORK_DIR) -> str:
+    """The command setting the recorded MTUs again (the same value leaves an interface as it is).
+    Nothing is done without a record.  Its status is 1 when an MTU was refused."""
+    f = shlex.quote(directory) + '/mtus'
+    return (f'( [ -f {f} ] || exit 0; rc=0; while read -r name mtu; do '
+            f'[ -z "$name" ] || ip link set dev "$name" mtu "$mtu" || rc=1; done < {f}; exit $rc )')
+
+
 def save_network_state(net_scheme: NetScheme0, machine: str, sysctls=(), nft_tables=(), files=(), step: int = 1,
-                       directory: str = SAVED_NETWORK_DIR) -> None:
+                       directory: str = SAVED_NETWORK_DIR, routes: bool = True, mtus: bool = False) -> None:
     """Record on *machine* what a save does not keep of its network (call it from the save()
-    state): its IPv4 routes, the kernel parameters *sysctls*, the tables *nft_tables* of
-    nftables (names of `ip` tables, or `(family, name)` pairs) with their counters, and the
-    *files* a save leaves out (`/etc/hosts`, `/etc/resolv.conf`).  The whole firewall, whatever
-    its tables are named and iptables included: save_firewall()."""
+    state): its IPv4 routes (not with ``routes=False``: the routes of a routing daemon, which
+    computes them again, and whose next-hop objects `ip route replace` could not name after a
+    restore), the kernel parameters *sysctls*, the tables *nft_tables* of nftables (names of `ip`
+    tables, or `(family, name)` pairs) with their counters, the *files* a save leaves out
+    (`/etc/hosts`, `/etc/resolv.conf`) and, with ``mtus=True``, the MTU of every interface
+    (restore_network_state(..., mtus=True) puts them back).  The whole firewall, whatever its
+    tables are named and iptables included: save_firewall()."""
     d = shlex.quote(directory)
     net_scheme.cmd(machine, f"rm -rf {d}", step=step)       # nothing of an earlier save
-    net_scheme.cmd(machine, save_routes_cmd(directory), step=step)
+    if routes:
+        net_scheme.cmd(machine, save_routes_cmd(directory), step=step)
+    if mtus:
+        net_scheme.cmd(machine, save_mtus_cmd(directory), step=step)
     if sysctls:
         net_scheme.cmd(machine, save_sysctls_cmd(sysctls, directory), step=step)
     for table in nft_tables:
@@ -727,12 +750,15 @@ def restore_directories(net_scheme: NetScheme0, machine: str, step: int = 1, pat
 
 
 def restore_network_state(net_scheme: NetScheme0, machine: str, step: int = 1,
-                          directory: str = SAVED_NETWORK_DIR) -> None:
+                          directory: str = SAVED_NETWORK_DIR, mtus: bool = False) -> None:
     """Put back on *machine* what save_network_state() recorded, then remove the record.  Call
     it from restore() on a step after the one that redoes the configuration of the lab: the
     routes need the addresses, a table loaded here replaces the one the lab has made, a file is
     written over the one the lab wrote.  A machine without a record (a save file older than the
-    record) is left as the lab made it."""
+    record) is left as the lab made it.  ``mtus=True`` (for a save made with it) sets the
+    recorded MTUs first; without it the commands are those of the labs written before it."""
+    if mtus:
+        net_scheme.cmd(machine, restore_mtus_cmd(directory), step=step)
     net_scheme.cmd(machine, restore_nft_tables_cmd(directory), step=step)
     net_scheme.cmd(machine, restore_sysctls_cmd(directory), step=step)
     net_scheme.cmd(machine, restore_routes_cmd(directory), step=step)
