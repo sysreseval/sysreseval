@@ -1,3 +1,4 @@
+import posixpath
 import re
 import shlex
 from dataclasses import dataclass
@@ -500,7 +501,8 @@ def forget_saved_daemons(net_scheme: NetScheme0, machine: str, step: int = 1,
 # save() records it in files of the machine (save_network_state); restore() puts it back once
 # the lab has redone its own configuration, on a later step (restore_network_state), and the
 # record is removed.  IPv4 routes only.  Not kept: the addresses, the neighbour tables, the
-# rules of a table that is not named.
+# rules of a table that is not named (unless the whole ruleset is recorded).  Files a save
+# leaves out (/etc/hosts, /etc/resolv.conf) can be recorded too and written back in place.
 
 SAVED_NETWORK_DIR = '/var/lib/sre_saved_network'
 
@@ -625,18 +627,84 @@ def restore_nft_tables_cmd(directory: str = SAVED_NETWORK_DIR) -> str:
     return f'( rc=0; for f in {d}/nft-*; do [ ! -f "$f" ] || nft -f "$f" || rc=1; done; exit $rc )'
 
 
-def save_network_state(net_scheme: NetScheme0, machine: str, sysctls=(), nft_tables=(), step: int = 1,
-                       directory: str = SAVED_NETWORK_DIR) -> None:
+_RULESET_RECORD = 'ruleset.nft'     # outside the nft-* names of the tables
+
+
+def save_nft_ruleset_cmd(directory: str = SAVED_NETWORK_DIR) -> str:
+    """The command recording the whole ruleset of nftables, whatever its tables are named, with
+    what its counters have counted and the elements of its sets: a file that starts with
+    `flush ruleset`, so that `nft -f` replaces whatever ruleset the machine has (an empty ruleset
+    is recorded as that line alone).  It is the unit the hidden-mirror grading of the firewall
+    labs loads on a clone.  No record when nft cannot list the ruleset."""
+    d = shlex.quote(directory)
+    f = f"{d}/{_RULESET_RECORD}"
+    return (f"mkdir -p {d} && {{ echo 'flush ruleset'; nft list ruleset; }} > {f} 2>/dev/null "
+            f"|| rm -f {f}; true")
+
+
+def restore_nft_ruleset_cmd(directory: str = SAVED_NETWORK_DIR) -> str:
+    """The command loading the recorded ruleset in place of the one the lab has just made, in one
+    transaction: a refused file (status 1) changes nothing.  Nothing is done without a record."""
+    f = f"{shlex.quote(directory)}/{_RULESET_RECORD}"
+    return f"[ ! -f {f} ] || nft -f {f}"
+
+
+_FILE_PATH_RE = re.compile(r'(/[A-Za-z0-9_.+-]+)+')
+
+
+def _saved_file_path(path) -> str:
+    """*path* checked: absolute, normalised, made of plain names (no space, no `..`)."""
+    if (not isinstance(path, str) or not _FILE_PATH_RE.fullmatch(path) or posixpath.normpath(path) != path
+            or '..' in path.split('/')):
+        raise ValueError(f"not a file path to record: {path!r}")
+    return path
+
+
+def save_files_cmd(paths, directory: str = SAVED_NETWORK_DIR) -> str:
+    """The command recording the files *paths* (absolute paths) under `files/` of the record: the
+    files a save leaves out, `/etc/hosts` and `/etc/resolv.conf`.  A file that is not there
+    leaves no record."""
+    if isinstance(paths, str):
+        paths = [paths]
+    paths = [_saved_file_path(p) for p in paths]
+    if not paths:
+        raise ValueError("no file to record")
+    d = shlex.quote(directory)
+    parts = []
+    for path in paths:
+        p = shlex.quote(path)
+        parts.append(f"{{ [ ! -f {p} ] || {{ mkdir -p {d}/files{shlex.quote(posixpath.dirname(path))} "
+                     f"&& cat {p} > {d}/files{p}; }}; }}")
+    return " && ".join(parts)
+
+
+def restore_files_cmd(directory: str = SAVED_NETWORK_DIR) -> str:
+    """The command writing the recorded files back, in place (`cat >`: under Docker /etc/hosts
+    and /etc/resolv.conf are mounts, which cannot be replaced).  Nothing is done without a record.
+    Its status is 1 when a file could not be written."""
+    f = shlex.quote(directory) + '/files'
+    return (f"( [ -d {f} ] || exit 0; cd {f} || exit 1; set -f; rc=0; "
+            "for p in $(find . -type f); do cat \"$p\" > \"${p#.}\" || rc=1; done; exit $rc )")
+
+
+def save_network_state(net_scheme: NetScheme0, machine: str, sysctls=(), nft_tables=(), nft_ruleset: bool = False,
+                       files=(), step: int = 1, directory: str = SAVED_NETWORK_DIR) -> None:
     """Record on *machine* what a save does not keep of its network (call it from the save()
-    state): its IPv4 routes, the kernel parameters *sysctls*, and the tables *nft_tables* of
-    nftables (names of `ip` tables, or `(family, name)` pairs) with their counters."""
+    state): its IPv4 routes, the kernel parameters *sysctls*, the tables *nft_tables* of
+    nftables (names of `ip` tables, or `(family, name)` pairs) with their counters, the whole
+    ruleset with *nft_ruleset* (whatever the students named their tables), and the *files* a
+    save leaves out (`/etc/hosts`, `/etc/resolv.conf`)."""
     d = shlex.quote(directory)
     net_scheme.cmd(machine, f"rm -rf {d}", step=step)       # nothing of an earlier save
     net_scheme.cmd(machine, save_routes_cmd(directory), step=step)
     if sysctls:
         net_scheme.cmd(machine, save_sysctls_cmd(sysctls, directory), step=step)
+    if nft_ruleset:
+        net_scheme.cmd(machine, save_nft_ruleset_cmd(directory), step=step)
     for table in nft_tables:
         net_scheme.cmd(machine, save_nft_table_cmd(table, directory), step=step)
+    if files:
+        net_scheme.cmd(machine, save_files_cmd(files, directory), step=step)
 
 
 def save_directories_cmd(path: str = None, root: str = '/', files_under=()) -> str:
@@ -685,9 +753,12 @@ def restore_network_state(net_scheme: NetScheme0, machine: str, step: int = 1,
                           directory: str = SAVED_NETWORK_DIR) -> None:
     """Put back on *machine* what save_network_state() recorded, then remove the record.  Call
     it from restore() on a step after the one that redoes the configuration of the lab: the
-    routes need the addresses, and a table loaded here replaces the one the lab has made.  A
+    routes need the addresses, a ruleset or a table loaded here replaces the one the lab has
+    made (the tables on top of the ruleset), a file is written over the one the lab wrote.  A
     machine without a record (a save file older than the record) is left as the lab made it."""
+    net_scheme.cmd(machine, restore_nft_ruleset_cmd(directory), step=step)
     net_scheme.cmd(machine, restore_nft_tables_cmd(directory), step=step)
     net_scheme.cmd(machine, restore_sysctls_cmd(directory), step=step)
     net_scheme.cmd(machine, restore_routes_cmd(directory), step=step)
+    net_scheme.cmd(machine, restore_files_cmd(directory), step=step)
     net_scheme.cmd(machine, f"rm -rf {shlex.quote(directory)}", step=step)

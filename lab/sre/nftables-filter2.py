@@ -56,7 +56,7 @@ from grade_helpers import test_dig
 from ips import random_ipv4networks
 from net_config import set_ip_forward
 from server_echo_helpers import get_http_echo, install_echo_server
-from state_helpers import setup_simple_tcp_server
+from state_helpers import restore_network_state, save_network_state, setup_simple_tcp_server
 import firewall
 import hidden_mirror
 
@@ -73,6 +73,7 @@ export_kathara_project = True
 eval_interval_without_exam_mode = 180
 eval_before_exit = True
 record_sessions = False
+allow_save_restore = True
 
 HOST = 'ext1'                   # the machine whose input and output chains the students write (questions 2 and 4)
 SERVER = 'ext3'                 # the server whose input chain they write (question 3)
@@ -107,6 +108,9 @@ PROBE_TIMEOUT = 3               # bash /dev/tcp connection timeout: a dropped SY
 HTTP_TIMEOUT = 3                # curl -m
 DIG_TIMEOUT = 3                 # dig +time=2
 HOSTS = ('ext1', 'ext2', 'ext3', 'dmz1', 'dmz2', 'int1', 'int2')   # single-homed machines (the router has router_<zone>)
+VISIBLE_MACHINES = HOSTS + (ROUTER,)
+#: what a save leaves out and the lab writes on every machine (the grade reads int1's resolv.conf, question 6)
+SAVED_FILES = ('/etc/hosts', '/etc/resolv.conf')
 ZONES = ('ext', 'dmz', 'int')
 ZONE_OF = {'ext1': 'ext', 'ext2': 'ext', 'ext3': 'ext', 'dmz1': 'dmz', 'dmz2': 'dmz', 'int1': 'int', 'int2': 'int'}
 ROUTER_IFACES = {'ext': EXT_IF, 'dmz': DMZ_IF, 'int': INT_IF}
@@ -1170,8 +1174,10 @@ Supprimez la règle de trace quand vous avez fini.
             # /proc/sys read-write, which the students need for their own `sysctl -w`.
             set_ip_forward(net_scheme=self, machine_name=m, ip_forward=(visible(m) == ROUTER))
 
-    @sre_state(user_allowed=False)
-    def initial(self):
+    def _start_config(self):
+        """What the machines need at start, set again by restore() (steps 1 and 2): a save keeps
+        files only (no address, route, ruleset or process), and Kathara's diff leaves /etc/hosts
+        and /etc/resolv.conf out.  No file of the students is written here."""
         self._configure_network()
         for m in self.get_machine_names():
             name = visible(m)
@@ -1194,6 +1200,28 @@ Supprimez la règle de trace quand vous avez fini.
                 self.cmd(m, "sed -i 's/^session\\s\\+required\\s\\+pam_loginuid.so/session optional pam_loginuid.so/' "
                             "/etc/pam.d/sshd")
                 self.cmd(m, "systemctl start ssh", step=2)
+
+    @sre_state(user_allowed=False)
+    def initial(self):
+        self._start_config()
+
+    @sre_state(user_allowed=False)
+    def save(self):
+        """The work of the students is the ruleset loaded in the kernel of ext1, ext3 and the router
+        (the grade reads it, never their files) and the resolver of int1 (question 6, in
+        /etc/resolv.conf, which a save leaves out): the whole ruleset of every visible machine (each
+        starts empty) is recorded with its counters and the elements of its sets, and so are
+        /etc/hosts and /etc/resolv.conf.  The hidden clones are loaded again at each evaluation."""
+        for m in VISIBLE_MACHINES:
+            save_network_state(self, m, nft_ruleset=True, files=SAVED_FILES)
+
+    @sre_state(user_allowed=False)
+    def restore(self):
+        """The configuration of the start (steps 1 and 2), then (step 3) what save() recorded on
+        each visible machine: its ruleset in place of the empty one, its two files."""
+        self._start_config()
+        for m in VISIBLE_MACHINES:
+            restore_network_state(self, m, step=3)
 
     def _replace_chain(self, machine: str, chain: str, commands: List[str]):
         """*commands* (the table, the chain *chain*, its rules) on *machine* in place of the chain of that name, the

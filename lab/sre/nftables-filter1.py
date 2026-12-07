@@ -60,6 +60,7 @@ from SRE.lib_sre import info_subtitle, info_toc
 from ips import random_ipv4networks
 from net_config import set_ip_forward
 from server_echo_helpers import get_http_echo, get_udp_echo, install_echo_server
+from state_helpers import restore_network_state, save_network_state
 import firewall
 import hidden_mirror
 
@@ -75,6 +76,7 @@ export_kathara_project = True
 eval_interval_without_exam_mode = 120
 eval_before_exit = True
 record_sessions = False
+allow_save_restore = True
 
 FIREWALL = 'm1'                 # questions 1 to 9: the machine whose input chain the students write
 SECOND_FIREWALL = 'm4'          # questions 10 to 14: its output chain, its sets and an input chain
@@ -115,6 +117,8 @@ TRAP_STEP, BAN_STEP = 6, 7      # question 14: the connection to the trap port, 
 PROBE_TIMEOUT = 4               # bash /dev/tcp connection timeout: a dropped SYN is declared after that
 OUT_TIMEOUT = 3                 # ... for what m4 itself opens (a local reject is seen with the SYN retransmission, after 1 s)
 VISIBLE_MACHINES = ('m1', 'm2', 'm3', 'm4', 'gw', 'ext1', 'ext2', 'ext3', 'guest1')
+#: what a save leaves out and the lab writes on every machine (restore() writes them again, then the saved copies)
+SAVED_FILES = ('/etc/hosts', '/etc/resolv.conf')
 HOSTS = ('m1', 'm2', 'm3', 'm4', 'ext1', 'ext2', 'ext3', 'guest1')   # single-homed machines (gw has gw_lan / gw_ext / gw_guest)
 
 #: ips.<key> -> network, host part (m1 = .1 ... gw = .254 on every side, ext1 = .51 ...)
@@ -1699,8 +1703,10 @@ ses règles. Quelques conséquences :
             # /proc/sys read-write, which the students need for their own `sysctl -w`.
             set_ip_forward(net_scheme=self, machine_name=m, ip_forward=(visible(m) == 'gw'))
 
-    @sre_state(user_allowed=False)
-    def initial(self):
+    def _start_config(self):
+        """What the machines need at start, set again by restore(): a save keeps files only (no
+        address, route, ruleset or process), and Kathara's diff leaves /etc/hosts and
+        /etc/resolv.conf out.  No file of the students is written here."""
         self._configure_network()
         for m in self.get_machine_names():
             self.file(m, "/etc/hosts", self.hosts_content(m))
@@ -1711,6 +1717,27 @@ ses règles. Quelques conséquences :
             firewall.flush_ruleset(self, m)
             # the echo server (HTTP 80 / 8080 / 8888, UDP 530 / 630); a clone answers with the visible name
             install_echo_server(net_scheme=self, machine=m, name=visible(m), ports=HTTP_PORTS, udp_ports=UDP_PORTS)
+
+    @sre_state(user_allowed=False)
+    def initial(self):
+        self._start_config()
+
+    @sre_state(user_allowed=False)
+    def save(self):
+        """The work of the students is the ruleset loaded in the kernel of m1 and m4 (the grade
+        reads it, never /etc/nftables.conf): the whole ruleset of every visible machine (each starts
+        empty) is recorded with its counters and the elements of its sets, and so are the two files
+        a save leaves out.  The hidden clones are loaded again at each evaluation."""
+        for m in VISIBLE_MACHINES:
+            save_network_state(self, m, nft_ruleset=True, files=SAVED_FILES)
+
+    @sre_state(user_allowed=False)
+    def restore(self):
+        """The configuration of the start, then (step 2) what save() recorded on each visible
+        machine: its ruleset in place of the empty one, its two files."""
+        self._start_config()
+        for m in VISIBLE_MACHINES:
+            restore_network_state(self, m, step=2)
 
     def _apply(self, machine: str, commands: List[str]):
         for c in commands:

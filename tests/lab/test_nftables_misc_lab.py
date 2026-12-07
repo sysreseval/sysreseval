@@ -511,7 +511,8 @@ def test_solve_state_ops(lab, data):
     final = _state_ops(ns, 'final')
     assert _files(final, 1, 'srv')[lab.CONF_FILE] == ns.reference_conf()
     for state, method in vars(lab.NetScheme).items():
-        if getattr(method, '_is_sre_state', False) and state != 'initial':
+        # the lifecycle states (initial, save, restore) are never listed in the States menu
+        if getattr(method, '_is_sre_state', False) and state not in ('initial', 'save', 'restore'):
             description = method._sre_state_description
             assert _text(description, 'fr') and _text(description, 'fr') != _text(description, 'en'), state
 
@@ -525,7 +526,7 @@ def test_english_identifiers(lab, data, tmp_pub_dir):
     assert not [n for n in names if french.search(n)]
     assert 'liste_noire' not in _LAB_PATH.read_text()
     own_states = [n for n, v in vars(lab.NetScheme).items() if getattr(v, '_is_sre_state', False)]
-    assert sorted(own_states) == ['final', 'initial'] + [f'solve_part{n}' for n in PART_POINTS]
+    assert sorted(own_states) == ['final', 'initial', 'restore', 'save'] + [f'solve_part{n}' for n in PART_POINTS]
 
 
 class TestReplay:
@@ -570,3 +571,48 @@ class TestReplay:
         grade = _simulate(lab, data, tmp_pub_dir, outputs, answers=answers)
         assert _parts(grade) == {m: (PART_POINTS[m] if m == n else 0) for m in PART_POINTS}, _grades(grade)
         assert captured['total'] == [PART_POINTS[n], 0]
+
+
+# ---------------------------------------------------------------------------
+# save / restore
+# ---------------------------------------------------------------------------
+
+from state_helpers import (  # noqa: E402
+    SAVED_NETWORK_DIR, restore_files_cmd, restore_nft_ruleset_cmd, restore_nft_tables_cmd, restore_routes_cmd,
+    restore_sysctls_cmd, save_nft_ruleset_cmd, save_routes_cmd,
+)
+
+_RESTORE_CMDS = [restore_nft_ruleset_cmd(), restore_nft_tables_cmd(), restore_sysctls_cmd(), restore_routes_cmd(),
+                 restore_files_cmd(), f"rm -rf {SAVED_NETWORK_DIR}"]
+
+
+def _shape(ops):
+    return {key: (_cmds(ops, *key), _files(ops, *key)) for key in ops}
+
+
+class TestSaveRestore:
+    """A save keeps files only.  The work of the students is the ruleset in the kernel of srv (the
+    grade reads it, never /etc/nftables.conf): without a record a restored project starts empty."""
+
+    def test_allowed(self, lab):
+        assert lab.allow_save_restore is True
+        # no save_key: the Data holds addresses only and the lab does nothing on the host
+        assert getattr(lab, 'save_key', None) is None
+        assert getattr(lab, 'allow_local_save_restore', True) is True
+
+    def test_save_records_the_ruleset_of_srv(self, lab, data):
+        ops = _state_ops(lab.NetScheme(data=data, running_lab_name=_running_name()), 'save')
+        assert set(ops) == {(1, 'srv')}                         # neither the clients nor the clones
+        assert _cmds(ops, 1, 'srv') == [f"rm -rf {SAVED_NETWORK_DIR}", save_routes_cmd(), save_nft_ruleset_cmd()]
+        # srv starts with an empty ruleset: it holds no nat table of Docker's DNS when saved
+        initial = _state_ops(lab.NetScheme(data=data, running_lab_name=_running_name()), 'initial')
+        assert 'nft flush ruleset' in _cmds(initial, 1, 'srv')
+
+    def test_restore_is_the_start_then_the_record(self, lab, data):
+        # two instances: the remount of /proc/sys is registered once per machine and instance
+        initial = _state_ops(lab.NetScheme(data=data, running_lab_name=_running_name()), 'initial')
+        restore = _state_ops(lab.NetScheme(data=data, running_lab_name=_running_name()), 'restore')
+        assert _shape({k: v for k, v in restore.items() if k[0] == 1}) == _shape(initial)
+        assert {k for k in restore if k[0] != 1} == {(2, 'srv')}
+        assert _cmds(restore, 2, 'srv') == _RESTORE_CMDS and not _files(restore, 2, 'srv')
+        assert not [k for k in restore if lab.CONF_FILE in _files(restore, *k)]

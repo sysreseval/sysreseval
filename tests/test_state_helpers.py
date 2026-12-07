@@ -898,8 +898,9 @@ import os  # noqa: E402
 import shlex  # noqa: E402
 
 from state_helpers import (  # noqa: E402
-    SAVED_NETWORK_DIR, restore_network_state, restore_nft_tables_cmd, restore_routes_cmd, restore_sysctls_cmd,
-    save_network_state, save_nft_table_cmd, save_routes_cmd, save_sysctls_cmd,
+    SAVED_NETWORK_DIR, restore_files_cmd, restore_network_state, restore_nft_ruleset_cmd, restore_nft_tables_cmd,
+    restore_routes_cmd, restore_sysctls_cmd, save_files_cmd, save_network_state, save_nft_ruleset_cmd,
+    save_nft_table_cmd, save_routes_cmd, save_sysctls_cmd,
 )
 
 # What the stand-ins of ip, sysctl, nft and mount do: they answer from files of $FAKE and
@@ -929,6 +930,10 @@ if [ "$1 $2" = "list table" ]; then
     [ -f "$FAKE/table-$3-$4" ] || { echo "Error: No such file or directory" >&2; exit 1; }
     cat "$FAKE/table-$3-$4"; exit 0
 fi
+if [ "$1 $2" = "list ruleset" ]; then
+    [ ! -f "$FAKE/no-nft" ] || { echo "Error: cache initialization failed" >&2; exit 1; }
+    cat "$FAKE/ruleset" 2>/dev/null; exit 0
+fi
 if [ "$1" = -f ]; then
     if grep -q refused "$2"; then echo "Error: syntax error" >&2; exit 1; fi
     echo "nft -f: $(tr '\\n' ';' < "$2")" >> "$FAKE/log"; exit 0
@@ -948,6 +953,9 @@ _ROUTES_SHOWN = ("default via 10.0.1.1 dev eth0 \n"
                  "10.8.0.0/16 \\\tnexthop via 10.0.1.5 dev eth0 weight 1 \\\tnexthop via 10.0.2.5 dev eth1 weight 2 \n")
 _TABLE = ('table ip ttlfw {\n\tchain prerouting {\n\t\ttype filter hook prerouting priority raw; policy accept;\n'
           '\t\tiifname "eth0" ip ttl < 8 counter packets 3 bytes 87 comment "probes"\n\t}\n}\n')
+# a second table of `nft list ruleset`: a dynamic set with an element, as nftables 1.1.3 lists it
+_RULESET_TAIL = ('table inet filter {\n\tset banned {\n\t\ttype ipv4_addr\n\t\tsize 65535\n\t\tflags dynamic,timeout\n'
+                 '\t\ttimeout 1m\n\t\telements = { 10.0.1.51 expires 57s992ms }\n\t}\n}\n')
 
 
 class TestSavedNetworkState:
@@ -1081,9 +1089,87 @@ class TestSavedNetworkState:
         with pytest.raises((ValueError, TypeError)):
             save_nft_table_cmd(table)
 
+    def test_the_whole_ruleset_is_recorded_after_a_flush(self, fake):
+        """The students of the firewall labs name their tables as they like: the whole ruleset is
+        recorded, as a file that replaces whatever the restored machine has."""
+        (fake.dir / 'ruleset').write_text(_TABLE + _RULESET_TAIL)
+        assert fake(save_nft_ruleset_cmd(str(fake.saved))).returncode == 0
+        record = fake.saved / 'ruleset.nft'
+        assert record.read_text() == 'flush ruleset\n' + _TABLE + _RULESET_TAIL
+        assert fake(restore_nft_ruleset_cmd(str(fake.saved))).returncode == 0
+        assert fake.log() == ['nft -f: ' + record.read_text().replace('\n', ';')]
+
+    def test_an_empty_ruleset_is_recorded_as_a_flush(self, fake):
+        """m4 of nftables-filter1 starts empty: saved before any rule, it comes back empty, not with
+        what the restored container holds (the nat table of Docker's embedded DNS)."""
+        assert fake(save_nft_ruleset_cmd(str(fake.saved))).returncode == 0
+        assert (fake.saved / 'ruleset.nft').read_text() == 'flush ruleset\n'
+
+    def test_a_ruleset_nft_cannot_list_leaves_no_record(self, fake):
+        (fake.dir / 'no-nft').write_text('')
+        assert fake(save_nft_ruleset_cmd(str(fake.saved))).returncode == 0
+        assert list(fake.saved.iterdir()) == []
+        assert fake(restore_nft_ruleset_cmd(str(fake.saved))).returncode == 0 and fake.log() == []
+
+    def test_a_refused_ruleset_is_reported(self, fake):
+        fake.saved.mkdir()
+        (fake.saved / 'ruleset.nft').write_text('flush ruleset\nrefused\n')
+        result = fake(restore_nft_ruleset_cmd(str(fake.saved)))
+        assert result.returncode == 1 and fake.log() == []
+
+    def test_the_tables_are_loaded_on_top_of_the_ruleset(self, fake):
+        """The ruleset starts with `flush ruleset`: loaded after a table, it would remove it."""
+        (fake.dir / 'ruleset').write_text('table inet filter {\n}\n')
+        (fake.dir / 'table-ip-ttlfw').write_text(_TABLE)
+        s = _make_bare()
+        save_network_state(s, 'host', nft_ruleset=True, nft_tables=['ttlfw'], directory=str(fake.saved))
+        for command in _cmd_ops(s, 'host'):
+            assert fake(command).returncode == 0, command
+        restore_network_state(s, 'host', step=2, directory=str(fake.saved))
+        for command in _cmd_ops(s, 'host', step=2):
+            assert fake(command).returncode == 0, command
+        log = [line for line in fake.log() if line.startswith('nft -f: ')]
+        assert log == ['nft -f: flush ruleset;table inet filter {;};',
+                       'nft -f: table ip ttlfw;delete table ip ttlfw;' + _TABLE.replace('\n', ';')]
+        assert not fake.saved.exists()                  # the record is removed
+
+    def test_files_are_recorded_and_written_back_in_place(self, fake, tmp_path):
+        """/etc/hosts and /etc/resolv.conf are left out of a save, and under Docker they are mounts:
+        written back with `cat >`, the file keeps its inode (a mount cannot be replaced)."""
+        etc = tmp_path / 'etc'
+        etc.mkdir()
+        resolv, hosts, missing = etc / 'resolv.conf', etc / 'hosts', etc / 'missing'
+        resolv.write_text('nameserver 10.0.2.102\n')
+        hosts.write_text('127.0.0.1\tlocalhost\n')
+        paths = [str(resolv), str(hosts), str(missing)]
+        assert fake(save_files_cmd(paths, str(fake.saved))).returncode == 0
+        assert (fake.saved / 'files' / str(resolv).lstrip('/')).read_text() == 'nameserver 10.0.2.102\n'
+        assert not (fake.saved / 'files' / str(missing).lstrip('/')).exists()   # a file that is not there
+        # the restored machine: the lab has written the files of the start again
+        inode = resolv.stat().st_ino
+        resolv.write_text('nameserver 10.0.2.52\n')
+        hosts.write_text('')
+        result = fake(restore_files_cmd(str(fake.saved)))
+        assert result.returncode == 0, result.stderr
+        assert resolv.read_text() == 'nameserver 10.0.2.102\n' and resolv.stat().st_ino == inode
+        assert hosts.read_text() == '127.0.0.1\tlocalhost\n'
+        assert not missing.exists()
+
+    def test_files_without_a_record(self, fake, tmp_path):
+        assert fake(restore_files_cmd(str(fake.saved))).returncode == 0
+        fake.saved.mkdir()
+        assert fake(restore_files_cmd(str(fake.saved))).returncode == 0
+
+    @pytest.mark.parametrize('paths', [[], ['etc/hosts'], ['/etc/../root/x'], ['/etc//hosts'], ['/etc/hosts/'],
+                                       ['/etc/my hosts'], ['/etc/hosts; reboot'], [12], ['/']])
+    def test_file_paths_are_checked(self, paths):
+        with pytest.raises(ValueError):
+            save_files_cmd(paths)
+
     @pytest.mark.parametrize('command', [
         save_routes_cmd(), restore_routes_cmd(), save_sysctls_cmd(['net.ipv4.ip_default_ttl']), restore_sysctls_cmd(),
-        save_nft_table_cmd('ttlfw'), restore_nft_tables_cmd()])
+        save_nft_table_cmd('ttlfw'), restore_nft_tables_cmd(), save_nft_ruleset_cmd(), restore_nft_ruleset_cmd(),
+        save_files_cmd(['/etc/hosts', '/etc/resolv.conf']), restore_files_cmd()])
     def test_commands_parse_as_sh(self, command):
         assert subprocess.run(['sh', '-n', '-c', command]).returncode == 0
         assert SAVED_NETWORK_DIR in command
@@ -1096,8 +1182,15 @@ class TestSavedNetworkState:
             save_routes_cmd(), save_sysctls_cmd(['net.ipv4.ip_default_ttl']),
             save_nft_table_cmd('ttlfw'), save_nft_table_cmd(('inet', 'filter'))]
         restore_network_state(s, 'host', step=2)
-        assert _cmd_ops(s, 'host', step=2) == [restore_nft_tables_cmd(), restore_sysctls_cmd(), restore_routes_cmd(),
-                                               f"rm -rf {SAVED_NETWORK_DIR}"]
+        # every record is put back when there is one: the restore does not know what the save recorded
+        assert _cmd_ops(s, 'host', step=2) == [restore_nft_ruleset_cmd(), restore_nft_tables_cmd(), restore_sysctls_cmd(),
+                                               restore_routes_cmd(), restore_files_cmd(), f"rm -rf {SAVED_NETWORK_DIR}"]
+
+    def test_save_of_the_whole_ruleset_and_of_files(self):
+        s = _make_bare()
+        save_network_state(s, 'host', nft_ruleset=True, files=('/etc/hosts', '/etc/resolv.conf'))
+        assert _cmd_ops(s, 'host') == [f"rm -rf {SAVED_NETWORK_DIR}", save_routes_cmd(), save_nft_ruleset_cmd(),
+                                       save_files_cmd(['/etc/hosts', '/etc/resolv.conf'])]
 
     def test_save_of_a_machine_with_routes_only(self):
         s = _make_bare()

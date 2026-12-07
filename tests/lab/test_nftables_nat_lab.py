@@ -436,7 +436,8 @@ def test_solve_state_ops(lab, data, tmp_pub_dir):
         return {key: (_cmds(ops, *key), _files(ops, *key)) for key in ops}
     assert shape(final) == shape(merged)
     for state, method in vars(lab.NetScheme).items():
-        if getattr(method, '_is_sre_state', False) and state != 'initial':
+        # the lifecycle states (initial, save, restore) are never listed in the States menu
+        if getattr(method, '_is_sre_state', False) and state not in ('initial', 'save', 'restore'):
             description = method._sre_state_description
             assert description.resolve('fr') and description.resolve('fr') != description.resolve('en'), state
 
@@ -877,4 +878,77 @@ def test_english_identifiers(lab, data, tmp_pub_dir):
     bad = [n for n in names if french.search(n)]
     assert not bad, bad
     own_states = [n for n, v in vars(lab.NetScheme).items() if getattr(v, '_is_sre_state', False)]
-    assert sorted(own_states) == ['final', 'initial'] + [f'solve_part{n}' for n in lab.SITES]
+    assert sorted(own_states) == ['final', 'initial', 'restore', 'save'] + [f'solve_part{n}' for n in lab.SITES]
+
+
+# ---------------------------------------------------------------------------
+# save / restore
+# ---------------------------------------------------------------------------
+
+import base64  # noqa: E402
+
+from state_helpers import (  # noqa: E402
+    SAVED_NETWORK_DIR, restore_files_cmd, restore_nft_ruleset_cmd, restore_nft_tables_cmd, restore_routes_cmd,
+    restore_sysctls_cmd, save_nft_ruleset_cmd, save_routes_cmd,
+)
+
+_RESTORE_CMDS = [restore_nft_ruleset_cmd(), restore_nft_tables_cmd(), restore_sysctls_cmd(), restore_routes_cmd(),
+                 restore_files_cmd(), f"rm -rf {SAVED_NETWORK_DIR}"]
+
+
+def _shape(ops):
+    return {key: (_cmds(ops, *key), _files(ops, *key)) for key in ops}
+
+
+class TestSaveRestore:
+    """A save keeps files only.  The work of the students is the ruleset in the kernel of the six
+    routers (the probes of the grade run on their clones, loaded with it); their /etc/nftables.conf
+    is a file of theirs, kept by the save, which the restore must not write over."""
+
+    def test_allowed(self, lab):
+        assert lab.allow_save_restore is True
+        # no save_key: the Data holds addresses only and the lab does nothing on the host
+        assert getattr(lab, 'save_key', None) is None
+        assert getattr(lab, 'allow_local_save_restore', True) is True
+
+    def test_save_records_the_ruleset_of_the_routers(self, lab, data):
+        ops = _state_ops(lab.NetScheme(data=data, running_lab_name=_running_name()), 'save')
+        assert set(ops) == {(1, r) for r in lab.ROUTERS}       # neither the hosts nor the clones
+        for r in lab.ROUTERS:
+            assert _cmds(ops, 1, r) == [f"rm -rf {SAVED_NETWORK_DIR}", save_routes_cmd(), save_nft_ruleset_cmd()], r
+            assert not _files(ops, 1, r)
+        # every router starts with an empty ruleset: none holds the nat table of Docker's DNS when saved
+        initial = _state_ops(lab.NetScheme(data=data, running_lab_name=_running_name()), 'initial')
+        for r in lab.ROUTERS:
+            assert 'nft flush ruleset' in _cmds(initial, 1, r), r
+
+    def test_restore_is_the_start_without_the_files_then_the_records(self, lab, data):
+        # two instances: the remount of /proc/sys is registered once per machine and instance
+        initial = _state_ops(lab.NetScheme(data=data, running_lab_name=_running_name()), 'initial')
+        ns = lab.NetScheme(data=data, running_lab_name=_running_name())
+        restore = _state_ops(ns, 'restore')
+        first = {k: v for k, v in restore.items() if k[0] == 1}
+        assert set(first) == set(initial)
+        given = [r for r in lab.ROUTERS if ns.given_tables(r)]
+        assert given == ['r2', 'r5', 'r6']
+        for key in initial:
+            machine = key[1]
+            if machine not in given:
+                assert _shape(first)[key] == _shape(initial)[key], key
+                continue
+            # the given rules: the file of the start is written by initial only, and the same rules are loaded
+            # from the lab's text where initial loads the file
+            start_files = _files(initial, *key)
+            assert start_files.pop(lab.CONF_FILE) == ns.given_conf(machine)
+            assert _files(first, *key) == start_files
+            load = ns.given_load_cmd(machine)
+            assert _cmds(first, *key) == [load if c == f"nft -f {lab.CONF_FILE}" else c for c in _cmds(initial, *key)]
+            encoded, tail = load.removeprefix('echo ').split(' ', 1)
+            assert tail == '| base64 -d | nft -f -'
+            assert base64.b64decode(encoded).decode() == ns.given_conf(machine)
+        assert not [k for k in restore if lab.CONF_FILE in _files(restore, *k)]
+        # step 2: the records of the routers, over the given rules
+        assert {k for k in restore if k[0] != 1} == {(2, r) for r in lab.ROUTERS}
+        for r in lab.ROUTERS:
+            assert _cmds(restore, 2, r) == _RESTORE_CMDS, r
+            assert not _files(restore, 2, r), r

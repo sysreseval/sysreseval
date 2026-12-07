@@ -30,6 +30,7 @@ part (each gives its part and nothing else); ``final``, the six of them (100/100
 (``tr()``) with their English in ``_TRANSLATIONS``, identifiers English.
 """
 
+import base64
 from dataclasses import dataclass
 from ipaddress import IPv4Network, ip_address
 from typing import Dict, List
@@ -39,6 +40,7 @@ from SRE.lib_sre import Data0, NetScheme0, Grade0, sre_state, make_tr, no_tr
 from SRE.lib_sre import info_subtitle, info_toc, instructor
 from ips import random_ipv4networks, random_ipv4s, random_ips_from_topology
 from net_config import set_net_config_entry, set_ip_forward, set_sysctl, get_net_config_from_topology
+from state_helpers import restore_network_state, save_network_state
 import firewall
 import hidden_mirror
 
@@ -56,6 +58,7 @@ export_kathara_project = True
 # An evaluation loads six rulesets and runs about thirty probes on 36 containers.
 eval_interval_without_exam_mode = 120
 eval_before_exit = True
+allow_save_restore = True
 
 SVC_PORT = 9000        # the "Internet" service of ext1 (to observe a source NAT)
 FWD_PORT = 8080        # WAN port of r3 (and r6) forwarded to port 80 of the published server
@@ -1202,8 +1205,12 @@ table ip filter {
         """The ``/etc/nftables.conf`` of *router* in the reference solution."""
         return CONF_HEADER + render_tables(self.reference_tables(router))
 
-    @sre_state(user_allowed=False)
-    def initial(self):
+    def _start_config(self, given_file: bool):
+        """What the machines need at start: addresses, routes, forwarding, empty rulesets on the
+        routers, the given rules of r2 / r5 / r6, the test servers.  At start (*given_file*) the
+        given rules are written into /etc/nftables.conf and loaded from it; restore() never
+        rewrites that file, which the students edit (a save keeps it), and loads the same rules
+        from the lab's text, before the recorded ruleset replaces them."""
         for m in self.get_machine_names():
             set_net_config_entry(net_scheme=self, machine_name=m, nc_entry=self.net_config[m])
             set_ip_forward(net_scheme=self, machine_name=m, ip_forward=(m in self.routers))
@@ -1215,8 +1222,11 @@ table ip filter {
         # gets the ruleset of its router at each evaluation).
         for router in ROUTERS:
             if self.given_tables(router):
-                self.file(router, CONF_FILE, self.given_conf(router), permissions=0o644)
-                self.cmd(router, f"nft -f {CONF_FILE}")
+                if given_file:
+                    self.file(router, CONF_FILE, self.given_conf(router), permissions=0o644)
+                    self.cmd(router, f"nft -f {CONF_FILE}")
+                else:
+                    self.cmd(router, self.given_load_cmd(router))
 
         # The test HTTP servers: the same ones on the visible machines (the students check their
         # translations by hand with curl) and on their hidden clones (the probes of the
@@ -1224,6 +1234,33 @@ table ip filter {
         for suffix in ("", "_h"):
             for machine, port, name in SERVERS:
                 firewall.setup_http_server(self, machine + suffix, port, name)
+
+    def given_load_cmd(self, router: str) -> str:
+        """The given rules of *router* loaded without any file (base64, immune to quoting)."""
+        encoded = base64.b64encode(self.given_conf(router).encode()).decode()
+        return f"echo {encoded} | base64 -d | nft -f -"
+
+    @sre_state(user_allowed=False)
+    def initial(self):
+        self._start_config(given_file=True)
+
+    @sre_state(user_allowed=False)
+    def save(self):
+        """The work of the students is the ruleset loaded in the kernel of the six routers (the
+        grade probes it on their clones, never reading /etc/nftables.conf): the whole ruleset of each
+        router is recorded, with its counters.  The hosts carry nothing of theirs, and the hidden
+        clones are loaded again at each evaluation."""
+        for router in ROUTERS:
+            save_network_state(self, router, nft_ruleset=True)
+
+    @sre_state(user_allowed=False)
+    def restore(self):
+        """The configuration of the start without writing /etc/nftables.conf, then (step 2) the
+        recorded ruleset of each router in place of the given one (a rule the student had removed
+        stays removed; a record nft refuses leaves the router as it starts)."""
+        self._start_config(given_file=False)
+        for router in ROUTERS:
+            restore_network_state(self, router, step=2)
 
     def _apply_reference(self, router: str):
         """The reference file of *router* written and loaded (the other routers untouched)."""

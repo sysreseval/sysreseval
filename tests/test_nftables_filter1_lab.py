@@ -1296,5 +1296,61 @@ def test_english_identifiers(lab, data):
     bad = [n for n in names if french.search(n)]
     assert not bad, bad
     own_states = [n for n, v in vars(lab.NetScheme).items() if getattr(v, '_is_sre_state', False)]
-    assert sorted(own_states) == ['final', 'initial', 'solve_part10', 'solve_part11', 'solve_part12', 'solve_part13',
-                                  'solve_part14', 'solve_part1_9']    # save / restore are the empty lifecycle states of NetScheme0
+    assert sorted(own_states) == ['final', 'initial', 'restore', 'save', 'solve_part10', 'solve_part11', 'solve_part12',
+                                  'solve_part13', 'solve_part14', 'solve_part1_9']
+
+
+# ---------------------------------------------------------------------------
+# save / restore
+# ---------------------------------------------------------------------------
+
+from state_helpers import (  # noqa: E402
+    SAVED_NETWORK_DIR, restore_files_cmd, restore_nft_ruleset_cmd, restore_nft_tables_cmd, restore_routes_cmd,
+    restore_sysctls_cmd, save_files_cmd, save_nft_ruleset_cmd, save_routes_cmd,
+)
+
+_RESTORE_CMDS = [restore_nft_ruleset_cmd(), restore_nft_tables_cmd(), restore_sysctls_cmd(), restore_routes_cmd(),
+                 restore_files_cmd(), f"rm -rf {SAVED_NETWORK_DIR}"]
+
+
+def _shape(ops):
+    return {key: (_cmds(ops, *key), _files(ops, *key)) for key in ops}
+
+
+class TestSaveRestore:
+    """A save keeps files only.  The work of the students is the ruleset in the kernel of m1 and m4
+    (the grade reads it, never /etc/nftables.conf), and a save leaves /etc/hosts and
+    /etc/resolv.conf out: without a record a restored project starts from empty rulesets."""
+
+    def test_allowed(self, lab):
+        assert lab.allow_save_restore is True
+        # no save_key: the Data holds addresses only and the lab does nothing on the host
+        assert getattr(lab, 'save_key', None) is None
+        assert getattr(lab, 'allow_local_save_restore', True) is True
+
+    def test_save_records_the_ruleset_and_the_files_of_every_visible_machine(self, lab, data):
+        ns = lab.NetScheme(data=data, running_lab_name=_running_name())
+        assert set(lab.VISIBLE_MACHINES) == {m for m in ns.get_machine_names() if lab.visible(m) == m}
+        ops = _state_ops(ns, 'save')
+        assert set(ops) == {(1, m) for m in lab.VISIBLE_MACHINES}         # nothing on the clones
+        for m in lab.VISIBLE_MACHINES:
+            assert _cmds(ops, 1, m) == [f"rm -rf {SAVED_NETWORK_DIR}", save_routes_cmd(), save_nft_ruleset_cmd(),
+                                        save_files_cmd(['/etc/hosts', '/etc/resolv.conf'])], m
+            assert not _files(ops, 1, m)
+        # every machine starts with an empty ruleset: none holds the nat table of Docker's DNS when saved
+        initial = _state_ops(lab.NetScheme(data=data, running_lab_name=_running_name()), 'initial')
+        for m in lab.VISIBLE_MACHINES:
+            assert 'nft flush ruleset' in _cmds(initial, 1, m), m
+            assert set(lab.SAVED_FILES) <= set(_files(initial, 1, m)), m
+
+    def test_restore_is_the_start_then_the_records(self, lab, data):
+        # two instances: the remount of /proc/sys is registered once per machine and instance
+        initial = _state_ops(lab.NetScheme(data=data, running_lab_name=_running_name()), 'initial')
+        restore = _state_ops(lab.NetScheme(data=data, running_lab_name=_running_name()), 'restore')
+        assert _shape({k: v for k, v in restore.items() if k[0] == 1}) == _shape(initial)
+        assert {k for k in restore if k[0] != 1} == {(2, m) for m in lab.VISIBLE_MACHINES}
+        for m in lab.VISIBLE_MACHINES:
+            assert _cmds(restore, 2, m) == _RESTORE_CMDS, m
+            assert not _files(restore, 2, m), m
+        # no file of the students is ever written by the start configuration
+        assert not [k for k in restore if '/etc/nftables.conf' in _files(restore, *k)]
