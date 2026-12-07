@@ -1,7 +1,7 @@
 """The OSPF lab (lab/sre/_DRAFT_misc/ospf.py) without Docker: its eight independent sites (data,
 topology, the configuration `initial` writes, each solve state on its own site only), the texts (the
 course the same for every instance, every machine named with its site's prefix in every language), and
-the real outputs of evaluations on x02 replayed through the multi-pass grade() like run_tests() does
+the real outputs of evaluations on s02 (2026-12-07) replayed through the multi-pass grade() like run_tests() does
 (tests/mock_data/ospf/: untouched, `final` and each `solve_partN`, which must give its own part only),
 plus the FRR 10.3 leftovers of a stub conversion seen live (type 5 LSAs kept in the database of r5).
 """
@@ -227,7 +227,19 @@ class TestStates:
         assert f"ip route {lab.EXT_PUBLIC}" in conf['ex_r1'] and f"ip route {lab.EXT_PUBLIC}" in conf['st_r1']
         assert str(data.nets.a2_l46) not in conf['a2_r4'] and str(data.nets.a2_l14) in conf['a2_r4']
         assert "ospf router-id" not in conf['a0_r2']
-        assert "passive-interface eth0" in conf['a0_r1'] and "passive-interface" not in conf['au_r1']
+        # a LAN of hosts is passive in interface mode: FRR 10.3 calls passive-interface deprecated
+        assert "interface eth0\n ip ospf passive\nexit" in conf['a0_r1'] and "passive" not in conf['au_r1']
+        assert not any("passive-interface" in c for c in conf.values())
+        # part 7: the student puts l35 of st_r3 in area 1; st_r1 announces E1 (part 6's form is about E2)
+        assert str(data.nets.st_l35) not in conf['st_r3'] and str(data.nets.st_core) in conf['st_r3']
+        assert " redistribute static metric-type 1\n" in conf['st_r1']
+        assert " default-information originate metric-type 1\n" in conf['st_r1']
+
+    def test_the_solve_states_set_passive_interfaces_in_interface_mode(self, lab, ns):
+        cmds = {(m, c) for n in (2, 5, 7) for _s, m, c in _cmds(_state_ops(ns, f"solve_part{n}"))}
+        passive = {m for m, c in cmds if '-c "interface eth0" -c "ip ospf passive"' in c}
+        assert passive == {'a0_r4', 'a2_r6', 'a2_r7', 'st_r5'}
+        assert not any("passive-interface" in c for _m, c in cmds)
 
     def test_each_solve_state_works_on_its_own_site(self, lab, ns):
         for n in range(1, 10):
@@ -292,7 +304,7 @@ class TestTexts:
 
 
 # ---------------------------------------------------------------------------
-# replay of the evaluations of x02
+# replay of the evaluations of s02 (recorded 2026-12-07, after the second review)
 # ---------------------------------------------------------------------------
 
 
@@ -309,7 +321,7 @@ def _replay(lab, kind):
 
 
 class TestReplay:
-    """The outputs the grader read on x02 (Docker, netdev13 1.38, FRR 10.3): {"data": the project's
+    """The outputs the grader read on s02 (Docker, netdev13 1.38, FRR 10.3, 2026-12-07): {"data": the project's
     data_json, "outputs": {"<machine> <step>": {"<command>": [stdout, exit code]}}, "answers", "total"}."""
 
     def test_untouched(self, lab, tmp_pub_dir):
@@ -367,6 +379,14 @@ class TestStubLeftovers:
     def test_an_external_route_on_r5_loses_the_element(self, lab, tmp_pub_dir):
         route = ("\n============ OSPF external routing table ===========\n"
                  "N E2 203.0.113.0/24        [40/20] tag: 0\n"
+                 "                           via 10.2.2.5, eth1\n")
+        grades = self._patched(lab, extra_routes=route)
+        assert grades['stub_no_external_route'] == (0, 1)
+
+    def test_an_e1_route_on_r5_loses_the_element_too(self, lab, tmp_pub_dir):
+        """st_r1 announces its externals as E1 (since 2026-12-07); the format of FRR 10.3 seen on s02."""
+        route = ("\n============ OSPF external routing table ===========\n"
+                 "N E1 203.0.113.0/24        [30] tag: 0\n"
                  "                           via 10.2.2.5, eth1\n")
         grades = self._patched(lab, extra_routes=route)
         assert grades['stub_no_external_route'] == (0, 1)

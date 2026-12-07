@@ -16,7 +16,8 @@ is named ``<site>_<role>`` (``a0_r3``); the texts of a part name ``r3``, ``core`
 - ``a2`` (part 5, 7 points): ``a2_r4`` becomes the ABR of area 2 (``a2_r6``, ``a2_r7``) and
   summarises it (``area 2 range``);
 - ``ex`` (part 6, 5 points): ``ex_r1`` redistributes its static routes and a default route;
-- ``st`` (part 7, 5 points + 1 bonus): the ASBR ``st_r1`` is given; area 1 (``st_r3``, ``st_r5``)
+- ``st`` (part 7, 5 points + 1 bonus): the ASBR ``st_r1`` is given (its external routes are E1, so
+  that part 6's answers cannot be read here); ``l35`` of ``st_r3`` and ``st_r5`` form area 1, which
   becomes stub, then totally stubby (bonus);
 - ``au`` (part 8, 3 points): MD5 on the link ``au_l14``;
 - ``ti`` (part 9, 4 points): Hello / Dead on ``ti_l24``, convergence after a clean cut and a silent
@@ -91,6 +92,8 @@ PART_SITES = {1: 'a0', 2: 'a0', 3: 'co', 4: 'dr', 5: 'a2', 6: 'ex', 7: 'st', 8: 
 # Routers running OSPF at the start (the others have FRR started without any OSPF configuration).
 PRECONFIGURED = {'a0_r1', 'a0_r2', 'co_r1', 'co_r2', 'co_r4', 'dr_r1', 'dr_r2', 'dr_r3', 'a2_r1', 'a2_r4',
                  'ex_r1', 'ex_r7', 'st_r1', 'st_r3', 'au_r1', 'au_r4', 'ti_r1', 'ti_r2', 'ti_r4'}
+# Networks of a given router that the student puts in OSPF: l46 of a2_r4 (part 5), l35 of st_r3 (part 7).
+STUDENT_NETWORKS = {('a2_r4', 'l46'), ('st_r3', 'l35')}
 # Areas of the networks that are not in area 0 (`ext` is outside the OSPF domain).
 NET_AREAS = {'a2_l46': 2, 'a2_l67': 2, 'a2_net6': 2, 'a2_net7': 2, 'st_l35': 1, 'st_net5': 1}
 AREA_COLORS = {0: 'lightblue', 1: 'lightgreen', 2: 'lightyellow'}
@@ -355,9 +358,11 @@ configure terminal                 # passe en mode configuration (prompt : route
  router ospf                       #   processus OSPF (prompt : routeur(config-router)#)
   ospf router-id 192.0.2.1
   network 198.51.100.0/24 area 0   #   active OSPF sur les interfaces de ce réseau, dans l'aire 0
-  passive-interface eth0           #   n'envoie pas de Hello sur eth0 (mais annonce son réseau)
   exit
- interface eth1                    #   paramètres d'une interface (prompt : routeur(config-if)#)
+ interface eth0                    #   paramètres d'une interface (prompt : routeur(config-if)#)
+  ip ospf passive                  #   n'envoie pas de Hello sur eth0 (mais annonce son réseau)
+  exit
+ interface eth1
   ip ospf cost 50
   exit
  end                               # retour au mode privilégié
@@ -367,8 +372,10 @@ write                              # sauvegarde dans /etc/frr/frr.conf
 On supprime une ligne de configuration en la préfixant par `no` (`no network … area 0`).
 Une commande peut aussi être passée directement depuis le shell Linux :
 `vtysh -c "show ip ospf neighbor"`. Une interface **passive** est annoncée dans OSPF mais
-n'émet aucun Hello : c'est le réglage d'un réseau d'hôtes, où aucun routeur n'est attendu
-(`show running-config` l'écrit `ip ospf passive` sous l'interface).
+n'émet aucun Hello : c'est le réglage d'un réseau d'hôtes, où aucun routeur n'est attendu.
+L'ancienne forme `passive-interface ethX` (mode `router ospf`) est encore acceptée, mais FRR la
+dit obsolète (*This command is deprecated, because it is not VRF-aware.*) et
+`show running-config` l'écrit de toute façon `ip ospf passive` sous l'interface.
 
 Commandes d'observation utiles :
 
@@ -513,8 +520,12 @@ l'arrête. MD5 est aujourd'hui considéré comme faible ; la RFC 5709 le remplac
 Un routeur envoie un Hello sur chaque interface toutes les **10 s** (*intervalle Hello*) et
 déclare un voisin mort s'il n'en a rien reçu pendant **40 s** (*intervalle Dead*, quatre Hello
 par défaut). Ils se règlent par interface (`ip ospf hello-interval N`, `ip ospf dead-interval N`)
-et doivent être **identiques aux deux extrémités** : sinon les Hello du voisin sont ignorés et
-l'adjacence tombe à l'expiration de l'intervalle Dead.
+et doivent être **identiques aux deux extrémités** : sinon chaque routeur ignore les Hello de
+l'autre, en l'écrivant dans `frr.log` à chaque Hello rejeté (par exemple
+`RouterDeadInterval mismatch on eth1:… (expected 40, but received 24)`). L'adjacence ne tombe
+pourtant qu'à l'expiration de l'intervalle Dead en vigueur au dernier Hello accepté : en partant
+des valeurs par défaut, au bout de 40 s, même du côté qui vient de passer à un intervalle plus
+court.
 
 Le temps de **convergence** après une panne dépend de la façon dont elle est détectée :
 
@@ -540,6 +551,7 @@ utilisent BFD (*Bidirectional Forwarding Detection*).
 | symptôme | causes à vérifier |
 |----------|-------------------|
 | aucun voisin sur un lien | OSPF pas activé sur l'interface (`network`), interface passive, aires différentes, temporisateurs ou authentification différents, aire stub d'un seul côté |
+| `frr.log` : `RouterDeadInterval mismatch` à chaque Hello | intervalles Dead différents aux deux extrémités ; le voisin reste `Full` jusqu'à l'expiration de l'ancien intervalle Dead, puis disparaît |
 | voisin bloqué en `Init` | il ne reçoit pas nos Hello (filtre dans un seul sens) |
 | voisin en `2-Way` | normal entre deux `DROther` d'un réseau à diffusion |
 | voisin bloqué en `ExStart` / `Exchange` | MTU différentes aux deux extrémités |
@@ -567,22 +579,23 @@ utilisent BFD (*Bidirectional Forwarding Detection*).
             isp = getattr(self.data.ips, f"{site}_isp").ip
             lines += [f"ip route {EXT_PUBLIC} {isp}", f"ip route 0.0.0.0/0 {isp}", "!"]
             if site == 'st':
-                extra += ["redistribute static", "default-information originate"]
+                # E1, not the E2 of part 6's answer: its form (O E2, metric 20) cannot be read on this site
+                extra += ["redistribute static metric-type 1", "default-information originate metric-type 1"]
         if router == 'dr_r3':
             interfaces['eth0'] = ["ip ospf priority 0"]
         if site == 'ti' and router in ('ti_r1', 'ti_r4'):
             interfaces[f"eth{nets.index('l14')}"] = [f"ip ospf cost {TI_L14_COST}"]
-        for iface, iface_lines in interfaces.items():
-            lines += [f"interface {iface}"] + [f" {line}" for line in iface_lines] + ["exit", "!"]
+        for i, net in enumerate(nets):
+            if net.startswith('net'):          # a LAN of hosts: no router expected there
+                interfaces.setdefault(f"eth{i}", []).append("ip ospf passive")
+        for iface in sorted(interfaces):
+            lines += [f"interface {iface}"] + [f" {line}" for line in interfaces[iface]] + ["exit", "!"]
         lines.append("router ospf")
         if router_id(router):
             lines.append(f" ospf router-id {router_id(router)}")
-        for i, net in enumerate(nets):
-            if net.startswith('net'):          # a LAN of hosts: no router expected there
-                lines.append(f" passive-interface eth{i}")
         for net in nets:
-            if net == 'ext' or (router == 'a2_r4' and net == 'l46'):
-                continue           # outside OSPF / added by the student (part 5)
+            if net == 'ext' or (router, net) in STUDENT_NETWORKS:
+                continue           # outside OSPF / added by the student
             lines.append(f" network {self._net(site, net)} area {NET_AREAS.get(f'{site}_{net}', 0)}")
         lines += [f" {line}" for line in extra] + ["exit", "!"]
         return "\n".join(lines) + "\n"
@@ -605,11 +618,11 @@ utilisent BFD (*Bidirectional Forwarding Detection*).
         self._vtysh('a0_r4',
                     "router ospf",
                     f"ospf router-id {router_id('a0_r4')}",
-                    "passive-interface eth0",
                     f"network {d.nets.a0_net4} area 0",
                     f"network {d.nets.a0_l14} area 0",
                     f"network {d.nets.a0_l24} area 0",
-                    "exit")
+                    "exit",
+                    "interface eth0", "ip ospf passive", "exit")
 
     def _solve_part3(self):
         """co: cost on both ends of l14, the reference bandwidth on the three routers, bandwidth 1000
@@ -638,18 +651,18 @@ utilisent BFD (*Bidirectional Forwarding Detection*).
         self._vtysh('a2_r6',
                     "router ospf",
                     f"ospf router-id {router_id('a2_r6')}",
-                    "passive-interface eth0",
                     f"network {d.nets.a2_net6} area 2",
                     f"network {d.nets.a2_l46} area 2",
                     f"network {d.nets.a2_l67} area 2",
-                    "exit")
+                    "exit",
+                    "interface eth0", "ip ospf passive", "exit")
         self._vtysh('a2_r7',
                     "router ospf",
                     f"ospf router-id {router_id('a2_r7')}",
-                    "passive-interface eth0",
                     f"network {d.nets.a2_net7} area 2",
                     f"network {d.nets.a2_l67} area 2",
-                    "exit")
+                    "exit",
+                    "interface eth0", "ip ospf passive", "exit")
         self._vtysh('a2_r4',
                     "router ospf",
                     f"network {d.nets.a2_l46} area 2",
@@ -667,11 +680,11 @@ utilisent BFD (*Bidirectional Forwarding Detection*).
         self._vtysh('st_r5',
                     "router ospf",
                     f"ospf router-id {router_id('st_r5')}",
-                    "passive-interface eth0",
                     f"network {d.nets.st_net5} area 1",
                     f"network {d.nets.st_l35} area 1",
                     "area 1 stub",
-                    "exit")
+                    "exit",
+                    "interface eth0", "ip ospf passive", "exit")
         self._vtysh('st_r3',
                     "router ospf",
                     f"network {d.nets.st_l35} area 1",
@@ -1048,16 +1061,18 @@ router ospf
 ! r4
 router ospf
  ospf router-id {rid_r4}
- passive-interface eth0
  network {net4} area 0
  network {l14} area 0
  network {l24} area 0
+interface eth0
+ ip ospf passive
 ```
 
 - `show ip ospf neighbor` sur `r3` : `r1` et `r2` en `Full` (le DR et le BDR de `core` ; `r3`,
   arrivé après l'élection, est `DROther`) ; sur `r4` : `r1` par `eth1` et `r2` par `eth2`.
-- `show running-config` réécrit `passive-interface eth0` en `ip ospf passive` sous
-  `interface eth0` ; `show ip ospf interface eth0` affiche *No Hellos (Passive interface)*.
+- `show ip ospf interface eth0` sur `r4` affiche *No Hellos (Passive interface)*. L'ancienne
+  forme `passive-interface eth0` (mode `router ospf`) donne le même résultat, avec l'avertissement
+  *This command is deprecated, because it is not VRF-aware.*
 - Le router-id est donné avant les `network` : défini après, il ne serait pris en compte
   qu'après `clear ip ospf process`.
 
@@ -1151,7 +1166,10 @@ interface eth0
    `{r2_core}` sur `r1`.
 2. Une interface à 10 Gbit/s passe du coût 10 au coût **{auto_cost}** ({ref} ÷ 10 000) ; `l14`
    garde {cost} (un coût fixé l'emporte). Le trafic passe toujours par `r2` : 3 × {auto_cost}
-   contre {cost} + {auto_cost}. FRR rappelle que la référence doit être la même partout.
+   contre {cost} + {auto_cost}. La référence doit être la même sur tous les routeurs, mais FRR ne
+   dit rien après `auto-cost reference-bandwidth` : il ne le rappelle (*Please ensure reference
+   bandwidth is consistent across all routers*) qu'au retour à la valeur par défaut,
+   `no auto-cost reference-bandwidth`.
 3. `eth0` de `r4` prend le coût **{bw_cost}** ({ref} ÷ 1000) : `show ip ospf interface eth0`. Les
    deux chemins entre `m1` et `m4` se terminent par ce réseau : leurs coûts augmentent d'autant et
    le trafic passe toujours par `r2`.
@@ -1303,17 +1321,19 @@ une seule.
 ! r6
 router ospf
  ospf router-id {rid_r6}
- passive-interface eth0
  network {net6} area 2
  network {l46} area 2
  network {l67} area 2
+interface eth0
+ ip ospf passive
 !
 ! r7
 router ospf
  ospf router-id {rid_r7}
- passive-interface eth0
  network {net7} area 2
  network {l67} area 2
+interface eth0
+ ip ospf passive
 !
 ! r4
 router ospf
@@ -1464,7 +1484,7 @@ Sur ce site, `r1` et `r3` forment l'aire 0 et `r1` est un **ASBR** : il annonce 
 `{ext}` (le serveur `internet`) et une route par défaut. Le routeur `r5` (router-id `5.5.5.5`,
 `eth0` = `{net5}` passive, `eth1` = `{l35}`) et l'interface `eth1` de `r3` forment l'**aire 1**.
 Configurez-les, vérifiez que `m5` joint `m1` et `internet`, puis observez `show ip ospf route`
-sur `r5` (routes `N IA` et `N E2`).
+sur `r5` (routes `N IA` et `N E1`).
 
 1. Transformez l'aire 1 en aire **stub** (`area 1 stub` sur `r3` **et** sur `r5` : que se
    passe-t-il si un seul des deux est configuré ?). Observez sur `r5` la disparition des
@@ -1483,10 +1503,11 @@ sur `r5` (routes `N IA` et `N E2`).
 ! r5
 router ospf
  ospf router-id {rid_r5}
- passive-interface eth0
  network {net5} area 1
  network {l35} area 1
  area 1 stub
+interface eth0
+ ip ospf passive
 !
 ! r3
 router ospf
@@ -1497,11 +1518,11 @@ router ospf
 (`area 1 stub` sur `r3` pour l'étape 1, `area 1 stub no-summary` pour le bonus.)
 
 - Avant `stub`, `r5` voit les réseaux de l'aire 0 en `N IA` et les deux routes externes de `r1`
-  en `N E2`.
+  en `N E1` (`r1` les redistribue avec `metric-type 1`).
 - `area 1 stub` d'un seul côté : le drapeau *stub* des Hello diffère, chaque routeur ignore les
   Hello de l'autre et l'adjacence tombe (au plus tard à l'expiration de l'intervalle Dead,
   40 s) ; elle revient quand les deux sont configurés.
-- Aire stub : les `N E2` disparaissent de `r5`, remplacées par une route par défaut inter-aire
+- Aire stub : les `N E1` disparaissent de `r5`, remplacées par une route par défaut inter-aire
   (`N IA 0.0.0.0/0`, par `{r3_l35}`). Les deux LSA de type 5 restent dans `show ip ospf database`
   de `r5` (section *AS External Link States*, leur âge continue de croître) sans plus donner de
   route, jusqu'à `clear ip ospf process` sur `r5`. `m5` joint toujours `internet`, par la route
@@ -1623,8 +1644,9 @@ vaut {l14_cost} aux deux extrémités, si bien que le trafic entre `m1` et `m4` 
 
 Sur le lien `l24` (`eth1` de `r2`, `eth2` de `r4`), réglez l'intervalle **Hello** à
 **{hello} s** et l'intervalle **Dead** à **{dead} s** (`ip ospf hello-interval`,
-`ip ospf dead-interval`, mode interface). Configurez d'abord une seule extrémité : que
-devient l'adjacence ? Terminez la configuration et vérifiez qu'elle est de nouveau `Full`.
+`ip ospf dead-interval`, mode interface). Configurez d'abord une seule extrémité et observez
+`show ip ospf neighbor` sur `r2` et sur `r4` pendant une minute : que devient l'adjacence ?
+Terminez la configuration et vérifiez qu'elle est de nouveau `Full`.
 
 Mesurez ensuite le temps de convergence en lançant `ping m1` depuis `m4` et en provoquant deux
 pannes différentes du lien `l24` sur `r4` :
@@ -1648,15 +1670,24 @@ interface eth2
  ip ospf dead-interval {dead}
 ```
 
-- Une seule extrémité configurée : les intervalles annoncés dans les Hello diffèrent, chaque
-  routeur ignore ceux de l'autre et l'adjacence tombe à l'expiration de l'intervalle Dead ; le
-  trafic `m1`–`m4` repasse alors par `l14` malgré son coût. Les deux extrémités configurées :
-  adjacence `Full`, `show ip ospf interface eth2` sur `r4` affiche `Hello {hello}s, Dead {dead}s`.
+- Une seule extrémité configurée : les intervalles annoncés dans les Hello diffèrent et chaque
+  routeur ignore ceux de l'autre, en l'écrivant dans `/var/log/frr/frr.log` à chaque Hello
+  rejeté ; si `r2` a été configuré le premier, `r4` écrit
+  `Packet 2.2.2.2 [Hello:RECV]: RouterDeadInterval mismatch on eth2:{r4_l24} (expected 40, but received {dead}).`
+  L'adjacence reste pourtant `Full` jusqu'à 40 s : chaque routeur attend, depuis le dernier
+  Hello accepté, l'intervalle Dead qui était alors en vigueur (40 s), y compris celui qui a déjà
+  le nouveau ({dead} s). Elle tombe alors des deux côtés et le trafic `m1`–`m4` repasse par
+  `l14` malgré son coût ; configurer l'autre extrémité avant ces 40 s évite la coupure. Les deux
+  extrémités configurées : adjacence `Full`, `show ip ospf interface eth2` sur `r4` affiche
+  `Hello {hello}s, Dead {dead}s`.
 - Coupure franche (`ip link set eth2 down` sur `r4`) : `r4` le sait aussitôt, inonde un nouveau
   LSA par `l14` et tous les routeurs recalculent : le `ping` ne perd rien, ou un écho tout au
   plus, et passe désormais par `l14`.
 - Panne silencieuse (`netem loss 100%` sur `eth2` de `r4`) : l'interface reste active et `r4`
-  continue d'envoyer par `eth2` le trafic de `m4`, qui est perdu. Rien ne signale la panne : `r2`,
+  continue d'envoyer par `eth2` le trafic de `m4`, qui est perdu ; au bout de quelques secondes,
+  `ping` affiche aussi des lignes `From r4 … Destination Host Unreachable` : les requêtes ARP de
+  `r4` vers `r2` sortent elles aussi par `eth2` et restent sans réponse. Rien ne signale la
+  panne : `r2`,
   qui ne reçoit plus les Hello de `r4`, ne le déclare mort qu'à l'expiration de l'intervalle Dead
   (`show ip ospf neighbor` sur `r2` : le *Dead Time* de `r4` descend jusqu'à zéro). Ses propres
   Hello, qui arrivent toujours à `r4`, ne citent alors plus `r4`, qui abandonne l'adjacence à son
@@ -1666,7 +1697,7 @@ interface eth2
 Évaluation : `timers_values` (1 point : Hello {hello} s et Dead {dead} s lus aux deux
 extrémités de `l24`), `timers_adjacency` (1 : l'adjacence `r2`–`r4` est `Full` et l'une des
 extrémités au moins a les nouveaux temporisateurs).
-""").format(hello=d.hello_l24, dead=4 * d.hello_l24))),
+""").format(hello=d.hello_l24, dead=4 * d.hello_l24, r4_l24=ip('ti_r4', 'l24')))),
         )
         q9 = self.question_form(
             section=self.section(1),
@@ -1897,8 +1928,12 @@ MD5 is now considered weak; RFC 5709 replaces it with HMAC-SHA.
 Un routeur envoie un Hello sur chaque interface toutes les **10 s** (*intervalle Hello*) et
 déclare un voisin mort s'il n'en a rien reçu pendant **40 s** (*intervalle Dead*, quatre Hello
 par défaut). Ils se règlent par interface (`ip ospf hello-interval N`, `ip ospf dead-interval N`)
-et doivent être **identiques aux deux extrémités** : sinon les Hello du voisin sont ignorés et
-l'adjacence tombe à l'expiration de l'intervalle Dead.
+et doivent être **identiques aux deux extrémités** : sinon chaque routeur ignore les Hello de
+l'autre, en l'écrivant dans `frr.log` à chaque Hello rejeté (par exemple
+`RouterDeadInterval mismatch on eth1:… (expected 40, but received 24)`). L'adjacence ne tombe
+pourtant qu'à l'expiration de l'intervalle Dead en vigueur au dernier Hello accepté : en partant
+des valeurs par défaut, au bout de 40 s, même du côté qui vient de passer à un intervalle plus
+court.
 
 Le temps de **convergence** après une panne dépend de la façon dont elle est détectée :
 
@@ -1915,8 +1950,11 @@ utilisent BFD (*Bidirectional Forwarding Detection*).
 A router sends a Hello on each interface every **10 s** (*Hello interval*) and declares a
 neighbour dead if it has received nothing from it for **40 s** (*Dead interval*, four Hellos by
 default). They are set per interface (`ip ospf hello-interval N`, `ip ospf dead-interval N`)
-and must be **identical at both ends**: otherwise the neighbour's Hellos are ignored and the
-adjacency drops when the Dead interval expires.
+and must be **identical at both ends**: otherwise each router ignores the other's Hellos,
+writing it to `frr.log` for every rejected Hello (for instance
+`RouterDeadInterval mismatch on eth1:… (expected 40, but received 24)`). The adjacency still
+only drops when the Dead interval in force at the last accepted Hello expires: starting from the
+default values, after 40 s, even on the side that has just moved to a shorter interval.
 
 The **convergence** time after a failure depends on how it is detected:
 
@@ -2087,9 +2125,11 @@ configure terminal                 # passe en mode configuration (prompt : route
  router ospf                       #   processus OSPF (prompt : routeur(config-router)#)
   ospf router-id 192.0.2.1
   network 198.51.100.0/24 area 0   #   active OSPF sur les interfaces de ce réseau, dans l'aire 0
-  passive-interface eth0           #   n'envoie pas de Hello sur eth0 (mais annonce son réseau)
   exit
- interface eth1                    #   paramètres d'une interface (prompt : routeur(config-if)#)
+ interface eth0                    #   paramètres d'une interface (prompt : routeur(config-if)#)
+  ip ospf passive                  #   n'envoie pas de Hello sur eth0 (mais annonce son réseau)
+  exit
+ interface eth1
   ip ospf cost 50
   exit
  end                               # retour au mode privilégié
@@ -2099,8 +2139,10 @@ write                              # sauvegarde dans /etc/frr/frr.conf
 On supprime une ligne de configuration en la préfixant par `no` (`no network … area 0`).
 Une commande peut aussi être passée directement depuis le shell Linux :
 `vtysh -c "show ip ospf neighbor"`. Une interface **passive** est annoncée dans OSPF mais
-n'émet aucun Hello : c'est le réglage d'un réseau d'hôtes, où aucun routeur n'est attendu
-(`show running-config` l'écrit `ip ospf passive` sous l'interface).
+n'émet aucun Hello : c'est le réglage d'un réseau d'hôtes, où aucun routeur n'est attendu.
+L'ancienne forme `passive-interface ethX` (mode `router ospf`) est encore acceptée, mais FRR la
+dit obsolète (*This command is deprecated, because it is not VRF-aware.*) et
+`show running-config` l'écrit de toute façon `ip ospf passive` sous l'interface.
 
 Commandes d'observation utiles :
 
@@ -2130,9 +2172,11 @@ configure terminal                 # enters configuration mode (prompt: router(c
  router ospf                       #   OSPF process (prompt: router(config-router)#)
   ospf router-id 192.0.2.1
   network 198.51.100.0/24 area 0   #   enables OSPF on the interfaces of this network, in area 0
-  passive-interface eth0           #   sends no Hello on eth0 (but announces its network)
   exit
- interface eth1                    #   settings of an interface (prompt: router(config-if)#)
+ interface eth0                    #   settings of an interface (prompt: router(config-if)#)
+  ip ospf passive                  #   sends no Hello on eth0 (but announces its network)
+  exit
+ interface eth1
   ip ospf cost 50
   exit
  end                               # back to privileged mode
@@ -2142,7 +2186,9 @@ write                              # saves to /etc/frr/frr.conf
 A configuration line is removed by prefixing it with `no` (`no network … area 0`). A command can
 also be passed directly from the Linux shell: `vtysh -c "show ip ospf neighbor"`. A **passive**
 interface is announced in OSPF but sends no Hello: it is the setting for a host network, where no
-router is expected (`show running-config` writes it `ip ospf passive` under the interface).
+router is expected. The older form `passive-interface ethX` (`router ospf` mode) is still
+accepted, but FRR calls it obsolete (*This command is deprecated, because it is not VRF-aware.*)
+and `show running-config` writes it `ip ospf passive` under the interface anyway.
 
 Useful observation commands:
 
@@ -2171,6 +2217,7 @@ Documentation: [FRR — OSPFv2](https://docs.frrouting.org/en/latest/ospfd.html)
 | symptôme | causes à vérifier |
 |----------|-------------------|
 | aucun voisin sur un lien | OSPF pas activé sur l'interface (`network`), interface passive, aires différentes, temporisateurs ou authentification différents, aire stub d'un seul côté |
+| `frr.log` : `RouterDeadInterval mismatch` à chaque Hello | intervalles Dead différents aux deux extrémités ; le voisin reste `Full` jusqu'à l'expiration de l'ancien intervalle Dead, puis disparaît |
 | voisin bloqué en `Init` | il ne reçoit pas nos Hello (filtre dans un seul sens) |
 | voisin en `2-Way` | normal entre deux `DROther` d'un réseau à diffusion |
 | voisin bloqué en `ExStart` / `Exchange` | MTU différentes aux deux extrémités |
@@ -2187,6 +2234,7 @@ Documentation: [FRR — OSPFv2](https://docs.frrouting.org/en/latest/ospfd.html)
 | symptom | causes to check |
 |----------|-------------------|
 | no neighbour on a link | OSPF not enabled on the interface (`network`), passive interface, different areas, different timers or authentication, stub area on one side only |
+| `frr.log`: `RouterDeadInterval mismatch` for every Hello | different Dead intervals at the two ends; the neighbour stays `Full` until the old Dead interval expires, then disappears |
 | neighbour stuck in `Init` | it does not receive our Hellos (filter in one direction only) |
 | neighbour in `2-Way` | normal between two `DROther` routers of a broadcast network |
 | neighbour stuck in `ExStart` / `Exchange` | different MTUs at the two ends |
@@ -2443,16 +2491,18 @@ router ospf
 ! r4
 router ospf
  ospf router-id {rid_r4}
- passive-interface eth0
  network {net4} area 0
  network {l14} area 0
  network {l24} area 0
+interface eth0
+ ip ospf passive
 ```
 
 - `show ip ospf neighbor` sur `r3` : `r1` et `r2` en `Full` (le DR et le BDR de `core` ; `r3`,
   arrivé après l'élection, est `DROther`) ; sur `r4` : `r1` par `eth1` et `r2` par `eth2`.
-- `show running-config` réécrit `passive-interface eth0` en `ip ospf passive` sous
-  `interface eth0` ; `show ip ospf interface eth0` affiche *No Hellos (Passive interface)*.
+- `show ip ospf interface eth0` sur `r4` affiche *No Hellos (Passive interface)*. L'ancienne
+  forme `passive-interface eth0` (mode `router ospf`) donne le même résultat, avec l'avertissement
+  *This command is deprecated, because it is not VRF-aware.*
 - Le router-id est donné avant les `network` : défini après, il ne serait pris en compte
   qu'après `clear ip ospf process`.
 
@@ -2472,17 +2522,19 @@ router ospf
 ! r4
 router ospf
  ospf router-id {rid_r4}
- passive-interface eth0
  network {net4} area 0
  network {l14} area 0
  network {l24} area 0
+interface eth0
+ ip ospf passive
 ```
 
 - `show ip ospf neighbor` on `r3`: `r1` and `r2` in `Full` (the DR and the BDR of `core`; `r3`,
   which arrived after the election, is `DROther`); on `r4`: `r1` through `eth1` and `r2` through
   `eth2`.
-- `show running-config` rewrites `passive-interface eth0` as `ip ospf passive` under
-  `interface eth0`; `show ip ospf interface eth0` displays *No Hellos (Passive interface)*.
+- `show ip ospf interface eth0` on `r4` displays *No Hellos (Passive interface)*. The older form
+  `passive-interface eth0` (`router ospf` mode) gives the same result, with the warning
+  *This command is deprecated, because it is not VRF-aware.*
 - The router-id is given before the `network` commands: set afterwards, it would only be taken
   into account after `clear ip ospf process`.
 
@@ -2575,7 +2627,10 @@ interface eth0
    `{r2_core}` sur `r1`.
 2. Une interface à 10 Gbit/s passe du coût 10 au coût **{auto_cost}** ({ref} ÷ 10 000) ; `l14`
    garde {cost} (un coût fixé l'emporte). Le trafic passe toujours par `r2` : 3 × {auto_cost}
-   contre {cost} + {auto_cost}. FRR rappelle que la référence doit être la même partout.
+   contre {cost} + {auto_cost}. La référence doit être la même sur tous les routeurs, mais FRR ne
+   dit rien après `auto-cost reference-bandwidth` : il ne le rappelle (*Please ensure reference
+   bandwidth is consistent across all routers*) qu'au retour à la valeur par défaut,
+   `no auto-cost reference-bandwidth`.
 3. `eth0` de `r4` prend le coût **{bw_cost}** ({ref} ÷ 1000) : `show ip ospf interface eth0`. Les
    deux chemins entre `m1` et `m4` se terminent par ce réseau : leurs coûts augmentent d'autant et
    le trafic passe toujours par `r2`.
@@ -2613,7 +2668,10 @@ interface eth0
    via `{r2_core}` on `r1`.
 2. A 10 Gbit/s interface goes from cost 10 to cost **{auto_cost}** ({ref} ÷ 10,000); `l14` keeps
    {cost} (a fixed cost takes precedence). The traffic still goes through `r2`: 3 × {auto_cost}
-   against {cost} + {auto_cost}. FRR reminds you that the reference must be the same everywhere.
+   against {cost} + {auto_cost}. The reference must be the same on every router, but FRR says
+   nothing after `auto-cost reference-bandwidth`: it only reminds you of it (*Please ensure reference
+   bandwidth is consistent across all routers*) when going back to the default value,
+   `no auto-cost reference-bandwidth`.
 3. `eth0` of `r4` gets the cost **{bw_cost}** ({ref} ÷ 1000): `show ip ospf interface eth0`. Both
    paths between `m1` and `m4` end with this network: their costs grow by the same amount and the
    traffic still goes through `r2`.
@@ -2785,17 +2843,19 @@ towards the backbone. Check on `r1` that the four routes have been replaced by a
 ! r6
 router ospf
  ospf router-id {rid_r6}
- passive-interface eth0
  network {net6} area 2
  network {l46} area 2
  network {l67} area 2
+interface eth0
+ ip ospf passive
 !
 ! r7
 router ospf
  ospf router-id {rid_r7}
- passive-interface eth0
  network {net7} area 2
  network {l67} area 2
+interface eth0
+ ip ospf passive
 !
 ! r4
 router ospf
@@ -2821,17 +2881,19 @@ détaillées).
 ! r6
 router ospf
  ospf router-id {rid_r6}
- passive-interface eth0
  network {net6} area 2
  network {l46} area 2
  network {l67} area 2
+interface eth0
+ ip ospf passive
 !
 ! r7
 router ospf
  ospf router-id {rid_r7}
- passive-interface eth0
  network {net7} area 2
  network {l67} area 2
+interface eth0
+ ip ospf passive
 !
 ! r4
 router ospf
@@ -2988,7 +3050,7 @@ Sur ce site, `r1` et `r3` forment l'aire 0 et `r1` est un **ASBR** : il annonce 
 `{ext}` (le serveur `internet`) et une route par défaut. Le routeur `r5` (router-id `5.5.5.5`,
 `eth0` = `{net5}` passive, `eth1` = `{l35}`) et l'interface `eth1` de `r3` forment l'**aire 1**.
 Configurez-les, vérifiez que `m5` joint `m1` et `internet`, puis observez `show ip ospf route`
-sur `r5` (routes `N IA` et `N E2`).
+sur `r5` (routes `N IA` et `N E1`).
 
 1. Transformez l'aire 1 en aire **stub** (`area 1 stub` sur `r3` **et** sur `r5` : que se
    passe-t-il si un seul des deux est configuré ?). Observez sur `r5` la disparition des
@@ -3004,7 +3066,7 @@ On this site, `r1` and `r3` form area 0 and `r1` is an **ASBR**: it announces a 
 `{ext}` (the server `internet`) and a default route. The router `r5` (router-id `5.5.5.5`,
 `eth0` = `{net5}` passive, `eth1` = `{l35}`) and the `eth1` interface of `r3` form **area 1**.
 Configure them, check that `m5` reaches `m1` and `internet`, then look at `show ip ospf route`
-on `r5` (`N IA` and `N E2` routes).
+on `r5` (`N IA` and `N E1` routes).
 
 1. Turn area 1 into a **stub** area (`area 1 stub` on `r3` **and** on `r5`: what happens if only
    one of the two is configured?). Observe on `r5` the disappearance of the external routes and
@@ -3022,10 +3084,11 @@ on `r5` (`N IA` and `N E2` routes).
 ! r5
 router ospf
  ospf router-id {rid_r5}
- passive-interface eth0
  network {net5} area 1
  network {l35} area 1
  area 1 stub
+interface eth0
+ ip ospf passive
 !
 ! r3
 router ospf
@@ -3036,11 +3099,11 @@ router ospf
 (`area 1 stub` sur `r3` pour l'étape 1, `area 1 stub no-summary` pour le bonus.)
 
 - Avant `stub`, `r5` voit les réseaux de l'aire 0 en `N IA` et les deux routes externes de `r1`
-  en `N E2`.
+  en `N E1` (`r1` les redistribue avec `metric-type 1`).
 - `area 1 stub` d'un seul côté : le drapeau *stub* des Hello diffère, chaque routeur ignore les
   Hello de l'autre et l'adjacence tombe (au plus tard à l'expiration de l'intervalle Dead,
   40 s) ; elle revient quand les deux sont configurés.
-- Aire stub : les `N E2` disparaissent de `r5`, remplacées par une route par défaut inter-aire
+- Aire stub : les `N E1` disparaissent de `r5`, remplacées par une route par défaut inter-aire
   (`N IA 0.0.0.0/0`, par `{r3_l35}`). Les deux LSA de type 5 restent dans `show ip ospf database`
   de `r5` (section *AS External Link States*, leur âge continue de croître) sans plus donner de
   route, jusqu'à `clear ip ospf process` sur `r5`. `m5` joint toujours `internet`, par la route
@@ -3063,10 +3126,11 @@ base ne comptent pas), `stub_no_summary` (bonus, 1 : `no-summary` sur `r3`, plus
 ! r5
 router ospf
  ospf router-id {rid_r5}
- passive-interface eth0
  network {net5} area 1
  network {l35} area 1
  area 1 stub
+interface eth0
+ ip ospf passive
 !
 ! r3
 router ospf
@@ -3077,11 +3141,11 @@ router ospf
 (`area 1 stub` on `r3` for step 1, `area 1 stub no-summary` for the bonus.)
 
 - Before `stub`, `r5` sees the networks of area 0 as `N IA` and the two external routes of `r1`
-  as `N E2`.
+  as `N E1` (`r1` redistributes them with `metric-type 1`).
 - `area 1 stub` on one side only: the *stub* flag of the Hellos differs, each router ignores the
   other's Hellos and the adjacency drops (at the latest when the Dead interval expires, 40 s); it
   comes back when both are configured.
-- Stub area: the `N E2` routes disappear from `r5`, replaced by an inter-area default route
+- Stub area: the `N E1` routes disappear from `r5`, replaced by an inter-area default route
   (`N IA 0.0.0.0/0`, via `{r3_l35}`). The two type 5 LSAs stay in `show ip ospf database` of
   `r5` (section *AS External Link States*, their age keeps growing) without giving any route any
   more, until `clear ip ospf process` on `r5`. `m5` still reaches `internet`, through the default
@@ -3188,8 +3252,9 @@ vaut {l14_cost} aux deux extrémités, si bien que le trafic entre `m1` et `m4` 
 
 Sur le lien `l24` (`eth1` de `r2`, `eth2` de `r4`), réglez l'intervalle **Hello** à
 **{hello} s** et l'intervalle **Dead** à **{dead} s** (`ip ospf hello-interval`,
-`ip ospf dead-interval`, mode interface). Configurez d'abord une seule extrémité : que
-devient l'adjacence ? Terminez la configuration et vérifiez qu'elle est de nouveau `Full`.
+`ip ospf dead-interval`, mode interface). Configurez d'abord une seule extrémité et observez
+`show ip ospf neighbor` sur `r2` et sur `r4` pendant une minute : que devient l'adjacence ?
+Terminez la configuration et vérifiez qu'elle est de nouveau `Full`.
 
 Mesurez ensuite le temps de convergence en lançant `ping m1` depuis `m4` et en provoquant deux
 pannes différentes du lien `l24` sur `r4` :
@@ -3204,8 +3269,9 @@ is {l14_cost} at both ends, so the traffic between `m1` and `m4` goes through `r
 
 On the link `l24` (`eth1` of `r2`, `eth2` of `r4`), set the **Hello** interval to **{hello} s**
 and the **Dead** interval to **{dead} s** (`ip ospf hello-interval`, `ip ospf dead-interval`,
-interface mode). Configure only one end first: what happens to the adjacency? Finish the
-configuration and check that it is `Full` again.
+interface mode). Configure only one end first and watch `show ip ospf neighbor` on `r2` and on
+`r4` for one minute: what happens to the adjacency? Finish the configuration and check that it
+is `Full` again.
 
 Then measure the convergence time by running `ping m1` from `m4` and causing two different failures of the link `l24` on `r4`:
 
@@ -3228,15 +3294,24 @@ interface eth2
  ip ospf dead-interval {dead}
 ```
 
-- Une seule extrémité configurée : les intervalles annoncés dans les Hello diffèrent, chaque
-  routeur ignore ceux de l'autre et l'adjacence tombe à l'expiration de l'intervalle Dead ; le
-  trafic `m1`–`m4` repasse alors par `l14` malgré son coût. Les deux extrémités configurées :
-  adjacence `Full`, `show ip ospf interface eth2` sur `r4` affiche `Hello {hello}s, Dead {dead}s`.
+- Une seule extrémité configurée : les intervalles annoncés dans les Hello diffèrent et chaque
+  routeur ignore ceux de l'autre, en l'écrivant dans `/var/log/frr/frr.log` à chaque Hello
+  rejeté ; si `r2` a été configuré le premier, `r4` écrit
+  `Packet 2.2.2.2 [Hello:RECV]: RouterDeadInterval mismatch on eth2:{r4_l24} (expected 40, but received {dead}).`
+  L'adjacence reste pourtant `Full` jusqu'à 40 s : chaque routeur attend, depuis le dernier
+  Hello accepté, l'intervalle Dead qui était alors en vigueur (40 s), y compris celui qui a déjà
+  le nouveau ({dead} s). Elle tombe alors des deux côtés et le trafic `m1`–`m4` repasse par
+  `l14` malgré son coût ; configurer l'autre extrémité avant ces 40 s évite la coupure. Les deux
+  extrémités configurées : adjacence `Full`, `show ip ospf interface eth2` sur `r4` affiche
+  `Hello {hello}s, Dead {dead}s`.
 - Coupure franche (`ip link set eth2 down` sur `r4`) : `r4` le sait aussitôt, inonde un nouveau
   LSA par `l14` et tous les routeurs recalculent : le `ping` ne perd rien, ou un écho tout au
   plus, et passe désormais par `l14`.
 - Panne silencieuse (`netem loss 100%` sur `eth2` de `r4`) : l'interface reste active et `r4`
-  continue d'envoyer par `eth2` le trafic de `m4`, qui est perdu. Rien ne signale la panne : `r2`,
+  continue d'envoyer par `eth2` le trafic de `m4`, qui est perdu ; au bout de quelques secondes,
+  `ping` affiche aussi des lignes `From r4 … Destination Host Unreachable` : les requêtes ARP de
+  `r4` vers `r2` sortent elles aussi par `eth2` et restent sans réponse. Rien ne signale la
+  panne : `r2`,
   qui ne reçoit plus les Hello de `r4`, ne le déclare mort qu'à l'expiration de l'intervalle Dead
   (`show ip ospf neighbor` sur `r2` : le *Dead Time* de `r4` descend jusqu'à zéro). Ses propres
   Hello, qui arrivent toujours à `r4`, ne citent alors plus `r4`, qui abandonne l'adjacence à son
@@ -3260,15 +3335,23 @@ interface eth2
  ip ospf dead-interval {dead}
 ```
 
-- Only one end configured: the intervals announced in the Hellos differ, each router ignores
-  those of the other and the adjacency drops when the Dead interval expires; the `m1`–`m4`
-  traffic then goes back through `l14` despite its cost. Both ends configured: adjacency `Full`,
-  `show ip ospf interface eth2` on `r4` displays `Hello {hello}s, Dead {dead}s`.
+- Only one end configured: the intervals announced in the Hellos differ and each router ignores
+  those of the other, writing it to `/var/log/frr/frr.log` for every rejected Hello; if `r2` was
+  configured first, `r4` writes
+  `Packet 2.2.2.2 [Hello:RECV]: RouterDeadInterval mismatch on eth2:{r4_l24} (expected 40, but received {dead}).`
+  The adjacency still stays `Full` for up to 40 s: each router waits, from the last Hello it
+  accepted, for the Dead interval in force at that time (40 s), even the one that already has the
+  new one ({dead} s). It then drops on both sides and the `m1`–`m4` traffic goes back through
+  `l14` despite its cost; configuring the other end within these 40 s avoids the cut. Both ends
+  configured: adjacency `Full`, `show ip ospf interface eth2` on `r4` displays
+  `Hello {hello}s, Dead {dead}s`.
 - Clean cut (`ip link set eth2 down` on `r4`): `r4` knows it at once, floods a new LSA through
   `l14` and all the routers recompute: the `ping` loses nothing, or one echo at most, and now
   goes through `l14`.
 - Silent failure (`netem loss 100%` on `eth2` of `r4`): the interface stays up and `r4` keeps
-  sending the traffic of `m4` through `eth2`, where it is lost. Nothing reports the failure: `r2`,
+  sending the traffic of `m4` through `eth2`, where it is lost; after a few seconds, `ping` also
+  shows lines `From r4 … Destination Host Unreachable`: the ARP requests of `r4` to `r2` leave
+  through `eth2` too and get no answer. Nothing reports the failure: `r2`,
   which no longer receives the Hellos of `r4`, only declares it dead when the Dead interval
   expires (`show ip ospf neighbor` on `r2`: the *Dead Time* of `r4` counts down to zero). Its own
   Hellos, which still reach `r4`, then no longer list `r4`, which in turn drops the adjacency and
@@ -3503,8 +3586,12 @@ beendet das. MD5 gilt heute als schwach; RFC 5709 ersetzt es durch HMAC-SHA.
 Un routeur envoie un Hello sur chaque interface toutes les **10 s** (*intervalle Hello*) et
 déclare un voisin mort s'il n'en a rien reçu pendant **40 s** (*intervalle Dead*, quatre Hello
 par défaut). Ils se règlent par interface (`ip ospf hello-interval N`, `ip ospf dead-interval N`)
-et doivent être **identiques aux deux extrémités** : sinon les Hello du voisin sont ignorés et
-l'adjacence tombe à l'expiration de l'intervalle Dead.
+et doivent être **identiques aux deux extrémités** : sinon chaque routeur ignore les Hello de
+l'autre, en l'écrivant dans `frr.log` à chaque Hello rejeté (par exemple
+`RouterDeadInterval mismatch on eth1:… (expected 40, but received 24)`). L'adjacence ne tombe
+pourtant qu'à l'expiration de l'intervalle Dead en vigueur au dernier Hello accepté : en partant
+des valeurs par défaut, au bout de 40 s, même du côté qui vient de passer à un intervalle plus
+court.
 
 Le temps de **convergence** après une panne dépend de la façon dont elle est détectée :
 
@@ -3521,9 +3608,12 @@ utilisent BFD (*Bidirectional Forwarding Detection*).
 Ein Router sendet auf jedem Interface alle **10 s** ein Hello (*Hello-Intervall*) und erklärt
 einen Nachbarn für tot, wenn er **40 s** lang nichts von ihm empfangen hat (*Dead-Intervall*,
 standardmäßig vier Hellos). Beide werden pro Interface eingestellt (`ip ospf hello-interval N`,
-`ip ospf dead-interval N`) und müssen **an beiden Enden identisch** sein: Andernfalls werden die
-Hellos des Nachbarn ignoriert, und die Nachbarschaft bricht nach Ablauf des Dead-Intervalls
-zusammen.
+`ip ospf dead-interval N`) und müssen **an beiden Enden identisch** sein: Andernfalls ignoriert
+jeder Router die Hellos des anderen und schreibt das bei jedem abgewiesenen Hello in `frr.log`
+(zum Beispiel `RouterDeadInterval mismatch on eth1:… (expected 40, but received 24)`). Die
+Nachbarschaft bricht trotzdem erst nach Ablauf des Dead-Intervalls zusammen, das beim letzten
+akzeptierten Hello galt: ausgehend von den Standardwerten nach 40 s, auch auf der Seite, die
+gerade auf ein kürzeres Intervall umgestellt hat.
 
 Die Zeit bis zur **Konvergenz** nach einem Ausfall hängt davon ab, wie dieser erkannt wird:
 
@@ -3697,9 +3787,11 @@ configure terminal                 # passe en mode configuration (prompt : route
  router ospf                       #   processus OSPF (prompt : routeur(config-router)#)
   ospf router-id 192.0.2.1
   network 198.51.100.0/24 area 0   #   active OSPF sur les interfaces de ce réseau, dans l'aire 0
-  passive-interface eth0           #   n'envoie pas de Hello sur eth0 (mais annonce son réseau)
   exit
- interface eth1                    #   paramètres d'une interface (prompt : routeur(config-if)#)
+ interface eth0                    #   paramètres d'une interface (prompt : routeur(config-if)#)
+  ip ospf passive                  #   n'envoie pas de Hello sur eth0 (mais annonce son réseau)
+  exit
+ interface eth1
   ip ospf cost 50
   exit
  end                               # retour au mode privilégié
@@ -3709,8 +3801,10 @@ write                              # sauvegarde dans /etc/frr/frr.conf
 On supprime une ligne de configuration en la préfixant par `no` (`no network … area 0`).
 Une commande peut aussi être passée directement depuis le shell Linux :
 `vtysh -c "show ip ospf neighbor"`. Une interface **passive** est annoncée dans OSPF mais
-n'émet aucun Hello : c'est le réglage d'un réseau d'hôtes, où aucun routeur n'est attendu
-(`show running-config` l'écrit `ip ospf passive` sous l'interface).
+n'émet aucun Hello : c'est le réglage d'un réseau d'hôtes, où aucun routeur n'est attendu.
+L'ancienne forme `passive-interface ethX` (mode `router ospf`) est encore acceptée, mais FRR la
+dit obsolète (*This command is deprecated, because it is not VRF-aware.*) et
+`show running-config` l'écrit de toute façon `ip ospf passive` sous l'interface.
 
 Commandes d'observation utiles :
 
@@ -3740,9 +3834,11 @@ configure terminal                 # wechselt in den Konfigurationsmodus (Prompt
  router ospf                       #   OSPF-Prozess (Prompt: router(config-router)#)
   ospf router-id 192.0.2.1
   network 198.51.100.0/24 area 0   #   aktiviert OSPF auf den Interfaces dieses Netzes, in Area 0
-  passive-interface eth0           #   sendet kein Hello auf eth0 (kündigt aber sein Netz an)
   exit
- interface eth1                    #   Einstellungen eines Interfaces (Prompt: router(config-if)#)
+ interface eth0                    #   Einstellungen eines Interfaces (Prompt: router(config-if)#)
+  ip ospf passive                  #   sendet kein Hello auf eth0 (kündigt aber sein Netz an)
+  exit
+ interface eth1
   ip ospf cost 50
   exit
  end                               # zurück in den privilegierten Modus
@@ -3752,8 +3848,10 @@ write                              # speichert in /etc/frr/frr.conf
 Man entfernt eine Konfigurationszeile, indem man ihr `no` voranstellt (`no network … area 0`).
 Ein Befehl kann auch direkt aus der Linux-Shell übergeben werden:
 `vtysh -c "show ip ospf neighbor"`. Ein **passives** Interface wird in OSPF angekündigt, sendet
-aber kein Hello: Das ist die Einstellung für ein Host-Netz, in dem kein Router erwartet wird
-(`show running-config` schreibt es als `ip ospf passive` unter das Interface).
+aber kein Hello: Das ist die Einstellung für ein Host-Netz, in dem kein Router erwartet wird.
+Die ältere Form `passive-interface ethX` (Modus `router ospf`) wird noch angenommen, FRR nennt
+sie aber veraltet (*This command is deprecated, because it is not VRF-aware.*), und
+`show running-config` schreibt sie ohnehin als `ip ospf passive` unter das Interface.
 
 Nützliche Befehle zur Beobachtung:
 
@@ -3782,6 +3880,7 @@ Dokumentation: [FRR — OSPFv2](https://docs.frrouting.org/en/latest/ospfd.html)
 | symptôme | causes à vérifier |
 |----------|-------------------|
 | aucun voisin sur un lien | OSPF pas activé sur l'interface (`network`), interface passive, aires différentes, temporisateurs ou authentification différents, aire stub d'un seul côté |
+| `frr.log` : `RouterDeadInterval mismatch` à chaque Hello | intervalles Dead différents aux deux extrémités ; le voisin reste `Full` jusqu'à l'expiration de l'ancien intervalle Dead, puis disparaît |
 | voisin bloqué en `Init` | il ne reçoit pas nos Hello (filtre dans un seul sens) |
 | voisin en `2-Way` | normal entre deux `DROther` d'un réseau à diffusion |
 | voisin bloqué en `ExStart` / `Exchange` | MTU différentes aux deux extrémités |
@@ -3798,6 +3897,7 @@ Dokumentation: [FRR — OSPFv2](https://docs.frrouting.org/en/latest/ospfd.html)
 | Symptom | zu prüfende Ursachen |
 |----------|-------------------|
 | kein Nachbar auf einem Link | OSPF auf dem Interface nicht aktiviert (`network`), passives Interface, unterschiedliche Areas, unterschiedliche Timer oder Authentifizierung, Stub-Area nur auf einer Seite |
+| `frr.log`: `RouterDeadInterval mismatch` bei jedem Hello | unterschiedliche Dead-Intervalle an den beiden Enden; der Nachbar bleibt `Full`, bis das alte Dead-Intervall abläuft, und verschwindet dann |
 | Nachbar hängt in `Init` | er empfängt unsere Hellos nicht (Filter in nur einer Richtung) |
 | Nachbar in `2-Way` | normal zwischen zwei `DROther` eines Broadcast-Netzes |
 | Nachbar hängt in `ExStart` / `Exchange` | unterschiedliche MTU an den beiden Enden |
@@ -4058,16 +4158,18 @@ router ospf
 ! r4
 router ospf
  ospf router-id {rid_r4}
- passive-interface eth0
  network {net4} area 0
  network {l14} area 0
  network {l24} area 0
+interface eth0
+ ip ospf passive
 ```
 
 - `show ip ospf neighbor` sur `r3` : `r1` et `r2` en `Full` (le DR et le BDR de `core` ; `r3`,
   arrivé après l'élection, est `DROther`) ; sur `r4` : `r1` par `eth1` et `r2` par `eth2`.
-- `show running-config` réécrit `passive-interface eth0` en `ip ospf passive` sous
-  `interface eth0` ; `show ip ospf interface eth0` affiche *No Hellos (Passive interface)*.
+- `show ip ospf interface eth0` sur `r4` affiche *No Hellos (Passive interface)*. L'ancienne
+  forme `passive-interface eth0` (mode `router ospf`) donne le même résultat, avec l'avertissement
+  *This command is deprecated, because it is not VRF-aware.*
 - Le router-id est donné avant les `network` : défini après, il ne serait pris en compte
   qu'après `clear ip ospf process`.
 
@@ -4087,17 +4189,19 @@ router ospf
 ! r4
 router ospf
  ospf router-id {rid_r4}
- passive-interface eth0
  network {net4} area 0
  network {l14} area 0
  network {l24} area 0
+interface eth0
+ ip ospf passive
 ```
 
 - `show ip ospf neighbor` auf `r3`: `r1` und `r2` in `Full` (der DR und der BDR von `core`;
   `r3`, nach der Wahl hinzugekommen, ist `DROther`); auf `r4`: `r1` über `eth1` und `r2` über
   `eth2`.
-- `show running-config` schreibt `passive-interface eth0` als `ip ospf passive` unter
-  `interface eth0` um; `show ip ospf interface eth0` zeigt *No Hellos (Passive interface)* an.
+- `show ip ospf interface eth0` auf `r4` zeigt *No Hellos (Passive interface)* an. Die ältere
+  Form `passive-interface eth0` (Modus `router ospf`) ergibt dasselbe, mit der Warnung
+  *This command is deprecated, because it is not VRF-aware.*
 - Die Router-ID wird vor den `network`-Befehlen angegeben: Danach festgelegt, würde sie erst
   nach `clear ip ospf process` berücksichtigt.
 
@@ -4194,7 +4298,10 @@ interface eth0
    `{r2_core}` sur `r1`.
 2. Une interface à 10 Gbit/s passe du coût 10 au coût **{auto_cost}** ({ref} ÷ 10 000) ; `l14`
    garde {cost} (un coût fixé l'emporte). Le trafic passe toujours par `r2` : 3 × {auto_cost}
-   contre {cost} + {auto_cost}. FRR rappelle que la référence doit être la même partout.
+   contre {cost} + {auto_cost}. La référence doit être la même sur tous les routeurs, mais FRR ne
+   dit rien après `auto-cost reference-bandwidth` : il ne le rappelle (*Please ensure reference
+   bandwidth is consistent across all routers*) qu'au retour à la valeur par défaut,
+   `no auto-cost reference-bandwidth`.
 3. `eth0` de `r4` prend le coût **{bw_cost}** ({ref} ÷ 1000) : `show ip ospf interface eth0`. Les
    deux chemins entre `m1` et `m4` se terminent par ce réseau : leurs coûts augmentent d'autant et
    le trafic passe toujours par `r2`.
@@ -4232,8 +4339,10 @@ interface eth0
    `r4` und `net4` über `{r2_core}` auf `r1`.
 2. Ein 10-Gbit/s-Interface geht von Kosten 10 auf Kosten **{auto_cost}** ({ref} ÷ 10.000);
    `l14` behält {cost} (festgelegte Kosten haben Vorrang). Der Verkehr läuft weiterhin über
-   `r2`: 3 × {auto_cost} gegenüber {cost} + {auto_cost}. FRR weist darauf hin, dass die
-   Referenz überall gleich sein muss.
+   `r2`: 3 × {auto_cost} gegenüber {cost} + {auto_cost}. Die Referenz muss auf allen Routern gleich
+   sein, doch FRR sagt nach `auto-cost reference-bandwidth` nichts: Daran erinnert es (*Please ensure
+   reference bandwidth is consistent across all routers*) nur bei der Rückkehr zum Standardwert,
+   `no auto-cost reference-bandwidth`.
 3. `eth0` von `r4` erhält die Kosten **{bw_cost}** ({ref} ÷ 1000): `show ip ospf interface eth0`.
    Beide Pfade zwischen `m1` und `m4` enden mit diesem Netz: Ihre Kosten steigen um denselben
    Betrag, und der Verkehr läuft weiterhin über `r2`.
@@ -4407,17 +4516,19 @@ einzige ersetzt wurden.
 ! r6
 router ospf
  ospf router-id {rid_r6}
- passive-interface eth0
  network {net6} area 2
  network {l46} area 2
  network {l67} area 2
+interface eth0
+ ip ospf passive
 !
 ! r7
 router ospf
  ospf router-id {rid_r7}
- passive-interface eth0
  network {net7} area 2
  network {l67} area 2
+interface eth0
+ ip ospf passive
 !
 ! r4
 router ospf
@@ -4443,17 +4554,19 @@ détaillées).
 ! r6
 router ospf
  ospf router-id {rid_r6}
- passive-interface eth0
  network {net6} area 2
  network {l46} area 2
  network {l67} area 2
+interface eth0
+ ip ospf passive
 !
 ! r7
 router ospf
  ospf router-id {rid_r7}
- passive-interface eth0
  network {net7} area 2
  network {l67} area 2
+interface eth0
+ ip ospf passive
 !
 ! r4
 router ospf
@@ -4610,7 +4723,7 @@ Sur ce site, `r1` et `r3` forment l'aire 0 et `r1` est un **ASBR** : il annonce 
 `{ext}` (le serveur `internet`) et une route par défaut. Le routeur `r5` (router-id `5.5.5.5`,
 `eth0` = `{net5}` passive, `eth1` = `{l35}`) et l'interface `eth1` de `r3` forment l'**aire 1**.
 Configurez-les, vérifiez que `m5` joint `m1` et `internet`, puis observez `show ip ospf route`
-sur `r5` (routes `N IA` et `N E2`).
+sur `r5` (routes `N IA` et `N E1`).
 
 1. Transformez l'aire 1 en aire **stub** (`area 1 stub` sur `r3` **et** sur `r5` : que se
    passe-t-il si un seul des deux est configuré ?). Observez sur `r5` la disparition des
@@ -4626,7 +4739,7 @@ An diesem Standort bilden `r1` und `r3` die Area 0, und `r1` ist ein **ASBR**: E
 Route zu `{ext}` (dem Server `internet`) und eine Default-Route an. Der Router `r5` (Router-ID
 `5.5.5.5`, `eth0` = `{net5}` passiv, `eth1` = `{l35}`) und das Interface `eth1` von `r3` bilden
 die **Area 1**. Konfigurieren Sie sie, prüfen Sie, dass `m5` sowohl `m1` als auch `internet`
-erreicht, und beobachten Sie dann `show ip ospf route` auf `r5` (Routen `N IA` und `N E2`).
+erreicht, und beobachten Sie dann `show ip ospf route` auf `r5` (Routen `N IA` und `N E1`).
 
 1. Machen Sie Area 1 zu einer **Stub**-Area (`area 1 stub` auf `r3` **und** auf `r5`: Was
    passiert, wenn nur einer der beiden konfiguriert ist?). Beobachten Sie auf `r5` das
@@ -4646,10 +4759,11 @@ erreicht, und beobachten Sie dann `show ip ospf route` auf `r5` (Routen `N IA` u
 ! r5
 router ospf
  ospf router-id {rid_r5}
- passive-interface eth0
  network {net5} area 1
  network {l35} area 1
  area 1 stub
+interface eth0
+ ip ospf passive
 !
 ! r3
 router ospf
@@ -4660,11 +4774,11 @@ router ospf
 (`area 1 stub` sur `r3` pour l'étape 1, `area 1 stub no-summary` pour le bonus.)
 
 - Avant `stub`, `r5` voit les réseaux de l'aire 0 en `N IA` et les deux routes externes de `r1`
-  en `N E2`.
+  en `N E1` (`r1` les redistribue avec `metric-type 1`).
 - `area 1 stub` d'un seul côté : le drapeau *stub* des Hello diffère, chaque routeur ignore les
   Hello de l'autre et l'adjacence tombe (au plus tard à l'expiration de l'intervalle Dead,
   40 s) ; elle revient quand les deux sont configurés.
-- Aire stub : les `N E2` disparaissent de `r5`, remplacées par une route par défaut inter-aire
+- Aire stub : les `N E1` disparaissent de `r5`, remplacées par une route par défaut inter-aire
   (`N IA 0.0.0.0/0`, par `{r3_l35}`). Les deux LSA de type 5 restent dans `show ip ospf database`
   de `r5` (section *AS External Link States*, leur âge continue de croître) sans plus donner de
   route, jusqu'à `clear ip ospf process` sur `r5`. `m5` joint toujours `internet`, par la route
@@ -4687,10 +4801,11 @@ base ne comptent pas), `stub_no_summary` (bonus, 1 : `no-summary` sur `r3`, plus
 ! r5
 router ospf
  ospf router-id {rid_r5}
- passive-interface eth0
  network {net5} area 1
  network {l35} area 1
  area 1 stub
+interface eth0
+ ip ospf passive
 !
 ! r3
 router ospf
@@ -4701,11 +4816,11 @@ router ospf
 (`area 1 stub` auf `r3` für Schritt 1, `area 1 stub no-summary` für den Bonus.)
 
 - Vor `stub` sieht `r5` die Netze der Area 0 als `N IA` und die beiden externen Routen von `r1`
-  als `N E2`.
+  als `N E1` (`r1` verteilt sie mit `metric-type 1`).
 - `area 1 stub` nur auf einer Seite: Das *Stub*-Flag der Hellos unterscheidet sich, jeder Router
   ignoriert die Hellos des anderen, und die Nachbarschaft bricht zusammen (spätestens nach Ablauf
   des Dead-Intervalls, 40 s); sie kommt zurück, wenn beide konfiguriert sind.
-- Stub-Area: Die `N E2` verschwinden von `r5` und werden durch eine Inter-Area-Default-Route
+- Stub-Area: Die `N E1` verschwinden von `r5` und werden durch eine Inter-Area-Default-Route
   ersetzt (`N IA 0.0.0.0/0`, über `{r3_l35}`). Die beiden LSAs vom Typ 5 bleiben in
   `show ip ospf database` von `r5` (Abschnitt *AS External Link States*, ihr Alter wächst weiter),
   ohne noch eine Route zu liefern, bis `clear ip ospf process` auf `r5`. `m5` erreicht `internet`
@@ -4814,8 +4929,9 @@ vaut {l14_cost} aux deux extrémités, si bien que le trafic entre `m1` et `m4` 
 
 Sur le lien `l24` (`eth1` de `r2`, `eth2` de `r4`), réglez l'intervalle **Hello** à
 **{hello} s** et l'intervalle **Dead** à **{dead} s** (`ip ospf hello-interval`,
-`ip ospf dead-interval`, mode interface). Configurez d'abord une seule extrémité : que
-devient l'adjacence ? Terminez la configuration et vérifiez qu'elle est de nouveau `Full`.
+`ip ospf dead-interval`, mode interface). Configurez d'abord une seule extrémité et observez
+`show ip ospf neighbor` sur `r2` et sur `r4` pendant une minute : que devient l'adjacence ?
+Terminez la configuration et vérifiez qu'elle est de nouveau `Full`.
 
 Mesurez ensuite le temps de convergence en lançant `ping m1` depuis `m4` et en provoquant deux
 pannes différentes du lien `l24` sur `r4` :
@@ -4831,8 +4947,9 @@ Links `l14` betragen an beiden Enden {l14_cost}, sodass der Verkehr zwischen `m1
 
 Stellen Sie auf dem Link `l24` (`eth1` von `r2`, `eth2` von `r4`) das **Hello**-Intervall auf
 **{hello} s** und das **Dead**-Intervall auf **{dead} s** ein (`ip ospf hello-interval`,
-`ip ospf dead-interval`, Interface-Modus). Konfigurieren Sie zuerst nur ein Ende: Was wird aus
-der Nachbarschaft? Schließen Sie die Konfiguration ab und prüfen Sie, dass sie wieder `Full` ist.
+`ip ospf dead-interval`, Interface-Modus). Konfigurieren Sie zuerst nur ein Ende und beobachten
+Sie eine Minute lang `show ip ospf neighbor` auf `r2` und auf `r4`: Was wird aus der
+Nachbarschaft? Schließen Sie die Konfiguration ab und prüfen Sie, dass sie wieder `Full` ist.
 
 Messen Sie anschließend die Konvergenzzeit, indem Sie `ping m1` von `m4` aus starten und zwei verschiedene Ausfälle des Links `l24` auf `r4` herbeiführen:
 
@@ -4856,15 +4973,24 @@ interface eth2
  ip ospf dead-interval {dead}
 ```
 
-- Une seule extrémité configurée : les intervalles annoncés dans les Hello diffèrent, chaque
-  routeur ignore ceux de l'autre et l'adjacence tombe à l'expiration de l'intervalle Dead ; le
-  trafic `m1`–`m4` repasse alors par `l14` malgré son coût. Les deux extrémités configurées :
-  adjacence `Full`, `show ip ospf interface eth2` sur `r4` affiche `Hello {hello}s, Dead {dead}s`.
+- Une seule extrémité configurée : les intervalles annoncés dans les Hello diffèrent et chaque
+  routeur ignore ceux de l'autre, en l'écrivant dans `/var/log/frr/frr.log` à chaque Hello
+  rejeté ; si `r2` a été configuré le premier, `r4` écrit
+  `Packet 2.2.2.2 [Hello:RECV]: RouterDeadInterval mismatch on eth2:{r4_l24} (expected 40, but received {dead}).`
+  L'adjacence reste pourtant `Full` jusqu'à 40 s : chaque routeur attend, depuis le dernier
+  Hello accepté, l'intervalle Dead qui était alors en vigueur (40 s), y compris celui qui a déjà
+  le nouveau ({dead} s). Elle tombe alors des deux côtés et le trafic `m1`–`m4` repasse par
+  `l14` malgré son coût ; configurer l'autre extrémité avant ces 40 s évite la coupure. Les deux
+  extrémités configurées : adjacence `Full`, `show ip ospf interface eth2` sur `r4` affiche
+  `Hello {hello}s, Dead {dead}s`.
 - Coupure franche (`ip link set eth2 down` sur `r4`) : `r4` le sait aussitôt, inonde un nouveau
   LSA par `l14` et tous les routeurs recalculent : le `ping` ne perd rien, ou un écho tout au
   plus, et passe désormais par `l14`.
 - Panne silencieuse (`netem loss 100%` sur `eth2` de `r4`) : l'interface reste active et `r4`
-  continue d'envoyer par `eth2` le trafic de `m4`, qui est perdu. Rien ne signale la panne : `r2`,
+  continue d'envoyer par `eth2` le trafic de `m4`, qui est perdu ; au bout de quelques secondes,
+  `ping` affiche aussi des lignes `From r4 … Destination Host Unreachable` : les requêtes ARP de
+  `r4` vers `r2` sortent elles aussi par `eth2` et restent sans réponse. Rien ne signale la
+  panne : `r2`,
   qui ne reçoit plus les Hello de `r4`, ne le déclare mort qu'à l'expiration de l'intervalle Dead
   (`show ip ospf neighbor` sur `r2` : le *Dead Time* de `r4` descend jusqu'à zéro). Ses propres
   Hello, qui arrivent toujours à `r4`, ne citent alors plus `r4`, qui abandonne l'adjacence à son
@@ -4888,16 +5014,23 @@ interface eth2
  ip ospf dead-interval {dead}
 ```
 
-- Nur ein Ende konfiguriert: Die in den Hellos angekündigten Intervalle unterscheiden sich, jeder
-  Router ignoriert die des anderen, und die Nachbarschaft bricht nach Ablauf des Dead-Intervalls
-  zusammen; der Verkehr `m1`–`m4` läuft dann trotz seiner Kosten wieder über `l14`. Beide Enden
-  konfiguriert: Nachbarschaft `Full`, `show ip ospf interface eth2` auf `r4` zeigt
-  `Hello {hello}s, Dead {dead}s` an.
+- Nur ein Ende konfiguriert: Die in den Hellos angekündigten Intervalle unterscheiden sich, und
+  jeder Router ignoriert die des anderen und schreibt das bei jedem abgewiesenen Hello in
+  `/var/log/frr/frr.log`; wurde `r2` zuerst konfiguriert, schreibt `r4`
+  `Packet 2.2.2.2 [Hello:RECV]: RouterDeadInterval mismatch on eth2:{r4_l24} (expected 40, but received {dead}).`
+  Die Nachbarschaft bleibt trotzdem bis zu 40 s lang `Full`: Jeder Router wartet ab dem letzten
+  akzeptierten Hello das damals gültige Dead-Intervall ab (40 s), auch derjenige, der schon das
+  neue ({dead} s) hat. Dann bricht sie auf beiden Seiten zusammen, und der Verkehr `m1`–`m4`
+  läuft trotz seiner Kosten wieder über `l14`; wer das andere Ende innerhalb dieser 40 s
+  konfiguriert, vermeidet die Unterbrechung. Beide Enden konfiguriert: Nachbarschaft `Full`,
+  `show ip ospf interface eth2` auf `r4` zeigt `Hello {hello}s, Dead {dead}s` an.
 - Harte Unterbrechung (`ip link set eth2 down` auf `r4`): `r4` weiß es sofort, flutet ein neues
   LSA über `l14`, und alle Router berechnen neu: Der `ping` verliert nichts oder höchstens ein
   Echo und läuft von nun an über `l14`.
 - Stiller Ausfall (`netem loss 100%` auf `eth2` von `r4`): Das Interface bleibt aktiv, und `r4`
-  sendet den Verkehr von `m4` weiterhin über `eth2`, wo er verloren geht. Nichts meldet den
+  sendet den Verkehr von `m4` weiterhin über `eth2`, wo er verloren geht; nach einigen Sekunden
+  zeigt `ping` außerdem Zeilen `From r4 … Destination Host Unreachable`: Die ARP-Anfragen von
+  `r4` an `r2` gehen ebenfalls über `eth2` hinaus und bleiben unbeantwortet. Nichts meldet den
   Ausfall: `r2`, der die Hellos von `r4` nicht mehr empfängt, erklärt ihn erst nach Ablauf des
   Dead-Intervalls für tot (`show ip ospf neighbor` auf `r2`: Die *Dead Time* von `r4` zählt bis
   null herunter). Seine eigenen Hellos, die `r4` weiterhin erreichen, führen `r4` dann nicht mehr
