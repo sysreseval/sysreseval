@@ -30,7 +30,7 @@ from SRE.lib_sre import Data0, NetScheme0, Grade0, sre_state, make_tr, no_tr
 from SRE.lib_sre import info_subtitle, info_toc, instructor
 from ips import random_ipv4networks, random_ips_from_topology
 from net_config import set_net_config_entry, set_ip_forward, get_net_config_from_topology
-from state_helpers import restore_network_state, save_network_state
+from state_helpers import restore_firewall, save_firewall
 import firewall
 import hidden_mirror
 
@@ -1085,18 +1085,18 @@ pas jusqu'à la chaîne, ou c'est la politique qui l'a détruit. La trace
 
     @sre_state(user_allowed=False)
     def save(self):
-        """The work of the students is the ruleset loaded in the kernel of srv (the grade reads it,
-        never /etc/nftables.conf): it is recorded whole, with its counters and the elements of its
-        sets.  The clients carry nothing of theirs, and the hidden clone of srv is loaded again at
-        each evaluation."""
-        save_network_state(self, "srv", nft_ruleset=True)
+        """The work of the students is the firewall loaded in the kernel of srv (the grade reads it,
+        never /etc/nftables.conf): nftables and iptables, recorded with the counters and the
+        elements of the sets.  The clients carry nothing of theirs, and the hidden clone of srv is
+        loaded again at each evaluation."""
+        save_firewall(self, "srv")
 
     @sre_state(user_allowed=False)
     def restore(self):
-        """The configuration of the start, then (step 2) the recorded ruleset of srv in place of the
-        empty one."""
+        """The configuration of the start, then (step 2) the recorded firewall of srv in place of the
+        empty one; the record is removed."""
         self._start_config()
-        restore_network_state(self, "srv", step=2)
+        restore_firewall(self, "srv", step=2)
 
     def _start_config(self):
         """What the machines need at start, set again by restore(): a save keeps files only (no

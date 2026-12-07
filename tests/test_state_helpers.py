@@ -898,9 +898,9 @@ import os  # noqa: E402
 import shlex  # noqa: E402
 
 from state_helpers import (  # noqa: E402
-    SAVED_NETWORK_DIR, restore_files_cmd, restore_network_state, restore_nft_ruleset_cmd, restore_nft_tables_cmd,
-    restore_routes_cmd, restore_sysctls_cmd, save_files_cmd, save_network_state, save_nft_ruleset_cmd,
-    save_nft_table_cmd, save_routes_cmd, save_sysctls_cmd,
+    SAVED_FIREWALL_DIR, SAVED_NETWORK_DIR, restore_files_cmd, restore_firewall, restore_firewall_cmd,
+    restore_network_state, restore_nft_tables_cmd, restore_routes_cmd, restore_sysctls_cmd, save_files_cmd,
+    save_firewall, save_firewall_cmd, save_network_state, save_nft_table_cmd, save_routes_cmd, save_sysctls_cmd,
 )
 
 # What the stand-ins of ip, sysctl, nft and mount do: they answer from files of $FAKE and
@@ -934,8 +934,11 @@ if [ "$1 $2" = "list ruleset" ]; then
     [ ! -f "$FAKE/no-nft" ] || { echo "Error: cache initialization failed" >&2; exit 1; }
     cat "$FAKE/ruleset" 2>/dev/null; exit 0
 fi
+if [ "$1 $2" = "list tables" ]; then cat "$FAKE/tables" 2>/dev/null; exit 0; fi
+if [ "$1 $2" = "flush ruleset" ]; then echo "nft flush ruleset" >> "$FAKE/log"; exit 0; fi
+if [ "$1 $2" = "delete chain" ]; then echo "nft delete chain $3 $4 $5" >> "$FAKE/log"; exit 0; fi
 if [ "$1" = -f ]; then
-    if grep -q refused "$2"; then echo "Error: syntax error" >&2; exit 1; fi
+    if grep -q -e refused -e 'xt match' "$2"; then echo "Error: unsupported xtables compat expression" >&2; exit 1; fi
     echo "nft -f: $(tr '\\n' ';' < "$2")" >> "$FAKE/log"; exit 0
 fi
 echo "unexpected: nft $*" >> "$FAKE/log"; exit 9
@@ -1089,50 +1092,6 @@ class TestSavedNetworkState:
         with pytest.raises((ValueError, TypeError)):
             save_nft_table_cmd(table)
 
-    def test_the_whole_ruleset_is_recorded_after_a_flush(self, fake):
-        """The students of the firewall labs name their tables as they like: the whole ruleset is
-        recorded, as a file that replaces whatever the restored machine has."""
-        (fake.dir / 'ruleset').write_text(_TABLE + _RULESET_TAIL)
-        assert fake(save_nft_ruleset_cmd(str(fake.saved))).returncode == 0
-        record = fake.saved / 'ruleset.nft'
-        assert record.read_text() == 'flush ruleset\n' + _TABLE + _RULESET_TAIL
-        assert fake(restore_nft_ruleset_cmd(str(fake.saved))).returncode == 0
-        assert fake.log() == ['nft -f: ' + record.read_text().replace('\n', ';')]
-
-    def test_an_empty_ruleset_is_recorded_as_a_flush(self, fake):
-        """m4 of nftables-filter1 starts empty: saved before any rule, it comes back empty, not with
-        what the restored container holds (the nat table of Docker's embedded DNS)."""
-        assert fake(save_nft_ruleset_cmd(str(fake.saved))).returncode == 0
-        assert (fake.saved / 'ruleset.nft').read_text() == 'flush ruleset\n'
-
-    def test_a_ruleset_nft_cannot_list_leaves_no_record(self, fake):
-        (fake.dir / 'no-nft').write_text('')
-        assert fake(save_nft_ruleset_cmd(str(fake.saved))).returncode == 0
-        assert list(fake.saved.iterdir()) == []
-        assert fake(restore_nft_ruleset_cmd(str(fake.saved))).returncode == 0 and fake.log() == []
-
-    def test_a_refused_ruleset_is_reported(self, fake):
-        fake.saved.mkdir()
-        (fake.saved / 'ruleset.nft').write_text('flush ruleset\nrefused\n')
-        result = fake(restore_nft_ruleset_cmd(str(fake.saved)))
-        assert result.returncode == 1 and fake.log() == []
-
-    def test_the_tables_are_loaded_on_top_of_the_ruleset(self, fake):
-        """The ruleset starts with `flush ruleset`: loaded after a table, it would remove it."""
-        (fake.dir / 'ruleset').write_text('table inet filter {\n}\n')
-        (fake.dir / 'table-ip-ttlfw').write_text(_TABLE)
-        s = _make_bare()
-        save_network_state(s, 'host', nft_ruleset=True, nft_tables=['ttlfw'], directory=str(fake.saved))
-        for command in _cmd_ops(s, 'host'):
-            assert fake(command).returncode == 0, command
-        restore_network_state(s, 'host', step=2, directory=str(fake.saved))
-        for command in _cmd_ops(s, 'host', step=2):
-            assert fake(command).returncode == 0, command
-        log = [line for line in fake.log() if line.startswith('nft -f: ')]
-        assert log == ['nft -f: flush ruleset;table inet filter {;};',
-                       'nft -f: table ip ttlfw;delete table ip ttlfw;' + _TABLE.replace('\n', ';')]
-        assert not fake.saved.exists()                  # the record is removed
-
     def test_files_are_recorded_and_written_back_in_place(self, fake, tmp_path):
         """/etc/hosts and /etc/resolv.conf are left out of a save, and under Docker they are mounts:
         written back with `cat >`, the file keeps its inode (a mount cannot be replaced)."""
@@ -1168,8 +1127,7 @@ class TestSavedNetworkState:
 
     @pytest.mark.parametrize('command', [
         save_routes_cmd(), restore_routes_cmd(), save_sysctls_cmd(['net.ipv4.ip_default_ttl']), restore_sysctls_cmd(),
-        save_nft_table_cmd('ttlfw'), restore_nft_tables_cmd(), save_nft_ruleset_cmd(), restore_nft_ruleset_cmd(),
-        save_files_cmd(['/etc/hosts', '/etc/resolv.conf']), restore_files_cmd()])
+        save_nft_table_cmd('ttlfw'), restore_nft_tables_cmd(), save_files_cmd(['/etc/hosts', '/etc/resolv.conf']), restore_files_cmd()])
     def test_commands_parse_as_sh(self, command):
         assert subprocess.run(['sh', '-n', '-c', command]).returncode == 0
         assert SAVED_NETWORK_DIR in command
@@ -1183,13 +1141,13 @@ class TestSavedNetworkState:
             save_nft_table_cmd('ttlfw'), save_nft_table_cmd(('inet', 'filter'))]
         restore_network_state(s, 'host', step=2)
         # every record is put back when there is one: the restore does not know what the save recorded
-        assert _cmd_ops(s, 'host', step=2) == [restore_nft_ruleset_cmd(), restore_nft_tables_cmd(), restore_sysctls_cmd(),
-                                               restore_routes_cmd(), restore_files_cmd(), f"rm -rf {SAVED_NETWORK_DIR}"]
+        assert _cmd_ops(s, 'host', step=2) == [restore_nft_tables_cmd(), restore_sysctls_cmd(), restore_routes_cmd(),
+                                               restore_files_cmd(), f"rm -rf {SAVED_NETWORK_DIR}"]
 
-    def test_save_of_the_whole_ruleset_and_of_files(self):
+    def test_save_of_files(self):
         s = _make_bare()
-        save_network_state(s, 'host', nft_ruleset=True, files=('/etc/hosts', '/etc/resolv.conf'))
-        assert _cmd_ops(s, 'host') == [f"rm -rf {SAVED_NETWORK_DIR}", save_routes_cmd(), save_nft_ruleset_cmd(),
+        save_network_state(s, 'host', files=('/etc/hosts', '/etc/resolv.conf'))
+        assert _cmd_ops(s, 'host') == [f"rm -rf {SAVED_NETWORK_DIR}", save_routes_cmd(),
                                        save_files_cmd(['/etc/hosts', '/etc/resolv.conf'])]
 
     def test_save_of_a_machine_with_routes_only(self):
@@ -1214,6 +1172,253 @@ from state_helpers import (  # noqa: E402
 def _gnu_find():
     probe = subprocess.run(['find', '.', '-maxdepth', '0', '-printf', '%m'], capture_output=True, text=True)
     return probe.returncode == 0 and probe.stdout.strip().isdigit()
+
+
+# What the stand-ins of iptables-{nft,legacy}-{save,restore} and ip6tables-… do: a save prints
+# $FAKE/<its name>, a restore logs what it is given ("<its name>: line;line;…"), or fails when
+# $FAKE/<its name>-fails exists.
+_FAKE_IPTABLES = """#!/bin/sh
+name=$(basename "$0")
+[ "$1" = -c ] || { echo "unexpected: $name $*" >> "$FAKE/log"; exit 9; }
+case "$name" in
+    *-save) cat "$FAKE/$name" 2>/dev/null;;
+    *-restore)
+        if [ -f "$FAKE/$name-fails" ]; then cat > /dev/null; echo "$name: line 2 failed" >&2; exit 1; fi
+        echo "$name: $(tr '\\n' ';')" >> "$FAKE/log";;
+esac
+"""
+_IPTABLES_PROGRAMS = tuple(f"{tool}-{engine}-{op}" for tool in ('iptables', 'ip6tables') for engine in ('nft', 'legacy')
+                           for op in ('save', 'restore'))
+
+# `nft list ruleset` of a nat router of nftables-nat with an iptables rule using an extension: nft
+# lists it, and refuses the listing (measured in base13 1.38, nftables 1.1.3, iptables 1.8.11)
+_NAT_TABLE = ('table ip nat {\n\tchain postrouting {\n\t\ttype nat hook postrouting priority srcnat; policy accept;\n'
+              '\t\tip saddr 10.0.1.0/24 oifname "eth1" masquerade\n\t}\n}\n')
+_XT_TABLE = ('# Warning: table ip filter is managed by iptables-nft, do not touch!\ntable ip filter {\n\tchain INPUT {\n'
+             '\t\ttype filter hook input priority filter; policy accept;\n'
+             '\t\ttcp dport 9999 xt match "recent" counter packets 0 bytes 0 log prefix "t: "\n\t}\n}\n')
+_INET_TABLE = ('table inet filter {\n\tchain input {\n\t\ttype filter hook input priority filter; policy drop;\n'
+               '\t\tct state established,related accept\n\t}\n}\n')
+# iptables-nft-save -c of that router: the rules of iptables, and an empty section for the nft table
+# `ip nat` it cannot read (its chains are not those of iptables)
+_IPT_NFT_SAVE = """# Generated by iptables-nft-save v1.8.11 (nf_tables) on Mon Dec  7 17:16:10 2026
+*filter
+:INPUT ACCEPT [0:0]
+:FORWARD ACCEPT [0:0]
+:OUTPUT ACCEPT [0:0]
+[0:0] -A INPUT -p tcp -m tcp --dport 9999 -m recent --set --name t --mask 255.255.255.255 --rsource -j LOG --log-prefix "t: "
+COMMIT
+# Completed on Mon Dec  7 17:16:10 2026
+# Table `nat' contains incompatible base-chains, use 'nft' tool to list them.
+# Generated by iptables-nft-save v1.8.11 (nf_tables) on Mon Dec  7 17:16:10 2026
+*nat
+:PREROUTING ACCEPT [0:0]
+:INPUT ACCEPT [0:0]
+:OUTPUT ACCEPT [0:0]
+:POSTROUTING ACCEPT [0:0]
+COMMIT
+# Completed on Mon Dec  7 17:16:10 2026
+"""
+_IPT_NFT_KEPT = """*filter
+:INPUT ACCEPT [0:0]
+:FORWARD ACCEPT [0:0]
+:OUTPUT ACCEPT [0:0]
+[0:0] -A INPUT -p tcp -m tcp --dport 9999 -m recent --set --name t --mask 255.255.255.255 --rsource -j LOG --log-prefix "t: "
+COMMIT
+"""
+_IPT_LEGACY_SAVE = """# Generated by iptables-save v1.8.11 on Mon Dec  7 17:16:10 2026
+*filter
+:INPUT ACCEPT [0:0]
+:FORWARD ACCEPT [0:0]
+:OUTPUT ACCEPT [0:0]
+[0:0] -A INPUT -p tcp -m tcp --dport 9997 -j DROP
+COMMIT
+# Completed on Mon Dec  7 17:16:10 2026
+"""
+# the rules Docker's embedded DNS leaves in a container, here in the legacy engine
+_DOCKER_DNS_SAVE = """*nat
+:PREROUTING ACCEPT [0:0]
+:INPUT ACCEPT [0:0]
+:OUTPUT ACCEPT [0:0]
+:POSTROUTING ACCEPT [0:0]
+:DOCKER_OUTPUT - [0:0]
+:DOCKER_POSTROUTING - [0:0]
+[0:0] -A OUTPUT -d 127.0.0.11/32 -j DOCKER_OUTPUT
+[0:0] -A POSTROUTING -d 127.0.0.11/32 -j DOCKER_POSTROUTING
+[0:0] -A DOCKER_OUTPUT -d 127.0.0.11/32 -p tcp -m tcp --dport 53 -j DNAT --to-destination 127.0.0.11:41543
+[0:0] -A DOCKER_POSTROUTING -s 127.0.0.11/32 -p tcp -m tcp --sport 41543 -j SNAT --to-source :53
+COMMIT
+"""
+
+
+class TestSavedFirewall:
+    """The firewall of a machine across a save: the whole nftables ruleset, each of its tables, the
+    rules of iptables and ip6tables with both engines.  The commands are run here by sh, against
+    stand-ins of nft and of the iptables programs, with a PATH that holds no other firewall program
+    (a Linux test host has the real ones in /usr/sbin)."""
+
+    @pytest.fixture
+    def machine(self, tmp_path):
+        programs = tmp_path / 'bin'
+        programs.mkdir()
+        state = tmp_path / 'kernel'
+        state.mkdir()
+
+        class Machine:
+            dir = state
+            saved = tmp_path / 'saved firewall'        # a space: the paths are quoted
+
+            def install(self, *names):
+                for name in names:
+                    script = _FAKE_PROGRAMS['nft'] if name == 'nft' else _FAKE_IPTABLES
+                    (programs / name).write_text(script)
+                    (programs / name).chmod(0o755)
+
+            def __call__(self, command):
+                return subprocess.run(['sh', '-c', command], capture_output=True, text=True, env=dict(
+                    os.environ, FAKE=str(state), PATH=f'{programs}{os.pathsep}/usr/bin{os.pathsep}/bin'))
+
+            def log(self):
+                return (state / 'log').read_text().splitlines() if (state / 'log').exists() else []
+
+            def ruleset(self, *tables):
+                """The kernel holds these tables (text, family, name): listed whole and one by one."""
+                (state / 'ruleset').write_text(''.join(text for text, _f, _n in tables))
+                (state / 'tables').write_text(''.join(f"table {f} {n}\n" for _t, f, n in tables))
+                for text, family, name in tables:
+                    (state / f'table-{family}-{name}').write_text(text)
+
+        m = Machine()
+        m.install('nft', *_IPTABLES_PROGRAMS)
+        return m
+
+    def save(self, machine):
+        result = machine(save_firewall_cmd(str(machine.saved)))
+        assert result.returncode == 0, result.stderr
+        return sorted(str(p.relative_to(machine.saved)) for p in machine.saved.rglob('*') if p.is_file())
+
+    def test_a_ruleset_nft_reads_back_is_loaded_alone(self, machine):
+        """The usual case, the four nftables labs: one transaction, nothing else (iptables-nft rules
+        without extension are part of it), and the record removed."""
+        machine.ruleset((_INET_TABLE, 'inet', 'filter'), (_NAT_TABLE, 'ip', 'nat'))
+        (machine.dir / 'iptables-nft-save').write_text(_IPT_NFT_SAVE.replace(' -m recent --set --name t'
+                                                                              ' --mask 255.255.255.255 --rsource', ''))
+        assert self.save(machine) == ['iptables-nft.rules', 'ruleset.nft', 'tables/1', 'tables/2']
+        ruleset = (machine.saved / 'ruleset.nft').read_text()
+        assert ruleset == 'flush ruleset\n' + _INET_TABLE + _NAT_TABLE
+        assert (machine.saved / 'tables' / '2').read_text() == 'table ip nat\ndelete table ip nat\n' + _NAT_TABLE
+        result = machine(restore_firewall_cmd(str(machine.saved)))
+        assert result.returncode == 0, result.stderr
+        assert machine.log() == ['nft -f: ' + ruleset.replace('\n', ';')]
+        assert not machine.saved.exists()
+
+    def test_a_rule_using_an_extension_of_iptables(self, machine):
+        """nft refuses the whole ruleset: it is emptied, iptables-nft rebuilds its table, then each
+        table nft can read replaces what is there (the nft table `ip nat` was in no iptables record:
+        its empty section is not kept, and restored it would have added the chains of iptables).
+        iptables-nft-restore gives the table it rebuilds every default chain: the OUTPUT chain the
+        table did not have is removed (seen live on s03: an empty `chain OUTPUT` after the restore)."""
+        machine.ruleset((_INET_TABLE, 'inet', 'filter'), (_NAT_TABLE, 'ip', 'nat'), (_XT_TABLE, 'ip', 'filter'))
+        (machine.dir / 'iptables-nft-save').write_text(_IPT_NFT_SAVE)
+        assert self.save(machine) == ['iptables-nft.rules', 'ruleset.nft', 'tables/1', 'tables/2', 'tables/3']
+        assert (machine.saved / 'iptables-nft.rules').read_text() == _IPT_NFT_KEPT
+        # the table as iptables-nft-restore makes it again in the restored machine
+        (machine.dir / 'table-ip-filter').write_text(_XT_TABLE.replace(
+            '\n}\n', '\n\n\tchain OUTPUT {\n\t\ttype filter hook output priority filter; policy accept;\n\t}\n}\n'))
+        result = machine(restore_firewall_cmd(str(machine.saved)))
+        assert result.returncode == 0, result.stderr
+        assert machine.log() == ['nft flush ruleset',
+                                 'iptables-nft-restore: ' + _IPT_NFT_KEPT.replace('\n', ';'),
+                                 'nft -f: table inet filter;delete table inet filter;' + _INET_TABLE.replace('\n', ';'),
+                                 'nft -f: table ip nat;delete table ip nat;' + _NAT_TABLE.replace('\n', ';'),
+                                 'nft delete chain ip filter OUTPUT']
+        assert not machine.saved.exists()
+
+    def test_a_table_nft_refuses_that_no_iptables_record_holds(self, machine):
+        broken = _INET_TABLE.replace('ct state', 'refused ct state')
+        machine.ruleset((broken, 'inet', 'filter'), (_NAT_TABLE, 'ip', 'nat'), (_XT_TABLE, 'ip', 'filter'))
+        (machine.dir / 'iptables-nft-save').write_text(_IPT_NFT_SAVE)
+        self.save(machine)
+        result = machine(restore_firewall_cmd(str(machine.saved)))
+        assert result.returncode == 1
+        assert machine.log()[-1] == 'nft -f: table ip nat;delete table ip nat;' + _NAT_TABLE.replace('\n', ';')
+        assert not machine.saved.exists()
+
+    def test_an_iptables_restore_that_fails_is_reported(self, machine):
+        machine.ruleset((_XT_TABLE, 'ip', 'filter'))
+        (machine.dir / 'iptables-nft-save').write_text(_IPT_NFT_SAVE)
+        self.save(machine)
+        (machine.dir / 'iptables-nft-restore-fails').write_text('')
+        result = machine(restore_firewall_cmd(str(machine.saved)))
+        assert result.returncode == 1 and 'line 2 failed' in result.stderr
+        assert machine.log() == ['nft flush ruleset']
+        assert not machine.saved.exists()
+
+    @pytest.mark.parametrize('with_extension', [False, True])
+    def test_the_legacy_rules_come_back_in_both_cases(self, machine, with_extension):
+        """iptables-legacy rules never show in nft: they are restored whatever happened to the ruleset."""
+        machine.ruleset((_XT_TABLE if with_extension else _INET_TABLE, 'ip' if with_extension else 'inet', 'filter'))
+        (machine.dir / 'iptables-nft-save').write_text(_IPT_NFT_SAVE if with_extension else '')
+        (machine.dir / 'iptables-legacy-save').write_text(_IPT_LEGACY_SAVE)
+        self.save(machine)
+        kept = ''.join(line + '\n' for line in _IPT_LEGACY_SAVE.splitlines() if not line.startswith('#'))
+        assert (machine.saved / 'iptables-legacy.rules').read_text() == kept
+        result = machine(restore_firewall_cmd(str(machine.saved)))
+        assert result.returncode == 0, result.stderr
+        assert machine.log()[-1] == 'iptables-legacy-restore: ' + kept.replace('\n', ';')
+        assert not machine.saved.exists()
+
+    def test_what_holds_nothing_is_not_recorded(self, machine):
+        """An empty section (the default chains, policy ACCEPT), and the rules of Docker's embedded
+        DNS, which would point at the port of the old container, are not recorded."""
+        machine.ruleset()
+        empty = '*filter\n:INPUT ACCEPT [0:0]\n:FORWARD ACCEPT [0:0]\n:OUTPUT ACCEPT [0:0]\nCOMMIT\n'
+        (machine.dir / 'iptables-nft-save').write_text(_IPT_NFT_SAVE.split('# Table `nat')[1].join(['# Table `nat', '']))
+        (machine.dir / 'iptables-legacy-save').write_text(_DOCKER_DNS_SAVE + empty)
+        (machine.dir / 'ip6tables-nft-save').write_text(empty)
+        assert self.save(machine) == ['ruleset.nft']
+        assert (machine.saved / 'ruleset.nft').read_text() == 'flush ruleset\n'     # an empty ruleset comes back empty
+
+    def test_the_sections_kept(self, machine):
+        """A section is kept when it holds a rule, a chain of the user or a policy other than ACCEPT;
+        a rule of the student beside those of Docker keeps its section whole."""
+        machine.ruleset()
+        user_chain = '*filter\n:INPUT ACCEPT [0:0]\n:logdrop - [0:0]\nCOMMIT\n'
+        policy = '*mangle\n:PREROUTING DROP [0:0]\n:OUTPUT ACCEPT [0:0]\nCOMMIT\n'
+        mixed = _DOCKER_DNS_SAVE.replace('COMMIT', '[0:0] -A OUTPUT -p tcp -m tcp --dport 25 -j REDIRECT --to-ports 2525\nCOMMIT')
+        (machine.dir / 'ip6tables-legacy-save').write_text('# comment\n' + user_chain + policy + mixed)
+        assert self.save(machine) == ['ip6tables-legacy.rules', 'ruleset.nft']
+        assert (machine.saved / 'ip6tables-legacy.rules').read_text() == user_chain + policy + mixed
+
+    def test_without_firewall_programs(self, machine, tmp_path):
+        for name in ('nft',) + _IPTABLES_PROGRAMS:
+            (tmp_path / 'bin' / name).unlink()
+        assert self.save(machine) == []
+        result = machine(restore_firewall_cmd(str(machine.saved)))
+        assert result.returncode == 0 and machine.log() == [] and not machine.saved.exists()
+
+    def test_no_record_changes_nothing(self, machine):
+        result = machine(restore_firewall_cmd(str(machine.saved)))
+        assert result.returncode == 0 and machine.log() == []
+
+    def test_a_dynamic_set_is_recorded_with_its_elements(self, machine):
+        tail = ('table inet filter {\n\tset banned {\n\t\ttype ipv4_addr\n\t\tsize 65535\n\t\tflags dynamic,timeout\n'
+                '\t\ttimeout 1m\n\t\telements = { 10.0.1.51 expires 57s992ms }\n\t}\n}\n')
+        machine.ruleset((tail, 'inet', 'filter'))
+        self.save(machine)
+        assert 'elements = { 10.0.1.51 expires 57s992ms }' in (machine.saved / 'ruleset.nft').read_text()
+
+    @pytest.mark.parametrize('command', [save_firewall_cmd(), restore_firewall_cmd()])
+    def test_commands_parse_as_sh(self, command):
+        assert subprocess.run(['sh', '-n', '-c', command]).returncode == 0
+        assert SAVED_FIREWALL_DIR in command and '\n' not in command
+
+    def test_the_helpers_of_the_states(self):
+        s = _make_bare()
+        save_firewall(s, 'fw', step=3)
+        assert _cmd_ops(s, 'fw', step=3) == [save_firewall_cmd()]
+        restore_firewall(s, 'fw', step=2)
+        assert _cmd_ops(s, 'fw', step=2) == [restore_firewall_cmd()]
 
 
 class TestSavedDirectories:

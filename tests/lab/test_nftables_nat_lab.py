@@ -887,13 +887,10 @@ def test_english_identifiers(lab, data, tmp_pub_dir):
 
 import base64  # noqa: E402
 
-from state_helpers import (  # noqa: E402
-    SAVED_NETWORK_DIR, restore_files_cmd, restore_nft_ruleset_cmd, restore_nft_tables_cmd, restore_routes_cmd,
-    restore_sysctls_cmd, save_nft_ruleset_cmd, save_routes_cmd,
-)
+from state_helpers import restore_firewall_cmd, save_firewall_cmd  # noqa: E402
 
-_RESTORE_CMDS = [restore_nft_ruleset_cmd(), restore_nft_tables_cmd(), restore_sysctls_cmd(), restore_routes_cmd(),
-                 restore_files_cmd(), f"rm -rf {SAVED_NETWORK_DIR}"]
+# the firewall (nftables and iptables), its record removed
+_RESTORE_CMDS = [restore_firewall_cmd()]
 
 
 def _shape(ops):
@@ -915,7 +912,7 @@ class TestSaveRestore:
         ops = _state_ops(lab.NetScheme(data=data, running_lab_name=_running_name()), 'save')
         assert set(ops) == {(1, r) for r in lab.ROUTERS}       # neither the hosts nor the clones
         for r in lab.ROUTERS:
-            assert _cmds(ops, 1, r) == [f"rm -rf {SAVED_NETWORK_DIR}", save_routes_cmd(), save_nft_ruleset_cmd()], r
+            assert _cmds(ops, 1, r) == [save_firewall_cmd()], r
             assert not _files(ops, 1, r)
         # every router starts with an empty ruleset: none holds the nat table of Docker's DNS when saved
         initial = _state_ops(lab.NetScheme(data=data, running_lab_name=_running_name()), 'initial')

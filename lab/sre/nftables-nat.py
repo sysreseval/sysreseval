@@ -40,7 +40,7 @@ from SRE.lib_sre import Data0, NetScheme0, Grade0, sre_state, make_tr, no_tr
 from SRE.lib_sre import info_subtitle, info_toc, instructor
 from ips import random_ipv4networks, random_ipv4s, random_ips_from_topology
 from net_config import set_net_config_entry, set_ip_forward, set_sysctl, get_net_config_from_topology
-from state_helpers import restore_network_state, save_network_state
+from state_helpers import restore_firewall, save_firewall
 import firewall
 import hidden_mirror
 
@@ -1246,21 +1246,21 @@ table ip filter {
 
     @sre_state(user_allowed=False)
     def save(self):
-        """The work of the students is the ruleset loaded in the kernel of the six routers (the
-        grade probes it on their clones, never reading /etc/nftables.conf): the whole ruleset of each
-        router is recorded, with its counters.  The hosts carry nothing of theirs, and the hidden
-        clones are loaded again at each evaluation."""
+        """The work of the students is the firewall loaded in the kernel of the six routers (the
+        grade probes it on their clones, never reading /etc/nftables.conf): the firewall of each
+        router, nftables and iptables, is recorded with its counters.  The hosts carry nothing of
+        theirs, and the hidden clones are loaded again at each evaluation."""
         for router in ROUTERS:
-            save_network_state(self, router, nft_ruleset=True)
+            save_firewall(self, router)
 
     @sre_state(user_allowed=False)
     def restore(self):
         """The configuration of the start without writing /etc/nftables.conf, then (step 2) the
-        recorded ruleset of each router in place of the given one (a rule the student had removed
-        stays removed; a record nft refuses leaves the router as it starts)."""
+        recorded firewall of each router in place of the given rules (a rule the student had
+        removed stays removed); the records are removed."""
         self._start_config(given_file=False)
         for router in ROUTERS:
-            restore_network_state(self, router, step=2)
+            restore_firewall(self, router, step=2)
 
     def _apply_reference(self, router: str):
         """The reference file of *router* written and loaded (the other routers untouched)."""

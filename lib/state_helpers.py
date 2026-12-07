@@ -501,8 +501,8 @@ def forget_saved_daemons(net_scheme: NetScheme0, machine: str, step: int = 1,
 # save() records it in files of the machine (save_network_state); restore() puts it back once
 # the lab has redone its own configuration, on a later step (restore_network_state), and the
 # record is removed.  IPv4 routes only.  Not kept: the addresses, the neighbour tables, the
-# rules of a table that is not named (unless the whole ruleset is recorded).  Files a save
-# leaves out (/etc/hosts, /etc/resolv.conf) can be recorded too and written back in place.
+# rules of a table that is not named (save_firewall() below records the whole firewall).  Files
+# a save leaves out (/etc/hosts, /etc/resolv.conf) can be recorded too and written back in place.
 
 SAVED_NETWORK_DIR = '/var/lib/sre_saved_network'
 
@@ -627,28 +627,6 @@ def restore_nft_tables_cmd(directory: str = SAVED_NETWORK_DIR) -> str:
     return f'( rc=0; for f in {d}/nft-*; do [ ! -f "$f" ] || nft -f "$f" || rc=1; done; exit $rc )'
 
 
-_RULESET_RECORD = 'ruleset.nft'     # outside the nft-* names of the tables
-
-
-def save_nft_ruleset_cmd(directory: str = SAVED_NETWORK_DIR) -> str:
-    """The command recording the whole ruleset of nftables, whatever its tables are named, with
-    what its counters have counted and the elements of its sets: a file that starts with
-    `flush ruleset`, so that `nft -f` replaces whatever ruleset the machine has (an empty ruleset
-    is recorded as that line alone).  It is the unit the hidden-mirror grading of the firewall
-    labs loads on a clone.  No record when nft cannot list the ruleset."""
-    d = shlex.quote(directory)
-    f = f"{d}/{_RULESET_RECORD}"
-    return (f"mkdir -p {d} && {{ echo 'flush ruleset'; nft list ruleset; }} > {f} 2>/dev/null "
-            f"|| rm -f {f}; true")
-
-
-def restore_nft_ruleset_cmd(directory: str = SAVED_NETWORK_DIR) -> str:
-    """The command loading the recorded ruleset in place of the one the lab has just made, in one
-    transaction: a refused file (status 1) changes nothing.  Nothing is done without a record."""
-    f = f"{shlex.quote(directory)}/{_RULESET_RECORD}"
-    return f"[ ! -f {f} ] || nft -f {f}"
-
-
 _FILE_PATH_RE = re.compile(r'(/[A-Za-z0-9_.+-]+)+')
 
 
@@ -687,20 +665,18 @@ def restore_files_cmd(directory: str = SAVED_NETWORK_DIR) -> str:
             "for p in $(find . -type f); do cat \"$p\" > \"${p#.}\" || rc=1; done; exit $rc )")
 
 
-def save_network_state(net_scheme: NetScheme0, machine: str, sysctls=(), nft_tables=(), nft_ruleset: bool = False,
-                       files=(), step: int = 1, directory: str = SAVED_NETWORK_DIR) -> None:
+def save_network_state(net_scheme: NetScheme0, machine: str, sysctls=(), nft_tables=(), files=(), step: int = 1,
+                       directory: str = SAVED_NETWORK_DIR) -> None:
     """Record on *machine* what a save does not keep of its network (call it from the save()
     state): its IPv4 routes, the kernel parameters *sysctls*, the tables *nft_tables* of
-    nftables (names of `ip` tables, or `(family, name)` pairs) with their counters, the whole
-    ruleset with *nft_ruleset* (whatever the students named their tables), and the *files* a
-    save leaves out (`/etc/hosts`, `/etc/resolv.conf`)."""
+    nftables (names of `ip` tables, or `(family, name)` pairs) with their counters, and the
+    *files* a save leaves out (`/etc/hosts`, `/etc/resolv.conf`).  The whole firewall, whatever
+    its tables are named and iptables included: save_firewall()."""
     d = shlex.quote(directory)
     net_scheme.cmd(machine, f"rm -rf {d}", step=step)       # nothing of an earlier save
     net_scheme.cmd(machine, save_routes_cmd(directory), step=step)
     if sysctls:
         net_scheme.cmd(machine, save_sysctls_cmd(sysctls, directory), step=step)
-    if nft_ruleset:
-        net_scheme.cmd(machine, save_nft_ruleset_cmd(directory), step=step)
     for table in nft_tables:
         net_scheme.cmd(machine, save_nft_table_cmd(table, directory), step=step)
     if files:
@@ -753,12 +729,125 @@ def restore_network_state(net_scheme: NetScheme0, machine: str, step: int = 1,
                           directory: str = SAVED_NETWORK_DIR) -> None:
     """Put back on *machine* what save_network_state() recorded, then remove the record.  Call
     it from restore() on a step after the one that redoes the configuration of the lab: the
-    routes need the addresses, a ruleset or a table loaded here replaces the one the lab has
-    made (the tables on top of the ruleset), a file is written over the one the lab wrote.  A
-    machine without a record (a save file older than the record) is left as the lab made it."""
-    net_scheme.cmd(machine, restore_nft_ruleset_cmd(directory), step=step)
+    routes need the addresses, a table loaded here replaces the one the lab has made, a file is
+    written over the one the lab wrote.  A machine without a record (a save file older than the
+    record) is left as the lab made it."""
     net_scheme.cmd(machine, restore_nft_tables_cmd(directory), step=step)
     net_scheme.cmd(machine, restore_sysctls_cmd(directory), step=step)
     net_scheme.cmd(machine, restore_routes_cmd(directory), step=step)
     net_scheme.cmd(machine, restore_files_cmd(directory), step=step)
     net_scheme.cmd(machine, f"rm -rf {shlex.quote(directory)}", step=step)
+
+
+# ---------------------------------------------------------------------------
+# The firewall of a machine across `sre save` / `sre restore`: nftables and iptables
+# ---------------------------------------------------------------------------
+# The rules of a firewall live in the kernel: a save, which captures files, keeps none of them.
+# save() records them in a directory of the machine (save_firewall); restore() loads them again
+# once the lab has redone its own configuration, then removes the record (restore_firewall).
+# What is recorded (measured in sysreseval/base13:1.38, nftables 1.1.3, iptables 1.8.11):
+# - the whole nftables ruleset, as `nft -f` takes it back in one transaction, and each of its
+#   tables on its own;
+# - the rules of iptables, with both engines.  `iptables` is iptables-nft: its rules are nft
+#   tables (`ip filter` with INPUT…), and nft lists a rule that uses an extension of iptables
+#   (`-m recent`, `-j LOG`…) as `xt match "recent"`, which `nft -f` refuses ("unsupported xtables
+#   compat expression"): one such rule and the whole ruleset is refused.  iptables-legacy rules
+#   never show in nft.
+# The record of a save is left in the machines of the project that was saved (no lab code runs
+# after the capture); the next save replaces it.
+
+SAVED_FIREWALL_DIR = '/var/lib/sre_saved_firewall'
+
+_IPTABLES_TOOLS = ('iptables', 'ip6tables')
+_IPTABLES_ENGINES = ('nft', 'legacy')
+
+# What is kept of a `*-save -c` output: the sections (`*table` … `COMMIT`) that hold something,
+# a rule, a chain of the user or a policy other than ACCEPT, the comments left out.  Rules and
+# chains of Docker's embedded DNS (DOCKER_OUTPUT, DOCKER_POSTROUTING) do not count: put back in a
+# new container they would point at the port of the old one.  iptables-nft-save also prints an
+# empty section (the default chains) for an nft table named like one of iptables that it cannot
+# read (`ip nat` with `prerouting`…): restored, it would add chains that were never there.
+_IPTABLES_KEEP_AWK = ' '.join((
+    '/^#/ { next }',
+    '/^\\*/ { section = $0 "\\n"; keep = 0; next }',
+    '/^COMMIT/ { if (keep) printf "%s%s\\n", section, $0; section = ""; next }',
+    '/^:/ { section = section $0 "\\n"; if ($2 == "-" && $1 !~ /^:DOCKER_/) keep = 1;'
+    ' if ($2 != "-" && $2 != "ACCEPT") keep = 1; next }',
+    'NF { section = section $0 "\\n"; if ($0 !~ /DOCKER_/) keep = 1 }',
+))
+
+
+def save_firewall_cmd(directory: str = SAVED_FIREWALL_DIR) -> str:
+    """The command recording the firewall of a machine in *directory* (removed first):
+    `ruleset.nft` (`flush ruleset` and `nft list ruleset`: counters and the elements of the sets
+    included), `tables/<n>` (each table of `nft list tables` as `table F T`, `delete table F T` and
+    its listing; numbered, a name may hold a `/`), and `<tool>-<engine>.rules` for iptables and
+    ip6tables with the nft and legacy engines (`*-save -c`, the sections that hold something).  A
+    program that is not there, or that fails, leaves no file."""
+    d = shlex.quote(directory)
+    keep = shlex.quote(_IPTABLES_KEEP_AWK)
+    parts = [
+        f"rm -rf {d}",
+        f"mkdir -p {d}/tables || exit 1",
+        ("if command -v nft >/dev/null 2>&1; then "
+         f"{{ echo 'flush ruleset'; nft list ruleset; }} > {d}/ruleset.nft 2>/dev/null || rm -f {d}/ruleset.nft; "
+         f"nft list tables 2>/dev/null | {{ i=0; while read -r _ family table; do i=$((i + 1)); "
+         f"{{ echo \"table $family $table\"; echo \"delete table $family $table\"; nft list table \"$family\" \"$table\"; }} "
+         f"> {d}/tables/$i 2>/dev/null || rm -f {d}/tables/$i; done; }}; fi"),
+    ]
+    for tool in _IPTABLES_TOOLS:
+        for engine in _IPTABLES_ENGINES:
+            name = f"{tool}-{engine}"
+            parts.append(f"if command -v {name}-save >/dev/null 2>&1; then "
+                         f"{name}-save -c 2>/dev/null | awk {keep} > {d}/{name}.rules; "
+                         f"[ -s {d}/{name}.rules ] || rm -f {d}/{name}.rules; fi")
+    return "( " + "; ".join(parts) + "; true )"
+
+
+def restore_firewall_cmd(directory: str = SAVED_FIREWALL_DIR) -> str:
+    """The command loading the recorded firewall again, then removing the record.  Nothing is done
+    without a record.
+
+    The whole ruleset first, in one transaction (the nft tables and those iptables-nft made).  When
+    nft refuses it (a rule using an extension of iptables): the ruleset is emptied, iptables-nft
+    rebuilds its tables, then each table nft can read is loaded on its own, in place of whatever is
+    there (an nft table named like one of iptables, `ip nat`, comes back as it was); in a table nft
+    still refuses, the default chains iptables added that the table did not have are removed.  The
+    legacy rules of iptables in both cases.  Its status is 1 when something could not be put back: an
+    iptables restore that fails, or a table nft refuses that no iptables record holds."""
+    d = shlex.quote(directory)
+    ruleset = f"{d}/ruleset.nft"
+    nft_restores = "".join(f"[ ! -f {d}/{tool}-nft.rules ] || {tool}-nft-restore -c < {d}/{tool}-nft.rules || rc=1; "
+                           for tool in _IPTABLES_TOOLS)
+    legacy_restores = "".join(f"[ ! -f {d}/{tool}-legacy.rules ] || {tool}-legacy-restore -c < {d}/{tool}-legacy.rules "
+                              f"|| rc=1; " for tool in _IPTABLES_TOOLS)
+    # A table nft refuses that an iptables record holds was made again by iptables-nft-restore, with
+    # every default chain of its table: those the table did not have (an empty OUTPUT) go.
+    extra_chains = ("nft list table \"$family\" \"$table\" 2>/dev/null | awk '$1 == \"chain\" {print $2}' | "
+                    "while read -r chain; do awk -v c=\"$chain\" '$1 == \"chain\" && $2 == c {found = 1} "
+                    "END {exit !found}' \"$f\" || nft delete chain \"$family\" \"$table\" \"$chain\" 2>/dev/null; done")
+    tables = (f"for f in {d}/tables/*; do [ -f \"$f\" ] || continue; nft -f \"$f\" 2>/dev/null && continue; "
+              "read -r _ family table < \"$f\"; "
+              "case $family in ip) record=iptables-nft;; ip6) record=ip6tables-nft;; *) record=none;; esac; "
+              f"if grep -qx \"\\*$table\" {d}/$record.rules 2>/dev/null; then {extra_chains}; else rc=1; fi; done; ")
+    return (f"( [ -d {d} ] || exit 0; rc=0; "
+            f"if [ -f {ruleset} ] && nft -f {ruleset} 2>/dev/null; then :; else "
+            f"[ ! -f {ruleset} ] || nft flush ruleset || rc=1; "
+            f"{nft_restores}{tables}fi; "
+            f"{legacy_restores}"
+            f"rm -rf {d}; exit $rc )")
+
+
+def save_firewall(net_scheme: NetScheme0, machine: str, step: int = 1, directory: str = SAVED_FIREWALL_DIR) -> None:
+    """Record the firewall of *machine*, nftables and iptables (both engines), for restore_firewall()
+    (call it from the save() state).  Record it only on a machine whose ruleset the lab empties at
+    start: under Docker a container also holds the nat table of Docker's embedded DNS, which would
+    come back pointing at the port of the old container."""
+    net_scheme.cmd(machine, save_firewall_cmd(directory), step=step)
+
+
+def restore_firewall(net_scheme: NetScheme0, machine: str, step: int = 1, directory: str = SAVED_FIREWALL_DIR) -> None:
+    """Load again on *machine* the firewall save_firewall() recorded, in place of the one the lab has
+    just made, then remove the record (call it from restore(), on a step after the one that redoes
+    the configuration of the lab).  A machine without a record is left as the lab made it."""
+    net_scheme.cmd(machine, restore_firewall_cmd(directory), step=step)

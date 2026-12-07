@@ -577,13 +577,10 @@ class TestReplay:
 # save / restore
 # ---------------------------------------------------------------------------
 
-from state_helpers import (  # noqa: E402
-    SAVED_NETWORK_DIR, restore_files_cmd, restore_nft_ruleset_cmd, restore_nft_tables_cmd, restore_routes_cmd,
-    restore_sysctls_cmd, save_nft_ruleset_cmd, save_routes_cmd,
-)
+from state_helpers import restore_firewall_cmd, save_firewall_cmd  # noqa: E402
 
-_RESTORE_CMDS = [restore_nft_ruleset_cmd(), restore_nft_tables_cmd(), restore_sysctls_cmd(), restore_routes_cmd(),
-                 restore_files_cmd(), f"rm -rf {SAVED_NETWORK_DIR}"]
+# the firewall (nftables and iptables), its record removed
+_RESTORE_CMDS = [restore_firewall_cmd()]
 
 
 def _shape(ops):
@@ -603,7 +600,7 @@ class TestSaveRestore:
     def test_save_records_the_ruleset_of_srv(self, lab, data):
         ops = _state_ops(lab.NetScheme(data=data, running_lab_name=_running_name()), 'save')
         assert set(ops) == {(1, 'srv')}                         # neither the clients nor the clones
-        assert _cmds(ops, 1, 'srv') == [f"rm -rf {SAVED_NETWORK_DIR}", save_routes_cmd(), save_nft_ruleset_cmd()]
+        assert _cmds(ops, 1, 'srv') == [save_firewall_cmd()]
         # srv starts with an empty ruleset: it holds no nat table of Docker's DNS when saved
         initial = _state_ops(lab.NetScheme(data=data, running_lab_name=_running_name()), 'initial')
         assert 'nft flush ruleset' in _cmds(initial, 1, 'srv')

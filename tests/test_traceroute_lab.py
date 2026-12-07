@@ -25,8 +25,8 @@ sys.path.insert(0, str(Path(__file__).parent.parent / 'src' / 'tools'))
 
 import traceroute as trc  # noqa: E402
 from state_helpers import (  # noqa: E402
-    SAVED_NETWORK_DIR, restore_files_cmd, restore_nft_ruleset_cmd, restore_nft_tables_cmd, restore_routes_cmd,
-    restore_sysctls_cmd, save_nft_table_cmd, save_routes_cmd, save_sysctls_cmd,
+    SAVED_NETWORK_DIR, restore_files_cmd, restore_nft_tables_cmd, restore_routes_cmd, restore_sysctls_cmd,
+    save_nft_table_cmd, save_routes_cmd, save_sysctls_cmd,
 )
 
 _LAB_PATH = Path(__file__).parent.parent / 'lab' / 'sre' / 'traceroute.py'
@@ -408,8 +408,8 @@ class TestStates:
         machines = set(ns.get_machine_names())
         assert {k for k in restore if k[0] != 1} == {(2, m) for m in machines}
         for m in machines:
-            assert _cmds(restore, 2, m) == [restore_nft_ruleset_cmd(), restore_nft_tables_cmd(), restore_sysctls_cmd(),
-                                            restore_routes_cmd(), restore_files_cmd(), f"rm -rf {SAVED_NETWORK_DIR}"], m
+            assert _cmds(restore, 2, m) == [restore_nft_tables_cmd(), restore_sysctls_cmd(), restore_routes_cmd(),
+                                            restore_files_cmd(), f"rm -rf {SAVED_NETWORK_DIR}"], m
             assert not _files(restore, 2, m), m
         # no user state: the lifecycle states and the reference solution only
         states = {name for name in dir(lab.NetScheme) if getattr(getattr(lab.NetScheme, name), '_is_sre_state', False)}

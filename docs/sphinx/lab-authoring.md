@@ -687,13 +687,45 @@ def restore(self):
 
 - The record is the directory `/var/lib/sre_saved_network` (`SAVED_NETWORK_DIR`) of the machine: `routes` (its IPv4 routes that are not those of its addresses, one per line as `ip route replace` takes them back), `sysctls` (`name = value`, loaded with `sysctl -p`) and one file per table of `nft_tables` (a name for an `ip` table, or a `(family, name)` pair), which `nft -f` loads in place of the table of the same name, counters included. The restored project removes it once it is put back; in the project that was saved it stays in the machines, and the next save writes it again.
 - At the restore the routes the machine has by then, those `restore()` has just set again, are removed first and the recorded ones put back: a route the student had deleted stays deleted. A route that cannot be put back (its gateway is on a network the machine no longer has) is reported and the others are set.
-- `nft_ruleset=True` records the **whole ruleset** instead, whatever the students named their tables: `ruleset.nft`, which starts with `flush ruleset` followed by `nft list ruleset` (counters and the elements of the sets included; an empty ruleset is recorded as the `flush ruleset` line alone). At the restore it replaces whatever ruleset the machine has, in one transaction, before the tables of `nft_tables` are loaded on top of it. A ruleset nft cannot read back (rules written with `iptables`, which the grader of a firewall lab could not load on a clone either) is reported and the machine keeps the ruleset `restore()` made. Record it only on machines whose ruleset the lab emptied at start: under Docker a container also holds the nat table of Docker's embedded DNS, which may not read back.
 - `files=('/etc/hosts', '/etc/resolv.conf')` records files that a save leaves out (both engines leave out these two and `/etc/hostname`) under `files/` of the record; at the restore they are written back in place (`cat >`, since under Docker they are mounts), over what `restore()` has just written. A file that was not there leaves no record. Paths are absolute, made of plain names.
-- The restore puts back, in this order, the ruleset, the tables, the kernel parameters, the routes and the files, then removes the record; each part does nothing without its own record.
+- The restore puts back, in this order, the tables, the kernel parameters, the routes and the files, then removes the record; each part does nothing without its own record.
 - A machine without a record is left as `restore()` made it: a save file made before the lab recorded anything still restores, as it did.
-- Not kept: the addresses, the IPv6 routes, the rules of a table that is not named (unless the whole ruleset is recorded).
+- Not kept: the addresses, the IPv6 routes, the rules of a table that is not named (the whole firewall: `save_firewall()`, below).
 - `lab/sre/traceroute.py` uses it on every machine: the routes of its loop, the two kernel parameters of its last part and, on its firewall, the counter that tells a probe went through. Without it a project with every point came back with 74 of 100.
-- The four nftables labs (`lab/sre/nftables-filter1.py`, `nftables-filter2.py`, `nftables-nat.py`, `nftables-misc.py`) record the whole ruleset of the machines the students configure, since their grader reads the ruleset in the kernel, never the students' files. filter1 and filter2 also record `/etc/hosts` and `/etc/resolv.conf` (filter2 grades the resolver of `int1`). Their `restore()` runs the configuration of the start, which writes no file of the students: nat loads the rules given to `r2` / `r5` / `r6` from the lab's text instead of writing them into `/etc/nftables.conf`, which the students edit.
+
+The **firewall** of a machine, nftables and iptables, is kept by its own pair of helpers. `save_firewall()` records it in `save()`; `restore_firewall()` loads it again in `restore()`, on a step after the one that redoes the configuration of the lab, then removes the record:
+
+```python
+from state_helpers import save_firewall, restore_firewall
+
+@sre_state(user_allowed=False)
+def save(self):
+    for m in ('m1', 'm4'):
+        save_firewall(self, m)
+
+@sre_state(user_allowed=False)
+def restore(self):
+    self._start_config()               # addresses, routes, servers: no file of the students
+    for m in ('m1', 'm4'):
+        restore_firewall(self, m, step=2)
+```
+
+- The record is the directory `/var/lib/sre_saved_firewall` (`SAVED_FIREWALL_DIR`) of the machine:
+  - `ruleset.nft`: `flush ruleset` followed by `nft list ruleset`, counters and the elements of the sets included (an empty ruleset is recorded as the `flush ruleset` line alone);
+  - `tables/<n>`: each table on its own;
+  - `iptables-nft.rules`, `iptables-legacy.rules`, `ip6tables-nft.rules`, `ip6tables-legacy.rules`: what `*-save -c` prints, keeping only the sections that hold a rule, a chain of the user or a policy other than `ACCEPT`.
+  - A program that is not there leaves no file.
+- At the restore the whole ruleset is loaded first, in one transaction: the tables of nftables and those iptables-nft made (`iptables` is iptables-nft: its rules are nft tables, `ip filter` with `INPUT`…).
+  - nft refuses that listing when a rule uses an extension of iptables (`-m recent`, `-j LOG`…), which nft lists as `xt match "recent"` (`Error: unsupported xtables compat expression`). The ruleset is then emptied, iptables-nft rebuilds its tables, and each table nft can read is loaded in place of whatever is there.
+  - So an nft table named like one of iptables (`ip nat` with a `prerouting` chain, as in the NAT lab) comes back as it was. `iptables-nft-save` only prints an empty section for it, which is not recorded.
+  - The rules of iptables-legacy, which nft never shows, are restored in both cases.
+  - The status is 1 when an iptables restore fails, or when nft refuses a table that no iptables record holds.
+- The record is removed by the restore, whatever happened. In the machines of the project that was saved it stays (no code of the lab runs after the capture), and the next save replaces it.
+- Record the firewall only on machines whose ruleset the lab empties at start. Under Docker a container also holds the nat table of Docker's embedded DNS, which would come back pointing at the port of the old container. For the same reason, sections whose rules all belong to `DOCKER_…` chains are not recorded.
+- Not kept: arptables and ebtables rules that nft cannot read. A legacy table that holds Docker's rules beside the student's brings back Docker's old rules too.
+- The four nftables labs (`lab/sre/nftables-filter1.py`, `nftables-filter2.py`, `nftables-nat.py`, `nftables-misc.py`) record the firewall of the machines the students configure, since their grader reads the ruleset in the kernel, never the students' files.
+  - filter1 and filter2 also record `/etc/hosts` and `/etc/resolv.conf` with `save_network_state(files=…)` (filter2 grades the resolver of `int1`).
+  - Their `restore()` runs the configuration of the start, which writes no file of the students: nat loads the rules given to `r2` / `r5` / `r6` from the lab's text instead of writing them into `/etc/nftables.conf`, which the students edit.
 
 The **owner and mode of a directory** are lost too when something below it changed: a save (with either engine) archives the paths no other changed path lies below, and the restore makes the directories around them as tar does, owned by root, mode 755. A database whose data directory belongs to its daemon does not start any more, a home directory closed to the others or a setgid directory comes back open. And at every start of a machine Kathara's start-up (copied by the Podman engine) runs `chmod -R 777 /var/www/*`. `save_directories()` records, in `save()`, the mode, owner and group of every directory of the machine (and of the files below the trees `files_under`); `restore_directories()` puts back, in `restore()`, those that differ, before the services that use them are started again:
 

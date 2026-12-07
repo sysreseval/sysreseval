@@ -1305,11 +1305,12 @@ def test_english_identifiers(lab, data):
 # ---------------------------------------------------------------------------
 
 from state_helpers import (  # noqa: E402
-    SAVED_NETWORK_DIR, restore_files_cmd, restore_nft_ruleset_cmd, restore_nft_tables_cmd, restore_routes_cmd,
-    restore_sysctls_cmd, save_files_cmd, save_nft_ruleset_cmd, save_routes_cmd,
+    SAVED_NETWORK_DIR, restore_files_cmd, restore_firewall_cmd, restore_nft_tables_cmd, restore_routes_cmd,
+    restore_sysctls_cmd, save_files_cmd, save_firewall_cmd, save_routes_cmd,
 )
 
-_RESTORE_CMDS = [restore_nft_ruleset_cmd(), restore_nft_tables_cmd(), restore_sysctls_cmd(), restore_routes_cmd(),
+# the firewall (nftables and iptables), then the two files a save leaves out; each record removed
+_RESTORE_CMDS = [restore_firewall_cmd(), restore_nft_tables_cmd(), restore_sysctls_cmd(), restore_routes_cmd(),
                  restore_files_cmd(), f"rm -rf {SAVED_NETWORK_DIR}"]
 
 
@@ -1334,7 +1335,7 @@ class TestSaveRestore:
         ops = _state_ops(ns, 'save')
         assert set(ops) == {(1, m) for m in lab.VISIBLE_MACHINES}         # nothing on the clones
         for m in lab.VISIBLE_MACHINES:
-            assert _cmds(ops, 1, m) == [f"rm -rf {SAVED_NETWORK_DIR}", save_routes_cmd(), save_nft_ruleset_cmd(),
+            assert _cmds(ops, 1, m) == [save_firewall_cmd(), f"rm -rf {SAVED_NETWORK_DIR}", save_routes_cmd(),
                                         save_files_cmd(['/etc/hosts', '/etc/resolv.conf'])], m
             assert not _files(ops, 1, m)
         # every machine starts with an empty ruleset: none holds the nat table of Docker's DNS when saved

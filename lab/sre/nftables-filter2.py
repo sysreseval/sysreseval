@@ -56,7 +56,8 @@ from grade_helpers import test_dig
 from ips import random_ipv4networks
 from net_config import set_ip_forward
 from server_echo_helpers import get_http_echo, install_echo_server
-from state_helpers import restore_network_state, save_network_state, setup_simple_tcp_server
+from state_helpers import (restore_firewall, restore_network_state, save_firewall, save_network_state,
+                           setup_simple_tcp_server)
 import firewall
 import hidden_mirror
 
@@ -1207,20 +1208,24 @@ Supprimez la règle de trace quand vous avez fini.
 
     @sre_state(user_allowed=False)
     def save(self):
-        """The work of the students is the ruleset loaded in the kernel of ext1, ext3 and the router
+        """The work of the students is the firewall loaded in the kernel of ext1, ext3 and the router
         (the grade reads it, never their files) and the resolver of int1 (question 6, in
-        /etc/resolv.conf, which a save leaves out): the whole ruleset of every visible machine (each
-        starts empty) is recorded with its counters and the elements of its sets, and so are
-        /etc/hosts and /etc/resolv.conf.  The hidden clones are loaded again at each evaluation."""
+        /etc/resolv.conf, which a save leaves out): the firewall of every visible machine (each
+        starts empty), nftables and iptables, is recorded with its counters and the elements of its
+        sets, and so are /etc/hosts and /etc/resolv.conf.  The hidden clones are loaded again at
+        each evaluation."""
         for m in VISIBLE_MACHINES:
-            save_network_state(self, m, nft_ruleset=True, files=SAVED_FILES)
+            save_firewall(self, m)
+            save_network_state(self, m, files=SAVED_FILES)
 
     @sre_state(user_allowed=False)
     def restore(self):
         """The configuration of the start (steps 1 and 2), then (step 3) what save() recorded on
-        each visible machine: its ruleset in place of the empty one, its two files."""
+        each visible machine: its firewall in place of the empty one, its two files; the records
+        are removed."""
         self._start_config()
         for m in VISIBLE_MACHINES:
+            restore_firewall(self, m, step=3)
             restore_network_state(self, m, step=3)
 
     def _replace_chain(self, machine: str, chain: str, commands: List[str]):

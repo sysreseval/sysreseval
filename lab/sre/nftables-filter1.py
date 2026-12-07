@@ -60,7 +60,7 @@ from SRE.lib_sre import info_subtitle, info_toc
 from ips import random_ipv4networks
 from net_config import set_ip_forward
 from server_echo_helpers import get_http_echo, get_udp_echo, install_echo_server
-from state_helpers import restore_network_state, save_network_state
+from state_helpers import restore_firewall, restore_network_state, save_firewall, save_network_state
 import firewall
 import hidden_mirror
 
@@ -1724,19 +1724,22 @@ ses règles. Quelques conséquences :
 
     @sre_state(user_allowed=False)
     def save(self):
-        """The work of the students is the ruleset loaded in the kernel of m1 and m4 (the grade
-        reads it, never /etc/nftables.conf): the whole ruleset of every visible machine (each starts
-        empty) is recorded with its counters and the elements of its sets, and so are the two files
-        a save leaves out.  The hidden clones are loaded again at each evaluation."""
+        """The work of the students is the firewall loaded in the kernel of m1 and m4 (the grade
+        reads it, never /etc/nftables.conf): the firewall of every visible machine (each starts
+        empty), nftables and iptables, is recorded with its counters and the elements of its sets,
+        and so are the two files a save leaves out.  The hidden clones are loaded again at each
+        evaluation."""
         for m in VISIBLE_MACHINES:
-            save_network_state(self, m, nft_ruleset=True, files=SAVED_FILES)
+            save_firewall(self, m)
+            save_network_state(self, m, files=SAVED_FILES)
 
     @sre_state(user_allowed=False)
     def restore(self):
         """The configuration of the start, then (step 2) what save() recorded on each visible
-        machine: its ruleset in place of the empty one, its two files."""
+        machine: its firewall in place of the empty one, its two files; the records are removed."""
         self._start_config()
         for m in VISIBLE_MACHINES:
+            restore_firewall(self, m, step=2)
             restore_network_state(self, m, step=2)
 
     def _apply(self, machine: str, commands: List[str]):
