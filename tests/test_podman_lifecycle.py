@@ -73,6 +73,7 @@ from test_docker_lifecycle import (  # noqa: E402, F401  (no_exam: a fixture)
     IPV6_LAB,
     KEYED_LAB, NON_PRIVILEGED_LAB, OLD_PC3, OLD_SRV, PC1, PC2, PC3, PRIVILEGED_INSTRUCTOR_LAB, PRIVILEGED_LAB,
     PROJECTS, R1_VLAN10, ROOT_OWNED_DIRS_CMD, SAVED_WITH_DOCKER, SHARED_LAB, SRE_PY, STUDENT, SWITCH_LAB,
+    VAR_WWW_KEPT, VAR_WWW_OPEN_TO_ALL, VAR_WWW_READ, VAR_WWW_SET,
     _archive_of_another_engine, _assert_instructor_project, _assert_normal_project, _assert_owned_by_sre,
     _assert_state_files, _info,
     _lab_hash, _operations_log, _project_dirs, _projects_of_engine, _sre, _sre_new, _sre_user, _user_public_dir,
@@ -1231,6 +1232,21 @@ class TestSaveRestore:
         assert rc == 0 and out.split() == ['marker', 'from-initial', 'saved', 'restored'], out
         # another project: a range of ids of its own
         assert _host_uid(restored_hash, 'router') != _host_uid(lab_hash, 'router')
+        _stop(restored, restored_hash)
+        _stop(running_lab_name, lab_hash)
+
+    def test_the_modes_below_var_www_are_kept(self, labs_dir, projects, tmp_path):
+        """The start-up of a machine leaves /var/www alone (it made everything there 777, as
+        Kathara's did): what the image has there keeps its modes at a start, and what was set
+        there keeps them across a save and a restore, whose files are put back before the start."""
+        running_lab_name, lab_hash = _start(projects, labs_dir / 'non_privileged.py')
+        assert _run(running_lab_name, 'router', VAR_WWW_OPEN_TO_ALL) == (0, '')
+        rc, out = _run(running_lab_name, 'router', f'{VAR_WWW_SET} && {VAR_WWW_READ}')
+        assert rc == 0 and out.splitlines() == VAR_WWW_KEPT, out
+        _save(running_lab_name, tmp_path / 'project.sre')
+        restored, restored_hash = _restore(projects, tmp_path / 'project.sre')
+        rc, out = _run(restored, 'router', f'{VAR_WWW_READ}; {VAR_WWW_OPEN_TO_ALL}')
+        assert rc == 0 and out.splitlines() == VAR_WWW_KEPT, out
         _stop(restored, restored_hash)
         _stop(running_lab_name, lab_hash)
 

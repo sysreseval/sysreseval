@@ -712,8 +712,9 @@ def save_directories(net_scheme: NetScheme0, machine: str, step: int = 1, path: 
     directory that holds changed paths (a save archives the paths no other changed path lies below;
     the restore makes the directories around them as tar does, owned by root, mode 755): a database
     whose data directory belongs to its daemon, a home directory closed to the others, a setgid
-    directory come back changed.  *files_under*: the trees an engine changes at each start of a
-    machine (Kathara's start-up, which the Podman engine copies, runs `chmod -R 777 /var/www/*`)."""
+    directory come back changed.  *files_under*: trees whose files are recorded too, for a host whose
+    engine changes them at each start of a machine (until 2026-12-07 the start-up of both engines ran
+    `chmod -R 777 /var/www/*`; a Kathara older than the commit a05e3a0 of the fork still does)."""
     net_scheme.cmd(machine, save_directories_cmd(path, files_under=files_under), step=step, timeout=120)
 
 

@@ -426,6 +426,19 @@ SAVED_WITH_DOCKER = 'kathara_save_docker.tar.gz'
 SAVED_WITH_PODMAN = 'kathara_save_podman.tar.gz'
 CHANGES_OF_THE_SAVED_ROUTER = 'echo one > /root/first && echo changed > /etc/issue && rm /etc/issue.net'
 
+# The modes below /var/www are nobody's but the image's, the lab's and the student's.  The start-up
+# of a machine made everything there 777 (Kathara's `chmod -R 777 /var/www/*`, copied by the
+# Podman engine), at the start of a restored machine too, once its saved files were back.  What a
+# student sets there (a file in a directory, an empty directory, a file at the top), how it is
+# read back, and what is 777 below /var/www (nothing: a link aside).
+VAR_WWW_SET = ('mkdir -p /var/www/site /var/www/private && echo page > /var/www/site/page && echo key > /var/www/key'
+               ' && chmod 640 /var/www/site/page && chmod 750 /var/www/private && chmod 600 /var/www/key')
+VAR_WWW_READ = "stat -c '%a %n' /var/www/site/page /var/www/private /var/www/key"
+VAR_WWW_KEPT = ['640 /var/www/site/page', '750 /var/www/private', '600 /var/www/key']
+VAR_WWW_OPEN_TO_ALL = 'find /var/www ! -type l -perm 0777'
+VAR_WWW_HINT = ("the start-up of a machine changed the modes below /var/www: with the Kathara engines, the venv "
+                "has a fork of Kathara older than its commit a05e3a0 (make venv)")
+
 
 def _archive_of_another_engine(name, image):
     """The inner archive `tests/data/<name>`, its machines on *image* (the image of the lab
@@ -656,6 +669,34 @@ class TestSaveRestore:
             assert _containers(docker_client, h) == [], f"containers of {name} left after sre stop"
             assert _networks(docker_client, h) == []
             assert not (PROJECTS / name).exists()
+
+    def test_the_modes_below_var_www_are_kept(self, docker_client, labs_dir, projects, tmp_path):
+        """The start-up of a machine leaves /var/www alone: what the image has there keeps its
+        modes at a start, and what was set there keeps them across a save and a restore (the
+        saved files are put back before the machine starts)."""
+        running_lab_name, lab_hash = _start(projects, labs_dir / 'non_privileged.py')
+        r = _sre('exec', running_lab_name, 'router', 'sh', '-c', VAR_WWW_OPEN_TO_ALL)
+        assert r.returncode == 0 and r.stdout.split() == [], (VAR_WWW_HINT, r.stdout, r.stderr)
+        r = _sre('exec', running_lab_name, 'router', 'sh', '-c', f'{VAR_WWW_SET} && {VAR_WWW_READ}')
+        assert r.returncode == 0 and r.stdout.splitlines() == VAR_WWW_KEPT, (r.stdout, r.stderr)
+
+        save_file = tmp_path / 'project.sre'
+        r = _sre('save', running_lab_name, '-o', str(save_file))
+        assert r.returncode == 0, r.stderr
+        before = _project_dirs()
+        r = _sre_new('restore', str(save_file))
+        assert r.returncode == 0, r.stderr[-3000:]
+        (restored,) = _project_dirs() - before
+        restored_hash = _lab_hash(restored)
+        projects.append((restored, restored_hash))
+
+        r = _sre('exec', restored, 'router', 'sh', '-c', f'{VAR_WWW_READ}; {VAR_WWW_OPEN_TO_ALL}')
+        assert r.returncode == 0 and r.stdout.splitlines() == VAR_WWW_KEPT, (VAR_WWW_HINT, r.stdout, r.stderr)
+
+        for name, h in ((restored, restored_hash), (running_lab_name, lab_hash)):
+            r = _sre('stop', name)
+            assert r.returncode == 0, r.stderr
+            assert _containers(docker_client, h) == [], f"containers of {name} left after sre stop"
 
     def test_a_restored_project_saved_again_restores_on_another_host(self, docker_client, labs_dir, projects,
                                                                      tmp_path):

@@ -894,6 +894,8 @@ class TestDeploy:
                                  "echo '::1 localhost' >> /etc/hosts; echo '127.0.1.1 r1' >> /etc/hosts; fi; "
                                  ": > /etc/resolv.conf; ")
         assert 'chown -R frr:frr /etc/frr/; chmod 640 /etc/frr/*' in script
+        # the modes below /var/www are the image's, the lab's or the student's: not the engine's
+        assert '/var/www' not in script and '777' not in script
         assert script.endswith("""echo '++ echo '"'"'a b'"'"' > /x' >> /var/log/startup.log 2>&1; echo 'a b' > /x; """
                                "echo '++ ip link' >> /var/log/startup.log 2>&1; ip link; touch /tmp/EOS")
         assert '--label', 'shell=/bin/sh' in zip(*[iter(engine.run.starting_with('podman', 'create')[0].argv[2:])] * 2)

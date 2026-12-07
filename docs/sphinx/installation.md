@@ -830,7 +830,7 @@ Installed by `make venv`:
 
 | Package | Purpose |
 |---------|---------|
-| `kathara` | Docker lab orchestration — installed from the fork `emotchane/Kathara`, branch `main`, which adds `save_lab()` / `restore_lab()` (used by `sre save` / `sre restore`) and the switch modes of the collision domains (hub / switch / managed switch with VLANs, used by the `mode` of a network); `git` must be available when running `make venv` |
+| `kathara` | Docker lab orchestration — installed from the fork `emotchane/Kathara`, branch `main`, which adds `save_lab()` / `restore_lab()` (used by `sre save` / `sre restore`) and the switch modes of the collision domains (hub / switch / managed switch with VLANs, used by the `mode` of a network), and whose start-up of a device no longer runs `chmod -R 777 /var/www/*` (upstream does it at every start, which undid the modes of the files a restore puts back); `git` must be available when running `make venv` |
 | `cryptography` | AES-GCM encryption of save files for labs that define `save_key` |
 | `pyside6` | Qt6 GUI |
 | `msgpack` | Efficient binary serialization |

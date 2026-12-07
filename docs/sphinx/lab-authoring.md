@@ -727,14 +727,14 @@ def restore(self):
   - filter1 and filter2 also record `/etc/hosts` and `/etc/resolv.conf` with `save_network_state(files=…)` (filter2 grades the resolver of `int1`).
   - Their `restore()` runs the configuration of the start, which writes no file of the students: nat loads the rules given to `r2` / `r5` / `r6` from the lab's text instead of writing them into `/etc/nftables.conf`, which the students edit.
 
-The **owner and mode of a directory** are lost too when something below it changed: a save (with either engine) archives the paths no other changed path lies below, and the restore makes the directories around them as tar does, owned by root, mode 755. A database whose data directory belongs to its daemon does not start any more, a home directory closed to the others or a setgid directory comes back open. And at every start of a machine Kathara's start-up (copied by the Podman engine) runs `chmod -R 777 /var/www/*`. `save_directories()` records, in `save()`, the mode, owner and group of every directory of the machine (and of the files below the trees `files_under`); `restore_directories()` puts back, in `restore()`, those that differ, before the services that use them are started again:
+The **owner and mode of a directory** are lost too when something below it changed: a save (with either engine) archives the paths no other changed path lies below, and the restore makes the directories around them as tar does, owned by root, mode 755. A database whose data directory belongs to its daemon does not start any more, a home directory closed to the others or a setgid directory comes back open. `save_directories()` records, in `save()`, the mode, owner and group of every directory of the machine; `restore_directories()` puts back, in `restore()`, those that differ, before the services that use them are started again:
 
 ```python
 from state_helpers import save_directories, restore_directories, WAIT_FOR_SYSTEMD_CMD
 
 @sre_state(user_allowed=False)
 def save(self):
-    save_directories(self, 'server', files_under=('/var/www',))
+    save_directories(self, 'server')
 
 @sre_state(user_allowed=False)
 def restore(self):
@@ -746,7 +746,8 @@ def restore(self):
 
 - The record is `/var/lib/sre_saved_directories` (`SAVED_DIRECTORIES_FILE`): one record `<d|f> <octal mode> <uid> <gid> <path>` per path, separated by NUL bytes, written by GNU `find -xdev` (the trees a save leaves out skipped). The program that puts it back (`RESTORE_DIRECTORIES_PATH`, stdlib Python) changes only the paths that differ, never follows a link, leaves a path that is no longer of its recorded kind, and removes the record.
 - A machine without a record is left as the restore made it.
-- Used by the S103 server project of the IUT (MariaDB's `/var/lib/mysql`, `/work`, the homes and their `.ssh`, `/var/www/html`): without it a project with every point came back with 28.6 of 42 (MariaDB stopped on errno 13), then 41.5 once the directories were back (the web page left 777 by the start-up).
+- The files keep their owner and mode across a save by themselves, so the record holds the directories only. `files_under=('/var/www',)` adds the files below the trees it names: it is for a host whose Kathara still changes them when a machine starts. Until 2026-12-07 the start-up of a machine ran `chmod -R 777 /var/www/*` with both engines (Kathara's start-up, which the Podman engine copied), after a restore had put the saved files back: every mode set below `/var/www` was lost. Neither engine does it any more (the fork of Kathara since its commit `a05e3a0`: a checkout gets it with `make venv`, a Debian install with the package `python3-kathara` of that commit); what the image has below `/var/www` now keeps the modes of the image too, and a lab that wants a file there writable by a daemon sets it itself.
+- Used by the S103 server project of the IUT (MariaDB's `/var/lib/mysql`, `/work`, the homes and their `.ssh`, `/var/www/html`): without it a project with every point came back with 28.6 of 42 (MariaDB stopped on errno 13), then 41.5 once the directories were back (the web page left 777 by the `chmod` the start-up still ran then).
 
 Lifecycle states are never user-allowed, never listed in the GUI, and `sre check` runs `save()` / `restore()` when the lab allows save/restore. `<srelab_dir>/save/` and `<srelab_dir>/restore/` are therefore reserved state-file directories (see [State file transfer](internals.md)).
 

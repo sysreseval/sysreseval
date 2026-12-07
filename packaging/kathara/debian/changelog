@@ -1,3 +1,12 @@
+kathara (3.8.3+git20261207.a05e3a0-1) unstable; urgency=medium
+
+  * Fork commit a05e3a0: the start-up of a device no longer runs
+    chmod -R 777 /var/www/* (what the image has there stays as the image
+    has it, and the files restore_lab() copies into a device before it
+    starts keep the modes they were saved with).
+
+ -- emotchane <emmanuel.motchane@gmail.com>  Mon, 07 Dec 2026 18:48:36 +0100
+
 kathara (3.8.3+git20261123.9f7f5bc-1) unstable; urgency=medium
 
   * Fork commit 9f7f5bc: a filesystem-diff save stays relative to the image

@@ -122,13 +122,14 @@ _OWN_VARIABLE = re.compile(r"(LD_|XDG_|DBUS_|CONTAINER|PODMAN|STORAGE_|REGISTRY_
 
 # Run in a machine right after its start, as Kathara does: /etc/hosts and /etc/resolv.conf as
 # Docker leaves them once Kathara has unmounted its own (a hosts file with the name of the
-# machine, an empty resolv.conf), the rights of the web and routing directories, the commands of
-# the lab, then the marker a terminal waits for.
+# machine, an empty resolv.conf), the rights of the routing directories, the commands of the lab,
+# then the marker a terminal waits for.  Nothing below /var/www is touched: Kathara made it all
+# 777 at every start, which undid the modes of the files a restore had just put back (the fork
+# no longer does it either).
 _STARTUP = (
     "if [ ! -s /etc/hosts ]; then echo '127.0.0.1 localhost' > /etc/hosts; echo '::1 localhost' >> /etc/hosts; "
     "echo '127.0.1.1 {machine}' >> /etc/hosts; fi; "
     ": > /etc/resolv.conf; "
-    'if [ -d "/var/www" ]; then chmod -R 777 /var/www/*; fi; '
     'if [ -d "/etc/quagga" ]; then chown -R quagga:quagga /etc/quagga/; chmod 640 /etc/quagga/*; fi; '
     'if [ -d "/etc/frr" ]; then chown -R frr:frr /etc/frr/; chmod 640 /etc/frr/*; fi; '
     "{commands}; touch /tmp/EOS"
