@@ -11,6 +11,7 @@ import json
 import random
 import re
 import string
+import subprocess
 import sys
 from ipaddress import IPv4Network
 from pathlib import Path
@@ -253,6 +254,39 @@ class TestStates:
         assert (f"neighbor {lo3} remote-as 65001" in cfg['r1']) == (3 <= n <= 7)
         assert (f"neighbor {lo1} remote-as 65001" in cfg['r3']) == (3 <= n <= 7)
 
+    @pytest.mark.parametrize('name', STATES + ['final'])
+    def test_the_ibgp_routers_wait_for_ospf_first(self, ns, data, name):
+        """From part 3 on, r1, r2 and r3 wait for their OSPF routes to the two other loopbacks before their
+        vtysh session (an iBGP configured before OSPF converges came up 95 s after solve_part3 on s01)."""
+        ops = _state_ops(ns, name)
+        loopbacks = {'r1': data.ips.lo1.ip, 'r2': data.ips.lo2.ip, 'r3': data.ips.lo3.ip}
+        for router in ('r1', 'r2', 'r3'):
+            cmds = _cmds(ops, router)
+            waits = [c for c in cmds if c.startswith('i=0; until ')]
+            if name in ('solve_part1', 'solve_part2'):
+                assert waits == []
+                continue
+            assert len(waits) == 1 and cmds.index(waits[0]) < cmds.index(_vtysh(ops, router))
+            for other, lo in loopbacks.items():
+                assert (f"ip -4 route show {lo}/32 | grep -q via" in waits[0]) == (other != router)
+        assert not [c for c in _cmds(ops, 'r4') if c.startswith('i=0; until ')]
+
+    @pytest.mark.parametrize('routes, sleeps', [(True, 0), (False, 59)])
+    def test_the_wait_ends_with_the_routes_or_after_60_s(self, ns, tmp_path, routes, sleeps):
+        """The loop run by sh with stand-ins of ip (the routes there or not) and sleep (counts its calls):
+        no sleep when the routes are there, else 60 checks 1 s apart."""
+        bin_dir = tmp_path / 'bin'
+        bin_dir.mkdir()
+        route = 'echo "$4 via 10.0.0.1 dev eth1 proto ospf metric 20"' if routes else 'true'
+        (bin_dir / 'ip').write_text(f"#!/bin/sh\n{route}\n")
+        (bin_dir / 'sleep').write_text(f"#!/bin/sh\necho x >> {tmp_path / 'slept'}\n")
+        for f in bin_dir.iterdir():
+            f.chmod(0o755)
+        env = {'PATH': f"{bin_dir}:/usr/bin:/bin"}
+        subprocess.run(['sh', '-c', ns._ospf_wait_cmd('r1')], env=env, check=True, timeout=30)
+        slept = tmp_path / 'slept'
+        assert (len(slept.read_text().splitlines()) if slept.exists() else 0) == sleeps
+
     def test_timers_and_password_in_the_session_that_declares_the_peer(self, ns, data):
         r3 = _vtysh(_state_ops(ns, 'final'), 'r3')
         peer = data.ips.ispb_lb.ip
@@ -398,6 +432,21 @@ class TestReplay:
 
         grade = _simulate(lab, data, without_r1_r3, answers='solve_part3')
         assert _grades(grade)['rr_no_full_mesh'][0] == 0 and _parts(grade)['part8'][0] == 0
+
+    def test_the_router_id_of_r3_must_be_configured(self, lab, tmp_pub_dir):
+        """`final` with r3's `bgp router-id` line removed: FRR takes the loopback by itself, so the summary
+        still shows the same router-id, and ebgp_router_id_r3 (read in the configuration) is the only loss."""
+        data, output, _ = self._replay(lab, 'final')
+        line = f" bgp router-id {data.ips.lo3.ip}\n"
+
+        def without_router_id(machine, command, step):
+            out, code = output(machine, command, step)
+            if machine == 'r3' and command == 'vtysh -c "show running-config"':
+                assert line in out
+                out = out.replace(line, '')
+            return out, code
+
+        assert _lost(_simulate(lab, data, without_router_id)) == {'ebgp_router_id_r3'}
 
     def test_the_customer_prefix_must_come_from_both_borders(self, lab, tmp_pub_dir):
         """`final` with r1 announcing the customer's prefix no more: ispa still learns it through ispb (an

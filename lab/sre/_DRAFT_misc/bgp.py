@@ -21,7 +21,8 @@ States: ``initial`` (addresses, /etc/hosts, the FRR files of every router); ``so
 ``solve_part8``, each applying the parts up to its own (the parts are cumulative) with the forms of those
 parts, the iBGP as the full mesh of part 3 up to ``solve_part7`` and as the route reflector of part 8 in
 ``solve_part8``; ``final``, the same as ``solve_part8``.  They assume the initial state (sessions added by
-hand are not removed); allow 60 to 90 s of convergence before an evaluation.
+hand are not removed); from part 3 on, r1, r2 and r3 first wait (60 s at most) for their OSPF routes to the
+other loopbacks; allow 60 to 90 s of convergence before an evaluation.
 
 Grading reads the live state of the routers (sessions, BGP tables, advertised routes, running
 configuration, kernel routes), pings and one traceroute between hosts, and the forms (an answer picked from
@@ -461,8 +462,8 @@ serait indétectable). Conséquences :
 
 ### @@sec:decision@@ Le processus de décision
 
-Pour chaque préfixe, si plusieurs chemins sont connus, BGP n'en installe et n'en annonce qu'**un
-seul**, choisi dans l'ordre suivant :
+Pour chaque préfixe, si plusieurs chemins sont connus, BGP n'en annonce qu'**un seul**, le
+meilleur, choisi dans l'ordre suivant :
 
 1. `weight` le plus grand (FRR/Cisco, local au routeur ; 32768 pour les routes locales) ;
 2. **`LOCAL_PREF`** le plus grand ;
@@ -474,9 +475,14 @@ seul**, choisi dans l'ordre suivant :
 8. métrique IGP la plus faible vers le `NEXT_HOP` ;
 9. chemin le plus ancien (eBGP) ou **router-id** du pair le plus petit.
 
-`show ip bgp` (ou `show bgp ipv4 unicast`) affiche tous les chemins connus : `*` = chemin valide
-(prochain saut joignable), `>` = meilleur chemin, `i` en tête = appris en iBGP. `show ip bgp
-PREFIXE` détaille un préfixe et indique entre parenthèses, après `best`, la raison du choix
+Des chemins encore à égalité après l'étape 8 et reçus du même AS voisin peuvent être installés
+ensemble dans la table de routage (*multipath*, actif par défaut dans FRR) ; seul le meilleur est
+annoncé aux pairs.
+
+`show ip bgp` (ou `show bgp ipv4 unicast`) affiche tous les chemins connus, avec des codes en
+début de ligne : `*` = chemin valide (prochain saut joignable), `>` = meilleur chemin, `=` =
+chemin installé avec le meilleur (*multipath*), `i` juste après eux (`*>i`) = appris en iBGP ; le
+`i` en fin de ligne est l'`ORIGIN`. `show ip bgp PREFIXE` détaille un préfixe et indique entre parenthèses, après `best`, la raison du choix
 (`AS Path`, `Local Pref`, `Router ID`, `Peer Type` pour eBGP contre iBGP, `Weight` pour une route
 du routeur lui-même, `First path received` quand un seul chemin est valide…).
 """)
@@ -718,15 +724,31 @@ Cluster list: …` du chemin réfléchi.
                            "exit-address-family", "exit"]}
         return {}   # part 1: nothing to configure (its form only)
 
+    def _ospf_wait_cmd(self, router: str) -> str:
+        """A shell loop waiting (60 s at most) until OSPF gives *router* its routes to the loopbacks of the
+        two other routers of AS 65001."""
+        d = self.data
+        routes = " && ".join(f"ip -4 route show {getattr(d.ips, LOOPBACKS[p]).ip}/32 | grep -q via"
+                             for p in AS1_ROUTERS if p != router)
+        return f"i=0; until {routes}; do i=$((i+1)); [ $i -ge 60 ] && break; sleep 1; done"
+
     def _apply_parts(self, last: int):
         """Parts 1 to *last* (the parts are cumulative): one vtysh session per router holding the commands
         of every part, so that the timers (part 4) and the password (part 2) are set before the session with
-        ispb opens."""
+        ispb opens.
+
+        From part 3 on, r1, r2 and r3 each wait for their OSPF routes to the other loopbacks before their
+        session: applied right after the start, a state configured the iBGP before OSPF had converged (about
+        50 s), the first connections failed (``can't connect … Invalid argument``), the retries of both ends,
+        30 s apart and in step, collided twice, and the r1-r3 session of the full mesh came up 95 s after
+        ``solve_part3`` (seen live on s01)."""
         per_router: Dict[str, list] = {}
         for part in range(1, last + 1):
             for router, cmds in self._part_commands(part, reflector=last >= 8).items():
                 per_router.setdefault(router, []).extend(cmds)
         for router, cmds in per_router.items():
+            if last >= 3 and router in AS1_ROUTERS:
+                self.cmd(router, self._ospf_wait_cmd(router))
             self._vtysh(router, *cmds)
 
     @sre_state(user_allowed=False, description=tr("Partie 1 : formulaire rempli (rien à configurer)",
@@ -1111,7 +1133,8 @@ Bonus : `neighbor {ispb_lb} password {key}` sur `r3` (mode `router bgp 65001`) e
 est configuré, la session retombe et ne se rétablit pas.
 
 Évaluation : `ebgp_session_r3` (2 points : session `Established` avec l'AS 65200),
-`ebgp_router_id_r3` (1), `ebgp_policy_rfc8212` (1 : pas de mention `(Policy)` et au moins trois
+`ebgp_router_id_r3` (1 : la ligne `bgp router-id {lo3}` dans la configuration de `r3`, que la
+consigne demande ; sans elle, FRR prend aussi la loopback), `ebgp_policy_rfc8212` (1 : pas de mention `(Policy)` et au moins trois
 préfixes reçus), `ebgp_block_announced` (2 : le meilleur chemin de `ispb` vers `{block}` vient de
 `r3`, AS_PATH `65001`), `ebgp_kernel_routes_r3` (1 : routes `proto bgp` vers `neta`, `netb` et
 `203.0.113.0/24`), `ebgp_pings_m3` (1) ; bonus : `ebgp_md5_bonus` (1 : le mot de passe dans la
@@ -1154,9 +1177,10 @@ seulement (choix dans une liste) : `ebgp_q_state_before`.
             description=tr("session r3–ispb Established (AS 65200)"),
         )
         self.add_grade_element(
+            # read in the configuration: without `bgp router-id`, FRR takes the loopback address by itself
             title=no_tr("ebgp_router_id_r3"), max_grade=1, grade_part=part2,
-            grade=int(summ['r3'].get('router_id') == lo['r3']),
-            description=tr("router-id de r3 = {lo3}").format(lo3=lo['r3']),
+            grade=int((conf['r3'].get('router_bgp') or {}).get('router_id') == lo['r3']),
+            description=tr("bgp router-id {lo3} configuré sur r3").format(lo3=lo['r3']),
         )
         p_r3 = peer('r3', ip['ispb_lb'])
         policy_ok = r3_session and not p_r3.get('policy_blocked') and p_r3.get('pfx_rcd', 0) >= 3
@@ -1234,17 +1258,22 @@ Vérifiez pour finir que `m3` joint `ispa` (`{ispa_neta}`) et `m1` joint `ispb` 
 **Solution.**
 
 ```
-! étapes 1 et 2 — r1
+! étape 1 — r1
 router bgp 65001
  neighbor {lo3} remote-as 65001
  neighbor {lo3} update-source lo
- address-family ipv4 unicast
-  neighbor {lo3} next-hop-self
- exit-address-family
-! étapes 1 et 2 — r3
+! étape 1 — r3
 router bgp 65001
  neighbor {lo1} remote-as 65001
  neighbor {lo1} update-source lo
+!
+! étape 2 — r1
+router bgp 65001
+ address-family ipv4 unicast
+  neighbor {lo3} next-hop-self
+ exit-address-family
+! étape 2 — r3
+router bgp 65001
  address-family ipv4 unicast
   neighbor {lo1} next-hop-self
  exit-address-family
@@ -2121,7 +2150,7 @@ from `m1` that you reach `internet` (`ping`, `traceroute`) and from `m3` that yo
 - TTL of the BGP packets sent by `r3` to `ispb` (`tcpdump -v`): @@{ttl:[0-9]+}@@
 """,
     "session r3–ispb Established (AS 65200)": "r3–ispb session Established (AS 65200)",
-    "router-id de r3 = {lo3}": "router-id of r3 = {lo3}",
+    "bgp router-id {lo3} configuré sur r3": "bgp router-id {lo3} configured on r3",
     "la session échange des préfixes (RFC 8212 : politique définie ou désactivée)": "the session exchanges prefixes (RFC 8212: policy defined or disabled)",
     "ispb reçoit {block} directement de r3 (AS_PATH 65001)": "ispb receives {block} directly from r3 (AS_PATH 65001)",
     "r3 a des routes BGP (proto bgp) vers neta, netb et 203.0.113.0/24": "r3 has BGP routes (proto bgp) to neta, netb and 203.0.113.0/24",
@@ -2792,8 +2821,8 @@ could not be detected). Consequences:
 
 ### @@sec:decision@@ Le processus de décision
 
-Pour chaque préfixe, si plusieurs chemins sont connus, BGP n'en installe et n'en annonce qu'**un
-seul**, choisi dans l'ordre suivant :
+Pour chaque préfixe, si plusieurs chemins sont connus, BGP n'en annonce qu'**un seul**, le
+meilleur, choisi dans l'ordre suivant :
 
 1. `weight` le plus grand (FRR/Cisco, local au routeur ; 32768 pour les routes locales) ;
 2. **`LOCAL_PREF`** le plus grand ;
@@ -2805,9 +2834,14 @@ seul**, choisi dans l'ordre suivant :
 8. métrique IGP la plus faible vers le `NEXT_HOP` ;
 9. chemin le plus ancien (eBGP) ou **router-id** du pair le plus petit.
 
-`show ip bgp` (ou `show bgp ipv4 unicast`) affiche tous les chemins connus : `*` = chemin valide
-(prochain saut joignable), `>` = meilleur chemin, `i` en tête = appris en iBGP. `show ip bgp
-PREFIXE` détaille un préfixe et indique entre parenthèses, après `best`, la raison du choix
+Des chemins encore à égalité après l'étape 8 et reçus du même AS voisin peuvent être installés
+ensemble dans la table de routage (*multipath*, actif par défaut dans FRR) ; seul le meilleur est
+annoncé aux pairs.
+
+`show ip bgp` (ou `show bgp ipv4 unicast`) affiche tous les chemins connus, avec des codes en
+début de ligne : `*` = chemin valide (prochain saut joignable), `>` = meilleur chemin, `=` =
+chemin installé avec le meilleur (*multipath*), `i` juste après eux (`*>i`) = appris en iBGP ; le
+`i` en fin de ligne est l'`ORIGIN`. `show ip bgp PREFIXE` détaille un préfixe et indique entre parenthèses, après `best`, la raison du choix
 (`AS Path`, `Local Pref`, `Router ID`, `Peer Type` pour eBGP contre iBGP, `Weight` pour une route
 du routeur lui-même, `First path received` quand un seul chemin est valide…).
 """: """
@@ -2823,7 +2857,7 @@ du routeur lui-même, `First path received` quand un seul chemin est valide…).
 
 ### @@sec:decision@@ The decision process
 
-For each prefix, when several paths are known, BGP installs and announces **only one** of them,
+For each prefix, when several paths are known, BGP announces **only one** of them, the best,
 chosen in the following order:
 
 1. highest `weight` (FRR/Cisco, local to the router; 32768 for local routes);
@@ -2836,9 +2870,14 @@ chosen in the following order:
 8. lowest IGP metric to the `NEXT_HOP`;
 9. oldest path (eBGP) or lowest peer **router-id**.
 
-`show ip bgp` (or `show bgp ipv4 unicast`) displays every known path: `*` = valid path (next hop
-reachable), `>` = best path, `i` at the start of the line = learnt over iBGP. `show ip bgp
-PREFIX` details one prefix and gives in parentheses, after `best`, the reason for the choice
+Paths still tied after step 8 and received from the same neighbouring AS may be installed together
+in the routing table (*multipath*, on by default in FRR); only the best one is announced to the
+peers.
+
+`show ip bgp` (or `show bgp ipv4 unicast`) displays every known path, with codes at the start of
+the line: `*` = valid path (next hop reachable), `>` = best path, `=` = path installed along with
+the best one (*multipath*), `i` right after them (`*>i`) = learnt over iBGP; the `i` at the end of
+the line is the `ORIGIN`. `show ip bgp PREFIX` details one prefix and gives in parentheses, after `best`, the reason for the choice
 (`AS Path`, `Local Pref`, `Router ID`, `Peer Type` for eBGP against iBGP, `Weight` for a route of
 the router itself, `First path received` when only one path is valid…).
 """,
@@ -3249,7 +3288,8 @@ Bonus : `neighbor {ispb_lb} password {key}` sur `r3` (mode `router bgp 65001`) e
 est configuré, la session retombe et ne se rétablit pas.
 
 Évaluation : `ebgp_session_r3` (2 points : session `Established` avec l'AS 65200),
-`ebgp_router_id_r3` (1), `ebgp_policy_rfc8212` (1 : pas de mention `(Policy)` et au moins trois
+`ebgp_router_id_r3` (1 : la ligne `bgp router-id {lo3}` dans la configuration de `r3`, que la
+consigne demande ; sans elle, FRR prend aussi la loopback), `ebgp_policy_rfc8212` (1 : pas de mention `(Policy)` et au moins trois
 préfixes reçus), `ebgp_block_announced` (2 : le meilleur chemin de `ispb` vers `{block}` vient de
 `r3`, AS_PATH `65001`), `ebgp_kernel_routes_r3` (1 : routes `proto bgp` vers `neta`, `netb` et
 `203.0.113.0/24`), `ebgp_pings_m3` (1) ; bonus : `ebgp_md5_bonus` (1 : le mot de passe dans la
@@ -3290,7 +3330,8 @@ Bonus: `neighbor {ispb_lb} password {key}` on `r3` (`router bgp 65001` mode) and
 is configured, the session drops and does not come back up.
 
 Evaluation: `ebgp_session_r3` (2 points: session `Established` with AS 65200),
-`ebgp_router_id_r3` (1), `ebgp_policy_rfc8212` (1: no `(Policy)` and at least three
+`ebgp_router_id_r3` (1: the line `bgp router-id {lo3}` in the configuration of `r3`, as the
+instructions ask; without it, FRR also takes the loopback), `ebgp_policy_rfc8212` (1: no `(Policy)` and at least three
 prefixes received), `ebgp_block_announced` (2: the best path of `ispb` to `{block}` comes from
 `r3`, AS_PATH `65001`), `ebgp_kernel_routes_r3` (1: `proto bgp` routes to `neta`, `netb` and
 `203.0.113.0/24`), `ebgp_pings_m3` (1); bonus: `ebgp_md5_bonus` (1: the password in the
@@ -3325,17 +3366,22 @@ only (choice from a list): `ebgp_q_state_before`.
 **Solution.**
 
 ```
-! étapes 1 et 2 — r1
+! étape 1 — r1
 router bgp 65001
  neighbor {lo3} remote-as 65001
  neighbor {lo3} update-source lo
- address-family ipv4 unicast
-  neighbor {lo3} next-hop-self
- exit-address-family
-! étapes 1 et 2 — r3
+! étape 1 — r3
 router bgp 65001
  neighbor {lo1} remote-as 65001
  neighbor {lo1} update-source lo
+!
+! étape 2 — r1
+router bgp 65001
+ address-family ipv4 unicast
+  neighbor {lo3} next-hop-self
+ exit-address-family
+! étape 2 — r3
+router bgp 65001
  address-family ipv4 unicast
   neighbor {lo1} next-hop-self
  exit-address-family
@@ -3381,17 +3427,22 @@ fournisseur : sans iBGP, ces `ping` passent déjà par les fournisseurs et le li
 **Solution.**
 
 ```
-! steps 1 and 2 — r1
+! step 1 — r1
 router bgp 65001
  neighbor {lo3} remote-as 65001
  neighbor {lo3} update-source lo
- address-family ipv4 unicast
-  neighbor {lo3} next-hop-self
- exit-address-family
-! steps 1 and 2 — r3
+! step 1 — r3
 router bgp 65001
  neighbor {lo1} remote-as 65001
  neighbor {lo1} update-source lo
+!
+! step 2 — r1
+router bgp 65001
+ address-family ipv4 unicast
+  neighbor {lo3} next-hop-self
+ exit-address-family
+! step 2 — r3
+router bgp 65001
  address-family ipv4 unicast
   neighbor {lo1} next-hop-self
  exit-address-family
@@ -4073,7 +4124,7 @@ KEEPALIVE). Prüfen Sie von `m1` aus, dass Sie `internet` erreichen (`ping`, `tr
 - TTL der von `r3` an `ispb` gesendeten BGP-Pakete (`tcpdump -v`): @@{ttl:[0-9]+}@@
 """,
     "session r3–ispb Established (AS 65200)": "Sitzung r3–ispb Established (AS 65200)",
-    "router-id de r3 = {lo3}": "Router-ID von r3 = {lo3}",
+    "bgp router-id {lo3} configuré sur r3": "bgp router-id {lo3} auf r3 konfiguriert",
     "la session échange des préfixes (RFC 8212 : politique définie ou désactivée)": "die Sitzung tauscht Präfixe aus (RFC 8212: Policy definiert oder abgeschaltet)",
     "ispb reçoit {block} directement de r3 (AS_PATH 65001)": "ispb empfängt {block} direkt von r3 (AS_PATH 65001)",
     "r3 a des routes BGP (proto bgp) vers neta, netb et 203.0.113.0/24": "r3 hat BGP-Routen (proto bgp) zu neta, netb und 203.0.113.0/24",
@@ -4753,8 +4804,8 @@ AS_PATH ein, eine interne Schleife wäre also nicht erkennbar). Folgen:
 
 ### @@sec:decision@@ Le processus de décision
 
-Pour chaque préfixe, si plusieurs chemins sont connus, BGP n'en installe et n'en annonce qu'**un
-seul**, choisi dans l'ordre suivant :
+Pour chaque préfixe, si plusieurs chemins sont connus, BGP n'en annonce qu'**un seul**, le
+meilleur, choisi dans l'ordre suivant :
 
 1. `weight` le plus grand (FRR/Cisco, local au routeur ; 32768 pour les routes locales) ;
 2. **`LOCAL_PREF`** le plus grand ;
@@ -4766,9 +4817,14 @@ seul**, choisi dans l'ordre suivant :
 8. métrique IGP la plus faible vers le `NEXT_HOP` ;
 9. chemin le plus ancien (eBGP) ou **router-id** du pair le plus petit.
 
-`show ip bgp` (ou `show bgp ipv4 unicast`) affiche tous les chemins connus : `*` = chemin valide
-(prochain saut joignable), `>` = meilleur chemin, `i` en tête = appris en iBGP. `show ip bgp
-PREFIXE` détaille un préfixe et indique entre parenthèses, après `best`, la raison du choix
+Des chemins encore à égalité après l'étape 8 et reçus du même AS voisin peuvent être installés
+ensemble dans la table de routage (*multipath*, actif par défaut dans FRR) ; seul le meilleur est
+annoncé aux pairs.
+
+`show ip bgp` (ou `show bgp ipv4 unicast`) affiche tous les chemins connus, avec des codes en
+début de ligne : `*` = chemin valide (prochain saut joignable), `>` = meilleur chemin, `=` =
+chemin installé avec le meilleur (*multipath*), `i` juste après eux (`*>i`) = appris en iBGP ; le
+`i` en fin de ligne est l'`ORIGIN`. `show ip bgp PREFIXE` détaille un préfixe et indique entre parenthèses, après `best`, la raison du choix
 (`AS Path`, `Local Pref`, `Router ID`, `Peer Type` pour eBGP contre iBGP, `Weight` pour une route
 du routeur lui-même, `First path received` quand un seul chemin est valide…).
 """: """
@@ -4784,8 +4840,8 @@ du routeur lui-même, `First path received` quand un seul chemin est valide…).
 
 ### @@sec:decision@@ Der Entscheidungsprozess
 
-Sind für ein Präfix mehrere Pfade bekannt, installiert und kündigt BGP nur **einen einzigen**
-davon an, gewählt in folgender Reihenfolge:
+Sind für ein Präfix mehrere Pfade bekannt, kündigt BGP nur **einen einzigen** davon an, den
+besten, gewählt in folgender Reihenfolge:
 
 1. größtes `weight` (FRR/Cisco, lokal auf dem Router; 32768 für lokale Routen);
 2. größte **`LOCAL_PREF`**;
@@ -4797,9 +4853,14 @@ davon an, gewählt in folgender Reihenfolge:
 8. niedrigste IGP-Metrik zum `NEXT_HOP`;
 9. ältester Pfad (eBGP) oder kleinste **Router-ID** des Peers.
 
-`show ip bgp` (oder `show bgp ipv4 unicast`) zeigt alle bekannten Pfade: `*` = gültiger Pfad
-(Next Hop erreichbar), `>` = bester Pfad, `i` am Zeilenanfang = über iBGP gelernt. `show ip bgp
-PRÄFIX` zeigt ein Präfix im Detail und gibt in Klammern nach `best` den Grund der Wahl an
+Pfade, die nach Schritt 8 noch gleichwertig sind und aus demselben Nachbar-AS stammen, können
+gemeinsam in die Routing-Tabelle installiert werden (*Multipath*, in FRR standardmäßig aktiv); nur
+der beste wird den Peers angekündigt.
+
+`show ip bgp` (oder `show bgp ipv4 unicast`) zeigt alle bekannten Pfade, mit Codes am
+Zeilenanfang: `*` = gültiger Pfad (Next Hop erreichbar), `>` = bester Pfad, `=` = zusammen mit dem
+besten installierter Pfad (*Multipath*), `i` direkt danach (`*>i`) = über iBGP gelernt; das `i` am
+Zeilenende ist der `ORIGIN`. `show ip bgp PRÄFIX` zeigt ein Präfix im Detail und gibt in Klammern nach `best` den Grund der Wahl an
 (`AS Path`, `Local Pref`, `Router ID`, `Peer Type` für eBGP gegen iBGP, `Weight` für eine Route
 des Routers selbst, `First path received`, wenn nur ein Pfad gültig ist…).
 """,
@@ -5215,7 +5276,8 @@ Bonus : `neighbor {ispb_lb} password {key}` sur `r3` (mode `router bgp 65001`) e
 est configuré, la session retombe et ne se rétablit pas.
 
 Évaluation : `ebgp_session_r3` (2 points : session `Established` avec l'AS 65200),
-`ebgp_router_id_r3` (1), `ebgp_policy_rfc8212` (1 : pas de mention `(Policy)` et au moins trois
+`ebgp_router_id_r3` (1 : la ligne `bgp router-id {lo3}` dans la configuration de `r3`, que la
+consigne demande ; sans elle, FRR prend aussi la loopback), `ebgp_policy_rfc8212` (1 : pas de mention `(Policy)` et au moins trois
 préfixes reçus), `ebgp_block_announced` (2 : le meilleur chemin de `ispb` vers `{block}` vient de
 `r3`, AS_PATH `65001`), `ebgp_kernel_routes_r3` (1 : routes `proto bgp` vers `neta`, `netb` et
 `203.0.113.0/24`), `ebgp_pings_m3` (1) ; bonus : `ebgp_md5_bonus` (1 : le mot de passe dans la
@@ -5257,7 +5319,8 @@ Bonus: `neighbor {ispb_lb} password {key}` auf `r3` (Modus `router bgp 65001`) u
 konfiguriert ist, bricht die Sitzung ab und wird nicht wieder aufgebaut.
 
 Bewertung: `ebgp_session_r3` (2 Punkte: Sitzung `Established` mit dem AS 65200),
-`ebgp_router_id_r3` (1), `ebgp_policy_rfc8212` (1: kein Vermerk `(Policy)` und mindestens drei
+`ebgp_router_id_r3` (1: die Zeile `bgp router-id {lo3}` in der Konfiguration von `r3`, wie die
+Aufgabe verlangt; ohne sie nimmt FRR ebenfalls die Loopback), `ebgp_policy_rfc8212` (1: kein Vermerk `(Policy)` und mindestens drei
 empfangene Präfixe), `ebgp_block_announced` (2: der beste Pfad von `ispb` zu `{block}` kommt von
 `r3`, AS_PATH `65001`), `ebgp_kernel_routes_r3` (1: `proto bgp`-Routen zu `neta`, `netb` und
 `203.0.113.0/24`), `ebgp_pings_m3` (1); Bonus: `ebgp_md5_bonus` (1: das Passwort in der
@@ -5292,17 +5355,22 @@ einer Liste): `ebgp_q_state_before`.
 **Solution.**
 
 ```
-! étapes 1 et 2 — r1
+! étape 1 — r1
 router bgp 65001
  neighbor {lo3} remote-as 65001
  neighbor {lo3} update-source lo
- address-family ipv4 unicast
-  neighbor {lo3} next-hop-self
- exit-address-family
-! étapes 1 et 2 — r3
+! étape 1 — r3
 router bgp 65001
  neighbor {lo1} remote-as 65001
  neighbor {lo1} update-source lo
+!
+! étape 2 — r1
+router bgp 65001
+ address-family ipv4 unicast
+  neighbor {lo3} next-hop-self
+ exit-address-family
+! étape 2 — r3
+router bgp 65001
  address-family ipv4 unicast
   neighbor {lo1} next-hop-self
  exit-address-family
@@ -5348,17 +5416,22 @@ fournisseur : sans iBGP, ces `ping` passent déjà par les fournisseurs et le li
 **Lösung.**
 
 ```
-! Schritte 1 und 2 — r1
+! Schritt 1 — r1
 router bgp 65001
  neighbor {lo3} remote-as 65001
  neighbor {lo3} update-source lo
- address-family ipv4 unicast
-  neighbor {lo3} next-hop-self
- exit-address-family
-! Schritte 1 und 2 — r3
+! Schritt 1 — r3
 router bgp 65001
  neighbor {lo1} remote-as 65001
  neighbor {lo1} update-source lo
+!
+! Schritt 2 — r1
+router bgp 65001
+ address-family ipv4 unicast
+  neighbor {lo3} next-hop-self
+ exit-address-family
+! Schritt 2 — r3
+router bgp 65001
  address-family ipv4 unicast
   neighbor {lo1} next-hop-self
  exit-address-family
