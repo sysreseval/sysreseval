@@ -2235,7 +2235,7 @@ Enfin, sur `m1`, affichez les ports en écoute (`ss -tulnp`) et l'état du pare-
 - `TTL=` dans la réponse de `m2` : @@{ttl_lan:[0-9]+}@@
 - `TTL=` dans la réponse de `ext1` : @@{ttl_ext:[0-9]+}@@
 - `CLIENT_IP=` dans la réponse de `ext1` : @@{client_ip:[0-9.]+}@@
-- `nft list ruleset` sur `m1` affiche : @@{ruleset:>rien : aucune table ni règle, tout est accepté>>>empty|une table filter dont la chaîne input a la politique drop>>>drop|les règles installées par Docker>>>docker|une erreur : nft n'est pas installé>>>error}@@
+- `nft list ruleset` sur `m1` affiche : @@{ruleset:>Veuillez choisir la bonne réponse>>>|rien : aucune table ni règle, tout est accepté>>>empty|une table filter dont la chaîne input a la politique drop>>>drop|les règles installées par Docker>>>docker|une erreur : nft n'est pas installé>>>error}@@
 """)
             + instructor(tr("""
 **Solution.** Rien à configurer. `TTL=64` depuis `m2` (même réseau), `TTL=63` depuis `ext1` (un
@@ -2288,7 +2288,7 @@ Refaites alors les essais de la question 1 **depuis `m1`** (`curl -m 3 http://m2
 `echo bonjour | nc -u -w 1 m2 530`, `ping -c 2 -W 1 m2`) : ils échouent aussi. Pourquoi ?
 """)
             + tr("""
-- pourquoi `m1` ne joint-elle plus `m2`, alors que seule la chaîne `input` filtre ? @@{why:>les requêtes de m1 partent (output n'est pas filtré) mais les réponses de m2 arrivent dans input et sont détruites : la connexion n'aboutit pas>>>replies_dropped|la politique drop s'applique à toutes les chaînes, output comprise>>>all_chains|m2 ne reçoit plus les requêtes de m1>>>no_requests|la table inet ne gère pas IPv4>>>inet_ipv6}@@
+- pourquoi `m1` ne joint-elle plus `m2`, alors que seule la chaîne `input` filtre ? @@{why:>Veuillez choisir la bonne réponse>>>|les requêtes de m1 partent (output n'est pas filtré) mais les réponses de m2 arrivent dans input et sont détruites : la connexion n'aboutit pas>>>replies_dropped|la politique drop s'applique à toutes les chaînes, output comprise>>>all_chains|m2 ne reçoit plus les requêtes de m1>>>no_requests|la table inet ne gère pas IPv4>>>inet_ipv6}@@
 """)
             + instructor(tr("""
 **Solution.** Sur `m1` :
@@ -2448,7 +2448,7 @@ Puis, **depuis `ext1`**, essayez `echo bonjour | nc -u -w 1 m1 530` : `ext1` obt
 réponse du serveur UDP de `m1` ?
 """).format(ext1=ext1.ip)
             + tr("""
-- depuis `ext1`, `nc -u m1 530` obtient-il une réponse ? @@{ext1_queries:>oui : la règle accepte tout datagramme UDP venant de ext1, requête ou réponse, elle ne distingue pas le sens de l'échange>>>yes_stateless|non : seules les réponses aux requêtes de m1 passent>>>answers_only|non : ext1 est dans un autre réseau IP, ses paquets sont routés et détruits par gw>>>other_network|oui, mais seulement sur le port 630>>>only_630}@@
+- depuis `ext1`, `nc -u m1 530` obtient-il une réponse ? @@{ext1_queries:>Veuillez choisir la bonne réponse>>>|oui : la règle accepte tout datagramme UDP venant de ext1, requête ou réponse, elle ne distingue pas le sens de l'échange>>>yes_stateless|non : seules les réponses aux requêtes de m1 passent>>>answers_only|non : ext1 est dans un autre réseau IP, ses paquets sont routés et détruits par gw>>>other_network|oui, mais seulement sur le port 630>>>only_630}@@
 """)
             + instructor(tr("""
 **Solution.** Sur `m1` :
@@ -2516,9 +2516,9 @@ Pendant l'essai depuis `m2`, capturez sur `m2` avec `tcpdump -n -i eth0 'icmp or
 que reçoit `m2` de `m1` ?
 """).format(m2=m2.ip, m3=m3.ip)
             + tr("""
-- depuis `m2`, `curl http://m1/` : @@{from_m2:>échoue immédiatement, « Could not connect to server » : m1 répond par une erreur (ICMP port unreachable) au SYN de m2>>>refused|attend puis expire (délai d'attente) : rien ne revient>>>timeout|la page s'affiche>>>works}@@
-- depuis `m3`, `curl http://m1/` : @@{from_m3:>attend puis expire (délai d'attente) : le SYN est détruit sans réponse>>>timeout|échoue immédiatement, « Could not connect to server »>>>refused|la page s'affiche>>>works}@@
-- depuis `m1`, vers `m2` et vers `m3` : @@{from_m1:>les deux échouent après le délai : les requêtes partent mais les réponses (SYN-ACK) arrivent dans input, rejetée pour m2 (c'est m2 qui reçoit l'erreur), détruite pour m3>>>both_fail|seule m3 répond>>>only_m3|seule m2 répond>>>only_m2|les deux pages s'affichent : output n'est pas filtré>>>both_work}@@
+- depuis `m2`, `curl http://m1/` : @@{from_m2:>Veuillez choisir la bonne réponse>>>|échoue immédiatement, « Could not connect to server » : m1 répond par une erreur (ICMP port unreachable) au SYN de m2>>>refused|attend puis expire (délai d'attente) : rien ne revient>>>timeout|la page s'affiche>>>works}@@
+- depuis `m3`, `curl http://m1/` : @@{from_m3:>Veuillez choisir la bonne réponse>>>|attend puis expire (délai d'attente) : le SYN est détruit sans réponse>>>timeout|échoue immédiatement, « Could not connect to server »>>>refused|la page s'affiche>>>works}@@
+- depuis `m1`, vers `m2` et vers `m3` : @@{from_m1:>Veuillez choisir la bonne réponse>>>|les deux échouent après le délai : les requêtes partent mais les réponses (SYN-ACK) arrivent dans input, rejetée pour m2 (c'est m2 qui reçoit l'erreur), détruite pour m3>>>both_fail|seule m3 répond>>>only_m3|seule m2 répond>>>only_m2|les deux pages s'affichent : output n'est pas filtré>>>both_work}@@
 """)
             + instructor(tr("""
 **Solution.** Sur `m1` :
@@ -2737,7 +2737,7 @@ Depuis `m3`, lancez `ping -c 20 -i 0.2 m1` : combien de lignes `tcpdump` affiche
 de la règle `drop`, lui, compte tout (`nft list ruleset`).
 """).format(group=NFLOG_GROUP, chain=LOG_CHAIN, rate=LOG_RATE)
             + tr("""
-- où lit-on les paquets journalisés par `log … group 0` ? @@{where_logs:>avec tcpdump -n -i nflog:0 sur m1 (ou le démon ulogd) ; sans group, dans le journal du noyau d'une vraie machine (dmesg, journalctl -k)>>>nflog|dans /var/log/syslog de m3, la machine qui émet>>>syslog_m3|dans la sortie de nft list ruleset, sous la règle log>>>ruleset|nulle part : log ne fait rien sans verdict>>>nowhere}@@
+- où lit-on les paquets journalisés par `log … group 0` ? @@{where_logs:>Veuillez choisir la bonne réponse>>>|avec tcpdump -n -i nflog:0 sur m1 (ou le démon ulogd) ; sans group, dans le journal du noyau d'une vraie machine (dmesg, journalctl -k)>>>nflog|dans /var/log/syslog de m3, la machine qui émet>>>syslog_m3|dans la sortie de nft list ruleset, sous la règle log>>>ruleset|nulle part : log ne fait rien sans verdict>>>nowhere}@@
 """)
             + instructor(tr("""
 **Solution.** Sur `m1` :
@@ -2847,9 +2847,9 @@ Vérifiez aussi que le reste est refusé : depuis `m4`, `curl -m 5 http://m3:{op
 """).format(m4=m4.ip, forbidden=forbidden.ip, open=OPEN_PORT, closed=CLOSED_PORT, udp0=UDP_PORTS[0],
             udp1=UDP_PORTS[1])
             + tr("""
-- (a) avec `drop`, depuis `m4`, `curl -m 5 http://ext2/` : @@{with_drop:>attend puis abandonne au bout du délai : le SYN est détruit avant de quitter m4, rien ne signale le blocage>>>timeout|échoue immédiatement : le noyau prévient le programme>>>refused|la page s'affiche>>>works}@@
-- (b) avec `reject`, la même commande : @@{with_reject:>échoue immédiatement : le noyau fabrique un message d'erreur pour le programme>>>refused|attend puis abandonne au bout du délai>>>timeout|la page s'affiche>>>works}@@
-- (c) avant la règle à états, pourquoi `ext2` n'obtient-elle plus le port 8080 de `m4` ? @@{from_forbidden:>son SYN entre (m4 ne filtre pas ce qui arrive), mais la réponse de m4, un SYN-ACK adressé à ext2, sort par output où la règle la rejette>>>synack_rejected|la chaîne input rejette maintenant ext2>>>input_rejects|ext2 ne sait plus joindre le réseau de m4>>>no_route}@@
+- (a) avec `drop`, depuis `m4`, `curl -m 5 http://ext2/` : @@{with_drop:>Veuillez choisir la bonne réponse>>>|attend puis abandonne au bout du délai : le SYN est détruit avant de quitter m4, rien ne signale le blocage>>>timeout|échoue immédiatement : le noyau prévient le programme>>>refused|la page s'affiche>>>works}@@
+- (b) avec `reject`, la même commande : @@{with_reject:>Veuillez choisir la bonne réponse>>>|échoue immédiatement : le noyau fabrique un message d'erreur pour le programme>>>refused|attend puis abandonne au bout du délai>>>timeout|la page s'affiche>>>works}@@
+- (c) avant la règle à états, pourquoi `ext2` n'obtient-elle plus le port 8080 de `m4` ? @@{from_forbidden:>Veuillez choisir la bonne réponse>>>|son SYN entre (m4 ne filtre pas ce qui arrive), mais la réponse de m4, un SYN-ACK adressé à ext2, sort par output où la règle la rejette>>>synack_rejected|la chaîne input rejette maintenant ext2>>>input_rejects|ext2 ne sait plus joindre le réseau de m4>>>no_route}@@
 """)
             + instructor(tr("""
 **Solution.** (a) puis (b), sur `m4` :
@@ -2989,8 +2989,8 @@ Affichez ensuite l'ensemble (`nft list set inet filter {name}`), puis retirez et
 élément (`nft delete element`, `nft add element`).
 """).format(host=blocked_host.ip, net=blocked_net, open=OPEN_PORT, name=BLOCK_SET)
             + tr("""
-- sans le drapeau `interval`, l'ajout d'un réseau à l'ensemble : @@{no_interval:>est refusé par nft (« You must add 'flags interval' to your set declaration ») : sans ce drapeau, un ensemble ne contient que des valeurs isolées>>>refused|ajoute une à une toutes les adresses du réseau>>>expanded|n'ajoute que l'adresse du réseau>>>network_address}@@
-- depuis `m4`, `curl -m 5 http://ext3/` : @@{own_connections:>attend puis abandonne : la réponse de ext3 arrive dans input, où la règle la détruit comme tout ce qui vient de ext3>>>replies_dropped|répond : seules les connexions que ext3 ouvre sont bloquées>>>works|échoue immédiatement : la règle prévient m4>>>refused}@@
+- sans le drapeau `interval`, l'ajout d'un réseau à l'ensemble : @@{no_interval:>Veuillez choisir la bonne réponse>>>|est refusé par nft (« You must add 'flags interval' to your set declaration ») : sans ce drapeau, un ensemble ne contient que des valeurs isolées>>>refused|ajoute une à une toutes les adresses du réseau>>>expanded|n'ajoute que l'adresse du réseau>>>network_address}@@
+- depuis `m4`, `curl -m 5 http://ext3/` : @@{own_connections:>Veuillez choisir la bonne réponse>>>|attend puis abandonne : la réponse de ext3 arrive dans input, où la règle la détruit comme tout ce qui vient de ext3>>>replies_dropped|répond : seules les connexions que ext3 ouvre sont bloquées>>>works|échoue immédiatement : la règle prévient m4>>>refused}@@
 """)
             + instructor(tr("""
 **Solution.** Sur `m4` :
@@ -3081,7 +3081,7 @@ Vérifiez : `curl -m 3 http://m3:{set_port}/` répond, `curl -m 5 http://m3:{ope
 refusé.
 """).format(set_port=SET_PORT, closed=CLOSED_PORT, open=OPEN_PORT, name=PORT_SET)
             + tr("""
-- pour autoriser le port 8888, il a fallu modifier : @@{rules_changed:>seulement le contenu de l'ensemble (nft add element) : la règle qui le consulte n'a pas changé>>>element_only|la règle de la chaîne output, remplacée une seconde fois>>>rule|toute la chaîne output, vidée puis réécrite>>>whole_chain}@@
+- pour autoriser le port 8888, il a fallu modifier : @@{rules_changed:>Veuillez choisir la bonne réponse>>>|seulement le contenu de l'ensemble (nft add element) : la règle qui le consulte n'a pas changé>>>element_only|la règle de la chaîne output, remplacée une seconde fois>>>rule|toute la chaîne output, vidée puis réécrite>>>whole_chain}@@
 """)
             + instructor(tr("""
 **Solution.** Sur `m4` :
@@ -3165,7 +3165,7 @@ Depuis `ext1`, les deux échouent.
             second_address=second_address, second_port=second_port, name=ALLOW_SET, open=OPEN_PORT,
             ports=", ".join(str(port) for port in sorted({first_port, second_port})))
             + tr("""
-- depuis `ext2`, `curl -m 5 http://m4:8888/` : @@{pair_missing:>attend puis abandonne : le couple (ext2, 8888) n'est pas dans l'ensemble, seul (ext2, 80) y est ; la règle qui ferme les ports 80 et 8888 le détruit>>>timeout|la page s'affiche : l'adresse de ext2 est dans l'ensemble>>>works|échoue immédiatement : m4 refuse la connexion>>>refused}@@
+- depuis `ext2`, `curl -m 5 http://m4:8888/` : @@{pair_missing:>Veuillez choisir la bonne réponse>>>|attend puis abandonne : le couple (ext2, 8888) n'est pas dans l'ensemble, seul (ext2, 80) y est ; la règle qui ferme les ports 80 et 8888 le détruit>>>timeout|la page s'affiche : l'adresse de ext2 est dans l'ensemble>>>works|échoue immédiatement : m4 refuse la connexion>>>refused}@@
 """)
             + instructor(tr("""
 **Solution.** Sur `m4` :
@@ -3258,7 +3258,7 @@ Sur `m4`, `nft list set inet filter {name}` montre l'adresse de `m3` et le déla
 (`expires`). Attendez une minute et recommencez.
 """).format(trap=TRAP_PORT, seconds=BAN_SECONDS, open=OPEN_PORT, name=BAN_SET)
             + tr("""
-- après `nc -v -w 2 m4 23` depuis `m3`, `curl -m 5 http://m4:8080/` depuis `m3` : @@{ban_effect:>échoue pendant 60 secondes, puis répond de nouveau : l'adresse de m3 est dans l'ensemble, d'où elle disparaît toute seule à la fin du délai>>>banned_then_back|répond : seul le port 23 est concerné>>>only_trap|ne répond plus jamais : il faut retirer l'adresse à la main>>>forever}@@
+- après `nc -v -w 2 m4 23` depuis `m3`, `curl -m 5 http://m4:8080/` depuis `m3` : @@{ban_effect:>Veuillez choisir la bonne réponse>>>|échoue pendant 60 secondes, puis répond de nouveau : l'adresse de m3 est dans l'ensemble, d'où elle disparaît toute seule à la fin du délai>>>banned_then_back|répond : seul le port 23 est concerné>>>only_trap|ne répond plus jamais : il faut retirer l'adresse à la main>>>forever}@@
 """)
             + instructor(tr("""
 **Solution.** Sur `m4` :
@@ -6258,12 +6258,12 @@ Finally, on `m1`, show the listening ports (`ss -tulnp`) and the state of the fi
 - `TTL=` dans la réponse de `m2` : @@{ttl_lan:[0-9]+}@@
 - `TTL=` dans la réponse de `ext1` : @@{ttl_ext:[0-9]+}@@
 - `CLIENT_IP=` dans la réponse de `ext1` : @@{client_ip:[0-9.]+}@@
-- `nft list ruleset` sur `m1` affiche : @@{ruleset:>rien : aucune table ni règle, tout est accepté>>>empty|une table filter dont la chaîne input a la politique drop>>>drop|les règles installées par Docker>>>docker|une erreur : nft n'est pas installé>>>error}@@
+- `nft list ruleset` sur `m1` affiche : @@{ruleset:>Veuillez choisir la bonne réponse>>>|rien : aucune table ni règle, tout est accepté>>>empty|une table filter dont la chaîne input a la politique drop>>>drop|les règles installées par Docker>>>docker|une erreur : nft n'est pas installé>>>error}@@
 """: """
 - `TTL=` in the answer of `m2`: @@{ttl_lan:[0-9]+}@@
 - `TTL=` in the answer of `ext1`: @@{ttl_ext:[0-9]+}@@
 - `CLIENT_IP=` in the answer of `ext1`: @@{client_ip:[0-9.]+}@@
-- `nft list ruleset` on `m1` shows: @@{ruleset:>nothing: no table or rule, everything is accepted>>>empty|a filter table whose input chain has the drop policy>>>drop|the rules installed by Docker>>>docker|an error: nft is not installed>>>error}@@
+- `nft list ruleset` on `m1` shows: @@{ruleset:>Please choose the correct answer>>>|nothing: no table or rule, everything is accepted>>>empty|a filter table whose input chain has the drop policy>>>drop|the rules installed by Docker>>>docker|an error: nft is not installed>>>error}@@
 """,
     """
 **Solution.** Rien à configurer. `TTL=64` depuis `m2` (même réseau), `TTL=63` depuis `ext1` (un
@@ -6318,9 +6318,9 @@ Then do the tries of question 1 again **from `m1`** (`curl -m 3 http://m2/`,
 `echo bonjour | nc -u -w 1 m2 530`, `ping -c 2 -W 1 m2`): they fail too. Why?
 """,
     """
-- pourquoi `m1` ne joint-elle plus `m2`, alors que seule la chaîne `input` filtre ? @@{why:>les requêtes de m1 partent (output n'est pas filtré) mais les réponses de m2 arrivent dans input et sont détruites : la connexion n'aboutit pas>>>replies_dropped|la politique drop s'applique à toutes les chaînes, output comprise>>>all_chains|m2 ne reçoit plus les requêtes de m1>>>no_requests|la table inet ne gère pas IPv4>>>inet_ipv6}@@
+- pourquoi `m1` ne joint-elle plus `m2`, alors que seule la chaîne `input` filtre ? @@{why:>Veuillez choisir la bonne réponse>>>|les requêtes de m1 partent (output n'est pas filtré) mais les réponses de m2 arrivent dans input et sont détruites : la connexion n'aboutit pas>>>replies_dropped|la politique drop s'applique à toutes les chaînes, output comprise>>>all_chains|m2 ne reçoit plus les requêtes de m1>>>no_requests|la table inet ne gère pas IPv4>>>inet_ipv6}@@
 """: """
-- why does `m1` no longer reach `m2`, although only the `input` chain filters? @@{why:>the requests of m1 leave (output is not filtered) but the replies of m2 arrive in input and are dropped: the connection does not complete>>>replies_dropped|the drop policy applies to all the chains, output included>>>all_chains|m2 no longer receives the requests of m1>>>no_requests|the inet table does not handle IPv4>>>inet_ipv6}@@
+- why does `m1` no longer reach `m2`, although only the `input` chain filters? @@{why:>Please choose the correct answer>>>|the requests of m1 leave (output is not filtered) but the replies of m2 arrive in input and are dropped: the connection does not complete>>>replies_dropped|the drop policy applies to all the chains, output included>>>all_chains|m2 no longer receives the requests of m1>>>no_requests|the inet table does not handle IPv4>>>inet_ipv6}@@
 """,
     """
 **Solution.** Sur `m1` :
@@ -6487,9 +6487,9 @@ Then, **from `ext1`**, try `echo bonjour | nc -u -w 1 m1 530`: does `ext1` get a
 UDP server of `m1`?
 """,
     """
-- depuis `ext1`, `nc -u m1 530` obtient-il une réponse ? @@{ext1_queries:>oui : la règle accepte tout datagramme UDP venant de ext1, requête ou réponse, elle ne distingue pas le sens de l'échange>>>yes_stateless|non : seules les réponses aux requêtes de m1 passent>>>answers_only|non : ext1 est dans un autre réseau IP, ses paquets sont routés et détruits par gw>>>other_network|oui, mais seulement sur le port 630>>>only_630}@@
+- depuis `ext1`, `nc -u m1 530` obtient-il une réponse ? @@{ext1_queries:>Veuillez choisir la bonne réponse>>>|oui : la règle accepte tout datagramme UDP venant de ext1, requête ou réponse, elle ne distingue pas le sens de l'échange>>>yes_stateless|non : seules les réponses aux requêtes de m1 passent>>>answers_only|non : ext1 est dans un autre réseau IP, ses paquets sont routés et détruits par gw>>>other_network|oui, mais seulement sur le port 630>>>only_630}@@
 """: """
-- from `ext1`, does `nc -u m1 530` get an answer? @@{ext1_queries:>yes: the rule accepts every UDP datagram coming from ext1, request or reply, it does not tell the direction of the exchange>>>yes_stateless|no: only the replies to the requests of m1 get through>>>answers_only|no: ext1 is in another IP network, its packets are routed and dropped by gw>>>other_network|yes, but only on port 630>>>only_630}@@
+- from `ext1`, does `nc -u m1 530` get an answer? @@{ext1_queries:>Please choose the correct answer>>>|yes: the rule accepts every UDP datagram coming from ext1, request or reply, it does not tell the direction of the exchange>>>yes_stateless|no: only the replies to the requests of m1 get through>>>answers_only|no: ext1 is in another IP network, its packets are routed and dropped by gw>>>other_network|yes, but only on port 630>>>only_630}@@
 """,
     """
 **Solution.** Sur `m1` :
@@ -6556,13 +6556,13 @@ During the try from `m2`, capture on `m2` with `tcpdump -n -i eth0 'icmp or tcp 
 does `m2` receive from `m1`?
 """,
     """
-- depuis `m2`, `curl http://m1/` : @@{from_m2:>échoue immédiatement, « Could not connect to server » : m1 répond par une erreur (ICMP port unreachable) au SYN de m2>>>refused|attend puis expire (délai d'attente) : rien ne revient>>>timeout|la page s'affiche>>>works}@@
-- depuis `m3`, `curl http://m1/` : @@{from_m3:>attend puis expire (délai d'attente) : le SYN est détruit sans réponse>>>timeout|échoue immédiatement, « Could not connect to server »>>>refused|la page s'affiche>>>works}@@
-- depuis `m1`, vers `m2` et vers `m3` : @@{from_m1:>les deux échouent après le délai : les requêtes partent mais les réponses (SYN-ACK) arrivent dans input, rejetée pour m2 (c'est m2 qui reçoit l'erreur), détruite pour m3>>>both_fail|seule m3 répond>>>only_m3|seule m2 répond>>>only_m2|les deux pages s'affichent : output n'est pas filtré>>>both_work}@@
+- depuis `m2`, `curl http://m1/` : @@{from_m2:>Veuillez choisir la bonne réponse>>>|échoue immédiatement, « Could not connect to server » : m1 répond par une erreur (ICMP port unreachable) au SYN de m2>>>refused|attend puis expire (délai d'attente) : rien ne revient>>>timeout|la page s'affiche>>>works}@@
+- depuis `m3`, `curl http://m1/` : @@{from_m3:>Veuillez choisir la bonne réponse>>>|attend puis expire (délai d'attente) : le SYN est détruit sans réponse>>>timeout|échoue immédiatement, « Could not connect to server »>>>refused|la page s'affiche>>>works}@@
+- depuis `m1`, vers `m2` et vers `m3` : @@{from_m1:>Veuillez choisir la bonne réponse>>>|les deux échouent après le délai : les requêtes partent mais les réponses (SYN-ACK) arrivent dans input, rejetée pour m2 (c'est m2 qui reçoit l'erreur), détruite pour m3>>>both_fail|seule m3 répond>>>only_m3|seule m2 répond>>>only_m2|les deux pages s'affichent : output n'est pas filtré>>>both_work}@@
 """: """
-- from `m2`, `curl http://m1/`: @@{from_m2:>fails immediately, "Could not connect to server": m1 answers the SYN of m2 with an error (ICMP port unreachable)>>>refused|waits then times out: nothing comes back>>>timeout|the page is shown>>>works}@@
-- from `m3`, `curl http://m1/`: @@{from_m3:>waits then times out: the SYN is dropped without an answer>>>timeout|fails immediately, "Could not connect to server">>>refused|the page is shown>>>works}@@
-- from `m1`, to `m2` and to `m3`: @@{from_m1:>both fail after the timeout: the requests leave but the replies (SYN-ACK) arrive in input, rejected for m2 (it is m2 that receives the error), dropped for m3>>>both_fail|only m3 answers>>>only_m3|only m2 answers>>>only_m2|both pages are shown: output is not filtered>>>both_work}@@
+- from `m2`, `curl http://m1/`: @@{from_m2:>Please choose the correct answer>>>|fails immediately, "Could not connect to server": m1 answers the SYN of m2 with an error (ICMP port unreachable)>>>refused|waits then times out: nothing comes back>>>timeout|the page is shown>>>works}@@
+- from `m3`, `curl http://m1/`: @@{from_m3:>Please choose the correct answer>>>|waits then times out: the SYN is dropped without an answer>>>timeout|fails immediately, "Could not connect to server">>>refused|the page is shown>>>works}@@
+- from `m1`, to `m2` and to `m3`: @@{from_m1:>Please choose the correct answer>>>|both fail after the timeout: the requests leave but the replies (SYN-ACK) arrive in input, rejected for m2 (it is m2 that receives the error), dropped for m3>>>both_fail|only m3 answers>>>only_m3|only m2 answers>>>only_m2|both pages are shown: output is not filtered>>>both_work}@@
 """,
     """
 **Solution.** Sur `m1` :
@@ -6808,9 +6808,9 @@ From `m3`, run `ping -c 20 -i 0.2 m1`: how many lines does `tcpdump` show? The c
 `drop` rule, for its part, counts everything (`nft list ruleset`).
 """,
     """
-- où lit-on les paquets journalisés par `log … group 0` ? @@{where_logs:>avec tcpdump -n -i nflog:0 sur m1 (ou le démon ulogd) ; sans group, dans le journal du noyau d'une vraie machine (dmesg, journalctl -k)>>>nflog|dans /var/log/syslog de m3, la machine qui émet>>>syslog_m3|dans la sortie de nft list ruleset, sous la règle log>>>ruleset|nulle part : log ne fait rien sans verdict>>>nowhere}@@
+- où lit-on les paquets journalisés par `log … group 0` ? @@{where_logs:>Veuillez choisir la bonne réponse>>>|avec tcpdump -n -i nflog:0 sur m1 (ou le démon ulogd) ; sans group, dans le journal du noyau d'une vraie machine (dmesg, journalctl -k)>>>nflog|dans /var/log/syslog de m3, la machine qui émet>>>syslog_m3|dans la sortie de nft list ruleset, sous la règle log>>>ruleset|nulle part : log ne fait rien sans verdict>>>nowhere}@@
 """: """
-- where are the packets logged by `log … group 0` read? @@{where_logs:>with tcpdump -n -i nflog:0 on m1 (or the ulogd daemon); without group, in the kernel log of a real machine (dmesg, journalctl -k)>>>nflog|in /var/log/syslog of m3, the machine that sends>>>syslog_m3|in the output of nft list ruleset, under the log rule>>>ruleset|nowhere: log does nothing without a verdict>>>nowhere}@@
+- where are the packets logged by `log … group 0` read? @@{where_logs:>Please choose the correct answer>>>|with tcpdump -n -i nflog:0 on m1 (or the ulogd daemon); without group, in the kernel log of a real machine (dmesg, journalctl -k)>>>nflog|in /var/log/syslog of m3, the machine that sends>>>syslog_m3|in the output of nft list ruleset, under the log rule>>>ruleset|nowhere: log does nothing without a verdict>>>nowhere}@@
 """,
     """
 **Solution.** Sur `m1` :
@@ -6957,13 +6957,13 @@ Check also that the rest is refused: from `m4`, `curl -m 5 http://m3:{open}/` an
 `curl -m 5 http://ext2/`.
 """,
     """
-- (a) avec `drop`, depuis `m4`, `curl -m 5 http://ext2/` : @@{with_drop:>attend puis abandonne au bout du délai : le SYN est détruit avant de quitter m4, rien ne signale le blocage>>>timeout|échoue immédiatement : le noyau prévient le programme>>>refused|la page s'affiche>>>works}@@
-- (b) avec `reject`, la même commande : @@{with_reject:>échoue immédiatement : le noyau fabrique un message d'erreur pour le programme>>>refused|attend puis abandonne au bout du délai>>>timeout|la page s'affiche>>>works}@@
-- (c) avant la règle à états, pourquoi `ext2` n'obtient-elle plus le port 8080 de `m4` ? @@{from_forbidden:>son SYN entre (m4 ne filtre pas ce qui arrive), mais la réponse de m4, un SYN-ACK adressé à ext2, sort par output où la règle la rejette>>>synack_rejected|la chaîne input rejette maintenant ext2>>>input_rejects|ext2 ne sait plus joindre le réseau de m4>>>no_route}@@
+- (a) avec `drop`, depuis `m4`, `curl -m 5 http://ext2/` : @@{with_drop:>Veuillez choisir la bonne réponse>>>|attend puis abandonne au bout du délai : le SYN est détruit avant de quitter m4, rien ne signale le blocage>>>timeout|échoue immédiatement : le noyau prévient le programme>>>refused|la page s'affiche>>>works}@@
+- (b) avec `reject`, la même commande : @@{with_reject:>Veuillez choisir la bonne réponse>>>|échoue immédiatement : le noyau fabrique un message d'erreur pour le programme>>>refused|attend puis abandonne au bout du délai>>>timeout|la page s'affiche>>>works}@@
+- (c) avant la règle à états, pourquoi `ext2` n'obtient-elle plus le port 8080 de `m4` ? @@{from_forbidden:>Veuillez choisir la bonne réponse>>>|son SYN entre (m4 ne filtre pas ce qui arrive), mais la réponse de m4, un SYN-ACK adressé à ext2, sort par output où la règle la rejette>>>synack_rejected|la chaîne input rejette maintenant ext2>>>input_rejects|ext2 ne sait plus joindre le réseau de m4>>>no_route}@@
 """: """
-- (a) with `drop`, from `m4`, `curl -m 5 http://ext2/`: @@{with_drop:>waits then gives up after the timeout: the SYN is dropped before leaving m4, nothing signals the block>>>timeout|fails immediately: the kernel notifies the program>>>refused|the page is shown>>>works}@@
-- (b) with `reject`, the same command: @@{with_reject:>fails immediately: the kernel builds an error message for the program>>>refused|waits then gives up after the timeout>>>timeout|the page is shown>>>works}@@
-- (c) before the stateful rule, why does `ext2` no longer get port 8080 of `m4`? @@{from_forbidden:>its SYN gets in (m4 does not filter what arrives), but the reply of m4, a SYN-ACK addressed to ext2, leaves through output where the rule rejects it>>>synack_rejected|the input chain now rejects ext2>>>input_rejects|ext2 can no longer reach the network of m4>>>no_route}@@
+- (a) with `drop`, from `m4`, `curl -m 5 http://ext2/`: @@{with_drop:>Please choose the correct answer>>>|waits then gives up after the timeout: the SYN is dropped before leaving m4, nothing signals the block>>>timeout|fails immediately: the kernel notifies the program>>>refused|the page is shown>>>works}@@
+- (b) with `reject`, the same command: @@{with_reject:>Please choose the correct answer>>>|fails immediately: the kernel builds an error message for the program>>>refused|waits then gives up after the timeout>>>timeout|the page is shown>>>works}@@
+- (c) before the stateful rule, why does `ext2` no longer get port 8080 of `m4`? @@{from_forbidden:>Please choose the correct answer>>>|its SYN gets in (m4 does not filter what arrives), but the reply of m4, a SYN-ACK addressed to ext2, leaves through output where the rule rejects it>>>synack_rejected|the input chain now rejects ext2>>>input_rejects|ext2 can no longer reach the network of m4>>>no_route}@@
 """,
     """
 **Solution.** (a) puis (b), sur `m4` :
@@ -7133,11 +7133,11 @@ Then show the set (`nft list set inet filter {name}`), then remove and put back 
 (`nft delete element`, `nft add element`).
 """,
     """
-- sans le drapeau `interval`, l'ajout d'un réseau à l'ensemble : @@{no_interval:>est refusé par nft (« You must add 'flags interval' to your set declaration ») : sans ce drapeau, un ensemble ne contient que des valeurs isolées>>>refused|ajoute une à une toutes les adresses du réseau>>>expanded|n'ajoute que l'adresse du réseau>>>network_address}@@
-- depuis `m4`, `curl -m 5 http://ext3/` : @@{own_connections:>attend puis abandonne : la réponse de ext3 arrive dans input, où la règle la détruit comme tout ce qui vient de ext3>>>replies_dropped|répond : seules les connexions que ext3 ouvre sont bloquées>>>works|échoue immédiatement : la règle prévient m4>>>refused}@@
+- sans le drapeau `interval`, l'ajout d'un réseau à l'ensemble : @@{no_interval:>Veuillez choisir la bonne réponse>>>|est refusé par nft (« You must add 'flags interval' to your set declaration ») : sans ce drapeau, un ensemble ne contient que des valeurs isolées>>>refused|ajoute une à une toutes les adresses du réseau>>>expanded|n'ajoute que l'adresse du réseau>>>network_address}@@
+- depuis `m4`, `curl -m 5 http://ext3/` : @@{own_connections:>Veuillez choisir la bonne réponse>>>|attend puis abandonne : la réponse de ext3 arrive dans input, où la règle la détruit comme tout ce qui vient de ext3>>>replies_dropped|répond : seules les connexions que ext3 ouvre sont bloquées>>>works|échoue immédiatement : la règle prévient m4>>>refused}@@
 """: """
-- without the `interval` flag, adding a network to the set: @@{no_interval:>is refused by nft ("You must add 'flags interval' to your set declaration"): without this flag, a set only holds single values>>>refused|adds every address of the network one by one>>>expanded|only adds the network address>>>network_address}@@
-- from `m4`, `curl -m 5 http://ext3/`: @@{own_connections:>waits then gives up: the reply of ext3 arrives in input, where the rule drops it like everything that comes from ext3>>>replies_dropped|answers: only the connections ext3 opens are blocked>>>works|fails immediately: the rule notifies m4>>>refused}@@
+- without the `interval` flag, adding a network to the set: @@{no_interval:>Please choose the correct answer>>>|is refused by nft ("You must add 'flags interval' to your set declaration"): without this flag, a set only holds single values>>>refused|adds every address of the network one by one>>>expanded|only adds the network address>>>network_address}@@
+- from `m4`, `curl -m 5 http://ext3/`: @@{own_connections:>Please choose the correct answer>>>|waits then gives up: the reply of ext3 arrives in input, where the rule drops it like everything that comes from ext3>>>replies_dropped|answers: only the connections ext3 opens are blocked>>>works|fails immediately: the rule notifies m4>>>refused}@@
 """,
     """
 **Solution.** Sur `m4` :
@@ -7236,9 +7236,9 @@ Nothing must have changed: `curl -m 3 http://m3/` answers, `curl -m 5 http://m3:
 Check: `curl -m 3 http://m3:{set_port}/` answers, `curl -m 5 http://m3:{open}/` is still refused.
 """,
     """
-- pour autoriser le port 8888, il a fallu modifier : @@{rules_changed:>seulement le contenu de l'ensemble (nft add element) : la règle qui le consulte n'a pas changé>>>element_only|la règle de la chaîne output, remplacée une seconde fois>>>rule|toute la chaîne output, vidée puis réécrite>>>whole_chain}@@
+- pour autoriser le port 8888, il a fallu modifier : @@{rules_changed:>Veuillez choisir la bonne réponse>>>|seulement le contenu de l'ensemble (nft add element) : la règle qui le consulte n'a pas changé>>>element_only|la règle de la chaîne output, remplacée une seconde fois>>>rule|toute la chaîne output, vidée puis réécrite>>>whole_chain}@@
 """: """
-- to allow port 8888, you had to change: @@{rules_changed:>only the content of the set (nft add element): the rule that looks it up did not change>>>element_only|the rule of the output chain, replaced a second time>>>rule|the whole output chain, emptied then rewritten>>>whole_chain}@@
+- to allow port 8888, you had to change: @@{rules_changed:>Please choose the correct answer>>>|only the content of the set (nft add element): the rule that looks it up did not change>>>element_only|the rule of the output chain, replaced a second time>>>rule|the whole output chain, emptied then rewritten>>>whole_chain}@@
 """,
     """
 **Solution.** Sur `m4` :
@@ -7339,9 +7339,9 @@ Check:
 From `ext1`, both fail.
 """,
     """
-- depuis `ext2`, `curl -m 5 http://m4:8888/` : @@{pair_missing:>attend puis abandonne : le couple (ext2, 8888) n'est pas dans l'ensemble, seul (ext2, 80) y est ; la règle qui ferme les ports 80 et 8888 le détruit>>>timeout|la page s'affiche : l'adresse de ext2 est dans l'ensemble>>>works|échoue immédiatement : m4 refuse la connexion>>>refused}@@
+- depuis `ext2`, `curl -m 5 http://m4:8888/` : @@{pair_missing:>Veuillez choisir la bonne réponse>>>|attend puis abandonne : le couple (ext2, 8888) n'est pas dans l'ensemble, seul (ext2, 80) y est ; la règle qui ferme les ports 80 et 8888 le détruit>>>timeout|la page s'affiche : l'adresse de ext2 est dans l'ensemble>>>works|échoue immédiatement : m4 refuse la connexion>>>refused}@@
 """: """
-- from `ext2`, `curl -m 5 http://m4:8888/`: @@{pair_missing:>waits then gives up: the pair (ext2, 8888) is not in the set, only (ext2, 80) is; the rule that closes ports 80 and 8888 drops it>>>timeout|the page is shown: the address of ext2 is in the set>>>works|fails immediately: m4 refuses the connection>>>refused}@@
+- from `ext2`, `curl -m 5 http://m4:8888/`: @@{pair_missing:>Please choose the correct answer>>>|waits then gives up: the pair (ext2, 8888) is not in the set, only (ext2, 80) is; the rule that closes ports 80 and 8888 drops it>>>timeout|the page is shown: the address of ext2 is in the set>>>works|fails immediately: m4 refuses the connection>>>refused}@@
 """,
     """
 **Solution.** Sur `m4` :
@@ -7447,9 +7447,9 @@ On `m4`, `nft list set inet filter {name}` shows the address of `m3` and the tim
 (`expires`). Wait a minute and try again.
 """,
     """
-- après `nc -v -w 2 m4 23` depuis `m3`, `curl -m 5 http://m4:8080/` depuis `m3` : @@{ban_effect:>échoue pendant 60 secondes, puis répond de nouveau : l'adresse de m3 est dans l'ensemble, d'où elle disparaît toute seule à la fin du délai>>>banned_then_back|répond : seul le port 23 est concerné>>>only_trap|ne répond plus jamais : il faut retirer l'adresse à la main>>>forever}@@
+- après `nc -v -w 2 m4 23` depuis `m3`, `curl -m 5 http://m4:8080/` depuis `m3` : @@{ban_effect:>Veuillez choisir la bonne réponse>>>|échoue pendant 60 secondes, puis répond de nouveau : l'adresse de m3 est dans l'ensemble, d'où elle disparaît toute seule à la fin du délai>>>banned_then_back|répond : seul le port 23 est concerné>>>only_trap|ne répond plus jamais : il faut retirer l'adresse à la main>>>forever}@@
 """: """
-- after `nc -v -w 2 m4 23` from `m3`, `curl -m 5 http://m4:8080/` from `m3`: @@{ban_effect:>fails for 60 seconds, then answers again: the address of m3 is in the set, from which it disappears by itself at the end of the delay>>>banned_then_back|answers: only port 23 is concerned>>>only_trap|never answers again: the address must be removed by hand>>>forever}@@
+- after `nc -v -w 2 m4 23` from `m3`, `curl -m 5 http://m4:8080/` from `m3`: @@{ban_effect:>Please choose the correct answer>>>|fails for 60 seconds, then answers again: the address of m3 is in the set, from which it disappears by itself at the end of the delay>>>banned_then_back|answers: only port 23 is concerned>>>only_trap|never answers again: the address must be removed by hand>>>forever}@@
 """,
     """
 **Solution.** Sur `m4` :
