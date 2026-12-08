@@ -122,12 +122,16 @@ def _start(projects, lab_path, *options):
 
 
 def _archives_of(running_lab_name) -> list:
-    """The evaluation archives of a project, the newest last."""
-    found = []
+    """The evaluation archives of a project, one per evaluation, the newest last.  An evaluation
+    writes its archive in every directory of `params.archive_dirs` under the same name (a site
+    may have two, as the production tree does): the copy of the first directory is kept."""
+    found = {}
     for directory in params.archive_dirs:
         if os.path.isdir(directory):
-            found += [path for path in Path(directory).iterdir() if path.name.endswith(f'_{running_lab_name}.zst')]
-    return sorted(found, key=lambda path: path.stat().st_mtime)
+            for path in Path(directory).iterdir():
+                if path.name.endswith(f'_{running_lab_name}.zst'):
+                    found.setdefault(path.name, path)
+    return sorted(found.values(), key=lambda path: path.stat().st_mtime)
 
 
 def test_one_project_per_engine_at_the_same_time(projects, labs_dir, docker_client, no_exam):

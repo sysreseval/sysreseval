@@ -30,7 +30,8 @@ import pytest
 
 from SRE import params
 from SRE.utils_privileges import root_only_at_entry
-from test_docker_lifecycle import SRE_PY, STUDENT, _lab_hash, _project_dirs, _sre, _sre_user, _user_public_dir
+from test_docker_lifecycle import (OUTSIDE_THE_LAB_DIRECTORY, SRE_PY, STUDENT, _lab_hash, _project_dirs, _sre,
+                                   _sre_user, _user_public_dir, a_student_can_restore)
 
 #: read when the tests are collected: the fixture of conftest.py gives every test the Kathara engine
 ROOT_ONLY_AT_ENTRY = root_only_at_entry()
@@ -422,6 +423,17 @@ def the_commands_of_a_project(host: Host, trace: Trace, tmp_path: Path):
     _told(trace, OF_A_SAVE, 'save (a student)')
 
     for who, save_file in (('root', 'root.sre'), ('a student', 'student.sre')):
+        if who != 'root' and not a_student_can_restore(running_lab_name):
+            # the lab of the test is outside the lab directory (a read-only tree): a student
+            # cannot restore it, and the refusal comes before any code of the lab
+            before = host.everything()
+            with open(tmp_path / save_file, 'rb') as f:
+                r = _sre_user('restore', params.save_stdio_arg, stdin=f, timeout=host.start_timeout)
+            assert r.returncode == 1 and OUTSIDE_THE_LAB_DIRECTORY in r.stderr, r.stderr[-3000:]
+            assert host.everything() == before
+            assert trace.lines() == [], 'the refused restore ran code of the lab'
+            assert commands_left() == [], 'restore refused (a student)'
+            continue
         restored, restored_hash = host.restore(tmp_path / save_file, student=who != 'root')
         _told(trace, OF_A_RESTORE, f'restore ({who})')
         r = _sre('exec', restored, 'client', 'cat', '/root/save_hook', '/root/restore_hook')

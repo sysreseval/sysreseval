@@ -967,6 +967,21 @@ def _sre_user(*args, stdin=None, input=None, timeout=600):
                           capture_output=True, text=True, timeout=timeout, env=env, **feed)
 
 
+# what `sre restore` says when a student restores a save of a lab outside the lab directory
+OUTSIDE_THE_LAB_DIRECTORY = 'refers to a lab outside the lab directory'
+
+
+def a_student_can_restore(running_lab_name) -> bool:
+    """Whether a student may restore a save of the project *running_lab_name*: only when its lab
+    is a lab of the lab directory (`sre restore` refuses the others in user mode, before the lab
+    is imported).  The labs of these tests are written in the first writable directory of
+    `params.authorized_src_dir`: outside the lab directory when it cannot be written, as in a
+    tree on a read-only mount (the `/opt/sre` of the site), where the labs go to `/home`."""
+    from SRE.save_archive import lab_cli_arg_from_lab_name
+    lab_name = params.get_lab_name_from_running_lab_name(running_lab_name)
+    return not lab_cli_arg_from_lab_name(lab_name)[1]
+
+
 def _info(running_lab_name):
     return json.loads((PROJECTS / running_lab_name / params.info_json_name).read_text())
 

@@ -77,7 +77,7 @@ from test_docker_lifecycle import (  # noqa: E402, F401  (no_exam: a fixture)
     _archive_of_another_engine, _assert_instructor_project, _assert_normal_project, _assert_owned_by_sre,
     _assert_state_files, _info,
     _lab_hash, _operations_log, _project_dirs, _projects_of_engine, _sre, _sre_new, _sre_user, _user_public_dir,
-    _with_inner_archive, no_exam)
+    _with_inner_archive, OUTSIDE_THE_LAB_DIRECTORY, a_student_can_restore, no_exam)
 import who_runs_lab  # noqa: E402
 
 ENGINE = PodmanEngine()     # asked as root: its commands run as the sre account, like those of the CLI
@@ -1380,7 +1380,9 @@ class TestSaveRestore:
     def test_a_student_saves_and_restores(self, labs_dir, projects, tmp_path):
         """The student path: the save on the standard output, the restore from the standard
         input; the new project is the student's.  The restore of a student cannot name the
-        engine: where Podman is not the default one, the lab declares it."""
+        engine: where Podman is not the default one, the lab declares it.  In a tree whose lab
+        directory cannot be written the lab is outside it: the refusal is checked, the rest
+        skipped."""
         running_lab_name, lab_hash = _start(projects, _declaring_the_engine(labs_dir, 'non_privileged.py'))
         assert _run(running_lab_name, 'router', 'echo marker > /root/marker')[0] == 0
         env = dict(os.environ, LOGNAME='root', SUDO_USER=STUDENT, USER_USERNAME=STUDENT)
@@ -1394,6 +1396,12 @@ class TestSaveRestore:
         before = _project_dirs()
         with open(tmp_path / 'p.sre', 'rb') as f:
             r = _sre_user('restore', params.save_stdio_arg, stdin=f, timeout=START_TIMEOUT)
+        if not a_student_can_restore(running_lab_name):
+            assert r.returncode == 1 and OUTSIDE_THE_LAB_DIRECTORY in r.stderr, r.stderr[-3000:]
+            assert _project_dirs() == before
+            _stop(running_lab_name, lab_hash)
+            pytest.skip("the restore of a student not run: the labs of these tests are outside the lab "
+                        f"directory {params.lab_dir}, which cannot be written (checked: the refusal)")
         assert r.returncode == 0, r.stderr[-3000:]
         (restored,) = _project_dirs() - before
         restored_hash = _lab_hash(restored)

@@ -37,6 +37,9 @@ SHIPPED_SITE_LINES = {
     # the engines of the hosts (the installer asks for them; a site lists them per host)
     'container_engine': '"kathara"', 'container_engine_by_host': '{}',
     'container_engines_allowed': 'None', 'container_engines_allowed_by_host': '{}',
+    # the registry mirror and proxies of the site given to the image of the kathara-kvm engine
+    # (misc0/synchro.sh writes the site's daemon.json there)
+    'kvm_docker_config': 'None',
 }
 
 
