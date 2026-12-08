@@ -149,8 +149,8 @@ boot and on `systemctl start` / `restart`), and it does not restart the agent af
 configuration error (exit status 78, `EX_CONFIG`: a bad `agent.toml`, a missing certificate;
 the message is in the journal, fix the file then `systemctl restart sre-agent`); five failed
 starts within five minutes leave it stopped until the next boot or `systemctl reset-failed`.
-For the Display tab (below), install `tigervnc-standalone-server` and `openbox`, create the
-`sreweb-x11` system user (`scripts/install.sh` offers it) and set `[display] enabled = true`.
+For the Display tab (below), install `tigervnc-standalone-server`, `openbox` and `xfonts-base`,
+create the `sreweb-x11` system user (`scripts/install.sh` offers it) and set `[display] enabled = true`.
 For a whole classroom, `scripts/make-web-hosts.sh` (see *A whole site at once* below) writes
 the tokens, the certificates and the `[[hosts]]` entries from a list of machines.
 
@@ -184,8 +184,8 @@ stay; a terminal open on one is lost and offers to reconnect), and starts neithe
 not run.
 
 The postinst of `sysreseval-agent` creates the `sreweb-x11` user of the virtual X desktops;
-`tigervnc-standalone-server` and `openbox` are its Recommends (the Display tab is off until
-`[display] enabled = true`).
+`tigervnc-standalone-server`, `openbox` and `xfonts-base` are its Recommends (the Display tab is
+off until `[display] enabled = true`).
 
 ## Configuration
 
@@ -3347,9 +3347,19 @@ file of another X server in `/tmp` or by a listener on its TCP port, which any l
 leave), a project still starts, without a desktop (no Display tab); the agent logs the reason
 once.
 
-**What a pool host needs for the desktops.** The packages `tigervnc-standalone-server` and
-`openbox` (the Recommends of `sysreseval-agent`; `apt-get install --no-install-recommends
-tigervnc-standalone-server openbox` on a checkout install), the system account `sreweb-x11` (made
+**What a pool host needs for the desktops.** The packages `tigervnc-standalone-server`,
+`openbox` and `xfonts-base` (the Recommends of `sysreseval-agent`; `apt-get install
+--no-install-recommends tigervnc-standalone-server openbox xfonts-base` on a checkout install).
+`xfonts-base` holds the core fonts the X server gives its clients (`fixed`, `6x13`, `8x13`…, in
+`/usr/share/fonts/X11/misc`). It is only a Recommends of TigerVNC, which `--no-install-recommends`
+skips. Without it the desktops run, but `xterm`, `xcalc` and `xclock` print `Cannot convert string
+"8x13" to type FontStruct`, `Missing charsets in String to FontSet conversion` or `cannot load
+font "-misc-fixed-…-iso10646-1"` and draw with substitutes, and `xterm` shows no character beyond
+Latin-1 (the lines of `pstree`). The agent says so in its journal when it starts (`displays: no X
+core fonts …`). An X server keeps the font path it had at its start: a desktop already running
+gets the fonts with `DISPLAY=:N XAUTHORITY=/run/sre-agent/display/N.xauth xset fp default` (as
+`sreweb-x11`, `xset` of `x11-xserver-utils`), the next ones by themselves. Also needed: the system
+account `sreweb-x11` (made
 by the postinst of the package; on a checkout, `scripts/install.sh` offers it, or `adduser
 --system --group --home /nonexistent --no-create-home --shell /usr/sbin/nologin sreweb-x11`),
 `[display] enabled = true` in `agent.toml`, then a restart of the agent: it looks for the account

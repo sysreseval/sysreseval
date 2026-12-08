@@ -771,7 +771,7 @@ if [[ -f $ETC_DIR/sre-agent.service ]] && command -v systemctl >/dev/null 2>&1; 
             echo "Installed the example $web_etc_dir/agent.toml: edit it (token, allowed clients)."
         fi
         if ! getent passwd sreweb-x11 >/dev/null; then
-            if confirm "Create the sreweb-x11 system user (the virtual X desktops of the Display tab run as it; needs tigervnc-standalone-server and openbox)?" "Y"; then
+            if confirm "Create the sreweb-x11 system user (the virtual X desktops of the Display tab run as it; needs tigervnc-standalone-server, openbox and xfonts-base)?" "Y"; then
                 adduser --system --group --home /nonexistent --no-create-home --shell /usr/sbin/nologin sreweb-x11
             fi
         fi

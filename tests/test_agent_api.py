@@ -1412,6 +1412,32 @@ class TestDisplay:
                 assert view['display'] == {'available': False}
         run(go())
 
+    @pytest.mark.parametrize('fonts', [False, True])
+    def test_a_host_without_the_core_fonts_of_x(self, tmp_path, short_dir, monkeypatch, caplog, fonts):
+        """sre1 on 2026-12-08: TigerVNC installed without xfonts-base (a Recommends that
+        --no-install-recommends skips), so xcalc / xclock / xterm printed font warnings. The agent
+        says it once at its start; the desktops still run (the Pool page does not call the host
+        unusable). With the fonts there, no warning."""
+        from sreweb.agent import display
+        fonts_dir = tmp_path / 'misc'
+        if fonts:
+            fonts_dir.mkdir()
+            (fonts_dir / 'fonts.dir').write_text('0\n')
+        monkeypatch.setattr(display, 'CORE_FONTS_DIR', fonts_dir)
+        caplog.set_level('WARNING', logger='sreweb.agent')
+
+        async def go():
+            async with Harness(tmp_path, mock_env=x11_env(), **display_cfg(short_dir)) as h:
+                host = await (await h.client.get('/v1/status', headers=headers())).json()
+                assert (host['display'], host['display_configured'], host['display_error']) == (True, True, '')
+        run(go())
+        warnings = [r.getMessage() for r in caplog.records if 'X core fonts' in r.getMessage()]
+        if fonts:
+            assert warnings == []
+        else:
+            assert warnings == [f"displays: no X core fonts ({fonts_dir}): install xfonts-base, or X programs "
+                                "print font warnings and draw with substitutes"]
+
     def test_other_user_and_exam_mode(self, tmp_path, short_dir):
         async def go():
             async with Harness(tmp_path, mock_env=x11_env(), **display_cfg(short_dir)) as h:

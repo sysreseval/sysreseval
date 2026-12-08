@@ -45,6 +45,10 @@ RC_FILE = Path(__file__).with_name('display-rc.xml')
 STOP_GRACE = 5.0            # seconds between SIGTERM and SIGKILL of the X processes
 POLL = 0.05                 # seconds between two looks for the RFB socket
 LOG_TAIL = 1500             # bytes of the log quoted in an error
+# The core fonts of the X server (fixed, 6x13, 8x13...: package xfonts-base), the first element of
+# Xvnc's built-in font path on Debian.  Without them the desktops run, but xterm, xcalc and xclock
+# print font warnings and draw with substitutes (sre1, 2026-12-08).
+CORE_FONTS_DIR = Path('/usr/share/fonts/X11/misc')
 
 _FAMILY_WILD = 0xFFFF       # an Xauthority record valid for every address of the display
 _AUTH_NAME = b'MIT-MAGIC-COOKIE-1'
@@ -180,6 +184,9 @@ class DisplayManager:
             self.reason = ''
             log.info("displays :%d-:%d in %s, user %s", self.cfg.first_display, self.cfg.last_display,
                      self.display_dir, self.cfg.user or 'the agent')
+            if not (CORE_FONTS_DIR / 'fonts.dir').is_file():
+                log.warning("displays: no X core fonts (%s): install xfonts-base, or X programs print "
+                            "font warnings and draw with substitutes", CORE_FONTS_DIR)
             return
         log.warning("displays unavailable: %s", self.reason)
 
