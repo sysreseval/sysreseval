@@ -202,6 +202,17 @@ class TestFiles:
     def test_shell_syntax(self, script):
         subprocess.run(['bash', '-n', str(ROOT / script)], check=True)
 
+    def test_the_nginx_example_passes_the_host_with_its_port(self):
+        """The portal compares the Origin of a WebSocket or a POST with the Host it gets: nginx's
+        $host drops the port, so behind the example a site on another port than 443 refused every
+        terminal ("bad origin": found through an ssh tunnel, 2026-12-08).  The Apache example
+        keeps the header as it came."""
+        directives = [line.split('#')[0].split() for line in
+                      (ROOT / 'scripts/etc/sre-web-nginx.conf').read_text().splitlines()]
+        assert ['proxy_set_header', 'Host', '$http_host;'] in directives
+        assert not [d for d in directives if d[:2] == ['proxy_set_header', 'Host'] and d[2] != '$http_host;']
+        assert 'ProxyPreserveHost On' in (ROOT / 'scripts/etc/sre-web-apache.conf').read_text()
+
 
 class TestVirtualMachineOfTheKvmEngine:
     """The kathara-kvm engine on a host: three scripts of a checkout (not packaged yet) and the

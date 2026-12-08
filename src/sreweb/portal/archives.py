@@ -12,7 +12,9 @@ whose file name is greater than *after*, in the order of the names, as the recor
 ``CALLS_PER_TICK`` times per host and tick.  One cursor per host is kept in memory: the greatest
 name taken from that host, initialised from the table itself (``SELECT host, MAX(archive) ...
 GROUP BY host``) at the first tick after a start — nothing is collected while the database does
-not answer, so a restart never re-imports a host — and advanced to the last name the agent
+not answer, so a restart never re-imports a host; that first read creates the table when it is
+missing (a new database: the sink creates it with its first row, and no row comes before the
+cursors) — and advanced to the last name the agent
 listed whatever the insert outcome: the name of an archive is unique in the table (``UNIQUE
 (archive)``, ``INSERT IGNORE``), so two hosts sharing an archive directory, or a restart with
 rows still queued, only cost a harmless re-insert.  An archive
@@ -67,7 +69,7 @@ from datetime import datetime, timezone
 
 import aiohttp
 
-from .accessdb import DatabaseSink, TableSpec, utc_datetime, epoch, clean_text, transaction
+from .accessdb import DatabaseSink, TableSpec, utc_datetime, epoch, clean_text, ensure_table, transaction
 from .accesshistory import (HistoryError, escape_like, fetch, parse_epoch, DEFAULT_LIMIT, MAX_LIMIT, MAX_TEXT,
                             LIKE_ESCAPE)
 from .roles import complete_owners
@@ -197,8 +199,12 @@ def _describe_row(row: tuple) -> str:
     return f"archive={row[2]} login={row[6]}"
 
 
+#: The name of the table in the log lines of its writer and of its creation.
+TABLE_LABEL = 'archives database'
+
+
 def table_spec(cfg: ArchivesConfig) -> TableSpec:
-    return TableSpec(name=cfg.table, ddl=DDL, insert=INSERT, keep=cfg.keep, label='archives database',
+    return TableSpec(name=cfg.table, ddl=DDL, insert=INSERT, keep=cfg.keep, label=TABLE_LABEL,
                      thread_name='sreweb-archives-db', describe_row=_describe_row, columns=COLUMNS)
 
 
@@ -677,8 +683,17 @@ class ArchiveDatabase:
 
     def cursors_sync(self) -> dict:
         """``{host: greatest archive name}`` of the rows of the table (the cursors of the
-        collector after a start); rows without the two values are skipped."""
-        _, rows = fetch(self.connect, CURSORS.format(table=self.table))
+        collector after a start); rows without the two values are skipped.  The table is
+        created first when it does not exist (``ensure_table``, the ``CREATE`` privilege once,
+        as for the sink): the collector reads the cursors before it takes any archive, and the
+        sink creates the table only with its first row, so on a new database neither came and
+        the collection never started (``Table '…archives' doesn't exist`` at every tick)."""
+        def work(cur):
+            ensure_table(cur, self.table, DDL, label=TABLE_LABEL)
+            cur.execute(CURSORS.format(table=self.table))
+            return cur.fetchall()
+
+        rows = transaction(self.connect, work)
         cursors = {}
         for row in rows:
             if row and len(row) >= 2 and row[0] and row[1]:

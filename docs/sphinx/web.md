@@ -162,6 +162,12 @@ reverse proxy doing TLS in front (`scripts/etc/sre-web-nginx.conf` is an nginx e
 `sre-web-apache.conf` an Apache one that also authenticates the users: the proxy mode below), or
 give the portal its own certificate (`tls_cert` / `tls_key`). The examples give the site a host
 name of its own; *Under a sub-path* below puts it next to other applications of a host name.
+The proxy passes the `Host` header as the browser sent it, port included (nginx:
+`proxy_set_header Host $http_host`, Apache: `ProxyPreserveHost On`, as in both examples): the
+portal accepts the `Origin` of a WebSocket or of a call that changes something when it is the
+`Host` of the request or `public_url`, and nginx's `$host` drops the port, so a site reached on
+another port than 443 (an ssh tunnel, `https://sre.example.org:8443`) refused every terminal
+(`bad origin`) behind an nginx example of 0.23.1 or before.
 
 ### Debian packages
 
@@ -669,9 +675,13 @@ set back) is not taken again, as `sre watch` would not see it either: the result
 re-evaluation reach the table through `sre re-eval --update-web` (*Re-evaluated archives* below).
 An agent not yet updated answers 404 and is skipped with one warning until it is.
 
-The table is created like `access_log` when it is missing (the `CREATE` privilege, once); or
-create it by hand and grant `SELECT, INSERT, DELETE` on it (the same grant as the log's: the
-account needs no `UPDATE`):
+The table is created when it is missing (the `CREATE` privilege, once), by the first collection,
+one `poll_interval` after the portal starts; or create it by hand and grant
+`SELECT, INSERT, DELETE` on it (the same grant as the log's: the account needs no `UPDATE`).
+A portal of 0.23.1 or before created it with its first row only, which never came on a new
+database (the collector reads the table before it takes anything: `archives: database: cannot
+read the cursors of the hosts: (1146, "Table 'sre.archives' doesn't exist")` in its log, an
+empty Archives page): create the table by hand there, with the statement below.
 
 ```sql
 CREATE TABLE sre.archives (

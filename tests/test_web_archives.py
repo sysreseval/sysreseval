@@ -908,6 +908,89 @@ class TestCollector:
         run(go())
 
 
+class NewDatabase(FakeServer):
+    """A database whose archives table may not exist yet: the cursors of the collector fail as
+    MariaDB does (errno 1146) until it is created (the base server fails only the probe of
+    ``ensure_table``), then answer ``rows``."""
+
+    def __init__(self, table_exists=False, rows=()):
+        super().__init__(table_exists=table_exists)
+        self.rows = list(rows)
+
+    def dispatch(self, cursor, sql, args) -> bool:
+        if not sql.startswith('SELECT host, MAX(archive)'):
+            return False
+        if not self.table_exists:
+            raise Broken(1146, "Table 'sre.archives' doesn't exist")
+        cursor.description = [('host',), ('archive',)]
+        cursor._rows = list(self.rows)
+        return True
+
+
+class TestCursorsOfANewDatabase:
+    """The cursors are the first read of the collector, before it takes any archive, and the
+    sink creates the table with its first row only: on a new database the read creates the
+    table, or the collection never starts (a new portal, 2026-12-08: `Table 'sre.archives'
+    doesn't exist` at every tick and an empty Archives page while the archives piled up on the
+    host)."""
+
+    def test_the_table_is_created_then_read(self, caplog):
+        server = NewDatabase()
+        reader = R.ArchiveDatabase('archives', connect=server.connect)
+        with caplog.at_level(logging.INFO, logger='sreweb.portal'):
+            assert reader.cursors_sync() == {}
+        assert server.created == 1
+        assert [s[1].split(' FROM ')[0] for s in server.statements] == [
+            'SELECT 1', R.DDL.format(table='archives'), 'SELECT host, MAX(archive) AS archive']
+        assert [r.message for r in caplog.records] == ['archives database: table archives created']
+        assert server.connects == server.closed == 1
+        server.rows = [('a01', NAME), ('', 'x'), ('b02', None)]
+        assert reader.cursors_sync() == {'a01': NAME}
+        assert server.created == 1                                    # read again, not created again
+
+    def test_an_existing_table_is_only_read(self):
+        server = NewDatabase(table_exists=True, rows=[('a01', NAME)])
+        assert run(R.ArchiveDatabase('archives', connect=server.connect).cursors()) == {'a01': NAME}
+        assert server.created == 0 and not server.statements_of('CREATE')
+
+    def test_without_the_create_privilege(self):
+        """An account that may not create the table (the table to be made by hand, as the
+        documentation allows): the read fails as before, the server's message in the error."""
+        server = NewDatabase()
+        server.fail_next.append((lambda sql, args: sql.startswith('CREATE TABLE'),
+                                 Broken(1142, "CREATE command denied to user 'sre_web'@'localhost' for table `archives`")))
+        with pytest.raises(HistoryError, match='CREATE command denied'):
+            R.ArchiveDatabase('archives', connect=server.connect).cursors_sync()
+        assert server.created == 0 and server.connects == server.closed == 1
+
+    def test_the_first_collection_of_a_new_database(self):
+        """The store as the portal builds it (its reader, its sink, its collector) on one new
+        database: the first tick creates the table, takes the archives of the host, and the
+        sink writes them."""
+        names = [f'2026102510010{i}_{RLN}.zst' for i in range(3)]
+
+        def pages(after):
+            listed = [n for n in names if n > after]
+            return 200, {'archives': [record(archive=n) for n in listed], 'more': False,
+                         'last': listed[-1] if listed else ''}
+
+        server = NewDatabase()
+        store = R.ArchiveStore(config(), ArchivesConfig(), connect=server.connect, transient=(Down,))
+        store.open()
+
+        async def go():
+            store.start(FakePool(FakeSession(pages)))
+            await store.tick()
+            await store.stop()
+        try:
+            run(go())
+            assert store.sink.flush(5)
+        finally:
+            store.close()
+        assert server.created == 1 and [row[2] for row in server.committed] == names
+        assert store.collector.cursors == {'a01': names[-1]} and store.collector.collected == 3
+
+
 class TestConfig:
     BASE = {'secret': 's' * 32}
 
