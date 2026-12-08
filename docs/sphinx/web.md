@@ -2957,8 +2957,10 @@ What an instructor gets:
   the error, and *saves unusable* for a host whose directory of the saved projects is configured
   and cannot be used, *Saved projects* above), the agent's version, the container engines the
   host may run a project with (the *Engines* column: the default one first and in bold; empty
-  for an agent older than the column), and its last error (for a
-  host with *saves unusable*, what its agent found), the line
+  for an agent older than the column), whether the graphical machines of its projects get a
+  virtual desktop (the *X11* column: *yes*, *unusable* with what its agent found as tooltip, or
+  *no* when its `agent.toml` does not ask for them; *The Display tab* below), and its last error
+  (for a host with *saves unusable* or unusable desktops, what its agent found), the line
   of `sre-web-tool status` above the table (in red, with the reason, when the state file of the
   pool cannot be written: a restart of the portal would undo what is changed on the page);
   the state cell is green (up), amber (waking,
@@ -3334,6 +3336,33 @@ the commands. When no number of the range is free (every one taken by a project,
 file of another X server in `/tmp` or by a listener on its TCP port, which any local user can
 leave), a project still starts, without a desktop (no Display tab); the agent logs the reason
 once.
+
+**What a pool host needs for the desktops.** The packages `tigervnc-standalone-server` and
+`openbox` (the Recommends of `sysreseval-agent`; `apt-get install --no-install-recommends
+tigervnc-standalone-server openbox` on a checkout install), the system account `sreweb-x11` (made
+by the postinst of the package; on a checkout, `scripts/install.sh` offers it, or `adduser
+--system --group --home /nonexistent --no-create-home --shell /usr/sbin/nologin sreweb-x11`),
+`[display] enabled = true` in `agent.toml`, then a restart of the agent: it looks for the account
+and the two programs **once, when it starts**. A host that misses one of them still takes
+projects; those of a lab with a graphical machine get no Display tab. It is told in three
+places, with what its agent found:
+
+- the Pool page: the *X11* column of the host says *unusable* (in red; the reason, and that the
+  agent looks again when restarted, as its tooltip), and the reason is in its *Last error* cell
+  (after the one of the saves when both cannot be used); the column says *yes* on a host whose
+  desktops run (the tooltip: how many run now), *no* on a host whose `agent.toml` does not ask
+  for them, and nothing for a host that does not answer or whose agent is older than the column;
+- `sre-web-tool list`: `(x11 unusable)` after the state of the host and `x11: <reason>` in LAST
+  ERROR (`list --json` has `display`, `display_configured`, `display_error` and `displays`);
+- the journal of the agent: `displays unavailable: <reason>` at its start.
+
+```
+NAME  STATE              PROJECTS  ...  LAST ERROR
+sre1  up (x11 unusable)  15/30     ...  x11: display.user sreweb-x11 does not exist
+```
+
+On a host whose engine is Podman the machines reach the desktops from the host itself: a
+firewall rule closing the X11 ports must let the loopback in (*Security* below).
   Session recording (`asciinema`) applies as on a workstation, since it happens in `sre connect`.
 - The answers are saved as the user types (debounced), with the identity of the session.
 

@@ -9,8 +9,11 @@
 // preload of the Docker images is: queued, preloading 2/5, failed, and saves unusable for a
 // host whose agent.toml has a directory of the saved projects it cannot use), the agent's
 // version, the container engines the host may run a project with (the default one first, in
-// bold; nothing for an agent that does not tell them) and its last error (for a host with unusable saves, what its agent found: a volume
-// that is not mounted, a marker never created), and the summary of `sre-web-tool status` above
+// bold; nothing for an agent that does not tell them), whether the graphical machines of its
+// projects get a virtual desktop (X11: yes, unusable with what its agent found as tooltip, or no
+// when its agent.toml does not ask for them) and its last error (for a host with unusable saves
+// or desktops, what its agent found: a volume that is not mounted, a marker never created, the
+// account of the desktops missing), and the summary of `sre-web-tool status` above
 // the table.  The rows can be
 // sorted by any column and filtered by host name.  The buttons are the commands of the tool (Enable /
 // Disable, Wake, Drain, Power off: POST /api/pool/hosts/{name}/{action}; add, remove and restart
@@ -184,6 +187,51 @@ function savesError(row) {
   return row.saves_error ? format(_('saves: {reason}'), {reason: row.saves_error}) : _('saves unusable');
 }
 
+// The virtual X desktops of a host (the Display tab of a project whose lab has a graphical
+// machine): 'yes' they run there, 'unusable' its agent.toml asks for them and they cannot run
+// (the account of the desktops missing, Xvnc not installed…), 'no' it does not ask for them, ''
+// not known (an unreachable host, an agent or a portal older than the keys; as
+// poolctl.x11_unusable() of the tool)
+function x11Kind(row) {
+  if (!row.reachable || typeof row.display_configured !== 'boolean') {
+    return '';
+  }
+  if (row.display) {
+    return 'yes';
+  }
+  return row.display_configured ? 'unusable' : 'no';
+}
+
+// what the agent of a host whose desktops are unusable found, as the Last error cell tells it
+function x11Error(row) {
+  if (x11Kind(row) !== 'unusable') {
+    return '';
+  }
+  return row.display_error ? format(_('x11: {reason}'), {reason: row.display_error}) : _('x11 unusable');
+}
+
+function x11Cell(row) {
+  const kind = x11Kind(row);
+  switch (kind) {
+    case 'yes':
+      return el('td', {class: 'x11 yes', title: format(_('virtual desktops running: {n}'), {n: Number(row.displays) || 0})},
+                _('yes'));
+    case 'unusable':
+      // looked at once, when the agent started: what was installed since needs a restart of it
+      return el('td', {class: 'x11 unusable',
+                       title: [row.display_error, _('checked when the agent started: restart it once fixed')]
+                         .filter(Boolean).join('\n')},
+                _('unusable'));
+    case 'no':
+      return el('td', {class: 'x11 no', title: _('virtual desktops disabled in the agent.toml of the host')}, _('no'));
+    default:
+      return el('td', {class: 'x11'});
+  }
+}
+
+// the order of the X11 column: the hosts whose desktops cannot run first
+const X11_ORDER = ['unusable', 'no', 'yes'];
+
 // whether the host may ask for its own drain (sre set-drain there): told when it may, and when it
 // may not although its agent.toml allows it (forbidden from this page); nothing for a host that
 // is not reachable or whose agent does not know the local drains (null)
@@ -300,10 +348,10 @@ function uptimeText(seconds) {   // 1h02, as the tool
   return `${Math.floor(minutes / 60)}h${String(minutes % 60).padStart(2, '0')}`;
 }
 
-// the Last error cell: why the host does not answer; for a host that does, why its saves are
-// unusable (the cell is free then).  The whole text is the tooltip of the cell
+// the Last error cell: why the host does not answer; for a host that does, why its saves or its
+// desktops are unusable (the cell is free then).  The whole text is the tooltip of the cell
 function errorTitle(row) {
-  return row.reachable ? savesError(row) : (row.error || '');
+  return row.reachable ? [savesError(row), x11Error(row)].filter(Boolean).join('; ') : (row.error || '');
 }
 
 function errorText(row) {
@@ -374,6 +422,7 @@ function sortValue(row, key) {
     case 'uptime': return isNumber(row.uptime) ? row.uptime : -1;
     case 'occupied_by': return (row.occupied_by || []).join(',');
     case 'engines': return enginesOfRow(row).join(',');
+    case 'x11': return X11_ORDER.indexOf(x11Kind(row));     // -1: not known
     case 'priority': {      // the group, then the order: one number
       const priority = priorityOf(row);
       return priority.group * (2 * PRIORITY_LIMIT + 2) + priority.order;
@@ -998,6 +1047,7 @@ function renderRow(row) {
     el('td', {class: 'flags', title: flagsTitle(row)}, flagsText(row)),
     el('td', {}, row.sre_version || ''),
     enginesCell(row),
+    x11Cell(row),
     el('td', {class: 'error', title: errorTitle(row)}, errorText(row)),
     el('td', {class: 'actions'}, ...actions(row)));
 }

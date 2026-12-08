@@ -1493,6 +1493,35 @@ class TestCli:
         assert _cell({'state': 'off', 'reachable': False, 'vm_room': 0}, 'state') == 'off'
         assert _cell({'state': 'up', 'reachable': True, 'cpu_room': 0, 'vm_room': 0}, 'state') == 'up (cpu full, vm full)'
 
+    def test_x11_unusable_in_the_table(self):
+        """A host whose agent.toml asks for the virtual X desktops and whose agent cannot run them
+        (the account of the desktops missing: sre1 on 2026-12-08): told in the STATE cell, the
+        agent's reason in LAST ERROR, after the one of the saves when both cannot be used."""
+        from sreweb.portal.poolctl import table, _cell, x11_unusable, ERROR_WIDTH
+        reason = 'display.user sreweb-x11 does not exist'
+        unusable = {'name': 'sre1', 'state': 'up', 'reachable': True, 'projects': 1, 'max_projects': 30,
+                    'display': False, 'display_configured': True, 'display_error': reason, 'error': ''}
+        assert x11_unusable(unusable)
+        assert _cell(unusable, 'state') == 'up (x11 unusable)'
+        assert _cell(unusable, 'error') == f'x11: {reason}'
+        for nothing in ('', None, 5):
+            assert _cell({**unusable, 'display_error': nothing}, 'error') == 'x11 unusable', nothing
+        line = table([unusable]).splitlines()[1]
+        assert line.split()[:4] == ['sre1', 'up', '(x11', 'unusable)'] and line.endswith(f'x11: {reason}')
+        # with the saves unusable too: both in STATE, both reasons in LAST ERROR, cut
+        both = {**unusable, 'saves': False, 'saves_configured': True, 'saves_error': '/srv/saves/.sre-saves: not found'}
+        assert _cell(both, 'state') == 'up (saves unusable, x11 unusable)'
+        joined = f'saves: /srv/saves/.sre-saves: not found; x11: {reason}'
+        assert _cell(both, 'error') == (joined if len(joined) <= ERROR_WIDTH else joined[:ERROR_WIDTH - 1] + '…')
+        # nothing for a host whose desktops run, that does not ask for them, whose agent is
+        # older than the keys, or that does not answer (its own error then)
+        for row in ({**unusable, 'display': True}, {**unusable, 'display_configured': False},
+                    {**unusable, 'display_configured': None},
+                    {**unusable, 'reachable': False, 'state': 'off', 'error': 'timeout'}):
+            assert not x11_unusable(row), row
+            assert 'x11' not in _cell(row, 'state') and 'x11' not in _cell(row, 'error'), row
+        assert _cell({**unusable, 'reachable': False, 'state': 'off', 'error': 'timeout'}, 'error') == 'timeout'
+
     def test_saves_unusable_in_the_table(self):
         """A host whose agent.toml has a directory of the saved projects it cannot use: told in
         the STATE cell, the agent's reason in LAST ERROR (free for a host that answers)."""

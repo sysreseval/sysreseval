@@ -61,7 +61,7 @@ from .. import savestore
 from ..config import AgentConfig
 from ..identity import (Identity, IdentityError, IDENTITY_KEY, STATUS_PROJECT_NAMES, STATUS_ENGINES,
                         STATUS_DEFAULT_ENGINE, CONTAINER_ENGINES, START_ENGINE_KEY, STATUS_VM_MEM, STATUS_VM_USED,
-                        STATUS_VM_CACHE)
+                        STATUS_VM_CACHE, STATUS_DISPLAYS)
 from ..i18n import translator
 from ..projectview import sanitise, schema_svg, schema_pdf, lang_priority
 
@@ -715,7 +715,7 @@ class Agent:
             # projects, ``portal/sharing.py``), and that this agent knows the participants
             STATUS_PROJECT_NAMES: sorted(self.registry.projects),
             'terminals': sum(p.terminal_count() for p in self.registry.projects.values()),
-            'displays': self.displays.running_count(),
+            STATUS_DISPLAYS: self.displays.running_count(),
             'exam_mode': self.exam_mode(),
             'exam': self.host_exam_view(),
             'exam_projects': self._exam_projects(),
@@ -740,6 +740,9 @@ class Agent:
             # whether the host saves and restores projects (what its last check of the shared
             # directory found: the directory is never asked here)
             **self.saves.status(),
+            # whether the virtual X desktops run here and, when agent.toml asks for them and they
+            # cannot, why (what the agent found at its start)
+            **self.displays.host_status(),
         })
 
     def _exam_projects(self) -> int:

@@ -8,7 +8,8 @@ dialog that changes the two numbers of a host, or the group, the order or both o
 hosts, the column sorted, the priorities back after a restart; Enable cancelling a drain, from the row (in place of Drain) and from the bar, and
 not once the power off of the host is sent; a drain the host asked for itself, its flag, Enable
 cancelling it, the local drains forbidden and allowed from the bar; a host whose saved projects
-are configured and unusable, its flag and the agent's reason; the CPU column (the cores the
+are configured and unusable, its flag and the agent's reason; the X11 column (the virtual
+desktops of a host: not asked for, unusable with the agent's reason, running); the CPU column (the cores the
 projects of a host are counted for / those they may use); the Capacity column (the whole host) and
 the Usable capacity one, its dialog for a host and for the selection, the values set by hand in
 bold, Reset to initial settings and its dialog; the costs of the labs are no longer on
@@ -19,6 +20,9 @@ import asyncio
 import contextlib
 import json
 import os
+import shutil
+import sys
+import tempfile
 import time
 from pathlib import Path
 
@@ -746,6 +750,104 @@ class TestPoolPage:
         P.run(go())
 
 
+X11 = f"({ROW} ? {ROW}.querySelector('td.x11').textContent : null)"
+X11_TITLE = f"{ROW}.querySelector('td.x11').title"
+X11_CLASS = f"{ROW}.querySelector('td.x11').className"
+X11_HEADER = "document.querySelector('#pool thead th[data-sort=\"x11\"]').textContent"
+NO_SUCH_USER = 'no-such-user-sre-test'
+
+
+def desktops(runtime_dir, user=None) -> dict:
+    """The ``[display]`` of the agent.toml of a test agent that asks for the desktops: *user* (by
+    default the account running the tests, ``nobody`` as root, where the agent insists on an
+    unprivileged one), an X server and no window manager.  The X server is the interpreter of the
+    tests: the agent only looks for it at its start, no desktop is started here."""
+    if user is None:
+        user = ''
+        if os.geteuid() == 0:
+            import pwd
+            try:
+                pwd.getpwnam('nobody')
+            except KeyError:
+                pytest.skip("running as root without a 'nobody' account for the desktops")
+            user = 'nobody'
+    return {'enabled': True, 'user': user, 'xvnc_command': sys.executable, 'window_manager_command': '',
+            'runtime_dir': str(runtime_dir)}
+
+
+@pytest.fixture
+def short_dir():
+    """A short runtime directory for the desktops of the agent (its sockets would live there)."""
+    d = Path(tempfile.mkdtemp(prefix='sre-x11-', dir='/tmp'))
+    yield d
+    shutil.rmtree(d, ignore_errors=True)
+
+
+class TestX11:
+    """The X11 column: whether the graphical machines of the projects of a host get a virtual
+    desktop (the Display tab), and why not when its agent.toml asks for them and its agent cannot
+    run them (sre1 on 2026-12-08: the account sreweb-x11 missing, nothing told anywhere)."""
+
+    def test_desktops_not_asked_for(self, tmp_path):
+        """An agent.toml without [display]: no, muted, nothing in Last error."""
+        async def go():
+            async with browser_of(tmp_path, tmp_path / 'state' / 'pool.json', host_over={}) as (h, browser, url):
+                page = await browser.page(f'{url}/pool')
+                await page.wait_for(f"{X11} === 'no'", what="the X11 cell of a host without desktops")
+                assert await page.evaluate(X11_HEADER) == 'X11'
+                assert await page.evaluate(X11_CLASS) == 'x11 no'
+                assert await page.evaluate(X11_TITLE) == 'virtual desktops disabled in the agent.toml of the host'
+                assert await page.evaluate(f"[{FLAGS}, {ERROR}, {ERROR_TITLE}]") == ['', '', '']
+                row = h.portal.pool.summary()[0]
+                assert (row['display'], row['display_configured'], row['displays']) == (False, False, 0)
+                assert page.errors == []
+        P.run(go())
+
+    def test_desktops_unusable(self, tmp_path, short_dir):
+        """agent.toml asks for the desktops and the account they run as does not exist: unusable,
+        red, the reason of the agent and the hint of the restart as the tooltip, the reason in Last
+        error (after the one of the saves, which cannot be used either), no flag."""
+        from sreweb import savestore as store
+        from test_agent_saves import store_user
+        directory = tmp_path / 'saves'
+        directory.mkdir()                                     # no marker: the saves are unusable too
+        over = {'display': desktops(short_dir, user=NO_SUCH_USER),
+                'saves': {'dir': str(directory), 'user': store_user(), 'min_free_mb': 0}}
+
+        async def go():
+            async with browser_of(tmp_path / 'first', tmp_path / 'state' / 'pool.json', host_over={},
+                                  agent_over=over) as (h, browser, url):
+                page = await browser.page(f'{url}/pool')
+                await page.wait_for(f"{X11} === 'unusable'", what="the X11 cell of a host whose desktops cannot run")
+                reason = f'display.user {NO_SUCH_USER} does not exist'
+                assert h.portal.pool.status['a01'].display_error == reason
+                assert await page.evaluate(X11_CLASS) == 'x11 unusable'
+                assert await page.evaluate(X11_TITLE) == \
+                    f'{reason}\nchecked when the agent started: restart it once fixed'
+                saves = 'saves: ' + h.portal.pool.status['a01'].saves_error
+                assert saves.startswith(f'saves: {directory / store.MARKER}: not found (')
+                both = f'{saves}; x11: {reason}'
+                assert await page.evaluate(ERROR_TITLE) == both
+                assert await page.evaluate(ERROR) == both[:ERROR_WIDTH - 1] + '…'
+                # the column tells it: the flags only have the saves (which have no column)
+                assert await page.evaluate(FLAGS) == 'saves unusable'
+                assert page.errors == []
+        P.run(go())
+
+    def test_desktops_running(self, tmp_path, short_dir):
+        """agent.toml asks for the desktops and the agent can run them: yes, green, how many run."""
+        async def go():
+            async with browser_of(tmp_path, tmp_path / 'state' / 'pool.json', host_over={},
+                                  agent_over={'display': desktops(short_dir)}) as (h, browser, url):
+                page = await browser.page(f'{url}/pool')
+                await page.wait_for(f"{X11} === 'yes'", what="the X11 cell of a host with desktops")
+                assert await page.evaluate(X11_CLASS) == 'x11 yes'
+                assert await page.evaluate(X11_TITLE) == 'virtual desktops running: 0'
+                assert await page.evaluate(f"[{FLAGS}, {ERROR}]") == ['', '']
+                assert page.errors == []
+        P.run(go())
+
+
 ENGINES = "document.querySelector('#pool tbody tr[data-host=\"a01\"] td.engines')"
 
 
@@ -764,8 +866,9 @@ class TestEngines:
                 assert await page.evaluate(f"{ENGINES}.title") == 'Default engine: podman'
                 # one cell per title, the new one after the version of the agent
                 titles = await page.evaluate("[...document.querySelectorAll('#pool thead th')].map((th) => th.textContent.trim())")
-                assert len(titles) == 18 and titles[titles.index('Version') + 1] == 'Engines'
-                assert await page.evaluate("document.querySelectorAll('#pool tbody tr[data-host=\"a01\"] td').length") == 18
+                assert len(titles) == 19 and titles[titles.index('Version') + 1] == 'Engines'
+                assert titles[titles.index('Engines') + 1] == 'X11'      # then whether its projects get a desktop
+                assert await page.evaluate("document.querySelectorAll('#pool tbody tr[data-host=\"a01\"] td').length") == 19
                 assert await page.evaluate(f"[...{ENGINES}.parentNode.children].indexOf({ENGINES})") == titles.index('Engines')
                 # an agent that does not tell its engines (an older one): an empty cell
                 h.agent.engines = ()

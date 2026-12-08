@@ -26,7 +26,8 @@ from ..config import (HostConfig, Priority, host_config_from_dict, host_entry, c
                       DEFAULT_USABLE_CAPACITY, USABLE_CAPACITY_KEY)
 from ..identity import (Identity, is_valid_login, running_lab_name_owner, ROLE_INSTRUCTOR, STATUS_PROJECT_NAMES,
                         STATUS_ENGINES, STATUS_DEFAULT_ENGINE, CONTAINER_ENGINES, LAB_ENGINES_KEY,
-                        ENGINE_KATHARA_KVM, STATUS_VM_MEM, STATUS_VM_USED, STATUS_VM_CACHE)
+                        ENGINE_KATHARA_KVM, STATUS_VM_MEM, STATUS_VM_USED, STATUS_VM_CACHE, STATUS_DISPLAY,
+                        STATUS_DISPLAY_CONFIGURED, STATUS_DISPLAY_ERROR, STATUS_DISPLAYS)
 from ..savestore import STATUS_SAVES, STATUS_SAVES_CONFIGURED, STATUS_SAVES_ERROR
 from .costs import (Cost, CostBook, HostLoad, Usage, host_capacity, host_load, vm_hold, vm_free, lab_key, figure,
                     DEFAULT_MEMORY_MB, DEFAULT_CPU, MAX_NAME)
@@ -272,6 +273,15 @@ class HostStatus:
     # `sre-web-tool list` (``poolctl.saves_unusable()``)
     saves_configured: bool = False
     saves_error: str = ''
+    # the virtual X desktops of the host (the Display tab of a project whose lab has a graphical
+    # machine; ``identity.STATUS_DISPLAY*``): whether they run there, whether its agent.toml asks
+    # for them (``None``: an agent older than the key, nothing is told of it), what its agent
+    # found at its start when they cannot run, and how many run now: the X11 column of the Pool
+    # page (``x11Cell()`` of pool.js) and `sre-web-tool list` (``poolctl.x11_unusable()``)
+    display: bool = False
+    display_configured: bool | None = None
+    display_error: str = ''
+    displays: int = 0
     # the running lab names of the host (``project_name_fields``): what tells the shared projects
     # (``sharing.py``) that one is gone; ``None`` = an agent older than the key, which does not
     # know the participants of a shared project either: nothing of it is offered for sharing
@@ -536,6 +546,11 @@ def status_from_json(data, extra_projects: int = 0) -> HostStatus:
                       saves=data.get(STATUS_SAVES) is True,
                       saves_configured=data.get(STATUS_SAVES_CONFIGURED) is True,
                       saves_error=_text(data.get(STATUS_SAVES_ERROR)),
+                      display=data.get(STATUS_DISPLAY) is True,
+                      display_configured=(data[STATUS_DISPLAY_CONFIGURED]
+                                          if isinstance(data.get(STATUS_DISPLAY_CONFIGURED), bool) else None),
+                      display_error=_text(data.get(STATUS_DISPLAY_ERROR)),
+                      displays=_count(data.get(STATUS_DISPLAYS)),
                       project_names=project_name_fields(data.get(STATUS_PROJECT_NAMES)),
                       **engine_fields(data),
                       **preload_fields(data.get('preload')),

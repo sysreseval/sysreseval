@@ -1312,7 +1312,9 @@ class TestDisplay:
                 status = await resp.json()
                 assert status == {'available': True, 'running': True, 'display': 90, 'geometry': '1280x800', 'error': ''}
                 assert (await (await h.client.get(f'/v1/projects/{rln}/display', headers=headers())).json()) == status
-                assert (await (await h.client.get('/v1/status', headers=headers())).json())['displays'] == 1
+                host = await (await h.client.get('/v1/status', headers=headers())).json()
+                assert (host['displays'], host['display'], host['display_configured'], host['display_error']) == \
+                    (1, True, True, '')
                 xauth = short_dir / 'display' / '90.xauth'
                 assert xauth.stat().st_mode & 0o777 == 0o600
                 (family, address, number, name, data), = parse_xauthority(xauth.read_bytes())
@@ -1388,7 +1390,26 @@ class TestDisplay:
                 status = await (await h.client.get(f'/v1/projects/{rln}/display', headers=headers())).json()
                 assert status['available'] is False and 'disabled' in status['error']
                 assert (await h.client.post(f'/v1/projects/{rln}/display', headers=headers())).status == 404
-                assert (await (await h.client.get('/v1/status', headers=headers())).json())['displays'] == 0
+                host = await (await h.client.get('/v1/status', headers=headers())).json()
+                # not asked for in agent.toml: the Pool page says no, and names no reason
+                assert (host['displays'], host['display'], host['display_configured']) == (0, False, False)
+        run(go())
+
+    def test_status_tells_why_no_desktop_runs(self, tmp_path, short_dir):
+        """agent.toml asks for the desktops and the account they run as does not exist (sre1 on
+        2026-12-08): the agent says so in its status, which the Pool page of the portal shows; a
+        project of a lab with a graphical machine starts, without a desktop."""
+        async def go():
+            async with Harness(tmp_path, mock_env=x11_env(),
+                               **display_cfg(short_dir, user='no-such-user-sre-test')) as h:
+                host = await (await h.client.get('/v1/status', headers=headers())).json()
+                assert (host['displays'], host['display'], host['display_configured']) == (0, False, True)
+                assert host['display_error'] == 'display.user no-such-user-sre-test does not exist'
+                rln = await h.started()
+                env = [e for e in h.entries() if 'start' in e['argv']][0]['env']
+                assert 'SRE_X11_DISPLAY' not in env and 'SRE_XAUTH_COOKIE' not in env
+                view = (await (await h.client.get(f'/v1/projects/{rln}', headers=headers())).json())['project']
+                assert view['display'] == {'available': False}
         run(go())
 
     def test_other_user_and_exam_mode(self, tmp_path, short_dir):

@@ -1145,6 +1145,36 @@ msgstr "Sicherungen nicht nutzbar"
 msgid "saves: {reason}"
 msgstr "Sicherungen: {reason}"
 
+msgid "Whether the graphical machines of the projects of the host get a virtual desktop (the Display tab)"
+msgstr "Ob die grafischen Maschinen der Projekte des Rechners einen virtuellen Desktop erhalten (der Reiter Anzeige)"
+
+msgid "X11"
+msgstr "X11"
+
+msgid "yes"
+msgstr "ja"
+
+msgid "no"
+msgstr "nein"
+
+msgid "unusable"
+msgstr "nicht nutzbar"
+
+msgid "virtual desktops running: {n}"
+msgstr "laufende virtuelle Desktops: {n}"
+
+msgid "checked when the agent started: restart it once fixed"
+msgstr "beim Start des Agenten geprüft: nach der Behebung neu starten"
+
+msgid "virtual desktops disabled in the agent.toml of the host"
+msgstr "virtuelle Desktops in der agent.toml des Rechners deaktiviert"
+
+msgid "x11 unusable"
+msgstr "X11 nicht nutzbar"
+
+msgid "x11: {reason}"
+msgstr "X11: {reason}"
+
 msgid "the agent does not know the preload (older version)"
 msgstr "der Agent kennt das Vorladen nicht (ältere Version)"
 

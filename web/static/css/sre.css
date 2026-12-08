@@ -565,6 +565,12 @@ table.grid.pool td.state.waking, table.grid.pool td.state.occupied, table.grid.p
 table.grid.pool td.state.draining { background-color: var(--debug-bg); }
 table.grid.pool td.state.off { background-color: var(--fail-bg); }   /* a host that does not answer: red, the grey is for a disabled one */
 table.grid.pool td.state.disabled { background-color: var(--bar-bg); color: var(--muted); }
+/* the X11 cell: the virtual desktops run (green), the agent.toml of the host asks for them and
+   they cannot run (red: the reason is the tooltip), or it does not ask for them (muted) */
+table.grid.pool td.x11 { white-space: nowrap; }
+table.grid.pool td.x11.yes { background-color: var(--ok-bg); }
+table.grid.pool td.x11.unusable { background-color: var(--fail-bg); }
+table.grid.pool td.x11.no { color: var(--muted); }
 .pool-status { margin: 0 8px 8px; }
 .pool-group-count { margin: 0 8px 8px; font-weight: bold; }   /* how many group priorities, under the status line */
 

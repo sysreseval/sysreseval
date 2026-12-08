@@ -1125,6 +1125,36 @@ msgstr "enregistrements inutilisables"
 msgid "saves: {reason}"
 msgstr "enregistrements : {reason}"
 
+msgid "Whether the graphical machines of the projects of the host get a virtual desktop (the Display tab)"
+msgstr "Si les machines graphiques des projets de la machine ont un bureau virtuel (l'onglet Affichage)"
+
+msgid "X11"
+msgstr "X11"
+
+msgid "yes"
+msgstr "oui"
+
+msgid "no"
+msgstr "non"
+
+msgid "unusable"
+msgstr "inutilisable"
+
+msgid "virtual desktops running: {n}"
+msgstr "bureaux virtuels en cours : {n}"
+
+msgid "checked when the agent started: restart it once fixed"
+msgstr "vérifié au démarrage de l'agent : le redémarrer une fois corrigé"
+
+msgid "virtual desktops disabled in the agent.toml of the host"
+msgstr "bureaux virtuels désactivés dans le agent.toml de la machine"
+
+msgid "x11 unusable"
+msgstr "x11 inutilisable"
+
+msgid "x11: {reason}"
+msgstr "x11 : {reason}"
+
 msgid "the agent does not know the preload (older version)"
 msgstr "l'agent ne connaît pas le préchargement (version plus ancienne)"
 

@@ -32,6 +32,7 @@ from pathlib import Path
 from SRE import params
 
 from ..config import DisplayConfig
+from ..identity import STATUS_DISPLAY, STATUS_DISPLAY_CONFIGURED, STATUS_DISPLAY_ERROR
 from .registry import Registry, Project
 
 log = logging.getLogger('sreweb.agent')
@@ -377,3 +378,11 @@ class DisplayManager:
 
     def running_count(self) -> int:
         return sum(1 for s in self.sessions.values() if s.running)
+
+    def host_status(self) -> dict:
+        """The keys of ``GET /v1/status`` about the desktops of this host: whether they run here,
+        whether agent.toml asks for them, and why they do not when it does (what ``prepare()``
+        found at the start of the agent: it is not looked at again, a restart is).  The Pool page
+        of the portal and `sre-web-tool list` name a host that is meant to run them and cannot."""
+        return {STATUS_DISPLAY: self.ready, STATUS_DISPLAY_CONFIGURED: bool(self.cfg.enabled),
+                STATUS_DISPLAY_ERROR: self.reason}

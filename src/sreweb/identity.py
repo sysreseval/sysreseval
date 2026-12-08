@@ -67,6 +67,16 @@ ENGINE_KATHARA_KVM = 'kathara-kvm'
 STATUS_VM_MEM = 'vm_mem_mb'
 STATUS_VM_USED = 'vm_used_mb'
 STATUS_VM_CACHE = 'vm_cache_mb'
+#: The keys of the agent's ``/v1/status`` about the virtual X desktops of its host (the Display
+#: tab of a project whose lab has a graphical machine, ``agent/display.py``): whether they run
+#: there, whether its agent.toml asks for them (``[display] enabled``), why they do not run when
+#: it does (what the agent found at its start: the account of the desktops, their programs), and
+#: how many run now.  The Pool page and `sre-web-tool list` name a host that is meant to run
+#: them and cannot; an agent older than the keys says nothing, and nothing is shown for it.
+STATUS_DISPLAY = 'display'
+STATUS_DISPLAY_CONFIGURED = 'display_configured'
+STATUS_DISPLAY_ERROR = 'display_error'
+STATUS_DISPLAYS = 'displays'
 #: The key of a lab entry of ``GET /v1/labs`` listing the engines the lab accepts (a lab that
 #: says nothing accepts them all), and the field of a start naming the engine of the project.
 LAB_ENGINES_KEY = 'engines'

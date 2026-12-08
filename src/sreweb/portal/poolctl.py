@@ -127,6 +127,28 @@ def saves_unusable(row: dict) -> bool:
     return bool(row.get('reachable') and row.get('saves_configured') is True and not row.get('saves'))
 
 
+def x11_unusable(row: dict) -> bool:
+    """The host is meant to run the virtual X desktops of the projects (``[display] enabled`` of
+    its agent.toml) and cannot: the account of the desktops does not exist, Xvnc or the window
+    manager is not installed…  The reason is the ``display_error`` of the row, what the agent
+    found at its start (a restart of the agent looks again).  Never an unreachable host, nor
+    one whose agent or portal is older than the key (the X11 column of the Pool page)."""
+    return bool(row.get('reachable') and row.get('display_configured') is True and not row.get('display'))
+
+
+def error_reasons(row: dict) -> str:
+    """What the agent of a reachable host found that keeps it from doing what its agent.toml
+    asks: the saves, then the desktops, joined; '' when there is nothing to say."""
+    reasons = []
+    if saves_unusable(row):
+        reason = row.get('saves_error')
+        reasons.append(f"saves: {reason}" if reason and isinstance(reason, str) else 'saves unusable')
+    if x11_unusable(row):
+        reason = row.get('display_error')
+        reasons.append(f"x11: {reason}" if reason and isinstance(reason, str) else 'x11 unusable')
+    return '; '.join(reasons)
+
+
 def _cut(text: str) -> str:
     return text if len(text) <= ERROR_WIDTH else text[:ERROR_WIDTH - 1] + '…'
 
@@ -184,6 +206,8 @@ def _cell(row: dict, key: str) -> str:
             extra.append('preload failed')
         if saves_unusable(row):         # [saves] of its agent.toml: the reason is in LAST ERROR
             extra.append('saves unusable')
+        if x11_unusable(row):           # [display] of its agent.toml: the reason is in LAST ERROR
+            extra.append('x11 unusable')
         if row.get('instructors_only'):
             extra.append('instructors')
         if row.get(ROW_GROUP_RESTRICTED):       # the Group priority button of the Pool page: for its users alone
@@ -196,10 +220,9 @@ def _cell(row: dict, key: str) -> str:
             extra.append(f"capacity {row[USABLE_CAPACITY_KEY]}%")
         return value + (f" ({', '.join(extra)})" if extra else '')
     if key == 'error':
-        if saves_unusable(row):         # a reachable host: the cell is free for what its agent found
-            reason = row.get('saves_error')
-            return _cut(f"saves: {reason}" if reason and isinstance(reason, str) else 'saves unusable')
-        return _cut('' if row.get('reachable') else (value or ''))
+        if row.get('reachable'):        # a reachable host: the cell is free for what its agent found
+            return _cut(error_reasons(row))
+        return _cut(value or '')
     return '' if value is None else str(value)
 
 

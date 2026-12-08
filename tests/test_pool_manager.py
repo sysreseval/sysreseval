@@ -423,6 +423,39 @@ class TestLocalDrain:
         assert self.fields(odd) == (False, None, False, False)
         assert self.fields(HostStatus()) == (False, None, None, None)      # unreachable
 
+
+class TestVirtualDesktops:
+    """Whether the virtual X desktops run on a host, told by the status of its agent: the X11
+    column of the Pool page."""
+
+    @staticmethod
+    def fields(st) -> tuple:
+        return st.display, st.display_configured, st.display_error, st.displays
+
+    def test_status_is_coerced(self):
+        from sreweb.portal.pool import status_from_json, MAX_STATUS_TEXT
+        running = up(display=True, display_configured=True, display_error='', displays=2)
+        assert self.fields(status_from_json(running)) == (True, True, '', 2)
+        reason = 'display.user sreweb-x11 does not exist'
+        unusable = up(display=False, display_configured=True, display_error=reason, displays=0)
+        assert self.fields(status_from_json(unusable)) == (False, True, reason, 0)
+        off = up(display=False, display_configured=False, display_error='the displays are disabled on this host')
+        assert self.fields(status_from_json(off))[:2] == (False, False)
+        # an agent older than the keys: whether it is asked for is not known (nothing is shown)
+        assert self.fields(status_from_json(up())) == (False, None, '', 0)
+        # only true is true, only a boolean tells whether it is asked for, a text is cut, a count
+        # is a whole number of 0 or more
+        for odd in ('yes', 1, [], {}, None):
+            st = status_from_json(up(display=odd, display_configured=odd))
+            assert self.fields(st) == (False, None, '', 0), odd
+        for odd in ('3', [], {}, None, True, float('nan')):
+            assert status_from_json(up(displays=odd)).displays == 0, odd
+        for odd in (1, [], {}, None, True):
+            assert status_from_json(up(display_error=odd)).display_error == '', odd
+        st = status_from_json(up(display_error='x' * 1000, displays=-3))
+        assert (len(st.display_error), st.displays) == (MAX_STATUS_TEXT, 0)
+        assert self.fields(HostStatus()) == (False, None, '', 0)      # unreachable
+
     def test_state_and_placement(self):
         hosts = [HostConfig(n, f'http://{n}', TOKEN, 10) for n in 'abcd']
         pool = Pool(hosts, session=None)
