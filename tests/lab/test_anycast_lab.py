@@ -14,7 +14,9 @@ import ast
 import datetime
 import importlib.util
 import json
+import os
 import re
+import subprocess
 import sys
 from ipaddress import IPv4Address, IPv4Network
 from pathlib import Path
@@ -29,8 +31,12 @@ sys.path.insert(0, str(_REPO / 'lib'))
 sys.path.insert(0, str(_REPO / 'src' / 'tools'))
 
 from frr import parse_frr_config  # noqa: E402
+from state_helpers import (  # noqa: E402
+    restore_addresses_cmd, restore_sysctls_cmd, save_addresses_cmd, save_sysctls_cmd,
+)
 
 _LAB_PATH = _REPO / 'lab' / 'sre' / '_DRAFT_misc' / 'anycast.py'
+_MOCK_DIR = _REPO / 'tests' / 'mock_data' / 'anycast'
 
 # what each part does (the features of the model) and its points
 PARTS = {
@@ -637,6 +643,12 @@ class TestStates:
         ops = _state_ops(ns, 'solve_hc')
         assert f"SERVICE={s}" in _files(ops, 1, 'hc_dns2')[lab.HEALTH_SCRIPT]
         assert "@127.0.0.1" in _files(ops, 1, 'hc_dns1')[lab.HEALTH_SCRIPT]
+        for m in ('hc_dns1', 'hc_dns2'):
+            script = next(op for op in ops[(1, m)] if not isinstance(op, str) and op.filename == lab.HEALTH_SCRIPT)
+            assert script.permissions == 0o755
+            # the mode is a step of the text too: written from the text alone, the script was 644 and its
+            # unit failed (live on s02, 2026-12-08); daemon-reload: not needed, ~225 ERROR lines
+            assert _cmds(ops, 1, m) == [f"chmod 755 {lab.HEALTH_SCRIPT}\nsystemctl enable --now anycast-health"]
         ops = _state_ops(ns, 'solve_ofix')
         assert 'vtysh -c "clear ip ospf process"' in _cmds(ops, 1, 'ofix_dns1')
         assert any('interface-automatic: yes' in c for c in _cmds(ops, 1, 'ofix_dns2'))
@@ -666,6 +678,101 @@ class TestStates:
                 if key[0] == 1:
                     union.setdefault(key, []).extend(described(op_list))
         assert {k: described(v) for k, v in final.items() if k[0] == 1} == union
+
+
+class TestSaveRestore:
+    """save() / restore(): a save keeps files only.  What the students change outside the files (the
+    addresses of `lo`, the hash policy of ecmp_r1, the health checks) is recorded by save() and put back
+    by restore(), which sets the network of the start first and starts unbound and FRR from the saved
+    files."""
+
+    def test_the_lab_allows_it(self, lab):
+        assert lab.allow_save_restore is True and not getattr(lab, 'save_key', None)
+
+    def test_save(self, lab, data):
+        ns = lab.NetScheme(data=data, running_lab_name=_running_name())
+        ops = _state_ops(ns, 'save')
+        assert {step for step, _m in ops} == {1}
+        for m in lab.ROUTER_IFACES:
+            cmds = _cmds(ops, 1, m)
+            assert cmds[0] == 'vtysh -c "write memory"'
+            assert save_addresses_cmd(['lo']) in cmds
+            assert (save_sysctls_cmd([lab.ECMP_SYSCTL]) in cmds) == (m == 'ecmp_r1')
+            assert not any('route' in c and 'routes' in c for c in cmds), m     # OSPF / BGP compute them again
+            assert (lab.HEALTH_RECORD in cmds) == (m in lab.SERVERS)
+        assert not any(m in lab.HOSTS for _step, m in ops)
+
+    def test_restore(self, lab, data):
+        ns = lab.NetScheme(data=data, running_lab_name=_running_name())
+        ops = _state_ops(ns, 'restore')
+        s = data.ips.service_ospf.ip
+        # step 1: the network of the start, without the service addresses initial() puts (a student may
+        # have removed the copy of ofix_r2 or the typo of ofix_dns1): those come from the record
+        for m in lab.SERVERS:
+            assert not [c for c in _cmds(ops, 1, m) if 'dev lo' in c], m
+        assert _cmds(ops, 1, 'ofix_r2').count(f"ip addr add {s}/32 dev lo") == 0
+        for r in lab.ROUTERS:
+            assert f"ip addr add {ns.lo(r)}/32 dev lo" in _cmds(ops, 1, r)
+        for m in lab.MACHINES:
+            assert '/etc/hosts' in _files(ops, 1, m), m
+        for m in lab.ROUTER_IFACES:
+            cmds = _cmds(ops, 2, m)
+            assert cmds.index(restore_addresses_cmd()) < cmds.index(restore_sysctls_cmd()) < cmds.index(
+                "systemctl start frr"), m
+            if m in lab.SERVERS:
+                assert cmds.index(restore_addresses_cmd()) < cmds.index("systemctl start unbound") < cmds.index(
+                    "systemctl start frr")
+                assert _cmds(ops, 3, m) == [lab.HEALTH_RESTART]
+            else:
+                assert "systemctl start unbound" not in cmds and (3, m) not in ops
+        assert not any(op for (step, m), op in ops.items() if step == 2 and m in lab.HOSTS)
+
+    @pytest.mark.parametrize('name', ['HEALTH_RECORD', 'HEALTH_RESTART'])
+    def test_health_commands_parse_as_sh(self, lab, name):
+        assert subprocess.run(['sh', '-n', '-c', getattr(lab, name)]).returncode == 0
+
+    @pytest.fixture
+    def health(self, lab, tmp_path):
+        """Run HEALTH_RECORD / HEALTH_RESTART with their paths moved into tmp_path, against stand-ins of
+        pgrep, systemctl and setsid that log their calls."""
+        programs = tmp_path / 'bin'
+        programs.mkdir()
+        log = tmp_path / 'log'
+        stand_ins = {'pgrep': f'#!/bin/sh\n[ "$*" = "-x anycast-health" ] && [ -f {tmp_path}/running ]\n',
+                     'systemctl': f'#!/bin/sh\necho "systemctl $*" >> {log}\n',
+                     'setsid': f'#!/bin/sh\necho "setsid $*" >> {log}\n'}
+        for name, script in stand_ins.items():
+            (programs / name).write_text(script)
+            (programs / name).chmod(0o755)
+        paths = {lab.HEALTH_MARK: str(tmp_path / 'mark'), lab.HEALTH_UNIT: str(tmp_path / 'unit')}
+
+        def run(name):
+            command = getattr(lab, name)
+            for real, moved in paths.items():
+                command = command.replace(real, moved)
+            result = subprocess.run(['sh', '-c', command], capture_output=True, text=True,
+                                    env=dict(os.environ, PATH=f'{programs}{os.pathsep}{os.environ["PATH"]}'))
+            assert result.returncode == 0, result.stderr
+            return log.read_text().splitlines() if log.exists() else []
+        run.dir = tmp_path
+        return run
+
+    def test_a_health_check_started_by_its_unit_comes_back_through_systemctl(self, lab, health):
+        (health.dir / 'running').touch()
+        (health.dir / 'unit').touch()
+        assert health('HEALTH_RECORD') == [] and (health.dir / 'mark').exists()
+        assert health('HEALTH_RESTART') == ['systemctl start anycast-health']
+        assert not (health.dir / 'mark').exists()
+
+    def test_a_health_check_without_its_unit_comes_back_as_the_script(self, lab, health):
+        (health.dir / 'running').touch()
+        health('HEALTH_RECORD')
+        assert health('HEALTH_RESTART') == [f'setsid -f {lab.HEALTH_SCRIPT}']
+
+    def test_no_health_check_nothing_started(self, lab, health):
+        (health.dir / 'mark').touch()                           # left by an earlier save
+        assert health('HEALTH_RECORD') == [] and not (health.dir / 'mark').exists()
+        assert health('HEALTH_RESTART') == []
 
 
 # ---------------------------------------------------------------------------
@@ -779,6 +886,72 @@ class TestGrading:
         assert grade.get_cheat_answers('solve_bfd') is None and grade.get_cheat_answers('solve_ecmp') is None
 
 
+def _replay(lab, capture, answers=True):
+    """grade() over the outputs of a recorded run (tests/mock_data/anycast/<run>.json, written by
+    live_review.py --mock-dir: the project's data_json, the outputs by "<machine> <step>" and command,
+    the answers by question hash, the total): returns the grade."""
+    stored = json.loads(capture['data']) if isinstance(capture['data'], str) else dict(capture['data'])
+    stored['__type__'] = f"{lab.Data.__module__}.{lab.Data.__qualname__}"     # the lab ran as `srelab`
+    d = lab.Data.from_json(json.dumps(stored))
+    ns = lab.NetScheme(data=d, running_lab_name=_running_name())
+    grade = lab.Grade(net_scheme=ns)
+    grade._default_language = lab.default_language
+    outputs = capture['outputs']
+    keys, step = None, 1
+    while True:
+        grade.reset_before_grade()
+        grade.grade()
+        current = {(m, s): set(cmds) for (m, s), cmds in grade.get_tests().items()}
+        if keys is None:
+            keys = current
+            grade._answers = dict(capture['answers']) if answers else {}
+        else:
+            assert current == keys, "the registered tests changed between two passes"
+        if step > grade.max_step:
+            break
+        for (m, s), cmds in grade.get_tests().items():
+            if s == step:
+                recorded = outputs.get(f"{m} {s}", {})
+                for key in list(cmds):
+                    assert key[0] in recorded, (m, s, key[0])     # a test the recorded run did not have
+                    out, code = recorded[key[0]]
+                    cmds[key] = (out, code)
+        step += 1
+    return grade
+
+
+@pytest.mark.skipif(not (_MOCK_DIR / 'final.json').exists(), reason="no live capture recorded yet")
+class TestReplay:
+    """Captured on s02 on 2026-12-08 after the review (Docker, netdev13:1.38, FRR 10.3): untouched, final and
+    each solve state on a fresh project, at its first evaluation."""
+
+    def _capture(self, run):
+        return json.loads((_MOCK_DIR / f'{run}.json').read_text())
+
+    def test_untouched(self, lab, tmp_pub_dir):
+        capture = self._capture('untouched')
+        grade = _replay(lab, capture)
+        assert _totals(grade) == (0, 0) == tuple(capture['total'])
+
+    def test_final(self, lab, tmp_pub_dir):
+        capture = self._capture('final')
+        grade = _replay(lab, capture)
+        assert _lost(grade) == set() and _totals(grade) == (REGULAR, BONUS) == tuple(capture['total'])
+
+    def test_final_without_the_forms(self, lab, tmp_pub_dir):
+        grade = _replay(lab, self._capture('final'), answers=False)
+        forms = {title for title in _grades(grade) if '_q_' in title}
+        assert _lost(grade) == forms
+        assert _totals(grade) == (REGULAR - sum(FORM_POINTS.values()), BONUS)
+
+    @pytest.mark.parametrize('part', list(PARTS))
+    def test_each_solve_state(self, lab, tmp_pub_dir, part):
+        capture = self._capture(SOLVE_STATE[part])
+        grade = _replay(lab, capture)
+        assert _parts(grade) == {p: (POINTS[p] if p == part else 0) for p in PARTS}
+        assert _totals(grade) == tuple(capture['total'])
+
+
 def _simulate_with_answers(lab, data, tmp_pub_dir, cheat):
     """_simulate() with the answers *cheat* (``{question hash: answers}``)."""
     original = lab.Grade.get_cheat_answers
@@ -837,7 +1010,7 @@ class TestTexts:
         resolved, numbering = resolve_informations(ns1.informations)
         informations = _text(resolved)
         assert [s.tag for s in numbering.sections('fr') if s.level == 1] == [
-            'principle', 'uses', 'service', 'ospf', 'external', 'health', 'bfd', 'ecmp', 'bgp', 'te', 'frr',
+            'principle', 'uses', 'service', 'ospf', 'external', 'health', 'bgp', 'te', 'bfd', 'ecmp', 'frr',
             'diagnostic']
         assert '@@' not in informations
         for q in g1.get_questions_ordered():
@@ -861,6 +1034,30 @@ class TestTexts:
         # the faults are for the instructor only
         for value in (str(data.ips.service_typo.ip), 'interface-automatic', 'blackhole` pour'):
             assert not _mentions(everything, value), value
+
+    def test_texts_of_the_review_of_2026_12_08(self, lab, data, tmp_pub_dir):
+        """What the live run on s02 showed: the health check must be made executable, te_ispb receives one AS
+        more than `advertised-routes` shows, dig prints `connection refused` for a stopped unbound, 70-80 pings
+        are lost without BFD; the examples of the course are outside the drawn ranges."""
+        g1, ns1 = _simulate(lab, data, tmp_pub_dir, instructor_mode=True)
+        def question(title):
+            return next(q for q in g1.get_questions_ordered() if _text(q.title).endswith(title))
+        hc = question("Suivre l'état du service")
+        te_form = question("Observations sur le site te")
+        te = question("Site de secours et nœud local")
+        bfd = question("Panne silencieuse d'une instance : BFD (bonus)")
+        for lang in ('fr', 'en', 'de'):
+            assert f"chmod 755 {lab.HEALTH_SCRIPT}" in _text(hc.description, lang), lang
+            assert "daemon-reload" not in _text(hc.description, lang), lang
+            assert f"communications error to {data.ips.service_ospf.ip}#53: connection refused" in _text(
+                hc.description, lang), lang
+            assert "@@ref:te@@" in _text(te_form.description, lang) and "advertised-routes detail" in _text(
+                te.description, lang), lang
+            assert "70" in _text(bfd.description, lang), lang
+            informations = _text(ns1.informations, lang)
+            assert f"chmod 755 {lab.HEALTH_SCRIPT}" in informations and "advertised-routes detail" in informations
+            assert "set as-path prepend <AS> [<AS>…]" in informations and "network <" in informations
+            assert "10.1." not in informations and "203.0.113.2" in informations, lang
 
     def test_form_fields_are_well_formed(self, lab, data, tmp_pub_dir):
         g1, _ = _simulate(lab, data, tmp_pub_dir, instructor_mode=True)

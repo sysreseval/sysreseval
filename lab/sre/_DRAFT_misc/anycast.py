@@ -27,7 +27,10 @@ answered.
 
 Grading reads ospfd / bgpd / bfdd (lib/frr.py), the kernel routes, the identity of the instance
 answering real queries (lib/dns.py), ping series (lib/ping.py).  The states ``solve_<part>`` apply
-the reference solution of one part, ``final`` all of them.
+the reference solution of one part, ``final`` all of them.  ``save`` / ``restore`` carry the work
+across ``sre save`` / ``sre restore``: the running configuration of FRR written to frr.conf, the
+addresses of ``lo`` (state_helpers, ``addresses=('lo',)``), the hash policy of ``ecmp_r1``, the
+health checks that ran; unbound and FRR are started again from the saved files.
 """
 import random
 from dataclasses import dataclass
@@ -40,6 +43,7 @@ from SRE.lib_sre import Data0, NetScheme0, Grade0, sre_state, make_tr, no_tr, in
 from SRE.params import sre_docker_image
 from ips import random_ipv4networks
 from net_config import set_net_config_entry, set_ip_forward
+from state_helpers import restore_network_state, save_network_state
 from dns import get_dns_identities, get_dns_identity
 from ping import get_ping_series
 from frr import (
@@ -61,6 +65,8 @@ delay_between_self_grade = 30
 eval_interval_without_exam_mode = 120
 eval_before_exit = True
 record_sessions = False
+# no save_key: the Data holds addresses and AS numbers that the session sheet gives anyway
+allow_save_restore = True
 
 # ---------------------------------------------------------------------------
 # topology
@@ -216,6 +222,14 @@ HEALTH_SCRIPT = "/usr/local/sbin/anycast-health"
 HEALTH_UNIT = "/etc/systemd/system/anycast-health.service"
 # step 1 of each evaluation: an interrupted evaluation may have left unbound frozen or stopped
 UNBOUND_RESTORE = "pkill -CONT -x unbound; pgrep -x unbound >/dev/null || systemctl start unbound; true"
+# save / restore: a save keeps files only; save() records whether a health check runs on an instance
+# (the process of the script is named after it), restore() starts it again, through systemctl when the
+# unit of part 3 exists, else as the script alone
+HEALTH_MARK = "/var/lib/sre_anycast_health"
+HEALTH_RECORD = f"if pgrep -x anycast-health >/dev/null; then touch {HEALTH_MARK}; else rm -f {HEALTH_MARK}; fi"
+HEALTH_RESTART = (f"[ ! -f {HEALTH_MARK} ] || {{ if [ -f {HEALTH_UNIT} ]; then systemctl start anycast-health; "
+                  f"else setsid -f {HEALTH_SCRIPT}; fi; }}; rm -f {HEALTH_MARK}")
+ECMP_SYSCTL = 'net.ipv4.fib_multipath_hash_policy'
 
 
 def site_of(machine: str) -> str:
@@ -474,7 +488,7 @@ d'un préfixe), mais en pratique on y fait de l'anycast comme en IPv4.
 meilleure route BGP (souvent le chemin d'AS le plus court) sur Internet. Ce n'est pas forcément
 l'instance la plus proche en kilomètres ni la moins chargée.
 """)
-            + info_subtitle(tr("Usages"), tag="uses")
+            + info_subtitle(tr("Usages (pour aller plus loin)"), tag="uses")
             + tr("""
 - **DNS** : les 13 noms des serveurs racine (`a` à `m.root-servers.net`) sont servis par plus de
   1900 instances dans le monde ; les résolveurs publics `1.1.1.1`, `8.8.8.8` ou `9.9.9.9` sont des
@@ -530,7 +544,7 @@ identité le nom de la machine.
 Dans un domaine OSPF, chaque instance annonce l'adresse du service, en /32 :
 
 - le plus simple : l'instance fait elle-même tourner OSPF (FRR, BIRD…) avec son routeur, et
-  annonce l'adresse posée sur `lo` comme un réseau OSPF ordinaire (`network 192.0.2.53/32 area 0`).
+  annonce l'adresse posée sur `lo` comme un réseau OSPF ordinaire (`network <préfixe> area <aire>`, par exemple `network 192.0.2.53/32 area 0`).
   Elle apparaît dans la LSA de routeur de l'instance (`show ip ospf database router`), comme un
   lien *stub* ; une adresse de `lo` est annoncée avec le coût **0** ;
 - ou bien comme une **route externe** (LSA de type 5), par `redistribute connected` filtré par une
@@ -555,7 +569,7 @@ plus grand ; les deux s'écrasent sans fin, et les routes vers l'une puis l'autr
 apparaissent et disparaissent. FRR ne le signale pas dans son journal : c'est `show ip ospf database
 router ID` qui le montre, avec une LSA dont l'âge repart sans cesse à zéro et dont le contenu change
 d'une lecture à l'autre. **Fixez toujours le router-id** d'une instance
-à son adresse unicast. Un changement de router-id ne prend effet qu'après
+à son adresse unicast (`ospf router-id <adresse>` sous `router ospf`). Un changement de router-id ne prend effet qu'après
 `clear ip ospf process` (FRR le rappelle).
 """)
             + info_subtitle(tr("Instance principale et secours : routes externes"), tag="external")
@@ -571,7 +585,21 @@ type :
 | **E2** (`metric-type 2`, défaut de FRR) | la métrique externe **seule** ; à égalité, le coût jusqu'à l'ASBR départage | la plus petite métrique gagne partout : principale / secours |
 | **E1** (`metric-type 1`) | métrique externe **+** coût interne jusqu'à l'ASBR | l'instance la plus proche, corrigée par la métrique |
 
-Sur une instance (FRR) :
+La forme générale (dans `vtysh`, après `configure terminal`) :
+
+```
+ip prefix-list <nom> seq <n> permit <préfixe>
+route-map <nom> permit <n>
+ match ip address prefix-list <nom>
+ set metric <métrique>
+ set metric-type type-1|type-2
+ exit
+router ospf
+ redistribute connected route-map <nom>
+ exit
+```
+
+Par exemple, sur une instance :
 
 ```
 ip prefix-list ANYCAST seq 10 permit 192.0.2.53/32
@@ -617,6 +645,9 @@ done
   autre instance, qui répond ; le script remet l'adresse, la requête suivante échoue de nouveau…
   l'annonce oscille. Interrogez `127.0.0.1` ou l'adresse unicast.
 - Le script ne doit pas « réparer » le service (le redémarrer) : c'est un autre rôle.
+- Rendez-le exécutable (`chmod 755 /usr/local/sbin/anycast-health`) : un service dont le
+  programme n'est pas exécutable ne démarre pas (dans les conteneurs du TP, `systemctl start`
+  affiche `WARNING:systemctl:simple start not active` et `systemctl status` montre `failed`).
 - Lancez-le pour qu'il tourne en permanence, par exemple comme service systemd :
 
 ```
@@ -634,8 +665,9 @@ WantedBy=multi-user.target
 ```
 
 puis `systemctl daemon-reload` et `systemctl enable --now anycast-health` (dans les conteneurs du
-TP, `systemctl` est un remplaçant qui lance le processus ; `systemctl status anycast-health` le
-montre).
+TP, `systemctl` est un remplaçant qui lance le processus : `systemctl status anycast-health` le
+montre ; `daemon-reload` n'y est pas nécessaire et affiche une longue liste de lignes
+`ERROR:systemctl:` sur les autres services du conteneur, sans conséquence).
 
 Retirer l'adresse de `lo` suffit : ospfd retire le lien de sa LSA de routeur, les autres routeurs
 recalculent leurs routes et choisissent l'instance suivante. Le **délai de bascule** est la somme
@@ -644,9 +676,77 @@ pas la même LSA plus d'une fois toutes les **5 s**, *MinLSInterval*) et du calc
 production, on ajoute de l'hystérésis (plusieurs échecs avant de retirer, plusieurs succès avant de
 remettre) pour éviter les oscillations.
 """)
+            + info_subtitle(tr("Anycast entre domaines : BGP"), tag="bgp")
+            + tr("""
+Sur Internet, chaque site de l'opérateur du service annonce **le même préfixe** en BGP à ses
+fournisseurs et à ses pairs. Les autres AS reçoivent plusieurs chemins vers ce préfixe et en
+choisissent un avec le processus de décision de BGP (préférence locale, puis **chemin d'AS le plus
+court**, origine, MED, eBGP plutôt qu'iBGP, coût IGP jusqu'au prochain saut…).
+
+- **Un /24 au moins** : les opérateurs filtrent les préfixes IPv4 plus longs qu'un /24 (/48 en
+  IPv6). On annonce donc un /24 dont l'adresse du service fait partie, et pas le /32 du service.
+- **Une route pour `network`** : FRR n'annonce un préfixe déclaré par `network` que si une route
+  identique existe dans sa table (`bgp network import-check`) ; sinon le préfixe apparaît sans `*`
+  (non valide) dans `show bgp ipv4 unicast`. On crée une route sans issue :
+  `ip route <préfixe> blackhole` (par exemple `ip route 198.51.100.0/24 blackhole`). L'adresse du service, posée sur `lo`, est plus précise et
+  reste livrée localement ; les autres adresses du /24 partent à la poubelle.
+- **Une politique explicite** : FRR applique la RFC 8212 (`bgp ebgp-requires-policy`) : sans
+  route-map (ou prefix-list) en sortie vers un pair eBGP, il ne lui envoie rien ; sans politique
+  en entrée, il n'accepte rien. `show bgp summary` affiche alors `(Policy)`. N'annoncez que le
+  préfixe du service : une instance n'a pas à transporter le trafic des autres (elle n'est pas un
+  AS de transit).
+- **Le même AS d'origine** sur tous les sites (le cas le plus courant) : un site ne reçoit jamais
+  la route d'un autre site, car tout routeur BGP rejette une route dont le chemin d'AS contient
+  son propre AS (détection de boucle). Les sites ne peuvent donc pas se secourir par BGP ; ils
+  utilisent leurs adresses unicast pour communiquer. Avec des AS d'origine différents, le préfixe
+  a plusieurs origines (*MOAS*) : il faut alors une ROA RPKI pour chacune.
+- Une instance qui n'a qu'un fournisseur n'a besoin d'aucune route : une route par défaut vers
+  lui suffit ; elle refuse tout en entrée (`route-map DENY-ALL deny 10`).
+
+« Le plus proche » devient « le chemin d'AS le plus court » : un client peut être servi par une
+instance lointaine si elle est à moins d'AS que l'instance voisine.
+""")
+            + info_subtitle(tr("Ingénierie du trafic"), tag="te")
+            + tr("""
+L'opérateur influence le choix des autres AS par ce qu'il annonce, avec une route-map de sortie :
+
+- **Allonger le chemin d'AS** (*AS-path prepending*) : `set as-path prepend <AS> [<AS>…]`
+  (par exemple `set as-path prepend 64500 64500 64500`) répète son propre AS. Les AS qui ont un chemin plus court préfèrent l'autre site : on en fait
+  un site de **secours**, qui ne reçoit le trafic que si les autres disparaissent. À longueur
+  égale, d'autres critères départagent (origine, MED, router-id…) : un seul ajout ne suffit pas
+  toujours. Un fournisseur qui donne une préférence locale plus forte aux routes de ses clients
+  ignore le prepending ; beaucoup proposent des **communautés** pour la faire baisser.
+- **Les communautés bien connues** (RFC 1997) : `no-export` (`65535:65281`) demande au voisin
+  d'utiliser la route et de la diffuser dans son AS, mais de **ne l'annoncer à aucun pair eBGP** ;
+  `no-advertise` interdit même de la diffuser. Les serveurs racine s'en servent pour leurs
+  **nœuds locaux** : une instance installée chez un opérateur ou à un point d'échange, annoncée
+  avec `no-export`, ne sert que cet opérateur et ses utilisateurs, tandis que les **nœuds
+  globaux** sont annoncés à tout Internet. Forme générale : `set community <communauté>` dans
+  la route-map de sortie (`no-export`, `no-advertise` ou `AS:n`), par exemple :
+
+```
+route-map TO-ISP permit 10
+ match ip address prefix-list ANYCAST
+ set community no-export
+ exit
+```
+
+FRR envoie les communautés à ses voisins sans réglage particulier. Une modification de route-map
+est appliquée aux annonces au bout de quelques secondes (`bgp route-map delay-timer`, 5 s) ;
+`clear bgp * soft out` force une nouvelle annonce. `show bgp ipv4 unicast PRÉFIXE` détaille chaque
+chemin, avec ses communautés.
+
+Un routeur met **toujours son propre AS en tête** du chemin quand il annonce une route à un
+voisin eBGP : annoncée avec `set as-path prepend 64500 64500 64500`, une route d'origine locale
+arrive chez le voisin avec le chemin `64500 64500 64500 64500`.
+`show bgp ipv4 unicast neighbors X advertised-routes` montre ce qui est annoncé à X après la
+route-map de sortie, mais sans cet AS ajouté à l'envoi ; et son tableau n'affiche pas le chemin
+allongé d'une route d'origine locale :
+`show bgp ipv4 unicast neighbors X advertised-routes detail` (ou `json`) l'affiche.
+""")
             + info_subtitle(tr("Panne d'un serveur : BFD"), tag="bfd")
             + tr("""
-Le health check couvre la panne du **service**. Si l'instance entière disparaît sans prévenir
+Le health check (section @@ref:health@@) couvre la panne du **service**. Si l'instance entière disparaît sans prévenir
 (panne, câble, carte réseau figée), son routeur ne s'en aperçoit qu'à l'expiration du *dead
 interval* OSPF (40 s par défaut) : pendant ce temps, il continue de lui envoyer le trafic.
 **BFD** (*Bidirectional Forwarding Detection*, RFC 5880) détecte la perte d'un voisin en
@@ -656,7 +756,23 @@ manqués. Le temps de détection vaut l'intervalle de réception négocié multi
 multiplicateur du voisin : 100 ms × 3 = 300 ms. OSPF s'abonne à BFD et abandonne aussitôt
 l'adjacence.
 
-Avec FRR (démon `bfdd`), sur **les deux** extrémités :
+Avec FRR (démon `bfdd`), sur **les deux** extrémités, la forme générale :
+
+```
+bfd
+ profile <nom>
+  receive-interval <ms>
+  transmit-interval <ms>
+  detect-multiplier <n>
+  exit
+ exit
+interface <interface>
+ ip ospf bfd
+ ip ospf bfd profile <nom>
+ exit
+```
+
+puis, par exemple, 100 ms × 3 sur `eth0` :
 
 ```
 bfd
@@ -687,69 +803,10 @@ Linux, `net.ipv4.fib_multipath_hash_policy` choisit les champs du calcul :
 | `0` (défaut) | adresses source et destination (L3) | toutes ses requêtes vont à la **même** instance |
 | `1` | adresses **et ports**, protocole (L4) | chaque flux (port source différent) peut aller à une instance différente |
 
-`sysctl -w net.ipv4.fib_multipath_hash_policy=1` s'applique aussitôt (dans un fichier de
+`sysctl -w net.ipv4.fib_multipath_hash_policy=<valeur>` (ici `1`) s'applique aussitôt (dans un fichier de
 `/etc/sysctl.d/` pour le garder au redémarrage). `ip route get <adresse> ipproto udp sport N dport
 53` montre le prochain saut choisi pour un flux donné. Quand une instance disparaît ou revient, les
 flux sont redistribués : des connexions TCP en cours peuvent changer d'instance et être coupées.
-""")
-            + info_subtitle(tr("Anycast entre domaines : BGP"), tag="bgp")
-            + tr("""
-Sur Internet, chaque site de l'opérateur du service annonce **le même préfixe** en BGP à ses
-fournisseurs et à ses pairs. Les autres AS reçoivent plusieurs chemins vers ce préfixe et en
-choisissent un avec le processus de décision de BGP (préférence locale, puis **chemin d'AS le plus
-court**, origine, MED, eBGP plutôt qu'iBGP, coût IGP jusqu'au prochain saut…).
-
-- **Un /24 au moins** : les opérateurs filtrent les préfixes IPv4 plus longs qu'un /24 (/48 en
-  IPv6). On annonce donc un /24 dont l'adresse du service fait partie, et pas le /32 du service.
-- **Une route pour `network`** : FRR n'annonce un préfixe déclaré par `network` que si une route
-  identique existe dans sa table (`bgp network import-check`) ; sinon le préfixe apparaît sans `*`
-  (non valide) dans `show bgp ipv4 unicast`. On crée une route sans issue :
-  `ip route 198.51.100.0/24 blackhole`. L'adresse du service, posée sur `lo`, est plus précise et
-  reste livrée localement ; les autres adresses du /24 partent à la poubelle.
-- **Une politique explicite** : FRR applique la RFC 8212 (`bgp ebgp-requires-policy`) : sans
-  route-map (ou prefix-list) en sortie vers un pair eBGP, il ne lui envoie rien ; sans politique
-  en entrée, il n'accepte rien. `show bgp summary` affiche alors `(Policy)`. N'annoncez que le
-  préfixe du service : une instance n'a pas à transporter le trafic des autres (elle n'est pas un
-  AS de transit).
-- **Le même AS d'origine** sur tous les sites (le cas le plus courant) : un site ne reçoit jamais
-  la route d'un autre site, car tout routeur BGP rejette une route dont le chemin d'AS contient
-  son propre AS (détection de boucle). Les sites ne peuvent donc pas se secourir par BGP ; ils
-  utilisent leurs adresses unicast pour communiquer. Avec des AS d'origine différents, le préfixe
-  a plusieurs origines (*MOAS*) : il faut alors une ROA RPKI pour chacune.
-- Une instance qui n'a qu'un fournisseur n'a besoin d'aucune route : une route par défaut vers
-  lui suffit ; elle refuse tout en entrée (`route-map DENY-ALL deny 10`).
-
-« Le plus proche » devient « le chemin d'AS le plus court » : un client peut être servi par une
-instance lointaine si elle est à moins d'AS que l'instance voisine.
-""")
-            + info_subtitle(tr("Ingénierie du trafic"), tag="te")
-            + tr("""
-L'opérateur influence le choix des autres AS par ce qu'il annonce, avec une route-map de sortie :
-
-- **Allonger le chemin d'AS** (*AS-path prepending*) : `set as-path prepend 64500 64500 64500`
-  répète son propre AS. Les AS qui ont un chemin plus court préfèrent l'autre site : on en fait
-  un site de **secours**, qui ne reçoit le trafic que si les autres disparaissent. À longueur
-  égale, d'autres critères départagent (origine, MED, router-id…) : un seul ajout ne suffit pas
-  toujours. Un fournisseur qui donne une préférence locale plus forte aux routes de ses clients
-  ignore le prepending ; beaucoup proposent des **communautés** pour la faire baisser.
-- **Les communautés bien connues** (RFC 1997) : `no-export` (`65535:65281`) demande au voisin
-  d'utiliser la route et de la diffuser dans son AS, mais de **ne l'annoncer à aucun pair eBGP** ;
-  `no-advertise` interdit même de la diffuser. Les serveurs racine s'en servent pour leurs
-  **nœuds locaux** : une instance installée chez un opérateur ou à un point d'échange, annoncée
-  avec `no-export`, ne sert que cet opérateur et ses utilisateurs, tandis que les **nœuds
-  globaux** sont annoncés à tout Internet.
-
-```
-route-map TO-ISP permit 10
- match ip address prefix-list ANYCAST
- set community no-export
- exit
-```
-
-FRR envoie les communautés à ses voisins sans réglage particulier. Une modification de route-map
-est appliquée aux annonces au bout de quelques secondes (`bgp route-map delay-timer`, 5 s) ;
-`clear bgp * soft out` force une nouvelle annonce. `show bgp ipv4 unicast PRÉFIXE` détaille chaque
-chemin, avec ses communautés.
 """)
             + info_subtitle(tr("FRR : rappels"), tag="frr")
             + tr("""
@@ -758,15 +815,25 @@ Les routeurs et les instances font tourner **FRRouting** ; on le configure avec 
 `/etc/frr/frr.conf`). Une commande se supprime en la préfixant par `no`, et peut être passée depuis
 le shell : `vtysh -c "show ip route"`. Les démons actifs sont dans `/etc/frr/daemons`.
 
-OSPF sur une instance (l'adresse du service sur `lo`, l'adresse unicast `10.1.16.2` sur `eth0`) :
+OSPF, la forme générale (dans `vtysh`, après `configure terminal`) :
+
+```
+router ospf
+ ospf router-id <adresse>
+ network <préfixe> area <aire>
+ exit
+```
+
+Par exemple, sur une instance (l'adresse du service sur `lo`, l'adresse unicast `203.0.113.2`
+sur `eth0`) :
 
 ```
 ip addr add 192.0.2.53/32 dev lo                 # shell
 vtysh
 configure terminal
  router ospf
-  ospf router-id 10.1.16.2
-  network 10.1.16.0/24 area 0
+  ospf router-id 203.0.113.2
+  network 203.0.113.0/24 area 0
   network 192.0.2.53/32 area 0
   exit
  end
@@ -776,7 +843,25 @@ write
 FRR refuse de mélanger les instructions `network` et `ip ospf area` (mode interface) dans un même
 processus : choisissez l'une des deux formes.
 
-BGP sur une instance (AS 64500, fournisseur `10.1.80.5` dans l'AS 65010) :
+BGP, la forme générale :
+
+```
+ip route <préfixe> blackhole
+ip prefix-list <nom> seq <n> permit <préfixe>
+route-map <nom> permit|deny <n>
+ match ip address prefix-list <nom>
+ exit
+router bgp <AS>
+ bgp router-id <adresse>
+ neighbor <adresse> remote-as <AS du voisin>
+ address-family ipv4 unicast
+  network <préfixe>
+  neighbor <adresse> route-map <nom> in|out
+  exit-address-family
+ exit
+```
+
+Par exemple, sur une instance (AS 64500, fournisseur `203.0.113.5` dans l'AS 65010) :
 
 ```
 configure terminal
@@ -788,12 +873,12 @@ configure terminal
  route-map DENY-ALL deny 10
   exit
  router bgp 64500
-  bgp router-id 10.1.80.6
-  neighbor 10.1.80.5 remote-as 65010
+  bgp router-id 203.0.113.6
+  neighbor 203.0.113.5 remote-as 65010
   address-family ipv4 unicast
    network 198.51.100.0/24
-   neighbor 10.1.80.5 route-map DENY-ALL in
-   neighbor 10.1.80.5 route-map TO-ISP out
+   neighbor 203.0.113.5 route-map DENY-ALL in
+   neighbor 203.0.113.5 route-map TO-ISP out
    exit-address-family
   exit
  end
@@ -808,7 +893,7 @@ write
 | `show ip ospf route` | les routes d'OSPF, leur coût et leur type |
 | `show bgp summary` | les sessions BGP, les préfixes reçus et envoyés, `(Policy)` |
 | `show bgp ipv4 unicast [PRÉFIXE]` | la table BGP, le détail des chemins d'un préfixe |
-| `show bgp ipv4 unicast neighbors X advertised-routes` | ce qui est annoncé au voisin X |
+| `show bgp ipv4 unicast neighbors X advertised-routes [detail]` | ce qui est annoncé au voisin X (`detail` : avec le chemin d'AS, section @@ref:te@@) |
 | `show bfd peers` | les sessions BFD |
 | `show ip route` | la table de zebra |
 
@@ -821,7 +906,9 @@ Documentation : [FRR — OSPF](https://docs.frrouting.org/en/latest/ospfd.html),
 - `ip route get ADRESSE`, `traceroute -n ADRESSE` : le prochain saut choisi, le chemin suivi ;
 - `ip -br addr show dev lo` : les adresses de bouclage d'une instance ;
 - `tcpdump -ni eth0 port 53` : les requêtes qui arrivent et l'adresse source des réponses ;
-- `/var/log/frr/frr.log` : le journal de FRR ;
+- `/var/log/frr/frr.log` : le journal de FRR ; au démarrage, il peut contenir des lignes `ERROR`
+  de zebra sans conséquence (`NB_OP_CHANGE: oper_walk_done: ERROR: …`, `can't send message on
+  closed connection`) : cherchez les lignes d'OSPF et de BGP ;
 - `unbound-checkconf` : vérifie la configuration d'unbound ; les conteneurs n'ont pas de syslog :
   pour voir le journal d'unbound, arrêtez-le (`systemctl stop unbound`) et relancez-le au premier
   plan avec `unbound -dd -v` (`-dd` : journal sur la sortie d'erreur).
@@ -1038,7 +1125,10 @@ WantedBy=multi-user.target
     def solution_hc(self, lang: str = 'fr') -> Dict[str, list]:
         return {m: [('file', HEALTH_SCRIPT, self.health_script(lang), 0o755),
                     ('file', HEALTH_UNIT, self.health_unit(), 0o644),
-                    ('sh', "systemctl daemon-reload; systemctl enable anycast-health; systemctl start anycast-health")]
+                    # the mode in the text too: written from the text alone, the script is 644 and the
+                    # unit fails (simple start not active); daemon-reload: not needed by the systemctl
+                    # of the images, which prints ~225 ERROR lines about the other units
+                    ('sh', f"chmod 755 {HEALTH_SCRIPT}\nsystemctl enable --now anycast-health")]
                 for m in ('hc_dns1', 'hc_dns2')}
 
     def solution_ofix(self) -> Dict[str, list]:
@@ -1117,8 +1207,10 @@ WantedBy=multi-user.target
 
     # -- states ------------------------------------------------------------------
 
-    @sre_state(user_allowed=False)
-    def initial(self):
+    def _start_network(self):
+        """What the machines need at start, set again by restore(): a save keeps files only (no address,
+        route, kernel parameter or process), and Kathara's diff leaves /etc/hosts out.  The service
+        addresses are not set here: initial() puts those of the start, restore() those save() found."""
         for m, nc in self.net_config.items():
             set_net_config_entry(net_scheme=self, machine_name=m, nc_entry=nc)
         for m in self.get_machine_names():
@@ -1127,6 +1219,10 @@ WantedBy=multi-user.target
             self.file(m, "/etc/hosts", f"127.0.0.1\tlocalhost\n127.0.1.1\t{m}\n" + self.hosts_by_site[site_of(m)])
         for r in ROUTERS:
             self.cmd(r, f"ip addr add {self.lo(r)}/32 dev lo")
+
+    @sre_state(user_allowed=False)
+    def initial(self):
+        self._start_network()
         for srv in SERVERS:
             address = self.initial_service_address(srv)
             if address is not None:
@@ -1143,6 +1239,38 @@ WantedBy=multi-user.target
             self.file(m, "/etc/frr/vtysh.conf", FRR_VTYSH_CONF, permissions=0o640, owner="frr:frrvty", step=2)
             self.file(m, "/etc/frr/frr.conf", self._frr_conf(m), permissions=0o640, owner="frr:frr", step=2)
             self.cmd(m, "systemctl start frr", step=2)
+
+    @sre_state(user_allowed=False)
+    def save(self):
+        """The work of the students lives in the running configuration of FRR, in the addresses of `lo`
+        (the service address an instance announces, the copy removed from ofix_r2, the address
+        bfix_dns2 lacks), in unbound.conf, in the health check of part 3 and, on ecmp_r1, in a kernel
+        parameter.  Every FRR machine writes its running configuration to /etc/frr/frr.conf (a
+        configuration typed without `write` is kept too) and records the addresses of its `lo`;
+        ecmp_r1 records its hash policy; each instance records whether its health check runs.  The
+        routes are not recorded: OSPF, BGP and staticd compute them again."""
+        for m in ROUTER_IFACES:
+            self.cmd(m, 'vtysh -c "write memory"', allow_error=True)
+            save_network_state(self, m, routes=False, addresses=('lo',),
+                               sysctls=(ECMP_SYSCTL,) if m == 'ecmp_r1' else ())
+        for srv in SERVERS:
+            self.cmd(srv, HEALTH_RECORD)
+
+    @sre_state(user_allowed=False)
+    def restore(self):
+        """The network of the start, then (step 2) on every FRR machine the addresses of `lo` and the
+        kernel parameter save() recorded, unbound on the instances (it reads the saved unbound.conf)
+        and FRR (the saved frr.conf); the records are removed; (step 3) the health checks that ran.
+        The broadcast networks wait one dead interval (40 s) before their DR election: the OSPF
+        routes come back within about 45 s, the BGP routes a little later."""
+        self._start_network()
+        for m in ROUTER_IFACES:
+            restore_network_state(self, m, step=2, addresses=True)
+            if m in SERVERS:
+                self.cmd(m, "systemctl start unbound", step=2)
+            self.cmd(m, "systemctl start frr", step=2)
+        for srv in SERVERS:
+            self.cmd(srv, HEALTH_RESTART, step=3)
 
     @sre_state(user_allowed=False, description=tr("Partie 1 : solution (instance la plus proche)",
                                                   en="Part 1: solution (nearest instance)",
@@ -1207,7 +1335,10 @@ WantedBy=multi-user.target
         self._apply(self.solution_ecmp())
         self._wait_ospf(('ecmp',))
 
-    @sre_state(user_allowed=False)
+    @sre_state(user_allowed=False,
+               description=tr("Solution de référence : toutes les parties, bonus compris, formulaires remplis",
+                              en="Reference solution: every part, bonuses included, forms filled",
+                              de="Referenzlösung: alle Teile, Boni inbegriffen, Formulare ausgefüllt"))
     def final(self):
         """Reference solution of every part: every grade element is at its maximum when the state
         returns.  Form questions are filled through cheat_answers."""
@@ -1709,16 +1840,21 @@ unbound puis l'**arrête** sur `hc_dns2`, attend {up} s, vérifie que `hc_r1` es
 
 {solution}
 
-Unbound arrêté : `hc_r1` garde sa route vers `hc_dns1`, qui annonce toujours l'adresse, et ne
-reçoit plus de réponse (trou noir). Avec le health check, l'adresse disparaît de `lo`, ospfd
-retire le lien de sa LSA de routeur, et `hc_r1` passe par `hc_r2` vers `hc_dns2` en 2 à 3 s.
+Unbound arrêté : `dig` depuis `hc_r1` affiche
+`communications error to {s}#53: connection refused` (le noyau de `hc_dns1` refuse le port 53),
+puis `no servers could be reached` ; `hc_r1` garde sa route vers `hc_dns1`, qui annonce toujours
+l'adresse : c'est un trou noir pour toute sa zone d'attraction. Un unbound figé (`kill -STOP`)
+donnerait `timed out`. Avec le health check, l'adresse disparaît de `lo`, ospfd retire le lien de
+sa LSA de routeur, et `hc_r1` passe par `hc_r2` vers `hc_dns2` en moins de 2 s (1,7 s mesurées avec
+unbound arrêté ; figé, unbound n'est vu qu'à la fin du délai de `dig` : l'adresse disparaît au bout
+de 1,8 s environ).
 
 Évaluation : `hc_withdraw1` (3 : `hc_r1` passe par `hc_r2` quand unbound est figé sur `hc_dns1`),
 `hc_failover1` (2 : `hc_r1` servi alors par `hc_dns2`), `hc_return1` (2 : retour vers `hc_dns1`
 une fois débloqué), `hc_withdraw2` (3 : `hc_r2` passe par `hc_r1` quand unbound est arrêté sur
 `hc_dns2`), `hc_failover2` (2), `hc_return2` (2) ; les retours ne comptent qu'après la bascule
 correspondante.
-"""), solution=_solution_texts(lambda lang: {'hc_dns1': ns.solution_hc(lang)['hc_dns1']}))),
+"""), solution=_solution_texts(lambda lang: {'hc_dns1': ns.solution_hc(lang)['hc_dns1']}), s=s_o)),
         )
         cheat_hc = {'anycast': 'flapping', 'frozen': 'query', 'lsa': '5'}
         q3 = self.question_form(
@@ -1999,7 +2135,10 @@ Les routeurs des opérateurs n'ont pas de terminal : observez depuis les clients
 
 {solution}
 
-B reçoit `{asn} {asn} {asn} {asn}` de `te_dns2` (quatre AS) contre `65010 {asn}` par A : il passe par A.
+B reçoit `{asn} {asn} {asn} {asn}` de `te_dns2` (quatre AS : les trois de la route-map, plus
+celui que `te_dns2` met en tête en annonçant la route à un voisin eBGP ;
+`show bgp ipv4 unicast neighbors {peer} advertised-routes detail` sur `te_dns2` montre les trois
+premiers) contre `65010 {asn}` par A : il passe par A.
 C n'annonce plus la route de `te_dns3` (marquée `no-export`) à A ni à B, mais l'utilise lui-même :
 `te_cc` est servi par `te_dns3`. Sans le `no-export`, B aurait deux chemins de deux AS (par A et
 par C) départagés par le router-id.
@@ -2008,7 +2147,7 @@ par C) départagés par le router-id.
 l'AS), `te_cb` (4 : meilleur chemin de B par A et `te_cb` servi par `te_dns1`), `te_noexport` (3 : la
 route de `te_dns3` porte `no-export` chez C), `te_contained` (3 : ni A ni B n'a de chemin par C),
 `te_cc` (3 : `te_cc` servi par `te_dns3`, avec `no-export`).
-"""), solution=_solution_texts(ns.solution_te()), asn=d.asn)),
+"""), solution=_solution_texts(ns.solution_te()), asn=d.asn, peer=addr('te_ispb', 'te_ld2'))),
         )
         cheat_te = {'aspath': " ".join([str(d.asn)] * 4), 'noexport': 'local', 'tie': 'tie'}
         q6 = self.question_form(
@@ -2016,7 +2155,8 @@ route de `te_dns3` porte `no-export` chez C), `te_contained` (3 : ni A ni B n'a 
             title=tr("Observations sur le site te"),
             hash="97714934ff34a77c",
             description=tr("""
-- chemin d'AS de la route que `te_ispb` reçoit de `te_dns2` (lisez les annonces de `te_dns2`) :
+- chemin d'AS de la route que `te_ispb` reçoit de `te_dns2` (les AS séparés par des espaces ;
+  `te_ispb` n'a pas de terminal : déduisez-le des annonces de `te_dns2`, section @@ref:te@@) :
   @@{aspath:[0-9 ]+}@@
 - un opérateur qui reçoit une route marquée `no-export` :
   @@{noexport:>l'utilise et la diffuse dans son AS, mais ne l'annonce à aucun pair eBGP>>>local|la rejette>>>reject|ne l'annonce qu'à ses clients>>>customers|l'annonce avec une préférence basse>>>lowpref}@@
@@ -2024,7 +2164,7 @@ route de `te_dns3` porte `no-export` chez C), `te_contained` (3 : ni A ni B n'a 
   @@{tie:>à longueur de chemin égale, d'autres critères départagent et peuvent garder te_dns2>>>tie|un prepend unique est ignoré>>>ignored|il faut répéter un autre AS que le sien>>>other|il faut un prepend par opérateur>>>each}@@
 """)
             + instructor(tr("""
-**Solution.** **`{aspath}`** ; elle est utilisée et diffusée dans l'AS mais annoncée à aucun pair
+**Solution.** **`{aspath}`** (les trois ajouts et l'AS que `te_dns2` ajoute à l'envoi) ; elle est utilisée et diffusée dans l'AS mais annoncée à aucun pair
 eBGP ; à longueur égale, d'autres critères départagent.
 
 Évaluation : `te_q_aspath` (1) et, pour l'enseignant seulement, `te_q_noexport`, `te_q_tie` (1
@@ -2183,7 +2323,7 @@ Configurez BFD entre `bfd_r1` et `bfd_dns1` (démon `bfdd` déjà activé), avec
 {solution}
 
 Avec BFD, `bfd_r1` déclare `bfd_dns1` mort en 300 ms, OSPF abandonne l'adjacence et la route passe
-par `bfd_dns2` : quelques paquets perdus au lieu de {lost} environ.
+par `bfd_dns2` : quelques paquets perdus au lieu de 70 à {lost}.
 
 Évaluation (bonus) : `bfd_session` (2 : session BFD de `bfd_r1` avec `bfd_dns1` active, détection en
 {det} ms au plus), `bfd_failover` (4 : au plus {maxlost} pings perdus sur {pings} pendant la coupure).
@@ -2300,7 +2440,7 @@ there as in IPv4.
 BGP route (often the shortest AS path) on the Internet. It is not necessarily the instance nearest
 in kilometres, nor the least loaded one.
 """,
-    "Usages": "Uses",
+    "Usages (pour aller plus loin)": "Uses (going further)",
     """
 - **DNS** : les 13 noms des serveurs racine (`a` à `m.root-servers.net`) sont servis par plus de
   1900 instances dans le monde ; les résolveurs publics `1.1.1.1`, `8.8.8.8` ou `9.9.9.9` sont des
@@ -2403,7 +2543,7 @@ the machine as its identity.
 Dans un domaine OSPF, chaque instance annonce l'adresse du service, en /32 :
 
 - le plus simple : l'instance fait elle-même tourner OSPF (FRR, BIRD…) avec son routeur, et
-  annonce l'adresse posée sur `lo` comme un réseau OSPF ordinaire (`network 192.0.2.53/32 area 0`).
+  annonce l'adresse posée sur `lo` comme un réseau OSPF ordinaire (`network <préfixe> area <aire>`, par exemple `network 192.0.2.53/32 area 0`).
   Elle apparaît dans la LSA de routeur de l'instance (`show ip ospf database router`), comme un
   lien *stub* ; une adresse de `lo` est annoncée avec le coût **0** ;
 - ou bien comme une **route externe** (LSA de type 5), par `redistribute connected` filtré par une
@@ -2428,13 +2568,13 @@ plus grand ; les deux s'écrasent sans fin, et les routes vers l'une puis l'autr
 apparaissent et disparaissent. FRR ne le signale pas dans son journal : c'est `show ip ospf database
 router ID` qui le montre, avec une LSA dont l'âge repart sans cesse à zéro et dont le contenu change
 d'une lecture à l'autre. **Fixez toujours le router-id** d'une instance
-à son adresse unicast. Un changement de router-id ne prend effet qu'après
+à son adresse unicast (`ospf router-id <adresse>` sous `router ospf`). Un changement de router-id ne prend effet qu'après
 `clear ip ospf process` (FRR le rappelle).
 """: """
 In an OSPF domain, each instance announces the service address, as a /32:
 
 - the simplest: the instance runs OSPF itself (FRR, BIRD…) with its router, and announces the
-  address put on `lo` as an ordinary OSPF network (`network 192.0.2.53/32 area 0`). It appears
+  address put on `lo` as an ordinary OSPF network (`network <prefix> area <area>`, for example `network 192.0.2.53/32 area 0`). It appears
   in the router LSA of the instance (`show ip ospf database router`), as a *stub* link; an
   address of `lo` is announced with cost **0**;
 - or as an **external route** (type 5 LSA), through `redistribute connected` filtered by a
@@ -2459,7 +2599,7 @@ number; the two overwrite each other endlessly, and the routes to one instance, 
 other, appear and disappear. FRR does not report it in its log: `show ip ospf database
 router ID` shows it, with an LSA whose age keeps going back to zero and whose content changes
 from one reading to the next. **Always set the router-id** of an instance
-to its unicast address. A change of router-id only takes effect after
+to its unicast address (`ospf router-id <address>` under `router ospf`). A change of router-id only takes effect after
 `clear ip ospf process` (FRR reminds you).
 """,
     "Instance principale et secours : routes externes": "Primary and backup instances: external routes",
@@ -2475,7 +2615,21 @@ type :
 | **E2** (`metric-type 2`, défaut de FRR) | la métrique externe **seule** ; à égalité, le coût jusqu'à l'ASBR départage | la plus petite métrique gagne partout : principale / secours |
 | **E1** (`metric-type 1`) | métrique externe **+** coût interne jusqu'à l'ASBR | l'instance la plus proche, corrigée par la métrique |
 
-Sur une instance (FRR) :
+La forme générale (dans `vtysh`, après `configure terminal`) :
+
+```
+ip prefix-list <nom> seq <n> permit <préfixe>
+route-map <nom> permit <n>
+ match ip address prefix-list <nom>
+ set metric <métrique>
+ set metric-type type-1|type-2
+ exit
+router ospf
+ redistribute connected route-map <nom>
+ exit
+```
+
+Par exemple, sur une instance :
 
 ```
 ip prefix-list ANYCAST seq 10 permit 192.0.2.53/32
@@ -2505,7 +2659,21 @@ type:
 | **E2** (`metric-type 2`, FRR's default) | the external metric **alone**; on a tie, the cost to the ASBR decides | the smallest metric wins everywhere: primary / backup |
 | **E1** (`metric-type 1`) | external metric **+** internal cost to the ASBR | the nearest instance, corrected by the metric |
 
-On an instance (FRR):
+The general form (in `vtysh`, after `configure terminal`):
+
+```
+ip prefix-list <name> seq <n> permit <prefix>
+route-map <name> permit <n>
+ match ip address prefix-list <name>
+ set metric <metric>
+ set metric-type type-1|type-2
+ exit
+router ospf
+ redistribute connected route-map <name>
+ exit
+```
+
+For example, on an instance:
 
 ```
 ip prefix-list ANYCAST seq 10 permit 192.0.2.53/32
@@ -2551,6 +2719,9 @@ done
   autre instance, qui répond ; le script remet l'adresse, la requête suivante échoue de nouveau…
   l'annonce oscille. Interrogez `127.0.0.1` ou l'adresse unicast.
 - Le script ne doit pas « réparer » le service (le redémarrer) : c'est un autre rôle.
+- Rendez-le exécutable (`chmod 755 /usr/local/sbin/anycast-health`) : un service dont le
+  programme n'est pas exécutable ne démarre pas (dans les conteneurs du TP, `systemctl start`
+  affiche `WARNING:systemctl:simple start not active` et `systemctl status` montre `failed`).
 - Lancez-le pour qu'il tourne en permanence, par exemple comme service systemd :
 
 ```
@@ -2568,8 +2739,9 @@ WantedBy=multi-user.target
 ```
 
 puis `systemctl daemon-reload` et `systemctl enable --now anycast-health` (dans les conteneurs du
-TP, `systemctl` est un remplaçant qui lance le processus ; `systemctl status anycast-health` le
-montre).
+TP, `systemctl` est un remplaçant qui lance le processus : `systemctl status anycast-health` le
+montre ; `daemon-reload` n'y est pas nécessaire et affiche une longue liste de lignes
+`ERROR:systemctl:` sur les autres services du conteneur, sans conséquence).
 
 Retirer l'adresse de `lo` suffit : ospfd retire le lien de sa LSA de routeur, les autres routeurs
 recalculent leurs routes et choisissent l'instance suivante. Le **délai de bascule** est la somme
@@ -2604,6 +2776,9 @@ done
   instance, which answers; the script puts the address back, the next query fails again… the
   announcement flaps. Query `127.0.0.1` or the unicast address.
 - The script must not "repair" the service (restart it): that is another role.
+- Make it executable (`chmod 755 /usr/local/sbin/anycast-health`): a service whose program is
+  not executable does not start (in the containers of the lab, `systemctl start` prints
+  `WARNING:systemctl:simple start not active` and `systemctl status` shows `failed`).
 - Start it so that it runs permanently, for instance as a systemd service:
 
 ```
@@ -2621,8 +2796,9 @@ WantedBy=multi-user.target
 ```
 
 then `systemctl daemon-reload` and `systemctl enable --now anycast-health` (in the containers of
-the lab, `systemctl` is a replacement that starts the process; `systemctl status anycast-health`
-shows it).
+the lab, `systemctl` is a replacement that starts the process: `systemctl status anycast-health`
+shows it; `daemon-reload` is not needed there and prints a long list of `ERROR:systemctl:` lines
+about the other services of the container, which do no harm).
 
 Removing the address from `lo` is enough: ospfd removes the link from its router LSA, the other
 routers recompute their routes and choose the next instance. The **failover delay** is the sum
@@ -2633,7 +2809,7 @@ address back) to avoid flapping.
 """,
     "Panne d'un serveur : BFD": "Failure of a server: BFD",
     """
-Le health check couvre la panne du **service**. Si l'instance entière disparaît sans prévenir
+Le health check (section @@ref:health@@) couvre la panne du **service**. Si l'instance entière disparaît sans prévenir
 (panne, câble, carte réseau figée), son routeur ne s'en aperçoit qu'à l'expiration du *dead
 interval* OSPF (40 s par défaut) : pendant ce temps, il continue de lui envoyer le trafic.
 **BFD** (*Bidirectional Forwarding Detection*, RFC 5880) détecte la perte d'un voisin en
@@ -2643,7 +2819,23 @@ manqués. Le temps de détection vaut l'intervalle de réception négocié multi
 multiplicateur du voisin : 100 ms × 3 = 300 ms. OSPF s'abonne à BFD et abandonne aussitôt
 l'adjacence.
 
-Avec FRR (démon `bfdd`), sur **les deux** extrémités :
+Avec FRR (démon `bfdd`), sur **les deux** extrémités, la forme générale :
+
+```
+bfd
+ profile <nom>
+  receive-interval <ms>
+  transmit-interval <ms>
+  detect-multiplier <n>
+  exit
+ exit
+interface <interface>
+ ip ospf bfd
+ ip ospf bfd profile <nom>
+ exit
+```
+
+puis, par exemple, 100 ms × 3 sur `eth0` :
 
 ```
 bfd
@@ -2661,7 +2853,7 @@ interface eth0
 
 `show bfd peers` liste les sessions, leur état et les intervalles négociés.
 """: """
-The health check covers the failure of the **service**. If the whole instance disappears without
+The health check (section @@ref:health@@) covers the failure of the **service**. If the whole instance disappears without
 warning (crash, cable, frozen network card), its router only notices when the OSPF *dead
 interval* expires (40 s by default): in the meantime, it keeps sending it the traffic.
 **BFD** (*Bidirectional Forwarding Detection*, RFC 5880) detects the loss of a neighbour within
@@ -2670,7 +2862,23 @@ and declare the session dead after `detect-multiplier` missed packets. The detec
 negotiated receive interval multiplied by the neighbour's multiplier: 100 ms × 3 = 300 ms. OSPF
 subscribes to BFD and drops the adjacency at once.
 
-With FRR (daemon `bfdd`), on **both** ends:
+With FRR (daemon `bfdd`), on **both** ends, the general form:
+
+```
+bfd
+ profile <name>
+  receive-interval <ms>
+  transmit-interval <ms>
+  detect-multiplier <n>
+  exit
+ exit
+interface <interface>
+ ip ospf bfd
+ ip ospf bfd profile <name>
+ exit
+```
+
+then, for example, 100 ms × 3 on `eth0`:
 
 ```
 bfd
@@ -2701,7 +2909,7 @@ Linux, `net.ipv4.fib_multipath_hash_policy` choisit les champs du calcul :
 | `0` (défaut) | adresses source et destination (L3) | toutes ses requêtes vont à la **même** instance |
 | `1` | adresses **et ports**, protocole (L4) | chaque flux (port source différent) peut aller à une instance différente |
 
-`sysctl -w net.ipv4.fib_multipath_hash_policy=1` s'applique aussitôt (dans un fichier de
+`sysctl -w net.ipv4.fib_multipath_hash_policy=<valeur>` (ici `1`) s'applique aussitôt (dans un fichier de
 `/etc/sysctl.d/` pour le garder au redémarrage). `ip route get <adresse> ipproto udp sport N dport
 53` montre le prochain saut choisi pour un flux donné. Quand une instance disparaît ou revient, les
 flux sont redistribués : des connexions TCP en cours peuvent changer d'instance et être coupées.
@@ -2717,7 +2925,7 @@ connection split between two instances does not work). On Linux,
 | `0` (default) | source and destination addresses (L3) | all its queries go to the **same** instance |
 | `1` | addresses **and ports**, protocol (L4) | each flow (different source port) may go to a different instance |
 
-`sysctl -w net.ipv4.fib_multipath_hash_policy=1` applies at once (put it in a file of
+`sysctl -w net.ipv4.fib_multipath_hash_policy=<value>` (here `1`) applies at once (put it in a file of
 `/etc/sysctl.d/` to keep it across a reboot). `ip route get <address> ipproto udp sport N dport
 53` shows the next hop chosen for a given flow. When an instance disappears or comes back, the
 flows are redistributed: TCP connections in progress may change instance and be cut.
@@ -2734,7 +2942,7 @@ court**, origine, MED, eBGP plutôt qu'iBGP, coût IGP jusqu'au prochain saut…
 - **Une route pour `network`** : FRR n'annonce un préfixe déclaré par `network` que si une route
   identique existe dans sa table (`bgp network import-check`) ; sinon le préfixe apparaît sans `*`
   (non valide) dans `show bgp ipv4 unicast`. On crée une route sans issue :
-  `ip route 198.51.100.0/24 blackhole`. L'adresse du service, posée sur `lo`, est plus précise et
+  `ip route <préfixe> blackhole` (par exemple `ip route 198.51.100.0/24 blackhole`). L'adresse du service, posée sur `lo`, est plus précise et
   reste livrée localement ; les autres adresses du /24 partent à la poubelle.
 - **Une politique explicite** : FRR applique la RFC 8212 (`bgp ebgp-requires-policy`) : sans
   route-map (ou prefix-list) en sortie vers un pair eBGP, il ne lui envoie rien ; sans politique
@@ -2762,7 +2970,7 @@ rather than iBGP, IGP cost to the next hop…).
 - **A route for `network`**: FRR only announces a prefix declared by `network` if an identical
   route exists in its table (`bgp network import-check`); otherwise the prefix appears without
   `*` (not valid) in `show bgp ipv4 unicast`. One creates a dead-end route:
-  `ip route 198.51.100.0/24 blackhole`. The service address, put on `lo`, is more specific and
+  `ip route <prefix> blackhole` (for example `ip route 198.51.100.0/24 blackhole`). The service address, put on `lo`, is more specific and
   is still delivered locally; the other addresses of the /24 go to the bin.
 - **An explicit policy**: FRR applies RFC 8212 (`bgp ebgp-requires-policy`): without an outbound
   route-map (or prefix-list) towards an eBGP peer, it sends it nothing; without an inbound
@@ -2784,8 +2992,8 @@ is fewer ASes away than the neighbouring instance.
     """
 L'opérateur influence le choix des autres AS par ce qu'il annonce, avec une route-map de sortie :
 
-- **Allonger le chemin d'AS** (*AS-path prepending*) : `set as-path prepend 64500 64500 64500`
-  répète son propre AS. Les AS qui ont un chemin plus court préfèrent l'autre site : on en fait
+- **Allonger le chemin d'AS** (*AS-path prepending*) : `set as-path prepend <AS> [<AS>…]`
+  (par exemple `set as-path prepend 64500 64500 64500`) répète son propre AS. Les AS qui ont un chemin plus court préfèrent l'autre site : on en fait
   un site de **secours**, qui ne reçoit le trafic que si les autres disparaissent. À longueur
   égale, d'autres critères départagent (origine, MED, router-id…) : un seul ajout ne suffit pas
   toujours. Un fournisseur qui donne une préférence locale plus forte aux routes de ses clients
@@ -2795,7 +3003,8 @@ L'opérateur influence le choix des autres AS par ce qu'il annonce, avec une rou
   `no-advertise` interdit même de la diffuser. Les serveurs racine s'en servent pour leurs
   **nœuds locaux** : une instance installée chez un opérateur ou à un point d'échange, annoncée
   avec `no-export`, ne sert que cet opérateur et ses utilisateurs, tandis que les **nœuds
-  globaux** sont annoncés à tout Internet.
+  globaux** sont annoncés à tout Internet. Forme générale : `set community <communauté>` dans
+  la route-map de sortie (`no-export`, `no-advertise` ou `AS:n`), par exemple :
 
 ```
 route-map TO-ISP permit 10
@@ -2808,12 +3017,20 @@ FRR envoie les communautés à ses voisins sans réglage particulier. Une modifi
 est appliquée aux annonces au bout de quelques secondes (`bgp route-map delay-timer`, 5 s) ;
 `clear bgp * soft out` force une nouvelle annonce. `show bgp ipv4 unicast PRÉFIXE` détaille chaque
 chemin, avec ses communautés.
+
+Un routeur met **toujours son propre AS en tête** du chemin quand il annonce une route à un
+voisin eBGP : annoncée avec `set as-path prepend 64500 64500 64500`, une route d'origine locale
+arrive chez le voisin avec le chemin `64500 64500 64500 64500`.
+`show bgp ipv4 unicast neighbors X advertised-routes` montre ce qui est annoncé à X après la
+route-map de sortie, mais sans cet AS ajouté à l'envoi ; et son tableau n'affiche pas le chemin
+allongé d'une route d'origine locale :
+`show bgp ipv4 unicast neighbors X advertised-routes detail` (ou `json`) l'affiche.
 """: """
 The operator influences the choice of the other ASes through what it announces, with an outbound
 route-map:
 
-- **Lengthen the AS path** (*AS-path prepending*): `set as-path prepend 64500 64500 64500`
-  repeats its own AS. The ASes that have a shorter path prefer the other site: this makes it a
+- **Lengthen the AS path** (*AS-path prepending*): `set as-path prepend <AS> [<AS>…]`
+  (for example `set as-path prepend 64500 64500 64500`) repeats its own AS. The ASes that have a shorter path prefer the other site: this makes it a
   **backup** site, which only receives the traffic if the others disappear. With equal lengths,
   other criteria decide (origin, MED, router-id…): a single addition is not always enough. A
   provider that gives a higher local preference to the routes of its customers ignores the
@@ -2823,7 +3040,8 @@ route-map:
   `no-advertise` even forbids spreading it. The root servers use it for their **local nodes**:
   an instance installed at an operator or at an exchange point, announced with `no-export`, only
   serves that operator and its users, while the **global nodes** are announced to the whole
-  Internet.
+  Internet. General form: `set community <community>` in the outbound route-map
+  (`no-export`, `no-advertise` or `AS:n`), for example:
 
 ```
 route-map TO-ISP permit 10
@@ -2836,6 +3054,14 @@ FRR sends communities to its neighbours without any particular setting. A route-
 applied to the announcements after a few seconds (`bgp route-map delay-timer`, 5 s);
 `clear bgp * soft out` forces a new announcement. `show bgp ipv4 unicast PREFIX` details each
 path, with its communities.
+
+A router **always puts its own AS first** in the path when it announces a route to an eBGP
+neighbour: announced with `set as-path prepend 64500 64500 64500`, a locally originated route
+reaches the neighbour with the path `64500 64500 64500 64500`.
+`show bgp ipv4 unicast neighbors X advertised-routes` shows what is announced to X after the
+outbound route-map, but without that AS added when sending; and its table does not show the
+lengthened path of a locally originated route:
+`show bgp ipv4 unicast neighbors X advertised-routes detail` (or `json`) shows it.
 """,
     "FRR : rappels": "FRR: reminders",
     """
@@ -2844,15 +3070,25 @@ Les routeurs et les instances font tourner **FRRouting** ; on le configure avec 
 `/etc/frr/frr.conf`). Une commande se supprime en la préfixant par `no`, et peut être passée depuis
 le shell : `vtysh -c "show ip route"`. Les démons actifs sont dans `/etc/frr/daemons`.
 
-OSPF sur une instance (l'adresse du service sur `lo`, l'adresse unicast `10.1.16.2` sur `eth0`) :
+OSPF, la forme générale (dans `vtysh`, après `configure terminal`) :
+
+```
+router ospf
+ ospf router-id <adresse>
+ network <préfixe> area <aire>
+ exit
+```
+
+Par exemple, sur une instance (l'adresse du service sur `lo`, l'adresse unicast `203.0.113.2`
+sur `eth0`) :
 
 ```
 ip addr add 192.0.2.53/32 dev lo                 # shell
 vtysh
 configure terminal
  router ospf
-  ospf router-id 10.1.16.2
-  network 10.1.16.0/24 area 0
+  ospf router-id 203.0.113.2
+  network 203.0.113.0/24 area 0
   network 192.0.2.53/32 area 0
   exit
  end
@@ -2862,7 +3098,25 @@ write
 FRR refuse de mélanger les instructions `network` et `ip ospf area` (mode interface) dans un même
 processus : choisissez l'une des deux formes.
 
-BGP sur une instance (AS 64500, fournisseur `10.1.80.5` dans l'AS 65010) :
+BGP, la forme générale :
+
+```
+ip route <préfixe> blackhole
+ip prefix-list <nom> seq <n> permit <préfixe>
+route-map <nom> permit|deny <n>
+ match ip address prefix-list <nom>
+ exit
+router bgp <AS>
+ bgp router-id <adresse>
+ neighbor <adresse> remote-as <AS du voisin>
+ address-family ipv4 unicast
+  network <préfixe>
+  neighbor <adresse> route-map <nom> in|out
+  exit-address-family
+ exit
+```
+
+Par exemple, sur une instance (AS 64500, fournisseur `203.0.113.5` dans l'AS 65010) :
 
 ```
 configure terminal
@@ -2874,12 +3128,12 @@ configure terminal
  route-map DENY-ALL deny 10
   exit
  router bgp 64500
-  bgp router-id 10.1.80.6
-  neighbor 10.1.80.5 remote-as 65010
+  bgp router-id 203.0.113.6
+  neighbor 203.0.113.5 remote-as 65010
   address-family ipv4 unicast
    network 198.51.100.0/24
-   neighbor 10.1.80.5 route-map DENY-ALL in
-   neighbor 10.1.80.5 route-map TO-ISP out
+   neighbor 203.0.113.5 route-map DENY-ALL in
+   neighbor 203.0.113.5 route-map TO-ISP out
    exit-address-family
   exit
  end
@@ -2894,7 +3148,7 @@ write
 | `show ip ospf route` | les routes d'OSPF, leur coût et leur type |
 | `show bgp summary` | les sessions BGP, les préfixes reçus et envoyés, `(Policy)` |
 | `show bgp ipv4 unicast [PRÉFIXE]` | la table BGP, le détail des chemins d'un préfixe |
-| `show bgp ipv4 unicast neighbors X advertised-routes` | ce qui est annoncé au voisin X |
+| `show bgp ipv4 unicast neighbors X advertised-routes [detail]` | ce qui est annoncé au voisin X (`detail` : avec le chemin d'AS, section @@ref:te@@) |
 | `show bfd peers` | les sessions BFD |
 | `show ip route` | la table de zebra |
 
@@ -2906,15 +3160,25 @@ The routers and the instances run **FRRouting**; it is configured with `vtysh`
 `/etc/frr/frr.conf`). A command is removed by prefixing it with `no`, and can be passed from
 the shell: `vtysh -c "show ip route"`. The active daemons are in `/etc/frr/daemons`.
 
-OSPF on an instance (the service address on `lo`, the unicast address `10.1.16.2` on `eth0`):
+OSPF, the general form (in `vtysh`, after `configure terminal`):
+
+```
+router ospf
+ ospf router-id <address>
+ network <prefix> area <area>
+ exit
+```
+
+For example, on an instance (the service address on `lo`, the unicast address `203.0.113.2`
+on `eth0`):
 
 ```
 ip addr add 192.0.2.53/32 dev lo                 # shell
 vtysh
 configure terminal
  router ospf
-  ospf router-id 10.1.16.2
-  network 10.1.16.0/24 area 0
+  ospf router-id 203.0.113.2
+  network 203.0.113.0/24 area 0
   network 192.0.2.53/32 area 0
   exit
  end
@@ -2924,7 +3188,25 @@ write
 FRR refuses to mix `network` statements and `ip ospf area` (interface mode) in the same
 process: choose one of the two forms.
 
-BGP on an instance (AS 64500, provider `10.1.80.5` in AS 65010):
+BGP, the general form:
+
+```
+ip route <prefix> blackhole
+ip prefix-list <name> seq <n> permit <prefix>
+route-map <name> permit|deny <n>
+ match ip address prefix-list <name>
+ exit
+router bgp <AS>
+ bgp router-id <address>
+ neighbor <address> remote-as <AS of the neighbour>
+ address-family ipv4 unicast
+  network <prefix>
+  neighbor <address> route-map <name> in|out
+  exit-address-family
+ exit
+```
+
+For example, on an instance (AS 64500, provider `203.0.113.5` in AS 65010):
 
 ```
 configure terminal
@@ -2936,12 +3218,12 @@ configure terminal
  route-map DENY-ALL deny 10
   exit
  router bgp 64500
-  bgp router-id 10.1.80.6
-  neighbor 10.1.80.5 remote-as 65010
+  bgp router-id 203.0.113.6
+  neighbor 203.0.113.5 remote-as 65010
   address-family ipv4 unicast
    network 198.51.100.0/24
-   neighbor 10.1.80.5 route-map DENY-ALL in
-   neighbor 10.1.80.5 route-map TO-ISP out
+   neighbor 203.0.113.5 route-map DENY-ALL in
+   neighbor 203.0.113.5 route-map TO-ISP out
    exit-address-family
   exit
  end
@@ -2956,7 +3238,7 @@ write
 | `show ip ospf route` | the OSPF routes, their cost and their type |
 | `show bgp summary` | the BGP sessions, the prefixes received and sent, `(Policy)` |
 | `show bgp ipv4 unicast [PREFIX]` | the BGP table, the details of the paths of a prefix |
-| `show bgp ipv4 unicast neighbors X advertised-routes` | what is announced to neighbour X |
+| `show bgp ipv4 unicast neighbors X advertised-routes [detail]` | what is announced to neighbour X (`detail`: with the AS path, section @@ref:te@@) |
 | `show bfd peers` | the BFD sessions |
 | `show ip route` | the zebra table |
 
@@ -2969,7 +3251,9 @@ Documentation: [FRR — OSPF](https://docs.frrouting.org/en/latest/ospfd.html),
 - `ip route get ADRESSE`, `traceroute -n ADRESSE` : le prochain saut choisi, le chemin suivi ;
 - `ip -br addr show dev lo` : les adresses de bouclage d'une instance ;
 - `tcpdump -ni eth0 port 53` : les requêtes qui arrivent et l'adresse source des réponses ;
-- `/var/log/frr/frr.log` : le journal de FRR ;
+- `/var/log/frr/frr.log` : le journal de FRR ; au démarrage, il peut contenir des lignes `ERROR`
+  de zebra sans conséquence (`NB_OP_CHANGE: oper_walk_done: ERROR: …`, `can't send message on
+  closed connection`) : cherchez les lignes d'OSPF et de BGP ;
 - `unbound-checkconf` : vérifie la configuration d'unbound ; les conteneurs n'ont pas de syslog :
   pour voir le journal d'unbound, arrêtez-le (`systemctl stop unbound`) et relancez-le au premier
   plan avec `unbound -dd -v` (`-dd` : journal sur la sortie d'erreur).
@@ -2986,7 +3270,9 @@ Documentation: [FRR — OSPF](https://docs.frrouting.org/en/latest/ospfd.html),
 - `ip route get ADDRESS`, `traceroute -n ADDRESS`: the chosen next hop, the path followed;
 - `ip -br addr show dev lo`: the loopback addresses of an instance;
 - `tcpdump -ni eth0 port 53`: the queries that arrive and the source address of the answers;
-- `/var/log/frr/frr.log`: the FRR log;
+- `/var/log/frr/frr.log`: the FRR log; at start, it may hold harmless `ERROR` lines of zebra
+  (`NB_OP_CHANGE: oper_walk_done: ERROR: …`, `can't send message on closed connection`): look
+  for the lines of OSPF and BGP;
 - `unbound-checkconf`: checks the configuration of unbound; the containers have no syslog: to
   see the log of unbound, stop it (`systemctl stop unbound`) and start it again in the
   foreground with `unbound -dd -v` (`-dd`: log on standard error).
@@ -3008,6 +3294,7 @@ Documentation: [FRR — OSPF](https://docs.frrouting.org/en/latest/ospfd.html),
     "Partie 7 : solution (dépannage BGP)": "Part 7: solution (BGP troubleshooting)",
     "Bonus : solution (BFD)": "Bonus: solution (BFD)",
     "Bonus : solution (ECMP par flux)": "Bonus: solution (per-flow ECMP)",
+    "Solution de référence : toutes les parties, bonus compris, formulaires remplis": "Reference solution: every part, bonuses included, forms filled",
     "Organisation du TP": "Organisation of the lab",
     """
 Lisez l'onglet **Informations** : il présente l'anycast, ses usages, son fonctionnement avec OSPF
@@ -3355,9 +3642,14 @@ again and that `hc_r2` is too, restarts unbound on `hc_dns2`, waits {up} s and c
 
 {solution}
 
-Unbound arrêté : `hc_r1` garde sa route vers `hc_dns1`, qui annonce toujours l'adresse, et ne
-reçoit plus de réponse (trou noir). Avec le health check, l'adresse disparaît de `lo`, ospfd
-retire le lien de sa LSA de routeur, et `hc_r1` passe par `hc_r2` vers `hc_dns2` en 2 à 3 s.
+Unbound arrêté : `dig` depuis `hc_r1` affiche
+`communications error to {s}#53: connection refused` (le noyau de `hc_dns1` refuse le port 53),
+puis `no servers could be reached` ; `hc_r1` garde sa route vers `hc_dns1`, qui annonce toujours
+l'adresse : c'est un trou noir pour toute sa zone d'attraction. Un unbound figé (`kill -STOP`)
+donnerait `timed out`. Avec le health check, l'adresse disparaît de `lo`, ospfd retire le lien de
+sa LSA de routeur, et `hc_r1` passe par `hc_r2` vers `hc_dns2` en moins de 2 s (1,7 s mesurées avec
+unbound arrêté ; figé, unbound n'est vu qu'à la fin du délai de `dig` : l'adresse disparaît au bout
+de 1,8 s environ).
 
 Évaluation : `hc_withdraw1` (3 : `hc_r1` passe par `hc_r2` quand unbound est figé sur `hc_dns1`),
 `hc_failover1` (2 : `hc_r1` servi alors par `hc_dns2`), `hc_return1` (2 : retour vers `hc_dns1`
@@ -3369,10 +3661,14 @@ correspondante.
 
 {solution}
 
-Unbound stopped: `hc_r1` keeps its route to `hc_dns1`, which still announces the address, and no
-longer receives any answer (black hole). With the health check, the address disappears from
-`lo`, ospfd removes the link from its router LSA, and `hc_r1` goes through `hc_r2` to `hc_dns2`
-within 2 to 3 s.
+Unbound stopped: `dig` from `hc_r1` prints
+`communications error to {s}#53: connection refused` (the kernel of `hc_dns1` refuses port 53),
+then `no servers could be reached`; `hc_r1` keeps its route to `hc_dns1`, which still announces
+the address: a black hole for its whole catchment area. A frozen unbound (`kill -STOP`) would
+give `timed out`. With the health check, the address disappears from `lo`, ospfd removes the
+link from its router LSA, and `hc_r1` goes through `hc_r2` to `hc_dns2` in less than 2 s (1.7 s
+measured with unbound stopped; frozen, unbound is only noticed at the end of the timeout of `dig`: the
+address disappears after about 1.8 s).
 
 Evaluation: `hc_withdraw1` (3: `hc_r1` goes through `hc_r2` when unbound is frozen on
 `hc_dns1`), `hc_failover1` (2: `hc_r1` then served by `hc_dns2`), `hc_return1` (2: back to
@@ -3639,7 +3935,10 @@ The routers of the operators have no terminal: observe from the clients (`dig`,
 
 {solution}
 
-B reçoit `{asn} {asn} {asn} {asn}` de `te_dns2` (quatre AS) contre `65010 {asn}` par A : il passe par A.
+B reçoit `{asn} {asn} {asn} {asn}` de `te_dns2` (quatre AS : les trois de la route-map, plus
+celui que `te_dns2` met en tête en annonçant la route à un voisin eBGP ;
+`show bgp ipv4 unicast neighbors {peer} advertised-routes detail` sur `te_dns2` montre les trois
+premiers) contre `65010 {asn}` par A : il passe par A.
 C n'annonce plus la route de `te_dns3` (marquée `no-export`) à A ni à B, mais l'utilise lui-même :
 `te_cc` est servi par `te_dns3`. Sans le `no-export`, B aurait deux chemins de deux AS (par A et
 par C) départagés par le router-id.
@@ -3653,7 +3952,10 @@ route de `te_dns3` porte `no-export` chez C), `te_contained` (3 : ni A ni B n'a 
 
 {solution}
 
-B receives `{asn} {asn} {asn} {asn}` from `te_dns2` (four ASes) against `65010 {asn}` through A: it goes through A.
+B receives `{asn} {asn} {asn} {asn}` from `te_dns2` (four ASes: the three of the route-map, plus
+the one `te_dns2` puts first when it announces the route to an eBGP neighbour;
+`show bgp ipv4 unicast neighbors {peer} advertised-routes detail` on `te_dns2` shows the first
+three) against `65010 {asn}` through A: it goes through A.
 C no longer announces the route of `te_dns3` (marked `no-export`) to A or to B, but uses it
 itself: `te_cc` is served by `te_dns3`. Without the `no-export`, B would have two paths of two
 ASes (through A and through C), decided by the router-id.
@@ -3665,14 +3967,16 @@ through C), `te_cc` (3: `te_cc` served by `te_dns3`, with `no-export`).
 """,
     "Observations sur le site te": "Observations on the te site",
     """
-- chemin d'AS de la route que `te_ispb` reçoit de `te_dns2` (lisez les annonces de `te_dns2`) :
+- chemin d'AS de la route que `te_ispb` reçoit de `te_dns2` (les AS séparés par des espaces ;
+  `te_ispb` n'a pas de terminal : déduisez-le des annonces de `te_dns2`, section @@ref:te@@) :
   @@{aspath:[0-9 ]+}@@
 - un opérateur qui reçoit une route marquée `no-export` :
   @@{noexport:>l'utilise et la diffuse dans son AS, mais ne l'annonce à aucun pair eBGP>>>local|la rejette>>>reject|ne l'annonce qu'à ses clients>>>customers|l'annonce avec une préférence basse>>>lowpref}@@
 - un seul ajout de l'AS ne suffit pas toujours à faire de `te_dns2` un secours parce que :
   @@{tie:>à longueur de chemin égale, d'autres critères départagent et peuvent garder te_dns2>>>tie|un prepend unique est ignoré>>>ignored|il faut répéter un autre AS que le sien>>>other|il faut un prepend par opérateur>>>each}@@
 """: """
-- AS path of the route that `te_ispb` receives from `te_dns2` (read the announcements of `te_dns2`):
+- AS path of the route that `te_ispb` receives from `te_dns2` (the ASes separated by spaces;
+  `te_ispb` has no terminal: work it out from the announcements of `te_dns2`, section @@ref:te@@):
   @@{aspath:[0-9 ]+}@@
 - an operator that receives a route marked `no-export`:
   @@{noexport:>uses it and spreads it within its AS, but announces it to no eBGP peer>>>local|rejects it>>>reject|announces it only to its customers>>>customers|announces it with a low preference>>>lowpref}@@
@@ -3680,13 +3984,13 @@ through C), `te_cc` (3: `te_cc` served by `te_dns3`, with `no-export`).
   @@{tie:>with equal path lengths, other criteria decide and may keep te_dns2>>>tie|a single prepend is ignored>>>ignored|an AS other than one's own must be repeated>>>other|one prepend per operator is needed>>>each}@@
 """,
     """
-**Solution.** **`{aspath}`** ; elle est utilisée et diffusée dans l'AS mais annoncée à aucun pair
+**Solution.** **`{aspath}`** (les trois ajouts et l'AS que `te_dns2` ajoute à l'envoi) ; elle est utilisée et diffusée dans l'AS mais annoncée à aucun pair
 eBGP ; à longueur égale, d'autres critères départagent.
 
 Évaluation : `te_q_aspath` (1) et, pour l'enseignant seulement, `te_q_noexport`, `te_q_tie` (1
 chacun).
 """: """
-**Solution.** **`{aspath}`**; it is used and spread within the AS but announced to no eBGP
+**Solution.** **`{aspath}`** (the three additions and the AS `te_dns2` adds when sending); it is used and spread within the AS but announced to no eBGP
 peer; with equal lengths, other criteria decide.
 
 Evaluation: `te_q_aspath` (1) and, for the instructor only, `te_q_noexport`, `te_q_tie` (1
@@ -3825,7 +4129,7 @@ Configure BFD between `bfd_r1` and `bfd_dns1` (daemon `bfdd` already enabled), w
 {solution}
 
 Avec BFD, `bfd_r1` déclare `bfd_dns1` mort en 300 ms, OSPF abandonne l'adjacence et la route passe
-par `bfd_dns2` : quelques paquets perdus au lieu de {lost} environ.
+par `bfd_dns2` : quelques paquets perdus au lieu de 70 à {lost}.
 
 Évaluation (bonus) : `bfd_session` (2 : session BFD de `bfd_r1` avec `bfd_dns1` active, détection en
 {det} ms au plus), `bfd_failover` (4 : au plus {maxlost} pings perdus sur {pings} pendant la coupure).
@@ -3835,7 +4139,7 @@ par `bfd_dns2` : quelques paquets perdus au lieu de {lost} environ.
 {solution}
 
 With BFD, `bfd_r1` declares `bfd_dns1` dead within 300 ms, OSPF drops the adjacency and the route
-goes through `bfd_dns2`: a few packets lost instead of about {lost}.
+goes through `bfd_dns2`: a few packets lost instead of 70 to {lost}.
 
 Evaluation (bonus): `bfd_session` (2: BFD session of `bfd_r1` with `bfd_dns1` up, detection in
 {det} ms at most), `bfd_failover` (4: at most {maxlost} pings lost out of {pings} during the outage).
@@ -3942,7 +4246,7 @@ betrieben.
 einer Domäne, die beste BGP-Route (oft der kürzeste AS-Pfad) im Internet. Das ist nicht unbedingt
 die in Kilometern nächstgelegene Instanz und auch nicht die am wenigsten ausgelastete.
 """,
-    "Usages": "Einsatzgebiete",
+    "Usages (pour aller plus loin)": "Einsatzgebiete (zur Vertiefung)",
     """
 - **DNS** : les 13 noms des serveurs racine (`a` à `m.root-servers.net`) sont servis par plus de
   1900 instances dans le monde ; les résolveurs publics `1.1.1.1`, `8.8.8.8` ou `9.9.9.9` sont des
@@ -4048,7 +4352,7 @@ Identität den Namen der Maschine an.
 Dans un domaine OSPF, chaque instance annonce l'adresse du service, en /32 :
 
 - le plus simple : l'instance fait elle-même tourner OSPF (FRR, BIRD…) avec son routeur, et
-  annonce l'adresse posée sur `lo` comme un réseau OSPF ordinaire (`network 192.0.2.53/32 area 0`).
+  annonce l'adresse posée sur `lo` comme un réseau OSPF ordinaire (`network <préfixe> area <aire>`, par exemple `network 192.0.2.53/32 area 0`).
   Elle apparaît dans la LSA de routeur de l'instance (`show ip ospf database router`), comme un
   lien *stub* ; une adresse de `lo` est annoncée avec le coût **0** ;
 - ou bien comme une **route externe** (LSA de type 5), par `redistribute connected` filtré par une
@@ -4073,13 +4377,13 @@ plus grand ; les deux s'écrasent sans fin, et les routes vers l'une puis l'autr
 apparaissent et disparaissent. FRR ne le signale pas dans son journal : c'est `show ip ospf database
 router ID` qui le montre, avec une LSA dont l'âge repart sans cesse à zéro et dont le contenu change
 d'une lecture à l'autre. **Fixez toujours le router-id** d'une instance
-à son adresse unicast. Un changement de router-id ne prend effet qu'après
+à son adresse unicast (`ospf router-id <adresse>` sous `router ospf`). Un changement de router-id ne prend effet qu'après
 `clear ip ospf process` (FRR le rappelle).
 """: """
 In einer OSPF-Domäne kündigt jede Instanz die Dienstadresse als /32 an:
 
 - am einfachsten: Die Instanz betreibt selbst OSPF (FRR, BIRD…) mit ihrem Router und kündigt die
-  auf `lo` gelegte Adresse wie ein gewöhnliches OSPF-Netz an (`network 192.0.2.53/32 area 0`).
+  auf `lo` gelegte Adresse wie ein gewöhnliches OSPF-Netz an (`network <Präfix> area <Area>`, zum Beispiel `network 192.0.2.53/32 area 0`).
   Sie erscheint im Router-LSA der Instanz (`show ip ospf database router`) als *Stub*-Link; eine
   Adresse von `lo` wird mit den Kosten **0** angekündigt;
 - oder als **externe Route** (Typ-5-LSA), durch `redistribute connected`, gefiltert durch eine
@@ -4104,7 +4408,7 @@ für eine Version seines eigenen und erzeugt es mit einer höheren Sequenznummer
 verschwinden. FRR meldet das nicht in seinem Log: `show ip ospf database
 router ID` zeigt es, mit einem LSA, dessen Alter ständig auf null zurückspringt und dessen Inhalt
 sich von einer Abfrage zur nächsten ändert. **Setzen Sie die Router-ID** einer Instanz **immer**
-auf ihre Unicast-Adresse. Eine Änderung der Router-ID wird erst nach
+auf ihre Unicast-Adresse (`ospf router-id <Adresse>` unter `router ospf`). Eine Änderung der Router-ID wird erst nach
 `clear ip ospf process` wirksam (FRR weist darauf hin).
 """,
     "Instance principale et secours : routes externes": "Primäre und Backup-Instanz: externe Routen",
@@ -4120,7 +4424,21 @@ type :
 | **E2** (`metric-type 2`, défaut de FRR) | la métrique externe **seule** ; à égalité, le coût jusqu'à l'ASBR départage | la plus petite métrique gagne partout : principale / secours |
 | **E1** (`metric-type 1`) | métrique externe **+** coût interne jusqu'à l'ASBR | l'instance la plus proche, corrigée par la métrique |
 
-Sur une instance (FRR) :
+La forme générale (dans `vtysh`, après `configure terminal`) :
+
+```
+ip prefix-list <nom> seq <n> permit <préfixe>
+route-map <nom> permit <n>
+ match ip address prefix-list <nom>
+ set metric <métrique>
+ set metric-type type-1|type-2
+ exit
+router ospf
+ redistribute connected route-map <nom>
+ exit
+```
+
+Par exemple, sur une instance :
 
 ```
 ip prefix-list ANYCAST seq 10 permit 192.0.2.53/32
@@ -4150,7 +4468,21 @@ Metrik und einen Typ:
 | **E2** (`metric-type 2`, Voreinstellung von FRR) | **nur** die externe Metrik; bei Gleichstand entscheiden die Kosten bis zum ASBR | die kleinste Metrik gewinnt überall: primär / Backup |
 | **E1** (`metric-type 1`) | externe Metrik **+** interne Kosten bis zum ASBR | die nächstgelegene Instanz, korrigiert durch die Metrik |
 
-Auf einer Instanz (FRR):
+Die allgemeine Form (in `vtysh`, nach `configure terminal`):
+
+```
+ip prefix-list <Name> seq <n> permit <Präfix>
+route-map <Name> permit <n>
+ match ip address prefix-list <Name>
+ set metric <Metrik>
+ set metric-type type-1|type-2
+ exit
+router ospf
+ redistribute connected route-map <Name>
+ exit
+```
+
+Zum Beispiel auf einer Instanz:
 
 ```
 ip prefix-list ANYCAST seq 10 permit 192.0.2.53/32
@@ -4197,6 +4529,9 @@ done
   autre instance, qui répond ; le script remet l'adresse, la requête suivante échoue de nouveau…
   l'annonce oscille. Interrogez `127.0.0.1` ou l'adresse unicast.
 - Le script ne doit pas « réparer » le service (le redémarrer) : c'est un autre rôle.
+- Rendez-le exécutable (`chmod 755 /usr/local/sbin/anycast-health`) : un service dont le
+  programme n'est pas exécutable ne démarre pas (dans les conteneurs du TP, `systemctl start`
+  affiche `WARNING:systemctl:simple start not active` et `systemctl status` montre `failed`).
 - Lancez-le pour qu'il tourne en permanence, par exemple comme service systemd :
 
 ```
@@ -4214,8 +4549,9 @@ WantedBy=multi-user.target
 ```
 
 puis `systemctl daemon-reload` et `systemctl enable --now anycast-health` (dans les conteneurs du
-TP, `systemctl` est un remplaçant qui lance le processus ; `systemctl status anycast-health` le
-montre).
+TP, `systemctl` est un remplaçant qui lance le processus : `systemctl status anycast-health` le
+montre ; `daemon-reload` n'y est pas nécessaire et affiche une longue liste de lignes
+`ERROR:systemctl:` sur les autres services du conteneur, sans conséquence).
 
 Retirer l'adresse de `lo` suffit : ospfd retire le lien de sa LSA de routeur, les autres routeurs
 recalculent leurs routes et choisissent l'instance suivante. Le **délai de bascule** est la somme
@@ -4251,6 +4587,9 @@ done
   eine andere Instanz, die antwortet; das Skript setzt die Adresse wieder, die nächste Anfrage
   scheitert erneut… die Ankündigung flattert. Fragen Sie `127.0.0.1` oder die Unicast-Adresse ab.
 - Das Skript darf den Dienst nicht „reparieren“ (neu starten): Das ist eine andere Aufgabe.
+- Machen Sie es ausführbar (`chmod 755 /usr/local/sbin/anycast-health`): Ein Dienst, dessen
+  Programm nicht ausführbar ist, startet nicht (in den Containern des Labors gibt `systemctl start`
+  `WARNING:systemctl:simple start not active` aus, und `systemctl status` zeigt `failed`).
 - Starten Sie es so, dass es dauerhaft läuft, zum Beispiel als systemd-Dienst:
 
 ```
@@ -4268,8 +4607,9 @@ WantedBy=multi-user.target
 ```
 
 danach `systemctl daemon-reload` und `systemctl enable --now anycast-health` (in den Containern des
-Labors ist `systemctl` ein Ersatz, der den Prozess startet; `systemctl status anycast-health` zeigt
-ihn an).
+Labors ist `systemctl` ein Ersatz, der den Prozess startet: `systemctl status anycast-health` zeigt
+ihn an; `daemon-reload` ist dort nicht nötig und gibt eine lange Liste von `ERROR:systemctl:`-Zeilen
+zu den anderen Diensten des Containers aus, die harmlos sind).
 
 Es genügt, die Adresse von `lo` zu entfernen: ospfd entfernt den Link aus seinem Router-LSA, die
 anderen Router berechnen ihre Routen neu und wählen die nächste Instanz. Die **Umschaltzeit** ist
@@ -4280,7 +4620,7 @@ Erfolge vor dem Wiedersetzen), um ein Flattern zu vermeiden.
 """,
     "Panne d'un serveur : BFD": "Ausfall eines Servers: BFD",
     """
-Le health check couvre la panne du **service**. Si l'instance entière disparaît sans prévenir
+Le health check (section @@ref:health@@) couvre la panne du **service**. Si l'instance entière disparaît sans prévenir
 (panne, câble, carte réseau figée), son routeur ne s'en aperçoit qu'à l'expiration du *dead
 interval* OSPF (40 s par défaut) : pendant ce temps, il continue de lui envoyer le trafic.
 **BFD** (*Bidirectional Forwarding Detection*, RFC 5880) détecte la perte d'un voisin en
@@ -4290,7 +4630,23 @@ manqués. Le temps de détection vaut l'intervalle de réception négocié multi
 multiplicateur du voisin : 100 ms × 3 = 300 ms. OSPF s'abonne à BFD et abandonne aussitôt
 l'adjacence.
 
-Avec FRR (démon `bfdd`), sur **les deux** extrémités :
+Avec FRR (démon `bfdd`), sur **les deux** extrémités, la forme générale :
+
+```
+bfd
+ profile <nom>
+  receive-interval <ms>
+  transmit-interval <ms>
+  detect-multiplier <n>
+  exit
+ exit
+interface <interface>
+ ip ospf bfd
+ ip ospf bfd profile <nom>
+ exit
+```
+
+puis, par exemple, 100 ms × 3 sur `eth0` :
 
 ```
 bfd
@@ -4308,7 +4664,7 @@ interface eth0
 
 `show bfd peers` liste les sessions, leur état et les intervalles négociés.
 """: """
-Der Health Check deckt den Ausfall des **Dienstes** ab. Verschwindet die gesamte Instanz ohne
+Der Health Check (Abschnitt @@ref:health@@) deckt den Ausfall des **Dienstes** ab. Verschwindet die gesamte Instanz ohne
 Vorwarnung (Absturz, Kabel, eingefrorene Netzwerkkarte), bemerkt ihr Router das erst beim Ablauf
 des OSPF-*Dead Interval* (standardmäßig 40 s): Währenddessen schickt er ihr weiter den Verkehr.
 **BFD** (*Bidirectional Forwarding Detection*, RFC 5880) erkennt den Verlust eines Nachbarn
@@ -4317,7 +4673,23 @@ UDP-Pakete (Port 3784) aus und erklären die Sitzung nach `detect-multiplier` ve
 tot. Die Erkennungszeit ist das ausgehandelte Empfangsintervall multipliziert mit dem Multiplikator
 des Nachbarn: 100 ms × 3 = 300 ms. OSPF abonniert BFD und gibt die Nachbarschaft sofort auf.
 
-Mit FRR (Daemon `bfdd`), auf **beiden** Enden:
+Mit FRR (Daemon `bfdd`), auf **beiden** Enden, die allgemeine Form:
+
+```
+bfd
+ profile <Name>
+  receive-interval <ms>
+  transmit-interval <ms>
+  detect-multiplier <n>
+  exit
+ exit
+interface <Schnittstelle>
+ ip ospf bfd
+ ip ospf bfd profile <Name>
+ exit
+```
+
+dann zum Beispiel 100 ms × 3 auf `eth0`:
 
 ```
 bfd
@@ -4348,7 +4720,7 @@ Linux, `net.ipv4.fib_multipath_hash_policy` choisit les champs du calcul :
 | `0` (défaut) | adresses source et destination (L3) | toutes ses requêtes vont à la **même** instance |
 | `1` | adresses **et ports**, protocole (L4) | chaque flux (port source différent) peut aller à une instance différente |
 
-`sysctl -w net.ipv4.fib_multipath_hash_policy=1` s'applique aussitôt (dans un fichier de
+`sysctl -w net.ipv4.fib_multipath_hash_policy=<valeur>` (ici `1`) s'applique aussitôt (dans un fichier de
 `/etc/sysctl.d/` pour le garder au redémarrage). `ip route get <adresse> ipproto udp sport N dport
 53` montre le prochain saut choisi pour un flux donné. Quand une instance disparaît ou revient, les
 flux sont redistribués : des connexions TCP en cours peuvent changer d'instance et être coupées.
@@ -4364,7 +4736,7 @@ TCP-Verbindung, die auf zwei Instanzen aufgeteilt ist, funktioniert nicht). Unte
 | `0` (Standard) | Quell- und Zieladressen (L3) | alle seine Anfragen gehen an **dieselbe** Instanz |
 | `1` | Adressen **und Ports**, Protokoll (L4) | jeder Flow (anderer Quellport) kann an eine andere Instanz gehen |
 
-`sysctl -w net.ipv4.fib_multipath_hash_policy=1` wirkt sofort (in einer Datei unter
+`sysctl -w net.ipv4.fib_multipath_hash_policy=<Wert>` (hier `1`) wirkt sofort (in einer Datei unter
 `/etc/sysctl.d/`, um es über einen Neustart hinweg zu behalten). `ip route get <Adresse> ipproto udp sport N dport
 53` zeigt den für einen bestimmten Flow gewählten Next Hop. Wenn eine Instanz verschwindet oder
 zurückkommt, werden die Flows neu verteilt: Laufende TCP-Verbindungen können die Instanz wechseln
@@ -4382,7 +4754,7 @@ court**, origine, MED, eBGP plutôt qu'iBGP, coût IGP jusqu'au prochain saut…
 - **Une route pour `network`** : FRR n'annonce un préfixe déclaré par `network` que si une route
   identique existe dans sa table (`bgp network import-check`) ; sinon le préfixe apparaît sans `*`
   (non valide) dans `show bgp ipv4 unicast`. On crée une route sans issue :
-  `ip route 198.51.100.0/24 blackhole`. L'adresse du service, posée sur `lo`, est plus précise et
+  `ip route <préfixe> blackhole` (par exemple `ip route 198.51.100.0/24 blackhole`). L'adresse du service, posée sur `lo`, est plus précise et
   reste livrée localement ; les autres adresses du /24 partent à la poubelle.
 - **Une politique explicite** : FRR applique la RFC 8212 (`bgp ebgp-requires-policy`) : sans
   route-map (ou prefix-list) en sortie vers un pair eBGP, il ne lui envoie rien ; sans politique
@@ -4411,7 +4783,7 @@ Origin, MED, eBGP vor iBGP, IGP-Kosten bis zum Next Hop…).
 - **Eine Route für `network`**: FRR kündigt ein mit `network` deklariertes Präfix nur an, wenn eine
   identische Route in seiner Tabelle existiert (`bgp network import-check`); sonst erscheint das
   Präfix ohne `*` (nicht gültig) in `show bgp ipv4 unicast`. Man legt eine Route ins Leere an:
-  `ip route 198.51.100.0/24 blackhole`. Die Dienstadresse auf `lo` ist spezifischer und wird
+  `ip route <Präfix> blackhole` (zum Beispiel `ip route 198.51.100.0/24 blackhole`). Die Dienstadresse auf `lo` ist spezifischer und wird
   weiterhin lokal zugestellt; die übrigen Adressen des /24 landen im Papierkorb.
 - **Eine explizite Policy**: FRR wendet RFC 8212 an (`bgp ebgp-requires-policy`): Ohne ausgehende
   Route-Map (oder Prefix-List) zu einem eBGP-Peer schickt es ihm nichts; ohne eingehende Policy
@@ -4434,8 +4806,8 @@ Instanz bedient werden, wenn sie weniger AS entfernt ist als die benachbarte Ins
     """
 L'opérateur influence le choix des autres AS par ce qu'il annonce, avec une route-map de sortie :
 
-- **Allonger le chemin d'AS** (*AS-path prepending*) : `set as-path prepend 64500 64500 64500`
-  répète son propre AS. Les AS qui ont un chemin plus court préfèrent l'autre site : on en fait
+- **Allonger le chemin d'AS** (*AS-path prepending*) : `set as-path prepend <AS> [<AS>…]`
+  (par exemple `set as-path prepend 64500 64500 64500`) répète son propre AS. Les AS qui ont un chemin plus court préfèrent l'autre site : on en fait
   un site de **secours**, qui ne reçoit le trafic que si les autres disparaissent. À longueur
   égale, d'autres critères départagent (origine, MED, router-id…) : un seul ajout ne suffit pas
   toujours. Un fournisseur qui donne une préférence locale plus forte aux routes de ses clients
@@ -4445,7 +4817,8 @@ L'opérateur influence le choix des autres AS par ce qu'il annonce, avec une rou
   `no-advertise` interdit même de la diffuser. Les serveurs racine s'en servent pour leurs
   **nœuds locaux** : une instance installée chez un opérateur ou à un point d'échange, annoncée
   avec `no-export`, ne sert que cet opérateur et ses utilisateurs, tandis que les **nœuds
-  globaux** sont annoncés à tout Internet.
+  globaux** sont annoncés à tout Internet. Forme générale : `set community <communauté>` dans
+  la route-map de sortie (`no-export`, `no-advertise` ou `AS:n`), par exemple :
 
 ```
 route-map TO-ISP permit 10
@@ -4458,12 +4831,20 @@ FRR envoie les communautés à ses voisins sans réglage particulier. Une modifi
 est appliquée aux annonces au bout de quelques secondes (`bgp route-map delay-timer`, 5 s) ;
 `clear bgp * soft out` force une nouvelle annonce. `show bgp ipv4 unicast PRÉFIXE` détaille chaque
 chemin, avec ses communautés.
+
+Un routeur met **toujours son propre AS en tête** du chemin quand il annonce une route à un
+voisin eBGP : annoncée avec `set as-path prepend 64500 64500 64500`, une route d'origine locale
+arrive chez le voisin avec le chemin `64500 64500 64500 64500`.
+`show bgp ipv4 unicast neighbors X advertised-routes` montre ce qui est annoncé à X après la
+route-map de sortie, mais sans cet AS ajouté à l'envoi ; et son tableau n'affiche pas le chemin
+allongé d'une route d'origine locale :
+`show bgp ipv4 unicast neighbors X advertised-routes detail` (ou `json`) l'affiche.
 """: """
 Der Betreiber beeinflusst die Wahl der anderen AS durch das, was er ankündigt, mit einer
 ausgehenden Route-Map:
 
-- **Den AS-Pfad verlängern** (*AS-path prepending*): `set as-path prepend 64500 64500 64500`
-  wiederholt sein eigenes AS. Die AS, die einen kürzeren Pfad haben, bevorzugen den anderen
+- **Den AS-Pfad verlängern** (*AS-path prepending*): `set as-path prepend <AS> [<AS>…]`
+  (zum Beispiel `set as-path prepend 64500 64500 64500`) wiederholt sein eigenes AS. Die AS, die einen kürzeren Pfad haben, bevorzugen den anderen
   Standort: Man macht daraus einen **Backup**-Standort, der den Verkehr nur erhält, wenn die anderen
   verschwinden. Bei gleicher Länge entscheiden andere Kriterien (Origin, MED, Router-ID…): Ein
   einziges Voranstellen genügt nicht immer. Ein Provider, der den Routen seiner Kunden eine höhere
@@ -4473,7 +4854,8 @@ ausgehenden Route-Map:
   `no-advertise` verbietet sogar, sie zu verbreiten. Die Root-Server nutzen das für ihre **lokalen
   Knoten**: Eine Instanz, die bei einem Provider oder an einem Internet Exchange Point installiert
   und mit `no-export` angekündigt ist, bedient nur diesen Provider und seine Nutzer, während die
-  **globalen Knoten** dem ganzen Internet angekündigt werden.
+  **globalen Knoten** dem ganzen Internet angekündigt werden. Allgemeine Form: `set community
+  <Community>` in der ausgehenden Route-Map (`no-export`, `no-advertise` oder `AS:n`), zum Beispiel:
 
 ```
 route-map TO-ISP permit 10
@@ -4486,6 +4868,14 @@ FRR schickt die Communities ohne besondere Einstellung an seine Nachbarn. Eine �
 Route-Map wird nach einigen Sekunden auf die Ankündigungen angewendet (`bgp route-map delay-timer`,
 5 s); `clear bgp * soft out` erzwingt eine neue Ankündigung. `show bgp ipv4 unicast PRÄFIX` zeigt
 jeden Pfad im Detail, mit seinen Communities.
+
+Ein Router stellt **immer sein eigenes AS voran**, wenn er eine Route einem eBGP-Nachbarn
+ankündigt: Mit `set as-path prepend 64500 64500 64500` angekündigt, kommt eine lokal erzeugte
+Route beim Nachbarn mit dem Pfad `64500 64500 64500 64500` an.
+`show bgp ipv4 unicast neighbors X advertised-routes` zeigt, was X nach der ausgehenden Route-Map
+angekündigt wird, aber ohne dieses beim Senden hinzugefügte AS; und seine Tabelle zeigt den
+verlängerten Pfad einer lokal erzeugten Route nicht an:
+`show bgp ipv4 unicast neighbors X advertised-routes detail` (oder `json`) zeigt ihn.
 """,
     "FRR : rappels": "FRR: zur Erinnerung",
     """
@@ -4494,15 +4884,25 @@ Les routeurs et les instances font tourner **FRRouting** ; on le configure avec 
 `/etc/frr/frr.conf`). Une commande se supprime en la préfixant par `no`, et peut être passée depuis
 le shell : `vtysh -c "show ip route"`. Les démons actifs sont dans `/etc/frr/daemons`.
 
-OSPF sur une instance (l'adresse du service sur `lo`, l'adresse unicast `10.1.16.2` sur `eth0`) :
+OSPF, la forme générale (dans `vtysh`, après `configure terminal`) :
+
+```
+router ospf
+ ospf router-id <adresse>
+ network <préfixe> area <aire>
+ exit
+```
+
+Par exemple, sur une instance (l'adresse du service sur `lo`, l'adresse unicast `203.0.113.2`
+sur `eth0`) :
 
 ```
 ip addr add 192.0.2.53/32 dev lo                 # shell
 vtysh
 configure terminal
  router ospf
-  ospf router-id 10.1.16.2
-  network 10.1.16.0/24 area 0
+  ospf router-id 203.0.113.2
+  network 203.0.113.0/24 area 0
   network 192.0.2.53/32 area 0
   exit
  end
@@ -4512,7 +4912,25 @@ write
 FRR refuse de mélanger les instructions `network` et `ip ospf area` (mode interface) dans un même
 processus : choisissez l'une des deux formes.
 
-BGP sur une instance (AS 64500, fournisseur `10.1.80.5` dans l'AS 65010) :
+BGP, la forme générale :
+
+```
+ip route <préfixe> blackhole
+ip prefix-list <nom> seq <n> permit <préfixe>
+route-map <nom> permit|deny <n>
+ match ip address prefix-list <nom>
+ exit
+router bgp <AS>
+ bgp router-id <adresse>
+ neighbor <adresse> remote-as <AS du voisin>
+ address-family ipv4 unicast
+  network <préfixe>
+  neighbor <adresse> route-map <nom> in|out
+  exit-address-family
+ exit
+```
+
+Par exemple, sur une instance (AS 64500, fournisseur `203.0.113.5` dans l'AS 65010) :
 
 ```
 configure terminal
@@ -4524,12 +4942,12 @@ configure terminal
  route-map DENY-ALL deny 10
   exit
  router bgp 64500
-  bgp router-id 10.1.80.6
-  neighbor 10.1.80.5 remote-as 65010
+  bgp router-id 203.0.113.6
+  neighbor 203.0.113.5 remote-as 65010
   address-family ipv4 unicast
    network 198.51.100.0/24
-   neighbor 10.1.80.5 route-map DENY-ALL in
-   neighbor 10.1.80.5 route-map TO-ISP out
+   neighbor 203.0.113.5 route-map DENY-ALL in
+   neighbor 203.0.113.5 route-map TO-ISP out
    exit-address-family
   exit
  end
@@ -4544,7 +4962,7 @@ write
 | `show ip ospf route` | les routes d'OSPF, leur coût et leur type |
 | `show bgp summary` | les sessions BGP, les préfixes reçus et envoyés, `(Policy)` |
 | `show bgp ipv4 unicast [PRÉFIXE]` | la table BGP, le détail des chemins d'un préfixe |
-| `show bgp ipv4 unicast neighbors X advertised-routes` | ce qui est annoncé au voisin X |
+| `show bgp ipv4 unicast neighbors X advertised-routes [detail]` | ce qui est annoncé au voisin X (`detail` : avec le chemin d'AS, section @@ref:te@@) |
 | `show bfd peers` | les sessions BFD |
 | `show ip route` | la table de zebra |
 
@@ -4556,15 +4974,25 @@ Die Router und die Instanzen betreiben **FRRouting**; man konfiguriert es mit `v
 Ein Befehl wird gelöscht, indem man ihm `no` voranstellt, und kann aus der Shell übergeben werden:
 `vtysh -c "show ip route"`. Die aktiven Daemons stehen in `/etc/frr/daemons`.
 
-OSPF auf einer Instanz (die Dienstadresse auf `lo`, die Unicast-Adresse `10.1.16.2` auf `eth0`):
+OSPF, die allgemeine Form (in `vtysh`, nach `configure terminal`):
+
+```
+router ospf
+ ospf router-id <Adresse>
+ network <Präfix> area <Area>
+ exit
+```
+
+Zum Beispiel auf einer Instanz (die Dienstadresse auf `lo`, die Unicast-Adresse `203.0.113.2`
+auf `eth0`):
 
 ```
 ip addr add 192.0.2.53/32 dev lo                 # shell
 vtysh
 configure terminal
  router ospf
-  ospf router-id 10.1.16.2
-  network 10.1.16.0/24 area 0
+  ospf router-id 203.0.113.2
+  network 203.0.113.0/24 area 0
   network 192.0.2.53/32 area 0
   exit
  end
@@ -4574,7 +5002,25 @@ write
 FRR weigert sich, `network`-Anweisungen und `ip ospf area` (Interface-Modus) im selben Prozess zu
 mischen: Wählen Sie eine der beiden Formen.
 
-BGP auf einer Instanz (AS 64500, Provider `10.1.80.5` im AS 65010):
+BGP, die allgemeine Form:
+
+```
+ip route <Präfix> blackhole
+ip prefix-list <Name> seq <n> permit <Präfix>
+route-map <Name> permit|deny <n>
+ match ip address prefix-list <Name>
+ exit
+router bgp <AS>
+ bgp router-id <Adresse>
+ neighbor <Adresse> remote-as <AS des Nachbarn>
+ address-family ipv4 unicast
+  network <Präfix>
+  neighbor <Adresse> route-map <Name> in|out
+  exit-address-family
+ exit
+```
+
+Zum Beispiel auf einer Instanz (AS 64500, Provider `203.0.113.5` im AS 65010):
 
 ```
 configure terminal
@@ -4586,12 +5032,12 @@ configure terminal
  route-map DENY-ALL deny 10
   exit
  router bgp 64500
-  bgp router-id 10.1.80.6
-  neighbor 10.1.80.5 remote-as 65010
+  bgp router-id 203.0.113.6
+  neighbor 203.0.113.5 remote-as 65010
   address-family ipv4 unicast
    network 198.51.100.0/24
-   neighbor 10.1.80.5 route-map DENY-ALL in
-   neighbor 10.1.80.5 route-map TO-ISP out
+   neighbor 203.0.113.5 route-map DENY-ALL in
+   neighbor 203.0.113.5 route-map TO-ISP out
    exit-address-family
   exit
  end
@@ -4606,7 +5052,7 @@ write
 | `show ip ospf route` | die OSPF-Routen, ihre Kosten und ihren Typ |
 | `show bgp summary` | die BGP-Sitzungen, die empfangenen und gesendeten Präfixe, `(Policy)` |
 | `show bgp ipv4 unicast [PRÄFIX]` | die BGP-Tabelle, die Details der Pfade eines Präfixes |
-| `show bgp ipv4 unicast neighbors X advertised-routes` | was dem Nachbarn X angekündigt wird |
+| `show bgp ipv4 unicast neighbors X advertised-routes [detail]` | was dem Nachbarn X angekündigt wird (`detail`: mit dem AS-Pfad, Abschnitt @@ref:te@@) |
 | `show bfd peers` | die BFD-Sitzungen |
 | `show ip route` | die Tabelle von zebra |
 
@@ -4619,7 +5065,9 @@ Dokumentation: [FRR — OSPF](https://docs.frrouting.org/en/latest/ospfd.html),
 - `ip route get ADRESSE`, `traceroute -n ADRESSE` : le prochain saut choisi, le chemin suivi ;
 - `ip -br addr show dev lo` : les adresses de bouclage d'une instance ;
 - `tcpdump -ni eth0 port 53` : les requêtes qui arrivent et l'adresse source des réponses ;
-- `/var/log/frr/frr.log` : le journal de FRR ;
+- `/var/log/frr/frr.log` : le journal de FRR ; au démarrage, il peut contenir des lignes `ERROR`
+  de zebra sans conséquence (`NB_OP_CHANGE: oper_walk_done: ERROR: …`, `can't send message on
+  closed connection`) : cherchez les lignes d'OSPF et de BGP ;
 - `unbound-checkconf` : vérifie la configuration d'unbound ; les conteneurs n'ont pas de syslog :
   pour voir le journal d'unbound, arrêtez-le (`systemctl stop unbound`) et relancez-le au premier
   plan avec `unbound -dd -v` (`-dd` : journal sur la sortie d'erreur).
@@ -4636,7 +5084,9 @@ Dokumentation: [FRR — OSPF](https://docs.frrouting.org/en/latest/ospfd.html),
 - `ip route get ADRESSE`, `traceroute -n ADRESSE`: der gewählte Next Hop, der genommene Weg;
 - `ip -br addr show dev lo`: die Loopback-Adressen einer Instanz;
 - `tcpdump -ni eth0 port 53`: die ankommenden Anfragen und die Quelladresse der Antworten;
-- `/var/log/frr/frr.log`: das Log von FRR;
+- `/var/log/frr/frr.log`: das Log von FRR; beim Start kann es harmlose `ERROR`-Zeilen von zebra
+  enthalten (`NB_OP_CHANGE: oper_walk_done: ERROR: …`, `can't send message on closed connection`):
+  Suchen Sie die Zeilen von OSPF und BGP;
 - `unbound-checkconf`: prüft die Konfiguration von unbound; die Container haben kein syslog: Um das
   Log von unbound zu sehen, halten Sie es an (`systemctl stop unbound`) und starten Sie es im
   Vordergrund neu mit `unbound -dd -v` (`-dd`: Log auf die Standardfehlerausgabe).
@@ -4658,6 +5108,7 @@ Dokumentation: [FRR — OSPF](https://docs.frrouting.org/en/latest/ospfd.html),
     "Partie 7 : solution (dépannage BGP)": "Teil 7: Lösung (BGP-Fehlersuche)",
     "Bonus : solution (BFD)": "Bonus: Lösung (BFD)",
     "Bonus : solution (ECMP par flux)": "Bonus: Lösung (ECMP pro Flow)",
+    "Solution de référence : toutes les parties, bonus compris, formulaires remplis": "Referenzlösung: alle Teile, Boni inbegriffen, Formulare ausgefüllt",
     "Organisation du TP": "Aufbau des Labors",
     """
 Lisez l'onglet **Informations** : il présente l'anycast, ses usages, son fonctionnement avec OSPF
@@ -5008,9 +5459,14 @@ prüft, dass `hc_r1` wieder von `hc_dns1` bedient wird und `hc_r2` ebenfalls, st
 
 {solution}
 
-Unbound arrêté : `hc_r1` garde sa route vers `hc_dns1`, qui annonce toujours l'adresse, et ne
-reçoit plus de réponse (trou noir). Avec le health check, l'adresse disparaît de `lo`, ospfd
-retire le lien de sa LSA de routeur, et `hc_r1` passe par `hc_r2` vers `hc_dns2` en 2 à 3 s.
+Unbound arrêté : `dig` depuis `hc_r1` affiche
+`communications error to {s}#53: connection refused` (le noyau de `hc_dns1` refuse le port 53),
+puis `no servers could be reached` ; `hc_r1` garde sa route vers `hc_dns1`, qui annonce toujours
+l'adresse : c'est un trou noir pour toute sa zone d'attraction. Un unbound figé (`kill -STOP`)
+donnerait `timed out`. Avec le health check, l'adresse disparaît de `lo`, ospfd retire le lien de
+sa LSA de routeur, et `hc_r1` passe par `hc_r2` vers `hc_dns2` en moins de 2 s (1,7 s mesurées avec
+unbound arrêté ; figé, unbound n'est vu qu'à la fin du délai de `dig` : l'adresse disparaît au bout
+de 1,8 s environ).
 
 Évaluation : `hc_withdraw1` (3 : `hc_r1` passe par `hc_r2` quand unbound est figé sur `hc_dns1`),
 `hc_failover1` (2 : `hc_r1` servi alors par `hc_dns2`), `hc_return1` (2 : retour vers `hc_dns1`
@@ -5022,10 +5478,14 @@ correspondante.
 
 {solution}
 
-Unbound angehalten: `hc_r1` behält seine Route zu `hc_dns1`, das die Adresse weiterhin ankündigt,
-und erhält keine Antwort mehr (schwarzes Loch). Mit dem Health Check verschwindet die Adresse von
-`lo`, ospfd entfernt den Link aus seinem Router-LSA, und `hc_r1` geht innerhalb von 2 bis 3 s über
-`hc_r2` zu `hc_dns2`.
+Unbound angehalten: `dig` auf `hc_r1` gibt
+`communications error to {s}#53: connection refused` aus (der Kernel von `hc_dns1` weist Port 53
+ab), dann `no servers could be reached`; `hc_r1` behält seine Route zu `hc_dns1`, das die Adresse
+weiterhin ankündigt: ein schwarzes Loch für seinen ganzen Einzugsbereich. Ein eingefrorenes unbound
+(`kill -STOP`) ergäbe `timed out`. Mit dem Health Check verschwindet die Adresse von `lo`, ospfd
+entfernt den Link aus seinem Router-LSA, und `hc_r1` geht in weniger als 2 s über `hc_r2` zu `hc_dns2`
+(1,7 s gemessen bei angehaltenem unbound; ein eingefrorenes unbound wird erst am Ende des Timeouts
+von `dig` bemerkt: Die Adresse verschwindet nach etwa 1,8 s).
 
 Bewertung: `hc_withdraw1` (3: `hc_r1` geht über `hc_r2`, wenn unbound auf `hc_dns1` eingefroren
 ist), `hc_failover1` (2: `hc_r1` dann von `hc_dns2` bedient), `hc_return1` (2: Rückkehr zu
@@ -5294,7 +5754,10 @@ Die Router der Provider haben kein Terminal: Beobachten Sie von den Clients aus 
 
 {solution}
 
-B reçoit `{asn} {asn} {asn} {asn}` de `te_dns2` (quatre AS) contre `65010 {asn}` par A : il passe par A.
+B reçoit `{asn} {asn} {asn} {asn}` de `te_dns2` (quatre AS : les trois de la route-map, plus
+celui que `te_dns2` met en tête en annonçant la route à un voisin eBGP ;
+`show bgp ipv4 unicast neighbors {peer} advertised-routes detail` sur `te_dns2` montre les trois
+premiers) contre `65010 {asn}` par A : il passe par A.
 C n'annonce plus la route de `te_dns3` (marquée `no-export`) à A ni à B, mais l'utilise lui-même :
 `te_cc` est servi par `te_dns3`. Sans le `no-export`, B aurait deux chemins de deux AS (par A et
 par C) départagés par le router-id.
@@ -5308,7 +5771,10 @@ route de `te_dns3` porte `no-export` chez C), `te_contained` (3 : ni A ni B n'a 
 
 {solution}
 
-B erhält `{asn} {asn} {asn} {asn}` von `te_dns2` (vier AS) gegenüber `65010 {asn}` über A: Er geht über A.
+B erhält `{asn} {asn} {asn} {asn}` von `te_dns2` (vier AS: die drei der Route-Map, dazu das AS,
+das `te_dns2` voranstellt, wenn es die Route einem eBGP-Nachbarn ankündigt;
+`show bgp ipv4 unicast neighbors {peer} advertised-routes detail` auf `te_dns2` zeigt die ersten
+drei) gegenüber `65010 {asn}` über A: Er geht über A.
 C kündigt die Route von `te_dns3` (mit `no-export` markiert) weder A noch B an, nutzt sie aber
 selbst: `te_cc` wird von `te_dns3` bedient. Ohne das `no-export` hätte B zwei Pfade mit zwei AS
 (über A und über C), zwischen denen die Router-ID entscheiden würde.
@@ -5320,28 +5786,30 @@ Pfad über C), `te_cc` (3: `te_cc` von `te_dns3` bedient, mit `no-export`).
 """,
     "Observations sur le site te": "Beobachtungen zum Standort te",
     """
-- chemin d'AS de la route que `te_ispb` reçoit de `te_dns2` (lisez les annonces de `te_dns2`) :
+- chemin d'AS de la route que `te_ispb` reçoit de `te_dns2` (les AS séparés par des espaces ;
+  `te_ispb` n'a pas de terminal : déduisez-le des annonces de `te_dns2`, section @@ref:te@@) :
   @@{aspath:[0-9 ]+}@@
 - un opérateur qui reçoit une route marquée `no-export` :
   @@{noexport:>l'utilise et la diffuse dans son AS, mais ne l'annonce à aucun pair eBGP>>>local|la rejette>>>reject|ne l'annonce qu'à ses clients>>>customers|l'annonce avec une préférence basse>>>lowpref}@@
 - un seul ajout de l'AS ne suffit pas toujours à faire de `te_dns2` un secours parce que :
   @@{tie:>à longueur de chemin égale, d'autres critères départagent et peuvent garder te_dns2>>>tie|un prepend unique est ignoré>>>ignored|il faut répéter un autre AS que le sien>>>other|il faut un prepend par opérateur>>>each}@@
 """: """
-- AS-Pfad der Route, die `te_ispb` von `te_dns2` erhält (lesen Sie die Ankündigungen von
-  `te_dns2`): @@{aspath:[0-9 ]+}@@
+- AS-Pfad der Route, die `te_ispb` von `te_dns2` erhält (die AS durch Leerzeichen getrennt;
+  `te_ispb` hat kein Terminal: Leiten Sie ihn aus den Ankündigungen von `te_dns2` ab, Abschnitt
+  @@ref:te@@): @@{aspath:[0-9 ]+}@@
 - ein Provider, der eine mit `no-export` markierte Route erhält:
   @@{noexport:>nutzt sie und verbreitet sie in seinem AS, kündigt sie aber keinem eBGP-Peer an>>>local|verwirft sie>>>reject|kündigt sie nur seinen Kunden an>>>customers|kündigt sie mit niedriger Präferenz an>>>lowpref}@@
 - ein einziges Voranstellen des AS genügt nicht immer, um `te_dns2` zum Backup zu machen, weil:
   @@{tie:>bei gleicher Pfadlänge andere Kriterien entscheiden und te_dns2 behalten können>>>tie|ein einzelnes Prepend ignoriert wird>>>ignored|ein anderes AS als das eigene wiederholt werden muss>>>other|ein Prepend pro Provider nötig ist>>>each}@@
 """,
     """
-**Solution.** **`{aspath}`** ; elle est utilisée et diffusée dans l'AS mais annoncée à aucun pair
+**Solution.** **`{aspath}`** (les trois ajouts et l'AS que `te_dns2` ajoute à l'envoi) ; elle est utilisée et diffusée dans l'AS mais annoncée à aucun pair
 eBGP ; à longueur égale, d'autres critères départagent.
 
 Évaluation : `te_q_aspath` (1) et, pour l'enseignant seulement, `te_q_noexport`, `te_q_tie` (1
 chacun).
 """: """
-**Lösung.** **`{aspath}`**; sie wird im AS genutzt und verbreitet, aber keinem eBGP-Peer
+**Lösung.** **`{aspath}`** (die drei Voranstellungen und das AS, das `te_dns2` beim Senden hinzufügt); sie wird im AS genutzt und verbreitet, aber keinem eBGP-Peer
 angekündigt; bei gleicher Länge entscheiden andere Kriterien.
 
 Bewertung: `te_q_aspath` (1) und, nur für die Lehrkraft, `te_q_noexport`, `te_q_tie` (je
@@ -5483,7 +5951,7 @@ Unterschied zu messen:
 {solution}
 
 Avec BFD, `bfd_r1` déclare `bfd_dns1` mort en 300 ms, OSPF abandonne l'adjacence et la route passe
-par `bfd_dns2` : quelques paquets perdus au lieu de {lost} environ.
+par `bfd_dns2` : quelques paquets perdus au lieu de 70 à {lost}.
 
 Évaluation (bonus) : `bfd_session` (2 : session BFD de `bfd_r1` avec `bfd_dns1` active, détection en
 {det} ms au plus), `bfd_failover` (4 : au plus {maxlost} pings perdus sur {pings} pendant la coupure).
@@ -5493,7 +5961,7 @@ par `bfd_dns2` : quelques paquets perdus au lieu de {lost} environ.
 {solution}
 
 Mit BFD erklärt `bfd_r1` `bfd_dns1` innerhalb von 300 ms für tot, OSPF gibt die Nachbarschaft auf,
-und die Route geht über `bfd_dns2`: einige wenige verlorene Pakete statt etwa {lost}.
+und die Route geht über `bfd_dns2`: einige wenige verlorene Pakete statt 70 bis {lost}.
 
 Bewertung (Bonus): `bfd_session` (2: BFD-Sitzung von `bfd_r1` mit `bfd_dns1` aktiv, Erkennung in
 höchstens {det} ms), `bfd_failover` (4: höchstens {maxlost} von {pings} Pings während der

@@ -898,10 +898,10 @@ import os  # noqa: E402
 import shlex  # noqa: E402
 
 from state_helpers import (  # noqa: E402
-    SAVED_FIREWALL_DIR, SAVED_NETWORK_DIR, restore_files_cmd, restore_firewall, restore_firewall_cmd,
-    restore_mtus_cmd, restore_network_state, restore_nft_tables_cmd, restore_routes_cmd, restore_sysctls_cmd,
-    save_files_cmd, save_firewall, save_firewall_cmd, save_mtus_cmd, save_network_state, save_nft_table_cmd,
-    save_routes_cmd, save_sysctls_cmd,
+    SAVED_FIREWALL_DIR, SAVED_NETWORK_DIR, restore_addresses_cmd, restore_files_cmd, restore_firewall,
+    restore_firewall_cmd, restore_mtus_cmd, restore_network_state, restore_nft_tables_cmd, restore_routes_cmd,
+    restore_sysctls_cmd, save_addresses_cmd, save_files_cmd, save_firewall, save_firewall_cmd, save_mtus_cmd,
+    save_network_state, save_nft_table_cmd, save_routes_cmd, save_sysctls_cmd,
 )
 
 # What the stand-ins of ip, sysctl, nft and mount do: they answer from files of $FAKE and
@@ -918,6 +918,12 @@ case "$*" in
     "link set dev "*)
         [ "$4" != gone ] || { echo "Cannot find device \"gone\"" >&2; exit 1; }
         echo "mtu $4 $6" >> "$FAKE/log";;
+    "-o -4 addr show dev "*" scope global")
+        [ -f "$FAKE/addr-$6" ] || { echo "Device \"$6\" does not exist." >&2; exit 1; }
+        cat "$FAKE/addr-$6";;
+    "addr replace "*)
+        [ "$5" != gone ] || { echo "Cannot find device \"gone\"" >&2; exit 1; }
+        echo "addr $3 $5" >> "$FAKE/log";;
     *) echo "unexpected: ip $*" >> "$FAKE/log"; exit 9;;
 esac
 """,
@@ -1133,7 +1139,7 @@ class TestSavedNetworkState:
     @pytest.mark.parametrize('command', [
         save_routes_cmd(), restore_routes_cmd(), save_sysctls_cmd(['net.ipv4.ip_default_ttl']), restore_sysctls_cmd(),
         save_nft_table_cmd('ttlfw'), restore_nft_tables_cmd(), save_files_cmd(['/etc/hosts', '/etc/resolv.conf']), restore_files_cmd(),
-        save_mtus_cmd(), restore_mtus_cmd()])
+        save_mtus_cmd(), restore_mtus_cmd(), save_addresses_cmd(['lo', 'dummy0']), restore_addresses_cmd()])
     def test_commands_parse_as_sh(self, command):
         assert subprocess.run(['sh', '-n', '-c', command]).returncode == 0
         assert SAVED_NETWORK_DIR in command
@@ -1202,6 +1208,56 @@ class TestSavedNetworkState:
         restore_network_state(s, 'host', step=2, mtus=True)
         assert _cmd_ops(s, 'host', step=2) == [restore_mtus_cmd(), restore_nft_tables_cmd(), restore_sysctls_cmd(),
                                                restore_routes_cmd(), restore_files_cmd(), f"rm -rf {SAVED_NETWORK_DIR}"]
+
+    def test_the_addresses_are_recorded_by_interface_name(self, fake):
+        # `ip -o -4 addr show dev lo scope global` of a container (the 127.0.0.1/8 of lo is scope host);
+        # eth9 does not exist: nothing recorded for it, the others are
+        (fake.dir / 'addr-lo').write_text(
+            "1: lo    inet 10.202.31.1/32 scope global lo\\       valid_lft forever preferred_lft forever\n"
+            "1: lo    inet 172.21.11.53/32 scope global lo\\       valid_lft forever preferred_lft forever\n")
+        (fake.dir / 'addr-dummy0').write_text(
+            "4: dummy0    inet 192.0.2.7/24 scope global dummy0\\       valid_lft forever preferred_lft forever\n")
+        result = fake(save_addresses_cmd(['lo', 'eth9', 'dummy0'], str(fake.saved)))
+        assert result.returncode == 0, result.stderr
+        assert (fake.saved / 'addresses').read_text().splitlines() == [
+            'lo 10.202.31.1/32', 'lo 172.21.11.53/32', 'dummy0 192.0.2.7/24']
+        assert fake.log() == []
+
+    def test_the_recorded_addresses_are_put_back(self, fake):
+        fake.saved.mkdir()
+        (fake.saved / 'addresses').write_text('lo 10.202.31.1/32\nlo 172.21.11.53/32\n')
+        result = fake(restore_addresses_cmd(str(fake.saved)))
+        assert result.returncode == 0, result.stderr
+        assert fake.log() == ['addr 10.202.31.1/32 lo', 'addr 172.21.11.53/32 lo']
+
+    def test_an_address_that_cannot_be_put_back_is_reported_and_the_others_are_put_back(self, fake):
+        fake.saved.mkdir()
+        (fake.saved / 'addresses').write_text('gone 10.0.0.1/32\nlo 172.21.11.53/32\n')
+        result = fake(restore_addresses_cmd(str(fake.saved)))
+        assert result.returncode == 1 and 'Cannot find device' in result.stderr
+        assert fake.log() == ['addr 172.21.11.53/32 lo']
+
+    def test_addresses_without_a_record(self, fake):
+        assert fake(restore_addresses_cmd(str(fake.saved))).returncode == 0 and fake.log() == []
+        fake.saved.mkdir()
+        (fake.saved / 'addresses').write_text('')         # lo had no address of its own
+        assert fake(restore_addresses_cmd(str(fake.saved))).returncode == 0 and fake.log() == []
+
+    @pytest.mark.parametrize('devices', ['lo', [], ['lo; reboot'], ['eth 0'], ['a' * 16], [12], ['']])
+    def test_interface_names_are_checked(self, devices):
+        with pytest.raises(ValueError):
+            save_addresses_cmd(devices)
+
+    def test_save_and_restore_of_a_machine_with_its_addresses(self):
+        """addresses=('lo',) on the save, addresses=True on the restore: the addresses come back after the
+        MTUs and before the routes, which need them."""
+        s = _make_bare()
+        save_network_state(s, 'host', routes=False, mtus=True, addresses=('lo',))
+        assert _cmd_ops(s, 'host') == [f"rm -rf {SAVED_NETWORK_DIR}", save_mtus_cmd(), save_addresses_cmd(['lo'])]
+        restore_network_state(s, 'host', step=2, mtus=True, addresses=True)
+        assert _cmd_ops(s, 'host', step=2) == [restore_mtus_cmd(), restore_addresses_cmd(), restore_nft_tables_cmd(),
+                                               restore_sysctls_cmd(), restore_routes_cmd(), restore_files_cmd(),
+                                               f"rm -rf {SAVED_NETWORK_DIR}"]
 
 
 # ---------------------------------------------------------------------------

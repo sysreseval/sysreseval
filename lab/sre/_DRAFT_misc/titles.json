@@ -325,6 +325,9 @@
       "en"
     ]
   },
+  "@save_restore": {
+    "anycast.py": true
+  },
   "@subtitle linux-admin": {
     "en": "Linux system administration",
     "fr": "Administration système Linux"

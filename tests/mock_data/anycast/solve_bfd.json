@@ -1,0 +1,486 @@
+{
+ "answers": {
+  "auto_eval_count": 0
+ },
+ "data": "{\"__type__\": \"srelab.Data\", \"data\": {\"asn\": 64954, \"prim_metric1\": 40, \"prim_metric2\": 250, \"ips\": {\"service_ospf\": \"172.16.231.53/32\", \"service_typo\": \"172.16.232.53/32\", \"service_bgp\": \"198.18.4.53/32\", \"near_r1_near_l12\": \"10.84.16.1/30\", \"near_r2_near_l12\": \"10.84.16.2/30\", \"near_r2_near_l23\": \"10.84.16.5/30\", \"near_r3_near_l23\": \"10.84.16.6/30\", \"prim_r1_prim_l12\": \"10.84.32.1/30\", \"prim_r2_prim_l12\": \"10.84.32.2/30\", \"hc_r1_hc_l12\": \"10.84.48.1/30\", \"hc_r2_hc_l12\": \"10.84.48.2/30\", \"ofix_r1_ofix_l12\": \"10.84.64.1/30\", \"ofix_r2_ofix_l12\": \"10.84.64.2/30\", \"ofix_r2_ofix_l23\": \"10.84.64.5/30\", \"ofix_r3_ofix_l23\": \"10.84.64.6/30\", \"bgp_ispa_bgp_lab\": \"10.84.80.1/30\", \"bgp_ispb_bgp_lab\": \"10.84.80.2/30\", \"bgp_ispa_bgp_ld1\": \"10.84.80.5/30\", \"bgp_dns1_bgp_ld1\": \"10.84.80.6/30\", \"bgp_ispb_bgp_ld2\": \"10.84.80.9/30\", \"bgp_dns2_bgp_ld2\": \"10.84.80.10/30\", \"te_ispa_te_lab\": \"10.84.96.1/30\", \"te_ispb_te_lab\": \"10.84.96.2/30\", \"te_ispa_te_lac\": \"10.84.96.5/30\", \"te_ispc_te_lac\": \"10.84.96.6/30\", \"te_ispb_te_lbc\": \"10.84.96.9/30\", \"te_ispc_te_lbc\": \"10.84.96.10/30\", \"te_ispa_te_ld1\": \"10.84.96.13/30\", \"te_dns1_te_ld1\": \"10.84.96.14/30\", \"te_ispb_te_ld2\": \"10.84.96.17/30\", \"te_dns2_te_ld2\": \"10.84.96.18/30\", \"te_ispc_te_ld3\": \"10.84.96.21/30\", \"te_dns3_te_ld3\": \"10.84.96.22/30\", \"bfix_ispa_bfix_lab\": \"10.84.112.1/30\", \"bfix_ispb_bfix_lab\": \"10.84.112.2/30\", \"bfix_ispa_bfix_ld1\": \"10.84.112.5/30\", \"bfix_dns1_bfix_ld1\": \"10.84.112.6/30\", \"bfix_ispb_bfix_ld2\": \"10.84.112.9/30\", \"bfix_dns2_bfix_ld2\": \"10.84.112.10/30\", \"near_r1_near_lan1\": \"10.84.17.1/24\", \"near_dns1_near_lan1\": \"10.84.17.2/24\", \"near_r3_near_lan3\": \"10.84.18.1/24\", \"near_dns2_near_lan3\": \"10.84.18.2/24\", \"prim_r1_prim_lan1\": \"10.84.33.1/24\", \"prim_dns1_prim_lan1\": \"10.84.33.2/24\", \"prim_r2_prim_lan2\": \"10.84.34.1/24\", \"prim_dns2_prim_lan2\": \"10.84.34.2/24\", \"hc_r1_hc_lan1\": \"10.84.49.1/24\", \"hc_dns1_hc_lan1\": \"10.84.49.2/24\", \"hc_r2_hc_lan2\": \"10.84.50.1/24\", \"hc_dns2_hc_lan2\": \"10.84.50.2/24\", \"ofix_r1_ofix_lan1\": \"10.84.65.1/24\", \"ofix_dns1_ofix_lan1\": \"10.84.65.2/24\", \"ofix_r3_ofix_lan3\": \"10.84.66.1/24\", \"ofix_dns2_ofix_lan3\": \"10.84.66.2/24\", \"bgp_ispa_bgp_lana\": \"10.84.81.1/24\", \"bgp_ispb_bgp_lanb\": \"10.84.82.1/24\", \"te_ispb_te_lanb\": \"10.84.97.1/24\", \"te_ispc_te_lanc\": \"10.84.98.1/24\", \"bfix_ispa_bfix_lana\": \"10.84.113.1/24\", \"bfix_ispb_bfix_lanb\": \"10.84.114.1/24\", \"bfd_r1_bfd_lan1\": \"10.84.129.1/24\", \"bfd_dns1_bfd_lan1\": \"10.84.129.2/24\", \"bfd_r1_bfd_lan2\": \"10.84.130.1/24\", \"bfd_dns2_bfd_lan2\": \"10.84.130.2/24\", \"ecmp_r1_ecmp_lanc\": \"10.84.145.1/24\", \"ecmp_r1_ecmp_lan1\": \"10.84.146.1/24\", \"ecmp_dns1_ecmp_lan1\": \"10.84.146.2/24\", \"ecmp_r1_ecmp_lan2\": \"10.84.147.1/24\", \"ecmp_dns2_ecmp_lan2\": \"10.84.147.2/24\", \"bgp_ca\": \"10.84.81.168/24\", \"bgp_cb\": \"10.84.82.24/24\", \"te_cb\": \"10.84.97.100/24\", \"te_cc\": \"10.84.98.23/24\", \"bfix_ca\": \"10.84.113.232/24\", \"bfix_cb\": \"10.84.114.74/24\", \"ecmp_c1\": \"10.84.145.229/24\", \"near_r1_lo\": \"10.84.31.1/32\", \"near_r2_lo\": \"10.84.31.2/32\", \"near_r3_lo\": \"10.84.31.3/32\", \"prim_r1_lo\": \"10.84.47.1/32\", \"prim_r2_lo\": \"10.84.47.2/32\", \"hc_r1_lo\": \"10.84.63.1/32\", \"hc_r2_lo\": \"10.84.63.2/32\", \"ofix_r1_lo\": \"10.84.79.1/32\", \"ofix_r2_lo\": \"10.84.79.2/32\", \"ofix_r3_lo\": \"10.84.79.3/32\", \"bgp_ispa_lo\": \"10.84.95.1/32\", \"bgp_ispb_lo\": \"10.84.95.2/32\", \"te_ispa_lo\": \"10.84.111.1/32\", \"te_ispb_lo\": \"10.84.111.2/32\", \"te_ispc_lo\": \"10.84.111.3/32\", \"bfix_ispa_lo\": \"10.84.127.1/32\", \"bfix_ispb_lo\": \"10.84.127.2/32\", \"bfd_r1_lo\": \"10.84.143.1/32\", \"ecmp_r1_lo\": \"10.84.159.1/32\"}, \"nets\": {\"anycast\": \"198.18.4.0/24\", \"instance\": \"10.84.0.0/16\", \"near_l12\": \"10.84.16.0/30\", \"near_l23\": \"10.84.16.4/30\", \"near_lan1\": \"10.84.17.0/24\", \"near_lan3\": \"10.84.18.0/24\", \"near_lo\": \"10.84.31.0/24\", \"prim_l12\": \"10.84.32.0/30\", \"prim_lan1\": \"10.84.33.0/24\", \"prim_lan2\": \"10.84.34.0/24\", \"prim_lo\": \"10.84.47.0/24\", \"hc_l12\": \"10.84.48.0/30\", \"hc_lan1\": \"10.84.49.0/24\", \"hc_lan2\": \"10.84.50.0/24\", \"hc_lo\": \"10.84.63.0/24\", \"ofix_l12\": \"10.84.64.0/30\", \"ofix_l23\": \"10.84.64.4/30\", \"ofix_lan1\": \"10.84.65.0/24\", \"ofix_lan3\": \"10.84.66.0/24\", \"ofix_lo\": \"10.84.79.0/24\", \"bgp_lab\": \"10.84.80.0/30\", \"bgp_ld1\": \"10.84.80.4/30\", \"bgp_ld2\": \"10.84.80.8/30\", \"bgp_lana\": \"10.84.81.0/24\", \"bgp_lanb\": \"10.84.82.0/24\", \"bgp_lo\": \"10.84.95.0/24\", \"te_lab\": \"10.84.96.0/30\", \"te_lac\": \"10.84.96.4/30\", \"te_lbc\": \"10.84.96.8/30\", \"te_ld1\": \"10.84.96.12/30\", \"te_ld2\": \"10.84.96.16/30\", \"te_ld3\": \"10.84.96.20/30\", \"te_lanb\": \"10.84.97.0/24\", \"te_lanc\": \"10.84.98.0/24\", \"te_lo\": \"10.84.111.0/24\", \"bfix_lab\": \"10.84.112.0/30\", \"bfix_ld1\": \"10.84.112.4/30\", \"bfix_ld2\": \"10.84.112.8/30\", \"bfix_lana\": \"10.84.113.0/24\", \"bfix_lanb\": \"10.84.114.0/24\", \"bfix_lo\": \"10.84.127.0/24\", \"bfd_lan1\": \"10.84.129.0/24\", \"bfd_lan2\": \"10.84.130.0/24\", \"bfd_lo\": \"10.84.143.0/24\", \"ecmp_lanc\": \"10.84.145.0/24\", \"ecmp_lan1\": \"10.84.146.0/24\", \"ecmp_lan2\": \"10.84.147.0/24\", \"ecmp_lo\": \"10.84.159.0/24\"}, \"ips6\": {}, \"nets6\": {}, \"macs\": {}, \"__current_srelab_file\": \"/var/tmp/sre-stage-review-anycast/lab/sre/_DRAFT_misc/anycast.py\"}}",
+ "outputs": {
+  "bfd_dns1 1": {
+   "tc qdisc del dev eth0 root 2>/dev/null; true": [
+    "",
+    0
+   ],
+   "vtysh -c \"show running-config\"": [
+    "Building configuration...\n\nCurrent configuration:\n!\nfrr version 10.3\nfrr defaults traditional\nhostname bfd_dns1\nlog file /var/log/frr/frr.log\nno ip forwarding\nno ipv6 forwarding\nservice integrated-vtysh-config\n!\ninterface eth0\n ip ospf bfd\n ip ospf bfd profile fast\n ip ospf dead-interval 8\n ip ospf hello-interval 2\nexit\n!\nrouter ospf\n ospf router-id 10.84.129.2\n network 10.84.129.0/24 area 0\n network 172.16.231.53/32 area 0\nexit\n!\nbfd\n profile fast\n  transmit-interval 100\n  receive-interval 100\n exit\n !\nexit\n!\nend\n",
+    0
+   ]
+  },
+  "bfd_dns1 2": {
+   "sleep 1; tc qdisc add dev eth0 root netem loss 100%; sleep 4; tc qdisc del dev eth0 root": [
+    "",
+    0
+   ]
+  },
+  "bfd_dns2 1": {
+   "vtysh -c \"show running-config\"": [
+    "Building configuration...\n\nCurrent configuration:\n!\nfrr version 10.3\nfrr defaults traditional\nhostname bfd_dns2\nlog file /var/log/frr/frr.log\nno ip forwarding\nno ipv6 forwarding\nservice integrated-vtysh-config\n!\nrouter ospf\n ospf router-id 10.84.130.2\n network 10.84.130.0/24 area 0\n network 172.16.231.53/32 area 0\nexit\n!\nend\n",
+    0
+   ]
+  },
+  "bfd_r1 1": {
+   "vtysh -c \"show bfd peers json\"": [
+    "[\n  {\n    \"multihop\":false,\n    \"peer\":\"10.84.129.2\",\n    \"vrf\":\"default\",\n    \"interface\":\"eth0\",\n    \"id\":2836842532,\n    \"remote-id\":3546029763,\n    \"passive-mode\":false,\n    \"status\":\"up\",\n    \"uptime\":48,\n    \"diagnostic\":\"ok\",\n    \"remote-diagnostic\":\"ok\",\n    \"type\":\"dynamic\",\n    \"receive-interval\":100,\n    \"transmit-interval\":100,\n    \"echo-receive-interval\":50,\n    \"echo-transmit-interval\":0,\n    \"detect-multiplier\":3,\n    \"remote-receive-interval\":100,\n    \"remote-transmit-interval\":100,\n    \"remote-echo-receive-interval\":50,\n    \"remote-detect-multiplier\":3,\n    \"rtt-min\":0,\n    \"rtt-avg\":0,\n    \"rtt-max\":0\n  }\n]\n",
+    0
+   ],
+   "vtysh -c \"show running-config\"": [
+    "Building configuration...\n\nCurrent configuration:\n!\nfrr version 10.3\nfrr defaults traditional\nhostname bfd_r1\nlog file /var/log/frr/frr.log\nno ipv6 forwarding\nservice integrated-vtysh-config\n!\ninterface eth0\n ip ospf bfd\n ip ospf bfd profile fast\n ip ospf dead-interval 8\n ip ospf hello-interval 2\nexit\n!\ninterface eth1\n ip ospf cost 100\nexit\n!\nrouter ospf\n ospf router-id 10.84.143.1\n network 10.84.129.0/24 area 0\n network 10.84.130.0/24 area 0\n network 10.84.143.1/32 area 0\nexit\n!\nbfd\n profile fast\n  transmit-interval 100\n  receive-interval 100\n exit\n !\nexit\n!\nend\n",
+    0
+   ]
+  },
+  "bfd_r1 2": {
+   "ping -n -q -c 120 -i 0.05 -W 1 172.16.231.53": [
+    "PING 172.16.231.53 (172.16.231.53) 56(84) bytes of data.\n\n--- 172.16.231.53 ping statistics ---\n120 packets transmitted, 114 received, 5% packet loss, time 6702ms\nrtt min/avg/max/mdev = 0.179/0.671/1.340/0.244 ms\n",
+    0
+   ]
+  },
+  "bfix_ca 1": {
+   "dig +time=1 +tries=1 +short @198.18.4.53 id.server CH TXT 2>&1": [
+    ";; communications error to 198.18.4.53#53: network unreachable\n;; no servers could be reached\n",
+    9
+   ]
+  },
+  "bfix_cb 1": {
+   "dig +time=1 +tries=1 +short @198.18.4.53 id.server CH TXT 2>&1": [
+    ";; communications error to 198.18.4.53#53: network unreachable\n;; no servers could be reached\n",
+    9
+   ]
+  },
+  "bfix_dns1 1": {
+   "vtysh -c \"show running-config\"": [
+    "Building configuration...\n\nCurrent configuration:\n!\nfrr version 10.3\nfrr defaults traditional\nhostname bfix_dns1\nlog file /var/log/frr/frr.log\nno ip forwarding\nno ipv6 forwarding\nservice integrated-vtysh-config\n!\nip prefix-list ANYCAST seq 10 permit 198.18.4.53/32\n!\nroute-map DENY-ALL deny 10\nexit\n!\nroute-map TO-ISP permit 10\n match ip address prefix-list ANYCAST\nexit\n!\nrouter bgp 64954\n bgp router-id 10.84.112.6\n neighbor 10.84.112.5 remote-as 65010\n !\n address-family ipv4 unicast\n  network 198.18.4.53/32\n  neighbor 10.84.112.5 route-map DENY-ALL in\n exit-address-family\nexit\n!\nend\n",
+    0
+   ]
+  },
+  "bfix_dns2 1": {
+   "vtysh -c \"show running-config\"": [
+    "Building configuration...\n\nCurrent configuration:\n!\nfrr version 10.3\nfrr defaults traditional\nhostname bfix_dns2\nlog file /var/log/frr/frr.log\nno ip forwarding\nno ipv6 forwarding\nservice integrated-vtysh-config\n!\nip prefix-list ANYCAST seq 10 permit 198.18.4.0/24\n!\nroute-map DENY-ALL deny 10\nexit\n!\nroute-map TO-ISP permit 10\n match ip address prefix-list ANYCAST\nexit\n!\nrouter bgp 64954\n bgp router-id 10.84.112.10\n neighbor 10.84.112.9 remote-as 65020\n !\n address-family ipv4 unicast\n  network 198.18.4.0/24\n  neighbor 10.84.112.9 route-map DENY-ALL in\n  neighbor 10.84.112.9 route-map TO-ISP out\n exit-address-family\nexit\n!\nend\n",
+    0
+   ]
+  },
+  "bfix_ispa 1": {
+   "vtysh -c \"show bgp ipv4 unicast json\"": [
+    "{\n \"vrfId\": 0,\n \"vrfName\": \"default\",\n \"tableVersion\": 2,\n \"routerId\": \"10.84.127.1\",\n \"defaultLocPrf\": 100,\n \"localAS\": 65010,\n \"routes\": { \"10.84.113.0/24\": [{\"valid\":true,\"bestpath\":true,\"selectionReason\":\"First path received\",\"pathFrom\":\"external\",\"prefix\":\"10.84.113.0\",\"prefixLen\":24,\"network\":\"10.84.113.0/24\",\"version\":1,\"metric\":0,\"weight\":32768,\"peerId\":\"(unspec)\",\"path\":\"\",\"origin\":\"IGP\",\"nexthops\":[{\"ip\":\"0.0.0.0\",\"hostname\":\"bfix_ispa\",\"afi\":\"ipv4\",\"used\":true}]}]\n,\"10.84.114.0/24\": [{\"valid\":true,\"bestpath\":true,\"selectionReason\":\"First path received\",\"pathFrom\":\"external\",\"prefix\":\"10.84.114.0\",\"prefixLen\":24,\"network\":\"10.84.114.0/24\",\"version\":2,\"metric\":0,\"weight\":0,\"peerId\":\"10.84.112.2\",\"path\":\"65020\",\"origin\":\"IGP\",\"nexthops\":[{\"ip\":\"10.84.112.2\",\"hostname\":\"bfix_ispb\",\"afi\":\"ipv4\",\"used\":true}]}]\n } , \"totalRoutes\": 2, \"totalPaths\": 2 } \n",
+    0
+   ]
+  },
+  "bfix_ispb 1": {
+   "vtysh -c \"show bgp ipv4 unicast json\"": [
+    "{\n \"vrfId\": 0,\n \"vrfName\": \"default\",\n \"tableVersion\": 2,\n \"routerId\": \"10.84.127.2\",\n \"defaultLocPrf\": 100,\n \"localAS\": 65020,\n \"routes\": { \"10.84.113.0/24\": [{\"valid\":true,\"bestpath\":true,\"selectionReason\":\"First path received\",\"pathFrom\":\"external\",\"prefix\":\"10.84.113.0\",\"prefixLen\":24,\"network\":\"10.84.113.0/24\",\"version\":2,\"metric\":0,\"weight\":0,\"peerId\":\"10.84.112.1\",\"path\":\"65010\",\"origin\":\"IGP\",\"nexthops\":[{\"ip\":\"10.84.112.1\",\"hostname\":\"bfix_ispa\",\"afi\":\"ipv4\",\"used\":true}]}]\n,\"10.84.114.0/24\": [{\"valid\":true,\"bestpath\":true,\"selectionReason\":\"First path received\",\"pathFrom\":\"external\",\"prefix\":\"10.84.114.0\",\"prefixLen\":24,\"network\":\"10.84.114.0/24\",\"version\":1,\"metric\":0,\"weight\":32768,\"peerId\":\"(unspec)\",\"path\":\"\",\"origin\":\"IGP\",\"nexthops\":[{\"ip\":\"0.0.0.0\",\"hostname\":\"bfix_ispb\",\"afi\":\"ipv4\",\"used\":true}]}]\n } , \"totalRoutes\": 2, \"totalPaths\": 2 } \n",
+    0
+   ]
+  },
+  "bgp_ca 1": {
+   "dig +time=1 +tries=1 +short @198.18.4.53 id.server CH TXT 2>&1": [
+    ";; communications error to 198.18.4.53#53: network unreachable\n;; no servers could be reached\n",
+    9
+   ]
+  },
+  "bgp_cb 1": {
+   "dig +time=1 +tries=1 +short @198.18.4.53 id.server CH TXT 2>&1": [
+    ";; communications error to 198.18.4.53#53: network unreachable\n;; no servers could be reached\n",
+    9
+   ]
+  },
+  "bgp_dns1 1": {
+   "vtysh -c \"show bgp ipv4 unicast neighbors 10.84.80.5 advertised-routes json\"": [
+    "{\n  \"warning\":\"Default BGP instance not found\"\n}\n",
+    0
+   ],
+   "vtysh -c \"show running-config\"": [
+    "Building configuration...\n\nCurrent configuration:\n!\nfrr version 10.3\nfrr defaults traditional\nhostname bgp_dns1\nlog file /var/log/frr/frr.log\nno ip forwarding\nno ipv6 forwarding\nservice integrated-vtysh-config\n!\nend\n",
+    0
+   ]
+  },
+  "bgp_dns2 1": {
+   "vtysh -c \"show bgp ipv4 unicast neighbors 10.84.80.9 advertised-routes json\"": [
+    "{\n  \"warning\":\"Default BGP instance not found\"\n}\n",
+    0
+   ],
+   "vtysh -c \"show running-config\"": [
+    "Building configuration...\n\nCurrent configuration:\n!\nfrr version 10.3\nfrr defaults traditional\nhostname bgp_dns2\nlog file /var/log/frr/frr.log\nno ip forwarding\nno ipv6 forwarding\nservice integrated-vtysh-config\n!\nend\n",
+    0
+   ]
+  },
+  "bgp_ispa 1": {
+   "vtysh -c \"show bgp ipv4 unicast json\"": [
+    "{\n \"vrfId\": 0,\n \"vrfName\": \"default\",\n \"tableVersion\": 2,\n \"routerId\": \"10.84.95.1\",\n \"defaultLocPrf\": 100,\n \"localAS\": 65010,\n \"routes\": { \"10.84.81.0/24\": [{\"valid\":true,\"bestpath\":true,\"selectionReason\":\"First path received\",\"pathFrom\":\"external\",\"prefix\":\"10.84.81.0\",\"prefixLen\":24,\"network\":\"10.84.81.0/24\",\"version\":1,\"metric\":0,\"weight\":32768,\"peerId\":\"(unspec)\",\"path\":\"\",\"origin\":\"IGP\",\"nexthops\":[{\"ip\":\"0.0.0.0\",\"hostname\":\"bgp_ispa\",\"afi\":\"ipv4\",\"used\":true}]}]\n,\"10.84.82.0/24\": [{\"valid\":true,\"bestpath\":true,\"selectionReason\":\"First path received\",\"pathFrom\":\"external\",\"prefix\":\"10.84.82.0\",\"prefixLen\":24,\"network\":\"10.84.82.0/24\",\"version\":2,\"metric\":0,\"weight\":0,\"peerId\":\"10.84.80.2\",\"path\":\"65020\",\"origin\":\"IGP\",\"nexthops\":[{\"ip\":\"10.84.80.2\",\"hostname\":\"bgp_ispb\",\"afi\":\"ipv4\",\"used\":true}]}]\n } , \"totalRoutes\": 2, \"totalPaths\": 2 } \n",
+    0
+   ],
+   "vtysh -c \"show bgp ipv4 unicast summary json\"": [
+    "{\n  \"routerId\":\"10.84.95.1\",\n  \"as\":65010,\n  \"vrfId\":0,\n  \"vrfName\":\"default\",\n  \"tableVersion\":2,\n  \"ribCount\":3,\n  \"ribMemory\":384,\n  \"peerCount\":2,\n  \"peerMemory\":48112,\n  \"peers\":{\n    \"10.84.80.2\":{\n      \"hostname\":\"bgp_ispb\",\n      \"softwareVersion\":\"n/a\",\n      \"remoteAs\":65020,\n      \"localAs\":65010,\n      \"version\":4,\n      \"msgRcvd\":7,\n      \"msgSent\":11,\n      \"tableVersion\":2,\n      \"outq\":0,\n      \"inq\":0,\n      \"peerUptime\":\"00:01:02\",\n      \"peerUptimeMsec\":62000,\n      \"peerUptimeEstablishedEpoch\":1796732040,\n      \"pfxRcd\":1,\n      \"pfxSnt\":2,\n      \"state\":\"Established\",\n      \"peerState\":\"OK\",\n      \"connectionsEstablished\":1,\n      \"connectionsDropped\":0,\n      \"idType\":\"ipv4\"\n    },\n    \"10.84.80.6\":{\n      \"softwareVersion\":\"n/a\",\n      \"remoteAs\":64954,\n      \"localAs\":65010,\n      \"version\":4,\n      \"msgRcvd\":0,\n      \"msgSent\":0,\n      \"tableVersion\":0,\n      \"outq\":0,\n      \"inq\":0,\n      \"peerUptime\":\"never\",\n      \"peerUptimeMsec\":0,\n      \"pfxRcd\":0,\n      \"pfxSnt\":0,\n      \"state\":\"Active\",\n      \"peerState\":\"OK\",\n      \"connectionsEstablished\":0,\n      \"connectionsDropped\":0,\n      \"desc\":\"anycast-bgp_dns1\",\n      \"idType\":\"ipv4\"\n    }\n  },\n  \"failedPeers\":1,\n  \"displayedPeers\":2,\n  \"totalPeers\":2,\n  \"dynamicPeers\":0,\n  \"bestPath\":{\n    \"multiPathRelax\":\"false\",\n    \"compareRouterId\":\"true\"\n  }\n}\n",
+    0
+   ]
+  },
+  "bgp_ispb 1": {
+   "vtysh -c \"show bgp ipv4 unicast json\"": [
+    "{\n \"vrfId\": 0,\n \"vrfName\": \"default\",\n \"tableVersion\": 2,\n \"routerId\": \"10.84.95.2\",\n \"defaultLocPrf\": 100,\n \"localAS\": 65020,\n \"routes\": { \"10.84.81.0/24\": [{\"valid\":true,\"bestpath\":true,\"selectionReason\":\"First path received\",\"pathFrom\":\"external\",\"prefix\":\"10.84.81.0\",\"prefixLen\":24,\"network\":\"10.84.81.0/24\",\"version\":2,\"metric\":0,\"weight\":0,\"peerId\":\"10.84.80.1\",\"path\":\"65010\",\"origin\":\"IGP\",\"nexthops\":[{\"ip\":\"10.84.80.1\",\"hostname\":\"bgp_ispa\",\"afi\":\"ipv4\",\"used\":true}]}]\n,\"10.84.82.0/24\": [{\"valid\":true,\"bestpath\":true,\"selectionReason\":\"First path received\",\"pathFrom\":\"external\",\"prefix\":\"10.84.82.0\",\"prefixLen\":24,\"network\":\"10.84.82.0/24\",\"version\":1,\"metric\":0,\"weight\":32768,\"peerId\":\"(unspec)\",\"path\":\"\",\"origin\":\"IGP\",\"nexthops\":[{\"ip\":\"0.0.0.0\",\"hostname\":\"bgp_ispb\",\"afi\":\"ipv4\",\"used\":true}]}]\n } , \"totalRoutes\": 2, \"totalPaths\": 2 } \n",
+    0
+   ],
+   "vtysh -c \"show bgp ipv4 unicast summary json\"": [
+    "{\n  \"routerId\":\"10.84.95.2\",\n  \"as\":65020,\n  \"vrfId\":0,\n  \"vrfName\":\"default\",\n  \"tableVersion\":2,\n  \"ribCount\":3,\n  \"ribMemory\":384,\n  \"peerCount\":2,\n  \"peerMemory\":48112,\n  \"peers\":{\n    \"10.84.80.1\":{\n      \"hostname\":\"bgp_ispa\",\n      \"softwareVersion\":\"n/a\",\n      \"remoteAs\":65010,\n      \"localAs\":65020,\n      \"version\":4,\n      \"msgRcvd\":10,\n      \"msgSent\":9,\n      \"tableVersion\":2,\n      \"outq\":0,\n      \"inq\":0,\n      \"peerUptime\":\"00:01:02\",\n      \"peerUptimeMsec\":62000,\n      \"peerUptimeEstablishedEpoch\":1796732040,\n      \"pfxRcd\":1,\n      \"pfxSnt\":2,\n      \"state\":\"Established\",\n      \"peerState\":\"OK\",\n      \"connectionsEstablished\":2,\n      \"connectionsDropped\":1,\n      \"idType\":\"ipv4\"\n    },\n    \"10.84.80.10\":{\n      \"softwareVersion\":\"n/a\",\n      \"remoteAs\":64954,\n      \"localAs\":65020,\n      \"version\":4,\n      \"msgRcvd\":0,\n      \"msgSent\":0,\n      \"tableVersion\":0,\n      \"outq\":0,\n      \"inq\":0,\n      \"peerUptime\":\"never\",\n      \"peerUptimeMsec\":0,\n      \"pfxRcd\":0,\n      \"pfxSnt\":0,\n      \"state\":\"Active\",\n      \"peerState\":\"OK\",\n      \"connectionsEstablished\":0,\n      \"connectionsDropped\":0,\n      \"desc\":\"anycast-bgp_dns2\",\n      \"idType\":\"ipv4\"\n    }\n  },\n  \"failedPeers\":1,\n  \"displayedPeers\":2,\n  \"totalPeers\":2,\n  \"dynamicPeers\":0,\n  \"bestPath\":{\n    \"multiPathRelax\":\"false\",\n    \"compareRouterId\":\"true\"\n  }\n}\n",
+    0
+   ]
+  },
+  "ecmp_c1 1": {
+   "for i in $(seq 16); do dig +time=1 +tries=1 +short @172.16.231.53 id.server CH TXT 2>&1; done": [
+    "\"ecmp_dns2\"\n\"ecmp_dns2\"\n\"ecmp_dns2\"\n\"ecmp_dns2\"\n\"ecmp_dns2\"\n\"ecmp_dns2\"\n\"ecmp_dns2\"\n\"ecmp_dns2\"\n\"ecmp_dns2\"\n\"ecmp_dns2\"\n\"ecmp_dns2\"\n\"ecmp_dns2\"\n\"ecmp_dns2\"\n\"ecmp_dns2\"\n\"ecmp_dns2\"\n\"ecmp_dns2\"\n",
+    0
+   ]
+  },
+  "ecmp_dns1 1": {
+   "vtysh -c \"show running-config\"": [
+    "Building configuration...\n\nCurrent configuration:\n!\nfrr version 10.3\nfrr defaults traditional\nhostname ecmp_dns1\nlog file /var/log/frr/frr.log\nno ip forwarding\nno ipv6 forwarding\nservice integrated-vtysh-config\n!\nrouter ospf\n ospf router-id 10.84.146.2\n network 10.84.146.0/24 area 0\n network 172.16.231.53/32 area 0\nexit\n!\nend\n",
+    0
+   ]
+  },
+  "ecmp_dns2 1": {
+   "vtysh -c \"show running-config\"": [
+    "Building configuration...\n\nCurrent configuration:\n!\nfrr version 10.3\nfrr defaults traditional\nhostname ecmp_dns2\nlog file /var/log/frr/frr.log\nno ip forwarding\nno ipv6 forwarding\nservice integrated-vtysh-config\n!\nrouter ospf\n ospf router-id 10.84.147.2\n network 10.84.147.0/24 area 0\n network 172.16.231.53/32 area 0\nexit\n!\nend\n",
+    0
+   ]
+  },
+  "ecmp_r1 1": {
+   "sysctl -n net.ipv4.fib_multipath_hash_policy": [
+    "0\n",
+    0
+   ],
+   "vtysh -c \"show running-config\"": [
+    "Building configuration...\n\nCurrent configuration:\n!\nfrr version 10.3\nfrr defaults traditional\nhostname ecmp_r1\nlog file /var/log/frr/frr.log\nno ipv6 forwarding\nservice integrated-vtysh-config\n!\nrouter ospf\n ospf router-id 10.84.159.1\n network 10.84.145.0/24 area 0\n network 10.84.146.0/24 area 0\n network 10.84.147.0/24 area 0\n network 10.84.159.1/32 area 0\nexit\n!\nend\n",
+    0
+   ]
+  },
+  "hc_dns1 1": {
+   "pkill -CONT -x unbound; pgrep -x unbound >/dev/null || systemctl start unbound; true": [
+    "",
+    0
+   ],
+   "vtysh -c \"show running-config\"": [
+    "Building configuration...\n\nCurrent configuration:\n!\nfrr version 10.3\nfrr defaults traditional\nhostname hc_dns1\nlog file /var/log/frr/frr.log\nno ip forwarding\nno ipv6 forwarding\nservice integrated-vtysh-config\n!\nrouter ospf\n ospf router-id 10.84.49.2\n network 10.84.49.0/24 area 0\n network 172.16.231.53/32 area 0\nexit\n!\nend\n",
+    0
+   ]
+  },
+  "hc_dns1 2": {
+   "pkill -STOP -x unbound; sleep 7": [
+    "",
+    0
+   ]
+  },
+  "hc_dns1 4": {
+   "pkill -CONT -x unbound": [
+    "",
+    0
+   ]
+  },
+  "hc_dns2 1": {
+   "pkill -CONT -x unbound; pgrep -x unbound >/dev/null || systemctl start unbound; true": [
+    "",
+    0
+   ],
+   "vtysh -c \"show running-config\"": [
+    "Building configuration...\n\nCurrent configuration:\n!\nfrr version 10.3\nfrr defaults traditional\nhostname hc_dns2\nlog file /var/log/frr/frr.log\nno ip forwarding\nno ipv6 forwarding\nservice integrated-vtysh-config\n!\nrouter ospf\n ospf router-id 10.84.50.2\n network 10.84.50.0/24 area 0\n network 172.16.231.53/32 area 0\nexit\n!\nend\n",
+    0
+   ]
+  },
+  "hc_dns2 4": {
+   "systemctl stop unbound; sleep 8": [
+    "",
+    0
+   ]
+  },
+  "hc_dns2 6": {
+   "systemctl start unbound; sleep 8": [
+    "",
+    -1
+   ]
+  },
+  "hc_r1 1": {
+   "vtysh -c \"show running-config\"": [
+    "Building configuration...\n\nCurrent configuration:\n!\nfrr version 10.3\nfrr defaults traditional\nhostname hc_r1\nlog file /var/log/frr/frr.log\nno ipv6 forwarding\nservice integrated-vtysh-config\n!\nrouter ospf\n ospf router-id 10.84.63.1\n network 10.84.48.0/30 area 0\n network 10.84.49.0/24 area 0\n network 10.84.63.1/32 area 0\nexit\n!\nend\n",
+    0
+   ]
+  },
+  "hc_r1 3": {
+   "dig +time=1 +tries=1 +short @172.16.231.53 id.server CH TXT 2>&1": [
+    ";; communications error to 172.16.231.53#53: timed out\n;; no servers could be reached\n",
+    9
+   ],
+   "ip -j route": [
+    "[{\"dst\":\"10.84.48.0/30\",\"dev\":\"eth1\",\"protocol\":\"kernel\",\"scope\":\"link\",\"prefsrc\":\"10.84.48.1\",\"flags\":[]},{\"dst\":\"10.84.49.0/24\",\"dev\":\"eth0\",\"protocol\":\"kernel\",\"scope\":\"link\",\"prefsrc\":\"10.84.49.1\",\"flags\":[]},{\"dst\":\"10.84.50.0/24\",\"nhid\":12,\"gateway\":\"10.84.48.2\",\"dev\":\"eth1\",\"protocol\":\"ospf\",\"metric\":20,\"flags\":[]},{\"dst\":\"10.84.63.2\",\"nhid\":12,\"gateway\":\"10.84.48.2\",\"dev\":\"eth1\",\"protocol\":\"ospf\",\"metric\":20,\"flags\":[]},{\"dst\":\"172.16.231.53\",\"nhid\":14,\"gateway\":\"10.84.49.2\",\"dev\":\"eth0\",\"protocol\":\"ospf\",\"metric\":20,\"flags\":[]}]\n",
+    0
+   ]
+  },
+  "hc_r1 5": {
+   "dig +time=1 +tries=1 +short @172.16.231.53 id.server CH TXT 2>&1": [
+    "\"hc_dns1\"\n",
+    0
+   ],
+   "ip -j route": [
+    "[{\"dst\":\"10.84.48.0/30\",\"dev\":\"eth1\",\"protocol\":\"kernel\",\"scope\":\"link\",\"prefsrc\":\"10.84.48.1\",\"flags\":[]},{\"dst\":\"10.84.49.0/24\",\"dev\":\"eth0\",\"protocol\":\"kernel\",\"scope\":\"link\",\"prefsrc\":\"10.84.49.1\",\"flags\":[]},{\"dst\":\"10.84.50.0/24\",\"nhid\":12,\"gateway\":\"10.84.48.2\",\"dev\":\"eth1\",\"protocol\":\"ospf\",\"metric\":20,\"flags\":[]},{\"dst\":\"10.84.63.2\",\"nhid\":12,\"gateway\":\"10.84.48.2\",\"dev\":\"eth1\",\"protocol\":\"ospf\",\"metric\":20,\"flags\":[]},{\"dst\":\"172.16.231.53\",\"nhid\":14,\"gateway\":\"10.84.49.2\",\"dev\":\"eth0\",\"protocol\":\"ospf\",\"metric\":20,\"flags\":[]}]\n",
+    0
+   ]
+  },
+  "hc_r2 1": {
+   "vtysh -c \"show running-config\"": [
+    "Building configuration...\n\nCurrent configuration:\n!\nfrr version 10.3\nfrr defaults traditional\nhostname hc_r2\nlog file /var/log/frr/frr.log\nno ipv6 forwarding\nservice integrated-vtysh-config\n!\nrouter ospf\n ospf router-id 10.84.63.2\n network 10.84.48.0/30 area 0\n network 10.84.50.0/24 area 0\n network 10.84.63.2/32 area 0\nexit\n!\nend\n",
+    0
+   ]
+  },
+  "hc_r2 5": {
+   "dig +time=1 +tries=1 +short @172.16.231.53 id.server CH TXT 2>&1": [
+    ";; communications error to 172.16.231.53#53: connection refused\n;; no servers could be reached\n",
+    9
+   ],
+   "ip -j route": [
+    "[{\"dst\":\"10.84.48.0/30\",\"dev\":\"eth1\",\"protocol\":\"kernel\",\"scope\":\"link\",\"prefsrc\":\"10.84.48.2\",\"flags\":[]},{\"dst\":\"10.84.49.0/24\",\"nhid\":11,\"gateway\":\"10.84.48.1\",\"dev\":\"eth1\",\"protocol\":\"ospf\",\"metric\":20,\"flags\":[]},{\"dst\":\"10.84.50.0/24\",\"dev\":\"eth0\",\"protocol\":\"kernel\",\"scope\":\"link\",\"prefsrc\":\"10.84.50.1\",\"flags\":[]},{\"dst\":\"10.84.63.1\",\"nhid\":11,\"gateway\":\"10.84.48.1\",\"dev\":\"eth1\",\"protocol\":\"ospf\",\"metric\":20,\"flags\":[]},{\"dst\":\"172.16.231.53\",\"nhid\":13,\"gateway\":\"10.84.50.2\",\"dev\":\"eth0\",\"protocol\":\"ospf\",\"metric\":20,\"flags\":[]}]\n",
+    0
+   ]
+  },
+  "hc_r2 7": {
+   "dig +time=1 +tries=1 +short @172.16.231.53 id.server CH TXT 2>&1": [
+    "\"hc_dns2\"\n",
+    0
+   ],
+   "ip -j route": [
+    "[{\"dst\":\"10.84.48.0/30\",\"dev\":\"eth1\",\"protocol\":\"kernel\",\"scope\":\"link\",\"prefsrc\":\"10.84.48.2\",\"flags\":[]},{\"dst\":\"10.84.49.0/24\",\"nhid\":11,\"gateway\":\"10.84.48.1\",\"dev\":\"eth1\",\"protocol\":\"ospf\",\"metric\":20,\"flags\":[]},{\"dst\":\"10.84.50.0/24\",\"dev\":\"eth0\",\"protocol\":\"kernel\",\"scope\":\"link\",\"prefsrc\":\"10.84.50.1\",\"flags\":[]},{\"dst\":\"10.84.63.1\",\"nhid\":11,\"gateway\":\"10.84.48.1\",\"dev\":\"eth1\",\"protocol\":\"ospf\",\"metric\":20,\"flags\":[]},{\"dst\":\"172.16.231.53\",\"nhid\":13,\"gateway\":\"10.84.50.2\",\"dev\":\"eth0\",\"protocol\":\"ospf\",\"metric\":20,\"flags\":[]}]\n",
+    0
+   ]
+  },
+  "near_dns1 1": {
+   "vtysh -c \"show ip ospf\"": [
+    "",
+    0
+   ],
+   "vtysh -c \"show running-config\"": [
+    "Building configuration...\n\nCurrent configuration:\n!\nfrr version 10.3\nfrr defaults traditional\nhostname near_dns1\nlog file /var/log/frr/frr.log\nno ip forwarding\nno ipv6 forwarding\nservice integrated-vtysh-config\n!\nend\n",
+    0
+   ]
+  },
+  "near_dns2 1": {
+   "vtysh -c \"show ip ospf\"": [
+    "",
+    0
+   ],
+   "vtysh -c \"show running-config\"": [
+    "Building configuration...\n\nCurrent configuration:\n!\nfrr version 10.3\nfrr defaults traditional\nhostname near_dns2\nlog file /var/log/frr/frr.log\nno ip forwarding\nno ipv6 forwarding\nservice integrated-vtysh-config\n!\nend\n",
+    0
+   ]
+  },
+  "near_r1 1": {
+   "dig +time=1 +tries=1 +short @172.16.231.53 id.server CH TXT 2>&1": [
+    ";; UDP setup with 172.16.231.53#53(172.16.231.53) for id.server failed: network unreachable.\n;; no servers could be reached\n",
+    9
+   ],
+   "ip -j route": [
+    "[{\"dst\":\"10.84.16.0/30\",\"dev\":\"eth1\",\"protocol\":\"kernel\",\"scope\":\"link\",\"prefsrc\":\"10.84.16.1\",\"flags\":[]},{\"dst\":\"10.84.16.4/30\",\"nhid\":12,\"gateway\":\"10.84.16.2\",\"dev\":\"eth1\",\"protocol\":\"ospf\",\"metric\":20,\"flags\":[]},{\"dst\":\"10.84.17.0/24\",\"dev\":\"eth0\",\"protocol\":\"kernel\",\"scope\":\"link\",\"prefsrc\":\"10.84.17.1\",\"flags\":[]},{\"dst\":\"10.84.18.0/24\",\"nhid\":12,\"gateway\":\"10.84.16.2\",\"dev\":\"eth1\",\"protocol\":\"ospf\",\"metric\":20,\"flags\":[]},{\"dst\":\"10.84.31.2\",\"nhid\":12,\"gateway\":\"10.84.16.2\",\"dev\":\"eth1\",\"protocol\":\"ospf\",\"metric\":20,\"flags\":[]},{\"dst\":\"10.84.31.3\",\"nhid\":12,\"gateway\":\"10.84.16.2\",\"dev\":\"eth1\",\"protocol\":\"ospf\",\"metric\":20,\"flags\":[]}]\n",
+    0
+   ],
+   "vtysh -c \"show ip ospf neighbor\"": [
+    "\nNeighbor ID     Pri State           Up Time         Dead Time Address         Interface                        RXmtL RqstL DBsmL\n10.84.31.2        1 Full/DR         28.698s           31.297s 10.84.16.2      eth1:10.84.16.1                      0     0     0\n\n",
+    0
+   ],
+   "vtysh -c \"show running-config\"": [
+    "Building configuration...\n\nCurrent configuration:\n!\nfrr version 10.3\nfrr defaults traditional\nhostname near_r1\nlog file /var/log/frr/frr.log\nno ipv6 forwarding\nservice integrated-vtysh-config\n!\nrouter ospf\n ospf router-id 10.84.31.1\n network 10.84.16.0/30 area 0\n network 10.84.17.0/24 area 0\n network 10.84.31.1/32 area 0\nexit\n!\nend\n",
+    0
+   ]
+  },
+  "near_r2 1": {
+   "dig +time=1 +tries=1 +short @172.16.231.53 id.server CH TXT 2>&1": [
+    ";; UDP setup with 172.16.231.53#53(172.16.231.53) for id.server failed: network unreachable.\n;; no servers could be reached\n",
+    9
+   ],
+   "ip -j route": [
+    "[{\"dst\":\"10.84.16.0/30\",\"dev\":\"eth0\",\"protocol\":\"kernel\",\"scope\":\"link\",\"prefsrc\":\"10.84.16.2\",\"flags\":[]},{\"dst\":\"10.84.16.4/30\",\"dev\":\"eth1\",\"protocol\":\"kernel\",\"scope\":\"link\",\"prefsrc\":\"10.84.16.5\",\"flags\":[]},{\"dst\":\"10.84.17.0/24\",\"nhid\":11,\"gateway\":\"10.84.16.1\",\"dev\":\"eth0\",\"protocol\":\"ospf\",\"metric\":20,\"flags\":[]},{\"dst\":\"10.84.18.0/24\",\"nhid\":13,\"gateway\":\"10.84.16.6\",\"dev\":\"eth1\",\"protocol\":\"ospf\",\"metric\":20,\"flags\":[]},{\"dst\":\"10.84.31.1\",\"nhid\":11,\"gateway\":\"10.84.16.1\",\"dev\":\"eth0\",\"protocol\":\"ospf\",\"metric\":20,\"flags\":[]},{\"dst\":\"10.84.31.3\",\"nhid\":13,\"gateway\":\"10.84.16.6\",\"dev\":\"eth1\",\"protocol\":\"ospf\",\"metric\":20,\"flags\":[]}]\n",
+    0
+   ],
+   "vtysh -c \"show running-config\"": [
+    "Building configuration...\n\nCurrent configuration:\n!\nfrr version 10.3\nfrr defaults traditional\nhostname near_r2\nlog file /var/log/frr/frr.log\nno ipv6 forwarding\nservice integrated-vtysh-config\n!\nrouter ospf\n ospf router-id 10.84.31.2\n network 10.84.16.0/30 area 0\n network 10.84.16.4/30 area 0\n network 10.84.31.2/32 area 0\nexit\n!\nend\n",
+    0
+   ]
+  },
+  "near_r3 1": {
+   "dig +time=1 +tries=1 +short @172.16.231.53 id.server CH TXT 2>&1": [
+    ";; UDP setup with 172.16.231.53#53(172.16.231.53) for id.server failed: network unreachable.\n;; no servers could be reached\n",
+    9
+   ],
+   "ip -j route": [
+    "[{\"dst\":\"10.84.16.0/30\",\"nhid\":11,\"gateway\":\"10.84.16.5\",\"dev\":\"eth1\",\"protocol\":\"ospf\",\"metric\":20,\"flags\":[]},{\"dst\":\"10.84.16.4/30\",\"dev\":\"eth1\",\"protocol\":\"kernel\",\"scope\":\"link\",\"prefsrc\":\"10.84.16.6\",\"flags\":[]},{\"dst\":\"10.84.17.0/24\",\"nhid\":11,\"gateway\":\"10.84.16.5\",\"dev\":\"eth1\",\"protocol\":\"ospf\",\"metric\":20,\"flags\":[]},{\"dst\":\"10.84.18.0/24\",\"dev\":\"eth0\",\"protocol\":\"kernel\",\"scope\":\"link\",\"prefsrc\":\"10.84.18.1\",\"flags\":[]},{\"dst\":\"10.84.31.1\",\"nhid\":11,\"gateway\":\"10.84.16.5\",\"dev\":\"eth1\",\"protocol\":\"ospf\",\"metric\":20,\"flags\":[]},{\"dst\":\"10.84.31.2\",\"nhid\":11,\"gateway\":\"10.84.16.5\",\"dev\":\"eth1\",\"protocol\":\"ospf\",\"metric\":20,\"flags\":[]}]\n",
+    0
+   ],
+   "vtysh -c \"show ip ospf neighbor\"": [
+    "\nNeighbor ID     Pri State           Up Time         Dead Time Address         Interface                        RXmtL RqstL DBsmL\n10.84.31.2        1 Full/Backup     23.657s           31.336s 10.84.16.5      eth1:10.84.16.6                      0     0     0\n\n",
+    0
+   ],
+   "vtysh -c \"show running-config\"": [
+    "Building configuration...\n\nCurrent configuration:\n!\nfrr version 10.3\nfrr defaults traditional\nhostname near_r3\nlog file /var/log/frr/frr.log\nno ipv6 forwarding\nservice integrated-vtysh-config\n!\nrouter ospf\n ospf router-id 10.84.31.3\n network 10.84.16.4/30 area 0\n network 10.84.18.0/24 area 0\n network 10.84.31.3/32 area 0\nexit\n!\nend\n",
+    0
+   ]
+  },
+  "ofix_dns1 1": {
+   "vtysh -c \"show ip ospf\"": [
+    " OSPF Routing Process, Router ID: 172.16.231.53\n Supports only single TOS (TOS0) routes\n This implementation conforms to RFC2328\n RFC1583Compatibility flag is disabled\n OpaqueCapability flag is disabled\n Initial SPF scheduling delay 0 millisec(s)\n Minimum hold time between consecutive SPFs 50 millisec(s)\n Maximum hold time between consecutive SPFs 5000 millisec(s)\n Hold time multiplier is currently 1\n SPF algorithm last executed 6.179s ago\n Last SPF duration 21 usecs\n SPF timer is inactive\n LSA minimum interval 5000 msecs\n LSA minimum arrival 1000 msecs\n Write Multiplier set to 20 \n Refresh timer 10 secs\n Maximum multiple paths(ECMP) supported 256\n Administrative distance 110\n Number of external LSA 0. Checksum Sum 0x00000000\n Number of opaque AS LSA 0. Checksum Sum 0x00000000\n Number of areas attached to this router: 1\n Area ID: 0.0.0.0 (Backbone)\n   Number of interfaces in this area: Total: 2, Active: 2\n   Number of fully adjacent neighbors in this area: 1\n   Area has no authentication\n   SPF algorithm executed 7 times\n   Number of LSA 8\n   Number of router LSA 4. Checksum Sum 0x000212ea\n   Number of network LSA 4. Checksum Sum 0x00018579\n   Number of summary LSA 0. Checksum Sum 0x00000000\n   Number of ASBR summary LSA 0. Checksum Sum 0x00000000\n   Number of NSSA LSA 0. Checksum Sum 0x00000000\n   Number of opaque link LSA 0. Checksum Sum 0x00000000\n   Number of opaque area LSA 0. Checksum Sum 0x00000000\n\n\n",
+    0
+   ],
+   "vtysh -c \"show running-config\"": [
+    "Building configuration...\n\nCurrent configuration:\n!\nfrr version 10.3\nfrr defaults traditional\nhostname ofix_dns1\nlog file /var/log/frr/frr.log\nno ip forwarding\nno ipv6 forwarding\nservice integrated-vtysh-config\n!\nrouter ospf\n ospf router-id 172.16.231.53\n network 10.84.65.0/24 area 0\n network 172.16.232.53/32 area 0\nexit\n!\nend\n",
+    0
+   ]
+  },
+  "ofix_dns2 1": {
+   "vtysh -c \"show ip ospf\"": [
+    " OSPF Routing Process, Router ID: 172.16.231.53\n Supports only single TOS (TOS0) routes\n This implementation conforms to RFC2328\n RFC1583Compatibility flag is disabled\n OpaqueCapability flag is disabled\n Initial SPF scheduling delay 0 millisec(s)\n Minimum hold time between consecutive SPFs 50 millisec(s)\n Maximum hold time between consecutive SPFs 5000 millisec(s)\n Hold time multiplier is currently 1\n SPF algorithm last executed 1.193s ago\n Last SPF duration 82 usecs\n SPF timer is inactive\n LSA minimum interval 5000 msecs\n LSA minimum arrival 1000 msecs\n Write Multiplier set to 20 \n Refresh timer 10 secs\n Maximum multiple paths(ECMP) supported 256\n Administrative distance 110\n Number of external LSA 0. Checksum Sum 0x00000000\n Number of opaque AS LSA 0. Checksum Sum 0x00000000\n Number of areas attached to this router: 1\n Area ID: 0.0.0.0 (Backbone)\n   Number of interfaces in this area: Total: 2, Active: 2\n   Number of fully adjacent neighbors in this area: 1\n   Area has no authentication\n   SPF algorithm executed 6 times\n   Number of LSA 8\n   Number of router LSA 4. Checksum Sum 0x000211e9\n   Number of network LSA 4. Checksum Sum 0x00018579\n   Number of summary LSA 0. Checksum Sum 0x00000000\n   Number of ASBR summary LSA 0. Checksum Sum 0x00000000\n   Number of NSSA LSA 0. Checksum Sum 0x00000000\n   Number of opaque link LSA 0. Checksum Sum 0x00000000\n   Number of opaque area LSA 0. Checksum Sum 0x00000000\n\n\n",
+    0
+   ],
+   "vtysh -c \"show running-config\"": [
+    "Building configuration...\n\nCurrent configuration:\n!\nfrr version 10.3\nfrr defaults traditional\nhostname ofix_dns2\nlog file /var/log/frr/frr.log\nno ip forwarding\nno ipv6 forwarding\nservice integrated-vtysh-config\n!\nrouter ospf\n ospf router-id 172.16.231.53\n network 10.84.66.0/24 area 0\n network 172.16.231.53/32 area 0\nexit\n!\nend\n",
+    0
+   ]
+  },
+  "ofix_r1 1": {
+   "dig +time=1 +tries=1 +short @172.16.231.53 id.server CH TXT 2>&1": [
+    ";; communications error to 172.16.231.53#53: connection refused\n;; no servers could be reached\n",
+    9
+   ],
+   "ip -j route": [
+    "[{\"dst\":\"10.84.64.0/30\",\"dev\":\"eth1\",\"protocol\":\"kernel\",\"scope\":\"link\",\"prefsrc\":\"10.84.64.1\",\"flags\":[]},{\"dst\":\"10.84.64.4/30\",\"nhid\":12,\"gateway\":\"10.84.64.2\",\"dev\":\"eth1\",\"protocol\":\"ospf\",\"metric\":20,\"flags\":[]},{\"dst\":\"10.84.65.0/24\",\"dev\":\"eth0\",\"protocol\":\"kernel\",\"scope\":\"link\",\"prefsrc\":\"10.84.65.1\",\"flags\":[]},{\"dst\":\"10.84.66.0/24\",\"nhid\":12,\"gateway\":\"10.84.64.2\",\"dev\":\"eth1\",\"protocol\":\"ospf\",\"metric\":20,\"flags\":[]},{\"dst\":\"10.84.79.2\",\"nhid\":12,\"gateway\":\"10.84.64.2\",\"dev\":\"eth1\",\"protocol\":\"ospf\",\"metric\":20,\"flags\":[]},{\"dst\":\"10.84.79.3\",\"nhid\":12,\"gateway\":\"10.84.64.2\",\"dev\":\"eth1\",\"protocol\":\"ospf\",\"metric\":20,\"flags\":[]},{\"dst\":\"172.16.231.53\",\"nhid\":12,\"gateway\":\"10.84.64.2\",\"dev\":\"eth1\",\"protocol\":\"ospf\",\"metric\":20,\"flags\":[]},{\"dst\":\"172.16.232.53\",\"nhid\":14,\"gateway\":\"10.84.65.2\",\"dev\":\"eth0\",\"protocol\":\"ospf\",\"metric\":20,\"flags\":[]}]\n",
+    0
+   ],
+   "vtysh -c \"show running-config\"": [
+    "Building configuration...\n\nCurrent configuration:\n!\nfrr version 10.3\nfrr defaults traditional\nhostname ofix_r1\nlog file /var/log/frr/frr.log\nno ipv6 forwarding\nservice integrated-vtysh-config\n!\nrouter ospf\n ospf router-id 10.84.79.1\n network 10.84.64.0/30 area 0\n network 10.84.65.0/24 area 0\n network 10.84.79.1/32 area 0\nexit\n!\nend\n",
+    0
+   ]
+  },
+  "ofix_r2 1": {
+   "ip -j route": [
+    "[{\"dst\":\"10.84.64.0/30\",\"dev\":\"eth0\",\"protocol\":\"kernel\",\"scope\":\"link\",\"prefsrc\":\"10.84.64.2\",\"flags\":[]},{\"dst\":\"10.84.64.4/30\",\"dev\":\"eth1\",\"protocol\":\"kernel\",\"scope\":\"link\",\"prefsrc\":\"10.84.64.5\",\"flags\":[]},{\"dst\":\"10.84.65.0/24\",\"nhid\":14,\"gateway\":\"10.84.64.1\",\"dev\":\"eth0\",\"protocol\":\"ospf\",\"metric\":20,\"flags\":[]},{\"dst\":\"10.84.66.0/24\",\"nhid\":11,\"gateway\":\"10.84.64.6\",\"dev\":\"eth1\",\"protocol\":\"ospf\",\"metric\":20,\"flags\":[]},{\"dst\":\"10.84.79.1\",\"nhid\":14,\"gateway\":\"10.84.64.1\",\"dev\":\"eth0\",\"protocol\":\"ospf\",\"metric\":20,\"flags\":[]},{\"dst\":\"10.84.79.3\",\"nhid\":11,\"gateway\":\"10.84.64.6\",\"dev\":\"eth1\",\"protocol\":\"ospf\",\"metric\":20,\"flags\":[]},{\"dst\":\"172.16.232.53\",\"nhid\":14,\"gateway\":\"10.84.64.1\",\"dev\":\"eth0\",\"protocol\":\"ospf\",\"metric\":20,\"flags\":[]}]\n",
+    0
+   ],
+   "vtysh -c \"show running-config\"": [
+    "Building configuration...\n\nCurrent configuration:\n!\nfrr version 10.3\nfrr defaults traditional\nhostname ofix_r2\nlog file /var/log/frr/frr.log\nno ipv6 forwarding\nservice integrated-vtysh-config\n!\nrouter ospf\n ospf router-id 10.84.79.2\n network 10.84.64.0/30 area 0\n network 10.84.64.4/30 area 0\n network 10.84.79.2/32 area 0\n network 172.16.231.53/32 area 0\nexit\n!\nend\n",
+    0
+   ]
+  },
+  "ofix_r3 1": {
+   "dig +time=1 +tries=1 +short @172.16.231.53 id.server CH TXT 2>&1": [
+    ";; communications error to 172.16.231.53#53: connection refused\n;; no servers could be reached\n",
+    9
+   ],
+   "ip -j route": [
+    "[{\"dst\":\"10.84.64.0/30\",\"nhid\":11,\"gateway\":\"10.84.64.5\",\"dev\":\"eth1\",\"protocol\":\"ospf\",\"metric\":20,\"flags\":[]},{\"dst\":\"10.84.64.4/30\",\"dev\":\"eth1\",\"protocol\":\"kernel\",\"scope\":\"link\",\"prefsrc\":\"10.84.64.6\",\"flags\":[]},{\"dst\":\"10.84.65.0/24\",\"nhid\":11,\"gateway\":\"10.84.64.5\",\"dev\":\"eth1\",\"protocol\":\"ospf\",\"metric\":20,\"flags\":[]},{\"dst\":\"10.84.66.0/24\",\"dev\":\"eth0\",\"protocol\":\"kernel\",\"scope\":\"link\",\"prefsrc\":\"10.84.66.1\",\"flags\":[]},{\"dst\":\"10.84.79.1\",\"nhid\":11,\"gateway\":\"10.84.64.5\",\"dev\":\"eth1\",\"protocol\":\"ospf\",\"metric\":20,\"flags\":[]},{\"dst\":\"10.84.79.2\",\"nhid\":11,\"gateway\":\"10.84.64.5\",\"dev\":\"eth1\",\"protocol\":\"ospf\",\"metric\":20,\"flags\":[]},{\"dst\":\"172.16.231.53\",\"nhid\":11,\"gateway\":\"10.84.64.5\",\"dev\":\"eth1\",\"protocol\":\"ospf\",\"metric\":20,\"flags\":[]},{\"dst\":\"172.16.232.53\",\"nhid\":11,\"gateway\":\"10.84.64.5\",\"dev\":\"eth1\",\"protocol\":\"ospf\",\"metric\":20,\"flags\":[]}]\n",
+    0
+   ],
+   "vtysh -c \"show running-config\"": [
+    "Building configuration...\n\nCurrent configuration:\n!\nfrr version 10.3\nfrr defaults traditional\nhostname ofix_r3\nlog file /var/log/frr/frr.log\nno ipv6 forwarding\nservice integrated-vtysh-config\n!\nrouter ospf\n ospf router-id 10.84.79.3\n network 10.84.64.4/30 area 0\n network 10.84.66.0/24 area 0\n network 10.84.79.3/32 area 0\nexit\n!\nend\n",
+    0
+   ]
+  },
+  "prim_dns1 1": {
+   "vtysh -c \"show running-config\"": [
+    "Building configuration...\n\nCurrent configuration:\n!\nfrr version 10.3\nfrr defaults traditional\nhostname prim_dns1\nlog file /var/log/frr/frr.log\nno ip forwarding\nno ipv6 forwarding\nservice integrated-vtysh-config\n!\nrouter ospf\n ospf router-id 10.84.33.2\n network 10.84.33.0/24 area 0\nexit\n!\nend\n",
+    0
+   ]
+  },
+  "prim_dns2 1": {
+   "vtysh -c \"show running-config\"": [
+    "Building configuration...\n\nCurrent configuration:\n!\nfrr version 10.3\nfrr defaults traditional\nhostname prim_dns2\nlog file /var/log/frr/frr.log\nno ip forwarding\nno ipv6 forwarding\nservice integrated-vtysh-config\n!\nrouter ospf\n ospf router-id 10.84.34.2\n network 10.84.34.0/24 area 0\nexit\n!\nend\n",
+    0
+   ]
+  },
+  "prim_r1 1": {
+   "dig +time=1 +tries=1 +short @172.16.231.53 id.server CH TXT 2>&1": [
+    ";; UDP setup with 172.16.231.53#53(172.16.231.53) for id.server failed: network unreachable.\n;; no servers could be reached\n",
+    9
+   ],
+   "ip -j route": [
+    "[{\"dst\":\"10.84.32.0/30\",\"dev\":\"eth1\",\"protocol\":\"kernel\",\"scope\":\"link\",\"prefsrc\":\"10.84.32.1\",\"flags\":[]},{\"dst\":\"10.84.33.0/24\",\"dev\":\"eth0\",\"protocol\":\"kernel\",\"scope\":\"link\",\"prefsrc\":\"10.84.33.1\",\"flags\":[]},{\"dst\":\"10.84.34.0/24\",\"nhid\":11,\"gateway\":\"10.84.32.2\",\"dev\":\"eth1\",\"protocol\":\"ospf\",\"metric\":20,\"flags\":[]},{\"dst\":\"10.84.47.2\",\"nhid\":11,\"gateway\":\"10.84.32.2\",\"dev\":\"eth1\",\"protocol\":\"ospf\",\"metric\":20,\"flags\":[]}]\n",
+    0
+   ],
+   "vtysh -c \"show running-config\"": [
+    "Building configuration...\n\nCurrent configuration:\n!\nfrr version 10.3\nfrr defaults traditional\nhostname prim_r1\nlog file /var/log/frr/frr.log\nno ipv6 forwarding\nservice integrated-vtysh-config\n!\nrouter ospf\n ospf router-id 10.84.47.1\n network 10.84.32.0/30 area 0\n network 10.84.33.0/24 area 0\n network 10.84.47.1/32 area 0\nexit\n!\nend\n",
+    0
+   ]
+  },
+  "prim_r2 1": {
+   "dig +time=1 +tries=1 +short @172.16.231.53 id.server CH TXT 2>&1": [
+    ";; UDP setup with 172.16.231.53#53(172.16.231.53) for id.server failed: network unreachable.\n;; no servers could be reached\n",
+    9
+   ],
+   "vtysh -c \"show ip ospf database external json\"": [
+    "{\n  \"routerId\":\"10.84.47.2\",\n  \"asExternalLinkStates\":[]\n}\n",
+    0
+   ],
+   "vtysh -c \"show ip ospf route\"": [
+    "============ OSPF network routing table ============\nN    10.84.32.0/30         [10] area: 0.0.0.0\n                           directly attached to eth1\nN    10.84.33.0/24         [20] area: 0.0.0.0\n                           via 10.84.32.1, eth1\nN    10.84.34.0/24         [10] area: 0.0.0.0\n                           directly attached to eth0\nN    10.84.47.1/32         [10] area: 0.0.0.0\n                           via 10.84.32.1, eth1\nN    10.84.47.2/32         [0] area: 0.0.0.0\n                           directly attached to lo\n\n============ OSPF router routing table =============\n\n============ OSPF external routing table ===========\n\n\n",
+    0
+   ],
+   "vtysh -c \"show running-config\"": [
+    "Building configuration...\n\nCurrent configuration:\n!\nfrr version 10.3\nfrr defaults traditional\nhostname prim_r2\nlog file /var/log/frr/frr.log\nno ipv6 forwarding\nservice integrated-vtysh-config\n!\nrouter ospf\n ospf router-id 10.84.47.2\n network 10.84.32.0/30 area 0\n network 10.84.34.0/24 area 0\n network 10.84.47.2/32 area 0\nexit\n!\nend\n",
+    0
+   ]
+  },
+  "te_cb 1": {
+   "dig +time=1 +tries=1 +short @198.18.4.53 id.server CH TXT 2>&1": [
+    "\"te_dns2\"\n",
+    0
+   ]
+  },
+  "te_cc 1": {
+   "dig +time=1 +tries=1 +short @198.18.4.53 id.server CH TXT 2>&1": [
+    "\"te_dns3\"\n",
+    0
+   ]
+  },
+  "te_dns1 1": {
+   "vtysh -c \"show running-config\"": [
+    "Building configuration...\n\nCurrent configuration:\n!\nfrr version 10.3\nfrr defaults traditional\nhostname te_dns1\nlog file /var/log/frr/frr.log\nno ip forwarding\nno ipv6 forwarding\nservice integrated-vtysh-config\n!\nip prefix-list ANYCAST seq 10 permit 198.18.4.0/24\n!\nroute-map DENY-ALL deny 10\nexit\n!\nroute-map TO-ISP permit 10\n match ip address prefix-list ANYCAST\nexit\n!\nip route 198.18.4.0/24 blackhole\n!\nrouter bgp 64954\n bgp router-id 10.84.96.14\n neighbor 10.84.96.13 remote-as 65010\n !\n address-family ipv4 unicast\n  network 198.18.4.0/24\n  neighbor 10.84.96.13 route-map DENY-ALL in\n  neighbor 10.84.96.13 route-map TO-ISP out\n exit-address-family\nexit\n!\nend\n",
+    0
+   ]
+  },
+  "te_dns2 1": {
+   "vtysh -c \"show running-config\"": [
+    "Building configuration...\n\nCurrent configuration:\n!\nfrr version 10.3\nfrr defaults traditional\nhostname te_dns2\nlog file /var/log/frr/frr.log\nno ip forwarding\nno ipv6 forwarding\nservice integrated-vtysh-config\n!\nip prefix-list ANYCAST seq 10 permit 198.18.4.0/24\n!\nroute-map DENY-ALL deny 10\nexit\n!\nroute-map TO-ISP permit 10\n match ip address prefix-list ANYCAST\nexit\n!\nip route 198.18.4.0/24 blackhole\n!\nrouter bgp 64954\n bgp router-id 10.84.96.18\n neighbor 10.84.96.17 remote-as 65020\n !\n address-family ipv4 unicast\n  network 198.18.4.0/24\n  neighbor 10.84.96.17 route-map DENY-ALL in\n  neighbor 10.84.96.17 route-map TO-ISP out\n exit-address-family\nexit\n!\nend\n",
+    0
+   ]
+  },
+  "te_dns3 1": {
+   "vtysh -c \"show running-config\"": [
+    "Building configuration...\n\nCurrent configuration:\n!\nfrr version 10.3\nfrr defaults traditional\nhostname te_dns3\nlog file /var/log/frr/frr.log\nno ip forwarding\nno ipv6 forwarding\nservice integrated-vtysh-config\n!\nip prefix-list ANYCAST seq 10 permit 198.18.4.0/24\n!\nroute-map DENY-ALL deny 10\nexit\n!\nroute-map TO-ISP permit 10\n match ip address prefix-list ANYCAST\nexit\n!\nip route 198.18.4.0/24 blackhole\n!\nrouter bgp 64954\n bgp router-id 10.84.96.22\n neighbor 10.84.96.21 remote-as 65030\n !\n address-family ipv4 unicast\n  network 198.18.4.0/24\n  neighbor 10.84.96.21 route-map DENY-ALL in\n  neighbor 10.84.96.21 route-map TO-ISP out\n exit-address-family\nexit\n!\nend\n",
+    0
+   ]
+  },
+  "te_ispa 1": {
+   "vtysh -c \"show bgp ipv4 unicast json\"": [
+    "{\n \"vrfId\": 0,\n \"vrfName\": \"default\",\n \"tableVersion\": 3,\n \"routerId\": \"10.84.111.1\",\n \"defaultLocPrf\": 100,\n \"localAS\": 65010,\n \"routes\": { \"10.84.97.0/24\": [{\"valid\":true,\"bestpath\":true,\"selectionReason\":\"AS Path\",\"pathFrom\":\"external\",\"prefix\":\"10.84.97.0\",\"prefixLen\":24,\"network\":\"10.84.97.0/24\",\"version\":2,\"metric\":0,\"weight\":0,\"peerId\":\"10.84.96.2\",\"path\":\"65020\",\"origin\":\"IGP\",\"nexthops\":[{\"ip\":\"10.84.96.2\",\"hostname\":\"te_ispb\",\"afi\":\"ipv4\",\"used\":true}]},{\"valid\":true,\"pathFrom\":\"external\",\"prefix\":\"10.84.97.0\",\"prefixLen\":24,\"network\":\"10.84.97.0/24\",\"version\":2,\"weight\":0,\"peerId\":\"10.84.96.6\",\"path\":\"65030 65020\",\"origin\":\"IGP\",\"nexthops\":[{\"ip\":\"10.84.96.6\",\"hostname\":\"te_ispc\",\"afi\":\"ipv4\",\"used\":true}]}]\n,\"10.84.98.0/24\": [{\"valid\":true,\"bestpath\":true,\"selectionReason\":\"AS Path\",\"pathFrom\":\"external\",\"prefix\":\"10.84.98.0\",\"prefixLen\":24,\"network\":\"10.84.98.0/24\",\"version\":1,\"metric\":0,\"weight\":0,\"peerId\":\"10.84.96.6\",\"path\":\"65030\",\"origin\":\"IGP\",\"nexthops\":[{\"ip\":\"10.84.96.6\",\"hostname\":\"te_ispc\",\"afi\":\"ipv4\",\"used\":true}]},{\"valid\":true,\"pathFrom\":\"external\",\"prefix\":\"10.84.98.0\",\"prefixLen\":24,\"network\":\"10.84.98.0/24\",\"version\":1,\"weight\":0,\"peerId\":\"10.84.96.2\",\"path\":\"65020 65030\",\"origin\":\"IGP\",\"nexthops\":[{\"ip\":\"10.84.96.2\",\"hostname\":\"te_ispb\",\"afi\":\"ipv4\",\"used\":true}]}]\n,\"198.18.4.0/24\": [{\"valid\":true,\"bestpath\":true,\"selectionReason\":\"AS Path\",\"pathFrom\":\"external\",\"prefix\":\"198.18.4.0\",\"prefixLen\":24,\"network\":\"198.18.4.0/24\",\"version\":3,\"metric\":0,\"weight\":0,\"peerId\":\"10.84.96.14\",\"path\":\"64954\",\"origin\":\"IGP\",\"nexthops\":[{\"ip\":\"10.84.96.14\",\"hostname\":\"te_dns1\",\"afi\":\"ipv4\",\"used\":true}]},{\"valid\":true,\"pathFrom\":\"external\",\"prefix\":\"198.18.4.0\",\"prefixLen\":24,\"network\":\"198.18.4.0/24\",\"version\":3,\"weight\":0,\"peerId\":\"10.84.96.2\",\"path\":\"65020 64954\",\"origin\":\"IGP\",\"nexthops\":[{\"ip\":\"10.84.96.2\",\"hostname\":\"te_ispb\",\"afi\":\"ipv4\",\"used\":true}]},{\"valid\":true,\"pathFrom\":\"external\",\"prefix\":\"198.18.4.0\",\"prefixLen\":24,\"network\":\"198.18.4.0/24\",\"version\":3,\"weight\":0,\"peerId\":\"10.84.96.6\",\"path\":\"65030 64954\",\"origin\":\"IGP\",\"nexthops\":[{\"ip\":\"10.84.96.6\",\"hostname\":\"te_ispc\",\"afi\":\"ipv4\",\"used\":true}]}]\n } , \"totalRoutes\": 3, \"totalPaths\": 7 } \n",
+    0
+   ]
+  },
+  "te_ispb 1": {
+   "vtysh -c \"show bgp ipv4 unicast json\"": [
+    "{\n \"vrfId\": 0,\n \"vrfName\": \"default\",\n \"tableVersion\": 4,\n \"routerId\": \"10.84.111.2\",\n \"defaultLocPrf\": 100,\n \"localAS\": 65020,\n \"routes\": { \"10.84.97.0/24\": [{\"valid\":true,\"bestpath\":true,\"selectionReason\":\"First path received\",\"pathFrom\":\"external\",\"prefix\":\"10.84.97.0\",\"prefixLen\":24,\"network\":\"10.84.97.0/24\",\"version\":1,\"metric\":0,\"weight\":32768,\"peerId\":\"(unspec)\",\"path\":\"\",\"origin\":\"IGP\",\"nexthops\":[{\"ip\":\"0.0.0.0\",\"hostname\":\"te_ispb\",\"afi\":\"ipv4\",\"used\":true}]}]\n,\"10.84.98.0/24\": [{\"valid\":true,\"bestpath\":true,\"selectionReason\":\"AS Path\",\"pathFrom\":\"external\",\"prefix\":\"10.84.98.0\",\"prefixLen\":24,\"network\":\"10.84.98.0/24\",\"version\":2,\"metric\":0,\"weight\":0,\"peerId\":\"10.84.96.10\",\"path\":\"65030\",\"origin\":\"IGP\",\"nexthops\":[{\"ip\":\"10.84.96.10\",\"hostname\":\"te_ispc\",\"afi\":\"ipv4\",\"used\":true}]},{\"valid\":true,\"pathFrom\":\"external\",\"prefix\":\"10.84.98.0\",\"prefixLen\":24,\"network\":\"10.84.98.0/24\",\"version\":2,\"weight\":0,\"peerId\":\"10.84.96.1\",\"path\":\"65010 65030\",\"origin\":\"IGP\",\"nexthops\":[{\"ip\":\"10.84.96.1\",\"hostname\":\"te_ispa\",\"afi\":\"ipv4\",\"used\":true}]}]\n,\"198.18.4.0/24\": [{\"valid\":true,\"bestpath\":true,\"selectionReason\":\"AS Path\",\"pathFrom\":\"external\",\"prefix\":\"198.18.4.0\",\"prefixLen\":24,\"network\":\"198.18.4.0/24\",\"version\":4,\"metric\":0,\"weight\":0,\"peerId\":\"10.84.96.18\",\"path\":\"64954\",\"origin\":\"IGP\",\"nexthops\":[{\"ip\":\"10.84.96.18\",\"hostname\":\"te_dns2\",\"afi\":\"ipv4\",\"used\":true}]},{\"valid\":true,\"pathFrom\":\"external\",\"prefix\":\"198.18.4.0\",\"prefixLen\":24,\"network\":\"198.18.4.0/24\",\"version\":4,\"weight\":0,\"peerId\":\"10.84.96.1\",\"path\":\"65010 64954\",\"origin\":\"IGP\",\"nexthops\":[{\"ip\":\"10.84.96.1\",\"hostname\":\"te_ispa\",\"afi\":\"ipv4\",\"used\":true}]},{\"valid\":true,\"pathFrom\":\"external\",\"prefix\":\"198.18.4.0\",\"prefixLen\":24,\"network\":\"198.18.4.0/24\",\"version\":4,\"weight\":0,\"peerId\":\"10.84.96.10\",\"path\":\"65030 64954\",\"origin\":\"IGP\",\"nexthops\":[{\"ip\":\"10.84.96.10\",\"hostname\":\"te_ispc\",\"afi\":\"ipv4\",\"used\":true}]}]\n } , \"totalRoutes\": 3, \"totalPaths\": 6 } \n",
+    0
+   ]
+  },
+  "te_ispc 1": {
+   "vtysh -c \"show bgp ipv4 unicast 198.18.4.0/24 json\"": [
+    "{\n  \"prefix\":\"198.18.4.0/24\",\n  \"version\":4,\n  \"advertisedTo\":{\n    \"10.84.96.5\":{\n      \"hostname\":\"te_ispa\"\n    },\n    \"10.84.96.9\":{\n      \"hostname\":\"te_ispb\"\n    },\n    \"10.84.96.22\":{\n      \"hostname\":\"te_dns3\"\n    }\n  },\n  \"paths\":[\n    {\n      \"aspath\":{\n        \"string\":\"64954\",\n        \"segments\":[\n          {\n            \"type\":\"as-sequence\",\n            \"list\":[\n              64954\n            ]\n          }\n        ],\n        \"length\":1\n      },\n      \"origin\":\"IGP\",\n      \"metric\":0,\n      \"valid\":true,\n      \"version\":4,\n      \"bestpath\":{\n        \"overall\":true,\n        \"selectionReason\":\"AS Path\"\n      },\n      \"lastUpdate\":{\n        \"epoch\":1796732047,\n        \"string\":\"Tue Dec  8 12:14:07 2026\"\n      },\n      \"nexthops\":[\n        {\n          \"ip\":\"10.84.96.22\",\n          \"hostname\":\"te_dns3\",\n          \"afi\":\"ipv4\",\n          \"metric\":0,\n          \"accessible\":true,\n          \"used\":true\n        }\n      ],\n      \"peer\":{\n        \"peerId\":\"10.84.96.22\",\n        \"routerId\":\"10.84.96.22\",\n        \"hostname\":\"te_dns3\",\n        \"type\":\"external\"\n      }\n    },\n    {\n      \"aspath\":{\n        \"string\":\"65010 64954\",\n        \"segments\":[\n          {\n            \"type\":\"as-sequence\",\n            \"list\":[\n              65010,\n              64954\n            ]\n          }\n        ],\n        \"length\":2\n      },\n      \"origin\":\"IGP\",\n      \"valid\":true,\n      \"version\":4,\n      \"lastUpdate\":{\n        \"epoch\":1796732046,\n        \"string\":\"Tue Dec  8 12:14:06 2026\"\n      },\n      \"nexthops\":[\n        {\n          \"ip\":\"10.84.96.5\",\n          \"hostname\":\"te_ispa\",\n          \"afi\":\"ipv4\",\n          \"metric\":0,\n          \"accessible\":true,\n          \"used\":true\n        }\n      ],\n      \"peer\":{\n        \"peerId\":\"10.84.96.5\",\n        \"routerId\":\"10.84.111.1\",\n        \"hostname\":\"te_ispa\",\n        \"type\":\"external\"\n      }\n    },\n    {\n      \"aspath\":{\n        \"string\":\"65020 64954\",\n        \"segments\":[\n          {\n            \"type\":\"as-sequence\",\n            \"list\":[\n              65020,\n              64954\n            ]\n          }\n        ],\n        \"length\":2\n      },\n      \"origin\":\"IGP\",\n      \"valid\":true,\n      \"version\":4,\n      \"lastUpdate\":{\n        \"epoch\":1796732047,\n        \"string\":\"Tue Dec  8 12:14:07 2026\"\n      },\n      \"nexthops\":[\n        {\n          \"ip\":\"10.84.96.9\",\n          \"hostname\":\"te_ispb\",\n          \"afi\":\"ipv4\",\n          \"metric\":0,\n          \"accessible\":true,\n          \"used\":true\n        }\n      ],\n      \"peer\":{\n        \"peerId\":\"10.84.96.9\",\n        \"routerId\":\"10.84.111.2\",\n        \"hostname\":\"te_ispb\",\n        \"type\":\"external\"\n      }\n    }\n  ]\n}\n",
+    0
+   ],
+   "vtysh -c \"show bgp ipv4 unicast json\"": [
+    "{\n \"vrfId\": 0,\n \"vrfName\": \"default\",\n \"tableVersion\": 4,\n \"routerId\": \"10.84.111.3\",\n \"defaultLocPrf\": 100,\n \"localAS\": 65030,\n \"routes\": { \"10.84.97.0/24\": [{\"valid\":true,\"bestpath\":true,\"selectionReason\":\"AS Path\",\"pathFrom\":\"external\",\"prefix\":\"10.84.97.0\",\"prefixLen\":24,\"network\":\"10.84.97.0/24\",\"version\":2,\"metric\":0,\"weight\":0,\"peerId\":\"10.84.96.9\",\"path\":\"65020\",\"origin\":\"IGP\",\"nexthops\":[{\"ip\":\"10.84.96.9\",\"hostname\":\"te_ispb\",\"afi\":\"ipv4\",\"used\":true}]},{\"valid\":true,\"pathFrom\":\"external\",\"prefix\":\"10.84.97.0\",\"prefixLen\":24,\"network\":\"10.84.97.0/24\",\"version\":2,\"weight\":0,\"peerId\":\"10.84.96.5\",\"path\":\"65010 65020\",\"origin\":\"IGP\",\"nexthops\":[{\"ip\":\"10.84.96.5\",\"hostname\":\"te_ispa\",\"afi\":\"ipv4\",\"used\":true}]}]\n,\"10.84.98.0/24\": [{\"valid\":true,\"bestpath\":true,\"selectionReason\":\"First path received\",\"pathFrom\":\"external\",\"prefix\":\"10.84.98.0\",\"prefixLen\":24,\"network\":\"10.84.98.0/24\",\"version\":1,\"metric\":0,\"weight\":32768,\"peerId\":\"(unspec)\",\"path\":\"\",\"origin\":\"IGP\",\"nexthops\":[{\"ip\":\"0.0.0.0\",\"hostname\":\"te_ispc\",\"afi\":\"ipv4\",\"used\":true}]}]\n,\"198.18.4.0/24\": [{\"valid\":true,\"bestpath\":true,\"selectionReason\":\"AS Path\",\"pathFrom\":\"external\",\"prefix\":\"198.18.4.0\",\"prefixLen\":24,\"network\":\"198.18.4.0/24\",\"version\":4,\"metric\":0,\"weight\":0,\"peerId\":\"10.84.96.22\",\"path\":\"64954\",\"origin\":\"IGP\",\"nexthops\":[{\"ip\":\"10.84.96.22\",\"hostname\":\"te_dns3\",\"afi\":\"ipv4\",\"used\":true}]},{\"valid\":true,\"pathFrom\":\"external\",\"prefix\":\"198.18.4.0\",\"prefixLen\":24,\"network\":\"198.18.4.0/24\",\"version\":4,\"weight\":0,\"peerId\":\"10.84.96.5\",\"path\":\"65010 64954\",\"origin\":\"IGP\",\"nexthops\":[{\"ip\":\"10.84.96.5\",\"hostname\":\"te_ispa\",\"afi\":\"ipv4\",\"used\":true}]},{\"valid\":true,\"pathFrom\":\"external\",\"prefix\":\"198.18.4.0\",\"prefixLen\":24,\"network\":\"198.18.4.0/24\",\"version\":4,\"weight\":0,\"peerId\":\"10.84.96.9\",\"path\":\"65020 64954\",\"origin\":\"IGP\",\"nexthops\":[{\"ip\":\"10.84.96.9\",\"hostname\":\"te_ispb\",\"afi\":\"ipv4\",\"used\":true}]}]\n } , \"totalRoutes\": 3, \"totalPaths\": 6 } \n",
+    0
+   ]
+  }
+ },
+ "total": [
+  0.0,
+  6.0
+ ]
+}
