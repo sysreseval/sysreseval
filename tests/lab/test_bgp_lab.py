@@ -1,4 +1,4 @@
-"""The BGP lab (lab/sre/_DRAFT_misc/bgp.py) without Docker: its data, the FRR files of `initial`, the
+"""The BGP lab (lab/sre/bgp.py) without Docker: its data, the FRR files of `initial`, the
 cumulative solve states (solve_partN applies the parts 1 to N, `final` = solve_part8), the parts and their
 points, the cheat answers of each state, the course identical for two instances, and the real outputs of
 evaluations on x04 (Docker, netdev13 1.38, FRR 10.3) replayed through the multi-pass grade() like
@@ -23,7 +23,7 @@ from SRE import params
 _REPO = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(_REPO / 'lib'))
 
-_LAB_PATH = _REPO / 'lab' / 'sre' / '_DRAFT_misc' / 'bgp.py'
+_LAB_PATH = _REPO / 'lab' / 'sre' / 'bgp.py'
 MOCK = _REPO / 'tests' / 'mock_data' / 'bgp'
 
 POINTS = {'part1': 5, 'part2': 11, 'part3': 10, 'part4': 11, 'part5': 7, 'part6': 7, 'part7': 9, 'part8': 8}

@@ -1052,7 +1052,7 @@ class TestBgpRealCaptures:
 # RIP — `show ip rip` and `show ip rip status`
 #
 # The rip_*.txt, iproute_rip_* and ip6route_rip_* fixtures were captured on FRR 9.1.3 in one
-# running instance of lab/sre/_DRAFT_misc/rip.py (2026-11-11): `initial` (r1 and r2 only),
+# running instance of lab/sre/rip.py (2026-11-11): `initial` (r1 and r2 only),
 # `part2` (RIP typed by hand on the four routers with `network ethN`: the rogue speaker of
 # lan3, 10.62.3.54, is believed) and `final` (the reference solution applied on top).
 # ===========================================================================

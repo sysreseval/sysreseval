@@ -1,4 +1,4 @@
-"""The OSPF lab (lab/sre/_DRAFT_misc/ospf.py) without Docker: its eight independent sites (data,
+"""The OSPF lab (lab/sre/ospf.py) without Docker: its eight independent sites (data,
 topology, the configuration `initial` writes, each solve state on its own site only), the texts (the
 course the same for every instance, every machine named with its site's prefix in every language), and
 the real outputs of evaluations on s02 (2026-12-07) replayed through the multi-pass grade() like run_tests() does
@@ -21,7 +21,7 @@ from SRE.common import QuestionType
 _REPO = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(_REPO / 'lib'))
 
-_LAB_PATH = _REPO / 'lab' / 'sre' / '_DRAFT_misc' / 'ospf.py'
+_LAB_PATH = _REPO / 'lab' / 'sre' / 'ospf.py'
 MOCK = _REPO / 'tests' / 'mock_data' / 'ospf'
 
 POINTS = {'part1': 5, 'part2': 9, 'part3': 8, 'part4': 4, 'part5': 7, 'part6': 5, 'part7': 5, 'part8': 3,

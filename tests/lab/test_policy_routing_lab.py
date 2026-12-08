@@ -1,4 +1,4 @@
-"""Offline tests of the policy routing lab (lab/sre/_DRAFT_misc/policy-routing.py): data generation (two
+"""Offline tests of the policy routing lab (lab/sre/policy-routing.py): data generation (two
 ISPs, six sites, the two customers of the VRF site sharing their prefixes), the routes and the rules given
 by `initial` (a default route by ISP1 only, the masquerade of both uplinks, the ingress filter of the
 ISPs, a strict reverse-path filter on r3), the reference solution of `final`, the multi-pass grading
@@ -32,7 +32,7 @@ sys.path.insert(0, str(_REPO / 'src' / 'tools'))
 
 import strip_instructor  # noqa: E402
 
-_LAB_PATH = _REPO / 'lab' / 'sre' / '_DRAFT_misc' / 'policy-routing.py'
+_LAB_PATH = _REPO / 'lab' / 'sre' / 'policy-routing.py'
 _MOCK = _REPO / 'tests' / 'mock_data' / 'policy_routing'
 
 

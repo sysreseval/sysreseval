@@ -1,4 +1,4 @@
-"""Policy routing helpers of the policy routing lab (``lab/sre/_DRAFT_misc/policy-routing.py``):
+"""Policy routing helpers of the policy routing lab (``lab/sre/policy-routing.py``):
 what the other modules do not read yet.
 
 The rules are those of ``wireguard.get_ip_rules`` (``ip -j rule``), the packet marks of nftables

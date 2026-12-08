@@ -1,4 +1,4 @@
-"""Offline tests of the IS-IS lab (lab/sre/_DRAFT_misc/isis.py).
+"""Offline tests of the IS-IS lab (lab/sre/isis.py).
 
 No Docker, no FRR: a model of the six sites (``World``) holds what has been done, as a set of
 features (``bas_r3``, ``lvl_circuits``, ``fix_mtu``...), and renders the outputs the grader reads in
@@ -31,7 +31,7 @@ sys.path.insert(0, str(_REPO / 'src' / 'tools'))
 
 from frr import parse_frr_config, parse_isis_net  # noqa: E402
 
-_LAB_PATH = _REPO / 'lab' / 'sre' / '_DRAFT_misc' / 'isis.py'
+_LAB_PATH = _REPO / 'lab' / 'sre' / 'isis.py'
 
 # what each part configures (the features of the model) and its points
 PARTS = {

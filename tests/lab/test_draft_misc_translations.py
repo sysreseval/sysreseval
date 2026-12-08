@@ -1,4 +1,5 @@
-"""The English (and German) of the labs of lab/sre/_DRAFT_misc.
+"""The English (and German) of the labs of lab/sre/_DRAFT_misc, and of those that left it for lab/sre
+(`PUBLISHED_LABS`).
 
 The labs are written in French (`tr = make_tr('fr')`) and translated in the `_TRANSLATIONS['en']` dict
 at the end of each file; the labs of `GERMAN_LABS` (the Routing group of titles.json) have a
@@ -42,9 +43,12 @@ sys.path.insert(0, str(_REPO / 'src' / 'tools'))
 import check_sre_translations as cst  # noqa: E402
 
 _DIR = _REPO / 'lab' / 'sre' / '_DRAFT_misc'
+# the labs of the directory moved to lab/sre (2026-12-08), still held to the same rules
+_PUBLISHED_DIR = _REPO / 'lab' / 'sre'
+PUBLISHED_LABS = ('bgp.py', 'isis.py', 'ospf.py', 'policy-routing.py', 'rip.py')
 # the labs written in French first; those written in English first (`make_tr('en')`, with or without their
 # French yet) have their own checks: tests/lab/test_draft_misc_english_first.py
-LABS = sorted(p.name for p in _DIR.glob('*.py')
+LABS = sorted(p.name for p in [*_DIR.glob('*.py'), *(_PUBLISHED_DIR / name for name in PUBLISHED_LABS)]
               if not re.search(r'''^default_language = ['"]en['"]''', p.read_text(), re.M))
 
 _PLACEHOLDER_RE = re.compile(
@@ -56,15 +60,19 @@ _FRENCH_RE = re.compile(r"[éèêàùçôîâûœÉÈÀÇ]|\b(?:les|des|une|est|
 # two of the commonest English words: a German text equal to such an English one was not translated
 _ENGLISH_RE = re.compile(r"\b(?:the|and|with|which|this|that|are|is|of|to|for|when|from)\b")
 
-# the labs translated in German too: the Routing group of titles.json
+# the labs translated in German too: the Routing group of titles.json (of both directories)
 GERMAN_LABS = ('anycast.py', 'bgp-scaling.py', 'bgp-security.py', 'bgp.py', 'isis-ipv6-sr-bfd.py', 'isis.py',
                'multicast.py', 'ospf.py', 'ospfv3-bgp-ipv6.py', 'policy-routing.py', 'redistribution.py', 'rip.py')
 LANGUAGE_PAIRS = ([pytest.param(name, 'en', id=f'{name}-en') for name in LABS]
                   + [pytest.param(name, 'de', id=f'{name}-de') for name in LABS if name in GERMAN_LABS])
 
 
+def _path(name):
+    return (_PUBLISHED_DIR if name in PUBLISHED_LABS else _DIR) / name
+
+
 def _tree(name):
-    return ast.parse((_DIR / name).read_text())
+    return ast.parse(_path(name).read_text())
 
 
 def _call_name(node):
@@ -232,7 +240,7 @@ def _placeholders(text):
 def _built(name, tmp_pub_dir):
     """(module, net_scheme, grade) of the lab *name*: default data, `initial`, one grade() pass in
     instructor mode."""
-    spec = importlib.util.spec_from_file_location(f"draft_misc_{re.sub(r'\W', '_', name[:-3])}", _DIR / name)
+    spec = importlib.util.spec_from_file_location(f"draft_misc_{re.sub(r'\W', '_', name[:-3])}", _path(name))
     module = importlib.util.module_from_spec(spec)
     with contextlib.redirect_stdout(io.StringIO()), lab_module_as_srelab(module):
         spec.loader.exec_module(module)

@@ -6,7 +6,6 @@
     "anycast.py": 235,
     "bgp-scaling.py": 115,
     "bgp-security.py": 116,
-    "bgp.py": 46,
     "bridge.py": 9,
     "dns2.py": 65,
     "docker-compose.py": 177,
@@ -16,7 +15,6 @@
     "ipsec.py": 53,
     "ipv6.py": 22,
     "isis-ipv6-sr-bfd.py": 101,
-    "isis.py": 138,
     "kubernetes.py": 457,
     "lacp-lldp.py": 18,
     "lan-attacks.py": 7,
@@ -42,14 +40,11 @@
     "ntp.py": 13,
     "openvpn.py": 42,
     "openvswitch.py": 26,
-    "ospf.py": 158,
     "ospfv3-bgp-ipv6.py": 210,
-    "policy-routing.py": 21,
     "prometheus.py": 58,
     "quic.py": 52,
     "redistribution.py": 164,
     "reverse-proxy.py": 45,
-    "rip.py": 144,
     "rsyslog.py": 43,
     "scan-hardening.py": 61,
     "sdn1.py": 28,
@@ -102,11 +97,6 @@
       "de",
       "en"
     ],
-    "bgp.py": [
-      "fr",
-      "de",
-      "en"
-    ],
     "bridge.py": [
       "fr",
       "en"
@@ -140,11 +130,6 @@
       "en"
     ],
     "isis-ipv6-sr-bfd.py": [
-      "fr",
-      "de",
-      "en"
-    ],
-    "isis.py": [
       "fr",
       "de",
       "en"
@@ -249,17 +234,7 @@
       "fr",
       "en"
     ],
-    "ospf.py": [
-      "fr",
-      "de",
-      "en"
-    ],
     "ospfv3-bgp-ipv6.py": [
-      "fr",
-      "de",
-      "en"
-    ],
-    "policy-routing.py": [
       "fr",
       "de",
       "en"
@@ -279,11 +254,6 @@
     ],
     "reverse-proxy.py": [
       "fr",
-      "en"
-    ],
-    "rip.py": [
-      "fr",
-      "de",
       "en"
     ],
     "rsyslog.py": [
@@ -354,9 +324,6 @@
       "fr",
       "en"
     ]
-  },
-  "@save_restore": {
-    "isis.py": true
   },
   "@subtitle linux-admin": {
     "en": "Linux system administration",
@@ -434,30 +401,10 @@
     "en": "Routing",
     "fr": "Routage"
   },
-  "rip.py": {
-    "de": "RIP: dynamisches Routing",
-    "en": "RIP: dynamic routing",
-    "fr": "RIP : routage dynamique"
-  },
-  "ospf.py": {
-    "de": "OSPF: dynamisches Routing",
-    "en": "OSPF: dynamic routing",
-    "fr": "OSPF : routage dynamique"
-  },
-  "isis.py": {
-    "de": "IS-IS: dynamisches Routing",
-    "en": "IS-IS: dynamic routing",
-    "fr": "IS-IS : routage dynamique"
-  },
   "isis-ipv6-sr-bfd.py": {
     "de": "IS-IS: IPv6-Multi-Topologie, Segment Routing und BFD",
     "en": "IS-IS: IPv6 multi-topology, segment routing and BFD",
     "fr": "IS-IS : IPv6 multi-topologie, segment routing et BFD"
-  },
-  "bgp.py": {
-    "de": "BGP: Inter-Domain-Routing",
-    "en": "BGP: inter-domain routing",
-    "fr": "BGP : routage inter-domaine"
   },
   "ospfv3-bgp-ipv6.py": {
     "de": "OSPFv3 und BGP: IPv6-Routing",
@@ -488,11 +435,6 @@
     "de": "IP-Multicast: IGMP, PIM und MSDP",
     "en": "IP multicast: IGMP, PIM and MSDP",
     "fr": "Multicast IP : IGMP, PIM et MSDP"
-  },
-  "policy-routing.py": {
-    "de": "Policy Routing: ip rule, zwei Internetanbieter und VRF",
-    "en": "Policy routing: ip rule, two ISPs and VRFs",
-    "fr": "Routage par politique : ip rule, deux fournisseurs d'accès et VRF"
   },
   "@subtitle mpls-overlays-sdn": {
     "en": "MPLS, overlays and SDN",

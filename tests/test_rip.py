@@ -518,7 +518,7 @@ class TestReaders:
 
 
 # ===========================================================================
-# captures of a running instance of lab/sre/_DRAFT_misc/rip.py (FRR 9.1.3, 2026-11-11)
+# captures of a running instance of lab/sre/rip.py (FRR 9.1.3, 2026-11-11)
 # ===========================================================================
 
 FIXTURES = Path(__file__).parent / 'mock_data' / 'rip'

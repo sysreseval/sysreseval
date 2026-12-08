@@ -1,4 +1,4 @@
-"""Offline tests of the RIP lab (lab/sre/_DRAFT_misc/rip.py): nine sites, one per part.
+"""Offline tests of the RIP lab (lab/sre/rip.py): nine sites, one per part.
 
 No Docker and no FRR: a small model of the sites (``World``) interprets the FRR configuration the lab itself
 writes — the frr.conf files of the ``initial`` state, then the vtysh sessions of any other state (``final``,
@@ -32,7 +32,7 @@ import rip_probe  # noqa: E402
 from frr import parse_kernel_routes, parse_rip_routes, parse_rip_status  # noqa: E402
 from rip import RIP_PROBE_PATH, rip_window  # noqa: E402
 
-_LAB_PATH = _REPO / 'lab' / 'sre' / '_DRAFT_misc' / 'rip.py'
+_LAB_PATH = _REPO / 'lab' / 'sre' / 'rip.py'
 _MOCK_DIR = _REPO / 'tests' / 'mock_data' / 'rip'
 DEFAULT = '0.0.0.0/0'
 INFINITY = 16
