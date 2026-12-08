@@ -1,3 +1,15 @@
+sysreseval (0.23.1-1) unstable; urgency=medium
+
+  * 1. New labs for students: rip, ospf, isis, bgp and policy-routing (French,
+    English, German). Stop running projects of these drafts before updating.
+  * 2. Save / restore is now allowed for ssh2 and isis.
+  * 3. Pool page: a new X11 column shows whether each host gives its projects a
+    virtual desktop
+  * Lab authoring: lib/state_helpers.py can now keep interface addresses across
+    save / restore (addresses=).
+
+ -- emotchane <emmanuel.motchane@gmail.com>  Tue, 08 Dec 2026 14:11:53 +0100
+
 sysreseval (0.23.0-1) unstable; urgency=medium
 
   * 1. New labs for students: nftables-filter1, nftables-filter2, nftables-nat,
