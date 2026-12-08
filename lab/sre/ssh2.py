@@ -32,6 +32,12 @@ at 0.
 Every machine runs the default image ``base13`` (OpenSSH 10.0).  ``/run/systemd/system`` is
 created so that ``service ssh …`` goes through the ``systemctl`` of the image: mixing
 ``service ssh restart`` and ``systemctl restart ssh`` otherwise leaves a dead sshd (seen live).
+
+Save / restore is allowed, the save file encrypted (``save_key``: ``Data`` holds the answers of the forms).
+``save`` records the owners and modes of the directories of every machine; ``restore`` brings back the
+addresses, the NAT of ``homegw``, ``/etc/hosts``, those owners and modes, then sshd, rsyslog and nginx.  The
+students' processes are not kept: their tunnels (parts 2 to 4) and their master connection (bonus) are to be
+reopened, 16 points and 2 of bonus until then.
 """
 
 import random
@@ -43,7 +49,7 @@ from typing import Dict, List, Optional
 from SRE.lib_sre import Data0, NetScheme0, Grade0, sre_state, make_tr, no_tr, instructor, info_subtitle, info_toc
 from ips import random_ipv4networks, random_ipv4s
 from net_config import set_net_config_entry, set_ip_forward, set_ipv6_forward
-from state_helpers import create_user, change_password
+from state_helpers import create_user, change_password, restore_directories, save_directories
 from ssh import (
     config_value,
     eval_ssh_public_key_in_authorized_keys,
@@ -78,6 +84,13 @@ record_sessions = False
 # "bind [::1]:P: Cannot assign requested address" and every -R logged it on the server.  No IPv6 address
 # beyond the loopback and the link-local ones; forwarding off (initial).
 ipv6 = True
+# Save / restore: save() records the owners and modes of the directories, restore() brings back the
+# environment of the lab (addresses, NAT, /etc/hosts, daemons); the students' tunnels are theirs to reopen.
+allow_save_restore = True
+# The save file is encrypted: Data holds the answers of the forms (the secrets), the root password and the
+# reference keys, which a student could read, or change before restoring, in a clear save file.  Never change
+# it: the saves made with another key no longer restore.
+save_key = "95ce00ee1a62cafec37d10e09195f33904e7c59aa216ad1f"
 
 PUBLIC_DOMAIN = "example.net"
 CORP_DOMAIN = "corp.lan"
@@ -985,11 +998,11 @@ et se rattache au maître s'il y en a un.
         self.cmd("laptop", "sleep 2; su - admin -c 'ssh -O check relay >/dev/null 2>&1 || "
                            "ssh -o BatchMode=yes relay true' >/dev/null 2>&1; true", step=2, timeout=60)
 
-    # -- states --------------------------------------------------------------------------------
+    # -- what initial() and restore() both set up (a save keeps neither the kernel state, nor /etc/hosts
+    #    and /etc/resolv.conf, nor the processes) ----------------------------------------------
 
-    @sre_state(user_allowed=False)
-    def initial(self):
-        d = self.data
+    def _network(self):
+        """The addresses, the forwarding and the names of every machine."""
         for m, nc in self.net_config.items():
             set_net_config_entry(net_scheme=self, machine_name=m, nc_entry=nc)
             set_ip_forward(net_scheme=self, machine_name=m, ip_forward=(m == "homegw"))
@@ -997,6 +1010,27 @@ et se rattache au maître s'il y en a un.
             set_ipv6_forward(net_scheme=self, machine_name=m, ipv6_forward=False)
             self.file(m, "/etc/hosts", self.hosts_content(m))
             self.file(m, "/etc/resolv.conf", "")
+
+    def _home_nat(self):
+        """homegw: the NAT of the house."""
+        self.cmd("homegw", "nft add table ip nat; "
+                           "nft 'add chain ip nat postrouting { type nat hook postrouting priority 100; }'; "
+                           "nft add rule ip nat postrouting oifname eth0 masquerade")
+
+    def _start_daemons(self, step: int):
+        """sshd and rsyslog everywhere, the three web servers; once every file is in place."""
+        for m in self.net_config:
+            self.cmd(m, f"systemctl start rsyslog {SYSTEMCTL_QUIET}; systemctl start ssh {SYSTEMCTL_QUIET}; true",
+                     step=step)
+        for m in ("intranet", "db", "nas"):
+            self.cmd(m, f"systemctl start nginx {SYSTEMCTL_QUIET}; true", step=step)
+
+    # -- states --------------------------------------------------------------------------------
+
+    @sre_state(user_allowed=False)
+    def initial(self):
+        d = self.data
+        self._network()
         for m in self.net_config:
             # `service` goes through the systemctl of the image; new host keys for each machine
             self.cmd(m, "mkdir -p /run/systemd/system; rm -f /etc/ssh/ssh_host_*; ssh-keygen -A >/dev/null; "
@@ -1021,10 +1055,7 @@ et se rattache au maître s'il y en a un.
         # ops: the hardening that breaks the jump to vault (part 1)
         self.sshd_drop_in("ops", "50-hardening", "# hardening of the jump host\nAllowTcpForwarding no\n"
                                                   "X11Forwarding no\n")
-        # homegw: the NAT of the house
-        self.cmd("homegw", "nft add table ip nat; "
-                           "nft 'add chain ip nat postrouting { type nat hook postrouting priority 100; }'; "
-                           "nft add rule ip nat postrouting oifname eth0 masquerade")
+        self._home_nat()
         # the web servers
         for m, site in self.nginx_sites().items():
             self.cmd(m, "rm -f /etc/nginx/sites-enabled/default")
@@ -1035,12 +1066,35 @@ et se rattache au maître s'il y en a un.
         self.cmd("probe", f"install -d -m 700 {PROBE_DIR}")
         self.file("probe", PROBE_BACKUP_KEY, d.backup_key, permissions=0o600)
         self.file("probe", PROBE_ASKPASS, f"#!/bin/sh\necho '{d.upload_password}'\n", permissions=0o700)
-        # the daemons, once every file is in place
+        self._start_daemons(step=2)
+
+    @sre_state(user_allowed=False)
+    def save(self):
+        """The owners and modes of the directories of every machine: a save keeps them only for a
+        directory that holds no changed path, the others come back owned by root, mode 755 (the homes
+        and their .ssh, ~admin/ca, the incoming directory of upload's chroot): admin could no longer
+        write in its home, upload in incoming."""
         for m in self.net_config:
-            self.cmd(m, f"systemctl start rsyslog {SYSTEMCTL_QUIET}; systemctl start ssh {SYSTEMCTL_QUIET}; true",
-                     step=2)
-        for m in ("intranet", "db", "nas"):
-            self.cmd(m, f"systemctl start nginx {SYSTEMCTL_QUIET}; true", step=2)
+            save_directories(self, m)
+
+    @sre_state(user_allowed=False)
+    def restore(self):
+        """Step 1: the addresses, the forwarding, /etc/hosts and /etc/resolv.conf, /run/systemd/system
+        (/run is not saved: without it `service ssh` and `systemctl … ssh` no longer mix), the NAT of
+        homegw, the owners and modes of the directories recorded by save().  Step 2: sshd, rsyslog and
+        nginx.  Everything else is in the saved files: host keys (known_hosts stays valid), accounts,
+        keys, certificates, configurations, journals.
+
+        Not kept: the processes of the students, i.e. the tunnels of parts 2 to 4 (16 points) and the
+        master connection of the bonus (2 points): they reopen them.  sshd starts again, so a server
+        configuration written but not reloaded at the time of the save is applied."""
+        self._network()
+        for m in self.net_config:
+            self.cmd(m, "mkdir -p /run/systemd/system")
+        self._home_nat()
+        for m in self.net_config:
+            restore_directories(self, m)
+        self._start_daemons(step=2)
 
     @sre_state(user_allowed=False,
                description=tr("Partie 1 : solution (clé, ~/.ssh/config, ops corrigé, vault)",
@@ -1351,6 +1405,8 @@ Vous êtes `admin` (mot de passe `admin`) sur votre poste **`laptop`**, sur Inte
 
 - Les tunnels doivent être **ouverts au moment de l'évaluation** : lancez-les en arrière-plan
   (`ssh -f -N …`) et laissez-les tourner.
+- Une sauvegarde du projet garde les fichiers, pas les processus : après une restauration, relancez vos
+  tunnels et votre connexion maîtresse.
 - Après avoir modifié la configuration d'un serveur : `sudo sshd -t && sudo systemctl reload ssh`
   (section @@ref:sshd-config@@). Les connexions ouvertes ne sont pas coupées.
 - Les parties sont indépendantes : faites-les dans l'ordre que vous voulez.
@@ -1379,6 +1435,9 @@ référence : ils remplacent `~admin/.ssh/id_ed25519` et les CA de `~admin/ca` s
   `service` passe par le `systemctl` de l'image) ; dans une image sans ce répertoire, mélanger les deux
   laisse un sshd mort.
 - Le bonus de révocation suppose la CA des utilisateurs de la partie 6 installée sur `bastion`.
+- Sauvegarde et restauration : le projet restauré retrouve ses fichiers (clés, certificats, configurations,
+  journaux), ses adresses et ses démons, mais pas les processus des étudiants : les tunnels des parties 2 à 4
+  (16 points) et la connexion maîtresse du bonus (2 points) sont à relancer.
 """).format(root_password=d.root_password, sysop_password=d.sysop_password, upload_password=d.upload_password,
             hardening=OPS_HARDENING, probe=d.ip("probe"))
             ),
@@ -2893,6 +2952,8 @@ Vous êtes `admin` (mot de passe `admin`) sur votre poste **`laptop`**, sur Inte
 
 - Les tunnels doivent être **ouverts au moment de l'évaluation** : lancez-les en arrière-plan
   (`ssh -f -N …`) et laissez-les tourner.
+- Une sauvegarde du projet garde les fichiers, pas les processus : après une restauration, relancez vos
+  tunnels et votre connexion maîtresse.
 - Après avoir modifié la configuration d'un serveur : `sudo sshd -t && sudo systemctl reload ssh`
   (section @@ref:sshd-config@@). Les connexions ouvertes ne sont pas coupées.
 - Les parties sont indépendantes : faites-les dans l'ordre que vous voulez.
@@ -2935,6 +2996,8 @@ You are `admin` (password `admin`) on your host **`laptop`**, on the Internet. T
 
 - The tunnels must be **open at the time of the evaluation**: start them in the background
   (`ssh -f -N …`) and leave them running.
+- A save of the project keeps files, not processes: after a restore, start your tunnels and your master
+  connection again.
 - After changing the configuration of a server: `sudo sshd -t && sudo systemctl reload ssh`
   (section @@ref:sshd-config@@). Open connections are not cut.
 - The parts are independent: do them in any order you like.
@@ -2958,6 +3021,9 @@ référence : ils remplacent `~admin/.ssh/id_ed25519` et les CA de `~admin/ca` s
   `service` passe par le `systemctl` de l'image) ; dans une image sans ce répertoire, mélanger les deux
   laisse un sshd mort.
 - Le bonus de révocation suppose la CA des utilisateurs de la partie 6 installée sur `bastion`.
+- Sauvegarde et restauration : le projet restauré retrouve ses fichiers (clés, certificats, configurations,
+  journaux), ses adresses et ses démons, mais pas les processus des étudiants : les tunnels des parties 2 à 4
+  (16 points) et la connexion maîtresse du bonus (2 points) sont à relancer.
 """: """
 **For the instructor.** Each question ends with its solution, computed for this instance. The
 states `solve_part1` to `solve_part7` and `solve_bonus` apply the solution of one part, `final`
@@ -2975,6 +3041,9 @@ keys: they replace `~admin/.ssh/id_ed25519` and the CAs of `~admin/ca` on `lapto
   `service` goes through the `systemctl` of the image); in an image without this directory, mixing the two
   leaves a dead sshd.
 - The revocation bonus assumes that the user CA of part 6 is installed on `bastion`.
+- Save and restore: the restored project gets back its files (keys, certificates, configurations, logs),
+  its addresses and its daemons, but not the processes of the students: the tunnels of parts 2 to 4
+  (16 points) and the master connection of the bonus (2 points) must be started again.
 """,
     "Partie 1 — ~/.ssh/config et rebonds": "Part 1 — ~/.ssh/config and jump hosts",
     "Rebondir jusqu'à vault": "Jumping to vault",

@@ -1,6 +1,6 @@
 """Offline tests of the SSH 2 lab (lab/sre/ssh2.py): the data (keys, ports, secrets), the
 topology and the names each machine knows, the state ops (``initial``, the ``solve_*`` states and
-``final``, every command on one line), the multi-pass grading contract, the instructor texts, the
+``final``, ``save`` / ``restore``, every command on one line), the multi-pass grading contract, the instructor texts, the
 numbered course, the stripped lab file and the English identifiers.
 
 The archives of tests/mock_data/ssh2/lab/ are real evaluations of running projects (s15, 2026-11-25):
@@ -33,6 +33,7 @@ sys.path.insert(0, str(_REPO / 'lib'))
 sys.path.insert(0, str(_REPO / 'src' / 'tools'))
 
 import ssh as ssh_lib  # noqa: E402
+import state_helpers  # noqa: E402
 
 _LAB_PATH = _REPO / 'lab' / 'sre' / 'ssh2.py'
 _ARCHIVES = _REPO / 'tests' / 'mock_data' / 'ssh2' / 'lab'
@@ -282,7 +283,8 @@ class TestStates:
             assert ipv4 in _cmds(ops, 1, m)
 
     @pytest.mark.parametrize('state', ['initial', 'final', 'solve_part1', 'solve_part2', 'solve_part3',
-                                       'solve_part4', 'solve_part5', 'solve_part6', 'solve_part7', 'solve_bonus'])
+                                       'solve_part4', 'solve_part5', 'solve_part6', 'solve_part7', 'solve_bonus',
+                                       'save', 'restore'])
     def test_commands_are_single_lines(self, lab, data, state):
         ns = lab.NetScheme(data=data, running_lab_name=_running_name())
         ops = _state_ops(ns, state)
@@ -335,6 +337,78 @@ class TestStates:
         mkdir = laptop_ops.index(('cmd', 'install -d -m 700 -o admin -g admin /home/admin/.ssh'))
         append = next(i for i, op in enumerate(laptop_ops) if op[1] == '/home/admin/.ssh/known_hosts')
         assert mkdir < append
+
+
+class TestSaveRestore:
+    """Save / restore (2026-12-08): save() records the owners and modes of the directories of every
+    machine; restore() sets up again what a save does not keep (addresses, forwarding, /etc/hosts and
+    /etc/resolv.conf, /run/systemd/system, the NAT of homegw), puts those owners and modes back, then
+    starts the daemons of initial().  It writes no file of the students and relaunches none of their
+    tunnels (the user's choice)."""
+
+    @staticmethod
+    def _ops(lab, data, state):
+        return _state_ops(lab.NetScheme(data=data, running_lab_name=_running_name()), state)
+
+    def test_allowed_with_an_encrypted_save(self, lab):
+        assert lab.allow_save_restore is True
+        # Data holds the answers of the forms: the save file is encrypted
+        assert re.fullmatch(r'[0-9a-f]{48}', lab.save_key)
+        assert getattr(lab, 'allow_local_save_restore', True) is True
+
+    def test_lifecycle_states(self, lab):
+        assert lab.NetScheme.is_state_multi_pass('save') is False
+        assert lab.NetScheme.is_state_multi_pass('restore') is False
+        allowed = {name for name in ('initial', 'save', 'restore', 'final')
+                   if getattr(getattr(lab.NetScheme, name), '_sre_state_user_allowed', False)}
+        assert allowed == set()
+
+    def test_save_records_the_directories_of_every_machine(self, lab, data):
+        ops = self._ops(lab, data, 'save')
+        record = state_helpers.save_directories_cmd()
+        assert {key: [_op_signature(op) for op in op_list] for key, op_list in ops.items()} == \
+            {(1, m): [('cmd', record)] for m in lab.NetScheme._machine_specs}
+
+    def test_restore_step1_network_then_directories(self, lab, data):
+        ns = lab.NetScheme(data=data, running_lab_name=_running_name())
+        initial = self._ops(lab, data, 'initial')
+        restore = self._ops(lab, data, 'restore')
+        directories = [('_FileOp', state_helpers.RESTORE_DIRECTORIES_PATH, state_helpers.RESTORE_DIRECTORIES_SCRIPT),
+                       ('cmd', state_helpers.restore_directories_cmd())]
+        for m in lab.NetScheme._machine_specs:
+            first = [_op_signature(op) for op in initial[(1, m)]]
+            # the network part of initial: addresses, forwarding, /etc/hosts, /etc/resolv.conf
+            network = first[:first.index(('_FileOp', '/etc/resolv.conf', '')) + 1]
+            assert ('_FileOp', '/etc/hosts', ns.hosts_content(m)) in network, m
+            assert any(op[1].startswith('ip addr add ') for op in network), m
+            nat = [op for op in first if 'masquerade' in op[1]]
+            assert bool(nat) == (m == 'homegw'), m
+            assert [_op_signature(op) for op in restore[(1, m)]] == \
+                network + [('cmd', 'mkdir -p /run/systemd/system')] + nat + directories, m
+
+    def test_restore_step2_starts_the_daemons_of_initial(self, lab, data):
+        initial = self._ops(lab, data, 'initial')
+        restore = self._ops(lab, data, 'restore')
+        assert sorted({step for step, _m in restore}) == [1, 2]
+        for m in lab.NetScheme._machine_specs:
+            assert _cmds(restore, 2, m) == _cmds(initial, 2, m), m
+            assert any('systemctl start ssh' in c for c in _cmds(restore, 2, m)), m
+        assert any('systemctl start nginx' in c for c in _cmds(restore, 2, 'db'))
+
+    def test_restore_writes_no_file_of_the_students(self, lab, data):
+        restore = self._ops(lab, data, 'restore')
+        written = {op.filename for op_list in restore.values() for op in op_list if not isinstance(op, str)}
+        assert written == {'/etc/hosts', '/etc/resolv.conf', state_helpers.RESTORE_DIRECTORIES_PATH}
+        commands = " ".join(str(op) for op_list in restore.values() for op in op_list if isinstance(op, str))
+        # no new host key (known_hosts stays valid), no account, no key, no tunnel
+        for word in ('ssh-keygen', 'chpasswd', 'useradd', 'usermod', '/etc/ssh/', '/home/', 'su - admin', ' -f -N '):
+            assert word not in commands, word
+
+    def test_restore_runs_as_sre_restore_applies_it(self, lab, data):
+        ns = lab.NetScheme(data=data, running_lab_name=_running_name())
+        steps = [(step, sorted(step_ops)) for step, step_ops, _host in ns.iter_state_steps('restore')]
+        machines = sorted(lab.NetScheme._machine_specs)
+        assert steps == [(1, machines), (2, machines)]
 
 
 # ---------------------------------------------------------------------------

@@ -114,6 +114,7 @@
     "nftables-filter2.py": true,
     "nftables-misc.py": true,
     "nftables-nat.py": true,
+    "ssh2.py": true,
     "traceroute.py": true
   },
   "_DRAFT_dummy": null,
