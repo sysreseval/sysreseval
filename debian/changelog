@@ -1,3 +1,59 @@
+sysreseval (0.23.0-1) unstable; urgency=medium
+
+  * 1. New labs for students: nftables-filter1, nftables-filter2, nftables-nat,
+    nftables-misc and ssh2 (French and English), with save / restore for the
+    four nftables labs (firewalls included). Stop running projects of these five
+    labs before updating: they can no longer be evaluated afterwards.
+  * 2. Lab pickers (Qt GUI and web site): the Languages button is now called
+    Details. It also marks the labs whose projects can be saved and restored. On
+    the web site the mark appears only where saving works. A site with its own
+    titles.json must run sre make-titles again.
+  * 3. /var/www: starting a machine no longer runs chmod -R 777 /var/www/*.
+    Kathara's start-up ran it and the Podman engine had copied it. Modes set
+    below /var/www now survive a save and restore, and the web files of the
+    images are no longer writable by everyone. Debian installs get the fix with
+    the new python3-kathara package. A checkout gets it with make venv.
+  * 4. Watch page: a new Engine column shows the container engine of each
+    running project, and you can sort and filter on it. Students are still never
+    told the engine. An agent that is not updated yet shows the engine of debug
+    projects only.
+  * 5. sre wipe --engine NAME (repeatable) stops and removes only the projects
+    and machines of the named engines. Projects of the other engines keep
+    running. Without the option, sre wipe works as before.
+  * 6. kathara-kvm registry mirror and proxies: kvm_docker_config in params.py
+    (a Docker daemon.json, for example the host's /etc/docker/daemon.json) gives
+    its registry mirrors, insecure registries and proxies to the Docker daemon
+    inside the virtual machine. make kvm-image KVM_DOCKER_CONFIG=FILE overrides
+    it for one build. It is off by default, and an image built with it is meant
+    for that site's hosts only. On every host, the next make kvm-image builds a
+    new image, with or without the setting, and the new image empties the image
+    store of the virtual machine.
+  * 7. kathara-kvm on cloned hosts: when hosts are cloned from one master image,
+    scripts/etc/sre-kvm-secret.service gives each host its own secret at its
+    first boot. Otherwise every clone shares the master's token. Install the
+    unit by hand on the master. The section "Many hosts from one master image"
+    of installation.md explains how.
+  * 8. make-web-hosts.sh: ROOM_OCCUPIED_CHECKS (for example "srv=never
+    s3=sessions") sets occupied_check for the agents of a room or of a single
+    machine. For example, the portal can keep placing web projects on a server
+    even while a local project runs there.
+  * 9. Tests: make docker-tests, make podman-tests and make kvm-tests now each
+    test their own engine (SRE_TEST_ENGINE) on any host that allows that engine
+    and has it set up, whatever the host's default engine. The wipe tests wipe
+    only their own engine.
+  * 10. Lab authoring: new helpers in lib/state_helpers.py to keep firewalls and
+    directory owners and modes across save / restore, and the new
+    lib/proc_journal.py (a log of processes and commands). See lab-authoring.md.
+  * 11. Docker image web13 1.40: adds an offline pool of Debian packages
+    (MariaDB, Apache, PHP) in /srv/sre-debian/pool, for a lab that installs a
+    web server without the Internet. None of these packages is installed in the
+    image.
+  * 12. Lab fixes: static_routing and ssh2 corrected. Draft labs: OSPF and RIP
+    rebuilt with independent parts, five routing drafts reviewed again, eight
+    drafts fixed so an untouched project gets 0 and final gets the maximum.
+
+ -- emotchane <emmanuel.motchane@gmail.com>  Tue, 08 Dec 2026 08:57:18 +0100
+
 sysreseval (0.22.1-1) unstable; urgency=medium
 
   * 1. Moodle: the Archives page has a new Moodle… button. It puts each selected
