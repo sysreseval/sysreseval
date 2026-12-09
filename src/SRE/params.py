@@ -701,6 +701,14 @@ content_font_size = 12  # font size in points for information/questions views
 content_style_sheet = "th, td { padding: 2px 8px; }"
 default_form_field_lines = 4  # visible lines of a @@{name:+}@@ multi-line form field
 default_inline_field_width = 10  # width in characters of a @@{name~:regex}@@ inline form field
+# the first option of every dropdown of a question form, of value '' (form_spec.parse_form_description(placeholder=)):
+# a form saves all its fields once one changes, so an untouched dropdown is stored with this option, which no answer
+# matches, instead of its first real option; the label follows the language of the form text shown
+form_choice_placeholder = {
+    'en': "Please choose the correct answer",
+    'fr': "Veuillez choisir la bonne réponse",
+    'de': "Bitte wählen Sie die richtige Antwort",
+}
 system_font_size = 10  # font size in points for menus, titles, labels
 
 # Instructor mode (`sre start --instructor-mode`, `sre set-instructor-mode`): default colours of the

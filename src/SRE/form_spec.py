@@ -27,6 +27,15 @@ The text chunks go through ``instructor_text.rebalance_fragments()``: an instruc
 running across a field is closed before it and reopened after it, so that every chunk renders on
 its own.
 
+**The placeholder of a dropdown.**  A question form saves all its fields as soon as one changes,
+so a dropdown the student never touched used to be stored with its first option, often the right
+answer.  Every reader of a *question* form (the Qt questions view, the web page, the agent that
+stores the web answers) parses it with ``placeholder=label`` (:func:`placeholder_label`): each
+dropdown then starts with ``(label, PLACEHOLDER_VALUE)``, an option of value ``''`` that no answer
+matches and that reads like an absent answer.  A lab writes nothing for it; a dropdown that
+already has an option of value ``''`` gets none.  The Flavor forms, ``form_fields()`` (the
+``choices`` of ``info.json``) and ``sre export`` parse without it.
+
 **Inline fields.**  A field takes a row of its own, below the text that precedes it, unless its
 name carries the suffix ``~N``: ``@@{mask~4:[0-9]+}@@`` is the field ``mask`` drawn *inline*, N
 characters wide (``~`` alone: ``params.default_inline_field_width``), on the row of its label and
@@ -53,6 +62,8 @@ _INLINE_NAME_RE = re.compile(r'(.+?)' + re.escape(INLINE_MARK) + r'(\d*)', re.DO
 FieldKind = Literal['checkbox', 'select', 'multiline', 'line', 'submit']
 
 INLINE_KINDS = ('line', 'select')  # the kinds a renderer can draw on the row of their label
+
+PLACEHOLDER_VALUE = ''  # the value of the placeholder of a dropdown (``placeholder=``)
 
 
 @dataclass
@@ -92,7 +103,8 @@ class FieldChunk:
         return [value for _, value in self.options]
 
     def default_value(self):
-        """The value of the field before the student touches it."""
+        """The value of the field before the student touches it (for a dropdown of a question form,
+        parsed with ``placeholder=``, the value of its placeholder: ``''``)."""
         if self.kind == 'checkbox':
             return self.default
         if self.kind == 'submit':
@@ -158,11 +170,14 @@ def _as_text(description) -> str:
     return description or ''
 
 
-def parse_form_description(description, *, allow_submit: bool = False) -> list:
+def parse_form_description(description, *, allow_submit: bool = False,
+                           placeholder: str | None = None) -> list:
     """Split *description* (a ``str`` or a ``TranslatedText``) into chunks: ``[TextChunk,
     FieldChunk, TextChunk, ..., FieldChunk, TextChunk]`` (``[TextChunk]`` without any field).
     The text chunks may be empty; they are re-balanced so that each one holds whole instructor
-    fragments.  With *allow_submit* a ``:Label`` spec is a submit button."""
+    fragments.  With *allow_submit* a ``:Label`` spec is a submit button.  With *placeholder* (a
+    label, :func:`placeholder_label`) every dropdown without an option of value ``''`` starts with
+    ``(placeholder, PLACEHOLDER_VALUE)``: what a question form shows and stores."""
     segments = FIELD_RE.split(_as_text(description))
     # re.split with the two groups gives [text, name, spec, text, name, spec, ..., text]
     texts = rebalance_fragments(segments[0::3])
@@ -171,9 +186,26 @@ def parse_form_description(description, *, allow_submit: bool = False) -> list:
         chunks.append(TextChunk(text))
         position = 3 * index + 1
         if position + 1 < len(segments):
-            chunks.append(parse_field_spec(segments[position], segments[position + 1],
-                                           allow_submit=allow_submit))
+            chunk = parse_field_spec(segments[position], segments[position + 1], allow_submit=allow_submit)
+            if (placeholder is not None and chunk.kind == 'select'
+                    and PLACEHOLDER_VALUE not in chunk.values):
+                chunk.options.insert(0, (placeholder, PLACEHOLDER_VALUE))
+            chunks.append(chunk)
     return chunks
+
+
+def placeholder_label(description, lang_priority) -> str:
+    """The label of the placeholder of the dropdowns of *description* (a ``str`` or a
+    ``TranslatedText`` / ``{lang: text}`` of a question form) shown in *lang_priority*: in the
+    language ``TranslatedText.resolve_priority()`` takes the text in (a plain string is English),
+    so that the placeholder speaks the language of the form; English when
+    ``params.form_choice_placeholder`` lacks that language."""
+    text = TranslatedText.from_value(description)
+    language = next((lang for lang in lang_priority or () if text.get(lang)), None)
+    if language is None:
+        language = next(iter(text), 'en')
+    labels = params.form_choice_placeholder
+    return labels.get(language) or labels['en']
 
 
 def field_chunks(chunks) -> list:
@@ -270,7 +302,8 @@ def form_fields(description) -> list:
 
 def default_answers(chunks) -> dict:
     """``{name: value}`` of every field before any answer: empty strings, the first option of a
-    select, the default of a checkbox, ``False`` for a submit button."""
+    select (its placeholder, of value ``''``, in a question form), the default of a checkbox,
+    ``False`` for a submit button."""
     return {chunk.name: chunk.default_value() for chunk in field_chunks(chunks)}
 
 
@@ -286,7 +319,8 @@ def coerce_answers(chunks, raw: dict) -> dict:
     ``bool`` for the checkboxes (missing: the default) and the submit buttons (missing:
     ``False``; a string is false when empty or ``false``), and for a select one of its values
     (a value given by its label is accepted; anything else gives the first value, as the
-    combo box of the GUI stays on it).  Keys of *raw* that are not fields are dropped."""
+    combo box of the GUI stays on it: the placeholder ``''`` in a question form).  Keys of *raw*
+    that are not fields are dropped."""
     raw = raw or {}
     answers = {}
     for chunk in field_chunks(chunks):

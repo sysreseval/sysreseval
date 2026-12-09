@@ -9,9 +9,9 @@ import pytest
 from SRE import params
 from SRE.common import QuestionForm, TranslatedText
 from SRE.form_spec import (
-    FIELD_RE, FieldChunk, FormRow, TextChunk, chunks_to_json, coerce_answers, default_answers, field_chunks,
-    field_to_json, form_fields, layout_rows, parse_field_spec, parse_form_description, split_inline_name,
-    validate_answers,
+    FIELD_RE, PLACEHOLDER_VALUE, FieldChunk, FormRow, TextChunk, chunks_to_json, coerce_answers, default_answers,
+    field_chunks, field_to_json, form_fields, layout_rows, parse_field_spec, parse_form_description,
+    placeholder_label, split_inline_name, validate_answers,
 )
 from SRE.instructor_text import instructor, set_instructor_context
 from SRE.lib_sre import Grade0, make_tr
@@ -276,6 +276,87 @@ class TestAnswers:
     def test_validate_bad_pattern(self):
         chunks = parse_form_description("@@{n:[0-9}@@")
         assert 'n' in validate_answers(chunks, {'n': '1'})
+
+
+# ---------------------------------------------------------------------------
+# the placeholder of the dropdowns of a question form
+# ---------------------------------------------------------------------------
+
+class TestPlaceholder:
+    """A question form saves all its fields once one changes: an untouched dropdown must be stored
+    with an option no answer matches, not with its first real option."""
+    LABEL = "Choose"
+
+    def selects(self, description, **kwargs):
+        return [c for c in field_chunks(parse_form_description(description, **kwargs)) if c.kind == 'select']
+
+    def test_every_dropdown_starts_with_it(self):
+        e, f = self.selects(EVERY_SPEC.replace(' J @@{l:>}@@', ''), placeholder=self.LABEL)
+        assert PLACEHOLDER_VALUE == ''
+        assert e.options == [(self.LABEL, ''), ('a', 'a'), ('b', 'b')]
+        assert f.options == [(self.LABEL, ''), ('X', 'x'), ('Y', 'y')]
+        assert e.default_value() == f.default_value() == ''
+
+    def test_the_other_fields_are_unchanged(self):
+        plain = parse_form_description(EVERY_SPEC, allow_submit=True)
+        marked = parse_form_description(EVERY_SPEC, allow_submit=True, placeholder=self.LABEL)
+        assert [c for c in marked if not (isinstance(c, FieldChunk) and c.kind == 'select')] == \
+            [c for c in plain if not (isinstance(c, FieldChunk) and c.kind == 'select')]
+
+    def test_none_without_the_keyword(self):
+        # the Flavor forms, form_fields() (the choices of info.json) and sre export parse without it
+        assert self.selects("@@{e:>a|b}@@")[0].options == [('a', 'a'), ('b', 'b')]
+        assert self.selects(STATIC_ROUTING_FORM, allow_submit=True)[0].values == ['small', 'medium', 'large']
+        assert form_fields("@@{e:>a|b}@@") == [{"name": "e", "choices": ['a', 'b']}]
+
+    def test_none_when_the_dropdown_has_an_empty_value(self):
+        own, = self.selects("@@{e:>Pick one>>>|a|b}@@", placeholder=self.LABEL)
+        assert own.options == [('Pick one', ''), ('a', 'a'), ('b', 'b')]
+        last, = self.selects("@@{e:>a|none>>>}@@", placeholder=self.LABEL)
+        assert last.values == ['a', '']
+
+    def test_answers(self):
+        chunks = parse_form_description("@@{f:>X>>>x|Y>>>y}@@ @@{n:[0-9]+}@@", placeholder=self.LABEL)
+        assert default_answers(chunks) == {'f': '', 'n': ''}
+        assert coerce_answers(chunks, {}) == {'f': '', 'n': ''}
+        assert coerce_answers(chunks, {'f': ''}) == {'f': '', 'n': ''}          # what the page sends untouched
+        assert coerce_answers(chunks, {'f': 'y'})['f'] == 'y'
+        assert coerce_answers(chunks, {'f': 'Y'})['f'] == 'y'                    # a label, as the combo box
+        assert coerce_answers(chunks, {'f': 'zzz'})['f'] == ''                   # unknown: the placeholder
+        assert coerce_answers(chunks, {'f': self.LABEL})['f'] == ''
+
+    def test_chunks_to_json_carries_it(self):
+        chunks = parse_form_description("@@{f:>X>>>x|Y>>>y}@@", placeholder=self.LABEL)
+        field, = [item for item in chunks_to_json(chunks, show_instructor=False) if item['type'] == 'field']
+        assert field['options'] == [[self.LABEL, ''], ['X', 'x'], ['Y', 'y']]
+
+    def test_a_translated_description(self):
+        text = tr("Q @@{f:>yes|no}@@", fr="Q @@{f:>oui>>>yes|non>>>no}@@")
+        f, = self.selects(text, placeholder=self.LABEL)
+        assert f.values == ['', 'yes', 'no']
+
+    def test_the_labels(self):
+        assert params.form_choice_placeholder == {
+            'en': "Please choose the correct answer", 'fr': "Veuillez choisir la bonne réponse",
+            'de': "Bitte wählen Sie die richtige Antwort"}
+
+    @pytest.mark.parametrize('description, priority, language', [
+        ({'fr': "x", 'en': "y"}, ['fr', 'en'], 'fr'),
+        ({'fr': "x", 'en': "y"}, ['en', 'fr'], 'en'),
+        # a German user of a French lab with English texts reads English: the placeholder too
+        ({'fr': "x", 'en': "y"}, ['de', 'en', 'fr'], 'en'),
+        ({'fr': "x", 'en': "y", 'de': "z"}, ['de', 'en', 'fr'], 'de'),
+        # no language of the priority: the first of the text, as resolve_priority()
+        ({'fr': "x"}, ['de', 'en'], 'fr'),
+        ({'fr': "", 'en': "y"}, ['fr', 'en'], 'en'),
+        ("plain", ['fr', 'de'], 'en'),
+        (TranslatedText({'de': "z"}), [], 'de'),
+        # a language without a label of its own: English
+        ({'es': "x"}, ['es'], 'en'),
+        ('', ['fr'], 'en'),
+    ])
+    def test_placeholder_label(self, description, priority, language):
+        assert placeholder_label(description, priority) == params.form_choice_placeholder[language]
 
 
 # ---------------------------------------------------------------------------

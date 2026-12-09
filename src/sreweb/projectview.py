@@ -9,7 +9,7 @@ here, once, with the instructor fragments stripped unless the instructor view ap
 question descriptions of the forms are split into chunks the browser renders as inputs.
 """
 from SRE import common
-from SRE.form_spec import parse_form_description, chunks_to_json
+from SRE.form_spec import parse_form_description, placeholder_label, chunks_to_json
 from SRE.instructor_text import markdown_to_html
 from SRE.schema_graph import render_schema_svg, render_schema_pdf, parse_order
 
@@ -87,7 +87,10 @@ def sanitise(info: dict, identity: Identity, *, exam_mode: bool = False, display
         }
         if entry['question_type'] == common.QuestionType.FORM.value:
             description = common.TranslatedText.from_value(q.get('description', '')).resolve_priority(priority)
-            entry['chunks'] = chunks_to_json(parse_form_description(description), show_instructor=show_instructor)
+            # every dropdown starts on a placeholder of value '': an untouched one is never saved on its first answer
+            chunks = parse_form_description(description,
+                                            placeholder=placeholder_label(q.get('description', ''), priority))
+            entry['chunks'] = chunks_to_json(chunks, show_instructor=show_instructor)
         questions.append(entry)
     states = [{'name': name, 'label': label, 'admin_only': admin_only}
               for name, label, admin_only in common.state_rows(

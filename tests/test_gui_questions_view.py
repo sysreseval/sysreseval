@@ -172,3 +172,34 @@ class TestSharedAnswersFile:
         type_text(view, 'four')
         assert read(answers_dir)[Q1] == 'four' and view._pending == {}
         assert capsys.readouterr().err == ''
+
+
+class TestDropdownPlaceholder:
+    """Every dropdown of a form question starts on a placeholder of value '', in the language
+    the form text is shown in: a form saved after a change in another field never stores the
+    first answer of a dropdown the student did not touch."""
+    DESCRIPTION = {'fr': "Routeur : @@{router:>r1|r2}@@ N : @@{n:[0-9]+}@@",
+                   'en': "Router: @@{router:>r1|r2}@@ N: @@{n:[0-9]+}@@"}
+
+    def view(self, priority):
+        questions = [{'question_hash': QF, 'question_type': 2, 'title': 'QF', 'description': self.DESCRIPTION,
+                      'fields': form_fields(self.DESCRIPTION['fr']), 'order': 1}]
+        view = QuestionsView(questions, RLN)
+        view.set_language_priority(priority)
+        _app.processEvents()
+        return view
+
+    def test_label_in_the_language_of_the_text(self, answers_dir):
+        view = self.view(['fr', 'en'])
+        assert view._current_form_widget._combo_fields['router'].itemText(0) == params.form_choice_placeholder['fr']
+        # a German user reads the English text of this lab: the placeholder is English too
+        view.set_language_priority(['de', 'en', 'fr'])
+        _app.processEvents()
+        assert view._current_form_widget._combo_fields['router'].itemText(0) == params.form_choice_placeholder['en']
+
+    def test_an_untouched_dropdown_is_saved_empty(self, answers_dir):
+        view = self.view(['fr', 'en'])
+        view._current_form_widget._text_fields['n'].setText('4')
+        _app.processEvents()
+        view._save_answers()
+        assert json.loads(read(answers_dir)[QF]) == {'router': '', 'n': '4'}

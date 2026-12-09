@@ -52,6 +52,16 @@ def make_info(**over) -> dict:
     return d
 
 
+DROPDOWN_FORM = {'fr': "Routeur : @@{router:>r1|r2}@@ N : @@{n:[0-9]+}@@",
+                 'en': "Router: @@{router:>r1|r2}@@ N: @@{n:[0-9]+}@@"}
+
+
+def dropdown_info() -> dict:
+    """make_info() whose form question holds a dropdown, in French and English."""
+    form = QuestionForm(title='Form', description=DROPDOWN_FORM, order=2)
+    return make_info(questions=[json.loads(form.to_json())])
+
+
 def make_project(pub, rln=RLN, managed=True, **over):
     """A project directory; *managed*: with the state file the agent writes for the projects it
     created (the schedulers act on those only)."""
@@ -381,6 +391,22 @@ class TestAnswersStore:
         assert json.loads(data[form_hash]) == {'ip': '1.2.3.4', 'ok': False}
         public = AnswersStore.public(data, p)
         assert set(public) == {text_hash, form_hash}
+
+    def test_an_untouched_dropdown_stays_on_its_placeholder(self, tmp_pub_dir):
+        """The page sends '' for a dropdown left on its placeholder: stored as it is, never turned
+        into the first answer; an unknown value becomes '' too."""
+        make_project(tmp_pub_dir, questions=dropdown_info()['questions'])
+        reg = registry()
+        store = AnswersStore(reg, hostname='pool1', pub_dir=str(tmp_pub_dir), owner=None)
+        run(reg.tick())
+        p = reg.get(RLN)
+        form_hash, = [q['question_hash'] for q in p.info['questions']]
+        data = run(store.put(p, {form_hash: {'router': '', 'n': '4'}}, ALICE))
+        assert json.loads(data[form_hash]) == {'router': '', 'n': '4'}
+        data = run(store.put(p, {form_hash: {'router': 'r9'}}, ALICE))
+        assert json.loads(data[form_hash]) == {'router': '', 'n': ''}
+        data = run(store.put(p, {form_hash: {'router': 'r2', 'n': '4'}}, ALICE))
+        assert json.loads(data[form_hash]) == {'router': 'r2', 'n': '4'}
 
     def test_rewrite_creates_the_metadata_only_file(self, tmp_pub_dir):
         """At the creation of a project: the metadata alone, no question entry."""
@@ -712,6 +738,14 @@ class TestProjectView:
                                 'terminals', 'apply_config']
         assert view['instructor_view'] is False and view['has_instructor_texts'] is False
         assert view['languages'] == ['en', 'fr']
+
+    def test_a_dropdown_starts_on_its_placeholder(self):
+        """In the language the form is shown in; a German user reads the English text of this
+        French lab, and its English placeholder."""
+        for identity, language in ((ALICE, 'fr'), (Identity(login='alice', language='de'), 'en')):
+            view = projectview.sanitise(dropdown_info(), identity)
+            field, = [c for c in view['questions'][0]['chunks'] if c.get('kind') == 'select']
+            assert field['options'] == [[params.form_choice_placeholder[language], ''], ['r1', 'r1'], ['r2', 'r2']]
 
     def test_english_fallback_and_exam(self):
         view = projectview.sanitise(make_info(), Identity(login='alice', language='de'), exam_mode=True)

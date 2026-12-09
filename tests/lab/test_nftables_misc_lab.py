@@ -17,7 +17,7 @@ from pathlib import Path
 
 import pytest
 
-from SRE import form_spec, params
+from SRE import params
 from SRE.informations import resolve_informations, resolve_text
 from SRE.instructor_text import has_instructor, markdown_to_html
 
@@ -487,32 +487,6 @@ def test_form_answers(lab, data, tmp_pub_dir):
     assert grades['q_blacklist_typed'] == (1, 1) and grades['q_blacklist'] == (0, 1)
     assert grades['q_reject_typed'] == (0, 2) and grades['q_reject'] == (0, 1)
 
-
-DROPDOWN_PLACEHOLDER = {'fr': "Veuillez choisir la bonne réponse", 'en': "Please choose the correct answer"}
-
-
-def test_every_dropdown_starts_with_a_placeholder(lab, data, tmp_pub_dir):
-    # a form saves every field as soon as one changes: an untouched dropdown is stored with its first
-    # option, a placeholder of value '' that no answer matches, in both languages
-    grade = _simulate(lab, data, tmp_pub_dir, _outputs(Model(lab, data, **DONE)))
-    cheat = grade.get_cheat_answers('final')
-    names = {lang: [] for lang in DROPDOWN_PLACEHOLDER}
-    for q in grade.get_questions_ordered():
-        if not getattr(q, 'fields', None):
-            continue
-        answers = cheat[q.question_hash]
-        answers = json.loads(answers) if isinstance(answers, str) else answers
-        for lang, placeholder in DROPDOWN_PLACEHOLDER.items():
-            chunks = form_spec.parse_form_description(q.description.resolve(lang))
-            for f in form_spec.field_chunks(chunks):
-                if f.kind != 'select':
-                    continue
-                names[lang].append(f.name)
-                assert f.options[0] == (placeholder, ''), (lang, f.name, f.options[0])
-                assert all(value and label != placeholder for label, value in f.options[1:]), (lang, f.name)
-                assert answers[f.name] in f.values[1:], (lang, f.name, answers[f.name])
-    expected = ['after_add', 'user_nc', 'others', 'drop_capture', 'log_reader']
-    assert names == {lang: expected for lang in DROPDOWN_PLACEHOLDER}
 
 def test_each_solve_state_fills_the_form_of_its_part(lab, data, tmp_pub_dir):
     grade = _simulate(lab, data, tmp_pub_dir, _outputs(Model(lab, data, **DONE)))

@@ -1678,7 +1678,7 @@ Lisez les lignes `TTL=` et `CLIENT_IP=` des réponses des serveurs web.
 - `TTL=` dans la réponse de `dmz1` à `int1` : @@{ttl:[0-9]+}@@
 - `CLIENT_IP=` dans la réponse de `ext2` à `int1` (`curl http://ext2/`) : @@{client_ip:[0-9.]+}@@
 - adresse du serveur DNS par défaut de `ext1` : @@{resolver:[0-9.]+}@@
-- `nft list ruleset` sur `router` affiche : @@{ruleset:>Veuillez choisir la bonne réponse>>>|rien : aucune table ni règle, tout est accepté>>>empty|une table filter dont les chaînes ont la politique drop>>>drop|les règles installées par Docker>>>docker|une erreur : nft n'est pas installé>>>error}@@
+- `nft list ruleset` sur `router` affiche : @@{ruleset:>rien : aucune table ni règle, tout est accepté>>>empty|une table filter dont les chaînes ont la politique drop>>>drop|les règles installées par Docker>>>docker|une erreur : nft n'est pas installé>>>error}@@
 """)
             + instructor(tr("""
 **Solution.** Rien à configurer. `TTL=63` : la requête de `int1` a traversé un routeur.
@@ -1900,8 +1900,8 @@ seule ; les autres restent refusées par `reject`.
 Attention à l'ordre des règles.
 """).format(mail=MAIL_PORT, ext2=ext2.ip)
             + tr("""
-- avec `drop`, `nc -v -w 5 dmz1 25` : @@{with_drop:>Veuillez choisir la bonne réponse>>>|attend puis abandonne au bout du délai : le SYN est détruit avant de quitter ext1, rien ne revient>>>timeout|échoue immédiatement, « Connection refused »>>>refused|affiche la bannière 220>>>works}@@
-- avec `reject`, `nc -v -w 5 dmz1 25` : @@{with_reject:>Veuillez choisir la bonne réponse>>>|échoue immédiatement, « Connection refused » : le noyau prévient le programme>>>refused|attend puis abandonne au bout du délai>>>timeout|affiche la bannière 220>>>works}@@
+- avec `drop`, `nc -v -w 5 dmz1 25` : @@{with_drop:>attend puis abandonne au bout du délai : le SYN est détruit avant de quitter ext1, rien ne revient>>>timeout|échoue immédiatement, « Connection refused »>>>refused|affiche la bannière 220>>>works}@@
+- avec `reject`, `nc -v -w 5 dmz1 25` : @@{with_reject:>échoue immédiatement, « Connection refused » : le noyau prévient le programme>>>refused|attend puis abandonne au bout du délai>>>timeout|affiche la bannière 220>>>works}@@
 """)
             + instructor(tr("""
 **Solution.** (a) puis (b), sur `ext1` :
@@ -2122,8 +2122,8 @@ autre serveur, l'autre sens).
 (section @@ref:testing@@).
 """).format(ext2=ext2.ip, dmz1=dmz1.ip, dmz2=dmz2.ip, http=HTTP_PORT, alt=ALT_PORT)
             + tr("""
-- pour laisser revenir les réponses HTTP sans suivi de connexion, on écrirait `iifname eth0 oifname eth2 tcp sport 80 accept`. Que permet cette règle à une machine de l'extérieur ? @@{stateless_hole:>Veuillez choisir la bonne réponse>>>|d'ouvrir une connexion vers n'importe quel port TCP d'une machine interne, pourvu qu'elle utilise 80 comme port source>>>any_port|rien de plus : seules les réponses à une requête interne ont 80 pour port source>>>nothing|d'interroger le port 80 des machines internes, et lui seul>>>port_80|de traverser le routeur dans les deux sens, sur tous les ports>>>everything}@@
-- `ping dmz1` fonctionne depuis `int1`, mais `ping int1` échoue depuis `dmz1`. Quel paquet de `dmz1` la règle à états laisse-t-elle passer vers `int1` ? @@{reply_state:>Veuillez choisir la bonne réponse>>>|son echo-reply : il appartient à un échange ouvert par int1 (established)>>>established|son echo-request : il est dans l'état new>>>new|tous ses paquets ICMP : ICMP n'a pas d'état>>>all_icmp|aucun : la réponse passe par la chaîne input>>>none}@@
+- pour laisser revenir les réponses HTTP sans suivi de connexion, on écrirait `iifname eth0 oifname eth2 tcp sport 80 accept`. Que permet cette règle à une machine de l'extérieur ? @@{stateless_hole:>d'ouvrir une connexion vers n'importe quel port TCP d'une machine interne, pourvu qu'elle utilise 80 comme port source>>>any_port|rien de plus : seules les réponses à une requête interne ont 80 pour port source>>>nothing|d'interroger le port 80 des machines internes, et lui seul>>>port_80|de traverser le routeur dans les deux sens, sur tous les ports>>>everything}@@
+- `ping dmz1` fonctionne depuis `int1`, mais `ping int1` échoue depuis `dmz1`. Quel paquet de `dmz1` la règle à états laisse-t-elle passer vers `int1` ? @@{reply_state:>son echo-reply : il appartient à un échange ouvert par int1 (established)>>>established|son echo-request : il est dans l'état new>>>new|tous ses paquets ICMP : ICMP n'a pas d'état>>>all_icmp|aucun : la réponse passe par la chaîne input>>>none}@@
 """)
             + instructor(tr("""
 **Solution.** Sur `router` :
@@ -2257,7 +2257,7 @@ Testez ce dispositif :
 """).format(cmds=_lines(self.net_scheme.cmds_router_ban()), ext1=ext1.ip, ext2=ext2.ip, int1=int1.ip, ssh=SSH_PORT,
             set=BAN_SET)
             + tr("""
-- ce dispositif : @@{ban_effect:>Veuillez choisir la bonne réponse>>>|détruit pendant 60 s tous les paquets vers la zone interne d'une machine de l'extérieur qui a tenté une connexion SSH vers cette zone, même les réponses aux connexions ouvertes par la zone interne>>>ban_source|interdit définitivement le SSH de l'extérieur vers la zone interne, et rien d'autre>>>ssh_only|limite l'extérieur à une connexion SSH par minute vers la zone interne>>>rate_limit|bannit pendant 60 s la machine interne visée par la tentative>>>ban_target}@@
+- ce dispositif : @@{ban_effect:>détruit pendant 60 s tous les paquets vers la zone interne d'une machine de l'extérieur qui a tenté une connexion SSH vers cette zone, même les réponses aux connexions ouvertes par la zone interne>>>ban_source|interdit définitivement le SSH de l'extérieur vers la zone interne, et rien d'autre>>>ssh_only|limite l'extérieur à une connexion SSH par minute vers la zone interne>>>rate_limit|bannit pendant 60 s la machine interne visée par la tentative>>>ban_target}@@
 """)
             + instructor(tr("""
 **Solution.** Les trois commandes de l'énoncé. La chaîne `forward` commence alors par la règle
@@ -4376,31 +4376,31 @@ here. These rules only concern the packets addressed to `router`: what crosses i
 - `TTL=` dans la réponse de `dmz1` à `int1` : @@{ttl:[0-9]+}@@
 - `CLIENT_IP=` dans la réponse de `ext2` à `int1` (`curl http://ext2/`) : @@{client_ip:[0-9.]+}@@
 - adresse du serveur DNS par défaut de `ext1` : @@{resolver:[0-9.]+}@@
-- `nft list ruleset` sur `router` affiche : @@{ruleset:>Veuillez choisir la bonne réponse>>>|rien : aucune table ni règle, tout est accepté>>>empty|une table filter dont les chaînes ont la politique drop>>>drop|les règles installées par Docker>>>docker|une erreur : nft n'est pas installé>>>error}@@
+- `nft list ruleset` sur `router` affiche : @@{ruleset:>rien : aucune table ni règle, tout est accepté>>>empty|une table filter dont les chaînes ont la politique drop>>>drop|les règles installées par Docker>>>docker|une erreur : nft n'est pas installé>>>error}@@
 """: """
 - `TTL=` in the answer of `dmz1` to `int1`: @@{ttl:[0-9]+}@@
 - `CLIENT_IP=` in the answer of `ext2` to `int1` (`curl http://ext2/`): @@{client_ip:[0-9.]+}@@
 - address of the default DNS server of `ext1`: @@{resolver:[0-9.]+}@@
-- `nft list ruleset` on `router` prints: @@{ruleset:>Please choose the correct answer>>>|nothing: no table nor rule, everything is accepted>>>empty|a filter table whose chains have the drop policy>>>drop|the rules installed by Docker>>>docker|an error: nft is not installed>>>error}@@
+- `nft list ruleset` on `router` prints: @@{ruleset:>nothing: no table nor rule, everything is accepted>>>empty|a filter table whose chains have the drop policy>>>drop|the rules installed by Docker>>>docker|an error: nft is not installed>>>error}@@
 """,
         """
-- avec `drop`, `nc -v -w 5 dmz1 25` : @@{with_drop:>Veuillez choisir la bonne réponse>>>|attend puis abandonne au bout du délai : le SYN est détruit avant de quitter ext1, rien ne revient>>>timeout|échoue immédiatement, « Connection refused »>>>refused|affiche la bannière 220>>>works}@@
-- avec `reject`, `nc -v -w 5 dmz1 25` : @@{with_reject:>Veuillez choisir la bonne réponse>>>|échoue immédiatement, « Connection refused » : le noyau prévient le programme>>>refused|attend puis abandonne au bout du délai>>>timeout|affiche la bannière 220>>>works}@@
+- avec `drop`, `nc -v -w 5 dmz1 25` : @@{with_drop:>attend puis abandonne au bout du délai : le SYN est détruit avant de quitter ext1, rien ne revient>>>timeout|échoue immédiatement, « Connection refused »>>>refused|affiche la bannière 220>>>works}@@
+- avec `reject`, `nc -v -w 5 dmz1 25` : @@{with_reject:>échoue immédiatement, « Connection refused » : le noyau prévient le programme>>>refused|attend puis abandonne au bout du délai>>>timeout|affiche la bannière 220>>>works}@@
 """: """
-- with `drop`, `nc -v -w 5 dmz1 25`: @@{with_drop:>Please choose the correct answer>>>|waits then gives up after the timeout: the SYN is dropped before leaving ext1, nothing comes back>>>timeout|fails at once, "Connection refused">>>refused|prints the 220 banner>>>works}@@
-- with `reject`, `nc -v -w 5 dmz1 25`: @@{with_reject:>Please choose the correct answer>>>|fails at once, "Connection refused": the kernel tells the program>>>refused|waits then gives up after the timeout>>>timeout|prints the 220 banner>>>works}@@
+- with `drop`, `nc -v -w 5 dmz1 25`: @@{with_drop:>waits then gives up after the timeout: the SYN is dropped before leaving ext1, nothing comes back>>>timeout|fails at once, "Connection refused">>>refused|prints the 220 banner>>>works}@@
+- with `reject`, `nc -v -w 5 dmz1 25`: @@{with_reject:>fails at once, "Connection refused": the kernel tells the program>>>refused|waits then gives up after the timeout>>>timeout|prints the 220 banner>>>works}@@
 """,
         """
-- ce dispositif : @@{ban_effect:>Veuillez choisir la bonne réponse>>>|détruit pendant 60 s tous les paquets vers la zone interne d'une machine de l'extérieur qui a tenté une connexion SSH vers cette zone, même les réponses aux connexions ouvertes par la zone interne>>>ban_source|interdit définitivement le SSH de l'extérieur vers la zone interne, et rien d'autre>>>ssh_only|limite l'extérieur à une connexion SSH par minute vers la zone interne>>>rate_limit|bannit pendant 60 s la machine interne visée par la tentative>>>ban_target}@@
+- ce dispositif : @@{ban_effect:>détruit pendant 60 s tous les paquets vers la zone interne d'une machine de l'extérieur qui a tenté une connexion SSH vers cette zone, même les réponses aux connexions ouvertes par la zone interne>>>ban_source|interdit définitivement le SSH de l'extérieur vers la zone interne, et rien d'autre>>>ssh_only|limite l'extérieur à une connexion SSH par minute vers la zone interne>>>rate_limit|bannit pendant 60 s la machine interne visée par la tentative>>>ban_target}@@
 """: """
-- this setup: @@{ban_effect:>Please choose the correct answer>>>|drops for 60 s every packet towards the internal zone from a machine of the outside that tried an SSH connection to that zone, even the replies to the connections opened by the internal zone>>>ban_source|forbids SSH from the outside to the internal zone for good, and nothing else>>>ssh_only|limits the outside to one SSH connection per minute towards the internal zone>>>rate_limit|bans for 60 s the internal machine the attempt was aimed at>>>ban_target}@@
+- this setup: @@{ban_effect:>drops for 60 s every packet towards the internal zone from a machine of the outside that tried an SSH connection to that zone, even the replies to the connections opened by the internal zone>>>ban_source|forbids SSH from the outside to the internal zone for good, and nothing else>>>ssh_only|limits the outside to one SSH connection per minute towards the internal zone>>>rate_limit|bans for 60 s the internal machine the attempt was aimed at>>>ban_target}@@
 """,
         """
-- pour laisser revenir les réponses HTTP sans suivi de connexion, on écrirait `iifname eth0 oifname eth2 tcp sport 80 accept`. Que permet cette règle à une machine de l'extérieur ? @@{stateless_hole:>Veuillez choisir la bonne réponse>>>|d'ouvrir une connexion vers n'importe quel port TCP d'une machine interne, pourvu qu'elle utilise 80 comme port source>>>any_port|rien de plus : seules les réponses à une requête interne ont 80 pour port source>>>nothing|d'interroger le port 80 des machines internes, et lui seul>>>port_80|de traverser le routeur dans les deux sens, sur tous les ports>>>everything}@@
-- `ping dmz1` fonctionne depuis `int1`, mais `ping int1` échoue depuis `dmz1`. Quel paquet de `dmz1` la règle à états laisse-t-elle passer vers `int1` ? @@{reply_state:>Veuillez choisir la bonne réponse>>>|son echo-reply : il appartient à un échange ouvert par int1 (established)>>>established|son echo-request : il est dans l'état new>>>new|tous ses paquets ICMP : ICMP n'a pas d'état>>>all_icmp|aucun : la réponse passe par la chaîne input>>>none}@@
+- pour laisser revenir les réponses HTTP sans suivi de connexion, on écrirait `iifname eth0 oifname eth2 tcp sport 80 accept`. Que permet cette règle à une machine de l'extérieur ? @@{stateless_hole:>d'ouvrir une connexion vers n'importe quel port TCP d'une machine interne, pourvu qu'elle utilise 80 comme port source>>>any_port|rien de plus : seules les réponses à une requête interne ont 80 pour port source>>>nothing|d'interroger le port 80 des machines internes, et lui seul>>>port_80|de traverser le routeur dans les deux sens, sur tous les ports>>>everything}@@
+- `ping dmz1` fonctionne depuis `int1`, mais `ping int1` échoue depuis `dmz1`. Quel paquet de `dmz1` la règle à états laisse-t-elle passer vers `int1` ? @@{reply_state:>son echo-reply : il appartient à un échange ouvert par int1 (established)>>>established|son echo-request : il est dans l'état new>>>new|tous ses paquets ICMP : ICMP n'a pas d'état>>>all_icmp|aucun : la réponse passe par la chaîne input>>>none}@@
 """: """
-- to let the HTTP replies come back without connection tracking, one would write `iifname eth0 oifname eth2 tcp sport 80 accept`. What does this rule allow a machine of the outside to do? @@{stateless_hole:>Please choose the correct answer>>>|open a connection to any TCP port of an internal machine, provided it uses 80 as its source port>>>any_port|nothing more: only the replies to an internal request have 80 as their source port>>>nothing|query port 80 of the internal machines, and that port only>>>port_80|cross the router in both directions, on every port>>>everything}@@
-- `ping dmz1` works from `int1`, but `ping int1` fails from `dmz1`. Which packet of `dmz1` does the stateful rule let through to `int1`? @@{reply_state:>Please choose the correct answer>>>|its echo-reply: it belongs to an exchange opened by int1 (established)>>>established|its echo-request: it is in the new state>>>new|all its ICMP packets: ICMP has no state>>>all_icmp|none: the reply goes through the input chain>>>none}@@
+- to let the HTTP replies come back without connection tracking, one would write `iifname eth0 oifname eth2 tcp sport 80 accept`. What does this rule allow a machine of the outside to do? @@{stateless_hole:>open a connection to any TCP port of an internal machine, provided it uses 80 as its source port>>>any_port|nothing more: only the replies to an internal request have 80 as their source port>>>nothing|query port 80 of the internal machines, and that port only>>>port_80|cross the router in both directions, on every port>>>everything}@@
+- `ping dmz1` works from `int1`, but `ping int1` fails from `dmz1`. Which packet of `dmz1` does the stateful rule let through to `int1`? @@{reply_state:>its echo-reply: it belongs to an exchange opened by int1 (established)>>>established|its echo-request: it is in the new state>>>new|all its ICMP packets: ICMP has no state>>>all_icmp|none: the reply goes through the input chain>>>none}@@
 """,
         """
 Avant d'installer quoi que ce soit, vérifiez rapidement que :

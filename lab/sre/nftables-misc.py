@@ -1418,7 +1418,7 @@ accède de nouveau au HTTP.
 """).format(bad=d.ips.bad.ip, user=d.ips.user.ip, srv=d.ips.srv.ip, http=HTTP_PORT)
             + tr("""
 - Code de retour du `curl` lancé depuis `bad` : @@{bad_code:[0-9]+}@@
-- À l'étape (d), une fois `user` dans l'ensemble : @@{after_add:>Veuillez choisir la bonne réponse>>>|user n'est bloqué qu'après un nouveau chargement des règles (nft -f)>>>after_reload|user est bloqué dès sa requête suivante, sans recharger les règles>>>at_once|user n'est pas bloqué : un ensemble ne change que lorsqu'on le déclare>>>never}@@
+- À l'étape (d), une fois `user` dans l'ensemble : @@{after_add:>user n'est bloqué qu'après un nouveau chargement des règles (nft -f)>>>after_reload|user est bloqué dès sa requête suivante, sans recharger les règles>>>at_once|user n'est pas bloqué : un ensemble ne change que lorsqu'on le déclare>>>never}@@
 """)
             + instructor(tr("""
 **Solution.** Sur `srv`, dans `/etc/nftables.conf` : le socle (politique `drop`, règle à états,
@@ -1498,8 +1498,8 @@ Sur le socle (section @@ref:base@@ des Informations), dans la chaîne `input` de
 Aucune règle n'est à écrire pour les autres sources : pourquoi ?
 """).format(admin=d.ips.admin.ip, srv=d.ips.srv.ip, ssh=SSH_PORT)
             + tr("""
-- Depuis `user`, `nc -vz -w 3` vers le port 22 de `srv` : @@{user_nc:>Veuillez choisir la bonne réponse>>>|échoue aussitôt, « Connection refused »>>>refused|attend 3 secondes puis abandonne, « timed out »>>>timeout|réussit, comme depuis admin>>>succeeded}@@
-- Le SSH des autres sources est arrêté par : @@{others:>Veuillez choisir la bonne réponse>>>|une règle ip saddr != @admins drop, qu'il faut ajouter>>>rule|la politique drop de la chaîne input>>>policy|nft, qui refuse ce qui n'est pas dans un ensemble>>>nft}@@
+- Depuis `user`, `nc -vz -w 3` vers le port 22 de `srv` : @@{user_nc:>échoue aussitôt, « Connection refused »>>>refused|attend 3 secondes puis abandonne, « timed out »>>>timeout|réussit, comme depuis admin>>>succeeded}@@
+- Le SSH des autres sources est arrêté par : @@{others:>une règle ip saddr != @admins drop, qu'il faut ajouter>>>rule|la politique drop de la chaîne input>>>policy|nft, qui refuse ce qui n'est pas dans un ensemble>>>nft}@@
 """)
             + instructor(tr("""
 **Solution.** L'ensemble `admins` et la règle qui n'ouvre le SSH qu'à ses membres (`…` : les
@@ -1579,7 +1579,7 @@ Comparez ce que la capture montre pour les deux ports (section @@ref:test-captur
             + tr("""
 - Code de retour du `curl` vers le port rejeté : @@{reject_code:[0-9]+}@@
 - Code de retour du `curl` vers le port détruit : @@{drop_code:[0-9]+}@@
-- Pour le port détruit, la capture montre : @@{drop_capture:>Veuillez choisir la bonne réponse>>>|un RST (Flags [R.]) en réponse au SYN>>>rst|un message ICMP port unreachable>>>icmp|le SYN répété, sans aucune réponse>>>retransmit}@@
+- Pour le port détruit, la capture montre : @@{drop_capture:>un RST (Flags [R.]) en réponse au SYN>>>rst|un message ICMP port unreachable>>>icmp|le SYN répété, sans aucune réponse>>>retransmit}@@
 """)
             + instructor(tr("""
 **Solution.** Deux règles de la chaîne `input` de `srv` (`…` : les autres règles) :
@@ -1659,7 +1659,7 @@ pendant que `bad` tente une connexion.
             + tr("""
 - Réponses reçues par `ping -c 10 -i 0.2` : @@{ping_flow:[0-9]+}@@
 - `ok` affichés avant le premier `perdu` : @@{burst:[0-9]+}@@
-- Dans ce TP, le journal se lit avec : @@{log_reader:>Veuillez choisir la bonne réponse>>>|dmesg sur srv>>>dmesg|journalctl -k sur srv>>>journalctl|tcpdump -n -i nflog:0 sur srv>>>nflog}@@
+- Dans ce TP, le journal se lit avec : @@{log_reader:>dmesg sur srv>>>dmesg|journalctl -k sur srv>>>journalctl|tcpdump -n -i nflog:0 sur srv>>>nflog}@@
 """)
             + instructor(tr("""
 **Solution.** Dans le jeu de règles de référence, ces fonctions sont portées par les règles des
@@ -3845,11 +3845,11 @@ on; the ICMP rule placed before the stateful rule (each echo of one `ping` then 
     """
 - Réponses reçues par `ping -c 10 -i 0.2` : @@{ping_flow:[0-9]+}@@
 - `ok` affichés avant le premier `perdu` : @@{burst:[0-9]+}@@
-- Dans ce TP, le journal se lit avec : @@{log_reader:>Veuillez choisir la bonne réponse>>>|dmesg sur srv>>>dmesg|journalctl -k sur srv>>>journalctl|tcpdump -n -i nflog:0 sur srv>>>nflog}@@
+- Dans ce TP, le journal se lit avec : @@{log_reader:>dmesg sur srv>>>dmesg|journalctl -k sur srv>>>journalctl|tcpdump -n -i nflog:0 sur srv>>>nflog}@@
 """: """
 - Replies received by `ping -c 10 -i 0.2`: @@{ping_flow:[0-9]+}@@
 - `ok` printed before the first `lost`: @@{burst:[0-9]+}@@
-- In this lab, the log is read with: @@{log_reader:>Please choose the correct answer>>>|dmesg on srv>>>dmesg|journalctl -k on srv>>>journalctl|tcpdump -n -i nflog:0 on srv>>>nflog}@@
+- In this lab, the log is read with: @@{log_reader:>dmesg on srv>>>dmesg|journalctl -k on srv>>>journalctl|tcpdump -n -i nflog:0 on srv>>>nflog}@@
 """,
     "Liste blanche : une règle qui accepte le SSH consulte un ensemble nommé qui contient l'adresse de `admin`": "Whitelist: a rule accepting SSH looks up a named set holding the address of `admin`",
     "Journalisation : où se lit le journal dans ce TP": "Logging: where the log is read in this lab",
@@ -4055,18 +4055,18 @@ Compare what the capture shows for the two ports (section @@ref:test-capture@@).
     """
 - Code de retour du `curl` vers le port rejeté : @@{reject_code:[0-9]+}@@
 - Code de retour du `curl` vers le port détruit : @@{drop_code:[0-9]+}@@
-- Pour le port détruit, la capture montre : @@{drop_capture:>Veuillez choisir la bonne réponse>>>|un RST (Flags [R.]) en réponse au SYN>>>rst|un message ICMP port unreachable>>>icmp|le SYN répété, sans aucune réponse>>>retransmit}@@
+- Pour le port détruit, la capture montre : @@{drop_capture:>un RST (Flags [R.]) en réponse au SYN>>>rst|un message ICMP port unreachable>>>icmp|le SYN répété, sans aucune réponse>>>retransmit}@@
 """: """
 - Exit code of the `curl` to the rejected port: @@{reject_code:[0-9]+}@@
 - Exit code of the `curl` to the dropped port: @@{drop_code:[0-9]+}@@
-- For the dropped port, the capture shows: @@{drop_capture:>Please choose the correct answer>>>|an RST (Flags [R.]) answering the SYN>>>rst|an ICMP port unreachable message>>>icmp|the SYN repeated, without any answer>>>retransmit}@@
+- For the dropped port, the capture shows: @@{drop_capture:>an RST (Flags [R.]) answering the SYN>>>rst|an ICMP port unreachable message>>>icmp|the SYN repeated, without any answer>>>retransmit}@@
 """,
     """
-- Depuis `user`, `nc -vz -w 3` vers le port 22 de `srv` : @@{user_nc:>Veuillez choisir la bonne réponse>>>|échoue aussitôt, « Connection refused »>>>refused|attend 3 secondes puis abandonne, « timed out »>>>timeout|réussit, comme depuis admin>>>succeeded}@@
-- Le SSH des autres sources est arrêté par : @@{others:>Veuillez choisir la bonne réponse>>>|une règle ip saddr != @admins drop, qu'il faut ajouter>>>rule|la politique drop de la chaîne input>>>policy|nft, qui refuse ce qui n'est pas dans un ensemble>>>nft}@@
+- Depuis `user`, `nc -vz -w 3` vers le port 22 de `srv` : @@{user_nc:>échoue aussitôt, « Connection refused »>>>refused|attend 3 secondes puis abandonne, « timed out »>>>timeout|réussit, comme depuis admin>>>succeeded}@@
+- Le SSH des autres sources est arrêté par : @@{others:>une règle ip saddr != @admins drop, qu'il faut ajouter>>>rule|la politique drop de la chaîne input>>>policy|nft, qui refuse ce qui n'est pas dans un ensemble>>>nft}@@
 """: """
-- From `user`, `nc -vz -w 3` to port 22 of `srv`: @@{user_nc:>Please choose the correct answer>>>|fails at once, "Connection refused">>>refused|waits 3 seconds then gives up, "timed out">>>timeout|succeeds, as from admin>>>succeeded}@@
-- The SSH of the other sources is stopped by: @@{others:>Please choose the correct answer>>>|a rule ip saddr != @admins drop, which must be added>>>rule|the drop policy of the input chain>>>policy|nft, which refuses what is not in a set>>>nft}@@
+- From `user`, `nc -vz -w 3` to port 22 of `srv`: @@{user_nc:>fails at once, "Connection refused">>>refused|waits 3 seconds then gives up, "timed out">>>timeout|succeeds, as from admin>>>succeeded}@@
+- The SSH of the other sources is stopped by: @@{others:>a rule ip saddr != @admins drop, which must be added>>>rule|the drop policy of the input chain>>>policy|nft, which refuses what is not in a set>>>nft}@@
 """,
     "Liste blanche : ce que voit nc depuis `user`, ce qui arrête les autres sources": "Whitelist: what nc shows from `user`, what stops the other sources",
     "Partie 1 — Liste noire (question 1)": "Part 1 — Blacklist (question 1)",
@@ -4165,10 +4165,10 @@ then falls into the policy); the rule placed after a `tcp dport {ssh} drop`.
     "Liste noire : une règle drop consulte un ensemble nommé qui contient l'adresse de `bad`": "Blacklist: a drop rule looks up a named set holding the address of `bad`",
     """
 - Code de retour du `curl` lancé depuis `bad` : @@{bad_code:[0-9]+}@@
-- À l'étape (d), une fois `user` dans l'ensemble : @@{after_add:>Veuillez choisir la bonne réponse>>>|user n'est bloqué qu'après un nouveau chargement des règles (nft -f)>>>after_reload|user est bloqué dès sa requête suivante, sans recharger les règles>>>at_once|user n'est pas bloqué : un ensemble ne change que lorsqu'on le déclare>>>never}@@
+- À l'étape (d), une fois `user` dans l'ensemble : @@{after_add:>user n'est bloqué qu'après un nouveau chargement des règles (nft -f)>>>after_reload|user est bloqué dès sa requête suivante, sans recharger les règles>>>at_once|user n'est pas bloqué : un ensemble ne change que lorsqu'on le déclare>>>never}@@
 """: """
 - Exit code of the `curl` run from `bad`: @@{bad_code:[0-9]+}@@
-- At step (d), once `user` is in the set: @@{after_add:>Please choose the correct answer>>>|user is blocked only after the rules are loaded again (nft -f)>>>after_reload|user is blocked from its next request on, without reloading the rules>>>at_once|user is not blocked: a set only changes when it is declared>>>never}@@
+- At step (d), once `user` is in the set: @@{after_add:>user is blocked only after the rules are loaded again (nft -f)>>>after_reload|user is blocked from its next request on, without reloading the rules>>>at_once|user is not blocked: a set only changes when it is declared>>>never}@@
 """,
     "reject ou drop : ce que montre la capture pour le port détruit": "reject or drop: what the capture shows for the dropped port",
     "Liste noire : un élément ajouté agit sans recharger les règles": "Blacklist: an element added acts without reloading the rules",

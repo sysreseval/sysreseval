@@ -14,6 +14,7 @@ from SRE.answers import (
     session_identity, with_metadata,
 )
 from SRE.common import TranslatedText
+from SRE.form_spec import placeholder_label
 from SRE.instructor_text import markdown_to_html, strip_instructor, unwrap_instructor
 from sysreseval import settings, util
 from sysreseval.view.form_question_widget import FormQuestionWidget
@@ -325,6 +326,8 @@ class QuestionsView(QWidget):
             font_size=self._font_size,
             word_wrap=self._word_wrap,
             show_instructor=self._show_instructor,
+            # an untouched dropdown is saved on this option of value '', not on its first answer
+            placeholder=placeholder_label(q.get("description", ""), self._lang_priority),
         )
         fw.answer_changed.connect(lambda s, h=q_hash: self._on_form_answer_changed(h, s))
         self._current_form_widget = fw

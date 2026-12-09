@@ -50,7 +50,7 @@ import time
 from SRE import params, project_files
 from SRE import answers as A
 from SRE.common import QuestionType
-from SRE.form_spec import parse_form_description, coerce_answers
+from SRE.form_spec import parse_form_description, placeholder_label, coerce_answers
 
 from .access import AccessError
 from .exam import exam_json_data
@@ -156,9 +156,12 @@ class AnswersStore:
                 if not isinstance(value, dict):
                     raise AccessError(400, f"bad form answer for {q_hash}")
                 description = q.get('description', '')
+                label = placeholder_label(description, [default_language])
                 if isinstance(description, dict):
                     description = description.get(default_language) or next(iter(description.values()), '')
-                chunks = parse_form_description(description or '')
+                # parsed as the page draws it: the placeholder '' of a dropdown is kept, not turned into
+                # its first option
+                chunks = parse_form_description(description or '', placeholder=label)
                 result[q_hash] = json.dumps(coerce_answers(chunks, value), ensure_ascii=False)
             else:
                 if not isinstance(value, str):

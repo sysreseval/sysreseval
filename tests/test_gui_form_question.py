@@ -63,6 +63,35 @@ class TestFormQuestionWidget:
         assert edit.height() == _lines_height(edit, 3) > h12
 
 
+SELECT_FORM = "Router: @@{router:>r1|r2|r3}@@ N: @@{n:[0-9]+}@@"
+
+
+class TestPlaceholder:
+    """A form saves all its fields once one changes: an untouched dropdown is saved on its
+    placeholder (value ''), never on its first answer."""
+
+    def test_first_item_and_the_answer_of_an_untouched_dropdown(self):
+        widget = FormQuestionWidget(SELECT_FORM, [], {}, font_size=12, placeholder="Choose")
+        combo = widget._combo_fields['router']
+        assert [combo.itemText(i) for i in range(combo.count())] == ["Choose", "r1", "r2", "r3"]
+        assert combo.currentIndex() == 0
+        emitted = []
+        widget.answer_changed.connect(emitted.append)
+        widget._text_fields['n'].setText('5')          # the student types in another field
+        assert json.loads(emitted[-1]) == {'router': '', 'n': '5'}
+
+    def test_a_saved_answer_is_shown(self):
+        widget = FormQuestionWidget(SELECT_FORM, [], {'router': 'r2'}, font_size=12, placeholder="Choose")
+        combo = widget._combo_fields['router']
+        assert combo.currentText() == 'r2' and widget.get_answers()['router'] == 'r2'
+        widget.set_answers({'router': ''})
+        assert combo.currentIndex() == 0 and widget.get_answers()['router'] == ''
+
+    def test_none_without_it(self):
+        widget = FormQuestionWidget(SELECT_FORM, [], {}, font_size=12)
+        assert widget._combo_fields['router'].count() == 3 and widget.get_answers()['router'] == 'r1'
+
+
 class TestFlavorFormDialog:
     def test_multiline_field(self):
         dialog = FlavorFormDialog("Notes: @@{notes:+2}@@ N: @@{n:[0-9]+}@@",

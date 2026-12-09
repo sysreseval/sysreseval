@@ -1619,7 +1619,7 @@ C'est la situation de toute machine d'Internet devant une adresse privée (secti
 """).format(svc=SVC_PORT, ext1=ext1, lan=lan[1])
             + tr("""
 - Adresse source des paquets que reçoit `ext1` : @@{src_seen:[0-9.]+}@@
-- Résultat du `curl` lancé sur `pc1` : @@{outcome:>Veuillez choisir la bonne réponse>>>|une réponse de ext1 (code 0)>>>answer|un échec immédiat (code 7)>>>refused|aucune réponse, délai dépassé (code 28)>>>timeout}@@
+- Résultat du `curl` lancé sur `pc1` : @@{outcome:>une réponse de ext1 (code 0)>>>answer|un échec immédiat (code 7)>>>refused|aucune réponse, délai dépassé (code 28)>>>timeout}@@
 """)
             + instructor(tr("""
 **Solution.** Rien à configurer. `r1` route le paquet tel quel : la capture de `ext1` montre les
@@ -1728,7 +1728,7 @@ Quelle règle avez-vous écrite pour elles (section @@ref:first-packet@@) ?
 - `CLIENT_IP=` dans la réponse de `ext1` : @@{client_ip:[0-9.]+}@@
 - Adresse source du premier paquet sur `eth0` de `r1` : @@{src_lan:[0-9.]+}@@
 - Adresse source du même paquet sur `eth1` de `r1` : @@{src_wan:[0-9.]+}@@
-- Pour les réponses de `ext1`, vous avez écrit : @@{return_rule:>Veuillez choisir la bonne réponse>>>|une règle dnat dans une chaîne prerouting>>>dnat|aucune règle : le suivi de connexion les traduit en sens inverse>>>none|une seconde règle masquerade>>>masquerade}@@
+- Pour les réponses de `ext1`, vous avez écrit : @@{return_rule:>une règle dnat dans une chaîne prerouting>>>dnat|aucune règle : le suivi de connexion les traduit en sens inverse>>>none|une seconde règle masquerade>>>masquerade}@@
 """)
             + instructor(tr("""
 **Solution.** `CLIENT_IP={wan}` : `ext1` ne voit que l'adresse publique de `r1`. Sur `eth0`, le
@@ -1861,7 +1861,7 @@ utilisez `nft insert rule`, qui place la règle en tête de la chaîne.
             + tr("""
 - `CLIENT_IP=` vu par `ext1` pour une requête de `srv2`, une fois votre règle en place : @@{client_srv2:[0-9.]+}@@
 - `CLIENT_IP=` vu par `ext1` pour une requête de `pc2` : @@{client_pc2:[0-9.]+}@@
-- Si votre règle `snat` était placée après la règle `masquerade`, `ext1` verrait `srv2` sous : @@{appended:>Veuillez choisir la bonne réponse>>>|son adresse privée>>>private|la seconde adresse publique de r2>>>second|l'adresse principale de r2>>>primary}@@
+- Si votre règle `snat` était placée après la règle `masquerade`, `ext1` verrait `srv2` sous : @@{appended:>son adresse privée>>>private|la seconde adresse publique de r2>>>second|l'adresse principale de r2>>>primary}@@
 """)
             + instructor(tr("""
 **Solution.** Sur `r2` : `{rule}`, ce qui donne la chaîne :
@@ -2178,9 +2178,9 @@ Tous les paquets d'une même requête vont-ils au même serveur (section @@ref:l
 des réponses des deux serveurs.
 """).format(vip=VIP_PORT, web4a=host["web4a"], web4b=host["web4b"], wan=wan[4])
             + tr("""
-- La répartition se fait : @@{unit:>Veuillez choisir la bonne réponse>>>|paquet par paquet>>>packet|connexion par connexion>>>connection|octet par octet>>>byte}@@
+- La répartition se fait : @@{unit:>paquet par paquet>>>packet|connexion par connexion>>>connection|octet par octet>>>byte}@@
 - `CLIENT_IP=` dans une réponse de `web4b` à `ext2` : @@{client_ip:[0-9.]+}@@
-- Si `web4b` tombe en panne, `r4` : @@{failure:>Veuillez choisir la bonne réponse>>>|le détecte et envoie tout à web4a>>>detects|renvoie une erreur aux clients>>>error|continue de lui envoyer une connexion sur deux>>>keeps}@@
+- Si `web4b` tombe en panne, `r4` : @@{failure:>le détecte et envoie tout à web4a>>>detects|renvoie une erreur aux clients>>>error|continue de lui envoyer une connexion sur deux>>>keeps}@@
 """)
             + instructor(tr("""
 **Solution.** Sur `r4` : `nft add table {table}`, `{chain}` puis `{rule}`, soit :
@@ -2344,7 +2344,7 @@ bonne place : `nft add rule` ajoute en fin de chaîne, `nft insert rule` en têt
 """).format(admin=host["admin"], ext1=ext1)
             + tr("""
 - Une fois l'exception en place, `SERVER=` dans la réponse que reçoit `admin` : @@{admin_server:[a-z0-9]+}@@
-- Par rapport à la règle `redirect`, la règle `accept` doit être placée : @@{position:>Veuillez choisir la bonne réponse>>>|après>>>after|avant>>>before|dans une autre chaîne, de type filter>>>filter}@@
+- Par rapport à la règle `redirect`, la règle `accept` doit être placée : @@{position:>après>>>after|avant>>>before|dans une autre chaîne, de type filter>>>filter}@@
 """)
             + instructor(tr("""
 **Solution.** Sur `r5` : `{rule}`, ce qui donne la chaîne :
@@ -2441,7 +2441,7 @@ règle de traduction ne s'y oppose (section @@ref:not-a-firewall@@).
             intranet=INTRANET_PORT)
             + tr("""
 - À l'étape (b), `SERVER=` dans la réponse que reçoit `ext2` : @@{intruder_server:[a-z0-9]+}@@
-- Les règles de traduction de `r6` ont-elles empêché `ext2` d'atteindre le service interne ? @@{nat_protects:>Veuillez choisir la bonne réponse>>>|oui>>>yes|non>>>no}@@
+- Les règles de traduction de `r6` ont-elles empêché `ext2` d'atteindre le service interne ? @@{nat_protects:>oui>>>yes|non>>>no}@@
 """)
             + instructor(tr("""
 **Solution.** Rien à configurer sur `r6`. Avec la route, `ext2` envoie à `r6` un paquet destiné à
@@ -4613,10 +4613,10 @@ This is the situation of any Internet machine facing a private address (section 
 """,
     """
 - Adresse source des paquets que reçoit `ext1` : @@{src_seen:[0-9.]+}@@
-- Résultat du `curl` lancé sur `pc1` : @@{outcome:>Veuillez choisir la bonne réponse>>>|une réponse de ext1 (code 0)>>>answer|un échec immédiat (code 7)>>>refused|aucune réponse, délai dépassé (code 28)>>>timeout}@@
+- Résultat du `curl` lancé sur `pc1` : @@{outcome:>une réponse de ext1 (code 0)>>>answer|un échec immédiat (code 7)>>>refused|aucune réponse, délai dépassé (code 28)>>>timeout}@@
 """: """
 - Source address of the packets `ext1` receives: @@{src_seen:[0-9.]+}@@
-- Result of the `curl` run on `pc1`: @@{outcome:>Please choose the correct answer>>>|an answer from ext1 (code 0)>>>answer|an immediate failure (code 7)>>>refused|no answer, time-out exceeded (code 28)>>>timeout}@@
+- Result of the `curl` run on `pc1`: @@{outcome:>an answer from ext1 (code 0)>>>answer|an immediate failure (code 7)>>>refused|no answer, time-out exceeded (code 28)>>>timeout}@@
 """,
     """
 **Solution.** Rien à configurer. `r1` route le paquet tel quel : la capture de `ext1` montre les
@@ -4757,12 +4757,12 @@ you write for them (section @@ref:first-packet@@)?
 - `CLIENT_IP=` dans la réponse de `ext1` : @@{client_ip:[0-9.]+}@@
 - Adresse source du premier paquet sur `eth0` de `r1` : @@{src_lan:[0-9.]+}@@
 - Adresse source du même paquet sur `eth1` de `r1` : @@{src_wan:[0-9.]+}@@
-- Pour les réponses de `ext1`, vous avez écrit : @@{return_rule:>Veuillez choisir la bonne réponse>>>|une règle dnat dans une chaîne prerouting>>>dnat|aucune règle : le suivi de connexion les traduit en sens inverse>>>none|une seconde règle masquerade>>>masquerade}@@
+- Pour les réponses de `ext1`, vous avez écrit : @@{return_rule:>une règle dnat dans une chaîne prerouting>>>dnat|aucune règle : le suivi de connexion les traduit en sens inverse>>>none|une seconde règle masquerade>>>masquerade}@@
 """: """
 - `CLIENT_IP=` in the answer of `ext1`: @@{client_ip:[0-9.]+}@@
 - Source address of the first packet on `eth0` of `r1`: @@{src_lan:[0-9.]+}@@
 - Source address of the same packet on `eth1` of `r1`: @@{src_wan:[0-9.]+}@@
-- For the replies of `ext1`, you wrote: @@{return_rule:>Please choose the correct answer>>>|a dnat rule in a prerouting chain>>>dnat|no rule: connection tracking translates them in reverse>>>none|a second masquerade rule>>>masquerade}@@
+- For the replies of `ext1`, you wrote: @@{return_rule:>a dnat rule in a prerouting chain>>>dnat|no rule: connection tracking translates them in reverse>>>none|a second masquerade rule>>>masquerade}@@
 """,
     """
 **Solution.** `CLIENT_IP={wan}` : `ext1` ne voit que l'adresse publique de `r1`. Sur `eth0`, le
@@ -4940,11 +4940,11 @@ evaluated **before** the `masquerade` rule. `nft add rule` would add it after; u
     """
 - `CLIENT_IP=` vu par `ext1` pour une requête de `srv2`, une fois votre règle en place : @@{client_srv2:[0-9.]+}@@
 - `CLIENT_IP=` vu par `ext1` pour une requête de `pc2` : @@{client_pc2:[0-9.]+}@@
-- Si votre règle `snat` était placée après la règle `masquerade`, `ext1` verrait `srv2` sous : @@{appended:>Veuillez choisir la bonne réponse>>>|son adresse privée>>>private|la seconde adresse publique de r2>>>second|l'adresse principale de r2>>>primary}@@
+- Si votre règle `snat` était placée après la règle `masquerade`, `ext1` verrait `srv2` sous : @@{appended:>son adresse privée>>>private|la seconde adresse publique de r2>>>second|l'adresse principale de r2>>>primary}@@
 """: """
 - `CLIENT_IP=` seen by `ext1` for a request from `srv2`, once your rule is in place: @@{client_srv2:[0-9.]+}@@
 - `CLIENT_IP=` seen by `ext1` for a request from `pc2`: @@{client_pc2:[0-9.]+}@@
-- If your `snat` rule were placed after the `masquerade` rule, `ext1` would see `srv2` under: @@{appended:>Please choose the correct answer>>>|its private address>>>private|the second public address of r2>>>second|the primary address of r2>>>primary}@@
+- If your `snat` rule were placed after the `masquerade` rule, `ext1` would see `srv2` under: @@{appended:>its private address>>>private|the second public address of r2>>>second|the primary address of r2>>>primary}@@
 """,
     """
 **Solution.** Sur `r2` : `{rule}`, ce qui donne la chaîne :
@@ -5367,13 +5367,13 @@ Do all the packets of a given request go to the same server (section @@ref:lb-li
 expects answers from both servers.
 """,
     """
-- La répartition se fait : @@{unit:>Veuillez choisir la bonne réponse>>>|paquet par paquet>>>packet|connexion par connexion>>>connection|octet par octet>>>byte}@@
+- La répartition se fait : @@{unit:>paquet par paquet>>>packet|connexion par connexion>>>connection|octet par octet>>>byte}@@
 - `CLIENT_IP=` dans une réponse de `web4b` à `ext2` : @@{client_ip:[0-9.]+}@@
-- Si `web4b` tombe en panne, `r4` : @@{failure:>Veuillez choisir la bonne réponse>>>|le détecte et envoie tout à web4a>>>detects|renvoie une erreur aux clients>>>error|continue de lui envoyer une connexion sur deux>>>keeps}@@
+- Si `web4b` tombe en panne, `r4` : @@{failure:>le détecte et envoie tout à web4a>>>detects|renvoie une erreur aux clients>>>error|continue de lui envoyer une connexion sur deux>>>keeps}@@
 """: """
-- The balancing is done: @@{unit:>Please choose the correct answer>>>|packet by packet>>>packet|connection by connection>>>connection|byte by byte>>>byte}@@
+- The balancing is done: @@{unit:>packet by packet>>>packet|connection by connection>>>connection|byte by byte>>>byte}@@
 - `CLIENT_IP=` in an answer of `web4b` to `ext2`: @@{client_ip:[0-9.]+}@@
-- If `web4b` fails, `r4`: @@{failure:>Please choose the correct answer>>>|detects it and sends everything to web4a>>>detects|returns an error to the clients>>>error|keeps sending it one connection out of two>>>keeps}@@
+- If `web4b` fails, `r4`: @@{failure:>detects it and sends everything to web4a>>>detects|returns an error to the clients>>>error|keeps sending it one connection out of two>>>keeps}@@
 """,
     """
 **Solution.** Sur `r4` : `nft add table {table}`, `{chain}` puis `{rule}`, soit :
@@ -5576,10 +5576,10 @@ from `admin` and from `pc5`.
 """,
     """
 - Une fois l'exception en place, `SERVER=` dans la réponse que reçoit `admin` : @@{admin_server:[a-z0-9]+}@@
-- Par rapport à la règle `redirect`, la règle `accept` doit être placée : @@{position:>Veuillez choisir la bonne réponse>>>|après>>>after|avant>>>before|dans une autre chaîne, de type filter>>>filter}@@
+- Par rapport à la règle `redirect`, la règle `accept` doit être placée : @@{position:>après>>>after|avant>>>before|dans une autre chaîne, de type filter>>>filter}@@
 """: """
 - Once the exception is in place, `SERVER=` in the answer that `admin` receives: @@{admin_server:[a-z0-9]+}@@
-- Compared with the `redirect` rule, the `accept` rule must be placed: @@{position:>Please choose the correct answer>>>|after|before|in another chain, of type filter>>>filter}@@
+- Compared with the `redirect` rule, the `accept` rule must be placed: @@{position:>after|before|in another chain, of type filter>>>filter}@@
 """,
     """
 **Solution.** Sur `r5` : `{rule}`, ce qui donne la chaîne :
@@ -5697,10 +5697,10 @@ translation rule stands in the way (section @@ref:not-a-firewall@@).
 """,
     """
 - À l'étape (b), `SERVER=` dans la réponse que reçoit `ext2` : @@{intruder_server:[a-z0-9]+}@@
-- Les règles de traduction de `r6` ont-elles empêché `ext2` d'atteindre le service interne ? @@{nat_protects:>Veuillez choisir la bonne réponse>>>|oui>>>yes|non>>>no}@@
+- Les règles de traduction de `r6` ont-elles empêché `ext2` d'atteindre le service interne ? @@{nat_protects:>oui>>>yes|non>>>no}@@
 """: """
 - At step (b), `SERVER=` in the answer that `ext2` receives: @@{intruder_server:[a-z0-9]+}@@
-- Did the translation rules of `r6` prevent `ext2` from reaching the internal service? @@{nat_protects:>Please choose the correct answer>>>|yes|no}@@
+- Did the translation rules of `r6` prevent `ext2` from reaching the internal service? @@{nat_protects:>yes|no}@@
 """,
     """
 **Solution.** Rien à configurer sur `r6`. Avec la route, `ext2` envoie à `r6` un paquet destiné à

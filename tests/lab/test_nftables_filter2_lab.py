@@ -948,33 +948,6 @@ def test_cheat_answers_fill_every_form(lab, data, tmp_pub_dir):
         assert not grade.get_cheat_answers(state), state
 
 
-DROPDOWN_PLACEHOLDER = {'fr': "Veuillez choisir la bonne réponse", 'en': "Please choose the correct answer"}
-
-
-def test_every_dropdown_starts_with_a_placeholder(lab, data, tmp_pub_dir):
-    # a form saves every field as soon as one changes: an untouched dropdown is stored with its first
-    # option, a placeholder of value '' that no answer matches, in both languages
-    grade, _ = _simulate(lab, data, tmp_pub_dir, _work(lab, data))
-    cheat = grade.get_cheat_answers('final')
-    names = {lang: [] for lang in DROPDOWN_PLACEHOLDER}
-    for q in grade.get_questions_ordered():
-        if not getattr(q, 'fields', None):
-            continue
-        answers = cheat[q.question_hash]
-        answers = json.loads(answers) if isinstance(answers, str) else answers
-        for lang, placeholder in DROPDOWN_PLACEHOLDER.items():
-            chunks = form_spec.parse_form_description(q.description.resolve(lang))
-            for f in form_spec.field_chunks(chunks):
-                if f.kind != 'select':
-                    continue
-                names[lang].append(f.name)
-                assert f.options[0] == (placeholder, ''), (lang, f.name, f.options[0])
-                assert all(value and label != placeholder for label, value in f.options[1:]), (lang, f.name)
-                assert answers[f.name] in f.values[1:], (lang, f.name, answers[f.name])
-    expected = ['ruleset', 'with_drop', 'with_reject', 'stateless_hole', 'reply_state', 'ban_effect']
-    assert names == {lang: expected for lang in DROPDOWN_PLACEHOLDER}
-
-
 # ---------------------------------------------------------------------------
 # texts
 # ---------------------------------------------------------------------------

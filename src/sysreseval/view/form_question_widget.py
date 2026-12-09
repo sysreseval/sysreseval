@@ -132,7 +132,10 @@ class FormQuestionWidget(QWidget):
     answer_changed = Signal(str)  # JSON-encoded {field_name: value}
 
     def __init__(self, description: str, fields: list, current_answers: dict,
-                 font_size: int, word_wrap: bool = True, show_instructor: bool = False, parent=None):
+                 font_size: int, word_wrap: bool = True, show_instructor: bool = False, parent=None,
+                 placeholder: str | None = None):
+        """*placeholder*: the label of the first option of every dropdown, of value ``''``
+        (``form_spec.placeholder_label()``; what the questions view passes), none without it."""
         super().__init__(parent)
         self._font_size = font_size
         self._text_fields: dict[str, QLineEdit] = {}
@@ -171,7 +174,7 @@ class FormQuestionWidget(QWidget):
         # follows it, the last text alone, or the texts and the inline fields (name~N) of one
         # source line; every text chunk is rendered on its own (an instructor fragment going
         # across a field is closed and reopened around it)
-        for row in layout_rows(parse_form_description(description)):
+        for row in layout_rows(parse_form_description(description, placeholder=placeholder)):
             if row.inline:
                 layout.addWidget(inline_row_widget(
                     row, new_browser, lambda chunk: self._new_field(chunk, font), show_instructor))
