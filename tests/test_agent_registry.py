@@ -84,6 +84,33 @@ def run(coro):
 
 
 class TestRegistry:
+    def test_origin_of_a_project(self, tmp_pub_dir):
+        """``Project.origin``: what the origin file says, ``''`` when it says nothing usable
+        (what closes the local projects of a logged-out user goes by ``local`` exactly)."""
+        origin = params.origin_json_name
+        private = params.private_dir_name
+
+        def named(n):
+            return f'2026091010000{n}@@@sre@dhcp.py@@@alice'
+        paths = [make_project(tmp_pub_dir, named(n), managed=False) for n in range(7)]
+        (paths[0] / private / origin).write_text(json.dumps({'origin': 'local', 'user': 'alice', 'engine': 'podman'}))
+        (paths[1] / private / origin).write_text(json.dumps({'origin': 'web', 'user': 'alice'}))
+        (paths[3] / private / origin).write_text(json.dumps({'origin': 'LOCAL'}))
+        (paths[4] / private / origin).write_text('["local"]')
+        (paths[5] / private / origin).write_text('{"origin": "loc')
+        (tmp_pub_dir / 'elsewhere.json').write_text(json.dumps({'origin': 'local', 'user': 'alice'}))
+        (paths[6] / private / origin).symlink_to(tmp_pub_dir / 'elsewhere.json')     # never followed
+        reg = registry()
+        run(reg.tick())
+        assert [reg.get(named(n)).origin for n in range(7)] == ['local', 'web', '', '', '', '', '']
+        assert reg.get(named(0)).engine == 'podman' and reg.get(named(1)).engine == ''
+        # read again with info.json, like the markers
+        (paths[2] / private / origin).write_text(json.dumps({'origin': 'local', 'user': 'alice'}))
+        info = paths[2] / params.info_json_name
+        os.utime(info, (info.stat().st_atime, info.stat().st_mtime + 5))
+        run(reg.tick())
+        assert reg.get(named(2)).origin == 'local'
+
     def test_discovery_and_removal(self, tmp_pub_dir):
         path = make_project(tmp_pub_dir)
         reg = registry()
@@ -690,6 +717,96 @@ class TestSchedulers:
         with pytest.raises(CommandError):
             run(sched.close_project(reg.get(RLN)))
         assert reg.get(RLN).closing is False
+
+    def test_close_project_tells_whether_it_stopped(self, tmp_pub_dir):
+        make_project(tmp_pub_dir)
+        reg = registry()
+        runner = FakeRunner()
+        sched = Schedulers(reg, runner, exam_mode=lambda: False)
+        run(reg.tick())
+        p = reg.get(RLN)
+        p.closing = True                                    # somebody else closes it
+        assert run(sched.close_project(p)) is False and runner.calls == []
+        p.closing = False
+        assert run(sched.close_project(p)) is True and p.closing is True
+        assert runner.calls == [('alice', ['stop', '--', RLN])]
+
+    def test_close_project_evaluate_true_whatever_the_lab_and_the_exam_say(self, tmp_pub_dir):
+        """``evaluate=True`` (the close of a logged-out user's project): the evaluation runs
+        though the lab says eval_before_exit = False."""
+        make_project(tmp_pub_dir, eval_before_exit=False)
+        reg = registry()
+        runner = FakeRunner()
+        sched = Schedulers(reg, runner, exam_mode=lambda: True)
+        run(reg.tick())
+        assert run(sched.close_project(reg.get(RLN), evaluate=True)) is True
+        assert runner.calls == [('alice', ['eval', '--', RLN]), ('alice', ['stop', '--', RLN])]
+
+    def test_close_project_before_stop(self, tmp_pub_dir):
+        """*before_stop* is asked after the evaluation, under the lock of the project; a false
+        answer gives the stop up and leaves the project open to another close."""
+        make_project(tmp_pub_dir)
+        reg = registry()
+        runner = FakeRunner()
+        sched = Schedulers(reg, runner, exam_mode=lambda: False)
+        run(reg.tick())
+        p = reg.get(RLN)
+        seen = []
+
+        def asked(answer):
+            async def before_stop(project):
+                seen.append((project.rln, [call[1][0] for call in runner.calls], project.lock.locked(),
+                             project.closing))
+                if isinstance(answer, Exception):
+                    raise answer
+                return answer
+            return before_stop
+
+        assert run(sched.close_project(p, evaluate=True, before_stop=asked(False))) is False
+        assert seen == [(RLN, ['eval'], True, True)] and p.closing is False and not p.lock.locked()
+        assert runner.calls == [('alice', ['eval', '--', RLN])]
+        # a check that raises stops nothing either, and the project is not left "closing"
+        with pytest.raises(RuntimeError):
+            run(sched.close_project(p, evaluate=False, before_stop=asked(RuntimeError('no answer'))))
+        assert p.closing is False and len(runner.calls) == 1
+        assert run(sched.close_project(p, evaluate=False, before_stop=asked(True))) is True
+        assert runner.calls[1:] == [('alice', ['stop', '--', RLN])] and p.closing is True
+
+    def test_close_project_that_could_not_run_sre_leaves_the_project_open(self, tmp_pub_dir):
+        """Until the before_stop work only a CommandError of the stop put ``closing`` back: a
+        sre that could not be run at all left the project closed to every later close."""
+        make_project(tmp_pub_dir, eval_before_exit=True)
+        reg = registry()
+
+        class NoSre:
+            async def run(self, user, args, **kw):
+                raise FileNotFoundError(2, 'No such file or directory', '/opt/sre/sbin/sre')
+        sched = Schedulers(reg, NoSre(), exam_mode=lambda: False)
+        run(reg.tick())
+        with pytest.raises(FileNotFoundError):
+            run(sched.close_project(reg.get(RLN)))
+        assert reg.get(RLN).closing is False
+
+    def test_close_project_cancelled_stays_closing(self, tmp_pub_dir):
+        """The agent is stopping and gave the close up: `close_managed_projects` counts the
+        projects it could not close by that flag."""
+        make_project(tmp_pub_dir)
+        reg = registry()
+
+        class Slow:
+            async def run(self, user, args, **kw):
+                await asyncio.sleep(60)
+        sched = Schedulers(reg, Slow(), exam_mode=lambda: False)
+
+        async def go():
+            await reg.tick()
+            task = asyncio.ensure_future(sched.close_project(reg.get(RLN)))
+            await asyncio.sleep(0.01)
+            task.cancel()
+            with pytest.raises(asyncio.CancelledError):
+                await task
+            assert reg.get(RLN).closing is True
+        run(go())
 
     def test_idle_reaper(self, tmp_pub_dir):
         make_project(tmp_pub_dir)

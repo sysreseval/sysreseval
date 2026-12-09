@@ -80,6 +80,18 @@ allow_local_drain = false
 # the Pool page, then available on a disabled host). The power off itself still needs
 # allow_power_off = true above and power = true in web.toml.
 allow_power_off_when_disabled = false
+# The local projects of a user who logged out: a student who works in the local GUI (sysreseval)
+# and logs out of this host without closing their projects otherwise leaves them running until
+# the machine goes down. With true, the agent closes them, after a last evaluation, once their
+# owner has been gone for local_logout_delay (at least "1m"): no login session left on the host
+# (a desktop, a console, ssh) and no GUI running. The delay is the time to log in again after a
+# logout made by mistake. Never during an exam, nor a project an exam may have left: nothing is
+# closed while the exam file of the host exists, and a project seen then, or already running
+# when the agent starts, is never closed this way. Needs systemd-logind (loginctl). Both keys
+# are unknown to an agent older than them, which then does not start: add them once the new
+# code is on the host.
+# close_local_projects_on_logout = false
+# local_logout_delay = "5m"
 # How the agent restarts itself on `sre-web-tool restart` (POST /v1/restart: new code after an
 # update; the projects stay, the open terminals and desktops are lost): by default
 # `systemctl restart` of its own unit, found in /proc/self/cgroup; a command for an agent

@@ -42,6 +42,7 @@ from .display import DisplayManager, DisplayError, WS_DISPLAY_FAILED, WS_DISPLAY
 from .exam import (parse_exam, check_flavor_preset, view as exam_view, end_epoch, is_over as exam_is_over,
                    KEY_ENDED_AT, KEY_FINAL_EVAL_AT, SKEW_WARNING)
 from .localdrain import LocalDrain
+from .locallogout import LocalLogout, Presence
 from .preload import Preloader
 from .projectfiles import EVAL_LOCK_LIMIT, LOG_ANSWER_LIMIT, DATA_LIMIT, parse_json
 from .registry import (Registry, Project, EVENT_INFO, EVENT_TERMINALS, EVENT_EVALUATED, EVENT_EXAM,
@@ -318,6 +319,15 @@ class Agent:
                                   **usage_sources(cfg.usage, pub_dir, self.engines))
         # the drain asked on the host itself (`sre set-drain`), told to the portal in the status
         self.local_drain = LocalDrain(self.pub_dir, cfg.allow_local_drain)
+        #: Whether the agent is stopping (SIGTERM received): nothing new is started.
+        self.stopping = False
+        # the local projects of a user who logged out of the host, closed after a delay; without
+        # the option there is no object, no hook of the registry and no question to the system
+        self.local_logout = LocalLogout(
+            self.registry, self.schedulers, delay=cfg.local_logout_delay, exam=self._host_has_an_exam,
+            presence=self._local_presence, evaluation_over=self._evaluation_over,
+            halting=lambda: self.stopping or self.restarting is not None,
+        ) if cfg.close_local_projects_on_logout else None
         # the saved projects: a directory shared by the pool hosts ([saves] of agent.toml)
         self.save_tmp_dir = params.save_tmp_dir if pub_dir is None else os.path.join(self.pub_dir, 'tmp')
         # the directory it is reached from by the sweep: the one of the account, or the one given
@@ -522,6 +532,8 @@ class Agent:
         self.displays.prepare()
         await self.registry.tick()
         self.registry.start()
+        if self.local_logout is not None:
+            self.local_logout.start()       # after the first scan: what it found is left alone
         self.usage.start()
         if self.saves.enabled:
             # what a save or a restore killed with the agent left where sre writes its archives
@@ -538,6 +550,7 @@ class Agent:
         preload of the images is stopped first: waited for, it would take the whole
         ``shutdown_timeout`` and leave none to close the projects."""
         started = time.monotonic()
+        self.stopping = True        # no close of a logged-out user's local project is started
         await self.usage.stop()
         await self.preloader.stop()
         # a save lasts minutes and its project stays as it is: stopped, not waited for
@@ -548,6 +561,9 @@ class Agent:
         left = await self.runner.wait_idle(self.cfg.shutdown_timeout)
         if left:
             log.warning("stopping with %d sre command(s) still running", left)
+        if self.local_logout is not None:
+            # the command of a close in flight has ended above, and it starts no other one
+            await self.local_logout.stop(max(1.0, self.cfg.shutdown_timeout - (time.monotonic() - started)))
         await self.close_managed_projects(timeout=max(1.0, self.cfg.shutdown_timeout - (time.monotonic() - started)))
         await asyncio.gather(*(ws.close(code=WSCloseCode.GOING_AWAY, message=b'agent stopping')
                                for ws in list(self._event_sockets)), return_exceptions=True)
@@ -627,6 +643,30 @@ class Agent:
         users = await asyncio.to_thread(localgui.gui_users, self.proc_dir, user_of=self.user_of)
         self._gui_users = (time.monotonic(), users)
         return users
+
+    # -- the local projects of a user who logged out (locallogout.py) --------------------------
+
+    def _host_has_an_exam(self) -> bool:
+        """Whether the host has an exam, for what must never act during one: the exam file is
+        there (set by ``sre set-exam`` or by the web site; pre-started, started or ended alike;
+        the strict test of ``access.exam_file_there``), or an exam project of the web site runs
+        here."""
+        return access.exam_file_there(self.pub_dir) or self._exam_projects() > 0
+
+    async def _local_presence(self) -> Presence | None:
+        """Who is at the machine: the users of the login sessions and of the running Qt GUIs,
+        read in a thread; ``None`` when either cannot be told.  An agent without ``proc_dir``
+        (one given its own projects directory) looks at the sessions alone."""
+        sessions = await asyncio.to_thread(occupancy.session_users, self.run_command)
+        if sessions is None:
+            return None
+        uids, names = sessions
+        if self.proc_dir is not None:
+            gui = await asyncio.to_thread(localgui.gui_uids, self.proc_dir)
+            if gui is None:
+                return None
+            uids = uids | gui
+        return Presence(frozenset(uids), frozenset(names))
 
     # -- middlewares ----------------------------------------------------------------------------
 

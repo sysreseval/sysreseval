@@ -100,6 +100,11 @@ the web site manages (the file then carries a `web` key naming the exam); a file
 never touched by the web site, which reports the machine as refused. See *On the workstations* in
 the [web server](web.md) chapter.
 
+The option of the web agent that closes the local projects of a user who logged out
+(`close_local_projects_on_logout` of `agent.toml`) does nothing while `exam.json` exists, whoever
+wrote it and whatever the phase of the exam, and never closes afterwards a project that was running
+then: the projects of an exam are closed by `sre del-exam`, by the web site, or by hand.
+
 ## Monitoring an exam
 
 Once each student machine mirrors its archives into a shared directory subtree on the instructor's machine

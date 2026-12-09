@@ -6,12 +6,14 @@ import os
 import re
 
 import pytest
+from pathlib import Path
 
 from sreweb import config
 from sreweb.config import (ConfigError, parse_duration, parse_listen, parse_base_path, web_config_from_dict,
                            load_web_config, agent_config_from_dict, load_agent_config, DEFAULT_TIMEOUTS, read_config,
                            merge_config, import_paths)
 
+ROOT = Path(__file__).resolve().parent.parent
 SECRET = 's' * 32
 HOST = {'name': 'a01', 'url': 'http://10.0.0.11:8451', 'token': 't' * 32, 'max_projects': 10}
 
@@ -743,6 +745,43 @@ class TestAgentConfig:
     def test_refused(self, data, fragment):
         with pytest.raises(ConfigError, match=fragment):
             agent_config_from_dict(data, sre_exe='/x', state_dir='/y')
+
+    def test_local_projects_of_a_user_who_logged_out(self):
+        """``close_local_projects_on_logout`` (off by default: nothing changes) and its delay,
+        five minutes by default and never under one."""
+        def cfg(**keys):
+            return agent_config_from_dict({'token': 't' * 32, **keys}, sre_exe='/x', state_dir='/y')
+        assert cfg().close_local_projects_on_logout is False and cfg().local_logout_delay == 300
+        on = cfg(close_local_projects_on_logout=True, local_logout_delay='10m')
+        assert on.close_local_projects_on_logout is True and on.local_logout_delay == 600
+        assert cfg(local_logout_delay=90).local_logout_delay == 90
+        assert cfg(local_logout_delay='1m').local_logout_delay == config.LOCAL_LOGOUT_MIN_DELAY == 60
+        for bad in ('true', 'false', 1, 0, []):
+            with pytest.raises(ConfigError, match='close_local_projects_on_logout must be true or false'):
+                cfg(close_local_projects_on_logout=bad)
+        # the delay is checked whether the option is on or not
+        for bad in (59, 0, '30s', '59'):
+            for on in (True, False):
+                with pytest.raises(ConfigError, match='local_logout_delay must be at least 60 seconds'):
+                    cfg(close_local_projects_on_logout=on, local_logout_delay=bad)
+        for bad in (True, 'soon', -5, [300]):
+            with pytest.raises(ConfigError, match='local_logout_delay'):
+                cfg(local_logout_delay=bad)
+
+    def test_the_example_file_and_its_commented_keys(self, tmp_path):
+        """scripts/etc/agent.toml loads as it ships (the option off), and again with the two
+        keys of the local logout taken out of their comment."""
+        example = (ROOT / 'scripts' / 'etc' / 'agent.toml').read_text()
+        f = tmp_path / 'agent.toml'
+        f.write_text(example)
+        shipped = load_agent_config(f, sre_exe='/x', state_dir='/y')
+        assert shipped.close_local_projects_on_logout is False and shipped.local_logout_delay == 300
+        lines = ['# close_local_projects_on_logout = false', '# local_logout_delay = "5m"']
+        assert all(example.count(line + '\n') == 1 for line in lines)
+        f.write_text(example.replace(lines[0], 'close_local_projects_on_logout = true')
+                     .replace(lines[1], lines[1][2:]))
+        enabled = load_agent_config(f, sre_exe='/x', state_dir='/y')
+        assert enabled.close_local_projects_on_logout is True and enabled.local_logout_delay == 300
 
     def test_load_file(self, tmp_path):
         f = tmp_path / 'agent.toml'

@@ -167,6 +167,22 @@ class TestGuiUsers:
         assert localgui.gui_users(proc) == [] and localgui.gui_users(str(tmp_path / 'missing')) == []
 
 
+class TestGuiUids:
+    """``gui_uids``: who has a GUI running, for the close of the local projects of a user who
+    logged out; a /proc that cannot be listed is not "nobody"."""
+
+    def test_every_account_with_a_gui_of_the_machine(self, tmp_path):
+        proc = fake_proc(tmp_path / 'proc', {10: {'argv': GUI, 'start': 5}, 11: {'argv': GUI, 'start': 6},
+                                             12: {'argv': GUI, 'start': 7}, 13: {'argv': ['sshd'], 'start': 1},
+                                             14: {'argv': GUI, 'start': 8, 'ns': CONTAINER_NS}})
+        found = localgui.gui_uids(proc, uid_of=uids({10: 1000, 11: 1000, 12: 0, 13: 1001, 14: 1002}))
+        assert found == {1000, 0}       # system accounts too; not a process of a container
+
+    def test_nobody_and_not_known(self, tmp_path):
+        assert localgui.gui_uids(fake_proc(tmp_path / 'proc', {13: {'argv': ['sshd'], 'start': 1}})) == set()
+        assert localgui.gui_uids(str(tmp_path / 'missing')) is None
+
+
 class TestUsers:
     def test_the_answers_are_kept(self):
         lookup = users({1000: ('zoe', 'Zoe Martin,room 12,,')})

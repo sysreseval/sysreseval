@@ -38,6 +38,15 @@ class Users:
         return known
 
 
+def gui_uids(proc: str = '/proc', *, uid_of=None) -> set | None:
+    """The uids with a running Qt GUI on the machine, system accounts included; ``None`` when
+    the processes cannot be listed, which is not the same as no GUI (``locallogout.py`` closes
+    the projects of a user who has none)."""
+    if procscan.process_ids(proc) is None:
+        return None
+    return {process['uid'] for process in procscan.gui_processes(proc, uid_of=uid_of)}
+
+
 def gui_users(proc: str = '/proc', *, user_of=None, uid_of=None) -> list:
     """The users with a running Qt GUI, by login: ``{'login', 'fullname', 'since'}``, one entry
     per user (*since*: the start of their oldest GUI in epoch seconds, ``None`` when unknown).

@@ -30,7 +30,7 @@ from pathlib import Path
 from typing import Awaitable, Callable
 
 from SRE import params
-from SRE.origin import engine_of_record
+from SRE.origin import engine_of_record, origin_of_record
 from SRE.utils import canonical_lab_name
 
 from .access import AccessError, device_shown, engine_of_info
@@ -95,6 +95,11 @@ class Project:
     #: lab with that engine (``usage.py``), and the rows of ``GET /v1/projects?all=1`` carry it
     #: (instructors only: the Engine column of the Watch page); a student is never told.
     engine: str = ''
+    #: Where the project was started from, as its origin file records it: ``params.origin_local``
+    #: (the Qt GUI through ``sre-wrapper``, or ``sre`` run by root), ``params.origin_web`` (an
+    #: agent), ``''`` without a file that says (a project older than the record).  Read by
+    #: ``locallogout.py`` alone: ``managed`` is what the agent goes by everywhere else.
+    origin: str = ''
     #: The lab file the project really runs, symlinks resolved, in the form of ``lab_name``
     #: (``SRE.utils.canonical_lab_name``): what the summaries of the Watch page group by, so
     #: that a lab and a course directory's link to it are one lab.
@@ -217,6 +222,7 @@ class Project:
         except (OSError, ValueError):
             record = None
         self.engine = engine_of_record(record) or ''
+        self.origin = origin_of_record(record) or ''
 
     def terminal_count(self) -> int:
         """The live sessions (a browser joining a session opens no new one)."""

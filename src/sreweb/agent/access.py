@@ -264,6 +264,20 @@ def exam_mode_on(pub_dir: str = None) -> bool:
     return os.path.exists(os.path.join(pub_dir or params.sre_pub_dir, params.exam_json_name))
 
 
+def exam_file_there(pub_dir: str = None) -> bool:
+    """Whether the host has an exam file, for what must never act during an exam (the close of
+    the local projects of a user who logged out, ``locallogout.py``): false only when the
+    system says there is no such file.  A link that leads nowhere, a file that cannot be looked
+    at: an exam, where :func:`exam_mode_on` (``os.path.exists``) answers that there is none."""
+    try:
+        os.lstat(os.path.join(pub_dir or params.sre_pub_dir, params.exam_json_name))
+    except FileNotFoundError:
+        return False
+    except OSError:
+        return True
+    return True
+
+
 def check_not_exam(pub_dir: str = None):
     """``sre`` refuses every user-mode command while ``exam.json`` exists: say so before
     spawning (409)."""

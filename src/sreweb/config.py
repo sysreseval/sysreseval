@@ -1378,6 +1378,10 @@ def load_web_config(path) -> WebConfig:
 DEFAULT_TIMEOUTS = {'start': 900.0, 'eval': 600.0, 'state': 600.0, 'stop': 300.0, 'export': 600.0, 'list': 30.0,
                     'report': 600.0, 'save': 900.0, 'restore': 900.0}
 
+#: The shortest ``local_logout_delay`` (seconds): below it a user who logged out by mistake has
+#: no time to log in again, and a single wrong reading of the sessions could close a project.
+LOCAL_LOGOUT_MIN_DELAY = 60.0
+
 
 _GEOMETRY_RE = re.compile(r'^\d{3,5}x\d{3,5}$')
 _USER_RE = re.compile(r'^[a-z_][a-z0-9_-]*$')
@@ -1583,6 +1587,13 @@ class AgentConfig:
     # "never"; within shutdown_timeout seconds (the unit's TimeoutStopSec is longer)
     close_projects_on_stop: str = 'shutdown'
     shutdown_timeout: float = 240.0
+    # the projects of the Qt GUI whose owner logged out of the host without closing them (no
+    # login session left, no GUI running) are evaluated a last time and stopped once the owner
+    # has been gone for local_logout_delay seconds (at least LOCAL_LOGOUT_MIN_DELAY: the time to
+    # log in again after a logout made by mistake); never while the host has an exam
+    # (agent/locallogout.py).  Off by default: such projects run until the machine goes down
+    close_local_projects_on_logout: bool = False
+    local_logout_delay: float = 300.0
     timeouts: dict = field(default_factory=lambda: dict(DEFAULT_TIMEOUTS))
     display: DisplayConfig = field(default_factory=DisplayConfig)
     preload: PreloadConfig = field(default_factory=PreloadConfig)
@@ -1622,7 +1633,8 @@ def agent_config_from_dict(data: dict, path: str = 'agent.toml', *, sre_exe: str
                       if 'timeout' in saves_data else {}))
     top = {k: v for k, v in data.items() if k not in ('timeouts', 'display', 'preload', 'usage', 'saves')}
     converted = {k: parse_duration(top[k], k) for k in ('poll_interval', 'max_idle', 'lab_list_cache_ttl',
-                                                        'shutdown_timeout', 'terminals_linger') if k in top}
+                                                        'shutdown_timeout', 'terminals_linger',
+                                                        'local_logout_delay') if k in top}
     cfg = _build(AgentConfig, top, path, timeouts=timeouts, display=display, preload=preload, usage=usage, saves=saves,
                  listen=parse_listen(top.get('listen', '127.0.0.1:8451')),
                  allowed_clients=parse_networks(top.get('allowed_clients', []), f'{path}: allowed_clients'), **converted)
@@ -1649,6 +1661,11 @@ def agent_config_from_dict(data: dict, path: str = 'agent.toml', *, sre_exe: str
         raise ConfigError(f"{path}: occupied_check must be sessions, projects, both or never")
     if cfg.close_projects_on_stop not in ('shutdown', 'always', 'never'):
         raise ConfigError(f"{path}: close_projects_on_stop must be shutdown, always or never")
+    if not isinstance(cfg.close_local_projects_on_logout, bool):
+        raise ConfigError(f"{path}: close_local_projects_on_logout must be true or false")
+    # checked whether the option is on or not: the value is there for the day it is turned on
+    if cfg.local_logout_delay < LOCAL_LOGOUT_MIN_DELAY:
+        raise ConfigError(f"{path}: local_logout_delay must be at least {LOCAL_LOGOUT_MIN_DELAY:.0f} seconds")
     _check_display(cfg.display, path)
     _check_preload(cfg.preload, path)
     _check_usage(cfg.usage, path)

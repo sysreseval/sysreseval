@@ -130,6 +130,21 @@ class TestAFileTheAccountMayHaveReplaced:
         assert self.read(path) == ({'origin': 'local', 'user': 'bob'}, None)
 
 
+class TestTheOriginOfARecord:
+    """``origin_of_record``: the origin in the content of an origin file somebody else read
+    (the web agent, by descriptors), or ``None``."""
+
+    def test_the_two_origins(self):
+        assert origin.origin_of_record({'origin': 'local', 'user': 'bob', 'engine': 'podman'}) == params.origin_local
+        assert origin.origin_of_record({'origin': 'web'}) == params.origin_web
+
+    @pytest.mark.parametrize('record', [None, [], 'local', 5, {}, {'user': 'bob'}, {'origin': 'LOCAL'},
+                                        {'origin': 'elsewhere'}, {'origin': ''}, {'origin': None},
+                                        {'origin': ['local']}, {'origin': {'local': True}}, {'origin': 1}])
+    def test_what_says_no_origin(self, record):
+        assert origin.origin_of_record(record) is None
+
+
 class TestCreateProjectDirectories:
     """`sre start` writes the file with the rest of the private directory."""
 

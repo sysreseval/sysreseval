@@ -94,6 +94,16 @@ def read_origin(path) -> dict | None:
     return {params.origin_keyword: origin, params.origin_user_keyword: user}
 
 
+def origin_of_record(data) -> str | None:
+    """The origin in *data*, the content of an origin file: ``params.origin_local`` or
+    ``params.origin_web``, or ``None`` (a project created before the file existed, or a value
+    that is no origin)."""
+    if not isinstance(data, dict):
+        return None
+    origin = data.get(params.origin_keyword)
+    return origin if isinstance(origin, str) and origin in _ORIGINS else None
+
+
 def engine_of_record(data) -> str | None:
     """The container engine in *data*, the content of an origin file, or ``None``: a project
     created before the engine was recorded, or a value that is not an engine."""

@@ -211,6 +211,8 @@ off until `[display] enabled = true`).
 | `allow_power_off` | `false` | the portal may power the host off (`POST /v1/power/off`, refused when occupied or with any project) with `power_off_command` (`systemctl poweroff`) |
 | `allow_local_drain` | `false` | the host may ask for its own drain: `sre set-drain` run by root on the host (*A drain asked on the host* below); the default of the host, which the Pool page or `sre-web-tool` changes until its next boot |
 | `allow_power_off_when_disabled` | `false` | a drain powers the host off even while the portal has it disabled: the one asked on the host (`sre set-drain`) and the portal's (`sre-web-tool drain`, *Drain* of the Pool page, then available on a disabled host). A disabled host is otherwise never powered off by the portal (*A drain asked on the host* below). The agent only tells the portal, which applies it; the power off itself still needs `allow_power_off` here and `power = true` on the host in `web.toml` |
+| `close_local_projects_on_logout` | `false` | the projects a user started in the local GUI (`sysreseval`) and left running when they logged out of the host are closed by the agent — a last evaluation, then `sre stop`, both as that user — once the user has been gone for `local_logout_delay`; never during an exam (*The local projects of a user who logged out* below). `false`: such projects run until the machine goes down, as before |
+| `local_logout_delay` | `5m` | how long the user must have been gone (no login session left on the host, no GUI running) before their local projects are closed: the time to log in again after a logout made by mistake; at least `1m` |
 | `restart_command` | none | how the agent restarts itself on `sre-web-tool restart` (`POST /v1/restart`): by default `systemctl restart` of its own unit, read from `/proc/self/cgroup`; a command for an agent run otherwise (refused, 409, when neither applies) |
 | `[timeouts]` | `start = 900`, `eval = 600`, `state = 600`, `stop = 300`, `list = 30`, `report = 600`, `save = 900`, `restore = 900` | seconds, per `sre` command (`report`: the spreadsheet / PDF reports of the Archives page, built by `sre report` on this host; `export`, the timeout of the former Kathara export, is still accepted) |
 | `[display]` | `enabled = false` | one virtual X desktop per project whose lab has an `x11_host` machine, shown in the Display tab (see *The Display tab* below): `user` (`sreweb-x11`, the unprivileged account the X processes run as), `xvnc_command` (`Xvnc`, TigerVNC), `window_manager_command` (`openbox`, `""` = none), `geometry` (`1280x800`), `depth` (`24`), `frame_rate` (`30`), `first_display` / `last_display` (`10` / `99`: display `:N` listens on TCP port 6000+N for the containers), `runtime_dir` (`/run/sre-agent`: the RFB sockets and X authority files), `start_timeout` (`10` s for the X server to come up) |
@@ -2035,6 +2037,53 @@ else
 fi
 ```
 
+**The local projects of a user who logged out.** A student who works in the local GUI and
+logs out of the workstation without closing their projects leaves them running until the
+machine goes down: the GUI stops nothing when it quits, and the agent only schedules the
+projects it created. The host then stays *occupied* for the portal and its memory stays taken.
+With `close_local_projects_on_logout = true` in its `agent.toml`, the agent of the host closes
+these projects:
+
+- *logged out* is: the owner of the project has no login session left on the host — a desktop,
+  a console, ssh; a session that `loginctl` shows as `closing` (the user logged out, processes
+  of the session live on) is over, and the session of the user's own `systemd --user`, which
+  outlives the logout (class `manager` in `loginctl list-sessions`), is none — **and** no GUI
+  of theirs runs. Closing the GUI and staying logged in keeps the projects, and so does a
+  session opened over ssh;
+- the owner must have been gone for `local_logout_delay` (`5m`; at least `1m`), which the agent
+  reads every ten seconds: logging in again within the delay keeps the projects, and the whole
+  delay runs again after the next logout. A reading that fails (logind does not answer) is
+  never taken for "nobody": the delay starts again once it answers;
+- the close is a **last evaluation, whatever the lab says** of `eval_before_exit`, then the
+  stop: `sre eval` and `sre stop` run as the student, the way `sre-wrapper` runs them (never a
+  privileged call). An evaluation that fails is logged and the project is stopped all the
+  same; a stop that fails leaves the project to a new delay. An evaluation the GUI had started
+  is waited for first, and everything is asked again between the evaluation and the stop: a
+  student who came back meanwhile keeps the project;
+- **never during an exam**: nothing is done while the exam file of the host exists
+  (`sre set-exam`, or an exam of the web site on the machine; set, started or ended alike), nor
+  while an exam project of the web site runs on the host. A project that was running then is
+  not closed by the agent afterwards either: an exam taken off a host without closing leaves
+  its projects running as plain ones. And `sre` itself refuses the evaluation and the stop of
+  a user while the exam file exists;
+- never closed this way: the projects of the web site (they have their idle timeout), a debug
+  or an instructor-mode project, a project of `root`, of the `sre` account (`sudo sre start …`)
+  or of a system account, a project somebody has open through the web site (a project page, a
+  terminal, a display), a project started by an `sre` too old to record where it comes from
+  (no `.private/origin.json`), and **every project already running when the agent starts**:
+  the agent knows nothing of what happened before it, so the local projects that a restart of
+  the agent finds (`sre-web-tool restart`, an upgrade) stay until somebody closes them or the
+  machine goes down.
+
+It needs systemd-logind (`loginctl`): without it nothing is closed, and the agent says so once
+in its journal. A user reached through `su` or `sudo -u` has no session of their own: only
+their GUI keeps their projects. An `exam.json` forgotten on a host turns the option off there.
+The agent logs what it does (`local logout: …`: a delay started, given up because the user
+came back, a project closed); nothing shows on the portal, but a host whose projects and
+session are gone is no longer *occupied*, and takes web projects or is powered off for
+idleness like any other. Add the two keys once the agent of the host has this version: an
+agent that does not know a key of its `agent.toml` does not start (exit status 78).
+
 **Pre-loading the images.** A project whose Docker images are not on its host yet waits for
 their download at its start, and a room of workstations pulling them at the same time takes the
 whole bandwidth of the site; the boot unit `sre-preload-images.service` (see
@@ -2153,7 +2202,9 @@ status 1 when a close failed or did not end in time. Kept:
   and instructor-mode projects are an instructor's in any case;
 - the exam projects (an exam of the web site, or any project of a host in exam mode), unless
   `--exams`;
-- always: the projects of the Qt GUI (the agent knows nothing of their activity), those of an
+- always: the projects of the Qt GUI (the agent knows nothing of their activity; those of a
+  user who logged out of the host are closed by its agent with `close_local_projects_on_logout`,
+  *The local projects of a user who logged out* above), those of an
   agent older than this command (it does not tell the activity: *agent too old*), and those a
   close of the Watch page is already stopping.
 
