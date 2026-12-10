@@ -193,8 +193,15 @@ def _read_existing(path: str) -> dict:
     return data
 
 
+def _is_title(value) -> bool:
+    """Whether *value*, the value of an entry of a ``titles.json``, is a title: a non-empty string
+    or a non-empty ``{language: text}`` table (``null`` lists the entry for its place alone)."""
+    return isinstance(value, (dict, str)) and bool(value)
+
+
 def _merge_titles(existing: dict, found: dict, parent_dir_abs: str, subdirs=(), weights=None,
-                  engines=None, languages=None, save_restore=None, disable_local_run=None) -> dict:
+                  engines=None, languages=None, save_restore=None, disable_local_run=None,
+                  keep_titles: bool = False) -> dict:
     """The new content of the ``titles.json`` of *parent_dir_abs*: the options (the keys starting
     with ``params.titles_reserved_prefix``) first, as they were (an unknown ``@sort`` value is
     warned about) but for the weights of the labs (``params.titles_weights_key``), the
@@ -211,6 +218,9 @@ def _merge_titles(existing: dict, found: dict, parent_dir_abs: str, subdirs=(), 
     rerun), when they still name a lab or a sub-directory of the directory, with the title
     *found* now when the lab has one, else as they were (a title written by hand, a lab that
     lost its ``title``, a sub-directory); then the labs *found* that were not listed, by name.
+    With *keep_titles* (``--keep-titles``) an entry that already has a title (``_is_title``)
+    keeps it, whatever the lab says: only the entries without one (``null``, ``""``) take the
+    title *found*, at their place.
 
     The subtitles of the manual order (``utils.is_subtitle_key``) are no option of that first
     block: their place among the entries is what they say, so each one stays where it is, as it
@@ -264,7 +274,7 @@ def _merge_titles(existing: dict, found: dict, parent_dir_abs: str, subdirs=(), 
         elif key.startswith(params.titles_reserved_prefix):
             continue
         elif key in labs_on_disk or os.path.isdir(os.path.join(parent_dir_abs, key)):
-            merged[key] = found.get(key, value)
+            merged[key] = value if keep_titles and _is_title(value) else found.get(key, value)
     for key in sorted(found):
         if key not in merged:
             merged[key] = found[key]
@@ -300,29 +310,31 @@ def _write_json_atomic(path: str, data: dict):
 
 def _update_titles_file(target: str, found: dict, parent_dir_abs: str, *, always: bool,
                         subdirs=(), weights=None, engines=None, languages=None, save_restore=None,
-                        disable_local_run=None) -> bool:
+                        disable_local_run=None, keep_titles: bool = False) -> bool:
     """Merge the titles *found*, the *weights* computed, the *engines* the labs accept, the
     *languages* they exist in, the labs that allow *save_restore*, those that set
     *disable_local_run* (and, with
     ``--directories``, the sub-directories *subdirs*) into *target* and write it: always, or only when the result has
-    something or the file already exists (the recursive scan creates no empty file).  The
+    something or the file already exists (the recursive scan creates no empty file).  With
+    *keep_titles* the titles already in *target* are kept (``_merge_titles``).  The
     sub-directories of *subdirs* left without a title are named on the report line: the titles
     to write by hand."""
     merged = _merge_titles(_read_existing(target), found, parent_dir_abs, subdirs, weights, engines, languages,
-                           save_restore, disable_local_run)
+                           save_restore, disable_local_run, keep_titles=keep_titles)
     if not always and not merged and not os.path.exists(target):
         return False
     _write_json_atomic(target, merged)
     count = sum(1 for key in merged if not key.startswith(params.titles_reserved_prefix))
-    untitled = [d for d in sorted(subdirs)
-                if d in merged and not (isinstance(merged[d], (dict, str)) and merged[d])]
+    untitled = [d for d in sorted(subdirs) if d in merged and not _is_title(merged[d])]
     note = f" (sub-directories without a title: {', '.join(untitled)})" if untitled else ''
     print(f"wrote {count} title(s) to {target}{note}", file=sys.stderr)
     return True
 
 
 def action_make_titles(directory: str, output_file: str | None, recursive: bool,
-                       directories: bool = False):
+                       directories: bool = False, keep_titles: bool = False):
+    """``sre make-titles``; *keep_titles* (``--keep-titles``): the titles already written in
+    the files are kept, only the entries without one get the title of their lab."""
     user_not_allowed()
 
     directory_abs = os.path.abspath(directory)
@@ -400,7 +412,7 @@ def action_make_titles(directory: str, output_file: str | None, recursive: bool,
         _update_titles_file(output_file, found, directory_abs, always=True,
                             subdirs=subdirs_of.get(directory_abs, ()), weights=weights, engines=engines,
                             languages=languages, save_restore=save_restore,
-                            disable_local_run=disable_local_run)
+                            disable_local_run=disable_local_run, keep_titles=keep_titles)
         return
 
     if not recursive:
@@ -409,7 +421,8 @@ def action_make_titles(directory: str, output_file: str | None, recursive: bool,
                             subdirs=subdirs_of.get(directory_abs, ()), weights=weights_of.get(directory_abs),
                             engines=engines_of.get(directory_abs), languages=languages_of.get(directory_abs),
                             save_restore=save_restore_of.get(directory_abs),
-                            disable_local_run=disable_local_run_of.get(directory_abs))
+                            disable_local_run=disable_local_run_of.get(directory_abs),
+                            keep_titles=keep_titles)
         return
 
     written = 0
@@ -421,6 +434,7 @@ def action_make_titles(directory: str, output_file: str | None, recursive: bool,
                                        engines=engines_of.get(parent_dir_abs),
                                        languages=languages_of.get(parent_dir_abs),
                                        save_restore=save_restore_of.get(parent_dir_abs),
-                                       disable_local_run=disable_local_run_of.get(parent_dir_abs))
+                                       disable_local_run=disable_local_run_of.get(parent_dir_abs),
+                                       keep_titles=keep_titles)
     if not written:
         print(f"no title found under {directory_abs}", file=sys.stderr)

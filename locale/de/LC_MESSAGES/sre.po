@@ -729,6 +729,13 @@ msgstr ""
 "auch die Unterverzeichnisse jedes Verzeichnisses auflisten, mit einem "
 "null-Titel, der von Hand zu schreiben ist"
 
+msgid ""
+"keep the titles already written in titles.json, filling in only the missing "
+"ones"
+msgstr ""
+"die bereits in titles.json geschriebenen Titel behalten und nur die fehlenden "
+"ergänzen"
+
 msgid "output .ods summary file (omit to skip ODS generation)"
 msgstr ""
 "ODS-Ausgabedatei der Zusammenfassung (weglassen, um keine ODS-Datei zu "

@@ -484,6 +484,36 @@ class TestParsing:
         assert sre_cli(['make-titles', '--help']).code == 0
         assert 'lister aussi les sous-répertoires de chaque répertoire' in ' '.join(capsys.readouterr().out.split())
 
+    def test_make_titles_keep_titles_option(self, sre_cli, capsys, monkeypatch):
+        """`sre make-titles -k` / `--keep-titles`: off unless asked, with -r, -o, -d or alone,
+        and handed to the action."""
+        result = sre_cli(['make-titles', '-r', '/opt/sre/lab'])
+        assert result.args.keep_titles is False and result.kwargs == {'keep_titles': False}
+        result = sre_cli(['make-titles', '-k', '-r', '/opt/sre/lab'])
+        assert result.code == 0 and result.events[-1] == 'action_make_titles'
+        assert result.args.recursive is True and result.kwargs == {'keep_titles': True}
+        result = sre_cli(['make-titles', '--keep-titles', '-d', '-o', 'out.json', 'lab'])
+        assert result.args.keep_titles is True and result.args.directories is True
+        assert result.args.output_file == 'out.json'
+        assert sre_cli(['make-titles', '-k', 'lab']).kwargs == {'keep_titles': True}
+        capsys.readouterr()
+        assert sre_cli(['make-titles', '--help']).code == 0
+        text = ' '.join(capsys.readouterr().out.split())
+        assert '--keep-titles' in text and 'keep the titles already written in titles.json' in text
+        monkeypatch.setenv('LANGUAGE', 'fr')
+        assert sre_cli(['make-titles', '--help']).code == 0
+        assert 'garder les titres déjà écrits dans titles.json' in ' '.join(capsys.readouterr().out.split())
+
+    def test_make_titles_keep_titles_from_the_command_line(self, sre_cli, tmp_path):
+        """The real action behind the real parser: a title written by hand stays with -k only."""
+        import json
+        (tmp_path / 'a.py').write_text('title = "A lab"\n')
+        (tmp_path / 'titles.json').write_text(json.dumps({"a.py": "My own title"}))
+        assert sre_cli(['make-titles', '-k', str(tmp_path)], real=('action_make_titles',)).code == 0
+        assert json.loads((tmp_path / 'titles.json').read_text()) == {"a.py": "My own title"}
+        assert sre_cli(['make-titles', str(tmp_path)], real=('action_make_titles',)).code == 0
+        assert json.loads((tmp_path / 'titles.json').read_text()) == {"a.py": "A lab"}
+
     def test_make_titles_directories_from_the_command_line(self, sre_cli, tmp_path):
         """The real action behind the real parser: the sub-directories are listed with -d only."""
         import json

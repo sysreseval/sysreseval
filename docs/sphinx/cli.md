@@ -287,7 +287,7 @@ With `--from-other-stores` the registry is only asked for the images **no engine
 
 With `--uid-ranges N` (0 by default: nothing) each image is also made ready for the first N uid ranges of the host, once the images are there: `preparing <image> for N uid range(s) (podman) …`. Only the Podman engine has something to prepare: each of its projects runs in a uid range of its own and Podman makes a copy of an image for each range that uses it, when the first project of the range starts (some seconds; see *What a uid range costs* in the installation guide). An image that could not be loaded is not prepared, and a preparation that fails is a warning, not an error of the command: the first project of that range then waits, as without the option. With `--progress` each preparation is one more step, announced by a `prepare` event.
 
-### `sre make-titles [-o <file> | -r] [-d] <directory>`
+### `sre make-titles [-o <file> | -r] [-d] [-k] <directory>`
 
 Generates `titles.json` sidecars so the Open project dialog of the GUI and the Open page of the web front-end show friendly labels (e.g. `static_routing.py` → "Static routing"). Labs without a `title` attribute are skipped.
 
@@ -304,8 +304,11 @@ It also stores, under the option `"@disable_local_run"`, the labs students start
 | `-o, --output-file <file>` | Write all titles to `<file>` (incompatible with `-r`). |
 | `-r, --recursive` | One `titles.json` per directory containing labs (incompatible with `-o`). |
 | `-d, --directories` | Also list the sub-directories of each directory, with a `null` title to be written by hand (see below); with `-r`, the directories holding sub-directories only get their `titles.json` too. |
+| `-k, --keep-titles` | Keep the titles already written in the file; only the labs without one get the `title` of their module (see below). |
 
 Output keys match `sre list`: `"<name>.py"` for file labs, `"<dirname>"` for directory labs. A rerun merges into the existing file: its options and the order of its entries are kept (a manual order survives, and its subtitles stay where they are), the labs found now are updated, the entries naming nothing on disk any more are dropped, the new labs are appended by name; a fresh file lists the labs by name. The languages of a title are written sorted, the file atomically. Stale entries are also dropped at read time by `sre list --with-titles`.
+
+A lab whose module has a `title` gets that title back at every run, over the one written in the file. With `-k` (`--keep-titles`) an entry that already has a title (a string or a `{lang: text}` table) keeps it, whatever the lab says. An entry without one (`null`, `""`) and a lab not listed yet get the `title` of the module, as without the option; everything else is the same (the options, the order, the subtitles, the computed options replaced). It is the way to refresh the weights, languages and other computed options of a file whose titles were written by hand: `sudo /opt/sre/sbin/sre make-titles -k -r /opt/sre/lab`.
 
 **Options and sub-directories** (written by hand): every key starting with `@` is an option, never an entry. `"@sort"` sets the order of the entries of the directory in the lab tree, the same in the GUI and on the web: `"name"` (the default: the file names, byte-wise), `"title"` (the labels in the language of the user, case and accents ignored, numbers compared as numbers so that "TP 2" comes before "TP 10"; a lab without title sorts by its file name) or `"manual"` (the order of the entries in the file, then the unlisted ones by name). In every mode the sub-directories come first, then the labs (inside each group, when a manual order has subtitles: see below). A directory without the option takes the one of the nearest ancestor (so `/opt/sre/lab/titles.json` sets the whole tree); an unknown value is ignored and `sre make-titles` warns about it. A key may also name a sub-directory, with a title (shown instead of its name, in the language of the user) or `null` (shown by its name; listed for its position in the manual order only); `sre make-titles` keeps such entries as they are.
 
@@ -338,7 +341,7 @@ Unlike the options, which the command writes first, a subtitle is kept at its pl
 wrote 2 title(s) to /opt/sre/lab/titles.json (sub-directories without a title: s4, sre)
 ```
 
-Typical usage: `sudo /opt/sre/sbin/sre make-titles -r /opt/sre/lab`, or with `-d` to also get the sub-directory entries to title.
+Typical usage: `sudo /opt/sre/sbin/sre make-titles -r /opt/sre/lab`, or with `-d` to also get the sub-directory entries to title, and with `-k` when titles were written by hand in the files.
 
 ### `sre update [--main | --ref <tag|branch|commit>] [--check | --force] [-y] [--venv]`
 

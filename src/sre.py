@@ -313,6 +313,9 @@ def parse_args():
     parser_make_titles.add_argument('-d', '--directories', action='store_true',
                                     help=_('also list the sub-directories of each directory, with a null title '
                                            'to be written by hand'))
+    parser_make_titles.add_argument('-k', '--keep-titles', action='store_true',
+                                    help=_('keep the titles already written in titles.json, filling in only '
+                                           'the missing ones'))
 
     parser_update = subparsers.add_parser(
         'update', help=_('Update the installation from GitHub (privileged only; stops every running project first)'))
@@ -604,7 +607,7 @@ try:
                         with_readmes=SRE.args.with_readmes)
         case 'make-titles':
             action_make_titles(SRE.args.directory, SRE.args.output_file, SRE.args.recursive,
-                               SRE.args.directories)
+                               SRE.args.directories, keep_titles=SRE.args.keep_titles)
         case 'start':
             action_start()
         case 'check':

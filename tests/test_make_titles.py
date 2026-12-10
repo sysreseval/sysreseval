@@ -1,7 +1,8 @@
 """Tests for ``sre make-titles``: title extraction, output layout, error tolerance, the rerun
 on an existing titles.json (its options, its order and its sub-directory entries kept, the labs
-no longer there dropped, the new ones appended), and ``--directories`` (the sub-directories of
-the lab tree listed in the titles.json of their parent)."""
+no longer there dropped, the new ones appended), ``--directories`` (the sub-directories of
+the lab tree listed in the titles.json of their parent), the computed options, and
+``--keep-titles`` (the titles written in the file kept)."""
 import ast
 import json
 import sys
@@ -1175,3 +1176,115 @@ class TestShippedDisableLocalRun:
             if changed:
                 stale[str(path.parent.relative_to(SHIPPED_LABS.parent.parent))] = changed
         assert not stale, f"web-only marks (stored, computed) to refresh with `sre make-titles`: {stale}"
+
+
+# --- --keep-titles: the titles written in the file kept ---------------------------------------------
+
+class TestKeepTitles:
+    """`sre make-titles --keep-titles` refreshes a titles.json whose titles were written by hand:
+    the computed options are replaced as without it, but an entry that already has a title keeps
+    it whatever its lab says; only the entries without one (`null`, `""`) and the labs not listed
+    yet get the title of their lab."""
+
+    BILINGUAL = {"en": "LAN attacks", "fr": "Attaques sur un LAN"}
+
+    def test_a_title_written_by_hand_stays(self, tmp_lab_dir):
+        """The case of `lan-attacks.py`: a bilingual title in the file, a French one in the lab;
+        and a plain string in the file against a table in the lab."""
+        _write(tmp_lab_dir / 'lan.py', 'default_language = "fr"\ntitle = "Attaques LAN"\n')
+        _write(tmp_lab_dir / 'dns.py', 'from SRE.common import TranslatedText\n'
+                                       'title = TranslatedText({"fr": "DNS 1", "en": "DNS one"})\n')
+        target = tmp_lab_dir / 'titles.json'
+        target.write_text(json.dumps({"lan.py": self.BILINGUAL, "dns.py": "Names"}))
+        _make(tmp_lab_dir, keep_titles=True)
+        assert _read_titles(target) == {"lan.py": self.BILINGUAL, "dns.py": "Names"}
+        _make(tmp_lab_dir)                                     # without the option: the titles of the labs
+        assert _read_titles(target) == {"lan.py": "Attaques LAN", "dns.py": {"en": "DNS one", "fr": "DNS 1"}}
+
+    def test_an_entry_without_title_gets_the_one_of_its_lab(self, tmp_lab_dir):
+        for name in ('a', 'b', 'c', 'd'):
+            _write(tmp_lab_dir / f'{name}.py', f'title = "{name.upper()}"\n')
+        target = tmp_lab_dir / 'titles.json'
+        target.write_text(json.dumps({"@sort": "manual", "d.py": {}, "c.py": None, "b.py": "", "a.py": "Hand A"}))
+        _make(tmp_lab_dir, keep_titles=True)
+        data = _read_titles(target)
+        assert list(data) == ["@sort", "d.py", "c.py", "b.py", "a.py"]          # each at its place
+        assert data == {"@sort": "manual", "d.py": "D", "c.py": "C", "b.py": "B", "a.py": "Hand A"}
+
+    def test_a_lab_without_title_keeps_its_entry(self, tmp_lab_dir):
+        _write(tmp_lab_dir / 'a.py', '# no title here\n')
+        _write(tmp_lab_dir / 'b.py', '# no title here\n')
+        target = tmp_lab_dir / 'titles.json'
+        target.write_text(json.dumps({"a.py": "Hand", "b.py": None}))
+        _make(tmp_lab_dir, keep_titles=True)
+        assert _read_titles(target) == {"a.py": "Hand", "b.py": None}
+
+    def test_new_labs_appended_labs_gone_dropped_the_rest_kept(self, tmp_lab_dir):
+        for name in ('a.py', 'b.py', 'new.py', 's4/x.py'):
+            _write(tmp_lab_dir / name, f'title = "{Path(name).stem.upper()}"\n')
+        target = tmp_lab_dir / 'titles.json'
+        target.write_text(json.dumps({
+            "@sort": "manual", "@future": 1, "s4": {"en": "Semester 4"}, "@subtitle 1": "One",
+            "b.py": "Hand B", "gone.py": "Gone", "@subtitle 2": {"fr": "Deux", "en": "Two"}, "a.py": "Hand A"}))
+        _make(tmp_lab_dir, keep_titles=True)
+        data = _read_titles(target)
+        assert list(data) == ["@sort", "@future", "s4", "@subtitle 1", "b.py", "@subtitle 2", "a.py", "new.py"]
+        assert data == {"@sort": "manual", "@future": 1, "s4": {"en": "Semester 4"}, "@subtitle 1": "One",
+                        "b.py": "Hand B", "@subtitle 2": {"en": "Two", "fr": "Deux"}, "a.py": "Hand A",
+                        "new.py": "NEW"}
+        before = target.read_bytes()
+        _make(tmp_lab_dir, keep_titles=True)
+        assert target.read_bytes() == before                                    # a second run changes nothing
+
+    def test_the_computed_options_are_still_replaced(self, tmp_lab_dir, tmp_path, monkeypatch):
+        monkeypatch.setattr(params, 'default_machine_weight', 1.0)
+        monkeypatch.setattr(params, 'image_weights', {})
+        _write(tmp_lab_dir / 'a.py', _translated(head='default_language = "fr"\ntitle = "TP A"\n',
+                                                 tail='_TRANSLATIONS = {"en": {"TP A": "Lab A"}}\n'))
+        _write(tmp_lab_dir / 'b.py', _not_savable(_lab(head='title = "B"\n')))
+        target = tmp_lab_dir / 'titles.json'
+        target.write_text(json.dumps({
+            "@sort": "manual", "@weights": {"a.py": 99, "gone.py": 1}, "@languages": {"a.py": ["fr"], "gone.py": ["en"]},
+            "@save_restore": {"b.py": True, "gone.py": True}, "@disable_local_run": {"a.py": True},
+            "b.py": "Hand B", "a.py": {"fr": "Mon TP A", "en": "My lab A"}}))
+        _make(tmp_lab_dir, keep_titles=True)
+        plain = tmp_path / 'plain.json'                     # what a run on no file computes
+        _make(tmp_lab_dir, output_file=str(plain))
+        kept, computed = _read_titles(target), _read_titles(plain)
+        assert kept["@save_restore"] == {"a.py": True} and kept["@languages"]["a.py"] == ["fr", "en"]
+        for key in (params.titles_weights_key, params.titles_engines_key, params.titles_languages_key,
+                    params.titles_save_restore_key, params.titles_disable_local_run_key):
+            assert kept.get(key) == computed.get(key), key
+        assert [kept["b.py"], kept["a.py"]] == ["Hand B", {"en": "My lab A", "fr": "Mon TP A"}]
+        assert [computed["a.py"], computed["b.py"]] == ["TP A", "B"]
+
+    def test_output_file(self, tmp_lab_dir, tmp_path):
+        _write(tmp_lab_dir / 'a.py', 'title = "A"\n')
+        _write(tmp_lab_dir / 'b.py', 'title = "B"\n')
+        target = tmp_path / 'custom.json'
+        target.write_text(json.dumps({"a.py": "Hand A"}))
+        _make(tmp_lab_dir, output_file=str(target), keep_titles=True)
+        assert _read_titles(target) == {"a.py": "Hand A", "b.py": "B"}
+
+    def test_recursive_each_file_keeps_its_titles(self, tmp_lab_dir):
+        _write(tmp_lab_dir / 'sre' / 'a.py', 'title = "A"\n')
+        _write(tmp_lab_dir / 's4' / 'b.py', 'title = "B"\n')
+        _write(tmp_lab_dir / 's4' / 'c.py', 'title = "C"\n')
+        (tmp_lab_dir / 'sre' / 'titles.json').write_text(json.dumps({"a.py": "Hand A"}))
+        (tmp_lab_dir / 's4' / 'titles.json').write_text(json.dumps({"c.py": "Hand C", "b.py": None}))
+        _make(tmp_lab_dir, recursive=True, keep_titles=True)
+        assert _read_titles(tmp_lab_dir / 'sre' / 'titles.json') == {"a.py": "Hand A"}
+        assert _read_titles(tmp_lab_dir / 's4' / 'titles.json') == {"c.py": "Hand C", "b.py": "B"}
+        assert not (tmp_lab_dir / 'titles.json').exists()
+
+    def test_with_directories(self, tmp_lab_dir, capsys):
+        _write(tmp_lab_dir / 'a.py', 'title = "A"\n')
+        _write(tmp_lab_dir / 's4' / 'x.py', 'title = "X"\n')
+        _write(tmp_lab_dir / 's5' / 'y.py', 'title = "Y"\n')
+        target = tmp_lab_dir / 'titles.json'
+        target.write_text(json.dumps({"s4": "Semester 4", "a.py": "Hand A"}))
+        _make(tmp_lab_dir, directories=True, keep_titles=True)
+        data = _read_titles(target)
+        assert list(data) == ["s4", "s5", "a.py"]
+        assert data == {"s4": "Semester 4", "s5": None, "a.py": "Hand A"}
+        assert "(sub-directories without a title: s5)" in capsys.readouterr().err
