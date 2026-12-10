@@ -264,8 +264,11 @@ its certificate when it starts, is restarted only with `--restart-portal`.
 without TLS. It is offered when the machine has the `sre` account and either the labs in this
 checkout or an agent some other installation brought (a unit `sre-agent.service` that systemd
 knows: its settings alone are written then). When that agent already answers the portal of
-another machine, the script says so, the answer offered is no, and a yes takes it from that
-portal: it gets a new token and listens on the loopback only. For another machine:
+another machine (it listens on another address than the loopback, with a token somebody set),
+the script says so, the answer offered is no, and a yes takes it from that portal: it gets a
+new token and listens on the loopback only. The example `agent.toml` that `scripts/install.sh`
+copies, whose token was never set, is the agent of no portal: after that script the answer
+offered is yes. For another machine:
 
 ```bash
 # on the machine of the portal

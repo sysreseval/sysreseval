@@ -1836,6 +1836,34 @@ class TestFailures:
         system, _, status = set_up(lay, some_answers(local_agent=True), system)
         assert status == 0 and 'another machine' not in system.said
 
+    def test_the_example_files_install_sh_leaves(self, machine):
+        """scripts/install.sh, its two web questions answered yes, leaves the example files and
+        the two units, then offers this set-up: the agent of the example listens on every
+        address with a token nobody was given, which is no agent of another portal."""
+        lay = machine
+        system = Recorder()
+        system.users.update(('sre', 'sre-web'))
+        examples = os.path.join(lay.tree, 'scripts', 'etc')
+        for name, mode in (('agent.toml', 0o600), ('web.toml', 0o640)):
+            with open(os.path.join(examples, name)) as f:
+                write(os.path.join(lay.etc, name), f.read(), mode)
+        units = {}
+        for name in ('sre-agent.service', 'sre-web.service'):
+            with open(os.path.join(examples, name)) as f:
+                units[name] = f.read().replace('/opt/sre', lay.tree)       # install_templated of install.sh
+            write(os.path.join(lay.systemd, name), units[name], 0o644)
+        assert config.read_config(lay.agent_toml)['listen'] == '0.0.0.0:8451'
+        assert apply.agent_of_another_portal(system, lay, None) == ''
+        system, _, status = set_up(lay, some_answers(local_agent=True), system)
+        assert status == 0 and 'another machine' not in system.said
+        agent = config.load_agent_config(lay.agent_toml)
+        assert agent.listen == ('127.0.0.1', L.AGENT_PORT) and len(agent.token) == 64
+        web = config.load_web_config(lay.web_toml)
+        assert [host.token for host in web.hosts] == [agent.token]
+        for name, text in units.items():                    # what install.sh wrote is what this writes
+            with open(os.path.join(lay.systemd, name)) as f:
+                assert f.read() == text, name
+
     def test_the_labs_of_another_installation(self, tmp_path):
         """A host of a site, or of a Debian package: the labs are not in this checkout, their
         agent has its unit.  Its settings are written, its unit is left alone."""

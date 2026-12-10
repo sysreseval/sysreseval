@@ -223,7 +223,7 @@ def portal(asker: Asker, defaults: A.Answers, held: render.Secrets, *, pool_host
     asker.say()
     db = a.database
     db.kind = asker.choice("The database of the History, Archives, Groups and Exams pages (MariaDB):", [
-        (A.DB_NONE, "none: those pages are off"),
+        (A.DB_NONE, "those pages are off"),
         (A.DB_LOCAL, "installed here, with a database and an account for the portal"),
         (A.DB_EXISTING, "a server you have, where the database and the account exist")], db.kind)
     if db.kind == A.DB_EXISTING:

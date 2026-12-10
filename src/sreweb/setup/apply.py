@@ -160,10 +160,15 @@ def existing_agent_config(system: System, lay: L.Layout) -> dict:
 def agent_of_another_portal(system: System, lay: L.Layout, previous) -> str:
     """Where the agent of this machine listens when it is set up for a portal of another
     machine (not on the loopback, and not by an earlier run that made it the local host of this
-    site); ``''`` otherwise.  Making it the pool host of this site takes it from that portal."""
+    site); ``''`` otherwise.  Making it the pool host of this site takes it from that portal.
+    The example file scripts/install.sh copies listens on every address with a token nobody was
+    given: an agent set up for no portal yet."""
     if previous is not None and previous.agent.enabled:
         return ''
-    listen = str(existing_agent_config(system, lay).get('listen') or '')
+    existing = existing_agent_config(system, lay)
+    if A.is_placeholder(existing.get('token')):
+        return ''
+    listen = str(existing.get('listen') or '')
     host = listen.rsplit(':', 1)[0].strip('[]')
     return '' if not listen or host in ('127.0.0.1', '::1', 'localhost') else listen
 
