@@ -1,0 +1,100 @@
+{
+ "answers": {
+  "auto_eval_count": 0
+ },
+ "data": "{\"__type__\": \"srelab.Data\", \"data\": {\"ips\": {\"m1\": \"10.236.57.1/24\", \"m2\": \"10.236.57.2/24\", \"mx\": \"10.236.57.3/24\", \"pc\": \"10.236.57.50/24\", \"spy\": \"10.236.57.9/24\", \"router\": \"10.236.57.254/24\", \"router_ext\": \"192.168.175.254/24\", \"ext1\": \"192.168.175.1/24\"}, \"nets\": {\"lan\": \"10.236.57.0/24\", \"ext\": \"192.168.175.0/24\"}, \"ips6\": {}, \"nets6\": {}, \"macs\": {\"m1\": \"02-53-52-DA-4C-45\", \"m2\": \"02-53-52-88-FE-9A\", \"mx\": \"02-53-52-D3-74-A2\", \"pc\": \"02-53-52-BA-28-43\", \"router\": \"02-53-52-45-E9-C7\", \"spy\": \"02-53-52-8D-94-3E\"}, \"flavor\": {\"__flavor_type__\": \"srelab.Flavor\", \"data\": {\"ip_choice\": \"random\"}}, \"__current_srelab_file\": \"/var/tmp/sre-stage-review-lan-attacks/lab/sre/_DRAFT_misc/lan-attacks.py\"}}",
+ "outputs": {
+  "m1 1": {
+   "ip neigh": [
+    "",
+    0
+   ],
+   "nft list ruleset": [
+    "table ip nat {\n\tchain DOCKER_OUTPUT {\n\t\tip daddr 127.0.0.11 tcp dport 53 counter packets 0 bytes 0 dnat to 127.0.0.11:41117\n\t\tip daddr 127.0.0.11 udp dport 53 counter packets 0 bytes 0 dnat to 127.0.0.11:47870\n\t}\n\n\tchain OUTPUT {\n\t\ttype nat hook output priority dstnat; policy accept;\n\t\tip daddr 127.0.0.11 counter packets 0 bytes 0 jump DOCKER_OUTPUT\n\t}\n\n\tchain DOCKER_POSTROUTING {\n\t\tip saddr 127.0.0.11 tcp sport 41117 counter packets 0 bytes 0 snat to :53\n\t\tip saddr 127.0.0.11 udp sport 47870 counter packets 0 bytes 0 snat to :53\n\t}\n\n\tchain POSTROUTING {\n\t\ttype nat hook postrouting priority srcnat; policy accept;\n\t\tip daddr 127.0.0.11 counter packets 0 bytes 0 jump DOCKER_POSTROUTING\n\t}\n}\n",
+    0
+   ],
+   "nft list table arp filter 2>/dev/null": [
+    "",
+    1
+   ],
+   "ping -c 2 -w 3 10.236.57.254": [
+    "PING 10.236.57.254 (10.236.57.254) 56(84) bytes of data.\n64 bytes from 10.236.57.254: icmp_seq=1 ttl=64 time=0.232 ms\n64 bytes from 10.236.57.254: icmp_seq=2 ttl=64 time=0.562 ms\n\n--- 10.236.57.254 ping statistics ---\n2 packets transmitted, 2 received, 0% packet loss, time 1015ms\nrtt min/avg/max/mdev = 0.232/0.397/0.562/0.165 ms\n",
+    0
+   ]
+  },
+  "m1 2": {
+   "ip -j neigh show": [
+    "[{\"dst\":\"10.236.57.254\",\"dev\":\"eth0\",\"lladdr\":\"02:53:52:45:e9:c7\",\"state\":[\"REACHABLE\"]}]\n",
+    0
+   ]
+  },
+  "m1 4": {
+   "ip -j neigh show": [
+    "[{\"dst\":\"10.236.57.254\",\"dev\":\"eth0\",\"lladdr\":\"02:53:52:8d:94:3e\",\"state\":[\"REACHABLE\"]}]\n",
+    0
+   ],
+   "ping -c 2 -w 3 10.236.57.254": [
+    "PING 10.236.57.254 (10.236.57.254) 56(84) bytes of data.\n\n--- 10.236.57.254 ping statistics ---\n3 packets transmitted, 0 received, 100% packet loss, time 2051ms\n\n",
+    1
+   ]
+  },
+  "m1 5": {
+   "ip neigh flush all; ping -c 2 -w 3 10.236.57.254": [
+    "PING 10.236.57.254 (10.236.57.254) 56(84) bytes of data.\n64 bytes from 10.236.57.254: icmp_seq=1 ttl=64 time=0.307 ms\n64 bytes from 10.236.57.254: icmp_seq=2 ttl=64 time=0.628 ms\n\n--- 10.236.57.254 ping statistics ---\n2 packets transmitted, 2 received, 0% packet loss, time 1013ms\nrtt min/avg/max/mdev = 0.307/0.467/0.628/0.160 ms\n",
+    0
+   ]
+  },
+  "m1 6": {
+   "cat /proc/sys/net/ipv4/conf/all/accept_redirects": [
+    "1\n",
+    0
+   ],
+   "cat /proc/sys/net/ipv4/conf/eth0/accept_redirects": [
+    "1\n",
+    0
+   ],
+   "ip route flush cache; ip neigh replace 10.236.57.77 lladdr 02:53:52:8d:94:3e nud permanent dev eth0": [
+    "",
+    0
+   ]
+  },
+  "m1 8": {
+   "ip route get 192.168.175.1; ip route flush cache; ip neigh del 10.236.57.77 dev eth0 2>/dev/null; true": [
+    "192.168.175.1 via 10.236.57.77 dev eth0 src 10.236.57.1 uid 0 \n    cache <redirected> expires 299sec \n",
+    0
+   ]
+  },
+  "router 1": {
+   "pgrep -a arpwatch": [
+    "",
+    1
+   ],
+   "pgrep -x arpwatch": [
+    "",
+    1
+   ]
+  },
+  "spy 3": {
+   "python3 /usr/local/sbin/arp_probe.py eyJhc19tYWMiOiIwMjo1Mzo1Mjo4ZDo5NDozZSIsImNsYWltX2lwIjoiMTAuMjM2LjU3LjI1NCIsImNvdW50Ijo0LCJpZmFjZSI6ImV0aDAiLCJtb2RlIjoic3Bvb2YiLCJvcCI6InJlcGx5IiwidGFyZ2V0X2lwIjoiMTAuMjM2LjU3LjEiLCJ0YXJnZXRfbWFjIjoiMDI6NTM6NTI6ZGE6NGM6NDUifQ==": [
+    "{\"errors\": [], \"result\": {\"as_mac\": \"02:53:52:8d:94:3e\", \"claim_ip\": \"10.236.57.254\", \"op\": \"reply\", \"sent\": 4, \"target_ip\": \"10.236.57.1\", \"target_mac\": \"02:53:52:da:4c:45\"}}\n",
+    0
+   ]
+  },
+  "spy 6": {
+   "python3 /usr/local/sbin/dhcp_probe.py eyJpbnRlcmZhY2VzIjp7ImV0aDAiOlt7ImNoYWRkciI6IjAyOjUzOjUyOjAwOjAwOmZlIiwiaWQiOiJkIiwidHlwZSI6ImRpc2NvdmVyIn1dfSwid2FpdCI6Nn0=": [
+    "{\"errors\": [], \"replies\": {\"eth0\": {\"d\": [{\"broadcast\": \"10.236.57.255\", \"chaddr\": \"02:53:52:00:00:fe\", \"ciaddr\": \"0.0.0.0\", \"classless_routes\": [], \"delay\": 0.001, \"dns_servers\": [\"10.236.57.254\"], \"domain_name\": null, \"dst_ip\": \"255.255.255.255\", \"dst_mac\": \"ff:ff:ff:ff:ff:ff\", \"flags\": 32768, \"giaddr\": \"0.0.0.0\", \"hops\": 0, \"lease_time\": 120, \"message\": null, \"msg_type\": \"OFFER\", \"options\": [53, 54, 51, 58, 59, 1, 28, 6, 3], \"rebinding_time\": 105, \"renewal_time\": 60, \"routers\": [\"10.236.57.254\"], \"server_id\": \"10.236.57.254\", \"siaddr\": \"10.236.57.254\", \"src_ip\": \"10.236.57.254\", \"src_mac\": \"02:53:52:45:e9:c7\", \"subnet_mask\": \"255.255.255.0\", \"yiaddr\": \"10.236.57.121\"}]}}}\n",
+    0
+   ]
+  },
+  "spy 7": {
+   "python3 /usr/local/sbin/arp_probe.py eyJjb3VudCI6MiwiZGVzdGluYXRpb24iOiIxOTIuMTY4LjE3NS4xIiwiZ2F0ZXdheV9pcCI6IjEwLjIzNi41Ny4yNTQiLCJpZmFjZSI6ImV0aDAiLCJtb2RlIjoicmVkaXJlY3QiLCJuZXdfZ2F0ZXdheSI6IjEwLjIzNi41Ny43NyIsInRhcmdldF9pcCI6IjEwLjIzNi41Ny4xIiwidGFyZ2V0X21hYyI6IjAyOjUzOjUyOmRhOjRjOjQ1In0=": [
+    "{\"errors\": [], \"result\": {\"destination\": \"192.168.175.1\", \"gateway_ip\": \"10.236.57.254\", \"new_gateway\": \"10.236.57.77\", \"sent\": 2, \"target_ip\": \"10.236.57.1\"}}\n",
+    0
+   ]
+  }
+ },
+ "total": [
+  0.0,
+  0.0
+ ]
+}

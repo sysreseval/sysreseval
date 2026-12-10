@@ -1,6 +1,6 @@
-"""Grading helpers for the ARP lab (``lab/em/_DRAFT_/arp.py``).
+"""Grading helpers for the LAN attacks lab (``lab/sre/_DRAFT_misc/lan-attacks.py``).
 
-Two independent things live here:
+Three independent things live here:
 
 * the **active ARP probe** (``lib/arp_probe.py``, stdlib / AF_PACKET), copied into a hidden
   machine by :func:`install_arp_probe` and driven by the command builders below.  The grader
@@ -9,10 +9,16 @@ Two independent things live here:
   test of the protection that does not depend on how the student wrote it;
 
 * pure parsers of the victim's **neighbour cache** (``ip neigh``) and of its **nftables ``arp``
-  family** ruleset, so a protection can be graded both behaviourally and structurally.
+  family** ruleset, so a protection can be graded both behaviourally and structurally;
 
-Fixtures captured live go to ``tests/mock_data/arp/`` and the unit tests to
-``tests/test_arp.py`` (as for every other lab)."""
+* the **ICMP redirect check**: the same probe forges a redirect "to reach *destination*, go
+  through *decoy*" as if from the victim's gateway, and the victim's ``ip route get`` tells whether
+  it was applied.  Linux applies a redirect only when it already knows the MAC address of the new
+  gateway, so the victim is given a permanent neighbour entry for the decoy (an unused address)
+  for the time of the check (:func:`redirect_prepare_cmd`), removed with the redirect by
+  :func:`redirect_check_cmd`.
+
+The unit tests are in ``tests/test_arp.py``, the lab's in ``tests/lab/test_lan_attacks_lab.py``."""
 import base64
 import json
 import re
@@ -66,6 +72,16 @@ def arp_query_cmd(iface: str, target_ip, sender_ip: str = '0.0.0.0', wait: float
                            'sender_ip': str(sender_ip), 'wait': wait})
 
 
+def icmp_redirect_cmd(iface: str, target_ip, target_mac, gateway_ip, new_gateway, destination,
+                      count: int = 2) -> str:
+    """Command sending *count* forged ICMP redirects on *iface* to *target* (ethernet-unicast to
+    *target_mac*), as if from *gateway_ip*: reach *destination* through *new_gateway*."""
+    return _probe_command({'mode': 'redirect', 'iface': iface, 'target_ip': str(target_ip),
+                           'target_mac': str(target_mac), 'gateway_ip': str(gateway_ip),
+                           'new_gateway': str(new_gateway), 'destination': str(destination),
+                           'count': count})
+
+
 def arp_sniff_cmd(iface: str, seconds: float = 5.0) -> str:
     """Command capturing the ARP frames seen on *iface* for *seconds*."""
     return _probe_command({'mode': 'sniff', 'iface': iface, 'seconds': seconds})
@@ -91,6 +107,44 @@ def arp_spoof(grade: Grade0, machine: str, iface: str, claim_ip, as_mac, target_
     out, _ = grade.test(machine, arp_spoof_cmd(iface, claim_ip, as_mac, target_ip, target_mac, count=count),
                         step=step, allow_error=True)
     return parse_arp_probe(out or '')
+
+
+def icmp_redirect(grade: Grade0, machine: str, iface: str, target_ip, target_mac, gateway_ip, new_gateway,
+                  destination, count: int = 2, step: int = 1) -> dict:
+    """Register (and on later passes retrieve) a forged ICMP redirect sent from *machine*.  Returns
+    the parsed probe document (``result['sent']`` once it ran)."""
+    out, _ = grade.test(machine, icmp_redirect_cmd(iface, target_ip, target_mac, gateway_ip, new_gateway,
+                                                   destination, count=count),
+                        step=step, allow_error=True)
+    return parse_arp_probe(out or '')
+
+
+# ---------------------------------------------------------------------------
+# the ICMP redirect check on the victim
+# ---------------------------------------------------------------------------
+
+_VIA_RE = re.compile(r'\bvia\s+(\S+)')
+
+
+def redirect_prepare_cmd(decoy_ip, decoy_mac, dev: str = 'eth0') -> str:
+    """Victim side, before the forged redirect: no redirect left from before, and a permanent
+    neighbour entry for the decoy gateway (without one Linux only resolves it and drops the redirect)."""
+    return f"ip route flush cache; ip neigh replace {decoy_ip} lladdr {normalize_mac(decoy_mac)} nud permanent dev {dev}"
+
+
+def redirect_check_cmd(destination, decoy_ip, dev: str = 'eth0') -> str:
+    """Victim side, after the forged redirect: the route to *destination* (``via <decoy>`` when the
+    redirect was applied), then the redirect and the decoy entry removed (``ip route flush cache``
+    drops the redirect; it would otherwise divert the traffic to *destination* for 5 minutes)."""
+    return (f"ip route get {destination}; ip route flush cache; "
+            f"ip neigh del {decoy_ip} dev {dev} 2>/dev/null; true")
+
+
+def route_via(output: str) -> str:
+    """The gateway of the first route of ``ip route get`` (``''`` for a direct route or no output)."""
+    first = (output or '').strip().splitlines()[:1]
+    m = _VIA_RE.search(first[0]) if first else None
+    return m.group(1) if m else ''
 
 
 # ---------------------------------------------------------------------------

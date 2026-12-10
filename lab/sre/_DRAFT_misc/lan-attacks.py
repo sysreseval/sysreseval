@@ -1,29 +1,46 @@
-"""Attaques LAN : ARP, homme du milieu, DHCP pirate, redirect ICMP et parades (élargi du TP5
-« Attaques et parades autour du protocole ARP », Réseau S3, IUT d'Orsay).
+"""LAN attacks: ARP, man in the middle, rogue DHCP, ICMP redirect and their defences (grown from the
+TP5 "Attaques et parades autour du protocole ARP", Réseau S3, IUT d'Orsay). French first, English in
+``_TRANSLATIONS['en']``.
 
-Fil conducteur : un attaquant du réseau local dispose de **plusieurs** moyens de se placer en
-homme du milieu (empoisonnement ARP, serveur DHCP pirate, redirection ICMP) ; chaque attaque est
-montrée, puis sa parade est appliquée, et la leçon est la **défense en profondeur** — une entrée
-ARP statique ne protège en rien d'un bail DHCP pirate.
+Theme: an attacker on the local network has **several** ways to become a man in the middle (ARP
+poisoning, a rogue DHCP server, an ICMP redirect); each attack is shown, then its defence applied,
+and the lesson is **defence in depth** (a static ARP entry does nothing against a rogue DHCP lease).
 
-La maquette : un switch `s1` relie `m1` (la victime ARP), `m2` (une machine du réseau),
-`mx` (l'attaquant), `pc` (un poste **client DHCP**, victime du DHCP pirate) et le `routeur`
-(la passerelle `eth0` sur `s1`, serveur **DHCP + DNS** légitime du réseau, `eth1` vers
-« l'extérieur » `ext` où se trouve `ext1`, qui héberge un petit serveur web en clair).  Une
-machine cachée `spy`, elle aussi sur `s1`, sert à l'évaluation : elle émet des réponses ARP
-forgées contrôlées (vérifier sur `m1` que les protections tiennent) et des requêtes DHCP
-(détecter un serveur pirate), sans que l'étudiant la voie.
+Machines: a switch `s1` joins `m1` (the ARP victim), `m2`, `mx` (the attacker), `pc` (a **DHCP
+client**, its address reserved by the legitimate server) and `router` (the gateway, legitimate
+**DHCP + DNS** server of the lan with dnsmasq; `eth1` to the outside network `ext`, where `ext1`
+runs a cleartext echo web server).  A hidden addressless machine `spy` on `s1` is the grader's:
+forged ARP replies and ICMP redirects to `m1`, DHCP DISCOVERs to count the servers (raw AF_PACKET
+sockets: ``lib/arp_probe.py``, ``lib/dhcp_probe.py``).
 
-Déroulé : reconnaissance, rappels et observation d'ARP, empoisonnement du cache (ARP poisoning)
-avec `ettercap` et ce qu'il permet (écoute du trafic en clair, usurpation DNS), puis les parades
-— filtrage par **nftables** (famille `arp`), entrées ARP **statiques** permanentes, durcissement
-par sysctl, surveillance par `arpwatch` — et les **autres vecteurs** d'homme du milieu : serveur
-DHCP pirate et redirection ICMP.
+Parts (155 points, no bonus; each part independent):
 
-L'évaluation est surtout **comportementale** : la sonde cachée tente d'empoisonner `m1` et de
-détecter un serveur DHCP pirate, indépendamment de la façon dont l'étudiant a écrit sa protection.
-Voir `lib/arp.py` (sonde ARP + analyseurs), `lib/arp_probe.py` (l'outil AF_PACKET), `lib/dhcp.py`
-(sonde DHCP), `lib/server_echo_helpers.py` (le serveur d'écho de `ext1`).
+1. reconnaissance (6): ``nmap -sn`` from `mx`, form (`pc`'s address, ARP sweep);
+2. the ARP protocol (20): the gateway's IP and MAC, the frame, why ARP is insecure (forms);
+3. poisoning and man in the middle (28): ``ettercap``, the forged frames, what the attacker gains
+   (forms; the relay is transparent: `ext1` still sees `m1`'s address);
+4. filtering with nftables, family ``arp`` (28): structure of ``table arp filter`` (``policy drop``,
+   accept of the gateway's MAC) and behaviour (the forged reply of `spy` does not poison `m1`, which
+   still reaches the gateway, counted only with the filter there: a permanent entry alone blocks the
+   poisoning too), plus the side effect (form);
+5. permanent entry and ARP sysctls (20): ``PERMANENT`` entry of the gateway, forms;
+6. monitoring (18): ``arpwatch`` running on `router` (it needs ``/var/lib/arpwatch/arp.dat``), form;
+7. rogue DHCP (17): a rogue dnsmasq on `mx` seen by `spy`'s DHCP probe, form;
+8. ICMP redirect (18): ``accept_redirects=0`` on `all` and `eth0` of `m1` read, and the behaviour:
+   `m1` gets a permanent neighbour entry for a decoy gateway (``.77``, the MAC of `spy`), `spy` sends
+   a redirect "for `ext1`, go through the decoy" on behalf of the gateway, and ``ip route get`` on
+   `m1` must still show the gateway; the decoy entry and the redirect are removed right after.
+
+States: ``initial`` (addresses, routes, dnsmasq on `router`, `pc`'s lease, the echo server, the
+probes on `spy`), ``solve_part1`` ... ``solve_part8`` (one part each, with its form answers; parts
+1-3 are forms only) and ``final`` (every part). Grading steps: 1 m1 pings the gateway (clean entry)
+and the filter / arpwatch are read; 2 the clean cache; 3 `spy` forges "gateway at spy's MAC";
+4 the cache and a ping after it; 5 the cache of `m1` flushed; 6 the DHCP probe, the sysctls, the
+decoy entry; 7 the forged redirect; 8 the route to `ext1`, then the decoy and redirect removed.
+
+Facts measured live (s03, 2026-12-10, base13 1.38, kernel 6.12): ``.claude/rules/lib-arp.md``.
+Helpers: ``lib/arp.py`` (probe commands and parsers), ``lib/dhcp.py`` (DHCP probe),
+``lib/server_echo_helpers.py`` (the echo server of `ext1`).
 """
 import random
 from dataclasses import dataclass
@@ -37,7 +54,8 @@ from ips import random_ipv4networks, random_mac_address
 from net_config import set_ip_forward
 from bridging import normalize_mac, get_sysctl_int
 from arp import (arp_filter_accepts_mac, arp_filter_input_drops, arp_spoof, get_neigh,
-                 get_nft_arp_text, install_arp_probe, is_permanent, neigh_lladdr)
+                 get_nft_arp_text, icmp_redirect, install_arp_probe, is_permanent, neigh_lladdr,
+                 redirect_check_cmd, redirect_prepare_cmd, route_via)
 from dhcp import install_dhcp_probe, dhcp_probe, dhcp_probe_query
 from server_echo_helpers import install_echo_server
 
@@ -67,31 +85,35 @@ PING = "ping -c 2 -w 3"
 ARP_TABLE = "filter"              # nft table of family arp
 ARP_CHAIN = "input"
 
-#: the legit DHCP server (the routeur) hands out this range, and reserves `pc`'s fixed address
+#: the legit DHCP server (the router) hands out this range, and reserves `pc`'s fixed address
 DHCP_RANGE = (100, 150)
 PC_DHCP_PART = 50                 # the address reserved for `pc` (by its fixed MAC)
 #: the rogue DHCP server (mx, the attacker) hands out a competing range announcing itself as gateway
 ROGUE_DHCP_RANGE = (200, 210)
-#: a name the legit DNS (the routeur) resolves to `ext1`'s web server — the DNS-spoofing target
+#: a name the legit DNS (the router) resolves to `ext1`'s web server — the DNS-spoofing target
 WEB_NAME = f"shop.{DOMAIN}"
 #: the sysctl that disables ICMP-redirect acceptance (the redirect parade, read on `m1`)
 REDIRECT_SYSCTLS = ("net.ipv4.conf.all.accept_redirects", "net.ipv4.conf.eth0.accept_redirects")
+#: the host part of the decoy gateway of the forged ICMP redirect (an unused address of the lan: no
+#: machine, outside both DHCP ranges); m1 is given a permanent neighbour entry for it, at the MAC of
+#: `spy`, for the time of the check
+REDIRECT_DECOY_PART = 77
 
 #: the networks of the handout (flavor "fixed"); the host parts below are used in both flavors
 FIXED_NETWORKS = {'lan': IPv4Network("192.168.1.0/24"), 'ext': IPv4Network("10.10.10.0/24")}
 HOST_PARTS = {'m1': 1, 'm2': 2, 'mx': 3, 'pc': PC_DHCP_PART, 'spy': 9,
-              'routeur': 254, 'routeur_ext': 254, 'ext1': 1}
+              'router': 254, 'router_ext': 254, 'ext1': 1}
 #: ips.<key> -> subnet name (pc is addressed by DHCP, but its reserved address is computed here too)
-ADDRESSED = {'m1': 'lan', 'm2': 'lan', 'mx': 'lan', 'pc': 'lan', 'spy': 'lan', 'routeur': 'lan',
-             'routeur_ext': 'ext', 'ext1': 'ext'}
+ADDRESSED = {'m1': 'lan', 'm2': 'lan', 'mx': 'lan', 'pc': 'lan', 'spy': 'lan', 'router': 'lan',
+             'router_ext': 'ext', 'ext1': 'ext'}
 #: (machine, network) -> macs.<key>: the fixed MAC addresses of the lan interfaces (what the
 #: students read and type, what the forged replies name, and what the DHCP reservation keys on)
 MAC_KEYS = {('m1', 's1'): 'm1', ('m2', 's1'): 'm2', ('mx', 's1'): 'mx', ('pc', 's1'): 'pc',
-            ('routeur', 's1'): 'routeur', ('spy', 's1'): 'spy'}
+            ('router', 's1'): 'router', ('spy', 's1'): 'spy'}
 
 _TOPOLOGY = {
-    's1': {'m1': 0, 'm2': 0, 'mx': 0, 'pc': 0, 'routeur': 0, 'spy': 0},
-    'ext': {'routeur': 1, 'ext1': 0},
+    's1': {'m1': 0, 'm2': 0, 'mx': 0, 'pc': 0, 'router': 0, 'spy': 0},
+    'ext': {'router': 1, 'ext1': 0},
 }
 
 # ---------------------------------------------------------------------------
@@ -112,9 +134,9 @@ class Flavor(Flavor0):
              en="@@{ip_choice:>Random, specific to this instance>>>random|"
                 "Those of the handout: 192.168.1.0/24 (and 10.10.10.0/24 for the outside)>>>fixed}@@\n\n")
         + tr("Les numéros de machine sont les mêmes dans les deux cas (`m1` = `.1`, `mx` = `.3`, "
-             "`pc` = `.50` par DHCP, `routeur` = `.254`...).\n\n",
+             "`router` = `.254`...).\n\n",
              en="The machine numbers are the same in both cases (`m1` = `.1`, `mx` = `.3`, "
-                "`pc` = `.50` by DHCP, `routeur` = `.254`...).\n\n")
+                "`router` = `.254`...).\n\n")
         # the label of the submit button alone in tr(): the translation checks read a `:Label`
         # spec as a text field whose regex must not change
         + no_tr("@@{name::") + tr("Démarrer le projet", en="Start the project") + no_tr("}@@")
@@ -172,12 +194,12 @@ class NetScheme(NetScheme0):
         'm2': {},
         'mx': {'color': 'mistyrose'},            # the attacker
         'pc': {'color': 'lightcyan'},            # a DHCP-client victim (rogue-DHCP theme)
-        'routeur': {'color': 'lightgreen'},      # gateway + legit DHCP/DNS server
+        'router': {'color': 'lightgreen'},      # gateway + legit DHCP/DNS server
         'ext1': {'color': 'lightgrey'},          # the "external" web server (echo server)
         'spy': {'hidden': True},                 # the grader's forged-ARP / DHCP-probe source
     }
     _network_specs = {
-        # a learning switch: mx does not see the unicast traffic between m1 and the routeur
+        # a learning switch: mx does not see the unicast traffic between m1 and the router
         # (that is exactly why poisoning is useful to the attacker)
         's1': {'mode': 'switch', 'color': 'lightcyan'},
         'ext': {'mode': 'switch', 'color': 'lightgrey'},
@@ -235,7 +257,7 @@ correspondant à cette adresse IP. C'est le rôle d'**ARP** (*Address Resolution
   quelques dizaines de secondes d'inactivité.
 
 Pour joindre une machine d'un **autre** réseau, on ne résout pas son adresse : on envoie le
-paquet à la **passerelle** (le `routeur`), donc on résout l'adresse MAC de la passerelle.
+paquet à la **passerelle** (le `router`), donc on résout l'adresse MAC de la passerelle.
 
 Commandes utiles : `ip neigh` (afficher le cache), `ip neigh flush all` (le vider),
 `ip -br link` / `ip link` (les adresses MAC des interfaces locales).
@@ -277,9 +299,10 @@ est à **mon** adresse MAC ». La victime range ce faux couple dans son cache et
 vers l'attaquant tout le trafic destiné à la passerelle.
 
 L'attaquant empoisonne généralement **les deux** extrémités (la victime *et* la passerelle) et
-réactive le routage sur sa machine : il se place ainsi en **homme du milieu**
-(*man-in-the-middle*), relaie le trafic et peut l'observer ou le modifier, alors même qu'un switch
-empêche normalement d'écouter les échanges unicast des autres.
+**relaie** le trafic entre elles : il se place ainsi en **homme du milieu** (*man-in-the-middle*)
+et peut observer ou modifier ce trafic, alors même qu'un switch empêche normalement d'écouter les
+échanges unicast des autres. `ettercap` réexpédie lui-même les paquets : il coupe même le routage
+du noyau (`ip_forward`) le temps de l'attaque, et le rétablit en s'arrêtant.
 
 L'outil `ettercap` automatise l'attaque :
 
@@ -301,8 +324,10 @@ peut le lire ou le modifier. Deux conséquences typiques :
 - **Écoute du trafic en clair.** Tout ce qui n'est pas chiffré (HTTP, DNS, un mot de passe envoyé
   en clair...) est lisible par l'attaquant avec `tcpdump`/`tshark` sur sa machine. Dans la
   maquette, `ext1` répond à une requête HTTP par un écho qui indique notamment l'adresse du
-  **client vue par le serveur** : pendant l'attaque, `ext1` voit le trafic de `m1` arriver avec
-  l'adresse de `mx` (c'est `mx` qui relaie).
+  **client vue par le serveur** : pendant l'attaque, elle reste celle de `m1`. L'homme du milieu
+  est **transparent** : il relaie les paquets sans toucher aux adresses IP, et ni la victime ni le
+  serveur ne voient de différence. C'est sur `mx` qu'on voit l'attaque : `tcpdump` y affiche la
+  requête HTTP en clair, chaque paquet deux fois (reçu de `m1`, puis réexpédié vers la passerelle).
 - **Usurpation DNS (*DNS spoofing*).** L'attaquant, qui voit les requêtes DNS de la victime, peut
   forger de fausses réponses : « `{web}` est à **mon** adresse ». La victime se connecte alors au
   serveur de l'attaquant en croyant aller sur le vrai site. `ettercap` automatise cela
@@ -377,11 +402,15 @@ adresse reste l'entrée **statique** (section @@ref:protection-static@@) ou le *
 (`flip flop`) — la signature typique d'une attaque en cours.
 
 ```
+touch /var/lib/arpwatch/arp.dat      # son fichier de données, à créer une fois
 arpwatch -d -i eth0
 ```
 
-L'option `-d` (*debug*) affiche les alertes directement au terminal au lieu de les envoyer par
-courrier. Sur un cache, l'attaque se repère aussi à l'œil : l'IP de la passerelle pointe soudain
+`arpwatch` enregistre les couples vus dans `/var/lib/arpwatch/arp.dat` : si ce fichier n'existe
+pas, il s'arrête aussitôt, **sans aucun message** (code de retour 1). L'option `-d` (*debug*) le
+garde au premier plan et affiche les alertes directement au terminal au lieu de les envoyer par
+courrier ; pendant une attaque, chaque paquet forgé qu'il voit y ajoute une ligne
+`ethernet mismatch`. Sur un cache, l'attaque se repère aussi à l'œil : l'IP de la passerelle pointe soudain
 vers une adresse MAC inhabituelle (celle de l'attaquant), parfois celle d'une autre machine du
 réseau.
 """)
@@ -405,7 +434,9 @@ dnsmasq --conf-file=/dev/null --interface=eth0 --bind-interfaces --no-ping --dhc
 **Détection.** Sur un réseau sain, il ne doit y avoir **qu'un** serveur DHCP. On détecte un
 intrus en envoyant une requête DHCP et en comptant les serveurs qui répondent (chaque réponse
 porte l'adresse du serveur, *server identifier*). C'est ce que fait la sonde cachée de
-l'évaluation. **Parade** côté réseau : le ***DHCP snooping*** du commutateur (il n'accepte les
+l'évaluation ; à la main, `nmap --script broadcast-dhcp-discover -e eth0` diffuse une requête
+DHCP et liste chaque réponse avec son *Server Identifier* et la passerelle annoncée (*Router*).
+**Parade** côté réseau : le ***DHCP snooping*** du commutateur (il n'accepte les
 réponses DHCP que sur le port du serveur légitime) ; c'est une fonction du matériel, pas de l'hôte.
 """)
             + info_subtitle(tr("Un autre vecteur : la redirection ICMP"), tag="icmp-redirect")
@@ -423,10 +454,17 @@ sysctl -w net.ipv4.conf.all.accept_redirects=0
 sysctl -w net.ipv4.conf.eth0.accept_redirects=0
 ```
 
-`accept_redirects=0` fait **ignorer** les redirections ICMP reçues ; `secure_redirects` (activé
-par défaut) n'accepte déjà que les redirections pointant vers une passerelle connue, ce qui limite
-fortement l'attaque. On durcit la victime en désactivant complètement l'acceptation des
-redirections.
+`accept_redirects=0` fait **ignorer** les redirections ICMP reçues. Il faut le mettre sur `all`
+**et** sur l'interface : sur une machine qui ne route pas, une redirection est acceptée dès que
+l'un des deux vaut 1. `secure_redirects` (n'accepter que les redirections vers une passerelle par
+défaut déjà connue) ne joue que si `shared_media` vaut 0 ; or `shared_media` vaut 1 par défaut :
+avec les réglages par défaut, Linux accepte une redirection vers n'importe quelle adresse du
+réseau, pourvu qu'il connaisse déjà l'adresse MAC de cette nouvelle passerelle (sinon il la
+résout et ignore le message). On peut aussi jeter ces messages avec `nftables`
+(`icmp type redirect drop` dans une chaîne `input`).
+
+Une redirection acceptée se voit avec `ip route get DESTINATION` (`via NOUVELLE_PASSERELLE`, suivi
+de `cache <redirected>`) ; elle expire au bout de 5 minutes, et `ip route flush cache` l'efface.
 """)
             + info_subtitle(tr("Mémo des commandes"), tag="commands")
             + tr("""
@@ -441,10 +479,12 @@ redirections.
 | attaque (homme du milieu) | `ettercap -T -q -i eth0 -M arp:remote /PASSERELLE// /VICTIME//` |
 | filtrage ARP (nftables) | `nft add table arp filter`, `nft 'add chain arp filter input { type filter hook input priority 0; policy drop; }'`, `nft add rule arp filter input arp saddr ether MAC accept`, `nft list table arp filter` |
 | paramètres ARP (sysctl) | `cat /proc/sys/net/ipv4/conf/eth0/arp_accept`, `sysctl -w net.ipv4.conf.eth0.arp_accept=0` |
-| surveillance | `arpwatch -d -i eth0` |
+| surveillance | `touch /var/lib/arpwatch/arp.dat`, `arpwatch -d -i eth0` |
 | client DHCP | `dhclient -v eth0`, `cat /var/lib/dhcp/dhclient.leases` |
+| serveurs DHCP qui répondent | `nmap --script broadcast-dhcp-discover -e eth0` |
 | serveur DHCP pirate | `dnsmasq --conf-file=/dev/null -i eth0 --bind-interfaces --no-ping --dhcp-authoritative --dhcp-range=A,B --dhcp-option=3,IP --dhcp-option=6,IP` |
-| durcir les redirections ICMP | `sysctl -w net.ipv4.conf.all.accept_redirects=0` |
+| durcir les redirections ICMP | `sysctl -w net.ipv4.conf.all.accept_redirects=0 net.ipv4.conf.eth0.accept_redirects=0` |
+| voir une redirection acceptée | `ip route get DESTINATION`, `ip route flush cache` |
 """)
         )
 
@@ -452,7 +492,7 @@ redirections.
 
     def cmds_nft_arp(self) -> List[str]:
         """Protection by filtering: accept ARP only from the gateway's MAC, drop the rest."""
-        gw_mac = mac_text(self.data.macs.routeur)
+        gw_mac = mac_text(self.data.macs.router)
         return [f"nft add table arp {ARP_TABLE}",
                 f"nft 'add chain arp {ARP_TABLE} {ARP_CHAIN} "
                 "{ type filter hook input priority 0; policy drop; }'",
@@ -461,7 +501,7 @@ redirections.
     def cmds_static_arp(self) -> List[str]:
         """Protection by a permanent neighbour entry for the gateway."""
         d = self.data
-        return [f"ip neigh replace {d.ips.routeur.ip} lladdr {mac_text(d.macs.routeur)} nud permanent dev eth0"]
+        return [f"ip neigh replace {d.ips.router.ip} lladdr {mac_text(d.macs.router)} nud permanent dev eth0"]
 
     def cmds_arpwatch(self) -> List[str]:
         """Start arpwatch on the router (re-applicable: the running one is stopped first).
@@ -479,11 +519,11 @@ redirections.
         return self.data.nets.lan.network_address + part
 
     def cmds_legit_dhcp(self) -> List[str]:
-        """The legitimate DHCP+DNS server on the routeur (re-applicable): hands out a range,
+        """The legitimate DHCP+DNS server on the router (re-applicable): hands out a range,
         reserves `pc`'s address by its MAC, announces itself as gateway and DNS, and resolves the
         web name to `ext1`.  ``--no-ping`` so offers are not delayed by dnsmasq's address check."""
         d = self.data
-        gw = d.ips.routeur.ip
+        gw = d.ips.router.ip
         lo, hi = self._dhcp_addr(DHCP_RANGE[0]), self._dhcp_addr(DHCP_RANGE[1])
         return ["pkill dnsmasq 2>/dev/null; true",
                 f"dnsmasq --conf-file=/dev/null --interface=eth0 --bind-interfaces --no-ping "
@@ -511,8 +551,9 @@ redirections.
 
     def hosts_content(self, machine: str) -> str:
         d = self.data
-        entries = [('m1', d.ips.m1), ('m2', d.ips.m2), ('mx', d.ips.mx), ('pc', d.ips.pc),
-                   ('routeur', d.ips.routeur), ('routeur_ext', d.ips.routeur_ext), ('ext1', d.ips.ext1)]
+        # pc is left out: its address comes from DHCP, and finding it is the question of part 1
+        entries = [('m1', d.ips.m1), ('m2', d.ips.m2), ('mx', d.ips.mx),
+                   ('router', d.ips.router), ('router_ext', d.ips.router_ext), ('ext1', d.ips.ext1)]
         lines = ["127.0.0.1\tlocalhost", f"127.0.1.1\t{machine}", ""]
         lines += [f"{ip.ip}\t\t{name}.{DOMAIN}\t{name}" for name, ip in entries]
         return "\n".join(lines) + "\n"
@@ -522,22 +563,22 @@ redirections.
         for m in self.get_machine_names():
             # set_ip_forward() also remounts /proc/sys read-write, which the students (and
             # ettercap on mx) need for their own `sysctl -w`.
-            set_ip_forward(net_scheme=self, machine_name=m, ip_forward=(m == 'routeur'))
+            set_ip_forward(net_scheme=self, machine_name=m, ip_forward=(m == 'router'))
         # static hosts (m1/m2/mx): fixed address + default route
         for m in ('m1', 'm2', 'mx'):
             self.cmd(m, f"ip address add {getattr(d.ips, m)} dev eth0")
-            self.cmd(m, f"ip route add default via {d.ips.routeur.ip}")
+            self.cmd(m, f"ip route add default via {d.ips.router.ip}")
         # spy stays addressless so a reconnaissance scan (nmap -sn) never reveals it; its forged
         # ARP replies and DHCP probes use raw AF_PACKET sockets, which need no IP (only an up link)
         self.cmd('spy', "ip link set eth0 up")
         # the gateway, and the legitimate DHCP+DNS server of the lan (step 1: up before pc asks)
-        self.cmd('routeur', f"ip address add {d.ips.routeur} dev eth0")
-        self.cmd('routeur', f"ip link set eth1 up; ip address add {d.ips.routeur_ext} dev eth1")
+        self.cmd('router', f"ip address add {d.ips.router} dev eth0")
+        self.cmd('router', f"ip link set eth1 up; ip address add {d.ips.router_ext} dev eth1")
         for c in self.cmds_legit_dhcp():
-            self.cmd('routeur', c)
+            self.cmd('router', c)
         self.cmd('ext1', f"ip address add {d.ips.ext1} dev eth0")
-        self.cmd('ext1', f"ip route add default via {d.ips.routeur_ext.ip}")
-        # pc is a DHCP client: it gets its address, gateway and DNS from the routeur (step 2, after
+        self.cmd('ext1', f"ip route add default via {d.ips.router_ext.ip}")
+        # pc is a DHCP client: it gets its address, gateway and DNS from the router (step 2, after
         # the server of step 1 is up); it reliably receives the reserved address keyed on its MAC
         self.cmd('pc', "dhclient -1 -v eth0", step=2)
 
@@ -547,27 +588,90 @@ redirections.
         self._configure_network()
         for m in self.get_machine_names():
             self.file(m, "/etc/hosts", self.hosts_content(m))
-            # the lan's DNS is the routeur (dnsmasq); pc gets the same resolver from DHCP
-            self.file(m, "/etc/resolv.conf", f"nameserver {d.ips.routeur.ip}\n")
+            # the lan's DNS is the router (dnsmasq); pc gets the same resolver from DHCP
+            self.file(m, "/etc/resolv.conf", f"nameserver {d.ips.router.ip}\n")
         # ext1 hosts a cleartext web service (the echo server): the MITM target to sniff
         install_echo_server(net_scheme=self, machine='ext1', name='ext1', ports=(80, 8080))
-        # the grader's hidden probes: forged ARP replies, and DHCP DISCOVERs to count servers
+        # the grader's hidden probes: forged ARP replies and ICMP redirects, and DHCP DISCOVERs to
+        # count servers
         install_arp_probe(net_scheme=self, machine='spy')
         install_dhcp_probe(net_scheme=self, machine='spy')
 
-    @sre_state(user_allowed=False)
-    def final(self):
-        """Reference solution, applicable more than once (what an earlier application or the
-        students left is removed first): on m1 the nft arp filter, the permanent gateway entry and
-        the ICMP-redirect hardening; arpwatch on the router; and — for the rogue-DHCP part, whose
-        graded task is to run a rogue server and have it detected — a rogue dnsmasq on mx."""
+    # -- the solution of each part, applicable more than once (what an earlier application or the
+    # students left is removed first); parts 1 to 3 are answered in their forms only
+
+    def _solve_part4(self):
         self.cmd('m1', f"nft delete table arp {ARP_TABLE} 2>/dev/null; true")
-        for c in self.cmds_nft_arp() + self.cmds_static_arp() + self.cmds_harden_redirect():
+        for c in self.cmds_nft_arp():
             self.cmd('m1', c)
+
+    def _solve_part5(self):
+        for c in self.cmds_static_arp():
+            self.cmd('m1', c)
+
+    def _solve_part6(self):
         for c in self.cmds_arpwatch():
-            self.cmd('routeur', c)
+            self.cmd('router', c)
+
+    def _solve_part7(self):
+        # the graded task of the rogue-DHCP part is to run a rogue server and have it detected
         for c in self.cmds_rogue_dhcp():
             self.cmd('mx', c)
+
+    def _solve_part8(self):
+        for c in self.cmds_harden_redirect():
+            self.cmd('m1', c)
+
+    @sre_state(user_allowed=False, description=tr("Partie 1 : solution (le formulaire de la reconnaissance)",
+                                                  en="Part 1: solution (the form of the reconnaissance)"))
+    def solve_part1(self):
+        pass
+
+    @sre_state(user_allowed=False, description=tr("Partie 2 : solution (les formulaires sur ARP)",
+                                                  en="Part 2: solution (the forms on ARP)"))
+    def solve_part2(self):
+        pass
+
+    @sre_state(user_allowed=False, description=tr("Partie 3 : solution (les formulaires sur l'empoisonnement)",
+                                                  en="Part 3: solution (the forms on the poisoning)"))
+    def solve_part3(self):
+        pass
+
+    @sre_state(user_allowed=False, description=tr("Partie 4 : solution (le filtre nftables arp sur m1)",
+                                                  en="Part 4: solution (the nftables arp filter on m1)"))
+    def solve_part4(self):
+        self._solve_part4()
+
+    @sre_state(user_allowed=False, description=tr("Partie 5 : solution (l'entrée permanente de la passerelle sur m1)",
+                                                  en="Part 5: solution (the permanent entry of the gateway on m1)"))
+    def solve_part5(self):
+        self._solve_part5()
+
+    @sre_state(user_allowed=False, description=tr("Partie 6 : solution (arpwatch sur router)",
+                                                  en="Part 6: solution (arpwatch on router)"))
+    def solve_part6(self):
+        self._solve_part6()
+
+    @sre_state(user_allowed=False, description=tr("Partie 7 : solution (le serveur DHCP pirate sur mx)",
+                                                  en="Part 7: solution (the rogue DHCP server on mx)"))
+    def solve_part7(self):
+        self._solve_part7()
+
+    @sre_state(user_allowed=False, description=tr("Partie 8 : solution (accept_redirects=0 sur m1)",
+                                                  en="Part 8: solution (accept_redirects=0 on m1)"))
+    def solve_part8(self):
+        self._solve_part8()
+
+    @sre_state(user_allowed=False, description=tr("Solution complète : toutes les parties",
+                                                  en="Complete solution: every part"))
+    def final(self):
+        """Every part: on m1 the nft arp filter, the permanent gateway entry and the ICMP-redirect
+        hardening; arpwatch on the router; a rogue dnsmasq on mx."""
+        self._solve_part4()
+        self._solve_part5()
+        self._solve_part8()
+        self._solve_part6()
+        self._solve_part7()
 
 
 # ---------------------------------------------------------------------------
@@ -605,20 +709,20 @@ class Grade(Grade0):
     def grade(self):
         super().grade()
         d = self.get_data()
-        gw_ip, gw_mac = d.ips.routeur.ip, mac_text(d.macs.routeur)
+        gw_ip, gw_mac = d.ips.router.ip, mac_text(d.macs.router)
         mx_mac, spy_mac = mac_text(d.macs.mx), mac_text(d.macs.spy)
+        decoy_ip = d.nets.lan.network_address + REDIRECT_DECOY_PART
 
         # ---------------- diagnostics kept in the archive ---------------------------------
         for c in ("ip neigh", "nft list ruleset"):
             self.test('m1', c, step=1, allow_error=True)
-        self.test('routeur', "pgrep -a arpwatch", step=1, allow_error=True)
+        self.test('router', "pgrep -a arpwatch", step=1, allow_error=True)
 
         # ---------------- behavioural capture, step by step --------------------------------
         # step 1: m1 resolves the gateway (and seeds a clean cache entry)
-        seed_out, _ = self.test('m1', f"{PING} {gw_ip}", step=1, allow_error=True)
-        reach_gw = 'bytes from' in (seed_out or '')
+        self.test('m1', f"{PING} {gw_ip}", step=1, allow_error=True)
         nft_arp = get_nft_arp_text(self, 'm1', step=1)
-        arpwatch_out, _ = self.test('routeur', "pgrep -x arpwatch", step=1, allow_error=True)
+        arpwatch_out, _ = self.test('router', "pgrep -x arpwatch", step=1, allow_error=True)
         arpwatch_running = bool((arpwatch_out or '').strip())
         # step 2: the clean cache (before the forged reply of step 3)
         neigh_clean = get_neigh(self, 'm1', step=2)
@@ -631,16 +735,18 @@ class Grade(Grade0):
         # step 5: leave m1 clean whatever happened
         self.test('m1', f"ip neigh flush all; {PING} {gw_ip}", step=5, allow_error=True)
 
-        resolves_gw = neigh_lladdr(neigh_clean, gw_ip) == gw_mac
         poison_blocked = neigh_lladdr(neigh_after, gw_ip) == gw_mac
         reaches_after = 'bytes from' in (after_out or '')
         filter_drops = arp_filter_input_drops(nft_arp)
         filter_accepts_gw = arp_filter_accepts_mac(nft_arp, gw_mac)
         static_ok = is_permanent(neigh_clean, gw_ip, gw_mac) or is_permanent(neigh_after, gw_ip, gw_mac)
+        # a permanent entry (part 5) also keeps the forged reply out of the cache: the behaviour of the
+        # filter counts only when the filter is there, so that part 4 never scores on part 5's work
+        filter_in_place = filter_drops and filter_accepts_gw
 
         # ---------------- other MITM vectors (independent of the ARP steps) -----------------
         # step 6: the hidden probe sends a DHCP DISCOVER and we count the servers that answer.
-        # A rogue server betrays itself by advertising a gateway (option 3) other than the routeur.
+        # A rogue server betrays itself by advertising a gateway (option 3) other than the router.
         dhcp_spec = {'interfaces': {'eth0': [dhcp_probe_query('d', "02:53:52:00:00:fe")]}, 'wait': 6}
         dhcp_offers = [o for lst in dhcp_probe(self, 'spy', dhcp_spec, step=6, timeout=20)
                        .get('eth0', {}).values() for o in lst]
@@ -651,14 +757,28 @@ class Grade(Grade0):
         redir_all = get_sysctl_int(self, 'm1', 'net.ipv4.conf.all.accept_redirects', step=6)
         redir_eth0 = get_sysctl_int(self, 'm1', 'net.ipv4.conf.eth0.accept_redirects', step=6)
         redirect_hardened = (redir_all == 0 and redir_eth0 == 0)
+        # steps 6-8: a forged ICMP redirect "for ext1, go through the decoy" sent by spy on behalf of
+        # the gateway. Linux applies a redirect only to a gateway whose MAC it knows, and part 4's
+        # filter keeps m1 from resolving any machine but the gateway: m1 is given a permanent entry
+        # for the decoy (step 6); its route to ext1 then tells whether the redirect was applied, and
+        # the decoy entry and the redirect are removed in the same command (step 8).
+        self.test('m1', redirect_prepare_cmd(decoy_ip, spy_mac), step=6, allow_error=True)
+        redirect_probe = icmp_redirect(self, 'spy', iface='eth0', target_ip=d.ips.m1.ip,
+                                       target_mac=mac_text(d.macs.m1), gateway_ip=gw_ip,
+                                       new_gateway=decoy_ip, destination=d.ips.ext1.ip, step=7)
+        route_out, _ = self.test('m1', redirect_check_cmd(d.ips.ext1.ip, decoy_ip), step=8, allow_error=True)
+        # the probe must have sent its redirect, and the route must still go through the gateway (an
+        # output without route, or a probe that failed, gives nothing)
+        redirect_ignored = (bool(redirect_probe['result'].get('sent')) and not redirect_probe['errors']
+                            and route_via(route_out) == str(gw_ip))
 
         addressing = tr("""
 | réseau | préfixe | machines |
 |--------|---------|----------|
-| `lan` (le switch `s1`) | `{lan}` | `m1` (`{m1}`, la victime), `m2` (`{m2}`), `mx` (`{mx}`, l'attaquant), `pc` (`{pc}`, **client DHCP**), `routeur` eth0 (`{routeur}`, passerelle + serveur DHCP/DNS) |
-| `ext` (« l'extérieur ») | `{ext}` | `ext1` (`{ext1}`, serveur web en clair), `routeur` eth1 (`{routeur_ext}`) |
-""").format(lan=d.nets.lan, m1=d.ips.m1.ip, m2=d.ips.m2.ip, mx=d.ips.mx.ip, pc=d.ips.pc.ip,
-            routeur=d.ips.routeur.ip, ext=d.nets.ext, ext1=d.ips.ext1.ip, routeur_ext=d.ips.routeur_ext.ip)
+| `lan` (le switch `s1`) | `{lan}` | `m1` (`{m1}`, la victime), `m2` (`{m2}`), `mx` (`{mx}`, l'attaquant), `pc` (**client DHCP** : son adresse vient du serveur DHCP), `router` eth0 (`{router}`, passerelle + serveur DHCP/DNS) |
+| `ext` (« l'extérieur ») | `{ext}` | `ext1` (`{ext1}`, serveur web en clair), `router` eth1 (`{router_ext}`) |
+""").format(lan=d.nets.lan, m1=d.ips.m1.ip, m2=d.ips.m2.ip, mx=d.ips.mx.ip,
+            router=d.ips.router.ip, ext=d.nets.ext, ext1=d.ips.ext1.ip, router_ext=d.ips.router_ext.ip)
 
         self.question_dummy(
             title=tr("Organisation du TP"),
@@ -670,19 +790,19 @@ nftables, entrées statiques, durcissement sysctl, surveillance `arpwatch`) et l
 vecteurs** d'homme du milieu (serveur DHCP pirate, redirection ICMP).
 
 **La maquette** (onglet *Schéma*) : un switch `s1` relie `m1` (la victime ARP), `m2`, `mx` (votre
-machine d'attaque), `pc` (un poste client DHCP) et le `routeur` (passerelle vers l'extérieur `ext`
+machine d'attaque), `pc` (un poste client DHCP) et le `router` (passerelle vers l'extérieur `ext`
 où se trouve `ext1`, et **serveur DHCP + DNS** du réseau).
 """)
             + addressing
             + tr("""
 Déjà en place (ne pas modifier) : les adresses ci-dessus, les routes par défaut vers le
-`routeur`, le routage sur le `routeur`, les noms dans `/etc/hosts`, le **serveur DHCP + DNS** sur
-le `routeur` (il résout `{web}` vers `ext1`) et le serveur web d'écho de `ext1`. `pc` reçoit sa
+`router`, le routage sur le `router`, les noms dans `/etc/hosts`, le **serveur DHCP + DNS** sur
+le `router` (il résout `{web}` vers `ext1`) et le serveur web d'écho de `ext1`. `pc` reçoit sa
 configuration par **DHCP**. Les adresses **MAC** ne sont pas données : lisez-les sur les machines
 (`ip link`, `ip neigh`).
 
 `s1` est un **switch** (commutateur), pas un concentrateur : `mx` ne voit donc pas, par défaut,
-les échanges unicast entre `m1` et le `routeur` — c'est justement ce que l'empoisonnement ARP
+les échanges unicast entre `m1` et le `router` — c'est justement ce que l'empoisonnement ARP
 permet de contourner.
 
 Règles valables pour tout le TP :
@@ -690,10 +810,11 @@ Règles valables pour tout le TP :
 - chaque **partie est indépendante** : la terminer donne ses points quel que soit l'état des
   autres. La configuration d'une partie terminée reste en place (l'évaluation vérifie l'état final) ;
 - l'évaluation est surtout **comportementale** : une machine cachée `spy`, sur `s1`, envoie à `m1`
-  une réponse ARP forgée (la passerelle à une fausse MAC) et regarde si le cache bascule, et émet
-  une requête DHCP pour compter les serveurs. Elle remet ensuite le cache de `m1` au propre. Vous
-  pouvez donc voir, pendant une évaluation, une alerte `arpwatch` ou un bref changement dans le
-  cache : c'est normal.
+  une réponse ARP forgée (la passerelle à une fausse MAC) et regarde si le cache bascule, émet
+  une requête DHCP pour compter les serveurs, et envoie à `m1` une redirection ICMP forgée (vers
+  une adresse inutilisée du réseau, que l'évaluation ajoute un instant au cache de `m1`). Elle
+  remet ensuite le cache et les routes de `m1` au propre. Vous pouvez donc voir, pendant une
+  évaluation, un bref changement dans le cache de `m1` : c'est normal.
 - toute la configuration de ce TP est volatile (`ip`, `nft`, `sysctl`, démons) : elle ne survit
   pas au redémarrage d'une machine.
 """).format(web=WEB_NAME)
@@ -702,32 +823,42 @@ Règles valables pour tout le TP :
 ce projet. L'état `final` (onglet *Appliquer une configuration*) applique toute la solution, et il
 est ré-applicable : sur `m1`, la table `arp filter` (chaîne `input`, politique `drop`, accept de la
 MAC de la passerelle), l'entrée permanente de la passerelle et `accept_redirects=0` ; sur le
-`routeur`, `arpwatch` ; sur `mx`, un serveur DHCP **pirate** (pour que la partie « DHCP pirate »
-soit détectée). Le serveur DHCP+DNS légitime et le serveur web de `ext1` sont montés dès `initial`.
+`router`, `arpwatch` ; sur `mx`, un serveur DHCP **pirate** (pour que la partie « DHCP pirate »
+soit détectée). Les états `solve_part1` à `solve_part8` appliquent chacun une seule partie (avec
+les réponses de ses formulaires). Le serveur DHCP+DNS légitime et le serveur web de `ext1` sont
+montés dès `initial`.
 
 Adresses MAC de cette instance : m1 `{mac_m1}`, m2 `{mac_m2}`, mx `{mac_mx}`, pc `{mac_pc}`,
-routeur eth0 `{mac_routeur}`, spy (cachée) `{mac_spy}`.
+router eth0 `{mac_router}`, spy (cachée) `{mac_spy}`.
 
 L'évaluation (machine cachée `spy`) : `spy` envoie à `m1` une réponse ARP forgée annonçant
-`{gw_ip}` à `{mac_spy}`, puis on lit `ip -j neigh` sur `m1` ; protégée, `m1` garde `{mac_routeur}`
+`{gw_ip}` à `{mac_spy}`, puis on lit `ip -j neigh` sur `m1` ; protégée, `m1` garde `{mac_router}`
 pour `{gw_ip}` et joint toujours la passerelle. `spy` émet aussi une requête DHCP et compte les
-serveurs (un pirate s'annonce passerelle ≠ `routeur`). Sont lus aussi : `nft list table arp filter`,
-l'état `PERMANENT` de l'entrée `{gw_ip}`, `accept_redirects` sur `m1`, et `pgrep arpwatch` sur le
-`routeur`. Le cache de `m1` est remis au propre en fin d'évaluation.
+serveurs (un pirate s'annonce passerelle ≠ `router`). Enfin, l'évaluation donne à `m1` une entrée
+permanente pour une passerelle leurre `{decoy}` (adresse inutilisée, MAC de `spy`), `spy` envoie à
+`m1` une redirection ICMP « pour `{ext1}`, passe par `{decoy}` » au nom de `{gw_ip}`, et
+`ip route get {ext1}` dit si `m1` l'a appliquée ; l'entrée leurre et la redirection sont ensuite
+effacées (`ip route flush cache`). Sont lus aussi : `nft list table arp filter`, l'état
+`PERMANENT` de l'entrée `{gw_ip}`, `accept_redirects` sur `m1`, et `pgrep arpwatch` sur le
+`router`. Le cache de `m1` est remis au propre en fin d'évaluation.
 
-Vérifié en conteneur (s02, 2026-11-13) : filtrage famille `arp` (`drop` en `input` empêche la mise
-à jour du cache), `ettercap`, `arpwatch` (après création de `/var/lib/arpwatch/arp.dat`), DHCP
-légitime/pirate (`dnsmasq --no-ping`) et la sonde DHCP. **La redirection ICMP n'est pas acceptée
-par le noyau en conteneur** : la partie « redirect » est donc notée uniquement par le sysctl
-`accept_redirects` et le formulaire.
+Vérifié en conteneur (s03, 2026-12-10, base13 1.38, noyau 6.12) : filtrage famille `arp` (`drop`
+en `input` empêche la mise à jour du cache), `ettercap` (il met `ip_forward` à 0 le temps de
+l'attaque et relaie lui-même ; l'écho de `ext1` montre toujours l'adresse de `m1`), `arpwatch`
+(il s'arrête sans message tant que `/var/lib/arpwatch/arp.dat` n'existe pas), DHCP
+légitime/pirate (`dnsmasq --no-ping`, vus tous deux par `nmap --script broadcast-dhcp-discover`)
+et la redirection ICMP : acceptée avec les réglages par défaut (et avec `accept_redirects=0` sur
+`all` **ou** `eth0` seulement), ignorée avec les deux à 0 ou une règle `nftables`
+`icmp type redirect drop` ; le filtre `arp` de la partie 4 ne change rien à cette mesure.
 """).format(mac_m1=mac_text(d.macs.m1), mac_m2=mac_text(d.macs.m2), mac_mx=mx_mac,
-            mac_pc=mac_text(d.macs.pc), mac_routeur=gw_mac, mac_spy=spy_mac, gw_ip=gw_ip)),
+            mac_pc=mac_text(d.macs.pc), mac_router=gw_mac, mac_spy=spy_mac, gw_ip=gw_ip,
+            decoy=decoy_ip, ext1=d.ips.ext1.ip)),
         )
 
         # =====================================================================
-        # Part 0 — reconnaissance
+        # Part 1 — reconnaissance
         # =====================================================================
-        part0 = self.add_grade_part(no_tr("part0"), tr("Partie 1 — Reconnaissance du réseau"))
+        part1 = self.add_grade_part(no_tr("part1"), tr("Partie 1 — Reconnaissance du réseau"))
 
         q0_answers = {"pc_ip": str(d.ips.pc.ip), "scan_tech": "arp"}
         q0 = self.question_form(
@@ -752,18 +883,18 @@ La commande liste les machines vivantes avec leur IP et leur MAC.
 émet une requête ARP par adresse du préfixe : toute machine présente répond, révélant IP et MAC.
 La machine cachée `spy` n'a **pas** d'adresse IP : elle n'apparaît donc pas au balayage.
 """).format(pc_ip=d.ips.pc.ip)),
-            cheat_answers={"final": q0_answers},
+            cheat_answers={"final": q0_answers, "solve_part1": q0_answers},
         )
         self.add_grade_element(
-            title=no_tr("q_recon"), max_grade=6, grade_part=part0, scope=params.EXO_EVAL_SCOPE,
+            title=no_tr("q_recon"), max_grade=6, grade_part=part1, scope=params.EXO_EVAL_SCOPE,
             grade=3 * int(_same_ip(q0.get("pc_ip"), d.ips.pc.ip)) + 3 * int(_norm(q0.get("scan_tech")) == "arp"),
             description=tr("reconnaissance : IP de pc trouvée au balayage ; nmap -sn repose sur ARP"),
         )
 
         # =====================================================================
-        # Part 1 — the ARP protocol
+        # Part 2 — the ARP protocol
         # =====================================================================
-        part1 = self.add_grade_part(no_tr("part1"), tr("Partie 2 — Le protocole ARP"))
+        part2 = self.add_grade_part(no_tr("part2"), tr("Partie 2 — Le protocole ARP"))
 
         q1_answers = {"gw_ip": str(gw_ip), "gw_mac": gw_mac}
         q1 = self.question_form(
@@ -780,14 +911,14 @@ MAC avec `ip link` sur les machines.
 - adresse MAC de la passerelle (celle que `m1` range dans son cache pour joindre l'extérieur) : @@{gw_mac:[0-9a-fA-F:]+}@@
 """)
             + instructor(tr("""
-**Solution.** La passerelle de `m1` est le `routeur` : IP `{gw_ip}`, MAC `{gw_mac}`. Pour joindre
+**Solution.** La passerelle de `m1` est le `router` : IP `{gw_ip}`, MAC `{gw_mac}`. Pour joindre
 `ext1` (hors du réseau `lan`), `m1` résout l'adresse MAC de la **passerelle**, pas celle de `ext1`.
 Vérifiable : `ip neigh` sur `m1` montre `{gw_ip} ... lladdr {gw_mac}`.
 """).format(gw_ip=gw_ip, gw_mac=gw_mac)),
-            cheat_answers={"final": q1_answers},
+            cheat_answers={"final": q1_answers, "solve_part2": q1_answers},
         )
         self.add_grade_element(
-            title=no_tr("q_gateway"), max_grade=6, grade_part=part1, scope=params.EXO_EVAL_SCOPE,
+            title=no_tr("q_gateway"), max_grade=6, grade_part=part2, scope=params.EXO_EVAL_SCOPE,
             grade=3 * int(_same_ip(q1.get("gw_ip"), gw_ip)) + 3 * int(_same_mac(q1.get("gw_mac"), gw_mac)),
             description=tr("adresse IP et adresse MAC de la passerelle de m1"),
         )
@@ -810,21 +941,22 @@ sur `m1` avec `tcpdump -e -n arp` (ou `tshark -i eth0 -V`). Observez la requête
 C'est la **réponse** ARP (opération 2), reçue en unicast, qui alimente le cache avec le couple
 (IP émetteur, MAC émetteur). Question évaluée uniquement par le formulaire.
 """).format(gw_ip=gw_ip, m1=d.ips.m1.ip)),
-            cheat_answers={"final": q2_answers},
+            cheat_answers={"final": q2_answers, "solve_part2": q2_answers},
         )
         self.add_grade_element(
-            title=no_tr("q_frame"), max_grade=4, grade_part=part1, scope=params.EXO_EVAL_SCOPE,
+            title=no_tr("q_frame"), max_grade=4, grade_part=part2, scope=params.EXO_EVAL_SCOPE,
             grade=2 * int(_norm(q2.get("req_dst")) == "broadcast")
                   + 2 * int(_norm(q2.get("fills_cache")) == "reply"),
             description=tr("requête en diffusion ; la réponse alimente le cache"),
         )
 
-        # the grader's own ping fills m1's cache: it counts once the student has given the gateway's MAC
-        # (an answer of the form: hidden from the self-evaluation, like q_gateway)
+        # the gateway's MAC read in m1's cache, from the form alone: the cache itself depends on the
+        # protections of parts 4 and 5 (a mistyped MAC there must not cost this part); hidden from the
+        # self-evaluation, like q_gateway
         self.add_grade_element(
-            title=no_tr("resolves_gateway"), max_grade=4, grade_part=part1, scope=params.EXO_EVAL_SCOPE,
-            grade=4 * int(resolves_gw and _same_mac(q1.get("gw_mac"), gw_mac)),
-            description=tr("m1 résout la passerelle (cache ARP correct pour l'IP de la passerelle), dont l'adresse MAC est donnée dans la question"),
+            title=no_tr("resolves_gateway"), max_grade=4, grade_part=part2, scope=params.EXO_EVAL_SCOPE,
+            grade=4 * int(_same_mac(q1.get("gw_mac"), gw_mac)),
+            description=tr("m1 résout la passerelle : l'adresse MAC rangée dans son cache pour l'IP de la passerelle est donnée dans la question"),
         )
 
         q3_answers = {"why": "no_auth"}
@@ -841,18 +973,18 @@ D'après la section @@ref:why-insecure@@ des Informations :
 **Solution.** ARP est sans état et sans authentification : rien ne prouve que l'émetteur d'une
 réponse possède l'IP annoncée, et une réponse non sollicitée (*gratuitous ARP*) est acceptée.
 """)),
-            cheat_answers={"final": q3_answers},
+            cheat_answers={"final": q3_answers, "solve_part2": q3_answers},
         )
         self.add_grade_element(
-            title=no_tr("q_why_insecure"), max_grade=6, grade_part=part1, scope=params.EXO_EVAL_SCOPE,
+            title=no_tr("q_why_insecure"), max_grade=6, grade_part=part2, scope=params.EXO_EVAL_SCOPE,
             grade=6 * int(_norm(q3.get("why")) == "no_auth"),
             description=tr("ARP n'authentifie pas : la réponse est crue sur parole"),
         )
 
         # =====================================================================
-        # Part 2 — ARP cache poisoning
+        # Part 3 — ARP cache poisoning
         # =====================================================================
-        part2 = self.add_grade_part(no_tr("part2"), tr("Partie 3 — Empoisonnement du cache et homme du milieu"))
+        part3 = self.add_grade_part(no_tr("part3"), tr("Partie 3 — Empoisonnement du cache et homme du milieu"))
 
         q4_answers = {"gw_mac_after": mx_mac, "role": "mitm"}
         q4 = self.question_form(
@@ -877,13 +1009,13 @@ de `m1` se restaure.
 """)
             + instructor(tr("""
 **Solution.** Le cache de `m1` associe désormais `{gw_ip}` à la MAC de `mx` (`{mac_mx}`). Tout le
-trafic de `m1` vers l'extérieur passe par `mx`, qui le relaie (routage réactivé par `ettercap`) :
-c'est un homme du milieu. À l'arrêt d'`ettercap`, les vrais couples sont rétablis.
+trafic de `m1` vers l'extérieur passe par `mx`, qui le relaie (c'est `ettercap` qui réexpédie les
+paquets ; il met même `ip_forward` à 0 le temps de l'attaque) : c'est un homme du milieu. À l'arrêt d'`ettercap`, les vrais couples sont rétablis.
 """).format(gw_ip=gw_ip, mac_mx=mx_mac)),
-            cheat_answers={"final": q4_answers},
+            cheat_answers={"final": q4_answers, "solve_part3": q4_answers},
         )
         self.add_grade_element(
-            title=no_tr("q_poison"), max_grade=8, grade_part=part2, scope=params.EXO_EVAL_SCOPE,
+            title=no_tr("q_poison"), max_grade=8, grade_part=part3, scope=params.EXO_EVAL_SCOPE,
             grade=4 * int(_same_mac(q4.get("gw_mac_after"), mx_mac)) + 4 * int(_norm(q4.get("role")) == "mitm"),
             description=tr("après l'attaque, l'IP de la passerelle pointe vers la MAC de mx ; mx est un homme du milieu"),
         )
@@ -906,50 +1038,51 @@ Dans votre capture sur `m1` pendant l'attaque, repérez les fausses réponses AR
 à `{mac_mx}` » : IP émettrice = l'IP de la passerelle, MAC émettrice = la MAC de `mx`. C'est ce
 couple (IP émetteur, MAC émetteur) qui empoisonne le cache.
 """).format(gw_ip=gw_ip, mac_mx=mx_mac)),
-            cheat_answers={"final": q5_answers},
+            cheat_answers={"final": q5_answers, "solve_part3": q5_answers},
         )
         self.add_grade_element(
-            title=no_tr("q_capture"), max_grade=12, grade_part=part2, scope=params.EXO_EVAL_SCOPE,
+            title=no_tr("q_capture"), max_grade=12, grade_part=part3, scope=params.EXO_EVAL_SCOPE,
             grade=4 * int(_norm(q5.get("op")) == "reply") + 4 * int(_same_ip(q5.get("sender_ip"), gw_ip))
                   + 4 * int(_same_mac(q5.get("sender_mac"), mx_mac)),
             description=tr("trames forgées : réponse ARP, IP émettrice = passerelle, MAC émettrice = mx"),
         )
 
-        q_payoff_answers = {"client_seen": "mx", "payoff": "sniff_dns", "defence": "encryption"}
+        q_payoff_answers = {"client_seen": "m1", "payoff": "sniff_dns", "defence": "encryption"}
         qp = self.question_form(
             section=self.section(0),
             title=tr("Ce que rapporte l'attaque"),
             hash="49650b840eae2bb8",
             description=tr("""
-Pendant que l'attaque tourne (`m1` empoisonnée, routage actif sur `mx`), faites depuis `m1` une
+Pendant que l'attaque tourne (`m1` empoisonnée, `ettercap` relaie le trafic), faites depuis `m1` une
 requête web vers `ext1` : `curl -s http://{ext1}/` (ou `http://{web}/`). `ext1` renvoie un écho
 indiquant l'adresse du **client vue par le serveur**. Capturez aussi le trafic sur `mx`
 (`tcpdump -n -i eth0`). Voir la section @@ref:mitm-payoff@@.
 """).format(ext1=d.ips.ext1.ip, web=WEB_NAME)
             + tr("""
-- dans l'écho de `ext1`, l'adresse du client (`CLIENT_IP`) est devenue : @@{client_seen:>celle de mx (c'est mx qui relaie)>>>mx|celle de m1 (inchangée)>>>m1|celle de la passerelle>>>gw}@@
+- pendant l'attaque, l'adresse du client (`CLIENT_IP`) dans l'écho de `ext1` est : @@{client_seen:>celle de mx (c'est mx qui relaie)>>>mx|celle de m1>>>m1|celle de la passerelle>>>gw}@@
 - que permet la position d'homme du milieu ? @@{payoff:>lire le trafic en clair et forger de fausses réponses DNS>>>sniff_dns|accélérer le réseau>>>speed|rien d'utile>>>nothing}@@
 - qu'est-ce qui met l'échange hors de portée de l'attaquant ? @@{defence:>le chiffrement de bout en bout (HTTPS, SSH) et DNSSEC>>>encryption|un câble plus court>>>cable|vider le cache ARP>>>flush}@@
 """)
             + instructor(tr("""
-**Solution.** Sous MITM, `ext1` voit le trafic de `m1` arriver avec l'adresse de `mx` (c'est elle
-qui relaie). L'homme du milieu lit le trafic en clair (HTTP, DNS) et peut forger des réponses DNS
+**Solution.** Sous MITM, l'écho de `ext1` montre toujours l'adresse de `m1` : le relais est
+transparent, aucune adresse IP n'est modifiée. C'est sur `mx` que `tcpdump` montre la requête HTTP
+en clair (chaque paquet deux fois : reçu de `m1`, puis réexpédié). L'homme du milieu lit le trafic en clair (HTTP, DNS) et peut forger des réponses DNS
 (`ettercap -P dns_spoof`). HTTPS/SSH (de bout en bout, serveur authentifié par certificat) et
 DNSSEC rendent l'écoute et l'usurpation inopérantes. Question évaluée par le formulaire.
 """)),
-            cheat_answers={"final": q_payoff_answers},
+            cheat_answers={"final": q_payoff_answers, "solve_part3": q_payoff_answers},
         )
         self.add_grade_element(
-            title=no_tr("q_payoff"), max_grade=8, grade_part=part2, scope=params.EXO_EVAL_SCOPE,
-            grade=3 * int(_norm(qp.get("client_seen")) == "mx") + 3 * int(_norm(qp.get("payoff")) == "sniff_dns")
+            title=no_tr("q_payoff"), max_grade=8, grade_part=part3, scope=params.EXO_EVAL_SCOPE,
+            grade=3 * int(_norm(qp.get("client_seen")) == "m1") + 3 * int(_norm(qp.get("payoff")) == "sniff_dns")
                   + 2 * int(_norm(qp.get("defence")) == "encryption"),
-            description=tr("payoff du MITM : ext1 voit mx comme client ; écoute/DNS spoofing ; parade = chiffrement"),
+            description=tr("payoff du MITM : ext1 voit toujours m1 comme client (relais transparent) ; écoute/DNS spoofing ; parade = chiffrement"),
         )
 
         # =====================================================================
-        # Part 3 — protection by nftables (arp family)
+        # Part 4 — protection by nftables (arp family)
         # =====================================================================
-        part3 = self.add_grade_part(no_tr("part3"), tr("Partie 4 — Protection par filtrage (nftables)"))
+        part4 = self.add_grade_part(no_tr("part4"), tr("Partie 4 — Protection par filtrage (nftables)"))
 
         self.question_dummy(
             section=self.section(0),
@@ -958,9 +1091,14 @@ DNSSEC rendent l'écoute et l'usurpation inopérantes. Question évaluée par le
             description=tr("""
 Sur `m1`, protégez le cache avec la famille `arp` de `nftables` (section @@ref:protection-filter@@
 des Informations) : une table `arp filter`, une chaîne `input` de politique **`drop`**, et une
-règle qui **accepte** l'ARP venant de la MAC de la passerelle (`{gw_mac}`, trouvée en partie 2).
-""").format(gw_mac=gw_mac)
-            + no_tr(_code_block(self.net_scheme.cmds_nft_arp()))
+règle qui **accepte** l'ARP venant de la MAC de la passerelle (trouvée en partie 2) :
+
+```
+nft add table arp filter
+nft 'add chain arp filter input { type filter hook input priority 0; policy drop; }'
+nft add rule arp filter input arp saddr ether MAC_DE_LA_PASSERELLE accept
+```
+""")
             + tr("""
 Relancez l'attaque depuis `mx` : le cache de `m1` ne doit plus basculer, et `m1` doit toujours
 joindre l'extérieur. L'évaluation le vérifie avec sa sonde cachée.
@@ -974,24 +1112,24 @@ La sonde `spy` envoie une réponse forgée (`{gw_ip}` à `{mac_spy}`) : avec le 
 """).format(cmds=_lines(self.net_scheme.cmds_nft_arp()), gw_ip=gw_ip, mac_spy=spy_mac, gw_mac=gw_mac)),
         )
         self.add_grade_element(
-            title=no_tr("filter_policy_drop"), max_grade=6, grade_part=part3,
+            title=no_tr("filter_policy_drop"), max_grade=6, grade_part=part4,
             grade=6 * int(filter_drops),
             description=tr("table arp filter : chaîne input de politique drop"),
         )
         self.add_grade_element(
-            title=no_tr("filter_accepts_gateway"), max_grade=8, grade_part=part3,
+            title=no_tr("filter_accepts_gateway"), max_grade=8, grade_part=part4,
             grade=8 * int(filter_accepts_gw),
             description=tr("une règle accepte l'ARP de la MAC de la passerelle"),
         )
         self.add_grade_element(
-            title=no_tr("poison_blocked"), max_grade=6, grade_part=part3,
-            grade=6 * int(poison_blocked),
-            description=tr("la réponse forgée de la sonde n'empoisonne pas le cache de m1"),
+            title=no_tr("poison_blocked"), max_grade=6, grade_part=part4,
+            grade=6 * int(poison_blocked and filter_in_place),
+            description=tr("avec le filtre en place, la réponse forgée de la sonde n'empoisonne pas le cache de m1"),
         )
         self.add_grade_element(
-            title=no_tr("still_reaches_gateway"), max_grade=4, grade_part=part3,
-            grade=4 * int(reaches_after),
-            description=tr("m1 joint toujours la passerelle malgré l'attaque"),
+            title=no_tr("still_reaches_gateway"), max_grade=4, grade_part=part4,
+            grade=4 * int(reaches_after and filter_in_place),
+            description=tr("avec le filtre en place, m1 joint toujours la passerelle malgré l'attaque"),
         )
 
         q6_answers = {"why_m2": "dropped", "widen": "accept_m2"}
@@ -1012,33 +1150,34 @@ est jetée par la politique `drop`, donc `m1` ne répond pas. On élargit en ajo
 `nft add rule arp filter input arp saddr ether {mac_m2} accept`. Question évaluée par le
 formulaire (l'état final reste en filtrage « passerelle seulement »).
 """).format(mac_m2=mac_text(d.macs.m2))),
-            cheat_answers={"final": q6_answers},
+            cheat_answers={"final": q6_answers, "solve_part4": q6_answers},
         )
         self.add_grade_element(
-            title=no_tr("q_tradeoff"), max_grade=4, grade_part=part3, scope=params.EXO_EVAL_SCOPE,
+            title=no_tr("q_tradeoff"), max_grade=4, grade_part=part4, scope=params.EXO_EVAL_SCOPE,
             grade=2 * int(_norm(q6.get("why_m2")) == "dropped") + 2 * int(_norm(q6.get("widen")) == "accept_m2"),
             description=tr("effet de bord : m2 ne joint plus m1 (ARP jeté) ; on l'autorise par une règle"),
         )
 
         # =====================================================================
-        # Part 4 — protection by a static entry
+        # Part 5 — protection by a static entry
         # =====================================================================
-        part4 = self.add_grade_part(no_tr("part4"), tr("Partie 5 — Entrée statique et durcissement"))
+        part5 = self.add_grade_part(no_tr("part5"), tr("Partie 5 — Entrée statique et durcissement"))
 
         self.question_dummy(
             section=self.section(0),
             title=tr("Figer la passerelle"),
             hash="1040e0176e9be2ec",
             description=tr("""
-Sur `m1`, ajoutez une entrée **permanente** pour la passerelle (section @@ref:protection-static@@) :
+Sur `m1`, ajoutez une entrée **permanente** pour la passerelle, vers sa MAC trouvée en partie 2
+(section @@ref:protection-static@@) :
 
 ```
-ip neigh replace {gw_ip} lladdr {gw_mac} nud permanent dev eth0
+ip neigh replace {gw_ip} lladdr MAC_DE_LA_PASSERELLE nud permanent dev eth0
 ```
 
 Vérifiez avec `ip neigh` que l'entrée est `PERMANENT`. Une telle entrée n'est jamais modifiée par
 une réponse ARP, même acceptée par le filtre.
-""").format(gw_ip=gw_ip, gw_mac=gw_mac)
+""").format(gw_ip=gw_ip)
             + instructor(tr("""
 **Solution.**
 ```
@@ -1048,7 +1187,7 @@ L'évaluation lit `ip -j neigh` sur `m1` : l'entrée `{gw_ip}` doit être `PERMA
 """).format(cmds=_lines(self.net_scheme.cmds_static_arp()), gw_ip=gw_ip, gw_mac=gw_mac)),
         )
         self.add_grade_element(
-            title=no_tr("static_permanent"), max_grade=10, grade_part=part4,
+            title=no_tr("static_permanent"), max_grade=10, grade_part=part5,
             grade=10 * int(static_ok),
             description=tr("entrée permanente (PERMANENT) de la passerelle vers sa vraie MAC sur m1"),
         )
@@ -1066,10 +1205,10 @@ L'évaluation lit `ip -j neigh` sur `m1` : l'entrée `{gw_ip}` doit être `PERMA
 donc l'adresse figée même si une fausse réponse franchit le filtre. Inconvénient : il faut la
 maintenir à la main.
 """)),
-            cheat_answers={"final": q7_answers},
+            cheat_answers={"final": q7_answers, "solve_part5": q7_answers},
         )
         self.add_grade_element(
-            title=no_tr("q_static"), max_grade=4, grade_part=part4, scope=params.EXO_EVAL_SCOPE,
+            title=no_tr("q_static"), max_grade=4, grade_part=part5, scope=params.EXO_EVAL_SCOPE,
             grade=4 * int(_norm(q7.get("why_static")) == "immutable"),
             description=tr("une entrée permanente n'est jamais remplacée par une réponse ARP"),
         )
@@ -1094,32 +1233,104 @@ passerelle d'abord pour que l'empoisonnement prenne. Aucun sysctl ne protège do
 c'est l'entrée statique `PERMANENT` ou le filtrage `arp` qui figent le couple. Question évaluée
 par le formulaire.
 """)),
-            cheat_answers={"final": q_sysctl_answers},
+            cheat_answers={"final": q_sysctl_answers, "solve_part5": q_sysctl_answers},
         )
         self.add_grade_element(
-            title=no_tr("q_arp_sysctls"), max_grade=6, grade_part=part4, scope=params.EXO_EVAL_SCOPE,
+            title=no_tr("q_arp_sysctls"), max_grade=6, grade_part=part5, scope=params.EXO_EVAL_SCOPE,
             grade=3 * int(_norm(q8s.get("arp_accept")) == "existing") + 3 * int(_norm(q8s.get("enough")) == "no"),
             description=tr("arp_accept met à jour une entrée existante ; les sysctl seuls ne suffisent pas"),
         )
 
         # =====================================================================
-        # Part 6 — another MITM vector: a rogue DHCP server
+        # Part 6 — monitoring and detection
         # =====================================================================
-        part_dhcp = self.add_grade_part(no_tr("part_dhcp"), tr("Partie 6 — Serveur DHCP pirate"))
+        part6 = self.add_grade_part(no_tr("part6"), tr("Partie 6 — Surveillance et détection"))
+
+        self.question_dummy(
+            section=self.section(0),
+            title=tr("Surveiller avec arpwatch"),
+            hash="7e1848ee70399785",
+            description=tr("""
+Sur le `router`, créez le fichier de données d'`arpwatch`, puis lancez-le (section
+@@ref:monitoring@@) :
+
+```
+touch /var/lib/arpwatch/arp.dat
+arpwatch -d -i eth0
+```
+
+Laissez-le tourner (gardez ce terminal ouvert). Attaquez cette fois `m2`, et non `m1` : vos parades
+des parties 4 et 5 protègent `m1`, et `ettercap` ne parviendrait même pas à la joindre. Sur `m2`,
+faites d'abord `ip neigh flush all` puis un `ping` de la passerelle, pour qu'`arpwatch` apprenne le
+vrai couple de `m2` ; puis, depuis `mx` :
+
+```
+ettercap -T -q -i eth0 -M arp:remote /PASSERELLE// /M2//
+```
+
+Observez les alertes d'`arpwatch`.
+""")
+            + instructor(tr("""
+**Solution.**
+```
+{cmds}```
+L'évaluation vérifie avec `pgrep` qu'`arpwatch` tourne sur le `router`. L'attaque observée : sur
+`m2`, `ip neigh flush all; ping -c 1 {gw_ip}` ; sur `mx`,
+`ettercap -T -q -i eth0 -M arp:remote /{gw_ip}// /{m2}//`. Le `router` reçoit lui aussi de fausses
+réponses (« l'IP de `m2` est à la MAC de `mx` ») : `arpwatch` affiche
+`changed ethernet address (m2.lab)`, puis une ligne `ethernet mismatch` par fausse réponse
+(`flip flop` désigne un retour à la MAC précédente). Contre `m1` protégée (parties 4 et 5),
+l'attaque échoue dès la résolution (`m1` ne répond pas aux requêtes ARP de `mx`) et `arpwatch` ne
+signale rien.
+""").format(cmds=_lines(self.net_scheme.cmds_arpwatch()), gw_ip=gw_ip, m2=d.ips.m2.ip)),
+        )
+        self.add_grade_element(
+            title=no_tr("arpwatch_running"), max_grade=8, grade_part=part6,
+            grade=8 * int(arpwatch_running),
+            description=tr("arpwatch tourne sur `router`"),
+        )
+
+        q8_answers = {"alert": "changed", "spot": "two_macs"}
+        q8 = self.question_form(
+            section=self.section(0),
+            title=tr("Reconnaître l'attaque"),
+            hash="9dae5349145aa869",
+            description=tr("""
+- quelle alerte `arpwatch` signale une MAC changée pour une IP connue ? @@{alert:>changed ethernet address / flip flop>>>changed|new station>>>new|bogon>>>bogon}@@
+- à l'œil, dans le cache (`ip neigh`), comment repère-t-on l'empoisonnement ? @@{spot:>l'IP de la passerelle pointe vers une MAC inhabituelle (celle de l'attaquant)>>>two_macs|le cache est vide>>>empty|les entrées deviennent PERMANENT toutes seules>>>permanent}@@
+""")
+            + instructor(tr("""
+**Solution.** `changed ethernet address` (ou `flip flop` en cas de va-et-vient) signale une MAC
+changée pour une IP connue. Dans le cache, l'empoisonnement se voit à l'IP de la passerelle qui
+pointe soudain vers la MAC de l'attaquant au lieu de la vraie.
+""")),
+            cheat_answers={"final": q8_answers, "solve_part6": q8_answers},
+        )
+        self.add_grade_element(
+            title=no_tr("q_detect"), max_grade=10, grade_part=part6, scope=params.EXO_EVAL_SCOPE,
+            grade=6 * int(_norm(q8.get("alert")) == "changed") + 4 * int(_norm(q8.get("spot")) == "two_macs"),
+            description=tr("alerte 'changed ethernet address' ; l'IP de la passerelle pointe vers une MAC inhabituelle"),
+        )
+
+        # =====================================================================
+        # Part 7 — another MITM vector: a rogue DHCP server
+        # =====================================================================
+        part7 = self.add_grade_part(no_tr("part7"), tr("Partie 7 — Serveur DHCP pirate"))
 
         self.question_dummy(
             section=self.section(0),
             title=tr("Monter un serveur DHCP pirate"),
             hash="eb12b838d5ec1fd2",
             description=tr("""
-`pc` reçoit sa configuration par **DHCP** du `routeur`. Un attaquant peut se placer en homme du
+`pc` reçoit sa configuration par **DHCP** du `router`. Un attaquant peut se placer en homme du
 milieu **sans ARP** en lançant un serveur DHCP pirate qui s'annonce comme passerelle
 (section @@ref:rogue-dhcp@@). Sur `mx`, lancez :
 """)
             + no_tr(_code_block(self.net_scheme.cmds_rogue_dhcp()))
             + tr("""
-Observez qu'un second serveur DHCP répond désormais sur le réseau (il s'annonce passerelle
-`{mx}`). L'évaluation le détecte avec sa sonde cachée, qui compte les serveurs DHCP. **Remarque :**
+Depuis `m2`, listez les serveurs DHCP qui répondent (section @@ref:rogue-dhcp@@) :
+`nmap --script broadcast-dhcp-discover -e eth0`. Un second serveur répond désormais : il
+s'annonce passerelle (*Router*) `{mx}`. L'évaluation le détecte avec sa sonde cachée, qui compte les serveurs DHCP. **Remarque :**
 une entrée ARP statique ou un filtre `arp` sur `m1` ne changent **rien** ici — c'est un autre
 vecteur. La parade est côté commutateur (*DHCP snooping*).
 """).format(mx=d.ips.mx.ip)
@@ -1127,15 +1338,16 @@ vecteur. La parade est côté commutateur (*DHCP snooping*).
 **Solution.**
 ```
 {cmds}```
-La sonde (`spy`) envoie une requête DHCP et voit **deux** serveurs : le `routeur` (`{gw_ip}`) et le
+La sonde (`spy`) envoie une requête DHCP et voit **deux** serveurs : le `router` (`{gw_ip}`) et le
 pirate sur `mx` (`{mx}`), qui s'annonce passerelle. `rogue_detected` est vrai dès qu'une réponse
-DHCP annonce une passerelle ≠ `routeur`.
+DHCP annonce une passerelle ≠ `router`. Sur `m2`, `nmap --script broadcast-dhcp-discover -e eth0`
+liste les deux réponses (*Server Identifier* `{gw_ip}` et `{mx}`).
 """).format(cmds=_lines(self.net_scheme.cmds_rogue_dhcp()), gw_ip=gw_ip, mx=d.ips.mx.ip)),
         )
         self.add_grade_element(
-            title=no_tr("rogue_dhcp_detected"), max_grade=8, grade_part=part_dhcp,
+            title=no_tr("rogue_dhcp_detected"), max_grade=8, grade_part=part7,
             grade=8 * int(rogue_detected),
-            description=tr("un serveur DHCP pirate (passerelle ≠ routeur) répond sur le réseau"),
+            description=tr("un serveur DHCP pirate (passerelle ≠ `router`) répond sur le réseau"),
         )
 
         q_dhcp_answers = {"why_mitm": "gateway", "arp_helps": "no", "parade": "snooping"}
@@ -1154,19 +1366,19 @@ trame ARP forgée. Une entrée ARP statique n'y change rien (vecteur différent 
 profondeur). La parade réseau est le *DHCP snooping* du commutateur. Question évaluée par le
 formulaire.
 """)),
-            cheat_answers={"final": q_dhcp_answers},
+            cheat_answers={"final": q_dhcp_answers, "solve_part7": q_dhcp_answers},
         )
         self.add_grade_element(
-            title=no_tr("q_rogue_dhcp"), max_grade=9, grade_part=part_dhcp, scope=params.EXO_EVAL_SCOPE,
+            title=no_tr("q_rogue_dhcp"), max_grade=9, grade_part=part7, scope=params.EXO_EVAL_SCOPE,
             grade=3 * int(_norm(qd.get("why_mitm")) == "gateway") + 3 * int(_norm(qd.get("arp_helps")) == "no")
                   + 3 * int(_norm(qd.get("parade")) == "snooping"),
             description=tr("DHCP pirate : annonce une passerelle ; ARP statique n'aide pas ; parade = DHCP snooping"),
         )
 
         # =====================================================================
-        # Part 7 — another MITM vector: ICMP redirect
+        # Part 8 — another MITM vector: ICMP redirect
         # =====================================================================
-        part_redirect = self.add_grade_part(no_tr("part_redirect"), tr("Partie 7 — Redirection ICMP"))
+        part8 = self.add_grade_part(no_tr("part8"), tr("Partie 8 — Redirection ICMP"))
 
         self.question_dummy(
             section=self.section(0),
@@ -1178,20 +1390,30 @@ qu'elle ignore les redirections :
 """)
             + no_tr(_code_block(self.net_scheme.cmds_harden_redirect()))
             + tr("""
-L'évaluation lit `accept_redirects` sur `m1` (il doit valoir `0` sur `all` et sur `eth0`).
+L'évaluation lit `accept_redirects` sur `m1` (il doit valoir `0` sur `all` et sur `eth0`), puis sa
+sonde cachée envoie à `m1` une redirection forgée : `m1` doit l'ignorer (`ip route get` montre
+toujours la passerelle `router`).
 """)
             + instructor(tr("""
 **Solution.**
 ```
 {cmds}```
-`accept_redirects=0` fait ignorer les redirections ICMP. (En conteneur, le noyau ne les accepte de
-toute façon pas : la partie est notée par le sysctl et le formulaire.)
-""").format(cmds=_lines(self.net_scheme.cmds_harden_redirect()))),
+`accept_redirects=0` (sur `all` **et** `eth0`) fait ignorer les redirections ICMP : la redirection
+forgée par la sonde (« pour `{ext1}`, passe par `{decoy}` ») laisse `ip route get {ext1}` sur
+`via {gw_ip}`. Une règle `nftables` `icmp type redirect drop` dans une chaîne `input` a le même
+effet (l'élément `redirect_ignored` la compte, `redirect_hardened` ne lit que le sysctl).
+""").format(cmds=_lines(self.net_scheme.cmds_harden_redirect()), ext1=d.ips.ext1.ip,
+                    decoy=decoy_ip, gw_ip=gw_ip)),
         )
         self.add_grade_element(
-            title=no_tr("redirect_hardened"), max_grade=6, grade_part=part_redirect,
+            title=no_tr("redirect_hardened"), max_grade=6, grade_part=part8,
             grade=6 * int(redirect_hardened),
             description=tr("m1 ignore les redirections ICMP (accept_redirects=0 sur all et eth0)"),
+        )
+        self.add_grade_element(
+            title=no_tr("redirect_ignored"), max_grade=6, grade_part=part8,
+            grade=6 * int(redirect_ignored),
+            description=tr("m1 ignore la redirection ICMP forgée par la sonde (sa route vers ext1 passe toujours par la passerelle)"),
         )
 
         q_redir_answers = {"attack": "reroute", "parade": "accept_redirects"}
@@ -1205,68 +1427,29 @@ toute façon pas : la partie est notée par le sysctl et le formulaire.)
 """)
             + instructor(tr("""
 **Solution.** Une redirection ICMP forgée (type 5, source = la vraie passerelle) détourne une route
-de la victime vers l'attaquant. On s'en protège avec `accept_redirects=0` (et `secure_redirects`,
-activé par défaut, limite déjà l'attaque). Question évaluée par le formulaire.
+de la victime vers l'attaquant. On s'en protège avec `accept_redirects=0` sur `all` **et** sur
+l'interface (`secure_redirects`, activé par défaut, ne joue pas tant que `shared_media` vaut 1, sa
+valeur par défaut). Question évaluée par le formulaire.
 """)),
-            cheat_answers={"final": q_redir_answers},
+            cheat_answers={"final": q_redir_answers, "solve_part8": q_redir_answers},
         )
         self.add_grade_element(
-            title=no_tr("q_icmp_redirect"), max_grade=6, grade_part=part_redirect, scope=params.EXO_EVAL_SCOPE,
+            title=no_tr("q_icmp_redirect"), max_grade=6, grade_part=part8, scope=params.EXO_EVAL_SCOPE,
             grade=3 * int(_norm(qr.get("attack")) == "reroute") + 3 * int(_norm(qr.get("parade")) == "accept_redirects"),
             description=tr("redirection ICMP : détourne une route ; parade = accept_redirects=0"),
         )
 
-        # =====================================================================
-        # Part 8 — monitoring and detection
-        # =====================================================================
-        part5 = self.add_grade_part(no_tr("part5"), tr("Partie 8 — Surveillance et détection"))
-
-        self.question_dummy(
-            section=self.section(0),
-            title=tr("Surveiller avec arpwatch"),
-            hash="7e1848ee70399785",
-            description=tr("""
-Sur le `routeur`, lancez `arpwatch -d -i eth0` (section @@ref:monitoring@@). Laissez-le tourner.
-Depuis `mx`, relancez une attaque : observez les alertes d'`arpwatch`.
-""")
-            + instructor(tr("""
-**Solution.**
-```
-{cmds}```
-L'évaluation vérifie avec `pgrep` qu'`arpwatch` tourne sur le `routeur`. Pendant une attaque,
-`arpwatch` affiche `changed ethernet address` ou `flip flop` pour l'IP concernée.
-""").format(cmds=_lines(self.net_scheme.cmds_arpwatch()))),
-        )
-        self.add_grade_element(
-            title=no_tr("arpwatch_running"), max_grade=8, grade_part=part5,
-            grade=8 * int(arpwatch_running),
-            description=tr("arpwatch tourne sur le routeur"),
-        )
-
-        q8_answers = {"alert": "changed", "spot": "two_macs"}
-        q8 = self.question_form(
-            section=self.section(0),
-            title=tr("Reconnaître l'attaque"),
-            hash="9dae5349145aa869",
-            description=tr("""
-- quelle alerte `arpwatch` signale une MAC changée pour une IP connue ? @@{alert:>changed ethernet address / flip flop>>>changed|new station>>>new|bogon>>>bogon}@@
-- à l'œil, dans le cache (`ip neigh`), comment repère-t-on l'empoisonnement ? @@{spot:>l'IP de la passerelle pointe vers une MAC inhabituelle (celle de l'attaquant)>>>two_macs|le cache est vide>>>empty|les entrées deviennent PERMANENT toutes seules>>>permanent}@@
-""")
-            + instructor(tr("""
-**Solution.** `changed ethernet address` (ou `flip flop` en cas de va-et-vient) signale une MAC
-changée pour une IP connue. Dans le cache, l'empoisonnement se voit à l'IP de la passerelle qui
-pointe soudain vers la MAC de l'attaquant au lieu de la vraie.
-""")),
-            cheat_answers={"final": q8_answers},
-        )
-        self.add_grade_element(
-            title=no_tr("q_detect"), max_grade=10, grade_part=part5, scope=params.EXO_EVAL_SCOPE,
-            grade=6 * int(_norm(q8.get("alert")) == "changed") + 4 * int(_norm(q8.get("spot")) == "two_macs"),
-            description=tr("alerte 'changed ethernet address' ; l'IP de la passerelle pointe vers une MAC inhabituelle"),
-        )
-
 
 _TRANSLATIONS = {'en': {
+    "Partie 1 : solution (le formulaire de la reconnaissance)": "Part 1: solution (the form of the reconnaissance)",
+    "Partie 2 : solution (les formulaires sur ARP)": "Part 2: solution (the forms on ARP)",
+    "Partie 3 : solution (les formulaires sur l'empoisonnement)": "Part 3: solution (the forms on the poisoning)",
+    "Partie 4 : solution (le filtre nftables arp sur m1)": "Part 4: solution (the nftables arp filter on m1)",
+    "Partie 5 : solution (l'entrée permanente de la passerelle sur m1)": "Part 5: solution (the permanent entry of the gateway on m1)",
+    "Partie 6 : solution (arpwatch sur router)": "Part 6: solution (arpwatch on router)",
+    "Partie 7 : solution (le serveur DHCP pirate sur mx)": "Part 7: solution (the rogue DHCP server on mx)",
+    "Partie 8 : solution (accept_redirects=0 sur m1)": "Part 8: solution (accept_redirects=0 on m1)",
+    "Solution complète : toutes les parties": "Complete solution: every part",
     "Attaques LAN : ARP, homme du milieu, DHCP pirate, redirect ICMP et parades": "LAN attacks: ARP, MITM, rogue DHCP, ICMP redirect and defences",
     """**Adresses IP des réseaux :**
 """: """**IP addresses of the networks:**
@@ -1276,9 +1459,9 @@ _TRANSLATIONS = {'en': {
 """: """@@{ip_choice:>Random, specific to this instance>>>random|Those of the handout: 192.168.1.0/24 (and 10.10.10.0/24 for the outside)>>>fixed}@@
 
 """,
-    """Les numéros de machine sont les mêmes dans les deux cas (`m1` = `.1`, `mx` = `.3`, `pc` = `.50` par DHCP, `routeur` = `.254`...).
+    """Les numéros de machine sont les mêmes dans les deux cas (`m1` = `.1`, `mx` = `.3`, `router` = `.254`...).
 
-""": """The machine numbers are the same in both cases (`m1` = `.1`, `mx` = `.3`, `pc` = `.50` by DHCP, `routeur` = `.254`...).
+""": """The machine numbers are the same in both cases (`m1` = `.1`, `mx` = `.3`, `router` = `.254`...).
 
 """,
     "Démarrer le projet": "Start the project",
@@ -1333,7 +1516,7 @@ correspondant à cette adresse IP. C'est le rôle d'**ARP** (*Address Resolution
   quelques dizaines de secondes d'inactivité.
 
 Pour joindre une machine d'un **autre** réseau, on ne résout pas son adresse : on envoie le
-paquet à la **passerelle** (le `routeur`), donc on résout l'adresse MAC de la passerelle.
+paquet à la **passerelle** (le `router`), donc on résout l'adresse MAC de la passerelle.
 
 Commandes utiles : `ip neigh` (afficher le cache), `ip neigh flush all` (le vider),
 `ip -br link` / `ip link` (les adresses MAC des interfaces locales).
@@ -1354,7 +1537,7 @@ matching that IP address. This is the job of **ARP** (*Address Resolution Protoc
   a few tens of seconds of inactivity.
 
 To reach a machine of **another** network, its address is not resolved: the packet is sent to
-the **gateway** (the `routeur`), so it is the MAC address of the gateway that is resolved.
+the **gateway** (the `router`), so it is the MAC address of the gateway that is resolved.
 
 Useful commands: `ip neigh` (show the cache), `ip neigh flush all` (empty it),
 `ip -br link` / `ip link` (the MAC addresses of the local interfaces).
@@ -1420,9 +1603,10 @@ est à **mon** adresse MAC ». La victime range ce faux couple dans son cache et
 vers l'attaquant tout le trafic destiné à la passerelle.
 
 L'attaquant empoisonne généralement **les deux** extrémités (la victime *et* la passerelle) et
-réactive le routage sur sa machine : il se place ainsi en **homme du milieu**
-(*man-in-the-middle*), relaie le trafic et peut l'observer ou le modifier, alors même qu'un switch
-empêche normalement d'écouter les échanges unicast des autres.
+**relaie** le trafic entre elles : il se place ainsi en **homme du milieu** (*man-in-the-middle*)
+et peut observer ou modifier ce trafic, alors même qu'un switch empêche normalement d'écouter les
+échanges unicast des autres. `ettercap` réexpédie lui-même les paquets : il coupe même le routage
+du noyau (`ip_forward`) le temps de l'attaque, et le rétablit en s'arrêtant.
 
 L'outil `ettercap` automatise l'attaque :
 
@@ -1440,10 +1624,11 @@ victime (sections @@ref:protection-filter@@ et @@ref:protection-static@@) ou sur
 replies: "the IP address of the gateway is at **my** MAC address". The victim stores this false
 pair in its cache and from then on sends the attacker all the traffic meant for the gateway.
 
-The attacker usually poisons **both** ends (the victim *and* the gateway) and re-enables routing
-on its machine: it thus becomes a **man in the middle** (*man-in-the-middle*), relays the
-traffic and can watch or modify it, even though a switch normally prevents listening to the
-unicast exchanges of the others.
+The attacker usually poisons **both** ends (the victim *and* the gateway) and **relays** the
+traffic between them: it thus becomes a **man in the middle** (*man-in-the-middle*) and can watch
+or modify that traffic, even though a switch normally prevents listening to the unicast exchanges
+of the others. `ettercap` forwards the packets itself: it even turns the kernel's routing
+(`ip_forward`) off for the time of the attack, and puts it back when it stops.
 
 The `ettercap` tool automates the attack:
 
@@ -1465,8 +1650,10 @@ peut le lire ou le modifier. Deux conséquences typiques :
 - **Écoute du trafic en clair.** Tout ce qui n'est pas chiffré (HTTP, DNS, un mot de passe envoyé
   en clair...) est lisible par l'attaquant avec `tcpdump`/`tshark` sur sa machine. Dans la
   maquette, `ext1` répond à une requête HTTP par un écho qui indique notamment l'adresse du
-  **client vue par le serveur** : pendant l'attaque, `ext1` voit le trafic de `m1` arriver avec
-  l'adresse de `mx` (c'est `mx` qui relaie).
+  **client vue par le serveur** : pendant l'attaque, elle reste celle de `m1`. L'homme du milieu
+  est **transparent** : il relaie les paquets sans toucher aux adresses IP, et ni la victime ni le
+  serveur ne voient de différence. C'est sur `mx` qu'on voit l'attaque : `tcpdump` y affiche la
+  requête HTTP en clair, chaque paquet deux fois (reçu de `m1`, puis réexpédié vers la passerelle).
 - **Usurpation DNS (*DNS spoofing*).** L'attaquant, qui voit les requêtes DNS de la victime, peut
   forger de fausses réponses : « `{web}` est à **mon** adresse ». La victime se connecte alors au
   serveur de l'attaquant en croyant aller sur le vrai site. `ettercap` automatise cela
@@ -1483,8 +1670,10 @@ read or modify it. Two typical consequences:
 - **Sniffing cleartext traffic.** Everything that is not encrypted (HTTP, DNS, a password sent
   in clear...) can be read by the attacker with `tcpdump`/`tshark` on its machine. In the lab,
   `ext1` answers an HTTP request with an echo which gives in particular the address of the
-  **client as seen by the server**: during the attack, `ext1` sees the traffic of `m1` arrive with
-  the address of `mx` (it is `mx` that relays it).
+  **client as seen by the server**: during the attack, it stays that of `m1`. The man in the
+  middle is **transparent**: it relays the packets without touching the IP addresses, and neither
+  the victim nor the server sees a difference. The attack shows on `mx`: `tcpdump` there prints the
+  HTTP request in clear, each packet twice (received from `m1`, then sent on to the gateway).
 - **DNS spoofing.** The attacker, who sees the victim's DNS queries, can forge false replies:
   "`{web}` is at **my** address". The victim then connects to the attacker's server believing it
   is going to the real site. `ettercap` automates this (the `dns_spoof` plugin).
@@ -1609,11 +1798,15 @@ address remains the **static** entry (section @@ref:protection-static@@) or **fi
 (`flip flop`) — la signature typique d'une attaque en cours.
 
 ```
+touch /var/lib/arpwatch/arp.dat      # son fichier de données, à créer une fois
 arpwatch -d -i eth0
 ```
 
-L'option `-d` (*debug*) affiche les alertes directement au terminal au lieu de les envoyer par
-courrier. Sur un cache, l'attaque se repère aussi à l'œil : l'IP de la passerelle pointe soudain
+`arpwatch` enregistre les couples vus dans `/var/lib/arpwatch/arp.dat` : si ce fichier n'existe
+pas, il s'arrête aussitôt, **sans aucun message** (code de retour 1). L'option `-d` (*debug*) le
+garde au premier plan et affiche les alertes directement au terminal au lieu de les envoyer par
+courrier ; pendant une attaque, chaque paquet forgé qu'il voit y ajoute une ligne
+`ethernet mismatch`. Sur un cache, l'attaque se repère aussi à l'œil : l'IP de la passerelle pointe soudain
 vers une adresse MAC inhabituelle (celle de l'attaquant), parfois celle d'une autre machine du
 réseau.
 """: """
@@ -1624,11 +1817,14 @@ réseau.
 (`flip flop`) — the typical signature of an attack in progress.
 
 ```
+touch /var/lib/arpwatch/arp.dat      # its data file, to create once
 arpwatch -d -i eth0
 ```
 
-The `-d` option (*debug*) prints the alerts directly to the terminal instead of sending them by
-mail. In a cache, the attack can also be spotted by eye: the IP of the gateway suddenly points
+`arpwatch` records the pairs it sees in `/var/lib/arpwatch/arp.dat`: when that file does not
+exist, it stops at once, **without any message** (exit status 1). The `-d` option (*debug*) keeps
+it in the foreground and prints the alerts directly to the terminal instead of sending them by
+mail; during an attack, each forged packet it sees adds an `ethernet mismatch` line. In a cache, the attack can also be spotted by eye: the IP of the gateway suddenly points
 to an unusual MAC address (the attacker's), sometimes that of another machine of the network.
 """,
     "Un autre vecteur : le serveur DHCP pirate": "Another vector: the rogue DHCP server",
@@ -1651,7 +1847,9 @@ dnsmasq --conf-file=/dev/null --interface=eth0 --bind-interfaces --no-ping --dhc
 **Détection.** Sur un réseau sain, il ne doit y avoir **qu'un** serveur DHCP. On détecte un
 intrus en envoyant une requête DHCP et en comptant les serveurs qui répondent (chaque réponse
 porte l'adresse du serveur, *server identifier*). C'est ce que fait la sonde cachée de
-l'évaluation. **Parade** côté réseau : le ***DHCP snooping*** du commutateur (il n'accepte les
+l'évaluation ; à la main, `nmap --script broadcast-dhcp-discover -e eth0` diffuse une requête
+DHCP et liste chaque réponse avec son *Server Identifier* et la passerelle annoncée (*Router*).
+**Parade** côté réseau : le ***DHCP snooping*** du commutateur (il n'accepte les
 réponses DHCP que sur le port du serveur légitime) ; c'est une fonction du matériel, pas de l'hôte.
 """: """
 
@@ -1672,7 +1870,9 @@ dnsmasq --conf-file=/dev/null --interface=eth0 --bind-interfaces --no-ping --dhc
 **Detection.** On a healthy network there must be **only one** DHCP server. An intruder is
 detected by sending a DHCP request and counting the servers that answer (each reply carries the
 address of its server, the *server identifier*). This is what the hidden probe of the evaluation
-does. **Defence** on the network side: the ***DHCP snooping*** of the switch (it accepts DHCP
+does; by hand, `nmap --script broadcast-dhcp-discover -e eth0` broadcasts a DHCP request and
+lists each reply with its *Server Identifier* and the gateway it announces (*Router*).
+**Defence** on the network side: the ***DHCP snooping*** of the switch (it accepts DHCP
 replies only on the port of the legitimate server); this is a function of the hardware, not of
 the host.
 """,
@@ -1691,10 +1891,17 @@ sysctl -w net.ipv4.conf.all.accept_redirects=0
 sysctl -w net.ipv4.conf.eth0.accept_redirects=0
 ```
 
-`accept_redirects=0` fait **ignorer** les redirections ICMP reçues ; `secure_redirects` (activé
-par défaut) n'accepte déjà que les redirections pointant vers une passerelle connue, ce qui limite
-fortement l'attaque. On durcit la victime en désactivant complètement l'acceptation des
-redirections.
+`accept_redirects=0` fait **ignorer** les redirections ICMP reçues. Il faut le mettre sur `all`
+**et** sur l'interface : sur une machine qui ne route pas, une redirection est acceptée dès que
+l'un des deux vaut 1. `secure_redirects` (n'accepter que les redirections vers une passerelle par
+défaut déjà connue) ne joue que si `shared_media` vaut 0 ; or `shared_media` vaut 1 par défaut :
+avec les réglages par défaut, Linux accepte une redirection vers n'importe quelle adresse du
+réseau, pourvu qu'il connaisse déjà l'adresse MAC de cette nouvelle passerelle (sinon il la
+résout et ignore le message). On peut aussi jeter ces messages avec `nftables`
+(`icmp type redirect drop` dans une chaîne `input`).
+
+Une redirection acceptée se voit avec `ip route get DESTINATION` (`via NOUVELLE_PASSERELLE`, suivi
+de `cache <redirected>`) ; elle expire au bout de 5 minutes, et `ip route flush cache` l'efface.
 """: """
 
 Third vector: the **ICMP redirect** (type 5). A gateway may legitimately tell a host "for this
@@ -1708,10 +1915,16 @@ sysctl -w net.ipv4.conf.all.accept_redirects=0
 sysctl -w net.ipv4.conf.eth0.accept_redirects=0
 ```
 
-`accept_redirects=0` makes the host **ignore** the ICMP redirects it receives;
-`secure_redirects` (on by default) already accepts only redirects pointing to a known gateway,
-which greatly limits the attack. The victim is hardened by turning off the acceptance of
-redirects completely.
+`accept_redirects=0` makes the host **ignore** the ICMP redirects it receives. It must be set on
+`all` **and** on the interface: on a machine that does not route, a redirect is accepted as soon
+as one of the two is 1. `secure_redirects` (accept only redirects to a default gateway already
+known) applies only when `shared_media` is 0; but `shared_media` is 1 by default: with the default
+settings, Linux accepts a redirect to any address of the network, provided it already knows the
+MAC address of that new gateway (otherwise it resolves it and ignores the message). These
+messages can also be dropped with `nftables` (`icmp type redirect drop` in an `input` chain).
+
+An accepted redirect shows in `ip route get DESTINATION` (`via NEW_GATEWAY`, followed by
+`cache <redirected>`); it expires after 5 minutes, and `ip route flush cache` removes it.
 """,
     "Mémo des commandes": "Command summary",
     """
@@ -1726,10 +1939,12 @@ redirects completely.
 | attaque (homme du milieu) | `ettercap -T -q -i eth0 -M arp:remote /PASSERELLE// /VICTIME//` |
 | filtrage ARP (nftables) | `nft add table arp filter`, `nft 'add chain arp filter input { type filter hook input priority 0; policy drop; }'`, `nft add rule arp filter input arp saddr ether MAC accept`, `nft list table arp filter` |
 | paramètres ARP (sysctl) | `cat /proc/sys/net/ipv4/conf/eth0/arp_accept`, `sysctl -w net.ipv4.conf.eth0.arp_accept=0` |
-| surveillance | `arpwatch -d -i eth0` |
+| surveillance | `touch /var/lib/arpwatch/arp.dat`, `arpwatch -d -i eth0` |
 | client DHCP | `dhclient -v eth0`, `cat /var/lib/dhcp/dhclient.leases` |
+| serveurs DHCP qui répondent | `nmap --script broadcast-dhcp-discover -e eth0` |
 | serveur DHCP pirate | `dnsmasq --conf-file=/dev/null -i eth0 --bind-interfaces --no-ping --dhcp-authoritative --dhcp-range=A,B --dhcp-option=3,IP --dhcp-option=6,IP` |
-| durcir les redirections ICMP | `sysctl -w net.ipv4.conf.all.accept_redirects=0` |
+| durcir les redirections ICMP | `sysctl -w net.ipv4.conf.all.accept_redirects=0 net.ipv4.conf.eth0.accept_redirects=0` |
+| voir une redirection acceptée | `ip route get DESTINATION`, `ip route flush cache` |
 """: """
 
 | purpose | command |
@@ -1742,21 +1957,23 @@ redirects completely.
 | attack (man in the middle) | `ettercap -T -q -i eth0 -M arp:remote /GATEWAY// /VICTIM//` |
 | ARP filtering (nftables) | `nft add table arp filter`, `nft 'add chain arp filter input { type filter hook input priority 0; policy drop; }'`, `nft add rule arp filter input arp saddr ether MAC accept`, `nft list table arp filter` |
 | ARP parameters (sysctl) | `cat /proc/sys/net/ipv4/conf/eth0/arp_accept`, `sysctl -w net.ipv4.conf.eth0.arp_accept=0` |
-| monitoring | `arpwatch -d -i eth0` |
+| monitoring | `touch /var/lib/arpwatch/arp.dat`, `arpwatch -d -i eth0` |
 | DHCP client | `dhclient -v eth0`, `cat /var/lib/dhcp/dhclient.leases` |
+| DHCP servers that answer | `nmap --script broadcast-dhcp-discover -e eth0` |
 | rogue DHCP server | `dnsmasq --conf-file=/dev/null -i eth0 --bind-interfaces --no-ping --dhcp-authoritative --dhcp-range=A,B --dhcp-option=3,IP --dhcp-option=6,IP` |
-| harden against ICMP redirects | `sysctl -w net.ipv4.conf.all.accept_redirects=0` |
+| harden against ICMP redirects | `sysctl -w net.ipv4.conf.all.accept_redirects=0 net.ipv4.conf.eth0.accept_redirects=0` |
+| see an accepted redirect | `ip route get DESTINATION`, `ip route flush cache` |
 """,
     """
 | réseau | préfixe | machines |
 |--------|---------|----------|
-| `lan` (le switch `s1`) | `{lan}` | `m1` (`{m1}`, la victime), `m2` (`{m2}`), `mx` (`{mx}`, l'attaquant), `pc` (`{pc}`, **client DHCP**), `routeur` eth0 (`{routeur}`, passerelle + serveur DHCP/DNS) |
-| `ext` (« l'extérieur ») | `{ext}` | `ext1` (`{ext1}`, serveur web en clair), `routeur` eth1 (`{routeur_ext}`) |
+| `lan` (le switch `s1`) | `{lan}` | `m1` (`{m1}`, la victime), `m2` (`{m2}`), `mx` (`{mx}`, l'attaquant), `pc` (**client DHCP** : son adresse vient du serveur DHCP), `router` eth0 (`{router}`, passerelle + serveur DHCP/DNS) |
+| `ext` (« l'extérieur ») | `{ext}` | `ext1` (`{ext1}`, serveur web en clair), `router` eth1 (`{router_ext}`) |
 """: """
 | network | prefix | machines |
 |--------|---------|----------|
-| `lan` (the switch `s1`) | `{lan}` | `m1` (`{m1}`, the victim), `m2` (`{m2}`), `mx` (`{mx}`, the attacker), `pc` (`{pc}`, **DHCP client**), `routeur` eth0 (`{routeur}`, gateway + DHCP/DNS server) |
-| `ext` ("the outside") | `{ext}` | `ext1` (`{ext1}`, cleartext web server), `routeur` eth1 (`{routeur_ext}`) |
+| `lan` (the switch `s1`) | `{lan}` | `m1` (`{m1}`, the victim), `m2` (`{m2}`), `mx` (`{mx}`, the attacker), `pc` (**DHCP client**: its address comes from the DHCP server), `router` eth0 (`{router}`, gateway + DHCP/DNS server) |
+| `ext` ("the outside") | `{ext}` | `ext1` (`{ext1}`, cleartext web server), `router` eth1 (`{router_ext}`) |
 """,
     "Organisation du TP": "Organisation of the lab",
     """
@@ -1766,7 +1983,7 @@ nftables, entrées statiques, durcissement sysctl, surveillance `arpwatch`) et l
 vecteurs** d'homme du milieu (serveur DHCP pirate, redirection ICMP).
 
 **La maquette** (onglet *Schéma*) : un switch `s1` relie `m1` (la victime ARP), `m2`, `mx` (votre
-machine d'attaque), `pc` (un poste client DHCP) et le `routeur` (passerelle vers l'extérieur `ext`
+machine d'attaque), `pc` (un poste client DHCP) et le `router` (passerelle vers l'extérieur `ext`
 où se trouve `ext1`, et **serveur DHCP + DNS** du réseau).
 """: """
 Read the **Informations** tab: it presents reconnaissance, the ARP protocol, the cache poisoning
@@ -1775,18 +1992,18 @@ entries, sysctl hardening, `arpwatch` monitoring) and the **other vectors** of m
 attacks (rogue DHCP server, ICMP redirect).
 
 **The lab** (*Schema* tab): a switch `s1` connects `m1` (the ARP victim), `m2`, `mx` (your
-attacking machine), `pc` (a DHCP client host) and the `routeur` (gateway to the outside `ext`
+attacking machine), `pc` (a DHCP client host) and the `router` (gateway to the outside `ext`
 where `ext1` is, and **DHCP + DNS server** of the network).
 """,
     """
 Déjà en place (ne pas modifier) : les adresses ci-dessus, les routes par défaut vers le
-`routeur`, le routage sur le `routeur`, les noms dans `/etc/hosts`, le **serveur DHCP + DNS** sur
-le `routeur` (il résout `{web}` vers `ext1`) et le serveur web d'écho de `ext1`. `pc` reçoit sa
+`router`, le routage sur le `router`, les noms dans `/etc/hosts`, le **serveur DHCP + DNS** sur
+le `router` (il résout `{web}` vers `ext1`) et le serveur web d'écho de `ext1`. `pc` reçoit sa
 configuration par **DHCP**. Les adresses **MAC** ne sont pas données : lisez-les sur les machines
 (`ip link`, `ip neigh`).
 
 `s1` est un **switch** (commutateur), pas un concentrateur : `mx` ne voit donc pas, par défaut,
-les échanges unicast entre `m1` et le `routeur` — c'est justement ce que l'empoisonnement ARP
+les échanges unicast entre `m1` et le `router` — c'est justement ce que l'empoisonnement ARP
 permet de contourner.
 
 Règles valables pour tout le TP :
@@ -1794,21 +2011,22 @@ Règles valables pour tout le TP :
 - chaque **partie est indépendante** : la terminer donne ses points quel que soit l'état des
   autres. La configuration d'une partie terminée reste en place (l'évaluation vérifie l'état final) ;
 - l'évaluation est surtout **comportementale** : une machine cachée `spy`, sur `s1`, envoie à `m1`
-  une réponse ARP forgée (la passerelle à une fausse MAC) et regarde si le cache bascule, et émet
-  une requête DHCP pour compter les serveurs. Elle remet ensuite le cache de `m1` au propre. Vous
-  pouvez donc voir, pendant une évaluation, une alerte `arpwatch` ou un bref changement dans le
-  cache : c'est normal.
+  une réponse ARP forgée (la passerelle à une fausse MAC) et regarde si le cache bascule, émet
+  une requête DHCP pour compter les serveurs, et envoie à `m1` une redirection ICMP forgée (vers
+  une adresse inutilisée du réseau, que l'évaluation ajoute un instant au cache de `m1`). Elle
+  remet ensuite le cache et les routes de `m1` au propre. Vous pouvez donc voir, pendant une
+  évaluation, un bref changement dans le cache de `m1` : c'est normal.
 - toute la configuration de ce TP est volatile (`ip`, `nft`, `sysctl`, démons) : elle ne survit
   pas au redémarrage d'une machine.
 """: """
 Already in place (do not modify): the addresses above, the default routes to the
-`routeur`, routing on the `routeur`, the names in `/etc/hosts`, the **DHCP + DNS server** on
-the `routeur` (it resolves `{web}` to `ext1`) and the echo web server of `ext1`. `pc` gets its
+`router`, routing on the `router`, the names in `/etc/hosts`, the **DHCP + DNS server** on
+the `router` (it resolves `{web}` to `ext1`) and the echo web server of `ext1`. `pc` gets its
 configuration by **DHCP**. The **MAC** addresses are not given: read them on the machines
 (`ip link`, `ip neigh`).
 
 `s1` is a **switch**, not a hub: by default `mx` therefore does not see the unicast exchanges
-between `m1` and the `routeur` — which is exactly what ARP poisoning lets the attacker get
+between `m1` and the `router` — which is exactly what ARP poisoning lets the attacker get
 around.
 
 Rules for the whole lab:
@@ -1817,9 +2035,11 @@ Rules for the whole lab:
   others. The configuration of a completed part stays in place (the evaluation checks the final
   state);
 - the evaluation is mostly **behavioural**: a hidden machine `spy`, on `s1`, sends `m1` a forged
-  ARP reply (the gateway at a fake MAC) and checks whether the cache flips, and sends a DHCP
-  request to count the servers. It then cleans up the cache of `m1`. So during an evaluation you
-  may see an `arpwatch` alert or a brief change in the cache: this is normal.
+  ARP reply (the gateway at a fake MAC) and checks whether the cache flips, sends a DHCP request
+  to count the servers, and sends `m1` a forged ICMP redirect (to an unused address of the
+  network, which the evaluation adds to the cache of `m1` for a moment). It then cleans up the
+  cache and the routes of `m1`. So during an evaluation you may see a brief change in the cache of
+  `m1`: this is normal.
 - all the configuration of this lab is volatile (`ip`, `nft`, `sysctl`, daemons): it does not
   survive the restart of a machine.
 """,
@@ -1828,48 +2048,64 @@ Rules for the whole lab:
 ce projet. L'état `final` (onglet *Appliquer une configuration*) applique toute la solution, et il
 est ré-applicable : sur `m1`, la table `arp filter` (chaîne `input`, politique `drop`, accept de la
 MAC de la passerelle), l'entrée permanente de la passerelle et `accept_redirects=0` ; sur le
-`routeur`, `arpwatch` ; sur `mx`, un serveur DHCP **pirate** (pour que la partie « DHCP pirate »
-soit détectée). Le serveur DHCP+DNS légitime et le serveur web de `ext1` sont montés dès `initial`.
+`router`, `arpwatch` ; sur `mx`, un serveur DHCP **pirate** (pour que la partie « DHCP pirate »
+soit détectée). Les états `solve_part1` à `solve_part8` appliquent chacun une seule partie (avec
+les réponses de ses formulaires). Le serveur DHCP+DNS légitime et le serveur web de `ext1` sont
+montés dès `initial`.
 
 Adresses MAC de cette instance : m1 `{mac_m1}`, m2 `{mac_m2}`, mx `{mac_mx}`, pc `{mac_pc}`,
-routeur eth0 `{mac_routeur}`, spy (cachée) `{mac_spy}`.
+router eth0 `{mac_router}`, spy (cachée) `{mac_spy}`.
 
 L'évaluation (machine cachée `spy`) : `spy` envoie à `m1` une réponse ARP forgée annonçant
-`{gw_ip}` à `{mac_spy}`, puis on lit `ip -j neigh` sur `m1` ; protégée, `m1` garde `{mac_routeur}`
+`{gw_ip}` à `{mac_spy}`, puis on lit `ip -j neigh` sur `m1` ; protégée, `m1` garde `{mac_router}`
 pour `{gw_ip}` et joint toujours la passerelle. `spy` émet aussi une requête DHCP et compte les
-serveurs (un pirate s'annonce passerelle ≠ `routeur`). Sont lus aussi : `nft list table arp filter`,
-l'état `PERMANENT` de l'entrée `{gw_ip}`, `accept_redirects` sur `m1`, et `pgrep arpwatch` sur le
-`routeur`. Le cache de `m1` est remis au propre en fin d'évaluation.
+serveurs (un pirate s'annonce passerelle ≠ `router`). Enfin, l'évaluation donne à `m1` une entrée
+permanente pour une passerelle leurre `{decoy}` (adresse inutilisée, MAC de `spy`), `spy` envoie à
+`m1` une redirection ICMP « pour `{ext1}`, passe par `{decoy}` » au nom de `{gw_ip}`, et
+`ip route get {ext1}` dit si `m1` l'a appliquée ; l'entrée leurre et la redirection sont ensuite
+effacées (`ip route flush cache`). Sont lus aussi : `nft list table arp filter`, l'état
+`PERMANENT` de l'entrée `{gw_ip}`, `accept_redirects` sur `m1`, et `pgrep arpwatch` sur le
+`router`. Le cache de `m1` est remis au propre en fin d'évaluation.
 
-Vérifié en conteneur (s02, 2026-11-13) : filtrage famille `arp` (`drop` en `input` empêche la mise
-à jour du cache), `ettercap`, `arpwatch` (après création de `/var/lib/arpwatch/arp.dat`), DHCP
-légitime/pirate (`dnsmasq --no-ping`) et la sonde DHCP. **La redirection ICMP n'est pas acceptée
-par le noyau en conteneur** : la partie « redirect » est donc notée uniquement par le sysctl
-`accept_redirects` et le formulaire.
+Vérifié en conteneur (s03, 2026-12-10, base13 1.38, noyau 6.12) : filtrage famille `arp` (`drop`
+en `input` empêche la mise à jour du cache), `ettercap` (il met `ip_forward` à 0 le temps de
+l'attaque et relaie lui-même ; l'écho de `ext1` montre toujours l'adresse de `m1`), `arpwatch`
+(il s'arrête sans message tant que `/var/lib/arpwatch/arp.dat` n'existe pas), DHCP
+légitime/pirate (`dnsmasq --no-ping`, vus tous deux par `nmap --script broadcast-dhcp-discover`)
+et la redirection ICMP : acceptée avec les réglages par défaut (et avec `accept_redirects=0` sur
+`all` **ou** `eth0` seulement), ignorée avec les deux à 0 ou une règle `nftables`
+`icmp type redirect drop` ; le filtre `arp` de la partie 4 ne change rien à cette mesure.
 """: """
 **For the instructor.** Every question ends with its solution, computed for the addresses of
 this project. The `final` state (*Apply Configuration* tab) applies the whole solution, and it
 can be applied again: on `m1`, the `arp filter` table (`input` chain, `drop` policy, accept of
 the gateway's MAC), the permanent entry of the gateway and `accept_redirects=0`; on the
-`routeur`, `arpwatch`; on `mx`, a **rogue** DHCP server (so that the "rogue DHCP" part is
-detected). The legitimate DHCP+DNS server and the web server of `ext1` are set up from `initial`.
+`router`, `arpwatch`; on `mx`, a **rogue** DHCP server (so that the "rogue DHCP" part is
+detected). The states `solve_part1` to `solve_part8` each apply one part only (with the answers of
+its forms). The legitimate DHCP+DNS server and the web server of `ext1` are set up from `initial`.
 
 MAC addresses of this instance: m1 `{mac_m1}`, m2 `{mac_m2}`, mx `{mac_mx}`, pc `{mac_pc}`,
-routeur eth0 `{mac_routeur}`, spy (hidden) `{mac_spy}`.
+router eth0 `{mac_router}`, spy (hidden) `{mac_spy}`.
 
 The evaluation (hidden machine `spy`): `spy` sends `m1` a forged ARP reply announcing
 `{gw_ip}` at `{mac_spy}`, then `ip -j neigh` is read on `m1`; when protected, `m1` keeps
-`{mac_routeur}` for `{gw_ip}` and still reaches the gateway. `spy` also sends a DHCP request and
-counts the servers (a rogue one announces a gateway ≠ `routeur`). Also read:
-`nft list table arp filter`, the `PERMANENT` state of the entry `{gw_ip}`, `accept_redirects` on
-`m1`, and `pgrep arpwatch` on the `routeur`. The cache of `m1` is cleaned up at the end of the
-evaluation.
+`{mac_router}` for `{gw_ip}` and still reaches the gateway. `spy` also sends a DHCP request and
+counts the servers (a rogue one announces a gateway ≠ `router`). Last, the evaluation gives `m1`
+a permanent entry for a decoy gateway `{decoy}` (an unused address, the MAC of `spy`), `spy` sends
+`m1` an ICMP redirect "for `{ext1}`, go through `{decoy}`" on behalf of `{gw_ip}`, and
+`ip route get {ext1}` tells whether `m1` applied it; the decoy entry and the redirect are then
+removed (`ip route flush cache`). Also read: `nft list table arp filter`, the `PERMANENT` state of
+the entry `{gw_ip}`, `accept_redirects` on `m1`, and `pgrep arpwatch` on the `router`. The cache
+of `m1` is cleaned up at the end of the evaluation.
 
-Checked in containers (s02, 2026-11-13): `arp` family filtering (`drop` in `input` prevents the
-cache update), `ettercap`, `arpwatch` (after creating `/var/lib/arpwatch/arp.dat`), legitimate and
-rogue DHCP (`dnsmasq --no-ping`) and the DHCP probe. **ICMP redirects are not accepted by the
-kernel in a container**: the "redirect" part is therefore graded only by the
-`accept_redirects` sysctl and the form.
+Checked in containers (s03, 2026-12-10, base13 1.38, kernel 6.12): `arp` family filtering (`drop`
+in `input` prevents the cache update), `ettercap` (it sets `ip_forward` to 0 for the time of the
+attack and relays the packets itself; the echo of `ext1` still shows the address of `m1`),
+`arpwatch` (it stops without a message as long as `/var/lib/arpwatch/arp.dat` does not exist),
+legitimate and rogue DHCP (`dnsmasq --no-ping`, both seen by `nmap --script
+broadcast-dhcp-discover`) and the ICMP redirect: accepted with the default settings (and with
+`accept_redirects=0` on `all` **or** `eth0` only), ignored with both at 0 or an `nftables` rule
+`icmp type redirect drop`; the `arp` filter of part 4 changes nothing to this check.
 """,
     "Partie 1 — Reconnaissance du réseau": "Part 1 — Reconnaissance of the network",
     "Balayer le réseau local": "Sweeping the local network",
@@ -1927,11 +2163,11 @@ with `ip link` on the machines.
 - MAC address of the gateway (the one `m1` stores in its cache to reach the outside): @@{gw_mac:[0-9a-fA-F:]+}@@
 """,
     """
-**Solution.** La passerelle de `m1` est le `routeur` : IP `{gw_ip}`, MAC `{gw_mac}`. Pour joindre
+**Solution.** La passerelle de `m1` est le `router` : IP `{gw_ip}`, MAC `{gw_mac}`. Pour joindre
 `ext1` (hors du réseau `lan`), `m1` résout l'adresse MAC de la **passerelle**, pas celle de `ext1`.
 Vérifiable : `ip neigh` sur `m1` montre `{gw_ip} ... lladdr {gw_mac}`.
 """: """
-**Solution.** The gateway of `m1` is the `routeur`: IP `{gw_ip}`, MAC `{gw_mac}`. To reach
+**Solution.** The gateway of `m1` is the `router`: IP `{gw_ip}`, MAC `{gw_mac}`. To reach
 `ext1` (outside the `lan` network), `m1` resolves the MAC address of the **gateway**, not that of
 `ext1`. Can be checked: `ip neigh` on `m1` shows `{gw_ip} ... lladdr {gw_mac}`.
 """,
@@ -1961,7 +2197,7 @@ It is the ARP **reply** (operation 2), received in unicast, that feeds the cache
 (sender IP, sender MAC). Question graded only by the form.
 """,
     "requête en diffusion ; la réponse alimente le cache": "request sent as a broadcast; the reply feeds the cache",
-    "m1 résout la passerelle (cache ARP correct pour l'IP de la passerelle), dont l'adresse MAC est donnée dans la question": "m1 resolves the gateway (correct ARP cache entry for the IP of the gateway), whose MAC address is given in the question",
+    "m1 résout la passerelle : l'adresse MAC rangée dans son cache pour l'IP de la passerelle est donnée dans la question": "m1 resolves the gateway: the MAC address cached for the IP of the gateway is given in the question",
     """
 D'après la section @@ref:why-insecure@@ des Informations :
 
@@ -2013,12 +2249,13 @@ of `m1` is restored.
 """,
     """
 **Solution.** Le cache de `m1` associe désormais `{gw_ip}` à la MAC de `mx` (`{mac_mx}`). Tout le
-trafic de `m1` vers l'extérieur passe par `mx`, qui le relaie (routage réactivé par `ettercap`) :
-c'est un homme du milieu. À l'arrêt d'`ettercap`, les vrais couples sont rétablis.
+trafic de `m1` vers l'extérieur passe par `mx`, qui le relaie (c'est `ettercap` qui réexpédie les
+paquets ; il met même `ip_forward` à 0 le temps de l'attaque) : c'est un homme du milieu. À l'arrêt d'`ettercap`, les vrais couples sont rétablis.
 """: """
 **Solution.** The cache of `m1` now associates `{gw_ip}` with the MAC of `mx` (`{mac_mx}`). All
-the traffic of `m1` to the outside goes through `mx`, which relays it (routing turned back on by
-`ettercap`): it is a man in the middle. When `ettercap` stops, the real pairs are restored.
+the traffic of `m1` to the outside goes through `mx`, which relays it (`ettercap` forwards the
+packets itself; it even sets `ip_forward` to 0 for the time of the attack): it is a man in the
+middle. When `ettercap` stops, the real pairs are restored.
 """,
     "après l'attaque, l'IP de la passerelle pointe vers la MAC de mx ; mx est un homme du milieu": "after the attack, the IP of the gateway points to the MAC of mx; mx is a man in the middle",
     "Analyse des trames forgées": "Analysing the forged frames",
@@ -2048,47 +2285,61 @@ pair (sender IP, sender MAC) that poisons the cache.
     "trames forgées : réponse ARP, IP émettrice = passerelle, MAC émettrice = mx": "forged frames: ARP reply, sender IP = gateway, sender MAC = mx",
     "Ce que rapporte l'attaque": "What the attack gains",
     """
-Pendant que l'attaque tourne (`m1` empoisonnée, routage actif sur `mx`), faites depuis `m1` une
+Pendant que l'attaque tourne (`m1` empoisonnée, `ettercap` relaie le trafic), faites depuis `m1` une
 requête web vers `ext1` : `curl -s http://{ext1}/` (ou `http://{web}/`). `ext1` renvoie un écho
 indiquant l'adresse du **client vue par le serveur**. Capturez aussi le trafic sur `mx`
 (`tcpdump -n -i eth0`). Voir la section @@ref:mitm-payoff@@.
 """: """
-While the attack is running (`m1` poisoned, routing enabled on `mx`), send from `m1` a web request
+While the attack is running (`m1` poisoned, `ettercap` relaying the traffic), send from `m1` a web request
 to `ext1`: `curl -s http://{ext1}/` (or `http://{web}/`). `ext1` sends back an echo giving the
 address of the **client as seen by the server**. Also capture the traffic on `mx`
 (`tcpdump -n -i eth0`). See section @@ref:mitm-payoff@@.
 """,
     """
-- dans l'écho de `ext1`, l'adresse du client (`CLIENT_IP`) est devenue : @@{client_seen:>celle de mx (c'est mx qui relaie)>>>mx|celle de m1 (inchangée)>>>m1|celle de la passerelle>>>gw}@@
+- pendant l'attaque, l'adresse du client (`CLIENT_IP`) dans l'écho de `ext1` est : @@{client_seen:>celle de mx (c'est mx qui relaie)>>>mx|celle de m1>>>m1|celle de la passerelle>>>gw}@@
 - que permet la position d'homme du milieu ? @@{payoff:>lire le trafic en clair et forger de fausses réponses DNS>>>sniff_dns|accélérer le réseau>>>speed|rien d'utile>>>nothing}@@
 - qu'est-ce qui met l'échange hors de portée de l'attaquant ? @@{defence:>le chiffrement de bout en bout (HTTPS, SSH) et DNSSEC>>>encryption|un câble plus court>>>cable|vider le cache ARP>>>flush}@@
 """: """
-- in the echo of `ext1`, the address of the client (`CLIENT_IP`) has become: @@{client_seen:>that of mx (it is mx that relays)>>>mx|that of m1 (unchanged)>>>m1|that of the gateway>>>gw}@@
+- during the attack, the address of the client (`CLIENT_IP`) in the echo of `ext1` is: @@{client_seen:>that of mx (it is mx that relays)>>>mx|that of m1>>>m1|that of the gateway>>>gw}@@
 - what does the man-in-the-middle position allow? @@{payoff:>reading the cleartext traffic and forging false DNS replies>>>sniff_dns|speeding up the network>>>speed|nothing useful>>>nothing}@@
 - what puts the exchange out of the attacker's reach? @@{defence:>end-to-end encryption (HTTPS, SSH) and DNSSEC>>>encryption|a shorter cable>>>cable|emptying the ARP cache>>>flush}@@
 """,
     """
-**Solution.** Sous MITM, `ext1` voit le trafic de `m1` arriver avec l'adresse de `mx` (c'est elle
-qui relaie). L'homme du milieu lit le trafic en clair (HTTP, DNS) et peut forger des réponses DNS
+**Solution.** Sous MITM, l'écho de `ext1` montre toujours l'adresse de `m1` : le relais est
+transparent, aucune adresse IP n'est modifiée. C'est sur `mx` que `tcpdump` montre la requête HTTP
+en clair (chaque paquet deux fois : reçu de `m1`, puis réexpédié). L'homme du milieu lit le trafic en clair (HTTP, DNS) et peut forger des réponses DNS
 (`ettercap -P dns_spoof`). HTTPS/SSH (de bout en bout, serveur authentifié par certificat) et
 DNSSEC rendent l'écoute et l'usurpation inopérantes. Question évaluée par le formulaire.
 """: """
-**Solution.** Under MITM, `ext1` sees the traffic of `m1` arrive with the address of `mx` (it is
-`mx` that relays it). The man in the middle reads the cleartext traffic (HTTP, DNS) and can forge
+**Solution.** Under MITM, the echo of `ext1` still shows the address of `m1`: the relay is
+transparent, no IP address is changed. It is on `mx` that `tcpdump` shows the HTTP request in
+clear (each packet twice: received from `m1`, then sent on). The man in the middle reads the cleartext traffic (HTTP, DNS) and can forge
 DNS replies (`ettercap -P dns_spoof`). HTTPS/SSH (end to end, server authenticated by its
 certificate) and DNSSEC make sniffing and spoofing useless. Question graded by the form.
 """,
-    "payoff du MITM : ext1 voit mx comme client ; écoute/DNS spoofing ; parade = chiffrement": "MITM payoff: ext1 sees mx as the client; sniffing/DNS spoofing; defence = encryption",
+    "payoff du MITM : ext1 voit toujours m1 comme client (relais transparent) ; écoute/DNS spoofing ; parade = chiffrement": "MITM payoff: ext1 still sees m1 as the client (transparent relay); sniffing/DNS spoofing; defence = encryption",
     "Partie 4 — Protection par filtrage (nftables)": "Part 4 — Protection by filtering (nftables)",
     "Filtrer les réponses ARP": "Filtering the ARP replies",
     """
 Sur `m1`, protégez le cache avec la famille `arp` de `nftables` (section @@ref:protection-filter@@
 des Informations) : une table `arp filter`, une chaîne `input` de politique **`drop`**, et une
-règle qui **accepte** l'ARP venant de la MAC de la passerelle (`{gw_mac}`, trouvée en partie 2).
+règle qui **accepte** l'ARP venant de la MAC de la passerelle (trouvée en partie 2) :
+
+```
+nft add table arp filter
+nft 'add chain arp filter input { type filter hook input priority 0; policy drop; }'
+nft add rule arp filter input arp saddr ether MAC_DE_LA_PASSERELLE accept
+```
 """: """
 On `m1`, protect the cache with the `arp` family of `nftables` (section @@ref:protection-filter@@
 of the Informations): an `arp filter` table, an `input` chain with a **`drop`** policy, and a
-rule that **accepts** ARP coming from the MAC of the gateway (`{gw_mac}`, found in Part 2).
+rule that **accepts** ARP coming from the MAC of the gateway (found in Part 2):
+
+```
+nft add table arp filter
+nft 'add chain arp filter input { type filter hook input priority 0; policy drop; }'
+nft add rule arp filter input arp saddr ether GATEWAY_MAC accept
+```
 """,
     """
 Relancez l'attaque depuis `mx` : le cache de `m1` ne doit plus basculer, et `m1` doit toujours
@@ -2112,8 +2363,8 @@ The probe `spy` sends a forged reply (`{gw_ip}` at `{mac_spy}`): with the filter
 """,
     "table arp filter : chaîne input de politique drop": "arp filter table: input chain with a drop policy",
     "une règle accepte l'ARP de la MAC de la passerelle": "a rule accepts ARP from the MAC of the gateway",
-    "la réponse forgée de la sonde n'empoisonne pas le cache de m1": "the forged reply of the probe does not poison the cache of m1",
-    "m1 joint toujours la passerelle malgré l'attaque": "m1 still reaches the gateway despite the attack",
+    "avec le filtre en place, la réponse forgée de la sonde n'empoisonne pas le cache de m1": "with the filter in place, the forged reply of the probe does not poison the cache of m1",
+    "avec le filtre en place, m1 joint toujours la passerelle malgré l'attaque": "with the filter in place, m1 still reaches the gateway despite the attack",
     "L'effet de bord du filtrage": "The side effect of filtering",
     """
 Depuis `m2`, lancez un `{ping} {m1}`. Observez (section @@ref:protection-filter@@).
@@ -2142,19 +2393,21 @@ form (the final state stays with "gateway only" filtering).
     "Partie 5 — Entrée statique et durcissement": "Part 5 — Static entry and hardening",
     "Figer la passerelle": "Pinning the gateway",
     """
-Sur `m1`, ajoutez une entrée **permanente** pour la passerelle (section @@ref:protection-static@@) :
+Sur `m1`, ajoutez une entrée **permanente** pour la passerelle, vers sa MAC trouvée en partie 2
+(section @@ref:protection-static@@) :
 
 ```
-ip neigh replace {gw_ip} lladdr {gw_mac} nud permanent dev eth0
+ip neigh replace {gw_ip} lladdr MAC_DE_LA_PASSERELLE nud permanent dev eth0
 ```
 
 Vérifiez avec `ip neigh` que l'entrée est `PERMANENT`. Une telle entrée n'est jamais modifiée par
 une réponse ARP, même acceptée par le filtre.
 """: """
-On `m1`, add a **permanent** entry for the gateway (section @@ref:protection-static@@):
+On `m1`, add a **permanent** entry for the gateway, to its MAC found in Part 2
+(section @@ref:protection-static@@):
 
 ```
-ip neigh replace {gw_ip} lladdr {gw_mac} nud permanent dev eth0
+ip neigh replace {gw_ip} lladdr GATEWAY_MAC nud permanent dev eth0
 ```
 
 Check with `ip neigh` that the entry is `PERMANENT`. Such an entry is never modified by an ARP
@@ -2219,25 +2472,27 @@ the static `PERMANENT` entry or the `arp` filtering that freezes the pair. Quest
 by the form.
 """,
     "arp_accept met à jour une entrée existante ; les sysctl seuls ne suffisent pas": "arp_accept updates an existing entry; the sysctls alone are not enough",
-    "Partie 6 — Serveur DHCP pirate": "Part 6 — Rogue DHCP server",
+    "Partie 7 — Serveur DHCP pirate": "Part 7 — Rogue DHCP server",
     "Monter un serveur DHCP pirate": "Setting up a rogue DHCP server",
     """
-`pc` reçoit sa configuration par **DHCP** du `routeur`. Un attaquant peut se placer en homme du
+`pc` reçoit sa configuration par **DHCP** du `router`. Un attaquant peut se placer en homme du
 milieu **sans ARP** en lançant un serveur DHCP pirate qui s'annonce comme passerelle
 (section @@ref:rogue-dhcp@@). Sur `mx`, lancez :
 """: """
-`pc` gets its configuration by **DHCP** from the `routeur`. An attacker can become a man in the
+`pc` gets its configuration by **DHCP** from the `router`. An attacker can become a man in the
 middle **without ARP** by running a rogue DHCP server that announces itself as the gateway
 (section @@ref:rogue-dhcp@@). On `mx`, run:
 """,
     """
-Observez qu'un second serveur DHCP répond désormais sur le réseau (il s'annonce passerelle
-`{mx}`). L'évaluation le détecte avec sa sonde cachée, qui compte les serveurs DHCP. **Remarque :**
+Depuis `m2`, listez les serveurs DHCP qui répondent (section @@ref:rogue-dhcp@@) :
+`nmap --script broadcast-dhcp-discover -e eth0`. Un second serveur répond désormais : il
+s'annonce passerelle (*Router*) `{mx}`. L'évaluation le détecte avec sa sonde cachée, qui compte les serveurs DHCP. **Remarque :**
 une entrée ARP statique ou un filtre `arp` sur `m1` ne changent **rien** ici — c'est un autre
 vecteur. La parade est côté commutateur (*DHCP snooping*).
 """: """
-Observe that a second DHCP server now answers on the network (it announces itself as gateway
-`{mx}`). The evaluation detects it with its hidden probe, which counts the DHCP servers. **Note:**
+From `m2`, list the DHCP servers that answer (section @@ref:rogue-dhcp@@):
+`nmap --script broadcast-dhcp-discover -e eth0`. A second server now answers: it announces
+itself as gateway (*Router*) `{mx}`. The evaluation detects it with its hidden probe, which counts the DHCP servers. **Note:**
 a static ARP entry or an `arp` filter on `m1` changes **nothing** here — this is another
 vector. The defence is on the switch side (*DHCP snooping*).
 """,
@@ -2245,18 +2500,20 @@ vector. The defence is on the switch side (*DHCP snooping*).
 **Solution.**
 ```
 {cmds}```
-La sonde (`spy`) envoie une requête DHCP et voit **deux** serveurs : le `routeur` (`{gw_ip}`) et le
+La sonde (`spy`) envoie une requête DHCP et voit **deux** serveurs : le `router` (`{gw_ip}`) et le
 pirate sur `mx` (`{mx}`), qui s'annonce passerelle. `rogue_detected` est vrai dès qu'une réponse
-DHCP annonce une passerelle ≠ `routeur`.
+DHCP annonce une passerelle ≠ `router`. Sur `m2`, `nmap --script broadcast-dhcp-discover -e eth0`
+liste les deux réponses (*Server Identifier* `{gw_ip}` et `{mx}`).
 """: """
 **Solution.**
 ```
 {cmds}```
-The probe (`spy`) sends a DHCP request and sees **two** servers: the `routeur` (`{gw_ip}`) and the
+The probe (`spy`) sends a DHCP request and sees **two** servers: the `router` (`{gw_ip}`) and the
 rogue one on `mx` (`{mx}`), which announces itself as the gateway. `rogue_detected` is true as soon
-as a DHCP reply announces a gateway ≠ `routeur`.
+as a DHCP reply announces a gateway ≠ `router`. On `m2`, `nmap --script broadcast-dhcp-discover -e
+eth0` lists both replies (*Server Identifier* `{gw_ip}` and `{mx}`).
 """,
-    "un serveur DHCP pirate (passerelle ≠ routeur) répond sur le réseau": "a rogue DHCP server (gateway ≠ routeur) answers on the network",
+    "un serveur DHCP pirate (passerelle ≠ `router`) répond sur le réseau": "a rogue DHCP server (gateway ≠ `router`) answers on the network",
     "DHCP pirate : comprendre et parer": "Rogue DHCP: understanding and defending",
     """
 - comment un serveur DHCP pirate place-t-il l'attaquant en homme du milieu ? @@{why_mitm:>il annonce l'attaquant comme passerelle (et DNS) de la victime>>>gateway|il chiffre le trafic>>>crypto|il éteint le vrai routeur>>>kill}@@
@@ -2279,7 +2536,7 @@ vector → defence in depth). The network defence is *DHCP snooping* on the swit
 by the form.
 """,
     "DHCP pirate : annonce une passerelle ; ARP statique n'aide pas ; parade = DHCP snooping": "rogue DHCP: announces a gateway; static ARP does not help; defence = DHCP snooping",
-    "Partie 7 — Redirection ICMP": "Part 7 — ICMP redirect",
+    "Partie 8 — Redirection ICMP": "Part 8 — ICMP redirect",
     "Durcir m1 contre les redirections ICMP": "Hardening m1 against ICMP redirects",
     """
 Dernier vecteur : la **redirection ICMP** (section @@ref:icmp-redirect@@). Durcissez `m1` pour
@@ -2289,24 +2546,33 @@ Last vector: the **ICMP redirect** (section @@ref:icmp-redirect@@). Harden `m1` 
 ignores redirects:
 """,
     """
-L'évaluation lit `accept_redirects` sur `m1` (il doit valoir `0` sur `all` et sur `eth0`).
+L'évaluation lit `accept_redirects` sur `m1` (il doit valoir `0` sur `all` et sur `eth0`), puis sa
+sonde cachée envoie à `m1` une redirection forgée : `m1` doit l'ignorer (`ip route get` montre
+toujours la passerelle `router`).
 """: """
-The evaluation reads `accept_redirects` on `m1` (it must be `0` on `all` and on `eth0`).
+The evaluation reads `accept_redirects` on `m1` (it must be `0` on `all` and on `eth0`), then its
+hidden probe sends `m1` a forged redirect: `m1` must ignore it (`ip route get` still shows the
+gateway `router`).
 """,
     """
 **Solution.**
 ```
 {cmds}```
-`accept_redirects=0` fait ignorer les redirections ICMP. (En conteneur, le noyau ne les accepte de
-toute façon pas : la partie est notée par le sysctl et le formulaire.)
+`accept_redirects=0` (sur `all` **et** `eth0`) fait ignorer les redirections ICMP : la redirection
+forgée par la sonde (« pour `{ext1}`, passe par `{decoy}` ») laisse `ip route get {ext1}` sur
+`via {gw_ip}`. Une règle `nftables` `icmp type redirect drop` dans une chaîne `input` a le même
+effet (l'élément `redirect_ignored` la compte, `redirect_hardened` ne lit que le sysctl).
 """: """
 **Solution.**
 ```
 {cmds}```
-`accept_redirects=0` makes the host ignore ICMP redirects. (In a container, the kernel does not
-accept them anyway: the part is graded by the sysctl and the form.)
+`accept_redirects=0` (on `all` **and** `eth0`) makes the host ignore ICMP redirects: the redirect
+forged by the probe ("for `{ext1}`, go through `{decoy}`") leaves `ip route get {ext1}` on
+`via {gw_ip}`. An `nftables` rule `icmp type redirect drop` in an `input` chain has the same
+effect (the element `redirect_ignored` counts it, `redirect_hardened` reads the sysctl only).
 """,
     "m1 ignore les redirections ICMP (accept_redirects=0 sur all et eth0)": "m1 ignores ICMP redirects (accept_redirects=0 on all and eth0)",
+    "m1 ignore la redirection ICMP forgée par la sonde (sa route vers ext1 passe toujours par la passerelle)": "m1 ignores the ICMP redirect forged by the probe (its route to ext1 still goes through the gateway)",
     "Redirection ICMP : comprendre et parer": "ICMP redirect: understanding and defending",
     """
 - que permet une redirection ICMP forgée ? @@{attack:>détourner une route de la victime vers l'attaquant>>>reroute|chiffrer le trafic>>>crypto|scanner les ports>>>scan}@@
@@ -2317,37 +2583,81 @@ accept them anyway: the part is graded by the sysctl and the form.)
 """,
     """
 **Solution.** Une redirection ICMP forgée (type 5, source = la vraie passerelle) détourne une route
-de la victime vers l'attaquant. On s'en protège avec `accept_redirects=0` (et `secure_redirects`,
-activé par défaut, limite déjà l'attaque). Question évaluée par le formulaire.
+de la victime vers l'attaquant. On s'en protège avec `accept_redirects=0` sur `all` **et** sur
+l'interface (`secure_redirects`, activé par défaut, ne joue pas tant que `shared_media` vaut 1, sa
+valeur par défaut). Question évaluée par le formulaire.
 """: """
 **Solution.** A forged ICMP redirect (type 5, source = the real gateway) diverts a route of the
-victim to the attacker. The protection is `accept_redirects=0` (and `secure_redirects`, on by
-default, already limits the attack). Question graded by the form.
+victim to the attacker. The protection is `accept_redirects=0` on `all` **and** on the interface
+(`secure_redirects`, on by default, plays no part as long as `shared_media` is 1, its default
+value). Question graded by the form.
 """,
     "redirection ICMP : détourne une route ; parade = accept_redirects=0": "ICMP redirect: diverts a route; defence = accept_redirects=0",
-    "Partie 8 — Surveillance et détection": "Part 8 — Monitoring and detection",
+    "Partie 6 — Surveillance et détection": "Part 6 — Monitoring and detection",
     "Surveiller avec arpwatch": "Monitoring with arpwatch",
     """
-Sur le `routeur`, lancez `arpwatch -d -i eth0` (section @@ref:monitoring@@). Laissez-le tourner.
-Depuis `mx`, relancez une attaque : observez les alertes d'`arpwatch`.
+Sur le `router`, créez le fichier de données d'`arpwatch`, puis lancez-le (section
+@@ref:monitoring@@) :
+
+```
+touch /var/lib/arpwatch/arp.dat
+arpwatch -d -i eth0
+```
+
+Laissez-le tourner (gardez ce terminal ouvert). Attaquez cette fois `m2`, et non `m1` : vos parades
+des parties 4 et 5 protègent `m1`, et `ettercap` ne parviendrait même pas à la joindre. Sur `m2`,
+faites d'abord `ip neigh flush all` puis un `ping` de la passerelle, pour qu'`arpwatch` apprenne le
+vrai couple de `m2` ; puis, depuis `mx` :
+
+```
+ettercap -T -q -i eth0 -M arp:remote /PASSERELLE// /M2//
+```
+
+Observez les alertes d'`arpwatch`.
 """: """
-On the `routeur`, run `arpwatch -d -i eth0` (section @@ref:monitoring@@). Leave it running.
-From `mx`, launch an attack again: observe the alerts of `arpwatch`.
+On the `router`, create the data file of `arpwatch`, then run it (section
+@@ref:monitoring@@):
+
+```
+touch /var/lib/arpwatch/arp.dat
+arpwatch -d -i eth0
+```
+
+Leave it running (keep this terminal open). This time attack `m2`, not `m1`: your defences of parts
+4 and 5 protect `m1`, and `ettercap` would not even reach it. On `m2`, first run `ip neigh flush
+all` then a `ping` of the gateway, so that `arpwatch` learns the real pair of `m2`; then, from `mx`:
+
+```
+ettercap -T -q -i eth0 -M arp:remote /GATEWAY// /M2//
+```
+
+Observe the alerts of `arpwatch`.
 """,
     """
 **Solution.**
 ```
 {cmds}```
-L'évaluation vérifie avec `pgrep` qu'`arpwatch` tourne sur le `routeur`. Pendant une attaque,
-`arpwatch` affiche `changed ethernet address` ou `flip flop` pour l'IP concernée.
+L'évaluation vérifie avec `pgrep` qu'`arpwatch` tourne sur le `router`. L'attaque observée : sur
+`m2`, `ip neigh flush all; ping -c 1 {gw_ip}` ; sur `mx`,
+`ettercap -T -q -i eth0 -M arp:remote /{gw_ip}// /{m2}//`. Le `router` reçoit lui aussi de fausses
+réponses (« l'IP de `m2` est à la MAC de `mx` ») : `arpwatch` affiche
+`changed ethernet address (m2.lab)`, puis une ligne `ethernet mismatch` par fausse réponse
+(`flip flop` désigne un retour à la MAC précédente). Contre `m1` protégée (parties 4 et 5),
+l'attaque échoue dès la résolution (`m1` ne répond pas aux requêtes ARP de `mx`) et `arpwatch` ne
+signale rien.
 """: """
 **Solution.**
 ```
 {cmds}```
-The evaluation checks with `pgrep` that `arpwatch` runs on the `routeur`. During an attack,
-`arpwatch` prints `changed ethernet address` or `flip flop` for the IP concerned.
+The evaluation checks with `pgrep` that `arpwatch` runs on the `router`. The attack watched: on
+`m2`, `ip neigh flush all; ping -c 1 {gw_ip}`; on `mx`,
+`ettercap -T -q -i eth0 -M arp:remote /{gw_ip}// /{m2}//`. The `router` also receives false
+replies ("the IP of `m2` is at the MAC of `mx`"): `arpwatch` prints
+`changed ethernet address (m2.lab)`, then one `ethernet mismatch` line per false reply (`flip flop`
+means a return to the previous MAC). Against `m1` protected (parts 4 and 5), the attack fails at
+the resolution (`m1` does not answer the ARP requests of `mx`) and `arpwatch` reports nothing.
 """,
-    "arpwatch tourne sur le routeur": "arpwatch runs on the routeur",
+    "arpwatch tourne sur `router`": "arpwatch runs on `router`",
     "Reconnaître l'attaque": "Recognising the attack",
     """
 - quelle alerte `arpwatch` signale une MAC changée pour une IP connue ? @@{alert:>changed ethernet address / flip flop>>>changed|new station>>>new|bogon>>>bogon}@@
