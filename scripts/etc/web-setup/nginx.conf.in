@@ -1,0 +1,39 @@
+# The SRE web site behind nginx: TLS, the WebSockets of the terminals and the NDJSON streams of
+# the starts relayed without buffering (the directives of scripts/etc/sre-web-nginx.conf).
+# Written by scripts/install-web.sh at each of its runs: run it again to change it.
+map $http_upgrade $sre_web_connection_upgrade {
+    default upgrade;
+    ''      close;
+}
+
+# Port 80: everything goes to the site.
+server {
+    @LISTEN_HTTP@
+    server_name @SERVER_NAMES@;
+    @CA_LOCATION@
+    location / {
+        return 301 @PUBLIC_URL@$request_uri;
+    }
+}
+
+server {
+    @LISTEN_TLS@
+    server_name @SERVER_NAMES@;
+    ssl_certificate     @SITE_CERT@;
+    ssl_certificate_key @SITE_KEY@;
+    client_max_body_size 2m;            # the portal takes 1 MiB ([limits] max_answer_bytes)
+
+    location / {
+        proxy_pass http://@PORTAL@;
+        proxy_http_version 1.1;
+        # The Host as the browser sent it, with its port: the portal compares the Origin of a
+        # WebSocket or of a POST with it.
+        proxy_set_header Host $http_host;
+        proxy_set_header X-Forwarded-For $remote_addr;
+        proxy_set_header X-Forwarded-Proto $scheme;
+        proxy_set_header Upgrade $http_upgrade;
+        proxy_set_header Connection $sre_web_connection_upgrade;
+        proxy_buffering off;
+        proxy_read_timeout 1h;          # idle terminals
+    }
+}

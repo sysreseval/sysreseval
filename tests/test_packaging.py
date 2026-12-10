@@ -191,7 +191,7 @@ class TestFiles:
         assert changelog.startswith(f'kathara (3.8.3+git{date}.{sha}-1)')
 
     @pytest.mark.parametrize('script', ['scripts/build-deb.sh', 'scripts/network-plugin.sh', 'scripts/podman-setup.sh',
-                                        'scripts/vde-switch-build.sh', 'scripts/install.sh',
+                                        'scripts/vde-switch-build.sh', 'scripts/install.sh', 'scripts/install-web.sh',
                                         'scripts/kvm-setup.sh', 'scripts/kvm-vm.sh', 'scripts/kvm-image-build.sh',
                                         'scripts/etc/kvm-guest/sre-kvm-boot', 'scripts/etc/kvm-guest/sre-kvm-clean',
                                         'scripts/etc/kvm-guest/sre-kvm-provision',
@@ -1944,6 +1944,65 @@ class TestTheInstallerOffersTheDisplayPackages:
         # one place only names the packages: the function of the block
         outside = self.INSTALL.replace(self.INSTALL.split(self.START, 1)[1].split(self.END, 1)[0], '')
         assert 'tigervnc-standalone-server' not in outside and 'xfonts-base' not in outside
+
+
+class TestTheInstallerOffersTheWebSite:
+    """scripts/install.sh ends with one question: the guided set-up of the web site
+    (scripts/install-web.sh), which needs what the script installed.  The block is run here by
+    itself, the question and the set-up script replaced by ones that say what they were asked."""
+    INSTALL = (ROOT / 'scripts' / 'install.sh').read_text()
+    START, END = '# >>> the web site\n', '# <<< the web site\n'
+
+    def run(self, tmp_path, *, answer='n', status=0, systemctl=True, script=True) -> list:
+        assert self.INSTALL.count(self.START) == 1 and self.INSTALL.count(self.END) == 1
+        block = self.INSTALL.split(self.START, 1)[1].split(self.END, 1)[0]
+        scripts, bin_dir = tmp_path / 'scripts', tmp_path / 'bin'
+        scripts.mkdir()
+        bin_dir.mkdir()
+        (bin_dir / 'bash').symlink_to('/bin/bash')
+        if systemctl:
+            (bin_dir / 'systemctl').write_text('#!/bin/sh\n')
+            (bin_dir / 'systemctl').chmod(0o755)
+        if script:
+            (scripts / 'install-web.sh').write_text(f'echo "RAN: $# arguments"\nexit {status}\n')
+        fakes = ('set -euo pipefail\n'
+                 f'SCRIPT_DIR={shlex.quote(str(scripts))}\nPATH={shlex.quote(str(bin_dir))}\n'
+                 'hr() { echo "=== $* ==="; }\nwarn() { echo "WARNING: $*"; }\n'
+                 f'confirm() {{ echo "ASKED: $1 [$2]"; [[ {shlex.quote(answer)} == y ]]; }}\n')
+        result = subprocess.run(['/bin/bash', '-c', fakes + block + 'echo "the script goes on"\n'],
+                                capture_output=True, text=True)
+        assert result.returncode == 0, result.stderr
+        assert result.stdout.endswith('the script goes on\n')
+        return result.stdout.splitlines()[:-1]
+
+    def test_it_is_the_last_thing_asked_and_the_answer_is_no_unless_given(self, tmp_path):
+        assert self.INSTALL.endswith('web_site_step\n' + self.END)
+        # after the build: the set-up needs the venv and the account
+        assert self.INSTALL.index('make install\n') < self.INSTALL.index(self.START)
+        lines = self.run(tmp_path)
+        assert lines[0] == '=== The web site ===' and 'ASKED: Set the web site up on this host now? [N]' in lines
+        assert not [line for line in lines if line.startswith(('RAN', 'WARNING'))]
+        assert lines[-1] == f"Not now.  Later: {tmp_path}/scripts/install-web.sh"
+
+    def test_yes_runs_the_set_up_which_asks_its_own_questions(self, tmp_path):
+        lines = self.run(tmp_path, answer='y')
+        assert lines[-1] == 'RAN: 0 arguments'
+
+    def test_a_set_up_that_fails_does_not_fail_the_installation(self, tmp_path):
+        lines = self.run(tmp_path, answer='y', status=1)
+        assert lines[-2:] == ['RAN: 0 arguments', "WARNING: The set-up of the web site did not finish: run "
+                              f"'{tmp_path}/scripts/install-web.sh' again."]
+
+    @pytest.mark.parametrize('missing', ['systemctl', 'script'])
+    def test_nothing_is_asked_where_it_cannot_run(self, tmp_path, missing):
+        assert self.run(tmp_path, answer='y', **{missing: False}) == []
+
+    def test_the_questions_of_before_are_as_they_were(self):
+        """The units alone can still be installed, not enabled, with the examples to edit."""
+        for question in ('confirm "Install the systemd unit sre-agent.service (not enabled)?" "N"',
+                         'confirm "Install the systemd unit sre-web.service (not enabled)?" "N"'):
+            assert self.INSTALL.count(question) == 1
+            assert self.INSTALL.index(question) < self.INSTALL.index(self.START)
 
 
 class TestRelease:

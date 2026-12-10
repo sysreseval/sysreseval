@@ -1022,3 +1022,30 @@ if [[ -n $x_listening ]]; then
         echo "  how to enable it for your display manager."
     fi
 fi
+
+# ── the web site ───────────────────────────────────────────────────────────────
+
+# >>> the web site
+# The guided set-up of the web site, offered last: scripts/install-web.sh asks its own questions
+# and needs what was installed above (the sre account, the venv, the commands) to make this host
+# a pool host too.  It is a script of its own because a machine that only serves the site needs
+# nothing else of this one.  A set-up that fails is told with the command to run again: the
+# installation of the labs is complete either way.
+web_site_step() {
+    local script="$SCRIPT_DIR/install-web.sh"
+    [[ -f $script ]] && command -v systemctl >/dev/null 2>&1 || return 0
+    hr "The web site"
+    echo "The labs can also be used from a browser: a portal (sre-web) behind a reverse proxy signs"
+    echo "the users in and relays them to the agent (sre-agent) of the host that runs their project."
+    echo "scripts/install-web.sh sets a whole site up on this host: the portal, nginx or Apache, the"
+    echo "certificates and, as you answer, the sign-in with an LDAP directory, a MariaDB database and"
+    echo "the agent of this host; on the host itself or as a Docker Compose stack.  It can be run"
+    echo "later, and again at any time."
+    if confirm "Set the web site up on this host now?" "N"; then
+        bash "$script" || warn "The set-up of the web site did not finish: run '$script' again."
+    else
+        echo "Not now.  Later: $script"
+    fi
+}
+web_site_step
+# <<< the web site

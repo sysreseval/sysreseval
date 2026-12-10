@@ -1,0 +1,68 @@
+# The SRE web site behind Apache 2.4, which authenticates the users itself against the directory
+# (mod_authnz_ldap) and gives the portal their login in the X-Remote-* headers: the proxy mode of
+# web.toml, with ldap_roles = true (the portal reads the role and the group in the directory).
+# The directives are those of scripts/etc/sre-web-apache.conf.
+# Written by scripts/install-web.sh at each of its runs: run it again to change it.
+@LISTEN@
+# The CA the certificate of the directory is checked against.
+LDAPTrustedGlobalCert CA_BASE64 @LDAP_CA@
+LDAPVerifyServerCert On
+
+# Port 80: everything goes to the site.
+<VirtualHost *:80>
+    ServerName @SERVER_NAME@
+    @SERVER_ALIASES@
+    @CA_ALIAS@
+    RedirectMatch permanent "^/(?!sre-ca\.crt$)(.*)$" "@PUBLIC_URL@/$1"
+</VirtualHost>
+
+<VirtualHost *:@PORT@>
+    ServerName @SERVER_NAME@
+    @SERVER_ALIASES@
+    SSLEngine on
+    SSLCertificateFile    @SITE_CERT@
+    SSLCertificateKeyFile @SITE_KEY@
+
+    <Location "/">
+        AuthType Basic
+        AuthName "SRE"
+        AuthBasicProvider ldap
+        AuthLDAPURL @LDAP_URL@
+        @LDAP_BIND@
+        # REMOTE_USER is the value the directory stores, not what the user typed ("Bob" and
+        # "bob" are one account, and the portal keys everything on the exact string).
+        AuthLDAPRemoteUserAttribute @LOGIN_ATTRIBUTE@
+        Require valid-user
+
+        # The identity headers, set again on every request: whatever the browser sent in them is
+        # replaced or removed, so they cannot be forged.
+        RequestHeader set X-Remote-User "expr=%{REMOTE_USER}"
+        RequestHeader unset X-Remote-Name
+        RequestHeader set X-Remote-Name "%{AUTHENTICATE_@FULLNAME@}e" env=AUTHENTICATE_@FULLNAME@
+        RequestHeader unset X-Remote-Email
+        RequestHeader set X-Remote-Email "%{AUTHENTICATE_@MAIL@}e" env=AUTHENTICATE_@MAIL@
+        # never set here: the portal reads the roles and the group in the directory itself
+        RequestHeader unset X-Remote-Groups
+        RequestHeader unset X-Remote-Gid
+        RequestHeader unset X-Remote-Group
+        # The password stays here.
+        RequestHeader unset Authorization
+        RequestHeader set X-Forwarded-Proto "https"
+    </Location>
+
+    # Logout (logout_url = "/apache-logout"): this location knows no user, so the browser gets a
+    # 401, forgets the password it kept and asks once more; cancelling shows the page below.
+    ProxyPass "/apache-logout" !
+    <Location "/apache-logout">
+        AuthBasicProvider file
+        AuthUserFile /dev/null
+        Require valid-user
+        ErrorDocument 401 "<!DOCTYPE html><html><head><meta name='viewport' content='width=device-width, initial-scale=1'><title>SRE</title></head><body style='font-family: sans-serif; max-width: 40em; margin: 3em auto'><h1>Logged out &middot; D&eacute;connect&eacute; &middot; Abgemeldet</h1><p>Your browser asked for a password once more: cancelling that dialog ended the session. <a href='/'>Log in again</a>.</p><p>Votre navigateur a redemand&eacute; un mot de passe&nbsp;: annuler cette demande a mis fin &agrave; la session. <a href='/'>Se reconnecter</a>.</p><p>Ihr Browser hat erneut nach einem Passwort gefragt: Mit dem Abbrechen dieser Abfrage wurde die Sitzung beendet. <a href='/'>Erneut anmelden</a>.</p></body></html>"
+    </Location>
+
+    # The pages, the NDJSON streams of the starts and the WebSockets of the terminals; the Host
+    # header is kept (the portal checks the Origin of its WebSockets against it).
+    ProxyPreserveHost On
+    ProxyPass        "/" "http://@PORTAL@/" upgrade=websocket timeout=3600
+    ProxyPassReverse "/" "http://@PORTAL@/"
+</VirtualHost>

@@ -1,0 +1,33 @@
+# The SRE web site as a Compose stack: the portal, the reverse proxy and, when asked, MariaDB.
+# Every service uses the network of the host (the portal reaches the agents and sends the
+# Wake-on-LAN packets from the address of the host; the portal and the database listen on the
+# loopback only), so the configuration in /etc/sreweb is the one of a site installed on the host.
+# Directories are mounted, never single files or volumes.
+# Written by scripts/install-web.sh at each of its runs: run it again to change it.
+name: @PROJECT@
+services:
+  portal:
+    build:
+      context: @COMPOSE_DIR@
+      dockerfile: Dockerfile.portal
+    image: @PORTAL_IMAGE@
+    network_mode: host
+    restart: unless-stopped
+    user: @PORTAL_IDS@
+    command: @PORTAL_COMMAND@
+    environment:
+      TZ: @TIMEZONE@
+      # the ids above have no entry in the password file of the image: the name is given here
+      # (the MariaDB client asks the name of its user when it is loaded, and fails without one)
+      USER: @PORTAL_USER@
+      LOGNAME: @PORTAL_USER@
+    volumes:
+      @PORTAL_MOUNTS@
+  proxy:
+    image: @PROXY_IMAGE@
+    network_mode: host
+    restart: unless-stopped
+    @PROXY_COMMAND@
+    volumes:
+      @PROXY_MOUNTS@
+  @DATABASE_SERVICE@

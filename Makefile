@@ -411,7 +411,23 @@ images:
 # Web front-end (src/sreweb, web/): translations and the vendored xterm.js
 # ---------------------------------------------------------------------------------------------
 
-.PHONY: web-translations xterm novnc
+.PHONY: web-translations xterm novnc web-venv
+
+# The Python environment of a machine that only serves the web site (scripts/install-web.sh on a
+# checkout without the labs): a venv that sees the Python modules of the system, which come from its
+# packages (python3-aiohttp, python3-aiohttp-jinja2, python3-jinja2, python3-ldap3, python3-pymysql...:
+# those the Debian package sysreseval-web names), so nothing is downloaded and sbin/sre-web finds
+# the venv it activates.  Never made over the venv of the labs (make venv): the marker file says
+# which one venv/ is.  WEB_PYTHON: the Python it is made with (3.11 or later).
+WEB_PYTHON ?= python3
+WEB_VENV_MARKER := ${ROOT_DIR}/venv/.sre-web-venv
+
+web-venv:
+	@if [ -e "${ROOT_DIR}/venv" ] && [ ! -f "$(WEB_VENV_MARKER)" ]; then \
+		echo "ERROR: ${ROOT_DIR}/venv was not made by 'make web-venv' (the venv of the labs?): left as it is"; exit 1; fi
+	rm -rf "${ROOT_DIR}/venv"
+	$(WEB_PYTHON) -m venv --system-site-packages --without-pip "${ROOT_DIR}/venv"
+	touch "$(WEB_VENV_MARKER)"
 
 # The gettext catalog of the web front-end (domain "sreweb", src/sreweb/i18n.py): the strings
 # of the Python sources and of the JavaScript modules are merged into the hand-maintained .po

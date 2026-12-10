@@ -1,0 +1,15 @@
+# The image of the portal (sre-web) of the Compose stack of scripts/install-web.sh: Debian with
+# the Python modules the Debian package sysreseval-web names (its Depends, Recommends and
+# Suggests), and nothing of SysResEval: the checkout is mounted read-only at /opt/sre, so an
+# update of the checkout needs no new image.
+FROM debian:trixie-slim
+RUN apt-get update \
+ && apt-get install -y --no-install-recommends \
+        python3 python3-aiohttp python3-aiohttp-jinja2 python3-yarl python3-jinja2 \
+        python3-ldap3 python3-pymysql python3-zstandard python3-msgpack \
+        ca-certificates tzdata \
+ && rm -rf /var/lib/apt/lists/*
+# the checkout is read-only: no byte code written beside its sources; the log lines as they come
+ENV PYTHONDONTWRITEBYTECODE=1 PYTHONUNBUFFERED=1
+WORKDIR /opt/sre
+CMD ["python3", "-W", "ignore", "/opt/sre/src/sre_web.py"]

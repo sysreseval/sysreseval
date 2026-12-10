@@ -123,6 +123,183 @@ never by a command run as the student; the owner, instructor or not, follows the
 
 ## Installation
 
+### Guided set-up (`scripts/install-web.sh`)
+
+One command sets a whole site up on a machine, from a checkout: the portal, a reverse proxy
+with its certificate and, as you answer, the sign-in with an LDAP directory, a MariaDB database
+and the pool hosts. It asks a few questions, shows a summary, and changes nothing before you
+confirm. The sections below it (*From a checkout*, *Configuration*) describe what it writes, and
+remain the way to set a site up by hand or from the Debian packages, which this script does not
+handle.
+
+```bash
+scripts/install-web.sh                    # the site (as root); again at any time
+scripts/install-web.sh --dry-run          # the same questions, then what would be done
+scripts/install-web.sh add-host NAME ADDRESS [--max-projects N] [--mac MAC] [--power] [--instructors-only] [--renew]
+scripts/install-web.sh agent --bundle NAME.tar    # on a pool host: take the bundle of add-host
+scripts/install-web.sh check              # the checks of the site again (status 1 when one fails)
+scripts/install-web.sh renew-certs [--restart-portal]
+```
+
+The machine may be one that only serves the site: `scripts/install.sh` (the labs, the engines,
+the `sre` account) is not needed there, and the script needs only the Python of the system
+(3.11 or later). On a machine where the labs are installed, `scripts/install.sh` ends by
+offering to run it. It was written for and tested on Debian 13.
+
+**The questions.**
+
+1. *Where the services run*: on the machine itself (`host`: systemd and the packages of the
+   distribution, the default) or as a Docker Compose stack (`compose`). The configuration of the
+   portal is the same in both, in `/etc/sreweb`.
+2. *The name of the site* (a DNS name, or an address) and its port (443).
+3. *How the users sign in*: `anonymous` (every visitor is a student who types a name),
+   `ldap` (the login page of the portal checks the password in a directory), or `apache`
+   (Apache asks the password itself, HTTP Basic checked in the directory, and tells the portal
+   who the user is: the proxy mode of *Authentication by the reverse proxy*). The reverse proxy
+   follows: nginx for the first two, Apache for the third.
+4. With a directory: its URI, the CA of its certificate when it is a private one, the search
+   base, the login attribute, a service account or an anonymous search, how an instructor is
+   recognised (a filter on the entry of the user, or a group) and who the administrators are.
+   One set of answers gives both `[auth.ldap]` of the portal and the `AuthLDAPURL` of Apache.
+   Only an existing directory is used: the script installs none.
+5. *The certificate of the site*: files you give (the key must match, the names and the dates
+   are checked), or a private CA made on the machine (each browser must be told once to trust
+   it: the port 80 of the site gives its certificate at `/sre-ca.crt`, and the summary prints its
+   fingerprint).
+6. *The database* of the History, Archives, Groups and Exams pages: none, MariaDB installed here
+   (the package of the distribution, or a service of the stack), or an existing server.
+7. On a machine that runs the labs: *also a pool host?* Its agent then listens on the loopback
+   and is the first host of the pool.
+8. The languages offered.
+
+A later run offers the answers of the run before (kept in `/etc/sreweb/setup.toml`, which holds
+no password and no token). `--answers FILE` takes them from a file of that form and asks
+nothing; the passwords then come from the environment: `SRE_WEB_SETUP_LDAP_PASSWORD` (the
+service account of the directory), `SRE_WEB_SETUP_DB_PASSWORD` (the account of an existing
+database), and `SRE_WEB_SETUP_TEST_LOGIN` / `SRE_WEB_SETUP_TEST_PASSWORD` for the test below.
+
+**A test login before anything is written.** With a directory, the script asks for a login and
+its password (never stored) and signs in with the code of the portal itself: it shows the name,
+the role, the group and whether the user is an administrator, as the portal will see them.
+While the directory does not confirm the settings, they can be corrected and tried again, and
+the configuration is not written. With the `apache` sign-in, the final checks also sign that
+user in through Apache.
+
+**Whose files.** `/etc/sreweb/web.toml` is yours: the script writes it once, from the example,
+with the keys it manages commented out and `import = ["web.d"]`, and never rewrites it. Its own
+settings go to `/etc/sreweb/web.d/`, written again at each run: `10-site.toml` (listen address,
+`public_url`, trusted proxies, languages), `20-auth.toml`, `30-database.toml`,
+`40-pool-tls.toml`, `50-hosts.toml` and `90-secrets.toml` (the cookie secret, the
+administration token and the passwords: made once, kept afterwards). The agent has the same
+pair: `agent.toml` and `agent.d/10-web-setup.toml`. Your own settings (BigBlueButton, the
+limits, Moodle...) go in `web.toml` or in another file of `web.d`; a key written in both places
+is refused by the portal with the names of the two files, and the script says so before it
+replaces anything. On a machine that already has a `web.toml`, the first run comments out in it
+the keys the script manages (the file of before is kept with the backups below); a value
+written on several lines, which it cannot comment out safely, is refused with its line and is
+yours to move.
+
+**A run changes only what differs, and undoes itself when it fails.** Everything is validated
+before a running service is touched: the configuration is loaded by the code of the portal and
+its files are read as the user `sre-web`, and the reverse proxy tests its own configuration
+(`nginx -t`, `apache2ctl configtest`; in a container of the stack in compose mode). Then the
+files are replaced together, only the services whose files changed are restarted (a restart of
+the portal cuts the open terminals), and the site is asked until it answers. When it does not,
+every file is put back, the services are restarted on them, and the script says whether the
+site answers again as before; the last lines of the log of the portal are shown. The files a
+successful run replaced are kept in `/etc/sreweb/backup/<date>/` (root only: some hold
+secrets). A second run with the same answers writes nothing and restarts nothing.
+
+What stays after a failed first run is what was installed before the configuration: the
+packages, the user `sre-web`, the certificates, and in host mode the database and its account.
+
+**On the machine itself (`host`).** The packages that are missing are named and installed
+through `apt-get` after a confirmation: nginx or apache2, and mariadb-server when asked. The
+portal runs from the checkout as `sre-web.service`. On a machine without the venv of the labs,
+`make web-venv` makes a small one in the checkout, which uses the Python packages of the
+distribution (`python3-aiohttp`, `python3-aiohttp-jinja2`, `python3-jinja2`, and
+`python3-ldap3`, `python3-pymysql`, `python3-zstandard`, `python3-msgpack` as needed): nothing
+is downloaded from PyPI. The site of the reverse proxy is `/etc/nginx/sites-available/sre-web`
+or `/etc/apache2/sites-available/sre-web.conf`. *Where the checkout is* matters, because the
+unit of the portal hides parts of the machine from it:
+
+- under `/home`, `/tmp` or `/var/tmp`: the script adds a drop-in to the unit that shows the
+  checkout to the portal (`BindReadOnlyPaths=`);
+- under `/root`: refused. systemd gives the portal an empty `/root` that only root may enter,
+  so a checkout there cannot be served by the user `sre-web`. Put the checkout elsewhere
+  (`/opt/sre`, `/srv/...`), or use the compose mode, which accepts it;
+- anywhere: every directory above it must let the others in (`chmod o+x`), or the script
+  names the one that does not.
+
+**As a Docker Compose stack (`compose`).** `/etc/sreweb/compose/docker-compose.yml` (project
+`sreweb`) has a service `portal` (an image built on the machine, `sreweb-portal:local`: Debian
+13 with the same Python packages and nothing of SysResEval; the checkout is mounted read-only,
+so an update of the checkout needs no new image), a service `proxy` (`nginx:stable`, or
+`httpd:2.4` with the `apache` sign-in) and, when asked, a service `mariadb` (`mariadb:11.8`, its
+data in the directory `/var/lib/sre-web-db`, its root password in
+`/etc/sreweb/compose/secrets`, root only). The services use the network of the host: the
+portal listens on `127.0.0.1:8450` and the database on `127.0.0.1:3306` as in host mode, the
+portal reaches the agents and sends the Wake-on-LAN packets from the address of the machine.
+Directories are mounted, never volumes, and no container is named `kathara…`: the stack runs
+beside the labs of a Docker host and `sre wipe` leaves it alone (checked with a lab of each
+engine running). On a machine without a Python environment for the portal,
+`/usr/local/sbin/sre-web-tool` is a small script that runs the tool in the container of the
+portal (a command of that name that is not the script's is left as it is). The Compose file is
+written again at each run: run `scripts/install-web.sh` to change the stack, not an editor.
+Changing from one mode to the other is not done by the script; it says what to do by hand.
+A run that fails removes the database it had just created, with its root password; a data
+directory that holds a database whose root password the script does not have is refused, never
+emptied.
+
+**Certificates.** Two private CAs are made, with different names: the one of the *pool*
+(`/etc/sreweb/tls`, the mutual TLS between the portal and the agents of other machines, made at
+the first run so that a remote host can be added later without a restart) and, when asked, the
+one of the *site* (`/etc/sreweb/site-tls`, what the browsers trust). The certificates made
+here last 825 days. `scripts/install-web.sh check` fails 30 days before one ends, and
+`renew-certs` gives the certificate of the site and the client certificate of the portal new
+dates, with the same keys and names; the reverse proxy is reloaded, and the portal, which reads
+its certificate when it starts, is restarted only with `--restart-portal`.
+
+**Pool hosts.** The agent of the machine itself (question 7) listens on `127.0.0.1:8451`
+without TLS. It is offered when the machine has the `sre` account and either the labs in this
+checkout or an agent some other installation brought (a unit `sre-agent.service` that systemd
+knows: its settings alone are written then). When that agent already answers the portal of
+another machine, the script says so, the answer offered is no, and a yes takes it from that
+portal: it gets a new token and listens on the loopback only. For another machine:
+
+```bash
+# on the machine of the portal
+scripts/install-web.sh add-host z01 192.0.2.11 --max-projects 20
+# copy /etc/sreweb/bundles/z01.tar to z01 (scp), then on z01, which runs the labs, from a checkout:
+scripts/install-web.sh agent --bundle z01.tar
+```
+
+`add-host` makes the certificate and the token of the agent, writes its `[[hosts]]` entry in
+`50-hosts.toml` and tells the running portal, which needs no restart. The bundle (root only: it
+holds the key and the token) carries the settings of the agent, which let in the address of the
+portal alone, and its certificate; `agent --bundle` puts them in `agent.d/10-web-setup.toml`
+and `/etc/sreweb/agent-tls`, installs the unit when the machine has none, starts the agent and
+checks that it shows its certificate. An `agent.d` file of yours that sets the same keys
+(`listen`, `token`...) is refused with its name: the agent of a machine answers one portal.
+`add-host NAME ADDRESS --renew` makes a new certificate and bundle for a host already added.
+For a whole classroom at once, see *A whole site at once* below.
+
+**Things to know.**
+
+- *Name the directory by a DNS name*, one its certificate holds. The LDAP library of the portal
+  does not match a certificate against an IP address on Python 3.12 and later: with
+  `ldaps://192.0.2.5` every sign-in fails at the certificate check, even when the certificate
+  lists that address.
+- *The `apache` sign-in on a machine that is also a pool host* is asked to be confirmed, and
+  `ldap` advised instead: the portal trusts the identity headers of whatever speaks to it from
+  the loopback, so somebody with a shell on that machine could pose as anybody.
+- The files Apache reads for the directory are in `/etc/sreweb/apache`: the CA of the directory
+  must be readable by its workers (the directory lets everybody in), the password of the
+  service account is a file of root alone, read when Apache starts.
+- Not done by the script: a directory server, Let's Encrypt, the Debian package layout,
+  a site under a sub-path (`base_path`: the script refuses to write the proxy of one), an
+  uninstall command (the summary and the backups say what was written).
+
 ### From a checkout
 
 `make venv` installs the Python dependencies (`aiohttp`, `jinja2`, `aiohttp-jinja2`, `ldap3`, and
