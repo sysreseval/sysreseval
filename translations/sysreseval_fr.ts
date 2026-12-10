@@ -1023,7 +1023,7 @@
     <message>
         <location filename="../src/sysreseval/start_progress_dialog.py" line="53"/>
         <source>Failed to start project (exit code {code}){detail}.</source>
-        <translation>Démarrage du project impossible (code d&apos;erreur : {code}){detail}.</translation>
+        <translation>Démarrage du projet impossible (code d&apos;erreur : {code}){detail}.</translation>
     </message>
     <message>
         <source>Failed to start project (exit code {code}).</source>
