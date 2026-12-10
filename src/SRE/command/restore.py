@@ -26,8 +26,9 @@ from ..params import SRE
 from ..progress import register_progress_handlers, emit_project_created
 from ..save_archive import DecryptingReader, SavedEntry, derive_key, extract_payload, header_aad, \
     lab_cli_arg_from_lab_name, read_header
-from ..utils import called_by_web_agent, error_quit, in_user_mode, local_save_restore_allowed, log_error, \
-    set_lab_dir_and_import_module, user_not_allowed_in_exam_mode
+from ..utils import NO_LOCAL_RUN, called_by_web_agent, error_quit, in_user_mode, local_run_disabled, \
+    local_save_restore_allowed, log_error, set_lab_dir_and_import_module, student_at_the_host, \
+    user_not_allowed_in_exam_mode
 from ..utils_privileges import drop_privileges_permanently_if_not_needed, drop_privileges_temporarily, \
     gain_privileges, gain_privileges_if_needed, lab_part, lab_part_is_apart, set_sudo_uid_for_username
 from ..wipe import remove_lab_leftovers
@@ -74,7 +75,8 @@ def action_restore():
     # what the web agent restores comes from the saved projects, never from a file of the user
     running_lab_name = do_action_restore(source, register_progress=True, instructor_mode=instructor_mode,
                                          engine=engine,
-                                         from_a_file_of_the_user=in_user_mode() and not called_by_web_agent())
+                                         from_a_file_of_the_user=in_user_mode() and not called_by_web_agent(),
+                                         by_a_student_at_the_host=student_at_the_host())
     if not in_user_mode():
         print(running_lab_name)
 
@@ -102,7 +104,7 @@ def restore_from_store(save_id: str, instructor_mode: bool = False, engine: str 
         reader = store.reader(owner, save_id)
         try:
             return do_action_restore(reader, register_progress=True, instructor_mode=instructor_mode,
-                                     engine=engine)
+                                     engine=engine, by_a_student_at_the_host=student_at_the_host())
         except BaseException:
             # a save the store refuses to give whole (damaged, removed meanwhile) reaches the
             # restore cut short: what the store says is the reason to tell, after the other
@@ -211,15 +213,18 @@ def _remove_machines_left(running_lab_name: str):
 
 
 def do_action_restore(source, register_progress: bool = False, instructor_mode: bool = False,
-                      engine: str | None = None, from_a_file_of_the_user: bool = False) -> str:
+                      engine: str | None = None, from_a_file_of_the_user: bool = False,
+                      by_a_student_at_the_host: bool = False) -> str:
     """Restore the save file read from the binary stream *source*; return the new running lab name.
     *instructor_mode* puts the new project in instructor mode (a save file does not carry it).
     *engine*: the container engine a privileged caller asks for; without one the new project
     gets the first engine of the host that its lab accepts, whatever engine made the save.
     *from_a_file_of_the_user*: the stream is a file a student gives (a user-mode restore from
     stdin that is not the web agent's), which a lab may refuse (``allow_local_save_restore =
-    False``).  A *source* with a ``drain()`` (a saved project of the store) is read to its end
-    and checked before anything is started.
+    False``).  *by_a_student_at_the_host*: the restore is asked by a student at the host itself
+    (`utils.student_at_the_host`), for whom a lab that sets ``disable_local_run`` is refused:
+    the new project would be one started here.  A *source* with a ``drain()`` (a saved project
+    of the store) is read to its end and checked before anything is started.
 
     Everything that imports the lab or runs its code is in `steps` below
     (`utils_privileges.lab_part`): on a host where root is given up before the code of a lab,
@@ -253,6 +258,8 @@ def do_action_restore(source, register_progress: bool = False, instructor_mode: 
                 error_quit("save/restore is not allowed for this lab (set allow_save_restore = True in the lab file)")
             if from_a_file_of_the_user and not local_save_restore_allowed(module_rvlab):
                 error_quit(NO_LOCAL_RESTORE)
+            if by_a_student_at_the_host and local_run_disabled(module_rvlab):
+                error_quit(NO_LOCAL_RUN)
             engine_name = engine_of_new_project(module_rvlab, engine)
             get_engine(engine_name).require_save_restore()
             check_grade_class(module_rvlab, current_srelab_file)

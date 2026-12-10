@@ -10,11 +10,13 @@ import platform
 
 from .. import params, save_store
 from ..params import SRE
-from ..utils import error_quit, get_lab_list_with_titles, in_user_mode, user_not_allowed_in_exam_mode
+from ..utils import error_quit, get_lab_list_with_titles, in_user_mode, student_at_the_host, \
+    user_not_allowed_in_exam_mode
 
 NOT_LISTED = "its lab is not one you can start here"
 OTHER_MACHINE = "it was saved on another kind of machine ({arch})"
 EXAM_SAVE = "it is the save of an exam project"
+WEB_ONLY = "its lab can only be started from the web site"
 LIMIT_REACHED = "the limit of saved projects is reached ({used} of {max}): delete one first"
 
 
@@ -43,19 +45,33 @@ def owner_of_the_call(store, default: str | None = None) -> str:
     return owner
 
 
-def labs_of_the_caller() -> dict:
+class LabsOfTheCaller(dict):
+    """``{lab: title}`` of the labs of the caller's list, and in *web_only* those of them the
+    list says this caller starts from the web site only (``disable_local_run``: a student at
+    the host; empty for everybody else)."""
+    web_only: frozenset = frozenset()
+
+
+def labs_of_the_caller() -> LabsOfTheCaller:
     """``{lab: title}`` of the labs the caller may start here (the exam-only ones too for a
-    privileged caller), the title as ``sre list --with-titles`` gives it."""
-    entries = get_lab_list_with_titles(include_exam_only_labs=not in_user_mode())
-    return {entry[params.lab_list_name_key]: entry.get(params.lab_list_title_key) for entry in entries
-            if entry.get(params.lab_list_kind_key) == 'lab'}
+    privileged caller), the title as ``sre list --with-titles`` gives it; its ``web_only``
+    names the labs of it a student at the host starts from the web site only."""
+    entries = [entry for entry in get_lab_list_with_titles(include_exam_only_labs=not in_user_mode(),
+                                                           for_a_student_at_the_host=student_at_the_host())
+               if entry.get(params.lab_list_kind_key) == params.lab_list_kind_lab]
+    labs = LabsOfTheCaller((entry[params.lab_list_name_key], entry.get(params.lab_list_title_key))
+                           for entry in entries)
+    labs.web_only = frozenset(entry[params.lab_list_name_key] for entry in entries
+                              if entry.get(params.lab_list_disable_local_run_key) is True)
+    return labs
 
 
 def why_not_restorable(store, entry: dict, labs: dict) -> str:
     """Why this caller cannot restore the save *entry* on this host; ``''`` when they can (the
     rules of the web agent, ``save_restore``: the lab in the caller's list — ``sre restore``
     itself accepts the exam-only labs —, the same kind of machine, an exam save for the
-    privileged callers only)."""
+    privileged callers only), and a lab the list of the caller says they start from the web
+    site only (``labs.web_only``; ``sre restore`` reads the lab itself)."""
     keys = store.keys
     if entry[keys.KEY_EXAM] and in_user_mode():
         return EXAM_SAVE
@@ -63,6 +79,8 @@ def why_not_restorable(store, entry: dict, labs: dict) -> str:
         return OTHER_MACHINE.format(arch=entry[keys.KEY_ARCH])
     if not entry[keys.KEY_LAB] or entry[keys.KEY_LAB] not in labs:
         return NOT_LISTED
+    if entry[keys.KEY_LAB] in getattr(labs, 'web_only', ()):
+        return WEB_ONLY
     return ''
 
 

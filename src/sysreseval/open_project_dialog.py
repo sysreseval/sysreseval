@@ -14,13 +14,15 @@ from sysreseval import settings, util
 
 #: The roles of the items of the tree: the raw segment of the path (rebuilt from it for
 #: ``sre start``), the kind of the entry (dir / lab), its arrival index, on a parent the sort
-#: mode its children are placed by, and on a directory (the invisible root item for the top of
-#: the lab directory) the markdown of its README in the user's language, ``''`` without one.
+#: mode its children are placed by, on a directory (the invisible root item for the top of
+#: the lab directory) the markdown of its README in the user's language, ``''`` without one,
+#: and on a lab ``True`` when this user starts it from the web site only (it is not opened here).
 ROLE_SEGMENT = Qt.UserRole
 ROLE_KIND = Qt.UserRole + 1
 ROLE_INDEX = Qt.UserRole + 2
 ROLE_CHILD_SORT = Qt.UserRole + 3
 ROLE_README = Qt.UserRole + 4
+ROLE_WEB_ONLY = Qt.UserRole + 5
 
 #: ``ROLE_KIND`` of a subtitle row (a subtitle of the manual order of a ``titles.json``): no
 #: entry of the lab list, a row of text heading the entries that follow it in their directory.
@@ -44,7 +46,8 @@ DIALOG_SIZE_WITH_README = (640, 720)
 
 
 def _populate_tree(root: QTreeWidgetItem | QTreeWidget, entries: list[dict], lang_priority: list,
-                   save_restore_text: str = '', save_restore_tip: str = ''):
+                   save_restore_text: str = '', save_restore_tip: str = '',
+                   web_only_label: str = '', web_only_tip: str = ''):
     """Build the lab tree from the entries of ``sre list --with-titles``, in their order, the
     display order of the CLI (a directory entry right before its content, the sub-directories of
     a directory before its labs, each group in the ``name`` or ``manual`` order of its
@@ -78,6 +81,12 @@ def _populate_tree(root: QTreeWidgetItem | QTreeWidget, entries: list[dict], lan
     and restored (its ``titles.json`` says so).  *save_restore_text*, the word of the dialog
     for it, is then the text of the third column of its item (``COLUMN_SAVE_RESTORE``), in
     the same colour, with *save_restore_tip* as its tooltip; without that word nothing is set.
+
+    A ``lab`` entry may carry ``"disable_local_run": true``: this user starts the lab from the
+    web site only (its ``titles.json`` says so, and ``sre list`` gives the key to a student at
+    the host alone).  Its item stays in the tree, where it cannot be opened (``_web_only``):
+    greyed, not selectable, labelled *web_only_label* (a text with ``{title}``, the label of
+    the lab) with *web_only_tip* as its tooltip; without those texts the label is unchanged.
     """
     root_item = root.invisibleRootItem() if isinstance(root, QTreeWidget) else root
     muted = QGuiApplication.palette().brush(QPalette.Active, QPalette.PlaceholderText)
@@ -135,6 +144,8 @@ def _populate_tree(root: QTreeWidgetItem | QTreeWidget, entries: list[dict], lan
                     item.setText(COLUMN_SAVE_RESTORE, save_restore_text)
                     item.setForeground(COLUMN_SAVE_RESTORE, muted)
                     item.setToolTip(COLUMN_SAVE_RESTORE, save_restore_tip)
+                if entry.get(params.lab_list_disable_local_run_key) is True:
+                    _web_only(item, web_only_label.format(title=label) if web_only_label else '', web_only_tip)
     _reorder(root_item)
 
 
@@ -167,6 +178,18 @@ def _subtitle_item(text: str, index: int) -> QTreeWidgetItem:
     return item
 
 
+def _web_only(item: QTreeWidgetItem, label: str = '', tip: str = ''):
+    """Make the item of a lab one that is not opened here (a lab this user starts from the web
+    site only): no item flag, so it is drawn greyed, cannot be selected and the arrow keys
+    step over it; *label* in place of its text and *tip* as its tooltip, when given."""
+    item.setData(0, ROLE_WEB_ONLY, True)
+    item.setFlags(Qt.NoItemFlags)
+    if label:
+        item.setText(0, label)
+    if tip:
+        item.setToolTip(0, tip)
+
+
 def _reorder(item: QTreeWidgetItem):
     """Reorder the children of *item* by label when their mode is ``title`` (sub-directories
     first, then the labs), then those of every sub-directory."""
@@ -193,6 +216,11 @@ def _full_path(item: QTreeWidgetItem) -> str:
 def _is_leaf(item: QTreeWidgetItem) -> bool:
     """A lab (a file, or a directory holding srelab.py), never a directory of the tree."""
     return item.data(0, ROLE_KIND) == params.lab_list_kind_lab
+
+
+def _can_open(item: QTreeWidgetItem) -> bool:
+    """A lab this user may start here: never a lab started from the web site only."""
+    return _is_leaf(item) and not item.data(0, ROLE_WEB_ONLY)
 
 
 def _readme_directory(item: QTreeWidgetItem | None) -> QTreeWidgetItem | None:
@@ -309,7 +337,9 @@ class OpenProjectDialog(QDialog):
         self.status_label.hide()
         _populate_tree(self.tree, entries, settings.get_language_priority(),
                        save_restore_text=self.tr("save"),
-                       save_restore_tip=self.tr("This project can be saved, and restored later"))
+                       save_restore_tip=self.tr("This project can be saved, and restored later"),
+                       web_only_label=self.tr("{title} (web site only)"),
+                       web_only_tip=self.tr("This project can only be started from the web site"))
         self.tree.collapseAll()
         if _has_readme(self.tree.invisibleRootItem()):
             self.resize(*DIALOG_SIZE_WITH_README)
@@ -363,16 +393,16 @@ class OpenProjectDialog(QDialog):
 
     def _on_selection_changed(self):
         items = self.tree.selectedItems()
-        self.open_button.setEnabled(bool(items) and _is_leaf(items[0]))
+        self.open_button.setEnabled(bool(items) and _can_open(items[0]))
         self._show_readme(items[0] if items else None)
 
     def _on_double_click(self, item, _column):
-        if _is_leaf(item):
+        if _can_open(item):
             self.accept()
 
     def accept(self):
         items = self.tree.selectedItems()
-        if not items or not _is_leaf(items[0]):
+        if not items or not _can_open(items[0]):
             return
         self.selected_project = _full_path(items[0])
         super().accept()

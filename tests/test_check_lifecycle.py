@@ -345,3 +345,34 @@ class TestTheEnginesALabAccepts:
         captured = capsys.readouterr()
         assert f"FAIL  {said}" in captured.out
         assert "the container_engines attribute of the lab is not a list of container engines" in captured.err
+
+
+class TestALabStartedFromTheWebSiteOnly:
+    """`disable_local_run`: the check says what the lab asks for, and refuses a value that is
+    no boolean (`sre start` reads its truth: a string, "False" too, would disable)."""
+
+    def test_the_check_says_so(self, check_env, capsys):
+        check_env('web_only.py', lambda t: t + '\ndisable_local_run = True\n')
+        action_check()
+        out = capsys.readouterr().out
+        assert ("ok  disable_local_run: students start this lab from the web site only "
+                "(instructors, privileged callers and exams are not concerned)") in out
+        assert "All checks passed." in out and "FAIL" not in out
+
+    @pytest.mark.parametrize('line', ['', 'disable_local_run = False'])
+    def test_nothing_is_said_of_a_lab_that_does_not(self, check_env, capsys, line):
+        check_env('anywhere.py', lambda t: t + f'\n{line}\n')
+        action_check()
+        out = capsys.readouterr().out
+        assert "disable_local_run" not in out and "All checks passed." in out
+
+    @pytest.mark.parametrize('value', ['"False"', '"yes"', '1', '0', 'None'])
+    def test_a_value_that_is_no_boolean(self, check_env, capsys, value):
+        check_env('odd.py', lambda t: t + f'\ndisable_local_run = {value}\n')
+        with pytest.raises(SystemExit) as failure:
+            action_check()
+        assert failure.value.code != 0
+        captured = capsys.readouterr()
+        assert f"FAIL  disable_local_run = {eval(value)!r}: True or False is expected" in captured.out
+        assert "the disable_local_run attribute of the lab is not a boolean" in captured.err
+        assert "All checks passed." not in captured.out

@@ -47,6 +47,12 @@ Environment variables (all optional but the first):
                       has "save_restore": true (their titles.json says their projects may be
                       saved and restored, `sre make-titles`); none by default, and a lab the
                       list does not hold is ignored
+  MOCK_LAB_DISABLE_LOCAL_RUN  JSON list of lab names: the labs students start from the web
+                      site only (their `disable_local_run` attribute).  For a student at the
+                      host (user mode, not run by the web agent: the fake knows no
+                      instructor of the host) their entry of `list --with-titles` has
+                      "disable_local_run": true, and `start` and `restore` refuse them;
+                      nothing changes for any other caller; none by default
   MOCK_LAB_SUBTITLES  JSON {entry name: subtitle} (a text or {language: text}): the "subtitle" key
                       `list --with-titles` gives the first entry of a group of a titles.json in
                       the "manual" mode; the entries of the directory of a named entry are then
@@ -151,6 +157,7 @@ ENV_ENGINES = 'MOCK_ENGINES'
 ENV_LAB_ENGINES = 'MOCK_LAB_ENGINES'
 ENV_LAB_LANGUAGES = 'MOCK_LAB_LANGUAGES'
 ENV_LAB_SAVE_RESTORE = 'MOCK_LAB_SAVE_RESTORE'
+ENV_LAB_DISABLE_LOCAL_RUN = 'MOCK_LAB_DISABLE_LOCAL_RUN'
 ENV_FLAVOR_FORM = 'MOCK_FLAVOR_FORM'
 ENV_FLAVOR_REFUSE = 'MOCK_FLAVOR_REFUSE'
 ENV_FLAVOR_PRESETS = 'MOCK_FLAVOR_PRESETS'
@@ -170,6 +177,7 @@ ENV_SAVE_SIZE = 'MOCK_SAVE_SIZE'   # bytes of the payload of a save
 ENV_SAVE_BREAK = 'MOCK_SAVE_BREAK'  # set: a save fails half-way through its stream
 SAVE_PAYLOAD_SIZE = 1024
 NO_SAVE_RESTORE_MESSAGE = "save/restore is not allowed for this lab (set allow_save_restore = True in the lab file)"
+NO_LOCAL_RUN_MESSAGE = "this lab can only be started from the web site"
 
 #: the environment keys written to MOCK_SRE_LOG (when present in the environment)
 LOGGED_ENV = ('SUDO_USER', 'USER_USERNAME', 'LOGNAME', 'SUDO_COMMAND', 'SRE_IN_RECORDER', 'TERM',
@@ -388,7 +396,8 @@ class Mock:
         names flattened in display order, a directory entry (no title) right before its content,
         the sub-directories of a directory before its labs, each group by name; a lab named by
         MOCK_LAB_WEIGHTS has its "weight", one named by MOCK_LAB_LANGUAGES its "languages", one
-        named by MOCK_LAB_SAVE_RESTORE "save_restore": true; an
+        named by MOCK_LAB_SAVE_RESTORE "save_restore": true, one named by
+        MOCK_LAB_DISABLE_LOCAL_RUN "disable_local_run": true for a student at the host; an
         entry named by MOCK_LAB_SUBTITLES has its "subtitle", and it and its siblings the
         "manual" mode."""
         value = self.env.get(ENV_LAB_WEIGHTS)
@@ -399,6 +408,7 @@ class Mock:
         languages = json.loads(value) if value else {}
         value = self.env.get(ENV_LAB_SAVE_RESTORE)
         savable = set(json.loads(value)) if value else set()
+        web_only = self.labs_without_local_run() if self.student_at_the_host() else set()
         engines = self.lab_engines()
         tree: dict = {}
         for lab in labs:
@@ -424,6 +434,8 @@ class Mock:
                     result[-1]["languages"] = list(languages[prefix + name])
                 if prefix + name in savable:
                     result[-1]["save_restore"] = True
+                if prefix + name in web_only:
+                    result[-1]["disable_local_run"] = True
             return result
 
         def directory(name):
@@ -484,6 +496,22 @@ class Mock:
     def not_allowed_in_exam_mode(self):
         if self.user_mode and os.path.exists(os.path.join(params.sre_pub_dir, params.exam_json_name)):
             error_quit("you're not allowed to run this command in exam mode")
+
+    def student_at_the_host(self) -> bool:
+        """As ``utils.student_at_the_host`` of the real CLI, the instructors of the host apart
+        (the fake knows none): in user mode, and not run by the web agent."""
+        origin = project_origin(self.env, by_sudo=access.launched_by_sudo(self.env, params.sre_exe))
+        return self.user_mode and origin != params.origin_web
+
+    def labs_without_local_run(self) -> set:
+        """The labs students start from the web site only (MOCK_LAB_DISABLE_LOCAL_RUN)."""
+        value = self.env.get(ENV_LAB_DISABLE_LOCAL_RUN)
+        return set(json.loads(value)) if value else set()
+
+    def refuse_local_run(self, lab_cli_arg: str):
+        """As the real `start` and `restore`: such a lab is not started for a student at the host."""
+        if self.student_at_the_host() and lab_cli_arg in self.labs_without_local_run():
+            error_quit(NO_LOCAL_RUN_MESSAGE)
 
     def lab_engines(self) -> dict:
         """``{lab: (engine, ...)}`` of the labs that restrict their engines (MOCK_LAB_ENGINES)."""
@@ -642,6 +670,7 @@ class Mock:
             error_quit("--user and --path options are mutually exclusive")
         if not is_path and args.lab not in self.lab_list(include_exam_only=True):
             error_quit(f"lab '{args.lab}' does not exist")
+        self.refuse_local_run(args.lab)
         engine = self.engine_of_new_project(args.lab, args.engine)
 
         flavor = None
@@ -995,6 +1024,7 @@ class Mock:
             error_quit(f"lab '{lab_cli_arg}' does not exist")
         if self.env.get(ENV_NO_SAVE_RESTORE):
             error_quit(NO_SAVE_RESTORE_MESSAGE)
+        self.refuse_local_run(lab_cli_arg)
         engine = self.engine_of_new_project(lab_cli_arg, args.engine)
         self.room_for_one_more()
         debug_project = bool(header.get(params.save_meta_debug_project)) and not self.user_mode

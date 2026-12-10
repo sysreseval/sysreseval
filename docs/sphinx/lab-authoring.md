@@ -2607,6 +2607,7 @@ Declare these at the top level of `srelab.py` to customize behavior. They are re
 |-----------|------|---------|-------------|
 | `ipv6` | `bool` | `params.default_ipv6` (`None`: Kathara's own setting, off) | If `True`, IPv6 is enabled in every machine (`disable_ipv6=0`, forwarding and `accept_ra=0` set by Kathara); `Machine(ipv6=...)` overrides it per machine. The effective value is written to the `lab.conf` of `sre export`. See [IPv6 labs](#ipv6-labs) |
 | `container_engines` | tuple of names | every engine | The container engines the lab accepts, among `"kathara"` (Docker on the host), `"podman"` and `"kathara-kvm"` (Docker in a virtual machine of the host): `("kathara", "kathara-kvm")` for a lab that needs a machine whose root is root for a kernel (a kernel NFS server, an eBPF program), `("podman",)`, or any other choice. A project of the lab is started with the first engine of the host that is in the list, and refused on a host that allows none of them (see [Both engines on one host](installation.md#podman-engine-rootless-containers)). `sre check` refuses a value that is not a list of engines. Run `sre make-titles` on the directory afterwards: it stores the engines of the labs that restrict them under `"@engines"` of `titles.json`, which is what the web site places a project by. |
+| `disable_local_run` | `bool` | `False` | If `True`, students start the lab **from the web site only**: at a workstation `sre start` refuses it to a student (the lab is greyed in the *Open project* dialog of the GUI), and `sre restore` too. Instructors of the host, privileged callers, the web site and the labs of an exam are not concerned. See [A lab started from the web site only](#a-lab-started-from-the-web-site-only) |
 | `lab_weight` | number | the sum of the weights of the machines | The weight of the lab in the load of a pool host (see [The weight of a lab](#the-weight-of-a-lab)): set it when the machines depend on the flavor (the weight of the largest one), or when the lab cannot be built without Docker |
 | `default_image` | `str` | `params.default_docker_image` | Image of the machines whose spec has no `image` (e.g. `sre_docker_image("base12")`), so that a lab keeps its image when the default of SRE changes. `scripts/keep-images-debian12 [-r] <file_or_dir>...` adds `default_image = sre_docker_image("base12")` to every lab file that does not set it, and replaces the former names `sre_docker_image("init")` / `("base")` and `sre_docker_image()` with `init12` / `base12` |
 
@@ -2829,6 +2830,42 @@ The title of `dns1.py` is one text for every language, so `titles.json` writes i
 ```
 
 Here the projects of `dhcp.py` can be saved, those of `dns1.py` cannot.
+
+### A lab started from the web site only
+
+A lab that sets the module attribute `disable_local_run = True` (`False` when the lab says nothing) is one students start through the web site, never at a workstation with the GUI:
+
+```python
+disable_local_run = True
+```
+
+**Who is refused.** A student at the host itself, which is what the GUI is: `sre` run in user mode through `sre-wrapper`, by a user who is not one of the instructors of the host. For that caller:
+
+- `sre start` ends with `this lab can only be started from the web site`, before anything is created;
+- `sre restore` ends the same way, from a file as from the saved projects (`--store`): the new project would be one started at the workstation. In the list of the saved projects (**File → Restore Project**) a save of such a lab is greyed, with that reason.
+
+**Who is not concerned.**
+
+- A **privileged caller**: `sre start <lab>` run by root.
+- An **instructor of the host**: a member of `admin_uids` / `admin_gids` of `params.py`, the users allowed the instructors' commands. Their GUI lists and starts the lab like any other.
+- The **web site**: a project started from the portal, by a student or by an instructor, on any host of the pool. The web agent names itself to `sre`, and a student cannot do the same from a workstation: what the environment says is ignored when sudo ran the command.
+- The **labs of an exam**: `sre pre-start-exam` starts the labs `exam.json` lists whatever they say, at a workstation too. Whoever set the exam chose them.
+
+The option is about who **starts** a project, not about where it is used. A project of such a lab that runs on the workstation a student sits at (started from the web site and placed there by the portal, or started by root) shows in their GUI like any other project they may open, with its terminals, its questions and its evaluation.
+
+**In the *Open project* dialog** such a lab stays in the tree, greyed, with *(web site only)* after its title (« site web uniquement », „nur Website“) and a tooltip; it cannot be selected and the arrow keys step over it. The dialog knows it from `sre list --with-titles`, which gives the lab `"disable_local_run": true` in the list of a student at the host, and to nobody else. Like the details above, the list reads it in the `titles.json` of the directory, where `sre make-titles` stores the labs that set the attribute under the option `"@disable_local_run"`, each with `true` (computed at every run, never written by hand):
+
+```json
+{
+  "@disable_local_run": {"kubernetes.py": true},
+  "dns1.py": "DNS 1",
+  "kubernetes.py": "Kubernetes"
+}
+```
+
+So run `sre make-titles` on the directory when a lab starts or stops setting the attribute. Until then, and in a directory without `titles.json`, the lab is listed like the others and refused when the student starts it, with the message above: `sre start` reads the lab itself, and is the rule.
+
+`sre check` says that the lab is started from the web site only, and fails on a value that is neither `True` nor `False` (`sre start` reads the truth of the value: a string, `"False"` too, would disable).
 
 ### The order of a directory: `"@sort"`
 

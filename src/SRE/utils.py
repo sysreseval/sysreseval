@@ -70,6 +70,30 @@ def local_save_restore_allowed(module_rvlab) -> bool:
     return bool(getattr(module_rvlab, params.allow_local_save_restore_attribute, True))
 
 
+#: what a student at the host is told for a lab that sets disable_local_run = True
+NO_LOCAL_RUN = "this lab can only be started from the web site"
+
+
+def local_run_disabled(module_rvlab) -> bool:
+    """The lab is one students start from the web site only (``disable_local_run``, false
+    unless the lab says otherwise): never at the host itself, see `student_at_the_host`."""
+    return bool(getattr(module_rvlab, params.disable_local_run_attribute, False))
+
+
+def student_at_the_host() -> bool:
+    """This command runs for a student at the host itself (the Qt GUI through ``sre-wrapper``):
+    in user mode, not for the web agent (a browser user: `called_by_web_agent`), and not for one
+    of the instructors of the host (``params.admin_uids`` / ``params.admin_gids``; a login the
+    host does not know is no instructor).  The callers a lab that sets ``disable_local_run``
+    is not started for; a privileged caller and the web agent's privileged calls are in neither
+    case.  To be asked before the code of a lab runs."""
+    if not in_user_mode() or called_by_web_agent():
+        return False
+    from .save_store import is_instructor   # (that module imports save_archive, which imports this one)
+    username = SRE.username
+    return not (isinstance(username, str) and username != '' and is_instructor(username))
+
+
 def exam_mode_is_on():
     exam_path = Path(params.sre_pub_dir) / params.exam_json_name
     return exam_path.exists()
@@ -604,8 +628,18 @@ def _save_restore_of(titles: dict, local_name: str):
     return True if isinstance(marks, dict) and marks.get(local_name) is True else None
 
 
+def _disable_local_run_of(titles: dict, local_name: str):
+    """``True`` when a ``titles.json`` dict says the lab *local_name* is one students start from
+    the web site only (its ``params.titles_disable_local_run_key`` option, written by
+    ``sre make-titles`` for the labs that set ``disable_local_run``); ``None`` when the file
+    does not say so, or holds something else than ``true`` there.  For the lab picker of the
+    host, which greys such a lab: ``sre start`` and ``sre restore`` read the lab itself."""
+    marks = titles.get(params.titles_disable_local_run_key)
+    return True if isinstance(marks, dict) and marks.get(local_name) is True else None
+
+
 def _lab_list_entry(name: str, title, kind: str, mode: str, weight=None, engines=None, languages=None,
-                    save_restore=None) -> dict:
+                    save_restore=None, disable_local_run=None) -> dict:
     entry = {params.lab_list_name_key: name, params.lab_list_title_key: title,
              params.lab_list_kind_key: kind, params.lab_list_sort_key: mode}
     if weight is not None:
@@ -616,6 +650,8 @@ def _lab_list_entry(name: str, title, kind: str, mode: str, weight=None, engines
         entry[params.lab_list_languages_key] = languages
     if save_restore is True:
         entry[params.lab_list_save_restore_key] = True
+    if disable_local_run is True:
+        entry[params.lab_list_disable_local_run_key] = True
     return entry
 
 
@@ -659,7 +695,7 @@ def load_readmes(dirpath: str) -> dict:
     return readmes
 
 
-def get_lab_list_with_titles(include_exam_only_labs=False, with_readmes=False):
+def get_lab_list_with_titles(include_exam_only_labs=False, with_readmes=False, for_a_student_at_the_host=False):
     """Walk the lab directory and return its tree flattened in display order: one
     ``{"name": rel_path, "title": dict|str|None, "kind": "dir"|"lab", "sort": mode}`` per entry,
     a ``lab`` entry also having ``"weight": number`` when the ``titles.json`` of its directory
@@ -669,6 +705,12 @@ def get_lab_list_with_titles(include_exam_only_labs=False, with_readmes=False):
     ``"save_restore": true`` when the file says its projects may be saved and restored
     (``params.titles_save_restore_key``, computed the same way; never ``false``: the key is
     absent for the other labs).
+
+    With *for_a_student_at_the_host* (the list of a caller `student_at_the_host` is true for), a
+    ``lab`` entry also has ``"disable_local_run": true`` when the file says the lab is started
+    from the web site only (``params.titles_disable_local_run_key``, computed the same way): a
+    lab this caller cannot start here.  Every other caller may start it, and gets the list
+    without that key.
 
     A directory (``kind`` ``dir``, listed only when a lab lies below) comes right before its
     content; the sub-directories of a directory come before its labs (a directory lab is a
@@ -720,7 +762,9 @@ def get_lab_list_with_titles(include_exam_only_labs=False, with_readmes=False):
                                               params.lab_list_kind_lab, mode, weight=_weight_of(titles, name),
                                               engines=_engines_of(titles, name),
                                               languages=_languages_of(titles, name),
-                                              save_restore=_save_restore_of(titles, name)))
+                                              save_restore=_save_restore_of(titles, name),
+                                              disable_local_run=(_disable_local_run_of(titles, name)
+                                                                 if for_a_student_at_the_host else None)))
             if subtitle is not None and len(result) > first:
                 result[first][params.lab_list_subtitle_key] = subtitle
         return result

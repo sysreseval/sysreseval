@@ -85,6 +85,10 @@ browser ──HTTPS──► sre-web (the portal) ──HTTP + token──► sr
   though: with `[pool] capacity = "resources"` a host is judged by its free memory and its
   processors against what a project of each lab costs, not by its number of projects (*The load
   of a host* in *A pool of virtual machines*).
+- A lab may be one students start from the web site only (`disable_local_run = True` in the lab
+  file): the GUI of a workstation then greys it and `sre start` refuses it there to a student,
+  while the Open page lists and starts it like any other lab, on any host of the pool (*A lab
+  started from the web site only* in [Lab Authoring](lab-authoring.md)).
 - The lab list of the Open page comes from one host, the one a new project of the user would
   go to (every host of a pool serves the same lab tree; the next candidate is asked when it
   fails), and is kept `labs_cache_ttl` seconds (`60`) per role, since the reserved hosts are

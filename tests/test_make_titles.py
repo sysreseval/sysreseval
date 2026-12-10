@@ -1036,3 +1036,142 @@ class TestShippedSaveRestore:
             pytest.skip(f"no {path}")
         assert _read_titles(path).get(params.titles_save_restore_key), \
             "lab/sre/titles.json marks no lab as savable: run `sre make-titles` on it"
+
+
+# ---------------------------------------------------------------------------------------------
+# the labs students start from the web site only
+# ---------------------------------------------------------------------------------------------
+
+_WEB_ONLY = f'{params.disable_local_run_attribute} = True\n'
+
+
+def _disable_local_run(directory, name: str = 'titles.json'):
+    return _read_titles(Path(directory) / name).get(params.titles_disable_local_run_key)
+
+
+class TestDisableLocalRun:
+    """`sre make-titles` stores, under the "@disable_local_run" option of titles.json, the labs
+    students start from the web site only (`disable_local_run = True`): what `sre list
+    --with-titles` gives the lab picker of the host, which greys them for a student."""
+
+    @pytest.fixture(autouse=True)
+    def _table(self, monkeypatch):
+        monkeypatch.setattr(params, 'default_machine_weight', 1.0)
+        monkeypatch.setattr(params, 'image_weights', {})
+
+    def test_only_the_labs_that_say_so(self, tmp_lab_dir):
+        _write(tmp_lab_dir / 'a.py', _lab(head=_WEB_ONLY))
+        _write(tmp_lab_dir / 'b.py', _lab())                                                # says nothing: False
+        _write(tmp_lab_dir / 'c.py', _lab(head=f'{params.disable_local_run_attribute} = False\n'))
+        _write(tmp_lab_dir / 'd.py', _lab(head=f'{params.disable_local_run_attribute} = 1\n'))  # read as `sre start` does
+        _make(tmp_lab_dir)
+        assert _disable_local_run(tmp_lab_dir) == {"a.py": True, "d.py": True}
+
+    def test_no_option_without_such_a_lab(self, tmp_lab_dir):
+        _write(tmp_lab_dir / 'a.py', _lab(head='title = "A"\n'))
+        _make(tmp_lab_dir)
+        titles = _read_titles(tmp_lab_dir / 'titles.json')
+        assert params.titles_disable_local_run_key not in titles and titles["a.py"] == "A"
+
+    def test_a_module_that_is_no_lab(self, tmp_lab_dir):
+        """A helper module of the lab tree (no `Data`, no `NetScheme`) starts no project."""
+        _write(tmp_lab_dir / 'helper.py', 'title = "Helper"\n' + _WEB_ONLY)
+        _make(tmp_lab_dir)
+        assert _read_titles(tmp_lab_dir / 'titles.json') == {"helper.py": "Helper"}
+
+    def test_a_lab_that_cannot_be_built(self, tmp_lab_dir, capsys):
+        """The attribute is read from the module: no build of the lab is needed."""
+        _write(tmp_lab_dir / 'a.py', _lab(head=_WEB_ONLY).replace('return cls(value=42)',
+                                                                  'raise RuntimeError("no generation here")'))
+        _make(tmp_lab_dir)
+        assert _disable_local_run(tmp_lab_dir) == {"a.py": True}
+        assert "no weight for" in capsys.readouterr().err
+
+    def test_written_last_of_the_computed_options(self, tmp_lab_dir):
+        _write(tmp_lab_dir / 'a.py', _lab(head='title = "A"\ncontainer_engines = ("kathara",)\n' + _WEB_ONLY))
+        (tmp_lab_dir / 'titles.json').write_text(json.dumps({"@sort": "manual", "a.py": "A"}))
+        _make(tmp_lab_dir)
+        assert list(_read_titles(tmp_lab_dir / 'titles.json')) == [
+            "@sort", "@weights", "@engines", "@languages", "@save_restore", "@disable_local_run", "a.py"]
+
+    def test_the_option_of_the_file_is_replaced(self, tmp_lab_dir):
+        """Computed, never written by hand: a lab that no longer says so, a lab that is gone and
+        a value that is no `true` leave the file; the other options stay."""
+        _write(tmp_lab_dir / 'a.py', _lab(head=_WEB_ONLY))
+        _write(tmp_lab_dir / 'b.py', _lab())
+        (tmp_lab_dir / 'titles.json').write_text(json.dumps({
+            "@sort": "manual", "@disable_local_run": {"b.py": True, "gone.py": True, "a.py": "yes"},
+            "b.py": "Hand B", "a.py": "Hand A"}))
+        _make(tmp_lab_dir)
+        titles = _read_titles(tmp_lab_dir / 'titles.json')
+        assert titles["@disable_local_run"] == {"a.py": True}
+        assert titles["@sort"] == "manual" and [titles["b.py"], titles["a.py"]] == ["Hand B", "Hand A"]
+        assert [key for key in titles if not key.startswith('@')] == ["b.py", "a.py"]
+
+    def test_the_option_goes_with_the_last_such_lab(self, tmp_lab_dir):
+        _write(tmp_lab_dir / 'b.py', 'title = "B"\n')
+        (tmp_lab_dir / 'titles.json').write_text(json.dumps({"@disable_local_run": {"gone.py": True}, "b.py": "B"}))
+        _make(tmp_lab_dir)
+        assert _read_titles(tmp_lab_dir / 'titles.json') == {"b.py": "B"}
+
+    def test_a_lab_in_a_directory(self, tmp_lab_dir):
+        _write(tmp_lab_dir / 'tp' / 'srelab.py', _lab(head='title = "TP"\n' + _WEB_ONLY))
+        _make(tmp_lab_dir)
+        assert _disable_local_run(tmp_lab_dir) == {"tp": True}
+
+    def test_recursive_each_directory_has_its_own(self, tmp_lab_dir):
+        _write(tmp_lab_dir / 'a.py', _lab(head=_WEB_ONLY))
+        _write(tmp_lab_dir / 's4' / 'b.py', _lab(head=_WEB_ONLY))
+        _write(tmp_lab_dir / 's5' / 'c.py', _lab())
+        _make(tmp_lab_dir, recursive=True)
+        assert _disable_local_run(tmp_lab_dir) == {"a.py": True}
+        assert _disable_local_run(tmp_lab_dir / 's4') == {"b.py": True}
+        assert _disable_local_run(tmp_lab_dir / 's5') is None
+
+    def test_output_file(self, tmp_lab_dir, tmp_path):
+        _write(tmp_lab_dir / 'a.py', _lab(head=_WEB_ONLY))
+        out = tmp_path / 'elsewhere.json'
+        _make(tmp_lab_dir, output_file=str(out))
+        assert _disable_local_run(out.parent, out.name) == {"a.py": True}
+        assert not (tmp_lab_dir / 'titles.json').exists()
+
+    def test_the_lab_list_of_a_student_at_the_host_carries_the_mark(self, tmp_lab_dir):
+        _write(tmp_lab_dir / 'a.py', _lab(head='title = "A"\n' + _WEB_ONLY))
+        _write(tmp_lab_dir / 'b.py', _lab(head='title = "B"\n'))
+        _write(tmp_lab_dir / 's4' / 'x.py', _lab(head=_WEB_ONLY))
+        _make(tmp_lab_dir, recursive=True)
+        utils._titles_cache.clear()
+        entries = {e['name']: e for e in get_lab_list_with_titles(for_a_student_at_the_host=True)}
+        assert entries['a.py'] == {'name': 'a.py', 'title': 'A', 'kind': 'lab', 'sort': 'name', 'weight': 2,
+                                   'languages': ['en'], 'save_restore': True, 'disable_local_run': True}
+        assert entries['s4/x.py']['disable_local_run'] is True
+        assert 'disable_local_run' not in entries['b.py'] and 'disable_local_run' not in entries['s4']
+        # ... and of nobody else
+        assert not any('disable_local_run' in e for e in get_lab_list_with_titles())
+
+
+class TestShippedDisableLocalRun:
+    """The marks committed with the shipped labs are those `sre make-titles` computes: a lab
+    that starts or stops setting `disable_local_run` asks for a new run of `sre make-titles
+    <directory>` on the directories named here.  Both ways for the labs a file lists (a mark
+    missing or left behind fails); a lab the file does not list yet (a new one) is no failure:
+    the picker of the host greys nothing for it until the next run, and `sre start` still
+    refuses it."""
+
+    def test_the_stored_marks_are_not_stale(self, tmp_path):
+        files = sorted(SHIPPED_LABS.rglob(params.titles_file_name)) if SHIPPED_LABS.is_dir() else []
+        if not files:
+            pytest.skip(f"no titles.json readable under {SHIPPED_LABS}")
+        stale = {}
+        for number, path in enumerate(files):
+            out = tmp_path / f'{number}.json'
+            action_make_titles(str(path.parent), output_file=str(out), recursive=False)
+            titles = _read_titles(path)
+            stored = titles.get(params.titles_disable_local_run_key, {})
+            computed = _read_titles(out).get(params.titles_disable_local_run_key, {})
+            listed = {name for name in titles if not name.startswith(params.titles_reserved_prefix)}
+            changed = {name: (stored.get(name), computed.get(name)) for name in sorted(set(stored) | set(computed))
+                       if stored.get(name) != computed.get(name) and (name in stored or name in listed)}
+            if changed:
+                stale[str(path.parent.relative_to(SHIPPED_LABS.parent.parent))] = changed
+        assert not stale, f"web-only marks (stored, computed) to refresh with `sre make-titles`: {stale}"

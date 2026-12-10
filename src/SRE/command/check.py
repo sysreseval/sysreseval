@@ -5,7 +5,7 @@ from pathlib import Path
 from .. import params
 from ..params import SRE
 from ..utils import (user_not_allowed, error_quit, generate_default_data, offline_net_scheme,
-                     normalized_weight, declared_lab_weight, local_save_restore_allowed)
+                     normalized_weight, declared_lab_weight, local_save_restore_allowed, local_run_disabled)
 from ..common import TranslatedText
 from ..engine.choice import lab_engines
 from ..informations import resolve_informations, resolve_text, outline
@@ -178,6 +178,15 @@ def action_check():
         error_quit(f"the {params.lab_engines_attribute} attribute of the lab is not a list of container engines")
     if engines is not None:
         _ok(f"{params.lab_engines_attribute}: a project of this lab runs with {' or '.join(engines)} only")
+    if hasattr(module, params.disable_local_run_attribute):
+        # a value that is no bool is read as true or false by its truth: "False" would disable
+        if not isinstance(getattr(module, params.disable_local_run_attribute), bool):
+            _fail(f"{params.disable_local_run_attribute} = "
+                  f"{getattr(module, params.disable_local_run_attribute)!r}: True or False is expected")
+            error_quit(f"the {params.disable_local_run_attribute} attribute of the lab is not a boolean")
+        if local_run_disabled(module):
+            _ok(f"{params.disable_local_run_attribute}: students start this lab from the web site only "
+                f"(instructors, privileged callers and exams are not concerned)")
 
     # ── Step 2: generate Data ─────────────────────────────────────────
     print(f"\n[ 2/{total_steps} ] Calling Data.generate() …")

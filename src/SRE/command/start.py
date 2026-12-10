@@ -17,8 +17,8 @@ from ..origin import project_origin, write_origin
 from ..params import SRE
 from ..progress import register_progress_handlers, emit_project_created, emit_pull
 
-from ..utils import declared_lab_weight, error_quit, in_user_mode, log_error, set_lab_dir_and_import_module, \
-    should_record_sessions, user_not_allowed_in_exam_mode
+from ..utils import NO_LOCAL_RUN, declared_lab_weight, error_quit, in_user_mode, local_run_disabled, log_error, \
+    set_lab_dir_and_import_module, should_record_sessions, student_at_the_host, user_not_allowed_in_exam_mode
 from ..utils_privileges import drop_privileges_permanently, gain_privileges_if_needed, \
     drop_privileges_permanently_if_not_needed, set_sudo_uid_for_username, drop_privileges_temporarily, \
     gain_privileges
@@ -118,23 +118,32 @@ def action_start():
         # SRE_XAUTH_COOKIE pipeline (lib_sre._resolve_xauth_cookie) picks it up.
         os.environ[params.sre_xauth_cookie_env_variable] = cookie
     user_not_allowed_in_exam_mode()
+    # asked before the lab is imported: a lab may be one students start from the web site only
+    by_a_student = student_at_the_host()
     treat_as_path = (hasattr(SRE.args, 'path') and SRE.args.path) or debug_project
     if treat_as_path:
         if SRE.args.user is True:
             error_quit("--user and --path options are mutually exclusive")
         do_action_start(lab_cli_arg=SRE.args.lab, lab_cli_arg_is_path=True, data_file=SRE.args.data,
-                        register_progress=True, instructor_mode=instructor_mode, engine=engine)
+                        register_progress=True, instructor_mode=instructor_mode, engine=engine,
+                        by_a_student_at_the_host=by_a_student)
     else:
         do_action_start(lab_cli_arg=SRE.args.lab, lab_cli_arg_is_path=False, data_file=SRE.args.data,
-                        register_progress=True, instructor_mode=instructor_mode, engine=engine)
+                        register_progress=True, instructor_mode=instructor_mode, engine=engine,
+                        by_a_student_at_the_host=by_a_student)
 
 
 def do_action_start(lab_cli_arg, lab_cli_arg_is_path=False,
                     data_file=None, register_progress=False, flavor_name=None,
                     multi_project : bool = False, skip_flavor_form_at_startup: bool = False,
-                    instructor_mode: bool = False, engine: str | None = None):
+                    instructor_mode: bool = False, engine: str | None = None,
+                    by_a_student_at_the_host: bool = False):
     """*engine*: the container engine a privileged caller asks for (`--engine`); without one
-    the project gets the first engine of the host that its lab accepts."""
+    the project gets the first engine of the host that its lab accepts.
+    *by_a_student_at_the_host*: the start is asked by a student at the host itself
+    (`utils.student_at_the_host`, what `sre start` passes), for whom a lab that sets
+    ``disable_local_run`` is refused.  The labs of an exam are started without it
+    (`sre pre-start-exam`): whoever set the exam chose them."""
     if lab_cli_arg_is_path:
         module_rvlab, lab_name, _, current_srelab_file = set_lab_dir_and_import_module(start_projet=True,
                                                                                        lab_cli_arg=None,
@@ -143,7 +152,10 @@ def do_action_start(lab_cli_arg, lab_cli_arg_is_path=False,
         module_rvlab, lab_name, _, current_srelab_file = set_lab_dir_and_import_module(start_projet=True,
                                                                                        lab_cli_arg=lab_cli_arg,
                                                                                        path=None)
-    # before anything is asked or created: a lab no engine of this host can run is refused here
+    # before anything is asked or created: a lab students start from the web site only, and a
+    # lab no engine of this host can run, are refused here
+    if by_a_student_at_the_host and local_run_disabled(module_rvlab):
+        error_quit(NO_LOCAL_RUN)
     engine = engine_of_new_project(module_rvlab, engine)
 
     # --- Flavor handling ---

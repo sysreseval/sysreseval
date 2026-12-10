@@ -803,6 +803,10 @@ titles_languages_key = "@languages"
 # labs that set allow_save_restore), computed by `sre make-titles` like the weights and never
 # written by hand
 titles_save_restore_key = "@save_restore"
+# The labs of a directory that students start from the web site only ({local name: true}, only
+# the labs that set disable_local_run), computed by `sre make-titles` like the weights and never
+# written by hand
+titles_disable_local_run_key = "@disable_local_run"
 language_code_pattern = r"[a-z]{2,3}(?:[-_][A-Za-z0-9]{2,8})?"   # a language code as stored there: fr, en, pt-BR
 lab_weight_attribute = "lab_weight"  # the module attribute of a lab that sets its weight itself
 lab_weight_decimals = 2             # a stored weight is rounded to this many decimals
@@ -815,6 +819,9 @@ lab_list_weight_key = "weight"      # the weight of a "lab" entry, when titles.j
 lab_list_engines_key = "engines"    # the engines a "lab" entry accepts, when titles.json restricts them
 lab_list_languages_key = "languages"  # the languages a "lab" entry exists in, when titles.json tells them
 lab_list_save_restore_key = "save_restore"  # true on a "lab" entry whose projects may be saved and restored, when titles.json tells it
+# true on a "lab" entry the caller cannot start on this host, when titles.json tells it: given to a
+# student at the host alone (never to the web agent, an instructor or a privileged caller)
+lab_list_disable_local_run_key = "disable_local_run"
 lab_list_subtitle_key = "subtitle"  # the subtitle shown right before the entry (the first one shown of its group)
 lab_list_kind_dir = "dir"
 lab_list_kind_lab = "lab"
@@ -1006,6 +1013,9 @@ saves_size_keyword = "size"
 # Lab attribute (True when the lab does not set it; read only with allow_save_restore): students may save the lab
 # to a file of theirs and restore it from one.  False: only into the saved projects above, which they cannot write.
 allow_local_save_restore_attribute = "allow_local_save_restore"
+# Lab attribute (False when the lab does not set it): True = a student starts the lab from the web site only,
+# never at the host itself (the Qt GUI).  Instructors, privileged callers and the labs of an exam are not concerned.
+disable_local_run_attribute = "disable_local_run"
 
 self_grade_timestamp_dir = sre_pub_dir + "/last_self_grades"
 

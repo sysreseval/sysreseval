@@ -289,6 +289,41 @@ class TestList:
         assert [{k: v for k, v in entry.items() if k != 'save_restore'} for entry in data] == plain
         assert json.loads(run_mock(pub, 'list', extra_env=env).stdout) == ['sre/dhcp.py', 's4/tp_ssh']
 
+    def test_disable_local_run(self, pub):
+        """MOCK_LAB_DISABLE_LOCAL_RUN: the labs students start from the web site only, like the
+        real CLI: for a student at the host (user mode, not run by the web agent) their entry of
+        `list --with-titles` has "disable_local_run": true and `start` / `restore` refuse them;
+        nothing changes for the web agent nor for a privileged caller."""
+        refusal = b"sre: this lab can only be started from the web site"
+        env = {'MOCK_LAB_DISABLE_LOCAL_RUN': json.dumps(['sre/dhcp.py', 'sre', 'gone.py'])}
+        web = {**env, 'SRE_ORIGIN': 'web'}
+        plain = json.loads(run_mock(pub, 'list', '--with-titles').stdout)
+        assert all('disable_local_run' not in entry for entry in plain)
+        # a student at the host
+        data = json.loads(run_mock(pub, 'list', '--with-titles', extra_env=env).stdout)
+        assert {entry['name']: entry.get('disable_local_run') for entry in data} == {
+            's4': None, 's4/tp_ssh': None, 'sre': None, 'sre/dhcp.py': True}
+        assert [{k: v for k, v in entry.items() if k != 'disable_local_run'} for entry in data] == plain
+        assert json.loads(run_mock(pub, 'list', extra_env=env).stdout) == ['sre/dhcp.py', 's4/tp_ssh']
+        completed = run_mock(pub, 'start', FIRST_LAB, extra_env=env)
+        assert completed.returncode == 1 and completed.stderr.strip() == refusal and events(completed) == []
+        start_project(pub, 's4/tp_ssh', extra_env=env)          # a lab that is not named starts
+        # the web agent for a browser user, and a privileged caller
+        assert json.loads(run_mock(pub, 'list', '--with-titles', extra_env=web).stdout) == plain
+        assert json.loads(run_mock(pub, 'list', '--with-titles', user=False, extra_env=env).stdout) == plain
+        running_lab_name = start_project(pub, FIRST_LAB, extra_env=web)
+        start_project(pub, FIRST_LAB, user=False, extra_env=env)
+        # a save of such a project: restored by the web agent, not by a student at the host
+        saved = run_mock(pub, 'save', running_lab_name, extra_env=web).stdout
+        assert saved.startswith(params.save_file_magic)
+        completed = run_mock(pub, 'restore', params.save_stdio_arg, input=saved, extra_env=env)
+        assert completed.returncode == 1 and completed.stderr.strip() == refusal and events(completed) == []
+        assert run_mock(pub, 'restore', params.save_stdio_arg, input=saved, extra_env=web).returncode == 0
+        # sudo ran the command: what the environment says of the origin is the student's
+        claimed = {**web, 'SUDO_COMMAND': f'{params.sre_exe} --user start {FIRST_LAB}'}
+        completed = run_mock(pub, 'start', FIRST_LAB, extra_env=claimed)
+        assert completed.returncode == 1 and completed.stderr.strip() == refusal
+
     def test_subtitles(self, pub):
         """MOCK_LAB_SUBTITLES: the "subtitle" `list --with-titles` gives the first entry of a
         group of a titles.json in the manual mode, like the real CLI: the entry named has it,

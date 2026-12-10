@@ -322,6 +322,36 @@ class TestLabTree:
         assert [(e["name"], e.get("save_restore")) for e in get_lab_list_with_titles()] == [
             ("b.py", None), ("a.py", True)]
 
+    def test_the_labs_started_from_the_web_site_only(self, tmp_lab_dir):
+        """The "@disable_local_run" option of a titles.json (`sre make-titles`) gives the labs
+        students start from the web site only `disable_local_run: true`, in the list of a student
+        at the host alone: the lab entries only, and only those whose value is `true` itself."""
+        _touch(tmp_lab_dir, 'a.py', 'b.py', 'c.py', 'd.py', 'e.py', 'f.py', 's4/x.py', 's4/tp/srelab.py')
+        _titles(tmp_lab_dir, '', {"@disable_local_run": {"a.py": True, "b.py": False, "c.py": 1, "d.py": "true",
+                                                         "e.py": None, "s4": True, "ghost.py": True},
+                                  "a.py": "A"})
+        _titles(tmp_lab_dir, 's4', {"@disable_local_run": {"tp": True}})
+        entries = {e["name"]: e for e in get_lab_list_with_titles(for_a_student_at_the_host=True)}
+        assert entries['a.py'] == {"name": "a.py", "title": "A", "kind": "lab", "sort": "name",
+                                   "disable_local_run": True}
+        assert entries['s4/tp']["disable_local_run"] is True
+        # not `true`; no entry; a directory; a lab of another directory
+        for name in ('b.py', 'c.py', 'd.py', 'e.py', 'f.py', 's4', 's4/x.py'):
+            assert params.lab_list_disable_local_run_key not in entries[name], name
+        assert 'ghost.py' not in entries
+        # any other caller may start them: the list of before, entry for entry
+        others = get_lab_list_with_titles()
+        assert [e["name"] for e in others] == list(entries)
+        assert not any(params.lab_list_disable_local_run_key in e for e in others)
+        assert {e["name"]: e for e in others}['a.py'] == {"name": "a.py", "title": "A", "kind": "lab", "sort": "name"}
+
+    @pytest.mark.parametrize('marks', [None, 7, True, "a.py", ["a.py"], {"a.py": {"a.py": True}}])
+    def test_a_disable_local_run_option_that_is_not_a_table_is_ignored(self, tmp_lab_dir, marks):
+        _touch(tmp_lab_dir, 'a.py')
+        _titles(tmp_lab_dir, '', {"@disable_local_run": marks})
+        assert get_lab_list_with_titles(for_a_student_at_the_host=True) == [
+            {"name": "a.py", "title": None, "kind": "lab", "sort": "name"}]
+
     def test_no_weight_without_the_option(self, tmp_lab_dir):
         _touch(tmp_lab_dir, 'a.py', 'b.py')
         _titles(tmp_lab_dir, '', {"a.py": "A"})
@@ -588,6 +618,45 @@ class TestActionList:
             action_list()
         assert e.value.code == 0 and json.loads(capsys.readouterr().out) == ['s4/c.py']
 
+
+    def test_only_a_student_at_the_host_reads_the_labs_started_from_the_web_site_only(
+            self, tmp_lab_dir, mock_sre_args, monkeypatch, capsys):
+        """`sre list --with-titles`: the mark of a lab that sets `disable_local_run` is for the
+        caller who cannot start it here; the plain list of names is the same for everybody."""
+        from SRE.command.list import action_list
+        _touch(tmp_lab_dir, 'a.py', 'b.py')
+        _titles(tmp_lab_dir, '', {"@disable_local_run": {"a.py": True}})
+        for name in (params.sre_origin_env_variable, 'SUDO_COMMAND'):
+            monkeypatch.delenv(name, raising=False)
+
+        def listed(**options):
+            with pytest.raises(SystemExit) as e:
+                action_list(**options)
+            assert e.value.code == 0
+            return json.loads(capsys.readouterr().out)
+
+        def marked():
+            return [entry['name'] for entry in listed(with_titles=True)
+                    if entry.get(params.lab_list_disable_local_run_key) is True]
+
+        # a privileged caller
+        assert marked() == []
+        # a student through sre-wrapper
+        mock_sre_args.user = True
+        monkeypatch.setattr(params.SRE, 'username', 'testuser')
+        assert marked() == ['a.py']
+        assert listed() == ['a.py', 'b.py']
+        # the web agent, for a browser user
+        monkeypatch.setenv(params.sre_origin_env_variable, params.origin_web)
+        assert marked() == []
+        # ... which a student cannot claim to be: sudo ran the command
+        monkeypatch.setenv('SUDO_USER', 'testuser')
+        monkeypatch.setenv('SUDO_COMMAND', f'{params.sre_exe} --user list --with-titles')
+        assert marked() == ['a.py']
+        # an instructor of the host
+        monkeypatch.setattr(utils.os, 'getgrouplist', lambda user, gid: [gid, params.admin_gids[0]])
+        monkeypatch.setattr(params.SRE, 'username', __import__('pwd').getpwuid(os.getuid()).pw_name)
+        assert marked() == []
 
     def test_with_readmes_needs_with_titles(self, tmp_lab_dir, capsys):
         from SRE.command.list import action_list

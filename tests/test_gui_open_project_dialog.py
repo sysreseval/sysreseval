@@ -7,7 +7,8 @@ segments; the README of the directory being browsed (`--with-readmes`), shown un
 tree by the dialog, built here on a fake `sre-wrapper`; the subtitle rows of the manual
 order of a titles.json; and the details of the labs (their languages, a second column of the
 tree; whether their projects can be saved and restored, a third one) that the Details button of
-the dialog shows and hides.  Offscreen Qt.
+the dialog shows and hides; and the labs this user starts from the web site only, greyed and
+never opened.  Offscreen Qt.
 """
 import json
 import os
@@ -24,8 +25,8 @@ from PySide6.QtWidgets import QApplication, QTreeWidget  # noqa: E402
 from SRE import params  # noqa: E402
 from sysreseval import settings  # noqa: E402
 from sysreseval.open_project_dialog import (  # noqa: E402
-    _populate_tree, _full_path, _is_leaf, _readme_of, _has_readme, OpenProjectDialog,
-    ROLE_SEGMENT, ROLE_KIND, ROLE_README, KIND_SUBTITLE, DIALOG_SIZE, DIALOG_SIZE_WITH_README,
+    _populate_tree, _full_path, _is_leaf, _can_open, _readme_of, _has_readme, OpenProjectDialog,
+    ROLE_SEGMENT, ROLE_KIND, ROLE_README, ROLE_WEB_ONLY, KIND_SUBTITLE, DIALOG_SIZE, DIALOG_SIZE_WITH_README,
     COLUMN_LANGUAGES, COLUMN_SAVE_RESTORE)
 
 _app = QApplication.instance() or QApplication([])
@@ -630,3 +631,120 @@ class TestSaveRestore:
         assert dialog.open_button.isEnabled()
         dialog.accept()
         assert dialog.selected_project == 'ssh.py'
+
+
+# --- the labs this user starts from the web site only: `"disable_local_run": true` of a lab entry --
+
+WEB_ONLY_LABEL = '{title} (web site only)'
+WEB_ONLY_TIP = 'This project can only be started from the web site'
+
+
+def _web_only(entry, value=True):
+    return {**entry, 'disable_local_run': value}
+
+
+WEB_ONLY_ENTRIES = [
+    _entry('s4', 'Semester 4', kind='dir'),
+    _web_only({**_entry('s4/ospf.py', 'OSPF'), 'languages': ['fr', 'en'], 'save_restore': True}),
+    _entry('s4/dns.py', 'DNS'),
+    _web_only(_entry('kube.py')),
+    _entry('ssh.py', 'SSH'),
+]
+
+
+def _with_marks(entries):
+    widget = QTreeWidget()
+    _populate_tree(widget, entries, ['en'], save_restore_text=SAVE_WORD, save_restore_tip=SAVE_TIP,
+                   web_only_label=WEB_ONLY_LABEL, web_only_tip=WEB_ONLY_TIP)
+    return widget
+
+
+def _opened_here(item):
+    """``(label, tooltip, may be opened, selectable or enabled)`` of every child of *item*."""
+    return [(child.text(0), child.toolTip(0), _can_open(child),
+             bool(child.flags() & (Qt.ItemIsSelectable | Qt.ItemIsEnabled)))
+            for child in (item.child(i) for i in range(item.childCount()))]
+
+
+class TestWebOnly:
+    """The labs the list says this user starts from the web site only (`sre list` gives the key
+    to a student at the host alone): they stay in the tree, greyed (an item without flag), with
+    a mark after their title and a tooltip, and nothing opens them."""
+
+    def test_marked_and_never_opened(self):
+        widget = _with_marks(WEB_ONLY_ENTRIES)
+        assert _opened_here(widget.invisibleRootItem()) == [
+            ('Semester 4', '', False, True),
+            ('kube (web site only)', WEB_ONLY_TIP, False, False),
+            ('SSH', '', True, True)]
+        assert _opened_here(widget.topLevelItem(0)) == [
+            ('OSPF (web site only)', WEB_ONLY_TIP, False, False),
+            ('DNS', '', True, True)]
+        ospf = widget.topLevelItem(0).child(0)
+        assert ospf.flags() == Qt.NoItemFlags and ospf.data(0, ROLE_WEB_ONLY) is True
+        # still the lab it is: its path, its kind, its details
+        assert _full_path(ospf) == 's4/ospf.py' and _is_leaf(ospf)
+        assert (ospf.text(COLUMN_LANGUAGES), ospf.text(COLUMN_SAVE_RESTORE)) == ('fr en', SAVE_WORD)
+
+    @pytest.mark.parametrize('value', [False, None, 1, 'true', 'yes', [True], {'a.py': True}])
+    def test_only_true_is_a_mark(self, value):
+        widget = _with_marks([_web_only(_entry('a.py', 'A'), value)])
+        assert _opened_here(widget.invisibleRootItem()) == [('A', '', True, True)]
+
+    def test_the_list_of_any_other_user(self):
+        """An instructor, whose list has no such key: the tree of before."""
+        plain = [{key: value for key, value in entry.items() if key != 'disable_local_run'}
+                 for entry in WEB_ONLY_ENTRIES]
+        widget = _with_marks(plain)
+        assert _opened_here(widget.invisibleRootItem()) == [('Semester 4', '', False, True), ('kube', '', True, True),
+                                                            ('SSH', '', True, True)]
+        assert _opened_here(widget.topLevelItem(0)) == [('OSPF', '', True, True), ('DNS', '', True, True)]
+
+    def test_never_opened_even_without_the_texts(self):
+        """The tree built without the texts of the dialog: the label of before, and still no
+        way to open the lab."""
+        widget, _ = _tree(WEB_ONLY_ENTRIES)
+        assert _opened_here(widget.topLevelItem(0)) == [('OSPF', '', False, False), ('DNS', '', True, True)]
+
+    def test_the_mark_follows_its_lab_in_the_title_order(self):
+        widget = _with_marks([_web_only(_entry('b.py', 'Zebra', sort='title')), _entry('a.py', 'Alpha', sort='title'),
+                              _web_only(_entry('c.py', 'Beta', sort='title'))])
+        assert [row[0] for row in _opened_here(widget.invisibleRootItem())] == [
+            'Alpha', 'Beta (web site only)', 'Zebra (web site only)']
+
+    def test_a_title_with_braces(self):
+        widget = _with_marks([_web_only(_entry('a.py', 'Sets {a, b} and {0}'))])
+        assert widget.topLevelItem(0).text(0) == 'Sets {a, b} and {0} (web site only)'
+
+    def test_the_dialog_does_not_open_it(self, dialog_of):
+        dialog, _ = dialog_of(WEB_ONLY_ENTRIES)
+        kube, ssh = dialog.tree.topLevelItem(1), dialog.tree.topLevelItem(2)
+        assert (kube.text(0), kube.toolTip(0)) == ('kube (web site only)', WEB_ONLY_TIP)
+        dialog.tree.setCurrentItem(kube)
+        assert dialog.tree.selectedItems() == [] and not dialog.open_button.isEnabled()
+        dialog.accept()
+        dialog._on_double_click(kube, 0)
+        assert dialog.selected_project is None and dialog.result() == 0
+        dialog.tree.setCurrentItem(ssh)
+        assert dialog.open_button.isEnabled()
+        dialog.accept()
+        assert dialog.selected_project == 'ssh.py'
+
+    def test_drawn_as_a_disabled_item(self, dialog_of):
+        """No colour is set by hand on the title (the detail columns keep theirs): the row is
+        drawn with the colours of a disabled item, as any item without flag."""
+        dialog, _ = dialog_of(WEB_ONLY_ENTRIES)
+        ospf, dns = (dialog.tree.topLevelItem(0).child(i) for i in (0, 1))
+        assert ospf.foreground(0) == dns.foreground(0)          # none of its own
+        assert not ospf.flags() & Qt.ItemIsEnabled and dns.flags() & Qt.ItemIsEnabled
+
+    def test_the_arrow_keys_step_over_it(self, dialog_of):
+        dialog, _ = dialog_of(WEB_ONLY_ENTRIES)
+        dialog.tree.setCurrentItem(dialog.tree.topLevelItem(0))
+        dialog.tree.currentItem().setExpanded(True)
+        QTest.keyClick(dialog.tree, Qt.Key_Down)
+        assert dialog.tree.currentItem().text(0) == 'DNS'             # not OSPF
+        QTest.keyClick(dialog.tree, Qt.Key_Down)
+        assert dialog.tree.currentItem().text(0) == 'SSH'             # not kube
+        QTest.keyClick(dialog.tree, Qt.Key_Up)
+        assert dialog.tree.currentItem().text(0) == 'DNS'

@@ -12,7 +12,7 @@ from ..common import TranslatedText
 from ..engine.choice import lab_engines
 from ..utils import (_iter_labs, _lab_tree, error_quit, user_not_allowed, generate_default_data,
                      offline_net_scheme, lab_module_as_srelab, normalized_weight, declared_lab_weight,
-                     is_subtitle_key, subtitle_of, lab_languages)
+                     is_subtitle_key, subtitle_of, lab_languages, local_run_disabled)
 
 
 def _import_lab_module(srelab_file: str):
@@ -138,6 +138,15 @@ def _save_restore_of_module(module):
     return True if getattr(module, 'allow_save_restore', False) else None
 
 
+def _disable_local_run_of_module(module):
+    """``True`` when the lab *module* is one students start from the web site only (its
+    ``disable_local_run`` attribute, read as ``sre start`` reads it); ``None`` for any other
+    lab and for a module that is no lab."""
+    if not _is_lab(module):
+        return None
+    return True if local_run_disabled(module) else None
+
+
 def _engines_of_module(module, srelab_file: str):
     """The container engines the lab *module* accepts, as a list, when it restricts them
     (``params.lab_engines_attribute``); ``None`` when it accepts all and, with a warning, when
@@ -185,17 +194,19 @@ def _read_existing(path: str) -> dict:
 
 
 def _merge_titles(existing: dict, found: dict, parent_dir_abs: str, subdirs=(), weights=None,
-                  engines=None, languages=None, save_restore=None) -> dict:
+                  engines=None, languages=None, save_restore=None, disable_local_run=None) -> dict:
     """The new content of the ``titles.json`` of *parent_dir_abs*: the options (the keys starting
     with ``params.titles_reserved_prefix``) first, as they were (an unknown ``@sort`` value is
     warned about) but for the weights of the labs (``params.titles_weights_key``), the
     engines they accept (``params.titles_engines_key``), the languages they exist in
-    (``params.titles_languages_key``) and those whose projects may be saved and restored
-    (``params.titles_save_restore_key``), which are computed and never written by
+    (``params.titles_languages_key``), those whose projects may be saved and restored
+    (``params.titles_save_restore_key``) and those students start from the web site only
+    (``params.titles_disable_local_run_key``), which are computed and never written by
     hand: those of the file are dropped and *weights* (``{local name: weight}`` of the labs
     found now), then *engines* (``{local name: [engine, ...]}`` of the labs that restrict them),
     then *languages* (``{local name: [code, ...]}``), then *save_restore* (``{local name: True}``
-    of the labs that allow it)
+    of the labs that allow it), then *disable_local_run* (``{local name: True}`` of the labs
+    that set it)
     take their place, last of the options, when there are some; then the entries already there, in their order (a manual order survives a
     rerun), when they still name a lab or a sub-directory of the directory, with the title
     *found* now when the lab has one, else as they were (a title written by hand, a lab that
@@ -241,6 +252,8 @@ def _merge_titles(existing: dict, found: dict, parent_dir_abs: str, subdirs=(), 
         merged[params.titles_languages_key] = dict(languages)
     if save_restore:
         merged[params.titles_save_restore_key] = dict(save_restore)
+    if disable_local_run:
+        merged[params.titles_disable_local_run_key] = dict(disable_local_run)
     for key, value in existing.items():
         if is_subtitle_key(key):
             if subtitle_of(key, value) is None:
@@ -271,7 +284,7 @@ def _merge_titles(existing: dict, found: dict, parent_dir_abs: str, subdirs=(), 
 
 # the options `sre make-titles` computes from the labs: those of the file are never kept
 _COMPUTED_OPTIONS = (params.titles_weights_key, params.titles_engines_key, params.titles_languages_key,
-                     params.titles_save_restore_key)
+                     params.titles_save_restore_key, params.titles_disable_local_run_key)
 
 
 def _write_json_atomic(path: str, data: dict):
@@ -286,15 +299,17 @@ def _write_json_atomic(path: str, data: dict):
 
 
 def _update_titles_file(target: str, found: dict, parent_dir_abs: str, *, always: bool,
-                        subdirs=(), weights=None, engines=None, languages=None, save_restore=None) -> bool:
+                        subdirs=(), weights=None, engines=None, languages=None, save_restore=None,
+                        disable_local_run=None) -> bool:
     """Merge the titles *found*, the *weights* computed, the *engines* the labs accept, the
-    *languages* they exist in, the labs that allow *save_restore* (and, with
+    *languages* they exist in, the labs that allow *save_restore*, those that set
+    *disable_local_run* (and, with
     ``--directories``, the sub-directories *subdirs*) into *target* and write it: always, or only when the result has
     something or the file already exists (the recursive scan creates no empty file).  The
     sub-directories of *subdirs* left without a title are named on the report line: the titles
     to write by hand."""
     merged = _merge_titles(_read_existing(target), found, parent_dir_abs, subdirs, weights, engines, languages,
-                           save_restore)
+                           save_restore, disable_local_run)
     if not always and not merged and not os.path.exists(target):
         return False
     _write_json_atomic(target, merged)
@@ -317,12 +332,14 @@ def action_make_titles(directory: str, output_file: str | None, recursive: bool,
     # The titles found, per parent directory: every directory holding labs is visited, titled
     # or not, so that its titles.json (its options, its order, its stale entries) is updated.
     # The weights of the labs, the engines of those that restrict them, the languages they
-    # exist in and those that allow save / restore go the same way.
+    # exist in, those that allow save / restore and those students start from the web site only
+    # go the same way.
     grouped: dict[str, dict] = {}
     weights_of: dict[str, dict] = {}
     engines_of: dict[str, dict] = {}
     languages_of: dict[str, dict] = {}
     save_restore_of: dict[str, dict] = {}
+    disable_local_run_of: dict[str, dict] = {}
     for parent_dir_abs, lab_local_name in _iter_labs(
         directory_abs, include_exam_only_labs=True, recursive=recursive
     ):
@@ -344,6 +361,8 @@ def action_make_titles(directory: str, output_file: str | None, recursive: bool,
             languages_of.setdefault(parent_dir_abs, {})[lab_local_name] = languages
         if _save_restore_of_module(module):
             save_restore_of.setdefault(parent_dir_abs, {})[lab_local_name] = True
+        if _disable_local_run_of_module(module):
+            disable_local_run_of.setdefault(parent_dir_abs, {})[lab_local_name] = True
 
     # -d: the sub-directories each titles.json names, those of the lab tree (a lab lies below
     # them: what `sre list --with-titles` lists); with -r the directories holding
@@ -375,9 +394,13 @@ def action_make_titles(directory: str, output_file: str | None, recursive: bool,
         save_restore = {}
         for entries in save_restore_of.values():
             save_restore.update(entries)
+        disable_local_run = {}
+        for entries in disable_local_run_of.values():
+            disable_local_run.update(entries)
         _update_titles_file(output_file, found, directory_abs, always=True,
                             subdirs=subdirs_of.get(directory_abs, ()), weights=weights, engines=engines,
-                            languages=languages, save_restore=save_restore)
+                            languages=languages, save_restore=save_restore,
+                            disable_local_run=disable_local_run)
         return
 
     if not recursive:
@@ -385,7 +408,8 @@ def action_make_titles(directory: str, output_file: str | None, recursive: bool,
         _update_titles_file(target, grouped.get(directory_abs, {}), directory_abs, always=True,
                             subdirs=subdirs_of.get(directory_abs, ()), weights=weights_of.get(directory_abs),
                             engines=engines_of.get(directory_abs), languages=languages_of.get(directory_abs),
-                            save_restore=save_restore_of.get(directory_abs))
+                            save_restore=save_restore_of.get(directory_abs),
+                            disable_local_run=disable_local_run_of.get(directory_abs))
         return
 
     written = 0
@@ -396,6 +420,7 @@ def action_make_titles(directory: str, output_file: str | None, recursive: bool,
                                        weights=weights_of.get(parent_dir_abs),
                                        engines=engines_of.get(parent_dir_abs),
                                        languages=languages_of.get(parent_dir_abs),
-                                       save_restore=save_restore_of.get(parent_dir_abs))
+                                       save_restore=save_restore_of.get(parent_dir_abs),
+                                       disable_local_run=disable_local_run_of.get(parent_dir_abs))
     if not written:
         print(f"no title found under {directory_abs}", file=sys.stderr)

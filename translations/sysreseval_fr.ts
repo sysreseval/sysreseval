@@ -439,58 +439,68 @@
 <context>
     <name>OpenProjectDialog</name>
     <message>
-        <location filename="../src/sysreseval/open_project_dialog.py" line="223"/>
+        <location filename="../src/sysreseval/open_project_dialog.py" line="251"/>
         <source>Open project</source>
-        <extracomment>The roles of the items of the tree: the raw segment of the path (rebuilt from it for ``sre start``), the kind of the entry (dir / lab), its arrival index, on a parent the sort mode its children are placed by, and on a directory (the invisible root item for the top of the lab directory) the markdown of its README in the user&apos;s language, ``&apos;&apos;`` without one. ``ROLE_KIND`` of a subtitle row (a subtitle of the manual order of a ``titles.json``): no entry of the lab list, a row of text heading the entries that follow it in their directory. The size of the dialog: the one it always had, and the one it opens with when a directory of the tree has a README to show under the tree.</extracomment>
+        <extracomment>The roles of the items of the tree: the raw segment of the path (rebuilt from it for ``sre start``), the kind of the entry (dir / lab), its arrival index, on a parent the sort mode its children are placed by, on a directory (the invisible root item for the top of the lab directory) the markdown of its README in the user&apos;s language, ``&apos;&apos;`` without one, and on a lab ``True`` when this user starts it from the web site only (it is not opened here). ``ROLE_KIND`` of a subtitle row (a subtitle of the manual order of a ``titles.json``): no entry of the lab list, a row of text heading the entries that follow it in their directory. The size of the dialog: the one it always had, and the one it opens with when a directory of the tree has a README to show under the tree.</extracomment>
         <translation>Ouvrir un projet</translation>
     </message>
     <message>
-        <location filename="../src/sysreseval/open_project_dialog.py" line="232"/>
+        <location filename="../src/sysreseval/open_project_dialog.py" line="260"/>
         <source>Loading available projects…</source>
         <translation>Chargement des projets disponibles…</translation>
     </message>
     <message>
-        <location filename="../src/sysreseval/open_project_dialog.py" line="266"/>
+        <location filename="../src/sysreseval/open_project_dialog.py" line="294"/>
         <source>Open</source>
         <translation>Ouvrir</translation>
     </message>
     <message>
-        <location filename="../src/sysreseval/open_project_dialog.py" line="269"/>
+        <location filename="../src/sysreseval/open_project_dialog.py" line="297"/>
         <source>Cancel</source>
         <translation>Annuler</translation>
     </message>
     <message>
-        <location filename="../src/sysreseval/open_project_dialog.py" line="274"/>
+        <location filename="../src/sysreseval/open_project_dialog.py" line="302"/>
         <source>Details</source>
         <translation>Détails</translation>
     </message>
     <message>
-        <location filename="../src/sysreseval/open_project_dialog.py" line="276"/>
+        <location filename="../src/sysreseval/open_project_dialog.py" line="304"/>
         <source>Show or hide the details of each project: the languages it is available in (its own language first), and whether it can be saved and restored</source>
         <translation>Afficher ou masquer les détails de chaque projet : les langues dans lesquelles il est disponible (sa langue d&apos;origine en premier), et s&apos;il peut être enregistré et restauré</translation>
     </message>
     <message>
-        <location filename="../src/sysreseval/open_project_dialog.py" line="311"/>
+        <location filename="../src/sysreseval/open_project_dialog.py" line="339"/>
         <source>save</source>
         <translation>sauvegarde</translation>
     </message>
     <message>
-        <location filename="../src/sysreseval/open_project_dialog.py" line="312"/>
+        <location filename="../src/sysreseval/open_project_dialog.py" line="340"/>
         <source>This project can be saved, and restored later</source>
         <translation>Ce projet peut être enregistré, puis restauré plus tard</translation>
     </message>
     <message>
-        <location filename="../src/sysreseval/open_project_dialog.py" line="297"/>
+        <location filename="../src/sysreseval/open_project_dialog.py" line="341"/>
+        <source>{title} (web site only)</source>
+        <translation>{title} (site web uniquement)</translation>
+    </message>
+    <message>
+        <location filename="../src/sysreseval/open_project_dialog.py" line="342"/>
+        <source>This project can only be started from the web site</source>
+        <translation>Ce projet ne peut être démarré que depuis le site web</translation>
+    </message>
+    <message>
+        <location filename="../src/sysreseval/open_project_dialog.py" line="325"/>
         <source>(no output)</source>
         <translation>(vide)</translation>
     </message>
     <message>
-        <location filename="../src/sysreseval/open_project_dialog.py" line="299"/>
+        <location filename="../src/sysreseval/open_project_dialog.py" line="327"/>
         <source>Error running &apos;sre list&apos; (exit {code}): {detail}</source>
         <translation>Erreur lors de l&apos;exécution de &apos;sre list&apos; (code {code}) : {detail}</translation>
     </message>
     <message>
-        <location filename="../src/sysreseval/open_project_dialog.py" line="306"/>
+        <location filename="../src/sysreseval/open_project_dialog.py" line="334"/>
         <source>Error: {error}</source>
         <translation>Erreur : {error}</translation>
     </message>
@@ -561,12 +571,12 @@
 <context>
     <name>QuestionsView</name>
     <message>
-        <location filename="../src/sysreseval/view/questions_view.py" line="72"/>
+        <location filename="../src/sysreseval/view/questions_view.py" line="73"/>
         <source>Write your answer here...</source>
         <translation>Écrivez votre réponse ici…</translation>
     </message>
     <message>
-        <location filename="../src/sysreseval/view/questions_view.py" line="111"/>
+        <location filename="../src/sysreseval/view/questions_view.py" line="112"/>
         <source>Untitled</source>
         <translation>Sans titre</translation>
     </message>
