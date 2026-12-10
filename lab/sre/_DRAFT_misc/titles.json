@@ -6,7 +6,7 @@
     "anycast.py": 235,
     "bgp-scaling.py": 115,
     "bgp-security.py": 116,
-    "bridge.py": 9,
+    "bridge.py": 21,
     "dns2.py": 65,
     "docker-compose.py": 177,
     "docker.py": 147,

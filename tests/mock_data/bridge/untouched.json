@@ -1,0 +1,210 @@
+{
+ "answers": {
+  "auto_eval_count": 0
+ },
+ "data": "{\"__type__\": \"srelab.Data\", \"data\": {\"ips\": {\"m21\": \"172.20.0.1/24\", \"m22\": \"172.20.0.2/24\", \"m23\": \"172.20.0.3/24\", \"m31\": \"10.255.98.1/24\", \"m32\": \"10.255.98.2/24\", \"m33\": \"10.255.98.3/24\", \"m41\": \"172.25.223.1/24\", \"m42\": \"172.25.223.2/24\", \"m43\": \"172.25.223.3/24\", \"m51\": \"172.24.135.1/24\", \"m52\": \"172.24.135.2/24\", \"m61\": \"172.22.239.1/24\", \"m62\": \"172.22.239.2/24\", \"b5\": \"172.24.135.110/24\", \"gw_lan2\": \"172.20.0.254/24\", \"gw_lan4\": \"172.25.223.254/24\", \"gw_lan5\": \"172.24.135.254/24\", \"gw_lan6\": \"172.22.239.254/24\", \"gw_ext\": \"172.27.223.254/24\", \"ext1\": \"172.27.223.51/24\"}, \"nets\": {\"lan2\": \"172.20.0.0/24\", \"lan3\": \"10.255.98.0/24\", \"lan4\": \"172.25.223.0/24\", \"lan5\": \"172.24.135.0/24\", \"lan6\": \"172.22.239.0/24\", \"ext\": \"172.27.223.0/24\"}, \"ips6\": {}, \"nets6\": {}, \"macs\": {\"b2_eth0\": \"02-53-52-85-7A-42\", \"b2_eth1\": \"02-53-52-97-76-7F\", \"b3_eth0\": \"02-53-52-BE-9F-EC\", \"b3_eth1\": \"02-53-52-FB-D2-31\", \"b4_eth0\": \"02-53-52-FE-95-21\", \"b4_eth1\": \"02-53-52-C7-DC-E2\", \"b5_eth0\": \"02-53-52-D1-B9-85\", \"b5_eth1\": \"02-53-52-C2-5C-2D\", \"b6a_eth0\": \"02-53-52-BA-03-6F\", \"b6a_eth1\": \"02-53-52-7E-96-FB\", \"b6b_eth0\": \"02-53-52-A7-66-AC\", \"b6b_eth1\": \"02-53-52-0D-13-06\", \"gw_lan2\": \"02-53-52-6C-41-C4\", \"gw_lan4\": \"02-53-52-28-29-D5\", \"gw_lan5\": \"02-53-52-79-EB-15\", \"gw_lan6\": \"02-53-52-59-03-C0\", \"m21\": \"02-53-52-39-59-CE\", \"m22\": \"02-53-52-9C-C3-B7\", \"m23\": \"02-53-52-33-8A-F9\", \"m31\": \"02-53-52-88-0D-0D\", \"m32\": \"02-53-52-B8-DA-FB\", \"m33\": \"02-53-52-40-E9-5F\", \"m41\": \"02-53-52-F5-82-75\", \"m42\": \"02-53-52-15-A0-5B\", \"m43\": \"02-53-52-75-AD-4A\", \"m51\": \"02-53-52-46-54-54\", \"m52\": \"02-53-52-CA-2B-12\", \"m61\": \"02-53-52-1E-47-5C\", \"m62\": \"02-53-52-48-6F-88\"}, \"flavor\": {\"__flavor_type__\": \"srelab.Flavor\", \"data\": {\"ip_choice\": \"random\"}}, \"__current_srelab_file\": \"/var/tmp/sre-stage-review-bridge/lab/sre/_DRAFT_misc/bridge.py\"}}",
+ "outputs": {
+  "b2 1": {
+   "bridge link": [
+    "",
+    0
+   ],
+   "ip -d link show br0": [
+    "",
+    1
+   ],
+   "ip -j -d link show": [
+    "[{\"ifindex\":1,\"ifname\":\"lo\",\"flags\":[\"LOOPBACK\",\"UP\",\"LOWER_UP\"],\"mtu\":65536,\"qdisc\":\"noqueue\",\"operstate\":\"UNKNOWN\",\"linkmode\":\"DEFAULT\",\"group\":\"default\",\"txqlen\":1000,\"link_type\":\"loopback\",\"address\":\"00:00:00:00:00:00\",\"broadcast\":\"00:00:00:00:00:00\",\"promiscuity\":0,\"allmulti\":0,\"min_mtu\":0,\"max_mtu\":0,\"inet6_addr_gen_mode\":\"eui64\",\"num_tx_queues\":1,\"num_rx_queues\":1,\"gso_max_size\":65536,\"gso_max_segs\":65535,\"tso_max_size\":524280,\"tso_max_segs\":65535,\"gro_max_size\":65536,\"gso_ipv4_max_size\":65536,\"gro_ipv4_max_size\":65536},{\"ifindex\":5,\"ifname\":\"eth0\",\"flags\":[\"BROADCAST\",\"MULTICAST\"],\"mtu\":1500,\"qdisc\":\"fq_codel\",\"operstate\":\"DOWN\",\"linkmode\":\"DEFAULT\",\"group\":\"default\",\"txqlen\":1000,\"link_type\":\"ether\",\"address\":\"02:53:52:85:7a:42\",\"broadcast\":\"ff:ff:ff:ff:ff:ff\",\"promiscuity\":0,\"allmulti\":0,\"min_mtu\":68,\"max_mtu\":65521,\"linkinfo\":{\"info_kind\":\"tun\",\"info_data\":{\"type\":\"tap\",\"pi\":false,\"vnet_hdr\":false,\"multi_queue\":false,\"persist\":true,\"user\":\"root\",\"group\":\"root\"}},\"inet6_addr_gen_mode\":\"eui64\",\"num_tx_queues\":1,\"num_rx_queues\":1,\"gso_max_size\":65536,\"gso_max_segs\":65535,\"tso_max_size\":65536,\"tso_max_segs\":65535,\"gro_max_size\":65536,\"gso_ipv4_max_size\":65536,\"gro_ipv4_max_size\":65536},{\"ifindex\":16,\"ifname\":\"eth1\",\"flags\":[\"BROADCAST\",\"MULTICAST\"],\"mtu\":1500,\"qdisc\":\"fq_codel\",\"operstate\":\"DOWN\",\"linkmode\":\"DEFAULT\",\"group\":\"default\",\"txqlen\":1000,\"link_type\":\"ether\",\"address\":\"02:53:52:97:76:7f\",\"broadcast\":\"ff:ff:ff:ff:ff:ff\",\"promiscuity\":0,\"allmulti\":0,\"min_mtu\":68,\"max_mtu\":65521,\"linkinfo\":{\"info_kind\":\"tun\",\"info_data\":{\"type\":\"tap\",\"pi\":false,\"vnet_hdr\":false,\"multi_queue\":false,\"persist\":true,\"user\":\"root\",\"group\":\"root\"}},\"inet6_addr_gen_mode\":\"eui64\",\"num_tx_queues\":1,\"num_rx_queues\":1,\"gso_max_size\":65536,\"gso_max_segs\":65535,\"tso_max_size\":65536,\"tso_max_segs\":65535,\"gro_max_size\":65536,\"gso_ipv4_max_size\":65536,\"gro_ipv4_max_size\":65536}]\n",
+    0
+   ]
+  },
+  "b3 1": {
+   "bridge fdb show": [
+    "33:33:00:00:00:01 dev eth0 self permanent\n33:33:00:00:00:01 dev eth1 self permanent\n",
+    0
+   ],
+   "bridge link": [
+    "",
+    0
+   ],
+   "ip -d link show br0": [
+    "",
+    1
+   ],
+   "ip -j -d link show": [
+    "[{\"ifindex\":1,\"ifname\":\"lo\",\"flags\":[\"LOOPBACK\",\"UP\",\"LOWER_UP\"],\"mtu\":65536,\"qdisc\":\"noqueue\",\"operstate\":\"UNKNOWN\",\"linkmode\":\"DEFAULT\",\"group\":\"default\",\"txqlen\":1000,\"link_type\":\"loopback\",\"address\":\"00:00:00:00:00:00\",\"broadcast\":\"00:00:00:00:00:00\",\"promiscuity\":0,\"allmulti\":0,\"min_mtu\":0,\"max_mtu\":0,\"inet6_addr_gen_mode\":\"eui64\",\"num_tx_queues\":1,\"num_rx_queues\":1,\"gso_max_size\":65536,\"gso_max_segs\":65535,\"tso_max_size\":524280,\"tso_max_segs\":65535,\"gro_max_size\":65536,\"gso_ipv4_max_size\":65536,\"gro_ipv4_max_size\":65536},{\"ifindex\":11,\"ifname\":\"eth0\",\"flags\":[\"BROADCAST\",\"MULTICAST\"],\"mtu\":1500,\"qdisc\":\"fq_codel\",\"operstate\":\"DOWN\",\"linkmode\":\"DEFAULT\",\"group\":\"default\",\"txqlen\":1000,\"link_type\":\"ether\",\"address\":\"02:53:52:be:9f:ec\",\"broadcast\":\"ff:ff:ff:ff:ff:ff\",\"promiscuity\":0,\"allmulti\":0,\"min_mtu\":68,\"max_mtu\":65521,\"linkinfo\":{\"info_kind\":\"tun\",\"info_data\":{\"type\":\"tap\",\"pi\":false,\"vnet_hdr\":false,\"multi_queue\":false,\"persist\":true,\"user\":\"root\",\"group\":\"root\"}},\"inet6_addr_gen_mode\":\"eui64\",\"num_tx_queues\":1,\"num_rx_queues\":1,\"gso_max_size\":65536,\"gso_max_segs\":65535,\"tso_max_size\":65536,\"tso_max_segs\":65535,\"gro_max_size\":65536,\"gso_ipv4_max_size\":65536,\"gro_ipv4_max_size\":65536},{\"ifindex\":18,\"ifname\":\"eth1\",\"flags\":[\"BROADCAST\",\"MULTICAST\"],\"mtu\":1500,\"qdisc\":\"fq_codel\",\"operstate\":\"DOWN\",\"linkmode\":\"DEFAULT\",\"group\":\"default\",\"txqlen\":1000,\"link_type\":\"ether\",\"address\":\"02:53:52:fb:d2:31\",\"broadcast\":\"ff:ff:ff:ff:ff:ff\",\"promiscuity\":0,\"allmulti\":0,\"min_mtu\":68,\"max_mtu\":65521,\"linkinfo\":{\"info_kind\":\"tun\",\"info_data\":{\"type\":\"tap\",\"pi\":false,\"vnet_hdr\":false,\"multi_queue\":false,\"persist\":true,\"user\":\"root\",\"group\":\"root\"}},\"inet6_addr_gen_mode\":\"eui64\",\"num_tx_queues\":1,\"num_rx_queues\":1,\"gso_max_size\":65536,\"gso_max_segs\":65535,\"tso_max_size\":65536,\"tso_max_segs\":65535,\"gro_max_size\":65536,\"gso_ipv4_max_size\":65536,\"gro_ipv4_max_size\":65536}]\n",
+    0
+   ]
+  },
+  "b3 2": {
+   "bridge -j fdb show br br0": [
+    "",
+    255
+   ]
+  },
+  "b4 1": {
+   "bridge link": [
+    "",
+    0
+   ],
+   "ip -d link show br0": [
+    "",
+    1
+   ],
+   "ip -j -d link show": [
+    "[{\"ifindex\":1,\"ifname\":\"lo\",\"flags\":[\"LOOPBACK\",\"UP\",\"LOWER_UP\"],\"mtu\":65536,\"qdisc\":\"noqueue\",\"operstate\":\"UNKNOWN\",\"linkmode\":\"DEFAULT\",\"group\":\"default\",\"txqlen\":1000,\"link_type\":\"loopback\",\"address\":\"00:00:00:00:00:00\",\"broadcast\":\"00:00:00:00:00:00\",\"promiscuity\":0,\"allmulti\":0,\"min_mtu\":0,\"max_mtu\":0,\"inet6_addr_gen_mode\":\"eui64\",\"num_tx_queues\":1,\"num_rx_queues\":1,\"gso_max_size\":65536,\"gso_max_segs\":65535,\"tso_max_size\":524280,\"tso_max_segs\":65535,\"gro_max_size\":65536,\"gso_ipv4_max_size\":65536,\"gro_ipv4_max_size\":65536},{\"ifindex\":14,\"ifname\":\"eth0\",\"flags\":[\"BROADCAST\",\"MULTICAST\"],\"mtu\":1500,\"qdisc\":\"fq_codel\",\"operstate\":\"DOWN\",\"linkmode\":\"DEFAULT\",\"group\":\"default\",\"txqlen\":1000,\"link_type\":\"ether\",\"address\":\"02:53:52:fe:95:21\",\"broadcast\":\"ff:ff:ff:ff:ff:ff\",\"promiscuity\":0,\"allmulti\":0,\"min_mtu\":68,\"max_mtu\":65521,\"linkinfo\":{\"info_kind\":\"tun\",\"info_data\":{\"type\":\"tap\",\"pi\":false,\"vnet_hdr\":false,\"multi_queue\":false,\"persist\":true,\"user\":\"root\",\"group\":\"root\"}},\"inet6_addr_gen_mode\":\"eui64\",\"num_tx_queues\":1,\"num_rx_queues\":1,\"gso_max_size\":65536,\"gso_max_segs\":65535,\"tso_max_size\":65536,\"tso_max_segs\":65535,\"gro_max_size\":65536,\"gso_ipv4_max_size\":65536,\"gro_ipv4_max_size\":65536},{\"ifindex\":17,\"ifname\":\"eth1\",\"flags\":[\"BROADCAST\",\"MULTICAST\"],\"mtu\":1500,\"qdisc\":\"fq_codel\",\"operstate\":\"DOWN\",\"linkmode\":\"DEFAULT\",\"group\":\"default\",\"txqlen\":1000,\"link_type\":\"ether\",\"address\":\"02:53:52:c7:dc:e2\",\"broadcast\":\"ff:ff:ff:ff:ff:ff\",\"promiscuity\":0,\"allmulti\":0,\"min_mtu\":68,\"max_mtu\":65521,\"linkinfo\":{\"info_kind\":\"tun\",\"info_data\":{\"type\":\"tap\",\"pi\":false,\"vnet_hdr\":false,\"multi_queue\":false,\"persist\":true,\"user\":\"root\",\"group\":\"root\"}},\"inet6_addr_gen_mode\":\"eui64\",\"num_tx_queues\":1,\"num_rx_queues\":1,\"gso_max_size\":65536,\"gso_max_segs\":65535,\"tso_max_size\":65536,\"tso_max_segs\":65535,\"gro_max_size\":65536,\"gso_ipv4_max_size\":65536,\"gro_ipv4_max_size\":65536}]\n",
+    0
+   ],
+   "nft list ruleset": [
+    "table ip nat {\n\tchain DOCKER_OUTPUT {\n\t\tip daddr 127.0.0.11 tcp dport 53 counter packets 0 bytes 0 dnat to 127.0.0.11:43443\n\t\tip daddr 127.0.0.11 udp dport 53 counter packets 0 bytes 0 dnat to 127.0.0.11:59649\n\t}\n\n\tchain OUTPUT {\n\t\ttype nat hook output priority dstnat; policy accept;\n\t\tip daddr 127.0.0.11 counter packets 0 bytes 0 jump DOCKER_OUTPUT\n\t}\n\n\tchain DOCKER_POSTROUTING {\n\t\tip saddr 127.0.0.11 tcp sport 43443 counter packets 0 bytes 0 snat to :53\n\t\tip saddr 127.0.0.11 udp sport 59649 counter packets 0 bytes 0 snat to :53\n\t}\n\n\tchain POSTROUTING {\n\t\ttype nat hook postrouting priority srcnat; policy accept;\n\t\tip daddr 127.0.0.11 counter packets 0 bytes 0 jump DOCKER_POSTROUTING\n\t}\n}\n",
+    0
+   ]
+  },
+  "b5 1": {
+   "bridge link": [
+    "",
+    0
+   ],
+   "ip -br address": [
+    "lo               UNKNOWN        127.0.0.1/8 \neth0             DOWN           \neth1             DOWN           \n",
+    0
+   ],
+   "ip -d link show br0": [
+    "",
+    1
+   ],
+   "ip -j -4 addr show 2>/dev/null": [
+    "[{\"ifindex\":1,\"ifname\":\"lo\",\"flags\":[\"LOOPBACK\",\"UP\",\"LOWER_UP\"],\"mtu\":65536,\"qdisc\":\"noqueue\",\"operstate\":\"UNKNOWN\",\"group\":\"default\",\"txqlen\":1000,\"addr_info\":[{\"family\":\"inet\",\"local\":\"127.0.0.1\",\"prefixlen\":8,\"scope\":\"host\",\"label\":\"lo\",\"valid_life_time\":4294967295,\"preferred_life_time\":4294967295}]}]\n",
+    0
+   ],
+   "ip -j -d link show": [
+    "[{\"ifindex\":1,\"ifname\":\"lo\",\"flags\":[\"LOOPBACK\",\"UP\",\"LOWER_UP\"],\"mtu\":65536,\"qdisc\":\"noqueue\",\"operstate\":\"UNKNOWN\",\"linkmode\":\"DEFAULT\",\"group\":\"default\",\"txqlen\":1000,\"link_type\":\"loopback\",\"address\":\"00:00:00:00:00:00\",\"broadcast\":\"00:00:00:00:00:00\",\"promiscuity\":0,\"allmulti\":0,\"min_mtu\":0,\"max_mtu\":0,\"inet6_addr_gen_mode\":\"eui64\",\"num_tx_queues\":1,\"num_rx_queues\":1,\"gso_max_size\":65536,\"gso_max_segs\":65535,\"tso_max_size\":524280,\"tso_max_segs\":65535,\"gro_max_size\":65536,\"gso_ipv4_max_size\":65536,\"gro_ipv4_max_size\":65536},{\"ifindex\":25,\"ifname\":\"eth0\",\"flags\":[\"BROADCAST\",\"MULTICAST\"],\"mtu\":1500,\"qdisc\":\"fq_codel\",\"operstate\":\"DOWN\",\"linkmode\":\"DEFAULT\",\"group\":\"default\",\"txqlen\":1000,\"link_type\":\"ether\",\"address\":\"02:53:52:d1:b9:85\",\"broadcast\":\"ff:ff:ff:ff:ff:ff\",\"promiscuity\":0,\"allmulti\":0,\"min_mtu\":68,\"max_mtu\":65521,\"linkinfo\":{\"info_kind\":\"tun\",\"info_data\":{\"type\":\"tap\",\"pi\":false,\"vnet_hdr\":false,\"multi_queue\":false,\"persist\":true,\"user\":\"root\",\"group\":\"root\"}},\"inet6_addr_gen_mode\":\"eui64\",\"num_tx_queues\":1,\"num_rx_queues\":1,\"gso_max_size\":65536,\"gso_max_segs\":65535,\"tso_max_size\":65536,\"tso_max_segs\":65535,\"gro_max_size\":65536,\"gso_ipv4_max_size\":65536,\"gro_ipv4_max_size\":65536},{\"ifindex\":31,\"ifname\":\"eth1\",\"flags\":[\"BROADCAST\",\"MULTICAST\"],\"mtu\":1500,\"qdisc\":\"fq_codel\",\"operstate\":\"DOWN\",\"linkmode\":\"DEFAULT\",\"group\":\"default\",\"txqlen\":1000,\"link_type\":\"ether\",\"address\":\"02:53:52:c2:5c:2d\",\"broadcast\":\"ff:ff:ff:ff:ff:ff\",\"promiscuity\":0,\"allmulti\":0,\"min_mtu\":68,\"max_mtu\":65521,\"linkinfo\":{\"info_kind\":\"tun\",\"info_data\":{\"type\":\"tap\",\"pi\":false,\"vnet_hdr\":false,\"multi_queue\":false,\"persist\":true,\"user\":\"root\",\"group\":\"root\"}},\"inet6_addr_gen_mode\":\"eui64\",\"num_tx_queues\":1,\"num_rx_queues\":1,\"gso_max_size\":65536,\"gso_max_segs\":65535,\"tso_max_size\":65536,\"tso_max_segs\":65535,\"gro_max_size\":65536,\"gso_ipv4_max_size\":65536,\"gro_ipv4_max_size\":65536}]\n",
+    0
+   ],
+   "ip route": [
+    "",
+    0
+   ],
+   "ping -c 2 -w 4 172.27.223.51": [
+    "",
+    2
+   ]
+  },
+  "b6a 1": {
+   "bridge link": [
+    "",
+    0
+   ],
+   "ip -d link show br0": [
+    "",
+    1
+   ],
+   "ip -j -d link show": [
+    "[{\"ifindex\":1,\"ifname\":\"lo\",\"flags\":[\"LOOPBACK\",\"UP\",\"LOWER_UP\"],\"mtu\":65536,\"qdisc\":\"noqueue\",\"operstate\":\"UNKNOWN\",\"linkmode\":\"DEFAULT\",\"group\":\"default\",\"txqlen\":1000,\"link_type\":\"loopback\",\"address\":\"00:00:00:00:00:00\",\"broadcast\":\"00:00:00:00:00:00\",\"promiscuity\":0,\"allmulti\":0,\"min_mtu\":0,\"max_mtu\":0,\"inet6_addr_gen_mode\":\"eui64\",\"num_tx_queues\":1,\"num_rx_queues\":1,\"gso_max_size\":65536,\"gso_max_segs\":65535,\"tso_max_size\":524280,\"tso_max_segs\":65535,\"gro_max_size\":65536,\"gso_ipv4_max_size\":65536,\"gro_ipv4_max_size\":65536},{\"ifindex\":23,\"ifname\":\"eth0\",\"flags\":[\"BROADCAST\",\"MULTICAST\"],\"mtu\":1500,\"qdisc\":\"tbf\",\"operstate\":\"DOWN\",\"linkmode\":\"DEFAULT\",\"group\":\"default\",\"txqlen\":1000,\"link_type\":\"ether\",\"address\":\"02:53:52:ba:03:6f\",\"broadcast\":\"ff:ff:ff:ff:ff:ff\",\"promiscuity\":0,\"allmulti\":0,\"min_mtu\":68,\"max_mtu\":65521,\"linkinfo\":{\"info_kind\":\"tun\",\"info_data\":{\"type\":\"tap\",\"pi\":false,\"vnet_hdr\":false,\"multi_queue\":false,\"persist\":true,\"user\":\"root\",\"group\":\"root\"}},\"inet6_addr_gen_mode\":\"eui64\",\"num_tx_queues\":1,\"num_rx_queues\":1,\"gso_max_size\":65536,\"gso_max_segs\":65535,\"tso_max_size\":65536,\"tso_max_segs\":65535,\"gro_max_size\":65536,\"gso_ipv4_max_size\":65536,\"gro_ipv4_max_size\":65536},{\"ifindex\":29,\"ifname\":\"eth1\",\"flags\":[\"BROADCAST\",\"MULTICAST\"],\"mtu\":1500,\"qdisc\":\"tbf\",\"operstate\":\"DOWN\",\"linkmode\":\"DEFAULT\",\"group\":\"default\",\"txqlen\":1000,\"link_type\":\"ether\",\"address\":\"02:53:52:7e:96:fb\",\"broadcast\":\"ff:ff:ff:ff:ff:ff\",\"promiscuity\":0,\"allmulti\":0,\"min_mtu\":68,\"max_mtu\":65521,\"linkinfo\":{\"info_kind\":\"tun\",\"info_data\":{\"type\":\"tap\",\"pi\":false,\"vnet_hdr\":false,\"multi_queue\":false,\"persist\":true,\"user\":\"root\",\"group\":\"root\"}},\"inet6_addr_gen_mode\":\"eui64\",\"num_tx_queues\":1,\"num_rx_queues\":1,\"gso_max_size\":65536,\"gso_max_segs\":65535,\"tso_max_size\":65536,\"tso_max_segs\":65535,\"gro_max_size\":65536,\"gso_ipv4_max_size\":65536,\"gro_ipv4_max_size\":65536}]\n",
+    0
+   ]
+  },
+  "b6b 1": {
+   "bridge link": [
+    "",
+    0
+   ],
+   "ip -d link show br0": [
+    "",
+    1
+   ],
+   "ip -j -d link show": [
+    "[{\"ifindex\":1,\"ifname\":\"lo\",\"flags\":[\"LOOPBACK\",\"UP\",\"LOWER_UP\"],\"mtu\":65536,\"qdisc\":\"noqueue\",\"operstate\":\"UNKNOWN\",\"linkmode\":\"DEFAULT\",\"group\":\"default\",\"txqlen\":1000,\"link_type\":\"loopback\",\"address\":\"00:00:00:00:00:00\",\"broadcast\":\"00:00:00:00:00:00\",\"promiscuity\":0,\"allmulti\":0,\"min_mtu\":0,\"max_mtu\":0,\"inet6_addr_gen_mode\":\"eui64\",\"num_tx_queues\":1,\"num_rx_queues\":1,\"gso_max_size\":65536,\"gso_max_segs\":65535,\"tso_max_size\":524280,\"tso_max_segs\":65535,\"gro_max_size\":65536,\"gso_ipv4_max_size\":65536,\"gro_ipv4_max_size\":65536},{\"ifindex\":27,\"ifname\":\"eth0\",\"flags\":[\"BROADCAST\",\"MULTICAST\"],\"mtu\":1500,\"qdisc\":\"tbf\",\"operstate\":\"DOWN\",\"linkmode\":\"DEFAULT\",\"group\":\"default\",\"txqlen\":1000,\"link_type\":\"ether\",\"address\":\"02:53:52:a7:66:ac\",\"broadcast\":\"ff:ff:ff:ff:ff:ff\",\"promiscuity\":0,\"allmulti\":0,\"min_mtu\":68,\"max_mtu\":65521,\"linkinfo\":{\"info_kind\":\"tun\",\"info_data\":{\"type\":\"tap\",\"pi\":false,\"vnet_hdr\":false,\"multi_queue\":false,\"persist\":true,\"user\":\"root\",\"group\":\"root\"}},\"inet6_addr_gen_mode\":\"eui64\",\"num_tx_queues\":1,\"num_rx_queues\":1,\"gso_max_size\":65536,\"gso_max_segs\":65535,\"tso_max_size\":65536,\"tso_max_segs\":65535,\"gro_max_size\":65536,\"gso_ipv4_max_size\":65536,\"gro_ipv4_max_size\":65536},{\"ifindex\":30,\"ifname\":\"eth1\",\"flags\":[\"BROADCAST\",\"MULTICAST\"],\"mtu\":1500,\"qdisc\":\"tbf\",\"operstate\":\"DOWN\",\"linkmode\":\"DEFAULT\",\"group\":\"default\",\"txqlen\":1000,\"link_type\":\"ether\",\"address\":\"02:53:52:0d:13:06\",\"broadcast\":\"ff:ff:ff:ff:ff:ff\",\"promiscuity\":0,\"allmulti\":0,\"min_mtu\":68,\"max_mtu\":65521,\"linkinfo\":{\"info_kind\":\"tun\",\"info_data\":{\"type\":\"tap\",\"pi\":false,\"vnet_hdr\":false,\"multi_queue\":false,\"persist\":true,\"user\":\"root\",\"group\":\"root\"}},\"inet6_addr_gen_mode\":\"eui64\",\"num_tx_queues\":1,\"num_rx_queues\":1,\"gso_max_size\":65536,\"gso_max_segs\":65535,\"tso_max_size\":65536,\"tso_max_segs\":65535,\"gro_max_size\":65536,\"gso_ipv4_max_size\":65536,\"gro_ipv4_max_size\":65536}]\n",
+    0
+   ]
+  },
+  "gw 1": {
+   "ping -c 2 -w 4 172.24.135.110": [
+    "PING 172.24.135.110 (172.24.135.110) 56(84) bytes of data.\nFrom 172.24.135.254 icmp_seq=1 Destination Host Unreachable\nFrom 172.24.135.254 icmp_seq=2 Destination Host Unreachable\nFrom 172.24.135.254 icmp_seq=3 Destination Host Unreachable\n\n--- 172.24.135.110 ping statistics ---\n4 packets transmitted, 0 received, +3 errors, 100% packet loss, time 3059ms\npipe 4\n",
+    1
+   ]
+  },
+  "m21 1": {
+   "ping -c 2 -w 4 172.20.0.2": [
+    "PING 172.20.0.2 (172.20.0.2) 56(84) bytes of data.\nFrom 172.20.0.1 icmp_seq=1 Destination Host Unreachable\nFrom 172.20.0.1 icmp_seq=2 Destination Host Unreachable\nFrom 172.20.0.1 icmp_seq=3 Destination Host Unreachable\n\n--- 172.20.0.2 ping statistics ---\n3 packets transmitted, 0 received, +3 errors, 100% packet loss, time 2030ms\npipe 3\n",
+    1
+   ]
+  },
+  "m22 1": {
+   "ping -c 2 -w 4 172.20.0.1": [
+    "PING 172.20.0.1 (172.20.0.1) 56(84) bytes of data.\nFrom 172.20.0.2 icmp_seq=1 Destination Host Unreachable\nFrom 172.20.0.2 icmp_seq=2 Destination Host Unreachable\nFrom 172.20.0.2 icmp_seq=3 Destination Host Unreachable\n\n--- 172.20.0.1 ping statistics ---\n3 packets transmitted, 0 received, +3 errors, 100% packet loss, time 2027ms\npipe 3\n",
+    1
+   ],
+   "ping -c 2 -w 4 172.27.223.51": [
+    "PING 172.27.223.51 (172.27.223.51) 56(84) bytes of data.\nFrom 172.20.0.2 icmp_seq=1 Destination Host Unreachable\nFrom 172.20.0.2 icmp_seq=2 Destination Host Unreachable\nFrom 172.20.0.2 icmp_seq=3 Destination Host Unreachable\n\n--- 172.27.223.51 ping statistics ---\n4 packets transmitted, 0 received, +3 errors, 100% packet loss, time 3067ms\npipe 3\n",
+    1
+   ]
+  },
+  "m32 1": {
+   "ping -c 2 -w 4 10.255.98.1": [
+    "PING 10.255.98.1 (10.255.98.1) 56(84) bytes of data.\nFrom 10.255.98.2 icmp_seq=1 Destination Host Unreachable\nFrom 10.255.98.2 icmp_seq=2 Destination Host Unreachable\nFrom 10.255.98.2 icmp_seq=3 Destination Host Unreachable\n\n--- 10.255.98.1 ping statistics ---\n3 packets transmitted, 0 received, +3 errors, 100% packet loss, time 2049ms\npipe 3\n",
+    1
+   ]
+  },
+  "m33 1": {
+   "ping -c 2 -w 4 10.255.98.1": [
+    "PING 10.255.98.1 (10.255.98.1) 56(84) bytes of data.\nFrom 10.255.98.3 icmp_seq=1 Destination Host Unreachable\nFrom 10.255.98.3 icmp_seq=2 Destination Host Unreachable\n\n--- 10.255.98.1 ping statistics ---\n4 packets transmitted, 0 received, +2 errors, 100% packet loss, time 3053ms\npipe 4\n",
+    1
+   ]
+  },
+  "m41 1": {
+   "ping -c 2 -w 4 172.25.223.2": [
+    "PING 172.25.223.2 (172.25.223.2) 56(84) bytes of data.\nFrom 172.25.223.1 icmp_seq=1 Destination Host Unreachable\nFrom 172.25.223.1 icmp_seq=2 Destination Host Unreachable\nFrom 172.25.223.1 icmp_seq=3 Destination Host Unreachable\n\n--- 172.25.223.2 ping statistics ---\n4 packets transmitted, 0 received, +3 errors, 100% packet loss, time 3059ms\npipe 4\n",
+    1
+   ]
+  },
+  "m42 1": {
+   "ping -c 2 -w 4 172.25.223.1": [
+    "PING 172.25.223.1 (172.25.223.1) 56(84) bytes of data.\nFrom 172.25.223.2 icmp_seq=1 Destination Host Unreachable\nFrom 172.25.223.2 icmp_seq=2 Destination Host Unreachable\nFrom 172.25.223.2 icmp_seq=3 Destination Host Unreachable\n\n--- 172.25.223.1 ping statistics ---\n3 packets transmitted, 0 received, +3 errors, 100% packet loss, time 2052ms\npipe 3\n",
+    1
+   ],
+   "ping -c 2 -w 4 172.27.223.51": [
+    "PING 172.27.223.51 (172.27.223.51) 56(84) bytes of data.\nFrom 172.25.223.2 icmp_seq=1 Destination Host Unreachable\nFrom 172.25.223.2 icmp_seq=2 Destination Host Unreachable\nFrom 172.25.223.2 icmp_seq=3 Destination Host Unreachable\n\n--- 172.27.223.51 ping statistics ---\n3 packets transmitted, 0 received, +3 errors, 100% packet loss, time 2031ms\npipe 3\n",
+    1
+   ]
+  },
+  "m43 1": {
+   "ping -c 2 -w 4 172.27.223.51": [
+    "PING 172.27.223.51 (172.27.223.51) 56(84) bytes of data.\nFrom 172.25.223.3 icmp_seq=1 Destination Host Unreachable\n\n--- 172.27.223.51 ping statistics ---\n4 packets transmitted, 0 received, +1 errors, 100% packet loss, time 3077ms\npipe 4\n",
+    1
+   ]
+  },
+  "m51 1": {
+   "ping -c 2 -w 4 172.24.135.110": [
+    "PING 172.24.135.110 (172.24.135.110) 56(84) bytes of data.\nFrom 172.24.135.1 icmp_seq=1 Destination Host Unreachable\nFrom 172.24.135.1 icmp_seq=2 Destination Host Unreachable\nFrom 172.24.135.1 icmp_seq=3 Destination Host Unreachable\n\n--- 172.24.135.110 ping statistics ---\n3 packets transmitted, 0 received, +3 errors, 100% packet loss, time 2034ms\npipe 3\n",
+    1
+   ]
+  },
+  "m52 1": {
+   "ping -c 2 -w 4 172.24.135.110": [
+    "PING 172.24.135.110 (172.24.135.110) 56(84) bytes of data.\nFrom 172.24.135.2 icmp_seq=1 Destination Host Unreachable\nFrom 172.24.135.2 icmp_seq=2 Destination Host Unreachable\nFrom 172.24.135.2 icmp_seq=3 Destination Host Unreachable\n\n--- 172.24.135.110 ping statistics ---\n3 packets transmitted, 0 received, +3 errors, 100% packet loss, time 2033ms\npipe 3\n",
+    1
+   ]
+  },
+  "m61 1": {
+   "ip neigh flush all; ping -c 2 -w 4 172.22.239.2": [
+    "PING 172.22.239.2 (172.22.239.2) 56(84) bytes of data.\nFrom 172.22.239.1 icmp_seq=1 Destination Host Unreachable\nFrom 172.22.239.1 icmp_seq=2 Destination Host Unreachable\nFrom 172.22.239.1 icmp_seq=3 Destination Host Unreachable\nFrom 172.22.239.1 icmp_seq=4 Destination Host Unreachable\n\n--- 172.22.239.2 ping statistics ---\n4 packets transmitted, 0 received, +4 errors, 100% packet loss, time 3077ms\npipe 4\n",
+    1
+   ]
+  },
+  "m62 1": {
+   "ip neigh flush all; ping -c 2 -w 4 172.22.239.1": [
+    "PING 172.22.239.1 (172.22.239.1) 56(84) bytes of data.\nFrom 172.22.239.2 icmp_seq=1 Destination Host Unreachable\nFrom 172.22.239.2 icmp_seq=2 Destination Host Unreachable\nFrom 172.22.239.2 icmp_seq=3 Destination Host Unreachable\n\n--- 172.22.239.1 ping statistics ---\n3 packets transmitted, 0 received, +3 errors, 100% packet loss, time 2049ms\npipe 3\n",
+    1
+   ],
+   "ip neigh flush all; ping -c 2 -w 4 172.27.223.51": [
+    "PING 172.27.223.51 (172.27.223.51) 56(84) bytes of data.\nFrom 172.22.239.2 icmp_seq=1 Destination Host Unreachable\nFrom 172.22.239.2 icmp_seq=2 Destination Host Unreachable\nFrom 172.22.239.2 icmp_seq=3 Destination Host Unreachable\n\n--- 172.27.223.51 ping statistics ---\n4 packets transmitted, 0 received, +3 errors, 100% packet loss, time 3061ms\npipe 3\n",
+    1
+   ]
+  }
+ },
+ "total": [
+  0.0,
+  0.0
+ ]
+}
