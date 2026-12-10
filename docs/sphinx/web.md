@@ -150,7 +150,8 @@ configuration error (exit status 78, `EX_CONFIG`: a bad `agent.toml`, a missing 
 the message is in the journal, fix the file then `systemctl restart sre-agent`); five failed
 starts within five minutes leave it stopped until the next boot or `systemctl reset-failed`.
 For the Display tab (below), install `tigervnc-standalone-server`, `openbox` and `xfonts-base`,
-create the `sreweb-x11` system user (`scripts/install.sh` offers it) and set `[display] enabled = true`.
+create the `sreweb-x11` system user (`scripts/install.sh` offers both, those of the three
+packages that are missing through `apt-get`) and set `[display] enabled = true`.
 For a whole classroom, `scripts/make-web-hosts.sh` (see *A whole site at once* below) writes
 the tokens, the certificates and the `[[hosts]]` entries from a list of machines.
 
@@ -3399,8 +3400,9 @@ leave), a project still starts, without a desktop (no Display tab); the agent lo
 once.
 
 **What a pool host needs for the desktops.** The packages `tigervnc-standalone-server`,
-`openbox` and `xfonts-base` (the Recommends of `sysreseval-agent`; `apt-get install
---no-install-recommends tigervnc-standalone-server openbox xfonts-base` on a checkout install).
+`openbox` and `xfonts-base` (the Recommends of `sysreseval-agent`; on a checkout install,
+`scripts/install.sh` offers those that are missing, with the agent's unit, or `apt-get install
+--no-install-recommends tigervnc-standalone-server openbox xfonts-base`).
 `xfonts-base` holds the core fonts the X server gives its clients (`fixed`, `6x13`, `8x13`…, in
 `/usr/share/fonts/X11/misc`). It is only a Recommends of TigerVNC, which `--no-install-recommends`
 skips. Without it the desktops run, but `xterm`, `xcalc` and `xclock` print `Cannot convert string

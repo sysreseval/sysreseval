@@ -111,8 +111,9 @@ report = 600
 # One virtual X desktop per project whose lab has an x11_host machine (the Wireshark lab): a
 # TigerVNC Xvnc and a window manager, shown in the Display tab of the web site.  Needs the
 # packages tigervnc-standalone-server, openbox and xfonts-base (the core fonts of the X server:
-# without them xterm, xcalc and xclock print font warnings) and the unprivileged user the X
-# processes run as (sreweb-x11, created by the sysreseval-agent package or scripts/install.sh).  Display :N
+# without them xterm, xcalc and xclock print font warnings; the Recommends of the sysreseval-agent
+# package, offered by scripts/install.sh) and the unprivileged user the X processes run as
+# (sreweb-x11, created by the sysreseval-agent package or scripts/install.sh).  Display :N
 # listens on TCP port 6000+N for the containers of the project, protected by its own X cookie;
 # the RFB socket of the browser is under runtime_dir, for the agent only.
 [display]

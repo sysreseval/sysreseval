@@ -1836,6 +1836,116 @@ class TestTheInstallerAsksForTheEngines:
         assert 'docker ps' in with_kathara and 'docker ps' not in without and 'sre status' in without
 
 
+class TestTheInstallerOffersTheDisplayPackages:
+    """scripts/install.sh offers a host that gets the agent the packages of the Display tab
+    (TigerVNC's Xvnc, openbox, the X core fonts of xfonts-base: the Recommends of the Debian
+    package sysreseval-agent), when they are missing.  Before, it only named them in a prompt, and
+    a checkout install could end with desktops that did not run, or ran without fonts (sre1,
+    2026-12-08).  The block is run here by itself, under the bash of the system, with apt-get and
+    the questions replaced by functions that say what they were asked."""
+    INSTALL = (ROOT / 'scripts' / 'install.sh').read_text()
+    START, END = '# >>> the packages of the Display tab\n', '# <<< the packages of the Display tab\n'
+    ALL = ['tigervnc-standalone-server', 'openbox', 'xfonts-base']
+
+    def block_on_a_host(self, tmp_path, programs, fonts) -> tuple:
+        """The block, on a host whose PATH holds *programs* only (nothing of the real host: a
+        test host may have the packages), whose core fonts are there when *fonts*; and the
+        directories of that host."""
+        assert self.INSTALL.count(self.START) == 1 and self.INSTALL.count(self.END) == 1
+        block = self.INSTALL.split(self.START, 1)[1].split(self.END, 1)[0]
+        bin_dir, fonts_dir = tmp_path / 'bin', tmp_path / 'fonts'
+        bin_dir.mkdir()
+        fonts_dir.mkdir()
+        for name in programs:
+            (bin_dir / name).write_text('#!/bin/sh\n')
+            (bin_dir / name).chmod(0o755)
+        if fonts:
+            (fonts_dir / 'fonts.dir').write_text('0\n')
+        script = (f'set -euo pipefail\n{block}\nX_CORE_FONTS_DIR={shlex.quote(str(fonts_dir))}\n'
+                  f'PATH={shlex.quote(str(bin_dir))}\n')
+        return script, bin_dir, fonts_dir
+
+    @staticmethod
+    def bash(script: str) -> list:
+        result = subprocess.run(['/bin/bash', '-c', script], capture_output=True, text=True)
+        assert result.returncode == 0, result.stderr
+        return result.stdout.splitlines()
+
+    def run(self, tmp_path, *, programs=(), fonts=False, debian=True, answer='y', installs=()) -> list:
+        """`display_packages_step` on such a host, the questions answered *answer*; the fake
+        apt-get puts the packages *installs* in place.  The lines printed and the calls made."""
+        script, bin_dir, fonts_dir = self.block_on_a_host(tmp_path, programs, fonts)
+        put = {'tigervnc-standalone-server': f': > {bin_dir}/Xvnc; /bin/chmod 755 {bin_dir}/Xvnc',
+               'openbox': f': > {bin_dir}/openbox; /bin/chmod 755 {bin_dir}/openbox',
+               'xfonts-base': f'echo 0 > {fonts_dir}/fonts.dir'}
+        # functions in place of the questions and of apt-get (`command -v apt-get` finds it)
+        fakes = (f'warn() {{ echo "WARNING: $*"; }}\n'
+                 f'confirm() {{ echo "ASKED: $1 [$2]"; [[ {shlex.quote(answer)} == y ]]; }}\n'
+                 f'is_debian_like() {{ {"true" if debian else "false"}; }}\n'
+                 f'apt-get() {{ echo "APT: $*"; if [[ $1 == install ]]; then {"; ".join(put[p] for p in installs) or ":"}; fi; }}\n')
+        return self.bash(script + fakes + 'display_packages_step\n')
+
+    def missing(self, tmp_path, programs, fonts) -> list:
+        script, _, _ = self.block_on_a_host(tmp_path, programs, fonts)
+        return self.bash(script + 'display_missing_packages\n')
+
+    @pytest.mark.parametrize('programs, fonts, expected', [
+        ((), False, 'tigervnc-standalone-server openbox xfonts-base'),
+        (('Xvnc', 'openbox'), True, ''),
+        (('openbox',), True, 'tigervnc-standalone-server'),
+        (('Xvnc',), True, 'openbox'),
+        (('Xvnc', 'openbox'), False, 'xfonts-base'),
+    ])
+    def test_what_is_missing_is_judged_as_the_agent_does(self, tmp_path, programs, fonts, expected):
+        assert self.missing(tmp_path, programs, fonts) == [expected]
+
+    def test_the_fonts_are_looked_for_where_the_agent_looks(self):
+        """The directory of the script is the CORE_FONTS_DIR of the agent, whose warning at its
+        start says the same thing (read in the source: the test needs no web dependency)."""
+        agent = (ROOT / 'src' / 'sreweb' / 'agent' / 'display.py').read_text()
+        core_fonts_dir, = re.findall(r"^CORE_FONTS_DIR = Path\('([^']+)'\)$", agent, re.M)
+        assert f'\nX_CORE_FONTS_DIR={core_fonts_dir}\n' in self.INSTALL
+        assert "xvnc_command: str = 'Xvnc'" in (ROOT / 'src' / 'sreweb' / 'config.py').read_text()
+
+    def test_nothing_is_asked_when_everything_is_there(self, tmp_path):
+        lines = self.run(tmp_path, programs=('Xvnc', 'openbox'), fonts=True)
+        assert len(lines) == 1 and 'are installed' in lines[0]
+
+    def test_the_missing_ones_are_installed_without_the_recommends(self, tmp_path):
+        lines = self.run(tmp_path, programs=('openbox',), installs=('tigervnc-standalone-server', 'xfonts-base'))
+        asked, = [line for line in lines if line.startswith('ASKED: ')]
+        assert asked == 'ASKED: Install them now via apt-get (tigervnc-standalone-server xfonts-base)? [Y]'
+        assert [line for line in lines if line.startswith('APT: ')] == [
+            'APT: update', 'APT: install -y --no-install-recommends tigervnc-standalone-server xfonts-base']
+        assert lines[-1] == 'Installed the packages of the Display tab.'
+        assert not [line for line in lines if line.startswith('WARNING')]
+
+    def test_what_is_still_missing_is_warned_and_the_script_goes_on(self, tmp_path):
+        lines = self.run(tmp_path, installs=('openbox',))
+        assert 'APT: install -y --no-install-recommends ' + ' '.join(self.ALL) in lines
+        assert lines[-1].startswith('WARNING: Still missing for the Display tab: tigervnc-standalone-server xfonts-base ')
+
+    def test_a_no_installs_nothing(self, tmp_path):
+        lines = self.run(tmp_path, answer='n')
+        assert any(line.startswith('ASKED: ') for line in lines)
+        assert not [line for line in lines if line.startswith(('APT: ', 'WARNING'))]
+
+    def test_another_system_is_told_the_names(self, tmp_path):
+        lines = self.run(tmp_path, debian=False)
+        assert not [line for line in lines if line.startswith(('ASKED: ', 'APT: '))]
+        assert any(' '.join(self.ALL) in line for line in lines)
+        assert "install them with your distro's package manager" in lines[-1]
+
+    def test_the_step_comes_with_the_agent_unit_installed_now_or_before(self):
+        agent_part = self.INSTALL.split('if [[ -f $ETC_DIR/sre-agent.service ]]', 1)[1].split(
+            'if [[ -f $ETC_DIR/sre-web.service ]]', 1)[0]
+        step = agent_part.split('if [[ -f /etc/systemd/system/sre-agent.service ]]; then\n', 1)[1].split('\n    fi\n', 1)[0]
+        assert 'display_packages_step' in step and 'adduser --system --group' in step and 'sreweb-x11' in step
+        # one place only names the packages: the function of the block
+        outside = self.INSTALL.replace(self.INSTALL.split(self.START, 1)[1].split(self.END, 1)[0], '')
+        assert 'tigervnc-standalone-server' not in outside and 'xfonts-base' not in outside
+
+
 class TestRelease:
     """scripts/release.sh: the version comparison and the changelog entry it writes (its helper
     modes; the git / gh steps are not run here)."""

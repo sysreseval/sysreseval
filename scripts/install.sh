@@ -754,6 +754,55 @@ fi
 # params.agent_config_file / web_config_file of the checkout layout, read by the two units
 web_etc_dir=/etc/sreweb
 
+# >>> the packages of the Display tab
+# The virtual X desktops of the agent (the Display tab, [display] of agent.toml): TigerVNC's Xvnc,
+# the window manager openbox and the core fonts of the X server.  The Recommends of the Debian
+# package sysreseval-agent; offered here to a host that gets the agent.
+# = CORE_FONTS_DIR of src/sreweb/agent/display.py
+X_CORE_FONTS_DIR=/usr/share/fonts/X11/misc
+# display_missing_packages: the packages of the desktops not installed on this host, on one line,
+# judged as the agent does: the programs it runs (Xvnc, openbox) and the fonts.dir of the core fonts.
+# (a string, not an array: an empty array is "unbound" under set -u in the bash 3 of some systems)
+display_missing_packages() {
+    local names=""
+    command -v Xvnc >/dev/null 2>&1 || names+=" tigervnc-standalone-server"
+    command -v openbox >/dev/null 2>&1 || names+=" openbox"
+    [[ -f $X_CORE_FONTS_DIR/fonts.dir ]] || names+=" xfonts-base"
+    echo "${names# }"
+}
+
+# display_packages_step: offers to install the packages of the desktops that are missing.  Never
+# fatal: the Display tab is optional, off until [display] enabled = true.
+display_packages_step() {
+    local missing still
+    missing=$(display_missing_packages)
+    if [[ -z $missing ]]; then
+        echo "The packages of the Display tab (Xvnc, openbox, the X core fonts) are installed."
+        return 0
+    fi
+    echo "The Display tab (virtual X desktops, [display] of agent.toml) needs TigerVNC's Xvnc, the window"
+    echo "manager openbox and the core fonts of the X server (without them X programs print font"
+    echo "warnings and draw with substitutes). Missing here: $missing"
+    if ! is_debian_like || ! command -v apt-get >/dev/null 2>&1; then
+        echo "Not a recognised Debian/Ubuntu system — install them with your distro's package manager."
+        return 0
+    fi
+    if confirm "Install them now via apt-get ($missing)?" "Y"; then
+        apt-get update || warn "apt-get update failed; continuing anyway."
+        # (one word per package: $missing split on purpose)
+        # shellcheck disable=SC2086
+        DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends $missing \
+            || warn "apt-get install reported errors; verifying what was actually installed."
+        still=$(display_missing_packages)
+        if [[ -n $still ]]; then
+            warn "Still missing for the Display tab: $still (install them by hand; the agent runs without them, its desktops do not)."
+        else
+            echo "Installed the packages of the Display tab."
+        fi
+    fi
+}
+# <<< the packages of the Display tab
+
 if [[ -f $ETC_DIR/sre-agent.service ]] && command -v systemctl >/dev/null 2>&1; then
     echo
     echo "sre-agent: the agent of a pool host of the web site (remote use of the labs from a browser)."
@@ -762,6 +811,7 @@ if [[ -f $ETC_DIR/sre-agent.service ]] && command -v systemctl >/dev/null 2>&1; 
     echo "their projects, owns their terminals and, for the Display tab, their virtual X desktops. Only"
     echo "the portal (sre-web) talks to it: a token and mutual TLS. Configuration: $web_etc_dir/agent.toml."
     echo "Not needed on a host used through the GUI only."
+    agent_unit_new=0
     if confirm "Install the systemd unit sre-agent.service (not enabled)?" "N"; then
         install_templated "$ETC_DIR/sre-agent.service" /etc/systemd/system/sre-agent.service 0644
         systemctl daemon-reload
@@ -770,13 +820,21 @@ if [[ -f $ETC_DIR/sre-agent.service ]] && command -v systemctl >/dev/null 2>&1; 
             install -m 0600 -o root -g root "$ETC_DIR/agent.toml" "$web_etc_dir/agent.toml"
             echo "Installed the example $web_etc_dir/agent.toml: edit it (token, allowed clients)."
         fi
+        agent_unit_new=1
+    fi
+    # The desktops of the Display tab: their user and their packages, for the unit installed now or
+    # by an earlier run of this script.
+    if [[ -f /etc/systemd/system/sre-agent.service ]]; then
         if ! getent passwd sreweb-x11 >/dev/null; then
-            if confirm "Create the sreweb-x11 system user (the virtual X desktops of the Display tab run as it; needs tigervnc-standalone-server, openbox and xfonts-base)?" "Y"; then
+            if confirm "Create the sreweb-x11 system user (the virtual X desktops of the Display tab run as it)?" "Y"; then
                 adduser --system --group --home /nonexistent --no-create-home --shell /usr/sbin/nologin sreweb-x11
             fi
         fi
+        display_packages_step
+    fi
+    if (( agent_unit_new )); then
         echo "Installed sre-agent.service (not enabled)."
-        echo "  → edit $web_etc_dir/agent.toml, then: systemctl enable --now sre-agent.service"
+        echo "  → edit $web_etc_dir/agent.toml (and [display] enabled = true for the Display tab), then: systemctl enable --now sre-agent.service"
     fi
 fi
 
