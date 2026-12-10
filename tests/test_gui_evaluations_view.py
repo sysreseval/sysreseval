@@ -1,7 +1,14 @@
 """Offscreen tests of the GUI Evaluations tab (src/sysreseval/view/evaluations_view.py):
 bonus elements show "2 (Bonus)" in the Max column and their maximum is left out of the
-part subtotals and of the total, in the student table and in the debug table."""
+part subtotals and of the total, in the student table and in the debug table.
+
+And of its button (TestRunningEvaluation): hidden from the start of an evaluation until a new
+one is allowed, with the start time then the countdown in its place, whatever tab is on screen;
+one evaluation at a time; the wrapper is a shell script."""
+import json
 import os
+import re
+import time
 from pathlib import Path
 
 import pytest
@@ -9,10 +16,11 @@ import pytest
 pytest.importorskip('PySide6')
 os.environ.setdefault('QT_QPA_PLATFORM', 'offscreen')
 
-from PySide6.QtCore import QTranslator  # noqa: E402
-from PySide6.QtWidgets import QApplication  # noqa: E402
+from PySide6.QtCore import QCoreApplication, QEvent, QTranslator  # noqa: E402
+from PySide6.QtWidgets import QApplication, QTabWidget, QWidget  # noqa: E402
 
 from SRE import params  # noqa: E402
+from sysreseval.view import evaluations_view  # noqa: E402
 from sysreseval.view.evaluations_view import EvaluationView  # noqa: E402
 
 _app = QApplication.instance() or QApplication([])
@@ -103,3 +111,284 @@ class TestDebugTable:
         assert _row(v, 'Extra element') == ['Extra element', 'self', '2', '', '2 (Bonus)']
         assert _row(v, 'Total (self)') == ['Total (self)', '', '5', '', '4']
         assert _row(v, 'Total (exo)') == ['Total (exo)', '', '', '3', '4']
+
+
+# ---------------------------------------------------------------------------------------------
+# The button and the evaluation it starts
+# ---------------------------------------------------------------------------------------------
+
+RESULT = {'grades': ELEMENTS, 'grade_parts': PARTS, 'mark': None, 'maximum_mark': None}
+STARTED_AT = re.compile(r'^Evaluation started at \d\d:\d\d:\d\d$')
+
+
+def _pump(predicate, timeout=5.0):
+    """Process Qt events until *predicate* holds (or the timeout passes); return its last value."""
+    deadline = time.monotonic() + timeout
+    while time.monotonic() < deadline:
+        _app.processEvents()
+        if predicate():
+            return True
+        time.sleep(0.02)
+    return predicate()
+
+
+class _Wrapper:
+    """A stand-in for sre-wrapper: each call appends its arguments to ``calls``; the default
+    script then waits for ``release()`` and prints the answer given to ``answers()``."""
+
+    def __init__(self, tmp_path, monkeypatch):
+        self._dir = tmp_path
+        self.calls = tmp_path / 'calls'
+        self.pid = tmp_path / 'pid'
+        self._release = tmp_path / 'release'
+        self._answer = tmp_path / 'answer.json'
+        self.script = tmp_path / 'sre-wrapper'
+        monkeypatch.setattr(params, 'sre_wrapper', str(self.script))
+        self.answers(dict(RESULT, delay_before_self_grade=0))
+
+    def _write(self, body: str):
+        self.script.write_text(f'#!/bin/sh\necho "$@" >> "{self.calls}"\necho $$ > "{self.pid}"\n{body}\n')
+        self.script.chmod(0o755)
+
+    def answers(self, answer: dict):
+        self._answer.write_text(json.dumps(answer))
+        self._write(f'while [ ! -e "{self._release}" ]; do sleep 0.05; done\ncat "{self._answer}"')
+
+    def runs(self, body: str):
+        self._write(body)
+
+    def release(self):
+        self._release.touch()
+
+    def call_lines(self) -> list[str]:
+        return self.calls.read_text().splitlines() if self.calls.exists() else []
+
+
+def _button_shown(view) -> bool:
+    return not view.start_button.isHidden() and view._status_label.isHidden()
+
+
+def _status(view) -> str | None:
+    """The text standing in place of the button, None when the button is there."""
+    if view.start_button.isHidden() and not view._status_label.isHidden():
+        return view._status_label.text()
+    return None
+
+
+def _wait_started(view, wrapper):
+    assert _pump(lambda: len(wrapper.call_lines()) == 1)
+    assert view._process is not None
+
+
+def _wait_ended(view):
+    assert _pump(lambda: view._process is None)
+
+
+class TestRunningEvaluation:
+    @pytest.fixture(autouse=True)
+    def no_cooldown_left(self):
+        evaluations_view._delay_registry.clear()
+        yield
+        evaluations_view._delay_registry.clear()
+
+    @pytest.fixture
+    def wrapper(self, tmp_path, monkeypatch):
+        return _Wrapper(tmp_path, monkeypatch)
+
+    def test_the_button_before_any_evaluation(self, wrapper):
+        view = EvaluationView([], RUNNING, 'test')
+        assert _button_shown(view) and view.start_button.isEnabled()
+
+    def test_a_click_hides_the_button_and_tells_the_start_time(self, wrapper):
+        view = EvaluationView([], RUNNING, 'test')
+        view.start_button.click()
+        _wait_started(view, wrapper)
+        assert STARTED_AT.match(_status(view))
+        assert wrapper.call_lines() == [f'eval --auto-eval {RUNNING}']
+        wrapper.release()
+        _wait_ended(view)
+
+    def test_the_button_stays_hidden_while_another_tab_is_shown(self, wrapper):
+        """The fault of before: the timer of the view gave the button back, enabled, within a
+        second of the tab being left, and a second click then started a second evaluation."""
+        tabs = QTabWidget()
+        view = EvaluationView([], RUNNING, 'test')
+        tabs.addTab(view, 'Evaluation')
+        tabs.addTab(QWidget(), 'Other')
+        tabs.show()
+        view.start_button.click()
+        _wait_started(view, wrapper)
+        started = _status(view)
+
+        tabs.setCurrentIndex(1)
+        _pump(lambda: False, timeout=1.3)       # more than one tick of the view's own timer
+        view._sync_display()
+        assert _status(view) == started
+
+        tabs.setCurrentIndex(0)
+        _pump(lambda: False, timeout=0.1)
+        assert not view.start_button.isVisible() and view._status_label.isVisible()
+        assert _status(view) == started
+
+        view.start_button.click()               # whatever the button, one evaluation at a time
+        view._start_eval()
+        _pump(lambda: False, timeout=0.3)
+        assert len(wrapper.call_lines()) == 1
+
+        wrapper.release()
+        _wait_ended(view)
+        assert _button_shown(view)
+        assert _row(view, 'Plain element') == ['Plain element', '3', '4']
+
+    def test_the_countdown_then_the_button_after_a_result(self, wrapper):
+        wrapper.answers(dict(RESULT, delay_before_self_grade=30))
+        view = EvaluationView([], RUNNING, 'test')
+        view.start_button.click()
+        _wait_started(view, wrapper)
+        wrapper.release()
+        _wait_ended(view)
+        assert _row(view, 'Plain element') == ['Plain element', '3', '4']
+        assert _status(view) == 'Next evaluation allowed in 30 s'
+
+        start, total = evaluations_view._delay_registry['test']
+        evaluations_view._delay_registry['test'] = (start - 20, total)
+        view._sync_display()
+        assert _status(view) == 'Next evaluation allowed in 10 s'
+
+        evaluations_view._delay_registry['test'] = (start - 31, total)
+        view._sync_display()
+        assert _button_shown(view) and view.start_button.isEnabled()
+        assert 'test' not in evaluations_view._delay_registry
+
+    def test_the_button_at_once_without_cooldown(self, wrapper):
+        view = EvaluationView([], RUNNING, 'test')
+        view.start_button.click()
+        _wait_started(view, wrapper)
+        wrapper.release()
+        _wait_ended(view)
+        assert _button_shown(view) and view.start_button.isEnabled()
+        assert _row(view, 'Total') == ['Total', '6', '5']
+
+    def test_a_second_evaluation_after_the_first(self, wrapper):
+        view = EvaluationView([], RUNNING, 'test')
+        wrapper.release()
+        for count in (1, 2):
+            view.start_button.click()
+            assert _pump(lambda: len(wrapper.call_lines()) == count)
+            _wait_ended(view)
+            assert _button_shown(view)
+
+    def test_the_cooldown_is_shared_by_the_projects_of_a_lab(self, wrapper):
+        wrapper.answers(dict(RESULT, delay_before_self_grade=30))
+        view = EvaluationView([], RUNNING, 'test')
+        same_lab = EvaluationView([], '20260101000001@@@test@@@user', 'test')
+        other_lab = EvaluationView([], '20260101000002@@@other@@@user', 'other')
+        view.start_button.click()
+        _wait_started(view, wrapper)
+        assert _button_shown(same_lab)      # nothing tells it before the result
+        wrapper.release()
+        _wait_ended(view)
+        same_lab._sync_display()
+        other_lab._sync_display()
+        assert _status(same_lab) == 'Next evaluation allowed in 30 s'
+        assert _button_shown(other_lab)
+
+    def test_an_error_brings_the_button_back(self, wrapper):
+        wrapper.runs('echo "sre: no such project" >&2\nexit 1')
+        view = EvaluationView([], RUNNING, 'test')
+        view.start_button.click()
+        assert _pump(lambda: bool(wrapper.call_lines()))
+        _wait_ended(view)
+        assert _rows(view)[0][0] == 'Error: exit 1: sre: no such project'
+        assert _button_shown(view) and view.start_button.isEnabled()
+
+    def test_an_answer_that_is_not_json(self, wrapper):
+        wrapper.runs('echo "not json"')
+        view = EvaluationView([], RUNNING, 'test')
+        view.start_button.click()
+        assert _pump(lambda: bool(wrapper.call_lines()))
+        _wait_ended(view)
+        assert _rows(view)[0][0].startswith('Error: ')
+        assert _button_shown(view)
+
+    def test_a_refused_evaluation_keeps_the_result_shown(self, wrapper):
+        """The answer of `sre eval --auto-eval` during the cooldown: no grades, the delay left."""
+        wrapper.runs('echo \'{"grades": null, "delay_before_self_grade": 12}\'')
+        view = EvaluationView([], RUNNING, 'test')
+        view._populate_table(ELEMENTS, grade_parts=PARTS)
+        view.start_button.click()
+        assert _pump(lambda: bool(wrapper.call_lines()))
+        _wait_ended(view)
+        assert _row(view, 'Plain element') == ['Plain element', '3', '4']
+        assert _status(view) == 'Next evaluation allowed in 12 s'
+
+    def test_an_evaluation_that_lasts_too_long_is_ended(self, wrapper, monkeypatch):
+        monkeypatch.setattr(evaluations_view, 'EVAL_TIMEOUT_MS', 60_000)
+        wrapper.runs('exec sleep 30')
+        view = EvaluationView([], RUNNING, 'test')
+        view.start_button.click()
+        assert _pump(lambda: wrapper.pid.exists() and wrapper.pid.read_text().strip())
+        pid = int(wrapper.pid.read_text())
+        assert view._timeout_timer.isActive() and view._timeout_timer.interval() == 60_000
+        view._timeout_timer.start(0)        # the time is up (a script run for the first time
+        _wait_ended(view)                   # may need more than a short real timeout to start)
+        assert _rows(view)[0][0] == 'Error: timed out after 60 seconds'
+        assert _button_shown(view) and not view._timeout_timer.isActive()
+        with pytest.raises(ProcessLookupError):
+            os.kill(pid, 0)
+
+    def test_a_wrapper_that_cannot_be_started(self, wrapper, monkeypatch, tmp_path):
+        monkeypatch.setattr(params, 'sre_wrapper', str(tmp_path / 'missing'))
+        view = EvaluationView([], RUNNING, 'test')
+        view.start_button.click()
+        _wait_ended(view)
+        assert _rows(view)[0][0].startswith('Error: ')
+        assert _button_shown(view) and view.start_button.isEnabled()
+
+    @pytest.mark.parametrize('qm, pattern', [
+        ('sysreseval_fr.qm', r'^Évaluation lancée à \d\d:\d\d:\d\d$'),
+        ('sysreseval_de.qm', r'^Bewertung gestartet um \d\d:\d\d:\d\d$'),
+    ])
+    def test_the_start_time_in_the_language_of_the_interface(self, wrapper, qm, pattern):
+        translator = QTranslator()
+        assert translator.load(str(FR_QM.parent / qm))
+        view = EvaluationView([], RUNNING, 'test')
+        view.start_button.click()
+        _wait_started(view, wrapper)
+        assert STARTED_AT.match(_status(view))
+        _app.installTranslator(translator)      # the language changed while it runs
+        try:
+            _pump(lambda: False, timeout=0.1)
+            assert re.match(pattern, _status(view))
+        finally:
+            _app.removeTranslator(translator)
+        wrapper.release()
+        _wait_ended(view)
+
+    def test_the_view_deleted_while_its_evaluation_runs(self, wrapper, capfd):
+        """The GUI ended during an evaluation (the window destroys its views): the wrapper is
+        ended with the view and nothing is called on what is being destroyed."""
+        wrapper.runs('exec sleep 30')
+        window = QWidget()
+        view = EvaluationView([], RUNNING, 'test', parent=window)
+        view.start_button.click()
+        assert _pump(lambda: wrapper.pid.exists() and wrapper.pid.read_text().strip())
+        pid = int(wrapper.pid.read_text())
+        capfd.readouterr()
+        window.deleteLater()                # as Qt does: the view goes with its parent
+        # a deferred delete asked from here is never run by processEvents(): sent by name
+        QCoreApplication.sendPostedEvents(None, QEvent.Type.DeferredDelete)
+        with pytest.raises(RuntimeError):   # PySide's answer for a view that is gone
+            view.isHidden()
+
+        def gone():
+            try:
+                os.kill(pid, 0)
+            except ProcessLookupError:
+                return True
+            return False
+
+        assert _pump(gone)
+        _pump(lambda: False, timeout=0.2)
+        err = capfd.readouterr().err
+        assert 'Traceback' not in err and 'Error' not in err

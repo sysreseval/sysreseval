@@ -1,8 +1,8 @@
 import json
-import subprocess
 import time
+from datetime import datetime
 
-from PySide6.QtCore import QEvent, Qt, QThread, QTimer, Signal
+from PySide6.QtCore import QEvent, QProcess, Qt, QTimer
 from PySide6.QtGui import QColor, QFont
 from PySide6.QtWidgets import (
     QAbstractItemView, QHeaderView, QLabel, QTableWidget, QTableWidgetItem,
@@ -20,30 +20,19 @@ from sysreseval import settings, util
 # Written by whichever view triggers an eval; read by all views with the same lab name.
 _delay_registry: dict[str, tuple[float, int]] = {}
 
-
-class _EvalWorker(QThread):
-    finished = Signal(object)   # emits the parsed dict
-    error = Signal(str)
-
-    def __init__(self, running_lab_name: str):
-        super().__init__()
-        self._running_lab_name = running_lab_name
-
-    def run(self):
-        try:
-            cmd = [params.sre_wrapper, "eval", "--auto-eval", self._running_lab_name]
-            util.log_wrapper_cmd(cmd)
-            result = subprocess.run(cmd, capture_output=True, text=True, timeout=120)
-            if result.returncode != 0 or not result.stdout.strip():
-                detail = result.stderr.strip() or "(no output)"
-                self.error.emit(f"exit {result.returncode}: {detail}")
-                return
-            self.finished.emit(json.loads(result.stdout))
-        except Exception as e:
-            self.error.emit(str(e))
+# How long an evaluation started here may run: its process is ended after that
+EVAL_TIMEOUT_MS = 120_000
 
 
 class EvaluationView(QWidget):
+    """The Evaluation tab: the button that starts a self-evaluation, what stands in its place
+    while one runs (its start time) and during the cooldown of the lab (a countdown), and the
+    table of the last result.
+
+    The evaluation is a ``QProcess`` of this view (``sre-wrapper eval --auto-eval``), never a
+    thread.  What is shown is decided from the state kept here (``_process``) and from the
+    shared registry of the cooldowns, by ``_sync_display()`` alone."""
+
     def __init__(self, evaluations: list, running_lab_name: str,
                  canonical_lab_name: str, debug_project: bool = False, parent=None):
         super().__init__(parent)
@@ -51,7 +40,9 @@ class EvaluationView(QWidget):
         self._running_lab_name = running_lab_name
         self._canonical_lab_name = canonical_lab_name
         self._debug_project = debug_project
-        self._worker = None
+        self._process: QProcess | None = None       # the evaluation this view started, while it runs
+        self._started_at: datetime | None = None    # when it was started
+        self._timed_out = False
         self._lang_priority = settings.get_language_priority()
         self._last_elements: list = []
         self._last_grade_parts: list = []
@@ -62,9 +53,14 @@ class EvaluationView(QWidget):
         self.start_button.clicked.connect(self._start_eval)
         layout.addWidget(self.start_button)
 
-        self._countdown_label = QLabel()
-        self._countdown_label.hide()
-        layout.addWidget(self._countdown_label)
+        # In place of the button: the start time of the evaluation that runs, then the countdown
+        self._status_label = QLabel()
+        self._status_label.hide()
+        layout.addWidget(self._status_label)
+
+        self._timeout_timer = QTimer(self)
+        self._timeout_timer.setSingleShot(True)
+        self._timeout_timer.timeout.connect(self._on_timeout)
 
         if self._debug_project:
             self._table = QTableWidget(0, 5)
@@ -93,7 +89,7 @@ class EvaluationView(QWidget):
         # Always-running 1 s timer: syncs display with the shared registry.
         self._poll_timer = QTimer(self)
         self._poll_timer.setInterval(1000)
-        self._poll_timer.timeout.connect(self._sync_delay_display)
+        self._poll_timer.timeout.connect(self._sync_display)
         self._poll_timer.start()
 
         self.update_data(evaluations)
@@ -103,17 +99,81 @@ class EvaluationView(QWidget):
     # ------------------------------------------------------------------
 
     def _start_eval(self):
-        self.start_button.setEnabled(False)
-        self._worker = _EvalWorker(self._running_lab_name)
-        self._worker.finished.connect(self._on_finished)
-        self._worker.error.connect(self._on_error)
-        self._worker.start()
+        if self._process is not None:
+            return      # one evaluation of this view at a time, whatever the button shows
+        args = ["eval", "--auto-eval", self._running_lab_name]
+        util.log_wrapper_cmd([params.sre_wrapper] + args)
+        process = QProcess(self)
+        process.setProcessChannelMode(QProcess.ProcessChannelMode.SeparateChannels)
+        process.setStandardInputFile(QProcess.nullDevice())
+        # bound methods, never a lambda holding this view: kept by the connections of a child,
+        # it would have the view destroyed from inside the destruction of that child
+        process.finished.connect(self._on_process_finished)
+        process.errorOccurred.connect(self._on_process_error)
+        self._process = process
+        self._started_at = datetime.now()
+        self._timed_out = False
+        self._timeout_timer.start(EVAL_TIMEOUT_MS)
+        self._sync_display()
+        # last: a program that cannot be started is told from inside start()
+        process.start(params.sre_wrapper, args)
 
-    def _on_finished(self, data):
+    def _end_process(self):
+        """Forget the evaluation that ran: the button may come back."""
+        process, self._process = self._process, None
+        self._timeout_timer.stop()
+        self._timed_out = False
+        if process is not None:
+            process.deleteLater()
+
+    def _on_timeout(self):
+        if self._process is not None:
+            self._timed_out = True
+            self._process.kill()    # finished() follows
+
+    def _signalling_process(self) -> QProcess | None:
+        """The evaluation that runs, when the signal being handled is its own (never the last
+        signal of one that is over)."""
+        if self._process is None or self.sender() is not self._process:
+            return None
+        return self._process
+
+    def _on_process_error(self, error):
+        process = self._signalling_process()
+        if process is None or error != QProcess.ProcessError.FailedToStart:
+            return      # every other error is followed by finished()
+        detail = process.errorString()
+        self._end_process()
+        self._show_error(detail)
+
+    def _on_process_finished(self, exit_code: int, exit_status):
+        process = self._signalling_process()
+        if process is None:
+            return
+        stdout = process.readAllStandardOutput().data().decode(errors="replace")
+        stderr = process.readAllStandardError().data().decode(errors="replace").strip()
+        timed_out = self._timed_out
+        self._end_process()
+        if timed_out:
+            self._show_error(f"timed out after {EVAL_TIMEOUT_MS // 1000} seconds")
+        elif exit_status != QProcess.ExitStatus.NormalExit or exit_code != 0 or not stdout.strip():
+            self._show_error(f"exit {exit_code}: {stderr or '(no output)'}")
+        else:
+            try:
+                data = json.loads(stdout)
+            except ValueError as e:
+                self._show_error(str(e))
+            else:
+                self._show_result(data)
+
+    def _show_result(self, data):
+        refused = False
         if isinstance(data, dict):
+            # no grades at all: the answer of an evaluation refused during the cooldown
+            refused = data.get("grades") is None
             grades = data.get("grades") or []
             grade_parts = data.get("grade_parts") or []
-            delay = int(data.get("delay_before_self_grade", 0))
+            delay = int(data.get("delay_before_self_grade", 0) or 0)
             mark = data.get("mark")
             maximum_mark = data.get("maximum_mark")
         else:
@@ -123,46 +183,52 @@ class EvaluationView(QWidget):
             mark = None
             maximum_mark = None
 
-        self._populate_table(grades, grade_parts=grade_parts, mark=mark, maximum_mark=maximum_mark)
+        if not refused:     # a refusal leaves the last result on screen
+            self._populate_table(grades, grade_parts=grade_parts, mark=mark, maximum_mark=maximum_mark)
 
         if delay > 0:
             _delay_registry[self._canonical_lab_name] = (time.monotonic(), delay)
-            self._sync_delay_display()
         else:
             _delay_registry.pop(self._canonical_lab_name, None)
-            self.start_button.setEnabled(True)
+        self._sync_display()
 
-    def _on_error(self, msg: str):
-        self.start_button.setEnabled(True)
+    def _show_error(self, msg: str):
         self._table.setRowCount(1)
         self._table.setItem(0, 0, QTableWidgetItem(self.tr("Error: {error}").format(error=msg)))
         self._table.setItem(0, 1, QTableWidgetItem(""))
         self._table.setItem(0, 2, QTableWidgetItem(""))
+        self._sync_display()
 
     # ------------------------------------------------------------------
-    # Shared delay display (called every second by _poll_timer)
+    # The button, or what stands in its place (called every second by _poll_timer too)
     # ------------------------------------------------------------------
 
-    def _sync_delay_display(self):
+    def _sync_display(self):
+        """Show the button, or in its place the start time of the evaluation that runs, or the
+        countdown of the cooldown.
+
+        Decided from the state alone (this view's process, the shared registry), never from
+        ``isVisible()``: that is false too whenever the tab is not on screen (another tab,
+        another project, a minimised window), and this runs every second."""
+        if self._process is not None:
+            self._show_status(self.tr("Evaluation started at {time}").format(
+                time=self._started_at.strftime("%H:%M:%S")))
+            return
         entry = _delay_registry.get(self._canonical_lab_name)
         if entry:
             start, total = entry
             remaining = total - int(time.monotonic() - start)
             if remaining > 0:
-                self._countdown_label.setText(
-                    self.tr("Next evaluation allowed in {n} s").format(n=remaining)
-                )
-                self.start_button.hide()
-                self._countdown_label.show()
+                self._show_status(self.tr("Next evaluation allowed in {n} s").format(n=remaining))
                 return
-            else:
-                _delay_registry.pop(self._canonical_lab_name, None)
+            _delay_registry.pop(self._canonical_lab_name, None)
+        self._status_label.hide()
+        self.start_button.show()
 
-        # No active delay: show button if it was hidden.
-        if not self.start_button.isVisible():
-            self._countdown_label.hide()
-            self.start_button.show()
-            self.start_button.setEnabled(True)
+    def _show_status(self, text: str):
+        self.start_button.hide()
+        self._status_label.setText(text)
+        self._status_label.show()
 
     # ------------------------------------------------------------------
     # Table
@@ -170,7 +236,7 @@ class EvaluationView(QWidget):
 
     def update_data(self, evaluations: list):
         self._populate_table(evaluations)
-        self._sync_delay_display()
+        self._sync_display()
 
     def set_language_priority(self, priority: list):
         self._lang_priority = priority
@@ -206,6 +272,7 @@ class EvaluationView(QWidget):
             self.start_button.setText(self.tr("Start evaluation"))
             self._table.setHorizontalHeaderLabels(self._header_labels())
             self._populate_table(self._last_elements, grade_parts=self._last_grade_parts)
+            self._sync_display()
         super().changeEvent(event)
 
     def _populate_table(self, elements: list, grade_parts: list = None, mark=None, maximum_mark=None):
