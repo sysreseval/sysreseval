@@ -23,8 +23,8 @@ from sysreseval.util import log_wrapper_cmd
 from sysreseval.saved_projects_dialog import SaveDestinationDialog, SavedProjectsDialog, fetch_saved_projects
 from sysreseval.wrapper_progress_dialog import (SaveProjectDialog, RestoreProjectDialog, SaveToStoreDialog,
                                                 RestoreFromStoreDialog)
-from sysreseval import util, settings
-from SRE import params
+from sysreseval import util, settings, theme
+from SRE import params, theme_colors
 from SRE.common import info_languages, project_title
 
 
@@ -36,9 +36,24 @@ def _parse_dt(s: str) -> datetime:
 
 
 class _LogoWidget(QWidget):
-    def __init__(self, svg_path: str, parent=None):
+    """An SVG drawing centred in its page.  With *follow_theme* (the logo of the application) it
+    is drawn as ``theme_colors.dark_logo()`` gives it while the interface is dark."""
+
+    def __init__(self, svg_path: str, parent=None, follow_theme: bool = False):
         super().__init__(parent)
+        self._svg_path = svg_path
         self._renderer = QSvgRenderer(svg_path, self)
+        if follow_theme:
+            self._load()
+            theme.notifier.changed.connect(self._load)
+
+    def _load(self):
+        if theme.is_dark():
+            svg = theme_colors.dark_logo(Path(self._svg_path).read_text(encoding="utf-8"))
+            self._renderer.load(QByteArray(svg.encode("utf-8")))
+        else:
+            self._renderer.load(self._svg_path)
+        self.update()
 
     def paintEvent(self, event):
         size = self._renderer.defaultSize()
@@ -88,7 +103,12 @@ _INSTRUCTOR_ICON_SVG = b"""<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 
 </svg>"""
 
 
+_ICON_STROKE = b"#555"      # the stroke of the icons above as written: the light theme's
+
+
 def _make_icon(svg_bytes: bytes, size: int = 22) -> QIcon:
+    """The icon of a corner button, its lines in the colour of the theme drawn now."""
+    svg_bytes = svg_bytes.replace(_ICON_STROKE, theme.color_name(theme_colors.ICON_STROKE).encode())
     renderer = QSvgRenderer(QByteArray(svg_bytes))
     pixmap = QPixmap(size, size)
     pixmap.fill(Qt.transparent)
@@ -253,7 +273,6 @@ class MainWindow(QMainWindow):
         self.tabs.setMovable(False)
         self._word_wrap = True
         self._wrap_btn = QToolButton()
-        self._wrap_btn.setIcon(_make_icon(_WRAP_ICON_SVG))
         self._wrap_btn.setCheckable(True)
         self._wrap_btn.setChecked(True)
         self._wrap_btn.setFixedSize(28, 28)
@@ -265,7 +284,6 @@ class MainWindow(QMainWindow):
         # (off at launch: nothing shows on a projector)
         self._instructor_view = False
         self._instructor_btn = QToolButton()
-        self._instructor_btn.setIcon(_make_icon(_INSTRUCTOR_ICON_SVG))
         self._instructor_btn.setCheckable(True)
         self._instructor_btn.setFixedSize(28, 28)
         self._instructor_btn.setToolTip(self.tr("Instructor mode"))
@@ -273,16 +291,16 @@ class MainWindow(QMainWindow):
         self._instructor_btn.toggled.connect(self._on_instructor_toggled)
 
         self._settings_btn = QToolButton()
-        self._settings_btn.setIcon(_make_icon(_SETTINGS_ICON_SVG))
         self._settings_btn.setFixedSize(28, 28)
         self._settings_btn.setToolTip(self.tr("Settings"))
         self._settings_btn.clicked.connect(self._open_settings)
 
         self._language_btn = QToolButton()
-        self._language_btn.setIcon(_make_icon(_LANGUAGE_ICON_SVG))
         self._language_btn.setFixedSize(28, 28)
         self._language_btn.setToolTip(self.tr("Language"))
         self._language_btn.clicked.connect(self._open_language_dialog)
+        self._set_corner_icons()
+        theme.notifier.changed.connect(self._set_corner_icons)
 
         _corner = QWidget()
         _corner_layout = QHBoxLayout(_corner)
@@ -296,7 +314,7 @@ class MainWindow(QMainWindow):
         self._stacked.addWidget(self.tabs)
 
         # Page 1: logo — shown when empty or exam waiting
-        self._logo_widget = _LogoWidget(params.sysreseval_logo_svg)
+        self._logo_widget = _LogoWidget(params.sysreseval_logo_svg, follow_theme=True)
         self._stacked.addWidget(self._logo_widget)
 
         # Page 2: shown when exam ended
@@ -625,7 +643,15 @@ class MainWindow(QMainWindow):
     def changeEvent(self, event):
         if event.type() == QEvent.Type.LanguageChange:
             self._retranslate()
+        elif event.type() in (QEvent.Type.ApplicationPaletteChange, QEvent.Type.PaletteChange):
+            theme.palette_changed()     # the desktop may have changed its colour scheme
         super().changeEvent(event)
+
+    def _set_corner_icons(self):
+        self._wrap_btn.setIcon(_make_icon(_WRAP_ICON_SVG))
+        self._instructor_btn.setIcon(_make_icon(_INSTRUCTOR_ICON_SVG))
+        self._settings_btn.setIcon(_make_icon(_SETTINGS_ICON_SVG))
+        self._language_btn.setIcon(_make_icon(_LANGUAGE_ICON_SVG))
 
     def _retranslate(self):
         self._file_menu.setTitle(self.tr("File"))

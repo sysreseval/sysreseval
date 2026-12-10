@@ -1,11 +1,11 @@
 <!DOCTYPE html>
-<html lang="{{ language }}">
+<html lang="{{ language }}" data-theme="{{ theme }}">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>{% block title %}SRE{% endblock %}</title>
 <link rel="icon" href="{{ base_path }}/static/img/logo_sre.svg">
-<link rel="stylesheet" href="{{ base_path }}/static/css/sre.css">
+{% include "_styles.html" %}
 {% block head %}{% endblock %}
 </head>
 <body data-base-path="{{ base_path }}" data-language="{{ language }}" data-auth-mode="{{ auth_mode }}" data-instructor="{{ 'true' if instructor else 'false' }}" data-login="{{ identity.login if identity else '' }}" data-fullname="{{ identity.fullname if identity else '' }}" data-group-sources="{{ 'true' if group_sources else 'false' }}" data-webconf="{{ 'true' if webconf else 'false' }}" data-sharing="{{ 'true' if sharing else 'false' }}" {% block body_attrs %}{% endblock %}>
@@ -19,6 +19,12 @@
   {% endif %}
   <nav class="topbar-nav">{% block nav %}{% endblock %}{% if saves %} <a href="{{ base_path }}/saves" class="saves-link">{{ _("Saved projects") }}</a>{% endif %}{% if instructor %} <a href="{{ base_path }}/watch" class="watch-link">{{ _("Watch") }}</a> <a href="{{ base_path }}/groups" class="groups-link">{{ _("Groups") }}</a> <a href="{{ base_path }}/exams" class="exams-link">{{ _("Exams") }}</a> <a href="{{ base_path }}/archives" class="archives-link">{{ _("Archives") }}</a> <a href="{{ base_path }}/pool" class="pool-link">{{ _("Pool") }}</a>{% if webconf %} <button type="button" id="webconf-button" class="link webconf-link">{{ _("Webconf") }}</button>{% endif %}{% endif %}{% if administrator %} <a href="{{ base_path }}/history" class="history-link">{{ _("History") }}</a>{% endif %}</nav>
   <div class="topbar-right">
+    {# the theme of the pages: a choice of the browser, offered with or without identity (theme.js) #}
+    {% macro theme_select() %}<select id="theme-select" title="{{ _("Theme") }}">
+        {% for value, label in (("light", _("Light theme")), ("dark", _("Dark theme")), ("system", _("System theme"))) %}
+        <option value="{{ value }}"{% if value == theme %} selected{% endif %}>{{ label }}</option>
+        {% endfor %}
+      </select>{% endmacro %}
     {% if identity %}
       <span class="user" title="{{ identity.login }}">{{ identity.fullname or identity.login }}</span>
       <select id="language-select" title="{{ _("Language") }}">
@@ -26,6 +32,7 @@
         <option value="{{ code }}"{% if code == language %} selected{% endif %}>{{ name }}</option>
         {% endfor %}
       </select>
+      {{ theme_select() }}
       {% if auth_mode != "proxy" or logout_url %}
       <form method="post" action="{{ base_path }}/logout" class="inline"><button type="submit">{{ _("Logout") }}</button></form>
       <dialog id="logout-dialog" class="modal logout">
@@ -49,6 +56,7 @@
         {% if code == language %}<b>{{ name }}</b>{% else %}<a href="?lang={{ code }}">{{ name }}</a>{% endif %}
         {% endfor %}
       </span>
+      {{ theme_select() }}
     {% endif %}
   </div>
 </header>

@@ -1,9 +1,10 @@
 from PySide6.QtCore import QCoreApplication, QEvent, Qt
-from PySide6.QtGui import QColor, QFont
+from PySide6.QtGui import QFont
 from PySide6.QtWidgets import QTableWidget, QTableWidgetItem, QPushButton, QHeaderView
 
+from SRE import theme_colors
 from SRE.common import format_port, format_ports
-from sysreseval import util
+from sysreseval import theme, util
 
 _format_port = format_port    # kept for the callers of the old private names
 _format_ports = format_ports
@@ -26,6 +27,10 @@ class MachinesView(QTableWidget):
         self._machines: list = []
         self._set_headers()
         self.update_data(machines)
+        theme.notifier.changed.connect(self._on_theme_changed)
+
+    def _on_theme_changed(self):
+        self.update_data(self._machines)
 
     def _set_headers(self):
         self.setHorizontalHeaderLabels([
@@ -45,6 +50,7 @@ class MachinesView(QTableWidget):
     def update_data(self, machines: list):
         self._machines = machines
         self.setRowCount(len(machines))
+        green, red = theme.color(theme_colors.OK_BG), theme.color(theme_colors.FAIL_BG)
         for row, machine in enumerate(machines):
             name = machine.get("name", "")
             allow = machine.get("allow_connection", False)
@@ -58,16 +64,16 @@ class MachinesView(QTableWidget):
             no  = QCoreApplication.translate("MachinesView", "No")
             nat_item = QTableWidgetItem(yes if bridged else no)
             nat_item.setTextAlignment(Qt.AlignmentFlag.AlignCenter)
-            nat_item.setBackground(QColor("#c8f0c8") if bridged else QColor("#f0c8c8"))
+            nat_item.setBackground(green if bridged else red)
             self.setItem(row, 1, nat_item)
             x11_item = QTableWidgetItem(yes if x11_host else no)
             x11_item.setTextAlignment(Qt.AlignmentFlag.AlignCenter)
-            x11_item.setBackground(QColor("#c8f0c8") if x11_host else QColor("#f0c8c8"))
+            x11_item.setBackground(green if x11_host else red)
             self.setItem(row, 2, x11_item)
 
             if allow:
                 btn = QPushButton(self.tr("Connect"))
-                btn.setStyleSheet("background-color: #c8f0c8;")
+                btn.setStyleSheet(theme.background_style(theme_colors.OK_BG))
                 btn.clicked.connect(
                     lambda _checked, n=name: self._launch_terminal(n)
                 )
@@ -75,7 +81,7 @@ class MachinesView(QTableWidget):
             else:
                 self.removeCellWidget(row, 3)
                 item = QTableWidgetItem("")
-                item.setBackground(QColor("#f0c8c8"))
+                item.setBackground(red)
                 self.setItem(row, 3, item)
             self.setItem(row, 4, QTableWidgetItem(_format_ports(ports)))
 

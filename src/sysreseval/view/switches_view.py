@@ -1,14 +1,15 @@
 from PySide6.QtCore import QEvent, Qt
-from PySide6.QtGui import QColor, QFont
+from PySide6.QtGui import QFont
 from PySide6.QtWidgets import QTableWidget, QTableWidgetItem, QPushButton, QHeaderView
 
-from SRE import params
-from sysreseval import util
+from SRE import params, theme_colors
+from sysreseval import theme, util
 
 
-CLOSED_COLOR = "#f0c8c8"        # type of a manageable switch whose console is closed to the students
-CONNECT_COLOR = "#c8f0c8"       # Connect button
-DEBUG_CONNECT_COLOR = "#ffd9a0"  # Connect button a student would not have (debug project)
+# the roles (SRE.theme_colors) of the colours of this view; drawn in the colours of the theme
+CLOSED_COLOR = theme_colors.FAIL_BG         # type of a manageable switch whose console is closed to the students
+CONNECT_COLOR = theme_colors.OK_BG          # Connect button
+DEBUG_CONNECT_COLOR = theme_colors.DEBUG_BG  # Connect button a student would not have (debug project)
 COLUMN_EXTRA_WIDTH = 30          # pixels of room added to each column beyond its content
 
 
@@ -35,6 +36,10 @@ class SwitchesView(QTableWidget):
         self._switches: list = []
         self._set_headers()
         self.update_data(switches)
+        theme.notifier.changed.connect(self._on_theme_changed)
+
+    def _on_theme_changed(self):
+        self.update_data(self._switches)
 
     def _set_headers(self):
         self.setHorizontalHeaderLabels([
@@ -69,14 +74,14 @@ class SwitchesView(QTableWidget):
             type_item = QTableWidgetItem(self._mode_label(mode))
             type_item.setTextAlignment(Qt.AlignmentFlag.AlignCenter)
             if managed and not allowed:
-                type_item.setBackground(QColor(CLOSED_COLOR))
+                type_item.setBackground(theme.color(CLOSED_COLOR))
             self.setItem(row, 1, type_item)
 
             # a hub or a plain switch has no console; a manageable one may be closed to the
             # students, which a debug project ignores
             if managed and (allowed or self._debug_project):
                 btn = QPushButton(self.tr("Connect"))
-                btn.setStyleSheet(f"background-color: {CONNECT_COLOR if allowed else DEBUG_CONNECT_COLOR};")
+                btn.setStyleSheet(theme.background_style(CONNECT_COLOR if allowed else DEBUG_CONNECT_COLOR))
                 btn.clicked.connect(
                     lambda _checked, n=name: self._launch_terminal(n)
                 )

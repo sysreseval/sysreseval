@@ -92,9 +92,42 @@ When `/var/lib/sre/exam.json` exists, the GUI switches modes: File → Open / Re
 | Section | Setting | Default | Effect / applies |
 |---------|---------|---------|------------------|
 | Interface | Font size | 10 pt | Menus and dialog text; immediate |
+| Interface | Theme | Light | Light, Dark, or Same as the desktop; immediate |
 | Terminal | Font size | 12 pt | Terminals opened after the change |
-| Terminal | Color scheme | Black on White | `black_on_white` / `white_on_black`; new terminals |
+| Terminal | Color scheme | Same as the interface | Same as the interface, White on Black or Black on White; new terminals |
 | Schema | Lines | Straight | Straight or curved edges; next lab open |
 | Schema | Spacing | 3 (0–9) | Node spacing; next lab open |
 | Schema | Nodes | Shapes | Icons or geometric shapes; next lab open |
 | Content | Font size | 12 pt | Informations + Questions panes; immediate |
+
+### Theme
+
+The interface is **light** until the user chooses otherwise: the look it always had on a light
+desktop. On a desktop set to dark colours it is drawn light too, so that the coloured cells
+stay readable; **Same as the desktop** follows the colour scheme of the desktop, and a change
+of it while the GUI runs. **Dark** draws every window dark whatever the desktop: with the dark
+colours of the desktop's theme when Qt has them, with the GUI's own otherwise. The choice is
+applied at once, without closing the projects, and kept in `[interface] theme` (`light`,
+`dark` or `system`).
+
+In the dark theme:
+
+- the green, red and orange cells and buttons of the Machines, Networks and Evaluation tabs
+  take darker tints under a light text, and the red and orange texts (hidden machines, closed
+  devices, states reserved to the instructor, errors) lighter ones;
+- the schema is drawn without its white page, with light links and names. A node drawn as a
+  **shape** keeps its fill colour, the lab's included, with its name in black inside. A node
+  drawn as an **icon** takes the dark variant of its icon (`graphics/<name>-dark.svg`), its name
+  in a light colour; the colour a lab gives to such a node is then the outline of its box
+  rather than its fill, the name being written across the icon and beyond it;
+- the instructor texts that name no colour take the pair of the theme (a light red on a dark
+  red); a pair given to `instructor()` is kept as it is;
+- **Export Schema to PDF**, the Kathara export and the reports are not concerned: a PDF is a
+  white page whatever the theme.
+
+The terminals of the Terminals tab follow the theme by default (*Same as the interface*: black
+on white in the light theme, white on black in the dark one) and keep the colours they were
+opened with; choosing one of the two schemes fixes it whatever the theme (`[terminal] colors`:
+`theme`, `black_on_white` or `white_on_black`). A white on black chosen with a version of
+before the themes is kept. The terminal windows opened by the *Connect* buttons are those of
+the desktop (`terminal_cmd_prefix`) and keep its colours.

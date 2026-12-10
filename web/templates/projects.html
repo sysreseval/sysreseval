@@ -9,6 +9,6 @@
 <p id="exam-note" class="exam-note muted" hidden></p>
 <div id="exam-progress" class="progress-box" hidden></div>
 <div id="projects" class="cards"><p class="muted">{{ _("Loading…") }}</p></div>
-<div id="no-project" class="empty-logo" hidden><img src="{{ base_path }}/static/img/sysreseval.svg" alt="SysResEval"></div>
+<div id="no-project" class="empty-logo" hidden><img class="logo-light" src="{{ base_path }}/static/img/sysreseval.svg" alt="SysResEval"><img class="logo-dark" src="{{ base_path }}/static/img/sysreseval-dark.svg" alt="SysResEval"></div>
 {% endblock %}
 {% block scripts %}<script type="module" src="{{ base_path }}/static/js/projects.js"></script>{% endblock %}

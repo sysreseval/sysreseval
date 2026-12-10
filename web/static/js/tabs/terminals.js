@@ -36,6 +36,7 @@
 // joined on a session.
 
 import * as settings from '../settings.js';
+import * as theme from '../theme.js';
 import {el, clear} from '../ui.js';
 import {_, format} from '../i18n.js';
 import {TerminalSession} from '../terminal.js';
@@ -50,10 +51,19 @@ export function createTerminalsTab(ctx) {
   const live = el('div', {class: 'live-sessions'});
   const host = el('div', {class: 'terminal-host'});
   const schemeSelect = el('select', {title: _('Color scheme')},
+    el('option', {value: 'theme'}, _('Same as the interface')),
     el('option', {value: 'black_on_white'}, _('Black on White')),
     el('option', {value: 'white_on_black'}, _('White on Black')));
-  schemeSelect.value = settings.get('terminal_color_scheme');
-  schemeSelect.addEventListener('change', () => settings.set('terminal_color_scheme', schemeSelect.value));
+  schemeSelect.value = settings.get('terminal_colors');
+  schemeSelect.addEventListener('change', () => settings.set('terminal_colors', schemeSelect.value));
+  // The scheme the terminals are drawn with: the one chosen, or the one that fits the theme of
+  // the page (black on white on a light page: the terminals of before the themes).
+  const scheme = () => settings.terminalScheme(theme.isDark());
+  const applyScheme = () => {
+    for (const {session} of sessions.values()) {
+      session.setScheme(scheme());
+    }
+  };
   const smaller = el('button', {type: 'button', title: _('Smaller terminal font')}, 'A−');
   const larger = el('button', {type: 'button', title: _('Larger terminal font')}, 'A+');
   smaller.addEventListener('click', () => settings.set('terminal_font_size', settings.get('terminal_font_size') - 1));
@@ -174,11 +184,8 @@ export function createTerminalsTab(ctx) {
       session.setFontSize(size);
     }
   });
-  settings.onChange('terminal_color_scheme', (scheme) => {
-    for (const {session} of sessions.values()) {
-      session.setScheme(scheme);
-    }
-  });
+  settings.onChange('terminal_colors', applyScheme);
+  theme.onChange(applyScheme);
 
   function canOpen(device) {
     return Boolean(device.allow_connection || debug);
@@ -451,7 +458,7 @@ export function createTerminalsTab(ctx) {
     }
     const session = new TerminalSession(box, ctx.url(`/terminals/${encodeURIComponent(name)}`), {
       fontSize: settings.get('terminal_font_size'),
-      scheme: settings.get('terminal_color_scheme'),
+      scheme: scheme(),
       join: joinId,
       private: priv,
       readonly: spectator,

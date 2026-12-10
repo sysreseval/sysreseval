@@ -41,9 +41,10 @@ PROXY_OVER = {'auth': {'mode': 'proxy', 'proxy': {'instructor_groups': [TEACHERS
 TEMPLATES = {
     'login.html': '<html lang="{{ language }}"><title>Login</title>{{ auth_mode }} {{ error }}'
                   '{% for code, name in languages %}<option>{{ code }}</option>{% endfor %}'
-                  '{% if site.logo_url %}<img src="{{ site.logo_url }}">{% endif %}[{{ site.name }}]</html>',
+                  '{% if site.logo_url %}<img src="{{ site.logo_url }}">{% endif %}[{{ site.name }}]'
+                  '<theme {{ theme }} {{ theme_media }}></html>',
     'projects.html': '<html><title>Projects</title>{{ identity.login }} webconf={{ webconf }} '
-                     'private={{ webconf_private }}</html>',
+                     'private={{ webconf_private }}<theme {{ theme }} {{ theme_media }}></html>',
     'webconf_left.html': '<html><title>Left</title>{{ webconf_id }}</html>',
     'open.html': '<html><title>Open</title>{{ identity.login }}</html>',
     'project.html': '<html><title>Project</title>{{ host }} {{ rln }} {{ api_base }} {{ _("Schema") }}</html>',
@@ -366,6 +367,99 @@ class TestCsrf:
                                            allow_redirects=False)
                 assert resp.status == 403
         run(go())
+
+
+class TestTheme:
+    """The theme of the pages (light, dark, the colour scheme of the browser): a choice of the
+    browser kept in the cookie ``sreweb_theme``, written by ``POST /api/theme`` with or without
+    an identity; a page says it and the media of the dark style sheet."""
+
+    def test_light_until_another_theme_is_chosen(self, tmp_path):
+        async def go():
+            async with Harness(tmp_path) as h:
+                assert '<theme light not all>' in await (await h.client.get('/login')).text()
+                await h.login('A')
+                assert '<theme light not all>' in await (await h.client.get('/projects')).text()
+        run(go())
+
+    def test_chosen_without_an_identity_and_kept(self, tmp_path):
+        async def go():
+            async with Harness(tmp_path) as h:
+                resp = await h.client.post('/api/theme', json={'theme': 'dark'}, headers=CSRF)
+                assert resp.status == 200 and await resp.json() == {'theme': 'dark', 'media': 'all'}
+                cookie = resp.cookies[S.THEME_COOKIE]
+                assert cookie.value == 'dark' and cookie['path'] == '/' and cookie['httponly']
+                assert cookie['samesite'] == 'Lax' and int(cookie['max-age']) == 365 * 24 * 3600
+                assert S.COOKIE_NAME not in resp.cookies and S.LANG_COOKIE not in resp.cookies
+                assert '<theme dark all>' in await (await h.client.get('/login')).text()
+                # ... and after the sign-in, which leaves it alone; the session cookie is not written again
+                await h.login('A')
+                assert '<theme dark all>' in await (await h.client.get('/projects')).text()
+                resp = await h.client.post('/api/theme', json={'theme': 'system'}, headers=CSRF)
+                assert await resp.json() == {'theme': 'system', 'media': '(prefers-color-scheme: dark)'}
+                assert S.COOKIE_NAME not in resp.cookies
+                assert '<theme system (prefers-color-scheme: dark)>' in await (await h.client.get('/projects')).text()
+                # the logout leaves the theme of the browser
+                assert (await h.client.post('/api/logout', headers=CSRF)).status == 200
+                assert '<theme system (prefers-color-scheme: dark)>' in await (await h.client.get('/login')).text()
+                resp = await h.client.post('/api/theme', json={'theme': 'light'}, headers=CSRF)
+                assert await resp.json() == {'theme': 'light', 'media': 'not all'}
+                assert '<theme light not all>' in await (await h.client.get('/login')).text()
+        run(go())
+
+    def test_refusals(self, tmp_path):
+        async def go():
+            async with Harness(tmp_path) as h:
+                # the checks of every write of the API: the header, the origin
+                resp = await h.client.post('/api/theme', json={'theme': 'dark'})
+                assert resp.status == 403 and S.THEME_COOKIE not in resp.cookies
+                resp = await h.client.post('/api/theme', json={'theme': 'dark'},
+                                           headers={**CSRF, 'Origin': 'https://evil.example'})
+                assert resp.status == 403 and S.THEME_COOKIE not in resp.cookies
+                for body in ({'theme': 'blue'}, {'theme': ''}, {'theme': 1}, {'theme': None}, {'theme': ['dark']}, {},
+                             ['dark'], 'dark'):
+                    resp = await h.client.post('/api/theme', json=body, headers=CSRF)
+                    assert resp.status == 400 and S.THEME_COOKIE not in resp.cookies, body
+                    assert 'light, dark, system' in (await resp.json())['error']
+                for data in (b'{', b''):
+                    resp = await h.client.post('/api/theme', data=data, headers={**CSRF, 'Content-Type': 'application/json'})
+                    assert resp.status == 400 and 'JSON' in (await resp.json())['error']
+                    assert S.THEME_COOKIE not in resp.cookies
+                assert (await h.client.get('/api/theme')).status == 405
+                assert '<theme light not all>' in await (await h.client.get('/login')).text()
+        run(go())
+
+    def test_a_cookie_that_names_no_theme(self, tmp_path):
+        """The cookie is the browser's: whatever it holds, the page names one of the three themes."""
+        async def go():
+            async with Harness(tmp_path) as h:
+                for value in ('blue', '', 'DARK', 'all', 'dark x', '"><script>'):
+                    resp = await h.client.get('/login', cookies={S.THEME_COOKIE: value})
+                    assert '<theme light not all>' in await resp.text(), value
+                assert S.choose_theme(None) == 'light' and S.choose_theme(['dark']) == 'light'
+                assert [S.choose_theme(name) for name in S.THEMES] == ['light', 'dark', 'system']
+                assert set(S.THEME_MEDIA) == set(S.THEMES) and S.DEFAULT_THEME == 'light'
+        run(go())
+
+    def test_proxy_mode(self, tmp_path):
+        """No session cookie there: the theme is kept all the same, for a user of the proxy and
+        for a request without one."""
+        async def go():
+            async with Harness(tmp_path, web_over=PROXY_OVER) as h:
+                resp = await h.client.post('/api/theme', json={'theme': 'dark'}, headers={**who('alice'), **CSRF})
+                assert resp.status == 200 and resp.cookies[S.THEME_COOKIE].value == 'dark'
+                assert S.COOKIE_NAME not in resp.cookies
+                assert '<theme dark all>' in await (await h.client.get('/projects', headers=who('alice'))).text()
+                resp = await h.client.post('/api/theme', json={'theme': 'light'}, headers=CSRF)
+                assert resp.status == 200
+                assert '<theme light not all>' in await (await h.client.get('/login')).text()
+        run(go())
+
+    def test_not_an_event_of_the_connection_log(self, tmp_path):
+        """Like the language: a display preference, no line of its own."""
+        from sreweb.portal.accesslog import event_for, KEEPALIVE, IGNORED
+        assert event_for('POST', '/api/theme') is None and event_for('POST', '/api/language') is None
+        assert ('POST', '/api/theme') not in KEEPALIVE and '/api/theme' not in IGNORED
 
 
 class TestProjectsThroughThePortal:

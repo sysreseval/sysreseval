@@ -10,6 +10,7 @@
 
 import * as api from '../api.js';
 import * as settings from '../settings.js';
+import * as theme from '../theme.js';
 import {el, clear} from '../ui.js';
 import {_} from '../i18n.js';
 import {SvgPanZoom} from '../svgpanzoom.js';
@@ -134,6 +135,7 @@ export function createSchemaTab(ctx, {hidden = false} = {}) {
       order: orderText(),
       icons: useIcons() ? 1 : 0,
       hidden: hidden ? 1 : undefined,
+      theme: theme.isDark() ? 'dark' : undefined,     // the agent draws the schema for one theme
     };
   }
 
@@ -142,6 +144,7 @@ export function createSchemaTab(ctx, {hidden = false} = {}) {
   function pdfQuery() {
     const q = query();
     delete q.hidden;
+    delete q.theme;       // a PDF is a sheet of paper: the drawing of the light theme
     return q;
   }
 
@@ -199,6 +202,7 @@ export function createSchemaTab(ctx, {hidden = false} = {}) {
   }
 
   let pending = false;
+  let drawnDark = false;      // the theme the drawing shown, or asked, is for
   async function reload() {
     if (ctx.onSchemaOptions) {
       ctx.onSchemaOptions(exportQuery());
@@ -207,6 +211,7 @@ export function createSchemaTab(ctx, {hidden = false} = {}) {
       return;
     }
     pending = true;
+    drawnDark = theme.isDark();
     try {
       const response = await api.fetchRaw('GET', ctx.url('/schema.svg', query()));
       panzoom.load(await response.text());
@@ -220,7 +225,17 @@ export function createSchemaTab(ctx, {hidden = false} = {}) {
     } finally {
       pending = false;
     }
+    if (drawnDark !== theme.isDark()) {       // the theme changed while the drawing was asked
+      reload();
+    }
   }
+
+  // Another theme: the drawing shown is the one of the theme of before.
+  theme.onChange(() => {
+    if (loaded) {
+      reload();
+    }
+  });
 
   return {
     id,

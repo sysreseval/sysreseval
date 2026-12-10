@@ -20,6 +20,19 @@ CSRF_VALUE = 'sre-web'
 MAX_AGE = 14 * 24 * 3600
 LANG_COOKIE = 'sreweb_lang'          # the language outside the session (proxy mode has no session cookie)
 LANG_MAX_AGE = 365 * 24 * 3600
+#: The theme of the pages, a display preference of the browser like the language: no identity
+#: is asked for it (the sign-in page offers the choice too).  ``system`` = the colour scheme the
+#: browser prefers.  The default is the look of before the themes.
+THEME_COOKIE = 'sreweb_theme'
+THEME_LIGHT = 'light'
+THEME_DARK = 'dark'
+THEME_SYSTEM = 'system'
+THEMES = (THEME_LIGHT, THEME_DARK, THEME_SYSTEM)
+DEFAULT_THEME = THEME_LIGHT
+#: The ``media`` of the ``<link>`` of the dark sheet (``sre-dark.css``: the dark value of every
+#: colour variable of ``sre.css``, nothing else) for each theme: the page is drawn in its theme
+#: from the first paint, without a script.
+THEME_MEDIA = {THEME_LIGHT: 'not all', THEME_DARK: 'all', THEME_SYSTEM: '(prefers-color-scheme: dark)'}
 
 
 def _sign(secret: str, payload: bytes) -> str:
@@ -99,4 +112,14 @@ def choose_language(candidates, languages) -> str:
 
 def set_language_cookie(response, language: str, *, secure: bool, path: str = '/'):
     response.set_cookie(LANG_COOKIE, language, max_age=LANG_MAX_AGE, httponly=True, secure=secure,
+                        samesite='Lax', path=path)
+
+
+def choose_theme(value) -> str:
+    """*value* (the theme cookie) when it names a theme, else the default one."""
+    return value if value in THEMES else DEFAULT_THEME
+
+
+def set_theme_cookie(response, theme: str, *, secure: bool, path: str = '/'):
+    response.set_cookie(THEME_COOKIE, theme, max_age=LANG_MAX_AGE, httponly=True, secure=secure,
                         samesite='Lax', path=path)

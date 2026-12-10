@@ -25,12 +25,14 @@ from pathlib import Path
 
 from graphviz import Graph
 
-from . import params
+from . import params, theme_colors
 from .common import NETWORK_ICON_SIZE, SWITCH_ICON_SIZE, icon_node_attrs
 
 # the hidden machines of a debug project in its Full Schema (their names, their links and the
 # networks only they use): the red of their titles in the Terminals tab
 HIDDEN_COLOR = "red"
+# dark theme: the width of the box drawn in the colour a lab gives to a node shown as an icon
+DARK_ICON_OUTLINE_WIDTH = "2"
 
 ORDER_FORWARD = "forward"
 ORDER_REVERSE = "reverse"
@@ -140,7 +142,7 @@ def parse_order(order: str) -> tuple[bool, int | None]:
 
 def build_graph(topo: SchemaTopology, *, curved: bool = True, sep_pos: int = 3, use_icons: bool = True,
                 reverse: bool = False, random_seed: int | None = None, include_hidden: bool = False,
-                sort_machines: bool = False, icon=None, fmt: str = "svg") -> Graph:
+                sort_machines: bool = False, icon=None, fmt: str = "svg", dark: bool = False) -> Graph:
     """The graphviz graph of *topo*.
 
     * ``curved``: ``schema_splines`` of the lab, else straight lines; ``sep_pos``: the Compact /
@@ -155,8 +157,20 @@ def build_graph(topo: SchemaTopology, *, curved: bool = True, sep_pos: int = 3, 
       then drawn in ``HIDDEN_COLOR``.
     * ``icon`` maps the path of an SVG icon file to the file graphviz embeds (identity when None;
       ``sre export`` gives PNG conversions, graphviz's PDF output has no SVG); ``fmt`` is the output
-      format of the graph (``pipe()`` / ``render()``), the DOT source does not depend on it."""
+      format of the graph (``pipe()`` / ``render()``), the DOT source does not depend on it.
+    * ``dark``: the drawing of the dark theme (the Schema tabs of the GUI and of the web, never a
+      PDF): no page behind the graph, the links, the outlines and every label drawn on the page
+      (interface names, the names of the icons) in the light ``SCHEMA_LINE`` of
+      ``theme_colors``, the links and the outlines of the hidden machines in its
+      ``SCHEMA_HIDDEN``.  The fill colours of the shapes, those of the lab included, and the text
+      inside a filled shape (black, ``HIDDEN_COLOR`` for a hidden one) are the ones of the light
+      theme.  An icon is the dark variant of its file (``theme_colors.dark_icon_file``): its
+      name is written across it and beyond it, on the page.  For the same reason the colour a
+      lab gives to a node drawn as an icon is the outline of its box there, not its fill.
+      Without ``dark`` the DOT source is the one of before the themes."""
     sep = f"+{sep_pos * 10}"
+    line_color = theme_colors.color(theme_colors.SCHEMA_LINE, dark)
+    hidden_color = theme_colors.color(theme_colors.SCHEMA_HIDDEN, dark) if dark else HIDDEN_COLOR
 
     g = Graph(name="network", engine="neato", format=fmt)
     g.attr(
@@ -164,6 +178,10 @@ def build_graph(topo: SchemaTopology, *, curved: bool = True, sep_pos: int = 3, 
         sep=sep,
         splines=topo.schema_splines if curved else "line",
     )
+    if dark:
+        g.attr(bgcolor="transparent")
+        g.attr("node", color=line_color)
+        g.attr("edge", color=line_color, fontcolor=line_color)
 
     shown = topo.machines if include_hidden else [m for m in topo.machines if not m.hidden]
     hidden_names = {m.name for m in shown if m.hidden}
@@ -180,6 +198,8 @@ def build_graph(topo: SchemaTopology, *, curved: bool = True, sep_pos: int = 3, 
     icon_files: dict[str, str] = {}
 
     def icon_file(path: str) -> str:
+        if dark:
+            path = theme_colors.dark_icon_file(path)
         if icon is None:
             return path
         if path not in icon_files:
@@ -187,12 +207,25 @@ def build_graph(topo: SchemaTopology, *, curved: bool = True, sep_pos: int = 3, 
         return icon_files[path]
 
     def node(name: str, **attrs):
+        filled = attrs.get("style") == "filled"
+        if dark and filled and "image" in attrs:
+            # an icon on the colour of the lab: the name, black on that colour, would go on
+            # across the dark page; the colour is the outline of the box instead
+            del attrs["style"]
+            attrs["color"] = attrs.pop("fillcolor")
+            attrs["penwidth"] = DARK_ICON_OUTLINE_WIDTH
+            filled = False
         if name in hidden_nodes:
-            attrs["fontcolor"] = HIDDEN_COLOR
+            # inside a filled node the name is on the fill, a colour of the light theme: the red of
+            # that theme (the lighter one of the dark theme is lost on the tomato of a machine
+            # without connection)
+            attrs["fontcolor"] = HIDDEN_COLOR if filled else hidden_color
+        elif dark and not filled:
+            attrs["fontcolor"] = line_color     # a name drawn on the page, across its icon
         g.node(name, **attrs)
 
     def edge_attrs(machine_name: str) -> dict:
-        return {"color": HIDDEN_COLOR, "fontcolor": HIDDEN_COLOR} if machine_name in hidden_names else {}
+        return {"color": hidden_color, "fontcolor": hidden_color} if machine_name in hidden_names else {}
 
     # Build the combined node list and apply the requested permutation.
     # When host_network_exploded is true, we render one host vertex per
@@ -331,12 +364,13 @@ def inline_icons(svg: str, to_data_uri) -> str:
 
 def render_schema_svg(info: dict, *, curved: bool = True, sep_pos: int = 3, order: str = ORDER_FORWARD,
                       use_icons: bool = True, include_hidden: bool = False,
-                      to_data_uri=svg_file_to_data_uri) -> str:
+                      to_data_uri=svg_file_to_data_uri, dark: bool = False) -> str:
     """The SVG text of the schema of the ``info.json`` dict *info*, rendered by ``neato`` with the
-    icons inlined by *to_data_uri* (see ``build_graph`` and ``parse_order`` for the options)."""
+    icons inlined by *to_data_uri* (see ``build_graph`` and ``parse_order`` for the options;
+    ``dark``: the drawing of the dark theme)."""
     reverse, random_seed = parse_order(order)
     g = build_graph(topology_from_info(info), curved=curved, sep_pos=sep_pos, use_icons=use_icons,
-                    reverse=reverse, random_seed=random_seed, include_hidden=include_hidden)
+                    reverse=reverse, random_seed=random_seed, include_hidden=include_hidden, dark=dark)
     svg = g.pipe(format="svg").decode("utf-8")
     return inline_icons(svg, to_data_uri) if use_icons else svg
 

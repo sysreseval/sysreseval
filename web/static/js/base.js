@@ -1,5 +1,6 @@
 // Behaviour of the header bar of every page: the language selector of a logged-in user posts
-// the new language to the portal (the session cookie is rewritten) and reloads the page.
+// the new language to the portal (the session cookie is rewritten) and reloads the page; the
+// theme selector, there with or without a user, is theme.js (no reload).
 //
 // Every page of a logged-in user also keeps the presence socket open (GET /api/presence/ws):
 // the portal lists the connected users to the instructors through it (and, on the Watch page,
@@ -35,6 +36,7 @@
 // webconf.js, webconf_invite.js and sharing.js load their own).
 
 import * as api from './api.js';
+import './theme.js';
 import {appPath, siteUrl} from './base_path.js';
 import {el, toast} from './ui.js';
 import {ReconnectingSocket} from './events.js';

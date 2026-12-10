@@ -3,6 +3,7 @@ from PySide6.QtWidgets import (
 )
 from PySide6.QtCore import Qt
 
+from SRE import theme_colors
 from sysreseval import settings
 
 
@@ -24,6 +25,13 @@ class SettingsDialog(QDialog):
         self._system_font_size.setSuffix(" pt")
         layout.addRow(self.tr("Font size:"), self._system_font_size)
 
+        self._theme = QComboBox()
+        self._theme.addItem(self.tr("Light"), theme_colors.THEME_LIGHT)
+        self._theme.addItem(self.tr("Dark"), theme_colors.THEME_DARK)
+        self._theme.addItem(self.tr("Same as the desktop"), theme_colors.THEME_SYSTEM)
+        self._theme.setCurrentIndex(max(0, self._theme.findData(settings.get_theme())))
+        layout.addRow(self.tr("Theme:"), self._theme)
+
         # --- Terminal section ---
         terminal_heading = self.tr("Terminal")
         layout.addRow(QLabel(f"<b>{terminal_heading}</b>"))
@@ -35,9 +43,10 @@ class SettingsDialog(QDialog):
         layout.addRow(self.tr("Font size:"), self._font_size)
 
         self._color_scheme = QComboBox()
-        self._color_scheme.addItem(self.tr("White on Black"), "white_on_black")
-        self._color_scheme.addItem(self.tr("Black on White"), "black_on_white")
-        idx = self._color_scheme.findData(settings.get_color_scheme())
+        self._color_scheme.addItem(self.tr("Same as the interface"), theme_colors.TERMINAL_THEME)
+        self._color_scheme.addItem(self.tr("White on Black"), theme_colors.TERMINAL_WHITE_ON_BLACK)
+        self._color_scheme.addItem(self.tr("Black on White"), theme_colors.TERMINAL_BLACK_ON_WHITE)
+        idx = self._color_scheme.findData(settings.get_terminal_colors())
         if idx >= 0:
             self._color_scheme.setCurrentIndex(idx)
         layout.addRow(self.tr("Color scheme:"), self._color_scheme)
@@ -91,6 +100,7 @@ class SettingsDialog(QDialog):
 
     def _save(self):
         settings.set_system_font_size(self._system_font_size.value())
+        settings.set_theme(self._theme.currentData())
         settings.save(self._font_size.value(), self._color_scheme.currentData())
         settings.save_schema(
             self._schema_lines.currentData(),

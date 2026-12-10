@@ -20,7 +20,9 @@ import {_, format} from './i18n.js';
 const SUBPROTOCOL = 'sre-term.v1';
 const MIN_FONT_SIZE = 6;     // px: below that a read-only grid is clipped rather than shrunk
 
-// The themes of the Qt GUI (settings.terminal_color_scheme).
+// The two colour schemes of the terminals of the Qt GUI.  The user's setting (settings.js
+// terminal_colors) names one, or says that the terminals follow the theme of the page:
+// settings.terminalScheme().
 export const THEMES = {
   black_on_white: {background: '#ffffff', foreground: '#000000', cursor: '#000000',
                    cursorAccent: '#ffffff', selectionBackground: '#b4d5fe'},

@@ -5,10 +5,10 @@ import os
 
 from PySide6.QtWidgets import QApplication, QTabWidget, QWidget
 from PySide6.QtCore import QProcess, Qt, QTimer
-from PySide6.QtGui import QClipboard, QColor
+from PySide6.QtGui import QClipboard
 
-from SRE import params
-from sysreseval import settings
+from SRE import params, theme_colors
+from sysreseval import settings, theme
 
 # ---------------------------------------------------------------------------
 # PTY paste helper
@@ -251,8 +251,9 @@ class TerminalWidget(QWidget):
         super().showEvent(event)
         if self._process.state() == QProcess.NotRunning:
             wid = int(self.winId())
-            scheme = settings.get_color_scheme()
-            fg, bg = ("white", "black") if scheme == "white_on_black" else ("black", "white")
+            # the colours of the settings, or those of the theme drawn now: a terminal keeps
+            # the colours it was opened with
+            fg, bg = theme.terminal_colors()
             self._process.start("xterm", [
                 "-into", str(wid),
                 "-fa", "Monospace",
@@ -331,7 +332,9 @@ class TerminalsView(QTabWidget):
         self._debug_project = debug_project
         self.setTabsClosable(False)
         self._machine_tabs: set = set()
+        self._tab_roles: dict = {}      # tab title -> the role (SRE.theme_colors) of its colour
         self.update_data(machines)
+        theme.notifier.changed.connect(self._on_theme_changed)
 
     def update_data(self, machines: list):
         for machine in machines:
@@ -344,9 +347,17 @@ class TerminalsView(QTabWidget):
             idx = self.addTab(TerminalWidget(self._project_name, name, self), name)
             if self._debug_project:
                 if machine.get("hidden"):
-                    self.tabBar().setTabTextColor(idx, QColor("red"))
+                    self._tab_roles[name] = theme_colors.HIDDEN
                 elif not machine.get("allow_connection"):
-                    self.tabBar().setTabTextColor(idx, QColor("orange"))
+                    self._tab_roles[name] = theme_colors.CLOSED
+                if name in self._tab_roles:
+                    self.tabBar().setTabTextColor(idx, theme.color(self._tab_roles[name]))
+
+    def _on_theme_changed(self):
+        for idx in range(self.count()):
+            role = self._tab_roles.get(self.tabText(idx))
+            if role:
+                self.tabBar().setTabTextColor(idx, theme.color(role))
 
     def kill_terminals(self):
         for i in range(self.count()):

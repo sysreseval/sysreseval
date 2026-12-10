@@ -402,7 +402,7 @@ class NetScheme(NetScheme0):
 | `kathara_shell` | `None` | Shell Kathara uses to execute startup `exec_commands` inside the container |
 | `privileged` | `None` | Run the container in privileged mode. Refused at startup unless `params.allow_privileged_machines = True` |
 | `ipv6` | `None` | Enable IPv6 in the container. `None`: the module-level `ipv6` option decides (Kathara's own setting, off, when that one is absent too); `True` / `False`: per-machine override. See [IPv6 labs](#ipv6-labs) |
-| `color` | `None` | Node color in the SVG diagram |
+| `color` | `None` | Node color in the SVG diagram: a light colour, the name being written in black on it (see *Colours and the dark theme* below) |
 | `exec_commands` | `[]` | Commands run at container start |
 | `sysctls` | `{}` | Kernel parameters, as an iterable of `"net.<key>=<value>"` strings (a dict is iterated over its keys, so `{"net.ipv6.conf.all.accept_ra=2": True}` works; a `{name: value}` dict is rejected by Kathara). Merged after Kathara's defaults, so they win |
 | `envs` | `{}` | Environment variables |
@@ -428,11 +428,13 @@ An image of your own meant for a privileged systemd machine needs the same block
 
 ### `Network` parameters
 
+**Colours and the dark theme.** A user of the GUI or of the web site may choose a dark theme. The schema is then drawn without its white page, with light links and names, and the colours of a lab are kept: a node drawn as a shape (the *Shapes* option, or a `shape` of its own) keeps its fill with its name in black inside, as in the light theme, so a `color` must stay a **light** one (`lightyellow`, `palegreen`, `#ffe0b0`…) in both themes. With the *Icons* option the name of a node is written across its icon and beyond it: in the dark theme the icon is the dark variant of its file, the name is light, and the `color` of the node is the outline of its box instead of its fill. The PDF exports are white pages whatever the theme.
+
 Each `_network_specs` entry gives the keyword arguments of one network; a network that only appears in `_topology` takes the defaults.
 
 | Parameter | Default | Description |
 |-----------|---------|-------------|
-| `color` | `None` | Node color in the schema |
+| `color` | `None` | Node color in the schema: a light colour, the name being written in black on it (see *Colours and the dark theme* below) |
 | `shape` | `None` | Node shape in the schema |
 | `mode` | `'hub'` | Type of switch the machines are plugged into: `'hub'` (every frame reaches every machine), `'switch'` (the switch learns the MAC addresses: a machine only receives its own traffic and the broadcasts) or `'managed'` (a switch with VLANs and a management console). See [Switches and VLANs](#switches-and-vlans) |
 | `allow_connection` | `True` | Managed switch only: students may open its console (*Connect* button of the **Networks** tab, `sre connect`) |
@@ -496,6 +498,7 @@ class Grade(Grade0):
 - In a normal project the function ignores its argument: it returns an empty text, and nothing of it is written to `info.json` (which students can read).
 - In a project in **instructor mode** (`sre start --instructor-mode <lab>`, `sre restore --instructor-mode <file>`, or `sre set-instructor-mode <running_lab>` on a running project — privileged only) the text is kept, and the GUI displays it in red on a light red background while its *Instructor mode* button is on. `color` / `background` (`'#rrggbb'` or a colour name) change the colours of one text; `params.instructor_text_color` / `params.instructor_background_color` are the defaults.
 - A **debug project** (`sre start --debug-project`) keeps the text as well: the same button displays or hides it, so the hints can be checked while the lab is being written.
+- In the **dark theme** of the GUI and of the web site the texts that name no colour take the pair of that theme (a light red on a dark red). A `color` / `background` pair given to a call is drawn as written in both themes: choose a pair that reads on its own, the text colour on its background.
 - A question hash does not depend on the instructor texts (nor on the translations, see [Questions](#questions)): the answers stay attached when the mode is switched on a running project.
 
 Rules:

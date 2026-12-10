@@ -2845,6 +2845,20 @@ whose owner has not acted for a time (*Closing the projects nobody uses* above).
 
 - **Header**: the SRE logo and, with `[site]` in `web.toml`, the institution's logo and name
   next to it, on every page.
+- **Theme**: a select at the right of the header, beside the language, on every page (the
+  sign-in page too): *Light theme* (the default: the look of before), *Dark theme*, or *System
+  theme*, which follows the colour scheme of the browser or of the system and a change of it.
+  The choice is applied at once, without reloading the page, to the other pages of the browser
+  too, and is kept in that browser (a cookie, like the language: nothing is stored for the
+  account). In the dark theme the evaluation table, the status colours and the instructor texts
+  take the tints of that theme, and the schema is drawn without its white page, with light
+  links and names and the dark variants of its icons (a shape keeps its fill colour; the
+  colour a lab gives to a node drawn as an icon is the outline of its box); *Export Schema to
+  PDF* and the reports stay white pages. The terminals follow the theme unless the user
+  chooses a colour scheme in the Terminals tab (*Same as the interface*, *White on Black*,
+  *Black on White*). The virtual desktops of the Display tab and the web conference keep
+  their own colours. A pool host running an older version draws the schema as before: a white
+  sheet on the dark page.
 - **Login**: the directory account, or (anonymous mode) a display name and a language; in
   proxy mode the web server in front has already asked, there is no login page.
 - **Projects**: the user's running projects on the whole pool (Open, Close), "Open a lab" (the

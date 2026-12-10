@@ -22,6 +22,19 @@ msgstr ""
 msgid "Language"
 msgstr "Sprache"
 
+# the theme of the pages (base.html, theme.js)
+msgid "Theme"
+msgstr "Design"
+
+msgid "Light theme"
+msgstr "Helles Design"
+
+msgid "Dark theme"
+msgstr "Dunkles Design"
+
+msgid "System theme"
+msgstr "Design des Systems"
+
 msgid "Logout"
 msgstr "Abmelden"
 
@@ -326,6 +339,9 @@ msgstr "Das Projekt ist beschäftigt, versuchen Sie es später erneut."
 # --- tabs/terminals.js, terminal.js ---------------------------------------------------------
 msgid "Color scheme"
 msgstr "Farbschema"
+
+msgid "Same as the interface"
+msgstr "Wie die Oberfläche"
 
 msgid "Black on White"
 msgstr "Schwarz auf Weiß"

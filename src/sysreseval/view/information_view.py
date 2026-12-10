@@ -1,8 +1,7 @@
 from PySide6.QtGui import Qt
 from PySide6.QtWidgets import QTextBrowser, QTextEdit
 
-from SRE.instructor_text import markdown_to_html
-from sysreseval import settings, util
+from sysreseval import settings, theme, util
 
 
 class InformationsView(QTextBrowser):
@@ -15,12 +14,13 @@ class InformationsView(QTextBrowser):
         util.style_content_document(self)
         self._render()
         settings.add_content_font_size_listener(self._on_font_size_changed)
+        theme.notifier.changed.connect(self._render)
 
     def _render(self):
         font = self.document().defaultFont()
         font.setPointSize(self._font_size)
         self.document().setDefaultFont(font)
-        self.setHtml(markdown_to_html(self._markdown_text, show_instructor=self._show_instructor))
+        self.setHtml(theme.content_html(self._markdown_text, show_instructor=self._show_instructor))
 
     def _on_font_size_changed(self, size: int):
         self._font_size = size

@@ -5,7 +5,7 @@ import locale
 import os
 from pathlib import Path
 
-from SRE import params
+from SRE import params, theme_colors
 
 _CONFIG_FILE = Path.home() / ".config" / "sysreseval"
 _cfg = configparser.ConfigParser()
@@ -13,6 +13,7 @@ _cfg = configparser.ConfigParser()
 _content_font_size_listeners: list = []
 _system_font_size_listeners: list = []
 _language_listeners: list = []
+_theme_listeners: list = []
 
 
 def load():
@@ -28,8 +29,48 @@ def get_font_size() -> int:
     return _cfg.getint("terminal", "font_size", fallback=params.terminal_font_size)
 
 
-def get_color_scheme() -> str:
-    return _cfg.get("terminal", "color_scheme", fallback=params.terminal_color_scheme)
+def get_terminal_colors() -> str:
+    """What the terminals are drawn with: ``theme`` (black on white in the light theme, white on
+    black in the dark one) or one of the two schemes whatever the theme (``[terminal] colors``,
+    ``params.terminal_color_scheme`` by default).
+
+    Before the themes the setting was ``[terminal] color_scheme``, black on white unless the user
+    chose white on black.  Only that choice is carried over: a stored black on white cannot be
+    told from the default of then (the Settings dialog wrote it at every OK), and following the
+    theme is black on white in the light theme anyway."""
+    value = _cfg.get("terminal", "colors", fallback=None)
+    if value is None:
+        if _cfg.get("terminal", "color_scheme", fallback=None) == theme_colors.TERMINAL_WHITE_ON_BLACK:
+            return theme_colors.TERMINAL_WHITE_ON_BLACK
+        value = params.terminal_color_scheme
+    return value if value in theme_colors.TERMINAL_SCHEMES else theme_colors.TERMINAL_THEME
+
+
+def get_theme() -> str:
+    """The theme of the interface: ``light`` (the look of before the themes), ``dark`` or
+    ``system``, the colour scheme of the desktop (``[interface] theme``,
+    ``params.interface_theme`` by default)."""
+    return theme_colors.check_theme(_cfg.get("interface", "theme", fallback=params.interface_theme),
+                                    theme_colors.check_theme(params.interface_theme, theme_colors.THEME_LIGHT))
+
+
+def add_theme_listener(callback):
+    """*callback(theme)* is called when another theme is chosen."""
+    _theme_listeners.append(callback)
+
+
+def set_theme(theme: str):
+    theme = theme_colors.check_theme(theme, get_theme())
+    changed = theme != get_theme()
+    if "interface" not in _cfg:
+        _cfg["interface"] = {}
+    _cfg["interface"]["theme"] = theme
+    _CONFIG_FILE.parent.mkdir(parents=True, exist_ok=True)
+    with open(_CONFIG_FILE, "w") as f:
+        _cfg.write(f)
+    if changed:
+        for cb in _theme_listeners:
+            cb(theme)
 
 
 def get_content_font_size() -> int:
@@ -129,11 +170,17 @@ def set_language(lang: str):
     set_language_priority([lang])
 
 
-def save(font_size: int, color_scheme: str):
+def save(font_size: int, colors: str):
+    """The settings of the terminals: the font size and the colours (``get_terminal_colors()``).
+    ``color_scheme``, the setting of before the themes, is written too: a GUI of an older version
+    reading the same file (a home directory shared by workstations) draws its terminals with it."""
+    if colors not in theme_colors.TERMINAL_SCHEMES:
+        colors = theme_colors.TERMINAL_THEME
     if "terminal" not in _cfg:
         _cfg["terminal"] = {}
     _cfg["terminal"]["font_size"] = str(font_size)
-    _cfg["terminal"]["color_scheme"] = color_scheme
+    _cfg["terminal"]["colors"] = colors
+    _cfg["terminal"]["color_scheme"] = theme_colors.terminal_scheme(colors, False)
     _CONFIG_FILE.parent.mkdir(parents=True, exist_ok=True)
     with open(_CONFIG_FILE, "w") as f:
         _cfg.write(f)

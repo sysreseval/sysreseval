@@ -9,11 +9,11 @@ from PySide6.QtWidgets import (
     QPushButton, QVBoxLayout, QWidget
 )
 
-from SRE import params
+from SRE import params, theme_colors
 from SRE.evaluation_table import (
     KIND_SEPARATOR, SEPARATOR_HEIGHT, build_evaluation_rows, header_labels,
 )
-from sysreseval import settings, util
+from sysreseval import settings, theme, util
 
 
 # Shared registry: canonical_lab_name -> (monotonic_start, total_seconds)
@@ -22,6 +22,10 @@ _delay_registry: dict[str, tuple[float, int]] = {}
 
 # How long an evaluation started here may run: its process is ended after that
 EVAL_TIMEOUT_MS = 120_000
+
+# Where an item of the table keeps the role of its cell (evaluation_table.Cell.role), from which
+# its background is taken again when the theme changes
+CELL_ROLE = Qt.ItemDataRole.UserRole
 
 
 class EvaluationView(QWidget):
@@ -93,6 +97,7 @@ class EvaluationView(QWidget):
         self._poll_timer.start()
 
         self.update_data(evaluations)
+        theme.notifier.changed.connect(self._on_theme_changed)
 
     # ------------------------------------------------------------------
     # Evaluation launch
@@ -275,6 +280,14 @@ class EvaluationView(QWidget):
             self._sync_display()
         super().changeEvent(event)
 
+    def _on_theme_changed(self):
+        for row in range(self._table.rowCount()):
+            for column in range(self._table.columnCount()):
+                item = self._table.item(row, column)
+                role = item.data(CELL_ROLE) if item is not None else None
+                if role:
+                    item.setBackground(theme.color(theme_colors.grade_role(role)))
+
     def _populate_table(self, elements: list, grade_parts: list = None, mark=None, maximum_mark=None):
         self._last_elements = elements
         self._last_grade_parts = grade_parts or []
@@ -290,7 +303,10 @@ class EvaluationView(QWidget):
         for row_idx, row in enumerate(rows):
             for col, cell in enumerate(row.cells):
                 item = QTableWidgetItem(cell.text)
-                if cell.color:
+                if cell.role:           # the colour of the theme for what the cell says
+                    item.setData(CELL_ROLE, cell.role)
+                    item.setBackground(theme.color(theme_colors.grade_role(cell.role)))
+                elif cell.color:
                     item.setBackground(QColor(cell.color))
                 if row.bold:
                     item.setFont(bold_font)

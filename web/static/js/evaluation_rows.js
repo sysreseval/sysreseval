@@ -18,6 +18,25 @@ export const GRADE_FAIL_COLOR = '#f0a8a8';    // FAIL, no grade
 export const TOTAL_COLOR = '#dde8f5';         // part headers, subtotals, totals, mark
 export const ZEBRA_COLOR = '#f0f0f0';         // every other element row of a group
 export const SEPARATOR_COLOR = '#000000';
+// What the background of a cell says (ROLE_OF_COLOR of the agent): the style sheets give each
+// role the colour of the theme; the colour itself is the one of the light theme.
+export const ROLE_OF_COLOR = {
+  [GRADE_OK_COLOR]: 'ok', [GRADE_MEH_COLOR]: 'meh', [GRADE_FAIL_COLOR]: 'fail',
+  [TOTAL_COLOR]: 'total', [ZEBRA_COLOR]: 'zebra', [SEPARATOR_COLOR]: 'separator',
+};
+
+// The role of a cell: the one it names, else the one of its colour (the rows of an agent of
+// before the themes carry the colour alone); null for a cell without background, or with a
+// colour that is none of the table's.
+export function roleOf(cell) {
+  if (!cell) {
+    return null;
+  }
+  if (typeof cell.role === 'string' && Object.values(ROLE_OF_COLOR).includes(cell.role)) {
+    return cell.role;
+  }
+  return ROLE_OF_COLOR[String(cell.color || '').toLowerCase()] || null;
+}
 const LETTER_COLORS = {OK: GRADE_OK_COLOR, MEH: GRADE_MEH_COLOR, FAIL: GRADE_FAIL_COLOR};
 const EXO_EVAL_SCOPE = 2;
 const BOTH_EVAL_SCOPE = 3;
@@ -114,7 +133,7 @@ class Totals {
 }
 
 function cell(text, color, align) {
-  return {text, color: color || null, align: align || 'left'};
+  return {text, color: color || null, align: align || 'left', role: ROLE_OF_COLOR[color] || null};
 }
 
 function totalRow(kind, texts) {
@@ -126,7 +145,7 @@ export function evaluationHeader() {
   return [_('Element'), _('Grade'), _('Max grade')];
 }
 
-// The rows ({kind, cells: [{text, color, align}], bold, span}) of the elements (the stored ones:
+// The rows ({kind, cells: [{text, color, align, role}], bold, span}) of the elements (the stored ones:
 // title / description raw, grade, max_grade, grade_letter, part, bonus, scope) and parts, for
 // the mark and maximum mark given (null: no Mark row); defaultLanguage resolves the texts after
 // the language of the page.

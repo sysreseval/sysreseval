@@ -17,6 +17,7 @@ pytest.importorskip('graphviz')
 
 from SRE import params  # noqa: E402
 from SRE import schema_graph  # noqa: E402
+from SRE import theme_colors  # noqa: E402
 from SRE.common import InfoInterface, InfoMachine  # noqa: E402
 from SRE.lib_sre import Data0, Machine, NetAdapter, NetScheme0, Network  # noqa: E402
 from SRE.schema_graph import (HIDDEN_COLOR, SchemaMachine, SchemaTopology, build_graph, inline_icons,  # noqa: E402
@@ -218,6 +219,140 @@ class TestMachines:
         assert build_graph(topology_from_info({"machines": GATEWAY}), fmt="pdf").source == \
             build_graph(topology_from_info({"machines": GATEWAY}), fmt="svg").source
         assert build_graph(topology_from_info({"machines": GATEWAY}), fmt="pdf").format == "pdf"
+
+
+# ---------------------------------------------------------------------------
+# the drawing of the dark theme
+# ---------------------------------------------------------------------------
+
+LINE = theme_colors.COLORS[theme_colors.SCHEMA_LINE].dark
+DARK_HIDDEN = theme_colors.COLORS[theme_colors.SCHEMA_HIDDEN].dark
+
+
+def _quoted(value: str) -> str:
+    """*value* as the DOT source writes it: a ``#rrggbb`` colour is quoted."""
+    return f'"{value}"' if value.startswith('#') else value
+
+
+class TestDark:
+    COLOURED = [_machine("pc", ["lan"], color="lightyellow"), _machine("srv", ["lan"], allow_connection=False),
+                _machine("box", ["lan"], shape="box")]
+
+    @pytest.mark.parametrize("use_icons", [False, True])
+    @pytest.mark.parametrize("include_hidden", [False, True])
+    def test_without_it_the_source_is_the_one_of_before_the_themes(self, use_icons, include_hidden):
+        plain = _graph(MACHINES, use_icons=use_icons, include_hidden=include_hidden)
+        assert _graph(MACHINES, use_icons=use_icons, include_hidden=include_hidden, dark=False).source == plain.source
+        for word in ("bgcolor", "transparent", LINE, DARK_HIDDEN):
+            assert word not in plain.source, word
+        assert _graph(MACHINES, use_icons=use_icons, include_hidden=include_hidden, dark=True).source != plain.source
+
+    def test_no_page_and_light_lines(self):
+        g = _graph(GATEWAY, dark=True, use_icons=False)
+        assert "\tbgcolor=transparent" in g.source
+        assert f"\tnode [color={_quoted(LINE)}]" in g.source
+        assert f"\tedge [color={_quoted(LINE)} fontcolor={_quoted(LINE)}]" in g.source
+        assert "fontcolor" not in _attrs(g, "gw -- lan")       # the default of the edges
+
+    def test_the_text_of_a_filled_node_stays_black(self):
+        """The fill colours are those of the light theme, the lab's included: light ones, with
+        the default black text of graphviz inside."""
+        g = _graph(self.COLOURED, dark=True, use_icons=False)
+        for name, fill in (("pc", "lightyellow"), ("srv", "tomato"), ("box", "white"), ("lan", "lightblue")):
+            assert f"fillcolor={fill}" in _attrs(g, name) and "fontcolor" not in _attrs(g, name), name
+        assert _attrs(g, "pc") == _attrs(_graph(self.COLOURED, use_icons=False), "pc")
+
+    def test_the_name_of_an_icon_is_drawn_in_the_colour_of_the_lines(self):
+        g = _graph(self.COLOURED, dark=True, use_icons=True)
+        for name in ("srv", "lan", "pc"):           # written across the icon and beyond it, on the page
+            assert f"fontcolor={_quoted(LINE)}" in _attrs(g, name), name
+        assert "shape=none" in _attrs(g, "srv") and "shape=none" in _attrs(g, "lan")
+        assert "fontcolor" not in _attrs(g, "box")   # a shape of the lab: its name is inside the fill
+
+    def test_the_icons_are_the_dark_files(self):
+        """A light name across a light grey icon cannot be read: the icons of the dark drawing
+        are dark, the same ones for every node."""
+        g = _graph(self.COLOURED + [_machine("m9", ["core"])], dark=True, use_icons=True,
+                   network_shapes={"core": "cloud"})
+        dark = theme_colors.dark_icon_name
+        assert f'image="{dark(params.machine_icon_svg_file)}"' in _attrs(g, "pc")
+        assert f'image="{dark(params.machine_icon_svg_file)}"' in _attrs(g, "m9")
+        assert f'image="{dark(params.machine_forbidden_icon_svg_file)}"' in _attrs(g, "srv")
+        assert f'image="{dark(params.switch_icon_svg_file)}"' in _attrs(g, "lan")
+        assert f'image="{dark(params.cloud_icon_svg_file)}"' in _attrs(g, "core")
+        assert "image" not in _attrs(g, "box")
+        light = _graph(self.COLOURED, use_icons=True)
+        # (the suffix of the files, not a word: the checkout itself may be in a directory named so)
+        assert theme_colors.DARK_ICON_SUFFIX not in light.source
+        assert f'image="{params.machine_icon_svg_file}"' in _attrs(light, "pc")
+
+    def test_the_colour_of_a_lab_is_the_outline_of_an_icon(self):
+        """Light theme: the icon in a box filled with the colour, the name in black on it and
+        beyond.  Dark theme: that black would go on across the dark page."""
+        networks = {"lan": "palegreen"}
+        light = _graph(self.COLOURED, use_icons=True, network_colors=networks)
+        dark = _graph(self.COLOURED, dark=True, use_icons=True, network_colors=networks)
+        for name, colour in (("pc", "lightyellow"), ("lan", "palegreen")):
+            assert "style=filled" in _attrs(light, name) and f"fillcolor={colour}" in _attrs(light, name), name
+            attrs = _attrs(dark, name)
+            assert "style" not in attrs and "fillcolor" not in attrs, name
+            assert re.search(rf"(?<!\w)color={colour}(?!\w)", attrs) and "shape=box" in attrs, name
+            assert f"penwidth={schema_graph.DARK_ICON_OUTLINE_WIDTH}" in attrs, name
+        assert "penwidth" not in _attrs(dark, "srv")
+        # the same sizes: the layout of the two themes is the same
+        for name in ("pc", "lan", "srv"):
+            for size in ("width", "height", "fixedsize"):
+                pattern = rf"(?<!pen){size}=\S+"
+                assert re.findall(pattern, _attrs(dark, name)) == re.findall(pattern, _attrs(light, name)), name
+
+    def test_an_icon_without_a_dark_file_is_drawn_as_it_is(self, tmp_path, monkeypatch):
+        own = tmp_path / "antenna.svg"
+        own.write_text((Path(GRAPHICS) / "cloud.svg").read_text())
+        monkeypatch.setattr(params, "network_shape_icons", {"antenna": str(own)})
+        g = _graph(GATEWAY, dark=True, use_icons=True, network_shapes={"core": "antenna"})
+        assert f'image="{own}"' in _attrs(g, "core")
+        (tmp_path / "antenna-dark.svg").write_text(theme_colors.dark_icon(own.read_text()))
+        g = _graph(GATEWAY, dark=True, use_icons=True, network_shapes={"core": "antenna"})
+        assert f'image="{tmp_path / "antenna-dark.svg"}"' in _attrs(g, "core")
+
+    def test_the_png_conversions_of_a_caller_take_the_dark_files(self):
+        asked = []
+        _graph(GATEWAY, dark=True, use_icons=True, icon=lambda path: asked.append(path) or path)
+        assert asked and all(path.endswith(theme_colors.DARK_ICON_SUFFIX) for path in asked)
+
+    @pytest.mark.parametrize("use_icons", [False, True])
+    def test_the_hidden_machines_in_the_red_of_the_dark_theme(self, use_icons):
+        """What is drawn on the page (the links, their interface names, a name under an icon): the
+        lighter red.  A name inside a filled shape is on a fill of the light theme and keeps the
+        red of that theme (the lighter one is lost on the tomato of a machine without connection)."""
+        g = _graph(MACHINES, dark=True, use_icons=use_icons, include_hidden=True)
+        red = _quoted(DARK_HIDDEN)
+        for name in ("probe", "probe2", "hidden_net"):
+            if use_icons:
+                assert "shape=none" in _attrs(g, name) and f"fontcolor={red}" in _attrs(g, name), name
+                assert not _red_label(g, name), name
+            else:
+                assert "style=filled" in _attrs(g, name) and _red_label(g, name) and red not in _attrs(g, name), name
+        for link in ("probe -- lan", "probe -- hidden_net", "probe2 -- hidden_net"):
+            assert f"color={red}" in _attrs(g, link) and f"fontcolor={red}" in _attrs(g, link), link
+        assert red not in _attrs(g, "m1") and "color" not in _attrs(g, "m1 -- lan").replace("fontcolor", "")
+        assert not _red_line(g, "probe -- lan")     # not the red of the light theme
+
+    def test_the_colours_of_the_dark_theme(self):
+        assert LINE != "black" and DARK_HIDDEN != HIDDEN_COLOR
+        assert theme_colors.COLORS[theme_colors.SCHEMA_LINE].light == "black"       # graphviz's default
+        assert theme_colors.COLORS[theme_colors.SCHEMA_HIDDEN].light == HIDDEN_COLOR
+
+    @NEEDS_NEATO
+    def test_the_svg_has_no_white_page(self):
+        info = {"machines": MACHINES}
+        light = render_schema_svg(info, use_icons=False, include_hidden=True)
+        dark = render_schema_svg(info, use_icons=False, include_hidden=True, dark=True)
+        assert re.search(r'<polygon fill="white" stroke="(none|transparent)" points=', light)
+        assert not re.search(r'<polygon fill="white" stroke="(none|transparent)" points=', dark)
+        assert 'fill="none"' in dark or 'fill="transparent"' in dark
+        assert LINE in dark and DARK_HIDDEN in dark and LINE not in light
+        assert render_schema_svg(info, use_icons=False, include_hidden=True, dark=False) == light
 
 
 # ---------------------------------------------------------------------------

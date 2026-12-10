@@ -145,6 +145,9 @@ class TestMount:
                 assert resp.status == 200
                 assert resp.cookies[S.LANG_COOKIE]['path'] == BASE and resp.cookies[S.COOKIE_NAME]['path'] == BASE
                 assert (await (await c.get('/api/me')).json())['identity']['language'] == 'en'
+                # the theme of the pages: its cookie on that path too
+                resp = await c.post('/api/theme', json={'theme': 'dark'}, headers=CSRF)
+                assert resp.status == 200 and resp.cookies[S.THEME_COOKIE]['path'] == BASE
                 # the logout form: the cookie of that path removed
                 resp = await c.post('/logout', allow_redirects=False)
                 assert resp.status == 302 and resp.headers['Location'] == f'{BASE}/login'

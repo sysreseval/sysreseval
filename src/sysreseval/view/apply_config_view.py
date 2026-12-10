@@ -1,14 +1,13 @@
 import subprocess
 
 from PySide6.QtCore import QThread, Signal
-from PySide6.QtGui import QColor
 from PySide6.QtWidgets import (
     QHeaderView, QPushButton, QTableWidget, QTableWidgetItem, QVBoxLayout, QWidget
 )
 
-from SRE import params
+from SRE import params, theme_colors
 from SRE.common import listed_states, state_rows
-from sysreseval import settings, util
+from sysreseval import settings, theme, util
 
 
 class _StateWorker(QThread):
@@ -58,6 +57,11 @@ class ApplyConfigView(QWidget):
         # only the states a student could apply are listed
         self._show_admin_only = show_admin_only
         self._populate()
+        theme.notifier.changed.connect(self._on_theme_changed)
+
+    def _on_theme_changed(self):
+        for item in self._admin_only_items:
+            item.setForeground(theme.color(theme_colors.ADMIN_ONLY))
 
     def _listed_states(self) -> dict:
         return listed_states(self._user_allowed_states, self._admin_only_states,
@@ -74,6 +78,7 @@ class ApplyConfigView(QWidget):
     def _populate(self):
         self._table.setRowCount(0)
         self._buttons.clear()
+        self._admin_only_items = []     # the labels drawn in the colour of the states reserved to the instructor
 
         for state, label, admin_only in state_rows(self._user_allowed_states, self._admin_only_states,
                                                    show_admin_only=self._show_admin_only,
@@ -82,7 +87,8 @@ class ApplyConfigView(QWidget):
             self._table.insertRow(row)
             label_item = QTableWidgetItem(label)
             if admin_only:
-                label_item.setForeground(QColor("red"))
+                label_item.setForeground(theme.color(theme_colors.ADMIN_ONLY))
+                self._admin_only_items.append(label_item)
             self._table.setItem(row, 0, label_item)
             btn = QPushButton(self.tr("Apply"))
             btn.clicked.connect(lambda checked=False, s=state: self._apply(s))

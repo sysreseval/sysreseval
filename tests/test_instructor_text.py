@@ -1,5 +1,6 @@
 """Tests for SRE.instructor_text: the instructor() fragments of lab texts (kept in info.json only
 for projects in instructor mode) and their rendering by markdown_to_html()."""
+import re
 import textwrap
 
 import markdown
@@ -7,9 +8,9 @@ import pytest
 
 from SRE import params
 from SRE.common import TranslatedText
-from SRE.instructor_text import (has_instructor, instructor, instructor_context, markdown_to_html,
-                                 rebalance_fragments, set_instructor_context, strip_instructor,
-                                 unwrap_instructor)
+from SRE.instructor_text import (INSTRUCTOR_CLASS, has_instructor, instructor, instructor_context,
+                                 markdown_to_html, rebalance_fragments, set_instructor_context,
+                                 strip_instructor, unwrap_instructor)
 from SRE.lib_sre import make_tr, no_tr
 
 tr = make_tr('en')
@@ -17,7 +18,7 @@ tr = make_tr('en')
 BEGIN = params.instructor_begin_mark
 ARGS_END = params.instructor_args_end_mark
 END = params.instructor_end_mark
-SPAN = (f'<span style="color:{params.instructor_text_color};'
+SPAN = (f'<span class="instructor" style="color:{params.instructor_text_color};'
         f'background-color:{params.instructor_background_color}">')
 
 
@@ -277,7 +278,19 @@ Public text at the margin.
 
     def test_default_colours_of_the_caller(self, instructor_mode):
         html = markdown_to_html(instructor("a"), show_instructor=True, color="green", background="#eee")
-        assert html == '<p><span style="color:green;background-color:#eee">a</span></p>'
+        assert html == '<p><span class="instructor" style="color:green;background-color:#eee">a</span></p>'
+
+    def test_the_class_of_a_fragment_that_names_no_colour(self, instructor_mode):
+        """The hook of the style sheets of the web front-end (its dark theme): on the fragments
+        drawn in the default colours only, a pair chosen by the lab is nobody else's to change."""
+        assert INSTRUCTOR_CLASS == 'instructor'
+        text = (instructor("plain") + " " + instructor("text", color="#0000ff") + " "
+                + instructor("back", background="yellow") + " " + instructor("both", color="navy", background="#eee"))
+        html = markdown_to_html(text, show_instructor=True)
+        assert f'{SPAN}plain</span>' in html
+        assert html.count('class="instructor"') == 1
+        for word in ('text', 'back', 'both'):
+            assert re.search(rf'<span style="[^"]*">{word}</span>', html), word
 
     def test_forged_colour_is_ignored(self):
         """info.json could be edited by hand: a colour never reaches the style attribute unchecked."""

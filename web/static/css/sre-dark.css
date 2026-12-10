@@ -1,0 +1,73 @@
+/* SRE web front-end: the dark theme.  Nothing but the dark value of every colour variable of
+   sre.css (tests/test_theme_colors.py: the same variables, no rule).  The page links this sheet
+   after sre.css with the media of the theme chosen (the cookie sreweb_theme): "not all" for
+   light, "all" for dark, "(prefers-color-scheme: dark)" for the colour scheme of the browser;
+   theme.js changes that media when the user picks another theme. */
+
+:root {
+  color-scheme: dark;
+  --border: #4b5159;
+  --border-light: #3a3f46;
+  --bg: #1b1d20;
+  --pane-bg: #24272b;
+  --bar-bg: #2d3136;
+  --text: #e6e6e6;
+  --muted: #a0a6ad;
+  --accent: #6aa9f0;
+  --accent-text: #0f1720;
+  --danger: #ff7b72;
+  --ok-bg: #1d5a31;
+  --ok-light-bg: #1b4229;
+  --fail-bg: #6b2a2a;
+  --debug-bg: #6a4710;
+  --stripe: rgba(255, 255, 255, 0.05);
+  --hidden-color: #ff7b72;
+  --closed-color: #f0a040;
+  --presentation-bg: #4a3d78;
+  --helper-bg: #17443f;
+  --instructor-color: #4db6ac;
+  --focus-bg: #1e6a63;
+  --exam-bg: #6b5300;
+  --private-bg: #6e2b4a;
+  --shared-bg: #3d5a1e;
+  --raised-bg: #33373d;
+  --button-hover-bg: #3f444b;
+  --accent-hover: #8bbdf5;
+  --pressed-bg: #3b4a5e;
+  --pressed-border: #6f8296;
+  --input-bg: #1f2226;
+  --admin-only-color: #ff7b72;
+  --hover-bg: #2c3644;
+  --selected-bg: #2f4563;
+  --backdrop: rgba(0, 0, 0, 0.6);
+  --dialog-bg: #24272b;
+  --dialog-text: #e6e6e6;
+  --tab-bg: #1f2226;
+  --code-bg: #1b1d20;
+  --grade-ok-bg: #1f6335;
+  --grade-meh-bg: #5e5310;
+  --grade-fail-bg: #752c2c;
+  --grade-total-bg: #2a3f5c;
+  --grade-zebra-bg: #2c3036;
+  --grade-separator: #c8c8c8;
+  --instructor-text: #ffb4bc;
+  --instructor-text-bg: #4d2027;
+  --schema-bg: #24272b;
+  --terminal-tab-bg: #1f2226;
+  --icon-muted: #9aa0a6;
+  --shadow: rgba(0, 0, 0, 0.6);
+  --shadow-strong: rgba(0, 0, 0, 0.7);
+  --private-border: #e06a9a;
+  --shared-border: #8bc34a;
+  --connected-dot: #66bb6a;
+  --toast-bg: #e6e6e6;
+  --toast-text: #1b1d20;
+  --danger-text: #1b1d20;
+  --pointer-outline: #ffffff;
+  --status-ok-text: #81c784;
+  --status-pending-text: #f0a040;
+  --status-local-text: #4db6ac;
+  --exam-open-bg: #4a3f17;
+  --logo-light-display: none;
+  --logo-dark-display: block;
+}

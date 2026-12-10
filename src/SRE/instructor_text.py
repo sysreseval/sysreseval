@@ -41,6 +41,10 @@ _EMPTY_FRAGMENT_RE = re.compile(f"{_BEGIN}[^{_MARKS}\n]*{_ARGS_END}(\\s*){_END}"
 _STRAY_MARK_RE = re.compile(f"[{_MARKS}]")
 _COLOR_RE = re.compile(r"#[0-9a-fA-F]{3,8}|[a-zA-Z]+")
 
+# the class of the <span> of a fragment drawn in the default colours (not one whose instructor()
+# call names a colour): the hook of the style sheets of the web front-end
+INSTRUCTOR_CLASS = "instructor"
+
 _MARKDOWN_EXTENSIONS = ["fenced_code", "tables"]
 # what the marks become while markdown runs: plain words it leaves alone
 _TOKEN_RE = re.compile(r"SREINSTRUCTOR(B|E)(\d+)X")
@@ -150,7 +154,9 @@ def markdown_to_html(text: str, show_instructor: bool = False,
 
     The instructor fragments are removed unless *show_instructor*; they are then drawn in
     *color* on *background* (``params.instructor_*_color`` by default, or the colours given to
-    :func:`instructor`)."""
+    :func:`instructor`): every run of text of a fragment in a ``<span>`` with the two colours as
+    its inline style, and the class ``INSTRUCTOR_CLASS`` unless the fragment names a colour of
+    its own."""
     import markdown
 
     if not has_instructor(text):
@@ -319,7 +325,7 @@ def _style_fragments(html: str, styles: list, color: str, background: str) -> st
     """Replace the tokens left in *html* by the styling of the text between them: every run of
     text of a fragment gets its own ``<span>``, so a fragment may cover several blocks."""
     result = []
-    style = None  # CSS of the fragment being walked through
+    style = None  # attributes of the <span> of the fragment being walked through
 
     def consume(piece: str, is_text: bool):
         nonlocal style
@@ -330,8 +336,12 @@ def _style_fragments(html: str, styles: list, color: str, background: str) -> st
                 number = int(token.group(2))
                 fragment_color, _, fragment_background = (
                     styles[number] if number < len(styles) else '').partition(';')
-                style = (f"color:{_valid_color(fragment_color, color)};"
-                         f"background-color:{_valid_color(fragment_background, background)}")
+                own = _COLOR_RE.fullmatch(fragment_color) or _COLOR_RE.fullmatch(fragment_background)
+                # a fragment that names no colour of its own says so: a style sheet may then
+                # give it the colours of its theme (the dark pages of the web front-end)
+                style = ('' if own else f'class="{INSTRUCTOR_CLASS}" ') + (
+                    f'style="color:{_valid_color(fragment_color, color)};'
+                    f'background-color:{_valid_color(fragment_background, background)}"')
             else:
                 style = None
             position = token.end()
@@ -341,7 +351,7 @@ def _style_fragments(html: str, styles: list, color: str, background: str) -> st
         text = segment.strip()
         if is_text and style is not None and text:
             start = segment.index(text)  # the whitespace around the text stays out of the span
-            result.append(f'{segment[:start]}<span style="{style}">{text}</span>{segment[start + len(text):]}')
+            result.append(f'{segment[:start]}<span {style}>{text}</span>{segment[start + len(text):]}')
         else:
             result.append(segment)
 

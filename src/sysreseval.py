@@ -8,7 +8,7 @@ from PySide6.QtCore import QTranslator, QLocale, QLibraryInfo
 from PySide6.QtWidgets import QApplication
 
 from sysreseval.main_window import MainWindow
-from sysreseval import settings
+from sysreseval import settings, theme
 
 _PID_FILE = Path(f"/tmp/sysreseval-{os.getuid()}.pid")
 
@@ -43,6 +43,7 @@ if __name__ == "__main__":
 
     _apply_system_font(settings.get_system_font_size())
     settings.add_system_font_size_listener(_apply_system_font)
+    theme.install(app)
 
     translations_dirs = [Path(d) for d in params.translations_dirs]
     qt_translations = QLibraryInfo.path(QLibraryInfo.LibraryPath.TranslationsPath)

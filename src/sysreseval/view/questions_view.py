@@ -15,8 +15,8 @@ from SRE.answers import (
 )
 from SRE.common import TranslatedText
 from SRE.form_spec import placeholder_label
-from SRE.instructor_text import markdown_to_html, strip_instructor, unwrap_instructor
-from sysreseval import settings, util
+from SRE.instructor_text import strip_instructor, unwrap_instructor
+from sysreseval import settings, theme, util
 from sysreseval.view.form_question_widget import FormQuestionWidget
 
 _FORM_TYPE = 2   # QuestionType.FORM.value
@@ -93,6 +93,14 @@ class QuestionsView(QWidget):
         self.update_data(questions)
 
         settings.add_content_font_size_listener(self._on_font_size_changed)
+        theme.notifier.changed.connect(self._on_theme_changed)
+
+    def _on_theme_changed(self):
+        # the text of a plain question (the texts of a form redraw themselves): the instructor
+        # fragments take the colours of the theme
+        row = self.list_widget.currentRow()
+        if self._right_panel.currentIndex() != 1 and 0 <= row < len(self._questions):
+            self.question_text.setHtml(self._description_html(self._questions[row]))
 
     # ------------------------------------------------------------------
     # Font size
@@ -104,8 +112,8 @@ class QuestionsView(QWidget):
             self.update_data(self._questions)
 
     def _description_html(self, q: dict) -> str:
-        return markdown_to_html(self._resolve(q.get("description", "")),
-                                show_instructor=self._show_instructor)
+        return theme.content_html(self._resolve(q.get("description", "")),
+                                  show_instructor=self._show_instructor)
 
     def _title_text(self, q: dict) -> str:
         """Title of the question list (plain text): instructor fragments kept or removed."""

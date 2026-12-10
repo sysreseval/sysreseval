@@ -17,13 +17,14 @@ import pytest
 aiohttp = pytest.importorskip('aiohttp', reason="aiohttp is not installed: the web front-end needs it: run `make venv` (or pip install aiohttp jinja2 aiohttp-jinja2 ldap3 in the venv)")
 from aiohttp.test_utils import TestServer, TestClient  # noqa: E402
 
-from SRE import local_drain, params, web_updates
+from SRE import local_drain, params, theme_colors, web_updates
 from SRE.archive_summary import read_archive
 from sreweb.agent.app import (Agent, TERMINAL_SUBPROTOCOL, DISPLAY_SUBPROTOCOL, PROBE_DELAY, unit_of_cgroup,
                               activity_ago, ACTIVITY_FRAME_MAX, ACTIVITY_MAX_AGO)
 from sreweb.agent.display import DisplayError, parse_xauthority, WS_DISPLAY_FAILED
 from sreweb.config import agent_config_from_dict
 from sreweb.identity import Identity
+from sreweb import projectview
 
 import drain_owner
 from mock_sre import STUB_DATA, STUB_DATA_TYPE, STUB_DATA_SECRET  # noqa: E402
@@ -957,8 +958,22 @@ class TestProject:
                 if shutil.which('neato'):
                     resp = await h.client.get(f'/v1/projects/{rln}/schema.svg?curved=1&sep=2', headers=headers())
                     assert resp.status == 200 and resp.content_type == 'image/svg+xml'
-                    assert 'm1' in await resp.text()
+                    light = await resp.text()
+                    assert 'm1' in light
                     assert (await h.client.get(f'/v1/projects/{rln}/schema.svg?order=bogus', headers=headers())).status == 400
+                    # the drawing of the dark theme of the page (tabs/schema.js: ?theme=dark): light
+                    # lines on no background; any other value is the drawing of before the themes
+                    line = theme_colors.color(theme_colors.SCHEMA_LINE, True)
+                    page = '<polygon fill="white" stroke='        # the sheet graphviz draws under a schema
+                    assert line not in light and page in light
+                    resp = await h.client.get(f'/v1/projects/{rln}/schema.svg?curved=1&sep=2&theme=dark', headers=headers())
+                    dark = await resp.text()
+                    assert resp.status == 200 and resp.content_type == 'image/svg+xml' and 'm1' in dark
+                    assert line in dark and page not in dark
+                    for value in ('light', 'system', 'DARK', '1', ''):
+                        resp = await h.client.get(f'/v1/projects/{rln}/schema.svg?curved=1&sep=2&theme={value}',
+                                                  headers=headers())
+                        assert resp.status == 200 and await resp.text() == light, value
                 # touch and log
                 assert (await h.client.post(f'/v1/projects/{rln}/touch', headers=headers())).status == 204
                 assert (await h.client.get(f'/v1/projects/{rln}/log', headers=headers())).status == 403
@@ -1031,6 +1046,11 @@ class TestProject:
                     disposition = resp.headers['Content-Disposition']
                     assert disposition.startswith('attachment; filename="') and disposition.endswith('_schema.pdf"')
                     assert (await h.client.get(f'/v1/projects/{rln}/schema.pdf?order=bogus', headers=headers())).status == 400
+                    # a PDF is a sheet of paper: the theme of the page is not its business
+                    resp = await h.client.get(f'/v1/projects/{rln}/schema.pdf?curved=1&sep=4&theme=dark', headers=headers())
+                    assert resp.status == 200 and (await resp.read()).startswith(b'%PDF')
+                assert projectview._schema_options({'theme': 'dark'})['dark'] is True
+                assert projectview._schema_options({})['dark'] is False
                 assert len(h.calls()) == calls
                 # the lab's export_schema_pdf flag (File → Export Schema to PDF of the GUI)
                 info_path = h.pub / 'projects' / rln / 'info.json'

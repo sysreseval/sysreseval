@@ -16,7 +16,7 @@ from PySide6.QtWidgets import (
 # HIDDEN_COLOR is re-exported: the red of the hidden machines of a debug project (Full Schema,
 # Terminals tab) is defined with the graph in SRE.schema_graph
 from SRE.schema_graph import HIDDEN_COLOR, SchemaMachine, SchemaTopology, build_graph, inline_icons  # noqa: F401
-from sysreseval import settings
+from sysreseval import settings, theme
 
 
 def _svg_file_to_png_bytes(path: str) -> bytes | None:
@@ -72,6 +72,7 @@ def _build_graph(
     include_hidden: bool = False,
     icon=None,
     fmt: str = "svg",
+    dark: bool = False,
 ) -> Graph:
     """Build the graphviz graph of the topology from the machines list in info.json
     (``SRE.schema_graph.build_graph``).
@@ -80,7 +81,8 @@ def _build_graph(
     project, whose info.json lists them): they, their links and the networks only they use are
     then drawn in ``HIDDEN_COLOR``.  ``icon`` maps the path of an SVG icon file to the file
     graphviz embeds (the PNG conversions of ``_build_pdf_from_machines``) and ``fmt`` is the
-    output format of ``pipe()``; the DOT source depends on neither."""
+    output format of ``pipe()``; the DOT source depends on neither.  ``dark``: the drawing of the
+    dark theme (no page, light lines and names; the tab only, never a PDF)."""
     topo = SchemaTopology(
         machines=[SchemaMachine.from_info(m) for m in machines],
         network_colors=network_colors,
@@ -94,7 +96,8 @@ def _build_graph(
         schema_overlap=schema_overlap,
     )
     return build_graph(topo, curved=curved, sep_pos=sep_pos, use_icons=use_icons, reverse=reverse,
-                       random_seed=random_seed, include_hidden=include_hidden, icon=icon, fmt=fmt)
+                       random_seed=random_seed, include_hidden=include_hidden, icon=icon, fmt=fmt,
+                       dark=dark)
 
 
 def _build_svg_from_machines(
@@ -114,6 +117,7 @@ def _build_svg_from_machines(
     schema_splines: str = 'curved',
     schema_overlap: str = 'prism',
     include_hidden: bool = False,
+    dark: bool = False,
 ) -> QByteArray:
     """Generate a network topology SVG from the machines list in info.json (see ``_build_graph``)."""
     g = _build_graph(
@@ -133,6 +137,7 @@ def _build_svg_from_machines(
         schema_splines=schema_splines,
         schema_overlap=schema_overlap,
         include_hidden=include_hidden,
+        dark=dark,
     )
     svg_str = g.pipe(format="svg").decode("utf-8")
     if use_icons:
@@ -303,6 +308,7 @@ class SchemaView(QWidget):
         layout.addWidget(self._view)
 
         self._reload()
+        theme.notifier.changed.connect(self._on_theme_changed)
 
     # ── Slots ─────────────────────────────────────────────────────────────────
 
@@ -356,9 +362,22 @@ class SchemaView(QWidget):
         )
 
     def _reload(self):
+        # the drawing of the theme shown now; render_pdf() never takes it: a PDF is a white page
+        self._drawn_dark = theme.is_dark()
         data = _build_svg_from_machines(self._machines, include_hidden=self._include_hidden,
-                                        **self._draw_kwargs())
+                                        dark=self._drawn_dark, **self._draw_kwargs())
         self._view.load_svg(data)
+
+    def _on_theme_changed(self):
+        # a drawing is made for one theme, by a run of graphviz: made again now for the view on
+        # screen; the others (another tab, another project, a project closed since) wait to be shown
+        if self.isVisible():
+            self._reload()
+
+    def showEvent(self, event):
+        super().showEvent(event)
+        if self._drawn_dark != theme.is_dark():
+            self._reload()
 
     def render_pdf(self) -> bytes:
         """The schema as this tab draws it (lines, spread, order, icons) in a PDF, without the

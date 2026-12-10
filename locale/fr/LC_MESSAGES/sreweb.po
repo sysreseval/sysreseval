@@ -22,6 +22,19 @@ msgstr ""
 msgid "Language"
 msgstr "Langue"
 
+# the theme of the pages (base.html, theme.js)
+msgid "Theme"
+msgstr "Thème"
+
+msgid "Light theme"
+msgstr "Thème clair"
+
+msgid "Dark theme"
+msgstr "Thème sombre"
+
+msgid "System theme"
+msgstr "Thème du système"
+
 msgid "Logout"
 msgstr "Déconnexion"
 
@@ -327,6 +340,9 @@ msgstr "Le projet est occupé, réessayez plus tard."
 
 msgid "Color scheme"
 msgstr "Schéma de couleurs"
+
+msgid "Same as the interface"
+msgstr "Comme l'interface"
 
 msgid "Black on White"
 msgstr "Noir sur blanc"

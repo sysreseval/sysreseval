@@ -17,7 +17,10 @@ maximum of a subtotal reads ``a / b`` when the two scopes differ.
 
 Every cell carries its effective background colour (``None`` for the default one): the colour
 of a grade (:func:`grade_color`), the zebra shade of every other element row of a group, the
-shade of the header / total rows, black for a separator.  The fixed texts ("Total", "Mark", the
+shade of the header / total rows, black for a separator.  That colour is the one of the light
+theme; the cell also names what it says (``role``: ``ok``, ``meh``, ``fail``, ``total``,
+``zebra``, ``separator``), from which a front-end takes the colour of its own theme
+(``SRE.theme_colors`` for the GUI, the style sheets for the web).  The fixed texts ("Total", "Mark", the
 column labels...) go through the *translate* callable of the caller with the English text as
 key (:data:`TEXTS`): ``QObject.tr`` of the Qt view through its own literals, gettext or the
 identity elsewhere.
@@ -34,6 +37,17 @@ TOTAL_COLOR = "#dde8f5"         # part headers, subtotals, totals, mark
 ZEBRA_COLOR = "#f0f0f0"         # every other element row of a group
 SEPARATOR_COLOR = "#000000"
 SEPARATOR_HEIGHT = 2            # pixels
+
+# What the background of a cell says (``Cell.role``): a front-end that has themes draws the
+# colour its theme gives the role, ``Cell.color`` being the one of the light theme.
+ROLE_OK = "ok"
+ROLE_MEH = "meh"
+ROLE_FAIL = "fail"
+ROLE_TOTAL = "total"
+ROLE_ZEBRA = "zebra"
+ROLE_SEPARATOR = "separator"
+ROLE_OF_COLOR = {GRADE_OK_COLOR: ROLE_OK, GRADE_MEH_COLOR: ROLE_MEH, GRADE_FAIL_COLOR: ROLE_FAIL,
+                 TOTAL_COLOR: ROLE_TOTAL, ZEBRA_COLOR: ROLE_ZEBRA, SEPARATOR_COLOR: ROLE_SEPARATOR}
 
 # Row kinds
 KIND_PART_HEADER = "part_header"
@@ -62,8 +76,13 @@ SCOPE_LABELS = {
 @dataclass
 class Cell:
     text: str
-    color: str | None = None    # background, ``#rrggbb``
+    color: str | None = None    # background, ``#rrggbb``: the colour of the light theme
     align: str = "left"         # ``left`` | ``center`` | ``right``
+    role: str | None = None     # what the background says (``ROLE_*``), from the colour
+
+    def __post_init__(self):
+        if self.role is None and self.color is not None:
+            self.role = ROLE_OF_COLOR.get(self.color)
 
 
 @dataclass
@@ -257,5 +276,5 @@ def build_evaluation_rows(grades: list[dict], grade_parts: list[dict], *, mark=N
 
 def rows_to_json(rows: list[Row]) -> list[dict]:
     """The rows as plain dicts (``json.dumps`` ready): ``{"kind", "bold", "span", "cells":
-    [{"text", "color", "align"}, ...]}``."""
+    [{"text", "color", "align", "role"}, ...]}``."""
     return [asdict(row) for row in rows]

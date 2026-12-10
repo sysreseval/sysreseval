@@ -71,7 +71,8 @@ def context(**extra) -> dict:
     base = {'_': lambda text: text, 'identity': IDENTITY, 'auth_mode': 'anonymous', 'languages': LANGUAGES,
             'language': 'fr', 'instructor': False, 'administrator': False, 'groups': False, 'group_sources': False,
             'webconf': False, 'webconf_private': False, 'logout_url': '',
-            'site': {'name': '', 'url': '', 'logo_url': ''}, 'base_path': ''}
+            'site': {'name': '', 'url': '', 'logo_url': ''}, 'base_path': '',
+            'theme': 'light', 'theme_media': 'not all'}
     base.update(extra)
     return base
 
@@ -104,7 +105,13 @@ def static_references(html: str) -> list:
 
 
 def template_names() -> list:
-    return sorted(p.name for p in TEMPLATES.glob('*.html'))
+    """The pages (and base.html, which they extend)."""
+    return sorted(p.name for p in TEMPLATES.glob('*.html') if not p.name.startswith('_'))
+
+
+def partial_names() -> list:
+    """The pieces the pages include (``_<name>.html``): no page of their own."""
+    return sorted(p.name for p in TEMPLATES.glob('_*.html'))
 
 
 def js_modules() -> list:
@@ -240,9 +247,9 @@ class TestTemplates:
         assert '/static/js/projects.js' in html
         # the logo of the empty page, hidden until the first answer of /api/projects
         assert '<div id="no-project" class="empty-logo" hidden>' in html
-        assert '<img src="/static/img/sysreseval.svg"' in html
+        assert '<img class="logo-light" src="/static/img/sysreseval.svg"' in html
         assert 'Alice Martin' in html and 'action="/logout"' in html
-        assert '<html lang="fr">' in html
+        assert '<html lang="fr" data-theme="light">' in html
         # the exam: the note above the cards and the progress of the automatic starts (projects.js)
         assert '<p id="exam-note" class="exam-note muted" hidden>' in html
         assert '<div id="exam-progress" class="progress-box" hidden>' in html
@@ -318,7 +325,8 @@ class TestTemplates:
         assert 'data-webconf="false"' in render('projects.html')
         assert 'data-group-sources="true"' in render('watch.html', instructor=True, group_sources=True)
         left = render('webconf_left.html', webconf_id='<r>', language='fr')
-        assert '<html lang="fr">' in left and 'data-webconf-id="&lt;r&gt;"' in left and '/static/js/webconf_left.js' in left
+        assert '<html lang="fr" data-theme="light">' in left and 'data-webconf-id="&lt;r&gt;"' in left
+        assert '/static/js/webconf_left.js' in left
         assert 'data-join-url="/api/webconfs/&lt;r&gt;/join"' in left and 'id="webconf-rejoin"' in left
         assert 'You have left the conference.' in left
 
@@ -788,7 +796,7 @@ class TestTemplates:
 
     def test_no_inline_script(self):
         """The CSP of the portal allows the scripts of /static only."""
-        for name in template_names():
+        for name in template_names() + partial_names():
             text = (TEMPLATES / name).read_text(encoding='utf-8')
             for match in re.finditer(r'<script\b([^>]*)>(.*?)</script>', text, re.S):
                 assert 'src=' in match.group(1) and not match.group(2).strip(), name
@@ -843,13 +851,16 @@ class TestTemplates:
     def test_no_root_absolute_url_in_a_template(self):
         """No template writes a URL of the site from the root: every branch of every page goes
         through ``{{ base_path }}`` (the rendering test above only sees the branches it takes)."""
-        for name in template_names():
+        assert partial_names() == ['_styles.html']
+        for name in template_names() + partial_names():
             text = (TEMPLATES / name).read_text(encoding='utf-8')
             for match in re.finditer(r"""(?<![\w-])(?:href|src|action)=["']/[^"']*""", text):
                 pytest.fail(f"{name}: {match.group(0)}")
             for match in re.finditer(r"""(?<![\w-])(?:href|src|action)=["']\{\{\s*(\w+)""", text):
                 # a value that starts with a variable: the sub-path, or a URL of the configuration
                 assert match.group(1) in ('base_path', 'site'), f"{name}: {match.group(0)}"
+            if name in partial_names():
+                continue        # a piece of a page: the page carries the sub-path
             assert 'data-base-path="{{ base_path }}"' in text or '{% extends "base.html" %}' in text, name
 
     def test_js_imports_exist(self):
@@ -874,7 +885,7 @@ class TestTranslations:
         entries = parse_po(po_of(lang))
         missing = set()
         found = 0
-        sources = [TEMPLATES / name for name in template_names()] + js_modules()
+        sources = [TEMPLATES / name for name in template_names() + partial_names()] + js_modules()
         for source in sources:
             for match in TRANSLATED_STRING.finditer(source.read_text(encoding='utf-8')):
                 text = PO_ESCAPE.sub(lambda m: PO_ESCAPES.get(m.group(1), m.group(1)), match.group(2))
@@ -3410,3 +3421,228 @@ class TestSharedProjects:
         assert out['watch'][1][2] == 'This project cannot be shared' and out['watch'][0][2] == ''
         assert out['watch'][2][2] == 'Its owner may not share this project'
         assert out['keys'] == ['a01\nx@@@l@@@alice', 'a02\ny@@@l@@@bob']
+
+
+# ---------------------------------------------------------------------------------------------
+# the theme of the pages
+# ---------------------------------------------------------------------------------------------
+
+THEME_SETTINGS_RUNNER = """\
+// argv: what localStorage holds ('' = nothing), the values then given to set('terminal_colors')
+const store = {};
+if (process.argv[2]) {
+  store['sreweb.settings'] = process.argv[2];
+}
+globalThis.window = {localStorage: {getItem: (key) => (key in store ? store[key] : null),
+                                    setItem: (key, value) => { store[key] = value; }}};
+globalThis.document = {documentElement: {lang: 'en', style: {setProperty() {}}}};
+const settings = await import('./settings.js');
+const state = () => [settings.get('terminal_colors'), settings.terminalScheme(false), settings.terminalScheme(true)];
+const out = {loaded: state(), heard: [], after: []};
+settings.onChange('terminal_colors', (value) => out.heard.push(value));
+for (const value of JSON.parse(process.argv[3])) {
+  settings.set('terminal_colors', value);
+  out.after.push(state());
+}
+settings.set('word_wrap', !settings.get('word_wrap'));      // any change stores every setting
+out.stored = JSON.parse(store['sreweb.settings']);
+process.stdout.write(JSON.stringify(out));
+"""
+EVALUATION_CELLS_RUNNER = """\
+// argv: the cells; a page of nothing but what el() of ui.js asks of one
+class Node {}
+class Element extends Node {
+  constructor(tag) {
+    super();
+    Object.assign(this, {tag, className: '', style: {}, attributes: {}, children: []});
+    this.classList = {add: (name) => { this.className = (this.className + ' ' + name).trim(); }};
+  }
+  setAttribute(name, value) { this.attributes[name] = String(value); }
+  append(...children) { this.children.push(...children); }
+}
+globalThis.Node = Node;
+globalThis.document = {createElement: (tag) => new Element(tag), createTextNode: (text) => text,
+                       documentElement: {lang: 'en'}};
+const {styledCell} = await import('./evaluation_table.js');
+const {roleOf, ROLE_OF_COLOR} = await import('./evaluation_rows.js');
+const cells = JSON.parse(process.argv[2]);
+process.stdout.write(JSON.stringify({
+  table: ROLE_OF_COLOR,
+  roles: cells.map(roleOf),
+  drawn: cells.filter((cell) => cell).map((cell) => {
+    const td = styledCell(cell, 1, false);
+    return [td.className, td.style.backgroundColor || null, td.style.textAlign || null, td.children];
+  }),
+}));
+"""
+ARCHIVE_ROWS_RUNNER = """\
+// argv: [elements, parts] as an archive stores them
+import {buildEvaluationRows} from './evaluation_rows.js';
+const [elements, parts] = JSON.parse(process.argv[2]);
+const rows = buildEvaluationRows(elements, parts, {mark: 12, maximumMark: 20});
+process.stdout.write(JSON.stringify(rows.map((row) => row.cells.map((cell) => [cell.color, cell.role]))));
+"""
+
+
+class TestTheme:
+    """The theme of the pages: light (the look of before the themes), dark, or the colour scheme
+    of the browser.  Two style sheets, the dark one (the dark value of every colour variable)
+    applied by the ``media`` the portal writes for the theme of the browser's cookie: the page
+    is drawn in its theme from the first paint, with no script and no change of the CSP."""
+
+    SHEETS = ('<link rel="stylesheet" href="{base}/static/css/sre.css">\n'
+              '<link rel="stylesheet" id="theme-dark" href="{base}/static/css/sre-dark.css" media="{media}">')
+
+    def test_every_page_links_both_sheets(self):
+        from sreweb.portal import session as S
+        for theme in S.THEMES:
+            for html in every_page(theme=theme, theme_media=S.THEME_MEDIA[theme]):
+                assert self.SHEETS.format(base='', media=S.THEME_MEDIA[theme]) in html
+                # (the project page links the sheet of xterm.js as well)
+                assert html.count('/static/css/') == 2 and f' data-theme="{theme}">' in html.split('\n')[1]
+        for html in every_page(base_path=BASE_PATH):
+            assert self.SHEETS.format(base=BASE_PATH, media='not all') in html
+        # one place names the sheets: a page with its own <head> includes it
+        for name in template_names():
+            text = (TEMPLATES / name).read_text(encoding='utf-8')
+            assert 'sre.css' not in text and 'sre-dark.css' not in text, name
+            assert ('{% include "_styles.html" %}' in text) == (name in ('base.html', 'webconf_left.html')), name
+        assert S.THEME_MEDIA == {'light': 'not all', 'dark': 'all', 'system': '(prefers-color-scheme: dark)'}
+
+    def test_the_select_of_the_top_bar(self):
+        """Offered with and without a user (the sign-in page), the theme of the cookie selected;
+        not on the page of a left conference, which has no top bar."""
+        for page, extra in (('projects.html', {}), ('login.html', {'identity': None}),
+                            ('login.html', {'identity': None, 'auth_mode': 'ldap'}),
+                            ('projects.html', {'auth_mode': 'proxy'})):
+            for theme in ('light', 'dark', 'system'):
+                html = render(page, theme=theme, **extra)
+                select = re.search(r'<select id="theme-select" title="Theme">(.*?)</select>', html, re.S)
+                assert select and html.count('id="theme-select"') == 1, (page, extra)
+                options = re.findall(r'<option value="(\w+)"( selected)?>([^<]+)</option>', select.group(1))
+                assert options == [('light', ' selected' if theme == 'light' else '', 'Light theme'),
+                                   ('dark', ' selected' if theme == 'dark' else '', 'Dark theme'),
+                                   ('system', ' selected' if theme == 'system' else '', 'System theme')]
+                assert html.index('class="topbar-right"') < select.start() < html.index('</header>')
+        assert 'theme-select' not in render('webconf_left.html', webconf_id='r1')
+        french = render('login.html', identity=None, _=__import__('sreweb.i18n', fromlist=['translator']).translator(
+            'fr', [ROOT / 'locale']))
+        assert 'title="Thème"' in french and '>Thème sombre</option>' in french and '>Thème du système</option>' in french
+
+    def test_theme_js(self):
+        from sreweb.portal import session as S
+        theme = (JS / 'theme.js').read_text(encoding='utf-8')
+        media = re.search(r'export const MEDIA = \{(.*?)\};', theme).group(1)
+        assert dict(re.findall(r"(\w+): '([^']*)'", media)) == S.THEME_MEDIA
+        assert re.search(r"export const THEMES = \['light', 'dark', 'system'\];", theme)
+        assert list(S.THEMES) == ['light', 'dark', 'system']
+        # the choice goes to the portal, the page follows without a reload, the other pages of the browser too
+        assert "api.post('/api/theme', {theme: name})" in theme and 'reload' not in theme.replace('no reload', '')
+        assert "document.getElementById('theme-dark')" in theme and 'link.media = MEDIA[name]' in theme
+        assert 'new window.BroadcastChannel(CHANNEL)' in theme and 'channel.postMessage(name)' in theme
+        assert 'window.matchMedia(' in theme and "addEventListener('change', notify)" in theme
+        assert "document.cookie" not in theme and 'localStorage' not in theme       # the cookie is the portal's
+        # every page loads it; what CSS cannot follow asks it
+        assert "import './theme.js';" in (JS / 'base.js').read_text(encoding='utf-8')
+        schema = (JS / 'tabs' / 'schema.js').read_text(encoding='utf-8')
+        assert "theme: theme.isDark() ? 'dark' : undefined" in schema and 'delete q.theme;' in schema
+        assert 'theme.onChange(() => {' in schema
+        terminals = (JS / 'tabs' / 'terminals.js').read_text(encoding='utf-8')
+        assert 'theme.onChange(applyScheme);' in terminals and "settings.onChange('terminal_colors', applyScheme);" in terminals
+        assert 'settings.terminalScheme(theme.isDark())' in terminals
+        assert "el('option', {value: 'theme'}, _('Same as the interface'))" in terminals
+
+    def test_the_two_logos_of_the_empty_projects_page(self):
+        """The large logo has dark blue parts, lost on a dark page: a second drawing, the one
+        shown chosen by a variable of the sheets (no script)."""
+        from SRE import theme_colors
+        html = render('projects.html')
+        assert ('<img class="logo-light" src="/static/img/sysreseval.svg" alt="SysResEval">'
+                '<img class="logo-dark" src="/static/img/sysreseval-dark.svg" alt="SysResEval">') in html
+        light = (STATIC / 'img' / 'sysreseval.svg').read_text(encoding='utf-8')
+        dark = (STATIC / 'img' / 'sysreseval-dark.svg').read_text(encoding='utf-8')
+        assert dark == theme_colors.dark_logo(light) != light
+        for before, after in theme_colors.LOGO_DARK.items():
+            assert before in light and before not in dark and after in dark
+        css = (STATIC / 'css' / 'sre.css').read_text(encoding='utf-8')
+        assert re.search(r'\.empty-logo img\.logo-light\s*\{\s*display: var\(--logo-light-display\);\s*\}', css)
+        assert re.search(r'\.empty-logo img\.logo-dark\s*\{\s*display: var\(--logo-dark-display\);\s*\}', css)
+
+    def test_the_cell_classes_of_the_evaluation_table(self):
+        """The background of a cell of an evaluation is the class of its role: the sheets give
+        it the colour of the theme (the colour a row carries is the one of the light theme)."""
+        from SRE import evaluation_table as E, theme_colors
+        css = (STATIC / 'css' / 'sre.css').read_text(encoding='utf-8')
+        for role in E.ROLE_OF_COLOR.values():
+            variable = theme_colors.COLORS['grade_' + role].css
+            rule = re.search(r'table\.grid td\.ev-%s\s*\{([^{}]*)\}' % role, css)
+            assert rule and f'background-color: var({variable});' in rule.group(1), role
+
+    CELLS = [{'text': 'a', 'color': '#a8f0a8', 'align': 'left', 'role': 'ok'},        # an agent of today
+             {'text': 'b', 'color': '#f0e8a8', 'align': 'center'},                    # ... of before the themes
+             {'text': 'c', 'color': '#F0A8A8', 'align': 'right'},
+             {'text': 'd', 'color': '#dde8f5'}, {'text': 'e', 'color': '#f0f0f0'}, {'text': '', 'color': '#000000'},
+             {'text': 'g', 'color': None, 'align': 'left', 'role': None},              # no background
+             {'text': 'h', 'color': '#c8e6c9'},                                        # a colour of nobody's table
+             {'text': 'i', 'color': '#c8e6c9', 'role': 'zebra'},                       # the role wins
+             {'text': 'j', 'color': '#a8f0a8', 'role': 'x"onclick'},                   # no role: the colour's
+             {'text': 'k', 'color': None, 'role': 7}, None]
+
+    def test_roles_of_the_cells(self, tmp_path, js):
+        from SRE import evaluation_table as E
+        runner = js_project(tmp_path, EVALUATION_CELLS_RUNNER, 'evaluation_table.js', 'evaluation_rows.js', 'ui.js',
+                            'i18n.js')
+        out = json.loads(js.run(tmp_path, runner, json.dumps(self.CELLS)))
+        assert out['table'] == E.ROLE_OF_COLOR
+        assert out['roles'] == ['ok', 'meh', 'fail', 'total', 'zebra', 'separator', None, None, 'zebra', 'ok', None, None]
+        assert out['drawn'] == [['ev-ok', None, None, ['a']], ['ev-meh', None, 'center', ['b']],
+                                ['ev-fail', None, 'right', ['c']], ['ev-total', None, None, ['d']],
+                                ['ev-zebra', None, None, ['e']], ['ev-separator', None, None, ['']],
+                                ['', None, None, ['g']], ['', '#c8e6c9', None, ['h']], ['ev-zebra', None, None, ['i']],
+                                ['ev-ok', None, None, ['j']], ['', None, None, ['k']]]
+
+    def test_the_rows_of_an_archive_carry_the_roles(self, tmp_path, js):
+        """The Archives page lays the table of an old evaluation out itself (evaluation_rows.js,
+        the port of SRE/evaluation_table.py): its cells name their role as the agent's do."""
+        from SRE import evaluation_table as E
+        runner = js_project(tmp_path, ARCHIVE_ROWS_RUNNER, 'evaluation_rows.js', 'i18n.js')
+        elements = [{'title': 'One', 'description': '', 'max_grade': 2, 'grade': 2, 'part': 'P'},
+                    {'title': 'Two', 'description': '', 'max_grade': 2, 'grade': 1, 'part': 'P'},
+                    {'title': 'Three', 'description': '', 'max_grade': 2, 'grade': 0, 'part': 'P'},
+                    {'title': 'Four', 'description': '', 'max_grade': 2, 'grade': 2, 'part': 'P'},
+                    {'title': 'Alone', 'description': '', 'max_grade': 1, 'grade': 1}]
+        rows = json.loads(js.run(tmp_path, runner, json.dumps([elements, [{'title': 'P', 'description': 'Part'}]])))
+        cells = [cell for row in rows for cell in row]
+        assert len(rows) > 6 and all(role == E.ROLE_OF_COLOR.get(color) for color, role in cells)
+        assert {role for _color, role in cells} == {'ok', 'meh', 'fail', 'total', 'zebra', 'separator', None}
+
+    @pytest.mark.parametrize('stored, loaded', [
+        ('', ['theme', 'black_on_white', 'white_on_black']),
+        # the choice of before the themes: white on black is one, black on white was the default too
+        ('{"terminal_color_scheme": "white_on_black", "word_wrap": true}', ['white_on_black'] * 3),
+        ('{"terminal_color_scheme": "black_on_white", "word_wrap": true}', ['theme', 'black_on_white', 'white_on_black']),
+        # the setting of today wins over what an older page left
+        ('{"terminal_colors": "black_on_white", "terminal_color_scheme": "white_on_black"}', ['black_on_white'] * 3),
+        ('{"terminal_colors": "theme", "terminal_color_scheme": "white_on_black"}',
+         ['theme', 'black_on_white', 'white_on_black']),
+        ('{"terminal_colors": "white_on_black"}', ['white_on_black'] * 3),
+        ('{"terminal_colors": "pink"}', ['theme', 'black_on_white', 'white_on_black']),
+        ('{"terminal_colors": 5}', ['theme', 'black_on_white', 'white_on_black']),
+        ('{"terminal_color_scheme": "pink"}', ['theme', 'black_on_white', 'white_on_black']),
+        ('not json', ['theme', 'black_on_white', 'white_on_black'])])
+    def test_colours_of_the_terminals(self, tmp_path, js, stored, loaded):
+        runner = js_project(tmp_path, THEME_SETTINGS_RUNNER, 'settings.js')
+        out = json.loads(js.run(tmp_path, runner, stored, json.dumps(['white_on_black', 'bogus', 'black_on_white'])))
+        assert out['loaded'] == loaded
+        assert out['after'] == [['white_on_black'] * 3, ['theme', 'black_on_white', 'white_on_black'],
+                                ['black_on_white'] * 3]
+        expected = ['white_on_black', 'theme', 'black_on_white']
+        assert out['heard'] == (expected[1:] if loaded[0] == 'white_on_black' else expected)
+        # what is stored: the setting of today alone
+        assert out['stored']['terminal_colors'] == 'black_on_white' and 'terminal_color_scheme' not in out['stored']
+
+    def test_a_carried_over_choice_is_stored_with_the_next_change(self, tmp_path, js):
+        runner = js_project(tmp_path, THEME_SETTINGS_RUNNER, 'settings.js')
+        out = json.loads(js.run(tmp_path, runner, '{"terminal_color_scheme": "white_on_black"}', '[]'))
+        assert out['loaded'] == ['white_on_black'] * 3 and out['heard'] == []
+        assert out['stored']['terminal_colors'] == 'white_on_black' and 'terminal_color_scheme' not in out['stored']

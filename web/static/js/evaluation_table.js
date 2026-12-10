@@ -1,15 +1,24 @@
 // The table of an evaluation as the agent lays it out (SRE/evaluation_table.py: the header
 // labels and the rows with their kind, colours and spans), drawn by the Evaluation tab of the
 // project page and by the dialogs of the Watch page.
+//
+// The background of a cell is the class of its role (ev-ok, ev-meh, ev-fail, ev-total, ev-zebra,
+// ev-separator: sre.css gives each one the colour of the theme), not the colour the row carries,
+// which is the one of the light theme.
 
 import {el, clear} from './ui.js';
+import {roleOf} from './evaluation_rows.js';
 
 const KIND_SEPARATOR = 'separator';
 
-// A cell of a row: its colour and alignment as inline styles.
+// A cell of a row: the class of its role, its alignment as an inline style.  A colour that is
+// none of the table's (no role) is drawn as it is.
 export function styledCell(cell, colspan, numeric) {
   const td = el('td', {colspan: colspan > 1 ? colspan : undefined, class: numeric ? 'num' : undefined}, cell.text || '');
-  if (cell.color) {
+  const role = roleOf(cell);
+  if (role) {
+    td.classList.add(`ev-${role}`);
+  } else if (cell.color) {
     td.style.backgroundColor = cell.color;
   }
   if (cell.align && cell.align !== 'left') {

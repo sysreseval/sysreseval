@@ -301,17 +301,52 @@ class TestJson:
         data = rows_to_json(rows)
         text = json.dumps(data)
         assert json.loads(text) == data
-        assert data[0] == {'kind': 'part_header', 'bold': True, 'span': True,
-                           'cells': [{'text': 'Part one', 'color': TOTAL_COLOR, 'align': 'center'}]}
+        assert data[0] == {'kind': 'part_header', 'bold': True, 'span': True, 'cells': [
+            {'text': 'Part one', 'color': TOTAL_COLOR, 'align': 'center', 'role': 'total'}]}
         assert data[1] == {'kind': 'element', 'bold': False, 'span': False, 'cells': [
-            {'text': 'Plain element', 'color': None, 'align': 'left'},
-            {'text': 'both', 'color': None, 'align': 'left'},
-            {'text': '3', 'color': GRADE_MEH_COLOR, 'align': 'left'},
-            {'text': '3', 'color': GRADE_MEH_COLOR, 'align': 'left'},
-            {'text': '4', 'color': None, 'align': 'left'}]}
+            {'text': 'Plain element', 'color': None, 'align': 'left', 'role': None},
+            {'text': 'both', 'color': None, 'align': 'left', 'role': None},
+            {'text': '3', 'color': GRADE_MEH_COLOR, 'align': 'left', 'role': 'meh'},
+            {'text': '3', 'color': GRADE_MEH_COLOR, 'align': 'left', 'role': 'meh'},
+            {'text': '4', 'color': None, 'align': 'left', 'role': None}]}
         rebuilt = [Row(d['kind'], [Cell(**c) for c in d['cells']], d['bold'], d['span']) for d in data]
         assert rebuilt == rows
         assert {d['kind'] for d in data} <= set(et.ROW_KINDS)
+
+
+class TestRoles:
+    """What the background of a cell says, for a front-end that draws the colours of its own
+    theme: ``color`` stays the colour of the light theme, the one of before the themes."""
+
+    ROLES = {GRADE_OK_COLOR: 'ok', GRADE_MEH_COLOR: 'meh', GRADE_FAIL_COLOR: 'fail',
+             TOTAL_COLOR: 'total', ZEBRA_COLOR: 'zebra', SEPARATOR_COLOR: 'separator'}
+
+    def test_one_role_per_colour(self):
+        assert et.ROLE_OF_COLOR == self.ROLES
+        assert len(set(self.ROLES)) == len(set(self.ROLES.values())) == 6
+
+    def test_every_coloured_cell_of_a_table_has_the_role_of_its_colour(self):
+        letters = [dict(e, grade=None, max_grade=None, grade_letter=letter)
+                   for e, letter in zip(ELEMENTS, ('OK', 'MEH', 'FAIL'))]
+        zero = [dict(ELEMENTS[0], grade=0), dict(ELEMENTS[0], title='second', grade=4)]
+        seen = set()
+        for rows in (build(debug=False, mark=10, maximum_mark=20), build(debug=True),
+                     build(letters, PARTS), build(zero, PARTS), build(zero + ELEMENTS, PARTS)):
+            for row in rows:
+                for cell in row.cells:
+                    assert cell.role == self.ROLES.get(cell.color), (row.kind, cell)
+                    seen.add(cell.role)
+        assert seen == set(self.ROLES.values()) | {None}
+
+    def test_a_cell_without_colour_has_no_role_and_a_given_role_is_kept(self):
+        assert Cell('x').role is None and Cell('x', '#123456').role is None
+        assert Cell('x', GRADE_OK_COLOR).role == 'ok'
+        assert Cell('x', GRADE_OK_COLOR, role='fail').role == 'fail'
+        assert Cell('x', None, 'left', 'zebra').role == 'zebra'
+
+    def test_the_colours_are_those_of_before_the_themes(self):
+        assert (GRADE_OK_COLOR, GRADE_MEH_COLOR, GRADE_FAIL_COLOR, TOTAL_COLOR, ZEBRA_COLOR, SEPARATOR_COLOR) == (
+            '#a8f0a8', '#f0e8a8', '#f0a8a8', '#dde8f5', '#f0f0f0', '#000000')
 
 
 class TestTranslateContract:

@@ -694,7 +694,9 @@ pdf_info_file = "informations.pdf"
 
 # Terminal appearance defaults (overridable via ~/.config/sysreseval)
 terminal_font_size = 12  # font size in points
-terminal_color_scheme = "black_on_white"  # "white_on_black" or "black_on_white"
+# "theme" (black on white in the light theme, white on black in the dark one), "white_on_black" or "black_on_white"
+terminal_color_scheme = "theme"
+interface_theme = "light"  # the theme of the GUI: "light", "dark" or "system" (the colour scheme of the desktop)
 content_font_size = 12  # font size in points for information/questions views
 # default stylesheet of the documents drawn from lab markdown (Informations, Questions, form
 # questions): Qt draws the tables without cell padding, the columns touch each other otherwise

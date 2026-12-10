@@ -18,6 +18,7 @@ from .agent.access import (visible_machines, visible_switches, hidden_networks, 
 from .identity import Identity
 
 SCHEMA_SEP_MAX = 9
+SCHEMA_THEME_DARK = 'dark'      # ?theme= of schema.svg: the drawing of the dark theme (tabs/schema.js)
 
 
 def lang_priority(identity: Identity, info: dict) -> list:
@@ -138,7 +139,8 @@ def sanitise(info: dict, identity: Identity, *, exam_mode: bool = False, display
 
 def _schema_options(query) -> dict:
     """The drawing options of the query string of ``schema.svg`` / ``schema.pdf`` (``curved``,
-    ``sep``, ``order``, ``icons``); ValueError when malformed."""
+    ``sep``, ``order``, ``icons``, and ``theme``: ``dark`` asks for the drawing of the dark theme
+    of the page, anything else is the light one); ValueError when malformed."""
     def flag(name, default):
         value = query.get(name)
         if value is None:
@@ -152,13 +154,14 @@ def _schema_options(query) -> dict:
     order = str(query.get('order', 'forward'))
     parse_order(order)   # ValueError when malformed
     return {'curved': flag('curved', False), 'sep_pos': sep_pos, 'order': order, 'use_icons': flag('icons', True),
-            'hidden': flag('hidden', False)}
+            'hidden': flag('hidden', False), 'dark': str(query.get('theme', '')) == SCHEMA_THEME_DARK}
 
 
 def schema_svg(info: dict, identity: Identity, query) -> str:
     """The schema SVG of a project for the query string of ``schema.svg`` (``curved``, ``sep``,
-    ``order``, ``icons``, ``hidden``): the hidden machines only for an instructor on a debug
-    project (the Full Schema tab), with or without the instructor view, as in the Qt GUI."""
+    ``order``, ``icons``, ``hidden``, ``theme``): the hidden machines only for an instructor on a
+    debug project (the Full Schema tab), with or without the instructor view, as in the Qt GUI;
+    the drawing of the dark theme for a page that is drawn dark (``theme=dark``)."""
     options = _schema_options(query)
     include_hidden = options.pop('hidden') and full_schema_allowed(info, identity)
     view = dict(info)
@@ -170,9 +173,11 @@ def schema_svg(info: dict, identity: Identity, query) -> str:
 def schema_pdf(info: dict, identity: Identity, query) -> bytes:
     """The schema PDF of a project for the same query string as ``schema.svg`` (the Export Schema
     to PDF button: the drawing of the Schema tab, never the hidden machines, like the GUI's
-    File → Export Schema to PDF; ``hidden`` is ignored)."""
+    File → Export Schema to PDF; ``hidden`` is ignored, and ``theme`` too: a PDF is a sheet of
+    paper, the drawing of the light theme)."""
     options = _schema_options(query)
     options.pop('hidden')
+    options.pop('dark')
     view = dict(info)
     view['machines'] = visible_machines(info, identity)
     return render_schema_pdf(view, **options)

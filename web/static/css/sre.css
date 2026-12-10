@@ -29,6 +29,51 @@
   --exam-bg: #ffe082;               /* the bar and the top bar of a student's page while an exam binds them */
   --private-bg: #f8bbd0;            /* a private conversation: the banner of the invitation, the title bar of its window */
   --shared-bg: #c5e1a5;             /* a shared project: the banner of a request to join, the top bars of a participant's page */
+  /* The colours below were literals in the rules until the themes (2026-12-10): every colour of
+     this sheet is a variable of this block, and sre-dark.css gives each one its dark value
+     (tests/test_theme_colors.py: the same variables in both, no literal colour in a rule but
+     the surfaces that are dark in every theme). */
+  color-scheme: light;              /* the browser's own pieces: scrollbars, checkboxes, progress bars */
+  --raised-bg: #fafafa;             /* buttons, control bars, the status line of a terminal */
+  --button-hover-bg: #f0f0f0;
+  --accent-hover: #0d47a1;          /* a primary button under the pointer */
+  --pressed-bg: #cfd8e3;            /* a toggle that is on */
+  --pressed-border: #90a4ae;
+  --input-bg: #ffffff;
+  --admin-only-color: red;          /* the states reserved to the instructor */
+  --hover-bg: #eef3fa;              /* a lab of the tree under the pointer */
+  --selected-bg: #d6e4f7;           /* the selected lab, the selected question, a directory of the archives */
+  --backdrop: rgba(0, 0, 0, 0.3);   /* behind a modal dialog */
+  --dialog-bg: #ffffff;             /* a dialog: the canvas and the text of the browser until the themes */
+  --dialog-text: #000000;
+  --tab-bg: #dcdcdc;                /* a tab that is not the selected one */
+  --code-bg: #f4f4f4;               /* code of the lab texts, the output of an archive */
+  --grade-ok-bg: #a8f0a8;           /* the grade colours of SRE/evaluation_table.py (SRE/theme_colors.py) */
+  --grade-meh-bg: #f0e8a8;
+  --grade-fail-bg: #f0a8a8;
+  --grade-total-bg: #dde8f5;        /* part headers, subtotals, totals, mark */
+  --grade-zebra-bg: #f0f0f0;        /* every other element row of a part */
+  --grade-separator: #000000;       /* the line between two parts */
+  --instructor-text: #b00020;       /* the instructor() fragments that name no colour (params.instructor_*_color) */
+  --instructor-text-bg: #ffe3e3;
+  --schema-bg: #ffffff;
+  --terminal-tab-bg: #ececec;
+  --icon-muted: #777777;            /* the close and pop-out marks of a terminal tab */
+  --shadow: rgba(0, 0, 0, 0.3);
+  --shadow-strong: rgba(0, 0, 0, 0.4);
+  --private-border: #c2185b;
+  --shared-border: #7cb342;
+  --connected-dot: #43a047;
+  --toast-bg: #323232;
+  --toast-text: #ffffff;
+  --danger-text: #ffffff;           /* a text on --danger */
+  --pointer-outline: #ffffff;       /* around the presenter's pointer */
+  --status-ok-text: #2e7d32;        /* an exam that runs, a member at work */
+  --status-pending-text: #b26a00;
+  --status-local-text: #00695c;
+  --exam-open-bg: #fff8e1;          /* the row of an exam that is open */
+  --logo-light-display: block;      /* the large logo has one drawing per theme */
+  --logo-dark-display: none;
 }
 
 * { box-sizing: border-box; }
@@ -62,34 +107,34 @@ button, .button {
   padding: 3px 10px;
   border: 1px solid var(--border);
   border-radius: 3px;
-  background: #fafafa;
+  background: var(--raised-bg);
   cursor: pointer;
   text-decoration: none;
   line-height: 1.5;
 }
-button:hover, .button:hover { background: #f0f0f0; }
+button:hover, .button:hover { background: var(--button-hover-bg); }
 button:disabled, .button[aria-disabled="true"] { opacity: 0.5; cursor: default; }
 button.primary, .button.primary { background: var(--accent); color: var(--accent-text); border-color: var(--accent); }
-button.primary:hover, .button.primary:hover { background: #0d47a1; }
+button.primary:hover, .button.primary:hover { background: var(--accent-hover); }
 button.danger { color: var(--danger); border-color: var(--danger); }
 button.connect { background: var(--ok-bg); }
 button.connect.debug { background: var(--debug-bg); }
 button.ok { background: var(--ok-bg); }                   /* the Enable button of the Pool page, the counterpart of the red Disable */
 button.ok-light { background: var(--ok-light-bg); }       /* the Wake button of the Pool page */
-button.toggle[aria-pressed="true"] { background: #cfd8e3; border-color: #90a4ae; }
+button.toggle[aria-pressed="true"] { background: var(--pressed-bg); border-color: var(--pressed-border); }
 
 input[type="text"], input[type="password"], input:not([type]), select, textarea {
   padding: 3px 5px;
   border: 1px solid var(--border);
   border-radius: 3px;
-  background: #fff;
+  background: var(--input-bg);
 }
 textarea { width: 100%; font-family: inherit; }
 input:invalid { border-color: var(--danger); }
 
 .muted { color: var(--muted); }
 .error { color: var(--danger); }
-.admin-only { color: red; }
+.admin-only { color: var(--admin-only-color); }
 .hidden-device { color: var(--hidden-color); }
 .closed-device { color: var(--closed-color); }
 .inline { display: inline; }
@@ -183,6 +228,8 @@ input:invalid { border-color: var(--danger); }
    large as the space under the toolbar allows, aspect ratio kept, centred */
 .empty-logo { flex: 1; min-height: 0; display: flex; align-items: center; justify-content: center; }
 .empty-logo img { width: 100%; height: 100%; object-fit: contain; }
+.empty-logo img.logo-light { display: var(--logo-light-display); }     /* one drawing per theme */
+.empty-logo img.logo-dark { display: var(--logo-dark-display); }
 
 /* lab tree */
 .lab-tree {
@@ -206,8 +253,8 @@ input:invalid { border-color: var(--danger); }
   padding: 2px 4px;
 }
 .lab-tree button.lab::before { content: "📄 "; }
-.lab-tree button.lab:hover { background: #eef3fa; }
-.lab-tree button.lab[aria-selected="true"] { background: #d6e4f7; border-color: #90a4ae; }
+.lab-tree button.lab:hover { background: var(--hover-bg); }
+.lab-tree button.lab[aria-selected="true"] { background: var(--selected-bg); border-color: var(--pressed-border); }
 .lab-tree button.lab small, .lab-tree summary small { color: var(--muted); }
 /* a subtitle of the manual order of a titles.json: a row of text heading the entries of its group */
 .lab-tree li.subtitle {
@@ -315,8 +362,10 @@ dialog.modal {
   padding: 14px;
   border: 1px solid var(--border);
   border-radius: 4px;
+  background: var(--dialog-bg);
+  color: var(--dialog-text);
 }
-dialog.modal::backdrop { background: rgba(0, 0, 0, 0.3); }
+dialog.modal::backdrop { background: var(--backdrop); }
 dialog.flavor .form-error, dialog.group-edit .form-error { color: var(--danger); font-weight: bold; margin: 6px 0; }
 dialog.modal .buttons { display: flex; justify-content: flex-end; gap: 6px; margin-top: 10px; }
 dialog.logout { width: 520px; }
@@ -338,7 +387,7 @@ dialog.logout li.failed { color: var(--danger); }
 .project-title { flex: 1; font-size: 15px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .corner { display: flex; align-items: center; gap: 4px; }
 .corner button, .corner .button { padding: 2px 7px; }
-.corner .toggle.on { background: #cfd8e3; }
+.corner .toggle.on { background: var(--pressed-bg); }
 
 .tabbar {
   display: flex;
@@ -353,7 +402,7 @@ dialog.logout li.failed { color: var(--danger); }
   border: 1px solid var(--border);
   border-bottom: none;
   border-radius: 4px 4px 0 0;
-  background: #dcdcdc;
+  background: var(--tab-bg);
   cursor: pointer;
 }
 .tabbar [role="tab"][aria-selected="true"] { background: var(--pane-bg); font-weight: bold; }
@@ -378,7 +427,7 @@ dialog.logout li.failed { color: var(--danger); }
   gap: 8px;
   padding: 4px 8px;
   border-bottom: 1px solid var(--border-light);
-  background: #fafafa;
+  background: var(--raised-bg);
   flex: none;
 }
 .ctrl-bar .sep { width: 1px; height: 18px; background: var(--border); }
@@ -392,9 +441,9 @@ dialog.logout li.failed { color: var(--danger); }
   padding: 8px 12px;
 }
 .content.nowrap { white-space: nowrap; }
-.content pre { white-space: pre-wrap; background: #f4f4f4; padding: 6px; border: 1px solid var(--border-light); font-family: var(--mono); }
+.content pre { white-space: pre-wrap; background: var(--code-bg); padding: 6px; border: 1px solid var(--border-light); font-family: var(--mono); }
 .content.nowrap pre { white-space: pre; }
-.content code { font-family: var(--mono); background: #f4f4f4; padding: 0 2px; }
+.content code { font-family: var(--mono); background: var(--code-bg); padding: 0 2px; }
 .content pre code { background: none; padding: 0; }
 .content table { border-collapse: collapse; }
 .content th, .content td { padding: 2px 8px; border: 1px solid var(--border); }   /* params.content_style_sheet */
@@ -488,7 +537,7 @@ dialog.archive-file .tabbar { padding: 4px 0 0; background: none; }
 .archive-code { padding: 0 6px; border-radius: 3px; font-size: 12px; white-space: nowrap; }
 .archive-code.ok { background: var(--ok-bg); }
 .archive-code.error, .archive-code.timeout, .archive-code.unknown { background: var(--fail-bg); }
-.archive-output { max-height: 320px; overflow: auto; padding: 6px; background: #f4f4f4; border: 1px solid var(--border-light); }
+.archive-output { max-height: 320px; overflow: auto; padding: 6px; background: var(--code-bg); border: 1px solid var(--border-light); }
 .archive-no-output { margin: 0; font-size: 12px; }
 /* the key column narrow, a long hash cut (whole in its title): the room goes to the values */
 table.archive-answers { width: 100%; margin-bottom: 8px; table-layout: fixed; }
@@ -542,9 +591,26 @@ table.grid.matrix td.num, table.grid.elements td.num { text-align: right; white-
 table.grid.matrix tr.stats td { font-weight: bold; background: var(--bar-bg); }
 table.grid.elements tr.part td { background: var(--bar-bg); }
 /* the grade colours of SRE/evaluation_table.py */
-table.grid td.g-ok { background: #a8f0a8; }
-table.grid td.g-meh { background: #f0e8a8; }
-table.grid td.g-fail { background: #f0a8a8; }
+table.grid td.g-ok { background: var(--grade-ok-bg); }
+table.grid td.g-meh { background: var(--grade-meh-bg); }
+table.grid td.g-fail { background: var(--grade-fail-bg); }
+/* the cells of an evaluation table, by the role the agent gives them (evaluation_table.js): the
+   inline colours of before the themes */
+table.grid td.ev-ok { background-color: var(--grade-ok-bg); }
+table.grid td.ev-meh { background-color: var(--grade-meh-bg); }
+table.grid td.ev-fail { background-color: var(--grade-fail-bg); }
+table.grid td.ev-total { background-color: var(--grade-total-bg); }
+table.grid td.ev-zebra { background-color: var(--grade-zebra-bg); }
+table.grid td.ev-separator { background-color: var(--grade-separator); }
+/* an instructor() fragment drawn in the default colours (the class of SRE/instructor_text.py)
+   carries them as an inline pair, the one of its host (params.instructor_text_color /
+   instructor_background_color), chosen for a light page and kept on one; a dark page gives it
+   the pair of the theme (html data-theme: the theme of the page, theme.js keeps it).  A
+   fragment whose lab names its colours has no class: drawn as written in every theme. */
+html[data-theme="dark"] span.instructor { color: var(--instructor-text) !important; background-color: var(--instructor-text-bg) !important; }
+@media (prefers-color-scheme: dark) {
+  html[data-theme="system"] span.instructor { color: var(--instructor-text) !important; background-color: var(--instructor-text-bg) !important; }
+}
 .instructor-option { display: block; margin: 8px; }
 /* the project mode of the Open page (instructors): three radios, one per line */
 fieldset.start-mode { border: 0; padding: 0; }
@@ -621,7 +687,7 @@ table.grid.history td.link { text-decoration: underline dotted; cursor: pointer;
 .history-filters label { white-space: nowrap; }
 .history-filters.sessions .events-only { display: none; }   /* the Sessions view: login, address and time only */
 .history-filters.statistics .events-only, .history-filters.statistics .rows-only { display: none; }   /* the Statistics view: a period */
-.history-filters input[type="datetime-local"] { padding: 2px 5px; border: 1px solid var(--border); border-radius: 3px; background: #fff; font: inherit; color: inherit; }
+.history-filters input[type="datetime-local"] { padding: 2px 5px; border: 1px solid var(--border); border-radius: 3px; background: var(--input-bg); font: inherit; color: inherit; }
 .history-pager { display: flex; align-items: center; gap: 8px; margin: 0 8px 8px; }
 #history-notice { margin: 0 8px 8px; }
 #history-notice.error { color: var(--danger); }
@@ -647,7 +713,7 @@ table.grid.stats tr.selected td { background-color: var(--ok-light-bg); }   /* t
 .kind { display: inline-block; font-size: 11px; padding: 0 6px; border: 1px solid var(--border); border-radius: 8px;
         background: var(--bar-bg); white-space: nowrap; vertical-align: middle; }
 .kind-department { background: var(--ok-light-bg); }
-.kind-directory { background: #d6e4f7; }
+.kind-directory { background: var(--selected-bg); }
 .kind-custom { background: var(--debug-bg); }
 table.grid.groups tbody tr[data-key] { cursor: pointer; }
 table.grid.groups td.description { max-width: 32em; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
@@ -676,7 +742,7 @@ dialog.group-edit input[type="text"], dialog.group-edit textarea { display: bloc
   min-height: 0;
   overflow: hidden;
   cursor: grab;
-  background: #fff;
+  background: var(--schema-bg);
   touch-action: none;
 }
 .schema-view.dragging { cursor: grabbing; }
@@ -705,7 +771,7 @@ dialog.group-edit input[type="text"], dialog.group-edit textarea { display: bloc
   background: none;
   padding: 5px 8px;
 }
-.question-list li button[aria-selected="true"] { background: #d6e4f7; }
+.question-list li button[aria-selected="true"] { background: var(--selected-bg); }
 .question-panel { flex: 1; min-width: 0; display: flex; flex-direction: column; overflow: auto; }
 .question-panel .question-text { flex: 1; overflow: auto; }
 .question-panel textarea.answer {
@@ -751,14 +817,14 @@ dialog.group-edit input[type="text"], dialog.group-edit textarea { display: bloc
   padding: 2px 10px;
   border: 1px solid var(--border);
   border-radius: 3px;
-  background: #ececec;
+  background: var(--terminal-tab-bg);
   cursor: pointer;
 }
-.terminal-tabs [role="tab"][aria-selected="true"] { background: #fff; font-weight: bold; }
+.terminal-tabs [role="tab"][aria-selected="true"] { background: var(--pane-bg); font-weight: bold; }
 .terminal-tabs [role="tab"]:disabled { cursor: default; }
-.terminal-tabs [role="tab"] .close { margin-left: 8px; color: #777; font-weight: normal; }
+.terminal-tabs [role="tab"] .close { margin-left: 8px; color: var(--icon-muted); font-weight: normal; }
 .terminal-tabs [role="tab"] .close:hover { color: var(--danger); }
-.ctrl-bar select.new-terminal { margin-left: 6px; padding: 1px 4px; border: 1px solid var(--border); border-radius: 3px; background: #ececec; }
+.ctrl-bar select.new-terminal { margin-left: 6px; padding: 1px 4px; border: 1px solid var(--border); border-radius: 3px; background: var(--terminal-tab-bg); }
 .terminal-tabs [role="tab"] .viewers { margin-left: 6px; font-size: 11px; color: var(--muted); font-weight: normal; }
 .live-sessions { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; padding: 3px 8px; font-size: 12px; background: var(--bar-bg); border-bottom: 1px solid var(--border-light); }
 .live-sessions:empty { display: none; }
@@ -779,7 +845,7 @@ option.closed-device { color: var(--closed-color); }
   gap: 10px;
   padding: 3px 8px;
   border-top: 1px solid var(--border-light);
-  background: #fafafa;
+  background: var(--raised-bg);
   font-size: 12px;
 }
 .terminal-box .status.error { color: var(--danger); }
@@ -803,7 +869,7 @@ option.closed-device { color: var(--closed-color); }
   background: var(--pane-bg);
   border: 1px solid var(--border);
   border-radius: 4px;
-  box-shadow: 0 4px 16px rgba(0, 0, 0, 0.3);
+  box-shadow: 0 4px 16px var(--shadow);
   resize: both;
   overflow: hidden;
 }
@@ -828,7 +894,7 @@ option.closed-device { color: var(--closed-color); }
 .terminal-window-title .viewers { font-size: 11px; color: var(--muted); font-weight: normal; }
 .terminal-window-title button { padding: 0 6px; line-height: 1.3; font-weight: normal; }
 .terminal-window > .terminal-box { position: relative; inset: auto; flex: 1; min-height: 0; }
-.terminal-tabs [role="tab"] .popout { margin-left: 8px; color: #777; font-weight: normal; }
+.terminal-tabs [role="tab"] .popout { margin-left: 8px; color: var(--icon-muted); font-weight: normal; }
 .terminal-tabs [role="tab"] .popout:hover { color: var(--accent); }
 
 /* the web conference (webconf.js): its own layer of the same chrome, fixed over the whole page
@@ -894,7 +960,7 @@ body.has-webconf-full { overflow: hidden; }
   padding: 8px 12px;
   background: var(--private-bg);
   border-bottom: 1px solid var(--border);
-  box-shadow: 0 2px 10px rgba(0, 0, 0, 0.3);
+  box-shadow: 0 2px 10px var(--shadow);
   color: var(--text);
 }
 .webconf-invite .text { font-weight: bold; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
@@ -902,7 +968,7 @@ body.has-webconf-full { overflow: hidden; }
 dialog.webconf table.grid tr.private-room td:first-child { font-style: italic; }
 button#talk-student[data-state="inviting"], button#talk-student[data-state="active"] {
   background: var(--private-bg);
-  border-color: #c2185b;
+  border-color: var(--private-border);
 }
 .topbar-nav button.link { border: none; background: none; padding: 0; color: var(--accent); text-decoration: underline;
                           cursor: pointer; font: inherit; }
@@ -937,13 +1003,13 @@ dialog.webconf table.grid td.actions button { margin-right: 4px; }
 }
 .toast {
   padding: 8px 12px;
-  background: #323232;
-  color: #fff;
+  background: var(--toast-bg);
+  color: var(--toast-text);
   border-radius: 4px;
-  box-shadow: 0 2px 6px rgba(0, 0, 0, 0.3);
+  box-shadow: 0 2px 6px var(--shadow);
   max-width: 420px;
 }
-.toast.error { background: var(--danger); }
+.toast.error { background: var(--danger); color: var(--danger-text); }
 
 /* the Display tab: the virtual X desktop drawn by noVNC in .display-screen */
 .display { flex: 1; min-height: 0; display: flex; flex-direction: column; }
@@ -968,13 +1034,13 @@ dialog.webconf table.grid td.actions button { margin-right: 4px; }
   padding: 8px 12px;
   background: var(--shared-bg);
   border-bottom: 1px solid var(--border);
-  box-shadow: 0 2px 10px rgba(0, 0, 0, 0.3);
+  box-shadow: 0 2px 10px var(--shadow);
   color: var(--text);
 }
 .share-requests .share-request { display: flex; align-items: center; gap: 10px; max-width: 100%; }
 .share-requests .text { font-weight: bold; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 body.participating .topbar, body.participating .project-bar { background: var(--shared-bg); }
-button#share-project[aria-pressed="true"] { background: var(--shared-bg); border-color: #7cb342; }
+button#share-project[aria-pressed="true"] { background: var(--shared-bg); border-color: var(--shared-border); }
 button#share-project.attention { font-weight: bold; }
 dialog.share-dialog { width: 560px; }
 dialog.shared-labs { width: 860px; overflow: auto; }
@@ -991,7 +1057,7 @@ dialog.watch-close ul { max-height: 50vh; overflow: auto; margin: 6px 0 6px 20px
 dialog.shared-labs h2 { margin: 0 0 6px; font-size: 1.2em; }
 dialog.shared-labs table.grid.watch { width: 100%; margin: 8px 0; }
 dialog.shared-labs td.actions { white-space: nowrap; }
-.card.shared { border-color: #7cb342; }
+.card.shared { border-color: var(--shared-border); }
 .card.shared .meta .shared-by { color: var(--text); font-weight: bold; }
 dialog.share-dialog h2 { margin: 0 0 6px; font-size: 1.2em; }
 dialog.share-dialog h3 { margin: 12px 0 4px; font-size: 1em; }
@@ -1002,7 +1068,7 @@ ul.share-users { list-style: none; margin: 0; padding: 0; max-height: 40vh; over
 ul.share-users li { display: flex; align-items: center; gap: 8px; padding: 3px 0; }
 ul.share-users li .name { flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 ul.share-users li .dot { width: 9px; height: 9px; border-radius: 50%; background: var(--border); flex: none; }
-ul.share-users li.connected .dot { background: #43a047; }
+ul.share-users li.connected .dot { background: var(--connected-dot); }
 
 /* presentations: the overlay of a student's page (the iframe of /present/{id}), the bar and the
    audience dialog of the presenter's page, the read-only terminals of a spectator; the top bars
@@ -1057,8 +1123,8 @@ dialog.modal .buttons .spacer { flex: 1; }
    keeps its colour) */
 #presenter-pointer { position: fixed; left: 0; top: 0; z-index: 900; pointer-events: none; display: flex; align-items: flex-start; gap: 2px; transition: transform 40ms linear; }
 #presenter-pointer[hidden] { display: none; }
-#presenter-pointer svg { width: 16px; height: 22px; flex: none; filter: drop-shadow(0 1px 1px rgba(0, 0, 0, 0.4)); }
-#presenter-pointer svg path { fill: var(--instructor-color); stroke: #fff; stroke-width: 1.5; stroke-linejoin: round; }
+#presenter-pointer svg { width: 16px; height: 22px; flex: none; filter: drop-shadow(0 1px 1px var(--shadow-strong)); }
+#presenter-pointer svg path { fill: var(--instructor-color); stroke: var(--pointer-outline); stroke-width: 1.5; stroke-linejoin: round; }
 #presenter-pointer .label { margin-top: 14px; background: var(--presentation-bg); border: 1px solid var(--border); border-radius: 3px; padding: 0 4px; font-size: 11px; white-space: nowrap; max-width: 200px; overflow: hidden; text-overflow: ellipsis; }
 ::highlight(presenter-selection) { background-color: var(--presentation-bg); }
 
@@ -1070,8 +1136,8 @@ dialog.modal .buttons .spacer { flex: 1; }
 .exam-bar { display: flex; align-items: center; gap: 8px; padding: 4px 10px; background: var(--exam-bg); border-bottom: 1px solid var(--border); flex: none; }
 .exam-bar .exam-title { font-weight: bold; white-space: nowrap; }
 .exam-bar .countdown { font-weight: bold; font-variant-numeric: tabular-nums; }
-.exam-bar.denied { background: var(--danger); color: #fff; }
-.exam-bar.denied .muted { color: #fff; }
+.exam-bar.denied { background: var(--danger); color: var(--danger-text); }
+.exam-bar.denied .muted { color: var(--danger-text); }
 body.exam-bound .topbar { background: var(--exam-bg); }
 body.exam-bound a[href="/open"] { display: none; }
 body.has-exam-ended { overflow: hidden; }
@@ -1082,10 +1148,10 @@ body.has-exam-ended { overflow: hidden; }
 .exam-note { margin: 0 0 8px; }
 .card.exam h2::after { content: " (exam)"; color: var(--accent); font-weight: normal; }
 .card .meta .exam { color: var(--accent); }
-table.grid.exams td.status.running { color: #2e7d32; font-weight: bold; }
+table.grid.exams td.status.running { color: var(--status-ok-text); font-weight: bold; }
 table.grid.exams td.status.past { color: var(--muted); }
 table.grid.exams tbody tr { cursor: pointer; }
-table.grid.exams tbody tr.open { background: #fff8e1; }
+table.grid.exams tbody tr.open { background: var(--exam-open-bg); }
 table.grid.exams td.labs, table.grid.members td.labs { max-width: 220px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .exam-detail { margin-top: 16px; padding-top: 8px; border-top: 1px solid var(--border); }
 /* the title and the parameters of the open exam, over the table of its members */
@@ -1094,17 +1160,17 @@ table.grid.exams td.labs, table.grid.members td.labs { max-width: 220px; overflo
 .exam-actions .exam-adjust { display: inline-flex; align-items: center; gap: 4px; padding: 2px 6px; border: 1px solid var(--border-light); border-radius: 3px; }
 .exam-actions .exam-adjust input { width: 60px; }
 .exam-actions .spacer { flex: 1; }
-table.grid.members td.phase.active { color: #2e7d32; font-weight: bold; }
+table.grid.members td.phase.active { color: var(--status-ok-text); font-weight: bold; }
 table.grid.members td.phase.ended, table.grid.members td.phase.done { color: var(--muted); }
 table.grid.members td.connected { text-align: center; }
 /* the machines of an exam (the Qt GUI there): the table under the members */
 .exam-detail h3 { margin: 14px 0 6px; font-size: 14px; }
 table.grid.machines td.phase.closed, table.grid.machines td.phase.scheduled { color: var(--muted); }
 table.grid.machines td.phase.conflict, table.grid.machines .machine-error { color: var(--danger); }
-table.grid.machines td.phase.pending { color: #b26a00; }
+table.grid.machines td.phase.pending { color: var(--status-pending-text); }
 table.grid.machines .machine-error { font-weight: normal; font-size: 12px; }
 table.grid.machines td.state.off, table.grid.machines td.state.disabled { color: var(--muted); }
-table.grid.members td.phase.local { color: #00695c; }
+table.grid.members td.phase.local { color: var(--status-local-text); }
 dialog.exam { width: 720px; }
 dialog.exam fieldset { border: 1px solid var(--border-light); border-radius: 3px; margin: 8px 0; padding: 6px 10px; }
 dialog.exam legend { color: var(--muted); padding: 0 4px; }

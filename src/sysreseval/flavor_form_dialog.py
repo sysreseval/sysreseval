@@ -7,8 +7,9 @@ from PySide6.QtWidgets import (
     QScrollArea, QWidget, QFrame, QPlainTextEdit, QSizePolicy,
 )
 
+from SRE import theme_colors
 from SRE.form_spec import TextChunk, layout_rows, parse_form_description
-from sysreseval import settings
+from sysreseval import settings, theme
 from sysreseval.view.form_question_widget import (
     _AutoBrowser, FormQuestionWidget, inline_row_widget, set_inline_width,
 )
@@ -109,7 +110,7 @@ class FlavorFormDialog(QDialog):
             error_font.setBold(True)
             self._error_label = QLabel(error_message)
             self._error_label.setFont(error_font)
-            self._error_label.setStyleSheet("color: red;")
+            self._error_label.setStyleSheet(f"color: {theme.color_name(theme_colors.ERROR)};")
             self._error_label.setWordWrap(True)
             outer.addWidget(self._error_label)
 
@@ -215,7 +216,8 @@ class FlavorFormDialog(QDialog):
             if v is not None:
                 state, _, _ = v.validate(edit.text(), len(edit.text()))
                 if state != QValidator.State.Acceptable:
-                    edit.setStyleSheet("QLineEdit { border: 1px solid red; }")
+                    edit.setStyleSheet(
+                        f"QLineEdit {{ border: 1px solid {theme.color_name(theme_colors.ERROR)}; }}")
                     all_valid = False
                 else:
                     edit.setStyleSheet("")

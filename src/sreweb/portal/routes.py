@@ -264,6 +264,7 @@ class Routes:
         r.add_post('/api/login', self.api_login)
         r.add_post('/api/logout', self.logout)
         r.add_post('/api/language', self.api_language)
+        r.add_post('/api/theme', self.api_theme)
         r.add_get('/api/labs', self.api_labs)
         r.add_get('/api/pool', self.api_pool)
         r.add_get('/api/pool/status', self.api_pool_status)
@@ -399,7 +400,12 @@ class Routes:
     def _page_context(self, request, **extra) -> dict:
         identity = request.get(IDENTITY_KEY)
         language = self._language(request)
+        theme = S.choose_theme(request.cookies.get(S.THEME_COOKIE))
         return {
+            # the theme of the pages of this browser (its cookie) and the media of the <link> of
+            # the dark sheet that draws it (templates/_styles.html)
+            'theme': theme,
+            'theme_media': S.THEME_MEDIA[theme],
             '_': self._translate(request),
             'identity': identity.to_dict() if identity else None,
             'auth_mode': self.cfg.auth.mode,
@@ -778,6 +784,21 @@ class Routes:
         if not self.proxy_mode:       # the session cookie carries the language; proxy mode has none
             S.set_cookie(response, identity, self.cfg.secret, secure=self._secure(request), path=self.cfg.cookie_path,
                          issued_at=request.get(S.SESSION_IAT_KEY))     # the session keeps its date: it never slides
+        return response
+
+    async def api_theme(self, request):
+        """The theme of the pages of this browser (the select of the top bar, ``theme.js``): kept
+        in a cookie as the language is, and asked of no identity (the sign-in page offers the
+        choice too; the cookie says nothing of anybody)."""
+        try:
+            data = await request.json()
+        except ValueError:
+            return json_error(400, "a JSON body is expected")
+        theme = data.get('theme') if isinstance(data, dict) else None
+        if not isinstance(theme, str) or theme not in S.THEMES:
+            return json_error(400, f"theme must be one of {', '.join(S.THEMES)}")
+        response = web.json_response({'theme': theme, 'media': S.THEME_MEDIA[theme]})
+        S.set_theme_cookie(response, theme, secure=self._secure(request), path=self.cfg.cookie_path)
         return response
 
     # -- labs, pool, projects -------------------------------------------------------------------

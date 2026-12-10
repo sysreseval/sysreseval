@@ -10,8 +10,7 @@ from PySide6.QtWidgets import (
 )
 
 from SRE.form_spec import FIELD_RE, TextChunk, layout_rows, parse_form_description
-from SRE.instructor_text import markdown_to_html
-from sysreseval import settings, util
+from sysreseval import settings, theme, util
 
 _FIELD_RE = FIELD_RE  # the one regex of the @@{field:spec}@@ grammar (SRE.form_spec)
 
@@ -75,6 +74,11 @@ class _AutoBrowser(QTextBrowser):
         self.document().documentLayout().documentSizeChanged.connect(
             lambda _: self.updateGeometry()
         )
+        theme.notifier.changed.connect(self._render)
+
+    def _render(self):
+        self.setHtml(theme.content_html(self._markdown_text, show_instructor=self._show_instructor))
+        self._measure()
 
     def _measure(self):
         """Keep the width of the text drawn on one line (a copy of the document without wrapping:
@@ -103,15 +107,13 @@ class _AutoBrowser(QTextBrowser):
         font = self.document().defaultFont()
         font.setPointSize(font_size)
         self.document().setDefaultFont(font)
-        self.setHtml(markdown_to_html(text, show_instructor=show_instructor))
-        self._measure()
+        self._render()
 
     def update_font_size(self, size: int):
         font = self.document().defaultFont()
         font.setPointSize(size)
         self.document().setDefaultFont(font)
-        self.setHtml(markdown_to_html(self._markdown_text, show_instructor=self._show_instructor))
-        self._measure()
+        self._render()
 
     def sizeHint(self):
         height = self.document().size().height()

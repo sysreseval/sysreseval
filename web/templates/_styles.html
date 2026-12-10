@@ -1,0 +1,6 @@
+{# The style sheets of a page: the dark one (the dark value of every colour variable of sre.css)
+   applies with the media of the theme of this browser (the cookie sreweb_theme; routes.py
+   _page_context): "not all" light, "all" dark, the colour scheme of the browser for "system".
+   theme.js changes that media when another theme is chosen. #}
+<link rel="stylesheet" href="{{ base_path }}/static/css/sre.css">
+<link rel="stylesheet" id="theme-dark" href="{{ base_path }}/static/css/sre-dark.css" media="{{ theme_media }}">

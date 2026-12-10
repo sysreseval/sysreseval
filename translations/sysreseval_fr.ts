@@ -8,7 +8,7 @@
         <translation type="vanished">Configuration</translation>
     </message>
     <message>
-        <location filename="../src/sysreseval/view/apply_config_view.py" line="87"/>
+        <location filename="../src/sysreseval/view/apply_config_view.py" line="93"/>
         <source>Apply</source>
         <translation>Appliquer</translation>
     </message>
@@ -16,98 +16,98 @@
 <context>
     <name>EvaluationView</name>
     <message>
-        <location filename="../src/sysreseval/view/evaluations_view.py" line="52"/>
-        <location filename="../src/sysreseval/view/evaluations_view.py" line="272"/>
+        <location filename="../src/sysreseval/view/evaluations_view.py" line="56"/>
+        <location filename="../src/sysreseval/view/evaluations_view.py" line="277"/>
         <source>Start evaluation</source>
         <translation>Lancer l&apos;évaluation</translation>
     </message>
     <message>
-        <location filename="../src/sysreseval/view/evaluations_view.py" line="249"/>
+        <location filename="../src/sysreseval/view/evaluations_view.py" line="254"/>
         <source>Element</source>
         <translation>Élément</translation>
     </message>
     <message>
-        <location filename="../src/sysreseval/view/evaluations_view.py" line="251"/>
+        <location filename="../src/sysreseval/view/evaluations_view.py" line="256"/>
         <source>Grade</source>
         <translation>Note</translation>
     </message>
     <message>
-        <location filename="../src/sysreseval/view/evaluations_view.py" line="254"/>
+        <location filename="../src/sysreseval/view/evaluations_view.py" line="259"/>
         <source>Max grade</source>
         <translation>Note maximale</translation>
     </message>
     <message>
-        <location filename="../src/sysreseval/view/evaluations_view.py" line="197"/>
+        <location filename="../src/sysreseval/view/evaluations_view.py" line="202"/>
         <source>Error: {error}</source>
         <translation>Erreur : {error}</translation>
     </message>
     <message>
-        <location filename="../src/sysreseval/view/evaluations_view.py" line="222"/>
+        <location filename="../src/sysreseval/view/evaluations_view.py" line="227"/>
         <source>Next evaluation allowed in {n} s</source>
         <translation>Prochaine évaluation autorisée dans {n} s</translation>
     </message>
     <message>
-        <location filename="../src/sysreseval/view/evaluations_view.py" line="214"/>
+        <location filename="../src/sysreseval/view/evaluations_view.py" line="219"/>
         <source>Evaluation started at {time}</source>
         <translation>Évaluation lancée à {time}</translation>
     </message>
     <message>
-        <location filename="../src/sysreseval/view/evaluations_view.py" line="250"/>
+        <location filename="../src/sysreseval/view/evaluations_view.py" line="255"/>
         <source>Scope</source>
         <translation>Portée</translation>
     </message>
     <message>
-        <location filename="../src/sysreseval/view/evaluations_view.py" line="252"/>
+        <location filename="../src/sysreseval/view/evaluations_view.py" line="257"/>
         <source>self Grade</source>
         <translation>Note auto</translation>
     </message>
     <message>
-        <location filename="../src/sysreseval/view/evaluations_view.py" line="253"/>
+        <location filename="../src/sysreseval/view/evaluations_view.py" line="258"/>
         <source>exo Grade</source>
         <translation>Note exo</translation>
     </message>
     <message>
-        <location filename="../src/sysreseval/view/evaluations_view.py" line="255"/>
+        <location filename="../src/sysreseval/view/evaluations_view.py" line="260"/>
         <source>OK</source>
         <translation>OK</translation>
     </message>
     <message>
-        <location filename="../src/sysreseval/view/evaluations_view.py" line="256"/>
+        <location filename="../src/sysreseval/view/evaluations_view.py" line="261"/>
         <source>MEH</source>
         <translation>BOF</translation>
     </message>
     <message>
-        <location filename="../src/sysreseval/view/evaluations_view.py" line="257"/>
+        <location filename="../src/sysreseval/view/evaluations_view.py" line="262"/>
         <source>FAIL</source>
         <translation>ERREUR</translation>
     </message>
     <message>
-        <location filename="../src/sysreseval/view/evaluations_view.py" line="258"/>
+        <location filename="../src/sysreseval/view/evaluations_view.py" line="263"/>
         <source>Bonus</source>
         <translation>Bonus</translation>
     </message>
     <message>
-        <location filename="../src/sysreseval/view/evaluations_view.py" line="260"/>
+        <location filename="../src/sysreseval/view/evaluations_view.py" line="265"/>
         <source>Total</source>
         <translation>Total</translation>
     </message>
     <message>
-        <location filename="../src/sysreseval/view/evaluations_view.py" line="263"/>
+        <location filename="../src/sysreseval/view/evaluations_view.py" line="268"/>
         <source>Mark</source>
         <translation>Note</translation>
     </message>
     <message>
-        <location filename="../src/sysreseval/view/evaluations_view.py" line="261"/>
+        <location filename="../src/sysreseval/view/evaluations_view.py" line="266"/>
         <source>Total (self)</source>
         <translation>Total (auto)</translation>
     </message>
     <message>
-        <location filename="../src/sysreseval/view/evaluations_view.py" line="262"/>
+        <location filename="../src/sysreseval/view/evaluations_view.py" line="267"/>
         <source>Total (exo)</source>
         <translation>Total (exo)</translation>
     </message>
     <message>
-        <location filename="../src/sysreseval/view/evaluations_view.py" line="259"/>
+        <location filename="../src/sysreseval/view/evaluations_view.py" line="264"/>
         <source>Total for {part}</source>
         <translation>Total pour {part}</translation>
     </message>
@@ -115,17 +115,17 @@
 <context>
     <name>FlavorFormDialog</name>
     <message>
-        <location filename="../src/sysreseval/flavor_form_dialog.py" line="38"/>
+        <location filename="../src/sysreseval/flavor_form_dialog.py" line="39"/>
         <source>Lab configuration</source>
         <translation>Configuration du TP</translation>
     </message>
     <message>
-        <location filename="../src/sysreseval/flavor_form_dialog.py" line="120"/>
+        <location filename="../src/sysreseval/flavor_form_dialog.py" line="121"/>
         <source>Cancel</source>
         <translation>Annuler</translation>
     </message>
     <message>
-        <location filename="../src/sysreseval/flavor_form_dialog.py" line="125"/>
+        <location filename="../src/sysreseval/flavor_form_dialog.py" line="126"/>
         <source>Submit</source>
         <translation>Valider</translation>
     </message>
@@ -142,7 +142,7 @@
 <context>
     <name>MachinesView</name>
     <message>
-        <location filename="../src/sysreseval/view/machines_view.py" line="32"/>
+        <location filename="../src/sysreseval/view/machines_view.py" line="37"/>
         <source>Name</source>
         <translation>Nom</translation>
     </message>
@@ -151,22 +151,22 @@
         <translation type="vanished">État</translation>
     </message>
     <message>
-        <location filename="../src/sysreseval/view/machines_view.py" line="33"/>
+        <location filename="../src/sysreseval/view/machines_view.py" line="38"/>
         <source>NAT network to host</source>
         <translation>Réseau NAT vers hôte</translation>
     </message>
     <message>
-        <location filename="../src/sysreseval/view/machines_view.py" line="34"/>
+        <location filename="../src/sysreseval/view/machines_view.py" line="39"/>
         <source>X11 host</source>
         <translation>Hôte X11</translation>
     </message>
     <message>
-        <location filename="../src/sysreseval/view/machines_view.py" line="35"/>
+        <location filename="../src/sysreseval/view/machines_view.py" line="40"/>
         <source>Connection</source>
         <translation>Connexion</translation>
     </message>
     <message>
-        <location filename="../src/sysreseval/view/machines_view.py" line="36"/>
+        <location filename="../src/sysreseval/view/machines_view.py" line="41"/>
         <source>Ports</source>
         <translation>Ports</translation>
     </message>
@@ -195,17 +195,17 @@
         <translation type="vanished">redémarrage</translation>
     </message>
     <message>
-        <location filename="../src/sysreseval/view/machines_view.py" line="57"/>
+        <location filename="../src/sysreseval/view/machines_view.py" line="63"/>
         <source>Yes</source>
         <translation>Oui</translation>
     </message>
     <message>
-        <location filename="../src/sysreseval/view/machines_view.py" line="58"/>
+        <location filename="../src/sysreseval/view/machines_view.py" line="64"/>
         <source>No</source>
         <translation>Non</translation>
     </message>
     <message>
-        <location filename="../src/sysreseval/view/machines_view.py" line="69"/>
+        <location filename="../src/sysreseval/view/machines_view.py" line="75"/>
         <source>Connect</source>
         <translation>Connecter</translation>
     </message>
@@ -213,230 +213,230 @@
 <context>
     <name>MainWindow</name>
     <message>
-        <location filename="../src/sysreseval/main_window.py" line="260"/>
-        <location filename="../src/sysreseval/main_window.py" line="648"/>
+        <location filename="../src/sysreseval/main_window.py" line="279"/>
+        <location filename="../src/sysreseval/main_window.py" line="674"/>
         <source>Wrap</source>
         <translation>Retour ligne</translation>
     </message>
     <message>
-        <location filename="../src/sysreseval/main_window.py" line="309"/>
-        <location filename="../src/sysreseval/main_window.py" line="647"/>
+        <location filename="../src/sysreseval/main_window.py" line="327"/>
+        <location filename="../src/sysreseval/main_window.py" line="673"/>
         <source>closing in progress...</source>
         <translation>Fermeture en cours...</translation>
     </message>
     <message>
-        <location filename="../src/sysreseval/main_window.py" line="331"/>
-        <location filename="../src/sysreseval/main_window.py" line="631"/>
+        <location filename="../src/sysreseval/main_window.py" line="349"/>
+        <location filename="../src/sysreseval/main_window.py" line="657"/>
         <source>File</source>
         <translation>Fichier</translation>
     </message>
     <message>
-        <location filename="../src/sysreseval/main_window.py" line="334"/>
-        <location filename="../src/sysreseval/main_window.py" line="632"/>
+        <location filename="../src/sysreseval/main_window.py" line="352"/>
+        <location filename="../src/sysreseval/main_window.py" line="658"/>
         <source>Open Project</source>
         <translation>Ouvrir un projet</translation>
     </message>
     <message>
-        <location filename="../src/sysreseval/main_window.py" line="348"/>
-        <location filename="../src/sysreseval/main_window.py" line="441"/>
-        <location filename="../src/sysreseval/main_window.py" line="635"/>
+        <location filename="../src/sysreseval/main_window.py" line="366"/>
+        <location filename="../src/sysreseval/main_window.py" line="459"/>
+        <location filename="../src/sysreseval/main_window.py" line="661"/>
         <source>Close Project</source>
         <translation>Fermer le projet</translation>
     </message>
     <message>
-        <location filename="../src/sysreseval/main_window.py" line="354"/>
-        <location filename="../src/sysreseval/main_window.py" line="450"/>
-        <location filename="../src/sysreseval/main_window.py" line="636"/>
+        <location filename="../src/sysreseval/main_window.py" line="372"/>
+        <location filename="../src/sysreseval/main_window.py" line="468"/>
+        <location filename="../src/sysreseval/main_window.py" line="662"/>
         <source>Close All Projects</source>
         <translation>Fermer tous les projets</translation>
     </message>
     <message>
-        <location filename="../src/sysreseval/main_window.py" line="361"/>
-        <location filename="../src/sysreseval/main_window.py" line="637"/>
+        <location filename="../src/sysreseval/main_window.py" line="379"/>
+        <location filename="../src/sysreseval/main_window.py" line="663"/>
         <source>Export Kathara Project</source>
         <translation>Exporter le projet Kathara</translation>
     </message>
     <message>
-        <location filename="../src/sysreseval/main_window.py" line="278"/>
-        <location filename="../src/sysreseval/main_window.py" line="373"/>
-        <location filename="../src/sysreseval/main_window.py" line="639"/>
-        <location filename="../src/sysreseval/main_window.py" line="650"/>
+        <location filename="../src/sysreseval/main_window.py" line="295"/>
+        <location filename="../src/sysreseval/main_window.py" line="391"/>
+        <location filename="../src/sysreseval/main_window.py" line="665"/>
+        <location filename="../src/sysreseval/main_window.py" line="676"/>
         <source>Settings</source>
         <translation>Paramètres</translation>
     </message>
     <message>
-        <location filename="../src/sysreseval/main_window.py" line="271"/>
-        <location filename="../src/sysreseval/main_window.py" line="649"/>
+        <location filename="../src/sysreseval/main_window.py" line="289"/>
+        <location filename="../src/sysreseval/main_window.py" line="675"/>
         <source>Instructor mode</source>
         <translation>Mode enseignant</translation>
     </message>
     <message>
-        <location filename="../src/sysreseval/main_window.py" line="284"/>
-        <location filename="../src/sysreseval/main_window.py" line="377"/>
-        <location filename="../src/sysreseval/main_window.py" line="640"/>
-        <location filename="../src/sysreseval/main_window.py" line="651"/>
+        <location filename="../src/sysreseval/main_window.py" line="300"/>
+        <location filename="../src/sysreseval/main_window.py" line="395"/>
+        <location filename="../src/sysreseval/main_window.py" line="666"/>
+        <location filename="../src/sysreseval/main_window.py" line="677"/>
         <source>Language</source>
         <translation>Langue</translation>
     </message>
     <message>
-        <location filename="../src/sysreseval/main_window.py" line="339"/>
-        <location filename="../src/sysreseval/main_window.py" line="633"/>
-        <location filename="../src/sysreseval/main_window.py" line="1322"/>
+        <location filename="../src/sysreseval/main_window.py" line="357"/>
+        <location filename="../src/sysreseval/main_window.py" line="659"/>
+        <location filename="../src/sysreseval/main_window.py" line="1348"/>
         <source>Restore Project</source>
         <translation>Restaurer un projet</translation>
     </message>
     <message>
-        <location filename="../src/sysreseval/main_window.py" line="343"/>
-        <location filename="../src/sysreseval/main_window.py" line="634"/>
-        <location filename="../src/sysreseval/main_window.py" line="1276"/>
-        <location filename="../src/sysreseval/main_window.py" line="1287"/>
-        <location filename="../src/sysreseval/main_window.py" line="1294"/>
-        <location filename="../src/sysreseval/main_window.py" line="1303"/>
+        <location filename="../src/sysreseval/main_window.py" line="361"/>
+        <location filename="../src/sysreseval/main_window.py" line="660"/>
+        <location filename="../src/sysreseval/main_window.py" line="1302"/>
+        <location filename="../src/sysreseval/main_window.py" line="1313"/>
+        <location filename="../src/sysreseval/main_window.py" line="1320"/>
+        <location filename="../src/sysreseval/main_window.py" line="1329"/>
         <source>Save Project</source>
         <translation>Enregistrer le projet</translation>
     </message>
     <message>
-        <location filename="../src/sysreseval/main_window.py" line="366"/>
-        <location filename="../src/sysreseval/main_window.py" line="528"/>
-        <location filename="../src/sysreseval/main_window.py" line="638"/>
+        <location filename="../src/sysreseval/main_window.py" line="384"/>
+        <location filename="../src/sysreseval/main_window.py" line="546"/>
+        <location filename="../src/sysreseval/main_window.py" line="664"/>
         <source>Export Schema to PDF</source>
         <translation>Exporter le schéma en PDF</translation>
     </message>
     <message>
-        <location filename="../src/sysreseval/main_window.py" line="383"/>
-        <location filename="../src/sysreseval/main_window.py" line="641"/>
+        <location filename="../src/sysreseval/main_window.py" line="401"/>
+        <location filename="../src/sysreseval/main_window.py" line="667"/>
         <source>Quit</source>
         <translation>Quitter</translation>
     </message>
     <message>
-        <location filename="../src/sysreseval/main_window.py" line="389"/>
-        <location filename="../src/sysreseval/main_window.py" line="642"/>
+        <location filename="../src/sysreseval/main_window.py" line="407"/>
+        <location filename="../src/sysreseval/main_window.py" line="668"/>
         <source>Edit</source>
         <translation>Édition</translation>
     </message>
     <message>
-        <location filename="../src/sysreseval/main_window.py" line="393"/>
-        <location filename="../src/sysreseval/main_window.py" line="643"/>
+        <location filename="../src/sysreseval/main_window.py" line="411"/>
+        <location filename="../src/sysreseval/main_window.py" line="669"/>
         <source>Select All</source>
         <translation>Tout sélectionner</translation>
     </message>
     <message>
-        <location filename="../src/sysreseval/main_window.py" line="400"/>
-        <location filename="../src/sysreseval/main_window.py" line="644"/>
+        <location filename="../src/sysreseval/main_window.py" line="418"/>
+        <location filename="../src/sysreseval/main_window.py" line="670"/>
         <source>Cut</source>
         <translation>Couper</translation>
     </message>
     <message>
-        <location filename="../src/sysreseval/main_window.py" line="405"/>
-        <location filename="../src/sysreseval/main_window.py" line="645"/>
+        <location filename="../src/sysreseval/main_window.py" line="423"/>
+        <location filename="../src/sysreseval/main_window.py" line="671"/>
         <source>Copy</source>
         <translation>Copier</translation>
     </message>
     <message>
-        <location filename="../src/sysreseval/main_window.py" line="410"/>
-        <location filename="../src/sysreseval/main_window.py" line="646"/>
+        <location filename="../src/sysreseval/main_window.py" line="428"/>
+        <location filename="../src/sysreseval/main_window.py" line="672"/>
         <source>Paste</source>
         <translation>Coller</translation>
     </message>
     <message>
-        <location filename="../src/sysreseval/main_window.py" line="482"/>
+        <location filename="../src/sysreseval/main_window.py" line="500"/>
         <source>&apos;sre {cmd}&apos; failed (exit code {code}):
 {detail}</source>
         <translation>Échec de « sre {cmd} » (code de sortie {code}) :
 {detail}</translation>
     </message>
     <message>
-        <location filename="../src/sysreseval/main_window.py" line="483"/>
+        <location filename="../src/sysreseval/main_window.py" line="501"/>
         <source>(no output)</source>
         <translation>(aucune sortie)</translation>
     </message>
     <message>
-        <location filename="../src/sysreseval/main_window.py" line="503"/>
-        <location filename="../src/sysreseval/main_window.py" line="511"/>
-        <location filename="../src/sysreseval/main_window.py" line="543"/>
-        <location filename="../src/sysreseval/main_window.py" line="549"/>
+        <location filename="../src/sysreseval/main_window.py" line="521"/>
+        <location filename="../src/sysreseval/main_window.py" line="529"/>
+        <location filename="../src/sysreseval/main_window.py" line="561"/>
+        <location filename="../src/sysreseval/main_window.py" line="567"/>
         <source>Export Error</source>
         <translation>Erreur d&apos;exportation</translation>
     </message>
     <message>
-        <location filename="../src/sysreseval/main_window.py" line="504"/>
-        <location filename="../src/sysreseval/main_window.py" line="543"/>
+        <location filename="../src/sysreseval/main_window.py" line="522"/>
+        <location filename="../src/sysreseval/main_window.py" line="561"/>
         <source>Export failed:
 </source>
         <translation>L&apos;exportation a échoué :
 </translation>
     </message>
     <message>
-        <location filename="../src/sysreseval/main_window.py" line="512"/>
-        <location filename="../src/sysreseval/main_window.py" line="550"/>
+        <location filename="../src/sysreseval/main_window.py" line="530"/>
+        <location filename="../src/sysreseval/main_window.py" line="568"/>
         <source>Failed to save file:
 </source>
         <translation>Erreur d&apos;enregistrement du fichier :
 </translation>
     </message>
     <message>
-        <location filename="../src/sysreseval/main_window.py" line="515"/>
-        <location filename="../src/sysreseval/main_window.py" line="553"/>
+        <location filename="../src/sysreseval/main_window.py" line="533"/>
+        <location filename="../src/sysreseval/main_window.py" line="571"/>
         <source>Export</source>
         <translation>Exportation</translation>
     </message>
     <message>
-        <location filename="../src/sysreseval/main_window.py" line="516"/>
+        <location filename="../src/sysreseval/main_window.py" line="534"/>
         <source>Project exported to </source>
         <translation>Le projet a été exporté vers </translation>
     </message>
     <message>
-        <location filename="../src/sysreseval/main_window.py" line="529"/>
+        <location filename="../src/sysreseval/main_window.py" line="547"/>
         <source>PDF files (*.pdf)</source>
         <translation>Fichiers PDF (*.pdf)</translation>
     </message>
     <message>
-        <location filename="../src/sysreseval/main_window.py" line="553"/>
+        <location filename="../src/sysreseval/main_window.py" line="571"/>
         <source>Schema exported to </source>
         <translation>Le schéma a été exporté vers </translation>
     </message>
     <message>
-        <location filename="../src/sysreseval/main_window.py" line="986"/>
+        <location filename="../src/sysreseval/main_window.py" line="1012"/>
         <source>The machines are starting, exam will start shortly</source>
         <translation>Démarrage des machines, l&apos;examen va bientôt débuter</translation>
     </message>
     <message>
-        <location filename="../src/sysreseval/main_window.py" line="1132"/>
+        <location filename="../src/sysreseval/main_window.py" line="1158"/>
         <source>Exam starts in {days}d {time}</source>
         <translation>L&apos;examen commence dans {days}j {time}</translation>
     </message>
     <message>
-        <location filename="../src/sysreseval/main_window.py" line="1134"/>
+        <location filename="../src/sysreseval/main_window.py" line="1160"/>
         <source>Exam starts in {time}</source>
         <translation>L&apos;examen commence dans {time}</translation>
     </message>
     <message>
-        <location filename="../src/sysreseval/main_window.py" line="1137"/>
+        <location filename="../src/sysreseval/main_window.py" line="1163"/>
         <source>Exam starts soon</source>
         <translation>L&apos;examen commence bientôt</translation>
     </message>
     <message>
-        <location filename="../src/sysreseval/main_window.py" line="1164"/>
+        <location filename="../src/sysreseval/main_window.py" line="1190"/>
         <source>Time remaining: {time}</source>
         <translation>Temps restant : {time}</translation>
     </message>
     <message>
-        <location filename="../src/sysreseval/main_window.py" line="1213"/>
+        <location filename="../src/sysreseval/main_window.py" line="1239"/>
         <source>SRE save files (*{suffix})</source>
         <translation>Fichiers de sauvegarde SRE (*{suffix})</translation>
     </message>
     <message>
-        <location filename="../src/sysreseval/main_window.py" line="1277"/>
+        <location filename="../src/sysreseval/main_window.py" line="1303"/>
         <source>This project is only saved in the saved projects, which this workstation does not have.</source>
         <translation>Ce projet ne s&apos;enregistre que dans les projets enregistrés, dont ce poste ne dispose pas.</translation>
     </message>
     <message>
-        <location filename="../src/sysreseval/main_window.py" line="1288"/>
+        <location filename="../src/sysreseval/main_window.py" line="1314"/>
         <source>Project saved in your saved projects: you will find it on every workstation, and on the web site.</source>
         <translation>Projet enregistré dans vos projets enregistrés : vous le retrouverez sur tous les postes et sur le site web.</translation>
     </message>
     <message>
-        <location filename="../src/sysreseval/main_window.py" line="1304"/>
+        <location filename="../src/sysreseval/main_window.py" line="1330"/>
         <source>Project saved to </source>
         <translation>Projet enregistré dans </translation>
     </message>
@@ -581,7 +581,7 @@
         <translation>Écrivez votre réponse ici…</translation>
     </message>
     <message>
-        <location filename="../src/sysreseval/view/questions_view.py" line="112"/>
+        <location filename="../src/sysreseval/view/questions_view.py" line="120"/>
         <source>Untitled</source>
         <translation>Sans titre</translation>
     </message>
@@ -833,62 +833,62 @@
 <context>
     <name>SchemaView</name>
     <message>
-        <location filename="../src/sysreseval/view/schema_view.py" line="237"/>
+        <location filename="../src/sysreseval/view/schema_view.py" line="242"/>
         <source>Lines:</source>
         <translation>Liaisons :</translation>
     </message>
     <message>
-        <location filename="../src/sysreseval/view/schema_view.py" line="238"/>
+        <location filename="../src/sysreseval/view/schema_view.py" line="243"/>
         <source>Straight</source>
         <translation>Droites</translation>
     </message>
     <message>
-        <location filename="../src/sysreseval/view/schema_view.py" line="239"/>
+        <location filename="../src/sysreseval/view/schema_view.py" line="244"/>
         <source>Curved</source>
         <translation>Courbées</translation>
     </message>
     <message>
-        <location filename="../src/sysreseval/view/schema_view.py" line="251"/>
+        <location filename="../src/sysreseval/view/schema_view.py" line="256"/>
         <source>Compact</source>
         <translation>Compact</translation>
     </message>
     <message>
-        <location filename="../src/sysreseval/view/schema_view.py" line="255"/>
+        <location filename="../src/sysreseval/view/schema_view.py" line="260"/>
         <source>Spread</source>
         <translation>Écarté</translation>
     </message>
     <message>
-        <location filename="../src/sysreseval/view/schema_view.py" line="261"/>
+        <location filename="../src/sysreseval/view/schema_view.py" line="266"/>
         <source>Order:</source>
         <translation>Ordre :</translation>
     </message>
     <message>
-        <location filename="../src/sysreseval/view/schema_view.py" line="262"/>
+        <location filename="../src/sysreseval/view/schema_view.py" line="267"/>
         <source>→</source>
         <translation>→</translation>
     </message>
     <message>
-        <location filename="../src/sysreseval/view/schema_view.py" line="263"/>
+        <location filename="../src/sysreseval/view/schema_view.py" line="268"/>
         <source>←</source>
         <translation>←</translation>
     </message>
     <message>
-        <location filename="../src/sysreseval/view/schema_view.py" line="264"/>
+        <location filename="../src/sysreseval/view/schema_view.py" line="269"/>
         <source>random</source>
         <translation>aléatoire</translation>
     </message>
     <message>
-        <location filename="../src/sysreseval/view/schema_view.py" line="281"/>
+        <location filename="../src/sysreseval/view/schema_view.py" line="286"/>
         <source>Nodes:</source>
         <translation>Nœuds :</translation>
     </message>
     <message>
-        <location filename="../src/sysreseval/view/schema_view.py" line="282"/>
+        <location filename="../src/sysreseval/view/schema_view.py" line="287"/>
         <source>Icons</source>
         <translation>Icônes</translation>
     </message>
     <message>
-        <location filename="../src/sysreseval/view/schema_view.py" line="283"/>
+        <location filename="../src/sysreseval/view/schema_view.py" line="288"/>
         <source>Shapes</source>
         <translation>Formes</translation>
     </message>
@@ -896,89 +896,114 @@
 <context>
     <name>SettingsDialog</name>
     <message>
-        <location filename="../src/sysreseval/settings_dialog.py" line="12"/>
+        <location filename="../src/sysreseval/settings_dialog.py" line="29"/>
+        <source>Light</source>
+        <translation>Clair</translation>
+    </message>
+    <message>
+        <location filename="../src/sysreseval/settings_dialog.py" line="30"/>
+        <source>Dark</source>
+        <translation>Sombre</translation>
+    </message>
+    <message>
+        <location filename="../src/sysreseval/settings_dialog.py" line="31"/>
+        <source>Same as the desktop</source>
+        <translation>Comme le bureau</translation>
+    </message>
+    <message>
+        <location filename="../src/sysreseval/settings_dialog.py" line="33"/>
+        <source>Theme:</source>
+        <translation>Thème :</translation>
+    </message>
+    <message>
+        <location filename="../src/sysreseval/settings_dialog.py" line="46"/>
+        <source>Same as the interface</source>
+        <translation>Comme l&apos;interface</translation>
+    </message>
+    <message>
+        <location filename="../src/sysreseval/settings_dialog.py" line="13"/>
         <source>Settings</source>
         <translation>Paramètres</translation>
     </message>
     <message>
-        <location filename="../src/sysreseval/settings_dialog.py" line="18"/>
+        <location filename="../src/sysreseval/settings_dialog.py" line="19"/>
         <source>Interface</source>
         <translation>Interface</translation>
     </message>
     <message>
-        <location filename="../src/sysreseval/settings_dialog.py" line="25"/>
-        <location filename="../src/sysreseval/settings_dialog.py" line="35"/>
-        <location filename="../src/sysreseval/settings_dialog.py" line="82"/>
+        <location filename="../src/sysreseval/settings_dialog.py" line="26"/>
+        <location filename="../src/sysreseval/settings_dialog.py" line="43"/>
+        <location filename="../src/sysreseval/settings_dialog.py" line="91"/>
         <source>Font size:</source>
         <translation>Taille de police :</translation>
     </message>
     <message>
-        <location filename="../src/sysreseval/settings_dialog.py" line="28"/>
+        <location filename="../src/sysreseval/settings_dialog.py" line="36"/>
         <source>Terminal</source>
         <translation>Terminal</translation>
     </message>
     <message>
-        <location filename="../src/sysreseval/settings_dialog.py" line="38"/>
+        <location filename="../src/sysreseval/settings_dialog.py" line="47"/>
         <source>White on Black</source>
         <translation>Blanc sur noir</translation>
     </message>
     <message>
-        <location filename="../src/sysreseval/settings_dialog.py" line="39"/>
+        <location filename="../src/sysreseval/settings_dialog.py" line="48"/>
         <source>Black on White</source>
         <translation>Noir sur blanc</translation>
     </message>
     <message>
-        <location filename="../src/sysreseval/settings_dialog.py" line="43"/>
+        <location filename="../src/sysreseval/settings_dialog.py" line="52"/>
         <source>Color scheme:</source>
         <translation>Schéma de couleurs :</translation>
     </message>
     <message>
-        <location filename="../src/sysreseval/settings_dialog.py" line="45"/>
+        <location filename="../src/sysreseval/settings_dialog.py" line="54"/>
         <source>(Changes apply to terminals opened after this point.)</source>
         <translation>(Les changements s&apos;appliquent aux terminaux ouverts après ce point.)</translation>
     </message>
     <message>
-        <location filename="../src/sysreseval/settings_dialog.py" line="50"/>
+        <location filename="../src/sysreseval/settings_dialog.py" line="59"/>
         <source>Schema</source>
         <translation>Schéma</translation>
     </message>
     <message>
-        <location filename="../src/sysreseval/settings_dialog.py" line="54"/>
+        <location filename="../src/sysreseval/settings_dialog.py" line="63"/>
         <source>Straight</source>
         <translation>Droites</translation>
     </message>
     <message>
-        <location filename="../src/sysreseval/settings_dialog.py" line="55"/>
+        <location filename="../src/sysreseval/settings_dialog.py" line="64"/>
         <source>Curved</source>
         <translation>Courbées</translation>
     </message>
     <message>
-        <location filename="../src/sysreseval/settings_dialog.py" line="58"/>
+        <location filename="../src/sysreseval/settings_dialog.py" line="67"/>
         <source>Lines:</source>
         <translation>Liaisons :</translation>
     </message>
     <message>
-        <location filename="../src/sysreseval/settings_dialog.py" line="65"/>
+        <location filename="../src/sysreseval/settings_dialog.py" line="74"/>
         <source>Spacing:</source>
         <translation>Espacement :</translation>
     </message>
     <message>
-        <location filename="../src/sysreseval/settings_dialog.py" line="68"/>
+        <location filename="../src/sysreseval/settings_dialog.py" line="77"/>
         <source>Icons</source>
         <translation>Icônes</translation>
     </message>
     <message>
-        <location filename="../src/sysreseval/settings_dialog.py" line="69"/>
+        <location filename="../src/sysreseval/settings_dialog.py" line="78"/>
         <source>Shapes</source>
         <translation>Formes</translation>
     </message>
     <message>
-        <location filename="../src/sysreseval/settings_dialog.py" line="72"/>
+        <location filename="../src/sysreseval/settings_dialog.py" line="81"/>
         <source>Nodes:</source>
         <translation>Nœuds :</translation>
     </message>
     <message>
-        <location filename="../src/sysreseval/settings_dialog.py" line="75"/>
+        <location filename="../src/sysreseval/settings_dialog.py" line="84"/>
         <source>Content</source>
         <translation>Contenu</translation>
     </message>
@@ -1038,37 +1063,37 @@
 <context>
     <name>SwitchesView</name>
     <message>
-        <location filename="../src/sysreseval/view/switches_view.py" line="41"/>
+        <location filename="../src/sysreseval/view/switches_view.py" line="46"/>
         <source>Name</source>
         <translation>Nom</translation>
     </message>
     <message>
-        <location filename="../src/sysreseval/view/switches_view.py" line="42"/>
+        <location filename="../src/sysreseval/view/switches_view.py" line="47"/>
         <source>Type</source>
         <translation>Type</translation>
     </message>
     <message>
-        <location filename="../src/sysreseval/view/switches_view.py" line="43"/>
+        <location filename="../src/sysreseval/view/switches_view.py" line="48"/>
         <source>Connection</source>
         <translation>Connexion</translation>
     </message>
     <message>
-        <location filename="../src/sysreseval/view/switches_view.py" line="54"/>
+        <location filename="../src/sysreseval/view/switches_view.py" line="59"/>
         <source>Manageable switch</source>
         <translation>Switch administrable</translation>
     </message>
     <message>
-        <location filename="../src/sysreseval/view/switches_view.py" line="56"/>
+        <location filename="../src/sysreseval/view/switches_view.py" line="61"/>
         <source>Switch</source>
         <translation>Switch</translation>
     </message>
     <message>
-        <location filename="../src/sysreseval/view/switches_view.py" line="57"/>
+        <location filename="../src/sysreseval/view/switches_view.py" line="62"/>
         <source>Hub</source>
         <translation>Hub</translation>
     </message>
     <message>
-        <location filename="../src/sysreseval/view/switches_view.py" line="78"/>
+        <location filename="../src/sysreseval/view/switches_view.py" line="83"/>
         <source>Connect</source>
         <translation>Connecter</translation>
     </message>
@@ -1114,23 +1139,23 @@
 <context>
     <name>_LanguagePriorityDialog</name>
     <message>
-        <location filename="../src/sysreseval/main_window.py" line="106"/>
+        <location filename="../src/sysreseval/main_window.py" line="126"/>
         <source>Language Priority</source>
         <translation>Ordre de priorité des langues</translation>
     </message>
     <message>
-        <location filename="../src/sysreseval/main_window.py" line="121"/>
+        <location filename="../src/sysreseval/main_window.py" line="141"/>
         <source>Drag or use the buttons to set the priority order.
 The first language is preferred.</source>
         <translation>Faites glisser ou utilisez les boutons pour choisir l&apos;ordre de priorité des langues.</translation>
     </message>
     <message>
-        <location filename="../src/sysreseval/main_window.py" line="134"/>
+        <location filename="../src/sysreseval/main_window.py" line="154"/>
         <source>▲ Up</source>
         <translation>▲ Haut</translation>
     </message>
     <message>
-        <location filename="../src/sysreseval/main_window.py" line="136"/>
+        <location filename="../src/sysreseval/main_window.py" line="156"/>
         <source>▼ Down</source>
         <translation>▼ Bas</translation>
     </message>
