@@ -305,8 +305,35 @@ class NetScheme(NetScheme0):
             + tr("""
 
 Une **trame Ethernet** porte une adresse MAC de destination, une adresse MAC source (48 bits,
-`00:00:5e:00:53:0a`), un type (`0x0800` IPv4, `0x0806` ARP) et des données. L'adresse
-`ff:ff:ff:ff:ff:ff` est la **diffusion** (*broadcast*) : toutes les machines du réseau la
+`00:00:5e:00:53:0a`), un type et des données, dans cet ordre :
+
+```
+                  <--------------- trame : 64 à 1518 octets ---------------->
++-----------+-----+-------------+-------------+------+----------------+-----+
+| préambule | SFD | MAC         | MAC         | type | données        | FCS |
+|           |     | destination | source      |      | (IP, ARP...)   |     |
++-----------+-----+-------------+-------------+------+----------------+-----+
+      7        1         6             6         2       46 à 1500       4  (octets)
+                  <------ en-tête : 14 octets ------->
+```
+
+- le **préambule** et le **SFD** (*Start Frame Delimiter*) synchronisent le récepteur et annoncent
+  le début de la trame ; la carte réseau les retire : ni le pont ni tcpdump ne les voient ;
+- le **type** (*EtherType*) dit ce que portent les données : `0x0800` IPv4, `0x0806` ARP, `0x86dd`
+  IPv6. Une valeur de 1500 ou moins est une **longueur** (trame IEEE 802.3, dont les données
+  commencent par un en-tête LLC) : c'est le format des BPDU de STP (section @@ref:stp@@) ;
+- les **données** font de 46 à 1500 octets (la MTU) ; un paquet plus court est complété
+  (*padding*) jusqu'à 46 octets ;
+- le **FCS** (*Frame Check Sequence*) est un CRC-32 calculé sur la trame : le récepteur jette une
+  trame dont le FCS ne correspond pas. La carte réseau le vérifie puis le retire : tcpdump ne
+  l'affiche pas.
+
+`tcpdump -e` affiche l'en-tête de chaque trame, **la source en premier** :
+`00:00:5e:00:53:0a > 00:00:5e:00:53:0b, ethertype IPv4 (0x0800), length 98: 192.0.2.10 > 192.0.2.11: ICMP echo request, ...`
+se lit « MAC source > MAC destination, type, longueur de la trame » (sans préambule ni FCS : ici
+14 octets d'en-tête et un paquet IP de 84 octets, celui d'un `ping`).
+
+L'adresse `ff:ff:ff:ff:ff:ff` est la **diffusion** (*broadcast*) : toutes les machines du réseau la
 reçoivent (c'est ainsi qu'ARP demande « qui a l'adresse IP X ? »). Une adresse dont le premier
 octet est impair (`01:...`, `33:33:...`) est une adresse multicast.
 
@@ -1524,8 +1551,35 @@ _TRANSLATIONS = {'en': {
     """
 
 Une **trame Ethernet** porte une adresse MAC de destination, une adresse MAC source (48 bits,
-`00:00:5e:00:53:0a`), un type (`0x0800` IPv4, `0x0806` ARP) et des données. L'adresse
-`ff:ff:ff:ff:ff:ff` est la **diffusion** (*broadcast*) : toutes les machines du réseau la
+`00:00:5e:00:53:0a`), un type et des données, dans cet ordre :
+
+```
+                  <--------------- trame : 64 à 1518 octets ---------------->
++-----------+-----+-------------+-------------+------+----------------+-----+
+| préambule | SFD | MAC         | MAC         | type | données        | FCS |
+|           |     | destination | source      |      | (IP, ARP...)   |     |
++-----------+-----+-------------+-------------+------+----------------+-----+
+      7        1         6             6         2       46 à 1500       4  (octets)
+                  <------ en-tête : 14 octets ------->
+```
+
+- le **préambule** et le **SFD** (*Start Frame Delimiter*) synchronisent le récepteur et annoncent
+  le début de la trame ; la carte réseau les retire : ni le pont ni tcpdump ne les voient ;
+- le **type** (*EtherType*) dit ce que portent les données : `0x0800` IPv4, `0x0806` ARP, `0x86dd`
+  IPv6. Une valeur de 1500 ou moins est une **longueur** (trame IEEE 802.3, dont les données
+  commencent par un en-tête LLC) : c'est le format des BPDU de STP (section @@ref:stp@@) ;
+- les **données** font de 46 à 1500 octets (la MTU) ; un paquet plus court est complété
+  (*padding*) jusqu'à 46 octets ;
+- le **FCS** (*Frame Check Sequence*) est un CRC-32 calculé sur la trame : le récepteur jette une
+  trame dont le FCS ne correspond pas. La carte réseau le vérifie puis le retire : tcpdump ne
+  l'affiche pas.
+
+`tcpdump -e` affiche l'en-tête de chaque trame, **la source en premier** :
+`00:00:5e:00:53:0a > 00:00:5e:00:53:0b, ethertype IPv4 (0x0800), length 98: 192.0.2.10 > 192.0.2.11: ICMP echo request, ...`
+se lit « MAC source > MAC destination, type, longueur de la trame » (sans préambule ni FCS : ici
+14 octets d'en-tête et un paquet IP de 84 octets, celui d'un `ping`).
+
+L'adresse `ff:ff:ff:ff:ff:ff` est la **diffusion** (*broadcast*) : toutes les machines du réseau la
 reçoivent (c'est ainsi qu'ARP demande « qui a l'adresse IP X ? »). Une adresse dont le premier
 octet est impair (`01:...`, `33:33:...`) est une adresse multicast.
 
@@ -1541,9 +1595,35 @@ réseau : sa requête ARP n'arrive jamais.
 """: """
 
 An **Ethernet frame** carries a destination MAC address, a source MAC address (48 bits,
-`00:00:5e:00:53:0a`), a type (`0x0800` IPv4, `0x0806` ARP) and data. The address
-`ff:ff:ff:ff:ff:ff` is the **broadcast** address: every machine of the network receives it
-(that is how ARP asks "who has IP address X?"). An address whose first octet is odd
+`00:00:5e:00:53:0a`), a type and data, in that order:
+
+```
+                  <---------------- frame: 64 to 1518 bytes ---------------->
++-----------+-----+-------------+-------------+------+----------------+-----+
+| preamble  | SFD | destination | source      | type | data           | FCS |
+|           |     | MAC         | MAC         |      | (IP, ARP...)   |     |
++-----------+-----+-------------+-------------+------+----------------+-----+
+      7        1         6             6         2       46 to 1500      4  (bytes)
+                  <-------- header: 14 bytes -------->
+```
+
+- the **preamble** and the **SFD** (*Start Frame Delimiter*) synchronise the receiver and announce
+  the start of the frame; the network card removes them: neither the bridge nor tcpdump sees them;
+- the **type** (*EtherType*) says what the data carries: `0x0800` IPv4, `0x0806` ARP, `0x86dd`
+  IPv6. A value of 1500 or less is a **length** (an IEEE 802.3 frame, whose data starts with an
+  LLC header): that is the format of the STP BPDUs (section @@ref:stp@@);
+- the **data** is 46 to 1500 bytes long (the MTU); a shorter packet is padded up to 46 bytes;
+- the **FCS** (*Frame Check Sequence*) is a CRC-32 computed over the frame: the receiver drops a
+  frame whose FCS does not match. The network card checks it then removes it: tcpdump does not
+  show it.
+
+`tcpdump -e` prints the header of each frame, **source first**:
+`00:00:5e:00:53:0a > 00:00:5e:00:53:0b, ethertype IPv4 (0x0800), length 98: 192.0.2.10 > 192.0.2.11: ICMP echo request, ...`
+reads "source MAC > destination MAC, type, length of the frame" (without preamble or FCS: here
+14 bytes of header and an IP packet of 84 bytes, that of a `ping`).
+
+The address `ff:ff:ff:ff:ff:ff` is the **broadcast** address: every machine of the network
+receives it (that is how ARP asks "who has IP address X?"). An address whose first octet is odd
 (`01:...`, `33:33:...`) is a multicast address.
 
 A **hub** repeats every frame on all its ports. A **switch** learns on which port each source
