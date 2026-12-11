@@ -1380,6 +1380,7 @@ class MainWindow(QMainWindow):
         return None
 
     def _update_edit_menu(self):
+        # what the menu shows grey while it is open (_edit_menu_hidden enables it all again)
         term = self._active_terminal()
         in_terminal = term is not None
         self._select_all_action.setEnabled(not in_terminal)
@@ -1397,11 +1398,13 @@ class MainWindow(QMainWindow):
         return None
 
     def _edit_menu_hidden(self):
-        # Find… is grey only while the menu shows it: a disabled action ignores its shortcut
-        # too, and nothing tells this window that the tab shown has changed since the menu
-        # was opened (Ctrl+Shift+F stayed dead on Informations after the menu had been opened
-        # on another tab)
-        self._find_action.setEnabled(True)
+        # An entry is grey only while the menu shows it: a disabled action ignores its shortcut
+        # too, and nothing tells this window that the tab shown has changed since the menu was
+        # opened.  Ctrl+Shift+F stayed dead on Informations after the menu had been opened on
+        # another tab, Ctrl+Shift+A and Ctrl+Shift+X in an answer after it had been opened in
+        # the Terminals tab.  Each action checks by itself what its grey entry says.
+        for action in (self._select_all_action, self._cut_action, self._find_action):
+            action.setEnabled(True)
 
     def _edit_find(self):
         # the shortcut comes whatever the tab: the entry is grey only while the menu is open
@@ -1409,14 +1412,16 @@ class MainWindow(QMainWindow):
         if project is not None:
             project.open_find()
 
-    @staticmethod
-    def _edit_select_all():
+    def _edit_select_all(self):
+        if self._active_terminal() is not None:
+            return      # nothing of the kind in a terminal: the entry is grey there
         w = QApplication.focusWidget()
         if hasattr(w, "selectAll"):
             w.selectAll()
 
-    @staticmethod
-    def _edit_cut():
+    def _edit_cut(self):
+        if self._active_terminal() is not None:
+            return      # as Select All
         w = QApplication.focusWidget()
         if hasattr(w, "cut"):
             w.cut()
