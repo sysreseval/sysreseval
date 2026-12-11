@@ -63,6 +63,8 @@ INSTRUCTOR_BG = "instructor_bg"
 ICON_STROKE = "icon_stroke"             # the corner buttons of the main window
 SCHEMA_LINE = "schema_line"             # the schema: links, outlines, labels drawn on the page
 SCHEMA_HIDDEN = "schema_hidden"         # the schema: hidden machines of the Full Schema
+FIND_MATCH_BG = "find_match_bg"         # Edit → Find of the GUI: every match of the text searched
+FIND_CURRENT_BG = "find_current_bg"     # ... and the current one
 
 COLORS = {
     TEXT: ThemeColor("#000000", "#e6e6e6"),
@@ -85,10 +87,13 @@ COLORS = {
     ICON_STROKE: ThemeColor("#555", "#c8c8c8"),
     SCHEMA_LINE: ThemeColor("black", "#c8c8c8"),
     SCHEMA_HIDDEN: ThemeColor("red", "#ff7b72"),
+    FIND_MATCH_BG: ThemeColor("#fff2a8", "#5c4d00"),
+    FIND_CURRENT_BG: ThemeColor("#ff9632", "#9a4a00"),
 }
 
 # the backgrounds TEXT is drawn on, and the coloured texts drawn on PANE: what must stay readable
-TINTS = (OK_BG, FAIL_BG, DEBUG_BG, GRADE_OK, GRADE_MEH, GRADE_FAIL, GRADE_TOTAL, GRADE_ZEBRA)
+TINTS = (OK_BG, FAIL_BG, DEBUG_BG, GRADE_OK, GRADE_MEH, GRADE_FAIL, GRADE_TOTAL, GRADE_ZEBRA,
+         FIND_MATCH_BG, FIND_CURRENT_BG)
 COLOURED_TEXTS = (HIDDEN, CLOSED, ERROR, ADMIN_ONLY)
 
 # The colours of the QPalette roles (active group; "disabled_*" for the disabled group) the GUI

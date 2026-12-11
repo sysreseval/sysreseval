@@ -407,6 +407,7 @@ class MainWindow(QMainWindow):
         self._edit_menu = mb.addMenu(self.tr("Edit"))
         edit_menu = self._edit_menu
         edit_menu.aboutToShow.connect(self._update_edit_menu)
+        edit_menu.aboutToHide.connect(self._edit_menu_hidden)
 
         self._select_all_action = QAction(self.tr("Select All"), self)
         self._select_all_action.setShortcut(QKeySequence("Shift+Ctrl+A"))
@@ -429,6 +430,15 @@ class MainWindow(QMainWindow):
         self._paste_action.setShortcut(QKeySequence("Shift+Ctrl+V"))
         self._paste_action.triggered.connect(self._edit_paste)
         edit_menu.addAction(self._paste_action)
+
+        edit_menu.addSeparator()
+
+        # searches the Informations or the Questions tab of the current project; with Shift like
+        # the entries above (the plain shortcuts belong to the terminals)
+        self._find_action = QAction(self.tr("Find…"), self)
+        self._find_action.setShortcut(QKeySequence("Shift+Ctrl+F"))
+        self._find_action.triggered.connect(self._edit_find)
+        edit_menu.addAction(self._find_action)
 
     # ------------------------------------------------------------------
     # Project management
@@ -670,6 +680,7 @@ class MainWindow(QMainWindow):
         self._cut_action.setText(self.tr("Cut"))
         self._copy_action.setText(self.tr("Copy"))
         self._paste_action.setText(self.tr("Paste"))
+        self._find_action.setText(self.tr("Find…"))
         self._closing_label.setText(self.tr("closing in progress..."))
         self._wrap_btn.setToolTip(self.tr("Wrap"))
         self._instructor_btn.setToolTip(self.tr("Instructor mode"))
@@ -1374,6 +1385,29 @@ class MainWindow(QMainWindow):
         self._select_all_action.setEnabled(not in_terminal)
         self._cut_action.setEnabled(not in_terminal)
         self._copy_action.setEnabled(True)
+        self._find_action.setEnabled(self._findable_project() is not None)
+
+    def _findable_project(self):
+        """The current project when its tab shown is one Edit → Find searches (Informations or
+        Questions) and the projects are on screen (not the logo or the end page of an exam)."""
+        project = self.tabs.currentWidget()
+        if (isinstance(project, ProjectWidget) and self._stacked.currentWidget() is self.tabs
+                and project.can_find()):
+            return project
+        return None
+
+    def _edit_menu_hidden(self):
+        # Find… is grey only while the menu shows it: a disabled action ignores its shortcut
+        # too, and nothing tells this window that the tab shown has changed since the menu
+        # was opened (Ctrl+Shift+F stayed dead on Informations after the menu had been opened
+        # on another tab)
+        self._find_action.setEnabled(True)
+
+    def _edit_find(self):
+        # the shortcut comes whatever the tab: the entry is grey only while the menu is open
+        project = self._findable_project()
+        if project is not None:
+            project.open_find()
 
     @staticmethod
     def _edit_select_all():

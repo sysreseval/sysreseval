@@ -20,6 +20,7 @@ from sysreseval.view.questions_view import QuestionsView
 from sysreseval.view.apply_config_view import ApplyConfigView
 from sysreseval.view.log_view import LogView
 
+from sysreseval.find_bar import FindBar
 from sysreseval.util import load_info
 from sysreseval import settings, util
 
@@ -100,6 +101,18 @@ class ProjectWidget(QWidget):
 
         layout.addWidget(tabs)
 
+        # Edit → Find: the bar under the tabs, and the view it searches while it is open (the
+        # Informations or the Questions view, the one whose tab is shown)
+        self._find_bar = FindBar()
+        layout.addWidget(self._find_bar)
+        self._find_view = None
+        self._find_bar.query_changed.connect(self._on_find_query)
+        self._find_bar.step.connect(self._on_find_step)
+        self._find_bar.closed.connect(self.close_find)
+        self._info_view.find_changed.connect(self._show_find_status)
+        self._questions_view.find_changed.connect(self._show_find_status)
+        tabs.currentChanged.connect(self._on_tab_changed)
+
         self._exam_mode = False
         self._info_mtime = self._mtime(project_dir / params.info_json_name)
         self._update_eval_visibility()
@@ -127,6 +140,69 @@ class ProjectWidget(QWidget):
 
     def _resolve_tt(self, v) -> str:
         return TranslatedText.from_value(v).resolve_priority(self._lang_priority)
+
+    # -- Edit → Find ---------------------------------------------------------------------------
+
+    def _searchable_view(self):
+        """The view of the tab shown when Edit → Find searches it, else ``None``."""
+        view = self._tabs.currentWidget()
+        return view if view is self._info_view or view is self._questions_view else None
+
+    def can_find(self) -> bool:
+        """True while the tab shown is one Edit → Find searches: Informations or Questions."""
+        return self._searchable_view() is not None
+
+    def open_find(self):
+        """Edit → Find: open the find bar on the tab shown, the keyboard in its field; the text
+        of the last search, if any, is searched at once.  Nothing on another tab."""
+        view = self._searchable_view()
+        if view is None:
+            return
+        self._search_in(view)
+        self._find_bar.open()
+
+    def close_find(self):
+        """Close the find bar: the highlights go, the keyboard goes back to the tab."""
+        was_open = not self._find_bar.isHidden()
+        view = self._find_view
+        self._search_in(None)
+        self._find_bar.hide()
+        if was_open and view is not None:
+            view.setFocus()
+
+    def _search_in(self, view):
+        """Make *view* the one searched (``None``: no view), with the text of the bar."""
+        if self._find_view is not None and self._find_view is not view:
+            self._find_view.set_find("")
+        self._find_view = view
+        if view is not None:
+            view.set_find(*self._find_bar.query())
+            self._show_find_status()
+
+    def _on_find_query(self, needle: str, match_case: bool):
+        if self._find_view is not None:
+            self._find_view.set_find(needle, match_case)
+            self._show_find_status()
+
+    def _on_find_step(self, delta: int):
+        if self._find_view is not None:
+            self._find_view.find_step(delta)
+            self._show_find_status()
+
+    def _show_find_status(self):
+        if self._find_view is not None:
+            self._find_bar.set_status(*self._find_view.find_status())
+
+    def _on_tab_changed(self, _index: int):
+        """The bar follows the user between the two tabs it searches, and closes on any other."""
+        if self._find_bar.isHidden():
+            return
+        view = self._searchable_view()
+        if view is None:
+            self._search_in(None)
+            self._find_bar.hide()
+        else:
+            self._search_in(view)
 
     def _schema_kwargs(self) -> dict:
         """Drawing parameters of the Schema views, from info.json."""

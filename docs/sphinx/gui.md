@@ -62,6 +62,15 @@ Both items are disabled in exam mode.
 
 *Start evaluation* runs `sre eval --auto-eval` in a background process, one at a time per project tab: the tab can be left and come back to while it runs, the result is shown when it arrives. An evaluation that has not answered after two minutes is given up and reported as an error in the table. The periodic background eval (`eval_interval_without_exam_mode`) and `eval_before_exit` run plain `sre eval` (no cooldown, no log line, no stdout).
 
+## Searching the texts
+
+**Edit → Find…** (`Shift+Ctrl+F`) searches the tab shown when it is **Informations** or **Questions**; on any other tab the entry is grey and the shortcut does nothing. A find bar opens under the tabs of the project: the text typed is searched at once, every match is highlighted and the current one, in a stronger colour, is scrolled into view. `Enter` or ▼ goes to the next match, `Shift+Enter` or ▲ to the previous one, around the ends; the counter says where the search is (*3 of 12*). `Esc` or ✕ closes the bar and removes the highlights.
+
+- Upper and lower case and the accents are ignored (`reseau` finds `Réseau`), a plain space finds a non-breaking one and `'` finds `’`. **Match case** makes the case count.
+- In the Questions tab every question is searched, in its title and in its text, not only the one displayed: Next / Previous display another question when the match is there, and the titles that match are coloured in the list. The answers typed are never searched. Selecting a question by hand keeps the search: the counter shows *Matches: N* when that question has none.
+- Only what is drawn is searched: the texts in the language shown, and the instructor fragments only while the *Instructor mode* button is on.
+- Going from one of the two tabs to the other keeps the bar and its text; any other tab closes it. Each project has its own bar.
+
 ## Instructor mode
 
 A project in instructor mode (`sre start --instructor-mode`, `sre restore --instructor-mode` or `sre set-instructor-mode`, all privileged) adds a checkable **Instructor mode** button (mortarboard icon) at the left of the Wrap / Settings / Language buttons. The button is visible only while the current tab is such a project; it is off when the GUI starts and its state is not saved.

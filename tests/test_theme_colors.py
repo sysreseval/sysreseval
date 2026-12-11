@@ -53,6 +53,8 @@ class TestTable:
             # the pair of the host (#b00020 on #ffe3e3 unless the site chose another one)
             'instructor_text': params.instructor_text_color, 'instructor_bg': params.instructor_background_color,
             'icon_stroke': '#555', 'schema_line': 'black', 'schema_hidden': 'red',
+            # the search of the GUI came with the themes: its two highlights have no look of before
+            'find_match_bg': '#fff2a8', 'find_current_bg': '#ff9632',
         }
         assert light['schema_hidden'] == schema_graph.HIDDEN_COLOR
 

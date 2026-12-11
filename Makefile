@@ -222,6 +222,7 @@ translations:
 		src/sysreseval/main_window.py \
 		src/sysreseval/open_project_dialog.py \
 		src/sysreseval/project_widget.py \
+		src/sysreseval/find_bar.py \
 		src/sysreseval/start_progress_dialog.py \
 		src/sysreseval/wrapper_progress_dialog.py \
 		src/sysreseval/saved_projects_dialog.py \

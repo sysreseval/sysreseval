@@ -1,14 +1,14 @@
 import json
 import sys
 
-from PySide6.QtCore import QEvent
+from PySide6.QtCore import QEvent, Signal
 from PySide6.QtGui import Qt, QFont
 from PySide6.QtWidgets import (
     QWidget, QVBoxLayout, QSplitter, QListWidget, QTextEdit,
     QTextBrowser, QStackedWidget,
 )
 
-from SRE import params
+from SRE import params, theme_colors
 from SRE.answers import (
     answers_lock, file_signature, load_answers, merge_cheat, read_exam_json, save_answers,
     session_identity, with_metadata,
@@ -16,8 +16,8 @@ from SRE.answers import (
 from SRE.common import TranslatedText
 from SRE.form_spec import placeholder_label
 from SRE.instructor_text import strip_instructor, unwrap_instructor
-from sysreseval import settings, theme, util
-from sysreseval.view.form_question_widget import FormQuestionWidget
+from sysreseval import find, settings, theme, util
+from sysreseval.view.form_question_widget import FormQuestionWidget, shown_texts
 
 _FORM_TYPE = 2   # QuestionType.FORM.value
 _DUMMY_TYPE = 0  # QuestionType.DUMMY.value
@@ -30,8 +30,15 @@ _SESSION_IDENTITY = session_identity()
 # (the temporary file of an atomic write is created 0600)
 ANSWERS_FILE_MODE = 0o644
 
+# Edit → Find: a match is (row of its question, segment, start, end); the segment 0 of a question
+# is its title in the list, the next ones are the texts drawn for it (one for a text question,
+# one per text browser of a form), where start and end are positions (find.find_spans)
+_TITLE = 0
+
 
 class QuestionsView(QWidget):
+    find_changed = Signal()     # the matches of the search, or the current one, changed by themselves
+
     def __init__(self, questions: list, running_lab_name: str, parent=None):
         super().__init__(parent)
 
@@ -46,6 +53,14 @@ class QuestionsView(QWidget):
         self._current_form_widget: FormQuestionWidget | None = None
         self._lang_priority = settings.get_language_priority()
         self._show_instructor = False  # instructor fragments drawn (instructor mode, button on)
+        # Edit → Find: the text searched, the plain texts of every question as drawn (built at the
+        # first search, dropped when the questions are listed again), the matches in the order
+        # of the tab and the index of the current one, which is always in the question displayed
+        self._find_needle = ""
+        self._find_match_case = False
+        self._find_texts: list | None = None
+        self._find_matches: list = []
+        self._find_current: int | None = None
 
         self._load_answers()
         self._save_answers()
@@ -85,6 +100,7 @@ class QuestionsView(QWidget):
         self.question_text.installEventFilter(self)
         self.answer_text.installEventFilter(self)
         self.list_widget.installEventFilter(self)
+        self.setFocusProxy(self.list_widget)    # where the keyboard goes when the find bar closes
 
         self._questions = []
         self.list_widget.currentRowChanged.connect(self._display_current_question)
@@ -101,6 +117,135 @@ class QuestionsView(QWidget):
         row = self.list_widget.currentRow()
         if self._right_panel.currentIndex() != 1 and 0 <= row < len(self._questions):
             self.question_text.setHtml(self._description_html(self._questions[row]))
+        self._draw_find()
+
+    # ------------------------------------------------------------------
+    # Edit → Find (the interface ProjectWidget drives; the same in InformationsView)
+    # ------------------------------------------------------------------
+    # Every question is searched, in what the tab draws of it: its title in the list and its
+    # text (the language and the instructor fragments shown), never the answers.  The current
+    # match is always in the question displayed: Next / Previous display another question when
+    # the match is there, and a question selected by hand takes its own first match, or none.
+
+    def set_find(self, needle: str, match_case: bool = False):
+        """Search *needle* in every question.  The current match is the one the search was on,
+        or the first from the question displayed: that question is displayed.  ``''`` ends it."""
+        start = self._find_place()
+        self._find_needle, self._find_match_case = needle, match_case
+        self._find_matches = self._find_all()
+        self._find_current = None
+        if self._find_matches:
+            self._find_current = next((i for i, match in enumerate(self._find_matches) if match[:3] >= start), 0)
+        self._show_current_match()
+
+    def find_step(self, delta: int):
+        """Make the next (*delta* 1) or the previous (-1) match the current one, around the ends."""
+        matches = self._find_matches
+        if not matches:
+            return
+        if self._find_current is not None:
+            self._find_current = (self._find_current + delta) % len(matches)
+        else:
+            # the question displayed has no match: the nearest one after it, or before it
+            row = self.list_widget.currentRow()
+            if delta > 0:
+                self._find_current = next((i for i, match in enumerate(matches) if match[0] > row), 0)
+            else:
+                self._find_current = next((i for i in reversed(range(len(matches))) if matches[i][0] < row),
+                                          len(matches) - 1)
+        self._show_current_match()
+
+    def find_status(self) -> tuple:
+        """``(current, total)``: the current match counted from 1 (0 without one), their number."""
+        return (0 if self._find_current is None else self._find_current + 1), len(self._find_matches)
+
+    def _find_place(self) -> tuple:
+        """``(row, segment, start)`` where the search is: the current match, else the top of the
+        question displayed."""
+        if self._find_current is not None:
+            return self._find_matches[self._find_current][:3]
+        return max(self.list_widget.currentRow(), 0), _TITLE, 0
+
+    def _drawn_html(self, q: dict) -> list:
+        """The HTML of each text the tab draws for the question *q*, in order."""
+        if q.get("question_type") == _FORM_TYPE:
+            texts = shown_texts(self._resolve(q.get("description", "")), self._show_instructor,
+                                placeholder_label(q.get("description", ""), self._lang_priority))
+            return [theme.content_html(text, show_instructor=self._show_instructor) for text in texts]
+        return [self._description_html(q)]
+
+    def _find_all(self) -> list:
+        if not self._find_needle:
+            return []
+        if self._find_texts is None:
+            self._find_texts = [[self._title_text(q)] + [find.plain_text(html) for html in self._drawn_html(q)]
+                                for q in self._questions]
+        matches = []
+        for row, texts in enumerate(self._find_texts):
+            for segment, text in enumerate(texts):
+                spans = find.find_spans(text, self._find_needle, self._find_match_case)
+                if segment == _TITLE:
+                    spans = spans[:1]       # a title is one place to go to, whatever it repeats
+                matches.extend((row, segment, start, end) for start, end in spans)
+        return matches
+
+    def _show_current_match(self):
+        """Display the question of the current match, and draw the matches."""
+        if self._find_current is not None:
+            row = self._find_matches[self._find_current][0]
+            if row != self.list_widget.currentRow():
+                self.list_widget.setCurrentRow(row)     # drawn by _display_current_question()
+                return
+        self._draw_find()
+
+    def _find_question_drawn(self):
+        """The question displayed was drawn (again): the matches are drawn in it.  When it is
+        not the question of the current match (selected by hand), its first match becomes the
+        current one, or none."""
+        if not self._find_needle:
+            return
+        row = self.list_widget.currentRow()
+        if self._find_current is None or self._find_matches[self._find_current][0] != row:
+            self._find_current = next((i for i, match in enumerate(self._find_matches) if match[0] == row), None)
+            self.find_changed.emit()
+        self._draw_find()
+
+    def _draw_find(self):
+        """Colour the titles that match, and highlight the matches of the question displayed."""
+        current = self._find_matches[self._find_current] if self._find_current is not None else None
+        titles = {match[0] for match in self._find_matches if match[1] == _TITLE}
+        for row in range(self.list_widget.count()):
+            item = self.list_widget.item(row)
+            if row in titles:
+                item.setBackground(theme.color(theme_colors.FIND_MATCH_BG))
+                item.setForeground(theme.color(theme_colors.TEXT))
+            else:
+                item.setData(Qt.ItemDataRole.BackgroundRole, None)
+                item.setData(Qt.ItemDataRole.ForegroundRole, None)
+
+        shown = self.list_widget.currentRow()
+        per_segment: dict[int, list] = {}
+        current_at = None       # (segment, index among the matches of that segment)
+        for match in self._find_matches:
+            row, segment, start, end = match
+            if row != shown or segment == _TITLE:
+                continue
+            spans = per_segment.setdefault(segment, [])
+            if match == current:
+                current_at = (segment, len(spans))
+            spans.append((start, end))
+        if self._right_panel.currentIndex() == 1:
+            find.highlight(self.question_text, [])      # those of the text question shown before
+            if self._current_form_widget is not None:
+                last = max(per_segment, default=0)
+                self._current_form_widget.set_find(
+                    [per_segment.get(segment, []) for segment in range(1, last + 1)],
+                    (current_at[0] - 1, current_at[1]) if current_at else None)
+            return
+        spans = per_segment.get(1, [])
+        find.highlight(self.question_text, spans, current_at[1] if current_at else None)
+        if current_at:
+            find.reveal(self.question_text, spans[current_at[1]])
 
     # ------------------------------------------------------------------
     # Font size
@@ -140,6 +285,7 @@ class QuestionsView(QWidget):
             if 0 <= row < len(self._questions):
                 q = self._questions[row]
                 self.question_text.setHtml(self._description_html(q))
+        self._draw_find()
 
     def _apply_font_size(self):
         font = QFont(self.answer_text.font())
@@ -280,6 +426,12 @@ class QuestionsView(QWidget):
         row = self.list_widget.currentRow()
         if 0 <= row < len(self._questions):
             current_hash = self._questions[row].get("question_hash")
+        # Edit → Find: where the search is in the question displayed; its matches are those of
+        # the list of before, found again once the new one is drawn
+        _, find_segment, find_start = self._find_place()
+        self._find_texts = None
+        self._find_matches = []
+        self._find_current = None
 
         self._questions = questions
         self.list_widget.clear()
@@ -295,6 +447,16 @@ class QuestionsView(QWidget):
                     break
         if not restored and questions:
             self.list_widget.setCurrentRow(0)
+
+        if self._find_needle:
+            # the same search in the new texts, without leaving the question displayed
+            self._find_matches = self._find_all()
+            row = self.list_widget.currentRow()
+            here = [i for i, match in enumerate(self._find_matches) if match[0] == row]
+            self._find_current = next((i for i in here if self._find_matches[i][1:3] >= (find_segment, find_start)),
+                                      here[0] if here else None)
+            self._draw_find()
+            self.find_changed.emit()
 
     def set_language_priority(self, priority: list):
         self._lang_priority = priority
@@ -344,6 +506,10 @@ class QuestionsView(QWidget):
         self._current_hash = q_hash
 
     def _display_current_question(self, index):
+        self._show_question(index)
+        self._find_question_drawn()
+
+    def _show_question(self, index):
         if index < 0 or index >= len(self._questions):
             return
         q = self._questions[index]

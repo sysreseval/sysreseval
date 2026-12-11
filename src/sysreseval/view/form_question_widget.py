@@ -1,7 +1,7 @@
 import json
 import math
 
-from PySide6.QtCore import Signal, QEvent, QSize
+from PySide6.QtCore import Signal, QCoreApplication, QEvent, QRect, QSize, QTimer
 from PySide6.QtGui import Qt, QFont, QPalette, QRegularExpressionValidator
 from PySide6.QtCore import QRegularExpression
 from PySide6.QtWidgets import (
@@ -10,7 +10,7 @@ from PySide6.QtWidgets import (
 )
 
 from SRE.form_spec import FIELD_RE, TextChunk, layout_rows, parse_form_description
-from sysreseval import settings, theme, util
+from sysreseval import find, settings, theme, util
 
 _FIELD_RE = FIELD_RE  # the one regex of the @@{field:spec}@@ grammar (SRE.form_spec)
 
@@ -23,6 +23,18 @@ FIT_WIDTH_SLACK = 2
 FIT_MIN_WIDTH = 80
 TEXT_BOTTOM_ROOM = 6          # below the text of a browser that has a row of its own
 _LINE_EDIT_HINT_CHARS = 17   # QLineEdit.sizeHint() is the width of 17 'x' plus its frame
+# a form just built gets its sizes in several layout passes (a browser knows its height once it
+# has its width): how many are run before a match of Edit → Find is scrolled to
+_LAYOUT_PASSES = 4
+
+
+def shown_texts(description: str, show_instructor: bool = False, placeholder: str | None = None) -> list:
+    """The markdown of each text browser of the form drawn from *description*, in the order of
+    ``FormQuestionWidget._browsers``: what Edit → Find searches in a form that is not displayed."""
+    return [chunk.text
+            for row in layout_rows(parse_form_description(description, placeholder=placeholder))
+            for chunk in row.items
+            if isinstance(chunk, TextChunk) and chunk.has_text(show_instructor)]
 
 
 def set_inline_width(edit: QLineEdit, chars: int):
@@ -65,6 +77,8 @@ class _AutoBrowser(QTextBrowser):
         self._show_instructor = False
         self._fit_width = fit_width
         self._natural_width = 0
+        self._find_spans: list = []             # Edit → Find: the matches drawn in this text
+        self._find_current: int | None = None
         util.style_content_document(self)
         self.setVerticalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
         self.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
@@ -78,7 +92,15 @@ class _AutoBrowser(QTextBrowser):
 
     def _render(self):
         self.setHtml(theme.content_html(self._markdown_text, show_instructor=self._show_instructor))
+        if self._find_spans:
+            find.highlight(self, self._find_spans, self._find_current)     # gone with the document of before
         self._measure()
+
+    def set_find(self, spans: list, current: int | None = None):
+        """Draw the matches *spans* of Edit → Find in this text (``find.highlight``); they are
+        kept and drawn again each time the text is (theme, font size)."""
+        self._find_spans, self._find_current = list(spans), current
+        find.highlight(self, self._find_spans, self._find_current)
 
     def _measure(self):
         """Keep the width of the text drawn on one line (a copy of the document without wrapping:
@@ -205,6 +227,14 @@ class FormQuestionWidget(QWidget):
         layout.addStretch()
         scroll.setWidget(container)
         outer.addWidget(scroll)
+        self._scroll = scroll
+
+        # Edit → Find: the match to scroll to, once the form is laid out
+        self._find_reveal: tuple | None = None
+        self._find_reveal_timer = QTimer(self)
+        self._find_reveal_timer.setSingleShot(True)
+        self._find_reveal_timer.setInterval(0)
+        self._find_reveal_timer.timeout.connect(self._reveal_find)
 
         self.set_answers(current_answers)
 
@@ -304,6 +334,31 @@ class FormQuestionWidget(QWidget):
     def set_word_wrap(self, wrap: bool):
         for browser in self._browsers:
             browser.set_word_wrap(wrap)
+
+    def set_find(self, spans_per_browser: list, current: tuple | None = None):
+        """Edit → Find: draw in each text browser its matches (*spans_per_browser*, one list per
+        browser in order); *current* = ``(browser index, index of the match in its list)`` is
+        drawn stronger and the form scrolls to it."""
+        for index, browser in enumerate(self._browsers):
+            spans = spans_per_browser[index] if index < len(spans_per_browser) else []
+            in_this_one = current is not None and current[0] == index and current[1] < len(spans)
+            browser.set_find(spans, current[1] if in_this_one else None)
+            if in_this_one:
+                self._find_reveal = (browser, spans[current[1]])
+                self._find_reveal_timer.start()
+
+    def _reveal_find(self):
+        if self._find_reveal is None:
+            return
+        browser, span = self._find_reveal
+        self._find_reveal = None
+        for _ in range(_LAYOUT_PASSES):
+            QCoreApplication.sendPostedEvents(None, QEvent.Type.LayoutRequest)
+        find.reveal(browser, span)      # inside the browser: its own bar, when the lines are not wrapped
+        rect = find.match_rect(browser, span)
+        area = self._scroll.viewport()
+        find.scroll_into_view(QRect(browser.viewport().mapTo(area, rect.topLeft()), rect.size()), area,
+                              self._scroll.verticalScrollBar(), self._scroll.horizontalScrollBar())
 
     def apply_font_size(self, size: int):
         self._font_size = size
