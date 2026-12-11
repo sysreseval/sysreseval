@@ -7,6 +7,7 @@ names (`Named`): what is checked is which one each command asks, not what an eng
 import datetime
 import json
 import os
+import re
 from pathlib import Path
 from unittest.mock import patch
 
@@ -112,10 +113,15 @@ def _info(running_lab_name) -> dict:
 
 
 def _eval(running_lab_name) -> dict:
-    """Evaluate the project and return its newest archive."""
+    """Evaluate the project and return the archive of that evaluation: the newest of those that
+    name the project (their names start with the date).  Not the newest file of the directory
+    by its time: two archives written within one tick of the kernel's clock (4 ms on Linux 6.12)
+    have the same time, and the order of the directory then gives the one of another project."""
     with patch.object(Grade0, 'run_tests_on_machine', side_effect=_fake_run_tests_on_machine):
         do_eval(running_lab_name=running_lab_name, print_result=False)
-    archives = sorted(Path(params.archive_dirs[0]).iterdir(), key=lambda path: path.stat().st_mtime)
+    archives = sorted(path for path in Path(params.archive_dirs[0]).iterdir()
+                      if (match := re.fullmatch(params.archive_name_match_pattern, path.name))
+                      and match.group(2) == running_lab_name)
     return _read_archive(archives[-1])
 
 
