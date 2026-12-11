@@ -6,7 +6,7 @@ behind an identity proxy, a real agent on the fake ``sre``, whose ``eval`` lasts
 HH:MM:SS, running for N s* counts in its place, on the page that clicked and on every other open
 page of the project (the owner's other page, an instructor's, a page opened meanwhile), then the
 countdown of the lab or the button; an instructor's own evaluation of a student's project is not
-shown to the student."""
+shown to the student, and no countdown follows it."""
 import asyncio
 import contextlib
 import re
@@ -214,6 +214,33 @@ class TestRunningEvaluation:
                 # the student's page: nothing moved, from the click to the end
                 assert await owner.evaluate(BAR_STATES) == []
                 assert await owner.evaluate(BAR) == {'button': True, 'disabled': False, 'status': None}
+                assert owner.errors == [] and helper.errors == [], (owner.errors, helper.errors)
+        run(scenario())
+
+    def test_no_countdown_after_an_instructors_evaluation(self, tmp_path):
+        """A lab with a wait between two self-evaluations: an instructor's evaluation of a student's
+        project is followed by none.  sre prints the delay of the lab in that result as in every
+        other, and the agent answers that the wait is 0: the button is back at the end, and the
+        student's own evaluation afterwards is their first.  (A second click of the instructor within
+        ``[limits] eval_interval`` of the portal is another matter: refused there, as anybody's.)"""
+        async def scenario():
+            env = {'MOCK_EVAL_DELAY': '1', 'MOCK_COOLDOWN': '30'}
+            async with browsing(tmp_path, ALICE, PROF, mock_env=env) as (h, browser, urls):
+                rln = await T.start_project(h, ALICE)
+                helper = await evaluation_tab(browser, urls['prof'], rln)
+                bar = await helper.evaluate(CLICK_AND_BAR)
+                assert OWN.match(bar['status'] or '') and bar['button'] is False, bar
+                await helper.wait_for(f"!({RUNNING})", timeout=EVAL_WAIT, what="the end of the evaluation")
+                assert await helper.evaluate(BAR) == {'button': True, 'disabled': False, 'status': None}
+                assert await helper.evaluate(BAR_STATES) == ['running', 'button']
+                assert await helper.evaluate(ROWS) > 1
+                # the student: nothing of the instructor's evaluations counted against theirs
+                owner = await evaluation_tab(browser, urls['alice'], rln)
+                await owner.click(START)
+                await owner.wait_for(f"/^Next evaluation allowed in /.test({STATUS} || '')", timeout=EVAL_WAIT,
+                                     what="the countdown after the student's evaluation")
+                assert await owner.evaluate(BAR_STATES) == ['running', 'wait']
+                assert await owner.evaluate(ROWS) > 1              # grades: no refusal
                 assert owner.errors == [] and helper.errors == [], (owner.errors, helper.errors)
         run(scenario())
 

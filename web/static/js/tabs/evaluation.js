@@ -180,8 +180,12 @@ export function createEvaluationTab(ctx) {
       showTable(data.header || [], data.rows || []);
       published();
     }
-    // grades null: still in the cooldown, the previous table stays
-    const delay = Number(data.delay_before_self_grade || result.delay_before_self_grade || 0);
+    // grades null: still in the cooldown, the previous table stays.  The wait is the agent's
+    // word when it gives one, 0 included (an instructor's evaluation of somebody else's project
+    // is followed by none, whatever delay of the lab sre prints in its result); the result is
+    // read only for an agent that says nothing
+    const said = data.delay_before_self_grade;
+    const delay = Number((said === null || said === undefined ? result.delay_before_self_grade : said) || 0);
     if (delay > 0) {
       deadline = Date.now() + delay * 1000;
     }

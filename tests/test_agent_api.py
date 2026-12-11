@@ -1850,6 +1850,9 @@ class TestInstructor:
                 resp = await h.client.post(f'/v1/projects/{rln}/eval', headers=headers(PROF))
                 data = await resp.json()
                 assert resp.status == 200 and data['rows'] and data['delay_before_self_grade'] == 0
+                # what sre printed is relayed as it is, with the delay of the lab it prints for every
+                # evaluation: the wait is the key above, which a page must read first, its 0 included
+                assert data['result']['delay_before_self_grade'] == 60
                 privileged_call(h.entries()[-1], ['eval', '--', rln], 'prof')
                 assert not (h.pub / 'last_self_grades').exists()      # alice's cooldown untouched
                 # alice's own evaluation afterwards is her first one (grades, not the cooldown answer)

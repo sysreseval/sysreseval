@@ -77,7 +77,9 @@ Environment variables (all optional but the first):
                       "delay_before_self_grade": N} when the previous auto-eval of the same lab
                       and owner is younger than that (timestamp file of
                       params.self_grade_timestamp_file(lab, user)); also the delay_before_self_grade
-                      of the grades JSON (0 without it)
+                      of the grades JSON (0 without it), of a privileged `eval` too: sre prints
+                      the delay of the lab there whoever runs it, and applies it to the
+                      self-evaluations alone
   MOCK_NO_MARK        set: the lab hides the marks on a self-evaluation (no_mark_on_self_grade):
                       `--user eval --auto-eval` prints the grades as letters
                       (GradeElement.to_grade_letter(): OK / MEH / FAIL, grade and max_grade null)
@@ -755,7 +757,8 @@ class Mock:
                 'grade_parts': [asdict(p) for p in parts],
                 'mark': None if no_mark else mark,
                 'maximum_mark': None if no_mark else params.default_maximum_mark,
-                'delay_before_self_grade': cooldown if self.user_mode else 0,
+                # the delay of the lab, as sre: a privileged run prints it too (and waits for none)
+                'delay_before_self_grade': cooldown,
             }
             self.write_archive(running_lab_name, now, parts, elements, mark, auto_eval=auto_eval)
             if auto_eval and self.user_mode:

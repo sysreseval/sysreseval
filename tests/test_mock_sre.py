@@ -762,6 +762,18 @@ class TestEval:
         assert run_mock(pub, 'eval', '--auto-eval', project, user=False, extra_env=env).returncode == 0
         assert not (pub / 'last_self_grades').exists()
 
+    def test_a_privileged_evaluation_prints_the_delay_of_the_lab(self, pub, project):
+        """As sre: the delay of the lab is in the result whoever runs the evaluation, while the wait
+        is for the self-evaluations alone; who reads a result must not take that number for a wait."""
+        env = {'MOCK_COOLDOWN': '60'}
+        for _ in range(2):          # the second one at once: nothing to wait for
+            completed = run_mock(pub, 'eval', project, user=False, extra_env=env)
+            result = json.loads(completed.stdout)
+            assert completed.returncode == 0 and result['grades']
+            assert result['delay_before_self_grade'] == 60
+        assert not (pub / 'last_self_grades').exists()
+        assert json.loads(run_mock(pub, 'eval', project, user=False).stdout)['delay_before_self_grade'] == 0
+
 
 # ---------------------------------------------------------------------------------------------
 # state
