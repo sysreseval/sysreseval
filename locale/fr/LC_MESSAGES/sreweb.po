@@ -330,6 +330,12 @@ msgstr "Lancer l'évaluation"
 msgid "Next evaluation allowed in {n} s"
 msgstr "Prochaine évaluation autorisée dans {n} s"
 
+msgid "Evaluation started at {time}, running for {n} s"
+msgstr "Évaluation lancée à {time}, en cours depuis {n} s"
+
+msgid "Evaluation started at {time} by {name}, running for {n} s"
+msgstr "Évaluation lancée à {time} par {name}, en cours depuis {n} s"
+
 msgid "Error: {error}"
 msgstr "Erreur : {error}"
 

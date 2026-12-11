@@ -13,7 +13,7 @@ aiohttp = pytest.importorskip('aiohttp', reason="aiohttp is not installed: the w
 
 from sreweb.agent import access                                    # noqa: E402
 from sreweb.agent.access import AccessError                        # noqa: E402
-from sreweb.agent.registry import EVENT_SELF_EVALUATION            # noqa: E402
+from sreweb.agent.registry import EVENT_SELF_EVALUATION, EVENT_EVALUATION_RUNNING   # noqa: E402
 from sreweb.identity import Identity, STATUS_PROJECT_NAMES         # noqa: E402
 
 from test_agent_api import (Harness, headers, ALICE, BOB, PROF, PROF_NOVIEW, TEXT_HASH, TERMINAL_SUBPROTOCOL,   # noqa: E402
@@ -304,6 +304,35 @@ class TestEvaluationShownToTheOthers:
                 assert (await h.client.post(base + '/eval', headers=headers(PROF))).status == 200
                 assert EVENT_SELF_EVALUATION not in [e['t'] for e in await events_of(alice, 0.5)]
                 for ws in (alice, bob, carol, prof):
+                    await ws.close()
+        run(go())
+
+    def test_everybody_is_told_while_it_runs(self, tmp_path):
+        """A participant's self-evaluation holds the project of everybody: the owner, the other
+        participants and an instructor helping are told who started it, then its result, then
+        its end, in that order (no page shows its button between the result and the wait)."""
+        async def go():
+            async with Harness(tmp_path, {'MOCK_EVAL_DELAY': '0.6', 'MOCK_COOLDOWN': '30'}) as h:
+                rln = await h.started()
+                base = f'/v1/projects/{rln}'
+                alice = await h.client.ws_connect(base + '/events', headers=headers())
+                carol = await h.client.ws_connect(base + '/events', headers=headers(CAROL))
+                prof = await h.client.ws_connect(base + '/events', headers=headers(PROF))
+                answer = asyncio.ensure_future(h.client.post(base + '/eval', headers=headers(PARTNER)))
+                for ws in (alice, carol, prof):
+                    event = await receive_event(ws, EVENT_EVALUATION_RUNNING)
+                    assert event['evaluation']['by'] == {'login': 'bob', 'fullname': ''}
+                page = await (await h.client.get(base, headers=headers(CAROL))).json()
+                assert page['evaluation']['by']['login'] == 'bob' and page['evaluation']['elapsed'] >= 0
+                assert (await answer).status == 200
+                for ws in (alice, carol):
+                    kinds = [e['t'] for e in await events_of(ws, 0.4)]
+                    assert kinds == ['evaluated', EVENT_SELF_EVALUATION, EVENT_EVALUATION_RUNNING], kinds
+                kinds = [e['t'] for e in await events_of(prof, 0.4)]
+                assert kinds == ['evaluated', EVENT_EVALUATION_RUNNING], kinds
+                page = await (await h.client.get(base, headers=headers(CAROL))).json()
+                assert page['evaluation'] is None
+                for ws in (alice, carol, prof):
                     await ws.close()
         run(go())
 

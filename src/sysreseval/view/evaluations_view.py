@@ -30,8 +30,8 @@ CELL_ROLE = Qt.ItemDataRole.UserRole
 
 class EvaluationView(QWidget):
     """The Evaluation tab: the button that starts a self-evaluation, what stands in its place
-    while one runs (its start time) and during the cooldown of the lab (a countdown), and the
-    table of the last result.
+    while one runs (its start time and the seconds it has run for) and during the cooldown of
+    the lab (a countdown), and the table of the last result.
 
     The evaluation is a ``QProcess`` of this view (``sre-wrapper eval --auto-eval``), never a
     thread.  What is shown is decided from the state kept here (``_process``) and from the
@@ -46,6 +46,7 @@ class EvaluationView(QWidget):
         self._debug_project = debug_project
         self._process: QProcess | None = None       # the evaluation this view started, while it runs
         self._started_at: datetime | None = None    # when it was started
+        self._started_clock = 0.0                   # the same on the monotonic clock: its count of seconds
         self._timed_out = False
         self._lang_priority = settings.get_language_priority()
         self._last_elements: list = []
@@ -57,7 +58,8 @@ class EvaluationView(QWidget):
         self.start_button.clicked.connect(self._start_eval)
         layout.addWidget(self.start_button)
 
-        # In place of the button: the start time of the evaluation that runs, then the countdown
+        # In place of the button: the start time of the evaluation that runs with the seconds it
+        # has run for, then the countdown
         self._status_label = QLabel()
         self._status_label.hide()
         layout.addWidget(self._status_label)
@@ -117,8 +119,12 @@ class EvaluationView(QWidget):
         process.errorOccurred.connect(self._on_process_error)
         self._process = process
         self._started_at = datetime.now()
+        self._started_clock = time.monotonic()
         self._timed_out = False
         self._timeout_timer.start(EVAL_TIMEOUT_MS)
+        # the ticks of the display from now on: one per second of the evaluation, so that its
+        # count goes up by one at each of them
+        self._poll_timer.start()
         self._sync_display()
         # last: a program that cannot be started is told from inside start()
         process.start(params.sre_wrapper, args)
@@ -209,15 +215,17 @@ class EvaluationView(QWidget):
     # ------------------------------------------------------------------
 
     def _sync_display(self):
-        """Show the button, or in its place the start time of the evaluation that runs, or the
-        countdown of the cooldown.
+        """Show the button, or in its place the start time of the evaluation that runs and the
+        seconds it has run for, or the countdown of the cooldown.
 
         Decided from the state alone (this view's process, the shared registry), never from
         ``isVisible()``: that is false too whenever the tab is not on screen (another tab,
         another project, a minimised window), and this runs every second."""
         if self._process is not None:
-            self._show_status(self.tr("Evaluation started at {time}").format(
-                time=self._started_at.strftime("%H:%M:%S")))
+            # rounded: a tick comes a little before or after its whole second
+            seconds = max(0, round(time.monotonic() - self._started_clock))
+            self._show_status(self.tr("Evaluation started at {time}, running for {n} s").format(
+                time=self._started_at.strftime("%H:%M:%S"), n=seconds))
             return
         entry = _delay_registry.get(self._canonical_lab_name)
         if entry:

@@ -45,8 +45,8 @@ from .localdrain import LocalDrain
 from .locallogout import LocalLogout, Presence
 from .preload import Preloader
 from .projectfiles import EVAL_LOCK_LIMIT, LOG_ANSWER_LIMIT, DATA_LIMIT, parse_json
-from .registry import (Registry, Project, EVENT_INFO, EVENT_TERMINALS, EVENT_EVALUATED, EVENT_EXAM,
-                       EVENT_SELF_EVALUATION)
+from .registry import (Registry, Project, RunningEvaluation, EVENT_INFO, EVENT_TERMINALS, EVENT_EVALUATED,
+                       EVENT_EXAM, EVENT_SELF_EVALUATION, EVENT_EVALUATION_RUNNING)
 from .results import ArchiveIndex
 from .rfb_filter import RfbInputFilter, RfbProtocolError
 from .saves import SaveStore, SaveRefused, sweep_tmp_dir
@@ -1138,7 +1138,9 @@ class Agent:
     async def project_get(self, request):
         """The project page: the sanitised view, the answers, the owner's login and full name
         (``fullname``, the answers metadata, ``''`` when unknown: an instructor's page of a
-        student's project names the student) and the live terminals."""
+        student's project names the student), the live terminals and the evaluation somebody
+        started from a page that still runs (``evaluation``: a page opened, reloaded or
+        connected again meanwhile shows it like the pages that got its event)."""
         project = self._project(request, participants=True)
         identity = request[IDENTITY_KEY]
         # the owner's page: the answers metadata (full name, group) written again when stale, so
@@ -1158,6 +1160,7 @@ class Agent:
             'owner': project.owner,
             'fullname': str(answers.get(params.fullname_keyword, '') or ''),
             'terminals': project.terminal_list(identity),
+            'evaluation': project.evaluation_for(identity),
             'running_lab_name': project.rln, 'host': self.hostname,
             # a student the owner shares the project with (the portal's word)
             'participant': access.is_participant(project.rln, identity),
@@ -1471,7 +1474,11 @@ class Agent:
         (exo-eval marks, no cooldown, nothing counted on the student's side).  A participant of a
         shared project runs the owner's self-evaluation — the owner's cooldown and counter —, so
         its result is pushed to the pages of the owner and of the other participants
-        (``_self_evaluation_event``): everybody sees the grades and the wait that follows."""
+        (``_self_evaluation_event``): everybody sees the grades and the wait that follows.
+
+        While it runs the open pages of the project are told (``_tell_evaluation``: who started
+        it and since when; an instructor's evaluation to the instructors alone), and told its
+        end last, after its result: a page never shows its button between the two."""
         project = self._project(request, participants=True)
         identity = request[IDENTITY_KEY]
         privileged = access.is_privileged_caller(project.rln, identity)
@@ -1482,24 +1489,44 @@ class Agent:
         self._acted(project, identity)
         if project.lock.locked():
             raise AccessError(409, "the project is busy")
-        async with project.lock:
-            if privileged:
-                result = await self.runner.run(identity.login, sre_args('eval', project.rln), privileged=True,
-                                               lang=identity.language)
-            else:
-                result = await self.runner.run(project.owner, sre_args('eval', project.rln, options=['--auto-eval']),
-                                               lang=identity.language)
+        running = None
         try:
-            data = json.loads(result.stdout.decode('utf-8', 'replace'))
-        except ValueError:
-            raise CommandError(0, "sre eval gave no JSON", result.stderr)
-        if data.get('grades') is not None:   # a self-evaluation refused by the cooldown wrote no archive
-            await self._evaluated(project)
-        if not privileged:
-            await self.registry.broadcast(
-                project, lambda other, p=project, d=data, by=identity: self._self_evaluation_event(p, d, by, other),
-                only=lambda other, p=project, by=identity: self._student_of(p, other) and other.login != by.login)
+            async with project.lock:
+                running = project.evaluation = RunningEvaluation(by=identity, privileged=privileged)
+                await self._tell_evaluation(project, running)
+                if privileged:
+                    result = await self.runner.run(identity.login, sre_args('eval', project.rln), privileged=True,
+                                                   lang=identity.language)
+                else:
+                    result = await self.runner.run(project.owner,
+                                                   sre_args('eval', project.rln, options=['--auto-eval']),
+                                                   lang=identity.language)
+            try:
+                data = json.loads(result.stdout.decode('utf-8', 'replace'))
+            except ValueError:
+                raise CommandError(0, "sre eval gave no JSON", result.stderr)
+            if data.get('grades') is not None:   # a self-evaluation refused by the cooldown wrote no archive
+                await self._evaluated(project)
+            if not privileged:
+                await self.registry.broadcast(
+                    project, lambda other, p=project, d=data, by=identity: self._self_evaluation_event(p, d, by, other),
+                    only=lambda other, p=project, by=identity: self._student_of(p, other) and other.login != by.login)
+        finally:
+            if running is not None:
+                # its own record only: the lock is free since the command ended, and another
+                # evaluation may have started
+                if project.evaluation is running:
+                    project.evaluation = None
+                await self._tell_evaluation(project, running)
         return web.json_response(self._evaluation_answer(project, data, identity, privileged=privileged))
+
+    async def _tell_evaluation(self, project: Project, running: RunningEvaluation):
+        """The ``evaluation_running`` event, at the start and at the end of *running*: the
+        pages that are told of that evaluation learn what runs on the project now, each as it
+        is told (``Project.evaluation_for``: the evaluation, or ``None`` once it is over)."""
+        await self.registry.broadcast(
+            project, lambda other, p=project: {'t': EVENT_EVALUATION_RUNNING, 'evaluation': p.evaluation_for(other)},
+            only=lambda other, r=running: access.told_of_evaluation(other, privileged=r.privileged))
 
     def _evaluation_answer(self, project: Project, data: dict, identity: Identity, *, privileged: bool) -> dict:
         """What ``sre eval`` printed, with its table in the language of *identity*."""

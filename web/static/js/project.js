@@ -570,6 +570,8 @@ async function load() {
   if (tabs.questions) {
     tabs.questions.setAnswers(state.answers);
   }
+  // also after a reconnection of the events socket: an end the page missed
+  applyRunningEvaluation(data.evaluation);
 }
 
 // The page is over (the project closed, or the presentation ended): every socket closed, the
@@ -723,6 +725,15 @@ function applyEvaluation(evaluation) {
   }
 }
 
+// The evaluation somebody started from a page of the project and that runs (null: none), as the
+// agent says it: the Evaluation tab shows it in place of its button, on every page of the project.
+function applyRunningEvaluation(evaluation) {
+  if (!state.project || state.closed || !state.project.tabs.includes('evaluation')) {
+    return;
+  }
+  tab('evaluation').setRunning(evaluation || null);     // shown or not: the tab counts meanwhile
+}
+
 // -- the events socket -------------------------------------------------------------------------
 
 function onEvent(ev) {
@@ -757,6 +768,10 @@ function onEvent(ev) {
       if (tabs.evaluation && ctx.helper) {
         tabs.evaluation.reload();
       }
+      break;
+    case 'evaluation_running':
+      // an evaluation started from a page of the project begins or ends
+      applyRunningEvaluation(ev.evaluation);
       break;
     case 'self_evaluation':
       // a shared project: the self-evaluation somebody else on it just ran, and the wait that

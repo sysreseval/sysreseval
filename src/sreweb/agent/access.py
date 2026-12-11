@@ -102,6 +102,17 @@ def sees_hidden(identity: Identity) -> bool:
     return identity.role == ROLE_INSTRUCTOR and not identity.spectator
 
 
+def told_of_evaluation(identity: Identity, *, privileged: bool) -> bool:
+    """Who is told that an evaluation started from a page runs on a project (the
+    ``evaluation_running`` event, the ``evaluation`` key of the project).  A self-evaluation
+    (the owner's, a participant's): everybody on the project, since it holds the project and
+    its wait is everybody's.  An instructor's evaluation of somebody else's project
+    (*privileged*): the instructors only, never a student watching a presentation, whom the
+    portal relays under the presenter's identity with the spectator flag; the student is shown
+    neither that evaluation nor its result."""
+    return not privileged or (identity.role == ROLE_INSTRUCTOR and not identity.spectator)
+
+
 def full_schema_allowed(info: dict, identity: Identity) -> bool:
     """The Full Schema tab draws the hidden machines: instructors only (never the spectators of
     a presentation), on a debug project (the only one whose info.json lists them), whatever the

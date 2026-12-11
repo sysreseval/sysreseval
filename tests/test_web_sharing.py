@@ -1029,9 +1029,25 @@ class TestThroughThePortal:
                 alice = await h.client.ws_connect(base + '/events', headers=A_ALICE)
                 status, answer = await call(h, 'POST', base + '/eval', A_BOB)
                 assert status == 200 and answer['rows']
+                # while it ran: who started it; then its result; its end last
+                event = await pushed(alice, 'evaluation_running')
+                assert event['evaluation']['by'] == {'login': 'bob', 'fullname': 'Bob B'}
+                assert event['evaluation']['elapsed'] >= 0
                 event = await pushed(alice, 'self_evaluation')
                 assert event['by'] == {'login': 'bob', 'fullname': 'Bob B'} and event['result'] == answer['result']
+                assert (await pushed(alice, 'evaluation_running'))['evaluation'] is None
+                # the owner's evaluation reaches the participant the same way
+                bob = await h.client.ws_connect(base + '/events', headers=A_BOB)
+                assert (await call(h, 'POST', base + '/eval', A_ALICE))[0] == 200
+                event = await pushed(bob, 'evaluation_running')
+                assert event['evaluation']['by'] == {'login': 'alice', 'fullname': 'Alice A'}
+                assert (await pushed(bob, 'evaluation_running'))['evaluation'] is None
+                # the project as a page opened now gets it: nothing runs
+                for user in (A_ALICE, A_BOB):
+                    status, page = await call(h, 'GET', base, user)
+                    assert status == 200 and page['evaluation'] is None
                 await alice.close()
+                await bob.close()
         run(go())
 
     def test_the_owners_budget_of_evaluations(self, tmp_path):

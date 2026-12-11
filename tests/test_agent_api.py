@@ -22,6 +22,7 @@ from SRE.archive_summary import read_archive
 from sreweb.agent.app import (Agent, TERMINAL_SUBPROTOCOL, DISPLAY_SUBPROTOCOL, PROBE_DELAY, unit_of_cgroup,
                               activity_ago, ACTIVITY_FRAME_MAX, ACTIVITY_MAX_AGO)
 from sreweb.agent.display import DisplayError, parse_xauthority, WS_DISPLAY_FAILED
+from sreweb.agent.registry import EVENT_EVALUATION_RUNNING
 from sreweb.config import agent_config_from_dict
 from sreweb.identity import Identity
 from sreweb import projectview
@@ -2139,7 +2140,10 @@ class TestInstructor:
                 assert row['auto_eval_count'] == 1
                 resp = await h.client.post(f'/v1/projects/{rln}/eval', headers=headers())
                 assert (await resp.json())['result']['grades'] is None
-                assert await events_of(ws, 0.5) == []
+                # the pages hear that the first one ended, that this one ran and ended: no `evaluated`
+                told = await events_of(ws, 0.5)
+                assert [event['t'] for event in told] == [EVENT_EVALUATION_RUNNING] * 3, told
+                assert [event['evaluation'] is None for event in told] == [True, False, True], told
                 row = (await (await h.client.get('/v1/projects?all=1', headers=headers(PROF))).json())[0]
                 assert row['auto_eval_count'] == 1      # the refused self-evaluation counted nothing
                 await ws.close()
@@ -2332,6 +2336,171 @@ class TestInstructor:
                 assert [e['t'] for e in await events_of(hidden, 1.0) if e['t'] == 'log'] == []
                 await shown.close()
                 await hidden.close()
+        run(go())
+
+
+class TestEvaluationRunning:
+    """An evaluation started from a page (``POST eval``), while it runs: the open pages of the
+    project are told (the ``evaluation_running`` event), a page opened meanwhile too (the
+    ``evaluation`` key of the project), and its end comes last."""
+
+    OTHER_PROF = Identity(login='dupont', fullname='D. Dupont', role='instructor')
+    WATCHING = PROF_NOVIEW.as_spectator()      # a student watching a presentation of the project
+
+    @staticmethod
+    async def told(h, rln, identity):
+        resp = await h.client.get(f'/v1/projects/{rln}', headers=headers(identity))
+        assert resp.status == 200, await resp.text()
+        return (await resp.json())['evaluation']
+
+    def test_a_self_evaluation_is_told_to_every_page(self, tmp_path):
+        async def go():
+            async with Harness(tmp_path, {'MOCK_EVAL_DELAY': '1.2'}) as h:
+                rln = await h.started()
+                base = f'/v1/projects/{rln}'
+                everybody = (ALICE, PROF, self.WATCHING)
+                for identity in everybody:
+                    assert await self.told(h, rln, identity) is None
+                sockets = [await h.client.ws_connect(base + '/events', headers=headers(i)) for i in everybody]
+                answer = asyncio.ensure_future(h.client.post(base + '/eval', headers=headers()))
+                for ws in sockets:      # the owner's other page, an instructor helping, a spectator
+                    event = await receive_event(ws, EVENT_EVALUATION_RUNNING)
+                    assert event['evaluation']['by'] == {'login': 'alice', 'fullname': 'Alice A'}
+                    assert 0 <= event['evaluation']['elapsed'] < 0.5
+                assert not answer.done()
+                # a page opened meanwhile: the same, with the seconds it has run for
+                await asyncio.sleep(0.3)
+                first = [await self.told(h, rln, identity) for identity in everybody]
+                await asyncio.sleep(0.3)
+                second = [await self.told(h, rln, identity) for identity in everybody]
+                for before, after in zip(first, second):
+                    assert before['by'] == after['by'] == {'login': 'alice', 'fullname': 'Alice A'}
+                    assert 0.25 < before['elapsed'] < after['elapsed'] < 1.2
+                    assert after['elapsed'] - before['elapsed'] > 0.25
+                assert (await answer).status == 200
+                # the end, after the event of the result
+                for ws in sockets:
+                    kinds = [(e['t'], e.get('evaluation')) for e in await events_of(ws, 0.4)]
+                    assert kinds == [('evaluated', None), (EVENT_EVALUATION_RUNNING, None)], kinds
+                for identity in everybody:
+                    assert await self.told(h, rln, identity) is None
+                assert h.agent.registry.projects[rln].evaluation is None
+                for ws in sockets:
+                    await ws.close()
+        run(go())
+
+    def test_an_instructors_evaluation_is_told_to_the_instructors_alone(self, tmp_path):
+        """The privileged evaluation of somebody else's project: the student is shown neither
+        that it runs nor its result, a student watching a presentation neither."""
+        async def go():
+            async with Harness(tmp_path, {'MOCK_EVAL_DELAY': '0.8'}) as h:
+                rln = await h.started()
+                base = f'/v1/projects/{rln}'
+                alice = await h.client.ws_connect(base + '/events', headers=headers())
+                watching = await h.client.ws_connect(base + '/events', headers=headers(self.WATCHING))
+                other = await h.client.ws_connect(base + '/events', headers=headers(self.OTHER_PROF))
+                answer = asyncio.ensure_future(h.client.post(base + '/eval', headers=headers(PROF)))
+                event = await receive_event(other, EVENT_EVALUATION_RUNNING)
+                assert event['evaluation']['by'] == {'login': 'prof', 'fullname': ''}
+                assert not answer.done()
+                assert (await self.told(h, rln, self.OTHER_PROF))['by']['login'] == 'prof'
+                assert (await self.told(h, rln, PROF))['by']['login'] == 'prof'
+                for identity in (ALICE, BOB.as_participant(), self.WATCHING):
+                    assert await self.told(h, rln, identity) is None
+                assert (await answer).status == 200
+                assert (await receive_event(other, EVENT_EVALUATION_RUNNING))['evaluation'] is None
+                for ws in (alice, watching):
+                    assert EVENT_EVALUATION_RUNNING not in [e['t'] for e in await events_of(ws, 0.4)]
+                for ws in (alice, watching, other):
+                    await ws.close()
+        run(go())
+
+    def test_the_owner_who_is_an_instructor_runs_a_self_evaluation(self, tmp_path):
+        """An instructor on their own project is the student: told to everybody."""
+        async def go():
+            async with Harness(tmp_path, {'MOCK_EVAL_DELAY': '0.5'}) as h:
+                rln = await h.started(PROF)
+                base = f'/v1/projects/{rln}'
+                watching = await h.client.ws_connect(base + '/events', headers=headers(PROF.as_spectator()))
+                answer = asyncio.ensure_future(h.client.post(base + '/eval', headers=headers(PROF)))
+                event = await receive_event(watching, EVENT_EVALUATION_RUNNING)
+                assert event['evaluation']['by']['login'] == 'prof'
+                assert (await answer).status == 200
+                assert (await receive_event(watching, EVENT_EVALUATION_RUNNING))['evaluation'] is None
+                await watching.close()
+        run(go())
+
+    def test_the_end_is_told_when_the_evaluation_fails(self, tmp_path):
+        async def go():
+            async with Harness(tmp_path, {'MOCK_FAIL': 'eval'}) as h:
+                rln = await h.started()
+                base = f'/v1/projects/{rln}'
+                ws = await h.client.ws_connect(base + '/events', headers=headers())
+                resp = await h.client.post(base + '/eval', headers=headers())
+                assert resp.status >= 400, await resp.text()
+                told = [e['evaluation'] for e in await events_of(ws, 0.4) if e['t'] == EVENT_EVALUATION_RUNNING]
+                assert len(told) == 2 and told[0]['by']['login'] == 'alice' and told[1] is None, told
+                assert await self.told(h, rln, ALICE) is None
+                assert not h.agent.registry.projects[rln].lock.locked()
+                await ws.close()
+        run(go())
+
+    def test_a_refusal_before_the_evaluation_tells_nothing(self, tmp_path):
+        """The project busy with another command: no evaluation started, nothing told."""
+        async def go():
+            async with Harness(tmp_path) as h:
+                rln = await h.started()
+                base = f'/v1/projects/{rln}'
+                ws = await h.client.ws_connect(base + '/events', headers=headers())
+                project = h.agent.registry.projects[rln]
+                async with project.lock:
+                    assert (await h.client.post(base + '/eval', headers=headers())).status == 409
+                assert project.evaluation is None
+                assert EVENT_EVALUATION_RUNNING not in [e['t'] for e in await events_of(ws, 0.3)]
+                await ws.close()
+        run(go())
+
+    def test_the_end_of_an_evaluation_keeps_the_one_started_meanwhile(self, tmp_path):
+        """The lock is free as soon as the command ended: an evaluation started before the
+        first one is told over stays the one that runs, and each page is told what it may know."""
+        async def go():
+            async with Harness(tmp_path, {'MOCK_EVAL_DELAY': '0.6'}) as h:
+                rln = await h.started()
+                base = f'/v1/projects/{rln}'
+                project = h.agent.registry.projects[rln]
+                alice = await h.client.ws_connect(base + '/events', headers=headers())
+                other = await h.client.ws_connect(base + '/events', headers=headers(self.OTHER_PROF))
+                evaluated, held, release = h.agent._evaluated, asyncio.Event(), asyncio.Event()
+
+                async def hold(p):                 # the first evaluation, after its command
+                    h.agent._evaluated = evaluated
+                    held.set()
+                    await release.wait()
+                    await evaluated(p)
+
+                h.agent._evaluated = hold
+                first = asyncio.ensure_future(h.client.post(base + '/eval', headers=headers()))
+                await held.wait()
+                assert project.evaluation.by.login == 'alice' and not project.lock.locked()
+                second = asyncio.ensure_future(h.client.post(base + '/eval', headers=headers(PROF)))
+                async with asyncio.timeout(5):
+                    while project.evaluation.by.login != 'prof':
+                        await asyncio.sleep(0.01)
+                release.set()
+                assert (await first).status == 200
+                assert project.evaluation is not None and project.evaluation.by.login == 'prof'
+                # the student: the end of their evaluation, nothing of the instructor's
+                told = [e['evaluation'] for e in await events_of(alice, 0.2) if e['t'] == EVENT_EVALUATION_RUNNING]
+                assert [t and t['by']['login'] for t in told] == ['alice', None]
+                assert (await second).status == 200
+                told += [e['evaluation'] for e in await events_of(alice, 0.3) if e['t'] == EVENT_EVALUATION_RUNNING]
+                assert [t and t['by']['login'] for t in told] == ['alice', None]
+                # an instructor: the first, the second, the second still (the end of the first), the end
+                told = [e['evaluation'] for e in await events_of(other, 0.3) if e['t'] == EVENT_EVALUATION_RUNNING]
+                assert [t and t['by']['login'] for t in told] == ['alice', 'prof', 'prof', None]
+                assert project.evaluation is None
+                for ws in (alice, other):
+                    await ws.close()
         run(go())
 
 

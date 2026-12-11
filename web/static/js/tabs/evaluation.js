@@ -1,7 +1,13 @@
 // The Evaluation tab: a "Start evaluation" button (POST {api_base}/eval) and the table of the
 // grades the agent lays out (header labels and rows with their colours, from
-// SRE/evaluation_table.py).  While the lab's cooldown runs, the button is replaced by a
-// countdown "Next evaluation allowed in {n} s", as in the Qt view.  An instructor on somebody
+// SRE/evaluation_table.py).  As in the Qt view, the button is hidden from the click until a new
+// evaluation is allowed: "Evaluation started at {time}, running for {n} s" stands in its place
+// while the evaluation runs, then the countdown "Next evaluation allowed in {n} s" while the
+// lab's cooldown runs (render(), from the state alone).  Every open page of the project shows
+// the evaluation that runs, not only the page that started it: the agent tells them (the
+// `evaluation_running` event, the `evaluation` of the project for a page opened meanwhile:
+// setRunning), with who started it; an older agent tells nothing and the page that clicked
+// still shows its own.  An instructor on somebody
 // else's project (ctx.helper) first sees the last archived evaluation of the project
 // (GET {api_base}/evaluation), whoever ran it, and again after each evaluation (reload).  The
 // owner, instructor or not, gets the student's tab: nothing loaded before the button, and the
@@ -18,17 +24,22 @@ import * as api from '../api.js';
 import {el, clear, toast} from '../ui.js';
 import {_, format} from '../i18n.js';
 import {renderEvaluationTable} from '../evaluation_table.js';
+import {runningFrom, runningText, nextTick} from '../evaluation_model.js';
 import {paneScroll} from '../scroll.js';
 
 export function createEvaluationTab(ctx) {
   const button = el('button', {type: 'button', class: 'primary'}, _('Start evaluation'));
-  const countdown = el('span', {hidden: true});
+  // in place of the button: the evaluation that runs, then the countdown
+  const status = el('span', {class: 'evaluation-status', hidden: true});
   const caption = el('p', {class: 'evaluation-caption muted', hidden: true});
   const table = el('table', {class: 'grid evaluation'});
-  const pane = el('div', {class: 'pane'}, el('div', {class: 'evaluation-bar'}, button, countdown), caption, table);
+  const pane = el('div', {class: 'pane'}, el('div', {class: 'evaluation-bar'}, button, status), caption, table);
   const scroll = paneScroll(pane);
   let columns = 3;
   let deadline = null;   // ms timestamp of the end of the cooldown
+  let running = null;    // {since, by}: the evaluation that runs, as this page shows it
+  let told = null;       // the same as the agent last said it (setRunning), null: none runs
+  let own = false;       // this page started an evaluation and waits for its answer
   let timer = null;
   let lastLoaded = false;
   let shown = false;
@@ -63,26 +74,50 @@ export function createEvaluationTab(ctx) {
 
   function setDelay(seconds) {
     deadline = Date.now() + seconds * 1000;
-    button.hidden = true;
-    countdown.hidden = false;
-    tick();
+    render();
   }
 
-  function tick() {
+  // The button, or in its place the evaluation that runs with the seconds it has run for, or the
+  // countdown of the cooldown: decided from the state alone (running, deadline), and again at
+  // each second while one of the two counts.  A spectator has no button, and reads the rest.
+  function render() {
     if (timer) {
       window.clearTimeout(timer);
       timer = null;
     }
-    const remaining = deadline === null ? 0 : Math.ceil((deadline - Date.now()) / 1000);
+    const now = Date.now();
+    if (running) {
+      showStatus(runningText(running, now, ctx.login));
+      timer = window.setTimeout(render, nextTick(running, now) + 5);
+      return;
+    }
+    const remaining = deadline === null ? 0 : Math.ceil((deadline - now) / 1000);
     if (remaining > 0) {
-      countdown.textContent = format(_('Next evaluation allowed in {n} s'), {n: remaining});
-      timer = window.setTimeout(tick, 1000);
+      showStatus(format(_('Next evaluation allowed in {n} s'), {n: remaining}));
+      timer = window.setTimeout(render, 1000);
       return;
     }
     deadline = null;
-    countdown.hidden = true;
-    button.hidden = false;
-    button.disabled = false;
+    status.hidden = true;
+    button.hidden = spectator;
+  }
+
+  function showStatus(text) {
+    button.hidden = true;
+    status.textContent = text;
+    status.hidden = false;
+  }
+
+  // The evaluation that runs on the project as the agent says it ({elapsed, by}, null once it is
+  // over).  While this page waits for the answer of its own evaluation it shows that one, from
+  // its click: the agent's word is kept for the moment the answer comes (another evaluation that
+  // took the project first, which the answer of this page's then says: "busy").
+  function setRunning(evaluation) {
+    told = runningFrom(evaluation, Date.now());
+    if (!own) {
+      running = told;
+      render();
+    }
   }
 
   // a helper: the last archived evaluation, with its date and the errors of the run
@@ -113,20 +148,31 @@ export function createEvaluationTab(ctx) {
   }
 
   async function start() {
-    button.disabled = true;
+    if (own || running) {
+      return;      // one evaluation at a time, whatever the button shows
+    }
+    own = true;
+    running = {since: Date.now(), by: null};
+    render();
     let data;
+    let failure = null;
     try {
       data = await api.post(ctx.url('/eval'));
     } catch (e) {
-      if (e.status === 429 && e.data.retry_after) {
-        setDelay(Number(e.data.retry_after));
-      } else if (e.status === 409) {
+      failure = e;
+    }
+    // the answer came: what runs now is what the agent last said (nothing, as a rule)
+    own = false;
+    running = told;
+    if (failure) {
+      if (failure.status === 429 && failure.data.retry_after) {
+        deadline = Date.now() + Number(failure.data.retry_after) * 1000;
+      } else if (failure.status === 409) {
         toast(_('The project is busy, try again later.'), {error: true});
-        button.disabled = false;
       } else {
-        errorRow(e.message);
-        button.disabled = false;
+        errorRow(failure.message);
       }
+      render();
       return;
     }
     const result = data.result || {};
@@ -137,10 +183,9 @@ export function createEvaluationTab(ctx) {
     // grades null: still in the cooldown, the previous table stays
     const delay = Number(data.delay_before_self_grade || result.delay_before_self_grade || 0);
     if (delay > 0) {
-      setDelay(delay);
-    } else {
-      button.disabled = false;
+      deadline = Date.now() + delay * 1000;
     }
+    render();
   }
 
   button.addEventListener('click', start);
@@ -182,6 +227,7 @@ export function createEvaluationTab(ctx) {
         setDelay(delay);
       }
     },
+    setRunning,
     // the presenter's page: the table shown, or null before any (published by present.js)
     getTable() {
       return current;

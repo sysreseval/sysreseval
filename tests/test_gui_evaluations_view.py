@@ -3,8 +3,9 @@ bonus elements show "2 (Bonus)" in the Max column and their maximum is left out 
 part subtotals and of the total, in the student table and in the debug table.
 
 And of its button (TestRunningEvaluation): hidden from the start of an evaluation until a new
-one is allowed, with the start time then the countdown in its place, whatever tab is on screen;
-one evaluation at a time; the wrapper is a shell script."""
+one is allowed, with the start time and the seconds the evaluation has run for, then the
+countdown, in its place, whatever tab is on screen; one evaluation at a time; the wrapper is a
+shell script."""
 import json
 import os
 import re
@@ -118,7 +119,7 @@ class TestDebugTable:
 # ---------------------------------------------------------------------------------------------
 
 RESULT = {'grades': ELEMENTS, 'grade_parts': PARTS, 'mark': None, 'maximum_mark': None}
-STARTED_AT = re.compile(r'^Evaluation started at \d\d:\d\d:\d\d$')
+STARTED_AT = re.compile(r'^Evaluation started at (\d\d:\d\d:\d\d), running for (\d+) s$')
 
 
 def _pump(predicate, timeout=5.0):
@@ -160,6 +161,10 @@ class _Wrapper:
     def release(self):
         self._release.touch()
 
+    def hold(self):
+        """The next call waits again."""
+        self._release.unlink(missing_ok=True)
+
     def call_lines(self) -> list[str]:
         return self.calls.read_text().splitlines() if self.calls.exists() else []
 
@@ -173,6 +178,13 @@ def _status(view) -> str | None:
     if view.start_button.isHidden() and not view._status_label.isHidden():
         return view._status_label.text()
     return None
+
+
+def _running(view) -> tuple[str, int]:
+    """The start time and the count of seconds of the message standing in place of the button."""
+    found = STARTED_AT.match(_status(view) or '')
+    assert found, _status(view)
+    return found.group(1), int(found.group(2))
 
 
 def _wait_started(view, wrapper):
@@ -203,8 +215,56 @@ class TestRunningEvaluation:
         view = EvaluationView([], RUNNING, 'test')
         view.start_button.click()
         _wait_started(view, wrapper)
-        assert STARTED_AT.match(_status(view))
+        started, seconds = _running(view)
+        assert seconds in (0, 1)        # just started (the wrapper may take a moment to run)
+        assert started == view._started_at.strftime('%H:%M:%S')
         assert wrapper.call_lines() == [f'eval --auto-eval {RUNNING}']
+        wrapper.release()
+        _wait_ended(view)
+
+    def test_the_seconds_the_evaluation_has_run_for(self, wrapper):
+        """The count follows the clock, from the start of the evaluation and of each one."""
+        view = EvaluationView([], RUNNING, 'test')
+        view.start_button.click()
+        _wait_started(view, wrapper)
+        started, _ = _running(view)
+        for ago, shown in ((0.0, 0), (0.4, 0), (0.6, 1), (41.0, 41), (41.96, 42), (119.2, 119)):
+            view._started_clock = time.monotonic() - ago
+            view._sync_display()
+            assert _running(view) == (started, shown), ago
+        view._started_clock = time.monotonic() + 5     # a clock that would give less than nothing
+        view._sync_display()
+        assert _running(view) == (started, 0)
+        view._started_clock = time.monotonic() - 41
+        wrapper.release()
+        _wait_ended(view)
+        assert _button_shown(view)
+
+        wrapper.hold()
+        view.start_button.click()           # the next one counts from its own start
+        assert _pump(lambda: len(wrapper.call_lines()) == 2)
+        assert view._process is not None and _running(view)[1] in (0, 1)
+        wrapper.release()
+        _wait_ended(view)
+
+    def test_the_count_goes_up_by_itself(self, wrapper):
+        """The timer of the view, started again with the evaluation: one tick per second of it,
+        wherever the ticks of the view fell before (here half a second away)."""
+        view = EvaluationView([], RUNNING, 'test')
+        _pump(lambda: False, timeout=0.5)
+        view.start_button.click()
+        _wait_started(view, wrapper)
+        started, _ = _running(view)
+        seen = {}
+
+        def counted(seconds):
+            if _running(view)[1] >= seconds:
+                seen.setdefault(seconds, time.monotonic() - view._started_clock)
+            return seconds in seen
+
+        assert _pump(lambda: counted(1), timeout=1.6) and _running(view) == (started, 1)
+        assert _pump(lambda: counted(2), timeout=1.6) and _running(view) == (started, 2)
+        assert 0.9 < seen[1] < 1.4 and 1.9 < seen[2] < 2.4, seen       # each tick on its second
         wrapper.release()
         _wait_ended(view)
 
@@ -218,17 +278,20 @@ class TestRunningEvaluation:
         tabs.show()
         view.start_button.click()
         _wait_started(view, wrapper)
-        started = _status(view)
+        started, _ = _running(view)
 
         tabs.setCurrentIndex(1)
         _pump(lambda: False, timeout=1.3)       # more than one tick of the view's own timer
+        at, seconds = _running(view)            # counted while the tab is not on screen
+        assert at == started and seconds >= 1
         view._sync_display()
-        assert _status(view) == started
+        at, seconds = _running(view)
+        assert at == started and seconds in (1, 2)
 
         tabs.setCurrentIndex(0)
         _pump(lambda: False, timeout=0.1)
         assert not view.start_button.isVisible() and view._status_label.isVisible()
-        assert _status(view) == started
+        assert _running(view)[0] == started
 
         view.start_button.click()               # whatever the button, one evaluation at a time
         view._start_eval()
@@ -346,8 +409,8 @@ class TestRunningEvaluation:
         assert _button_shown(view) and view.start_button.isEnabled()
 
     @pytest.mark.parametrize('qm, pattern', [
-        ('sysreseval_fr.qm', r'^Évaluation lancée à \d\d:\d\d:\d\d$'),
-        ('sysreseval_de.qm', r'^Bewertung gestartet um \d\d:\d\d:\d\d$'),
+        ('sysreseval_fr.qm', r'^Évaluation lancée à \d\d:\d\d:\d\d, en cours depuis \d+ s$'),
+        ('sysreseval_de.qm', r'^Bewertung gestartet um \d\d:\d\d:\d\d, läuft seit \d+ s$'),
     ])
     def test_the_start_time_in_the_language_of_the_interface(self, wrapper, qm, pattern):
         translator = QTranslator()

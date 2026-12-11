@@ -33,7 +33,7 @@ from SRE import params
 from SRE.origin import engine_of_record, origin_of_record
 from SRE.utils import canonical_lab_name
 
-from .access import AccessError, device_shown, engine_of_info
+from .access import AccessError, device_shown, engine_of_info, told_of_evaluation
 from .exam import load_exam, view as exam_view, is_over as exam_is_over
 from .projectfiles import ProjectFiles, project_names, AUTO_EVAL_LOG_LIMIT, INFO_LIMIT, ORIGIN_LIMIT
 from ..config import MAX_DISPLAY
@@ -52,6 +52,10 @@ EVENT_EXAM = 'exam'             # the exam of the project ended, was changed or 
 #: A self-evaluation one of the students of a shared project ran, pushed to the pages of the
 #: others (the owner, the participants) with its table.
 EVENT_SELF_EVALUATION = 'self_evaluation'
+#: The evaluation started from a page (``POST eval``) that runs on the project, as the
+#: subscriber is told (``Project.evaluation_for``): ``{'evaluation': {'elapsed': <seconds>,
+#: 'by': {'login', 'fullname'}}}`` when it starts, ``{'evaluation': None}`` when it is over.
+EVENT_EVALUATION_RUNNING = 'evaluation_running'
 
 LOG_CHUNK = 1 << 18          # bytes of operations.log read per tick at most
 STATE_WRITE_INTERVAL = 60.0  # seconds between two writes of the state file of a project
@@ -77,6 +81,23 @@ def interval_seconds(value) -> int:
     if interval != interval or interval in (float('inf'), float('-inf')) or interval <= 0:
         return 0
     return int(interval)
+
+
+@dataclass(frozen=True, eq=False)
+class RunningEvaluation:
+    """An evaluation started from a page (``POST eval``), while it runs: who started it,
+    whether it is an instructor's evaluation of somebody else's project (*privileged*) and
+    when, on the monotonic clock.  Compared by identity: the end of an evaluation clears its
+    own record only."""
+    by: Identity
+    privileged: bool
+    started: float = field(default_factory=time.monotonic)
+
+    def to_json(self) -> dict:
+        """What a page is told.  The seconds it has run for, not a date: the page counts from
+        its own clock, which may differ from the clock of this host."""
+        return {'elapsed': round(max(0.0, time.monotonic() - self.started), 3),
+                'by': {'login': self.by.login, 'fullname': self.by.fullname}}
 
 
 @dataclass
@@ -120,6 +141,9 @@ class Project:
     owner_instructor: bool | None = None
     idle_timeout: float | None = None       # seconds, None: the default of the agent, 0: never
     next_eval_at: float | None = None
+    #: The evaluation started from a page that runs (``Agent.eval_post``), ``None`` otherwise:
+    #: in memory only.  The periodic evaluations and the one of a close are not there.
+    evaluation: RunningEvaluation | None = None
     closing: bool = False
     #: Created by this agent (a state file exists): the schedulers act on managed projects only;
     #: a project started by the Qt GUI on the same host is listed to its owner, nothing more.
@@ -246,6 +270,15 @@ class Project:
         if identity.spectator:
             sessions = [t for t in sessions if device_shown(self.info or {}, getattr(t, 'device', None), identity)]
         return [t.to_dict() for t in sorted(sessions, key=lambda t: getattr(t, 'created_at', 0.0))]
+
+    def evaluation_for(self, identity: Identity) -> dict | None:
+        """The evaluation started from a page that runs, as *identity* is told
+        (``RunningEvaluation.to_json``); ``None``: none runs, or one they are not told of
+        (``access.told_of_evaluation``: an instructor's evaluation of a student's project)."""
+        running = self.evaluation
+        if running is None or not told_of_evaluation(identity, privileged=running.privileged):
+            return None
+        return running.to_json()
 
     def touch(self):
         self.last_activity = time.monotonic()

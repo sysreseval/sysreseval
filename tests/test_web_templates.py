@@ -3423,6 +3423,121 @@ class TestSharedProjects:
         assert out['keys'] == ['a01\nx@@@l@@@alice', 'a02\ny@@@l@@@bob']
 
 
+# the evaluation that runs, as the Evaluation tab says it (evaluation_model.js)
+RUNNING_EVALUATION_RUNNER = """\
+// argv: {lang, catalog: the two messages in that language ({} for English), login}
+const input = JSON.parse(process.argv[2]);
+globalThis.document = {documentElement: {lang: input.lang}};
+globalThis.fetch = async () => ({ok: true, json: async () => input.catalog});
+const {init} = await import('./i18n.js');
+await init();
+const {clockTime, runningFrom, runningSeconds, nextTick, runningText} = await import('./evaluation_model.js');
+
+// times of the clock of the runtime, whatever its time zone
+const at = (h, m, s, ms = 0) => new Date(2026, 11, 11, h, m, s, ms).getTime();
+const start = at(14, 3, 22, 250);
+const alice = {login: 'alice', fullname: 'Alice A'};
+const running = {since: start, by: alice};
+const from = (evaluation) => {
+  const kept = runningFrom(evaluation, at(14, 3, 30));
+  return kept && [clockTime(new Date(kept.since)), kept.by];
+};
+process.stdout.write(JSON.stringify({
+  clock: [clockTime(new Date(2026, 0, 2, 3, 4, 5)), clockTime(new Date(2026, 0, 2, 0, 0, 0)),
+          clockTime(new Date(2026, 0, 2, 23, 59, 59))],
+  seconds: [0, 999, 1000, 12749, 12750, 125000, -5000].map((ms) => runningSeconds(running, start + ms)),
+  ticks: [0, 1, 999, 1000, 12600, -5000].map((ms) => nextTick(running, start + ms)),
+  texts: [
+    runningText(running, start, input.login),
+    runningText(running, start + 12999, input.login),
+    runningText({since: start, by: null}, start + 3000, input.login),
+    runningText({since: start, by: {login: '', fullname: ''}}, start + 3000, input.login),
+    runningText(running, start + 61000, 'bob'),
+    runningText({since: start, by: {login: 'dave', fullname: ''}}, start + 2000, input.login),
+  ],
+  from: [from({elapsed: 8, by: alice}), from({elapsed: 0.4, by: {login: 'bob'}}), from({elapsed: 'x', by: 5}),
+         from({elapsed: -3}), from({}), from(null), from(undefined), from('running'), from(7)],
+}));
+"""
+
+
+class TestRunningEvaluation:
+    """The evaluation that runs on a project in the Evaluation tab of the page: the pure helpers
+    of evaluation_model.js under the ``js`` runtime, in the three languages, and what the modules
+    rely on in each other."""
+
+    MESSAGES = ('Evaluation started at {time}, running for {n} s',
+                'Evaluation started at {time} by {name}, running for {n} s')
+
+    def catalog(self, lang: str) -> dict:
+        if lang == 'en':
+            return {}
+        import gettext
+        translation = gettext.translation('sreweb', localedir=str(ROOT / 'locale'), languages=[lang])
+        return {msgid: translation.gettext(msgid) for msgid in self.MESSAGES}
+
+    def run(self, tmp_path, js, lang: str) -> dict:
+        runner = js_project(tmp_path, RUNNING_EVALUATION_RUNNER, 'evaluation_model.js', 'i18n.js')
+        return json.loads(js.run(tmp_path, runner, json.dumps(
+            {'lang': lang, 'catalog': self.catalog(lang), 'login': 'alice'})))
+
+    def test_model(self, tmp_path, js):
+        out = self.run(tmp_path, js, 'en')
+        # 24 hours, two digits each: the time of the Qt GUI, never "2:03:22 PM"
+        assert out['clock'] == ['03:04:05', '00:00:00', '23:59:59']
+        # whole seconds, from 0; the next tick is where the count changes
+        assert out['seconds'] == [0, 0, 1, 12, 12, 125, 0]
+        assert out['ticks'] == [1000, 999, 1, 1000, 400, 1000]
+        assert out['texts'] == [
+            'Evaluation started at 14:03:22, running for 0 s',
+            'Evaluation started at 14:03:22, running for 12 s',
+            'Evaluation started at 14:03:22, running for 3 s',                 # the page's own click
+            'Evaluation started at 14:03:22, running for 3 s',                 # nobody named
+            'Evaluation started at 14:03:22 by Alice A, running for 61 s',     # somebody else's page
+            'Evaluation started at 14:03:22 by dave, running for 2 s',         # no full name: the login
+        ]
+        # what the agent says: the seconds it has run for, counted back on the clock of the page
+        alice = {'login': 'alice', 'fullname': 'Alice A'}
+        assert out['from'] == [['14:03:22', alice], ['14:03:29', {'login': 'bob', 'fullname': ''}],
+                               ['14:03:30', None], ['14:03:30', None], ['14:03:30', None],
+                               None, None, None, None]
+
+    @pytest.mark.parametrize('lang, alone, by', [
+        ('fr', 'Évaluation lancée à 14:03:22, en cours depuis 12 s',
+         'Évaluation lancée à 14:03:22 par Alice A, en cours depuis 61 s'),
+        ('de', 'Bewertung gestartet um 14:03:22, läuft seit 12 s',
+         'Bewertung gestartet um 14:03:22 von Alice A, läuft seit 61 s'),
+    ])
+    def test_model_in_the_language_of_the_page(self, tmp_path, js, lang, alone, by):
+        texts = self.run(tmp_path, js, lang)['texts']
+        assert texts[1] == alone and texts[4] == by
+
+    def test_wiring(self):
+        project = (JS / 'project.js').read_text(encoding='utf-8')
+        event = project[project.index("case 'evaluation_running':"):]
+        event = event[:event.index('break;')]
+        # every page of the project, a spectator's and a helper's included
+        assert 'applyRunningEvaluation(ev.evaluation);' in event
+        assert 'spectator' not in event and 'helper' not in event
+        # the project as it is fetched: the first time and after each reconnection of the events
+        load = project[project.index('async function load() {'):]
+        load = load[:load.index('\n}\n')]
+        assert 'applyRunningEvaluation(data.evaluation);' in load
+        assert load.index('applyProject(data.project);') < load.index('applyRunningEvaluation(')
+        assert 'onReconnect: () => {' in project and project.count('load().catch(') >= 1
+        apply = project[project.index('function applyRunningEvaluation('):]
+        apply = apply[:apply.index('\n}\n')]
+        assert "tab('evaluation').setRunning(evaluation || null);" in apply
+        evaluation = (JS / 'tabs' / 'evaluation.js').read_text(encoding='utf-8')
+        assert "import {runningFrom, runningText, nextTick} from '../evaluation_model.js';" in evaluation
+        # hidden, as in the Qt GUI: the button is never greyed any more
+        assert 'button.disabled' not in evaluation and 'button.hidden = spectator;' in evaluation
+        # one definition of the message: the tab words nothing of it by itself
+        assert 'Evaluation started at' not in evaluation.split("import * as api from '../api.js';")[1]
+        from sreweb.agent.registry import EVENT_EVALUATION_RUNNING
+        assert EVENT_EVALUATION_RUNNING == 'evaluation_running'
+
+
 # ---------------------------------------------------------------------------------------------
 # the theme of the pages
 # ---------------------------------------------------------------------------------------------

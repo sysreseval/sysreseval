@@ -1467,7 +1467,8 @@ ask again when they come back. `max_participants` (4) bounds the participants of
 A participant does what the owner does: they type in the terminals (the same shells, every
 keystroke seen by all), open new ones, answer the questions, apply the states, use the virtual
 desktop, and run the self-evaluation — the owner's: it counts on the cooldown and the counter of
-the owner, and its result is shown to everybody on the project. The answers file stays the
+the owner, and everybody on the project sees it run (who started it, since when, for how many
+seconds) and then its result. The answers file stays the
 owner's, with the owner's name. Two things stay the owner's alone: **closing** the project and
 **saving** it. Nobody sees anybody's mouse pointer: this is not the *Focus* of an instructor.
 
@@ -2892,7 +2893,14 @@ whose owner has not acted for a time (*Closing the projects nobody uses* above).
   at once.
 - **A project**: the tabs of the Qt GUI. The schema is drawn by the agent (graphviz) with the
   same options (lines, spacing, order, icons); the questions and the forms are the same; the
-  evaluation table has the same parts, subtotals, bonuses and colours; the terminals are
+  evaluation table has the same parts, subtotals, bonuses and colours, and from the click on
+  *Start evaluation* until a new evaluation is allowed the button is hidden as in the Qt GUI:
+  *Evaluation started at HH:MM:SS, running for N s* stands in its place while the evaluation
+  runs, its count of seconds going up, then the countdown of the lab. **Every open page of the
+  project shows the evaluation that runs**, not only the one that clicked: another page of the
+  same user, a page opened or reloaded meanwhile, and the pages of the other people on the
+  project, which name who started it (*Evaluation started at HH:MM:SS by Alice A, running for
+  N s*); the terminals are
   `xterm.js` terminals on `sre connect`: every Connect button of the Machines and Networks tabs
   opens a new one on its device in a **floating window** over the page (like the external xterm
   of the Qt GUI: `gw`, `gw (2)`, …; the window stays while the tabs change, is dragged by its
@@ -2945,8 +2953,9 @@ whose owner has not acted for a time (*Closing the projects nobody uses* above).
   accepted, the project opens in the browser of the student who asked. Their page is the
   owner's page without the *Close Project* and *Save Project* buttons, in its own colour
   (green), the owner named in the title; the terminals already open are joined when the
-  Terminals tab is shown, and a self-evaluation run by one shows its result, and the wait that
-  follows, on the pages of all. The project then has a card on the participant's Projects page
+  Terminals tab is shown, and a self-evaluation run by one shows on the pages of all: that it
+  runs, started by whom and for how many seconds, then its result and the wait that follows.
+  The project then has a card on the participant's Projects page
   (*Shared by …*, **Open** and **Leave**). When the participation ends — taken out, the sharing
   stopped, the project closed — the page says so and stops; the project goes on for the others.
 - **A presentation**: when an instructor presents a project to the class (*Present* below), the
@@ -2966,7 +2975,8 @@ whose owner has not acted for a time (*Closing the projects nobody uses* above).
   never at the same pixel, so that a student with another window size, font size or word wrap
   sees the pointer on the same word. The Evaluation tab shows the table of
   the instructor's page as it is (the letters of their own self-evaluation included), again
-  after each evaluation. The title bar of the presented project is coloured (lavender) and names the
+  after each evaluation, and, while a self-evaluation of the project runs, the same message as
+  the other pages in the place of the button. The title bar of the presented project is coloured (lavender) and names the
   instructor presenting it. The student's own page is untouched underneath, terminals included:
   when the presentation ends it is back as it was. Every page of the student is covered, a page
   opened in another tab while the presentation runs included.
@@ -3294,6 +3304,10 @@ What an instructor gets:
   the tooltip), shows each new one by itself (the periodic evaluations of the lab, the student's
   own, another instructor's: the agent tells the open pages) and *Start evaluation* runs a
   privileged `sre eval` (no cooldown, nothing counted on the student's side, the exo-eval marks);
+  while the student's self-evaluation runs the instructor's page says so in place of its button
+  (*Evaluation started at HH:MM:SS by …, running for N s*), whereas the instructor's own
+  evaluation is shown running on the instructors' pages alone, never on the student's, which
+  is not shown its result either;
   the states apply through the privileged path too. All this is for somebody else's project: on
   their own, an instructor is the student (see *Instructor mode* below).
 - **Focus student on project**: the toggle button of a student's project page (off by default)
