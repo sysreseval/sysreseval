@@ -60,6 +60,7 @@
     "voip.py": 46,
     "vrrp.py": 54,
     "vxlan-evpn.py": 130,
+    "web-attacks.py": 98,
     "web-hosting.py": 132,
     "wireguard.py": 42
   },
@@ -316,6 +317,10 @@
       "fr",
       "en"
     ],
+    "web-attacks.py": [
+      "en",
+      "fr"
+    ],
     "web-hosting.py": [
       "en",
       "fr"
@@ -514,6 +519,10 @@
   "nsm-forensics.py": {
     "en": "Network security monitoring and forensics: Zeek, a pcap investigation, Cowrie",
     "fr": "Supervision de sécurité et investigation réseau : Zeek, analyse de capture, Cowrie"
+  },
+  "web-attacks.py": {
+    "en": "Web application security: attacks and a WAF",
+    "fr": "Sécurité des applications web : attaques et WAF"
   },
   "aaa.py": {
     "en": "AAA: RADIUS, 802.1X, two-factor authentication and Kerberos",

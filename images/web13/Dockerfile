@@ -119,6 +119,24 @@ RUN apt-get update && apt-get install -y --no-install-recommends mariadb-backup 
  && rm -rf /tmp/* /var/lib/apt/lists/* /var/tmp/* \
  && mariadb-backup --version 2>&1 | grep -q "11\.8"
 
+# Since 1.41 (the web application security lab, lab/sre/_DRAFT_misc/web-attacks.py): ModSecurity
+# (the Apache WAF), the OWASP Core Rule Set and sqlmap, in a layer of its own so that a host that
+# built 1.40 reuses the layers above.  The security2 module is left DISABLED: the lab's students
+# enable and configure the WAF themselves (as the daemons of the other init13 images do not start by
+# themselves).  modsecurity-crs ships only its files; libapache2-mod-security2 ships
+# modsecurity.conf-recommended (not modsecurity.conf): the students copy it.
+RUN apt-get update && apt-get install -y --no-install-recommends \
+    libapache2-mod-security2 \
+    modsecurity-crs \
+    sqlmap \
+ && apt-get clean \
+ && rm -rf /tmp/* /var/lib/apt/lists/* /var/tmp/* \
+ && a2dismod security2 >/dev/null 2>&1 || true \
+ && test -f /etc/modsecurity/modsecurity.conf-recommended \
+ && test -f /usr/share/modsecurity-crs/owasp-crs.load \
+ && ! test -e /etc/apache2/mods-enabled/security2.load \
+ && sqlmap --version >/dev/null 2>&1
+
 # Since 1.40: the pool of the S103 server project (the first stage above), served by its `mirror`
 # machine; nothing of it is installed here.
 COPY --from=s103-pool /pool/ /srv/sre-debian/pool/

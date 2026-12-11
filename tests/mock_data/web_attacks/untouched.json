@@ -1,0 +1,68 @@
+{
+ "answers": {
+  "auto_eval_count": 0
+ },
+ "data": "{\"__type__\": \"srelab.Data\", \"data\": {\"app\": {\"version\": \"2.2.6\", \"admin_path\": \"backup-8b98\", \"listing_file\": \"newsletter-draft.txt\", \"db_name\": \"novashop\", \"db_user\": \"shop\", \"db_pass\": \"z1tysWxrcl46fK\", \"vault_user\": \"vault_ro\", \"vault_pass\": \"zwRgxoyMxIfhqR\", \"api_key\": \"nsk_d5f1b83db5657a8eff5227d4\", \"admin_secret\": \"dash_339c535b245cc09fb25b\", \"admin_token\": \"7bcfa3c50618220e2928b2bc6f7c35ae\", \"traversal_flag\": \"FLAG-440C6F0B09932812\", \"cmdi_token\": \"CMD-780F2E62B3945837\", \"victim_ip\": \"192.168.76.82\"}, \"backend\": {\"version\": \"2.3.5\", \"admin_path\": \"backup-e6a6\", \"listing_file\": \"promo-september.txt\", \"db_name\": \"novashop\", \"db_user\": \"shop\", \"db_pass\": \"Gfu2r6AkzHB5uU\", \"vault_user\": \"vault_ro\", \"vault_pass\": \"ltyI6qRObvbjUt\", \"api_key\": \"nsk_dea989142cbf9947fee451b7\", \"admin_secret\": \"dash_537d9b90a781fb325d94\", \"admin_token\": \"53e6225a2c41730d9c7143d0247bbfcd\", \"traversal_flag\": \"FLAG-0F5BE090372A2DCF\", \"cmdi_token\": \"CMD-FB08FAA678A72DDC\", \"victim_ip\": \"\"}, \"books\": [[1, \"The Paper Lighthouse\", \"Alice Martin\", 1800], [2, \"Database Design: SELECT, JOIN and ORDER BY in Practice\", \"Bruno Okafor\", 3900], [3, \"Northern Orchard\", \"Chloe Rossi\", 1500], [4, \"The Glass Archive\", \"Dmitri Ivanova\", 2600], [5, \"Salt and Letters\", \"Elena Garcia\", 2100], [6, \"Midnight Harbour\", \"Farid Haddad\", 1900]], \"users\": [[\"admin\", \"ReL6VkT5OzdqYp\"], [\"clerk\", \"bFZ0VOozEkrykS\"]], \"answers\": {\"version\": \"2.2.6\", \"robots_path\": \"backup-8b98\", \"db_password\": \"z1tysWxrcl46fK\", \"listing_file\": \"newsletter-draft.txt\", \"columns\": \"4\", \"secret_table\": \"secrets\", \"api_key\": \"nsk_d5f1b83db5657a8eff5227d4\", \"admin_secret\": \"dash_339c535b245cc09fb25b\", \"cookie_flag\": \"HttpOnly\", \"reflected_param\": \"q\", \"flag\": \"FLAG-440C6F0B09932812\", \"cmdi_token\": \"CMD-780F2E62B3945837\", \"detection_only\": \"DetectionOnly\"}, \"ips\": {\"attacker\": \"192.168.76.109/24\", \"app\": \"192.168.76.221/24\", \"waf\": \"192.168.76.90/24\", \"victim\": \"192.168.76.82/24\", \"probe\": \"192.168.76.16/24\"}, \"nets\": {\"lan\": \"192.168.76.0/24\"}, \"ips6\": {}, \"nets6\": {}, \"macs\": {}, \"__current_srelab_file\": \"/var/tmp/sre-stage-webattacks/lab/sre/_DRAFT_misc/web-attacks.py\"}}",
+ "outputs": {
+  "app 1": {
+   "cat /var/www/shop/book.php": [
+    "<?php\nrequire_once __DIR__ . '/db.php';\n$id = isset($_GET['id']) ? $_GET['id'] : '1';\n$sql = \"SELECT id, title, author, price FROM books WHERE id = \" . $id;\n$rows = db()->query($sql);\n$body = \"\";\nif ($rows) foreach ($rows as $r) {\n    $body .= \"<h2>\" . htmlspecialchars($r['title']) . \"</h2>\";\n    $body .= \"<p>by \" . htmlspecialchars($r['author']) . \" &mdash; \"\n           . htmlspecialchars((string)$r['price']) . \" cents</p>\";\n}\nif ($body === \"\") $body = \"<p>No such book.</p>\";\nlayout('Book', $body);\n",
+    0
+   ]
+  },
+  "attacker 1": {
+   "curl -s -S --max-time 6 --connect-to ::192.168.76.221:80 -X POST --data 'user=clerk&pass=bFZ0VOozEkrykS' -D - -o - -w '\\n===SRE_META %{http_version} %{time_total}\\n===SRE_CODE %{http_code}' http://shop.test/login.php 2>&1": [
+    "HTTP/1.1 200 OK\r\nDate: Fri, 11 Dec 2026 15:09:56 GMT\r\nServer: Apache/2.4.71 (Debian)\r\nSet-Cookie: shop_session=247eca5a9075f8576df4309f7e11b760; path=/\r\nX-App-Version: 2.2.6\r\nVary: Accept-Encoding\r\nContent-Length: 193\r\nContent-Type: text/html; charset=UTF-8\r\n\r\n<!doctype html>\n<html lang=\"en\"><head><meta charset=\"utf-8\"><title>Signed in - Novashop</title></head><body><h1>Novashop</h1>\n<p>Welcome back, clerk.</p>\n<!-- Novashop 2.2.6 -->\n</body></html>\n\n===SRE_META 1.1 0.005634\n===SRE_CODE 200",
+    0
+   ]
+  },
+  "probe 1": {
+   "curl -s -S --max-time 6 --connect-to ::192.168.76.221:80 -D - -o - -w '\\n===SRE_META %{http_version} %{time_total}\\n===SRE_CODE %{http_code}' 'http://shop.test/book.php?id=0%20UNION%20SELECT%201%2Cvalue%2C3%2C4%20FROM%20secrets--%20-' 2>&1": [
+    "HTTP/1.1 200 OK\r\nDate: Fri, 11 Dec 2026 15:09:56 GMT\r\nServer: Apache/2.4.71 (Debian)\r\nX-App-Version: 2.2.6\r\nVary: Accept-Encoding\r\nContent-Length: 225\r\nContent-Type: text/html; charset=UTF-8\r\n\r\n<!doctype html>\n<html lang=\"en\"><head><meta charset=\"utf-8\"><title>Book - Novashop</title></head><body><h1>Novashop</h1>\n<h2>nsk_d5f1b83db5657a8eff5227d4</h2><p>by 3 &mdash; 4 cents</p>\n<!-- Novashop 2.2.6 -->\n</body></html>\n\n===SRE_META 1.1 0.001722\n===SRE_CODE 200",
+    0
+   ],
+   "curl -s -S --max-time 6 --connect-to ::192.168.76.221:80 -D - -o - -w '\\n===SRE_META %{http_version} %{time_total}\\n===SRE_CODE %{http_code}' 'http://shop.test/book.php?id=1' 2>&1": [
+    "HTTP/1.1 200 OK\r\nDate: Fri, 11 Dec 2026 15:09:56 GMT\r\nServer: Apache/2.4.71 (Debian)\r\nX-App-Version: 2.2.6\r\nVary: Accept-Encoding\r\nContent-Length: 231\r\nContent-Type: text/html; charset=UTF-8\r\n\r\n<!doctype html>\n<html lang=\"en\"><head><meta charset=\"utf-8\"><title>Book - Novashop</title></head><body><h1>Novashop</h1>\n<h2>The Paper Lighthouse</h2><p>by Alice Martin &mdash; 1800 cents</p>\n<!-- Novashop 2.2.6 -->\n</body></html>\n\n===SRE_META 1.1 0.001638\n===SRE_CODE 200",
+    0
+   ],
+   "curl -s -S --max-time 6 --connect-to ::192.168.76.221:80 -D - -o - -w '\\n===SRE_META %{http_version} %{time_total}\\n===SRE_CODE %{http_code}' http://shop.test/comments.php 2>&1": [
+    "HTTP/1.1 200 OK\r\nDate: Fri, 11 Dec 2026 15:09:56 GMT\r\nServer: Apache/2.4.71 (Debian)\r\nX-App-Version: 2.2.6\r\nVary: Accept-Encoding\r\nContent-Length: 361\r\nContent-Type: text/html; charset=UTF-8\r\n\r\n<!doctype html>\n<html lang=\"en\"><head><meta charset=\"utf-8\"><title>Reviews - Novashop</title></head><body><h1>Novashop</h1>\n<form method=\"post\"><input name=\"name\" placeholder=\"name\"><input name=\"body\" placeholder=\"review\"><button>Post</button></form><hr><div class=\"review\"><b>store</b>: Great shop, fast delivery!</div>\n\n<!-- Novashop 2.2.6 -->\n</body></html>\n\n===SRE_META 1.1 0.002156\n===SRE_CODE 200",
+    0
+   ],
+   "curl -s -S --max-time 6 --connect-to ::192.168.76.221:80 -D - -o - -w '\\n===SRE_META %{http_version} %{time_total}\\n===SRE_CODE %{http_code}' http://shop.test/index.php 2>&1": [
+    "HTTP/1.1 200 OK\r\nDate: Fri, 11 Dec 2026 15:09:56 GMT\r\nServer: Apache/2.4.71 (Debian)\r\nX-App-Version: 2.2.6\r\nVary: Accept-Encoding\r\nContent-Length: 814\r\nContent-Type: text/html; charset=UTF-8\r\n\r\n<!doctype html>\n<html lang=\"en\"><head><meta charset=\"utf-8\"><title>Home - Novashop</title></head><body><h1>Novashop</h1>\n<p>Welcome to the Novashop online bookshop.</p><ul><li><a href=\"book.php?id=1\">The Paper Lighthouse</a> &mdash; Alice Martin</li><li><a href=\"book.php?id=2\">Database Design: SELECT, JOIN and ORDER BY in Practice</a> &mdash; Bruno Okafor</li><li><a href=\"book.php?id=3\">Northern Orchard</a> &mdash; Chloe Rossi</li><li><a href=\"book.php?id=4\">The Glass Archive</a> &mdash; Dmitri Ivanova</li><li><a href=\"book.php?id=5\">Salt and Letters</a> &mdash; Elena Garcia</li><li><a href=\"book.php?id=6\">Midnight Harbour</a> &mdash; Farid Haddad</li></ul><p><a href=\"search.php\">Search</a> | <a href=\"comments.php\">Reviews</a> | <a href=\"login.php\">Sign in</a></p>\n<!-- Novashop 2.2.6 -->\n</body></html>\n\n===SRE_META 1.1 0.003541\n===SRE_CODE 200",
+    0
+   ],
+   "curl -s -S --max-time 6 --connect-to ::192.168.76.90:80 -D - -o - -w '\\n===SRE_META %{http_version} %{time_total}\\n===SRE_CODE %{http_code}' 'http://shop.test/book.php?id=0%20UNION%20SELECT%201%2C2%2C3%2C4--%20-' 2>&1": [
+    "HTTP/1.1 200 OK\r\nDate: Fri, 11 Dec 2026 15:09:56 GMT\r\nServer: Apache/2.4.71 (Debian)\r\nX-App-Version: 2.3.5\r\nVary: Accept-Encoding\r\nContent-Length: 198\r\nContent-Type: text/html; charset=UTF-8\r\n\r\n<!doctype html>\n<html lang=\"en\"><head><meta charset=\"utf-8\"><title>Book - Novashop</title></head><body><h1>Novashop</h1>\n<h2>2</h2><p>by 3 &mdash; 4 cents</p>\n<!-- Novashop 2.3.5 -->\n</body></html>\n\n===SRE_META 1.1 0.002323\n===SRE_CODE 200",
+    0
+   ],
+   "curl -s -S --max-time 6 --connect-to ::192.168.76.90:80 -D - -o - -w '\\n===SRE_META %{http_version} %{time_total}\\n===SRE_CODE %{http_code}' 'http://shop.test/search.php?q=%3Cscript%3Ealert%281%29%3C/script%3E' 2>&1": [
+    "HTTP/1.1 200 OK\r\nDate: Fri, 11 Dec 2026 15:09:56 GMT\r\nServer: Apache/2.4.71 (Debian)\r\nX-App-Version: 2.3.5\r\nVary: Accept-Encoding\r\nContent-Length: 303\r\nContent-Type: text/html; charset=UTF-8\r\n\r\n<!doctype html>\n<html lang=\"en\"><head><meta charset=\"utf-8\"><title>Search - Novashop</title></head><body><h1>Novashop</h1>\n<form><input name=\"q\" value=\"<script>alert(1)</script>\"><button>Search</button></form><p>Results for <script>alert(1)</script>:</p><ul></ul>\n<!-- Novashop 2.3.5 -->\n</body></html>\n\n===SRE_META 1.1 0.001702\n===SRE_CODE 200",
+    0
+   ],
+   "curl -s -S --max-time 6 --connect-to ::192.168.76.90:80 -D - -o - -w '\\n===SRE_META %{http_version} %{time_total}\\n===SRE_CODE %{http_code}' 'http://shop.test/search.php?q=Database%20Design%3A%20SELECT%2C%20JOIN%20and%20ORDER%20BY%20in%20Practice' 2>&1": [
+    "HTTP/1.1 200 OK\r\nDate: Fri, 11 Dec 2026 15:09:56 GMT\r\nServer: Apache/2.4.71 (Debian)\r\nX-App-Version: 2.3.5\r\nVary: Accept-Encoding\r\nContent-Length: 452\r\nContent-Type: text/html; charset=UTF-8\r\n\r\n<!doctype html>\n<html lang=\"en\"><head><meta charset=\"utf-8\"><title>Search - Novashop</title></head><body><h1>Novashop</h1>\n<form><input name=\"q\" value=\"Database Design: SELECT, JOIN and ORDER BY in Practice\"><button>Search</button></form><p>Results for Database Design: SELECT, JOIN and ORDER BY in Practice:</p><ul><li><a href=\"book.php?id=2\">Database Design: SELECT, JOIN and ORDER BY in Practice</a></li></ul>\n<!-- Novashop 2.3.5 -->\n</body></html>\n\n===SRE_META 1.1 0.000891\n===SRE_CODE 200",
+    0
+   ],
+   "curl -s -S --max-time 6 --connect-to ::192.168.76.90:80 -D - -o - -w '\\n===SRE_META %{http_version} %{time_total}\\n===SRE_CODE %{http_code}' http://shop.test/index.php 2>&1": [
+    "HTTP/1.1 200 OK\r\nDate: Fri, 11 Dec 2026 15:09:56 GMT\r\nServer: Apache/2.4.71 (Debian)\r\nX-App-Version: 2.3.5\r\nVary: Accept-Encoding\r\nContent-Length: 814\r\nContent-Type: text/html; charset=UTF-8\r\n\r\n<!doctype html>\n<html lang=\"en\"><head><meta charset=\"utf-8\"><title>Home - Novashop</title></head><body><h1>Novashop</h1>\n<p>Welcome to the Novashop online bookshop.</p><ul><li><a href=\"book.php?id=1\">The Paper Lighthouse</a> &mdash; Alice Martin</li><li><a href=\"book.php?id=2\">Database Design: SELECT, JOIN and ORDER BY in Practice</a> &mdash; Bruno Okafor</li><li><a href=\"book.php?id=3\">Northern Orchard</a> &mdash; Chloe Rossi</li><li><a href=\"book.php?id=4\">The Glass Archive</a> &mdash; Dmitri Ivanova</li><li><a href=\"book.php?id=5\">Salt and Letters</a> &mdash; Elena Garcia</li><li><a href=\"book.php?id=6\">Midnight Harbour</a> &mdash; Farid Haddad</li></ul><p><a href=\"search.php\">Search</a> | <a href=\"comments.php\">Reviews</a> | <a href=\"login.php\">Sign in</a></p>\n<!-- Novashop 2.3.5 -->\n</body></html>\n\n===SRE_META 1.1 0.001738\n===SRE_CODE 200",
+    0
+   ],
+   "for i in $(seq 1 8); do curl -s -o /dev/null -w '%{http_code}\\n' --max-time 5 --connect-to '::192.168.76.221:' --data 'user=admin&pass=wrongx' 'http://shop.test/login.php'; done": [
+    "401\n401\n401\n401\n401\n401\n401\n401\n",
+    0
+   ]
+  },
+  "waf 1": {
+   "cat /etc/apache2/sites-enabled/*.conf /etc/apache2/mods-enabled/security2.conf /etc/modsecurity/*.conf 2>/dev/null": [
+    "<VirtualHost 127.0.0.1:8080>\n    ServerName shop.test\n    DocumentRoot /var/www/backend\n    <Directory /var/www/backend>\n        Options -Indexes\n        AllowOverride None\n        Require all granted\n    </Directory>\n    <Directory /var/www/backend/uploads>\n        Options +Indexes\n    </Directory>\n    ErrorLog /var/log/apache2/shop.test_error.log\n    CustomLog /var/log/apache2/shop.test_access.log combined\n</VirtualHost>\n<VirtualHost *:80>\n    ServerName shop.test\n    ProxyPreserveHost On\n    ProxyPass / http://127.0.0.1:8080/\n    ProxyPassReverse / http://127.0.0.1:8080/\n    # Students add the ModSecurity directives here (part 5).\n    ErrorLog /var/log/apache2/waf_error.log\n    CustomLog /var/log/apache2/waf_access.log combined\n</VirtualHost>\n",
+    1
+   ]
+  }
+ },
+ "total": [
+  0.0,
+  0.0
+ ]
+}

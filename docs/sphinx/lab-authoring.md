@@ -1892,6 +1892,41 @@ with `chain = f2b-forward` bans routed traffic, on every port of the jail's `pro
 ICMP still passes); `eve.json` lines are dated by the default detector. Example:
 `lab/sre/_DRAFT_misc/suricata-fail2ban.py`.
 
+### Web-attack helpers (from `/opt/sre/lib/web_attacks.py`)
+
+```python
+import web_attacks as wa
+from web_attacks import AppSpec, php_files, schema_sql, app_vhost, waf_proxy_vhost, bot_script
+from web_attacks import (sqli_union_url, sqli_probe_url, xss_probe_url, traversal_url, cmdi_url,
+                         modsec_blocked, reflects, sec_engine_state, crs_included, paranoia_level,
+                         audit_rule_ids, header_present, nosniff, set_cookie_flags,
+                         login_attempts_cmd, parse_status_lines)
+```
+
+The helpers of the web application security lab (`lab/sre/_DRAFT_misc/web-attacks.py`): a deliberately
+vulnerable PHP bookshop on MariaDB, a headless-Firefox victim bot, and the grader's readers.  HTTP
+requests themselves reuse `http_proxy.http_request()` / `HttpReply`.
+
+- **The application.** `AppSpec` holds everything that differs between two instances (the leaked
+  version, the robots path, the database password, the API key reached by the SQL injection, and —
+  in a **separate `vault` schema the SQL-injectable account cannot read** — the admin dashboard
+  secret and the admin session token stolen by the XSS).  `php_files(spec)` returns the PHP files
+  keyed by their path under the docroot (`book.php` concatenates its `id` into the query, `search.php`
+  reflects its `q`, `comments.php` stores a review raw, `view.php` reads a file by name, `tools.php`
+  passes a host to a shell, `config.php.bak` leaks the shop password, `robots.txt` the admin path).
+  `schema_sql(spec)` is the full database setup (two schemas, two accounts, the seed), run as root.
+  `app_vhost()` / `waf_proxy_vhost()` build the Apache virtual hosts; `bot_script()` the victim loop.
+- **The attack payloads.** `sqli_union_url(path, columns, table, column)`, `sqli_probe_url()`,
+  `xss_probe_url()`, `traversal_url(target=…)`, `cmdi_url(read=…)` build the URLs the grader sends.
+- **The WAF and the hardening.** `modsec_blocked(reply)` (a 403 from ModSecurity), `reflects(reply,
+  needle)` (an XSS payload served unescaped), `sec_engine_state(conf)` / `crs_included(conf)` /
+  `paranoia_level(conf)` read the ModSecurity configuration, `audit_rule_ids(log)` the rules that
+  fired; `header_present(reply, name)` / `nosniff(reply)` / `set_cookie_flags(reply)` the security
+  headers and the session-cookie flags; `login_attempts_cmd(server, ip, attempts)` +
+  `parse_status_lines(out)` fire a burst of logins to see the rate limit (429).
+
+Example: `lab/sre/_DRAFT_misc/web-attacks.py`.
+
 ### Zeek and Cowrie helpers (from `/opt/sre/lib/zeek.py`, `/opt/sre/lib/cowrie.py` and `/opt/sre/lib/incident_pcap.py`)
 
 ```python
