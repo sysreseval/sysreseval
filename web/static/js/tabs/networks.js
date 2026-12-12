@@ -2,7 +2,8 @@
 // Manageable switch; red when a manageable switch is closed to the students) and, for a
 // manageable switch open to the students, a Connect button opening its management console in a
 // floating window over the page (in a debug project a closed switch gets an orange button all
-// the same, like the Qt view).
+// the same, like the Qt view).  A cable-hub (Type: Cable) is listed for a debug project only: a
+// student sees a line of the schema, no network; its name is drawn like the hidden devices.
 
 import {el, clear} from '../ui.js';
 import {_} from '../i18n.js';
@@ -12,6 +13,7 @@ import {withoutRows} from '../pointer_model.js';
 const ROWS_PATH = [0, 1];     // the rows from the pane: the table, its tbody
 const MODE_MANAGED = 'managed';
 const MODE_SWITCH = 'switch';
+const MODE_CABLE_HUB = 'cable-hub';
 
 function modeLabel(mode) {
   if (mode === MODE_MANAGED) {
@@ -20,13 +22,18 @@ function modeLabel(mode) {
   if (mode === MODE_SWITCH) {
     return _('Switch');
   }
+  if (mode === MODE_CABLE_HUB) {
+    return _('Cable');
+  }
   return _('Hub');
 }
 
 export function createNetworksTab(ctx) {
   const table = el('table', {class: 'grid networks'});
   const pane = el('div', {class: 'pane'}, table);
-  let hiddenRows = [];        // the rows of the networks only hidden machines use (a debug project)
+  // the rows of the networks the students are not shown (a debug project): those only hidden
+  // machines use, and the cable-hubs
+  let hiddenRows = [];
 
   function render(project) {
     clear(table);
@@ -46,7 +53,7 @@ export function createNetworksTab(ctx) {
       }
       const name = el('td', {}, network.name);
       if (network.hidden) {
-        name.className = 'hidden-device';      // like the hidden machines that alone use it
+        name.className = 'hidden-device';      // like the hidden machines: the students do not see it
       }
       body.append(el('tr', {}, name, type, connection));
     }

@@ -214,7 +214,8 @@ class ProjectWidget(QWidget):
                     host_network_exploded=self.info.get("host_network_exploded", False),
                     host_network_edge_relative_length=float(self.info.get("host_network_edge_relative_length", 1.0)),
                     schema_splines=self.info.get("schema_splines", "curved"),
-                    schema_overlap=self.info.get("schema_overlap", "prism"))
+                    schema_overlap=self.info.get("schema_overlap", "prism"),
+                    cable_networks=set(self.info.get(params.info_cable_networks_keyword, []) or []))
 
     def set_word_wrap(self, checked: bool):
         self._info_view.set_word_wrap(checked)

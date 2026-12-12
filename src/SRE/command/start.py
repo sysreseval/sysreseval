@@ -472,7 +472,7 @@ def quit_if_no_switch_modes(net_scheme, error):
     if net_scheme is None or not net_scheme.engine.is_network_plugin_error(error):
         return
     switches = [net.name for net in net_scheme.get_networks()
-                if net.net_adapters and net.mode != params.network_mode_hub]
+                if net.net_adapters and not net.is_hub()]
     if not switches:
         return
     error_quit(f"{error}\n"

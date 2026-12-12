@@ -285,6 +285,29 @@ class TestInfoLab:
         assert lab2.switches == lab.switches
         assert lab2.switches[1].allow_connection is True
 
+    def test_cable_networks_default_to_none(self):
+        lab = _make_info_lab()
+        assert lab.cable_networks == []
+        assert json.loads(lab.to_json())[params.info_cable_networks_keyword] == []
+        assert params.info_cable_networks_keyword == 'cable_networks'
+
+    def test_cable_networks_absent_in_old_json(self):
+        d = json.loads(_make_info_lab().to_json())
+        del d['cable_networks']
+        assert InfoLab.from_json(json.dumps(d)).cable_networks == []
+        d['cable_networks'] = None
+        assert InfoLab.from_json(json.dumps(d)).cable_networks == []
+
+    def test_cable_networks_roundtrip(self):
+        lab = _make_info_lab()
+        lab.cable_networks = ['back', 'wan']
+        lab.switches = [InfoSwitch(name='wan', mode='cable-hub')]
+        assert json.loads(lab.to_json())['cable_networks'] == ['back', 'wan']
+        lab2 = InfoLab.from_json(lab.to_json())
+        assert lab2.cable_networks == ['back', 'wan'] and lab2.switches == lab.switches
+        # each info has its own list
+        assert _make_info_lab().cable_networks is not _make_info_lab().cable_networks
+
 
 # ---------------------------------------------------------------------------
 # Question hashes and instructor() fragments

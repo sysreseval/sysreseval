@@ -889,6 +889,16 @@ class NetScheme0:
                 _iface_counter[mname] = max(_iface_counter.get(mname, 0), iface) + 1
                 NetAdapter(network=net, machine=machine, interface=iface, mac=mac)
 
+        # a cable-hub is drawn as a line between its two visible machines (a network nothing is
+        # plugged into is left alone, as everywhere else)
+        for net in list(self.get_networks()):
+            if net.is_cable() and net.net_adapters:
+                visible = [m for m in net.get_machines() if not m.hidden]
+                if len(visible) != 2:
+                    raise ValueError(f"network '{net.name}': a {params.network_mode_cable_hub} joins two "
+                                     f"visible machines, {len(visible)} "
+                                     f"{'is' if len(visible) == 1 else 'are'} plugged into it")
+
         # VLANs of the ports of the managed switches (`vlans` of their _network_specs entry)
         for net in list(self.get_networks()):
             for mname, spec in net.vlans.items():
@@ -1355,9 +1365,9 @@ class NetScheme0:
         lab = engine.new_lab(self.running_lab_name)
         # Type of switch of the networks.  Nothing is said about a hub, so that a lab with hubs
         # only makes the same Kathara calls as before (it also runs with a Kathara or a network
-        # plugin that knows no switch mode).
+        # plugin that knows no switch mode).  A cable-hub is a hub for the engine.
         for net in self.get_networks():
-            if net.mode == params.network_mode_hub or not net.net_adapters:
+            if net.is_hub() or not net.net_adapters:
                 continue
             try:
                 engine.set_network_mode(lab, net.name, net.mode)
@@ -1557,8 +1567,10 @@ class Network:
 
     * ``color`` / ``shape``: display hints of the schema.
     * ``mode``: the type of switch the machines are plugged into: ``'hub'`` (default, every frame
-      goes to every machine), ``'switch'`` (it learns the MAC addresses) or ``'managed'`` (a
-      switch with VLANs and a management console).
+      goes to every machine), ``'switch'`` (it learns the MAC addresses), ``'managed'`` (a
+      switch with VLANs and a management console) or ``'cable-hub'`` (a hub with exactly two
+      visible machines and any number of hidden ones, drawn for the students as one line
+      between the two machines).
     * ``allow_connection``: students may open the console of a managed switch (``sre connect``,
       *Connect* button of the Networks tab).  ``True`` by default.
     * ``vlans``: ports of a managed switch, by machine: ``{'pc1': 10}`` (access port),
@@ -1584,6 +1596,15 @@ class Network:
 
     def is_managed(self) -> bool:
         return self.mode == params.network_mode_managed
+
+    def is_hub(self) -> bool:
+        """Whether the machines share a hub (a plain one or a cable-hub): the engine is told
+        nothing about such a network."""
+        return self.mode in params.hub_network_modes
+
+    def is_cable(self) -> bool:
+        """Whether the network is a cable-hub: a hub the students see as a cable."""
+        return self.mode == params.network_mode_cable_hub
 
     def get_machines(self):
         for m in self.net_adapters.keys():
@@ -2342,11 +2363,13 @@ class Grade0:
             for net in m.net_adapters
             if net.shape
         }
-        # the networks a student sees (every network of a debug project), as switches
+        # the networks a student sees (every network of a debug project), as switches; a
+        # cable-hub is no network for a student: a line of the schema, named in cable_networks
         visible_networks = (self.net_scheme.get_networks() if debug_project
                             else self.net_scheme.get_visible_networks())
         info_switches = [InfoSwitch(name=net.name, mode=net.mode, allow_connection=bool(net.allow_connection))
-                         for net in visible_networks if net.net_adapters]
+                         for net in visible_networks if net.net_adapters and (debug_project or not net.is_cable())]
+        cable_networks = sorted({net.name for m in visible_machines for net in m.net_adapters if net.is_cable()})
 
         module_rvlab = sys.modules[params.srelab_py_name.removesuffix(".py")]
         default_language = getattr(module_rvlab, 'default_language', 'en')
@@ -2484,7 +2507,8 @@ class Grade0:
                        host_network_edge_relative_length=host_network_edge_relative_length,
                        schema_splines=schema_splines,
                        schema_overlap=schema_overlap,
-                       switches=info_switches)
+                       switches=info_switches,
+                       cable_networks=cable_networks)
 
         info_json = info.to_json()
         info_filename = params.info_filename(self.net_scheme.running_lab_name)

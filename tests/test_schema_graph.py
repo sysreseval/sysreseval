@@ -566,6 +566,202 @@ class TestAdapters:
 
 
 # ---------------------------------------------------------------------------
+# a cable-hub: a hub drawn as one line between its two machines
+# ---------------------------------------------------------------------------
+
+# two routers on the cable-hub 'wan' a hidden probe listens on, a client behind each on a plain hub
+CABLE = [_machine("pc1", ["lan1"]), _machine("r1", ["lan1", "wan"]), _machine("r2", ["wan", "lan2"]),
+         _machine("pc2", ["lan2"]), _machine("probe", ["wan"], hidden=True, allow_connection=False)]
+CABLE_VISIBLE = CABLE[:4]
+CABLE_LINE = "headlabel=eth0 taillabel=eth1 weight=2"       # r1 (eth1) -- r2 (eth0)
+
+
+def _cable(machines=None, **kwargs):
+    """The graph of *machines* (CABLE by default) with 'wan' declared a cable-hub."""
+    return _graph(CABLE if machines is None else machines, cable_networks=["wan"], **kwargs)
+
+
+def _exact(g, head: str) -> str:
+    """The attributes of a statement, whole (``_attrs`` keeps the end of the line)."""
+    return _attrs(g, head).strip().removesuffix("]")
+
+
+def _statements(g) -> list:
+    """What each node or edge statement of the DOT source is about: `wan`, `r1 -- wan`."""
+    return [m.group(1) for line in g.body for m in [re.match(r"\t(\w+(?: -- \w+)?) \[", line)] if m]
+
+
+class CableLabScheme(NetScheme0):
+    _machine_specs = {'pc1': {}, 'r1': {}, 'r2': {}, 'probe': {'hidden': True}}
+    _network_specs = {'wan': {'mode': 'cable-hub', 'color': 'blue'}, 'lan1': {'color': 'lightyellow'}}
+    _topology = {'lan1': ['pc1', 'r1'], 'wan': ['r1', 'r2', 'probe']}
+
+    def __init__(self):
+        super().__init__(data=MockData(), running_lab_name=RUNNING_LAB)
+
+
+class TestCableHub:
+    def test_the_key_of_info_json(self):
+        assert params.info_cable_networks_keyword == "cable_networks"
+        assert topology_from_info({"machines": CABLE, "cable_networks": ["wan"]}).cable_networks == {"wan"}
+        for nothing in ({}, {"cable_networks": []}, {"cable_networks": None}):
+            assert topology_from_info({"machines": CABLE, **nothing}).cable_networks == set()
+
+    @pytest.mark.parametrize("use_icons", [False, True])
+    def test_one_line_between_the_two_machines_and_no_node(self, use_icons):
+        g = _cable(use_icons=use_icons)
+        assert not _mentions(g, "wan") and not _mentions(g, "probe")
+        assert _exact(g, "r1 -- r2") == CABLE_LINE
+        assert _node_order(g) == ["lan1", "lan2", "pc1", "r1", "r2", "pc2"]
+        assert _edge_order(g) == ["pc1 -- lan1", "r1 -- lan1", "r1 -- r2", "r2 -- lan2", "pc2 -- lan2"]
+
+    @pytest.mark.parametrize("use_icons", [False, True])
+    @pytest.mark.parametrize("dark", [False, True])
+    def test_nothing_else_of_the_drawing_moves(self, use_icons, dark):
+        """Against the same machines on a plain hub: the node of the hub and its two links go,
+        the line comes, every other statement is the same."""
+        hub = _graph(CABLE, use_icons=use_icons, dark=dark)
+        cable = _cable(use_icons=use_icons, dark=dark)
+        gone = [line for line in hub.body if line not in cable.body]
+        come = [line for line in cable.body if line not in hub.body]
+        assert [re.match(r"\t(\w+(?: -- \w+)?) \[", line).group(1) for line in gone] == ["wan", "r1 -- wan", "r2 -- wan"]
+        assert come == [f"\tr1 -- r2 [{CABLE_LINE}]\n"]
+        assert [line for line in hub.body if line not in gone] == [line for line in cable.body if line not in come]
+
+    @pytest.mark.parametrize("use_icons", [False, True])
+    @pytest.mark.parametrize("include_hidden", [False, True])
+    @pytest.mark.parametrize("names", [[], None, ["elsewhere"], ["lan"]])
+    def test_without_a_cable_hub_the_source_is_the_one_of_before(self, use_icons, include_hidden, names):
+        """No cable-hub, or one among networks nobody shown is on: byte for byte the same source.
+        (MACHINES has a lan with one visible machine: a cable-hub without its two ends.)"""
+        for machines in (CABLE, GATEWAY):
+            before = build_graph(SchemaTopology(machines=topology_from_info({"machines": machines}).machines),
+                                 use_icons=use_icons, include_hidden=include_hidden)
+            if names == ["lan"] and machines is CABLE:
+                continue
+            g = _graph(machines, cable_networks=names, use_icons=use_icons, include_hidden=include_hidden)
+            assert g.source == before.source
+
+    def test_the_colour_of_the_network_is_the_colour_of_the_line(self):
+        g = _cable(network_colors={"wan": "blue", "lan1": "lightyellow"})
+        assert _exact(g, "r1 -- r2") == "color=blue " + CABLE_LINE
+        assert "fillcolor=lightyellow" in _attrs(g, "lan1")
+        assert HIDDEN_COLOR not in g.source
+
+    def test_the_shape_of_the_network_has_nothing_to_draw(self):
+        g = _cable(network_shapes={"wan": "hexagon"})
+        assert g.source == _cable().source and "hexagon" not in g.source
+
+    @pytest.mark.parametrize("use_icons", [False, True])
+    def test_full_schema_draws_the_hub_a_hidden_machine_is_on(self, use_icons):
+        g = _cable(use_icons=use_icons, include_hidden=True)
+        assert "r1 -- r2" not in _edge_order(g)
+        assert _edge_order(g) == ["pc1 -- lan1", "r1 -- lan1", "r1 -- wan", "r2 -- wan", "r2 -- lan2",
+                                  "pc2 -- lan2", "probe -- wan"]
+        # the hub and what is plugged into it by the grading are what the students do not know of
+        assert _red_label(g, "wan") and _red_label(g, "probe") and _red_line(g, "probe -- wan")
+        for link in ("r1 -- wan", "r2 -- wan"):
+            assert _exact(g, link) in ("taillabel=eth1 weight=2", "taillabel=eth0 weight=2")
+        assert not _red_label(g, "lan1") and not _red_label(g, "r1")
+        # but for its red name the hub is drawn as the hub of a plain network, and so is the rest
+        hub = _graph(CABLE, use_icons=use_icons, include_hidden=True)
+        assert _exact(g, "wan").replace(f" fontcolor={HIDDEN_COLOR}", "") == _exact(hub, "wan")
+        assert [line for line in g.body if not line.startswith("\twan [")] == \
+               [line for line in hub.body if not line.startswith("\twan [")]
+
+    def test_full_schema_with_the_hidden_machines_elsewhere_draws_the_line(self):
+        machines = CABLE_VISIBLE + [_machine("probe", ["lan1", "back"], hidden=True)]
+        g = _cable(machines, include_hidden=True)
+        assert _exact(g, "r1 -- r2") == CABLE_LINE and not _mentions(g, "wan")
+        assert _red_line(g, "probe -- lan1") and _red_label(g, "back") and not _red_label(g, "lan1")
+
+    def test_the_schema_of_a_debug_project_draws_the_line(self):
+        """Its info.json lists the hidden machines; the Schema tab (and the PDF) leave them out."""
+        assert _cable(include_hidden=False).source == _cable(CABLE_VISIBLE).source
+        assert _cable(CABLE_VISIBLE, include_hidden=True).source == _cable(CABLE_VISIBLE).source
+
+    @pytest.mark.parametrize("machines", [
+        [_machine("pc1", ["lan1"]), _machine("r1", ["lan1", "wan"])],                # one end
+        CABLE_VISIBLE + [_machine("r3", ["wan"])],                                  # three
+        [_machine("r1", ["wan", "wan"])],                                           # one machine twice
+    ], ids=["one end", "three ends", "one machine twice"])
+    @pytest.mark.parametrize("include_hidden", [False, True])
+    def test_a_cable_hub_without_its_two_ends_is_drawn_as_the_hub(self, machines, include_hidden):
+        g = _cable(machines, include_hidden=include_hidden)
+        assert "wan" in _node_order(g) and not _red_label(g, "wan")
+        assert g.source == _graph(machines, include_hidden=include_hidden).source
+
+    def test_dark(self):
+        g = _cable(dark=True)
+        assert _exact(g, "r1 -- r2") == CABLE_LINE and not _mentions(g, "wan")
+        assert _exact(_cable(dark=True, network_colors={"wan": "blue"}), "r1 -- r2") == "color=blue " + CABLE_LINE
+        full = _cable(dark=True, include_hidden=True, use_icons=True)
+        assert f"fontcolor={_quoted(DARK_HIDDEN)}" in _attrs(full, "wan")
+        assert f"color={_quoted(DARK_HIDDEN)}" in _attrs(full, "probe -- wan")
+        assert DARK_HIDDEN not in _attrs(full, "r1 -- wan")
+
+    def test_the_tail_is_the_first_machine_of_the_topology(self):
+        """Whatever the order of the nodes, the line is the same statement (the layout of neato
+        follows the node order, not the labels of the ends)."""
+        machines = [CABLE[2], CABLE[1], CABLE[0], CABLE[3]]       # r2 before r1
+        line = "headlabel=eth1 taillabel=eth0 weight=2"
+        for kwargs in ({}, {"sort_machines": True}, {"reverse": True}, {"random_seed": 7}):
+            g = _cable(machines, **kwargs)
+            assert _exact(g, "r2 -- r1") == line, kwargs
+            assert "r1 -- r2" not in _edge_order(g)
+
+    def test_two_cables_between_the_same_machines(self):
+        machines = [_machine("r1", ["wan", "back"]), _machine("r2", ["back", "wan"])]
+        g = _graph(machines, cable_networks=["wan", "back"])
+        assert _node_order(g) == ["r1", "r2"]
+        assert [line.strip() for line in g.body if " -- " in line] == [
+            "r1 -- r2 [headlabel=eth1 taillabel=eth0 weight=2]",          # wan
+            "r1 -- r2 [headlabel=eth0 taillabel=eth1 weight=2]"]          # back
+
+    def test_a_bridged_end_keeps_its_host_network_link(self):
+        machines = [_machine("r1", ["wan"], bridged=True), _machine("r2", ["wan"])]
+        g = _cable(machines, show_nat_network=True, nat_network_name="Internet")
+        assert _statements(g) == ["r1", "r2", "Internet", "r1 -- r2", "r1 -- Internet"]
+
+    def test_the_net_scheme_names_its_cable_hubs(self):
+        topo = topology_from_net_scheme(CableLabScheme())
+        assert topo.cable_networks == {"wan"}
+        assert topo.network_colors == {"wan": "blue", "lan1": "lightyellow"}
+        assert topology_from_net_scheme(LabScheme()).cable_networks == set()
+
+    @pytest.mark.parametrize("use_icons", [False, True])
+    @pytest.mark.parametrize("include_hidden", [False, True])
+    def test_the_same_graph_from_the_info_and_from_the_net_scheme(self, use_icons, include_hidden):
+        scheme = CableLabScheme()
+        info = {**_info_of(scheme, debug_project=include_hidden), params.info_cable_networks_keyword: ["wan"]}
+        if include_hidden:
+            assert topology_from_info(info) == topology_from_net_scheme(scheme, **OPTIONS)
+        from_info = build_graph(topology_from_info(info), use_icons=use_icons, include_hidden=include_hidden)
+        from_scheme = build_graph(topology_from_net_scheme(scheme, **OPTIONS), use_icons=use_icons,
+                                  include_hidden=include_hidden)
+        assert from_info.source == from_scheme.source
+        assert ("r1 -- r2" in _edge_order(from_info)) == (not include_hidden)
+        assert ("wan" in _node_order(from_info)) == include_hidden
+
+    def test_the_export_draws_the_line(self):
+        from SRE.command.export import _build_schema_graph
+        g = _build_schema_graph(CableLabScheme(), True, True, False, None, "+30", icon=lambda p: p + ".png")
+        assert _statements(g) == ["lan1", "pc1", "r1", "r2", "pc1 -- lan1", "r1 -- lan1", "r1 -- r2"]
+        assert _exact(g, "r1 -- r2") == "color=blue " + CABLE_LINE
+
+    @NEEDS_NEATO
+    def test_rendered(self):
+        info = {"machines": CABLE, params.info_cable_networks_keyword: ["wan"]}
+        svg = render_schema_svg(info, use_icons=False)
+        assert "<title>r1&#45;&#45;r2</title>" in svg and "wan" not in svg and "probe" not in svg
+        assert svg.count(">eth0<") == 4 and svg.count(">eth1<") == 2      # an interface name at each end
+        full = render_schema_svg(info, use_icons=False, include_hidden=True)
+        assert "<title>wan</title>" in full and "<title>probe&#45;&#45;wan</title>" in full
+        assert "r1&#45;&#45;r2" not in full and HIDDEN_COLOR in full
+        assert render_schema_pdf(info, use_icons=False).startswith(b"%PDF")
+
+
+# ---------------------------------------------------------------------------
 # the icons of the SVG for a browser
 # ---------------------------------------------------------------------------
 

@@ -170,14 +170,28 @@ def hidden_networks(info: dict) -> set:
     return of_hidden - of_visible
 
 
+def cable_hubs(info: dict) -> set:
+    """The names of the cable-hubs among the networks info.json lists.  It lists them for a debug
+    project only: to a student such a network is a line of the schema between two machines
+    (``SRE.schema_graph``), not a network."""
+    return {s.get('name') for s in info.get('switches', []) or []
+            if s.get('mode') == params.network_mode_cable_hub}
+
+
+def networks_students_do_not_see(info: dict) -> set:
+    """The names of the networks of info.json a student is not shown: those only hidden machines
+    use, and the cable-hubs.  Who sees them (an instructor on a debug project) has them marked."""
+    return hidden_networks(info) | cable_hubs(info)
+
+
 def visible_switches(info: dict, identity: Identity) -> list:
     """The networks a user may see: every one of info.json but, for who does not see the hidden
-    machines, those only hidden machines use."""
+    machines, those a student is not shown (:func:`networks_students_do_not_see`)."""
     switches = list(info.get('switches', []) or [])
     if sees_hidden(identity):
         return switches
-    hidden = hidden_networks(info)
-    return [s for s in switches if s.get('name') not in hidden]
+    unseen = networks_students_do_not_see(info)
+    return [s for s in switches if s.get('name') not in unseen]
 
 
 def device_shown(info: dict, device: str, identity: Identity) -> bool:

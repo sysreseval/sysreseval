@@ -376,3 +376,42 @@ class TestALabStartedFromTheWebSiteOnly:
         assert f"FAIL  disable_local_run = {eval(value)!r}: True or False is expected" in captured.out
         assert "the disable_local_run attribute of the lab is not a boolean" in captured.err
         assert "All checks passed." not in captured.out
+
+
+_TOPOLOGY = ("    _machine_specs = {'router': {}, 'client': {}}\n"
+             "    _network_specs = {'lan': {}}\n"
+             "    _topology = {'lan': ['router', 'client']}\n")
+
+
+def _with_topology(machine_specs, network_specs, topology):
+    def transform(text):
+        assert text.count(_TOPOLOGY) == 1
+        return text.replace(_TOPOLOGY, f"    _machine_specs = {machine_specs!r}\n"
+                                       f"    _network_specs = {network_specs!r}\n"
+                                       f"    _topology = {topology!r}\n")
+    return transform
+
+
+class TestACableHub:
+    """`sre check` on a lab with a cable-hub: the mode is printed, and a cable-hub that does not
+    join two visible machines stops the check at the NetScheme."""
+
+    def test_the_mode_is_printed(self, check_env, capsys):
+        check_env('cable.py', _with_topology(
+            {'router': {}, 'client': {}, 'probe': {'hidden': True}},
+            {'lan': {'mode': 'cable-hub'}}, {'lan': ['router', 'client', 'probe'], 'back': ['router', 'probe']}))
+        action_check()
+        out = capsys.readouterr().out
+        assert "network: lan  mode: cable-hub\n" in out and "network: back\n" in out
+        assert "3 machine(s), 2 network(s)" in out
+
+    @pytest.mark.parametrize('machines, said', [
+        (['router', 'client', 'third'], "3 are"), (['router'], "1 is"), (['router', 'probe'], "1 is")])
+    def test_another_number_of_visible_machines_fails(self, check_env, capsys, machines, said):
+        check_env('badcable.py', _with_topology(
+            {'router': {}, 'client': {}, 'third': {}, 'probe': {'hidden': True}},
+            {'lan': {'mode': 'cable-hub'}}, {'lan': machines, 'back': ['router', 'client', 'third', 'probe']}))
+        with pytest.raises(ValueError) as error:
+            action_check()
+        assert str(error.value) == f"network 'lan': a cable-hub joins two visible machines, {said} plugged into it"
+        assert "FAIL  NetScheme() raised an exception" in capsys.readouterr().out

@@ -1,12 +1,13 @@
 # Hubs, switches and VLANs
 
-Every network of a lab connects its machines through one of three kinds of equipment. The lab chooses the kind per network; a network the lab says nothing about is a hub, as all networks were before this choice existed.
+Every network of a lab connects its machines through one of three kinds of equipment: a hub, a switch or a manageable switch. The lab chooses the kind per network; a network the lab says nothing about is a hub, as all networks were before this choice existed. A hub between two machines can also be shown to the students as a cable (the last row of the table).
 
 | Kind | `mode` in the lab | Name in the GUI | What it does |
 |------|-------------------|-----------------|--------------|
 | Hub | `'hub'` (default) | *Hub* | Every frame is sent to every machine of the network: any machine can capture the traffic of the others (`tcpdump`, Wireshark). |
 | Switch | `'switch'` | *Switch* | The switch learns the MAC addresses and sends a frame to its destination only: a machine sees its own traffic and the broadcasts. No configuration, no console. |
 | Manageable switch | `'managed'` | *Manageable switch* | A switch with VLANs (access and trunk ports) and a management console, which the students may open unless the lab closes it. |
+| Cable | `'cable-hub'` | none for the students (*Cable* in a debug project) | A hub between exactly two machines the students see, drawn on the schema as a line between them and not listed as a network. The hidden machines of the grading may be plugged into it too. See [A cable between two machines](#a-cable-between-two-machines). |
 
 This page describes the feature as a whole. The reference tables of the lab API are in the [Lab Authoring Guide](lab-authoring.md#network-parameters), the commands in the [CLI Reference](cli.md), and the plugin a host needs for switches in [Installation](installation.md#network-plugin-for-the-switch-types).
 
@@ -26,9 +27,9 @@ A project always shows a **Networks** tab, after **Machines**, whatever the type
 
 The **Terminals** tab also holds one embedded terminal per manageable switch the students may use, next to those of the machines.
 
-A network that only connects hidden machines is not listed.
+A network that only connects hidden machines is not listed, and neither is a cable (`'cable-hub'`): to the students it is a line of the schema, not a network.
 
-In a debug project (`sre start --debug-project`) every network is listed, and the manageable switches the lab closed to the students can be used all the same: their type stays red, but they get an orange *Connect* button in the Networks tab and a terminal in the Terminals tab, whose title is orange like the title of a machine the students cannot connect to.
+In a debug project (`sre start --debug-project`) every network is listed — a cable with the type *Cable* and no button — and the manageable switches the lab closed to the students can be used all the same: their type stays red, but they get an orange *Connect* button in the Networks tab and a terminal in the Terminals tab, whose title is orange like the title of a machine the students cannot connect to.
 
 ### The console of a manageable switch
 
@@ -101,7 +102,7 @@ class NetScheme(NetScheme0):
 
 | Key | Default | Meaning |
 |-----|---------|---------|
-| `mode` | `'hub'` | `'hub'`, `'switch'` or `'managed'`. |
+| `mode` | `'hub'` | `'hub'`, `'switch'`, `'managed'` or `'cable-hub'` (see [A cable between two machines](#a-cable-between-two-machines)). |
 | `allow_connection` | `True` | Manageable switch only: the students may open its console. `False` shows the type of the switch in red in the Networks tab, without *Connect* button, and makes `sre connect` refuse them. |
 | `vlans` | `{}` | Manageable switch only: the VLANs of the ports, by machine name. |
 
@@ -125,6 +126,34 @@ Rules:
   ```
 - A switch that is not a hub drops the tagged frames of a VLAN the port is not a member of: a trunk between two machines needs a hub, or a manageable switch with trunk ports — not a plain `'switch'`.
 - An unknown `mode`, `vlans` on a network that is not manageable, a machine that is not on the network or an invalid VLAN ID raise `ValueError` when the `NetScheme` is built: `sre check` reports them before any start.
+
+### A cable between two machines
+
+A point-to-point link — two routers, a host and its gateway, two switches joined by two links — is a network with two machines. The schema draws it as any network: a node between the two machines, which a student reads as a piece of equipment. `'mode': 'cable-hub'` keeps the network as it is and changes what the students are shown:
+
+```python
+class NetScheme(NetScheme0):
+    _machine_specs = {'pc1': {}, 'r1': {}, 'r2': {}, 'pc2': {},
+                      'probe': {'hidden': True, 'allow_connection': False}}
+    _network_specs = {
+        'wan': {'mode': 'cable-hub'},                        # r1 -- r2, and the probe of the grading
+        'back': {'mode': 'cable-hub', 'color': 'blue'},      # a second link, drawn in blue
+    }
+    _topology = {
+        'lan1': ['pc1', 'r1'],
+        'wan': ['r1', 'r2', 'probe'],
+        'back': ['r1', 'r2'],
+        'lan2': ['r2', 'pc2'],
+    }
+```
+
+- **On the schema** (the Schema tab of the GUI and of the web site, the schema PDF of the GUI, of the web site and of `sre export`) the network has no node: one line joins the two machines, with the name of the interface at each end. The `color` of the network, when the lab gives one, is the colour of the line; `shape` has nothing to draw. Two cables between the same two machines are two lines.
+- **In the Networks tab** the network is not listed.
+- **For the engine it is a hub**, deployed as every hub is: nothing to install, the three engines, save / restore and `sre export` (a plain collision domain in `lab.conf`) unchanged. `sre connect` and `sre exec` answer `device wan is a cable-hub: it has no console`.
+- **Exactly two machines that are not hidden** are plugged into it, **and any number of hidden ones**: a hidden machine on the hub hears everything the two others exchange and can send what it wants, so the probes and mirrors of a grading work as on any hub. Another number of visible machines raises `ValueError` when the `NetScheme` is built (`network 'wan': a cable-hub joins two visible machines, 3 are plugged into it`): `sre check` reports it before any start. `vlans` is refused as on every network that is not manageable.
+- **In a debug project** the Networks tab lists the network with the type *Cable*, and the Full Schema — the one that draws the hidden machines — draws the hub, its name in red like the hidden machines, when one of them is plugged into it, since their links need a node to end on. A cable without hidden machine stays a line there.
+
+What it is not: a real cable. See [Limits](#limits).
 
 ### Running switch commands from a state
 
@@ -170,23 +199,24 @@ Both helpers return `{}` on the registration pass and when the console failed. T
 |---------|---------------|
 | `sre connect <running_lab> <network>` | Opens the console of a manageable switch. In user mode: the allowed commands only, and refused when the lab closed the console (`allow_connection`) or when the network only connects hidden machines — unless the project is a debug project. |
 | `sre exec <running_lab> <network> <command…>` | Privileged: runs one console command and exits with 0 or the error number of the switch, e.g. `sre exec <running_lab> lan port/setvlan @pc2 10`. |
-| `sre check <lab> [<state>]` | Prints the kind of each network that is not a hub with the declared VLANs, and the switch commands of the states. |
+| `sre check <lab> [<state>]` | Prints the kind of each network that is not a hub with the declared VLANs (`mode: cable-hub` for a cable), and the switch commands of the states. |
 | `sre export <running_lab>` | Writes the kinds and the VLANs in `lab.conf`: `pc1[0]="lan/vlan=10"`, `r1[0]="lan/trunk=10,20"`, `CD_MODE[lan]="managed"`. This syntax is the one of the Kathara fork SRE installs. |
 
-A hub or a plain switch has no console: `sre connect` and `sre exec` answer `device <network> is a hub: it has no console`.
+A hub, a cable or a plain switch has no console: `sre connect` and `sre exec` answer `device <network> is a hub: it has no console` (`is a cable-hub`, `is a switch`).
 
 In a debug project, and for the states of a project in instructor mode, the **Log** tab shows the switch commands a state or an evaluation ran, as `stepN - on switch <network> : <command>` followed by the output and the exit code.
 
 ## Limits
 
 - **Save and restore.** A save file keeps the kind of each network and the declared VLANs, not what was changed on a console afterwards: a restored project starts again from the lab's declaration. A lab for which this matters re-applies its own configuration in its `restore` state with `switch_cmd()`.
-- **Schema.** The schema draws every network the same way, whatever its kind; the Networks tab tells them apart.
+- **Schema.** The schema draws a hub, a switch and a manageable switch the same way; the Networks tab tells them apart. Only a cable is drawn differently (a line).
+- **A cable is a hub.** The link state does not cross it: when a machine sets its interface down, the interface of the other end stays up with its carrier (`LOWER_UP`, no `NO-CARRIER`), with the three engines; only the traffic stops. A lab about the detection of a failed link must rely on a protocol (BFD, the hello timers of a routing protocol, LACP), not on the loss of the carrier.
 - **Trunks through a plain switch.** See the rules above: use a hub or a manageable switch.
 - **Rates.** Links are user-space switches (about 45–50 Mbit/s in TCP), whatever the kind.
 
 ## What a host needs
 
-Hubs work everywhere. Switches and manageable switches need the Kathara fork SRE installs (`make venv`) and its VDE network plugin, which `make network-plugin` installs in place of the stock plugin — once per host, see [Installation](installation.md#network-plugin-for-the-switch-types). On a host that only has the stock plugin, starting a lab with a switch fails cleanly: nothing is left running and the message names the networks concerned and the command to run.
+Hubs and cables work everywhere. Switches and manageable switches need the Kathara fork SRE installs (`make venv`) and its VDE network plugin, which `make network-plugin` installs in place of the stock plugin — once per host, see [Installation](installation.md#network-plugin-for-the-switch-types). On a host that only has the stock plugin, starting a lab with a switch fails cleanly: nothing is left running and the message names the networks concerned and the command to run.
 
 ```
 sre: Collision domain `sw` cannot be deployed in `switch` mode: the Kathara Network Plugin `kathara/katharanp_vde:amd64` does not support it. Use an up-to-date VDE version of the plugin.
@@ -196,5 +226,5 @@ Install it with `make network-plugin` in /opt/sre (see the installation guide).
 
 ## Tests
 
-- Unit tests (no Docker): `tests/test_switch_modes.py` (declaration, deployment calls, `switch_cmd()`, `test_switch()`), `tests/test_switch_console.py` (console, allowed commands, `sre connect` / `sre exec`), `tests/test_switch_lib.py` (helpers of `lib/switch.py`), `tests/test_gui_switches_view.py` (Networks tab).
+- Unit tests (no Docker): `tests/test_switch_modes.py` (declaration, deployment calls, `switch_cmd()`, `test_switch()`, the cables), `tests/test_schema_graph.py` (the line of a cable on the schema), `tests/test_switch_console.py` (console, allowed commands, `sre connect` / `sre exec`), `tests/test_switch_lib.py` (helpers of `lib/switch.py`), `tests/test_gui_switches_view.py` (Networks tab).
 - Live tests (`make docker-tests`, real containers): `TestHub` checks that a third machine captures the traffic of a hub — it runs with any plugin — and `TestSwitchModes` that it does not on a switch nor inside a VLAN of a manageable switch, plus VLAN isolation, the console, a state, grading, export and save / restore. `TestSwitchModes` is skipped on a host without the plugin with the switch types.

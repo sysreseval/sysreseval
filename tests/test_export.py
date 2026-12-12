@@ -622,3 +622,41 @@ class TestBuildSchemaGraph:
         core = _node_attrs(g, 'core')
         assert f"shape={params.default_network_shape}" in core and "image" not in core
         assert "shape=hexagon" in _node_attrs(g, 'hexa') and "image" not in _node_attrs(g, 'lan')
+
+
+# ---------------------------------------------------------------------------
+# A cable-hub: a hub for Kathara, a line of the schema
+# ---------------------------------------------------------------------------
+
+class CableScheme(NetScheme0):
+    """Two routers joined by a cable-hub a hidden probe listens on, a client behind the first."""
+    _machine_specs = {'pc1': {}, 'r1': {}, 'r2': {}, 'probe': {'hidden': True}}
+    _network_specs = {'wan': {'mode': 'cable-hub', 'color': 'blue'}, 'lan': {'mode': 'switch'}}
+    _topology = {'lan': ['pc1', 'r1'], 'wan': ['r1', 'r2', 'probe']}
+
+    def __init__(self):
+        super().__init__(data=MockData(), running_lab_name=RUNNING_LAB)
+
+
+class TestCableHub:
+    def test_lab_conf_has_a_plain_collision_domain(self, monkeypatch):
+        monkeypatch.delitem(sys.modules, 'srelab', raising=False)
+        conf = _build_lab_conf(CableScheme(), {}, {})
+        assert 'r1[1]="wan"' in conf and 'r2[0]="wan"' in conf
+        assert 'CD_MODE[lan]="switch"' in conf
+        assert 'CD_MODE[wan]' not in conf and 'cable' not in conf and 'probe' not in conf
+
+    def test_the_schema_draws_a_line_between_the_two_machines(self):
+        g = _build_schema_graph(CableScheme(), False, False, False, None, "+30")
+        assert not [line for line in g.body if line.startswith("\twan [")]
+        edges = [line.strip() for line in g.body if ' -- ' in line]
+        assert edges == ['pc1 -- lan [taillabel=eth0 weight=2]',
+                         'r1 -- lan [taillabel=eth0 weight=2]',
+                         'r1 -- r2 [color=blue headlabel=eth0 taillabel=eth1 weight=2]']
+        assert 'probe' not in g.source
+
+    def test_the_zip(self, tmp_pub_dir, monkeypatch, capsys):
+        files = _exported(monkeypatch, capsys, CableScheme())
+        assert {name.split('/')[0] for name in files} == {'lab.conf', params.pdf_schema_file}
+        conf = files['lab.conf'].decode()
+        assert 'CD_MODE[wan]' not in conf and 'probe' not in conf

@@ -13,7 +13,7 @@ from SRE.form_spec import parse_form_description, placeholder_label, chunks_to_j
 from SRE.instructor_text import markdown_to_html
 from SRE.schema_graph import render_schema_svg, render_schema_pdf, parse_order
 
-from .agent.access import (visible_machines, visible_switches, hidden_networks, instructor_view_allowed,
+from .agent.access import (visible_machines, visible_switches, networks_students_do_not_see, instructor_view_allowed,
                            full_schema_allowed, log_allowed, data_allowed, display_available, engine_of_info)
 from .identity import Identity
 
@@ -55,11 +55,12 @@ def sanitise(info: dict, identity: Identity, *, exam_mode: bool = False, display
 
     machines = visible_machines(info, identity)
     visible_names = {m.get('name') for m in machines}
-    # the networks only hidden machines use: not listed to who does not see those machines, and
-    # marked hidden like them for who does (an instructor on a debug project)
+    # the networks only hidden machines use, and the cable-hubs (a line of the schema to a
+    # student): not listed to who does not see the hidden machines, and marked hidden like them
+    # for who does (an instructor on a debug project)
     switches = visible_switches(info, identity)
     switch_names = {s.get('name') for s in switches}
-    only_hidden = hidden_networks(info)
+    only_hidden = networks_students_do_not_see(info)
     devices = []
     for d in common.terminal_devices(info):
         is_machine = any(m.get('name') == d.get('name') for m in info.get('machines', []) or [])

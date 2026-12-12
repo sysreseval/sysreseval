@@ -314,6 +314,9 @@ msgstr "Switch"
 msgid "Hub"
 msgstr "Hub"
 
+msgid "Cable"
+msgstr "Câble"
+
 # --- tabs/questions.js ----------------------------------------------------------------------
 
 msgid "Write your answer here..."

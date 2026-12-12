@@ -205,6 +205,95 @@ class TestNetworkModel:
         assert {n.name for n in s.get_networks()} == {'lan', 'dmz', 'old', 'closed', 'hid'}
 
 
+CABLE_MACHINES = {'r1': {}, 'r2': {}, 'pc1': {}, 'probe': {'hidden': True}, 'mirror': {'hidden': True}}
+
+
+def _cable_scheme(wan, mode='cable-hub', **network_spec):
+    """A scheme whose network 'wan' is a cable-hub with the machines of *wan*; pc1 is on a plain
+    hub with r1."""
+    return _scheme_with({'wan': {'mode': mode, **network_spec}},
+                        topology={'wan': wan, 'lan': ['r1', 'pc1']}, machine_specs=CABLE_MACHINES)
+
+
+class TestCableHub:
+    """A cable-hub is a hub with two visible machines (and any number of hidden ones)."""
+
+    def test_the_mode(self):
+        assert params.network_mode_cable_hub == 'cable-hub'
+        assert params.network_mode_cable_hub in params.network_modes
+        assert params.hub_network_modes == ('hub', 'cable-hub')
+        net = Network(name='wan', mode='cable-hub')
+        assert net.mode == 'cable-hub'
+        assert net.is_cable() and net.is_hub() and not net.is_managed()
+
+    @pytest.mark.parametrize('mode, is_hub, is_cable', [
+        ('hub', True, False), ('cable-hub', True, True), ('switch', False, False), ('managed', False, False)])
+    def test_is_hub_and_is_cable(self, mode, is_hub, is_cable):
+        net = Network(name='lan', mode=mode)
+        assert (net.is_hub(), net.is_cable()) == (is_hub, is_cable)
+
+    @pytest.mark.parametrize('mode', ['cable', 'cable_hub', 'Cable-Hub', 'cablehub'])
+    def test_other_spellings_are_no_mode(self, mode):
+        with pytest.raises(ValueError, match="network 'wan': mode"):
+            Network(name='wan', mode=mode)
+
+    def test_no_vlans(self):
+        with pytest.raises(ValueError, match="'vlans' needs 'mode': 'managed'"):
+            Network(name='wan', mode='cable-hub', vlans={'r1': 10})
+
+    def test_two_visible_machines(self):
+        s = _cable_scheme(['r1', 'r2'])
+        assert s.wan.is_cable()
+        assert [m.name for m in s.wan.get_machines()] == ['r1', 'r2']
+
+    @pytest.mark.parametrize('wan', [['r1', 'r2', 'probe'], ['probe', 'r1', 'mirror', 'r2'],
+                                     {'r1': 1, 'r2': 0, 'probe': 0, 'mirror': 0}])
+    def test_hidden_machines_are_not_counted(self, wan):
+        s = _cable_scheme(wan)
+        assert sorted(m.name for m in s.wan.get_machines() if not m.hidden) == ['r1', 'r2']
+        assert {m.name for m in s.wan.get_machines() if m.hidden} == set(wan) - {'r1', 'r2'}
+
+    @pytest.mark.parametrize('wan, count', [
+        (['r1'], '1 is'), (['r1', 'probe'], '1 is'), (['probe'], '0 are'), (['probe', 'mirror'], '0 are'),
+        (['r1', 'r2', 'pc1'], '3 are'), (['r1', 'r2', 'pc1', 'probe'], '3 are')])
+    def test_another_number_of_visible_machines_is_refused(self, wan, count):
+        with pytest.raises(ValueError) as error:
+            _cable_scheme(wan)
+        assert str(error.value) == (f"network 'wan': a cable-hub joins two visible machines, "
+                                    f"{count} plugged into it")
+
+    @pytest.mark.parametrize('mode', ['hub', 'switch', 'managed'])
+    def test_the_other_modes_take_any_number_of_machines(self, mode):
+        for wan in (['r1'], ['r1', 'r2', 'pc1'], ['probe']):
+            assert _cable_scheme(wan, mode=mode).wan.mode == mode
+
+    def test_a_cable_hub_nothing_is_plugged_into_is_left_alone(self):
+        s = _scheme_with({'lan': {}, 'unused': {'mode': 'cable-hub'}})
+        assert s.unused.is_cable() and not s.unused.net_adapters
+
+    def test_the_hints_of_a_network(self):
+        s = _cable_scheme(['r1', 'r2'], color='blue')
+        assert s.wan.color == 'blue'
+
+    def test_it_is_a_network_of_the_students(self):
+        s = _cable_scheme(['r1', 'r2', 'probe'])
+        assert {n.name for n in s.get_visible_networks()} == {'wan', 'lan'}
+
+    def test_no_console(self, tmp_pub_dir):
+        class _Scheme(NetScheme0):
+            _machine_specs = CABLE_MACHINES
+            _network_specs = {'wan': {'mode': 'cable-hub'}}
+            _topology = {'wan': ['r1', 'r2']}
+
+            @sre_state
+            def broken(self):
+                self.switch_cmd('wan', 'vlan/print')
+
+        scheme = _Scheme(data=MockData(), running_lab_name=RUNNING_LAB)
+        with pytest.raises(ValueError, match="'wan' is not a managed switch"):
+            scheme.broken()
+
+
 class TestParsePortVlans:
     def test_access_port(self):
         assert parse_port_vlans(10, 'x') == (10, [])
@@ -306,6 +395,39 @@ class TestLabFromScheme:
     def test_network_without_machine_creates_no_link(self, monkeypatch):
         _lab, links = _new_lab(_scheme_with({'lan': {}, 'unused': {'mode': 'managed'}}), monkeypatch)
         assert links == {}
+
+    def test_a_cable_hub_says_nothing_to_the_engine(self, monkeypatch):
+        """The engine deploys a cable-hub as the hub it is: no link asked for, no mode set."""
+        lab, links = _new_lab(_cable_scheme(['r1', 'r2', 'probe']), monkeypatch)
+        assert links == {}
+        lab.get_or_new_link.assert_not_called()
+        for kwargs in _connections(lab).values():
+            assert set(kwargs) == {'machine_iface_number', 'mac_address'}
+
+    def test_a_cable_hub_makes_the_calls_of_a_hub(self, monkeypatch):
+        calls = {}
+        for mode in ('hub', 'cable-hub'):
+            lab, _links = _new_lab(_cable_scheme(['r1', 'r2', 'probe'], mode=mode), monkeypatch)
+            calls[mode] = [(c.args, sorted(c.kwargs)) for c in lab.connect_machine_to_link.call_args_list]
+        assert calls['cable-hub'] == calls['hub']
+        assert len(calls['hub']) == 5       # r1, r2, probe on wan; r1, pc1 on lan
+
+    def test_a_plugin_without_switch_modes_is_not_asked_for_a_cable_hub(self):
+        """The message that replaces Kathara's traceback names the networks the stock plugin
+        cannot make: never a cable-hub, and a lab of hubs and cable-hubs keeps Kathara's error."""
+        from SRE.command import start
+        error = RuntimeError("no mode")
+        scheme = _cable_scheme(['r1', 'r2', 'probe'])
+        engine = MagicMock()
+        engine.is_network_plugin_error.return_value = True
+        with patch.object(type(scheme), 'engine', engine), \
+                patch.object(start, 'error_quit', side_effect=SystemExit) as error_quit:
+            start.quit_if_no_switch_modes(scheme, error)
+            error_quit.assert_not_called()
+            scheme.lan.mode = 'switch'
+            with pytest.raises(SystemExit):
+                start.quit_if_no_switch_modes(scheme, error)
+        assert "networks that are not hubs (lan)" in error_quit.call_args.args[0]
 
     def test_kathara_without_switch_modes(self, monkeypatch):
         class OldLink:

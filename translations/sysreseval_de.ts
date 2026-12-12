@@ -850,62 +850,62 @@
 <context>
     <name>SchemaView</name>
     <message>
-        <location filename="../src/sysreseval/view/schema_view.py" line="242"/>
+        <location filename="../src/sysreseval/view/schema_view.py" line="247"/>
         <source>Lines:</source>
         <translation>Linien:</translation>
     </message>
     <message>
-        <location filename="../src/sysreseval/view/schema_view.py" line="243"/>
+        <location filename="../src/sysreseval/view/schema_view.py" line="248"/>
         <source>Straight</source>
         <translation>Gerade</translation>
     </message>
     <message>
-        <location filename="../src/sysreseval/view/schema_view.py" line="244"/>
+        <location filename="../src/sysreseval/view/schema_view.py" line="249"/>
         <source>Curved</source>
         <translation>Gebogen</translation>
     </message>
     <message>
-        <location filename="../src/sysreseval/view/schema_view.py" line="256"/>
+        <location filename="../src/sysreseval/view/schema_view.py" line="261"/>
         <source>Compact</source>
         <translation>Kompakt</translation>
     </message>
     <message>
-        <location filename="../src/sysreseval/view/schema_view.py" line="260"/>
+        <location filename="../src/sysreseval/view/schema_view.py" line="265"/>
         <source>Spread</source>
         <translation>Weit</translation>
     </message>
     <message>
-        <location filename="../src/sysreseval/view/schema_view.py" line="266"/>
+        <location filename="../src/sysreseval/view/schema_view.py" line="271"/>
         <source>Order:</source>
         <translation>Reihenfolge:</translation>
     </message>
     <message>
-        <location filename="../src/sysreseval/view/schema_view.py" line="267"/>
+        <location filename="../src/sysreseval/view/schema_view.py" line="272"/>
         <source>→</source>
         <translation>→</translation>
     </message>
     <message>
-        <location filename="../src/sysreseval/view/schema_view.py" line="268"/>
+        <location filename="../src/sysreseval/view/schema_view.py" line="273"/>
         <source>←</source>
         <translation>←</translation>
     </message>
     <message>
-        <location filename="../src/sysreseval/view/schema_view.py" line="269"/>
+        <location filename="../src/sysreseval/view/schema_view.py" line="274"/>
         <source>random</source>
         <translation>zufällig</translation>
     </message>
     <message>
-        <location filename="../src/sysreseval/view/schema_view.py" line="286"/>
+        <location filename="../src/sysreseval/view/schema_view.py" line="291"/>
         <source>Nodes:</source>
         <translation>Knoten:</translation>
     </message>
     <message>
-        <location filename="../src/sysreseval/view/schema_view.py" line="287"/>
+        <location filename="../src/sysreseval/view/schema_view.py" line="292"/>
         <source>Icons</source>
         <translation>Symbole</translation>
     </message>
     <message>
-        <location filename="../src/sysreseval/view/schema_view.py" line="288"/>
+        <location filename="../src/sysreseval/view/schema_view.py" line="293"/>
         <source>Shapes</source>
         <translation>Formen</translation>
     </message>
@@ -1077,12 +1077,17 @@
         <translation>Switch</translation>
     </message>
     <message>
-        <location filename="../src/sysreseval/view/switches_view.py" line="62"/>
+        <location filename="../src/sysreseval/view/switches_view.py" line="64"/>
+        <source>Cable</source>
+        <translation>Kabel</translation>
+    </message>
+    <message>
+        <location filename="../src/sysreseval/view/switches_view.py" line="65"/>
         <source>Hub</source>
         <translation>Hub</translation>
     </message>
     <message>
-        <location filename="../src/sysreseval/view/switches_view.py" line="83"/>
+        <location filename="../src/sysreseval/view/switches_view.py" line="86"/>
         <source>Connect</source>
         <translation>Verbinden</translation>
     </message>

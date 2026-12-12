@@ -665,7 +665,14 @@ def host_account_gid(hostname: str | None = None) -> int:
 network_mode_hub = "hub"
 network_mode_switch = "switch"
 network_mode_managed = "managed"
-network_modes = (network_mode_hub, network_mode_switch, network_mode_managed)
+# A cable-hub is a hub with exactly two visible machines (and any number of hidden ones): the
+# schema a student sees draws one line between the two machines in place of the hub.
+network_mode_cable_hub = "cable-hub"
+network_modes = (network_mode_hub, network_mode_switch, network_mode_managed, network_mode_cable_hub)
+# The modes whose machines share a hub: nothing is asked of the engine for them
+hub_network_modes = (network_mode_hub, network_mode_cable_hub)
+# info.json: the names of the cable-hub networks of the machines it lists (the field of InfoLab)
+info_cable_networks_keyword = "cable_networks"
 default_network_mode = network_mode_hub
 min_vlan_id = 1
 max_vlan_id = 4094

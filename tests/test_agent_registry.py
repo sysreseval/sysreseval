@@ -925,6 +925,66 @@ class TestProjectView:
         with pytest.raises(ValueError):
             projectview.schema_svg(info, ALICE, {'order': 'random'})
 
+    @staticmethod
+    def _cable_info(**over) -> dict:
+        """pc1 and srv joined by the cable-hub `wan` the hidden probe listens on, and by `back`."""
+        info = make_info(**over)
+        by_name = {m['name']: m for m in info['machines']}
+        by_name['pc1']['interfaces'] += [{'network': 'wan', 'interface_name': 'eth1'},
+                                         {'network': 'back', 'interface_name': 'eth2'}]
+        by_name['srv']['interfaces'] += [{'network': 'wan', 'interface_name': 'eth1'},
+                                         {'network': 'back', 'interface_name': 'eth2'}]
+        by_name['probe']['interfaces'] = [{'network': 'wan', 'interface_name': 'eth0'}]
+        info[params.info_cable_networks_keyword] = ['back', 'wan']
+        if info['debug_project']:        # info.json has a row for a cable-hub in a debug project only
+            info['switches'] += [{'name': 'wan', 'mode': params.network_mode_cable_hub, 'allow_connection': True},
+                                 {'name': 'back', 'mode': params.network_mode_cable_hub, 'allow_connection': True}]
+        return info
+
+    def test_cable_hubs_of_a_debug_project(self):
+        """Listed with their mode and marked hidden (the students have no such row) for the
+        instructor; nothing of them for a student watching the presentation."""
+        info = self._cable_info(debug_project=True)
+        prof = projectview.sanitise(info, PROF)
+        assert [(s['name'], s['mode'], s['hidden']) for s in prof['switches']] == [
+            ('lan', 'managed', False), ('wan', 'cable-hub', True), ('back', 'cable-hub', True)]
+        # no console: not a device of the Terminals tab
+        assert [d['name'] for d in prof['terminal_devices']] == ['pc1', 'srv', 'probe', 'lan']
+        for identity in (PROF.as_spectator(), ALICE):
+            view = projectview.sanitise(info, identity)
+            assert [(s['name'], s['hidden']) for s in view['switches']] == [('lan', False)]
+            assert 'cable-hub' not in json.dumps(view)
+
+    def test_cable_hubs_of_a_student_project(self):
+        info = self._cable_info()
+        view = projectview.sanitise(info, ALICE)
+        assert [s['name'] for s in view['switches']] == ['lan']
+        assert [(i['network'], i['interface_name']) for i in view['machines'][0]['interfaces']] == [
+            ('lan', 'eth0'), ('wan', 'eth1'), ('back', 'eth2')]
+
+    def test_schema_svg_draws_a_cable_hub_as_a_line(self):
+        import shutil
+        if not shutil.which('neato'):
+            pytest.skip('graphviz not installed')
+        line = '<title>pc1&#45;&#45;srv</title>'
+        for info in (self._cable_info(), self._cable_info(debug_project=True)):
+            for identity in (ALICE, PROF, PROF.as_spectator()):
+                svg = projectview.schema_svg(info, identity, {'icons': '0'})
+                assert svg.count(line) == 2 and '<title>wan</title>' not in svg and '<title>back</title>' not in svg
+        # the Full Schema of the debug project: the hub the hidden probe is on, `back` still a line
+        debug = self._cable_info(debug_project=True)
+        full = projectview.schema_svg(debug, PROF, {'icons': '0', 'hidden': '1'})
+        assert '<title>wan</title>' in full and '<title>probe&#45;&#45;wan</title>' in full
+        assert full.count(line) == 1 and '<title>back</title>' not in full
+        # never for a student, whatever they ask
+        for identity in (ALICE, PROF.as_spectator()):
+            assert '<title>wan</title>' not in projectview.schema_svg(debug, identity, {'icons': '0', 'hidden': '1'})
+        # the PDF is the drawing of the Schema tab
+        assert projectview.schema_pdf(debug, PROF, {'icons': '0', 'hidden': '1'}).startswith(b'%PDF')
+        # without the key (an info.json of before): the hubs
+        del debug[params.info_cable_networks_keyword]
+        assert '<title>wan</title>' in projectview.schema_svg(debug, ALICE, {'icons': '0'})
+
     def test_spectator_of_a_debug_project(self):
         """A student watching the presentation of a debug project is served under the presenter's
         identity, flagged by the portal: nothing of the hidden machines (their entries, the

@@ -69,6 +69,7 @@ def _build_graph(
     host_network_edge_relative_length: float = 1.0,
     schema_splines: str = 'curved',
     schema_overlap: str = 'prism',
+    cable_networks=(),
     include_hidden: bool = False,
     icon=None,
     fmt: str = "svg",
@@ -94,6 +95,7 @@ def _build_graph(
         host_network_edge_relative_length=host_network_edge_relative_length,
         schema_splines=schema_splines,
         schema_overlap=schema_overlap,
+        cable_networks=set(cable_networks),
     )
     return build_graph(topo, curved=curved, sep_pos=sep_pos, use_icons=use_icons, reverse=reverse,
                        random_seed=random_seed, include_hidden=include_hidden, icon=icon, fmt=fmt,
@@ -116,6 +118,7 @@ def _build_svg_from_machines(
     host_network_edge_relative_length: float = 1.0,
     schema_splines: str = 'curved',
     schema_overlap: str = 'prism',
+    cable_networks=(),
     include_hidden: bool = False,
     dark: bool = False,
 ) -> QByteArray:
@@ -136,6 +139,7 @@ def _build_svg_from_machines(
         host_network_edge_relative_length=host_network_edge_relative_length,
         schema_splines=schema_splines,
         schema_overlap=schema_overlap,
+        cable_networks=cable_networks,
         include_hidden=include_hidden,
         dark=dark,
     )
@@ -207,7 +211,7 @@ class SchemaView(QWidget):
                  host_network_exploded: bool = False,
                  host_network_edge_relative_length: float = 1.0,
                  schema_splines: str = 'curved', schema_overlap: str = 'prism',
-                 include_hidden: bool = False, parent=None):
+                 cable_networks=(), include_hidden: bool = False, parent=None):
         super().__init__(parent)
 
         self._machines = machines
@@ -221,6 +225,7 @@ class SchemaView(QWidget):
         self._host_network_edge_relative_length = host_network_edge_relative_length
         self._schema_splines = schema_splines
         self._schema_overlap = schema_overlap
+        self._cable_networks = cable_networks    # the cable-hubs: a line between two machines
         self._curved = settings.get_schema_curved()
         self._sep_pos = settings.get_schema_sep()
         self._use_icons = settings.get_schema_use_icons()
@@ -359,6 +364,7 @@ class SchemaView(QWidget):
             host_network_edge_relative_length=self._host_network_edge_relative_length,
             schema_splines=self._schema_splines,
             schema_overlap=self._schema_overlap,
+            cable_networks=self._cable_networks,
         )
 
     def _reload(self):
@@ -391,7 +397,8 @@ class SchemaView(QWidget):
                     nat_network_color: str = '',
                     host_network_exploded: bool = False,
                     host_network_edge_relative_length: float = 1.0,
-                    schema_splines: str = 'curved', schema_overlap: str = 'prism'):
+                    schema_splines: str = 'curved', schema_overlap: str = 'prism',
+                    cable_networks=()):
         self._machines = machines
         self._network_colors = network_colors
         self._network_shapes = network_shapes
@@ -402,6 +409,7 @@ class SchemaView(QWidget):
         self._host_network_edge_relative_length = host_network_edge_relative_length
         self._schema_splines = schema_splines
         self._schema_overlap = schema_overlap
+        self._cable_networks = cable_networks
         self._reload()
 
     def schema_export_args(self) -> list[str]:

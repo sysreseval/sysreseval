@@ -327,3 +327,78 @@ class TestSchemaPdf:
         assert (img.width(), img.height()) == (200, 120)        # the size the SVG declares
         assert _svg_file_to_png_data_uri(CLOUD_SVG).startswith("data:image/png;base64,")
         assert _svg_file_to_png_bytes(str(GRAPHICS / "missing.svg")) is None
+
+
+# ---------------------------------------------------------------------------
+# A cable-hub (info.json "cable_networks"): one line between its two machines
+# ---------------------------------------------------------------------------
+
+CABLE = [_machine("pc1", ["lan1"]), _machine("r1", ["lan1", "wan"]), _machine("r2", ["wan"]),
+         _machine("probe", ["wan"], hidden=True, allow_connection=False)]
+WAN = re.compile(r"\bwan\b")
+
+
+class TestCableHub:
+    def test_the_graph_of_the_view_draws_the_line(self):
+        g = _build_graph(CABLE, cable_networks=["wan"], use_icons=False)
+        assert not _mentions(g, "wan") and not _mentions(g, "probe")
+        assert "headlabel=eth0 taillabel=eth1 weight=2" in _attrs(g, "r1 -- r2")
+        # without the names (an info.json written before the cable-hubs): the hub of before
+        plain = _build_graph(CABLE, use_icons=False)
+        assert _mentions(plain, "wan") and plain.source == _build_graph(CABLE, cable_networks=(),
+                                                                        use_icons=False).source
+
+    def test_the_full_schema_draws_the_hub_of_the_hidden_machine(self):
+        g = _build_graph(CABLE, cable_networks={"wan"}, use_icons=False, include_hidden=True)
+        assert _red_label(g, "wan") and _red_line(g, "probe -- wan") and not _red_line(g, "r1 -- wan")
+
+    def test_the_two_views(self, fake_pipe):
+        from sysreseval.view.schema_view import SchemaView
+        SchemaView(CABLE, cable_networks={"wan"})
+        source = fake_pipe[-1][0]
+        assert "r1 -- r2" in source and not WAN.search(source)
+        SchemaView(CABLE, cable_networks={"wan"}, include_hidden=True)
+        source = fake_pipe[-1][0]
+        assert "r1 -- wan" in source and "probe -- wan" in source and "r1 -- r2" not in source
+        SchemaView(CABLE)
+        assert "r1 -- wan" in fake_pipe[-1][0]
+
+    def test_update_data_follows_info_json(self, fake_pipe):
+        from sysreseval.view.schema_view import SchemaView
+        view = SchemaView(CABLE)
+        assert "r1 -- wan" in fake_pipe[-1][0]
+        view.update_data(CABLE, cable_networks={"wan"})
+        assert "r1 -- r2" in fake_pipe[-1][0] and not WAN.search(fake_pipe[-1][0])
+        view.update_data(CABLE)          # the key is gone: the hub again
+        assert "r1 -- wan" in fake_pipe[-1][0]
+
+    def test_the_pdf_of_the_full_schema_view_draws_the_line(self, fake_pipe):
+        """The PDF never has the hidden machines: the cable-hub is a line there, whatever the view."""
+        from sysreseval.view.schema_view import SchemaView
+        view = SchemaView(CABLE, cable_networks={"wan"}, include_hidden=True)
+        view._use_icons = False
+        assert view.render_pdf() == b"%PDF-1.7 fake"
+        source, fmt, _ = fake_pipe[-1]
+        assert fmt == "pdf" and "r1 -- r2" in source and not WAN.search(source) and "probe" not in source
+        assert source == _build_graph(CABLE, cable_networks={"wan"}, curved=view._curved, use_icons=False).source
+
+    @pytest.mark.skipif(shutil.which("neato") is None, reason="graphviz binaries not installed")
+    def test_rendered(self):
+        svg = bytes(_build_svg_from_machines(CABLE, cable_networks={"wan"}, use_icons=False))
+        assert b"r1&#45;&#45;r2" in svg and b"wan" not in svg
+        assert _build_pdf_from_machines(CABLE, cable_networks={"wan"}, use_icons=False).startswith(b"%PDF")
+
+    @LINUX_ONLY
+    def test_project_widget(self, tmp_pub_dir):
+        from sysreseval.project_widget import ProjectWidget
+        project_dir = Path(params.sre_projects_dir) / RUNNING
+        project_dir.mkdir(parents=True)
+        _write_info(project_dir, machines=CABLE, debug_project=True,
+                    **{params.info_cable_networks_keyword: ["wan"]})
+        widget = ProjectWidget(project_dir)
+        assert widget._schema_view._cable_networks == {"wan"}
+        assert widget._full_schema_view._cable_networks == {"wan"}
+        os.utime(project_dir / params.info_json_name, (1, 1))
+        _write_info(project_dir, machines=CABLE, debug_project=True)
+        assert widget.refresh() is True
+        assert widget._schema_view._cable_networks == set() == widget._full_schema_view._cable_networks

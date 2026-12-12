@@ -1654,6 +1654,89 @@ class TestSwitchTypes:
         assert grades['pc2 in the VLAN of pc1'] == 1
 
 
+# ---------------------------------------------------------------------------
+# A cable-hub: a hub for the engine, a line of the schema
+# ---------------------------------------------------------------------------
+
+_CABLE_LAB_PATH = Path(__file__).parent / 'labs' / 'cable_hub_test_lab.py'
+_HUB = {'mode': 'hub', 'allow_connection': True}
+_CABLE = {'mode': 'cable-hub', 'allow_connection': True}
+
+
+class TestCableHub:
+    def test_info_json_of_a_student_names_the_cable_hubs_and_lists_no_row_for_them(self, instructor_env):
+        info = _info(_start_instructor_lab(False, _CABLE_LAB_PATH))
+        assert info['switches'] == [{'name': 'lan1', **_HUB}, {'name': 'lan2', **_HUB}]
+        assert info[params.info_cable_networks_keyword] == ['back', 'wan']
+        assert [m['name'] for m in info['machines']] == ['pc1', 'r1', 'r2', 'pc2']
+        r1 = next(m for m in info['machines'] if m['name'] == 'r1')
+        assert [(i['network'], i['interface_name']) for i in r1['interfaces']] == [
+            ('lan1', 'eth0'), ('wan', 'eth1'), ('back', 'eth2')]
+        # nothing of the hidden probe, and the mode told nowhere (the name of the lab and the title
+        # made of it are left out: they hold the path of this tree, which may be named after anything)
+        told = json.dumps({key: value for key, value in info.items() if key not in ('lab_name', 'title')})
+        assert 'probe' not in told and params.network_mode_cable_hub not in told
+
+    def test_info_json_of_a_debug_project_lists_them_with_their_mode(self, instructor_env, mock_sre_args):
+        mock_sre_args.debug_project = True
+        info = _info(_start_instructor_lab(False, _CABLE_LAB_PATH))
+        assert info['switches'] == [{'name': 'wan', **_CABLE}, {'name': 'back', **_CABLE},
+                                    {'name': 'lan1', **_HUB}, {'name': 'lan2', **_HUB}]
+        assert info[params.info_cable_networks_keyword] == ['back', 'wan']
+        assert [m['name'] for m in info['machines']] == ['pc1', 'r1', 'r2', 'pc2', 'probe']
+
+    @pytest.mark.parametrize('lab', [_SWITCH_LAB_PATH, _INSTRUCTOR_LAB_PATH], ids=['switches', 'a hub'])
+    def test_a_lab_without_cable_hub_names_none(self, instructor_env, lab):
+        assert _info(_start_instructor_lab(False, lab))[params.info_cable_networks_keyword] == []
+
+    @staticmethod
+    def _lines(info, **kwargs):
+        """What each link of the schema drawn from *info* joins."""
+        from SRE.schema_graph import build_graph, topology_from_info
+        body = build_graph(topology_from_info(info), use_icons=False, **kwargs).body
+        return [line.strip().split(' [')[0] for line in body if ' -- ' in line]
+
+    _STUDENT_LINES = ['pc1 -- lan1', 'r1 -- lan1', 'r1 -- r2', 'r1 -- r2', 'r2 -- lan2', 'pc2 -- lan2']
+
+    def test_the_schema_of_a_student_draws_a_line_for_each(self, instructor_env):
+        info = _info(_start_instructor_lab(False, _CABLE_LAB_PATH))
+        assert self._lines(info) == self._STUDENT_LINES
+        assert self._lines(info, include_hidden=True) == self._STUDENT_LINES
+
+    def test_the_full_schema_of_a_debug_project_draws_the_hub_of_the_probe(self, instructor_env, mock_sre_args):
+        mock_sre_args.debug_project = True
+        info = _info(_start_instructor_lab(False, _CABLE_LAB_PATH))
+        assert self._lines(info) == self._STUDENT_LINES
+        # the hub the probe is plugged into; the other cable-hub is still a line
+        assert self._lines(info, include_hidden=True) == [
+            'pc1 -- lan1', 'r1 -- lan1', 'r1 -- wan', 'r1 -- r2', 'r2 -- wan', 'r2 -- lan2', 'pc2 -- lan2',
+            'probe -- wan']
+
+    def test_deployed_as_hubs(self, instructor_env):
+        from SRE.engine import kathara_engine as _engine
+        lab = _engine.Lab.return_value
+        lab.connect_machine_to_link.reset_mock()
+        lab.get_or_new_link.reset_mock()
+        _start_instructor_lab(False, _CABLE_LAB_PATH)
+        lab.get_or_new_link.assert_not_called()
+        connections = {(c.args[0], c.args[1]): c.kwargs for c in lab.connect_machine_to_link.call_args_list}
+        assert set(connections) == {('pc1', 'lan1'), ('r1', 'lan1'), ('r1', 'wan'), ('r2', 'wan'), ('probe', 'wan'),
+                                    ('r1', 'back'), ('r2', 'back'), ('r2', 'lan2'), ('pc2', 'lan2')}
+        for kwargs in connections.values():
+            assert set(kwargs) == {'machine_iface_number', 'mac_address'}
+
+    def test_eval_archives_the_tests_of_the_hidden_probe(self, instructor_env):
+        rln = _start_instructor_lab(False, _CABLE_LAB_PATH)
+        with patch.object(Grade0, 'run_tests_on_machine', side_effect=_fake_run_tests_on_machine):
+            do_eval(running_lab_name=rln, print_result=False)
+        (archive_path,) = Path(params.archive_dirs[0]).iterdir()
+        archive = _read_archive(archive_path)
+        assert {machine for machine, _step in archive['tests']} == {'pc1', 'r1', 'r2', 'probe'}
+        assert [g['title'] for g in archive['grade_list']] == [
+            'r1 reaches r2 on wan', 'the hidden probe hears r1 talking to r2', 'r2 reaches r1 on back',
+            'pc1 reaches r1']
+
+
 class DockerPluginError(Exception):
     """Stand-in for Kathara's exception of the same name (recognised by its name)."""
 

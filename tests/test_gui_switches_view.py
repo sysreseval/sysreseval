@@ -312,3 +312,67 @@ class TestProjectWidget:
         widget = ProjectWidget(project_dir)
         assert _button(widget._switches_view, 3) is None
         assert widget._switches_view.item(3, 1).background().color().name() == RED
+
+
+# ---------------------------------------------------------------------------
+# A cable-hub: listed by a debug project only, with the type "Cable"
+# ---------------------------------------------------------------------------
+
+DE_QM = Path(__file__).parent.parent / 'translations' / 'sysreseval_de.qm'
+CABLES = [
+    {"name": "wan", "mode": "cable-hub", "allow_connection": True},
+    {"name": "back", "mode": "cable-hub", "allow_connection": False},
+    {"name": "lan1", "mode": "hub", "allow_connection": True},
+]
+
+
+class TestCableHub:
+    """info.json has a row for a cable-hub in a debug project only (a student sees a line of the
+    schema, no network): the view names its type and gives it no console."""
+
+    @pytest.mark.parametrize('debug_project', [False, True])
+    def test_type_and_no_button(self, debug_project):
+        view = SwitchesView(RUNNING, CABLES, debug_project=debug_project)
+        assert _column(view, 0) == ['wan', 'back', 'lan1']
+        assert _column(view, 1) == ['Cable', 'Cable', 'Hub']
+        assert [_button(view, row) for row in range(3)] == [None, None, None]
+        # allow_connection says nothing of a network without console: never the red of a closed switch
+        assert [view.item(row, 1).background().color().name() == RED for row in range(3)] == [False] * 3
+
+    @pytest.mark.parametrize('qm, label', [(FR_QM, 'Câble'), (DE_QM, 'Kabel')], ids=['fr', 'de'])
+    def test_translated(self, qm, label):
+        if not qm.exists():
+            pytest.skip("translations not compiled")
+        translator = QTranslator()
+        assert translator.load(str(qm))
+        _app.installTranslator(translator)
+        try:
+            assert _column(SwitchesView(RUNNING, CABLES), 1) == [label, label, 'Hub']
+        finally:
+            _app.removeTranslator(translator)
+
+    def test_update_data_follows_info_json(self):
+        view = SwitchesView(RUNNING, HUBS)
+        view.update_data(CABLES)
+        assert _column(view, 1) == ['Cable', 'Cable', 'Hub']
+
+    @LINUX_ONLY
+    def test_project_widget_of_a_debug_project(self, tmp_pub_dir):
+        from sysreseval.project_widget import ProjectWidget
+        project_dir = Path(params.sre_projects_dir) / RUNNING
+        project_dir.mkdir(parents=True)
+        _write_info(project_dir, switches=CABLES, debug_project=True,
+                    **{params.info_cable_networks_keyword: ['back', 'wan']})
+        widget = ProjectWidget(project_dir)
+        assert _column(widget._switches_view, 1) == ['Cable', 'Cable', 'Hub']
+        # no console: nothing of it in the Terminals tab
+        assert not [d for d in widget._terminal_devices() if d[0] in ('wan', 'back')]
+        assert widget._schema_kwargs()['cable_networks'] == {'back', 'wan'}
+
+    @LINUX_ONLY
+    def test_project_widget_without_the_key(self, tmp_pub_dir):
+        from sysreseval.project_widget import ProjectWidget
+        project_dir = Path(params.sre_projects_dir) / RUNNING
+        project_dir.mkdir(parents=True)
+        _write_info(project_dir, switches=HUBS)        # info.json written before the cable-hubs existed
+        assert ProjectWidget(project_dir)._schema_kwargs()['cable_networks'] == set()

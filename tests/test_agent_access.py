@@ -124,6 +124,59 @@ def debug_info():
                           {'name': 'secret', 'mode': 'managed', 'allow_connection': True}])
 
 
+def cable_info():
+    """A debug project with two cable-hubs, which info.json lists for a debug project only:
+    ``wan`` joins pc1 and srv with the hidden probe on it, ``back`` joins them alone."""
+    return info(debug_project=True,
+                machines=[{'name': 'pc1', 'allow_connection': True,
+                           'interfaces': [{'network': 'lan'}, {'network': 'wan'}, {'network': 'back'}]},
+                          {'name': 'srv', 'allow_connection': False,
+                           'interfaces': [{'network': 'wan'}, {'network': 'back'}]},
+                          {'name': 'probe', 'allow_connection': True, 'hidden': True,
+                           'interfaces': [{'network': 'wan'}, {'network': 'secret'}]}],
+                switches=[{'name': 'lan', 'mode': 'managed', 'allow_connection': True},
+                          {'name': 'wan', 'mode': params.network_mode_cable_hub, 'allow_connection': True},
+                          {'name': 'back', 'mode': params.network_mode_cable_hub, 'allow_connection': True},
+                          {'name': 'secret', 'mode': 'hub', 'allow_connection': True}],
+                **{params.info_cable_networks_keyword: ['back', 'wan']})
+
+
+class TestCableHub:
+    """A cable-hub is a line of the schema to a student, not a network: who does not see the
+    hidden machines (a student watching the presentation of a debug project) is not listed it."""
+    WATCHED = PROF.as_spectator()
+
+    def test_the_networks_a_student_is_not_shown(self):
+        d = cable_info()
+        assert A.cable_hubs(d) == {'wan', 'back'}
+        assert A.hidden_networks(d) == {'secret'}
+        assert A.networks_students_do_not_see(d) == {'wan', 'back', 'secret'}
+        # a project without cable-hub: what it was
+        assert A.cable_hubs(info()) == set() and A.cable_hubs({}) == set()
+        assert A.networks_students_do_not_see(debug_info()) == A.hidden_networks(debug_info()) == {'secret'}
+
+    def test_listed_to_who_sees_the_hidden_machines(self):
+        d = cable_info()
+        assert [s['name'] for s in A.visible_switches(d, PROF)] == ['lan', 'wan', 'back', 'secret']
+        assert [s['name'] for s in A.visible_switches(d, PROF_VIEW)] == ['lan', 'wan', 'back', 'secret']
+        for identity in (self.WATCHED, PROF_VIEW.as_spectator(), STUDENT, OTHER):
+            assert [s['name'] for s in A.visible_switches(d, identity)] == ['lan']
+
+    def test_not_a_device(self):
+        d = cable_info()
+        for name in ('wan', 'back'):
+            assert A.device_shown(d, name, PROF) and not A.device_shown(d, name, self.WATCHED)
+            assert not A.device_open_to_students(d, name)
+            # a hub: no console, for anybody
+            with pytest.raises(AccessError):
+                A.check_device(d, name, PROF, connect_all=True)
+
+    def test_a_row_of_another_mode_is_listed(self):
+        d = cable_info()
+        d['switches'][1]['mode'] = 'hub'                 # wan: a visible machine is on it
+        assert [s['name'] for s in A.visible_switches(d, self.WATCHED)] == ['lan', 'wan']
+
+
 class TestSpectator:
     """A student watching a presentation is relayed under the presenter's identity, flagged
     ``spectator`` by the portal: an instructor's rights but for what a student must not be

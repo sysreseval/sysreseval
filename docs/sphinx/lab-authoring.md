@@ -436,7 +436,7 @@ Each `_network_specs` entry gives the keyword arguments of one network; a networ
 |-----------|---------|-------------|
 | `color` | `None` | Node color in the schema: a light colour, the name being written in black on it (see *Colours and the dark theme* below) |
 | `shape` | `None` | Node shape in the schema |
-| `mode` | `'hub'` | Type of switch the machines are plugged into: `'hub'` (every frame reaches every machine), `'switch'` (the switch learns the MAC addresses: a machine only receives its own traffic and the broadcasts) or `'managed'` (a switch with VLANs and a management console). See [Switches and VLANs](#switches-and-vlans) |
+| `mode` | `'hub'` | Type of switch the machines are plugged into: `'hub'` (every frame reaches every machine), `'switch'` (the switch learns the MAC addresses: a machine only receives its own traffic and the broadcasts), `'managed'` (a switch with VLANs and a management console) or `'cable-hub'` (a hub between exactly two visible machines, drawn as a line between them instead of a network). See [Switches and VLANs](#switches-and-vlans) |
 | `allow_connection` | `True` | Managed switch only: students may open its console (*Connect* button of the **Networks** tab, `sre connect`) |
 | `vlans` | `{}` | Managed switch only: VLANs of the ports, by machine |
 
@@ -462,7 +462,20 @@ _topology = {'lan': ['pc1', 'pc2', 'r1', 'r2'], 'dmz': ['r1', 'srv'], 'old': ['s
 - An unknown `mode`, `vlans` on a network that is not managed, a machine that is not on the network or an invalid VLAN ID raise `ValueError` when the `NetScheme` is built, so `sre check` reports them.
 - A managed switch has a management console: `sre connect <running_lab> <network>`, the *Connect* button of the **Networks** tab, a terminal in the **Terminals** tab. In user mode only the commands of `params.switch_user_commands` reach the switch, and `'allow_connection': False` closes the console to students.
 - A state runs console commands with `self.switch_cmd(network, command, ...)`, where `@machine` stands for the port of a machine (see [Switch operations](#switch-operations)); `grade()` reads the switch with `self.test_switch(network, command)` and `get_switch_ports()` (see *Switch helpers* in the Grading Library Reference).
-- A save file and `sre export` keep the type of each switch and the declared VLANs, not what was changed on a console afterwards. A mode other than `hub` needs the VDE network plugin of the Kathara fork, installed by `make network-plugin` (see [Installation](installation.md#network-plugin-for-the-switch-types)).
+- A save file and `sre export` keep the type of each switch and the declared VLANs, not what was changed on a console afterwards. The modes `switch` and `managed` need the VDE network plugin of the Kathara fork, installed by `make network-plugin` (see [Installation](installation.md#network-plugin-for-the-switch-types)).
+
+**A cable between two machines** (`'mode': 'cable-hub'`). A point-to-point link — two routers, a host and its gateway — is a network with two machines, and the schema draws it as a network node between them. With `'cable-hub'` the schema draws one line between the two machines, with the name of the interface at each end, and the network has no row in the **Networks** tab: the students see a cable.
+
+```python
+_machine_specs = {'r1': {}, 'r2': {}, 'pc1': {}, 'probe': {'hidden': True}}
+_network_specs = {'wan': {'mode': 'cable-hub'}}          # 'color' gives the colour of the line
+_topology = {'lan': ['pc1', 'r1'], 'wan': ['r1', 'r2', 'probe']}
+```
+
+- It is a hub in every other respect: the engines deploy it as one (nothing to install), and a hidden machine plugged into it hears and injects what it wants, so the probes and mirrors of a grading work as on any hub.
+- Exactly two machines that are not hidden, and any number of hidden ones: another count raises `ValueError` when the `NetScheme` is built (`network 'wan': a cable-hub joins two visible machines, 3 are plugged into it`), so `sre check` reports it. No `vlans`, no console.
+- In a debug project the Networks tab lists it with the type *Cable*, and the **Full Schema** draws the hub, its name in red, when a hidden machine is plugged into it (the line otherwise).
+- It is not a real cable: the link state does not cross it. When a machine sets its interface down, the interface of the other end stays up with its carrier. See [A cable between two machines](switches.md#a-cable-between-two-machines).
 
 See `lab/sre/_DRAFT_dummy/switch_example.py` for a complete lab: the three types of network, access and trunk ports with a router on a stick, an open and a closed console, two states built on `switch_cmd()` and a grade reading the switch.
 

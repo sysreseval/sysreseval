@@ -83,6 +83,9 @@ class SchemaTopology:
     host_network_edge_relative_length: float = 1.0
     schema_splines: str = 'curved'
     schema_overlap: str = 'prism'
+    # the names of the cable-hub networks: a hub with two visible machines, drawn as one line
+    # between them (see build_graph)
+    cable_networks: set = field(default_factory=set)
 
 
 def topology_from_info(info: dict) -> SchemaTopology:
@@ -99,18 +102,20 @@ def topology_from_info(info: dict) -> SchemaTopology:
         host_network_edge_relative_length=float(info.get("host_network_edge_relative_length", 1.0)),
         schema_splines=info.get("schema_splines", "curved"),
         schema_overlap=info.get("schema_overlap", "prism"),
+        cable_networks=set(info.get(params.info_cable_networks_keyword, []) or []),
     )
 
 
 def topology_from_net_scheme(net_scheme, **options) -> SchemaTopology:
     """The topology of a ``NetScheme0``: every machine (the hidden ones flagged, left out by
     ``build_graph`` unless ``include_hidden``) in the order of ``get_machines()``, the colours and
-    shapes of their networks.  *options* are the display options of the lab (the other fields of
-    ``SchemaTopology``: ``show_nat_network``, ``nat_network_name``, ...), as ``sre export`` reads
-    them from the lab module."""
+    shapes of their networks, the names of the cable-hubs among them.  *options* are the display
+    options of the lab (the other fields of ``SchemaTopology``: ``show_nat_network``,
+    ``nat_network_name``, ...), as ``sre export`` reads them from the lab module."""
     machines = []
     network_colors: dict = {}
     network_shapes: dict = {}
+    cable_networks: set = set()
     for m in net_scheme.get_machines():
         interfaces = []
         for net, adapter in m.net_adapters.items():
@@ -119,11 +124,13 @@ def topology_from_net_scheme(net_scheme, **options) -> SchemaTopology:
                 network_colors[net.name] = net.color
             if net.shape:
                 network_shapes[net.name] = net.shape
+            if net.is_cable():
+                cable_networks.add(net.name)
         machines.append(SchemaMachine(name=m.name, allow_connection=bool(m.allow_connection),
                                       hidden=bool(m.hidden), bridged=bool(m.bridged),
                                       color=m.color or "", shape=m.shape or "", interfaces=interfaces))
     return SchemaTopology(machines=machines, network_colors=network_colors, network_shapes=network_shapes,
-                          **options)
+                          cable_networks=cable_networks, **options)
 
 
 def parse_order(order: str) -> tuple[bool, int | None]:
@@ -155,6 +162,13 @@ def build_graph(topo: SchemaTopology, *, curved: bool = True, sep_pos: int = 3, 
     * The hidden machines are left out unless ``include_hidden`` (the Full Schema of a debug
       project, whose info.json lists them): they, their links and the networks only they use are
       then drawn in ``HIDDEN_COLOR``.
+    * A cable-hub (``topo.cable_networks``) has no node: one line joins its two machines, with
+      the name of the interface at each end, in the colour the lab gives the network when it
+      gives one.  That holds while the two machines the students see are the only ones drawn on
+      it.  In the Full Schema a hidden machine plugged into it needs the hub to be linked to:
+      the hub is then drawn like any network, its name in ``HIDDEN_COLOR`` (the students do not
+      know of it).  A cable-hub that does not have two ends (a list of machines that was cut)
+      is drawn as the hub too.
     * ``icon`` maps the path of an SVG icon file to the file graphviz embeds (identity when None;
       ``sre export`` gives PNG conversions, graphviz's PDF output has no SVG); ``fmt`` is the output
       format of the graph (``pipe()`` / ``render()``), the DOT source does not depend on it.
@@ -190,10 +204,22 @@ def build_graph(topo: SchemaTopology, *, curved: bool = True, sep_pos: int = 3, 
     for m in shown:
         for net, _iface in m.interfaces:
             networks.add(net)
+    # the cable-hubs drawn as a line: {network: [(machine, interface), (machine, interface)]},
+    # the two ends in the order of the machines
+    cables: dict[str, list] = {}
+    # the hubs of the cable-hubs a hidden machine is drawn on: unknown to the students
+    revealed_hubs: set[str] = set()
+    for net in topo.cable_networks & networks:
+        ends = [(m.name, iface) for m in shown for n, iface in m.interfaces if n == net]
+        if any(name in hidden_names for name, _iface in ends):
+            revealed_hubs.add(net)
+        elif len(ends) == 2 and ends[0][0] != ends[1][0]:
+            cables[net] = ends
+    networks -= set(cables)
     # the networks only hidden machines use: unknown to the students, drawn like those machines
     hidden_networks = networks - {net for m in shown if m.name not in hidden_names
                                   for net, _iface in m.interfaces}
-    hidden_nodes = hidden_names | hidden_networks
+    hidden_nodes = hidden_names | hidden_networks | revealed_hubs
 
     icon_files: dict[str, str] = {}
 
@@ -320,6 +346,14 @@ def build_graph(topo: SchemaTopology, *, curved: bool = True, sep_pos: int = 3, 
 
     for m in shown:
         for net, iface_name in m.interfaces:
+            if net in cables:
+                # one line for the two ends, drawn where the first of them comes
+                (first, first_iface), (second, second_iface) = cables[net]
+                if m.name == first:
+                    cable_color = topo.network_colors.get(net)
+                    g.edge(first, second, taillabel=first_iface, headlabel=second_iface, weight="2",
+                           **({"color": cable_color} if cable_color else {}))
+                continue
             g.edge(m.name, net, taillabel=iface_name, weight="2", **edge_attrs(m.name))
 
     if _show_nat:
