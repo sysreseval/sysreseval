@@ -1,5 +1,5 @@
-"""Offline tests of the bridge / STP lab (lab/sre/bridge.py): data generation for
-both flavors (fixed MAC addresses), the five sites of the topology, the ops of the states (one
+"""Offline tests of the bridge / STP lab (lab/sre/bridge.py): data generation (random
+networks without a startup form, fixed MAC addresses), the five sites of the topology, the ops of the states (one
 solve state per part, each on its own site), the two-pass grading contract with synthetic outputs
 (nothing done: 0, everything done: 100, each part alone: its points and nothing else, tampering
 not rewarded), instructor texts, English identifiers, and the replay of the captures of a live
@@ -383,15 +383,15 @@ def test_the_first_root_is_drawn(lab):
     assert seen == {'b6a', 'b6b'}
 
 
-def test_fixed_flavor_uses_one_network_per_part(lab):
-    for flavor in (lab.Flavor(ip_choice='fixed'), lab.Flavor.fixed, lab.Flavor.from_form_dict({'ip_choice': 'fixed'})):
-        d = lab.Data.generate(flavor=flavor)
-        assert [str(getattr(d.nets, f'lan{n}')) for n in range(2, 7)] == [f'192.168.{n}.0/24' for n in range(2, 7)]
-        assert str(d.nets.ext) == '10.10.10.0/24' and str(d.ips.ext1) == '10.10.10.51/24'
-        assert str(d.ips.m21) == '192.168.2.1/24' and str(d.ips.m43) == '192.168.4.3/24'
-        assert str(d.ips.b5) == '192.168.5.110/24' and str(d.ips.gw_lan6) == '192.168.6.254/24'
-    assert lab.flavor_form_at_startup and 'ip_choice' in _text(lab.Flavor.flavor_form)
-    assert lab.Flavor.random.ip_choice == 'random' and lab.Flavor().ip_choice == 'random'
+def test_no_startup_form_and_random_networks(lab):
+    """The project starts without a form (the choice of random or fixed networks was removed on
+    2026-12-12): every project draws its networks, as `sre start` and `sre check` build it."""
+    from SRE.utils import generate_default_data
+    assert not hasattr(lab, 'Flavor') and not getattr(lab, 'flavor_form_at_startup', False)
+    assert lab.NETWORKS == ('lan2', 'lan3', 'lan4', 'lan5', 'lan6', 'ext')
+    first, second = generate_default_data(lab), generate_default_data(lab)
+    assert first.flavor is None and second.flavor is None
+    assert [getattr(first.nets, n) for n in lab.NETWORKS] != [getattr(second.nets, n) for n in lab.NETWORKS]
 
 
 def test_topology_and_machines(lab, data):
@@ -612,8 +612,9 @@ def _replay(lab, tmp_pub_dir, run, answers=True):
     captured = json.loads((_MOCK_DIR / f'{run}.json').read_text())
     stored = json.loads(captured['data'])
     stored['__type__'] = f"{lab.Data.__module__}.{lab.Data.__qualname__}"       # the lab ran as `srelab`
-    if stored['data'].get('flavor'):
-        stored['data']['flavor']['__flavor_type__'] = f"{lab.Flavor.__module__}.{lab.Flavor.__qualname__}"
+    # the runs were captured when the lab still had a startup form: their data hold its flavor (random
+    # networks), a class the lab no longer has; the networks drawn are in the data all the same
+    assert stored['data'].pop('flavor')['data'] == {'ip_choice': 'random'}
     data = lab.Data.from_json(json.dumps(stored))
     by_command = {}
     for key, commands in captured['outputs'].items():
@@ -909,8 +910,8 @@ def test_texts_and_instructor_fragments(lab, data, tmp_pub_dir):
 def test_the_course_is_the_same_for_every_instance(lab):
     """The Informations tab holds no value of the instance, in either language."""
     courses = []
-    for flavor in (lab.Flavor.random, lab.Flavor.random, lab.Flavor.fixed):
-        d = lab.Data.generate(flavor=flavor)
+    for _ in range(3):
+        d = lab.Data.generate()
         d.compute_post_generate()
         ns = lab.NetScheme(data=d, running_lab_name=_running_name())
         courses.append((_text(ns.informations, 'fr'), _text(ns.informations, 'en')))
@@ -986,9 +987,6 @@ def test_translations(lab, data, tmp_pub_dir, tmp_path):
     # evaluated at import time: the English is inline
     assert lab.title.resolve('en') == "Network bridges"
     assert lab.title.resolve('fr') == "Ponts réseaux"
-    form_en = _text(lab.Flavor.flavor_form, 'en')
-    assert 'Random, specific to this instance>>>random' in form_en and '@@{name::Start the project}@@' in form_en
-    assert _text(lab.Flavor.flavor_form).endswith('@@{name::Démarrer le projet}@@')
     grade, _ = _simulate(lab, data, tmp_pub_dir, _synthetic, instructor_mode=True)
     for q in grade.get_questions_ordered():
         fr, en = _text(q.description, 'fr'), _text(q.description, 'en')
@@ -1013,7 +1011,6 @@ def test_english_identifiers(lab, data):
     names = list(lab.NetScheme._machine_specs) + list(lab._TOPOLOGY) + list(lab.NetScheme._network_specs)
     names += [name for name in dir(lab.NetScheme) if getattr(getattr(lab.NetScheme, name), '_is_sre_state', False)]
     names += list(vars(data.ips)) + list(vars(data.nets)) + list(vars(data.macs)) + list(lab.STP_BRIDGES)
-    names += [f.name for f in lab.Flavor.__dataclass_fields__.values()]
     ns = lab.NetScheme(data=data, running_lab_name=_running_name())
     grade = lab.Grade(net_scheme=ns)
     grade.reset_before_grade()

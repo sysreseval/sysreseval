@@ -31,9 +31,8 @@ graded on them.  Every interface of the sites has a fixed MAC address (``data.ma
 answers typed by the students (MAC of a host, MAC of the bridge), the ports of the MAC table and
 the root bridge election of part 6 (equal priorities: the lowest MAC wins) are known in advance.
 
-The addressing is chosen by a startup form (``Flavor``): random private networks (default) or
-fixed ones (``192.168.N.0/24`` for the site of part N, ``10.10.10.0/24`` outside); the host
-parts are the same in both cases (``m<N>1`` = ``.1``, ``b5`` = ``.110``, ``gw`` = ``.254``).
+The networks are private ``/24`` networks drawn at random for each project (no startup form);
+the host parts are fixed (``m<N>1`` = ``.1``, ``b5`` = ``.110``, ``gw`` = ``.254``).
 
 States: ``initial``; ``solve_part1`` (nothing to configure: the answers of the form) to
 ``solve_part6``, each applying the reference solution of its own site only; ``final``, all of
@@ -59,7 +58,7 @@ from ipaddress import IPv4Interface, IPv4Network
 from typing import List
 
 from SRE import params
-from SRE.lib_sre import Data0, Flavor0, Grade0, NetScheme0, instructor, make_tr, no_tr, sre_state
+from SRE.lib_sre import Data0, Grade0, NetScheme0, instructor, make_tr, no_tr, sre_state
 from firewall import get_ruleset
 from SRE.lib_sre import info_subtitle, info_toc
 from ips import random_ipv4networks, random_mac_address
@@ -84,8 +83,6 @@ export_kathara_project = True
 eval_interval_without_exam_mode = 120
 eval_before_exit = True
 record_sessions = False
-
-flavor_form_at_startup = True
 
 BRIDGE = "br0"                 # the name of the bridges the students create (imposed)
 DEFAULT_PRIORITY = 32768       # STP default priority
@@ -132,8 +129,8 @@ STORM_CAP = "tc qdisc replace dev {dev} root tbf rate " + STORM_CAP_RATE + " bur
 GW_INTERFACES = {n: f"eth{i}" for i, n in enumerate(GW_SITES)}
 GW_EXT_INTERFACE = f"eth{len(GW_SITES)}"
 
-#: the networks of the flavor "fixed"; the host parts below are used in both flavors
-FIXED_NETWORKS = {**{f'lan{n}': IPv4Network(f"192.168.{n}.0/24") for n in SITES}, 'ext': IPv4Network("10.10.10.0/24")}
+#: nets.<key> of the networks, each a private /24 drawn at random: one per site, then the outside
+NETWORKS = tuple(f'lan{n}' for n in SITES) + ('ext',)
 BRIDGE_HOST_PART, GW_HOST_PART, EXT1_HOST_PART = 110, 254, 51
 #: ips.<key> -> (network, host part): m<N><k> is .k in lan<N>
 ADDRESSED = {
@@ -183,35 +180,6 @@ MAC_KEYS = {(machine, network): _mac_key(machine, network)
 CHOICE_SCOPE = params.EXO_EVAL_SCOPE
 
 # ---------------------------------------------------------------------------
-# Flavor: the addressing is chosen when the project starts
-# ---------------------------------------------------------------------------
-
-
-@dataclass(slots=True)
-class Flavor(Flavor0):
-    ip_choice: str = "random"
-
-    form_size = (760, 320)
-    flavor_form = (
-        no_tr("# ") + title + no_tr("\n\n")
-        + tr("**Adresses IP des réseaux :**\n", en="**IP addresses of the networks:**\n")
-        + tr("@@{ip_choice:>Aléatoires, propres à cette instance>>>random|"
-             "Fixes : 192.168.N.0/24 pour le site de la partie N (et 10.10.10.0/24 pour l'extérieur)>>>fixed}@@\n\n",
-             en="@@{ip_choice:>Random, specific to this instance>>>random|"
-                "Fixed: 192.168.N.0/24 for the site of part N (and 10.10.10.0/24 for the outside)>>>fixed}@@\n\n")
-        + tr("Les numéros de machine sont les mêmes dans les deux cas (`m21` = `.1`, `b5` = `.110`, `gw` = `.254`...).\n\n",
-             en="The machine numbers are the same in both cases (`m21` = `.1`, `b5` = `.110`, `gw` = `.254`...).\n\n")
-        # the label of the submit button alone in tr(): the translation checks read a `:Label`
-        # spec as a text field whose regex must not change
-        + no_tr("@@{name::") + tr("Démarrer le projet", en="Start the project") + no_tr("}@@")
-    )
-
-
-Flavor.random = Flavor(ip_choice="random")
-Flavor.fixed = Flavor(ip_choice="fixed")
-
-
-# ---------------------------------------------------------------------------
 # Data
 # ---------------------------------------------------------------------------
 
@@ -219,17 +187,11 @@ Flavor.fixed = Flavor(ip_choice="fixed")
 @dataclass(slots=True)
 class Data(Data0):
     @classmethod
-    def generate(cls, flavor: Flavor = None):
-        if flavor is None:
-            flavor = Flavor()
+    def generate(cls):
         data = cls()
-        names = list(FIXED_NETWORKS)
-        if getattr(flavor, 'ip_choice', 'random') == "fixed":
-            nets = dict(FIXED_NETWORKS)
-        else:
-            drawn = random_ipv4networks(masks=[24] * len(names), from_private_network=True,
-                                        exclude=[IPv4Network("172.17.0.0/16"), IPv4Network("10.0.0.0/16")])
-            nets = dict(zip(names, drawn))
+        drawn = random_ipv4networks(masks=[24] * len(NETWORKS), from_private_network=True,
+                                    exclude=[IPv4Network("172.17.0.0/16"), IPv4Network("10.0.0.0/16")])
+        nets = dict(zip(NETWORKS, drawn))
         for name, net in nets.items():
             setattr(data.nets, name, net)
         for key, (net, host) in ADDRESSED.items():
@@ -1547,17 +1509,6 @@ points, et tout rentre dans l'ordre une dizaine de secondes après `stp_state 1`
 
 _TRANSLATIONS = {'en': {
     "Ponts réseaux": "Network bridges",
-    """**Adresses IP des réseaux :**
-""": """**IP addresses of the networks:**
-""",
-    "@@{ip_choice:>Aléatoires, propres à cette instance>>>random|"
-             "Fixes : 192.168.N.0/24 pour le site de la partie N (et 10.10.10.0/24 pour l'extérieur)>>>fixed}@@\n\n": """@@{ip_choice:>Random, specific to this instance>>>random|Fixed: 192.168.N.0/24 for the site of part N (and 10.10.10.0/24 for the outside)>>>fixed}@@
-
-""",
-    "Les numéros de machine sont les mêmes dans les deux cas (`m21` = `.1`, `b5` = `.110`, `gw` = `.254`...).\n\n": """The machine numbers are the same in both cases (`m21` = `.1`, `b5` = `.110`, `gw` = `.254`...).
-
-""",
-    "Démarrer le projet": "Start the project",
     """**Sommaire**
 """: """**Contents**
 """,
