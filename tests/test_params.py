@@ -40,6 +40,9 @@ SHIPPED_SITE_LINES = {
     # the registry mirror and proxies of the site given to the image of the kathara-kvm engine
     # (misc0/synchro.sh writes the site's daemon.json there)
     'kvm_docker_config': 'None',
+    # an image missing when a project starts taken from another store of the host
+    # (misc0/synchro.sh turns it on for the site)
+    'images_from_other_stores': 'False',
 }
 
 

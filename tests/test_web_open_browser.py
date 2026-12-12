@@ -287,6 +287,9 @@ class TestOpenPage:
                     assert await page.evaluate(CARDS) == [['card', '', '']]
                     assert await page.evaluate("document.querySelector('#projects .card .meta .mode')") is None
                 finally:
+                    # the page first: a proxy closed under an open page waits a minute for its
+                    # WebSockets (this test took two minutes)
+                    await page.close()
                     await proxy.close()
         P.run(go())
 

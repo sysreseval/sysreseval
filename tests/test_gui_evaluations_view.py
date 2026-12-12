@@ -253,6 +253,8 @@ class TestRunningEvaluation:
         view = EvaluationView([], RUNNING, 'test')
         _pump(lambda: False, timeout=0.5)
         view.start_button.click()
+        # started again by the click: a whole period to its next tick (half of one otherwise)
+        assert view._poll_timer.remainingTime() > 750
         _wait_started(view, wrapper)
         started, _ = _running(view)
         seen = {}
@@ -264,7 +266,11 @@ class TestRunningEvaluation:
 
         assert _pump(lambda: counted(1), timeout=1.6) and _running(view) == (started, 1)
         assert _pump(lambda: counted(2), timeout=1.6) and _running(view) == (started, 2)
-        assert 0.9 < seen[1] < 1.4 and 1.9 < seen[2] < 2.4, seen       # each tick on its second
+        # each tick on its second, as near as Qt puts it: a timer of the default type (coarse)
+        # has each of its ticks moved by up to 5 % of the period towards a half second of the
+        # clock, so the first one of this 1 s timer comes from 0.95 s on and the second one from
+        # 1.90 s on (measured: 1.9000 s for three starts in ten; 1.9 as the bound failed one run)
+        assert 0.9 < seen[1] < 1.4 and 1.85 < seen[2] < 2.4, seen
         wrapper.release()
         _wait_ended(view)
 
