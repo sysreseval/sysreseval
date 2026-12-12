@@ -1,0 +1,8 @@
+PING 10.99.53.10 (10.99.53.10) 56(84) bytes of data.
+64 bytes from 10.99.53.10: icmp_seq=1 ttl=63 time=0.854 ms
+From 10.99.51.1 icmp_seq=2 Redirect Host(New nexthop: 10.99.51.2)
+64 bytes from 10.99.53.10: icmp_seq=2 ttl=63 time=0.803 ms
+
+--- 10.99.53.10 ping statistics ---
+2 packets transmitted, 2 received, +1 errors, 0% packet loss, time 332ms
+rtt min/avg/max/mdev = 0.803/0.828/0.854/0.025 ms

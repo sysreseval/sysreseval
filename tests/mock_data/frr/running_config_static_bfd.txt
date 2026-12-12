@@ -1,0 +1,14 @@
+Building configuration...
+
+Current configuration:
+!
+frr version 10.3
+frr defaults traditional
+hostname f_r1
+no ipv6 forwarding
+service integrated-vtysh-config
+!
+ip route 10.99.74.0/24 10.99.71.2 bfd
+ip route 10.99.74.0/24 10.99.72.2 200
+!
+end

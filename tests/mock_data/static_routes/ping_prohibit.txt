@@ -1,0 +1,6 @@
+PING 10.99.39.5 (10.99.39.5) 56(84) bytes of data.
+From 10.99.32.2 icmp_seq=1 Packet filtered
+
+--- 10.99.39.5 ping statistics ---
+1 packets transmitted, 0 received, +1 errors, 100% packet loss, time 0ms
+

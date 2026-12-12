@@ -19,6 +19,7 @@ address family.
 Pass ``allow_error=True`` when the router may not run OSPF/BGP/RIP yet (``vtysh``
 then exits non-zero and the error would otherwise be recorded in the archive).
 """
+import base64
 import json
 import re
 from ipaddress import IPv4Address, IPv4Network, ip_address, ip_network
@@ -895,6 +896,50 @@ def _apply_bgp_router_keyword(rb: Dict[str, Any], w: List[str], negated: bool, a
         rb['timers'] = (int(w[2]), int(w[3]))
 
 
+_STATIC_ROUTE_KEYWORDS = {'tag', 'vrf', 'label', 'table', 'nexthop-vrf', 'color', 'bfd', 'onlink', 'segments'}
+
+
+def parse_static_route(words: List[str]) -> Dict[str, Any]:
+    """The words of an FRR static route after ``ip route`` (``PREFIX NEXTHOP [INTERFACE] [tag N] [DISTANCE]
+    [bfd [multi-hop] [source A] [profile NAME]] ...``) → ``{'prefix', 'nexthop', 'interface', 'distance',
+    'tag', 'bfd', 'bfd_profile', 'bfd_multihop'}``.  The distance is 1 when the route gives none (FRR's
+    default for a static route); *nexthop* is an address, an interface, ``blackhole``, ``reject`` or
+    ``Null0``.  FRR 10.3 prints ``ip route 10.99.74.0/24 10.99.71.2 bfd profile fast`` and ``ip route
+    10.99.74.0/24 10.99.72.2 200`` (measured 2026-12-12)."""
+    route = {'prefix': words[0] if words else None, 'nexthop': words[1] if len(words) > 1 else None,
+             'interface': None, 'distance': 1, 'tag': None, 'bfd': False, 'bfd_profile': None,
+             'bfd_multihop': False}
+    rest = list(words[2:])
+    if rest and rest[0] not in _STATIC_ROUTE_KEYWORDS and not rest[0].isdigit():
+        route['interface'] = rest.pop(0)
+    i = 0
+    while i < len(rest):
+        word = rest[i]
+        if word == 'bfd':
+            route['bfd'] = True
+            i += 1
+            while i < len(rest) and rest[i] in ('multi-hop', 'source', 'profile'):
+                if rest[i] == 'multi-hop':
+                    route['bfd_multihop'] = True
+                    i += 1
+                elif i + 1 < len(rest):
+                    if rest[i] == 'profile':
+                        route['bfd_profile'] = rest[i + 1]
+                    i += 2
+                else:
+                    i += 1
+            continue
+        if word in ('tag', 'vrf', 'label', 'table', 'nexthop-vrf', 'color', 'segments') and i + 1 < len(rest):
+            if word == 'tag':
+                route['tag'] = _int_or_none(rest[i + 1])
+            i += 2
+            continue
+        if word.isdigit() and 1 <= int(word) <= 255:
+            route['distance'] = int(word)
+        i += 1
+    return route
+
+
 def parse_frr_config(text: str) -> Dict[str, Any]:
     """Parse an FRR configuration (``show running-config`` or ``frr.conf``).
 
@@ -902,6 +947,8 @@ def parse_frr_config(text: str) -> Dict[str, Any]:
 
         {'hostname': str | None,
          'static_routes': [(prefix, nexthop)],       # nexthop may be 'blackhole' / 'Null0'
+         'static_route_details': [{'prefix', 'nexthop', 'interface', 'distance' (1 without one), 'tag',
+                                   'bfd': bool, 'bfd_profile', 'bfd_multihop': bool}],   # see parse_static_route
          'router_ospf': {'present': bool, 'router_id': str | None,
                          'networks': [(prefix, area)], 'passive_interfaces': [...],
                          'passive_default': bool,
@@ -1008,6 +1055,7 @@ def parse_frr_config(text: str) -> Dict[str, Any]:
     cfg: Dict[str, Any] = {
         'hostname': None,
         'static_routes': [],
+        'static_route_details': [],
         'router_ospf': {
             'present': False, 'router_id': None, 'networks': [], 'passive_interfaces': [],
             'passive_default': False, 'areas': {}, 'redistribute': [],
@@ -1161,6 +1209,7 @@ def parse_frr_config(text: str) -> Dict[str, Any]:
                         {'seq': seq, 'action': rest[0], 'prefix': rest[1], 'exact': 'exact-match' in rest[2:]})
             elif words[0] == 'ip' and len(words) >= 4 and words[1] == 'route':
                 cfg['static_routes'].append((words[2], words[3]))
+                cfg['static_route_details'].append(parse_static_route(words[2:]))
             elif words[0] == 'ipv6' and len(words) >= 4 and words[1] == 'route':
                 cfg['static_routes6'].append((words[2], words[3]))
             elif words[:2] == ['ip', 'prefix-list'] and len(words) >= 5:
@@ -2940,6 +2989,65 @@ def get_frr_routes(grade: Grade0, machine_name: str, vrf: str = None, step: int 
     """Zebra's IPv4 RIB of *machine_name*, of the VRF *vrf* if given (see :func:`parse_frr_routes`)."""
     command = f"show ip route vrf {vrf}" if vrf else "show ip route"
     return parse_frr_routes(_vtysh_json(grade, machine_name, command, step, allow_error))
+
+
+def parse_frr_route_candidates(data: Any) -> Dict[str, List[Dict[str, Any]]]:
+    """``show ip route [PREFIX] json`` → ``{prefix: [{'protocol', 'distance', 'metric', 'selected',
+    'installed', 'nexthops': [{'ip', 'interface', 'labels', 'active', 'fib'}]}]}``: every route zebra keeps
+    for a prefix, in its order, not only the selected one (:func:`parse_frr_routes`): a floating static
+    route waits there at its distance (FRR 10.3: ``"distance":200`` without ``"selected"``)."""
+    result: Dict[str, List[Dict[str, Any]]] = {}
+    for prefix, routes in (data or {}).items() if isinstance(data, dict) else []:
+        if not isinstance(routes, list):
+            continue
+        for r in routes:
+            if not isinstance(r, dict):
+                continue
+            result.setdefault(prefix, []).append({
+                'protocol': r.get('protocol'), 'distance': _int_or_none(r.get('distance')),
+                'metric': _int_or_none(r.get('metric')), 'selected': bool(r.get('selected')),
+                'installed': bool(r.get('installed')),
+                'nexthops': [_route_nexthop(n) for n in r.get('nexthops', []) if isinstance(n, dict)],
+            })
+    return result
+
+
+def get_frr_route_candidates(grade: Grade0, machine_name: str, prefix=None, step: int = 1,
+                             allow_error: bool = True) -> Dict[str, List[Dict[str, Any]]]:
+    """Every route of zebra's IPv4 RIB of *machine_name*, of *prefix* only when it is given (see
+    :func:`parse_frr_route_candidates`)."""
+    command = f"show ip route {IPv4Network(str(prefix), strict=False)}" if prefix is not None else "show ip route"
+    return parse_frr_route_candidates(_vtysh_json(grade, machine_name, command, step, allow_error))
+
+
+_RUNNING_CONFIG_HEADER = ('Building configuration...', 'Current configuration:')
+
+
+def frr_config_body(text: str) -> str:
+    """The configuration of ``show running-config`` without the lines vtysh prints before it
+    (``Building configuration...``, ``Current configuration:`` and the blank line between), ready to be
+    written to ``frr.conf``."""
+    lines = (text or '').splitlines()
+    while lines and (not lines[0].strip() or lines[0].strip() in _RUNNING_CONFIG_HEADER):
+        lines.pop(0)
+    return '\n'.join(lines) + ('\n' if lines else '')
+
+
+def transplant_frr_config_cmd(text: str, wait_bfd: int = 0) -> str:
+    """Write *text* (a ``show running-config`` of another router, see :func:`frr_config_body`) to
+    ``/etc/frr/frr.conf`` (``frr:frr``, 0640) through base64, restart FRR, and when *wait_bfd* is given wait
+    up to that many seconds for a BFD session to be up (``systemctl restart frr`` takes 1 s on netdev13, a
+    session between two restarted routers is up 2.1 s after, measured 2026-12-12).  The hidden mirror of
+    a lab (``hidden_mirror``) gets the configuration a student wrote on the real router this way."""
+    data = base64.b64encode(frr_config_body(text).encode()).decode()
+    command = (f"printf %s {data} | base64 -d > /etc/frr/frr.conf && chown frr:frr /etc/frr/frr.conf && "
+               f"chmod 640 /etc/frr/frr.conf && systemctl restart frr")
+    if wait_bfd:
+        tries = int(wait_bfd * 4)
+        command += (f" && i=0; while [ $i -lt {tries} ]; do vtysh -c 'show bfd peers json' 2>/dev/null | "
+                    f"grep -q '\"status\":\"up\"' && break; sleep 0.25; i=$((i+1)); done; "
+                    f"vtysh -c 'show bfd peers brief'")
+    return command
 
 
 # ---------------------------------------------------------------------------

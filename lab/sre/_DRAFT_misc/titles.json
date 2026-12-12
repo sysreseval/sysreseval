@@ -51,6 +51,7 @@
     "sdn2.py": 22,
     "sdwan.py": 53,
     "snmp.py": 84,
+    "static_routing2.py": 59,
     "suricata-fail2ban.py": 64,
     "tc.py": 14,
     "tcp.py": 5,
@@ -281,6 +282,9 @@
       "fr",
       "en"
     ],
+    "static_routing2.py": [
+      "en"
+    ],
     "suricata-fail2ban.py": [
       "fr",
       "en"
@@ -404,6 +408,9 @@
     "de": "Routing",
     "en": "Routing",
     "fr": "Routage"
+  },
+  "static_routing2.py": {
+    "en": "Static routing 2: prefixes, summaries, null routes, backup routes and troubleshooting"
   },
   "isis-ipv6-sr-bfd.py": {
     "de": "IS-IS: IPv6-Multi-Topologie, Segment Routing und BFD",

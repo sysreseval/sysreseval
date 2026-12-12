@@ -2896,3 +2896,67 @@ class TestBgpPrefixNoExport:
         assert len(local) == 1 and local[0]['communities'] == ['noExport'] and local[0]['best']
         assert sorted(p['as_list'] for p in result['paths'] if p['communities'] == []) == [[65010, 64736],
                                                                                           [65020, 65010, 64736]]
+
+
+from frr import (  # noqa: E402
+    frr_config_body, get_frr_route_candidates, parse_bfd_peers, parse_frr_route_candidates, parse_static_route,
+    transplant_frr_config_cmd,
+)
+
+
+class TestStaticRoutesWithBfd:
+    """FRR 10.3 static routes tracked by BFD with a floating backup at distance 200, captured on 2026-12-12 in
+    the probe lab of static_routing2 (netdev13 1.38, x02): ``show running-config``, ``show ip route PREFIX
+    json`` and ``show bfd peers json`` of the router f_r1."""
+
+    def test_details_of_the_running_config(self):
+        c = parse_frr_config(load('running_config_static_bfd.txt'))
+        assert c['static_routes'] == [('10.99.74.0/24', '10.99.71.2'), ('10.99.74.0/24', '10.99.72.2')]
+        primary, backup = c['static_route_details']
+        assert (primary['nexthop'], primary['distance'], primary['bfd'], primary['bfd_profile']) == \
+            ('10.99.71.2', 1, True, None)
+        assert (backup['nexthop'], backup['distance'], backup['bfd']) == ('10.99.72.2', 200, False)
+
+    @pytest.mark.parametrize('words, expected', [
+        ('10.0.0.0/8 10.1.1.1 bfd profile fast', {'distance': 1, 'bfd': True, 'bfd_profile': 'fast'}),
+        ('10.0.0.0/8 10.1.1.1 eth0 tag 7 150', {'interface': 'eth0', 'tag': 7, 'distance': 150}),
+        ('10.0.0.0/8 10.1.1.1 bfd multi-hop source 10.2.2.2 profile p1',
+         {'bfd': True, 'bfd_multihop': True, 'bfd_profile': 'p1'}),
+        ('10.0.0.0/8 blackhole 250', {'nexthop': 'blackhole', 'distance': 250}),
+        ('10.0.0.0/8 10.1.1.1 onlink', {'interface': None, 'distance': 1}),
+    ])
+    def test_parse_static_route(self, words, expected):
+        route = parse_static_route(words.split())
+        assert {k: route[k] for k in expected} == expected
+
+    def test_the_backup_waits_at_its_distance(self):
+        routes = parse_frr_route_candidates(json.loads(load('static_route_candidates_bfd.json')))
+        primary, backup = routes['10.99.74.0/24']
+        assert (primary['distance'], primary['selected'], primary['installed']) == (1, True, True)
+        assert (backup['distance'], backup['selected'], backup['installed']) == (200, False, False)
+        assert primary['nexthops'][0]['ip'] == '10.99.71.2' and backup['nexthops'][0]['ip'] == '10.99.72.2'
+        assert parse_frr_route_candidates(None) == {} and parse_frr_route_candidates([]) == {}
+
+    def test_wrapper_of_the_candidates(self):
+        grade = MagicMock()
+        grade.test.return_value = (load('static_route_candidates_bfd.json'), 0)
+        assert len(get_frr_route_candidates(grade, 'f_r1', '10.99.74.0/24')['10.99.74.0/24']) == 2
+        grade.test.assert_called_once_with('f_r1', 'vtysh -c "show ip route 10.99.74.0/24 json"', step=1,
+                                           allow_error=True)
+
+    def test_bfd_peer_of_a_static_route(self):
+        peers = parse_bfd_peers(json.loads(load('bfd_peers_static.json')))
+        assert peers['10.99.71.2']['up'] and peers['10.99.71.2']['receive_interval'] == 300
+
+    def test_transplant(self, tmp_path):
+        body = frr_config_body(load('running_config_static_bfd.txt'))
+        assert body.startswith('!\nfrr version 10.3\n') and body.endswith('end\n')
+        assert 'Building' not in body and 'Current configuration' not in body
+        command = transplant_frr_config_cmd(load('running_config_static_bfd.txt'), wait_bfd=15)
+        assert command.endswith("vtysh -c 'show bfd peers brief'") and 'systemctl restart frr' in command
+        assert 'while [ $i -lt 60 ]' in command
+        assert 'bfd' not in transplant_frr_config_cmd('hostname x\n').split('restart frr')[1]
+        # the base64 part gives the body back
+        import base64 as _b64
+        data = command.split('printf %s ')[1].split(' |')[0]
+        assert _b64.b64decode(data).decode() == body

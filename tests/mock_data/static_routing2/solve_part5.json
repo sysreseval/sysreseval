@@ -1,0 +1,340 @@
+{
+ "answers": {
+  "auto_eval_count": 0
+ },
+ "data": "{\"__type__\": \"srelab.Data\", \"data\": {\"base\": 176, \"lpm_new\": 80, \"sum_block\": 48, \"sum_r3\": 6, \"null_block\": 64, \"null_unused\": 0, \"null_quarantine\": 2, \"bogon\": \"198.18.1.0/24\", \"p2p_pair\": 44, \"fix_h3\": 187, \"ips\": {}, \"nets\": {}, \"ips6\": {}, \"nets6\": {}, \"macs\": {}, \"__current_srelab_file\": \"/var/tmp/sre-stage-review-static_routing2/lab/sre/_DRAFT_misc/static_routing2.py\"}}",
+ "outputs": {
+  "bak_h1 1": {
+   "ping -n -c 2 -i 0.3 -W 2 10.183.2.10": [
+    "PING 10.183.2.10 (10.183.2.10) 56(84) bytes of data.\nFrom 10.183.1.1 icmp_seq=1 Destination Net Unreachable\n\n--- 10.183.2.10 ping statistics ---\n2 packets transmitted, 0 received, +1 errors, 100% packet loss, time 330ms\n\n",
+    1
+   ]
+  },
+  "bak_r1 1": {
+   "cat /etc/network/interfaces /etc/network/interfaces.d/* 2>/dev/null": [
+    "auto lo\niface lo inet loopback\n\nauto eth0\niface eth0 inet static\n    address 10.183.1.1/24\n\nauto eth1\niface eth1 inet static\n    address 10.183.12.1/24\n\nauto eth2\niface eth2 inet static\n    address 10.183.21.1/24\n",
+    1
+   ],
+   "ip -j route get 10.183.2.10 2>/dev/null": [
+    "",
+    2
+   ],
+   "ip -j route show table all 2>/dev/null": [
+    "[{\"dst\":\"10.183.1.0/24\",\"dev\":\"eth0\",\"protocol\":\"kernel\",\"scope\":\"link\",\"prefsrc\":\"10.183.1.1\",\"flags\":[]},{\"dst\":\"10.183.12.0/24\",\"dev\":\"eth1\",\"protocol\":\"kernel\",\"scope\":\"link\",\"prefsrc\":\"10.183.12.1\",\"flags\":[]},{\"dst\":\"10.183.21.0/24\",\"dev\":\"eth2\",\"protocol\":\"kernel\",\"scope\":\"link\",\"prefsrc\":\"10.183.21.1\",\"flags\":[]},{\"type\":\"local\",\"dst\":\"10.183.1.1\",\"dev\":\"eth0\",\"table\":\"local\",\"protocol\":\"kernel\",\"scope\":\"host\",\"prefsrc\":\"10.183.1.1\",\"flags\":[]},{\"type\":\"broadcast\",\"dst\":\"10.183.1.255\",\"dev\":\"eth0\",\"table\":\"local\",\"protocol\":\"kernel\",\"scope\":\"link\",\"prefsrc\":\"10.183.1.1\",\"flags\":[]},{\"type\":\"local\",\"dst\":\"10.183.12.1\",\"dev\":\"eth1\",\"table\":\"local\",\"protocol\":\"kernel\",\"scope\":\"host\",\"prefsrc\":\"10.183.12.1\",\"flags\":[]},{\"type\":\"broadcast\",\"dst\":\"10.183.12.255\",\"dev\":\"eth1\",\"table\":\"local\",\"protocol\":\"kernel\",\"scope\":\"link\",\"prefsrc\":\"10.183.12.1\",\"flags\":[]},{\"type\":\"local\",\"dst\":\"10.183.21.1\",\"dev\":\"eth2\",\"table\":\"local\",\"protocol\":\"kernel\",\"scope\":\"host\",\"prefsrc\":\"10.183.21.1\",\"flags\":[]},{\"type\":\"broadcast\",\"dst\":\"10.183.21.255\",\"dev\":\"eth2\",\"table\":\"local\",\"protocol\":\"kernel\",\"scope\":\"link\",\"prefsrc\":\"10.183.21.1\",\"flags\":[]},{\"type\":\"local\",\"dst\":\"127.0.0.0/8\",\"dev\":\"lo\",\"table\":\"local\",\"protocol\":\"kernel\",\"scope\":\"host\",\"prefsrc\":\"127.0.0.1\",\"flags\":[]},{\"type\":\"local\",\"dst\":\"127.0.0.1\",\"dev\":\"lo\",\"table\":\"local\",\"protocol\":\"kernel\",\"scope\":\"host\",\"prefsrc\":\"127.0.0.1\",\"flags\":[]},{\"type\":\"broadcast\",\"dst\":\"127.255.255.255\",\"dev\":\"lo\",\"table\":\"local\",\"protocol\":\"kernel\",\"scope\":\"link\",\"prefsrc\":\"127.0.0.1\",\"flags\":[]}]\n",
+    0
+   ],
+   "sysctl -e net.ipv4.conf.eth1.ignore_routes_with_linkdown": [
+    "net.ipv4.conf.eth1.ignore_routes_with_linkdown = 0\n",
+    0
+   ]
+  },
+  "bak_r2 1": {
+   "cat /etc/network/interfaces /etc/network/interfaces.d/* 2>/dev/null": [
+    "auto lo\niface lo inet loopback\n\nauto eth0\niface eth0 inet static\n    address 10.183.2.1/24\n\nauto eth1\niface eth1 inet static\n    address 10.183.12.2/24\n\nauto eth2\niface eth2 inet static\n    address 10.183.21.2/24\n",
+    1
+   ],
+   "ip -j route get 10.183.1.10 2>/dev/null": [
+    "",
+    2
+   ],
+   "ip -j route show table all 2>/dev/null": [
+    "[{\"dst\":\"10.183.2.0/24\",\"dev\":\"eth0\",\"protocol\":\"kernel\",\"scope\":\"link\",\"prefsrc\":\"10.183.2.1\",\"flags\":[]},{\"dst\":\"10.183.12.0/24\",\"dev\":\"eth1\",\"protocol\":\"kernel\",\"scope\":\"link\",\"prefsrc\":\"10.183.12.2\",\"flags\":[]},{\"dst\":\"10.183.21.0/24\",\"dev\":\"eth2\",\"protocol\":\"kernel\",\"scope\":\"link\",\"prefsrc\":\"10.183.21.2\",\"flags\":[]},{\"type\":\"local\",\"dst\":\"10.183.2.1\",\"dev\":\"eth0\",\"table\":\"local\",\"protocol\":\"kernel\",\"scope\":\"host\",\"prefsrc\":\"10.183.2.1\",\"flags\":[]},{\"type\":\"broadcast\",\"dst\":\"10.183.2.255\",\"dev\":\"eth0\",\"table\":\"local\",\"protocol\":\"kernel\",\"scope\":\"link\",\"prefsrc\":\"10.183.2.1\",\"flags\":[]},{\"type\":\"local\",\"dst\":\"10.183.12.2\",\"dev\":\"eth1\",\"table\":\"local\",\"protocol\":\"kernel\",\"scope\":\"host\",\"prefsrc\":\"10.183.12.2\",\"flags\":[]},{\"type\":\"broadcast\",\"dst\":\"10.183.12.255\",\"dev\":\"eth1\",\"table\":\"local\",\"protocol\":\"kernel\",\"scope\":\"link\",\"prefsrc\":\"10.183.12.2\",\"flags\":[]},{\"type\":\"local\",\"dst\":\"10.183.21.2\",\"dev\":\"eth2\",\"table\":\"local\",\"protocol\":\"kernel\",\"scope\":\"host\",\"prefsrc\":\"10.183.21.2\",\"flags\":[]},{\"type\":\"broadcast\",\"dst\":\"10.183.21.255\",\"dev\":\"eth2\",\"table\":\"local\",\"protocol\":\"kernel\",\"scope\":\"link\",\"prefsrc\":\"10.183.21.2\",\"flags\":[]},{\"type\":\"local\",\"dst\":\"127.0.0.0/8\",\"dev\":\"lo\",\"table\":\"local\",\"protocol\":\"kernel\",\"scope\":\"host\",\"prefsrc\":\"127.0.0.1\",\"flags\":[]},{\"type\":\"local\",\"dst\":\"127.0.0.1\",\"dev\":\"lo\",\"table\":\"local\",\"protocol\":\"kernel\",\"scope\":\"host\",\"prefsrc\":\"127.0.0.1\",\"flags\":[]},{\"type\":\"broadcast\",\"dst\":\"127.255.255.255\",\"dev\":\"lo\",\"table\":\"local\",\"protocol\":\"kernel\",\"scope\":\"link\",\"prefsrc\":\"127.0.0.1\",\"flags\":[]}]\n",
+    0
+   ],
+   "sysctl -e net.ipv4.conf.eth1.ignore_routes_with_linkdown": [
+    "net.ipv4.conf.eth1.ignore_routes_with_linkdown = 0\n",
+    0
+   ]
+  },
+  "bfd_r1 1": {
+   "cat /etc/frr/frr.conf": [
+    "frr defaults traditional\nhostname bfd_r1\n!\n",
+    0
+   ],
+   "vtysh -c \"show bfd peers json\"": [
+    "[]\n",
+    0
+   ],
+   "vtysh -c \"show ip route 10.185.2.0/24 json\"": [
+    "{}\n",
+    0
+   ],
+   "vtysh -c \"show running-config\"": [
+    "Building configuration...\n\nCurrent configuration:\n!\nfrr version 10.3\nfrr defaults traditional\nhostname bfd_r1\nno ipv6 forwarding\nservice integrated-vtysh-config\n!\nend\n",
+    0
+   ]
+  },
+  "bfd_r2 1": {
+   "cat /etc/frr/frr.conf": [
+    "frr defaults traditional\nhostname bfd_r2\n!\n",
+    0
+   ],
+   "vtysh -c \"show bfd peers json\"": [
+    "[]\n",
+    0
+   ],
+   "vtysh -c \"show ip route 10.185.1.0/24 json\"": [
+    "{}\n",
+    0
+   ],
+   "vtysh -c \"show running-config\"": [
+    "Building configuration...\n\nCurrent configuration:\n!\nfrr version 10.3\nfrr defaults traditional\nhostname bfd_r2\nno ipv6 forwarding\nservice integrated-vtysh-config\n!\nend\n",
+    0
+   ]
+  },
+  "fix_h1 1": {
+   "ip -j route get 10.184.3.187 2>/dev/null": [
+    "[{\"dst\":\"10.184.3.187\",\"gateway\":\"10.184.1.254\",\"dev\":\"eth0\",\"prefsrc\":\"10.184.1.10\",\"flags\":[],\"uid\":0,\"cache\":[]}]\n",
+    0
+   ],
+   "ping -n -c 2 -i 0.3 -W 2 10.184.2.10": [
+    "PING 10.184.2.10 (10.184.2.10) 56(84) bytes of data.\n\n--- 10.184.2.10 ping statistics ---\n2 packets transmitted, 0 received, 100% packet loss, time 328ms\n\n",
+    1
+   ],
+   "ping -n -c 2 -i 0.3 -W 2 10.184.3.187": [
+    "PING 10.184.3.187 (10.184.3.187) 56(84) bytes of data.\nFrom 10.184.1.10 icmp_seq=1 Destination Host Unreachable\nFrom 10.184.1.10 icmp_seq=2 Destination Host Unreachable\n\n--- 10.184.3.187 ping statistics ---\n2 packets transmitted, 0 received, +2 errors, 100% packet loss, time 319ms\npipe 2\n",
+    1
+   ]
+  },
+  "fix_h2 1": {
+   "ip -j -4 addr show dev eth0": [
+    "[{\"ifindex\":588,\"ifname\":\"eth0\",\"flags\":[\"BROADCAST\",\"MULTICAST\",\"UP\",\"LOWER_UP\"],\"mtu\":1500,\"qdisc\":\"fq_codel\",\"operstate\":\"UP\",\"group\":\"default\",\"txqlen\":1000,\"addr_info\":[{\"family\":\"inet\",\"local\":\"10.184.2.10\",\"prefixlen\":16,\"scope\":\"global\",\"label\":\"eth0\",\"valid_life_time\":4294967295,\"preferred_life_time\":4294967295}]}]\n",
+    0
+   ],
+   "ping -n -c 2 -i 0.3 -W 2 10.184.1.10": [
+    "PING 10.184.1.10 (10.184.1.10) 56(84) bytes of data.\n\n--- 10.184.1.10 ping statistics ---\n2 packets transmitted, 0 received, 100% packet loss, time 318ms\n\n",
+    1
+   ],
+   "ping -n -c 2 -i 0.3 -W 2 10.184.3.187": [
+    "PING 10.184.3.187 (10.184.3.187) 56(84) bytes of data.\n\n--- 10.184.3.187 ping statistics ---\n2 packets transmitted, 0 received, 100% packet loss, time 327ms\n\n",
+    1
+   ]
+  },
+  "fix_h3 1": {
+   "ping -n -c 2 -i 0.3 -W 2 10.184.1.10": [
+    "PING 10.184.1.10 (10.184.1.10) 56(84) bytes of data.\nFrom 10.184.3.1 icmp_seq=1 Destination Net Unreachable\n\n--- 10.184.1.10 ping statistics ---\n2 packets transmitted, 0 received, +1 errors, 100% packet loss, time 301ms\n\n",
+    1
+   ],
+   "ping -n -c 2 -i 0.3 -W 2 10.184.2.10": [
+    "PING 10.184.2.10 (10.184.2.10) 56(84) bytes of data.\n\n--- 10.184.2.10 ping statistics ---\n2 packets transmitted, 0 received, 100% packet loss, time 308ms\n\n",
+    1
+   ]
+  },
+  "fix_r1 1": {
+   "ip -j route get 10.184.3.187 2>/dev/null": [
+    "[{\"dst\":\"10.184.3.187\",\"gateway\":\"10.184.12.9\",\"dev\":\"eth1\",\"prefsrc\":\"10.184.12.1\",\"flags\":[],\"uid\":0,\"cache\":[]}]\n",
+    0
+   ]
+  },
+  "fix_r2 1": {
+   "ip -j route show table all 2>/dev/null": [
+    "[{\"dst\":\"10.184.1.0/24\",\"gateway\":\"10.184.12.1\",\"dev\":\"eth1\",\"flags\":[]},{\"dst\":\"10.184.2.0/24\",\"dev\":\"eth0\",\"protocol\":\"kernel\",\"scope\":\"link\",\"prefsrc\":\"10.184.2.1\",\"flags\":[]},{\"dst\":\"10.184.3.0/25\",\"gateway\":\"10.184.23.3\",\"dev\":\"eth2\",\"flags\":[]},{\"type\":\"blackhole\",\"dst\":\"10.184.3.187\",\"flags\":[]},{\"dst\":\"10.184.12.0/24\",\"dev\":\"eth1\",\"protocol\":\"kernel\",\"scope\":\"link\",\"prefsrc\":\"10.184.12.2\",\"flags\":[]},{\"dst\":\"10.184.23.0/24\",\"dev\":\"eth2\",\"protocol\":\"kernel\",\"scope\":\"link\",\"prefsrc\":\"10.184.23.2\",\"flags\":[]},{\"type\":\"local\",\"dst\":\"10.184.2.1\",\"dev\":\"eth0\",\"table\":\"local\",\"protocol\":\"kernel\",\"scope\":\"host\",\"prefsrc\":\"10.184.2.1\",\"flags\":[]},{\"type\":\"broadcast\",\"dst\":\"10.184.2.255\",\"dev\":\"eth0\",\"table\":\"local\",\"protocol\":\"kernel\",\"scope\":\"link\",\"prefsrc\":\"10.184.2.1\",\"flags\":[]},{\"type\":\"local\",\"dst\":\"10.184.12.2\",\"dev\":\"eth1\",\"table\":\"local\",\"protocol\":\"kernel\",\"scope\":\"host\",\"prefsrc\":\"10.184.12.2\",\"flags\":[]},{\"type\":\"broadcast\",\"dst\":\"10.184.12.255\",\"dev\":\"eth1\",\"table\":\"local\",\"protocol\":\"kernel\",\"scope\":\"link\",\"prefsrc\":\"10.184.12.2\",\"flags\":[]},{\"type\":\"local\",\"dst\":\"10.184.23.2\",\"dev\":\"eth2\",\"table\":\"local\",\"protocol\":\"kernel\",\"scope\":\"host\",\"prefsrc\":\"10.184.23.2\",\"flags\":[]},{\"type\":\"broadcast\",\"dst\":\"10.184.23.255\",\"dev\":\"eth2\",\"table\":\"local\",\"protocol\":\"kernel\",\"scope\":\"link\",\"prefsrc\":\"10.184.23.2\",\"flags\":[]},{\"type\":\"local\",\"dst\":\"127.0.0.0/8\",\"dev\":\"lo\",\"table\":\"local\",\"protocol\":\"kernel\",\"scope\":\"host\",\"prefsrc\":\"127.0.0.1\",\"flags\":[]},{\"type\":\"local\",\"dst\":\"127.0.0.1\",\"dev\":\"lo\",\"table\":\"local\",\"protocol\":\"kernel\",\"scope\":\"host\",\"prefsrc\":\"127.0.0.1\",\"flags\":[]},{\"type\":\"broadcast\",\"dst\":\"127.255.255.255\",\"dev\":\"lo\",\"table\":\"local\",\"protocol\":\"kernel\",\"scope\":\"link\",\"prefsrc\":\"127.0.0.1\",\"flags\":[]}]\n",
+    0
+   ],
+   "sysctl -e net.ipv4.ip_forward": [
+    "net.ipv4.ip_forward = 0\n",
+    0
+   ]
+  },
+  "fix_r3 1": {
+   "ip -j route get 10.184.1.10 2>/dev/null": [
+    "",
+    2
+   ]
+  },
+  "lan_dev 1": {
+   "ping -n -c 2 -i 0.3 -W 2 10.181.2.10": [
+    "PING 10.181.2.10 (10.181.2.10) 56(84) bytes of data.\n64 bytes from 10.181.2.10: icmp_seq=1 ttl=63 time=289 ms\n64 bytes from 10.181.2.10: icmp_seq=2 ttl=63 time=0.385 ms\n\n--- 10.181.2.10 ping statistics ---\n2 packets transmitted, 2 received, 0% packet loss, time 299ms\nrtt min/avg/max/mdev = 0.385/144.765/289.146/144.380 ms\n",
+    0
+   ]
+  },
+  "lan_h1 1": {
+   "cat /etc/network/interfaces /etc/network/interfaces.d/* 2>/dev/null": [
+    "auto lo\niface lo inet loopback\n\nauto eth0\niface eth0 inet static\n    address 10.181.1.10/24\n    gateway 10.181.1.1\n    up ip route add 10.181.3.0/24 via 10.181.1.2\n",
+    1
+   ],
+   "ip -j route show table all 2>/dev/null": [
+    "[{\"dst\":\"default\",\"gateway\":\"10.181.1.1\",\"dev\":\"eth0\",\"flags\":[\"onlink\"]},{\"dst\":\"10.181.1.0/24\",\"dev\":\"eth0\",\"protocol\":\"kernel\",\"scope\":\"link\",\"prefsrc\":\"10.181.1.10\",\"flags\":[]},{\"dst\":\"10.181.3.0/24\",\"gateway\":\"10.181.1.2\",\"dev\":\"eth0\",\"flags\":[]},{\"type\":\"local\",\"dst\":\"10.181.1.10\",\"dev\":\"eth0\",\"table\":\"local\",\"protocol\":\"kernel\",\"scope\":\"host\",\"prefsrc\":\"10.181.1.10\",\"flags\":[]},{\"type\":\"broadcast\",\"dst\":\"10.181.1.255\",\"dev\":\"eth0\",\"table\":\"local\",\"protocol\":\"kernel\",\"scope\":\"link\",\"prefsrc\":\"10.181.1.10\",\"flags\":[]},{\"type\":\"local\",\"dst\":\"127.0.0.0/8\",\"dev\":\"lo\",\"table\":\"local\",\"protocol\":\"kernel\",\"scope\":\"host\",\"prefsrc\":\"127.0.0.1\",\"flags\":[]},{\"type\":\"local\",\"dst\":\"127.0.0.1\",\"dev\":\"lo\",\"table\":\"local\",\"protocol\":\"kernel\",\"scope\":\"host\",\"prefsrc\":\"127.0.0.1\",\"flags\":[]},{\"type\":\"broadcast\",\"dst\":\"127.255.255.255\",\"dev\":\"lo\",\"table\":\"local\",\"protocol\":\"kernel\",\"scope\":\"link\",\"prefsrc\":\"127.0.0.1\",\"flags\":[]}]\n",
+    0
+   ],
+   "ping -n -c 2 -i 0.3 -W 2 10.181.3.10": [
+    "PING 10.181.3.10 (10.181.3.10) 56(84) bytes of data.\n64 bytes from 10.181.3.10: icmp_seq=1 ttl=63 time=0.808 ms\n64 bytes from 10.181.3.10: icmp_seq=2 ttl=63 time=0.138 ms\n\n--- 10.181.3.10 ping statistics ---\n2 packets transmitted, 2 received, 0% packet loss, time 301ms\nrtt min/avg/max/mdev = 0.138/0.473/0.808/0.335 ms\n",
+    0
+   ]
+  },
+  "lan_r1 1": {
+   "cat /etc/sysctl.conf /etc/sysctl.d/*.conf 2>/dev/null": [
+    "# /etc/sysctl.d/90-lan.conf: no ICMP redirect, proxy ARP for the appliance\nnet.ipv4.conf.all.send_redirects = 0\nnet.ipv4.conf.eth0.send_redirects = 0\nnet.ipv4.conf.eth0.proxy_arp = 1\n",
+    1
+   ],
+   "sysctl -e net.ipv4.conf.all.send_redirects net.ipv4.conf.eth0.send_redirects": [
+    "net.ipv4.conf.all.send_redirects = 0\nnet.ipv4.conf.eth0.send_redirects = 0\n",
+    0
+   ]
+  },
+  "lpm_r1 1": {
+   "ip -j route get 10.177.200.1 2>/dev/null": [
+    "[{\"dst\":\"10.177.200.1\",\"gateway\":\"10.177.12.2\",\"dev\":\"eth1\",\"prefsrc\":\"10.177.12.1\",\"flags\":[],\"uid\":0,\"cache\":[]}]\n",
+    0
+   ],
+   "ip -j route get 10.177.50.10 2>/dev/null": [
+    "[{\"dst\":\"10.177.50.10\",\"gateway\":\"10.177.12.2\",\"dev\":\"eth1\",\"prefsrc\":\"10.177.12.1\",\"flags\":[],\"uid\":0,\"cache\":[]}]\n",
+    0
+   ],
+   "ip -j route get 10.177.50.200 2>/dev/null": [
+    "[{\"dst\":\"10.177.50.200\",\"gateway\":\"10.177.12.2\",\"dev\":\"eth1\",\"prefsrc\":\"10.177.12.1\",\"flags\":[],\"uid\":0,\"cache\":[]}]\n",
+    0
+   ],
+   "ip -j route get 10.177.80.1 2>/dev/null": [
+    "[{\"dst\":\"10.177.80.1\",\"gateway\":\"10.177.12.2\",\"dev\":\"eth1\",\"prefsrc\":\"10.177.12.1\",\"flags\":[],\"uid\":0,\"cache\":[]}]\n",
+    0
+   ],
+   "ip -j route show table all 2>/dev/null": [
+    "[{\"dst\":\"default\",\"gateway\":\"10.177.11.2\",\"dev\":\"eth0\",\"flags\":[]},{\"dst\":\"10.177.0.0/16\",\"gateway\":\"10.177.12.2\",\"dev\":\"eth1\",\"flags\":[]},{\"dst\":\"10.177.11.0/24\",\"dev\":\"eth0\",\"protocol\":\"kernel\",\"scope\":\"link\",\"prefsrc\":\"10.177.11.1\",\"flags\":[]},{\"dst\":\"10.177.12.0/24\",\"dev\":\"eth1\",\"protocol\":\"kernel\",\"scope\":\"link\",\"prefsrc\":\"10.177.12.1\",\"flags\":[]},{\"type\":\"local\",\"dst\":\"10.177.11.1\",\"dev\":\"eth0\",\"table\":\"local\",\"protocol\":\"kernel\",\"scope\":\"host\",\"prefsrc\":\"10.177.11.1\",\"flags\":[]},{\"type\":\"broadcast\",\"dst\":\"10.177.11.255\",\"dev\":\"eth0\",\"table\":\"local\",\"protocol\":\"kernel\",\"scope\":\"link\",\"prefsrc\":\"10.177.11.1\",\"flags\":[]},{\"type\":\"local\",\"dst\":\"10.177.12.1\",\"dev\":\"eth1\",\"table\":\"local\",\"protocol\":\"kernel\",\"scope\":\"host\",\"prefsrc\":\"10.177.12.1\",\"flags\":[]},{\"type\":\"broadcast\",\"dst\":\"10.177.12.255\",\"dev\":\"eth1\",\"table\":\"local\",\"protocol\":\"kernel\",\"scope\":\"link\",\"prefsrc\":\"10.177.12.1\",\"flags\":[]},{\"type\":\"local\",\"dst\":\"127.0.0.0/8\",\"dev\":\"lo\",\"table\":\"local\",\"protocol\":\"kernel\",\"scope\":\"host\",\"prefsrc\":\"127.0.0.1\",\"flags\":[]},{\"type\":\"local\",\"dst\":\"127.0.0.1\",\"dev\":\"lo\",\"table\":\"local\",\"protocol\":\"kernel\",\"scope\":\"host\",\"prefsrc\":\"127.0.0.1\",\"flags\":[]},{\"type\":\"broadcast\",\"dst\":\"127.255.255.255\",\"dev\":\"lo\",\"table\":\"local\",\"protocol\":\"kernel\",\"scope\":\"link\",\"prefsrc\":\"127.0.0.1\",\"flags\":[]}]\n",
+    0
+   ],
+   "ping -n -c 2 -i 0.3 -W 2 10.177.50.10": [
+    "PING 10.177.50.10 (10.177.50.10) 56(84) bytes of data.\n\n--- 10.177.50.10 ping statistics ---\n2 packets transmitted, 0 received, 100% packet loss, time 308ms\n\n",
+    1
+   ],
+   "ping -n -c 2 -i 0.3 -W 2 10.177.80.1": [
+    "PING 10.177.80.1 (10.177.80.1) 56(84) bytes of data.\n\n--- 10.177.80.1 ping statistics ---\n2 packets transmitted, 0 received, 100% packet loss, time 315ms\n\n",
+    1
+   ]
+  },
+  "null_h1 1": {
+   "ping -n -c 1 -i 0.3 -W 2 10.179.64.9": [
+    "PING 10.179.64.9 (10.179.64.9) 56(84) bytes of data.\nFrom 10.179.12.2 icmp_seq=1 Time to live exceeded\n\n--- 10.179.64.9 ping statistics ---\n1 packets transmitted, 0 received, +1 errors, 100% packet loss, time 0ms\n\n",
+    1
+   ],
+   "ping -n -c 1 -i 0.3 -W 2 10.179.67.1": [
+    "PING 10.179.67.1 (10.179.67.1) 56(84) bytes of data.\n64 bytes from 10.179.67.1: icmp_seq=1 ttl=63 time=0.334 ms\n\n--- 10.179.67.1 ping statistics ---\n1 packets transmitted, 1 received, 0% packet loss, time 0ms\nrtt min/avg/max/mdev = 0.334/0.334/0.334/0.000 ms\n",
+    0
+   ],
+   "ping -n -c 1 -i 0.3 -W 2 198.18.1.77": [
+    "PING 198.18.1.77 (198.18.1.77) 56(84) bytes of data.\nFrom 10.179.1.1 icmp_seq=1 Destination Net Unreachable\n\n--- 198.18.1.77 ping statistics ---\n1 packets transmitted, 0 received, +1 errors, 100% packet loss, time 0ms\n\n",
+    1
+   ],
+   "ping -n -c 2 -i 0.3 -W 2 10.179.65.1": [
+    "PING 10.179.65.1 (10.179.65.1) 56(84) bytes of data.\n64 bytes from 10.179.65.1: icmp_seq=1 ttl=63 time=0.179 ms\n64 bytes from 10.179.65.1: icmp_seq=2 ttl=63 time=0.913 ms\n\n--- 10.179.65.1 ping statistics ---\n2 packets transmitted, 2 received, 0% packet loss, time 328ms\nrtt min/avg/max/mdev = 0.179/0.546/0.913/0.367 ms\n",
+    0
+   ],
+   "ping -n -c 2 -i 0.3 -W 2 10.179.66.1": [
+    "PING 10.179.66.1 (10.179.66.1) 56(84) bytes of data.\n64 bytes from 10.179.66.1: icmp_seq=1 ttl=63 time=0.628 ms\n64 bytes from 10.179.66.1: icmp_seq=2 ttl=63 time=1.20 ms\n\n--- 10.179.66.1 ping statistics ---\n2 packets transmitted, 2 received, 0% packet loss, time 309ms\nrtt min/avg/max/mdev = 0.628/0.911/1.195/0.283 ms\n",
+    0
+   ]
+  },
+  "null_r1 1": {
+   "ip -j route show table all 2>/dev/null": [
+    "[{\"dst\":\"10.179.1.0/24\",\"dev\":\"eth0\",\"protocol\":\"kernel\",\"scope\":\"link\",\"prefsrc\":\"10.179.1.1\",\"flags\":[]},{\"dst\":\"10.179.12.0/24\",\"dev\":\"eth1\",\"protocol\":\"kernel\",\"scope\":\"link\",\"prefsrc\":\"10.179.12.1\",\"flags\":[]},{\"dst\":\"10.179.64.0/22\",\"gateway\":\"10.179.12.2\",\"dev\":\"eth1\",\"flags\":[]},{\"type\":\"local\",\"dst\":\"10.179.1.1\",\"dev\":\"eth0\",\"table\":\"local\",\"protocol\":\"kernel\",\"scope\":\"host\",\"prefsrc\":\"10.179.1.1\",\"flags\":[]},{\"type\":\"broadcast\",\"dst\":\"10.179.1.255\",\"dev\":\"eth0\",\"table\":\"local\",\"protocol\":\"kernel\",\"scope\":\"link\",\"prefsrc\":\"10.179.1.1\",\"flags\":[]},{\"type\":\"local\",\"dst\":\"10.179.12.1\",\"dev\":\"eth1\",\"table\":\"local\",\"protocol\":\"kernel\",\"scope\":\"host\",\"prefsrc\":\"10.179.12.1\",\"flags\":[]},{\"type\":\"broadcast\",\"dst\":\"10.179.12.255\",\"dev\":\"eth1\",\"table\":\"local\",\"protocol\":\"kernel\",\"scope\":\"link\",\"prefsrc\":\"10.179.12.1\",\"flags\":[]},{\"type\":\"local\",\"dst\":\"127.0.0.0/8\",\"dev\":\"lo\",\"table\":\"local\",\"protocol\":\"kernel\",\"scope\":\"host\",\"prefsrc\":\"127.0.0.1\",\"flags\":[]},{\"type\":\"local\",\"dst\":\"127.0.0.1\",\"dev\":\"lo\",\"table\":\"local\",\"protocol\":\"kernel\",\"scope\":\"host\",\"prefsrc\":\"127.0.0.1\",\"flags\":[]},{\"type\":\"broadcast\",\"dst\":\"127.255.255.255\",\"dev\":\"lo\",\"table\":\"local\",\"protocol\":\"kernel\",\"scope\":\"link\",\"prefsrc\":\"127.0.0.1\",\"flags\":[]}]\n",
+    0
+   ]
+  },
+  "null_r2 1": {
+   "ip -j route show table all 2>/dev/null": [
+    "[{\"dst\":\"default\",\"gateway\":\"10.179.12.1\",\"dev\":\"eth0\",\"flags\":[]},{\"dst\":\"10.179.12.0/24\",\"dev\":\"eth0\",\"protocol\":\"kernel\",\"scope\":\"link\",\"prefsrc\":\"10.179.12.2\",\"flags\":[]},{\"type\":\"local\",\"dst\":\"10.179.12.2\",\"dev\":\"eth0\",\"table\":\"local\",\"protocol\":\"kernel\",\"scope\":\"host\",\"prefsrc\":\"10.179.12.2\",\"flags\":[]},{\"type\":\"broadcast\",\"dst\":\"10.179.12.255\",\"dev\":\"eth0\",\"table\":\"local\",\"protocol\":\"kernel\",\"scope\":\"link\",\"prefsrc\":\"10.179.12.2\",\"flags\":[]},{\"type\":\"local\",\"dst\":\"10.179.65.0/24\",\"dev\":\"lo\",\"table\":\"local\",\"protocol\":\"kernel\",\"scope\":\"host\",\"prefsrc\":\"10.179.65.1\",\"flags\":[]},{\"type\":\"local\",\"dst\":\"10.179.65.1\",\"dev\":\"lo\",\"table\":\"local\",\"protocol\":\"kernel\",\"scope\":\"host\",\"prefsrc\":\"10.179.65.1\",\"flags\":[]},{\"type\":\"broadcast\",\"dst\":\"10.179.65.255\",\"dev\":\"lo\",\"table\":\"local\",\"protocol\":\"kernel\",\"scope\":\"link\",\"prefsrc\":\"10.179.65.1\",\"flags\":[]},{\"type\":\"local\",\"dst\":\"10.179.66.0/24\",\"dev\":\"lo\",\"table\":\"local\",\"protocol\":\"kernel\",\"scope\":\"host\",\"prefsrc\":\"10.179.66.1\",\"flags\":[]},{\"type\":\"local\",\"dst\":\"10.179.66.1\",\"dev\":\"lo\",\"table\":\"local\",\"protocol\":\"kernel\",\"scope\":\"host\",\"prefsrc\":\"10.179.66.1\",\"flags\":[]},{\"type\":\"broadcast\",\"dst\":\"10.179.66.255\",\"dev\":\"lo\",\"table\":\"local\",\"protocol\":\"kernel\",\"scope\":\"link\",\"prefsrc\":\"10.179.66.1\",\"flags\":[]},{\"type\":\"local\",\"dst\":\"10.179.67.0/24\",\"dev\":\"lo\",\"table\":\"local\",\"protocol\":\"kernel\",\"scope\":\"host\",\"prefsrc\":\"10.179.67.1\",\"flags\":[]},{\"type\":\"local\",\"dst\":\"10.179.67.1\",\"dev\":\"lo\",\"table\":\"local\",\"protocol\":\"kernel\",\"scope\":\"host\",\"prefsrc\":\"10.179.67.1\",\"flags\":[]},{\"type\":\"broadcast\",\"dst\":\"10.179.67.255\",\"dev\":\"lo\",\"table\":\"local\",\"protocol\":\"kernel\",\"scope\":\"link\",\"prefsrc\":\"10.179.67.1\",\"flags\":[]},{\"type\":\"local\",\"dst\":\"127.0.0.0/8\",\"dev\":\"lo\",\"table\":\"local\",\"protocol\":\"kernel\",\"scope\":\"host\",\"prefsrc\":\"127.0.0.1\",\"flags\":[]},{\"type\":\"local\",\"dst\":\"127.0.0.1\",\"dev\":\"lo\",\"table\":\"local\",\"protocol\":\"kernel\",\"scope\":\"host\",\"prefsrc\":\"127.0.0.1\",\"flags\":[]},{\"type\":\"broadcast\",\"dst\":\"127.255.255.255\",\"dev\":\"lo\",\"table\":\"local\",\"protocol\":\"kernel\",\"scope\":\"link\",\"prefsrc\":\"127.0.0.1\",\"flags\":[]}]\n",
+    0
+   ]
+  },
+  "p2p_r1 1": {
+   "ip -j -4 addr show dev eth0": [
+    "[]\n",
+    0
+   ],
+   "ping -n -c 2 -i 0.3 -W 2 -I 10.180.1.1 10.180.3.1": [
+    "PING 10.180.3.1 (10.180.3.1) from 10.180.1.1 : 56(84) bytes of data.\n\n--- 10.180.3.1 ping statistics ---\n2 packets transmitted, 0 received, 100% packet loss, time 319ms\n\n",
+    1
+   ],
+   "ping -n -c 2 -i 0.3 -W 2 10.180.12.89": [
+    "",
+    2
+   ]
+  },
+  "p2p_r2 1": {
+   "ip -j -4 addr show dev eth0": [
+    "[]\n",
+    0
+   ],
+   "ip -j -4 addr show dev eth1": [
+    "[]\n",
+    0
+   ],
+   "ping -n -c 2 -i 0.3 -W 2 10.180.255.3": [
+    "",
+    2
+   ]
+  },
+  "p2p_r3 1": {
+   "ip -j -4 addr show dev eth0": [
+    "[]\n",
+    0
+   ],
+   "ip -j route show table all 2>/dev/null": [
+    "[{\"type\":\"local\",\"dst\":\"10.180.3.0/24\",\"dev\":\"lo\",\"table\":\"local\",\"protocol\":\"kernel\",\"scope\":\"host\",\"prefsrc\":\"10.180.3.1\",\"flags\":[]},{\"type\":\"local\",\"dst\":\"10.180.3.1\",\"dev\":\"lo\",\"table\":\"local\",\"protocol\":\"kernel\",\"scope\":\"host\",\"prefsrc\":\"10.180.3.1\",\"flags\":[]},{\"type\":\"broadcast\",\"dst\":\"10.180.3.255\",\"dev\":\"lo\",\"table\":\"local\",\"protocol\":\"kernel\",\"scope\":\"link\",\"prefsrc\":\"10.180.3.1\",\"flags\":[]},{\"type\":\"local\",\"dst\":\"10.180.255.3\",\"dev\":\"lo\",\"table\":\"local\",\"protocol\":\"kernel\",\"scope\":\"host\",\"prefsrc\":\"10.180.255.3\",\"flags\":[]},{\"type\":\"local\",\"dst\":\"127.0.0.0/8\",\"dev\":\"lo\",\"table\":\"local\",\"protocol\":\"kernel\",\"scope\":\"host\",\"prefsrc\":\"127.0.0.1\",\"flags\":[]},{\"type\":\"local\",\"dst\":\"127.0.0.1\",\"dev\":\"lo\",\"table\":\"local\",\"protocol\":\"kernel\",\"scope\":\"host\",\"prefsrc\":\"127.0.0.1\",\"flags\":[]},{\"type\":\"broadcast\",\"dst\":\"127.255.255.255\",\"dev\":\"lo\",\"table\":\"local\",\"protocol\":\"kernel\",\"scope\":\"link\",\"prefsrc\":\"127.0.0.1\",\"flags\":[]}]\n",
+    0
+   ]
+  },
+  "src_mon 1": {
+   "ping -n -c 2 -i 0.3 -W 2 10.182.1.1": [
+    "PING 10.182.1.1 (10.182.1.1) 56(84) bytes of data.\nFrom 10.182.2.1 icmp_seq=1 Destination Net Unreachable\n\n--- 10.182.1.1 ping statistics ---\n2 packets transmitted, 0 received, +1 errors, 100% packet loss, time 318ms\n\n",
+    1
+   ],
+   "ping -n -c 2 -i 0.3 -W 2 10.182.255.1": [
+    "PING 10.182.255.1 (10.182.255.1) 56(84) bytes of data.\nFrom 10.182.2.1 icmp_seq=1 Destination Net Unreachable\n\n--- 10.182.255.1 ping statistics ---\n2 packets transmitted, 0 received, +1 errors, 100% packet loss, time 301ms\n\n",
+    1
+   ]
+  },
+  "src_r1 1": {
+   "curl -s -m 5 http://10.182.2.10:80/": [
+    "SERVER=src_mon\nSERVER_IP=10.182.2.10\nSERVER_PORT=80\nCLIENT_IP=10.182.12.1\nCLIENT_PORT=39552\nTTL=63\n",
+    0
+   ],
+   "ip -j route get 10.182.2.10 2>/dev/null": [
+    "[{\"dst\":\"10.182.2.10\",\"gateway\":\"10.182.12.2\",\"dev\":\"eth0\",\"prefsrc\":\"10.182.12.1\",\"flags\":[],\"uid\":0,\"cache\":[]}]\n",
+    0
+   ]
+  },
+  "sum_r1 1": {
+   "ip -j route get 10.178.54.1 2>/dev/null": [
+    "",
+    2
+   ],
+   "ip -j route show table all 2>/dev/null": [
+    "[{\"dst\":\"10.178.12.0/24\",\"dev\":\"eth0\",\"protocol\":\"kernel\",\"scope\":\"link\",\"prefsrc\":\"10.178.12.1\",\"flags\":[]},{\"dst\":\"10.178.13.0/24\",\"dev\":\"eth1\",\"protocol\":\"kernel\",\"scope\":\"link\",\"prefsrc\":\"10.178.13.1\",\"flags\":[]},{\"type\":\"local\",\"dst\":\"10.178.12.1\",\"dev\":\"eth0\",\"table\":\"local\",\"protocol\":\"kernel\",\"scope\":\"host\",\"prefsrc\":\"10.178.12.1\",\"flags\":[]},{\"type\":\"broadcast\",\"dst\":\"10.178.12.255\",\"dev\":\"eth0\",\"table\":\"local\",\"protocol\":\"kernel\",\"scope\":\"link\",\"prefsrc\":\"10.178.12.1\",\"flags\":[]},{\"type\":\"local\",\"dst\":\"10.178.13.1\",\"dev\":\"eth1\",\"table\":\"local\",\"protocol\":\"kernel\",\"scope\":\"host\",\"prefsrc\":\"10.178.13.1\",\"flags\":[]},{\"type\":\"broadcast\",\"dst\":\"10.178.13.255\",\"dev\":\"eth1\",\"table\":\"local\",\"protocol\":\"kernel\",\"scope\":\"link\",\"prefsrc\":\"10.178.13.1\",\"flags\":[]},{\"type\":\"local\",\"dst\":\"127.0.0.0/8\",\"dev\":\"lo\",\"table\":\"local\",\"protocol\":\"kernel\",\"scope\":\"host\",\"prefsrc\":\"127.0.0.1\",\"flags\":[]},{\"type\":\"local\",\"dst\":\"127.0.0.1\",\"dev\":\"lo\",\"table\":\"local\",\"protocol\":\"kernel\",\"scope\":\"host\",\"prefsrc\":\"127.0.0.1\",\"flags\":[]},{\"type\":\"broadcast\",\"dst\":\"127.255.255.255\",\"dev\":\"lo\",\"table\":\"local\",\"protocol\":\"kernel\",\"scope\":\"link\",\"prefsrc\":\"127.0.0.1\",\"flags\":[]}]\n",
+    0
+   ],
+   "ping -n -c 2 -i 0.3 -W 2 10.178.48.1": [
+    "",
+    2
+   ],
+   "ping -n -c 2 -i 0.3 -W 2 10.178.49.1": [
+    "",
+    2
+   ],
+   "ping -n -c 2 -i 0.3 -W 2 10.178.50.1": [
+    "",
+    2
+   ],
+   "ping -n -c 2 -i 0.3 -W 2 10.178.51.1": [
+    "",
+    2
+   ],
+   "ping -n -c 2 -i 0.3 -W 2 10.178.52.1": [
+    "",
+    2
+   ],
+   "ping -n -c 2 -i 0.3 -W 2 10.178.53.1": [
+    "",
+    2
+   ],
+   "ping -n -c 2 -i 0.3 -W 2 10.178.54.1": [
+    "",
+    2
+   ]
+  }
+ },
+ "total": [
+  14.0,
+  0.0
+ ]
+}

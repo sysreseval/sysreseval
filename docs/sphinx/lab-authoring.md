@@ -1751,6 +1751,34 @@ Written on the `isisd` / `bfdd` of FRR 10.3 (Debian 13), with the two-pass contr
 
 Verified on FRR 10.3: wide metrics by default (`metric-style narrow` is refused while a metric exceeds 63); hello every 3 s, multiplier 10 (30 s); the DIS election is preemptive; FRR announces in level 2 **only the own networks** of a level 1-2 router, never the prefixes it learned in level 1 (no route leaking either way): the labs announce a level 1 area with a redistributed static route (a `blackhole` summary); an MTU mismatch shows the neighbour `Initializing` on the side with the large MTU and nothing on the other (hello padding); a router with `domain-password` drops unsigned LSPs while one without accepts signed ones; FRR waits up to 30 s between two generations of an LSP (`lsp-gen-interval`), which delays a reconvergence and the return to the primary path after a BFD-detected failure; in single topology an IPv4-only link makes IPv6 loop between two routers, the multi-topology (`topology ipv6-unicast`) avoids it. Examples: `lab/sre/isis.py` and `lab/sre/_DRAFT_misc/isis-ipv6-sr-bfd.py`.
 
+### Static routing helpers (from `/opt/sre/lib/static_routes.py` and `/opt/sre/lib/frr.py`)
+
+```python
+from static_routes import (route_prefix, route_type, route_metric, route_gateways, routes_for, routes_via,
+                           static_routes, null_routes, longest_match, minimal_cover, exact_cover,
+                           get_route_get, get_interfaces_routes, stanza_has_route, get_sysctls,
+                           get_sysctl_files, get_addresses, carrier_cut_cmd, ping_series_rtt_cmd,
+                           ping_rtts, ping_losses)
+from frr import (parse_static_route, get_frr_route_candidates, frr_config_body, transplant_frr_config_cmd)
+```
+
+What `policy_routing`, `arp`, `traceroute`, `net_config` and `ping` did not read for static routing. The routes themselves come from `policy_routing.get_route_tables(grade, m)` (`ip -j route show table all`).
+
+| Function | Returns |
+|----------|---------|
+| `route_prefix(route)` / `route_type` / `route_metric` / `route_gateways` / `route_flags` | the destination of a route of `ip -j route` as an `IPv4Network` (`default` is 0.0.0.0/0, a host route is printed without `/32`), its type (`unicast` without a `type` key), its metric (0 when none), its gateways, its flags (`onlink`, `linkdown`) |
+| `routes_for(routes, prefix)` / `routes_via(routes, gateway)` / `static_routes(routes)` / `null_routes(routes)` | the routes of exactly a prefix, through a gateway, written with `ip route add … via` (no `protocol` key: not the kernel's, not FRR's), and `{prefix: type}` of the `blackhole` / `unreachable` / `prohibit` routes |
+| `longest_match(prefixes, address)` / `minimal_cover(networks)` / `exact_cover(prefixes, targets)` | the prefix a lookup chooses, the fewest prefixes holding exactly a set of networks (`collapse_addresses`), whether a set of summaries holds exactly its networks |
+| `get_route_get(grade, m, dest, source=None)` | `ip -j route get`: `{dst, gateway, dev, prefsrc, type, cache, redirected}`, `{}` when there is no usable route (an `unreachable` destination makes `ip` fail) |
+| `get_interfaces_routes(grade, m)` / `stanza_has_route(routes, iface, prefix, gateway, metric=None)` | the `up` / `post-up` `ip route add` lines of each `inet` stanza of `/etc/network/interfaces` (and `interfaces.d`), with their metric and type, plus the `gateway` option |
+| `get_sysctls(grade, m, names)` / `get_sysctl_files(grade, m)` | the current values of some sysctls (one `sysctl -e` command), the settings of `/etc/sysctl.conf` and `/etc/sysctl.d/*.conf` (the last one of a name wins) |
+| `get_addresses(grade, m, dev)` | `[(address, prefixlen)]` of an interface (`ip -j -4 addr show dev`) |
+| `carrier_cut_cmd(dev, delay, seconds)` / `ping_series_rtt_cmd(dest, count, interval, source=None)` / `ping_rtts(output)` / `ping_losses(output)` | a link cut that ends by itself (`setsid -f`: launch it one grading step before the pings), a ping series printing each reply, the round-trip times of its replies (a reply slower than the delay of a backup link came through it), the requests left without reply |
+
+In `frr.py`: `parse_frr_config()` also fills `static_route_details` (`parse_static_route()`: `prefix`, `nexthop`, `interface`, `distance` (1 by default), `tag`, `bfd`, `bfd_profile`, `bfd_multihop`); `get_frr_route_candidates(grade, m, prefix)` gives every route zebra keeps for a prefix with its `distance` and `selected` (`get_frr_routes()` keeps the selected one only, a floating static route waits beside it); `transplant_frr_config_cmd(running_config, wait_bfd=15)` writes a `show running-config` (`frr_config_body()` drops vtysh's header) to `/etc/frr/frr.conf` of another router, restarts FRR and waits for a BFD session: the hidden copy of a site gets the configuration a student wrote this way.
+
+Measured on Debian 13 (kernel 6.12, iputils, FRR 10.3), with the Docker and the Podman engines alike: `sysctl -w` needs `/proc/sys` remounted first (`net_config.REMOUNT_PROC_SYS_CMD`, which `set_ip_forward()` runs); a forwarded packet hitting an `unreachable` route gets `From <router> … Destination Host Unreachable`, a `prohibit` route `… Packet filtered`, a `blackhole` route nothing; `ip link set ethN down` removes the routes through `ethN` and `up` does not bring them back, while the neighbour, whose link stays up, keeps sending into it; cutting a bridge between two routers changes neither their carrier nor their routes (the next hop turns `FAILED` in `ip neigh` after some seconds of traffic); `ifup` after `ip link set up` answers *already configured*, `ifdown; ifup` adds the `up` routes again; `send_redirects` and `proxy_arp` count when set on the interface **or** on `all`; a host with forwarding off accepts a redirect (`cache <redirected> expires 300sec`); a static route of FRR with `bfd` fails over in about 0.9 s with the default timers (7 to 9 of 90 pings lost over a 4 s cut, against 39 without BFD) and 0.3 s at 100 ms × 3; `systemctl restart frr` takes 1 s and a BFD session is up 2 s later; a route added with `ip route add` wins over FRR's in the kernel (FRR installs its routes with metric 20). Example: `lab/sre/_DRAFT_misc/static_routing2.py`.
+
 ### Bonding, LACP and LLDP helpers (from `/opt/sre/lib/bonding.py` and `/opt/sre/lib/lldp.py`)
 
 ```python
