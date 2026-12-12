@@ -16,6 +16,9 @@ Four machines on ``lan``, each a Debian 13 machine with a genuine systemd (image
   a wrong program path, a missing state directory); the fix as a drop-in that leaves the vendor unit
   untouched (bonus).
 
+Points: part 1 7, part 2 7, part 3 8, part 4 10, part 5 5 (37 in all), bonus 4. The bonus builds on
+parts 4 and 5 (the unit of part 4 hardened, part 5 repaired by a drop-in): ``solve_bonus`` fills them too.
+
 The state ``final`` (and one ``solve_<part>`` state per part) applies the reference solution;
 every question ends with its solution, shown to the instructor only.
 """
@@ -31,6 +34,7 @@ from SRE.lib_sre import Data0, NetScheme0, Grade0, sre_state, make_tr, no_tr, in
 from SRE.params import sre_docker_image
 from ips import random_ipv4networks, random_ipv4s
 from net_config import set_net_config_entry
+from state_helpers import WAIT_FOR_SYSTEMD_CMD
 from sysadmin import (
     marked_cmd,
     norm,
@@ -77,7 +81,6 @@ HEARTBEAT = "/var/lib/report/heartbeat"
 SSH_UNIT_FILES = ("/usr/lib/systemd/system/ssh.service", "/lib/systemd/system/ssh.service")
 SHOW_PROPS = ("ActiveState", "SubState", "UnitFileState", "LoadState", "MainPID", "User", "Restart", "Environment",
               "NoNewPrivileges", "ProtectSystem", "PrivateTmp", "NRestarts", "FragmentPath", "DropInPaths")
-CHOICE_SCOPE = params.EXO_EVAL_SCOPE
 
 
 # ---------------------------------------------------------------------------
@@ -281,15 +284,17 @@ class NetScheme(NetScheme0):
 
 A **process** is a running program: it has a number (**PID**), a parent (**PPID**: the process that
 started it), a user and groups (its rights), a current directory, an environment (variables), open
-files, a priority and a state (`R` running, `S` sleeping, `D` waiting for a disk, `T` stopped, `Z`
-zombie). PID 1 is the first process (`systemd`), the ancestor of every other.
+files, a priority and a state (`R` running, `S` sleeping, `D` in uninterruptible sleep, usually
+waiting for an I/O, `T` stopped, `Z` zombie). PID 1 is the first process started (`systemd`): the
+services descend from it, and it adopts the orphans.
 
 | command | what it shows |
 |---------|---------------|
-| `ps aux` or `ps -ef` | every process: user, PID, PPID, CPU, memory, start, command line |
+| `ps aux` | every process: user, PID, CPU, memory, state, start, command line |
+| `ps -ef` | every process: user, PID, **PPID**, start, command line |
 | `ps -eo pid,ppid,user,ni,stat,comm,args` | chosen columns (`ni`: the nice value, `comm`: the name) |
 | `ps -fu alice`, `ps -fp 1234` | the processes of a user, one process |
-| `pgrep -a name`, `pidof name` | the PIDs of the processes of a name |
+| `pgrep -a name`, `pidof -x name` | the PIDs of the processes of a name (`pidof` finds a script only with `-x`) |
 | `pstree -p` | the tree of processes with their PIDs |
 | `top`, `htop` | live view (in `top`: `P` sort by CPU, `M` memory, `k` kill, `r` renice, `q` quit) |
 | `ss -ltnp` | the listening TCP sockets and the process of each (`-u` for UDP) |
@@ -326,22 +331,20 @@ pkill -f pattern       # by command line; killall name: by name
 Try `TERM` first and wait a few seconds; `KILL` only if the process does not end. A process killed
 leaves its children to PID 1 (their PPID becomes 1).
 """)
-            + info_subtitle(tr("Priorities and jobs"), tag="priority")
+            + info_subtitle(tr("Priorities"), tag="priority")
             + tr("""
 
 The scheduler shares the processors according to the **nice** value of each process, from `-20`
 (greedy) to `19` (nice to the others); the default is 0. Only root may lower it.
 
 ```
-nice -n 10 ./long-job          # start with nice 10
-renice -n 10 -p 1234           # change a running process (renice +10 1234 works too)
+nice -n 15 ./long-job          # start with nice 15
+renice -n 5 -p 1234            # change a running process (renice +5 1234 works too)
 ps -o pid,ni,comm -p 1234      # check
 ```
 
-In an interactive shell: `cmd &` runs a command in the background, `jobs` lists them, `fg %1` /
-`bg %1` bring one to the foreground / resume it in the background, `Ctrl-Z` stops the foreground
-one. A background job ends with the shell, unless started with `nohup cmd &` or `setsid cmd`. Real
-services are not started that way: systemd runs them.
+`renice -n` sets the value it is given, whatever the value before. The services are not started from
+a shell: systemd runs them (section @@ref:systemd@@).
 """)
             + info_subtitle(tr("systemd and its units"), tag="systemd")
             + tr("""
@@ -352,16 +355,16 @@ like `multi-user.target`)...
 
 | command | what it does |
 |---------|--------------|
-| `systemctl status nginx` | state, main PID, the last lines of its log, the unit file |
-| `systemctl start` / `stop` / `restart nginx` | now |
-| `systemctl reload nginx` | asks the daemon to reread its configuration |
-| `systemctl enable nginx` / `disable nginx` | at boot (or not); `enable --now` = enable + start |
-| `systemctl mask nginx` / `unmask` | forbids any start, even by hand or as a dependency |
-| `systemctl is-active` / `is-enabled nginx` | one word: for scripts |
+| `systemctl status NAME` | state, main PID, the last lines of its log, the unit file |
+| `systemctl start` / `stop` / `restart NAME` | now |
+| `systemctl reload NAME` | asks the daemon to reread its configuration |
+| `systemctl enable NAME` / `disable NAME` | at boot (or not); `enable --now` = enable + start |
+| `systemctl mask NAME` / `unmask` | forbids any start, even by hand or as a dependency |
+| `systemctl is-active` / `is-enabled NAME` | one word: for scripts |
 | `systemctl list-units --type=service` | the loaded services; `--failed`: those that failed |
 | `systemctl list-unit-files` | every unit file and its state (enabled, disabled, masked, static) |
-| `systemctl cat nginx` | the unit file and its drop-ins |
-| `systemctl show nginx -p MainPID -p User` | properties, as `key=value` |
+| `systemctl cat NAME` | the unit file and its drop-ins |
+| `systemctl show NAME -p MainPID -p User` | properties, as `key=value` |
 | `systemctl daemon-reload` | rereads the unit files after a change (**mandatory**) |
 | `systemctl get-default` | the target reached at boot |
 
@@ -376,51 +379,63 @@ it refuses when the unit file itself lives there. Two services cannot listen on 
 The vendor units are in `/usr/lib/systemd/system/` (installed by packages: never edit them), the
 administrator's in **`/etc/systemd/system/`** (they win over the vendor ones).
 
+A comment is a line of its own that starts with `#`: never put one at the end of a setting, where
+it becomes part of the value (`Restart=on-failure  # ...` is ignored, and the service is not restarted).
+
 ```
 [Unit]
-Description=Inventory API
-After=network.target            # start order (not a dependency)
+Description=My application
+# the start order (not a dependency)
+After=network.target
 
 [Service]
-Type=simple                     # the default: the process of ExecStart is the service
-User=inventory                  # run as this user (Group= too)
-WorkingDirectory=/opt/inventory
-Environment=PORT=8080           # one or more VAR=value (EnvironmentFile= reads a file)
-ExecStart=/opt/inventory/inventory-api --verbose     # an absolute path
-Restart=on-failure              # start it again when it fails (or always, on-abnormal...)
+# the default: the process of ExecStart is the service
+Type=simple
+# run as this user (Group= too)
+User=myapp
+WorkingDirectory=/srv/myapp
+# one or more VAR=value (EnvironmentFile= reads them from a file)
+Environment=MODE=production
+# an absolute path, then the arguments
+ExecStart=/usr/local/bin/myapp --verbose
+# start it again when it fails (or always, on-abnormal...), after 2 seconds
+Restart=on-failure
 RestartSec=2
 
 [Install]
-WantedBy=multi-user.target      # what `systemctl enable` hooks it to
+# what `systemctl enable` hooks it to
+WantedBy=multi-user.target
 ```
 
-then `systemctl daemon-reload`, `systemctl enable --now inventory`, `systemctl status inventory`.
-`systemd-analyze verify /etc/systemd/system/inventory.service` checks a file. The standard output and
-errors of the service go to the **journal**: `journalctl -u inventory` (`-f` to follow, `-e` the end,
-`-b` since the boot).
+saved as `/etc/systemd/system/myapp.service`, then `systemctl daemon-reload`, `systemctl enable --now
+myapp`, `systemctl status myapp`. `systemd-analyze verify /etc/systemd/system/myapp.service` checks a
+file. The standard output and errors of the service go to the **journal**: `journalctl -u myapp` (`-f`
+to follow, `-e` the end, `-b` since the boot).
 
 `Restart=on-failure` restarts after an exit with an error code or a fatal signal (`kill -9`), not
-after a clean `systemctl stop`; `systemctl show -p NRestarts` counts the restarts. Some options
-reduce what a compromised service could do: `NoNewPrivileges=yes` (no setuid gain),
+after a clean `systemctl stop`; `systemctl show -p NRestarts` counts the restarts.
+`StateDirectory=myapp` makes systemd create `/var/lib/myapp` for the service before it starts. Some
+options reduce what a compromised service could do: `NoNewPrivileges=yes` (no setuid gain),
 `ProtectSystem=strict` (the system read-only for it), `PrivateTmp=yes` (its own `/tmp`),
-`ProtectHome=yes`; `systemd-analyze security inventory` rates a unit.
+`ProtectHome=yes`.
 """)
             + info_subtitle(tr("Changing a vendor unit: drop-ins"), tag="dropin")
             + tr("""
 
 To change a unit installed by a package, add a **drop-in**: a file
 `/etc/systemd/system/NAME.service.d/override.conf` holding only the lines that change. The package can
-then update its unit without losing your change. `systemctl edit report` creates it for you (and
-reloads); `systemctl cat report` shows the vendor file followed by the drop-ins.
+then update its unit without losing your change. `systemctl edit myapp` creates it for you (and
+reloads); `systemctl cat myapp` shows the vendor file followed by the drop-ins.
 
 ```
 [Service]
-ExecStart=                      # an empty value first: ExecStart is a list, this empties it
-ExecStart=/usr/local/bin/report-gen
-StateDirectory=report           # systemd creates /var/lib/report, owned by the service's user
+# an empty value first: ExecStart is a list, this empties it
+ExecStart=
+ExecStart=/usr/local/bin/myapp --config /etc/myapp/other.conf
+Environment=MODE=debug
 ```
 
-`systemctl revert report` removes the drop-ins and the overriding copies.
+`systemctl revert myapp` removes the drop-ins and the overriding copies.
 """)
             + info_subtitle(tr("Troubleshooting a service"), tag="debug")
             + tr("""
@@ -435,6 +450,23 @@ StateDirectory=report           # systemd creates /var/lib/report, owned by the 
    see its errors;
 5. after the fix: `daemon-reload`, `restart`, and `systemctl reset-failed` to clear an old failure.
 """)
+            + info_subtitle(tr("Shell jobs, unit security, strace (going further)"), tag="further")
+            + tr("""
+
+**The jobs of an interactive shell.** `cmd &` runs a command in the background, `jobs` lists them,
+`fg %1` / `bg %1` bring one to the foreground / resume it in the background, `Ctrl-Z` stops the
+foreground one. When its terminal hangs up (an ssh connection that drops, for example), the shell sends
+`HUP` to its jobs and they end, unless they were started with `nohup cmd &` or `setsid cmd`, or
+detached with `disown %1`; a plain `exit` leaves them running (the bash option `huponexit` is off).
+
+**Rating a unit.** `systemd-analyze security NAME` lists the protections a service uses and gives it
+an exposure score, from 0 (the safest) to 10.
+
+**Tracing a program.** `strace` shows the system calls of a process.
+`strace -f -e trace=%file -o /tmp/trace.txt runuser -u USER -- /usr/local/bin/myapp` writes every file
+the program and its children (`-f`) look for into `/tmp/trace.txt`, and `grep ENOENT /tmp/trace.txt`
+shows those that do not exist; `strace -p PID` follows a running process.
+""")
             + info_subtitle(tr("Quick reference"), tag="ref")
             + tr("""
 
@@ -445,7 +477,7 @@ StateDirectory=report           # systemd creates /var/lib/report, owned by the 
 | the environment of a process | `tr '\\0' '\\n' < /proc/PID/environ` |
 | stop a process | `kill PID`, then `kill -9 PID` |
 | reload a daemon | `kill -HUP PID`, `systemctl reload NAME` |
-| change the priority | `renice -n 10 -p PID` |
+| change the priority | `renice -n N -p PID` |
 | state of a service | `systemctl status NAME`, `systemctl is-enabled NAME` |
 | at boot or not | `systemctl enable --now NAME`, `systemctl disable --now NAME`, `systemctl mask NAME` |
 | failed units | `systemctl --failed` |
@@ -498,6 +530,12 @@ StateDirectory=report           # systemd creates /var/lib/report, owned by the 
         self.cmd("proc", f"setsid -f /usr/local/bin/{CONFD} >/dev/null 2>&1", step=2)
         self.cmd("proc", f"sleep 1; mkdir -p -m 700 {CONFD_PIDFILE.rsplit('/', 1)[0]}; "
                          f"pgrep -o -x {CONFD} > {CONFD_PIDFILE}", step=3)
+        for m in MACHINES:
+            # the sysv start of isc-dhcp-server can fail after the reset of step 1: once systemd has finished
+            # booting, it is stopped, masked and its failure cleared (the failing unit of web is left alone)
+            self.cmd(m, WAIT_FOR_SYSTEMD_CMD, timeout=45, step=3)
+            self.cmd(m, "systemctl stop isc-dhcp-server >/dev/null 2>&1; systemctl mask isc-dhcp-server >/dev/null "
+                        "2>&1; systemctl reset-failed isc-dhcp-server >/dev/null 2>&1; true", step=3)
         # web, part 3: apache2 on port 80, nginx stopped, telemetry running, a unit that fails
         self.file("web", f"/usr/local/bin/{TELEMETRY}", SLEEPER, permissions=0o755)
         # installed like a package's unit: a unit file of /etc/systemd/system itself cannot be masked
@@ -630,6 +668,12 @@ class Grade(Grade0):
         after = parse_systemctl_show(self.test("app", "sleep 5; " + systemctl_show_cmd(["inventory.service"],
                                                                                        SHOW_PROPS),
                                                step=3, timeout=30, allow_error=True)[0])
+        # not graded: a service the kill -9 left dead (no Restart=) is started again, so that the next
+        # evaluation finds it as the student left it
+        self.test("app", "if ! systemctl is-active -q inventory && "
+                         "[ \"$(systemctl show -p Result --value inventory)\" = signal ]; then "
+                         "systemctl reset-failed inventory; systemctl start inventory; fi; echo restored",
+                  step=4, timeout=30, allow_error=True)
         legacy = parse_systemctl_show(self.test("legacy", systemctl_show_cmd(["report.service"], SHOW_PROPS),
                                                 allow_error=True)[0])
         legacy_checks = parse_marked(self.test("legacy", marked_cmd({
@@ -654,19 +698,23 @@ Every machine runs a real systemd.
 | `app` | {app} | 4, bonus | writing a service unit |
 | `legacy` | {legacy} | 5, bonus | repairing a service |
 
-Each part has its own machine: the parts can be done in any order.
+Each machine has its own theme (parts 1 and 2 share `proc`, each with its own processes): the parts
+can be done in any order.
 
 The evaluation reads the processes and the state of the services. On `app`, it also **kills** the
-main process of your service with `kill -9` and checks, a few seconds later, that systemd started it
-again: do not be surprised to see a restart in `systemctl status inventory`. Use the evaluation button
-to see your progress.
+main process of your service with `kill -9` and checks, 5 seconds later, that systemd started it
+again: do not be surprised to see a restart in `systemctl status inventory`. If systemd did not, the
+evaluation starts the service again after its check. Use the evaluation button to see your progress.
 """).format(proc=d.ips.proc.ip, web=d.ips.web.ip, app=d.ips.app.ip, legacy=d.ips.legacy.ip)
             + instructor(tr("""
 **For the instructor.** Each question ends with its solution, computed for the values of this
 project. The state `final` applies every part and the bonus and fills the forms; `solve_part1` to
 `solve_part5` and `solve_bonus` do it one part at a time (`solve_part5` edits the vendor unit, so
-`final` uses the drop-in of the bonus instead). The PID of `confd` at start is kept in
-`{pidfile}` on `proc`, to check that the daemon was reloaded and not restarted.
+`final` uses the drop-in of the bonus instead). The bonus builds on parts 4 and 5 (it hardens the
+unit of part 4 and repairs part 5 with a drop-in), so `solve_bonus` fills those two parts too, the form
+of part 4 aside. The PID of `confd` at start is kept in `{pidfile}` on `proc`, to check that the
+daemon was reloaded and not restarted. `initial` masks `isc-dhcp-server` (a failure of the image) once
+systemd has booted, so that `systemctl --failed` on `web` lists only the unit of question 3.
 """).format(pidfile=CONFD_PIDFILE)),
         )
 
@@ -714,13 +762,14 @@ tr '\\0' '\\n' < /proc/$(pgrep -x {env})/environ
 """).format(**q1_answers)),
             cheat_answers={"final": q1_answers, "solve_part1": q1_answers},
         )
-        typed_program = norm(q1.get("program")).rsplit("/", 1)[-1]
+        # a name, or the path of the program (ps -ef shows /bin/bash /usr/local/bin/NAME)
+        typed_names = {k: norm(q1.get(k)).rsplit("/", 1)[-1] for k in ("program", "parent")}
         points1 = {"program": 1, "user": 1, "parent": 2, "token": 1, "apikey": 2}
         descriptions1 = {"program": tr("the program behind a port"), "user": tr("the user of a process"),
                          "parent": tr("the parent of a process"), "token": tr("a command line"),
                          "apikey": tr("the environment of a process")}
         for name, expected in q1_answers.items():
-            typed = typed_program if name == "program" else q1.get(name)
+            typed = typed_names.get(name, q1.get(name))
             self._element(f"answer_{name}", points1[name], part1, same(typed, expected, case=(name == "apikey")),
                           descriptions1[name])
 
@@ -735,7 +784,7 @@ tr '\\0' '\\n' < /proc/$(pgrep -x {env})/environ
             description=tr("""
 Sections @@ref:signals@@ and @@ref:priority@@. On `proc`:
 
-1. the process `{rogue}` is not wanted: stop it. It does not react to the usual signal;
+1. the process `{rogue}` is not wanted: make it end (kill it). It does not react to the usual signal;
 2. `{renice}` is a long batch job: give it the nice value **10**, without restarting it;
 3. `{confd}` reads its configuration `{conf}` at start and when it receives the signal **HUP**. Set
    its level to **{level}**, then make it reread the file **without restarting it** (its PID must
@@ -749,7 +798,8 @@ pgrep -a {rogue}; kill $(pgrep -x {rogue})      # ignored
 kill -9 $(pgrep -x {rogue})
 renice -n 10 -p $(pgrep -x {renice})
 sed -i 's/^level.*/level = {level}/' {conf}      # or an editor
-kill -HUP $(pgrep -x {confd}); cat {status}
+kill -HUP $(pgrep -x {confd})
+cat {status}                                     # a moment later: the new level, the same PID
 ```
 """).format(rogue=d.rogue, renice=RENICE, level=d.confd_level, conf=CONFD_CONF, confd=CONFD, status=CONFD_STATUS)),
         )
@@ -837,7 +887,8 @@ environment variable `PORT`. Write the unit `inventory.service` (in `/etc/system
 
 1. it runs `{bin}` as the user **`{user}`** (already created), never as root;
 2. the API listens on the port **{port}**;
-3. systemd starts it again whenever it dies abnormally (try `kill -9` on its main process);
+3. systemd starts it again, within a few seconds, whenever it dies abnormally (try `kill -9` on its
+   main process: the evaluation checks 5 seconds after its own);
 4. it starts at boot, and runs now.
 
 Then check `curl http://127.0.0.1:{port}/` and read its log: at start, the program prints its build
@@ -909,7 +960,9 @@ vendor unit and running `mkdir /var/lib/report` repairs it too (part 5 only).
         fresh = age_rc == 0 and age.strip().lstrip("-").isdigit() and int(age.strip()) < 60
         self._element("heartbeat", 2, part5, fresh, tr("the heartbeat is fresh"))
         cmdline, _ = legacy_checks.get("cmdline", ("", 1))
-        self._element("right_program", 1, part5, REPORT_BIN in cmdline and report.get("ActiveState") == "active",
+        # a whole argument: /usr/local/bin/report-gen is a prefix of the wrong path report-generator
+        self._element("right_program", 1, part5, REPORT_BIN in cmdline.split()
+                      and report.get("ActiveState") == "active",
                       tr("the real program runs"))
 
         # =====================================================================
@@ -959,15 +1012,17 @@ _TRANSLATIONS = {'fr': {
 
 A **process** is a running program: it has a number (**PID**), a parent (**PPID**: the process that
 started it), a user and groups (its rights), a current directory, an environment (variables), open
-files, a priority and a state (`R` running, `S` sleeping, `D` waiting for a disk, `T` stopped, `Z`
-zombie). PID 1 is the first process (`systemd`), the ancestor of every other.
+files, a priority and a state (`R` running, `S` sleeping, `D` in uninterruptible sleep, usually
+waiting for an I/O, `T` stopped, `Z` zombie). PID 1 is the first process started (`systemd`): the
+services descend from it, and it adopts the orphans.
 
 | command | what it shows |
 |---------|---------------|
-| `ps aux` or `ps -ef` | every process: user, PID, PPID, CPU, memory, start, command line |
+| `ps aux` | every process: user, PID, CPU, memory, state, start, command line |
+| `ps -ef` | every process: user, PID, **PPID**, start, command line |
 | `ps -eo pid,ppid,user,ni,stat,comm,args` | chosen columns (`ni`: the nice value, `comm`: the name) |
 | `ps -fu alice`, `ps -fp 1234` | the processes of a user, one process |
-| `pgrep -a name`, `pidof name` | the PIDs of the processes of a name |
+| `pgrep -a name`, `pidof -x name` | the PIDs of the processes of a name (`pidof` finds a script only with `-x`) |
 | `pstree -p` | the tree of processes with their PIDs |
 | `top`, `htop` | live view (in `top`: `P` sort by CPU, `M` memory, `k` kill, `r` renice, `q` quit) |
 | `ss -ltnp` | the listening TCP sockets and the process of each (`-u` for UDP) |
@@ -982,15 +1037,17 @@ every process is visible to every user: never put a password in it.
 Un **processus** est un programme en cours d'exécution : il a un numéro (**PID**), un parent (**PPID** : le
 processus qui l'a lancé), un utilisateur et des groupes (ses droits), un répertoire courant, un
 environnement (des variables), des fichiers ouverts, une priorité et un état (`R` en cours d'exécution, `S`
-endormi, `D` en attente d'un disque, `T` arrêté, `Z` zombie). Le PID 1 est le premier processus (`systemd`),
-l'ancêtre de tous les autres.
+endormi, `D` en sommeil non interruptible, en général dans l'attente d'une entrée-sortie, `T` arrêté, `Z`
+zombie). Le PID 1 est le premier processus lancé (`systemd`) : les services descendent de lui, et il adopte
+les orphelins.
 
 | commande | ce qu'elle montre |
 |---------|---------------|
-| `ps aux` ou `ps -ef` | tous les processus : utilisateur, PID, PPID, CPU, mémoire, démarrage, ligne de commande |
+| `ps aux` | tous les processus : utilisateur, PID, CPU, mémoire, état, démarrage, ligne de commande |
+| `ps -ef` | tous les processus : utilisateur, PID, **PPID**, démarrage, ligne de commande |
 | `ps -eo pid,ppid,user,ni,stat,comm,args` | des colonnes choisies (`ni` : la valeur nice, `comm` : le nom) |
 | `ps -fu alice`, `ps -fp 1234` | les processus d'un utilisateur, un processus |
-| `pgrep -a nom`, `pidof nom` | les PID des processus d'un nom |
+| `pgrep -a nom`, `pidof -x nom` | les PID des processus d'un nom (`pidof` ne trouve un script qu'avec `-x`) |
 | `pstree -p` | l'arbre des processus avec leurs PID |
 | `top`, `htop` | vue en direct (dans `top` : `P` tri par CPU, `M` par mémoire, `k` tuer, `r` renice, `q` quitter) |
 | `ss -ltnp` | les sockets TCP en écoute et le processus de chacune (`-u` pour UDP) |
@@ -1051,37 +1108,33 @@ pkill -f motif         # par ligne de commande ; killall nom : par nom
 Essayez d'abord `TERM` et attendez quelques secondes ; `KILL` seulement si le processus ne se termine pas.
 Un processus tué laisse ses enfants au PID 1 (leur PPID devient 1).
 """,
-    "Priorities and jobs": "Priorités et tâches",
+    "Priorities": "Les priorités",
     """
 
 The scheduler shares the processors according to the **nice** value of each process, from `-20`
 (greedy) to `19` (nice to the others); the default is 0. Only root may lower it.
 
 ```
-nice -n 10 ./long-job          # start with nice 10
-renice -n 10 -p 1234           # change a running process (renice +10 1234 works too)
+nice -n 15 ./long-job          # start with nice 15
+renice -n 5 -p 1234            # change a running process (renice +5 1234 works too)
 ps -o pid,ni,comm -p 1234      # check
 ```
 
-In an interactive shell: `cmd &` runs a command in the background, `jobs` lists them, `fg %1` /
-`bg %1` bring one to the foreground / resume it in the background, `Ctrl-Z` stops the foreground
-one. A background job ends with the shell, unless started with `nohup cmd &` or `setsid cmd`. Real
-services are not started that way: systemd runs them.
+`renice -n` sets the value it is given, whatever the value before. The services are not started from
+a shell: systemd runs them (section @@ref:systemd@@).
 """: """
 
 L'ordonnanceur partage les processeurs selon la valeur **nice** de chaque processus, de `-20` (gourmand) à
 `19` (gentil avec les autres) ; le défaut est 0. Seul root peut la baisser.
 
 ```
-nice -n 10 ./long-job          # démarrer avec nice 10
-renice -n 10 -p 1234           # changer un processus en cours (renice +10 1234 fonctionne aussi)
+nice -n 15 ./long-job          # démarrer avec nice 15
+renice -n 5 -p 1234            # changer un processus en cours (renice +5 1234 fonctionne aussi)
 ps -o pid,ni,comm -p 1234      # vérifier
 ```
 
-Dans un shell interactif : `cmd &` lance une commande en arrière-plan, `jobs` les liste, `fg %1` / `bg %1`
-en ramène une au premier plan / la relance en arrière-plan, `Ctrl-Z` arrête celle du premier plan. Une tâche
-en arrière-plan se termine avec le shell, sauf si elle est lancée avec `nohup cmd &` ou `setsid cmd`. Les
-vrais services ne se lancent pas ainsi : systemd les exécute.
+`renice -n` donne la valeur indiquée, quelle que soit la valeur d'avant. Les services ne se lancent pas
+depuis un shell : systemd les exécute (section @@ref:systemd@@).
 """,
     "systemd and its units": "systemd et ses unités",
     """
@@ -1092,16 +1145,16 @@ like `multi-user.target`)...
 
 | command | what it does |
 |---------|--------------|
-| `systemctl status nginx` | state, main PID, the last lines of its log, the unit file |
-| `systemctl start` / `stop` / `restart nginx` | now |
-| `systemctl reload nginx` | asks the daemon to reread its configuration |
-| `systemctl enable nginx` / `disable nginx` | at boot (or not); `enable --now` = enable + start |
-| `systemctl mask nginx` / `unmask` | forbids any start, even by hand or as a dependency |
-| `systemctl is-active` / `is-enabled nginx` | one word: for scripts |
+| `systemctl status NAME` | state, main PID, the last lines of its log, the unit file |
+| `systemctl start` / `stop` / `restart NAME` | now |
+| `systemctl reload NAME` | asks the daemon to reread its configuration |
+| `systemctl enable NAME` / `disable NAME` | at boot (or not); `enable --now` = enable + start |
+| `systemctl mask NAME` / `unmask` | forbids any start, even by hand or as a dependency |
+| `systemctl is-active` / `is-enabled NAME` | one word: for scripts |
 | `systemctl list-units --type=service` | the loaded services; `--failed`: those that failed |
 | `systemctl list-unit-files` | every unit file and its state (enabled, disabled, masked, static) |
-| `systemctl cat nginx` | the unit file and its drop-ins |
-| `systemctl show nginx -p MainPID -p User` | properties, as `key=value` |
+| `systemctl cat NAME` | the unit file and its drop-ins |
+| `systemctl show NAME -p MainPID -p User` | properties, as `key=value` |
 | `systemctl daemon-reload` | rereads the unit files after a change (**mandatory**) |
 | `systemctl get-default` | the target reached at boot |
 
@@ -1117,16 +1170,16 @@ comme `multi-user.target`)...
 
 | commande | ce qu'elle fait |
 |---------|--------------|
-| `systemctl status nginx` | état, PID principal, les dernières lignes de son journal, le fichier d'unité |
-| `systemctl start` / `stop` / `restart nginx` | maintenant |
-| `systemctl reload nginx` | demande au démon de relire sa configuration |
-| `systemctl enable nginx` / `disable nginx` | au démarrage (ou non) ; `enable --now` = enable + start |
-| `systemctl mask nginx` / `unmask` | interdit tout démarrage, même à la main ou comme dépendance |
-| `systemctl is-active` / `is-enabled nginx` | un seul mot : pour les scripts |
+| `systemctl status NOM` | état, PID principal, les dernières lignes de son journal, le fichier d'unité |
+| `systemctl start` / `stop` / `restart NOM` | maintenant |
+| `systemctl reload NOM` | demande au démon de relire sa configuration |
+| `systemctl enable NOM` / `disable NOM` | au démarrage (ou non) ; `enable --now` = enable + start |
+| `systemctl mask NOM` / `unmask` | interdit tout démarrage, même à la main ou comme dépendance |
+| `systemctl is-active` / `is-enabled NOM` | un seul mot : pour les scripts |
 | `systemctl list-units --type=service` | les services chargés ; `--failed` : ceux qui ont échoué |
 | `systemctl list-unit-files` | chaque fichier d'unité et son état (enabled, disabled, masked, static) |
-| `systemctl cat nginx` | le fichier d'unité et ses drop-ins |
-| `systemctl show nginx -p MainPID -p User` | des propriétés, sous la forme `clé=valeur` |
+| `systemctl cat NOM` | le fichier d'unité et ses drop-ins |
+| `systemctl show NOM -p MainPID -p User` | des propriétés, sous la forme `clé=valeur` |
 | `systemctl daemon-reload` | relit les fichiers d'unité après une modification (**obligatoire**) |
 | `systemctl get-default` | la cible atteinte au démarrage |
 
@@ -1141,100 +1194,124 @@ Deux services ne peuvent pas écouter sur le même port : le second échoue (`Ad
 The vendor units are in `/usr/lib/systemd/system/` (installed by packages: never edit them), the
 administrator's in **`/etc/systemd/system/`** (they win over the vendor ones).
 
+A comment is a line of its own that starts with `#`: never put one at the end of a setting, where
+it becomes part of the value (`Restart=on-failure  # ...` is ignored, and the service is not restarted).
+
 ```
 [Unit]
-Description=Inventory API
-After=network.target            # start order (not a dependency)
+Description=My application
+# the start order (not a dependency)
+After=network.target
 
 [Service]
-Type=simple                     # the default: the process of ExecStart is the service
-User=inventory                  # run as this user (Group= too)
-WorkingDirectory=/opt/inventory
-Environment=PORT=8080           # one or more VAR=value (EnvironmentFile= reads a file)
-ExecStart=/opt/inventory/inventory-api --verbose     # an absolute path
-Restart=on-failure              # start it again when it fails (or always, on-abnormal...)
+# the default: the process of ExecStart is the service
+Type=simple
+# run as this user (Group= too)
+User=myapp
+WorkingDirectory=/srv/myapp
+# one or more VAR=value (EnvironmentFile= reads them from a file)
+Environment=MODE=production
+# an absolute path, then the arguments
+ExecStart=/usr/local/bin/myapp --verbose
+# start it again when it fails (or always, on-abnormal...), after 2 seconds
+Restart=on-failure
 RestartSec=2
 
 [Install]
-WantedBy=multi-user.target      # what `systemctl enable` hooks it to
+# what `systemctl enable` hooks it to
+WantedBy=multi-user.target
 ```
 
-then `systemctl daemon-reload`, `systemctl enable --now inventory`, `systemctl status inventory`.
-`systemd-analyze verify /etc/systemd/system/inventory.service` checks a file. The standard output and
-errors of the service go to the **journal**: `journalctl -u inventory` (`-f` to follow, `-e` the end,
-`-b` since the boot).
+saved as `/etc/systemd/system/myapp.service`, then `systemctl daemon-reload`, `systemctl enable --now
+myapp`, `systemctl status myapp`. `systemd-analyze verify /etc/systemd/system/myapp.service` checks a
+file. The standard output and errors of the service go to the **journal**: `journalctl -u myapp` (`-f`
+to follow, `-e` the end, `-b` since the boot).
 
 `Restart=on-failure` restarts after an exit with an error code or a fatal signal (`kill -9`), not
-after a clean `systemctl stop`; `systemctl show -p NRestarts` counts the restarts. Some options
-reduce what a compromised service could do: `NoNewPrivileges=yes` (no setuid gain),
+after a clean `systemctl stop`; `systemctl show -p NRestarts` counts the restarts.
+`StateDirectory=myapp` makes systemd create `/var/lib/myapp` for the service before it starts. Some
+options reduce what a compromised service could do: `NoNewPrivileges=yes` (no setuid gain),
 `ProtectSystem=strict` (the system read-only for it), `PrivateTmp=yes` (its own `/tmp`),
-`ProtectHome=yes`; `systemd-analyze security inventory` rates a unit.
+`ProtectHome=yes`.
 """: """
 
 Les unités de l'éditeur sont dans `/usr/lib/systemd/system/` (installées par les paquets : ne les modifiez
 jamais), celles de l'administrateur dans **`/etc/systemd/system/`** (elles l'emportent sur celles de
 l'éditeur).
 
+Un commentaire est une ligne à part qui commence par `#` : n'en mettez jamais à la fin d'un réglage, où il
+ferait partie de la valeur (`Restart=on-failure  # ...` est ignoré, et le service n'est pas relancé).
+
 ```
 [Unit]
-Description=Inventory API
-After=network.target            # ordre de démarrage (pas une dépendance)
+Description=My application
+# l'ordre de démarrage (pas une dépendance)
+After=network.target
 
 [Service]
-Type=simple                     # le défaut : le processus d'ExecStart est le service
-User=inventory                  # s'exécuter en tant que cet utilisateur (Group= aussi)
-WorkingDirectory=/opt/inventory
-Environment=PORT=8080           # une ou plusieurs VAR=valeur (EnvironmentFile= lit un fichier)
-ExecStart=/opt/inventory/inventory-api --verbose     # un chemin absolu
-Restart=on-failure              # le relancer quand il échoue (ou always, on-abnormal...)
+# le défaut : le processus d'ExecStart est le service
+Type=simple
+# s'exécuter en tant que cet utilisateur (Group= aussi)
+User=myapp
+WorkingDirectory=/srv/myapp
+# une ou plusieurs VAR=valeur (EnvironmentFile= les lit dans un fichier)
+Environment=MODE=production
+# un chemin absolu, puis les arguments
+ExecStart=/usr/local/bin/myapp --verbose
+# le relancer quand il échoue (ou always, on-abnormal...), après 2 secondes
+Restart=on-failure
 RestartSec=2
 
 [Install]
-WantedBy=multi-user.target      # ce à quoi `systemctl enable` le rattache
+# ce à quoi `systemctl enable` le rattache
+WantedBy=multi-user.target
 ```
 
-puis `systemctl daemon-reload`, `systemctl enable --now inventory`, `systemctl status inventory`.
-`systemd-analyze verify /etc/systemd/system/inventory.service` vérifie un fichier. La sortie standard et
-les erreurs du service vont dans le **journal** : `journalctl -u inventory` (`-f` pour suivre, `-e` la fin,
-`-b` depuis le démarrage).
+enregistrée dans `/etc/systemd/system/myapp.service`, puis `systemctl daemon-reload`, `systemctl enable
+--now myapp`, `systemctl status myapp`. `systemd-analyze verify /etc/systemd/system/myapp.service` vérifie
+un fichier. La sortie standard et les erreurs du service vont dans le **journal** : `journalctl -u myapp`
+(`-f` pour suivre, `-e` la fin, `-b` depuis le démarrage).
 
 `Restart=on-failure` relance après une sortie avec un code d'erreur ou un signal fatal (`kill -9`), pas
-après un `systemctl stop` propre ; `systemctl show -p NRestarts` compte les redémarrages. Certaines options
-réduisent ce que pourrait faire un service compromis : `NoNewPrivileges=yes` (aucun gain par setuid),
-`ProtectSystem=strict` (le système en lecture seule pour lui), `PrivateTmp=yes` (son propre `/tmp`),
-`ProtectHome=yes` ; `systemd-analyze security inventory` note une unité.
+après un `systemctl stop` propre ; `systemctl show -p NRestarts` compte les redémarrages.
+`StateDirectory=myapp` fait créer par systemd `/var/lib/myapp` pour le service avant son démarrage.
+Certaines options réduisent ce que pourrait faire un service compromis : `NoNewPrivileges=yes` (aucun gain
+par setuid), `ProtectSystem=strict` (le système en lecture seule pour lui), `PrivateTmp=yes` (son propre
+`/tmp`), `ProtectHome=yes`.
 """,
     "Changing a vendor unit: drop-ins": "Modifier une unité de l'éditeur : les drop-ins",
     """
 
 To change a unit installed by a package, add a **drop-in**: a file
 `/etc/systemd/system/NAME.service.d/override.conf` holding only the lines that change. The package can
-then update its unit without losing your change. `systemctl edit report` creates it for you (and
-reloads); `systemctl cat report` shows the vendor file followed by the drop-ins.
+then update its unit without losing your change. `systemctl edit myapp` creates it for you (and
+reloads); `systemctl cat myapp` shows the vendor file followed by the drop-ins.
 
 ```
 [Service]
-ExecStart=                      # an empty value first: ExecStart is a list, this empties it
-ExecStart=/usr/local/bin/report-gen
-StateDirectory=report           # systemd creates /var/lib/report, owned by the service's user
+# an empty value first: ExecStart is a list, this empties it
+ExecStart=
+ExecStart=/usr/local/bin/myapp --config /etc/myapp/other.conf
+Environment=MODE=debug
 ```
 
-`systemctl revert report` removes the drop-ins and the overriding copies.
+`systemctl revert myapp` removes the drop-ins and the overriding copies.
 """: """
 
 Pour modifier une unité installée par un paquet, ajoutez un **drop-in** : un fichier
 `/etc/systemd/system/NOM.service.d/override.conf` qui ne contient que les lignes qui changent. Le paquet
-peut alors mettre à jour son unité sans perdre votre modification. `systemctl edit report` le crée pour vous
-(et recharge) ; `systemctl cat report` montre le fichier de l'éditeur suivi des drop-ins.
+peut alors mettre à jour son unité sans perdre votre modification. `systemctl edit myapp` le crée pour vous
+(et recharge) ; `systemctl cat myapp` montre le fichier de l'éditeur suivi des drop-ins.
 
 ```
 [Service]
-ExecStart=                      # d'abord une valeur vide : ExecStart est une liste, cela la vide
-ExecStart=/usr/local/bin/report-gen
-StateDirectory=report           # systemd crée /var/lib/report, à l'utilisateur du service
+# d'abord une valeur vide : ExecStart est une liste, cela la vide
+ExecStart=
+ExecStart=/usr/local/bin/myapp --config /etc/myapp/other.conf
+Environment=MODE=debug
 ```
 
-`systemctl revert report` supprime les drop-ins et les copies qui remplacent l'unité.
+`systemctl revert myapp` supprime les drop-ins et les copies qui remplacent l'unité.
 """,
     "Troubleshooting a service": "Dépanner un service",
     """
@@ -1261,6 +1338,40 @@ StateDirectory=report           # systemd crée /var/lib/report, à l'utilisateu
 5. après la correction : `daemon-reload`, `restart`, et `systemctl reset-failed` pour effacer un ancien
    échec.
 """,
+    "Shell jobs, unit security, strace (going further)":
+        "Tâches du shell, sécurité des unités, strace (pour aller plus loin)",
+    """
+
+**The jobs of an interactive shell.** `cmd &` runs a command in the background, `jobs` lists them,
+`fg %1` / `bg %1` bring one to the foreground / resume it in the background, `Ctrl-Z` stops the
+foreground one. When its terminal hangs up (an ssh connection that drops, for example), the shell sends
+`HUP` to its jobs and they end, unless they were started with `nohup cmd &` or `setsid cmd`, or
+detached with `disown %1`; a plain `exit` leaves them running (the bash option `huponexit` is off).
+
+**Rating a unit.** `systemd-analyze security NAME` lists the protections a service uses and gives it
+an exposure score, from 0 (the safest) to 10.
+
+**Tracing a program.** `strace` shows the system calls of a process.
+`strace -f -e trace=%file -o /tmp/trace.txt runuser -u USER -- /usr/local/bin/myapp` writes every file
+the program and its children (`-f`) look for into `/tmp/trace.txt`, and `grep ENOENT /tmp/trace.txt`
+shows those that do not exist; `strace -p PID` follows a running process.
+""": """
+
+**Les tâches d'un shell interactif.** `cmd &` lance une commande en arrière-plan, `jobs` les liste,
+`fg %1` / `bg %1` en ramènent une au premier plan / la relancent en arrière-plan, `Ctrl-Z` arrête celle du
+premier plan. Quand son terminal raccroche (une connexion ssh qui tombe, par exemple), le shell envoie `HUP`
+à ses tâches et elles se terminent, sauf si elles ont été lancées avec `nohup cmd &` ou `setsid cmd`, ou
+détachées avec `disown %1` ; un simple `exit` les laisse tourner (l'option `huponexit` de bash est
+désactivée).
+
+**Noter une unité.** `systemd-analyze security NOM` liste les protections qu'utilise un service et lui
+donne un score d'exposition, de 0 (le plus sûr) à 10.
+
+**Tracer un programme.** `strace` montre les appels système d'un processus.
+`strace -f -e trace=%file -o /tmp/trace.txt runuser -u USER -- /usr/local/bin/myapp` écrit dans
+`/tmp/trace.txt` chaque fichier que le programme et ses enfants (`-f`) cherchent, et
+`grep ENOENT /tmp/trace.txt` montre ceux qui n'existent pas ; `strace -p PID` suit un processus en cours.
+""",
     "Quick reference": "Aide-mémoire",
     """
 
@@ -1271,7 +1382,7 @@ StateDirectory=report           # systemd crée /var/lib/report, à l'utilisateu
 | the environment of a process | `tr '\\0' '\\n' < /proc/PID/environ` |
 | stop a process | `kill PID`, then `kill -9 PID` |
 | reload a daemon | `kill -HUP PID`, `systemctl reload NAME` |
-| change the priority | `renice -n 10 -p PID` |
+| change the priority | `renice -n N -p PID` |
 | state of a service | `systemctl status NAME`, `systemctl is-enabled NAME` |
 | at boot or not | `systemctl enable --now NAME`, `systemctl disable --now NAME`, `systemctl mask NAME` |
 | failed units | `systemctl --failed` |
@@ -1287,7 +1398,7 @@ StateDirectory=report           # systemd crée /var/lib/report, à l'utilisateu
 | l'environnement d'un processus | `tr '\\0' '\\n' < /proc/PID/environ` |
 | arrêter un processus | `kill PID`, puis `kill -9 PID` |
 | recharger un démon | `kill -HUP PID`, `systemctl reload NOM` |
-| changer la priorité | `renice -n 10 -p PID` |
+| changer la priorité | `renice -n N -p PID` |
 | état d'un service | `systemctl status NOM`, `systemctl is-enabled NOM` |
 | au démarrage ou non | `systemctl enable --now NOM`, `systemctl disable --now NOM`, `systemctl mask NOM` |
 | unités en échec | `systemctl --failed` |
@@ -1315,12 +1426,13 @@ Every machine runs a real systemd.
 | `app` | {app} | 4, bonus | writing a service unit |
 | `legacy` | {legacy} | 5, bonus | repairing a service |
 
-Each part has its own machine: the parts can be done in any order.
+Each machine has its own theme (parts 1 and 2 share `proc`, each with its own processes): the parts
+can be done in any order.
 
 The evaluation reads the processes and the state of the services. On `app`, it also **kills** the
-main process of your service with `kill -9` and checks, a few seconds later, that systemd started it
-again: do not be surprised to see a restart in `systemctl status inventory`. Use the evaluation button
-to see your progress.
+main process of your service with `kill -9` and checks, 5 seconds later, that systemd started it
+again: do not be surprised to see a restart in `systemctl status inventory`. If systemd did not, the
+evaluation starts the service again after its check. Use the evaluation button to see your progress.
 """: """
 Lisez d'abord l'onglet **Informations** : c'est le cours de ce TP (processus, signaux, priorités, systemd,
 fichiers d'unité, drop-ins, dépannage). Ouvrez un terminal sur chaque machine ; vous travaillez en
@@ -1333,25 +1445,33 @@ fichiers d'unité, drop-ins, dépannage). Ouvrez un terminal sur chaque machine 
 | `app` | {app} | 4, bonus | écrire une unité de service |
 | `legacy` | {legacy} | 5, bonus | réparer un service |
 
-Chaque partie a sa propre machine : les parties peuvent être faites dans n'importe quel ordre.
+Chaque machine a son thème (les parties 1 et 2 se partagent `proc`, chacune avec ses propres processus) :
+les parties peuvent être faites dans n'importe quel ordre.
 
 L'évaluation lit les processus et l'état des services. Sur `app`, elle **tue** aussi le processus principal
-de votre service avec `kill -9` et vérifie, quelques secondes plus tard, que systemd l'a relancé : ne soyez
-pas surpris de voir un redémarrage dans `systemctl status inventory`. Utilisez le bouton d'évaluation pour
-voir votre progression.
+de votre service avec `kill -9` et vérifie, 5 secondes plus tard, que systemd l'a relancé : ne soyez pas
+surpris de voir un redémarrage dans `systemctl status inventory`. Si systemd ne l'a pas fait, l'évaluation
+relance le service après sa vérification. Utilisez le bouton d'évaluation pour voir votre progression.
 """,
     """
 **For the instructor.** Each question ends with its solution, computed for the values of this
 project. The state `final` applies every part and the bonus and fills the forms; `solve_part1` to
 `solve_part5` and `solve_bonus` do it one part at a time (`solve_part5` edits the vendor unit, so
-`final` uses the drop-in of the bonus instead). The PID of `confd` at start is kept in
-`{pidfile}` on `proc`, to check that the daemon was reloaded and not restarted.
+`final` uses the drop-in of the bonus instead). The bonus builds on parts 4 and 5 (it hardens the
+unit of part 4 and repairs part 5 with a drop-in), so `solve_bonus` fills those two parts too, the form
+of part 4 aside. The PID of `confd` at start is kept in `{pidfile}` on `proc`, to check that the
+daemon was reloaded and not restarted. `initial` masks `isc-dhcp-server` (a failure of the image) once
+systemd has booted, so that `systemctl --failed` on `web` lists only the unit of question 3.
 """: """
 **Pour l'enseignant.** Chaque question se termine par sa solution, calculée pour les valeurs de ce projet.
 L'état `final` applique toutes les parties et le bonus et remplit les formulaires ; `solve_part1` à
 `solve_part5` et `solve_bonus` le font une partie à la fois (`solve_part5` modifie l'unité de l'éditeur,
-c'est pourquoi `final` utilise à la place le drop-in du bonus). Le PID de `confd` au démarrage est gardé
-dans `{pidfile}` sur `proc`, pour vérifier que le démon a été rechargé et non redémarré.
+c'est pourquoi `final` utilise à la place le drop-in du bonus). Le bonus s'appuie sur les parties 4 et 5 (il
+durcit l'unité de la partie 4 et répare la partie 5 par un drop-in) : `solve_bonus` remplit donc aussi ces
+deux parties, sauf le formulaire de la partie 4. Le PID de `confd` au démarrage est gardé dans `{pidfile}`
+sur `proc`, pour vérifier que le démon a été rechargé et non redémarré. `initial` masque `isc-dhcp-server`
+(un échec de l'image) une fois systemd démarré, pour que `systemctl --failed` sur `web` ne liste que l'unité
+de la question 3.
 """,
     "Part 1 - Observing processes": "Partie 1 - Observer les processus",
     "Observing processes": "Observer les processus",
@@ -1425,7 +1545,7 @@ tr '\\0' '\\n' < /proc/$(pgrep -x {env})/environ
     """
 Sections @@ref:signals@@ and @@ref:priority@@. On `proc`:
 
-1. the process `{rogue}` is not wanted: stop it. It does not react to the usual signal;
+1. the process `{rogue}` is not wanted: make it end (kill it). It does not react to the usual signal;
 2. `{renice}` is a long batch job: give it the nice value **10**, without restarting it;
 3. `{confd}` reads its configuration `{conf}` at start and when it receives the signal **HUP**. Set
    its level to **{level}**, then make it reread the file **without restarting it** (its PID must
@@ -1433,7 +1553,8 @@ Sections @@ref:signals@@ and @@ref:priority@@. On `proc`:
 """: """
 Sections @@ref:signals@@ et @@ref:priority@@. Sur `proc` :
 
-1. le processus `{rogue}` n'est pas voulu : arrêtez-le. Il ne réagit pas au signal habituel ;
+1. le processus `{rogue}` n'est pas voulu : faites-le se terminer (tuez-le). Il ne réagit pas au signal
+   habituel ;
 2. `{renice}` est un long traitement par lots : donnez-lui la valeur nice **10**, sans le redémarrer ;
 3. `{confd}` lit sa configuration `{conf}` au démarrage et quand il reçoit le signal **HUP**. Mettez son
    niveau à **{level}**, puis faites-lui relire le fichier **sans le redémarrer** (son PID doit rester le
@@ -1447,7 +1568,8 @@ pgrep -a {rogue}; kill $(pgrep -x {rogue})      # ignored
 kill -9 $(pgrep -x {rogue})
 renice -n 10 -p $(pgrep -x {renice})
 sed -i 's/^level.*/level = {level}/' {conf}      # or an editor
-kill -HUP $(pgrep -x {confd}); cat {status}
+kill -HUP $(pgrep -x {confd})
+cat {status}                                     # a moment later: the new level, the same PID
 ```
 """: """
 **Solution.**
@@ -1457,7 +1579,8 @@ pgrep -a {rogue}; kill $(pgrep -x {rogue})      # ignoré
 kill -9 $(pgrep -x {rogue})
 renice -n 10 -p $(pgrep -x {renice})
 sed -i 's/^level.*/level = {level}/' {conf}      # ou un éditeur
-kill -HUP $(pgrep -x {confd}); cat {status}
+kill -HUP $(pgrep -x {confd})
+cat {status}                                     # un instant après : le nouveau niveau, le même PID
 ```
 """,
     "the rogue process is gone": "le processus indésirable a disparu",
@@ -1534,7 +1657,8 @@ environment variable `PORT`. Write the unit `inventory.service` (in `/etc/system
 
 1. it runs `{bin}` as the user **`{user}`** (already created), never as root;
 2. the API listens on the port **{port}**;
-3. systemd starts it again whenever it dies abnormally (try `kill -9` on its main process);
+3. systemd starts it again, within a few seconds, whenever it dies abnormally (try `kill -9` on its
+   main process: the evaluation checks 5 seconds after its own);
 4. it starts at boot, and runs now.
 
 Then check `curl http://127.0.0.1:{port}/` and read its log: at start, the program prints its build
@@ -1546,8 +1670,8 @@ que :
 
 1. elle exécute `{bin}` en tant que l'utilisateur **`{user}`** (déjà créé), jamais en root ;
 2. l'API écoute sur le port **{port}** ;
-3. systemd la relance chaque fois qu'elle meurt anormalement (essayez `kill -9` sur son processus
-   principal) ;
+3. systemd la relance, en quelques secondes, chaque fois qu'elle meurt anormalement (essayez `kill -9` sur
+   son processus principal : l'évaluation vérifie 5 secondes après le sien) ;
 4. elle démarre au boot, et tourne maintenant.
 
 Vérifiez ensuite `curl http://127.0.0.1:{port}/` et lisez son journal : au démarrage, le programme affiche

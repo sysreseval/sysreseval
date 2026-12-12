@@ -7,6 +7,11 @@ the reference solution.  The form answers were checked on the live machine, and 
 (``cd`` + ``tar`` without ``-C``, ``gzip -c``, ``--exclude=cache``, ``rsync -az -e ssh``, a relative
 ``--link-dest``) got every machine-graded element.  The machine of part 2 is ``recover``: a machine named
 ``restore`` would hide the lifecycle state ``restore()`` of the NetScheme.
+
+The review of 2026-12-12 added the live captures of tests/mock_data/linux-backup/{untouched,final}.json (x06,
+base13 1.38: TestReplay) and the tests of its grading changes: the nightly line checks the month and the day of
+the week, a key restricted to a forced command is proved by the probe, the xz archive holds /etc/app only, the
+archive of the invoice may be typed without .tar.gz.
 """
 import random
 
@@ -109,7 +114,8 @@ class TestGrading:
         assert h.text_problems(grade, ns) == []
         assert h.questions_without_solution(grade) == []
         sections = [s.tag for s in h.resolve_informations(ns.informations)[1].sections('en')]
-        assert sections == ['backup', 'tar', 'compression', 'checksums', 'rsync', 'remote', 'snapshots', 'ref']
+        assert sections == ['backup', 'tar', 'compression', 'checksums', 'rsync', 'remote', 'snapshots', 'further',
+                            'ref']
 
     def test_no_solution_for_students(self, lab, data, tmp_pub_dir):
         grade = h.run(lab, FILE, data, {}, lambda m, c: None)
@@ -164,12 +170,50 @@ class TestRealEvaluations:
         ('archive', 'gzip -t', lambda r: (r[0].replace('===SRE-CMD-RC app_test 0', '===SRE-CMD-RC app_test 1'), r[1]),
          {'xz_archive'}),
         ('web', 'date +%s%N', lambda r: ('date: cannot write\nrc=255\n', 0), {'script_sends', 'site_copied'}),
-        ('web', 'BatchMode=yes', lambda r: (r[0].replace('===SRE-CMD-RC login 0', '===SRE-CMD-RC login 255'), r[1]),
-         {'key_login'}),
+        ('archive', 'gzip -t', lambda r: (r[0].replace('===SRE-CMD-RC app 0',
+                                                         '-rw-r----- root/root 939 2026-10-30 21:35 etc/passwd\n'
+                                                         '===SRE-CMD-RC app 0'), r[1]),
+         {'xz_archive'}),  # an archive of all /etc holds etc/app too: refused
+        ('web', 'BatchMode=yes', lambda r: (r[0].replace('0 3 * * *', '0 3 * * 1'), r[1]), {'nightly'}),  # weekly
+        ('web', 'BatchMode=yes', lambda r: (r[0].replace('0 3 * * *', '0 3 * 6 *'), r[1]), {'nightly'}),  # June only
+        ('web', 'BatchMode=yes', lambda r: (r[0].replace('0 3 * * *', '0 3 * * 0-7'), r[1]), set()),
     ])
     def test_each_element_on_its_output(self, lab, tmp_pub_dir, machine, needle, change, lost):
         grade, _ = h.replay(lab, FILE, 'final', mutate=h.mutate_when(h.on(machine, needle), change))
         assert set(h.missing(grade)) == lost
+
+    @staticmethod
+    def _login_refused(probe_arrived):
+        def mutate(machine, command, result):
+            if machine == 'web' and 'BatchMode=yes' in command:   # ssh store@vault true: refused
+                return result[0].replace('===SRE-CMD-RC login 0', '===SRE-CMD-RC login 1'), result[1]
+            if machine == 'vault' and not probe_arrived:          # nor did the probe arrive
+                return result[0].replace(result[0].split('===SRE-CMD-RC probe')[0].split('\n', 1)[1], ''), result[1]
+            return result
+        return mutate
+
+    def test_key_with_a_forced_command(self, lab, tmp_pub_dir):
+        """A key restricted to a forced command (rrsync, command=...) refuses `ssh store@vault true`, while
+        the script still sends the probe with no password: the key login is proved by the probe."""
+        grade, _ = h.replay(lab, FILE, 'final', mutate=self._login_refused(probe_arrived=True))
+        assert h.missing(grade) == []
+
+    def test_login_refused_and_nothing_sent(self, lab, tmp_pub_dir):
+        grade, _ = h.replay(lab, FILE, 'final', mutate=self._login_refused(probe_arrived=False))
+        assert set(h.missing(grade)) == {'key_login', 'script_sends'}
+
+    @pytest.mark.parametrize('typed, scores', [('day-7.tar.gz', True), ('day-7', True), ('/backup/daily/day-7.tar.gz', True),
+                                               ('day-7.tar', False), ('day-6', False)])
+    def test_invoice_archive_typed(self, lab, tmp_pub_dir, typed, scores):
+        raw = h.archive('linux-backup', 'final')
+        data = h.archive_data(lab, raw)
+        assert data.invoice_archive == 'day-7.tar.gz'
+        recorded = {(m, c): tuple(r) for (m, _s), cmds in raw['tests'].items() for (c, _t), r in cmds.items()}
+        answers = dict(raw['answers'])
+        answers['5aceb40917a9dc04'] = h.json.dumps({'invoice': typed, 'corrupted': data.corrupted,
+                                                   'date': data.member_day})
+        grade = h.run(lab, FILE, data, answers, lambda m, c: recorded[(m, c)])
+        assert ('answer_invoice' in h.missing(grade)) is not scores
 
     def test_snapshot_copied_instead_of_linked(self, lab, tmp_pub_dir):
         def new_inodes(result):
@@ -192,3 +236,21 @@ class TestRealEvaluations:
             return result
         grade = h.run(lab, FILE, data, raw['answers'], respond)
         assert h.missing(grade) == ['snapshot_linked']
+
+
+class TestReplay:
+    """The live captures of live_review.py (x06, 2026-12-12, sysreseval/base13:1.38, Kathara on Docker), made with
+    the lab as reviewed: tests/mock_data/linux-backup/{untouched,final}.json."""
+
+    def test_untouched(self, lab, tmp_pub_dir):
+        grade, _, captured = h.replay_capture(lab, FILE, 'untouched')
+        assert h.totals(grade) == (0, TOTAL, 0) and tuple(captured['total']) == (0, 0)
+
+    def test_final(self, lab, tmp_pub_dir):
+        grade, _, captured = h.replay_capture(lab, FILE, 'final')
+        assert h.missing(grade) == [] and h.by_part(grade) == PARTS
+        assert h.totals(grade) == (TOTAL, TOTAL, BONUS) and tuple(captured['total']) == (TOTAL, BONUS)
+
+    def test_final_without_the_forms(self, lab, tmp_pub_dir):
+        grade, _, _ = h.replay_capture(lab, FILE, 'final', answers=False)
+        assert set(h.missing(grade)) == {'answer_invoice', 'answer_corrupted', 'answer_date'}

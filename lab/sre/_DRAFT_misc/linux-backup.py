@@ -15,6 +15,9 @@ Six machines on ``lan``, on the Debian 13 base image (no systemd), one theme per
 - ``snap``: a new snapshot with ``rsync --link-dest`` (part 5): unchanged files share their inode with
   the previous snapshot.
 
+Points: part 1 = 8, part 2 = 9, part 3 = 5, part 4 = 7, part 5 = 5 (34), bonus 4 (the encrypted archive,
+the nightly crontab line).
+
 Every tree is written at start by ``lib/sysadmin.py`` (``install_tree``) from ``Data``.  The state
 ``final`` (and one ``solve_<part>`` state per part) applies the reference solution; every question ends
 with its solution, shown to the instructor only.
@@ -389,16 +392,19 @@ A backup is worth what its **restoration** is worth. A few rules:
 |---------|--------------|
 | `tar -czf out.tar.gz dir` | creates (`c`) a gzip-compressed (`z`) archive (`f` the file) of `dir` |
 | `tar -cJf out.tar.xz dir`, `tar -cjf out.tar.bz2 dir`, `tar --zstd -cf out.tar.zst dir` | xz, bzip2, zstd |
-| `tar -czf out.tar.gz -C /srv www` | changes to `/srv` first: the members are named `www/...` |
+| `tar -czf out.tar.gz -C /home projects` | changes to `/home` first: the members are named `projects/...` |
 | `tar -tvf file` | lists (`t`) with details (`v`): mode, owner/group, size, date, name |
 | `tar -xf file` | extracts into the current directory (`-C dir` elsewhere) |
 | `tar -xf file path/in/archive` | extracts only these members (names as `tar -t` shows them) |
 | `tar -xpf file` | keeps the modes (`p`, the default for root); root also restores the owners |
 
-Member names are **relative**: given `/etc/app`, tar stores `etc/app/...` ("Removing leading `/`").
-Extracting therefore writes **under the current directory**: `cd /` (or `-C /`) to put files back in
-place, and extract only what you need. `tar` reads the compression of an archive by itself when
-extracting or listing.
+When it **creates** an archive, tar always records the owners, the groups and the modes: `-p` and
+being root only matter when it **extracts**.
+
+Member names are **relative**: given `/etc/nginx`, tar stores `etc/nginx/...` and says so
+(``tar: Removing leading `/' from member names``). Extracting therefore writes **under the current
+directory**: `cd /` (or `-C /`) to put files back in place, and extract only what you need. `tar` reads
+the compression of an archive by itself when extracting or listing.
 """)
             + info_subtitle(tr("Compression"), tag="compression")
             + tr("""
@@ -429,11 +435,13 @@ sha256sum -c --quiet SHA256SUMS     # only the failures
 A copy that leaves the machine should be **encrypted**. With a passphrase (symmetric encryption):
 
 ```
-tar -czf - /srv/secret | gpg --batch --pinentry-mode loopback --passphrase 'the passphrase' -c -o secret.tar.gz.gpg
-gpg --batch --pinentry-mode loopback --passphrase 'the passphrase' -d secret.tar.gz.gpg | tar -tzf -
+tar -czf - -C /home projects | gpg --batch --yes --pinentry-mode loopback --passphrase 'the passphrase' -c -o projects.tar.gz.gpg
+gpg --batch --pinentry-mode loopback --passphrase 'the passphrase' -d projects.tar.gz.gpg | tar -tzf -
 ```
 
-`-` as a file name means the standard output or input: tar writes the archive into the pipe.
+`-` as a file name means the standard output or input: tar writes the archive into the pipe. `-c`
+encrypts with a passphrase, `-o` names the output; `--yes` lets gpg replace an output file that
+exists (without it a second run stops with `File exists`).
 """)
             + info_subtitle(tr("rsync"), tag="rsync")
             + tr("""
@@ -441,19 +449,28 @@ gpg --batch --pinentry-mode loopback --passphrase 'the passphrase' -d secret.tar
 `rsync` copies a tree and, the next times, only what changed:
 
 ```
-rsync -a --delete --exclude '*.tmp' --exclude 'cache/' /srv/data/ /mnt/mirror/data/
-rsync -a --delete /var/www/site/ store@vault:/srv/backups/web/       # to another machine, over ssh
-rsync -an --delete --itemize-changes SRC/ DST/                       # -n: only show what would change
+rsync -a [--delete] [--exclude PATTERN]... SRC/ DST/
 ```
 
-- `-a` (archive) keeps the tree, the links, the modes, the owners (as root), the dates; `-v` lists the
-  files, `-z` compresses on the network, `--progress`;
+For example:
+
+```
+rsync -a --delete --exclude '*.log' --exclude 'build/' /home/projects/ /mnt/usb/projects/
+rsync -a --delete /home/projects/ backup@nas:/srv/backups/projects/   # to another machine, over ssh
+rsync -an --delete --itemize-changes SRC/ DST/                          # -n: only show what would change
+```
+
+- `-a` (archive) keeps the tree, the symbolic links, the modes, the owners (as root), the dates; not
+  the hard links (`-H`), the ACLs (`-A`) nor the extended attributes (`-X`); `-v` lists the files, `-z`
+  compresses on the network, `--progress`;
 - the **trailing slash** of the source matters: `src/` copies the **content** of `src`, `src` copies
   the directory itself (it becomes `dst/src/`);
 - `--delete` removes from the destination what is no longer in the source: a mirror; without it the
   old files stay forever (and with it, a file deleted by mistake disappears from the copy at the next
   run: keep versions);
-- `--exclude` patterns are relative to the source: `cache/` a directory, `*.tmp` files.
+- an `--exclude` pattern without a leading `/` matches a name **at any depth** (`*.log` everywhere,
+  `build/` every directory named `build`); a leading `/` anchors it at the top of the transfer
+  (`/build/`), a trailing `/` makes it match directories only.
 """)
             + info_subtitle(tr("Remote backups with ssh"), tag="remote")
             + tr("""
@@ -462,14 +479,15 @@ A backup that runs at night cannot type a password: the machine that sends uses 
 
 ```
 ssh-keygen -t ed25519 -N '' -f ~/.ssh/id_ed25519     # a key without passphrase, for an automatic job
-ssh-copy-id store@vault                              # installs the public key (asks the password once)
-ssh store@vault true                                 # no password asked any more
+ssh-copy-id USER@HOST                                # installs the public key (asks the password once)
+ssh USER@HOST true                                   # no password asked any more
 ```
 
-Then a script in `/usr/local/sbin/`, executable, with absolute paths, and a crontab line
-(`0 2 * * * /usr/local/sbin/backup-web`). Restrict what the key may do on the destination
-(`command=...` or `restrict` in `authorized_keys`), and make the account of the destination unable to
-delete the old copies when you can (pull from the vault, or snapshots on the vault itself).
+For example `ssh-copy-id backup@nas`, then `ssh backup@nas true`. Then a script in `/usr/local/sbin/`,
+executable, with absolute paths, and a crontab line (`30 23 * * * /usr/local/sbin/backup-projects`).
+Restrict what the key may do on the destination (`command=...` or `restrict` in `authorized_keys`), and
+make the account of the destination unable to delete the old copies when you can (let the backup
+server pull the data, or keep snapshots on the backup server itself).
 """)
             + info_subtitle(tr("Snapshots with hard links"), tag="snapshots")
             + tr("""
@@ -479,13 +497,35 @@ file **unchanged** since the previous snapshot is a **hard link** to it: it take
 snapshot still looks complete (deleting an old one never damages the others).
 
 ```
-rsync -a --link-dest=/backup/snap/monday /srv/docs/ /backup/snap/tuesday/
-ls -li /backup/snap/*/guide.md          # the same inode number: one file, two names
-du -sh /backup/snap/*                   # the second snapshot takes only the changes
+rsync -a --link-dest=PREVIOUS SRC/ NEW/
+```
+
+For example:
+
+```
+rsync -a --link-dest=/backup/projects/2026-11-30 /home/projects/ /backup/projects/2026-12-01/
+ls -li /backup/projects/*/notes.txt     # the same inode number: one file, two names
+du -sh /backup/projects/*               # the second snapshot takes only the changes
 ```
 
 A file is linked only when its content, mode, owner and date are the same: copy with `-a`. The path of
 `--link-dest` is absolute, or relative to the **destination**.
+""")
+            + info_subtitle(tr("More metadata, increments, pulling (going further)"), tag="further")
+            + tr("""
+
+- `rsync -aHAX` keeps, beyond `-a`, the hard links, the ACLs and the extended attributes;
+  `tar --acls --xattrs` records the ACLs and extended attributes (give the options again when
+  extracting).
+- Restoring on **another system**, whose accounts have other numbers: `tar --numeric-owner` and
+  `rsync --numeric-ids` keep the numbers of the owners instead of matching them by name.
+- An **incremental** tar archive stores only what changed since the previous run:
+  `tar --listed-incremental=/backup/projects.snar -czf /backup/projects-1.tar.gz -C /home projects`
+  (the first run, with a new `.snar` file, archives everything). To restore, extract the archives in
+  order with `--listed-incremental=/dev/null`: the files deleted in between disappear again.
+- **Pull** rather than push: the backup server connects to the machines and fetches their data
+  (`rsync -a root@srv:/home/projects/ /srv/backups/srv/projects/`); a compromised machine then holds no
+  key that reaches its backups.
 """)
             + info_subtitle(tr("Quick reference"), tag="ref")
             + tr("""
@@ -498,7 +538,7 @@ A file is linked only when its content, mode, owner and date are the same: copy 
 | compress keeping the original | `gzip -k FILE` |
 | check checksums | `sha256sum -c SUMS` |
 | mirror a tree | `rsync -a --delete SRC/ DST/` |
-| exclude | `--exclude '*.tmp' --exclude 'cache/'` |
+| exclude | `--exclude PATTERN` (at any depth; `/PATTERN` at the top only) |
 | to another machine | `rsync -a SRC/ user@host:DST/`, key with `ssh-keygen` + `ssh-copy-id` |
 | a snapshot | `rsync -a --link-dest=PREVIOUS SRC/ NEW/` |
 | encrypt | `gpg -c`, decrypt `gpg -d` |
@@ -705,10 +745,13 @@ Check each archive with `tar -tvf`.
 **Solution.**
 
 ```
-tar -czpf {www_archive} -C /srv www
+tar -czf {www_archive} -C /srv www
 tar -cJf {app_archive} -C / etc/app
 gzip -k {log}
 ```
+
+tar always records the owners and the modes when it creates an archive (`-p` and root matter when
+extracting).
 """).format(www_archive=WWW_ARCHIVE, app_archive=APP_ARCHIVE, log=BIG_LOG)),
         )
         members = {m.name: m for m in parse_tar_listing(archive.get("www", ("", 1))[0])}
@@ -721,7 +764,8 @@ gzip -k {log}
                                 for p, (_, mode, owner) in expected.items())
         self._element("www_metadata", 2, part1, kept, tr("owners and modes kept"))
         app_members = {m.name for m in parse_tar_listing(archive.get("app", ("", 1))[0])}
-        app_ok = archive.get("app_test", ("", 1))[1] == 0 and all(f"etc/app/{p}" in app_members for p in app_files(d))
+        app_ok = archive.get("app_test", ("", 1))[1] == 0 and all(f"etc/app/{p}" in app_members for p in app_files(d)) \
+            and all(n == "etc/app" or n.startswith("etc/app/") for n in app_members)
         self._element("xz_archive", 2, part1, app_ok, tr("the configuration in an xz archive"))
         sums = archive.get("gz", ("", 1))[0].split()
         log_sha = _sha(big_log(d))
@@ -782,7 +826,8 @@ cd {checked} && sha256sum -c SHA256SUMS
                          for p in uploads)
         self._element("uploads_restored", 3, part2, uploads_ok, tr("the uploads restored with owners and modes"))
         typed_archive = norm(q2.get("invoice")).rsplit("/", 1)[-1]
-        self._element("answer_invoice", 1, part2, same(typed_archive, d.invoice_archive),
+        self._element("answer_invoice", 1, part2, same(typed_archive, d.invoice_archive)
+                      or same(typed_archive, d.invoice_archive.removesuffix(".tar.gz")),
                       tr("an archive searched"))
         typed_corrupted = norm(q2.get("corrupted")).rsplit("/", 1)[-1].removesuffix(": FAILED")
         self._element("answer_corrupted", 2, part2, same(typed_corrupted, d.corrupted), tr("a failed checksum"))
@@ -836,9 +881,8 @@ Section @@ref:remote@@. On `web`:
 
 1. root must be able to log in to the account `{store}` of `vault` with an **ssh key**, without
    password (the password of `{store}` is `{password}`: you need it once);
-2. write the script `{script}` that copies the site `{site}` into `{vault_dir}` on `vault` (an exact
-   copy: what is deleted from the site disappears from the copy). It must work with no human in front
-   of it.
+2. write the script `{script}` that copies the site `{site}` into `{vault_dir}` on `vault`. It must
+   work with no human in front of it.
 """).format(store=STORE, password=d.store_password, script=BACKUP_SCRIPT, site=SITE, vault_dir=VAULT_DIR)
             + instructor(tr("""
 **Solution.**
@@ -856,10 +900,13 @@ ssh {store}@vault true                    # no password any more
 """).format(store=STORE, script=BACKUP_SCRIPT, content=backup_script())),
         )
         login_rc = web.get("login", ("", 1))[1]
-        self._element("key_login", 2, part4, login_rc == 0, tr("a key login to the vault"))
         lines = probe.splitlines()
         written = lines[0].strip() if lines and lines[0].strip().isdigit() else ""
         arrived = vault.get("probe", ("", 1))[0].strip()
+        # a key restricted to a forced command (rrsync...) refuses `ssh store@vault true`: the probe that
+        # the script sent with no one to type a password proves the key login as well
+        self._element("key_login", 2, part4, login_rc == 0 or (written != "" and arrived == written),
+                      tr("a key login to the vault"))
         self._element("script_sends", 3, part4, written != "" and arrived == written,
                       tr("the backup script sends a new file to the vault"))
         copied = parse_snapshot(vault.get("tree", ("", 1))[0])
@@ -908,6 +955,8 @@ a hard link to the file of `{old}` (it takes no space). Check with `ls -li` and 
             title=tr("Bonus: an encrypted archive, a nightly backup"),
             hash="fe1dc287ad25cd18",
             description=tr("""
+Sections @@ref:checksums@@ and @@ref:remote@@.
+
 1. On `archive`, create `{secret_archive}`: a gzip-compressed tar archive of `{secret}`, encrypted with
    `gpg` and the passphrase `{passphrase}`.
 2. On `web`, run `{script}` every night at **{hour}:00**, from the crontab of root.
@@ -915,7 +964,7 @@ a hard link to the file of `{old}` (it takes no space). Check with `ls -li` and 
             hour=d.cron_hour)
             + instructor(tr("""
 **Solution.**
-`tar -czf - -C /srv secret | gpg --batch --pinentry-mode loopback --passphrase '{passphrase}' -c -o {secret_archive}`;
+`tar -czf - -C /srv secret | gpg --batch --yes --pinentry-mode loopback --passphrase '{passphrase}' -c -o {secret_archive}`;
 `crontab -e`: `0 {hour} * * * {script}` (cron itself is not running in these machines: the line is
 what is graded).
 """).format(passphrase=d.passphrase, secret_archive=SECRET_ARCHIVE, hour=d.cron_hour, script=BACKUP_SCRIPT)),
@@ -926,6 +975,8 @@ what is graded).
         crontab = parse_crontab(web.get("crontab", ("", 1))[0])
         self._element("nightly", 2, bonus, any(BACKUP_SCRIPT in e.command and e.values(0) == {0}
                                                and e.values(1) == {d.cron_hour} and e.values(2) == frozenset(range(1, 32))
+                                               and e.values(3) == frozenset(range(1, 13))
+                                               and e.values(4) == frozenset(range(7))
                                                for e in crontab), tr("the backup every night"), bonus=True)
 
 
@@ -972,16 +1023,19 @@ Une sauvegarde vaut ce que vaut sa **restauration**. Quelques règles :
 |---------|--------------|
 | `tar -czf out.tar.gz dir` | creates (`c`) a gzip-compressed (`z`) archive (`f` the file) of `dir` |
 | `tar -cJf out.tar.xz dir`, `tar -cjf out.tar.bz2 dir`, `tar --zstd -cf out.tar.zst dir` | xz, bzip2, zstd |
-| `tar -czf out.tar.gz -C /srv www` | changes to `/srv` first: the members are named `www/...` |
+| `tar -czf out.tar.gz -C /home projects` | changes to `/home` first: the members are named `projects/...` |
 | `tar -tvf file` | lists (`t`) with details (`v`): mode, owner/group, size, date, name |
 | `tar -xf file` | extracts into the current directory (`-C dir` elsewhere) |
 | `tar -xf file path/in/archive` | extracts only these members (names as `tar -t` shows them) |
 | `tar -xpf file` | keeps the modes (`p`, the default for root); root also restores the owners |
 
-Member names are **relative**: given `/etc/app`, tar stores `etc/app/...` ("Removing leading `/`").
-Extracting therefore writes **under the current directory**: `cd /` (or `-C /`) to put files back in
-place, and extract only what you need. `tar` reads the compression of an archive by itself when
-extracting or listing.
+When it **creates** an archive, tar always records the owners, the groups and the modes: `-p` and
+being root only matter when it **extracts**.
+
+Member names are **relative**: given `/etc/nginx`, tar stores `etc/nginx/...` and says so
+(``tar: Removing leading `/' from member names``). Extracting therefore writes **under the current
+directory**: `cd /` (or `-C /`) to put files back in place, and extract only what you need. `tar` reads
+the compression of an archive by itself when extracting or listing.
 """: """
 
 `tar` rassemble une arborescence dans un seul fichier (une **archive**), avec ses métadonnées :
@@ -990,16 +1044,19 @@ extracting or listing.
 |---------|--------------|
 | `tar -czf out.tar.gz rep` | crée (`c`) une archive compressée avec gzip (`z`) (`f` le fichier) de `rep` |
 | `tar -cJf out.tar.xz rep`, `tar -cjf out.tar.bz2 rep`, `tar --zstd -cf out.tar.zst rep` | xz, bzip2, zstd |
-| `tar -czf out.tar.gz -C /srv www` | se place d'abord dans `/srv` : les membres sont nommés `www/...` |
+| `tar -czf out.tar.gz -C /home projects` | se place d'abord dans `/home` : les membres sont nommés `projects/...` |
 | `tar -tvf fichier` | liste (`t`) avec des détails (`v`) : mode, propriétaire/groupe, taille, date, nom |
 | `tar -xf fichier` | extrait dans le répertoire courant (`-C rep` ailleurs) |
 | `tar -xf fichier chemin/dans/archive` | n'extrait que ces membres (les noms tels que `tar -t` les montre) |
 | `tar -xpf fichier` | garde les modes (`p`, le défaut pour root) ; root restaure aussi les propriétaires |
 
-Les noms des membres sont **relatifs** : avec `/etc/app`, tar stocke `etc/app/...` (« Removing leading
-`/` »). L'extraction écrit donc **sous le répertoire courant** : `cd /` (ou `-C /`) pour remettre les
-fichiers à leur place, et n'extrayez que ce dont vous avez besoin. `tar` reconnaît seul la compression d'une
-archive quand il l'extrait ou la liste.
+Quand il **crée** une archive, tar enregistre toujours les propriétaires, les groupes et les modes : `-p` et
+le fait d'être root ne comptent que quand il **extrait**.
+
+Les noms des membres sont **relatifs** : avec `/etc/nginx`, tar stocke `etc/nginx/...` et le dit
+(``tar: Removing leading `/' from member names``). L'extraction écrit donc **sous le répertoire
+courant** : `cd /` (ou `-C /`) pour remettre les fichiers à leur place, et n'extrayez que ce dont vous avez
+besoin. `tar` reconnaît seul la compression d'une archive quand il l'extrait ou la liste.
 """,
     "Compression": "La compression",
     """
@@ -1042,11 +1099,13 @@ sha256sum -c --quiet SHA256SUMS     # only the failures
 A copy that leaves the machine should be **encrypted**. With a passphrase (symmetric encryption):
 
 ```
-tar -czf - /srv/secret | gpg --batch --pinentry-mode loopback --passphrase 'the passphrase' -c -o secret.tar.gz.gpg
-gpg --batch --pinentry-mode loopback --passphrase 'the passphrase' -d secret.tar.gz.gpg | tar -tzf -
+tar -czf - -C /home projects | gpg --batch --yes --pinentry-mode loopback --passphrase 'the passphrase' -c -o projects.tar.gz.gpg
+gpg --batch --pinentry-mode loopback --passphrase 'the passphrase' -d projects.tar.gz.gpg | tar -tzf -
 ```
 
-`-` as a file name means the standard output or input: tar writes the archive into the pipe.
+`-` as a file name means the standard output or input: tar writes the archive into the pipe. `-c`
+encrypts with a passphrase, `-o` names the output; `--yes` lets gpg replace an output file that
+exists (without it a second run stops with `File exists`).
 """: """
 
 Une **somme de contrôle** identifie un contenu : le même fichier donne toujours la même somme, un octet
@@ -1061,11 +1120,13 @@ sha256sum -c --quiet SHA256SUMS     # seulement les échecs
 Une copie qui quitte la machine doit être **chiffrée**. Avec une phrase de passe (chiffrement symétrique) :
 
 ```
-tar -czf - /srv/secret | gpg --batch --pinentry-mode loopback --passphrase 'la phrase de passe' -c -o secret.tar.gz.gpg
-gpg --batch --pinentry-mode loopback --passphrase 'la phrase de passe' -d secret.tar.gz.gpg | tar -tzf -
+tar -czf - -C /home projects | gpg --batch --yes --pinentry-mode loopback --passphrase 'la phrase de passe' -c -o projects.tar.gz.gpg
+gpg --batch --pinentry-mode loopback --passphrase 'la phrase de passe' -d projects.tar.gz.gpg | tar -tzf -
 ```
 
-`-` comme nom de fichier désigne la sortie ou l'entrée standard : tar écrit l'archive dans le tube.
+`-` comme nom de fichier désigne la sortie ou l'entrée standard : tar écrit l'archive dans le tube. `-c`
+chiffre avec une phrase de passe, `-o` nomme la sortie ; `--yes` permet à gpg de remplacer un fichier de
+sortie qui existe (sans lui, une deuxième exécution s'arrête sur `File exists`).
 """,
     "rsync": "rsync",
     """
@@ -1073,37 +1134,55 @@ gpg --batch --pinentry-mode loopback --passphrase 'la phrase de passe' -d secret
 `rsync` copies a tree and, the next times, only what changed:
 
 ```
-rsync -a --delete --exclude '*.tmp' --exclude 'cache/' /srv/data/ /mnt/mirror/data/
-rsync -a --delete /var/www/site/ store@vault:/srv/backups/web/       # to another machine, over ssh
-rsync -an --delete --itemize-changes SRC/ DST/                       # -n: only show what would change
+rsync -a [--delete] [--exclude PATTERN]... SRC/ DST/
 ```
 
-- `-a` (archive) keeps the tree, the links, the modes, the owners (as root), the dates; `-v` lists the
-  files, `-z` compresses on the network, `--progress`;
+For example:
+
+```
+rsync -a --delete --exclude '*.log' --exclude 'build/' /home/projects/ /mnt/usb/projects/
+rsync -a --delete /home/projects/ backup@nas:/srv/backups/projects/   # to another machine, over ssh
+rsync -an --delete --itemize-changes SRC/ DST/                          # -n: only show what would change
+```
+
+- `-a` (archive) keeps the tree, the symbolic links, the modes, the owners (as root), the dates; not
+  the hard links (`-H`), the ACLs (`-A`) nor the extended attributes (`-X`); `-v` lists the files, `-z`
+  compresses on the network, `--progress`;
 - the **trailing slash** of the source matters: `src/` copies the **content** of `src`, `src` copies
   the directory itself (it becomes `dst/src/`);
 - `--delete` removes from the destination what is no longer in the source: a mirror; without it the
   old files stay forever (and with it, a file deleted by mistake disappears from the copy at the next
   run: keep versions);
-- `--exclude` patterns are relative to the source: `cache/` a directory, `*.tmp` files.
+- an `--exclude` pattern without a leading `/` matches a name **at any depth** (`*.log` everywhere,
+  `build/` every directory named `build`); a leading `/` anchors it at the top of the transfer
+  (`/build/`), a trailing `/` makes it match directories only.
 """: """
 
 `rsync` copie une arborescence et, les fois suivantes, seulement ce qui a changé :
 
 ```
-rsync -a --delete --exclude '*.tmp' --exclude 'cache/' /srv/data/ /mnt/mirror/data/
-rsync -a --delete /var/www/site/ store@vault:/srv/backups/web/       # vers une autre machine, par ssh
-rsync -an --delete --itemize-changes SRC/ DST/                       # -n : seulement montrer ce qui changerait
+rsync -a [--delete] [--exclude MOTIF]... SRC/ DST/
 ```
 
-- `-a` (archive) garde l'arborescence, les liens, les modes, les propriétaires (en root), les dates ; `-v`
-  liste les fichiers, `-z` compresse sur le réseau, `--progress` ;
+Par exemple :
+
+```
+rsync -a --delete --exclude '*.log' --exclude 'build/' /home/projects/ /mnt/usb/projects/
+rsync -a --delete /home/projects/ backup@nas:/srv/backups/projects/   # vers une autre machine, par ssh
+rsync -an --delete --itemize-changes SRC/ DST/                          # -n : seulement montrer ce qui changerait
+```
+
+- `-a` (archive) garde l'arborescence, les liens symboliques, les modes, les propriétaires (en root), les
+  dates ; pas les liens physiques (`-H`), les ACL (`-A`) ni les attributs étendus (`-X`) ; `-v` liste les
+  fichiers, `-z` compresse sur le réseau, `--progress` ;
 - la **barre oblique finale** de la source compte : `src/` copie le **contenu** de `src`, `src` copie le
   répertoire lui-même (il devient `dst/src/`) ;
 - `--delete` supprime de la destination ce qui n'est plus dans la source : un miroir ; sans lui, les
   anciens fichiers restent pour toujours (et avec lui, un fichier supprimé par erreur disparaît de la copie
   à l'exécution suivante : gardez des versions) ;
-- les motifs de `--exclude` sont relatifs à la source : `cache/` un répertoire, `*.tmp` des fichiers.
+- un motif de `--exclude` sans `/` au début désigne un nom **à toute profondeur** (`*.log` partout,
+  `build/` chaque répertoire nommé `build`) ; un `/` au début l'ancre au sommet du transfert (`/build/`),
+  un `/` final ne lui fait désigner que des répertoires.
 """,
     "Remote backups with ssh": "Sauvegardes à distance par ssh",
     """
@@ -1112,14 +1191,15 @@ A backup that runs at night cannot type a password: the machine that sends uses 
 
 ```
 ssh-keygen -t ed25519 -N '' -f ~/.ssh/id_ed25519     # a key without passphrase, for an automatic job
-ssh-copy-id store@vault                              # installs the public key (asks the password once)
-ssh store@vault true                                 # no password asked any more
+ssh-copy-id USER@HOST                                # installs the public key (asks the password once)
+ssh USER@HOST true                                   # no password asked any more
 ```
 
-Then a script in `/usr/local/sbin/`, executable, with absolute paths, and a crontab line
-(`0 2 * * * /usr/local/sbin/backup-web`). Restrict what the key may do on the destination
-(`command=...` or `restrict` in `authorized_keys`), and make the account of the destination unable to
-delete the old copies when you can (pull from the vault, or snapshots on the vault itself).
+For example `ssh-copy-id backup@nas`, then `ssh backup@nas true`. Then a script in `/usr/local/sbin/`,
+executable, with absolute paths, and a crontab line (`30 23 * * * /usr/local/sbin/backup-projects`).
+Restrict what the key may do on the destination (`command=...` or `restrict` in `authorized_keys`), and
+make the account of the destination unable to delete the old copies when you can (let the backup
+server pull the data, or keep snapshots on the backup server itself).
 """: """
 
 Une sauvegarde qui tourne la nuit ne peut pas taper de mot de passe : la machine qui envoie utilise une
@@ -1127,15 +1207,16 @@ Une sauvegarde qui tourne la nuit ne peut pas taper de mot de passe : la machine
 
 ```
 ssh-keygen -t ed25519 -N '' -f ~/.ssh/id_ed25519     # une clé sans phrase de passe, pour une tâche automatique
-ssh-copy-id store@vault                              # installe la clé publique (demande le mot de passe une fois)
-ssh store@vault true                                 # plus aucun mot de passe demandé
+ssh-copy-id USER@HOST                                # installe la clé publique (demande le mot de passe une fois)
+ssh USER@HOST true                                   # plus aucun mot de passe demandé
 ```
 
-Ensuite un script dans `/usr/local/sbin/`, exécutable, avec des chemins absolus, et une ligne de crontab
-(`0 2 * * * /usr/local/sbin/backup-web`). Restreignez ce que la clé peut faire sur la destination
+Par exemple `ssh-copy-id backup@nas`, puis `ssh backup@nas true`. Ensuite un script dans
+`/usr/local/sbin/`, exécutable, avec des chemins absolus, et une ligne de crontab
+(`30 23 * * * /usr/local/sbin/backup-projects`). Restreignez ce que la clé peut faire sur la destination
 (`command=...` ou `restrict` dans `authorized_keys`), et, quand vous le pouvez, faites en sorte que le
-compte de la destination ne puisse pas supprimer les anciennes copies (tirer depuis le coffre, ou des
-instantanés sur le coffre lui-même).
+compte de la destination ne puisse pas supprimer les anciennes copies (laisser le serveur de sauvegarde
+tirer les données, ou garder des instantanés sur le serveur de sauvegarde lui-même).
 """,
     "Snapshots with hard links": "Instantanés avec des liens physiques",
     """
@@ -1145,9 +1226,15 @@ file **unchanged** since the previous snapshot is a **hard link** to it: it take
 snapshot still looks complete (deleting an old one never damages the others).
 
 ```
-rsync -a --link-dest=/backup/snap/monday /srv/docs/ /backup/snap/tuesday/
-ls -li /backup/snap/*/guide.md          # the same inode number: one file, two names
-du -sh /backup/snap/*                   # the second snapshot takes only the changes
+rsync -a --link-dest=PREVIOUS SRC/ NEW/
+```
+
+For example:
+
+```
+rsync -a --link-dest=/backup/projects/2026-11-30 /home/projects/ /backup/projects/2026-12-01/
+ls -li /backup/projects/*/notes.txt     # the same inode number: one file, two names
+du -sh /backup/projects/*               # the second snapshot takes only the changes
 ```
 
 A file is linked only when its content, mode, owner and date are the same: copy with `-a`. The path of
@@ -1160,13 +1247,51 @@ celui-ci : il ne prend pas de place, et chaque instantané a toujours l'air comp
 n'abîme jamais les autres).
 
 ```
-rsync -a --link-dest=/backup/snap/monday /srv/docs/ /backup/snap/tuesday/
-ls -li /backup/snap/*/guide.md          # le même numéro d'inode : un fichier, deux noms
-du -sh /backup/snap/*                   # le second instantané ne prend que les changements
+rsync -a --link-dest=PRÉCÉDENT SRC/ NOUVEAU/
+```
+
+Par exemple :
+
+```
+rsync -a --link-dest=/backup/projects/2026-11-30 /home/projects/ /backup/projects/2026-12-01/
+ls -li /backup/projects/*/notes.txt     # le même numéro d'inode : un fichier, deux noms
+du -sh /backup/projects/*               # le second instantané ne prend que les changements
 ```
 
 Un fichier n'est lié que si son contenu, son mode, son propriétaire et sa date sont les mêmes : copiez avec
 `-a`. Le chemin de `--link-dest` est absolu, ou relatif à la **destination**.
+""",
+    "More metadata, increments, pulling (going further)":
+        "Plus de métadonnées, l'incrémental, tirer les données (pour aller plus loin)",
+    """
+
+- `rsync -aHAX` keeps, beyond `-a`, the hard links, the ACLs and the extended attributes;
+  `tar --acls --xattrs` records the ACLs and extended attributes (give the options again when
+  extracting).
+- Restoring on **another system**, whose accounts have other numbers: `tar --numeric-owner` and
+  `rsync --numeric-ids` keep the numbers of the owners instead of matching them by name.
+- An **incremental** tar archive stores only what changed since the previous run:
+  `tar --listed-incremental=/backup/projects.snar -czf /backup/projects-1.tar.gz -C /home projects`
+  (the first run, with a new `.snar` file, archives everything). To restore, extract the archives in
+  order with `--listed-incremental=/dev/null`: the files deleted in between disappear again.
+- **Pull** rather than push: the backup server connects to the machines and fetches their data
+  (`rsync -a root@srv:/home/projects/ /srv/backups/srv/projects/`); a compromised machine then holds no
+  key that reaches its backups.
+""": """
+
+- `rsync -aHAX` garde, en plus de `-a`, les liens physiques, les ACL et les attributs étendus ;
+  `tar --acls --xattrs` enregistre les ACL et les attributs étendus (redonnez les options à
+  l'extraction).
+- Pour restaurer sur **un autre système**, dont les comptes ont d'autres numéros : `tar --numeric-owner` et
+  `rsync --numeric-ids` gardent les numéros des propriétaires au lieu de les faire correspondre par nom.
+- Une archive tar **incrémentale** ne stocke que ce qui a changé depuis l'exécution précédente :
+  `tar --listed-incremental=/backup/projects.snar -czf /backup/projects-1.tar.gz -C /home projects`
+  (la première exécution, avec un nouveau fichier `.snar`, archive tout). Pour restaurer, extrayez les
+  archives dans l'ordre avec `--listed-incremental=/dev/null` : les fichiers supprimés entre-temps
+  disparaissent à nouveau.
+- **Tirer** plutôt que pousser : le serveur de sauvegarde se connecte aux machines et va chercher leurs
+  données (`rsync -a root@srv:/home/projects/ /srv/backups/srv/projects/`) ; une machine compromise ne
+  détient alors aucune clé qui atteint ses sauvegardes.
 """,
     "Quick reference": "Aide-mémoire",
     """
@@ -1179,7 +1304,7 @@ Un fichier n'est lié que si son contenu, son mode, son propriétaire et sa date
 | compress keeping the original | `gzip -k FILE` |
 | check checksums | `sha256sum -c SUMS` |
 | mirror a tree | `rsync -a --delete SRC/ DST/` |
-| exclude | `--exclude '*.tmp' --exclude 'cache/'` |
+| exclude | `--exclude PATTERN` (at any depth; `/PATTERN` at the top only) |
 | to another machine | `rsync -a SRC/ user@host:DST/`, key with `ssh-keygen` + `ssh-copy-id` |
 | a snapshot | `rsync -a --link-dest=PREVIOUS SRC/ NEW/` |
 | encrypt | `gpg -c`, decrypt `gpg -d` |
@@ -1193,7 +1318,7 @@ Un fichier n'est lié que si son contenu, son mode, son propriétaire et sa date
 | compresser en gardant l'original | `gzip -k FICHIER` |
 | vérifier des sommes de contrôle | `sha256sum -c SOMMES` |
 | faire le miroir d'une arborescence | `rsync -a --delete SRC/ DST/` |
-| exclure | `--exclude '*.tmp' --exclude 'cache/'` |
+| exclure | `--exclude MOTIF` (à toute profondeur ; `/MOTIF` au sommet seulement) |
 | vers une autre machine | `rsync -a SRC/ user@hôte:DST/`, une clé avec `ssh-keygen` + `ssh-copy-id` |
 | un instantané | `rsync -a --link-dest=PRÉCÉDENT SRC/ NOUVEAU/` |
 | chiffrer | `gpg -c`, déchiffrer `gpg -d` |
@@ -1275,18 +1400,24 @@ Vérifiez chaque archive avec `tar -tvf`.
 **Solution.**
 
 ```
-tar -czpf {www_archive} -C /srv www
+tar -czf {www_archive} -C /srv www
 tar -cJf {app_archive} -C / etc/app
 gzip -k {log}
 ```
+
+tar always records the owners and the modes when it creates an archive (`-p` and root matter when
+extracting).
 """: """
 **Solution.** Sur `archive` :
 
 ```
-tar -czpf {www_archive} -C /srv www
+tar -czf {www_archive} -C /srv www
 tar -cJf {app_archive} -C / etc/app
 gzip -k {log}
 ```
+
+tar enregistre toujours les propriétaires et les modes quand il crée une archive (`-p` et root comptent à
+l'extraction).
 """,
     "the site archived with relative paths": "le site archivé avec des chemins relatifs",
     "owners and modes kept": "propriétaires et modes gardés",
@@ -1387,16 +1518,15 @@ Section @@ref:remote@@. On `web`:
 
 1. root must be able to log in to the account `{store}` of `vault` with an **ssh key**, without
    password (the password of `{store}` is `{password}`: you need it once);
-2. write the script `{script}` that copies the site `{site}` into `{vault_dir}` on `vault` (an exact
-   copy: what is deleted from the site disappears from the copy). It must work with no human in front
-   of it.
+2. write the script `{script}` that copies the site `{site}` into `{vault_dir}` on `vault`. It must
+   work with no human in front of it.
 """: """
 Section @@ref:remote@@. Sur `web` :
 
 1. root doit pouvoir se connecter au compte `{store}` de `vault` avec une **clé ssh**, sans mot de passe (le
    mot de passe de `{store}` est `{password}` : vous en aurez besoin une fois) ;
-2. écrivez le script `{script}` qui copie le site `{site}` dans `{vault_dir}` sur `vault` (une copie exacte :
-   ce qui est supprimé du site disparaît de la copie). Il doit fonctionner sans personne devant.
+2. écrivez le script `{script}` qui copie le site `{site}` dans `{vault_dir}` sur `vault`. Il doit
+   fonctionner sans personne devant.
 """,
     """
 **Solution.**
@@ -1451,22 +1581,26 @@ depuis hier est un lien physique vers le fichier de `{old}` (il ne prend pas de 
     "Bonus": "Bonus",
     "Bonus: an encrypted archive, a nightly backup": "Bonus : une archive chiffrée, une sauvegarde chaque nuit",
     """
+Sections @@ref:checksums@@ and @@ref:remote@@.
+
 1. On `archive`, create `{secret_archive}`: a gzip-compressed tar archive of `{secret}`, encrypted with
    `gpg` and the passphrase `{passphrase}`.
 2. On `web`, run `{script}` every night at **{hour}:00**, from the crontab of root.
 """: """
+Sections @@ref:checksums@@ et @@ref:remote@@.
+
 1. Sur `archive`, créez `{secret_archive}` : une archive tar de `{secret}` compressée avec gzip, chiffrée
    avec `gpg` et la phrase de passe `{passphrase}`.
 2. Sur `web`, lancez `{script}` chaque nuit à **{hour}:00**, depuis la crontab de root.
 """,
     """
 **Solution.**
-`tar -czf - -C /srv secret | gpg --batch --pinentry-mode loopback --passphrase '{passphrase}' -c -o {secret_archive}`;
+`tar -czf - -C /srv secret | gpg --batch --yes --pinentry-mode loopback --passphrase '{passphrase}' -c -o {secret_archive}`;
 `crontab -e`: `0 {hour} * * * {script}` (cron itself is not running in these machines: the line is
 what is graded).
 """: """
 **Solution.**
-`tar -czf - -C /srv secret | gpg --batch --pinentry-mode loopback --passphrase '{passphrase}' -c -o {secret_archive}` ;
+`tar -czf - -C /srv secret | gpg --batch --yes --pinentry-mode loopback --passphrase '{passphrase}' -c -o {secret_archive}` ;
 `crontab -e` : `0 {hour} * * * {script}` (cron lui-même ne tourne pas dans ces machines : c'est la ligne qui
 est évaluée).
 """,

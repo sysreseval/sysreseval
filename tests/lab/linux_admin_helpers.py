@@ -108,6 +108,35 @@ def replay(lab, file_name: str, tag: str, answers: bool = True, mutate=None):
     return run(lab, file_name, data, (raw.get('answers') or {}) if answers else {}, respond), data
 
 
+def capture(file_name: str, kind: str) -> dict:
+    """A live capture of live_review.py --mock-dir (tests/mock_data/<lab>/<kind>.json): {"data": the
+    project's data_json, "outputs": {"<machine> <step>": {"<command>": [stdout, exit code]}}, "answers":
+    {question hash: answer}, "total": [grade, bonus]}."""
+    return json.loads((MOCK_DIR / file_name[:-3] / f'{kind}.json').read_text())
+
+
+def replay_capture(lab, file_name: str, kind: str, answers: bool = True, mutate=None):
+    """The evaluation of a live capture graded again by the current lab file (as replay() does for the
+    archives of tests/mock_data/<lab>/lab/); returns (grade, data, the capture)."""
+    captured = capture(file_name, kind)
+    stored = json.loads(captured['data'])
+    stored['__type__'] = f"{lab.__name__}.Data"
+    data = lab.Data.from_json(json.dumps(stored))
+    recorded = {}
+    for key, cmds in captured['outputs'].items():
+        machine = key.rsplit(' ', 1)[0]
+        for cmd, result in cmds.items():
+            recorded[(machine, cmd)] = tuple(result)
+
+    def respond(machine, command):
+        result = recorded.get((machine, command))
+        assert result is not None, f"not in the capture {kind!r}: {machine}: {command[:140]}"
+        return mutate(machine, command, result) if mutate else result
+
+    grade = run(lab, file_name, data, (captured.get('answers') or {}) if answers else {}, respond)
+    return grade, data, captured
+
+
 def totals(grade):
     elements = grade.get_grade_list()
     return (sum(e.grade for e in elements if not e.bonus), sum(e.max_grade for e in elements if not e.bonus),

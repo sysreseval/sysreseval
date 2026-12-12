@@ -15,6 +15,9 @@ files that the other parts do not touch, the accounts a part needs being created
   shared directory, a sticky drop directory, a user's umask, a planted setuid binary (part 5);
   ACLs (part 6) and a default ACL (bonus).
 
+Points: part 1 = 11, part 2 = 11, part 3 = 9, part 4 = 12, part 5 = 10, part 6 = 6 (59), bonus 4 (the
+default ACL builds on the ACL of part 6, so ``solve_bonus`` applies part 6 too).
+
 The state ``final`` (and one ``solve_<part>`` state per part) applies the reference solution;
 every question ends with its solution, shown to the instructor only.
 """
@@ -245,12 +248,12 @@ text files:
 |------|--------------|---------------------------|
 | `/etc/passwd` | account | login, `x`, UID, GID of the primary group, comment (GECOS: the full name), home directory, login shell |
 | `/etc/group` | group | name, `x`, GID, the members for whom it is a **supplementary** group |
-| `/etc/shadow` | account (root only) | login, password hash, last change, min, max, warn, inactive, expiry (dates in days since 1970-01-01) |
+| `/etc/shadow` | account (root and the group `shadow`: mode 640) | login, password hash, last change, min, max, warn, inactive, expiry (dates in days since 1970-01-01) |
 
 ```
-alice:x:2001:2001:Alice Martin:/home/alice:/bin/bash
-devs:x:3001:alice,bob
-alice:$y$j9T$...$...:20420:0:99999:7:::
+omar:x:4001:4001:Omar Haddad:/home/omar:/bin/bash
+ops:x:5001:omar,lina
+omar:$y$j9T$...$...:20420:0:99999:7:::
 ```
 
 - UID **0** is root, whatever its name. UIDs below 1000 are **system accounts** (daemons, no human
@@ -258,8 +261,8 @@ alice:$y$j9T$...$...:20420:0:99999:7:::
 - Each user has a **primary group** (in `/etc/passwd`: the group of the files it creates) and
   **supplementary groups** (in `/etc/group`). On Debian each user gets its own primary group of the
   same name (*user private group*).
-- `id alice` shows the UID, the primary group and every group; `getent passwd alice` and
-  `getent group devs` read the databases (also when the accounts come from LDAP); `groups alice`.
+- `id omar` shows the UID, the primary group and every group; `getent passwd omar` and
+  `getent group ops` read the databases (also when the accounts come from LDAP); `groups omar`.
 - The login shell `/usr/sbin/nologin` refuses any interactive login: it is the shell of the system
   accounts.
 """)
@@ -268,14 +271,14 @@ alice:$y$j9T$...$...:20420:0:99999:7:::
 
 | command | what it does |
 |---------|--------------|
-| `groupadd -g 3001 devs` | creates a group with a chosen GID |
-| `useradd -m -u 2001 -c "Alice Martin" -s /bin/bash -G devs alice` | creates a user: `-m` creates the home from `/etc/skel` (**not by default** with `useradd`), `-u` the UID, `-g` the primary group, `-G` the supplementary groups, `-s` the shell, `-c` the comment, `-d` the home |
-| `adduser alice` | Debian's interactive front end: home, password and full name asked |
+| `groupadd -g 5001 ops` | creates a group with a chosen GID |
+| `useradd -m -u 4001 -c "Omar Haddad" -s /bin/bash -G ops omar` | creates a user: `-m` creates the home from `/etc/skel` (**not by default** with `useradd`), `-u` the UID, `-g` the primary group, `-G` the supplementary groups, `-s` the shell, `-c` the comment, `-d` the home |
+| `adduser omar` | Debian's interactive front end: home, password and full name asked |
 | `useradd --system -s /usr/sbin/nologin -d /var/lib/app -m app` | a system account (UID below 1000, no password) |
-| `usermod -aG ops alice` | **adds** a supplementary group (`-G` without `-a` **replaces** the list!) |
-| `usermod -s /bin/sh alice`, `usermod -c ... alice` | changes the shell, the comment... |
-| `gpasswd -a alice ops`, `gpasswd -d alice ops` | adds / removes a member of a group |
-| `userdel -r bob` | deletes an account **with** its home and mail spool (without `-r` the home stays) |
+| `usermod -aG ops omar` | **adds** a supplementary group (`-G` without `-a` **replaces** the list!) |
+| `usermod -s /bin/sh omar`, `usermod -c ... omar` | changes the shell, the comment... |
+| `gpasswd -a omar ops`, `gpasswd -d omar ops` | adds / removes a member of a group |
+| `userdel -r lina` | deletes an account **with** its home and mail spool (without `-r` the home stays) |
 | `groupdel ops` | deletes a group |
 
 `/etc/login.defs` holds the defaults (UID ranges, hash method, home creation...). A change of groups
@@ -290,18 +293,18 @@ Debian 13), `$6$` SHA-512, `$5$` SHA-256, `$1$` MD5 (obsolete). A hash starting 
 
 | command | what it does |
 |---------|--------------|
-| `passwd alice` | sets the password (asked twice) |
-| `echo 'alice:S3cret!' | chpasswd` | sets it without question (scripts) |
-| `passwd -l alice` or `usermod -L alice` | **locks**: a `!` before the hash, password logins refused (the account and its files stay; an ssh key still works) |
-| `passwd -u alice` / `usermod -U alice` | unlocks |
-| `chage -l alice` | shows the policy of the account |
-| `chage -d 0 alice` (or `passwd -e alice`) | forces a change of password at the next login |
-| `chage -M 90 alice` | the password expires 90 days after each change (maximum age) |
-| `chage -E 2027-06-30 alice` | the **account** expires that day (`-E -1`: never) |
-| `usermod -e 1 alice` | the account expired since 1970: refused at once |
+| `passwd omar` | sets the password (asked twice) |
+| `echo 'omar:S3cret!' | chpasswd` | sets it without question (scripts) |
+| `passwd -l omar` or `usermod -L omar` | **locks**: a `!` before the hash, password logins refused (the account and its files stay; an ssh key still works) |
+| `passwd -u omar` / `usermod -U omar` | unlocks |
+| `chage -l omar` | shows the policy of the account |
+| `chage -d 0 omar` (or `passwd -e omar`) | forces a change of password at the next login |
+| `chage -M 75 omar` | the password expires 75 days after each change (maximum age) |
+| `chage -E 2031-06-30 omar` | the **account** expires that day (`-E -1`: never) |
+| `usermod -e 1 omar` | the account expired since 1970: refused at once |
 
 Locking concerns the password, expiry the whole account. To check a password, log in as the user:
-`su - alice` from an ordinary user (root is never asked a password).
+`su - omar` from an ordinary user (root is never asked a password).
 """)
             + info_subtitle(tr("sudo"), tag="sudo")
             + tr("""
@@ -310,25 +313,27 @@ Locking concerns the password, expiry the whole account. To check a password, lo
 **their own** password (remembered a few minutes). Every use is logged (`/var/log/auth.log` or the
 journal). The rules are in `/etc/sudoers` and in the files of `/etc/sudoers.d/` (names without dot
 nor `~`, mode **0440**). Edit them with **`visudo`** (`visudo -f /etc/sudoers.d/web`): it checks the
-syntax before saving, and a broken file locks everybody out of sudo. `visudo -c` checks everything.
+syntax before saving, and a broken file locks everybody out of sudo. A file that `visudo -f` creates
+gets the mode 0640 (sudo 1.9.16): set the mode yourself, `chmod 440 /etc/sudoers.d/web`. `visudo -c`
+checks every file, its syntax and its mode ("bad permissions, should be mode 0440").
 
 ```
 # who     where = (as whom)        commands
-alice     ALL   = (ALL:ALL)        ALL                                 # everything, as anybody
-%webops   ALL   = (root)           /usr/bin/systemctl restart nginx    # a group (%), one command
-backup    ALL   = (root) NOPASSWD: /usr/bin/rsync                     # without password (scripts)
-editor    ALL   = (root)           sudoedit /etc/motd                  # edit one file, nothing else
+omar      ALL   = (ALL:ALL)        ALL                                 # everything, as anybody
+%ops      ALL   = (root)           /usr/bin/systemctl restart apache2  # a group (%), one command
+nightly   ALL   = (root) NOPASSWD: /usr/bin/tar                       # without password (scripts)
+webmaster ALL   = (root)           sudoedit /etc/issue                 # edit one file, nothing else
 ```
 
 - Commands are written with their **absolute path**; arguments written after a command must be given
   exactly; a command without arguments allows every argument.
 - Debian gives every right to the members of the group `sudo` (`%sudo ALL=(ALL:ALL) ALL` in
-  `/etc/sudoers`): `usermod -aG sudo alice` makes an administrator.
+  `/etc/sudoers`): `usermod -aG sudo omar` makes an administrator.
 - `sudoedit file` lets the user edit a copy of the file with their own editor, as themselves; sudo
   writes it back: safer than allowing an editor as root (an editor can start a shell).
-- `sudo -l` lists your rights; as root, `sudo -l -U alice` lists those of alice, and
-  `sudo -l -U alice /usr/bin/id` tells whether that command is allowed.
-- `su - alice` opens a session as alice (her password, or nothing for root); `sudo -i` opens a root
+- `sudo -l` lists your rights; as root, `sudo -l -U omar` lists those of omar, and
+  `sudo -l -U omar /usr/bin/id` tells whether that command is allowed.
+- `su - omar` opens a session as omar (the password of omar, or nothing for root); `sudo -i` opens a root
   session with your own password.
 """)
             + info_subtitle(tr("Ownership and permissions"), tag="perms")
@@ -338,8 +343,8 @@ Each file has an **owner**, a **group** and three sets of rights: for the owner 
 (`g`) and the others (`o`). `ls -l` shows them:
 
 ```
--rwxr-x---  1 alice devs  1234 Nov 12 10:00 deploy.sh
-d rwx r-x ---        (type, then owner, group, others)
+-rwxr-xr--  1 omar ops  1234 Nov 12 10:00 build.sh
+- rwx r-x r--        (type, then owner, group, others)
 ```
 
 | right | on a file | on a directory |
@@ -354,15 +359,19 @@ the group, else the others'. To read `/srv/a/b/file` you need `x` on every direc
 
 | command | effect |
 |---------|--------|
-| `chmod 750 file` | octal: one digit per set, the sum of r=4, w=2, x=1 (`rwxr-x---`) |
+| `chmod 754 file` | octal: one digit per set, the sum of r=4, w=2, x=1 (`rwxr-xr--`) |
 | `chmod u+x,g-w,o= file` | symbolic: add, remove or set rights of u, g, o, a (all) |
-| `chown alice:devs file` | changes the owner and the group (root only) |
-| `chgrp devs file` | changes the group (the owner may, to a group they belong to) |
+| `chown omar:ops file` | changes the owner and the group (root only) |
+| `chgrp ops file` | changes the group (the owner may, to a group they belong to) |
 | `chown -R`, `chmod -R` | recursive (careful: `chmod -R 644` removes the `x` of the directories) |
 | `find dir -type d -exec chmod 755 {} +` | the directories only (`-type f` for the files) |
 
 Common modes: `644` (a file everybody reads), `600` (private), `755` (a program or a directory
 everybody uses), `750` / `640` (owner and group only), `700` (private directory).
+
+A file keeps the **number** of its owner: once the account is deleted, `ls -l` shows a bare UID (`7342`)
+in the place of the name, and the next account given that UID would own the file. `find /srv -nouser`
+(or `-nogroup`) lists the files whose owner (or group) no longer exists.
 """)
             + info_subtitle(tr("Special bits"), tag="special")
             + tr("""
@@ -376,8 +385,8 @@ A fourth octal digit, written first, holds three special bits:
 | sticky | 1 | `------rwt` | - | only the owner of a file (or of the directory) may delete or rename it (`/tmp`) |
 
 ```
-chmod 2770 /srv/shared         # setgid + rwx for owner and group
-chmod 1777 /srv/drop           # sticky + everybody writes
+chmod 2775 /srv/team           # setgid + rwx for owner and group, r-x for the others
+chmod 1777 /srv/upload         # sticky + everybody writes
 chmod u-s /usr/local/bin/tool  # removes the setuid bit
 find / -xdev -perm -4000 -type f 2>/dev/null   # every setuid program
 ```
@@ -396,8 +405,9 @@ the **umask** of the process: with a umask `022`, files get `644` and directorie
 - `umask` prints the current value, `umask 027` sets it for the shell and its children;
 - for one user, put `umask 027` in their `~/.profile` (login shells: `su - user`, ssh, the console)
   and/or `~/.bashrc` (interactive shells);
-- for everybody: `UMASK` in `/etc/login.defs` (applied at login by `pam_umask`); Debian's default for
-  users is `002` (their primary group is private) and `022` for root.
+- for everybody: `pam_umask` (in `/etc/pam.d/common-session`) sets it at each login, from a `UMASK`
+  line of `/etc/login.defs` when there is one. Debian 13's `login.defs` has none: the default is `022`,
+  made `002` for a user whose primary group is private (`USERGROUPS_ENAB yes`); root gets `022`.
 - `su - user -c umask` shows the value a login of that user gets.
 """)
             + info_subtitle(tr("Access control lists (ACLs)"), tag="acl")
@@ -407,24 +417,28 @@ When the owner, the group and the others are not enough, an **ACL** adds rights 
 or groups (package `acl`). `ls -l` shows a `+` after the mode.
 
 ```
-setfacl -m u:auditor:r file               # read for the user auditor
-setfacl -R -m u:auditor:rX /srv/ledger    # recursive; X = x only on directories (and files already executable)
+setfacl -m u:inspector:r file             # read for the user inspector
+setfacl -R -m u:inspector:rX /srv/archive # recursive; X = x only on directories (and files already executable)
 setfacl -m g:interns:rx dir               # a group
-setfacl -d -m u:auditor:rX /srv/ledger    # a DEFAULT ACL: inherited by what is created inside later
-setfacl -x u:auditor file                 # removes an entry; -b removes every ACL
-getfacl /srv/ledger                       # shows the ACL
+setfacl -d -m u:inspector:rX /srv/archive # a DEFAULT ACL: inherited by what is created inside later
+setfacl -x u:inspector file               # removes an entry; -b removes every ACL
+getfacl /srv/archive                      # shows the ACL
 ```
 
 ```
-# file: srv/ledger
-# owner: nina
-# group: finance
+# file: srv/archive
+# owner: omar
+# group: ops
 user::rwx
-user:auditor:r-x
+user:inspector:r-x
 group::r-x
 mask::r-x
 other::---
-default:user:auditor:r-x
+default:user::rwx
+default:user:inspector:r-x
+default:group::r-x
+default:mask::r-x
+default:other::---
 ```
 
 The **mask** limits every named entry and the group: it is what `ls -l` shows in the place of the
@@ -455,8 +469,8 @@ namei -l /srv/ledger/2025/ledger.csv            # the rights of every directory 
 | set a password | `passwd user`, `echo 'user:pass' | chpasswd` |
 | lock / expire | `usermod -L user`, `chage -E YYYY-MM-DD user`, `chage -d 0 user` |
 | delete with the home | `userdel -r user` |
-| sudo rules | `visudo -f /etc/sudoers.d/name`, `visudo -c`, `sudo -l -U user` |
-| owner and mode | `chown user:group path`, `chmod 750 path`, `chmod g+s,o-rwx dir` |
+| sudo rules | `visudo -f /etc/sudoers.d/name`, `chmod 440 /etc/sudoers.d/name`, `visudo -c`, `sudo -l -U user` |
+| owner and mode | `chown user:group path`, `chmod 640 path`, `chmod g+s,o-rwx dir` |
 | setuid programs | `find / -xdev -perm -4000 -type f` |
 | umask | `umask 027` in `~/.profile` |
 | ACL | `setfacl -m u:user:rX path`, `setfacl -d -m ...`, `getfacl path` |
@@ -693,7 +707,9 @@ whose names start with `.sre-probe-`). Use the evaluation button to see your pro
 **For the instructor.** Each question ends with its solution, computed for the values of this
 project. The state `final` applies every part and the bonus and fills the forms; `solve_part1` to
 `solve_part6` and `solve_bonus` do it one part at a time. The password logins of part 2 are tested
-by `/usr/local/sbin/sre_login_probe.py` (`su - user` run as `student` in a pseudo-terminal).
+by `/usr/local/sbin/sre_login_probe.py` (`su - user` run as `student` in a pseudo-terminal). The bonus
+builds on part 6: its default ACL adds to the ACL of part 6 (the auditor needs its `x` to enter the
+directories), so `solve_bonus` applies part 6 as well and fills it too.
 """)),
         )
 
@@ -713,7 +729,7 @@ Sections @@ref:accounts@@ and @@ref:manage@@. On `accounts`, create:
    group of the same name (the default), member of `{g1}`, and a home directory created from
    `/etc/skel`;
 3. the user `{u2}`: UID **{uid2}**, shell `{shell2}`, member of `{g1}` **and** `{g2}`, with a home
-   directory;
+   directory created from `/etc/skel`;
 4. the **system** account `{svc}` for a daemon: a UID below 1000, the shell `/usr/sbin/nologin`, the
    home directory `{svc_home}` (created), no password.
 
@@ -852,8 +868,8 @@ Section @@ref:sudo@@. On `gateway`:
 2. `{opslead}` becomes a full administrator, through the group that Debian provides for that;
 3. `{archiver}` (a backup script) may run `{rsync}` as root **without password**, and nothing else.
 
-Write your rules in files of `/etc/sudoers.d/` with `visudo -f`, and check everything with `visudo -c`
-and `sudo -l -U user`.
+Write your rules in files of `/etc/sudoers.d/` with `visudo -f` (in mode 0440), and check everything
+with `visudo -c` and `sudo -l -U user`.
 """).format(webops=WEBOPS, cmd=WEBOPS_COMMAND, opslead=OPSLEAD, archiver=ARCHIVER, rsync=ARCHIVER_COMMAND)
             + instructor(tr("""
 **Solution.** `visudo -f /etc/sudoers.d/{webops}`:
@@ -868,7 +884,8 @@ and `sudo -l -U user`.
 {archiver} ALL=(root) NOPASSWD: {rsync}
 ```
 
-then `usermod -aG sudo {opslead}`, `visudo -c`, `sudo -l -U {m1}`.
+then `chmod 440 /etc/sudoers.d/{webops} /etc/sudoers.d/{archiver}` (a new file made by `visudo -f` is
+0640), `usermod -aG sudo {opslead}`, `visudo -c`, `sudo -l -U {m1}`.
 """).format(webops=WEBOPS, cmd=WEBOPS_COMMAND, archiver=ARCHIVER, rsync=ARCHIVER_COMMAND, opslead=OPSLEAD, m1=m1)),
         )
 
@@ -883,15 +900,20 @@ then `usermod -aG sudo {opslead}`, `visudo -c`, `sudo -l -U {m1}`.
         webops_ok = (only(m1, WEBOPS_COMMAND) and only(m2, WEBOPS_COMMAND) and gateway.get("allowed", ("", 1))[1] == 0
                      and gateway.get("denied", ("", 0))[1] not in (0, None))
         self._element("webops_rule", 3, part3, webops_ok, tr("the group may restart nginx, and only that"))
-        lead_ok = (OPSLEAD in gateway.get("opslead", ("", 1))[0].split()
+        lead_ok = ("sudo" in gateway.get("opslead", ("", 1))[0].split()
                    and any(r.command == "ALL" and r.runas.startswith("ALL") for r in rules(OPSLEAD)))
         self._element("full_admin", 2, part3, lead_ok, tr("a full administrator through the group sudo"))
         archiver_ok = only(ARCHIVER, ARCHIVER_COMMAND, "NOPASSWD") and gateway.get("nopasswd", ("", 1))[1] == 0
         self._element("nopasswd_rule", 2, part3, archiver_ok, tr("rsync without password, and only that"))
         files_out, _ = gateway.get("files", ("", 1))
         files = [line.split(" ", 1) for line in files_out.splitlines() if " " in line]
-        own = [f for f in files if f[1] not in ("README", "admin")]
-        tidy = bool(own) and all(mode == "440" for mode, _ in files) and gateway.get("visudo", ("", 1))[1] == 0
+        # the files of part 3: neither the image's (README, admin) nor the bonus's
+        own = [f for f in files if f[1] not in ("README", "admin", DOCWRITER)]
+        visudo_out, visudo_rc = gateway.get("visudo", ("", 1))
+        problems = [line for line in visudo_out.splitlines() if line.strip() and not line.endswith(": parsed OK")]
+        checked = visudo_rc == 0 or (bool(problems) and all(f"/etc/sudoers.d/{DOCWRITER}" in line
+                                                             for line in problems))
+        tidy = (webops_ok or archiver_ok) and bool(own) and all(mode == "440" for mode, _ in own) and checked
         self._element("sudoers_files", 2, part3, tidy, tr("rule files in mode 0440, visudo -c without error"))
 
         # =====================================================================
@@ -911,7 +933,7 @@ is not in it):
    directory is readable and enterable by its owner and its group only (the owner may also write),
    the files readable by the owner and the group, writable by the owner only, nothing for the others;
 2. `{deploy}` belongs to `{owner}` and `{finance}`, and may be run by its owner and its group only
-   (the owner may also change it);
+   (the owner may also change it), with no right at all for the others;
 3. the private key `{key}` must be readable and writable by root only;
 4. in the web tree `{public}`, every directory must be `rwxr-xr-x` and every file `rw-r--r--`.
 
@@ -966,7 +988,8 @@ Questions:
         public_ok = (bool(public) and all((e.mode == 0o755 if e.is_dir else e.mode == 0o644) for e in public.values())
                      and fs.get(PUBLIC) is not None and fs[PUBLIC].mode == 0o755)
         self._element("public_tree", 2, part4, public_ok, tr("the web tree: directories 755, files 644"))
-        self._element("answer_octal", 1, part4, same(q4.get("octal"), "750"), tr("a mode in octal"))
+        self._element("answer_octal", 1, part4, any(same(q4.get("octal"), x) for x in ("750", "0750")),
+                      tr("a mode in octal"))
         self._element("answer_xdir", 1, part4, q4.get("xdir") == "enter", tr("x on a directory"),
                       scope=CHOICE_SCOPE)
 
@@ -986,8 +1009,8 @@ Sections @@ref:special@@ and @@ref:umask@@. On `fileserver` (the group `{webdev}
 1. `{shared}` is the shared directory of `{webdev}`: its members, and only them, may work in it, and
    every file created inside must belong to the group `{webdev}` whoever creates it;
 2. in `{dropbox}` everybody may drop files, but nobody may delete or rename the files of others;
-3. the files that `{outsider}` creates must get no right at all for the others and no write for the
-   group (umask), in every login of `{outsider}`;
+3. the files that `{outsider}` creates must be `rw-r-----` and its directories `rwxr-x---` (a umask),
+   in every login of `{outsider}`;
 4. an intruder left a **setuid root** program in a directory of programs: find it, and remove its
    setuid bit (keep the file, for the investigation).
 """).format(webdev=WEBDEV, member=d.member, outsider=d.outsider, shared=SHARED, dropbox=DROPBOX)
@@ -1060,7 +1083,9 @@ or the permissions of the others. `{outsider}` must still be kept out.
         acl_files = all(auditor_entry(p)[:1] == "r" for p in ledger_files(d))
         self._element("acl_entries", 2, part6, acl_dirs and acl_files,
                       tr("an ACL entry for the auditor on every directory and file"))
-        reads = access.get((AUDITOR, "r", ledger_file)) is True and access.get((AUDITOR, "x", f"{LEDGER}/2025")) is True
+        # through the ACL, not through the group finance (forbidden)
+        reads = (acl_dirs and acl_files and access.get((AUDITOR, "r", ledger_file)) is True
+                 and access.get((AUDITOR, "x", f"{LEDGER}/2025")) is True)
         self._element("auditor_reads", 2, part6, reads, tr("the auditor reads the ledgers"))
         unchanged = all(fs.get(p) is not None and (fs[p].owner, fs[p].group) == (d.owner, FINANCE)
                         and fs[p].mode & 0o707 == (0o700 if fs[p].is_dir else 0o600)
@@ -1084,7 +1109,8 @@ or the permissions of the others. `{outsider}` must still be kept out.
 """).format(owner=d.owner, ledger=LEDGER, auditor=AUDITOR, docwriter=DOCWRITER, motd=MOTD)
             + instructor(tr("""
 **Solution.** `find {ledger} -type d -exec setfacl -d -m u:{auditor}:rX {{}} +` (a default ACL on
-every directory), and `visudo -f /etc/sudoers.d/{docwriter}`: `{docwriter} ALL=(root) sudoedit {motd}`.
+every directory), and `visudo -f /etc/sudoers.d/{docwriter}`: `{docwriter} ALL=(root) sudoedit {motd}`,
+then `chmod 440 /etc/sudoers.d/{docwriter}`.
 """).format(ledger=LEDGER, auditor=AUDITOR, docwriter=DOCWRITER, motd=MOTD)),
         )
         self._element("default_acl", 2, bonus, "readable=yes" in functional.get("default_acl", ("", 1))[0],
@@ -1109,12 +1135,12 @@ text files:
 |------|--------------|---------------------------|
 | `/etc/passwd` | account | login, `x`, UID, GID of the primary group, comment (GECOS: the full name), home directory, login shell |
 | `/etc/group` | group | name, `x`, GID, the members for whom it is a **supplementary** group |
-| `/etc/shadow` | account (root only) | login, password hash, last change, min, max, warn, inactive, expiry (dates in days since 1970-01-01) |
+| `/etc/shadow` | account (root and the group `shadow`: mode 640) | login, password hash, last change, min, max, warn, inactive, expiry (dates in days since 1970-01-01) |
 
 ```
-alice:x:2001:2001:Alice Martin:/home/alice:/bin/bash
-devs:x:3001:alice,bob
-alice:$y$j9T$...$...:20420:0:99999:7:::
+omar:x:4001:4001:Omar Haddad:/home/omar:/bin/bash
+ops:x:5001:omar,lina
+omar:$y$j9T$...$...:20420:0:99999:7:::
 ```
 
 - UID **0** is root, whatever its name. UIDs below 1000 are **system accounts** (daemons, no human
@@ -1122,8 +1148,8 @@ alice:$y$j9T$...$...:20420:0:99999:7:::
 - Each user has a **primary group** (in `/etc/passwd`: the group of the files it creates) and
   **supplementary groups** (in `/etc/group`). On Debian each user gets its own primary group of the
   same name (*user private group*).
-- `id alice` shows the UID, the primary group and every group; `getent passwd alice` and
-  `getent group devs` read the databases (also when the accounts come from LDAP); `groups alice`.
+- `id omar` shows the UID, the primary group and every group; `getent passwd omar` and
+  `getent group ops` read the databases (also when the accounts come from LDAP); `groups omar`.
 - The login shell `/usr/sbin/nologin` refuses any interactive login: it is the shell of the system
   accounts.
 """: """
@@ -1136,12 +1162,12 @@ traduction, gardée dans trois fichiers texte :
 |------|--------------|---------------------------|
 | `/etc/passwd` | compte | identifiant, `x`, UID, GID du groupe principal, commentaire (GECOS : le nom complet), répertoire personnel, shell de connexion |
 | `/etc/group` | groupe | nom, `x`, GID, les membres pour qui c'est un groupe **secondaire** |
-| `/etc/shadow` | compte (root seulement) | identifiant, empreinte du mot de passe, dernier changement, min, max, avertissement, inactivité, expiration (dates en jours depuis le 1970-01-01) |
+| `/etc/shadow` | compte (root et le groupe `shadow` : mode 640) | identifiant, empreinte du mot de passe, dernier changement, min, max, avertissement, inactivité, expiration (dates en jours depuis le 1970-01-01) |
 
 ```
-alice:x:2001:2001:Alice Martin:/home/alice:/bin/bash
-devs:x:3001:alice,bob
-alice:$y$j9T$...$...:20420:0:99999:7:::
+omar:x:4001:4001:Omar Haddad:/home/omar:/bin/bash
+ops:x:5001:omar,lina
+omar:$y$j9T$...$...:20420:0:99999:7:::
 ```
 
 - L'UID **0** est root, quel que soit son nom. Les UID inférieurs à 1000 sont des **comptes système**
@@ -1149,8 +1175,8 @@ alice:$y$j9T$...$...:20420:0:99999:7:::
 - Chaque utilisateur a un **groupe principal** (dans `/etc/passwd` : le groupe des fichiers qu'il crée) et
   des **groupes secondaires** (dans `/etc/group`). Sous Debian, chaque utilisateur reçoit son propre groupe
   principal, du même nom (*user private group*).
-- `id alice` montre l'UID, le groupe principal et tous les groupes ; `getent passwd alice` et
-  `getent group devs` lisent les bases (aussi quand les comptes viennent de LDAP) ; `groups alice`.
+- `id omar` montre l'UID, le groupe principal et tous les groupes ; `getent passwd omar` et
+  `getent group ops` lisent les bases (aussi quand les comptes viennent de LDAP) ; `groups omar`.
 - Le shell de connexion `/usr/sbin/nologin` refuse toute connexion interactive : c'est le shell des comptes
   système.
 """,
@@ -1159,14 +1185,14 @@ alice:$y$j9T$...$...:20420:0:99999:7:::
 
 | command | what it does |
 |---------|--------------|
-| `groupadd -g 3001 devs` | creates a group with a chosen GID |
-| `useradd -m -u 2001 -c "Alice Martin" -s /bin/bash -G devs alice` | creates a user: `-m` creates the home from `/etc/skel` (**not by default** with `useradd`), `-u` the UID, `-g` the primary group, `-G` the supplementary groups, `-s` the shell, `-c` the comment, `-d` the home |
-| `adduser alice` | Debian's interactive front end: home, password and full name asked |
+| `groupadd -g 5001 ops` | creates a group with a chosen GID |
+| `useradd -m -u 4001 -c "Omar Haddad" -s /bin/bash -G ops omar` | creates a user: `-m` creates the home from `/etc/skel` (**not by default** with `useradd`), `-u` the UID, `-g` the primary group, `-G` the supplementary groups, `-s` the shell, `-c` the comment, `-d` the home |
+| `adduser omar` | Debian's interactive front end: home, password and full name asked |
 | `useradd --system -s /usr/sbin/nologin -d /var/lib/app -m app` | a system account (UID below 1000, no password) |
-| `usermod -aG ops alice` | **adds** a supplementary group (`-G` without `-a` **replaces** the list!) |
-| `usermod -s /bin/sh alice`, `usermod -c ... alice` | changes the shell, the comment... |
-| `gpasswd -a alice ops`, `gpasswd -d alice ops` | adds / removes a member of a group |
-| `userdel -r bob` | deletes an account **with** its home and mail spool (without `-r` the home stays) |
+| `usermod -aG ops omar` | **adds** a supplementary group (`-G` without `-a` **replaces** the list!) |
+| `usermod -s /bin/sh omar`, `usermod -c ... omar` | changes the shell, the comment... |
+| `gpasswd -a omar ops`, `gpasswd -d omar ops` | adds / removes a member of a group |
+| `userdel -r lina` | deletes an account **with** its home and mail spool (without `-r` the home stays) |
 | `groupdel ops` | deletes a group |
 
 `/etc/login.defs` holds the defaults (UID ranges, hash method, home creation...). A change of groups
@@ -1175,14 +1201,14 @@ applies to the **next** session of the user: the processes already running keep 
 
 | commande | ce qu'elle fait |
 |---------|--------------|
-| `groupadd -g 3001 devs` | crée un groupe avec un GID choisi |
-| `useradd -m -u 2001 -c "Alice Martin" -s /bin/bash -G devs alice` | crée un utilisateur : `-m` crée le répertoire personnel à partir de `/etc/skel` (**pas par défaut** avec `useradd`), `-u` l'UID, `-g` le groupe principal, `-G` les groupes secondaires, `-s` le shell, `-c` le commentaire, `-d` le répertoire personnel |
-| `adduser alice` | l'interface interactive de Debian : répertoire personnel, mot de passe et nom complet demandés |
+| `groupadd -g 5001 ops` | crée un groupe avec un GID choisi |
+| `useradd -m -u 4001 -c "Omar Haddad" -s /bin/bash -G ops omar` | crée un utilisateur : `-m` crée le répertoire personnel à partir de `/etc/skel` (**pas par défaut** avec `useradd`), `-u` l'UID, `-g` le groupe principal, `-G` les groupes secondaires, `-s` le shell, `-c` le commentaire, `-d` le répertoire personnel |
+| `adduser omar` | l'interface interactive de Debian : répertoire personnel, mot de passe et nom complet demandés |
 | `useradd --system -s /usr/sbin/nologin -d /var/lib/app -m app` | un compte système (UID inférieur à 1000, sans mot de passe) |
-| `usermod -aG ops alice` | **ajoute** un groupe secondaire (`-G` sans `-a` **remplace** la liste !) |
-| `usermod -s /bin/sh alice`, `usermod -c ... alice` | change le shell, le commentaire... |
-| `gpasswd -a alice ops`, `gpasswd -d alice ops` | ajoute / retire un membre d'un groupe |
-| `userdel -r bob` | supprime un compte **avec** son répertoire personnel et sa boîte aux lettres (sans `-r`, le répertoire reste) |
+| `usermod -aG ops omar` | **ajoute** un groupe secondaire (`-G` sans `-a` **remplace** la liste !) |
+| `usermod -s /bin/sh omar`, `usermod -c ... omar` | change le shell, le commentaire... |
+| `gpasswd -a omar ops`, `gpasswd -d omar ops` | ajoute / retire un membre d'un groupe |
+| `userdel -r lina` | supprime un compte **avec** son répertoire personnel et sa boîte aux lettres (sans `-r`, le répertoire reste) |
 | `groupdel ops` | supprime un groupe |
 
 `/etc/login.defs` contient les valeurs par défaut (plages d'UID, méthode d'empreinte, création du
@@ -1198,18 +1224,18 @@ Debian 13), `$6$` SHA-512, `$5$` SHA-256, `$1$` MD5 (obsolete). A hash starting 
 
 | command | what it does |
 |---------|--------------|
-| `passwd alice` | sets the password (asked twice) |
-| `echo 'alice:S3cret!' | chpasswd` | sets it without question (scripts) |
-| `passwd -l alice` or `usermod -L alice` | **locks**: a `!` before the hash, password logins refused (the account and its files stay; an ssh key still works) |
-| `passwd -u alice` / `usermod -U alice` | unlocks |
-| `chage -l alice` | shows the policy of the account |
-| `chage -d 0 alice` (or `passwd -e alice`) | forces a change of password at the next login |
-| `chage -M 90 alice` | the password expires 90 days after each change (maximum age) |
-| `chage -E 2027-06-30 alice` | the **account** expires that day (`-E -1`: never) |
-| `usermod -e 1 alice` | the account expired since 1970: refused at once |
+| `passwd omar` | sets the password (asked twice) |
+| `echo 'omar:S3cret!' | chpasswd` | sets it without question (scripts) |
+| `passwd -l omar` or `usermod -L omar` | **locks**: a `!` before the hash, password logins refused (the account and its files stay; an ssh key still works) |
+| `passwd -u omar` / `usermod -U omar` | unlocks |
+| `chage -l omar` | shows the policy of the account |
+| `chage -d 0 omar` (or `passwd -e omar`) | forces a change of password at the next login |
+| `chage -M 75 omar` | the password expires 75 days after each change (maximum age) |
+| `chage -E 2031-06-30 omar` | the **account** expires that day (`-E -1`: never) |
+| `usermod -e 1 omar` | the account expired since 1970: refused at once |
 
 Locking concerns the password, expiry the whole account. To check a password, log in as the user:
-`su - alice` from an ordinary user (root is never asked a password).
+`su - omar` from an ordinary user (root is never asked a password).
 """: """
 
 `/etc/shadow` stocke une **empreinte** (hash) du mot de passe, jamais le mot de passe : `$y$` est yescrypt
@@ -1218,18 +1244,18 @@ Locking concerns the password, expiry the whole account. To check a password, lo
 
 | commande | ce qu'elle fait |
 |---------|--------------|
-| `passwd alice` | définit le mot de passe (demandé deux fois) |
-| `echo 'alice:S3cret!' | chpasswd` | le définit sans question (scripts) |
-| `passwd -l alice` ou `usermod -L alice` | **verrouille** : un `!` devant l'empreinte, connexions par mot de passe refusées (le compte et ses fichiers restent ; une clé ssh fonctionne encore) |
-| `passwd -u alice` / `usermod -U alice` | déverrouille |
-| `chage -l alice` | montre la politique du compte |
-| `chage -d 0 alice` (ou `passwd -e alice`) | force un changement de mot de passe à la prochaine connexion |
-| `chage -M 90 alice` | le mot de passe expire 90 jours après chaque changement (âge maximal) |
-| `chage -E 2027-06-30 alice` | le **compte** expire ce jour-là (`-E -1` : jamais) |
-| `usermod -e 1 alice` | le compte a expiré en 1970 : refusé tout de suite |
+| `passwd omar` | définit le mot de passe (demandé deux fois) |
+| `echo 'omar:S3cret!' | chpasswd` | le définit sans question (scripts) |
+| `passwd -l omar` ou `usermod -L omar` | **verrouille** : un `!` devant l'empreinte, connexions par mot de passe refusées (le compte et ses fichiers restent ; une clé ssh fonctionne encore) |
+| `passwd -u omar` / `usermod -U omar` | déverrouille |
+| `chage -l omar` | montre la politique du compte |
+| `chage -d 0 omar` (ou `passwd -e omar`) | force un changement de mot de passe à la prochaine connexion |
+| `chage -M 75 omar` | le mot de passe expire 75 jours après chaque changement (âge maximal) |
+| `chage -E 2031-06-30 omar` | le **compte** expire ce jour-là (`-E -1` : jamais) |
+| `usermod -e 1 omar` | le compte a expiré en 1970 : refusé tout de suite |
 
 Le verrouillage concerne le mot de passe, l'expiration le compte entier. Pour vérifier un mot de passe,
-connectez-vous en tant que l'utilisateur : `su - alice` depuis un utilisateur ordinaire (on ne demande
+connectez-vous en tant que l'utilisateur : `su - omar` depuis un utilisateur ordinaire (on ne demande
 jamais de mot de passe à root).
 """,
     "sudo": "sudo",
@@ -1239,25 +1265,27 @@ jamais de mot de passe à root).
 **their own** password (remembered a few minutes). Every use is logged (`/var/log/auth.log` or the
 journal). The rules are in `/etc/sudoers` and in the files of `/etc/sudoers.d/` (names without dot
 nor `~`, mode **0440**). Edit them with **`visudo`** (`visudo -f /etc/sudoers.d/web`): it checks the
-syntax before saving, and a broken file locks everybody out of sudo. `visudo -c` checks everything.
+syntax before saving, and a broken file locks everybody out of sudo. A file that `visudo -f` creates
+gets the mode 0640 (sudo 1.9.16): set the mode yourself, `chmod 440 /etc/sudoers.d/web`. `visudo -c`
+checks every file, its syntax and its mode ("bad permissions, should be mode 0440").
 
 ```
 # who     where = (as whom)        commands
-alice     ALL   = (ALL:ALL)        ALL                                 # everything, as anybody
-%webops   ALL   = (root)           /usr/bin/systemctl restart nginx    # a group (%), one command
-backup    ALL   = (root) NOPASSWD: /usr/bin/rsync                     # without password (scripts)
-editor    ALL   = (root)           sudoedit /etc/motd                  # edit one file, nothing else
+omar      ALL   = (ALL:ALL)        ALL                                 # everything, as anybody
+%ops      ALL   = (root)           /usr/bin/systemctl restart apache2  # a group (%), one command
+nightly   ALL   = (root) NOPASSWD: /usr/bin/tar                       # without password (scripts)
+webmaster ALL   = (root)           sudoedit /etc/issue                 # edit one file, nothing else
 ```
 
 - Commands are written with their **absolute path**; arguments written after a command must be given
   exactly; a command without arguments allows every argument.
 - Debian gives every right to the members of the group `sudo` (`%sudo ALL=(ALL:ALL) ALL` in
-  `/etc/sudoers`): `usermod -aG sudo alice` makes an administrator.
+  `/etc/sudoers`): `usermod -aG sudo omar` makes an administrator.
 - `sudoedit file` lets the user edit a copy of the file with their own editor, as themselves; sudo
   writes it back: safer than allowing an editor as root (an editor can start a shell).
-- `sudo -l` lists your rights; as root, `sudo -l -U alice` lists those of alice, and
-  `sudo -l -U alice /usr/bin/id` tells whether that command is allowed.
-- `su - alice` opens a session as alice (her password, or nothing for root); `sudo -i` opens a root
+- `sudo -l` lists your rights; as root, `sudo -l -U omar` lists those of omar, and
+  `sudo -l -U omar /usr/bin/id` tells whether that command is allowed.
+- `su - omar` opens a session as omar (the password of omar, or nothing for root); `sudo -i` opens a root
   session with your own password.
 """: """
 
@@ -1266,26 +1294,28 @@ permettent ; l'utilisateur tape **son propre** mot de passe (retenu quelques min
 journalisée (`/var/log/auth.log` ou le journal). Les règles sont dans `/etc/sudoers` et dans les fichiers de
 `/etc/sudoers.d/` (noms sans point ni `~`, mode **0440**). Modifiez-les avec **`visudo`**
 (`visudo -f /etc/sudoers.d/web`) : il vérifie la syntaxe avant d'enregistrer, et un fichier cassé prive tout
-le monde de sudo. `visudo -c` vérifie tout.
+le monde de sudo. Un fichier que crée `visudo -f` reçoit le mode 0640 (sudo 1.9.16) : réglez le mode
+vous-même, `chmod 440 /etc/sudoers.d/web`. `visudo -c` vérifie chaque fichier, sa syntaxe et son mode
+(« bad permissions, should be mode 0440 »).
 
 ```
 # qui     où    = (en tant que qui)  commandes
-alice     ALL   = (ALL:ALL)        ALL                                 # tout, en tant que n'importe qui
-%webops   ALL   = (root)           /usr/bin/systemctl restart nginx    # un groupe (%), une commande
-backup    ALL   = (root) NOPASSWD: /usr/bin/rsync                     # sans mot de passe (scripts)
-editor    ALL   = (root)           sudoedit /etc/motd                  # modifier un fichier, rien d'autre
+omar      ALL   = (ALL:ALL)        ALL                                 # tout, en tant que n'importe qui
+%ops      ALL   = (root)           /usr/bin/systemctl restart apache2  # un groupe (%), une commande
+nightly   ALL   = (root) NOPASSWD: /usr/bin/tar                       # sans mot de passe (scripts)
+webmaster ALL   = (root)           sudoedit /etc/issue                 # modifier un fichier, rien d'autre
 ```
 
 - Les commandes s'écrivent avec leur **chemin absolu** ; les arguments écrits après une commande doivent être
   donnés exactement ; une commande sans arguments autorise tous les arguments.
 - Debian donne tous les droits aux membres du groupe `sudo` (`%sudo ALL=(ALL:ALL) ALL` dans
-  `/etc/sudoers`) : `usermod -aG sudo alice` fait un administrateur.
+  `/etc/sudoers`) : `usermod -aG sudo omar` fait un administrateur.
 - `sudoedit fichier` laisse l'utilisateur modifier une copie du fichier avec son propre éditeur, sous sa
   propre identité ; sudo la réécrit ensuite : plus sûr que d'autoriser un éditeur en root (un éditeur peut
   lancer un shell).
-- `sudo -l` liste vos droits ; en root, `sudo -l -U alice` liste ceux d'alice, et
-  `sudo -l -U alice /usr/bin/id` dit si cette commande est autorisée.
-- `su - alice` ouvre une session en tant qu'alice (son mot de passe, ou rien pour root) ; `sudo -i` ouvre
+- `sudo -l` liste vos droits ; en root, `sudo -l -U omar` liste ceux d'omar, et
+  `sudo -l -U omar /usr/bin/id` dit si cette commande est autorisée.
+- `su - omar` ouvre une session en tant qu'omar (son mot de passe, ou rien pour root) ; `sudo -i` ouvre
   une session root avec votre propre mot de passe.
 """,
     "Ownership and permissions": "Propriétaires et permissions",
@@ -1295,8 +1325,8 @@ Each file has an **owner**, a **group** and three sets of rights: for the owner 
 (`g`) and the others (`o`). `ls -l` shows them:
 
 ```
--rwxr-x---  1 alice devs  1234 Nov 12 10:00 deploy.sh
-d rwx r-x ---        (type, then owner, group, others)
+-rwxr-xr--  1 omar ops  1234 Nov 12 10:00 build.sh
+- rwx r-x r--        (type, then owner, group, others)
 ```
 
 | right | on a file | on a directory |
@@ -1311,23 +1341,27 @@ the group, else the others'. To read `/srv/a/b/file` you need `x` on every direc
 
 | command | effect |
 |---------|--------|
-| `chmod 750 file` | octal: one digit per set, the sum of r=4, w=2, x=1 (`rwxr-x---`) |
+| `chmod 754 file` | octal: one digit per set, the sum of r=4, w=2, x=1 (`rwxr-xr--`) |
 | `chmod u+x,g-w,o= file` | symbolic: add, remove or set rights of u, g, o, a (all) |
-| `chown alice:devs file` | changes the owner and the group (root only) |
-| `chgrp devs file` | changes the group (the owner may, to a group they belong to) |
+| `chown omar:ops file` | changes the owner and the group (root only) |
+| `chgrp ops file` | changes the group (the owner may, to a group they belong to) |
 | `chown -R`, `chmod -R` | recursive (careful: `chmod -R 644` removes the `x` of the directories) |
 | `find dir -type d -exec chmod 755 {} +` | the directories only (`-type f` for the files) |
 
 Common modes: `644` (a file everybody reads), `600` (private), `755` (a program or a directory
 everybody uses), `750` / `640` (owner and group only), `700` (private directory).
+
+A file keeps the **number** of its owner: once the account is deleted, `ls -l` shows a bare UID (`7342`)
+in the place of the name, and the next account given that UID would own the file. `find /srv -nouser`
+(or `-nogroup`) lists the files whose owner (or group) no longer exists.
 """: """
 
 Chaque fichier a un **propriétaire**, un **groupe** et trois ensembles de droits : pour le propriétaire
 (`u`), le groupe (`g`) et les autres (`o`). `ls -l` les montre :
 
 ```
--rwxr-x---  1 alice devs  1234 Nov 12 10:00 deploy.sh
-d rwx r-x ---        (type, puis propriétaire, groupe, autres)
+-rwxr-xr--  1 omar ops  1234 Nov 12 10:00 build.sh
+- rwx r-x r--        (type, puis propriétaire, groupe, autres)
 ```
 
 | droit | sur un fichier | sur un répertoire |
@@ -1342,16 +1376,20 @@ sur chaque répertoire du chemin et `r` sur le fichier.
 
 | commande | effet |
 |---------|--------|
-| `chmod 750 fichier` | octal : un chiffre par ensemble, la somme de r=4, w=2, x=1 (`rwxr-x---`) |
+| `chmod 754 fichier` | octal : un chiffre par ensemble, la somme de r=4, w=2, x=1 (`rwxr-xr--`) |
 | `chmod u+x,g-w,o= fichier` | symbolique : ajoute, retire ou fixe les droits de u, g, o, a (tous) |
-| `chown alice:devs fichier` | change le propriétaire et le groupe (root seulement) |
-| `chgrp devs fichier` | change le groupe (le propriétaire le peut, vers un groupe dont il fait partie) |
+| `chown omar:ops fichier` | change le propriétaire et le groupe (root seulement) |
+| `chgrp ops fichier` | change le groupe (le propriétaire le peut, vers un groupe dont il fait partie) |
 | `chown -R`, `chmod -R` | récursif (attention : `chmod -R 644` retire le `x` des répertoires) |
 | `find rep -type d -exec chmod 755 {} +` | les répertoires seulement (`-type f` pour les fichiers) |
 
 Modes courants : `644` (un fichier que tout le monde lit), `600` (privé), `755` (un programme ou un
 répertoire que tout le monde utilise), `750` / `640` (propriétaire et groupe seulement), `700` (répertoire
 privé).
+
+Un fichier garde le **numéro** de son propriétaire : une fois le compte supprimé, `ls -l` affiche un UID nu
+(`7342`) à la place du nom, et le prochain compte qui recevra cet UID possédera le fichier.
+`find /srv -nouser` (ou `-nogroup`) liste les fichiers dont le propriétaire (ou le groupe) n'existe plus.
 """,
     "Special bits": "Les bits spéciaux",
     """
@@ -1365,8 +1403,8 @@ A fourth octal digit, written first, holds three special bits:
 | sticky | 1 | `------rwt` | - | only the owner of a file (or of the directory) may delete or rename it (`/tmp`) |
 
 ```
-chmod 2770 /srv/shared         # setgid + rwx for owner and group
-chmod 1777 /srv/drop           # sticky + everybody writes
+chmod 2775 /srv/team           # setgid + rwx for owner and group, r-x for the others
+chmod 1777 /srv/upload         # sticky + everybody writes
 chmod u-s /usr/local/bin/tool  # removes the setuid bit
 find / -xdev -perm -4000 -type f 2>/dev/null   # every setuid program
 ```
@@ -1385,8 +1423,8 @@ Un quatrième chiffre octal, écrit en premier, contient trois bits spéciaux :
 | sticky | 1 | `------rwt` | - | seul le propriétaire d'un fichier (ou du répertoire) peut le supprimer ou le renommer (`/tmp`) |
 
 ```
-chmod 2770 /srv/shared         # setgid + rwx pour le propriétaire et le groupe
-chmod 1777 /srv/drop           # sticky + tout le monde écrit
+chmod 2775 /srv/team           # setgid + rwx pour le propriétaire et le groupe, r-x pour les autres
+chmod 1777 /srv/upload         # sticky + tout le monde écrit
 chmod u-s /usr/local/bin/tool  # retire le bit setuid
 find / -xdev -perm -4000 -type f 2>/dev/null   # tous les programmes setuid
 ```
@@ -1406,8 +1444,9 @@ the **umask** of the process: with a umask `022`, files get `644` and directorie
 - `umask` prints the current value, `umask 027` sets it for the shell and its children;
 - for one user, put `umask 027` in their `~/.profile` (login shells: `su - user`, ssh, the console)
   and/or `~/.bashrc` (interactive shells);
-- for everybody: `UMASK` in `/etc/login.defs` (applied at login by `pam_umask`); Debian's default for
-  users is `002` (their primary group is private) and `022` for root.
+- for everybody: `pam_umask` (in `/etc/pam.d/common-session`) sets it at each login, from a `UMASK`
+  line of `/etc/login.defs` when there is one. Debian 13's `login.defs` has none: the default is `022`,
+  made `002` for a user whose primary group is private (`USERGROUPS_ENAB yes`); root gets `022`.
 - `su - user -c umask` shows the value a login of that user gets.
 """: """
 
@@ -1418,8 +1457,10 @@ Un programme crée ses fichiers avec le mode `666` (fichiers) ou `777` (réperto
 - `umask` affiche la valeur courante, `umask 027` la fixe pour le shell et ses enfants ;
 - pour un utilisateur, mettez `umask 027` dans son `~/.profile` (shells de connexion : `su - user`, ssh, la
   console) et/ou son `~/.bashrc` (shells interactifs) ;
-- pour tout le monde : `UMASK` dans `/etc/login.defs` (appliqué à la connexion par `pam_umask`) ; le défaut
-  de Debian est `002` pour les utilisateurs (leur groupe principal est privé) et `022` pour root.
+- pour tout le monde : `pam_umask` (dans `/etc/pam.d/common-session`) le fixe à chaque connexion, à partir
+  d'une ligne `UMASK` de `/etc/login.defs` s'il y en a une. Le `login.defs` de Debian 13 n'en a pas : le
+  défaut est `022`, ramené à `002` pour un utilisateur dont le groupe principal est privé
+  (`USERGROUPS_ENAB yes`) ; root reçoit `022`.
 - `su - user -c umask` montre la valeur que reçoit une connexion de cet utilisateur.
 """,
     "Access control lists (ACLs)": "Les listes de contrôle d'accès (ACL)",
@@ -1429,24 +1470,28 @@ When the owner, the group and the others are not enough, an **ACL** adds rights 
 or groups (package `acl`). `ls -l` shows a `+` after the mode.
 
 ```
-setfacl -m u:auditor:r file               # read for the user auditor
-setfacl -R -m u:auditor:rX /srv/ledger    # recursive; X = x only on directories (and files already executable)
+setfacl -m u:inspector:r file             # read for the user inspector
+setfacl -R -m u:inspector:rX /srv/archive # recursive; X = x only on directories (and files already executable)
 setfacl -m g:interns:rx dir               # a group
-setfacl -d -m u:auditor:rX /srv/ledger    # a DEFAULT ACL: inherited by what is created inside later
-setfacl -x u:auditor file                 # removes an entry; -b removes every ACL
-getfacl /srv/ledger                       # shows the ACL
+setfacl -d -m u:inspector:rX /srv/archive # a DEFAULT ACL: inherited by what is created inside later
+setfacl -x u:inspector file               # removes an entry; -b removes every ACL
+getfacl /srv/archive                      # shows the ACL
 ```
 
 ```
-# file: srv/ledger
-# owner: nina
-# group: finance
+# file: srv/archive
+# owner: omar
+# group: ops
 user::rwx
-user:auditor:r-x
+user:inspector:r-x
 group::r-x
 mask::r-x
 other::---
-default:user:auditor:r-x
+default:user::rwx
+default:user:inspector:r-x
+default:group::r-x
+default:mask::r-x
+default:other::---
 ```
 
 The **mask** limits every named entry and the group: it is what `ls -l` shows in the place of the
@@ -1458,24 +1503,28 @@ Quand le propriétaire, le groupe et les autres ne suffisent pas, une **ACL** aj
 d'autres utilisateurs ou groupes nommés (paquet `acl`). `ls -l` affiche un `+` après le mode.
 
 ```
-setfacl -m u:auditor:r file               # lecture pour l'utilisateur auditor
-setfacl -R -m u:auditor:rX /srv/ledger    # récursif ; X = x seulement sur les répertoires (et les fichiers déjà exécutables)
+setfacl -m u:inspector:r file             # lecture pour l'utilisateur inspector
+setfacl -R -m u:inspector:rX /srv/archive # récursif ; X = x seulement sur les répertoires (et les fichiers déjà exécutables)
 setfacl -m g:interns:rx dir               # un groupe
-setfacl -d -m u:auditor:rX /srv/ledger    # une ACL PAR DÉFAUT : héritée par ce qui sera créé dedans
-setfacl -x u:auditor file                 # retire une entrée ; -b retire toute l'ACL
-getfacl /srv/ledger                       # affiche l'ACL
+setfacl -d -m u:inspector:rX /srv/archive # une ACL PAR DÉFAUT : héritée par ce qui sera créé dedans
+setfacl -x u:inspector file               # retire une entrée ; -b retire toute l'ACL
+getfacl /srv/archive                      # affiche l'ACL
 ```
 
 ```
-# file: srv/ledger
-# owner: nina
-# group: finance
+# file: srv/archive
+# owner: omar
+# group: ops
 user::rwx
-user:auditor:r-x
+user:inspector:r-x
 group::r-x
 mask::r-x
 other::---
-default:user:auditor:r-x
+default:user::rwx
+default:user:inspector:r-x
+default:group::r-x
+default:mask::r-x
+default:other::---
 ```
 
 Le **masque** (mask) limite chaque entrée nommée et le groupe : c'est ce que `ls -l` affiche à la place des
@@ -1517,8 +1566,8 @@ namei -l /srv/ledger/2025/ledger.csv            # les droits de chaque répertoi
 | set a password | `passwd user`, `echo 'user:pass' | chpasswd` |
 | lock / expire | `usermod -L user`, `chage -E YYYY-MM-DD user`, `chage -d 0 user` |
 | delete with the home | `userdel -r user` |
-| sudo rules | `visudo -f /etc/sudoers.d/name`, `visudo -c`, `sudo -l -U user` |
-| owner and mode | `chown user:group path`, `chmod 750 path`, `chmod g+s,o-rwx dir` |
+| sudo rules | `visudo -f /etc/sudoers.d/name`, `chmod 440 /etc/sudoers.d/name`, `visudo -c`, `sudo -l -U user` |
+| owner and mode | `chown user:group path`, `chmod 640 path`, `chmod g+s,o-rwx dir` |
 | setuid programs | `find / -xdev -perm -4000 -type f` |
 | umask | `umask 027` in `~/.profile` |
 | ACL | `setfacl -m u:user:rX path`, `setfacl -d -m ...`, `getfacl path` |
@@ -1532,8 +1581,8 @@ namei -l /srv/ledger/2025/ledger.csv            # les droits de chaque répertoi
 | définir un mot de passe | `passwd user`, `echo 'user:pass' | chpasswd` |
 | verrouiller / faire expirer | `usermod -L user`, `chage -E AAAA-MM-JJ user`, `chage -d 0 user` |
 | supprimer avec le répertoire personnel | `userdel -r user` |
-| règles sudo | `visudo -f /etc/sudoers.d/nom`, `visudo -c`, `sudo -l -U user` |
-| propriétaire et mode | `chown user:groupe chemin`, `chmod 750 chemin`, `chmod g+s,o-rwx rep` |
+| règles sudo | `visudo -f /etc/sudoers.d/nom`, `chmod 440 /etc/sudoers.d/nom`, `visudo -c`, `sudo -l -U user` |
+| propriétaire et mode | `chown user:groupe chemin`, `chmod 640 chemin`, `chmod g+s,o-rwx rep` |
 | programmes setuid | `find / -xdev -perm -4000 -type f` |
 | umask | `umask 027` dans `~/.profile` |
 | ACL | `setfacl -m u:user:rX chemin`, `setfacl -d -m ...`, `getfacl chemin` |
@@ -1585,13 +1634,17 @@ voir votre progression.
 **For the instructor.** Each question ends with its solution, computed for the values of this
 project. The state `final` applies every part and the bonus and fills the forms; `solve_part1` to
 `solve_part6` and `solve_bonus` do it one part at a time. The password logins of part 2 are tested
-by `/usr/local/sbin/sre_login_probe.py` (`su - user` run as `student` in a pseudo-terminal).
+by `/usr/local/sbin/sre_login_probe.py` (`su - user` run as `student` in a pseudo-terminal). The bonus
+builds on part 6: its default ACL adds to the ACL of part 6 (the auditor needs its `x` to enter the
+directories), so `solve_bonus` applies part 6 as well and fills it too.
 """: """
 **Pour l'enseignant.** Chaque question se termine par sa solution, calculée pour les valeurs de ce projet.
 L'état `final` applique toutes les parties et le bonus et remplit les formulaires ; `solve_part1` à
 `solve_part6` et `solve_bonus` le font une partie à la fois. Les connexions par mot de passe de la partie 2
 sont testées par `/usr/local/sbin/sre_login_probe.py` (`su - user` lancé en tant que `student` dans un
-pseudo-terminal).
+pseudo-terminal). Le bonus s'appuie sur la partie 6 : son ACL par défaut s'ajoute à l'ACL de la partie 6
+(l'auditeur a besoin de son `x` pour entrer dans les répertoires), donc `solve_bonus` applique aussi la
+partie 6 et la remplit elle aussi.
 """,
     "Part 1 - Creating groups and users": "Partie 1 - Créer des groupes et des utilisateurs",
     "Creating groups and users": "Créer des groupes et des utilisateurs",
@@ -1603,7 +1656,7 @@ Sections @@ref:accounts@@ and @@ref:manage@@. On `accounts`, create:
    group of the same name (the default), member of `{g1}`, and a home directory created from
    `/etc/skel`;
 3. the user `{u2}`: UID **{uid2}**, shell `{shell2}`, member of `{g1}` **and** `{g2}`, with a home
-   directory;
+   directory created from `/etc/skel`;
 4. the **system** account `{svc}` for a daemon: a UID below 1000, the shell `/usr/sbin/nologin`, the
    home directory `{svc_home}` (created), no password.
 
@@ -1616,7 +1669,7 @@ Sections @@ref:accounts@@ et @@ref:manage@@. Sur `accounts`, créez :
    groupe principal du même nom (le défaut), membre de `{g1}`, et un répertoire personnel créé à partir de
    `/etc/skel` ;
 3. l'utilisateur `{u2}` : UID **{uid2}**, shell `{shell2}`, membre de `{g1}` **et** de `{g2}`, avec un
-   répertoire personnel ;
+   répertoire personnel créé à partir de `/etc/skel` ;
 4. le compte **système** `{svc}` pour un démon : un UID inférieur à 1000, le shell `/usr/sbin/nologin`, le
    répertoire personnel `{svc_home}` (créé), sans mot de passe.
 
@@ -1742,8 +1795,8 @@ Section @@ref:sudo@@. On `gateway`:
 2. `{opslead}` becomes a full administrator, through the group that Debian provides for that;
 3. `{archiver}` (a backup script) may run `{rsync}` as root **without password**, and nothing else.
 
-Write your rules in files of `/etc/sudoers.d/` with `visudo -f`, and check everything with `visudo -c`
-and `sudo -l -U user`.
+Write your rules in files of `/etc/sudoers.d/` with `visudo -f` (in mode 0440), and check everything
+with `visudo -c` and `sudo -l -U user`.
 """: """
 Section @@ref:sudo@@. Sur `gateway` :
 
@@ -1752,8 +1805,8 @@ Section @@ref:sudo@@. Sur `gateway` :
 3. `{archiver}` (un script de sauvegarde) peut lancer `{rsync}` en root **sans mot de passe**, et rien
    d'autre.
 
-Écrivez vos règles dans des fichiers de `/etc/sudoers.d/` avec `visudo -f`, et vérifiez le tout avec
-`visudo -c` et `sudo -l -U user`.
+Écrivez vos règles dans des fichiers de `/etc/sudoers.d/` avec `visudo -f` (en mode 0440), et vérifiez le
+tout avec `visudo -c` et `sudo -l -U user`.
 """,
     """
 **Solution.** `visudo -f /etc/sudoers.d/{webops}`:
@@ -1768,7 +1821,8 @@ Section @@ref:sudo@@. Sur `gateway` :
 {archiver} ALL=(root) NOPASSWD: {rsync}
 ```
 
-then `usermod -aG sudo {opslead}`, `visudo -c`, `sudo -l -U {m1}`.
+then `chmod 440 /etc/sudoers.d/{webops} /etc/sudoers.d/{archiver}` (a new file made by `visudo -f` is
+0640), `usermod -aG sudo {opslead}`, `visudo -c`, `sudo -l -U {m1}`.
 """: """
 **Solution.** `visudo -f /etc/sudoers.d/{webops}` :
 
@@ -1782,7 +1836,8 @@ then `usermod -aG sudo {opslead}`, `visudo -c`, `sudo -l -U {m1}`.
 {archiver} ALL=(root) NOPASSWD: {rsync}
 ```
 
-puis `usermod -aG sudo {opslead}`, `visudo -c`, `sudo -l -U {m1}`.
+puis `chmod 440 /etc/sudoers.d/{webops} /etc/sudoers.d/{archiver}` (un nouveau fichier créé par
+`visudo -f` est en 0640), `usermod -aG sudo {opslead}`, `visudo -c`, `sudo -l -U {m1}`.
 """,
     "the group may restart nginx, and only that": "le groupe peut redémarrer nginx, et seulement cela",
     "a full administrator through the group sudo": "un administrateur complet par le groupe sudo",
@@ -1797,7 +1852,7 @@ is not in it):
    directory is readable and enterable by its owner and its group only (the owner may also write),
    the files readable by the owner and the group, writable by the owner only, nothing for the others;
 2. `{deploy}` belongs to `{owner}` and `{finance}`, and may be run by its owner and its group only
-   (the owner may also change it);
+   (the owner may also change it), with no right at all for the others;
 3. the private key `{key}` must be readable and writable by root only;
 4. in the web tree `{public}`, every directory must be `rwxr-xr-x` and every file `rw-r--r--`.
 
@@ -1811,7 +1866,7 @@ Section @@ref:perms@@. Sur `fileserver` (le groupe `{finance}` contient `{owner}
    aussi y écrire), les fichiers peuvent être lus par le propriétaire et le groupe, modifiés par le
    propriétaire seulement, rien pour les autres ;
 2. `{deploy}` appartient à `{owner}` et à `{finance}`, et peut être exécuté par son propriétaire et son
-   groupe seulement (le propriétaire peut aussi le modifier) ;
+   groupe seulement (le propriétaire peut aussi le modifier), sans aucun droit pour les autres ;
 3. la clé privée `{key}` doit pouvoir être lue et modifiée par root seulement ;
 4. dans l'arborescence web `{public}`, chaque répertoire doit être `rwxr-xr-x` et chaque fichier
    `rw-r--r--`.
@@ -1880,8 +1935,8 @@ Sections @@ref:special@@ and @@ref:umask@@. On `fileserver` (the group `{webdev}
 1. `{shared}` is the shared directory of `{webdev}`: its members, and only them, may work in it, and
    every file created inside must belong to the group `{webdev}` whoever creates it;
 2. in `{dropbox}` everybody may drop files, but nobody may delete or rename the files of others;
-3. the files that `{outsider}` creates must get no right at all for the others and no write for the
-   group (umask), in every login of `{outsider}`;
+3. the files that `{outsider}` creates must be `rw-r-----` and its directories `rwxr-x---` (a umask),
+   in every login of `{outsider}`;
 4. an intruder left a **setuid root** program in a directory of programs: find it, and remove its
    setuid bit (keep the file, for the investigation).
 """: """
@@ -1892,8 +1947,8 @@ Sections @@ref:special@@ et @@ref:umask@@. Sur `fileserver` (le groupe `{webdev}
    chaque fichier créé dedans doit appartenir au groupe `{webdev}`, quel que soit son créateur ;
 2. dans `{dropbox}`, tout le monde peut déposer des fichiers, mais personne ne peut supprimer ni renommer les
    fichiers des autres ;
-3. les fichiers que crée `{outsider}` ne doivent recevoir aucun droit pour les autres et pas d'écriture pour
-   le groupe (umask), dans toutes les connexions de `{outsider}` ;
+3. les fichiers que crée `{outsider}` doivent être en `rw-r-----` et ses répertoires en `rwxr-x---` (un
+   umask), dans toutes les connexions de `{outsider}` ;
 4. un intrus a laissé un programme **setuid root** dans un répertoire de programmes : trouvez-le, et retirez
    son bit setuid (gardez le fichier, pour l'enquête).
 """,
@@ -1975,10 +2030,12 @@ permissions des autres. `{outsider}` doit toujours rester dehors.
 """,
     """
 **Solution.** `find {ledger} -type d -exec setfacl -d -m u:{auditor}:rX {{}} +` (a default ACL on
-every directory), and `visudo -f /etc/sudoers.d/{docwriter}`: `{docwriter} ALL=(root) sudoedit {motd}`.
+every directory), and `visudo -f /etc/sudoers.d/{docwriter}`: `{docwriter} ALL=(root) sudoedit {motd}`,
+then `chmod 440 /etc/sudoers.d/{docwriter}`.
 """: """
 **Solution.** `find {ledger} -type d -exec setfacl -d -m u:{auditor}:rX {{}} +` (une ACL par défaut sur
-chaque répertoire), et `visudo -f /etc/sudoers.d/{docwriter}` : `{docwriter} ALL=(root) sudoedit {motd}`.
+chaque répertoire), et `visudo -f /etc/sudoers.d/{docwriter}` : `{docwriter} ALL=(root) sudoedit {motd}`,
+puis `chmod 440 /etc/sudoers.d/{docwriter}`.
 """,
     "a new file of the ledgers is readable by the auditor": "un nouveau fichier des registres peut être lu par l'auditeur",
     "sudoedit of one file, and only that": "sudoedit d'un fichier, et seulement cela",

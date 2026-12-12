@@ -3,7 +3,8 @@ built from it, the state operations, the grading contract, the texts, and the re
 
 The archives of tests/mock_data/linux-packages/lab/ were recorded on s12 (2026-11-29, base13 1.38 test
 image): an untouched project, each part alone (``solve_part1`` to ``solve_part5``, ``solve_bonus``) and
-the reference solution.  The form answers were checked against dpkg on the live machines, and an
+the reference solution.  tests/mock_data/linux-packages/untouched.json and final.json are live captures of
+live_review.py on x05 (2026-12-12, the real base13 1.38), replayed by TestReplay.  The form answers were checked against dpkg on the live machines, and an
 alternative solution (a one-line source with a dearmored key, ``dpkg -i`` in the wrong order then
 ``dpkg --configure -a``, ``--only-upgrade``, ``dpkg -r`` / ``dpkg -P``, ``autoremove --purge``) got
 every machine-graded element.
@@ -99,13 +100,26 @@ class TestGrading:
         grade = h.run(lab, FILE, data, {k: json.dumps(v) for k, v in cheat.items()}, lambda m, c: None)
         assert {k: v for k, v in h.by_part(grade).items() if v} == {'part1': 6, 'part2': 1}
 
+    def test_pasted_depends_lines(self, lab, data, tmp_pub_dir):
+        # the line Depends: of dpkg -s (part 1) and of dpkg -I (part 2) pasted whole
+        grade = h.run(lab, FILE, data, {}, lambda m, c: None)
+        cheat = {k: json.loads(v) for k, v in grade.get_cheat_answers('final').items()}
+        q1 = next(k for k, v in cheat.items() if 'owner' in v)
+        cheat[q1]['dependency'] = f"Depends: {data.query_names[1]}"
+        cheat[q1]['ssh'] = "openssh-client: /usr/bin/ssh"
+        q2 = next(k for k, v in cheat.items() if 'needs' in v)
+        cheat[q2]['needs'] = f"Depends: corp-libgreet (>= {data.libgreet_version})"
+        grade = h.run(lab, FILE, data, {k: json.dumps(v) for k, v in cheat.items()}, lambda m, c: None)
+        assert {k: v for k, v in h.by_part(grade).items() if v} == {'part1': 6, 'part2': 1}
+
     def test_texts(self, lab, data, tmp_pub_dir):
         grade = h.run(lab, FILE, data, {}, lambda m, c: None, instructor_mode=True)
         ns = h.net_scheme(lab, FILE, data, instructor_mode=True)
         assert h.text_problems(grade, ns) == []
         assert h.questions_without_solution(grade) == []
         sections = [s.tag for s in h.resolve_informations(ns.informations)[1].sections('en')]
-        assert sections == ['packages', 'dpkg', 'local', 'apt', 'sources', 'versions', 'remove', 'build', 'ref']
+        assert sections == ['packages', 'dpkg', 'local', 'apt', 'sources', 'versions', 'remove', 'build', 'further',
+                            'ref']
 
     def test_no_solution_for_students(self, lab, data, tmp_pub_dir):
         grade = h.run(lab, FILE, data, {}, lambda m, c: None)
@@ -133,6 +147,24 @@ class TestGrading:
         assert h.totals(h.run(module, FILE, data, {}, lambda m, c: None, instructor_mode=True)) == (0, TOTAL, 0)
 
 
+def _without_repository(out):
+    """The client's output when the packages were installed by hand: no source, no list of the
+    mirror, apt-cache policy naming only the dpkg status, corp-common manual."""
+    lines = out.split('\n')
+    kept, section = [], None
+    for line in lines:
+        if line.startswith('===SRE-CMD '):
+            section = line.split()[1]
+        elif section in ('sources', 'lists') and not line.startswith('===SRE-CMD-RC'):
+            continue
+        elif section == 'auto' and line == 'corp-common':
+            continue
+        elif section == 'policy' and 'http://mirror/debian' in line:
+            continue
+        kept.append(line.replace(' *** 1.1 900', ' *** 1.1 100'))
+    return '\n'.join(kept)
+
+
 class TestRealEvaluations:
     """What running projects really answered (s12, 2026-11-29)."""
 
@@ -153,9 +185,19 @@ class TestRealEvaluations:
         assert h.by_part(grade) == dict(ZERO, part3=6, bonus=4)
 
     @pytest.mark.parametrize('machine, needle, change, lost', [
+        # trusted=yes beside the key: nothing of part 3 is given (the bonus, read on the policy, stays)
         ('client', 'apt-mark showauto', lambda r: (r[0].replace('Signed-By: /etc/apt/keyrings/corp.asc',
                                                                 'Signed-By: /etc/apt/keyrings/corp.asc\nTrusted: yes'),
-                                                   r[1]), {'repo_declared', 'tools_installed'}),
+                                                   r[1]), {'repo_declared', 'repo_fetched', 'tools_installed',
+                                                           'dependency_auto'}),
+        # trusted=yes instead of the key (apt 3.0 then keeps Release, not InRelease, in its lists)
+        ('client', 'apt-mark showauto', lambda r: (r[0].replace('Signed-By: /etc/apt/keyrings/corp.asc', 'Trusted: yes')
+                                                   .replace('mirror_debian_._InRelease', 'mirror_debian_._Release'),
+                                                   r[1]), {'repo_declared', 'repo_fetched', 'tools_installed',
+                                                           'dependency_auto'}),
+        # corp-tools and corp-common installed by hand with dpkg -i, no repository declared
+        ('client', 'apt-mark showauto', lambda r: (_without_repository(r[0]), r[1]),
+         {'repo_declared', 'repo_fetched', 'tools_installed', 'dependency_auto', 'pin_priority'}),
         ('client', 'apt-mark showauto', lambda r: (r[0].replace('\ncorp-common\n', '\n'), r[1]), {'dependency_auto'}),
         ('client', 'apt-mark showauto', lambda r: (r[0].replace(' 900 http://mirror', ' 500 http://mirror'), r[1]),
          {'pin_priority'}),
@@ -174,3 +216,23 @@ class TestRealEvaluations:
     def test_each_element_on_its_output(self, lab, tmp_pub_dir, machine, needle, change, lost):
         grade, _ = h.replay(lab, FILE, 'final', mutate=h.mutate_when(h.on(machine, needle), change))
         assert set(h.missing(grade)) == lost
+
+
+class TestReplay:
+    """The live captures of live_review.py (x05, 2026-12-12, sysreseval/base13:1.38, Kathara on Docker):
+    tests/mock_data/linux-packages/untouched.json and final.json, graded again by the current lab."""
+
+    def test_untouched(self, lab, tmp_pub_dir):
+        grade, _, captured = h.replay_capture(lab, FILE, 'untouched')
+        assert h.totals(grade) == (0, TOTAL, 0) and tuple(captured['total']) == (0, 0)
+
+    def test_final(self, lab, tmp_pub_dir):
+        grade, _, captured = h.replay_capture(lab, FILE, 'final')
+        assert h.missing(grade) == [] and h.by_part(grade) == PARTS
+        assert h.totals(grade) == (TOTAL, TOTAL, BONUS) and tuple(captured['total']) == (TOTAL, BONUS)
+
+    def test_final_without_the_forms(self, lab, tmp_pub_dir):
+        grade, _, _ = h.replay_capture(lab, FILE, 'final', answers=False)
+        assert set(h.missing(grade)) == {'answer_owner', 'answer_version', 'answer_conffile', 'answer_dependency',
+                                         'answer_ssh', 'answer_needs'}
+        assert h.totals(grade) == (TOTAL - 7, TOTAL, BONUS)   # part 1 (6) and the answer of part 2 (1)

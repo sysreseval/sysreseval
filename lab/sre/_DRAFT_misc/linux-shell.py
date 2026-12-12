@@ -14,10 +14,13 @@ Two machines on ``lan``, both on the Debian 13 base image (no systemd):
   (bonus).  Graded on the files themselves; the script is run by the grader on directories it
   creates at each evaluation.
 
+Points: part 1 = 6, part 2 = 8, part 3 = 8, part 4 = 5 (forms), part 5 = 12, part 6 = 12, bonus 4
+(51 + 4).  The bonus builds on part 6: its first item extends the script ``count-files``.
+
 The files of both machines are written by one generator script (``lib/sysadmin.py``,
 ``install_tree``) from a specification computed from ``Data.seed``.  The state ``final`` (and one
-``solve_<part>`` state per part) applies the reference solution; every question ends with its
-solution, shown to the instructor only.
+``solve_<part>`` state per part: ``solve_part1`` to ``solve_part6``, ``solve_bonus``) applies the
+reference solution; every question ends with its solution, shown to the instructor only.
 """
 
 import hashlib
@@ -571,9 +574,10 @@ ls -l -a /etc          # the same as: ls -la /etc
   `Ctrl-L` (or `clear`) clears the screen.
 
 The shell expands some characters before running the command (**globbing**): `*` stands for any
-characters, `?` for one character, `[abc]` for one of a set; `{a,b}` is expanded into the two words
-(`mkdir -p site/{css,js}` creates two directories). Quotes stop the expansion: `'*.txt'` is the word
-`*.txt` itself. `echo` shows what a pattern becomes: `echo /etc/*.conf`.
+characters, `?` for one character, `[abc]` for one of a set; a pattern that matches no file stays as it
+is. The **braces** are another expansion, made whether the files exist or not: `{a,b}` gives the two
+words (`mkdir -p www/{fonts,media}` creates two directories). Quotes stop the expansions: `'*.txt'` is
+the word `*.txt` itself. `echo` shows what a pattern becomes: `echo /etc/*.conf`.
 """)
             + info_subtitle(tr("The file tree"), tag="tree")
             + tr("""
@@ -593,7 +597,7 @@ There is a single tree, starting at the **root** `/`; disks and other file syste
 
 A path is **absolute** when it starts with `/` (`/var/log/syslog`), **relative** to the current
 directory otherwise (`log/syslog` from `/var`). `.` is the current directory, `..` its parent, `~` the
-home directory (`~alice` that of alice).
+home directory (`~zoe` that of zoe).
 
 - `pwd` prints the current directory, `cd dir` changes it (`cd` alone: home, `cd -`: the previous one);
 - `ls` lists a directory: `-l` long format (type and permissions, links, owner, group, size, date,
@@ -615,7 +619,7 @@ home directory (`~alice` that of alice).
 | `stat file` | everything the system knows about a file: size, owner, permissions, dates, inode |
 | `zcat`, `zless`, `zgrep` | the same as `cat`, `less`, `grep` on a gzip file |
 
-To print one line: `sed -n 42p file`, or `head -n 42 file | tail -n 1`; with its number:
+To print one line: `sed -n 7p file`, or `head -n 7 file | tail -n 1`; with its number:
 `cat -n file`. A file name does not decide its type: a `.txt` file may hold compressed data, which
 `file` reveals.
 """)
@@ -637,11 +641,11 @@ A file is an **inode** (its content and attributes) reached through one or sever
 links); `ls -li` shows the inode number and the number of names. Removing a name removes the file only
 when it was the last one. A symbolic link is a small file holding a path: it may point to a directory
 or to another file system, and it breaks when its target goes away. A relative target is resolved
-from the directory of the link: `ln -s site /srv/work/current` makes `current` point to
-`/srv/work/site`. `readlink -f name` gives the final target.
+from the directory of the link: `ln -s www /var/web/live` makes `live` point to
+`/var/web/www`. `readlink -f name` gives the final target.
 
-Before a removal with a pattern, check what it matches: `ls /srv/work/inbox/*.tmp`, then
-`rm /srv/work/inbox/*.tmp`.
+Before a removal with a pattern, check what it matches: `ls /tmp/build/*.o`, then
+`rm /tmp/build/*.o`.
 """)
             + info_subtitle(tr("Finding files"), tag="find")
             + tr("""
@@ -651,13 +655,13 @@ Before a removal with a pattern, check what it matches: `ls /srv/work/inbox/*.tm
 ```
 find /srv -name '*.conf'               # by name (quoted: the shell must not expand it); -iname: any case
 find /srv -type f                      # f file, d directory, l symbolic link
-find /srv -size +5M                    # more than 5 MiB (k, M, G; -size -10k: less than 10 KiB)
-find /srv -mtime -7                    # modified less than 7 days ago (+30: more than 30 days ago)
+find /srv -size +5M                    # more than 5 MiB (k, M, G; rounded up to the unit: -size -10k is 9 KiB or less)
+find /srv -mtime -7                    # modified less than 7 days ago (in whole days: +30 is 31 days or more)
 find /srv -mmin -60                    # modified less than 60 minutes ago
-find /srv -user alice                  # owned by alice (-group, -nouser: an owner that no longer exists)
+find /srv -user zoe                    # owned by zoe (-group, -nouser: an owner that no longer exists)
 find /srv -perm -o=w                   # writable by everybody (-perm -4000: the setuid bit)
-find /srv -type f -name '*.log' -mtime +7 -exec gzip {} \\;   # an action on each result
-find /srv -name '*.tmp' -delete        # removes what it finds (print first, delete after)
+find /srv/www -type f -name '*.html' -exec chmod 644 {} \\;   # an action on each result
+find /tmp/build -name '*.o' -delete    # removes what it finds (print first, delete after)
 ```
 
 Tests placed one after the other must all pass (and); `-o` means or, `!` negates
@@ -731,8 +735,8 @@ Each command of a pipeline can be tried alone first, then the next one added.
 | `uname -a` | the kernel (name, release, architecture) |
 | `cat /etc/os-release` | the distribution, its version and its code name |
 | `hostname` | the name of the machine |
-| `id`, `id alice` | the user and group numbers (UID, GID) and the groups of a user |
-| `getent passwd alice` | the account of alice: name, UID, GID, home, **login shell** |
+| `id`, `id zoe` | the user and group numbers (UID, GID) and the groups of a user |
+| `getent passwd zoe` | the account of zoe: name, UID, GID, home, **login shell** |
 | `free -h` | the memory |
 
 The size of a file (`ls -l`) and the space it takes on the disk (`du`) differ: blocks are allocated
@@ -777,7 +781,7 @@ count-lines /etc/passwd /etc/group          # /usr/local/bin is in the PATH
 |------|---------|
 | where am I, what is here | `pwd`, `ls -la` |
 | the target of a link | `ls -l link`, `readlink -f link` |
-| line 42 of a file | `sed -n 42p file` |
+| line 7 of a file | `sed -n 7p file` |
 | the newest files first | `ls -lt` |
 | files by name, size, date, owner | `find dir -name ... -size ... -mtime ... -user ...` |
 | the type of a file | `file name` |
@@ -819,15 +823,30 @@ count-lines /etc/passwd /etc/group          # /usr/local/bin is in the PATH
     def _solve_part6(self):
         self.cmd("workbench", f"sort -u {LISTS}/words.txt > {LISTS}/words-sorted.txt")
         self.cmd("workbench", f"find {DATA} {NOWHERE} -name '*.csv' > {LISTS}/found.txt 2> {LISTS}/errors.txt; true")
-        self.file("workbench", SCRIPT, SCRIPT_SOLUTION, permissions=0o755)
+        self.file("workbench", SCRIPT, SCRIPT_PART6, permissions=0o755)
 
     def _solve_bonus(self):
         self.file("workbench", SCRIPT, SCRIPT_SOLUTION, permissions=0o755)
         self.cmd("workbench", f"find {OLDLOGS} -type f -name '*.log' -mtime +7 -exec gzip {{}} \\;")
 
-    @sre_state(user_allowed=False, description=tr("Parts 1 to 4: nothing to do on the machines (forms filled).",
-                                                  fr="Parties 1 à 4 : rien à faire sur les machines (formulaires remplis)."))
-    def solve_forms(self):
+    @sre_state(user_allowed=False, description=tr("Part 1: nothing to do on the machines (form filled).",
+                                                  fr="Partie 1 : rien à faire sur les machines (formulaire rempli)."))
+    def solve_part1(self):
+        self.cmd("explore", "true")
+
+    @sre_state(user_allowed=False, description=tr("Part 2: nothing to do on the machines (form filled).",
+                                                  fr="Partie 2 : rien à faire sur les machines (formulaire rempli)."))
+    def solve_part2(self):
+        self.cmd("explore", "true")
+
+    @sre_state(user_allowed=False, description=tr("Part 3: nothing to do on the machines (form filled).",
+                                                  fr="Partie 3 : rien à faire sur les machines (formulaire rempli)."))
+    def solve_part3(self):
+        self.cmd("explore", "true")
+
+    @sre_state(user_allowed=False, description=tr("Part 4: nothing to do on the machines (form filled).",
+                                                  fr="Partie 4 : rien à faire sur les machines (formulaire rempli)."))
+    def solve_part4(self):
         self.cmd("explore", "true")
 
     @sre_state(user_allowed=False, description=tr("Part 5: solution (tree, copy, move, links, deletion).",
@@ -853,6 +872,11 @@ count-lines /etc/passwd /etc/group          # /usr/local/bin is in the PATH
         self._solve_bonus()
 
 
+SCRIPT_PART6 = """#!/bin/bash
+# count-files DIR: the number of regular files below DIR (hidden ones included)
+find "$1" -type f | wc -l
+"""
+# the bonus: the same script refusing a missing argument or one that is not a directory
 SCRIPT_SOLUTION = """#!/bin/bash
 # count-files DIR: the number of regular files below DIR (hidden ones included)
 if [ $# -ne 1 ] || [ ! -d "$1" ]; then
@@ -933,8 +957,9 @@ directories it creates in `{cf_root}` (and removes them afterwards).
             + instructor(tr("""
 **For the instructor.** Each question ends with its solution, computed for the values of this
 project. The state `final` builds the expected files of `workbench` (parts 5, 6 and the bonus) and
-fills the forms; `solve_part5`, `solve_part6`, `solve_bonus` and `solve_forms` do it one part at a time.
-The files of `explore` and `workbench` are written at start by one generator script
+fills the forms; `solve_part1` to `solve_part6` and `solve_bonus` do it one part at a time (parts 1 to
+4: the form only). The bonus builds on part 6: its first item extends the script `count-files`, so
+`solve_bonus` writes the whole script and fills part 6 too. The files of `explore` and `workbench` are written at start by one generator script
 (`/usr/local/sbin/sre_tree_builder.py`) from a specification it then deletes.
 """)),
         )
@@ -969,7 +994,7 @@ Answer below.
             + tr("""
 - the code word of the hidden file: @@{{token:.+}}@@
 - line {n} of `{manual}` (copy it whole): @@{{line:.+}}@@
-- the release `/srv/current` points to (its directory name, like `v1.2.3`): @@{{release:.+}}@@
+- the release `/srv/current` points to (its directory name, like `v7.1.0`): @@{{release:.+}}@@
 - the name of the newest report of `{reports}`: @@{{newest:.+}}@@
 - the size of `{blob}` in bytes: @@{{size:[0-9]+}}@@
 - the owner (login) of `{budget}`: @@{{owner:.+}}@@
@@ -977,10 +1002,11 @@ Answer below.
             + instructor(tr("""
 **Answers.** `{token}`; `{line}`; `{release}`; `{newest}`; {size}; `{owner}`.
 """).format(**q1_answers)),
-            cheat_answers={"final": q1_answers, "solve_forms": q1_answers},
+            cheat_answers={"final": q1_answers, "solve_part1": q1_answers},
         )
         typed_release = norm(q1.get("release")).rstrip("/").rsplit("/", 1)[-1]
-        self._form_elements(part1, dict(q1, release=typed_release), q1_answers, {},
+        typed_newest = norm(q1.get("newest")).rstrip("/").rsplit("/", 1)[-1]  # a path is accepted too
+        self._form_elements(part1, dict(q1, release=typed_release, newest=typed_newest), q1_answers, {},
                             {"token": tr("the code word of the hidden file"), "line": tr("a line of the manual"),
                              "release": tr("the target of the link"), "newest": tr("the newest report"),
                              "size": tr("the size of a file"), "owner": tr("the owner of a file")})
@@ -1015,7 +1041,7 @@ file {notes}/*
             + tr("""
 - the only file larger than 5 MiB: @@{{big:/.+}}@@
 - how many **files** whose name ends with `.conf` it holds: @@{{confs:[0-9]+}}@@
-- the only file modified less than 7 days before the project started: @@{{recent:/.+}}@@
+- the only file modified in the 7 days before the project started: @@{{recent:/.+}}@@
 - the only file that belongs to the user `{user}`: @@{{owned:/.+}}@@
 - the only file that everybody may write: @@{{writable:/.+}}@@
 - among the `.txt` files of `{notes}`, the one that is really a compressed file: @@{{disguised:/.+}}@@
@@ -1023,7 +1049,7 @@ file {notes}/*
             + instructor(tr("""
 **Answers.** `{big}`; {confs}; `{recent}`; `{owned}`; `{writable}`; `{disguised}`.
 """).format(**q2_answers)),
-            cheat_answers={"final": q2_answers, "solve_forms": q2_answers},
+            cheat_answers={"final": q2_answers, "solve_part2": q2_answers},
         )
         self._form_elements(part2, q2, q2_answers, {"confs": 2, "disguised": 2},
                             {"big": tr("by size"), "confs": tr("by name, counted"), "recent": tr("by date"),
@@ -1073,7 +1099,7 @@ grep -c '\\[ERROR\\]' {app}
             + instructor(tr("""
 **Answers.** `{client}`; {notfound}; `{failed}`; `{codefile}`; {errors}.
 """).format(**q3_answers)),
-            cheat_answers={"final": q3_answers, "solve_forms": q3_answers},
+            cheat_answers={"final": q3_answers, "solve_part3": q3_answers},
         )
         self._form_elements(part3, q3, q3_answers, {"client": 2, "notfound": 2, "failed": 2},
                             {"client": tr("the busiest client"), "notfound": tr("404 responses counted"),
@@ -1114,7 +1140,7 @@ the one that takes the most space); `grep CODENAME /etc/os-release`; `id {uid_us
             + instructor(tr("""
 **Answers.** `{largest}`; `{codename}`; {uid}; `{shell}`.
 """).format(**q4_answers)),
-            cheat_answers={"final": q4_answers, "solve_forms": q4_answers},
+            cheat_answers={"final": q4_answers, "solve_part4": q4_answers},
         )
         typed_largest = norm(q4.get("largest")).rstrip("/").rsplit("/", 1)[-1]
         self._form_elements(part4, dict(q4, largest=typed_largest), q4_answers, {"largest": 2},
@@ -1220,7 +1246,7 @@ find {data} {nowhere} -name '*.csv' > {lists}/found.txt 2> {lists}/errors.txt
 
 ```
 {solution}```
-""").format(lists=LISTS, data=DATA, nowhere=NOWHERE, script=SCRIPT, solution=SCRIPT_SOLUTION)),
+""").format(lists=LISTS, data=DATA, nowhere=NOWHERE, script=SCRIPT, solution=SCRIPT_PART6)),
         )
         expected_sorted = sorted(set(word_list(d)))
         sorted_out, sorted_rc = contents.get("sorted", ("", 1))
@@ -1263,10 +1289,15 @@ find {data} {nowhere} -name '*.csv' > {lists}/found.txt 2> {lists}/errors.txt
    command, every `.log` file modified more than 7 days ago; the recent ones stay as they are.
 """).format(oldlogs=OLDLOGS)
             + instructor(tr("""
-**Solution.** The script of part 6 already tests `$#` and `-d`. Then:
-`find {oldlogs} -type f -name '*.log' -mtime +7 -exec gzip {{}} \\;` (check first with
+**Solution.** The script of part 6 gets a test of its argument before `find` (`{script}`, still
+executable):
+
+```
+{solution}```
+
+Then `find {oldlogs} -type f -name '*.log' -mtime +7 -exec gzip {{}} \\;` (check first with
 `find {oldlogs} -type f -name '*.log' -mtime +7`).
-""").format(oldlogs=OLDLOGS)),
+""").format(oldlogs=OLDLOGS, script=SCRIPT, solution=SCRIPT_SOLUTION)),
         )
         noarg_out = norm(script_runs.get("noarg", ("", 1))[0])
         m = re.search(r"status=(\d+) out=\s*(\d+) err=\s*(\d+)", noarg_out)
@@ -1310,9 +1341,10 @@ ls -l -a /etc          # the same as: ls -la /etc
   `Ctrl-L` (or `clear`) clears the screen.
 
 The shell expands some characters before running the command (**globbing**): `*` stands for any
-characters, `?` for one character, `[abc]` for one of a set; `{a,b}` is expanded into the two words
-(`mkdir -p site/{css,js}` creates two directories). Quotes stop the expansion: `'*.txt'` is the word
-`*.txt` itself. `echo` shows what a pattern becomes: `echo /etc/*.conf`.
+characters, `?` for one character, `[abc]` for one of a set; a pattern that matches no file stays as it
+is. The **braces** are another expansion, made whether the files exist or not: `{a,b}` gives the two
+words (`mkdir -p www/{fonts,media}` creates two directories). Quotes stop the expansions: `'*.txt'` is
+the word `*.txt` itself. `echo` shows what a pattern becomes: `echo /etc/*.conf`.
 """: """
 
 Un terminal exécute un **shell**, ici `bash` : il affiche une invite (`root@explore:~#`, `#` pour root, `$`
@@ -1332,9 +1364,11 @@ ls -l -a /etc          # la même chose que : ls -la /etc
   `Ctrl-L` (ou `clear`) efface l'écran.
 
 Le shell développe certains caractères avant d'exécuter la commande (**globbing**) : `*` remplace n'importe
-quels caractères, `?` un seul caractère, `[abc]` un caractère d'un ensemble ; `{a,b}` est développé en deux
-mots (`mkdir -p site/{css,js}` crée deux répertoires). Les guillemets arrêtent le développement : `'*.txt'`
-est le mot `*.txt` lui-même. `echo` montre ce que devient un motif : `echo /etc/*.conf`.
+quels caractères, `?` un seul caractère, `[abc]` un caractère d'un ensemble ; un motif qui ne désigne aucun
+fichier reste tel quel. Les **accolades** sont un autre développement, fait que les fichiers existent ou
+non : `{a,b}` donne les deux mots (`mkdir -p www/{fonts,media}` crée deux répertoires). Les guillemets
+arrêtent les développements : `'*.txt'` est le mot `*.txt` lui-même. `echo` montre ce que devient un motif :
+`echo /etc/*.conf`.
 """,
     "The file tree": "L'arborescence des fichiers",
     """
@@ -1354,7 +1388,7 @@ There is a single tree, starting at the **root** `/`; disks and other file syste
 
 A path is **absolute** when it starts with `/` (`/var/log/syslog`), **relative** to the current
 directory otherwise (`log/syslog` from `/var`). `.` is the current directory, `..` its parent, `~` the
-home directory (`~alice` that of alice).
+home directory (`~zoe` that of zoe).
 
 - `pwd` prints the current directory, `cd dir` changes it (`cd` alone: home, `cd -`: the previous one);
 - `ls` lists a directory: `-l` long format (type and permissions, links, owner, group, size, date,
@@ -1378,7 +1412,7 @@ fichiers y sont attachés (montés) sur des répertoires. Les principaux répert
 
 Un chemin est **absolu** quand il commence par `/` (`/var/log/syslog`), **relatif** au répertoire courant
 sinon (`log/syslog` depuis `/var`). `.` est le répertoire courant, `..` son parent, `~` le répertoire
-personnel (`~alice` celui d'alice).
+personnel (`~zoe` celui de zoe).
 
 - `pwd` affiche le répertoire courant, `cd rep` le change (`cd` seul : le répertoire personnel, `cd -` : le
   précédent) ;
@@ -1403,7 +1437,7 @@ personnel (`~alice` celui d'alice).
 | `stat file` | everything the system knows about a file: size, owner, permissions, dates, inode |
 | `zcat`, `zless`, `zgrep` | the same as `cat`, `less`, `grep` on a gzip file |
 
-To print one line: `sed -n 42p file`, or `head -n 42 file | tail -n 1`; with its number:
+To print one line: `sed -n 7p file`, or `head -n 7 file | tail -n 1`; with its number:
 `cat -n file`. A file name does not decide its type: a `.txt` file may hold compressed data, which
 `file` reveals.
 """: """
@@ -1419,7 +1453,7 @@ To print one line: `sed -n 42p file`, or `head -n 42 file | tail -n 1`; with its
 | `stat fichier` | tout ce que le système sait d'un fichier : taille, propriétaire, permissions, dates, inode |
 | `zcat`, `zless`, `zgrep` | comme `cat`, `less`, `grep`, sur un fichier gzip |
 
-Pour afficher une ligne : `sed -n 42p fichier`, ou `head -n 42 fichier | tail -n 1` ; avec son numéro :
+Pour afficher une ligne : `sed -n 7p fichier`, ou `head -n 7 fichier | tail -n 1` ; avec son numéro :
 `cat -n fichier`. Le nom d'un fichier ne décide pas de son type : un fichier `.txt` peut contenir des données
 compressées, ce que `file` révèle.
 """,
@@ -1441,11 +1475,11 @@ A file is an **inode** (its content and attributes) reached through one or sever
 links); `ls -li` shows the inode number and the number of names. Removing a name removes the file only
 when it was the last one. A symbolic link is a small file holding a path: it may point to a directory
 or to another file system, and it breaks when its target goes away. A relative target is resolved
-from the directory of the link: `ln -s site /srv/work/current` makes `current` point to
-`/srv/work/site`. `readlink -f name` gives the final target.
+from the directory of the link: `ln -s www /var/web/live` makes `live` point to
+`/var/web/www`. `readlink -f name` gives the final target.
 
-Before a removal with a pattern, check what it matches: `ls /srv/work/inbox/*.tmp`, then
-`rm /srv/work/inbox/*.tmp`.
+Before a removal with a pattern, check what it matches: `ls /tmp/build/*.o`, then
+`rm /tmp/build/*.o`.
 """: """
 
 | commande | ce qu'elle fait |
@@ -1463,11 +1497,11 @@ Un fichier est un **inode** (son contenu et ses attributs) atteint par un ou plu
 physiques) ; `ls -li` montre le numéro d'inode et le nombre de noms. Supprimer un nom ne supprime le fichier
 que si c'était le dernier. Un lien symbolique est un petit fichier qui contient un chemin : il peut pointer
 vers un répertoire ou vers un autre système de fichiers, et il est cassé quand sa cible disparaît. Une cible
-relative est résolue à partir du répertoire du lien : `ln -s site /srv/work/current` fait pointer `current`
-vers `/srv/work/site`. `readlink -f nom` donne la cible finale.
+relative est résolue à partir du répertoire du lien : `ln -s www /var/web/live` fait pointer `live`
+vers `/var/web/www`. `readlink -f nom` donne la cible finale.
 
-Avant une suppression avec un motif, vérifiez ce qu'il désigne : `ls /srv/work/inbox/*.tmp`, puis
-`rm /srv/work/inbox/*.tmp`.
+Avant une suppression avec un motif, vérifiez ce qu'il désigne : `ls /tmp/build/*.o`, puis
+`rm /tmp/build/*.o`.
 """,
     "Finding files": "Trouver des fichiers",
     """
@@ -1477,13 +1511,13 @@ Avant une suppression avec un motif, vérifiez ce qu'il désigne : `ls /srv/work
 ```
 find /srv -name '*.conf'               # by name (quoted: the shell must not expand it); -iname: any case
 find /srv -type f                      # f file, d directory, l symbolic link
-find /srv -size +5M                    # more than 5 MiB (k, M, G; -size -10k: less than 10 KiB)
-find /srv -mtime -7                    # modified less than 7 days ago (+30: more than 30 days ago)
+find /srv -size +5M                    # more than 5 MiB (k, M, G; rounded up to the unit: -size -10k is 9 KiB or less)
+find /srv -mtime -7                    # modified less than 7 days ago (in whole days: +30 is 31 days or more)
 find /srv -mmin -60                    # modified less than 60 minutes ago
-find /srv -user alice                  # owned by alice (-group, -nouser: an owner that no longer exists)
+find /srv -user zoe                    # owned by zoe (-group, -nouser: an owner that no longer exists)
 find /srv -perm -o=w                   # writable by everybody (-perm -4000: the setuid bit)
-find /srv -type f -name '*.log' -mtime +7 -exec gzip {} \\;   # an action on each result
-find /srv -name '*.tmp' -delete        # removes what it finds (print first, delete after)
+find /srv/www -type f -name '*.html' -exec chmod 644 {} \\;   # an action on each result
+find /tmp/build -name '*.o' -delete    # removes what it finds (print first, delete after)
 ```
 
 Tests placed one after the other must all pass (and); `-o` means or, `!` negates
@@ -1497,13 +1531,13 @@ exécute une action) :
 ```
 find /srv -name '*.conf'               # par nom (entre guillemets : le shell ne doit pas le développer) ; -iname : casse indifférente
 find /srv -type f                      # f fichier, d répertoire, l lien symbolique
-find /srv -size +5M                    # plus de 5 Mio (k, M, G ; -size -10k : moins de 10 Kio)
-find /srv -mtime -7                    # modifié il y a moins de 7 jours (+30 : il y a plus de 30 jours)
+find /srv -size +5M                    # plus de 5 Mio (k, M, G ; arrondi à l'unité supérieure : -size -10k veut dire 9 Kio ou moins)
+find /srv -mtime -7                    # modifié il y a moins de 7 jours (en jours entiers : +30 veut dire 31 jours ou plus)
 find /srv -mmin -60                    # modifié il y a moins de 60 minutes
-find /srv -user alice                  # appartenant à alice (-group, -nouser : un propriétaire qui n'existe plus)
+find /srv -user zoe                    # appartenant à zoe (-group, -nouser : un propriétaire qui n'existe plus)
 find /srv -perm -o=w                   # modifiable par tout le monde (-perm -4000 : le bit setuid)
-find /srv -type f -name '*.log' -mtime +7 -exec gzip {} \\;   # une action sur chaque résultat
-find /srv -name '*.tmp' -delete        # supprime ce qu'il trouve (afficher d'abord, supprimer ensuite)
+find /srv/www -type f -name '*.html' -exec chmod 644 {} \\;   # une action sur chaque résultat
+find /tmp/build -name '*.o' -delete    # supprime ce qu'il trouve (afficher d'abord, supprimer ensuite)
 ```
 
 Des tests placés l'un après l'autre doivent tous être vrais (et) ; `-o` signifie ou, `!` est la négation
@@ -1630,8 +1664,8 @@ Chaque commande d'un tube peut d'abord être essayée seule, puis la suivante aj
 | `uname -a` | the kernel (name, release, architecture) |
 | `cat /etc/os-release` | the distribution, its version and its code name |
 | `hostname` | the name of the machine |
-| `id`, `id alice` | the user and group numbers (UID, GID) and the groups of a user |
-| `getent passwd alice` | the account of alice: name, UID, GID, home, **login shell** |
+| `id`, `id zoe` | the user and group numbers (UID, GID) and the groups of a user |
+| `getent passwd zoe` | the account of zoe: name, UID, GID, home, **login shell** |
 | `free -h` | the memory |
 
 The size of a file (`ls -l`) and the space it takes on the disk (`du`) differ: blocks are allocated
@@ -1647,8 +1681,8 @@ container `df` shows the file systems of the host.
 | `uname -a` | le noyau (nom, version, architecture) |
 | `cat /etc/os-release` | la distribution, sa version et son nom de code |
 | `hostname` | le nom de la machine |
-| `id`, `id alice` | les numéros d'utilisateur et de groupe (UID, GID) et les groupes d'un utilisateur |
-| `getent passwd alice` | le compte d'alice : nom, UID, GID, répertoire personnel, **shell de connexion** |
+| `id`, `id zoe` | les numéros d'utilisateur et de groupe (UID, GID) et les groupes d'un utilisateur |
+| `getent passwd zoe` | le compte de zoe : nom, UID, GID, répertoire personnel, **shell de connexion** |
 | `free -h` | la mémoire |
 
 La taille d'un fichier (`ls -l`) et la place qu'il prend sur le disque (`du`) diffèrent : les blocs sont
@@ -1722,7 +1756,7 @@ count-lines /etc/passwd /etc/group          # /usr/local/bin est dans le PATH
 |------|---------|
 | where am I, what is here | `pwd`, `ls -la` |
 | the target of a link | `ls -l link`, `readlink -f link` |
-| line 42 of a file | `sed -n 42p file` |
+| line 7 of a file | `sed -n 7p file` |
 | the newest files first | `ls -lt` |
 | files by name, size, date, owner | `find dir -name ... -size ... -mtime ... -user ...` |
 | the type of a file | `file name` |
@@ -1737,7 +1771,7 @@ count-lines /etc/passwd /etc/group          # /usr/local/bin est dans le PATH
 |------|---------|
 | où suis-je, qu'y a-t-il ici | `pwd`, `ls -la` |
 | la cible d'un lien | `ls -l lien`, `readlink -f lien` |
-| la ligne 42 d'un fichier | `sed -n 42p fichier` |
+| la ligne 7 d'un fichier | `sed -n 7p fichier` |
 | les fichiers les plus récents d'abord | `ls -lt` |
 | des fichiers par nom, taille, date, propriétaire | `find rep -name ... -size ... -mtime ... -user ...` |
 | le type d'un fichier | `file nom` |
@@ -1747,7 +1781,10 @@ count-lines /etc/passwd /etc/group          # /usr/local/bin est dans le PATH
 | l'espace occupé par répertoire | `du -sh rep/*` |
 | la version du système | `cat /etc/os-release` |
 """,
-    "Parts 1 to 4: nothing to do on the machines (forms filled).": "Parties 1 à 4 : rien à faire sur les machines (formulaires remplis).",
+    "Part 1: nothing to do on the machines (form filled).": "Partie 1 : rien à faire sur les machines (formulaire rempli).",
+    "Part 2: nothing to do on the machines (form filled).": "Partie 2 : rien à faire sur les machines (formulaire rempli).",
+    "Part 3: nothing to do on the machines (form filled).": "Partie 3 : rien à faire sur les machines (formulaire rempli).",
+    "Part 4: nothing to do on the machines (form filled).": "Partie 4 : rien à faire sur les machines (formulaire rempli).",
     "Part 5: solution (tree, copy, move, links, deletion).": "Partie 5 : solution (arborescence, copie, déplacement, liens, suppression).",
     "Part 6: solution (redirections, the count-files script).": "Partie 6 : solution (redirections, le script count-files).",
     "Bonus: solution (script errors, old logs compressed).": "Bonus : solution (erreurs du script, anciens journaux compressés).",
@@ -1789,14 +1826,16 @@ script sur des répertoires qu'elle crée dans `{cf_root}` (et qu'elle supprime 
     """
 **For the instructor.** Each question ends with its solution, computed for the values of this
 project. The state `final` builds the expected files of `workbench` (parts 5, 6 and the bonus) and
-fills the forms; `solve_part5`, `solve_part6`, `solve_bonus` and `solve_forms` do it one part at a time.
-The files of `explore` and `workbench` are written at start by one generator script
+fills the forms; `solve_part1` to `solve_part6` and `solve_bonus` do it one part at a time (parts 1 to
+4: the form only). The bonus builds on part 6: its first item extends the script `count-files`, so
+`solve_bonus` writes the whole script and fills part 6 too. The files of `explore` and `workbench` are written at start by one generator script
 (`/usr/local/sbin/sre_tree_builder.py`) from a specification it then deletes.
 """: """
 **Pour l'enseignant.** Chaque question se termine par sa solution, calculée pour les valeurs de ce projet.
 L'état `final` construit les fichiers attendus de `workbench` (parties 5, 6 et le bonus) et remplit les
-formulaires ; `solve_part5`, `solve_part6`, `solve_bonus` et `solve_forms` le font une partie à la fois.
-Les fichiers d'`explore` et de `workbench` sont écrits au démarrage par un seul script générateur
+formulaires ; `solve_part1` à `solve_part6` et `solve_bonus` le font une partie à la fois (parties 1 à
+4 : le formulaire seulement). Le bonus s'appuie sur la partie 6 : son premier point complète le script
+`count-files`, si bien que `solve_bonus` écrit le script entier et remplit aussi la partie 6. Les fichiers d'`explore` et de `workbench` sont écrits au démarrage par un seul script générateur
 (`/usr/local/sbin/sre_tree_builder.py`) à partir d'une spécification qu'il supprime ensuite.
 """,
     "Part 1 - Finding your way and reading files": "Partie 1 - Se repérer et lire des fichiers",
@@ -1834,14 +1873,14 @@ Répondez ci-dessous.
     """
 - the code word of the hidden file: @@{{token:.+}}@@
 - line {n} of `{manual}` (copy it whole): @@{{line:.+}}@@
-- the release `/srv/current` points to (its directory name, like `v1.2.3`): @@{{release:.+}}@@
+- the release `/srv/current` points to (its directory name, like `v7.1.0`): @@{{release:.+}}@@
 - the name of the newest report of `{reports}`: @@{{newest:.+}}@@
 - the size of `{blob}` in bytes: @@{{size:[0-9]+}}@@
 - the owner (login) of `{budget}`: @@{{owner:.+}}@@
 """: """
 - le mot de code du fichier caché : @@{{token:.+}}@@
 - la ligne {n} de `{manual}` (copiez-la entière) : @@{{line:.+}}@@
-- la version vers laquelle pointe `/srv/current` (le nom de son répertoire, comme `v1.2.3`) : @@{{release:.+}}@@
+- la version vers laquelle pointe `/srv/current` (le nom de son répertoire, comme `v7.1.0`) : @@{{release:.+}}@@
 - le nom du rapport le plus récent de `{reports}` : @@{{newest:.+}}@@
 - la taille de `{blob}` en octets : @@{{size:[0-9]+}}@@
 - le propriétaire (identifiant) de `{budget}` : @@{{owner:.+}}@@
@@ -1894,14 +1933,14 @@ file {notes}/*
     """
 - the only file larger than 5 MiB: @@{{big:/.+}}@@
 - how many **files** whose name ends with `.conf` it holds: @@{{confs:[0-9]+}}@@
-- the only file modified less than 7 days before the project started: @@{{recent:/.+}}@@
+- the only file modified in the 7 days before the project started: @@{{recent:/.+}}@@
 - the only file that belongs to the user `{user}`: @@{{owned:/.+}}@@
 - the only file that everybody may write: @@{{writable:/.+}}@@
 - among the `.txt` files of `{notes}`, the one that is really a compressed file: @@{{disguised:/.+}}@@
 """: """
 - le seul fichier de plus de 5 Mio : @@{{big:/.+}}@@
 - combien de **fichiers** dont le nom se termine par `.conf` elle contient : @@{{confs:[0-9]+}}@@
-- le seul fichier modifié moins de 7 jours avant le démarrage du projet : @@{{recent:/.+}}@@
+- le seul fichier modifié dans les 7 jours qui précèdent le démarrage du projet : @@{{recent:/.+}}@@
 - le seul fichier qui appartient à l'utilisateur `{user}` : @@{{owned:/.+}}@@
 - le seul fichier que tout le monde peut modifier : @@{{writable:/.+}}@@
 - parmi les fichiers `.txt` de `{notes}`, celui qui est en réalité un fichier compressé : @@{{disguised:/.+}}@@
@@ -2117,7 +2156,7 @@ Sections @@ref:pipes@@ et @@ref:script@@. Sur `workbench` :
    répertoires et les liens symboliques ne comptent pas), et rien d'autre. Exemple : `count-files /etc/apt`
    affiche un nombre. Il doit se lancer par son seul nom : `count-files /un/rep`.
 
-Chaque évaluation lance votre script sur deux répertoires à elle.
+Chaque évaluation lance votre script sur deux répertoires qu'elle crée.
 """,
     """
 **Solution.**
@@ -2166,12 +2205,22 @@ find {data} {nowhere} -name '*.csv' > {lists}/found.txt 2> {lists}/errors.txt
    tels quels.
 """,
     """
-**Solution.** The script of part 6 already tests `$#` and `-d`. Then:
-`find {oldlogs} -type f -name '*.log' -mtime +7 -exec gzip {{}} \\;` (check first with
+**Solution.** The script of part 6 gets a test of its argument before `find` (`{script}`, still
+executable):
+
+```
+{solution}```
+
+Then `find {oldlogs} -type f -name '*.log' -mtime +7 -exec gzip {{}} \\;` (check first with
 `find {oldlogs} -type f -name '*.log' -mtime +7`).
 """: """
-**Solution.** Le script de la partie 6 teste déjà `$#` et `-d`. Ensuite :
-`find {oldlogs} -type f -name '*.log' -mtime +7 -exec gzip {{}} \\;` (vérifiez d'abord avec
+**Solution.** Le script de la partie 6 reçoit un test de son argument avant `find` (`{script}`, toujours
+exécutable) :
+
+```
+{solution}```
+
+Ensuite `find {oldlogs} -type f -name '*.log' -mtime +7 -exec gzip {{}} \\;` (vérifiez d'abord avec
 `find {oldlogs} -type f -name '*.log' -mtime +7`).
 """,
     "the script refuses a missing argument properly": "le script refuse proprement un argument manquant",

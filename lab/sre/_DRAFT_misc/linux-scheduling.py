@@ -15,6 +15,9 @@ Three machines on ``lan``, each a Debian 13 machine with a genuine systemd (imag
   its directives and by a forced rotation of a copy of the logs in a sandbox directory (part 5), the
   application told to reopen its file (bonus).
 
+Points: part 1 (cron) 9, part 2 (at) 6, part 3 (timers) 11, part 4 (the journal) 9, part 5 (logrotate)
+6: 41, and a bonus of 4 that builds on parts 3 and 5.
+
 The state ``final`` (and one ``solve_<part>`` state per part) applies the reference solution;
 every question ends with its solution, shown to the instructor only.
 """
@@ -87,7 +90,6 @@ LOGROTATE_SHOP = "/etc/logrotate.d/shop"
 SANDBOX = "/var/tmp/sre-rotate"
 SHOPD = "/usr/local/bin/shopd"
 DELAYS = ("5min", "10min", "15min", "30min")
-CHOICE_SCOPE = params.EXO_EVAL_SCOPE
 
 
 # ---------------------------------------------------------------------------
@@ -286,14 +288,19 @@ A crontab line has five time fields, then the command:
 
 ```
 # minute hour day-of-month month day-of-week   command
-  30     2    *            *     *             /usr/local/bin/db-dump          # every day at 02:30
-  */15   *    *            *     *             /usr/local/bin/cleanup-tmp      # every 15 minutes
-  0      8    *            *     1-5           /usr/local/bin/report           # weekdays at 08:00
-  0      0    1            */3   *             /usr/local/bin/quarterly        # 1st day of every 3rd month
+# every day at 23:45:
+  45     23   *            *     *             /usr/local/bin/backup-home
+# every 12 minutes:
+  */12   *    *            *     *             /usr/local/bin/check-queue
+# weekdays at 08:00:
+  0      8    *            *     1-5           /usr/local/bin/send-summary
+# the 1st day of every 3rd month:
+  0      0    1            */3   *             /usr/local/bin/quarterly
 ```
 
 `*` is every value, `a-b` a range, `a,b` a list, `*/n` every n. Days of week: 0 (or 7) is Sunday.
-`@daily`, `@hourly`, `@weekly`, `@reboot` are shortcuts. https://crontab.guru explains a line.
+`@daily`, `@hourly`, `@weekly`, `@reboot` are shortcuts. A comment is a line of its own starting with
+`#`. https://crontab.guru explains a line.
 
 | where | who runs the command | how |
 |-------|----------------------|-----|
@@ -305,22 +312,22 @@ A crontab line has five time fields, then the command:
 `run-parts` ignores files whose name holds a dot (`backup.sh` is never run!) or that are not
 executable; `run-parts --test /etc/cron.weekly` lists what would run. The environment of a job is
 minimal (`PATH=/usr/bin:/bin`, no profile): use absolute paths, and test the command with
-`env -i sh -c '...'`. A `%` in a crontab line must be written `\\%`. The journal shows when cron starts
-a job: `journalctl -u cron`.
+`env -i sh -c '...'`. A `%` in a crontab line must be written `\\%`. cron also ignores the files of
+`/etc/cron.d/` whose name holds a dot. The journal shows when cron starts a job: `journalctl -u cron`.
 """)
             + info_subtitle(tr("at"), tag="at")
             + tr("""
 
 ```
-echo "/usr/local/bin/notify-maintenance" | at 22:30 2026-12-03    # or: at 22:30 tomorrow, at now + 2 hours
-at 09:00 next monday                                              # then type the commands, Ctrl-D
-atq                                                               # the queue: number, date, queue, user
-at -c 3                                                           # the full script of job 3 (its end: the commands)
-atrm 3                                                            # removes job 3
+echo "/usr/local/bin/restart-proxy" | at 07:20 2027-03-14    # or: at 07:20 tomorrow, at now + 2 hours
+at 09:00 next monday                                         # then type the commands, Ctrl-D
+atq                                                          # the queue: number, date, queue, user
+at -c 3                                                      # the full script of job 3 (its end: the commands)
+atrm 3                                                       # removes job 3
 ```
 
 The job keeps the current directory and environment of the moment it was created; `atd` must run
-for it to be executed. Times like `22:30 2026-12-03`, `teatime`, `midnight + 1 day` are understood.
+for it to be executed. Times like `07:20 2027-03-14`, `teatime`, `midnight + 1 day` are understood.
 """)
             + info_subtitle(tr("systemd timers"), tag="timers")
             + tr("""
@@ -339,35 +346,45 @@ ExecStart=/usr/local/bin/backup
 
 # /etc/systemd/system/backup.timer
 [Unit]
-Description=Nightly backup at 02:30
+Description=Nightly backup at 23:45
 
 [Timer]
-OnCalendar=*-*-* 02:30:00       # realtime: a calendar expression
-Persistent=true                 # run at boot if the machine was off at the planned time
-RandomizedDelaySec=10min        # a random delay, so that many machines do not start together
+# realtime: a calendar expression
+OnCalendar=*-*-* 23:45:00
+# run at boot if the machine was off at the planned time
+Persistent=true
+# a random delay, so that many machines do not start together
+RandomizedDelaySec=45min
 
 [Install]
 WantedBy=timers.target
 ```
 
-then `systemctl daemon-reload`, `systemctl enable --now backup.timer` (the **timer**, not the
-service). Calendar expressions: `daily`, `weekly`, `Mon *-*-* 08:00`, `*:0/15` (every 15 minutes);
-`systemd-analyze calendar '*-*-* 02:30'` shows the next times.
+A comment is a line of its own starting with `#`: after a value (`Persistent=true  # ...`) it becomes
+part of the value, and systemd ignores the line. Then `systemctl daemon-reload`, `systemctl enable
+--now backup.timer` (the **timer**, not the service). Calendar expressions: `daily`, `weekly`, `Mon
+*-*-* 08:00`, `*:0/15` (every 15 minutes); `systemd-analyze calendar '*-*-* 23:45'` shows the next time
+(`--iterations=5` the next five).
 
-Monotonic timers count from an event instead: `OnBootSec=5min` (after the boot), `OnActiveSec=` (after
-the timer is started), `OnUnitActiveSec=1h` (one hour after the last start of the service): together
-they give "5 minutes after boot, then every hour".
+Monotonic timers count from an event instead: `OnBootSec=90s` (after the boot), `OnActiveSec=` (after
+the timer is started), `OnUnitActiveSec=1h` (one hour after the last start of the service),
+`OnUnitInactiveSec=1h` (one hour after the service last ended: for a oneshot, nearly the same).
+`OnBootSec=90s` with `OnUnitActiveSec=1h` gives "90 seconds after boot, then every hour".
 
 `systemctl list-timers` shows every timer, its next and last run; `systemctl start backup.service`
 runs the task now (to test it); `journalctl -u backup.service` shows its output.
+
+**Going further.** To group the wake-ups of the machine, systemd may start a timer up to
+`AccuracySec=` after its time (1 minute by default): write `AccuracySec=1s` in `[Timer]` when the
+time must be exact.
 """)
             + info_subtitle(tr("The journal"), tag="journal")
             + tr("""
 
 `systemd-journald` collects the messages of the kernel, of the services (their standard output and
 errors), and of `syslog()` / `logger`. Each entry has fields: the unit, the program name
-(`SYSLOG_IDENTIFIER`), the PID, the **priority** (0 `emerg` ... 3 `err`, 4 `warning`, 6 `info`, 7
-`debug`).
+(`SYSLOG_IDENTIFIER`), the PID, the **priority** (0 `emerg` ... 3 `err`, 4 `warning`, 5 `notice`, 6
+`info`, 7 `debug`).
 
 | command | shows |
 |---------|-------|
@@ -377,7 +394,7 @@ errors), and of `syslog()` / `logger`. Each entry has fields: the unit, the prog
 | `journalctl -p err` | priority `err` and more urgent (`-p warning..err` a range) |
 | `journalctl -b` | since the last boot (`-b -1` the previous one, `--list-boots`) |
 | `journalctl --since "2026-11-12 08:00" --until "1 hour ago"` | a time window |
-| `journalctl -g 'disk.*full'` | messages matching a pattern |
+| `journalctl -g 'timeout.*backend'` | messages matching a pattern |
 | `journalctl -o cat` / `-o verbose` / `-o json` | the message only / every field / JSON |
 | `journalctl --disk-usage` | the space the journal takes |
 
@@ -386,17 +403,22 @@ it prints with a prefix: `<3>` for `err`, `<4>` for `warning`.
 
 The journal is kept in `/var/log/journal/` (persistent) or `/run/log/journal/` (lost at reboot),
 depending on `Storage=` and on the directory existing. Its limits are set in
-`/etc/systemd/journald.conf` or better in a drop-in `/etc/systemd/journald.conf.d/NAME.conf`:
+`/etc/systemd/journald.conf` or better in a drop-in `/etc/systemd/journald.conf.d/NAME.conf` (the
+directory may not exist yet: `mkdir -p /etc/systemd/journald.conf.d`):
 
 ```
 [Journal]
-SystemMaxUse=200M          # at most 200 MiB on the disk
-MaxRetentionSec=1month     # nothing older than a month
+# at most 200 MiB on the disk
+SystemMaxUse=200M
+# nothing older than three months
+MaxRetentionSec=3month
 ```
 
-then `systemctl restart systemd-journald`. `systemd-analyze cat-config systemd/journald.conf` shows the
+then `systemctl restart systemd-journald`. As in a unit, a comment is a line of its own: journald
+ignores a value followed by `# ...`. `systemd-analyze cat-config systemd/journald.conf` shows the
 configuration with its drop-ins. At start, journald logs the limits it uses:
-`journalctl -t systemd-journald -b | grep 'System Journal'`.
+`journalctl -t systemd-journald -b | grep 'System Journal'` (its `max` may be lower than
+`SystemMaxUse` when the disk is nearly full: journald also leaves free space, `SystemKeepFree=`).
 """)
             + info_subtitle(tr("logrotate"), tag="logrotate")
             + tr("""
@@ -408,19 +430,30 @@ starts a new one, compresses and deletes the old ones. One file per application 
 
 ```
 /var/log/app/*.log {
-    daily                 # or weekly, monthly; size 100M: when bigger
-    rotate 14             # keep 14 old files
-    compress              # gzip the old files
-    delaycompress         # ... but not the most recent one (the program may still write to it)
-    missingok             # no error if the log is missing
-    notifempty            # do not rotate an empty log
-    create 0640 app adm   # the new log: mode, owner, group
-    sharedscripts         # run the scripts once for all the files of the block
+    # or daily, weekly; size 100M: when bigger
+    monthly
+    # keep 12 old files
+    rotate 12
+    # gzip the old files
+    compress
+    # ... but not the most recent one (the program may still write to it)
+    delaycompress
+    # no error if the log is missing
+    missingok
+    # do not rotate an empty log
+    notifempty
+    # the new log: mode, owner, group
+    create 0640 app adm
+    # run the scripts once for all the files of the block
+    sharedscripts
     postrotate
-        systemctl reload app       # tell the program to reopen its file
+        # tell the program to reopen its file
+        systemctl reload app
     endscript
 }
 ```
+
+A comment is a line of its own: `rotate 12  # ...` is refused ("bad rotation count").
 
 A program that keeps its log open goes on writing into the renamed file until it reopens it: the
 `postrotate` script tells it (a signal, often `HUP`, or `systemctl reload`). `copytruncate` (copy, then
@@ -619,6 +652,25 @@ def _bytes(size: str):
     return int(m.group(1)) * 1024 ** " KMGT".index(m.group(2) or " ")
 
 
+def _journal_max(line: str):
+    """The size after ``max`` in journald's ``System Journal (...) is 8M, max 80M, 72M free.`` (``560.4M``,
+    ``4.0G``) in bytes (base 1024), None when absent."""
+    m = re.search(r"\bmax (\d+(?:\.\d+)?)([KMGTPE]?)B?,", line or "")
+    if not m:
+        return None
+    return float(m.group(1)) * 1024 ** " KMGTPE".index(m.group(2) or " ")
+
+
+_CRON_EVERY = (frozenset(range(0, 60)), frozenset(range(0, 24)), frozenset(range(1, 32)), frozenset(range(1, 13)),
+               frozenset(range(0, 7)))
+
+
+def _every(entry, *fields) -> bool:
+    """Whether the crontab *entry* holds every value in each of the time *fields* (0 minute ... 4 day of
+    week)."""
+    return all(entry.values(i) == _CRON_EVERY[i] for i in fields)
+
+
 class Grade(Grade0):
     def __init__(self, net_scheme):
         super().__init__(net_scheme=net_scheme)
@@ -694,7 +746,9 @@ can be seen: evaluate again a little later. Use the evaluation button to see you
 **For the instructor.** Each question ends with its solution, computed for the values of this
 project. The state `final` applies every part and the bonus, fills the form and waits a minute (the
 job of every minute, the first run of the monotonic timer); `solve_part1` to `solve_part5` and
-`solve_bonus` do it one part at a time.
+`solve_bonus` do it one part at a time. The bonus builds on parts 3 and 5 (it changes `report.timer`
+and the logrotate file of the shop): `solve_bonus` writes those files whole, so it fills parts 3 and 5
+too.
 """)),
         )
 
@@ -743,15 +797,19 @@ crontab -e -u {monitor}        # * * * * * date >> {heartbeat}
         system = parse_crontab(cron.get("crond", ("", 1))[0], system=True)
         every = frozenset(range(0, 60, d.cleanup_every))
         crond_ok = any(CLEANUP_TMP in e.command and e.user == "root" and e.values(0) == every
-                       and e.values(1) == frozenset(range(0, 24)) for e in system)
+                       and _every(e, 1, 2, 3, 4) for e in system)
         self._element("cron_d", 2, part1, crond_ok, tr("the cleaning in /etc/cron.d, as root"))
         weekly_out, weekly_rc = cron.get("weekly", ("", 1))
+        weekly_content = cron.get("weekly_content", ("", 1))[0]
         weekly_ok = weekly_rc == 0 and any(line.startswith("/etc/cron.weekly/") for line in weekly_out.splitlines()) \
-            and ("rotate-reports" in cron.get("weekly_content", ("", 1))[0])
+            and (WEEKLY_SCRIPT in weekly_content or "rotate-reports: done" in weekly_content)
         self._element("weekly", 2, part1, weekly_ok, tr("the weekly script run by run-parts"))
         age = cron.get("age", ("", 1))[0].split()
+        planned_minutely = any(_every(e, 0, 1, 2, 3, 4) and "monitor.log" in e.command
+                               for e in parse_crontab(cron.get("monitor", ("", 1))[0])) \
+            or any(e.user == MONITOR and _every(e, 0, 1, 2, 3, 4) and "monitor.log" in e.command for e in system)
         fresh = len(age) == 3 and age[0].isdigit() and int(age[0]) < 150 and age[1] == MONITOR \
-            and age[2].isdigit() and int(age[2]) >= 1
+            and age[2].isdigit() and int(age[2]) >= 1 and planned_minutely
         self._element("every_minute", 2, part1, fresh, tr("the job of every minute writes as {u}").format(u=MONITOR))
 
         # =====================================================================
@@ -788,8 +846,10 @@ atrm N
         self._element("at_command", 1, part2, any(NOTIFY in at_scripts.get(j.number, "") and j.user == "root"
                                                   for j in planned), tr("the job runs the right command"))
         unwanted = [n for n, script in at_scripts.items() if UNWANTED in script]
-        installed = atd_unit.get("UnitFileState") in ("enabled", "disabled")
-        self._element("unwanted_removed", 2, part2, installed and not unwanted, tr("the dangerous job removed"))
+        # gated on atd running (stopped at start): an untouched project whose job could not be queued at start
+        # scores nothing
+        self._element("unwanted_removed", 2, part2, atd_unit.get("ActiveState") == "active" and not unwanted,
+                      tr("the dangerous job removed"))
 
         # =====================================================================
         # Part 3: timers
@@ -844,7 +904,8 @@ then `systemctl daemon-reload` and `systemctl enable --now report.timer cleanup.
         monotonic = ctimer.get("TimersMonotonic", "")
         self._element("cleanup_timer", 2, part3, ctimer.get("ActiveState") == "active"
                       and ctimer.get("UnitFileState") == "enabled"
-                      and f"OnUnitActiveUSec={d.cleanup_minutes}min" in monotonic,
+                      and any(f"{key}={d.cleanup_minutes}min" in monotonic
+                              for key in ("OnUnitActiveUSec", "OnUnitInactiveUSec")),
                       tr("cleanup.timer every {m} minutes after each run").format(m=d.cleanup_minutes))
         cleanup_age = report_run.get("cleanup_age", ("", 1))[0].strip()
         self._element("cleanup_ran", 2, part3, cleanup_age.isdigit() and int(cleanup_age) < 60 * d.cleanup_minutes + 30,
@@ -877,6 +938,7 @@ Then limit the journal of `logs` to **{max_use}** on the disk and to messages of
 journalctl -u payment -p err
 journalctl -p warning -g 'disk almost full'     # the identifier is shown before the PID
 journalctl -u sync-job -o cat | grep -c 'sync done'
+mkdir -p /etc/systemd/journald.conf.d
 printf '[Journal]\\nSystemMaxUse={max_use}\\nMaxRetentionSec={retention}\\n' > {dropin}
 systemctl restart systemd-journald
 journalctl -t systemd-journald -b | grep 'System Journal'
@@ -899,9 +961,10 @@ journalctl -t systemd-journald -b | grep 'System Journal'
         limits = (_bytes(_last_assignment(config, "SystemMaxUse")) == _bytes(d.max_use)
                   and _seconds(_last_assignment(config, "MaxRetentionSec")) == _seconds(d.retention))
         self._element("journal_limits", 2, part4, limits, tr("the limits in the configuration"))
-        started = journald.get("started", ("", 1))[0]
-        self._element("journal_restarted", 2, part4, limits and f"max {d.max_use}," in started,
-                      tr("journald restarted with them"))
+        # journald prints the smaller of SystemMaxUse and what the free space allows (SystemKeepFree=)
+        started_max = _journal_max(journald.get("started", ("", 1))[0])
+        self._element("journal_restarted", 2, part4, limits and started_max is not None
+                      and started_max <= _bytes(d.max_use), tr("journald restarted with them"))
 
         # =====================================================================
         # Part 5: logrotate
@@ -916,7 +979,8 @@ Section @@ref:logrotate@@. On `logs`, the daemon `shopd` writes its logs in `{di
 `error.log`). Write `{conf}` so that every `.log` file of that directory is rotated **{frequency}**,
 **{count}** old files are kept, the old files are compressed (except the most recent one), a missing
 or empty log is no problem, and the new log is created with the mode `0640`, the owner `{user}` and
-the group `adm`. Check it with `logrotate -d`.
+the group `adm` (without `dateext`: the old files are numbered `.1`, `.2.gz`...). Check it with
+`logrotate -d`.
 """).format(dir=SHOP_DIR, conf=LOGROTATE_SHOP, frequency=d.frequency, count=d.rotate_count, user=SHOP_USER)
             + instructor(tr("""
 **Solution.** `{conf}`:
@@ -1014,14 +1078,19 @@ A crontab line has five time fields, then the command:
 
 ```
 # minute hour day-of-month month day-of-week   command
-  30     2    *            *     *             /usr/local/bin/db-dump          # every day at 02:30
-  */15   *    *            *     *             /usr/local/bin/cleanup-tmp      # every 15 minutes
-  0      8    *            *     1-5           /usr/local/bin/report           # weekdays at 08:00
-  0      0    1            */3   *             /usr/local/bin/quarterly        # 1st day of every 3rd month
+# every day at 23:45:
+  45     23   *            *     *             /usr/local/bin/backup-home
+# every 12 minutes:
+  */12   *    *            *     *             /usr/local/bin/check-queue
+# weekdays at 08:00:
+  0      8    *            *     1-5           /usr/local/bin/send-summary
+# the 1st day of every 3rd month:
+  0      0    1            */3   *             /usr/local/bin/quarterly
 ```
 
 `*` is every value, `a-b` a range, `a,b` a list, `*/n` every n. Days of week: 0 (or 7) is Sunday.
-`@daily`, `@hourly`, `@weekly`, `@reboot` are shortcuts. https://crontab.guru explains a line.
+`@daily`, `@hourly`, `@weekly`, `@reboot` are shortcuts. A comment is a line of its own starting with
+`#`. https://crontab.guru explains a line.
 
 | where | who runs the command | how |
 |-------|----------------------|-----|
@@ -1033,23 +1102,27 @@ A crontab line has five time fields, then the command:
 `run-parts` ignores files whose name holds a dot (`backup.sh` is never run!) or that are not
 executable; `run-parts --test /etc/cron.weekly` lists what would run. The environment of a job is
 minimal (`PATH=/usr/bin:/bin`, no profile): use absolute paths, and test the command with
-`env -i sh -c '...'`. A `%` in a crontab line must be written `\\%`. The journal shows when cron starts
-a job: `journalctl -u cron`.
+`env -i sh -c '...'`. A `%` in a crontab line must be written `\\%`. cron also ignores the files of
+`/etc/cron.d/` whose name holds a dot. The journal shows when cron starts a job: `journalctl -u cron`.
 """: """
 
 Une ligne de crontab a cinq champs de temps, puis la commande :
 
 ```
 # minute heure jour-du-mois mois jour-de-la-semaine   commande
-  30     2    *            *     *             /usr/local/bin/db-dump          # chaque jour à 02:30
-  */15   *    *            *     *             /usr/local/bin/cleanup-tmp      # toutes les 15 minutes
-  0      8    *            *     1-5           /usr/local/bin/report           # en semaine à 08:00
-  0      0    1            */3   *             /usr/local/bin/quarterly        # le 1er jour d'un mois sur trois
+# chaque jour à 23:45 :
+  45     23   *            *     *             /usr/local/bin/backup-home
+# toutes les 12 minutes :
+  */12   *    *            *     *             /usr/local/bin/check-queue
+# en semaine à 08:00 :
+  0      8    *            *     1-5           /usr/local/bin/send-summary
+# le 1er jour d'un mois sur trois :
+  0      0    1            */3   *             /usr/local/bin/quarterly
 ```
 
 `*` est chaque valeur, `a-b` un intervalle, `a,b` une liste, `*/n` toutes les n. Jours de la semaine : 0 (ou
-7) est le dimanche. `@daily`, `@hourly`, `@weekly`, `@reboot` sont des raccourcis. https://crontab.guru
-explique une ligne.
+7) est le dimanche. `@daily`, `@hourly`, `@weekly`, `@reboot` sont des raccourcis. Un commentaire est une
+ligne à part qui commence par `#`. https://crontab.guru explique une ligne.
 
 | où | qui exécute la commande | comment |
 |-------|----------------------|-----|
@@ -1061,34 +1134,35 @@ explique une ligne.
 `run-parts` ignore les fichiers dont le nom contient un point (`backup.sh` n'est jamais exécuté !) ou qui ne
 sont pas exécutables ; `run-parts --test /etc/cron.weekly` liste ce qui serait exécuté. L'environnement d'une
 tâche est minimal (`PATH=/usr/bin:/bin`, pas de profil) : utilisez des chemins absolus, et testez la
-commande avec `env -i sh -c '...'`. Un `%` dans une ligne de crontab doit s'écrire `\\%`. Le journal montre
-quand cron lance une tâche : `journalctl -u cron`.
+commande avec `env -i sh -c '...'`. Un `%` dans une ligne de crontab doit s'écrire `\\%`. cron ignore aussi
+les fichiers de `/etc/cron.d/` dont le nom contient un point. Le journal montre quand cron lance une tâche :
+`journalctl -u cron`.
 """,
     "at": "at",
     """
 
 ```
-echo "/usr/local/bin/notify-maintenance" | at 22:30 2026-12-03    # or: at 22:30 tomorrow, at now + 2 hours
-at 09:00 next monday                                              # then type the commands, Ctrl-D
-atq                                                               # the queue: number, date, queue, user
-at -c 3                                                           # the full script of job 3 (its end: the commands)
-atrm 3                                                            # removes job 3
+echo "/usr/local/bin/restart-proxy" | at 07:20 2027-03-14    # or: at 07:20 tomorrow, at now + 2 hours
+at 09:00 next monday                                         # then type the commands, Ctrl-D
+atq                                                          # the queue: number, date, queue, user
+at -c 3                                                      # the full script of job 3 (its end: the commands)
+atrm 3                                                       # removes job 3
 ```
 
 The job keeps the current directory and environment of the moment it was created; `atd` must run
-for it to be executed. Times like `22:30 2026-12-03`, `teatime`, `midnight + 1 day` are understood.
+for it to be executed. Times like `07:20 2027-03-14`, `teatime`, `midnight + 1 day` are understood.
 """: """
 
 ```
-echo "/usr/local/bin/notify-maintenance" | at 22:30 2026-12-03    # ou : at 22:30 tomorrow, at now + 2 hours
-at 09:00 next monday                                              # puis tapez les commandes, Ctrl-D
-atq                                                               # la file : numéro, date, file, utilisateur
-at -c 3                                                           # le script complet de la tâche 3 (sa fin : les commandes)
-atrm 3                                                            # supprime la tâche 3
+echo "/usr/local/bin/restart-proxy" | at 07:20 2027-03-14    # ou : at 07:20 tomorrow, at now + 2 hours
+at 09:00 next monday                                         # puis tapez les commandes, Ctrl-D
+atq                                                          # la file : numéro, date, file, utilisateur
+at -c 3                                                      # le script complet de la tâche 3 (sa fin : les commandes)
+atrm 3                                                       # supprime la tâche 3
 ```
 
 La tâche garde le répertoire courant et l'environnement du moment où elle a été créée ; `atd` doit tourner
-pour qu'elle soit exécutée. Des heures comme `22:30 2026-12-03`, `teatime`, `midnight + 1 day` sont
+pour qu'elle soit exécutée. Des heures comme `07:20 2027-03-14`, `teatime`, `midnight + 1 day` sont
 comprises.
 """,
     "systemd timers": "Les timers systemd",
@@ -1108,27 +1182,37 @@ ExecStart=/usr/local/bin/backup
 
 # /etc/systemd/system/backup.timer
 [Unit]
-Description=Nightly backup at 02:30
+Description=Nightly backup at 23:45
 
 [Timer]
-OnCalendar=*-*-* 02:30:00       # realtime: a calendar expression
-Persistent=true                 # run at boot if the machine was off at the planned time
-RandomizedDelaySec=10min        # a random delay, so that many machines do not start together
+# realtime: a calendar expression
+OnCalendar=*-*-* 23:45:00
+# run at boot if the machine was off at the planned time
+Persistent=true
+# a random delay, so that many machines do not start together
+RandomizedDelaySec=45min
 
 [Install]
 WantedBy=timers.target
 ```
 
-then `systemctl daemon-reload`, `systemctl enable --now backup.timer` (the **timer**, not the
-service). Calendar expressions: `daily`, `weekly`, `Mon *-*-* 08:00`, `*:0/15` (every 15 minutes);
-`systemd-analyze calendar '*-*-* 02:30'` shows the next times.
+A comment is a line of its own starting with `#`: after a value (`Persistent=true  # ...`) it becomes
+part of the value, and systemd ignores the line. Then `systemctl daemon-reload`, `systemctl enable
+--now backup.timer` (the **timer**, not the service). Calendar expressions: `daily`, `weekly`, `Mon
+*-*-* 08:00`, `*:0/15` (every 15 minutes); `systemd-analyze calendar '*-*-* 23:45'` shows the next time
+(`--iterations=5` the next five).
 
-Monotonic timers count from an event instead: `OnBootSec=5min` (after the boot), `OnActiveSec=` (after
-the timer is started), `OnUnitActiveSec=1h` (one hour after the last start of the service): together
-they give "5 minutes after boot, then every hour".
+Monotonic timers count from an event instead: `OnBootSec=90s` (after the boot), `OnActiveSec=` (after
+the timer is started), `OnUnitActiveSec=1h` (one hour after the last start of the service),
+`OnUnitInactiveSec=1h` (one hour after the service last ended: for a oneshot, nearly the same).
+`OnBootSec=90s` with `OnUnitActiveSec=1h` gives "90 seconds after boot, then every hour".
 
 `systemctl list-timers` shows every timer, its next and last run; `systemctl start backup.service`
 runs the task now (to test it); `journalctl -u backup.service` shows its output.
+
+**Going further.** To group the wake-ups of the machine, systemd may start a timer up to
+`AccuracySec=` after its time (1 minute by default): write `AccuracySec=1s` in `[Timer]` when the
+time must be exact.
 """: """
 
 Un timer `NOM.timer` démarre l'unité `NOM.service` (ou celle donnée par `Unit=`). Le service est en général
@@ -1145,36 +1229,47 @@ ExecStart=/usr/local/bin/backup
 
 # /etc/systemd/system/backup.timer
 [Unit]
-Description=Nightly backup at 02:30
+Description=Nightly backup at 23:45
 
 [Timer]
-OnCalendar=*-*-* 02:30:00       # temps réel : une expression de calendrier
-Persistent=true                 # exécuter au démarrage si la machine était éteinte à l'heure prévue
-RandomizedDelaySec=10min        # un délai aléatoire, pour que beaucoup de machines ne démarrent pas ensemble
+# temps réel : une expression de calendrier
+OnCalendar=*-*-* 23:45:00
+# exécuter au démarrage si la machine était éteinte à l'heure prévue
+Persistent=true
+# un délai aléatoire, pour que beaucoup de machines ne démarrent pas ensemble
+RandomizedDelaySec=45min
 
 [Install]
 WantedBy=timers.target
 ```
 
-puis `systemctl daemon-reload`, `systemctl enable --now backup.timer` (le **timer**, pas le service).
-Expressions de calendrier : `daily`, `weekly`, `Mon *-*-* 08:00`, `*:0/15` (toutes les 15 minutes) ;
-`systemd-analyze calendar '*-*-* 02:30'` montre les prochaines échéances.
+Un commentaire est une ligne à part qui commence par `#` : après une valeur (`Persistent=true  # ...`), il
+fait partie de la valeur, et systemd ignore la ligne. Puis `systemctl daemon-reload`, `systemctl enable
+--now backup.timer` (le **timer**, pas le service). Expressions de calendrier : `daily`, `weekly`, `Mon
+*-*-* 08:00`, `*:0/15` (toutes les 15 minutes) ; `systemd-analyze calendar '*-*-* 23:45'` montre la
+prochaine échéance (`--iterations=5` les cinq prochaines).
 
-Les timers monotones comptent plutôt à partir d'un événement : `OnBootSec=5min` (après le démarrage),
+Les timers monotones comptent plutôt à partir d'un événement : `OnBootSec=90s` (après le démarrage),
 `OnActiveSec=` (après le démarrage du timer), `OnUnitActiveSec=1h` (une heure après le dernier démarrage du
-service) : ensemble, ils donnent « 5 minutes après le démarrage, puis toutes les heures ».
+service), `OnUnitInactiveSec=1h` (une heure après la dernière fin du service : pour un oneshot, presque la
+même chose). `OnBootSec=90s` avec `OnUnitActiveSec=1h` donne « 90 secondes après le démarrage, puis toutes
+les heures ».
 
 `systemctl list-timers` montre chaque timer, sa prochaine et sa dernière exécution ;
 `systemctl start backup.service` exécute la tâche maintenant (pour la tester) ;
 `journalctl -u backup.service` montre sa sortie.
+
+**Pour aller plus loin.** Pour regrouper les réveils de la machine, systemd peut démarrer un timer jusqu'à
+`AccuracySec=` après son heure (1 minute par défaut) : écrivez `AccuracySec=1s` dans `[Timer]` quand l'heure
+doit être exacte.
 """,
     "The journal": "Le journal",
     """
 
 `systemd-journald` collects the messages of the kernel, of the services (their standard output and
 errors), and of `syslog()` / `logger`. Each entry has fields: the unit, the program name
-(`SYSLOG_IDENTIFIER`), the PID, the **priority** (0 `emerg` ... 3 `err`, 4 `warning`, 6 `info`, 7
-`debug`).
+(`SYSLOG_IDENTIFIER`), the PID, the **priority** (0 `emerg` ... 3 `err`, 4 `warning`, 5 `notice`, 6
+`info`, 7 `debug`).
 
 | command | shows |
 |---------|-------|
@@ -1184,7 +1279,7 @@ errors), and of `syslog()` / `logger`. Each entry has fields: the unit, the prog
 | `journalctl -p err` | priority `err` and more urgent (`-p warning..err` a range) |
 | `journalctl -b` | since the last boot (`-b -1` the previous one, `--list-boots`) |
 | `journalctl --since "2026-11-12 08:00" --until "1 hour ago"` | a time window |
-| `journalctl -g 'disk.*full'` | messages matching a pattern |
+| `journalctl -g 'timeout.*backend'` | messages matching a pattern |
 | `journalctl -o cat` / `-o verbose` / `-o json` | the message only / every field / JSON |
 | `journalctl --disk-usage` | the space the journal takes |
 
@@ -1193,22 +1288,27 @@ it prints with a prefix: `<3>` for `err`, `<4>` for `warning`.
 
 The journal is kept in `/var/log/journal/` (persistent) or `/run/log/journal/` (lost at reboot),
 depending on `Storage=` and on the directory existing. Its limits are set in
-`/etc/systemd/journald.conf` or better in a drop-in `/etc/systemd/journald.conf.d/NAME.conf`:
+`/etc/systemd/journald.conf` or better in a drop-in `/etc/systemd/journald.conf.d/NAME.conf` (the
+directory may not exist yet: `mkdir -p /etc/systemd/journald.conf.d`):
 
 ```
 [Journal]
-SystemMaxUse=200M          # at most 200 MiB on the disk
-MaxRetentionSec=1month     # nothing older than a month
+# at most 200 MiB on the disk
+SystemMaxUse=200M
+# nothing older than three months
+MaxRetentionSec=3month
 ```
 
-then `systemctl restart systemd-journald`. `systemd-analyze cat-config systemd/journald.conf` shows the
+then `systemctl restart systemd-journald`. As in a unit, a comment is a line of its own: journald
+ignores a value followed by `# ...`. `systemd-analyze cat-config systemd/journald.conf` shows the
 configuration with its drop-ins. At start, journald logs the limits it uses:
-`journalctl -t systemd-journald -b | grep 'System Journal'`.
+`journalctl -t systemd-journald -b | grep 'System Journal'` (its `max` may be lower than
+`SystemMaxUse` when the disk is nearly full: journald also leaves free space, `SystemKeepFree=`).
 """: """
 
 `systemd-journald` recueille les messages du noyau, des services (leur sortie standard et leurs erreurs), et
 de `syslog()` / `logger`. Chaque entrée a des champs : l'unité, le nom du programme (`SYSLOG_IDENTIFIER`),
-le PID, la **priorité** (0 `emerg` ... 3 `err`, 4 `warning`, 6 `info`, 7 `debug`).
+le PID, la **priorité** (0 `emerg` ... 3 `err`, 4 `warning`, 5 `notice`, 6 `info`, 7 `debug`).
 
 | commande | montre |
 |---------|-------|
@@ -1218,26 +1318,32 @@ le PID, la **priorité** (0 `emerg` ... 3 `err`, 4 `warning`, 6 `info`, 7 `debug
 | `journalctl -p err` | la priorité `err` et les plus urgentes (`-p warning..err` un intervalle) |
 | `journalctl -b` | depuis le dernier démarrage (`-b -1` le précédent, `--list-boots`) |
 | `journalctl --since "2026-11-12 08:00" --until "1 hour ago"` | une fenêtre de temps |
-| `journalctl -g 'disk.*full'` | les messages qui correspondent à un motif |
+| `journalctl -g 'timeout.*backend'` | les messages qui correspondent à un motif |
 | `journalctl -o cat` / `-o verbose` / `-o json` | le message seul / tous les champs / JSON |
 | `journalctl --disk-usage` | la place que prend le journal |
 
-`logger -p user.warning -t montag "message"` écrit une entrée. Un service peut fixer la priorité d'une ligne
+`logger -p user.warning -t mytag "message"` écrit une entrée. Un service peut fixer la priorité d'une ligne
 qu'il affiche avec un préfixe : `<3>` pour `err`, `<4>` pour `warning`.
 
 Le journal est gardé dans `/var/log/journal/` (persistant) ou dans `/run/log/journal/` (perdu au
 redémarrage), selon `Storage=` et selon que le répertoire existe. Ses limites se fixent dans
-`/etc/systemd/journald.conf` ou mieux dans un drop-in `/etc/systemd/journald.conf.d/NOM.conf` :
+`/etc/systemd/journald.conf` ou mieux dans un drop-in `/etc/systemd/journald.conf.d/NOM.conf` (le
+répertoire n'existe peut-être pas encore : `mkdir -p /etc/systemd/journald.conf.d`) :
 
 ```
 [Journal]
-SystemMaxUse=200M          # au plus 200 Mio sur le disque
-MaxRetentionSec=1month     # rien de plus vieux qu'un mois
+# au plus 200 Mio sur le disque
+SystemMaxUse=200M
+# rien de plus vieux que trois mois
+MaxRetentionSec=3month
 ```
 
-puis `systemctl restart systemd-journald`. `systemd-analyze cat-config systemd/journald.conf` montre la
+puis `systemctl restart systemd-journald`. Comme dans une unité, un commentaire est une ligne à part :
+journald ignore une valeur suivie de `# ...`. `systemd-analyze cat-config systemd/journald.conf` montre la
 configuration avec ses drop-ins. Au démarrage, journald journalise les limites qu'il utilise :
-`journalctl -t systemd-journald -b | grep 'System Journal'`.
+`journalctl -t systemd-journald -b | grep 'System Journal'` (son `max` peut être plus bas que
+`SystemMaxUse` quand le disque est presque plein : journald laisse aussi de la place libre,
+`SystemKeepFree=`).
 """,
     "logrotate": "logrotate",
     """
@@ -1249,19 +1355,30 @@ starts a new one, compresses and deletes the old ones. One file per application 
 
 ```
 /var/log/app/*.log {
-    daily                 # or weekly, monthly; size 100M: when bigger
-    rotate 14             # keep 14 old files
-    compress              # gzip the old files
-    delaycompress         # ... but not the most recent one (the program may still write to it)
-    missingok             # no error if the log is missing
-    notifempty            # do not rotate an empty log
-    create 0640 app adm   # the new log: mode, owner, group
-    sharedscripts         # run the scripts once for all the files of the block
+    # or daily, weekly; size 100M: when bigger
+    monthly
+    # keep 12 old files
+    rotate 12
+    # gzip the old files
+    compress
+    # ... but not the most recent one (the program may still write to it)
+    delaycompress
+    # no error if the log is missing
+    missingok
+    # do not rotate an empty log
+    notifempty
+    # the new log: mode, owner, group
+    create 0640 app adm
+    # run the scripts once for all the files of the block
+    sharedscripts
     postrotate
-        systemctl reload app       # tell the program to reopen its file
+        # tell the program to reopen its file
+        systemctl reload app
     endscript
 }
 ```
+
+A comment is a line of its own: `rotate 12  # ...` is refused ("bad rotation count").
 
 A program that keeps its log open goes on writing into the renamed file until it reopens it: the
 `postrotate` script tells it (a signal, often `HUP`, or `systemctl reload`). `copytruncate` (copy, then
@@ -1278,19 +1395,30 @@ application dans `/etc/logrotate.d/` :
 
 ```
 /var/log/app/*.log {
-    daily                 # ou weekly, monthly ; size 100M : quand il est plus gros
-    rotate 14             # garder 14 anciens fichiers
-    compress              # compresser les anciens fichiers avec gzip
-    delaycompress         # ... mais pas le plus récent (le programme y écrit peut-être encore)
-    missingok             # pas d'erreur si le journal manque
-    notifempty            # ne pas faire tourner un journal vide
-    create 0640 app adm   # le nouveau journal : mode, propriétaire, groupe
-    sharedscripts         # lancer les scripts une seule fois pour tous les fichiers du bloc
+    # ou daily, weekly ; size 100M : quand il est plus gros
+    monthly
+    # garder 12 anciens fichiers
+    rotate 12
+    # compresser les anciens fichiers avec gzip
+    compress
+    # ... mais pas le plus récent (le programme y écrit peut-être encore)
+    delaycompress
+    # pas d'erreur si le journal manque
+    missingok
+    # ne pas faire tourner un journal vide
+    notifempty
+    # le nouveau journal : mode, propriétaire, groupe
+    create 0640 app adm
+    # lancer les scripts une seule fois pour tous les fichiers du bloc
+    sharedscripts
     postrotate
-        systemctl reload app       # dire au programme de rouvrir son fichier
+        # dire au programme de rouvrir son fichier
+        systemctl reload app
     endscript
 }
 ```
+
+Un commentaire est une ligne à part : `rotate 12  # ...` est refusé (« bad rotation count »).
 
 Un programme qui garde son journal ouvert continue d'écrire dans le fichier renommé jusqu'à ce qu'il le
 rouvre : le script `postrotate` le lui dit (un signal, souvent `HUP`, ou `systemctl reload`).
@@ -1375,12 +1503,16 @@ bouton d'évaluation pour voir votre progression.
 **For the instructor.** Each question ends with its solution, computed for the values of this
 project. The state `final` applies every part and the bonus, fills the form and waits a minute (the
 job of every minute, the first run of the monotonic timer); `solve_part1` to `solve_part5` and
-`solve_bonus` do it one part at a time.
+`solve_bonus` do it one part at a time. The bonus builds on parts 3 and 5 (it changes `report.timer`
+and the logrotate file of the shop): `solve_bonus` writes those files whole, so it fills parts 3 and 5
+too.
 """: """
 **Pour l'enseignant.** Chaque question se termine par sa solution, calculée pour les valeurs de ce projet.
 L'état `final` applique toutes les parties et le bonus, remplit le formulaire et attend une minute (la tâche
 de chaque minute, la première exécution du timer monotone) ; `solve_part1` à `solve_part5` et `solve_bonus`
-le font une partie à la fois.
+le font une partie à la fois. Le bonus s'appuie sur les parties 3 et 5 (il modifie `report.timer` et le
+fichier logrotate de la boutique) : `solve_bonus` écrit ces fichiers en entier, et remplit donc aussi les
+parties 3 et 5.
 """,
     "Part 1 - cron": "Partie 1 - cron",
     "Repeated tasks with cron": "Des tâches répétées avec cron",
@@ -1567,6 +1699,7 @@ journald.
 journalctl -u payment -p err
 journalctl -p warning -g 'disk almost full'     # the identifier is shown before the PID
 journalctl -u sync-job -o cat | grep -c 'sync done'
+mkdir -p /etc/systemd/journald.conf.d
 printf '[Journal]\\nSystemMaxUse={max_use}\\nMaxRetentionSec={retention}\\n' > {dropin}
 systemctl restart systemd-journald
 journalctl -t systemd-journald -b | grep 'System Journal'
@@ -1578,6 +1711,7 @@ journalctl -t systemd-journald -b | grep 'System Journal'
 journalctl -u payment -p err
 journalctl -p warning -g 'disk almost full'     # l'identifiant est affiché avant le PID
 journalctl -u sync-job -o cat | grep -c 'sync done'
+mkdir -p /etc/systemd/journald.conf.d
 printf '[Journal]\\nSystemMaxUse={max_use}\\nMaxRetentionSec={retention}\\n' > {dropin}
 systemctl restart systemd-journald
 journalctl -t systemd-journald -b | grep 'System Journal'
@@ -1609,13 +1743,15 @@ Section @@ref:logrotate@@. On `logs`, the daemon `shopd` writes its logs in `{di
 `error.log`). Write `{conf}` so that every `.log` file of that directory is rotated **{frequency}**,
 **{count}** old files are kept, the old files are compressed (except the most recent one), a missing
 or empty log is no problem, and the new log is created with the mode `0640`, the owner `{user}` and
-the group `adm`. Check it with `logrotate -d`.
+the group `adm` (without `dateext`: the old files are numbered `.1`, `.2.gz`...). Check it with
+`logrotate -d`.
 """: """
 Section @@ref:logrotate@@. Sur `logs`, le démon `shopd` écrit ses journaux dans `{dir}` (`shop.log`,
 `error.log`). Écrivez `{conf}` pour que chaque fichier `.log` de ce répertoire tourne avec la fréquence
 **{frequency}**, que **{count}** anciens fichiers soient gardés, que les anciens fichiers soient compressés
 (sauf le plus récent), qu'un journal manquant ou vide ne pose pas de problème, et que le nouveau journal
-soit créé avec le mode `0640`, le propriétaire `{user}` et le groupe `adm`. Vérifiez-le avec `logrotate -d`.
+soit créé avec le mode `0640`, le propriétaire `{user}` et le groupe `adm` (sans `dateext` : les anciens
+fichiers sont numérotés `.1`, `.2.gz`...). Vérifiez-le avec `logrotate -d`.
 """,
     """
 **Solution.** `{conf}`:

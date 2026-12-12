@@ -6,9 +6,12 @@ The archives of tests/mock_data/linux-users/lab/ were recorded on s12 (2026-11-2
 images): an untouched project, each part alone (``solve_part1`` to ``solve_part6``, ``solve_bonus``),
 and the reference solution.  An alternative solution (adduser, passwd -l, gpasswd, symbolic chmod,
 umask in .bashrc, setfacl ...:rx) was checked live the same day: every machine-graded element.
+The live captures untouched.json / final.json of the same directory were recorded on x02 on 2026-12-12,
+after the review of that day (TestReplay).
 """
 import json
 import random
+import re
 
 import pytest
 
@@ -162,9 +165,10 @@ class TestRealEvaluations:
         assert h.by_part(grade) == dict(ZERO, **{part: PARTS[part]})
 
     def test_bonus_alone(self, lab, tmp_pub_dir):
-        # the bonus applies the ACL of part 6 first; its sudoers file satisfies the files element of part 3
+        # the bonus applies the ACL of part 6 first (its default ACL builds on it); its sudoers file is not
+        # one of part 3 (sudoers_files is gated on part 3's own rules since the review of 2026-12-12)
         grade, _ = h.replay(lab, FILE, 'solve_bonus')
-        assert h.by_part(grade) == dict(ZERO, part3=2, part6=6, bonus=4)
+        assert h.by_part(grade) == dict(ZERO, part6=6, bonus=4)
 
     def test_typed_answers_count(self, lab, tmp_pub_dir):
         grade, _ = h.replay(lab, FILE, 'final', answers=False)
@@ -188,6 +192,48 @@ class TestRealEvaluations:
         grade, _ = h.replay(lab, FILE, 'final', mutate=h.mutate_when(h.on(machine, needle), change))
         assert set(h.missing(grade)) == lost
 
+    def test_full_admin_through_the_group_sudo(self, lab, tmp_pub_dir):
+        # a direct rule "opslead ALL=(ALL:ALL) ALL": sudo -l is the same, id -nG lists the private group only
+        grade, _ = h.replay(lab, FILE, 'final', mutate=h.mutate_when(
+            h.on('gateway', 'sudo -l -U'), lambda r: (r[0].replace('opslead sudo\n', 'opslead\n'), r[1])))
+        assert h.missing(grade) == ['full_admin']
+
+    @staticmethod
+    def _bad_mode(name):
+        # what visudo -f leaves (a new file in 0640, sudo 1.9.16) and what visudo -c then says
+        def change(r):
+            out = r[0].replace(f'440 {name}\n', f'640 {name}\n')
+            out = out.replace(f'/etc/sudoers.d/{name}: parsed OK',
+                              f'/etc/sudoers.d/{name}: bad permissions, should be mode 0440')
+            return out.replace('===SRE-CMD-RC visudo 0', '===SRE-CMD-RC visudo 1'), r[1]
+        return change
+
+    def test_a_bonus_file_in_0640_takes_nothing_from_part3(self, lab, tmp_pub_dir):
+        grade, _ = h.replay(lab, FILE, 'final', mutate=h.mutate_when(h.on('gateway', 'sudo -l -U'),
+                                                                     self._bad_mode('docwriter')))
+        assert h.missing(grade) == []
+
+    def test_a_part3_file_in_0640(self, lab, tmp_pub_dir):
+        grade, _ = h.replay(lab, FILE, 'final', mutate=h.mutate_when(h.on('gateway', 'sudo -l -U'),
+                                                                     self._bad_mode('webops')))
+        assert h.missing(grade) == ['sudoers_files']
+
+    def test_auditor_in_finance_instead_of_an_acl(self, lab, tmp_pub_dir):
+        # the auditor reads through the group finance (forbidden): no ACL entry of the auditor
+        grade, _ = h.replay(lab, FILE, 'final', mutate=h.mutate_when(
+            h.on('fileserver', 'stat -c'), lambda r: (re.sub(r'(?m)^user:auditor:.*\n', '', r[0]), r[1])))
+        assert h.missing(grade) == ['acl_entries', 'auditor_reads', 'owner_kept']
+
+    @pytest.mark.parametrize('typed, lost', [('750', []), ('0750', []), (' 0750 ', []), ('755', ['answer_octal'])])
+    def test_octal_answer(self, lab, tmp_pub_dir, typed, lost):
+        raw = h.archive('linux-users', 'final')
+        grade, data = h.replay(lab, FILE, 'final')
+        key = next(k for k, v in raw['answers'].items() if isinstance(v, str) and '"octal"' in v)
+        answers = dict(raw['answers'], **{key: json.dumps(dict(json.loads(raw['answers'][key]), octal=typed))})
+        recorded = {(m, c): tuple(r) for (m, _s), cmds in raw['tests'].items() for (c, _t), r in cmds.items()}
+        grade = h.run(lab, FILE, data, answers, lambda m, c: recorded[(m, c)])
+        assert h.missing(grade) == lost
+
     def test_access_of_the_outsider(self, lab, tmp_pub_dir):
         grade, data = h.replay(lab, FILE, 'final')
         report = f'{lab.REPORTS}/{data.report_names[0]}'
@@ -204,3 +250,23 @@ class TestRealEvaluations:
         recorded = {(m, c): tuple(r) for (m, _s), cmds in raw['tests'].items() for (c, _t), r in cmds.items()}
         grade = h.run(lab, FILE, data, answers, lambda m, c: recorded[(m, c)])
         assert h.missing(grade) == ['answer_scheme']
+
+
+class TestReplay:
+    """The live captures of x02 (2026-12-12, sysreseval/base13:1.38, Kathara on Docker), recorded by the
+    review's live_review.py --mock-dir after its changes: tests/mock_data/linux-users/untouched.json and
+    final.json (the project's data, the outputs the grader read, the answers by question hash, the total)."""
+
+    def test_untouched(self, lab, tmp_pub_dir):
+        grade, _, captured = h.replay_capture(lab, FILE, 'untouched', answers=False)
+        assert h.totals(grade) == (0, TOTAL, 0) and tuple(captured['total']) == (0, 0)
+
+    def test_final(self, lab, tmp_pub_dir):
+        grade, _, captured = h.replay_capture(lab, FILE, 'final')
+        assert h.missing(grade) == [] and h.by_part(grade) == PARTS
+        assert h.totals(grade) == (TOTAL, TOTAL, BONUS) and tuple(captured['total']) == (TOTAL, BONUS)
+
+    def test_final_without_the_forms(self, lab, tmp_pub_dir):
+        grade, _, _ = h.replay_capture(lab, FILE, 'final', answers=False)
+        assert set(h.missing(grade)) == set(FORMS)
+        assert h.totals(grade) == (TOTAL - sum(FORMS.values()), TOTAL, BONUS)

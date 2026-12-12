@@ -2,9 +2,12 @@
 the programs and units written at start, the state operations, the grading contract, the texts, and the
 replay of real evaluations.
 
-The archives of tests/mock_data/linux-processes/lab/ were recorded on s12 (2026-11-29, init13 1.38 test
-image): an untouched project, each part alone (``solve_part1`` to ``solve_part5``, ``solve_bonus``) and
-the reference solution.  Facts measured there: ``systemctl mask`` refuses a unit whose file is in
+The archives of tests/mock_data/linux-processes/lab/ were recorded on x03 (2026-12-12, Kathara on Docker,
+sysreseval/init13:1.38, after the review of that day): an untouched project, each part alone
+(``solve_part1`` to ``solve_part5``, ``solve_bonus``) and the reference solution; untouched.json and
+final.json are the captures of live_review.py --mock-dir of the same run.  The first archives (s12,
+2026-11-29, a test image) were replaced because the evaluation got a fourth step (the service a kill -9
+left dead is started again).  Facts measured on s12: ``systemctl mask`` refuses a unit whose file is in
 /etc/systemd/system (the telemetry unit is written in /usr/lib/systemd/system), NoNewPrivileges /
 ProtectSystem=strict / PrivateTmp work in the privileged machines, a script shows under its own name in
 ps and ss.  An alternative solution (pidof, pkill -HUP, stop + disable, Restart=always, a quoted
@@ -77,6 +80,12 @@ class TestStates:
         assert any(f'pgrep -o -x {lab.CONFD} > {lab.CONFD_PIDFILE}' in c for c in h.commands(ops, 3, 'proc'))
         for m in lab.MACHINES:
             assert any('isc-dhcp-server' in c for c in h.commands(ops, 1, m))
+            # after systemd has booted: masked, and only its own failure cleared (not the unit of question 3)
+            step3 = h.commands(ops, 3, m)
+            assert step3.index(lab.WAIT_FOR_SYSTEMD_CMD) < next(i for i, c in enumerate(step3) if 'mask' in c)
+            assert any('systemctl mask isc-dhcp-server' in c and 'systemctl reset-failed isc-dhcp-server' in c
+                       for c in step3)
+            assert not any(re.search(r'reset-failed(;| *$)', c) for c in step3)
 
     def test_final_uses_the_dropin(self, lab, data, tmp_pub_dir):
         ops = h.state_ops(h.net_scheme(lab, FILE, data), 'final')
@@ -100,13 +109,40 @@ class TestGrading:
         assert any('kill -9' in c for c, _ in steps[2]) and not any('kill -9' in c for c, _ in steps[1])
         assert any(c.startswith('sleep 5;') for c, _ in steps[3])
 
+    def test_the_service_left_dead_is_started_again(self, lab, data, tmp_pub_dir):
+        # step 4, registered on every pass (run() checks it), and only for a service a signal killed
+        grade = h.run(lab, FILE, data, {}, lambda m, c: None)
+        restore = [c for (m, s), cmds in grade.get_tests().items() for c, _ in cmds if (m, s) == ('app', 4)]
+        assert len(restore) == 1 and grade.max_step == 4
+        assert 'Result --value inventory)" = signal' in restore[0] and 'systemctl start inventory' in restore[0]
+
+    def test_a_path_is_accepted_for_the_program_and_the_parent(self, lab, data, tmp_pub_dir):
+        grade = h.run(lab, FILE, data, {}, lambda m, c: None)
+        answers = grade.get_cheat_answers('final')
+        q1 = h.json.loads(answers['a1ebb28f3e0bf1c5'])
+        q1.update(program=f'/usr/local/bin/{data.listener}', parent=f'/usr/local/bin/{data.parent}')
+        answers['a1ebb28f3e0bf1c5'] = h.json.dumps(q1)
+        grade = h.run(lab, FILE, data, answers, lambda m, c: None)
+        assert h.by_part(grade)['part1'] == PARTS['part1']
+
     def test_texts(self, lab, data, tmp_pub_dir):
         grade = h.run(lab, FILE, data, {}, lambda m, c: None, instructor_mode=True)
         ns = h.net_scheme(lab, FILE, data, instructor_mode=True)
         assert h.text_problems(grade, ns) == []
         assert h.questions_without_solution(grade) == []
         sections = [s.tag for s in h.resolve_informations(ns.informations)[1].sections('en')]
-        assert sections == ['processes', 'signals', 'priority', 'systemd', 'unit', 'dropin', 'debug', 'ref']
+        assert sections == ['processes', 'signals', 'priority', 'systemd', 'unit', 'dropin', 'debug', 'further',
+                            'ref']
+
+    def test_course_examples(self, lab, data, tmp_pub_dir):
+        # every comment of a unit file on a line of its own (a trailing one becomes part of the value), and
+        # examples that are not the answers of parts 4 and 5
+        ns = h.net_scheme(lab, FILE, data)
+        course = h.text(h.resolve_informations(ns.informations)[0])
+        for block in re.findall(r'```\n(\[(?:Unit|Service)\].*?)```', course, flags=re.S):
+            assert not [line for line in block.splitlines() if '#' in line and not line.startswith('#')]
+        for answer in ('inventory', 'report-gen', 'StateDirectory=report', 'PORT=', 'renice -n 10'):
+            assert answer not in course
 
     def test_no_solution_for_students(self, lab, data, tmp_pub_dir):
         grade = h.run(lab, FILE, data, {}, lambda m, c: None)
@@ -135,7 +171,7 @@ class TestGrading:
 
 
 class TestRealEvaluations:
-    """What running projects really answered (s12, 2026-11-29)."""
+    """What running projects really answered (x03, 2026-12-12)."""
 
     def test_untouched(self, lab, tmp_pub_dir):
         assert h.totals(h.replay(lab, FILE, 'initial')[0]) == (0, TOTAL, 0)
@@ -167,6 +203,11 @@ class TestRealEvaluations:
          {'unit_port', 'hardened'}),
         ('legacy', 'date +%s', lambda r: (r[0].replace('===SRE-CMD age\n', '===SRE-CMD age\n9'), r[1]),
          {'heartbeat', 'dropin'}),
+        # the wrong program of the vendor unit made to run the right one through a link: refused
+        ('legacy', 'date +%s', lambda r: (r[0].replace('/usr/local/bin/report-gen ', '/usr/local/bin/report-generator '),
+                                          r[1]), {'right_program'}),
+        # what the restart of step 4 answers is not graded
+        ('app', 'Result --value inventory', lambda r: ('', 1), set()),
     ])
     def test_each_element_on_its_output(self, lab, tmp_pub_dir, machine, needle, change, lost):
         raw = h.archive('linux-processes', 'final')
@@ -183,3 +224,21 @@ class TestRealEvaluations:
             h.on('legacy', 'date +%s'), lambda r: (re.sub(r'[0-9a-f]{64}  /usr/lib', '0' * 64 + '  /usr/lib', r[0]),
                                                    r[1])))
         assert h.missing(grade) == ['dropin']
+
+
+class TestReplay:
+    """The captures of live_review.py --mock-dir of the same run (tests/mock_data/linux-processes/<kind>.json)."""
+
+    def test_untouched(self, lab, tmp_pub_dir):
+        grade, _, captured = h.replay_capture(lab, FILE, 'untouched')
+        assert h.totals(grade) == (0, TOTAL, 0) and tuple(captured['total']) == (0, 0)
+
+    def test_final(self, lab, tmp_pub_dir):
+        grade, _, captured = h.replay_capture(lab, FILE, 'final')
+        assert h.missing(grade) == [] and h.totals(grade) == (TOTAL, TOTAL, BONUS)
+        assert tuple(captured['total']) == (TOTAL, BONUS)
+
+    def test_final_without_the_forms(self, lab, tmp_pub_dir):
+        grade, _, _ = h.replay_capture(lab, FILE, 'final', answers=False)
+        assert h.missing(grade) == sorted(t for t in (str(e.title) for e in grade.get_grade_list())
+                                          if t.startswith('answer_'))

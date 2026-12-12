@@ -1,0 +1,70 @@
+{
+ "answers": {
+  "auto_eval_count": 0
+ },
+ "data": "{\"__type__\": \"srelab.Data\", \"data\": {\"listener\": \"stockd\", \"listener_user\": \"stock\", \"listener_port\": 24335, \"parent\": \"dispatchd\", \"child\": \"dispatch-wrk\", \"cmdline_agent\": \"sync-agent\", \"cmdline_token\": \"tk-480cc5958b\", \"env_agent\": \"metrics-agent\", \"env_token\": \"cc968f2b6f354b21\", \"rogue\": \"kworker-upd\", \"confd_level\": 7, \"failing\": \"cache-warmup\", \"inventory_port\": 18384, \"inventory_build\": \"b5826-ef0509\", \"ips\": {\"proc\": \"10.211.76.3/24\", \"web\": \"10.211.76.38/24\", \"app\": \"10.211.76.117/24\", \"legacy\": \"10.211.76.44/24\"}, \"nets\": {\"lan\": \"10.211.76.0/24\"}, \"ips6\": {}, \"nets6\": {}, \"macs\": {}, \"__current_srelab_file\": \"/var/tmp/sre-stage-review-linux-processes/lab/sre/_DRAFT_misc/linux-processes.py\"}}",
+ "outputs": {
+  "app 1": {
+   "echo '===SRE-CMD user'; ( ps -o user= -p $(systemctl show -p MainPID --value inventory) ) 2>&1; echo \"===SRE-CMD-RC user $?\"; echo '===SRE-CMD http'; ( curl -s -m 5 http://127.0.0.1:18384/ ) 2>&1; echo \"===SRE-CMD-RC http $?\"": [
+    "===SRE-CMD user\nerror: process ID out of range\n\nUsage:\n ps [options]\n\n Try 'ps --help <simple|list|output|threads|misc|all>'\n  or 'ps --help <s|l|o|t|m|a>'\n for additional help text.\n\nFor more details see ps(1).\n===SRE-CMD-RC user 1\n===SRE-CMD http\n===SRE-CMD-RC http 7\n",
+    0
+   ],
+   "echo '===SRE-UNIT inventory.service'; systemctl show inventory.service -p ActiveState -p SubState -p UnitFileState -p LoadState -p MainPID -p User -p Restart -p Environment -p NoNewPrivileges -p ProtectSystem -p PrivateTmp -p NRestarts -p FragmentPath -p DropInPaths 2>&1; true": [
+    "===SRE-UNIT inventory.service\nRestart=no\nMainPID=0\nNRestarts=0\nEnvironment=\nUser=\nPrivateTmp=no\nProtectSystem=no\nNoNewPrivileges=no\nLoadState=not-found\nActiveState=inactive\nSubState=dead\nFragmentPath=\nDropInPaths=\nUnitFileState=\n",
+    0
+   ]
+  },
+  "app 2": {
+   "pid=$(systemctl show -p MainPID --value inventory); if [ \"${pid:-0}\" -gt 0 ]; then kill -9 $pid; fi; echo killed=$pid": [
+    "killed=0\n",
+    0
+   ]
+  },
+  "app 3": {
+   "sleep 5; echo '===SRE-UNIT inventory.service'; systemctl show inventory.service -p ActiveState -p SubState -p UnitFileState -p LoadState -p MainPID -p User -p Restart -p Environment -p NoNewPrivileges -p ProtectSystem -p PrivateTmp -p NRestarts -p FragmentPath -p DropInPaths 2>&1; true": [
+    "===SRE-UNIT inventory.service\nRestart=no\nMainPID=0\nNRestarts=0\nEnvironment=\nUser=\nPrivateTmp=no\nProtectSystem=no\nNoNewPrivileges=no\nLoadState=not-found\nActiveState=inactive\nSubState=dead\nFragmentPath=\nDropInPaths=\nUnitFileState=\n",
+    0
+   ]
+  },
+  "app 4": {
+   "if ! systemctl is-active -q inventory && [ \"$(systemctl show -p Result --value inventory)\" = signal ]; then systemctl reset-failed inventory; systemctl start inventory; fi; echo restored": [
+    "restored\n",
+    0
+   ]
+  },
+  "legacy 1": {
+   "echo '===SRE-CMD age'; ( echo $(( $(date +%s) - $(stat -c %Y /var/lib/report/heartbeat) )) ) 2>&1; echo \"===SRE-CMD-RC age $?\"; echo '===SRE-CMD cmdline'; ( tr '\\0' ' ' < /proc/$(systemctl show -p MainPID --value report)/cmdline ) 2>&1; echo \"===SRE-CMD-RC cmdline $?\"; echo '===SRE-CMD vendor'; ( sha256sum /usr/lib/systemd/system/report.service ) 2>&1; echo \"===SRE-CMD-RC vendor $?\"": [
+    "===SRE-CMD age\nstat: cannot statx '/var/lib/report/heartbeat': No such file or directory\n/bin/sh: 1: arithmetic expression: expecting primary: \" 1797103584 -  \"\n===SRE-CMD-RC age 2\n===SRE-CMD cmdline\n/bin/sh: 1: cannot open /proc/0/cmdline: No such file\n===SRE-CMD-RC cmdline 2\n===SRE-CMD vendor\n2bd9399024abf69583d1d24f4d5cb3bfbff34ffcd6f04cdd7df692671d39e002  /usr/lib/systemd/system/report.service\n===SRE-CMD-RC vendor 0\n",
+    0
+   ],
+   "echo '===SRE-UNIT report.service'; systemctl show report.service -p ActiveState -p SubState -p UnitFileState -p LoadState -p MainPID -p User -p Restart -p Environment -p NoNewPrivileges -p ProtectSystem -p PrivateTmp -p NRestarts -p FragmentPath -p DropInPaths 2>&1; true": [
+    "===SRE-UNIT report.service\nRestart=on-failure\nMainPID=0\nNRestarts=0\nEnvironment=\nUser=\nPrivateTmp=no\nProtectSystem=no\nNoNewPrivileges=no\nLoadState=loaded\nActiveState=activating\nSubState=auto-restart\nFragmentPath=/usr/lib/systemd/system/report.service\nDropInPaths=\nUnitFileState=enabled\n",
+    0
+   ]
+  },
+  "proc 1": {
+   "echo '===SRE-CMD status'; ( cat /run/confd.status ) 2>&1; echo \"===SRE-CMD-RC status $?\"; echo '===SRE-CMD pid'; ( cat /var/lib/sre-confd/pid ) 2>&1; echo \"===SRE-CMD-RC pid $?\"": [
+    "===SRE-CMD status\npid=382 level=1 loaded=1797103581\n===SRE-CMD-RC status 0\n===SRE-CMD pid\n382\n===SRE-CMD-RC pid 0\n",
+    0
+   ],
+   "ps -eo pid=,ppid=,user:32=,ni=,stat=,comm:32=,args=": [
+    "      1       0 root                               0 Ss   systemd                          /sbin/init\n     40       1 root                               0 Ss   systemd-journal                  /usr/lib/systemd/systemd-journald\n     58       1 root                               0 Ss   systemd-userdbd                  /usr/lib/systemd/systemd-userdbd\n     85      58 root                               0 S    systemd-userwor                  systemd-userwork: waiting...\n     86      58 root                               0 S    systemd-userwor                  systemd-userwork: waiting...\n     87      58 root                               0 S    systemd-userwor                  systemd-userwork: waiting...\n    118       1 root                               0 Ss   systemd-udevd                    /usr/lib/systemd/systemd-udevd\n    217       1 messagebus                         0 Ss   dbus-daemon                      /usr/bin/dbus-daemon --system --address=systemd: --nofork --nopidfile --systemd-activation --syslog-only\n    221       1 root                               0 Ssl  rsyslogd                         /usr/sbin/rsyslogd -n -iNONE\n    222       1 root                               0 Ss   systemd-logind                   /usr/lib/systemd/systemd-logind\n    298       1 root                               0 Ss+  agetty                           /sbin/agetty -o -- \\u --noreset --noclear --keep-baud 115200,57600,38400,9600 - xterm\n    358       1 stock                              0 Ss   stockd                           /usr/bin/python3 /usr/local/bin/stockd\n    361       1 root                               0 Ss   dispatchd                        /bin/bash /usr/local/bin/dispatchd\n    363     361 root                               0 S    dispatch-wrk                     /bin/bash /usr/local/bin/dispatch-wrk\n    365       1 root                               0 Ss   sync-agent                       /bin/bash /usr/local/bin/sync-agent --server backup.example.org --token tk-480cc5958b --interval 60\n    366     363 root                               0 S    sleep                            sleep 30\n    368     365 root                               0 S    sleep                            sleep 30\n    370       1 root                               0 Ss   metrics-agent                    /bin/bash /usr/local/bin/metrics-agent\n    373     370 root                               0 S    sleep                            sleep 30\n    374       1 root                               0 Ss   kworker-upd                      /bin/bash /usr/local/bin/kworker-upd\n    376     374 root                               0 S    sleep                            sleep 5\n    378       1 root                               0 Ss   batch-report                     /bin/bash /usr/local/bin/batch-report\n    380     378 root                               0 S    sleep                            sleep 30\n    382       1 root                               0 Ss   confd                            /bin/bash /usr/local/bin/confd\n    428     382 root                               0 S    sleep                            sleep 2\n    429       0 root                               0 Ss   python3                          python3 /usr/local/sbin/exetests.py\n    435     429 root                               0 S    sh                               /bin/sh -c ps -eo pid=,ppid=,user:32=,ni=,stat=,comm:32=,args=\n    436     435 root                               0 R    ps                               ps -eo pid=,ppid=,user:32=,ni=,stat=,comm:32=,args=\n",
+    0
+   ]
+  },
+  "web 1": {
+   "curl -s -m 5 -o /dev/null -D - http://127.0.0.1/ | grep -i '^server:'": [
+    "Server: Apache/2.4.71 (Debian)\r\n",
+    0
+   ],
+   "echo '===SRE-UNIT nginx.service'; systemctl show nginx.service -p ActiveState -p SubState -p UnitFileState -p LoadState -p MainPID -p User -p Restart -p Environment -p NoNewPrivileges -p ProtectSystem -p PrivateTmp -p NRestarts -p FragmentPath -p DropInPaths 2>&1; echo '===SRE-UNIT apache2.service'; systemctl show apache2.service -p ActiveState -p SubState -p UnitFileState -p LoadState -p MainPID -p User -p Restart -p Environment -p NoNewPrivileges -p ProtectSystem -p PrivateTmp -p NRestarts -p FragmentPath -p DropInPaths 2>&1; echo '===SRE-UNIT telemetry.service'; systemctl show telemetry.service -p ActiveState -p SubState -p UnitFileState -p LoadState -p MainPID -p User -p Restart -p Environment -p NoNewPrivileges -p ProtectSystem -p PrivateTmp -p NRestarts -p FragmentPath -p DropInPaths 2>&1; true": [
+    "===SRE-UNIT nginx.service\nRestart=no\nMainPID=0\nNRestarts=0\nEnvironment=CONFFILE=/etc/nginx/nginx.conf\nUser=\nPrivateTmp=no\nProtectSystem=no\nNoNewPrivileges=no\nLoadState=loaded\nActiveState=inactive\nSubState=dead\nFragmentPath=/usr/lib/systemd/system/nginx.service\nDropInPaths=\nUnitFileState=disabled\n===SRE-UNIT apache2.service\nRestart=on-abort\nMainPID=577\nNRestarts=0\nEnvironment=APACHE_STARTED_BY_SYSTEMD=true\nUser=\nPrivateTmp=yes\nProtectSystem=no\nNoNewPrivileges=no\nLoadState=loaded\nActiveState=active\nSubState=running\nFragmentPath=/usr/lib/systemd/system/apache2.service\nDropInPaths=\nUnitFileState=enabled\n===SRE-UNIT telemetry.service\nRestart=no\nMainPID=345\nNRestarts=0\nEnvironment=\nUser=\nPrivateTmp=no\nProtectSystem=no\nNoNewPrivileges=no\nLoadState=loaded\nActiveState=active\nSubState=running\nFragmentPath=/usr/lib/systemd/system/telemetry.service\nDropInPaths=\nUnitFileState=enabled\n",
+    0
+   ]
+  }
+ },
+ "total": [
+  0.0,
+  0.0
+ ]
+}

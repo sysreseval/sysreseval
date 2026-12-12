@@ -10,6 +10,10 @@ Facts measured there: ``systemctl show`` prints TimersMonotonic once per trigger
 was once not run in the next minute (the solution installs the tables first).  An alternative solution
 (minute lists, a copied weekly script, ``at -t``, OnCalendar without seconds, OnBootSec, ``14 days``,
 copytruncate, ``systemctl kill -s HUP``) got every machine-graded element.
+
+The review of 2026-12-12 changed the grading only (no command): TestReviewedGrading proves each change on the
+outputs of the final archive, and TestReplay replays the live captures of x04 (tests/mock_data/linux-scheduling/
+untouched.json, final.json) made with the lab as it left it.
 """
 import random
 import re
@@ -185,3 +189,112 @@ class TestRealEvaluations:
             return (out.replace('/etc/cron.weekly/rotate-reports\n', ''), result[1])
         grade, _ = h.replay(lab, FILE, 'final', mutate=h.mutate_when(h.on('cron', 'crontab -l -u dbadmin'), no_script))
         assert h.missing(grade) == ['weekly']
+
+
+SCRIPT_CONTENT = '/usr/local/bin/rotate-reports.sh\n#!/bin/sh\necho "rotate-reports: done"\n'
+MONITOR_LINE = '* * * * * date >> /var/log/heartbeat/monitor.log\n'
+
+
+def _on_final(lab, machine, needle, change):
+    grade, _ = h.replay(lab, FILE, 'final', mutate=h.mutate_when(h.on(machine, needle), change))
+    return set(h.missing(grade))
+
+
+def _text(change):
+    """A change of the output only, the status kept."""
+    return lambda result: (change(result[0]), result[1])
+
+
+class TestReviewedGrading:
+    """The grading as the review of 2026-12-12 left it, on the outputs of the final archive changed one at a
+    time (the commands, hence the older archives, are those of before)."""
+
+    def test_weekly_refuses_an_empty_script(self, lab, tmp_pub_dir):
+        # an empty executable /etc/cron.weekly/rotate-reports: run-parts lists it, readlink -f gives its own path
+        empty = _text(lambda out: out.replace(SCRIPT_CONTENT, '/etc/cron.weekly/rotate-reports\n'))
+        assert _on_final(lab, 'cron', 'crontab -l -u dbadmin', empty) == {'weekly'}
+
+    @pytest.mark.parametrize('replacement', [
+        '/etc/cron.weekly/rotate-reports\n#!/bin/sh\n/usr/local/bin/rotate-reports.sh\n',   # a wrapper calling it
+        '/etc/cron.weekly/rotate-reports\n#!/bin/sh\necho "rotate-reports: done"\n',       # a copy of it
+    ])
+    def test_weekly_accepts_a_wrapper_or_a_copy(self, lab, tmp_pub_dir, replacement):
+        other = _text(lambda out: out.replace(SCRIPT_CONTENT, replacement))
+        assert _on_final(lab, 'cron', 'crontab -l -u dbadmin', other) == set()
+
+    def test_every_minute_needs_an_entry(self, lab, tmp_pub_dir):
+        # the heartbeat written once by hand (fresh, by monitor) but no entry in any table
+        manual = _text(lambda out: out.replace(MONITOR_LINE, 'no crontab for monitor\n'))
+        assert _on_final(lab, 'cron', 'crontab -l -u dbadmin', manual) == {'every_minute'}
+        hourly = _text(lambda out: out.replace(MONITOR_LINE, MONITOR_LINE.replace('* * * * *', '0 * * * *')))
+        assert _on_final(lab, 'cron', 'crontab -l -u dbadmin', hourly) == {'every_minute'}
+
+    def test_every_minute_in_cron_d_as_monitor(self, lab, tmp_pub_dir):
+        def moved(out):
+            out = out.replace(MONITOR_LINE, 'no crontab for monitor\n')
+            return out.replace('===SRE-CMD crond\n',
+                               '===SRE-CMD crond\n* * * * * monitor date >> /var/log/heartbeat/monitor.log\n')
+        assert _on_final(lab, 'cron', 'crontab -l -u dbadmin', _text(moved)) == set()
+
+    @pytest.mark.parametrize('fields', ['* 1 * *', '* * 6 *', '* * * 1'])
+    def test_cron_d_checks_every_field(self, lab, tmp_pub_dir, fields):
+        # only the 1st of the month, only in June, only on Mondays
+        line = re.compile(r'^(\*/\d+) \* \* \* \* root /usr/local/bin/cleanup-tmp$', re.M)
+        narrow = _text(lambda out: line.sub(rf'\1 {fields} root /usr/local/bin/cleanup-tmp', out))
+        assert _on_final(lab, 'cron', 'crontab -l -u dbadmin', narrow) == {'cron_d'}
+
+    def test_unwanted_removed_needs_atd(self, lab, tmp_pub_dir):
+        # untouched, the unwanted job never queued (an `at` refused at start): atd stopped, nothing scores
+        no_job = _text(lambda out: '')
+        grade, _ = h.replay(lab, FILE, 'initial', mutate=h.mutate_when(h.on('cron', 'atq;'), no_job))
+        assert h.totals(grade) == (0, TOTAL, 0)
+        stopped = _text(lambda out: re.sub(r'(===SRE-UNIT atd.service\n(?:.*\n)*?)ActiveState=active',
+                                           r'\1ActiveState=inactive', out))
+        assert _on_final(lab, 'cron', 'systemctl show cron.service', stopped) == {'atd_running', 'unwanted_removed'}
+
+    def test_cleanup_timer_after_each_end(self, lab, tmp_pub_dir):
+        inactive = _text(lambda out: out.replace('OnUnitActiveUSec=', 'OnUnitInactiveUSec='))
+        assert _on_final(lab, 'timers', 'systemctl show report.timer', inactive) == set()
+        boot = _text(lambda out: out.replace('OnUnitActiveUSec=', 'OnBootUSec='))
+        assert _on_final(lab, 'timers', 'systemctl show report.timer', boot) == {'cleanup_timer'}
+
+    @pytest.mark.parametrize('shown, lost', [
+        ('max 16M,', set()),            # journald kept free space: below the limit asked
+        ('max 79.9M,', set()),
+        ('max 80.1M,', {'journal_restarted'}),
+        ('max 705.1M,', {'journal_restarted'}),   # not restarted: the default limit of the boot
+        ('', {'journal_restarted'}),
+    ])
+    def test_journal_restarted_at_or_below_the_limit(self, lab, tmp_pub_dir, shown, lost):
+        assert h.replay(lab, FILE, 'final')[1].max_use == '80M'    # the drawn limit of the final archive
+        changed = _text(lambda out: re.sub(r'max \d+M,', shown, out))
+        assert _on_final(lab, 'logs', 'cat-config', changed) == lost
+
+    def test_journal_max_parser(self, lab):
+        assert lab._journal_max('System Journal (/var/log/journal/x) is 8M, max 80M, 72M free.') == 80 * 1024 ** 2
+        assert lab._journal_max('is 8M, max 560.4M, 552.4M free.') == 560.4 * 1024 ** 2
+        assert lab._journal_max('is 8M, max 4.0G, 3.9G free.') == 4 * 1024 ** 3
+        assert lab._journal_max('') is None and lab._journal_max('max lots,') is None
+
+
+FORM_ELEMENTS = {'answer_code', 'answer_tag', 'answer_runs'}
+
+
+class TestReplay:
+    """The live captures of the lab as the review of 2026-12-12 left it (x04, Kathara on Docker, init13
+    1.38; live_review.py --mock-dir): tests/mock_data/linux-scheduling/<kind>.json, an untouched project
+    and the state final."""
+
+    def test_untouched(self, lab, tmp_pub_dir):
+        grade, _, captured = h.replay_capture(lab, FILE, 'untouched')
+        assert h.totals(grade) == (0, TOTAL, 0) and tuple(captured['total']) == (0, 0)
+
+    def test_final(self, lab, tmp_pub_dir):
+        grade, _, captured = h.replay_capture(lab, FILE, 'final')
+        assert h.missing(grade) == [] and h.by_part(grade) == PARTS
+        assert tuple(captured['total']) == (TOTAL, BONUS)
+
+    def test_final_without_the_forms(self, lab, tmp_pub_dir):
+        grade, _, _ = h.replay_capture(lab, FILE, 'final', answers=False)
+        assert set(h.missing(grade)) == FORM_ELEMENTS
+        assert h.totals(grade) == (TOTAL - 5, TOTAL, BONUS)

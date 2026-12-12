@@ -17,10 +17,15 @@ mirrors.  Every package of the lab is built at start inside the machines (``lib/
 - ``cleanup``: packages to remove keeping their configuration, to purge, and an orphaned library
   (part 5).
 
+Points: part 1 = 6 (a form), part 2 = 5, part 3 = 6, part 4 = 6, part 5 = 6, total 29; bonus 4 (a package
+built, a pin priority).  The pin of the bonus applies to the repository of part 3, so ``solve_bonus``
+configures part 3 too and fills its points.
+
 The state ``final`` (and one ``solve_<part>`` state per part) applies the reference solution;
 every question ends with its solution, shown to the instructor only.
 """
 
+import posixpath
 import random
 import secrets
 from dataclasses import dataclass, field
@@ -80,11 +85,21 @@ AGENT_START, CLI_START, DB_START, DB_TARGET = "2.0", "1.0", "3.2", "3.1"
 LEGACY, OLD, VIEWER, LIBVIEW, KEEP = "corp-legacy", "corp-old", "corp-viewer", "corp-libview", "corp-keep"
 HELLO = "corp-hello"
 HELLO_BIN = "/usr/local/bin/corp-hello"
-CHOICE_SCOPE = params.EXO_EVAL_SCOPE
+REPO_ORIGIN = "http://mirror/debian"   # how apt-cache policy names the repository (no trailing slash)
 
 
 def _script(text: str) -> str:
     return "#!/bin/sh\n" + text + "\n"
+
+
+def _package_name(value) -> str:
+    """The package name of a typed answer: ``name``, ``name: /path`` pasted from ``dpkg -S``, or a
+    ``Depends: name (>= version)`` line pasted from ``dpkg -s`` / ``dpkg -I``."""
+    typed = norm(value)
+    if typed.lower().startswith("depends:"):
+        typed = typed[len("depends:"):]
+    typed = typed.split(":")[0].strip()
+    return typed.split()[0] if typed else ""
 
 
 # ---------------------------------------------------------------------------
@@ -214,7 +229,7 @@ class NetScheme(NetScheme0):
 
 Debian installs software as **packages**: a `.deb` file is an archive holding the files of the
 program, and **metadata**: name, version, architecture, description, **dependencies** (the packages it
-needs, with version constraints such as `corp-libgreet (>= 1.2)`), the configuration files it owns
+needs, with version constraints such as `libexample (>= 4.2)`), the configuration files it owns
 (**conffiles**) and scripts run at installation or removal.
 
 Two levels of tools:
@@ -250,15 +265,16 @@ when you changed it (dpkg asks), and removing the package keeps it.
             + tr("""
 
 ```
-dpkg -i corp-greet_2.1_all.deb            # fails if a dependency is missing: the package stays unconfigured (iU)
-dpkg -i corp-libgreet_1.4_all.deb corp-greet_2.1_all.deb   # both at once: dpkg orders them
-apt install ./corp-libgreet_1.4_all.deb ./corp-greet_2.1_all.deb   # APT resolves (the ./ is needed: a path, not a name)
+dpkg -i example-tool_3.5_all.deb          # fails if a dependency is missing: the package stays unconfigured (iU)
+dpkg -i libexample_4.2_all.deb example-tool_3.5_all.deb   # both at once: dpkg orders them
+apt install ./libexample_4.2_all.deb ./example-tool_3.5_all.deb   # APT resolves (the ./ is needed: a path, not a name)
 dpkg --configure -a                       # finishes the configuration of what is unpacked
 apt -f install                            # repairs: installs the missing dependencies (from a repository)
 ```
 
 When `dpkg -i` complains about a dependency, install the dependency, then `dpkg --configure -a`.
-Check the result with `dpkg -l` and `dpkg --audit`.
+Check the result with `dpkg -l` and `dpkg --audit`. Beware of `apt -f install` when no repository holds
+the missing dependency: APT cannot install it, so it **removes** the package that needs it.
 """)
             + info_subtitle(tr("APT"), tag="apt")
             + tr("""
@@ -291,13 +307,13 @@ Types: deb
 URIs: http://deb.debian.org/debian
 Suites: trixie trixie-updates
 Components: main
-Signed-By: /usr/share/keyrings/debian-archive-keyring.gpg
+Signed-By: /usr/share/keyrings/debian-archive-keyring.pgp
 ```
 
 The older one-line format (`/etc/apt/sources.list.d/NAME.list`):
 
 ```
-deb [signed-by=/etc/apt/keyrings/corp.asc] http://mirror/debian/ ./
+deb [signed-by=/etc/apt/keyrings/example.asc] http://repo.example.org/debian/ ./
 ```
 
 - A **flat** repository (all files in one directory) has a suite ending with `/` (`./`) and no
@@ -309,30 +325,42 @@ deb [signed-by=/etc/apt/keyrings/corp.asc] http://mirror/debian/ ./
   the network traffic) could then install anything as root. Never use it.
 - `curl -fsSL URL -o /etc/apt/keyrings/NAME.asc` fetches a key; `gpg --show-keys FILE` shows it.
 
-After a change: `apt update`, and read its messages (`NO_PUBKEY`, `is not signed`, `404`...).
+After a change: `apt update`, and read its messages. APT 3.0 checks the signatures with `sqv`:
+
+- a key missing or wrong: `Missing key …, which is needed to verify signature`, `OpenPGP signature
+  verification failed`, then `The repository '…' is not signed`;
+- a repository without signature: `The repository '…' is not signed`;
+- a wrong address: `404  File not found`, then `The repository '…' does not have a Release file`.
+
+(The APT of Debian 12 and before said `NO_PUBKEY` for a missing key.)
 """)
             + info_subtitle(tr("Versions, holds and priorities"), tag="versions")
             + tr("""
 
 ```
-apt-cache policy corp-db                  # which versions exist, which one is installed
-apt install corp-db=3.1                   # a given version (going back: answer yes, or --allow-downgrades with -y)
-apt-mark hold corp-agent                  # never upgraded until unhold
+apt-cache policy exampledb                # which versions exist, which one is installed
+apt install exampledb=4.7                 # a given version (going back: answer yes, or --allow-downgrades with -y)
+apt-mark hold example-agent               # never upgraded until unhold
 apt-mark showhold
-apt-mark unhold corp-agent
+apt-mark unhold example-agent
 ```
 
+A package put back to an older version is not held: the next `apt upgrade` brings the newest version
+back, unless you hold it too.
+
 Each version has a **priority** (500 for an ordinary repository, 100 for the installed version, 990 for
-the target release): APT installs the candidate of highest priority. A file of
-`/etc/apt/preferences.d/` changes the priorities:
+the target release, the distribution given with `-t`): APT installs the candidate of highest priority. A
+file of `/etc/apt/preferences.d/` changes the priorities; `origin` names the host of the repository:
 
 ```
 Package: *
-Pin: origin mirror                        # the host name of the repository
-Pin-Priority: 900
+Pin: origin repo.example.org
+Pin-Priority: 700
 ```
 
-`apt-cache policy` shows the effect. A priority above 1000 even allows going back to an older version.
+`apt-cache policy` shows the effect. A priority of 1000 or more even allows going back to an older
+version. Comments go on lines of their own: on the line of a field, `#` and what follows would become part
+of its value (a `Pin:` line with a comment matches nothing, silently).
 """)
             + info_subtitle(tr("Removing"), tag="remove")
             + tr("""
@@ -344,7 +372,9 @@ Pin-Priority: 900
 | `apt purge pkg` after a remove | - | removed | unknown |
 | `apt autoremove` | the automatic packages nobody needs | kept (`--purge` to remove) | `rc` |
 
-`dpkg -l | grep '^rc'` lists the configurations left behind; `apt purge '~c'` purges them all.
+`rc` stays only for a package that has conffiles: one without any leaves no line after `apt remove`,
+like a purged one. `dpkg -l | grep '^rc'` lists the configurations left behind; `apt purge '~c'` purges
+them all.
 """)
             + info_subtitle(tr("Building a package"), tag="build")
             + tr("""
@@ -368,6 +398,20 @@ dpkg -I hello-corp_1.0_all.deb && dpkg -i hello-corp_1.0_all.deb
 `Package`, `Version`, `Architecture`, `Maintainer` and `Description` are required; `Depends:` lists
 the dependencies; `DEBIAN/conffiles` the conffiles; `DEBIAN/postinst`, `prerm`... are scripts run at
 installation and removal. Real packages are built from a source package (`dpkg-buildpackage`).
+""")
+            + info_subtitle(tr("More tools (going further)"), tag="further")
+            + tr("""
+
+- **Reading `apt-cache policy`**: `Candidate:` is the version `apt install` would choose; in the version
+  table, `***` marks the installed version, and under each version come the places it is found with their
+  priority (`500 http://repo.example.org/debian ./ Packages`, `100 /var/lib/dpkg/status` for the installed
+  one).
+- **Holding the dpkg way**: `echo "example-agent hold" | dpkg --set-selections` (`install` instead of
+  `hold` releases it); `dpkg --get-selections example-agent` shows it, and `apt-mark showhold` lists these
+  holds too.
+- **`apt modernize-sources`** (APT 3.0) rewrites the one-line `.list` files of a machine as deb822
+  `.sources` files: read what it writes before keeping it. APT 3.0 itself prints no warning about the
+  one-line format.
 """)
             + info_subtitle(tr("Quick reference"), tag="ref")
             + tr("""
@@ -580,7 +624,11 @@ The parts can be done in any order. Use the evaluation button to see your progre
 **For the instructor.** Each question ends with its solution, computed for the values of this
 project. Every package is built at start inside the machines. The state `final` applies every part
 and the bonus and fills the forms; `solve_part1` to `solve_part5` and `solve_bonus` do it one part at a
-time.
+time. The bonus builds on part 3 (its priority applies to the repository configured on `client`), so
+`solve_bonus` configures part 3 too and fills its points. The grading reads `dpkg-query` on `localdeb`,
+`client`, `upgrade` and `cleanup`; on `client` the sources, the lists of `/var/lib/apt/lists/`,
+`apt-mark showauto` and `apt-cache policy`; `apt-mark showhold` on `upgrade`; the conffiles left on
+`cleanup`.
 """)),
         )
 
@@ -628,7 +676,7 @@ Answer below.
                          "conffile": tr("a conffile"), "dependency": tr("a dependency"),
                          "ssh": tr("the package of a standard command")}
         for name, expected in q1_answers.items():
-            typed = norm(q1.get(name)).split(":")[0] if name in ("owner", "dependency", "ssh") else q1.get(name)
+            typed = _package_name(q1.get(name)) if name in ("owner", "dependency", "ssh") else q1.get(name)
             self._element(f"answer_{name}", points1[name], part1, same(typed, expected, path=(name == "conffile")),
                           descriptions1[name])
 
@@ -670,8 +718,8 @@ The package that `{greet}` needs: @@{{needs:.+}}@@
         audit_out, audit_rc = local.get("audit", ("", 1))
         self._element("nothing_half", 1, part2, both and audit_rc == 0 and not audit_out.strip(),
                       tr("no package half installed"))
-        self._element("answer_needs", 1, part2, same(norm(q2.get("needs")).split()[0] if norm(q2.get("needs")) else "",
-                                                     lib.name), tr("the dependency of a .deb file"))
+        self._element("answer_needs", 1, part2, same(_package_name(q2.get("needs")), lib.name),
+                      tr("the dependency of a .deb file"))
 
         # =====================================================================
         # Part 3: a repository
@@ -689,7 +737,7 @@ Section @@ref:sources@@. On `client`:
    `/etc/apt/sources.list.d/`, so that APT checks its signature **with that key**;
 3. update the lists, and install `{tools}`.
 
-Then look at how `{common}` came in (`apt-mark showauto`).
+Then look at how `{common}` came in (`apt-mark showauto | grep corp`: the whole list is long).
 """).format(key=KEY_URL, repo=REPO_URL, tools=TOOLS, common=COMMON)
             + instructor(tr("""
 **Solution.**
@@ -713,13 +761,16 @@ apt install {tools}
         self._element("repo_declared", 2, part3, bool(corp) and all(s.options.get("signed-by") for s in corp)
                       and not unchecked, tr("the repository declared with its key, the signature checked"))
         lists_out, _ = client.get("lists", ("", 1))
-        self._element("repo_fetched", 1, part3, "mirror_debian_._InRelease" in lists_out and bool(corp),
-                      tr("the signed index fetched"))
+        self._element("repo_fetched", 1, part3, "mirror_debian_._InRelease" in lists_out and bool(corp)
+                      and not unchecked, tr("the signed index fetched"))
         cstates = parse_dpkg_query(client.get("dpkg", ("", 1))[0])
         tools_ok = cstates.get(TOOLS) is not None and cstates[TOOLS].status == "ii"
-        self._element("tools_installed", 2, part3, tools_ok and not unchecked, tr("{p} installed").format(p=TOOLS))
+        policy, _ = client.get("policy", ("", 1))
+        # installed from the repository: apt-cache policy names it among the places of corp-tools
+        self._element("tools_installed", 2, part3, tools_ok and not unchecked and REPO_ORIGIN in policy,
+                      tr("{p} installed").format(p=TOOLS))
         auto = parse_apt_marks(client.get("auto", ("", 1))[0])
-        self._element("dependency_auto", 1, part3, tools_ok and cstates.get(COMMON) is not None
+        self._element("dependency_auto", 1, part3, tools_ok and not unchecked and cstates.get(COMMON) is not None
                       and cstates[COMMON].status == "ii" and COMMON in auto,
                       tr("its dependency installed as automatic"))
 
@@ -735,9 +786,11 @@ apt install {tools}
 Section @@ref:versions@@. On `upgrade` (the repository is configured), `corp-agent`, `corp-cli` and
 `corp-db` are installed:
 
-1. `corp-agent` must stay at its current version, even when somebody runs `apt upgrade`;
+1. `corp-agent` must stay at its current version, even when somebody runs `apt upgrade`: put it on
+   **hold**;
 2. `corp-cli` must be upgraded to the newest version of the repository;
-3. version {db_start} of `corp-db` has a bug: go back to version **{db_target}**.
+3. version {db_start} of `corp-db` has a bug: go back to version **{db_target}**. Do it last, or hold
+   `corp-db` too: an `apt upgrade` run afterwards would bring version {db_start} back.
 
 Use `apt-cache policy` to see the versions.
 """).format(db_start=DB_START, db_target=DB_TARGET)
@@ -748,9 +801,11 @@ Use `apt-cache policy` to see the versions.
 apt update
 apt-mark hold corp-agent
 apt upgrade                         # corp-cli {cli}, corp-agent kept
-apt install corp-db={db_target}            # a downgrade: confirm (or -y --allow-downgrades)
+apt install corp-db={db_target}            # a downgrade, last: confirm (or -y --allow-downgrades)
 apt-mark showhold
 ```
+
+(`apt-mark hold corp-db` as well keeps {db_target} through a later `apt upgrade`.)
 """).format(cli=CLI_VERSIONS[-1], db_target=DB_TARGET)),
         )
         ustates = parse_dpkg_query(upgrade.get("dpkg", ("", 1))[0])
@@ -805,21 +860,42 @@ Section @@ref:remove@@. On `cleanup`:
             title=tr("Bonus: a package of your own, a priority"),
             hash="501dcd09929c8c3d",
             description=tr("""
+Sections @@ref:build@@ and @@ref:versions@@.
+
 1. On `localdeb`, build a package `{hello}`, version **{version}**, that installs the script `{bin}`
    (it prints `hello`), and install it.
 2. On `client`, once part 3 is done: give every package of the company repository the priority
    **900** (check with `apt-cache policy {tools}`).
 """).format(hello=HELLO, version=d.hello_version, bin=HELLO_BIN, tools=TOOLS)
             + instructor(tr("""
-**Solution.** See the section "Building a package" with `Package: {hello}` and `Version: {version}`,
-then `dpkg -i`. On `client`, `/etc/apt/preferences.d/corp`:
+**Solution.** On `localdeb`:
+
+```
+mkdir -p {hello}/DEBIAN {hello}{bindir}
+printf '#!/bin/sh\\necho hello\\n' > {hello}{bin} && chmod 755 {hello}{bin}
+cat > {hello}/DEBIAN/control <<EOF
+Package: {hello}
+Version: {version}
+Architecture: all
+Maintainer: Me <me@example.org>
+Description: says hello
+EOF
+dpkg-deb --build --root-owner-group {hello} {hello}_{version}_all.deb
+dpkg -i {hello}_{version}_all.deb
+{hello}
+```
+
+On `client`, part 3 done, the file `/etc/apt/preferences.d/corp`:
 
 ```
 Package: *
 Pin: origin mirror
 Pin-Priority: 900
 ```
-""").format(hello=HELLO, version=d.hello_version)),
+
+then `apt-cache policy {tools}`: the versions of `mirror` at 900.
+""").format(hello=HELLO, version=d.hello_version, bin=HELLO_BIN, bindir=posixpath.dirname(HELLO_BIN),
+            tools=TOOLS)),
         )
         hstate = states.get(HELLO)
         owner_out, _ = local.get("owner", ("", 1))
@@ -827,8 +903,7 @@ Pin-Priority: 900
         self._element("own_package", 2, bonus, hstate is not None and hstate.status == "ii"
                       and hstate.version == hello.version and owner_out.startswith(f"{HELLO}:")
                       and hello_rc == 0 and "hello" in hello_out, tr("a package built and installed"), bonus=True)
-        policy, _ = client.get("policy", ("", 1))
-        self._element("pin_priority", 2, bonus, tools_ok and " 900 http://mirror/debian" in policy,
+        self._element("pin_priority", 2, bonus, tools_ok and f" 900 {REPO_ORIGIN}" in policy,
                       tr("the company repository at priority 900"), bonus=True)
 
 
@@ -842,7 +917,7 @@ _TRANSLATIONS = {'fr': {
 
 Debian installs software as **packages**: a `.deb` file is an archive holding the files of the
 program, and **metadata**: name, version, architecture, description, **dependencies** (the packages it
-needs, with version constraints such as `corp-libgreet (>= 1.2)`), the configuration files it owns
+needs, with version constraints such as `libexample (>= 4.2)`), the configuration files it owns
 (**conffiles**) and scripts run at installation or removal.
 
 Two levels of tools:
@@ -860,7 +935,7 @@ before trusting any index. The repositories a machine uses are declared in `/etc
 
 Debian installe les logiciels sous forme de **paquets** : un fichier `.deb` est une archive qui contient les
 fichiers du programme, et des **métadonnées** : nom, version, architecture, description, **dépendances**
-(les paquets dont il a besoin, avec des contraintes de version comme `corp-libgreet (>= 1.2)`), les fichiers
+(les paquets dont il a besoin, avec des contraintes de version comme `libexample (>= 4.2)`), les fichiers
 de configuration qui lui appartiennent (**conffiles**) et des scripts lancés à l'installation ou à la
 suppression.
 
@@ -913,27 +988,29 @@ en silence quand vous l'avez modifié (dpkg demande), et la suppression du paque
     """
 
 ```
-dpkg -i corp-greet_2.1_all.deb            # fails if a dependency is missing: the package stays unconfigured (iU)
-dpkg -i corp-libgreet_1.4_all.deb corp-greet_2.1_all.deb   # both at once: dpkg orders them
-apt install ./corp-libgreet_1.4_all.deb ./corp-greet_2.1_all.deb   # APT resolves (the ./ is needed: a path, not a name)
+dpkg -i example-tool_3.5_all.deb          # fails if a dependency is missing: the package stays unconfigured (iU)
+dpkg -i libexample_4.2_all.deb example-tool_3.5_all.deb   # both at once: dpkg orders them
+apt install ./libexample_4.2_all.deb ./example-tool_3.5_all.deb   # APT resolves (the ./ is needed: a path, not a name)
 dpkg --configure -a                       # finishes the configuration of what is unpacked
 apt -f install                            # repairs: installs the missing dependencies (from a repository)
 ```
 
 When `dpkg -i` complains about a dependency, install the dependency, then `dpkg --configure -a`.
-Check the result with `dpkg -l` and `dpkg --audit`.
+Check the result with `dpkg -l` and `dpkg --audit`. Beware of `apt -f install` when no repository holds
+the missing dependency: APT cannot install it, so it **removes** the package that needs it.
 """: """
 
 ```
-dpkg -i corp-greet_2.1_all.deb            # échoue s'il manque une dépendance : le paquet reste non configuré (iU)
-dpkg -i corp-libgreet_1.4_all.deb corp-greet_2.1_all.deb   # les deux à la fois : dpkg les ordonne
-apt install ./corp-libgreet_1.4_all.deb ./corp-greet_2.1_all.deb   # APT résout (le ./ est nécessaire : un chemin, pas un nom)
+dpkg -i example-tool_3.5_all.deb          # échoue s'il manque une dépendance : le paquet reste non configuré (iU)
+dpkg -i libexample_4.2_all.deb example-tool_3.5_all.deb   # les deux à la fois : dpkg les ordonne
+apt install ./libexample_4.2_all.deb ./example-tool_3.5_all.deb   # APT résout (le ./ est nécessaire : un chemin, pas un nom)
 dpkg --configure -a                       # termine la configuration de ce qui est dépaqueté
 apt -f install                            # répare : installe les dépendances manquantes (depuis un dépôt)
 ```
 
 Quand `dpkg -i` se plaint d'une dépendance, installez la dépendance, puis `dpkg --configure -a`. Vérifiez le
-résultat avec `dpkg -l` et `dpkg --audit`.
+résultat avec `dpkg -l` et `dpkg --audit`. Attention à `apt -f install` quand aucun dépôt ne contient la
+dépendance manquante : APT ne peut pas l'installer, alors il **supprime** le paquet qui en a besoin.
 """,
     "APT": "APT",
     """
@@ -985,13 +1062,13 @@ Types: deb
 URIs: http://deb.debian.org/debian
 Suites: trixie trixie-updates
 Components: main
-Signed-By: /usr/share/keyrings/debian-archive-keyring.gpg
+Signed-By: /usr/share/keyrings/debian-archive-keyring.pgp
 ```
 
 The older one-line format (`/etc/apt/sources.list.d/NAME.list`):
 
 ```
-deb [signed-by=/etc/apt/keyrings/corp.asc] http://mirror/debian/ ./
+deb [signed-by=/etc/apt/keyrings/example.asc] http://repo.example.org/debian/ ./
 ```
 
 - A **flat** repository (all files in one directory) has a suite ending with `/` (`./`) and no
@@ -1003,7 +1080,14 @@ deb [signed-by=/etc/apt/keyrings/corp.asc] http://mirror/debian/ ./
   the network traffic) could then install anything as root. Never use it.
 - `curl -fsSL URL -o /etc/apt/keyrings/NAME.asc` fetches a key; `gpg --show-keys FILE` shows it.
 
-After a change: `apt update`, and read its messages (`NO_PUBKEY`, `is not signed`, `404`...).
+After a change: `apt update`, and read its messages. APT 3.0 checks the signatures with `sqv`:
+
+- a key missing or wrong: `Missing key …, which is needed to verify signature`, `OpenPGP signature
+  verification failed`, then `The repository '…' is not signed`;
+- a repository without signature: `The repository '…' is not signed`;
+- a wrong address: `404  File not found`, then `The repository '…' does not have a Release file`.
+
+(The APT of Debian 12 and before said `NO_PUBKEY` for a missing key.)
 """: """
 
 Une source au format **deb822**, celui de Debian 13 (`/etc/apt/sources.list.d/NOM.sources`) :
@@ -1013,71 +1097,87 @@ Types: deb
 URIs: http://deb.debian.org/debian
 Suites: trixie trixie-updates
 Components: main
-Signed-By: /usr/share/keyrings/debian-archive-keyring.gpg
+Signed-By: /usr/share/keyrings/debian-archive-keyring.pgp
 ```
 
 L'ancien format sur une ligne (`/etc/apt/sources.list.d/NOM.list`) :
 
 ```
-deb [signed-by=/etc/apt/keyrings/corp.asc] http://mirror/debian/ ./
+deb [signed-by=/etc/apt/keyrings/example.asc] http://repo.example.org/debian/ ./
 ```
 
 - Un dépôt **plat** (tous les fichiers dans un seul répertoire) a une suite qui se termine par `/` (`./`) et
   pas de composant.
 - La clé d'un dépôt tiers va dans **`/etc/apt/keyrings/`** (un fichier `.asc` en ASCII armuré ou un fichier
-  `.gpg` binaire), et la source la nomme avec `Signed-By` : cette clé n'est alors reconnue que pour ce dépôt
-  **seulement**. `apt-key` a disparu.
+  `.gpg` binaire), et la source la nomme avec `Signed-By` : cette clé n'est alors reconnue **que pour ce
+  dépôt**. `apt-key` a disparu.
 - `trusted=yes` (`Trusted: yes`) désactive la vérification de la signature : n'importe qui capable de
   modifier les fichiers (ou le trafic réseau) pourrait alors installer n'importe quoi en root. Ne l'utilisez
   jamais.
 - `curl -fsSL URL -o /etc/apt/keyrings/NOM.asc` récupère une clé ; `gpg --show-keys FICHIER` l'affiche.
 
-Après une modification : `apt update`, et lisez ses messages (`NO_PUBKEY`, `is not signed`, `404`...).
+Après une modification : `apt update`, et lisez ses messages. APT 3.0 vérifie les signatures avec `sqv` :
+
+- une clé absente ou fausse : `Missing key …, which is needed to verify signature`, `OpenPGP signature
+  verification failed`, puis `The repository '…' is not signed` ;
+- un dépôt sans signature : `The repository '…' is not signed` ;
+- une mauvaise adresse : `404  File not found`, puis `The repository '…' does not have a Release file`.
+
+(L'APT de Debian 12 et avant affichait `NO_PUBKEY` pour une clé absente.)
 """,
     "Versions, holds and priorities": "Versions, gels et priorités",
     """
 
 ```
-apt-cache policy corp-db                  # which versions exist, which one is installed
-apt install corp-db=3.1                   # a given version (going back: answer yes, or --allow-downgrades with -y)
-apt-mark hold corp-agent                  # never upgraded until unhold
+apt-cache policy exampledb                # which versions exist, which one is installed
+apt install exampledb=4.7                 # a given version (going back: answer yes, or --allow-downgrades with -y)
+apt-mark hold example-agent               # never upgraded until unhold
 apt-mark showhold
-apt-mark unhold corp-agent
+apt-mark unhold example-agent
 ```
 
+A package put back to an older version is not held: the next `apt upgrade` brings the newest version
+back, unless you hold it too.
+
 Each version has a **priority** (500 for an ordinary repository, 100 for the installed version, 990 for
-the target release): APT installs the candidate of highest priority. A file of
-`/etc/apt/preferences.d/` changes the priorities:
+the target release, the distribution given with `-t`): APT installs the candidate of highest priority. A
+file of `/etc/apt/preferences.d/` changes the priorities; `origin` names the host of the repository:
 
 ```
 Package: *
-Pin: origin mirror                        # the host name of the repository
-Pin-Priority: 900
+Pin: origin repo.example.org
+Pin-Priority: 700
 ```
 
-`apt-cache policy` shows the effect. A priority above 1000 even allows going back to an older version.
+`apt-cache policy` shows the effect. A priority of 1000 or more even allows going back to an older
+version. Comments go on lines of their own: on the line of a field, `#` and what follows would become part
+of its value (a `Pin:` line with a comment matches nothing, silently).
 """: """
 
 ```
-apt-cache policy corp-db                  # quelles versions existent, laquelle est installée
-apt install corp-db=3.1                   # une version donnée (pour revenir en arrière : répondez oui, ou --allow-downgrades avec -y)
-apt-mark hold corp-agent                  # jamais mis à jour jusqu'au unhold
+apt-cache policy exampledb                # quelles versions existent, laquelle est installée
+apt install exampledb=4.7                 # une version donnée (pour revenir en arrière : répondez oui, ou --allow-downgrades avec -y)
+apt-mark hold example-agent               # jamais mis à jour jusqu'au unhold
 apt-mark showhold
-apt-mark unhold corp-agent
+apt-mark unhold example-agent
 ```
 
+Un paquet ramené à une version plus ancienne n'est pas gelé : le prochain `apt upgrade` remet la version la
+plus récente, sauf si vous le gelez aussi.
+
 Chaque version a une **priorité** (500 pour un dépôt ordinaire, 100 pour la version installée, 990 pour la
-version cible) : APT installe la candidate de plus haute priorité. Un fichier de `/etc/apt/preferences.d/`
-change les priorités :
+distribution cible, celle donnée avec `-t`) : APT installe la candidate de plus haute priorité. Un fichier
+de `/etc/apt/preferences.d/` change les priorités ; `origin` désigne l'hôte du dépôt :
 
 ```
 Package: *
-Pin: origin mirror                        # le nom d'hôte du dépôt
-Pin-Priority: 900
+Pin: origin repo.example.org
+Pin-Priority: 700
 ```
 
-`apt-cache policy` montre l'effet. Une priorité supérieure à 1000 permet même de revenir à une version plus
-ancienne.
+`apt-cache policy` montre l'effet. Une priorité de 1000 ou plus permet même de revenir à une version plus
+ancienne. Les commentaires vont sur des lignes à part : sur la ligne d'un champ, `#` et ce qui suit
+feraient partie de sa valeur (une ligne `Pin:` avec un commentaire ne correspond alors à rien, sans erreur).
 """,
     "Removing": "Supprimer",
     """
@@ -1089,7 +1189,9 @@ ancienne.
 | `apt purge pkg` after a remove | - | removed | unknown |
 | `apt autoremove` | the automatic packages nobody needs | kept (`--purge` to remove) | `rc` |
 
-`dpkg -l | grep '^rc'` lists the configurations left behind; `apt purge '~c'` purges them all.
+`rc` stays only for a package that has conffiles: one without any leaves no line after `apt remove`,
+like a purged one. `dpkg -l | grep '^rc'` lists the configurations left behind; `apt purge '~c'` purges
+them all.
 """: """
 
 | commande | le paquet | ses conffiles | `dpkg -l` |
@@ -1099,7 +1201,9 @@ ancienne.
 | `apt purge paquet` après un remove | - | supprimés | inconnu |
 | `apt autoremove` | les paquets automatiques dont personne n'a besoin | gardés (`--purge` pour les supprimer) | `rc` |
 
-`dpkg -l | grep '^rc'` liste les configurations laissées derrière ; `apt purge '~c'` les purge toutes.
+`rc` ne reste que pour un paquet qui a des conffiles : un paquet qui n'en a pas ne laisse aucune ligne après
+`apt remove`, comme un paquet purgé. `dpkg -l | grep '^rc'` liste les configurations laissées derrière ;
+`apt purge '~c'` les purge toutes.
 """,
     "Building a package": "Construire un paquet",
     """
@@ -1146,6 +1250,32 @@ dpkg -I hello-corp_1.0_all.deb && dpkg -i hello-corp_1.0_all.deb
 dépendances ; `DEBIAN/conffiles` les conffiles ; `DEBIAN/postinst`, `prerm`... sont des scripts lancés à
 l'installation et à la suppression. Les vrais paquets sont construits à partir d'un paquet source
 (`dpkg-buildpackage`).
+""",
+    "More tools (going further)": "D'autres outils (pour aller plus loin)",
+    """
+
+- **Reading `apt-cache policy`**: `Candidate:` is the version `apt install` would choose; in the version
+  table, `***` marks the installed version, and under each version come the places it is found with their
+  priority (`500 http://repo.example.org/debian ./ Packages`, `100 /var/lib/dpkg/status` for the installed
+  one).
+- **Holding the dpkg way**: `echo "example-agent hold" | dpkg --set-selections` (`install` instead of
+  `hold` releases it); `dpkg --get-selections example-agent` shows it, and `apt-mark showhold` lists these
+  holds too.
+- **`apt modernize-sources`** (APT 3.0) rewrites the one-line `.list` files of a machine as deb822
+  `.sources` files: read what it writes before keeping it. APT 3.0 itself prints no warning about the
+  one-line format.
+""": """
+
+- **Lire `apt-cache policy`** : `Candidate:` est la version que choisirait `apt install` ; dans la table des
+  versions, `***` marque la version installée, et sous chaque version viennent les endroits où elle se
+  trouve avec leur priorité (`500 http://repo.example.org/debian ./ Packages`, `100 /var/lib/dpkg/status`
+  pour la version installée).
+- **Geler à la manière de dpkg** : `echo "example-agent hold" | dpkg --set-selections` (`install` au lieu de
+  `hold` le libère) ; `dpkg --get-selections example-agent` le montre, et `apt-mark showhold` liste aussi
+  ces gels.
+- **`apt modernize-sources`** (APT 3.0) réécrit les fichiers `.list` sur une ligne d'une machine en fichiers
+  `.sources` deb822 : lisez ce qu'il écrit avant de le garder. APT 3.0 lui-même n'affiche aucun
+  avertissement sur le format sur une ligne.
 """,
     "Quick reference": "Aide-mémoire",
     """
@@ -1229,12 +1359,20 @@ progression.
 **For the instructor.** Each question ends with its solution, computed for the values of this
 project. Every package is built at start inside the machines. The state `final` applies every part
 and the bonus and fills the forms; `solve_part1` to `solve_part5` and `solve_bonus` do it one part at a
-time.
+time. The bonus builds on part 3 (its priority applies to the repository configured on `client`), so
+`solve_bonus` configures part 3 too and fills its points. The grading reads `dpkg-query` on `localdeb`,
+`client`, `upgrade` and `cleanup`; on `client` the sources, the lists of `/var/lib/apt/lists/`,
+`apt-mark showauto` and `apt-cache policy`; `apt-mark showhold` on `upgrade`; the conffiles left on
+`cleanup`.
 """: """
 **Pour l'enseignant.** Chaque question se termine par sa solution, calculée pour les valeurs de ce projet.
 Chaque paquet est construit au démarrage dans les machines. L'état `final` applique toutes les parties et le
 bonus et remplit les formulaires ; `solve_part1` à `solve_part5` et `solve_bonus` le font une partie à la
-fois.
+fois. Le bonus s'appuie sur la partie 3 (sa priorité s'applique au dépôt configuré sur `client`), donc
+`solve_bonus` configure aussi la partie 3 et en remplit les points. L'évaluation lit `dpkg-query` sur
+`localdeb`, `client`, `upgrade` et `cleanup` ; sur `client` les sources, les listes de
+`/var/lib/apt/lists/`, `apt-mark showauto` et `apt-cache policy` ; `apt-mark showhold` sur `upgrade` ; les
+conffiles restés sur `cleanup`.
 """,
     "Part 1 - Querying the installed packages": "Partie 1 - Interroger les paquets installés",
     """
@@ -1336,7 +1474,7 @@ Section @@ref:sources@@. On `client`:
    `/etc/apt/sources.list.d/`, so that APT checks its signature **with that key**;
 3. update the lists, and install `{tools}`.
 
-Then look at how `{common}` came in (`apt-mark showauto`).
+Then look at how `{common}` came in (`apt-mark showauto | grep corp`: the whole list is long).
 """: """
 Section @@ref:sources@@. Sur `client` :
 
@@ -1345,7 +1483,8 @@ Section @@ref:sources@@. Sur `client` :
    `/etc/apt/sources.list.d/`, pour qu'APT vérifie sa signature **avec cette clé** ;
 3. mettez à jour les listes, et installez `{tools}`.
 
-Regardez ensuite comment `{common}` est arrivé (`apt-mark showauto`).
+Regardez ensuite comment `{common}` est arrivé (`apt-mark showauto | grep corp` : la liste complète est
+longue).
 """,
     """
 **Solution.**
@@ -1386,18 +1525,22 @@ apt install {tools}
 Section @@ref:versions@@. On `upgrade` (the repository is configured), `corp-agent`, `corp-cli` and
 `corp-db` are installed:
 
-1. `corp-agent` must stay at its current version, even when somebody runs `apt upgrade`;
+1. `corp-agent` must stay at its current version, even when somebody runs `apt upgrade`: put it on
+   **hold**;
 2. `corp-cli` must be upgraded to the newest version of the repository;
-3. version {db_start} of `corp-db` has a bug: go back to version **{db_target}**.
+3. version {db_start} of `corp-db` has a bug: go back to version **{db_target}**. Do it last, or hold
+   `corp-db` too: an `apt upgrade` run afterwards would bring version {db_start} back.
 
 Use `apt-cache policy` to see the versions.
 """: """
 Section @@ref:versions@@. Sur `upgrade` (le dépôt est configuré), `corp-agent`, `corp-cli` et `corp-db` sont
 installés :
 
-1. `corp-agent` doit rester à sa version actuelle, même quand quelqu'un lance `apt upgrade` ;
+1. `corp-agent` doit rester à sa version actuelle, même quand quelqu'un lance `apt upgrade` : **gelez-le**
+   (hold) ;
 2. `corp-cli` doit être mis à jour vers la version la plus récente du dépôt ;
-3. la version {db_start} de `corp-db` a un bogue : revenez à la version **{db_target}**.
+3. la version {db_start} de `corp-db` a un bogue : revenez à la version **{db_target}**. Faites-le en dernier,
+   ou gelez aussi `corp-db` : un `apt upgrade` lancé ensuite remettrait la version {db_start}.
 
 Utilisez `apt-cache policy` pour voir les versions.
 """,
@@ -1408,9 +1551,11 @@ Utilisez `apt-cache policy` pour voir les versions.
 apt update
 apt-mark hold corp-agent
 apt upgrade                         # corp-cli {cli}, corp-agent kept
-apt install corp-db={db_target}            # a downgrade: confirm (or -y --allow-downgrades)
+apt install corp-db={db_target}            # a downgrade, last: confirm (or -y --allow-downgrades)
 apt-mark showhold
 ```
+
+(`apt-mark hold corp-db` as well keeps {db_target} through a later `apt upgrade`.)
 """: """
 **Solution.**
 
@@ -1418,9 +1563,11 @@ apt-mark showhold
 apt update
 apt-mark hold corp-agent
 apt upgrade                         # corp-cli {cli}, corp-agent gardé
-apt install corp-db={db_target}            # un retour en arrière : confirmez (ou -y --allow-downgrades)
+apt install corp-db={db_target}            # un retour en arrière, en dernier : confirmez (ou -y --allow-downgrades)
 apt-mark showhold
 ```
+
+(`apt-mark hold corp-db` en plus garde la {db_target} lors d'un `apt upgrade` ultérieur.)
 """,
     "corp-agent held at its version": "corp-agent gelé à sa version",
     "corp-cli upgraded": "corp-cli mis à jour",
@@ -1455,34 +1602,74 @@ supprime `{libview}`, marqué automatique). Vérifiez avec `dpkg -l 'corp-*'`.
     "Bonus": "Bonus",
     "Bonus: a package of your own, a priority": "Bonus : un paquet à vous, une priorité",
     """
+Sections @@ref:build@@ and @@ref:versions@@.
+
 1. On `localdeb`, build a package `{hello}`, version **{version}**, that installs the script `{bin}`
    (it prints `hello`), and install it.
 2. On `client`, once part 3 is done: give every package of the company repository the priority
    **900** (check with `apt-cache policy {tools}`).
 """: """
+Sections @@ref:build@@ et @@ref:versions@@.
+
 1. Sur `localdeb`, construisez un paquet `{hello}`, version **{version}**, qui installe le script `{bin}`
    (il affiche `hello`), et installez-le.
 2. Sur `client`, une fois la partie 3 faite : donnez à chaque paquet du dépôt de l'entreprise la priorité
    **900** (vérifiez avec `apt-cache policy {tools}`).
 """,
     """
-**Solution.** See the section "Building a package" with `Package: {hello}` and `Version: {version}`,
-then `dpkg -i`. On `client`, `/etc/apt/preferences.d/corp`:
+**Solution.** On `localdeb`:
+
+```
+mkdir -p {hello}/DEBIAN {hello}{bindir}
+printf '#!/bin/sh\\necho hello\\n' > {hello}{bin} && chmod 755 {hello}{bin}
+cat > {hello}/DEBIAN/control <<EOF
+Package: {hello}
+Version: {version}
+Architecture: all
+Maintainer: Me <me@example.org>
+Description: says hello
+EOF
+dpkg-deb --build --root-owner-group {hello} {hello}_{version}_all.deb
+dpkg -i {hello}_{version}_all.deb
+{hello}
+```
+
+On `client`, part 3 done, the file `/etc/apt/preferences.d/corp`:
 
 ```
 Package: *
 Pin: origin mirror
 Pin-Priority: 900
 ```
+
+then `apt-cache policy {tools}`: the versions of `mirror` at 900.
 """: """
-**Solution.** Voyez la section « Construire un paquet » avec `Package: {hello}` et `Version: {version}`,
-puis `dpkg -i`. Sur `client`, `/etc/apt/preferences.d/corp` :
+**Solution.** Sur `localdeb` :
+
+```
+mkdir -p {hello}/DEBIAN {hello}{bindir}
+printf '#!/bin/sh\\necho hello\\n' > {hello}{bin} && chmod 755 {hello}{bin}
+cat > {hello}/DEBIAN/control <<EOF
+Package: {hello}
+Version: {version}
+Architecture: all
+Maintainer: Me <me@example.org>
+Description: says hello
+EOF
+dpkg-deb --build --root-owner-group {hello} {hello}_{version}_all.deb
+dpkg -i {hello}_{version}_all.deb
+{hello}
+```
+
+Sur `client`, la partie 3 faite, le fichier `/etc/apt/preferences.d/corp` :
 
 ```
 Package: *
 Pin: origin mirror
 Pin-Priority: 900
 ```
+
+puis `apt-cache policy {tools}` : les versions de `mirror` à 900.
 """,
     "a package built and installed": "un paquet construit et installé",
     "the company repository at priority 900": "le dépôt de l'entreprise à la priorité 900",

@@ -109,8 +109,8 @@ class TestTopologyAndStates:
             assert spec['image'].endswith('/base13:' + h.params.docker_image_versions.get(
                 'base13', h.params.default_docker_image_version))
 
-    @pytest.mark.parametrize('state', ['initial', 'final', 'solve_forms', 'solve_part5', 'solve_part6',
-                                       'solve_bonus'])
+    @pytest.mark.parametrize('state', ['initial', 'final', 'solve_part1', 'solve_part2', 'solve_part3',
+                                       'solve_part4', 'solve_part5', 'solve_part6', 'solve_bonus'])
     def test_one_line_commands(self, lab, data, state, tmp_pub_dir):
         ops = h.state_ops(h.net_scheme(lab, FILE, data), state)
         assert ops and all('\n' not in c for c in h.commands(ops))
@@ -129,6 +129,29 @@ class TestTopologyAndStates:
         parts = sum((h.commands(h.state_ops(ns, s)) for s in ('solve_part5', 'solve_part6', 'solve_bonus')), [])
         assert sorted(final) == sorted(parts)
 
+    def test_one_state_per_part(self, lab):
+        assert h.states(lab) == ['final', 'solve_bonus'] + [f'solve_part{n}' for n in range(1, 7)]
+
+    @pytest.mark.parametrize('state', ['solve_part1', 'solve_part2', 'solve_part3', 'solve_part4'])
+    def test_form_states_touch_nothing(self, lab, data, state, tmp_pub_dir):
+        ops = h.state_ops(h.net_scheme(lab, FILE, data), state)
+        assert h.commands(ops) == ['true'] and h.files(ops) == {}
+
+    def test_part6_script_without_the_checks_of_the_bonus(self, lab, data, tmp_pub_dir):
+        ns = h.net_scheme(lab, FILE, data)
+        part6 = h.files(h.state_ops(ns, 'solve_part6'))[lab.SCRIPT]
+        bonus = h.files(h.state_ops(ns, 'solve_bonus'))[lab.SCRIPT]
+        final = h.files(h.state_ops(ns, 'final'))[lab.SCRIPT]
+        assert part6 == lab.SCRIPT_PART6 and '$#' not in part6 and '>&2' not in part6
+        assert bonus == final == lab.SCRIPT_SOLUTION and '$#' in bonus and 'exit 1' in bonus
+        # the solution texts follow the states: part 6 shows the plain script, the bonus the careful one
+        grade = h.run(lab, FILE, data, {}, lambda m, c: None, instructor_mode=True)
+        texts = {h.text(q.title): h.text(q.description) for q in grade.get_questions_ordered()}
+        part6 = next(v for k, v in texts.items() if k.endswith('Redirections and a first script'))
+        bonus = next(v for k, v in texts.items() if k.endswith('Bonus: a careful script, old logs compressed'))
+        assert lab.SCRIPT_PART6 in part6 and lab.SCRIPT_SOLUTION not in part6
+        assert lab.SCRIPT_SOLUTION in bonus
+
 
 class TestGrading:
     def test_untouched(self, lab, data, tmp_pub_dir):
@@ -138,9 +161,18 @@ class TestGrading:
     def test_cheat_answers(self, lab, data, tmp_pub_dir):
         grade = h.run(lab, FILE, data, {}, lambda m, c: None)
         cheat = grade.get_cheat_answers('final')
-        assert cheat == grade.get_cheat_answers('solve_forms')
         grade = h.run(lab, FILE, data, cheat, lambda m, c: None)
         assert {k: v for k, v in h.by_part(grade).items() if v} == FORMS
+        # each form state fills its own form, and only it
+        merged = {}
+        for part in FORMS:
+            grade = h.run(lab, FILE, data, {}, lambda m, c: None)
+            own = grade.get_cheat_answers(f'solve_{part}')
+            assert len(own) == 1
+            merged.update(own)
+            grade = h.run(lab, FILE, data, own, lambda m, c: None)
+            assert {k: v for k, v in h.by_part(grade).items() if v} == {part: FORMS[part]}
+        assert merged == cheat
 
     def test_typed_variants(self, lab, data, tmp_pub_dir):
         grade = h.run(lab, FILE, data, {}, lambda m, c: None)
@@ -152,6 +184,7 @@ class TestGrading:
         forms[key4]['largest'] = f'{lab.INVENTORY}/{data.largest_dir}'
         key2 = next(k for k, v in forms.items() if 'big' in v)
         forms[key2]['big'] = data.big_file + '/'
+        forms[key1]['newest'] = f'{lab.REPORTS}/{data.newest_report}'  # a path, as the session sheet asks
         answers = {k: json.dumps(v) for k, v in forms.items()}
         grade = h.run(lab, FILE, data, answers, lambda m, c: None)
         assert {k: v for k, v in h.by_part(grade).items() if v} == FORMS
@@ -204,7 +237,8 @@ class TestRealEvaluations:
         assert h.missing(grade) == [] and h.by_part(grade) == PARTS
 
     def test_parts_alone(self, lab, tmp_pub_dir):
-        # the reference script of part 6 already refuses a missing argument (bonus 1)
+        # recorded when the part-6 solution script already refused a missing argument (bonus 1); since the
+        # review of 2026-12-12 it does not (TestReplay.test_part6_alone_gives_no_bonus)
         grade, _ = h.replay(lab, FILE, 'part6')
         assert h.by_part(grade) == {'part1': 0, 'part2': 0, 'part3': 0, 'part4': 0, 'part5': 0, 'part6': 12,
                                     'bonus': 2}
@@ -246,3 +280,29 @@ class TestRealEvaluations:
             return (line + "\n" + result[0], result[1])
         grade, _ = h.replay(lab, FILE, 'final', mutate=h.mutate_when(h.on('workbench', 'cd /srv/work '), add_tmp))
         assert h.missing(grade) == ['tmp_removed']
+
+
+class TestReplay:
+    """Live captures of live_review.py (x01, 2026-12-12, sysreseval/base13:1.38, Kathara on Docker), after the
+    review: tests/mock_data/linux-shell/<kind>.json (untouched, final, solve_part6)."""
+
+    def test_untouched(self, lab, tmp_pub_dir):
+        grade, _, captured = h.replay_capture(lab, FILE, 'untouched')
+        assert h.totals(grade) == (0, TOTAL, 0) and tuple(captured['total']) == (0, 0)
+
+    def test_final(self, lab, tmp_pub_dir):
+        grade, _, captured = h.replay_capture(lab, FILE, 'final')
+        assert h.missing(grade) == [] and h.totals(grade) == (TOTAL, TOTAL, BONUS)
+        assert tuple(captured['total']) == (TOTAL, BONUS)
+
+    def test_final_without_the_forms(self, lab, tmp_pub_dir):
+        grade, _, _ = h.replay_capture(lab, FILE, 'final', answers=False)
+        assert {t for t in h.missing(grade)} == {t for t in h.missing(grade) if t.startswith('answer_')}
+        assert h.totals(grade) == (TOTAL - sum(FORMS.values()), TOTAL, BONUS)
+
+    def test_part6_alone_gives_no_bonus(self, lab, tmp_pub_dir):
+        # the plain script of part 6 counts the files but does not refuse a missing argument
+        grade, _, captured = h.replay_capture(lab, FILE, 'solve_part6')
+        assert h.by_part(grade) == {'part1': 0, 'part2': 0, 'part3': 0, 'part4': 0, 'part5': 0, 'part6': 12,
+                                    'bonus': 0}
+        assert tuple(captured['total']) == (12, 0)
