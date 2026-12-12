@@ -139,10 +139,10 @@ class NetScheme(NetScheme0):
         'sonde': {'hidden': True, 'allow_connection': False},
     }
     _network_specs = {
-        'a': {'color': 'lightcyan'},
-        'b': {'color': 'lightcyan'},
-        'c': {'color': 'mistyrose'},
-        'd': {'color': 'mistyrose'},
+        'a': {'mode': 'cable-hub', 'color': 'lightcyan'},
+        'b': {'mode': 'cable-hub', 'color': 'lightcyan'},
+        'c': {'mode': 'cable-hub', 'color': 'mistyrose'},
+        'd': {'mode': 'cable-hub', 'color': 'mistyrose'},
     }
 
     def __init__(self, data, running_lab_name):

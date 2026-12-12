@@ -221,7 +221,7 @@ class NetScheme(NetScheme0):
         'gw': {**NODE, 'color': 'lightsalmon'},
         'client': {'color': 'lightgrey'},
     }
-    _network_specs = {'mgmt': {'color': 'lightblue'}, 'ext': {'color': 'lightgrey'}}
+    _network_specs = {'mgmt': {'color': 'lightblue'}, 'ext': {'mode': 'cable-hub', 'color': 'lightgrey'}}
     _topology = {
         'mgmt': {'gw': 0, 'control': 0, 'web1': 0, 'web2': 0, 'lb': 0},
         'ext': {'gw': 1, 'client': 0},

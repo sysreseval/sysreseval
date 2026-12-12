@@ -168,7 +168,10 @@ class NetScheme(NetScheme0):
         'gw': {'color': 'lightsalmon'},
         'client': {'color': 'lightgrey'},
     }
-    _network_specs = {'lan': {'mode': 'switch', 'color': 'lightblue'}, 'ext': {'color': 'lightgrey'}}
+    _network_specs = {
+        'lan': {'mode': 'switch', 'color': 'lightblue'},
+        'ext': {'mode': 'cable-hub', 'color': 'lightgrey'},
+    }
     _topology = {
         'lan': {'gw': 0, 'docker1': 0, 'docker2': 0},
         'ext': {'gw': 1, 'client': 0},

@@ -175,11 +175,11 @@ class NetScheme(NetScheme0):
     _topology = _TOPOLOGY
     _machine_specs = _SPECS
     _network_specs = {
-        'ext': {'color': 'lightblue'},
-        'x1': {'color': 'lightgrey'},
-        'x3': {'color': 'lightgrey'},
-        'l23': {'color': 'lightyellow'},
-        'l12': {'color': 'lightyellow'},
+        'ext': {'mode': 'cable-hub', 'color': 'lightblue'},
+        'x1': {'mode': 'cable-hub', 'color': 'lightgrey'},
+        'x3': {'mode': 'cable-hub', 'color': 'lightgrey'},
+        'l23': {'mode': 'cable-hub', 'color': 'lightyellow'},
+        'l12': {'mode': 'cable-hub', 'color': 'lightyellow'},
     }
 
     def __init__(self, data, running_lab_name):

@@ -482,9 +482,13 @@ def _interfaces_file(plan: Plan, machine: str, gateway=None, routes=None) -> str
 
 class NetScheme(NetScheme0):
     _machine_specs = _MACHINE_SPECS
+    # a network that joins two machines the students see is drawn as a cable: all of them but lpm_far,
+    # lan_lan (more machines), src_lan (one) and the networks of the hidden copy
     _network_specs = {
-        'bak_b12': {'color': 'orange'},
-        'bfd_b12': {'color': 'orange'},
+        **{net: {'mode': 'cable-hub'} for net in _TOPOLOGY
+           if net not in ('lpm_far', 'lan_lan', 'src_lan') and not net.endswith('_h')},
+        'bak_b12': {'mode': 'cable-hub', 'color': 'orange'},
+        'bfd_b12': {'mode': 'cable-hub', 'color': 'orange'},
     }
     # Interface numbers follow IFACES (ethN = position in the list), the hidden copy the same.
     _topology = _TOPOLOGY

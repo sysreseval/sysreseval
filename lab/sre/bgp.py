@@ -219,7 +219,10 @@ class NetScheme(NetScheme0):
         'm1': {'color': AS_COLORS[AS1]}, 'm3': {'color': AS_COLORS[AS1]},
         'm4': {'color': AS_COLORS[AS_CUST]}, 'web': {'color': AS_COLORS[AS_INET]},
     }
-    _network_specs = {net: {'color': AS_COLORS[as_]} for net, as_ in NET_AS.items()}
+    # a network that joins two machines the students see is drawn as a cable: all of them but neta and
+    # netb (one machine each)
+    _network_specs = {net: {**({} if net in ('neta', 'netb') else {'mode': 'cable-hub'}), 'color': AS_COLORS[as_]}
+                      for net, as_ in NET_AS.items()}
     # Interface numbers must follow ROUTER_IFACES (ethN = position in the list).
     _topology = {
         'net1': {'r1': 0, 'm1': 0},

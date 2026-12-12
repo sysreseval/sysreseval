@@ -205,7 +205,10 @@ class NetScheme(NetScheme0):
         'gw': {'color': 'lightsalmon'},
         'admin': {'image': DEVOPS_IMAGE, 'color': 'lightgrey', 'weight': 1},
     }
-    _network_specs = {'cluster': {'mode': 'switch', 'color': 'lightblue'}, 'outside': {'color': 'lightgrey'}}
+    _network_specs = {
+        'cluster': {'mode': 'switch', 'color': 'lightblue'},
+        'outside': {'mode': 'cable-hub', 'color': 'lightgrey'},
+    }
     _topology = {
         'cluster': {'gw': 0, 'control': 0, 'worker1': 0, 'worker2': 0},
         'outside': {'gw': 1, 'admin': 0},

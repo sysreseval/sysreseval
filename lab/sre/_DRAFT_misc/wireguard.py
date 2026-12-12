@@ -155,10 +155,10 @@ class NetScheme(NetScheme0):
     }
     _network_specs = {
         'wan': {'color': 'lightyellow'},
-        'internet': {'color': 'lightyellow'},
-        'hotel': {'color': 'mistyrose'},
-        'lana': {'color': 'lightgreen'},
-        'lanb': {'color': 'lightcyan'},
+        'internet': {'mode': 'cable-hub', 'color': 'lightyellow'},
+        'hotel': {'mode': 'cable-hub', 'color': 'mistyrose'},
+        'lana': {'mode': 'cable-hub', 'color': 'lightgreen'},
+        'lanb': {'mode': 'cable-hub', 'color': 'lightcyan'},
     }
 
     def __init__(self, data, running_lab_name):

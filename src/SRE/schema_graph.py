@@ -33,6 +33,15 @@ from .common import NETWORK_ICON_SIZE, SWITCH_ICON_SIZE, icon_node_attrs
 HIDDEN_COLOR = "red"
 # dark theme: the width of the box drawn in the colour a lab gives to a node shown as an icon
 DARK_ICON_OUTLINE_WIDTH = "2"
+# a cable-hub drawn as a line in the colour of its network: that colour is the core of the cable,
+# between two thin lines of the colour of the links.  The colours of the labs are light ones (a fill
+# with a black name on it): a line of lightyellow alone could not be seen on a white page
+CABLE_PEN_WIDTH = "1.5"
+
+
+def cable_colors(color: str, line_color: str) -> str:
+    """The graphviz colour list of a cable in *color*: parallel lines, *color* in the middle."""
+    return f"{line_color}:{color}:{color}:{line_color}"
 
 ORDER_FORWARD = "forward"
 ORDER_REVERSE = "reverse"
@@ -351,8 +360,9 @@ def build_graph(topo: SchemaTopology, *, curved: bool = True, sep_pos: int = 3, 
                 (first, first_iface), (second, second_iface) = cables[net]
                 if m.name == first:
                     cable_color = topo.network_colors.get(net)
-                    g.edge(first, second, taillabel=first_iface, headlabel=second_iface, weight="2",
-                           **({"color": cable_color} if cable_color else {}))
+                    colored = ({"color": cable_colors(cable_color, line_color), "penwidth": CABLE_PEN_WIDTH}
+                               if cable_color else {})
+                    g.edge(first, second, taillabel=first_iface, headlabel=second_iface, weight="2", **colored)
                 continue
             g.edge(m.name, net, taillabel=iface_name, weight="2", **edge_attrs(m.name))
 

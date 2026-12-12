@@ -252,7 +252,9 @@ class NetScheme(NetScheme0):
         **{e: {**ROUTER, "color": "lightblue"} for e in EDGES},
         **{p: {"color": "lightgreen"} for p in PCS},
     }
-    _network_specs = {net: {"color": ("orange" if net.startswith("mpls") else "lightblue" if net.startswith("inet")
+    # every network but dc_lan (the data centre) joins two machines the students see: drawn as a cable
+    _network_specs = {net: {**({} if net == "dc_lan" else {"mode": "cable-hub"}),
+                            "color": ("orange" if net.startswith("mpls") else "lightblue" if net.startswith("inet")
                                       else "lightgreen")} for net in _make_topology()}
     _topology = _make_topology()
 

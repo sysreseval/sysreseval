@@ -225,7 +225,7 @@ class NetScheme(NetScheme0):
         "probe": {**MACHINE, "hidden": True, "allow_connection": False},
     }
     _network_specs = {
-        "wan": {"color": "lightgrey"},
+        "wan": {"mode": "cable-hub", "color": "lightgrey"},
         "srv": {"color": "lightyellow"},
         "lan": {"color": "lightgreen"},
         "iot": {"color": "lightpink"},

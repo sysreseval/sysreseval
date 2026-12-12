@@ -338,7 +338,7 @@ class NetScheme(NetScheme0):
         # Hidden machines used by the evaluation only: they mount the exports for real.
         'h1': {'hidden': True}, 'h2': {'hidden': True},
     }
-    _network_specs = {'lan': {'color': 'lightblue'}, 'invites': {'color': 'lightyellow'}}
+    _network_specs = {'lan': {'color': 'lightblue'}, 'invites': {'mode': 'cable-hub', 'color': 'lightyellow'}}
     _topology = TOPOLOGY
 
     def __init__(self, data, running_lab_name):

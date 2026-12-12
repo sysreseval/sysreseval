@@ -265,7 +265,11 @@ class NetScheme(NetScheme0):
         # Hidden client of the auto-grader (curl, openssl, duk of the proxy13 image, no init).
         "probe": {"image": sre_docker_image("proxy13"), "hidden": True, "allow_connection": False, "weight": 1},
     }
-    _network_specs = {"lan": {"color": "lightgreen"}, "guests": {"color": "orange"}, "wan": {"color": "lightgrey"}}
+    _network_specs = {
+        "lan": {"color": "lightgreen"},
+        "guests": {"mode": "cable-hub", "color": "orange"},
+        "wan": {"mode": "cable-hub", "color": "lightgrey"},
+    }
     _topology = {
         "lan": {"client": 0, "proxy": 0, "ldap": 0, "intranet": 0, "probe": 0},
         "guests": {"guest": 0, "proxy": 1},

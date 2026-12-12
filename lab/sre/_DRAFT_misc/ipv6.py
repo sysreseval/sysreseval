@@ -197,10 +197,10 @@ class Data(Data0):
 class NetScheme(NetScheme0):
     _machine_specs = _SPECS
     _network_specs = {
-        'lan1': {'color': 'lightyellow'},
-        'wan1': {'color': 'lightgrey'},
-        'wan2': {'color': 'lightgrey'},
-        'lan2': {'color': 'lightyellow'},
+        'lan1': {'mode': 'cable-hub', 'color': 'lightyellow'},
+        'wan1': {'mode': 'cable-hub', 'color': 'lightgrey'},
+        'wan2': {'mode': 'cable-hub', 'color': 'lightgrey'},
+        'lan2': {'mode': 'cable-hub', 'color': 'lightyellow'},
         'lan3': {'color': 'lightcyan'},
     }
 

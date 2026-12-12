@@ -320,10 +320,10 @@ class NetScheme(NetScheme0):
     }
     _network_specs = {
         "plant": {"color": "lightyellow"},
-        "office": {"color": "lightgreen"},
+        "office": {"mode": "cable-hub", "color": "lightgreen"},
         "building": {"color": "lightpink"},
         "site": {"color": "lightblue"},
-        "wan": {"color": "lightgrey"},
+        "wan": {"mode": "cable-hub", "color": "lightgrey"},
         "line2": {"color": "orange"},
     }
     _topology = {

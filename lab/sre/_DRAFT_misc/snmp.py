@@ -238,7 +238,7 @@ class NetScheme(NetScheme0):
         "probe": {"image": sre_docker_image("monitoring13"), "hidden": True, "allow_connection": False},
         "outsider": {"image": sre_docker_image("monitoring13"), "hidden": True, "allow_connection": False},
     }
-    _network_specs = {"lan": {"color": "lightyellow"}, "dmz": {"color": "lightgreen"}}
+    _network_specs = {"lan": {"mode": "cable-hub", "color": "lightyellow"}, "dmz": {"color": "lightgreen"}}
 
     @property
     def _topology(self):

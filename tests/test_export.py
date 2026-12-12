@@ -652,7 +652,7 @@ class TestCableHub:
         edges = [line.strip() for line in g.body if ' -- ' in line]
         assert edges == ['pc1 -- lan [taillabel=eth0 weight=2]',
                          'r1 -- lan [taillabel=eth0 weight=2]',
-                         'r1 -- r2 [color=blue headlabel=eth0 taillabel=eth1 weight=2]']
+                         'r1 -- r2 [color="black:blue:blue:black" headlabel=eth0 penwidth=1.5 taillabel=eth1 weight=2]']
         assert 'probe' not in g.source
 
     def test_the_zip(self, tmp_pub_dir, monkeypatch, capsys):

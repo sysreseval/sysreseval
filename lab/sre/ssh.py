@@ -122,6 +122,7 @@ class NetScheme(NetScheme0):
         "m5": {"allow_connection": False},
         "h1": {"hidden": True},
     }
+    _network_specs = {"net2": {"mode": "cable-hub"}}
     _topology = {
         "net1": ["gw", "m1", "m2", "m3", "m4", "m0", "r1"],
         "net2": {"r1": 1, "m5": 0},

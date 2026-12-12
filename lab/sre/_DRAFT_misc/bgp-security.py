@@ -285,7 +285,9 @@ def _machine_spec(machine: str) -> dict:
 
 class NetScheme(NetScheme0):
     _machine_specs = {m: _machine_spec(m) for m in MACHINES}
-    _network_specs = {}
+    # a network that joins two machines the students see (and hidden ones) is drawn as a cable:
+    # all of them but rov_mgmt (three machines)
+    _network_specs = {net: {'mode': 'cable-hub'} for net in _TOPOLOGY if net != 'rov_mgmt'}
     _topology = _TOPOLOGY
 
     def __init__(self, data, running_lab_name):

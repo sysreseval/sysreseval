@@ -259,8 +259,8 @@ class NetScheme(NetScheme0):
     _network_specs = {
         "internet": {"color": "lightgrey"},
         "corp": {"color": "lightpink"},
-        "secure": {"color": "salmon"},
-        "home": {"color": "lightgreen"},
+        "secure": {"mode": "cable-hub", "color": "salmon"},
+        "home": {"mode": "cable-hub", "color": "lightgreen"},
     }
     _topology = {
         "internet": {"laptop": 0, "bastion": 0, "relay": 0, "files": 0, "homegw": 0, "probe": 0},

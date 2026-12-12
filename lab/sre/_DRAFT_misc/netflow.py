@@ -174,7 +174,11 @@ class NetScheme(NetScheme0):
         "gen": {"hidden": True, "allow_connection": False},
         "sink": {"hidden": True, "allow_connection": False},
     }
-    _network_specs = {"lan": {"color": "lightgreen"}, "wan": {"color": "lightblue"}, "mgmt": {"color": "lightyellow"}}
+    _network_specs = {
+        "lan": {"mode": "cable-hub", "color": "lightgreen"},
+        "wan": {"mode": "cable-hub", "color": "lightblue"},
+        "mgmt": {"mode": "cable-hub", "color": "lightyellow"},
+    }
     _topology = {
         "lan": {"router": 0, "pc": 0, "gen": 0},
         "wan": {"router": 1, "srv": 0, "sink": 0},

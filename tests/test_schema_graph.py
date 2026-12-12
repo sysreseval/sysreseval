@@ -576,6 +576,11 @@ CABLE_VISIBLE = CABLE[:4]
 CABLE_LINE = "headlabel=eth0 taillabel=eth1 weight=2"       # r1 (eth1) -- r2 (eth0)
 
 
+def _colored(color: str, line: str = "black") -> str:
+    """The attributes of the cable r1 -- r2 in *color*: the colour between two lines of *line*."""
+    return f'color="{line}:{color}:{color}:{line}" headlabel=eth0 penwidth=1.5 taillabel=eth1 weight=2'
+
+
 def _cable(machines=None, **kwargs):
     """The graph of *machines* (CABLE by default) with 'wan' declared a cable-hub."""
     return _graph(CABLE if machines is None else machines, cable_networks=["wan"], **kwargs)
@@ -642,9 +647,14 @@ class TestCableHub:
             g = _graph(machines, cable_networks=names, use_icons=use_icons, include_hidden=include_hidden)
             assert g.source == before.source
 
-    def test_the_colour_of_the_network_is_the_colour_of_the_line(self):
+    def test_the_colour_of_the_network_is_the_core_of_the_cable(self):
+        """Between two thin lines of the colour of the links: the colours of the labs are light
+        ones, and a line of lightyellow alone is not seen on a white page."""
         g = _cable(network_colors={"wan": "blue", "lan1": "lightyellow"})
-        assert _exact(g, "r1 -- r2") == "color=blue " + CABLE_LINE
+        assert _exact(g, "r1 -- r2") == _colored("blue")
+        assert _exact(_cable(network_colors={"wan": "lightyellow"}), "r1 -- r2") == _colored("lightyellow")
+        # without a colour: one line, as a link to a network
+        assert _exact(_cable(), "r1 -- r2") == CABLE_LINE
         assert "fillcolor=lightyellow" in _attrs(g, "lan1")
         assert HIDDEN_COLOR not in g.source
 
@@ -694,7 +704,8 @@ class TestCableHub:
     def test_dark(self):
         g = _cable(dark=True)
         assert _exact(g, "r1 -- r2") == CABLE_LINE and not _mentions(g, "wan")
-        assert _exact(_cable(dark=True, network_colors={"wan": "blue"}), "r1 -- r2") == "color=blue " + CABLE_LINE
+        dark_line = theme_colors.COLORS[theme_colors.SCHEMA_LINE].dark
+        assert _exact(_cable(dark=True, network_colors={"wan": "blue"}), "r1 -- r2") == _colored("blue", dark_line)
         full = _cable(dark=True, include_hidden=True, use_icons=True)
         assert f"fontcolor={_quoted(DARK_HIDDEN)}" in _attrs(full, "wan")
         assert f"color={_quoted(DARK_HIDDEN)}" in _attrs(full, "probe -- wan")
@@ -747,7 +758,7 @@ class TestCableHub:
         from SRE.command.export import _build_schema_graph
         g = _build_schema_graph(CableLabScheme(), True, True, False, None, "+30", icon=lambda p: p + ".png")
         assert _statements(g) == ["lan1", "pc1", "r1", "r2", "pc1 -- lan1", "r1 -- lan1", "r1 -- r2"]
-        assert _exact(g, "r1 -- r2") == "color=blue " + CABLE_LINE
+        assert _exact(g, "r1 -- r2") == _colored("blue")
 
     @NEEDS_NEATO
     def test_rendered(self):

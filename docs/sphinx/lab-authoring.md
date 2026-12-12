@@ -468,7 +468,7 @@ _topology = {'lan': ['pc1', 'pc2', 'r1', 'r2'], 'dmz': ['r1', 'srv'], 'old': ['s
 
 ```python
 _machine_specs = {'r1': {}, 'r2': {}, 'pc1': {}, 'probe': {'hidden': True}}
-_network_specs = {'wan': {'mode': 'cable-hub'}}          # 'color' gives the colour of the line
+_network_specs = {'wan': {'mode': 'cable-hub'}}          # 'color' gives the colour of the cable
 _topology = {'lan': ['pc1', 'r1'], 'wan': ['r1', 'r2', 'probe']}
 ```
 

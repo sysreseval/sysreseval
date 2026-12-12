@@ -281,10 +281,10 @@ class NetScheme(NetScheme0):
     }
     _network_specs = {
         **{n: {'color': 'lavender'} for n in _TOPOLOGY if n.startswith('lldp_')},
-        **{n: {'color': 'lightcyan'} for n in _TOPOLOGY if n.startswith('ab_')},
-        **{n: {'color': 'lemonchiffon'} for n in _TOPOLOGY if n.startswith('lacp_')},
-        **{n: {'color': 'mistyrose'} for n in _TOPOLOGY if n.startswith('isl_')},
-        **{n: {'color': 'honeydew'} for n in _TOPOLOGY if n.startswith('fix_')},
+        **{n: {'mode': 'cable-hub', 'color': 'lightcyan'} for n in _TOPOLOGY if n.startswith('ab_')},
+        **{n: {'mode': 'cable-hub', 'color': 'lemonchiffon'} for n in _TOPOLOGY if n.startswith('lacp_')},
+        **{n: {'mode': 'cable-hub', 'color': 'mistyrose'} for n in _TOPOLOGY if n.startswith('isl_')},
+        **{n: {'mode': 'cable-hub', 'color': 'honeydew'} for n in _TOPOLOGY if n.startswith('fix_')},
     }
 
     @property

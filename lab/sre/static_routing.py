@@ -228,6 +228,8 @@ class Data(Data0):
             topology["net6"] = ["r4", "m6"]
             topology["net7"] = ["r3", "m7"]
         cls.topology = topology
+        # a network of two machines (every machine of this lab is visible) is drawn as a cable
+        cls.network_specs = {net: {"mode": "cable-hub"} for net, machines in topology.items() if len(machines) == 2}
 
     @classmethod
     def generate(cls, flavor: Flavor = None):

@@ -253,7 +253,10 @@ class NetScheme(NetScheme0):
         "guest5": {"color": "lightgrey"},
         "srv5": {"color": "lightgrey"},
     }
-    _network_specs = {net: {"color": "orange" if net.startswith(("ctrl", "mgmt")) else "lightgrey"} for net in _LINKS}
+    # every link but ctrl5 (the controller and two switches) joins two machines: drawn as a cable
+    _network_specs = {net: {**({} if net == "ctrl5" else {"mode": "cable-hub"}),
+                            "color": "orange" if net.startswith(("ctrl", "mgmt")) else "lightgrey"}
+                      for net in _LINKS}
 
     @property
     def _topology(self):

@@ -272,7 +272,12 @@ class NetScheme(NetScheme0):
         'pc3': {**PLAIN_MACHINE, 'color': 'mistyrose'},
         'probe': {**PLAIN_MACHINE, 'hidden': True, 'allow_connection': False},
     }
-    _network_specs = {'lan': {'color': 'lightyellow'}}
+    _network_specs = {
+        'lan': {'color': 'lightyellow'},
+        'port1': {'mode': 'cable-hub'},
+        'port2': {'mode': 'cable-hub'},
+        'port3': {'mode': 'cable-hub'},
+    }
 
     @property
     def _topology(self):

@@ -271,7 +271,7 @@ class NetScheme(NetScheme0):
         PROBE_HOME: {"hidden": True, "allow_connection": False},
     }
     _network_specs = {"office": {"color": "lightgreen"}, "wan": {"color": "lightblue"},
-                      "home": {"color": "lightyellow"}}
+                      "home": {"mode": "cable-hub", "color": "lightyellow"}}
     _topology = {
         "office": {"gw": 0, PBX: 0, "phone1": 0, "phone2": 0, "monitor": 0, PROBE_OFFICE: 0},
         "wan": {"gw": 1, PBX2: 0, "box": 0},

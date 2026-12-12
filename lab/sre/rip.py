@@ -326,9 +326,14 @@ class NetScheme(NetScheme0):
         'probe': {'hidden': True, 'allow_connection': False, 'ipv6': False},
         'intruder': {'hidden': True, 'allow_connection': False, 'ipv6': False},
     }
+    # a network that joins two machines the students see (and the hidden probe) is drawn as a cable:
+    # all of them but the networks of one machine
     _network_specs = {
-        BACKUP_LINK: {'color': 'orange'},
-        WAN: {'color': 'lightgrey'},
+        **{net: {'mode': 'cable-hub'} for net in _TOPOLOGY if net not in (
+            'dis_lan2', 'ext_lan1', 'cvg_lan1', 'pas_lan2', 'pas_lan3', 'met_lan3', 'sec_lan1', 'sec_lan2',
+            'ng_lan2')},
+        BACKUP_LINK: {'mode': 'cable-hub', 'color': 'orange'},
+        WAN: {'mode': 'cable-hub', 'color': 'lightgrey'},
     }
     # Interface numbers must follow ROUTER_IFACES and PROBE_IFACES (ethN = position in the list).
     _topology = _TOPOLOGY
