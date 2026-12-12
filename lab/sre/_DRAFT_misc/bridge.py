@@ -319,12 +319,15 @@ Une **trame Ethernet** porte une adresse MAC de destination, une adresse MAC sou
 
 - le **préambule** et le **SFD** (*Start Frame Delimiter*) synchronisent le récepteur et annoncent
   le début de la trame ; la carte réseau les retire : ni le pont ni tcpdump ne les voient ;
-- le **type** (*EtherType*) dit ce que portent les données : `0x0800` IPv4, `0x0806` ARP, `0x86dd`
-  IPv6. Une valeur de 1500 ou moins est une **longueur** (trame IEEE 802.3, dont les données
-  commencent par un en-tête LLC) : c'est le format des BPDU de STP (section @@ref:stp@@) ;
+- le **type** (*EtherType*) renseigne sur les données : `0x0800` pour IPv4, `0x0806` pour ARP, `0x86dd` pour
+  IPv6. Ce champ a deux usages : à partir de 1536 (`0x0600`), c'est un **type** (trame Ethernet II,
+  celles d'IP et d'ARP) ; à 1500 ou moins, c'est la **longueur** des données (trame IEEE 802.3), et
+  le protocole est alors donné par un en-tête LLC au début des données : c'est le format des BPDU
+  de STP (section @@ref:stp@@) ;
 - les **données** font de 46 à 1500 octets (la MTU) ; un paquet plus court est complété
-  (*padding*) jusqu'à 46 octets ;
-- le **FCS** (*Frame Check Sequence*) est un CRC-32 calculé sur la trame : le récepteur jette une
+  (*padding*) jusqu'à 46 octets. Les trames *jumbo*, hors norme, portent jusqu'à environ 9000
+  octets de données : leur champ type contient toujours un type, jamais une longueur ;
+- le **FCS** (*Frame Check Sequence*) est un CRC-32 calculé sur la trame : le récepteur détruit une
   trame dont le FCS ne correspond pas. La carte réseau le vérifie puis le retire : tcpdump ne
   l'affiche pas.
 
@@ -347,7 +350,7 @@ câble forment un seul domaine ; deux switchs **non reliés** forment deux domai
 machine de l'un ne peut pas joindre une machine de l'autre, même avec des adresses IP du même
 réseau : sa requête ARP n'arrive jamais.
 """)
-            + info_subtitle(tr("Le pont transparent"), tag="transparent-bridge")
+            + info_subtitle(tr("Le pont réseau"), tag="transparent-bridge")
             + tr("""
 
 Un **pont** (*bridge*, IEEE 802.1D) relie deux segments Ethernet au niveau 2 : il reçoit chaque
@@ -403,6 +406,13 @@ vie des entrées se règle en **centièmes de seconde** : `ip link set br0 type 
 3000` (30 s ; `ip -d link show br0` affiche `ageing_time 3000`). Pour donner une adresse IP à la
 machine dans le réseau ponté, l'adresse va sur `br0` (`ip address add 192.0.2.110/24 dev
 br0`), jamais sur un port.
+
+Une adresse IP laissée sur une interface devenue port ne fonctionne plus : `ip addr` la montre
+toujours, mais tout ce que le port reçoit est remis au pont et remonte par `br0`. Pire, la route
+de son réseau passe toujours par le port : si `br0` reçoit une adresse du même réseau, la machine
+continue d'envoyer par le port et de recevoir les réponses par `br0`, et elle ne joint plus
+personne, même avec l'adresse de `br0` (le pont, lui, commute normalement). L'adresse doit être
+retirée du port (`ip addr del`) et mise sur `br0`.
 """)
             + info_subtitle(tr("Observer un pont"), tag="observing")
             + tr("""
@@ -1565,12 +1575,15 @@ Une **trame Ethernet** porte une adresse MAC de destination, une adresse MAC sou
 
 - le **préambule** et le **SFD** (*Start Frame Delimiter*) synchronisent le récepteur et annoncent
   le début de la trame ; la carte réseau les retire : ni le pont ni tcpdump ne les voient ;
-- le **type** (*EtherType*) dit ce que portent les données : `0x0800` IPv4, `0x0806` ARP, `0x86dd`
-  IPv6. Une valeur de 1500 ou moins est une **longueur** (trame IEEE 802.3, dont les données
-  commencent par un en-tête LLC) : c'est le format des BPDU de STP (section @@ref:stp@@) ;
+- le **type** (*EtherType*) renseigne sur les données : `0x0800` pour IPv4, `0x0806` pour ARP, `0x86dd` pour
+  IPv6. Ce champ a deux usages : à partir de 1536 (`0x0600`), c'est un **type** (trame Ethernet II,
+  celles d'IP et d'ARP) ; à 1500 ou moins, c'est la **longueur** des données (trame IEEE 802.3), et
+  le protocole est alors donné par un en-tête LLC au début des données : c'est le format des BPDU
+  de STP (section @@ref:stp@@) ;
 - les **données** font de 46 à 1500 octets (la MTU) ; un paquet plus court est complété
-  (*padding*) jusqu'à 46 octets ;
-- le **FCS** (*Frame Check Sequence*) est un CRC-32 calculé sur la trame : le récepteur jette une
+  (*padding*) jusqu'à 46 octets. Les trames *jumbo*, hors norme, portent jusqu'à environ 9000
+  octets de données : leur champ type contient toujours un type, jamais une longueur ;
+- le **FCS** (*Frame Check Sequence*) est un CRC-32 calculé sur la trame : le récepteur détruit une
   trame dont le FCS ne correspond pas. La carte réseau le vérifie puis le retire : tcpdump ne
   l'affiche pas.
 
@@ -1609,12 +1622,16 @@ An **Ethernet frame** carries a destination MAC address, a source MAC address (4
 
 - the **preamble** and the **SFD** (*Start Frame Delimiter*) synchronise the receiver and announce
   the start of the frame; the network card removes them: neither the bridge nor tcpdump sees them;
-- the **type** (*EtherType*) says what the data carries: `0x0800` IPv4, `0x0806` ARP, `0x86dd`
-  IPv6. A value of 1500 or less is a **length** (an IEEE 802.3 frame, whose data starts with an
-  LLC header): that is the format of the STP BPDUs (section @@ref:stp@@);
-- the **data** is 46 to 1500 bytes long (the MTU); a shorter packet is padded up to 46 bytes;
-- the **FCS** (*Frame Check Sequence*) is a CRC-32 computed over the frame: the receiver drops a
-  frame whose FCS does not match. The network card checks it then removes it: tcpdump does not
+- the **type** (*EtherType*) identifies the data: `0x0800` for IPv4, `0x0806` for ARP, `0x86dd` for
+  IPv6. This field has two uses: from 1536 (`0x0600`) up, it is a **type** (an Ethernet II frame,
+  those of IP and ARP); at 1500 or less, it is the **length** of the data (an IEEE 802.3 frame),
+  and the protocol is then given by an LLC header at the start of the data: that is the format of
+  the STP BPDUs (section @@ref:stp@@);
+- the **data** is 46 to 1500 bytes long (the MTU); a shorter packet is padded up to 46 bytes.
+  *Jumbo* frames, outside the standard, carry up to about 9000 bytes of data: their type field
+  always holds a type, never a length;
+- the **FCS** (*Frame Check Sequence*) is a CRC-32 computed over the frame: the receiver discards
+  a frame whose FCS does not match. The network card checks it then removes it: tcpdump does not
   show it.
 
 `tcpdump -e` prints the header of each frame, **source first**:
@@ -1635,7 +1652,7 @@ Two switches joined by a cable form a single domain; two switches that are **not
 two domains, and a machine of one cannot reach a machine of the other, even with IP addresses
 of the same network: its ARP request never arrives.
 """,
-    "Le pont transparent": "The transparent bridge",
+    "Le pont réseau": "The network bridge",
     """
 
 Un **pont** (*bridge*, IEEE 802.1D) relie deux segments Ethernet au niveau 2 : il reçoit chaque
@@ -1712,6 +1729,13 @@ vie des entrées se règle en **centièmes de seconde** : `ip link set br0 type 
 3000` (30 s ; `ip -d link show br0` affiche `ageing_time 3000`). Pour donner une adresse IP à la
 machine dans le réseau ponté, l'adresse va sur `br0` (`ip address add 192.0.2.110/24 dev
 br0`), jamais sur un port.
+
+Une adresse IP laissée sur une interface devenue port ne fonctionne plus : `ip addr` la montre
+toujours, mais tout ce que le port reçoit est remis au pont et remonte par `br0`. Pire, la route
+de son réseau passe toujours par le port : si `br0` reçoit une adresse du même réseau, la machine
+continue d'envoyer par le port et de recevoir les réponses par `br0`, et elle ne joint plus
+personne, même avec l'adresse de `br0` (le pont, lui, commute normalement). L'adresse doit être
+retirée du port (`ip addr del`) et mise sur `br0`.
 """: """
 
 The Linux kernel contains a software bridge: a virtual interface `brX` to which **ports**
@@ -1743,6 +1767,13 @@ frame. The lifetime of the entries is set in **hundredths of a second**: `ip lin
 bridge ageing_time 3000` (30 s; `ip -d link show br0` shows `ageing_time 3000`). To give the
 machine an IP address in the bridged network, the address goes on `br0` (`ip address add
 192.0.2.110/24 dev br0`), never on a port.
+
+An IP address left on an interface that has become a port no longer works: `ip addr` still
+shows it, but everything the port receives is handed to the bridge and goes up through `br0`.
+Worse, the route of its network still goes through the port: if `br0` gets an address of the
+same network, the machine keeps sending through the port and receiving the replies through
+`br0`, and it no longer reaches anyone, even with the address of `br0` (the bridge itself
+switches normally). The address must be removed from the port (`ip addr del`) and put on `br0`.
 """,
     "Observer un pont": "Observing a bridge",
     """
