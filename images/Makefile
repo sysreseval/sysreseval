@@ -17,6 +17,9 @@ NAMESPACE ?= sysreseval
 # 1.41: ModSecurity + OWASP CRS + sqlmap for the web application security lab
 # (nothing is built FROM web13)
 VERSION_web13 := 1.41
+# devops13 1.42: Forgejo, forgejo-runner, the CI job image and actions/checkout for the CI/CD lab
+# (lab/sre/_DRAFT_misc/cicd.py); nothing is built FROM devops13
+VERSION_devops13 := 1.42
 
 IMAGES := base13 init13 netdev13 identity13 proxy13 web13 monitoring13 voip13 scan13 nsm13 devops13 base12 init12
 

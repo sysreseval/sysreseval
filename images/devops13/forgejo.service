@@ -1,0 +1,18 @@
+# Forgejo, the forge of the CI/CD lab (lab/sre/_DRAFT_misc/cicd.py): not enabled, the lab writes
+# /etc/forgejo/app.ini and starts it.
+[Unit]
+Description=Forgejo (git forge)
+After=network.target
+
+[Service]
+Type=simple
+User=git
+Group=git
+WorkingDirectory=/var/lib/forgejo
+Environment=USER=git HOME=/var/lib/forgejo FORGEJO_WORK_DIR=/var/lib/forgejo
+ExecStart=/usr/local/bin/forgejo web --config /etc/forgejo/app.ini
+Restart=always
+RestartSec=2
+
+[Install]
+WantedBy=multi-user.target

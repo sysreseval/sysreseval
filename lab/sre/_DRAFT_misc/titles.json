@@ -6,6 +6,7 @@
     "anycast.py": 235,
     "bgp-scaling.py": 115,
     "bgp-security.py": 116,
+    "cicd.py": 236,
     "dns2.py": 65,
     "docker-compose.py": 177,
     "docker.py": 147,
@@ -96,6 +97,10 @@
       "fr",
       "de",
       "en"
+    ],
+    "cicd.py": [
+      "en",
+      "fr"
     ],
     "dns2.py": [
       "fr",
@@ -622,5 +627,9 @@
   "kubernetes.py": {
     "en": "Kubernetes: deployments, services and the network of a cluster",
     "fr": "Kubernetes : déploiements, services et réseau d'un cluster"
+  },
+  "cicd.py": {
+    "en": "CI/CD: continuous integration and deployment with Forgejo Actions",
+    "fr": "CI/CD : intégration et déploiement continus avec Forgejo Actions"
   }
 }

@@ -22,3 +22,12 @@ the release, checked against the sha256 of the Dockerfile; K3S_VERSION there):
 
   k3s  k3s-airgap-images-amd64.tar.zst            (arm64: k3s-arm64  k3s-airgap-images-arm64.tar.zst)
                                         https://github.com/k3s-io/k3s/releases/tag/<K3S_VERSION>
+
+Optionally, for a build host that cannot reach codeberg.org, code.forgejo.org or GitHub, the CI/CD
+files in forgejo/ (checked against the sha256 / commit of the Dockerfile; FORGEJO_VERSION,
+FORGEJO_RUNNER_VERSION and CHECKOUT_TAG there):
+
+  forgejo-<FORGEJO_VERSION>-linux-amd64.xz           https://codeberg.org/forgejo/forgejo/releases
+  forgejo-runner-<FORGEJO_RUNNER_VERSION>-linux-amd64.xz   https://code.forgejo.org/forgejo/runner/releases
+  actions-checkout.bundle      git clone --bare https://github.com/actions/checkout c.git
+                               && git -C c.git bundle create ../actions-checkout.bundle <CHECKOUT_TAG>

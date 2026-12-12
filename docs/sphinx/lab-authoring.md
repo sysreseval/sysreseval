@@ -2194,6 +2194,47 @@ effect was measured on the labs that bridge or delay traffic (`bridge.py`, `vlan
 same grades with and without the module, 19 runs each way for `tc.py`); a lab whose machine both bridges and
 filters in the `ip` / `inet` families is the case to check.
 
+### CI/CD helpers (from `/opt/sre/lib/forgejo.py` and `/opt/sre/lib/forgejo_tool.py`)
+
+A machine of the image `sysreseval/devops13` (1.42 and later) can be a **Forgejo** forge (15 LTS: repositories,
+pull requests and reviews, protected branches and tags, Actions, secrets, a container registry, the API on one
+port) or a **forgejo-runner** (12) with its own Docker daemon: give it `"privileged": True` and
+`"entrypoint": "/sbin/init"`. The units `forgejo` and `forgejo-runner` are not enabled; the helpers write the
+configuration and start them. The image also holds the root filesystem of the job containers
+(`/usr/share/sre-cicd/ci-job-rootfs.tar.zst`: Debian 13 with git, node, python3, pytest, flake8, the Docker client and
+buildx, curl, ssh, jq) and the action `actions/checkout` (`actions-checkout.bundle`, tags `v4` and `v4.4.0`), which
+the set-up pushes into the forge (`DEFAULT_ACTIONS_URL = self`: a lab has no Internet access).
+
+The work on the forge is done by `forgejo_tool.py`, copied to the forge's machine and run as root there, driven by
+JSON files the lab writes; it holds no answer: a solve state writes its actions when it runs.
+
+```python
+from forgejo import (install_tool, init_forge, setup_forge, run_actions, start_runner, runner_config,
+                     IMPORT_JOB_IMAGE_CMD, snapshot_cmd, parse_snapshot, deploy_probe_cmd, parse_deploy_probe,
+                     status_pattern_matches, git_blob_sha, CHECKOUT_BUNDLE, SUCCESS, FAILURE)
+```
+
+| Function | Returns / does |
+|----------|----------------|
+| `install_tool(ns, m, step)` | the tool at `/usr/local/lib/sre/forgejo_tool.py`, its private directory `/root/.sre-forge` (mode 700) |
+| `init_forge(ns, m, spec, step)` | the spec written, then `app.ini` (SQLite, HTTP on 3000, `OFFLINE_MODE`, Actions and packages on, no registration), the database, the administrator and the accounts of the spec, Forgejo started, a token of the administrator for the grader |
+| `setup_forge(ns, m, step)` | organisations and teams, tokens (a token's value can be written into a file of a history: `@@token:<record>@@`), repositories with their history (commits with fixed authors and dates, branches, tags), collaborators, secrets (a value, `{"keyscan": host}`, `{"token": record}`), the mirror of `actions/checkout` (its own Actions disabled: its workflows would wait for runners forever), the registration of the runner (`forgejo-cli actions register --secret`) |
+| `start_runner(ns, m, instance, secret, name, hosts, labels, capacity, step)` / `runner_config(hosts, labels, capacity)` | the runner registered offline with the same secret (`create-runner-file`), its `config.yml` (each label → `docker://sre/ci-job:13`, the Docker socket given to the jobs, `--add-host` for *hosts*: no DNS in a lab, no cache server), `forgejo-runner.service` started |
+| `IMPORT_JOB_IMAGE_CMD` | the job image imported into the runner's daemon (`docker import` of the root filesystem) |
+| `run_actions(ns, m, name, actions, step, timeout)` | a list of actions done as the accounts of the forge: `commit` (files written or removed on a branch, pushed), `pull`, `update_pull`, `review`, `merge`, `tag`, `dispatch` (a `workflow_dispatch` with inputs), `token` (made, then stored as secrets), `revoke`, `secret`, `rewrite` (`git filter-repo --invert-paths`, force-pushed), `protect_branch`, `protect_tag`, `wait` (the runs of a commit, or since the last action, until they end) |
+| `snapshot_cmd()` / `parse_snapshot(out)` | one JSON document → `ForgeSnapshot`: `repo(name)` → `RepoState` (`head`, `branches`, `tags`, `tree`, `files`, `workflows`, `history`, `rule(branch)`, `tag_rule(tag)`, `workflow_jobs()`, `jobs_running(regex)`, `workflow_events(path)`, `runs_of(sha, ref, event, workflow)`, `head_runs(event)`, `head_jobs`, `head_job`, `head_green`, `statuses_of(sha)`, `status_contexts()`, `pulls_from(head)`, `merged_pulls()`, `release(tag)`), `package_versions(owner, name)`, `image(image, tag)` (its labels, read from the registry), `tokens_of(user)`, `old_tokens` (the HTTP status a recorded token gets: 401 once revoked); a `Run` has its `Job`s (status, steps, the log lines matching the patterns of the spec: `log_match(regex)`), a `Pull` its reviews (`approved_by(user)`) |
+| `deploy_probe_cmd(port, user)` / `parse_deploy_probe(out)` | a Docker host deployed to → `DeployState`: `running_images()`, `runs_image(image)`, `app` (the JSON of `/`), `health` (the HTTP status of `/health`), `logins_from(address)` (the SSH logins of *user* with a key: the jobs of the runner come from the runner's address) |
+| `status_pattern_matches(pattern, context)`, `git_blob_sha(text)` | a required check against a status context (`ci / test (pull_request)`, globs); the id git gives a file (unchanged files) |
+
+The spec's `snapshot` part says what the grader reads: the repositories, the files of their head (globs: the
+workflows are also parsed into jobs and steps), the log patterns, the strings counted in the whole history, the
+package owners, the images whose labels are read, the repositories whose releases (and the files of their assets)
+are listed, the accounts whose tokens are listed, the recorded tokens tried against the API. Verified on x07
+(Debian 13, Docker 29, 2026-12-12): Forgejo 15.0.13 answers in 4 s and weighs ~250 MiB; a job of the runner starts in
+about 1 s; checkout from the forge's mirror, flake8, pytest, `docker build` / `push` to the forge's registry, `scp` /
+`ssh` / `docker compose` to another machine; the packages of a public organisation pulled without authentication.
+Example: `lab/sre/_DRAFT_misc/cicd.py`.
+
 ### NTP and chrony helpers (from `/opt/sre/lib/ntp.py` and `/opt/sre/lib/ntp_probe.py`)
 
 ```python

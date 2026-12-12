@@ -77,8 +77,21 @@ ARG NAMESPACE=sysreseval
 # The containerd store of k3s is a VOLUME (overlayfs, as for Docker).  Without access to GitHub,
 # the k3s binary and the air-gap archive of the release in cache/k3s/ (see cache/README).
 #
+# CI/CD (the lab lab/sre/_DRAFT_misc/cicd.py, 1.42): Forgejo (FORGEJO_VERSION below, the LTS line)
+# and forgejo-runner, the single binaries of their releases checked against their sha256, as
+# /usr/local/bin/forgejo and /usr/local/bin/forgejo-runner, with the units forgejo.service and
+# forgejo-runner.service (not enabled) and their accounts git and runner (group docker).  The lab
+# machines have no Internet access, so what a workflow needs comes with the image:
+# /usr/share/sre-cicd/ci-job-rootfs.tar.zst, the root filesystem of the job containers (Debian 13
+# slim + git, nodejs for the JavaScript actions, python3 with pytest and flake8, the Docker client
+# and buildx, curl, ssh, jq), imported into the runner's Docker daemon by the lab (docker import), and
+# /usr/share/sre-cicd/actions-checkout.bundle, the action actions/checkout (tags v4 and CHECKOUT_TAG,
+# pinned by commit) that the lab pushes into the forge (DEFAULT_ACTIONS_URL = self).  Also
+# git-filter-repo (history rewriting) and sqlite3.  Without access to codeberg.org,
+# code.forgejo.org or GitHub, the files in cache/forgejo/ (see cache/README).
+#
 # (sre/devops13 merges the former docker13, vagrant13 and ansible13 images, 2026-11-25; k3s added
-# for 1.37)
+# for 1.37; Forgejo for 1.42)
 #
 
 # --- the tools --------------------------------------------------------------------------------
@@ -222,6 +235,67 @@ RUN --mount=type=bind,source=cache,target=/cache \
     chmod 0644 /k3s/images/*; \
     rm -f /tmp/airgap.tar /tmp/k3s-node-images.py
 
+# --- Forgejo, forgejo-runner and the action actions/checkout -----------------------------------
+FROM tools AS forgejo
+ARG FORGEJO_VERSION=15.0.13
+ARG FORGEJO_RUNNER_VERSION=12.13.3
+# the sha256 of the .xz files of the releases (their .xz.sha256 assets)
+ARG FORGEJO_SHA256_AMD64=ffa48304720879a7a1b104dd63807d32f657778962a0e3d312abb08043ada15b
+ARG FORGEJO_SHA256_ARM64=84e7340a5e70e5bf76d08f50653af9083113e77728ed10e22377fe8c5aeb3265
+ARG FORGEJO_RUNNER_SHA256_AMD64=27c0e3316610529056bf77527286182ac4224cd07e413222d99e975e6f86c4cc
+ARG FORGEJO_RUNNER_SHA256_ARM64=785754e2f88443c7fd89bfe8a6893b631df05f9b976aa64c2a00799afdebd3fe
+# actions/checkout: the tag and its commit (the moving tag v4 of the bundle is set to this commit)
+ARG CHECKOUT_TAG=v4.4.0
+ARG CHECKOUT_COMMIT=11d5960a326750d5838078e36cf38b85af677262
+RUN --mount=type=bind,source=cache,target=/cache \
+    set -e; arch=$(dpkg --print-architecture); \
+    case "$arch" in \
+        amd64) forgejo_sum=$FORGEJO_SHA256_AMD64; runner_sum=$FORGEJO_RUNNER_SHA256_AMD64 ;; \
+        arm64) forgejo_sum=$FORGEJO_SHA256_ARM64; runner_sum=$FORGEJO_RUNNER_SHA256_ARM64 ;; \
+        *) echo "no Forgejo for $arch" >&2; exit 1 ;; \
+    esac; \
+    mkdir -p /forgejo && cd /forgejo; \
+    forgejo=forgejo-$FORGEJO_VERSION-linux-$arch; runner=forgejo-runner-$FORGEJO_RUNNER_VERSION-linux-$arch; \
+    if [ -s "/cache/forgejo/$forgejo.xz" ]; then cp "/cache/forgejo/$forgejo.xz" .; \
+    else curl -fsSL -o "$forgejo.xz" "https://codeberg.org/forgejo/forgejo/releases/download/v$FORGEJO_VERSION/$forgejo.xz"; fi; \
+    if [ -s "/cache/forgejo/$runner.xz" ]; then cp "/cache/forgejo/$runner.xz" .; \
+    else curl -fsSL -o "$runner.xz" "https://code.forgejo.org/forgejo/runner/releases/download/v$FORGEJO_RUNNER_VERSION/$runner.xz"; fi; \
+    echo "$forgejo_sum  $forgejo.xz" | sha256sum -c -; \
+    echo "$runner_sum  $runner.xz" | sha256sum -c -; \
+    xz -d "$forgejo.xz" "$runner.xz"; mv "$forgejo" forgejo; mv "$runner" forgejo-runner; chmod 0755 forgejo forgejo-runner; \
+    if [ -s /cache/forgejo/actions-checkout.bundle ]; then git clone -q --bare /cache/forgejo/actions-checkout.bundle /tmp/checkout.git; \
+    else git clone -q --bare https://github.com/actions/checkout /tmp/checkout.git; fi; \
+    test "$(git -C /tmp/checkout.git rev-parse "$CHECKOUT_TAG^{commit}")" = "$CHECKOUT_COMMIT"; \
+    git -C /tmp/checkout.git tag -f v4 "$CHECKOUT_COMMIT" >/dev/null; \
+    git -C /tmp/checkout.git bundle create /forgejo/actions-checkout.bundle v4 "$CHECKOUT_TAG"; \
+    chmod 0644 /forgejo/actions-checkout.bundle; rm -rf /tmp/checkout.git
+
+# --- the root filesystem of the CI job containers ----------------------------------------------
+FROM debian:13-slim AS cijob
+ARG DEBIAN_FRONTEND="noninteractive"
+RUN apt-get update && apt-get install -y --no-install-recommends \
+    ca-certificates \
+    curl \
+    git \
+    openssh-client \
+    nodejs \
+    python3 \
+    python3-pytest \
+    flake8 \
+    docker-cli \
+    docker-buildx \
+    jq \
+    zstd \
+    xz-utils \
+    && apt-get clean && rm -rf /var/lib/apt/lists/* /var/cache/apt/*.bin \
+    && rm -rf /usr/share/doc/* /usr/share/man/* /usr/share/info/* /tmp/* /var/tmp/* \
+    && node --version && python3 -m pytest --version && flake8 --version && docker --version
+
+FROM debian:13-slim AS cijobtar
+COPY --from=cijob / /rootfs/
+RUN apt-get update && apt-get install -y --no-install-recommends zstd \
+    && tar -C /rootfs --numeric-owner -cf - . | zstd -19 -T0 -q -o /ci-job-rootfs.tar.zst
+
 # --- the image ----------------------------------------------------------------------------------
 FROM tools
 
@@ -264,5 +338,24 @@ RUN ln -s k3s /usr/local/bin/kubectl && ln -s k3s /usr/local/bin/crictl \
     && ! ls /etc/systemd/system/multi-user.target.wants/ | grep -q k3s \
     && python3 /tmp/check-tarballs.py /usr/local/share/sre-k3s-images "$(dpkg --print-architecture)" \
     && rm -f /tmp/check-tarballs.py
+
+# CI/CD: Forgejo and its runner (units not enabled), their accounts, the job root filesystem and
+# actions/checkout; git-filter-repo and sqlite3.
+RUN apt-get update && apt-get install -y --no-install-recommends \
+    git-filter-repo \
+    sqlite3 \
+    && apt-get clean && rm -rf /tmp/* /var/lib/apt/lists/* /var/tmp/*
+COPY --from=forgejo /forgejo/forgejo /forgejo/forgejo-runner /usr/local/bin/
+COPY --from=forgejo /forgejo/actions-checkout.bundle /usr/share/sre-cicd/
+COPY --from=cijobtar /ci-job-rootfs.tar.zst /usr/share/sre-cicd/
+COPY --chmod=0644 forgejo.service forgejo-runner.service /etc/systemd/system/
+RUN useradd --system --home-dir /var/lib/forgejo --create-home --shell /bin/bash --comment Forgejo git \
+    && useradd --system --home-dir /var/lib/forgejo-runner --create-home --shell /usr/sbin/nologin \
+           --groups docker --comment "Forgejo runner" runner \
+    && install -d -m 0750 -o root -g git /etc/forgejo \
+    && forgejo --version && forgejo-runner --version && git filter-repo --version \
+    && zstd -t -q /usr/share/sre-cicd/ci-job-rootfs.tar.zst \
+    && git bundle list-heads /usr/share/sre-cicd/actions-checkout.bundle | grep -q ' refs/tags/v4$' \
+    && ! ls /etc/systemd/system/multi-user.target.wants/ | grep -q forgejo
 
 VOLUME /var/lib/docker /var/lib/containerd /var/lib/rancher/k3s/agent/containerd

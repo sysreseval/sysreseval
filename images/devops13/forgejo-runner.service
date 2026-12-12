@@ -1,0 +1,18 @@
+# The runner of the CI/CD lab (lab/sre/_DRAFT_misc/cicd.py): not enabled, the lab writes
+# /var/lib/forgejo-runner/.runner and config.yml, then starts it after Docker.
+[Unit]
+Description=Forgejo runner
+After=docker.service network.target
+Wants=docker.service
+
+[Service]
+Type=simple
+User=runner
+Group=runner
+WorkingDirectory=/var/lib/forgejo-runner
+ExecStart=/usr/local/bin/forgejo-runner daemon --config /var/lib/forgejo-runner/config.yml
+Restart=on-failure
+RestartSec=5
+
+[Install]
+WantedBy=multi-user.target
