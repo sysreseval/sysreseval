@@ -1,4 +1,4 @@
-"""Offline tests of the bridge / STP lab (lab/sre/_DRAFT_misc/bridge.py): data generation for
+"""Offline tests of the bridge / STP lab (lab/sre/bridge.py): data generation for
 both flavors (fixed MAC addresses), the five sites of the topology, the ops of the states (one
 solve state per part, each on its own site), the two-pass grading contract with synthetic outputs
 (nothing done: 0, everything done: 100, each part alone: its points and nothing else, tampering
@@ -26,7 +26,7 @@ sys.path.insert(0, str(Path(__file__).parent.parent / 'src' / 'tools'))
 import strip_instructor  # noqa: E402
 from bridging import normalize_mac  # noqa: E402
 
-_LAB_PATH = Path(__file__).parent.parent / 'lab' / 'sre' / '_DRAFT_misc' / 'bridge.py'
+_LAB_PATH = Path(__file__).parent.parent / 'lab' / 'sre' / 'bridge.py'
 _MOCK_DIR = Path(__file__).parent / 'mock_data' / 'bridge'
 
 MACHINES = {'m21', 'm22', 'm23', 'b2', 'm31', 'm32', 'm33', 'b3', 'm41', 'm42', 'm43', 'b4', 'm51', 'm52', 'b5',
@@ -970,8 +970,8 @@ def _instructor_literals():
 
 
 def test_translations(lab, data, tmp_pub_dir, tmp_path):
-    """The texts are French with every one translated in _TRANSLATIONS['en'] (the markup kept: checked for
-    every lab of the directory by test_draft_misc_translations.py); the stripped module keeps the English
+    """The texts are French with every one translated in _TRANSLATIONS['en'] (the markup kept: checked by
+    test_draft_misc_translations.py, which lists it in PUBLISHED_LABS); the stripped module keeps the English
     of every text but the instructor ones."""
     import ast
     import check_sre_translations as cst
@@ -984,7 +984,8 @@ def test_translations(lab, data, tmp_pub_dir, tmp_path):
     assert sum(v.lstrip().startswith(('**Solution.**', '**For the instructor.**')) for v in english.values()) \
         == INSTRUCTOR_TEXTS
     # evaluated at import time: the English is inline
-    assert lab.title.resolve('en') == "Ethernet bridges: Linux bridge, MAC table, filtering and STP"
+    assert lab.title.resolve('en') == "Network bridges"
+    assert lab.title.resolve('fr') == "Ponts réseaux"
     form_en = _text(lab.Flavor.flavor_form, 'en')
     assert 'Random, specific to this instance>>>random' in form_en and '@@{name::Start the project}@@' in form_en
     assert _text(lab.Flavor.flavor_form).endswith('@@{name::Démarrer le projet}@@')

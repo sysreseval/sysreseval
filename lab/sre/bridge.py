@@ -74,8 +74,8 @@ default_language = 'fr'
 tr = make_tr(default_language)
 
 # evaluated at import time, before _TRANSLATIONS (end of the file): the English inline too
-title = tr("Ponts Ethernet : pont Linux, table MAC, filtrage et STP",
-           en="Ethernet bridges: Linux bridge, MAC table, filtering and STP")
+title = tr("Ponts réseaux",
+           en="Network bridges")
 allow_self_grade = True
 no_mark_on_self_grade = True
 delay_between_self_grade = 30
@@ -320,10 +320,14 @@ Une **trame Ethernet** porte une adresse MAC de destination, une adresse MAC sou
 - le **préambule** et le **SFD** (*Start Frame Delimiter*) synchronisent le récepteur et annoncent
   le début de la trame ; la carte réseau les retire : ni le pont ni tcpdump ne les voient ;
 - le **type** (*EtherType*) renseigne sur les données : `0x0800` pour IPv4, `0x0806` pour ARP, `0x86dd` pour
-  IPv6. Ce champ a deux usages : à partir de 1536 (`0x0600`), c'est un **type** (trame Ethernet II,
-  celles d'IP et d'ARP) ; à 1500 ou moins, c'est la **longueur** des données (trame IEEE 802.3), et
+  IPv6. Ce champ a deux usages : 
+  
+    - à partir de 1536 (`0x0600`), c'est un **type** (trame Ethernet II,
+  celles d'IP et d'ARP) ;
+    - à 1500 ou moins, c'est la **longueur** des données (trame IEEE 802.3), et
   le protocole est alors donné par un en-tête LLC au début des données : c'est le format des BPDU
   de STP (section @@ref:stp@@) ;
+  
 - les **données** font de 46 à 1500 octets (la MTU) ; un paquet plus court est complété
   (*padding*) jusqu'à 46 octets. Les trames *jumbo*, hors norme, portent jusqu'à environ 9000
   octets de données : leur champ type contient toujours un type, jamais une longueur ;
@@ -1542,7 +1546,7 @@ points, et tout rentre dans l'ordre une dizaine de secondes après `stp_state 1`
         )
 
 _TRANSLATIONS = {'en': {
-    "Ponts Ethernet : pont Linux, table MAC, filtrage et STP": "Ethernet bridges: Linux bridge, MAC table, filtering and STP",
+    "Ponts réseaux": "Network bridges",
     """**Adresses IP des réseaux :**
 """: """**IP addresses of the networks:**
 """,
@@ -1576,10 +1580,14 @@ Une **trame Ethernet** porte une adresse MAC de destination, une adresse MAC sou
 - le **préambule** et le **SFD** (*Start Frame Delimiter*) synchronisent le récepteur et annoncent
   le début de la trame ; la carte réseau les retire : ni le pont ni tcpdump ne les voient ;
 - le **type** (*EtherType*) renseigne sur les données : `0x0800` pour IPv4, `0x0806` pour ARP, `0x86dd` pour
-  IPv6. Ce champ a deux usages : à partir de 1536 (`0x0600`), c'est un **type** (trame Ethernet II,
-  celles d'IP et d'ARP) ; à 1500 ou moins, c'est la **longueur** des données (trame IEEE 802.3), et
+  IPv6. Ce champ a deux usages : 
+  
+    - à partir de 1536 (`0x0600`), c'est un **type** (trame Ethernet II,
+  celles d'IP et d'ARP) ;
+    - à 1500 ou moins, c'est la **longueur** des données (trame IEEE 802.3), et
   le protocole est alors donné par un en-tête LLC au début des données : c'est le format des BPDU
   de STP (section @@ref:stp@@) ;
+  
 - les **données** font de 46 à 1500 octets (la MTU) ; un paquet plus court est complété
   (*padding*) jusqu'à 46 octets. Les trames *jumbo*, hors norme, portent jusqu'à environ 9000
   octets de données : leur champ type contient toujours un type, jamais une longueur ;
@@ -1623,10 +1631,14 @@ An **Ethernet frame** carries a destination MAC address, a source MAC address (4
 - the **preamble** and the **SFD** (*Start Frame Delimiter*) synchronise the receiver and announce
   the start of the frame; the network card removes them: neither the bridge nor tcpdump sees them;
 - the **type** (*EtherType*) identifies the data: `0x0800` for IPv4, `0x0806` for ARP, `0x86dd` for
-  IPv6. This field has two uses: from 1536 (`0x0600`) up, it is a **type** (an Ethernet II frame,
-  those of IP and ARP); at 1500 or less, it is the **length** of the data (an IEEE 802.3 frame),
-  and the protocol is then given by an LLC header at the start of the data: that is the format of
+  IPv6. This field has two uses:
+
+    - from 1536 (`0x0600`) up, it is a **type** (an Ethernet II frame,
+  those of IP and ARP);
+    - at 1500 or less, it is the **length** of the data (an IEEE 802.3 frame), and
+  the protocol is then given by an LLC header at the start of the data: that is the format of
   the STP BPDUs (section @@ref:stp@@);
+
 - the **data** is 46 to 1500 bytes long (the MTU); a shorter packet is padded up to 46 bytes.
   *Jumbo* frames, outside the standard, carry up to about 9000 bytes of data: their type field
   always holds a type, never a length;

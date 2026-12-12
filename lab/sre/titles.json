@@ -2,6 +2,7 @@
   "@sort": "manual",
   "@weights": {
     "bgp.py": 46,
+    "bridge.py": 21,
     "dhcp.py": 45,
     "dns1.py": 30,
     "isis.py": 138,
@@ -24,6 +25,10 @@
     "bgp.py": [
       "fr",
       "de",
+      "en"
+    ],
+    "bridge.py": [
+      "fr",
       "en"
     ],
     "dhcp.py": [
@@ -129,6 +134,10 @@
   "@subtitle lan": {
     "en": "Ethernet and local networks",
     "fr": "Ethernet et réseaux locaux"
+  },
+  "bridge.py": {
+    "en": "Network bridges",
+    "fr": "Ponts réseaux"
   },
   "@subtitle ip-transport": {
     "de": "IP, Transport und Dienstgüte",

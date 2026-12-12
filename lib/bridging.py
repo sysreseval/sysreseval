@@ -1,5 +1,5 @@
 """Linux bridging helpers of the VLAN / bridges / brouter lab (``lab/sre/_DRAFT_misc/vlan.py``)
-and of the bridge / STP lab (``lab/sre/_DRAFT_misc/bridge.py``).
+and of the bridge / STP lab (``lab/sre/bridge.py``).
 
 Grade side (the HTTP / UDP echo server both labs install is in ``lib/server_echo_helpers.py``):
 wrappers around one command each (``ip -j -d link``, ``ip -j -4 addr``, ``bridge -j fdb``,

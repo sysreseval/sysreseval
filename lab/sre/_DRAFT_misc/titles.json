@@ -6,7 +6,6 @@
     "anycast.py": 235,
     "bgp-scaling.py": 115,
     "bgp-security.py": 116,
-    "bridge.py": 21,
     "dns2.py": 65,
     "docker-compose.py": 177,
     "docker.py": 147,
@@ -96,10 +95,6 @@
     "bgp-security.py": [
       "fr",
       "de",
-      "en"
-    ],
-    "bridge.py": [
-      "fr",
       "en"
     ],
     "dns2.py": [
@@ -368,10 +363,6 @@
   "vlan.py": {
     "en": "VLANs: 802.1Q, router on a stick, bridges and brouter",
     "fr": "VLAN : 802.1Q, routeur « on a stick », ponts et brouter"
-  },
-  "bridge.py": {
-    "en": "Ethernet bridges: Linux bridge, MAC table, filtering and STP",
-    "fr": "Ponts Ethernet : pont Linux, table MAC, filtrage et STP"
   },
   "lacp-lldp.py": {
     "en": "LACP and LLDP: link aggregation (bonding) and neighbour discovery",

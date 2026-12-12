@@ -43,9 +43,10 @@ sys.path.insert(0, str(_REPO / 'src' / 'tools'))
 import check_sre_translations as cst  # noqa: E402
 
 _DIR = _REPO / 'lab' / 'sre' / '_DRAFT_misc'
-# the labs of the directory moved to lab/sre (2026-12-08), still held to the same rules
+# the labs of the directory moved to lab/sre (the routing labs 2026-12-08, bridge.py 2026-12-12), still held to
+# the same rules
 _PUBLISHED_DIR = _REPO / 'lab' / 'sre'
-PUBLISHED_LABS = ('bgp.py', 'isis.py', 'ospf.py', 'policy-routing.py', 'rip.py')
+PUBLISHED_LABS = ('bgp.py', 'bridge.py', 'isis.py', 'ospf.py', 'policy-routing.py', 'rip.py')
 # the labs written in French first; those written in English first (`make_tr('en')`, with or without their
 # French yet) have their own checks: tests/lab/test_draft_misc_english_first.py
 LABS = sorted(p.name for p in [*_DIR.glob('*.py'), *(_PUBLISHED_DIR / name for name in PUBLISHED_LABS)]
