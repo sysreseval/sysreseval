@@ -1,3 +1,30 @@
+sysreseval (0.24.0-1) unstable; urgency=medium
+
+  * 1. New scripts/install-web.sh: guided set-up of a whole web site (portal,
+    nginx or Apache, certificates, optional LDAP and MariaDB, pool hosts), on
+    the machine or with Docker Compose. scripts/install.sh offers to run it.
+  * 2. Dark theme in the GUI and on the web site (light stays the default).
+  * 3. Dropdowns of question forms now start on "Please choose the correct
+    answer", so an untouched dropdown no longer gets points.
+  * 4. Evaluation tab: shows "Evaluation started at …, running for N s" (GUI and
+    web site). Fixes a GUI crash on a second click.
+  * 5. GUI: Edit, Find… (Shift+Ctrl+F) searches the Informations and Questions
+    tabs.
+  * 6. sre-agent: optional close of a user's local projects after they log out
+    (close_local_projects_on_logout in agent.toml, off by default, never during
+    an exam).
+  * 7. Labs: new attribute disable_local_run: students can start the lab from
+    the web site only.
+  * 8. sre make-titles -k keeps the titles written by hand in titles.json.
+  * 9. Web site fixes: the Archives page on a new database; the nginx example
+    now passes Host with its port (update a copied config).
+  * 10. Display tab: X programs need xfonts-base for their fonts (now a
+    Recommends of sysreseval-agent).
+  * 11. Draft labs: bridge redesigned, lan-attacks reviewed (stop their running
+    projects before updating), new web-attacks lab.
+
+ -- emotchane <emmanuel.motchane@gmail.com>  Sat, 12 Dec 2026 12:02:59 +0100
+
 sysreseval (0.23.1-1) unstable; urgency=medium
 
   * 1. New labs for students: rip, ospf, isis, bgp and policy-routing (French,
