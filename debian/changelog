@@ -1,3 +1,14 @@
+sysreseval (0.25.1-1) unstable; urgency=medium
+
+  * 1. New network type cable-hub: a hub between two visible machines, drawn as
+    a cable on the students' Schema. 53 labs now use it.
+  * 2. Labs: new cicd and static_routing2; bridge no longer in DRAFT; various
+    other changes in labs.
+  * 3. devops13 1.42 for every devops13 lab: run sre preload-images before a
+    class.
+
+ -- emotchane <emmanuel.motchane@gmail.com>  Sun, 13 Dec 2026 11:31:39 +0100
+
 sysreseval (0.25.0-1) unstable; urgency=medium
 
   * 1. New network type cable-hub: a hub between two visible machines, drawn as
