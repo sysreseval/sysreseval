@@ -1303,7 +1303,9 @@ class TestCompose:
         assert 'volumes' not in data and 'kathara' not in text
         for service in data['services'].values():
             for mount in service['volumes']:
-                assert mount.startswith('/') and os.path.splitext(mount.split(':')[0])[1] == ''
+                host = mount.split(':')[0]
+                # the name of the tree itself may hold a dot (sysreseval-0.25.1 in the package build)
+                assert host.startswith('/') and (host == TREE or os.path.splitext(host)[1] == '')
 
     def test_apache_and_no_database(self, lay):
         data, _ = self.compose(lay, signin=A.SIGNIN_APACHE, mode=A.MODE_COMPOSE)

@@ -24,6 +24,8 @@ HEAD = "a" * 40
 OLD = "b" * 40
 TAG_SHA = "c" * 40
 
+needs_git = pytest.mark.skipif(shutil.which("git") is None, reason="git is needed")
+
 
 def _snapshot(**repo_overrides):
     repo = {
@@ -179,6 +181,7 @@ class TestRunnerAndState:
         assert fj.JOB_ROOTFS in fj.IMPORT_JOB_IMAGE_CMD and fj.JOB_IMAGE in fj.IMPORT_JOB_IMAGE_CMD
         assert fj.IMPORT_JOB_IMAGE_CMD.startswith(f"docker image inspect {fj.JOB_IMAGE}")
 
+    @needs_git
     def test_git_blob_sha(self, tmp_path):
         text = "def f():\n    return 'é'\n"
         (tmp_path / "f.py").write_text(text)
@@ -287,9 +290,6 @@ class TestToolPure:
             f"token = {'f' * 40}\nother = \n"
         assert oct(os.stat(tmp_path / "state" / "tokens.json").st_mode & 0o777) == "0o600"
         assert oct(os.stat(tmp_path / "state").st_mode & 0o777) == "0o700"
-
-
-needs_git = pytest.mark.skipif(shutil.which("git") is None, reason="git is needed")
 
 
 @pytest.fixture()

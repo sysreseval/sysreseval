@@ -80,6 +80,31 @@ class TestControl:
         for qt in runtime | _pyside6_modules('tests'):
             assert f'python3-pyside6.{qt.lower()} <!nocheck>' in source, qt
 
+    def test_what_the_tests_import_is_a_build_dependency(self):
+        """The unit tests of the package build only have the `<!nocheck>` Build-Depends, where the
+        venv of a checkout has every pip package, some only because another one needs them (PyYAML
+        comes with kathara).  A test file that imports such a module at module level passes
+        `make tests` and ends the collection of the whole suite in the build (`import yaml` of
+        tests/test_forgejo.py: no packages for 0.25.0).  A module Debian does not package is
+        asked for in the test that needs it, with pytest.importorskip()."""
+        source = CONTROL.split('\nPackage: ', 1)[0]
+        packages = {**IMPORT_TO_PACKAGE, 'pytest': 'python3-pytest', 'yaml': 'python3-yaml',
+                    'yarl': 'python3-aiohttp'}          # yarl: a dependency of aiohttp
+        of_the_tree = LOCAL_MODULES | {'tests'} | {      # the test helpers, the scripts and tools tests load
+            p.stem for d in ('tests', 'scripts', 'src') for p in (ROOT / d).rglob('*.py')}
+        imported = {}
+        for path in sorted((ROOT / 'tests').rglob('*.py')):
+            for node in ast.parse(path.read_text()).body:       # module level only
+                names = ([alias.name for alias in node.names] if isinstance(node, ast.Import)
+                         else [node.module] if isinstance(node, ast.ImportFrom) and not node.level
+                         else [])
+                for name in names:
+                    imported.setdefault(name.split('.')[0], path.relative_to(ROOT).as_posix())
+        for module in set(imported) - set(sys.stdlib_module_names) - of_the_tree:
+            assert module in packages, f"{imported[module]} imports {module}: which Debian package?"
+            assert re.search(rf'^\s*{re.escape(packages[module])}\b[^,\n]*<!nocheck>', source, re.M), \
+                f"{imported[module]} imports {module}: {packages[module]} <!nocheck> is not a Build-Depends"
+
     def test_kathara_requirements_are_mapped(self):
         """packaging/kathara: the requirements kept by the patch all exist as python3-* packages."""
         patch = (ROOT / 'packaging' / 'kathara' / 'debian' / 'patches' / '01-debian-dependencies.patch').read_text()
