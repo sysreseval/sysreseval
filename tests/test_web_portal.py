@@ -26,6 +26,7 @@ from sreweb.portal.pool import Pool, PoolError, HostStatus, NO_ROOM_FRESH
 from sreweb.config import HostConfig
 from test_agent_api import display_user                      # noqa: E402  (the [display] user as root)
 from mock_sre import STUB_DATA, STUB_DATA_TYPE, STUB_DATA_SECRET   # noqa: E402
+from web_server import ServerAsRun                              # noqa: E402
 
 MOCK = Path(__file__).parent / 'mock_sre.py'
 MOCK_XVNC = Path(__file__).parent / 'mock_xvnc.py'
@@ -109,6 +110,10 @@ class Harness:
     *second*: the environment of the fake sre of a second real agent, the host a02, which
     comes after a01 among the hosts without project (priority 0:1)."""
 
+    #: The server of the portal and of each agent; ``HarnessAsRun`` takes the one that keeps a
+    #: handler whose client left, as the daemons do.
+    server_class = TestServer
+
     def __init__(self, tmp_path, *, auth_mode='anonymous', mock_env=None, web_over=None, hosts=1, agent_over=None,
                  role_resolver=None, host_over=None, db_connect=None, directory_listing=None, second=None):
         self.tmp = tmp_path
@@ -138,12 +143,12 @@ class Harness:
         self.client = None
 
     async def __aenter__(self):
-        self.agent_server = TestServer(self.agent.make_app())
+        self.agent_server = self.server_class(self.agent.make_app())
         await self.agent_server.start_server()
         url = f"http://127.0.0.1:{self.agent_server.port}"
         hosts = [{'name': 'a01', 'url': url, 'token': TOKEN, 'max_projects': 3, **self.host_over}]
         if self.second_agent is not None:
-            self.second_server = TestServer(self.second_agent.make_app())
+            self.second_server = self.server_class(self.second_agent.make_app())
             await self.second_server.start_server()
             hosts.append({'name': 'a02', 'url': f"http://127.0.0.1:{self.second_server.port}", 'token': TOKEN,
                           'max_projects': 3, 'priority': '0:1'})
@@ -153,7 +158,7 @@ class Harness:
                                     'pool': {'poll_interval': 0.1}, 'hosts': hosts, **self.web_over})
         self.portal = Portal(cfg, web_dir=str(self.web_dir), localedirs=[], role_resolver=self.role_resolver,
                              db_connect=self.db_connect, directory_listing=self.directory_listing)
-        self.client = TestClient(TestServer(self.portal.make_app()))
+        self.client = TestClient(self.server_class(self.portal.make_app()))
         await self.client.start_server()
         return self
 
@@ -180,6 +185,13 @@ class Harness:
         resp = await self.client.post('/api/projects', json={'lab': lab, **body}, headers=CSRF)
         assert resp.status != 200, await resp.text()
         return resp.status, await resp.json()
+
+
+class HarnessAsRun(Harness):
+    """The harness for a browser that leaves in the middle of an answer: neither the portal nor
+    the agent has its handler cancelled then (``web_server.py``), as under ``web.run_app``."""
+
+    server_class = ServerAsRun
 
 
 class TestRateLimiter:
@@ -1107,6 +1119,37 @@ class TestAccessLog:
         assert close['since'][:2] == '20' and int(close['duration']) < 60
         assert lines[14] == dict(ts=lines[14]['ts'], event='denied', login='', addr='127.0.0.1', method='GET',
                                  path='/api/projects', status='401')
+
+    def test_a_start_whose_page_left(self, tmp_path):
+        """The browser is closed while the project starts (the case of 2026-12-13: the project
+        ran on its host with no evaluation, and the host looked used locally).  The portal
+        reads the start to its end, so the agent makes a web project like any other, and the
+        start line says what happened: the project created, and the page gone (``left=1``) —
+        not a host that does not answer (502, no result)."""
+        async def go():
+            async with HarnessAsRun(tmp_path, mock_env={'MOCK_START_DELAY': '0.1'},
+                                    web_over=self.over(tmp_path)) as h:
+                await h.login('Alice Test')
+                resp = await h.client.post('/api/projects', json={'lab': 'sre/dhcp.py'}, headers=CSRF)
+                assert resp.status == 200
+                assert json.loads(await resp.content.readline())['phase'] == 'pull'
+                resp.close()
+                start = await self.wait_event(tmp_path, 'start')
+                (project,) = h.agent.registry.projects.values()
+                assert project.managed                          # adopted: evaluated, reaped, counted as a web project
+                # the page that comes back finds its project
+                listed = await (await h.client.get('/api/projects')).json()
+                assert [(p['host'], p['running_lab_name']) for p in listed] == [('a01', project.rln)]
+                # the reservation of the start was given back, and the host is a host of the pool still
+                await h.portal.pool.refresh()
+                assert h.portal.pool.state_of('a01') == 'up'
+                assert h.portal.pool.status['a01'].local_projects == 0
+                return start, project.rln
+        start, rln = run(go())
+        assert (start['status'], start['result'], start['rln'], start['host'], start['left']) == \
+            ('200', 'created', rln, 'a01', '1'), start
+        # a start whose page stays says nothing of the kind
+        assert [line for line in self.lines(tmp_path) if line['event'] == 'start'] == [start]
 
     def test_shutdown_closes_the_sessions(self, tmp_path):
         async def go():

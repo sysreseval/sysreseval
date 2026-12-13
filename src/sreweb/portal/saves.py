@@ -33,6 +33,7 @@ from ..identity import Identity, IDENTITY_KEY, clean_group
 from .accesslog import ACCESS_KEY
 from .groups import KINDS, group_key, parse_group_key
 from .pool import PoolError
+from .relay import LEFT_KEY
 
 log = logging.getLogger('sreweb.portal')
 
@@ -469,6 +470,8 @@ class SaveRoutes:
                 on_host=on_host, on_result=on_result, failover=wanted is None)
             if refused:
                 self._log(request, no_room=','.join(refused))
+            if request.get(LEFT_KEY):
+                self._log(request, left=1)      # the page left before the end, as for a start
             return response
         finally:
             if not started:

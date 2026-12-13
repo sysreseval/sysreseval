@@ -29,6 +29,7 @@ from sreweb import projectview
 
 import drain_owner
 from mock_sre import STUB_DATA, STUB_DATA_TYPE, STUB_DATA_SECRET  # noqa: E402
+from web_server import ServerAsRun  # noqa: E402
 
 MOCK = Path(__file__).parent / 'mock_sre.py'
 MOCK_XVNC = Path(__file__).parent / 'mock_xvnc.py'
@@ -51,6 +52,10 @@ def headers(identity=ALICE, token=TOKEN):
 class Harness:
     """An agent on the fake sre, in a temporary SRE_PUB_DIR, and an aiohttp test client."""
 
+    #: The server the agent runs behind; ``HarnessAsRun`` takes the one that keeps a handler
+    #: whose client left, as the daemon does.
+    server_class = TestServer
+
     def __init__(self, tmp_path, mock_env=None, **cfg_over):
         self.pub = tmp_path / 'pub'
         (self.pub / 'projects').mkdir(parents=True, exist_ok=True)   # a second agent on the same host
@@ -72,7 +77,7 @@ class Harness:
         self.client = None
 
     async def __aenter__(self):
-        self.client = TestClient(TestServer(self.agent.make_app()))
+        self.client = TestClient(self.server_class(self.agent.make_app()))
         await self.client.start_server()
         return self
 
@@ -104,6 +109,23 @@ class Harness:
         _, result = await self.start(identity, **body)
         assert result['status'] == 'created', result
         return result['running_lab_name']
+
+
+class HarnessAsRun(Harness):
+    """The harness for what the agent does when its caller leaves in the middle of an answer:
+    the handler is not cancelled then (``web_server.py``), as under ``web.run_app``."""
+
+    server_class = ServerAsRun
+
+
+async def leave_after_a_line(h: Harness, path: str, body: dict, identity=None) -> dict:
+    """Ask for a creation (an NDJSON answer), read its first line (returned) and close the
+    connection: the browser closed, or the portal gone, while the project is being made."""
+    resp = await h.client.post(path, json=body, headers=headers(identity or ALICE))
+    assert resp.status == 200, await resp.text()
+    first = json.loads(await resp.content.readline())
+    resp.close()
+    return first
 
 
 def command_of(argv: list) -> str:
@@ -1616,6 +1638,79 @@ def privileged_call(entry: dict, argv: list, login: str):
     assert entry['argv'] == argv, entry
     assert entry['env']['LOGNAME'] == login and 'SUDO_USER' not in entry['env'] and 'USER_USERNAME' not in entry['env']
     assert entry['user_mode'] is False and entry['username'] == login
+
+
+class TestTheCallerLeft:
+    """The caller of a creation leaves before its end.  The servers of the tests cancel a handler
+    whose client left; the daemon does not (``web.run_app``), and its handler then meets a write
+    that fails: ``HarnessAsRun`` is the agent as it runs."""
+
+    def test_a_project_whose_caller_left_while_it_started_is_managed(self, tmp_path, caplog):
+        """The browser is closed while the project starts (or the portal restarts, or the
+        network is cut): `sre start` goes on, and the project it makes must be a web project
+        like any other — adopted, with its state file, its answers metadata and its periodic
+        evaluation — not one nobody manages, which the pool takes for a local use of the host.
+        What the caller no longer reads is not written, and is no error of the agent."""
+        async def go():
+            async with HarnessAsRun(tmp_path, {'MOCK_START_DELAY': '0.1', 'MOCK_EVAL_INTERVAL': '1'}) as h:
+                first = await leave_after_a_line(h, '/v1/projects', {'lab': 'sre/dhcp.py', 'idle_timeout': 3600})
+                assert first['phase'] == 'pull'
+                await until(lambda: any(p.managed for p in h.agent.registry.projects.values()), timeout=15)
+                (project,) = h.agent.registry.projects.values()
+                rln = project.rln
+                assert project.owner == 'alice' and project.idle_timeout == 3600
+                assert (tmp_path / 'web-agent' / f'{rln}.json').is_file()           # managed after a restart too
+                # nothing of the start is left running or held
+                await until(lambda: h.agent.runner.in_flight == 0)
+                status = await (await h.client.get('/v1/status', headers=headers(None))).json()
+                assert (status['managed_projects'], status['local_projects']) == (1, 0)
+                # the answers metadata of a start: the Watch page names the owner
+                await until(lambda: h.agent.answers.read(project).get(params.fullname_keyword) == 'Alice A')
+                row = (await (await h.client.get('/v1/projects?all=1', headers=headers(PROF))).json())[0]
+                assert (row['managed'], row['fullname'], row['group'], row['eval_interval']) == (True, 'Alice A', 'INFO1', 1)
+                # ... and evaluates the project, which is what an instructor missed
+                ws = await h.client.ws_connect(f'/v1/projects/{rln}/events', headers=headers(PROF))
+                await receive_event(ws, 'evaluated', timeout=10)
+                row = (await (await h.client.get('/v1/projects?all=1', headers=headers(PROF))).json())[0]
+                assert row['last_eval'] is not None
+                await ws.close()
+                # the start lock of the user was given back: their next start is not held
+                assert await h.started() != rln
+        with caplog.at_level(logging.INFO, logger='sreweb.agent'):
+            run(go())
+        told = [(record.levelname, record.getMessage()) for record in caplog.records if record.name == 'sreweb.agent']
+        assert not [message for level, message in told if level == 'ERROR'], told   # no "unhandled error"
+        left = [message for level, message in told if 'the caller left' in message]
+        assert len(left) == 1 and left[0].startswith('POST /v1/projects: '), told   # said once, as a warning
+        assert [level for level, message in told if 'the caller left' in message] == ['WARNING']
+
+    def test_a_refused_start_whose_caller_left_is_no_error_either(self, tmp_path, caplog):
+        """The same caller gone, and a `sre start` that fails: the result nobody reads is not
+        written, nothing is adopted, and the start is over (its limits given back)."""
+        async def go():
+            async with HarnessAsRun(tmp_path, {'MOCK_FAIL': 'start'}) as h:
+                # the start waits for its turn (the start lock of the user) while the caller leaves
+                turn = h.agent.runner._user_start_locks.setdefault('alice', asyncio.Lock())
+                await turn.acquire()
+                seen, stream = [], h.agent._stream_creation
+
+                async def watched(request, *args, **kwargs):
+                    seen.append(request)
+                    return await stream(request, *args, **kwargs)
+
+                h.agent._stream_creation = watched
+                resp = await h.client.post('/v1/projects', json={'lab': 'sre/dhcp.py'}, headers=headers())
+                assert resp.status == 200
+                resp.close()
+                await until(lambda: seen and seen[0].transport is None)     # the agent lost its caller
+                turn.release()
+                await until(lambda: any('the caller left' in record.getMessage() for record in caplog.records))
+                assert [command_of(argv) for argv in h.calls()] == ['list', 'start']
+                await until(lambda: h.agent.runner.in_flight == 0 and not turn.locked())
+                assert h.agent.registry.projects == {}
+        with caplog.at_level(logging.INFO, logger='sreweb.agent'):
+            run(go())
+        assert not [record for record in caplog.records if record.levelname == 'ERROR'], caplog.text
 
 
 class TestInstructor:

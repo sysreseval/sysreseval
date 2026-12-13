@@ -1,6 +1,7 @@
 """Tests of the saved projects on the portal (``sreweb/portal/saves.py``): the rules about who
 sees, restores and shares a save, the list kept from the agents, and the routes in front of a
 real agent whose directory of saved projects is a directory of the test."""
+import asyncio
 import json
 
 import pytest
@@ -240,16 +241,20 @@ class TestCatalog:
 # through the portal
 # ---------------------------------------------------------------------------------------------
 
-def harness(tmp_path, *, web_saves=None, agent_saves=None, enabled=True, web_extra=None, **kw):
+def harness(tmp_path, *, web_saves=None, agent_saves=None, enabled=True, web_extra=None, mock_env=None,
+            as_run=False, **kw):
+    """*as_run*: the portal and the agent behind the server that keeps a handler whose client
+    left, as the daemons do (``P.HarnessAsRun``)."""
     directory = tmp_path / 'saves'
     directory.mkdir()
     (directory / store.MARKER).touch()
     web_over = {**P.PROXY_OVER, 'limits': {'save_interval': 0, 'start_interval': 0},
                 'saves': {'enabled': enabled, 'cache_ttl': 0, **(web_saves or {})}, **(web_extra or {})}
-    return P.Harness(tmp_path, auth_mode='proxy', web_over=web_over, host_over={'max_projects': 9},
-                     agent_over={'saves': {'dir': str(directory), 'user': store_user(), 'min_free_mb': 0,
-                                           **(agent_saves or {})}},
-                     mock_env={'MOCK_SRE_LOG': str(tmp_path / 'mock.log')}, **kw)
+    return (P.HarnessAsRun if as_run else P.Harness)(
+        tmp_path, auth_mode='proxy', web_over=web_over, host_over={'max_projects': 9},
+        agent_over={'saves': {'dir': str(directory), 'user': store_user(), 'min_free_mb': 0,
+                              **(agent_saves or {})}},
+        mock_env={'MOCK_SRE_LOG': str(tmp_path / 'mock.log'), **(mock_env or {})}, **kw)
 
 
 def sre_calls(tmp_path, command: str) -> list:
@@ -751,3 +756,37 @@ class TestAccessLog:
         assert len(restored) == 1 and restored[0]['login'] == 'bob' and restored[0]['restore'] == name
         assert restored[0]['result'] == 'created' and restored[0]['rln'].endswith('@@@bob') and restored[0]['lab'] == LAB
         assert by_event['save_delete'][0]['save'] == name and by_event['save_delete'][0]['login'] == 'alice'
+
+    def test_a_restore_whose_page_left(self, tmp_path):
+        """The page is closed while the saved project is restored: as for a start, the portal
+        reads the restore to its end, the agent manages the project, and the ``start`` line
+        says the project created and the page gone (``left=1``)."""
+        async def go():
+            async with harness(tmp_path, web_extra=P.TestAccessLog.over(tmp_path), as_run=True,
+                               mock_env={'MOCK_START_DELAY': '0.1'}) as h:
+                await ready(h)
+                first = await start(h, ALICE)
+                kept = await saved(h, ALICE, first)
+                resp = await h.client.post(f"/api/saves/alice/{kept['id']}/restore", json={},
+                                           headers={**ALICE, **P.CSRF})
+                assert resp.status == 200, await resp.text()
+                json.loads(await resp.content.readline())
+                resp.close()
+
+                def restored():
+                    return [line for line in P.TestAccessLog.lines(tmp_path)
+                            if line['event'] == 'start' and line.get('restore')]
+
+                async with asyncio.timeout(15):
+                    while not restored():
+                        await asyncio.sleep(0.02)
+                projects = h.agent.registry.projects
+                assert len(projects) == 2 and all(project.managed for project in projects.values())
+                (rln,) = [name for name in projects if name != first]
+                return restored(), rln, kept
+        (line,), rln, kept = run(go())
+        assert (line['status'], line['result'], line['rln'], line['left'], line['restore']) == \
+            ('200', 'created', rln, '1', f"alice/{kept['id']}"), line
+        # the start before it, read to its end by its page, says nothing of the kind
+        (plain,) = [l for l in P.TestAccessLog.lines(tmp_path) if l['event'] == 'start' and not l.get('restore')]
+        assert 'left' not in plain

@@ -28,6 +28,38 @@ FAILOVER_HOSTS = 4
 #: Set on the request by :meth:`Relay.forward` once the status and headers of the agent's answer
 #: are sent to the browser: a caller trying another host on a ``PoolError`` must not from then on.
 RELAYED_KEY = request_key('relayed')
+#: Set on the request once the browser stopped listening to the answer of a creation (the page
+#: was closed while its project started): nothing more is written to it, the stream of the host
+#: is read to its end all the same, and the ``start`` line of the connection log says ``left=1``.
+LEFT_KEY = request_key('left')
+
+
+def page_left(request: web.Request) -> bool:
+    """Whether the browser has left the answer of a creation: a write to it failed, or its
+    connection is closed (seen without writing: a host that has no room sends nothing that
+    is passed on)."""
+    if not request.get(LEFT_KEY) and (request.transport is None or request.transport.is_closing()):
+        _note_left(request)
+    return bool(request.get(LEFT_KEY))
+
+
+def _note_left(request: web.Request):
+    request[LEFT_KEY] = True
+    log.info("%s %s: the page left before the end of the answer", request.method, request.path)
+
+
+async def _to_page(request: web.Request, send):
+    """Send a piece of the answer of a creation to the browser — *send*: the call that does it
+    (``prepare``, a line, the end) — unless the page has left.  A connection found closed is
+    the page leaving, noted once (``LEFT_KEY``), and never the failure of a host: aiohttp
+    raises a ``ClientError`` there too (``ClientConnectionResetError``), which the relay
+    would otherwise take for an agent that does not answer."""
+    if request.get(LEFT_KEY):
+        return
+    try:
+        await send()
+    except ConnectionError:
+        _note_left(request)
 
 
 class Relay:
@@ -100,6 +132,13 @@ class Relay:
         the agent as it is.  Without *failover* (an instructor named the host) one host is
         asked and its answer is the answer.
 
+        A page that leaves before the end (the browser closed while the project started) is
+        not a host that fails: nothing more is written to it (``LEFT_KEY``), but the stream of
+        the host is read to its end, so that the project it makes is known like any other
+        (*on_result*, the reservation held until the start really ends) and its agent is not
+        cut in the middle of a creation.  Only a host that had no room is not followed by
+        another one then: nothing was started, and nobody waits.
+
         *on_host(host, reservation)*: called for each host asked (the connection log);
         *on_result(result)*: called once, with the result line the page is given."""
         response = None
@@ -121,15 +160,18 @@ class Relay:
             finally:
                 self.pool.release(reservation)
             tried.append(host.name)
+            if held is None and not failure:
+                return response, refused
+            left = page_left(request)
             if held is not None:
                 refused.append(host.name)
                 self.pool.note_no_room(host.name, reservation.engine)
                 last = held
-            elif failure:
-                # only after a host that had no room: `last` is what that one said
-                log.warning("start: %s, the next host is asked", failure)
             else:
-                return response, refused
+                # only after a host that had no room: `last` is what that one said
+                log.warning("start: %s%s", failure, "" if left else ", the next host is asked")
+            if left:
+                break               # nothing was started and nobody waits: no other host is asked
         # every host asked had no room (or, after the first, did not answer): the page is told
         # what the last of them said
         if on_result is not None:
@@ -137,8 +179,8 @@ class Relay:
                 on_result(last)
             except Exception:
                 log.exception("on_result failed")
-        await response.write(json.dumps(last).encode('utf-8') + b'\n')
-        await response.write_eof()
+        await _to_page(request, lambda: response.write(json.dumps(last).encode('utf-8') + b'\n'))
+        await _to_page(request, response.write_eof)
         return response, refused
 
     async def _relay_creation(self, request, host: HostConfig, identity: Identity, path: str, data, headers,
@@ -149,7 +191,9 @@ class Relay:
         *on_result*, the answer left open); *failure*: why this host gave nothing, when the
         answer had begun with another one.  Both ``None``: the stream was relayed to its end,
         line by line, the ``result`` line naming the host as the browser knows it
-        (``host.name``), not as the agent calls itself, and given to *on_result*."""
+        (``host.name``), not as the agent calls itself, and given to *on_result*.  Everything
+        written to the browser goes through ``_to_page``: the errors caught here are those of
+        the agent's side alone."""
         request_headers = self.pool.headers(host, identity)
         request_headers.update(headers or {})
         began = response is not None
@@ -162,14 +206,15 @@ class Relay:
                         return response, None, f"the host {host.name} answered {upstream.status}"
                     copied = {k: upstream.headers[k] for k in COPIED_HEADERS if k in upstream.headers}
                     response = web.StreamResponse(status=upstream.status, headers=copied)
-                    await response.prepare(request)
-                    await response.write(await upstream.read())
-                    await response.write_eof()
+                    body = await upstream.read()
+                    await _to_page(request, lambda: response.prepare(request))
+                    await _to_page(request, lambda: response.write(body))
+                    await _to_page(request, response.write_eof)
                     return response, None, None
                 if response is None:
                     copied = {k: upstream.headers[k] for k in COPIED_HEADERS if k in upstream.headers}
                     response = web.StreamResponse(status=200, headers=copied)
-                    await response.prepare(request)
+                    await _to_page(request, lambda: response.prepare(request))
                 async for line in upstream.content:
                     text = line.rstrip(b'\r\n')
                     if not text:
@@ -189,9 +234,9 @@ class Relay:
                                 on_result(obj)
                             except Exception:
                                 log.exception("on_result failed")
-                    await response.write(text + b'\n')
+                    await _to_page(request, lambda: response.write(text + b'\n'))
                     wrote = True
-                await response.write_eof()
+                await _to_page(request, response.write_eof)
                 return response, None, None
         except (aiohttp.ClientError, asyncio.TimeoutError) as e:
             why = f"the host {host.name} does not answer: {e or type(e).__name__}"
@@ -207,9 +252,9 @@ class Relay:
                     on_result(final)
                 except Exception:
                     log.exception("on_result failed")
-            with contextlib.suppress(ConnectionError, RuntimeError):
-                await response.write(json.dumps(final).encode('utf-8') + b'\n')
-                await response.write_eof()
+            with contextlib.suppress(RuntimeError):
+                await _to_page(request, lambda: response.write(json.dumps(final).encode('utf-8') + b'\n'))
+                await _to_page(request, response.write_eof)
             return response, None, None
 
     async def websocket(self, request: web.Request, host: HostConfig, identity: Identity, path: str, *,

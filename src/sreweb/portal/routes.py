@@ -42,7 +42,7 @@ from .examhosts import ExamHosts
 from .grouppriority import parse_group_priority
 from .pool import LAB_KIND_LAB, LAB_SAVE_RESTORE_KEY, LAB_SORT_NAME
 from .ratelimit import RateLimiter
-from .relay import Relay, RELAYED_KEY
+from .relay import Relay, RELAYED_KEY, LEFT_KEY
 from .saves import SaveRoutes, keys_of
 from .sharing import Sharing, PARTICIPANT_KEY
 from .sharingroutes import SharingRoutes
@@ -1949,6 +1949,8 @@ class Routes:
                 failover=wanted is None)
             if refused and logged is not None:
                 logged.update(no_room=','.join(refused))
+            if request.get(LEFT_KEY) and logged is not None:
+                logged.update(left=1)       # the page left before the end: why nobody is on the project
             return response
         finally:
             if not started:

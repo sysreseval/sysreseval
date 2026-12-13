@@ -19,7 +19,8 @@ from sreweb.agent import saves as S
 from sreweb.agent.saves import SaveStore, sweep_tmp_dir
 from sreweb.config import ConfigError, SavesConfig, agent_config_from_dict
 
-from test_agent_api import Harness, headers, ALICE, BOB, PROF, TOKEN, run
+from test_agent_api import (Harness, HarnessAsRun, headers, leave_after_a_line, until,
+                            ALICE, BOB, PROF, TOKEN, run)
 from test_agent_exam import EXAM_LAB, exam_body
 
 LAB = 'sre/dhcp.py'
@@ -41,12 +42,14 @@ def saves_dir(tmp_path, marker: bool = True):
     return directory
 
 
-def harness(tmp_path, mock_env=None, marker: bool = True, **saves):
+def harness(tmp_path, mock_env=None, marker: bool = True, as_run: bool = False, **saves):
     """An agent whose ``[saves]`` names a directory of the test, the helper running as the
-    account of the tests."""
+    account of the tests.  *as_run*: behind the server that keeps a handler whose client left,
+    as the daemon does (``HarnessAsRun``)."""
     directory = saves_dir(tmp_path, marker)
-    return Harness(tmp_path, mock_env=mock_env,
-                   saves={'dir': str(directory), 'user': store_user(), 'min_free_mb': 0, **saves})
+    return (HarnessAsRun if as_run else Harness)(
+        tmp_path, mock_env=mock_env,
+        saves={'dir': str(directory), 'user': store_user(), 'min_free_mb': 0, **saves})
 
 
 async def save(h, rln, identity=ALICE, **body):
@@ -547,6 +550,31 @@ class TestRestore:
                 h.agent.restarting = time.monotonic()
                 assert (await restore(h, entry))[0] == 503
         run(go())
+
+    def test_a_restore_whose_caller_left_is_managed(self, tmp_path, caplog):
+        """The page closed while the saved project was being restored: as for a start, the
+        project `sre restore` makes is adopted, and the helper that read the save has ended."""
+        async def go():
+            async with harness(tmp_path, mock_env={'MOCK_START_DELAY': '0.1'}, as_run=True) as h:
+                first = await h.started()
+                entry = await saved(h, first)
+                await leave_after_a_line(h, f"/v1/saves/{entry['owner']}/{entry['id']}/restore", {})
+                projects = h.agent.registry.projects
+                await until(lambda: len(projects) == 2 and all(p.managed for p in projects.values()), timeout=15)
+                (restored,) = [p for p in projects.values() if p.rln != first]
+                assert restored.owner == 'alice'
+                assert (tmp_path / 'web-agent' / f'{restored.rln}.json').is_file()
+                await until(lambda: h.agent.runner.in_flight == 0)
+                status = await (await h.client.get('/v1/status', headers=headers(None))).json()
+                assert (status['managed_projects'], status['local_projects']) == (2, 0)
+                # nothing held: the same save is restored again, to the end this time
+                code, result = await restore(h, entry)
+                assert code == 200 and result['status'] == 'created', result
+        with caplog.at_level(logging.INFO, logger='sreweb.agent'):
+            run(go())
+        told = [(record.levelname, record.getMessage()) for record in caplog.records if record.name == 'sreweb.agent']
+        assert not [message for level, message in told if level == 'ERROR'], told
+        assert len([message for level, message in told if 'the caller left' in message]) == 1, told
 
 
 class TestShutdown:

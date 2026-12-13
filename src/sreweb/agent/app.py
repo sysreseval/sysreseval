@@ -1060,16 +1060,31 @@ class Agent:
         them to its instructor anyway).  *source* (a restore: ``saves.SaveReader``): what gives
         the save on the stdin of ``sre``, opened once the command has its turn; when it refused
         (a damaged save), its reason is the error told rather than the one of ``sre``, which
-        only saw its input end early."""
+        only saw its input end early.
+
+        A caller that leaves before the end (the browser closed while the project started, the
+        portal restarted, the network cut) does not end the creation: ``sre`` goes on, so its
+        events are read to the end without being written any more, and the project it made is
+        adopted like any other.  Left to itself it would run as a project nobody manages (no
+        periodic evaluation, no idle reaper, a host that looks used locally)."""
         try:
             idle = None if idle_timeout is None else max(0.0, float(idle_timeout))
         except (TypeError, ValueError):
             raise AccessError(400, "bad idle_timeout")
         resp = web.StreamResponse(status=200, headers={'Content-Type': NDJSON, 'Cache-Control': 'no-cache'})
         await resp.prepare(request)
+        gone = False            # the caller no longer listens: nothing more is written to it
 
         async def line(obj):
-            await resp.write(json.dumps(obj).encode('utf-8') + b'\n')
+            nonlocal gone
+            if gone:
+                return
+            try:
+                await resp.write(json.dumps(obj).encode('utf-8') + b'\n')
+            except ConnectionError:     # aiohttp's ClientConnectionResetError is one
+                gone = True
+                log.warning("%s %s: the caller left before the end; sre goes on and its project is managed",
+                            request.method, request.path)
 
         try:
             try:

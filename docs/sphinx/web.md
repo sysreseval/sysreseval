@@ -678,7 +678,9 @@ session and the request following a logout opens another one. The other events:
   `flavor_form`, `flavor_error`, `error`, or `full` when no host asked had room for the
   project) and `rln`, the running lab name of the new project; `no_room` names the hosts that
   answered they had no room before the one of `host` was asked (`no_room=a01,a03`: the project
-  started on a third host, or on none when `result=full`);
+  started on a third host, or on none when `result=full`); `left=1` when the page left before
+  the end of the start (the browser was closed: the project is started all the same, *A page
+  that leaves while its project starts* in *A pool of workstations*);
 - `project_open` / `project_close`: the project page, open as long as its events WebSocket is
   (`duration` in seconds, `code`: the WebSocket close code; `view=instructor` for the instructor
   view); `terminal_open` / `terminal_close` (`device`, `join`: the session joined, `private`)
@@ -1997,6 +1999,18 @@ are replaced by the load of the host in memory and processors: "below their `max
 gains "and with memory and processors for the cost of the lab", and "the lowest
 `projects / max_projects`" becomes "the least filled host"; the rest is unchanged (*The load of a
 host* in *A pool of virtual machines* below).
+
+**A page that leaves while its project starts.** A start runs to its end on its host whatever
+becomes of the page that asked for it. When the browser is closed, or its connection lost,
+before the end, the portal still reads the answer of the host to its end and the agent manages
+the project it made: a web project like any other, evaluated at the interval of its lab, listed
+on the Projects page of its owner and on the Watch page, closed by its idle timeout when
+nobody opens it. The `start` line of the connection log then has `left=1` beside its result
+(`result=created rln=… left=1`). Only a host that answers it has no room is not followed by
+another one once the page is gone: nothing was started, and nobody waits. The same holds for
+the restore of a saved project, and on the side of the agent when it is the portal that goes
+(restarted, or cut from the host, during a start): the agent ends the start alone and keeps
+the project.
 
 **Waking.** A host with a `mac` gets a magic packet (UDP port 9 to `wol_broadcast`: the portal
 must be on the hosts' network, or the routers must forward the directed broadcast); a host with a
