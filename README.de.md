@@ -122,7 +122,7 @@ Jeder andere Pool-Rechner erhält einen Agenten: `install-web.sh add-host` auf d
 Ein Standort, der die Desktop-GUI bereits nutzt, fügt das Portal auf diese Weise hinzu: Seine Arbeitsplätze werden zum Pool und behalten ihre GUI.
 Die Debian-Pakete sind `sysreseval-web` (das Portal) und `sysreseval-agent` (ein Pool-Rechner).
 
-Siehe **[Webportal](https://sysreseval.github.io/sysreseval/html/main/web.html#installation)** für die Einrichtung und die Konfiguration.
+Siehe **[Das Webportal](https://sysreseval.github.io/sysreseval/html/main/installation.html#the-web-portal)** in der Installationsanleitung für die Einrichtung und **[Webportal](https://sysreseval.github.io/sysreseval/html/main/web.html#configuration)** für die Konfiguration.
 
 ### Einrichtung nach der Installation
 

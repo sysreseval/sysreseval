@@ -749,7 +749,7 @@ if [[ -f $ETC_DIR/sre-wipe-at-shutdown.service ]] && command -v systemctl >/dev/
     fi
 fi
 
-# The web site (docs: docs/sphinx/web.md) is made of two daemons, asked about one after the
+# The web site (docs: docs/sphinx/installation.md, "The web portal") is made of two daemons, asked about one after the
 # other: a host may get either, both, or none.
 # params.agent_config_file / web_config_file of the checkout layout, read by the two units
 web_etc_dir=/etc/sreweb

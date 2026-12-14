@@ -1,7 +1,7 @@
 #!/bin/bash
 # The certificates of the SRE web site: one private CA, a certificate per pool host (the agent)
 # and a client certificate for the portal, so that the portal and the agents authenticate each
-# other (mutual TLS, see the "Web site" page of the documentation).
+# other (mutual TLS, see "Securing the pool" in the installation page of the documentation).
 #
 #   scripts/web-tls.sh init-ca <dir>                     ca.key + ca.crt (10 years) in <dir>
 #   scripts/web-tls.sh agent <dir> <name> <san>...       <name>.key + <name>.crt signed by the CA (1 year);

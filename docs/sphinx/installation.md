@@ -1,5 +1,7 @@
 # Installation and Setup
 
+SRE runs on Linux. The first step is the same for every set-up: `scripts/install.sh` (or the Debian packages) on every host that runs labs, whether it is a workstation where students sit, a pool host of the web portal, or both. The web portal comes on top of it, at once or later ([The web portal](#the-web-portal) below). A machine that only serves the portal needs none of the prerequisites below but a Python 3.11 or later.
+
 ## Prerequisites
 
 - A Linux host. `scripts/install.sh` knows how to `apt-get install` missing packages on Debian and Ubuntu; 
@@ -65,7 +67,7 @@ If you'd rather build in a separate working checkout (CI runner, personal dev tr
 
 ## Debian package
 
-On Debian 13 (trixie) and 14 (forky) SRE can be installed from Debian packages instead of a checkout: `python3-kathara` (the SRE fork of Kathara as a Python library), `sysreseval`, `sysreseval-podman` (the Podman engine, for a host without Docker) and `sysreseval-doc`, plus `python3-fs` on forky (rebuilt from the trixie source package, since forky dropped it). Every other dependency is a Debian package. The packages are served by the apt repository of the project on GitHub Pages (signed; `<dist>` is `trixie` or `forky`):
+On Debian 13 (trixie) and 14 (forky) SRE can be installed from Debian packages instead of a checkout: `python3-kathara` (the SRE fork of Kathara as a Python library), `sysreseval`, `sysreseval-podman` (the Podman engine, for a host without Docker) and `sysreseval-doc`, the web portal's `sysreseval-web` and `sysreseval-agent` (see [Debian packages of the web site](#debian-packages-of-the-web-site)), plus `python3-fs` on forky (rebuilt from the trixie source package, since forky dropped it). Every other dependency is a Debian package. The packages are served by the apt repository of the project on GitHub Pages (signed; `<dist>` is `trixie` or `forky`):
 
 ```bash
 sudo curl -fsSL -o /usr/share/keyrings/sysreseval-archive-keyring.gpg https://sysreseval.github.io/sysreseval/apt/sysreseval-archive-keyring.gpg
@@ -89,7 +91,9 @@ The package follows the FHS instead of the `/opt/sre` tree:
 | `/usr/share/sysreseval/lab/sre/` | the labs of the project, linked as `/var/lib/sre/lab/sre` |
 | `/var/lib/sre/` | projects, archives, `exam.json`, `home/` (the directories shared with the machines), `lab/` (the site's own labs next to the `sre` link) |
 | `/var/lib/sre-agent/` | package `sysreseval-agent`: the state files of the web agent (root's alone, made by its unit) |
+| `/var/lib/sre-web/` | package `sysreseval-web`: the state file of the pool of the portal (the user `sre-web`'s) |
 | `/etc/sysreseval/params.py` | the site parameters (a conffile) |
+| `/etc/sysreseval/web.toml`, `/etc/sysreseval/agent.toml` | packages `sysreseval-web` / `sysreseval-agent`: the configuration of the portal and of the agent, written by hand (examples in `/usr/share/doc/sysreseval-*/examples/`) |
 | `/etc/sudoers.d/sysreseval`, `/usr/lib/sysctl.d/60-sysreseval.conf`, the `.desktop` file, the bash completion, `sysreseval-preload-images.service` (disabled) | the per-host bits of the list above |
 
 `params.py` is not edited on a packaged host: `/etc/sysreseval/params.py` (Python syntax) sets the site's values of any parameter (`admin_gids`, `terminal_cmd_prefix`, `allow_privileged_machines`, `archive_dirs`, `sre_user_public_dir`...). It is executed after the base parameters and before the derived ones, so a changed `sre_pub_dir` moves the projects, archives and labs with it. The `sre` system user is created with a dynamic uid unless it exists already (create it beforehand with a fixed uid when `/var/lib/sre` or the archives are shared over NFS); its uid, gid and the `docker` gid are read from the accounts at run time. `sre update` is disabled on a packaged host (apt updates it), `apt purge` keeps `/var/lib/sre` and the user. `sysreseval-network-plugin` still has to be run once per Docker host for the labs with switch types, and the X server must accept TCP connections (post-install steps 2 below).
@@ -115,7 +119,7 @@ The script is interactive. It asks, in order:
 | Prompt | Default | Purpose |
 |--------|---------|---------|
 | engines to install | `kathara` (or what `params.py` says already) | One engine or several, named on one line (`podman kathara-kvm`; commas and `+` separate them too). `kathara`: Docker containers wired by Kathara. `podman`: rootless Podman containers of the `sre` user, on a host that needs no Docker. `kathara-kvm`: Kathara and Docker inside a KVM virtual machine of the host. Asked first: the packages checked and installed depend on it. |
-| default engine | the default engine `params.py` has when it is among those chosen, else the first one named | Asked only when several engines were named: the engine that runs a lab accepting several of them (see [Both engines on one host](#both-engines-on-one-host)). |
+| default engine | the default engine `params.py` has when it is among those chosen, else the first one named | Asked only when several engines were named: the engine that runs a lab accepting several of them (see *Both engines on one host* in [Podman engine](#podman-engine-rootless-containers)). |
 | `main_sre_dir` | `/opt/sre` if the script is at `/opt/sre/scripts/`, otherwise the script's parent directory | Runtime root for SRE binaries, libs, labs, graphics, translations, locale. Substituted for `/opt/sre` in the sudoers rule, `.desktop` file, and systemd unit at install time. |
 | `sre` UID | `1100` | UID of the system user that owns running labs. |
 | `sre` GID | `1100` | GID of the matching group. |
@@ -147,7 +151,7 @@ After you confirm the summary, the installer:
 10. Optionally installs `scripts/etc/sre-inotify.conf` to `/etc/sysctl.d/60-sre-inotify.conf` and runs `sysctl --system`, raising the kernel inotify limits that privileged labs (systemd PID 1 in each container) would otherwise exhaust.
 11. Runs `make venv` then `make install` (which is `check-debug-mode` + `sre-wrapper` + `wrappers`), then, for each engine asked for: offers `make network-plugin` (Kathara); runs `make vde-switch` and `make podman-setup` (Podman: the switch of the networks, then the host itself, see [Podman engine](#podman-engine-rootless-containers)); runs `make kvm-setup` and offers `make kvm-image` (kathara-kvm: the host, then the image of the virtual machine, which needs the Internet and a few minutes and can be copied from a host that has it instead, see [kathara-kvm engine](#kathara-kvm-engine-docker-in-a-virtual-machine)). A step that fails is reported with the command to run again, and the installer goes on; each may be run again later.
 12. Optionally creates symlinks in `/usr/local/bin/` and `/usr/local/sbin/` pointing to each executable under `main_sre_dir/bin/` and `main_sre_dir/sbin/`, so `sre`, `sysreseval`, and `sre-wrapper` can be launched without their full path. Existing non-symlink files at the same paths are left untouched (with a warning).
-13. Last, on a host with systemd, offers to set the web site up on this host (default: no): it runs `scripts/install-web.sh`, the guided set-up of the portal, its reverse proxy, the certificates and, as answered, an LDAP sign-in, a MariaDB database and the agent of this host (see *Guided set-up* in the [web front-end](web.md) page). That script can be run later, and on a machine that only serves the site, where this installer is not needed; when it does not finish, this installer only warns and gives the command to run again.
+13. Last, on a host with systemd, offers to set the web site up on this host (default: no): it runs `scripts/install-web.sh`, the guided set-up of the portal, its reverse proxy, the certificates and, as answered, an LDAP sign-in, a MariaDB database and the agent of this host (see [Guided set-up](#guided-set-up-scriptsinstall-websh) in *The web portal* below). That script can be run later, and on a machine that only serves the site, where this installer is not needed; when it does not finish, this installer only warns and gives the command to run again.
 
 ## Install manually
 
@@ -326,7 +330,7 @@ The `--random-delay` spreads the pulls over a 120-second window so workstations 
 systemctl enable --now sre-preload-images.service
 ```
 
-On the pool hosts of the web front-end the random delay is not needed: the agent of each host runs the same command when the portal gives it its turn, and the portal lets only a few hosts download at the same time (`[preload] at_start = true` in `agent.toml`, `[pool] max_preloads` in `web.toml`; see *Pre-loading the images* in the [web front-end](web.md) page). Leave the unit disabled on such a host: both would pull.
+On the pool hosts of the web front-end the random delay is not needed: the agent of each host runs the same command when the portal gives it its turn, and the portal lets only a few hosts download at the same time (`[preload] at_start = true` in `agent.toml`, `[pool] max_preloads` in `web.toml`; see *Pre-loading the images* in the [Web portal](web.md) page). Leave the unit disabled on such a host: both would pull.
 
 ### 6. Stopping the projects when the machine halts
 
@@ -343,6 +347,411 @@ It is ordered after `docker.service` and `remote-fs.target` (and, on a host prep
 ```bash
 systemctl enable --now sre-wipe-at-shutdown.service
 ```
+
+## The web portal
+
+The web portal is made of two daemons (*Architecture* in [Web portal](web.md#architecture)):
+
+- **`sre-web`**, the portal, on one machine: the site the browsers talk to. It runs as the
+  unprivileged user `sre-web` and needs neither a container engine nor the labs: the machine may
+  be a pool host, or one that only serves the site, where `scripts/install.sh` is not run.
+- **`sre-agent`**, on every **pool host**: the hosts where the projects of the web users run
+  (servers, virtual machines, classroom workstations), whatever their container engine. It runs
+  as root next to `sre`, so a pool host is first installed like any host that runs labs (the
+  sections above).
+
+A site that already uses the desktop GUI adds the portal the same way: its workstations become
+the pool and keep their GUI. There are three ways to install the portal and the agents:
+
+- the **guided set-up** of a checkout, `scripts/install-web.sh` (below), which
+  `scripts/install.sh` offers at its end: a whole site from a few questions;
+- **by hand** from a checkout (below), with the [configuration](web.md#configuration) of the
+  Web portal page;
+- the **Debian packages** `sysreseval-web` and `sysreseval-agent` (*Debian packages of the web
+  site* below), set up by hand too.
+
+The portal and the agents authenticate each other with the certificates of a private CA
+(*Securing the pool* below), and `scripts/make-web-hosts.sh` writes the files of every host of
+a site at once (*A whole site at once* below).
+
+### Guided set-up (`scripts/install-web.sh`)
+
+One command sets a whole site up on a machine, from a checkout: the portal, a reverse proxy
+with its certificate and, as you answer, the sign-in with an LDAP directory, a MariaDB database
+and the pool hosts. It asks a few questions, shows a summary, and changes nothing before you
+confirm. What it writes is described in *By hand, from a checkout* below and in the
+[configuration](web.md#configuration) of the Web portal page, which remain the way to set a site
+up by hand or from the Debian packages: this script does not handle them.
+
+```bash
+scripts/install-web.sh                    # the site (as root); again at any time
+scripts/install-web.sh --dry-run          # the same questions, then what would be done
+scripts/install-web.sh --verbose          # every command run and every file written
+scripts/install-web.sh --answers FILE     # the answers from a file, no question (below)
+scripts/install-web.sh add-host NAME ADDRESS [--max-projects N] [--mac MAC] [--power] [--instructors-only] [--portal-address A]... [--renew]
+scripts/install-web.sh agent --bundle NAME.tar    # on a pool host: take the bundle of add-host
+scripts/install-web.sh check              # the checks of the site again (status 1 when one fails)
+scripts/install-web.sh renew-certs [--restart-portal]
+scripts/install-web.sh --help             # every option
+```
+
+The machine may be one that only serves the site: `scripts/install.sh` (the labs, the engines,
+the `sre` account) is not needed there, and the script needs only the Python of the system
+(3.11 or later). On a machine where the labs are installed, `scripts/install.sh` ends by
+offering to run it (step 13 of [Running the installer](#running-the-installer)). It was written
+for and tested on Debian 13.
+
+**The questions.**
+
+1. *Where the services run*: on the machine itself (`host`: systemd and the packages of the
+   distribution, the default) or as a Docker Compose stack (`compose`). The configuration of the
+   portal is the same in both, in `/etc/sreweb`.
+2. *The name of the site* (a DNS name, or an address) and its port (443).
+3. *How the users sign in*: `anonymous` (every visitor is a student who types a name),
+   `ldap` (the login page of the portal checks the password in a directory), or `apache`
+   (Apache asks the password itself, HTTP Basic checked in the directory, and tells the portal
+   who the user is: the proxy mode of [Authentication by the reverse proxy](web.md#authentication-by-the-reverse-proxy)). The reverse proxy
+   follows: nginx for the first two, Apache for the third.
+4. With a directory: its URI, the CA of its certificate when it is a private one, the search
+   base, the login attribute, a service account or an anonymous search, how an instructor is
+   recognised (a filter on the entry of the user, or a group) and who the administrators are.
+   One set of answers gives both `[auth.ldap]` of the portal and the `AuthLDAPURL` of Apache.
+   Only an existing directory is used: the script installs none.
+5. *The certificate of the site*: files you give (the key must match, the names and the dates
+   are checked), or a private CA made on the machine, which signs a certificate for the name of
+   the site and the other names and addresses you give (each browser must be told once to trust
+   the CA: the port 80 of the site gives its certificate at `/sre-ca.crt`, and the summary prints
+   its fingerprint).
+6. *The database* of the History, Archives, Groups and Exams pages: none, MariaDB installed here
+   (the package of the distribution, or a service of the stack), or an existing server.
+7. On a machine that runs the labs: *also a pool host?* Its agent then listens on the loopback
+   and is the first host of the pool, with the name and the number of projects at once asked
+   next, and what somebody at its screen means for the web projects: a *workstation* gets none
+   while a local session or a local project is there (`occupied_check = "both"`), a *server*
+   gets them whatever runs locally (`"never"`; *Occupied hosts* in
+   [A pool of workstations](web.md#a-pool-of-workstations)).
+8. The languages offered.
+
+A later run offers the answers of the run before (kept in `/etc/sreweb/setup.toml`, which holds
+no password and no token). `--answers FILE` takes them from a file of that form and asks
+nothing; the passwords then come from the environment: `SRE_WEB_SETUP_LDAP_PASSWORD` (the
+service account of the directory), `SRE_WEB_SETUP_DB_PASSWORD` (the account of an existing
+database), and `SRE_WEB_SETUP_TEST_LOGIN` / `SRE_WEB_SETUP_TEST_PASSWORD` for the test below.
+
+**A test login before anything is written.** With a directory, the script asks for a login and
+its password (never stored) and signs in with the code of the portal itself: it shows the name,
+the role, the group and whether the user is an administrator, as the portal will see them.
+While the directory does not confirm the settings, they can be corrected and tried again, and
+the configuration is not written. With the `apache` sign-in, the final checks also sign that
+user in through Apache.
+
+**Whose files.** `/etc/sreweb/web.toml` is yours: the script writes it once, from the example,
+with the keys it manages commented out and `import = ["web.d"]`, and never rewrites it. Its own
+settings go to `/etc/sreweb/web.d/`, written again at each run: `10-site.toml` (listen address,
+`public_url`, trusted proxies, languages), `20-auth.toml`, `30-database.toml`,
+`40-pool-tls.toml`, `50-hosts.toml` and `90-secrets.toml` (the cookie secret, the
+administration token and the passwords: made once, kept afterwards). The agent has the same
+pair: `agent.toml` and `agent.d/10-web-setup.toml`. Your own settings (BigBlueButton, the
+limits, Moodle...) go in `web.toml` or in another file of `web.d`; a key written in both places
+is refused by the portal with the names of the two files, and the script says so before it
+replaces anything. On a machine that already has a `web.toml`, the first run comments out in it
+the keys the script manages (the file of before is kept with the backups below); a value
+written on several lines, which it cannot comment out safely, is refused with its line and is
+yours to move.
+
+**A run changes only what differs, and undoes itself when it fails.** Everything is validated
+before a running service is touched: the configuration is loaded by the code of the portal and
+its files are read as the user `sre-web`, and the reverse proxy tests its own configuration
+(`nginx -t`, `apache2ctl configtest`; in a container of the stack in compose mode). Then the
+files are replaced together, only the services whose files changed are restarted (a restart of
+the portal cuts the open terminals), and the site is asked until it answers. When it does not,
+every file is put back, the services are restarted on them, and the script says whether the
+site answers again as before; the last lines of the log of the portal are shown. The files a
+successful run replaced are kept in `/etc/sreweb/backup/<date>/` (root only: some hold
+secrets). A second run with the same answers writes nothing and restarts nothing.
+
+What stays after a failed first run is what was installed before the configuration: the
+packages, the user `sre-web`, the certificates, and in host mode the database and its account.
+
+**On the machine itself (`host`).** The packages that are missing are named and installed
+through `apt-get` after a confirmation: nginx or apache2, and mariadb-server when asked. The
+portal runs from the checkout as `sre-web.service`. On a machine without the venv of the labs,
+`make web-venv` makes a small one in the checkout, which uses the Python packages of the
+distribution (`python3-aiohttp`, `python3-aiohttp-jinja2`, `python3-jinja2`, and
+`python3-ldap3`, `python3-pymysql`, `python3-zstandard`, `python3-msgpack` as needed): nothing
+is downloaded from PyPI. The site of the reverse proxy is `/etc/nginx/sites-available/sre-web`
+or `/etc/apache2/sites-available/sre-web.conf`. *Where the checkout is* matters, because the
+unit of the portal hides parts of the machine from it:
+
+- under `/home`, `/tmp` or `/var/tmp`: the script adds a drop-in to the unit that shows the
+  checkout to the portal (`BindReadOnlyPaths=`);
+- under `/root`: refused. systemd gives the portal an empty `/root` that only root may enter,
+  so a checkout there cannot be served by the user `sre-web`. Put the checkout elsewhere
+  (`/opt/sre`, `/srv/...`), or use the compose mode, which accepts it;
+- anywhere: every directory above it must let the others in (`chmod o+x`), or the script
+  names the one that does not.
+
+**As a Docker Compose stack (`compose`).** `/etc/sreweb/compose/docker-compose.yml` (project
+`sreweb`) has a service `portal` (an image built on the machine, `sreweb-portal:local`: Debian
+13 with the same Python packages and nothing of SysResEval; the checkout is mounted read-only,
+so an update of the checkout needs no new image), a service `proxy` (`nginx:stable`, or
+`httpd:2.4` with the `apache` sign-in) and, when asked, a service `mariadb` (`mariadb:11.8`, its
+data in the directory `/var/lib/sre-web-db`, its root password in
+`/etc/sreweb/compose/secrets`, root only). The services use the network of the host: the
+portal listens on `127.0.0.1:8450` and the database on `127.0.0.1:3306` as in host mode, the
+portal reaches the agents and sends the Wake-on-LAN packets from the address of the machine.
+Directories are mounted, never volumes, and no container is named `kathara…`: the stack runs
+beside the labs of a Docker host and `sre wipe` leaves it alone (checked with a lab of each
+engine running). On a machine without a Python environment for the portal,
+`/usr/local/sbin/sre-web-tool` is a small script that runs the tool in the container of the
+portal (a command of that name that is not the script's is left as it is). The Compose file is
+written again at each run: run `scripts/install-web.sh` to change the stack, not an editor.
+Changing from one mode to the other is not done by the script; it says what to do by hand.
+A run that fails removes the database it had just created, with its root password; a data
+directory that holds a database whose root password the script does not have is refused, never
+emptied.
+
+**Certificates.** Two private CAs are made, with different names: the one of the *pool*
+(`/etc/sreweb/tls`, the mutual TLS between the portal and the agents of other machines, made at
+the first run so that a remote host can be added later without a restart) and, when asked, the
+one of the *site* (`/etc/sreweb/site-tls`, what the browsers trust). The certificates made
+here last 825 days. `scripts/install-web.sh check` fails 30 days before one ends, and
+`renew-certs` gives the certificate of the site and the client certificate of the portal new
+dates, with the same keys and names; the reverse proxy is reloaded, and the portal, which reads
+its certificate when it starts, is restarted only with `--restart-portal`.
+
+**Pool hosts.** The agent of the machine itself (question 7) listens on `127.0.0.1:8451`
+without TLS. It is offered when the machine has the `sre` account and either the labs in this
+checkout or an agent some other installation brought (a unit `sre-agent.service` that systemd
+knows: its settings alone are written then). When that agent already answers the portal of
+another machine (it listens on another address than the loopback, with a token somebody set),
+the script says so, the answer offered is no, and a yes takes it from that portal: it gets a
+new token and listens on the loopback only. The example `agent.toml` that `scripts/install.sh`
+copies, whose token was never set, is the agent of no portal: after that script the answer
+offered is yes. For another machine:
+
+```bash
+# on the machine of the portal
+scripts/install-web.sh add-host z01 192.0.2.11 --max-projects 20
+# copy /etc/sreweb/bundles/z01.tar to z01 (scp), then on z01, which runs the labs, from a checkout:
+scripts/install-web.sh agent --bundle z01.tar
+```
+
+`add-host` makes the certificate and the token of the agent, writes its `[[hosts]]` entry in
+`50-hosts.toml` and tells the running portal, which needs no restart. The bundle (root only: it
+holds the key and the token) carries the settings of the agent, which let in the address of the
+portal alone, and its certificate; `agent --bundle` puts them in `agent.d/10-web-setup.toml`
+and `/etc/sreweb/agent-tls`, installs the unit when the machine has none, starts the agent and
+checks that it shows its certificate. An `agent.d` file of yours that sets the same keys
+(`listen`, `token`...) is refused with its name: the agent of a machine answers one portal.
+`add-host NAME ADDRESS --renew` makes a new certificate and bundle for a host already added.
+For a whole classroom at once, see *A whole site at once* below.
+
+**Things to know.**
+
+- *Name the directory by a DNS name*, one its certificate holds. The LDAP library of the portal
+  does not match a certificate against an IP address on Python 3.12 and later: with
+  `ldaps://192.0.2.5` every sign-in fails at the certificate check, even when the certificate
+  lists that address.
+- *The `apache` sign-in on a machine that is also a pool host* is asked to be confirmed, and
+  `ldap` advised instead: the portal trusts the identity headers of whatever speaks to it from
+  the loopback, so somebody with a shell on that machine could pose as anybody.
+- The files Apache reads for the directory are in `/etc/sreweb/apache`: the CA of the directory
+  must be readable by its workers (the directory lets everybody in), the password of the
+  service account is a file of root alone, read when Apache starts.
+- Not done by the script: a directory server, Let's Encrypt, the Debian package layout
+  (*Debian packages of the web site* below), a site
+  [under a sub-path](web.md#under-a-sub-path) (`base_path`: the script refuses to write the
+  proxy of one), an
+  uninstall command (the summary and the backups say what was written).
+
+### By hand, from a checkout
+
+`make venv` installs the Python dependencies (`aiohttp`, `jinja2`, `aiohttp-jinja2`, `ldap3`, and
+`pymysql` for the optional database of the connection log); on a machine that only serves the
+site, `make web-venv` makes instead a small venv on the Python packages of the distribution
+(*On the machine itself* above);
+`make xterm` and `make novnc` (run by `make install`) download the terminal library and the
+VNC viewer of the browser into `web/static/vendor/` (checksum-pinned, not committed). `scripts/install.sh` asks two separate
+questions, each with an explanation: whether to install the systemd unit `sre-agent.service`
+(a pool host: with the example `agent.toml`, root's alone, the `sreweb-x11` user and the missing
+packages of the Display tab), and whether to install
+`sre-web.service` (the portal host: with the example `web.toml`, made `root:sre-web` 0640, and the
+`sre-web` user). Both units stay disabled; the configuration files go to `/etc/sreweb/`
+(`params.agent_config_file` / `params.web_config_file`; `--config` names another file).
+Its last question then offers the guided set-up above, which writes the settings of both; without
+it the example files are completed by hand, as below.
+
+A pool host may run any of the container engines, and a pool may mix them. The unit of the agent
+*wants* `docker.service` and is ordered after it, without requiring it: on a host whose engine is
+Podman and that has no Docker it starts all the same (run the setup of the Podman engine after
+installing the unit: it orders the agent after the user manager of the `sre` account, so that at
+a shutdown the agent closes the projects while their machines still run; the setup of the
+kathara-kvm engine, `make kvm-setup`, likewise orders it after the virtual machine, its socket and
+its relay). On a Docker host, a
+Docker that is stopped or restarted no longer stops the agent with it; the `sre` commands the
+agent runs fail while Docker is down.
+
+On every pool host: write `/etc/sreweb/agent.toml` (root, mode 0600) with a long random token
+(the example file listens on every interface, `0.0.0.0:8451`: `allowed_clients` and the mutual
+TLS below keep the port to the portal), then `systemctl enable --now sre-agent`.
+The unit starts the agent only when that file exists and `/etc/sreweb/DO_NOT_START_AGENT`
+does not (`ConditionPathExists=`: one image for a whole classroom may ship the unit enabled, the
+hosts without a configuration file, or with the marker, skip it without any failure; checked at
+boot and on `systemctl start` / `restart`), and it does not restart the agent after a
+configuration error (exit status 78, `EX_CONFIG`: a bad `agent.toml`, a missing certificate;
+the message is in the journal, fix the file then `systemctl restart sre-agent`); five failed
+starts within five minutes leave it stopped until the next boot or `systemctl reset-failed`.
+The unit makes `/var/lib/sre-agent` (`StateDirectory=`, root's alone), where the agent keeps the
+state files of the projects it manages (*The state directory of the agent* in
+[`agent.toml`](web.md#agenttoml)).
+For the [Display tab](web.md#the-display-tab), install `tigervnc-standalone-server`, `openbox` and `xfonts-base`,
+create the `sreweb-x11` system user (`scripts/install.sh` offers both, those of the three
+packages that are missing through `apt-get`) and set `[display] enabled = true`.
+For a whole classroom, `scripts/make-web-hosts.sh` (see *A whole site at once* below) writes
+the tokens, the certificates and the `[[hosts]]` entries from a list of machines.
+
+On the portal host: create the `sre-web` system user (`adduser --system --group --no-create-home
+--shell /usr/sbin/nologin sre-web`), write `/etc/sreweb/web.toml` (root:sre-web, mode 0640:
+it holds the cookie secret and the agent tokens; the files it imports likewise), then
+`systemctl enable --now sre-web`. The unit makes `/var/lib/sre-web` (the state file of the pool,
+`[admin] state_file` of [`web.toml`](web.md#webtoml)) and `/var/log/sre-web`, and hides `/home`,
+`/root` and `/tmp` from the portal: the checkout must be elsewhere (*Where the checkout is* in
+*On the machine itself* above). Put a
+reverse proxy doing TLS in front (`scripts/etc/sre-web-nginx.conf` is an nginx example,
+`sre-web-apache.conf` an Apache one that also authenticates the users: the proxy mode of
+[Authentication by the reverse proxy](web.md#authentication-by-the-reverse-proxy)), or
+give the portal its own certificate (`tls_cert` / `tls_key`). The examples give the site a host
+name of its own; [Under a sub-path](web.md#under-a-sub-path) puts it next to other applications
+of a host name.
+The proxy passes the `Host` header as the browser sent it, port included (nginx:
+`proxy_set_header Host $http_host`, Apache: `ProxyPreserveHost On`, as in both examples): the
+portal accepts the `Origin` of a WebSocket or of a call that changes something when it is the
+`Host` of the request or `public_url`, and nginx's `$host` drops the port, so a site reached on
+another port than 443 (an ssh tunnel, `https://sre.example.org:8443`) refused every terminal
+(`bad origin`) behind an nginx example of 0.23.1 or before.
+
+### Debian packages of the web site
+
+They come from the apt repository of the project with the others (*Debian package* above):
+`sysreseval-agent` on every pool host (it depends on `sysreseval` and `sysreseval-web`, whose
+code it shares), `sysreseval-web` on the portal host (it depends on nothing of SysResEval). The
+units are `sysreseval-agent.service` and `sysreseval-web.service`, disabled by default (the
+agent's with the conditions and restart rules above, on `/etc/sysreseval/agent.toml` and
+`/etc/sysreseval/DO_NOT_START_AGENT`); the
+configuration files are `/etc/sysreseval/agent.toml` and `/etc/sysreseval/web.toml` (examples in
+`/usr/share/doc/sysreseval-*/examples/`); the postinst of `sysreseval-web` creates the `sre-web`
+user, gives it `/var/lib/sre-web` (the state file of the pool) and protects `web.toml` and
+`web.d/*.toml` when they exist; the unit of the agent makes `/var/lib/sre-agent`.
+`sysreseval-web` recommends `python3-ldap3` (the sign-in with a directory) and suggests a reverse
+proxy (`nginx`, `apache2` or `caddy`), `python3-pymysql` (the database of the History, Archives,
+Groups and Exams pages), `python3-zstandard` and `python3-msgpack` (the archive files the portal
+reads). `scripts/install-web.sh` does not set the packages up: their configuration is written by
+hand, in `/etc/sysreseval/`, as in *By hand, from a checkout* above. An upgrade of the packages
+restarts the daemon that runs, once the new files are in place (the projects of a pool host
+stay; a terminal open on one is lost and offers to reconnect), and starts neither when it does
+not run.
+
+The postinst of `sysreseval-agent` creates the `sreweb-x11` user of the virtual X desktops;
+`tigervnc-standalone-server`, `openbox` and `xfonts-base` are its Recommends (the Display tab is
+off until `[display] enabled = true`).
+
+### Securing the pool (mutual TLS)
+
+The portal and the agents can authenticate each other with certificates of one private CA, on
+top of the token: the agent serves TLS and requires a client certificate of that CA, the portal
+verifies the agents against the same CA and presents its client certificate. The guided set-up
+does it by itself (*Certificates* in *Guided set-up* above); by hand,
+`scripts/web-tls.sh` makes the files with `openssl`:
+
+```
+scripts/web-tls.sh init-ca /root/sre-tls                      # ca.key, ca.crt (10 years)
+scripts/web-tls.sh agent /root/sre-tls a01 IP:10.0.0.11 DNS:a01.example.org   # a01.key, a01.crt (1 year)
+scripts/web-tls.sh portal /root/sre-tls                       # portal.key, portal.crt (1 year)
+scripts/web-tls.sh renew /root/sre-tls a01                    # a01.crt again: same key and names, new dates
+```
+
+`CERT_DAYS` (365) and `CA_DAYS` (3650) in the environment change the durations, and `CA_SUBJECT`
+the name of a CA made by `init-ca` (two CAs of one site are told apart by it). A key is never
+overwritten.
+
+On each pool host, `agent.toml` gets its own certificate and the CA
+(`tls_cert = ".../a01.crt"`, `tls_key = ".../a01.key"`, `tls_ca = ".../ca.crt"`, files readable
+by root only) and, as a second fence, `allowed_clients = ["<address of the portal>"]`. On the
+portal host, `web.toml` gets `[pool] ca = ".../ca.crt"`, `client_cert = ".../portal.crt"`,
+`client_key = ".../portal.key"` (readable by `sre-web`), and every `[[hosts]]` URL becomes
+`https://<name or address in the certificate's SANs>:8451`. The portal then logs
+`TLS to the agents: CA …, client certificate …` and each host as reachable; an agent without
+the right certificate, or a client without one, fails at the handshake, before any request.
+
+### A whole site at once (`scripts/make-web-hosts.sh`)
+
+`scripts/make-web-hosts.sh` writes everything the previous section asks for, for every pool
+host of a site, from a list of its machines:
+
+```
+IP_MAC_FILE=ip_mac.txt OUT_DIR=/root/sre-pool REGEXP='^([a-z])[0-9]+$' ROOMS="a h" DISABLED_ROOMS=h \
+    scripts/make-web-hosts.sh
+```
+
+The list has one `mac;ip;name` line per machine (`e4:54:e8:d1:6c:1c;10.0.128.1;a01`: the MAC
+address for Wake-on-LAN, the IPv4 address the portal reaches its agent at, the name). A machine gets an
+agent when its lower-cased name matches `REGEXP`; the first group of the expression, when there
+is one, is its room, so that `ROOMS` selects the rooms joining the pool (empty: every qualified
+machine) and `DISABLED_ROOMS` those whose hosts start with `enabled = false` (polled, no project
+placed there until `sre-web-tool enable`). These five variables are required and have no
+default; `AGENT_PORT` (8451), `MAX_PROJECTS` (25), `POWER` (`power = true` in the entries and
+`allow_power_off = true` on the agents), `LOCAL_DRAIN` (`allow_local_drain = true` on the
+agents: *A drain asked on the host* in [A pool of workstations](web.md#a-pool-of-workstations)), `POWER_OFF_WHEN_DISABLED`
+(`allow_power_off_when_disabled = true` on the agents: a drain powers a host off even while
+the portal has it disabled, as the rooms of `DISABLED_ROOMS` are), `DOMAIN` (a `DNS:<name>.<domain>` SAN too),
+`PORTAL_ADDRESS` (`allowed_clients` of the agents), `INSTRUCTOR_ROOMS` (the rooms whose hosts
+get `instructors_only = true`) and `INSTRUCTOR_MACHINES` (the names of the hosts that get it on
+their own, whatever their room), `ROOM_PRIORITIES` (`"z=0:1 h=1:0"`: the `priority`, `group:order`, of
+the hosts of a room, `0:0` for a host it does not name; *Priorities* in [A pool of workstations](web.md#a-pool-of-workstations)), `ROOM_USABLE_CAPACITIES`
+(`"z=80 h=50"`: the `total_usable_capacity`, a percentage, of the hosts of a room, `100` for a host it
+does not name; *The load of a host* in [A pool of virtual machines](web.md#a-pool-of-virtual-machines)), `ROOM_OCCUPIED_CHECKS` (`"srv=never s3=sessions"`: the
+`occupied_check` of the agents of a room, `sessions`, `projects`, `both` or `never`, no line for a host
+it does not name; *Occupied hosts* in [A pool of workstations](web.md#a-pool-of-workstations)), `TLS_DIR_ON_HOSTS` (`/etc/sreweb/tls`,
+the paths written in the files) and `CA_KEY` / `CA_CRT` (both set: an existing CA copied into
+`OUT_DIR` instead of a new one, so that the hosts of a new `OUT_DIR` are signed by the CA the
+portal already knows; refused when `OUT_DIR` holds another CA) are optional.
+
+A key of `ROOM_PRIORITIES`, `ROOM_USABLE_CAPACITIES` and `ROOM_OCCUPIED_CHECKS` is a room or a single machine: the name of
+a selected host (as in the list, any case) is that machine, any other key a room. A host takes the
+value of its own name, else that of its room, whatever the order of the pairs: with
+`ROOM_PRIORITIES="a=50 a3=35 b=10"` the host `a3` gets `0:35` and the other hosts of room `a` `0:50`.
+A machine whose name gives no room (a `REGEXP` without a group) can only be named that way. A key
+that is neither a room of the selected hosts nor one of them (a room left out of `ROOMS`, a
+machine of such a room, a typo) is reported and ignored.
+
+In `OUT_DIR` (private keys and tokens: outside any repository) it writes, through `web-tls.sh`,
+the CA and the portal's client certificate once, then per host a key and a certificate (SANs
+`IP:<ip>` and `DNS:<name>`), a token in `<name>.token`, and:
+
+- `hosts.toml`: the `[[hosts]]` entries, one room after the other, with the three `[pool]` TLS
+  lines of `web.toml` in its header; a file of `web.d/` (`import = ["web.d"]`) or pasted at the
+  end of `web.toml`;
+- `agent-<name>.toml`: the host-specific lines of that host's `agent.toml` (`listen = "<ip>:8451"`,
+  `token`, `tls_*`, and `allowed_clients` / `allow_power_off` / `allow_local_drain` / `occupied_check` when asked), to complete with the
+  example file, whose own `listen` and `token` lines are then removed (a key given twice is
+  refused: the shared file of a host that gets an `occupied_check` line must have none either).
+
+Copy `<name>.crt`, `<name>.key` and `ca.crt` to `TLS_DIR_ON_HOSTS` of each host, and `ca.crt`,
+`portal.crt`, `portal.key` to the portal's. Every run computes `hosts.toml` and the agent files
+from the variables of the moment, so the rooms, the disabled or reserved hosts may change at any
+time, and compares them with the previous run: a file whose content did not change is left as it
+is, the others are replaced, what changed is printed per host (`enabled`, `instructors_only`,
+`priority`, `allow_power_off`...) with the new hosts and those no longer selected, and the last line says
+whether `hosts.toml` and which agent files are to deploy again; the CA and the portal's
+certificate are made once. The hosts' keys, certificates and tokens are made anew on every run,
+to deploy again, unless the script is run with `--keep`: the files already there are kept and
+only those of the new hosts are made (a kept certificate that no longer names the address of its
+host is reported), so a room is added, or a host disabled or reserved, without touching the
+hosts already deployed.
+
+A site set up by `scripts/install-web.sh` adds its hosts one at a time with `add-host` instead
+(*Pool hosts* in *Guided set-up* above), signed by the CA of its own pool.
 
 ## Reference
 
@@ -380,7 +789,7 @@ make all-tests                      # tests + docker-tests + exam-tests + web-ex
 
 The two exam series start the GUI as `EXAM_USER`, and the GUI is single-instance per user (a GUI that starts ends the one already running for that user): run them one after the other, never at the same time on a machine, and not while that user works with the GUI there. A series refuses to start beside another GUI of that user, which it names, and says so when its own GUI was ended by one started meanwhile; it ends the GUIs it starts, and the one an earlier interrupted series may have left.
 
-`make web-exam-tests` (`tests/test_exam_mode_web.py`) is the end-to-end series of the exams the web site puts on machines of the pool (see *On the workstations* in the [web server](web.md) chapter). Like `make exam-tests` it runs `sysreseval --debug` as a normal user (`EXAM_USER`, `etudiant` by default) on a temporary `SRE_PUB_DIR` with the mock `sre-wrapper`, as root; but nothing writes `exam.json` by hand: the web agent of the tree does (`PUT` / `DELETE /v1/exam`), driven by the portal's own code — the registry of the exams, a pool polling that agent and the reconciler of the machines, without the HTTP server nor the database. The thirteen scenarios (`SCENARIO=2`, `SCENARIOS="1 3"`):
+`make web-exam-tests` (`tests/test_exam_mode_web.py`) is the end-to-end series of the exams the web site puts on machines of the pool (see *On the workstations* in the [Web portal](web.md) page). Like `make exam-tests` it runs `sysreseval --debug` as a normal user (`EXAM_USER`, `etudiant` by default) on a temporary `SRE_PUB_DIR` with the mock `sre-wrapper`, as root; but nothing writes `exam.json` by hand: the web agent of the tree does (`PUT` / `DELETE /v1/exam`), driven by the portal's own code — the registry of the exams, a pool polling that agent and the reconciler of the machines, without the HTTP server nor the database. The thirteen scenarios (`SCENARIO=2`, `SCENARIOS="1 3"`):
 
 | | Scenario |
 |---|---|
@@ -819,7 +1228,7 @@ On a workstation (Debian 13, 12 cores, 16 GB, VirtualBox installed, AppArmor off
 
 On a Debian 13 host installed for the test, with AppArmor enforcing, no Docker, the KVM modules loaded at boot and names resolved by systemd-resolved (itself a virtual machine, the engine's own running inside it): the set-up and the build of the image, then the same tests of `make kvm-tests`, all passing without a single AppArmor denial, the virtual machine stopped once idle, and a start with `passt` made unusable refused in two seconds with the message above. That host is what showed the two things a workstation hid, the socket of `passt` and a resolver on the loopback.
 
-**The web site.** A pool host with this engine serves web projects like any other; what its agent measures of the projects of the virtual machine, and how the portal counts that machine in the load of the host, is *A host with a virtual machine* in the [web server](web.md) chapter. Checked on the same workstation with an agent and a portal of the tree (Podman by default, this engine allowed, `capacity = "resources"`): the preload of the images into both stores by the agent, a project of each engine started by students through the portal and measured (the figures of the project of the machine equal to `docker stats` in it), the memory of the machine counted on the host, a terminal and an X program of a machine of the virtual machine (Wireshark on the display the agent makes), a project saved in the machine and restored, the virtual machine stopped once idle while the agent went on measuring, a project whose machines had been killed, a machine with no room left and a host without the memory the machine may take (both refused as the documentation says, the other labs still starting).
+**The web site.** A pool host with this engine serves web projects like any other; what its agent measures of the projects of the virtual machine, and how the portal counts that machine in the load of the host, is *A host with a virtual machine* in the [Web portal](web.md) page. Checked on the same workstation with an agent and a portal of the tree (Podman by default, this engine allowed, `capacity = "resources"`): the preload of the images into both stores by the agent, a project of each engine started by students through the portal and measured (the figures of the project of the machine equal to `docker stats` in it), the memory of the machine counted on the host, a terminal and an X program of a machine of the virtual machine (Wireshark on the display the agent makes), a project saved in the machine and restored, the virtual machine stopped once idle while the agent went on measuring, a project whose machines had been killed, a machine with no room left and a host without the memory the machine may take (both refused as the documentation says, the other labs still starting).
 
 On the Debian 13 host with AppArmor on, the tree installed at `/opt/sre` with both engines set up and the agent under its unit: a web project of each engine at the same time, the lifecycle tests of both engines in that tree, and a reboot with those two projects running: the agent closed both with their last evaluation, then the wipe unit, the relay, the user manager of Podman and the virtual machine stopped, in ten seconds, and nothing was left after the boot; no AppArmor denial. That reboot is what showed that the units of SRE must be ordered after the relay too.
 

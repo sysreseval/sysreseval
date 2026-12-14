@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Guided set-up of the SysResEval web site (docs/sphinx/web.md, "Guided set-up"):
+# Guided set-up of the SysResEval web site (docs/sphinx/installation.md, "The web portal"):
 #
 #   scripts/install-web.sh                    the site on this machine: the portal (sre-web), a
 #                                             reverse proxy, the certificates and, as answered, the
@@ -22,7 +22,7 @@ die() { echo "install-web.sh: $*" >&2; exit 1; }
 
 tree="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 [[ -f $tree/src/sre_web_setup.py && -f $tree/scripts/etc/web.toml ]] \
-    || die "not run from a checkout of SysResEval ($tree): the Debian packages are set up by hand (docs/sphinx/web.md)"
+    || die "not run from a checkout of SysResEval ($tree): the Debian packages are set up by hand (docs/sphinx/installation.md, "The web portal")"
 [[ $(uname -s) == Linux ]] || die "the web site is set up on Linux only"
 
 python=""

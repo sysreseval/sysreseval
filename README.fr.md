@@ -126,7 +126,7 @@ Chaque autre hôte du parc reçoit un agent : `install-web.sh add-host` sur le p
 Un site qui utilise déjà l'interface graphique ajoute le portail de cette façon : ses postes deviennent le parc et gardent leur interface graphique.
 Les paquets Debian sont `sysreseval-web` (le portail) et `sysreseval-agent` (un hôte du parc).
 
-Voir **[Portail web](https://sysreseval.github.io/sysreseval/html/main/web.html#installation)** pour la mise en place et la configuration.
+Voir **[Le portail web](https://sysreseval.github.io/sysreseval/html/main/installation.html#the-web-portal)** dans le guide d'installation pour la mise en place, et **[Portail web](https://sysreseval.github.io/sysreseval/html/main/web.html#configuration)** pour la configuration.
 
 ### Configuration post-installation
 
