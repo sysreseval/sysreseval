@@ -17,17 +17,22 @@
 ---
 
 **SysResEval** (*Système Réseaux Évaluation*, shortened to **SRE**) is an open-source software suite for teaching and managing exercise sessions and evaluations in network and system administration courses.
-Each "lab" or project is a small virtual network of Linux machines, orchestrated through the [Kathara framework](https://github.com/KatharaFramework/Kathara) on top of Docker and VDE. 
-The machines can also be rootless [Podman](https://podman.io) containers of an unprivileged account, on a host that needs no Docker (see the installation guide). 
-Students work through guided exercises in a GUI; 
-instructors monitor sessions and run time-limited exams with automatic, reproducible grading.
+Each "lab" or project is a small virtual network of Linux machines: containers linked by VDE networks. Three **container engines** run them, and a host uses one of them or several:
+
+- **Kathara** — Docker containers on the host, started through the [Kathara framework](https://github.com/KatharaFramework/Kathara);
+- **Podman** — rootless [Podman](https://podman.io) containers of an unprivileged account: no Docker on the host, the root of a machine is an ordinary user there, and the code of a lab never runs as root;
+- **kathara-kvm** — Kathara and Docker inside a KVM virtual machine of the host, which needs no Docker either: for the labs that need a kernel of their own.
+
+In practice a host has either Docker (Kathara), or no Docker at all: Podman then runs the labs, with kathara-kvm beside it for the two labs Podman cannot run today (a kernel NFS server, an eBPF program). See the [installation guide](docs/sphinx/installation.md).
+
+Students work on the labs **in a browser, through the web portal**, and **in the desktop GUI of a workstation**: two interfaces on the same labs, with the same tabs and the same grading. A site sets up one of them, or both.
+Instructors monitor the sessions and run time-limited exams with automatic, reproducible grading, from the pages of the portal or from the command line.
 
 It is developed at the **IUT d'Orsay, Université Paris-Saclay**.
 
 ## Highlights
 
-- **Two-tier interface.** A desktop GUI (`sysreseval`) for students, plus a full-featured CLI (`sre`) for instructors and authors. The GUI shells out to the CLI through a small setuid `sre-wrapper` helper, so privilege boundaries stay clean.
-- **Rich lab structure.** Every lab present several tabs:
+- **What a lab shows.** In the browser as in the GUI, a project has the same tabs:
   - **Schema** — the network topology (some machines may disallow connection (in red) or be hidden)
   - **Informations** — general background and instructions, written in Markdown.
   - **Questions** — a list of items the student must complete. Each question is one of:
@@ -37,23 +42,46 @@ It is developed at the **IUT d'Orsay, Université Paris-Saclay**.
   - **Terminals** — an embedded shell for each machine the student is allowed to connect to. A lab may expose these as plain root shells or, for example, as a `login` prompt that restricts students to a particular user account.
   - **Machines** — a status table for each machine: state, NAT network, exposed ports. The students can use it to launch separate terminals sessions to
   a machine (useful when several terminal sessions are needed on one machine)
-  - **Networks** — the networks of the lab with their type: hub, switch or manageable switch (with VLANs and a console the students may open when the lab allows it).
+  - **Networks** — the networks of the lab with their type: hub, switch or manageable switch (with VLANs and a console the students may open when the lab allows it). A network of the fourth type, a cable between two machines, is not listed: the students see it as a line of the schema.
   - **Evaluations** — lets the student trigger an automated evaluation of their work and view the resulting grade table.
   - **Apply Configuration** — lets the student put the project into a predefined state, for example a partial correction.
-- **Hubs, switches and VLANs.** Each network of a lab is a hub, a switch or a manageable switch with VLANs (access and trunk ports) and a management console; states and grading can drive and read the switches.
+- **Hubs, switches, VLANs and cables.** Each network of a lab is a hub, a switch, a manageable switch with VLANs (access and trunk ports) and a management console, or a cable between two machines: a plain line for the students, in practice a hidden hub, which the hidden machines of the grading can be plugged into. States and grading can drive and read the switches.
 - **Multiple labs open at once.** Course content can be organised by topic rather than by session — students can keep several projects running and switch between them.
-- **Live classroom monitoring.** Instructors can watch the whole class in real time, inspect each student's latest evaluation and grading errors, and see per-item min/max/average statistics across the class.
-- **Time-limited exams.** `sysreseval` starts each student's project (immediately or at a scheduled time), shows a countdown, runs periodic evaluations, and posts an end-of-exam banner. Duration can be adjusted on the fly — useful for accommodations.
-- **Reproducible grading and post-exam tooling.** Each evaluation is archived as a compressed msgpack file capturing the project data, raw command outputs, student answers, and per-item grades — inspect any archive with `sre cat`.
-If a grading bug surfaces after the fact, `sre re-eval` re-runs the scoring against an updated script; `sre outline` then produces per-student PDF reports and a recap ODS spreadsheet. During exams, every terminal session is also saved as an asciinema cast for later review.
+- **Live classroom monitoring.** Instructors watch the whole class in real time, on the Watch page of the portal or with `sre watch` in a terminal: each student's latest evaluation and grading errors, and per-item min/max/average statistics across the class.
+- **Helping and demonstrating, on the portal.** An instructor opens a student's project to help — both see and type in the same terminals — and presents a project, their own or a student's, on the browsers of the whole class or of chosen students, who follow what the instructor does on their own page (tabs, terminals, questions). A BigBlueButton conference can run in a window over the pages of the site.
+- **Time-limited exams.** An exam is programmed on the Exams page of the portal — for chosen students and groups, wherever their projects run, and for chosen workstations — or with `sre set-exam` on the workstations. In both interfaces each student's project is started (immediately or at a scheduled time), a countdown is shown, periodic evaluations run, and an end-of-exam banner is posted. The duration can be adjusted on the fly, per student — useful for accommodations.
+- **Reproducible grading and post-exam tooling.** Each evaluation is archived as a compressed msgpack file capturing the project data, raw command outputs, student answers, and per-item grades — inspect any archive with `sre cat`; the Archives page of the portal lists the evaluations of every pool host with their detail.
+If a grading bug surfaces after the fact, `sre re-eval` re-runs the scoring against an updated script. The per-student PDF reports and the recap ODS spreadsheet come from `sre outline` or from the Archives page, which can also send the reports and the marks to Moodle. During exams, every terminal session is also saved as an asciinema cast for later review.
 - **Internationalisable.** The interface (GUI, CLI, web site) ships in English, French and German, the labs in French and English; tools (`prepare-sre-translations`, `add-sre-translations`) make multilingual authoring straightforward.
 
+## The web portal and the desktop GUI
 
-## Web server (remote use)
+SRE has two interfaces. Neither replaces the other: a site sets up the web portal, the desktop GUI, or both, and where both are set up they share the hosts, the projects and the instructors' tools.
 
-Students can also work from a **browser**, without the desktop GUI or a remote desktop. The web site `sre-web` authenticates them (LDAP directory or anonymous access) and shows the same tabs as the GUI, terminals included; the projects run on a **pool of Docker hosts** (typically the classroom workstations), each driven by an `sre-agent` that runs the `sre` CLI on behalf of the web users, a new project going to the least loaded host.
-Instructors get a **Watch page** (the web counterpart of `sre watch`), can **open a student's project** to help them — both see and type in the same terminals — and can **present** a project, their own or a student's, on the browsers of the whole class or of chosen students, who follow what the instructor does on their own page (tabs, terminals, questions). Exams stay on the desktop GUI.
-See **[Web server (remote use)](https://sysreseval.github.io/sysreseval/html/main/web.html)**.
+| | Web portal (`sre-web`) | Desktop GUI (`sysreseval`) |
+|---|---|---|
+| **The student uses** | a browser, from anywhere | the application, in a session on a Linux workstation |
+| **The labs run** | on a pool of hosts: servers, virtual machines, the classroom workstations | on that workstation |
+| **Sign-in** | an LDAP directory, or anonymous access | the account of the session |
+
+The instructor's tools do not depend on the interface the students use: the pages of the portal and the `sre` command-line tool both serve an instructor whose students work in a browser, in the GUI, or in both.
+
+Both interfaces drive the same command-line tool, `sre`: the labs, the projects and the grading are the same.
+
+```
+browser ──HTTPS──► sre-web (the portal) ──► sre-agent (one per pool host) ──┐
+                                                                            ├──► sre ──► the machines of the lab
+sysreseval (the desktop GUI) ──► sre-wrapper + sudo ────────────────────────┘
+```
+
+Three set-ups:
+
+- **The portal alone.** One server is enough: the machine of the portal can be its own pool host. More hosts join the pool as the classes grow, a new project goes to the least loaded one, and sleeping hosts are woken up when the pool fills up.
+- **The GUI alone.** A classroom of Linux workstations, without any web site.
+- **Both together.** The classroom workstations are the pool of the portal.
+  - **Students** open a lab in the GUI of their workstation or in a browser, in class or at home. A project opened in the browser by a student sitting at a workstation runs on that workstation, where it can be open in the GUI and in the browser at the same time: the answers typed in one show in the other. With the saved projects of the site, a project saved in one interface is restored in the other.
+  - **Instructors** follow both in the same place: the Watch page lists every running project of the pool, whichever interface started it, and who is connected (the browsers, and the users sitting in the GUI), and the Archives page holds the evaluations of both. One exam is taken in the browser by some students and in the GUI, at the keyboard of chosen workstations, by others.
+  - **The workstations** are switched on and off by the portal as the projects come and go. It wakes a sleeping workstation up when one is needed to start a project. It places no web project of another user on a workstation somebody sits at. It can *drain* a workstation — no new project goes there — and shuts it down once no project and no user remain on it.
 
 
 ## Example
@@ -62,39 +90,54 @@ See **[Web server (remote use)](https://sysreseval.github.io/sysreseval/html/mai
   <img src="docs/demo1.gif" alt="SysResEval demo" width="800">
 </p>
 <p align="center">
+  A lab in the desktop GUI; the pages of the web portal show the same tabs.<br>
   <a href="https://github.com/sysreseval/sysreseval/raw/main/docs/demo1.mp4">Download the full-quality video (MP4)</a>
 </p>
 
 
 ## Installation
 
-SRE is a Linux server-side install (Debian/Ubuntu, any other distros with manual dependency installation). 
-Production deployments live under `/opt/sre` and are typically shared across a classroom via NFS.
+SRE runs on Linux (Debian/Ubuntu, any other distros with manual dependency installation). 
+The first step is the same for every set-up; the web portal comes on top of it, at once or later.
 
 ```bash
 git clone https://github.com/sysreseval/sysreseval /opt/sre
 cd /opt/sre
-sudo ./scripts/install.sh        # interactive — ~10 questions
+sudo ./scripts/install.sh        # a host that runs labs: interactive — ~10 questions
+sudo ./scripts/install-web.sh    # the web portal: guided, offered by install.sh at its end
 ```
 
-The installer creates the `sre` system user, drops a sudoers rule, builds the C wrapper and Python venv, raises the kernel inotify limits, and (optionally) installs a `.desktop` entry, bash completion, and a `sre-preload-images.service` systemd unit. 
+### The hosts that run the labs
 
-See **[docs/sphinx/installation.md](docs/sphinx/installation.md)** for the post-install set-up:
+A workstation where students sit, a pool host of the portal, or a machine that is both. 
+`scripts/install.sh` brings the container engine, the `sre` CLI and the desktop GUI: it creates the `sre` system user, drops a sudoers rule, builds the C wrapper and Python venv, raises the kernel inotify limits, and (optionally) installs a `.desktop` entry, bash completion, and a `sre-preload-images.service` systemd unit. 
+Production deployments live under `/opt/sre` and are typically shared across a classroom via NFS. 
+On Debian 13 and 14 the packages `sysreseval` (Docker through Kathara) or `sysreseval-podman` (without Docker) install the same from the apt repository of the project.
+
+### The web portal
+
+`scripts/install-web.sh` sets a whole site up from a few questions: the portal, a reverse proxy (nginx or Apache) with its certificate and, as you answer, the sign-in with an LDAP directory, a MariaDB database and the pool hosts — on the machine itself or as a Docker Compose stack. 
+The machine of the portal may be one that only serves the site: it then needs neither a container engine nor the labs, and `scripts/install.sh` is not run there. 
+Every other pool host gets an agent: `install-web.sh add-host` on the portal, then `install-web.sh agent --bundle` on the host (`scripts/make-web-hosts.sh` writes the configuration of the hosts of a whole site at once). 
+A site that already uses the desktop GUI adds the portal this way: its workstations become the pool and keep their GUI. 
+The Debian packages are `sysreseval-web` (the portal) and `sysreseval-agent` (a pool host).
+
+See **[Web portal](https://sysreseval.github.io/sysreseval/html/main/web.html#installation)** for the set-up and the configuration.
+
+### Post-install set-up
+
+On the workstations where students sit, see **[docs/sphinx/installation.md](docs/sphinx/installation.md)** for:
 - configure X to listen to TCP port 6000,
 - restricting student access to Docker during exams,
 - sharing archive directories for live monitoring,
 - pre-loading Docker images to avoid a network meltdown when an exam starts.
 
-Full step-by-step setup, manual install, post-install steps and the choice of the container engine (Docker through Kathara, or rootless Podman: the installer asks, and the Debian package `sysreseval-podman` installs SRE without Docker) are documented in **[docs/sphinx/installation.md](docs/sphinx/installation.md)**.
+Full step-by-step setup, manual install, post-install steps and the choice of the container engines (Kathara, Podman, kathara-kvm: the installer asks which ones, and the Debian package `sysreseval-podman` installs SRE without Docker) are documented in **[docs/sphinx/installation.md](docs/sphinx/installation.md)**.
 
 
 ## Documentation
 
-- [Overview](https://sysreseval.github.io/sysreseval/html/main/overview.html)
-- [Installation & deployment](https://sysreseval.github.io/sysreseval/html/main/installation.html)
-- [Running exams](https://sysreseval.github.io/sysreseval/html/main/exam.html) · [exam reference](https://sysreseval.github.io/sysreseval/html/main/exam-reference.html)
-- [Web server (remote use)](https://sysreseval.github.io/sysreseval/html/main/web.html)
-- [Authoring labs](https://sysreseval.github.io/sysreseval/html/main/lab-authoring.html) · [hubs, switches and VLANs](https://sysreseval.github.io/sysreseval/html/main/switches.html) · [translations](https://sysreseval.github.io/sysreseval/html/main/translations.html)
-- [CLI reference](https://sysreseval.github.io/sysreseval/html/main/cli.html) · [GUI reference](https://sysreseval.github.io/sysreseval/html/main/gui.html)
-- [Runtime & internals](https://sysreseval.github.io/sysreseval/html/main/internals.html)
-
+- **Using it:** [Overview](https://sysreseval.github.io/sysreseval/html/main/overview.html) · [Web portal](https://sysreseval.github.io/sysreseval/html/main/web.html) · [Desktop GUI](https://sysreseval.github.io/sysreseval/html/main/gui.html)
+- **Exams:** [on the portal](https://sysreseval.github.io/sysreseval/html/main/web.html#exams) · [on the workstations](https://sysreseval.github.io/sysreseval/html/main/exam.html) · [exam reference](https://sysreseval.github.io/sysreseval/html/main/exam-reference.html)
+- **Authoring labs:** [Authoring labs](https://sysreseval.github.io/sysreseval/html/main/lab-authoring.html) · [hubs, switches and VLANs](https://sysreseval.github.io/sysreseval/html/main/switches.html) · [translations](https://sysreseval.github.io/sysreseval/html/main/translations.html)
+- **Installing and reference:** [Installation & deployment](https://sysreseval.github.io/sysreseval/html/main/installation.html) · [CLI reference](https://sysreseval.github.io/sysreseval/html/main/cli.html) · [Runtime & internals](https://sysreseval.github.io/sysreseval/html/main/internals.html)
