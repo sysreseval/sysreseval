@@ -393,16 +393,16 @@ class NetScheme(NetScheme0):
 
 | Parameter | Default | Description |
 |-----------|---------|-------------|
-| `image` | the lab's `default_image`, else `params.default_docker_image` | Docker image: `sre_docker_image(name)` gives `sysreseval/<name>:<version>`, the version being the one of the image when it has its own (`params.docker_image_versions`, from the `VERSION_<image>` lines of `images/Makefile`), else the version of the images (`params.default_docker_image_version`). The default is `base13` (Debian 13); `init13` adds a genuine systemd (with `privileged=True` and `entrypoint="/sbin/init"`); `base12` / `init12` are their Debian 12 counterparts, kept for the labs that still name them; the names of before their renaming (`base`, `init`, `frr`) still give their last published tag, 1.33 (`params.legacy_docker_image_versions`) |
+| `image` | the lab's `default_image`, else `params.default_docker_image` | Docker image: `sre_docker_image(name)` gives `sysreseval/<name>:<version>`, the version being the one of the image when it has its own (`params.docker_image_versions`, from the `VERSION_<image>` lines of `images/Makefile`), else the version of the images (`params.default_docker_image_version`). The default is `base13` (Debian 13); `init13` adds a genuine systemd (with `privileged=True` and `entrypoint="/sbin/init"`); `base12` / `init12` are their Debian 12 counterparts, kept for the labs that still name them; the names of before their renaming still give their last published tag (`params.legacy_docker_image_versions`): 1.33 for `base`, `init`, `frr`, 1.35 for the images built on `base13` / `init13` before they took their `13` suffix (`proxy`, `monitoring`, `voip`, `scan`, now `proxy13`...) or were merged (`routing-frr`, `sdn`, `ntp`, now `netdev13`; `ldap-mail`, `aaa`, now `identity13`; `docker`, `vagrant`, `ansible`, now `devops13`) |
 | `bridged` | `False` | Enable host-network bridging (required for `ports`) |
 | `x11_host` | `False` | Forward X11 to the host: inject `SRE_HOST_IP` (and the host's X magic cookie as `SRE_XAUTH_COOKIE`) so GUI apps launched in the container display on the host's X server (`DISPLAY` is set by the `.bashrc` of the images; needs `bridged=True` to reach the host). On the web site the apps show in the Display tab, a virtual desktop of the project (`SRE_DISPLAY`) |
 | `hidden` | `False` | Hidden from the Machines tab; left out of the project `sre export` writes |
 | `allow_connection` | `True` | Show *Connect* button in the GUI |
-| `shell` | `None` | Shell launched by `sre connect` (interactive terminal session) |
+| `shell` | `None` | Shell launched by `sre connect` (interactive terminal session). A login prompt is `/usr/bin/env -u HOME /sbin/agetty -o '-p -- \u' --noclear - linux` (a raw string in Python): `login -p` keeps the environment of the exec, which runs as root, so the `SRE_*` variables of an `x11_host` machine reach the session; on Debian 13 (util-linux 2.41) it would also keep `HOME=/root` and log the user in there (`/root: change directory failed: Permission denied`), hence `env -u HOME` |
 | `kathara_shell` | `None` | Shell Kathara uses to execute startup `exec_commands` inside the container |
 | `privileged` | `None` | Run the container in privileged mode. Refused at startup unless `params.allow_privileged_machines = True` |
 | `ipv6` | `None` | Enable IPv6 in the container. `None`: the module-level `ipv6` option decides (Kathara's own setting, off, when that one is absent too); `True` / `False`: per-machine override. See [IPv6 labs](#ipv6-labs) |
-| `color` | `None` | Node color in the SVG diagram |
+| `color` | `None` | Node color in the SVG diagram: a light colour, the name being written in black on it (see *Colours and the dark theme* below) |
 | `exec_commands` | `[]` | Commands run at container start |
 | `sysctls` | `{}` | Kernel parameters, as an iterable of `"net.<key>=<value>"` strings (a dict is iterated over its keys, so `{"net.ipv6.conf.all.accept_ra=2": True}` works; a `{name: value}` dict is rejected by Kathara). Merged after Kathara's defaults, so they win |
 | `envs` | `{}` | Environment variables |
@@ -413,15 +413,30 @@ class NetScheme(NetScheme0):
 
 Port wildcards: `"80XX:80/tcp"` allocates the first free port in 8000–8099.
 
+**With the Podman engine** (a site may run some hosts with it, see [Podman engine](installation.md#podman-engine-rootless-containers)) a lab file is the same, but `privileged` and `bridged` do not mean quite the same: a privileged machine has every capability inside its own namespaces and a real systemd, and nothing of the host (no device, no `dmesg`, no `kernel.*` setting, no `modprobe`, no eBPF program, a read-only `/sys`); the outside interface of a bridged machine has the address and the route of Docker's bridge, reaches the host at 172.17.0.1 and the Internet by TCP, UDP and ping, and every bridged machine has the same address. A lab meant for both engines keeps to what both give; *What differs from Docker* in the installation guide has the list, with the labs concerned.
+
+**Machines running systemd.** A machine of the `init13` (or `init12`) image with `privileged=True` and `entrypoint="/sbin/init"` boots a genuine systemd. A privileged container is not confined like the others: it has the host's `/sys`, `/proc/sys` and device nodes, and a systemd left to itself treats them as its own. The init images therefore keep their systemd to the machine:
+
+- the udev coldplug replays the machine's own network interfaces only (`allow-hotplug` and the per-interface sysctls still work), never the devices of the host;
+- `systemd-sysctl` applies the `net.*` keys of `/etc/sysctl.d` only: the `kernel.*`, `fs.*` and `vm.*` keys are the host's;
+- no getty is started on a virtual terminal (the console of the machine keeps its own), logind reserves none and ignores the power and sleep keys and the lid;
+- `systemd-binfmt` is masked.
+
+An image of your own meant for a privileged systemd machine needs the same block (the *host guard* of `images/init13/Dockerfile`). Without it, each such machine replays at its start an `add` event for every device of the host — on a workstation with a camera the PipeWire session manager of the logged-in user aborts, one core dump per machine — sets the host's `kernel.core_pattern` to `core` (those dumps are then written in the user's home directory), and takes the host's first virtual terminal.
+
+**A state may run while systemd is still booting.** With every engine the `initial` state and the start-up commands of a machine run a fraction of a second after its systemd started (measured: 0.3 s with Docker, 0.5 s with Podman), and its boot takes about two seconds more: `systemctl` answers and starts, stops or enables a unit, but a service the boot itself starts may not be up yet. A state that needs the boot finished waits for it: `WAIT_FOR_SYSTEMD_CMD` of `lib/state_helpers.py` (at most 30 s, until `systemctl is-system-running` says `running` or `degraded`), as the `restore` state of `lab/sre/dhcp.py` does.
+
 ### `Network` parameters
+
+**Colours and the dark theme.** A user of the GUI or of the web site may choose a dark theme. The schema is then drawn without its white page, with light links and names, and the colours of a lab are kept: a node drawn as a shape (the *Shapes* option, or a `shape` of its own) keeps its fill with its name in black inside, as in the light theme, so a `color` must stay a **light** one (`lightyellow`, `palegreen`, `#ffe0b0`…) in both themes. With the *Icons* option the name of a node is written across its icon and beyond it: in the dark theme the icon is the dark variant of its file, the name is light, and the `color` of the node is the outline of its box instead of its fill. The PDF exports are white pages whatever the theme.
 
 Each `_network_specs` entry gives the keyword arguments of one network; a network that only appears in `_topology` takes the defaults.
 
 | Parameter | Default | Description |
 |-----------|---------|-------------|
-| `color` | `None` | Node color in the schema |
+| `color` | `None` | Node color in the schema: a light colour, the name being written in black on it (see *Colours and the dark theme* below) |
 | `shape` | `None` | Node shape in the schema |
-| `mode` | `'hub'` | Type of switch the machines are plugged into: `'hub'` (every frame reaches every machine), `'switch'` (the switch learns the MAC addresses: a machine only receives its own traffic and the broadcasts) or `'managed'` (a switch with VLANs and a management console). See [Switches and VLANs](#switches-and-vlans) |
+| `mode` | `'hub'` | Type of switch the machines are plugged into: `'hub'` (every frame reaches every machine), `'switch'` (the switch learns the MAC addresses: a machine only receives its own traffic and the broadcasts), `'managed'` (a switch with VLANs and a management console) or `'cable-hub'` (a hub between exactly two visible machines, drawn as a line between them instead of a network). See [Switches and VLANs](#switches-and-vlans) |
 | `allow_connection` | `True` | Managed switch only: students may open its console (*Connect* button of the **Networks** tab, `sre connect`) |
 | `vlans` | `{}` | Managed switch only: VLANs of the ports, by machine |
 
@@ -447,7 +462,20 @@ _topology = {'lan': ['pc1', 'pc2', 'r1', 'r2'], 'dmz': ['r1', 'srv'], 'old': ['s
 - An unknown `mode`, `vlans` on a network that is not managed, a machine that is not on the network or an invalid VLAN ID raise `ValueError` when the `NetScheme` is built, so `sre check` reports them.
 - A managed switch has a management console: `sre connect <running_lab> <network>`, the *Connect* button of the **Networks** tab, a terminal in the **Terminals** tab. In user mode only the commands of `params.switch_user_commands` reach the switch, and `'allow_connection': False` closes the console to students.
 - A state runs console commands with `self.switch_cmd(network, command, ...)`, where `@machine` stands for the port of a machine (see [Switch operations](#switch-operations)); `grade()` reads the switch with `self.test_switch(network, command)` and `get_switch_ports()` (see *Switch helpers* in the Grading Library Reference).
-- A save file and `sre export` keep the type of each switch and the declared VLANs, not what was changed on a console afterwards. A mode other than `hub` needs the VDE network plugin of the Kathara fork, installed by `make network-plugin` (see [Installation](installation.md#network-plugin-for-the-switch-types)).
+- A save file and `sre export` keep the type of each switch and the declared VLANs, not what was changed on a console afterwards. The modes `switch` and `managed` need the VDE network plugin of the Kathara fork, installed by `make network-plugin` (see [Installation](installation.md#network-plugin-for-the-switch-types)).
+
+**A cable between two machines** (`'mode': 'cable-hub'`). A point-to-point link — two routers, a host and its gateway — is a network with two machines, and the schema draws it as a network node between them. With `'cable-hub'` the schema draws one line between the two machines, with the name of the interface at each end, and the network has no row in the **Networks** tab: the students see a cable.
+
+```python
+_machine_specs = {'r1': {}, 'r2': {}, 'pc1': {}, 'probe': {'hidden': True}}
+_network_specs = {'wan': {'mode': 'cable-hub'}}          # 'color' gives the colour of the cable
+_topology = {'lan': ['pc1', 'r1'], 'wan': ['r1', 'r2', 'probe']}
+```
+
+- It is a hub in every other respect: the engines deploy it as one (nothing to install), and a hidden machine plugged into it hears and injects what it wants, so the probes and mirrors of a grading work as on any hub.
+- Exactly two machines that are not hidden, and any number of hidden ones: another count raises `ValueError` when the `NetScheme` is built (`network 'wan': a cable-hub joins two visible machines, 3 are plugged into it`), so `sre check` reports it. No `vlans`, no console.
+- In a debug project the Networks tab lists it with the type *Cable*, and the **Full Schema** draws the hub, its name in red, when a hidden machine is plugged into it (the line otherwise).
+- It is not a real cable: the link state does not cross it. When a machine sets its interface down, the interface of the other end stays up with its carrier. See [A cable between two machines](switches.md#a-cable-between-two-machines).
 
 See `lab/sre/_DRAFT_dummy/switch_example.py` for a complete lab: the three types of network, access and trunk ports with a router on a stick, an open and a closed console, two states built on `switch_cmd()` and a grade reading the switch.
 
@@ -483,7 +511,8 @@ class Grade(Grade0):
 - In a normal project the function ignores its argument: it returns an empty text, and nothing of it is written to `info.json` (which students can read).
 - In a project in **instructor mode** (`sre start --instructor-mode <lab>`, `sre restore --instructor-mode <file>`, or `sre set-instructor-mode <running_lab>` on a running project — privileged only) the text is kept, and the GUI displays it in red on a light red background while its *Instructor mode* button is on. `color` / `background` (`'#rrggbb'` or a colour name) change the colours of one text; `params.instructor_text_color` / `params.instructor_background_color` are the defaults.
 - A **debug project** (`sre start --debug-project`) keeps the text as well: the same button displays or hides it, so the hints can be checked while the lab is being written.
-- A question hash does not depend on the instructor texts: the answers stay attached when the mode is switched on a running project.
+- In the **dark theme** of the GUI and of the web site the texts that name no colour take the pair of that theme (a light red on a dark red). A `color` / `background` pair given to a call is drawn as written in both themes: choose a pair that reads on its own, the text colour on its background.
+- A question hash does not depend on the instructor texts (nor on the translations, see [Questions](#questions)): the answers stay attached when the mode is switched on a running project.
 
 Rules:
 
@@ -520,7 +549,7 @@ The stripped lab behaves like the original outside the instructor mode. Limits:
 - a text kept in a variable is not followed: with `note = tr("...")` then `instructor(note)`, the definition of `note` stays in the file. The script warns about such variables; write `note = instructor(tr("..."))` to have the text removed;
 - with `--full`, the helper methods and the variables that only the removed states (or their `cheat_answers`) used stay in the file: a warning names them (`_solution_dhcpd_conf`, `q1_answers`…), to be removed by hand;
 - comments are not examined, and only the lab file is processed (not the state directories of a directory lab: with `--full` a warning names the directory of a removed state standing next to a `srelab.py`);
-- a question keeps its hash as long as the removed text has no language that the text it was added to lacks (the usual case). Otherwise the archives of the stripped lab do not match the original lab in `sre re-eval`.
+- a question keeps its hash as long as the text the removed one was added to has the default language of the lab (the usual case: a `tr()` text; see [Questions](#questions)). Otherwise — a plain string to which only the instructor text gave languages — the archives of the stripped lab do not match the original lab in `sre re-eval`.
 
 In instructor mode every state can be applied from the GUI, as in a debug project: the **Apply Configuration** tab also lists the states that are not `user_allowed` (in red), so the instructor can apply a `final` state in front of the class without making it available to students. The project also gets a **Log** tab listing what every applied state executed (`self.cmd()`, `self.file()`…, with outputs and exit codes), again only while the button is on.
 
@@ -622,6 +651,125 @@ def restore(self):
     self.cmd('server', 'service ssh start')
     self.cmd('server', 'service isc-dhcp-server start', allow_error=True)
 ```
+
+Kathara's filesystem diff also leaves out `/etc/hosts`, `/etc/hostname`, `/etc/resolv.conf`, `/run/` and `/tmp/`, and the addresses, routes and sysctls set with `cmd()` are gone too. The usual shape is a helper method that both `initial()` and `restore()` call (`lab/sre/traceroute.py`, `lab/sre/dhcp.py`).
+
+The daemons the **students** started are unknown to the lab. The helpers of `state_helpers.py` record them in `save()` and relaunch them in a `multi_pass` `restore()`, which can read the record at step 1 and act on it at the next steps:
+
+```python
+from state_helpers import save_daemons, read_saved_daemons, restart_saved_daemons, forget_saved_daemons
+
+@sre_state()
+def save(self):
+    for m in ('server', 'client'):
+        save_daemons(self, m, ('dhcpd', 'dhclient'))       # process names, matched by pgrep -x
+
+@sre_state(multi_pass=True)
+def restore(self):
+    self._runtime_config()                                  # what initial() sets up
+    saved = {m: read_saved_daemons(self, m) for m in ('server', 'client')}   # step 1
+    restart_saved_daemons(self, 'server', saved['server'], step=2)
+    restart_saved_daemons(self, 'client', saved['client'], step=3)          # once the server answers
+    for m in ('server', 'client'):
+        forget_saved_daemons(self, m, step=4)               # the record is removed at the end
+```
+
+- `save_daemons()` writes `/var/lib/sre_saved_daemons` (`SAVED_DAEMONS_FILE`) in the container. It holds the interfaces that `ifquery --state` lists, and for each running process of those names its command line and the systemd service whose cgroup holds it.
+- `read_saved_daemons()` returns a `SavedDaemons(ifup, processes)`. It is empty on the first pass of the state and when a machine has no record.
+- `restart_saved_daemons()` does three things:
+  - runs `systemctl start <service>` once per recorded service;
+  - relaunches each process started by hand, detached, with the same command line (`setsid -f …`);
+  - runs `ifup <iface>`, detached too, for each interface ifupdown had brought up. A process whose last argument is one of those interfaces is left to `ifup`: that is the dhclient of an `inet dhcp` stanza. Nothing waits for a lease: a dhclient whose server does not answer keeps its recorded lease only after its `timeout` (about 80 s measured with `ifup`).
+- On a machine started with `entrypoint: "/sbin/init"`, systemd boots again on restore and may start a service at boot before the addresses exist. Run `WAIT_FOR_SYSTEMD_CMD`, stop the service (`systemctl stop …; pkill -x …`), and only then call `restart_saved_daemons()`.
+- `lab/sre/dhcp.py` uses all of this: dhcpd on srv1 / srv2, dhcrelay on r1 (step 2), the clients (step 3).
+
+What the students set **in the kernel** of a machine is lost the same way: a route typed with `ip route`, a parameter set with `sysctl -w`, what a counter of nftables has counted. `save_network_state()` records it in `save()` and `restore_network_state()` puts it back in `restore()`, on a step after the one that redoes the configuration of the lab:
+
+```python
+from state_helpers import save_network_state, restore_network_state
+
+@sre_state(user_allowed=False)
+def save(self):
+    for m in self.get_machine_names():
+        save_network_state(self, m, sysctls=('net.ipv4.ip_default_ttl',),
+                           nft_tables=['probes'] if m == 'fw' else [])
+
+@sre_state(user_allowed=False)
+def restore(self):
+    self._configure_network()          # the addresses, the routes and the tables of the start
+    for m in self.get_machine_names():
+        restore_network_state(self, m, step=2)
+```
+
+- The record is the directory `/var/lib/sre_saved_network` (`SAVED_NETWORK_DIR`) of the machine: `routes` (its IPv4 routes that are not those of its addresses, one per line as `ip route replace` takes them back), `sysctls` (`name = value`, loaded with `sysctl -p`) and one file per table of `nft_tables` (a name for an `ip` table, or a `(family, name)` pair), which `nft -f` loads in place of the table of the same name, counters included. The restored project removes it once it is put back; in the project that was saved it stays in the machines, and the next save writes it again.
+- At the restore the routes the machine has by then, those `restore()` has just set again, are removed first and the recorded ones put back: a route the student had deleted stays deleted. A route that cannot be put back (its gateway is on a network the machine no longer has) is reported and the others are set.
+- `files=('/etc/hosts', '/etc/resolv.conf')` records files that a save leaves out (both engines leave out these two and `/etc/hostname`) under `files/` of the record; at the restore they are written back in place (`cat >`, since under Docker they are mounts), over what `restore()` has just written. A file that was not there leaves no record. Paths are absolute, made of plain names.
+- `mtus=True` records the MTU of every interface (`mtus`: one `name mtu` line each, from `ip -o link`); pass `mtus=True` to `restore_network_state()` too, which then sets them again (`ip link set dev … mtu …`) before anything else. It is opt-in on both sides so that the labs written before it register the same commands.
+- `addresses=('lo',)` (interface names) records the IPv4 addresses of scope global of those interfaces (`addresses`: one `name address/prefix` line each, from `ip -o -4 addr show dev … scope global`): an address a student put on `lo` or took from it, which the lab cannot set again by itself. Pass `addresses=True` to `restore_network_state()` too, which then puts them back with `ip addr replace` (an address the lab has set again is left as it is; one no longer recorded is not removed) after the MTUs and before the routes. Opt-in on both sides, like `mtus`.
+- `routes=False` records no route: for a machine whose routes come from a routing daemon (FRR), which computes them again once restarted. Its routes point at next-hop objects (`nhid 8`) that no longer exist after a restore, so `ip route replace` would refuse them, and routes put back by hand beside zebra's would be stale.
+- The restore puts back, in this order, the MTUs (with `mtus=True`), the addresses (with `addresses=True`), the tables, the kernel parameters, the routes and the files, then removes the record; each part does nothing without its own record.
+- A machine without a record is left as `restore()` made it: a save file made before the lab recorded anything still restores, as it did.
+- Not kept: the addresses, the IPv6 routes, the rules of a table that is not named (the whole firewall: `save_firewall()`, below).
+- `lab/sre/traceroute.py` uses it on every machine: the routes of its loop, the two kernel parameters of its last part and, on its firewall, the counter that tells a probe went through. Without it a project with every point came back with 74 of 100.
+- `lab/sre/isis.py` uses it on its routers with `routes=False, mtus=True`: the fault of its troubleshooting part is an MTU, which the student may have set back. Its `save()` also runs `vtysh -c "write memory"` on each router, so that the running configuration of FRR, which the grade reads, is in `/etc/frr/frr.conf` when the files are captured, and its `restore()` starts FRR after the MTUs.
+- `lab/sre/_DRAFT_misc/anycast.py` uses it on every FRR machine with `routes=False, addresses=('lo',)` (and `sysctls=('net.ipv4.fib_multipath_hash_policy',)` on the router of its ECMP bonus): the service addresses the students put on `lo`, remove or correct are the work of several parts. Its `restore()` sets the network of the start without them, puts the recorded ones back, starts unbound and FRR from the saved files, then the health checks that ran when the project was saved.
+
+The **firewall** of a machine, nftables and iptables, is kept by its own pair of helpers. `save_firewall()` records it in `save()`; `restore_firewall()` loads it again in `restore()`, on a step after the one that redoes the configuration of the lab, then removes the record:
+
+```python
+from state_helpers import save_firewall, restore_firewall
+
+@sre_state(user_allowed=False)
+def save(self):
+    for m in ('m1', 'm4'):
+        save_firewall(self, m)
+
+@sre_state(user_allowed=False)
+def restore(self):
+    self._start_config()               # addresses, routes, servers: no file of the students
+    for m in ('m1', 'm4'):
+        restore_firewall(self, m, step=2)
+```
+
+- The record is the directory `/var/lib/sre_saved_firewall` (`SAVED_FIREWALL_DIR`) of the machine:
+  - `ruleset.nft`: `flush ruleset` followed by `nft list ruleset`, counters and the elements of the sets included (an empty ruleset is recorded as the `flush ruleset` line alone);
+  - `tables/<n>`: each table on its own;
+  - `iptables-nft.rules`, `iptables-legacy.rules`, `ip6tables-nft.rules`, `ip6tables-legacy.rules`: what `*-save -c` prints, keeping only the sections that hold a rule, a chain of the user or a policy other than `ACCEPT`.
+  - A program that is not there leaves no file.
+- At the restore the whole ruleset is loaded first, in one transaction: the tables of nftables and those iptables-nft made (`iptables` is iptables-nft: its rules are nft tables, `ip filter` with `INPUT`…).
+  - nft refuses that listing when a rule uses an extension of iptables (`-m recent`, `-j LOG`…), which nft lists as `xt match "recent"` (`Error: unsupported xtables compat expression`). The ruleset is then emptied, iptables-nft rebuilds its tables, and each table nft can read is loaded in place of whatever is there.
+  - So an nft table named like one of iptables (`ip nat` with a `prerouting` chain, as in the NAT lab) comes back as it was. `iptables-nft-save` only prints an empty section for it, which is not recorded.
+  - The rules of iptables-legacy, which nft never shows, are restored in both cases.
+  - The status is 1 when an iptables restore fails, or when nft refuses a table that no iptables record holds.
+- The record is removed by the restore, whatever happened. In the machines of the project that was saved it stays (no code of the lab runs after the capture), and the next save replaces it.
+- Record the firewall only on machines whose ruleset the lab empties at start. Under Docker a container also holds the nat table of Docker's embedded DNS, which would come back pointing at the port of the old container. For the same reason, sections whose rules all belong to `DOCKER_…` chains are not recorded.
+- Not kept: arptables and ebtables rules that nft cannot read. A legacy table that holds Docker's rules beside the student's brings back Docker's old rules too.
+- The four nftables labs (`lab/sre/nftables-filter1.py`, `nftables-filter2.py`, `nftables-nat.py`, `nftables-misc.py`) record the firewall of the machines the students configure, since their grader reads the ruleset in the kernel, never the students' files.
+  - filter1 and filter2 also record `/etc/hosts` and `/etc/resolv.conf` with `save_network_state(files=…)` (filter2 grades the resolver of `int1`).
+  - Their `restore()` runs the configuration of the start, which writes no file of the students: nat loads the rules given to `r2` / `r5` / `r6` from the lab's text instead of writing them into `/etc/nftables.conf`, which the students edit.
+
+The **owner and mode of a directory** are lost too when something below it changed: a save (with either engine) archives the paths no other changed path lies below, and the restore makes the directories around them as tar does, owned by root, mode 755. A database whose data directory belongs to its daemon does not start any more, a home directory closed to the others or a setgid directory comes back open. `save_directories()` records, in `save()`, the mode, owner and group of every directory of the machine; `restore_directories()` puts back, in `restore()`, those that differ, before the services that use them are started again:
+
+```python
+from state_helpers import save_directories, restore_directories, WAIT_FOR_SYSTEMD_CMD
+
+@sre_state(user_allowed=False)
+def save(self):
+    save_directories(self, 'server')
+
+@sre_state(user_allowed=False)
+def restore(self):
+    self._configure_network()
+    restore_directories(self, 'server')
+    self.cmd('server', WAIT_FOR_SYSTEMD_CMD, timeout=60)
+    self.cmd('server', 'systemctl restart mariadb apache2', timeout=120)
+```
+
+- The record is `/var/lib/sre_saved_directories` (`SAVED_DIRECTORIES_FILE`): one record `<d|f> <octal mode> <uid> <gid> <path>` per path, separated by NUL bytes, written by GNU `find -xdev` (the trees a save leaves out skipped). The program that puts it back (`RESTORE_DIRECTORIES_PATH`, stdlib Python) changes only the paths that differ, never follows a link, leaves a path that is no longer of its recorded kind, and removes the record.
+- A machine without a record is left as the restore made it.
+- The files keep their owner and mode across a save by themselves, so the record holds the directories only. `files_under=('/var/www',)` adds the files below the trees it names: it is for a host whose Kathara still changes them when a machine starts. Until 2026-12-07 the start-up of a machine ran `chmod -R 777 /var/www/*` with both engines (Kathara's start-up, which the Podman engine copied), after a restore had put the saved files back: every mode set below `/var/www` was lost. Neither engine does it any more (the fork of Kathara since its commit `a05e3a0`: a checkout gets it with `make venv`, a Debian install with the package `python3-kathara` of that commit); what the image has below `/var/www` now keeps the modes of the image too, and a lab that wants a file there writable by a daemon sets it itself.
+- Used by the S103 server project of the IUT (MariaDB's `/var/lib/mysql`, `/work`, the homes and their `.ssh`, `/var/www/html`): without it a project with every point came back with 28.6 of 42 (MariaDB stopped on errno 13), then 41.5 once the directories were back (the web page left 777 by the `chmod` the start-up still ran then).
+- Used by `lab/sre/ssh2.py` on its 11 machines (the homes and their `.ssh`, `~admin/ca`, the `incoming` directory of the chrooted SFTP account), whose `restore()` also writes again what `initial()` set outside the files: the addresses, `/etc/hosts`, `/etc/resolv.conf`, `/run/systemd/system`, the NAT of a router, then sshd, rsyslog and nginx. Its save file is encrypted (`save_key`: its `Data` holds the answers of the forms). Measured on s03 (Kathara on Docker, 2026-12-08): a project with every point (72 + 6) came back with 56 + 4. Only the six elements that need a process of the student were below their maximum: its tunnels and its multiplexing master, which the students reopen. Once they were reopened the project had 72 + 6 again, and a second save and restore gave the same. Without `save()` / `restore()` the project came back with 35 + 4: no daemon ran, and `.ssh` and `incoming` were owned by root, mode 755.
 
 Lifecycle states are never user-allowed, never listed in the GUI, and `sre check` runs `save()` / `restore()` when the lab allows save/restore. `<srelab_dir>/save/` and `<srelab_dir>/restore/` are therefore reserved state-file directories (see [State file transfer](internals.md)).
 
@@ -892,19 +1040,52 @@ Three kinds of questions, registered from `grade()` like the tests and shown in 
 
 The three take `section=` (a prefix of the title, usually `self.section(level)`, see [Grade methods](#grade-methods)), `order=` (an integer sorting the questions in the tab; without it the questions get 100, 200, 300… in registration order, so `order=150` slips one between the first two) and `hash=` (the identity of the question in the answers file and in the archives: by default the SHA-256 of the title for a `question_text`, of the title and the description for the two others, so that a change of a form's description, a field spec included, detaches the stored answers unless `hash=` pins it; the instructor fragments and the numbering markers never count).
 
+**Only the default language counts in a hash.** A text written with `tr()` gives the hash its text in the `default_language` of the lab, and nothing else: a translation may be added, corrected or removed at any time, the stored answers stay attached, and `sre re-eval` still finds them in the archives made before the correction. A text without the default language (a plain string, a text of another module) gives its first language, the one it is written in. Changing the text of the default language, or the `default_language` of the lab, changes the hash.
+
+In the releases up to 0.19.0 every language of the texts counted. A question written in one language has kept its hash; one with a translation got a new hash, and what was stored under the former one is handled as follows:
+
+- an evaluation (`sre eval`, `sre re-eval`, `sre check-eval`) looks for the answer under the hash of the question, then under the former hash. The answers of the older archives are therefore still graded, as long as no text of the question, translations included, changed since the archive was made — the limit those archives always had;
+- the Questions tab only knows the hash of the question. A project that was running during the update of SRE, or that is restored from a save file made before it, shows its questions without their answers once `info.json` is written again (at the next evaluation). The former answers are still graded until the student types in the question: the new answer then replaces the former one for the whole question, every field of a form included. Update SRE when no project is running (`sre update` closes them all).
+
+#### Fixing the hashes of a lab — `sbin/pin-question-hashes`
+
+Rewording a question in the default language still gives it another hash, unless the lab names it with `hash=`. `sbin/pin-question-hashes` writes that keyword on every `question_text()`, `question_form()` and `question_dummy()` call of a lab file, so that the texts can change afterwards:
+
+```bash
+sbin/pin-question-hashes -n --diff lab/s4/mylab.py   # show what would be written
+sbin/pin-question-hashes lab/s4/mylab.py             # write the hashes
+sbin/pin-question-hashes --hash former -r lab/s4     # every lab file below a directory
+```
+
+The hash cannot be read from the source (section prefix, `tr()`, `format()`): the tool builds the lab without Docker, as `sre check` does, and matches each question `grade()` registers with its call in the file. It therefore executes the module of the lab, with the Python of SRE: the command sees to that, like `sbin/strip-instructor` and the translation tools (`/usr/bin/pin-question-hashes` with the Debian package). Any user may run it, without `sudo`; since the lab is built, the caller must be able to read what the lab imports, and `lib/` is closed to the students: an account that cannot read it is told so when a lab fails to import its helpers. `--hash` chooses the value:
+
+| `--hash` | Value written | Answers already stored |
+|---|---|---|
+| `current` (default) | the hash the question has now (its texts in the default language) | still found, for those stored since SRE computes the hash that way |
+| `former` | the hash of the releases up to 0.19.0 (every language of the texts) | still found, for those stored by these releases |
+| `random` | 16 random hexadecimal characters | no longer found |
+
+A question without translation has one hash, the same in the first two modes. With `hash=` an evaluation no longer looks under the former hash: for a lab whose archives were made by the releases up to 0.19.0, use `former` (with `current` the report counts the questions concerned). On the web front-end, the agents up to 0.19.0 refuse the answers of a question whose hash is not 64 characters long: `random` needs newer ones.
+
+- **Texts depending on the drawn values.** The lab is built with several generated `Data`. A question whose hash differs from one to the other (an address drawn at random in its description) has a different hash in every project, which `sre re-eval` finds again from the `Data` kept in each archive: a fixed hash detaches the answers already stored for it. It is pinned like the others and named in the report; `--keep-variable` leaves it without `hash=`. A `question_dummy()` stores no answer: it is always pinned.
+- **Calls left alone**, each named in the report: a call that already has `hash=` (a second run changes nothing), a call `grade()` does not reach or reaches several times (a loop, a helper method: give each question its own `hash=` by hand), a call without a plain title argument (`*args`, `**kwargs`).
+- **Checks.** Formatting and comments are kept: `hash="…"` is written after the title, on a line of its own when the title ends its line. Before a file is written, the result must be the same program but for the added keywords, and its questions must have the expected hashes; otherwise the file is left unchanged and the exit status is 1.
+- **Limits.** The lab is built with its default flavor: a call that only another flavor reaches is left alone, and a text that only changes with another flavor, or with the results of the tests, is not seen as depending on the drawn values.
+
 **The fields of a form.** A form is a markdown description holding `@@{name:spec}@@` markers; the text between the markers is rendered like the description of a `question_text`, each input on a row of its own below the text before it (a checkbox at the end of the row of that text; see *Inline fields* below for an input on the row of its label). `name` is the key of the field in the returned dict (any characters but `:` and `}`, unique within the form; a final `~N` is the inline suffix, never part of the name); `spec` gives the kind of input:
 
 | Marker | Input | Value returned |
 |--------|-------|----------------|
 | `@@{name:regex}@@` | single-line text, meant to match the regex entirely (`[0-9]+`, `.+`, `[0-9.]+/[0-9]+`…); an empty spec, `@@{name:}@@`, puts no constraint | `str`, `''` for an untouched field |
 | `@@{name:+}@@` / `@@{name:+N}@@` | multi-line text of N visible lines (`params.default_form_field_lines` = 4 without N) | `str`, newlines kept |
-| `@@{name:>a\|b\|c}@@` | dropdown of the options, the first one selected by default | `str`, the option chosen |
+| `@@{name:>a\|b\|c}@@` | dropdown of the options, behind a placeholder in a question form (below) | `str`, the option chosen, `''` for an untouched dropdown of a question form |
 | `@@{name:Label A>>>a\|Label B>>>b}@@` | dropdown showing the labels | `str`, the value behind the label chosen |
 | `@@{name:?}@@` / `@@{name:?true}@@` | checkbox, unchecked at first with `?` alone or `?false`, checked with `?true` | `bool` |
 | `@@{name::Label}@@` | a button submitting the form — Flavor forms only (see [`Flavor` class](#flavor-class)); in a question form `:Label` is a regex | `bool`, true for the button pressed |
 
 - The regex is a Python one, matched with `re.fullmatch()`. The GUI installs it as the validator of the input (a keystroke that can lead to no match is refused), the web front-end marks the input invalid (the `pattern` attribute, so the regex must be a valid JavaScript one too); in both cases the answer is saved as typed, a field left halfway or empty included, so the lab checks the value itself, as it does for a `question_text` answer.
 - The options of a dropdown may hold spaces and accents; `|` separates them and `>>>` a label from its value, so neither can appear inside an option. The labelled form lets the student read a sentence while the lab compares a code.
+- **The placeholder of a dropdown.** A question form saves all its fields as soon as one changes, so a dropdown the student never touched would be stored with its first option, which is often the right answer. In a question form (Qt GUI and web; not in a Flavor form) every dropdown therefore starts with an option of value `''` labelled *Please choose the correct answer* / *Veuillez choisir la bonne réponse* / *Bitte wählen Sie die richtige Antwort* (`params.form_choice_placeholder`, in the language the form is shown in). A lab writes nothing for it and never gives an option the value `''` (a dropdown that has one gets no placeholder); it grades a dropdown by equality with the right value (`answer == "right"`), never by ruling a wrong one out (`answer != "wrong"`, which scores for a blank answer too): `''` then reads like an absent answer. Neither the question hash nor the `choices` of `info.json` include it.
 - The markers must be the same in every language of a `tr()` description: the field list is read from one of its values.
 
 **Inline fields.** A single-line text or a dropdown takes a row of its own, as wide as the form, below the text before it. With `~N` after its name it is drawn on the row of its label instead, N characters wide (`~` alone: `params.default_inline_field_width` = 10 characters; a dropdown keeps the width of its options whatever N):
@@ -1110,7 +1291,7 @@ root, so a closed lab needs `Nameservers <dns>` in `opendkim.conf`; policyd-spf'
 still rejects on a `-all` fail (`Mail_From_reject = False` and `HELO_reject = False` give a header-only
 check); `nobody` is a valid local recipient of Postfix. Postfix's SMTP client authenticates to a relay
 (`smtp_sasl_auth_enable`) through Cyrus SASL, whose `PLAIN` / `LOGIN` plugins are in
-`libsasl2-modules` (in the `ldap-mail` image; without it: `SASL authentication failure: No worthy mechs
+`libsasl2-modules` (in the `identity13` image; without it: `SASL authentication failure: No worthy mechs
 found`). Debian 13's Dovecot already serves 993 and ManageSieve 4190 with the snakeoil certificate,
 refuses cleartext passwords and declares the special-use mailboxes without `auto`; Debian's `main.cf`
 sets `recipient_delimiter = +`.
@@ -1180,19 +1361,58 @@ wrappers; fixtures in `tests/mock_data/dns/`.
 from http_proxy import install_backend, backend_config, http_request, http_burst, distribution, forwarded_for
 ```
 
-Helpers of the reverse proxy / load balancer lab (`lab/sre/_DRAFT_misc/reverse-proxy.py`: nginx, Varnish, HAProxy, keepalived; image `sysreseval/proxy`). The grading is behavioural: requests are sent from a hidden client and the page of the application server tells what the proxy did to them.
+Helpers of the reverse proxy / load balancer lab (`lab/sre/_DRAFT_misc/reverse-proxy.py`: nginx, Varnish, HAProxy, keepalived; image `sysreseval/proxy13`). The grading is behavioural: requests are sent from a hidden client and the page of the application server tells what the proxy did to them.
 
-**The application server** (`lib/http_backend.py`, standard library only): `install_backend(net_scheme, machine, backend_config(name, {8080: 'shop', 8081: 'api'}, ...), sick=False, step=1)` copies it into a machine and starts it. Every page answers `KEY=value` lines: `SERVER=` (who answered), `APP=`, `CLIENT_IP=` (the proxy), `PATH=`, `HOST=`, `HTTP_VERSION=`, `CONN_REQUESTS=` (keep-alive reuse), `REQUEST_ID=` (the same id twice: the answer came from a cache) and every request header as `HEADER_<NAME>=`. Special pages: `/health` (200 / 503), `/catalog/…` (cacheable, sent with a `Set-Cookie`), `/cart` (private), `/login` + `/account` (a session kept in the memory of one backend), `/slow?ms=`, `/big`, `/_log`, `/_admin/health?state=up|down`, `/_admin/down?seconds=`.
+**The application server** (`lib/http_backend.py`, standard library only): `install_backend(net_scheme, machine, backend_config(name, {8080: 'shop', 8081: 'api'}, ...), sick=False, step=1)` copies it into a machine and starts it. Every page answers `KEY=value` lines: `SERVER=` (who answered), `APP=`, `CLIENT_IP=` (the proxy), `PATH=`, `HOST=`, `HTTP_VERSION=`, `CONN_REQUESTS=` (keep-alive reuse), `REQUEST_ID=` (the same id twice: the answer came from a cache) and every request header as `HEADER_<NAME>=`. Special pages: `/health` (200 / 503), `/catalog/…` (cacheable, sent with a `Set-Cookie`), `/cart` (private), `/login` + `/account` (a session kept in the memory of one backend), `/slow?ms=`, `/big`, `/cacheable/…` (the whoami, cacheable ten minutes), `/files/…?size=N` (N bytes, at most 8 MiB, cacheable, the request id in `X-Request-Id`), `/_log`, `/_admin/health?state=up|down`, `/_admin/down?seconds=`.
 
 **Requests** (grade side; an empty reply, `code is None`, until the tests have run):
 
-`http_request(grade, src, url, connect_ip=None, connect_port=None, step=1, max_time=6, **options) → HttpReply` — one `curl` whose connection is forced to an address (`--connect-to`: no name resolution, the `Host` header and the SNI stay those of the URL). Options: `method`, `headers`, `cookies`, `data`, `user=(login, password)`, `cacert`, `insecure`, `http2`, `source` (local address), `compressed`, `jar`, `no_body`. `HttpReply` has `code`, `headers` (lower-case), `header_values(name)`, `set_cookies()`, `body`, `field(key)`, `server`, `http_version`, `time_total`, `ok`, `redirect`.
+`http_request(grade, src, url, connect_ip=None, connect_port=None, step=1, max_time=6, **options) → HttpReply` — one `curl` whose connection is forced to an address (`--connect-to`: no name resolution, the `Host` header and the SNI stay those of the URL). Options: `method`, `headers`, `cookies`, `data`, `user=(login, password)`, `cacert`, `insecure`, `http2`, `source` (local address), `compressed`, `jar`, `no_body`, and for a forward proxy `proxy='http://ip:3128'`, `proxy_user=(login, password)` (`-U`), `proxy_tunnel` (`-p`); with `proxy` the headers of the answer to `CONNECT` are left out and its status is `HttpReply.connect_code`. `HttpReply` has `code`, `headers` (lower-case), `header_values(name)`, `set_cookies()`, `body`, `field(key)`, `server`, `http_version`, `time_total`, `connect_code`, `ok`, `redirect`. A grader command must stay on **one line**: `exetests.py` echoes each command before its output.
 
 `http_burst(grade, src, url, count, connect_ip=None, connect_port=None, step=1, **options) → list[str]` — *count* requests in one shell loop, the list of the bodies; `servers(bodies)` and `distribution(bodies)` tell which backends answered. `sequence_cmd([request_cmd(..., shell_url=True), ...], prelude='u=/page-$(date +%s%N)')` + `parse_sequence()` run several requests on a URL that is new at each run (cache tests); `status_burst_cmd()` + `parse_status_burst()` send requests as fast as possible and keep the status codes (rate limiting).
 
 **What behaviour cannot show** (pure parsers): `parse_haproxy_stat()` + `haproxy_servers()` + `haproxy_pool()` (`show stat` on the admin socket, `haproxy_show_cmd()`: state and last check of each server), `parse_varnish_backends()` (`varnishadm backend.list`), `parse_keepalived_conf()` + `keepalived_tracks(conf, 'haproxy')`, `parse_tcpdump_vrrp()` (`vrrp_capture_cmd()`), `parse_nginx_upstreams()` (`nginx -T`: weights, `backup`), `parse_backend_log()` + `health_checks(entries, now, client)` (the health checks a backend received from a proxy).
 
 Facts worth knowing (verified in the running lab): each nginx worker process has its own round-robin state, so a 2:1 weight is not observed exactly over a burst; a read timeout marks the server as failed for `fail_timeout` (10 s), so one slow page can take every server of an `upstream` out (never grade a timeout on a shared upstream); HAProxy's `option forwardfor` adds a second `X-Forwarded-For` line instead of extending the client's; a plain `option httpchk` sends `OPTIONS /`.
+
+### Forward proxy helpers (from `/opt/sre/lib/squid.py`)
+
+Helpers of the forward proxy lab (`lab/sre/_DRAFT_misc/forward-proxy.py`: Squid 6 with htpasswd and LDAP authentication, filtering, SslBump, interception, PAC / WPAD, cache, delay pools, squidGuard; image `sysreseval/proxy13` from 1.37). The requests go through `http_request(..., proxy=, proxy_user=)` above; `lib/squid.py` holds the rest:
+
+- state side: `ut1_blacklist_files(categories, root)` (the domains / urls files of a blacklist in the UT1 format), `sample_access_log(seed, users, clients, sites, start) → (text, LogAnswers)` (a day of access log in Squid's native format and what a student should find in it);
+- grade side: `access_log_cmd()` + `parse_access_log()` (`AccessEntry`: client, code, status, size, method, URL, user, hierarchy) and `log_lines_with()` for another format; `proxied_cert_cmd(proxy_ip, port, host, connect_ip=, user=)` (`openssl s_client -proxy`) / `cert_file_cmd(path)` + `parse_cert_names()` (issuer and subject: a bumped site is signed by the proxy's CA); `pac_eval_cmd(pac_url, cases, hosts, my_ip)` + `parse_pac_output()` + `pac_directives()` (downloads a PAC file and runs its `FindProxyForURL` with `duk`, the duktape interpreter of the proxy13 image, after `PAC_RUNTIME_JS`: `isPlainHostName`, `dnsDomainIs`, `shExpMatch`, `isInNet` with names resolved by a table...); `timed_download_cmd()` + `parse_timed_download()` (a fresh `/files/` object through the proxy, for delay pools).
+
+Facts worth knowing (Squid 6.13, Debian 13): Squid 6 answers `Cache-Status` (RFC 9211), not `X-Cache`; `deny_info` takes a template name (a file of `/usr/share/squid/errors/templates/`), not an absolute path; a list file of bare domains does not match the subdomains in `dstdomain` (a leading dot does); delay pools do not slow cache hits; on an `ssl-bump` port a denied `CONNECT` gets `200` and Squid's error page inside TLS; squidGuard 1.6 needs `redirect 302:http://...` for a real redirection; duktape knows no `let`.
+
+### Web hosting helpers (from `/opt/sre/lib/web_hosting.py`)
+
+Helpers of the web hosting lab (`lab/sre/_DRAFT_misc/web-hosting.py`: Apache name-based virtual hosts, directories, Basic authentication and `.htaccess`, PHP-FPM behind Apache and behind nginx with a pool per site, nginx server blocks, a MariaDB server, WordPress on MariaDB, bonuses HTTPS / HSTS / HTTP/2 and WordPress hardening; image `sysreseval/web13`: init13 + PHP-FPM 8.4, MariaDB 11.8 and Debian's WordPress 6.8). The HTTP requests are those of `http_proxy.py` (`http_request()` with `--connect-to`); this module adds:
+
+- systemd: `units_cmd(units)` + `parse_units()` / `unit_state(out, unit)` (`UnitState(active, enabled)` in one command);
+- Apache: `APACHE_SITES_CMD` (`apache2ctl -S` and the targets of the links of `sites-enabled`) + `parse_apache_vhosts()` (`ApacheVhost`: address, port, name, file, line, aliases, default; the one-line form of an address with one virtual host) / `find_vhost()` / `parse_enabled_sites()`, `APACHE_MODULES_CMD` + `parse_apache_modules()`, `APACHE_CONFIGTEST_CMD` + `configtest_ok()` / `servername_warning()` (AH00558), `directive_paths_cmd(directive, *places)` + `parse_directive_paths()`;
+- MariaDB: `sql_cmd(sql | [statements], user=, password=, host=, database=, force=)` (the statements one per line on the standard input: with `-e` the client stops at the first error even with `--force`) + `parse_sql()` (`SqlResult`: rows, error codes, exit code; the statement the client echoes between `--------------` lines after an error is left out, and a server error reported inside the TLS error 2002 of the 11.x client is counted too), `sections_sql({name: query})` + `parse_sections()` (several queries in one command), `privileges_sql(user)` + `parse_privileges()` (`AccountPrivileges` from `information_schema`: `only_on(schema, privileges)`, `no_global()`), `sql_str()`;
+- PHP: `php_probe_page(site, salt)` (a page printing `KEY=value` lines: `HASH` = `sha256_hex(salt)`, which only the PHP engine prints, `SAPI`, `USER`, the ini values, `OPEN_BASEDIR`, `ROUTE`), `ini_bytes()`, `path_set()`;
+- WordPress: `wp_login_cmd(base_url, ip, login, password, admin_page=)` + `parse_wp_login()` (`WpLogin`: the answer to the login POST, the `wordpress_logged_in_*` cookie, the status of an admin page asked with the cookie jar);
+- logs and files: `nonce_request_cmd()` + `parse_nonce()` / `nonce_logged()` (a nonce drawn by the shell, so the command keeps its text across the passes of `grade()`), `log_tail_cmd()`, `file_mode_cmd()` + `parse_file_mode()`, `upload_probe_cmd()` / `upload_probe_remove_cmd()` / `upload_probe_value()` (a PHP file the grader drops in an upload directory, then removes).
+
+Facts worth knowing (Debian 13, measured live): Debian's mod_php puts Apache on the MPM prefork, and php8.4-fpm does not enable its Apache configuration (`a2enconf php8.4-fpm`); the socket of a pool without `listen.owner` belongs to root (mode 0660), and nginx.org's nginx runs as `nginx`: 502; Apache prints AH00558 only when the name of the machine resolves to no dotted name; MariaDB 11.8 creates no anonymous account and no `test` database, root logs in through the unix socket; WordPress needs its rewrite rules flushed after `permalink_structure` is changed outside the administration, and PHP's opcache sees a change of `wp-config.php` after 2 s (`DISALLOW_FILE_EDIT` makes `plugin-editor.php` answer 403).
+
+### MariaDB helpers (from `/opt/sre/lib/mariadb.py`)
+
+Helpers of the MariaDB lab (`lab/sre/_DRAFT_misc/mariadb.py`: the service and option files, securing an inherited server and a password policy, a schema with foreign keys and CHECK constraints and a CSV import, SQL queries and a view, accounts / roles / remote access, logical and physical backups with their automation, point-in-time recovery from the binary log, GTID replication to a replica that first has to be repaired, slow queries and indexes, bonuses TLS with the company certificate and a recovery keeping the transactions after the accident; image `sysreseval/web13` since 1.39: MariaDB 11.8 and mariadb-backup). The SQL commands are those of `web_hosting.py` (`sql_cmd()`, `parse_sql()`, `sections_sql()` / `parse_sections()`, `privileges_sql()` / `parse_privileges()`); this module adds:
+
+- passwords: `strong_password(length, rng)` (what `simple_password_check` accepts: both cases, a digit, one of `-_.+`, nothing to quote);
+- option files and variables: `PRINT_DEFAULTS_CMD` (`my_print_defaults --mysqld`, what the server reads) + `parse_print_defaults()` (the last occurrence wins, `loose-` dropped, dashes = underscores), `option_true()`, `option_bytes()`; `variables_sql(names)` + `parse_variables()`, `variable_on()` (grade a setting both active and in the option files: a `SET GLOBAL` alone is lost at the next restart);
+- accounts: `ACCOUNTS_SQL` + `parse_accounts()` (`Account` from `mysql.global_priv`: plugin, authentication string, locked, role, the alternatives of `IDENTIFIED VIA a OR b`; `without_authentication`), `parse_grants()` (`Grants` of `SHOW GRANTS`: privileges per target, roles, grant option);
+- replication: `REPLICA_STATUS_CMD` + `parse_replica_status()` (`ReplicaStatus`: the vertical output of `SHOW REPLICA STATUS`, `Slave_*` or `Replica_*` names), `heartbeat_write_cmd()` / `heartbeat_read_sql()` (a nonce drawn by the shell written on the primary, read on the replica a step later);
+- schema: `columns_sql()` + `parse_columns()` (`Column.base_type` without the display width of the integers), `indexes_sql()` + `parse_indexes()` / `primary_key()`, `foreign_keys_sql()` + `parse_foreign_keys()` / `find_foreign_key()` (`restricts_delete()`: RESTRICT or NO ACTION), `checks_sql()` + `parse_checks()`;
+- performance: `parse_explain()` / `explain_row()` (`ExplainRow.uses_index`);
+- data: `digest_sql(table, columns, where=, order_by=)` (count and MD5 of `GROUP_CONCAT(CONCAT_WS(':', ...))`, after `GROUP_CONCAT_MAX_SQL`) and its Python twin `digest(rows)`, `parse_digest()`;
+- backups: `backup_run_cmd(script, directory, prefix, old_name, recent_name, keep)` + `parse_backup_run()` (runs the students' script after planting two empty files dated 10 and 2 days back, checks the new dump: gzip, `-- Dump completed`, `CREATE TABLE` and `PROCEDURE` names, the rotation, then removes what the run left), `parse_mariabackup_checkpoints()` / `PREPARED_BACKUP_TYPES`;
+- binary logs: `binlog_event_cmd(binlog, statement_prefix)` + `parse_binlog_event()` (`BinlogEvent`: time, GTID, position of the GTID event of the transaction holding a statement, position of the next one), `parse_dump_position()`, `normalize_time()`, `normalize_gtid()`;
+- network clients with options: `client_sql_cmd(sql, user, password, host, options)` (`--ssl-ca`, `--ssl-verify-server-cert`, `--skip-ssl`).
+
+Facts worth knowing (Debian 13, MariaDB 11.8.9, measured on s14): the defaults are `max_connections` 151, `max_allowed_packet` 16M, `utf8mb4` / `utf8mb4_uca1400_ai_ci`, `local_infile` on (the 11.8 client sends local files), `secure_file_priv` refusing `LOAD DATA INFILE` (1290); `/var/log/mysql` does not exist; `JSON_VALUE` returns `1` for a JSON `true`; `simple_password_check` refuses a weak password with 1819, and a `CREATE USER` without password too; mariabackup writes `mariadb_backup_checkpoints` (`full-backuped`, then `log-applied` after `--prepare`) and `mariadb_backup_binlog_info`; `mariadb-binlog --stop-datetime` stops at the first event at or after the time, the header events of the file included, so events stamped in the past with `SET TIMESTAMP` cannot be cut by time (the lab writes the warehouse history in real time, with gaps of 1.5 s around the accident); a dump of the database `mysql` replayed without `FLUSH PRIVILEGES` (`mariadb-dump --flush-privileges`) leaves the accounts unknown to the server, and the first replicated statement about one of them stops the replica (`Operation ALTER USER failed`); after a restart of the primary the replica reconnects after `MASTER_CONNECT_RETRY` (60 s); a data directory owned by root stops the start (`Can't create/write to file './ddl_recovery.log'`) before an unknown option does; a TLS key the user `mysql` cannot read stops it too; without the company certificate a client with `--ssl-verify-server-cert` gets `ERROR 2026 ... self-signed certificate`.
 
 ### VRRP / keepalived helpers (from `/opt/sre/lib/vrrp.py`)
 
@@ -1231,7 +1451,7 @@ from voip import (daemon_spec, daemon_account, daemon_calls, install_sip_probe, 
                   get_contacts, get_aor, get_dialplan, get_voicemail_messages, render_baresip_config)
 ```
 
-Helpers of the VoIP lab (`lab/sre/_DRAFT_misc/voip.py`: Asterisk 22 with chan_pjsip, baresip softphones, a trunk to a second PBX, phones behind a NAT, SIP over TLS and SRTP; image `sysreseval/voip`, which compiles Asterisk from its sources since Debian 12 and 13 do not package it). The grading is behavioural: SIP phones of the probe call through the PBX and report what they heard.
+Helpers of the VoIP lab (`lab/sre/_DRAFT_misc/voip.py`: Asterisk 22 with chan_pjsip, baresip softphones, a trunk to a second PBX, phones behind a NAT, SIP over TLS and SRTP; image `sysreseval/voip13`, which compiles Asterisk from its sources since Debian 12 and 13 do not package it). The grading is behavioural: SIP phones of the probe call through the PBX and report what they heard.
 
 **The phones of the probe** (`lib/sip_probe.py`, standard library only: SIP over UDP and TLS with digest authentication, SDP, RTP in G.711 A-law / µ-law, RFC 4733 digits). State side, `install_sip_probe(net_scheme, machine)` then `net_scheme.cmd(machine, sip_daemon_cmd(spec))` starts persistent phones described by `daemon_spec(local_ip, [daemon_account(user, password, server, sip_port, mode='answer'|'busy'|'none', tone=Hz, refresh=, calls=daemon_calls(number, every=25))])`: each keeps its account registered, answers its calls with its own tone or with `486 Busy Here`, can call a number periodically, and logs every call it receives. Grade side: `sip_kick(grade, machine, spec)` makes them register at once (an evaluation never waits for the retry period of a phone whose account was just created) and returns their status (`registered(user)`); `sip_probe(grade, machine, run_spec(local_ip, [[scenario, ...], ...], deadline=40))` runs scenarios — the tracks in parallel, the scenarios of a track in turn — `register_scenario(id, server, user, password, contact=False)` (without a contact the REGISTER only queries: it never evicts a phone) and `call_scenario(id, server, user, password, to, tone=, duration=, display=, codecs=, dtmf=[{'at': 1.0, 'digits': '1'}], voicemail=, srtp=, transport='tls', ca_file=, server_name=)`, and returns `{id: ScenarioResult}` with `status`, `answered`, `refused`, `payloads`, `media_port`, `heard` / `hears(Hz)`, `source_hosts(tail=True)`, `tos_values`, `reinvites`, `tls_verified`. `get_phone_calls(grade, machine, step=)` + `find_calls(calls, user=, action='answered', heard=, from_user=, since=)` read what the phones received.
 
@@ -1258,7 +1478,7 @@ from kerberos import (kinit_test, gssapi_ssh, negotiate_curl, kadmin_cmd, kadmin
                       get_policy, get_keytab, render_krb5_conf, render_kdc_conf, render_kadm5_acl, create_realm_cmds)
 ```
 
-Helpers of the AAA lab (`lab/sre/_DRAFT_misc/aaa.py`: FreeRADIUS with local users, an LDAP directory, TOTP and a per-NAS policy, EAP, 802.1X on a Linux switch, MIT Kerberos with kerberized ssh / HTTP, pam_krb5 and a cross-realm trust); image `sysreseval/aaa` (init13 + FreeRADIUS, hostapd, wpa_supplicant, eapol_test, the MIT KDC and clients, pam_krb5, pam_radius_auth, mod_auth_gssapi, oathtool; the configuration of FreeRADIUS as installed is kept in `/usr/local/share/sre/freeradius-pristine`, which `reset_cmd()` copies back). Every command is one shell line ending with a `===RC <status>` marker, so a registration-pass placeholder never reads as an answer.
+Helpers of the AAA lab (`lab/sre/_DRAFT_misc/aaa.py`: FreeRADIUS with local users, an LDAP directory, TOTP and a per-NAS policy, EAP, 802.1X on a Linux switch, MIT Kerberos with kerberized ssh / HTTP, pam_krb5 and a cross-realm trust); image `sysreseval/identity13` (init13 + FreeRADIUS, hostapd, wpa_supplicant, eapol_test, the MIT KDC and clients, pam_krb5, pam_radius_auth, mod_auth_gssapi, oathtool, and the mail servers of the mail labs; the configuration of FreeRADIUS as installed is kept in `/usr/local/share/sre/freeradius-pristine`, which `reset_cmd()` copies back). Every command is one shell line ending with a `===RC <status>` marker, so a registration-pass placeholder never reads as an answer.
 
 **RADIUS**: `radius_request(grade, machine, server, secret, auth_attrs(user, password, chap=False, extra=[...]))` sends an Access-Request with `radclient` and returns a `RadiusResult` (`accepted`, `rejected`, `no_reply`, `attr(name)` without the tag of `Tunnel-*:0`); a password piece may be a shell expression, `(password, totp_shell(secret))` = the password followed by the current TOTP code computed in the container by `oathtool` (`totp_shell(secret, "now + 10 minutes")`: a wrong code that looks right). `get_detail_records()` parses the accounting `detail` files. The renderers write a complete `default` virtual server (`render_default_site(ldap=, ldap_policy=, totp=)`), the `eap` and `ldap` modules, `clients.conf` blocks and `users` entries. **802.1X**: `get_all_sta()` + `station_authorized()` (`hostapd_cli all_sta`), `get_wpa_status()` + `supplicant_authorized(status, 'peap'|'tls')` (`wpa_cli status`), `eapol_test(grade, machine, conf, server, secret)` → `success`, `failure`, the certificate subjects. **Kerberos**: `kinit_test(grade, machine, principal, password, ccache, then=[...])` runs `kinit` (password on stdin) into its own ccache, then each command of `then` with it (`gssapi_ssh('dev2@srv.corp.lan')`, `negotiate_curl(url)`, `kvno …`): `ok`, `error` (`revoked`, `password`, `unknown`, `unreachable`), `then` = `[(output, status)]`; `get_principal()` / `get_policy()` / `get_keytab()` read `kadmin.local getprinc|getpol` and `klist -k`.
 
@@ -1278,7 +1498,7 @@ from snmp import (set_snmp_agent, set_snmptrapd_service, snmp_get, snmp_walk, sn
                   get_interface_rate, parse_snmp_output, parse_trap_log, OID)
 ```
 
-Helpers of the SNMP lab (`lab/sre/_DRAFT_misc/snmp.py`) and of every lab that supervises a router over SNMP (Nagios, Prometheus); image `sysreseval/monitoring`. **State side**: `set_snmp_agent(net_scheme, machine, community, location, contact, sources=, extends=, systemd=False)` writes a `snmpd.conf` (`agentaddress udp:161`: Debian's default `127.0.0.1,[::1]` makes snmpd exit when IPv6 is off) and starts the agent, directly or through systemd; `set_snmptrapd_service(net_scheme, machine)` adds the drop-in that makes Debian's snmptrapd log the traps it receives (its unit's `-LOw` logs none) to `/var/log/snmptrapd.log`. **Grade side**: `snmp_get/snmp_walk/snmp_set(grade, machine, host, oids, community= | user=, auth=, priv=, ...)` → `SnmpResult` (`ran`, `ok`, `timed_out`, `refused`, `value(oid)`, `int(oid)`); the grader's own commands load no MIB (`-m '' -On`) and ignore the students' client files (`SNMPCONFPATH=/nonexistent`). `get_interface_rate()` measures a bit rate from two readings of a 64-bit counter, `parse_trap_log()` + `is_authentication_failure()` read the traps. Facts: a source refused by the community gives a timeout, a view gives `No Such Object`; `sysLocation` written in the file is `notWritable`; a v3 user created with `createUser` in `/var/lib/snmp/snmpd.conf` is replaced by a `usmUser` line at the first start.
+Helpers of the SNMP lab (`lab/sre/_DRAFT_misc/snmp.py`) and of every lab that supervises a router over SNMP (Nagios, Prometheus); image `sysreseval/monitoring13`. **State side**: `set_snmp_agent(net_scheme, machine, community, location, contact, sources=, extends=, systemd=False)` writes a `snmpd.conf` (`agentaddress udp:161`: Debian's default `127.0.0.1,[::1]` makes snmpd exit when IPv6 is off) and starts the agent, directly or through systemd; `set_snmptrapd_service(net_scheme, machine)` adds the drop-in that makes Debian's snmptrapd log the traps it receives (its unit's `-LOw` logs none) to `/var/log/snmptrapd.log`. **Grade side**: `snmp_get/snmp_walk/snmp_set(grade, machine, host, oids, community= | user=, auth=, priv=, ...)` → `SnmpResult` (`ran`, `ok`, `timed_out`, `refused`, `value(oid)`, `int(oid)`); the grader's own commands load no MIB (`-m '' -On`) and ignore the students' client files (`SNMPCONFPATH=/nonexistent`). `get_interface_rate()` measures a bit rate from two readings of a 64-bit counter, `parse_trap_log()` + `is_authentication_failure()` read the traps. Facts: a source refused by the community gives a timeout, a view gives `No Such Object`; `sysLocation` written in the file is `notWritable`; a v3 user created with `createUser` in `/var/lib/snmp/snmpd.conf` is replaced by a `usmUser` line at the first start.
 
 ### Nagios helpers (from `/opt/sre/lib/nagios.py`)
 
@@ -1319,6 +1539,18 @@ from netflow import (get_softflowd, get_softflowctl, get_nfcapd, get_udp_listene
 
 Helpers of the flow metrology lab (`lab/sre/_DRAFT_misc/netflow.py`: softflowd 1.1, nfdump 1.7.1). The running configuration comes from the command lines of the daemons (`get_softflowd()`, `get_nfcapd()`) and from `softflowctl` (`get_softflowctl()` → timeouts, statistics); `get_flows(grade, machine, filter)` reads flows with a fixed `nfdump` output format (`FlowRow`: times, protocol, endpoints, packets, bytes, exporter) next to the collector's own clock (`===NOW`); `get_export_header()` decodes one export datagram captured with `tcpdump -x` (version, count, FlowSet ids). Facts: a UDP burst of N datagrams of P bytes is one flow of N × (P + 28) bytes; softflowd's IPv4 data FlowSet is id 1024; nfcapd writes a file every interval even without flows; a freshly restarted exporter sends nothing before its first flows expire (inactive timeout + expiry interval).
 
+### MQTT helpers (from `/opt/sre/lib/mqtt.py`)
+
+```python
+from mqtt import (install_mqtt_probe, start_simulator, device, publication, conn_spec, tls_spec, pub_spec, scenario,
+                  mqtt_probe_check, watch_cmd, collect_cmd, parse_probe_output, connected, answered, refused,
+                  find_messages, retained_message, user_property, topic_matches, valid_topic_filter, filter_selects,
+                  parse_connection_log, connections_log_cmd, last_connection, passwd_file_cmd, acl_files_cmd,
+                  acl_patterns, config_values, parse_env_file, NONCE)
+```
+
+Helpers of the MQTT lab (`lab/sre/_DRAFT_misc/mqtt.py`). The image `monitoring13` (since 1.37) holds Debian 13's Mosquitto 2.0.21 and its clients (`mosquitto_pub`, `_sub`, `_rr`, `mosquitto_passwd`), python3-paho-mqtt 2.1 and the libcoap 4.3.4 tools (`coap-client`, `coap-server`: links to the `-openssl` programs, Debian ships suffixed names only); a broker is a privileged init machine. `lib/mqtt_probe.py` (paho-mqtt) is copied into the machines: `start_simulator(net_scheme, machine, [device(conn_spec(...), publish=[publication(topic, fmt, qos=)], subscribe=, responder=)])` runs simulated devices that reconnect forever (a responder answers MQTT 5 requests on their response topic), and `mqtt_probe_check(grade, 'probe', [scenario(id, watcher_conn, filters=, publish=[pub_spec(...)], wait=)])` runs grading scenarios concurrently: a watcher connects (its CONNACK: `connected()` / `answered()` / `refused()`) and subscribes, publications are made by their own connections, the messages received are returned (`find_messages()`, `retained_message()`, `user_property()`). Every `NONCE` (`{nonce}`) of the scenarios is replaced by a token drawn at each run (`res['_nonce']`), so the command stays the same across the passes of `grade()`; `publish_first` + `cleanup_if_new` test a persistent session without leaving one behind; `watch_cmd()` / `collect_cmd()` watch in the background while a later step kills a device (its last will). `tls_spec(ca, cert, key, check_hostname, san_only)` (`san_only`: no fall back to the CN). `parse_connection_log()` reads the `New client|bridge connected from A as ID (pN, cN, kN, u'user')` lines of the broker's log (protocol, clean session, keepalive, user name: the identity of a client certificate with `use_identity_as_username`). Facts (s13, 2026-11-28): **mosquitto 2.0 reads the password file, the ACL file and the TLS keys after dropping to the user `mosquitto`**, so a root 0600 file (what `mosquitto_passwd -c` creates) stops it (`passwd_file_cmd()` gives the file to mosquitto); without any `listener` line it runs in local only mode; an ACL denial is silent (SUBACK granted, PUBACK success in MQTT 3.1.1, 0x87 only in MQTT 5); SIGHUP reloads the password and ACL files; Python 3.13's X.509 strict mode (the probe turns it off) refuses CAs that OpenSSL accepts; libcoap takes an address without a broadcast address (Kathara sets none) for a broadcast one: its server answers nothing sent there (the lab adds `brd +`).
+
 ### Traffic generator (from `/opt/sre/lib/traffic.py`)
 
 ```python
@@ -1351,6 +1583,11 @@ database (`show ip ospf database external json`), keyed by `(prefix, advertising
 which metric, including the routes a router did not choose (the backup instance of
 `lab/sre/_DRAFT_misc/anycast.py`).
 
+`get_ospf_nssa_lsas(grade, machine_name, step=1) → dict` — the NSSA-external LSAs (type 7) of every
+NSSA area of the database (`show ip ospf database nssa-external json`), with the same keys (`forward`
+read from `nssaForwardAddress`). An ABR of FRR 10.3 shows the routes of these LSAs as `N E2` in `show
+ip ospf route`, not `N2`: read the LSAs (the `nssa` bonus of `lab/sre/_DRAFT_misc/redistribution.py`).
+
 ### BGP helpers (from `/opt/sre/lib/frr.py`)
 
 ```python
@@ -1358,7 +1595,7 @@ from frr import (get_bgp_summary, get_bgp_neighbor, get_bgp_routes, get_bgp_pref
                  get_bgp_advertised_routes, bgp_best_path, bgp_paths, is_bgp_protocol)
 ```
 
-These helpers parse the `json` output of `vtysh` (written on FRR 9, the same on the FRR 10.3 of the Debian 13 image `routing-frr`). Like the OSPF ones, each `get_*` registers one command through `grade.test()` (two-pass contract) and returns its empty shape (`{}`) on the registration pass, when BGP is not running or when the output cannot be decoded. Pass `allow_error=True` while BGP may not be configured yet.
+These helpers parse the `json` output of `vtysh` (written on FRR 9, the same on the FRR 10.3 of the Debian 13 image `netdev13`). Like the OSPF ones, each `get_*` registers one command through `grade.test()` (two-pass contract) and returns its empty shape (`{}`) on the registration pass, when BGP is not running or when the output cannot be decoded. Pass `allow_error=True` while BGP may not be configured yet.
 
 | Function | Returns | Description |
 |----------|---------|-------------|
@@ -1525,7 +1762,35 @@ Written on the `isisd` / `bfdd` of FRR 10.3 (Debian 13), with the two-pass contr
 
 `parse_frr_config` also returns `router_isis` (`name`, `nets`, `is_type`, `metric_style`, `overload`, `area_password` / `domain_password` (`{type, key}`), `redistribute` (`[(afi, protocol, level)]`), `default_information`, `topologies`, `lsp_gen_interval`, `segment_routing` in the shape of OSPF's; `isis_srgb()` gives FRR's default block when segment routing is on without `global-block`, a line FRR does not write), per interface `isis` (`ipv4` / `ipv6` = the instance of `ip router isis` / `ipv6 router isis`, `circuit_type`, `network_type`, `passive`, per-level `metric` / `priority` / `hello_interval` / `hello_multiplier` read with `isis_interface_value(cfg, key, level)`, `password`, `bfd`, `bfd_profile`, `fast_reroute`) and `bfd` (`{profiles: {name: {...}}}`; `bfd_profile_value()` fills the defaults FRR leaves out: multiplier 3, intervals 300 ms). `isis_system_id_from_ipv4('10.0.31.2')` is `'0100.0003.1002'` (the usual convention), `normalize_system_id()` reads a typed one.
 
-Verified on FRR 10.3: wide metrics by default (`metric-style narrow` is refused while a metric exceeds 63); hello every 3 s, multiplier 10 (30 s); the DIS election is preemptive; FRR announces in level 2 **only the own networks** of a level 1-2 router, never the prefixes it learned in level 1 (no route leaking either way): the labs announce a level 1 area with a redistributed static route (a `blackhole` summary); an MTU mismatch shows the neighbour `Initializing` on the side with the large MTU and nothing on the other (hello padding); a router with `domain-password` drops unsigned LSPs while one without accepts signed ones; FRR waits up to 30 s between two generations of an LSP (`lsp-gen-interval`), which delays a reconvergence and the return to the primary path after a BFD-detected failure; in single topology an IPv4-only link makes IPv6 loop between two routers, the multi-topology (`topology ipv6-unicast`) avoids it. Examples: `lab/sre/_DRAFT_misc/isis.py` and `lab/sre/_DRAFT_misc/isis-ipv6-sr-bfd.py`.
+Verified on FRR 10.3: wide metrics by default (`metric-style narrow` is refused while a metric exceeds 63); hello every 3 s, multiplier 10 (30 s); the DIS election is preemptive; FRR announces in level 2 **only the own networks** of a level 1-2 router, never the prefixes it learned in level 1 (no route leaking either way): the labs announce a level 1 area with a redistributed static route (a `blackhole` summary); an MTU mismatch shows the neighbour `Initializing` on the side with the large MTU and nothing on the other (hello padding); a router with `domain-password` drops unsigned LSPs while one without accepts signed ones; FRR waits up to 30 s between two generations of an LSP (`lsp-gen-interval`), which delays a reconvergence and the return to the primary path after a BFD-detected failure; in single topology an IPv4-only link makes IPv6 loop between two routers, the multi-topology (`topology ipv6-unicast`) avoids it. Examples: `lab/sre/isis.py` and `lab/sre/_DRAFT_misc/isis-ipv6-sr-bfd.py`.
+
+### Static routing helpers (from `/opt/sre/lib/static_routes.py` and `/opt/sre/lib/frr.py`)
+
+```python
+from static_routes import (route_prefix, route_type, route_metric, route_gateways, routes_for, routes_via,
+                           static_routes, null_routes, longest_match, minimal_cover, exact_cover,
+                           get_route_get, get_interfaces_routes, stanza_has_route, get_sysctls,
+                           get_sysctl_files, get_addresses, carrier_cut_cmd, ping_series_rtt_cmd,
+                           ping_rtts, ping_losses)
+from frr import (parse_static_route, get_frr_route_candidates, frr_config_body, transplant_frr_config_cmd)
+```
+
+What `policy_routing`, `arp`, `traceroute`, `net_config` and `ping` did not read for static routing. The routes themselves come from `policy_routing.get_route_tables(grade, m)` (`ip -j route show table all`).
+
+| Function | Returns |
+|----------|---------|
+| `route_prefix(route)` / `route_type` / `route_metric` / `route_gateways` / `route_flags` | the destination of a route of `ip -j route` as an `IPv4Network` (`default` is 0.0.0.0/0, a host route is printed without `/32`), its type (`unicast` without a `type` key), its metric (0 when none), its gateways, its flags (`onlink`, `linkdown`) |
+| `routes_for(routes, prefix)` / `routes_via(routes, gateway)` / `static_routes(routes)` / `null_routes(routes)` | the routes of exactly a prefix, through a gateway, written with `ip route add … via` (no `protocol` key: not the kernel's, not FRR's), and `{prefix: type}` of the `blackhole` / `unreachable` / `prohibit` routes |
+| `longest_match(prefixes, address)` / `minimal_cover(networks)` / `exact_cover(prefixes, targets)` | the prefix a lookup chooses, the fewest prefixes holding exactly a set of networks (`collapse_addresses`), whether a set of summaries holds exactly its networks |
+| `get_route_get(grade, m, dest, source=None)` | `ip -j route get`: `{dst, gateway, dev, prefsrc, type, cache, redirected}`, `{}` when there is no usable route (an `unreachable` destination makes `ip` fail) |
+| `get_interfaces_routes(grade, m)` / `stanza_has_route(routes, iface, prefix, gateway, metric=None)` | the `up` / `post-up` `ip route add` lines of each `inet` stanza of `/etc/network/interfaces` (and `interfaces.d`), with their metric and type, plus the `gateway` option |
+| `get_sysctls(grade, m, names)` / `get_sysctl_files(grade, m)` | the current values of some sysctls (one `sysctl -e` command), the settings of `/etc/sysctl.conf` and `/etc/sysctl.d/*.conf` (the last one of a name wins) |
+| `get_addresses(grade, m, dev)` | `[(address, prefixlen)]` of an interface (`ip -j -4 addr show dev`) |
+| `carrier_cut_cmd(dev, delay, seconds)` / `ping_series_rtt_cmd(dest, count, interval, source=None)` / `ping_rtts(output)` / `ping_losses(output)` | a link cut that ends by itself (`setsid -f`: launch it one grading step before the pings), a ping series printing each reply, the round-trip times of its replies (a reply slower than the delay of a backup link came through it), the requests left without reply |
+
+In `frr.py`: `parse_frr_config()` also fills `static_route_details` (`parse_static_route()`: `prefix`, `nexthop`, `interface`, `distance` (1 by default), `tag`, `bfd`, `bfd_profile`, `bfd_multihop`); `get_frr_route_candidates(grade, m, prefix)` gives every route zebra keeps for a prefix with its `distance` and `selected` (`get_frr_routes()` keeps the selected one only, a floating static route waits beside it); `transplant_frr_config_cmd(running_config, wait_bfd=15)` writes a `show running-config` (`frr_config_body()` drops vtysh's header) to `/etc/frr/frr.conf` of another router, restarts FRR and waits for a BFD session: the hidden copy of a site gets the configuration a student wrote this way.
+
+Measured on Debian 13 (kernel 6.12, iputils, FRR 10.3), with the Docker and the Podman engines alike: `sysctl -w` needs `/proc/sys` remounted first (`net_config.REMOUNT_PROC_SYS_CMD`, which `set_ip_forward()` runs); a forwarded packet hitting an `unreachable` route gets `From <router> … Destination Host Unreachable`, a `prohibit` route `… Packet filtered`, a `blackhole` route nothing; `ip link set ethN down` removes the routes through `ethN` and `up` does not bring them back, while the neighbour, whose link stays up, keeps sending into it; cutting a bridge between two routers changes neither their carrier nor their routes (the next hop turns `FAILED` in `ip neigh` after some seconds of traffic); `ifup` after `ip link set up` answers *already configured*, `ifdown; ifup` adds the `up` routes again; `send_redirects` and `proxy_arp` count when set on the interface **or** on `all`; a host with forwarding off accepts a redirect (`cache <redirected> expires 300sec`); a static route of FRR with `bfd` fails over in about 0.9 s with the default timers (7 to 9 of 90 pings lost over a 4 s cut, against 39 without BFD) and 0.3 s at 100 ms × 3; `systemctl restart frr` takes 1 s and a BFD session is up 2 s later; a route added with `ip route add` wins over FRR's in the kernel (FRR installs its routes with metric 20). Example: `lab/sre/_DRAFT_misc/static_routing2.py`.
 
 ### Bonding, LACP and LLDP helpers (from `/opt/sre/lib/bonding.py` and `/opt/sre/lib/lldp.py`)
 
@@ -1545,7 +1810,7 @@ from lldp import get_lldp_neighbors, parse_lldp_neighbors, lldp_neighbor, LLDP_N
 | `get_lldp_neighbors(grade, m)` / `parse_lldp_neighbors(text)` | `lldpcli -f json0 show neighbors details` (json0 keeps the same structure whatever the number of neighbours): one dict per neighbour, `interface`, `chassis_id`, `chassis_name`, `descr`, `mgmt_ips`, `capabilities`, `port_id` / `port_id_type`, `port_descr`, `ttl`, `aggregation` (ifindex of the neighbour's bond), `vlans`; `[]` when lldpd does not run |
 | `lldp_neighbor(neighbors, interface=, name=)` | the neighbour seen on a port and / or with a system name |
 
-Verified on Debian 13 (Linux 6.12, lldpd 1.0.18 in the `routing-frr` image, Kathara VDE links): the first `ip link add ... type bond` of a container loads the bonding module (Debian's `max_bonds=0` keeps the host free of a `bond0`); an interface must be down to be enslaved; the bond takes the MAC address of its first member; the tap interfaces report 10 Gbit/s full duplex (LACP key 15, port priority 255, system priority 65535); **a link set down at one end stays up at the other**, so `miimon` never sees a failure beyond the local port while ARP monitoring does (a 6 s silent cut of the active link of an active-backup bond: all lost with `miimon`, 3 s with `arp_interval 1000`, 0.6 s with 200); without `arp_validate` any frame received makes a backup member valid, so a cut must drop the frames the switch sends itself too (an nft `netdev` table with ingress and egress hooks on its port): a bridge-family cut let its BPDUs through every 2 s and the bond flapped back to the cut member and LACP (`lacp_rate fast`) takes the port out of sync after 3 s; a balance-xor server facing an 802.3ad switch leaves the switch without partner, each port alone in its aggregator, and the frames received outside the active aggregator are dropped; `min_links` above the active members removes the carrier of the bond (its bridge port goes `disabled`); a bond is an ordinary STP bridge port (30 s to forward); two members capped at 20 Mbit/s by `tc` give ~19 Mbit/s to one `iperf3` flow and ~38 to four; two Linux bonds with `lacp_active off` still aggregated. lldpd works on the tap interfaces without `interface pattern`, sends every 30 s with a TTL of 120 s, adds the link aggregation TLV on the members of a bond (sent from a fixed source MAC), announces the VLAN sub-interfaces of a port, reads `/etc/lldpd.d/*.conf` when it starts; `rx-only` stops the LLDPDUs without a *shutdown* LLDPDU (the neighbour keeps the entry until its TTL expires) while stopping lldpd sends one. Example: `lab/sre/_DRAFT_misc/lacp-lldp.py`.
+Verified on Debian 13 (Linux 6.12, lldpd 1.0.18 in the `netdev13` image, Kathara VDE links): the first `ip link add ... type bond` of a container loads the bonding module (Debian's `max_bonds=0` keeps the host free of a `bond0`); an interface must be down to be enslaved; the bond takes the MAC address of its first member; the tap interfaces report 10 Gbit/s full duplex (LACP key 15, port priority 255, system priority 65535); **a link set down at one end stays up at the other**, so `miimon` never sees a failure beyond the local port while ARP monitoring does (a 6 s silent cut of the active link of an active-backup bond: all lost with `miimon`, 3 s with `arp_interval 1000`, 0.6 s with 200); without `arp_validate` any frame received makes a backup member valid, so a cut must drop the frames the switch sends itself too (an nft `netdev` table with ingress and egress hooks on its port): a bridge-family cut let its BPDUs through every 2 s and the bond flapped back to the cut member and LACP (`lacp_rate fast`) takes the port out of sync after 3 s; a balance-xor server facing an 802.3ad switch leaves the switch without partner, each port alone in its aggregator, and the frames received outside the active aggregator are dropped; `min_links` above the active members removes the carrier of the bond (its bridge port goes `disabled`); a bond is an ordinary STP bridge port (30 s to forward); two members capped at 20 Mbit/s by `tc` give ~19 Mbit/s to one `iperf3` flow and ~38 to four; two Linux bonds with `lacp_active off` still aggregated. lldpd works on the tap interfaces without `interface pattern`, sends every 30 s with a TTL of 120 s, adds the link aggregation TLV on the members of a bond (sent from a fixed source MAC), announces the VLAN sub-interfaces of a port, reads `/etc/lldpd.d/*.conf` when it starts; `rx-only` stops the LLDPDUs without a *shutdown* LLDPDU (the neighbour keeps the entry until its TTL expires) while stopping lldpd sends one. Example: `lab/sre/_DRAFT_misc/lacp-lldp.py`.
 
 ### VXLAN and EVPN helpers (from `/opt/sre/lib/vxlan.py` and `/opt/sre/lib/frr.py`)
 
@@ -1572,7 +1837,7 @@ from frr import (get_bgp_evpn_summary, get_bgp_evpn_routes, evpn_routes, get_evp
 
 **FRR** (`lib/frr.py`, json of vtysh): `get_bgp_evpn_summary` (shape of `get_bgp_summary`; `policy_blocked` for an eBGP neighbour without route-maps: RFC 8212 applies to the family), `get_bgp_evpn_routes` (`show bgp l2vpn evpn route detail json`, one dict per path: `rd`, `type` 2 / 3 / 5, `mac`, `ip`, `vtep`, `network`, `vnis` (`[200, 4000]` for a MAC+IP route: L2VNI, L3VNI), `rts`, `router_mac`, `nexthop`, `best`, `local`, `pmsi`) filtered by `evpn_routes(routes, route_type=, mac=, ip=, network=, vtep=, nexthop=, rt=, local=)`, `get_evpn_vnis` (zebra's VNIs: L2 with `remote_vteps` / `flood`, L3 with `vrf`, `state`, `router_mac`, `l2_vnis`), `get_evpn_macs`, `get_evpn_arp_cache`, `get_vrf_vnis`, `get_evpn_rmacs`, `get_bgp_evpn_vni` (RD and RTs of each VNI: automatic RD = `router-id:index`, automatic RT = `AS:VNI`). `parse_frr_config` adds `vrfs` (`{vrf: {vni}}`, the L3VNI of the `vrf X` blocks), the `l2vpn evpn` statements of the default and VRF instances (read with `evpn_family(router_bgp)`: `advertise_all_vni`, `advertise_ipv4_unicast`, `vnis` blocks, L3VNI `rd` / `rt_import` / `rt_export`), and `route_map_export` / `route_map_import` (`route-map vpn export|import`) in the VPN block of a VRF instance.
 
-Verified on Debian 13 (Linux 6.12, iproute2 7.3.0, FRR 10.3 in `routing-frr`): creating a VXLAN or VRF device in a container loads the module of the host; the VDE links carry jumbo frames and a tap does not enforce its MTU on receive; a VTEP whose path is too small answers a DF host with an ICMP *fragmentation needed* (PMTU 1450 cached ~10 min) and never fragments, a router behind it fragments the VXLAN packet; a multicast VXLAN packet leaves with TTL 1 unless `ttl` is set, and a PIM router registers only directly connected sources (no `local` on a loopback); FRR imports the routes of another AS whose automatic RT differs (it compares the VNI); a MAC+IP route lives while the leaf's ARP entry is fresh (STALE = withdrawn); the BGP instance of a VRF is needed for type-5 routes only; a border that is also a PE re-originates EVPN ↔ VPNv4 in both directions, and only `route-map vpn export` (not `aggregate-address … summary-only`) keeps the /32 host routes out of VPNv4. Examples: `lab/sre/_DRAFT_misc/vxlan-evpn.py` and `lab/sre/_DRAFT_misc/evpn-mpls.py`.
+Verified on Debian 13 (Linux 6.12, iproute2 7.3.0, FRR 10.3 in `netdev13`): creating a VXLAN or VRF device in a container loads the module of the host; the VDE links carry jumbo frames and a tap does not enforce its MTU on receive; a VTEP whose path is too small answers a DF host with an ICMP *fragmentation needed* (PMTU 1450 cached ~10 min) and never fragments, a router behind it fragments the VXLAN packet; a multicast VXLAN packet leaves with TTL 1 unless `ttl` is set, and a PIM router registers only directly connected sources (no `local` on a loopback); FRR imports the routes of another AS whose automatic RT differs (it compares the VNI); a MAC+IP route lives while the leaf's ARP entry is fresh (STALE = withdrawn); the BGP instance of a VRF is needed for type-5 routes only; a border that is also a PE re-originates EVPN ↔ VPNv4 in both directions, and only `route-map vpn export` (not `aggregate-address … summary-only`) keeps the /32 host routes out of VPNv4. Examples: `lab/sre/_DRAFT_misc/vxlan-evpn.py` and `lab/sre/_DRAFT_misc/evpn-mpls.py`.
 
 ### BGP operations helpers (from `/opt/sre/lib/frr.py`)
 
@@ -1584,7 +1849,7 @@ from frr import (get_rpki_cache_connection, get_rpki_prefix_table, rpki_origin_s
 
 Helpers of the two BGP operations labs (`bgp-security.py`: RPKI, maximum-prefix, GTSM, RTBH, BFD;
 `bgp-scaling.py`: communities, multipath, confederations, dampening, graceful shutdown), written on
-FRR 10.3 with the RPKI module (`bgpd -M rpki`) and **stayrtr** (in the `routing-frr` image: an RTR
+FRR 10.3 with the RPKI module (`bgpd -M rpki`) and **stayrtr** (in the `netdev13` image: an RTR
 cache serving a local JSON file of ROAs, `stayrtr -bind :3323 -cache FILE -checktime=false`).
 
 | Function | Returns | Description |
@@ -1668,6 +1933,97 @@ with `chain = f2b-forward` bans routed traffic, on every port of the jail's `pro
 ICMP still passes); `eve.json` lines are dated by the default detector. Example:
 `lab/sre/_DRAFT_misc/suricata-fail2ban.py`.
 
+### Web-attack helpers (from `/opt/sre/lib/web_attacks.py`)
+
+```python
+import web_attacks as wa
+from web_attacks import AppSpec, php_files, schema_sql, app_vhost, waf_proxy_vhost, bot_script
+from web_attacks import (sqli_union_url, sqli_probe_url, xss_probe_url, traversal_url, cmdi_url,
+                         modsec_blocked, reflects, sec_engine_state, crs_included, paranoia_level,
+                         audit_rule_ids, header_present, nosniff, set_cookie_flags,
+                         login_attempts_cmd, parse_status_lines)
+```
+
+The helpers of the web application security lab (`lab/sre/_DRAFT_misc/web-attacks.py`): a deliberately
+vulnerable PHP bookshop on MariaDB, a headless-Firefox victim bot, and the grader's readers.  HTTP
+requests themselves reuse `http_proxy.http_request()` / `HttpReply`.
+
+- **The application.** `AppSpec` holds everything that differs between two instances (the leaked
+  version, the robots path, the database password, the API key reached by the SQL injection, and —
+  in a **separate `vault` schema the SQL-injectable account cannot read** — the admin dashboard
+  secret and the admin session token stolen by the XSS).  `php_files(spec)` returns the PHP files
+  keyed by their path under the docroot (`book.php` concatenates its `id` into the query, `search.php`
+  reflects its `q`, `comments.php` stores a review raw, `view.php` reads a file by name, `tools.php`
+  passes a host to a shell, `config.php.bak` leaks the shop password, `robots.txt` the admin path).
+  `schema_sql(spec)` is the full database setup (two schemas, two accounts, the seed), run as root.
+  `app_vhost()` / `waf_proxy_vhost()` build the Apache virtual hosts; `bot_script()` the victim loop.
+- **The attack payloads.** `sqli_union_url(path, columns, table, column)`, `sqli_probe_url()`,
+  `xss_probe_url()`, `traversal_url(target=…)`, `cmdi_url(read=…)` build the URLs the grader sends.
+- **The WAF and the hardening.** `modsec_blocked(reply)` (a 403 from ModSecurity), `reflects(reply,
+  needle)` (an XSS payload served unescaped), `sec_engine_state(conf)` / `crs_included(conf)` /
+  `paranoia_level(conf)` read the ModSecurity configuration, `audit_rule_ids(log)` the rules that
+  fired; `header_present(reply, name)` / `nosniff(reply)` / `set_cookie_flags(reply)` the security
+  headers and the session-cookie flags; `login_attempts_cmd(server, ip, attempts)` +
+  `parse_status_lines(out)` fire a burst of logins to see the rate limit (429).
+
+Example: `lab/sre/_DRAFT_misc/web-attacks.py`.
+
+### Zeek and Cowrie helpers (from `/opt/sre/lib/zeek.py`, `/opt/sre/lib/cowrie.py` and `/opt/sre/lib/incident_pcap.py`)
+
+```python
+import zeek          # render_node_cfg, render_networks_cfg, render_intel_file, get_processes, capture_interface,
+                     # get_log, parse_zeek_log, entries_since, zeek_bool, offline_zeek, notices, intel_hits
+import cowrie as hp  # render_cowrie_cfg, render_userdb, cowrie_event, render_events, get_events, events_since,
+                     # login_results, banner_cmd, parse_banner, get_owners, unit_enabled, session_output
+from incident_pcap import IncidentCapture, http_request_bytes, http_response_bytes, dns_response
+```
+
+The image `nsm13` (init13 + Zeek 9.0 LTS from upstream's OBS repository under `/opt/zeek`, Cowrie 3.1.8 from PyPI
+in `/opt/cowrie/cowrie-env`, run by the user `cowrie`, its unit `cowrie.service` installed and not enabled)
+holds both; a Zeek sensor and an analyst's workstation use it without `/sbin/init`, a honeypot with it.
+
+**Zeek** (`lib/zeek.py`):
+
+| Function | Returns |
+|----------|---------|
+| `render_node_cfg(iface)` / `render_networks_cfg([(net, desc)])` / `render_intel_file([(indicator, type, source, desc)])` | the zeekctl files of a standalone sensor; an Intel file (one tab between the fields) |
+| `get_processes(grade, m)` + `capture_interface(cmdline)` | the running `zeek` command lines; the interface of one (`-i eth1`, `-i af_packet::eth1`) |
+| `get_log(grade, m, log, needles)` | `(entries, json)`: the lines of `/opt/zeek/logs/current/<log>.log` holding one of *needles*, JSON or TSV (`parse_zeek_log`, Zeek's flat keys `id.orig_h`...); `entries_since(entries, t0)` with the clock of `suricata.get_epoch` read at step 1, `zeek_bool` for `T` / `true` |
+| `offline_zeek(grade, m, spec, scripts, name=, logs=('notice',), pseudo_realtime=False)` | writes a fresh capture of *spec* (`lib/suricata_pcap.py`, installed by `suricata.install_pcap_tool`) and runs `zeek -C -r` on it with the scripts given and `LogAscii::use_json=T`: `{'rc', 'logs': {log: [entries]}, 'errors'}`; `notices(entries, 'SRE::Web_Scan')`, `intel_hits(entries)` = `{indicator: [where]}`. `pseudo_realtime=True` (`--pseudo-realtime=1`) for the Intel framework, whose file is read in a thread: a plain `-r` run is over first |
+
+**Cowrie** (`lib/cowrie.py`): `render_cowrie_cfg({section: {key: value}})` (an overlay of `etc/cowrie.cfg`:
+Cowrie reads its bundled defaults first), `render_userdb([(user, password)])` (`!` refuses, `*` = any, the first
+match wins, nothing matching = refused); `get_events(grade, m, addresses)` + `events_since(events, t0, src=)` +
+`login_results(events)` (`{(user, password): 'success' | 'failed'}`) on `cowrie.json`; `banner_cmd(host, port,
+tag, src)` / `parse_banner` (the first line an SSH server sends, `nc` without `-N`); `get_owners` (the user
+running Cowrie's `twistd`), `unit_enabled`; `session_output` / `output_lines_after_mark` read a
+`login_probe.py --command CMD` result (the opt-in option runs `echo SRE_LOGIN_OK; CMD` instead of the usual
+session script: an emulated shell has no `$(id -un)`); `cowrie_event` / `render_events` write a history in
+Cowrie's format (the evidence of an investigation).
+
+**Captures built on the host side** (`lib/incident_pcap.py`): `IncidentCapture` extends `suricata_pcap.Capture`
+with `tcp_session(t, client, cport, server, sport, [(request, response), ...])` (handshake, segments of at most
+`mss` bytes, acknowledgements, FIN or RST), `http(...)`, `dns(t, client, cport, server, qname, qid, answers,
+rcode=)` (a query and its answer) and `scan(t, scanner, target, ports, open_ports)` (SYN-ACK + RST for an open
+port, RST-ACK for a closed one); `pcap()` gives the bytes, written into a machine by `NetScheme0.file()` (bytes
+are accepted). Deterministic: the same calls give the same bytes.
+
+Verified on Debian 13 (Zeek 9.0.1, Cowrie 3.1.8, Linux 6.12): Zeek captures on a hub interface of an
+unprivileged machine, the checksums of the VDE links are valid (no `ignore_checksums`); a lab reading
+`conn.log` 12 s after its requests finds them (Zeek writes a connection once it forgets it, after the FIN
+exchange); `Site::private_address_space_is_local` is `T` by default, so every
+address of `Site::private_address_space` (RFC 1918, but also 198.18.0.0/15 and the documentation ranges) is
+local whatever `networks.cfg` says; a table with `&create_expire` expires on the network time of an offline
+run; `new_connection` sees the originator of a UDP exchange too; the Intel framework matches in an offline run
+only with `--pseudo-realtime=1` and indicators a few seconds into the capture (`-E` takes an optional argument:
+write the long form); an offline run takes about 0.3 s. Cowrie accepts an OpenSSH 10 client; without
+`etc/userdb.txt` it uses its `userdb.example` (`*:x:*` at the end: almost everything is accepted); `hostname`,
+`uname -r` and the `sensor` field of the events come from `[honeypot] hostname`, `[shell] kernel_version`,
+`[honeypot] sensor_name`; `cowrie start -n` is refused (`cowrie start -- -n` passes `-n` to twistd), and
+`cowrie start` runs `twistd` from the PATH (the unit sets it); its `wget` / `curl` refuse every non-global
+address (private networks, 198.18.0.0/15...): a lab sees no download from its own servers; a client that
+half-closes at once (`nc -N`) never gets the banner. Example: `lab/sre/_DRAFT_misc/nsm-forensics.py`.
+
 ### Ansible helpers (from `/opt/sre/lib/ansible_helpers.py` and `/opt/sre/lib/ansible_trace.py`)
 
 ```python
@@ -1698,7 +2054,7 @@ task (name, resolved module, role, handler, loop, `run_once`, `delegate_to`, the
 | `crypt_check_cmd(user, password)` + `crypt_matches(out)` | a password checked against `/etc/shadow` by libcrypt through `ctypes` (any hash type, yescrypt included; Python 3.13 has no `crypt` module) |
 | `parse_users()` / `parse_group_line()` / `motd_matches()` | `getent passwd`, `getent group`, a motd |
 
-Verified on Debian 13 (ansible-core 2.19.11 and ansible 12.0.0 from Debian in the `ansible` image, init13 managed
+Verified on Debian 13 (ansible-core 2.19.11 and ansible 12.0.0 from Debian in the `devops13` image, init13 managed
 nodes): the callback loads with no warning (2.19 hands the callbacks a `CallbackTaskResult` with public `host` /
 `task` attributes: the private ones would print a deprecation warning); the task names of a role are prefixed
 (`webserver : Reload nginx`); a local fact is `ansible_local` or `ansible_facts['ansible_local']` (the key keeps its
@@ -1709,6 +2065,54 @@ built before 2026-11-23 ship `/etc/sudoers.d/admin` in mode 0644 (sudo honours i
 the lab checks one file with `visudo -cf`, which works with both);
 nginx 1.30 (nginx.org) keeps its upstream connections open without a `keepalive` directive and each worker has its own
 round robin, restarting at the first server after a reload. Example: `lab/sre/_DRAFT_misc/ansible.py`.
+
+### Vagrant helpers (from `/opt/sre/lib/vagrant_helpers.py`)
+
+```python
+from vagrant_helpers import (start_docker_cmd, import_rootfs_cmd, docker_box_files, box_catalog_json, build_box_cmd,
+                             vagrant_cmd, vagrant_machines_cmd, parse_vagrant_machines, docker_containers_cmd,
+                             parse_docker_containers, docker_networks_cmd, parse_docker_networks,
+                             parse_vagrant_inventory, strip_ruby_comments, started_after_creation, parse_timestamp,
+                             INSECURE_KEY_BLOBS, DAEMON_JSON, DAEMON_JSON_PATH)
+```
+
+A container has no hypervisor, so the image `sysreseval/devops13` (`images/devops13/Dockerfile`: init13 + docker-ce
+29 (see the Docker helpers below), Debian 13's `vagrant` 2.3.7, `fuse-overlayfs`, `ansible-core`, `zstd`) runs Vagrant
+with its **docker provider** against a Docker daemon of its own: a privileged machine with `entrypoint: /sbin/init`.
+`/var/lib/docker` is a `VOLUME`: Docker gives the container an anonymous volume on the host's own filesystem, where the
+inner daemon uses overlay2 (it refuses an overlayfs backing filesystem), and Kathara removes it with the container
+(`remove(v=True)`). The image has no `/etc/docker/daemon.json`: the lab writes `DAEMON_JSON` to `DAEMON_JSON_PATH`
+before starting the daemon (the default bridge on `10.250.0.1/24` and the pool of networks in `10.251.0.0/16`: draw
+the lab networks elsewhere). The image also holds a small Debian 13 root filesystem for the boxes
+(`/usr/share/sre-vagrant/debian13-rootfs.tar.zst`: debian:13-slim + sshd, sudo, python3, nginx, curl; a user
+`vagrant` with sudo and Vagrant's insecure public keys). Docker does not start at boot.
+
+| Function | Returns |
+|----------|---------|
+| `start_docker_cmd(timeout=60)` | `systemctl start docker`, then wait until `docker info` answers |
+| `import_rootfs_cmd(rootfs, image, cmd=BOX_CMD)` | `docker import` of the tarball as *image* (`name:tag`) with a CMD that makes the host keys and runs sshd in the foreground; nothing done if the image exists (about 2 s, 160 MB) |
+| `docker_box_files(image, has_ssh=True, extra='')` | `(metadata.json, Vagrantfile)` of a **docker box**: `{"provider": "docker"}` and a Vagrantfile setting `d.image`, `d.has_ssh`, `d.remains_running` (+ *extra* lines in the provider block) |
+| `box_catalog_json(name, [(version, url, sha256)], description='')` + `build_box_cmd(build_dir, box_file)` | the catalog (metadata) of a versioned box and the `tar -czf` of a box: `vagrant box add <catalog file>` installs it as from a registry (`metadata_url` recorded, `box outdated` works) |
+| `vagrant_cmd(directory, args)` | `cd <dir> && vagrant <args> --no-color --no-tty 2>&1` (exit code kept) |
+| `vagrant_machines_cmd(roots)` / `parse_vagrant_machines(out)` | the machines Vagrant recorded under the project directories (globs): `{(project, name): VagrantMachine(id, box, private_key)}` from `.vagrant/machines/<name>/docker/{id,box_meta,private_key}` (a destroyed machine leaves an empty directory: skipped) |
+| `docker_containers_cmd()` / `parse_docker_containers(out)` | `docker inspect` of every container reduced by jq: `{id: Container}` (`name`, `running`, `started` / `created`, `hostname`, `image`, `env`, `mounts`, `ports`, `networks` → `{ip, prefix, mac}`; `mount_at()`, `host_ports()`, `published(exclude=(22,))`) |
+| `docker_networks_cmd()` / `parse_docker_networks(out)` | `{name: DockerNetwork(driver, subnets, parent)}` |
+| `parse_vagrant_inventory(text)` | the INI inventory of Vagrant's ansible provisioner: `{'hosts': {name: vars}, 'groups': {group: [hosts]}}` |
+| `strip_ruby_comments(text)` | a Vagrantfile without its comments (`#` outside strings, `=begin` / `=end`) |
+| `started_after_creation(container, min_gap=1.0)` | the container was started again after its creation: `vagrant halt` + `up` and `vagrant reload` stop and start the **same** container |
+
+Verified on Debian 13 (s16, 2026-11-24): Debian's vagrant is a git snapshot of 2023-07-31 calling itself
+`2.3.8.dev` (the last release under the MPL); its docker provider breaks every `private_network` with Docker ≥ 24
+(`network_defined?` reads `IPAM.Config.size`, `null` for the `host` / `none` networks: "undefined method `size' for
+nil", shown as "No such object: preparing") — the image patches that line. `vagrant up` of one machine takes about
+7 s (SSH through `127.0.0.1:2222`, then 2200, 2201...; the insecure key replaced by an ed25519 key);
+`action_provision` exists even without a provisioner; `forwarded_port` is a `-p` publication reachable from the other
+machines of the lab; `private_network` creates `vagrant_network_<subnet>`; `public_network` creates a **macvlan**
+network on the `bridge:` interface (it works on a `switch` network, the guest answers with its own MAC; the parent
+machine cannot reach it) and asks two questions on a TTY unless `docker_network__gateway` and
+`docker_network__ip_range` are given; the ansible provisioner works with ansible-core 2.19 (inventory with the legacy
+`ansible_ssh_*` variables); triggers `ruby` (`machine.id`) and `run_remote` work; Vagrant creates the machines of a
+docker project in parallel. A project with 14 guests: ~370 MiB. Example: `lab/sre/_DRAFT_misc/vagrant.py`.
 
 ### Standard machine wiring (from `/opt/sre/lib/std.py`)
 
@@ -1730,6 +2134,148 @@ from utils import random_password, random_sentence
 | `random_password(length)` | Returns a random alphanumeric password of the given length |
 | `random_sentence(length)` | Returns a random sequence of lowercase words, space-separated, approximately `length` characters long |
 
+### Docker helpers (from `/opt/sre/lib/docker_helpers.py` and `/opt/sre/lib/docker_app.py`)
+
+A machine of the image `sysreseval/devops13` is a Docker host of its own (docker-ce 29 with the containerd image
+store, the compose and buildx plugins, containerd 2, under a genuine systemd): give it `"privileged": True` and
+`"entrypoint": "/sbin/init"`. The module is `docker_helpers` because a `lib/docker.py` would shadow the Docker SDK
+that Kathara imports.
+
+```python
+from docker_helpers import (start_docker, load_images, app_source, rm_cmd, wait_healthy_cmd, compose_up_cmd,
+                            snapshot_cmd, parse_snapshot, compose_ref, ns_ping_cmd, ns_dns_cmd, ns_tcp_cmd,
+                            proc_file_cmd, proc_status_cmd, volume_grep_cmd, blocks_cmd, parse_blocks,
+                            replicas_probe_cmd, parse_json_lines)
+```
+
+| Function | Returns / does |
+|----------|----------------|
+| `start_docker(ns, m, step)` | waits for systemd, starts containerd and docker (the image starts nothing at boot), waits until `docker info` answers |
+| `load_images(ns, m, repositories=(), step)` | `sre-docker-load`: the Docker Hub images shipped in the image (`/usr/local/share/sre-docker-images/*.tar`) loaded, with their aliases `nginx:alpine`, `python:alpine`, `redis:alpine`, `alpine`, `busybox`, `registry` (`latest`), `hello-world`: the lab machines have no Internet access |
+| `app_source()` | the source of `docker_app.py`, a stdlib web application for the students' images: `GET /` → one JSON line (`version` = `APP_VERSION`, `color`, `hostname`, `user`, `uid`, `visits`, `store`), `GET /health`; visits in Redis (`REDIS_HOST`, password in `REDIS_PASSWORD_FILE`), else in `/data/visits`, else in memory |
+| `rm_cmd(*names)`, `wait_healthy_cmd(names, timeout)`, `compose_up_cmd(directory)` | state commands that can run again (`docker rm -f`, a bounded wait for `healthy`, `docker compose up -d --build --wait`) |
+| `snapshot_cmd()` / `parse_snapshot(text)` | one command per Docker host: compact JSON (`jq`) of the containers, networks, volumes, images, `RegistryConfig` and `docker compose ls`, after a bounded wait while a healthcheck is `starting` → `DockerSnapshot`: `container(name)`, `network`, `volume`, `image(ref)`, `image_of(container)` (by id), `compose_containers(project, service, working_dir=)` (by the Compose labels, one-off containers left out), `insecure_registry(host)`; accessors `running`, `health`, `env`, `restart_policy`, `published(c, port)`, `published_ports`, `mount_at(c, path)`, `networks_of`, `ip_on`, `mac_on`, `depends_on` (the `com.docker.compose.depends_on` label), `config_files`, `healthcheck`, `has_subnet(net, subnet, gateway)`, `members`, `secrets_in(c, secret)` |
+| `ns_ping_cmd`, `ns_dns_cmd`, `ns_tcp_cmd`, `proc_file_cmd`, `proc_status_cmd` (+ `parse_uid`, `parse_cmdline`) | probes in the namespaces of a container run with the tools of the machine (`nsenter -t <pid> -n ping / dig @127.0.0.11 / bash /dev/tcp`, `/proc/<pid>/root`, `/proc/<pid>/status`): independent of what the student's image contains; a container is a name or `compose_ref(project, service)`; `NO_CONTAINER` when it does not run |
+| `volume_grep_cmd(volume, text)` | `FOUND` / `MISSING` / `NO_VOLUME`: *text* searched in the files of a volume from the host side (the AOF of Redis) |
+| `blocks_cmd({key: cmd})` / `parse_blocks(out)` | several probes in one command |
+| `replicas_probe_cmd(url, n)` / `parse_json_lines(out)` | *n* requests by one curl (URL globbing: one kept-alive connection, so one nginx worker alternating between its upstream servers), bounded as a whole |
+
+The image: `images/devops13/Dockerfile` on init13, `make -C images devops13` (the target `docker-hub-images` first
+saves the pinned images of `DOCKER_HUB_IMAGES` into `images/devops13/cache/` through the build host's own daemon, so
+its registry mirror applies; `devops13/cache/*.deb` replace download.docker.com when it is out of reach); it also
+holds Vagrant and Ansible (the Vagrant and Ansible helpers), and has no `/etc/docker/daemon.json` (the defaults:
+`172.17.0.0/16`). `/var/lib/docker`
+and `/var/lib/containerd` are `VOLUME`s: Docker gives the container anonymous volumes on the host's filesystem (overlay2
+refuses an overlayfs backing filesystem, the root of a container), which Kathara removes with the container. The
+inner containerd and dockerd run with `container=docker` (systemd drop-ins): on a host that enforces AppArmor they
+neither load their `docker-default` profile into the kernel (profiles are global: it would replace the host's) nor
+apply one. Verified on s17 (Debian 13, kernel 6.12, 2026-11-24): the cgroup v2 controllers and the limits of a nested
+container (`--memory`, `--cpus`, `--pids-limit`), offline `docker build` of `FROM python:alpine` and `docker compose
+up --build --wait`, published ports (a `DNAT` rule in the chain `DOCKER` plus a `docker-proxy`; the `DOCKER_OUTPUT`
+chains of a machine come from the host's Docker), a macvlan network on a Kathara `switch` (the router sees the
+container's own MAC; the parent machine cannot reach it), the routed gateway mode (only published ports and ping
+reach the container), a `registry:3` on one machine pulled by another after `insecure-registries` +
+`systemctl reload docker` (the pulled image id is the `Docker-Content-Digest` of the registry; a locally built image
+also has `RepoDigests` with the containerd store), Compose secrets as bind mounts, the label
+`com.docker.compose.depends_on` = `db:service_healthy:false`. Give the Docker hosts `nameserver 127.0.0.1` in
+`/etc/resolv.conf`: an empty file makes the embedded DNS of the containers forward unknown names to 8.8.8.8, out of
+reach, and every lookup of a missing service waits for a timeout. A Docker host weighs about 170 MiB before any
+container (`image_weights`), 400 to 500 MiB with the containers of a lab. Examples: `lab/sre/_DRAFT_misc/docker.py`,
+`lab/sre/_DRAFT_misc/docker-compose.py`.
+
+### Kubernetes helpers (from `/opt/sre/lib/kube_helpers.py`)
+
+A machine of the image `sysreseval/devops13` (1.37 and later) is also a **k3s** node (v1.37.2+k3s1: API server,
+scheduler, controllers and SQLite datastore in `k3s server`, a kubelet in both, containerd, flannel, CoreDNS,
+Traefik, ServiceLB, local-path, metrics-server, the NetworkPolicy controller): give it `"privileged": True` and
+`"entrypoint": "/sbin/init"`. Its units `k3s` and `k3s-agent` are not enabled; the helpers write the
+configuration and start them.
+
+```python
+from kube_helpers import (start_server, start_agent, prepare_agent, agent_config, wait_node_ready_cmd, apply_cmd,
+                          rollout_cmd, snapshot_cmd, parse_snapshot, exec_cmd, wget_matrix_cmd, parse_wget_matrix,
+                          can_i_cmd, parse_can_i, whoami_hostnames, dig_cmd, parse_addresses,
+                          AIRGAP_IMAGES, NODE_IMAGES, APP_IMAGES)
+```
+
+| Function | Returns / does |
+|----------|----------------|
+| `start_server(ns, m, node_ip, token, images, names=(), step)` | `/etc/rancher/k3s/config.yaml` (node-ip, flannel on eth0, token, readable kubeconfig, certificate names), the settings drop-in, the images linked, `systemctl enable --now k3s`, then waits for the node and for CoreDNS / metrics-server / local-path / Traefik |
+| `start_agent(ns, m, server_ip, token, node_ip, images, step)` / `prepare_agent(ns, m, images, step)` | an agent configured and started / only its drop-in and images (a node the students join themselves) |
+| `node_settings()` | the drop-in `config.yaml.d/10-sre.yaml` of every node: no kubelet eviction nor image garbage collection on the host's disk (the images come back from nowhere offline), `conntrack-max-per-core=0` (the host's `nf_conntrack_max` is left alone) |
+| `wait_node_ready_cmd(name)`, `wait_daemonsets_cmd()`, `apply_cmd(path)`, `rollout_cmd(ns, target)` | state commands on the server (`kubectl --kubeconfig /etc/rancher/k3s/k3s.yaml`, whatever `~/.kube/config` says); wait for the DaemonSets of `kube-system` after a node joins or a LoadBalancer Service appears: the ServiceLB pod of a new node takes ~10 s, its ports are closed meanwhile |
+| `snapshot_cmd(namespaces)` / `parse_snapshot(out)` | one `kubectl get` of the objects of the lab's namespaces plus the nodes, namespaces and PVs, reduced by `jq` (no `managedFields`, no `last-applied-configuration`, no service-account volume, nodes without their image list) → `KubeSnapshot`: `items(kind, ns)`, `get(kind, name, ns)`, `node`, `pods(ns, selector)`, `pods_of(workload or Service)`, `replicasets_of(deployment)`, `secret_value(ns, name, key)`; accessors `node_ready`, `taints`, `pod_ready`, `restarts`, `qos_class`, `pod_spec` (Pod, workload or CronJob), `container`, `image_of`, `same_image`, `env_from_source`, `mount_at`, `revision`, `deployment_ready(dep, replicas)`, `endpoints(snap, ns, service)`, `service_port`, `target_port_matches`, `lb_addresses`, `selector_matches`, `quantity` |
+| `exec_cmd(ns, target, cmd)` | a command in a pod (`target` = a pod or `deploy/<name>`), bounded |
+| `wget_matrix_cmd({key: (ns, source, url)})` / `parse_wget_matrix(out)` | busybox `wget` from several pods in parallel → `reached` / `blocked` (refused, timeout, unknown name) / `error` (no such pod) per key: the probes of NetworkPolicies |
+| `can_i_cmd(user, ns, [(verb, resource)])` / `parse_can_i(out)` | `kubectl auth can-i --as=<user>` per pair |
+| `whoami_hostnames(body)`, `dig_cmd(name)` / `parse_addresses(out)` | the pods that answered a `traefik/whoami` Service; a name asked to CoreDNS from a node |
+
+The images: `AIRGAP_IMAGES` (the whole air-gap archive of the release, for the server), `NODE_IMAGES` (pause,
+klipper-lb and the busybox of local-path's helper pods: what a worker needs when the system pods stay on the
+server), `APP_IMAGES` (`traefik/whoami:v1.11.0` / `v1.12.0`, `busybox:1.38`, `redis:8.6-alpine`,
+`nginx:1.30-alpine`); k3s imports what is linked into `/var/lib/rancher/k3s/agent/images/` at its start, so link
+before the first start. A pod naming another image (or a `latest` tag) stays in `ImagePullBackOff`: give the nodes
+a `/etc/resolv.conf` whose server refuses (the lab's router), and an unknown tag fails at once. The containerd
+store of k3s is a `VOLUME` (~1 GB on the server once the air-gap archive is imported, 150-300 MB on a worker);
+k3s's runtime is unpacked in the image. Verified on s14 (Debian 13, kernel 6.12, 2026-11-25): systemd cgroup driver,
+flannel VXLAN between Kathara machines, NodePort / ServiceLB / Traefik from a machine behind a router,
+NetworkPolicies enforced, local-path volumes, metrics-server and the HPA; k3s's embedded registry mirror (Spegel)
+did not reliably advertise tarball-imported images, hence the per-node imports. A server with the system pods
+weighs about 1 GiB, a worker 380 MiB with the pods of a lab. Example: `lab/sre/_DRAFT_misc/kubernetes.py`.
+
+**A k3s lab changes the host**: the NetworkPolicy controller of k3s (kube-router) writes `-m physdev` rules, and
+the kernel then loads `br_netfilter` (with `xt_physdev`) into the **host** kernel, where it stays until the host
+reboots (k3s's own `modprobe` fails in a lab machine, the kernel's does not). In every network namespace of the
+host, the traffic crossing a Linux bridge then also goes through the `ip` / `inet` hooks of iptables and nftables.
+k3s needs it: without the module (measured with `--disable-network-policy`), a Service whose pod is on the client's
+node does not answer (0 of 10 requests, DNS included), since the reply crosses the bridge without its address
+translation being undone. A lab that must leave the host alone would run k3s with `--disable-network-policy` and
+`--kube-proxy-arg=masquerade-all=true` (10 of 10, no module loaded), and could not grade NetworkPolicies. No
+effect was measured on the labs that bridge or delay traffic (`bridge.py`, `vlan.py`, `tc.py`, `latency.py`: the
+same grades with and without the module, 19 runs each way for `tc.py`); a lab whose machine both bridges and
+filters in the `ip` / `inet` families is the case to check.
+
+### CI/CD helpers (from `/opt/sre/lib/forgejo.py` and `/opt/sre/lib/forgejo_tool.py`)
+
+A machine of the image `sysreseval/devops13` (1.42 and later) can be a **Forgejo** forge (15 LTS: repositories,
+pull requests and reviews, protected branches and tags, Actions, secrets, a container registry, the API on one
+port) or a **forgejo-runner** (12) with its own Docker daemon: give it `"privileged": True` and
+`"entrypoint": "/sbin/init"`. The units `forgejo` and `forgejo-runner` are not enabled; the helpers write the
+configuration and start them. The image also holds the root filesystem of the job containers
+(`/usr/share/sre-cicd/ci-job-rootfs.tar.zst`: Debian 13 with git, node, python3, pytest, flake8, the Docker client and
+buildx, curl, ssh, jq) and the action `actions/checkout` (`actions-checkout.bundle`, tags `v4` and `v4.4.0`), which
+the set-up pushes into the forge (`DEFAULT_ACTIONS_URL = self`: a lab has no Internet access).
+
+The work on the forge is done by `forgejo_tool.py`, copied to the forge's machine and run as root there, driven by
+JSON files the lab writes; it holds no answer: a solve state writes its actions when it runs.
+
+```python
+from forgejo import (install_tool, init_forge, setup_forge, run_actions, start_runner, runner_config,
+                     IMPORT_JOB_IMAGE_CMD, snapshot_cmd, parse_snapshot, deploy_probe_cmd, parse_deploy_probe,
+                     status_pattern_matches, git_blob_sha, CHECKOUT_BUNDLE, SUCCESS, FAILURE)
+```
+
+| Function | Returns / does |
+|----------|----------------|
+| `install_tool(ns, m, step)` | the tool at `/usr/local/lib/sre/forgejo_tool.py`, its private directory `/root/.sre-forge` (mode 700) |
+| `init_forge(ns, m, spec, step)` | the spec written, then `app.ini` (SQLite, HTTP on 3000, `OFFLINE_MODE`, Actions and packages on, no registration), the database, the administrator and the accounts of the spec, Forgejo started, a token of the administrator for the grader |
+| `setup_forge(ns, m, step)` | organisations and teams, tokens (a token's value can be written into a file of a history: `@@token:<record>@@`), repositories with their history (commits with fixed authors and dates, branches, tags), collaborators, secrets (a value, `{"keyscan": host}`, `{"token": record}`), the mirror of `actions/checkout` (its own Actions disabled: its workflows would wait for runners forever), the registration of the runner (`forgejo-cli actions register --secret`) |
+| `start_runner(ns, m, instance, secret, name, hosts, labels, capacity, step)` / `runner_config(hosts, labels, capacity)` | the runner registered offline with the same secret (`create-runner-file`), its `config.yml` (each label → `docker://sre/ci-job:13`, the Docker socket given to the jobs, `--add-host` for *hosts*: no DNS in a lab, no cache server), `forgejo-runner.service` started |
+| `IMPORT_JOB_IMAGE_CMD` | the job image imported into the runner's daemon (`docker import` of the root filesystem) |
+| `run_actions(ns, m, name, actions, step, timeout)` | a list of actions done as the accounts of the forge: `commit` (files written or removed on a branch, pushed), `pull`, `update_pull`, `review`, `merge`, `tag`, `dispatch` (a `workflow_dispatch` with inputs), `token` (made, then stored as secrets), `revoke`, `secret`, `rewrite` (`git filter-repo --invert-paths`, force-pushed), `protect_branch`, `protect_tag`, `wait` (the runs of a commit, or since the last action, until they end) |
+| `snapshot_cmd()` / `parse_snapshot(out)` | one JSON document → `ForgeSnapshot`: `repo(name)` → `RepoState` (`head`, `branches`, `tags`, `tree`, `files`, `workflows`, `history`, `rule(branch)`, `tag_rule(tag)`, `workflow_jobs()`, `jobs_running(regex)`, `workflow_events(path)`, `runs_of(sha, ref, event, workflow)`, `head_runs(event)`, `head_jobs`, `head_job`, `head_green`, `statuses_of(sha)`, `status_contexts()`, `pulls_from(head)`, `merged_pulls()`, `release(tag)`), `package_versions(owner, name)`, `image(image, tag)` (its labels, read from the registry), `tokens_of(user)`, `old_tokens` (the HTTP status a recorded token gets: 401 once revoked); a `Run` has its `Job`s (status, steps, the log lines matching the patterns of the spec: `log_match(regex)`), a `Pull` its reviews (`approved_by(user)`) |
+| `deploy_probe_cmd(port, user)` / `parse_deploy_probe(out)` | a Docker host deployed to → `DeployState`: `running_images()`, `runs_image(image)`, `app` (the JSON of `/`), `health` (the HTTP status of `/health`), `logins_from(address)` (the SSH logins of *user* with a key: the jobs of the runner come from the runner's address) |
+| `status_pattern_matches(pattern, context)`, `git_blob_sha(text)` | a required check against a status context (`ci / test (pull_request)`, globs); the id git gives a file (unchanged files) |
+
+The spec's `snapshot` part says what the grader reads: the repositories, the files of their head (globs: the
+workflows are also parsed into jobs and steps), the log patterns, the strings counted in the whole history, the
+package owners, the images whose labels are read, the repositories whose releases (and the files of their assets)
+are listed, the accounts whose tokens are listed, the recorded tokens tried against the API. Verified on x07
+(Debian 13, Docker 29, 2026-12-12): Forgejo 15.0.13 answers in 4 s and weighs ~250 MiB; a job of the runner starts in
+about 1 s; checkout from the forge's mirror, flake8, pytest, `docker build` / `push` to the forge's registry, `scp` /
+`ssh` / `docker compose` to another machine; the packages of a public organisation pulled without authentication.
+Example: `lab/sre/_DRAFT_misc/cicd.py`.
+
 ### NTP and chrony helpers (from `/opt/sre/lib/ntp.py` and `/opt/sre/lib/ntp_probe.py`)
 
 ```python
@@ -1745,7 +2291,204 @@ from ntp import (get_chrony_snapshot, parse_snapshot, snapshot_cmd, ntp_probe_ch
 | `start_fake_servers(net_scheme, m, [persona(address, offset=, stratum=, refid=, leap=, precision=, root_delay=, root_dispersion=)])` | a stdlib NTP server (`ntp_probe.py serve`) answering on each address with its own personality: the way to give a lab a falseticker or an unsynchronised server, since every container shares the clock of the host |
 | `base_chrony_conf()`, `daemon_defaults(opts)`, `DRIFT_FILE` / `DRIFT_SEED` | Debian's `chrony.conf` without its `pool` line, `/etc/default/chrony` with `-x -l /var/log/chrony/chronyd.log`, a drift file saying 0 ppm ± 1 ppm |
 
-The image `sysreseval/ntp` (`images/ntp/Dockerfile`, base13 + chrony 4.6) must never be given to a privileged machine: the clock of a container is the clock of the host (Linux has no time namespace for `CLOCK_REALTIME`), a non-privileged Kathara machine lacks `CAP_SYS_TIME` (chronyd without `-x` stops on `adjtimex(0x8001) failed : Operation not permitted`), a privileged one would let a chronyd steer the host's clock. With `-x`, chronyd measures, selects (a falseticker is marked `x`, an unsynchronised server `?`), serves (LI = 3 while unsynchronised, `local stratum` answers at once), authenticates with symmetric keys (`SK`) and NTS (the server key must be readable by `_chrony`, otherwise the TLS handshake of the client fails) exactly as on a real host. Verified on Debian 13 (s17, 2026-11-23): Debian's unit runs chronyd as `User=_chrony` under a sandbox the systemctl stand-in of base13 cannot start, and its init script could not stop a daemon of another user (`--exec` reads `/proc/<pid>/exe`, unreadable without `CAP_SYS_PTRACE`): the image replaces the unit and stops by `--name`; a chronyd starting without a drift file knows its frequency to ±1000000 ppm and, once synchronised, announces a root dispersion growing by one second per second for about a minute, during which its clients and `chronyd -Q` reject it (the image and the lab seed the drift file); `chronyd -Q` works beside a running chronyd and several run in parallel with their own `pidfile`; `ratelimit interval 1 burst 4` answered 12 of 30 requests sent every 50 ms; `tcpdump -v` decodes NTP (a chrony client puts a random transmit timestamp). Example: `lab/sre/_DRAFT_misc/ntp.py`.
+The machines that run chrony take the image `sysreseval/netdev13` (`images/netdev13/Dockerfile`, base13 + FRR, chrony 4.6...) with `'weight': 1` (no FRR runs), and must never be privileged: the clock of a container is the clock of the host (Linux has no time namespace for `CLOCK_REALTIME`), a non-privileged Kathara machine lacks `CAP_SYS_TIME` (chronyd without `-x` stops on `adjtimex(0x8001) failed : Operation not permitted`), a privileged one would let a chronyd steer the host's clock. With `-x`, chronyd measures, selects (a falseticker is marked `x`, an unsynchronised server `?`), serves (LI = 3 while unsynchronised, `local stratum` answers at once), authenticates with symmetric keys (`SK`) and NTS (the server key must be readable by `_chrony`, otherwise the TLS handshake of the client fails) exactly as on a real host. Verified on Debian 13 (s17, 2026-11-23): Debian's unit runs chronyd as `User=_chrony` under a sandbox the systemctl stand-in of base13 cannot start, and its init script could not stop a daemon of another user (`--exec` reads `/proc/<pid>/exe`, unreadable without `CAP_SYS_PTRACE`): the image replaces the unit and stops by `--name`; a chronyd starting without a drift file knows its frequency to ±1000000 ppm and, once synchronised, announces a root dispersion growing by one second per second for about a minute, during which its clients and `chronyd -Q` reject it (the image and the lab seed the drift file); `chronyd -Q` works beside a running chronyd and several run in parallel with their own `pidfile`; `ratelimit interval 1 burst 4` answered 12 of 30 requests sent every 50 ms; `tcpdump -v` decodes NTP (a chrony client puts a random transmit timestamp). Example: `lab/sre/_DRAFT_misc/ntp.py`.
+
+### Process journal helpers (from `/opt/sre/lib/proc_journal.py`)
+
+For a lab that grades a sequence of actions undone later (a terminal killed, a program started again, a shell
+killed and its job left to PID 1): what an evaluation sees at its own time is not enough, so two recorders run in
+the machine and the grader reads their history.
+
+```python
+from proc_journal import (install, start_cmd, get_timeline, Timeline, STARTING, same_terminal, is_kill, is_tree,
+                          finds, shows_tty, counts_own, is_exactly, runs, written_to, normalize_text,
+                          session_files, session_prepare_cmd, session_cmd)
+```
+
+| Function | Returns / does |
+|----------|----------------|
+| `install(ns, machine, user, step=1)` | in a state (`initial`): the journal program (`/usr/local/sbin/sre-proc-journal`, stdlib Python) and the hook (`/etc/sre-proc-hook.bash`, sourced by `/etc/bash.bashrc`), the directory `/var/lib/sre-proc` with the command log owned by *user*; on *step* + 1 the journal started as root by `start_cmd(user)` (`setsid -f`, output to `/dev/null`; one instance per file, a second start is a no-op) |
+| the journal | every 0.2 s the processes of *user* in `/proc`, as JSON lines in `journal.jsonl`: `new` once seen by two scans (pid, start time from the kernel, ppid, pgid, sid, `pts/N`, `fg` = in the foreground group of its terminal, stopped, comm, argv), `chg` when ppid, terminal, argv or the stopped state change, `end` (a zombie counts as gone) |
+| the command log | a `PROMPT_COMMAND` function of the interactive shells of the accounts of uid ≥ 1000 that may write the log: one line per command typed, written at the next prompt (`EPOCHREALTIME`, `$$`, `$PPID`, the terminal, `$?`, the text); `HISTCONTROL` / `HISTIGNORE` emptied at each prompt and `HISTFILE` emptied, so that a repeated command or one starting with a space is logged and the first prompt logs nothing |
+| `get_timeline(grade, machine)` / `Timeline.from_output(text)` | one test (`journal_cmd()`), its output in the archive: `procs` (`Proc`: `program`, `alive_at(t)`, `ppid_at(t)`, `tty_at(t)`, `option('-name')`, `stops()`), `commands` (`Command`: `t`, `shell`, `tty`, `status`, `text`); `xterms(name)` (`-name`, else `-T` / `-title`), `shells_of(xterm)`, `owner_of_tty(tty, t)` (the pseudo-terminal numbers are reused: time-aware), `terminal_at(tty, t)` / `terminal_of(proc)` / `command_terminal(cmd)` (an xterm, `STARTING` for another terminal, `None` without one), `started_by_shell_of(proc, terminal)`, `commands_in([terminals])`, `parent(proc)`, `died_near(proc, t)` (an end within 3 s around the prompt of a command) |
+| `is_kill`, `is_tree`, `finds(text, name)`, `shows_tty(text, *names)`, `counts_own(text, user)`, `is_exactly(text, *words)`, `runs(text, *programs)`, `written_to(text)` | families of commands read from a command line (`shlex` words, simple commands split at `|`, `;`, `&&`, `&`; a small parser of the ps options, BSD letters included): kill / pkill / killall / xkill; pstree or ps with `--forest`, `f`, `-H`; a command showing the PID of a program; a ps showing the TTY column; a count of the user's processes; the pseudo-terminals written to (`> /dev/pts/N`, `tee`, `write user pts/N`) |
+| `session_files(name, {terminal: script})`, `session_prepare_cmd(name, user)`, `session_cmd(name, user, timeout)` | the solution states: real interactive shells of *user* (the session's own one in a pseudo-terminal started by `runuser`, as Connect does; xterms started from it with `-e bash --rcfile <dir>/<key>.rc -i`), each rcfile starting with `SESSION_PRELUDE`: `__sre_type 'cmd'` (history, run by the shell with job control, logged by the hook), `__sre_wait`, `__sre_mark` / `__sre_await` (marker files), `__sre_ctrl_z SECONDS` (SIGTSTP to the foreground group of the terminal), `__sre_fail`; `session_cmd` waits for the marker `done` |
+
+The forms of such a lab only ask questions with fixed answers: the cheat answers are computed by `grade()` before
+any test runs, so a live value (a PID, a `pts/N`) cannot be one; a live value is graded from the timeline. The
+solution states start X programs and need the display of the project. Example: the processes and terminals lab, `lab/_DRAFT_IUT/processes-terminals` (private).
+
+### nmap helpers (from `/opt/sre/lib/nmap_scan.py` and `/opt/sre/lib/asset_service.py`)
+
+```python
+from nmap_scan import (nmap_cmd, run_nmap, read_xml_file, xml_file_cmd, parse_nmap_xml, host_of, hosts_up,
+                       is_host_discovery, scanned_ports, covers_ports, port_info, port_state, open_ports,
+                       script_of, host_script, ssh_algorithms, weak_ssh_algorithms, ssh_auth_methods,
+                       tls_versions, tls_least_strength, http_server_header)
+```
+
+nmap is in every Debian 13 image. The grader scans with nmap itself and reads its XML output (`-oX -`); the same
+parser reads the XML files the students save with `-oX` / `-oA`.
+
+| Function | Returns |
+|----------|---------|
+| `nmap_cmd(targets, ports=None, udp=False, scripts=(), script_args=None, extra='', timing=4, retries=1, host_timeout='90s', discovery=False)` | an nmap command line: `-n -Pn` (unless `discovery=True`), `-sU` for UDP, explicit ports, `--script` / `--script-args`, XML on standard output, standard error discarded. Several of them run concurrently in one test with `tcp.parallel_cmd()` (read back with `tc.section_text()`) |
+| `run_nmap(grade, m, targets, ports, step=, timeout=, **kw)` / `read_xml_file(grade, m, path)` + `xml_file_cmd(path)` | the scan run on a machine, or a student's file (`head -c`, a size cap), parsed |
+| `parse_nmap_xml(text)` | `None` for an empty, oversized or non-nmap text, or one declaring entities (a student's file is parsed as root); a document cut by an interrupted scan is read up to its last complete host. Otherwise `{'args', 'start', 'end', 'version', 'finished', 'scaninfo': [{type, protocol, numservices, services}], 'hosts': {address: {'status', 'reason', 'hostnames', 'ports': {(proto, port): {'state', 'reason', 'service', 'scripts'}}, 'extraports', 'scripts'}}}`; a script is `{'id', 'output', 'data'}`, `data` its `<elem>` / `<table>` tree (dict for keyed children, list otherwise) |
+| `hosts_up(run)`, `is_host_discovery(run)` | the addresses up; a discovery alone (`-sn`: no `<scaninfo>`, no port) |
+| `scanned_ports(run, proto)` / `covers_ports(run, ports, proto)` | the ports the scan covered (`-p-` = 1-65535) |
+| `port_state(run, address, port, proto='tcp')` | the state of a listed port, else the `extraports` state of a covered port, else `None`; `open_ports`, `port_info` (its `service`: `product`, `version`, `method` = `probed` after `-sV`) |
+| `script_of(run, address, port, id, proto)` / `host_script(run, address, id)` | one script result |
+| `ssh_algorithms(script)` + `weak_ssh_algorithms(algos)` | `ssh2-enum-algos` by category; the weak ones: SHA-1 key exchanges, CBC / 3DES / RC4 / Blowfish / CAST ciphers, SHA-1 / MD5 / RIPEMD MACs, `ssh-rsa` / DSA host keys |
+| `ssh_auth_methods(script)` | `ssh-auth-methods` (`--script-args ssh.user=...`): `['publickey', 'password', ...]` |
+| `tls_versions(script)` / `tls_least_strength(script)` | `ssl-enum-ciphers`: `['TLSv1.2', 'TLSv1.3']`, the `least strength` grade (`A` ... `F`) |
+| `http_server_header(script)` | `http-server-header`: the `Server` value |
+
+`lib/asset_service.py` is a stdlib TCP line service (greeting `SRE-ASSET 1.2 ready`, `INVENTORY` →
+`asset=…;serial=…;owner=…`, `HELP`, `QUIT`), detached by itself, with `--lifetime` (a grader starts a fresh
+instance with a new serial at every evaluation and runs the students' NSE script against it).
+
+The image `sysreseval/scan13` (`images/scan13/Dockerfile`, init13 + vsftpd, openbsd-inetd + inetutils-telnetd,
+snmpd + snmp, redis-server + redis-tools, tftpd-hpa, ndiff, xsltproc; nothing starts by itself) holds the legacy
+services a scan finds and a hardening closes. Verified on Debian 13 (nmap 7.95, s17, 2026-11-23): Kathara sets
+`net.ipv4.icmp_ratelimit = 0` in its containers, so a UDP scan of 100 ports takes about a second in a lab (about
+100 s against an ordinary Linux host); a TFTP server answers from another port, so nmap reports a running
+tftpd `open|filtered` (and `closed` once stopped); nmap's SNMP probe is an SNMPv3 discovery, so UDP 161 is
+`open` whatever the communities; `rsync-list-modules` fails against rsync 3.4 ("your client omitted the digest
+name list", printed with `-d` only); `snmp-brute` stores the community it finds and `snmp-sysdescr` of the same
+run uses it (`--script-args creds.snmp=:COMMUNITY` otherwise; the old `snmpcommunity` argument is ignored);
+`ssl-enum-ciphers` against nginx 1.30 / OpenSSL 3.5 with `ALL:@SECLEVEL=0` lists TLS 1.0 to 1.3 and anonymous ECDH
+suites (`least strength: F`); OpenSSH 10.0 still accepts `diffie-hellman-group1-sha1` / `group14-sha1`,
+`aes128-cbc`, `3des-cbc`, `hmac-md5` and `ssh-rsa` when added with `+`, and keeps `hmac-sha1` in its default
+MACs; vsftpd needs `seccomp_sandbox=NO`, `isolate=NO`, `isolate_network=NO` in an unprivileged container; Debian's
+inetutils-telnetd leaves its `inetd.conf` line disabled (`#<off>#`, through `tcpd`, not installed) and `-sV`
+names the service `telnet` without a product (the probes take about 45 s). Example:
+`lab/sre/_DRAFT_misc/scan-hardening.py`.
+
+### SDN helpers (from `/opt/sre/lib/sdn.py`)
+
+```python
+from sdn import (ovs_start_cmd, ovs_bridge_cmd, osken_start_cmd, rest_cmd, get_ovs_state, parse_ovs_state,
+                 get_flows, parse_flows, table_miss, get_trace, trace_flow, parse_trace, get_meters, parse_meters,
+                 parse_ofctl_show, normalize_dpid, normalize_decimal_dpid)
+# Open vSwitch without controller (VLANs, bonds, tunnels, conntrack, mirrors, QoS)
+from sdn import (ovs_bond_cmd, ovs_tunnel_cmd, ovs_internal_port_cmd, ovs_mirror_cmd, ovs_policing_cmd,
+                 ovs_qos_cmd, OVS_TABLES_FULL, get_bond_show, parse_bond_show, get_lacp_show, parse_lacp_show,
+                 get_conntrack, parse_conntrack, capture_start_cmd, capture_read_cmd, count_icmp_echo)
+# groups, pipelines, TLS (the SDN 2 lab)
+from sdn import get_groups, parse_groups, groups_cmd, get_ssl, parse_get_ssl
+```
+
+The switches and controllers run the image `sysreseval/netdev13` (`images/netdev13/Dockerfile`, base13 + FRR, Open
+vSwitch 3.5, OS-Ken 3.0...) with `'weight': 1` (no FRR runs). OS-Ken 3 (the OpenStack fork of Ryu packaged by Debian) no longer ships Ryu's sample applications:
+the image adds `os_ken.app.simple_switch_13` (a reactive learning switch) and `os_ken.app.ofctl_rest` (Ryu's REST
+API: `/stats/switches`, `/stats/flow/<dpid>`, `/stats/flowentry/add`, `/stats/meterentry/add`... plus
+`/stats/errors/<dpid>`, the last OpenFlow ERROR messages of a switch), written again on `os_ken.lib.ofctl_v1_3`.
+
+| Function | Returns |
+|----------|---------|
+| `ovs_start_cmd()` | starts `ovsdb-server` and `ovs-vswitchd` (`ovs-ctl`) after `ovs-dpctl show`, whose request for the datapath's generic netlink family makes the kernel load the module `openvswitch` (a container cannot load it), then waits for `ovs-vsctl` |
+| `ovs_bridge_cmd(br, [(iface, ofport or None)], protocols=, fail_mode=, dpid=, controller=, tags=)` | one `ovs-vsctl` transaction: the bridge and its settings first (a secure bridge never switches by itself), then the ports with `ofport_request` and access tags |
+| `osken_start_cmd([apps], env=)` / `rest_cmd(controller, 'flowentry/add', body)` | `osken-manager` in the background, waiting for the OpenFlow port; a `curl` call of the REST API (POST with a JSON body, GET without) |
+| `get_ovs_state(grade, m)` / `parse_ovs_state(text)` | `ovs-vsctl --format=json list Bridge / Port / Interface / Controller` → `OvsState` (`running`, `bridges`, `interfaces`; `bridge()`, `bridge_of(iface)`, `port_of(iface)`, `ofport(iface)`); `OvsBridge` (`datapath_id`, `dpid`, `fail_mode`, `protocols`, `ports` with `tag` / `trunks`, `controllers` with `target` / `is_connected`) |
+| `get_flows(grade, m, br)` / `parse_flows(text)` | `ovs-ofctl -O OpenFlow13 --no-names dump-flows` → `Flow` (`table`, `priority` 32768 when absent, `cookie`, `match` as printed, `fields()` with OpenFlow 1.3 names, `actions`, `outputs()`, `meter_ids()`, `n_packets`, timeouts, `is_table_miss`); `table_miss(flows)` |
+| `get_trace(grade, m, br, trace_flow(in_port=, proto=, eth_src=, eth_dst=, ip_src=, ip_dst=, dport=))` | `ovs-appctl ofproto/trace` → `Trace` (`dropped`, `forwarded`, the last `Datapath actions:`): what a switch does of a packet, whatever the hosts filter |
+| `get_meters(grade, m, br)` / `parse_meters(text)`, `parse_ofctl_show(text)` | `dump-meters` → `{id: Meter(flags, bands)}`; `show` → `{'dpid', 'ports': {name: number}}` |
+| `normalize_dpid(answer)` / `normalize_decimal_dpid(answer)` | a datapath ID typed in hexadecimal (`00000000000000a1`, `0xa1`, with colons) / in decimal (the form of the REST API) |
+| `ovs_bond_cmd(br, bond, ifaces, bond_mode=, lacp=, lacp_time=, other_config=)`, `ovs_tunnel_cmd(br, port, 'vxlan', remote_ip, key, tag=)`, `ovs_internal_port_cmd(br, port, tag=)` | one `ovs-vsctl` transaction each (`--may-exist`: a state can be applied again) |
+| `ovs_mirror_cmd(br, name, [ports], output_port)`, `ovs_policing_cmd(iface, kbps, burst_kb)`, `ovs_qos_cmd(port, max_bps, {queue: max_bps})` | a mirror replacing the mirrors of the bridge; `ingress_policing_rate` / `burst` (kbit/s, kbit); a `linux-htb` QoS and its queues (bit/s) |
+| `get_ovs_state(grade, m, tables=OVS_TABLES_FULL)` | the four tables plus Mirror, QoS and Queue: `OvsBridge.mirrors` (`OvsMirror`: `select_src_ports` / `select_dst_ports` / `output_port` as port names, `select_all`), `OvsPort.qos` (`OvsQos`: `type`, `other_config`, `queues` → `OvsQueue.other_config`); in any case `OvsPort.bond_mode` / `lacp` / `other_config`, `OvsInterface.options` (`remote_ip`, `key`) / `ingress_policing_rate` / `burst` / `mtu` / `status`, `OvsState.ports_of_type('vxlan')`. The default tables keep the command of the SDN lab unchanged |
+| `get_bond_show(grade, m)` / `get_lacp_show(grade, m)` | `ovs-appctl bond/show` → `{bond: BondStatus(bond_mode, lacp_status, members, enabled_members())}`; `lacp/show` → `{bond: LacpStatus(status, negotiated, sys_id, lacp_time, members: LacpMember(states, aggregated, partner_sys_id...))}` |
+| `get_conntrack(grade, m)` / `parse_conntrack(text)` | `ovs-appctl dpctl/dump-conntrack` → `ConnEntry(proto, orig, reply, state, zone)`, `matches(src=, dst=, dport=, sport=)` |
+| `trace_flow(..., sport=, tcp_flags=0x012)`, `get_trace(..., ct_next=['trk,new'])` | the exact TCP flags of a traced segment; the state the connection tracking gives the packet after each `ct()` (`--ct-next`): the last `Datapath actions:` line is still the verdict |
+| `capture_start_cmd(name, iface, bpf)` / `capture_read_cmd(name, bpf)`, `count_icmp_echo(text, a, b)` | a background `tcpdump -U -w` started in one step of the evaluation and read in a later one (the steps run one after the other, the machines of a step at the same time) |
+| `get_groups(grade, m, br)` / `parse_groups(text)` | `ovs-ofctl -O OpenFlow13 --no-names dump-groups` → `{group_id: Group(type, buckets)}`, `type` `all` / `select` / `indirect` / `fast_failover` (OVS prints `ff`), `Bucket(actions, watch_port, weight, bucket_id)` with `outputs()` |
+| `Flow.goto_tables()` / `Flow.groups()`, `Trace.outputs()` / `Trace.buckets()` | the targets of `goto_table:N` / `group:N`; the OpenFlow ports of the `output:N` a trace went through (its `Datapath actions:` line names datapath ports) and the buckets it chose (`-> using bucket N`) |
+| `get_ssl(grade, m)` / `parse_get_ssl(text)` | `ovs-vsctl get-ssl` → `SslConfig(private_key, certificate, ca_cert, bootstrap)`, `configured` when the three files are set |
+
+Verified on Debian 13 (s17, 2026-11-24): the kernel datapath works in a non-privileged Kathara container (caps
+`NET_ADMIN`, `SYS_ADMIN`...) and on its VDE interfaces, one `ovs-system` datapath per network namespace; `ovs-ctl`
+only warns (`nice: cannot set niceness`); OVS meters are enforced by the kernel datapath (`meter(0)` in `ovs-dpctl
+dump-flows`) and a meter without `burst_size` gets a bucket of one second of traffic: a 3 s UDP test at 1.27 times
+the rate loses nothing, so measure with three times the rate (≤ 1.33 times the rate received in 3 s);
+`ofproto/trace` refuses `tp_src` / `tp_dst` after `udp` (`prerequisites not met`) while `add-flow` takes them:
+`udp_dst` / `tcp_dst` work in both; a flow refused by the switch (`ipv4_dst` without `eth_type`) makes the REST call
+succeed and comes back as an ERROR (`OFPBMC_BAD_PREREQ`); `osken-manager` also listens on 6633. Example:
+`lab/sre/_DRAFT_misc/sdn1.py`.
+
+Verified for Open vSwitch without controller (s17, 2026-11-25, `netdev13:1.36`): a tunnel port takes a `tag`
+like any port (VLAN local ↔ VNI without any flow), the kernel loads `vxlan` and `geneve` by itself (OVS creates
+`vxlan_sys_4789` / `genev_sys_6081` in the container); an oversized frame sent into a VXLAN tunnel gets back an ICMP
+*fragmentation needed* (PMTU 1450 cached by the host, flushed by `vxlan.df_ping_cmd`), and only the side whose
+underlay MTU is too small fails: a DF ping tests the egress of the sender's hypervisor (the replies carry no DF);
+`ct()` works in a container network namespace, `dpctl/dump-conntrack` shows its entries (a TCP connection stays two
+minutes in TIME_WAIT: grade the connection of the evaluation's own request, by its source port),
+`ofproto/trace ... --ct-next trk,new` simulates the state and refuses `tcp_flags=+syn+ack` (exact flags only);
+LACP between two OVS bonds negotiates over VDE links, and a `lacp=active` bond without partner keeps its members
+disabled (two unbonded links facing it make no loop); `ingress_policing_rate` (a `tc` police filter) and a
+`linux-htb` queue limit a 3 s UDP iperf3 to 1.01 and 0.97 times their rates; with `tag` and `trunks` and no
+`vlan_mode` the port is an access port (`ignoring trunks in favor of implicit vlan` in the log). Example:
+`lab/sre/_DRAFT_misc/openvswitch.py`.
+
+Verified for groups, remote management and controller applications (s13, 2026-11-28, `netdev13:1.36`):
+`ovs-vsctl --db=tcp:<switch>:6640` from a machine running no Open vSwitch daemon creates a bridge, its ports
+(`ofport_request`) and a passive controller `ptcp:P` in one transaction once the switch has `set-manager
+ptcp:6640:<address>`, and `ovs-ofctl -O OpenFlow13 ... tcp:<switch>:P` then programs the bridge (a passive
+controller row stays `is_connected: false` without a client); a `select` group spreads separate connections by
+a symmetric L4 hash (`hash(sym_l4(0)),recirc` in the datapath: 12 connections to a virtual IP rewritten by two
+buckets went 7 / 5) and keeps a connection on its bucket; a `fast_failover` group switches over as soon as `ip
+link set ethX down` runs in the switch's container (`config: PORT_DOWN`, `state: LINK_DOWN`, no ping lost), and
+`ofproto/trace` names the bucket (`-> bucket 0: not live due to port 31`, `-> using bucket 1`); `osken-manager`
+loads an application from a file path (`osken-manager /root/apps/app.py`); OS-Ken 3.0.1 builds its TLS server
+with `ssl.SSLContext` (works on Python 3.13), `--ctl-privkey` / `--ctl-cert` turn both its ports (6653, 6633) into
+TLS and `--ca-certs` makes it require the switch's certificate; certificates made by `ovs-pki` or by `lib/tls.py`
+(`generate_server_cert_pem` for the controller, `generate_client_cert_pem` for the switch) connect a switch
+configured by `ovs-vsctl set-ssl` + `ssl:` target. An `ingress_policing_rate` of 2 Mbit/s on two links between two
+switches keeps a loop of FLOOD entries small (one looping ARP: about 3000 packets per second per port). The
+commands of one machine at one step run one after the other: `server_echo_helpers.get_http_echo_burst()` sends
+*count* requests at once (one command), where *count* `get_http_echo()` would wait for each timeout in turn.
+Examples: `lab/sre/_DRAFT_misc/sdn1.py`, `lab/sre/_DRAFT_misc/sdn2.py`.
+
+### SD-WAN helpers (from `/opt/sre/lib/sdwan.py` and `/opt/sre/lib/sdwan_agent.py`)
+
+```python
+from sdwan import (counter_ruleset, get_counters, parse_counters, tunnel_delta, carried_by, probe_cmd,
+                   install_agent, get_agent_status, parse_agent_status, brownout_cmd, restore_cmd, policy_json)
+```
+
+Which transport carried which application? A hub that terminates the tunnels of the branches sees their
+**decrypted** inner packets: `counter_ruleset({host: address}, ef_port)` is an nftables table of its own (`inet
+sre_count`, hook prerouting priority raw) with one counting rule per (branch host, tunnel `wg-mpls` / `wg-inet`,
+probe) whose comment is `host|tunnel|app`. The grader reads the counters (`get_counters`, one `host|tunnel|app
+packets` line each through jq), has the branch hosts send a burst (`probe_cmd(app, dst)`: hping3, 20 packets 10 ms
+apart; `sip` UDP 5060, `ef` UDP with `-o b8`, `udp` the same unmarked, `erp` / `bulk` / `web` TCP SYN to 8443 / 873
+/ 80, `icmp`), reads them again and compares the tunnels: `carried_by(tunnel_delta(before, after, host, app),
+'mpls')` (at least 75 % of the burst on that tunnel, at most 3 packets on the other). Keepalives, BGP, BFD and
+probes of any agent are never counted.
+
+`sdwan_agent.py` is a small SD-WAN edge agent (stdlib, installed by `install_agent(ns, m, controller, site)` as
+`/usr/local/sbin/sdwan-agent`, configuration `/etc/sdwan-agent.conf`, commands `start` / `stop` / `status
+[--json]` / `run` / `check FILE`): it pulls `<controller>/<site>.json` every 5 s (`validate_policy`: `version`,
+`paths` = device + probe address, `sla_classes` = `max_latency_ms` / `max_loss_pct` / `max_jitter_ms`,
+`applications` = `name`, `match` (`proto`, `dports` with ranges `"a-b"`, `dscp` number or name, `dst`),
+`sla_class`, ordered `paths`; an invalid document is refused and the previous policy stays), pings each path
+every second (window of 5), picks for each application the first path that meets its SLA (else the alive path
+with the lowest latency), leaves a failing path at once and comes back after `hold_down_s` (5 s), and programs
+the kernel itself: table `inet sdwan` (one `meta mark set 0x10N accept` per application), `ip rule fwmark 0x10N
+lookup 20N` (priorities 2000 + N), table `20N` = `default dev <tunnel>`.
+
+Verified on Debian 13 (s17, 2026-11-24, FRR 10.3): `wg-quick` with `Table = off` and `AllowedIPs = 0.0.0.0/0`
+works in a non-privileged container (no `src_valid_mark` sysctl without routes); hping3 reads the TOS in
+hexadecimal without `0x` (`-o b8` is EF; `184` and `0xb8` are not); a TCP probe to an open port is counted twice
+(the SYN, then the RST of the host after the SYN-ACK); with `bgp listen range` + `neighbor PG bfd`, BFD bringing a
+session down deletes the dynamic neighbour **and its BFD session**: the edge, whose BGP waits for BFD to come back
+up, stays `Idle` for good; a static neighbour with `bfd` stays `Idle` while its BFD session never came up (an edge
+without BFD); hence the lab's hub: static neighbours **without** `bfd`, BFD peers of their own in the `bfd` node,
+and the return traffic sent through the tunnel its last packet came in on (`ct mark` per tunnel, a table per
+tunnel). FRR's best path carries its `selectionReason` (`AS Path`, `Local Pref`, `Older Path`...): a preference
+is graded only when the reason is a policy, not a tie-break. Docker's embedded DNS leaves a `table ip nat` in
+every container: a lab table must not be named `ip nat` if it is deleted and re-created. Example:
+`lab/sre/_DRAFT_misc/sdwan.py`.
 
 ### Network inspection helpers (from `/opt/sre/lib/net_config.py`)
 
@@ -1867,6 +2610,29 @@ from ssh import (check_ssh_key, eval_ssh_public_key_in_authorized_keys,
 | `eval_ssh_connection_with_ssh_agent(grade, machine_name, username, key_on_host, password=None, step=1)` | `bool` | Read `/var/log/.ssh_monitor.log` (written by `add_ssh_monitor_agent`); return `True` if `username` logged in using an agent carrying `key_on_host`. |
 | `eval_synchronized_file(grade, machine_list, filename, step=1)` | `tuple[bool, str]` | Return `(True, content)` if `filename` has identical content and mtime on every machine in `machine_list`; `(False, '')` otherwise. |
 
+Keys, configurations, certificates and logins (written for `lab/sre/ssh2.py`; one command per
+reader, the parsing done in Python, so that the commands are the same on every pass of `grade()`):
+
+```python
+from ssh import (generate_ed25519_keypair, public_key_fingerprint, public_key_blob,
+                 get_key_fingerprint, parse_key_fingerprint,
+                 get_ssh_client_config, get_sshd_config, config_value, parse_ssh_config_dump,
+                 get_ssh_certificate, parse_ssh_certificate, parse_keyscan_certificates,
+                 parse_accepted_logins, parse_ss_listeners, ssh_listener_cmd)
+```
+
+| Function | Returns | Description |
+|----------|---------|-------------|
+| `generate_ed25519_keypair(comment='')` | `(private, public)` | A new Ed25519 pair made in Python (`cryptography`): the OpenSSH private key, unencrypted, and the public line `ssh-ed25519 AAAA… [comment]`. For `Data.generate()`: the states write the pair to the machines. |
+| `public_key_fingerprint(line)` / `public_key_blob(line)` | `str` | `SHA256:…` as `ssh-keygen -l` prints it / the base64 field of a key or certificate line (`''` when there is none). |
+| `get_key_fingerprint(grade, machine, path, step=1)` | `KeyFingerprint \| None` | `ssh-keygen -l -f path`: `bits`, `fingerprint`, `comment`, `key_type` (`ED25519`, `RSA`…). |
+| `get_ssh_client_config(grade, machine, user, host, step=1)` | `dict[str, list[str]]` | `ssh -G host` run by `user` (`su -`): the effective client configuration, without connecting (`{}` when ssh refuses the configuration). `config_value(values, key, default)` gives the first value. |
+| `get_sshd_config(grade, machine, connection=None, step=1)` | `SshdConfig` | `sshd -T` (`-C user=…,host=…,addr=…` with *connection*, so that the `Match` blocks are evaluated): `values`, `get(key)`, `valid`, `running` (the process of `/run/sshd.pid`), `stale` (the configuration files newer than the pid file: written after sshd started or was reloaded), `applied` (valid, running, nothing stale). |
+| `get_ssh_certificate(grade, machine, path, step=1)` | `SshCertificate \| None` | `ssh-keygen -L -f path` with the clock of the machine: `kind` (`user` / `host`), `public_key` and `ca` fingerprints, `key_id`, `serial`, `valid_from` / `valid_to` (None when open), `principals`, `critical_options`, `extensions`, `valid_at()`, `lifetime_seconds`, `seconds_left()` (what is left of the validity at the clock of the machine: a start set in the past does not count; None when open or without a clock). |
+| `parse_keyscan_certificates(output)` | `list[str]` | The blobs of the host certificates printed by `ssh-keyscan -c` (compare with `public_key_blob()` of the certificate file). |
+| `parse_accepted_logins(auth_log)` | `list[AcceptedLogin]` | Every `Accepted <method> for <user> from <ip> port <n> ssh2[: <key>]` line: `user`, `method`, `source`, `port`, `key`, `session` (the next line opens the PAM session), `certificate`, `key_fingerprint`, `ca_fingerprint`, `cert_id`. |
+| `parse_ss_listeners(output)` with `ssh_listener_cmd()` | `list[Listener]` | The listening TCP sockets of `ss -Hltne`: `address`, `port`, `uid` (the owner; `ss -p` cannot name the processes of another user in a container without `CAP_SYS_PTRACE`), `processes` when known. |
+
 ### Packet capture helpers (from `/opt/sre/lib/pcap_gen.py`)
 
 Used in `@sre_state` methods (state setup):
@@ -1960,6 +2726,8 @@ Declare these at the top level of `srelab.py` to customize behavior. They are re
 | Attribute | Type | Default | Description |
 |-----------|------|---------|-------------|
 | `ipv6` | `bool` | `params.default_ipv6` (`None`: Kathara's own setting, off) | If `True`, IPv6 is enabled in every machine (`disable_ipv6=0`, forwarding and `accept_ra=0` set by Kathara); `Machine(ipv6=...)` overrides it per machine. The effective value is written to the `lab.conf` of `sre export`. See [IPv6 labs](#ipv6-labs) |
+| `container_engines` | tuple of names | every engine | The container engines the lab accepts, among `"kathara"` (Docker on the host), `"podman"` and `"kathara-kvm"` (Docker in a virtual machine of the host): `("kathara", "kathara-kvm")` for a lab that needs a machine whose root is root for a kernel (a kernel NFS server, an eBPF program), `("podman",)`, or any other choice. A project of the lab is started with the first engine of the host that is in the list, and refused on a host that allows none of them (see [Both engines on one host](installation.md#podman-engine-rootless-containers)). `sre check` refuses a value that is not a list of engines. Run `sre make-titles` on the directory afterwards: it stores the engines of the labs that restrict them under `"@engines"` of `titles.json`, which is what the web site places a project by. |
+| `disable_local_run` | `bool` | `False` | If `True`, students start the lab **from the web site only**: at a workstation `sre start` refuses it to a student (the lab is greyed in the *Open project* dialog of the GUI), and `sre restore` too. Instructors of the host, privileged callers, the web site and the labs of an exam are not concerned. See [A lab started from the web site only](#a-lab-started-from-the-web-site-only) |
 | `lab_weight` | number | the sum of the weights of the machines | The weight of the lab in the load of a pool host (see [The weight of a lab](#the-weight-of-a-lab)): set it when the machines depend on the flavor (the weight of the largest one), or when the lab cannot be built without Docker |
 | `default_image` | `str` | `params.default_docker_image` | Image of the machines whose spec has no `image` (e.g. `sre_docker_image("base12")`), so that a lab keeps its image when the default of SRE changes. `scripts/keep-images-debian12 [-r] <file_or_dir>...` adds `default_image = sre_docker_image("base12")` to every lab file that does not set it, and replaces the former names `sre_docker_image("init")` / `("base")` and `sre_docker_image()` with `init12` / `base12` |
 
@@ -1970,7 +2738,8 @@ Declare these at the top level of `srelab.py` to customize behavior. They are re
 | `shared_path` | `bool` | `False` | Create `/home/sre/{running_lab_name}/` (mode `0o777`) and bind-mount it into each container for file exchange between host and containers |
 | `export_kathara_project` | `bool` | `True` | If `False`, disable **File → Export Kathara Project** in the GUI and refuse `sre export` for this lab. The exported project never holds the `hidden` machines; when one of them is part of the network the students work on (a router they do not see), the exported lab lacks it |
 | `export_schema_pdf` | `bool` | `True` | If `False`, disable **File → Export Schema to PDF** in the GUI: the drawing of the *Schema* tab (the visible machines only, with the tab's lines / spacing / order / icons settings) written to a PDF by graphviz. See [Exporting a project](gui.md#exporting-a-project) |
-| `allow_save_restore` | `bool` | `False` | If `True`, students may save a running project to a file (**File → Save Project**, `sre save`) and restore it later as a new instance (**File → Restore Project**, `sre restore`). The save file holds `data.json` and `.private/files` — in clear unless `save_key` is set — so enable it only for labs whose `Data` holds nothing the student must not read, or set `save_key` |
+| `allow_save_restore` | `bool` | `False` | If `True`, students may save a running project to a file (**File → Save Project**, `sre save`) and restore it later as a new instance (**File → Restore Project**, `sre restore`); on the web site, when it has the saved projects, the project page gets its **Save Project** button and the saves are kept by the pool hosts (see *Saved projects* in [Web front-end](web.md)). Both lab pickers mark such a lab with the word *save* when their **Details** button is pressed, once `sre make-titles` has been run on its directory (see *The details of a lab* above). The save file holds `data.json` and `.private/files` — in clear unless `save_key` is set — so enable it only for labs whose `Data` holds nothing the student must not read, or set `save_key`. Without `save_key` the student may also **change** them before restoring: the restored project is built from that `Data` and those host files. A lab that uses them in what it does on the host (`host_cmd()`, `host_callback()`, `cp_from_host()` of a file of its host directory, `test_host()`) must therefore set `save_key`: `sre check` refuses it otherwise |
+| `allow_local_save_restore` | `bool` | `True` | Only read with `allow_save_restore = True`. If `False`, the lab is saved and restored through the saved projects of the web site only (the web site, and **File → Save Project** / **Restore Project** of the GUI on a workstation that has them: `sre save --store`, `sre restore --store`): a student neither saves it to a file nor restores it from one, so they never hold a save file they could change or pass on. `sre check` then accepts a lab that works on the host without `save_key`. On a workstation without saved projects such a lab is not saved at all. Privileged callers (`sre save -o`, `sre restore <file>` as root) are not concerned |
 | `save_key` | `str` | _(unset)_ | Non-empty secret string. When set, the payload of every save file is encrypted (AES-256-GCM, key derived from `save_key`); only a lab with the same key can restore it, and students cannot restore cleartext files. Keep the lab file unreadable by students |
 
 ### Schema rendering
@@ -2102,7 +2871,7 @@ A lab whose name, or the name of any directory above it, contains `_EXAM_`, `_OL
 
 ### Titles: `sre make-titles` and `titles.json`
 
-The pickers show a lab by its `title` attribute (a string or a `tr()` text) instead of its file name once the titles are materialised: each directory of the tree may hold a `titles.json` mapping the local names of its entries (`"dhcp.py"`, `"tp_ssh"`) to a title, a plain string or a `{lang: text}` dict resolved in the language of the user. `sre make-titles -r /opt/sre/lab` (as root) imports every lab, exam-only ones included, and writes one file per directory; run it again after adding or renaming labs: a rerun keeps the options and the order of an existing file, replaces the titles of the labs found, drops the entries that name nothing on disk any more and appends the new labs by name. A lab without `title` is shown by its file name without `.py`. The title of a running project (the tab, the reports) comes from the lab itself through `info.json`, not from `titles.json`.
+The pickers show a lab by its `title` attribute (a string or a `tr()` text) instead of its file name once the titles are materialised: each directory of the tree may hold a `titles.json` mapping the local names of its entries (`"dhcp.py"`, `"tp_ssh"`) to a title, a plain string or a `{lang: text}` dict resolved in the language of the user. `sre make-titles -r /opt/sre/lab` (as root) imports every lab, exam-only ones included, and writes one file per directory; run it again after adding or renaming labs: a rerun keeps the options and the order of an existing file, replaces the titles of the labs found, drops the entries that name nothing on disk any more and appends the new labs by name. To keep titles written by hand in the file, run it with `-k` (`--keep-titles`): only the entries without a title get the one of their lab, and the computed options are replaced as usual. A lab without `title` is shown by its file name without `.py`. The title of a running project (the tab, the reports) comes from the lab itself through `info.json`, not from `titles.json`.
 
 ### The title of a directory
 
@@ -2121,7 +2890,7 @@ A directory has no title of its own to read, so these titles are written by hand
 
 On the web front-end a project is placed on one host of a pool, and the labs differ a lot: four idle machines for one, more than thirty routers for another. The **weight** of a lab tells the portal, before any project of the lab has run, how much one project loads a host: the sum of the weights of its machines, hidden ones included (they are containers like the others), 1 being one plain idle container. The portal turns it into memory and processors (`[pool] weight_memory_mb` / `weight_cpu` of `web.toml`) and drops it for what the projects of the lab really use once it has measured three of them (*The load of a host* in the web front-end documentation). A weight therefore only needs to be roughly right.
 
-- A machine weighs the `weight` of its spec, else the weight of its image in `image_weights` of `params.py` (keyed by the short name of the image: `routing-frr` for `sysreseval/routing-frr:1.34`), else `default_machine_weight` (1).
+- A machine weighs the `weight` of its spec, else the weight of its image in `image_weights` of `params.py` (keyed by the short name of the image: `netdev13` for `sysreseval/netdev13:1.35`), else `default_machine_weight` (1).
 - `sre check <lab>` prints the weight of every machine and of the lab.
 - `sre make-titles` computes the weight of every lab it can build (without Docker, as `sre check` does) and stores them in the `titles.json` of the directory under the option `"@weights"`; `sre list --with-titles` gives each lab its `weight`. They are computed, never written by hand: every run replaces them, so run the command again when a lab gains machines or `image_weights` changes.
 - The machines of a lab may depend on its `Flavor`: the weight computed is the one of the default flavor. Such a lab says its weight itself with the module attribute `lab_weight`, which wins over the sum (and is also the way out for a lab that cannot be built without Docker):
@@ -2140,6 +2909,84 @@ lab_weight = 13
 }
 ```
 
+### The details of a lab: its languages, save and restore
+
+Both pickers have a **Details** button (the *Open project* dialog of the GUI, the Open page of the web front-end): pressed, it shows beside each lab, in two columns at the right of the tree:
+
+- the **languages** the lab exists in, as codes, the lab's own language first (`fr en`, `fr de en`);
+- the word **save** (« sauvegarde », „Sichern“) on a lab whose projects can be saved and restored (`allow_save_restore = True`), and nothing on the others.
+
+The button is remembered as the user left it, and it is not there while no lab of the list has either detail. (It was the *Languages* button before the second column: a user who had pressed that one finds this one pressed.) Both details are computed by `sre make-titles` into the `titles.json` of the directory, never read from the lab files when the list is shown: a directory without `titles.json` shows none.
+
+**Languages.**
+
+- `sre make-titles` computes the languages of every lab and stores them in the `titles.json` of the directory under the option `"@languages"`; `sre list --with-titles` gives each lab its `languages`. Like the weights they are computed, never written by hand: every run replaces them, so run the command again when a lab is translated into one more language.
+- The first language is the `default_language` of the module (`'en'` when it sets none). The others, by code, are the languages the lab has a text in: those of `_TRANSLATIONS` that hold at least one translation (a table with nothing but `None` or empty texts, the placeholders of the translation tools, is not a language of the lab yet), those of the `title` (translations given inline: `tr("Exemple 1", en="Example 1")`), and those of the `informations` of the `NetScheme` when the lab can be built without Docker. These are the languages the Language menu offers once a project of the lab runs.
+- A language is listed as soon as the lab has a text in it: nothing measures how much of the lab is translated.
+
+```json
+{
+  "@languages": {"dns1.py": ["fr", "en"], "ospf.py": ["fr", "de", "en"]},
+  "dns1.py": "DNS 1",
+  "ospf.py": {"de": "OSPF: dynamisches Routing", "en": "OSPF: dynamic routing", "fr": "OSPF : routage dynamique"}
+}
+```
+
+The title of `dns1.py` is one text for every language, so `titles.json` writes it as a string: only `"@languages"` says the lab exists in French and in English.
+
+**Save and restore.**
+
+- `sre make-titles` stores the labs whose module sets `allow_save_restore = True` under the option `"@save_restore"` of the `titles.json` of the directory, each with `true`; a lab that does not allow it is not listed (never `false`). `sre list --with-titles` gives those labs `"save_restore": true`. Like the weights and the languages it is computed, never written by hand: every run replaces it, so run the command again when a lab starts or stops allowing its projects to be saved.
+- In the GUI the mark is the attribute of the lab alone. A lab that also sets `allow_local_save_restore = False` is marked like the others, although its **Save Project** entry only appears on a workstation that has the saved projects of the web site.
+- On the web site the mark is shown only where saving works: a site with the saved projects (`[saves]` of `web.toml`), to a user with a personal account. Elsewhere (a site without them, an anonymous guest) the portal leaves it out of the list it sends, and a host that tells no language then has no Details button at all.
+
+```json
+{
+  "@languages": {"dhcp.py": ["fr", "de", "en"], "dns1.py": ["fr", "de", "en"]},
+  "@save_restore": {"dhcp.py": true},
+  "dhcp.py": {"de": "DHCP: dynamische Host-Konfiguration", "en": "DHCP (Dynamic Host Configuration Protocol)", "fr": "DHCP (Dynamic Host Configuration Protocol)"},
+  "dns1.py": "DNS 1"
+}
+```
+
+Here the projects of `dhcp.py` can be saved, those of `dns1.py` cannot.
+
+### A lab started from the web site only
+
+A lab that sets the module attribute `disable_local_run = True` (`False` when the lab says nothing) is one students start through the web site, never at a workstation with the GUI:
+
+```python
+disable_local_run = True
+```
+
+**Who is refused.** A student at the host itself, which is what the GUI is: `sre` run in user mode through `sre-wrapper`, by a user who is not one of the instructors of the host. For that caller:
+
+- `sre start` ends with `this lab can only be started from the web site`, before anything is created;
+- `sre restore` ends the same way, from a file as from the saved projects (`--store`): the new project would be one started at the workstation. In the list of the saved projects (**File → Restore Project**) a save of such a lab is greyed, with that reason.
+
+**Who is not concerned.**
+
+- A **privileged caller**: `sre start <lab>` run by root.
+- An **instructor of the host**: a member of `admin_uids` / `admin_gids` of `params.py`, the users allowed the instructors' commands. Their GUI lists and starts the lab like any other.
+- The **web site**: a project started from the portal, by a student or by an instructor, on any host of the pool. The web agent names itself to `sre`, and a student cannot do the same from a workstation: what the environment says is ignored when sudo ran the command.
+- The **labs of an exam**: `sre pre-start-exam` starts the labs `exam.json` lists whatever they say, at a workstation too. Whoever set the exam chose them.
+
+The option is about who **starts** a project, not about where it is used. A project of such a lab that runs on the workstation a student sits at (started from the web site and placed there by the portal, or started by root) shows in their GUI like any other project they may open, with its terminals, its questions and its evaluation.
+
+**In the *Open project* dialog** such a lab stays in the tree, greyed, with *(web site only)* after its title (« site web uniquement », „nur Website“) and a tooltip; it cannot be selected and the arrow keys step over it. The dialog knows it from `sre list --with-titles`, which gives the lab `"disable_local_run": true` in the list of a student at the host, and to nobody else. Like the details above, the list reads it in the `titles.json` of the directory, where `sre make-titles` stores the labs that set the attribute under the option `"@disable_local_run"`, each with `true` (computed at every run, never written by hand):
+
+```json
+{
+  "@disable_local_run": {"kubernetes.py": true},
+  "dns1.py": "DNS 1",
+  "kubernetes.py": "Kubernetes"
+}
+```
+
+So run `sre make-titles` on the directory when a lab starts or stops setting the attribute. Until then, and in a directory without `titles.json`, the lab is listed like the others and refused when the student starts it, with the message above: `sre start` reads the lab itself, and is the rule.
+
+`sre check` says that the lab is started from the web site only, and fails on a value that is neither `True` nor `False` (`sre start` reads the truth of the value: a string, `"False"` too, would disable).
+
 ### The order of a directory: `"@sort"`
 
 Written by hand in the `titles.json` of a directory, the reserved key `"@sort"` chooses the order of the entries of that directory, the same in the GUI and on the web (every key starting with `@` is an option, never an entry):
@@ -2148,9 +2995,9 @@ Written by hand in the `titles.json` of a directory, the reserved key `"@sort"` 
 |-------|----------------------|
 | `"name"` | By file name, byte-wise (capitals first). The default. |
 | `"title"` | By title in the language of the user (the language priority of the GUI, the language of the page on the web): case and accents ignored, numbers compared as numbers so that "TP 2" comes before "TP 10"; an entry without title sorts by its name. |
-| `"manual"` | The entries of the file in their order, then the unlisted ones by name. |
+| `"manual"` | The entries of the file in their order, then the unlisted ones by name. Subtitles may cut the list into groups (see *Groups of a manual order* below). |
 
-In every mode the sub-directories come first, then the labs. A directory without the option takes the one of the nearest ancestor: `/opt/sre/lab/titles.json` sets the whole tree, a sub-directory may override it. A key may also name a sub-directory, with a title (shown instead of the directory name, see above) or `null` (listed for its place in the manual order only); this is the way to order a level that holds directories only, such as the root. An unknown value is ignored; `sre make-titles` warns about it and keeps the file as it is.
+In every mode the sub-directories come first, then the labs (inside each group, when a manual order has subtitles). A directory without the option takes the one of the nearest ancestor: `/opt/sre/lab/titles.json` sets the whole tree, a sub-directory may override it. A key may also name a sub-directory, with a title (shown instead of the directory name, see above) or `null` (listed for its place in the manual order only); this is the way to order a level that holds directories only, such as the root. An unknown value is ignored; `sre make-titles` warns about it and keeps the file as it is.
 
 ```json
 {
@@ -2163,6 +3010,33 @@ In every mode the sub-directories come first, then the labs. A directory without
 ```
 
 What the pickers receive is `sre list --with-titles`: the tree flattened in display order, a directory entry before its content, each entry with its `title`, its `kind` (`dir` / `lab`) and the `sort` mode it is placed by; the front-ends keep that order and only sort the `"title"` mode themselves (see `sre list` and `sre make-titles` in the [CLI reference](cli.md)).
+
+### Groups of a manual order: subtitles
+
+In a directory whose order is `"manual"` (set in its own `titles.json` or taken from an ancestor), subtitles cut the list into groups. A subtitle is a key starting with `@subtitle`, written **among the entries**, at the place where it is shown; its value is its text, a plain string or a `{lang: text}` dict resolved in the language of the user like a title. It heads the entries that follow it in the file, up to the next subtitle:
+
+```json
+{
+  "@sort": "manual",
+  "@subtitle addressing": {"en": "Addressing", "fr": "Adressage"},
+  "dhcp.py":              "DHCP",
+  "dns1.py":              "DNS 1",
+  "@subtitle routing":    {"en": "Routing", "fr": "Routage"},
+  "static_routing.py":    {"en": "Static routing", "fr": "Routage statique"},
+  "ospf.py":              "OSPF"
+}
+```
+
+Both pickers then show a row *Addressing* above the DHCP lab and a row *Routing* above the static routing lab. A subtitle is a row of text only: it cannot be selected, opened or folded, and it changes neither the name nor the path of a lab.
+
+- **Each subtitle needs a key of its own.** JSON allows a key once per file: what follows `@subtitle` is free and only tells the keys apart (`"@subtitle 1"`, `"@subtitle routing"`); it is never shown. Of two subtitles written under the same key, only the last one is read; `sre make-titles` warns about a key written twice.
+- The entries written before the first subtitle form a first group without subtitle.
+- The entries the file does not list come last, by name, as in any manual order: they end the last group. To keep them apart, end the file with a subtitle of their own (`"@subtitle other": "Other labs"`).
+- A directory holding both sub-directories and labs is shown group by group, each group with its sub-directories first, then its labs.
+- A group with nothing to show has no row: a group of exam-only labs does not appear to the students, nor a group whose labs are gone.
+- A subtitle without text (`null`, an empty string) is ignored, and so are the subtitles of a directory whose order is `"name"` or `"title"`: those orders are not the one of the file.
+
+`sre make-titles` keeps each subtitle at its place when it is run again. The labs it adds go to the end of the file, hence into the last group: move their line to the group they belong to.
 
 ### A text for a directory: `README.md`
 

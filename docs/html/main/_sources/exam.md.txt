@@ -89,7 +89,7 @@ See [Exam Reference](exam-reference.md) for how the GUI drives the exam (phase c
 
 ### From the web site
 
-On the workstations of the pool of the [web server](web.md), `exam.json` does not have to be written
+On the workstations of the pool of the [web portal](web.md), `exam.json` does not have to be written
 by hand: the **Exams** page of the instructors programs an exam for chosen machines (and, in the
 same exam or not, for students working through the web site). The agent of each machine writes the
 file a delay before the start, updates it when the instructor grants minutes, ends or edits the
@@ -98,7 +98,12 @@ extra minutes can still be granted —, stopping the exam projects of the machin
 The GUI behaves exactly as described here. Do not run `sre set-exam` / `sre del-exam` on a machine
 the web site manages (the file then carries a `web` key naming the exam); a file set by hand is
 never touched by the web site, which reports the machine as refused. See *On the workstations* in
-the [web server](web.md) chapter.
+the [web portal](web.md) page.
+
+The option of the web agent that closes the local projects of a user who logged out
+(`close_local_projects_on_logout` of `agent.toml`) does nothing while `exam.json` exists, whoever
+wrote it and whatever the phase of the exam, and never closes afterwards a project that was running
+then: the projects of an exam are closed by `sre del-exam`, by the web site, or by hand.
 
 ## Monitoring an exam
 

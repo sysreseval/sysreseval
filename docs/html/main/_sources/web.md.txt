@@ -1,16 +1,26 @@
-# Web server (remote use)
+# Web portal
 
-The web site lets the students work on the labs from a browser, without the Qt interface and
-without a remote desktop: the projects run on a **pool of Docker hosts**, every tab of the
+The web portal lets the students work on the labs from a browser, without the Qt interface and
+without a remote desktop: the projects run on a **pool of hosts** (servers, virtual machines,
+the classroom workstations), whatever their container engine, every tab of the
 graphical interface (Schema, Informations, Machines, Networks, Questions, Evaluation, Terminals,
 Apply Configuration, Log) is rendered in the browser and the terminals go through WebSockets.
 The users log in with an LDAP directory (the portal binds to it, or an Apache reverse proxy in
 front authenticates them), or everybody is anonymous.
 
+The portal and the desktop GUI are two interfaces on the same labs: a site uses one of them, or
+both, the classroom workstations being then the pool of the portal (*A pool of workstations*
+below). The installation of the portal and of its agents is
+[The web portal](installation.md#the-web-portal) in *Installation and Setup*.
+
 Nothing of a lab ever reaches the browser but what a student sees today: the content of
 `info.json` (resolved to the user's language, the instructor texts stripped), the outputs of the
 `sre --user` commands (the schema, the grades of a self-evaluation, the console of a machine).
-The lab files, `data.json`, the hidden machines and the archives stay on the pool hosts.
+The lab files, `data.json`, the hidden machines and the archives stay on the pool hosts (the
+archives are read by the portal itself, for the instructors alone, when the site gives it a
+directory holding them: *The archive files* below). One exception, for the instructors alone
+too: the `data.json` of a debug project is sent to an instructor who opens its *Data* tab
+(*Debug mode* below), and to nobody else.
 
 The instructors get, on top of what a student sees (*Instructors* below):
 
@@ -81,6 +91,10 @@ browser ──HTTPS──► sre-web (the portal) ──HTTP + token──► sr
   though: with `[pool] capacity = "resources"` a host is judged by its free memory and its
   processors against what a project of each lab costs, not by its number of projects (*The load
   of a host* in *A pool of virtual machines*).
+- A lab may be one students start from the web site only (`disable_local_run = True` in the lab
+  file): the GUI of a workstation then greys it and `sre start` refuses it there to a student,
+  while the Open page lists and starts it like any other lab, on any host of the pool (*A lab
+  started from the web site only* in [Lab Authoring](lab-authoring.md)).
 - The lab list of the Open page comes from one host, the one a new project of the user would
   go to (every host of a pool serves the same lab tree; the next candidate is asked when it
   fails), and is kept `labs_cache_ttl` seconds (`60`) per role, since the reserved hosts are
@@ -106,61 +120,20 @@ at with the Qt GUI, the exam file of the host, `PUT` / `DELETE /v1/exam`),
 `allow_connection` of the
 devices, `allow_self_grade`, the
 user-allowed states, the `export_schema_pdf` flag of the lab (the *Export Schema to PDF*
-button). Save, restore and the Kathara export are not offered on the web. An instructor acting on
+button), `allow_save_restore` for the saved projects. A project is saved and restored through
+the *saved projects* only (below: a directory the pool hosts share; no save file ever goes to
+the browser or comes from it), and the Kathara export is not offered on the web. An instructor acting on
 somebody else's project is served by a **privileged** `sre` (no `--user`, their own login:
 `sre eval` without cooldown nor counter, `sre connect` to every listed device, `sre state`),
 never by a command run as the student; the owner, instructor or not, follows the student path.
 
 ## Installation
 
-### From a checkout
-
-`make venv` installs the Python dependencies (`aiohttp`, `jinja2`, `aiohttp-jinja2`, `ldap3`, and
-`pymysql` for the optional database of the connection log);
-`make xterm` and `make novnc` (run by `make install`) download the terminal library and the
-VNC viewer of the browser into `web/static/vendor/` (checksum-pinned, not committed). `scripts/install.sh` offers to install the
-systemd units `sre-agent.service` and `sre-web.service` (disabled) and the example configuration
-files `agent.toml` and `web.toml` in `/etc/sreweb/` (`params.agent_config_file` /
-`params.web_config_file`; `--config` names another file).
-
-On every pool host: write `/etc/sreweb/agent.toml` (root, mode 0600) with a long random token
-(the example file listens on every interface, `0.0.0.0:8451`: `allowed_clients` and the mutual
-TLS below keep the port to the portal), then `systemctl enable --now sre-agent`.
-The unit starts the agent only when that file exists and `/etc/sreweb/DO_NOT_START_AGENT`
-does not (`ConditionPathExists=`: one image for a whole classroom may ship the unit enabled, the
-hosts without a configuration file, or with the marker, skip it without any failure; checked at
-boot and on `systemctl start` / `restart`), and it does not restart the agent after a
-configuration error (exit status 78, `EX_CONFIG`: a bad `agent.toml`, a missing certificate;
-the message is in the journal, fix the file then `systemctl restart sre-agent`); five failed
-starts within five minutes leave it stopped until the next boot or `systemctl reset-failed`.
-For the Display tab (below), install `tigervnc-standalone-server` and `openbox`, create the
-`sreweb-x11` system user (`scripts/install.sh` offers it) and set `[display] enabled = true`.
-For a whole classroom, `scripts/make-web-hosts.sh` (see *A whole site at once* below) writes
-the tokens, the certificates and the `[[hosts]]` entries from a list of machines.
-
-On the portal host: create the `sre-web` system user (`adduser --system --group --no-create-home
---shell /usr/sbin/nologin sre-web`), write `/etc/sreweb/web.toml` (root:sre-web, mode 0640:
-it holds the cookie secret and the agent tokens; the files it imports likewise), then
-`systemctl enable --now sre-web`. Put a
-reverse proxy doing TLS in front (`scripts/etc/sre-web-nginx.conf` is an nginx example,
-`sre-web-apache.conf` an Apache one that also authenticates the users: the proxy mode below), or
-give the portal its own certificate (`tls_cert` / `tls_key`). The examples give the site a host
-name of its own; *Under a sub-path* below puts it next to other applications of a host name.
-
-### Debian packages
-
-`sysreseval-agent` on every pool host (it depends on `sysreseval` and `sysreseval-web`, whose
-code it shares), `sysreseval-web` on the portal host (it depends on nothing of SysResEval). The
-units are `sysreseval-agent.service` and `sysreseval-web.service`, disabled by default (the
-agent's with the conditions and restart rules above, on `/etc/sysreseval/agent.toml` and
-`/etc/sysreseval/DO_NOT_START_AGENT`); the
-configuration files are `/etc/sysreseval/agent.toml` and `/etc/sysreseval/web.toml` (examples in
-`/usr/share/doc/sysreseval-*/examples/`); the postinst of `sysreseval-web` creates the `sre-web`
-user and protects `web.toml` and `web.d/*.toml` when they exist.
-
-The postinst of `sysreseval-agent` creates the `sreweb-x11` user of the virtual X desktops;
-`tigervnc-standalone-server` and `openbox` are its Recommends (the Display tab is off until
-`[display] enabled = true`).
+The portal and its agents are installed with the rest of SysResEval: see
+[The web portal](installation.md#the-web-portal) in *Installation and Setup*: the guided set-up
+`scripts/install-web.sh`, the installation by hand from a checkout, the Debian packages, the
+certificates of the pool (mutual TLS) and the files of a whole site at once
+(`scripts/make-web-hosts.sh`). Their configuration follows.
 
 ## Configuration
 
@@ -177,7 +150,7 @@ The postinst of `sysreseval-agent` creates the `sreweb-x11` user of the virtual 
 | `terminals_linger` | `120m` | how long a terminal whose last browser left (the page closed or reloaded, another project opened, the network cut) is kept for the browser to come back to it; `0` = it ends at once; the × of a terminal ends it at once in any case |
 | `max_concurrent_starts`, `max_concurrent_evals` | `2`, `2` | concurrent `sre start` / `sre eval` on the host |
 | `lab_list_cache_ttl` | `60` | seconds the output of `sre list` is cached |
-| `state_dir` | `/var/lib/sre/web-agent` | the idle clocks of the projects, kept across restarts |
+| `state_dir` | `/var/lib/sre-agent` | the state files of the projects the agent manages (their idle clock, their display, their exam), kept across restarts: a directory only root changes (*The state directory of the agent* below) |
 | `tls_cert`, `tls_key` | none | the certificate and key of this agent (TLS to the portal) |
 | `tls_ca` | none | the CA a **client certificate** must be signed by: only the portal gets past the handshake (mutual TLS) |
 | `allowed_clients` | `[]` (any) | the addresses or networks the agent answers, e.g. `["10.0.0.1", "10.0.1.0/24"]` |
@@ -186,15 +159,52 @@ The postinst of `sysreseval-agent` creates the `sreweb-x11` user of the virtual 
 | `allow_power_off` | `false` | the portal may power the host off (`POST /v1/power/off`, refused when occupied or with any project) with `power_off_command` (`systemctl poweroff`) |
 | `allow_local_drain` | `false` | the host may ask for its own drain: `sre set-drain` run by root on the host (*A drain asked on the host* below); the default of the host, which the Pool page or `sre-web-tool` changes until its next boot |
 | `allow_power_off_when_disabled` | `false` | a drain powers the host off even while the portal has it disabled: the one asked on the host (`sre set-drain`) and the portal's (`sre-web-tool drain`, *Drain* of the Pool page, then available on a disabled host). A disabled host is otherwise never powered off by the portal (*A drain asked on the host* below). The agent only tells the portal, which applies it; the power off itself still needs `allow_power_off` here and `power = true` on the host in `web.toml` |
+| `close_local_projects_on_logout` | `false` | the projects a user started in the local GUI (`sysreseval`) and left running when they logged out of the host are closed by the agent — a last evaluation, then `sre stop`, both as that user — once the user has been gone for `local_logout_delay`; never during an exam (*The local projects of a user who logged out* below). `false`: such projects run until the machine goes down, as before |
+| `local_logout_delay` | `5m` | how long the user must have been gone (no login session left on the host, no GUI running) before their local projects are closed: the time to log in again after a logout made by mistake; at least `1m` |
 | `restart_command` | none | how the agent restarts itself on `sre-web-tool restart` (`POST /v1/restart`): by default `systemctl restart` of its own unit, read from `/proc/self/cgroup`; a command for an agent run otherwise (refused, 409, when neither applies) |
-| `[timeouts]` | `start = 900`, `eval = 600`, `state = 600`, `stop = 300`, `list = 30`, `report = 600` | seconds, per `sre` command (`report`: the spreadsheet / PDF reports of the Archives page, built by `sre report` on this host; `export`, the timeout of the former Kathara export, is still accepted) |
+| `[timeouts]` | `start = 900`, `eval = 600`, `state = 600`, `stop = 300`, `list = 30`, `report = 600`, `save = 900`, `restore = 900` | seconds, per `sre` command (`report`: the spreadsheet / PDF reports of the Archives page, built by `sre report` on this host; `export`, the timeout of the former Kathara export, is still accepted) |
 | `[display]` | `enabled = false` | one virtual X desktop per project whose lab has an `x11_host` machine, shown in the Display tab (see *The Display tab* below): `user` (`sreweb-x11`, the unprivileged account the X processes run as), `xvnc_command` (`Xvnc`, TigerVNC), `window_manager_command` (`openbox`, `""` = none), `geometry` (`1280x800`), `depth` (`24`), `frame_rate` (`30`), `first_display` / `last_display` (`10` / `99`: display `:N` listens on TCP port 6000+N for the containers), `runtime_dir` (`/run/sre-agent`: the RFB sockets and X authority files), `start_timeout` (`10` s for the X server to come up) |
-| `[preload]` | `at_start = false` | the Docker images of the labs pulled by the agent (`sre preload-images`) when the portal gives the host its turn (see *Pre-loading the images* below): `at_start` (the agent asks for a preload each time it starts; `sre-web-tool preload` asks by hand in any case), `paths` (the lab files and directories scanned; default: the lab directories of the installation), `timeout` (`"2h"`: a preload still running after this long is stopped) |
-| `[usage]` | `interval = "15s"` | what the running projects use, measured by the agent for the portal (*The load of a host* below): `interval` (the time between two measures; `0` = none), `docker_socket` (the socket of the Docker daemon the containers are listed on; default: the one of the host), `cgroup_root` (`/sys/fs/cgroup`: where the cgroups, version 2, of the containers are read), `meminfo` (`/proc/meminfo`: where the memory of the host is read) |
+| `[preload]` | `at_start = false` | the Docker images of the labs pulled by the agent (`sre preload-images`) when the portal gives the host its turn (see *Pre-loading the images* below): `at_start` (the agent asks for a preload each time it starts; `sre-web-tool preload` asks by hand in any case), `paths` (the lab files and directories scanned; default: the lab directories of the installation), `timeout` (`"2h"`: a preload still running after this long is stopped), `from_other_stores` (`false`; `true`: the agent runs the preload with `--from-other-stores`, so that on a host with several container engines an image is downloaded once and copied from one store to the other), `uid_ranges` (`0`; `N`: the agent runs the preload with `--uid-ranges N`, so that with the Podman engine the first project of each of the first N uid ranges of the host does not wait for the copy Podman makes of its images) |
+| `[usage]` | `interval = "15s"` | what the running projects use, measured by the agent for the portal (*The load of a host* below): `interval` (the time between two measures; `0` = none), `docker_socket` (the socket of the Docker daemon the containers are listed on; default: the one of the host), `cgroup_root` (`/sys/fs/cgroup`: where the cgroups, version 2, of the containers are read), `meminfo` (`/proc/meminfo`: where the memory of the host is read); on a host that allows the `kathara-kvm` engine (*A host with a virtual machine*, same section), `kvm_socket` (where the Docker daemon of its virtual machine is asked), `kvm_cgroup` (the cgroup directory of the unit that runs the machine), `kvm_memory_mb` (the memory it may take) and `kvm_cache_mb` (the file cache its guest keeps before giving memory back; read with `kvm_socket` only, for a test or a fake pool: the agent of a real host tells `kvm_cache_mb` of `params.py`): by default those of the host |
+| `[saves]` | off (no `dir`) | the saved projects (*Saved projects* below): `dir` (the directory every pool host mounts; nothing is saved without it), `user` (`sre`: the account every access to the directory runs as), `max_size_mb` (`512`: a project whose save is larger is not saved), `min_free_mb` (`2048`: no save below this much free space, in the directory and where `sre save` builds its archive), `max_concurrent` (`1`: saves running at once on the host), `timeout` (`30s`: one access to the directory) |
 
 Durations are written as `90`, `"90s"`, `"30m"`, `"2h"` or `"1d"`. An unknown key is refused.
 `import` (a path or a list of paths relative to `agent.toml`: a directory, a glob or a file)
 merges other files into this one, as for `web.toml` below.
+
+**The state directory of the agent.** The agent keeps one small file per project it manages
+(`<running lab name>.json`: the idle clock, the display, the exam of the project), so that a
+restart forgets nothing; `sre save` reads them too, to refuse the save of an exam project by its
+owner. The directory is `/var/lib/sre-agent` (`params.agent_state_dir`, beside `sre_pub_dir`),
+made by the unit (`StateDirectory=sre-agent`, mode 700) or by the agent itself; its files are
+root's alone (mode 600: one holds the cookie of the display of its project). It was
+`/var/lib/sre/web-agent` until 2026-12, inside the directory of the `sre` account, whose rights
+the code of a lab has: a link put there at the name of a state file made the agent, which is
+root, write the file the link named.
+
+- **Only root may change the place.** The directory and every directory above it, as the path is
+  written and as it resolves, must belong to root and be closed to the writes of everybody else
+  (the rule of the set-up scripts). A `state_dir` that is not such a place is **not used**: the
+  agent says so in its log (`state files: state_dir … is not used (…): /var/lib/sre-agent is`),
+  uses the default one and goes on; `sre save` reads the same directory as the agent. A
+  configuration that names `/var/lib/sre/web-agent`, as this page gave it, is in that case:
+  remove the key.
+- **The upgrade.** At its first start the new agent takes over the state files of
+  `/var/lib/sre/web-agent` (and of a `state_dir` it does not use): each one is read, written in
+  the new directory unless a file of that name is already there, and removed; the old directory
+  is removed once empty. It does so only when that directory is root's and closed to everybody
+  else (mode 700, as the agent made it), asked of the directory itself and never of its name;
+  otherwise nothing is taken and the log tells what follows: the web projects running on the
+  host are no longer managed by the agent (no periodic evaluation, no idle close) and the exam
+  of an exam project is forgotten. Nothing is to be run by hand. Between the installation of
+  the new code and the restart of the agent, `sre save` reads the exam marks in both directories.
+- **Going back** to a version of before, after the agent restarted: that version looks in the old
+  directory. Move the files back first, as root, with the agent stopped:
+  `install -d -m 700 /var/lib/sre/web-agent && mv /var/lib/sre-agent/*.json /var/lib/sre/web-agent/`.
+- **A host where `/var/lib` cannot be written** sets `state_dir` to a directory of root's that
+  can (under `/run/sre-agent`, for instance, where the state need not outlive a boot). When
+  neither the configured directory nor the default one is such a place the agent keeps no
+  state, and says so: its projects are not managed any more after its next restart.
 
 ### `web.toml`
 
@@ -211,16 +221,18 @@ merges other files into this one, as for `web.toml` below.
 | `[auth] administrators` | `[]` | the logins of the administrators: instructors who may read the connection log on the History page (*Administrators* below); a login that is not an instructor gets nothing. By group: `administrator_groups` / `administrator_group_filter` of `[auth.ldap]`, `administrator_groups` of `[auth.proxy]` |
 | `[auth.ldap]` | | `uri`, then either `bind_dn_template = "uid={login},ou=people,…"` (bind as the user) or `search_base` + `search_filter` (+ `bind_dn` / `bind_password` of a service account) to find the user first; `attr_fullname` (`cn`), `attr_mail` (`mail`), `attr_group` (none; the attribute holding the student group, e.g. `departmentNumber`, its first value: the Group column and filter of the Watch page); the instructor tests (below): `instructor_groups` (DNs; `memberOf`, or `group_filter = "(member={dn})"`), `instructor_filter` (`"(gidNumber=2000)"`, `""` = none), `group_search_base` (none = no membership test) + `instructor_group_filter` (`"(&(objectClass=posixGroup)(gidNumber=2000)(memberUid={login}))"`); the administrator tests (*Administrators* below): `administrator_groups` (DNs, tested like `instructor_groups`) and `administrator_group_filter` (a group search under `group_search_base`, none by default); the connection: `ldaps://` or `ldap://` + `start_tls`, the server certificate always verified against the system CA store or `tls_ca` (the absolute path of a PEM file: a CA bundle, or the self-signed certificate of the server itself) and the host of the `uri` against the names of the certificate (`subjectAltName`, else the CN: name the server as its certificate does, not by address); a plain `ldap://` without `start_tls` is refused at startup unless `allow_cleartext = true` (the passwords in LDAP mode, the roles, groups and administrators in every mode would travel unprotected); `timeout`. The login attribute: `attr_login` (none = the attribute of a `search_filter` of the form `(attribute={login})`, else the RDN attribute of `bind_dn_template`); in LDAP mode the identity carries its stored value, whatever case the user typed (the directory matches `Bob` for `bob`: one user, not two), and the Groups page (*User groups* below) lists the people by it, in every mode, with `groups_filter` (`"(objectClass=posixGroup)"`: the groups listed under `group_search_base`; `""` = none), `attr_group_name` (`cn`), `attr_group_members` (`memberUid`; a value may be the login, the `uid` or the DN of a person). Also read in proxy mode with `ldap_roles` / `ldap_groups` |
 | `[auth.proxy]` | | `header_login` (`X-Remote-User`), `header_fullname` (`X-Remote-Name`), `header_email` (`X-Remote-Email`), `header_groups` (`X-Remote-Groups`): the headers set by the proxy; `groups_separator` (`;`); `header_group` (none; the header holding the student group, e.g. `X-Remote-Group` from `departmentNumber`, its first value); `instructor_groups`: the values of the groups header giving the instructor role; `instructor_header` + `instructor_values` (e.g. `X-Remote-Gid` and `["2000"]`): a second header test; `administrator_groups`: the values of the groups header making an instructor an administrator; `ldap_roles` (`false`): the portal runs the tests of `[auth.ldap]` itself for the login the proxy gives, and reads its `attr_group`, the result cached per login for `ldap_roles_ttl` (`10m`); `ldap_groups` (`false`): the group part alone (`attr_group` of `[auth.ldap]` for a user whose group header is empty, and for the owners of the Watch page the agents know no group for; the roles stay those of the headers; `ldap_roles` implies it); `logout_url`: where Logout sends the browser (the `/apache-logout` location of the Apache example; none: no Logout button) |
-| `[pool]` | | `idle_timeout_anonymous` (`2h`), `idle_timeout_authenticated` (`24h`): the idle timeout given to the agents per user, `0` = never; `poll_interval` (`2`): seconds between two polls of the agents; `ca`: the CA the agents' certificates are verified against (the system store without it); `client_cert`, `client_key`: the client certificate of the portal, presented to every agent; the elastic pool (below): `spare_projects` (`5`), `min_hosts_up` (`1`), `active_hours` (`07:00-20:00`, local time, `""` = always), `wake_timeout` (`180`), `wake_interval` (`30`), `wol_broadcast` (`255.255.255.255`), `idle_host_timeout` (`0` = never); `follow_local_sessions` (`true`): a user logged in at the keyboard of a pool host gets their new projects there whatever its load, below its `max_projects` (*Occupied hosts* below); `labs_cache_ttl` (`60`): seconds the lab list of the Open page, asked from one host, is kept per role (`0` = asked at every open); `max_preloads` (`2`): the hosts pulling the Docker images of the labs at the same time (*Pre-loading the images* below; `0` = the portal lets none); `placement`: no longer used, read so that a file of 0.18 loads (`"pack"` logs a warning at the start: each host then needs its own group, *A pool of virtual machines* below); `project_memory_mb` (`0` = not checked): the memory one project may need, in MiB: a host takes no more new projects than its available memory holds of them (same section); the load of a host in memory and processors (*The load of a host*, same section): `capacity` (`"projects"`: a host holds its `max_projects`; `"resources"`: what its free memory and its processors hold, by the cost of each lab), `memory_reserve_mb` (`1024`: the memory kept free on every host), `cpu_target` (`0.7`: the share of the processors of a host its projects may use on average), `weight_memory_mb` (`5`) and `weight_cpu` (`0.001`): what one unit of the weight a lab declares stands for, in MiB and in cores |
+| `[pool]` | | `idle_timeout_anonymous` (`2h`), `idle_timeout_authenticated` (`24h`): the idle timeout given to the agents per user, `0` = never (a project with a page, a terminal or a display open is not idle: `sre-web-tool close-inactive-labs` closes the projects whose owner has not acted for a time, *Closing the projects nobody uses* below); `poll_interval` (`2`): seconds between two polls of the agents; `ca`: the CA the agents' certificates are verified against (the system store without it); `client_cert`, `client_key`: the client certificate of the portal, presented to every agent; the elastic pool (below): `spare_projects` (`5`), `min_hosts_up` (`1`), `active_hours` (`07:00-20:00`, local time, `""` = always), `wake_timeout` (`180`), `wake_interval` (`30`), `wol_broadcast` (`255.255.255.255`), `idle_host_timeout` (`0` = never); `follow_local_sessions` (`true`): a user logged in at the keyboard of a pool host gets their new projects there whatever its load, below its `max_projects` (*Occupied hosts* below); `labs_cache_ttl` (`60`): seconds the lab list of the Open page, asked from one host, is kept per role (`0` = asked at every open); `max_preloads` (`2`): the hosts pulling the Docker images of the labs at the same time (*Pre-loading the images* below; `0` = the portal lets none); `placement`: no longer used, read so that a file of 0.18 loads (`"pack"` logs a warning at the start: each host then needs its own group, *A pool of virtual machines* below); `project_memory_mb` (`0` = not checked): the memory one project may need, in MiB: a host takes no more new projects than its available memory holds of them (same section); the load of a host in memory and processors (*The load of a host*, same section): `capacity` (`"projects"`: a host holds its `max_projects`; `"resources"`: what its free memory and its processors hold, by the cost of each lab), `memory_reserve_mb` (`1024`: the memory kept free on every host), `cpu_target` (`0.7`: the share of the processors of a host its projects may use on average), `weight_memory_mb` (`5`) and `weight_cpu` (`0.001`): what one unit of the weight a lab declares stands for, in MiB and in cores, `vm_memory_reserve_mb` (`1024`): on a host that runs some labs in a virtual machine, what the guest of that machine needs for itself out of the memory the machine may take (*A host with a virtual machine*) |
 | `[limits]` | | `eval_interval` (`10` s between two self-evaluations of a user), `start_interval` (`30` s between two starts of a user; a start that created no project — the flavor form shown or refused, no host available, the agent not answering — gives the slot back at once), `login_per_minute` (`5` per client address), `max_answer_bytes`; in anonymous mode `eval_interval` and `start_interval` count per client address too, since a new pseudonym costs one `POST /login` |
 | `[admin]` | | `token`: the token of `sre-web-tool …` (32+ characters; none = the command is refused), accepted from the loopback only unless `listen_any = true`; `state_file`: what is changed by hand in the pool (the hosts added, removed, enabled, disabled, drained), kept across the restarts of the portal (`/var/lib/sre-web/pool.json` when that directory exists, else `pool.json` next to `web.toml`; *Restarting the portal* below) |
 | `[access_log]` | | the connection log (below): `file` (none; the absolute path of the log file, e.g. `/var/log/sre-web/access.log`, rotated daily), `keep` (`400` days of rotated files kept; `0` = no rotation, for logrotate), `journal` (`true`: the lines also go to the portal's own log: stderr, the journal, `docker logs`), `session_timeout` (`30m` of inactivity closes a session); `database` (the next row) |
 | `[access_log.database]` | none | the same events in a MariaDB / MySQL table (below): `host` or `unix_socket`, `port` (`3306`), `user`, `password` (in an imported secrets file), `name` (the database), `table` (`access_log`, created when missing), `keep` (`400` days of rows kept, purged daily; `0` = forever), `queue` (`10000` rows kept in memory while the server does not answer), `connect_timeout` (`5`); needs PyMySQL (`python3-pymysql`, a *Suggests* of the Debian package: optional) |
-| `[archives]` | | the archives of the evaluations of the pool hosts in a second table of that database (*The archives of the evaluations* below; on iff `[access_log.database]` is set): `table` (`archives`, created when missing), `keep` (`0` = the rows are kept forever; else days of rows kept, purged daily), `poll_interval` (`30s` between two collections from the agents) |
+| `[archives]` | | the archives of the evaluations of the pool hosts in a second table of that database (*The archives of the evaluations* below; on iff `[access_log.database]` is set): `table` (`archives`, created when missing), `keep` (`0` = the rows are kept forever; else days of rows kept, purged daily), `poll_interval` (`30s` between two collections from the agents), `directory` (not set; the absolute path of a directory of this host holding the archive files themselves, looked up by name at any depth, for the *Archive file* view of the Archives page: *The archive files* below) |
 | `[groups]` | | the user groups of the Groups page (*User groups* below): `table` (`user_groups`: the custom groups the instructors create, in the database of `[access_log.database]`, their members in `<table>_members`; both created when missing), `directory_ttl` (`10m`: how long the people and groups read from the directory are kept), `refresh_interval` (`10s`: the least time between two reads forced by the *Refresh* button of the page; the clicks arriving during a read share it, `0` = none) |
 | `[exams]` | | the exams of the Exams page (*Exams* below; on iff `[access_log.database]` is set): the defaults of a new exam, each adjustable per exam — `lead` (`10m`: how long before the start the other projects of the students are hidden and the countdown shown), `pre_start` (`5m`: how long before the start their exam projects are started in the background), `eval_interval` (`60s`: the period of the evaluations the agents run during the exam) —, `close_after` (`1h`: how long after the end of a student's exam their exam projects are closed; `0` = never, an instructor closes them), `table` (`exams`, with `<table>_members`, both created when missing), `keep` (`0` = the past exams are kept forever; else days, purged daily); for the machines of the pool an exam lists, two more defaults per exam: `host_lead` (`10m`: how long before the start their agents write `exam.json`, which locks them) and `host_release` (`10m`: how long after the end-before time the file is removed and the exam projects of the machine closed; `0` = at the end) |
+| `[sharing]` | | the shared projects (*Shared projects* below): `allowed` (`"no-by-default"`: the owner of a running project may share it with other students only once an instructor allowed it on the Watch page; `"yes-by-default"`: unless an instructor forbade it there), `request_timeout` (`2m`: how long a request to join waits for the owner's answer), `max_participants` (`4`: the students a project takes beside its owner); nothing is shared in anonymous mode |
 | `[site]` | none | the institution shown next to the SRE logo in the header of every page, the login page included: `logo` (the absolute path of an image file, JPG / PNG / SVG…, readable by `sre-web`, served at `/site/logo`), `name` (a string, or one per language: `{ fr = "IUT de Démo", en = "Demo Institute" }`, the first configured language when the page's one is missing), `url` (the page the two link to; none: plain text) |
 | `[bbb]` | none | the BigBlueButton server behind the **Webconf** button of the instructors (*Web conference* below): `url` (the server, or its `bigbluebutton/` / `bigbluebutton/api/` path) and `secret` (the shared secret of its API, `bbb-conf --secret`; both or none), `checksum` (`sha1`; `sha256` or `sha512` when the server is restricted to them), `welcome` (the welcome message of the client: a string, or one per language; the server's message by default), `record` (`false`), `mute_on_start` (`false`), `duration` (`0` = unlimited; a duration, `"2h"`: the server ends the meeting after it), `max_participants` (`0` = unlimited), `poll_interval` (`10s`: how often the participants and the ended meetings are read from the server), `[bbb.userdata]` (the `bbb_*` client settings sent with every join, e.g. `bbb_skip_check_audio = true`), `private_rooms` (`true`: the **Talk privately** button of an instructor on a student's project, *Private conversations* below; `false` removes it), `[bbb.private_userdata]` (the `bbb_*` client settings of the joins of a private conversation, over `[bbb.userdata]` and the portal's own) |
+| `[moodle]` | none | the Moodle servers of the **Moodle…** button of the Archives page (*Sending the reports to Moodle* below): `servers`, a list of `{ name = "…", url = "https://moodle.example.org" }` (the name shown to the instructors, 1 to 80 characters, and the address of the site, a path included when Moodle lives under one; `https` only, no user name, query or fragment; each name and each address once). The portal never contacts them: they are what the browser of an instructor may reach from that page. `files` (`false`): `true` adds the way *With files* to the button, for a Moodle that signs in through a single sign-on only (the grading worksheet of the assignment given to the dialog, a filled worksheet and a zip of the reports given back, uploaded in Moodle by hand); alone, without any server, it is the only way of the button |
 | `[[hosts]]` | required | one per pool host: `name` (what the URLs show), `url` of its agent, `token` of its `agent.toml`, `max_projects` (`25`); to wake it, `mac` (Wake-on-LAN) or `wake_command` (`{name}`, `{mac}` substituted); `power = true` lets the portal power it off; `enabled = false` keeps it polled without placing projects; `instructors_only = true` reserves it for the instructors' projects (a student is never placed there and does not see its labs; a project already running there stays reachable; outside the elastic pool, see *Reserved hosts*); `priority` (`"group:order"`, two integers from -9999 to 9999, `"0:0"`): a new project goes to the lowest group that has an available host and, in it, to the lowest order among the hosts without project; the lowest host is woken first, see *Priorities*; `total_usable_capacity` (`100`): the share of the memory and of the processors of the host its projects may fill, a percentage (an integer from 1 to 100), counted with `capacity = "resources"` only (*The load of a host*) |
 | `import` | none | other files merged into this one before it is checked: a path or a list of paths, relative to the directory of `web.toml`: a directory (its `*.toml` files, by name), a glob pattern (`"web.d/*.toml"`, possibly matching nothing) or a file. Tables merge, `[[hosts]]` entries add up; a key given in two files is refused, naming both; an imported file cannot `import` |
 
@@ -426,7 +438,12 @@ session and the request following a logout opens another one. The other events:
 - `start`: the lab, the host chosen and `placement`, why that host (`load`: the least loaded,
   `session`: the user is logged in at its keyboard, `named`: the instructor named it), whether
   the instructor mode or the debug mode was asked (`instructor`, `debug`), `result` (`created`,
-  `flavor_form`, `flavor_error`, `error`) and `rln`, the running lab name of the new project;
+  `flavor_form`, `flavor_error`, `error`, or `full` when no host asked had room for the
+  project) and `rln`, the running lab name of the new project; `no_room` names the hosts that
+  answered they had no room before the one of `host` was asked (`no_room=a01,a03`: the project
+  started on a third host, or on none when `result=full`); `left=1` when the page left before
+  the end of the start (the browser was closed: the project is started all the same, *A page
+  that leaves while its project starts* in *A pool of workstations*);
 - `project_open` / `project_close`: the project page, open as long as its events WebSocket is
   (`duration` in seconds, `code`: the WebSocket close code; `view=instructor` for the instructor
   view); `terminal_open` / `terminal_close` (`device`, `join`: the session joined, `private`)
@@ -435,7 +452,7 @@ session and the request following a logout opens another one. The other events:
 - `eval`, `state` (`state`), `stop`, `display_start`: the HTTP status and the duration;
 - `denied`: a call answered 401, 403 or 429 (`method`, `path`), `login=-` when nobody was logged
   in; `admin`: a call of `sre-web-tool` changing the pool, or an action of the Pool page of an
-  instructor (their `login`; `priority`, the `group:order` asked, when it sets one); `history`: an administrator read the log on the History page
+  instructor (their `login`; `priority`, the `group:order` asked, when it sets one; for the associations of *Group priority*, `action=group_priority_add` or `group_priority_change` with `group_priority`, the id of the association, `hosts`, how many hosts it has, and `restricted`; `group_priority_remove` with the id; `group_priority_remove_all` with `count`: neither the users nor the host names are written); `history`: an administrator read the log on the History page
   (*Administrators* below; the filters asked come as `login_filter`, `addr_filter`,
   `event_filter`, `host_filter`, `rln_filter`, `lab_filter`, `group_filter` (the key of the
   group, `kind:name`), `since_filter`, `until_filter`, `before_filter`; `view=sessions` for
@@ -456,6 +473,10 @@ session and the request following a logout opens another one. The other events:
   instructor joining a room), `webconf_stop`, and `webconf_join` (a join URL served to a
   participant: their `login`, `webconf`, `role`, status 302); the listing of the rooms is a
   keepalive, the page the client comes back to after *Leave meeting* is not logged;
+- the shared projects (*Shared projects* below): `share_start`, `share_stop`, `share_request`,
+  `share_accept`, `share_decline`, `share_cancel`, `share_remove`, the decisions of the
+  instructors `share_policy` and the bulk close of the Watch page `bulk_close`; the state of a
+  sharing and the lists a page polls are keepalives;
 - the private conversations (*Private conversations* below): `webconf_invite` (the instructor's
   `login`, the `student` asked, the `host` and `rln` of the project they asked from, the
   `invitation`; status 409 when the student is not connected or busy), `webconf_accept` (the
@@ -564,7 +585,9 @@ the lab, the evaluation time, the student's login, full name, group, e-mail, the
 evaluated, the exam flag and fields, the exo-eval and self-eval totals and marks, the errors and
 warnings, and every element of the grade list with its title and description as the lab wrote
 them (in every language of the lab: the browser shows the viewer's), its grade, maximum, letter,
-part and bonus flag. **The answers of the students are not sent and not stored.** The group and
+part and bonus flag. **The answers of the students are not sent and not stored** (with
+`[archives] directory` the portal reads them in the archive file itself when an instructor opens
+it, *The archive files* below: nothing of a file is ever written to the table). The group and
 the full name an archive lacks (the projects of the Qt GUI) are completed from the directory
 when the portal reads one (`attr_group`, `ldap_roles` / `ldap_groups`), as on the Watch page.
 
@@ -604,9 +627,13 @@ set back) is not taken again, as `sre watch` would not see it either: the result
 re-evaluation reach the table through `sre re-eval --update-web` (*Re-evaluated archives* below).
 An agent not yet updated answers 404 and is skipped with one warning until it is.
 
-The table is created like `access_log` when it is missing (the `CREATE` privilege, once); or
-create it by hand and grant `SELECT, INSERT, DELETE` on it (the same grant as the log's: the
-account needs no `UPDATE`):
+The table is created when it is missing (the `CREATE` privilege, once), by the first collection,
+one `poll_interval` after the portal starts; or create it by hand and grant
+`SELECT, INSERT, DELETE` on it (the same grant as the log's: the account needs no `UPDATE`).
+A portal of 0.23.1 or before created it with its first row only, which never came on a new
+database (the collector reads the table before it takes anything: `archives: database: cannot
+read the cursors of the hosts: (1146, "Table 'sre.archives' doesn't exist")` in its log, an
+empty Archives page): create the table by hand there, with the statement below.
 
 ```sql
 CREATE TABLE sre.archives (
@@ -661,6 +688,76 @@ auto-evaluation (`eval_interval_without_exam_mode`), a few kilobytes each. The t
 personal data (names, groups, results): the account of the portal should be the only one reading
 it, and the page is open to the instructors only. Every consultation of the Archives page is an
 `archives` line of the connection log, with the filters asked.
+
+#### The archive files
+
+The table holds the results of an evaluation, not the evaluation: what the commands of the tests
+printed on each machine, what the student answered, the data generated for the lab and the files
+it saved are in the archive file alone, which `sre cat` prints on a host that has it. Give the
+portal a directory holding the archive files and the instructors read them from the Archives
+page:
+
+```toml
+[archives]
+directory = "/srv/sre-archives"
+```
+
+- **What the directory is.** Any directory of the portal host where the `*.zst` files of the
+  pool end up: a mount of the shared directory the hosts write them to (an `archive_dirs` entry
+  of `params.py`: [Installation](installation.md#4-sharing-evaluation-archives-for-sre-watch)), or a copy made by a job of the
+  site. The Archives page itself still needs `[access_log.database]`: the rows come from the
+  table, the directory only adds their files. The portal needs `python3-zstandard` and
+  `python3-msgpack` to read them (suggested by `sysreseval-web`; already in the venv of a
+  checkout) and refuses to start without them when `directory` is set.
+- **A file is found by its name, wherever it is.** A row of the table names its archive
+  (`20261122143015_<project>.zst`), never a place, and no path is stored anywhere. At each
+  request the portal looks for a file of that name under `directory`, at any depth (six levels;
+  the names starting with a dot are skipped and no symbolic link is followed, the directory
+  itself apart). The files may therefore be moved while the portal runs: the nightly rotation of
+  `scripts/misc/rotate-nfs-dirs.py`, which renames `current/` to the date of the day, a job
+  sorting them by month or by lab. Nothing is to be set nor restarted, and the layout may change.
+- **What a lookup costs.** The portal keeps one summary per directory (the smallest and the
+  greatest archive name directly inside), not one entry per file. It reads the tree once at its
+  start (one line of its log: `archive files: N archive(s) in M directories of …, read in …`),
+  then a request tries the name in the directories whose range holds it and in the 256 most
+  recently modified ones: a file written seconds ago is found without reading any directory.
+  When that fails the tree is read again (one check per directory, a listing for those whose
+  modification time changed) and the name tried again; this is what finds a renamed directory
+  or a file moved alone. After a reading that took *t* seconds the next one waits 5 *t* (two
+  minutes at most), so that rows whose files were purged cannot make the portal read a large NFS
+  tree over and over: a file asked meanwhile and not found is answered *not found so far* with
+  the delay, never *not there*, and the dialog has a **Retry** button.
+- **The rights.** The portal reads the files as `sre-web`. The evaluations write them mode 0600
+  in a directory they keep at 0700, both owned by `sre`: as they are, `sre-web` reads nothing.
+  The usual grants are an NFS export of the directory to the portal host, read-only, with
+  `all_squash,anonuid=<uid of sre>,anongid=<gid of sre>` (every access from that host is then
+  made as `sre`), or a job that copies the files and gives the copies to `sre-web`. A POSIX ACL
+  does not do: the mask of a file created 0600 is empty. A file or a directory the portal may
+  not read is reported as such, with its place, never as a file that is not there.
+- **systemd and containers.** The unit of the portal runs with `ProtectHome=yes`, which hides
+  `/home`: for a directory under it (`/home/sre-archives`), add a drop-in (`systemctl edit
+  sre-web`) with `ProtectHome=tmpfs` and `BindReadOnlyPaths=/home/sre-archives`. A portal in a
+  container needs the directory as one more read-only mount. A directory mounted after the
+  portal started is found at the next request.
+- **What the instructors see.** The dialog of an evaluation gets a button **Archive file…**
+  (*Instructors* below): the commands run on each machine with their exit code and output, the
+  answers, the data of the lab, the errors, the grades and the saved files, which can be
+  downloaded like the archive itself. This is everything `sre cat` prints, the answers of the
+  student and the data of the lab (the expected values) included: the three routes are open to
+  the instructors only, and each reading is an `archive_file` line of the connection log
+  (`archive_id`, the `archive` name, `part` = `view`, `raw` for the file downloaded or `saved`
+  for one saved `file`). A row re-evaluated with `sre re-eval --update-web` keeps the name of
+  its first archive: the file shown is that evaluation, not the re-graded results of the row.
+- **Limits.** A file of 64 MiB at most, 64 MiB once decompressed (the limit of the agents); in
+  the view an output is cut at 256 KiB and the outputs of an archive at 8 MiB (the download has
+  all of it). Two files are read at a time, in threads of their own, and a request gives up
+  after 30 s: a mount that hangs delays these requests and nothing else of the portal.
+
+`GET /api/archives/{id}/file` answers 404 when the row is unknown or its file is not in the
+directory, 409 when `directory` is not set or the portal may not read the file (or a directory
+where it may be), 503 with `retry_after` while the directory cannot be read, is being read or
+may not be read again yet, 422 for a file that is no archive and 413 above the size limits;
+`…/file/raw` is the file itself and `…/file/saved?name=` one of its saved files.
 
 ### Re-evaluated archives
 
@@ -722,6 +819,157 @@ once. The Watch page reads the archive files of the running projects, not the ta
   without `[access_log.database]`, never asks for it: the files wait on the host. Whatever waited
   for more than a day is dropped when the queue is next read by the agent or written by `sre
   re-eval --update-web`, which then warns that the portal never took them.
+
+### Sending the reports to Moodle
+
+The **Moodle…** button of the Archives page puts the PDF report of each selected student in an
+assignment of a Moodle server, as the *feedback file* of that student, with the mark as the
+grade: what an instructor otherwise does by hand (download the reports, download the grading
+worksheet of the assignment, rename every PDF after the participant it is for, upload the zip and
+the worksheet). The button is there when `web.toml` names at least one server, or turns the
+files mode on (*With files* below), or both:
+
+```toml
+[moodle]
+servers = [
+    { name = "Moodle of the department", url = "https://moodle.example.org" },
+]
+# files = true
+```
+
+The dialog then has one or two ways, chosen at its top: **Direct sending** (the page writes into
+the assignment itself, with the instructor's Moodle account: what follows) and **With files**
+(no connection: two files the instructor uploads in Moodle).
+
+**Who talks to whom.** The portal builds the reports, as for the *PDF reports* button, and
+nothing else: it never contacts a Moodle server and holds no account there. The browser of the
+instructor talks to Moodle itself, with **the instructor's own Moodle login and password**,
+through Moodle's web services (the ones its mobile application uses). The password goes from
+the browser to the Moodle server and nowhere else; the token Moodle gives in return stays in the
+memory of the page until it is left or *Disconnect* is clicked. Neither ever reaches the portal
+(*Security* below), and what is done in Moodle is done by that teacher's account, with its
+rights, and appears under its name in Moodle's own logs.
+
+**What the Moodle server needs.** Its web services and its mobile service enabled (*Site
+administration > Mobile app > Mobile settings*: they are on most sites, since the Moodle
+application needs them), and a login by password for the instructors: a site whose accounts
+sign in through a single sign-on only gives no token for a password, and the button cannot be
+used there. Moodle 4.1 or later. The servers are listed by the administrator of the portal
+because the page must be allowed to reach them: the security policy of the Archives page of an
+instructor names them, and that of no other page does.
+
+**The assignment is made in Moodle.** Moodle's web services cannot create an activity, so the
+dialog sends into an assignment that exists. To make one for the occasion, its second step has a
+link that opens Moodle's own form for a new assignment of the chosen course in another tab, and
+says what to set there: *Submission types*: nothing ticked (the students hand nothing in);
+*Feedback types*: **Feedback files**; *Grade*: type *Point* and the maximum wanted. *Refresh*
+then lists it. To hold the results back, hide the activity: Moodle tells a student nothing of
+an activity they cannot see, and tells them when it is shown.
+
+**The three steps of the dialog.** Nothing is written to Moodle before the last button.
+
+1. **Connect**: the server, the login (the one of the portal is proposed) and the password.
+   One request per click and never a second try by itself: Moodle may lock an account after a
+   few wrong passwords. Moodle's own answer is shown when it refuses.
+2. **Assignment**: one of the courses of the instructor, one of its assignments. An assignment
+   that cannot take the reports says why and goes no further: the feedback type *Feedback files*
+   is off, the submissions are anonymous (nobody could be matched), the students submit in
+   groups, or a marking workflow is on (what was sent could not be read back before the grades
+   are released).
+3. **Students**: one row per report, with the participant of the assignment it goes to, how the
+   two were matched, the grade that will be sent and the one Moodle holds now. **Send** then
+   does one student at a time: the PDF is uploaded, the grade is saved with it, and what Moodle
+   shows for that student is read back; the row ends *Sent and verified* or *Failed* with the
+   reason. **Stop** ends after the student in hand, **Resume** sends the rows that are not
+   verified. When Moodle ends the connection meanwhile the dialog asks for the password again
+   and keeps the table.
+
+**Who gets which report.** A report is matched by itself with a participant only on **the same
+e-mail address** (the one of the archives against the one Moodle shows the teacher, whatever the
+case) or on **a Moodle user name equal to the login**; when the two disagree, on nobody. A
+participant with the same full name is *proposed*: the row is not ticked, and nothing is sent
+for it until the instructor ticks it. Every other report has a list of the participants left,
+for the instructor to choose from. A participant never gets two reports. A site that hides the
+e-mail addresses and the user names from its teachers leaves the names: every row is then the
+instructor's to confirm.
+
+**The grade.** The mark of the report brought to the maximum of the assignment (13.4 out of 20
+gives 6.7 in an assignment out of 10), rounded to two decimals; the cell can be changed, or
+emptied. Without a grade the file alone is sent and the grade the student already has stays:
+that is what happens for a report without a mark (a lab graded by letters) and for an assignment
+graded by a scale or not at all. Moodle drops a grade out of the range of the assignment without
+an error: the dialog refuses to send one, and the read-back after each student would show it.
+
+**What a student already has there.** The feedback files of the student in that assignment are
+replaced by the report (sending twice leaves one file); a feedback comment is kept as it is;
+the grade is replaced by the one sent. Moodle notifies the students of their grade as it does
+for a grade typed by hand.
+
+**One lab at a time.** An assignment holds one grade per student, so one sending is the reports
+of one lab: when the selection covers several, the dialog asks which. For the same reason one
+report per student is sent whatever the option *One report / row per project instance* says.
+The reports are the PDF reports the other button gives, with the other options of the bar.
+
+#### With files
+
+For a Moodle whose accounts sign in through a single sign-on only (no password to give, so no
+token), `files = true` of `[moodle]` adds a second way that asks Moodle nothing: it automates
+the route a teacher follows by hand. The page reaches no Moodle server for it, so none has to be
+listed, and the security policy of the page stays the one of every page when none is.
+
+1. **Worksheet.** In Moodle, the assignment needs the feedback types **Feedback files** and
+   **Offline grading worksheet** (*Fichiers de feedback*, *Formulaire d'évaluation hors ligne*),
+   and no submission type when the students hand nothing in. On the page of its submissions,
+   *Download grading worksheet* gives a CSV file with one row per participant: that file is
+   given to the dialog **as Moodle wrote it** (a spreadsheet that saves it again may change its
+   encoding, and Moodle would no longer read it). The dialog shows the columns it took for the
+   names, the e-mail addresses, the user names and the grades: they are found by the names
+   Moodle gives them in English, French and German, and otherwise by what they hold; each can
+   be corrected. The column of the user names is never guessed.
+2. **Students.** The same table and the same rules as the direct sending (*Who gets which
+   report*, *The grade*), against the participants of the worksheet; the column *In Moodle* is
+   the grade the worksheet holds. Nothing is sent.
+3. **Files.** Two downloads: **the worksheet with the grades** (the file given, with the grade
+   cells of the ticked rows replaced and nothing else changed: same columns, same separator,
+   same other cells), and **the zip of the reports**, each named
+   `<name>_<participant number>_assignsubmission_file_<login>__<lab>.pdf`, which is how Moodle
+   knows whose it is. In Moodle, on the page of the submissions: *Upload grading worksheet* with
+   the box *Allow updating records that have been modified more recently in Moodle than in the
+   spreadsheet* ticked, then *Upload feedback files in a zip*; Moodle shows what it is about to
+   change both times, and asks to confirm.
+
+What to know of Moodle there (read in its source, 4.5 and 5.2; reproduced by the tests):
+
+- **The box, and the worksheet first.** Moodle passes over the grade of a student whose record
+  it holds is newer than the worksheet says, without a word. Uploading the zip touches the
+  record of each student, so a worksheet downloaded before is then stale; and in a language
+  other than English Moodle cannot read back the date it wrote in the worksheet, so that every
+  student already graded is stale from the start. With the box ticked the grades are taken.
+- **The decimal sign.** Moodle reads a grade with the sign of the teacher's language, where a
+  point is accepted everywhere and a comma only where it is the sign (elsewhere `12,5` is read
+  12). The grades are written with a point, whatever the worksheet used.
+- **What a student already has.** A grade is replaced by the one of the worksheet; a row
+  without a grade to send keeps its cell, and Moodle leaves that student's grade alone. A
+  feedback file of the same name is replaced, the other feedback files of the student stay
+  (the direct sending replaces them all). The other cells of the worksheet, the feedback
+  comments among them, are given back as they came: Moodle changes a comment only when its cell
+  differs from the text it holds.
+- **The language.** Moodle finds its columns in the worksheet by their names in the language of
+  the teacher who uploads it: upload it with Moodle in the language it was downloaded in
+  (otherwise Moodle refuses the file, and nothing is changed).
+- **Without points** (a scale, no grade): the zip alone is made.
+- The worksheet shows the e-mail address or the user name only when the site shows them to its
+  teachers (*Site administration > Users > Permissions > User policies*, *Show user identity*);
+  without them every row is the instructor's to choose or confirm.
+
+The worksheet is read by the page and stays in the browser: it is not sent to the portal, which
+is asked the reports and nothing else (*Security* below).
+
+The reports come to the page in the zip of the *PDF reports* button with one more member,
+`manifest.json`, that says which student and which mark each PDF is for (`sre report outline
+--manifest`: [the command reference](cli.md)); the portal asks an agent for it only for this
+dialog, and a pool host whose agent is older than the option answers that request with an error
+the dialog shows (*The reports could not be prepared*): the other reports are not affected.
 
 ### User groups
 
@@ -802,6 +1050,225 @@ presentation). Every reading of the page is a `groups` line of the connection lo
 `group_edit` line (`action` = `create` / `update` / `delete` / `add` / `remove`, `group`, and
 `member` (the one member removed), `source` (the group whose members were added or removed),
 `count` (the logins given to an add, the members a removal by source took out) or `new_name`).
+
+### Saved projects
+
+A user **saves** a running project and **restores** it later, on the same host or on another:
+the work of a session is not lost when the project is closed, when its host is recycled for the
+night, or when the student comes back from another room. A save belongs to the user who made
+it; they may **share** it with groups of theirs, whose members restore a copy of their own, and
+an instructor sees every save. Off by default.
+
+**Which projects.** Those whose lab sets `allow_save_restore = True`, the attribute that already
+gives the Qt GUI its *Save Project* menu (see [Lab Authoring](lab-authoring.md)); a lab with a
+`save_key` is saved encrypted, as there. What is saved is what `sre save` saves: the files the
+machines changed since their image, the answers, the shared directory and the data of the lab,
+not the running processes (the lab's `restore` state starts its daemons again).
+
+**Where.** In a directory every pool host mounts at the same place, usually an NFS volume. The
+portal holds no file and mounts nothing: it asks one of the hosts for the list, and a restore is
+placed on a host that has the directory. Prepare the volume once:
+
+```
+mkdir /srv/sre-saves
+chown sre:sre /srv/sre-saves && chmod 700 /srv/sre-saves
+runuser -u sre -- touch /srv/sre-saves/.sre-saves        # the marker of the volume
+```
+
+The last line is not optional, and **nothing does it for you**: no host saves or shows the *Save
+Project* button until the marker exists (*A host that cannot use the volume* below). On a volume
+that squashes root, run it on a host that mounts it: once is enough, the file is in the volume.
+
+- Every access runs as the `sre` account (a small program the agent starts for it, the agent
+  itself never opens the directory), so the export may **squash root**; it must be reachable
+  with the numeric uid of `sre` (`sec=sys`: the account has no Kerberos ticket), and that uid
+  must be the same on every host.
+- The directory is `0700`: the local users of a pool host cannot read the saves of the others.
+- `.sre-saves` is the **marker**: a host whose volume is not mounted finds none and saves
+  nothing, instead of writing on its own disk a save no other host would see. Leave the mount
+  point itself to root. The agent never creates the marker, on purpose: it could not tell the
+  volume from the empty directory under it.
+- The agent starts after the remote file systems; for a mount that may come later, a drop-in of
+  its unit says so:
+
+  ```
+  # /etc/systemd/system/sre-agent.service.d/saves.conf
+  [Unit]
+  RequiresMountsFor=/srv/sre-saves
+  ```
+
+  `RequiresMountsFor` also keeps the agent from starting while the server of the volume is
+  down. A systemd automount needs no drop-in and works as it is: the agent's check opens the
+  directory, and that mounts the volume (a mere `stat` would not):
+
+  ```
+  # /etc/fstab
+  server:/sre-saves  /srv/sre-saves  nfs  rw,nosuid,nodev,noexec,sync,x-systemd.automount  0  0
+  ```
+
+  The agent checks the directory every minute anyway: a volume that comes or goes turns the
+  saved projects of that host on or off (`saves` in its status; the *Save Project* button
+  follows), and a volume that hangs blocks one small program for `timeout`, never the agent.
+
+On each pool host, in `agent.toml`:
+
+```toml
+[saves]
+dir = "/srv/sre-saves"
+# user = "sre"
+# max_size_mb = 512      # a project whose save is larger is not saved
+# min_free_mb = 2048     # no save below this much free space
+```
+
+and on the portal, in `web.toml`:
+
+```toml
+[saves]
+enabled = true
+# max_per_user = 5         # saved projects a student keeps; 0 = no limit
+# max_per_instructor = 0   # ... an instructor
+# cache_ttl = "30s"
+
+[limits]
+# save_interval = 60       # seconds between two saves of one user
+```
+
+The saved projects need users who log in: `enabled = true` is refused with
+`auth.mode = "anonymous"` (a pseudonym lasts as long as its cookie).
+
+**From the Qt GUI.** On a pool workstation the same directory serves the local GUI: **File → Save
+Project** and **File → Restore Project** offer the saved projects of the user first (see
+[GUI](gui.md)), through `sre save --store`, `sre restore --store` and `sre saves` (see
+[CLI](cli.md)). `sre` reads `[saves]` of the `agent.toml` of the host while it is still root
+(with the files its `import` names, as the agent reads them) and
+runs the same helper program as the agent, as the same account: nothing to set up, a host that
+saves for the web site saves for the GUI. A save made there appears on the *Saved projects* page
+within its cache (thirty seconds, or its **Refresh** button), with an empty group: the
+workstation does not know the department of the user. Three keys of `[saves]` are read by `sre`
+and not by the agent: `local = false` keeps the directory for the web site on that host;
+`local_max_per_user` (5) and `local_max_per_instructor` (0: no limit) are the limits of a user
+and of an instructor (a member of `admin_gids` / `admin_uids` of `params.py`) when saving from
+the host: keep them equal to `max_per_user` and `max_per_instructor` of the portal, the saves
+being counted together wherever they were made. The GUI lists the user's own saves only.
+
+**A host that cannot use the volume.** A host whose `agent.toml` names a directory it cannot use
+— the volume is not mounted, the marker was never created, the directory does not belong to
+`sre` — saves and restores nothing, and its projects have no *Save Project* button; the other
+hosts are not affected, and it still takes projects. It is told in three places, with what its
+agent found:
+
+- the Pool page: the flag *saves unusable*, and the reason in the *Last error* cell of the host
+  (the whole text as its tooltip);
+- `sre-web-tool list`: `(saves unusable)` after the state of the host and `saves: <reason>` in
+  LAST ERROR (cut there; `list --json` has it whole, as `saves_error`);
+- the journal of the agent on the host: one warning when it happens, one line when the
+  directory is usable again.
+
+```
+NAME  STATE                PROJECTS  ...  LAST ERROR
+x07   up (saves unusable)  1/25      ...  saves: /srv/sre-saves/.sre-saves: not found (the volume of…
+```
+
+Nothing is to be restarted once the cause is fixed: the agent finds the directory at its next
+check, within a minute, and a project page shows the button when it is loaded again. A host
+without `[saves] dir` is not meant to save: it is not flagged. (An agent older than this flag
+says nothing either: restart the agents after an update.)
+
+**The limit.** A user at their limit is told so before anything is saved, with the list of their
+saves: one deleted, the project is saved. The host counts again in the directory right before
+it saves. `max_size_mb` bounds one save (a machine holding a huge file is refused, and `sre
+save` is not allowed to write a larger archive on the host meanwhile); the volume is otherwise
+bounded by the number of users times their limit, and the instructors see its free space.
+
+**Files.** `<dir>/<login>/<id>.sre` is the save (`sre restore` reads it, see *Save file format*
+in [Internals](internals.md)) and `<id>.json` beside it who saved what, when, with which
+comment, and the groups it is shared with; the id is the time of the save and a random part. A
+save exists once both files do: what a save that failed left is removed by itself. To remove a
+save by hand, remove both files.
+
+**A save restores anywhere.** A restored project that is saved again gives a file as complete
+as the first one: it names the images of the lab, never something the first restore left on its
+host. A save needs the versions of the images it was made with: keep the previous tags
+pullable when the images change. It restores on a host of the same architecture.
+
+**Access log**: `save` (`save` = `<login>/<id>`, `lab`, `size`), `start` with `restore` =
+`<login>/<id>` for a restore (counted with the other starts), `save_share` (`groups`),
+`save_delete`.
+
+### Shared projects
+
+The owner of a running project may **share** it: the students they accept work in it with them,
+each from their own browser — the same terminals, the same questions, the same evaluation. It is
+what two students at one workstation do, without the workstation. A student shares one project
+with everybody or with one group of theirs; nobody enters without the owner saying yes; an
+instructor sees who works where and may allow, forbid or end a sharing at any time.
+
+```toml
+[sharing]
+allowed = "no-by-default"     # or "yes-by-default"
+# request_timeout = "2m"
+# max_participants = 4
+```
+
+**Which projects.** `allowed` says what holds for a project nobody decided about:
+`"no-by-default"` (the default: a site that sets nothing behaves as before) — no project can be
+shared until an instructor allows it on the Watch page; `"yes-by-default"` — every project can,
+unless an instructor forbids it there. The decision of an instructor is about one running
+project and lasts as long as it runs. Never shared, whatever is decided: an exam project, a
+project started on the Qt GUI, a debug or instructor-mode project (they open every machine and
+hold the instructor texts); and nothing at all in anonymous mode, where a pseudonym names nobody
+an owner could accept. A student bound by an exam neither shares nor joins, and what they shared
+or joined ends when the exam binds them.
+
+**Who does what.** The owner shares the project from its page (the *Share* button) with
+*Everybody* or with one of their groups (their department, their groups of the directory, the
+custom groups an instructor put them in: *User groups* above). A student of that audience finds
+it under *Open a shared lab…* of the Open page and asks to join; the owner is asked on whatever
+page they are and answers; an accepted student is a **participant** until the owner or an
+instructor takes them out, they leave, the sharing stops, or the project closes — they need not
+ask again when they come back. `max_participants` (4) bounds the participants of a project, and
+`request_timeout` (2 minutes) how long a request waits for the owner, who must be connected.
+
+A participant does what the owner does: they type in the terminals (the same shells, every
+keystroke seen by all), open new ones, answer the questions, apply the states, use the virtual
+desktop, and run the self-evaluation — the owner's: it counts on the cooldown and the counter of
+the owner, and everybody on the project sees it run (who started it, since when, for how many
+seconds) and then its result. The answers file stays the
+owner's, with the owner's name. Two things stay the owner's alone: **closing** the project and
+**saving** it. Nobody sees anybody's mouse pointer: this is not the *Focus* of an instructor.
+
+**What the agents do.** A participant reaches the agent under their own login, with a mark the
+portal alone sets (`X-SRE-Participant`), and is served as the owner is: `sre --user` runs as the
+owner, with the restrictions of a student. The agent opens to them the routes of what they may
+do and no other. Both sides need the version that knows participants: a pool host whose agent is
+older refuses them, and the portal offers no sharing for its projects (restart the agents after
+the update, `sre-web-tool restart --all`).
+
+**When it ends.** The sockets a participant has open (terminals, desktop, the page itself) are
+closed at once when they are taken out, when the sharing stops or is forbidden, and their page
+says so; the terminals they opened stay for the others. An evaluation or a state already
+running finishes. A project that closes ends its sharing: at once when it is closed through the
+web site, within half a minute otherwise (the portal reads the list of the running projects in
+the status of the agents).
+
+**Kept across a restart.** The decisions of the instructors and the sharings with their
+participants are written to `sharing.json` beside the state file of the pool (`[admin]
+state_file`: *Restarting the portal* below), read back when the portal starts: a project an
+instructor forbade stays forbidden. Without a state file nothing is kept (the portal says so
+when it starts). The requests still waiting for an answer are not kept.
+
+**Limits.** The decision of an instructor follows the running project: with
+`"yes-by-default"`, a student whose project was forbidden can close it and start the lab
+again. The terminal limits of the agent (`terminals_per_device`, `terminals_per_project`, eight
+viewers typing in one shell) are those of the project, shared by everybody on it. The open page
+of a participant keeps the project alive like any open page. The card of a joined project shows
+its title in the owner's language.
+
+**Access log**: `share_start` (`audience`), `share_stop` (`count` of participants out, `owner`
+when an instructor did it), `share_request` (`owner`, `request`), `share_accept` / `share_decline`
+(`member`, `request`), `share_cancel`, `share_remove` (`member`, `reason` = `removed` / `left`),
+`share_policy` (`policy`, `count` changed of `selected`), `bulk_close` (`count`); the calls of a
+participant on the project keep their own events, marked `participant=1`.
 
 ### Exams
 
@@ -1159,84 +1626,6 @@ portal in front of the fake server of `tests/fake_bbb.py`), `tests/test_web_webc
 (headless Chrome: the rooms, then the private conversations — the banner, the switch and the
 return of two pages, two tabs of one user holding one client).
 
-### Securing the pool (mutual TLS)
-
-The portal and the agents can authenticate each other with certificates of one private CA, on
-top of the token: the agent serves TLS and requires a client certificate of that CA, the portal
-verifies the agents against the same CA and presents its client certificate.
-`scripts/web-tls.sh` makes the files with `openssl`:
-
-```
-scripts/web-tls.sh init-ca /root/sre-tls                      # ca.key, ca.crt (10 years)
-scripts/web-tls.sh agent /root/sre-tls a01 IP:10.0.0.11 DNS:a01.example.org   # a01.key, a01.crt
-scripts/web-tls.sh portal /root/sre-tls                       # portal.key, portal.crt
-```
-
-On each pool host, `agent.toml` gets its own certificate and the CA
-(`tls_cert = ".../a01.crt"`, `tls_key = ".../a01.key"`, `tls_ca = ".../ca.crt"`, files readable
-by root only) and, as a second fence, `allowed_clients = ["<address of the portal>"]`. On the
-portal host, `web.toml` gets `[pool] ca = ".../ca.crt"`, `client_cert = ".../portal.crt"`,
-`client_key = ".../portal.key"` (readable by `sre-web`), and every `[[hosts]]` URL becomes
-`https://<name or address in the certificate's SANs>:8451`. The portal then logs
-`TLS to the agents: CA …, client certificate …` and each host as reachable; an agent without
-the right certificate, or a client without one, fails at the handshake, before any request.
-
-### A whole site at once (`scripts/make-web-hosts.sh`)
-
-`scripts/make-web-hosts.sh` writes everything the previous section asks for, for every pool
-host of a site, from a list of its machines:
-
-```
-IP_MAC_FILE=ip_mac.txt OUT_DIR=/root/sre-pool REGEXP='^([a-z])[0-9]+$' ROOMS="a h" DISABLED_ROOMS=h \
-    scripts/make-web-hosts.sh
-```
-
-The list has one `mac;ip;name` line per machine (`e4:54:e8:d1:6c:1c;10.0.128.1;a01`: the MAC
-address for Wake-on-LAN, the IPv4 address the portal reaches its agent at, the name). A machine gets an
-agent when its lower-cased name matches `REGEXP`; the first group of the expression, when there
-is one, is its room, so that `ROOMS` selects the rooms joining the pool (empty: every qualified
-machine) and `DISABLED_ROOMS` those whose hosts start with `enabled = false` (polled, no project
-placed there until `sre-web-tool enable`). These five variables are required and have no
-default; `AGENT_PORT` (8451), `MAX_PROJECTS` (25), `POWER` (`power = true` in the entries and
-`allow_power_off = true` on the agents), `LOCAL_DRAIN` (`allow_local_drain = true` on the
-agents: *A drain asked on the host* below), `POWER_OFF_WHEN_DISABLED`
-(`allow_power_off_when_disabled = true` on the agents: a drain powers a host off even while
-the portal has it disabled, as the rooms of `DISABLED_ROOMS` are), `DOMAIN` (a `DNS:<name>.<domain>` SAN too),
-`PORTAL_ADDRESS` (`allowed_clients` of the agents), `INSTRUCTOR_ROOMS` (the rooms whose hosts
-get `instructors_only = true`) and `INSTRUCTOR_MACHINES` (the names of the hosts that get it on
-their own, whatever their room), `ROOM_PRIORITIES` (`"z=0:1 h=1:0"`: the `priority`, `group:order`, of
-the hosts of a room, `0:0` for a room it does not name; see *Priorities*), `ROOM_USABLE_CAPACITIES`
-(`"z=80 h=50"`: the `total_usable_capacity`, a percentage, of the hosts of a room, `100` for a room it
-does not name; see *The load of a host*), `TLS_DIR_ON_HOSTS` (`/etc/sreweb/tls`,
-the paths written in the files) and `CA_KEY` / `CA_CRT` (both set: an existing CA copied into
-`OUT_DIR` instead of a new one, so that the hosts of a new `OUT_DIR` are signed by the CA the
-portal already knows; refused when `OUT_DIR` holds another CA) are optional.
-
-In `OUT_DIR` (private keys and tokens: outside any repository) it writes, through `web-tls.sh`,
-the CA and the portal's client certificate once, then per host a key and a certificate (SANs
-`IP:<ip>` and `DNS:<name>`), a token in `<name>.token`, and:
-
-- `hosts.toml`: the `[[hosts]]` entries, one room after the other, with the three `[pool]` TLS
-  lines of `web.toml` in its header; a file of `web.d/` (`import = ["web.d"]`) or pasted at the
-  end of `web.toml`;
-- `agent-<name>.toml`: the host-specific lines of that host's `agent.toml` (`listen = "<ip>:8451"`,
-  `token`, `tls_*`, and `allowed_clients` / `allow_power_off` / `allow_local_drain` when asked), to complete with the
-  example file, whose own `listen` and `token` lines are then removed (a key given twice is
-  refused).
-
-Copy `<name>.crt`, `<name>.key` and `ca.crt` to `TLS_DIR_ON_HOSTS` of each host, and `ca.crt`,
-`portal.crt`, `portal.key` to the portal's. Every run computes `hosts.toml` and the agent files
-from the variables of the moment, so the rooms, the disabled or reserved hosts may change at any
-time, and compares them with the previous run: a file whose content did not change is left as it
-is, the others are replaced, what changed is printed per host (`enabled`, `instructors_only`,
-`priority`, `allow_power_off`...) with the new hosts and those no longer selected, and the last line says
-whether `hosts.toml` and which agent files are to deploy again; the CA and the portal's
-certificate are made once. The hosts' keys, certificates and tokens are made anew on every run,
-to deploy again, unless the script is run with `--keep`: the files already there are kept and
-only those of the new hosts are made (a kept certificate that no longer names the address of its
-host is reported), so a room is added, or a host disabled or reserved, without touching the
-hosts already deployed.
-
 ### A pool of workstations
 
 The pool hosts are typically classroom workstations: off when nobody needs them (a nightly cron
@@ -1274,16 +1663,29 @@ has answered: a burst of simultaneous starts is spread over the pool instead of 
 host the last poll showed emptiest, and `sre-web-tool list` may count a project one poll before
 the agent does. Without any candidate the start is refused with 503 and a `retry_after` the Open
 page obeys: "a host is starting" (30 s) when a host the caller may use is `waking` or
-restarting, "no host available for a new project" (60 s) otherwise. An instructor naming a host
+restarting, "no host available for a new project" (60 s) otherwise (30 s when a host was left
+out because it has just said it had no room: *A host with a virtual machine*). An instructor naming a host
 on the Open page skips the ranking: the host must exist (404), be open to them (403 for a
 student), be available to them (503 "not available") and have room (503 "full", or "not enough
 free memory" with `project_memory_mb`). The `start`
-line of the connection log says why the host was chosen: `placement=load`, `session` or
-`named`. With `[pool] capacity = "resources"` the two figures of this rule that count projects
+line of the connection log says why the host was chosen: `placement=load`, `session`, `named`
+or `group` (*Group priority* below). With `[pool] capacity = "resources"` the two figures of this rule that count projects
 are replaced by the load of the host in memory and processors: "below their `max_projects`"
 gains "and with memory and processors for the cost of the lab", and "the lowest
 `projects / max_projects`" becomes "the least filled host"; the rest is unchanged (*The load of a
 host* in *A pool of virtual machines* below).
+
+**A page that leaves while its project starts.** A start runs to its end on its host whatever
+becomes of the page that asked for it. When the browser is closed, or its connection lost,
+before the end, the portal still reads the answer of the host to its end and the agent manages
+the project it made: a web project like any other, evaluated at the interval of its lab, listed
+on the Projects page of its owner and on the Watch page, closed by its idle timeout when
+nobody opens it. The `start` line of the connection log then has `left=1` beside its result
+(`result=created rln=… left=1`). Only a host that answers it has no room is not followed by
+another one once the page is gone: nothing was started, and nobody waits. The same holds for
+the restore of a saved project, and on the side of the agent when it is the portal that goes
+(restarted, or cut from the host, during a start): the agent ends the start alone and keeps
+the project.
 
 **Waking.** A host with a `mac` gets a magic packet (UDP port 9 to `wol_broadcast`: the portal
 must be on the hosts' network, or the routers must forward the directed broadcast); a host with a
@@ -1299,7 +1701,13 @@ enabled systemd unit on every host (boot → agent up → the portal sees it).
 
 **Occupied hosts.** The agent reports `occupied` when a local login session exists (`loginctl`,
 `who` as a fallback) or when projects of the Qt GUI run on the host; the portal places nothing
-there and never powers it off. The web projects already running there continue. One exception,
+there and never powers it off. The web projects already running there continue. What counts is
+the `occupied_check` of each agent: on a server whose local projects must not keep the web
+projects away, set `occupied_check = "never"` in its `agent.toml` (`"sessions"` keeps them away
+only while somebody is logged in at its console), by hand or with `ROOM_OCCUPIED_CHECKS` of
+[`make-web-hosts.sh`](installation.md#a-whole-site-at-once-scriptsmake-web-hostssh). Its local projects still count against its `max_projects` (and in its
+measured memory with `capacity = "resources"`), and a host with any project is never powered
+off. One exception,
 `follow_local_sessions` (`true` by default): the user logged in at the keyboard of a pool host
 gets their new projects on that host, whatever its load, so that a student working at a
 classroom workstation uses their own machine through the web too. The agent names the sessions
@@ -1314,9 +1722,9 @@ session). The `start` line of the connection log says `placement=session`.
 `follow_local_sessions = false` restores the strict rule: nothing goes to an occupied host.
 
 **Reserved hosts.** A host with `instructors_only = true` never takes a student's project: an
-instructor's goes there when they name it on the Open page (the *Host* select lists the
-reserved hosts with their state and their projects) or by the automatic placement when it is
-the least loaded host they may use. It is outside the elastic pool: its free slots count
+instructor's goes there when they name it on the Open page (the *Host* select lists every
+host of the pool with its state and its projects, a reserved one said so) or by the automatic
+placement when it is the least loaded host they may use. It is outside the elastic pool: its free slots count
 neither as spare capacity nor towards `min_hosts_up`, the portal never wakes it by itself
 (`sre-web-tool wake`, or its own boot; an instructor finds it greyed while it is off) and
 powers it off when idle like any host with `power = true`, whatever the floor and the spare.
@@ -1356,11 +1764,68 @@ The priority is changed without a restart on the **Pool** page (the *Priority* c
 kept across the restarts of the portal and holds until the `priority` of the host in `web.toml`
 changes (*Restarting the portal* below); *Reset to initial settings* of the Pool page and
 `sre-web-tool reset-settings` put every host back to the priority of the configuration at once.
-`ROOM_PRIORITIES` of `make-web-hosts.sh` writes the priorities of whole rooms into `hosts.toml`.
+`ROOM_PRIORITIES` of [`make-web-hosts.sh`](installation.md#a-whole-site-at-once-scriptsmake-web-hostssh) writes the priorities of whole rooms, or of single machines,
+into `hosts.toml`.
 
 The priority used to be one integer: `priority = 5` in a `[[hosts]]` entry, a state file,
 `ROOM_PRIORITIES` or `sre-web-tool priority a03 5` is still read, as `0:5` (that order in group
 0), and behaves as it did.
+
+**Group priority.** The hosts of a room can be given to a class: *Group priority…* of the
+**Pool** page associates hosts with users and user groups (the groups of the **Groups** page:
+departments, groups of the directory, custom groups; and logins). A new project of one of these
+users is placed on these hosts first, and on another host of the pool, as before, when none of
+them can take it (full, off, occupied, draining, in exam mode, without an engine the lab
+accepts): nobody waits for a host of their group.
+
+- The hosts of an association are a set, not a list: among them the project goes where the
+  priorities and the load above send it (the lowest group, the least loaded host, the lowest
+  order among the hosts without project). To fill them in a given order, give them priorities.
+- A user is concerned by their login or by any of their groups; the hosts of every association
+  that concerns them add up. A host may be in several associations.
+- The host of the user's own local session still comes first (`follow_local_sessions`), and an
+  instructor naming a host on the Open page is obeyed as before.
+- The `start` line of the connection log says `placement=group` when the project went to a
+  host of its user's associations.
+
+**Reserved for them** (off by default): with *Reserve these hosts for these users* the automatic
+placement gives the hosts of the association to nobody else, student or instructor; a host in
+several associations takes the users of all of them once one of them reserves it. As for a host
+reserved for the instructors:
+
+- the others are placed on the rest of the pool, their own session on a reserved workstation
+  included, and are told the plain "no host available for a new project" when nothing else is
+  free: a student learns nothing of the associations (the routes and the Pool page are for the
+  instructors);
+- an instructor may still name the host on the Open page, whose *Host* select says *reserved
+  for user groups*;
+- the host is outside the elastic pool: its free slots count neither as spare capacity nor
+  towards `min_hosts_up`, the portal does not wake it by itself (*Wake* of the Pool page,
+  `sre-web-tool wake`) and does not power it off for being idle while it is reserved, so it
+  stays on until the association is removed; a drain asked by hand still powers it off. The
+  hosts of an association that reserves nothing are untouched by all of this.
+
+The associations are made, changed and removed in the dialog of the button by any instructor,
+without a restart, and are kept across the restarts of the portal until they are removed
+(*Restarting the portal* below; *Reset to initial settings* leaves them). `sre-web-tool
+group-priorities` lists them and `sre-web-tool remove-group-priorities` removes them, which a
+cron of the portal's host can do every night:
+
+```
+0 4 * * *  sre-web-tool remove-group-priorities --all
+```
+
+The Pool page and `sre-web-tool list` show *group priority* (`(group priority)`) on a host of an
+association and *reserved for groups* on a reserved one. Three limits: an association has no
+end time (the cron is the end); the sleeping hosts of a group are not woken for its members
+(wake them, or leave it to the spare capacity, which counts the hosts that are not reserved);
+and a custom group renamed or deleted on the Groups page is no longer matched by the
+associations that name it: the dialog shows such a group in italics, and with the reservation
+on its hosts are then closed to everybody until the association is changed or removed. The
+memberships are read when a project starts and never waited for more than two seconds: with a
+database or a directory that does not answer, a user is placed with the groups known at that
+moment, at worst as somebody the associations do not concern. A portal with
+`[auth] mode = "anonymous"` makes no association (its guests have neither login nor group).
 
 **Going down.** When the agent's unit stops because the system halts (the nightly cron, a
 `poweroff`), the agent closes the projects it manages as a Close would (the last evaluation,
@@ -1419,6 +1884,19 @@ sre status          # … "local drain: allowed, asked on 2026-11-19 at 17:02:10
   drain the host asked for. The change holds until the host boots again (it survives a restart
   of the agent), then `agent.toml` decides again.
 - The request does not survive a reboot either: the drain ends with the power off it asked for.
+- The request is root's: `sre set-drain` writes it while it is root (`root:root`, mode 644, in
+  `/var/lib/sre`). On a host where root is given up before the code of a lab runs (none of its
+  engines needs root, see [Internals](internals.md), *Root only at entry*), that code runs as
+  the `sre` account, and a request is the power off of the host: the agent there takes the
+  request of root alone, removes any other and logs a warning that names its owner, and
+  `sre set-drain` run as the `sre` account itself is refused (`on this host the drain is asked
+  by root`). On a host that allows Kathara nothing is refused: the account reaches Docker
+  there by design. The directory stays the account's: code that runs as it can make a request
+  vanish, or put back one that root made earlier in the same boot; it cannot make one. It can
+  also make `sre set-drain` fail, by removing the state the agent publishes in that directory:
+  the script of a button then takes its fallback. After
+  an upgrade, a request the `sre` of before left as the account and that still waits when the
+  new agent starts is dropped on such a host: ask again.
 
 Logging the user out is left to the site. The script of a session-end button can be, with the
 site's own steps around it:
@@ -1434,6 +1912,53 @@ else
 fi
 ```
 
+**The local projects of a user who logged out.** A student who works in the local GUI and
+logs out of the workstation without closing their projects leaves them running until the
+machine goes down: the GUI stops nothing when it quits, and the agent only schedules the
+projects it created. The host then stays *occupied* for the portal and its memory stays taken.
+With `close_local_projects_on_logout = true` in its `agent.toml`, the agent of the host closes
+these projects:
+
+- *logged out* is: the owner of the project has no login session left on the host — a desktop,
+  a console, ssh; a session that `loginctl` shows as `closing` (the user logged out, processes
+  of the session live on) is over, and the session of the user's own `systemd --user`, which
+  outlives the logout (class `manager` in `loginctl list-sessions`), is none — **and** no GUI
+  of theirs runs. Closing the GUI and staying logged in keeps the projects, and so does a
+  session opened over ssh;
+- the owner must have been gone for `local_logout_delay` (`5m`; at least `1m`), which the agent
+  reads every ten seconds: logging in again within the delay keeps the projects, and the whole
+  delay runs again after the next logout. A reading that fails (logind does not answer) is
+  never taken for "nobody": the delay starts again once it answers;
+- the close is a **last evaluation, whatever the lab says** of `eval_before_exit`, then the
+  stop: `sre eval` and `sre stop` run as the student, the way `sre-wrapper` runs them (never a
+  privileged call). An evaluation that fails is logged and the project is stopped all the
+  same; a stop that fails leaves the project to a new delay. An evaluation the GUI had started
+  is waited for first, and everything is asked again between the evaluation and the stop: a
+  student who came back meanwhile keeps the project;
+- **never during an exam**: nothing is done while the exam file of the host exists
+  (`sre set-exam`, or an exam of the web site on the machine; set, started or ended alike), nor
+  while an exam project of the web site runs on the host. A project that was running then is
+  not closed by the agent afterwards either: an exam taken off a host without closing leaves
+  its projects running as plain ones. And `sre` itself refuses the evaluation and the stop of
+  a user while the exam file exists;
+- never closed this way: the projects of the web site (they have their idle timeout), a debug
+  or an instructor-mode project, a project of `root`, of the `sre` account (`sudo sre start …`)
+  or of a system account, a project somebody has open through the web site (a project page, a
+  terminal, a display), a project started by an `sre` too old to record where it comes from
+  (no `.private/origin.json`), and **every project already running when the agent starts**:
+  the agent knows nothing of what happened before it, so the local projects that a restart of
+  the agent finds (`sre-web-tool restart`, an upgrade) stay until somebody closes them or the
+  machine goes down.
+
+It needs systemd-logind (`loginctl`): without it nothing is closed, and the agent says so once
+in its journal. A user reached through `su` or `sudo -u` has no session of their own: only
+their GUI keeps their projects. An `exam.json` forgotten on a host turns the option off there.
+The agent logs what it does (`local logout: …`: a delay started, given up because the user
+came back, a project closed); nothing shows on the portal, but a host whose projects and
+session are gone is no longer *occupied*, and takes web projects or is powered off for
+idleness like any other. Add the two keys once the agent of the host has this version: an
+agent that does not know a key of its `agent.toml` does not start (exit status 78).
+
 **Pre-loading the images.** A project whose Docker images are not on its host yet waits for
 their download at its start, and a room of workstations pulling them at the same time takes the
 whole bandwidth of the site; the boot unit `sre-preload-images.service` (see
@@ -1447,11 +1972,14 @@ agents pull and the portal lets **a few hosts at a time** do it:
 - the portal *gives turns*: at every poll, as many waiting hosts as `[pool] max_preloads` (2)
   leaves free get `POST /v1/preload/start`, the one that waited longest first; the agent then
   runs `sre preload-images --progress` on its lab directories (`[preload] paths`) and reports
-  the image it pulls. A request by hand goes through the same queue: the number of hosts
+  the image it pulls (with `[preload] from_other_stores = true`, `--from-other-stores` too: the
+  registry is then asked only for the images no container engine of the host has, the others
+  are copied from one store of the host to the other or left as they are). A request by hand goes through the same queue: the number of hosts
   downloading never exceeds `max_preloads`, whoever asked;
 - every host that asks takes a turn, even with every image already there: its `docker pull`s
   only check the registry, a few seconds, and an image pushed again under the same tag is
-  fetched.
+  fetched (not with `from_other_stores`: an image a store of the host has is then left as it
+  is, and such a preload asks the registry nothing).
 
 `sre-web-tool list` shows `(preload queued)`, `(preload 2/5)` or `(preload failed)` after the
 state, the Pool page the same as flags (the image being pulled, or the error, as tooltip), and
@@ -1503,7 +2031,7 @@ portal through its administration API (`[admin] token`, loopback only by default
 `--url`, `--token` override the configuration):
 
 ```
-sre-web-tool list                 # one line per host: state, projects/max, load, terminals, occupied by, uptime
+sre-web-tool list                 # one line per host: state, projects/max, load, terminals, occupied by, uptime, last error (why it does not answer, or why its saved projects are unusable)
 sre-web-tool status               # spare capacity, hosts awake vs the floor, active hours, hosts waking, the state file
 sre-web-tool costs                # what a project of each lab costs a host (memory, processors): measured, else declared by the lab
 sre-web-tool add a03 --url https://10.0.0.13:8451 --token … [--mac … | --wake-command …] [--max-projects 25] [--power] [--instructors-only] [--priority 0:0] [--total-usable-capacity 100]
@@ -1514,14 +2042,59 @@ sre-web-tool allow-local-drain a03 | forbid-local-drain a03   # whether the host
 sre-web-tool priority a03 1:0     # group:order: a new project goes to the lowest group that has an available host, then to the lowest order among its hosts without project
 sre-web-tool usable-capacity a03 50   # the share of the memory and processors of the host its projects may fill, in percent (capacity = "resources")
 sre-web-tool reset-settings       # the priority and the usable capacity of every host back to the values of the configuration
+sre-web-tool group-priorities     # the hosts associated with users and user groups (Group priority… of the Pool page): id, users, hosts, reserved, by whom, since when
+sre-web-tool remove-group-priorities --all | ID… | --group KEY…   # remove them: all, those of the ids given, or those that name a user group (department:info1, directory:…, custom:…; a bare name is a department)
 sre-web-tool restart a03 | --all [--wait] [--timeout 180]   # the agents restart themselves (new code), the projects stay
 sre-web-tool preload a03 | --all | --failed   # the hosts pull the Docker images of the labs, max_preloads of them at a time
+sre-web-tool close-inactive-labs [--instructors] [--exams] [-n | --dry-run] 24h   # close the web projects whose owner has not acted for that long (below)
 ```
 
 `list` shows `config` or `added` per host; a config host removed by hand comes back, enabled,
 with `enable`. `--json` gives the raw rows. The instructors have the same actions on the
 **Pool** page of the portal (`/pool`, see *Instructors* below), except `add` and `remove`, which
-stay with the token.
+stay with the token. The tool does not make the associations of *Group priority* (the dialog of
+the Pool page does): it lists and removes them. `remove-group-priorities` takes exactly one of
+its three forms and prints the ids removed (`--json`: `{"removed": [...]}`); `--all` and
+`--group` with nothing to remove end with status 0 (a cron line stays quiet about an empty
+list), an id that names no association is an error (status 1, the other ids are removed).
+
+**Closing the projects nobody uses.** The idle timeout of `[pool]` closes a project nobody
+touches, but a page left open in a tab, a terminal or a display keeps a project alive for ever.
+`sre-web-tool close-inactive-labs TIME` closes the web projects whose owner has not acted for
+TIME (`24h`, `90m`, `1d`, or a number of seconds). What counts is the *Last action* column of the
+Watch page: typing in a terminal, an answer, an evaluation, a state, a key, a click or the wheel
+on the project page, by the owner or by a participant of a shared project. An open page alone is
+no activity, and a project in which nothing was ever done counts from its start. Each project is
+closed the way its Close button closes it (the evaluation its lab asks for with
+`eval_before_exit`, then the stop), in the background, eight at a time, in the name of the
+instructor `sre-web-tool`; the projects being closed are greyed on the Watch page. The tool waits
+for the closes (`--timeout`, an hour by default), prints `N closed, M failed`, and ends with
+status 1 when a close failed or did not end in time. Kept:
+
+- the projects of the instructors, unless `--instructors`. An owner whose role the agent does not
+  know counts as an instructor: the agent learns the role when the project is created, so this
+  is a project started before its agent had this version, until its owner opens it again. Debug
+  and instructor-mode projects are an instructor's in any case;
+- the exam projects (an exam of the web site, or any project of a host in exam mode), unless
+  `--exams`;
+- always: the projects of the Qt GUI (the agent knows nothing of their activity; those of a
+  user who logged out of the host are closed by its agent with `close_local_projects_on_logout`,
+  *The local projects of a user who logged out* above), those of an
+  agent older than this command (it does not tell the activity: *agent too old*), and those a
+  close of the Watch page is already stopping.
+
+`-n` / `--dry-run` closes nothing and prints the projects that would be closed, those kept with
+the reason, and the hosts that did not answer (their projects were not looked at). `--json`
+gives the answer of the portal. With nothing to close the status is 0, so a nightly cron line
+only speaks when it closes something or fails:
+
+```
+30 3 * * *  sre-web-tool close-inactive-labs 24h
+```
+
+The call is an `admin` line of the connection log with what was asked (`inactive`,
+`instructors`, `exams`, `dry_run`) and the numbers (`count`, `kept`), without a login or a lab;
+the token alone may make it (not the Pool page).
 
 **Restarting the portal.** What is changed by hand, with the tool or on the Pool page, is kept in
 `[admin] state_file` (`pool.json`, written at every change through a temporary file renamed over
@@ -1535,6 +2108,7 @@ portal leaves the pool as it was:
 | a drain | `drain`, with the time it was asked; over when the host is gone, or was booted again while the portal was stopped (a drain the host asked for itself is not in the file: its agent says it again at every poll) |
 | a priority set by hand | `priority`: per host, the `value` set and the `configured` one, the `priority` of its `[[hosts]]` entry at that time, both written `"group:order"`, for the hosts where the two differ |
 | a usable capacity set by hand | `total_usable_capacity`: per host, the `value` set and the `configured` one, two percentages, in the same way |
+| the group priorities | `group_priority`: the associations of *Group priority*, each with its `id`, its `logins`, its `groups` (the keys `kind:name`), its `hosts`, `restricted`, and who made it and when; kept until removed, a host that left the pool staying named (without effect) |
 | a wake in progress, the pause after failed wakes or after a power off, a power off or a restart sent | `clocks` (written within one poll and when the portal stops); each is dropped at the start when too old to mean anything |
 
 The file only holds what differs from the configuration, and **an edit of the configuration
@@ -1549,9 +2123,9 @@ priority (which is then used) or the same one; so does a usable capacity set by 
 initial settings* of the Pool page drop both kinds of entries for every host at once: each host
 is back to the priority and the usable capacity of its `[[hosts]]` entry (of the entry it was
 added with, for a host added by hand); what else was changed by hand stays (a host enabled or
-disabled, a drain, the hosts added and removed). The start logs
+disabled, a drain, the hosts added and removed, the group priorities). The start logs
 `pool state read from …: 0 removed, 0 added, 21 enabled and 1 disabled by hand, 0 draining, 12
-priorities set by hand, 0 usable capacities set by hand`.
+priorities set by hand, 0 usable capacities set by hand, 2 group priorities`.
 
 A state file that cannot be written (a read-only directory, a container without its volume) would
 lose all of this at the next restart: the portal says so in its journal at the start and at every
@@ -1653,6 +2227,25 @@ MEM) and `(memory full)` after the state of a host that takes no more project fo
 `sre-web-tool status` prints `memory per project: 2048 MiB (memory full: …)`;
 the Pool page has a *Free memory* column, the flag *memory full* and the same summary.
 
+**Container engines.** A pool host runs its projects with Docker (through Kathara), with
+rootless Podman, or with both: `container_engines_allowed` of the `params.py` of the hosts
+(*Both engines on one host* in [Installation and Setup](installation.md)). The agent of each host tells the portal the
+engines it allows and its default one (`engines` and `default_engine` of its status), which
+the Pool page shows in its *Engines* column. A lab may accept only some engines (its
+`container_engines` attribute, given by the lab list once `sre make-titles` has stored it in
+`titles.json`), and the placement of a project then only looks at the hosts that allow one of
+them: on a pool where a few hosts keep Docker beside Podman, the labs that need it go there
+by themselves, for a student as for anybody. The portal never chooses the engine: the host
+starts the project with the first of its engines that the lab accepts, unless an instructor
+named one on the Open page. When no host can run the lab the start is refused, a student
+being only told that no host is available for this lab. A host whose agent tells no engine
+(an older version) is never left out. Two limits: the elastic pool does not look at engines
+(it does not wake a host because the hosts that are up lack one), and a start that names an
+engine does not ask the flavor form of the lab. The web site never tells a student which
+engine runs a project; an instructor reads it for every project in the Engine column of the
+Watch page, on the card and at the top of the log of a debug project, and `sre status` on the
+host names it for every project.
+
 **The load of a host.** `project_memory_mb` is one figure for every lab, sized on the heaviest
 one, and nothing counts the processors: a project of thirty routing daemons and one of four idle
 machines weigh the same. `[pool] capacity = "resources"` replaces the count by three figures.
@@ -1664,20 +2257,39 @@ machines weigh the same. `[pool] capacity = "resources"` replaces the count by t
   known before the first start of the lab.
 - The **usage** of a running project is measured by the agent of its host (`[usage]` of
   `agent.toml`, every 15 s): the containers of the project (one request to the Docker daemon on
-  its socket: the containers Kathara labelled), the memory of each (its working set: `memory.current`
+  its socket: the containers Kathara labelled; on a host whose container engine is Podman, the
+  machines of the project are the scopes of a slice of the cgroup tree, which the agent lists
+  without asking anything), the memory of each (its working set: `memory.current`
   less the inactive file pages, as `docker stats` shows it) and its processor time, read in its
   cgroup (version 2). A project is *settled* once the set of its containers has not changed for
   two minutes: the boot of the containers is left out, and its processor figure is the mean
   number of cores it used since then. The agent also tells the processors and the memory of its
-  host, and the cores the whole host uses. A host without Docker socket or without cgroup
-  version 2 gives no figure (one warning in the journal of the agent): its labs keep their
-  declared weight.
+  host, and the cores the whole host uses. A host without Docker socket (with Podman: without
+  the user manager of the account of the engine) or without cgroup version 2 gives no figure
+  (one warning in the journal of the agent): its labs keep their declared weight. The figures
+  mean the same with both engines (the same lab measured on one host: 35.7 MiB with Docker,
+  35.3 with Podman), so a pool may mix them.
 - The **cost** of a lab is what the portal sets aside for one more project of it, in MiB and in
   cores. Once three projects of the lab have been measured: the 80th percentile of what its
   last forty projects used (their memory at its highest, their mean processor use). Before
   that: its weight by `weight_memory_mb` and `weight_cpu` (and never less than what one or two
   measured projects used). A lab without weight that was never seen: `project_memory_mb`
   (512 MiB when it is 0) and 0.2 core.
+- The cost is kept **per container engine** on a pool whose hosts do not all run the projects
+  with the same one (*Both engines on one host* in [Installation and Setup](installation.md)). Each measure says which
+  engine runs its project (the one the project records, else the default engine of its host),
+  and a project that would run with an engine is counted for the 80th percentile of the last
+  forty projects of the lab measured **with that engine**, once three of them were; until
+  then for the cost of the lab, every engine together. The weight a lab declares stays one
+  per lab. The two engines do not charge a project the same memory: the file pages of an
+  image are charged to the first project that reads them, which is one project per host with
+  Docker, and with Podman the first project of each uid range of the host, each range having
+  its own copy of the image. On four workstations just set up (`sre/dhcp.py`, twelve machines
+  running systemd): seven Docker projects of eight used 117 to 120 MiB and the first one of a
+  host 515, the four Podman projects 522 to 525 MiB each, every one of them the first of its
+  range (a later project of a range that had run the lab: 98 MiB); the cost of the lab was
+  120 MiB with Docker and 525 MiB with Podman, where one cost for the lab gave 524 MiB on
+  every host. A pool with one engine has the costs it always had.
 
 The load of a host is then, from the last status of its agent:
 
@@ -1689,8 +2301,12 @@ cpu capacity = its processors x cpu_target
 fill         = max(1 - memory free / (MemTotal - memory_reserve_mb), cpu used / cpu capacity)
 ```
 
-A host takes a project when it is below its `max_projects`, its free memory holds the memory of
-the lab and its processors the cores of the lab; **a host without project always takes one** (a
+The costs of the labs of its projects are taken each with the engine that runs the project. A
+host takes a project when it is below its `max_projects`, its free memory holds the memory of
+the lab and its processors the cores of the lab, with the engine the project would run with
+there (the one an instructor asked for, else the first engine of the host that the lab
+accepts): two hosts of different engines are judged each by its own cost.
+**A host without project always takes one** (a
 lab larger than every host still starts, and an idle pool never refuses more than the count
 did). The hosts of a group are ranked by their `fill` in place of `projects / max_projects`, a
 host without project counting for 0, so that the order of the priorities still tells the empty
@@ -1731,8 +2347,133 @@ Pool page (the value of the *Usable capacity* column, or *Usable capacity…* fo
 hosts) and with `sre-web-tool usable-capacity a03 50`: kept across the restarts of the portal,
 until the `total_usable_capacity` of the host in `web.toml` changes (*Restarting the portal*
 above), or until *Reset to initial settings* of the page (`sre-web-tool reset-settings`);
-`ROOM_USABLE_CAPACITIES` of `make-web-hosts.sh` writes the shares of whole rooms into
+`ROOM_USABLE_CAPACITIES` of [`make-web-hosts.sh`](installation.md#a-whole-site-at-once-scriptsmake-web-hostssh) writes the shares of whole rooms, or of single machines, into
 `hosts.toml`.
+
+**A host with a virtual machine.** A host that allows the `kathara-kvm` engine runs with it, in
+a virtual machine, the labs its other engine cannot run (*kathara-kvm engine* in
+[Installation and Setup](installation.md)). Its agent and the portal treat those projects, and that machine, as follows.
+
+The projects are **measured in the machine**. Their containers, and the cgroups of those, are
+in the guest, where the agent reads nothing: it asks the Docker daemon of the machine which
+containers Kathara runs, then each one's figures (one reading of its statistics: the same two
+files, read by the daemon). The `usage` rows of these projects therefore mean what the others
+mean, and the cost of a lab is learned for this engine as for the two others. The agent asks
+on a socket of its own, which the relay of the machine opens while it runs
+(`kvm_observe_socket` of `params.py`): a question there is not a use of the machine. So the
+measures never start the virtual machine and never keep it running, and they are only made
+while the host has a project of that engine.
+
+One thing is added to the memory of such a project: **9 MiB per container**. Docker keeps a
+helper process for each container outside the container's own group, and the kernel some
+memory. On a host the free memory shows it; in the machine nothing does, and it decides how
+many projects the machine holds: a project of `nfs.py`, six small machines, holds 27 MiB in
+its containers and costs its virtual machine 65 (measured, 9.0 to 9.3 MiB per container).
+The cost of a lab with this engine is therefore higher than with the others. Until three
+projects of a lab were measured in a machine, its cost there comes from what is known
+otherwise, with the same 9 MiB added per container: the containers of its projects measured
+with another engine, else as many as its declared weight (a machine weighs 1 at least). That
+is too much rather than too little: during the first minutes of the first class of a lab the
+machine takes fewer projects than it holds, and the others wait for the measure.
+
+The machine **counts on its host for what it holds**. The host gives the guest memory as the
+guest touches it, and the guest gives back what it no longer uses: its file cache above
+`kvm_cache_mb` of `params.py` (512 MiB), the memory of a project that ended (*The memory of
+the virtual machine* in [Installation and Setup](installation.md)). What the machine holds is already missing from the
+available memory of the host; the agent tells it, with the most the machine may take
+(`kvm_memory_mb`) and that cache, and the portal sets aside what the machine may still take
+without one more project:
+
+```
+hold                = kvm_cache_mb, at most what the machine has left to take   (the machine runs)
+                      vm_memory_reserve_mb + kvm_cache_mb         (down, a project being started in it)
+                      0                                           (down)
+memory free         = MemAvailable - memory_reserve_mb - hold - the costs of the starts in flight
+left in the machine = kvm_memory_mb - vm_memory_reserve_mb
+                      - the costs of the labs of its projects and of the starts in flight there
+```
+
+A project that would run in the machine is taken when its cost holds in what the machine has
+left (a machine without project always takes one), when the host has the memory for it —
+its cost, plus `vm_memory_reserve_mb` and the cache when the machine is down, since that
+project starts it — and when the processors of the host hold its cores. Every other project
+is judged as above. On a workstation of 16 GiB, a virtual machine with six projects of
+`nfs.py` holds 1.5 GiB of the host and counts for 2 GiB, where it counted for 4 GiB before
+its guest gave memory back. `vm_memory_reserve_mb` (1024) is what the guest needs for itself:
+721 MiB measured with no machine of a lab (its kernel, its Docker daemon), and the 256 MiB
+the machines of the labs must leave it (`kvm_spare_mb`).
+
+With `kvm_cache_mb = 0` on a host, or an agent older than this, the guest keeps its file
+cache, which ends up filling the machine whatever its projects use, and the machine counts
+for **all the memory it may take** from the moment a project is being started in it until
+it stops, `kvm_idle_seconds` after its last project: the hold is then `kvm_memory_mb` less
+what the machine holds now (the whole of it while it is being started), the projects of the
+machine take no other memory of the host, and the project that starts the machine needs the
+whole `kvm_memory_mb` free there.
+
+A host whose machine holds no more project is *vm full* on the Pool page and in `sre-web-tool
+list`, and named by `sre-web-tool status`; the tooltip of its Flags cell tells what the machine
+may take, what it holds and what it has left. The labs that run in the machine then go to
+another host; when there is none, the start is refused as any start without room is (`no host
+available for a new project`: a student is told nothing of engines, nor of a virtual machine),
+and an instructor who names the host reads `the virtual machine of the host s17 is full`. The
+other labs still start there. The elastic pool does not wake a host because a machine is full:
+its free slots are room on the hosts, for projects like those running. With `capacity =
+"projects"` the machine is shown and decides nothing, and a host whose agent is older than
+these figures is judged as before, such a lab being counted in the memory of the host.
+
+Whatever the portal counts, **the host itself refuses a project that does not fit in its
+machine** (`kvm_room_check` of `params.py`, *A lab that does not fit is not started* in
+[Installation and Setup](installation.md)): the virtual machine is asked before any machine of the project is made. The
+start on that host then ends with the result `full` instead of `created`: nothing was started
+there.
+
+**The portal then asks the next host**, in the same request: the placement is run again
+without the hosts already asked, and the answer of the next one follows in the same stream.
+The student sees one start, some seconds longer for each host that refused (a refusal takes
+one to four seconds, more when it waits its turn among the starts of that host:
+`max_concurrent_starts` of its agent), and nothing of the hosts that refused; the `start` line
+of the connection log names them (`no_room=`).
+
+A host that refused is remembered for a minute, for the projects of the engine that had no
+room (its other engine still takes the labs it runs). During that minute the automatic
+placements put it after every other host, whatever the priorities and the loads: the starts
+that follow go elsewhere at once instead of asking it first. During the first fifteen seconds
+it is not asked at all; after them it is asked again as a last resort, when no other host took
+the project. So a student is told that there is no room only on answers at most fifteen
+seconds old, and a host is asked in vain once per fifteen seconds at most, however many
+students wait. All of it is forgotten as soon as the host has one project less: when a
+project is closed there through the portal, or when its agent tells fewer projects than at
+its last status. The same holds for the restore of a saved project, among the hosts that have
+the saved projects, and for a student logged in at a pool workstation, whose project goes to
+another host when the workstation has no room. At most four hosts are asked for one start. A
+later host that does not answer is skipped (a warning in the log of the portal). An
+instructor who names a host on the Open page gets the answer of that host and no other is
+tried.
+
+**When no host has room**, the page shows the line of `sre` (`this host has no room for this
+lab at the moment: close a project, or try again later`, which says nothing of engines nor of
+a virtual machine) and tries again by itself thirty seconds later; the start slot of the user
+is given back, so that this second start is not refused by the limit. While every host that
+could take the project has said within the last fifteen seconds that it had no room, a start
+is refused by the portal itself (`503`, "no host available for a new project", tried again
+after thirty seconds) and no host is asked. With `capacity = "projects"` this is what keeps a class from overfilling the machines:
+the students beyond what they hold wait their turn. With `"resources"` the portal refuses
+first in most cases (its `503`), and a host only when its own count is the stricter of the
+two: it measures the memory of its machine at that instant and keeps room for the projects
+being started, where the portal counts the costs of the labs.
+
+On a workstation (16 GiB, 12 cores, 4096 MiB for the machine): a project of five plain
+containers used 22.9 MiB by the agent and by `docker stats` in the machine; the machine held
+851 MiB of the host with that project (874 MiB resident for QEMU), and 2630 MiB right after
+two images had been loaded into it, without any project (2950 of 3072 MiB on another host
+after one image); the host was counted 42 % full with the hold, where its memory in use alone
+gave 20 %.
+
+A project whose machines have all ended does not keep the virtual machine, which stops: the
+project stays listed without figures, its periodic evaluations fail at once (`the machines of
+this project no longer run`: a warning of the agent each time) without starting the machine,
+and closing it removes it.
 
 The elastic pool counts the same thing: a free slot is room for one more **reference project**,
 the mean cost of the projects running now on the hosts the students use (the default cost
@@ -1745,13 +2486,19 @@ The measures, the costs and their display do not wait for the key: they are on i
 `sre-web-tool costs` and, for an instructor, the *Costs table…* button of the Open page list
 every lab the pool heard of with its declared weight, the containers its projects had, its cost
 and where it comes from (`measured`, `declared`, `default`); the *Lab costs* button next to it
-shows the same columns beside each lab they may start; `sre-web-tool list` and the Pool page
+shows the same columns beside each lab they may start. Once the pool has measured projects with
+two container engines, the table and the tool get an *Engine* column (`ENGINE`), and each lab
+is followed by one row per engine it was measured with: the projects measured with that engine
+and what one more is counted for there (its source is `measured`, or `lab`, shown *as the lab*,
+while fewer than three projects ran with it); the columns beside the labs of the tree keep the
+row of the lab, every engine together. `sre-web-tool list` and the Pool page
 have a CPU column
 (the cores the projects of the host are counted for / those they may use). So: leave
 `capacity = "projects"`, let a few classes run, read the costs, set `weight_memory_mb` and
 `weight_cpu` from the line `one unit of weight: … (measured on this pool: …)`, then switch. The
 costs are kept in `pool-costs.json` beside the state file of the pool (a cache: written at most
-once a minute and when the portal stops; lost, they are learned again). On a real host,
+once a minute and when the portal stops; lost, they are learned again; each measure there names
+its engine, and those of a file written before that count for the lab alone). On a real host,
 `docker stats --no-stream $(docker ps -q --filter label=lab_hash=<the lab_hash of info.json>)`
 gives the figures of one project to compare with the `usage` of `GET /v1/status` of its agent.
 
@@ -1780,25 +2527,52 @@ balloon only reclaims it under pressure. Kernel samepage merging (on by default 
 lets identical containers of different machines share pages. Linked clones of the template share
 the images on disk; for a new version of the images, rebuild the template or set `[preload]
 at_start` in `agent.toml` so that each machine pulls them at its boot (*Pre-loading the images*).
-Each clone needs its own name, address, token and certificate (`make-web-hosts.sh`). Start the
+Each clone needs its own name, address, token and certificate ([`make-web-hosts.sh`](installation.md#a-whole-site-at-once-scriptsmake-web-hostssh)). Start the
 portal's machine at the boot of the server, not the agent machines: the portal starts them. A
 project left open keeps its machine running until `idle_timeout_authenticated` (24 hours by
-default): a shorter value lets the machines empty sooner.
+default): a shorter value lets the machines empty sooner. A project whose page stays open in a
+tab is never closed for that: `sre-web-tool close-inactive-labs` from a cron closes the projects
+whose owner has not acted for a time (*Closing the projects nobody uses* above).
 
 ## What the users see
 
 - **Header**: the SRE logo and, with `[site]` in `web.toml`, the institution's logo and name
   next to it, on every page.
+- **Theme**: a select at the right of the header, beside the language, on every page (the
+  sign-in page too): *Light theme* (the default: the look of before), *Dark theme*, or *System
+  theme*, which follows the colour scheme of the browser or of the system and a change of it.
+  The choice is applied at once, without reloading the page, to the other pages of the browser
+  too, and is kept in that browser (a cookie, like the language: nothing is stored for the
+  account). In the dark theme the evaluation table, the status colours and the instructor texts
+  take the tints of that theme, and the schema is drawn without its white page, with light
+  links and names and the dark variants of its icons (a shape keeps its fill colour; the
+  colour a lab gives to a node drawn as an icon is the outline of its box); *Export Schema to
+  PDF* and the reports stay white pages. The terminals follow the theme unless the user
+  chooses a colour scheme in the Terminals tab (*Same as the interface*, *White on Black*,
+  *Black on White*). The virtual desktops of the Display tab and the web conference keep
+  their own colours. A pool host running an older version draws the schema as before: a white
+  sheet on the dark page.
 - **Login**: the directory account, or (anonymous mode) a display name and a language; in
   proxy mode the web server in front has already asked, there is no login page.
 - **Projects**: the user's running projects on the whole pool (Open, Close), "Open a lab" (the
   lab tree with its titles, in the order the `titles.json` of each directory sets, by file name,
   by title in the language of the page or by hand, the sub-directories first, the same tree as
-  the Qt GUI's; under the tree, the `README.md` of the directory being browsed, in the language
+  the Qt GUI's, with the subtitles a hand-made order may cut its list into, each a row of text
+  above the first entry of its group; under the tree, the `README.md` of the directory being browsed, in the language
   of the page when the directory has a `README.<lang>.md`: the top of the lab directory at
   first, a directory once it is opened, the directory holding it once it is closed, the
   directory of a lab once the lab is clicked, nothing for a directory without one, see *A text
-  for a directory* in [Lab Authoring](lab-authoring.md); the Flavor form when the lab has one;
+  for a directory* in [Lab Authoring](lab-authoring.md); the **Details** button of the toolbar
+  shows, in two columns at the right of the labs, the languages each lab exists in, as codes,
+  the lab's own language first (`fr de en`), and the word *save* on a lab whose projects can be
+  saved and restored: not pressed the first time, then as the user left it (kept by the browser
+  with the other settings; it was the *Languages* button before, and a user who had pressed
+  that one finds it pressed), and not there while no lab of the list has either detail (they
+  come from the `titles.json` of the lab directories, see *The details of a lab* in
+  [Lab Authoring](lab-authoring.md)). The word *save* is shown only where saving works: on a
+  site with the saved projects (`[saves]`, see *Saved projects*), to a user with a personal
+  account; the portal leaves the mark out of the lab list it sends anybody else. Then the
+  Flavor form when the lab has one;
   the progress of the pulls and deploys); with no running project the page shows the SRE logo in large, as the Qt GUI does
   when no project is open. An instructor's cards say the mode of each project (Standard /
   Instructor mode / Debug mode, the words of the Open page), the two non-standard modes also as
@@ -1808,7 +2582,14 @@ default): a shorter value lets the machines empty sooner.
   at once.
 - **A project**: the tabs of the Qt GUI. The schema is drawn by the agent (graphviz) with the
   same options (lines, spacing, order, icons); the questions and the forms are the same; the
-  evaluation table has the same parts, subtotals, bonuses and colours; the terminals are
+  evaluation table has the same parts, subtotals, bonuses and colours, and from the click on
+  *Start evaluation* until a new evaluation is allowed the button is hidden as in the Qt GUI:
+  *Evaluation started at HH:MM:SS, running for N s* stands in its place while the evaluation
+  runs, its count of seconds going up, then the countdown of the lab. **Every open page of the
+  project shows the evaluation that runs**, not only the one that clicked: another page of the
+  same user, a page opened or reloaded meanwhile, and the pages of the other people on the
+  project, which name who started it (*Evaluation started at HH:MM:SS by Alice A, running for
+  N s*); the terminals are
   `xterm.js` terminals on `sre connect`: every Connect button of the Machines and Networks tabs
   opens a new one on its device in a **floating window** over the page (like the external xterm
   of the Qt GUI: `gw`, `gw (2)`, …; the window stays while the tabs change, is dragged by its
@@ -1817,11 +2598,14 @@ default): a shorter value lets the machines empty sooner.
   device (the machines open to the students and the managed switches) as a sub-tab or in a
   window, the ⧉ of a sub-tab moves its terminal into a window and the dock button of a window
   brings it back as a sub-tab (the same shell goes on), the × of a sub-tab or of a window closes
-  it, `terminals_per_device` caps them; the Log tab appears for debug projects. *Export
+  it, `terminals_per_device` caps them; the Log tab appears for debug projects, and the Data
+  tab for an instructor on one. *Export
   Schema to PDF* downloads the drawing of the Schema tab with its current options (never the
   hidden machines), rendered by the agent as the GUI's File → Export Schema to PDF does, unless
   the lab sets `export_schema_pdf = False`; the icons need `rsvg-convert` (`librsvg2-bin`) on the
   pool host, graphviz shapes otherwise. The Kathara export is not offered on the web.
+  *Save Project* (when the site has the saved projects and the lab allows it) saves the project
+  as it is now, with a comment; the machines keep running meanwhile.
   A terminal is a session shared by its viewers: the live sessions of the project that are not
   on the page are listed under the bar with a Join button (the same shell for everybody, the
   last 64 KiB of output replayed to the newcomer, the pty sized to the smallest window), a
@@ -1833,6 +2617,36 @@ default): a shorter value lets the machines empty sooner.
   where they were on that browser, with the last 64 KiB of output (a page the browser kept in
   its back/forward cache, brought back by the Back button, joins its sessions again by itself);
   after a disconnection, Reconnect joins the same session again.
+- **Saved projects** (the link of every page, when the site has them: *Saved projects* above):
+  the projects the user saved, each with its lab, its comment, its date, its size and the groups
+  it is shared with. **Restore** starts a new project from a save, with the progress of a
+  start, and opens its page; the saved project stays as it is and can be restored again.
+  **Share…** chooses the groups whose members may restore it, among the groups of the user
+  (their department, their groups of the directory, the custom groups an instructor put them
+  in), and edits the comment: a member gets a project of their own with the answers and the
+  machines as they were saved; they cannot change nor delete the save. **Delete** removes it.
+  The saves shared by others are listed under *Shared with me*. The page says how many saved
+  projects the user keeps and may keep; at the limit, the save dialog lists them to delete one.
+  Nothing is available during an exam of the user, and the save of an exam project is never
+  made by its student.
+- **Shared projects** (when the site has them: *Shared projects* above). On the page of a project,
+  the **Share** button: its dialog lets the owner choose whom the project is shared with
+  (*Everybody*, or one of their groups) and share it; from then on the button counts who is on
+  the project (*Shared · 2*: the owner and the participants whose browser shows its page now,
+  never an instructor) and the dialog lists them, with **Remove** beside each participant and
+  **Stop sharing**; while an instructor has not allowed the sharing of the project, or has
+  forbidden it, the dialog says so instead. On the Open page, **Open a shared lab…** lists the
+  running projects the others share with the user: its lab, its owner, since when, how many are
+  in it. **Ask to join** sends the request; the owner gets a banner across the top of whatever
+  page they are on, with a short sound, one line per student asking — **Accept** / **Refuse** —;
+  accepted, the project opens in the browser of the student who asked. Their page is the
+  owner's page without the *Close Project* and *Save Project* buttons, in its own colour
+  (green), the owner named in the title; the terminals already open are joined when the
+  Terminals tab is shown, and a self-evaluation run by one shows on the pages of all: that it
+  runs, started by whom and for how many seconds, then its result and the wait that follows.
+  The project then has a card on the participant's Projects page
+  (*Shared by …*, **Open** and **Leave**). When the participation ends — taken out, the sharing
+  stopped, the project closed — the page says so and stops; the project goes on for the others.
 - **A presentation**: when an instructor presents a project to the class (*Present* below), the
   page of every chosen student is covered by that project, read-only: every tab is there but
   nothing can be done on it, and the tab shown, the terminals open (the instructor's shells, in
@@ -1850,7 +2664,8 @@ default): a shorter value lets the machines empty sooner.
   never at the same pixel, so that a student with another window size, font size or word wrap
   sees the pointer on the same word. The Evaluation tab shows the table of
   the instructor's page as it is (the letters of their own self-evaluation included), again
-  after each evaluation. The title bar of the presented project is coloured (lavender) and names the
+  after each evaluation, and, while a self-evaluation of the project runs, the same message as
+  the other pages in the place of the button. The title bar of the presented project is coloured (lavender) and names the
   instructor presenting it. The student's own page is untouched underneath, terminals included:
   when the presentation ends it is back as it was. Every page of the student is covered, a page
   opened in another tab while the presentation runs included.
@@ -1910,8 +2725,11 @@ What an instructor gets:
   browsers of the owner show the project's page, plus one when the owner has the Qt GUI open
   on the project's host, which shows every project they have there — the tooltip of the cell
   says so; nobody else counts: neither an instructor who opened the page nor the spectators of
-  a presentation; blank for a portal older than the column) and whether the web or the Qt GUI
-  runs it; sortable by any column, filtered by text (host, owner, group, lab) and, with a group source,
+  a presentation; blank for a portal older than the column), whether the web or the Qt GUI
+  runs it, and the **container engine** that runs it (`kathara`, `podman` or `kathara-kvm`, as
+  the project's origin file records it; blank for a project started before the engine was
+  recorded; the students are never told it); sortable by any column, filtered by text (host,
+  owner, group, lab, engine) and, with a group source,
   by the select listing the groups by kind (the departments of the rows, the directory groups
   and the custom groups of the Groups page, *User groups* above; every group, one group, or *No
   group*: the projects whose owner has no department, those started on the Qt GUI carrying none
@@ -1976,6 +2794,23 @@ What an instructor gets:
     tells the portal when it is left and when it is shown again. The **Address** column (the
     address of the client, as the connection log records it) is shown to the
     **administrators** only: the portal does not send the addresses to the other instructors.
+- **Sharing on the Watch page** (when the site has the shared projects): the **Sharing** column
+  says, for each project that can be shared, what holds for it — *allowed* / *forbidden* (an
+  instructor decided), *allowed (default)* / *not allowed (default)* (the `[sharing] allowed` of
+  the site), or *shared · n* with the number of its participants (the tooltip: with whom, and how
+  many are on the project now); the column sorts the shared projects first. A click on the cell
+  opens the dialog of the project: the decision for it (default of the site, allowed, forbidden —
+  forbidding ends a sharing in progress), and while it is shared its owner and its participants,
+  those on the project now marked, **Remove** beside each participant (the others go on) and
+  **Stop sharing**.
+- **The selection of the Watch page**: a checkbox per row and the one of the header (the rows
+  shown, so after a filter or a group: a whole class at once) fill a selection the polls keep;
+  the bar above the table acts on it. **Allow sharing**, **Forbid sharing**, **Default
+  sharing**: the decision for every selected project at once. **Close projects…**: after a
+  confirmation listing them, the selected projects are closed by the portal in the background,
+  eight at a time, each as its *Close* button does (the last evaluation when the lab asks for
+  it, then the stop); their rows are greyed meanwhile, the page may be left, and a message says
+  how many were closed, and why one was not.
 - **Archives** (the link in the header, `/archives`): the evaluations collected into the
   database (*The archives of the evaluations* above; without `[access_log.database]` the page
   says so), the closed projects included. The **Evaluations** view lists them newest first, one
@@ -1997,7 +2832,20 @@ What an instructor gets:
   start of the project, the table of its grade elements with the parts, the subtotals, the
   bonuses, the total and the mark, laid out by the browser from the stored elements exactly as
   the agent lays out the evaluation of a running project, then the errors and the warnings of
-  the run). The **Summary** view (the second button of the toolbar; a lab is required: without
+  the run). When the portal has the archive files (`[archives] directory`: *The archive files*
+  above), that dialog has a button **Archive file…** opening the file of the evaluation over it,
+  as `sre cat` shows it, one tab per section: **Tests** (per machine and step, each command run
+  with its exit code — a timeout is said so —, its time limit and its output; the machines are
+  folded when the archive holds more than twenty commands, *Unfold all* opens them),
+  **Answers** (who answered: login, name, group, host, the program used, the exam fields; then
+  each answer under the hash of its question, the answer of a form shown field by field: the
+  text of the questions is not in an archive), **Data** (the data generated for the lab, the
+  expected values among them), **Errors**, **Grades** and **Files** (the files the lab saved in
+  the archive, each with a *Download* button); the title is the name of the file and the line
+  under it says where it was found, its size and its date; *Download the archive* saves the
+  `.zst` file, for `sre cat`, `sre check-eval` or `sre re-eval` on one's own machine. A file that
+  is not found or cannot be read is said so in the dialog, with a *Retry* button. The
+  **Summary** view (the second button of the toolbar; a lab is required: without
   one the view lists the labs of the archives, a click on one loads its summary; the search
   starts on the last evaluation of each student) is the lab summary of the Watch page
   for the evaluations found: one block per lab matched (the lab file really run, as on the Watch
@@ -2040,6 +2888,14 @@ What an instructor gets:
   of the pool from the stored rows (*The archives of the evaluations* above) in the language of
   the page, and is saved by the browser; the buttons read *Generating…* meanwhile, a few seconds
   for a class.
+  **Moodle.** When the site names Moodle servers (`[moodle]` of `web.toml`), a fourth button,
+  **Moodle…**, sends the PDF report and the mark of each selected student into an assignment of
+  one of them, as the feedback file and the grade of that student, with your own Moodle account:
+  connect, choose the course and the assignment (a link opens Moodle's form to make one), check
+  who gets what, send (*Sending the reports to Moodle* above). Where the site offers it, the way
+  **With files** needs no connection: give the grading worksheet downloaded from the assignment,
+  check who gets what, and download the worksheet with the grades and the zip of the reports to
+  upload in Moodle yourself.
 - **Pool** (the link in the header, `/pool`): every host of the pool, one row per host with its
   state as `sre-web-tool list` shows it (the seconds and the failed attempts of a wake), its
   projects and terminals, its load, its free memory, the cores its projects are counted for
@@ -2053,9 +2909,17 @@ What an instructor gets:
   allowed* for a host that may ask for one (*local drain forbidden* when it was forbidden from
   this page; *A drain asked on the host* above), power off sent, restart sent, memory full (`project_memory_mb`,
   *A pool of virtual machines* above; with `capacity = "resources"`: *memory full* / *cpu full*
-  for a host whose memory or processors hold no more project like those running), and where the preload of the Docker
+  for a host whose memory or processors hold no more project like those running, and *vm full*
+  for a host whose virtual machine holds no more, the tooltip telling what that machine may
+  take, holds and has left: *A host with a virtual machine* above), and where the preload of the Docker
   images is: *preload queued*, *preloading 2/5* with the image as tooltip, *preload failed* with
-  the error), the agent's version and its last error, the line
+  the error, and *saves unusable* for a host whose directory of the saved projects is configured
+  and cannot be used, *Saved projects* above), the agent's version, the container engines the
+  host may run a project with (the *Engines* column: the default one first and in bold; empty
+  for an agent older than the column), whether the graphical machines of its projects get a
+  virtual desktop (the *X11* column: *yes*, *unusable* with what its agent found as tooltip, or
+  *no* when its `agent.toml` does not ask for them; *The Display tab* below), and its last error
+  (for a host with *saves unusable* or unusable desktops, what its agent found), the line
   of `sre-web-tool status` above the table (in red, with the reason, when the state file of the
   pool cannot be written: a restart of the portal would undo what is changed on the page);
   the state cell is green (up), amber (waking,
@@ -2091,7 +2955,19 @@ What an instructor gets:
   the entry it was added with for a host added by hand): it first lists, in a dialog, the hosts
   that change and what changes on each (`a01: priority 2:3 → 0:0, usable capacity 50 % → 100 %`),
   and is disabled when no host differs; nothing else is touched (a host enabled or disabled, a
-  drain). Adding and removing hosts, and restarting the
+  drain, the group priorities). *Group priority…*, before it, opens the dialog of the hosts
+  associated with users and user groups (*Group priority* in *A pool of workstations* above):
+  one line per association (its users, its hosts, whether they are reserved, who made it and
+  when) with *Edit* and *Remove*, *New…*, and *Remove all*, which asks first. The form of an
+  association takes logins (typed, or picked among the suggestions of the directory), user
+  groups (those of the Groups page; logins only on a site without any), the hosts (one line of
+  checkboxes per room, the box of the room ticking all of them; the hosts selected in the table
+  are ticked in a new association) and *Reserve these hosts for these users*. The change
+  applies to the next project started; a host of an association has the flag *group priority*,
+  a reserved one *reserved for groups*, the tooltip of the flags naming the users of each of
+  its associations. A user group that no longer exists and a host that left the pool are shown
+  in italics. A line in bold under the summary of the pool says how many associations there
+  are (*Group priorities: 2*, also when there is none). Adding and removing hosts, and restarting the
   agents (`restart`, shown as the flag *restart sent* while it lasts), stay with
   `sre-web-tool`. Every action, of a row or of the bar, is an `admin` line of the connection
   log with the instructor's login.
@@ -2117,6 +2993,10 @@ What an instructor gets:
   the tooltip), shows each new one by itself (the periodic evaluations of the lab, the student's
   own, another instructor's: the agent tells the open pages) and *Start evaluation* runs a
   privileged `sre eval` (no cooldown, nothing counted on the student's side, the exo-eval marks);
+  while the student's self-evaluation runs the instructor's page says so in place of its button
+  (*Evaluation started at HH:MM:SS by …, running for N s*), whereas the instructor's own
+  evaluation is shown running on the instructors' pages alone, never on the student's, which
+  is not shown its result either;
   the states apply through the privileged path too. All this is for somebody else's project: on
   their own, an instructor is the student (see *Instructor mode* below).
 - **Focus student on project**: the toggle button of a student's project page (off by default)
@@ -2175,23 +3055,53 @@ What an instructor gets:
   is chosen the lab tree lists every lab of the host, the exam-only and draft ones included
   (`GET /api/labs?all=1`, as the Exams page does; the selection is kept when the lab is still
   listed). The project page then shows what the Qt GUI shows for a debug project: every machine,
-  the hidden ones in red, each with a Connect button, the *Full Schema* tab (the hidden machines
-  drawn while the *Instructor mode* button is on), every state, the Log tab with the states and
-  the evaluations, the evaluation table with both scopes, no self-evaluation cooldown.
+  the hidden ones in red, each with a Connect button, the *Full Schema* tab (the hidden machines,
+  their links and the networks only they use drawn in red, whatever the *Instructor mode* button,
+  which only switches the instructor texts there), every state, the Log tab with the states and
+  the evaluations, the evaluation table with both scopes, no self-evaluation cooldown. One tab
+  more than the Qt GUI, the last one: **Data**, the `Data` of the lab for this project (the
+  fields of its `data.json`: the addresses, the secrets, every value the lab drew), as indented
+  JSON, the way `sre cat --data` prints the `Data` of an archive and the Archives page shows it
+  (the markers of the file kept: `{"__iface__": "10.0.0.1/24"}`). It is read when the tab is
+  first shown; the file is written when the project starts and never again. **The `Data` is
+  sent to an instructor on a debug project and to nobody else** (`GET
+  /api/projects/{host}/{rln}/data`): the tab is listed for nobody else, and the servers decide
+  whatever a page asks (*Security* below).
   `POST /api/projects` takes `instructor_mode` or `debug_project` (both together is accepted); a
-  student sending either gets 403. Presenting a debug project shows its hidden machines to the
-  spectators, who see the presenter's page.
+  student sending either gets 403. **Presenting a debug project never shows its hidden machines
+  to the students watching.** Their page has no *Full Schema*, *Log* nor *Data* tab (it stays on
+  the tab it was showing while the presenter is on one of them), its machine and network lists have no
+  hidden machine nor a network only hidden machines use, and a terminal the presenter opens on
+  such a device is not shown to them; the presenter's pointer and selection there are not sent
+  either. Nothing of the *Data* tab reaches them: not the `Data` (the portal refuses their
+  request and asks no agent), nor where the presenter points, what the presenter selects or how
+  far the presenter scrolled in it. Nor are they told which container engine runs the project,
+  which a debug project tells its instructor. The rest follows the presenter as usual: the *Instructor mode* button still gives
+  them the instructor texts, and every state is listed. An instructor in the audience is served
+  under their own identity and keeps the whole debug page, but for the presenter's terminals on
+  the hidden devices. What cannot be told apart is not filtered: a hidden machine named in a
+  command the presenter types in the terminal of a visible machine, in a lab text or in the
+  evaluation table reaches the students, as do the windows a hidden machine draws on the
+  desktop of the Display tab.
 - **Groups** (the link in the header, `/groups`): the user groups of the site by kind (the
   departments, the groups of the directory, the custom groups), their members, and the editing
   of the custom groups (*User groups* above).
 - **Exams** (the link in the header, `/exams`): the exams of the web site, programmed for an
   audience of logins and/or groups and/or for machines of the pool (the exam of the Qt GUI
   there, without `sre set-exam`), followed and adjusted while they run (*Exams* above).
-- **The host of a project**: the *Host* select of the Open page (shown when the pool has a host
-  reserved for instructors, `instructors_only = true` in `[[hosts]]`) names one of them, with
-  its state and its projects (greyed when off or full), or leaves the automatic placement: the
-  least loaded host the instructor may use, reserved or shared. `POST /api/projects` takes the
-  optional `host`; a student sending one gets 403.
+- **The host and the engine of a project**: two selects of the Open page, both automatic by
+  default, so that an instructor who touches neither gets what a student gets. *Host* names a
+  host of the pool, with its state and its projects (a host reserved for instructors is said
+  so; greyed when it is off or full), or leaves the automatic placement: the least loaded host
+  the instructor may use. *Engine* names the container engine of the project, and is shown
+  only when the hosts of the pool allow two engines at least (*Container engines* in *A pool
+  of workstations*); *Automatic* lets the host choose, as it does for a student. Both only
+  offer what the selected lab can run with: an engine the lab does not accept, or that the
+  chosen host does not allow, is greyed, and so is a host that allows none of the engines
+  left. `POST /api/projects` takes the optional `host` and `engine`; a student sending either
+  gets 403. A project whose engine is named is started as an instructor-mode or a debug
+  project is, by a privileged start: a lab that asks its flavor form at startup starts with
+  its default flavor.
 - **The cost of a lab**: two buttons of the Open page. *Lab costs* shows, beside each lab of
   the tree, what one of its projects is counted for on a host: the weight the lab declares, the
   containers its projects had, the memory and the cores, the projects measured and where the
@@ -2200,8 +3110,10 @@ What an instructor gets:
   click hides the columns again. *Costs table…*, next to it, opens the table of every lab the
   pool heard of, with the same columns: also the labs that are not in the tree shown (the
   drafts and the exam-only labs outside the debug mode, a lab started by its path), kept up to
-  date while it is open. The students have neither button, and `GET /api/pool/costs` answers
-  403 to them.
+  date while it is open. On a pool that measured projects with two container engines, the
+  table has an *Engine* column and each lab is followed by the cost it has with each engine
+  (*as the lab* while too few projects ran with that engine). The students have neither
+  button, and `GET /api/pool/costs` answers 403 to them.
 - **Present**: the *Present* button of a project page (the instructor's own project, or a
   student's) opens the list of the users connected to the site (a text filter, the groups of
   every kind with the number of their members connected: the departments, the directory groups
@@ -2242,6 +3154,15 @@ What an instructor gets:
   invited to a conversation of the two alone, voice and text (a banner, *Join* / *Not now*); once
   they join, both browsers show a private room instead of the class conference, and come back to
   it when the conversation ends (*Private conversations* above).
+
+- **Saved projects**: on the page of every user, an instructor also has *All saved projects*:
+  every save of the site with who made it and their group, a text filter (student, group, lab,
+  comment) and the free space of the directory. An instructor restores any save (as a project
+  of their own; *Restore in instructor mode* keeps the instructor texts and every state),
+  shares it with any group, and deletes it. An instructor on a student's project may save it:
+  the save is then the instructor's, the way to hand a prepared state of a lab to a class —
+  save, *Share…* with the group, and each student restores their copy. The save of an exam
+  project (an instructor's only) is never shared nor restored by a student.
 
 ### Administrators
 
@@ -2378,14 +3299,74 @@ the commands. When no number of the range is free (every one taken by a project,
 file of another X server in `/tmp` or by a listener on its TCP port, which any local user can
 leave), a project still starts, without a desktop (no Display tab); the agent logs the reason
 once.
+
+**What a pool host needs for the desktops.** The packages `tigervnc-standalone-server`,
+`openbox` and `xfonts-base` (the Recommends of `sysreseval-agent`; on a checkout install,
+`scripts/install.sh` offers those that are missing, with the agent's unit, or `apt-get install
+--no-install-recommends tigervnc-standalone-server openbox xfonts-base`).
+`xfonts-base` holds the core fonts the X server gives its clients (`fixed`, `6x13`, `8x13`…, in
+`/usr/share/fonts/X11/misc`). It is only a Recommends of TigerVNC, which `--no-install-recommends`
+skips. Without it the desktops run, but `xterm`, `xcalc` and `xclock` print `Cannot convert string
+"8x13" to type FontStruct`, `Missing charsets in String to FontSet conversion` or `cannot load
+font "-misc-fixed-…-iso10646-1"` and draw with substitutes, and `xterm` shows no character beyond
+Latin-1 (the lines of `pstree`). The agent says so in its journal when it starts (`displays: no X
+core fonts …`). An X server keeps the font path it had at its start: a desktop already running
+gets the fonts with `DISPLAY=:N XAUTHORITY=/run/sre-agent/display/N.xauth xset fp default` (as
+`sreweb-x11`, `xset` of `x11-xserver-utils`), the next ones by themselves. Also needed: the system
+account `sreweb-x11` (made
+by the postinst of the package; on a checkout, `scripts/install.sh` offers it, or `adduser
+--system --group --home /nonexistent --no-create-home --shell /usr/sbin/nologin sreweb-x11`),
+`[display] enabled = true` in `agent.toml`, then a restart of the agent: it looks for the account
+and the two programs **once, when it starts**. A host that misses one of them still takes
+projects; those of a lab with a graphical machine get no Display tab. It is told in three
+places, with what its agent found:
+
+- the Pool page: the *X11* column of the host says *unusable* (in red; the reason, and that the
+  agent looks again when restarted, as its tooltip), and the reason is in its *Last error* cell
+  (after the one of the saves when both cannot be used); the column says *yes* on a host whose
+  desktops run (the tooltip: how many run now), *no* on a host whose `agent.toml` does not ask
+  for them, and nothing for a host that does not answer or whose agent is older than the column;
+- `sre-web-tool list`: `(x11 unusable)` after the state of the host and `x11: <reason>` in LAST
+  ERROR (`list --json` has `display`, `display_configured`, `display_error` and `displays`);
+- the journal of the agent: `displays unavailable: <reason>` at its start.
+
+```
+NAME  STATE              PROJECTS  ...  LAST ERROR
+sre1  up (x11 unusable)  15/30     ...  x11: display.user sreweb-x11 does not exist
+```
+
+On a host whose engine is Podman the machines reach the desktops from the host itself: a
+firewall rule closing the X11 ports must let the loopback in (*Security* below).
   Session recording (`asciinema`) applies as on a workstation, since it happens in `sre connect`.
 - The answers are saved as the user types (debounced), with the identity of the session.
 
 ## Security
 
+- **The saved projects.** A save is written by `sre save` and read by `sre restore` only; no
+  file of a user ever reaches the directory, and the directory is closed to the local users of
+  the hosts. Who may see, restore, share or delete a save is decided by the portal (it knows the
+  groups) and checked again by the agent on the save as it is at that moment; what `sre restore`
+  does not check is checked first (the lab must be one the user may start: an exam-only lab
+  never comes back to a student). Root on a pool host — or in a privileged or bridged machine
+  of a lab, which can reach the file server from the host's address — can read and write every
+  save: export the volume to the pool hosts only, and keep the containers away from the file
+  server (a `DOCKER-USER` rule dropping their traffic to it). Each save carries its size and its
+  SHA-256, checked before the last piece of it is handed to `sre restore`.
+- **The shared projects.** A participant is a student the owner accepted, one by one, on a
+  project an instructor has not forbidden (or has allowed, by default of the site): the portal
+  keeps who is in what and checks it on every request and when a socket opens, and closes the
+  open sockets of a participation that ends. A participant keeps their own identity (the
+  connection log names them, their terminals carry their login) and is given, on both sides,
+  an explicit list of what they may do: closing and saving the project, the log and the last
+  archived evaluation are not on it, and a new route is closed to them until it is put there.
+  They reach the machines the owner reaches, never those a privileged call opens. A project that
+  is not shared and one shared with others answer a student the same: nothing tells what the
+  others run. What a participant typed in a terminal keeps running after they are taken out,
+  as the owner's own commands do.
 - The agent refuses every request without its bearer token
   and the identity headers the portal adds (`X-SRE-Login`, `X-SRE-Fullname`, `X-SRE-Group`, …); the browser never talks to it.
-  With mutual TLS (above) only the holder of a client certificate of the CA reaches the token
+  With mutual TLS ([Securing the pool](installation.md#securing-the-pool-mutual-tls)) only the
+  holder of a client certificate of the CA reaches the token
   check, the traffic to the agents is encrypted, and `allowed_clients` refuses every other
   address with 403. Without TLS the token and the terminals cross the network in clear: keep the
   agents on a trusted management network or behind a tunnel (the agent warns at startup).
@@ -2395,7 +3376,9 @@ once.
   sign-in (a change in the directory applies at the next sign-in: Logout, or the expiry); the
   state-changing calls need the `X-Requested-With: sre-web` header and the WebSockets a
   matching `Origin`; the pages carry a `Content-Security-Policy` (the origin of the BigBlueButton
-  server added to its `frame-src` when `[bbb]` is set: the only other origin a page may frame).
+  server added to its `frame-src` when `[bbb]` is set: the only other origin a page may frame;
+  the Moodle servers of `[moodle]` added to the `connect-src` of the Archives page of an
+  instructor, and of that page alone: the only other origins a script may call).
   These checks tell origins apart, not the applications of one host name: a portal served under
   a sub-path (`base_path`) trusts what else that host name serves (*Under a sub-path*).
 - In proxy mode nothing is stored in a cookie: every request carries the identity set by the
@@ -2418,9 +3401,35 @@ once.
   reports reading thousands of rows (the Statistics view, the summary of a lab on the Archives
   page) run two at a time, a third waits ten seconds for a slot then gets a 503 to retry. The sign-in page shows its own messages only (`/login?error=<code>`:
   `password`, `rate_limited`, `directory`), never a text taken from the URL.
+- **The agent in the directories of the `sre` account.** The agent is root; the projects
+  directory and everything in it belong to the `sre` account, whose rights the code of a lab
+  has, and parts of a project to its student. No name there is something root can rely on: it
+  may be a link, a fifo, a file without end, or become one between two calls. The agent
+  therefore reaches every file of a project from the directory above the projects directory,
+  one component at a time by descriptors, following no link
+  (`src/sreweb/agent/projectfiles.py`, on `src/SRE/project_files.py`); it reads a file only
+  when it is a regular file, never waits for one, and never reads more than a bound
+  (`info.json` 16 MiB, the answers 8 MiB, the others less). A directory of the projects
+  directory that is a link is not a project. `operations.log`, whose text goes to the browser
+  as it is, must also have a single name (a hard link is refused), and a page that opens its
+  Log tab gets the last 8 MiB of a larger log. The `data.json` sent to the Data tab of a debug
+  project is read the same way (a single name, 8 MiB at most) and must be a JSON object:
+  anything else is answered as data that cannot be read (404), never as the content of another
+  file. A project whose `info.json` cannot be read (not
+  JSON, an object nested too deep) is left out and named once in the log; the other projects of
+  the host are not concerned. The files the agent keeps for itself are not there (*The state
+  directory of the agent* above). The same holds for the temporary directory of the saves
+  (`/var/lib/sre/tmp`), which the agent sweeps at its start: reached without following a
+  link, listed and emptied through its descriptor with the removal `sre stop` uses; put a link
+  in its place and nothing is swept, with a warning. And the drain a host asks for itself is
+  a file of root's there (*A drain asked on the host* above).
 - The `answers/` directory of a project is world-writable (the Qt GUI of the student writes
-  there) and the agent, as root, merges the cheat answers `sre state` leaves in it
-  (`answers/cheat.json`): that file is opened without following a symbolic link and read only
+  there) and the agent, as root, writes the answers file in it and merges the cheat answers
+  `sre state` leaves in it (`answers/cheat.json`). The agent opens the directory once per
+  operation, without following a link, and does everything through that descriptor: the lock it
+  shares with the Qt GUI, the read, and the write (a temporary file of a random name, made only
+  where there is nothing, then renamed over `answers.json`). A project whose `answers/` is not
+  a directory gets no answer written (`PUT …/answers` answers 500). The cheat file is read only
   when it is a regular file with one link, owned by root, `sre` or the reader, of at most
   `cheat_file_max_size` bytes (one million); anything else planted under that name is removed
   (the entry, never what a link points to) and logged once.
@@ -2432,6 +3441,14 @@ once.
   only (`[auth] administrators` and the administrator group tests: instructors, never
   students; every consultation is itself logged); the account of the portal needs `SELECT,
   INSERT, DELETE` on that table and nothing else.
+- With `[archives] directory` the portal reads the archive files of that directory for the
+  instructors (*The archive files* above): the answers of the students, the outputs of the
+  commands, the data of the labs with the expected values. The three routes are for the
+  instructors only and every reading is logged (`archive_file`). The file read is the one named
+  by a row of the archives table, never by the request, under a name checked to be an archive
+  name (one path component); it is opened under the directory without following a symbolic
+  link, read with a size limit, and a saved file is only ever sent as a download. The portal
+  needs read access to that directory and nothing more: give it a read-only mount.
 - A project's owner is the third field of its running lab name; the portal, the agent and, in
   user mode, the `sre` CLI itself (`params.check_project_owner`: the local GUI of a pool host
   lists and reaches the same projects as the CLI lets through) check it. An instructor (see
@@ -2444,6 +3461,23 @@ once.
   machine) is private whatever the page asks, since a shared session is joined without the
   device check. The operations log of an instructor-mode
   project goes to the subscribers allowed to read it only.
+- **The `Data` of a lab is never sent to a student.** `data.json` holds the secrets of a lab
+  (passwords, keys, expected values). One route sends it, `GET /v1/projects/{rln}/data` of the
+  agent, for the Data tab of a debug project, and nothing else carries it: the description of
+  the project only lists the tab, the events and a presentation hold nothing of it. The agent
+  decides before it opens the file, whatever the page that asks shows: the caller must have the
+  instructor role, be neither a student watching a presentation (relayed under the presenter's
+  identity, marked as a spectator's) nor a participant of a shared project, and the project
+  must be a debug one for both its `info.json` and its marker file `.private/debug_project`,
+  read at that moment. The portal refuses first, on the caller's own session (*instructors
+  only*, 403) and then asks no agent; the route is on neither list of what a spectator or a
+  participant may call. The answer is not kept by the browser (`Cache-Control: no-store`). The
+  presenter's page publishes nothing of that pane to a presentation, and an instructor's page
+  nothing of it to the student of a focus: no pointer, no selection, no scroll position. What
+  this rests on is the portal's notion of who is an instructor, as for the archives, whose
+  `Data` the Archives page already shows the instructors. Unchanged by it: a student gets the
+  `data.json` of their own project from a save of a lab that allows saves without a
+  `save_key` (see [Lab Authoring](lab-authoring.md)).
 - An instructor can put any host of the pool in exam mode (the machines of an exam, *Exams*
   above): that is what `PUT /v1/exam` is for, and it is logged (`exam_edit`, `hosts`). The agent
   builds `exam.json` itself from fields it validated — labs of its own list, a preset
@@ -2461,7 +3495,15 @@ once.
   short list of read-only calls (the project, its events, the schema, the log, a terminal to
   *join*, the display; the evaluation table comes from the presenter's page through the portal,
   never from the agent), relayed to the agent under the presenter's identity
-  (the agent trusts the portal for every identity anyway); everything else is refused, the
+  (the agent trusts the portal for every identity anyway) marked as a spectator's (the header
+  `X-SRE-Spectator`, set by the portal alone): the agent then keeps from a student what an
+  instructor alone is shown, the hidden machines of a debug project (their entries, the networks
+  only they use, the Full Schema, the terminals on them, answered like a terminal gone), its
+  log (the tab, the file and the events) and its `Data` (the tab; the route is not on the list
+  above, so the portal refuses it before any agent is asked). The portal and the agents are updated together: an
+  agent older than the mark ignores it and serves the students as the presenter. The view the
+  presenter's page publishes goes through the portal alone, so that page itself leaves out its
+  terminals on the hidden devices; everything else is refused, the
   portal never forwards what a spectator's browser sends on a terminal socket and the agent
   attaches a read-only client that cannot type nor resize, and the display socket of a spectator
   goes through a filter dropping the RFB input and resize messages (an unexpected message closes
@@ -2475,12 +3517,45 @@ once.
 host, protected by the MIT cookie of its project only, exactly like the X server of a workstation
 configured for the labs (`installation.md`); an nftables rule such as
 `nft add rule inet filter input tcp dport 6010-6099 iifname != "docker0" drop` keeps the other
-hosts out. The RFB socket of a desktop is reachable by root only (the agent); the window manager
+hosts out. On a pool host whose container engine is Podman the machines reach the desktop from
+the host itself, not through `docker0`: the rule must let the loopback in too
+(`iifname != { "docker0", "lo" }`), or it cuts the Display tab of every project. The RFB socket of a desktop is reachable by root only (the agent); the window manager
 runs as `sreweb-x11` with no menu, no launcher and no key binding running a program of the host;
 the browser reaches a desktop through the owner check of the portal and of the agent.
 
+- **The Moodle account of an instructor** (*Sending the reports to Moodle*). The password typed
+  in the dialog of the Archives page is sent by the browser to the Moodle server chosen, and the
+  token Moodle answers with is kept in the memory of that page alone: neither is sent to the
+  portal, written in a cookie or a storage of the browser, nor put in an address. The requests
+  to Moodle carry no cookie and no `Referer`, and follow no redirect. The portal learns that
+  reports were made (the `report` line of the connection log, with the option `manifest`), not
+  where they went: what is written in Moodle is in Moodle's logs, under the teacher's name. The
+  servers a browser may reach are those the administrator listed, and only the Archives page of
+  an instructor may reach them: a student is told neither the list nor a policy that would let a
+  script of their page call one. A report goes by itself only to the participant with the same
+  e-mail address or user name; a match on the name alone waits for the instructor. With files
+  (`files = true`), the grading worksheet the instructor gives the dialog, with the names and
+  the addresses of the participants of the Moodle assignment, is read by the page and never sent
+  to the portal, and the page asks no Moodle server anything; a site with that way alone gives
+  the Archives page the policy of every page.
+
 ## Limitations
 
+- Sending the reports to Moodle needs an assignment made in Moodle first (its web services
+  create no activity) and a Moodle account that logs in with a password: on a site that signs in
+  through a single sign-on only, the way *With files* makes the two files to upload there by
+  hand, and nothing of it can be checked from the page (what Moodle took is what Moodle shows
+  after each upload). The marks by
+  letters are not in the table of the archives: such a report goes without a grade. An e-mail
+  address the archives lack is not looked up in the directory: the user name, or the
+  instructor's choice, matches the student.
+- The saved projects are listed by a pool host: with every host powered off, the page shows the
+  last list it had (flagged) and nothing can be restored until a host is up. A save made a
+  moment ago through another portal may be missing from the list for the two minutes a host
+  takes to see a new file of the shared volume. Old saves are never removed by themselves: the
+  limit per user and the instructors' page bound them. A restored project starts with a new
+  self-evaluation counter, as in the Qt GUI, and with the answers of the save: a member who
+  restores a shared save gets the author's answers under their own name.
 - After an update of the tree, the portal and the agents must be restarted for the Python code
   (`sre-web-tool restart --all` for the agents, see *Restarting the agents* above; the
   templates are re-read when they change); the scripts and style sheets of `web/static` are
@@ -2541,7 +3616,7 @@ the whole site works without Docker. The catalogs are `locale/fr/LC_MESSAGES/sre
 is added by hand to both).
 
 The pure JavaScript modules (the lab tree of the Open page, the lab costs, the group keys, the
-exam form, the floating terminal windows) are tested under `node` or `bun`; on a machine with neither, `make
+exam form, the floating terminal windows, the texts of a shared project) are tested under `node` or `bun`; on a machine with neither, `make
 tests` runs them under bun in a throwaway container of the `oven/bun` image instead
 (`SRE_TEST_JS=docker`, what the Makefile passes then: the image is pulled once, the tests skip
 without a reachable Docker daemon, root or the `docker` group; `SRE_TEST_JS=docker:<image>` names

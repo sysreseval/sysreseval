@@ -1,6 +1,6 @@
 # Overview
 
-**SysResEval** (or **SRE**, for *Système Réseaux Évaluation*) is a software suite for managing exercise sessions and evaluations in network and system administration courses. It is built on top of the [Kathara framework](https://github.com/KatharaFramework/Kathara), using Docker containers and VDE networking.[^1]
+**SysResEval** (or **SRE**, for *Système Réseaux Évaluation*) is a software suite for managing exercise sessions and evaluations in network and system administration courses. Each lab is a small network of Linux machines, containers linked by VDE networks, run by one of three container engines: **Kathara** (Docker containers started through the [Kathara framework](https://github.com/KatharaFramework/Kathara)), **Podman** (rootless containers, no Docker on the host) or **kathara-kvm** (Kathara and Docker in a KVM virtual machine of the host); see [Installation and Setup](installation.md).[^1]
 
 It was developed at **IUT d'Orsay, Université Paris-Saclay** (France).
 
@@ -8,14 +8,16 @@ It was developed at **IUT d'Orsay, Université Paris-Saclay** (France).
 
 SysResEval can be used by students autonomously, in supervised exercise sessions, or in time-limited evaluations.
 
-Students interact only with a GUI, `sysreseval`, which calls the `sre` CLI
-on their behalf through the small `sre-wrapper` setuid helper
+Students work on the labs in two interfaces, which a site sets up alone or together: in a
+**browser**, through the web portal (*The web portal* below), and in the desktop **GUI** of a
+Linux workstation, `sysreseval`. Both run the `sre` CLI on their behalf: the GUI through the
+small `sre-wrapper` helper and `sudo`, the portal through the agent of each of its pool hosts.
 The instructor can also use the CLI to set up an exam, start a project for a student, connect to a machine, 
 launch an eval, etc...
 
 ## Student Workflow
 
-The student starts the **sysreseval** GUI, then chooses and opens a *lab*.[^2] Each lab presents several tabs:
+The student opens a *lab* in the **sysreseval** GUI, or on the Open page of the web portal.[^2] In both, a lab presents the same tabs:
 
 - **Schema** — the network topology. By default, machines that disallow connection are drawn in red, but every lab can override colors and shapes for machines and networks. Some machines may be hidden from the diagram entirely.
 - **Informations** — general background and instructions, written in Markdown.
@@ -38,7 +40,7 @@ structured by topic instead of by session.
 
 ## Monitoring of a session
 
-During an exercices session, an instructor with the `sre watch` tool can monitor a whole class:
+During an exercise session, an instructor can monitor a whole class, on the Watch page of the web portal or with the `sre watch` tool in a terminal:
 - consult the last evaluation result of any student (evaluations run periodically — the interval is a per-project parameter, 
 typically one minute — even when the student does not trigger a self-evaluation).
 - be alerted about any error during evaluations or by the lack of a recent evaluation
@@ -51,7 +53,9 @@ indirect route toward network A, etc.) while the student only sees a single "Con
 ## Running exams
 
 sysreseval manages time-limited exams. The instructor configures
-the exam and sysreseval starts each student's project — either
+the exam — on the Exams page of the web portal, for chosen students and groups and for chosen
+workstations, or with `sre set-exam` on the workstations ([Exam Administration](exam.md)) — and
+sysreseval starts each student's project — either
 immediately or at a scheduled time — displays a countdown,
 runs periodic evaluations (by default every 60 seconds), and shows
 a banner when the allotted time is up.
@@ -79,26 +83,35 @@ as asciinema files.
 After the exam, the instructor can re-run the evaluation script —
 for instance to adjust the relative weight of items, or to fix a
 bug in the script — and then generate a per-student PDF with a
-detailed item-by-item breakdown, plus a recap ODS spreadsheet.
+detailed item-by-item breakdown, plus a recap ODS spreadsheet (`sre outline`, or the Archives
+page of the web portal, which can also send the reports and the marks to Moodle).
 
-## Web server (remote use)
+## The web portal
 
-The students can also work from a **browser**, without the `sysreseval` GUI and without a
+The students can work from a **browser**, without the `sysreseval` GUI and without a
 remote desktop: a web site, `sre-web`, authenticates them (an LDAP directory, or anonymous
 users) and shows the same tabs as the GUI — the schema, the informations, the questions, the
 terminals (through WebSockets), the evaluations, the configurations to apply. The projects run
-on a **pool of Docker hosts** (typically the workstations of the classrooms), each driven by
+on a **pool of hosts** (servers, virtual machines, the workstations of the classrooms), whatever
+their container engine, each driven by
 an agent, `sre-agent`, which runs the `sre` CLI on behalf of the web users exactly as the GUI
 does; a new project goes to the least loaded host, and sleeping hosts can be woken up when
 the pool fills up.
+
+The portal and the GUI do not exclude each other. Where both are set up, the classroom
+workstations are the pool of the portal: a project opened in the browser by a student sitting
+at a workstation runs on that workstation, where the GUI shows it too, with the same answers,
+and the pages of the instructors cover the projects of both.
 
 The instructors get a **Watch page**, the web counterpart of `sre watch`, can **open the
 project of a student** to help them (both see and type in the same terminals), and can
 **present** a project, their own or a student's, on the browsers of the whole class or of
 chosen students: what they do on their own page is shown at once on the students' browsers.
 
-Exams are not run on the web: a host in exam mode leaves the pool. See
-[Web server (remote use)](web.md).
+Exams run on the portal too: its **Exams** page programs an exam for chosen students and groups,
+wherever their projects run, and for chosen workstations, where the students take it in the GUI
+(*Exams* in [Web portal](web.md#exams)). See [Web portal](web.md), and for its installation
+[The web portal](installation.md#the-web-portal) in *Installation and Setup*.
 
 
 [^2]: The word *lab* comes from Kathara (and Netkit). We use *lab* and *project* interchangeably in this documentation.
