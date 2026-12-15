@@ -65,9 +65,10 @@ class Data(Data0):
         data.secret = utils.random_sentence(7)
         data.default_ttl_m3 = random.randint(30, 50)
 
-        data.nets.net1, data.nets.net2, data.nets.net3 = (
+        (data.nets.net1, data.nets.net2, data.nets.net3,
+         data.nets.net4, data.nets.net5, data.nets.net6, data.nets.net7) = (
             random_ipv4networks(
-                masks=[24, 24, 16],
+                masks=[24, 24, 16, 24, 24, 24, 24],
                 from_private_network=True,
                 exclude=[IPv4Network("10.0.0.0/16"), IPv4Network("172.17.0.0/24")],
             )
@@ -77,14 +78,30 @@ class Data(Data0):
         )
         data.ips.m1_net2, data.ips.m3 = random_ipv4s(data.nets.net2, 2)
         data.ips.gw2, data.ips.m4 = random_ipv4s(data.nets.net3, 2)
+        data.ips.m1_net4, data.ips.m5_net4, data.ips.m6_net4 = random_ipv4s(data.nets.net4, 3)
+        data.ips.m7_net5, data.ips.m8_net5 = random_ipv4s(data.nets.net5, 2)
+        data.ips.m5_net6, data.ips.m7_net6 = random_ipv4s(data.nets.net6, 2)
+        data.ips.m6_net7, data.ips.m8_net7, data.ips.h2 = random_ipv4s(data.nets.net7, 3)
         return data
 
 
 class NetScheme(NetScheme0):
     # networks can be defined implicitly in _topology, _network_specs is used only when you need to change some
     # default parameter
+    # a network without 'mode' is a hub (net1, net2, net3); 'switch' and 'managed' need the Kathara
+    # fork and its VDE network plugin (make network-plugin), a 'cable-hub' is a hub for the engine
     _network_specs = {
         'net1': {'shape': 'star', 'color': 'lightyellow'},
+        # a switch: no VLAN, no console
+        'net4': {'mode': 'switch', 'color': 'lightgrey'},
+        # a managed switch: its console is open to the students (allow_connection defaults to True);
+        # no 'vlans' declared, so every port is in the default VLAN
+        'net5': {'mode': 'managed'},
+        # cable-hubs: a hub drawn as a line between its two visible machines (exactly two)
+        'net6': {'mode': 'cable-hub', 'color': 'orange'},
+        # the hidden h2 is plugged into it too and hears what m6 and m8 say to each other; only
+        # the Full Schema of a debug project draws its hub (name in red) and h2
+        'net7': {'mode': 'cable-hub'},
     }
 
     _machine_specs = {
@@ -105,12 +122,21 @@ class NetScheme(NetScheme0):
                "entrypoint": "/sbin/init",
                "privileged": True,
                },
+        "m5": {},
+        "m6": {},
+        "m7": {},
+        "m8": {},
+        "h2": {"hidden": True},
     }
 
     _topology = {
         "net1": {"gw": 0, "m1": 0, "m2": 0, "h1": 0},
         "net2": {"m1": 1, "m3": 0},
         "net3": {"gw2", "m4"},
+        "net4": {"m1": 2, "m5": 0, "m6": 0},   # switch
+        "net5": {"m7": 1, "m8": 1},             # managed switch
+        "net6": {"m5": 1, "m7": 0},             # cable-hub: m5 — m7
+        "net7": {"m6": 1, "m8": 0, "h2": 0},    # cable-hub: m6 — m8, h2 hidden
     }
 
     def __init__(self, data, running_lab_name):
@@ -137,12 +163,19 @@ raset sheets containing Lorem Ipsum passages, and more recently with desktop pub
             "m1": [
                 ([d.ips.m1_net1], [(default, d.ips.gw)]),
                 ([d.ips.m1_net2], []),
+                ([d.ips.m1_net4], []),
             ],
             "m2": [([d.ips.m2], [(default, d.ips.gw), (d.nets.net2, d.ips.m1_net1)])],
             "h1": [([d.ips.h1], [(default, d.ips.gw), (d.nets.net2, d.ips.m1_net1)])],
-            "m3": [([d.ips.m3], [(default, d.ips.m1_net1)])],
+            "m3": [([d.ips.m3], [(default, d.ips.m1_net2)])],
             "gw2": [([d.ips.gw2], [])],
             "m4": [([d.ips.m4], [(default, d.ips.gw2)])],
+            # the new machines: their addresses only (each one reaches its neighbours)
+            "m5": [([d.ips.m5_net4], []), ([d.ips.m5_net6], [])],
+            "m6": [([d.ips.m6_net4], []), ([d.ips.m6_net7], [])],
+            "m7": [([d.ips.m7_net6], []), ([d.ips.m7_net5], [])],
+            "m8": [([d.ips.m8_net7], []), ([d.ips.m8_net5], [])],
+            "h2": [([d.ips.h2], [])],
         }
 
     def initial(self):
