@@ -329,6 +329,8 @@ def test_an_image_the_store_lacks_is_copied_from_the_other_store(projects, labs_
     """`params.images_from_other_stores`: the lab names an image that only the store of the
     other engine holds and that no registry has.  Its project starts all the same: the image
     was copied before the machines were made, and a privileged caller is told so with `--debug`."""
+    if source in params.engines_never_copied_from():
+        pytest.skip(f"images_never_copied_from names {source} in the params.py of this host")
     image = image_of_one_store(source)
     assert _holds(docker_client, source, image) and not _holds(docker_client, target, image)
     lab = _lab(labs_dir, f'image_only_in_{source}.py', NON_PRIVILEGED_LAB + f"\ndefault_image = {image!r}\n")

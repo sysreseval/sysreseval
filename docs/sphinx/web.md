@@ -2019,6 +2019,11 @@ image it lacks is downloaded when a project starts, or copied from another store
 `images_from_other_stores = True` in `params.py`. The two parameters are for the agent alone:
 `sre preload-images` run by hand, or by the boot unit, takes the engines of its `--engine` option.
 
+They say which stores are *filled*. With `[preload] from_other_stores = true` the images are also
+looked for in the stores of the other engines, that of kathara-kvm included, whose virtual
+machine is started for the question: `images_never_copied_from = ("kathara-kvm",)` in `params.py`
+leaves it out (for the starts of projects as well).
+
 `sre-web-tool list` shows `(preload queued)`, `(preload 2/5)` or `(preload failed)` after the
 state, the Pool page the same as flags (the image being pulled, or the error, as tooltip), and
 `sre-web-tool status` the count of each. A preload that fails (`failed`: an image that does not

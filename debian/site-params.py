@@ -39,6 +39,8 @@
 #         return "podman"
 #     entry = _of_this_host(container_engine_by_host, hostname)   # else the parameters above
 #     return container_engine if entry is None else entry[1]
+# images_from_other_stores = False           # True: an image missing when a project starts is copied from the store of another engine of the host that has it, instead of downloaded
+# images_never_copied_from = ()              # the engines whose store is never the source of such a copy: ("kathara-kvm",)
 # agent_preload_engines = ("podman", "kathara")   # the engines whose images the web agent preloads, those the host allows; one alone: "podman"; None: all those the host allows
 # agent_preload_engines_by_host = {}          # the hosts that differ: {"pc12": ("podman", "kathara"), "pc13": None}
 # podman_dir = "/var/lib/sre/podman"          # Podman engine: its configuration and its images (a local disk)

@@ -64,13 +64,20 @@ _reader = None      # the reader of this command, once started
 def needed(action: str, from_other_stores: bool = False) -> bool:
     """Whether the command *action* is to start a reader: it may copy images from the other
     stores of the host (*from_other_stores*: the option of ``preload-images``), on a host
-    where root is given up before the code of a lab and that has a Docker daemon."""
+    where root is given up before the code of a lab and that has a Docker daemon.  Not when
+    the site never copies from that store (``params.images_never_copied_from``), nor when that
+    parameter is wrong: nothing is copied then."""
     if action == PRELOAD:
         if not from_other_stores:
             return False
     elif action not in STARTS_OF_PROJECTS or params.images_from_other_stores is not True:
         return False
     if not params.host_gives_root_up():
+        return False
+    try:
+        if params.container_engine_kathara in params.engines_never_copied_from():
+            return False
+    except ValueError:
         return False
     try:
         return stat.S_ISSOCK(os.stat(params.docker_socket_path).st_mode)

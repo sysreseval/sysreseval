@@ -181,6 +181,14 @@ class TestWhenAReaderIsStarted:
         monkeypatch.setattr(params, 'docker_socket_path', str(tmp_path / 'file.sock'))
         assert docker_store.needed('start') is False and docker_store.needed('preload-images', True) is False
 
+    def test_nor_when_the_site_never_copies_from_the_docker_store(self, host, monkeypatch):
+        concerned(monkeypatch, 'podman', 'kathara-kvm')
+        for value, reader in (('kathara-kvm', True), (('kathara-kvm',), True), ('kathara', False),
+                              (('kathara-kvm', 'kathara'), False), ('docker', False)):    # no engine: no copy is made
+            monkeypatch.setattr(params, 'images_never_copied_from', value)
+            assert docker_store.needed('start') is reader, value
+            assert docker_store.needed('preload-images', True) is reader, value
+
     def test_a_process_that_is_not_root_starts_none(self, host, monkeypatch):
         monkeypatch.setattr(docker_store, '_reader', None)
         monkeypatch.setattr(docker_store.os, 'geteuid', lambda: 1100)

@@ -488,6 +488,35 @@ class TestWhetherAnEngineIsSetUpOnTheHost:
         assert engine_package.missing_on_this_host(PODMAN) == str(needs[PODMAN])
 
 
+class TestTheEnginesNeverCopiedFrom:
+    """`images_never_copied_from`, as `engines_never_copied_from()` gives it."""
+
+    @pytest.mark.parametrize('value, expected', [
+        ((), ()), ([], ()), (None, ()),
+        (KVM, (KVM,)),
+        ((KVM,), (KVM,)),
+        ([KVM, KATHARA, KVM], (KVM, KATHARA)),
+    ])
+    def test_the_engines_named(self, monkeypatch, value, expected):
+        monkeypatch.setattr(params, 'images_never_copied_from', value)
+        assert params.engines_never_copied_from() == expected
+
+    @pytest.mark.parametrize('value, said', [
+        ('kvm', "'kvm' is not a container engine"),
+        ('', "'' is not a container engine"),
+        ((KVM, 'lxc'), "'lxc' is not a container engine"),
+        (True, 'a list of container engines is expected'),
+        (False, 'a list of container engines is expected'),
+        ({KVM: True}, 'a list of container engines is expected'),
+    ])
+    def test_a_bad_value_names_the_parameter(self, monkeypatch, value, said):
+        monkeypatch.setattr(params, 'images_never_copied_from', value)
+        with pytest.raises(ValueError) as error:
+            params.engines_never_copied_from()
+        assert str(error.value) == (f"images_never_copied_from = {value!r} in params.py: {said} "
+                                    f"(kathara, podman, kathara-kvm)")
+
+
 class _Store:
     """An engine as the copy of an image sees it: a store that writes an image out as the
     output of a real command, and one that loads what it is given."""
@@ -628,6 +657,29 @@ class TestTheStoresThatHaveAnImage:
         stores.down.add(KVM)
         assert engine_package.image_sources('debian:13', PODMAN) == [KATHARA, KVM]
 
+    @pytest.mark.parametrize('up_only', [False, True])
+    @pytest.mark.parametrize('allowed', [(PODMAN, KATHARA, KVM), (PODMAN,)])
+    def test_an_engine_the_site_never_copies_from_is_asked_nothing(self, host, stores, monkeypatch, allowed, up_only):
+        """Neither loaded nor asked whether it is up: the virtual machine of the engine is not
+        started by the question of a preload.  The other stores are asked as before."""
+        host(default=PODMAN, allowed=allowed)
+        monkeypatch.setattr(params, 'images_never_copied_from', (KVM,))
+        stores.held[KVM] = {'debian:13', 'never:1'}
+        unreachable = {}
+        assert engine_package.image_sources('debian:13', PODMAN, unreachable, up_only=up_only) == [KATHARA]
+        assert engine_package.image_sources('never:1', PODMAN, unreachable, up_only=up_only) == []
+        assert unreachable == {KVM: engine_package.STORE_NEVER_A_SOURCE}
+        assert stores.asked == [KATHARA, KATHARA] and KVM not in stores.looked_into
+        assert engine_package.image_sources('never:1', PODMAN, up_only=up_only) == []      # nothing to keep
+        assert KVM not in stores.asked
+
+    def test_a_wrong_list_of_the_engines_never_copied_from(self, host, stores, monkeypatch):
+        host(default=PODMAN)
+        monkeypatch.setattr(params, 'images_never_copied_from', ('kvm',))
+        with pytest.raises(EngineError, match="^images_never_copied_from = .*'kvm' is not a container engine"):
+            engine_package.image_sources('debian:13', PODMAN)
+        assert stores.asked == []
+
 
 class _Stores:
     """The stores of the engines of a host, for what is done before a project is deployed:
@@ -750,6 +802,29 @@ class TestImagesTakenFromOtherStores:
         assert ('has', KVM, self.ONE) not in stores.done and stores.of('copy') == []
         stores.down.clear()
         assert engine_package.take_from_other_stores([self.ONE], PODMAN) == [(self.ONE, KVM, '')]
+
+    def test_a_store_never_copied_from(self, both, monkeypatch, tmp_path):
+        """An image it alone holds is left to the engine of the project; the next one is copied
+        from another store."""
+        monkeypatch.setattr(params, 'images_never_copied_from', (KVM,))
+        stores = _Stores(monkeypatch, tmp_path, {KVM: [self.ONE, self.OTHER], KATHARA: [self.OTHER]})
+        assert engine_package.take_from_other_stores([self.ONE, self.OTHER], PODMAN) == [(self.OTHER, KATHARA, '')]
+        assert stores.held[PODMAN] == {self.OTHER}
+        assert not [step for step in stores.done if step[1] == KVM]
+
+    def test_a_store_never_copied_from_still_gets_copies(self, both, monkeypatch, tmp_path):
+        monkeypatch.setattr(params, 'images_never_copied_from', (KVM,))
+        stores = _Stores(monkeypatch, tmp_path, {PODMAN: [self.ONE]})
+        assert engine_package.take_from_other_stores([self.ONE], KVM) == [(self.ONE, PODMAN, '')]
+        assert stores.held[KVM] == {self.ONE}
+
+    def test_a_wrong_list_of_the_engines_never_copied_from(self, both, monkeypatch, tmp_path):
+        """Nothing is copied, and the start goes on: the engine downloads what it lacks."""
+        monkeypatch.setattr(params, 'images_never_copied_from', 'kvm')
+        stores = _Stores(monkeypatch, tmp_path, {KATHARA: [self.ONE]})
+        (image, source, said), = engine_package.take_from_other_stores([self.ONE], PODMAN)
+        assert (image, source) == (self.ONE, None) and said.startswith("images_never_copied_from = 'kvm' in params.py")
+        assert stores.of('copy') == []
 
     def test_a_store_that_is_not_up_is_asked_once_for_all_the_images(self, both, monkeypatch, tmp_path):
         stores = _Stores(monkeypatch, tmp_path, {KATHARA: [self.OTHER]})

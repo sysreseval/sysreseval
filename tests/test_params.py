@@ -43,6 +43,8 @@ SHIPPED_SITE_LINES = {
     # an image missing when a project starts taken from another store of the host
     # (misc0/synchro.sh turns it on for the site)
     'images_from_other_stores': 'False',
+    # the engines whose store is never a source of those copies (the same script names one)
+    'images_never_copied_from': '()',
     # the engines whose store the web agent fills when it preloads the images
     'agent_preload_engines': '("podman", "kathara")', 'agent_preload_engines_by_host': '{}',
 }
@@ -328,6 +330,10 @@ class TestCheckoutDefaults:
         assert p.vde_switch_program == root + '/bin/sre-vde-switch' and p.podman_dir == '/var/lib/sre/podman'
         # a start never looks for an image in the store of another engine unless the site says so
         assert p.images_from_other_stores is False
+        # and when it does, the store of every engine is a source unless the site leaves one out
+        assert p.images_never_copied_from == () and p.engines_never_copied_from() == ()
+        left_out = _run(_checkout(images_never_copied_from='("kathara-kvm",)'))
+        assert left_out.engines_never_copied_from() == ('kathara-kvm',)
         # the web agent preloads the images of Podman and of Docker, those of the two the host
         # allows, and not those of the virtual machine of the kathara-kvm engine
         assert p.host_preload_engines('pc1') == ('kathara',)

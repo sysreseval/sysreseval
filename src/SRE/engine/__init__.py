@@ -149,6 +149,8 @@ def engine_names_in_use() -> tuple:
 
 #: Why a store is no source when it cannot be asked without starting something for it.
 STORE_NOT_UP = "it does not run, or does not answer"
+#: Why the store of an engine of ``params.images_never_copied_from`` is none.
+STORE_NEVER_A_SOURCE = "images_never_copied_from of params.py names it"
 
 
 def source_engine(name: str):
@@ -172,11 +174,14 @@ def image_sources(image: str, but: str | None = None, unreachable: dict | None =
     is run with its engine, and a host that changed its engine keeps the images of the one of
     before.  An engine that is not installed, or whose store does not answer, holds nothing;
     its name is added to *unreachable* with the reason (a dictionary the caller keeps, so that
-    it is asked once).  *up_only*: a store that asking would start (``Engine.store_is_up()``:
-    the virtual machine of an engine, when it is stopped) is not asked, and so is no source."""
+    it is asked once), and so is an engine the site never copies from
+    (``params.images_never_copied_from``), which is asked nothing at all.  *up_only*: a store
+    that asking would start (``Engine.store_is_up()``: the virtual machine of an engine, when
+    it is stopped) is not asked, and so is no source."""
     try:
         target = but if but is not None else params.host_container_engine()
         allowed = list(params.host_allowed_engines())
+        never = params.engines_never_copied_from()
     except ValueError as e:
         raise EngineError(str(e)) from None
     sources = []
@@ -184,6 +189,8 @@ def image_sources(image: str, but: str | None = None, unreachable: dict | None =
         if name == target or (unreachable is not None and name in unreachable):
             continue
         try:
+            if name in never:
+                raise EngineError(STORE_NEVER_A_SOURCE)
             engine = source_engine(name)
             if up_only and not engine.store_is_up():
                 raise EngineError(STORE_NOT_UP)

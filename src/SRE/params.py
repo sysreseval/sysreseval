@@ -113,6 +113,7 @@ def container_engines_allowed_of_host(hostname: str):
 
 
 images_from_other_stores = False  # True: when a project is started or restored, an image the store of its engine lacks is first copied from the store of another engine of this host that has it (one that can be asked at once: a virtual machine that is stopped is not started for it), and downloaded only when none has it or the copy fails.  What `sre preload-images --from-other-stores` does ahead of time.  A copy saves the download, not always the time
+images_never_copied_from = ()  # the engines whose image store is never a source of those copies, the ones of a start or a restore as the ones of `sre preload-images --from-other-stores`: ("kathara-kvm",), whose virtual machine is then neither asked nor started (by that option) to see what it holds; one alone: "kathara-kvm"; (): every engine is a source.  The store of such an engine still receives copies: what it is given ahead of time is said by agent_preload_engines and by the option --engine
 agent_preload_engines = ("podman", "kathara")  # the engines whose image store the web agent fills when the portal gives the host its turn to preload ([preload] of agent.toml), in this order; one alone: "podman"; None: every engine the host allows, "kathara-kvm" too (whose virtual machine is started for it).  An engine the host does not allow is left out; a host that allows none of them needs an entry below.  `sre preload-images` run by hand is not concerned (its option --engine)
 agent_preload_engines_by_host = {}  # host name -> the same, for the hosts that differ from agent_preload_engines: {"s17": ("podman", "kathara"), "s18": None}; these must be engines the host allows
 podman_dir = None            # None: sre_pub_dir/podman: configuration and image store of the Podman engine (a local disk, never NFS)
@@ -669,6 +670,19 @@ def host_preload_engines(hostname: str | None = None) -> tuple | None:
         raise ValueError(f"{source} = {value!r} in params.py: this host allows none of these engines "
                          f"(it allows: {', '.join(allowed)})")
     return tuple(engine for engine in dict.fromkeys(engines) if engine in allowed)
+
+
+def engines_never_copied_from() -> tuple:
+    """The engines whose image store is never the source of a copy between the stores of a host
+    (`images_never_copied_from`), allowed there or not; one engine may be named without a list.
+    They stay engines an image is copied to.  ValueError, naming the parameter, when the value
+    is not a list of engines."""
+    value = images_never_copied_from
+    if value is None or value == () or value == []:
+        return ()
+    engines = (value,) if isinstance(value, str) else value
+    _check_engines(engines, value, "images_never_copied_from")
+    return tuple(dict.fromkeys(engines))
 
 
 def host_needs_no_root(hostname: str | None = None) -> bool:

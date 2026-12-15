@@ -315,7 +315,7 @@ def images_from_other_stores(net_scheme, save_archive: str | None = None, report
     if save_archive is not None:
         images.update({name: image for name, image in images_of_save(save_archive).items() if name in images})
     told = []
-    unreachable = {}        # the stores that did not answer, and why
+    unreachable = {}        # the stores that were not looked into, and why
 
     def before_search(image):
         if report:

@@ -503,6 +503,20 @@ class TestImagesTakenFromAnotherStoreOfTheHost:
         assert _other_lines(capsys.readouterr().err) == [
             f"image {image}: not copied from the store of kathara: Error: reading the archive", not_asked]
 
+    def test_a_store_the_site_never_copies_from(self, engines, stores, mock_sre_args, monkeypatch, capsys):
+        """`images_never_copied_from`: the engine downloads the image, and a privileged caller
+        reads with --debug why that store was not looked into."""
+        monkeypatch.setattr(params, 'images_never_copied_from', (KATHARA,))
+        mock_sre_args.debug = True
+        assert _recorded(_start()) == PODMAN
+        assert engines.asked('has_image') == [PODMAN] and stores.copies == []
+        assert engines.asked('deploy') == [PODMAN]
+        err = capsys.readouterr().err
+        assert PULL_START not in _events(err)
+        assert _other_lines(err) == [
+            "the store of kathara was not looked into: images_never_copied_from of params.py names it",
+            "the store of kathara-kvm was not looked into: kathara-kvm is not installed"]
+
     def test_a_student_is_not_told_the_engines(self, engines, stores, mock_sre_args, capsys):
         mock_sre_args.user = True
         mock_sre_args.debug = True
