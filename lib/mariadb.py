@@ -26,7 +26,6 @@ the standard input, ``-N -B``, the exit code after ``===RC``; :func:`web_hosting
 - network clients with options (TLS): :func:`client_sql_cmd`.
 
 Every command is one line (``exetests.py`` prints the command line before its output).
-Facts measured on s14 (2026-12-01): see ``.claude/rules/lib-mariadb.md``.
 """
 import hashlib
 import random

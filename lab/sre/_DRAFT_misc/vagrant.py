@@ -31,8 +31,7 @@ A container made by hand with ``docker run`` is not a Vagrant machine and scores
 
 The reference solution: each ``solve_<part>`` state writes the Vagrantfile(s) of its part (step 1)
 and runs ``vagrant up`` (step 2; ``web`` also ``vagrant reload`` at step 3); ``final`` applies them
-all and fills the forms.  Facts verified live on s16 (2026-11-24): see
-``.claude/rules/lib-vagrant.md``.
+all and fills the forms.
 
 Texts are French (``tr()``) with their English in ``_TRANSLATIONS``, identifiers English.
 """
@@ -898,8 +897,8 @@ vagrant up --debug                  # tout ce que fait Vagrant (commandes docker
         self.file('dev', f"{_project(project)}/{name}", content, step=1)
 
     def _vagrant(self, project: str, args: str = "up", step: int = 2):
-        # tried again until every machine of the project exists: once in five live runs of final (x02,
-        # 2026-12-06), the project provision was left without its machine db, and sre state exited 0
+        # tried again until every machine of the project exists: once in five live runs of final
+        # (2026-12-06), the project provision was left without its machine db, and sre state exited 0
         self.cmd('dev', vagrant_retry_cmd(_project(project), args), step=step, timeout=UP_TIMEOUT)
 
     def _solve_hello(self):

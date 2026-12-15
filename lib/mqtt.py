@@ -18,7 +18,7 @@ Grade side::
     find_messages(res.get('s1'), topic='a/x', payload=f"n-{res.get('_nonce')}")
     conns = parse_connection_log(text)       # the "New client connected" lines of a broker's log
 
-Facts measured on s13 (2026-11-28, mosquitto 2.0.21): see ``.claude/rules/lib-mqtt.md``.
+Checked live with mosquitto 2.0.21 (2026-11-28).
 """
 import json
 import re

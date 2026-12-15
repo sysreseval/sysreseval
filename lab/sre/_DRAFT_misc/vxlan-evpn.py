@@ -20,8 +20,8 @@ The ``vxlan``, ``vrf`` and ``bridge`` modules of the host are loaded by the kern
 container creates such a device.  Grading reads the VXLAN devices and forwarding databases of the
 kernel (lib/vxlan.py), the EVPN json of vtysh (lib/frr.py), the VRF tables, the fragmentation counter
 of the underlay router and real pings.  The states ``solve_<part>`` apply the reference solution of
-one part, ``final`` all of them.  Facts checked live: ``.claude/rules/lib-vxlan.md``.  Texts are French
-(``tr()``) with their English in ``_TRANSLATIONS``, identifiers English.
+one part, ``final`` all of them.  Texts are French (``tr()``) with their English in ``_TRANSLATIONS``,
+identifiers English.
 """
 import random
 import re

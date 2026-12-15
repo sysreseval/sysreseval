@@ -38,7 +38,7 @@ and the filter / arpwatch are read; 2 the clean cache; 3 `spy` forges "gateway a
 4 the cache and a ping after it; 5 the cache of `m1` flushed; 6 the DHCP probe, the sysctls, the
 decoy entry; 7 the forged redirect; 8 the route to `ext1`, then the decoy and redirect removed.
 
-Facts measured live (s03, 2026-12-10, base13 1.38, kernel 6.12): ``.claude/rules/lib-arp.md``.
+Checked live on 2026-12-10 (base13 1.38, kernel 6.12).
 Helpers: ``lib/arp.py`` (probe commands and parsers), ``lib/dhcp.py`` (DHCP probe),
 ``lib/server_echo_helpers.py`` (the echo server of `ext1`).
 """
@@ -842,7 +842,7 @@ effacées (`ip route flush cache`). Sont lus aussi : `nft list table arp filter`
 `PERMANENT` de l'entrée `{gw_ip}`, `accept_redirects` sur `m1`, et `pgrep arpwatch` sur le
 `router`. Le cache de `m1` est remis au propre en fin d'évaluation.
 
-Vérifié en conteneur (s03, 2026-12-10, base13 1.38, noyau 6.12) : filtrage famille `arp` (`drop`
+Vérifié en conteneur (2026-12-10, base13 1.38, noyau 6.12) : filtrage famille `arp` (`drop`
 en `input` empêche la mise à jour du cache), `ettercap` (il met `ip_forward` à 0 le temps de
 l'attaque et relaie lui-même ; l'écho de `ext1` montre toujours l'adresse de `m1`), `arpwatch`
 (il s'arrête sans message tant que `/var/lib/arpwatch/arp.dat` n'existe pas), DHCP
@@ -2067,7 +2067,7 @@ effacées (`ip route flush cache`). Sont lus aussi : `nft list table arp filter`
 `PERMANENT` de l'entrée `{gw_ip}`, `accept_redirects` sur `m1`, et `pgrep arpwatch` sur le
 `router`. Le cache de `m1` est remis au propre en fin d'évaluation.
 
-Vérifié en conteneur (s03, 2026-12-10, base13 1.38, noyau 6.12) : filtrage famille `arp` (`drop`
+Vérifié en conteneur (2026-12-10, base13 1.38, noyau 6.12) : filtrage famille `arp` (`drop`
 en `input` empêche la mise à jour du cache), `ettercap` (il met `ip_forward` à 0 le temps de
 l'attaque et relaie lui-même ; l'écho de `ext1` montre toujours l'adresse de `m1`), `arpwatch`
 (il s'arrête sans message tant que `/var/lib/arpwatch/arp.dat` n'existe pas), DHCP
@@ -2098,7 +2098,7 @@ removed (`ip route flush cache`). Also read: `nft list table arp filter`, the `P
 the entry `{gw_ip}`, `accept_redirects` on `m1`, and `pgrep arpwatch` on the `router`. The cache
 of `m1` is cleaned up at the end of the evaluation.
 
-Checked in containers (s03, 2026-12-10, base13 1.38, kernel 6.12): `arp` family filtering (`drop`
+Checked in containers (2026-12-10, base13 1.38, kernel 6.12): `arp` family filtering (`drop`
 in `input` prevents the cache update), `ettercap` (it sets `ip_forward` to 0 for the time of the
 attack and relays the packets itself; the echo of `ext1` still shows the address of `m1`),
 `arpwatch` (it stops without a message as long as `/var/lib/arpwatch/arp.dat` does not exist),

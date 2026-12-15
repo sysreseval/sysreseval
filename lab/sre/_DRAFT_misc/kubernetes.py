@@ -36,8 +36,6 @@ Side effect on the host: the NetworkPolicy controller of k3s (part 8) writes ``-
 which makes the kernel load ``br_netfilter`` into the host kernel until its reboot; bridged traffic
 of every lab machine of that host then goes through iptables / nftables.  k3s needs the module anyway:
 without it a Service whose pod is on the client's node does not answer.
-
-Facts verified live are in ``.claude/rules/lib-kubernetes.md``.
 """
 import random
 import re

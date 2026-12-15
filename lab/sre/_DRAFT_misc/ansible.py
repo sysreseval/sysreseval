@@ -37,8 +37,7 @@ The reference solution is an Ansible project: each ``solve_<part>`` state writes
 ``/root/ansible`` and runs ``ansible-playbook``; parts 2 to 7 connect with a hidden inventory
 ``/root/.sre-ref/hosts.ini`` holding the password of ``ansible`` (so they do not complete part 1),
 ``solve_access`` installs the reference key, the inventory and ``ansible.cfg``; ``final`` applies
-every part, runs ``web.yml`` a second time (the idempotent run) and fills the forms.  Facts verified
-live on s16 (2026-11-23): see ``.claude/rules/lib-ansible.md``.
+every part, runs ``web.yml`` a second time (the idempotent run) and fills the forms.
 """
 import random
 import re

@@ -17,7 +17,7 @@ reads what the kernel does:
 and builds the shell commands of the states (:func:`vxlan_cmds`, :func:`bridge_cmds`,
 :func:`flood_cmds`, :func:`l3vni_cmds`).
 
-Facts (Debian 13 kernel 6.12, iproute2 7.3.0, checked in the containers; ``.claude/rules/lib-vxlan.md``):
+Facts (Debian 13 kernel 6.12, iproute2 7.3.0, checked in the containers):
 a VXLAN device created without ``dev`` has an MTU of 1500, 1450 with ``dev eth0``; a host sending
 oversized DF packets through it gets an ICMP *fragmentation needed* from the VTEP and caches a PMTU of
 1450 for about ten minutes; a multicast VXLAN packet leaves with a TTL of 1 unless ``ttl`` is set.

@@ -27,8 +27,7 @@ Grade side (a command and the parser of its output):
 - :func:`parse_vagrant_inventory`: the inventory Vagrant's ansible provisioner generates;
 - :func:`strip_ruby_comments`, :func:`started_after_creation`, :func:`parse_timestamp`.
 
-Facts verified live (s16, 2026-11-24, Debian 13 vagrant 2.3.7 = "2.3.8.dev", docker.io 26.1.5):
-see ``.claude/rules/lib-vagrant.md``.
+Checked live on 2026-11-24 (Debian 13 vagrant 2.3.7 = "2.3.8.dev", docker.io 26.1.5).
 """
 import datetime
 import json

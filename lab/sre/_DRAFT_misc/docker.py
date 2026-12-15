@@ -30,8 +30,6 @@ containers with the tools of the machine (``nsenter``, ``/proc``), HTTP requests
 the neighbour table and routes of ``gw``.  The ``solve_*`` states apply one part each (they can be
 applied again), ``final`` applies them all and fills the forms; ``restore_docker`` (allowed to the
 students) loads the images again and recreates ``legacy`` after a ``docker system prune -a``.
-
-Facts verified live are in ``.claude/rules/lib-docker.md``.
 """
 import random
 import re

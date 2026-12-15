@@ -30,7 +30,7 @@ points.  The sites, in the order of the parts:
 Points: 10 + 10 + 12 + 10 + 14 + 10 + 14 + 20 = 100, bonus 8.  States: ``initial``; ``solve_part1`` …
 ``solve_part8`` and ``solve_bonus_bfd``, each the reference solution of its site alone; ``final``, all of them.
 Every question ends with its solution, shown to the instructor only.  The facts the texts rely on were
-measured on x01 (Podman) and x02 (Kathara / Docker) on 2026-12-12: ``.claude/rules/lib-static-routes.md``.
+measured on both engines (Podman, Kathara / Docker) on 2026-12-12.
 
 Texts in English (``tr()``), their French to come in ``_TRANSLATIONS``; identifiers in English.
 """

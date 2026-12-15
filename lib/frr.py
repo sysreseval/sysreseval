@@ -3728,7 +3728,7 @@ def isis_srgb(router_isis: Dict[str, Any]) -> Optional[tuple]:
 # ---------------------------------------------------------------------------
 # EVPN (bgpd l2vpn evpn family, zebra's VNI tables): the VXLAN / EVPN labs
 # (lab/sre/_DRAFT_misc/vxlan-evpn.py, evpn-mpls.py; fixtures tests/mock_data/frr/*evpn*, captured on
-# FRR 10.3 / Debian 13; facts in .claude/rules/lib-vxlan.md).  The kernel side is lib/vxlan.py.
+# FRR 10.3 / Debian 13).  The kernel side is lib/vxlan.py.
 # ---------------------------------------------------------------------------
 
 _EVPN_TOKEN_RE = re.compile(r'\[([^\]]*)\]')

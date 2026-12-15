@@ -26,8 +26,6 @@ found by their Compose labels, probes run in their namespaces with the tools of 
 requests from ``client``.  The ``solve_*`` states write the reference files of one part and run
 ``docker compose up`` (they can be applied again), ``final`` applies them all and fills the forms;
 ``restore_docker`` (allowed to the students) loads the images again.
-
-Facts verified live are in ``.claude/rules/lib-docker.md``.
 """
 import random
 import re

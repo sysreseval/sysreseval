@@ -21,8 +21,7 @@ an ``encap mpls`` route (lib/mpls.py), the VXLAN ones when a container creates a
 Grading reads the EVPN and VPNv4 json of vtysh (lib/frr.py), the VXLAN devices and forwarding
 databases (lib/vxlan.py), the VRF tables, the MPLS counters, the fragmentation counters of the PEs and
 real pings.  The states ``solve_<part>`` apply the reference solution of one part, ``final`` all of
-them.  Facts checked live: ``.claude/rules/lib-vxlan.md``, ``.claude/rules/lib-mpls.md``.
-Texts are French (``tr()``) with their English in ``_TRANSLATIONS``, identifiers English.
+them.  Texts are French (``tr()``) with their English in ``_TRANSLATIONS``, identifiers English.
 """
 import random
 import re

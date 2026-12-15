@@ -19,7 +19,7 @@ Grade side (one command per test, a parser for its output)::
     entries = parse_access_log(out_of(access_log_cmd()))
     code, size, seconds = parse_timed_download(out_of(timed_download_cmd(...)))
 
-Facts measured on Squid 6.13 (Debian 13, s16, 2026-11-25) are in ``.claude/rules/lib-squid.md``.
+Checked live with Squid 6.13 (Debian 13, 2026-11-25).
 """
 import base64
 import json

@@ -16,8 +16,8 @@ what ``policy_routing``, ``arp``, ``traceroute``, ``net_config`` and ``ping`` do
 * **A link cut that ends by itself**: ``carrier_cut_cmd`` (a port of a bridge set down, then up), and the
   replies of a ping series with their round-trip times (``ping_rtts``).
 
-Facts measured on 2026-12-12 on x01 (Podman) and x02 (Kathara / Docker), images base13 / netdev13 1.38, Linux
-6.12.121, FRR 10.3, with the same results on both engines: ``.claude/rules/lib-static-routes.md``.
+Checked live on 2026-12-12 with Podman and with Kathara / Docker (images base13 / netdev13 1.38, Linux 6.12.121,
+FRR 10.3), with the same results on both engines.
 Tests ``tests/test_static_routes.py``.
 """
 import base64

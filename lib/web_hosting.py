@@ -22,7 +22,6 @@ this module holds what the lab needs beyond them:
   grader drops in an upload directory, then removes).
 
 Every command is one line (``exetests.py`` prints the command line before its output).
-Facts measured on s12 (2026-11-29): see ``.claude/rules/lib-web-hosting.md``.
 """
 import hashlib
 import re
