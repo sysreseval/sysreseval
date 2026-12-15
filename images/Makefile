@@ -20,8 +20,11 @@ VERSION_web13 := 1.41
 # devops13 1.42: Forgejo, forgejo-runner, the CI job image and actions/checkout for the CI/CD lab
 # (lab/sre/_DRAFT_misc/cicd.py); nothing is built FROM devops13
 VERSION_devops13 := 1.42
+# observability13 1.43: Grafana, Loki, Alloy, otelcol and Jaeger for the observability lab
+# (lab/sre/_DRAFT_misc/observability.py), FROM monitoring13; nothing is built FROM observability13
+VERSION_observability13 := 1.43
 
-IMAGES := base13 init13 netdev13 identity13 proxy13 web13 monitoring13 voip13 scan13 nsm13 devops13 base12 init12
+IMAGES := base13 init13 netdev13 identity13 proxy13 web13 monitoring13 observability13 voip13 scan13 nsm13 devops13 base12 init12
 
 .PHONY: all $(IMAGES) push $(addprefix push-,$(IMAGES)) help docker-hub-images
 
@@ -66,6 +69,12 @@ web13: init13
 	$(BUILD)
 
 monitoring13: init13
+	$(BUILD)
+
+# The observability lab: Grafana OSS, Loki, Alloy, the OpenTelemetry Collector (.deb of their GitHub releases)
+# and Jaeger v2 (tarball), pinned by SHA-256, on top of monitoring13 (its Prometheus and Alertmanager);
+# observability13/cache/ holds them for a build host without access to GitHub.
+observability13: monitoring13
 	$(BUILD)
 
 # Asterisk is compiled from its sources (see voip13/Dockerfile: a few minutes, and what to put in
@@ -133,8 +142,8 @@ $(PUSH_TARGETS): push-%:
 
 help:
 	@echo "Targets:"
-	@echo "  all (default)     build base13 + init13 + netdev13 + identity13 + proxy13 + web13 + monitoring13 + voip13 + scan13 + nsm13 + devops13 + base12 + init12"
-	@echo "  base13 | init13 | netdev13 | identity13 | proxy13 | web13 | monitoring13 | voip13 | scan13 | nsm13 | devops13 | base12 | init12  build one image (deps included)"
+	@echo "  all (default)     build base13 + init13 + netdev13 + identity13 + proxy13 + web13 + monitoring13 + observability13 + voip13 + scan13 + nsm13 + devops13 + base12 + init12"
+	@echo "  base13 | init13 | netdev13 | identity13 | proxy13 | web13 | monitoring13 | observability13 | voip13 | scan13 | nsm13 | devops13 | base12 | init12  build one image (deps included)"
 	@echo "  docker-hub-images the Docker Hub tarballs of the devops13 image (devops13/cache/)"
 	@echo "  push              push all images"
 	@echo "  push-<name>       push one image"

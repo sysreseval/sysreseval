@@ -272,6 +272,8 @@ image_weights = {
                                     # weigh more, say so in their specs)
     "voip13": 7,                    # Asterisk: 21 MiB
     "monitoring13": 14,             # Prometheus, Nagios and their exporters: 49 MiB
+    "observability13": 25,          # systemd and one of Grafana (234 MiB), Loki + Jaeger + Prometheus (152), Alloy (90 to
+                                    # 100), otelcol: the observability lab gives each machine its own weight
     "devops13": 45,                 # systemd, containerd and dockerd before any container: 170 MiB
     "nsm13": 28,                    # systemd and Cowrie: 109 MiB at an evaluation's peak (a Zeek sensor: 233 MiB
                                     # with the offline runs of the grader, say 'weight': 60 in its spec)
@@ -429,7 +431,7 @@ default_docker_image_version = "1.38"
 # Version of the images that have their own, e.g. {"identity13": "1.35"}; the others take
 # default_docker_image_version.  Both lines are written by `make images` from images/Makefile
 # (VERSION and its VERSION_<image> lines): keep this one on a single line.
-docker_image_versions = {"web13": "1.41", "devops13": "1.42"}
+docker_image_versions = {"web13": "1.41", "devops13": "1.42", "observability13": "1.43"}
 # The last version of the images renamed since: base → base12 and init → init12 (2026-11-18), frr →
 # routing-frr, and the images built on base13 / init13 took a 13 suffix (monitoring → monitoring13...,
 # 2026-11-25), some of them merged the same day (routing-frr, sdn, ntp → netdev13; ldap-mail, aaa →

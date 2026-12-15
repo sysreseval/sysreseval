@@ -1,0 +1,11 @@
+Files dropped here are used by the build instead of being downloaded (see the header of ../Dockerfile): for a
+build host that cannot reach GitHub.  The directory is otherwise empty; the files are not committed (.gitignore).
+Each file is checked against the SHA-256 of the Dockerfile (the digest GitHub publishes for the release asset), so
+take the versions the Dockerfile names (<arch> = amd64 or arm64):
+
+  grafana_<version>_<build>_linux_<arch>.deb   https://github.com/grafana/grafana/releases
+  loki_<version>_<arch>.deb                     https://github.com/grafana/loki/releases
+  logcli_<version>_<arch>.deb                   (same place)
+  alloy-<version>-1.<arch>.deb                  https://github.com/grafana/alloy/releases
+  otelcol_<version>_linux_<arch>.deb            https://github.com/open-telemetry/opentelemetry-collector-releases/releases
+  jaeger-<version>-linux-<arch>.tar.gz          https://github.com/jaegertracing/jaeger/releases

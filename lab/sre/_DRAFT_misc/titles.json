@@ -38,6 +38,7 @@
     "nfs.py": 6,
     "nsm-forensics.py": 94,
     "ntp.py": 13,
+    "observability.py": 237,
     "openvpn.py": 42,
     "openvswitch.py": 26,
     "ospfv3-bgp-ipv6.py": 210,
@@ -226,6 +227,9 @@
     ],
     "ntp.py": [
       "fr",
+      "en"
+    ],
+    "observability.py": [
       "en"
     ],
     "openvpn.py": [
@@ -610,6 +614,9 @@
   "netflow.py": {
     "en": "NetFlow: flow metrology with softflowd and nfdump",
     "fr": "NetFlow : métrologie des flux avec softflowd et nfdump"
+  },
+  "observability.py": {
+    "en": "Observability: logs, dashboards and SLOs"
   },
   "@subtitle automation": {
     "en": "Automation and containers",

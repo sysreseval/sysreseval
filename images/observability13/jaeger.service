@@ -1,0 +1,16 @@
+# Jaeger v2, the trace store and UI of the observability lab (lab/sre/_DRAFT_misc/observability.py): not
+# enabled, the lab starts it.
+[Unit]
+Description=Jaeger (distributed tracing backend)
+After=network.target
+
+[Service]
+Type=simple
+User=jaeger
+Group=jaeger
+ExecStart=/usr/local/bin/jaeger --config=file:/etc/jaeger/config.yaml
+Restart=always
+RestartSec=2
+
+[Install]
+WantedBy=multi-user.target

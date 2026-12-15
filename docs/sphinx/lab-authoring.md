@@ -1530,6 +1530,57 @@ from rsyslog import (logger_cmd, append_marker_cmd, http_marker_cmd, syslog_mess
 
 Helpers of the central logs lab (`lab/sre/_DRAFT_misc/rsyslog.py`: rsyslog 8.2302, logrotate). Every message the evaluation sends carries the marker `sreprobe.<token>.<id>.<epoch>` (the sender's clock): `collect_lines()` + `fresh(lines, t0)` + `where(lines, id)` tell in which files each message of this evaluation landed. Senders: `logger_cmd()`, `append_marker_cmd()` (a line in an application file read by `imfile`), `http_marker_cmd()` (a request into an access log) and raw RFC 3164 messages over UDP, TCP or TLS from a hidden machine (`lib/syslog_probe.py`: `syslog_probe(grade, machine, [syslog_message(id, host, token, proto=, hostname=, tls={'ca', 'cert', 'key', 'server_name'})])`). `run_logrotate_sandbox()` forces the rotation of the students' first logrotate block rewritten for one directory of the probe (never the real files), `get_rotated()` reads where the next message went. Facts: one `imtcp` serves plain 514 and gtls 6514 with per-input parameters; `x509/name` accepts a client certificate whose extended key usage is serverAuth only; `imfile` reads a file from its beginning at its first start; without a HUP rsyslog keeps writing into the renamed file.
 
+### Observability helpers (from `/opt/sre/lib/observability.py`)
+
+```python
+import observability as o
+# demo services and probe copied into the machines (lib/obs_app.py, lib/obs_probe.py)
+o.install_app(ns, 'web'); o.install_probe(ns, 'web')
+# grade side
+o.markers(grade, 'web', spec)             # marked requests / lines awaited in Loki → Markers
+o.compare_logql(grade, 'obs', loki, [(id, 'metric' | 'log', typed, reference)])
+o.compare_recorded(grade, 'slo', [(id, recorded series, reference)])
+o.grafana_state(grade, 'grafana', spec)   # data sources, dashboard, panel queries → GrafanaState
+o.promtool_scenarios(grade, 'alerting', o.burn_scenarios())
+o.traces(grade, 'store', spec)            # traces marked with a nonce, from Jaeger's API v3 → Traces
+o.matches(expr, ref, rel_tol=1e-6)        # same series, non-empty reference
+```
+
+Helpers of the observability lab (`lab/sre/_DRAFT_misc/observability.py`, image `observability13`: Grafana OSS 13,
+Loki 3, Alloy, the OpenTelemetry Collector `otelcol` 0.167 and Jaeger v2 on top of monitoring13).
+
+- **Demo services** (`lib/obs_app.py`, standard library): `shop` (behind nginx, virtual hosts, a logfmt log,
+  `shop_http_requests_total{vhost,path,code}` and a duration histogram on a port of their own), `orders` (one JSON
+  line per event, debug lines, metrics on `/metrics`, a degraded mode switched by a file), `store` (the services
+  frontend → cart → payment with a small OpenTelemetry SDK of their own: OTLP/HTTP with the JSON encoding, the W3C,
+  B3 and B3-multi propagators, the `OTEL_*` variables; settings that make one span slow), `load` (the load
+  generator, whose own lines go to Loki). Every request is real and its outcome drawn, so the grader never knows
+  the values in advance: it compares the student's query and its reference **at one instant**. The counters of
+  known label sets start at 0 (a ratio is 0, not missing, before the first error).
+- **The probe** (`lib/obs_probe.py`, one JSON line per action): `logql` (typed LogQL and reference at one instant,
+  a log query counted with `count_over_time`), `recorded` (a recording rule read, and its reference evaluated, at
+  the instant of its last evaluation: `max(timestamp(...))`), `markers` (a nonce drawn in the container, marked
+  requests sent and lines appended, possibly back-dated, then awaited in Loki; the label sets of the streams; a
+  metric read before and after), `grafana` (the API: data sources and their health, the dashboard of a uid with
+  its panels and variables, each panel query evaluated with the dashboard variables replaced), `jaeger` (requests
+  sent with the nonce in a header, then the traces holding it read from `/api/v3/traces`; per service, the traces
+  of the window and the longest span of each name), `alloy` (the health of each component).
+- **Reference files**: `alloy_web()`, `alloy_api()`, `grafana_datasources()`, `GRAFANA_PROVIDER_YAML`,
+  `grafana_dashboard()`, `slo_rules()` / `slo_references()`, `burn_rules()` (the multi-window, multi-burn-rate
+  table of Google's SRE workbook), `alertmanager_yml()`, `otelcol_config()`; `burn_scenarios()` gives seven
+  `promtool test rules` documents (healthy, an outage that must page then stop, a medium burn caught by the 6 h /
+  30 min pair only, a slow burn that opens a ticket, a one-minute spike that must not page) that fail the usual
+  wrong answers (one window only, no 6 h pair, no ticket).
+
+Facts measured with observability13 1.43 (2026-12-15): Loki 3 adds a label `service_name` to every stream (and a
+`detected_level` to the query results), so `{service_name=~".+"}` finds every stream; it accepts a line 5 minutes
+old; Alloy's account is in `adm` and `systemd-journal`, its metrics from `stage.metrics` take the prefix
+`loki_process_custom_`; Jaeger 2.23 serves only its API v3; otelcol 0.167 calls its exporters `otlp_grpc` /
+`otlp_http` (`otlp` still accepted), has no `resource` / `attributes` processor in its core distribution (`transform`
+does it) and warns that the `batch` processor is deprecated (batching goes into the exporter: `sending_queue:
+batch:`); Alertmanager alone needs `--cluster.listen-address=`; Grafana 13 needs its panel plugin `canvas`, and
+runs offline once `preinstall_disabled` and the update checks are off.
+
 ### NetFlow helpers (from `/opt/sre/lib/netflow.py`)
 
 ```python
