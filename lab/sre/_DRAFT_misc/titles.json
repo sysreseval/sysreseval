@@ -10,6 +10,7 @@
     "dns2.py": 65,
     "docker-compose.py": 177,
     "docker.py": 147,
+    "dos.py": 9,
     "evpn-mpls.py": 116,
     "forward-proxy.py": 23,
     "ipsec.py": 53,
@@ -114,6 +115,9 @@
     ],
     "docker.py": [
       "fr",
+      "en"
+    ],
+    "dos.py": [
       "en"
     ],
     "evpn-mpls.py": [
@@ -531,6 +535,7 @@
     "en": "Web application security: attacks and a WAF",
     "fr": "Sécurité des applications web : attaques et WAF"
   },
+  "dos.py": "Denial of service: capped attacks and their mitigations",
   "aaa.py": {
     "en": "AAA: RADIUS, 802.1X, two-factor authentication and Kerberos",
     "fr": "AAA : RADIUS, 802.1X, double authentification et Kerberos"

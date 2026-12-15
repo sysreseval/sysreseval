@@ -1,0 +1,809 @@
+"""Denial of service: capped attacks and their mitigations (English first, _TRANSLATIONS = {}).
+
+The student mounts a **capped, lab-contained** denial-of-service attack against a server, sees the
+service fail, configures the mitigation, and sees it survive.  Every flood is rate-limited and
+stays inside the lab (VDE links carry ~45-50 Mbit/s; the floods send a bounded number of packets
+at a fixed interval).  One target per part, each on the shared hub `lan` but reached at its own
+address, so a flood of one part does not disturb the grading of another (a hidden `probe` runs the
+attack to one target's address only, and the targets drop frames addressed to their neighbours).
+
+Machines (image base13):
+  - `attacker`  : the visible console the student launches the attacks from;
+  - `probe`     : **hidden**, the grader's own attacker and legitimate client;
+  - `target1`   : TCP service, SYN flood -> SYN cookies (and the bonus: ICMP flood -> nft limit);
+  - `target2`   : TCP service, SYN flood -> nftables synproxy;
+  - `target3`   : TCP sink,   connection flood from one source -> per-source ct count;
+  - `target4`   : nginx,       slowloris -> short timeouts + limit_conn;
+  - `target5`   : bind9 open resolver, DNS amplification -> close recursion + RRL;
+  - `provider`  : a plain Linux router to `victim`; blackhole route (part 6);
+  - `victim`    : a host behind `provider` (part 6).
+
+Parts (100 points + 6 bonus, each independent):
+  1. SYN flood & SYN cookies (14)            4. slowloris & nginx (14)       7. quiz (12)
+  2. nftables synproxy (16)                  5. DNS amplification & RRL (18)  bonus ICMP limit (6)
+  3. connection limits per source (14)       6. upstream blackhole (12)
+
+Grading is behavioural: during the evaluation the `probe` launches each capped attack and, from a
+second source, tries a legitimate use of the service; an element scores when the defence is
+configured on the real target (read with the parsers of ``lib/dos.py``) AND the legitimate client
+is still served under the attack.  An untouched project scores 0 everywhere (the defence is absent
+and the client fails under attack), and no answer is readable from a machine the student can open.
+
+States: ``initial`` sets up each target with its defence absent; ``solve_part1`` .. ``solve_part7``,
+``solve_bonus`` apply one part each (``user_allowed=False``); ``final`` applies them all and fills
+the two forms (``cheat_answers``), giving the maximum with the bonus.
+
+Helpers: ``lib/dos.py`` (floods, probes, config renderers and parsers), ``lib/server_echo_helpers``
+(the TCP targets), ``lib/net_config`` (addressing).
+
+Live-proven on z01 (Kathara on Docker, base13 1.38, 2026-12-15): untouched 0 / 100 + 0, ``final``
+100 + 6, each ``solve_partN`` / ``solve_bonus`` alone its own part, and the ``instructor()``
+solutions applied as written 100 + 6.
+"""
+import random
+from dataclasses import dataclass
+from ipaddress import IPv4Interface, IPv4Network
+
+from SRE.lib_sre import (Data0, Grade0, NetScheme0, info_subtitle, info_toc, instructor,
+                         make_tr, no_tr, sre_state)
+from ips import random_ipv4networks
+from net_config import remount_proc_sys, set_ip_forward, set_net_config_entry
+import dns as dnslib
+import dos
+
+default_language = "en"
+tr = make_tr(default_language)
+
+title = tr("Denial of service: capped attacks and their mitigations")
+
+allow_self_grade = True
+no_mark_on_self_grade = True
+delay_between_self_grade = 30
+allow_user_states = True
+eval_interval_without_exam_mode = 180
+eval_before_exit = True
+
+# ---------------------------------------------------------------------------
+# Constants (English identifiers; no value of the instance appears in the course)
+# ---------------------------------------------------------------------------
+
+SERVICE_PORT = 80
+DNS_ZONE = "amp.dos.lab"
+DNS_BIG_LABEL = "big"
+DNS_BIG_NAME = f"{DNS_BIG_LABEL}.{DNS_ZONE}"
+
+#: SYN flood (parts 1 and 2): 5 s at one SYN every 200 us (~5000 pps, ~1.6 Mbit/s), a small backlog
+FLOOD_SECONDS = 5
+FLOOD_INTERVAL_US = 200
+BACKLOG = 64
+#: connection-limit part: at most CONN_LIMIT connections per source, the attack holds CONN_HOLD
+CONN_LIMIT = 10
+CONN_HOLD = 20
+#: slowloris part: the attack opens SLOWLORIS_CONNS connections for SLOWLORIS_SECONDS; nginx starts
+#: with few worker connections so a bounded slowloris fills them
+SLOWLORIS_CONNS = 120
+SLOWLORIS_SECONDS = 8
+NGINX_WORKER_CONNECTIONS = 64
+NGINX_TIMEOUT = 5
+#: bonus: a ping flood of ICMP_COUNT echo-requests, the rule allows ICMP_RATE/second
+ICMP_COUNT = 120
+ICMP_RATE = 10
+
+#: host parts on the two /24 hubs
+LAN_PARTS = {"attacker": 10, "probe": 9, "probe2": 8, "target1": 1, "target2": 2, "target3": 3,
+             "target4": 4, "target5": 5, "provider_lan": 254}
+VNET_PARTS = {"provider": 254, "victim": 1}
+
+MACHINE = {}
+
+
+def amp_expected_size(txt_chunks: int) -> int:
+    """The rough DNS response size (bytes) of a query for the big TXT record (one 255-byte string
+    per chunk plus header / question / EDNS): the central value the form answer is graded around."""
+    return 96 + 256 * int(txt_chunks)
+
+
+# ---------------------------------------------------------------------------
+# Data
+# ---------------------------------------------------------------------------
+
+
+@dataclass(slots=True)
+class Data(Data0):
+    txt_chunks: int = 10          # number of 255-byte strings in the big TXT record (amplification)
+
+    @classmethod
+    def generate(cls):
+        data = cls(txt_chunks=random.randint(8, 12))
+        lan, vnet = random_ipv4networks(masks=[24, 24], from_private_network=True,
+                                        exclude=[IPv4Network("172.17.0.0/16"), IPv4Network("10.0.0.0/16")])
+        data.nets.lan = lan
+        data.nets.vnet = vnet
+        for name, part in LAN_PARTS.items():
+            setattr(data.ips, name, IPv4Interface(f"{lan.network_address + part}/{lan.prefixlen}"))
+        setattr(data.ips, "provider_vnet",
+                IPv4Interface(f"{vnet.network_address + VNET_PARTS['provider']}/{vnet.prefixlen}"))
+        setattr(data.ips, "victim",
+                IPv4Interface(f"{vnet.network_address + VNET_PARTS['victim']}/{vnet.prefixlen}"))
+        return data
+
+
+# ---------------------------------------------------------------------------
+# NetScheme
+# ---------------------------------------------------------------------------
+
+
+class NetScheme(NetScheme0):
+    _machine_specs = {
+        "attacker": {**MACHINE, "color": "mistyrose"},     # the student's attack console
+        "target1": {**MACHINE, "color": "lightyellow"},
+        "target2": {**MACHINE, "color": "lightyellow"},
+        "target3": {**MACHINE, "color": "lightyellow"},
+        "target4": {**MACHINE, "color": "lightyellow"},
+        "target5": {**MACHINE, "color": "lightcyan"},
+        "provider": {**MACHINE, "color": "lightgreen"},
+        "victim": {**MACHINE, "color": "lightgrey"},
+        "probe": {**MACHINE, "hidden": True},               # the grader's attacker + legit client
+    }
+    _network_specs = {
+        "lan": {"color": "lightcyan"},
+        "vnet": {"color": "lightgrey"},
+    }
+    _topology = {
+        "lan": {"attacker": 0, "probe": 0, "target1": 0, "target2": 0, "target3": 0,
+                "target4": 0, "target5": 0, "provider": 0},
+        "vnet": {"provider": 1, "victim": 0},
+    }
+
+    def __init__(self, data, running_lab_name):
+        super().__init__(data=data, running_lab_name=running_lab_name)
+        self.informations = _course()
+
+    # ---- initial: addresses, routes, every target with its defence absent ----
+
+    @sre_state(user_allowed=False)
+    def initial(self):
+        d = self.data
+        provider_lan = d.ips.provider_lan.ip
+        provider_vnet = d.ips.provider_vnet.ip
+        # addresses and the route to the victim's network through the provider
+        set_net_config_entry(self, "attacker",
+                             [([d.ips.attacker], [(d.nets.vnet, provider_lan)])])
+        set_net_config_entry(self, "probe",
+                             [([d.ips.probe, d.ips.probe2], [(d.nets.vnet, provider_lan)])])
+        for name in ("target1", "target2", "target3", "target4", "target5"):
+            set_net_config_entry(self, name, [([getattr(d.ips, name)], [])])
+        set_net_config_entry(self, "provider",
+                             [([d.ips.provider_lan], []), ([d.ips.provider_vnet], [])])
+        set_net_config_entry(self, "victim",
+                             [([d.ips.victim], [(IPv4Network("0.0.0.0/0"), provider_vnet)])])
+        set_ip_forward(self, "provider", True)
+
+        # part 1 / bonus target: a TCP echo service, SYN cookies off, small backlog
+        dos.install_tcp_service(self, "target1", port=SERVICE_PORT)
+        dos.set_backlog_and_syncookies(self, "target1", syncookies=False, backlog=BACKLOG)
+        # part 2 target: same, the student adds synproxy
+        dos.install_tcp_service(self, "target2", port=SERVICE_PORT)
+        dos.set_backlog_and_syncookies(self, "target2", syncookies=False, backlog=BACKLOG)
+        # part 3 target: a TCP sink (held connections), no limit yet
+        dos.install_tcp_sink(self, "target3", port=SERVICE_PORT)
+        # part 4 target: nginx with few worker connections, no hardening
+        dos.install_web_target(self, "target4", worker_connections=NGINX_WORKER_CONNECTIONS)
+        # part 5 target: an open recursive resolver authoritative for a big TXT record
+        dos.install_open_resolver(self, "target5", DNS_ZONE, DNS_BIG_LABEL, d.txt_chunks)
+        # part 6 target behind the provider: a TCP service
+        dos.install_tcp_service(self, "victim", port=SERVICE_PORT)
+        # the probe's slowloris client
+        dos.install_slowloris(self, "probe")
+
+    # ---- per-part solutions (used by the solve_ states and by final) ----
+
+    def _enable_syncookies(self, machine, timestamps=False):
+        remount_proc_sys(self, machine)
+        self.cmd(machine, "sysctl -w net.ipv4.tcp_syncookies=1")
+        if timestamps:
+            self.cmd(machine, "sysctl -w net.ipv4.tcp_timestamps=1")
+
+    def _solve_part1(self):
+        self._enable_syncookies("target1")
+
+    def _solve_part2(self):
+        self._enable_syncookies("target2", timestamps=True)
+        self.cmd("target2", dos.nft_load_cmd(dos.synproxy_ruleset(SERVICE_PORT)))
+
+    def _solve_part3(self):
+        self.cmd("target3", dos.nft_load_cmd(dos.conn_limit_ruleset(SERVICE_PORT, CONN_LIMIT)))
+
+    def _solve_part4(self):
+        conf = dos.NGINX_CONF % {"worker_connections": NGINX_WORKER_CONNECTIONS}
+        hardened = conf.replace("    # --- hardening goes here (part 4) ---\n",
+                                _indent(dos.nginx_hardening(limit=CONN_LIMIT, timeout=NGINX_TIMEOUT), 4))
+        self.file("target4", "/etc/nginx/nginx.conf", hardened)
+        self.cmd("target4", "nginx -t && nginx -s reload")
+
+    def _solve_part5(self):
+        self.file("target5", "/etc/bind/named.conf.options", dos.resolver_hardening_options(DNS_ZONE))
+        self.cmd("target5", "rndc reload 2>/dev/null || (pkill named; named -u bind)")
+
+    def _solve_part6(self):
+        self.cmd("provider", f"ip route add blackhole {self.data.ips.victim.ip}/32")
+
+    def _solve_bonus(self):
+        self.cmd("target1", dos.nft_load_cmd(dos.icmp_limit_ruleset(ICMP_RATE)))
+
+    @sre_state(user_allowed=False, description=tr("Part 1: enable SYN cookies on target1."))
+    def solve_part1(self):
+        self._solve_part1()
+
+    @sre_state(user_allowed=False, description=tr("Part 2: synproxy in front of target2."))
+    def solve_part2(self):
+        self._solve_part2()
+
+    @sre_state(user_allowed=False, description=tr("Part 3: per-source connection limit on target3."))
+    def solve_part3(self):
+        self._solve_part3()
+
+    @sre_state(user_allowed=False, description=tr("Part 4: nginx timeouts and limit_conn on target4."))
+    def solve_part4(self):
+        self._solve_part4()
+
+    @sre_state(user_allowed=False,
+               description=tr("Part 5: close recursion and add RRL on the resolver target5."))
+    def solve_part5(self):
+        self._solve_part5()
+
+    @sre_state(user_allowed=False, description=tr("Part 6: blackhole the victim on the provider."))
+    def solve_part6(self):
+        self._solve_part6()
+
+    @sre_state(user_allowed=False, description=tr("Part 7: the quiz form (answers filled)."))
+    def solve_part7(self):
+        pass
+
+    @sre_state(user_allowed=False, description=tr("Bonus: nftables ICMP rate limit on target1."))
+    def solve_bonus(self):
+        self._solve_bonus()
+
+    @sre_state(user_allowed=False,
+               description=tr("Reference solution: every part and the bonus, both forms filled."))
+    def final(self):
+        """Every grade element at its maximum, bonus included (the forms through cheat_answers)."""
+        self._solve_part1()
+        self._solve_part2()
+        self._solve_part3()
+        self._solve_part4()
+        self._solve_part5()
+        self._solve_part6()
+        self._solve_bonus()
+
+
+def _indent(text: str, spaces: int) -> str:
+    pad = " " * spaces
+    return "".join(pad + line + "\n" for line in text.splitlines())
+
+
+# ---------------------------------------------------------------------------
+# The course (generic: no value of the instance)
+# ---------------------------------------------------------------------------
+
+
+def _course():
+    return (
+        no_tr("## ") + title + no_tr("\n")
+        + tr("**Contents**\n") + info_toc()
+        + info_subtitle(tr("What a denial of service is"), tag="intro")
+        + tr("""
+A **denial of service** (DoS) makes a service unavailable to its legitimate users. The families
+seen in this lab:
+
+- **volumetric / flooding**: send so many packets that a resource runs out — the SYN backlog of a
+  server (section @@ref:syn@@), the connection slots of a web server (section @@ref:slow@@), the
+  bandwidth of a link;
+- **reflection / amplification**: send a small spoofed request to a third party that answers a
+  much larger reply to the victim (section @@ref:ampl@@);
+- **resource exhaustion at the application**: a slow attack that holds connections open with almost
+  no traffic (section @@ref:slow@@).
+
+Every attack in this lab is **capped**: the floods send a bounded number of packets at a fixed
+rate, well below what the lab's links carry, so nothing leaves the lab. The lesson is **defence in
+depth**: each layer — the host, a stateful firewall, the application, the upstream provider — has
+its own mitigation, and no single one covers every attack (section @@ref:quiz@@).
+""")
+        + info_subtitle(tr("SYN flood and SYN cookies"), tag="syn")
+        + tr("""
+A TCP handshake is SYN → SYN-ACK → ACK. Between the SYN-ACK and the ACK the connection is
+**half-open** and sits in the kernel's **SYN backlog** (`net.ipv4.tcp_max_syn_backlog`). A **SYN
+flood** sends many SYNs from **spoofed** source addresses: the SYN-ACKs go nowhere, no ACK comes
+back, the half-open entries pile up, the backlog fills and legitimate SYNs are dropped.
+
+**SYN cookies** (`net.ipv4.tcp_syncookies`) remove the need for a backlog entry: the server encodes
+the connection state in the sequence number of the SYN-ACK and allocates nothing until a valid ACK
+comes back. With cookies on, a SYN flood no longer blocks new connections. Read and set them with
+`sysctl net.ipv4.tcp_syncookies` (the value survives in `/etc/sysctl.conf`).
+""")
+        + info_subtitle(tr("Validating SYNs at the firewall: synproxy"), tag="synproxy")
+        + tr("""
+`synproxy` is an nftables / conntrack feature that answers the handshake **at the firewall** and
+only hands a fully established connection to the stack. New SYNs to the protected port are left
+untracked in a `prerouting` chain of priority `raw`, and an `input` rule runs `synproxy` on the
+untracked / invalid packets (the table is named `synp`, not `synproxy`, which is a reserved
+keyword):
+
+```
+table ip synp {
+    chain prerouting {
+        type filter hook prerouting priority raw; policy accept;
+        tcp dport 80 tcp flags syn notrack;
+    }
+    chain input {
+        type filter hook input priority filter; policy accept;
+        tcp dport 80 ct state invalid,untracked synproxy mss 1460 wscale 7 timestamp sack-perm;
+        ct state invalid drop;
+    }
+}
+```
+
+`synproxy` needs `net.ipv4.tcp_syncookies=1` and `net.ipv4.tcp_timestamps=1`. It protects a server
+that cannot be changed, and a router can run it for the hosts behind it.
+""")
+        + info_subtitle(tr("Connection limits per source"), tag="conn")
+        + tr("""
+A single source that opens thousands of connections starves a server even without spoofing.
+nftables counts the connections of each source with `ct count` inside a **meter** keyed by the
+address, and drops the ones above a limit:
+
+```
+table inet connlimit {
+    chain input {
+        type filter hook input priority filter; policy accept;
+        ct state new tcp dport 80 meter conns { ip saddr ct count over 10 } drop;
+    }
+}
+```
+
+The limit is **per source** (the `ip saddr` key): one abusive address is capped while the others
+keep their own budget. A limit without the `ip saddr` key would count every connection together and
+punish the legitimate clients with the attacker.
+""")
+        + info_subtitle(tr("Slow attacks and application timeouts"), tag="slow")
+        + tr("""
+**Slowloris** opens many connections to a web server and sends the request headers one byte at a
+time, never finishing them, holding a worker or a connection slot for each. An event-driven server
+such as nginx survives many idle connections, but with a small `worker_connections` a slowloris
+still fills them.
+
+Two application-level defences:
+
+- short **timeouts** (`client_header_timeout`, `client_body_timeout`): a connection that does not
+  finish its request in a few seconds is closed, so a slow client cannot hold a slot;
+- a **per-IP connection limit** (`limit_conn`), which caps how many connections one address may
+  hold at once:
+
+```
+http {
+    client_header_timeout 5s;
+    client_body_timeout 5s;
+    limit_conn_zone $binary_remote_addr zone=perip:10m;
+    limit_conn perip 10;
+}
+```
+""")
+        + info_subtitle(tr("DNS amplification and resolver hardening"), tag="ampl")
+        + tr("""
+A small DNS query can draw a large answer — a `TXT` record of a few thousand bytes, a `DNSKEY`, an
+`ANY`. An attacker spoofs the victim's address as the source of the query, and the resolver sends
+the large answer **to the victim**: a small packet becomes a flood. The **amplification factor** is
+the response size divided by the query size.
+
+Two things make a resolver dangerous: it is an **open recursive resolver** (it answers recursive
+queries for anyone, section @@ref:intro@@), and it serves large records. Mitigations:
+
+- **close recursion** to outsiders (`recursion no;`, or `allow-recursion` to the local network): an
+  authoritative server should not recurse for strangers;
+- **Response Rate Limiting** (RRL): bind9 limits how many identical answers it sends to a given
+  client per second, so a reflected flood is throttled:
+
+```
+options {
+    recursion no;
+    rate-limit { responses-per-second 5; };
+};
+```
+""")
+        + info_subtitle(tr("Upstream mitigation: blackholing and RTBH"), tag="rtbh")
+        + tr("""
+When a flood saturates the link to one host, no defence **on** the host helps — the packets already
+fill the pipe upstream. The operator then **blackholes** the victim: a route that drops every packet
+to the victim's address, installed on the provider's router, so the flood is dropped before it
+reaches the saturated link. On Linux:
+
+```
+ip route add blackhole 203.0.113.7/32
+```
+
+This **sacrifices the victim** (it is now unreachable) to protect the rest of the network. In a real
+network the customer triggers it automatically by announcing the victim's `/32` to the provider over
+BGP with an agreed **blackhole community** (RTBH — remote-triggered black hole), and the provider's
+routers set the route themselves.
+""")
+        + info_subtitle(tr("Rate limiting at the firewall"), tag="ratelimit")
+        + tr("""
+nftables can cap the rate of any traffic with `limit rate`: the packets under the rate are accepted,
+the excess is dropped. It tames a flood of ICMP echo-requests (a "ping flood") or of any single
+packet type:
+
+```
+icmp type echo-request limit rate 10/second accept;
+icmp type echo-request drop;
+```
+""")
+        + info_subtitle(tr("Which mitigation, and where"), tag="quiz")
+        + tr("""
+No single mitigation covers every attack: SYN cookies and synproxy protect the handshake at the
+host and at a stateful firewall, `limit_conn` and timeouts protect the application, closing
+recursion and RRL protect a DNS resolver, and blackholing / RTBH is the only answer to a flood that
+already saturates the upstream link. The last part of the lab asks you to match each attack to its
+layer.
+""")
+    )
+
+
+# ---------------------------------------------------------------------------
+# Grade
+# ---------------------------------------------------------------------------
+
+
+def _norm(value) -> str:
+    return (value or "").strip() if isinstance(value, str) else ""
+
+
+class Grade(Grade0):
+    def grade(self):
+        d = self.get_data()
+
+        # --- register every test unconditionally (no short-circuit) ---
+        # part 1: SYN cookies
+        sc1, sc1_code = self.test("target1", "cat /proc/sys/net/ipv4/tcp_syncookies", allow_error=True)
+        syn1_out, _ = self.test("probe", dos.syn_flood_probe_cmd(
+            d.ips.target1.ip, SERVICE_PORT, FLOOD_SECONDS, FLOOD_INTERVAL_US),
+            timeout=FLOOD_SECONDS + 15, allow_error=True)
+
+        # part 2: synproxy
+        synproxy_present = dos.ruleset_has(self, "target2", "synproxy")
+        syn2_out, _ = self.test("probe", dos.syn_flood_probe_cmd(
+            d.ips.target2.ip, SERVICE_PORT, FLOOD_SECONDS, FLOOD_INTERVAL_US),
+            timeout=FLOOD_SECONDS + 15, allow_error=True)
+
+        # part 3: per-source connection limit
+        ctcount_present = dos.ruleset_has(self, "target3", "ct count")
+        conn_out, _ = self.test("probe", dos.conn_limit_probe_cmd(
+            d.ips.target3.ip, SERVICE_PORT, hold=CONN_HOLD,
+            attack_source=d.ips.probe.ip, legit_source=d.ips.probe2.ip),
+            timeout=25, allow_error=True)
+
+        # part 4: slowloris
+        header_timeout = dos.nginx_directive_present(self, "target4", "client_header_timeout",
+                                                     max_seconds=NGINX_TIMEOUT + 10)
+        limit_conn = dos.nginx_directive_present(self, "target4", "limit_conn")
+        slow_out, _ = self.test("probe", dos.slowloris_probe_cmd(
+            d.ips.target4.ip, SERVICE_PORT, connections=SLOWLORIS_CONNS, window=SLOWLORIS_SECONDS),
+            timeout=SLOWLORIS_SECONDS + 20, allow_error=True)
+
+        # part 5: DNS amplification (form), recursion closed (behavioural), RRL configured (structural)
+        amp_out, _ = self.test("probe", dos.dns_amplification_cmd(d.ips.target5.ip, DNS_BIG_NAME),
+                               timeout=8, allow_error=True)
+        rec_out, _ = self.test("probe", dos.dns_recursion_cmd(d.ips.target5.ip),
+                               timeout=8, allow_error=True)
+        rrl_present = dos.resolver_has_rrl(self, "target5")
+
+        # part 6: upstream blackhole
+        blackhole = dos.route_is_blackhole(self, "provider", d.ips.victim.ip)
+        victim_out, _ = self.test("probe", dos.reachable_cmd(d.ips.victim.ip, SERVICE_PORT),
+                                  timeout=8, allow_error=True)
+
+        # bonus: ICMP rate limit (own step, so it never overlaps the part-1 SYN flood)
+        icmp_present = dos.ruleset_has(self, "target1", "limit rate", step=2)
+        icmp_out, _ = self.test("probe", dos.icmp_flood_cmd(d.ips.target1.ip, count=ICMP_COUNT),
+                                step=2, timeout=20, allow_error=True)
+
+        # --- session sheet ---
+        machines = (f"| `target1` | {d.ips.target1.ip} | TCP {SERVICE_PORT} | part 1 + bonus |\n"
+                    f"| `target2` | {d.ips.target2.ip} | TCP {SERVICE_PORT} | part 2 |\n"
+                    f"| `target3` | {d.ips.target3.ip} | TCP {SERVICE_PORT} | part 3 |\n"
+                    f"| `target4` | {d.ips.target4.ip} | HTTP {SERVICE_PORT} | part 4 |\n"
+                    f"| `target5` | {d.ips.target5.ip} | DNS 53 | part 5 |\n"
+                    f"| `provider` | {d.ips.provider_lan.ip} / {d.ips.provider_vnet.ip} | router | part 6 |\n"
+                    f"| `victim` | {d.ips.victim.ip} | TCP {SERVICE_PORT} | part 6 |\n"
+                    f"| `attacker` | {d.ips.attacker.ip} | your console | — |\n")
+        self.question_dummy(
+            title=tr("How the lab works"),
+            hash="947dbe7a81b995a4",
+            description=tr("""
+Read the **Informations** tab for the theory. You work from the **`attacker`** console; each part
+targets one machine. The machines of your instance:
+
+| machine | address | service | part |
+|---------|---------|---------|------|
+{machines}
+`attacker` can reach every target and the `victim` (through `provider`). The grader runs each capped
+attack itself from a hidden machine and checks whether a legitimate client is still served, so a
+part scores only once its mitigation is really in place.
+""").format(machines=machines)
+            + instructor(tr("""
+**For the instructor.** The states `solve_part1`..`solve_part7`, `solve_bonus` and `final` apply the
+solutions and fill the two forms. The hidden `probe` launches the floods (SYN with `hping3
+--rand-source`, a held-connection flood with `nc`, slowloris, a DNS query flood, a capped ping
+flood) and a legitimate connect from a second source (`probe2`). An element scores on the
+configuration read on the real target AND the legitimate client surviving; an untouched project
+scores 0.
+""")),
+        )
+
+        # --- part 1 ---
+        part1 = self.add_grade_part(no_tr("part1"), tr("Part 1 — SYN flood and SYN cookies"))
+        self.question_dummy(
+            section=self.section(0),
+            title=tr("Absorb a SYN flood"),
+            hash="8820a243c9fd0002",
+            description=tr("""
+`target1` ({ip}) runs a TCP service on port {port}; SYN cookies are **off** and its SYN backlog is
+small. From `attacker`, flood it and watch the service fail, then enable SYN cookies on `target1`
+and watch it recover.
+
+- flood: `hping3 -S -p {port} --rand-source -i u200 {ip}` (stop it with Ctrl-C);
+- watch the backlog on `target1`: `ss -tn state syn-recv | wc -l`;
+- the fix on `target1`: `sysctl -w net.ipv4.tcp_syncookies=1`.
+
+Section @@ref:syn@@.
+""").format(ip=d.ips.target1.ip, port=SERVICE_PORT)
+            + instructor(tr("""
+**Solution.** On `target1`: `sysctl -w net.ipv4.tcp_syncookies=1` (persist it in
+`/etc/sysctl.conf`). The grader floods `target1` with spoofed SYNs and checks that a legitimate
+connect still completes: it does once cookies are on.
+""")),
+        )
+        syncookies_on = _norm(sc1) == "1"
+        self.add_grade_element(title=no_tr("syncookies_enabled"), max_grade=6, grade_part=part1,
+                               grade=6 * int(syncookies_on),
+                               description=tr("SYN cookies enabled on target1"))
+        self.add_grade_element(title=no_tr("syn_flood_survived"), max_grade=8, grade_part=part1,
+                               grade=8 * int(syncookies_on and dos.served(syn1_out, need=2)),
+                               description=tr("target1 still serves clients under the SYN flood"))
+
+        # --- part 2 ---
+        part2 = self.add_grade_part(no_tr("part2"), tr("Part 2 — nftables synproxy"))
+        self.question_dummy(
+            section=self.section(0),
+            title=tr("Put synproxy in front of target2"),
+            hash="e2ba9e400aa54439",
+            description=tr("""
+`target2` ({ip}) runs the same TCP service on port {port}, again with SYN cookies off. This time,
+defend it with **synproxy** at its own nftables firewall, so the handshake is validated before the
+stack sees a connection.
+
+Write the ruleset of section @@ref:synproxy@@ (and set `net.ipv4.tcp_syncookies=1` and
+`net.ipv4.tcp_timestamps=1`, which synproxy needs). Load it with `nft -f`.
+
+Section @@ref:synproxy@@.
+""").format(ip=d.ips.target2.ip, port=SERVICE_PORT)
+            + instructor(tr("""
+**Solution.** On `target2`, `sysctl -w net.ipv4.tcp_syncookies=1` and
+`net.ipv4.tcp_timestamps=1`, then load the synproxy ruleset of section @@ref:synproxy@@ for port
+{port}. The grader floods `target2` and checks a legitimate connect still completes, and that the
+ruleset uses `synproxy`.
+""").format(port=SERVICE_PORT)),
+        )
+        self.add_grade_element(title=no_tr("synproxy_configured"), max_grade=8, grade_part=part2,
+                               grade=8 * int(synproxy_present),
+                               description=tr("a synproxy rule is in place on target2"))
+        self.add_grade_element(title=no_tr("synproxy_survived"), max_grade=8, grade_part=part2,
+                               grade=8 * int(synproxy_present and dos.served(syn2_out, need=2)),
+                               description=tr("target2 still serves clients under the SYN flood"))
+
+        # --- part 3 ---
+        part3 = self.add_grade_part(no_tr("part3"), tr("Part 3 — Connection limits per source"))
+        self.question_dummy(
+            section=self.section(0),
+            title=tr("Limit the connections of one source"),
+            hash="2ae284ad2f3f30df",
+            description=tr("""
+`target3` ({ip}) accepts and holds TCP connections on port {port}. One source that opens hundreds
+of connections starves it. Add an nftables rule that lets each source hold **at most {limit}**
+connections at once, dropping the rest (section @@ref:conn@@).
+
+The limit must be **per source** (keyed by `ip saddr`): one abusive address is capped while another
+keeps serving.
+""").format(ip=d.ips.target3.ip, port=SERVICE_PORT, limit=CONN_LIMIT)
+            + instructor(tr("""
+**Solution.** On `target3`, load the per-source `ct count` ruleset of section @@ref:conn@@
+(`ct count over {limit}` in a meter keyed by `ip saddr`, port {port}). The grader holds {hold}
+connections from one source, then checks that one more from **that** source is refused while one
+from **another** source still works.
+""").format(limit=CONN_LIMIT, port=SERVICE_PORT, hold=CONN_HOLD)),
+        )
+        conn = dos.parse_conn_limit(conn_out)
+        per_source_ok = ctcount_present and conn.get("same") is False and conn.get("other") is True
+        self.add_grade_element(title=no_tr("conn_limit_configured"), max_grade=5, grade_part=part3,
+                               grade=5 * int(ctcount_present),
+                               description=tr("a ct count rule is in place on target3"))
+        self.add_grade_element(title=no_tr("conn_limit_per_source"), max_grade=9, grade_part=part3,
+                               grade=9 * int(per_source_ok),
+                               description=tr("the flooding source is capped, another source is served"))
+
+        # --- part 4 ---
+        part4 = self.add_grade_part(no_tr("part4"), tr("Part 4 — Slowloris and nginx"))
+        self.question_dummy(
+            section=self.section(0),
+            title=tr("Defend nginx against slowloris"),
+            hash="4ec8401dc5643b2d",
+            description=tr("""
+`target4` ({ip}) runs nginx on port {port} with few worker connections. A **slowloris** holds them
+all open with half-finished requests and a legitimate `GET` can no longer get through. Harden nginx
+with short request timeouts and a per-IP connection limit (section @@ref:slow@@), then reload it
+(`nginx -t && nginx -s reload`).
+""").format(ip=d.ips.target4.ip, port=SERVICE_PORT)
+            + instructor(tr("""
+**Solution.** In the `http` block of `/etc/nginx/nginx.conf` on `target4`: `client_header_timeout
+{t}s;`, `client_body_timeout {t}s;`, `limit_conn_zone $binary_remote_addr zone=perip:10m;`,
+`limit_conn perip {limit};` (section @@ref:slow@@), then `nginx -s reload`. The grader runs a
+slowloris from one source and checks a legitimate `GET` from another source still returns 200.
+""").format(t=NGINX_TIMEOUT, limit=CONN_LIMIT)),
+        )
+        self.add_grade_element(title=no_tr("nginx_timeouts"), max_grade=4, grade_part=part4,
+                               grade=4 * int(header_timeout),
+                               description=tr("short client header/body timeouts on nginx"))
+        self.add_grade_element(title=no_tr("nginx_limit_conn"), max_grade=4, grade_part=part4,
+                               grade=4 * int(limit_conn),
+                               description=tr("a per-IP limit_conn on nginx"))
+        held, opened = dos.parse_held(slow_out)
+        slowloris_dropped = header_timeout and opened > 0 and held <= max(5, opened // 4)
+        self.add_grade_element(title=no_tr("slowloris_dropped"), max_grade=6, grade_part=part4,
+                               grade=6 * int(slowloris_dropped),
+                               description=tr("nginx drops the stalled slowloris connections"))
+
+        # --- part 5 ---
+        part5 = self.add_grade_part(no_tr("part5"), tr("Part 5 — DNS amplification and RRL"))
+        live_size = dos.parse_dig_size(amp_out)
+        rec = dnslib.parse_dig(rec_out)
+        q5 = self.question_form(
+            section=self.section(0),
+            title=tr("Measure and mitigate DNS amplification"),
+            hash="013c0d849d36d2bf",
+            description=tr("""
+`target5` ({ip}) is an **open recursive resolver** that also serves a large `TXT` record. A small
+query draws a large answer — the seed of a reflection attack. From `attacker`, measure it:
+
+```
+dig +bufsize=4096 @{ip} {name} TXT
+```
+
+and read the `;; MSG SIZE  rcvd:` line. Then harden `target5`: **close recursion** to outsiders
+and add **Response Rate Limiting** (section @@ref:ampl@@), and reload bind9
+(`rndc reload`).
+""").format(ip=d.ips.target5.ip, name=DNS_BIG_NAME)
+            + instructor(tr("""
+**Solution.** The big `TXT` answer is about {size} bytes for a ~50-byte query (factor ~{factor}).
+On `target5`, set `recursion no;` and a `rate-limit {{ responses-per-second 5; }}` block in
+`named.conf.options` (section @@ref:ampl@@), then `rndc reload`. The grader checks: a recursive
+query for an outside name is now `REFUSED`; `responses-per-second` rate limiting is configured; and
+the reported size is in the right range.
+""").format(size=amp_expected_size(d.txt_chunks), factor=amp_expected_size(d.txt_chunks) // 50))
+            + tr("""
+**Question.**
+
+- response size reported by `dig`, in bytes: @@{rcvd:[0-9]+}@@
+"""),
+            cheat_answers={"final": {"rcvd": str(amp_expected_size(d.txt_chunks))},
+                           "solve_part5": {"rcvd": str(amp_expected_size(d.txt_chunks))}},
+        )
+        # the reported size is graded against the grader's own live measurement (robust to EDNS etc.)
+        try:
+            reported = int(_norm(q5.get("rcvd")))
+        except (TypeError, ValueError):
+            reported = 0
+        size_ok = live_size is not None and live_size > 0 and 0.6 * live_size <= reported <= 1.6 * live_size
+        recursion_closed = rec.status == "REFUSED"
+        self.add_grade_element(title=no_tr("amplification_measured"), max_grade=5, grade_part=part5,
+                               grade=5 * int(size_ok),
+                               description=tr("the amplification response size was measured"))
+        self.add_grade_element(title=no_tr("recursion_closed"), max_grade=7, grade_part=part5,
+                               grade=7 * int(recursion_closed),
+                               description=tr("the resolver refuses recursion for outsiders"))
+        self.add_grade_element(title=no_tr("rrl_configured"), max_grade=6, grade_part=part5,
+                               grade=6 * int(rrl_present),
+                               description=tr("response rate limiting is configured on the resolver"))
+
+        # --- part 6 ---
+        part6 = self.add_grade_part(no_tr("part6"), tr("Part 6 — Upstream blackhole"))
+        self.question_dummy(
+            section=self.section(0),
+            title=tr("Blackhole the victim at the provider"),
+            hash="97e0aab8efe054b4",
+            description=tr("""
+`victim` ({victim}) sits behind the router `provider`. A flood from `attacker` reaches it through
+`provider`. When a flood saturates the victim's link, the operator **blackholes** it on the
+provider's router — a route that drops every packet to the victim, sacrificing it to protect the
+rest of the network (section @@ref:rtbh@@).
+
+On `provider`: `ip route add blackhole {victim}/32`. Check from `attacker` that `victim` is no
+longer reachable (`nc -z {victim} {port}`).
+""").format(victim=d.ips.victim.ip, port=SERVICE_PORT)
+            + instructor(tr("""
+**Solution.** On `provider`: `ip route add blackhole {victim}/32`. The grader checks the blackhole
+route is present on `provider` and that `victim` can no longer be reached from the lan. In a real
+network this is triggered by a BGP announcement with a blackhole community (RTBH).
+""").format(victim=d.ips.victim.ip)),
+        )
+        victim_dropped = not dos.served(victim_out, label="VICTIM", need=1)
+        self.add_grade_element(title=no_tr("blackhole_route"), max_grade=6, grade_part=part6,
+                               grade=6 * int(blackhole),
+                               description=tr("a blackhole route for the victim on the provider"))
+        self.add_grade_element(title=no_tr("victim_traffic_dropped"), max_grade=6, grade_part=part6,
+                               grade=6 * int(blackhole and victim_dropped),
+                               description=tr("traffic to the victim is dropped at the provider"))
+
+        # --- part 7: the quiz ---
+        part7 = self.add_grade_part(no_tr("part7"), tr("Part 7 — Which mitigation, and where"))
+        quiz_answers = {"q_syn": "syncookies", "q_synproxy": "firewall", "q_slow": "timeouts",
+                        "q_ampl": "open_resolver", "q_rrl": "dns_server", "q_rtbh": "upstream"}
+        q7 = self.question_form(
+            section=self.section(0),
+            title=tr("Match each attack to its mitigation"),
+            hash="da7be98d0f9505b5",
+            description=tr("""
+Each line pairs an attack or a tool with the layer it belongs to (section @@ref:quiz@@).
+
+**Questions.**
+
+- a SYN flood from spoofed sources is best absorbed at the host by @@{q_syn:>SYN cookies>>>syncookies|a smaller MTU>>>mtu|disabling ICMP>>>icmp}@@
+- `synproxy` and per-source `ct count` act at the @@{q_synproxy:>stateful firewall>>>firewall|physical layer>>>physical|DNS server>>>dns}@@
+- slowloris is defeated mainly by @@{q_slow:>short timeouts and a per-IP connection limit>>>timeouts|a faster CPU>>>cpu|SYN cookies>>>syncookies}@@
+- DNS amplification is made possible by @@{q_ampl:>an open recursive resolver>>>open_resolver|a closed firewall>>>firewall|a small TTL>>>ttl}@@
+- Response Rate Limiting (RRL) is configured on the @@{q_rrl:>authoritative/recursive DNS server>>>dns_server|client>>>client|switch>>>switch}@@
+- a remote-triggered black hole (RTBH) drops the flood at the @@{q_rtbh:>upstream provider's routers>>>upstream|victim's application>>>application|local switch>>>switch}@@
+""")
+            + instructor(tr("""
+**Solution.** SYN cookies (host); a stateful firewall; short timeouts and a per-IP connection
+limit; an open recursive resolver; the DNS server; the upstream provider's routers.
+""")),
+            cheat_answers={"final": quiz_answers, "solve_part7": quiz_answers},
+        )
+        for i, (field, right) in enumerate(quiz_answers.items()):
+            self.add_grade_element(title=no_tr(f"quiz_{field}"), max_grade=2, grade_part=part7,
+                                   grade=2 * int(_norm(q7.get(field)) == right),
+                                   description=tr("quiz: {field}").format(field=field))
+
+        # --- bonus ---
+        bonus = self.add_grade_part(no_tr("bonus"), tr("Bonus — Rate-limit a ping flood"))
+        self.question_dummy(
+            section=self.section(0),
+            title=tr("Bonus: tame an ICMP flood with nftables"),
+            hash="f9300d428cfdf489",
+            description=tr("""
+A **ping flood** sends ICMP echo-requests as fast as possible. On `target1` ({ip}), add an nftables
+rule that accepts at most **{rate} echo-requests per second** and drops the excess (section
+@@ref:ratelimit@@):
+
+```
+icmp type echo-request limit rate {rate}/second accept;
+icmp type echo-request drop;
+```
+""").format(ip=d.ips.target1.ip, rate=ICMP_RATE)
+            + instructor(tr("""
+**Solution.** On `target1`, load an `inet` input chain with `icmp type echo-request limit rate
+{rate}/second accept` followed by `icmp type echo-request drop`. The grader sends {count}
+echo-requests as fast as it can and checks that far fewer than {count} are answered (the rule caps
+them).
+""").format(rate=ICMP_RATE, count=ICMP_COUNT)),
+        )
+        received, transmitted = dos.parse_ping_replies(icmp_out)
+        flood_capped = transmitted > 0 and received <= max(ICMP_RATE * 3, transmitted // 2)
+        self.add_grade_element(title=no_tr("icmp_limit_configured"), max_grade=3, grade_part=bonus,
+                               bonus=True, grade=3 * int(icmp_present),
+                               description=tr("an nftables ICMP rate limit on target1"))
+        self.add_grade_element(title=no_tr("icmp_flood_capped"), max_grade=3, grade_part=bonus,
+                               bonus=True, grade=3 * int(icmp_present and flood_capped),
+                               description=tr("the ping flood is rate-limited on target1"))
+
+
+_TRANSLATIONS = {}

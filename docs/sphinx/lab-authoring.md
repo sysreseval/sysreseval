@@ -2416,6 +2416,42 @@ inetutils-telnetd leaves its `inetd.conf` line disabled (`#<off>#`, through `tcp
 names the service `telnet` without a product (the probes take about 45 s). Example:
 `lab/sre/_DRAFT_misc/scan-hardening.py`.
 
+### Denial-of-service helpers (from `/opt/sre/lib/dos.py`)
+
+```python
+from dos import (install_tcp_service, install_tcp_sink, set_backlog_and_syncookies, install_web_target,
+                 install_open_resolver, install_slowloris, synproxy_ruleset, conn_limit_ruleset,
+                 icmp_limit_ruleset, nginx_hardening, resolver_hardening_options, nft_load_cmd,
+                 syn_flood_probe_cmd, slowloris_probe_cmd, conn_limit_probe_cmd, reachable_cmd, parse_served,
+                 served, parse_conn_limit, icmp_flood_cmd, parse_ping_replies, dns_amplification_cmd,
+                 parse_dig_size, dns_flood_cmd, parse_dns_flood, dns_recursion_cmd, ruleset_has,
+                 nginx_directive_present, resolver_recursion_open, route_is_blackhole)
+```
+
+Helpers of the denial-of-service lab, where the student mounts a **capped** attack and then configures the
+mitigation. Every flood sends a bounded number of packets at a fixed interval (`hping3 -i uN`, `ping -i`), well
+under what a VDE link carries, so nothing leaves the lab. The grading is behavioural: a hidden machine launches the
+capped attack and, from a second source, tries a legitimate use of the service; an element scores when the defence
+is configured on the real target (read with the functions below, which wrap `firewall` / `quic` / `dns`) **and**
+the legitimate client is still served.
+
+| Function | Use |
+|----------|-----|
+| `install_tcp_service(ns, m, port=80)` / `install_tcp_sink(ns, m, port=80)` | an HTTP echo server (`server_echo_helpers`), or a listener that accepts and never closes (connections persist in conntrack for the per-source limit) |
+| `set_backlog_and_syncookies(ns, m, syncookies, backlog=64)` | the `initial` sysctls of a SYN-flood target (cookies off, a small backlog) |
+| `install_web_target(ns, m, worker_connections=64)` / `install_open_resolver(ns, m, zone, big_label, txt_chunks)` / `install_slowloris(ns, m)` | nginx with few worker connections (the slowloris target); bind9, open and authoritative for a zone with one large `TXT` record (the amplification target); the slowloris client copied onto the probe |
+| `synproxy_ruleset(port)`, `conn_limit_ruleset(port, limit)`, `icmp_limit_ruleset(rate)` | the reference nftables rulesets of the solutions; load one with `nft_load_cmd(ruleset)` (`printf \| nft -f -`, no file left) |
+| `nginx_hardening(limit, timeout)` / `resolver_hardening_options(zone)` | the nginx `http` directives (timeouts + `limit_conn`) and the hardened `named.conf.options` (`recursion no`, `rate-limit`) of the solutions |
+| `syn_flood_probe_cmd(target, port, seconds, interval_us)` → `parse_served` / `served` | a capped SYN flood (`hping3 -S --rand-source`) with legitimate connects run during it; `served(out, need=2)` is true when the service survived |
+| `conn_limit_probe_cmd(target, port, hold, attack_source, legit_source)` → `parse_conn_limit` | hold many connections from one source, then one more from it and one from another; `{'same', 'other'}` says which succeeded |
+| `slowloris_probe_cmd(target, port, connections, seconds, attack_source, legit_source)` → `parse_served` | a bounded slowloris with a legitimate `GET` from another source |
+| `dns_amplification_cmd(resolver, name)` → `parse_dig_size`; `dns_flood_cmd(resolver, name, count)` → `parse_dns_flood`; `dns_recursion_cmd(resolver, name)` → `dns.parse_dig` | the response size (`;; MSG SIZE rcvd:`), how many of a query flood are answered (RRL), and whether recursion is still open (`REFUSED` once closed) |
+| `reachable_cmd(target, port)` → `parse_served(out, 'VICTIM', 1)`; `icmp_flood_cmd(target, count)` → `parse_ping_replies` | one connect test (the blackhole check) and a capped ping flood with its replies counted |
+| `ruleset_has(grade, m, *needles)`, `nginx_directive_present(grade, m, name, max_seconds=None)`, `resolver_recursion_open(grade, m)`, `route_is_blackhole(grade, m, target)` | read the live configuration of a target |
+
+Everything runs on the default image `sysreseval/base13` (it ships `hping3`, `nginx`, `bind9`, `nftables` +
+`conntrack`). Example: `lab/sre/_DRAFT_misc/dos.py`.
+
 ### SDN helpers (from `/opt/sre/lib/sdn.py`)
 
 ```python
