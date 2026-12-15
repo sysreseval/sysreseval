@@ -70,6 +70,7 @@ kathara_hint = None          # None: how to get a Kathara with the switch modes,
 kathara_missing_hint = None  # None: what to do on a host whose engine is Kathara and that has no Kathara, by layout
 podman_setup_hint = None     # None: how to prepare a host for the Podman engine, by layout
 vde_switch_hint = None       # None: how to get the switch program of the Podman engine, by layout
+cable_hint = None            # None: how to get the cable program of the Podman engine, by layout
 kvm_setup_hint = None        # None: how to prepare a host for the kathara-kvm engine, by layout
 container_engine = "kathara"   # the default engine, what runs the machines of a project when nothing else is asked: "kathara" (Docker through Kathara), "podman" (rootless Podman under sre_user, on a host prepared by `make podman-setup` or by the package sysreseval-podman) or "kathara-kvm" (Kathara and Docker in a virtual machine of the host, prepared by `make kvm-setup`: what a host without Docker allows beside Podman, for the labs Podman cannot run)
 container_engine_by_host = {}  # host name -> default engine, for the hosts that differ from container_engine: {"s17": "podman"}
@@ -119,6 +120,7 @@ agent_preload_engines_by_host = {}  # host name -> the same, for the hosts that 
 podman_dir = None            # None: sre_pub_dir/podman: configuration and image store of the Podman engine (a local disk, never NFS)
 podman_uid_ranges = 256      # Podman engine: each project runs in a uid range of its own, so this is how many projects a host runs at once (1: they all share one range)
 vde_switch_program = None    # None: main_sre_dir/bin/sre-vde-switch: the switch of the Podman engine for 'switch' and 'managed' networks, built by `make vde-switch` (checkout) or shipped by the package sysreseval-podman (fhs); the vde_switch of Debian ("/usr/bin/vde_switch") loses the frames above 1518 bytes
+cable_program = None         # None: main_sre_dir/bin/sre-cable: the cable of the Podman engine for 'cable' networks, built by `make sre-cable` (checkout) or shipped by the package sysreseval-podman (fhs); without it those networks are hubs
 kvm_dir = None               # None: sre_pub_dir + "-kvm" (/var/lib/sre-kvm): the image, the disks and the secret of the virtual machine of the kathara-kvm engine (a local disk, never NFS). Every directory above it must be root's alone, units that run as root working for it: never below sre_pub_dir, which is sre_user's (the default until 2026-12, sre_pub_dir/kvm: the set-up of the engine says how to move it)
 kvm_user = "sre-kvm"         # the account that runs that virtual machine (QEMU, its file daemon, its network), made by the set-up of the engine: never sre_user, whose rights the code of a lab has
 kvm_docker_socket = "/run/sre-kvm/docker.sock"   # the Docker daemon of the virtual machine as the host reaches it: a socket of systemd, whose first connection starts the machine
@@ -400,6 +402,9 @@ if podman_setup_hint is None:
 if vde_switch_hint is None:
     vde_switch_hint = ("install the package sysreseval-podman" if _fhs
                        else f"build it with `make vde-switch` in {main_sre_dir}")
+if cable_hint is None:
+    cable_hint = ("install the package sysreseval-podman" if _fhs
+                  else f"build it with `make sre-cable` in {main_sre_dir}")
 if kvm_setup_hint is None:
     kvm_setup_hint = ("the kathara-kvm engine is not in the packages yet: prepare this host from a checkout of SRE "
                       "(`make kvm-setup` then `make kvm-image`, as root)" if _fhs
@@ -411,6 +416,8 @@ if kvm_dir is None:
     kvm_dir = sre_pub_dir + "-kvm"
 if vde_switch_program is None:
     vde_switch_program = main_sre_dir + "/bin/sre-vde-switch"
+if cable_program is None:
+    cable_program = main_sre_dir + "/bin/sre-cable"
 if web_dir is None:
     web_dir = "/usr/share/sysreseval/web" if _fhs else main_sre_dir + "/web"
 if web_config_file is None:
@@ -723,10 +730,18 @@ network_mode_managed = "managed"
 # A cable-hub is a hub with exactly two visible machines (and any number of hidden ones): the
 # schema a student sees draws one line between the two machines in place of the hub.
 network_mode_cable_hub = "cable-hub"
-network_modes = (network_mode_hub, network_mode_switch, network_mode_managed, network_mode_cable_hub)
+# A cable joins exactly two machines, both visible, and carries their link state: an interface has
+# its carrier when the interface at the other end is up.  Drawn as a cable-hub is.  A hub on a host
+# that cannot make one (`start.set_cables`), unless the lab sets `cables_required_attribute`.
+network_mode_cable = "cable"
+network_modes = (network_mode_hub, network_mode_switch, network_mode_managed, network_mode_cable_hub,
+                 network_mode_cable)
+# The modes of a network that the students see as a line between two machines
+cable_network_modes = (network_mode_cable_hub, network_mode_cable)
 # The modes whose machines share a hub: nothing is asked of the engine for them
 hub_network_modes = (network_mode_hub, network_mode_cable_hub)
-# info.json: the names of the cable-hub networks of the machines it lists (the field of InfoLab)
+# info.json: the names of the networks of the machines it lists that are drawn as a line
+# (`cable_network_modes`; the field of InfoLab)
 info_cable_networks_keyword = "cable_networks"
 default_network_mode = network_mode_hub
 min_vlan_id = 1
@@ -1080,6 +1095,8 @@ allow_local_save_restore_attribute = "allow_local_save_restore"
 # Lab attribute (False when the lab does not set it): True = a student starts the lab from the web site only,
 # never at the host itself (the Qt GUI).  Instructors, privileged callers and the labs of an exam are not concerned.
 disable_local_run_attribute = "disable_local_run"
+# Lab attribute: True = the lab is not started on a host that would make its 'cable' networks hubs
+cables_required_attribute = "cables_required"
 
 self_grade_timestamp_dir = sre_pub_dir + "/last_self_grades"
 

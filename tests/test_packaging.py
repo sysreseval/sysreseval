@@ -252,13 +252,16 @@ class TestNetworkPlugin:
         log = tmp_path / 'docker.log'
         for name, text in (('uname', f'echo {machine}'),
                            ('docker', f'echo "$*" >> {shlex.quote(str(log))}\n'
-                                      '[ "$1 $2" != "plugin inspect" ] || echo "[KATHARA_SWITCH_MODES=hub,switch,managed]"')):
+                                      '[ "$1 $2" != "plugin inspect" ] || echo "[KATHARA_SWITCH_MODES=$MODES]"')):
             (programs / name).write_text(f'#!/bin/sh\n{text}\n')
             (programs / name).chmod(0o755)
         kept = {name: value for name, value in os.environ.items() if not name.startswith('NETWORK_PLUGIN_')}
         result = subprocess.run(['bash', str(self.SCRIPT)], capture_output=True, text=True,
-                                env={**kept, 'PATH': f"{programs}:{os.environ['PATH']}", 'FORCE': '1', 'BUILD': '', **environment})
+                                env={**kept, 'PATH': f"{programs}:{os.environ['PATH']}", 'FORCE': '1', 'BUILD': '',
+                                     'MODES': 'hub,switch,managed,cable', **environment})
         assert result.returncode == 0, result.stderr
+        if not environment.get('FORCE', '1'):
+            return result.stdout, log.read_text()
         installs = [line for line in log.read_text().splitlines() if line.startswith('plugin install ')]
         assert len(installs) == 1 and f'installed from {installs[0].split()[-1]}:' in result.stdout
         return installs[0]
@@ -276,6 +279,31 @@ class TestNetworkPlugin:
 
     def test_another_image_is_taken_by_its_tag(self, tmp_path):
         assert self._installed(tmp_path, 'x86_64', NETWORK_PLUGIN_IMAGE='example/plugin').endswith(' example/plugin:amd64')
+
+    def test_a_plugin_that_has_the_cable_is_left_alone(self, tmp_path):
+        said, asked = self._installed(tmp_path, 'x86_64', FORCE='')
+        assert said == "Network plugin kathara/katharanp_vde:amd64 already has the switch types and the cable\n"
+        assert 'plugin install' not in asked and 'plugin rm' not in asked
+
+    def test_the_plugin_of_before_the_cable_is_replaced(self, tmp_path):
+        """It has the switch types: without FORCE the script used to leave it there."""
+        programs = tmp_path / 'bin'
+        programs.mkdir()
+        log, installed = tmp_path / 'docker.log', tmp_path / 'installed'
+        for name, text in (('uname', 'echo x86_64'),
+                           ('docker', f'echo "$*" >> {shlex.quote(str(log))}\n'
+                                      f'[ "$1 $2" != "plugin install" ] || touch {shlex.quote(str(installed))}\n'
+                                      '[ "$1 $2" != "plugin inspect" ] || { modes=hub,switch,managed; '
+                                      f'[ ! -e {shlex.quote(str(installed))} ] || modes=$modes,cable; '
+                                      'echo "[KATHARA_SWITCH_MODES=$modes LOG=x]"; }')):
+            (programs / name).write_text(f'#!/bin/sh\n{text}\n')
+            (programs / name).chmod(0o755)
+        kept = {name: value for name, value in os.environ.items() if not name.startswith('NETWORK_PLUGIN_')}
+        result = subprocess.run(['bash', str(self.SCRIPT)], capture_output=True, text=True,
+                                env={**kept, 'PATH': f"{programs}:{os.environ['PATH']}", 'FORCE': '', 'BUILD': ''})
+        assert result.returncode == 0, result.stderr
+        assert 'plugin rm -f' in log.read_text() and installed.exists()
+        assert result.stdout.endswith(': hub, switch, managed switch and cable\n')
 
     def test_each_architecture_has_its_own_digest(self):
         assert len(set(self.DIGESTS.values())) == 2
@@ -1299,6 +1327,7 @@ class TestHostWithoutDocker:
 
     def test_the_package_puts_the_files_where_the_code_expects_them(self):
         assert (DEBIAN / 'sysreseval-podman.install').read_text() == ('debian/build/sre-vde-switch usr/lib/sysreseval/bin/\n'
+                                                                  'debian/build/sre-cable usr/lib/sysreseval/bin/\n'
                                                                   'debian/launchers/sre-podman usr/sbin/\n')
         assert 'scripts/podman-setup.sh $(PODMAN)/usr/sbin/sysreseval-podman-setup' in self.RULES
         assert 'scripts/etc/sre-podman.conf $(PODMAN)/usr/lib/sysctl.d/60-sysreseval-podman.conf' in self.RULES
@@ -1313,7 +1342,19 @@ class TestHostWithoutDocker:
         assert [line for line in modules.splitlines() if not line.startswith('#')] == ['tcp_bbr']
         source = (ROOT / 'src' / 'SRE' / 'params.py').read_text()
         assert '`sysreseval-podman-setup`' in source and 'vde_switch_program = main_sre_dir + "/bin/sre-vde-switch"' in source
+        assert 'cable_program = main_sre_dir + "/bin/sre-cable"' in source
         assert '[usr/sbin/sysreseval-podman-setup]' in (DEBIAN / 'sysreseval-podman.lintian-overrides').read_text()
+
+    def test_the_cable_is_compiled_from_one_source(self):
+        """On a checkout by `make sre-cable`, in the package by debian/rules; never in the sources."""
+        source = 'src/sre-cable/sre-cable.c'
+        assert (ROOT / source).is_file()
+        recipe = (ROOT / 'Makefile').read_text().split('\nsre-cable:\n', 1)[1].split('\n\n', 1)[0]
+        assert source in recipe and recipe.rstrip().endswith('${ROOT_DIR}/bin/sre-cable')
+        assert f'-o $(BUILD)/sre-cable {source}' in self.RULES
+        assert '\nbin/sre-cable\n' in (ROOT / '.gitignore').read_text()
+        assert '|bin/sre-cable)' in (DEBIAN / 'source' / 'options').read_text()
+        assert 'cable="$(param cable_program)"' in self.SETUP and '$(param cable_hint)' in self.SETUP
 
     def test_the_setup_script_knows_both_layouts(self):
         assert '[ -f "$ROOT/src/SRE/params.py" ]' in self.SETUP and '/usr/lib/sysreseval' in self.SETUP
@@ -1902,7 +1943,7 @@ class TestTheInstallerAsksForTheEngines:
         last = self.INSTALL.split('hr "Running make install"', 1)[1]
         steps = [last.index(text) for text in (
             'if has_engine kathara; then', 'make network-plugin ||',
-            'if has_engine podman; then', 'make vde-switch ||', 'make podman-setup ||',
+            'if has_engine podman; then', 'make vde-switch ||', 'make sre-cable ||', 'make podman-setup ||',
             'if has_engine kathara-kvm; then', 'if make kvm-setup; then', 'confirm "Build it now?" "Y"', 'make kvm-image ||')]
         assert steps == sorted(steps)
         # the engines add up: the steps of one are not the alternative of those of another
@@ -1910,7 +1951,7 @@ class TestTheInstallerAsksForTheEngines:
         assert not re.search(r'^else$', engines_part, re.M)
         assert len(re.findall(r'^if has_engine [a-z-]+; then$', engines_part, re.M)) == 3
         # a set-up that fails is told with the command to run again, and the script goes on
-        for target in ('network-plugin', 'vde-switch', 'podman-setup', 'kvm-image'):
+        for target in ('network-plugin', 'vde-switch', 'sre-cable', 'podman-setup', 'kvm-image'):
             assert re.search(rf"make {target} \|\| warn \".*'make {target}'", engines_part), target
         assert re.search(r"\n    else\n        warn \".*'make kvm-setup' then 'make kvm-image'", engines_part)
         closing = self.INSTALL.split('Next steps (manual):', 1)[1]

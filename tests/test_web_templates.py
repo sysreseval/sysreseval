@@ -2585,14 +2585,16 @@ class TestBasePath:
 class TestJavaScript:
     def test_the_types_of_the_networks_tab(self):
         """The Networks tab names the type of a network from its mode in info.json (the words of
-        the Qt view): a cable-hub, which only a debug project lists, is a Cable; an unknown mode
-        a Hub.  Each label is in both catalogs."""
+        the Qt view): a cable and a cable-hub, which only a debug project lists, are Cables; an
+        unknown mode a Hub.  Each label is in both catalogs."""
         source = (JS / 'tabs' / 'networks.js').read_text(encoding='utf-8')
         modes = dict(re.findall(r"^const (MODE_\w+) = '([^']+)';$", source, re.M))
-        assert modes == {'MODE_MANAGED': 'managed', 'MODE_SWITCH': 'switch', 'MODE_CABLE_HUB': 'cable-hub'}
+        assert modes == {'MODE_MANAGED': 'managed', 'MODE_SWITCH': 'switch'}
+        assert "const CABLE_MODES = ['cable', 'cable-hub'];\n" in source
         label = source[source.index('function modeLabel(mode) {'):source.index('export function createNetworksTab')]
         assert re.findall(r"if \(mode === (\w+)\) \{\s*return _\('([^']+)'\);\s*\}", label) == [
-            ('MODE_MANAGED', 'Manageable switch'), ('MODE_SWITCH', 'Switch'), ('MODE_CABLE_HUB', 'Cable')]
+            ('MODE_MANAGED', 'Manageable switch'), ('MODE_SWITCH', 'Switch')]
+        assert "if (CABLE_MODES.includes(mode)) {\n    return _('Cable');\n  }" in label
         assert label.rstrip().endswith("return _('Hub');\n}")
         for lang, cable in (('fr', 'Câble'), ('de', 'Kabel')):
             catalog = (ROOT / 'locale' / lang / 'LC_MESSAGES' / 'sreweb.po').read_text(encoding='utf-8')

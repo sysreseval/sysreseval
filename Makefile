@@ -2,7 +2,7 @@
 SHELL:=/bin/bash
 ROOT_DIR:=$(shell dirname $(realpath $(firstword $(MAKEFILE_LIST))))
 
-.PHONY: venv fonts network-plugin podman-setup vde-switch kvm-setup kvm-image kvm-tests deb release release-setup translations wrappers sre-wrapper install check-debug-mode tests web-tests test functional-tests exam-tests web-exam-tests docker-tests podman-tests all-tests set-debug-mode remove-debug-mode docs api_doc main_docs main_doc_pdf main_doc_html images
+.PHONY: venv fonts network-plugin podman-setup vde-switch sre-cable kvm-setup kvm-image kvm-tests deb release release-setup translations wrappers sre-wrapper install check-debug-mode tests web-tests test functional-tests exam-tests web-exam-tests docker-tests podman-tests all-tests set-debug-mode remove-debug-mode docs api_doc main_docs main_doc_pdf main_doc_html images
 
 IMAGES_VERSION := $(shell awk '/^VERSION[[:space:]]*\??=/ {print $$NF; exit}' $(ROOT_DIR)/images/Makefile)
 # The images with their own version (the `VERSION_<image> := <version>` lines of images/Makefile), as
@@ -16,7 +16,7 @@ DEJAVU_SHA256 := fa9ca4d13871dd122f61258a80d01751d603b4d3ee14095d65453b4e846e17d
 DEJAVU_FILES := DejaVuSans.ttf DejaVuSans-Bold.ttf DejaVuSans-Oblique.ttf DejaVuSans-BoldOblique.ttf DejaVuSansMono.ttf DejaVuSansMono-Bold.ttf
 FONT_DIR := ${ROOT_DIR}/graphics/fonts
 
-# Kathara network plugin (VDE) with the types of switch: `mode` 'switch' / 'managed' of a network.
+# Kathara network plugin (VDE) with the types of network: `mode` 'switch' / 'managed' / 'cable'.
 # Built from the fork and installed under the name Kathara looks for, in place of the stock plugin.
 NETWORK_PLUGIN_REPO ?= https://github.com/emotchane/NetworkPlugin.git
 NETWORK_PLUGIN_BRANCH ?= main
@@ -118,8 +118,8 @@ fonts:
 # docker group): downloaded from $(NETWORK_PLUGIN_IMAGE) when it is published there (by the digest
 # written in the script, by its tag for another NETWORK_PLUGIN_IMAGE), built from the
 # sources otherwise or with BUILD=1 (needs docker with buildx, git and python3).  Does nothing
-# when the installed plugin already has the switch types (FORCE=1 installs it again); refuses
-# while a Kathara network exists, since the stock plugin is removed first.
+# when the installed plugin already has the switch types and the cable (FORCE=1 installs it again);
+# refuses while a Kathara network exists, since the installed plugin is removed first.
 # The recipe is scripts/network-plugin.sh (also /usr/sbin/sysreseval-network-plugin of the package).
 network-plugin:
 	@NETWORK_PLUGIN_REPO="$(NETWORK_PLUGIN_REPO)" NETWORK_PLUGIN_BRANCH="$(NETWORK_PLUGIN_BRANCH)" \
@@ -157,6 +157,15 @@ kvm-image:
 # compiler; nothing is done when the program is there (FORCE=1 builds it again).  Not committed.
 vde-switch:
 	@FORCE="$(FORCE)" $(ROOT_DIR)/scripts/vde-switch-build.sh
+
+# The cable of the Podman engine for the networks of mode 'cable' (bin/sre-cable,
+# params.cable_program): one C source, src/sre-cable/sre-cable.c; needs a C compiler only.  Put in
+# place by a rename: cables of running projects may be running the former one.  Not committed.
+sre-cable:
+	gcc -O2 -Wall -o ${ROOT_DIR}/bin/.sre-cable.new ${ROOT_DIR}/src/sre-cable/sre-cable.c
+	strip ${ROOT_DIR}/bin/.sre-cable.new
+	chmod 755 ${ROOT_DIR}/bin/.sre-cable.new
+	mv -f ${ROOT_DIR}/bin/.sre-cable.new ${ROOT_DIR}/bin/sre-cable
 
 # Debian packages (python3-kathara, sysreseval, sysreseval-doc, and python3-fs on forky) built in
 # a debian:$(DIST) container by scripts/build-deb.sh and checked by an installation in a second

@@ -732,6 +732,12 @@ if [ -x "$switch" ]; then
 else
     note "no switch program ($switch): a lab with a 'switch' or 'managed' network is refused; $(param vde_switch_hint)."
 fi
+cable="$(param cable_program)"
+if [ -x "$cable" ]; then
+    say "the cable program of 'cable' networks: $cable"
+else
+    note "no cable program ($cable): a 'cable' network is a hub, where a machine does not see the other end go down; $(param cable_hint)."
+fi
 if command -v pasta >/dev/null 2>&1; then
     say "pasta, for an outside interface ('bridged'): $(command -v pasta)"
 else

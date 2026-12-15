@@ -149,8 +149,9 @@ class Engine(ABC):
 
     @abstractmethod
     def set_network_mode(self, lab, network: str, mode: str):
-        """Make *network* a switch or a managed switch (``params.network_mode_*``); a network
-        nothing is said about is a hub.  Called before the machines are added and connected.
+        """Make *network* a switch, a managed switch or a cable (``params.network_mode_*``); a
+        network nothing is said about is a hub.  Called before the machines are added and
+        connected, but for a cable: once they are, when :meth:`why_no_cable` had nothing to say.
         Raises :class:`SwitchModesUnsupported`."""
 
     @abstractmethod
@@ -179,6 +180,13 @@ class Engine(ABC):
         Nothing for an engine whose machines run on the host itself: the host is not judged
         by the engine.  An engine that answers keeps the room for the project while it is
         being started."""
+
+    @abstractmethod
+    def why_no_cable(self) -> str | None:
+        """Why this engine cannot make a network a cable on this host, and what to do about it
+        (one sentence or two, for an administrator: they name the engine); ``None`` when it
+        can.  Asked right before the deployment, with the privileges of the deployment, and of
+        a lab that has cables only: the answer may need the container daemon."""
 
     @abstractmethod
     def deploy(self, lab):

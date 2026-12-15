@@ -1,3 +1,12 @@
+kathara (3.8.3+git20261215.068e265-1) unstable; urgency=medium
+
+  * Fork commit 068e265: the mode "cable" of a collision domain: two
+    devices joined as by a cable, an interface has no carrier when the
+    interface at the other end is down. For the version of the VDE network
+    plugin that supports it.
+
+ -- emotchane <emmanuel.motchane@gmail.com>  Tue, 15 Dec 2026 21:04:43 +0100
+
 kathara (3.8.3+git20261207.a05e3a0-1) unstable; urgency=medium
 
   * Fork commit a05e3a0: the start-up of a device no longer runs

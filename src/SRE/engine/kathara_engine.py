@@ -122,6 +122,23 @@ class KatharaEngine(Engine):
 
     # ---- life of a project --------------------------------------------------------------
 
+    def _network_plugin(self):
+        """What Kathara knows of the network plugin of the daemon it talks to."""
+        return self._kathara().manager.docker_link.docker_plugin
+
+    def _network_plugin_hint(self) -> str:
+        """How to get a network plugin that has every mode."""
+        return params.network_plugin_hint
+
+    def why_no_cable(self):
+        from Kathara import types
+
+        if params.network_mode_cable not in {mode.value for mode in getattr(types, 'LinkMode', ())}:
+            return f"This Kathara has no cable ({params.kathara_hint})."
+        if params.network_mode_cable not in self._network_plugin().supported_link_modes():
+            return f"The network plugin of Kathara has no cable. {self._network_plugin_hint()}"
+        return None
+
     def deploy(self, lab):
         self._kathara().deploy_lab(lab)
 

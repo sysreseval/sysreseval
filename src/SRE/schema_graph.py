@@ -92,8 +92,8 @@ class SchemaTopology:
     host_network_edge_relative_length: float = 1.0
     schema_splines: str = 'curved'
     schema_overlap: str = 'prism'
-    # the names of the cable-hub networks: a hub with two visible machines, drawn as one line
-    # between them (see build_graph)
+    # the names of the networks that join two visible machines and are drawn as one line between
+    # them (the cables and the cable-hubs, see build_graph)
     cable_networks: set = field(default_factory=set)
 
 
@@ -118,7 +118,7 @@ def topology_from_info(info: dict) -> SchemaTopology:
 def topology_from_net_scheme(net_scheme, **options) -> SchemaTopology:
     """The topology of a ``NetScheme0``: every machine (the hidden ones flagged, left out by
     ``build_graph`` unless ``include_hidden``) in the order of ``get_machines()``, the colours and
-    shapes of their networks, the names of the cable-hubs among them.  *options* are the display
+    shapes of their networks, the names of the cables among them.  *options* are the display
     options of the lab (the other fields of ``SchemaTopology``: ``show_nat_network``,
     ``nat_network_name``, ...), as ``sre export`` reads them from the lab module."""
     machines = []
@@ -171,10 +171,10 @@ def build_graph(topo: SchemaTopology, *, curved: bool = True, sep_pos: int = 3, 
     * The hidden machines are left out unless ``include_hidden`` (the Full Schema of a debug
       project, whose info.json lists them): they, their links and the networks only they use are
       then drawn in ``HIDDEN_COLOR``.
-    * A cable-hub (``topo.cable_networks``) has no node: one line joins its two machines, with
+    * A cable or a cable-hub (``topo.cable_networks``) has no node: one line joins its two machines, with
       the name of the interface at each end, in the colour the lab gives the network when it
       gives one.  That holds while the two machines the students see are the only ones drawn on
-      it.  In the Full Schema a hidden machine plugged into it needs the hub to be linked to:
+      it.  In the Full Schema a hidden machine plugged into a cable-hub needs the hub to be linked to:
       the hub is then drawn like any network, its name in ``HIDDEN_COLOR`` (the students do not
       know of it).  A cable-hub that does not have two ends (a list of machines that was cut)
       is drawn as the hub too.

@@ -5,7 +5,8 @@ from pathlib import Path
 from .. import params
 from ..params import SRE
 from ..utils import (user_not_allowed, error_quit, generate_default_data, offline_net_scheme,
-                     normalized_weight, declared_lab_weight, local_save_restore_allowed, local_run_disabled)
+                     normalized_weight, declared_lab_weight, local_save_restore_allowed, local_run_disabled,
+                     cables_required)
 from ..common import TranslatedText
 from ..engine.choice import lab_engines
 from ..informations import resolve_informations, resolve_text, outline
@@ -187,6 +188,15 @@ def action_check():
         if local_run_disabled(module):
             _ok(f"{params.disable_local_run_attribute}: students start this lab from the web site only "
                 f"(instructors, privileged callers and exams are not concerned)")
+
+    if hasattr(module, params.cables_required_attribute):
+        if not isinstance(getattr(module, params.cables_required_attribute), bool):
+            _fail(f"{params.cables_required_attribute} = "
+                  f"{getattr(module, params.cables_required_attribute)!r}: True or False is expected")
+            error_quit(f"the {params.cables_required_attribute} attribute of the lab is not a boolean")
+        if cables_required(module):
+            _ok(f"{params.cables_required_attribute}: not started on a host that makes no cable (its "
+                f"'{params.network_mode_cable}' networks would be hubs there)")
 
     # ── Step 2: generate Data ─────────────────────────────────────────
     print(f"\n[ 2/{total_steps} ] Calling Data.generate() …")

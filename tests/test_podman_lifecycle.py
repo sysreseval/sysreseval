@@ -69,9 +69,8 @@ DECLARED_ENGINES = (params.container_engine_podman,) if ENGINE_OPTIONS else ()
 
 from SRE.engine.podman_engine import PodmanEngine, lab_hash_of, project_slices  # noqa: E402
 from test_docker_lifecycle import (  # noqa: E402, F401  (no_exam: a fixture)
-    CHANGES_OF_THE_SAVED_ROUTER, DMZ_PC1, DMZ_R1, DMZ_SRV, FAILING_PRIVILEGED_LAB, FILES_LAB, HUB_LAB, INSTRUCTOR_LAB,
-    IPV6_LAB,
-    KEYED_LAB, NON_PRIVILEGED_LAB, OLD_PC3, OLD_SRV, PC1, PC2, PC3, PRIVILEGED_INSTRUCTOR_LAB, PRIVILEGED_LAB,
+    CABLE_LAB, CHANGES_OF_THE_SAVED_ROUTER, DMZ_PC1, DMZ_R1, DMZ_SRV, FAILING_PRIVILEGED_LAB, FILES_LAB, HUB_LAB,
+    INSTRUCTOR_LAB, IPV6_LAB, KEYED_LAB, NON_PRIVILEGED_LAB, OLD_PC3, OLD_SRV, PC1, PC2, PC3, PRIVILEGED_INSTRUCTOR_LAB, PRIVILEGED_LAB,
     PROJECTS, R1_VLAN10, ROOT_OWNED_DIRS_CMD, SAVED_WITH_DOCKER, SHARED_LAB, SRE_PY, STUDENT, SWITCH_LAB,
     VAR_WWW_KEPT, VAR_WWW_OPEN_TO_ALL, VAR_WWW_READ, VAR_WWW_SET,
     _archive_of_another_engine, _assert_instructor_project, _assert_normal_project, _assert_owned_by_sre,
@@ -266,6 +265,7 @@ def labs_dir():
                        ('files_systemd.py', FILES_SYSTEMD_LAB)):
         (d / name).write_text(text)
     shutil.copy(SWITCH_LAB, d / 'switch_modes.py')
+    shutil.copy(CABLE_LAB, d / 'cables.py')
     for f in d.iterdir():
         f.chmod(0o644)
     yield d
@@ -868,6 +868,77 @@ class TestSwitchModes:
             assert rc == 0, f"plain switch, payload {payload}:\n{out}"
             rc, out = _run(running_lab_name, 'pc1', f'ping -c 2 -i 0.2 -W 2 -M do -s {payload} {PC3}')
             assert rc == 0, f"managed switch, payload {payload}:\n{out}"
+
+
+@pytest.mark.skipif(ENGINE.why_no_cable() is not None, reason=f"no cable on this host: {ENGINE.why_no_cable()}")
+class TestCable:
+    """The Podman counterpart of `TestCable` of the Docker tests, on the same lab
+    (`tests/labs/cable_test_lab.py`)."""
+
+    @staticmethod
+    def _carriers(running_lab_name, *ends, expected, timeout=5):
+        """Wait until the interfaces *ends*, `(machine, interface)`, have the *expected* carriers; the
+        ones they have at the end."""
+        deadline = time.monotonic() + timeout
+        while True:
+            seen = ['LOWER_UP' in _run(running_lab_name, machine, f'ip -o link show dev {interface}')[1]
+                    for machine, interface in ends]
+            if seen == expected or time.monotonic() > deadline:
+                return seen
+            time.sleep(0.1)
+
+    def test_each_end_sees_the_other_one(self, labs_dir, projects):
+        running_lab_name, lab_hash = _start(projects, labs_dir / 'cables.py')
+        assert _switches(lab_hash) == {'wan': 'cable'}
+        assert [network['name'] for network in _info(running_lab_name)['switches']] == ['lan1']
+        ends = (('r1', 'eth1'), ('r2', 'eth0'), ('r1', 'eth2'))     # wan, wan, back
+        assert self._carriers(running_lab_name, *ends, expected=[True, True, True]) == [True, True, True]
+        r = _sre('eval', running_lab_name)
+        assert r.returncode == 0 and [g['grade'] for g in json.loads(r.stdout)['grades']] == [1, 1, 1, 1], r.stdout
+
+        r = _sre('state', running_lab_name, 'cut')                  # both interfaces of r2 down
+        assert r.returncode == 0, r.stderr
+        assert self._carriers(running_lab_name, *ends, expected=[False, False, True]) == [False, False, True]
+        r = _sre('state', running_lab_name, 'mend')
+        assert r.returncode == 0, r.stderr
+        assert self._carriers(running_lab_name, *ends, expected=[True, True, True]) == [True, True, True]
+        assert _ping(running_lab_name, 'r1', '10.97.0.2'), "the cable carries the frames again"
+
+        assert _run(running_lab_name, 'r1', 'ip link set eth1 down')[0] == 0    # the other way
+        assert self._carriers(running_lab_name, ('r2', 'eth0'), expected=[False]) == [False]
+        assert _run(running_lab_name, 'r1', 'ip link set eth1 up')[0] == 0
+        assert self._carriers(running_lab_name, ('r2', 'eth0'), expected=[True]) == [True]
+
+        # a machine that is gone: the cable held its interface, and lets go of it
+        assert ENGINE.run(['podman', 'kill', f'sre_{lab_hash}_r2']).returncode == 0
+        rest = (('r1', 'eth1'), ('r1', 'eth2'))
+        assert self._carriers(running_lab_name, *rest, expected=[False, True]) == [False, True]
+        assert not _ping(running_lab_name, 'r1', '10.97.0.2')
+        _stop(running_lab_name, lab_hash)
+
+    def test_large_frames(self, labs_dir, projects):
+        running_lab_name, lab_hash = _start(projects, labs_dir / 'cables.py')
+        assert _run(running_lab_name, 'r1', 'ip link set eth1 mtu 9000')[0] == 0
+        assert _run(running_lab_name, 'r2', 'ip link set eth0 mtu 9000')[0] == 0
+        for payload in (1472, 4000, 8972):
+            rc, out = _run(running_lab_name, 'r1', f'ping -c 2 -i 0.2 -W 2 -M do -s {payload} 10.97.0.2')
+            assert rc == 0, f"payload {payload}:\n{out}"
+        _stop(running_lab_name, lab_hash)
+
+    def test_a_restored_project_has_its_cable(self, labs_dir, projects, tmp_path, no_exam):
+        running_lab_name, lab_hash = _start(projects, labs_dir / 'cables.py')
+        _save(running_lab_name, tmp_path / 'cables.sre')
+        restored, restored_hash = _restore(projects, tmp_path / 'cables.sre')
+        assert _switches(restored_hash) == _switches(lab_hash) == {'wan': 'cable'}
+        assert _ping(restored, 'r1', '10.97.0.2')
+        r = _sre('state', restored, 'cut')
+        assert r.returncode == 0, r.stderr
+        rest = (('r1', 'eth1'), ('r1', 'eth2'))
+        assert self._carriers(restored, *rest, expected=[False, True]) == [False, True]
+        # the cable of the project that was saved is another one
+        assert self._carriers(running_lab_name, ('r1', 'eth1'), expected=[True]) == [True]
+        _stop(restored, restored_hash)
+        _stop(running_lab_name, lab_hash)
 
 
 # ---------------------------------------------------------------------------

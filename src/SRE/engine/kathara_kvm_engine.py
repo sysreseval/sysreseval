@@ -513,6 +513,14 @@ class KatharaKvmEngine(KatharaEngine):
             return None
         return answer if status == 0 and isinstance(answer, dict) and isinstance(answer.get('ok'), bool) else None
 
+    def _network_plugin(self):
+        return self._the_manager().docker_link.docker_plugin
+
+    def _network_plugin_hint(self):
+        # the plugin is in the image of the virtual machine
+        hint = params.kvm_setup_hint
+        return f"{hint[:1].upper()}{hint[1:]}."
+
     def deploy(self, lab):
         wanted = self._published(lab)
         self._require_free_ports(wanted)

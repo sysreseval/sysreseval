@@ -36,7 +36,8 @@ profile of tcpdump two lines in /etc/apparmor.d/local/usr.bin.tcpdump, without w
 a machine can end a tcpdump (timeout, kill).  The command changes nothing when
 run again and says what the engine would refuse on the host; run it yourself after changing
 podman_dir or podman_uid_ranges, and on a host where systemd was not running when the package
-was installed (an image build).  The switch of the networks is /usr/lib/sysreseval/bin/sre-vde-switch.
+was installed (an image build).  The switch of the networks is /usr/lib/sysreseval/bin/sre-vde-switch,
+their cable /usr/lib/sysreseval/bin/sre-cable.
 Do not change the engine of a host while it runs projects: stop them first (sre wipe).
 
 The web site

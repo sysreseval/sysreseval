@@ -59,7 +59,7 @@ class SwitchesView(QTableWidget):
             return self.tr("Manageable switch")
         if mode == params.network_mode_switch:
             return self.tr("Switch")
-        if mode == params.network_mode_cable_hub:
+        if mode in params.cable_network_modes:
             # listed for a debug project only: a student sees a line of the schema, no network
             return self.tr("Cable")
         return self.tr("Hub")

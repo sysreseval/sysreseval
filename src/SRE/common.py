@@ -424,7 +424,7 @@ class InfoMachine:
 class InfoSwitch:
     """One network of the lab seen as the switch its machines are plugged into (``switches`` of
     ``info.json``).  ``mode`` is one of ``params.network_modes``; ``allow_connection`` tells
-    whether students may open the console of a managed switch.  A cable-hub is listed for a
+    whether students may open the console of a managed switch.  A cable or a cable-hub is listed for a
     debug project only: students see a line between two machines, not a network."""
 
     name: str
@@ -471,7 +471,7 @@ class InfoLab:
     schema_splines: str = 'curved'
     schema_overlap: str = 'prism'
     switches: List[InfoSwitch] = field(default_factory=list)
-    # the names of the cable-hub networks of the machines listed (params.info_cable_networks_keyword):
+    # the names of the cables and cable-hubs of the machines listed (params.info_cable_networks_keyword):
     # the schema draws each as a line between its two visible machines.  They are in `switches`
     # for a debug project only.
     cable_networks: List[str] = field(default_factory=list)

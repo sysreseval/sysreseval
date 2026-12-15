@@ -109,6 +109,10 @@ def engine(tmp_path, monkeypatch, runtime_dir):
     switch.write_text('#!/bin/sh\n')
     switch.chmod(0o755)
     monkeypatch.setattr(params, 'vde_switch_program', str(switch))
+    cable = tmp_path / 'sre-cable'
+    cable.write_text('#!/bin/sh\n')
+    cable.chmod(0o755)
+    monkeypatch.setattr(params, 'cable_program', str(cable))
     monkeypatch.setattr(params, 'sre_host_ip', '172.17.0.1')
     monkeypatch.setattr(podman_engine.shutil, 'which', lambda program, path=None: f'/usr/bin/{program}')
     monkeypatch.setattr(PodmanEngine, '_host_has', staticmethod(lambda address: True))
@@ -125,13 +129,16 @@ def engine(tmp_path, monkeypatch, runtime_dir):
 
 
 def open_hub_socket(argv):
-    """What a network that is started does: the hub of `vde_plug null:// hub://<dir>/ctl` and the
-    switch of `... -s <dir>/ctl [-M <dir>/mgmt]` make <dir>/ctl/ctl, a managed switch its
+    """What a network that is started does: the hub of `vde_plug null:// hub://<dir>/ctl`, the
+    cable of `sre-cable serve <dir>/ctl` (its socket itself) and the switch of `... -s <dir>/ctl [-M <dir>/mgmt]` make <dir>/ctl/ctl, a managed switch its
     management socket too."""
     for position, word in enumerate(argv):
         if word.startswith('hub://'):
             os.makedirs(word[len('hub://'):], exist_ok=True)
             open(word[len('hub://'):] + '/ctl', 'w').close()
+        elif word == 'serve':
+            os.makedirs(os.path.dirname(argv[position + 1]), exist_ok=True)
+            open(argv[position + 1], 'w').close()
         elif word == '-s' and 'vde_plug' not in argv:
             os.makedirs(argv[position + 1], exist_ok=True)
             open(argv[position + 1] + '/ctl', 'w').close()
@@ -754,6 +761,26 @@ class TestDescription:
         monkeypatch.setattr(params, 'vde_switch_program', str(tmp_path / 'plain-file'))
         with pytest.raises(SwitchModesUnsupported, match="make vde-switch"):
             engine.set_network_mode(engine.new_lab(RUNNING_LAB), 'lan', params.network_mode_switch)
+
+    def test_a_cable_is_made_where_its_program_is(self, engine):
+        assert engine.why_no_cable() is None
+        lab = two_machines(engine)                  # the machines are connected already (`start.set_cables`)
+        engine.set_network_mode(lab, 'wan', params.network_mode_cable)
+        assert lab.network_modes == {'wan': 'cable'}
+
+    @pytest.mark.parametrize('there', [False, True])
+    def test_no_cable_without_its_program(self, engine, monkeypatch, tmp_path, there):
+        """Not there, or a file that cannot be run."""
+        program = tmp_path / 'other-cable'
+        if there:
+            program.write_text('x')
+        monkeypatch.setattr(params, 'cable_program', str(program))
+        reason = f"The cable program of SRE is not there ({program}): {params.cable_hint}."
+        assert engine.why_no_cable() == reason and 'make sre-cable' in reason
+        lab = engine.new_lab(RUNNING_LAB)
+        with pytest.raises(SwitchModesUnsupported) as error:
+            engine.set_network_mode(lab, 'lan', params.network_mode_cable)
+        assert str(error.value) == f"mode 'cable': {reason}" and lab.network_modes == {}
 
     def test_an_unknown_mode(self, engine):
         with pytest.raises(SwitchModesUnsupported, match="mode 'router' is not one the Podman engine knows"):
@@ -1673,6 +1700,64 @@ class TestContainer:
                                                                 b"tar: Exiting with failure status\n")
         with pytest.raises(EngineError, match="cannot read /nope of sre_h_pc1: tar: nope: Cannot stat"):
             container.get_archive('/nope')
+
+
+# ---------------------------------------------------------------------------
+# Cables
+# ---------------------------------------------------------------------------
+
+class TestCables:
+    @pytest.fixture
+    def lab(self, engine):
+        """`pc1` and `r` on the hub `lan`, `r` and `r2` joined by the cable `wan`."""
+        lab = two_machines(engine)
+        engine.add_machine(lab, 'r2', image=IMAGE)
+        engine.connect_machine(lab, 'r2', 'wan', interface=0, mac=None)
+        engine.set_network_mode(lab, 'wan', params.network_mode_cable)
+        return lab
+
+    def test_the_unit_of_a_cable(self, engine, lab, runtime_dir):
+        engine.deploy(lab)
+        directory = f'{runtime_dir}/sre-net/{HASH}/1'
+        unit = ['systemd-run', '--user', '--quiet', '--collect', '--unit']
+        networks = [c.argv for c in engine.run.starting_with('systemd-run') if '-sw-' in c.argv[5]]
+        assert networks[0][-2:] == ['null://', f'hub://{runtime_dir}/sre-net/{HASH}/0/ctl']
+        assert networks[1] == [*unit, f'srelab-{HASH}-sw-1', params.cable_program, 'serve', f'{directory}/ctl']
+
+    def test_an_interface_is_handed_to_its_cable(self, engine, lab, runtime_dir):
+        """From the network namespace of the machine, once its interfaces are there and before its
+        first process; no unit is left for it, and the interface on the hub keeps its own."""
+        engine.deploy(lab)
+        directory = f'{runtime_dir}/sre-net/{HASH}/1'
+        enter = ['nsenter', '--user=/proc/111/ns/user', '--net=/proc/222/ns/net']
+        commands = engine.run.commands
+        joins = [argv for argv in commands if 'join' in argv]
+        assert joins == [[*enter, params.cable_program, 'join', f'{directory}/ctl', 'eth1', '222'],
+                         [*enter, params.cable_program, 'join', f'{directory}/ctl', 'eth0', '222']]
+        for machine, join in zip(('r', 'r2'), joins):
+            at = commands.index(join)
+            made = max(i for i, argv in enumerate(commands[:at]) if argv[0] == 'nsenter' and 'join' not in argv)
+            assert commands.index(['podman', 'init', f'sre_{HASH}_{machine}']) < made < at \
+                < commands.index(['podman', 'start', f'sre_{HASH}_{machine}'])
+        plugs = [c.argv[5] for c in engine.run.starting_with('systemd-run') if '-p-' in c.argv[5]]
+        assert plugs == [f'srelab-{HASH}-p-pc1-0', f'srelab-{HASH}-p-r-0']
+
+    def test_an_interface_the_cable_refuses(self, engine, lab):
+        engine.run.reply('nsenter', '--user=/proc/111/ns/user', '--net=/proc/222/ns/net', params.cable_program,
+                         returncode=1, stderr=b"sre-cable: the cable has its two ends already\n")
+        with pytest.raises(EngineError) as error:
+            engine.deploy(lab)
+        assert str(error.value) == ("machine 'r': eth1 could not be plugged into its network: "
+                                    "sre-cable: the cable has its two ends already")
+
+    def test_a_cable_that_does_not_start(self, engine, lab, monkeypatch):
+        monkeypatch.setattr(podman_engine, '_HUB_START_TIMEOUT', 0.05)
+
+        def only_the_hub(argv):
+            return completed() if 'serve' in argv else open_hub_socket(argv)
+        engine.run.reply('systemd-run', function=only_the_hub)
+        with pytest.raises(EngineError, match="^network 'wan': its cable did not start$"):
+            engine.deploy(lab)
 
 
 # ---------------------------------------------------------------------------

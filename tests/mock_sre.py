@@ -65,6 +65,8 @@ Environment variables (all optional but the first):
   MOCK_FLAVOR_PRESETS JSON list of the preset names `start --set-flavor-name` (privileged only)
                       accepts (any name without it); the preset is stored as
                       {"@preset": <name>} in .private/flavor.json
+  MOCK_CABLES_AS_HUBS when set, `start` says that the cables of the lab are hubs on this host, and
+                      why (its value)
   MOCK_START_DELAY    seconds (float) slept between two progress events of start / restore
   MOCK_EVAL_DELAY     seconds (float) slept by `eval` while it holds .private/eval_in_progress
   MOCK_EVAL_ERRORS    JSON list of [category, text] pairs: the `errors` of the archives `eval` writes
@@ -608,6 +610,9 @@ class Mock:
         self.sleep_between_events()
         emit({"phase": "pull", "status": "end"})
         self.sleep_between_events()
+        if "MOCK_CABLES_AS_HUBS" in self.env:
+            emit({"phase": "network", "status": "cables_as_hubs", "networks": ["wan", "back"],
+                  "reason": self.env["MOCK_CABLES_AS_HUBS"]})
         emit({"phase": "deploy", "status": "start", "total": len(DEPLOY_ORDER)})
         self.sleep_between_events()
         for current, machine in enumerate(DEPLOY_ORDER, 1):

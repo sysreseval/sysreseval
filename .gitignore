@@ -16,6 +16,9 @@ __pycache__/
 bin/sre-wrapper
 # built by "make vde-switch" (scripts/vde-switch-build.sh)
 bin/sre-vde-switch
+# compiled by "make sre-cable" (see src/sre-cable/sre-cable.c)
+bin/sre-cable
+bin/.sre-cable.new
 
 # downloaded by "make fonts"
 /graphics/fonts/

@@ -54,6 +54,7 @@ if os.geteuid() != 0:
 SRE_PY = Path(params.__file__).resolve().parents[2] / 'src' / 'sre.py'
 # hub / switch / managed switch networks, VLANs, states and a grade using the switch console
 SWITCH_LAB = Path(__file__).parent / 'labs' / 'switch_test_lab.py'
+CABLE_LAB = Path(__file__).parent / 'labs' / 'cable_test_lab.py'
 PROJECTS = Path(params.sre_projects_dir)
 
 # The engine of the projects, read when the module is collected (the fixture of conftest.py
@@ -351,6 +352,7 @@ def labs_dir():
     (d / 'instructor.py').write_text(INSTRUCTOR_LAB)
     (d / 'instructor_privileged.py').write_text(PRIVILEGED_INSTRUCTOR_LAB)
     shutil.copy(SWITCH_LAB, d / 'switch_modes.py')
+    shutil.copy(CABLE_LAB, d / 'cables.py')
     (d / 'hubs.py').write_text(HUB_LAB)
     for f in d.iterdir():
         f.chmod(0o644)
@@ -1446,6 +1448,94 @@ class TestSwitchModes:
             r = _sre('stop', name)
             assert r.returncode == 0, r.stderr
             assert _containers(docker_client, h) == [] and _networks(docker_client, h) == []
+
+
+class TestCable:
+    """Two machines joined by a cable (`wan`) and by a cable-hub (`back`): what one end does is seen
+    at the other end of the cable, never at the other end of the cable-hub."""
+
+    @staticmethod
+    def _start(projects, labs_dir):
+        before = _project_dirs()
+        r = _sre_new('start', '-p', str(labs_dir / 'cables.py'))
+        assert r.returncode == 0, f"sre start failed:\n{r.stderr[-3000:]}"
+        (running_lab_name,) = _project_dirs() - before
+        lab_hash = _lab_hash(running_lab_name)
+        projects.append((running_lab_name, lab_hash))
+        if 'This host makes no cable' in r.stderr:
+            pytest.skip(f"no cable on this host: {r.stderr.strip().splitlines()[-1]}")
+        return running_lab_name, lab_hash
+
+    @staticmethod
+    def _carriers(*ends, expected, timeout=5):
+        """Wait until the interfaces *ends*, `(container, interface)`, have the *expected* carriers;
+        the ones they have at the end."""
+        deadline = time.monotonic() + timeout
+        while True:
+            seen = ['LOWER_UP' in _exec(container, f'ip -o link show dev {interface}')[1]
+                    for container, interface in ends]
+            if seen == expected or time.monotonic() > deadline:
+                return seen
+            time.sleep(0.1)
+
+    def test_each_end_sees_the_other_one(self, docker_client, labs_dir, projects):
+        running_lab_name, lab_hash = self._start(projects, labs_dir)
+        assert _switch_modes(docker_client, lab_hash) == {'wan': 'cable', 'back': 'hub', 'lan1': 'hub'}
+        assert [network['name'] for network in _info(running_lab_name)['switches']] == ['lan1']
+        r1, r2 = _machine(docker_client, lab_hash, 'r1'), _machine(docker_client, lab_hash, 'r2')
+        ends = ((r1, 'eth1'), (r2, 'eth0'), (r1, 'eth2'))       # wan, wan, back
+        assert self._carriers(*ends, expected=[True, True, True]) == [True, True, True]
+        r = _sre('eval', running_lab_name)
+        assert r.returncode == 0 and [g['grade'] for g in json.loads(r.stdout)['grades']] == [1, 1, 1, 1], r.stdout
+
+        r = _sre('state', running_lab_name, 'cut')              # both interfaces of r2 down
+        assert r.returncode == 0, r.stderr
+        assert self._carriers(*ends, expected=[False, False, True]) == [False, False, True]
+        r = _sre('state', running_lab_name, 'mend')
+        assert r.returncode == 0, r.stderr
+        assert self._carriers(*ends, expected=[True, True, True]) == [True, True, True]
+        assert _ping(r1, '10.97.0.2'), "the cable carries the frames again"
+
+        assert _exec(r1, 'ip link set eth1 down')[0] == 0        # the other way
+        assert self._carriers((r2, 'eth0'), expected=[False]) == [False]
+        assert _exec(r1, 'ip link set eth1 up')[0] == 0
+        assert self._carriers((r2, 'eth0'), expected=[True]) == [True]
+
+        r2.kill()                                               # a machine that is gone
+        assert self._carriers((r1, 'eth1'), (r1, 'eth2'), expected=[False, True]) == [False, True]
+
+        r = _sre('stop', running_lab_name)
+        assert r.returncode == 0, r.stderr
+        assert _containers(docker_client, lab_hash) == [] and _networks(docker_client, lab_hash) == []
+
+    def test_large_frames(self, docker_client, labs_dir, projects):
+        _running_lab_name, lab_hash = self._start(projects, labs_dir)
+        r1, r2 = _machine(docker_client, lab_hash, 'r1'), _machine(docker_client, lab_hash, 'r2')
+        assert _exec(r1, 'ip link set eth1 mtu 9000')[0] == 0 and _exec(r2, 'ip link set eth0 mtu 9000')[0] == 0
+        for payload in (1472, 4000, 8972):
+            rc, out = _exec(r1, f'ping -c 2 -i 0.2 -W 2 -M do -s {payload} 10.97.0.2')
+            assert rc == 0, f"payload {payload}:\n{out}"
+
+    def test_a_restored_project_has_its_cable(self, docker_client, labs_dir, projects, tmp_path, no_exam):
+        running_lab_name, lab_hash = self._start(projects, labs_dir)
+        save_file = tmp_path / 'cables.sre'
+        r = _sre('save', running_lab_name, '-o', str(save_file))
+        assert r.returncode == 0, r.stderr
+        before = _project_dirs()
+        r = _sre_new('restore', str(save_file))
+        assert r.returncode == 0, r.stderr[-3000:]
+        (restored,) = _project_dirs() - before
+        restored_hash = _lab_hash(restored)
+        projects.append((restored, restored_hash))
+        assert _switch_modes(docker_client, restored_hash) == _switch_modes(docker_client, lab_hash)
+        r1 = _machine(docker_client, restored_hash, 'r1')
+        assert _ping(r1, '10.97.0.2')
+        r = _sre('state', restored, 'cut')
+        assert r.returncode == 0, r.stderr
+        assert self._carriers((r1, 'eth1'), (r1, 'eth2'), expected=[False, True]) == [False, True]
+        # the cable of the project that was saved is another one
+        of_the_first = _machine(docker_client, lab_hash, 'r1')
+        assert self._carriers((of_the_first, 'eth1'), expected=[True]) == [True]
 
 
 # ---------------------------------------------------------------------------

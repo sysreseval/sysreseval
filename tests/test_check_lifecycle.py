@@ -378,6 +378,32 @@ class TestALabStartedFromTheWebSiteOnly:
         assert "All checks passed." not in captured.out
 
 
+class TestCablesRequired:
+    """`sre check` on the attribute of a lab that needs its cables."""
+
+    def test_a_lab_that_sets_it(self, check_env, capsys):
+        check_env('needs_cables.py', lambda t: t + '\ncables_required = True\n')
+        action_check()
+        out = capsys.readouterr().out
+        assert ("ok  cables_required: not started on a host that makes no cable (its 'cable' networks would be hubs "
+                "there)") in out and "All checks passed." in out
+
+    @pytest.mark.parametrize('line', ['', 'cables_required = False'])
+    def test_nothing_is_said_of_a_lab_that_does_not(self, check_env, capsys, line):
+        check_env('any_host.py', lambda t: t + f'\n{line}\n')
+        action_check()
+        assert "cables_required" not in capsys.readouterr().out
+
+    @pytest.mark.parametrize('value', ['"False"', '1', 'None'])
+    def test_a_value_that_is_no_boolean(self, check_env, capsys, value):
+        check_env('odd_cables.py', lambda t: t + f'\ncables_required = {value}\n')
+        with pytest.raises(SystemExit):
+            action_check()
+        captured = capsys.readouterr()
+        assert f"FAIL  cables_required = {eval(value)!r}: True or False is expected" in captured.out
+        assert "the cables_required attribute of the lab is not a boolean" in captured.err
+
+
 _TOPOLOGY = ("    _machine_specs = {'router': {}, 'client': {}}\n"
              "    _network_specs = {'lan': {}}\n"
              "    _topology = {'lan': ['router', 'client']}\n")
@@ -404,6 +430,19 @@ class TestACableHub:
         out = capsys.readouterr().out
         assert "network: lan  mode: cable-hub\n" in out and "network: back\n" in out
         assert "3 machine(s), 2 network(s)" in out
+
+    def test_a_cable(self, check_env, capsys):
+        check_env('realcable.py', _with_topology({'router': {}, 'client': {}}, {'lan': {'mode': 'cable'}},
+                                                 {'lan': ['router', 'client']}))
+        action_check()
+        assert "network: lan  mode: cable\n" in capsys.readouterr().out
+
+    def test_a_cable_with_a_hidden_machine_fails(self, check_env, capsys):
+        check_env('tapped.py', _with_topology({'router': {}, 'client': {}, 'probe': {'hidden': True}},
+                                              {'lan': {'mode': 'cable'}}, {'lan': ['router', 'client', 'probe']}))
+        with pytest.raises(ValueError, match="network 'lan': a cable has two ends and nothing else, the hidden probe"):
+            action_check()
+        assert "FAIL  NetScheme() raised an exception" in capsys.readouterr().out
 
     @pytest.mark.parametrize('machines, said', [
         (['router', 'client', 'third'], "3 are"), (['router'], "1 is"), (['router', 'probe'], "1 is")])

@@ -17,7 +17,7 @@ from .save import NO_LOCAL_RESTORE, ensure_save_tmp_dir, get_save_key
 from .saves import labs_of_the_caller, owner_of_the_call, the_store, why_not_restorable
 from .start import ProjectSetup, check_grade_class, create_project_directories, engine_of_new_project, \
     finalize_project, images_from_other_stores, quit_if_no_switch_modes, requested_engine, reserve_room, \
-    rollback_project, user_public_dir_of_lab
+    rollback_project, set_cables, user_public_dir_of_lab
 from .. import params, project_files, save_store
 from ..engine import ENGINES_THAT_NEED_ROOT, allowed_engine_names, docker_store, get_engine
 from ..engine.base import MachineIds
@@ -326,6 +326,7 @@ def do_action_restore(source, register_progress: bool = False, instructor_mode: 
                 reserve_room(module_rvlab, net_scheme)
                 saved_machines = os.path.join(tmp, params.save_kathara_name)
                 images_from_other_stores(net_scheme, save_archive=saved_machines, report=register_progress)
+                set_cables(module_rvlab, net_scheme, lab)
                 # The engine prepares the devices (their image, their saved files) and deploys in
                 # one go: flag the lab as deployed beforehand so that a failure half-way through still
                 # undeploys what was created (undeploying a hash with no container is a no-op).

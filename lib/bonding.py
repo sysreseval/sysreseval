@@ -20,9 +20,10 @@ Facts verified live (2026-11-21, s17, Kathara VDE links): the bonding module is 
 ``bond0`` appears on the host); an interface must be down to be enslaved (``Device can not be
 enslaved while up``); the bond takes the MAC address of its first slave; Kathara's tap interfaces
 report 10000 Mb/s full duplex, so the LACP key of a port is 15; the system priority is 65535 and
-the port priority 255 by default; a link set down at one end stays up at the other end (no carrier
-on a VDE link), so ``miimon`` never sees it there while LACP (``lacp_rate fast``) takes the port out
-of sync after 3 s and out of the aggregator a few seconds later.
+the port priority 255 by default; on a hub (a ``cable-hub`` included) or a switch, a link set down at
+one end stays up at the other end (no carrier on a VDE link), so ``miimon`` never sees it there while
+LACP (``lacp_rate fast``) takes the port out of sync after 3 s and out of the aggregator a few seconds
+later.  A network of mode ``cable`` carries the link state: ``miimon`` sees the other end go down.
 """
 import re
 import shlex

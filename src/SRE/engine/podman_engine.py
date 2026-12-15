@@ -23,13 +23,15 @@ and the save of a project one of whose machines is stopped.
   ``vde_plug null:// hub://<dir>/ctl`` (the hub of vdeplug4).  A switch or a managed switch is one
   ``vde_switch``, the program of the Kathara network plugin (``params.vde_switch_program``, built
   by ``make vde-switch``: the one of Debian loses the frames above 1518 bytes); a managed switch
-  also has a management socket, ``<dir>/mgmt``, whose console ``vde_console`` speaks;
+  also has a management socket, ``<dir>/mgmt``, whose console ``vde_console`` speaks.  A cable is
+  one ``sre-cable serve <dir>/ctl`` (``params.cable_program``, built by ``make sre-cable``);
 * the ports of a managed switch are created, and the VLANs the lab declares applied, before any
   machine exists: a machine is plugged into its own port and never runs in a wrong VLAN;
 * a machine is created without any network (``podman create --network none``) and stopped right
   before its first process (``podman init``); each of its interfaces is then a tap created in its
-  network namespace, with its MAC address, and a ``vde_plug`` joins the tap to its network; the
-  machine is started only then, so the interfaces are there before anything runs;
+  network namespace, with its MAC address, and a ``vde_plug`` joins the tap to its network (or
+  ``sre-cable join`` hands it to its cable, and ends); the machine is started only then, so the
+  interfaces are there before anything runs;
 * a machine with an outside interface (``bridged``) is created on Podman's pasta network instead:
   the interface after its lab interfaces, the address and the default route Docker's bridge
   gives, the host at ``params.sre_host_ip`` (its services bound to its loopback only are not
@@ -98,6 +100,9 @@ _DEFAULT_SHELL = "/bin/bash"
 _TUN_DEVICE = "/dev/net/tun"   # a machine cannot create it (no mknod without root on the host)
 _PATH = "/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin"
 _HUB_START_TIMEOUT = 10   # seconds a network has to open its sockets (some 20 ms for a hub, 90 for a switch)
+# what a network that is not a hub is called when it does not start
+_PROGRAM_OF_MODE = {params.network_mode_switch: 'switch', params.network_mode_managed: 'switch',
+                    params.network_mode_cable: 'cable'}
 _SWITCH_PORTS = 65535     # ports of a switch: what the Kathara network plugin asks for
 _NETWORKS_FILE = "networks.json"   # in the directory of a project: its switches, for the commands to come
 _OUTSIDE_PREFIX = 16      # the outside network is Docker's bridge: sre_host_ip/16, the machine at the next address
@@ -272,6 +277,11 @@ def _message(output: bytes | None, first: bool = False) -> str:
     """The last line (the *first* one) of what a failed command wrote on stderr."""
     lines = [line.strip() for line in (output or b"").decode(errors="replace").splitlines() if line.strip()]
     return (lines[0] if first else lines[-1]) if lines else ""
+
+
+def _is_a_program(path: str) -> bool:
+    """Whether *path* is a file that can be run."""
+    return os.path.isfile(path) and os.access(path, os.X_OK)
 
 
 def _cgroup_of(pid: int) -> str:
@@ -631,10 +641,16 @@ class PodmanEngine(Engine):
     def set_network_mode(self, lab, network, mode):
         if mode == params.network_mode_hub:
             return
+        if mode == params.network_mode_cable:
+            reason = self.why_no_cable()
+            if reason is not None:
+                raise SwitchModesUnsupported(f"mode '{mode}': {reason}")
+            lab.network_modes[network] = mode
+            return
         if mode not in (params.network_mode_switch, params.network_mode_managed):
             raise SwitchModesUnsupported(f"mode '{mode}' is not one the Podman engine knows")
         program = params.vde_switch_program
-        if not (os.path.isfile(program) and os.access(program, os.X_OK)):
+        if not _is_a_program(program):
             raise SwitchModesUnsupported(
                 f"mode '{mode}' needs the switch program of SRE, which is not there ({program}): "
                 f"{params.vde_switch_hint} (vde_switch_program of params.py may name another vde_switch; the "
@@ -653,6 +669,12 @@ class PodmanEngine(Engine):
             lab.ports.setdefault(network, []).append((machine, interface, vlan, list(tagged_vlans or ())))
 
     # ---- life of a project ----------------------------------------------------------------------
+
+    def why_no_cable(self):
+        program = params.cable_program
+        if _is_a_program(program):
+            return None
+        return f"The cable program of SRE is not there ({program}): {params.cable_hint}."
 
     def register_progress_handlers(self, pull, deploy):
         self._pull_handler, self._deploy_handler = pull, deploy
@@ -869,6 +891,15 @@ class PodmanEngine(Engine):
                 raise EngineError(f"machine '{machine.name}': cannot create its interfaces: {_message(result.stderr)}")
         plugs = []
         for number, (network, _) in sorted(machine.interfaces.items()):
+            if lab.network_modes.get(network) == params.network_mode_cable:
+                # the interface is handed to its cable, with what tells that the machine has ended:
+                # no unit of this interface stays
+                result = self.run(enter + [params.cable_program, "join", f"{networks[network]}/ctl", f"eth{number}",
+                                           str(int(pids[1]))])
+                if result.returncode != 0:
+                    raise EngineError(f"machine '{machine.name}': eth{number} could not be plugged into its "
+                                      f"network: {_message(result.stderr)}")
+                continue
             plugs.append(self._unit(lab.hash, "p", machine.name, number))
             url = f"vde://{networks[network]}/ctl"
             port = self._port_of(lab, network, machine.name, number)
@@ -920,7 +951,7 @@ class PodmanEngine(Engine):
             raise EngineError(f"cannot start {unit}: {_message(result.stderr) or f'exit status {result.returncode}'}")
 
     def _start_networks(self, lab) -> dict:
-        """One hub or switch per network a machine is plugged into, in the order of the lab:
+        """One hub, switch or cable per network a machine is plugged into, in the order of the lab:
         ``{network: its directory}``, each ready for its plugs, the ports and the VLANs of the
         managed switches in place."""
         networks = list(dict.fromkeys(network for machine in lab.machines.values()
@@ -932,6 +963,11 @@ class PodmanEngine(Engine):
             if result.returncode != 0:
                 raise EngineError(f"network '{network}': {_message(result.stderr)}")
             mode = lab.network_modes.get(network)
+            if mode == params.network_mode_cable:
+                sockets.append((network, f"{directory}/ctl"))
+                self._start_unit(self._unit(lab.hash, "sw", index), [],
+                                 [params.cable_program, "serve", f"{directory}/ctl"])
+                continue
             sockets.append((network, f"{directory}/ctl/ctl"))
             if mode is None:
                 # the hub makes <directory>/ctl and its socket itself; `null://`: nothing else is plugged here
@@ -951,7 +987,7 @@ class PodmanEngine(Engine):
             while not os.path.exists(path):
                 if time.monotonic() > deadline:
                     raise EngineError(f"network '{network}': its "
-                                      f"{'switch' if network in lab.network_modes else 'hub'} did not start")
+                                      f"{_PROGRAM_OF_MODE.get(lab.network_modes.get(network), 'hub')} did not start")
                 time.sleep(0.01)
         for network, ports in lab.ports.items():
             self._configure_switch(network, f"{directories[network]}/mgmt", ports)

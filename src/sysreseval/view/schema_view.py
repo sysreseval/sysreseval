@@ -225,7 +225,7 @@ class SchemaView(QWidget):
         self._host_network_edge_relative_length = host_network_edge_relative_length
         self._schema_splines = schema_splines
         self._schema_overlap = schema_overlap
-        self._cable_networks = cable_networks    # the cable-hubs: a line between two machines
+        self._cable_networks = cable_networks    # the cables and cable-hubs: a line between two machines
         self._curved = settings.get_schema_curved()
         self._sep_pos = settings.get_schema_sep()
         self._use_icons = settings.get_schema_use_icons()

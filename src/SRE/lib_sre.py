@@ -889,15 +889,19 @@ class NetScheme0:
                 _iface_counter[mname] = max(_iface_counter.get(mname, 0), iface) + 1
                 NetAdapter(network=net, machine=machine, interface=iface, mac=mac)
 
-        # a cable-hub is drawn as a line between its two visible machines (a network nothing is
-        # plugged into is left alone, as everywhere else)
+        # a cable or a cable-hub is drawn as a line between its two visible machines (a network
+        # nothing is plugged into is left alone, as everywhere else)
         for net in list(self.get_networks()):
             if net.is_cable() and net.net_adapters:
                 visible = [m for m in net.get_machines() if not m.hidden]
                 if len(visible) != 2:
-                    raise ValueError(f"network '{net.name}': a {params.network_mode_cable_hub} joins two "
-                                     f"visible machines, {len(visible)} "
-                                     f"{'is' if len(visible) == 1 else 'are'} plugged into it")
+                    raise ValueError(f"network '{net.name}': a {net.mode} joins two visible machines, "
+                                     f"{len(visible)} {'is' if len(visible) == 1 else 'are'} plugged into it")
+                hidden = [m.name for m in net.get_machines() if m.hidden]
+                if hidden and net.has_link_state():
+                    raise ValueError(f"network '{net.name}': a {net.mode} has two ends and nothing else, the hidden "
+                                     f"{', '.join(hidden)} cannot be plugged into it "
+                                     f"('{params.network_mode_cable_hub}' takes hidden machines)")
 
         # VLANs of the ports of the managed switches (`vlans` of their _network_specs entry)
         for net in list(self.get_networks()):
@@ -1365,9 +1369,11 @@ class NetScheme0:
         lab = engine.new_lab(self.running_lab_name)
         # Type of switch of the networks.  Nothing is said about a hub, so that a lab with hubs
         # only makes the same Kathara calls as before (it also runs with a Kathara or a network
-        # plugin that knows no switch mode).  A cable-hub is a hub for the engine.
+        # plugin that knows no switch mode).  A cable-hub is a hub for the engine, and so is a
+        # cable until the engine has been asked whether it can make one, right before the
+        # deployment (`command.start.set_cables`).
         for net in self.get_networks():
-            if net.is_hub() or not net.net_adapters:
+            if net.is_hub() or net.has_link_state() or not net.net_adapters:
                 continue
             try:
                 engine.set_network_mode(lab, net.name, net.mode)
@@ -1568,9 +1574,11 @@ class Network:
     * ``color`` / ``shape``: display hints of the schema.
     * ``mode``: the type of switch the machines are plugged into: ``'hub'`` (default, every frame
       goes to every machine), ``'switch'`` (it learns the MAC addresses), ``'managed'`` (a
-      switch with VLANs and a management console) or ``'cable-hub'`` (a hub with exactly two
-      visible machines and any number of hidden ones, drawn for the students as one line
-      between the two machines).
+      switch with VLANs and a management console), ``'cable'`` (exactly two machines, both
+      visible, joined as by a real cable: an interface loses its carrier when the interface at
+      the other end is down) or ``'cable-hub'`` (a hub with exactly two visible machines and any
+      number of hidden ones: no link state).  The students see the last two as one line between
+      the two machines.
     * ``allow_connection``: students may open the console of a managed switch (``sre connect``,
       *Connect* button of the Networks tab).  ``True`` by default.
     * ``vlans``: ports of a managed switch, by machine: ``{'pc1': 10}`` (access port),
@@ -1603,8 +1611,12 @@ class Network:
         return self.mode in params.hub_network_modes
 
     def is_cable(self) -> bool:
-        """Whether the network is a cable-hub: a hub the students see as a cable."""
-        return self.mode == params.network_mode_cable_hub
+        """Whether the students see the network as a cable: a cable or a cable-hub."""
+        return self.mode in params.cable_network_modes
+
+    def has_link_state(self) -> bool:
+        """Whether the network is a real cable: the state of an interface is seen at the other end."""
+        return self.mode == params.network_mode_cable
 
     def get_machines(self):
         for m in self.net_adapters.keys():
@@ -2363,8 +2375,8 @@ class Grade0:
             for net in m.net_adapters
             if net.shape
         }
-        # the networks a student sees (every network of a debug project), as switches; a
-        # cable-hub is no network for a student: a line of the schema, named in cable_networks
+        # the networks a student sees (every network of a debug project), as switches; a cable or
+        # a cable-hub is no network for a student: a line of the schema, named in cable_networks
         visible_networks = (self.net_scheme.get_networks() if debug_project
                             else self.net_scheme.get_visible_networks())
         info_switches = [InfoSwitch(name=net.name, mode=net.mode, allow_connection=bool(net.allow_connection))

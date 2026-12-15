@@ -44,12 +44,14 @@ LAB_DIR_NAME = "lab"
 LIB_DIR_NAME = "lib"
 PRIVATE_TOP_DIRS = (LAB_DIR_NAME, LIB_DIR_NAME)   # owned by the sre user, not readable by the students
 # Built or written on the target, never in the repository: never installed nor deleted, whatever a
-# manifest says (venv, build, downloaded fonts, compiled wrapper, the switch of the Podman engine,
-# git checkout, params.py backups)
+# manifest says (venv, build, downloaded fonts, compiled wrapper, the switch and the cable of the
+# Podman engine, git checkout, params.py backups)
 VDE_SWITCH_REL_PATH = "bin/sre-vde-switch"
 VDE_SWITCH_SCRIPT_REL_PATH = "scripts/vde-switch-build.sh"      # its recipe (`make vde-switch`)
+CABLE_REL_PATH = "bin/sre-cable"
+CABLE_SOURCE_REL_PATH = "src/sre-cable/sre-cable.c"             # what `make sre-cable` compiles
 PROTECTED_DIRS = ("venv", "build", ".git", "graphics/fonts")
-PROTECTED_FILES = ("bin/sre-wrapper", VDE_SWITCH_REL_PATH)
+PROTECTED_FILES = ("bin/sre-wrapper", VDE_SWITCH_REL_PATH, CABLE_REL_PATH)
 # Packaging sources of the repository (Debian): not runtime files, never installed
 PACKAGING_DIRS = ("debian", "packaging")
 PYCACHE_SUBDIRS = ("src", LIB_DIR_NAME) + tuple(f"{LAB_DIR_NAME}/{d}" for d in params.update_lab_subdirs)
@@ -820,6 +822,21 @@ def vde_switch_recipe_changed(main_dir: Path, tree: Path) -> bool:
         except OSError:
             return ''
     return recipe(main_dir) != recipe(tree)
+
+
+def cable_to_build(main_dir: Path, tree: Path) -> bool:
+    """Whether the cable program of the Podman engine has to be built (`make sre-cable`): the
+    installed one comes from another source than the one of the new tree, or this host runs the
+    engine (its switch program was built here) and never had one."""
+    if not (main_dir / CABLE_REL_PATH).is_file():
+        return (main_dir / VDE_SWITCH_REL_PATH).is_file() and (tree / CABLE_SOURCE_REL_PATH).is_file()
+
+    def source(base: Path) -> bytes:
+        try:
+            return (base / CABLE_SOURCE_REL_PATH).read_bytes()
+        except OSError:
+            return b''
+    return source(main_dir) != source(tree)
 
 
 def changed_system_templates(plan: InstallPlan) -> list[str]:

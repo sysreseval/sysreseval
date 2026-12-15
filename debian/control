@@ -119,6 +119,7 @@ Description: rootless Podman engine of SysResEval
  What SysResEval needs to run the machines of its labs as rootless Podman
  containers of the sre user, without Docker and without a daemon running as
  root: the switch of the networks (a vde_switch that carries large frames),
+ the cable that joins two machines (its ends see each other's link state),
  and sysreseval-podman-setup, which prepares the host (the subordinate ids
  and the user manager of the sre user, the image store, the address of the
  host on a host without Docker).  The setup is run when the package is

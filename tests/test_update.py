@@ -123,6 +123,7 @@ UPSTREAM_FILES = {
     'sbin/sre': '#!/bin/sh\n',
     'scripts/etc/sudoers.d-sre': 'new rule\n',
     'scripts/vde-switch-build.sh': ': "${VDE_COMMIT:=new}"\n',
+    'src/sre-cable/sre-cable.c': 'int new;\n',
     'docs/html/index.html': '<html/>\n',
 }
 EXECUTABLE = {'sbin/sre'}
@@ -150,6 +151,8 @@ INSTALLED_FILES = {
     'graphics/fonts/DejaVuSans.ttf': 'font',
     'bin/sre-wrapper': 'binary',
     'bin/sre-vde-switch': 'switch',
+    'bin/sre-cable': 'cable',
+    'src/sre-cable/sre-cable.c': 'int old;\n',
     'scripts/vde-switch-build.sh': ': "${VDE_COMMIT:=old}"\n',
     'docs/html/index.html': '<html/>\n',
 }
@@ -413,6 +416,7 @@ class TestPlan:
         ('.git/HEAD', False), ('graphics/fonts/DejaVuSans.ttf', False), ('graphics/machine.svg', True),
         ('bin/sre-wrapper', False), ('bin/sysreseval', True), ('src/SRE/params.py.bak.20260101-000000', False),
         ('bin/sre-vde-switch', False), ('scripts/vde-switch-build.sh', True),
+        ('bin/sre-cable', False), ('src/sre-cable/sre-cable.c', True),
         ('.sre-update.json', False), ('.sre-update.lock', False), ('.sre-update-abc/tree/x', False),
     ])
     def test_include_member(self, rel, included):
@@ -428,7 +432,8 @@ class TestPlan:
         assert 'src/SRE/params.py' not in plan.to_install
         assert plan.new == ['lab/sre/sub/y.py', 'lib/new.py', 'src/SRE/command/newcmd.py']
         assert plan.changed == ['Makefile', 'README.md', 'lab/sre/x.py', 'lib/a.py', 'sbin/sre',
-                                'scripts/vde-switch-build.sh', 'scripts/etc/sudoers.d-sre', 'src/sre.py']
+                                'scripts/vde-switch-build.sh', 'scripts/etc/sudoers.d-sre',
+                                'src/sre.py', 'src/sre-cable/sre-cable.c']
         assert plan.unchanged == ['docs/html/index.html', 'src/SRE/__init__.py', 'src/SRE/command/__init__.py']
         assert plan.skipped == ['lab/other/z.py']
         assert plan.to_delete == ['lab/sre/old.py', 'lib/dropped.py', 'src/SRE/command/oldcmd.py']
@@ -774,6 +779,28 @@ class TestInstall:
         (old / upd.VDE_SWITCH_SCRIPT_REL_PATH).unlink()                # built by a version that had another script
         assert upd.vde_switch_recipe_changed(old, new) is True
 
+    def test_cable_to_build(self, tmp_path):
+        old, new = tmp_path / 'installed', tmp_path / 'tree'
+        for base in (old, new):
+            (base / 'src' / 'sre-cable').mkdir(parents=True)
+        (new / upd.CABLE_SOURCE_REL_PATH).write_text('int new;')
+        (old / 'bin').mkdir()
+        assert upd.cable_to_build(old, new) is False          # no engine that uses it here: nothing to say
+        (old / upd.VDE_SWITCH_REL_PATH).write_text('switch')
+        assert upd.cable_to_build(old, new) is True           # a Podman host of before the cables
+        (old / upd.CABLE_REL_PATH).write_text('cable')
+        (old / upd.CABLE_SOURCE_REL_PATH).write_text('int new;')
+        assert upd.cable_to_build(old, new) is False          # built from this source
+        (old / upd.CABLE_SOURCE_REL_PATH).write_text('int old;')
+        assert upd.cable_to_build(old, new) is True
+
+    def test_going_back_before_the_cables(self, tmp_path):
+        old, new = tmp_path / 'installed', tmp_path / 'tree'
+        (old / 'bin').mkdir(parents=True)
+        new.mkdir()
+        (old / upd.VDE_SWITCH_REL_PATH).write_text('switch')
+        assert upd.cable_to_build(old, new) is False          # `make sre-cable` does not exist there
+
     def test_changed_system_templates(self, upstream_tree, installed):
         plan = upd.plan_install(upstream_tree, installed, None)
         assert upd.changed_system_templates(plan) == ['scripts/etc/sudoers.d-sre']
@@ -1034,6 +1061,7 @@ class TestActionUpdate:
         assert not (root / 'lab' / 'other').exists()
         assert (root / 'venv' / 'bin' / 'python').exists() and (root / 'bin' / 'sre-wrapper').exists()
         assert (root / 'bin' / 'sre-vde-switch').read_text() == 'switch'      # built here: kept
+        assert (root / 'bin' / 'sre-cable').read_text() == 'cable'
         assert (root / 'graphics' / 'fonts' / 'DejaVuSans.ttf').exists()
         assert not (root / 'src' / 'SRE' / '__pycache__').exists()
         assert not list(root.glob(f'{params.update_tmp_prefix}*'))
@@ -1061,6 +1089,7 @@ class TestActionUpdate:
         assert 'added    new_param = 7' in out and 'dropped  old_param' in out
         assert 'the venv recipe of the Makefile changed' in out
         assert "the recipe of the switch of the Podman engine changed: run 'make vde-switch FORCE=1'" in out
+        assert "the cable program of the Podman engine is missing or changed: run 'make sre-cable'" in out
         assert 'scripts/etc/sudoers.d-sre' in out
         assert f'to go back: sre update --ref {OLD_SHA}' in out
         assert 'a .git directory is present' in out

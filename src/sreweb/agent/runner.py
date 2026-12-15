@@ -42,6 +42,7 @@ ORIGIN_WEB = 'web'
 
 PHASE_MESSAGE = 'message'       # a plain stderr line
 PHASE_PROJECT = 'project'       # {"phase": "project", "status": "created", "running_lab_name": ...}
+PHASE_NETWORK = 'network'       # {"phase": "network", "status": "cables_as_hubs", "networks": [...], "reason": ...}
 PHASE_FLAVOR_FORM = 'flavor_form'
 PHASE_FLAVOR_ERROR = 'flavor_error'
 PHASE_PRELOAD = 'preload'       # ``sre preload-images --progress``: status start / pull / error

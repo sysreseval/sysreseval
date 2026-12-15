@@ -80,6 +80,12 @@ def local_run_disabled(module_rvlab) -> bool:
     return bool(getattr(module_rvlab, params.disable_local_run_attribute, False))
 
 
+def cables_required(module_rvlab) -> bool:
+    """The lab is not started on a host that would make its 'cable' networks hubs
+    (``cables_required``, false unless the lab says otherwise)."""
+    return bool(getattr(module_rvlab, params.cables_required_attribute, False))
+
+
 def student_at_the_host() -> bool:
     """This command runs for a student at the host itself (the Qt GUI through ``sre-wrapper``):
     in user mode, not for the web agent (a browser user: `called_by_web_agent`), and not for one

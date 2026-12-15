@@ -1,7 +1,7 @@
 #!/bin/sh
 # In the virtual machine of the kathara-kvm engine of SRE, once, while its image is built
 # (scripts/kvm-image-build.sh): Docker with its store on the data disk, the network plugin of
-# Kathara with the switch types, the units of the guest, no ssh, no AppArmor (as on the
+# Kathara with the switch types and the cable, the units of the guest, no ssh, no AppArmor (as on the
 # workstations: the profile of Docker keeps a machine of a lab from its own /proc/sys).
 # Any failure stops it: the build then says the image was not made.
 set -eu
@@ -20,8 +20,8 @@ plugin="kathara/katharanp_vde:$(dpkg --print-architecture)"
 # by its digest, the amd64 one of scripts/network-plugin.sh (the image is built on x86_64 only): for the
 # tag, the registry mirror of a site may go on giving the build it already has
 docker plugin install --grant-all-permissions --alias "$plugin" \
-    sysreseval/katharanp_vde@sha256:b058e6820530a64a3453ba0f3a07ca066790993bdd0e33ef36a583d0d1e9ce92
-docker plugin inspect "$plugin" --format '{{.Settings.Env}}' | grep -q KATHARA_SWITCH_MODES
+    sysreseval/katharanp_vde@sha256:9fb71b2f7bc5670a51dca72a0c630460eccacdb0861bae299b641b0a510d97c9
+docker plugin inspect "$plugin" --format '{{.Settings.Env}}' | grep -q 'KATHARA_SWITCH_MODES=[a-z,]*cable'
 docker plugin inspect "$plugin" --format '{{.Enabled}}' | grep -q true
 
 systemctl disable --now ssh.service ssh.socket 2>/dev/null || true

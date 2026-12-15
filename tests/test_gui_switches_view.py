@@ -315,20 +315,20 @@ class TestProjectWidget:
 
 
 # ---------------------------------------------------------------------------
-# A cable-hub: listed by a debug project only, with the type "Cable"
+# A cable, a cable-hub: listed by a debug project only, with the type "Cable"
 # ---------------------------------------------------------------------------
 
 DE_QM = Path(__file__).parent.parent / 'translations' / 'sysreseval_de.qm'
 CABLES = [
-    {"name": "wan", "mode": "cable-hub", "allow_connection": True},
+    {"name": "wan", "mode": "cable", "allow_connection": True},
     {"name": "back", "mode": "cable-hub", "allow_connection": False},
     {"name": "lan1", "mode": "hub", "allow_connection": True},
 ]
 
 
 class TestCableHub:
-    """info.json has a row for a cable-hub in a debug project only (a student sees a line of the
-    schema, no network): the view names its type and gives it no console."""
+    """info.json has a row for a cable or a cable-hub in a debug project only (a student sees a line
+    of the schema, no network): the view names its type and gives it no console."""
 
     @pytest.mark.parametrize('debug_project', [False, True])
     def test_type_and_no_button(self, debug_project):

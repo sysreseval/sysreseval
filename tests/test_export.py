@@ -646,6 +646,19 @@ class TestCableHub:
         assert 'CD_MODE[lan]="switch"' in conf
         assert 'CD_MODE[wan]' not in conf and 'cable' not in conf and 'probe' not in conf
 
+    def test_a_cable_is_a_plain_collision_domain_and_a_comment(self, monkeypatch):
+        """The Kathara of who runs the export may know no such mode: it would refuse the scenario."""
+        class Cables(CableScheme):
+            _network_specs = {'wan': {'mode': 'cable'}, 'lan': {'mode': 'switch'}}
+            _topology = {'lan': ['pc1', 'r1'], 'wan': ['r1', 'r2']}
+        monkeypatch.delitem(sys.modules, 'srelab', raising=False)
+        conf = _build_lab_conf(Cables(), {}, {})
+        assert 'r1[1]="wan"' in conf and 'r2[0]="wan"' in conf and 'CD_MODE[lan]="switch"' in conf
+        assert [line for line in conf.splitlines() if 'cable' in line] == [
+            '# wan is a cable between two machines in the original lab: a hub here, where an interface does not see '
+            'the other end go down']
+        assert 'CD_MODE[wan]' not in conf
+
     def test_the_schema_draws_a_line_between_the_two_machines(self):
         g = _build_schema_graph(CableScheme(), False, False, False, None, "+30")
         assert not [line for line in g.body if line.startswith("\twan [")]

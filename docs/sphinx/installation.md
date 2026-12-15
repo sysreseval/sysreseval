@@ -86,7 +86,7 @@ The package follows the FHS instead of the `/opt/sre` tree:
 | `/usr/sbin/sre`, `/usr/bin/sysreseval`, `/usr/bin/sre-wrapper` | the CLI, the GUI, the wrapper (`sudo /usr/sbin/sre --user`) |
 | `/usr/bin/strip-instructor`, `/usr/bin/pin-question-hashes`, `/usr/bin/*-sre-translations` | the lab-authoring tools |
 | `/usr/sbin/sysreseval-network-plugin` | `make network-plugin` of a checkout (`scripts/network-plugin.sh`) |
-| `/usr/sbin/sysreseval-podman-setup`, `/usr/sbin/sre-podman`, `/usr/lib/sysreseval/bin/sre-vde-switch`, `/usr/lib/sysctl.d/60-sysreseval-podman.conf` | package `sysreseval-podman`: `make podman-setup`, `sbin/sre-podman` (podman on the store of the engine, for root) and `make vde-switch` of a checkout, the key quota of the machines running systemd |
+| `/usr/sbin/sysreseval-podman-setup`, `/usr/sbin/sre-podman`, `/usr/lib/sysreseval/bin/sre-vde-switch`, `/usr/lib/sysreseval/bin/sre-cable`, `/usr/lib/sysctl.d/60-sysreseval-podman.conf` | package `sysreseval-podman`: `make podman-setup`, `sbin/sre-podman` (podman on the store of the engine, for root), `make vde-switch` and `make sre-cable` of a checkout, the key quota of the machines running systemd |
 | `/usr/lib/sysreseval/` | the Python code (`src/`), `lib/` readable by the `sre` user only |
 | `/usr/share/sysreseval/lab/sre/` | the labs of the project, linked as `/var/lib/sre/lab/sre` |
 | `/var/lib/sre/` | projects, archives, `exam.json`, `home/` (the directories shared with the machines), `lab/` (the site's own labs next to the `sre` link) |
@@ -104,7 +104,7 @@ The package follows the FHS instead of the `/opt/sre` tree:
 
 ## Updating
 
-`sudo sre update` refreshes an installed tree from the GitHub repository: the latest release by default, `--main` for the head of `main`, `--check` to only see whether a newer version exists. It downloads the sources, merges `src/SRE/params.py` with the site's settings (customised parameters are kept; the questions concern only the parameters both customised here and changed upstream), replaces the files, keeps the site's own labs (everything in `lab/` but `lab/sre/`) and extra `lib/` files, rebuilds `bin/sre-wrapper`, keeps `bin/sre-vde-switch` (the switch of the Podman engine, built on the host; the update says when its recipe changed and it has to be built again with `make vde-switch FORCE=1`) and records the installed commit in `<main_sre_dir>/.sre-update.json`. See the [CLI reference](cli.md) for the details.
+`sudo sre update` refreshes an installed tree from the GitHub repository: the latest release by default, `--main` for the head of `main`, `--check` to only see whether a newer version exists. It downloads the sources, merges `src/SRE/params.py` with the site's settings (customised parameters are kept; the questions concern only the parameters both customised here and changed upstream), replaces the files, keeps the site's own labs (everything in `lab/` but `lab/sre/`) and extra `lib/` files, rebuilds `bin/sre-wrapper`, keeps `bin/sre-vde-switch` and `bin/sre-cable` (the switch and the cable of the Podman engine, built on the host; the update says when one of them has to be built again, with `make vde-switch FORCE=1` or `make sre-cable`) and records the installed commit in `<main_sre_dir>/.sre-update.json`. See the [CLI reference](cli.md) for the details.
 
 Before it replaces anything it runs `sre wipe`: run it outside class hours, every running project is stopped. It must run on the host that owns the tree: the NFS server in the read-only export topology (a host that can run no project skips the wipe, and `sre wipe` has to be run on the client hosts: a host without Docker daemon, or, where the engine is Podman, a host the setup script never prepared), and every workstation of the "replicate per workstation" topology. The per-host bits listed above are not touched; when the templates of `scripts/etc/` changed, the update says so and they have to be reinstalled by hand. The venv is rebuilt only with `--venv` (or `make venv` afterwards; the update says when the recipe changed). To go back to the previous version: `sudo sre update --ref <previous commit>`, printed at the end of each update. The sample labs of `lab/sre/` are reinstalled in full at every update.
 
@@ -149,7 +149,7 @@ After you confirm the summary, the installer:
 8. Optionally installs `scripts/etc/sre_bash_completion` to `/etc/bash_completion.d/sre` so the `sre` CLI gets bash completion system-wide.
 9. Optionally installs the `sre-preload-images.service` systemd unit (oneshot, requires `opt-sre.mount`; not enabled by default — enable with `systemctl enable --now sre-preload-images.service` once `/opt/sre` is mounted), then the `sre-wipe-at-shutdown.service` unit (`sre wipe` when the machine halts; not enabled by default either — see [Stopping the projects when the machine halts](#6-stopping-the-projects-when-the-machine-halts)).
 10. Optionally installs `scripts/etc/sre-inotify.conf` to `/etc/sysctl.d/60-sre-inotify.conf` and runs `sysctl --system`, raising the kernel inotify limits that privileged labs (systemd PID 1 in each container) would otherwise exhaust.
-11. Runs `make venv` then `make install` (which is `check-debug-mode` + `sre-wrapper` + `wrappers`), then, for each engine asked for: offers `make network-plugin` (Kathara); runs `make vde-switch` and `make podman-setup` (Podman: the switch of the networks, then the host itself, see [Podman engine](#podman-engine-rootless-containers)); runs `make kvm-setup` and offers `make kvm-image` (kathara-kvm: the host, then the image of the virtual machine, which needs the Internet and a few minutes and can be copied from a host that has it instead, see [kathara-kvm engine](#kathara-kvm-engine-docker-in-a-virtual-machine)). A step that fails is reported with the command to run again, and the installer goes on; each may be run again later.
+11. Runs `make venv` then `make install` (which is `check-debug-mode` + `sre-wrapper` + `wrappers`), then, for each engine asked for: offers `make network-plugin` (Kathara); runs `make vde-switch`, `make sre-cable` and `make podman-setup` (Podman: the switch and the cable of the networks, then the host itself, see [Podman engine](#podman-engine-rootless-containers)); runs `make kvm-setup` and offers `make kvm-image` (kathara-kvm: the host, then the image of the virtual machine, which needs the Internet and a few minutes and can be copied from a host that has it instead, see [kathara-kvm engine](#kathara-kvm-engine-docker-in-a-virtual-machine)). A step that fails is reported with the command to run again, and the installer goes on; each may be run again later.
 12. Optionally creates symlinks in `/usr/local/bin/` and `/usr/local/sbin/` pointing to each executable under `main_sre_dir/bin/` and `main_sre_dir/sbin/`, so `sre`, `sysreseval`, and `sre-wrapper` can be launched without their full path. Existing non-symlink files at the same paths are left untouched (with a warning).
 13. Last, on a host with systemd, offers to set the web site up on this host (default: no): it runs `scripts/install-web.sh`, the guided set-up of the portal, its reverse proxy, the certificates and, as answered, an LDAP sign-in, a MariaDB database and the agent of this host (see [Guided set-up](#guided-set-up-scriptsinstall-websh) in *The web portal* below). That script can be run later, and on a machine that only serves the site, where this installer is not needed; when it does not finish, this installer only warns and gives the command to run again.
 
@@ -223,7 +223,7 @@ Install it system-wide:
    make install   # check-debug-mode + sre-wrapper + wrappers
    ```
 
-10. **(For labs with switches) Install the network plugin with the switch types:** `make network-plugin` — see [Network plugin for the switch types](#network-plugin-for-the-switch-types). Labs whose networks are all hubs do not need it.
+10. **(For labs with switches or cables) Install the network plugin with the switch types:** `make network-plugin` — see [Network plugin for the switch types](#network-plugin-for-the-switch-types). Labs whose networks are all hubs do not need it; without it a lab with a switch does not start, and the cables of a lab are hubs.
 
 You can also run the CLI and GUI directly from source against the venv:
 
@@ -762,9 +762,10 @@ A site set up by `scripts/install-web.sh` adds its hosts one at a time with `add
 | `make wrappers` | Marks `sbin/sre` and `bin/sysreseval` shell wrappers executable. Refuses to build while `params.debug_mode = True`. |
 | `make sre-wrapper` | `bin/sre-wrapper` (small C helper that escalates via `sudo`). |
 | `make install` | `check-debug-mode` + `sre-wrapper` + `wrappers`. |
-| `make network-plugin` | Kathara VDE network plugin with the switch types, built from the fork and installed in place of the stock plugin (see [Network plugin for the switch types](#network-plugin-for-the-switch-types)). |
+| `make network-plugin` | Kathara VDE network plugin with the switch types and the cable, built from the fork and installed in place of the stock plugin (see [Network plugin for the switch types](#network-plugin-for-the-switch-types)). |
 | `make podman-setup` | Prepares the host for the Podman engine, as root: subordinate uids of the `sre` account, its user manager and the resource controllers of its machines, the directory of the engine, and on a host without Docker the address the machines reach the host at (see [Podman engine](#podman-engine-rootless-containers)). |
 | `make vde-switch` | `bin/sre-vde-switch`: the switch of the Podman engine for the networks of mode `switch` and `managed`, the `vde_switch` of the Kathara network plugin built from a pinned, checksummed archive (see [Podman engine](#podman-engine-rootless-containers)). |
+| `make sre-cable` | `bin/sre-cable`: the cable of the Podman engine, for the networks of mode `cable`, compiled from `src/sre-cable/sre-cable.c` (needs a C compiler, nothing to download; see [Podman engine](#podman-engine-rootless-containers)). |
 | `make kvm-setup` | Prepares the host for the kathara-kvm engine, as root: the account of its virtual machine, its directory and its secret, the units of systemd that start the machine with the first project and stop it after the last (see [kathara-kvm engine](#kathara-kvm-engine-docker-in-a-virtual-machine)). |
 | `make kvm-image` | The image of that virtual machine (`kvm_dir/image`), built once from the pinned Debian 13 cloud image; `FORCE=1` builds it again, `KVM_DOCKER_CONFIG=<daemon.json>` gives its Docker the registry mirror and proxies of the site for this build (`kvm_docker_config` otherwise). |
 | `make translations` | Compile Qt `.ts → .qm` and gettext `.po → .mo`. |
@@ -832,13 +833,13 @@ The Sphinx targets pip-install `sphinx myst-parser furo` into the existing venv 
 
 ### Network plugin for the switch types
 
-A lab may give each network a type of switch (`'mode': 'hub'`, `'switch'` or `'managed'` in its `_network_specs`, see [Hubs, switches and VLANs](switches.md)). Hubs — the default, and the only type of every lab written before — work with the stock Kathara network plugin, the one Kathara downloads by itself on the first start. The two other types need the VDE plugin of the fork `emotchane/NetworkPlugin` (branch `main`), installed under the name Kathara uses (`kathara/katharanp_vde:<arch>`):
+A lab may give each network a type (`'mode': 'hub'`, `'switch'`, `'managed'` or `'cable'` in its `_network_specs`, see [Hubs, switches and VLANs](switches.md)). Hubs — the default, and the only type of every lab written before — work with the stock Kathara network plugin, the one Kathara downloads by itself on the first start. The others need the VDE plugin of the fork `emotchane/NetworkPlugin` (branch `main`), installed under the name Kathara uses (`kathara/katharanp_vde:<arch>`):
 
 ```bash
 make network-plugin      # as root or a member of the docker group
 ```
 
-The target installs the plugin **in place of the stock one** and enables it. It first tries the published build, `sysreseval/katharanp_vde:<arch>` on Docker Hub (`NETWORK_PLUGIN_IMAGE`), downloaded by its digest (written in `scripts/network-plugin.sh`) under the name Kathara uses, so that a registry mirror that still has an older build for the tag cannot give it; another `NETWORK_PLUGIN_IMAGE` is taken by its tag. When that one is not available, or with `BUILD=1`, it clones the fork into `build/` and builds the plugin for the architecture of the host (a few minutes; needs `git`, `python3` and Docker with `buildx`). It does nothing when the installed plugin already knows the switch types (`FORCE=1` installs it again) and refuses to run while a Kathara network exists: stop the running projects first (`sre wipe`). The plugin belongs to Docker, not to the SRE tree: it is installed once per host and stays when SRE is reinstalled. `scripts/install.sh` offers to run the target.
+The target installs the plugin **in place of the stock one** and enables it. It first tries the published build, `sysreseval/katharanp_vde:<arch>` on Docker Hub (`NETWORK_PLUGIN_IMAGE`), downloaded by its digest (written in `scripts/network-plugin.sh`) under the name Kathara uses, so that a registry mirror that still has an older build for the tag cannot give it; another `NETWORK_PLUGIN_IMAGE` is taken by its tag. When that one is not available, or with `BUILD=1`, it clones the fork into `build/` and builds the plugin for the architecture of the host (a few minutes; needs `git`, `python3` and Docker with `buildx`). It does nothing when the installed plugin already knows the switch types and the cable (`FORCE=1` installs it again) and refuses to run while a Kathara network exists: stop the running projects first (`sre wipe`). The plugin belongs to Docker, not to the SRE tree: it is installed once per host and stays when SRE is reinstalled. `scripts/install.sh` offers to run the target.
 
 To publish a build (maintainers), from a clone of the fork on a host of the wanted architecture, in a terminal, after `docker login` with an account allowed to push to the organisation:
 
@@ -852,10 +853,10 @@ Then write the digest of the new build in `scripts/network-plugin.sh` (`DIGEST_A
 A plugin that knows the switch types says so in its settings:
 
 ```bash
-docker plugin inspect kathara/katharanp_vde:amd64 --format '{{.Settings.Env}}'   # ... KATHARA_SWITCH_MODES=hub,switch,managed
+docker plugin inspect kathara/katharanp_vde:amd64 --format '{{.Settings.Env}}'   # ... KATHARA_SWITCH_MODES=hub,switch,managed,cable
 ```
 
-Without it `sre start` of a lab that uses a switch fails — Kathara's message (*the Kathara Network Plugin ... does not support it*) followed by the networks concerned and a reminder of `make network-plugin` — and nothing is left running. The management console of a managed switch is a unix socket the plugin gives to the group of `/var/run/docker.sock`: the `sre` user reaches it as it reaches Docker.
+Without it `sre start` of a lab that uses a switch fails — Kathara's message (*the Kathara Network Plugin ... does not support it*) followed by the networks concerned and a reminder of `make network-plugin` — and nothing is left running. With a plugin that knows the switches but not the cable (one installed before the cable existed), a lab with cables starts with hubs in their place, and `sre start` says so to a privileged caller: run `make network-plugin` again. The management console of a managed switch is a unix socket the plugin gives to the group of `/var/run/docker.sock`: the `sre` user reaches it as it reaches Docker.
 
 ### Podman engine (rootless containers)
 
@@ -891,12 +892,15 @@ A host is prepared once, as root. With the Debian packages, `apt install sysrese
 ```bash
 apt install podman uidmap vdeplug passt catatonit dbus-user-session
 make vde-switch              # scripts/vde-switch-build.sh; once for a tree several hosts share
+make sre-cable               # src/sre-cable/sre-cable.c; once for a tree several hosts share
 make podman-setup            # scripts/podman-setup.sh (sysreseval-podman-setup of the package)
 ```
 
 The host needs no Docker: neither the daemon, nor Kathara, nor the Docker SDK of Python. The units of SRE (the web agent, the preload of the images) start without `docker.service`, which they only *want*. A host may also keep its Docker and use the Podman engine; each host uses one engine.
 
 `make vde-switch` builds `bin/sre-vde-switch`, the program behind the networks of mode `switch` and `managed` (`vde_switch_program` in `params.py`). It is the switch of the Kathara network plugin: vde-2 at the commit the plugin pins, with the plugin's one change, a frame buffer of 16 kB instead of 1.5 kB, so that a switch carries the 9000-byte frames a hub carries. The build takes a few seconds and needs `curl`, `cmake` and a C compiler; the archive is checked against its SHA-256 (`scripts/vde-switch-build.sh --fetch FILE` downloads it only, and `VDE_ARCHIVE=FILE` builds from it without network: what the Debian package build does). Without that program a lab with a switch is refused, with a line saying how to get it (the `make` target on a checkout, the package otherwise). A site may name another `vde_switch` in `vde_switch_program`; the one of Debian's `vde-switch` package works but loses every frame above 1518 bytes. `passt` (the `pasta` program) is needed by the labs that have a machine with an outside interface, and only by them.
+
+`make sre-cable` compiles `bin/sre-cable`, the program behind the networks of mode `cable` (`cable_program` in `params.py`): one small C file of SRE, which needs a C compiler and the headers of the kernel (`linux-libc-dev`, which a compiler brings) and nothing else. Without that program the cables of a lab are hubs, and `sre start` says so to a privileged caller.
 
 The setup script reads `sre_user`, `podman_dir` and `podman_uid_ranges` in `params.py` (or `PODMAN_USER`, `PODMAN_DIR`, `PODMAN_UID_RANGES` in its environment) and changes nothing when run again:
 
@@ -980,7 +984,7 @@ Rootless Podman keeps one user namespace per account, made by its first command 
 
 #### What differs from Docker
 
-**Networks.** A hub is the hub of vdeplug4, a switch or a managed switch is a `vde_switch` as with the Kathara network plugin, with the same console: `sre connect <switch>`, `sre exec`, `switch_cmd()` in a state and `test_switch()` in a grade give the same outputs and the same error codes. The links are much faster than those of the plugin (several Gbit/s, where the plugin gives some 50 Mbit/s): a lab that counts on an unshaped link being slow sees a difference.
+**Networks.** A hub is the hub of vdeplug4, a cable is the program `sre-cable`, a switch or a managed switch is a `vde_switch` as with the Kathara network plugin, with the same console: `sre connect <switch>`, `sre exec`, `switch_cmd()` in a state and `test_switch()` in a grade give the same outputs and the same error codes. The links give several Gbit/s, as those of the plugin do.
 
 **Privileged machines.** `privileged: True` gives a machine every capability *inside its own namespaces*, a writable `/proc/sys` and, when its entrypoint is an init, a real systemd (`systemctl`, the journal, the units of the image). It gives nothing of the host: the root of the machine is an ordinary uid, so there is no host device, no kernel log (`dmesg`), no kernel setting outside the network namespace (`kernel.*`), no module loaded with `modprobe`, no eBPF program, and `/sys` is read-only but for the control groups. Nested containers work (Docker, Compose and Vagrant's Docker provider in the `devops13` image). `sre start` returns once systemd is up in such a machine, a few seconds after its start, so the `initial` state of a lab can use `systemctl` at once.
 
@@ -1248,7 +1252,7 @@ Installed by `make venv`:
 
 | Package | Purpose |
 |---------|---------|
-| `kathara` | Docker lab orchestration — installed from the fork `emotchane/Kathara`, branch `main`, which adds `save_lab()` / `restore_lab()` (used by `sre save` / `sre restore`) and the switch modes of the collision domains (hub / switch / managed switch with VLANs, used by the `mode` of a network), and whose start-up of a device no longer runs `chmod -R 777 /var/www/*` (upstream does it at every start, which undid the modes of the files a restore puts back); `git` must be available when running `make venv` |
+| `kathara` | Docker lab orchestration — installed from the fork `emotchane/Kathara`, branch `main`, which adds `save_lab()` / `restore_lab()` (used by `sre save` / `sre restore`) and the modes of the collision domains (hub / switch / managed switch with VLANs / cable, used by the `mode` of a network), and whose start-up of a device no longer runs `chmod -R 777 /var/www/*` (upstream does it at every start, which undid the modes of the files a restore puts back); `git` must be available when running `make venv` |
 | `cryptography` | AES-GCM encryption of save files for labs that define `save_key` |
 | `pyside6` | Qt6 GUI |
 | `msgpack` | Efficient binary serialization |

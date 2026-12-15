@@ -54,7 +54,7 @@ from .saves import SaveStore, SaveRefused, sweep_tmp_dir
 from .runner import (SreRunner, CommandError, CommandTimeout, FlavorFormNeeded, FlavorError, HostFull, build_argv,
                      sre_args, RESULT_CREATED, RESULT_FLAVOR_FORM, RESULT_FLAVOR_ERROR, RESULT_ERROR,
                      RESULT_FULL, FULL_RETRY_AFTER,
-                     build_env, PHASE_PROJECT, LAB_README_KEY)
+                     build_env, PHASE_NETWORK, PHASE_PROJECT, LAB_README_KEY)
 from .schedulers import Schedulers
 from .usage import UsageSampler, vm_used_mb, STATUS_CPUS, STATUS_MEM_TOTAL, STATUS_CPU_BUSY, STATUS_USAGE
 from .terminals import (TerminalSession, MAX_CLIENTS_PER_SESSION, MAX_READONLY_CLIENTS_PER_SESSION,
@@ -1096,6 +1096,13 @@ class Agent:
                                                env=self.displays.env_for(reservation) if reservation else None,
                                                stdin=source.open if source is not None else None)
                 async for event in run.events():
+                    if event.get('phase') == PHASE_NETWORK:
+                        # for who looks after the host: it names the container engine, which a
+                        # student is not told about
+                        log.warning("%s %s: the cables of the lab are hubs on this host (%s). %s", request.method,
+                                    request.path, ', '.join(map(str, event.get('networks') or [])),
+                                    event.get('reason') or '')
+                        continue
                     if exam is not None and isinstance(event, dict) and event.get('phase') == 'deploy':
                         event.pop('machine', None)
                     await line(event)

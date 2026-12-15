@@ -55,7 +55,7 @@ def sanitise(info: dict, identity: Identity, *, exam_mode: bool = False, display
 
     machines = visible_machines(info, identity)
     visible_names = {m.get('name') for m in machines}
-    # the networks only hidden machines use, and the cable-hubs (a line of the schema to a
+    # the networks only hidden machines use, and the cables (a line of the schema to a
     # student): not listed to who does not see the hidden machines, and marked hidden like them
     # for who does (an instructor on a debug project)
     switches = visible_switches(info, identity)

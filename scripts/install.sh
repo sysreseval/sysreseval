@@ -906,10 +906,12 @@ if has_engine kathara; then
     # Labs may declare networks that are switches or managed switches (VLANs, console)
     # instead of hubs.  Those need the VDE network plugin of the Kathara fork, built
     # here and installed in place of the stock plugin (which only knows hubs and is
-    # what Kathara downloads by itself).  Labs with hubs only work either way.
+    # what Kathara downloads by itself).  Labs with hubs only work either way; a cable is a
+    # hub with the stock plugin.
     hr "Kathara network plugin (switch types)"
     echo "Labs with 'switch' or 'managed' networks need the network plugin of the"
-    echo "Kathara fork; it replaces the stock kathara/katharanp_vde plugin.  It is"
+    echo "Kathara fork, and so does the link state of a 'cable' (a hub without it); it"
+    echo "replaces the stock kathara/katharanp_vde plugin.  It is"
     echo "downloaded from Docker Hub, or built here (a few minutes) when it is not"
     echo "published.  Run 'make network-plugin' later otherwise."
     if confirm "Build and install it now?" "Y"; then
@@ -920,11 +922,13 @@ if has_engine podman; then
     # ── the Podman engine ──────────────────────────────────────────────────────
 
     # The switch of the networks of mode 'switch' and 'managed' (a vde_switch that carries
-    # large frames, built here in a few seconds), then the host itself: the subordinate ids
+    # large frames, built here in a few seconds), the cable of those of mode 'cable' (one C
+    # source), then the host itself: the subordinate ids
     # and the user manager of sre, the directory of the engine, the order of the units
     # installed above, and the address of the host where there is no Docker.
     hr "Podman engine"
     make vde-switch || warn "the switch program was not built — run 'make vde-switch' in $REPO_DIR once fixed (labs with a switch are refused until then)."
+    make sre-cable || warn "the cable program was not built — run 'make sre-cable' in $REPO_DIR once fixed (a cable is a hub until then)."
     make podman-setup || warn "the host is not ready for the Podman engine — run 'make podman-setup' in $REPO_DIR once what is reported above is fixed."
 fi
 if has_engine kathara-kvm; then

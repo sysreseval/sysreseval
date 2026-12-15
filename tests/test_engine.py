@@ -8,8 +8,10 @@ The engine under test is the one of the process (`get_engine()`), created before
 stand-ins below: its methods must find `Kathara` and `Lab` when they are called.
 """
 import ast
+import enum
 import sys
 import tempfile
+import types
 from pathlib import Path
 from types import SimpleNamespace
 from unittest.mock import MagicMock, call
@@ -46,6 +48,16 @@ def lab_class(monkeypatch):
     cls = MagicMock()
     monkeypatch.setattr(kathara_engine, 'Lab', cls)
     return cls
+
+
+def _kathara_types(monkeypatch, modes):
+    """`Kathara.types` of a Kathara whose networks have these *modes* (None: one without
+    switch modes)."""
+    module = types.ModuleType('Kathara.types')
+    if modes is not None:
+        module.LinkMode = enum.Enum('LinkMode', {mode.upper(): mode for mode in modes})
+    monkeypatch.setitem(sys.modules, 'Kathara.types', module)
+    monkeypatch.setattr(sys.modules['Kathara'], 'types', module, raising=False)
 
 
 class TestGetEngine:
@@ -127,6 +139,23 @@ class TestProjectDescription:
             engine.set_network_mode(lab, 'lan', params.network_mode_switch)
         assert str(error.value) == (f"mode '{params.network_mode_switch}' needs a Kathara with switch modes "
                                     f"({params.kathara_hint})")
+
+    @pytest.mark.parametrize('link_mode', [None, ('hub', 'switch', 'managed')], ids=['no switch mode', 'no cable'])
+    def test_no_cable_with_the_kathara_of_before(self, engine, kathara_class, monkeypatch, link_mode):
+        """The network plugin is not even asked: this Kathara could not."""
+        _kathara_types(monkeypatch, link_mode)
+        assert engine.why_no_cable() == f"This Kathara has no cable ({params.kathara_hint})."
+        kathara_class.get_instance.assert_not_called()
+
+    def test_no_cable_with_the_network_plugin_of_before(self, engine, kathara, monkeypatch):
+        _kathara_types(monkeypatch, ('hub', 'switch', 'managed', 'cable'))
+        plugin = kathara.manager.docker_link.docker_plugin
+        for modes in ({'hub'}, {'hub', 'switch', 'managed'}):
+            plugin.supported_link_modes.return_value = modes
+            assert engine.why_no_cable() == ("The network plugin of Kathara has no cable. "
+                                             f"{params.network_plugin_hint}")
+        plugin.supported_link_modes.return_value = {'hub', 'switch', 'managed', 'cable'}
+        assert engine.why_no_cable() is None
 
     def test_add_machine(self, engine, kathara_class):
         lab = MagicMock()

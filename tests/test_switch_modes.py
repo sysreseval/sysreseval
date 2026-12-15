@@ -232,7 +232,7 @@ class TestCableHub:
         net = Network(name='lan', mode=mode)
         assert (net.is_hub(), net.is_cable()) == (is_hub, is_cable)
 
-    @pytest.mark.parametrize('mode', ['cable', 'cable_hub', 'Cable-Hub', 'cablehub'])
+    @pytest.mark.parametrize('mode', ['Cable', 'cable_hub', 'Cable-Hub', 'cablehub'])
     def test_other_spellings_are_no_mode(self, mode):
         with pytest.raises(ValueError, match="network 'wan': mode"):
             Network(name='wan', mode=mode)

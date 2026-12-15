@@ -4,7 +4,8 @@
 # parameters in /etc/sysreseval/params.py (see README.Debian).  The top-level Makefile is the
 # developer's (venv, docs, Docker images): it is not used here.
 # sysreseval-podman: the switch of the Podman engine, built from the archive of vde-2 that
-# scripts/build-deb.sh puts in the sources (vendor/vde-2.tar.gz: a package build has no network).
+# scripts/build-deb.sh puts in the sources (vendor/vde-2.tar.gz: a package build has no network),
+# and its cable, src/sre-cable.
 export DEB_BUILD_MAINT_OPTIONS = hardening=+all
 include /usr/share/dpkg/buildflags.mk
 
@@ -24,6 +25,8 @@ override_dh_auto_configure:
 override_dh_auto_build:
 	mkdir -p $(BUILD)
 	$(CC) $(CPPFLAGS) $(CFLAGS) $(LDFLAGS) -o $(BUILD)/sre-wrapper src/sre-wrapper/sre-wrapper.c
+	# the cable of the Podman engine (`make sre-cable` on a checkout)
+	$(CC) $(CPPFLAGS) $(CFLAGS) $(LDFLAGS) -o $(BUILD)/sre-cable src/sre-cable/sre-cable.c
 	# the switch of the Podman engine (what `make vde-switch` builds on a checkout), with the
 	# flags of the distribution; dh_strip strips it
 	test -f $(VDE_ARCHIVE) || { echo "$(VDE_ARCHIVE) is missing: scripts/build-deb.sh puts it in the sources (scripts/vde-switch-build.sh --fetch)"; exit 1; }

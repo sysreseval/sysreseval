@@ -304,6 +304,27 @@ class TestItsOwnKathara:
         assert 'DOCKER_HOST' not in os.environ
 
 
+class TestCables:
+    """Whether the networks can be cables is asked of the plugin of the virtual machine, never of
+    the one of the host."""
+
+    @pytest.fixture(autouse=True)
+    def kathara_types(self, monkeypatch, no_other_kathara):
+        module = types.ModuleType('Kathara.types')
+        module.LinkMode = [SimpleNamespace(value=mode) for mode in ('hub', 'switch', 'managed', 'cable')]
+        monkeypatch.setitem(sys.modules, 'Kathara.types', module)
+        monkeypatch.setattr(sys.modules['Kathara'], 'types', module, raising=False)
+
+    def test_the_plugin_of_the_virtual_machine(self, engine, monkeypatch):
+        monkeypatch.setattr(params, 'kvm_setup_hint', 'prepare this host with `make kvm-image`')
+        plugin = engine.manager.docker_link.docker_plugin
+        plugin.supported_link_modes.return_value = {'hub', 'switch', 'managed'}
+        assert engine.why_no_cable() == ("The network plugin of Kathara has no cable. "
+                                         "Prepare this host with `make kvm-image`.")
+        plugin.supported_link_modes.return_value = {'hub', 'switch', 'managed', 'cable'}
+        assert engine.why_no_cable() is None and engine.built == 1
+
+
 class TestTheAnswersGivenToKathara:
     """While a call of this engine runs, Kathara is told that the caller is root (in the virtual
     machine it is), that the caller is the sre account (whoever runs the command), and does not

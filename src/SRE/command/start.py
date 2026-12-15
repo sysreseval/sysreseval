@@ -11,14 +11,15 @@ import sys
 
 from .state import do_action_state
 from .. import access, params
-from ..engine import get_engine, allowed_engine_names, images_of_save, take_from_other_stores
+from ..engine import EngineError, get_engine, allowed_engine_names, images_of_save, take_from_other_stores
 from ..engine.choice import EngineChoiceError, choose_engine, lab_engines
 from ..origin import project_origin, write_origin
 from ..params import SRE
-from ..progress import register_progress_handlers, emit_project_created, emit_pull
+from ..progress import register_progress_handlers, emit_cables_as_hubs, emit_project_created, emit_pull
 
-from ..utils import NO_LOCAL_RUN, declared_lab_weight, error_quit, in_user_mode, local_run_disabled, log_error, \
-    set_lab_dir_and_import_module, should_record_sessions, student_at_the_host, user_not_allowed_in_exam_mode
+from ..utils import NO_LOCAL_RUN, cables_required, called_by_web_agent, declared_lab_weight, error_quit, \
+    in_user_mode, local_run_disabled, log_error, set_lab_dir_and_import_module, should_record_sessions, \
+    student_at_the_host, user_not_allowed_in_exam_mode
 from ..utils_privileges import drop_privileges_permanently, gain_privileges_if_needed, \
     drop_privileges_permanently_if_not_needed, set_sudo_uid_for_username, drop_privileges_temporarily, \
     gain_privileges
@@ -268,6 +269,7 @@ def do_action_start(lab_cli_arg, lab_cli_arg_is_path=False,
         gain_privileges_if_needed(net_scheme)
         reserve_room(module_rvlab, net_scheme)
         images_from_other_stores(net_scheme)
+        set_cables(module_rvlab, net_scheme, lab)
         net_scheme.engine.deploy(lab)
         setup.lab_deployed = True
 
@@ -340,6 +342,41 @@ def images_from_other_stores(net_scheme, save_archive: str | None = None, report
                   else f"image {image}: not copied from {where}: {error}", file=sys.stderr, flush=True)
         for source, reason in unreachable.items():
             print(f"the store of {source} was not looked into: {reason}", file=sys.stderr, flush=True)
+
+
+def set_cables(module_rvlab, net_scheme, lab):
+    """Make the 'cable' networks of *lab* cables, when the engine of the project can on this host
+    (``Engine.why_no_cable``).  Where it cannot, they are left hubs: the machines reach each other
+    all the same, and an interface no longer tells that the other end is down.  A lab that sets
+    ``cables_required = True`` is not started there (an ``EngineError``: what was created is
+    removed).
+
+    The engine is asked here, right before the deployment, because not every engine can answer
+    earlier: the daemon of Kathara is asked with the privileges of the deployment.
+
+    Who hears of it: a privileged caller reads which networks are concerned, why, and what to do;
+    the web agent gets the same in one event for its log; a student gets an event that names no
+    engine, which their interface ignores."""
+    cables = [net.name for net in net_scheme.get_networks() if net.has_link_state() and net.net_adapters]
+    if not cables:
+        return
+    engine = net_scheme.engine
+    reason = engine.why_no_cable()
+    if reason is None:
+        for name in cables:
+            engine.set_network_mode(lab, name, params.network_mode_cable)
+        return
+    if cables_required(module_rvlab):
+        raise EngineError("this lab cannot be started on this host" if in_user_mode()
+                          else f"this lab needs cables, which this host does not make. {reason}")
+    if called_by_web_agent():
+        emit_cables_as_hubs(cables, reason)
+        return
+    emit_cables_as_hubs(cables)
+    if not in_user_mode():
+        print(f"This host makes no cable: {', '.join(cables)} {'is a hub' if len(cables) == 1 else 'are hubs'}, "
+              f"where a machine does not see the interface at the other end go down. {reason}",
+              file=sys.stderr, flush=True)
 
 
 @dataclasses.dataclass
@@ -481,7 +518,7 @@ def quit_if_no_switch_modes(net_scheme, error):
     if net_scheme is None or not net_scheme.engine.is_network_plugin_error(error):
         return
     switches = [net.name for net in net_scheme.get_networks()
-                if net.net_adapters and not net.is_hub()]
+                if net.net_adapters and not net.is_hub() and not net.has_link_state()]
     if not switches:
         return
     error_quit(f"{error}\n"

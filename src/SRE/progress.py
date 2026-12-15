@@ -11,6 +11,7 @@ Format:
   {"phase": "deploy", "status": "start",    "total": N}
   {"phase": "deploy", "status": "progress", "current": N, "total": N, "machine": "..."}
   {"phase": "deploy", "status": "end"}
+  {"phase": "network", "status": "cables_as_hubs", "networks": [...]}    (this host makes no cable: `start.set_cables`)
   {"phase": "project", "status": "created", "running_lab_name": "..."}   (end of `sre start` / `sre restore`)
   {"phase": "preload", "status": "start", "total": N}                    (`sre preload-images --progress`)
   {"phase": "preload", "status": "pull",  "image": "...", "current": N, "total": N}
@@ -103,6 +104,16 @@ def emit_pull(status: str, **fields):
     host (``start.images_from_other_stores``); before them, ``search`` (``image``): an image
     the store of the project lacks is being looked for in the other stores of the host."""
     _emit({"phase": "pull", "status": status, **fields})
+
+
+def emit_cables_as_hubs(networks: list[str], reason: str | None = None):
+    """The *networks* of the lab that should have been cables are hubs on this host.  *reason*: why,
+    with what to do about it; given for the web agent alone, which writes it to its log and sends
+    nothing of the event to the browser (it names the engine)."""
+    event = {"phase": "network", "status": "cables_as_hubs", "networks": networks}
+    if reason is not None:
+        event["reason"] = reason
+    _emit(event)
 
 
 def emit_project_created(running_lab_name: str):

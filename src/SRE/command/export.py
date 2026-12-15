@@ -195,11 +195,16 @@ def _build_lab_conf(net_scheme, ops, extra_cmds) -> str:
         lines.append("")  # blank line between machines
 
     # type of switch of the networks that are not hubs (Kathara's default; a cable-hub is one
-    # for Kathara); a network of hidden machines only is not exported
+    # for Kathara); a network of hidden machines only is not exported.  A cable is exported as a
+    # hub: the Kathara of who runs the export knows no such mode, and would refuse the scenario.
     switched = sorted((net for net in net_scheme.get_visible_networks()
                        if not net.is_hub()), key=lambda n: n.name)
     for net in switched:
-        lines.append(f'CD_MODE[{net.name}]="{net.mode}"')
+        if net.has_link_state():
+            lines.append(f'# {net.name} is a cable between two machines in the original lab: a hub here, where an '
+                         f'interface does not see the other end go down')
+        else:
+            lines.append(f'CD_MODE[{net.name}]="{net.mode}"')
     if switched:
         lines.append("")
 

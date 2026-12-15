@@ -436,7 +436,7 @@ Each `_network_specs` entry gives the keyword arguments of one network; a networ
 |-----------|---------|-------------|
 | `color` | `None` | Node color in the schema: a light colour, the name being written in black on it (see *Colours and the dark theme* below) |
 | `shape` | `None` | Node shape in the schema |
-| `mode` | `'hub'` | Type of switch the machines are plugged into: `'hub'` (every frame reaches every machine), `'switch'` (the switch learns the MAC addresses: a machine only receives its own traffic and the broadcasts), `'managed'` (a switch with VLANs and a management console) or `'cable-hub'` (a hub between exactly two visible machines, drawn as a line between them instead of a network). See [Switches and VLANs](#switches-and-vlans) |
+| `mode` | `'hub'` | Type of switch the machines are plugged into: `'hub'` (every frame reaches every machine), `'switch'` (the switch learns the MAC addresses: a machine only receives its own traffic and the broadcasts), `'managed'` (a switch with VLANs and a management console), `'cable'` (a cable between exactly two machines, which carries the link state) or `'cable-hub'` (a hub between exactly two visible machines, drawn as a cable). See [Switches and VLANs](#switches-and-vlans) |
 | `allow_connection` | `True` | Managed switch only: students may open its console (*Connect* button of the **Networks** tab, `sre connect`) |
 | `vlans` | `{}` | Managed switch only: VLANs of the ports, by machine |
 
@@ -464,18 +464,22 @@ _topology = {'lan': ['pc1', 'pc2', 'r1', 'r2'], 'dmz': ['r1', 'srv'], 'old': ['s
 - A state runs console commands with `self.switch_cmd(network, command, ...)`, where `@machine` stands for the port of a machine (see [Switch operations](#switch-operations)); `grade()` reads the switch with `self.test_switch(network, command)` and `get_switch_ports()` (see *Switch helpers* in the Grading Library Reference).
 - A save file and `sre export` keep the type of each switch and the declared VLANs, not what was changed on a console afterwards. The modes `switch` and `managed` need the VDE network plugin of the Kathara fork, installed by `make network-plugin` (see [Installation](installation.md#network-plugin-for-the-switch-types)).
 
-**A cable between two machines** (`'mode': 'cable-hub'`). A point-to-point link — two routers, a host and its gateway — is a network with two machines, and the schema draws it as a network node between them. With `'cable-hub'` the schema draws one line between the two machines, with the name of the interface at each end, and the network has no row in the **Networks** tab: the students see a cable.
+**A cable between two machines** (`'mode': 'cable'` or `'cable-hub'`). A point-to-point link — two routers, a host and its gateway — is a network with two machines, and the schema draws a hub or a switch between them as a network node. With these two modes the schema draws one line between the two machines, with the name of the interface at each end, and the network has no row in the **Networks** tab: the students see a cable.
 
 ```python
 _machine_specs = {'r1': {}, 'r2': {}, 'pc1': {}, 'probe': {'hidden': True}}
-_network_specs = {'wan': {'mode': 'cable-hub'}}          # 'color' gives the colour of the cable
-_topology = {'lan': ['pc1', 'r1'], 'wan': ['r1', 'r2', 'probe']}
+_network_specs = {'back': {'mode': 'cable'},              # 'color' gives the colour of the cable
+                  'wan': {'mode': 'cable-hub'}}           # a hub, for the hidden probe
+_topology = {'lan': ['pc1', 'r1'], 'back': ['r1', 'r2'], 'wan': ['r1', 'r2', 'probe']}
 ```
 
-- It is a hub in every other respect: the engines deploy it as one (nothing to install), and a hidden machine plugged into it hears and injects what it wants, so the probes and mirrors of a grading work as on any hub.
-- Exactly two machines that are not hidden, and any number of hidden ones: another count raises `ValueError` when the `NetScheme` is built (`network 'wan': a cable-hub joins two visible machines, 3 are plugged into it`), so `sre check` reports it. No `vlans`, no console.
+- `'cable'` is the one to choose for a link between two machines. When one of them sets its interface down, or stops, the interface of the other one loses its carrier at once (`NO-CARRIER`), as with a real cable. A state cuts the link with `ip link set ethN down` in one of the two machines. No hidden machine can be plugged into it.
+- `'cable-hub'` is a hub in every other respect: a hidden machine plugged into it hears and injects what it wants, so the probes and mirrors of a grading work as on any hub, and the link state does not cross it. Choose it for a link a hidden machine listens to, and for a link an exercise cuts to show a silent failure (a BGP hold time, a RIP timeout, BFD).
+- Exactly two machines that are not hidden: another count raises `ValueError` when the `NetScheme` is built (`network 'wan': a cable joins two visible machines, 3 are plugged into it`), so `sre check` reports it. No `vlans`, no console.
+- A host whose engine makes no cable yet starts the lab with a hub in place of each `'cable'`, and `sre start` says so to a privileged caller. `cables_required = True` in the lab refuses the start there instead (see [Module-level Attributes](#module-level-attributes)).
 - In a debug project the Networks tab lists it with the type *Cable*, and the **Full Schema** draws the hub, its name in red, when a hidden machine is plugged into it (the line otherwise).
-- It is not a real cable: the link state does not cross it. When a machine sets its interface down, the interface of the other end stays up with its carrier. See [A cable between two machines](switches.md#a-cable-between-two-machines).
+
+The whole of it is in [A cable between two machines](switches.md#a-cable-between-two-machines).
 
 See `lab/sre/_DRAFT_dummy/switch_example.py` for a complete lab: the three types of network, access and trunk ports with a router on a stick, an open and a closed console, two states built on `switch_cmd()` and a grade reading the switch.
 
@@ -2830,6 +2834,7 @@ Declare these at the top level of `srelab.py` to customize behavior. They are re
 |-----------|------|---------|-------------|
 | `ipv6` | `bool` | `params.default_ipv6` (`None`: Kathara's own setting, off) | If `True`, IPv6 is enabled in every machine (`disable_ipv6=0`, forwarding and `accept_ra=0` set by Kathara); `Machine(ipv6=...)` overrides it per machine. The effective value is written to the `lab.conf` of `sre export`. See [IPv6 labs](#ipv6-labs) |
 | `container_engines` | tuple of names | every engine | The container engines the lab accepts, among `"kathara"` (Docker on the host), `"podman"` and `"kathara-kvm"` (Docker in a virtual machine of the host): `("kathara", "kathara-kvm")` for a lab that needs a machine whose root is root for a kernel (a kernel NFS server, an eBPF program), `("podman",)`, or any other choice. A project of the lab is started with the first engine of the host that is in the list, and refused on a host that allows none of them (see [Both engines on one host](installation.md#podman-engine-rootless-containers)). `sre check` refuses a value that is not a list of engines. Run `sre make-titles` on the directory afterwards: it stores the engines of the labs that restrict them under `"@engines"` of `titles.json`, which is what the web site places a project by. |
+| `cables_required` | `bool` | `False` | If `True`, the lab is refused on a host whose engine cannot make the networks of mode `'cable'`, before anything is started. By default they are hubs there: the traffic is the same, but a machine does not see the interface at the other end go down. For a lab whose questions or grading need the link state. `sre check` refuses a value that is not a boolean. See [A cable between two machines](switches.md#a-cable-between-two-machines) |
 | `disable_local_run` | `bool` | `False` | If `True`, students start the lab **from the web site only**: at a workstation `sre start` refuses it to a student (the lab is greyed in the *Open project* dialog of the GUI), and `sre restore` too. Instructors of the host, privileged callers, the web site and the labs of an exam are not concerned. See [A lab started from the web site only](#a-lab-started-from-the-web-site-only) |
 | `lab_weight` | number | the sum of the weights of the machines | The weight of the lab in the load of a pool host (see [The weight of a lab](#the-weight-of-a-lab)): set it when the machines depend on the flavor (the weight of the largest one), or when the lab cannot be built without Docker |
 | `default_image` | `str` | `params.default_docker_image` | Image of the machines whose spec has no `image` (e.g. `sre_docker_image("base12")`), so that a lab keeps its image when the default of SRE changes. `scripts/keep-images-debian12 [-r] <file_or_dir>...` adds `default_image = sre_docker_image("base12")` to every lab file that does not set it, and replaces the former names `sre_docker_image("init")` / `("base")` and `sre_docker_image()` with `init12` / `base12` |

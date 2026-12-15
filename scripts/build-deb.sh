@@ -413,6 +413,7 @@ test_podman_main() {
     check "the sre user exists" id sre
     check "the switch program is installed" test -x /usr/lib/sysreseval/bin/sre-vde-switch
     check "the switch program is the vde_switch of SRE" sh -c '/usr/lib/sysreseval/bin/sre-vde-switch --version 2>&1 | grep -q "VDE 2\."'
+    check "the cable program is installed and runs" sh -c '/usr/lib/sysreseval/bin/sre-cable 2>&1 | grep -q "^usage: sre-cable serve"'
     check "the key quota file is installed" grep -q "^kernel.keys.maxkeys" /usr/lib/sysctl.d/60-sysreseval-podman.conf
     check "the setup command is installed" sh -c 'sysreseval-podman-setup --help | grep -q "Podman engine of SRE"'
     check "the postinst said to run the setup later (no systemd here)" grep -q "run sysreseval-podman-setup as root once the host has booted" /tmp/install.log
@@ -427,9 +428,11 @@ assert p.host_container_engine() == 'podman'
 assert p.docker_gid == pwd.getpwnam('sre').pw_gid, p.docker_gid
 assert p.host_gives_root_up() and p.host_account_gid() == pwd.getpwnam('sre').pw_gid, p.host_account_gid()
 assert p.vde_switch_program == '/usr/lib/sysreseval/bin/sre-vde-switch' and p.podman_dir == '/var/lib/sre/podman'
+assert p.cable_program == '/usr/lib/sysreseval/bin/sre-cable'
 assert 'sysreseval-podman-setup' in p.podman_setup_hint
 from SRE.engine import get_engine
 assert type(get_engine()).__name__ == 'PodmanEngine'
+assert get_engine().why_no_cable() is None
 assert 'Kathara' not in sys.modules and 'docker' not in sys.modules
 "
     check "sre list shows the shipped labs" sh -c 'sre list | grep -q "sre/dhcp.py"'
@@ -446,7 +449,7 @@ assert 'Kathara' not in sys.modules and 'docker' not in sys.modules
 
     log "removal"
     check "apt purge sysreseval-podman" apt-get purge -y sysreseval-podman
-    check "the switch program is gone" sh -c '! test -e /usr/lib/sysreseval/bin/sre-vde-switch'
+    check "the switch and cable programs are gone" sh -c '! test -e /usr/lib/sysreseval/bin/sre-vde-switch && ! test -e /usr/lib/sysreseval/bin/sre-cable'
     check "sysreseval stays installed" dpkg -s sysreseval
 
     echo

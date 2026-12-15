@@ -1026,6 +1026,22 @@ class TestLabsAndStart:
                 assert state['idle_timeout'] == 7200.0
         run(go())
 
+    def test_cables_made_hubs_are_for_the_log_of_the_host(self, tmp_path, caplog):
+        """The event names the container engine: the browser of a student gets nothing of it."""
+        reason = 'The network plugin of Kathara has no cable. Install it.'
+
+        async def go():
+            async with Harness(tmp_path, {'MOCK_CABLES_AS_HUBS': reason}) as h:
+                with caplog.at_level(logging.WARNING, logger='sreweb.agent'):
+                    for identity in (None, PROF):
+                        lines, result = await h.start(**({'identity': identity} if identity else {}))
+                        assert result['status'] == 'created'
+                        assert 'network' not in [line['phase'] for line in lines]
+                        assert 'Kathara' not in json.dumps(lines) and 'wan' not in json.dumps(lines)
+        run(go())
+        told = [record.getMessage() for record in caplog.records if 'cables' in record.getMessage()]
+        assert told == [f'POST /v1/projects: the cables of the lab are hubs on this host (wan, back). {reason}'] * 2
+
     def test_start_with_flavor(self, tmp_path):
         async def go():
             async with Harness(tmp_path, {'MOCK_FLAVOR_FORM': 'Clients: @@{nb:[0-9]+}@@ @@{go::Start}@@'}) as h:
