@@ -468,7 +468,7 @@ class NetScheme(NetScheme0):
     }
     _network_specs = {
         'wan': {'color': 'lightyellow'},
-        'corp': {'mode': 'cable-hub', 'color': 'lightgreen'},
+        'corp': {'mode': 'cable', 'color': 'lightgreen'},
     }
 
     def __init__(self, data, running_lab_name):

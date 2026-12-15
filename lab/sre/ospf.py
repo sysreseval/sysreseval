@@ -258,10 +258,10 @@ class NetScheme(NetScheme0):
         **{h: {} for h in HOSTS},
         **{isp: {'hidden': True} for isp in ISPS},
     }
-    # a network that joins two machines the students see is drawn as a cable: all of them but the cores
-    # of three routers (a0_core, dr_core) and the networks of one machine (dr_net1, ex_ext, st_ext)
+    # a network that joins two machines is a cable (each end sees the other one go down): all of them but
+    # the cores of three routers (a0_core, dr_core) and the networks of one machine (dr_net1, ex_ext, st_ext)
     _network_specs = {
-        **{net: {**({} if net in ('a0_core', 'dr_core', 'dr_net1') else {'mode': 'cable-hub'}),
+        **{net: {**({} if net in ('a0_core', 'dr_core', 'dr_net1') else {'mode': 'cable'}),
                  'color': AREA_COLORS[NET_AREAS.get(net, 0)]} for net in NETWORKS if not net.endswith('_ext')},
         **{net: {'color': 'lightgrey'} for net in NETWORKS if net.endswith('_ext')},
     }

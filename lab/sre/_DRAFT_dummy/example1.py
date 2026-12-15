@@ -88,8 +88,8 @@ class Data(Data0):
 class NetScheme(NetScheme0):
     # networks can be defined implicitly in _topology, _network_specs is used only when you need to change some
     # default parameter
-    # a network without 'mode' is a hub (net1, net2, net3); 'switch' and 'managed' need the Kathara
-    # fork and its VDE network plugin (make network-plugin), a 'cable-hub' is a hub for the engine
+    # a network without 'mode' is a hub (net1, net2, net3); 'switch', 'managed' and 'cable' need the
+    # Kathara fork and its VDE network plugin (make network-plugin), a 'cable-hub' is a hub for the engine
     _network_specs = {
         'net1': {'shape': 'star', 'color': 'lightyellow'},
         # a switch: no VLAN, no console
@@ -97,10 +97,11 @@ class NetScheme(NetScheme0):
         # a managed switch: its console is open to the students (allow_connection defaults to True);
         # no 'vlans' declared, so every port is in the default VLAN
         'net5': {'mode': 'managed'},
-        # cable-hubs: a hub drawn as a line between its two visible machines (exactly two)
-        'net6': {'mode': 'cable-hub', 'color': 'orange'},
-        # the hidden h2 is plugged into it too and hears what m6 and m8 say to each other; only
-        # the Full Schema of a debug project draws its hub (name in red) and h2
+        # a cable: exactly two machines, each one sees the interface at the other end go down
+        'net6': {'mode': 'cable', 'color': 'orange'},
+        # a cable-hub: a hub drawn as a line between its two visible machines (exactly two); the
+        # hidden h2 is plugged into it too and hears what m6 and m8 say to each other; only the
+        # Full Schema of a debug project draws its hub (name in red) and h2
         'net7': {'mode': 'cable-hub'},
     }
 
@@ -135,7 +136,7 @@ class NetScheme(NetScheme0):
         "net3": {"gw2", "m4"},
         "net4": {"m1": 2, "m5": 0, "m6": 0},   # switch
         "net5": {"m7": 1, "m8": 1},             # managed switch
-        "net6": {"m5": 1, "m7": 0},             # cable-hub: m5 — m7
+        "net6": {"m5": 1, "m7": 0},             # cable: m5 — m7
         "net7": {"m6": 1, "m8": 0, "h2": 0},    # cable-hub: m6 — m8, h2 hidden
     }
 

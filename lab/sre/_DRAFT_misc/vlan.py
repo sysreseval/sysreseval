@@ -199,8 +199,8 @@ class NetScheme(NetScheme0):
                   'vlans': {m: [VLAN_ODD, VLAN_EVEN] for m in ('b1', 'b2', 'router', 'router2')}},
         'odd': {'mode': 'switch', 'color': 'mistyrose'},
         'even': {'mode': 'switch', 'color': 'lightcyan'},
-        'link1': {'mode': 'cable-hub'},
-        'link2': {'mode': 'cable-hub'},
+        'link1': {'mode': 'cable'},
+        'link2': {'mode': 'cable'},
     }
 
     def __init__(self, data, running_lab_name):

@@ -495,7 +495,7 @@ class NetScheme(NetScheme0):
         'wan': {'color': 'mistyrose', 'shape': 'cloud'},
         'office': {'color': 'wheat'},
         'dmz': {'color': 'lightgreen'},
-        'mgmt': {'mode': 'cable-hub', 'color': 'lightcyan'},
+        'mgmt': {'mode': 'cable', 'color': 'lightcyan'},
     }
     _topology = _TOPOLOGY
 

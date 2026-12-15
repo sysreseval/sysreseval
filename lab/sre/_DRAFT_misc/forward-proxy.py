@@ -267,7 +267,7 @@ class NetScheme(NetScheme0):
     }
     _network_specs = {
         "lan": {"color": "lightgreen"},
-        "guests": {"mode": "cable-hub", "color": "orange"},
+        "guests": {"mode": "cable", "color": "orange"},
         "wan": {"mode": "cable-hub", "color": "lightgrey"},
     }
     _topology = {

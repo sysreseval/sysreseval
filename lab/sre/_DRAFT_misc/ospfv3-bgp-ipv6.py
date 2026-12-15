@@ -334,9 +334,9 @@ def _machine_spec(machine: str) -> dict:
 
 class NetScheme(NetScheme0):
     _machine_specs = {m: _machine_spec(m) for m in MACHINES}
-    # a network that joins two machines the students see (and hidden ones) is drawn as a cable:
+    # a network that joins two machines is a cable (each end sees the other one go down):
     # all of them but o2_lan1b (one machine)
-    _network_specs = {net: {'mode': 'cable-hub'} for net in _TOPOLOGY if net != 'o2_lan1b'}
+    _network_specs = {net: {'mode': 'cable'} for net in _TOPOLOGY if net != 'o2_lan1b'}
 
     @property
     def _topology(self):

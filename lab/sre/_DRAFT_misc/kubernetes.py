@@ -205,7 +205,7 @@ class NetScheme(NetScheme0):
     }
     _network_specs = {
         'cluster': {'mode': 'switch', 'color': 'lightblue'},
-        'outside': {'mode': 'cable-hub', 'color': 'lightgrey'},
+        'outside': {'mode': 'cable', 'color': 'lightgrey'},
     }
     _topology = {
         'cluster': {'gw': 0, 'control': 0, 'worker1': 0, 'worker2': 0},

@@ -124,6 +124,9 @@ ROGUE_LAN = 'sec_lan2'              # part 8: where the intruder speaks, behind 
 # The probe has one interface per network it listens to, in this order (ethN = position).
 PROBE_NETS = [POISON_LINK, *PASSIVE_LANS, BACKUP_LINK, AUTH_LINK]
 PROBE_IFACES = {net: f"eth{n}" for n, net in enumerate(PROBE_NETS)}
+# the links that stay hubs: those the probe listens to, and the two the students cut on met_r1 in part 7,
+# where the backup route must wait for the RIP timeout
+HUB_LINKS = (*PROBE_NETS, 'met_l12', 'met_l14')
 HOST_IPV6_ID = 0x100
 TIMER_PRESETS = [(5, 15, 10), (6, 18, 12), (8, 24, 16)]              # update, timeout, garbage
 KEY_CHAIN = 'RIPKEYS'
@@ -326,14 +329,14 @@ class NetScheme(NetScheme0):
         'probe': {'hidden': True, 'allow_connection': False, 'ipv6': False},
         'intruder': {'hidden': True, 'allow_connection': False, 'ipv6': False},
     }
-    # a network that joins two machines the students see (and the hidden probe) is drawn as a cable:
-    # all of them but the networks of one machine
+    # a network that joins two machines is a cable (each end sees the other one go down): all of them but
+    # the networks of one machine.  HUB_LINKS are hubs drawn as cables
     _network_specs = {
-        **{net: {'mode': 'cable-hub'} for net in _TOPOLOGY if net not in (
+        **{net: {'mode': 'cable-hub' if net in HUB_LINKS else 'cable'} for net in _TOPOLOGY if net not in (
             'dis_lan2', 'ext_lan1', 'cvg_lan1', 'pas_lan2', 'pas_lan3', 'met_lan3', 'sec_lan1', 'sec_lan2',
             'ng_lan2')},
         BACKUP_LINK: {'mode': 'cable-hub', 'color': 'orange'},
-        WAN: {'mode': 'cable-hub', 'color': 'lightgrey'},
+        WAN: {'mode': 'cable', 'color': 'lightgrey'},
     }
     # Interface numbers must follow ROUTER_IFACES and PROBE_IFACES (ethN = position in the list).
     _topology = _TOPOLOGY

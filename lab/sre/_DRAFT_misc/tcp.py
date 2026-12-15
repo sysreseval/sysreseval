@@ -139,9 +139,9 @@ class NetScheme(NetScheme0):
         'sonde': {'hidden': True, 'allow_connection': False},
     }
     _network_specs = {
-        'a': {'mode': 'cable-hub', 'color': 'lightcyan'},
+        'a': {'mode': 'cable', 'color': 'lightcyan'},
         'b': {'mode': 'cable-hub', 'color': 'lightcyan'},
-        'c': {'mode': 'cable-hub', 'color': 'mistyrose'},
+        'c': {'mode': 'cable', 'color': 'mistyrose'},
         'd': {'mode': 'cable-hub', 'color': 'mistyrose'},
     }
 

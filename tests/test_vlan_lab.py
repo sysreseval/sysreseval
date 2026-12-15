@@ -335,7 +335,7 @@ def test_topology_and_machines(lab, data):
     assert trunk.mode == params.network_mode_managed and trunk.allow_connection
     assert set(trunk.vlans) == {'b1', 'b2', 'router', 'router2'} and all(v == [111, 222] for v in trunk.vlans.values())
     assert ns.get_network('odd').mode == 'switch' and ns.get_network('ext').mode == 'switch'
-    assert ns.get_network('link1').mode == params.network_mode_cable_hub    # a hub drawn as a cable
+    assert ns.get_network('link1').mode == params.network_mode_cable
     assert lab.allow_user_states and lab.export_kathara_project
     assert not getattr(lab, 'allow_save_restore', False)
 

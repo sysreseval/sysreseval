@@ -287,10 +287,10 @@ class NetScheme(NetScheme0):
     _topology = _FULL_TOPOLOGY
     _machine_specs = _FULL_SPECS
     _network_specs = {
-        'office': {'mode': 'cable-hub', 'color': 'lightyellow'},
-        'home': {'mode': 'cable-hub', 'color': 'lightyellow'},
+        'office': {'mode': 'cable', 'color': 'lightyellow'},
+        'home': {'mode': 'cable', 'color': 'lightyellow'},
         'datacenter': {'color': 'lightgreen'},
-        'isplan': {'mode': 'cable-hub', 'color': 'lightgreen'},
+        'isplan': {'mode': 'cable', 'color': 'lightgreen'},
     }
 
     def __init__(self, data, running_lab_name):

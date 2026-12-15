@@ -367,9 +367,9 @@ def _block_lines(lines: List[str], indent_unit: str = " ") -> List[str]:
 
 class NetScheme(NetScheme0):
     _machine_specs = {m: _machine_spec(m) for m in MACHINES}
-    # a network that joins two machines the students see (and hidden ones) is drawn as a cable:
+    # a network that joins two machines is a cable (each end sees the other one go down):
     # all of them but stat_mgmt and edge_lan2 (one machine)
-    _network_specs = {net: {'mode': 'cable-hub'} for net in _TOPOLOGY if net not in ('stat_mgmt', 'edge_lan2')}
+    _network_specs = {net: {'mode': 'cable'} for net in _TOPOLOGY if net not in ('stat_mgmt', 'edge_lan2')}
     _topology = _TOPOLOGY
 
     def __init__(self, data, running_lab_name):

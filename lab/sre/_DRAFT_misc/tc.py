@@ -158,10 +158,10 @@ class NetScheme(NetScheme0):
     _machine_specs = _FULL_SPECS
     _network_specs = {
         'netA': {'color': 'lightyellow'},
-        'netS1': {'mode': 'cable-hub', 'color': 'lightgreen'},
+        'netS1': {'mode': 'cable', 'color': 'lightgreen'},
         'netS2a': {'color': 'lightgreen'},
         'netS2b': {'color': 'lightgreen'},
-        'netB': {'mode': 'cable-hub', 'color': 'lightyellow'},
+        'netB': {'mode': 'cable', 'color': 'lightyellow'},
     }
 
     def __init__(self, data, running_lab_name):

@@ -274,9 +274,9 @@ class NetScheme(NetScheme0):
     }
     _network_specs = {
         'lan': {'color': 'lightyellow'},
-        'port1': {'mode': 'cable-hub'},
-        'port2': {'mode': 'cable-hub'},
-        'port3': {'mode': 'cable-hub'},
+        'port1': {'mode': 'cable'},
+        'port2': {'mode': 'cable'},
+        'port3': {'mode': 'cable'},
     }
 
     @property

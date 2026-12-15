@@ -177,7 +177,7 @@ class NetScheme(NetScheme0):
     _network_specs = {
         "lan": {"mode": "cable-hub", "color": "lightgreen"},
         "wan": {"mode": "cable-hub", "color": "lightblue"},
-        "mgmt": {"mode": "cable-hub", "color": "lightyellow"},
+        "mgmt": {"mode": "cable", "color": "lightyellow"},
     }
     _topology = {
         "lan": {"router": 0, "pc": 0, "gen": 0},

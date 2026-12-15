@@ -231,15 +231,15 @@ class NetScheme(NetScheme0):
     _topology = _TOPOLOGY
     _machine_specs = _SPECS
     _network_specs = {
-        'lan1': {'mode': 'cable-hub', 'color': 'lightyellow'},
+        'lan1': {'mode': 'cable', 'color': 'lightyellow'},
         'core1': {'shape': 'cloud'},        # what lies behind the gateway is unknown to the student
-        'lan2': {'mode': 'cable-hub', 'color': 'lightyellow'},
+        'lan2': {'mode': 'cable', 'color': 'lightyellow'},
         'core2': {'shape': 'cloud'},
-        'lan3': {'mode': 'cable-hub', 'color': 'lightyellow'},
-        'l12': {'mode': 'cable-hub', 'color': 'lightblue'},
-        'l23': {'mode': 'cable-hub', 'color': 'lightblue'},
-        'l31': {'mode': 'cable-hub', 'color': 'lightblue'},
-        'lan4': {'mode': 'cable-hub', 'color': 'lightgrey'},
+        'lan3': {'mode': 'cable', 'color': 'lightyellow'},
+        'l12': {'mode': 'cable', 'color': 'lightblue'},
+        'l23': {'mode': 'cable', 'color': 'lightblue'},
+        'l31': {'mode': 'cable', 'color': 'lightblue'},
+        'lan4': {'mode': 'cable', 'color': 'lightgrey'},
     }
 
     def __init__(self, data, running_lab_name):

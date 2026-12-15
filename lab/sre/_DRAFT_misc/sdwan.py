@@ -252,8 +252,9 @@ class NetScheme(NetScheme0):
         **{e: {**ROUTER, "color": "lightblue"} for e in EDGES},
         **{p: {"color": "lightgreen"} for p in PCS},
     }
-    # every network but dc_lan (the data centre) joins two machines the students see: drawn as a cable
-    _network_specs = {net: {**({} if net == "dc_lan" else {"mode": "cable-hub"}),
+    # every network but dc_lan (the data centre) joins two machines: a cable, except mpls2, a hub drawn as
+    # one: the state mpls_cut_edge2 cuts it in the operator's router, and the edge must not see it at once
+    _network_specs = {net: {**({} if net == "dc_lan" else {"mode": "cable-hub" if net == "mpls2" else "cable"}),
                             "color": ("orange" if net.startswith("mpls") else "lightblue" if net.startswith("inet")
                                       else "lightgreen")} for net in _make_topology()}
     _topology = _make_topology()

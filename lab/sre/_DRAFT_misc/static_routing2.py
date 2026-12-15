@@ -148,6 +148,7 @@ HOST_PART = {
     ('bfd_r1', 'bfd_c1'): 1, ('bfd_r2', 'bfd_c2'): 2, ('bfd_r1', 'bfd_b12'): 1, ('bfd_r2', 'bfd_b12'): 2,
 }
 CARRIERS = ('bak_carrier', 'bfd_carrier')
+CARRIER_LINKS = ('bak_c1', 'bak_c2', 'bfd_c1', 'bfd_c2')
 ROUTERS = ('lpm_r1', 'lpm_a', 'lpm_b', 'sum_r1', 'sum_r2', 'sum_r3', 'null_r1', 'null_r2', 'p2p_r1', 'p2p_r2',
            'p2p_r3', 'lan_r1', 'lan_r2', 'src_r1', 'src_r2', 'bak_r1', 'bak_r2', 'fix_r1', 'fix_r2', 'fix_r3',
            'bfd_r1', 'bfd_r2')
@@ -482,13 +483,15 @@ def _interfaces_file(plan: Plan, machine: str, gateway=None, routes=None) -> str
 
 class NetScheme(NetScheme0):
     _machine_specs = _MACHINE_SPECS
-    # a network that joins two machines the students see is drawn as a cable: all of them but lpm_far,
-    # lan_lan (more machines), src_lan (one) and the networks of the hidden copy
+    # a network that joins two machines is a cable (each end sees the other one go down): all of them but
+    # lpm_far, lan_lan (more machines), src_lan (one) and the networks of the hidden copy.  The links of the
+    # two carriers are hubs drawn as cables: a cut there stands for a failure beyond the router's own link,
+    # which the router must not see
     _network_specs = {
-        **{net: {'mode': 'cable-hub'} for net in _TOPOLOGY
+        **{net: {'mode': 'cable-hub' if net in CARRIER_LINKS else 'cable'} for net in _TOPOLOGY
            if net not in ('lpm_far', 'lan_lan', 'src_lan') and not net.endswith('_h')},
-        'bak_b12': {'mode': 'cable-hub', 'color': 'orange'},
-        'bfd_b12': {'mode': 'cable-hub', 'color': 'orange'},
+        'bak_b12': {'mode': 'cable', 'color': 'orange'},
+        'bfd_b12': {'mode': 'cable', 'color': 'orange'},
     }
     # Interface numbers follow IFACES (ethN = position in the list), the hidden copy the same.
     _topology = _TOPOLOGY

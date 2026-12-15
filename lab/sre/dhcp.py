@@ -237,7 +237,7 @@ class NetScheme(NetScheme0):
         "lan0": {"color": "lightgrey"},
         "lan1": {"color": "lightyellow"},
         "lan2": {"color": "lightyellow"},
-        "lan3": {"mode": "cable-hub", "color": "lightgrey"},
+        "lan3": {"mode": "cable", "color": "lightgrey"},
     }
 
     @property

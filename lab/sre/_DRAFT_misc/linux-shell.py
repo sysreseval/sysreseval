@@ -545,7 +545,7 @@ class NetScheme(NetScheme0):
         "explore": {"image": IMAGE, "color": "lightyellow"},
         "workbench": {"image": IMAGE, "color": "lightgreen"},
     }
-    _network_specs = {"lan": {"mode": "cable-hub", "color": "lightyellow"}}
+    _network_specs = {"lan": {"mode": "cable", "color": "lightyellow"}}
     _topology = {"lan": {"explore": 0, "workbench": 0}}
 
     def __init__(self, data, running_lab_name):

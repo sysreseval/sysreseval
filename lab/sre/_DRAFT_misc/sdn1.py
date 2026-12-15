@@ -253,8 +253,8 @@ class NetScheme(NetScheme0):
         "guest5": {"color": "lightgrey"},
         "srv5": {"color": "lightgrey"},
     }
-    # every link but ctrl5 (the controller and two switches) joins two machines: drawn as a cable
-    _network_specs = {net: {**({} if net == "ctrl5" else {"mode": "cable-hub"}),
+    # every link but ctrl5 (the controller and two switches) joins two machines: a cable
+    _network_specs = {net: {**({} if net == "ctrl5" else {"mode": "cable"}),
                             "color": "orange" if net.startswith(("ctrl", "mgmt")) else "lightgrey"}
                       for net in _LINKS}
 

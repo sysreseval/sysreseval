@@ -429,10 +429,10 @@ def test_data_and_topology(lab, data, tmp_pub_dir):
     assert {net: members['r6'] for net, members in lab._TOPOLOGY.items() if 'r6' in members} == \
         {'blue_a': 0, 'blue_b': 1, 'red_a': 2, 'red_b': 3, 'mgmt': 4}
     # the access networks and the core are switches; the LANs, each between its router and one
-    # machine, are hubs drawn as cables
+    # machine, are cables
     modes = {net: spec.get('mode') for net, spec in lab.NetScheme._network_specs.items()}
     assert {net for net, mode in modes.items() if mode == 'switch'} == {'core', 'acc1', 'acc2'}
-    assert set(modes.values()) == {'switch', params.network_mode_cable_hub}
+    assert set(modes.values()) == {'switch', params.network_mode_cable}
     # the Internet is visibly not private; the LANs are private and distinct
     public = [data.nets.core, data.nets.acc1, data.nets.acc2, data.nets.svc]
     assert all(net.subnet_of(lab.INTERNET_RANGE) and net.prefixlen == 24 for net in public)

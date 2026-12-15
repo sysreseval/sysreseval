@@ -279,6 +279,8 @@ class NetScheme(NetScheme0):
         'fix_sw': {**MACHINE, 'color': 'lightyellow'},
         'fix_pc': {**MACHINE, 'color': 'lightgrey'},
     }
+    # the links are hubs drawn as cables, not cables: the course, a question and the silent cut of part 2
+    # rely on a link that never loses its carrier at the other end
     _network_specs = {
         **{n: {'color': 'lavender'} for n in _TOPOLOGY if n.startswith('lldp_')},
         **{n: {'mode': 'cable-hub', 'color': 'lightcyan'} for n in _TOPOLOGY if n.startswith('ab_')},

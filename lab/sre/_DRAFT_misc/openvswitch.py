@@ -239,7 +239,7 @@ class NetScheme(NetScheme0):
         **{h: {"color": _TENANT_COLORS.get(h, "lightgreen")} for h in HOSTS},
         "ids5": {"color": "khaki"},
     }
-    _network_specs = {net: {"mode": "cable-hub", "color": "orange" if net.startswith("under") else "lightgrey"}
+    _network_specs = {net: {"mode": "cable", "color": "orange" if net.startswith("under") else "lightgrey"}
                       for net in _LINKS}
 
     @property

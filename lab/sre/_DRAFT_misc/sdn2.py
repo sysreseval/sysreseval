@@ -326,7 +326,7 @@ class NetScheme(NetScheme0):
         "h51": {"color": "lightgreen"},
         "h52": {"color": "lightgreen"},
     }
-    _network_specs = {net: {"mode": "cable-hub", "color": "orange" if net.startswith("ctrl") else "lightgrey"}
+    _network_specs = {net: {"mode": "cable", "color": "orange" if net.startswith("ctrl") else "lightgrey"}
                       for net in _LINKS}
 
     @property

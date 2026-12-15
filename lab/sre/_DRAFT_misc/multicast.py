@@ -387,9 +387,9 @@ def _machine_spec(machine: str) -> dict:
 
 class NetScheme(NetScheme0):
     _machine_specs = {m: _machine_spec(m) for m in list(ROUTER_IFACES) + [SWITCH] + list(HOSTS)}
-    # a network that joins two machines the students see (and hidden ones) is drawn as a cable:
+    # a network that joins two machines is a cable (each end sees the other one go down):
     # all of them but igmp_lan (four machines)
-    _network_specs = {net: {'mode': 'cable-hub'} for net in _TOPOLOGY if net != 'igmp_lan'}
+    _network_specs = {net: {'mode': 'cable'} for net in _TOPOLOGY if net != 'igmp_lan'}
     # Interface numbers must follow ROUTER_IFACES (ethN = position in the list).
     _topology = _TOPOLOGY
 

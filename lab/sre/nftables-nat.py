@@ -200,7 +200,7 @@ class Data(Data0):
 class NetScheme(NetScheme0):
     _topology = _FULL_TOPOLOGY
     _machine_specs = _FULL_SPECS
-    _network_specs = {'lan1': {'mode': 'cable-hub'}, 'lan6': {'mode': 'cable-hub'}}
+    _network_specs = {'lan1': {'mode': 'cable'}, 'lan6': {'mode': 'cable'}}
 
     def __init__(self, data, running_lab_name):
         super().__init__(data=data, running_lab_name=running_lab_name)

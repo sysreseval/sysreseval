@@ -209,12 +209,12 @@ class NetScheme(NetScheme0):
         "core": {"mode": "switch", "color": "lightgrey"},
         "acc1": {"mode": "switch", "color": "lightgrey"},
         "acc2": {"mode": "switch", "color": "lightgrey"},
-        **{lan: {"mode": "cable-hub", "color": "lightyellow"} for lan in LAN_HOST},
-        "blue_a": {"mode": "cable-hub", "color": "lightskyblue"},
-        "blue_b": {"mode": "cable-hub", "color": "lightskyblue"},
-        "red_a": {"mode": "cable-hub", "color": "lightpink"},
-        "red_b": {"mode": "cable-hub", "color": "lightpink"},
-        "mgmt": {"mode": "cable-hub", "color": "lightyellow"},
+        **{lan: {"mode": "cable", "color": "lightyellow"} for lan in LAN_HOST},
+        "blue_a": {"mode": "cable", "color": "lightskyblue"},
+        "blue_b": {"mode": "cable", "color": "lightskyblue"},
+        "red_a": {"mode": "cable", "color": "lightpink"},
+        "red_b": {"mode": "cable", "color": "lightpink"},
+        "mgmt": {"mode": "cable", "color": "lightyellow"},
     }
 
     def __init__(self, data, running_lab_name):
