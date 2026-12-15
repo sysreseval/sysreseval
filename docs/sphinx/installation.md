@@ -838,7 +838,7 @@ A lab may give each network a type of switch (`'mode': 'hub'`, `'switch'` or `'m
 make network-plugin      # as root or a member of the docker group
 ```
 
-The target installs the plugin **in place of the stock one** and enables it. It first tries the published build, `sysreseval/katharanp_vde:<arch>` on Docker Hub (`NETWORK_PLUGIN_IMAGE`), downloaded under the name Kathara uses; when that one is not available, or with `BUILD=1`, it clones the fork into `build/` and builds the plugin for the architecture of the host (a few minutes; needs `git`, `python3` and Docker with `buildx`). It does nothing when the installed plugin already knows the switch types (`FORCE=1` installs it again) and refuses to run while a Kathara network exists: stop the running projects first (`sre wipe`). The plugin belongs to Docker, not to the SRE tree: it is installed once per host and stays when SRE is reinstalled. `scripts/install.sh` offers to run the target.
+The target installs the plugin **in place of the stock one** and enables it. It first tries the published build, `sysreseval/katharanp_vde:<arch>` on Docker Hub (`NETWORK_PLUGIN_IMAGE`), downloaded by its digest (written in `scripts/network-plugin.sh`) under the name Kathara uses, so that a registry mirror that still has an older build for the tag cannot give it; another `NETWORK_PLUGIN_IMAGE` is taken by its tag. When that one is not available, or with `BUILD=1`, it clones the fork into `build/` and builds the plugin for the architecture of the host (a few minutes; needs `git`, `python3` and Docker with `buildx`). It does nothing when the installed plugin already knows the switch types (`FORCE=1` installs it again) and refuses to run while a Kathara network exists: stop the running projects first (`sre wipe`). The plugin belongs to Docker, not to the SRE tree: it is installed once per host and stays when SRE is reinstalled. `scripts/install.sh` offers to run the target.
 
 To publish a build (maintainers), from a clone of the fork on a host of the wanted architecture, in a terminal, after `docker login` with an account allowed to push to the organisation:
 
@@ -846,6 +846,8 @@ To publish a build (maintainers), from a clone of the fork on a host of the want
 cd NetworkPlugin/vde
 make push_amd64 PLUGIN_NAME=sysreseval/katharanp_vde     # builds sysreseval/katharanp_vde:amd64 and pushes it
 ```
+
+Then write the digest of the new build in `scripts/network-plugin.sh` (`DIGEST_AMD64`, `DIGEST_ARM64`) and, for amd64, in `scripts/etc/kvm-guest/sre-kvm-provision`: until then the hosts go on installing the former one. Docker Hub shows it on the page of the tag. On a host that has the former plugin, `make network-plugin FORCE=1` installs the new one; `make kvm-image` builds the image of the virtual machine again by itself, since one of its files changed.
 
 A plugin that knows the switch types says so in its settings:
 

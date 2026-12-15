@@ -239,6 +239,52 @@ class TestFiles:
         assert 'ProxyPreserveHost On' in (ROOT / 'scripts/etc/sre-web-apache.conf').read_text()
 
 
+class TestNetworkPlugin:
+    """The published network plugin is asked for by its digest: for the tag, the registry mirror of a
+    site gave the former build after a new one was published, and the script said it was installed."""
+    SCRIPT = ROOT / 'scripts' / 'network-plugin.sh'
+    DIGESTS = dict(re.findall(r'^DIGEST_(AMD64|ARM64)=(sha256:[0-9a-f]{64})$', SCRIPT.read_text(), re.M))
+
+    def _installed(self, tmp_path, machine, **environment):
+        """What the script asks Docker to install on a *machine*, with a Docker that accepts everything."""
+        programs = tmp_path / 'bin'
+        programs.mkdir()
+        log = tmp_path / 'docker.log'
+        for name, text in (('uname', f'echo {machine}'),
+                           ('docker', f'echo "$*" >> {shlex.quote(str(log))}\n'
+                                      '[ "$1 $2" != "plugin inspect" ] || echo "[KATHARA_SWITCH_MODES=hub,switch,managed]"')):
+            (programs / name).write_text(f'#!/bin/sh\n{text}\n')
+            (programs / name).chmod(0o755)
+        kept = {name: value for name, value in os.environ.items() if not name.startswith('NETWORK_PLUGIN_')}
+        result = subprocess.run(['bash', str(self.SCRIPT)], capture_output=True, text=True,
+                                env={**kept, 'PATH': f"{programs}:{os.environ['PATH']}", 'FORCE': '1', 'BUILD': '', **environment})
+        assert result.returncode == 0, result.stderr
+        installs = [line for line in log.read_text().splitlines() if line.startswith('plugin install ')]
+        assert len(installs) == 1 and f'installed from {installs[0].split()[-1]}:' in result.stdout
+        return installs[0]
+
+    @pytest.mark.parametrize('machine, arch', [('x86_64', 'amd64'), ('aarch64', 'arm64'), ('arm64', 'arm64')])
+    def test_the_published_plugin_is_installed_by_its_digest(self, tmp_path, machine, arch):
+        assert self._installed(tmp_path, machine) == (
+            f'plugin install --grant-all-permissions --alias kathara/katharanp_vde:{arch} '
+            f'sysreseval/katharanp_vde@{self.DIGESTS[arch.upper()]}')
+
+    def test_the_makefile_names_the_published_image(self, tmp_path):
+        """It always passes NETWORK_PLUGIN_IMAGE: another name than the script's would be taken by its tag."""
+        image = re.search(r'^NETWORK_PLUGIN_IMAGE \?= (\S+)$', (ROOT / 'Makefile').read_text(), re.M).group(1)
+        assert self._installed(tmp_path, 'x86_64', NETWORK_PLUGIN_IMAGE=image).endswith('@' + self.DIGESTS['AMD64'])
+
+    def test_another_image_is_taken_by_its_tag(self, tmp_path):
+        assert self._installed(tmp_path, 'x86_64', NETWORK_PLUGIN_IMAGE='example/plugin').endswith(' example/plugin:amd64')
+
+    def test_each_architecture_has_its_own_digest(self):
+        assert len(set(self.DIGESTS.values())) == 2
+
+    def test_the_virtual_machine_gets_the_same_plugin(self):
+        provision = (ROOT / 'scripts/etc/kvm-guest/sre-kvm-provision').read_text()
+        assert re.findall(r'sysreseval/katharanp_vde\S*', provision) == [f"sysreseval/katharanp_vde@{self.DIGESTS['AMD64']}"]
+
+
 class TestVirtualMachineOfTheKvmEngine:
     """The kathara-kvm engine on a host: three scripts of a checkout (not packaged yet) and the
     files put in the image of its virtual machine.  What they do is checked on a real host

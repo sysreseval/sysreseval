@@ -115,7 +115,8 @@ fonts:
 	echo "DejaVu fonts installed in $(FONT_DIR)"
 
 # Install the network plugin that knows the switch types (run as root or as a member of the
-# docker group): downloaded from $(NETWORK_PLUGIN_IMAGE) when it is published there, built from the
+# docker group): downloaded from $(NETWORK_PLUGIN_IMAGE) when it is published there (by the digest
+# written in the script, by its tag for another NETWORK_PLUGIN_IMAGE), built from the
 # sources otherwise or with BUILD=1 (needs docker with buildx, git and python3).  Does nothing
 # when the installed plugin already has the switch types (FORCE=1 installs it again); refuses
 # while a Kathara network exists, since the stock plugin is removed first.
