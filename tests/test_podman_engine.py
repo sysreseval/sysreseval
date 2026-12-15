@@ -2514,6 +2514,10 @@ class TestImages:
         assert engine.store_is_up() is True
         assert engine.run.commands == []
 
+    def test_where_the_store_is(self, engine, monkeypatch):
+        monkeypatch.setattr(params, 'podman_dir', '/the/store')
+        assert engine.store_directory() == '/the/store' and engine.run.commands == []
+
     def test_a_host_where_podman_cannot_run_holds_no_image(self, engine, monkeypatch):
         def refuses(arguments, **kwargs):
             raise EngineError("cannot make the user namespace of Podman for sre: no user manager")

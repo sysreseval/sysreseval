@@ -218,8 +218,10 @@ FORM_SIZE = [640, 480]
 SWITCH_PROMPT = 'switch> '
 SHELL_PROMPT = 'mock$ '
 STUB_IMAGE = params.default_docker_image
-#: the first character of an image of MOCK_PRELOAD_IMAGES whose pull fails
+#: the first character of an image of MOCK_PRELOAD_IMAGES whose pull fails, or that is not
+#: loaded for lack of free space (--min-free-space)
 PRELOAD_FAILING_MARK = '!'
+PRELOAD_NO_SPACE_MARK = '~'
 EVAL_PART_TITLE = 'Routing'
 
 MOCK_FAILURE_MESSAGE = "mock failure"
@@ -1153,7 +1155,8 @@ class Mock:
             if not os.path.exists(path):
                 error_quit(f"'{path}' does not exist")
         names = json.loads(self.env.get(ENV_PRELOAD_IMAGES) or 'null') or [STUB_IMAGE]
-        images = [(name.removeprefix(PRELOAD_FAILING_MARK), name.startswith(PRELOAD_FAILING_MARK)) for name in names]
+        marks = PRELOAD_FAILING_MARK + PRELOAD_NO_SPACE_MARK
+        images = [(name.lstrip(marks), name[:1] if name[:1] in marks else '') for name in names]
         print(f"Found {len(images)} image(s) across {len(args.paths)} file(s):")
         for image, _ in images:
             print(f"  {image}")
@@ -1168,7 +1171,12 @@ class Mock:
             print(f"  pulling {image} …", flush=True)
             if delay > 0:
                 time.sleep(delay)
-            if failing:
+            if failing == PRELOAD_NO_SPACE_MARK:
+                errors += 1
+                print(f"  ERROR {image}: not downloaded: 1 GiB free on /, 10 GiB asked", file=sys.stderr, flush=True)
+                if args.progress:
+                    emit({"phase": "preload", "status": "error", "image": image, "reason": "space"})
+            elif failing:
                 errors += 1
                 print(f"  ERROR pulling {image}:\nmanifest unknown", file=sys.stderr, flush=True)
                 if args.progress:
@@ -1268,6 +1276,7 @@ def build_parser() -> argparse.ArgumentParser:
     parser_preload.add_argument('--engine', action='append', default=None, choices=params.container_engines)
     parser_preload.add_argument('--from-other-stores', action='store_true', dest='from_other_stores')
     parser_preload.add_argument('--uid-ranges', type=int, default=0, dest='uid_ranges')
+    parser_preload.add_argument('--min-free-space', type=int, default=0, dest='min_free_space')
     parser_preload.add_argument('paths', nargs='+', metavar='file_or_dir')
     return parser
 

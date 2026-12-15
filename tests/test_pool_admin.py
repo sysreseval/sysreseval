@@ -206,7 +206,8 @@ class TestAdminApi:
                 row = await pool_row(h, lambda r: r['preload'] != 'running')
                 assert (row['preload'], row['preload_current'], row['preload_error']) == ('done', 2, '')
                 calls = [json.loads(line) for line in log.read_text().splitlines()]
-                assert [c['argv'] for c in calls] == [['preload-images', '--progress', '--', str(tmp_path)]]
+                assert [c['argv'] for c in calls] == [['preload-images', '--progress', f'--min-free-space={10 << 30}', '--',
+                                                      str(tmp_path)]]
                 assert calls[0]['user_mode'] is False and calls[0]['env']['LOGNAME'] == 'root'
                 resp = await h.client.post('/api/pool/hosts/down/preload', headers=auth(ADMIN))
                 assert resp.status == 409 and 'not reachable' in (await resp.json())['error']

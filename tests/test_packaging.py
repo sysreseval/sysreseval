@@ -483,11 +483,14 @@ class TestVirtualMachineOfTheKvmEngine:
     def test_the_files_of_the_guest(self):
         shipped = sorted(path.name for path in self.GUEST.iterdir())
         assert shipped == ['sre-kvm-api.service', 'sre-kvm-boot', 'sre-kvm-boot.service', 'sre-kvm-clean',
-                           'sre-kvm-clean.service', 'sre-kvm-display.service', 'sre-kvm-memory',
+                           'sre-kvm-clean.service', 'sre-kvm-clock', 'sre-kvm-clock.service',
+                           'sre-kvm-display.service', 'sre-kvm-memory',
                            'sre-kvm-memory.service', 'sre-kvm-ports.service', 'sre-kvm-provision']
         for name in shipped:        # each one checked, and put in the image, by the build
             assert name in self.BUILD.split('# ---- is there anything to do?')[0], name
             assert name in self.BUILD.split("echo 'write_files:'")[1], name
+            if not name.endswith('.service'):       # (its name is also in the one of its unit)
+                assert f'put "$GUEST/{name}" /usr/local/sbin/{name} 0755\n' in self.BUILD, name
         provision = (self.GUEST / 'sre-kvm-provision').read_text()
         for unit in (name for name in shipped if name.endswith('.service')):
             assert unit in provision, f"{unit} is not enabled in the image"
@@ -501,6 +504,14 @@ class TestVirtualMachineOfTheKvmEngine:
         boot = (self.GUEST / 'sre-kvm-boot.service').read_text()
         before = re.search(r'^Before=(.*)$', boot, re.M).group(1).split()
         assert before == ['docker.service', 'containerd.service']
+
+    def test_the_clock_of_the_guest_is_right_before_the_host_is_served(self):
+        unit = (self.GUEST / 'sre-kvm-clock.service').read_text()
+        assert 'sre-kvm-api.service' in re.search(r'^Before=(.*)$', unit, re.M).group(1).split()
+        runs = re.findall(r'^(ExecStart(?:Pre)?)=(.*)$', unit, re.M)
+        assert runs == [('ExecStartPre', '-/sbin/modprobe ptp_kvm'),
+                        ('ExecStartPre', '-/usr/bin/python3 /usr/local/sbin/sre-kvm-clock --once'),
+                        ('ExecStart', '/usr/bin/python3 -u /usr/local/sbin/sre-kvm-clock')]
 
     def test_the_guest_is_told_the_same_things_by_both_sides(self):
         """The configuration disk the set-up writes and the boot script that reads it."""

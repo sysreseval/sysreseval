@@ -278,6 +278,7 @@ The course of a lab and its question texts may hold the plain-text markers of `S
 `sre start` emits JSON lines to **stderr** so the GUI can render progress:
 
 ```json
+{"phase": "pull",   "status": "search",   "image": "sysreseval/base13:1.34"}
 {"phase": "pull",   "status": "start",    "image": "sysreseval/base13:1.34"}
 {"phase": "pull",   "status": "progress", "image": "sysreseval/base13:1.34", "percent": 42}
 {"phase": "pull",   "status": "end",      "image": "sysreseval/base13:1.34"}
@@ -285,6 +286,8 @@ The course of a lab and its question texts may hold the plain-text markers of `S
 {"phase": "deploy", "status": "progress", "current": 1, "total": 3}
 {"phase": "deploy", "status": "end",      "total": 3}
 ```
+
+`search`: with `images_from_other_stores`, an image the store of the project's engine lacks is being looked for in the other stores of the host (no engine is named: a student reads these lines). A reader ignores a phase or a status it does not know.
 
 ## Security model
 

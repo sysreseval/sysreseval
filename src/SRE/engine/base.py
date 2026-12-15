@@ -277,8 +277,10 @@ class Engine(ABC):
 
     @abstractmethod
     def has_image(self, image: str) -> bool:
-        """Whether the store of the engine holds *image*.  False too when the store cannot be
-        asked (the programs of the engine are not there, the caller may not reach it)."""
+        """Whether the store of the engine holds *image*.  A store that cannot be asked (the
+        programs of the engine are not there, the caller may not reach it, its virtual machine
+        does not answer) holds nothing: False, or an :class:`EngineError` that says why from an
+        engine whose questions may take long, so that the caller does not ask it again."""
 
     #: Whether :meth:`prepare_uid_ranges` has something to do with this engine.
     prepares_uid_ranges = False
@@ -293,8 +295,14 @@ class Engine(ABC):
     def store_is_up(self) -> bool:
         """Whether the store of the engine can be asked now without anything being started for
         it.  True for an engine whose store is on the host itself; an engine whose store is
-        behind something that a question would start (a virtual machine) says whether that runs."""
+        behind something that a question would start (a virtual machine) says whether that runs
+        and answers, in a few seconds at most.  An :class:`EngineError` may say why it does not."""
         return True
+
+    def store_directory(self) -> str | None:
+        """The directory of this host whose file system fills up when the store of the engine
+        gets an image (it need not exist yet); None when it is not known."""
+        return None
 
     @abstractmethod
     def open_image_archive(self, image: str, errors):

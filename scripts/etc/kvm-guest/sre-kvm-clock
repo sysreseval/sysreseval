@@ -1,0 +1,122 @@
+#!/usr/bin/python3
+"""In the virtual machine of the kathara-kvm engine of SRE (sre-kvm-clock.service): the clock of
+the guest kept at the one of its host.
+
+A guest starts with the time of its hardware clock, which counts in seconds, so up to one second
+late; and a machine paused by its host (QEMU does it when the disk of the host is full) goes on
+with the time it had when it was paused, minutes or hours late.  The time servers of Debian would
+correct both, but a site seldom lets its hosts reach them.  The files SRE puts in the machines of
+the labs carry the time of the host: in a guest that is late they are in the future, and what
+compares two dates (a service started after its configuration was written, a certificate, a
+build) is wrong.
+
+The kernel shows the clock of the host as a device (the module ptp_kvm), read here every TICK
+seconds.  A difference of STEP or more is corrected at once, a smaller one above SLEW little by
+little, time never going back.  Without that device (a host whose own clock source does not allow
+it) this program ends, and the time servers are left as the only source, as without it.
+
+--once: correct the clock and end (before Docker serves the host)."""
+import argparse
+import ctypes
+import glob
+import os
+import subprocess
+import sys
+import time
+
+TICK = 1.0          # seconds between two readings
+STEP = 0.1          # seconds: from this difference on, the clock is set
+SLEW = 0.001        # seconds: under this difference, nothing is done
+READINGS = 5        # the reading taken in the shortest time is the one kept
+CLOCK_NAME = 'KVM virtual PTP'
+#: what would correct the same clock from another source
+TIME_SERVERS = 'systemd-timesyncd.service'
+
+
+class Timeval(ctypes.Structure):
+    _fields_ = [('tv_sec', ctypes.c_long), ('tv_usec', ctypes.c_long)]
+
+
+def host_device(sys_ptp='/sys/class/ptp', dev='/dev'):
+    """The device that shows the clock of the host, None when the kernel has none."""
+    for directory in sorted(glob.glob(os.path.join(sys_ptp, 'ptp*'))):
+        try:
+            with open(os.path.join(directory, 'clock_name'), encoding='ascii') as f:
+                name = f.read().strip()
+        except OSError:
+            continue
+        if name == CLOCK_NAME:
+            return os.path.join(dev, os.path.basename(directory))
+    return None
+
+
+def clock_of(fd):
+    """The clock the kernel gives to an open clock device (FD_TO_CLOCKID of its headers)."""
+    return (~fd << 3) | 3
+
+
+def slew(seconds):
+    """Have the kernel correct the clock by *seconds* little by little (0.5 ms per second)."""
+    microseconds = round(seconds * 1e6)
+    delta = Timeval(microseconds // 1_000_000, microseconds % 1_000_000)
+    libc = ctypes.CDLL(None, use_errno=True)
+    if libc.adjtime(ctypes.byref(delta), None) != 0:
+        raise OSError(ctypes.get_errno(), 'adjtime')
+
+
+class Clock:
+    """The clock of the guest beside *host*, a function giving the time of the host.  The
+    functions that read and correct the guest's are injectable for the tests."""
+
+    def __init__(self, host, *, now=time.time, tick=time.monotonic, step=None, slew=slew, say=None):
+        self.host = host
+        self.now = now
+        self.tick = tick
+        self.step = step or (lambda seconds: time.clock_settime(time.CLOCK_REALTIME, seconds))
+        self.slew = slew
+        self.say = say or (lambda line: print(f"sre-kvm-clock: {line}", flush=True))
+
+    def late(self):
+        """How late the guest is, in seconds (negative: ahead of its host)."""
+        best = None
+        for _ in range(READINGS):
+            before = self.tick()
+            guest = self.now()
+            host = self.host()
+            took = self.tick() - before
+            if best is None or took < best[0]:
+                best = (took, host - guest)
+        return best[1]
+
+    def correct(self):
+        """One reading, and what it asks for."""
+        late = self.late()
+        if abs(late) >= STEP:
+            self.step(self.now() + late)
+            self.say(f"the clock was {abs(late):.1f} s {'late' if late > 0 else 'ahead'}: set to the one of the host")
+        elif abs(late) >= SLEW:
+            self.slew(late)
+
+
+def main(argv=None):
+    parser = argparse.ArgumentParser(description="Keep the clock of this virtual machine at the one of its host.")
+    parser.add_argument('--once', action='store_true', help="correct it and end")
+    args = parser.parse_args(argv)
+    device = host_device()
+    if device is None:
+        print("sre-kvm-clock: the kernel does not show the clock of the host: the time servers alone correct this one",
+              flush=True)
+        return 0
+    fd = os.open(device, os.O_RDONLY)
+    clock = Clock(lambda: time.clock_gettime(clock_of(fd)))
+    if args.once:
+        clock.correct()
+        return 0
+    subprocess.run(['systemctl', 'stop', TIME_SERVERS], check=False)
+    while True:
+        clock.correct()
+        time.sleep(TICK)
+
+
+if __name__ == '__main__':
+    sys.exit(main())

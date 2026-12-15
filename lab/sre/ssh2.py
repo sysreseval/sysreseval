@@ -141,8 +141,12 @@ MIN_CONTROL_PERSIST = 600
 SYSTEMCTL_QUIET = ">/dev/null 2>&1"
 # what `systemctl reload ssh` does (ExecReload of ssh.service), without waiting on the systemctl of the image:
 # SIGHUP makes sshd execute itself again with the new configuration and host certificates (1 s),
-# where a restart waits for the readiness notification of sshd (7 s, sometimes 90 s seen live)
-RELOAD_SSHD = ('if [ -f /run/sshd.pid ] && kill -0 "$(cat /run/sshd.pid)" 2>/dev/null; '
+# where a restart waits for the readiness notification of sshd (7 s, sometimes 90 s seen live).
+# The files of a state carry the time of the host: they are dated again by the machine, whose clock
+# may be late (the virtual machine of the kathara-kvm engine), since the grader compares them with
+# the start of sshd (`stale` of get_sshd_config())
+RELOAD_SSHD = ('touch -c /etc/ssh/sshd_config.d/*.conf; '
+               'if [ -f /run/sshd.pid ] && kill -0 "$(cat /run/sshd.pid)" 2>/dev/null; '
                'then kill -HUP "$(cat /run/sshd.pid)"; else systemctl start ssh >/dev/null 2>&1; fi; sleep 1; true')
 
 

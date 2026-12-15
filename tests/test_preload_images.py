@@ -14,6 +14,7 @@ import pytest
 
 from SRE import params
 from SRE.command import preload_images
+from SRE.engine import EngineError
 from SRE.params import SRE
 
 _REPO = Path(__file__).resolve().parents[1]
@@ -56,10 +57,11 @@ def pulls(monkeypatch):
     return pull
 
 
-def run(paths, *, progress=False, random_delay=0, user=False, engine=None, from_other_stores=False, uid_ranges=0):
+def run(paths, *, progress=False, random_delay=0, user=False, engine=None, from_other_stores=False, uid_ranges=0,
+        min_free_space=0):
     SRE.args = SimpleNamespace(paths=[str(p) for p in paths], progress=progress, random_delay=random_delay,
                                user=user, debug=False, engine=engine, from_other_stores=from_other_stores,
-                               uid_ranges=uid_ranges)
+                               uid_ranges=uid_ranges, min_free_space=min_free_space)
     preload_images.action_preload_images()
 
 
@@ -405,6 +407,10 @@ class FakeHost:
         self.stores = {name: set(images) for name, images in stores.items()}
         self.done = []
         self.failing_pulls, self.failing_copies, self.not_installed, self.copies_nothing = set(), set(), set(), False
+        self.silent = set()         # the stores that cannot be asked
+        self.directories = {name: f'/stores/{name}' for name in self.stores}
+        self.free = {}              # directory -> the bytes free there
+        monkeypatch.setattr(preload_images, '_free_space', lambda directory: self.free.get(directory))
         monkeypatch.setattr(preload_images, 'get_engine', self.engine)
         monkeypatch.setattr(preload_images, 'source_engine', self.engine)
         monkeypatch.setattr(preload_images, 'image_sources', self.sources)
@@ -417,13 +423,20 @@ class FakeHost:
         class Engine:
             def has_image(self, image):
                 host.done.append(('has', name, image))
+                if name in host.silent:
+                    raise EngineError('the machine of this store does not answer')
                 return image in host.stores[name]
+
+            def store_directory(self):
+                host.done.append(('where', name))
+                return host.directories.get(name)
 
             def pull_image(self, image):
                 host.done.append(('pull', name, image))
                 if (name, image) in host.failing_pulls:
                     return False, 'manifest unknown'
                 host.stores[name].add(image)
+                host.take(name)
                 return True, 'pulled'
         Engine.name = name
         return Engine()
@@ -436,7 +449,7 @@ class FakeHost:
                 continue
             if name in self.not_installed:
                 self.done.append(('not installed', name))
-                unreachable.add(name)
+                unreachable[name] = 'not installed'
             elif image in self.stores[name]:
                 found.append(name)
         return found
@@ -447,7 +460,14 @@ class FakeHost:
             return False, 'Error: reading the archive'
         if not self.copies_nothing:
             self.stores[target.name].add(image)
+            self.take(target.name)
         return True, 'Loaded image'
+
+    def take(self, name):
+        """An image takes a gibibyte of the disk its store is on."""
+        directory = self.directories.get(name)
+        if directory in self.free:
+            self.free[directory] -= 1 << 30
 
     def of(self, *kinds):
         return [step for step in self.done if step[0] in kinds]
@@ -576,3 +596,125 @@ class TestFromOtherStores:
         host = FakeHost(monkeypatch, podman=[], kathara=self.images)
         run([lab], engine=['podman'], from_other_stores=object())
         assert host.of('copy', 'has') == []
+
+    def test_a_store_that_cannot_be_asked_has_its_pull_say_why(self, lab, both_allowed, monkeypatch, capsys):
+        """The virtual machine of an engine that does not answer: the preload goes on, and each
+        image is an error of the store, not of the command."""
+        host = FakeHost(monkeypatch, podman=[], kathara=self.images)
+        host.silent.add('podman')
+        host.failing_pulls = {('podman', image) for image in self.images}
+        host.copies_nothing = True
+        with pytest.raises(SystemExit):
+            run([lab], from_other_stores=True)
+        assert host.of('pull') == [('pull', 'podman', image) for image in self.images]
+        assert "3 image(s) failed to pull" in capsys.readouterr().err
+
+
+class TestMinFreeSpace:
+    """`--min-free-space`: a preload stops loading images before the disk is full."""
+
+    GIB = 1 << 30
+    ONE, OTHER = 'debian:12', 'alpine:3.20'
+    lab, both_allowed, images = TestFromOtherStores.lab, TestFromOtherStores.both_allowed, TestFromOtherStores.images
+
+    def test_nothing_is_looked_at_without_the_option(self, lab, both_allowed, monkeypatch):
+        host = FakeHost(monkeypatch, podman=[], kathara=[])
+        run([lab])
+        assert host.of('where', 'has') == [] and len(host.of('pull')) == 6
+
+    @pytest.mark.parametrize('value', [0, True, object(), -1, '10G'])
+    def test_only_a_positive_integer_asks_for_it(self, lab, both_allowed, monkeypatch, value):
+        host = FakeHost(monkeypatch, podman=[], kathara=[])
+        run([lab], min_free_space=value)
+        assert host.of('where', 'has') == [] and len(host.of('pull')) == 6
+
+    def test_an_image_missing_is_not_downloaded(self, lab, both_allowed, monkeypatch, capsys):
+        """Looked at before each image: the one before it took its part.  The other engine, on
+        another disk, gets its images."""
+        host = FakeHost(monkeypatch, podman=[], kathara=[])
+        host.free = {'/stores/podman': 11 * self.GIB, '/stores/kathara': 500 * self.GIB}
+        with pytest.raises(SystemExit) as exit_info:
+            run([lab], min_free_space=10 * self.GIB, progress=True)
+        assert exit_info.value.code == 1
+        first, second, third = self.images
+        assert host.of('pull') == [('pull', 'podman', first), ('pull', 'podman', second)] + [
+            ('pull', 'kathara', image) for image in self.images]
+        err = capsys.readouterr().err
+        assert f"  ERROR {third} (podman): not downloaded: 9 GiB free on /stores/podman, 10 GiB asked\n" in err
+        assert "1 image(s) not downloaded for lack of free space" in err and "failed to pull" not in err
+        assert [step for step in events(err) if step['status'] == 'error'] == [
+            {'phase': 'preload', 'status': 'error', 'image': third, 'reason': 'space'}]
+        # every image is a step of the preload all the same
+        assert [step['current'] for step in events(err) if step['status'] == 'pull'] == [1, 2, 3, 4, 5, 6]
+        assert host.of('where') == [('where', 'podman'), ('where', 'kathara')]      # asked once per engine
+
+    def test_an_image_the_store_has_is_no_error(self, lab, both_allowed, monkeypatch, capsys):
+        """Left as it is: the registry is not asked for a newer one."""
+        host = FakeHost(monkeypatch, podman=self.images, kathara=[])
+        host.free = {'/stores/podman': self.GIB}
+        run([lab], engine=['podman'], min_free_space=10 * self.GIB)
+        assert host.of('pull') == []
+        captured = capsys.readouterr()
+        assert (f"  {self.ONE} (podman): already there (the registry is not asked: 1 GiB free on /stores/podman, "
+                f"10 GiB asked)\n") in captured.out
+        assert captured.err == ''
+
+    def test_nor_copied_from_another_store(self, lab, both_allowed, monkeypatch, capsys):
+        host = FakeHost(monkeypatch, podman=[self.ONE], kathara=self.images)
+        host.free = {'/stores/podman': self.GIB}
+        with pytest.raises(SystemExit):
+            run([lab], engine=['podman'], from_other_stores=True, min_free_space=10 * self.GIB)
+        assert host.of('copy', 'pull') == [] and host.of('has') == [('has', 'podman', image) for image in self.images]
+        assert "2 image(s) not downloaded for lack of free space" in capsys.readouterr().err
+
+    def test_both_kinds_of_errors_are_counted(self, lab, both_allowed, monkeypatch, capsys):
+        host = FakeHost(monkeypatch, podman=[], kathara=[])
+        host.free = {'/stores/podman': 10 * self.GIB}
+        host.failing_pulls.add(('podman', self.images[0]))      # (it takes nothing)
+        with pytest.raises(SystemExit):
+            run([lab], engine=['podman'], min_free_space=10 * self.GIB)
+        assert "1 image(s) failed to pull, 1 image(s) not downloaded for lack of free space" in capsys.readouterr().err
+
+    @pytest.mark.parametrize('known', [False, True])
+    def test_a_store_whose_free_space_is_not_known(self, lab, both_allowed, monkeypatch, capsys, known):
+        """The images are downloaded, as without the option, and it is said once."""
+        host = FakeHost(monkeypatch, podman=[], kathara=[])
+        host.directories = {'podman': '/stores/podman'} if known else {}
+        run([lab], engine=['podman'], min_free_space=10 * self.GIB)
+        assert len(host.of('pull')) == 3
+        assert capsys.readouterr().err == "  warning: the free space of the image store (podman) is not known: not checked\n"
+
+    def test_no_uid_range_is_prepared_either(self, lab, monkeypatch, capsys):
+        """(A copy of the image per range, on a file system that does not share blocks.)"""
+        monkeypatch.setattr(params, 'container_engine', params.container_engine_podman)
+        host = FakeHost(monkeypatch, podman=self.images, kathara=[])
+        host.free = {'/stores/podman': self.GIB}
+        prepared = []
+        engine_of = host.engine
+
+        def engine(name=None):
+            engine = engine_of(name)
+            engine.prepares_uid_ranges = True
+            engine.prepare_uid_ranges = lambda image, count: prepared.append(image) or (True, '')
+            return engine
+        monkeypatch.setattr(preload_images, 'get_engine', engine)
+        run([lab], uid_ranges=4, min_free_space=10 * self.GIB)
+        assert prepared == []
+        assert (f"  warning: {self.ONE}: its uid ranges are not prepared: 1 GiB free on /stores/podman, "
+                f"10 GiB asked\n") in capsys.readouterr().err
+        host.free['/stores/podman'] = 50 * self.GIB
+        run([lab], uid_ranges=4, min_free_space=10 * self.GIB)
+        assert prepared == self.images
+
+
+class TestFreeSpace:
+    def test_of_a_store_that_does_not_exist_yet(self, tmp_path):
+        free = preload_images._free_space(str(tmp_path))
+        assert free > 0
+        assert abs(preload_images._free_space(str(tmp_path / 'not' / 'made' / 'yet')) - free) < 1 << 30
+
+    def test_not_known(self, tmp_path, monkeypatch):
+        def refused(path):
+            raise PermissionError(13, 'Permission denied', path)
+        monkeypatch.setattr(preload_images.os, 'statvfs', refused)
+        assert preload_images._free_space(str(tmp_path)) is None

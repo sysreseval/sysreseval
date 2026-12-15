@@ -1,0 +1,18 @@
+[Unit]
+Description=SRE: the clock of this machine kept at the one of its host
+# the host is served once the clock is right: the files it sends carry its own time
+Before=sre-kvm-clean.service sre-kvm-api.service
+
+[Service]
+# the clock of the host as a device; a host that cannot give it leaves the machine without it
+ExecStartPre=-/sbin/modprobe ptp_kvm
+ExecStartPre=-/usr/bin/python3 /usr/local/sbin/sre-kvm-clock --once
+ExecStart=/usr/bin/python3 -u /usr/local/sbin/sre-kvm-clock
+# it ends by itself when the kernel does not show the clock of the host
+Restart=on-failure
+RestartSec=2
+StandardOutput=journal+console
+StandardError=journal+console
+
+[Install]
+WantedBy=multi-user.target

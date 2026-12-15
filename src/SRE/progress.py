@@ -3,6 +3,7 @@ Progress reporting for the long-running operations of the engine.
 Emits JSON lines to stderr so callers (GUI or CLI) can parse and display them.
 
 Format:
+  {"phase": "pull",   "status": "search", "image": "..."}   (looked for in the other stores of the host)
   {"phase": "pull",   "status": "start"}
   {"phase": "pull",   "status": "downloading", "layer": "...", "current": N, "total": N, "overall_percent": N}
   {"phase": "pull",   "status": "layer_complete", "layer": "..."}
@@ -13,7 +14,7 @@ Format:
   {"phase": "project", "status": "created", "running_lab_name": "..."}   (end of `sre start` / `sre restore`)
   {"phase": "preload", "status": "start", "total": N}                    (`sre preload-images --progress`)
   {"phase": "preload", "status": "pull",  "image": "...", "current": N, "total": N}
-  {"phase": "preload", "status": "error", "image": "..."}
+  {"phase": "preload", "status": "error", "image": "..."}                (and "reason": "space", not tried for lack of it)
 """
 
 import json
@@ -21,6 +22,9 @@ import sys
 
 from .engine import get_engine
 from .params import SRE
+
+#: The ``reason`` of an ``error`` of a preload that is no failed pull: too little free space.
+PRELOAD_REASON_SPACE = 'space'
 
 
 def _emit(obj: dict):
@@ -93,11 +97,12 @@ class _DeployHandler:
         _emit({"phase": "deploy", "status": "end"})
 
 
-def emit_pull(status: str):
+def emit_pull(status: str, **fields):
     """The ``start`` or the ``end`` of images being fetched before the engine deploys: the two
     lines of a download that tells no progress, for an image copied from another store of the
-    host (``start.images_from_other_stores``)."""
-    _emit({"phase": "pull", "status": status})
+    host (``start.images_from_other_stores``); before them, ``search`` (``image``): an image
+    the store of the project lacks is being looked for in the other stores of the host."""
+    _emit({"phase": "pull", "status": status, **fields})
 
 
 def emit_project_created(running_lab_name: str):
@@ -110,7 +115,7 @@ def emit_project_created(running_lab_name: str):
 def emit_preload(status: str, **fields):
     """One step of ``sre preload-images --progress``: ``start`` (``total`` steps), ``pull``
     (``image``, ``current``, ``total``: the pull that begins), ``error`` (``image``: its pull
-    failed), and with ``--uid-ranges`` ``prepare`` (``image``, ``current``, ``total``: the
+    failed, or with ``reason`` ``PRELOAD_REASON_SPACE`` it was not tried), and with ``--uid-ranges`` ``prepare`` (``image``, ``current``, ``total``: the
     image being made ready for the uid ranges, counted after the pulls); the web agent reads
     them to say how far the preload of its host is."""
     _emit({"phase": "preload", "status": status, **fields})

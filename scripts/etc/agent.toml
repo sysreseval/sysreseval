@@ -141,6 +141,10 @@ user = "sreweb-x11"
 # uid_ranges: with the Podman engine, each image is also made ready for the first N uid ranges
 # of the host (`sre preload-images --uid-ranges N`), so that the first project of a range does
 # not wait for the copy Podman makes of the image for it; 0: none.
+# min_free_space: an image is neither downloaded nor copied into a store whose file system has
+# less than this free ("10G", "500M"; "0": no check): a disk filled by a preload stops the
+# projects that run.  An image missing then makes the preload fail, with what is free and what
+# is asked in its error; sre start is not concerned, it loads what its lab needs.
 # The engines whose store is filled are not said here but in params.py, which the hosts may
 # share: agent_preload_engines and agent_preload_engines_by_host (default: podman and
 # kathara, those of the two the host allows; not kathara-kvm).
@@ -150,6 +154,7 @@ at_start = false
 # timeout = "2h"
 # from_other_stores = false
 # uid_ranges = 0
+# min_free_space = "10G"
 # What the running projects use, measured by this agent for the portal: their containers, the
 # memory and the processor time of each (read in its cgroup, version 2), and the processors the
 # whole host uses.  The portal learns from these figures what a project of each lab costs

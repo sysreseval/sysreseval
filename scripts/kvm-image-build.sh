@@ -9,7 +9,7 @@
 # and starts it once with QEMU under the account of the machine.  cloud-init puts in it the
 # files of scripts/etc/kvm-guest and the relay program, and runs sre-kvm-provision: Docker
 # with its store on the data disk, the network plugin, the units of the guest (the relays, the
-# clean-up, the program that keeps its memory), no ssh, AppArmor off as on the workstations.  The guest then powers itself off and the two disks
+# clean-up, the programs that keep its memory and its clock), no ssh, AppArmor off as on the workstations.  The guest then powers itself off and the two disks
 # become the image.  Nobody can log in to the machine: it has no password and no ssh.
 #
 # The Docker daemon of the image pulls straight from the registries, unless kvm_docker_config of
@@ -112,8 +112,9 @@ for program in qemu-system-x86_64 curl mkfs.vfat sha512sum sha256sum base64 setp
 done
 [ -z "$missing" ] || fail "not installed:$missing (Debian packages: qemu-system-x86 curl dosfstools coreutils util-linux)"
 [ "$(uname -m)" = x86_64 ] || fail "the image is built on an x86_64 host"
-for file in sre-kvm-boot sre-kvm-clean sre-kvm-memory sre-kvm-provision sre-kvm-boot.service \
-        sre-kvm-clean.service sre-kvm-api.service sre-kvm-display.service sre-kvm-ports.service sre-kvm-memory.service; do
+for file in sre-kvm-boot sre-kvm-clean sre-kvm-clock sre-kvm-memory sre-kvm-provision sre-kvm-boot.service \
+        sre-kvm-clean.service sre-kvm-clock.service sre-kvm-api.service sre-kvm-display.service sre-kvm-ports.service \
+        sre-kvm-memory.service; do
     [ -r "$GUEST/$file" ] || fail "$GUEST/$file is missing"
 done
 
@@ -180,10 +181,11 @@ put() {
     put "$RELAY" /usr/local/sbin/sre-kvm-relay 0755
     put "$GUEST/sre-kvm-boot" /usr/local/sbin/sre-kvm-boot 0755
     put "$GUEST/sre-kvm-clean" /usr/local/sbin/sre-kvm-clean 0755
+    put "$GUEST/sre-kvm-clock" /usr/local/sbin/sre-kvm-clock 0755
     put "$GUEST/sre-kvm-memory" /usr/local/sbin/sre-kvm-memory 0755
     put "$GUEST/sre-kvm-provision" /usr/local/sbin/sre-kvm-provision 0755
     for unit in sre-kvm-boot.service sre-kvm-clean.service sre-kvm-api.service sre-kvm-display.service \
-            sre-kvm-ports.service sre-kvm-memory.service; do
+            sre-kvm-ports.service sre-kvm-memory.service sre-kvm-clock.service; do
         put "$GUEST/$unit" "/etc/systemd/system/$unit" 0644
     done
     printf 'fs.inotify.max_user_instances = 8192\nfs.inotify.max_user_watches = 1048576\n' > "$seed/sysctl"

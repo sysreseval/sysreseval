@@ -1195,6 +1195,14 @@ class TestPreloadImages:
         assert [e['image'] for e in events(completed) if e['status'] == 'error'] == ['gone:2']
         assert completed.stderr.decode().strip().splitlines()[-1] == "sre: 1 image(s) failed to pull"
 
+    def test_an_image_not_loaded_for_lack_of_space(self, pub):
+        """The events of the real command: the image that fails says why, the others are loaded."""
+        completed = run_mock(pub, 'preload-images', '--progress', f'--min-free-space={10 << 30}', str(pub), user=False,
+                             extra_env={'MOCK_PRELOAD_IMAGES': json.dumps(['a:1', '~big:2'])})
+        assert completed.returncode == 1
+        assert [e for e in events(completed) if e['status'] == 'error'] == [
+            {'phase': 'preload', 'status': 'error', 'image': 'big:2', 'reason': 'space'}]
+
     def test_each_pull_takes_the_delay(self, pub):
         started = time.monotonic()
         completed = run_mock(pub, 'preload-images', str(pub), user=False,

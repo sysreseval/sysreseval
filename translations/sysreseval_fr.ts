@@ -1161,6 +1161,11 @@
     </message>
     <message>
         <location filename="../src/sysreseval/wrapper_progress_dialog.py" line="107"/>
+        <source>Looking for the images on this host…</source>
+        <translation>Recherche des images sur cette machine…</translation>
+    </message>
+    <message>
+        <location filename="../src/sysreseval/wrapper_progress_dialog.py" line="110"/>
         <source>Downloading images…</source>
         <translation>Téléchargement des images…</translation>
     </message>

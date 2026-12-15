@@ -306,14 +306,20 @@ def images_from_other_stores(net_scheme, save_archive: str | None = None, report
 
     *save_archive* (a restore): the archive of the saved machines, each of which runs again
     with the image it was saved from, not the one the lab gives it today.  *report*: the copy
-    is told like a download that says no progress (``progress.emit_pull``): nothing names an
-    engine to who waits.  With ``--debug``, a privileged caller reads each copy on stderr."""
+    is told like a download that says no progress (``progress.emit_pull``), and before it each
+    image that is looked for: nothing names an engine to who waits.  With ``--debug``, a
+    privileged caller reads on stderr each copy, and the stores that could not be asked."""
     if params.images_from_other_stores is not True:
         return
     images = net_scheme.get_images()
     if save_archive is not None:
         images.update({name: image for name, image in images_of_save(save_archive).items() if name in images})
     told = []
+    unreachable = {}        # the stores that did not answer, and why
+
+    def before_search(image):
+        if report:
+            emit_pull("search", image=image)
 
     def before_first_copy():
         told.append(True)
@@ -322,7 +328,8 @@ def images_from_other_stores(net_scheme, save_archive: str | None = None, report
 
     try:
         tried = take_from_other_stores(list(dict.fromkeys(images.values())), net_scheme.get_engine_name(),
-                                       before_first_copy=before_first_copy)
+                                       before_first_copy=before_first_copy, before_search=before_search,
+                                       unreachable=unreachable)
     finally:
         if told and report:
             emit_pull("end")
@@ -331,6 +338,8 @@ def images_from_other_stores(net_scheme, save_archive: str | None = None, report
             where = f"the store of {source}" if source else "another store"
             print(f"image {image}: copied from {where}" if not error
                   else f"image {image}: not copied from {where}: {error}", file=sys.stderr, flush=True)
+        for source, reason in unreachable.items():
+            print(f"the store of {source} was not looked into: {reason}", file=sys.stderr, flush=True)
 
 
 @dataclasses.dataclass

@@ -331,6 +331,12 @@ class TestStates:
         assert 'ChrootDirectory /srv/sftp/%u' in files['/etc/ssh/sshd_config.d/90-sftp-upload.conf']
         assert _files(ops, 1, 'bastion')['/etc/ssh/auth_principals/deploy'].strip() == data.principal
         assert any('kill -HUP' in c for c in _cmds(ops, 1, 'bastion'))
+        # the configuration files carry the time of the host: each reload dates them again first, or a
+        # machine whose clock is late (seen: 0.6 s) has started sshd "before" its configuration
+        for machine in ('files', 'bastion', 'relay', 'ops'):
+            reloads = [c for c in _cmds(ops, 1, machine) if 'kill -HUP' in c]
+            assert reloads, machine
+            assert all(0 <= c.find('touch -c /etc/ssh/sshd_config.d/*.conf;') < c.index('kill -HUP') for c in reloads)
         assert any('ssh-keygen -k -f /etc/ssh/revoked_keys' in c for c in _cmds(ops, 1, 'bastion'))
         # the directory of known_hosts exists before the append of the CA line
         laptop_ops = [_op_signature(op) for op in ops[(1, 'laptop')]]

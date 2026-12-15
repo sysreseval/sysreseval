@@ -47,7 +47,10 @@ export class ProgressBox {
     const phase = ev.phase;
     const status = ev.status;
     if (phase === 'pull') {
-      if (status === 'start') {
+      if (status === 'search') {
+        this.bar.removeAttribute('value');
+        this.label.textContent = _('Looking for the images on this host…');
+      } else if (status === 'start') {
         this.bar.removeAttribute('value');
         this.label.textContent = _('Downloading images…');
       } else if (status === 'downloading') {

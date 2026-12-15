@@ -26,7 +26,7 @@ import pytest
 
 from SRE import params
 from SRE.engine import Engine, EngineError, get_engine, kathara_engine, kathara_kvm_engine, save_format, vde_console
-from SRE.engine import kvm_console, kvm_room
+from SRE.engine import kvm_console, kvm_relay, kvm_room
 from SRE.engine.base import EngineFull, SwitchCommandError
 from SRE.engine.kathara_kvm_engine import KatharaKvmEngine
 
@@ -397,6 +397,9 @@ def serve(path, answers):
 
 
 OK = b"HTTP/1.0 200 OK\r\nContent-Length: 2\r\n\r\nOK"
+# what the relay answers while the machine waits for space (kvm_relay.say_no_space)
+NO_SPACE = (b"HTTP/1.1 %d Insufficient Storage\r\nConnection: close\r\n\r\n" % kvm_relay.NO_SPACE_CODE
+            + json.dumps({'message': kvm_relay.NO_SPACE_TEXT}).encode())
 
 
 class TestWaitingForTheDaemon:
@@ -526,6 +529,40 @@ class TestWaitingForTheDaemon:
         assert str(error.value) == ("the virtual machine of this host could not be started: its Docker daemon did not "
                                     "answer in 0.3 s")
         assert 2 <= len(received) < 200
+
+    def test_the_whole_delay_is_waited_for_once(self, waiting, host, monkeypatch):
+        """The next calls of the command ask one time: a preload does not wait for each image."""
+        serve(host.socket, [])      # (the socket is there)
+        monkeypatch.setattr(params, 'kvm_start_timeout', 0.3)
+        host.state.write_text('running\n')
+        monkeypatch.setattr(waiting, '_daemon_answers', MagicMock(return_value=False))
+        for _ in range(2):
+            with pytest.raises(EngineError, match="its Docker daemon did not answer in 0.3 s"):
+                waiting._wait_for_the_daemon()
+        asked = waiting._daemon_answers.call_count
+        with pytest.raises(EngineError, match="did not answer in 0.3 s"):
+            waiting._wait_for_the_daemon()
+        assert waiting._daemon_answers.call_count == asked + 1
+        waiting._daemon_answers.return_value = True     # it answers in the end
+        waiting._wait_for_the_daemon()
+        waiting._daemon_answers.return_value = False    # ... and is waited for again
+        with pytest.raises(EngineError):
+            waiting._wait_for_the_daemon()
+        assert waiting._daemon_answers.call_count > asked + 3
+
+    def test_a_machine_paused_by_a_full_disk_is_not_waited_for(self, waiting, host):
+        host.state.write_text('running\n')
+        thread, received = serve(host.socket, [NO_SPACE])
+        started = time.monotonic()
+        with pytest.raises(EngineError) as error:
+            waiting._wait_for_the_daemon()
+        thread.join(5)
+        assert len(received) == 1 and time.monotonic() - started < 1
+        assert str(error.value) == "the virtual machine of this host is stopped: no space left on the disk of the host"
+        # the same words whether the command meets it at its first question or in the middle of
+        # its work, as an error of the Docker API
+        assert kathara_kvm_engine._NO_SPACE == kvm_relay.NO_SPACE_TEXT
+        assert int(kathara_kvm_engine._NO_SPACE_CODE) == kvm_relay.NO_SPACE_CODE
 
     def test_a_socket_the_caller_may_not_use(self, waiting, host, monkeypatch):
         thread, _ = serve(host.socket, [])
@@ -1332,7 +1369,8 @@ class TestImages:
         engine._wait_for_the_daemon = MagicMock(side_effect=EngineError("this lab cannot be started while a VirtualBox "
                                                                         "machine runs on this host"))
         assert engine.pull_image('x/y:1') == (False, "this lab cannot be started while a VirtualBox machine runs on this host")
-        assert engine.has_image('x/y:1') is False
+        with pytest.raises(EngineError, match="while a VirtualBox machine runs"):
+            engine.has_image('x/y:1')
 
     def test_has_image(self, engine):
         images = engine.manager.client.images
@@ -1340,21 +1378,77 @@ class TestImages:
         images.get.assert_called_once_with('sysreseval/base13:1.36')
         images.get.side_effect = docker.errors.ImageNotFound('no such image')
         assert engine.has_image('x/y:1') is False
-        images.get.side_effect = ConnectionError('the machine stopped')
-        assert engine.has_image('x/y:1') is False
 
-    @pytest.mark.parametrize('state, up', [('running\n', True), ('starting\n', True), ('stopped\n', False),
-                                           ('refused virtualbox x\n', False), ('failed x\n', False), ('', False),
-                                           (None, False)])
-    def test_the_store_is_up_while_the_machine_runs(self, engine, host, state, up):
-        """What a start asks before it looks for an image in this store: the state the units
-        of the machine wrote, never its daemon (a question to it starts a machine that is down)."""
+    def test_a_store_that_does_not_answer_is_not_one_without_the_image(self, engine, host):
+        """Said, so that the caller does not ask it again for the next image."""
+        images = engine.manager.client.images
+        images.get.side_effect = docker.errors.APIError('500', explanation='the daemon is in trouble')
+        with pytest.raises(EngineError, match="^the daemon is in trouble$"):
+            engine.has_image('x/y:1')
+        host.state.write_text('stopped\n')
+        images.get.side_effect = ConnectionError('the machine stopped')
+        with pytest.raises(EngineError, match="^the machine stopped$"):
+            engine.has_image('x/y:1')
+
+    def test_a_machine_that_is_down_is_not_asked_why(self, engine, host):
+        """One question more to the socket would start it again."""
+        host.state.write_text('stopped\n')
+        thread, received = serve(host.socket, [NO_SPACE])
+        assert engine._what_failed(ConnectionError('the machine stopped')) == 'the machine stopped'
+        assert received == []
+        host.state.write_text('running\n')
+        assert engine._what_failed(ConnectionError('the machine stopped')) == kathara_kvm_engine._NO_SPACE
+        thread.join(5)
+
+    @pytest.mark.parametrize('state', ['starting\n', 'stopped\n', 'refused virtualbox x\n', 'failed x\n', '', None])
+    def test_the_store_of_a_machine_that_does_not_run_is_not_up(self, engine, host, state, monkeypatch):
+        """What a start asks before it looks for an image in this store.  The state the units of
+        the machine wrote says no: its daemon is not asked (a question starts a machine that is
+        down), nor waited for (one that starts)."""
         if state is None:
             host.state.unlink()
         else:
             host.state.write_text(state)
-        assert engine.store_is_up() is up
+        monkeypatch.setattr(engine, '_daemon_answers', MagicMock(side_effect=AssertionError("the daemon was asked")))
+        assert engine.store_is_up() is False
         assert engine.built == 0 and engine.manager.calls == []
+
+    def test_the_store_of_a_machine_that_runs_is_up_when_it_answers(self, engine, host, monkeypatch):
+        monkeypatch.setattr(kathara_kvm_engine, '_STORE_PING_TIMEOUT', 0.3)
+        host.state.write_text('running\n')
+        thread, received = serve(host.socket, [OK, None])
+        assert engine.store_is_up() is True
+        assert engine.store_is_up() is False        # the guest is not reached
+        thread.join(5)
+        assert len(received) == 2, "one question each time"
+        assert engine.built == 0 and engine.manager.calls == []
+
+    def test_a_machine_that_says_nothing_is_not_waited_for(self, engine, host, monkeypatch):
+        """(The state goes on saying "running": seen with a machine a full disk had paused, where
+        each image a start lacked waited for the 90 seconds a machine may take to start.)"""
+        monkeypatch.setattr(kathara_kvm_engine, '_STORE_PING_TIMEOUT', 0.3)
+        host.state.write_text('running\n')
+        with socket.socket(socket.AF_UNIX, socket.SOCK_STREAM) as silent:
+            silent.bind(str(host.socket))
+            silent.listen(8)
+            started = time.monotonic()
+            assert engine.store_is_up() is False
+            assert time.monotonic() - started < 1.5
+
+    def test_a_machine_paused_by_a_full_disk_says_why(self, engine, host):
+        host.state.write_text('running\n')
+        thread, _ = serve(host.socket, [NO_SPACE] * 2)
+        with pytest.raises(EngineError, match="no space left on the disk of the host"):
+            engine.store_is_up()
+        # a download it cut in the middle
+        engine.manager.client.api.pull.side_effect = ConnectionError('Connection aborted.')
+        assert engine.pull_image('x/y:1') == (False, kathara_kvm_engine._NO_SPACE)
+        thread.join(5)
+
+    def test_where_the_store_is(self, engine, monkeypatch):
+        monkeypatch.setattr(params, 'kvm_dir', '/the/machine')
+        assert engine.store_directory() == '/the/machine'
+        assert engine.built == 0
 
     def test_a_host_that_is_not_set_up_for_the_engine_has_no_store_up(self, host):
         host.state.unlink(missing_ok=True)

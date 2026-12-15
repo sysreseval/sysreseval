@@ -1,4 +1,5 @@
 import ast
+import os
 import random
 import sys
 import time
@@ -6,9 +7,10 @@ import warnings
 from pathlib import Path
 
 from .. import params
-from ..engine import allowed_engine_names, copy_image, get_engine, image_sources, source_engine
+from ..engine import EngineError, allowed_engine_names, copy_image, get_engine, image_sources, source_engine
 from ..params import SRE
-from ..progress import emit_preload
+from ..progress import PRELOAD_REASON_SPACE, emit_preload
+from ..sizes import size_text
 from ..utils import user_not_allowed, error_quit
 
 # What names an image in a lab file.  The file is parsed (ast), never imported, and two things are read:
@@ -164,25 +166,87 @@ def _copy_image(image: str, source_name: str, engine_name: str | None = None) ->
     print(f"  copying {image} from {source_name} to {target_name} …", flush=True)
     target = get_engine(engine_name)
     copied, output = copy_image(image, source_engine(source_name), target)
-    if copied and not target.has_image(image):
+    if copied and not _holds(target, image):
         copied, output = False, f"the store of {target_name} does not hold the image after the copy"
     if not copied:
         print(f"  ERROR copying {image} from {source_name} to {target_name}:\n{output}", file=sys.stderr)
     return copied
 
 
-def _found_on_this_host(image: str, engine_name: str | None, unreachable: set) -> bool:
-    """`--from-other-stores`: whether the store of the engine has *image* without asking the
-    registry: it already holds it (left as it is: a pull would download again the layers of an
-    image that came by a copy), or the store of another engine of this host gave it (the first
-    that has it and whose copy works).  False when no store of the host has the image or no
-    copy worked: the image is then pulled, as without the option."""
-    if get_engine(engine_name).has_image(image):
-        where = f" ({engine_name})" if engine_name else ""
-        print(f"  {image}{where}: already there", flush=True)
-        return True
+def _holds(engine, image: str) -> bool:
+    """Whether the store of *engine* holds *image*.  False for a store that cannot be asked: what
+    is then tried on it, the pull, says why."""
+    try:
+        return engine.has_image(image)
+    except EngineError:
+        return False
+
+
+def _already_there(image: str, engine_name: str | None, why: str = "") -> bool:
+    """Whether the store of the engine already holds *image*, which is then left as it is:
+    with `--from-other-stores` (a pull would download again the layers of an image that came by
+    a copy), and when there is no space left for a download (*why*)."""
+    if not _holds(get_engine(engine_name), image):
+        return False
+    where = f" ({engine_name})" if engine_name else ""
+    print(f"  {image}{where}: already there{why}", flush=True)
+    return True
+
+
+def _copied_from_another_store(image: str, engine_name: str | None, unreachable: dict) -> bool:
+    """`--from-other-stores`: whether the store of another engine of this host gave *image*
+    (the first that has it and whose copy works).  False when no store of the host has the
+    image or no copy worked: the image is then pulled, as without the option."""
     return any(_copy_image(image, source_name, engine_name)
                for source_name in image_sources(image, engine_name, unreachable))
+
+
+def _min_free_space() -> int:
+    """`--min-free-space SIZE`, in bytes (0: no check).  Read strictly: only a positive
+    integer turns the check on."""
+    asked = getattr(SRE.args, 'min_free_space', 0)
+    return asked if isinstance(asked, int) and not isinstance(asked, bool) and asked > 0 else 0
+
+
+def _free_space(directory: str) -> int | None:
+    """The bytes free on the file system of *directory*, or of the nearest directory above it
+    that exists (a store that holds nothing yet); None when they are not known."""
+    path = os.path.abspath(directory)
+    while True:
+        try:
+            there = os.statvfs(path)
+            return there.f_bavail * there.f_frsize
+        except FileNotFoundError:
+            path = os.path.dirname(path)
+        except OSError:
+            return None
+
+
+class _Space:
+    """Whether the stores of the host may still get images: each needs *minimum* bytes free on
+    the file system it is on, looked at before each image (the one before it has taken its part)."""
+
+    def __init__(self, minimum: int):
+        self.minimum = minimum
+        self._directories = {}      # engine name -> where its store is (None: not known)
+
+    def lacking(self, engine_name: str | None) -> str:
+        """What is free and what is asked, when there is less; '' when there is enough, and when
+        it is not known (said once): the image is then downloaded, as without the option."""
+        if not self.minimum:
+            return ''
+        if engine_name not in self._directories:
+            directory = get_engine(engine_name).store_directory()
+            if directory is None or _free_space(directory) is None:
+                directory = None
+                where = f" ({engine_name})" if engine_name else ""
+                print(f"  warning: the free space of the image store{where} is not known: not checked", file=sys.stderr)
+            self._directories[engine_name] = directory
+        directory = self._directories[engine_name]
+        free = None if directory is None else _free_space(directory)
+        if free is None or free >= self.minimum:
+            return ''
+        return f"{size_text(free)} free on {directory}, {size_text(self.minimum)} asked"
 
 
 def _uid_ranges() -> int:
@@ -223,7 +287,11 @@ def _engines_to_preload() -> list:
 def action_preload_images():
     """``--progress``: the steps are also written as JSON lines on stderr (``progress.emit_preload``)
     for the web agent, which runs the preload of its host when the portal lets it; the output
-    on stdout and the exit status are the same with or without it."""
+    on stdout and the exit status are the same with or without it.
+
+    ``--min-free-space``: an image is neither downloaded nor copied into a store whose file
+    system has less than that free (a disk filled by a preload stops the projects that run).  One
+    that is missing then is an error of the command; one the store has is left as it is."""
     user_not_allowed()
 
     random_delay = SRE.args.random_delay
@@ -261,13 +329,27 @@ def action_preload_images():
         print(f"Waiting {delay:.1f}s (random delay up to {random_delay}s) …", flush=True)
         time.sleep(delay)
 
-    errors = 0
+    errors = not_tried = 0  # the images whose pull failed, those that no space was left for
     failed = set()          # the (engine, image) the store did not get
-    unreachable = set()     # the engines whose store did not answer: asked once
+    unreachable = {}        # the engines whose store did not answer, and why: asked once
+    space = _Space(_min_free_space())
     for current, (engine_name, image) in enumerate(pulls, 1):
         if progress:
             emit_preload("pull", image=image, current=current, total=steps)
-        if from_other_stores and _found_on_this_host(image, engine_name, unreachable):
+        if from_other_stores and _already_there(image, engine_name):
+            continue
+        lacking = space.lacking(engine_name)
+        if lacking:
+            if not from_other_stores and _already_there(image, engine_name, f" (the registry is not asked: {lacking})"):
+                continue
+            where = f" ({engine_name})" if engine_name else ""
+            print(f"  ERROR {image}{where}: not downloaded: {lacking}", file=sys.stderr)
+            not_tried += 1
+            failed.add((engine_name, image))
+            if progress:
+                emit_preload("error", image=image, reason=PRELOAD_REASON_SPACE)
+            continue
+        if from_other_stores and _copied_from_another_store(image, engine_name, unreachable):
             continue
         if not (_pull_image(image) if engine_name is None else _pull_image(image, engine_name)):
             errors += 1
@@ -278,10 +360,17 @@ def action_preload_images():
     for current, (engine_name, image) in enumerate(prepares, len(pulls) + 1):
         if progress:
             emit_preload("prepare", image=image, current=current, total=steps)
-        if (engine_name, image) not in failed:
-            _prepare_uid_ranges(image, uid_ranges, engine_name)
+        if (engine_name, image) in failed:
+            continue
+        lacking = space.lacking(engine_name)
+        if lacking:     # (a copy per range, on a file system that does not share blocks)
+            where = f" ({engine_name})" if engine_name else ""
+            print(f"  warning: {image}{where}: its uid ranges are not prepared: {lacking}", file=sys.stderr)
+            continue
+        _prepare_uid_ranges(image, uid_ranges, engine_name)
 
-    if errors:
-        error_quit(f"{errors} image(s) failed to pull")
+    if errors or not_tried:
+        error_quit(", ".join(([f"{errors} image(s) failed to pull"] if errors else [])
+                             + ([f"{not_tried} image(s) not downloaded for lack of free space"] if not_tried else [])))
     else:
         print(f"All {len(images)} image(s) preloaded successfully.")

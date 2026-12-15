@@ -172,6 +172,9 @@ msgstr "Abbrechen"
 msgid "Submit"
 msgstr "Bestätigen"
 
+msgid "Looking for the images on this host…"
+msgstr "Die Images werden auf diesem Rechner gesucht…"
+
 msgid "Downloading images…"
 msgstr "Images werden heruntergeladen…"
 

@@ -626,6 +626,9 @@ msgstr "ne télécharger une image que si aucun moteur de cette machine ne l'a :
 msgid "with the Podman engine, also prepare each image for the first N uid ranges of this host, so that the first project of a range does not wait for the copy Podman makes of the image for that range (default: 0, none)"
 msgstr "avec le moteur Podman, préparer aussi chaque image pour les N premières plages d'uid de cette machine, pour que le premier projet d'une plage n'attende pas la copie que Podman fait de l'image pour cette plage (par défaut : 0, aucune)"
 
+msgid "neither download nor copy an image into a store whose file system has less than this free (10G, 500M; default: 0, no check)"
+msgstr "ne télécharger ni copier une image dans un stockage local dont le système de fichiers a moins que cet espace libre (10G, 500M ; par défaut : 0, pas de vérification)"
+
 msgid "lab .py file(s) or director(ies) to scan recursively"
 msgstr "fichiers projets sre (.py) ou répertoires à parcourir récursivement"
 

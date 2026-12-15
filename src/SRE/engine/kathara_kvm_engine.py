@@ -12,7 +12,8 @@ connection starts the virtual machine, and the machine is stopped once it runs n
 nothing has used the socket for ``params.kvm_idle_seconds``.  So the engine asks the socket
 until the daemon answers (``_wait_for_the_daemon()``), and when the units refused to start
 the machine it says why (``params.kvm_state_file``): KVM cannot run while a VirtualBox machine
-does.
+does.  A machine that QEMU paused because the disk of the host is full still runs for that file:
+the relay behind the socket says so instead (``_NO_SPACE_CODE``), to every question.
 
 **Kathara.**  This engine is the Kathara engine with another daemon: ``_kathara()`` gives a
 manager of Kathara built against that socket instead of the one of the process, and every
@@ -72,9 +73,13 @@ from .kathara_engine import KatharaEngine
 
 _PING = b"GET /_ping HTTP/1.0\r\nHost: docker\r\n\r\n"
 _PING_TIMEOUT = 10.0            # seconds one question to the daemon may take
+_STORE_PING_TIMEOUT = 3.0       # ... when only its images are wanted: another store, or the registry, has them
+_NO_SPACE_CODE = b"507"         # the status of the relay's answer while a full disk stops the machine (kvm_relay.py)
+_NO_SPACE = "the virtual machine of this host is stopped: no space left on the disk of the host"
 _POLL = 0.5                     # seconds between two questions while the machine starts
 # first word of the state file the units of the machine write (scripts/kvm-vm.sh)
 _STATE_REFUSED, _STATE_FAILED, _STATE_STOPPED = 'refused', 'failed', 'stopped'
+_STATE_RUNNING = 'running'
 _REASON_VIRTUALBOX, _REASON_IMAGE = 'virtualbox', 'image'
 _ID_COUNT = 65536               # the users of the virtual machine (scripts/kvm-setup.sh)
 _SUBUID, _SUBGID = '/etc/subuid', '/etc/subgid'
@@ -300,6 +305,7 @@ class KatharaKvmEngine(KatharaEngine):
         super().__init__()
         self._manager = None
         self._manager_lock = threading.Lock()
+        self._gave_up = None            # the error of a wait for the daemon that took its whole delay
         self._helper_lock = threading.Lock()
 
     # ---- the daemon of the virtual machine ----------------------------------------------
@@ -342,10 +348,13 @@ class KatharaKvmEngine(KatharaEngine):
         state = self._state()
         return not state or state[0] in (_STATE_REFUSED, _STATE_FAILED, _STATE_STOPPED)
 
-    def _daemon_answers(self) -> bool:
+    def _daemon_answers(self, timeout: float = _PING_TIMEOUT) -> bool:
+        """Whether the daemon answers one question, in *timeout* seconds.  An :class:`EngineError`
+        when asking again is of no use: the caller may not use the socket, or the machine waits
+        for space on the disk of the host."""
         try:
             with socket.socket(socket.AF_UNIX, socket.SOCK_STREAM) as connection:
-                connection.settimeout(_PING_TIMEOUT)
+                connection.settimeout(timeout)
                 connection.connect(params.kvm_docker_socket)
                 connection.sendall(_PING)
                 answer = b""
@@ -358,13 +367,19 @@ class KatharaKvmEngine(KatharaEngine):
                               f"gives that socket to {params.sre_user}: {params.kvm_setup_hint}") from None
         except OSError:
             return False
-        return answer.split(b"\r\n", 1)[0].split(b" ")[1:2] == [b"200"]
+        status = answer.split(b"\r\n", 1)[0].split(b" ")[1:2]
+        if status == [_NO_SPACE_CODE]:
+            raise EngineError(_NO_SPACE)
+        return status == [b"200"]
 
     def _wait_for_the_daemon(self):
         """Ask the socket until the daemon of the virtual machine answers, for
         ``params.kvm_start_timeout`` seconds at most.  The first question starts the machine
         when it is down; a machine its units refuse to start is an :class:`EngineError` with
-        their reason."""
+        their reason.
+
+        Once the whole delay was waited for nothing, the next calls ask one time: a command
+        that needs this daemon for each of its images waits once, not once per image."""
         try:
             is_socket = stat.S_ISSOCK(os.stat(params.kvm_docker_socket).st_mode)
         except OSError:
@@ -372,6 +387,11 @@ class KatharaKvmEngine(KatharaEngine):
         if not is_socket:
             raise EngineError(f"the kathara-kvm engine is not set up on this host (no socket "
                               f"{params.kvm_docker_socket}): {params.kvm_setup_hint}")
+        if self._gave_up is not None:
+            if self._daemon_answers():
+                self._gave_up = None
+                return
+            raise EngineError(str(self._gave_up))
         deadline = time.monotonic() + params.kvm_start_timeout
         gone = 0
         while True:
@@ -390,8 +410,9 @@ class KatharaKvmEngine(KatharaEngine):
             else:
                 gone = 0
             if time.monotonic() >= deadline:
-                raise EngineError(f"the virtual machine of this host could not be started: its Docker daemon "
-                                  f"did not answer in {params.kvm_start_timeout:g} s")
+                self._gave_up = EngineError(f"the virtual machine of this host could not be started: its Docker "
+                                            f"daemon did not answer in {params.kvm_start_timeout:g} s")
+                raise self._gave_up
 
     @staticmethod
     def _why_not(state: list) -> str:
@@ -822,19 +843,38 @@ class KatharaKvmEngine(KatharaEngine):
                 if event.get('status') and not event.get('id'):     # not the lines of each layer
                     said.append(str(event['status']))
         except (EngineError, docker.errors.APIError, OSError) as e:
-            return False, '\n'.join(said + [str(getattr(e, 'explanation', None) or e)])
+            return False, '\n'.join(said + [self._what_failed(e)])
         return True, '\n'.join(said)
+
+    def _what_failed(self, error: Exception) -> str:
+        """The text of *error*; why its connection was cut when it was because the machine
+        waits for space on the disk of the host, which such an error does not say."""
+        # (an error of the Docker API is an OSError too: the daemon, or the relay, answered)
+        cut = isinstance(error, OSError) and not isinstance(error, docker.errors.APIError)
+        if cut and not self._down():        # a question would start a machine that is down
+            try:
+                self._daemon_answers(_STORE_PING_TIMEOUT)
+            except EngineError as e:
+                return str(e)
+        return str(getattr(error, 'explanation', None) or error)
 
     def has_image(self, image):
         try:
             self._client().images.get(image)
-        except (EngineError, docker.errors.APIError, OSError):
+        except docker.errors.ImageNotFound:
             return False
+        except (docker.errors.APIError, OSError) as e:
+            raise EngineError(self._what_failed(e)) from None
         return True
 
     def store_is_up(self):
-        # the state file alone: a question to the daemon starts a machine that is down
-        return not self._down()
+        # the state first: a question to the daemon starts a machine that is down.  Then one
+        # question, briefly: the state says "running" from the moment QEMU runs, and goes on
+        # saying it of a machine that no longer answers
+        return self._state()[:1] == [_STATE_RUNNING] and self._daemon_answers(_STORE_PING_TIMEOUT)
+
+    def store_directory(self):
+        return params.kvm_dir       # where the disk of the machine grows as its store fills
 
     def open_image_archive(self, image, errors):
         return _ImageArchive(self._client().api.get_image(image), errors)
@@ -850,5 +890,5 @@ class KatharaKvmEngine(KatharaEngine):
                 if event.get('stream'):
                     said.append(str(event['stream']).strip())
         except (EngineError, docker.errors.APIError, OSError) as e:
-            return False, '\n'.join(said + [str(getattr(e, 'explanation', None) or e)])
+            return False, '\n'.join(said + [self._what_failed(e)])
         return True, '\n'.join(line for line in said if line)

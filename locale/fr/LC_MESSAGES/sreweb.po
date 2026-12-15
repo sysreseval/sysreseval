@@ -166,6 +166,9 @@ msgstr "Annuler"
 msgid "Submit"
 msgstr "Valider"
 
+msgid "Looking for the images on this host…"
+msgstr "Recherche des images sur cette machine…"
+
 msgid "Downloading images…"
 msgstr "Téléchargement des images…"
 

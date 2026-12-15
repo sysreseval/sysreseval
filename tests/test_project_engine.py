@@ -390,6 +390,10 @@ class TestRoomAskedBeforeAStart:
 PULL_START, PULL_END = {"phase": "pull", "status": "start"}, {"phase": "pull", "status": "end"}
 
 
+def _search(image: str = params.default_docker_image) -> dict:
+    return {"phase": "pull", "status": "search", "image": image}
+
+
 def _events(text: str) -> list:
     """The progress events among the lines of what a command wrote on its error output."""
     return [json.loads(line) for line in text.splitlines() if line.startswith('{')]
@@ -457,7 +461,7 @@ class TestImagesTakenFromAnotherStoreOfTheHost:
         # told as a download that says no progress, and nothing else: no engine is named
         err = capsys.readouterr().err
         events = _events(err)
-        assert events[:2] == [PULL_START, PULL_END]
+        assert events[:3] == [_search(), PULL_START, PULL_END]
         assert _other_lines(err) == []
 
     def test_the_engine_a_privileged_caller_asks_for_is_the_one_served(self, engines, stores):
@@ -469,13 +473,15 @@ class TestImagesTakenFromAnotherStoreOfTheHost:
         stores.held[PODMAN].add(params.default_docker_image)
         _start()
         assert engines.asked('has_image') == [PODMAN] and stores.copies == []
-        assert PULL_START not in _events(capsys.readouterr().err)
+        events = _events(capsys.readouterr().err)
+        assert PULL_START not in events and _search() not in events
 
     def test_an_image_no_store_has_is_left_to_the_engine(self, engines, stores, capsys):
         stores.held[KATHARA].clear()
         assert _recorded(_start()) == PODMAN
         assert stores.copies == [] and engines.asked('deploy') == [PODMAN]
-        assert PULL_START not in _events(capsys.readouterr().err)
+        events = _events(capsys.readouterr().err)       # who waits is told what the start does
+        assert events[0] == _search() and events.count(_search()) == 1 and PULL_START not in events
 
     def test_a_copy_that_fails_does_not_stop_the_start(self, engines, stores, capsys):
         """The engine downloads the image when it deploys, as without the parameter."""
@@ -483,18 +489,19 @@ class TestImagesTakenFromAnotherStoreOfTheHost:
         assert _recorded(_start()) == PODMAN
         assert engines.asked('deploy') == [PODMAN] and stores.held[PODMAN] == set()
         err = capsys.readouterr().err
-        assert _events(err)[:2] == [PULL_START, PULL_END] and _other_lines(err) == []
+        assert _events(err)[:3] == [_search(), PULL_START, PULL_END] and _other_lines(err) == []
 
     def test_with_debug_a_privileged_caller_reads_each_copy(self, engines, stores, mock_sre_args, capsys):
         mock_sre_args.debug = True
         _start()
         image = params.default_docker_image
-        assert _other_lines(capsys.readouterr().err) == [f"image {image}: copied from the store of kathara"]
+        not_asked = "the store of kathara-kvm was not looked into: kathara-kvm is not installed"
+        assert _other_lines(capsys.readouterr().err) == [f"image {image}: copied from the store of kathara", not_asked]
         stores.held[PODMAN].clear()
         stores.failing.add(KATHARA)
         _start()
         assert _other_lines(capsys.readouterr().err) == [
-            f"image {image}: not copied from the store of kathara: Error: reading the archive"]
+            f"image {image}: not copied from the store of kathara: Error: reading the archive", not_asked]
 
     def test_a_student_is_not_told_the_engines(self, engines, stores, mock_sre_args, capsys):
         mock_sre_args.user = True
@@ -516,7 +523,7 @@ class TestImagesTakenFromAnotherStoreOfTheHost:
         monkeypatch.setattr(engine_package, 'copy_image', interrupted)
         with pytest.raises(KeyboardInterrupt):
             do_action_start(lab_cli_arg=str(_LAB_PATH), lab_cli_arg_is_path=True)
-        assert _events(capsys.readouterr().err)[:2] == [PULL_START, PULL_END]
+        assert _events(capsys.readouterr().err)[:3] == [_search(), PULL_START, PULL_END]
         assert os.listdir(params.sre_projects_dir) == []
 
     # ---- sre restore
@@ -543,7 +550,7 @@ class TestImagesTakenFromAnotherStoreOfTheHost:
         """Not the one the lab gives the machine today; a machine the lab no longer has needs none."""
         asked = []
         monkeypatch.setattr(start_cmd, 'take_from_other_stores',
-                            lambda images, engine_name, before_first_copy=None: asked.append((images, engine_name)) or [])
+                            lambda images, engine_name, **told: asked.append((images, engine_name)) or [])
         with open(save_file, 'rb') as f:
             do_action_restore(f)
         assert asked == [(['debian:12', params.default_docker_image], PODMAN)]
@@ -555,14 +562,15 @@ class TestImagesTakenFromAnotherStoreOfTheHost:
             do_action_restore(f, register_progress=True)
         assert stores.copies == [('debian:12', KATHARA, PODMAN), (params.default_docker_image, KATHARA, PODMAN)]
         events = _events(capsys.readouterr().err)
-        assert events[:2] == [PULL_START, PULL_END]
+        assert events[:4] == [_search('debian:12'), PULL_START, _search(), PULL_END]
 
     def test_a_restore_that_reports_nothing_tells_no_copy(self, engines, stores, save_file, capsys):
         capsys.readouterr()
         with open(save_file, 'rb') as f:
             do_action_restore(f)
         assert stores.copies == [(params.default_docker_image, KATHARA, PODMAN)]
-        assert PULL_START not in _events(capsys.readouterr().err)
+        events = _events(capsys.readouterr().err)
+        assert PULL_START not in events and not [event for event in events if event['status'] == 'search']
 
     def test_a_restore_without_the_parameter_asks_no_store(self, engines, stores, save_file, monkeypatch):
         monkeypatch.setattr(params, 'images_from_other_stores', False)

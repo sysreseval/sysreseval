@@ -350,6 +350,26 @@ class TestTheCommands:
         dialog.reject()
 
 
+    @pytest.mark.parametrize('language, text', [
+        (None, "Looking for the images on this host…"), ('fr', "Recherche des images sur cette machine…"),
+        ('de', "Die Images werden auf diesem Rechner gesucht…")])
+    def test_the_search_of_the_images_is_shown(self, wrapper, language, text):
+        """`sre start` asks the other stores of the host for an image before a byte is downloaded."""
+        dialog = wpd.RestoreFromStoreDialog(ID_1)
+        assert pump(lambda: dialog.result() == QDialog.DialogCode.Accepted)
+        translator = QTranslator()
+        if language:
+            assert translator.load(str(TRANSLATIONS / f'sysreseval_{language}.qm'))
+            _app.installTranslator(translator)
+        try:
+            dialog._bar.setRange(0, 100)
+            dialog._handle_event({'phase': 'pull', 'status': 'search', 'image': 'x/y:1'})
+            assert dialog._label.text() == text
+            assert (dialog._bar.minimum(), dialog._bar.maximum()) == (0, 0)     # no percentage
+        finally:
+            _app.removeTranslator(translator)
+
+
 # ---------------------------------------------------------------------------------------------
 # French and German
 # ---------------------------------------------------------------------------------------------

@@ -426,6 +426,19 @@ class TestImagesAndProgress:
         monkeypatch.setattr(kathara_engine.subprocess, 'run', MagicMock(side_effect=AssertionError("a command was run")))
         assert engine.store_is_up() is True
 
+    @pytest.mark.parametrize('said, status, directory', [
+        (b'/var/lib/docker\n', 0, '/var/lib/docker'), (b'\n', 0, None), (b'', 1, None), (b'<no value>\n', 0, None)])
+    def test_where_the_store_is(self, engine, monkeypatch, said, status, directory):
+        commands = []
+        monkeypatch.setattr(kathara_engine.subprocess, 'run', lambda command, **kwargs: commands.append(command)
+                            or SimpleNamespace(returncode=status, stdout=said))
+        assert engine.store_directory() == directory
+        assert commands == [['docker', 'info', '--format', '{{.DockerRootDir}}']]
+
+    def test_a_host_without_the_docker_command_has_no_store(self, engine, monkeypatch):
+        monkeypatch.setattr(kathara_engine.subprocess, 'run', MagicMock(side_effect=FileNotFoundError(2, 'docker')))
+        assert engine.store_directory() is None
+
     def test_open_image_archive(self, engine, monkeypatch):
         started = []
 

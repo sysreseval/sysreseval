@@ -8,8 +8,9 @@ import re
 import pytest
 from pathlib import Path
 
+from SRE import sizes
 from sreweb import config
-from sreweb.config import (ConfigError, parse_duration, parse_listen, parse_base_path, web_config_from_dict,
+from sreweb.config import (ConfigError, parse_duration, parse_listen, parse_size, parse_base_path, web_config_from_dict,
                            load_web_config, agent_config_from_dict, load_agent_config, DEFAULT_TIMEOUTS, read_config,
                            merge_config, import_paths)
 
@@ -833,6 +834,7 @@ class TestAgentConfig:
         assert cfg.preload.at_start is False and cfg.preload.paths == [] and cfg.preload.timeout == 7200.0
         assert cfg.preload.from_other_stores is False       # the images are downloaded, as before
         assert cfg.preload.uid_ranges == 0                   # and no uid range is prepared
+        assert cfg.preload.min_free_space == 10 * 1024 ** 3  # none is loaded when the disk is nearly full
         assert 'preload' not in cfg.timeouts and 'preload-images' not in cfg.timeouts
         p = agent_config_from_dict({'token': 't' * 32, 'preload': {
             'at_start': True, 'paths': ['/opt/sre/lab', '/srv/labs/x.py'], 'timeout': '45m'}},
@@ -842,6 +844,9 @@ class TestAgentConfig:
                                       sre_exe='/x', state_dir='/y').preload.from_other_stores is True
         assert agent_config_from_dict({'token': 't' * 32, 'preload': {'uid_ranges': 8}},
                                       sre_exe='/x', state_dir='/y').preload.uid_ranges == 8
+        for asked, size in (('25G', 25 << 30), ('0', 0), (0, 0), (5_000_000, 5_000_000)):
+            assert agent_config_from_dict({'token': 't' * 32, 'preload': {'min_free_space': asked}},
+                                          sre_exe='/x', state_dir='/y').preload.min_free_space == size
         with pytest.raises(ValueError, match=r'\[preload\] must be a table'):
             agent_config_from_dict({'token': 't' * 32, 'preload': True}, sre_exe='/x', state_dir='/y')
 
@@ -854,6 +859,11 @@ class TestAgentConfig:
         ({'uid_ranges': True}, 'uid_ranges'),
         ({'uid_ranges': '4'}, 'uid_ranges'),
         ({'uid_ranges': 2.5}, 'uid_ranges'),
+        ({'min_free_space': 'much'}, 'preload.min_free_space: bad size'),
+        ({'min_free_space': -1}, 'preload.min_free_space: bad size'),
+        ({'min_free_space': True}, 'preload.min_free_space: a size is expected'),
+        ({'min_free_space': 2.5}, 'preload.min_free_space: a size is expected'),
+        ({'min_free_space': ['10G']}, 'preload.min_free_space: a size is expected'),
         ({'paths': '/opt/sre/lab'}, 'paths'),
         ({'paths': ['lab']}, 'paths'),
         ({'paths': [1]}, 'paths'),
@@ -863,6 +873,28 @@ class TestAgentConfig:
     def test_preload_refused(self, preload, fragment):
         with pytest.raises(ValueError, match=fragment):
             agent_config_from_dict({'token': 't' * 32, 'preload': preload}, sre_exe='/x', state_dir='/y')
+
+
+class TestSizes:
+    """``"10G"`` of agent.toml and of `sre preload-images --min-free-space`: the front-end, whose
+    portal runs without the package `SRE`, has its own reader, and both read the same."""
+
+    @pytest.mark.parametrize('text, size', [('0', 0), ('10G', 10 << 30), ('10g', 10 << 30), ('500M', 500 << 20),
+                                            ('1.5K', 1536), ('2T', 2 << 40), ('4096', 4096), (' 1G ', 1 << 30)])
+    def test_read(self, text, size):
+        assert parse_size(text) == sizes.parse_size(text) == size
+
+    @pytest.mark.parametrize('text', ['', 'G', '10GB', '10 Go', '-1', '-1G', '1e3', 'ten', '10,5G', '\u0663G'])
+    def test_refused(self, text):
+        with pytest.raises(ConfigError, match="bad size"):
+            parse_size(text)
+        with pytest.raises(ValueError, match="not a size"):
+            sizes.parse_size(text)
+
+    @pytest.mark.parametrize('size, text', [(10 << 30, '10 GiB'), (int(4.21 * (1 << 30)), '4.2 GiB'),
+                                            (512 << 20, '512 MiB'), (0, '0 MiB')])
+    def test_written(self, size, text):
+        assert sizes.size_text(size) == text
 
 
 def _host(name: str) -> str:

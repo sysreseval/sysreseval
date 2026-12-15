@@ -1371,6 +1371,9 @@ class PodmanEngine(Engine):
         except EngineError:     # the engine is not set up on this host: its store holds nothing
             return False
 
+    def store_directory(self):
+        return params.podman_dir
+
     def open_image_archive(self, image, errors):
         self._ensure_namespace()
         # the format Docker loads; on a pipe Podman writes the archive to its standard output

@@ -7,8 +7,8 @@ daemon of the virtual machine on a host whose default engine is kathara-kvm, and
 `tests/test_docker_labs.py`.  Here, on any host that allows the engine: a project started in the
 virtual machine while another engine is the default one, the code of a lab with privileged
 machines run without root, what the engine refuses, a user of the host who may not reach its
-daemon, the displays of the host reached by a machine (and nothing else of its loopback), and
-the virtual machine stopped once idle and started again by the next project.
+daemon, the displays of the host reached by a machine (and nothing else of its loopback),
+its clock kept at the one of the host, and the virtual machine stopped once idle and started again by the next project.
 
 Requirements — the file is skipped otherwise: run as root, the engine among those the host
 allows (`container_engines_allowed` / `container_engines_allowed_by_host` of params.py, or its
@@ -18,6 +18,7 @@ virtual machine or a way to download them, and a writable directory of
 
 Not checked here (it needs a VirtualBox machine): a lab refused while VirtualBox runs one.
 """
+import asyncio
 import json
 import os
 import shutil
@@ -50,6 +51,7 @@ except OSError:
     pytest.skip(f"the kathara-kvm engine is not set up on this host (no socket {params.kvm_docker_socket})",
                 allow_module_level=True)
 
+from SRE.engine import kvm_relay  # noqa: E402
 from SRE.origin import recorded_engine  # noqa: E402
 from test_docker_lifecycle import (  # noqa: E402, F401  (labs_dir, no_exam: fixtures)
     NON_PRIVILEGED_LAB, PRIVILEGED_LAB, PROJECTS, _client_of_the_virtual_machine, _containers, _exec, _lab_hash,
@@ -521,6 +523,41 @@ class TestTheHost:
             done.set()
             for server in (display, other):
                 server.close()
+
+
+def _late(container) -> float:
+    """How late the clock of a machine is, in seconds (negative: ahead of the host)."""
+    best = None
+    for _ in range(5):
+        before = time.time()
+        rc, out = _exec(container, 'date +%s.%N')
+        after = time.time()
+        assert rc == 0, out
+        if best is None or after - before < best[0]:
+            best = (after - before, (before + after) / 2 - float(out))
+    return best[1]
+
+
+class TestTheClockOfTheVirtualMachine:
+    """The files SRE puts in a machine carry the time of the host: a machine that is late has
+    them in its future (a service then seems older than its configuration)."""
+
+    def test_right_at_the_start_and_after_a_pause(self, vm_client, kvm_labs, projects):
+        running_lab_name, lab_hash = _start(projects, kvm_labs / 'non_privileged.py', *CHOSEN)
+        router = next(c for c in _containers(vm_client, lab_hash) if c.labels['name'] == 'router')
+        assert abs(_late(router)) < 0.15
+        # what QEMU does when the disk of the host is full, for some seconds
+        qemu = f"unix:{Path(params.kvm_state_file).parent / 'vm' / 'qmp.sock'}"
+        assert asyncio.run(kvm_relay.qmp(qemu, 'stop')) is not None
+        try:
+            time.sleep(8)
+        finally:
+            assert asyncio.run(kvm_relay.qmp(qemu, 'cont')) is not None
+        deadline = time.monotonic() + 10
+        while abs(_late(router)) >= 0.15 and time.monotonic() < deadline:
+            time.sleep(0.5)
+        assert abs(_late(router)) < 0.15
+        _stop(vm_client, running_lab_name, lab_hash)
 
 
 class TestTheVirtualMachineOnDemand:

@@ -8,6 +8,7 @@ from pathlib import Path
 
 from SRE import access, params, save_store
 from SRE.engine import EngineError, EngineFull, docker_store, engine_names_in_use, get_engine
+from SRE.sizes import parse_size
 from SRE.utils import error_quit
 from SRE.utils_privileges import drop_privileges_temporarily, drop_privileges_permanently, root_only_at_entry
 
@@ -21,6 +22,14 @@ def _count(text: str) -> int:
     if value < 0:
         raise argparse.ArgumentTypeError(f"{text!r}: an integer, 0 or more, is expected")
     return value
+
+
+def _size(text: str) -> int:
+    """An argument that is a size: ``10G``, ``500M``, a number of bytes."""
+    try:
+        return parse_size(text)
+    except ValueError:
+        raise argparse.ArgumentTypeError(f"{text!r}: a size is expected (10G, 500M, or a number of bytes)") from None
 
 
 # i18n — the catalog of the language of LANGUAGE / LC_ALL / LC_MESSAGES / LANG (fr, de), English without one.
@@ -298,6 +307,9 @@ def parse_args():
                                        'ranges of this host, so that the first project of a range does not '
                                        'wait for the copy Podman makes of the image for that range '
                                        '(default: 0, none)'))
+    parser_preload.add_argument('--min-free-space', dest='min_free_space', type=_size, default=0, metavar='size',
+                                help=_('neither download nor copy an image into a store whose file system has '
+                                       'less than this free (10G, 500M; default: 0, no check)'))
     parser_preload.add_argument('paths', nargs='+', metavar='file_or_dir',
                                 help=_('lab .py file(s) or director(ies) to scan recursively'))
 

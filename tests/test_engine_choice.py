@@ -588,9 +588,10 @@ class TestTheStoresThatHaveAnImage:
     def test_an_engine_that_is_not_installed_holds_nothing_and_is_asked_once(self, host, stores):
         host(default=PODMAN, allowed=(PODMAN, KATHARA))
         stores.held[KATHARA] = EngineError('the Kathara engine is asked for on this host and it is not installed')
-        unreachable = set()
+        unreachable = {}
         assert engine_package.image_sources('debian:13', PODMAN, unreachable) == []
-        assert unreachable == {KATHARA} and stores.asked == [KATHARA, KVM]
+        assert unreachable == {KATHARA: 'the Kathara engine is asked for on this host and it is not installed'}
+        assert stores.asked == [KATHARA, KVM]
         assert engine_package.image_sources('alpine:3', PODMAN, unreachable) == []
         assert stores.asked == [KATHARA, KVM, KVM]  # the one that did not answer is not asked again
         assert engine_package.image_sources('debian:13', PODMAN) == []      # nothing to keep: asked each time
@@ -609,6 +610,16 @@ class TestTheStoresThatHaveAnImage:
         assert stores.looked_into == [KATHARA]
         stores.down.clear()
         assert engine_package.image_sources('debian:13', PODMAN, up_only=True) == [KATHARA, KVM]
+
+    def test_a_store_that_is_not_up_is_asked_once(self, host, stores):
+        """Whether it is may take seconds to know: not once per image."""
+        host(default=PODMAN, allowed=(PODMAN, KATHARA))
+        stores.down.add(KVM)
+        unreachable = {}
+        for image in ('debian:13', 'alpine:3', 'never:1'):
+            engine_package.image_sources(image, PODMAN, unreachable, up_only=True)
+        assert unreachable == {KVM: engine_package.STORE_NOT_UP}
+        assert stores.asked.count(KVM) == 1 and stores.looked_into == [KATHARA] * 3
 
     def test_every_store_is_asked_otherwise(self, host, stores):
         """What `sre preload-images --from-other-stores` asks: unchanged."""
@@ -739,6 +750,22 @@ class TestImagesTakenFromOtherStores:
         assert ('has', KVM, self.ONE) not in stores.done and stores.of('copy') == []
         stores.down.clear()
         assert engine_package.take_from_other_stores([self.ONE], PODMAN) == [(self.ONE, KVM, '')]
+
+    def test_a_store_that_is_not_up_is_asked_once_for_all_the_images(self, both, monkeypatch, tmp_path):
+        stores = _Stores(monkeypatch, tmp_path, {KATHARA: [self.OTHER]})
+        stores.down.add(KVM)
+        unreachable = {}
+        assert engine_package.take_from_other_stores([self.ONE, self.OTHER], PODMAN, unreachable=unreachable) == [
+            (self.OTHER, KATHARA, '')]
+        assert stores.done.count(('up', KVM)) == 1 and unreachable == {KVM: engine_package.STORE_NOT_UP}
+
+    def test_each_image_looked_for_is_told(self, both, monkeypatch, tmp_path):
+        """Before the other stores are asked, which may take a while; not an image the store has."""
+        stores = _Stores(monkeypatch, tmp_path, {PODMAN: ['here:1'], KATHARA: [self.OTHER]})
+        tell = lambda image: stores.done.append(('search', image))
+        engine_package.take_from_other_stores(['here:1', self.ONE, self.OTHER], PODMAN, before_search=tell)
+        assert stores.of('search') == [('search', self.ONE), ('search', self.OTHER)]
+        assert stores.done.index(('search', self.ONE)) < stores.done.index(('up', KATHARA))
 
     def test_an_engine_that_is_not_installed_is_no_source(self, both, monkeypatch, tmp_path):
         stores = _Stores(monkeypatch, tmp_path, {KATHARA: [self.ONE], KVM: [self.OTHER]})

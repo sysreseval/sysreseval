@@ -110,6 +110,16 @@ class TestParsing:
         for wrong in ('-1', 'many', '2.5', ''):
             assert sre_cli(['preload-images', f'--uid-ranges={wrong}', 'labs']).code == 2
 
+    def test_the_free_space_a_preload_needs(self, sre_cli):
+        """`--min-free-space SIZE`, read as bytes; no check by default."""
+        result = sre_cli(['preload-images', '--min-free-space', '10G', 'labs'])
+        assert result.code == 0 and result.args.min_free_space == 10 << 30
+        assert sre_cli(['preload-images', f'--min-free-space={10 << 30}', 'labs']).args.min_free_space == 10 << 30
+        assert sre_cli(['preload-images', '--min-free-space=0', 'labs']).args.min_free_space == 0
+        assert sre_cli(['preload-images', 'labs']).args.min_free_space == 0
+        for wrong in ('-1', 'much', '10GB', ''):
+            assert sre_cli(['preload-images', f'--min-free-space={wrong}', 'labs']).code == 2
+
     def test_an_engine_option_that_names_no_engine(self, sre_cli, capsys):
         result = sre_cli(['start', '--engine', 'lxc', 'mylab'])
         assert result.code == 2 and result.events == []

@@ -20,6 +20,10 @@ guest the copy its image holds.  Six roles, two per service::
         agent measures its projects there): a connection made there is no use of the machine,
         so it never keeps it running, and that place only exists while the relay runs, so it
         never starts it either.
+        A machine QEMU has paused because the disk of the host is full is seen too (through its
+        control socket, beside the file of --state): who connects is told so at once, and the
+        machine goes on once there is space again on the disk that holds --token, which is the
+        one its own disk is on.
     kvm_relay.py api-guest --listen vsock:PORT --connect unix:/run/docker.sock --token FILE
         the other side, in the guest: only the host (CID 2) with the secret is served.
 
@@ -55,6 +59,7 @@ half-closed and an HTTP upgrade (a terminal of docker exec) goes through untouch
 """
 import argparse
 import asyncio
+import contextlib
 import hmac
 import json
 import os
@@ -104,7 +109,17 @@ UDP_IDLE = 60.0                 # seconds without a datagram either way that end
 UDP_QUEUE = 64                  # datagrams of a client kept while its session connects
 UDP_BACKLOG = 1 << 20           # bytes a stream may have waiting before a datagram is dropped
 QMP_TIMEOUT = 10.0              # seconds QEMU has to answer on its control socket
-QMP_POWER_DOWN = ('qmp_capabilities', 'system_powerdown')
+QMP_SOCKET = os.path.join('vm', 'qmp.sock')     # ... which is there, beside the state file (RUN of kvm-vm.sh)
+NO_SPACE_STATUS = 'io-error'    # what QEMU says of a machine it paused at a write the full disk refused
+NO_SPACE_CODE = 507             # the HTTP status of who asks meanwhile (no Docker daemon answers it)
+NO_SPACE_TEXT = "the virtual machine of this host is stopped: no space left on the disk of the host"
+RESUME_FREE = 1 << 30           # bytes free on that disk for the machine to go on
+RESUME_LOOK = 0.5               # seconds after which a machine told to go on is looked at
+FULL_PATIENCE = 60.0            # seconds the open connections wait for space before they are cut
+LOOK_EVERY = 1.0                # seconds a look at the machine is good for
+HEAD_TIMEOUT = 2.0              # seconds a refused client has to send the head of its request
+HEAD_MAX = 1 << 16              # ... and the bytes of it read at most
+DISCARD_TIMEOUT = 10.0          # seconds what it still sends is read, so that it gets the answer
 
 
 def log(*words):
@@ -262,6 +277,45 @@ def refuse(writer, why: str):
         pass
 
 
+def free_space(path: str | None) -> int:
+    """The bytes free for this account on the file system of *path*; 0 when they are not known."""
+    try:
+        there = os.statvfs(path)
+    except (OSError, TypeError):
+        return 0
+    return there.f_bavail * there.f_frsize
+
+
+async def say_no_space(reader, writer):
+    """Answer a client of the Docker API, whatever it asks, with an error in the form of that
+    API: the machine waits for space on the disk of the host.  The head of its request is read
+    first, and what it sends afterwards (an image being loaded) is read and dropped: it reads
+    an answer only once it has sent everything, and a socket closed with unread data may lose it."""
+    body = json.dumps({'message': NO_SPACE_TEXT}).encode() + b'\n'
+    try:
+        head = b''
+        try:
+            async with asyncio.timeout(HEAD_TIMEOUT):
+                while b'\r\n\r\n' not in head and len(head) < HEAD_MAX and (data := await reader.read(CHUNK)):
+                    head += data
+        except asyncio.TimeoutError:
+            pass
+        writer.write(b'HTTP/1.1 %d Insufficient Storage\r\nContent-Type: application/json\r\n'
+                     b'Content-Length: %d\r\nConnection: close\r\n\r\n' % (NO_SPACE_CODE, len(body)) + body)
+        await writer.drain()
+        if writer.can_write_eof():
+            writer.write_eof()
+        with contextlib.suppress(asyncio.TimeoutError):
+            async with asyncio.timeout(DISCARD_TIMEOUT):
+                while await reader.read(CHUNK):
+                    pass
+    except (ConnectionError, OSError, RuntimeError):
+        pass
+    finally:
+        with contextlib.suppress(OSError, RuntimeError):
+            writer.close()
+
+
 # ---- the four roles ----------------------------------------------------------------------
 
 class ApiHost:
@@ -274,10 +328,25 @@ class ApiHost:
       no connection is open: at once, so that the next connection starts both again;
     - with ``idle``: no connection has been open for that long and the daemon of the guest
       says it has no container; or the guest has not answered at all for that long more.
+
+    **A full disk** (*qemu*: the control socket of QEMU; *disk*: a directory of the file system
+    the disk of the machine is on).  QEMU pauses a machine whose write the full disk of the host
+    refused, says so to nobody and never lets it go on by itself: the guest answers nothing, its
+    projects are intact.  `look()` sees it.  Until there is space: who connects gets an HTTP
+    error that says why, the connections that were open are cut after ``FULL_PATIENCE`` (a
+    command then ends with an error instead of waiting for ever), and the relay does not end,
+    since that would stop the machine and lose its projects.  Once there is space the machine
+    goes on: QEMU makes the refused write again, and the guest saw nothing but the time.
     """
 
-    def __init__(self, far: str, token: bytes, idle: float = 0.0, state: str | None = None, clock=time.monotonic):
+    def __init__(self, far: str, token: bytes, idle: float = 0.0, state: str | None = None, clock=time.monotonic,
+                 qemu: str | None = None, disk: str | None = None):
         self.far, self.token, self.idle, self.state, self.clock = far, token, idle, state, clock
+        self.qemu, self.disk = qemu, disk
+        self.full_since = None              # when the machine was first seen paused by a full disk
+        self.looked = None                  # when QEMU was last asked
+        self.looking = asyncio.Lock()
+        self.carried = set()                # the writers of the connections being carried
         self.open = 0
         self.last = clock()
         self.silent_since = None            # when the guest first failed to say what it runs
@@ -294,16 +363,65 @@ class ApiHost:
             return False
         return bool(words) and words[0] in GONE_STATES
 
+    async def paused(self) -> bool | None:
+        """Whether QEMU says it paused the machine at a write the full disk refused; None when it
+        does not answer (it is not there yet, or no longer)."""
+        answers = await qmp(self.qemu, 'query-status')
+        if answers is None or not isinstance(answers[0], dict):
+            return None
+        return answers[0].get('status') == NO_SPACE_STATUS
+
+    async def look(self):
+        """Ask QEMU whether a full disk has paused the machine (``full_since``), and let it go on
+        when there is space again.  One question at a time, good for ``LOOK_EVERY`` seconds:
+        the connections refused together ask once."""
+        if self.qemu is None:
+            return
+        async with self.looking:
+            now = self.clock()
+            if self.looked is not None and now - self.looked < LOOK_EVERY:
+                return
+            paused = await self.paused()
+            if paused and self.full_since is None:
+                self.full_since = now
+                log(f"the machine is paused: no space left on the disk of the host ({self.disk})")
+            if paused and free_space(self.disk) >= RESUME_FREE and await qmp(self.qemu, 'cont') is not None:
+                await asyncio.sleep(RESUME_LOOK)
+                paused = await self.paused()    # (a disk that still refuses the write pauses it again)
+            if paused is False and self.full_since is not None:
+                self.full_since = None
+                self.last = self.clock()
+                log("the machine goes on: there is space again on the disk of the host")
+            self.looked = self.clock()
+
+    def cut(self):
+        """End the connections being carried: the guest they wait for answers nothing."""
+        if self.carried:
+            log(f"{len(self.carried) // 2} connection(s) cut: the machine waits for space on the disk of the host")
+        for writer in list(self.carried):
+            writer.transport.abort()
+
     async def carry(self, reader, writer) -> bool:
         """The connection carried to the daemon of the guest until one side ends; False when
         the guest was not reached."""
+        if self.full_since is not None:
+            await say_no_space(reader, writer)
+            return False
         try:
             far_reader, far_writer = await connect(self.far)
         except OSError as e:
-            refuse(writer, f"the guest is not reached ({e})")
+            await self.look()
+            if self.full_since is not None:
+                await say_no_space(reader, writer)
+            else:
+                refuse(writer, f"the guest is not reached ({e})")
             return False
-        far_writer.write(self.token)
-        await join(reader, writer, far_reader, far_writer)
+        self.carried.update((writer, far_writer))
+        try:
+            far_writer.write(self.token)
+            await join(reader, writer, far_reader, far_writer)
+        finally:
+            self.carried.difference_update((writer, far_writer))
         return True
 
     async def serve(self, reader, writer):
@@ -348,10 +466,16 @@ class ApiHost:
             except asyncio.TimeoutError:
                 pass
             self.wake.clear()
+            await self.look()
+            if self.full_since is not None and self.clock() - self.full_since >= FULL_PATIENCE:
+                self.cut()
             if self.open:
                 continue
             if self.gone():
                 return
+            if self.full_since is not None:
+                self.last, self.silent_since = self.clock(), None   # its projects wait with it: kept
+                continue
             now = self.clock()
             if not self.idle or now - self.last < self.idle:
                 continue
@@ -799,9 +923,11 @@ async def listen_when_there(address: str, serve):
             await asyncio.sleep(BIND_RETRY)
 
 
-async def power_down(address: str) -> bool:
-    """Ask the QEMU whose control socket is *address* to power its guest down; whether it
-    accepted.  QMP: a greeting, then one JSON answer per command (events may come between)."""
+async def qmp(address: str, *commands) -> list | None:
+    """What the QEMU whose control socket is *address* answers to each of *commands*; None when
+    it does not accept them all, or in time.  QMP: a greeting, then one JSON answer per command
+    (events may come between).  The socket serves one client at a time, the next one waiting
+    for its greeting: the connection is closed as soon as the answers are there."""
     async def answer(reader) -> dict:
         while True:
             line = await reader.readline()
@@ -811,23 +937,32 @@ async def power_down(address: str) -> bool:
             if 'event' not in message:
                 return message
 
-    async def ask() -> bool:
+    async def ask() -> list | None:
         reader, writer = await connect(address)
         try:
             if 'QMP' not in await answer(reader):
-                return False
-            for command in QMP_POWER_DOWN:
+                return None
+            answers = []
+            for command in ('qmp_capabilities',) + commands:
                 writer.write(json.dumps({'execute': command}).encode() + b'\n')
                 await writer.drain()
-                if 'return' not in await answer(reader):
-                    return False
-            return True
+                said = await answer(reader)
+                if 'return' not in said:
+                    return None
+                answers.append(said['return'])
+            return answers[1:]
         finally:
             writer.close()
     try:
         return await asyncio.wait_for(ask(), QMP_TIMEOUT)
     except (OSError, ValueError, asyncio.TimeoutError):
-        return False
+        return None
+
+
+async def power_down(address: str) -> bool:
+    """Ask the QEMU whose control socket is *address* to power its guest down; whether it
+    accepted."""
+    return await qmp(address, 'system_powerdown') is not None
 
 
 # ---- the program -------------------------------------------------------------------------
@@ -855,7 +990,11 @@ async def run(args) -> int:
         return 0 if await power_down(args.connect) else 1
     token = read_token(args.token)
     if args.role == 'api-host':
-        host = ApiHost(args.connect, token, args.idle, args.state)
+        # the control socket of QEMU and the disk of the machine are where kvm-vm.sh has them:
+        # beside the state file, and in the directory of the secret
+        host = ApiHost(args.connect, token, args.idle, args.state,
+                       qemu=f"unix:{os.path.join(os.path.dirname(args.state), QMP_SOCKET)}" if args.state else None,
+                       disk=os.path.dirname(os.path.abspath(args.token)))
         server = await listen(args.listen, host.serve)
         observed = await listen_if_possible(args.observe, host.observe) if args.observe else None
         log(f"api-host: {args.listen} -> {args.connect}" + (f", ends after {args.idle:g} s without use" if args.idle else "")

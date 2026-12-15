@@ -147,6 +147,10 @@ def engine_names_in_use() -> tuple:
     return tuple(names)
 
 
+#: Why a store is no source when it cannot be asked without starting something for it.
+STORE_NOT_UP = "it does not run, or does not answer"
+
+
 def source_engine(name: str):
     """The engine *name* as the source of an image (:func:`image_sources`, :func:`copy_image`).
     The engine itself, but for the Docker store of a host where the commands give root up
@@ -160,16 +164,16 @@ def source_engine(name: str):
     return get_engine(name)
 
 
-def image_sources(image: str, but: str | None = None, unreachable: set | None = None,
+def image_sources(image: str, but: str | None = None, unreachable: dict | None = None,
                   up_only: bool = False) -> list:
     """The names of the engines, other than *but* (the default engine of the host without a
     name), whose store on this host holds *image*: those the host allows first, in its order,
     then the other engines SRE knows.  **Allowed or not**: a store is only read here, nothing
     is run with its engine, and a host that changed its engine keeps the images of the one of
     before.  An engine that is not installed, or whose store does not answer, holds nothing;
-    its name is added to *unreachable* (a set the caller keeps, so that it is asked once).
-    *up_only*: a store that asking would start (``Engine.store_is_up()``: the virtual machine
-    of an engine, when it is stopped) is not asked, and so is no source."""
+    its name is added to *unreachable* with the reason (a dictionary the caller keeps, so that
+    it is asked once).  *up_only*: a store that asking would start (``Engine.store_is_up()``:
+    the virtual machine of an engine, when it is stopped) is not asked, and so is no source."""
     try:
         target = but if but is not None else params.host_container_engine()
         allowed = list(params.host_allowed_engines())
@@ -182,12 +186,12 @@ def image_sources(image: str, but: str | None = None, unreachable: set | None = 
         try:
             engine = source_engine(name)
             if up_only and not engine.store_is_up():
-                continue
+                raise EngineError(STORE_NOT_UP)
             if engine.has_image(image):
                 sources.append(name)
-        except EngineError:
+        except EngineError as e:
             if unreachable is not None:
-                unreachable.add(name)
+                unreachable[name] = str(e)
     return sources
 
 
@@ -251,7 +255,8 @@ def _one_copy_at_a_time():
             os.close(lock)
 
 
-def take_from_other_stores(images, target_name: str | None = None, before_first_copy=None) -> list:
+def take_from_other_stores(images, target_name: str | None = None, before_first_copy=None,
+                           before_search=None, unreachable: dict | None = None) -> list:
     """Before the machines of a project are made by the engine *target_name* (the default
     engine of the host without a name): each of *images* its store lacks is copied from the
     store of another engine of this host that has it and that can be asked now
@@ -260,12 +265,14 @@ def take_from_other_stores(images, target_name: str | None = None, before_first_
     it deploys.
 
     One question to the store of the engine per image when it has them all, and nothing else.
-    *before_first_copy* is called once, before the first copy (or the wait for another
-    command's).  Returns what was tried, in order: ``(image, source, '')`` for a copy that
+    *before_search* is called with each image the store lacks, before the other stores are
+    asked for it; *before_first_copy* once, before the first copy (or the wait for another
+    command's).  *unreachable*: the dictionary of :func:`image_sources`, for a caller that says
+    which stores were not asked.  Returns what was tried, in order: ``(image, source, '')`` for a copy that
     gave the image, ``(image, source, what failed)`` for one that did not.  Raises nothing: an
     engine that cannot be loaded or asked is no source, and the project is started all the same."""
     tried = []
-    unreachable = set()     # the engines whose store did not answer: asked once
+    unreachable = {} if unreachable is None else unreachable    # the stores that did not answer: asked once
     told = False
     try:
         target = get_engine(target_name)
@@ -275,6 +282,8 @@ def take_from_other_stores(images, target_name: str | None = None, before_first_
         try:
             if target.has_image(image):
                 continue
+            if before_search is not None:
+                before_search(image)
             sources = image_sources(image, target_name, unreachable, up_only=True)
             if not sources:
                 continue

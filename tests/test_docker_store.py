@@ -488,9 +488,9 @@ class TestTheSourceOfACopy:
         with pytest.raises(EngineError):
             engines.source_engine('kathara')
         assert podman_host.asked == ['podman', 'kathara']
-        unreachable = set()
+        unreachable = {}
         assert engines.image_sources('debian:13', 'podman', unreachable) == []
-        assert unreachable == {'kathara', 'kathara-kvm'}
+        assert set(unreachable) == {'kathara', 'kathara-kvm'}
 
     def test_with_one_the_reader_stands_for_the_docker_store_alone(self, host, started, podman_host):
         assert engines.source_engine('kathara') is started
@@ -500,10 +500,10 @@ class TestTheSourceOfACopy:
 
     def test_the_stores_that_have_an_image(self, host, started, podman_host):
         host.store('orsayinfo/base13:1.38')
-        unreachable = set()
+        unreachable = {}
         assert engines.image_sources('orsayinfo/base13:1.38', 'podman', unreachable) == ['kathara']
         assert engines.image_sources('orsayinfo/absent:1', 'podman', unreachable, up_only=True) == []
-        assert unreachable == {'kathara-kvm'}
+        assert set(unreachable) == {'kathara-kvm'}
 
     def test_an_image_the_project_lacks_is_copied_from_it(self, host, started, podman_host):
         """`engine.take_from_other_stores()`, what a start and a restore call: the question to
@@ -525,7 +525,7 @@ class TestTheSourceOfACopy:
     def test_a_reader_that_is_gone_is_a_store_that_does_not_answer(self, host, started, podman_host):
         os.kill(started._pid, signal.SIGKILL)
         assert wait_until(lambda: ended(started))
-        unreachable = set()
+        unreachable = {}
         assert engines.image_sources('debian:13', 'podman', unreachable) == []
         assert 'kathara' in unreachable
         assert engines.take_from_other_stores(['debian:13'], 'podman') == []

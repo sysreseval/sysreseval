@@ -1833,6 +1833,42 @@ process.stdout.write(JSON.stringify({
 """
 
 
+CREATION_RUNNER = """\
+class Element {
+  constructor() { this.attributes = {}; this.textContent = ''; this.hidden = false; this.dataset = {}; }
+  append() {}
+  addEventListener() {}
+  setAttribute(name, value) { this.attributes[name] = value; }
+  removeAttribute(name) { delete this[name]; }
+}
+globalThis.document = {createElement: () => new Element(), documentElement: new Element(),
+                       querySelector: () => null, getElementById: () => null};
+const {ProgressBox} = await import('./creation.js');
+const box = new ProgressBox(new Element());
+box.start('Starting…');
+const seen = [];
+for (const event of JSON.parse(process.argv[2])) {
+  box.handleEvent(event);
+  seen.push([box.label.textContent, box.bar.value === undefined ? null : box.bar.value]);
+}
+process.stdout.write(JSON.stringify(seen));
+"""
+
+
+class TestCreationProgress:
+    """``ProgressBox`` of creation.js: what the page says while `sre start` runs."""
+
+    def test_the_images_are_looked_for_then_downloaded(self, tmp_path, js):
+        runner = js_project(tmp_path, CREATION_RUNNER, 'creation.js', 'api.js', 'ui.js', 'i18n.js', 'form.js')
+        events = [{'phase': 'pull', 'status': 'downloading', 'overall_percent': 40},
+                  {'phase': 'pull', 'status': 'search', 'image': 'x/y:1'},
+                  {'phase': 'pull', 'status': 'of a later sre'},
+                  {'phase': 'pull', 'status': 'start'}, {'phase': 'pull', 'status': 'end'}]
+        assert json.loads(js.run(tmp_path, runner, json.dumps(events))) == [
+            ['Downloading images: 40%', 40], ['Looking for the images on this host…', None],
+            ['Looking for the images on this host…', None], ['Downloading images…', None], ['Images ready.', 100]]
+
+
 class TestWatchClients:
     """The pure helpers of watch_clients.js (the Clients view of the Watch page): what a page of
     a browser is called, the browser text, the words the text filter searches; run by the ``js``

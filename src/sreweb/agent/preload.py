@@ -26,6 +26,7 @@ import logging
 import time
 
 from SRE import params
+from SRE.sizes import size_text
 
 from .runner import (SreRunner, StreamingRun, CommandTimeout, sre_args, last_message, PHASE_PRELOAD, PRELOAD_IDLE,
                      PRELOAD_PENDING, PRELOAD_RUNNING, PRELOAD_DONE, PRELOAD_FAILED)
@@ -39,6 +40,8 @@ PROGRESS_OPTION = '--progress'
 FROM_OTHER_STORES_OPTION = '--from-other-stores'
 #: ``[preload] uid_ranges``: each image is also made ready for that many uid ranges (Podman).
 UID_RANGES_OPTION = '--uid-ranges'
+#: ``[preload] min_free_space``: no image is loaded below that much free space.
+MIN_FREE_SPACE_OPTION = '--min-free-space'
 #: ``agent_preload_engines`` of ``params.py``: the stores filled, the option given once per engine.
 ENGINE_OPTION = '--engine'
 PRELOAD_USER = 'root'           # the LOGNAME of the privileged call: no user is behind a preload
@@ -47,12 +50,18 @@ EVENT_START = 'start'
 EVENT_PULL = 'pull'
 EVENT_PREPARE = 'prepare'       # an image made ready for the uid ranges: a step like a pull
 EVENT_ERROR = 'error'
+REASON_SPACE = 'space'          # the ``reason`` of an error: the image was not tried, for lack of free space
 STOP_GRACE = 5.0                # seconds a stopped preload gets to end before it is killed
 MAX_NAMED_IMAGES = 5            # the failed images named in the error (the others are counted)
 
 
 def _count(value) -> int:
     return value if isinstance(value, int) and not isinstance(value, bool) and value >= 0 else 0
+
+
+def _named(images: list) -> str:
+    more = len(images) - MAX_NAMED_IMAGES
+    return ', '.join(images[:MAX_NAMED_IMAGES]) + (f' and {more} more' if more > 0 else '')
 
 
 class Preloader:
@@ -72,6 +81,7 @@ class Preloader:
         self.image = ''
         self.error = ''
         self.failed_images: list = []
+        self.not_loaded: list = []      # the images that no space was left for
         self._task: asyncio.Task | None = None
         self._run: StreamingRun | None = None
         self._interrupted = False
@@ -90,6 +100,7 @@ class Preloader:
         self.total = self.current = 0
         self.image = self.error = ''
         self.failed_images = []
+        self.not_loaded = []
 
     def to_dict(self) -> dict:
         """The ``preload`` object of ``GET /v1/status``; ``since``: seconds in the state (the
@@ -184,6 +195,8 @@ class Preloader:
             options = [PROGRESS_OPTION] + ([FROM_OTHER_STORES_OPTION] if self.cfg.from_other_stores else [])
             if self.cfg.uid_ranges > 0:
                 options.append(f'{UID_RANGES_OPTION}={self.cfg.uid_ranges}')
+            if self.cfg.min_free_space > 0:
+                options.append(f'{MIN_FREE_SPACE_OPTION}={self.cfg.min_free_space}')
             options += [f'{ENGINE_OPTION}={engine}' for engine in engines or ()]
             run = await self.runner.stream(PRELOAD_USER, sre_args(PRELOAD_COMMAND, *self.paths, options=options),
                                            privileged=True, timeout=self.cfg.timeout)
@@ -201,11 +214,15 @@ class Preloader:
             return PRELOAD_PENDING, ''
         if run.rc == 0:
             return PRELOAD_DONE, ''
+        failures = []
+        if self.not_loaded:
+            failures.append(f"{len(self.not_loaded)} of {self.total} image(s) not downloaded, less than "
+                            f"{size_text(self.cfg.min_free_space)} free on this host: {_named(self.not_loaded)}")
         if self.failed_images:
-            named = self.failed_images[:MAX_NAMED_IMAGES]
-            more = len(self.failed_images) - len(named)
-            return PRELOAD_FAILED, (f"{len(self.failed_images)} of {self.total} image(s) failed to pull: "
-                                    f"{', '.join(named)}{f' and {more} more' if more else ''}")
+            failures.append(f"{len(self.failed_images)} of {self.total} image(s) failed to pull: "
+                            f"{_named(self.failed_images)}")
+        if failures:
+            return PRELOAD_FAILED, '; '.join(failures)
         return PRELOAD_FAILED, last_message(run.stderr) or f"sre exited with status {run.rc}"
 
     def _event(self, event: dict):
@@ -219,4 +236,5 @@ class Preloader:
             self.current = _count(event.get('current'))
             self.total = _count(event.get('total')) or self.total
         elif status == EVENT_ERROR:
-            self.failed_images.append(str(event.get('image', '')))
+            failed = self.not_loaded if event.get('reason') == REASON_SPACE else self.failed_images
+            failed.append(str(event.get('image', '')))

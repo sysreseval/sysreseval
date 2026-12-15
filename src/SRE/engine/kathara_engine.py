@@ -275,6 +275,15 @@ class KatharaEngine(Engine):
             return False
         return result.returncode == 0
 
+    def store_directory(self):
+        try:
+            result = subprocess.run(['docker', 'info', '--format', '{{.DockerRootDir}}'],
+                                    stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL)
+        except OSError:     # no docker command on this host
+            return None
+        path = result.stdout.decode(errors='replace').strip()
+        return path if result.returncode == 0 and path.startswith('/') else None
+
     def open_image_archive(self, image, errors):
         return subprocess.Popen(['docker', 'save', image],
                                 stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=errors)

@@ -24,6 +24,8 @@ _DURATION_RE = re.compile(r'^\s*(\d+(?:\.\d+)?)\s*([smhd]?)\s*$')
 _MAC_RE = re.compile(r'^([0-9a-f]{2}[:-]){5}[0-9a-f]{2}$', re.I)
 _HOURS_RE = re.compile(r'^\s*(\d{1,2}):(\d{2})\s*-\s*(\d{1,2}):(\d{2})\s*$')
 _DURATION_UNITS = {'': 1, 's': 1, 'm': 60, 'h': 3600, 'd': 86400}
+_SIZE_RE = re.compile(r'^\s*(\d+(?:\.\d+)?)([KMGT]?)\s*$', re.ASCII | re.I)
+_SIZE_UNITS = {'': 1, 'K': 1 << 10, 'M': 1 << 20, 'G': 1 << 30, 'T': 1 << 40}
 # a sub-path of the portal: segments of unreserved URL characters, so that the path is the same
 # text in a URL, in a cookie attribute and in a page
 _BASE_PATH_RE = re.compile(r'^(/[A-Za-z0-9._~-]+)+$')
@@ -47,6 +49,16 @@ def parse_duration(value, key='duration') -> float:
     if not m:
         raise ConfigError(f"{key}: bad duration {value!r} (use 90, '90s', '30m', '2h' or '1d')")
     return float(m.group(1)) * _DURATION_UNITS[m.group(2)]
+
+
+def parse_size(value, key='size') -> int:
+    """Bytes of ``"10G"``, ``"500M"``, ``"0"`` or a number (bytes); the units are powers of 1024."""
+    if isinstance(value, bool) or not isinstance(value, (int, str)):
+        raise ConfigError(f"{key}: a size is expected (use '10G', '500M' or a number of bytes)")
+    m = _SIZE_RE.match(str(value))
+    if not m:
+        raise ConfigError(f"{key}: bad size {value!r} (use '10G', '500M' or a number of bytes)")
+    return int(float(m.group(1)) * _SIZE_UNITS[m.group(2).upper()])
 
 
 def parse_listen(value, key='listen') -> tuple[str, int]:
@@ -1449,6 +1461,9 @@ class PreloadConfig:
     # with the Podman engine, each image is also made ready for the first N uid ranges of the
     # host (`sre preload-images --uid-ranges N`): the first project of a range does not wait
     uid_ranges: int = 0
+    # bytes: an image is neither downloaded nor copied into a store whose file system has less
+    # than this free (`sre preload-images --min-free-space`); 0 = no check
+    min_free_space: int = 10 << 30
 
 
 def _check_preload(p: PreloadConfig, path: str):
@@ -1622,7 +1637,9 @@ def agent_config_from_dict(data: dict, path: str = 'agent.toml', *, sre_exe: str
     preload_data = _section(data, 'preload', path)
     preload = _build(PreloadConfig, preload_data, f"{path}: [preload]",
                      **({'timeout': parse_duration(preload_data['timeout'], 'preload.timeout')}
-                        if 'timeout' in preload_data else {}))
+                        if 'timeout' in preload_data else {}),
+                     **({'min_free_space': parse_size(preload_data['min_free_space'], 'preload.min_free_space')}
+                        if 'min_free_space' in preload_data else {}))
     usage_data = _section(data, 'usage', path)
     usage = _build(UsageConfig, usage_data, f"{path}: [usage]",
                    **({'interval': parse_duration(usage_data['interval'], 'usage.interval')}

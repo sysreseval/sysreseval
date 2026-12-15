@@ -19,8 +19,10 @@ from aiohttp.test_utils import TestServer, TestClient  # noqa: E402
 
 from SRE import local_drain, params, theme_colors, web_updates
 from SRE.archive_summary import read_archive
+from SRE.progress import PRELOAD_REASON_SPACE
 from sreweb.agent.app import (Agent, TERMINAL_SUBPROTOCOL, DISPLAY_SUBPROTOCOL, PROBE_DELAY, unit_of_cgroup,
                               activity_ago, ACTIVITY_FRAME_MAX, ACTIVITY_MAX_AGO)
+from sreweb.agent import preload as agent_preload
 from sreweb.agent.display import DisplayError, parse_xauthority, WS_DISPLAY_FAILED
 from sreweb.agent.registry import EVENT_EVALUATION_RUNNING
 from sreweb.config import agent_config_from_dict
@@ -625,6 +627,10 @@ async def preload_until(h: Harness, predicate, timeout: float = 10.0) -> dict:
             await asyncio.sleep(0.05)
 
 
+#: what every preload of an agent asks unless its configuration says otherwise: 10 GiB free
+MIN_FREE = f'--min-free-space={10 * 1024 ** 3}'
+
+
 class TestPreload:
     """The Docker images of the labs pulled by the agent when the portal gives the host its
     turn: ``pending`` in the status asks, ``POST /v1/preload/start`` grants."""
@@ -657,7 +663,7 @@ class TestPreload:
                 assert (await h.client.post('/v1/preload/start', headers=self.PORTAL)).status == 200
                 done = await preload_until(h, lambda p: p['state'] != 'running')
                 assert done['state'] == 'done' and done['total'] == 1
-                privileged_call(h.entries()[0], ['preload-images', '--progress', '--from-other-stores', '--',
+                privileged_call(h.entries()[0], ['preload-images', '--progress', '--from-other-stores', MIN_FREE, '--',
                                                  str(tmp_path)], 'root')
         run(go())
 
@@ -684,9 +690,45 @@ class TestPreload:
                 assert (await h.client.post('/v1/preload/start', headers=self.PORTAL)).status == 200
                 done = await preload_until(h, lambda p: p['state'] != 'running')
                 assert done['state'] == 'done'
-                privileged_call(h.entries()[0], ['preload-images', '--progress', '--uid-ranges=4', '--',
+                privileged_call(h.entries()[0], ['preload-images', '--progress', '--uid-ranges=4', MIN_FREE, '--',
                                                  str(tmp_path)], 'root')
         run(go())
+
+    @pytest.mark.parametrize('asked, options', [('25G', [f'--min-free-space={25 << 30}']), ('0', [])])
+    def test_the_free_space_the_configuration_asks_for(self, tmp_path, asked, options):
+        """``[preload] min_free_space``; ``"0"``: no check, the command line of before."""
+        async def go():
+            async with Harness(tmp_path, mock_env={'MOCK_PRELOAD_IMAGES': json.dumps(['debian:12'])},
+                               preload={'paths': [str(tmp_path)], 'min_free_space': asked}) as h:
+                assert (await h.client.post('/v1/preload/request', headers=self.PORTAL)).status == 200
+                assert (await h.client.post('/v1/preload/start', headers=self.PORTAL)).status == 200
+                assert (await preload_until(h, lambda p: p['state'] != 'running'))['state'] == 'done'
+                privileged_call(h.entries()[0], ['preload-images', '--progress', *options, '--', str(tmp_path)], 'root')
+        run(go())
+
+    @pytest.mark.parametrize('images, error', [
+        (['~debian:12', 'alpine:3', '~x/y:1'],
+         "2 of 3 image(s) not downloaded, less than 10 GiB free on this host: debian:12, x/y:1"),
+        (['~debian:12', '!alpine:3'],
+         "1 of 2 image(s) not downloaded, less than 10 GiB free on this host: debian:12; "
+         "1 of 2 image(s) failed to pull: alpine:3"),
+    ])
+    def test_a_disk_without_enough_space(self, tmp_path, images, error):
+        """What the portal shows of the host names the disk, not the registry."""
+        async def go():
+            async with Harness(tmp_path, mock_env={'MOCK_PRELOAD_IMAGES': json.dumps(images)},
+                               preload={'paths': [str(tmp_path)]}) as h:
+                assert (await h.client.post('/v1/preload/request', headers=self.PORTAL)).status == 200
+                assert (await h.client.post('/v1/preload/start', headers=self.PORTAL)).status == 200
+                failed = await preload_until(h, lambda p: p['state'] != 'running')
+                assert failed['state'] == 'failed' and failed['error'] == error
+                # asked again (space was made): nothing of the failure is left
+                resp = await h.client.post('/v1/preload/request', headers=self.PORTAL)
+                assert (await resp.json())['preload']['error'] == '' and h.agent.preloader.not_loaded == []
+        run(go())
+
+    def test_the_words_of_the_agent_are_those_of_sre(self):
+        assert agent_preload.REASON_SPACE == PRELOAD_REASON_SPACE
 
     def test_the_engines_params_name(self, tmp_path, monkeypatch):
         """``agent_preload_engines`` of params.py: one `--engine` per engine, in the order given
@@ -701,8 +743,8 @@ class TestPreload:
                 assert (await h.client.post('/v1/preload/start', headers=self.PORTAL)).status == 200
                 done = await preload_until(h, lambda p: p['state'] != 'running')
                 assert done['state'] == 'done'
-                privileged_call(h.entries()[0], ['preload-images', '--progress', '--engine=podman', '--engine=kathara',
-                                                 '--', str(tmp_path)], 'root')
+                privileged_call(h.entries()[0], ['preload-images', '--progress', MIN_FREE, '--engine=podman',
+                                                 '--engine=kathara', '--', str(tmp_path)], 'root')
         run(go())
 
     def test_an_engine_that_is_not_set_up_is_left_out(self, tmp_path, monkeypatch, caplog):
@@ -796,7 +838,7 @@ class TestPreload:
                 done = await preload_until(h, lambda p: p['state'] != 'running')
                 assert done == {'state': 'done', 'since': done['since'], 'total': 3, 'current': 3, 'image': '', 'error': ''}
                 assert len(h.calls()) == 1
-                privileged_call(h.entries()[0], ['preload-images', '--progress', '--', str(tmp_path)], 'root')
+                privileged_call(h.entries()[0], ['preload-images', '--progress', MIN_FREE, '--', str(tmp_path)], 'root')
                 assert h.agent.runner.in_flight == 0
                 # done is the end: no new run unless asked again
                 assert (await h.client.post('/v1/preload/start', headers=self.PORTAL)).status == 409

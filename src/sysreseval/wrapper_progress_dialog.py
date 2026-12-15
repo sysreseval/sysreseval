@@ -102,7 +102,10 @@ class WrapperProgressDialog(QDialog):
         status = ev.get("status")
 
         if phase == "pull":
-            if status == "start":
+            if status == "search":
+                self._bar.setRange(0, 0)
+                self._label.setText(self.tr("Looking for the images on this host…"))
+            elif status == "start":
                 self._bar.setRange(0, 0)
                 self._label.setText(self.tr("Downloading images…"))
             elif status == "downloading":

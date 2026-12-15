@@ -334,6 +334,242 @@ class TestTheRelayEndsWhenNothingUsesIt:
         run(go())
 
 
+class TestAFullDisk:
+    """QEMU pauses a machine whose write the full disk of the host refused, tells nobody and
+    never lets it go on by itself.  The relay sees it, says it to who asks, keeps the machine and
+    its projects, and lets it go on once there is space."""
+
+    FULL = 'io-error'
+
+    @pytest.fixture(autouse=True)
+    def short_delays(self, monkeypatch):
+        monkeypatch.setattr(kvm_relay, 'LOOK_EVERY', 0.0)
+        monkeypatch.setattr(kvm_relay, 'RESUME_LOOK', 0.01)
+
+    @pytest.fixture
+    def disk(self, monkeypatch):
+        """The free space of the host, in bytes: ``disk.free``."""
+        class Disk:
+            free, asked = 0, []
+        Disk.asked = []
+        monkeypatch.setattr(kvm_relay, 'free_space', lambda path: Disk.asked.append(path) or Disk.free)
+        return Disk
+
+    @staticmethod
+    async def machine(directory, daemon, idle=0.0):
+        """`api_chain()` with a QEMU beside it: ``(front, host, qemu, servers)``."""
+        qemu = Qemu()
+        front, _, host, servers = await api_chain(directory, daemon, idle=idle)
+        host.qemu, host.disk = f"unix:{directory}/qmp", '/the/disk'
+        return front, host, qemu, servers + [await kvm_relay.listen(host.qemu, qemu.serve)]
+
+    @staticmethod
+    def said(answer: bytes):
+        """The status and the message of an HTTP answer."""
+        head, _, body = answer.partition(b'\r\n\r\n')
+        assert b'Content-Length: %d\r\n' % len(body) in head + b'\r\n' and b'Connection: close' in head
+        return int(head.split()[1]), json.loads(body)['message']
+
+    def test_who_asks_is_told_at_once(self, short_dir, disk):
+        async def go():
+            daemon = Daemon()
+            front, host, qemu, servers = await self.machine(short_dir, daemon)
+            qemu.status = self.FULL
+            await host.look()
+            answer = await asyncio.wait_for(exchange(front, b'GET /_ping HTTP/1.0\r\nHost: docker\r\n\r\n'), 1)
+            assert self.said(answer) == (507, kvm_relay.NO_SPACE_TEXT)
+            assert 'no space left on the disk of the host' in kvm_relay.NO_SPACE_TEXT
+            assert daemon.received == [] and host.open == 0      # the guest, which would not answer, is not asked
+            assert 'cont' not in qemu.commands and disk.asked == ['/the/disk']
+            close(servers)
+        run(go())
+
+    def test_a_client_that_waits_before_it_closes_its_side(self, short_dir, disk):
+        """A real HTTP client keeps its side open while it reads the answer."""
+        async def go():
+            front, host, qemu, servers = await self.machine(short_dir, Daemon())
+            qemu.status = self.FULL
+            await host.look()
+            reader, writer = await kvm_relay.connect(front)
+            writer.write(b'GET /images/x/json HTTP/1.1\r\nHost: docker\r\n\r\n')
+            assert self.said(await asyncio.wait_for(reader.read(), 1))[0] == 507
+            writer.close()
+            close(servers)
+        run(go())
+
+    def test_an_image_being_sent_is_read_to_its_end(self, short_dir, disk):
+        """A client that sends a large body reads the answer only once it has sent it all."""
+        async def go():
+            front, host, qemu, servers = await self.machine(short_dir, Daemon())
+            qemu.status = self.FULL
+            await host.look()
+            reader, writer = await kvm_relay.connect(front)
+            writer.write(b'POST /images/load HTTP/1.1\r\nHost: docker\r\n\r\n')
+            for _ in range(64):
+                writer.write(b'x' * kvm_relay.CHUNK)
+                await writer.drain()
+            writer.write_eof()
+            assert self.said(await asyncio.wait_for(reader.read(), 5))[0] == 507
+            writer.close()
+            close(servers)
+        run(go())
+
+    def test_a_guest_that_is_not_reached_has_qemu_asked(self, short_dir, disk):
+        """The first connection that fails learns why, before the next look of the relay."""
+        async def go():
+            qemu = Qemu()
+            qemu.status = self.FULL
+            host = kvm_relay.ApiHost(f"unix:{short_dir}/nothing", TOKEN, qemu=f"unix:{short_dir}/qmp", disk='/d')
+            servers = [await kvm_relay.listen(f"unix:{short_dir}/qmp", qemu.serve),
+                       await kvm_relay.listen(f"unix:{short_dir}/api", host.serve)]
+            assert self.said(await exchange(f"unix:{short_dir}/api", b'GET /_ping HTTP/1.0\r\n\r\n'))[0] == 507
+            qemu.status = 'running'         # one that starts: refused without a word, as ever
+            await host.look()
+            assert await exchange(f"unix:{short_dir}/api", b'GET /_ping HTTP/1.0\r\n\r\n') == b''
+            close(servers)
+        run(go())
+
+    def test_it_goes_on_once_there_is_space(self, short_dir, disk, capsys):
+        async def go():
+            daemon = Daemon()
+            front, host, qemu, servers = await self.machine(short_dir, daemon)
+            qemu.status = self.FULL
+            disk.free = kvm_relay.RESUME_FREE - 1
+            for _ in range(3):
+                await host.look()
+            assert 'cont' not in qemu.commands and host.full_since is not None
+            disk.free = kvm_relay.RESUME_FREE
+            await host.look()
+            assert qemu.commands.count('cont') == 1 and host.full_since is None
+            assert await exchange(front, b'GET /version') == b'got 12 bytes'
+            close(servers)
+        run(go())
+        said = capsys.readouterr().err
+        assert said.count('no space left on the disk of the host (/the/disk)') == 1     # once, however long it lasts
+        assert said.count('goes on') == 1
+
+    def test_a_disk_that_still_refuses_the_write(self, short_dir, disk):
+        """(Free blocks that cannot be used: seen with btrfs.)  The delay of the connections that
+        are open runs from the first pause, not from the last try."""
+        async def go():
+            _, host, qemu, servers = await self.machine(short_dir, Daemon())
+            qemu.status, qemu.stuck, disk.free = self.FULL, True, 1 << 40
+            await host.look()
+            since = host.full_since
+            await host.look()
+            assert since is not None and host.full_since == since and qemu.commands.count('cont') == 2
+            close(servers)
+        run(go())
+
+    def test_the_connections_that_are_open_are_cut_after_a_while(self, short_dir, disk, monkeypatch):
+        """A command caught in the middle (the download of an image) ends instead of waiting."""
+        async def go():
+            front, host, qemu, servers = await self.machine(short_dir, Daemon())
+            waiting = asyncio.ensure_future(host.until_idle())
+            reader, writer = await kvm_relay.connect(front)
+            writer.write(b'attached')
+            await writer.drain()
+            while not host.carried:
+                await asyncio.sleep(0.01)
+            qemu.status = self.FULL
+            with pytest.raises(asyncio.TimeoutError):
+                await asyncio.wait_for(reader.read(), 0.5)      # it waits for space first...
+            assert host.full_since is not None and host.open == 1
+            monkeypatch.setattr(kvm_relay, 'FULL_PATIENCE', 0.1)
+            try:
+                assert await asyncio.wait_for(reader.read(), 2) == b''
+            except ConnectionError:
+                pass
+            while host.open:
+                await asyncio.sleep(0.01)
+            assert not host.carried and not waiting.done()      # ...and the machine is still there
+            waiting.cancel()
+            writer.close()
+            close(servers)
+        run(go())
+
+    def test_the_machine_is_kept_until_there_is_space(self, short_dir, disk):
+        """Neither idle nor silent: its projects wait with it.  Then the usual rule again."""
+        async def go():
+            daemon = TestTheRelayEndsWhenNothingUsesIt.answer(b'[]\n')
+            _, host, qemu, servers = await self.machine(short_dir, daemon, idle=0.1)
+            qemu.status = self.FULL
+            waiting = asyncio.ensure_future(host.until_idle())
+            await asyncio.sleep(0.8)
+            assert not waiting.done() and daemon.received == []
+            disk.free = kvm_relay.RESUME_FREE
+            await asyncio.wait_for(waiting, 5)
+            assert daemon.received == [kvm_relay.CONTAINERS_REQUEST]
+            close(servers)
+        run(go())
+
+    def test_a_machine_stopped_meanwhile_ends_it(self, short_dir, disk):
+        async def go():
+            _, host, qemu, servers = await self.machine(short_dir, Daemon())
+            qemu.status, host.state = self.FULL, str(short_dir / 'state')
+            (short_dir / 'state').write_text('running\n')
+            waiting = asyncio.ensure_future(host.until_idle())
+            await asyncio.sleep(0.3)
+            assert host.full_since is not None and not waiting.done()
+            (short_dir / 'state').write_text('stopped\n')
+            await asyncio.wait_for(waiting, 2)
+            close(servers)
+        run(go())
+
+    def test_a_qemu_that_does_not_answer_changes_nothing(self, short_dir, disk):
+        async def go():
+            _, host, qemu, servers = await self.machine(short_dir, Daemon())
+            host.qemu = f"unix:{short_dir}/no-qemu"
+            await host.look()
+            assert host.full_since is None
+            host.qemu, qemu.status = f"unix:{short_dir}/qmp", self.FULL
+            await host.look()
+            host.qemu = f"unix:{short_dir}/no-qemu"
+            await host.look()
+            assert host.full_since is not None
+            close(servers)
+        run(go())
+
+    def test_connections_refused_together_ask_qemu_once(self, short_dir, disk, monkeypatch):
+        monkeypatch.setattr(kvm_relay, 'LOOK_EVERY', 60.0)
+
+        async def go():
+            qemu = Qemu()
+            host = kvm_relay.ApiHost(f"unix:{short_dir}/nothing", TOKEN, qemu=f"unix:{short_dir}/qmp", disk='/d')
+            servers = [await kvm_relay.listen(f"unix:{short_dir}/qmp", qemu.serve),
+                       await kvm_relay.listen(f"unix:{short_dir}/api", host.serve)]
+            assert await asyncio.gather(*(exchange(f"unix:{short_dir}/api", b'x') for _ in range(20))) == [b''] * 20
+            assert qemu.commands == ['qmp_capabilities', 'query-status']
+            close(servers)
+        run(go())
+
+    def test_the_free_space_of_a_directory(self, short_dir):
+        assert kvm_relay.free_space(str(short_dir)) > 0
+        assert kvm_relay.free_space(f"{short_dir}/nothing") == 0 and kvm_relay.free_space(None) == 0
+
+    def test_where_the_program_finds_qemu_and_the_disk(self, short_dir, monkeypatch):
+        """Beside the state file and the secret, where `kvm-vm.sh` has them: the units of a host
+        that is set up already say both, and need no other option."""
+        made = []
+
+        class Host:
+            def __init__(self, *args, **options):
+                made.append(options)
+                raise KeyboardInterrupt
+        monkeypatch.setattr(kvm_relay, 'ApiHost', Host)
+        (short_dir / 'token').write_bytes(TOKEN)
+        command = ['api-host', '--listen', 'systemd', '--connect', 'vsock:42:2375', '--token', str(short_dir / 'token')]
+        for options in ([], ['--state', '/run/sre-kvm/state']):
+            coro = kvm_relay.run(kvm_relay.arguments(command + options))
+            with pytest.raises(KeyboardInterrupt):
+                coro.send(None)
+        assert made == [{'qemu': None, 'disk': str(short_dir)},
+                        {'qemu': 'unix:/run/sre-kvm/vm/qmp.sock', 'disk': str(short_dir)}]
+        script = (Path(__file__).resolve().parent.parent / 'scripts' / 'kvm-vm.sh').read_text()
+        assert 'RUN="$(dirname "$KVM_STATE")/vm"' in script and '-qmp "unix:$RUN/qmp.sock,' in script
+        assert 'file=$KVM_DIR/data.img' in script
+
+
 class TestWhoObservesTheMachine:
     """`--observe`: a second place where the relay is reached (the web agent measures the
     projects of the machine there every few seconds).  Its connections are carried like the
@@ -540,10 +776,13 @@ class TestTheDisplays:
 
 class Qemu:
     """What stands for the control socket of QEMU: the greeting, then an answer per command
-    (after an event, as QEMU sends them at any time), unless a command is one it refuses."""
+    (after an event, as QEMU sends them at any time), unless a command is one it refuses.
+    ``status``: what it says of its machine, which ``cont`` makes run again unless the disk
+    still refuses its write (``stuck``)."""
 
     def __init__(self, greeting=b'{"QMP": {"version": {}, "capabilities": []}}\n', refused=()):
         self.greeting, self.refused, self.commands = greeting, refused, []
+        self.status, self.stuck = 'running', False
 
     async def serve(self, reader, writer):
         writer.write(self.greeting)
@@ -551,8 +790,11 @@ class Qemu:
             command = json.loads(line)['execute']
             self.commands.append(command)
             writer.write(b'{"event": "RTC_CHANGE", "data": {}}\n')
+            if command == 'cont' and not self.stuck:
+                self.status = 'running'
+            answer = {'status': self.status, 'running': self.status == 'running'} if command == 'query-status' else {}
             writer.write(b'{"error": {"class": "GenericError", "desc": "no"}}\n' if command in self.refused
-                         else b'{"return": {}}\n')
+                         else json.dumps({'return': answer}).encode() + b'\n')
             await writer.drain()
         writer.close()
 
