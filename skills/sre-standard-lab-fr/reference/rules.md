@@ -1,4 +1,4 @@
-# Rules of a new sre lab (shared by sre-standard-project-fr and sre-standard-project-en)
+# Rules of a new sre lab (shared by sre-standard-lab-fr and sre-standard-lab-en)
 
 The language rule is in the SKILL.md that sent you here. Everything else is the same for both. Each rule says why,
 so that a case it does not name can still be decided.

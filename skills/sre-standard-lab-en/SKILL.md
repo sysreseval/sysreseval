@@ -1,6 +1,6 @@
 ---
-name: sre-standard-project-en
-description: "Write a new sre (sysreseval) lab / project .py file English first: default_language = 'en', English tr() texts, the French added later as _TRANSLATIONS['fr']. Use when the user asks for a new lab in English (or invokes this skill); for the default French-first lab use sre-standard-project-fr. Covers the plan to agree with the user, the lab (course, session question, independent parts, solution states, instructor solutions, fixed question hashes), its lib module, tests, titles.json, docs, and the offline and live checks."
+name: sre-standard-lab-en
+description: "Write a new sre (sysreseval) lab / project .py file English first: default_language = 'en', English tr() texts, the French added later as _TRANSLATIONS['fr']. Use when the user asks for a new lab in English (or invokes this skill); for the default French-first lab use sre-standard-lab-fr. Covers the plan to agree with the user, the lab (course, session question, independent parts, solution states, instructor solutions, fixed question hashes), its lib module, tests, titles.json, docs, and the offline and live checks."
 ---
 
 # A new sre lab, English first
@@ -19,9 +19,9 @@ description: "Write a new sre (sysreseval) lab / project .py file English first:
 - Examples of recent English-first labs: `lab/sre/_DRAFT_misc/linux-backup.py` (1.5k lines) and `mariadb.py`
   (4.9k lines, the full delivery: lib, tests, replays of live outputs).
 
-## Everything else (shared with sre-standard-project-fr)
+## Everything else (shared with sre-standard-lab-fr)
 
-Read these three files, in `skills/sre-standard-project-fr/reference/`, before writing, and follow them:
+Read these three files, in `skills/sre-standard-lab-fr/reference/`, before writing, and follow them:
 
 1. `rules.md`: the plan to agree first, the sources, English identifiers, the course, the session question,
    independent parts, states and cheat answers, solutions, points, question hashes (random ones for a new lab

@@ -1,6 +1,6 @@
 ---
-name: sre-standard-project-fr
-description: "Write a new sre (sysreseval) lab / project .py file French first: French tr() texts with their complete English in _TRANSLATIONS['en']. The default for a new lab; when the user asks for a lab in English first, use sre-standard-project-en instead. Covers the plan to agree with the user, the lab (course, session question, independent parts, solution states, instructor solutions, fixed question hashes), its lib module, tests, titles.json, docs, and the offline and live checks. Use before writing any new lab file, even when the user only says 'a new project / TP / lab on X'."
+name: sre-standard-lab-fr
+description: "Write a new sre (sysreseval) lab / project .py file French first: French tr() texts with their complete English in _TRANSLATIONS['en']. The default for a new lab; when the user asks for a lab in English first, use sre-standard-lab-en instead. Covers the plan to agree with the user, the lab (course, session question, independent parts, solution states, instructor solutions, fixed question hashes), its lib module, tests, titles.json, docs, and the offline and live checks. Use before writing any new lab file, even when the user only says 'a new project / TP / lab on X'."
 ---
 
 # A new sre lab, French first
@@ -24,9 +24,9 @@ description: "Write a new sre (sysreseval) lab / project .py file French first: 
 - Example of a recent French-first lab: `lab/sre/_DRAFT_misc/ntp.py` (2.5k lines, 6 parts + bonus, one
   solution state per part).
 
-## Everything else (shared with sre-standard-project-en)
+## Everything else (shared with sre-standard-lab-en)
 
-Read these three files, in `skills/sre-standard-project-fr/reference/`, before writing, and follow them:
+Read these three files, in `skills/sre-standard-lab-fr/reference/`, before writing, and follow them:
 
 1. `rules.md`: the plan to agree first, the sources, English identifiers, the course, the session question,
    independent parts, states and cheat answers, solutions, points, question hashes (random ones for a new lab

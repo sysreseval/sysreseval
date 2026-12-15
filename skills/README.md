@@ -4,8 +4,8 @@ Four skills for AI coding assistants that write, review and translate SRE labs:
 
 | Skill | Use |
 |---|---|
-| `sre-standard-project-fr` | write a new lab, French first, with its complete English (the default for a new lab) |
-| `sre-standard-project-en` | write a new lab, English first |
+| `sre-standard-lab-fr` | write a new lab, French first, with its complete English (the default for a new lab) |
+| `sre-standard-lab-en` | write a new lab, English first |
 | `sre-review-lab` | review an existing lab: course, questions, solutions, grading, states, translations |
 | `sre-translate-german` | translate a lab into German |
 

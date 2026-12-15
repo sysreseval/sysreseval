@@ -1,10 +1,10 @@
-"""Skeleton of an sre lab, the reference of the skills sre-standard-project-fr and sre-standard-project-en.
+"""Skeleton of an sre lab, the reference of the skills sre-standard-lab-fr and sre-standard-lab-en.
 
 The usual layout, French first with its complete English: two machines, one part and a bonus. It reminds of the
 order of a lab file and of its conventions; it is no lab to copy. Real labs written this way:
 lab/sre/_DRAFT_misc/ntp.py (French first), linux-backup.py and mariadb.py (English first).
 
-English first (sre-standard-project-en): `default_language = "en"`, the English text in the tr() literals, no
+English first (sre-standard-lab-en): `default_language = "en"`, the English text in the tr() literals, no
 inline `fr=`, `_TRANSLATIONS = {}` until the user asks for the French.
 
 The module docstring of a real lab says, in English: what the lab teaches, its machines, its parts with their

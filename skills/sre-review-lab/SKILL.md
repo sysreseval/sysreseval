@@ -1,6 +1,6 @@
 ---
 name: sre-review-lab
-description: "Review an existing sre (sysreseval) lab / project .py file, check it offline and live, and improve it with the user's choice. Covers the course (facts checked against the tools of its image, order, the same text for every instance), the session question, each question and its solution, the grading (0 points on an untouched project, the maximum after the final state and after the instructor solutions applied as written, each part alone), the states, the translations, the gaps against the current lab rules with what each change costs (archive keys, question hashes, running projects), and its tests and mock data. Use whenever the user asks to review, check, audit, verify, fix, improve, modernise or proofread an existing lab / TP / project, or one part of it (the Informations tab, the questions, the grading, the states), even without the word 'review'. For a new lab use sre-standard-project-fr; for a German translation sre-translate-german."
+description: "Review an existing sre (sysreseval) lab / project .py file, check it offline and live, and improve it with the user's choice. Covers the course (facts checked against the tools of its image, order, the same text for every instance), the session question, each question and its solution, the grading (0 points on an untouched project, the maximum after the final state and after the instructor solutions applied as written, each part alone), the states, the translations, the gaps against the current lab rules with what each change costs (archive keys, question hashes, running projects), and its tests and mock data. Use whenever the user asks to review, check, audit, verify, fix, improve, modernise or proofread an existing lab / TP / project, or one part of it (the Informations tab, the questions, the grading, the states), even without the word 'review'. For a new lab use sre-standard-lab-fr; for a German translation sre-translate-german."
 ---
 
 # Review an existing sre lab, check it, improve it
@@ -24,7 +24,7 @@ was wrong with what was preferred, and some fixes cost (a renamed grade title br
 
 References: `reference/checklist.md` (what to read and judge), `reference/change-costs.md` (what a change does to
 running projects and archives), `reference/live-run.md` (the test host). The rules of a lab and the traps already
-met are shared with the new-lab skills: `skills/sre-standard-project-fr/reference/rules.md`, `pitfalls.md`,
+met are shared with the new-lab skills: `skills/sre-standard-lab-fr/reference/rules.md`, `pitfalls.md`,
 `deliverables.md`.
 
 ## 1. Scope

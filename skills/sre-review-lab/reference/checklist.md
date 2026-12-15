@@ -6,7 +6,7 @@ its place (section number, question number, grade element) and, when the fix tou
 `reference/change-costs.md`.
 
 The rules of a lab and the traps already met are those of the new-lab skill, read them first:
-`skills/sre-standard-project-fr/reference/rules.md` (rules 1–15) and `…/pitfalls.md`. A rule broken by an
+`skills/sre-standard-lab-fr/reference/rules.md` (rules 1–15) and `…/pitfalls.md`. A rule broken by an
 older lab is a gap to propose with its cost, not a defect to fix silently.
 
 ## Before reading
