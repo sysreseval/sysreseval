@@ -39,7 +39,7 @@
 #         return "podman"
 #     entry = _of_this_host(container_engine_by_host, hostname)   # else the parameters above
 #     return container_engine if entry is None else entry[1]
-# agent_preload_engines = None                # the engines whose images the web agent preloads: "podman", or ("podman", "kathara"); None: all those the host allows
+# agent_preload_engines = ("podman", "kathara")   # the engines whose images the web agent preloads, those the host allows; one alone: "podman"; None: all those the host allows
 # agent_preload_engines_by_host = {}          # the hosts that differ: {"pc12": ("podman", "kathara"), "pc13": None}
 # podman_dir = "/var/lib/sre/podman"          # Podman engine: its configuration and its images (a local disk)
 # podman_uid_ranges = 256                     # Podman engine: projects running at once, each in its own uid range

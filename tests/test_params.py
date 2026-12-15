@@ -44,7 +44,7 @@ SHIPPED_SITE_LINES = {
     # (misc0/synchro.sh turns it on for the site)
     'images_from_other_stores': 'False',
     # the engines whose store the web agent fills when it preloads the images
-    'agent_preload_engines': 'None', 'agent_preload_engines_by_host': '{}',
+    'agent_preload_engines': '("podman", "kathara")', 'agent_preload_engines_by_host': '{}',
 }
 
 
@@ -328,6 +328,11 @@ class TestCheckoutDefaults:
         assert p.vde_switch_program == root + '/bin/sre-vde-switch' and p.podman_dir == '/var/lib/sre/podman'
         # a start never looks for an image in the store of another engine unless the site says so
         assert p.images_from_other_stores is False
+        # the web agent preloads the images of Podman and of Docker, those of the two the host
+        # allows, and not those of the virtual machine of the kathara-kvm engine
+        assert p.host_preload_engines('pc1') == ('kathara',)
+        every = _run(_checkout(container_engines_allowed='("kathara", "podman", "kathara-kvm")'))
+        assert every.host_preload_engines('pc1') == ('podman', 'kathara')
         # root is given up before the code of a lab on the hosts whose engines need none, unless
         # the site says otherwise (a host that allows Kathara is not concerned: the default engine)
         assert p.root_only_at_entry is True and p.container_engine == p.container_engine_kathara

@@ -142,8 +142,8 @@ user = "sreweb-x11"
 # of the host (`sre preload-images --uid-ranges N`), so that the first project of a range does
 # not wait for the copy Podman makes of the image for it; 0: none.
 # The engines whose store is filled are not said here but in params.py, which the hosts may
-# share: agent_preload_engines and agent_preload_engines_by_host (default: every engine the
-# host allows).
+# share: agent_preload_engines and agent_preload_engines_by_host (default: podman and
+# kathara, those of the two the host allows; not kathara-kvm).
 [preload]
 at_start = false
 # paths = ["/opt/sre/lab"]

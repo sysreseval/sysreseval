@@ -1981,22 +1981,24 @@ agents pull and the portal lets **a few hosts at a time** do it:
   fetched (not with `from_other_stores`: an image a store of the host has is then left as it
   is, and such a preload asks the registry nothing).
 
-On a host that allows several container engines, each with an image store of its own, the agent
-fills the store of every one of them. Two parameters of `params.py` name the engines to preload
-instead:
+On a host that allows several container engines, each has an image store of its own. The agent
+fills those of Podman and of Docker (the engine `kathara`), when the host allows them, and not the
+one of the kathara-kvm engine, which is in its virtual machine. Two parameters of `params.py` say
+which engines to preload:
 
 ```python
-agent_preload_engines = "podman"               # the site; several, in this order: ("podman", "kathara"); None: every engine
+agent_preload_engines = ("podman", "kathara")  # the site (this is the default); one alone: "podman"; None: every engine
 agent_preload_engines_by_host = {              # the hosts that differ, by host name
-    "s17": ("podman", "kathara"),
-    "s18": None,                               # every engine this host allows
+    "s17": "podman",
+    "s18": None,                               # every engine this host allows, kathara-kvm too
 }
 ```
 
 An engine of `agent_preload_engines` that a host does not allow is left out there, so that one
 `params.py` serves hosts whose engines differ; the entry of a host must only name engines that
 host allows. A wrong value (an unknown engine, a host that allows none of those named) makes the
-preload fail with a message that names the parameter. The agents read `params.py` when they
+preload fail with a message that names the parameter: with the default, a host that allows
+kathara-kvm alone needs an entry of its own (`"kathara-kvm"`). The agents read `params.py` when they
 start: `sre-web-tool restart --all` after a change. An engine left out still runs projects: an
 image it lacks is downloaded when a project starts, or copied from another store of the host with
 `images_from_other_stores = True` in `params.py`. The two parameters are for the agent alone:
