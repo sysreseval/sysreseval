@@ -43,6 +43,8 @@ SHIPPED_SITE_LINES = {
     # an image missing when a project starts taken from another store of the host
     # (misc0/synchro.sh turns it on for the site)
     'images_from_other_stores': 'False',
+    # the engines whose store the web agent fills when it preloads the images
+    'agent_preload_engines': 'None', 'agent_preload_engines_by_host': '{}',
 }
 
 

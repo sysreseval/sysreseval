@@ -128,6 +128,79 @@ class TestTheEnginesOfAHost:
         assert engine_package.allowed_engine_names() == (KATHARA, PODMAN)
 
 
+class TestTheEnginesTheAgentPreloads:
+    """`agent_preload_engines` and `agent_preload_engines_by_host`, as `host_preload_engines()`
+    gives them to the web agent of the host."""
+
+    @pytest.fixture
+    def preload(self, host, monkeypatch):
+        """``preload(site, by_host, allowed=...)``: the two parameters, on a host (s17) whose
+        default engine is the first of *allowed*."""
+        def configure(site=None, by_host=None, allowed=(KATHARA, PODMAN, KVM)):
+            host(default=allowed[0], allowed=allowed)
+            monkeypatch.setattr(params, 'agent_preload_engines', site)
+            monkeypatch.setattr(params, 'agent_preload_engines_by_host', by_host or {})
+        return configure
+
+    def test_nothing_said(self, preload):
+        preload()
+        assert params.host_preload_engines() is None        # `sre preload-images` without --engine
+
+    @pytest.mark.parametrize('value, expected', [
+        (PODMAN, (PODMAN,)),
+        ((PODMAN,), (PODMAN,)),
+        ([KVM, KATHARA], (KVM, KATHARA)),                   # in the order given, not the one of the host
+        ((PODMAN, KATHARA, PODMAN), (PODMAN, KATHARA)),
+    ])
+    def test_the_engines_of_the_site_or_of_the_host(self, preload, value, expected):
+        preload(value)
+        assert params.host_preload_engines() == expected
+        preload(KATHARA, {'s17': value})
+        assert params.host_preload_engines() == expected
+
+    def test_the_entry_of_a_host_replaces_the_engines_of_the_site(self, preload):
+        preload(PODMAN, {'s17': (KATHARA, KVM), 's18': None})
+        assert params.host_preload_engines() == (KATHARA, KVM)
+        assert params.host_preload_engines('s18') is None   # every engine it allows again
+        assert params.host_preload_engines('z01') == (PODMAN,)
+
+    def test_the_full_name_of_the_host_comes_first(self, preload):
+        preload(None, {'s17': KATHARA, 's17.example.org': PODMAN})
+        assert params.host_preload_engines() == (PODMAN,)
+        assert params.host_preload_engines('s17.other.org') == (KATHARA,)
+
+    def test_an_engine_of_the_site_the_host_does_not_allow_is_left_out(self, preload):
+        """One params.py serves hosts whose engines differ."""
+        preload((KATHARA, PODMAN), allowed=(PODMAN, KVM))
+        assert params.host_preload_engines() == (PODMAN,)
+
+    @pytest.mark.parametrize('site, by_host, message', [
+        (KATHARA, None, "agent_preload_engines = 'kathara' in params.py: this host allows none of these engines "
+                        "(it allows: podman, kathara-kvm)"),
+        (None, {'s17': (PODMAN, KATHARA)}, "agent_preload_engines_by_host['s17'] = ('podman', 'kathara') in params.py: "
+                                           "this host does not allow the engine 'kathara' (it allows: podman, kathara-kvm)"),
+        ('lxc', None, "agent_preload_engines = 'lxc' in params.py: 'lxc' is not a container engine "
+                      "(kathara, podman, kathara-kvm)"),
+        ((PODMAN, 'lxc'), None, "agent_preload_engines = ('podman', 'lxc') in params.py: 'lxc' is not a container engine "
+                                "(kathara, podman, kathara-kvm)"),
+        ((), None, "agent_preload_engines = () in params.py: a list of container engines is expected "
+                   "(kathara, podman, kathara-kvm)"),
+        (None, {'s17': True}, "agent_preload_engines_by_host['s17'] = True in params.py: a list of container engines is "
+                              "expected (kathara, podman, kathara-kvm)"),
+    ])
+    def test_a_bad_value_names_the_parameter(self, preload, site, by_host, message):
+        preload(site, by_host, allowed=(PODMAN, KVM))
+        with pytest.raises(ValueError) as error:
+            params.host_preload_engines()
+        assert str(error.value) == message
+
+    def test_bad_engines_of_the_host_are_said(self, preload, monkeypatch):
+        preload(PODMAN)
+        monkeypatch.setattr(params, 'container_engine', 'lxc')
+        with pytest.raises(ValueError, match="^container_engine = 'lxc' in params.py"):
+            params.host_preload_engines()
+
+
 def _room_s_on_podman(hostname):
     """A function of a site: the hosts s<n> on Podman, the others as the parameters say."""
     if re.fullmatch(r"s\d+(\..*)?", hostname):

@@ -14,12 +14,17 @@ through its status and the portal *grants* with a request:
 * ``done`` / ``failed``: its end; ``failed`` says which images could not be pulled.  Neither is
   tried again by itself: the next request (or start of the agent) asks again.
 
+Which engines of the host get the images is said by ``params.py`` (``agent_preload_engines`` and
+``agent_preload_engines_by_host``): every engine the host allows unless they name some.
+
 Nothing is kept across a restart of the agent, and without a portal a host stays ``pending``:
 the images a project needs are then pulled by its ``sre start``, as without any preload.
 """
 import asyncio
 import logging
 import time
+
+from SRE import params
 
 from .runner import (SreRunner, StreamingRun, CommandTimeout, sre_args, last_message, PHASE_PRELOAD, PRELOAD_IDLE,
                      PRELOAD_PENDING, PRELOAD_RUNNING, PRELOAD_DONE, PRELOAD_FAILED)
@@ -33,6 +38,8 @@ PROGRESS_OPTION = '--progress'
 FROM_OTHER_STORES_OPTION = '--from-other-stores'
 #: ``[preload] uid_ranges``: each image is also made ready for that many uid ranges (Podman).
 UID_RANGES_OPTION = '--uid-ranges'
+#: ``agent_preload_engines`` of ``params.py``: the stores filled, the option given once per engine.
+ENGINE_OPTION = '--engine'
 PRELOAD_USER = 'root'           # the LOGNAME of the privileged call: no user is behind a preload
 #: The ``status`` of the ``preload`` events of ``sre preload-images --progress`` (``SRE/progress.py``).
 EVENT_START = 'start'
@@ -148,11 +155,17 @@ class Preloader:
         """Run ``sre preload-images``; the state it ends in and the error text."""
         if not self.paths:
             return PRELOAD_FAILED, "no lab directory to scan"
-        log.info("preload of the images of %s", ', '.join(self.paths))
+        try:
+            engines = params.host_preload_engines()     # None: those `sre` takes by itself, all it may use
+        except ValueError as e:
+            return PRELOAD_FAILED, str(e)
+        log.info("preload of the images of %s%s", ', '.join(self.paths),
+                 f" for {', '.join(engines)}" if engines else '')
         try:
             options = [PROGRESS_OPTION] + ([FROM_OTHER_STORES_OPTION] if self.cfg.from_other_stores else [])
             if self.cfg.uid_ranges > 0:
                 options.append(f'{UID_RANGES_OPTION}={self.cfg.uid_ranges}')
+            options += [f'{ENGINE_OPTION}={engine}' for engine in engines or ()]
             run = await self.runner.stream(PRELOAD_USER, sre_args(PRELOAD_COMMAND, *self.paths, options=options),
                                            privileged=True, timeout=self.cfg.timeout)
         except OSError as e:

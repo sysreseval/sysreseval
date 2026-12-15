@@ -113,6 +113,8 @@ def container_engines_allowed_of_host(hostname: str):
 
 
 images_from_other_stores = False  # True: when a project is started or restored, an image the store of its engine lacks is first copied from the store of another engine of this host that has it (one that can be asked at once: a virtual machine that is stopped is not started for it), and downloaded only when none has it or the copy fails.  What `sre preload-images --from-other-stores` does ahead of time.  A copy saves the download, not always the time
+agent_preload_engines = None      # the engines whose image store the web agent fills when the portal gives the host its turn to preload ([preload] of agent.toml): "podman", or several in this order: ("podman", "kathara"); None: every engine the host allows.  An engine the host does not allow is left out.  `sre preload-images` run by hand is not concerned (its option --engine)
+agent_preload_engines_by_host = {}  # host name -> the same, for the hosts that differ from agent_preload_engines: {"s17": ("podman", "kathara"), "s18": None}; these must be engines the host allows
 podman_dir = None            # None: sre_pub_dir/podman: configuration and image store of the Podman engine (a local disk, never NFS)
 podman_uid_ranges = 256      # Podman engine: each project runs in a uid range of its own, so this is how many projects a host runs at once (1: they all share one range)
 vde_switch_program = None    # None: main_sre_dir/bin/sre-vde-switch: the switch of the Podman engine for 'switch' and 'managed' networks, built by `make vde-switch` (checkout) or shipped by the package sysreseval-podman (fhs); the vde_switch of Debian ("/usr/bin/vde_switch") loses the frames above 1518 bytes
@@ -603,6 +605,18 @@ def host_container_engine(hostname: str | None = None) -> str:
     return engine
 
 
+def _check_engines(engines, value, source: str):
+    """ValueError, naming the parameter (or the function) *source* and its *value*, unless
+    *engines* is a list of container engines that is not empty."""
+    if isinstance(engines, str) or not isinstance(engines, (tuple, list)) or not engines:
+        raise ValueError(f"{source} = {value!r} in params.py: a list of container engines is expected "
+                         f"({', '.join(container_engines)})")
+    for engine in engines:
+        if engine not in container_engines:
+            raise ValueError(f"{source} = {value!r} in params.py: {engine!r} is not a container engine "
+                             f"({', '.join(container_engines)})")
+
+
 def host_allowed_engines(hostname: str | None = None) -> tuple:
     """The engines this host (*hostname*) may run projects with, its default engine first, then
     the others in the order the parameter gives: what `container_engines_allowed_of_host()`
@@ -619,17 +633,42 @@ def host_allowed_engines(hostname: str | None = None) -> tuple:
                              "container_engines_allowed")
     if allowed is None:
         return (default,)
-    if isinstance(allowed, str) or not isinstance(allowed, (tuple, list)) or not allowed:
-        raise ValueError(f"{source} = {allowed!r} in params.py: a list of container engines is expected "
-                         f"({', '.join(container_engines)})")
-    for engine in allowed:
-        if engine not in container_engines:
-            raise ValueError(f"{source} = {allowed!r} in params.py: {engine!r} is not a container engine "
-                             f"({', '.join(container_engines)})")
+    _check_engines(allowed, allowed, source)
     if default not in allowed:
         raise ValueError(f"{source} = {allowed!r} in params.py: the default engine of this host, {default!r}, "
                          f"is not among them")
     return (default,) + tuple(engine for engine in dict.fromkeys(allowed) if engine != default)
+
+
+def host_preload_engines(hostname: str | None = None) -> tuple | None:
+    """The engines whose image store the web agent of this host (of *hostname*) fills when it
+    preloads the images of the labs, in the order given; `None`: nothing is said, every engine
+    the host allows.  The entry of the host in `agent_preload_engines_by_host`, looked up like
+    its default engine, else `agent_preload_engines`; one engine may be named without a list.
+    The value of the site is for hosts whose engines differ: an engine this host does not allow
+    is left out of it.  ValueError, naming the parameter, when the value is not a list of
+    engines, when the entry of the host names an engine it does not allow, or when the host
+    allows none of those of the site."""
+    if hostname is None:
+        hostname = socket.gethostname()
+    entry = _of_this_host(agent_preload_engines_by_host, hostname)
+    if entry is None:
+        value, source = agent_preload_engines, "agent_preload_engines"
+    else:
+        value, source = entry[1], f"agent_preload_engines_by_host[{entry[0]!r}]"
+    if value is None:
+        return None
+    engines = (value,) if isinstance(value, str) else value
+    _check_engines(engines, value, source)
+    allowed = host_allowed_engines(hostname)
+    refused = [engine for engine in engines if engine not in allowed]
+    if refused and entry is not None:
+        raise ValueError(f"{source} = {value!r} in params.py: this host does not allow the engine "
+                         f"{refused[0]!r} (it allows: {', '.join(allowed)})")
+    if len(refused) == len(engines):
+        raise ValueError(f"{source} = {value!r} in params.py: this host allows none of these engines "
+                         f"(it allows: {', '.join(allowed)})")
+    return tuple(engine for engine in dict.fromkeys(engines) if engine in allowed)
 
 
 def host_needs_no_root(hostname: str | None = None) -> bool:

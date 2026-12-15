@@ -688,6 +688,37 @@ class TestPreload:
                                                  str(tmp_path)], 'root')
         run(go())
 
+    def test_the_engines_params_name(self, tmp_path, monkeypatch):
+        """``agent_preload_engines`` of params.py: one `--engine` per engine, in the order given
+        (none of them in the other tests: `sre` then takes every engine the host allows)."""
+        monkeypatch.setattr(params, 'container_engines_allowed', ('kathara', 'podman', 'kathara-kvm'))
+        monkeypatch.setattr(params, 'agent_preload_engines', ('podman', 'kathara'))
+
+        async def go():
+            async with Harness(tmp_path, mock_env={'MOCK_PRELOAD_IMAGES': json.dumps(['debian:12'])},
+                               preload={'paths': [str(tmp_path)]}) as h:
+                assert (await h.client.post('/v1/preload/request', headers=self.PORTAL)).status == 200
+                assert (await h.client.post('/v1/preload/start', headers=self.PORTAL)).status == 200
+                done = await preload_until(h, lambda p: p['state'] != 'running')
+                assert done['state'] == 'done'
+                privileged_call(h.entries()[0], ['preload-images', '--progress', '--engine=podman', '--engine=kathara',
+                                                 '--', str(tmp_path)], 'root')
+        run(go())
+
+    def test_engines_params_name_wrongly(self, tmp_path, monkeypatch):
+        """The agent starts, the preload fails with the message of the parameter: nothing is pulled."""
+        monkeypatch.setattr(params, 'agent_preload_engines', 'podman')     # a host of Kathara alone
+
+        async def go():
+            async with Harness(tmp_path, preload={'paths': [str(tmp_path)]}) as h:
+                assert (await h.client.post('/v1/preload/request', headers=self.PORTAL)).status == 200
+                assert (await h.client.post('/v1/preload/start', headers=self.PORTAL)).status == 200
+                failed = await preload_until(h, lambda p: p['state'] != 'running')
+                assert failed['state'] == 'failed' and h.calls() == []
+                assert failed['error'] == ("agent_preload_engines = 'podman' in params.py: this host allows none of "
+                                           "these engines (it allows: kathara)")
+        run(go())
+
     def test_at_start_waits_for_its_turn_then_runs(self, tmp_path):
         images = ['debian:12', 'sysreseval/base:1.0', 'sysreseval/routing-frr:1.0']
         async def go():
