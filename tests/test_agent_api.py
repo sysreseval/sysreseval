@@ -705,6 +705,64 @@ class TestPreload:
                                                  '--', str(tmp_path)], 'root')
         run(go())
 
+    def test_an_engine_that_is_not_set_up_is_left_out(self, tmp_path, monkeypatch, caplog):
+        """Allowed by params.py and absent from the host: its images would all fail."""
+        monkeypatch.setattr(params, 'container_engines_allowed', ('kathara', 'podman', 'kathara-kvm'))
+        monkeypatch.setattr(params, 'agent_preload_engines', ('podman', 'kathara'))
+        absent = {'kathara': '/run/no/docker.sock'}
+
+        async def preload(h) -> dict:
+            assert (await h.client.post('/v1/preload/request', headers=self.PORTAL)).status == 200
+            assert (await h.client.post('/v1/preload/start', headers=self.PORTAL)).status == 200
+            return await preload_until(h, lambda p: p['state'] != 'running')
+
+        async def go():
+            async with Harness(tmp_path, mock_env={'MOCK_PRELOAD_IMAGES': json.dumps(['debian:12'])},
+                               preload={'paths': [str(tmp_path)]}) as h:
+                h.agent.preloader.missing = lambda engine: absent.get(engine, '')
+                with caplog.at_level(logging.WARNING, logger='sreweb.agent'):
+                    assert (await preload(h))['state'] == 'done'
+                assert [arg for arg in h.calls()[0] if arg.startswith('--engine')] == ['--engine=podman']
+                assert 'not set up on this host: kathara (/run/no/docker.sock is missing)' in caplog.text
+                absent['podman'] = '/no/podman'         # ... and none left: nothing is run
+                failed = await preload(h)
+                assert failed['state'] == 'failed' and len(h.calls()) == 1
+                assert failed['error'] == ("no engine to preload is set up on this host: podman (/no/podman is missing), "
+                                           "kathara (/run/no/docker.sock is missing)")
+        run(go())
+
+    def test_the_engines_named_when_params_name_none(self, monkeypatch):
+        """Nothing is named to `sre`, which takes every engine the host allows, unless one of
+        them is not set up: the others are then named."""
+        from sreweb.agent.preload import Preloader
+        from sreweb.config import PreloadConfig
+        monkeypatch.setattr(params, 'container_engines_allowed', ('kathara', 'podman'))
+        assert Preloader(None, PreloadConfig())._engines() is None
+        assert Preloader(None, PreloadConfig(), missing=lambda engine: '')._engines() is None
+        missing = {'kathara': '/run/no/docker.sock'}
+        assert Preloader(None, PreloadConfig(), missing=lambda engine: missing.get(engine, ''))._engines() == ('podman',)
+
+    def test_the_agent_of_the_machine_looks_at_its_engines(self, tmp_path, monkeypatch):
+        """Not the one of a test or of the fake pool, whose `sre` is a fake one."""
+        from sreweb.agent import app as agent_app
+        made = {}
+
+        class Seen(Exception):
+            pass
+
+        def preloader(runner, cfg, *, default_paths, missing):
+            made['missing'] = missing
+            raise Seen
+
+        monkeypatch.setattr(agent_app, 'Preloader', preloader)
+        monkeypatch.setattr(params, 'sre_pub_dir', str(tmp_path))
+        cfg = agent_config_from_dict({'token': TOKEN, 'occupied_check': 'never'}, sre_exe='/no/sre',
+                                     state_dir=str(tmp_path / 'state'))
+        for pub_dir, expected in ((None, agent_app.missing_on_this_host), (str(tmp_path), None)):
+            with pytest.raises(Seen):
+                agent_app.Agent(cfg, pub_dir=pub_dir, projects_dir=str(tmp_path / 'projects'), archive_dirs=[])
+            assert made['missing'] is expected
+
     def test_engines_params_name_wrongly(self, tmp_path, monkeypatch):
         """The agent starts, the preload fails with the message of the parameter: nothing is pulled."""
         monkeypatch.setattr(params, 'agent_preload_engines', 'podman')     # a host of Kathara alone

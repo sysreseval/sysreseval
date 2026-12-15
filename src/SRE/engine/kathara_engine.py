@@ -257,11 +257,14 @@ class KatharaEngine(Engine):
     # ---- images and progress ------------------------------------------------------------
 
     def pull_image(self, image):
-        result = subprocess.run(
-            ['docker', 'pull', image],
-            stdout=subprocess.PIPE,
-            stderr=subprocess.STDOUT,
-        )
+        try:
+            result = subprocess.run(
+                ['docker', 'pull', image],
+                stdout=subprocess.PIPE,
+                stderr=subprocess.STDOUT,
+            )
+        except OSError as e:    # no docker command on this host: an image that could not be pulled, like any other
+            return False, f"docker cannot be run: {e}"
         return result.returncode == 0, result.stdout.decode(errors='replace')
 
     def has_image(self, image):

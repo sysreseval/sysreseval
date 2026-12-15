@@ -30,6 +30,7 @@ from SRE import web_updates
 from SRE.archive_summary import (error_entries, exo_grade_list, lab_elements, archive_record, archives_after,
                                  read_archive, scan_archive_dirs, lab_name_of_rln)
 from SRE.common import TranslatedText
+from SRE.engine import missing_on_this_host
 from SRE.evaluation_table import build_evaluation_rows, header_labels, rows_to_json
 from SRE.form_spec import parse_form_description, chunks_to_json
 from SRE.instructor_text import markdown_to_html
@@ -309,7 +310,10 @@ class Agent:
                                      default_idle_timeout=cfg.max_idle, on_evaluated=self._evaluated,
                                      on_exam_ended=self._exam_ended)
         # the Docker images of the labs, pulled when the portal gives this host its turn
-        self.preloader = Preloader(self.runner, cfg.preload, default_paths=_lab_directories())
+        # (an agent given its own directory, the tests and the fake pool, has a fake `sre`: the
+        # engines of the machine are not those it would preload)
+        self.preloader = Preloader(self.runner, cfg.preload, default_paths=_lab_directories(),
+                                   missing=missing_on_this_host if pub_dir is None else None)
         # what the running projects use, measured for the portal
         # the virtual machine of the kathara-kvm engine, on a host that has one: its projects are
         # measured in it, and the status tells what it may take and what it holds of the host

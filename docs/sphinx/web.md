@@ -1998,7 +1998,10 @@ An engine of `agent_preload_engines` that a host does not allow is left out ther
 `params.py` serves hosts whose engines differ; the entry of a host must only name engines that
 host allows. A wrong value (an unknown engine, a host that allows none of those named) makes the
 preload fail with a message that names the parameter: with the default, a host that allows
-kathara-kvm alone needs an entry of its own (`"kathara-kvm"`). The agents read `params.py` when they
+kathara-kvm alone needs an entry of its own (`"kathara-kvm"`). An engine that a host allows but
+that is not set up there (no `podman_dir`, no socket of the Docker daemon, or of the one of the
+virtual machine) is left out as well, and the log of the agent says so; the preload fails when
+none of them is set up. The agents read `params.py` when they
 start: `sre-web-tool restart --all` after a change. An engine left out still runs projects: an
 image it lacks is downloaded when a project starts, or copied from another store of the host with
 `images_from_other_stores = True` in `params.py`. The two parameters are for the agent alone:

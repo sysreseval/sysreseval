@@ -15,7 +15,8 @@ through its status and the portal *grants* with a request:
   tried again by itself: the next request (or start of the agent) asks again.
 
 Which engines of the host get the images is said by ``params.py`` (``agent_preload_engines`` and
-``agent_preload_engines_by_host``): every engine the host allows unless they name some.
+``agent_preload_engines_by_host``): every engine the host allows unless they name some.  One that
+is not set up on the host is left out, and the log says so.
 
 Nothing is kept across a restart of the agent, and without a portal a host stays ``pending``:
 the images a project needs are then pulled by its ``sre start``, as without any preload.
@@ -55,11 +56,14 @@ def _count(value) -> int:
 
 
 class Preloader:
-    def __init__(self, runner: SreRunner, cfg: PreloadConfig, *, default_paths=()):
+    def __init__(self, runner: SreRunner, cfg: PreloadConfig, *, default_paths=(), missing=None):
         """*default_paths*: the lab directories of the installation, scanned when ``[preload]
-        paths`` names none."""
+        paths`` names none.  *missing*: what the engine of a name needs and the host does not
+        have, `''` when it is set up (``SRE.engine.missing_on_this_host``); without it every
+        engine is taken for set up."""
         self.runner = runner
         self.cfg = cfg
+        self.missing = missing or (lambda engine: '')
         self.paths = list(cfg.paths) or list(default_paths)
         self.state = PRELOAD_PENDING if cfg.at_start else PRELOAD_IDLE
         self._since = time.monotonic()
@@ -151,12 +155,27 @@ class Preloader:
             log.warning("preload of the images failed after %.0f s: %s", elapsed, error)
         self._set(state)
 
+    def _engines(self) -> tuple | None:
+        """The engines named to ``sre``, None for those it takes by itself (every engine the host
+        allows): what ``params.py`` says, less the engines that are not set up on this host, whose
+        images would all fail.  ValueError when a parameter is wrong, or when none is set up."""
+        engines = params.host_preload_engines()
+        wanted = engines or params.host_allowed_engines()
+        absent = {engine: path for engine in wanted if (path := self.missing(engine))}
+        if not absent:
+            return engines
+        said = ', '.join(f"{engine} ({path} is missing)" for engine, path in absent.items())
+        if len(absent) == len(wanted):
+            raise ValueError(f"no engine to preload is set up on this host: {said}")
+        log.warning("preload of the images: engine(s) left out, not set up on this host: %s", said)
+        return tuple(engine for engine in wanted if engine not in absent)
+
     async def _pull(self) -> tuple:
         """Run ``sre preload-images``; the state it ends in and the error text."""
         if not self.paths:
             return PRELOAD_FAILED, "no lab directory to scan"
         try:
-            engines = params.host_preload_engines()     # None: those `sre` takes by itself, all it may use
+            engines = self._engines()
         except ValueError as e:
             return PRELOAD_FAILED, str(e)
         log.info("preload of the images of %s%s", ', '.join(self.paths),

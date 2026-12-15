@@ -392,6 +392,14 @@ class TestImagesAndProgress:
         assert commands == [(['docker', 'pull', 'sysreseval/base13:1'],
                              {'stdout': kathara_engine.subprocess.PIPE, 'stderr': kathara_engine.subprocess.STDOUT})]
 
+    def test_pull_image_without_a_docker_command(self, engine, monkeypatch):
+        """The image could not be pulled, like any other: `sre preload-images` goes on with the
+        next one and the next engine."""
+        monkeypatch.setattr(kathara_engine.subprocess, 'run',
+                            MagicMock(side_effect=FileNotFoundError(2, 'No such file or directory', 'docker')))
+        pulled, said = engine.pull_image('sysreseval/base13:1')
+        assert pulled is False and said == "docker cannot be run: [Errno 2] No such file or directory: 'docker'"
+
     @pytest.mark.parametrize('returncode, held', [(0, True), (1, False)])
     def test_has_image(self, engine, monkeypatch, returncode, held):
         commands = []
