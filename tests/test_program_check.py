@@ -1,0 +1,204 @@
+"""lib/program_check.py: a student's program run on inputs the grader writes, its output compared with a
+reference, and the self-check command of the students.  The generated shell is run for real with ``sh`` in a
+temporary directory, with small stand-in programs (``cat``, ``sort``, ``sh -c``); ``timeout`` is a stand-in
+that runs its command when the host has none (the test of a real timeout is then skipped)."""
+import os
+import shutil
+import stat
+import subprocess
+import sys
+from pathlib import Path
+
+import pytest
+
+_REPO = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(_REPO / 'lib'))
+
+import program_check as pc  # noqa: E402
+
+REAL_TIMEOUT = shutil.which('timeout') is not None
+
+
+@pytest.fixture
+def env(tmp_path):
+    """The environment of the generated commands: a stand-in ``timeout`` first on PATH when the host has
+    none; the work directories go to /tmp as on the machines."""
+    bin_dir = tmp_path / 'bin'
+    bin_dir.mkdir()
+    if not REAL_TIMEOUT:
+        stand_in = bin_dir / 'timeout'
+        stand_in.write_text('#!/bin/sh\nshift\nexec "$@"\n')
+        stand_in.chmod(0o755)
+    return dict(os.environ, PATH=f"{bin_dir}{os.pathsep}{os.environ['PATH']}", LC_ALL='C')
+
+
+def run_sh(command, env, cwd=None):
+    proc = subprocess.run(['sh', '-c', command], capture_output=True, text=True, env=env, cwd=cwd, timeout=60)
+    return proc.stdout, proc.returncode
+
+
+def leftover_work_dirs():
+    return set(Path('/tmp').glob('sre-check.*'))
+
+
+class TestWriteFile:
+    def test_round_trip(self, tmp_path, env):
+        text = "a line with 'quotes' and \"doubles\" $HOME `x` @@@ \\ \t tab\nlast line without newline é"
+        command = pc.write_file_cmd('in.1', text)
+        assert '\n' not in command and '@@@' not in command
+        run_sh(command, env, cwd=tmp_path)
+        assert (tmp_path / 'in.1').read_text() == text
+
+    def test_in_a_directory(self, tmp_path, env):
+        run_sh(pc.write_file_cmd('df/web1.txt', 'a\n') + ' && ' + pc.write_file_cmd('df/db.txt', 'b\n'), env,
+               cwd=tmp_path)
+        assert (tmp_path / 'df' / 'web1.txt').read_text() == 'a\n' and (tmp_path / 'df' / 'db.txt').read_text() == 'b\n'
+
+    @pytest.mark.parametrize('name', ['../x', 'a b', '', '/etc/passwd', 'x;rm', 'df/../x', 'df/.hidden', 'df/', 'a//b'])
+    def test_bad_names(self, name):
+        with pytest.raises(ValueError):
+            pc.write_file_cmd(name, 'x')
+
+
+class TestCheckCmd:
+    FILES = {'in.1': 'b\na\nc\n', 'in.2': 'z\ny\n'}
+
+    def cases(self):
+        return [
+            pc.ProgramCase('cat1', 'cat in.1', 'b\na\nc\n'),
+            pc.ProgramCase('sorted', 'sort in.1', 'c\nb\na\n', ordered=False),
+            pc.ProgramCase('wrong', 'cat in.2', 'y\nz\n'),
+            pc.ProgramCase('status', "sh -c 'echo out; echo err >&2; exit 3'", 'out\n', status=3),
+            pc.ProgramCase('stdin', 'cat', 'z\ny\n', stdin='in.2'),
+            pc.ProgramCase('nonl', "printf 'no newline'", 'no newline\n'),
+            pc.ProgramCase('missing', 'cat /nonexistent/program', 'x\n'),
+        ]
+
+    def test_runs(self, env):
+        before = leftover_work_dirs()
+        command = pc.check_cmd(self.FILES, self.cases())
+        assert '\n' not in command and '@@@' not in command
+        out, code = run_sh(command, env)
+        assert code == 0
+        runs = pc.parse_runs(out)
+        assert set(runs) == {c.key for c in self.cases()}
+        assert runs['status'].status == 3 and runs['status'].out == 'out' and runs['status'].err == 'err'
+        assert runs['missing'].status != 0 and 'nonexistent' in runs['missing'].err
+        assert runs['nonl'].out == 'no newline' and runs['nonl'].status == 0
+        verdicts = {c.key: pc.case_ok(runs, c) for c in self.cases()}
+        assert verdicts == {'cat1': True, 'sorted': True, 'wrong': False, 'status': True, 'stdin': True,
+                            'nonl': True, 'missing': False}
+        assert pc.cases_passed(runs, self.cases()) == 5
+        assert leftover_work_dirs() == before  # the inputs never stay
+
+    def test_deterministic(self):
+        assert pc.check_cmd(self.FILES, self.cases()) == pc.check_cmd(dict(self.FILES), list(self.cases()))
+
+    def test_output_limit(self, env):
+        case = pc.ProgramCase('big', "sh -c 'yes | head -n 100000'", 'y\n')
+        runs = pc.parse_runs(run_sh(pc.check_cmd({}, [case], output_limit=50), env)[0])
+        assert runs['big'].out.count('y') == 25 and runs['big'].status == 0
+
+    @pytest.mark.skipif(not REAL_TIMEOUT, reason='no timeout command on this host')
+    def test_timeout(self, env):
+        case = pc.ProgramCase('slow', 'sleep 10', 'x\n')
+        runs = pc.parse_runs(run_sh(pc.check_cmd({}, [case], timeout=1), env)[0])
+        assert runs['slow'].status == 124 and not pc.case_ok(runs, case)
+
+    @pytest.mark.parametrize('cases', [
+        [pc.ProgramCase('a b', 'true', 'x')],
+        [pc.ProgramCase('a.err', 'true', 'x')],
+        [pc.ProgramCase('a', 'true', 'x'), pc.ProgramCase('a', 'true', 'y')],
+        [pc.ProgramCase('a', 'true', 'x', stdin='../etc/passwd')],
+    ])
+    def test_bad_cases(self, cases):
+        with pytest.raises(ValueError):
+            pc.check_cmd({}, cases)
+
+    def test_case_not_run(self):
+        case = pc.ProgramCase('a', 'true', 'x\n')
+        assert not pc.case_ok({}, case)
+        assert not pc.case_ok({'a': pc.Run(out='x', err='', status=None)}, case)
+        assert pc.case_ok({'a': pc.Run(out='x', err='', status=0)}, case)
+        assert pc.case_ok({'a': pc.Run(out='x', err='', status=7)}, pc.ProgramCase('a', 'true', 'x', status=None))
+
+
+class TestSameOutput:
+    def test_blanks_and_empty_lines(self):
+        assert pc.same_output('a  \n\nb\t\n\n\n', 'a\nb\n')
+        assert not pc.same_output(' a\nb', 'a\nb')  # leading blanks count (alignment)
+        assert not pc.same_output('a b', 'a  b')
+
+    def test_order(self):
+        assert not pc.same_output('b\na', 'a\nb')
+        assert pc.same_output('b\na', 'a\nb', ordered=False)
+        assert not pc.same_output('a\na', 'a', ordered=False)  # a line twice is not the same output
+
+    def test_empty(self):
+        assert pc.same_output('', '\n') and pc.same_output(None, '')
+        assert not pc.same_output(None, 'x')
+
+
+class TestCheckScript:
+    @pytest.fixture
+    def machine(self, tmp_path):
+        """A machine in a directory: data, expected outputs and three 'programs' (shell scripts run as
+        sh PROGRAM FILE)."""
+        root = tmp_path / 'm'
+        (root / 'expected').mkdir(parents=True)
+        (root / 'data.txt').write_text('b\na\n')
+        (root / 'expected' / 'first.out').write_text('b\n')
+        (root / 'expected' / 'sorted.out').write_text('a\nb\n')
+        (root / 'expected' / 'failing.out').write_text('x\n')
+        (root / 'first.sh').write_text('head -n 1 "$1"\n')
+        (root / 'sorted.sh').write_text('cat "$1"   \n')
+        (root / 'failing.sh').write_text('echo x; echo boom >&2; exit 4\n')
+        entries = [
+            pc.CheckEntry('first', f'{root}/first.sh', f'sh {root}/first.sh {root}/data.txt',
+                          f'{root}/expected/first.out'),
+            pc.CheckEntry('sorted', f'{root}/sorted.sh', f'sh {root}/sorted.sh {root}/data.txt',
+                          f'{root}/expected/sorted.out', ordered=False),
+            pc.CheckEntry('failing', f'{root}/failing.sh', f'sh {root}/failing.sh {root}/data.txt',
+                          f'{root}/expected/failing.out'),
+            pc.CheckEntry('absent', f'{root}/absent.sh', f'sh {root}/absent.sh {root}/data.txt',
+                          f'{root}/expected/first.out'),
+        ]
+        script = root / 'check'
+        script.write_text(pc.check_script(entries, command_name='check', expected_dir=f'{root}/expected'))
+        script.chmod(script.stat().st_mode | stat.S_IXUSR)
+        return root, script
+
+    def run(self, script, *names, env):
+        proc = subprocess.run([str(script), *names], capture_output=True, text=True, env=env, timeout=60)
+        return proc.stdout, proc.returncode
+
+    def test_every_program(self, machine, env):
+        root, script = machine
+        out, code = self.run(script, env=env)
+        assert code == 1
+        lines = out.splitlines()
+        assert 'first: OK' in lines and 'sorted: OK' in lines
+        assert 'failing: exit status 4 (expected 0)' in lines and 'boom' in lines
+        assert f'absent: missing (write {root}/absent.sh)' in lines
+
+    def test_some_programs(self, machine, env):
+        root, script = machine
+        assert self.run(script, 'first', 'sorted', env=env) == ('first: OK\nsorted: OK\n', 0)
+
+    def test_different(self, machine, env):
+        root, script = machine
+        (root / 'first.sh').write_text('tail -n 1 "$1"\n')
+        out, code = self.run(script, 'first', env=env)
+        assert code == 1
+        assert out.splitlines() == ['first: DIFFERENT (- expected, + yours)', '@@ -1 +1 @@', '-b', '+a']
+
+    def test_unknown_name(self, machine, env):
+        root, script = machine
+        out, code = self.run(script, 'nothing', env=env)
+        assert code == 1 and 'nothing: no such program here (programs: first sorted failing absent)' in out
+
+    def test_bad_names(self):
+        with pytest.raises(ValueError):
+            pc.check_script([pc.CheckEntry('a b', '/x', 'true', '/e')])
+        with pytest.raises(ValueError):
+            pc.check_script([pc.CheckEntry('a', '/x', 'true', '/e'), pc.CheckEntry('a', '/y', 'true', '/e')])

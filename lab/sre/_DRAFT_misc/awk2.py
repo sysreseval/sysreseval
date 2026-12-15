@@ -1,0 +1,1596 @@
+"""awk 2: strings, several files and scripts.
+
+The second of two labs on awk (the first, ``awk1.py``: fields, patterns, computing, arrays). The students write
+awk programs on three machines on the Debian 13 base image (gawk 5.2.1 is ``awk`` there), each holding the data of
+one part where they would live on real servers:
+
+- ``app`` (part 1, strings and regular expressions): the access log of a shop (``/var/log/shop/access.log``),
+  its INI configuration (``/etc/shop/shop.ini``) and its application log (``/var/log/shop/app.log``):
+  ``iso-dates.awk``, ``ini.awk``, ``mask.awk``;
+- ``admin`` (part 2, several files, parameters and records of several lines; one program of the bonus): an
+  inventory of addresses and a firewall log, the ``df -P`` outputs of several servers, an LDIF export of the
+  directory, a CSV of assets with quoted fields: ``drops-by-name.awk``, ``over.awk`` (``-v limit=N``),
+  ``ldif.awk``; bonus ``assets.awk`` (FPAT);
+- ``bastion`` (part 3, a complete awk script; the other program of the bonus): ``/var/log/auth.log`` (OpenSSH 10),
+  ``/var/log/vpn/sessions.log``: the executable awk script ``/usr/local/bin/ssh-report`` (a report and an exit
+  status); bonus ``sessions.awk`` (mktime, sorted traversal).
+
+The programs go in ``/root/awk`` of their machine (``ssh-report`` in ``/usr/local/bin``). ``awk-check``
+(``/usr/local/bin``, written by ``initial``) runs them on the data of the machine and compares their output with
+the expected one (``/root/awk/expected``).
+
+Grading: the data of the machines are never graded. At each evaluation one test per machine writes **hidden
+inputs** of the same formats (drawn from ``Data.seed``, with the edge cases each question names) into a temporary
+directory (``lib/program_check.py``), runs every program with a timeout and compares the output with a Python
+reference of the lab. A program gets its points when both of its runs are right, half when one is. ``over.awk``
+runs on three ``df`` files in a sub-directory, with two limits. ``ssh-report``: the report on two logs (run with
+``awk -f``), the exit status on each, and one run by its name (shebang and execute bit). Values drawn per
+instance: the two keys ``mask.awk`` hides, the failure limit of ``ssh-report``.
+
+Points: part 1 = 10, part 2 = 12, part 3 = 10, bonus 4 (32 + 4). The states ``solve_part1`` to ``solve_part3``,
+``solve_bonus`` and ``final`` write the reference programs, shown to the instructor at the end of each question.
+"""
+
+import csv
+import io
+import random
+import re
+from collections import Counter
+from dataclasses import dataclass, field
+from datetime import datetime, timedelta
+from ipaddress import IPv4Network
+from typing import Callable, Dict, List, Tuple
+
+from SRE.lib_sre import Data0, NetScheme0, Grade0, sre_state, make_tr, no_tr, instructor, info_subtitle, info_toc
+from SRE.params import sre_docker_image
+from ips import random_ipv4networks, random_ipv4s
+from net_config import set_net_config_entry, set_ip_forward
+from program_check import CheckEntry, ProgramCase, case_ok, cases_passed, check_cmd, check_script, parse_runs
+
+default_language = "en"
+tr = make_tr(default_language)
+
+title = tr("awk 2: strings, several files and scripts")
+allow_self_grade = True
+no_mark_on_self_grade = True
+delay_between_self_grade = 30
+eval_interval_without_exam_mode = 300
+eval_before_exit = True
+
+IMAGE = sre_docker_image("base13")
+MACHINES = ("app", "admin", "bastion")
+AWK_DIR = "/root/awk"
+EXPECTED_DIR = f"{AWK_DIR}/expected"
+CHECK = "/usr/local/bin/awk-check"
+REPORT = "/usr/local/bin/ssh-report"
+SHOP_ACCESS = "/var/log/shop/access.log"
+SHOP_INI = "/etc/shop/shop.ini"
+APP_LOG = "/var/log/shop/app.log"
+INVENTORY = "/srv/inventory/hosts.txt"
+DROPS_LOG = "/var/log/firewall/drops.log"
+DF_DIR = "/srv/inventory/df"
+LDIF = "/var/backups/ldap/people.ldif"
+ASSETS = "/srv/inventory/assets.csv"
+AUTH_LOG = "/var/log/auth.log"
+SESSIONS_LOG = "/var/log/vpn/sessions.log"
+SAMPLE_LIMIT = 80   # the limit awk-check gives over.awk
+CHECK_TIMEOUT = 120
+
+NAMES = ("alice", "bob", "carol", "dave", "erin", "frank", "grace", "heidi", "ivan", "judy", "mallory", "oscar",
+         "peggy", "trent", "victor", "walter", "wendy", "yann")
+SURNAMES = ("Martin", "Bernard", "Petit", "Durand", "Leroy", "Moreau", "Simon", "Laurent", "Lefebvre", "Michel",
+            "Garcia", "Roux", "Fournier", "Girard")
+WORDS = ("amber", "anchor", "aspen", "basalt", "beacon", "birch", "canyon", "cedar", "comet", "coral", "delta",
+         "ember", "falcon", "fjord", "garnet", "glacier", "harbor", "heron", "indigo", "jasper", "juniper",
+         "kestrel", "lagoon", "lantern", "maple", "marble", "meadow", "nebula", "nimbus", "orchid", "pebble",
+         "quartz", "raven", "ridge", "saffron", "sequoia", "sierra", "spruce", "summit", "thistle", "tundra",
+         "walnut", "willow", "yarrow", "zephyr")
+SECRET_KEYS = ("password", "token", "api_key", "secret")
+MONTHS = ("Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec")
+ALNUM = "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789"
+
+
+def _rnd(d, salt: str) -> random.Random:
+    return random.Random(f"{d.seed}:{salt}")
+
+
+def _address(rnd) -> str:
+    return f"{rnd.choice(('192.0.2', '198.51.100', '203.0.113'))}.{rnd.randint(2, 254)}"
+
+
+def _addresses(rnd, count: int) -> List[str]:
+    out = set()
+    while len(out) < count:
+        out.add(_address(rnd))
+    out = sorted(out)
+    rnd.shuffle(out)
+    return out
+
+
+def _token(rnd, n: int) -> str:
+    return "".join(rnd.choice(ALNUM) for _ in range(n))
+
+
+# ---------------------------------------------------------------------------
+# part 1 (app): the access log of the shop, its INI file, its application log
+# ---------------------------------------------------------------------------
+
+SHOP_PATHS = ("/", "/cart", "/checkout", "/account", "/admin", "/search?q={w}", "/product/{w}", "/category/{w}")
+AGENTS = ("Mozilla/5.0 (X11; Linux x86_64; rv:140.0) Gecko/20100101 Firefox/140.0", "curl/8.14.1",
+          "Mozilla/5.0 (Macintosh; Intel Mac OS X 15_5) AppleWebKit/605.1.15 Safari/605.1.15")
+
+
+def shop_access_text(rnd, per_month: Tuple[int, int]) -> str:
+    """A year of requests to the shop: every month has requests, the days and hours have one or two
+    digits written on two."""
+    year = rnd.choice((2025, 2026))
+    stamps = []
+    for month in range(1, 13):
+        for _ in range(rnd.randint(*per_month)):
+            stamps.append(datetime(year, month, rnd.randint(1, 28), rnd.randint(0, 23), rnd.randint(0, 59),
+                                   rnd.randint(0, 59)))
+    lines = []
+    for t in sorted(stamps):
+        path = rnd.choice(SHOP_PATHS).replace("{w}", rnd.choice(WORDS))
+        status, size = (200, rnd.randint(900, 40000)) if rnd.random() < 0.85 else (404, rnd.randint(150, 200))
+        stamp = f"{t:%d}/{MONTHS[t.month - 1]}/{t:%Y}:{t:%H:%M:%S} +0000"
+        lines.append(f'{_address(rnd)} - - [{stamp}] "GET {path} HTTP/1.1" {status} {size} "-" '
+                     f'"{rnd.choice(AGENTS)}"\n')
+    return "".join(lines)
+
+
+def hidden_access(d, i: int) -> str:
+    return shop_access_text(_rnd(d, f"hidden:access:{i}"), (1, 3))
+
+
+def ref_iso_dates(text: str, d=None) -> str:
+    out = []
+    for line in text.splitlines():
+        f = line.split()
+        day, month, rest = f[3][1:].split("/")
+        year, hh, mm, ss = rest.split(":")
+        out.append(f"{year}-{MONTHS.index(month) + 1:02d}-{day} {hh}:{mm}:{ss} {f[6]}\n")
+    return "".join(out)
+
+
+def ini_text(rnd, d) -> str:
+    """An INI file with every case of ini.awk: blanks around the keys, the values and '=', an indented key, ';' and
+    '#' comments (one indented), empty lines and a line of blanks, '=' inside a value, an empty value, keys before
+    the first section, a section name with blanks inside its brackets."""
+    word = rnd.choice(WORDS)
+    db_host = f"{rnd.choice(WORDS)}.example.net"
+    lines = [
+        f"; configuration of the {word} shop",
+        f"name = The {word.title()} shop",
+        f"currency={rnd.choice(('EUR', 'USD', 'GBP'))}",
+        "",
+        "[database]",
+        f"host = {db_host}",
+        f"   port = {rnd.choice((3306, 3307, 5432))}",
+        f"user={word}",
+        f"password = {_token(rnd, 12)}",
+        f"dsn = mysql:host={db_host};port=3306;dbname={word}",
+        "   ",
+        "# the cache of the pages",
+        f"[ {rnd.choice(('cache', 'sessions'))} ]",
+        f"backend = {rnd.choice(('redis', 'memcached'))}",
+        f"ttl= {rnd.randint(60, 900)}",
+        f"\tservers = 10.0.{rnd.randint(1, 9)}.5:6379, 10.0.{rnd.randint(1, 9)}.6:6379",
+        "",
+        "    ; the outgoing mail",
+        "[mail]",
+        f"from = {word}@example.org",
+        "relay =",
+        f"subject_prefix = [{word.title()}]",
+    ]
+    extra = [f"{w} = {rnd.randint(1, 99)}" for w in rnd.sample(("timeout", "retries", "workers", "max_items"), 2)]
+    position = rnd.choice((5, 13, 18))
+    lines[position + 1:position + 1] = extra
+    return "\n".join(lines) + "\n"
+
+
+def hidden_ini(d, i: int) -> str:
+    return ini_text(_rnd(d, f"hidden:ini:{i}"), d)
+
+
+def ref_ini(text: str, d=None) -> str:
+    out, section = [], ""
+    for line in text.splitlines():
+        s = line.strip(" \t")
+        if not s or s[0] in ";#":
+            continue
+        if s.startswith("["):
+            section = s[1:].rstrip(" \t")
+            section = (section[:-1] if section.endswith("]") else section).strip(" \t")
+            continue
+        i = line.index("=")
+        key, value = line[:i].strip(" \t"), line[i + 1:].strip(" \t")
+        out.append(f"{section + '.' if section else ''}{key}={value}\n")
+    return "".join(out)
+
+
+APP_ACTIONS = ("login", "logout", "order", "refund", "export", "password-change")
+
+
+def app_log_text(rnd, d, count: int) -> str:
+    """The application log: the two keys of the instance (alone, together, twice on a line, at the end of a line),
+    other keys that stay, e-mail addresses (one inside angle brackets)."""
+    k1, k2 = d.keys
+    start = datetime(2026, 1, 1) + timedelta(days=rnd.randint(0, 330), hours=8)
+    lines = []
+    for n in range(count):
+        t = start + timedelta(seconds=n * rnd.randint(20, 400))
+        user = rnd.choice(NAMES)
+        mail = f"{user}.{rnd.choice(SURNAMES).lower()}@{rnd.choice(('example.org', 'example.net', 'mail.example.com'))}"
+        kind = n % 6
+        if kind == 0:
+            msg = f"user={user} action=login {k1}={_token(rnd, 10)} from={_address(rnd)}"
+        elif kind == 1:
+            msg = f"user={user} action=export {k2}={_token(rnd, 24)} rows={rnd.randint(1, 900)}"
+        elif kind == 2:
+            msg = f"user={user} action=password-change {k1}={_token(rnd, 8)} {k1}={_token(rnd, 8)} mail={mail}"
+        elif kind == 3:
+            msg = f"order={rnd.randint(1000, 9999)} confirmation sent to {mail} session={_token(rnd, 6)}"
+        elif kind == 4:
+            msg = f"user={user} action={rnd.choice(APP_ACTIONS)} {k2}={_token(rnd, 16)} {k1}={_token(rnd, 9)}"
+        else:
+            msg = f"mail to <{mail}> refused, user={user} {k2}={_token(rnd, 12)}"
+        level = rnd.choice(("INFO", "INFO", "WARN", "DEBUG"))
+        lines.append(f"{t:%Y-%m-%dT%H:%M:%S} {level} {msg}\n")
+    return "".join(lines)
+
+
+def hidden_app(d, i: int) -> str:
+    return app_log_text(_rnd(d, f"hidden:app:{i}"), d, 12 if i == 1 else 18)
+
+
+def ref_mask(text: str, d) -> str:
+    out = []
+    for line in text.splitlines():
+        for key in d.keys:
+            line = re.sub(rf"{key}=[^ ]*", f"{key}=***", line)
+        out.append(re.sub(r"[A-Za-z0-9._%+-]+@", "***@", line) + "\n")
+    return "".join(out)
+
+
+# ---------------------------------------------------------------------------
+# part 2 (admin): the inventory and the firewall log, df outputs, LDIF, assets
+# ---------------------------------------------------------------------------
+
+HOST_NAMES = ("web1", "web2", "db1", "db2", "backup", "mail", "proxy", "build", "monitor", "nas", "printer3",
+              "laptop-ops")
+TEAMS = ("team-web", "team-data", "team-ops", "team-desk")
+
+
+def inventory_and_drops(rnd, hosts: int, unknown: int, drops: int) -> Tuple[str, str]:
+    """hosts.txt (address name owner; comments, an empty line, a machine with two addresses, an address that
+    never drops) and the firewall log (SRC= at two places, unknown sources)."""
+    names = rnd.sample(HOST_NAMES, hosts)
+    addresses = _addresses(rnd, hosts + 1 + unknown)
+    rows = [(addresses[k], names[k]) for k in range(hosts)] + [(addresses[hosts], names[0])]  # names[0] twice
+    inventory = ["# address        name       owner"]
+    for k, (address, name) in enumerate(rows):
+        if k == hosts // 2:
+            inventory += ["", "# the second room"]
+        sep = rnd.choice((" ", "\t", "    "))
+        inventory.append(f"{address}{sep}{name}{sep}{rnd.choice(TEAMS)}")
+    silent = rows[1][0]  # an address of the inventory that never drops
+    sources = [a for a, _ in rows if a != silent] + addresses[hosts + 1:]
+    start = datetime(2026, 1, 1) + timedelta(days=rnd.randint(0, 330), hours=rnd.randint(0, 20))
+    lines = []
+    for n in range(drops):
+        source = sources[n] if n < len(sources) else rnd.choice(sources)
+        t = start + timedelta(seconds=n * rnd.randint(3, 90))
+        dst = f"10.{rnd.randint(0, 9)}.{rnd.randint(0, 9)}.{rnd.randint(2, 250)}"
+        mac = f"MAC=52:54:00:{rnd.randint(16, 255):02x}:{rnd.randint(16, 255):02x}:{rnd.randint(16, 255):02x} " \
+            if n == 0 or rnd.random() < 0.4 else ""  # SRC= is not always the fifth word
+        proto, dpt = rnd.choice((("TCP", 22), ("TCP", 3389), ("TCP", 445), ("UDP", 161), ("TCP", 23)))
+        lines.append(f"{t:%Y-%m-%dT%H:%M:%S} DROP IN=eth0 OUT= {mac}SRC={source} DST={dst} LEN={rnd.randint(40, 80)} "
+                     f"PROTO={proto} SPT={rnd.randint(1024, 65535)} DPT={dpt}\n")
+    return "\n".join(inventory) + "\n", "".join(lines)
+
+
+def hidden_inventory(d, i: int) -> Tuple[str, str]:
+    rnd = _rnd(d, f"hidden:drops:{i}")
+    return inventory_and_drops(rnd, 5 if i == 1 else 6, 2, 22 if i == 1 else 30)
+
+
+def ref_drops_by_name(hosts_txt: str, drops: str, d=None) -> str:
+    names = {}
+    for line in hosts_txt.splitlines():
+        f = line.split()
+        if f and not f[0].startswith("#"):
+            names[f[0]] = f[1]
+    counts: Dict[str, int] = {}
+    for line in drops.splitlines():
+        source = next(tok[4:] for tok in line.split() if tok.startswith("SRC="))
+        who = names.get(source, source)
+        counts[who] = counts.get(who, 0) + 1
+    return "".join(f"{w} {n}\n" for w, n in counts.items())
+
+
+DF_HEADER = "Filesystem     1024-blocks     Used Available Capacity Mounted on"
+MOUNTS = ("/var", "/home", "/srv", "/var/lib/mysql", "/backup", "/opt", "/tmp", "/var/log")
+
+
+def df_text(rnd, uses: List[int]) -> str:
+    """The output of df -P: the root first, then file systems of the given uses (%)."""
+    rows = []
+    mounts = ["/"] + rnd.sample(MOUNTS, len(uses) - 1)
+    for k, (mount, use) in enumerate(zip(mounts, uses)):
+        size = rnd.randint(2, 900) * 1048576 // 4
+        used = size * use // 100
+        device = "tmpfs" if mount == "/tmp" else f"/dev/{rnd.choice(('sda', 'sdb', 'vda', 'nvme0n1p'))}{k + 1}"
+        rows.append(f"{device:<14} {size:>11} {used:>8} {size - used:>9} {use:>8}% {mount}")
+    return DF_HEADER + "\n" + "\n".join(rows) + "\n"
+
+
+def hidden_df(d) -> Tuple[Dict[str, str], Tuple[int, int]]:
+    """Three servers (files df/<server>.txt) and the two limits of the evaluation: uses of exactly each limit,
+    100 %, uses of one digit (a string comparison gets them wrong), and a few between."""
+    rnd = _rnd(d, "hidden:df")
+    low, high = rnd.randint(70, 84), rnd.randint(86, 95)
+    pool = [low, high, 100, rnd.randint(1, 9), rnd.randint(1, 9), rnd.randint(low + 1, high - 1),
+            rnd.randint(10, low - 1), rnd.randint(10, low - 1), rnd.randint(high + 1, 99), rnd.randint(10, 60)]
+    rnd.shuffle(pool)
+    servers = rnd.sample(HOST_NAMES[:9], 3)
+    cut = sorted(rnd.sample(range(2, len(pool) - 1), 2))
+    groups = [pool[:cut[0]], pool[cut[0]:cut[1]], pool[cut[1]:]]
+    return {f"df/{s}.txt": df_text(rnd, g) for s, g in zip(servers, groups)}, (low, high)
+
+
+def ref_over(files: List[Tuple[str, str]], limit: int) -> str:
+    out = []
+    for name, text in files:
+        server = name.rsplit("/", 1)[-1]
+        server = server[:-4] if server.endswith(".txt") else server
+        for line in text.splitlines()[1:]:
+            f = line.split()
+            if int(f[4].rstrip("%")) >= limit:
+                out.append(f"{server} {f[5]} {f[4]}\n")
+    return "".join(out)
+
+
+def ldif_text(rnd, people: int) -> str:
+    """An LDIF export: the version line, organisational units, people (posixAccount, attributes in any order,
+    uidNumber next to uid, some without mail), contacts without posixAccount, groups with memberUid; one to three
+    empty lines between the entries, comments."""
+    base = "dc=example,dc=org"
+    users = rnd.sample(NAMES, people)
+    entries = [[f"dn: ou=people,{base}", "objectClass: organizationalUnit", "ou: people"],
+               [f"dn: ou=groups,{base}", "objectClass: organizationalUnit", "ou: groups"]]
+    for k, user in enumerate(users):
+        surname = rnd.choice(SURNAMES)
+        attributes = [f"cn: {user.title()} {surname}", f"sn: {surname}", f"uid: {user}",
+                      f"uidNumber: {2001 + k}", f"gidNumber: {2001 + k}", f"homeDirectory: /home/{user}",
+                      "objectClass: inetOrgPerson", "objectClass: posixAccount"]
+        if k % 3 != 1:
+            attributes.append(f"mail: {user}.{surname.lower()}@example.org")
+        rnd.shuffle(attributes)
+        uid, number = attributes.index(f"uid: {user}"), attributes.index(f"uidNumber: {2001 + k}")
+        if (k == 0 and number > uid) or (k == 1 and number < uid):  # uidNumber before uid, then after
+            attributes[uid], attributes[number] = attributes[number], attributes[uid]
+        entry = [f"dn: uid={user},ou=people,{base}"] + attributes
+        if k == 0 or rnd.random() < 0.4:
+            entry.insert(0, f"# {user}, people, example.org")
+        entries.append(entry)
+    for name in rnd.sample(("printer", "supplier", "auditor"), 2):
+        entries.append([f"dn: cn={name},ou=people,{base}", "objectClass: inetOrgPerson", f"cn: {name}",
+                        f"sn: {name}", f"mail: {name}@partner.example.com"])
+    entries.append([f"dn: cn=staff,ou=groups,{base}", "objectClass: posixGroup", "cn: staff", "gidNumber: 3000"]
+                   + [f"memberUid: {u}" for u in users[:3]])
+    rnd.shuffle(entries[2:])
+    text = "version: 1\n"
+    for k, entry in enumerate(entries):
+        text += "\n" * (3 if k == 2 else rnd.choice((1, 1, 2, 3))) + "\n".join(entry) + "\n"
+    return text
+
+
+def hidden_ldif(d, i: int) -> str:
+    return ldif_text(_rnd(d, f"hidden:ldif:{i}"), 4 if i == 1 else 6)
+
+
+def ref_ldif(text: str, d=None) -> str:
+    out = []
+    for record in re.split(r"\n{2,}", text.strip("\n")):
+        lines = record.split("\n")
+        uid = next((x[5:] for x in reversed(lines) if x.startswith("uid: ")), "")
+        mail = next((x[6:] for x in reversed(lines) if x.startswith("mail: ")), "-")
+        if "objectClass: posixAccount" in lines:
+            out.append(f"{uid} {mail}\n")
+    return "".join(out)
+
+
+VENDORS = ("Dell, Inc.", "Cisco Systems, Inc.", "Lenovo", "Hewlett Packard Enterprise", "Synology", "APC")
+MODELS = ("PowerEdge R650", "Catalyst 9200", "ThinkSystem SR630", "ProLiant DL360", "DS923+", "Smart-UPS 1500")
+LOCATIONS = ("Room 3, rack 2", "Room 1, rack 4", "Storage", "Room 2", "Room 3, rack 1", "Office B, desk 12")
+
+
+def _csv_field(value: str) -> str:
+    return f'"{value}"' if "," in value else value
+
+
+def assets_text(rnd, count: int) -> str:
+    """A CSV of assets: quoted fields with commas (vendor, location), empty fields (model, purchase date)."""
+    lines = ["tag,vendor,model,location,purchased"]
+    tags = rnd.sample(range(1000, 9999), count)
+    for k, tag in enumerate(tags):
+        model = "" if k % 4 == 2 else rnd.choice(MODELS)
+        bought = "" if k % 5 == 3 else f"20{rnd.randint(19, 26)}-{rnd.randint(1, 12):02d}-{rnd.randint(1, 28):02d}"
+        location = LOCATIONS[k % len(LOCATIONS)] if k < len(LOCATIONS) else rnd.choice(LOCATIONS)
+        lines.append(",".join(_csv_field(v) for v in (f"A-{tag}", rnd.choice(VENDORS), model, location, bought)))
+    return "\n".join(lines) + "\n"
+
+
+def hidden_assets(d, i: int) -> str:
+    return assets_text(_rnd(d, f"hidden:assets:{i}"), 8 if i == 1 else 11)
+
+
+def ref_assets(text: str, d=None) -> str:
+    rows = list(csv.reader(io.StringIO(text)))[1:]
+    return "".join(f"{r[0]} {r[3]}\n" for r in rows)
+
+
+# ---------------------------------------------------------------------------
+# part 3 (bastion): auth.log; bonus: the VPN sessions
+# ---------------------------------------------------------------------------
+
+VALID_USERS = ("root", "alice", "bob", "deploy", "backup")
+INVALID_USERS = ("admin1", "test", "oracle", "ubuntu", "pi", "guest", "postgres", "user")
+
+
+def _syslog(t: datetime, rnd, process: str, message: str) -> str:
+    return f"{t:%Y-%m-%dT%H:%M:%S}.{rnd.randint(0, 999999):06d}+00:00 bastion {process}: {message}\n"
+
+
+def auth_text(rnd, limit: int, top: int, addresses: int) -> str:
+    """An auth.log of OpenSSH 10 (sshd-session): failed logins per address all different (the first has *top*),
+    some for invalid users (with their 'Invalid user' line; every name drawn used, one of them twice), accepted
+    logins (publickey with the key after, and password), and lines of pam, cron, sudo, logind that must not
+    count."""
+    counts = [top] + sorted(rnd.sample(range(1, top), min(addresses - 1, top - 1)), reverse=True)
+    sources = _addresses(rnd, len(counts))
+    events = []
+    start = datetime(2026, 1, 1) + timedelta(days=rnd.randint(0, 330), hours=rnd.randint(0, 12))
+
+    def when():
+        return start + timedelta(seconds=rnd.randint(0, 6 * 3600))
+
+    invalid_names = rnd.sample(INVALID_USERS, rnd.randint(2, 4))
+    for a, (address, n) in enumerate(zip(sources, counts)):
+        for k in range(n):
+            pid, port, t = rnd.randint(1000, 60000), rnd.randint(1024, 65535), when()
+            process = f"sshd-session[{pid}]"
+            if a == 0 and k < len(invalid_names):     # every invalid name, from the first address
+                name = invalid_names[k]
+            elif a == 1 and k == 0:                   # the first name again: counted once
+                name = invalid_names[0]
+            else:
+                name = rnd.choice(invalid_names) if rnd.random() < 0.45 else None
+            if name:
+                events.append((t, process, f"Invalid user {name} from {address} port {port}"))
+                events.append((t + timedelta(seconds=2), process,
+                               f"Failed password for invalid user {name} from {address} port {port} ssh2"))
+                who = name
+            else:
+                who = rnd.choice(VALID_USERS)
+                events.append((t, process, f"pam_unix(sshd:auth): authentication failure; logname= uid=0 euid=0 "
+                                           f"tty=ssh ruser= rhost={address}  user={who}"))
+                events.append((t + timedelta(seconds=2), process,
+                               f"Failed password for {who} from {address} port {port} ssh2"))
+            events.append((t + timedelta(seconds=3), process,
+                           f"Connection closed by authenticating user {who} {address} port {port} [preauth]"))
+    for k in range(rnd.randint(2, 6)):
+        pid, user, t = rnd.randint(1000, 60000), rnd.choice(("alice", "bob", "deploy")), when()
+        client = f"10.{rnd.randint(0, 9)}.{rnd.randint(0, 9)}.{rnd.randint(2, 250)}"
+        process = f"sshd-session[{pid}]"
+        if k == 0 or (k > 1 and rnd.random() < 0.6):  # a publickey login (the key after ssh2), then a password one
+            events.append((t, process, f"Accepted publickey for {user} from {client} port {rnd.randint(1024, 65535)} "
+                                       f"ssh2: ED25519 SHA256:{_token(rnd, 43)}"))
+        else:
+            events.append((t, process, f"Accepted password for {user} from {client} port {rnd.randint(1024, 65535)} "
+                                       f"ssh2"))
+        events.append((t, process, f"pam_unix(sshd:session): session opened for user {user}(uid="
+                                   f"{rnd.randint(1000, 1003)}) by {user}(uid=0)"))
+        events.append((t, "systemd-logind[512]", f"New session {rnd.randint(2, 90)} of user {user}."))
+    for _ in range(rnd.randint(3, 6)):
+        events.append((when(), f"CRON[{rnd.randint(1000, 60000)}]",
+                       "pam_unix(cron:session): session opened for user root(uid=0) by root(uid=0)"))
+    events.append((when(), "sudo", "   alice : TTY=pts/0 ; PWD=/home/alice ; USER=root ; COMMAND=/usr/bin/apt update"))
+    events.sort(key=lambda e: e[0])
+    return "".join(_syslog(t, rnd, process, message) for t, process, message in events)
+
+
+def hidden_auth(d, i: int) -> str:
+    """Log 1: an address with exactly LIMIT failures (exit status 1); log 2: the most failures LIMIT - 1 (0)."""
+    rnd = _rnd(d, f"hidden:auth:{i}")
+    return auth_text(rnd, d.fail_limit, d.fail_limit if i == 1 else d.fail_limit - 1, rnd.randint(3, 5))
+
+
+def report_of(text: str, d) -> Tuple[str, int]:
+    """(the output of ssh-report, its exit status) for an auth.log."""
+    failed: Counter = Counter()
+    invalid, accepted = set(), 0
+    for line in text.splitlines():
+        f = line.split()
+        if " Failed password for " in line:
+            failed[f[-4]] += 1
+            if f[-8] == "invalid":
+                invalid.add(f[-6])
+        elif re.search(r" Accepted (password|publickey) for ", line):
+            accepted += 1
+    rows = "".join(f"{a} {n}\n" for a, n in sorted(failed.items(), key=lambda x: (-x[1], x[0])))
+    output = f"failed logins by address\n{rows}accepted logins {accepted}\ninvalid users {len(invalid)}\n"
+    return output, int(max(failed.values(), default=0) >= d.fail_limit)
+
+
+def ref_report(text: str, d) -> str:
+    return report_of(text, d)[0]
+
+
+def sessions_text(rnd, users: int, sessions: int) -> str:
+    """VPN sessions in January (no change of time): the sessions of a user follow one another, one of them
+    across midnight; the last session of the last user is still open at the end, one more user has only an open
+    session, and a disconnection comes without its connection."""
+    names = rnd.sample(NAMES, users + 1)
+    start = datetime(2026, 1, rnd.randint(5, 20), 7, 0, 0)
+    events = []
+    per_user = [sessions // users + (1 if u < sessions % users else 0) for u in range(users)]
+    for u, user in enumerate(names[:users]):
+        t = start + timedelta(minutes=rnd.randint(0, 120))
+        for k in range(per_user[u]):
+            if u == 0 and k == 1:  # across midnight
+                begin = datetime(t.year, t.month, t.day, 22, rnd.randint(0, 59), rnd.randint(0, 59))
+                begin += timedelta(days=1) if begin <= t else timedelta(0)
+                length = timedelta(hours=rnd.randint(2, 5), minutes=rnd.randint(0, 59), seconds=rnd.randint(0, 59))
+            else:
+                begin = t + timedelta(minutes=rnd.randint(5, 300), seconds=rnd.randint(0, 59))
+                length = timedelta(hours=rnd.randint(0, 6), minutes=rnd.randint(0, 59), seconds=rnd.randint(0, 59))
+            events.append((begin, f"connect {user} {_address(rnd)}"))
+            if not (u == users - 1 and k == per_user[u] - 1):
+                events.append((begin + length, f"disconnect {user}"))
+            t = begin + length
+    events.append((start + timedelta(hours=1), f"connect {names[-1]} {_address(rnd)}"))   # only an open session
+    events.append((start - timedelta(minutes=10), f"disconnect {names[0]}"))            # its connect is not here
+    events.sort(key=lambda e: e[0])
+    return "".join(f"{t:%Y-%m-%d %H:%M:%S} {text}\n" for t, text in events)
+
+
+def hidden_sessions(d, i: int) -> str:
+    rnd = _rnd(d, f"hidden:sessions:{i}")
+    return sessions_text(rnd, 3 if i == 1 else 4, 7 if i == 1 else 10)
+
+
+def ref_sessions(text: str, d=None) -> str:
+    since: Dict[str, datetime] = {}
+    total: Dict[str, int] = {}
+    for line in text.splitlines():
+        date, time, what, user = line.split()[:4]
+        t = datetime.fromisoformat(f"{date} {time}")
+        if what == "connect":
+            since[user] = t
+        elif what == "disconnect" and user in since:
+            total[user] = total.get(user, 0) + int((t - since.pop(user)).total_seconds())
+    return "".join(f"{u} {s // 3600}:{s % 3600 // 60:02d}:{s % 60:02d}\n" for u, s in sorted(total.items()))
+
+
+# ---------------------------------------------------------------------------
+# the programs and their cases
+# ---------------------------------------------------------------------------
+
+
+@dataclass(frozen=True)
+class Program:
+    name: str
+    machine: str
+    part: str
+    points: int
+    sample_command: str     # what awk-check runs on the data of the machine
+    sample_reference: Callable[..., str]
+    ordered: bool = True
+
+    @property
+    def path(self) -> str:
+        return REPORT if self.name == "ssh-report" else f"{AWK_DIR}/{self.name}.awk"
+
+    @property
+    def key(self) -> str:
+        return self.name.replace("-", "_")
+
+
+def _awk(name: str, *files: str) -> str:
+    return f"awk -f {AWK_DIR}/{name}.awk " + " ".join(files)
+
+
+def _sample_df(d) -> List[Tuple[str, str]]:
+    return sorted(sample_df(d).items())
+
+
+PROGRAMS = (
+    Program("iso-dates", "app", "part1", 4, _awk("iso-dates", SHOP_ACCESS), lambda d, s: ref_iso_dates(s[SHOP_ACCESS])),
+    Program("ini", "app", "part1", 4, _awk("ini", SHOP_INI), lambda d, s: ref_ini(s[SHOP_INI])),
+    Program("mask", "app", "part1", 2, _awk("mask", APP_LOG), lambda d, s: ref_mask(s[APP_LOG], d)),
+    Program("drops-by-name", "admin", "part2", 4, _awk("drops-by-name", INVENTORY, DROPS_LOG),
+            lambda d, s: ref_drops_by_name(s[INVENTORY], s[DROPS_LOG]), ordered=False),
+    Program("over", "admin", "part2", 4, f"awk -v limit={SAMPLE_LIMIT} -f {AWK_DIR}/over.awk {DF_DIR}/*.txt",
+            lambda d, s: ref_over(_sample_df(d), SAMPLE_LIMIT)),
+    Program("ldif", "admin", "part2", 4, _awk("ldif", LDIF), lambda d, s: ref_ldif(s[LDIF])),
+    Program("ssh-report", "bastion", "part3", 10, f"ssh-report {AUTH_LOG}", lambda d, s: ref_report(s[AUTH_LOG], d)),
+    Program("assets", "admin", "bonus", 2, _awk("assets", ASSETS), lambda d, s: ref_assets(s[ASSETS])),
+    Program("sessions", "bastion", "bonus", 2, _awk("sessions", SESSIONS_LOG),
+            lambda d, s: ref_sessions(s[SESSIONS_LOG])),
+)
+PROGRAM = {p.name: p for p in PROGRAMS}
+
+
+def hidden_files(d, machine: str) -> Dict[str, str]:
+    files: Dict[str, str] = {}
+    if machine == "app":
+        for i in (1, 2):
+            files[f"access.{i}"] = hidden_access(d, i)
+            files[f"ini.{i}"] = hidden_ini(d, i)
+            files[f"app.{i}"] = hidden_app(d, i)
+    elif machine == "admin":
+        for i in (1, 2):
+            files[f"hosts.{i}"], files[f"drops.{i}"] = hidden_inventory(d, i)
+            files[f"people.{i}"] = hidden_ldif(d, i)
+            files[f"assets.{i}"] = hidden_assets(d, i)
+        files.update(hidden_df(d)[0])
+    else:
+        for i in (1, 2):
+            files[f"auth.{i}"] = hidden_auth(d, i)
+            files[f"sessions.{i}"] = hidden_sessions(d, i)
+    return files
+
+
+def program_cases(d, files: Dict[str, str], program: Program) -> List[ProgramCase]:
+    """The runs of a program at an evaluation (ssh-report: the two reports, run with awk -f whatever their exit
+    status; its run by name is by_name_case())."""
+    name, cases = program.name, []
+    for i in (1, 2):
+        key = f"{name}.{i}"
+        if name == "iso-dates":
+            cases.append(ProgramCase(key, _awk(name, f"access.{i}"), ref_iso_dates(files[f"access.{i}"])))
+        elif name == "ini":
+            cases.append(ProgramCase(key, _awk(name, f"ini.{i}"), ref_ini(files[f"ini.{i}"])))
+        elif name == "mask":
+            cases.append(ProgramCase(key, _awk(name, f"app.{i}"), ref_mask(files[f"app.{i}"], d)))
+        elif name == "drops-by-name":
+            cases.append(ProgramCase(key, _awk(name, f"hosts.{i}", f"drops.{i}"),
+                                     ref_drops_by_name(files[f"hosts.{i}"], files[f"drops.{i}"]), ordered=False))
+        elif name == "over":
+            df_files = sorted((n, t) for n, t in files.items() if n.startswith("df/"))
+            limit = hidden_df(d)[1][i - 1]
+            cases.append(ProgramCase(key, f"awk -v limit={limit} -f {AWK_DIR}/over.awk "
+                                          + " ".join(n for n, _ in df_files), ref_over(df_files, limit)))
+        elif name == "ldif":
+            cases.append(ProgramCase(key, _awk(name, f"people.{i}"), ref_ldif(files[f"people.{i}"])))
+        elif name == "ssh-report":
+            cases.append(ProgramCase(key, f"awk -f {REPORT} auth.{i}", ref_report(files[f"auth.{i}"], d),
+                                     status=None))
+        elif name == "assets":
+            cases.append(ProgramCase(key, _awk(name, f"assets.{i}"), ref_assets(files[f"assets.{i}"])))
+        elif name == "sessions":
+            cases.append(ProgramCase(key, _awk(name, f"sessions.{i}"), ref_sessions(files[f"sessions.{i}"])))
+    return cases
+
+
+def by_name_case(d, files: Dict[str, str]) -> ProgramCase:
+    output, status = report_of(files["auth.1"], d)
+    return ProgramCase("ssh-report.name", "ssh-report auth.1", output, status=status)
+
+
+def machine_cases(d, machine: str):
+    files = hidden_files(d, machine)
+    cases = {p.name: program_cases(d, files, p) for p in PROGRAMS if p.machine == machine}
+    extra = [by_name_case(d, files)] if machine == "bastion" else []
+    return files, cases, [c for cs in cases.values() for c in cs] + extra
+
+
+# The reference programs (written by the solve states; each question shows its own to the instructor).
+# @KEY1@, @KEY2@ and @LIMIT@ are replaced by the values of the instance.
+SOLUTIONS = {
+    "iso-dates": """\
+# iso-dates.awk: the date of each request in ISO 8601, then the path
+BEGIN {
+    n = split("Jan Feb Mar Apr May Jun Jul Aug Sep Oct Nov Dec", names, " ")
+    for (i = 1; i <= n; i++)
+        month[names[i]] = sprintf("%02d", i)
+}
+{
+    split($4, t, /[\\[\\/:]/)        # [14/Mar/2025:06:15:02 -> "", 14, Mar, 2025, 06, 15, 02
+    printf "%s-%s-%s %s:%s:%s %s\\n", t[4], month[t[3]], t[2], t[5], t[6], t[7], $7
+}
+""",
+    "ini": """\
+# ini.awk: the settings of an INI file as section.key=value
+/^[ \\t]*([;#]|$)/ { next }       # comments, empty lines, lines of blanks
+/^[ \\t]*\\[/ {                     # a section: the name between the brackets, blanks removed
+    section = $0
+    gsub(/^[ \\t]*\\[[ \\t]*|[ \\t]*\\][ \\t]*$/, "", section)
+    next
+}
+{
+    i = index($0, "=")              # the first "=": a value may hold others
+    key = substr($0, 1, i - 1)
+    value = substr($0, i + 1)
+    gsub(/^[ \\t]+|[ \\t]+$/, "", key)
+    gsub(/^[ \\t]+|[ \\t]+$/, "", value)
+    print (section == "" ? "" : section ".") key "=" value
+}
+""",
+    "mask": """\
+# mask.awk: the values of @KEY1@ and @KEY2@, and the e-mail addresses, hidden
+{
+    gsub(/@KEY1@=[^ ]*/, "@KEY1@=***")
+    gsub(/@KEY2@=[^ ]*/, "@KEY2@=***")
+    gsub(/[A-Za-z0-9._%+-]+@/, "***@")
+    print
+}
+""",
+    "drops-by-name": """\
+# drops-by-name.awk: the drops of each source, named from the inventory (awk -f ... hosts.txt drops.log)
+NR == FNR {                       # the first file: the inventory
+    if (NF > 0 && $1 !~ /^#/)
+        name[$1] = $2
+    next
+}
+{
+    for (i = 1; i <= NF; i++)
+        if ($i ~ /^SRC=/)
+            source = substr($i, 5)
+    drops[(source in name) ? name[source] : source]++
+}
+END {
+    for (who in drops)
+        print who, drops[who]
+}
+""",
+    "over": """\
+# over.awk: the file systems used at limit % or more (awk -v limit=N -f over.awk FILE...)
+FNR == 1 {                        # the header of each file: the name of its server
+    server = FILENAME
+    sub(/.*\\//, "", server)
+    sub(/\\.txt$/, "", server)
+    next
+}
+$5 + 0 >= limit { print server, $6, $5 }
+""",
+    "ldif": """\
+# ldif.awk: uid and mail of the posixAccount entries (one record per entry)
+BEGIN { RS = ""; FS = "\\n" }
+{
+    account = 0
+    uid = ""
+    mail = "-"
+    for (i = 1; i <= NF; i++)
+        if ($i == "objectClass: posixAccount")
+            account = 1
+        else if ($i ~ /^uid: /)
+            uid = substr($i, 6)
+        else if ($i ~ /^mail: /)
+            mail = substr($i, 7)
+    if (account)
+        print uid, mail
+}
+""",
+    "ssh-report": """\
+#!/usr/bin/awk -f
+# ssh-report: the failed and accepted SSH logins of an auth.log;
+# exit status 1 when an address reached @LIMIT@ failed logins
+/ Failed password for / {
+    failed[$(NF - 3)]++                      # ... from ADDRESS port N ssh2
+    if ($(NF - 7) == "invalid")              # ... for invalid user NAME from ...
+        invalid[$(NF - 5)] = 1
+}
+/ Accepted (password|publickey) for / { accepted++ }
+END {
+    print "failed logins by address"
+    for (address in failed) {
+        print address, failed[address] | "sort -k2,2nr"
+        if (failed[address] > worst)
+            worst = failed[address]
+    }
+    close("sort -k2,2nr")                    # the sorted lines before what follows
+    print "accepted logins", accepted + 0
+    print "invalid users", length(invalid)
+    exit (worst >= @LIMIT@)
+}
+""",
+    "assets": """\
+# assets.awk: tag and location of each asset of a CSV with quoted fields (gawk: FPAT)
+BEGIN { FPAT = "([^,]*)|(\\"[^\\"]*\\")" }   # a field: no comma, or between quotes
+NR > 1 {
+    location = $4
+    gsub(/^"|"$/, "", location)
+    print $1, location
+}
+""",
+    "sessions": """\
+# sessions.awk: the time each user was connected (gawk: mktime, gensub, sorted_in)
+function seconds(date, time) {
+    return mktime(gensub(/[-:]/, " ", "g", date " " time))
+}
+$3 == "connect" { since[$4] = seconds($1, $2) }
+$3 == "disconnect" && ($4 in since) {
+    total[$4] += seconds($1, $2) - since[$4]
+    delete since[$4]
+}
+END {
+    PROCINFO["sorted_in"] = "@ind_str_asc"
+    for (user in total)
+        printf "%s %d:%02d:%02d\\n", user, total[user] / 3600, total[user] % 3600 / 60, total[user] % 60
+}
+""",
+}
+
+
+def solution(name: str, d) -> str:
+    return (SOLUTIONS[name].replace("@KEY1@", d.keys[0]).replace("@KEY2@", d.keys[1])
+            .replace("@LIMIT@", str(d.fail_limit)))
+
+
+# ---------------------------------------------------------------------------
+# the samples of the machines
+# ---------------------------------------------------------------------------
+
+
+def sample_df(d) -> Dict[str, str]:
+    rnd = _rnd(d, "sample:df")
+    servers = rnd.sample(HOST_NAMES[:9], 4)
+    out = {}
+    for k, server in enumerate(servers):
+        uses = [rnd.randint(5, 99) for _ in range(rnd.randint(3, 6))]
+        uses[-1] = (SAMPLE_LIMIT, 9, 100, uses[-1])[k]  # the cases of the question, for awk-check too
+        out[f"{DF_DIR}/{server}.txt"] = df_text(rnd, uses)
+    return out
+
+
+def samples(d) -> Dict[str, str]:
+    """Every data file written by initial, by path."""
+    rnd = _rnd(d, "sample:inventory")
+    inventory, drops = inventory_and_drops(rnd, 9, 4, 160)
+    files = {
+        SHOP_ACCESS: shop_access_text(_rnd(d, "sample:access"), (15, 35)),
+        SHOP_INI: ini_text(_rnd(d, "sample:ini"), d),
+        APP_LOG: app_log_text(_rnd(d, "sample:app"), d, 60),
+        INVENTORY: inventory,
+        DROPS_LOG: drops,
+        LDIF: ldif_text(_rnd(d, "sample:ldif"), 9),
+        ASSETS: assets_text(_rnd(d, "sample:assets"), 24),
+        AUTH_LOG: auth_text(_rnd(d, "sample:auth"), d.fail_limit, d.fail_limit + 31, 9),
+        SESSIONS_LOG: sessions_text(_rnd(d, "sample:sessions"), 5, 30),
+    }
+    files.update(sample_df(d))
+    return files
+
+
+def machine_of(path: str) -> str:
+    if path in (SHOP_ACCESS, SHOP_INI, APP_LOG):
+        return "app"
+    if path in (AUTH_LOG, SESSIONS_LOG):
+        return "bastion"
+    return "admin"
+
+
+def check_entries(d, machine: str) -> List[CheckEntry]:
+    status = report_of(samples(d)[AUTH_LOG], d)[1]
+    return [CheckEntry(name=p.name, program=p.path, command=p.sample_command, expected=f"{EXPECTED_DIR}/{p.name}.out",
+                       ordered=p.ordered, status=status if p.name == "ssh-report" else 0)
+            for p in PROGRAMS if p.machine == machine]
+
+
+@dataclass(slots=True)
+class Data(Data0):
+    seed: int = 0
+    keys: List[str] = field(default_factory=list)   # part 1: the two keys whose values mask.awk hides
+    fail_limit: int = 0                             # part 3: ssh-report exits 1 from this number of failures
+
+    @classmethod
+    def generate(cls):
+        d = cls()
+        d.seed = random.randint(1, 10 ** 9)
+        rnd = random.Random(d.seed)
+        d.keys = rnd.sample(SECRET_KEYS, 2)
+        d.fail_limit = rnd.randint(5, 12)
+        d.nets.lan = random_ipv4networks(masks=24, from_private_network=True,
+                                         exclude=[IPv4Network("10.0.0.0/16"), IPv4Network("172.17.0.0/16")])[0]
+        d.ips.app, d.ips.admin, d.ips.bastion = random_ipv4s(d.nets.lan, 3)
+        return d
+
+
+# ---------------------------------------------------------------------------
+# NetScheme
+# ---------------------------------------------------------------------------
+
+
+class NetScheme(NetScheme0):
+    _machine_specs = {
+        "app": {"image": IMAGE, "color": "lightyellow"},
+        "admin": {"image": IMAGE, "color": "lightblue"},
+        "bastion": {"image": IMAGE, "color": "lightgreen"},
+    }
+    _network_specs = {"lan": {"color": "lightyellow"}}
+    _topology = {"lan": {"app": 0, "admin": 0, "bastion": 0}}
+
+    def __init__(self, data, running_lab_name):
+        super().__init__(data=data, running_lab_name=running_lab_name)
+        d = self.data
+        self.net_config = {m: [([getattr(d.ips, m)], [])] for m in MACHINES}
+        self.informations = (
+            no_tr("## ") + title + no_tr("\n")
+            + tr("**Contents**\n") + info_toc()
+            + info_subtitle(tr("What awk 1 gave"), tag="reminder")
+            + tr("""
+
+This lab follows *awk 1* (fields, patterns, computing, arrays). In short:
+
+| idea | awk |
+|------|-----|
+| a rule | `pattern { action }`, run on each record (line) whose pattern is true |
+| records and fields | `$0`, `$1`... `$NF`, `NF`, `NR`; separators `FS` (`-F`) and `OFS` |
+| before, after | `BEGIN { ... }`, `END { ... }` |
+| skip, stop | `next`, `exit` |
+| numbers and strings | a field that looks like a number compares as one; `"85%" + 0` is 85 |
+| output | `print a, b`, `printf "%-10s %5.1f\\n", a, b` |
+| arrays | `count[$1]++`, `for (k in count)` (no order), `(k in a)`, `!seen[k]++` |
+| sorted output | `print ... \\| "sort -k2,2nr"` then `close("sort -k2,2nr")` |
+
+This lab adds what real files need: cutting and changing text inside a field, reading several files
+together, parameters, records of several lines, and programs that run as commands.
+""")
+            + info_subtitle(tr("String functions"), tag="strings")
+            + tr("""
+
+| function | gives |
+|----------|-------|
+| `length(s)` | the number of characters of `s` (`length` alone: of `$0`) |
+| `substr(s, i, n)` | the `n` characters of `s` from position `i` (positions start at 1); `substr(s, i)`: up to the end |
+| `index(s, t)` | the position of the first `t` in `s`, 0 if there is none |
+| `split(s, a, sep)` | cuts `s` at each `sep` (a string or a regex) into `a[1]`, `a[2]`...; returns the number of pieces |
+| `sub(re, repl, target)` | replaces the first match of `re` in `target` (a variable or a field; `$0` when it is left out); returns 1 or 0 |
+| `gsub(re, repl, target)` | the same for every match; returns their number |
+| `match(s, re)` | the position of the first match (0 if none), and sets `RSTART` and `RLENGTH` |
+| `tolower(s)`, `toupper(s)` | `s` in small, in capital letters |
+| `sprintf(fmt, ...)` | the text `printf` would print |
+
+```
+echo 'Content-Length: 4096' | awk '{ i = index($0, ":"); print substr($0, i + 2) }'   # 4096
+echo '2025-03-14' | awk '{ split($1, d, "-"); print d[3] "/" d[2] "/" d[1] }'           # 14/03/2025
+echo 'a.b.c' | awk '{ n = gsub(/\\./, "/"); print n, $0 }'                               # 2 a/b/c
+echo 'size=120k' | awk '{ match($0, /[0-9]+/); print substr($0, RSTART, RLENGTH) }'      # 120
+```
+
+`sub()` and `gsub()` change their target in place: on `$0` they cut the fields again, on a field they
+rebuild `$0`. In the replacement, `&` stands for the text matched (`gsub(/[0-9]+/, "<&>")` puts each
+number between `<>`); write `\\\\&` for a real `&`. To change a copy and keep the original, work on a
+variable: `v = $3; gsub(/x/, "y", v)`.
+""")
+            + info_subtitle(tr("Regular expressions in awk"), tag="regex")
+            + tr("""
+
+awk uses extended regular expressions (ERE), as `grep -E`:
+
+| syntax | matches |
+|--------|---------|
+| `.` | any character |
+| `[abc]`, `[a-z0-9_]`, `[^,]` | one character of a set, of ranges, out of a set |
+| `[[:digit:]]`, `[[:alpha:]]`, `[[:space:]]` | the classes of POSIX (inside a bracket expression) |
+| `x*`, `x+`, `x?`, `x{2,4}` | `x` repeated: 0 or more, 1 or more, 0 or 1, 2 to 4 times |
+| `^`, `$` | the start, the end of the text tested |
+| `(ab|cd)` | one alternative or the other |
+| `\\.`, `\\[`, `\\/`, `\\\\` | a dot, a bracket, a slash, a backslash themselves |
+
+- Inside a bracket expression most characters lose their meaning: `[.]` is a dot, and `[\\[\\/:]` is an
+  opening bracket, a slash or a colon (the backslashes are there for the `/` and `[`).
+- A match is the **leftmost and longest**: `/a.*b/` takes the text from the first `a` to the last `b`.
+- A regex may be a **string** (`$0 ~ "^" prefix`, `split(s, a, ":+")`): it is read twice, as a string then
+  as a regex, so a backslash is written twice: `"a\\\\.b"` is the regex `a\\.b`. With one backslash gawk warns
+  (`escape sequence '\\.' treated as plain '.'`) and the dot matches any character.
+- `sub()` and `gsub()` have no back-references (`\\1`): keep a part with `match()` and `substr()`, or use
+  `gensub()` of gawk (section @@ref:gawk@@).
+""")
+            + info_subtitle(tr("Cutting structured lines"), tag="parsing")
+            + tr("""
+
+Real lines hold structure inside their fields; three techniques cover most of it.
+
+- **Several separators at once**: `split()` with a bracket expression. A syslog date
+  `2025-03-14T06:15:02` cuts at `-`, `T` and `:`: `split($1, t, /[-T:]/)` gives `t[1]` = 2025 ... `t[6]` = 02.
+- **A table built in `BEGIN`**: names to numbers, codes to labels. `split()` fills it from one string:
+
+```
+BEGIN {
+    n = split("Mon Tue Wed Thu Fri Sat Sun", day, " ")      # day[1] = "Mon" ... day[7] = "Sun"
+    for (i = 1; i <= n; i++) number[day[i]] = i            # number["Wed"] = 3
+}
+```
+
+- **`key=value` text**: `index()` finds the first `=`, `substr()` takes what is before and after (a value
+  may hold other `=`), `gsub(/^[ \\t]+|[ \\t]+$/, "", v)` removes the blanks at both ends. A word of the form
+  `KEY=value` somewhere in a line: loop over the fields, `if ($i ~ /^KEY=/) v = substr($i, 5)`.
+- **A state kept from line to line**: a line that opens a block sets a variable, the lines after it read
+  it. In `/etc/network/interfaces`, each `iface` line names the interface its `address` lines belong to:
+
+```
+$1 == "iface" { iface = $2 }
+$1 == "address" { print iface, $2 }
+```
+""")
+            + info_subtitle(tr("Several files"), tag="files")
+            + tr("""
+
+awk reads its files one after the other, as one stream: `NR` counts the records of all of them, `FNR`
+restarts at 1 with each file, and `FILENAME` is the name of the current one, as given on the command
+line (with its directory: `sub(/.*\\//, "", name)` keeps the last part).
+
+- `FNR == 1` is true on the first line of each file: the place to skip a header or to note the file.
+- `NR == FNR` is true only while the **first** file is read: the classic way to load a table from it, then
+  use it on the next files. The name of the primary group of each account:
+
+```
+awk -F: 'NR == FNR { group[$3] = $1; next } { print $1, group[$4] }' /etc/group /etc/passwd
+```
+
+  (`next` keeps the lines of the first file away from the other rules.) A key the table does not have:
+  `($4 in group) ? group[$4] : $4` prints the number itself.
+- `ARGV[1]`... `ARGV[ARGC - 1]` are the arguments (`ARGV[0]` is `awk`); a `-` reads the standard input
+  there.
+""")
+            + info_subtitle(tr("Parameters"), tag="params")
+            + tr("""
+
+- `awk -v name=value 'program' file`: the variable is set before `BEGIN`. The escapes of the value are
+  read (`-v sep='\\t'` gives a tab), and a value that looks like a number compares as one, like a field.
+- `awk 'program' name=value file`: an assignment among the files is made when awk reaches it, after
+  `BEGIN`; useful to change `FS` between two files (`FS=: /etc/passwd FS=, data.csv`).
+- `ENVIRON["HOME"]` is a variable of the environment.
+- **Never put a shell variable inside the program text**: `awk "\\$3 > $limit"` breaks on the quoting, and
+  a value such as `0 || system("rm ...")` becomes code. Give it as data:
+
+```
+limit=90
+df -P | awk -v limit="$limit" 'NR > 1 && $5 + 0 >= limit { print $6, $5 }'
+```
+
+  (`$5` holds `93%`, a string; `$5 + 0` is the number.)
+""")
+            + info_subtitle(tr("Records of several lines"), tag="records")
+            + tr("""
+
+`RS` decides what a record is. `RS = ""` is the **paragraph mode**: records are separated by one or more
+**empty** lines (a line of blanks is not empty), the empty lines at the start of the file are skipped, and
+a newline separates the fields whatever `FS` is; with `FS = "\\n"` each line is a field and nothing else
+is:
+
+```
+# /proc/cpuinfo has one block per processor, its lines "name<TAB>: value"
+awk 'BEGIN { RS = ""; FS = "\\n" } { for (i = 1; i <= NF; i++) if ($i ~ /^model name/) print NR, $i }' /proc/cpuinfo
+```
+
+Other values: one character (`RS = ";"`), and with gawk a regex (`RS = "\\n---\\n"`, the text that ended
+the record is then in `RT`). `ORS` is what `print` writes after a record.
+""")
+            + info_subtitle(tr("awk scripts"), tag="scripts")
+            + tr("""
+
+A program file becomes a command with a **shebang** and the execute bit:
+
+```
+#!/usr/bin/awk -f
+# count-users: the users of an /etc/passwd-like file
+BEGIN { FS = ":" }
+{ n++ }
+END { print n, "users" }
+```
+
+`chmod +x count-users` then `./count-users /etc/passwd`: the kernel runs `/usr/bin/awk -f ./count-users
+/etc/passwd`. The arguments are files (or assignments); `-v` cannot be given on the command line of such a
+script, so parameters come as `name=value` arguments or from `ENVIRON`.
+
+- **Functions**: `function name(a, b,    i, tmp) { ... return x }`. Only arrays are passed by reference.
+  Variables are global, except the parameters: the custom is to declare the local variables as extra
+  parameters, after a few spaces, and to call the function without them.
+- **Exit status**: `exit n` (in `END` too, which then ends the program); a test of a monitoring script
+  ends with `exit (worst >= limit)`.
+- **Errors** go to the error output: `print "no such file" > "/dev/stderr"`.
+- **Output to files and commands**: `print > "out.txt"` empties the file at its first use in the run, then
+  adds (`>>` always adds); `print | "sort"` writes into one command per command string. gawk empties its own
+  output before it starts a command, so a header printed before comes first; the command's output comes
+  when its input closes: at `close("sort")` or at the end of awk. `close()` is what puts it at a known place.
+- **Reading more**: `getline line < "file"` reads the next line of a file into `line` and returns 1, 0 at
+  the end, -1 on an error (test `> 0`, else a missing file makes an endless loop); `"date +%s" | getline now`
+  reads the output of a command. `system("cmd")` runs a command and returns its exit status.
+""")
+            + info_subtitle(tr("gawk extensions"), tag="gawk")
+            + tr("""
+
+gawk adds functions that mawk and the BSD awk do not all have (check with `awk --version` before
+relying on them):
+
+| gawk | does |
+|------|------|
+| `systime()` | the time now, in seconds since 1970 |
+| `mktime("2025 03 14 06 15 02")` | the seconds of a date of the **local time** (an interval across a change of time, in March or October, gains or loses an hour) |
+| `strftime("%Y-%m-%d %H:%M", t)` | a date written in a format |
+| `gensub(re, repl, "g", s)` | returns `s` changed, with back-references `\\\\1`... in `repl` |
+| `PROCINFO["sorted_in"] = "@ind_str_asc"` | `for (k in a)` by index as text (`@ind_num_asc`, `@val_num_desc`...) |
+| `asort(a)`, `asorti(a, b)` | sort the values of `a`, its indexes into `b` |
+| `FPAT = "..."` | a regex of what a **field** is, instead of what separates fields |
+| `IGNORECASE = 1` | regexes and comparisons without case |
+| `--lint`, `--debug` | warnings, a step-by-step debugger |
+
+`FPAT` reads a CSV whose fields may be quoted and hold commas (`"Paris, France"`): a field is either text
+without a comma, or text between quotes:
+
+```
+awk 'BEGIN { FPAT = "([^,]*)|(\\"[^\\"]*\\")" } { print $2 }' contacts.csv     # "Paris, France", quotes kept
+```
+
+gawk 5.3 reads CSV itself with `--csv`; Debian 13 has gawk 5.2.1, which refuses that option.
+""")
+            + info_subtitle(tr("Quick reference"), tag="ref")
+            + tr("""
+
+| goal | awk |
+|------|-----|
+| a part of a field | `substr($4, 2, 11)`, `split($4, t, /[\\/:]/)` |
+| the value after `=` | `substr($0, index($0, "=") + 1)` |
+| replace, remove | `gsub(/re/, "new")`, `gsub(/^[ \\t]+\\|[ \\t]+$/, "", v)` |
+| a table of names | `split("a b c", t, " ")` in `BEGIN`, then a loop |
+| a table from a first file | `NR == FNR { t[$1] = $2; next }` |
+| the file being read | `FILENAME`, `FNR == 1` |
+| a parameter | `awk -v limit=90 ...`, then `limit` |
+| one record per block | `BEGIN { RS = ""; FS = "\\n" }` |
+| a command | `#!/usr/bin/awk -f` and `chmod +x` |
+| a status, an error | `exit (n > 0)`, `print "..." > "/dev/stderr"` |
+| dates, sorted loops, CSV (gawk) | `mktime()`, `strftime()`, `PROCINFO["sorted_in"]`, `FPAT` |
+""")
+        )
+
+    # -- states ------------------------------------------------------------------
+
+    @sre_state(user_allowed=False)
+    def initial(self):
+        """The addresses, the data files of each machine, awk-check and the expected outputs."""
+        d = self.data
+        data = samples(d)
+        for m, nc in self.net_config.items():
+            set_net_config_entry(net_scheme=self, machine_name=m, nc_entry=nc)
+            set_ip_forward(net_scheme=self, machine_name=m, ip_forward=False)
+            self.file(m, "/etc/hosts", "127.0.0.1\tlocalhost\n"
+                      + "".join(f"{getattr(d.ips, x).ip}\t{x}\n" for x in MACHINES))
+            self.file(m, CHECK, check_script(check_entries(d, m), expected_dir=EXPECTED_DIR), permissions=0o755)
+        for path, text in data.items():
+            self.file(machine_of(path), path, text)
+        for p in PROGRAMS:
+            self.file(p.machine, f"{EXPECTED_DIR}/{p.name}.out", p.sample_reference(d, data))
+
+    def _solve_programs(self, part: str):
+        for p in PROGRAMS:
+            if p.part == part:
+                self.file(p.machine, p.path, solution(p.name, self.data),
+                          permissions=0o755 if p.name == "ssh-report" else 0o644)
+
+    @sre_state(user_allowed=False, description=tr("Part 1: solution (the three programs of app)."))
+    def solve_part1(self):
+        self._solve_programs("part1")
+
+    @sre_state(user_allowed=False, description=tr("Part 2: solution (the three programs of admin)."))
+    def solve_part2(self):
+        self._solve_programs("part2")
+
+    @sre_state(user_allowed=False, description=tr("Part 3: solution (the script ssh-report of bastion)."))
+    def solve_part3(self):
+        self._solve_programs("part3")
+
+    @sre_state(user_allowed=False, description=tr("Bonus: solution (assets.awk on admin, sessions.awk on bastion)."))
+    def solve_bonus(self):
+        self._solve_programs("bonus")
+
+    @sre_state(user_allowed=False, description=tr("Reference solution: every program of every part and of the bonus."))
+    def final(self):
+        for part in ("part1", "part2", "part3", "bonus"):
+            self._solve_programs(part)
+
+
+# ---------------------------------------------------------------------------
+# Grade
+# ---------------------------------------------------------------------------
+
+
+class Grade(Grade0):
+    def __init__(self, net_scheme):
+        super().__init__(net_scheme=net_scheme)
+        self.section_fmt = [("N", 1), ("N", 2), ("l", 3), ("N", 4)]
+
+    def grade(self):
+        d = self.get_data()
+
+        # one test per machine, registered on every pass
+        runs, cases, by_name = {}, {}, None
+        for m in MACHINES:
+            files, machine_program_cases, all_cases = machine_cases(d, m)
+            cases.update(machine_program_cases)
+            if m == "bastion":
+                by_name = all_cases[-1]
+            output, _ = self.test(m, check_cmd(files, all_cases), timeout=CHECK_TIMEOUT, allow_error=True)
+            runs[m] = parse_runs(output)
+
+        def element(name, part, description):
+            p = PROGRAM[name]
+            passed = cases_passed(runs[p.machine], cases[name])
+            self.add_grade_element(title=no_tr(p.key), max_grade=p.points, grade_part=part,
+                                   grade=p.points * passed // len(cases[name]), bonus=p.part == "bonus",
+                                   description=description)
+
+        def sol(name):
+            return solution(name, d)
+
+        self.question_dummy(
+            title=tr("Organisation of the lab"),
+            hash="6e1f0a93c7b25d48",
+            description=tr("""
+Read the **Informations** tab first: it is the course of this lab, which follows *awk 1*. Open a
+terminal on each machine; you work as **root**. In each part you write **awk programs**, in files of
+`/root/awk` on the machine of the part (the script of part 3 in `/usr/local/bin`):
+
+| machine | address | data | programs |
+|---------|---------|------|----------|
+| `app` | {app} | `/var/log/shop/access.log`, `/etc/shop/shop.ini`, `/var/log/shop/app.log` | part 1: `iso-dates.awk`, `ini.awk`, `mask.awk` |
+| `admin` | {admin} | `/srv/inventory/hosts.txt`, `/var/log/firewall/drops.log`, `/srv/inventory/df/*.txt`, `/var/backups/ldap/people.ldif`, `/srv/inventory/assets.csv` | part 2: `drops-by-name.awk`, `over.awk`, `ldif.awk`; bonus: `assets.awk` |
+| `bastion` | {bastion} | `/var/log/auth.log`, `/var/log/vpn/sessions.log` | part 3: `/usr/local/bin/ssh-report`; bonus: `sessions.awk` |
+
+Each question gives the command line of the program, the exact output it must print and the cases it
+must handle. On each machine, `awk-check` runs your programs on the data of the machine and compares
+what they print with the expected output (in `/root/awk/expected`); `awk-check ini` checks one
+program.
+
+The evaluation does not use these data: it runs each program on **other files of the same format**,
+written for the evaluation and removed afterwards, which contain the cases the question names. A
+program gets its points when both of its runs are right, half of them when one is.
+
+The values of your session: `mask.awk` hides the values of `{key1}` and `{key2}`; `ssh-report` ends
+with the status 1 from **{limit}** failed logins of one address.
+""").format(app=d.ips.app.ip, admin=d.ips.admin.ip, bastion=d.ips.bastion.ip, key1=d.keys[0], key2=d.keys[1],
+            limit=d.fail_limit)
+            + instructor(tr("""
+**For the instructor.** Each question ends with its reference program, written for the values of this
+project. The states `solve_part1` to `solve_part3` and `solve_bonus` write the programs of one part, `final`
+all of them. Each evaluation runs one test per machine: it writes the hidden inputs into
+`/tmp/sre-check.XXXXXX` (drawn from the data of the project, with the cases each question names), runs
+every program twice with `timeout 5`, compares the output with the Python reference of the lab (in any
+order for `drops-by-name`) and removes the directory. `over.awk` is run on three `df` files of a
+sub-directory `df/`, once with each of two limits; `ssh-report` twice with `awk -f` (the report, then the
+status) and once by its name.
+""")),
+        )
+
+        # =====================================================================
+        # Part 1: strings and regular expressions (app)
+        # =====================================================================
+        part1 = self.add_grade_part(no_tr("part1"), tr("Part 1 - Strings and regular expressions"))
+        self.question_dummy(
+            section=self.section(0),
+            title=tr("Strings and regular expressions (on app)"),
+            hash="a0d47e9c2f61b385",
+            description=tr("""
+Sections @@ref:strings@@ to @@ref:parsing@@ of the Informations tab. On `app`, a shop writes its access
+log, reads an INI configuration and logs what its users do. Write the three programs below in
+`/root/awk`; each is run as `awk -f /root/awk/NAME.awk FILE`.
+""")
+            + instructor(tr("""
+**For the instructor.** The hidden inputs of `app`: two access logs of a whole year (every month), two INI
+files with every case of the question, two application logs (12 and 18 lines).
+""")),
+        )
+        self.question_dummy(
+            section=self.section(1),
+            title=tr("iso-dates.awk: dates in ISO 8601"),
+            hash="3c8b52f0e7a914d6",
+            description=tr("""
+`FILE` is an access log in the *combined* format, such as `/var/log/shop/access.log`:
+
+```
+198.51.100.23 - - [14/Mar/2025:06:15:02 +0000] "GET /cart HTTP/1.1" 200 5120 "-" "curl/8.14.1"
+```
+
+For each line, print its date in the ISO 8601 form `YYYY-MM-DD HH:MM:SS`, a space, then the path
+requested, in the order of the file:
+
+```
+2025-03-14 06:15:02 /cart
+```
+
+The files of the evaluation cover the twelve months of a year.
+""")
+            + instructor(tr("""
+**Solution.** A table of the months built in `BEGIN`, and one `split()` of `$4` at `[`, `/` and `:`:
+
+```
+{program}```
+""").format(program=sol("iso-dates"))),
+        )
+        element("iso-dates", part1, tr("iso-dates.awk: dates in ISO 8601"))
+        self.question_dummy(
+            section=self.section(1),
+            title=tr("ini.awk: an INI file, flat"),
+            hash="f5e2a83b09d6c471",
+            description=tr("""
+`FILE` is an INI file such as `/etc/shop/shop.ini`: lines `key = value`, grouped under section lines
+`[name]`; comment lines start with `;` or `#`. Print each setting as `section.key=value`, in the order of
+the file; a setting before the first section has no section: `key=value`.
+
+```
+[database]
+  port = 3306
+```
+
+gives `database.port=3306`. Rules:
+
+- the blanks (spaces, tabs) around the key, around `=` and at both ends of the value do not count, and a
+  section name is what is between the brackets, without blanks around it (`[ cache ]` is `cache`);
+- the value is everything after the **first** `=` (it may hold other `=`), and it may be empty;
+- comments may be indented; empty lines and lines of blanks are skipped.
+""")
+            + instructor(tr("""
+**Solution.** Comments and empty lines first, then the sections (a variable read by the lines after), then
+`index()` and `substr()` around the first `=`, `gsub()` for the blanks:
+
+```
+{program}```
+""").format(program=sol("ini"))),
+        )
+        element("ini", part1, tr("ini.awk: the settings of an INI file"))
+        self.question_dummy(
+            section=self.section(1),
+            title=tr("mask.awk: secrets out of a log"),
+            hash="7d90c4e1b8a3f25e",
+            description=tr("""
+`FILE` is a log of the application such as `/var/log/shop/app.log`, whose lines hold words
+`name=value`:
+
+```
+2025-03-14T06:15:02 INFO user=zoe action=login {key1}=Xq7rT2 mail=zoe.roux@example.org
+```
+
+Print every line, with the value of every word `{key1}=...` and `{key2}=...` replaced by `***` (the value
+ends at the next space, or at the end of the line), and the part before `@` of every e-mail address
+(letters, digits and `. _ % + -`) replaced by `***`:
+
+```
+2025-03-14T06:15:02 INFO user=zoe action=login {key1}=*** mail=***@example.org
+```
+
+The other words stay. A line may hold both keys, a key twice, or a key at its end.
+""").format(key1=d.keys[0], key2=d.keys[1])
+            + instructor(tr("""
+**Solution.** One `gsub()` per key, then one for the addresses:
+
+```
+{program}```
+""").format(program=sol("mask"))),
+        )
+        element("mask", part1, tr("mask.awk: secrets and addresses hidden"))
+
+        # =====================================================================
+        # Part 2: several files, parameters, records of several lines (admin)
+        # =====================================================================
+        part2 = self.add_grade_part(no_tr("part2"), tr("Part 2 - Several files, parameters and records"))
+        self.question_dummy(
+            section=self.section(0),
+            title=tr("Several files, parameters and records (on admin)"),
+            hash="2b6f8d1a4e07c953",
+            description=tr("""
+Sections @@ref:files@@ to @@ref:records@@. On `admin`, the administrators keep an inventory of the
+addresses, the log of the firewall, the outputs of `df -P` collected on the servers and an export of
+the directory. Write the three programs below in `/root/awk`.
+""")
+            + instructor(tr("""
+**For the instructor.** The hidden inputs of `admin`: two pairs inventory + firewall log, three `df` files
+in `df/` run with two limits drawn for the project, two LDIF exports.
+""")),
+        )
+        self.question_dummy(
+            section=self.section(1),
+            title=tr("drops-by-name.awk: an inventory and a log"),
+            hash="c19e7b05d3f2a648",
+            description=tr("""
+Command: `awk -f /root/awk/drops-by-name.awk INVENTORY LOG`. `INVENTORY` is in the format of
+`/srv/inventory/hosts.txt`: lines `address name owner`, comment lines starting with `#`, empty lines.
+`LOG` is in the format of `/var/log/firewall/drops.log`, one dropped packet per line:
+
+```
+2025-03-14T06:15:02 DROP IN=eth0 OUT= SRC=192.0.2.7 DST=10.1.2.3 LEN=60 PROTO=TCP SPT=51234 DPT=22
+```
+
+Print, for each source (`SRC=`), its number of dropped packets, under the **name** the inventory gives
+its address, or under the address itself when the inventory does not know it; one line `name count` per
+name or address, in any order:
+
+```
+web1 12
+203.0.113.9 4
+```
+
+`SRC=` is not always the fifth word (a `MAC=` word may come before it). A machine may have two addresses
+in the inventory: its drops are counted together. An address of the inventory that dropped nothing is not
+printed.
+""")
+            + instructor(tr("""
+**Solution.** The inventory loaded while `NR == FNR`, then the word `SRC=...` found by a loop over the
+fields:
+
+```
+{program}```
+""").format(program=sol("drops-by-name"))),
+        )
+        element("drops-by-name", part2, tr("drops-by-name.awk: drops per machine, two files"))
+        self.question_dummy(
+            section=self.section(1),
+            title=tr("over.awk: the full file systems of several servers"),
+            hash="e83a6f2d0c5b1974",
+            description=tr("""
+Command: `awk -v limit=N -f /root/awk/over.awk FILE...`. Each `FILE` is the output of `df -P` on one
+server, named after it, such as `/srv/inventory/df/web1.txt` for `web1`: a header line, then one file
+system per line (the fifth field is the use, such as `93%`, the sixth the mount point).
+
+Print, file after file, the file systems used at `N` % **or more**: the name of the server (the name of
+the file without its directory and without `.txt`), the mount point and the use, separated by a space:
+
+```
+web1 /var 93%
+```
+
+The evaluation gives the files with a directory (`df/web1.txt`), and runs the program with two limits.
+The files have uses of exactly the limit, of 100 %, and of one digit (compare numbers, not strings).
+`awk-check` runs it with `-v limit=80` on `/srv/inventory/df/*.txt`.
+""")
+            + instructor(tr("""
+**Solution.** `FNR == 1` skips each header and notes its server; `$5 + 0` is the use as a number (`93%`
+alone is a string, and `"9%" >= 80` compares text):
+
+```
+{program}```
+""").format(program=sol("over"))),
+        )
+        element("over", part2, tr("over.awk: a parameter and several files"))
+        self.question_dummy(
+            section=self.section(1),
+            title=tr("ldif.awk: entries of a directory"),
+            hash="5a2c9e7f1b04d836",
+            description=tr("""
+Command: `awk -f /root/awk/ldif.awk FILE`, `FILE` an LDIF export such as
+`/var/backups/ldap/people.ldif`: one entry per block of lines `attribute: value`, the blocks separated by
+one or more empty lines:
+
+```
+dn: uid=zoe,ou=people,dc=example,dc=org
+objectClass: inetOrgPerson
+objectClass: posixAccount
+uid: zoe
+uidNumber: 2042
+mail: zoe.roux@example.org
+```
+
+For each entry with the line `objectClass: posixAccount`, print its `uid` and its `mail`, separated by a
+space, or `-` for an entry without `mail`: `zoe zoe.roux@example.org`. In the order of the file.
+
+The attributes come in any order, `uidNumber` may come before `uid`, some entries have no `mail`, some
+are not accounts (groups with `memberUid` lines, contacts without `posixAccount`), and some blocks start
+with a comment line.
+""")
+            + instructor(tr("""
+**Solution.** The paragraph mode makes each entry one record, and `FS = "\\n"` one field per line; the
+regexes are anchored with the space after the colon (`/^uid/` would take `uidNumber`):
+
+```
+{program}```
+""").format(program=sol("ldif"))),
+        )
+        element("ldif", part2, tr("ldif.awk: records of several lines"))
+
+        # =====================================================================
+        # Part 3: a complete awk script (bastion)
+        # =====================================================================
+        part3 = self.add_grade_part(no_tr("part3"), tr("Part 3 - A complete awk script"))
+        self.question_dummy(
+            section=self.section(0),
+            title=tr("ssh-report: a script for the bastion"),
+            hash="9f4d1c6b3a8e0257",
+            description=tr("""
+Section @@ref:scripts@@. On `bastion`, the SSH server writes `/var/log/auth.log`. Write the awk script
+`/usr/local/bin/ssh-report`, a **command**: `ssh-report FILE` (shebang, execute bit).
+
+A **failed login** is a line holding `Failed password for USER from ADDRESS port N ssh2`, or `Failed password
+for invalid user USER from ADDRESS port N ssh2` for an account that does not exist:
+
+```
+2025-03-14T06:15:02.418230+00:00 bastion sshd-session[4242]: Failed password for invalid user test from 203.0.113.9 port 51234 ssh2
+```
+
+An **accepted login** is a line holding `Accepted password for` or `Accepted publickey for` (the key may
+follow `ssh2`). The other lines (`Invalid user`, `pam_unix`, `Connection closed`, cron, sudo...) do not
+count. Print exactly:
+
+```
+failed logins by address
+203.0.113.9 42
+198.51.100.7 5
+accepted logins 3
+invalid users 2
+```
+
+- the failed logins of each address, the most first (no two addresses have the same number);
+- the number of accepted logins (`0` when there is none);
+- the number of **different** user names of the failed logins of invalid users.
+
+The script ends with the exit status **1** when an address has {limit} failed logins **or more**, else
+**0**. The evaluation runs it on two logs with `awk -f /usr/local/bin/ssh-report LOG` (the report: 6 points;
+its exit status: 2 points), then once as `ssh-report LOG` (2 points).
+""").format(limit=d.fail_limit)
+            + instructor(tr("""
+**Solution.** The address is the fourth field from the end in both forms of failure, the invalid name the
+sixth; the sorted lines go through `sort` and `close()` puts them before the last two lines. Then
+`chmod +x /usr/local/bin/ssh-report`:
+
+```
+{program}```
+""").format(program=sol("ssh-report"))),
+        )
+        p = PROGRAM["ssh-report"]
+        report_cases = cases["ssh-report"]
+        bastion_runs = runs["bastion"]
+        reports_right = cases_passed(bastion_runs, report_cases)
+        statuses_right = sum(1 for i, c in enumerate(report_cases, 1)
+                             if case_ok(bastion_runs, c)
+                             and bastion_runs[c.key].status == report_of(hidden_auth(d, i), d)[1])
+        self.add_grade_element(title=no_tr("report"), max_grade=6, grade_part=part3, grade=3 * reports_right,
+                               description=tr("ssh-report: the report of two logs"))
+        self.add_grade_element(title=no_tr("exit_status"), max_grade=2, grade_part=part3, grade=statuses_right,
+                               description=tr("ssh-report: the exit status of two logs"))
+        self.add_grade_element(title=no_tr("run_by_name"), max_grade=2, grade_part=part3,
+                               grade=2 * int(case_ok(bastion_runs, by_name)),
+                               description=tr("ssh-report: run as a command (shebang, execute bit)"))
+        assert p.points == 10
+
+        # =====================================================================
+        # Bonus: gawk (admin, bastion)
+        # =====================================================================
+        bonus = self.add_grade_part(no_tr("bonus"), tr("Bonus - gawk extensions"))
+        self.question_dummy(
+            section=self.section(0),
+            title=tr("Bonus: two programs for gawk"),
+            hash="0e7b3d5f9c2a6184",
+            description=tr("""
+Section @@ref:gawk@@. Two programs that need gawk, run as `awk -f /root/awk/NAME.awk FILE`.
+
+1. On `admin`, `assets.awk`: `FILE` is a CSV such as `/srv/inventory/assets.csv`, a header line
+   `tag,vendor,model,location,purchased`, then one asset per line; a field that holds a comma is between
+   double quotes (`"Room 3, rack 2"`), and a field may be empty. Print the tag and the location of each
+   asset, separated by a space, the location without its quotes: `A-1042 Room 3, rack 2`.
+2. On `bastion`, `sessions.awk`: `FILE` is a log of VPN sessions such as `/var/log/vpn/sessions.log`, lines
+   `DATE TIME connect USER ADDRESS` and `DATE TIME disconnect USER`. Print, for each user, the total time of
+   their sessions as `user H:MM:SS` (hours without zero in front), sorted by user name: `zoe 3:07:45`. A
+   session goes from a `connect` to the next `disconnect` of the same user, maybe the next day; a session
+   still open at the end of the file does not count, nor a `disconnect` without its `connect` in the file;
+   a user without a closed session is not printed.
+""")
+            + instructor(tr("""
+**Solution.** `FPAT` describes a field: text without comma, or text between quotes:
+
+```
+{assets}```
+
+`mktime()` gives seconds of the dates (the log has no change of time), `PROCINFO["sorted_in"]` the order
+of the names:
+
+```
+{sessions}```
+""").format(assets=sol("assets"), sessions=sol("sessions"))),
+        )
+        element("assets", bonus, tr("assets.awk: a CSV with quoted fields"))
+        element("sessions", bonus, tr("sessions.awk: connected time per user"))
+
+
+_TRANSLATIONS = {}

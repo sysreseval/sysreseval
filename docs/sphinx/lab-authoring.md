@@ -2761,6 +2761,22 @@ Return `True` if the packet at 1-based `packet_number` in the pcap file (relativ
 
 Return all parsed fields for a single frame from a pcap file (relative to the project shared directory). Returns `None` if the file is missing, too large, not a valid pcap, or `frame_number` does not exist. The returned dict always contains `frame_number`, `frame_link_type`, `captured_length`, `original_length`, `timestamp_sec`, `timestamp_usec`; plus protocol-specific fields for Ethernet, Linux cooked capture, ARP, IPv4, IPv6, ICMP, TCP, and UDP headers.
 
+### Program checking helpers (from `/opt/sre/lib/program_check.py`)
+
+For a lab whose answers are **programs** (awk programs, shell scripts): the grader writes hidden inputs of the format a question describes into a temporary directory of the machine, runs the student's program on them and compares its output with what a Python reference of the lab computes from the same inputs. A copied output never passes, and a program written only for the sample data of the machine fails the edge cases the question announces. Used by `lab/sre/_DRAFT_misc/awk1.py` and `awk2.py`.
+
+```python
+from program_check import ProgramCase, CheckEntry, check_cmd, parse_runs, case_ok, cases_passed, check_script
+```
+
+`ProgramCase(key, command, expected, ordered=True, status=0, stdin=None)` — one run: `command` is run in the work directory, where the input files are (`"awk -f /root/awk/humans.awk passwd.1"`); `expected` is the expected standard output; `ordered=False` compares the lines in any order; `status` is the expected exit status (`None`: any); `stdin` names a file of the work directory read as standard input (else `/dev/null`). `key`: letters, digits, `_ . : -`, unique in a check.
+
+`check_cmd(files, cases, timeout=5, output_limit=20000, error_limit=600) → str` — one shell command for `grade.test()`: `mktemp -d /tmp/sre-check.XXXXXX`, the `files` (`{name: text}`; a name may hold directories, `df/web1.txt`, never `..`) written in base64 on one line, every case run with `ulimit -f`, `timeout` and its output cut at `output_limit` bytes, the directory removed. The command is a pure function of its arguments (no compression: a re-evaluation finds a test of the archive by its command), and holds no newline and no `@@@`. Keep the inputs of one machine to some tens of KB: every test of a machine and a step travels in one environment string (128 KiB at most on Linux).
+
+`parse_runs(output) → {key: Run(out, err, status)}` reads its output (the markers of `sysadmin.marked_cmd`; `err` is the beginning of the error output, for diagnostics only). `case_ok(runs, case)`: the case ran, ended with its status and printed its output, blanks at the end of the lines and empty lines ignored (`same_output()`, `normalize()`); `cases_passed(runs, cases)` counts them. The awk labs give a program its points when both of its runs pass, half when one does.
+
+`check_script(entries, command_name="awk-check", expected_dir="/root/awk/expected") → str` — the text of a self-check command for the students (POSIX sh), written by `initial` with the expected outputs of the sample data of the machine: `CheckEntry(name, program, command, expected, ordered=True, status=0)` per program. Without argument it checks every program, else the names given; it prints `NAME: OK`, `NAME: missing (write PATH)`, `NAME: exit status N (expected M)` or `NAME: DIFFERENT` with the first lines of a `diff -u`, and exits 1 when one is not OK.
+
 ## Module-level Attributes
 
 Declare these at the top level of `srelab.py` to customize behavior. They are read with `getattr(module, name, default)`, so any attribute may simply be omitted to keep the default.

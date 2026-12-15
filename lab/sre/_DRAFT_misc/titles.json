@@ -4,6 +4,8 @@
     "aaa.py": 130,
     "ansible.py": 50,
     "anycast.py": 235,
+    "awk1.py": 3,
+    "awk2.py": 3,
     "bgp-scaling.py": 115,
     "bgp-security.py": 116,
     "cicd.py": 236,
@@ -89,6 +91,12 @@
     "anycast.py": [
       "fr",
       "de",
+      "en"
+    ],
+    "awk1.py": [
+      "en"
+    ],
+    "awk2.py": [
       "en"
     ],
     "bgp-scaling.py": [
@@ -352,6 +360,12 @@
   "linux-shell.py": {
     "en": "Linux shell: finding your way and finding things",
     "fr": "Le shell Linux : se repérer et trouver"
+  },
+  "awk1.py": {
+    "en": "awk 1: fields, patterns, computing and arrays"
+  },
+  "awk2.py": {
+    "en": "awk 2: strings, several files and scripts"
   },
   "linux-users.py": {
     "en": "Linux accounts: users, groups, sudo and permissions",
