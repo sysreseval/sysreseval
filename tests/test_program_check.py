@@ -115,6 +115,31 @@ class TestCheckCmd:
         with pytest.raises(ValueError):
             pc.check_cmd({}, cases)
 
+    def test_exact_cases(self, env):
+        """An exact case keeps its empty lines (a trailing one too) and its blanks; a missing newline at the very
+        end is tolerated; the default comparison of the same output ignores them."""
+        files = {'in.1': 'a\n\n\nb  \n\n'}
+        cases = [
+            pc.ProgramCase('same', 'cat in.1', 'a\n\n\nb  \n\n', exact=True),
+            pc.ProgramCase('squeezed', "sed '/^$/d' in.1", 'a\n\n\nb  \n\n', exact=True),
+            pc.ProgramCase('no_trailing', "sed '$d' in.1", 'a\n\n\nb  \n\n', exact=True),
+            pc.ProgramCase('blanks', "sed 's/ *$//' in.1", 'a\n\n\nb  \n\n', exact=True),
+            pc.ProgramCase('nonl', "printf 'a\\nb'", 'a\nb\n', exact=True),
+            pc.ProgramCase('empty', 'true', '', exact=True),
+            pc.ProgramCase('one_empty_line', 'echo', '\n', exact=True),
+            pc.ProgramCase('lenient', "sed '/^$/d' in.1", 'a\n\n\nb  \n\n'),
+        ]
+        command = pc.check_cmd(files, cases)
+        assert '\n' not in command and '@@@' not in command
+        runs = pc.parse_runs(run_sh(command, env)[0])
+        assert pc.exact_text(runs['same'].out) == 'a\n\n\nb  \n\n'
+        assert pc.exact_text(runs['nonl'].out) == 'a\nb'
+        assert pc.exact_text(runs['empty'].out) == '' and pc.exact_text(runs['one_empty_line'].out) == '\n'
+        verdicts = {c.key: pc.case_ok(runs, c) for c in cases}
+        assert verdicts == {'same': True, 'squeezed': False, 'no_trailing': False, 'blanks': False, 'nonl': True,
+                            'empty': True, 'one_empty_line': True, 'lenient': True}
+        assert not pc.case_ok({'same': pc.Run(out='a', err='', status=0)}, cases[0])  # the end mark is missing
+
     def test_case_not_run(self):
         case = pc.ProgramCase('a', 'true', 'x\n')
         assert not pc.case_ok({}, case)
@@ -137,6 +162,15 @@ class TestSameOutput:
     def test_empty(self):
         assert pc.same_output('', '\n') and pc.same_output(None, '')
         assert not pc.same_output(None, 'x')
+
+    def test_exact(self):
+        assert pc.same_output('a\n\nb \n', 'a\n\nb \n', exact=True)
+        assert pc.same_output('a\n\nb ', 'a\n\nb \n', exact=True)  # no newline at the very end
+        assert not pc.same_output('a\nb \n', 'a\n\nb \n', exact=True)
+        assert not pc.same_output('a\n\nb\n', 'a\n\nb \n', exact=True)
+        assert not pc.same_output('a\n\nb \n\n', 'a\n\nb \n', exact=True)  # one empty line more
+        assert not pc.same_output('a\n', 'a\n\n', exact=True)  # one less: not a missing final newline
+        assert not pc.same_output(None, '', exact=True) and pc.same_output('', '', exact=True)
 
 
 class TestCheckScript:
@@ -196,6 +230,27 @@ class TestCheckScript:
         root, script = machine
         out, code = self.run(script, 'nothing', env=env)
         assert code == 1 and 'nothing: no such program here (programs: first sorted failing absent)' in out
+
+    def test_exact_entries(self, tmp_path, env):
+        root = tmp_path / 'm'
+        (root / 'expected').mkdir(parents=True)
+        (root / 'data.txt').write_text('a\n\n\nb\n')
+        (root / 'expected' / 'squeeze.out').write_text('a\n\nb\n')
+        (root / 'squeeze.sh').write_text("cat -s \"$1\"\n")
+        entries = [pc.CheckEntry('squeeze', f'{root}/squeeze.sh', f'sh {root}/squeeze.sh {root}/data.txt',
+                                 f'{root}/expected/squeeze.out', exact=True)]
+        text = pc.check_script(entries, command_name='sed-check', expected_dir=f'{root}/expected')
+        assert 'compared as they are' in text and 'are ignored' not in text
+        script = root / 'check'
+        script.write_text(text)
+        script.chmod(script.stat().st_mode | stat.S_IXUSR)
+        assert self.run(script, env=env) == ('squeeze: OK\n', 0)
+        (root / 'squeeze.sh').write_text("grep . \"$1\"\n")  # the empty line lost: different
+        out, code = self.run(script, env=env)
+        assert code == 1 and out.splitlines()[:4] == ['squeeze: DIFFERENT (- expected, + yours)',
+                                                      '@@ -1,3 +1,2 @@', ' a', '-']
+        mixed = pc.check_script(entries + [pc.CheckEntry('other', '/x', 'true', '/e')])
+        assert 'are ignored' in mixed and 'Compared as they are (empty lines and blanks count): squeeze.' in mixed
 
     def test_bad_names(self):
         with pytest.raises(ValueError):

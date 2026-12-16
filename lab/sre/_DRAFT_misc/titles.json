@@ -54,6 +54,9 @@
     "sdn1.py": 28,
     "sdn2.py": 22,
     "sdwan.py": 53,
+    "sed1.py": 3,
+    "sed2.py": 3,
+    "sed3.py": 3,
     "snmp.py": 84,
     "static_routing2.py": 59,
     "suricata-fail2ban.py": 64,
@@ -294,6 +297,15 @@
       "fr",
       "en"
     ],
+    "sed1.py": [
+      "en"
+    ],
+    "sed2.py": [
+      "en"
+    ],
+    "sed3.py": [
+      "en"
+    ],
     "snmp.py": [
       "fr",
       "en"
@@ -366,6 +378,15 @@
   },
   "awk2.py": {
     "en": "awk 2: strings, several files and scripts"
+  },
+  "sed1.py": {
+    "en": "sed 1: addresses and commands"
+  },
+  "sed2.py": {
+    "en": "sed 2: substitutions and in-place editing"
+  },
+  "sed3.py": {
+    "en": "sed 3: hold space, multi-line and scripts"
   },
   "linux-users.py": {
     "en": "Linux accounts: users, groups, sudo and permissions",

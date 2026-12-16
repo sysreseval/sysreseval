@@ -1,0 +1,1526 @@
+"""sed 3: hold space, multi-line and scripts.
+
+The last of three labs on sed (``sed1.py``: addresses and commands; ``sed2.py``: substitutions and in-place
+editing). The students write sed scripts on three machines on the Debian 13 base image (GNU sed 4.9), each
+machine holding the data of one part where it would live on a real server:
+
+- ``logs`` (part 1, the hold space: ``h H g G x``): ``/var/log/deploy.log``, ``/var/log/kern.log``,
+  ``/etc/app/app.ini`` and ``/var/log/auth.log``: ``tac.sed``, ``before.sed``, ``prefix.sed``, ``last.sed``;
+- ``build`` (part 2, the multi-line pattern space and loops: ``N P D``, ``:label``, ``b``, ``t``):
+  ``/srv/build/Dockerfile``, ``/srv/build/README.txt``, ``/srv/build/people.ldif`` and ``/srv/build/stats.txt``:
+  ``join.sed``, ``squeeze.sed``, ``unfold.sed``, ``thousands.sed``;
+- ``ops`` (part 3, sed in scripts: a shell script that writes a sed script, ``w``; and the bonus, sliding
+  windows): ``/srv/deploy/vars.env`` and ``/srv/deploy/site.conf.tmpl``, ``/var/log/app/app.log``,
+  ``/srv/deploy/inventory.txt`` and ``/srv/deploy/NOTES.txt``: ``/usr/local/bin/render``, ``split.sed``; bonus
+  ``uniq.sed``, ``paragraphs.sed``.
+
+The scripts go in ``/root/sed`` of their machine (``render`` in ``/usr/local/bin``). ``sed-check``
+(``/usr/local/bin``, written by ``initial``) runs them on the data of the machine and compares their output
+with the expected one, written in ``/root/sed/expected``.
+
+Grading: the data of the machines are never graded. At each evaluation one test per machine writes **hidden
+inputs** of the same formats (two per script, drawn from ``Data.seed``, with the edge cases each question
+names) into a temporary directory (``lib/program_check.py``), runs every script on both with the command line
+of its question and a timeout, and compares the output, exactly, with a Python reference of the lab.
+``render`` runs as ``sh /usr/local/bin/render VARS TEMPLATE`` on two pairs of files, then by its name on the
+first pair (shebang and execute bit: its own element); ``split.sed`` runs in the work directory and the two
+files it writes are printed. A script gets its points when both outputs are right, half when one is. Values
+drawn per instance: the word of ``before.sed``, the user of ``last.sed``, the word of ``paragraphs.sed``.
+
+Points: part 1 = 10, part 2 = 10, part 3 = 8, bonus 4 (28 + 4). The states ``solve_part1`` to ``solve_part3``,
+``solve_bonus`` and ``final`` write the reference scripts, shown to the instructor at the end of each question.
+"""
+
+import random
+import re
+from dataclasses import dataclass
+from datetime import date, datetime, timedelta
+from ipaddress import IPv4Network
+from itertools import groupby
+from typing import Callable, Dict, List
+
+from SRE.lib_sre import Data0, NetScheme0, Grade0, sre_state, make_tr, no_tr, instructor, info_subtitle, info_toc
+from SRE.params import sre_docker_image
+from ips import random_ipv4networks, random_ipv4s
+from net_config import set_net_config_entry, set_ip_forward
+from program_check import CheckEntry, ProgramCase, cases_passed, check_cmd, check_script, parse_runs
+
+default_language = "en"
+tr = make_tr(default_language)
+
+title = tr("sed 3: hold space, multi-line and scripts")
+allow_self_grade = True
+no_mark_on_self_grade = True
+delay_between_self_grade = 30
+eval_interval_without_exam_mode = 300
+eval_before_exit = True
+
+IMAGE = sre_docker_image("base13")
+MACHINES = ("logs", "build", "ops")
+SED_DIR = "/root/sed"
+EXPECTED_DIR = f"{SED_DIR}/expected"
+CHECK = "/usr/local/bin/sed-check"
+RENDER = "/usr/local/bin/render"
+HOSTS = "/etc/hosts"
+DEPLOY_LOG = "/var/log/deploy.log"
+KERN_LOG = "/var/log/kern.log"
+APP_INI = "/etc/app/app.ini"
+AUTH_LOG = "/var/log/auth.log"
+DOCKERFILE = "/srv/build/Dockerfile"
+README = "/srv/build/README.txt"
+LDIF = "/srv/build/people.ldif"
+STATS = "/srv/build/stats.txt"
+VARS = "/srv/deploy/vars.env"
+TEMPLATE = "/srv/deploy/site.conf.tmpl"
+APP_LOG = "/var/log/app/app.log"
+INVENTORY = "/srv/deploy/inventory.txt"
+NOTES = "/srv/deploy/NOTES.txt"
+CHECK_TIMEOUT = 120  # one test per machine: every script twice, 5 s at most each
+
+WORDS = ("amber", "anchor", "aspen", "basalt", "beacon", "birch", "canyon", "cedar", "comet", "coral", "delta",
+         "ember", "falcon", "fjord", "garnet", "glacier", "harbor", "heron", "indigo", "jasper", "juniper",
+         "kestrel", "lagoon", "lantern", "maple", "marble", "meadow", "nebula", "nimbus", "orchid", "pebble",
+         "quartz", "raven", "ridge", "saffron", "sequoia", "sierra", "spruce", "summit", "thistle", "tundra",
+         "walnut", "willow", "yarrow", "zephyr")
+NAMES = ("alice", "bob", "carol", "dave", "erin", "frank", "grace", "heidi", "ivan", "judy", "mallory", "oscar",
+         "peggy", "trent", "victor", "walter", "wendy", "yann")
+# part 1: the word of before.sed (never in the other lines of the kernel log)
+WATCH_WORDS = ("segfault", "oom-kill", "hung_task", "throttled", "link is down")
+
+
+def _rnd(d, salt: str) -> random.Random:
+    return random.Random(f"{d.seed}:{salt}")
+
+
+def _lines(text: str) -> List[str]:
+    return text.splitlines()
+
+
+def _join(lines: List[str]) -> str:
+    return "".join(line + "\n" for line in lines)
+
+
+# ---------------------------------------------------------------------------
+# part 1: the log server
+# ---------------------------------------------------------------------------
+
+SERVICES = ("web", "api", "worker", "cache", "auth", "search")
+
+
+def deploy_text(rnd, days: int) -> str:
+    """The deployments, oldest first, one block per day separated by an empty line (a single line when *days*
+    is 0)."""
+    t = datetime(2026, 1, 1) + timedelta(days=rnd.randint(0, 300), hours=9)
+    version = [1, rnd.randint(0, 9), 0]
+    if days == 0:
+        return f"{t:%Y-%m-%d %H:%M} deployed {rnd.choice(SERVICES)} v{rnd.randint(1, 4)}.{rnd.randint(0, 9)}.0\n"
+    lines = []
+    for day in range(days):
+        if day:
+            lines.append("")
+            t += timedelta(days=rnd.randint(1, 3))
+        for _ in range(rnd.randint(2, 3)):
+            t += timedelta(minutes=rnd.randint(5, 90))
+            version[2] += 1
+            lines.append(f"{t:%Y-%m-%d %H:%M} deployed {rnd.choice(SERVICES)} v{version[0]}.{version[1]}.{version[2]}"
+                         f" by {rnd.choice(NAMES)}")
+    return _join(lines)
+
+
+def hidden_deploy(d, i: int) -> str:
+    """Deployments 1: several days (empty lines between them); 2: a file of one line."""
+    return deploy_text(_rnd(d, f"hidden:deploy:{i}"), 3 if i == 1 else 0)
+
+
+def ref_tac(text: str, d=None) -> str:
+    return _join(list(reversed(_lines(text))))
+
+
+KERN_MESSAGES = ("usb 1-2: new high-speed USB device number {n}", "EXT4-fs (sda{n}): mounted filesystem",
+                 "eth0: renamed from veth{n}", "audit: type=1400 apparmor=\"STATUS\" profile=\"{w}\"",
+                 "nf_conntrack: table full, dropping packet", "TCP: request_sock_TCP: possible SYN flooding",
+                 "systemd-journald[{n}]: Received client request to flush runtime journal",
+                 "{w}[{n}]: general protection fault ip:7f{n}")
+
+
+def kern_text(rnd, word: str, count: int, first: bool, last: bool) -> str:
+    """A kernel log: lines holding *word* (on line 1 when *first*, on the last line when *last*), two of them
+    in a row, the others apart."""
+    def normal() -> str:
+        return rnd.choice(KERN_MESSAGES).replace("{n}", str(rnd.randint(2, 9999))).replace("{w}", rnd.choice(WORDS))
+
+    def watched() -> str:
+        return rnd.choice((f"{rnd.choice(WORDS)}[{rnd.randint(100, 9999)}]: {word} in process",
+                           f"watchdog: {word} reported on cpu{rnd.randint(0, 15)}"))
+
+    messages = [normal() for _ in range(count)]
+    pair = rnd.randint(2, count - 3)
+    messages[pair:pair] = [watched(), watched()]
+    messages.insert(rnd.randint(pair + 4, len(messages) - 1), watched())
+    if first:
+        messages.insert(0, watched())
+    if last:
+        messages.append(watched())
+    host = f"{rnd.choice(WORDS)}01"
+    t = datetime(2026, 1, 1) + timedelta(days=rnd.randint(0, 300))
+    lines = []
+    for message in messages:
+        t += timedelta(seconds=rnd.randint(1, 600))
+        lines.append(f"{t:%b %d %H:%M:%S} {host} kernel: [{rnd.randint(10, 99999)}.{rnd.randint(0, 999999):06d}] "
+                     f"{message}")
+    return _join(lines)
+
+
+def hidden_kern(d, i: int) -> str:
+    """Kernel log 1: the word on line 1; 2: the word on the last line. Both: two lines in a row."""
+    return kern_text(_rnd(d, f"hidden:kern:{i}"), d.word, 8 if i == 1 else 10, first=(i == 1), last=(i == 2))
+
+
+def ref_before(text: str, d) -> str:
+    lines, out = _lines(text), []
+    for k, line in enumerate(lines):
+        if d.word in line:
+            if k:
+                out.append(lines[k - 1])
+            out.append(line)
+    return _join(out)
+
+
+INI_KEYS = ("host", "port", "user", "timeout", "pool_size", "log_file", "cache", "workers", "url", "retries")
+
+
+def ini_text(rnd, before: bool, empty_section: bool) -> str:
+    """An INI file: settings before the first section when *before*, comments (; and #) and empty lines, a
+    value holding = and ], a section whose name holds a dot, an empty section when *empty_section*."""
+    lines = []
+    if before:
+        lines += [f"{key}={rnd.randint(1, 99)}" for key in rnd.sample(INI_KEYS, 2)] + [""]
+    names = rnd.sample(("database", "cache", "mail", "api", "auth", "storage"), 3)
+    names.insert(rnd.randint(1, 3), f"web.{rnd.choice(('front', 'back', 'admin'))}")
+    for n, name in enumerate(names):
+        lines.append(f"[{name}]")
+        if empty_section and n == 1:
+            lines.append("")
+            continue
+        keys = rnd.sample(INI_KEYS, rnd.randint(2, 4))
+        for key in keys:
+            lines.append(f"{key}={rnd.choice(WORDS)}{rnd.randint(1, 9)}")
+        if n == 0:
+            lines.append(f"url=https://{rnd.choice(WORDS)}.example.net/?a=1&b=[2]")
+        lines.insert(len(lines) - rnd.randint(0, 1), rnd.choice(("; ", "# ")) + f"{rnd.choice(WORDS)} settings")
+        lines.append("")
+    return _join(lines[:-1])
+
+
+def hidden_ini(d, i: int) -> str:
+    """INI 1: settings before the first section; 2: none, an empty section."""
+    return ini_text(_rnd(d, f"hidden:ini:{i}"), before=(i == 1), empty_section=(i == 2))
+
+
+def ref_prefix(text: str, d=None) -> str:
+    out, section = [], ""
+    for line in _lines(text):
+        if not line or line.startswith((";", "#")):
+            continue
+        if line.startswith("[") and line.endswith("]"):
+            section = line[1:-1] + "."
+            continue
+        out.append(section + line)
+    return _join(out)
+
+
+def auth_text(rnd, user: str, last: bool) -> str:
+    """An auth log of sshd: logins of the user, of other users, of a user whose name starts with the user's,
+    and failed logins of the user; when *last*, the last line is an accepted login of the user, else other
+    lines follow it."""
+    t = datetime(2026, 1, 1) + timedelta(days=rnd.randint(0, 300))
+    others = [n for n in NAMES if n != user]
+
+    def line(text: str) -> str:
+        nonlocal t
+        t += timedelta(seconds=rnd.randint(10, 3000))
+        return f"{t:%b %d %H:%M:%S} {rnd.choice(WORDS)} sshd[{rnd.randint(1000, 99999)}]: {text}"
+
+    def accepted(who: str) -> str:
+        return (f"Accepted {rnd.choice(('publickey', 'password'))} for {who} from 198.51.100.{rnd.randint(2, 254)} "
+                f"port {rnd.randint(1024, 65000)} ssh2")
+
+    lines = [line(accepted(rnd.choice(others))) for _ in range(3)]
+    lines += [line(accepted(user)), line(f"pam_unix(sshd:session): session opened for user {user}(uid=1001)")]
+    lines += [line(accepted(rnd.choice(others))), line(accepted(user))]
+    if last:
+        lines += [line(f"Failed password for {user} from 203.0.113.{rnd.randint(2, 254)} port 22 ssh2"),
+                  line(accepted(f"{user}{rnd.randint(2, 9)}")), line(accepted(user))]
+    else:
+        lines += [line(f"Failed password for {user} from 203.0.113.{rnd.randint(2, 254)} port 22 ssh2"),
+                  line(accepted(f"{user}{rnd.randint(2, 9)}")), line(accepted(rnd.choice(others))),
+                  line(f"Disconnected from user {user} 198.51.100.{rnd.randint(2, 254)} port 22")]
+    return _join(lines)
+
+
+def hidden_auth(d, i: int) -> str:
+    return auth_text(_rnd(d, f"hidden:auth:{i}"), d.user, last=(i == 2))
+
+
+def ref_last(text: str, d) -> str:
+    pattern = re.compile(r"Accepted .* for " + re.escape(d.user) + " from ")
+    found = [line for line in _lines(text) if pattern.search(line)]
+    return found[-1] + "\n" if found else ""
+
+
+# ---------------------------------------------------------------------------
+# part 2: the build server
+# ---------------------------------------------------------------------------
+
+PACKAGES = ("curl", "git", "jq", "make", "gcc", "python3", "rsync", "unzip", "ca-certificates", "less")
+
+
+def dockerfile_text(rnd, backslash_at_end: bool) -> str:
+    """A Dockerfile: RUN commands continued on two to four lines (indented by spaces or tabs), a backslash
+    inside a line (not at its end), and, when *backslash_at_end*, a last line that ends with a backslash."""
+    packages = rnd.sample(PACKAGES, 6)
+    lines = ["FROM debian:13", f"LABEL maintainer=\"{rnd.choice(NAMES)}@example.net\"",
+             "RUN apt-get update && \\", f"    apt-get install -y {packages[0]} {packages[1]} \\",
+             f"\t{packages[2]} {packages[3]} \\", f"      {packages[4]} && \\", "    rm -rf /var/lib/apt/lists/*",
+             f"RUN printf 'a\\tb\\n' > /etc/{rnd.choice(WORDS)}.conf",
+             f"ENV PATH=/opt/{rnd.choice(WORDS)}/bin:$PATH", "RUN useradd -m app && \\", "  mkdir -p /srv/app",
+             "WORKDIR /srv/app"]
+    if backslash_at_end:
+        lines.append(f"CMD [\"/srv/app/{rnd.choice(WORDS)}\"] \\")
+    else:
+        lines.append(f"CMD [\"/srv/app/{rnd.choice(WORDS)}\"]")
+    return _join(lines)
+
+
+def hidden_dockerfile(d, i: int) -> str:
+    return dockerfile_text(_rnd(d, f"hidden:dockerfile:{i}"), backslash_at_end=(i == 2))
+
+
+def ref_join(text: str, d=None) -> str:
+    lines, out, k = _lines(text), [], 0
+    while k < len(lines):
+        buffer = lines[k]
+        k += 1
+        while buffer.endswith("\\") and k < len(lines):
+            buffer = buffer[:-1] + " " + lines[k].lstrip(" \t")
+            k += 1
+        out.append(buffer)
+    return _join(out)
+
+
+def readme_text(rnd, leading: bool, trailing: bool) -> str:
+    """A text whose paragraphs are separated by runs of one to three empty lines, with a line of blanks (which
+    is no empty line); empty lines first when *leading*, last when *trailing*."""
+    lines = [""] * 2 if leading else []
+    for n in range(rnd.randint(4, 6)):
+        lines += [" ".join(rnd.choice(WORDS) for _ in range(rnd.randint(3, 8))) for _ in range(rnd.randint(1, 3))]
+        lines += [""] * (n % 3 + 1)
+        if n == 1:
+            lines += ["   ", ""]
+    if trailing:
+        lines += ["", ""]
+    else:
+        while lines[-1] == "":
+            lines.pop()
+    return _join(lines)
+
+
+def hidden_readme(d, i: int) -> str:
+    return readme_text(_rnd(d, f"hidden:readme:{i}"), leading=(i == 1), trailing=(i == 2))
+
+
+def ref_squeeze(text: str, d=None) -> str:
+    out, previous_empty = [], False
+    for line in _lines(text):
+        if line == "" and previous_empty:
+            continue
+        previous_empty = line == ""
+        out.append(line)
+    return _join(out)
+
+
+def _fold(rnd, line: str) -> List[str]:
+    """An LDIF line folded at a few places (each continuation starts with one space)."""
+    cuts = sorted(rnd.sample(range(10, len(line) - 2), min(2, max(1, len(line) // 30))))
+    pieces = [line[a:b] for a, b in zip([0] + cuts, cuts + [len(line)])]
+    return [pieces[0]] + [" " + p for p in pieces[1:]]
+
+
+def ldif_text(rnd, people: int, folded_last: bool) -> str:
+    """People in LDIF: long lines folded (once or twice, one fold right before a space of the value, so that
+    the continuation starts with two spaces), a comment, empty lines between records; when *folded_last*, the
+    last line of the file is a continuation."""
+    lines = ["# people of example.net", "version: 1", ""]
+    for n in range(people):
+        name = rnd.choice(NAMES)
+        record = [f"dn: uid={name}{n},ou=people,dc=example,dc=net", "objectClass: inetOrgPerson", f"uid: {name}{n}"]
+        description = " ".join(rnd.choice(WORDS) for _ in range(rnd.randint(8, 14)))
+        if n == 0:
+            cut = description.index(" ", 12)
+            record += [f"description: {description[:cut]}", f"  {description[cut + 1:]}"]
+        elif folded_last and n == people - 1:
+            record.append(f"mail: {name}@example.net")
+            record += _fold(rnd, f"description: {description}")
+        else:
+            record += _fold(rnd, f"description: {description}")
+            record.append(f"mail: {name}@example.net")
+        lines += record + [""]
+    return _join(lines[:-1])
+
+
+def hidden_ldif(d, i: int) -> str:
+    return ldif_text(_rnd(d, f"hidden:ldif:{i}"), 3 if i == 1 else 4, folded_last=(i == 2))
+
+
+def ref_unfold(text: str, d=None) -> str:
+    out: List[str] = []
+    for line in _lines(text):
+        if line.startswith(" ") and out:
+            out[-1] += line[1:]
+        else:
+            out.append(line)
+    return _join(out)
+
+
+def stats_text(rnd, count: int) -> str:
+    """Statistics: numbers of 1 to 10 digits, several on a line, at the start and at the end of a line, between
+    parentheses, and one followed by letters (1234567th)."""
+    def number():
+        return str(rnd.randint(1, 9)) + "".join(str(rnd.randint(0, 9)) for _ in range(rnd.randint(0, 9)))
+
+    lines = []
+    for _ in range(count):
+        lines.append(rnd.choice((
+            f"requests {number()} errors {number()} bytes {number()}",
+            f"{number()} packets dropped on {rnd.choice(WORDS)}",
+            f"disk {rnd.choice(WORDS)}: {number()} blocks used of {number()}",
+            f"total for {rnd.choice(NAMES)}: {number()}",
+        )))
+    lines.insert(rnd.randint(0, len(lines)), f"the {rnd.randint(1000000, 9999999)}th request took 12 ms")
+    lines.insert(rnd.randint(0, len(lines)), f"peak ({rnd.randint(1000000, 9999999)}) at 123 workers")
+    lines.insert(rnd.randint(0, len(lines)), f"{rnd.randint(1000000000, 9999999999)} records, 999 batches, 1000 files")
+    return _join(lines)
+
+
+def hidden_stats(d, i: int) -> str:
+    return stats_text(_rnd(d, f"hidden:stats:{i}"), 4 if i == 1 else 6)
+
+
+def _commas(digits: str) -> str:
+    head = len(digits) % 3 or 3
+    return digits[:head] + "".join("," + digits[k:k + 3] for k in range(head, len(digits), 3))
+
+
+def ref_thousands(text: str, d=None) -> str:
+    return re.sub(r"[0-9]{4,}", lambda m: _commas(m.group(0)), text)
+
+
+# ---------------------------------------------------------------------------
+# part 3 and bonus: the deployment server
+# ---------------------------------------------------------------------------
+
+
+def vars_text(rnd) -> str:
+    """Variables NAME=value: comments, empty lines, values with spaces, /, &, \\, | and =; a name that starts
+    another name (HOST, HOSTNAME)."""
+    lines = ["# variables of the site", "", f"HOST={rnd.choice(WORDS)}.example.net",
+             f"HOSTNAME={rnd.choice(WORDS)}{rnd.randint(1, 9)}", f"ROOT=/srv/www/{rnd.choice(WORDS)}",
+             f"PORT={rnd.randint(8000, 8999)}", "",
+             f"GREETING=Welcome to {rnd.choice(WORDS)} & {rnd.choice(WORDS)}",
+             f"MATCH=^/(api|v{rnd.randint(1, 3)})/.*$", f"SHARE=\\\\{rnd.choice(WORDS)}\\public",
+             f"QUERY=a={rnd.randint(1, 9)}&b={rnd.randint(1, 9)}", "# end"]
+    return _join(lines)
+
+
+def template_text(rnd) -> str:
+    """A template: placeholders used twice on a line, an unknown placeholder, a placeholder written with blanks
+    ({{ HOST }}) and with single braces ({HOST}), which are no placeholders."""
+    return _join([
+        "# site of {{HOST}} ({{HOSTNAME}})",
+        "server {",
+        "    listen {{PORT}};",
+        "    server_name {{HOST}} www.{{HOST}};",
+        "    root {{ROOT}};",
+        "    location ~ {{MATCH}} { proxy_pass http://127.0.0.1:{{PORT}}?{{QUERY}}; }",
+        "    # share: {{SHARE}}",
+        '    add_header X-Greeting "{{GREETING}}";',
+        "    add_header X-Build \"{{BUILD_ID}}\";",
+        "    # {{ HOST }} and {HOST} stay as they are",
+        "}",
+    ])
+
+
+def hidden_vars(d, i: int) -> str:
+    return vars_text(_rnd(d, f"hidden:vars:{i}"))
+
+
+def hidden_template(d, i: int) -> str:
+    return template_text(_rnd(d, f"hidden:template:{i}"))
+
+
+_VAR_RE = re.compile(r"([A-Z_][A-Z0-9_]*)=(.*)")
+
+
+def ref_render(variables: str, template: str) -> str:
+    pairs = [m.groups() for m in map(_VAR_RE.fullmatch, _lines(variables)) if m]
+    out = []
+    for line in _lines(template):
+        for name, value in pairs:
+            line = line.replace("{{" + name + "}}", value)
+        out.append(line)
+    return _join(out)
+
+
+LEVELS = ("INFO", "INFO", "INFO", "DEBUG", "WARN", "ERROR")
+
+
+def applog_text(rnd, count: int, warnings: bool) -> str:
+    """An application log DATE TIME LEVEL message: INFO messages that quote the words ERROR and WARN; no WARN
+    line at all when not *warnings*."""
+    levels = [lv for lv in LEVELS if warnings or lv != "WARN"]
+    entries = []
+    for n in range(count):
+        level = levels[n % len(levels)] if n < len(levels) else rnd.choice(levels)
+        entries.append(f"{level} {rnd.choice(WORDS)} job {rnd.randint(100, 999)} "
+                       f"{rnd.choice(('done', 'started', 'queued', 'retried', 'failed'))}")
+    rnd.shuffle(entries)
+    entries.insert(rnd.randint(0, len(entries)), "INFO retry after ERROR 503 from upstream")
+    entries.insert(rnd.randint(0, len(entries)), f"INFO no WARN for {rnd.choice(WORDS)}")
+    t = datetime(2026, 1, 1) + timedelta(days=rnd.randint(0, 300))
+    lines = []
+    for entry in entries:
+        t += timedelta(seconds=rnd.randint(1, 500))
+        lines.append(f"{t:%Y-%m-%d %H:%M:%S} {entry}")
+    return _join(lines)
+
+
+def hidden_applog(d, i: int) -> str:
+    """Log 1: every level; 2: no WARN line (warnings.log stays empty)."""
+    return applog_text(_rnd(d, f"hidden:applog:{i}"), 10 if i == 1 else 12, warnings=(i == 1))
+
+
+def ref_split(text: str, d=None) -> str:
+    level = {name: [line for line in _lines(text) if line.split(" ")[2] == name] for name in ("ERROR", "WARN")}
+    return "== errors.log\n" + _join(level["ERROR"]) + "== warnings.log\n" + _join(level["WARN"])
+
+
+def inventory_text(rnd, count: int) -> str:
+    """Host names, with runs of two and three identical lines (one at the end), two empty lines in a row, and
+    a name that comes back later, not next to itself."""
+    names = [f"{w}{rnd.randint(1, 9)}.example.net" for w in rnd.sample(WORDS, count)]
+    lines = []
+    for n, name in enumerate(names):
+        lines += [name] * (1 + (n % 3 == 1) + (n % 4 == 2))
+        if n == 2:
+            lines += ["", ""]
+    lines.append(names[0])
+    lines += [names[1]] * 3
+    return _join(lines)
+
+
+def hidden_inventory(d, i: int) -> str:
+    return inventory_text(_rnd(d, f"hidden:inventory:{i}"), 6 if i == 1 else 8)
+
+
+def ref_uniq(text: str, d=None) -> str:
+    return _join([key for key, _ in groupby(_lines(text))])
+
+
+def notes_text(rnd, word: str, variant: int) -> str:
+    """Paragraphs separated by one to three empty lines; the word in the first and the fourth paragraphs
+    (variant 1), or in the second and the last one, which ends the file without an empty line after it, the
+    file starting with empty lines (variant 2)."""
+    paragraphs = []
+    for n in range(5):
+        lines = [" ".join(rnd.choice([w for w in WORDS if w != word]) for _ in range(rnd.randint(3, 7)))
+                 for _ in range(rnd.randint(1, 3))]
+        paragraphs.append(lines)
+    holding = (0, 3) if variant == 1 else (1, 4)
+    for k in holding:
+        paragraphs[k].insert(len(paragraphs[k]) // 2 + (k == 3), f"see {word} for the details")
+    lines = ["", ""] if variant == 2 else []
+    for n, paragraph in enumerate(paragraphs):
+        lines += paragraph
+        if variant == 1 or n < len(paragraphs) - 1:
+            lines += [""] * (1 + n % 3)
+    return _join(lines)
+
+
+def hidden_notes(d, i: int) -> str:
+    return notes_text(_rnd(d, f"hidden:notes:{i}"), d.topic, i)
+
+
+def ref_paragraphs(text: str, d) -> str:
+    paragraphs, current = [], []
+    for line in _lines(text):
+        if line == "":
+            if current:
+                paragraphs.append(current)
+            current = []
+        else:
+            current.append(line)
+    if current:
+        paragraphs.append(current)
+    return "".join("\n" + _join(p) for p in paragraphs if any(d.topic in line for line in p))
+
+
+# ---------------------------------------------------------------------------
+# the programs
+# ---------------------------------------------------------------------------
+
+
+@dataclass(frozen=True)
+class Program:
+    name: str
+    machine: str
+    part: str
+    points: int
+    kind: str                       # the kind of data: the hidden inputs are <kind>.1 and <kind>.2
+    options: str                    # the options of sed before -f
+    sample: str                     # the data of the machine it is checked on by sed-check
+    reference: Callable[..., str]
+    executable: bool = False        # a script of its own (render), not a sed script
+
+    @property
+    def path(self) -> str:
+        return RENDER if self.executable else f"{SED_DIR}/{self.name}.sed"
+
+    @property
+    def key(self) -> str:
+        return self.name.replace("-", "_")
+
+    def command(self, file: str) -> str:
+        return f"sed {self.options}-f {self.path} {file}"
+
+
+PROGRAMS = (
+    Program("tac", "logs", "part1", 2, "deploy", "", DEPLOY_LOG, ref_tac),
+    Program("before", "logs", "part1", 2, "kern", "-n ", KERN_LOG, ref_before),
+    Program("prefix", "logs", "part1", 4, "ini", "", APP_INI, ref_prefix),
+    Program("last", "logs", "part1", 2, "auth", "-n ", AUTH_LOG, ref_last),
+    Program("join", "build", "part2", 4, "dockerfile", "", DOCKERFILE, ref_join),
+    Program("squeeze", "build", "part2", 2, "readme", "", README, ref_squeeze),
+    Program("unfold", "build", "part2", 2, "ldif", "", LDIF, ref_unfold),
+    Program("thousands", "build", "part2", 2, "stats", "", STATS, ref_thousands),
+    Program("render", "ops", "part3", 4, "render", "", VARS, ref_render, executable=True),
+    Program("split", "ops", "part3", 2, "applog", "-n ", APP_LOG, ref_split),
+    Program("uniq", "ops", "bonus", 2, "inventory", "", INVENTORY, ref_uniq),
+    Program("paragraphs", "ops", "bonus", 2, "notes", "", NOTES, ref_paragraphs),
+)
+PROGRAM = {p.name: p for p in PROGRAMS}
+HIDDEN = {"deploy": hidden_deploy, "kern": hidden_kern, "ini": hidden_ini, "auth": hidden_auth,
+          "dockerfile": hidden_dockerfile, "readme": hidden_readme, "ldif": hidden_ldif, "stats": hidden_stats,
+          "applog": hidden_applog, "inventory": hidden_inventory, "notes": hidden_notes}
+BY_NAME_POINTS = 2  # render run by its name (shebang and execute bit): an element of part 3 of its own
+SPLIT_FILES = ("errors.log", "warnings.log")
+
+# The reference scripts (the solve states write them; each question shows its own to the instructor).
+# @W@, @U@ and @Q@ are replaced by the values of the instance.
+SOLUTIONS = {
+    "tac": """\
+# tac.sed: the lines in reverse order
+1!G
+h
+$!d
+""",
+    "before": """\
+# before.sed (run with sed -n): each line holding "@W@", after the line before it
+/@W@/{
+    x
+    1!p
+    x
+    p
+}
+h
+""",
+    "prefix": """\
+# prefix.sed: the settings of an INI file as section.name=value
+/^[;#]/d
+/^$/d
+/^\\[.*\\]$/{
+    s/^\\[\\(.*\\)\\]$/\\1./
+    h
+    d
+}
+G
+s/^\\(.*\\)\\n\\(.*\\)$/\\2\\1/
+""",
+    "last": """\
+# last.sed (run with sed -n): the last login of @U@
+/Accepted .* for @U@ from /h
+${
+    x
+    /./p
+}
+""",
+    "join": """\
+# join.sed: the lines continued by a backslash joined
+:a
+/\\\\$/{
+    $!N
+    s/\\\\\\n[[:blank:]]*/ /
+    ta
+}
+""",
+    "squeeze": """\
+# squeeze.sed: a run of empty lines becomes one empty line
+/^$/N
+/\\n$/D
+""",
+    "unfold": """\
+# unfold.sed: the continuation lines of an LDIF file joined to their line
+:a
+$!N
+s/\\n //
+ta
+P
+D
+""",
+    "thousands": """\
+# thousands.sed: a comma every three digits in the numbers
+:a
+s/\\([0-9]\\)\\([0-9]\\{3\\}\\)\\($\\|[^0-9]\\)/\\1,\\2\\3/
+ta
+""",
+    "render": """\
+#!/bin/sh
+# render VARS TEMPLATE: the template with each {{NAME}} replaced by the value of NAME in VARS
+# The first sed writes one s command per variable (the characters / & \\ of the value escaped),
+# the second one runs them on the template (-f -: the script on the standard input).
+sed -n 's/[\\/&]/\\\\&/g; s/^\\([A-Z_][A-Z0-9_]*\\)=\\(.*\\)$/s\\/{{\\1}}\\/\\2\\/g/p' "$1" | sed -f - "$2"
+""",
+    "split": """\
+# split.sed (run with sed -n): the ERROR lines into errors.log, the WARN lines into warnings.log
+/^[^ ]* [^ ]* ERROR /w errors.log
+/^[^ ]* [^ ]* WARN /w warnings.log
+""",
+    "uniq": """\
+# uniq.sed: a line identical to the line before it is not printed
+$!N
+/^\\(.*\\)\\n\\1$/!P
+D
+""",
+    "paragraphs": """\
+# paragraphs.sed: the paragraphs holding "@Q@", each after an empty line
+/./{
+    H
+    $!d
+}
+x
+/@Q@/!d
+""",
+}
+
+
+def solution(name: str, d) -> str:
+    return SOLUTIONS[name].replace("@W@", d.word).replace("@U@", d.user).replace("@Q@", d.topic)
+
+
+def hidden_files(d, machine: str) -> Dict[str, str]:
+    files: Dict[str, str] = {}
+    for kind in sorted({p.kind for p in PROGRAMS if p.machine == machine}):
+        for i in (1, 2):
+            if kind == "render":
+                files[f"vars.{i}"] = hidden_vars(d, i)
+                files[f"template.{i}"] = hidden_template(d, i)
+            else:
+                files[f"{kind}.{i}"] = HIDDEN[kind](d, i)
+    return files
+
+
+def _split_cmd(program: Program, file: str) -> str:
+    shown = " && ".join(f'echo "== {f}" && cat {f}' for f in SPLIT_FILES)
+    return f"sh -c 'rm -f {' '.join(SPLIT_FILES)}; sed {program.options}-f {program.path} \"$1\" && {shown}' sh {file}"
+
+
+def program_cases(d, files: Dict[str, str], program: Program) -> List[ProgramCase]:
+    """The two runs of a script (render: run with sh on the two pairs of files; split: the two files it writes
+    printed)."""
+    cases = []
+    for i in (1, 2):
+        if program.name == "render":
+            command = f"sh {RENDER} vars.{i} template.{i}"
+            expected = ref_render(files[f"vars.{i}"], files[f"template.{i}"])
+        else:
+            name = f"{program.kind}.{i}"
+            command = _split_cmd(program, name) if program.name == "split" else program.command(name)
+            expected = program.reference(files[name], d)
+        cases.append(ProgramCase(key=f"{program.name}.{i}", command=command, expected=expected, exact=True))
+    return cases
+
+
+def by_name_case(files: Dict[str, str]) -> ProgramCase:
+    """render run by its name, as a command of the system, on the first pair of files."""
+    return ProgramCase(key="render.name", command="render vars.1 template.1",
+                       expected=ref_render(files["vars.1"], files["template.1"]), exact=True)
+
+
+def machine_cases(d, machine: str):
+    """The hidden files of a machine, the cases of each script, and every case of its check."""
+    files = hidden_files(d, machine)
+    cases = {p.name: program_cases(d, files, p) for p in PROGRAMS if p.machine == machine}
+    extra = [by_name_case(files)] if machine == "ops" else []
+    return files, cases, [c for cs in cases.values() for c in cs] + extra
+
+
+def check_command(program: Program) -> str:
+    """What sed-check runs on the sample of the machine (render by its name; split in a temporary
+    directory)."""
+    if program.name == "render":
+        return f"render {VARS} {TEMPLATE}"
+    if program.name == "split":
+        shown = " && ".join(f'echo "== {f}" && cat {f}' for f in SPLIT_FILES)
+        return (f"sh -c 'd=$(mktemp -d) && cd \"$d\" && sed {program.options}-f {program.path} {program.sample} && "
+                f"{shown}; s=$?; cd / && rm -rf \"$d\"; exit $s'")
+    return program.command(program.sample)
+
+
+def check_entries(machine: str) -> List[CheckEntry]:
+    return [CheckEntry(name=p.name, program=p.path, command=check_command(p),
+                       expected=f"{EXPECTED_DIR}/{p.name}.out", exact=True)
+            for p in PROGRAMS if p.machine == machine]
+
+
+# the samples of the machines
+
+def samples(d) -> Dict[str, str]:
+    """The data files written by initial."""
+    return {
+        DEPLOY_LOG: deploy_text(_rnd(d, "sample:deploy"), 5),
+        KERN_LOG: kern_text(_rnd(d, "sample:kern"), d.word, 14, first=False, last=False),
+        APP_INI: ini_text(_rnd(d, "sample:ini"), before=True, empty_section=False),
+        AUTH_LOG: auth_text(_rnd(d, "sample:auth"), d.user, last=False),
+        DOCKERFILE: dockerfile_text(_rnd(d, "sample:dockerfile"), backslash_at_end=False),
+        README: readme_text(_rnd(d, "sample:readme"), leading=False, trailing=False),
+        LDIF: ldif_text(_rnd(d, "sample:ldif"), 5, folded_last=False),
+        STATS: stats_text(_rnd(d, "sample:stats"), 10),
+        VARS: vars_text(_rnd(d, "sample:vars")),
+        TEMPLATE: template_text(_rnd(d, "sample:template")),
+        APP_LOG: applog_text(_rnd(d, "sample:applog"), 20, warnings=True),
+        INVENTORY: inventory_text(_rnd(d, "sample:inventory"), 10),
+        NOTES: notes_text(_rnd(d, "sample:notes"), d.topic, 1),
+    }
+
+
+def machine_of(path: str) -> str:
+    """The machine that holds a sample file."""
+    if path == TEMPLATE:
+        return PROGRAM["render"].machine
+    return next(p.machine for p in PROGRAMS if p.sample == path)
+
+
+def sample_expected(p: Program, files: Dict[str, str], d) -> str:
+    """What sed-check expects of a script on the sample of its machine."""
+    if p.name == "render":
+        return ref_render(files[VARS], files[TEMPLATE])
+    return p.reference(files[p.sample], d)
+
+
+@dataclass(slots=True)
+class Data(Data0):
+    seed: int = 0
+    word: str = ""        # part 1: the word of before.sed
+    user: str = ""        # part 1: the user of last.sed
+    topic: str = ""       # bonus: the word of paragraphs.sed
+
+    @classmethod
+    def generate(cls):
+        d = cls()
+        d.seed = random.randint(1, 10 ** 9)
+        rnd = random.Random(d.seed)
+        d.word = rnd.choice(WATCH_WORDS)
+        d.user = rnd.choice(NAMES)
+        d.topic = rnd.choice(WORDS)
+        d.nets.lan = random_ipv4networks(masks=24, from_private_network=True,
+                                         exclude=[IPv4Network("10.0.0.0/16"), IPv4Network("172.17.0.0/16")])[0]
+        d.ips.logs, d.ips.build, d.ips.ops = random_ipv4s(d.nets.lan, 3)
+        return d
+
+
+# ---------------------------------------------------------------------------
+# NetScheme
+# ---------------------------------------------------------------------------
+
+
+class NetScheme(NetScheme0):
+    _machine_specs = {
+        "logs": {"image": IMAGE, "color": "lightyellow"},
+        "build": {"image": IMAGE, "color": "lightblue"},
+        "ops": {"image": IMAGE, "color": "lightgreen"},
+    }
+    _network_specs = {"lan": {"color": "lightyellow"}}
+    _topology = {"lan": {"logs": 0, "build": 0, "ops": 0}}
+
+    def __init__(self, data, running_lab_name):
+        super().__init__(data=data, running_lab_name=running_lab_name)
+        d = self.data
+        self.net_config = {m: [([getattr(d.ips, m)], [])] for m in MACHINES}
+        self.informations = (
+            no_tr("## ") + title + no_tr("\n")
+            + tr("**Contents**\n") + info_toc()
+            + info_subtitle(tr("Two buffers"), tag="buffers")
+            + tr("""
+
+sed 1 and sed 2 worked on one line at a time. sed has two buffers:
+
+- the **pattern space**, where each cycle reads a line, where the commands work, and which is printed at
+  the end of the cycle (unless `-n`);
+- the **hold space**, empty at the start, which **keeps its content from one cycle to the next**: the
+  place to remember a line, a section name, the lines seen so far.
+
+The cycle, in full: read the next line into the pattern space (without its newline); run the script;
+print the pattern space (unless `-n`); start again. Two commands read a line **in the middle** of the
+script:
+
+| command | effect |
+|---------|--------|
+| `n` | print the pattern space (unless `-n`), then replace it by the next line |
+| `N` | append a newline and the next line to the pattern space |
+
+At the end of the input, there is no next line. GNU `n` then stops sed, the pattern space printed
+(unless `-n`), and the rest of the script is not run. GNU `N` on the last line prints the pattern space
+and stops; POSIX seds (and GNU sed with `POSIXLY_CORRECT` set) stop **without printing it**: `$!N` (read
+a line unless this is the last one) works the same everywhere.
+
+```
+printf '1\\n2\\n3\\n4\\n' | sed -n 'n;p'          # 2 4: every second line
+printf '1\\n2\\n3\\n4\\n' | sed 'N;s/\\n/-/'      # 1-2 3-4: the lines two by two
+```
+""")
+            + info_subtitle(tr("The hold space"), tag="hold")
+            + tr("""
+
+| command | effect |
+|---------|--------|
+| `h` | copy the pattern space to the hold space (replacing it) |
+| `H` | append a newline and the pattern space to the hold space |
+| `g` | copy the hold space to the pattern space (replacing it) |
+| `G` | append a newline and the hold space to the pattern space |
+| `x` | exchange the two |
+
+Classic uses:
+
+```
+sed -n '$!{h;d};x;p' file            # the line before the last one
+sed -n '/^Disk /h;${x;p}' report     # the last line that starts with "Disk " (an empty line if none)
+sed '/^Host /h;/^ *Port /{G;s/\\n/ of /}'  # each Port line followed by the Host it belongs to
+```
+
+- The hold space starts **empty**: `x` on line 1 puts an empty pattern space (an empty line is printed),
+  `G` on line 1 appends a newline and nothing. Guard with an address (`1!G`, `1!p`) or test the content
+  (`/./p` prints only a non-empty pattern space).
+- `H` always adds a newline **before** what it appends: after `H` on every line, the hold space starts
+  with a newline.
+- To carry a value from line to line (a section, a host name), keep it in the hold space with `h` on the
+  line that sets it, and fetch it with `G` on the lines that need it; then rearrange the two parts with a
+  substitution, `\\n` matching the newline between them: `s/\\(.*\\)\\n\\(.*\\)/\\2 \\1/` swaps them.
+""")
+            + info_subtitle(tr("Several lines in the pattern space"), tag="multiline")
+            + tr("""
+
+Once `N` has joined lines, the pattern space holds newlines, and:
+
+| command | effect |
+|---------|--------|
+| `\\n` in a regex | matches a newline |
+| `P` | print the pattern space up to its first newline |
+| `D` | delete the pattern space up to its first newline, then start the next cycle **without reading a new line** (if nothing is left, as `d`) |
+| `s/^x/y/M` | **GNU**: `^` and `$` match at each line of the pattern space |
+
+`$!N`, a test, then `P;D` is a **sliding window** of two lines: each cycle looks at a line and the next
+one, prints the first, and keeps the second for the next cycle.
+
+```
+sed '$!N;/\\n *$/!P;D' file               # the lines followed by an empty (or blank) line are not printed
+sed '$!N;s/^\\(# .*\\)\\n\\(.*\\)$/\\2  \\1/;P;D'   # a comment line moved to the end of the line below it
+```
+
+**GNU** `-z` reads records separated by NUL bytes instead of lines: a text file without NUL is then one
+record, newlines included (`sed -z 's/\\n/,/g'` joins all the lines).
+""")
+            + info_subtitle(tr("Branches and loops"), tag="branch")
+            + tr("""
+
+| command | effect |
+|---------|--------|
+| `:LABEL` | a label (a place in the script) |
+| `b LABEL` | go to the label (`b` alone: to the end of the script, the end of the cycle) |
+| `t LABEL` | go to the label if a substitution was made since the last line was read or the last `t` was taken |
+| `T LABEL` | **GNU**: go to the label if **no** substitution was made |
+
+A label and `t` make a **loop**: repeat a substitution as long as it changes something, for the changes
+that a single `s///g` cannot make (each `g` match starts after the previous one; a loop starts again from
+the beginning of the result):
+
+```
+:a
+s/^\\(\\([^ ]*\\) \\)\\2 /\\1/
+ta
+```
+
+removes a word repeated at the start of a line (`go go go now` becomes `go now`). And `N` in a loop
+gathers lines as long as a condition holds:
+
+```
+:a
+/,$/{
+    N
+    s/,\\n/, /
+    ba
+}
+```
+
+joins each line that ends with a comma to the next one. Write the `N` as `$!N` when the condition may
+hold on the last line. A loop whose substitution always matches never ends: run the first tries with
+`timeout 5 sed ...`.
+
+GNU sed accepts `:a;N;$!ba` on one line; POSIX seds want a newline after a label and after a `b` or `t`
+with a label.
+""")
+            + info_subtitle(tr("Reading and writing files"), tag="files")
+            + tr("""
+
+| command | effect |
+|---------|--------|
+| `r FILE` | at the end of the cycle, print the content of FILE (a missing FILE is silently ignored) |
+| `R FILE` | **GNU**: print the next line of FILE (one more at each use) |
+| `w FILE` | write the pattern space to FILE |
+| `W FILE` | **GNU**: write the first line of the pattern space to FILE |
+| `s/.../.../w FILE` | write the pattern space to FILE when the substitution was made |
+| `F` | **GNU**: print the name of the input file |
+| `e COMMAND`, flag `e` of `s` | **GNU**: run a command of the shell (never on data you do not trust) |
+
+Every FILE of a `w` is **created empty when sed starts**, before any line is read, even when no line is
+ever written to it; a relative name is relative to the current directory. `/dev/stdout` and
+`/dev/stderr` are special names.
+
+```
+sed -n '/ sshd/w sshd.log' /var/log/syslog          # the lines of sshd into sshd.log
+sed '/^<\\/body>/r footer.html' page.html           # a footer inserted before </body>
+```
+""")
+            + info_subtitle(tr("sed in scripts"), tag="scripts")
+            + tr("""
+
+**An executable sed script** starts with a shebang naming sed and `-f` (the kernel adds the name of the
+script after it): `#!/usr/bin/sed -f`, or `#!/usr/bin/sed -nf` for a script that needs `-n`. Made
+executable (`chmod +x`), it runs as a command: `./clean.sed data.txt`. In a script file, a first line of
+exactly `#n` also means `-n`.
+
+**A shell script that calls sed** passes its arguments quoted: `sed -f prog.sed "$1"`. A command that the
+system finds by its name lives in a directory of `$PATH` (`/usr/local/bin` for the administrator's own),
+starts with `#!/bin/sh` and has the execute bit.
+
+**A sed script written by sed.** When the changes come from data (a list of renames, the variables of a
+template), one sed can write the commands that another one runs; `sed -f -` reads the script from its
+standard input:
+
+```
+# renames.txt: lines OLD NEW (plain words)
+sed 's/^\\([^ ]*\\) \\(.*\\)$/s|\\\\b\\1\\\\b|\\2|g/' renames.txt | sed -f - report.txt
+```
+
+The text that goes into the generated commands must be **escaped**:
+
+- in a **replacement**, three characters are special: `\\`, `&` and the delimiter; put a backslash
+  before each: `s/[\\/&]/\\\\&/g` (in a bracket expression, `\\` is a plain character, so `[\\/&]` is the
+  set of the three);
+- in a **regex**, more: `.` `*` `[` `]` `^` `$` `\\` and the delimiter (`s/[]\\/.*^$[]/\\\\&/g`);
+- a newline cannot be written this way: such data needs another method.
+
+Check a generated script by printing it (`sed -n '...' vars | cat -A`) before running it.
+""")
+            + info_subtitle(tr("Portability"), tag="portability")
+            + tr("""
+
+- **GNU** only: `T`, `R`, `W`, `F`, `e`, the flag `M`, `-z`, `-f -` on some systems, labels followed by `;`
+  on the same line, and the printing `N` at the end of the input.
+- macOS and BSD sed want each label, and each `b` / `t` with a label, at the end of a line (`-e ':a' -e
+  'N' -e 'ba'`), and the text of `a`, `i`, `c` on the next line.
+- busybox sed has `N P D h H g G x b t` and most of the GNU extensions.
+""")
+            + info_subtitle(tr("Working method"), tag="method")
+            + tr("""
+
+- Draw the two buffers on paper for the first three lines of the data: what each command leaves in the
+  pattern space and in the hold space.
+- `sed --debug` prints each command with the pattern space after it, and the hold space when a command
+  changed it (`HOLD:`); `l` shows the newlines inside the pattern space as `\\n`.
+- Test the edges: the first line (the hold space is empty), the last line (`$!N`), a file of one line, an
+  empty file, empty lines at the start and at the end.
+- `timeout 5 sed ...` stops a loop that never ends.
+- On the machines of this lab, `sed-check` runs your scripts on the data of the machine and compares what
+  they print with the expected output; `sed-check NAME` checks one script.
+""")
+            + info_subtitle(tr("Quick reference"), tag="ref")
+            + tr("""
+
+| goal | sed |
+|------|-----|
+| reverse the lines (as `tac`) | `1!G;h;$!d` |
+| the last line matching | `/re/h;${x;/./p}` (with `-n`) |
+| the line before a match | `/re/{x;1!p;x;p};h` (with `-n`) |
+| join all the lines | `:a;$!N;s/\\n/ /;ta` or `sed -z 's/\\n/ /g'` (**GNU**) |
+| join a line to the next one while it ends with X | `:a;/X$/{$!N;s/X\\n//;ta}` |
+| a window of two lines | `$!N; ...; P;D` |
+| delete repeated lines (as `uniq`) | `$!N;/^\\(.*\\)\\n\\1$/!P;D` |
+| repeat until nothing changes | `:a;s/.../.../;ta` |
+| write lines to a file | `/re/w FILE` |
+| a script run as a command | `#!/usr/bin/sed -f` and `chmod +x` |
+""")
+        )
+
+    # -- states ------------------------------------------------------------------
+
+    @sre_state(user_allowed=False)
+    def initial(self):
+        """Addresses, the data files, sed-check and the expected outputs of each machine."""
+        d = self.data
+        for m, nc in self.net_config.items():
+            set_net_config_entry(net_scheme=self, machine_name=m, nc_entry=nc)
+            set_ip_forward(net_scheme=self, machine_name=m, ip_forward=False)
+            self.file(m, HOSTS, "127.0.0.1\tlocalhost\n"
+                      + "".join(f"{getattr(d.ips, x).ip}\t{x}\n" for x in MACHINES))
+            self.file(m, CHECK, check_script(check_entries(m), command_name="sed-check", expected_dir=EXPECTED_DIR),
+                      permissions=0o755)
+        files = samples(d)
+        for path, text in files.items():
+            self.file(machine_of(path), path, text)
+        for p in PROGRAMS:
+            self.file(p.machine, f"{EXPECTED_DIR}/{p.name}.out", sample_expected(p, files, d))
+
+    def _solve_programs(self, part: str):
+        for p in PROGRAMS:
+            if p.part == part:
+                self.file(p.machine, p.path, solution(p.name, self.data),
+                          permissions=0o755 if p.executable else 0o644)
+
+    @sre_state(user_allowed=False, description=tr("Part 1: solution (the four scripts of logs)."))
+    def solve_part1(self):
+        self._solve_programs("part1")
+
+    @sre_state(user_allowed=False, description=tr("Part 2: solution (the four scripts of build)."))
+    def solve_part2(self):
+        self._solve_programs("part2")
+
+    @sre_state(user_allowed=False, description=tr("Part 3: solution (render and split.sed on ops)."))
+    def solve_part3(self):
+        self._solve_programs("part3")
+
+    @sre_state(user_allowed=False, description=tr("Bonus: solution (the two scripts of the bonus on ops)."))
+    def solve_bonus(self):
+        self._solve_programs("bonus")
+
+    @sre_state(user_allowed=False, description=tr("Reference solution: every script of every part and of the bonus."))
+    def final(self):
+        for part in ("part1", "part2", "part3", "bonus"):
+            self._solve_programs(part)
+
+
+# ---------------------------------------------------------------------------
+# Grade
+# ---------------------------------------------------------------------------
+
+
+class Grade(Grade0):
+    def __init__(self, net_scheme):
+        super().__init__(net_scheme=net_scheme)
+        self.section_fmt = [("N", 1), ("N", 2), ("l", 3), ("N", 4)]
+
+    def _program_element(self, program: Program, part, runs, cases, description):
+        passed = cases_passed(runs, cases)
+        self.add_grade_element(title=no_tr(program.key), max_grade=program.points, grade_part=part,
+                               grade=program.points * passed // len(cases), bonus=program.part == "bonus",
+                               description=description)
+
+    def grade(self):
+        d = self.get_data()
+
+        # one test per machine, registered on every pass
+        runs, cases = {}, {}
+        for m in MACHINES:
+            files, machine_cases_of, every = machine_cases(d, m)
+            cases.update(machine_cases_of)
+            output, _ = self.test(m, check_cmd(files, every), timeout=CHECK_TIMEOUT, allow_error=True)
+            runs[m] = parse_runs(output)
+        by_name = by_name_case(hidden_files(d, "ops"))
+
+        def element(name, part, description):
+            p = PROGRAM[name]
+            self._program_element(p, part, runs[p.machine], cases[name], description)
+
+        def sol(name):
+            return solution(name, d)
+
+        self.question_dummy(
+            title=tr("Organisation of the lab"),
+            hash="9e4b2c07d1f5a863",
+            description=tr("""
+Read the **Informations** tab first: it is the course of this lab. Open a terminal on each machine; you
+work as **root**. In each part you write **sed scripts**, in files of `/root/sed` on the machine of the
+part (and one shell script, `/usr/local/bin/render`):
+
+| machine | address | data | scripts |
+|---------|---------|------|---------|
+| `logs` | {logs} | `/var/log/deploy.log`, `/var/log/kern.log`, `/etc/app/app.ini`, `/var/log/auth.log` | part 1: `tac.sed`, `before.sed`, `prefix.sed`, `last.sed` |
+| `build` | {build} | `/srv/build/Dockerfile`, `/srv/build/README.txt`, `/srv/build/people.ldif`, `/srv/build/stats.txt` | part 2: `join.sed`, `squeeze.sed`, `unfold.sed`, `thousands.sed` |
+| `ops` | {ops} | `/srv/deploy/vars.env`, `/srv/deploy/site.conf.tmpl`, `/var/log/app/app.log`, `/srv/deploy/inventory.txt`, `/srv/deploy/NOTES.txt` | part 3: `/usr/local/bin/render`, `split.sed`; bonus: `uniq.sed`, `paragraphs.sed` |
+
+Each question gives the command line that runs the script, what it must print and the cases it must
+handle. On each machine, `sed-check` runs your scripts on the data of the machine and compares what they
+print with the expected output (in `/root/sed/expected`); `sed-check tac` checks one script.
+
+The evaluation does not use these data: it runs each script on **two other files of the same format**,
+written for the evaluation and removed afterwards, which contain the cases the question names. The
+output is compared **exactly**, line by line: empty lines and blanks count. A script gets its points
+when both outputs are right, half of them when one is.
+
+The values of your session: `before.sed` looks for `{word}`; `last.sed` for the logins of `{user}`;
+`paragraphs.sed` for `{topic}`.
+""").format(logs=d.ips.logs.ip, build=d.ips.build.ip, ops=d.ips.ops.ip, word=d.word, user=d.user, topic=d.topic)
+            + instructor(tr("""
+**For the instructor.** Each question ends with its reference script, written for the values of this
+project. The states `solve_part1` to `solve_part3` and `solve_bonus` write the scripts of one part (render
+with mode 755), `final` all of them. Each evaluation runs one test per machine: it writes two hidden
+inputs per script into `/tmp/sre-check.XXXXXX` (drawn from the data of the project, with the cases each
+question names), runs every script on both with `timeout 5` and the command line of its question,
+compares the output exactly with the Python reference of the lab and removes the directory. `render` runs
+as `sh /usr/local/bin/render` on two pairs of files, then as `render` on the first pair (its own element,
+2 points); `split.sed` runs in the work directory, which then shows the two files it wrote.
+""")),
+        )
+
+        # =====================================================================
+        # Part 1: the hold space (logs)
+        # =====================================================================
+        part1 = self.add_grade_part(no_tr("part1"), tr("Part 1 - The hold space"))
+        self.question_dummy(
+            section=self.section(0),
+            title=tr("The hold space (on logs)"),
+            hash="1a6f3d9c08e2b475",
+            description=tr("""
+Sections @@ref:buffers@@ and @@ref:hold@@ of the Informations tab. On `logs`, write the four scripts below in
+`/root/sed`, then check them with `sed-check`.
+""")
+            + instructor(tr("""
+**For the instructor.** The hidden inputs of `logs`: two deployment logs (`tac`: several days, then one
+line), two kernel logs (`before`: the word on line 1, then on the last line; two lines in a row in both),
+two INI files (`prefix`: settings before the first section, then an empty section), two auth logs
+(`last`: other lines after the last login, then the last login on the last line; a user whose name starts
+with `{user}`).
+""").format(user=d.user)),
+        )
+        self.question_dummy(
+            section=self.section(1),
+            title=tr("tac.sed: the newest first"),
+            hash="c8e05b1a7d93f264",
+            description=tr("""
+Command: `sed -f /root/sed/tac.sed FILE`, `FILE` a log such as `/var/log/deploy.log`, oldest line first.
+
+Print the lines of the file in **reverse order**, the last one first, as the command `tac` does. Empty
+lines are lines like the others. One file of the evaluation has a single line.
+""")
+            + instructor(tr("""
+**Solution.** The hold space gathers the lines read so far, newest first: each line gets the hold space
+appended (`G`, not on line 1, where it is empty), the result goes back to the hold space (`h`), and only
+the last line, which holds them all, is printed:
+
+```
+{program}```
+""").format(program=sol("tac"))),
+        )
+        element("tac", part1, tr("tac.sed: the lines in reverse order"))
+        self.question_dummy(
+            section=self.section(1),
+            title=tr("before.sed: what happened just before"),
+            hash="5b2d8f4e1c06a937",
+            description=tr("""
+Command: `sed -n -f /root/sed/before.sed FILE`, `FILE` a kernel log such as `/var/log/kern.log`.
+
+For each line that holds the text `{word}`, print **the line before it**, then the line itself. When
+two such lines follow each other, the second one is printed after the first one again (its line before);
+a line of the file may be printed twice. A line `{word}` on line 1 has no line before it: it is printed
+alone (no empty line before it). In the files of the evaluation, `{word}` is on line 1 in one, on the
+last line in the other, and on two lines in a row in both.
+""").format(word=d.word)
+            + instructor(tr("""
+**Solution.** Every line goes to the hold space (`h`, last), so when a line matches, the hold space is
+the line before it: exchanged, printed (not on line 1, where the hold space is empty), exchanged back,
+and the line printed:
+
+```
+{program}```
+""").format(program=sol("before"))),
+        )
+        element("before", part1, tr("before.sed: each match after the line before it"))
+        self.question_dummy(
+            section=self.section(1),
+            title=tr("prefix.sed: flatten an INI file"),
+            hash="e7a1c95f30d2b846",
+            description=tr("""
+Command: `sed -f /root/sed/prefix.sed FILE`, `FILE` an INI file such as `/etc/app/app.ini`: settings
+`name=value`, section headers `[section]`, comment lines starting with `;` or `#`, empty lines.
+
+Print each setting prefixed by the name of its section and a dot: in the section `[cache]`,
+`size=64` is printed `cache.size=64`. A setting before the first section is printed as it is. The headers,
+the comments and the empty lines are not printed.
+
+The files of the evaluation have settings before the first section (in one of them), an empty section, a
+section name with a dot (`[web.front]`, printed `web.front.port=80`), and values that hold `=` and `]`.
+""")
+            + instructor(tr("""
+**Solution.** A header puts `section.` in the hold space and is deleted; each setting gets the hold space
+appended (`G`), and the substitution puts the part after the newline first. Before any section the hold
+space is empty, so the setting stays as it is:
+
+```
+{program}```
+""").format(program=sol("prefix"))),
+        )
+        element("prefix", part1, tr("prefix.sed: section.name=value, the section kept in the hold space"))
+        self.question_dummy(
+            section=self.section(1),
+            title=tr("last.sed: the last login of a user"),
+            hash="3f9d06b2e8a1c574",
+            description=tr("""
+Command: `sed -n -f /root/sed/last.sed FILE`, `FILE` an auth log of sshd such as `/var/log/auth.log`.
+
+Print the **last** line that records a login of `{user}`: a line holding `Accepted`, then later
+` for {user} from ` (`... sshd[612]: Accepted publickey for {user} from 198.51.100.7 port 51234 ssh2`).
+The files of the evaluation have failed logins of `{user}` (`Failed password for {user}`), logins of a user
+whose name starts with `{user}`, and in one of them the last login of `{user}` is the last line of the file.
+""").format(user=d.user)
+            + instructor(tr("""
+**Solution.** Each login of `{user}` replaces the hold space; on the last line, the hold space is
+printed (`/./`: not when it is empty):
+
+```
+{program}```
+""").format(user=d.user, program=sol("last"))),
+        )
+        element("last", part1, tr("last.sed: the last matching line"))
+
+        # =====================================================================
+        # Part 2: several lines and loops (build)
+        # =====================================================================
+        part2 = self.add_grade_part(no_tr("part2"), tr("Part 2 - Several lines and loops"))
+        self.question_dummy(
+            section=self.section(0),
+            title=tr("Several lines and loops (on build)"),
+            hash="b4f80e6a2d19c357",
+            description=tr("""
+Sections @@ref:multiline@@ and @@ref:branch@@. On `build`, write the four scripts below in `/root/sed`;
+each is run as `sed -f /root/sed/NAME.sed FILE`.
+""")
+            + instructor(tr("""
+**For the instructor.** The hidden inputs of `build`: two Dockerfiles (`join`: commands on up to five
+lines, indented by spaces and tabs, a backslash inside a line, a backslash on the last line in the
+second), two texts (`squeeze`: empty lines first in the first, last in the second, a line of blanks),
+two LDIF files (`unfold`: two folds in a line, a continuation that starts with two spaces, the last
+line a continuation in the second), two statistics files (`thousands`).
+""")),
+        )
+        self.question_dummy(
+            section=self.section(1),
+            title=tr("join.sed: continued lines"),
+            hash="0d6c3a8f5e2b9147",
+            description=tr("""
+`FILE` is a file such as `/srv/build/Dockerfile`, where a line that ends with a backslash `\\` goes on
+on the next line.
+
+Join each line that ends with `\\` to the next one: the backslash, the newline and the blanks (spaces
+and tabs) at the start of the next line become **one space**; a command continued on several lines becomes
+one line. `RUN a && \\` then `    b` gives `RUN a &&  b` (the space before the backslash stays).
+
+A backslash elsewhere than at the end of a line stays, and so does a backslash at the end of the **last**
+line of the file (there is no next line), which is the case in one file of the evaluation.
+""")
+            + instructor(tr("""
+**Solution.** A loop: while the pattern space ends with a backslash, append the next line (`$!N`: not
+after the last line), replace the backslash, the newline and the blanks by a space, and start again:
+
+```
+{program}```
+""").format(program=sol("join"))),
+        )
+        element("join", part2, tr("join.sed: N in a loop with t"))
+        self.question_dummy(
+            section=self.section(1),
+            title=tr("squeeze.sed: one empty line at most"),
+            hash="7e3b9d1f0a5c2486",
+            description=tr("""
+`FILE` is a text such as `/srv/build/README.txt`. Print it with each run of **empty lines** replaced by
+one empty line, as `cat -s` does. An empty line has nothing on it: a line of blanks is not empty and
+stays. In the files of the evaluation, one starts with empty lines, the other ends with them: there too
+one empty line stays.
+""")
+            + instructor(tr("""
+**Solution.** An empty line takes the next line with it; if that one is empty too, `D` drops the first
+one and starts again with the second, without reading a new line:
+
+```
+{program}```
+""").format(program=sol("squeeze"))),
+        )
+        element("squeeze", part2, tr("squeeze.sed: N and D"))
+        self.question_dummy(
+            section=self.section(1),
+            title=tr("unfold.sed: LDIF continuation lines"),
+            hash="f1c5e8a03b7d2964",
+            description=tr("""
+`FILE` is an LDIF file such as `/srv/build/people.ldif`. LDIF **folds** long lines: a line that starts
+with **one space** is the continuation of the line before it. Unfold them: remove the newline and that one
+space, so that each attribute is on one line again. Only one space is removed: a continuation line that
+starts with two spaces keeps one (`description: a long` then `  text` gives `description: a long text`).
+
+The files of the evaluation have lines folded twice, and in one of them the last line of the file is a
+continuation line.
+""")
+            + instructor(tr("""
+**Solution.** A sliding window: the next line is appended, joined while it is a continuation (a loop for
+the lines folded twice), then the first line is printed and the rest kept for the next cycle:
+
+```
+{program}```
+""").format(program=sol("unfold"))),
+        )
+        element("unfold", part2, tr("unfold.sed: a sliding window with P and D"))
+        self.question_dummy(
+            section=self.section(1),
+            title=tr("thousands.sed: readable numbers"),
+            hash="a2e7d4b19f0c6538",
+            description=tr("""
+`FILE` holds statistics such as `/srv/build/stats.txt`. In every number (every run of **four digits or
+more**, whatever is around it), put a comma every three digits from the right: `1234` gives `1,234`,
+`9876543210` gives `9,876,543,210`; numbers of three digits or less stay. A line may hold several numbers,
+at its start, at its end, between parentheses, or followed by letters (`the 1234567th request` gives
+`the 1,234,567th request`).
+""")
+            + instructor(tr("""
+**Solution.** One comma per substitution, the rightmost group of three digits of a number first: a digit,
+three digits, then the end of the line or a character that is no digit; the loop repeats until no comma
+can be added (a single `s///g` adds one comma per number):
+
+```
+{program}```
+""").format(program=sol("thousands"))),
+        )
+        element("thousands", part2, tr("thousands.sed: a substitution repeated with t"))
+
+        # =====================================================================
+        # Part 3: sed in scripts (ops)
+        # =====================================================================
+        part3 = self.add_grade_part(no_tr("part3"), tr("Part 3 - sed in scripts"))
+        self.question_dummy(
+            section=self.section(0),
+            title=tr("sed in scripts (on ops)"),
+            hash="6c0a9f3e2b8d1475",
+            description=tr("""
+Sections @@ref:files@@ and @@ref:scripts@@. `ops` deploys the sites: it fills templates and sorts the logs
+of the application.
+""")
+            + instructor(tr("""
+**For the instructor.** The hidden inputs of `ops`: two pairs of variables and templates (`render`), two
+logs (`split`: every level, then no WARN line).
+""")),
+        )
+        self.question_dummy(
+            section=self.section(1),
+            title=tr("render: fill a template"),
+            hash="d9b1e6f4a03c7582",
+            description=tr("""
+Write the shell script **`/usr/local/bin/render`**, a command run as `render VARS TEMPLATE`:
+
+- `VARS` is a file of variables such as `/srv/deploy/vars.env`: lines `NAME=value` (the name made of
+  capitals, digits and `_`; the value is everything after the first `=`), comment lines starting with
+  `#`, empty lines;
+- `TEMPLATE` is a file such as `/srv/deploy/site.conf.tmpl`, where `{{NAME}}` stands for the value of
+  the variable `NAME`.
+
+`render` prints the template with each `{{NAME}}` of a variable of `VARS` replaced by its value. A
+`{{NAME}}` that is no variable of `VARS` stays as it is, and so do `{{ NAME }}` (with blanks) and a
+name between single braces. The values hold characters that are special in a replacement of `s` (`/`, `&`, `\\`), and
+`|`, `=` and spaces; a name may be the start of another name (`HOST` and `HOSTNAME`).
+
+Do it with sed: a first sed writes, from `VARS`, one `s` command per variable, and a second sed runs these
+commands on the template. The script starts with `#!/bin/sh` and is executable: the evaluation runs it as
+`sh /usr/local/bin/render` on two pairs of files, then as `render` (by its name) on the first pair.
+""")
+            + instructor(tr("""
+**Solution.** The first sed escapes `\\`, `/` and `&` (the set `[\\/&]`), then turns each line
+`NAME=value` into `s/{{{{NAME}}}}/value/g`; the second one reads that script on its standard input (`-f -`).
+Write it with `chmod 755 /usr/local/bin/render`:
+
+```
+{program}```
+""").format(program=sol("render"))),
+        )
+        element("render", part3, tr("render: a sed script written by sed"))
+        self.add_grade_element(title=no_tr("render_by_name"), max_grade=BY_NAME_POINTS, grade_part=part3,
+                               grade=BY_NAME_POINTS * cases_passed(runs["ops"], [by_name]),
+                               description=tr("render run by its name (#!/bin/sh and the execute bit)"))
+        self.question_dummy(
+            section=self.section(1),
+            title=tr("split.sed: one file per level"),
+            hash="4e8f2a6d0b9c1357",
+            description=tr("""
+Command: `sed -n -f /root/sed/split.sed FILE`, `FILE` an application log such as `/var/log/app/app.log`:
+lines `DATE TIME LEVEL message`.
+
+Write the lines whose level (the third field) is `ERROR` into the file `errors.log`, and those whose level
+is `WARN` into `warnings.log`, both in the **current directory**, in the order of the log; print nothing.
+Both files must exist afterwards, even when no line goes into one of them (one file of the evaluation has
+no WARN line). Messages of other levels may hold the words ERROR and WARN.
+
+The evaluation runs the script in its work directory, then prints the two files.
+""")
+            + instructor(tr("""
+**Solution.** Two `w` commands with an address on the third field; sed creates both files when it
+starts, before reading the first line, so `warnings.log` exists even when it stays empty:
+
+```
+{program}```
+""").format(program=sol("split"))),
+        )
+        element("split", part3, tr("split.sed: w into two files"))
+
+        # =====================================================================
+        # Bonus (ops)
+        # =====================================================================
+        bonus = self.add_grade_part(no_tr("bonus"), tr("Bonus - Sliding windows"))
+        self.question_dummy(
+            section=self.section(0),
+            title=tr("Bonus: sliding windows (on ops)"),
+            hash="8a3c5e1f7b0d2946",
+            description=tr("""
+Two more scripts on `ops`, run as `sed -f /root/sed/NAME.sed FILE`.
+
+1. `uniq.sed`, on a list such as `/srv/deploy/inventory.txt`: print it without the lines that are
+   identical to the line **just before** them, as the command `uniq` does (a line that comes back later,
+   not next to itself, is printed again; two empty lines in a row are identical lines too).
+2. `paragraphs.sed`, on a text such as `/srv/deploy/NOTES.txt`, made of **paragraphs** (runs of lines that
+   are not empty) separated by one or more empty lines: print the paragraphs that hold the text `{topic}`,
+   each **preceded by one empty line**, and nothing else. In the files of the evaluation, `{topic}` is in
+   the first paragraph, or in the last one, which ends the file without an empty line after it; one file
+   starts with empty lines.
+""").format(topic=d.topic)
+            + instructor(tr("""
+**Solution.** `uniq.sed`: a window of two lines, the first one printed only when the second one is not the
+same (the back-reference `\\1` in the regex):
+
+```
+{uniq}```
+
+`paragraphs.sed`: the lines of a paragraph gathered in the hold space (`H`, which puts a newline before
+each, hence the empty line printed first); at the empty line that ends it, or at the last line, the
+paragraph comes back (`x`) and is deleted unless it holds the word:
+
+```
+{paragraphs}```
+""").format(uniq=sol("uniq"), paragraphs=sol("paragraphs"))),
+        )
+        element("uniq", bonus, tr("uniq.sed: $!N, a back-reference, P and D"))
+        element("paragraphs", bonus, tr("paragraphs.sed: paragraphs gathered with H"))
+
+
+_TRANSLATIONS = {}

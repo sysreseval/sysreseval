@@ -6,7 +6,9 @@ computes from the same inputs.  A copied output never passes, and a program writ
 machine fails the edge cases the question announces.
 
 - :class:`ProgramCase`: one run (a shell command in the work directory, the expected output, any order or not,
-  the expected exit status);
+  the expected exit status); an **exact** case (sed: the whole text transformed) is compared as printed, its empty
+  lines and the blanks at the end of its lines included: its output is followed by :data:`EXACT_END`, so that the
+  lines read back keep a trailing empty line;
 - :func:`check_cmd`: one shell command that writes the input files into a new temporary directory of the
   machine (base64 on one line: a test command must hold no newline and no ``@@@``), runs every case there with a
   timeout, a size limit and its standard input, prints each output behind markers and removes the directory;
@@ -36,6 +38,7 @@ _KEY_RE = re.compile(r"[A-Za-z0-9_.:-]+")
 _NAME_RE = re.compile(r"[A-Za-z0-9_][A-Za-z0-9_.+-]*")
 _PATH_RE = re.compile(r"[A-Za-z0-9_][A-Za-z0-9_.+-]*(/[A-Za-z0-9_][A-Za-z0-9_.+-]*)*")
 ERR_SUFFIX = ".err"
+EXACT_END = "[end of output]"  # printed after the output of an exact case (no newline of its own before it)
 
 
 @dataclass(frozen=True)
@@ -47,6 +50,7 @@ class ProgramCase:
     ordered: bool = True           # False: the lines may come in any order
     status: Optional[int] = 0      # the expected exit status (None: any)
     stdin: Optional[str] = None    # a file of the work directory read as standard input (else /dev/null)
+    exact: bool = False            # compared as printed: empty lines and blanks at the end of a line count
 
 
 @dataclass(frozen=True)
@@ -81,12 +85,13 @@ def write_file_cmd(name: str, text: str) -> str:
 
 def run_cmd(case: ProgramCase, timeout: int = DEFAULT_TIMEOUT, output_limit: int = DEFAULT_OUTPUT_LIMIT) -> str:
     """The shell command of one case, run from the work directory: its standard output limited to
-    *output_limit* bytes, its error output kept in ``.<key>.err``, its exit status (124: timeout) as the status
-    of the command."""
+    *output_limit* bytes (an exact case: followed by :data:`EXACT_END`), its error output kept in
+    ``.<key>.err``, its exit status (124: timeout) as the status of the command."""
     key = _check_key(case.key)
     stdin = _check_name(case.stdin) if case.stdin else "/dev/null"
+    end = f"; printf '%s\\n' '{EXACT_END}'" if case.exact else ""
     return (f"ulimit -f {FILE_SIZE_LIMIT}; timeout {int(timeout)} {case.command} < {stdin} > .{key}.out "
-            f"2> .{key}.err; s=$?; head -c {int(output_limit)} .{key}.out; exit $s")
+            f"2> .{key}.err; s=$?; head -c {int(output_limit)} .{key}.out{end}; exit $s")
 
 
 def check_cmd(files: Mapping[str, str], cases: Sequence[ProgramCase], timeout: int = DEFAULT_TIMEOUT,
@@ -123,7 +128,21 @@ def normalize(text: Optional[str]) -> List[str]:
     return [line.rstrip() for line in (text or "").splitlines() if line.strip()]
 
 
-def same_output(actual: Optional[str], expected: str, ordered: bool = True) -> bool:
+def exact_text(out: Optional[str]) -> Optional[str]:
+    """The output of an exact case as it was printed, from its :class:`Run` ``out`` (``None`` when the mark of
+    its end is missing: the check was cut short)."""
+    if out is None or not out.endswith(EXACT_END):
+        return None
+    return out[:-len(EXACT_END)]
+
+
+def same_output(actual: Optional[str], expected: str, ordered: bool = True, exact: bool = False) -> bool:
+    """*actual* is what the program printed.  By default the lines are compared without the blanks at their
+    end and without the empty lines (in any order when not *ordered*); *exact*: the text as it is, only a
+    missing newline at the very end tolerated."""
+    if exact:
+        return actual is not None and (actual == expected
+                                       or (not actual.endswith("\n") and actual + "\n" == expected))
     got, want = normalize(actual), normalize(expected)
     if not ordered:
         got, want = sorted(got), sorted(want)
@@ -137,7 +156,8 @@ def case_ok(runs: Mapping[str, Run], case: ProgramCase) -> bool:
         return False
     if case.status is not None and run.status != case.status:
         return False
-    return same_output(run.out, case.expected, case.ordered)
+    actual = exact_text(run.out) if case.exact else run.out
+    return same_output(actual, case.expected, case.ordered, case.exact)
 
 
 def cases_passed(runs: Mapping[str, Run], cases: Sequence[ProgramCase]) -> int:
@@ -159,19 +179,20 @@ class CheckEntry:
     expected: str                  # the file of the expected output
     ordered: bool = True
     status: int = 0
+    exact: bool = False            # compared as printed (empty lines and blanks at the end of a line count)
 
 
 _CHECK_SCRIPT = r'''#!/bin/sh
 # {command_name} [NAME...]: run your programs of this machine on its sample data and compare what they
 # print with the expected output written beside them ({expected_dir}).
 # The evaluation runs them on other data of the same format, with the cases each question names.
-# Blanks at the end of a line and empty lines are ignored; "any order" outputs are compared sorted.
+# {comparison}
 tmp=$(mktemp -d) || exit 2
 trap 'rm -rf "$tmp"' EXIT
 failed=0
 wanted=" $* "
 check() {{
-    name=$1 program=$2 expected=$3 sorted=$4 status=$5
+    name=$1 program=$2 expected=$3 compare=$4 status=$5
     shift 5
     case "$wanted" in "  "|*" $name "*) ;; *) return ;; esac
     if [ ! -f "$program" ]; then
@@ -181,9 +202,14 @@ check() {{
     fi
     (cd / && "$@") < /dev/null > "$tmp/out" 2> "$tmp/err"
     got=$?
-    sed 's/[[:space:]]*$//; /^$/d' "$tmp/out" > "$tmp/yours"
-    sed 's/[[:space:]]*$//; /^$/d' "$expected" > "$tmp/expected"
-    if [ "$sorted" = yes ]; then
+    if [ "$compare" = exact ]; then
+        cp "$tmp/out" "$tmp/yours"
+        cp "$expected" "$tmp/expected"
+    else
+        sed 's/[[:space:]]*$//; /^$/d' "$tmp/out" > "$tmp/yours"
+        sed 's/[[:space:]]*$//; /^$/d' "$expected" > "$tmp/expected"
+    fi
+    if [ "$compare" = yes ]; then
         LC_ALL=C sort -o "$tmp/yours" "$tmp/yours"
         LC_ALL=C sort -o "$tmp/expected" "$tmp/expected"
     fi
@@ -213,13 +239,22 @@ exit $failed
 def check_script(entries: Sequence[CheckEntry], command_name: str = "awk-check",
                  expected_dir: str = "/root/awk/expected") -> str:
     """The text of the self-check command of a machine (POSIX sh).  With no argument it checks every entry,
-    else the names given; it exits 1 when one is missing or different."""
+    else the names given; it exits 1 when one is missing or different.  An exact entry is compared as it is
+    printed (a missing newline at the very end counts there, as ``cmp`` sees it)."""
     names = [e.name for e in entries]
     if len(set(names)) != len(names) or not all(_NAME_RE.fullmatch(n) for n in names):
         raise ValueError(f"bad names {names!r}")
     lines = []
     for e in entries:
+        compare = "exact" if e.exact else "no" if e.ordered else "yes"  # no / yes: sorted (the first form)
         lines.append("check " + " ".join(shlex.quote(x) for x in (
-            e.name, e.program, e.expected, "no" if e.ordered else "yes", str(int(e.status)))) + " " + e.command)
+            e.name, e.program, e.expected, compare, str(int(e.status)))) + " " + e.command)
+    exact = [e.name for e in entries if e.exact]
+    if exact and len(exact) == len(entries):
+        comparison = "The outputs are compared as they are: empty lines and blanks at the end of a line count."
+    else:
+        comparison = 'Blanks at the end of a line and empty lines are ignored; "any order" outputs are compared sorted.'
+        if exact:
+            comparison += "\n# Compared as they are (empty lines and blanks count): " + " ".join(exact) + "."
     return _CHECK_SCRIPT.format(command_name=command_name, expected_dir=expected_dir, checks="\n".join(lines),
-                                names=" ".join(names))
+                                names=" ".join(names), comparison=comparison)

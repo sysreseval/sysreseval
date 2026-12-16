@@ -1,0 +1,1475 @@
+"""sed 2: substitutions and in-place editing.
+
+The second of three labs on sed (``sed1.py``: addresses and commands; ``sed3.py``: hold space, multi-line and
+scripts). The students write sed scripts on three machines on the Debian 13 base image (GNU sed 4.9), each
+machine holding the data of one part where it would live on a real server:
+
+- ``app`` (part 1, the ``s`` command: groups, ``g``, the number flag, back-references in the regex):
+  ``/var/log/app/billing.log``, ``/var/log/app/auth.log`` and ``/srv/export/customers.csv``:
+  ``iso-dates.sed``, ``mask.sed``, ``nth.sed``;
+- ``web`` (part 2, regular expressions: whole words, ``\\U``, greedy matching, the ``p`` flag):
+  ``/srv/www/intranet/index.html``, ``/etc/app/settings.conf`` and ``/var/log/nginx/access.log``:
+  ``domain.sed``, ``env.sed``, ``requests.sed``;
+- ``gateway`` (part 3, editing files in place with ``-i``; and the bonus, changing case): the configuration it
+  deploys, in ``/srv/config`` (``sshd_config``, ``hosts``, ``sites/*.conf``), and ``/srv/www/titles.txt``:
+  ``sshd.sed``, ``hosts.sed``, ``sites.sed``; bonus ``slug.sed``, ``title-case.sed``.
+
+The scripts go in ``/root/sed`` of their machine. ``sed-check`` (``/usr/local/bin``, written by ``initial``)
+runs them on the data of the machine (the scripts of part 3 on copies) and compares their output with the
+expected one, written in ``/root/sed/expected``.
+
+Grading: the data of the machines are never graded. At each evaluation one test per machine writes **hidden
+inputs** of the same formats (two per script, drawn from ``Data.seed``, with the edge cases each question
+names) into a temporary directory (``lib/program_check.py``), runs every script on both with the command line
+of its question and a timeout, and compares the output, exactly, with a Python reference of the lab. The
+scripts of part 3 run with ``sed -i``, and the file is printed afterwards; ``sshd.sed`` and ``hosts.sed`` run
+twice in a row on their second input (the second run must change nothing); ``sites.sed`` runs with
+``-i.bak`` on a directory of files, all of them printed afterwards, the backups included. A script gets its
+points when both outputs are right, half when one is. Values drawn per instance: the field of ``nth.sed``, the
+two domains of ``domain.sed``, the SSH port, the host and its address of ``hosts.sed``, the port of
+``sites.sed``.
+
+Points: part 1 = 10, part 2 = 10, part 3 = 10, bonus 4 (30 + 4). The states ``solve_part1`` to ``solve_part3``,
+``solve_bonus`` and ``final`` write the reference scripts, shown to the instructor at the end of each question.
+"""
+
+import random
+import re
+from dataclasses import dataclass
+from datetime import date, datetime, timedelta
+from ipaddress import IPv4Network
+from typing import Callable, Dict, List
+
+from SRE.lib_sre import Data0, NetScheme0, Grade0, sre_state, make_tr, no_tr, instructor, info_subtitle, info_toc
+from SRE.params import sre_docker_image
+from ips import random_ipv4networks, random_ipv4s
+from net_config import set_net_config_entry, set_ip_forward
+from program_check import CheckEntry, ProgramCase, cases_passed, check_cmd, check_script, parse_runs
+
+default_language = "en"
+tr = make_tr(default_language)
+
+title = tr("sed 2: substitutions and in-place editing")
+allow_self_grade = True
+no_mark_on_self_grade = True
+delay_between_self_grade = 30
+eval_interval_without_exam_mode = 300
+eval_before_exit = True
+
+IMAGE = sre_docker_image("base13")
+MACHINES = ("app", "web", "gateway")
+SED_DIR = "/root/sed"
+EXPECTED_DIR = f"{SED_DIR}/expected"
+CHECK = "/usr/local/bin/sed-check"
+HOSTS = "/etc/hosts"
+BILLING_LOG = "/var/log/app/billing.log"
+AUTH_LOG = "/var/log/app/auth.log"
+CUSTOMERS = "/srv/export/customers.csv"
+INDEX = "/srv/www/intranet/index.html"
+SETTINGS = "/etc/app/settings.conf"
+ACCESS_LOG = "/var/log/nginx/access.log"
+CONFIG_DIR = "/srv/config"
+SSHD_CONFIG = f"{CONFIG_DIR}/sshd_config"
+CONFIG_HOSTS = f"{CONFIG_DIR}/hosts"
+SITES_DIR = f"{CONFIG_DIR}/sites"
+TITLES = "/srv/www/titles.txt"
+CHECK_TIMEOUT = 120  # one test per machine: every script twice, 5 s at most each
+
+SITES_MARK = "# port changed by sed"
+
+WORDS = ("amber", "anchor", "aspen", "basalt", "beacon", "birch", "canyon", "cedar", "comet", "coral", "delta",
+         "ember", "falcon", "fjord", "garnet", "glacier", "harbor", "heron", "indigo", "jasper", "juniper",
+         "kestrel", "lagoon", "lantern", "maple", "marble", "meadow", "nebula", "nimbus", "orchid", "pebble",
+         "quartz", "raven", "ridge", "saffron", "sequoia", "sierra", "spruce", "summit", "thistle", "tundra",
+         "walnut", "willow", "yarrow", "zephyr")
+NAMES = ("alice", "bob", "carol", "dave", "erin", "frank", "grace", "heidi", "ivan", "judy", "mallory", "oscar",
+         "peggy", "trent", "victor", "walter", "wendy", "yann")
+HOST_KINDS = ("nas", "files", "print", "backup", "mirror", "ldap", "vpn", "proxy")
+
+
+def _rnd(d, salt: str) -> random.Random:
+    return random.Random(f"{d.seed}:{salt}")
+
+
+def _date(rnd) -> date:
+    return date(2025, 1, 1) + timedelta(days=rnd.randint(0, 700))
+
+
+def _dmy(day: date) -> str:
+    return f"{day:%d/%m/%Y}"
+
+
+# ---------------------------------------------------------------------------
+# part 1: the application server
+# ---------------------------------------------------------------------------
+
+
+def billing_text(rnd, count: int) -> str:
+    """A billing log whose lines hold dates DD/MM/YYYY: two adjacent dates separated by a comma, dates at the
+    start and at the end of a line, several on a line, and things that are no date: a longer number
+    (123/45/67890, 12/03/20261), a date glued to a letter (x12/03/2026), a date of one-digit day and month."""
+    lines = []
+    for n in range(count):
+        a, b = _date(rnd), _date(rnd)
+        invoice = rnd.randint(1000, 9999)
+        lines.append(rnd.choice((
+            f"invoice {invoice} issued {_dmy(a)} for {rnd.choice(NAMES)}, due {_dmy(b)}",
+            f"{_dmy(a)} payment of invoice {invoice} received",
+            f"reminder sent for invoice {invoice} (due {_dmy(a)})",
+            f"invoice {invoice} cancelled",
+        )))
+    a, b, c = _date(rnd), _date(rnd), _date(rnd)
+    specials = [f"billing period {_dmy(a)},{_dmy(b)} closed",
+                f"export {rnd.randint(10, 99)}/{rnd.randint(10, 99)}/{rnd.randint(10000, 99999)} done "
+                f"on {_dmy(c)}",
+                f"batch x{_dmy(a)} and {_dmy(b)}{rnd.randint(0, 9)} skipped",
+                f"legacy date {a.day % 9 + 1}/{a.month % 9 + 1}/{a.year} kept",
+                f"{_dmy(b)} report generated, next report {_dmy(c)}"]
+    for line in specials:
+        lines.insert(rnd.randint(0, len(lines)), line)
+    return "\n".join(lines) + "\n"
+
+
+def hidden_billing(d, i: int) -> str:
+    return billing_text(_rnd(d, f"hidden:billing:{i}"), 4 if i == 1 else 6)
+
+
+_DATE_RE = re.compile(r"(?<![A-Za-z0-9_])([0-9]{2})/([0-9]{2})/([0-9]{4})(?![A-Za-z0-9_])")
+
+
+def ref_iso_dates(text: str, d=None) -> str:
+    return _DATE_RE.sub(r"\3-\2-\1", text)
+
+
+def _secret(rnd) -> str:
+    return "".join(rnd.choice("abcdefghkmnpqrstuvwxyzABCDEFGH23456789!&=%") for _ in range(rnd.randint(6, 12)))
+
+
+def _card(rnd, sep: str) -> str:
+    return sep.join(f"{rnd.randint(1000, 9999)}" for _ in range(4))
+
+
+def auth_text(rnd, count: int) -> str:
+    """An application log with secrets: password=VALUE (two on a line, an empty value, a value with & and =),
+    keys that only end with password (mypassword=, old_password=), card numbers in groups of four separated
+    by dashes or by spaces (two on a line), and numbers that are no card number (mixed separators, a group of
+    five digits)."""
+    t = datetime(2026, 1, 1) + timedelta(days=rnd.randint(0, 330))
+    lines = []
+
+    def stamp():
+        nonlocal t
+        t += timedelta(seconds=rnd.randint(5, 900))
+        return f"{t:%Y-%m-%dT%H:%M:%S}"
+
+    for _ in range(count):
+        lines.append(rnd.choice((
+            f"{stamp()} login user={rnd.choice(NAMES)} password={_secret(rnd)} from 198.51.100.{rnd.randint(2, 254)}",
+            f"{stamp()} order {rnd.randint(10000, 99999)} paid with card {_card(rnd, rnd.choice('- '))} ok",
+            f"{stamp()} logout user={rnd.choice(NAMES)}",
+        )))
+    specials = [
+        f"{stamp()} reset user={rnd.choice(NAMES)} password={_secret(rnd)} password={_secret(rnd)}",
+        f"{stamp()} login user={rnd.choice(NAMES)} password= refused",
+        f"{stamp()} config mypassword={_secret(rnd)} old_password={_secret(rnd)}",
+        f"{stamp()} cards {_card(rnd, '-')} and {_card(rnd, ' ')} merged",
+        f"{stamp()} reference {rnd.randint(1000, 9999)}-{rnd.randint(1000, 9999)} {rnd.randint(1000, 9999)}-"
+        f"{rnd.randint(1000, 9999)} kept",
+        f"{stamp()} ticket {rnd.randint(10000, 99999)}-{_card(rnd, '-')[5:]} kept",
+        f"{stamp()} api key reset password=a&b={rnd.randint(1, 9)}x",
+    ]
+    for line in specials:
+        lines.insert(rnd.randint(0, len(lines)), line)
+    lines.sort()  # by time
+    return "\n".join(lines) + "\n"
+
+
+def hidden_auth(d, i: int) -> str:
+    return auth_text(_rnd(d, f"hidden:auth:{i}"), 4 if i == 1 else 6)
+
+
+_PASSWORD_RE = re.compile(r"(?<![A-Za-z0-9_])password=[^ \t]*")
+_CARD_RE = re.compile(r"(?<![A-Za-z0-9_])[0-9]{4}([- ])[0-9]{4}\1[0-9]{4}\1([0-9]{4})(?![A-Za-z0-9_])")
+
+
+def ref_mask(text: str, d=None) -> str:
+    out = []
+    for line in text.splitlines():  # as sed: one line at a time
+        line = _PASSWORD_RE.sub("password=********", line)
+        out.append(_CARD_RE.sub(lambda m: "XXXX{0}XXXX{0}XXXX{0}{1}".format(m.group(1), m.group(2)), line))
+    return "".join(line + "\n" for line in out)
+
+
+CSV_HEADER = "id,name,email,phone,city,plan"
+
+
+def customers_text(rnd, d, count: int) -> str:
+    """A CSV export without quotes: empty fields, among them the field N itself and the fields before it."""
+    rows = [CSV_HEADER]
+    for k in range(count):
+        name = rnd.choice(NAMES)
+        rows.append(",".join([str(rnd.randint(100, 999)), name.title(), f"{name}@{rnd.choice(WORDS)}.example.net",
+                              f"+33 1 {rnd.randint(10, 99)} {rnd.randint(10, 99)} {rnd.randint(10, 99)}",
+                              rnd.choice(("Paris", "Lyon", "Lille", "Nantes", "Brest")),
+                              rnd.choice(("basic", "pro", "team"))]))
+    special = rows[1].split(",")
+    special[d.field - 1] = ""
+    rows.insert(2, ",".join(special))
+    special = rows[3].split(",")
+    for k in range(d.field - 1):  # the fields before the field N, the first one included
+        special[k] = ""
+    rows.insert(4, ",".join(special))
+    return "\n".join(rows) + "\n"
+
+
+def hidden_customers(d, i: int) -> str:
+    return customers_text(_rnd(d, f"hidden:customers:{i}"), d, 4 if i == 1 else 6)
+
+
+def ref_nth(text: str, d) -> str:
+    lines = text.splitlines()
+    out = [lines[0]]
+    for line in lines[1:]:
+        fields = line.split(",")
+        fields[d.field - 1] = "REDACTED"
+        out.append(",".join(fields))
+    return "\n".join(out) + "\n"
+
+
+# ---------------------------------------------------------------------------
+# part 2: the web server
+# ---------------------------------------------------------------------------
+
+
+def index_text(rnd, d, count: int) -> str:
+    """A page and its links: the old domain in host names, mail addresses and URLs, and names that only look
+    like it: the dots taken as any character (OLDxcom), another name ending with it (myOLD), a name followed by
+    more letters (OLD + "munity"), the old domain in capitals."""
+    old, word = d.old_domain, d.old_domain.split(".")[0]
+    lines = ["<!DOCTYPE html>", "<html><head><title>Intranet</title></head><body>", "<ul>"]
+    for _ in range(count):
+        lines.append(rnd.choice((
+            f'<li><a href="https://www.{old}/{rnd.choice(WORDS)}">{rnd.choice(WORDS)}</a></li>',
+            f'<li>Mail: <a href="mailto:{rnd.choice(NAMES)}@{old}">{rnd.choice(NAMES)}</a></li>',
+            f'<li><a href="https://{rnd.choice(("wiki", "git", "docs"))}.{old}/">tools</a></li>',
+        )))
+    specials = [
+        f"<li>Both sites: https://{old}/ and https://files.{old}/ (old links)</li>",
+        f"<li>Partner: https://my{old}/ and https://{word}x{old[len(word) + 1:].replace('.', 'x', 1)}/</li>",
+        f"<li>Community: https://{old}munity.net/</li>",
+        f"<li>Written in capitals: {old.upper()}</li>",
+        f"<li>Archive: ftp://archive.{old}:2121/{rnd.choice(WORDS)}.tar.gz</li>",
+    ]
+    for line in specials:
+        lines.insert(rnd.randint(3, len(lines)), line)
+    return "\n".join(lines + ["</ul>", "</body></html>"]) + "\n"
+
+
+def hidden_index(d, i: int) -> str:
+    return index_text(_rnd(d, f"hidden:index:{i}"), d, 4 if i == 1 else 6)
+
+
+def ref_domain(text: str, d) -> str:
+    pattern = re.compile(r"(?<![A-Za-z0-9_])" + re.escape(d.old_domain) + r"(?![A-Za-z0-9_])")
+    return pattern.sub(d.new_domain, text)
+
+
+SETTING_KEYS = ("db_host", "db_port", "db2_host", "cache_ttl", "motd", "api_url", "log_level", "data_dir",
+                "admin_email", "max_upload_mb", "session_secret", "smtp_relay")
+
+
+def settings_text(rnd, count: int) -> str:
+    """A flat configuration: settings name = value with or without blanks around =, values holding = (URL
+    parameters) and spaces, comment lines (# and ;), empty lines and lines of blanks."""
+    keys = rnd.sample(SETTING_KEYS, count)
+    lines = ["# settings of the application", ""]
+    for n, key in enumerate(keys):
+        value = rnd.choice((str(rnd.randint(2, 9000)), f"{rnd.choice(WORDS)}.example.net",
+                            f"/var/lib/{rnd.choice(WORDS)}"))
+        lines.append(f"{key} = {value}" if n % 3 else f"{key}={value}")
+    specials = [f"api_query = https://api.example.net/v1?key={rnd.randint(100, 999)}&mode=full",
+                f"banner = Welcome to {rnd.choice(WORDS)}, have a nice day", "; legacy settings", "   ",
+                f"#{rnd.choice(SETTING_KEYS)} = {rnd.randint(1, 9)}"]
+    for line in specials:
+        lines.insert(rnd.randint(2, len(lines)), line)
+    return "\n".join(lines) + "\n"
+
+
+def hidden_settings(d, i: int) -> str:
+    return settings_text(_rnd(d, f"hidden:settings:{i}"), 5 if i == 1 else 7)
+
+
+_SETTING_RE = re.compile(r"([a-z][a-z0-9_]*)[ \t]*=[ \t]*(.*)")
+
+
+def ref_env(text: str, d=None) -> str:
+    out = []
+    for line in text.splitlines():
+        stripped = line.lstrip(" \t")
+        if not stripped or stripped.startswith(("#", ";")):
+            continue
+        m = _SETTING_RE.fullmatch(line)
+        out.append(f'{m.group(1).upper()}="{m.group(2)}"' if m else line)
+    return "".join(x + "\n" for x in out)
+
+
+MONTHS = ("Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec")
+PATHS = ("/", "/index.html", "/news/", "/api/items?page=2&size=50", "/login", "/static/app.js", "/robots.txt",
+         "/search?q=sed+awk", "/admin/", "/feed.xml")
+AGENTS = ('"Mozilla/5.0 (X11; Linux x86_64; rv:140.0) Gecko/20100101 Firefox/140.0"', '"curl/8.14.1"',
+          '"Wget/1.25.0"')
+
+
+def access_text(rnd, count: int) -> str:
+    """An access log of nginx: requests of several methods, paths with query strings, and lines without a
+    request of the form METHOD PATH HTTP/x (a "-" request, a request without version, binary garbage)."""
+    t = datetime(2026, 1, 1) + timedelta(days=rnd.randint(0, 330))
+    lines = []
+
+    def line(request: str, status: int) -> str:
+        nonlocal t
+        t += timedelta(seconds=rnd.randint(1, 300))
+        stamp = f"{t:%d}/{MONTHS[t.month - 1]}/{t:%Y}:{t:%H:%M:%S} +0000"
+        return (f'198.51.100.{rnd.randint(2, 254)} - {rnd.choice(("-", rnd.choice(NAMES)))} [{stamp}] '
+                f'"{request}" {status} {rnd.randint(0, 9000)} "-" {rnd.choice(AGENTS)}')
+
+    for _ in range(count):
+        method = rnd.choice(("GET", "GET", "GET", "POST", "HEAD", "PUT", "DELETE"))
+        lines.append(line(f"{method} {rnd.choice(PATHS)} HTTP/{rnd.choice(('1.1', '1.0', '2.0'))}",
+                          rnd.choice((200, 200, 301, 304, 404, 500))))
+    specials = [line("-", 400), line("GET /index.html", 200), line("\\x16\\x03\\x01\\x02\\x00\\x01", 400)]
+    for s in specials:
+        lines.insert(rnd.randint(0, len(lines)), s)
+    return "\n".join(lines) + "\n"
+
+
+def hidden_access(d, i: int) -> str:
+    return access_text(_rnd(d, f"hidden:access:{i}"), 6 if i == 1 else 8)
+
+
+_REQUEST_RE = re.compile(r'[^ ]+ [^ ]+ [^ ]+ \[[^\]]+\] "([A-Z]+) ([^ ]+) HTTP/[0-9.]+" ([0-9]{3}) .*')
+
+
+def ref_requests(text: str, d=None) -> str:
+    out = []
+    for line in text.splitlines():
+        m = _REQUEST_RE.fullmatch(line)
+        if m:
+            out.append(f"{m.group(1)} {m.group(2)} {m.group(3)}\n")
+    return "".join(out)
+
+
+# ---------------------------------------------------------------------------
+# part 3 and bonus: the configuration the gateway deploys
+# ---------------------------------------------------------------------------
+
+SSHD_HEAD = ("# This is the sshd server system-wide configuration file.  See", "# sshd_config(5) for more information.",
+             "", "Include /etc/ssh/sshd_config.d/*.conf", "")
+SSHD_COMMENTED = ("#AddressFamily any", "#ListenAddress 0.0.0.0", "#SyslogFacility AUTH", "#LogLevel INFO", "",
+                  "# Authentication:", "", "#LoginGraceTime 2m", "#StrictModes yes", "#MaxAuthTries 6",
+                  "#PubkeyAuthentication yes", "#PermitEmptyPasswords no", "KbdInteractiveAuthentication no",
+                  "UsePAM yes", "#AllowAgentForwarding yes", "#AllowTcpForwarding yes", "#GatewayPorts no",
+                  "X11Forwarding yes", "PrintMotd no", "AcceptEnv LANG LC_*",
+                  "Subsystem\tsftp\t/usr/lib/openssh/sftp-server")
+
+
+def sshd_text(rnd, d, variant: int) -> str:
+    """An sshd_config. Variant 1: the Debian defaults, commented (#Port 22, #PermitRootLogin
+    prohibit-password, #PasswordAuthentication yes), an active permitrootlogin in lower case, then a Match block
+    that sets PasswordAuthentication yes. Variant 2: Port 22 active after its commented default, "# Port"
+    with a blank after #, PasswordAuthentication yes active, two Match blocks, a commented #Match line."""
+    lines = list(SSHD_HEAD)
+    body = list(SSHD_COMMENTED)
+    if variant == 1:
+        settings = ["#Port 22", "#PermitRootLogin prohibit-password", "#PasswordAuthentication yes",
+                    f"permitrootlogin {rnd.choice(('yes', 'without-password'))}"]
+    else:
+        settings = ["#Port 22", "Port 22", "# PermitRootLogin yes", "\tPermitRootLogin yes",
+                    "PasswordAuthentication yes", "#PasswordAuthentication no"]
+    positions = sorted(rnd.sample(range(len(body)), len(settings)))
+    for offset, (pos, line) in enumerate(zip(positions, settings)):
+        body.insert(pos + offset, line)
+    lines += body + ["", "# Example of overriding settings on a per-user basis", "#Match User anoncvs",
+                     "#\tX11Forwarding no", ""]
+    lines += [f"Match User {rnd.choice(NAMES)}", "\tPasswordAuthentication yes", "\tPermitRootLogin yes",
+              f"\tForceCommand /usr/local/bin/{rnd.choice(WORDS)}"]
+    if variant == 2:
+        lines += ["Match Address 198.51.100.0/24", "    PasswordAuthentication yes", "    Port 22"]
+    return "\n".join(lines) + "\n"
+
+
+def hidden_sshd(d, i: int) -> str:
+    return sshd_text(_rnd(d, f"hidden:sshd:{i}"), d, i)
+
+
+SSHD_SETTINGS = ("Port", "PermitRootLogin", "PasswordAuthentication")
+
+
+def ref_sshd(text: str, d) -> str:
+    out, before_match = [], True
+    values = {"Port": str(d.ssh_port), "PermitRootLogin": "no", "PasswordAuthentication": "no"}
+    for line in text.splitlines():
+        if line.lower().startswith("match"):
+            before_match = False
+        if before_match:
+            for keyword in SSHD_SETTINGS:
+                if re.match(r"[#\t ]*" + keyword + r"[\t ]", line, re.IGNORECASE):
+                    line = f"{keyword} {values[keyword]}"
+                    break
+        out.append(line)
+    return "\n".join(out) + "\n"
+
+
+def hosts_text(rnd, d, variant: int) -> str:
+    """A hosts file. The host H is the name of the last line (variant 1: a d run before the $a would lose the new
+    entry) or an alias in the middle (variant 2); a comment names it; names that start with it (H0, H-old); an
+    entry with an inline comment that names it."""
+    h = d.host
+    lines = ["127.0.0.1\tlocalhost", "::1\tlocalhost ip6-localhost ip6-loopback", "",
+             f"# {h} moved to the new rack on {_dmy(_date(rnd))}"]
+    used = rnd.sample(WORDS, 6)
+    for n, word in enumerate(used):
+        lines.append(f"198.51.100.{rnd.randint(2, 254)}\t{word}.example.net {word}")
+    lines.insert(rnd.randint(4, len(lines)), f"198.51.100.{rnd.randint(2, 254)}\t{h}0.example.net {h}0 {h}-old")
+    lines.insert(rnd.randint(4, len(lines)), f"198.51.100.{rnd.randint(2, 254)}\t{used[0]}2 # was {h}")
+    if variant == 1:
+        lines.append(f"198.51.100.{rnd.randint(2, 254)}  {h}")
+    else:
+        lines.insert(rnd.randint(5, len(lines) - 1),
+                     f"198.51.100.{rnd.randint(2, 254)}\t{h}.example.net {h}  files")
+    return "\n".join(lines) + "\n"
+
+
+def hidden_hosts(d, i: int) -> str:
+    return hosts_text(_rnd(d, f"hidden:hosts:{i}"), d, i)
+
+
+def _names_host(line: str, host: str) -> bool:
+    fields = line.split("#", 1)[0].split()
+    return host in fields[1:]
+
+
+def ref_hosts(text: str, d) -> str:
+    lines = [line for line in text.splitlines() if not _names_host(line, d.host)]
+    return "\n".join(lines + [f"{d.host_address}\t{d.host}"]) + "\n"
+
+
+def site_text(rnd, name: str, listens: List[str]) -> str:
+    lines = ["server {"] + [f"    {x}" for x in listens] + [
+        f"    server_name {name}.example.net;", f"    root /srv/www/{name};", "    location / {",
+        "        try_files $uri $uri/ =404;", "    }", "}"]
+    return "\n".join(lines) + "\n"
+
+
+def sites_files(rnd, prefix: str, count: int) -> Dict[str, str]:
+    """Site files of nginx: listen 80 in its three forms (with default_server, on [::]), and ports that are no
+    80: 8080, 443 ssl, a server_name holding 80."""
+    words = rnd.sample(WORDS, count)
+    forms = [["listen 80 default_server;", "listen [::]:80 default_server;"],
+             ["listen 80;", "listen 443 ssl;"], ["listen 8080;", "listen [::]:80;"], ["listen 80;"]]
+    files = {}
+    for n, word in enumerate(words):
+        files[f"{prefix}/{word}.conf"] = site_text(rnd, word if n else f"www{rnd.randint(1, 9)}80", forms[n % 4])
+    return files
+
+
+def hidden_sites(d, i: int) -> Dict[str, str]:
+    return sites_files(_rnd(d, f"hidden:sites:{i}"), f"sites.{i}", 3 if i == 1 else 4)
+
+
+_LISTEN_RE = re.compile(r"^([ \t]*listen[ \t]+(\[::\]:)?)80([; ])", re.MULTILINE)
+
+
+def ref_site(text: str, d) -> str:
+    return _LISTEN_RE.sub(lambda m: f"{m.group(1)}{d.listen_port}{m.group(3)}", text) + SITES_MARK + "\n"
+
+
+def ref_sites(files: Dict[str, str], d) -> str:
+    """What the grader prints after sed -i.bak: every file of the directory, sorted (the backups beside their
+    file), each after a line '== NAME'."""
+    shown = {}
+    for path, text in files.items():
+        name = path.rsplit("/", 1)[1]
+        shown[name] = ref_site(text, d)
+        shown[name + ".bak"] = text
+    return "".join(f"== {name}\n{shown[name]}" for name in sorted(shown))
+
+
+TITLE_WORDS = ("the", "of", "a", "and", "new", "backup", "server", "network", "guide", "security", "release",
+               "o'neil", "e-mail", "linux", "sed", "SED", "Awk", "DNS", "notes", "quick", "start", "tips")
+
+
+def titles_text(rnd, count: int) -> str:
+    """Titles: words in any case, an apostrophe and a dash inside words, numbers, punctuation at the start
+    and at the end, runs of blanks."""
+    lines = []
+    for n in range(count):
+        words = [rnd.choice(TITLE_WORDS) for _ in range(rnd.randint(3, 6))]
+        if n % 2:
+            words.insert(rnd.randint(0, len(words)), str(rnd.randint(1, 2030)))
+        text = rnd.choice((" ", "  ", ", ", ": ", " - ")).join(words)
+        if n == 0:
+            text = f"  {text}!"
+        elif n == 1:
+            text = f"(draft) {text}..."
+        lines.append(text)
+    return "\n".join(lines) + "\n"
+
+
+def hidden_titles(d, i: int) -> str:
+    return titles_text(_rnd(d, f"hidden:titles:{i}"), 5 if i == 1 else 7)
+
+
+def ref_slug(text: str, d=None) -> str:
+    return "".join(re.sub(r"[^A-Za-z0-9]+", "-", line).strip("-").lower() + "\n" for line in text.splitlines())
+
+
+def ref_title_case(text: str, d=None) -> str:
+    return "".join(re.sub(r"[A-Za-z]+", lambda m: m.group(0).capitalize(), line) + "\n"
+                   for line in text.splitlines())
+
+
+# ---------------------------------------------------------------------------
+# the programs
+# ---------------------------------------------------------------------------
+
+
+@dataclass(frozen=True)
+class Program:
+    name: str
+    machine: str
+    part: str
+    points: int
+    kind: str                       # the kind of data: the hidden inputs are <kind>.1 and <kind>.2
+    options: str                    # the options of sed before -f
+    sample: str                     # the data of the machine it is checked on by sed-check
+    reference: Callable[..., str]
+    in_place: bool = False
+
+    @property
+    def path(self) -> str:
+        return f"{SED_DIR}/{self.name}.sed"
+
+    @property
+    def key(self) -> str:
+        return self.name.replace("-", "_")
+
+    def command(self, file: str) -> str:
+        return f"sed {self.options}-f {self.path} {file}"
+
+
+PROGRAMS = (
+    Program("iso-dates", "app", "part1", 4, "billing", "-E ", BILLING_LOG, ref_iso_dates),
+    Program("mask", "app", "part1", 4, "auth", "-E ", AUTH_LOG, ref_mask),
+    Program("nth", "app", "part1", 2, "customers", "", CUSTOMERS, ref_nth),
+    Program("domain", "web", "part2", 4, "index", "", INDEX, ref_domain),
+    Program("env", "web", "part2", 4, "settings", "-E ", SETTINGS, ref_env),
+    Program("requests", "web", "part2", 2, "access", "-E -n ", ACCESS_LOG, ref_requests),
+    Program("sshd", "gateway", "part3", 4, "sshd", "-i ", SSHD_CONFIG, ref_sshd, in_place=True),
+    Program("hosts", "gateway", "part3", 4, "hosts", "-i ", CONFIG_HOSTS, ref_hosts, in_place=True),
+    Program("sites", "gateway", "part3", 2, "sites", "-E -i.bak ", SITES_DIR, ref_sites, in_place=True),
+    Program("slug", "gateway", "bonus", 2, "titles", "-E ", TITLES, ref_slug),
+    Program("title-case", "gateway", "bonus", 2, "titles", "-E ", TITLES, ref_title_case),
+)
+PROGRAM = {p.name: p for p in PROGRAMS}
+HIDDEN = {"billing": hidden_billing, "auth": hidden_auth, "customers": hidden_customers, "index": hidden_index,
+          "settings": hidden_settings, "access": hidden_access, "sshd": hidden_sshd, "hosts": hidden_hosts,
+          "titles": hidden_titles}
+
+# The reference scripts (the solve states write them; each question shows its own to the instructor).
+# @N@, @OLD@ (dots escaped), @NEW@, @P@, @H@, @A@ and @P2@ are replaced by the values of the instance.
+SOLUTIONS = {
+    "iso-dates": """\
+# iso-dates.sed (run with sed -E): every date DD/MM/YYYY written YYYY-MM-DD
+s#\\b([0-9]{2})/([0-9]{2})/([0-9]{4})\\b#\\3-\\2-\\1#g
+""",
+    "mask": """\
+# mask.sed (run with sed -E): the passwords and all but the last group of the card numbers masked
+s/\\bpassword=[^[:blank:]]*/password=********/g
+s/\\b[0-9]{4}([- ])[0-9]{4}\\1[0-9]{4}\\1([0-9]{4})\\b/XXXX\\1XXXX\\1XXXX\\1\\2/g
+""",
+    "nth": """\
+# nth.sed: field @N@ of every record replaced by REDACTED
+1!s/[^,]*/REDACTED/@N@
+""",
+    "domain": """\
+# domain.sed: the domain @OLD_TEXT@ renamed @NEW@
+s/\\b@OLD@\\b/@NEW@/g
+""",
+    "env": """\
+# env.sed (run with sed -E): the settings as shell variables NAME="value"
+/^[[:space:]]*([#;]|$)/d
+s/^([a-z][a-z0-9_]*)[[:space:]]*=[[:space:]]*(.*)$/\\U\\1\\E="\\2"/
+""",
+    "requests": """\
+# requests.sed (run with sed -E -n): the method, the path and the status of each request
+s/^[^ ]+ [^ ]+ [^ ]+ \\[[^]]+\\] "([A-Z]+) ([^ ]+) HTTP\\/[0-9.]+" ([0-9]{3}) .*$/\\1 \\2 \\3/p
+""",
+    "sshd": """\
+# sshd.sed (run with sed -i): three settings set, before the first Match block only
+/^Match/I,$!{
+    s/^[#[:space:]]*Port[[:space:]].*/Port @P@/I
+    s/^[#[:space:]]*PermitRootLogin[[:space:]].*/PermitRootLogin no/I
+    s/^[#[:space:]]*PasswordAuthentication[[:space:]].*/PasswordAuthentication no/I
+}
+""",
+    "hosts": """\
+# hosts.sed (run with sed -i): the entries of @H@ removed, its new entry at the end
+$a\\
+@A@\\t@H@
+/^[^#]*[[:blank:]]@H@\\([[:blank:]]\\|$\\)/d
+""",
+    "sites": """\
+# sites.sed (run with sed -E -i.bak): listen 80 becomes listen @P2@, and a mark ends each file
+s/^([[:space:]]*listen[[:space:]]+(\\[::\\]:)?)80([; ])/\\1@P2@\\3/
+$a\\
+# port changed by sed
+""",
+    "slug": """\
+# slug.sed (run with sed -E): each title as a slug
+s/[^[:alnum:]]+/-/g
+s/^-//
+s/-$//
+s/.*/\\L&/
+""",
+    "title-case": """\
+# title-case.sed (run with sed -E): each word with a capital first and lower case after
+s/[[:alpha:]]+/\\L\\u&/g
+""",
+}
+
+
+def solution(name: str, d) -> str:
+    return (SOLUTIONS[name].replace("@N@", str(d.field)).replace("@OLD_TEXT@", d.old_domain)
+            .replace("@OLD@", d.old_domain.replace(".", "\\.")).replace("@NEW@", d.new_domain)
+            .replace("@P@", str(d.ssh_port)).replace("@H@", d.host).replace("@A@", d.host_address)
+            .replace("@P2@", str(d.listen_port)))
+
+
+def hidden_files(d, machine: str) -> Dict[str, str]:
+    files: Dict[str, str] = {}
+    for kind in sorted({p.kind for p in PROGRAMS if p.machine == machine}):
+        for i in (1, 2):
+            if kind == "sites":
+                files.update(hidden_sites(d, i))
+            else:
+                files[f"{kind}.{i}"] = HIDDEN[kind](d, i)
+    return files
+
+
+def _in_place_cmd(program: Program, name: str, runs: int) -> str:
+    edits = " && ".join([f'sed {program.options}-f {program.path} "$1"'] * runs)
+    return f"sh -c '{edits} && cat \"$1\"' sh {name}"
+
+
+def _sites_cmd(program: Program, directory: str) -> str:
+    return (f"sh -c 'sed {program.options}-f {program.path} \"$1\"/*.conf && "
+            f"for f in \"$1\"/*; do echo \"== ${{f##*/}}\"; cat \"$f\"; done' sh {directory}")
+
+
+def program_cases(d, files: Dict[str, str], program: Program) -> List[ProgramCase]:
+    """The two runs of a script. Part 3: sed -i, then the file printed; the second input of sshd and hosts
+    edited twice in a row; sites: every file of the directory printed, the backups too."""
+    cases = []
+    for i in (1, 2):
+        name = f"{program.kind}.{i}"
+        if program.name == "sites":
+            command = _sites_cmd(program, name)
+            expected = ref_sites({k: v for k, v in files.items() if k.startswith(name + "/")}, d)
+        else:
+            command = _in_place_cmd(program, name, i) if program.in_place else program.command(name)
+            expected = program.reference(files[name], d)
+        cases.append(ProgramCase(key=f"{program.name}.{i}", command=command, expected=expected, exact=True))
+    return cases
+
+
+def check_command(program: Program) -> str:
+    """What sed-check runs: the script on the sample of the machine; for part 3, on a copy of it."""
+    if program.name == "sites":
+        return (f"sh -c 'd=$(mktemp -d) && cp {program.sample}/*.conf \"$d\" && "
+                f"sed {program.options}-f {program.path} \"$d\"/*.conf && "
+                f"for f in \"$d\"/*; do echo \"== ${{f##*/}}\"; cat \"$f\"; done; s=$?; rm -rf \"$d\"; exit $s'")
+    if program.in_place:
+        return (f"sh -c 't=$(mktemp) && cp {program.sample} \"$t\" && sed {program.options}-f {program.path} \"$t\" "
+                f"&& cat \"$t\"; s=$?; rm -f \"$t\"; exit $s'")
+    return program.command(program.sample)
+
+
+def check_entries(machine: str) -> List[CheckEntry]:
+    return [CheckEntry(name=p.name, program=p.path, command=check_command(p),
+                       expected=f"{EXPECTED_DIR}/{p.name}.out", exact=True)
+            for p in PROGRAMS if p.machine == machine]
+
+
+# the samples of the machines
+
+def samples(d) -> Dict[str, str]:
+    """The data files written by initial (the sites: one file each)."""
+    files = {
+        BILLING_LOG: billing_text(_rnd(d, "sample:billing"), 12),
+        AUTH_LOG: auth_text(_rnd(d, "sample:auth"), 12),
+        CUSTOMERS: customers_text(_rnd(d, "sample:customers"), d, 10),
+        INDEX: index_text(_rnd(d, "sample:index"), d, 10),
+        SETTINGS: settings_text(_rnd(d, "sample:settings"), 9),
+        ACCESS_LOG: access_text(_rnd(d, "sample:access"), 20),
+        SSHD_CONFIG: sshd_text(_rnd(d, "sample:sshd"), d, 1),
+        CONFIG_HOSTS: hosts_text(_rnd(d, "sample:hosts"), d, 1),
+        TITLES: titles_text(_rnd(d, "sample:titles"), 9),
+    }
+    files.update(sites_files(_rnd(d, "sample:sites"), SITES_DIR, 4))
+    return files
+
+
+def sample_expected(p: Program, files: Dict[str, str], d) -> str:
+    if p.name == "sites":
+        return ref_sites({k: v for k, v in files.items() if k.startswith(SITES_DIR + "/")}, d)
+    return p.reference(files[p.sample], d)
+
+
+@dataclass(slots=True)
+class Data(Data0):
+    seed: int = 0
+    field: int = 0            # part 1: the field of nth.sed
+    old_domain: str = ""      # part 2: the domain domain.sed renames ...
+    new_domain: str = ""      # ... and its new name
+    ssh_port: int = 0         # part 3: the port of sshd.sed
+    host: str = ""            # part 3: the host of hosts.sed ...
+    host_address: str = ""    # ... and its new address
+    listen_port: int = 0      # part 3: the port of sites.sed
+
+    @classmethod
+    def generate(cls):
+        d = cls()
+        d.seed = random.randint(1, 10 ** 9)
+        rnd = random.Random(d.seed)
+        d.field = rnd.randint(2, 5)
+        old, new = rnd.sample(WORDS, 2)
+        d.old_domain, d.new_domain = f"{old}.example.com", f"{new}.example.org"
+        d.ssh_port = rnd.randint(2201, 2299)
+        d.host = f"{rnd.choice(HOST_KINDS)}{rnd.randint(1, 9)}"
+        d.host_address = f"203.0.113.{rnd.randint(2, 254)}"
+        d.listen_port = rnd.randint(8081, 8099)
+        d.nets.lan = random_ipv4networks(masks=24, from_private_network=True,
+                                         exclude=[IPv4Network("10.0.0.0/16"), IPv4Network("172.17.0.0/16")])[0]
+        d.ips.app, d.ips.web, d.ips.gateway = random_ipv4s(d.nets.lan, 3)
+        return d
+
+
+# ---------------------------------------------------------------------------
+# NetScheme
+# ---------------------------------------------------------------------------
+
+
+class NetScheme(NetScheme0):
+    _machine_specs = {
+        "app": {"image": IMAGE, "color": "lightyellow"},
+        "web": {"image": IMAGE, "color": "lightblue"},
+        "gateway": {"image": IMAGE, "color": "lightgreen"},
+    }
+    _network_specs = {"lan": {"color": "lightyellow"}}
+    _topology = {"lan": {"app": 0, "web": 0, "gateway": 0}}
+
+    def __init__(self, data, running_lab_name):
+        super().__init__(data=data, running_lab_name=running_lab_name)
+        d = self.data
+        self.net_config = {m: [([getattr(d.ips, m)], [])] for m in MACHINES}
+        self.informations = (
+            no_tr("## ") + title + no_tr("\n")
+            + tr("**Contents**\n") + info_toc()
+            + info_subtitle(tr("The s command"), tag="subst")
+            + tr("""
+
+`s` (substitute) is the command sed is used for most: in the pattern space, it replaces what a regular
+expression matches.
+
+```
+s/REGEX/REPLACEMENT/FLAGS
+```
+
+Without flag, only the **first** match of each line is replaced. Like every command, `s` takes an
+address (sed 1): `/^#/!s/foo/bar/` changes the lines that are not comments.
+
+**The delimiter** is the character after `s`; any character but a newline and a backslash works. Choose
+one that is not in the text: `s|/usr/local|/opt|` is more readable than `s/\\/usr\\/local/\\/opt/`. Inside
+the regex and the replacement, the delimiter itself is written `\\/` (or `\\|`...).
+
+**The replacement** is text, with a few special sequences:
+
+| in the replacement | gives |
+|--------------------|-------|
+| `&` | the whole text matched |
+| `\\1` ... `\\9` | the text matched by the group 1 ... 9 of the regex (`\\10` is group 1 then a `0`) |
+| `\\n` | **GNU**: a newline |
+| `\\&`, `\\\\`, `\\/` | a literal `&`, backslash, delimiter |
+| `\\U`, `\\L`, `\\u`, `\\l`, `\\E` | **GNU**: change of case (section @@ref:case@@) |
+
+**The flags**:
+
+| flag | effect |
+|------|--------|
+| `g` | replace every match of the line, not only the first one |
+| `3` | replace only the 3rd match |
+| `3g` | **GNU**: replace the 3rd match and every one after it |
+| `p` | print the pattern space when a replacement was made (with `-n`: print only the changed lines) |
+| `I` | **GNU**: ignore the case in the regex |
+| `w FILE` | write the pattern space to FILE when a replacement was made |
+
+```
+sed 's/colour/color/g' notes.txt                     # every occurrence
+sed 's/,/;/2' table.csv                              # only the 2nd comma of each line
+sed -n 's/^Version: //p' control                     # what follows "Version: " on the lines that have it
+sed 's/[0-9]\\{1,\\}/<&>/g' <<< 'a1 b22'             # a<1> b<22>
+sed 's|^/home/|/srv/home/|' /etc/passwd              # another delimiter
+```
+
+An empty regex reuses the last regex sed used: `/Firefox/s//Gecko/` replaces in the lines that hold
+`Firefox`, without writing it twice.
+""")
+            + info_subtitle(tr("Groups, greed and words"), tag="regex")
+            + tr("""
+
+sed 1 used **basic** regular expressions (BRE). `sed -E` switches to **extended** ones (ERE), where the
+operators need no backslash:
+
+| BRE (`sed`) | ERE (`sed -E`) | meaning |
+|-------------|----------------|---------|
+| `\\(ab\\)` | `(ab)` | a group |
+| `\\{2,4\\}` | `{2,4}` | 2 to 4 times |
+| `\\+`, `\\?` | `+`, `?` | 1 or more times, 0 or 1 time (BRE: **GNU**) |
+| `a\\|b` | `a|b` | an alternative (BRE: **GNU**) |
+| `(`, `)`, `{`, `+`, `?`, `|` | `\\(`, `\\)`, `\\{`, `\\+`, `\\?`, `\\|` | the literal characters |
+
+In both, `\\1` ... `\\9` in the **regex** itself means "the same text as group 1 again":
+`/\\([a-z]\\)\\1/` matches a doubled letter, and `-E '([-:])[0-9]+\\1'` a number between two identical
+separators.
+
+**Leftmost, then longest.** A regex matches at the first position where it can, and there it takes as
+much as it can: in `aXbXc`, `a.*X` matches `aXbX`, not `aX`. This is why `.*` is dangerous in a
+substitution:
+
+```
+echo 'key = a=b' | sed -E 's/(.*) *= *(.*)/\\2/'     # b: the first group took "key = a"
+echo 'key = a=b' | sed -E 's/([^ =]*) *= *(.*)/\\2/' # a=b: the first group cannot cross a blank or a =
+```
+
+Write what a part may hold with a negated class (`[^,]*` for a field of a CSV, `[^"]*` inside quotes)
+rather than `.*`.
+
+**Counting fields.** `s/[^,]*/X/3` replaces the 3rd run of non-commas, that is the 3rd field of a CSV
+line, **empty fields included**: GNU sed counts the empty match between two commas, so `a,,c` with
+`s/[^,]*/X/2` gives `a,X,c`.
+
+**Whole words** (**GNU**): `\\b` is a word boundary, `\\B` its opposite, `\\<` the start and `\\>` the end
+of a word; `\\w` is a letter, a digit or `_`, `\\W` anything else; `\\s` a blank, `\\S` anything else. A
+"word" is made of letters, digits and `_`, so in `my-site.example.net`, `site` is a whole word (between `-`
+and `.`), but in `old_site` it is not:
+
+```
+sed 's/\\bcat\\b/dog/g' <<< 'cat concat cat.txt catalog'   # dog concat dog.txt catalog
+```
+
+Remember that `.` matches any character: a host name in a regex needs its dots escaped (`web\\.example`),
+or `webxexample` matches too.
+""")
+            + info_subtitle(tr("Changing the case"), tag="case")
+            + tr("""
+
+**GNU** sed changes the case of the replacement text that follows these sequences:
+
+| sequence | effect |
+|----------|--------|
+| `\\U` | upper case until `\\E` or `\\L` |
+| `\\L` | lower case until `\\E` or `\\U` |
+| `\\u` | the next character in upper case |
+| `\\l` | the next character in lower case |
+| `\\E` | stop `\\U` or `\\L` |
+
+```
+sed -E 's/^([a-z]+):/\\U\\1\\E:/' <<< 'warning: disk'   # WARNING: disk
+sed -E 's/.*/\\L&/' <<< 'MiXeD'                        # mixed
+sed -E 's/[a-z]+/\\L\\u&/g' <<< 'hELLO wORLD'          # Hello World
+```
+
+The order matters: `\\L\\u&` puts the whole match in lower case, then the first character in upper case;
+`\\u\\L&` does not (the `\\L` cancels the `\\u`). Without `\\E`, a `\\U` goes on until the end of the
+replacement. These sequences are GNU only: `sed --posix` writes a plain `U`.
+""")
+            + info_subtitle(tr("Several substitutions"), tag="several")
+            + tr("""
+
+A script runs its commands in order on the same pattern space: each `s` sees the result of the previous
+one.
+
+```
+sed -e 's/[[:space:]]*$//' -e 's/^[[:space:]]*//' -e '/^$/d' list.txt   # blanks trimmed, empty lines removed
+```
+
+- Put the substitutions that must not see each other's result in the right order (or make them unable to
+  match each other's output).
+- `-n` with the `p` flag prints only the lines that a substitution changed: the way to **extract** a
+  part of the lines that have one, and to drop the others.
+- `s` returns nothing to test in sed 2; sed 3 shows the `t` command, which branches when a substitution
+  was made.
+""")
+            + info_subtitle(tr("Editing files in place"), tag="inplace")
+            + tr("""
+
+`sed -i` writes the result **into the file** instead of the standard output:
+
+```
+sed -i 's/^#\\?MaxSessions.*/MaxSessions 4/' /etc/ssh/sshd_config
+sed -i.bak '/^$/d' list.txt                # list.txt.bak keeps the original
+sed -i -e '1i\\# managed' -e '$a\\# end' a.conf b.conf
+```
+
+What `-i` really does (GNU sed):
+
+- sed writes the new text into a **new file** in the same directory, then renames it over the old one. The
+  inode changes: a **hard link** to the file keeps the old text; a **symbolic link** is replaced by a
+  regular file holding the new text (the file it pointed to does not change), unless
+  `--follow-symlinks` is given. The owner and the mode of the file are kept.
+- `-iSUFFIX` (glued) keeps the original under the name FILE + SUFFIX: `-i.bak`. Beware of options
+  glued after `-i`: `sed -in ...` means "suffix `n`" (a backup `filen`), not `-i -n`.
+- With `-i`, each file is a separate stream, as with `-s`: `$` is the last line **of each file**, and
+  the line numbers start again with each file. Without `-i` or `-s`, `sed '$a\\end' a b` adds one line,
+  after the last line of `b`.
+- A missing file is an error (exit status 2); the other files are still edited.
+
+A configuration script must be **idempotent**: run twice, it must leave the file as after one run.
+`s/^#*Setting .*/Setting 4/` is (the line it writes matches again and gets the same text); `$a\\line`
+is not (a second line at each run). To make sure that a line is there exactly once, **delete it, then
+add it**, and put the `$a` **before** the `d`: `a` queues its text when it runs, and the text is printed
+at the end of the cycle even if a later `d` deletes the line; but a `d` that runs first ends the cycle
+before the `a` is reached, so the text would be lost when the deleted line is the last one.
+
+```
+$a\\
+nameserver 192.0.2.53
+/^nameserver[[:blank:]]\\{1,\\}192\\.0\\.2\\.53$/d
+```
+
+Work safely: try the script without `-i` and compare (`diff -u FILE <(sed -f s.sed FILE)`), keep a
+backup (`-i.bak`), and test the second run.
+""")
+            + info_subtitle(tr("Configuration files"), tag="config")
+            + tr("""
+
+The changes most often made to configuration files, here on `/etc/sysctl.conf` and
+`/etc/default/grub`:
+
+| change | sed |
+|--------|-----|
+| set a setting, whether it is commented out or not | `s/^[#[:space:]]*net\\.ipv4\\.ip_forward[[:space:]]*=.*/net.ipv4.ip_forward = 1/` |
+| comment a line out | `s/^GRUB_HIDDEN/#&/` |
+| uncomment | `s/^#[[:space:]]*\\(GRUB_TERMINAL=console\\)/\\1/` |
+| change only the value | `s/^\\(GRUB_TIMEOUT=\\).*/\\15/` |
+| only in a part of the file | an address range before the `s`, or its opposite with `!` |
+| a keyword in any case | the flag `I` of `s` and of the addresses (**GNU**) |
+
+The pattern of the first line, `^[#[:space:]]*NAME[[:space:]]`, finds the setting active, commented
+out (`#NAME`, `# NAME`) or indented; ending the name with a blank (or `=`) keeps out the settings whose
+name only starts with it (`NAME2`). Some files are read up to a point only: the settings of
+`sshd_config` after a `Match` line belong to that `Match` block, and a change meant for every
+connection must stop before it.
+""")
+            + info_subtitle(tr("Portability"), tag="portability")
+            + tr("""
+
+- `-E` is POSIX since 2024 and known by every current sed (older BSD seds called it `-r`).
+- **macOS and the BSDs**: `-i` takes its suffix as a separate argument, so editing without backup is
+  `sed -i '' 's/a/b/' file` there (GNU would take `''` as the script); `\\b`, `\\<`, `\\U`, `\\n` in a
+  replacement and the flag `I` are GNU extensions they lack.
+- `sed --posix` (GNU) refuses or ignores the extensions: test a script meant for other systems with it.
+- `sed -i` is not POSIX at all: a portable script writes to a temporary file and moves it.
+""")
+            + info_subtitle(tr("Working method"), tag="method")
+            + tr("""
+
+- Build a regex step by step on one line: `echo 'sample line' | sed -E 's/(...)/[\\1]/'` shows what the
+  group took.
+- `sed -n 's/.../.../p' file` shows only the lines a substitution changes: check that they are the right
+  ones before running it with `-i`.
+- `sed --debug` prints, for each `s`, the text matched by the regex and by each group
+  (`MATCHED REGEX REGISTERS`).
+- Test the cases that break substitutions: two matches on a line, a match at the start or at the end, a
+  name inside a longer name, a value holding the delimiter or `&`.
+- On the machines of this lab, `sed-check` runs your scripts on the data of the machine (the in-place ones
+  on a copy) and compares what they print with the expected output; `sed-check NAME` checks one script.
+""")
+            + info_subtitle(tr("Quick reference"), tag="ref")
+            + tr("""
+
+| goal | sed |
+|------|-----|
+| replace the first, every, the 2nd match | `s/a/b/`, `s/a/b/g`, `s/a/b/2` |
+| another delimiter | `s|/old|/new|` |
+| reuse the match, a group | `&`, `\\1` (`\\(...\\)` or `-E (...)`) |
+| a whole word | `\\bword\\b`, `\\<word\\>` (**GNU**) |
+| a literal dot | `\\.` |
+| upper / lower case | `\\U...\\E`, `\\L...\\E`, `\\u`, `\\l` (**GNU**) |
+| print only the changed lines | `sed -n 's/a/b/p'` |
+| edit in place, with a backup | `sed -i`, `sed -i.bak` |
+| set a setting, commented or not | `s/^[#[:space:]]*NAME[[:space:]].*/NAME value/` |
+| a line exactly once at the end | `$a\\ LINE` then `/^LINE$/d` |
+""")
+        )
+
+    # -- states ------------------------------------------------------------------
+
+    @sre_state(user_allowed=False)
+    def initial(self):
+        """Addresses, the data files, sed-check and the expected outputs of each machine."""
+        d = self.data
+        for m, nc in self.net_config.items():
+            set_net_config_entry(net_scheme=self, machine_name=m, nc_entry=nc)
+            set_ip_forward(net_scheme=self, machine_name=m, ip_forward=False)
+            self.file(m, HOSTS, "127.0.0.1\tlocalhost\n"
+                      + "".join(f"{getattr(d.ips, x).ip}\t{x}\n" for x in MACHINES))
+            self.file(m, CHECK, check_script(check_entries(m), command_name="sed-check", expected_dir=EXPECTED_DIR),
+                      permissions=0o755)
+        files = samples(d)
+        for path, text in files.items():
+            self.file(machine_of(path), path, text)
+        for p in PROGRAMS:
+            self.file(p.machine, f"{EXPECTED_DIR}/{p.name}.out", sample_expected(p, files, d))
+
+    def _solve_programs(self, part: str):
+        for p in PROGRAMS:
+            if p.part == part:
+                self.file(p.machine, p.path, solution(p.name, self.data))
+
+    @sre_state(user_allowed=False, description=tr("Part 1: solution (the three scripts of app)."))
+    def solve_part1(self):
+        self._solve_programs("part1")
+
+    @sre_state(user_allowed=False, description=tr("Part 2: solution (the three scripts of web)."))
+    def solve_part2(self):
+        self._solve_programs("part2")
+
+    @sre_state(user_allowed=False, description=tr("Part 3: solution (the three scripts of gateway)."))
+    def solve_part3(self):
+        self._solve_programs("part3")
+
+    @sre_state(user_allowed=False, description=tr("Bonus: solution (the two scripts of the bonus on gateway)."))
+    def solve_bonus(self):
+        self._solve_programs("bonus")
+
+    @sre_state(user_allowed=False, description=tr("Reference solution: every script of every part and of the bonus."))
+    def final(self):
+        for part in ("part1", "part2", "part3", "bonus"):
+            self._solve_programs(part)
+
+
+def machine_of(path: str) -> str:
+    """The machine that holds a sample file."""
+    for p in PROGRAMS:
+        if path == p.sample or path.startswith(p.sample + "/"):
+            return p.machine
+    raise ValueError(path)
+
+
+# ---------------------------------------------------------------------------
+# Grade
+# ---------------------------------------------------------------------------
+
+
+class Grade(Grade0):
+    def __init__(self, net_scheme):
+        super().__init__(net_scheme=net_scheme)
+        self.section_fmt = [("N", 1), ("N", 2), ("l", 3), ("N", 4)]
+
+    def _program_element(self, program: Program, part, runs, cases, description):
+        passed = cases_passed(runs, cases)
+        self.add_grade_element(title=no_tr(program.key), max_grade=program.points, grade_part=part,
+                               grade=program.points * passed // len(cases), bonus=program.part == "bonus",
+                               description=description)
+
+    def grade(self):
+        d = self.get_data()
+
+        # one test per machine, registered on every pass
+        runs, cases = {}, {}
+        for m in MACHINES:
+            files = hidden_files(d, m)
+            machine_cases = []
+            for p in PROGRAMS:
+                if p.machine == m:
+                    cases[p.name] = program_cases(d, files, p)
+                    machine_cases += cases[p.name]
+            output, _ = self.test(m, check_cmd(files, machine_cases), timeout=CHECK_TIMEOUT, allow_error=True)
+            runs[m] = parse_runs(output)
+
+        def element(name, part, description):
+            p = PROGRAM[name]
+            self._program_element(p, part, runs[p.machine], cases[name], description)
+
+        def sol(name):
+            return solution(name, d)
+
+        self.question_dummy(
+            title=tr("Organisation of the lab"),
+            hash="8c3f1a07e5d29b64",
+            description=tr("""
+Read the **Informations** tab first: it is the course of this lab. Open a terminal on each machine; you
+work as **root**. In each part you write **sed scripts**, in files of `/root/sed` on the machine of the
+part:
+
+| machine | address | data | scripts |
+|---------|---------|------|---------|
+| `app` | {app} | `/var/log/app/billing.log`, `/var/log/app/auth.log`, `/srv/export/customers.csv` | part 1: `iso-dates.sed`, `mask.sed`, `nth.sed` |
+| `web` | {web} | `/srv/www/intranet/index.html`, `/etc/app/settings.conf`, `/var/log/nginx/access.log` | part 2: `domain.sed`, `env.sed`, `requests.sed` |
+| `gateway` | {gateway} | `/srv/config/sshd_config`, `/srv/config/hosts`, `/srv/config/sites/*.conf`, `/srv/www/titles.txt` | part 3: `sshd.sed`, `hosts.sed`, `sites.sed`; bonus: `slug.sed`, `title-case.sed` |
+
+Each question gives the command line that runs the script (`sed -f`, `sed -E -f`, `sed -i -f`...), what it
+must print or do and the cases it must handle. On each machine, `sed-check` runs your scripts on the data
+of the machine (the scripts of part 3 on a copy: the files of `/srv/config` do not change) and compares
+what they print with the expected output (in `/root/sed/expected`); `sed-check mask` checks one script.
+
+The evaluation does not use these data: it runs each script on **two other files of the same format**,
+written for the evaluation and removed afterwards, which contain the cases the question names. The
+output is compared **exactly**, line by line: empty lines and blanks count. A script gets its points
+when both outputs are right, half of them when one is.
+
+The values of your session: `nth.sed` redacts field **{field}**; `domain.sed` renames `{old}` to `{new}`;
+`sshd.sed` sets the port **{port}**; `hosts.sed` gives the host `{host}` the address {address};
+`sites.sed` moves the sites to the port **{listen}**.
+""").format(app=d.ips.app.ip, web=d.ips.web.ip, gateway=d.ips.gateway.ip, field=d.field, old=d.old_domain,
+            new=d.new_domain, port=d.ssh_port, host=d.host, address=d.host_address, listen=d.listen_port)
+            + instructor(tr("""
+**For the instructor.** Each question ends with its reference script, written for the values of this
+project. The states `solve_part1` to `solve_part3` and `solve_bonus` write the scripts of one part into
+`/root/sed` of its machine, `final` all of them. Each evaluation runs one test per machine: it writes two
+hidden inputs per script into `/tmp/sre-check.XXXXXX` (drawn from the data of the project, with the cases
+each question names), runs every script on both with `timeout 5` and the command line of its question,
+compares the output exactly with the Python reference of the lab and removes the directory. The scripts of
+part 3 run with `sed -i` and the file is printed afterwards; `sshd.sed` and `hosts.sed` run twice in a row
+on their second input; `sites.sed` runs with `-i.bak` on a directory, whose every file is printed (the
+backups too).
+""")),
+        )
+
+        # =====================================================================
+        # Part 1: the s command (app)
+        # =====================================================================
+        part1 = self.add_grade_part(no_tr("part1"), tr("Part 1 - The s command"))
+        self.question_dummy(
+            section=self.section(0),
+            title=tr("The s command (on app)"),
+            hash="0d7b4e2a91c6f358",
+            description=tr("""
+Sections @@ref:subst@@ and @@ref:regex@@ of the Informations tab. On `app`, write the three scripts below in
+`/root/sed`, then check them with `sed-check`.
+""")
+            + instructor(tr("""
+**For the instructor.** The hidden inputs of `app`: two billing logs (`iso-dates`), two authentication logs
+(`mask`), two CSV exports (`nth`: the field {field} empty in one record, the fields before it empty in
+another).
+""").format(field=d.field)),
+        )
+        self.question_dummy(
+            section=self.section(1),
+            title=tr("iso-dates.sed: dates in the ISO 8601 form"),
+            hash="b5e19c3a0f7d4826",
+            description=tr("""
+Command: `sed -E -f /root/sed/iso-dates.sed FILE`, `FILE` a log such as `/var/log/app/billing.log`.
+
+Write every date `DD/MM/YYYY` (two digits, `/`, two digits, `/`, four digits) in the ISO form
+`YYYY-MM-DD`: `invoice 1042 due 05/03/2026` becomes `invoice 1042 due 2026-03-05`. A date counts only
+when it is not glued to a letter, a digit or `_` on either side. Every other character stays.
+
+The files of the evaluation have several dates on a line, dates at the start and at the end of a line,
+**two dates separated by a comma only** (`01/02/2026,28/02/2026`), and things that are no date: a longer
+number (`123/45/67890`, `12/03/20261`), a date glued to a letter (`x12/03/2026`), a date of one-digit day
+and month (`1/2/2026`).
+""")
+            + instructor(tr("""
+**Solution.** Three groups, swapped in the replacement, `g` for every date, `#` as delimiter so that the
+slashes need no backslash. The word boundaries `\\b` do not take a character: a guard such as
+`(^|[^0-9])` would eat the comma between two adjacent dates, and the second date would not be replaced:
+
+```
+{program}```
+""").format(program=sol("iso-dates"))),
+        )
+        element("iso-dates", part1, tr("iso-dates.sed: groups, swapped, every match"))
+        self.question_dummy(
+            section=self.section(1),
+            title=tr("mask.sed: hide the secrets of a log"),
+            hash="4a8d06f2c3e91b75",
+            description=tr("""
+Command: `sed -E -f /root/sed/mask.sed FILE`, `FILE` a log such as `/var/log/app/auth.log`.
+
+1. Replace the value of each `password=` (the characters after `=` up to the next blank or the end of
+   the line, maybe none) by eight stars: `password=********`. Only the key `password` itself: not a key
+   that ends with it (`mypassword=`, `old_password=`), which stays as it is.
+2. In each **card number** (four groups of four digits, separated by the **same** character, a dash or a
+   space: `4970-1234-5678-9012` or `4970 1234 5678 9012`), replace the first three groups by `XXXX`, the
+   separators and the last group kept: `XXXX-XXXX-XXXX-9012`. A number whose separators differ
+   (`4970-1234 5678-9012`) or which is glued to more digits is no card number.
+
+The files of the evaluation have two passwords on a line, an empty value, a value holding `&` and `=`,
+two card numbers on a line, and numbers that are no card number.
+""")
+            + instructor(tr("""
+**Solution.** Two substitutions with `g`. The `\\b` before `password` keeps `mypassword` and
+`old_password` out (`_` is a word character); in the second regex, `\\1` repeats the first separator, so
+that both other separators must be the same:
+
+```
+{program}```
+""").format(program=sol("mask"))),
+        )
+        element("mask", part1, tr("mask.sed: passwords and card numbers masked"))
+        self.question_dummy(
+            section=self.section(1),
+            title=tr("nth.sed: redact one column of a CSV export"),
+            hash="e1c74f0b2a95d368",
+            description=tr("""
+Command: `sed -f /root/sed/nth.sed FILE`, `FILE` a CSV export without quotes such as
+`/srv/export/customers.csv`: a header line, then one record per line, fields separated by commas.
+
+Replace the **field {field}** of every record by `REDACTED`; the header line stays. Some fields are empty,
+the field {field} itself in one record of each file of the evaluation, and the fields before it in
+another one: an empty field is a field all the same.
+""").format(field=d.field)
+            + instructor(tr("""
+**Solution.** `[^,]*` is one field, and the number flag chooses the {field}th; GNU sed counts the empty
+fields (an empty match between two commas). `1!` keeps the header:
+
+```
+{program}```
+""").format(field=d.field, program=sol("nth"))),
+        )
+        element("nth", part1, tr("nth.sed: the N-th field of each record"))
+
+        # =====================================================================
+        # Part 2: regular expressions (web)
+        # =====================================================================
+        part2 = self.add_grade_part(no_tr("part2"), tr("Part 2 - Regular expressions"))
+        self.question_dummy(
+            section=self.section(0),
+            title=tr("Regular expressions (on web)"),
+            hash="7f2a5c9e04b1d386",
+            description=tr("""
+Sections @@ref:regex@@ to @@ref:several@@. On `web`, write the three scripts below in `/root/sed`.
+""")
+            + instructor(tr("""
+**For the instructor.** The hidden inputs of `web`: two pages (`domain`: the domain in host names, mail
+addresses and URLs, and the look-alikes the question names), two configurations (`env`), two access logs
+(`requests`: three kinds of malformed requests).
+""")),
+        )
+        self.question_dummy(
+            section=self.section(1),
+            title=tr("domain.sed: rename a domain"),
+            hash="93d0b6e4f1a2c758",
+            description=tr("""
+Command: `sed -f /root/sed/domain.sed FILE` (basic regular expressions), `FILE` a page such as
+`/srv/www/intranet/index.html`.
+
+The company renames its domain `{old}` to `{new}`. Replace every occurrence of `{old}` by `{new}`, as a
+whole name: when it is not glued to a letter, a digit or `_` before or after it. So `www.{old}`,
+`mail@{old}` and `https://{old}/` change, but not `my{old}` (another name ending with it), nor a name that
+continues after it (`{old}munity.net`).
+
+The files of the evaluation also have a name that only looks like it, with other characters where
+`{old}` has its dots, and `{old_upper}` in capitals, which stays.
+""").format(old=d.old_domain, new=d.new_domain, old_upper=d.old_domain.upper())
+            + instructor(tr("""
+**Solution.** The dots escaped (else they match any character), `\\b` at both ends, `g`:
+
+```
+{program}```
+""").format(program=sol("domain"))),
+        )
+        element("domain", part2, tr("domain.sed: a domain renamed as a whole name"))
+        self.question_dummy(
+            section=self.section(1),
+            title=tr("env.sed: settings as shell variables"),
+            hash="2c6e8a1d5f0b3947",
+            description=tr("""
+Command: `sed -E -f /root/sed/env.sed FILE`, `FILE` a configuration such as `/etc/app/settings.conf`:
+lines `name = value` (the name: lower case letters, digits and `_`, starting with a letter; blanks around
+`=` or not), comment lines starting with `#` or `;`, empty lines and lines of blanks.
+
+Print each setting as a variable of the shell: the name in **capitals**, `=`, the value between double
+quotes (`db_host = db1.example.net` becomes `DB_HOST="db1.example.net"`). The value is everything after
+the `=` and the blanks that follow it, kept as it is: it may hold spaces and `=` signs
+(`api_query = https://api.example.net/v1?key=1&mode=full`). The comments and the empty lines are not
+printed.
+""")
+            + instructor(tr("""
+**Solution.** The comments and empty lines deleted first; then two groups, the first one made of the
+characters of a name (with `(.*)` it would take everything up to the **last** `=`), `\\U...\\E` around the
+name only:
+
+```
+{program}```
+""").format(program=sol("env"))),
+        )
+        element("env", part2, tr("env.sed: NAME=\"value\", the name in capitals"))
+        self.question_dummy(
+            section=self.section(1),
+            title=tr("requests.sed: what was asked"),
+            hash="d48f2b7c1e06a593",
+            description=tr("""
+Command: `sed -E -n -f /root/sed/requests.sed FILE`, `FILE` an access log of nginx such as
+`/var/log/nginx/access.log` (the *combined* format):
+
+```
+198.51.100.23 - - [14/Mar/2026:06:15:02 +0000] "GET /index.html HTTP/1.1" 200 5120 "-" "curl/8.14.1"
+```
+
+For each line whose request (between the first double quotes) has the form `METHOD PATH HTTP/VERSION`,
+print the method, the path and the status code, separated by a space: `GET /index.html 200`. The other
+lines (a request `-`, a request without version, binary garbage) are not printed.
+""")
+            + instructor(tr("""
+**Solution.** One substitution that rewrites the whole line from three groups, printed by the flag `p`
+only when it matched (and `-n` silences the others):
+
+```
+{program}```
+""").format(program=sol("requests"))),
+        )
+        element("requests", part2, tr("requests.sed: extraction with the p flag"))
+
+        # =====================================================================
+        # Part 3: editing in place (gateway)
+        # =====================================================================
+        part3 = self.add_grade_part(no_tr("part3"), tr("Part 3 - Editing files in place"))
+        self.question_dummy(
+            section=self.section(0),
+            title=tr("Editing files in place (on gateway)"),
+            hash="5e0a3d8b6c2f1497",
+            description=tr("""
+Sections @@ref:inplace@@ and @@ref:config@@. `gateway` keeps in `/srv/config` the configuration it deploys
+to the other machines. Write the three scripts below in `/root/sed`. They are run with `sed -i`: the
+evaluation then prints the file. Try them on copies (`sed-check` does): `cp /srv/config/hosts /tmp/h;
+sed -i -f /root/sed/hosts.sed /tmp/h; cat /tmp/h`.
+""")
+            + instructor(tr("""
+**For the instructor.** The hidden inputs of `gateway`: two sshd_config (the Debian defaults, then a file
+with active settings and two Match blocks, edited twice), two hosts files (the host on the last line, then
+as an alias, edited twice), two directories of site files (three and four files).
+""")),
+        )
+        self.question_dummy(
+            section=self.section(1),
+            title=tr("sshd.sed: harden the SSH server"),
+            hash="a7f3c1e9b0d64852",
+            description=tr("""
+Command: `sed -i -f /root/sed/sshd.sed FILE`, `FILE` a configuration of the SSH server such as
+`/srv/config/sshd_config`.
+
+In the lines **before the first line that starts with `Match`** (in any case), make the server listen on
+port **{port}**, refuse root logins and password logins:
+
+- each line that sets `Port` becomes `Port {port}`;
+- each line that sets `PermitRootLogin` becomes `PermitRootLogin no`;
+- each line that sets `PasswordAuthentication` becomes `PasswordAuthentication no`.
+
+A line "sets" a keyword when it is the keyword followed by a blank and a value, maybe commented out (`#`
+and blanks before the keyword: `#Port 22`, `# PermitRootLogin yes`) or indented. The keywords of
+sshd may be written in any case (`permitrootlogin yes`); other keywords that hold these words
+(`#GatewayPorts no`, `#PermitEmptyPasswords no`) stay. The lines from the first `Match` on do not
+change (a `#Match` comment is no `Match` line). Run twice, the script changes nothing more: the evaluation
+runs it twice in a row on its second file.
+""").format(port=d.ssh_port)
+            + instructor(tr("""
+**Solution.** A block for every line out of the range from the first `Match` to the end; in it, one
+substitution per keyword, which writes the whole line (so a second run writes the same line):
+
+```
+{program}```
+""").format(program=sol("sshd"))),
+        )
+        element("sshd", part3, tr("sshd.sed: three settings, before Match, idempotent"))
+        self.question_dummy(
+            section=self.section(1),
+            title=tr("hosts.sed: move a host"),
+            hash="16b9e4d2f5a03c87",
+            description=tr("""
+Command: `sed -i -f /root/sed/hosts.sed FILE`, `FILE` a hosts file such as `/srv/config/hosts`: an
+address, then the names of the machine, separated by blanks; comments start with `#`, also at the end of
+an entry.
+
+The host `{host}` moves to the address {address}:
+
+- delete every entry line that names `{host}` (as one of its names, a field between blanks or at the end
+  of the line; a comment that names it does not count);
+- add the line `{address}`, a **tab**, `{host}` at the end of the file.
+
+Names that start with `{host}` (`{host}0`, `{host}-old`) are other hosts. In the first file of the
+evaluation, the last line is an entry of `{host}`. Run twice, the script gives the same file: the
+evaluation runs it twice in a row on its second file.
+""").format(host=d.host, address=d.host_address)
+            + instructor(tr("""
+**Solution.** Delete, then add, with the `$a` **first**: when the last line is deleted, a `d` that ran
+before would end the cycle and the `a` would never run. The address allows no `#` before the name, which
+must be followed by a blank or the end of the line; `\\t` in the text of `a` is a tab (GNU):
+
+```
+{program}```
+""").format(program=sol("hosts"))),
+        )
+        element("hosts", part3, tr("hosts.sed: delete then append, $a first"))
+        self.question_dummy(
+            section=self.section(1),
+            title=tr("sites.sed: move the sites to another port"),
+            hash="c2d58f1a7e3b9064",
+            description=tr("""
+Command: `sed -E -i.bak -f /root/sed/sites.sed DIR/*.conf`: the script edits **several files** of sites
+of nginx at once (such as `/srv/config/sites/*.conf`), each one keeping its original as `NAME.bak`.
+
+- Every `listen` directive on port 80 (`listen 80;`, `listen 80 default_server;`, `listen [::]:80;`)
+  moves to port **{listen}**; other ports (`listen 8080;`, `listen 443 ssl;`) and other directives stay.
+- Each file ends with the line `{mark}`.
+
+The evaluation prints every file of the directory afterwards, the backups too.
+""").format(listen=d.listen_port, mark=SITES_MARK)
+            + instructor(tr("""
+**Solution.** The `80` must be followed by `;` or a blank (else `8080` would match); with `-i`, each file
+is a stream of its own, so `$a` adds the mark to each file:
+
+```
+{program}```
+""").format(program=sol("sites"))),
+        )
+        element("sites", part3, tr("sites.sed: several files, -i.bak, $ of each file"))
+
+        # =====================================================================
+        # Bonus (gateway)
+        # =====================================================================
+        bonus = self.add_grade_part(no_tr("bonus"), tr("Bonus - Changing the case"))
+        self.question_dummy(
+            section=self.section(0),
+            title=tr("Bonus: changing the case (on gateway)"),
+            hash="f60e2b9d4c71a385",
+            description=tr("""
+Section @@ref:case@@. Two scripts for the titles of the pages of the site, one title per line (such as
+`/srv/www/titles.txt`), run with `sed -E -f /root/sed/NAME.sed FILE`:
+
+1. `slug.sed`: the **slug** of each title, the form used in URLs: in lower case, every run of
+   characters that are not ASCII letters or digits replaced by one `-`, without `-` at the start or at
+   the end: `  Quick start: sed & awk!` becomes `quick-start-sed-awk`.
+2. `title-case.sed`: each **word** (a run of letters) with its first letter in capitals and the others in
+   lower case: `hELLO o'neil, e-mail` becomes `Hello O'Neil, E-Mail`. Everything else stays.
+""")
+            + instructor(tr("""
+**Solution.** `slug.sed`: the runs replaced, the ends trimmed, then everything in lower case:
+
+```
+{slug}```
+
+`title-case.sed`: `\\L` then `\\u` (in the other order, `\\L` cancels `\\u`):
+
+```
+{title_case}```
+""").format(slug=sol("slug"), title_case=sol("title-case"))),
+        )
+        element("slug", bonus, tr("slug.sed: \\L and runs of other characters"))
+        element("title-case", bonus, tr("title-case.sed: \\L\\u on each word"))
+
+
+_TRANSLATIONS = {}
