@@ -288,7 +288,7 @@ function networkLines(entry) {
     current: _('{engine}: network plugin {version}, the build the sre of the host installs'),
     newer: _('{engine}: network plugin {version}, newer than the build {expected} the sre of the host installs'),
     older: _('{engine}: network plugin {version}, older than the build {expected} the sre of the host installs'),
-    unversioned: _('{engine}: network plugin without version (a build of before the numbers), older than the build {expected} the sre of the host installs'),
+    unversioned: _('{engine}: network plugin without a version number (built before plugins had one), older than the build {expected} the sre of the host installs'),
     no_cable: entry.engine === PODMAN ? _('{engine}: no cable program ({path}): the cables of a lab are hubs')
       : _('{engine}: network plugin without the cable: the cables of a lab are hubs'),
     no_plugin: _('{engine}: no network plugin of Kathara: the cables of a lab are hubs'),

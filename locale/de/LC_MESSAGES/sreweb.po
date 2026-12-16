@@ -3755,8 +3755,8 @@ msgstr "{engine}: Netzwerk-Plugin {version}, neuer als der Build {expected}, den
 msgid "{engine}: network plugin {version}, older than the build {expected} the sre of the host installs"
 msgstr "{engine}: Netzwerk-Plugin {version}, älter als der Build {expected}, den das sre des Rechners installiert"
 
-msgid "{engine}: network plugin without version (a build of before the numbers), older than the build {expected} the sre of the host installs"
-msgstr "{engine}: Netzwerk-Plugin ohne Version (ein Build von vor den Nummern), älter als der Build {expected}, den das sre des Rechners installiert"
+msgid "{engine}: network plugin without a version number (built before plugins had one), older than the build {expected} the sre of the host installs"
+msgstr "{engine}: Netzwerk-Plugin ohne Versionsnummer (gebaut, bevor Plugins eine hatten), älter als der Build {expected}, den das sre des Rechners installiert"
 
 msgid "{engine}: no cable program ({path}): the cables of a lab are hubs"
 msgstr "{engine}: kein Kabelprogramm ({path}): die Kabel eines Labors sind Hubs"

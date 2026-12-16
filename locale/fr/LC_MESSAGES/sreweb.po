@@ -3570,8 +3570,8 @@ msgstr "{engine} : plugin réseau {version}, plus récent que la version {expect
 msgid "{engine}: network plugin {version}, older than the build {expected} the sre of the host installs"
 msgstr "{engine} : plugin réseau {version}, plus ancien que la version {expected} qu'installe le sre de l'hôte"
 
-msgid "{engine}: network plugin without version (a build of before the numbers), older than the build {expected} the sre of the host installs"
-msgstr "{engine} : plugin réseau sans version (une version d'avant les numéros), plus ancien que la version {expected} qu'installe le sre de l'hôte"
+msgid "{engine}: network plugin without a version number (built before plugins had one), older than the build {expected} the sre of the host installs"
+msgstr "{engine} : plugin réseau sans numéro de version (construit avant que les plugins en aient un), plus ancien que la version {expected} qu'installe le sre de l'hôte"
 
 msgid "{engine}: no cable program ({path}): the cables of a lab are hubs"
 msgstr "{engine} : pas de programme de câble ({path}) : les câbles d'un TP sont des hubs"

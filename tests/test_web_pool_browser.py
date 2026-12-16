@@ -947,7 +947,7 @@ class TestNetwork:
                     f'kathara: network plugin {v}, the build the sre of the host installs',
                     '  modes: hub, switch, managed, cable',
                     '  installed from docker.io/sysreseval/katharanp_vde@sha256:' + 'c8' * 32]
-                # a build of before the number on the host, no plugin in the machine, no cable program
+                # a build without a version number on the host, no plugin in the machine, no cable program
                 docker.plugins = [plugin_entry(name, reference='docker.io/sysreseval/katharanp_vde:amd64')]
                 vm.plugins = []
                 program.unlink()
@@ -962,7 +962,7 @@ class TestNetwork:
                     ['kathara: no version', 'net old']]
                 assert await page.evaluate(NETWORK_COLOURS) == ['hubs', 'hubs', 'old']
                 title = (await page.evaluate(f"{NETWORK}.title")).split('\n')
-                assert ('kathara: network plugin without version (a build of before the numbers), '
+                assert ('kathara: network plugin without a version number (built before plugins had one), '
                         f'older than the build {v} the sre of the host installs') in title
                 assert f'podman: no cable program ({program}): the cables of a lab are hubs' in title
                 assert 'kathara-kvm: no network plugin of Kathara: the cables of a lab are hubs' in title

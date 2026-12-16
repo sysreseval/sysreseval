@@ -2982,7 +2982,7 @@ What an instructor gets:
   was read, while the machine does not run, as long as its image is the same; `?` before it ever
   ran —, `podman: sre-cable` for the cable program of Podman; green for the build of the plugin the
   `sre` of the host installs and for the cable program there, orange for another build that has
-  the cable (`no version`: a build of before the version numbers), red where the cables of a lab
+  the cable (`no version`: built before plugins had a version number), red where the cables of a lab
   would be hubs (`no cable`, `no plugin`, `no sre-cable`); the tooltip gives the modes of the plugin,
   what it was installed by and the error of a daemon that did not answer; the agent asks every
   minute; `sre-web-tool list` says `no cable` and `plugin outdated` in its STATE cell), and its last error
