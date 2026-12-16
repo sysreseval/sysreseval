@@ -48,7 +48,7 @@ Both items are disabled in exam mode.
 
 | Tab | Content |
 |-----|---------|
-| **Schema** | Topology drawn by graphviz from the machines of `info.json`, without the hidden machines. Scroll = zoom, click-drag = pan. |
+| **Schema** | Topology drawn by graphviz from the machines of `info.json`, without the hidden machines. The name of a network is underlined, the name of a machine is not. Scroll = zoom, click-drag = pan. |
 | **Full Schema** | Debug projects only (`sre start --debug-project`). The same drawing and controls with every machine: the hidden machines, their links and the networks only they use are in red, like the titles of the hidden machines in the Terminals tab. The Schema tab keeps showing what a student sees. |
 | **Informations** | Markdown lab description from `self.informations` in `NetScheme.__init__()`. |
 | **Machines** | Per-machine state (polled from Kathara every 1 s), NAT network, ports, plus a *Connect* button opening an external terminal. |

@@ -2852,7 +2852,7 @@ Declare these at the top level of `srelab.py` to customize behavior. They are re
 
 ### Schema rendering
 
-These attributes tweak the graphviz topology diagram drawn for the GUI's *Schema* tab and embedded in the PDF produced by `sre export`.
+These attributes tweak the graphviz topology diagram drawn for the GUI's *Schema* tab and embedded in the PDF produced by `sre export`. On it the name of every network (a node, or a cable's line) is underlined, the name of a machine is not; the host network of `show_nat_network` keeps its name plain.
 
 | Attribute | Type | Default | Description |
 |-----------|------|---------|-------------|

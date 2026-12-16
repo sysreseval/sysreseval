@@ -43,6 +43,14 @@ def cable_colors(color: str, line_color: str) -> str:
     """The graphviz colour list of a cable in *color*: parallel lines, *color* in the middle."""
     return f"{line_color}:{color}:{color}:{line_color}"
 
+
+def network_label(name: str) -> str:
+    """The label of the node of a network: its name in bold and underlined (a machine's is bold
+    only), the spaces around it not underlined.  The underline is the text's own, in its colour;
+    Qt's SVG renderer draws none: the GUI adds the lines (``schema_view._underline_for_qt``)."""
+    return f"<<B> <U>{name}</U> </B>>"
+
+
 ORDER_FORWARD = "forward"
 ORDER_REVERSE = "reverse"
 ORDER_RANDOM = "random"
@@ -168,11 +176,13 @@ def build_graph(topo: SchemaTopology, *, curved: bool = True, sep_pos: int = 3, 
       *topo* (sorted by name too with ``sort_machines``, the order of the schema PDF of
       ``sre export``), then the host network; ``reverse`` reverses that list, ``random_seed``
       shuffles it: neato lays the nodes out from that order.  The links always follow *topo*.
+    * The name of a network is bold and underlined (``network_label``; the host network's is not
+      underlined), the name of a machine bold.
     * The hidden machines are left out unless ``include_hidden`` (the Full Schema of a debug
       project, whose info.json lists them): they, their links and the networks only they use are
       then drawn in ``HIDDEN_COLOR``.
     * A cable or a cable-hub (``topo.cable_networks``) has no node: one line joins its two machines, with
-      the name of the interface at each end and the name of the network, in bold, near its middle,
+      the name of the interface at each end and the name of the network, bold and underlined, near its middle,
       in the colour the lab gives the network when it gives one.  That holds while the two machines
       the students see are the only ones drawn on it.  In the Full Schema a hidden machine plugged
       into a cable-hub needs the hub to be linked to: the hub is then drawn like any network, its
@@ -309,17 +319,17 @@ def build_graph(topo: SchemaTopology, *, curved: bool = True, sep_pos: int = 3, 
             # a shape of params.network_shape_icons (a cloud) is an icon, any other a graphviz shape
             net_icon = params.network_shape_icons.get(net_shape) if net_shape else None
             if net_icon and use_icons:
-                node(name, label=f'<<B> {name} </B>>',
+                node(name, label=network_label(name),
                      **icon_node_attrs(icon_file(net_icon), net_color, *NETWORK_ICON_SIZE))
             elif net_shape and not net_icon:
-                node(name, label=f'<<B> {name} </B>>', shape=net_shape,
+                node(name, label=network_label(name), shape=net_shape,
                      style="filled", fillcolor=net_color if net_color else "lightblue",
                      fontsize="14")
             elif use_icons:
-                node(name, label=f'<<B> {name} </B>>',
+                node(name, label=network_label(name),
                      **icon_node_attrs(icon_file(params.switch_icon_svg_file), net_color, *SWITCH_ICON_SIZE))
             else:
-                node(name, label=f'<<B> {name} </B>>', shape=params.default_network_shape,
+                node(name, label=network_label(name), shape=params.default_network_shape,
                      style="filled", fillcolor=net_color if net_color else "lightblue",
                      fontsize="14")
         else:
@@ -362,9 +372,9 @@ def build_graph(topo: SchemaTopology, *, curved: bool = True, sep_pos: int = 3, 
                     cable_color = topo.network_colors.get(net)
                     colored = ({"color": cable_colors(cable_color, line_color), "penwidth": CABLE_PEN_WIDTH}
                                if cable_color else {})
-                    # the name of the network near the middle of the line, in bold like the names
-                    # of the network nodes (neato places it without moving any node)
-                    g.edge(first, second, taillabel=first_iface, headlabel=second_iface, label=f"<<B>{net}</B>>",
+                    # the name of the network near the middle of the line, bold and underlined like
+                    # the names of the network nodes (neato places it without moving any node)
+                    g.edge(first, second, taillabel=first_iface, headlabel=second_iface, label=f"<<B><U>{net}</U></B>>",
                            weight="2", **colored)
                 continue
             g.edge(m.name, net, taillabel=iface_name, weight="2", **edge_attrs(m.name))

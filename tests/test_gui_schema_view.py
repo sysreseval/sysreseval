@@ -21,14 +21,15 @@ pytest.importorskip('graphviz')
 os.environ.setdefault('QT_QPA_PLATFORM', 'offscreen')
 
 from graphviz import Graph  # noqa: E402
-from PySide6.QtCore import QTranslator  # noqa: E402
-from PySide6.QtGui import QImage  # noqa: E402
+from PySide6.QtCore import QByteArray, QTranslator  # noqa: E402
+from PySide6.QtGui import QColor, QImage, QPainter  # noqa: E402
+from PySide6.QtSvg import QSvgRenderer  # noqa: E402
 from PySide6.QtWidgets import QApplication  # noqa: E402
 
 from SRE import params  # noqa: E402
-from sysreseval.view.schema_view import (HIDDEN_COLOR, _build_graph, _build_pdf_from_machines,  # noqa: E402
-                                         _build_svg_from_machines, _svg_file_to_png_bytes,
-                                         _svg_file_to_png_data_uri)
+from sysreseval.view.schema_view import (HIDDEN_COLOR, UNDERLINE_ID_PREFIX, _build_graph,  # noqa: E402
+                                         _build_pdf_from_machines, _build_svg_from_machines,
+                                         _svg_file_to_png_bytes, _svg_file_to_png_data_uri, _underline_for_qt)
 
 _app = QApplication.instance() or QApplication([])
 
@@ -338,7 +339,7 @@ CABLE = [_machine("pc1", ["lan1"]), _machine("r1", ["lan1", "wan"]), _machine("r
 # a statement about the network wan (its node, a link to it): the name written on the line of a
 # cable is not one
 WAN = re.compile(r"^\t(?:wan \[|wan -- |\w+ -- wan )", re.M)
-WAN_ON_THE_LINE = "label=<<B>wan</B>>"
+WAN_ON_THE_LINE = "label=<<B><U>wan</U></B>>"
 
 
 class TestCableHub:
@@ -408,3 +409,110 @@ class TestCableHub:
         _write_info(project_dir, machines=CABLE, debug_project=True)
         assert widget.refresh() is True
         assert widget._schema_view._cable_networks == set() == widget._full_schema_view._cable_networks
+
+
+# ---------------------------------------------------------------------------
+# the underlined names of the networks: drawn for Qt
+# ---------------------------------------------------------------------------
+
+UNDERLINED = [_machine("pc1", ["lan1"]), _machine("r1", ["lan1", "wan"]), _machine("r2", ["wan"]),
+              _machine("probe", ["wan", "spy"], hidden=True)]
+TAGGED = re.compile(rf'<text id="{UNDERLINE_ID_PREFIX}\d+" (?P<attrs>[^>]*)>(?P<name>[^<]*)</text>'
+                    r'<line (?P<line>[^>]*)/>')
+NEEDS_NEATO = pytest.mark.skipif(shutil.which("neato") is None, reason="graphviz binaries not installed")
+
+
+def _attribute(attrs: str, name: str):
+    m = re.search(rf'(?<![\w-]){name}="([^"]*)"', attrs)
+    return m.group(1) if m else None
+
+
+def _schema_svg(**kwargs) -> str:
+    return _build_graph(UNDERLINED, cable_networks={"wan"}, **kwargs).pipe(format="svg").decode()
+
+
+def _image(svg: str) -> QImage:
+    renderer = QSvgRenderer(QByteArray(svg.encode()))
+    image = QImage(renderer.defaultSize(), QImage.Format.Format_ARGB32)
+    image.fill(QColor("white"))
+    painter = QPainter(image)
+    renderer.render(painter)
+    painter.end()
+    return image
+
+
+def _differing_pixels(a: QImage, b: QImage) -> list:
+    assert a.size() == b.size()
+    return [(x, y) for y in range(a.height()) for x in range(a.width()) if a.pixel(x, y) != b.pixel(x, y)]
+
+
+@NEEDS_NEATO
+class TestUnderlineForQt:
+    """Graphviz writes the underline of the name of a network as ``text-decoration``, which
+    QSvgRenderer does not draw: the Schema tabs get a line under each such name."""
+
+    def test_qt_draws_no_text_decoration(self):
+        """Why the lines are there: should a later Qt draw it, the lines would double it."""
+        svg = _schema_svg(use_icons=False)
+        assert 'text-decoration="underline"' in svg
+        assert not _differing_pixels(_image(svg), _image(svg.replace(' text-decoration="underline"', '')))
+
+    @pytest.mark.parametrize("use_icons", [False, True])
+    @pytest.mark.parametrize("dark", [False, True])
+    @pytest.mark.parametrize("include_hidden", [False, True])
+    def test_a_line_under_each_underlined_name(self, use_icons, dark, include_hidden):
+        svg = _schema_svg(use_icons=use_icons, dark=dark, include_hidden=include_hidden)
+        out = _underline_for_qt(svg)
+        found = list(TAGGED.finditer(out))
+        names = ["lan1", "spy", "wan"] if include_hidden else ["lan1", "wan"]
+        assert sorted(m.group("name") for m in found) == names
+        for m in found:
+            attrs, line = m.group("attrs"), m.group("line")
+            baseline, size = float(_attribute(attrs, "y")), float(_attribute(attrs, "font-size"))
+            y1, y2 = float(_attribute(line, "y1")), float(_attribute(line, "y2"))
+            assert y1 == y2 == pytest.approx(baseline + max(1, 0.1 * size), abs=0.01)
+            # as wide as the name as Qt draws it, from where the text starts
+            width = float(_attribute(line, "x2")) - float(_attribute(line, "x1"))
+            assert 1.5 * size < width < 4 * size, (m.group("name"), width)
+            assert float(_attribute(line, "x1")) == pytest.approx(float(_attribute(attrs, "x")), abs=1)
+            # in the colour of the text: red for the hidden ones, the light one of the dark page
+            assert _attribute(line, "stroke") == (_attribute(attrs, "fill") or "black")
+            assert float(_attribute(line, "stroke-width")) == pytest.approx(size / 14, abs=0.01)
+        if include_hidden:
+            spy = next(m for m in found if m.group("name") == "spy")
+            assert _attribute(spy.group("attrs"), "fill") not in (None, "black")     # a red of its own
+            assert _attribute(spy.group("line"), "stroke") == _attribute(spy.group("attrs"), "fill")
+        # nothing else of the SVG changes
+        assert re.sub(rf' id="{UNDERLINE_ID_PREFIX}\d+"', "", re.sub(r"<line [^>]*/>", "", out)) == svg
+
+    def test_the_lines_are_drawn_under_the_names_only(self):
+        """In the image Qt draws, what the lines add lies in their own boxes (the page and the
+        graph coordinates are one: graphviz's group is translated, not scaled)."""
+        svg = _schema_svg(use_icons=False)
+        out = _underline_for_qt(svg)
+        tx, ty = map(float, re.search(r'<g id="graph0"[^>]*translate\(([-\d.]+) ([-\d.]+)\)', svg).groups())
+        boxes = []
+        for m in TAGGED.finditer(out):
+            line = m.group("line")
+            x1, x2, y = (float(_attribute(line, k)) for k in ("x1", "x2", "y1"))
+            boxes.append((x1 + tx - 2, x2 + tx + 2, y + ty - 2, y + ty + 2))
+        changed = _differing_pixels(_image(svg), _image(out))
+        assert changed
+        assert all(any(left <= x <= right and top <= y <= bottom for left, right, top, bottom in boxes)
+                   for x, y in changed)
+        # each name has its line
+        assert all(any(left <= x <= right and top <= y <= bottom for x, y in changed)
+                   for left, right, top, bottom in boxes)
+
+    def test_nothing_to_underline(self):
+        svg = _build_graph([_machine("m1", [])]).pipe(format="svg").decode()
+        assert "text-decoration" not in svg and _underline_for_qt(svg) == svg
+        assert _underline_for_qt("not an svg") == "not an svg"
+
+    @pytest.mark.parametrize("use_icons", [False, True])
+    def test_the_svg_of_the_view(self, use_icons):
+        svg = bytes(_build_svg_from_machines(UNDERLINED, cable_networks={"wan"}, use_icons=use_icons)).decode()
+        assert sorted(m.group("name") for m in TAGGED.finditer(svg)) == ["lan1", "wan"]
+        if use_icons:
+            assert "data:image/png;base64," in svg      # the icons are inlined before the names are measured
+

@@ -22,7 +22,7 @@ from SRE import theme_colors  # noqa: E402
 from SRE.common import InfoInterface, InfoMachine  # noqa: E402
 from SRE.lib_sre import Data0, Machine, NetAdapter, NetScheme0, Network  # noqa: E402
 from SRE.schema_graph import (HIDDEN_COLOR, SchemaMachine, SchemaTopology, build_graph, inline_icons,  # noqa: E402
-                              parse_order, render_schema_pdf, render_schema_svg, svg_file_to_data_uri,
+                              network_label, parse_order, render_schema_pdf, render_schema_svg, svg_file_to_data_uri,
                               svg_file_to_png, topology_from_info, topology_from_net_scheme)
 
 GRAPHICS = str(Path(__file__).parent.parent / 'graphics')
@@ -574,12 +574,13 @@ class TestAdapters:
 CABLE = [_machine("pc1", ["lan1"]), _machine("r1", ["lan1", "wan"]), _machine("r2", ["wan", "lan2"]),
          _machine("pc2", ["lan2"]), _machine("probe", ["wan"], hidden=True, allow_connection=False)]
 CABLE_VISIBLE = CABLE[:4]
-CABLE_LINE = "label=<<B>wan</B>> headlabel=eth0 taillabel=eth1 weight=2"       # r1 (eth1) -- r2 (eth0)
+CABLE_LINE = "label=<<B><U>wan</U></B>> headlabel=eth0 taillabel=eth1 weight=2"       # r1 (eth1) -- r2 (eth0)
 
 
 def _colored(color: str, line: str = "black") -> str:
     """The attributes of the cable r1 -- r2 in *color*: the colour between two lines of *line*."""
-    return f'label=<<B>wan</B>> color="{line}:{color}:{color}:{line}" headlabel=eth0 penwidth=1.5 taillabel=eth1 weight=2'
+    return (f'label=<<B><U>wan</U></B>> color="{line}:{color}:{color}:{line}" headlabel=eth0 penwidth=1.5 '
+            f'taillabel=eth1 weight=2')
 
 
 def _cable(machines=None, **kwargs):
@@ -743,7 +744,7 @@ class TestCableHub:
         """Whatever the order of the nodes, the line is the same statement (the layout of neato
         follows the node order, not the labels of the ends)."""
         machines = [CABLE[2], CABLE[1], CABLE[0], CABLE[3]]       # r2 before r1
-        line = "label=<<B>wan</B>> headlabel=eth1 taillabel=eth0 weight=2"
+        line = "label=<<B><U>wan</U></B>> headlabel=eth1 taillabel=eth0 weight=2"
         for kwargs in ({}, {"sort_machines": True}, {"reverse": True}, {"random_seed": 7}):
             g = _cable(machines, **kwargs)
             assert _exact(g, "r2 -- r1") == line, kwargs
@@ -754,8 +755,8 @@ class TestCableHub:
         g = _graph(machines, cable_networks=["wan", "back"])
         assert _node_order(g) == ["r1", "r2"]
         assert [line.strip() for line in g.body if " -- " in line] == [
-            "r1 -- r2 [label=<<B>wan</B>> headlabel=eth1 taillabel=eth0 weight=2]",
-            "r1 -- r2 [label=<<B>back</B>> headlabel=eth0 taillabel=eth1 weight=2]"]
+            "r1 -- r2 [label=<<B><U>wan</U></B>> headlabel=eth1 taillabel=eth0 weight=2]",
+            "r1 -- r2 [label=<<B><U>back</U></B>> headlabel=eth0 taillabel=eth1 weight=2]"]
 
     def test_a_bridged_end_keeps_its_host_network_link(self):
         machines = [_machine("r1", ["wan"], bridged=True), _machine("r2", ["wan"])]
@@ -813,8 +814,8 @@ class TestCableHub:
                     _machine("r3", ["far"]), _machine("r4", ["far"])]
         g = _graph(machines, cable_networks=["wan", "back", "far"], use_icons=use_icons, dark=dark)
         nodes, edges = _plain(g)
-        # the HTML of the label, as graphviz writes it there: <B>wan</B> (16.1), <<B>wan</B>> (2.42 of Debian 13)
-        names = sorted((re.sub(r"</?B>", "", label).strip("<>"), tail, head) for tail, head, label, _point in edges
+        # the HTML of the label, as graphviz writes it there: <B><U>wan</U></B> (16.1), with <...> around (2.42)
+        names = sorted((re.sub(r"</?[BU]>", "", label).strip("<>"), tail, head) for tail, head, label, _point in edges
                        if label)
         assert names == [("back", "r1", "r2"), ("far", "r3", "r4"), ("wan", "r1", "r2")]
         for tail, head, label, point in edges:
@@ -824,9 +825,93 @@ class TestCableHub:
             middle, radius = ((x1 + x2) / 2, (y1 + y2) / 2), ((x2 - x1) ** 2 + (y2 - y1) ** 2) ** 0.5 / 2
             assert ((point[0] - middle[0]) ** 2 + (point[1] - middle[1]) ** 2) ** 0.5 < radius, (label, nodes, point)
         unnamed = g.copy()
-        unnamed.body = [re.sub(r"label=<<B>\w+</B>> ", "", line) for line in g.body]
+        unnamed.body = [re.sub(r"label=<<B><U>\w+</U></B>> ", "", line) for line in g.body]
         assert unnamed.source != g.source and "<B>" not in "".join(l for l in unnamed.body if " -- " in l)
         assert _plain(unnamed)[0] == nodes
+
+
+# ---------------------------------------------------------------------------
+# the names of the networks: bold and underlined, a machine's bold only
+# ---------------------------------------------------------------------------
+
+# two cables (wan, back) and three networks drawn as nodes
+NAMED = [_machine("pc1", ["lan1"]), _machine("r1", ["lan1", "wan", "back"]), _machine("r2", ["wan", "back", "lan2"]),
+         _machine("pc2", ["lan2", "dmz"]), _machine("srv", ["dmz"])]
+UNDERLINED_TEXT = re.compile(r'<text [^>]*text-decoration="underline"[^>]*>([^<]*)</text>')
+
+
+def _without_underline(g):
+    """A copy of the graph *g* whose labels are not underlined."""
+    plain = g.copy()
+    plain.body = [line.replace("<U>", "").replace("</U>", "") for line in g.body]
+    return plain
+
+
+class TestNetworkNames:
+    """The user's way of telling a network from a machine on a schema: the name of a network is
+    underlined (bold, like every name), wherever and however it is drawn."""
+
+    def test_the_label(self):
+        assert network_label("lan") == "<<B> <U>lan</U> </B>>"     # the spaces around the name not underlined
+
+    @pytest.mark.parametrize("use_icons", [False, True])
+    @pytest.mark.parametrize("shape", [None, "hexagon", "cloud"])
+    @pytest.mark.parametrize("dark", [False, True])
+    def test_every_kind_of_network_node(self, use_icons, shape, dark):
+        """The ellipse, the switch icon, a shape of the lab, the cloud (an icon, or the ellipse
+        without icons)."""
+        g = _graph(NAMED, network_shapes={"lan1": shape} if shape else {}, cable_networks=["wan", "back"],
+                   use_icons=use_icons, dark=dark)
+        for net in ("lan1", "lan2", "dmz"):
+            assert f"label={network_label(net)}" in _attrs(g, net)
+        for machine in ("pc1", "r1", "r2", "pc2", "srv"):
+            assert f"label=<<B> {machine} </B>>" in _attrs(g, machine)
+        cables = [line for line in g.body if line.startswith("\tr1 -- r2 [")]
+        assert [re.search(r"label=(<<.*?>>) ", line).group(1) for line in cables] == [
+            "<<B><U>wan</U></B>>", "<<B><U>back</U></B>>"]
+
+    def test_the_networks_of_the_full_schema(self):
+        """A network only hidden machines use and a cable-hub a hidden machine is on: underlined, in red."""
+        g = _graph(MACHINES, include_hidden=True)
+        assert f"label={network_label('hidden_net')}" in _attrs(g, "hidden_net") and _red_label(g, "hidden_net")
+        assert "<U>" not in _attrs(g, "probe")
+        hub = _cable(include_hidden=True)
+        assert f"label={network_label('wan')}" in _attrs(hub, "wan") and _red_label(hub, "wan")
+
+    @pytest.mark.parametrize("exploded", [False, True])
+    def test_not_the_host_network(self, exploded):
+        """The user's choice: the host network node keeps its name as it was."""
+        g = _graph(BRIDGED, show_nat_network=True, nat_network_name="Internet", host_network_exploded=exploded)
+        hosts = [line for line in g.body if line.startswith("\tInternet")]
+        assert hosts and all("<<B> Internet </B>>" in line and "<U>" not in line for line in hosts)
+        assert f"label={network_label('lan')}" in _attrs(g, "lan")
+
+    def test_nothing_else_moves(self):
+        """Against the same graph without underline: only the labels of the networks differ."""
+        for kwargs in ({}, {"use_icons": False}, {"dark": True}, {"include_hidden": True}):
+            g = _graph(NAMED + MACHINES, cable_networks=["wan", "back"], **kwargs)
+            changed = [line for line in g.body if line not in _without_underline(g).body]
+            assert {re.match(r"\t(\w+(?: -- \w+)?) \[", line).group(1) for line in changed} == {
+                "lan1", "lan2", "dmz", "lan", "r1 -- r2"} | ({"hidden_net"} if kwargs.get("include_hidden") else set())
+
+    @NEEDS_NEATO
+    @pytest.mark.parametrize("use_icons", [False, True])
+    def test_the_underline_moves_no_node(self, use_icons):
+        g = _graph(NAMED, cable_networks=["wan", "back"], use_icons=use_icons)
+        assert _plain(_without_underline(g))[0] == _plain(g)[0]
+
+    @NEEDS_NEATO
+    @pytest.mark.parametrize("use_icons", [False, True])
+    def test_rendered(self, use_icons):
+        """The SVG of a browser: the names of the networks alone are underlined.  Graphviz's own
+        PNG and PDF (cairo) draw the underline: the image differs from the one without it."""
+        info = {"machines": NAMED, params.info_cable_networks_keyword: ["wan", "back"], "show_nat_network": True,
+                "nat_network_name": "Internet"}
+        info["machines"] = [dict(m, bridged=m["name"] == "srv") for m in NAMED]
+        svg = render_schema_svg(info, use_icons=use_icons)
+        assert sorted(UNDERLINED_TEXT.findall(svg)) == ["back", "dmz", "lan1", "lan2", "wan"]
+        g = _graph(NAMED, cable_networks=["wan", "back"], use_icons=False)
+        assert g.pipe(format="png") != _without_underline(g).pipe(format="png")
 
 
 # ---------------------------------------------------------------------------

@@ -1,5 +1,6 @@
 import base64
 import random as _random
+import re
 import tempfile
 from pathlib import Path
 
@@ -48,9 +49,55 @@ def _svg_file_to_png_data_uri(path: str) -> str | None:
     return "data:image/png;base64," + base64.b64encode(data).decode()
 
 
-def _inline_svg_images(content: str) -> QByteArray:
-    """Replace external .svg image references with inline PNG data URIs."""
-    return QByteArray(inline_icons(content, _svg_file_to_png_data_uri).encode("utf-8"))
+# an underlined text of graphviz's SVG (the name of a network, SRE.schema_graph.network_label)
+_UNDERLINED_TEXT_RE = re.compile(r'<text (?P<attrs>[^>]*\btext-decoration="underline"[^>]*)>(?P<body>[^<]*)</text>')
+UNDERLINE_ID_PREFIX = "sre-underline-"
+_TAGGED_TEXT_RE = re.compile(rf'<text id="{UNDERLINE_ID_PREFIX}(?P<n>\d+)" (?P<attrs>[^>]*)>[^<]*</text>')
+UNDERLINE_OFFSET = 0.1     # how far under the baseline, in font sizes
+UNDERLINE_WIDTH = 1 / 14   # the width of the line, in font sizes: 1 at the 14 of the labels
+
+
+def _attribute(attrs: str, name: str) -> str | None:
+    """The value of the attribute *name* among the attributes *attrs* of an SVG tag."""
+    m = re.search(rf'(?<![\w-]){name}="([^"]*)"', attrs)
+    return m.group(1) if m else None
+
+
+def _underline_for_qt(svg: str) -> str:
+    """*svg* with a line under each underlined text.  Graphviz writes the underline of a name as
+    ``text-decoration="underline"``, which QSvgRenderer ignores (browsers and graphviz's own PDF
+    draw it).  The line goes from the left to the right of the text as Qt draws it
+    (``boundsOnElement``), ``UNDERLINE_OFFSET`` font sizes under its baseline, in the colour of the
+    text, right after it in the same group (the coordinates of its ``x`` / ``y``)."""
+    count = 0
+
+    def tag(m):
+        nonlocal count
+        count += 1
+        return f'<text id="{UNDERLINE_ID_PREFIX}{count}" {m.group("attrs")}>{m.group("body")}</text>'
+
+    tagged = _UNDERLINED_TEXT_RE.sub(tag, svg)
+    if not count:
+        return svg
+    renderer = QSvgRenderer(QByteArray(tagged.encode("utf-8")))
+    if not renderer.isValid():
+        return svg
+
+    def line(m):
+        bounds = renderer.boundsOnElement(f"{UNDERLINE_ID_PREFIX}{m.group('n')}")
+        try:
+            baseline = float(_attribute(m.group("attrs"), "y"))
+            size = float(_attribute(m.group("attrs"), "font-size") or 14)
+        except (TypeError, ValueError):
+            return m.group(0)
+        if bounds.isEmpty():
+            return m.group(0)
+        y = baseline + max(1.0, UNDERLINE_OFFSET * size)
+        color = _attribute(m.group("attrs"), "fill") or "black"
+        return (f'{m.group(0)}<line x1="{bounds.left():.2f}" y1="{y:.2f}" x2="{bounds.right():.2f}" y2="{y:.2f}" '
+                f'stroke="{color}" stroke-width="{size * UNDERLINE_WIDTH:.2f}"/>')
+
+    return _TAGGED_TEXT_RE.sub(line, tagged)
 
 
 def _build_graph(
@@ -145,8 +192,9 @@ def _build_svg_from_machines(
     )
     svg_str = g.pipe(format="svg").decode("utf-8")
     if use_icons:
-        return _inline_svg_images(svg_str)
-    return QByteArray(svg_str.encode("utf-8"))
+        svg_str = inline_icons(svg_str, _svg_file_to_png_data_uri)
+    # the icons are data URIs by now: the renderer that measures the names reads no file
+    return QByteArray(_underline_for_qt(svg_str).encode("utf-8"))
 
 
 def _png_icon_file(svg_path: str, out_dir: str) -> str:
