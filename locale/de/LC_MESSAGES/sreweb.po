@@ -322,6 +322,9 @@ msgstr "Hub"
 msgid "Cable"
 msgstr "Kabel"
 
+msgid "Cable-hub"
+msgstr "Kabel-Hub"
+
 # --- tabs/questions.js ----------------------------------------------------------------------
 msgid "Write your answer here..."
 msgstr "Schreiben Sie Ihre Antwort hier…"

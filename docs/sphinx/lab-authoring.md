@@ -464,7 +464,7 @@ _topology = {'lan': ['pc1', 'pc2', 'r1', 'r2'], 'dmz': ['r1', 'srv'], 'old': ['s
 - A state runs console commands with `self.switch_cmd(network, command, ...)`, where `@machine` stands for the port of a machine (see [Switch operations](#switch-operations)); `grade()` reads the switch with `self.test_switch(network, command)` and `get_switch_ports()` (see *Switch helpers* in the Grading Library Reference).
 - A save file and `sre export` keep the type of each switch and the declared VLANs, not what was changed on a console afterwards. The modes `switch` and `managed` need the VDE network plugin of the Kathara fork, installed by `make network-plugin` (see [Installation](installation.md#network-plugin-for-the-switch-types)).
 
-**A cable between two machines** (`'mode': 'cable'` or `'cable-hub'`). A point-to-point link — two routers, a host and its gateway — is a network with two machines, and the schema draws a hub or a switch between them as a network node. With these two modes the schema draws one line between the two machines, with the name of the interface at each end, and the network has no row in the **Networks** tab: the students see a cable.
+**A cable between two machines** (`'mode': 'cable'` or `'cable-hub'`). A point-to-point link — two routers, a host and its gateway — is a network with two machines, and the schema draws a hub or a switch between them as a network node. With these two modes the schema draws one line between the two machines, with the name of the interface at each end and the name of the network near the middle, and the **Networks** tab lists the network with the type *Cable*: the students see a cable, whichever of the two modes it is.
 
 ```python
 _machine_specs = {'r1': {}, 'r2': {}, 'pc1': {}, 'probe': {'hidden': True}}
@@ -477,7 +477,7 @@ _topology = {'lan': ['pc1', 'r1'], 'back': ['r1', 'r2'], 'wan': ['r1', 'r2', 'pr
 - `'cable-hub'` is a hub in every other respect: a hidden machine plugged into it hears and injects what it wants, so the probes and mirrors of a grading work as on any hub, and the link state does not cross it. Choose it for a link a hidden machine listens to, and for a link an exercise cuts to show a silent failure (a BGP hold time, a RIP timeout, BFD).
 - Exactly two machines that are not hidden: another count raises `ValueError` when the `NetScheme` is built (`network 'wan': a cable joins two visible machines, 3 are plugged into it`), so `sre check` reports it. No `vlans`, no console.
 - A host whose engine makes no cable yet starts the lab with a hub in place of each `'cable'`, and `sre start` says so to a privileged caller. `cables_required = True` in the lab refuses the start there instead (see [Module-level Attributes](#module-level-attributes)).
-- In a debug project the Networks tab lists it with the type *Cable*, and the **Full Schema** draws the hub, its name in red, when a hidden machine is plugged into it (the line otherwise).
+- In a debug project the Networks tab gives its real type (*Cable* or *Cable-hub*), and the **Full Schema** draws the hub, its name in red, when a hidden machine is plugged into it (the line otherwise).
 
 The whole of it is in [A cable between two machines](switches.md#a-cable-between-two-machines).
 

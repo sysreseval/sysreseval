@@ -315,7 +315,8 @@ class TestProjectWidget:
 
 
 # ---------------------------------------------------------------------------
-# A cable, a cable-hub: listed by a debug project only, with the type "Cable"
+# A cable, a cable-hub: "Cable" (a cable-hub is a cable in a student's info.json), "Cable-hub" in a
+# debug project
 # ---------------------------------------------------------------------------
 
 DE_QM = Path(__file__).parent.parent / 'translations' / 'sysreseval_de.qm'
@@ -327,34 +328,35 @@ CABLES = [
 
 
 class TestCableHub:
-    """info.json has a row for a cable or a cable-hub in a debug project only (a student sees a line
-    of the schema, no network): the view names its type and gives it no console."""
+    """info.json lists a cable with the mode cable, and a cable-hub too but in a debug project (its
+    real mode there): the view names the type and gives it no console."""
 
     @pytest.mark.parametrize('debug_project', [False, True])
     def test_type_and_no_button(self, debug_project):
         view = SwitchesView(RUNNING, CABLES, debug_project=debug_project)
         assert _column(view, 0) == ['wan', 'back', 'lan1']
-        assert _column(view, 1) == ['Cable', 'Cable', 'Hub']
+        assert _column(view, 1) == ['Cable', 'Cable-hub', 'Hub']
         assert [_button(view, row) for row in range(3)] == [None, None, None]
         # allow_connection says nothing of a network without console: never the red of a closed switch
         assert [view.item(row, 1).background().color().name() == RED for row in range(3)] == [False] * 3
 
-    @pytest.mark.parametrize('qm, label', [(FR_QM, 'Câble'), (DE_QM, 'Kabel')], ids=['fr', 'de'])
-    def test_translated(self, qm, label):
+    @pytest.mark.parametrize('qm, label, hub_label', [(FR_QM, 'Câble', 'Câble-hub'), (DE_QM, 'Kabel', 'Kabel-Hub')],
+                             ids=['fr', 'de'])
+    def test_translated(self, qm, label, hub_label):
         if not qm.exists():
             pytest.skip("translations not compiled")
         translator = QTranslator()
         assert translator.load(str(qm))
         _app.installTranslator(translator)
         try:
-            assert _column(SwitchesView(RUNNING, CABLES), 1) == [label, label, 'Hub']
+            assert _column(SwitchesView(RUNNING, CABLES), 1) == [label, hub_label, 'Hub']
         finally:
             _app.removeTranslator(translator)
 
     def test_update_data_follows_info_json(self):
         view = SwitchesView(RUNNING, HUBS)
         view.update_data(CABLES)
-        assert _column(view, 1) == ['Cable', 'Cable', 'Hub']
+        assert _column(view, 1) == ['Cable', 'Cable-hub', 'Hub']
 
     @LINUX_ONLY
     def test_project_widget_of_a_debug_project(self, tmp_pub_dir):
@@ -364,10 +366,23 @@ class TestCableHub:
         _write_info(project_dir, switches=CABLES, debug_project=True,
                     **{params.info_cable_networks_keyword: ['back', 'wan']})
         widget = ProjectWidget(project_dir)
-        assert _column(widget._switches_view, 1) == ['Cable', 'Cable', 'Hub']
+        assert _column(widget._switches_view, 1) == ['Cable', 'Cable-hub', 'Hub']
         # no console: nothing of it in the Terminals tab
         assert not [d for d in widget._terminal_devices() if d[0] in ('wan', 'back')]
         assert widget._schema_kwargs()['cable_networks'] == {'back', 'wan'}
+
+    @LINUX_ONLY
+    def test_project_widget_of_a_student_project(self, tmp_pub_dir):
+        """A student's info.json says cable for the cable-hub too."""
+        from sysreseval.project_widget import ProjectWidget
+        project_dir = Path(params.sre_projects_dir) / RUNNING
+        project_dir.mkdir(parents=True)
+        told = [{**row, 'mode': 'cable'} if row['mode'] == 'cable-hub' else row for row in CABLES]
+        _write_info(project_dir, switches=told, **{params.info_cable_networks_keyword: ['back', 'wan']})
+        widget = ProjectWidget(project_dir)
+        assert _column(widget._switches_view, 0) == ['wan', 'back', 'lan1']
+        assert _column(widget._switches_view, 1) == ['Cable', 'Cable', 'Hub']
+        assert not [d for d in widget._terminal_devices() if d[0] in ('wan', 'back')]
 
     @LINUX_ONLY
     def test_project_widget_without_the_key(self, tmp_pub_dir):

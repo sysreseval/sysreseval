@@ -379,6 +379,25 @@ class TestConnectSwitch:
         assert f"device {device} is a {mode}: it has no console" in captured.err
         assert cli.sessions == []
 
+    @pytest.mark.parametrize('user, debug_project, told', [
+        (True, False, 'cable'),          # a student is never told that a cable-hub is a hub
+        (True, True, 'cable-hub'),
+        (False, False, 'cable-hub'),
+    ], ids=['student', 'debug project', 'privileged'])
+    def test_no_console_on_a_cable(self, monkeypatch, capsys, user, debug_project, told):
+        class Cables(NetScheme0):
+            _machine_specs = {'pc1': {}, 'pc2': {}, 'probe': {'hidden': True}}
+            _network_specs = {'wire': {'mode': 'cable-hub'}, 'link': {'mode': 'cable'}}
+            _topology = {'wire': ['pc1', 'pc2', 'probe'], 'link': ['pc1', 'pc2']}
+
+            def __init__(self):
+                super().__init__(data=MockData(), running_lab_name=RUNNING_LAB)
+
+        monkeypatch.setattr(SRE, 'args', SimpleNamespace(user=user))
+        for device, mode in (('wire', told), ('link', 'cable')):
+            code, captured = _quits(capsys, lambda: connect.get_switch(Cables(), device, debug_project))
+            assert code == 1 and f"device {device} is a {mode}: it has no console" in captured.err
+
     def test_student_refused_when_connection_not_allowed(self, cli, capsys):
         cli.set_args('closed', user=True)
         code, captured = _quits(capsys, connect.action_connect)

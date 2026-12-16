@@ -335,14 +335,17 @@ class TestSchemaPdf:
 
 CABLE = [_machine("pc1", ["lan1"]), _machine("r1", ["lan1", "wan"]), _machine("r2", ["wan"]),
          _machine("probe", ["wan"], hidden=True, allow_connection=False)]
-WAN = re.compile(r"\bwan\b")
+# a statement about the network wan (its node, a link to it): the name written on the line of a
+# cable is not one
+WAN = re.compile(r"^\t(?:wan \[|wan -- |\w+ -- wan )", re.M)
+WAN_ON_THE_LINE = "label=<<B>wan</B>>"
 
 
 class TestCableHub:
     def test_the_graph_of_the_view_draws_the_line(self):
         g = _build_graph(CABLE, cable_networks=["wan"], use_icons=False)
-        assert not _mentions(g, "wan") and not _mentions(g, "probe")
-        assert "headlabel=eth0 taillabel=eth1 weight=2" in _attrs(g, "r1 -- r2")
+        assert not WAN.search(g.source) and not _mentions(g, "probe")
+        assert _attrs(g, "r1 -- r2").startswith(f"{WAN_ON_THE_LINE} headlabel=eth0 taillabel=eth1 weight=2")
         # without the names (an info.json written before the cable-hubs): the hub of before
         plain = _build_graph(CABLE, use_icons=False)
         assert _mentions(plain, "wan") and plain.source == _build_graph(CABLE, cable_networks=(),
@@ -356,7 +359,7 @@ class TestCableHub:
         from sysreseval.view.schema_view import SchemaView
         SchemaView(CABLE, cable_networks={"wan"})
         source = fake_pipe[-1][0]
-        assert "r1 -- r2" in source and not WAN.search(source)
+        assert "r1 -- r2" in source and not WAN.search(source) and WAN_ON_THE_LINE in source
         SchemaView(CABLE, cable_networks={"wan"}, include_hidden=True)
         source = fake_pipe[-1][0]
         assert "r1 -- wan" in source and "probe -- wan" in source and "r1 -- r2" not in source
@@ -369,6 +372,7 @@ class TestCableHub:
         assert "r1 -- wan" in fake_pipe[-1][0]
         view.update_data(CABLE, cable_networks={"wan"})
         assert "r1 -- r2" in fake_pipe[-1][0] and not WAN.search(fake_pipe[-1][0])
+        assert WAN_ON_THE_LINE in fake_pipe[-1][0]
         view.update_data(CABLE)          # the key is gone: the hub again
         assert "r1 -- wan" in fake_pipe[-1][0]
 
@@ -380,12 +384,14 @@ class TestCableHub:
         assert view.render_pdf() == b"%PDF-1.7 fake"
         source, fmt, _ = fake_pipe[-1]
         assert fmt == "pdf" and "r1 -- r2" in source and not WAN.search(source) and "probe" not in source
+        assert WAN_ON_THE_LINE in source
         assert source == _build_graph(CABLE, cable_networks={"wan"}, curved=view._curved, use_icons=False).source
 
     @pytest.mark.skipif(shutil.which("neato") is None, reason="graphviz binaries not installed")
     def test_rendered(self):
         svg = bytes(_build_svg_from_machines(CABLE, cable_networks={"wan"}, use_icons=False))
-        assert b"r1&#45;&#45;r2" in svg and b"wan" not in svg
+        assert b"r1&#45;&#45;r2" in svg and b"<title>wan</title>" not in svg
+        assert svg.count(b"wan") == 1 and re.search(rb'<text [^>]*font-weight="bold"[^>]*>wan</text>', svg)
         assert _build_pdf_from_machines(CABLE, cable_networks={"wan"}, use_icons=False).startswith(b"%PDF")
 
     @LINUX_ONLY

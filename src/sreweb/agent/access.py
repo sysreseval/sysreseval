@@ -170,28 +170,23 @@ def hidden_networks(info: dict) -> set:
     return of_hidden - of_visible
 
 
-def cables(info: dict) -> set:
-    """The names of the cables and the cable-hubs among the networks info.json lists.  It lists
-    them for a debug project only: to a student such a network is a line of the schema between two
-    machines (``SRE.schema_graph``), not a network."""
-    return {s.get('name') for s in info.get('switches', []) or []
-            if s.get('mode') in params.cable_network_modes}
-
-
-def networks_students_do_not_see(info: dict) -> set:
-    """The names of the networks of info.json a student is not shown: those only hidden machines
-    use, and the cables.  Who sees them (an instructor on a debug project) has them marked."""
-    return hidden_networks(info) | cables(info)
+def as_students_see(switch: dict) -> dict:
+    """A network of info.json as a student is told of it: a cable-hub is a cable (the hub the hidden
+    machines of the grading listen on is not told; only a debug project's info.json names it)."""
+    if switch.get('mode') == params.network_mode_cable_hub:
+        return {**switch, 'mode': params.network_mode_cable}
+    return switch
 
 
 def visible_switches(info: dict, identity: Identity) -> list:
     """The networks a user may see: every one of info.json but, for who does not see the hidden
-    machines, those a student is not shown (:func:`networks_students_do_not_see`)."""
+    machines, those only hidden machines use (:func:`hidden_networks`), and a cable-hub told as a
+    cable (:func:`as_students_see`)."""
     switches = list(info.get('switches', []) or [])
     if sees_hidden(identity):
         return switches
-    unseen = networks_students_do_not_see(info)
-    return [s for s in switches if s.get('name') not in unseen]
+    unseen = hidden_networks(info)
+    return [as_students_see(s) for s in switches if s.get('name') not in unseen]
 
 
 def device_shown(info: dict, device: str, identity: Identity) -> bool:

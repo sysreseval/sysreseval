@@ -936,29 +936,34 @@ class TestProjectView:
                                          {'network': 'back', 'interface_name': 'eth2'}]
         by_name['probe']['interfaces'] = [{'network': 'wan', 'interface_name': 'eth0'}]
         info[params.info_cable_networks_keyword] = ['back', 'wan']
-        if info['debug_project']:        # info.json has a row for a cable-hub in a debug project only
-            info['switches'] += [{'name': 'wan', 'mode': params.network_mode_cable_hub, 'allow_connection': True},
-                                 {'name': 'back', 'mode': params.network_mode_cable_hub, 'allow_connection': True}]
+        # a cable-hub is a cable in a student's info.json, a cable-hub in a debug project's
+        mode = params.network_mode_cable_hub if info['debug_project'] else params.network_mode_cable
+        info['switches'] += [{'name': 'wan', 'mode': mode, 'allow_connection': True},
+                             {'name': 'back', 'mode': mode, 'allow_connection': True}]
         return info
 
     def test_cable_hubs_of_a_debug_project(self):
-        """Listed with their mode and marked hidden (the students have no such row) for the
-        instructor; nothing of them for a student watching the presentation."""
+        """Listed with their real mode for the instructor, not hidden (the students have the same
+        rows); a Cable for a student watching the presentation, never told the hub."""
         info = self._cable_info(debug_project=True)
         prof = projectview.sanitise(info, PROF)
         assert [(s['name'], s['mode'], s['hidden']) for s in prof['switches']] == [
-            ('lan', 'managed', False), ('wan', 'cable-hub', True), ('back', 'cable-hub', True)]
+            ('lan', 'managed', False), ('wan', 'cable-hub', False), ('back', 'cable-hub', False)]
         # no console: not a device of the Terminals tab
         assert [d['name'] for d in prof['terminal_devices']] == ['pc1', 'srv', 'probe', 'lan']
         for identity in (PROF.as_spectator(), ALICE):
             view = projectview.sanitise(info, identity)
-            assert [(s['name'], s['hidden']) for s in view['switches']] == [('lan', False)]
+            assert [(s['name'], s['mode'], s['hidden']) for s in view['switches']] == [
+                ('lan', 'managed', False), ('wan', 'cable', False), ('back', 'cable', False)]
             assert 'cable-hub' not in json.dumps(view)
 
     def test_cable_hubs_of_a_student_project(self):
         info = self._cable_info()
-        view = projectview.sanitise(info, ALICE)
-        assert [s['name'] for s in view['switches']] == ['lan']
+        for identity in (ALICE, PROF, PROF.as_spectator()):
+            view = projectview.sanitise(info, identity)
+            assert [(s['name'], s['mode'], s['hidden']) for s in view['switches']] == [
+                ('lan', 'managed', False), ('wan', 'cable', False), ('back', 'cable', False)]
+            assert not {'wan', 'back'} & {d['name'] for d in view['terminal_devices']}      # no console
         assert [(i['network'], i['interface_name']) for i in view['machines'][0]['interfaces']] == [
             ('lan', 'eth0'), ('wan', 'eth1'), ('back', 'eth2')]
 

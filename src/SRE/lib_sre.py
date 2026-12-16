@@ -1618,6 +1618,13 @@ class Network:
         """Whether the network is a real cable: the state of an interface is seen at the other end."""
         return self.mode == params.network_mode_cable
 
+    def shown_mode(self, debug_project: bool) -> str:
+        """The mode told of the network (info.json, a message of `sre connect`): a cable-hub is a
+        cable to a student, its real mode only in a debug project."""
+        if self.is_cable() and not debug_project:
+            return params.network_mode_cable
+        return self.mode
+
     def get_machines(self):
         for m in self.net_adapters.keys():
             yield m
@@ -2376,11 +2383,13 @@ class Grade0:
             if net.shape
         }
         # the networks a student sees (every network of a debug project), as switches; a cable or
-        # a cable-hub is no network for a student: a line of the schema, named in cable_networks
+        # a cable-hub is a cable to a student (a line of the schema, named in cable_networks), its
+        # real mode in a debug project only
         visible_networks = (self.net_scheme.get_networks() if debug_project
                             else self.net_scheme.get_visible_networks())
-        info_switches = [InfoSwitch(name=net.name, mode=net.mode, allow_connection=bool(net.allow_connection))
-                         for net in visible_networks if net.net_adapters and (debug_project or not net.is_cable())]
+        info_switches = [InfoSwitch(name=net.name, mode=net.shown_mode(debug_project),
+                                    allow_connection=bool(net.allow_connection))
+                         for net in visible_networks if net.net_adapters]
         cable_networks = sorted({net.name for m in visible_machines for net in m.net_adapters if net.is_cable()})
 
         module_rvlab = sys.modules[params.srelab_py_name.removesuffix(".py")]

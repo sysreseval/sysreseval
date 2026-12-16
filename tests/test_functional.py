@@ -1661,12 +1661,14 @@ class TestSwitchTypes:
 _CABLE_LAB_PATH = Path(__file__).parent / 'labs' / 'cable_hub_test_lab.py'
 _HUB = {'mode': 'hub', 'allow_connection': True}
 _CABLE = {'mode': 'cable-hub', 'allow_connection': True}
+_TOLD_CABLE = {'mode': 'cable', 'allow_connection': True}      # a cable-hub as a student is told of it
 
 
 class TestCableHub:
-    def test_info_json_of_a_student_names_the_cable_hubs_and_lists_no_row_for_them(self, instructor_env):
+    def test_info_json_of_a_student_lists_the_cable_hubs_as_cables(self, instructor_env):
         info = _info(_start_instructor_lab(False, _CABLE_LAB_PATH))
-        assert info['switches'] == [{'name': 'lan1', **_HUB}, {'name': 'lan2', **_HUB}]
+        assert info['switches'] == [{'name': 'wan', **_TOLD_CABLE}, {'name': 'back', **_TOLD_CABLE},
+                                    {'name': 'lan1', **_HUB}, {'name': 'lan2', **_HUB}]
         assert info[params.info_cable_networks_keyword] == ['back', 'wan']
         assert [m['name'] for m in info['machines']] == ['pc1', 'r1', 'r2', 'pc2']
         r1 = next(m for m in info['machines'] if m['name'] == 'r1')

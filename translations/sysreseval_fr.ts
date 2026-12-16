@@ -638,17 +638,17 @@
 <context>
     <name>RestoreFromStoreDialog</name>
     <message>
-        <location filename="../src/sysreseval/wrapper_progress_dialog.py" line="202"/>
+        <location filename="../src/sysreseval/wrapper_progress_dialog.py" line="205"/>
         <source>Restoring project</source>
         <translation>Restauration du projet</translation>
     </message>
     <message>
-        <location filename="../src/sysreseval/wrapper_progress_dialog.py" line="203"/>
+        <location filename="../src/sysreseval/wrapper_progress_dialog.py" line="206"/>
         <source>Restoring project…</source>
         <translation>Restauration du projet…</translation>
     </message>
     <message>
-        <location filename="../src/sysreseval/wrapper_progress_dialog.py" line="206"/>
+        <location filename="../src/sysreseval/wrapper_progress_dialog.py" line="209"/>
         <source>Failed to restore project (exit code {code}){detail}.</source>
         <translation>Échec de la restauration du projet (code de sortie {code}){detail}.</translation>
     </message>
@@ -656,17 +656,17 @@
 <context>
     <name>RestoreProjectDialog</name>
     <message>
-        <location filename="../src/sysreseval/wrapper_progress_dialog.py" line="215"/>
+        <location filename="../src/sysreseval/wrapper_progress_dialog.py" line="218"/>
         <source>Restoring project</source>
         <translation>Restauration du projet</translation>
     </message>
     <message>
-        <location filename="../src/sysreseval/wrapper_progress_dialog.py" line="216"/>
+        <location filename="../src/sysreseval/wrapper_progress_dialog.py" line="219"/>
         <source>Restoring project…</source>
         <translation>Restauration du projet…</translation>
     </message>
     <message>
-        <location filename="../src/sysreseval/wrapper_progress_dialog.py" line="220"/>
+        <location filename="../src/sysreseval/wrapper_progress_dialog.py" line="223"/>
         <source>Failed to restore project (exit code {code}){detail}.</source>
         <translation>Échec de la restauration du projet (code de sortie {code}){detail}.</translation>
     </message>
@@ -742,17 +742,17 @@
 <context>
     <name>SaveProjectDialog</name>
     <message>
-        <location filename="../src/sysreseval/wrapper_progress_dialog.py" line="166"/>
+        <location filename="../src/sysreseval/wrapper_progress_dialog.py" line="169"/>
         <source>Saving project</source>
         <translation>Enregistrement du projet</translation>
     </message>
     <message>
-        <location filename="../src/sysreseval/wrapper_progress_dialog.py" line="167"/>
+        <location filename="../src/sysreseval/wrapper_progress_dialog.py" line="170"/>
         <source>Saving project…</source>
         <translation>Enregistrement du projet…</translation>
     </message>
     <message>
-        <location filename="../src/sysreseval/wrapper_progress_dialog.py" line="176"/>
+        <location filename="../src/sysreseval/wrapper_progress_dialog.py" line="179"/>
         <source>Failed to save project (exit code {code}){detail}.</source>
         <translation>Échec de l&apos;enregistrement du projet (code de sortie {code}){detail}.</translation>
     </message>
@@ -760,17 +760,17 @@
 <context>
     <name>SaveToStoreDialog</name>
     <message>
-        <location filename="../src/sysreseval/wrapper_progress_dialog.py" line="189"/>
+        <location filename="../src/sysreseval/wrapper_progress_dialog.py" line="192"/>
         <source>Saving project</source>
         <translation>Enregistrement du projet</translation>
     </message>
     <message>
-        <location filename="../src/sysreseval/wrapper_progress_dialog.py" line="190"/>
+        <location filename="../src/sysreseval/wrapper_progress_dialog.py" line="193"/>
         <source>Saving project…</source>
         <translation>Enregistrement du projet…</translation>
     </message>
     <message>
-        <location filename="../src/sysreseval/wrapper_progress_dialog.py" line="193"/>
+        <location filename="../src/sysreseval/wrapper_progress_dialog.py" line="196"/>
         <source>Failed to save project (exit code {code}){detail}.</source>
         <translation>Échec de l&apos;enregistrement du projet (code de sortie {code}){detail}.</translation>
     </message>
@@ -1112,27 +1112,27 @@
 <context>
     <name>SwitchesView</name>
     <message>
-        <location filename="../src/sysreseval/view/switches_view.py" line="46"/>
+        <location filename="../src/sysreseval/view/switches_view.py" line="47"/>
         <source>Name</source>
         <translation>Nom</translation>
     </message>
     <message>
-        <location filename="../src/sysreseval/view/switches_view.py" line="47"/>
+        <location filename="../src/sysreseval/view/switches_view.py" line="48"/>
         <source>Type</source>
         <translation>Type</translation>
     </message>
     <message>
-        <location filename="../src/sysreseval/view/switches_view.py" line="48"/>
+        <location filename="../src/sysreseval/view/switches_view.py" line="49"/>
         <source>Connection</source>
         <translation>Connexion</translation>
     </message>
     <message>
-        <location filename="../src/sysreseval/view/switches_view.py" line="59"/>
+        <location filename="../src/sysreseval/view/switches_view.py" line="60"/>
         <source>Manageable switch</source>
         <translation>Switch administrable</translation>
     </message>
     <message>
-        <location filename="../src/sysreseval/view/switches_view.py" line="61"/>
+        <location filename="../src/sysreseval/view/switches_view.py" line="62"/>
         <source>Switch</source>
         <translation>Switch</translation>
     </message>
@@ -1142,12 +1142,17 @@
         <translation>Câble</translation>
     </message>
     <message>
-        <location filename="../src/sysreseval/view/switches_view.py" line="65"/>
+        <location filename="../src/sysreseval/view/switches_view.py" line="67"/>
+        <source>Cable-hub</source>
+        <translation>Câble-hub</translation>
+    </message>
+    <message>
+        <location filename="../src/sysreseval/view/switches_view.py" line="68"/>
         <source>Hub</source>
         <translation>Hub</translation>
     </message>
     <message>
-        <location filename="../src/sysreseval/view/switches_view.py" line="86"/>
+        <location filename="../src/sysreseval/view/switches_view.py" line="89"/>
         <source>Connect</source>
         <translation>Connecter</translation>
     </message>
@@ -1170,27 +1175,27 @@
         <translation>Téléchargement des images…</translation>
     </message>
     <message>
-        <location filename="../src/sysreseval/wrapper_progress_dialog.py" line="112"/>
+        <location filename="../src/sysreseval/wrapper_progress_dialog.py" line="115"/>
         <source>Downloading images: {pct}%</source>
         <translation>Téléchargement des images : {pct}%</translation>
     </message>
     <message>
-        <location filename="../src/sysreseval/wrapper_progress_dialog.py" line="116"/>
+        <location filename="../src/sysreseval/wrapper_progress_dialog.py" line="119"/>
         <source>Images ready.</source>
         <translation>Images prêtes.</translation>
     </message>
     <message>
-        <location filename="../src/sysreseval/wrapper_progress_dialog.py" line="124"/>
+        <location filename="../src/sysreseval/wrapper_progress_dialog.py" line="127"/>
         <source>Starting {n} machine(s)…</source>
         <translation>Démarrage de {n} machine(s)…</translation>
     </message>
     <message>
-        <location filename="../src/sysreseval/wrapper_progress_dialog.py" line="132"/>
+        <location filename="../src/sysreseval/wrapper_progress_dialog.py" line="135"/>
         <source>Starting machines: {cur}/{tot}</source>
         <translation>Démarrage des machines : {cur}/{tot}</translation>
     </message>
     <message>
-        <location filename="../src/sysreseval/wrapper_progress_dialog.py" line="136"/>
+        <location filename="../src/sysreseval/wrapper_progress_dialog.py" line="139"/>
         <source>All machines started.</source>
         <translation>Toutes les machines démarrées.</translation>
     </message>

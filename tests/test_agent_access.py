@@ -1,4 +1,6 @@
 """Tests of sreweb.agent.access: what the agent refuses before spawning sre."""
+import json
+
 import pytest
 
 from SRE import params
@@ -124,57 +126,80 @@ def debug_info():
                           {'name': 'secret', 'mode': 'managed', 'allow_connection': True}])
 
 
-def cable_info():
-    """A debug project with a cable-hub and a cable, which info.json lists for a debug project only:
-    ``wan`` joins pc1 and srv with the hidden probe on it, ``back`` joins them alone."""
-    return info(debug_project=True,
-                machines=[{'name': 'pc1', 'allow_connection': True,
-                           'interfaces': [{'network': 'lan'}, {'network': 'wan'}, {'network': 'back'}]},
-                          {'name': 'srv', 'allow_connection': False,
-                           'interfaces': [{'network': 'wan'}, {'network': 'back'}]},
-                          {'name': 'probe', 'allow_connection': True, 'hidden': True,
-                           'interfaces': [{'network': 'wan'}, {'network': 'secret'}]}],
-                switches=[{'name': 'lan', 'mode': 'managed', 'allow_connection': True},
-                          {'name': 'wan', 'mode': params.network_mode_cable_hub, 'allow_connection': True},
-                          {'name': 'back', 'mode': params.network_mode_cable, 'allow_connection': True},
-                          {'name': 'secret', 'mode': 'hub', 'allow_connection': True}],
+def cable_info(debug_project=True):
+    """A project with a cable-hub and a cable: ``wan`` joins pc1 and srv with the hidden probe on it,
+    ``back`` joins them alone.  A debug project's info.json gives their real modes; a student's says
+    cable for both and lists no hidden machine."""
+    machines = [{'name': 'pc1', 'allow_connection': True,
+                 'interfaces': [{'network': 'lan'}, {'network': 'wan'}, {'network': 'back'}]},
+                {'name': 'srv', 'allow_connection': False,
+                 'interfaces': [{'network': 'wan'}, {'network': 'back'}]}]
+    switches = [{'name': 'lan', 'mode': 'managed', 'allow_connection': True},
+                {'name': 'wan', 'mode': params.network_mode_cable_hub, 'allow_connection': True},
+                {'name': 'back', 'mode': params.network_mode_cable, 'allow_connection': True}]
+    if debug_project:
+        machines.append({'name': 'probe', 'allow_connection': True, 'hidden': True,
+                         'interfaces': [{'network': 'wan'}, {'network': 'secret'}]})
+        switches.append({'name': 'secret', 'mode': 'hub', 'allow_connection': True})
+    else:
+        switches[1] = {**switches[1], 'mode': params.network_mode_cable}
+    return info(debug_project=debug_project, machines=machines, switches=switches,
                 **{params.info_cable_networks_keyword: ['back', 'wan']})
 
 
 class TestCableHub:
-    """A cable or a cable-hub is a line of the schema to a student, not a network: who does not see the
-    hidden machines (a student watching the presentation of a debug project) is not listed it."""
+    """A cable or a cable-hub is a network a student is shown, with the mode cable: who does not see
+    the hidden machines (a student watching the presentation of a debug project) is never told that
+    a cable-hub is a hub."""
     WATCHED = PROF.as_spectator()
 
-    def test_the_networks_a_student_is_not_shown(self):
-        d = cable_info()
-        assert A.cables(d) == {'wan', 'back'}
-        assert A.hidden_networks(d) == {'secret'}
-        assert A.networks_students_do_not_see(d) == {'wan', 'back', 'secret'}
-        # a project without cable: what it was
-        assert A.cables(info()) == set() and A.cables({}) == set()
-        assert A.networks_students_do_not_see(debug_info()) == A.hidden_networks(debug_info()) == {'secret'}
+    @staticmethod
+    def _modes(switches) -> list:
+        return [(s['name'], s['mode']) for s in switches]
 
-    def test_listed_to_who_sees_the_hidden_machines(self):
+    def test_a_cable_is_no_network_students_do_not_see(self):
+        assert A.hidden_networks(cable_info()) == {'secret'}
+        assert A.hidden_networks(cable_info(debug_project=False)) == set()
+
+    def test_listed_with_its_mode_to_who_sees_the_hidden_machines(self):
         d = cable_info()
-        assert [s['name'] for s in A.visible_switches(d, PROF)] == ['lan', 'wan', 'back', 'secret']
-        assert [s['name'] for s in A.visible_switches(d, PROF_VIEW)] == ['lan', 'wan', 'back', 'secret']
+        for identity in (PROF, PROF_VIEW):
+            assert self._modes(A.visible_switches(d, identity)) == [
+                ('lan', 'managed'), ('wan', 'cable-hub'), ('back', 'cable'), ('secret', 'hub')]
+
+    def test_listed_as_a_cable_to_the_others(self):
+        d = cable_info()
         for identity in (self.WATCHED, PROF_VIEW.as_spectator(), STUDENT, OTHER):
-            assert [s['name'] for s in A.visible_switches(d, identity)] == ['lan']
+            switches = A.visible_switches(d, identity)
+            assert self._modes(switches) == [('lan', 'managed'), ('wan', 'cable'), ('back', 'cable')]
+            assert 'cable-hub' not in json.dumps(switches)
+        # info.json itself is left as it is
+        assert d['switches'][1]['mode'] == 'cable-hub'
+
+    def test_a_students_project(self):
+        d = cable_info(debug_project=False)
+        for identity in (PROF, STUDENT, self.WATCHED):
+            assert self._modes(A.visible_switches(d, identity)) == [('lan', 'managed'), ('wan', 'cable'),
+                                                                    ('back', 'cable')]
+
+    def test_as_students_see(self):
+        row = {'name': 'wan', 'mode': 'cable-hub', 'allow_connection': True}
+        assert A.as_students_see(row) == {'name': 'wan', 'mode': 'cable', 'allow_connection': True}
+        assert row['mode'] == 'cable-hub'
+        for mode in ('hub', 'switch', 'managed', 'cable'):
+            other = {'name': 'x', 'mode': mode}
+            assert A.as_students_see(other) is other
 
     def test_not_a_device(self):
-        d = cable_info()
-        for name in ('wan', 'back'):
-            assert A.device_shown(d, name, PROF) and not A.device_shown(d, name, self.WATCHED)
-            assert not A.device_open_to_students(d, name)
-            # a hub: no console, for anybody
-            with pytest.raises(AccessError):
-                A.check_device(d, name, PROF, connect_all=True)
-
-    def test_a_row_of_another_mode_is_listed(self):
-        d = cable_info()
-        d['switches'][1]['mode'] = 'hub'                 # wan: a visible machine is on it
-        assert [s['name'] for s in A.visible_switches(d, self.WATCHED)] == ['lan', 'wan']
+        for d in (cable_info(), cable_info(debug_project=False)):
+            for name in ('wan', 'back'):
+                assert A.device_shown(d, name, PROF) and A.device_shown(d, name, self.WATCHED)
+                assert A.device_shown(d, name, STUDENT)
+                assert not A.device_open_to_students(d, name)
+                # no console, for anybody
+                for identity in (PROF, STUDENT):
+                    with pytest.raises(AccessError):
+                        A.check_device(d, name, identity, connect_all=True)
 
 
 class TestSpectator:

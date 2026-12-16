@@ -240,7 +240,7 @@ class TestAHostThatMakesNone:
 
 
 class TestInfoJson:
-    """What is told of a cable is what is told of a cable-hub."""
+    """What is told of a cable is what is told of a cable-hub: a cable, but in a debug project."""
 
     @pytest.mark.parametrize('debug', [False, True])
     def test_the_networks_of_the_project(self, host, mock_sre_args, debug):
@@ -249,7 +249,8 @@ class TestInfoJson:
         info = json.loads(Path(params.info_filename(project)).read_text())
         assert info[params.info_cable_networks_keyword] == ['back', 'wan']
         modes = {network['name']: network['mode'] for network in info['switches']}
-        assert modes == ({'lan1': 'hub', 'wan': 'cable', 'back': 'cable-hub'} if debug else {'lan1': 'hub'})
+        assert modes == ({'lan1': 'hub', 'wan': 'cable', 'back': 'cable-hub'} if debug
+                         else {'lan1': 'hub', 'wan': 'cable', 'back': 'cable'})
 
 
 def test_the_fixture_lab_is_where_the_live_tests_find_it():

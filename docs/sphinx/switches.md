@@ -7,8 +7,8 @@ Every network of a lab connects its machines through a hub, a switch or a manage
 | Hub | `'hub'` (default) | *Hub* | Every frame is sent to every machine of the network: any machine can capture the traffic of the others (`tcpdump`, Wireshark). |
 | Switch | `'switch'` | *Switch* | The switch learns the MAC addresses and sends a frame to its destination only: a machine sees its own traffic and the broadcasts. No configuration, no console. |
 | Manageable switch | `'managed'` | *Manageable switch* | A switch with VLANs (access and trunk ports) and a management console, which the students may open unless the lab closes it. |
-| Cable | `'cable'` | none for the students (*Cable* in a debug project) | A cable between exactly two machines: each one sees at once that the interface at the other end went down (`NO-CARRIER`). Drawn on the schema as a line, not listed as a network. See [A cable between two machines](#a-cable-between-two-machines). |
-| Hub drawn as a cable | `'cable-hub'` | none for the students (*Cable* in a debug project) | A hub between exactly two machines the students see, shown to them as a cable. The hidden machines of the grading may be plugged into it too, and the link state does not cross it. |
+| Cable | `'cable'` | *Cable* | A cable between exactly two machines: each one sees at once that the interface at the other end went down (`NO-CARRIER`). Drawn on the schema as a line with its name in the middle. See [A cable between two machines](#a-cable-between-two-machines). |
+| Hub drawn as a cable | `'cable-hub'` | *Cable* (*Cable-hub* in a debug project) | A hub between exactly two machines the students see, shown to them as a cable. The hidden machines of the grading may be plugged into it too, and the link state does not cross it. |
 
 This page describes the feature as a whole. The reference tables of the lab API are in the [Lab Authoring Guide](lab-authoring.md#network-parameters), the commands in the [CLI Reference](cli.md), and the plugin a host needs for switches in [Installation](installation.md#network-plugin-for-the-switch-types).
 
@@ -21,16 +21,16 @@ A project always shows a **Networks** tab, after **Machines**, whatever the type
 | Column | Content |
 |--------|---------|
 | **Name** | Name of the network, as on the schema. |
-| **Type** | *Hub*, *Switch* or *Manageable switch*. On a red background for a manageable switch whose console the lab closed to the students. |
-| **Connection** | A green *Connect* button for a manageable switch the students may use. Empty otherwise: a hub or a plain switch has no console, and a closed manageable switch is not offered. |
+| **Type** | *Hub*, *Switch*, *Manageable switch* or *Cable*. On a red background for a manageable switch whose console the lab closed to the students. |
+| **Connection** | A green *Connect* button for a manageable switch the students may use. Empty otherwise: a hub, a plain switch or a cable has no console, and a closed manageable switch is not offered. |
 
 *Connect* opens the management console of the switch in an external terminal, like the *Connect* button of the **Machines** tab does for a machine. Each click opens a new terminal.
 
 The **Terminals** tab also holds one embedded terminal per manageable switch the students may use, next to those of the machines.
 
-A network that only connects hidden machines is not listed, and neither is a cable (`'cable'` or `'cable-hub'`): to the students it is a line of the schema, not a network.
+A network that only connects hidden machines is not listed. A cable is listed with the type *Cable*, whether it is a real cable (`'cable'`) or a hub drawn as a cable (`'cable-hub'`): the students are never told that a link is a hub.
 
-In a debug project (`sre start --debug-project`) every network is listed — a cable with the type *Cable* and no button — and the manageable switches the lab closed to the students can be used all the same: their type stays red, but they get an orange *Connect* button in the Networks tab and a terminal in the Terminals tab, whose title is orange like the title of a machine the students cannot connect to.
+In a debug project (`sre start --debug-project`) every network is listed — a `'cable-hub'` with the type *Cable-hub* — and the manageable switches the lab closed to the students can be used all the same: their type stays red, but they get an orange *Connect* button in the Networks tab and a terminal in the Terminals tab, whose title is orange like the title of a machine the students cannot connect to.
 
 ### The console of a manageable switch
 
@@ -148,10 +148,10 @@ class NetScheme(NetScheme0):
     }
 ```
 
-- **On the schema** (the Schema tab of the GUI and of the web site, the schema PDF of the GUI, of the web site and of `sre export`) the network has no node: one line joins the two machines, with the name of the interface at each end. The `color` of the network, when the lab gives one, is the colour of the cable, drawn between two thin lines of the colour of the links (the colours of the labs are light ones, which a thin line alone would not show on a white page); `shape` has nothing to draw. Two cables between the same two machines are two lines.
-- **In the Networks tab** the network is not listed.
-- **Exactly two machines that are not hidden** are plugged into it. Another number raises `ValueError` when the `NetScheme` is built (`network 'wan': a cable joins two visible machines, 3 are plugged into it`): `sre check` reports it before any start. `vlans` is refused as on every network that is not manageable. `sre connect` and `sre exec` answer `device wan is a cable: it has no console` (`is a cable-hub`).
-- **In a debug project** the Networks tab lists the network with the type *Cable*, and the Full Schema — the one that draws the hidden machines — draws the hub, its name in red like the hidden machines, when one of them is plugged into it, since their links need a node to end on. A cable without hidden machine stays a line there.
+- **On the schema** (the Schema tab of the GUI and of the web site, the schema PDF of the GUI, of the web site and of `sre export`) the network has no node: one line joins the two machines, with the name of the interface at each end and the name of the network, in bold, near its middle. The `color` of the network, when the lab gives one, is the colour of the cable, drawn between two thin lines of the colour of the links (the colours of the labs are light ones, which a thin line alone would not show on a white page); `shape` has nothing to draw. Two cables between the same two machines are two lines.
+- **In the Networks tab** the network is listed with the type *Cable*, without button, both modes alike: the students are never told that a `'cable-hub'` is a hub.
+- **Exactly two machines that are not hidden** are plugged into it. Another number raises `ValueError` when the `NetScheme` is built (`network 'wan': a cable joins two visible machines, 3 are plugged into it`): `sre check` reports it before any start. `vlans` is refused as on every network that is not manageable. `sre connect` and `sre exec` answer `device wan is a cable: it has no console` (`is a cable-hub` to a privileged caller and in a debug project; a student is told *a cable* for both).
+- **In a debug project** the Networks tab gives the real type, *Cable* or *Cable-hub*, and the Full Schema — the one that draws the hidden machines — draws the hub, its name in red like the hidden machines, when one of them is plugged into it, since their links need a node to end on. A cable without hidden machine stays a line there.
 
 **`'cable'`: a real cable.** The frames of each machine go to the other one and to nobody else, and the link state crosses it. An interface has its carrier when the interface at the other end is there and up. When a machine sets its interface down (`ip link set eth1 down`), or stops, the other one sees it within a few milliseconds:
 
@@ -225,7 +225,7 @@ In a debug project, and for the states of a project in instructor mode, the **Lo
 ## Limits
 
 - **Save and restore.** A save file keeps the kind of each network and the declared VLANs, not what was changed on a console afterwards: a restored project starts again from the lab's declaration. A lab for which this matters re-applies its own configuration in its `restore` state with `switch_cmd()`.
-- **Schema.** The schema draws a hub, a switch and a manageable switch the same way; the Networks tab tells them apart. Only a cable is drawn differently (a line).
+- **Schema.** The schema draws a hub, a switch and a manageable switch the same way; the Networks tab tells them apart. Only a cable is drawn differently (a line with its name in the middle).
 - **Only a `'cable'` carries the link state.** On a hub (a `'cable-hub'` included), a switch or a manageable switch, with the three engines, a machine that sets its interface down changes nothing at the other end: the interface there keeps its carrier and only the traffic stops.
 - **A cable shows its state, not its speed.** `ethtool` reports the fixed speed of a virtual interface, and there is no negotiation.
 - **Trunks through a plain switch.** See the rules above: use a hub or a manageable switch.

@@ -172,12 +172,12 @@ def build_graph(topo: SchemaTopology, *, curved: bool = True, sep_pos: int = 3, 
       project, whose info.json lists them): they, their links and the networks only they use are
       then drawn in ``HIDDEN_COLOR``.
     * A cable or a cable-hub (``topo.cable_networks``) has no node: one line joins its two machines, with
-      the name of the interface at each end, in the colour the lab gives the network when it
-      gives one.  That holds while the two machines the students see are the only ones drawn on
-      it.  In the Full Schema a hidden machine plugged into a cable-hub needs the hub to be linked to:
-      the hub is then drawn like any network, its name in ``HIDDEN_COLOR`` (the students do not
-      know of it).  A cable-hub that does not have two ends (a list of machines that was cut)
-      is drawn as the hub too.
+      the name of the interface at each end and the name of the network, in bold, near its middle,
+      in the colour the lab gives the network when it gives one.  That holds while the two machines
+      the students see are the only ones drawn on it.  In the Full Schema a hidden machine plugged
+      into a cable-hub needs the hub to be linked to: the hub is then drawn like any network, its
+      name in ``HIDDEN_COLOR`` (the students do not know of it).  A cable-hub that does not have two
+      ends (a list of machines that was cut) is drawn as the hub too.
     * ``icon`` maps the path of an SVG icon file to the file graphviz embeds (identity when None;
       ``sre export`` gives PNG conversions, graphviz's PDF output has no SVG); ``fmt`` is the output
       format of the graph (``pipe()`` / ``render()``), the DOT source does not depend on it.
@@ -362,7 +362,10 @@ def build_graph(topo: SchemaTopology, *, curved: bool = True, sep_pos: int = 3, 
                     cable_color = topo.network_colors.get(net)
                     colored = ({"color": cable_colors(cable_color, line_color), "penwidth": CABLE_PEN_WIDTH}
                                if cable_color else {})
-                    g.edge(first, second, taillabel=first_iface, headlabel=second_iface, weight="2", **colored)
+                    # the name of the network near the middle of the line, in bold like the names
+                    # of the network nodes (neato places it without moving any node)
+                    g.edge(first, second, taillabel=first_iface, headlabel=second_iface, label=f"<<B>{net}</B>>",
+                           weight="2", **colored)
                 continue
             g.edge(m.name, net, taillabel=iface_name, weight="2", **edge_attrs(m.name))
 

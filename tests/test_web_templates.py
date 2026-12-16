@@ -2585,21 +2585,23 @@ class TestBasePath:
 class TestJavaScript:
     def test_the_types_of_the_networks_tab(self):
         """The Networks tab names the type of a network from its mode in info.json (the words of
-        the Qt view): a cable and a cable-hub, which only a debug project lists, are Cables; an
+        the Qt view): a cable is a Cable, a cable-hub (which only a debug project lists as such:
+        the agent tells it as a cable to who does not see the hidden machines) a Cable-hub; an
         unknown mode a Hub.  Each label is in both catalogs."""
         source = (JS / 'tabs' / 'networks.js').read_text(encoding='utf-8')
         modes = dict(re.findall(r"^const (MODE_\w+) = '([^']+)';$", source, re.M))
-        assert modes == {'MODE_MANAGED': 'managed', 'MODE_SWITCH': 'switch'}
-        assert "const CABLE_MODES = ['cable', 'cable-hub'];\n" in source
+        assert modes == {'MODE_MANAGED': 'managed', 'MODE_SWITCH': 'switch', 'MODE_CABLE': 'cable',
+                         'MODE_CABLE_HUB': 'cable-hub'}
         label = source[source.index('function modeLabel(mode) {'):source.index('export function createNetworksTab')]
         assert re.findall(r"if \(mode === (\w+)\) \{\s*return _\('([^']+)'\);\s*\}", label) == [
-            ('MODE_MANAGED', 'Manageable switch'), ('MODE_SWITCH', 'Switch')]
-        assert "if (CABLE_MODES.includes(mode)) {\n    return _('Cable');\n  }" in label
+            ('MODE_MANAGED', 'Manageable switch'), ('MODE_SWITCH', 'Switch'), ('MODE_CABLE', 'Cable'),
+            ('MODE_CABLE_HUB', 'Cable-hub')]
         assert label.rstrip().endswith("return _('Hub');\n}")
-        for lang, cable in (('fr', 'Câble'), ('de', 'Kabel')):
+        for lang, cable, cable_hub in (('fr', 'Câble', 'Câble-hub'), ('de', 'Kabel', 'Kabel-Hub')):
             catalog = (ROOT / 'locale' / lang / 'LC_MESSAGES' / 'sreweb.po').read_text(encoding='utf-8')
             assert f'msgid "Cable"\nmsgstr "{cable}"\n' in catalog, lang
-        # the rows the students have not (a hidden-only network, a cable-hub) are those the agent
+            assert f'msgid "Cable-hub"\nmsgstr "{cable_hub}"\n' in catalog, lang
+        # the rows the students have not (a network only hidden machines use) are those the agent
         # marks hidden: left out of a place the presenter publishes
         assert "hiddenRows = (project.switches || []).flatMap((network, row) => (network.hidden ? [row] : []));" in source
 

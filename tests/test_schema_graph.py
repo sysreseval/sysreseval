@@ -7,6 +7,7 @@ import ast
 import base64
 import random
 import re
+import shlex
 import shutil
 from dataclasses import asdict, dataclass, fields
 from pathlib import Path
@@ -573,12 +574,12 @@ class TestAdapters:
 CABLE = [_machine("pc1", ["lan1"]), _machine("r1", ["lan1", "wan"]), _machine("r2", ["wan", "lan2"]),
          _machine("pc2", ["lan2"]), _machine("probe", ["wan"], hidden=True, allow_connection=False)]
 CABLE_VISIBLE = CABLE[:4]
-CABLE_LINE = "headlabel=eth0 taillabel=eth1 weight=2"       # r1 (eth1) -- r2 (eth0)
+CABLE_LINE = "label=<<B>wan</B>> headlabel=eth0 taillabel=eth1 weight=2"       # r1 (eth1) -- r2 (eth0)
 
 
 def _colored(color: str, line: str = "black") -> str:
     """The attributes of the cable r1 -- r2 in *color*: the colour between two lines of *line*."""
-    return f'color="{line}:{color}:{color}:{line}" headlabel=eth0 penwidth=1.5 taillabel=eth1 weight=2'
+    return f'label=<<B>wan</B>> color="{line}:{color}:{color}:{line}" headlabel=eth0 penwidth=1.5 taillabel=eth1 weight=2'
 
 
 def _cable(machines=None, **kwargs):
@@ -594,6 +595,28 @@ def _exact(g, head: str) -> str:
 def _statements(g) -> list:
     """What each node or edge statement of the DOT source is about: `wan`, `r1 -- wan`."""
     return [m.group(1) for line in g.body for m in [re.match(r"\t(\w+(?: -- \w+)?) \[", line)] if m]
+
+
+def _drawn(g, name: str) -> bool:
+    """Whether *name* is a node of the graph or an end of one of its links (the name of a cable,
+    written on its line, is neither)."""
+    return any(name in statement.split(" -- ") for statement in _statements(g))
+
+
+def _plain(g) -> tuple[dict, list]:
+    """The layout neato makes of *g* (its ``plain`` output): ``{node: (x, y)}`` and, per link,
+    ``(tail, head, label, (x, y) of the label or None)``."""
+    nodes, edges = {}, []
+    for line in g.pipe(format="plain").decode().splitlines():
+        words = shlex.split(line)
+        if words[0] == "node":
+            nodes[words[1]] = (float(words[2]), float(words[3]))
+        elif words[0] == "edge":
+            rest = words[4 + 2 * int(words[3]):]          # after the points of the spline
+            labelled = len(rest) == 5                    # label x y style color
+            edges.append((words[1], words[2], rest[0] if labelled else None,
+                          (float(rest[1]), float(rest[2])) if labelled else None))
+    return nodes, edges
 
 
 class CableLabScheme(NetScheme0):
@@ -615,8 +638,10 @@ class TestCableHub:
     @pytest.mark.parametrize("use_icons", [False, True])
     def test_one_line_between_the_two_machines_and_no_node(self, use_icons):
         g = _cable(use_icons=use_icons)
-        assert not _mentions(g, "wan") and not _mentions(g, "probe")
+        assert not _drawn(g, "wan") and not _mentions(g, "probe")
+        # the name of the network is written on its line, and nowhere else
         assert _exact(g, "r1 -- r2") == CABLE_LINE
+        assert [line for line in g.body if re.search(r"(?<!\w)wan(?!\w)", line)] == [f"\tr1 -- r2 [{CABLE_LINE}]\n"]
         assert _node_order(g) == ["lan1", "lan2", "pc1", "r1", "r2", "pc2"]
         assert _edge_order(g) == ["pc1 -- lan1", "r1 -- lan1", "r1 -- r2", "r2 -- lan2", "pc2 -- lan2"]
 
@@ -682,7 +707,7 @@ class TestCableHub:
     def test_full_schema_with_the_hidden_machines_elsewhere_draws_the_line(self):
         machines = CABLE_VISIBLE + [_machine("probe", ["lan1", "back"], hidden=True)]
         g = _cable(machines, include_hidden=True)
-        assert _exact(g, "r1 -- r2") == CABLE_LINE and not _mentions(g, "wan")
+        assert _exact(g, "r1 -- r2") == CABLE_LINE and not _drawn(g, "wan")
         assert _red_line(g, "probe -- lan1") and _red_label(g, "back") and not _red_label(g, "lan1")
 
     def test_the_schema_of_a_debug_project_draws_the_line(self):
@@ -703,8 +728,11 @@ class TestCableHub:
 
     def test_dark(self):
         g = _cable(dark=True)
-        assert _exact(g, "r1 -- r2") == CABLE_LINE and not _mentions(g, "wan")
+        assert _exact(g, "r1 -- r2") == CABLE_LINE and not _drawn(g, "wan")
         dark_line = theme_colors.COLORS[theme_colors.SCHEMA_LINE].dark
+        # the name of the cable is written in the light colour of every label of a link
+        assert f"\tedge [color={_quoted(dark_line)} fontcolor={_quoted(dark_line)}]" in g.source
+        assert "fontcolor" not in _attrs(g, "r1 -- r2")
         assert _exact(_cable(dark=True, network_colors={"wan": "blue"}), "r1 -- r2") == _colored("blue", dark_line)
         full = _cable(dark=True, include_hidden=True, use_icons=True)
         assert f"fontcolor={_quoted(DARK_HIDDEN)}" in _attrs(full, "wan")
@@ -715,7 +743,7 @@ class TestCableHub:
         """Whatever the order of the nodes, the line is the same statement (the layout of neato
         follows the node order, not the labels of the ends)."""
         machines = [CABLE[2], CABLE[1], CABLE[0], CABLE[3]]       # r2 before r1
-        line = "headlabel=eth1 taillabel=eth0 weight=2"
+        line = "label=<<B>wan</B>> headlabel=eth1 taillabel=eth0 weight=2"
         for kwargs in ({}, {"sort_machines": True}, {"reverse": True}, {"random_seed": 7}):
             g = _cable(machines, **kwargs)
             assert _exact(g, "r2 -- r1") == line, kwargs
@@ -726,8 +754,8 @@ class TestCableHub:
         g = _graph(machines, cable_networks=["wan", "back"])
         assert _node_order(g) == ["r1", "r2"]
         assert [line.strip() for line in g.body if " -- " in line] == [
-            "r1 -- r2 [headlabel=eth1 taillabel=eth0 weight=2]",          # wan
-            "r1 -- r2 [headlabel=eth0 taillabel=eth1 weight=2]"]          # back
+            "r1 -- r2 [label=<<B>wan</B>> headlabel=eth1 taillabel=eth0 weight=2]",
+            "r1 -- r2 [label=<<B>back</B>> headlabel=eth0 taillabel=eth1 weight=2]"]
 
     def test_a_bridged_end_keeps_its_host_network_link(self):
         machines = [_machine("r1", ["wan"], bridged=True), _machine("r2", ["wan"])]
@@ -764,12 +792,41 @@ class TestCableHub:
     def test_rendered(self):
         info = {"machines": CABLE, params.info_cable_networks_keyword: ["wan"]}
         svg = render_schema_svg(info, use_icons=False)
-        assert "<title>r1&#45;&#45;r2</title>" in svg and "wan" not in svg and "probe" not in svg
+        assert "<title>r1&#45;&#45;r2</title>" in svg and "<title>wan</title>" not in svg and "probe" not in svg
         assert svg.count(">eth0<") == 4 and svg.count(">eth1<") == 2      # an interface name at each end
+        # the name of the network on the line, in bold
+        assert svg.count(">wan<") == 1 and svg.count("wan") == 1
+        assert re.search(r'<text [^>]*font-weight="bold"[^>]*>wan</text>', svg)
         full = render_schema_svg(info, use_icons=False, include_hidden=True)
         assert "<title>wan</title>" in full and "<title>probe&#45;&#45;wan</title>" in full
         assert "r1&#45;&#45;r2" not in full and HIDDEN_COLOR in full
         assert render_schema_pdf(info, use_icons=False).startswith(b"%PDF")
+
+    @NEEDS_NEATO
+    @pytest.mark.parametrize("use_icons", [False, True])
+    @pytest.mark.parametrize("dark", [False, True])
+    def test_the_name_is_near_the_middle_of_the_line(self, use_icons, dark):
+        """neato writes the name of a cable near the middle of its line (within the circle whose
+        diameter joins the two machines), and lays the nodes out as it does without the name."""
+        machines = [_machine("pc1", ["lan1"]), _machine("r1", ["lan1", "wan", "back"]),
+                    _machine("r2", ["wan", "lan2", "back"]), _machine("pc2", ["lan2"]),
+                    _machine("r3", ["far"]), _machine("r4", ["far"])]
+        g = _graph(machines, cable_networks=["wan", "back", "far"], use_icons=use_icons, dark=dark)
+        nodes, edges = _plain(g)
+        # the HTML of the label, as graphviz writes it there: <B>wan</B> (16.1), <<B>wan</B>> (2.42 of Debian 13)
+        names = sorted((re.sub(r"</?B>", "", label).strip("<>"), tail, head) for tail, head, label, _point in edges
+                       if label)
+        assert names == [("back", "r1", "r2"), ("far", "r3", "r4"), ("wan", "r1", "r2")]
+        for tail, head, label, point in edges:
+            if label is None:
+                continue
+            (x1, y1), (x2, y2) = nodes[tail], nodes[head]
+            middle, radius = ((x1 + x2) / 2, (y1 + y2) / 2), ((x2 - x1) ** 2 + (y2 - y1) ** 2) ** 0.5 / 2
+            assert ((point[0] - middle[0]) ** 2 + (point[1] - middle[1]) ** 2) ** 0.5 < radius, (label, nodes, point)
+        unnamed = g.copy()
+        unnamed.body = [re.sub(r"label=<<B>\w+</B>> ", "", line) for line in g.body]
+        assert unnamed.source != g.source and "<B>" not in "".join(l for l in unnamed.body if " -- " in l)
+        assert _plain(unnamed)[0] == nodes
 
 
 # ---------------------------------------------------------------------------

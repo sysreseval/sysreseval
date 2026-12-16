@@ -45,7 +45,9 @@ def get_switch(net_scheme, device, debug_project):
     if in_user_mode() and not debug_project and network not in net_scheme.get_visible_networks():
         error_quit(f"device {device} is unknown")
     if not network.is_managed():
-        error_quit(f"device {device} is a {network.mode}: it has no console")
+        # a cable-hub is a cable to a student (a hub the hidden machines of the grading listen on)
+        error_quit(f"device {device} is a {network.shown_mode(debug_project or not in_user_mode())}: "
+                   f"it has no console")
     if in_user_mode() and not debug_project and not network.allow_connection:
         error_quit(f"connection to device {device} is not allowed")
     return network

@@ -424,8 +424,9 @@ class InfoMachine:
 class InfoSwitch:
     """One network of the lab seen as the switch its machines are plugged into (``switches`` of
     ``info.json``).  ``mode`` is one of ``params.network_modes``; ``allow_connection`` tells
-    whether students may open the console of a managed switch.  A cable or a cable-hub is listed for a
-    debug project only: students see a line between two machines, not a network."""
+    whether students may open the console of a managed switch.  A cable or a cable-hub is listed
+    with the mode ``cable`` for the students (``Network.shown_mode()``: never told a hub), with its
+    real mode in a debug project."""
 
     name: str
     mode: str
@@ -473,7 +474,7 @@ class InfoLab:
     switches: List[InfoSwitch] = field(default_factory=list)
     # the names of the cables and cable-hubs of the machines listed (params.info_cable_networks_keyword):
     # the schema draws each as a line between its two visible machines.  They are in `switches`
-    # for a debug project only.
+    # too, with the mode `cable` but in a debug project.
     cable_networks: List[str] = field(default_factory=list)
 
     def to_json(self) -> str:

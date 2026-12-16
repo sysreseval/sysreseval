@@ -15,10 +15,11 @@ COLUMN_EXTRA_WIDTH = 30          # pixels of room added to each column beyond it
 
 class SwitchesView(QTableWidget):
     """The Networks tab: the networks of a project seen as switches (``switches`` of info.json):
-    name, type (hub, switch, manageable switch) and, for a manageable switch the students may
+    name, type (hub, switch, manageable switch, cable) and, for a manageable switch the students may
     use, a button opening its management console in a terminal.  The type of a manageable switch
     the lab closed to the students is on a red background; in a debug project such a switch gets
-    a Connect button all the same (orange: `sre connect` lets a debug project in)."""
+    a Connect button all the same (orange: `sre connect` lets a debug project in).  A cable-hub is
+    a Cable in a student's info.json, a Cable-hub in a debug project's."""
 
     def __init__(self, project_name: str, switches: list, debug_project: bool = False, parent=None):
         super().__init__(parent)
@@ -59,9 +60,11 @@ class SwitchesView(QTableWidget):
             return self.tr("Manageable switch")
         if mode == params.network_mode_switch:
             return self.tr("Switch")
-        if mode in params.cable_network_modes:
-            # listed for a debug project only: a student sees a line of the schema, no network
+        if mode == params.network_mode_cable:
             return self.tr("Cable")
+        if mode == params.network_mode_cable_hub:
+            # a debug project only: a student's info.json says cable
+            return self.tr("Cable-hub")
         return self.tr("Hub")
 
     def update_data(self, switches: list):
