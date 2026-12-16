@@ -6,7 +6,7 @@ its place (section number, question number, grade element) and, when the fix tou
 `reference/change-costs.md`.
 
 The rules of a lab and the traps already met are those of the new-lab skill, read them first:
-`skills/sre-standard-lab-fr/reference/rules.md` (rules 1–15) and `…/pitfalls.md`. A rule broken by an
+`skills/sre-standard-lab-fr/reference/rules.md` (rules 1–17) and `…/pitfalls.md`. A rule broken by an
 older lab is a gap to propose with its cost, not a defect to fix silently.
 
 ## Before reading
@@ -56,6 +56,9 @@ older lab is a gap to propose with its cost, not a defect to fix silently.
   goes), and the grading compares with the right value, never `!=` / `not in` a wrong one. The audit's area
   `forms` reports both: an `error` for an option of value `''` or a form saved untouched that scores more than no
   answer, a `warn` for an element scoring with blank forms whatever the tests answer (read its grading).
+- Is each question of the best kind it can be (rule 17)? Work done on a machine and graded on the machine first,
+  then a typed answer. Each dropdown is a finding with what could replace it: the configuration, or the typed value
+  (a number, a code word the work reveals) that would show the same understanding.
 - Are two questions incompatible (doing one undoes the other)? A student who does everything gets the maximum.
 
 ## The grading (`grade()`)
@@ -92,6 +95,8 @@ older lab is a gap to propose with its cost, not a defect to fix silently.
 ## Conformance with the current rules (older labs)
 
 - English identifiers outside `tr()` (rule 3; audit lists names that look French)?
+- Values drawn per instance (rule 16): is what a student configures or types the same in every instance while the
+  subject allows drawing it (addresses, names, ports, secrets)?
 - Grade titles in `no_tr()` with a `description=tr(…)` (rule 9)? Question `hash=` (rule 10)?
 - `grade()` only registering (rule 11)? Helpers that belong in `lib/` (rule 12)?
 - Each gap is a proposal with its cost (`reference/change-costs.md`): renaming a grade title or a `Data` field is

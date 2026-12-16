@@ -26,7 +26,8 @@ lists their files.
 
 - **`tests/lab/test_<lab>_lab.py`**, on the model of `tests/lab/test_mariadb_lab.py` (fixtures `lab`, `data`,
   `ns`; helpers `_state_ops()`, `_simulate()` (the multi-pass `grade()` of `run_tests()`), `_totals()`, `_lost()`):
-  - the data: round trip, the constraints of the draws;
+  - the data: round trip, the constraints of the draws over a few hundred instances, and two instances that
+    differ in the values a student configures or types (rule 16 of `reference/rules.md`);
   - the files and commands of `initial` and of each state;
   - the parts and their points (`POINTS`), the bonus parts, `(0, 0)` on an untouched project;
   - every form has its `final` cheat answers; every question has its own fixed hash;
@@ -80,6 +81,7 @@ never covered in the run; then run it again.
 
 ## Report
 
-The parts and their points, the files written, the tests and their results with numbers, what was checked live
-(untouched, `final`, each solve state, the solutions as written) and on which host, what was not checked (an image
-to build and push, a host not offered), the choices the user may want to revisit. Nothing is committed.
+The parts and their points, what each instance draws and each dropdown kept with its reason (rules 16–17), the
+files written, the tests and their results with numbers, what was checked live (untouched, `final`, each solve
+state, the solutions as written) and on which host, what was not checked (an image to build and push, a host not
+offered), the choices the user may want to revisit. Nothing is committed.

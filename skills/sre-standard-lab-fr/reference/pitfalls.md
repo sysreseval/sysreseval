@@ -33,7 +33,8 @@ offline checks of `reference/deliverables.md`.
   translation (`en=` / `fr=`) stays untranslated: `_TRANSLATIONS` is defined at the end of the file.
 - **French dropdown options**: the English text is `English label>>>French option`, so the stored value, the
   grading, the cheat answers and the archives do not change with the language.
-- **Dropdowns start on a placeholder**: a form saves all its fields as soon as one
+- **Dropdowns start on a placeholder**. A dropdown is the last resort (rule 17 of `reference/rules.md`); when one
+  stays: a form saves all its fields as soon as one
   changes, so an untouched dropdown used to be stored with its first option, often the right one. The core now
   puts *Veuillez choisir la bonne réponse* / *Please choose the correct answer* / *Bitte wählen Sie die richtige
   Antwort* (`params.form_choice_placeholder`, in the language of the form shown), of value `''`, first in every

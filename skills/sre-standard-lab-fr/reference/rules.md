@@ -6,9 +6,10 @@ so that a case it does not name can still be decided.
 ## Before writing
 
 1. **Agree a plan with the user first** (ask them whenever there is a real choice): the parts with their points,
-   the machines, the image, a new lib module, the bonuses. A lab runs to 1.5–5k lines, these choices (the image, one
-   router per part, reference servers) are the user's, and changing a topology after the grading is written costs more
-   than asking.
+   the machines, the image, a new lib module, the bonuses, what each instance draws (rule 16) and how each question
+   is graded: on the machines, a typed answer, any dropdown kept with its reason (rule 17). A lab runs to 1.5–5k
+   lines, these choices (the image, one router per part, reference servers) are the user's, and changing a topology
+   after the grading is written costs more than asking.
 2. **Read the sources, not the oldest labs.**
    - API: `docs/sphinx/lab-authoring.md` (classes, states, questions, cheat answers, bonus, hashes, instructor
      texts, numbered sections) and `docs/sphinx/translations.md` (`tr()`, `_TRANSLATIONS`).
@@ -71,6 +72,44 @@ so that a case it does not name can still be decided.
     stored answers stay attached to their question.
 11. **`grade()` only registers**: tests through `self.test()` and the lib helpers, questions, grade elements. It
     runs once per step plus once more; results are placeholders on the first pass (see `reference/pitfalls.md`).
+
+## The values of an instance and the kind of questions
+
+Numbered after the others, so that the references to rules 1–15 (the review skill, `audit.py`) stay valid.
+
+16. **Each student their own values, where the subject allows.** `Data.generate()` draws what the student
+    configures, types or looks for: networks, prefixes and next hops (a static routing lab), AS numbers, VLAN ids,
+    ports, user and host names, passwords, the content of a file to process, a code word hidden on a machine. Why:
+    each student works on a different project, a neighbour's configuration or answer does not fit, and the grader
+    compares with the values of this instance. How:
+    - the helpers of `lib/ips.py` (`random_ipv4networks`, `random_ipv4s`, `random_ipv6networks`, `random_ipv6s`,
+      `random_ips_from_topology`, `random_mac_address`), `random_password` of `lib/utils.py`, `random` / `secrets`
+      for names and words (`linux-shell.py`: `hidden_token`, `token_word`);
+    - fair draws: the same work for everybody, no draw makes a question trivial or impossible (a value equal to a
+      default, two networks that overlap, a pool on a fixed address, a value equal to an example of the course:
+      rule 4);
+    - the values are shown in the session question (rule 5), never in the course; the solutions, the solve states
+      and the cheat answers are computed from them; a question keeps its fixed `hash=` (rule 10) though its text
+      differs from one instance to the next;
+    - what stays fixed is fixed by the subject (a standard port, the path of a configuration file, the names of the
+      machines), not for convenience; the plan says what is drawn and what is not.
+17. **Configuration first, typed answers next, menus last.**
+    - The best question has the student do something on a machine: write a configuration, start and enable a
+      daemon, add a route, create an account, repair a service. The grading reads the machine or, better, probes
+      what it does (a client served, a route followed, a login refused).
+    - When the understanding cannot show on a machine: a `question_form` with a typed answer that cannot be
+      guessed: a number (a count, a size, a delay, a TTL), an address, a name, a code word or secret pass phrase
+      that only the work reveals (drawn per instance, rule 16; put by `initial` where only the task reaches it:
+      behind the rule to write, in the database to query, in the capture to decode; compared by whole value). An
+      observation (a loop, an error message, a failure) becomes a guided step of the text without points, or asks
+      for a value that only the observation gives.
+    - A dropdown of a few choices is the last resort: a third or a quarter of its points by chance, and it tests
+      recognition, not the work. Avoid it, or keep few: only where the set of answers is closed and nothing on a
+      machine or typed can show the same; the plan names each one and why. When one stays, the dropdown rules of
+      `reference/pitfalls.md` apply.
+    - Why: a dropdown can be guessed and tests recall, a configuration proves the work and the grader can read it.
+      Examples: `static_routing2.py` (no form, every point read on the machines), `awk1.py` (the student's program
+      run on hidden inputs), `linux-shell.py` (code words found on the machine).
 
 ## Libraries and images
 

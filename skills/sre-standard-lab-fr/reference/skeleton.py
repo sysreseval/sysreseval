@@ -40,6 +40,8 @@ INTERFACES = "auto eth0\niface eth0 inet static\n    address {address}\n"
 
 @dataclass(slots=True)
 class Data(Data0):
+    # Each instance draws its own values (rule 16 of rules.md): the prefix, the network, the addresses. What
+    # the student configures or types differs from one student to the next; the session question shows it.
     prefix: int = 24  # the prefix length of lan, drawn
 
     @classmethod
@@ -159,7 +161,9 @@ Section @@ref:ip-addr@@.
 **Solution.** Sur `client` : `ip addr add {client} dev eth0`. Le réseau /{prefix} compte {usable}
 adresses utilisables (2^{bits} − 2).
 """).format(client=client, prefix=d.prefix, usable=usable, bits=32 - d.prefix))
-            # a paragraph before the fields: a description ending with a list would merge with them
+            # A typed number, not a dropdown (rule 17 of rules.md): it cannot be picked by chance, and the main
+            # points are read on the machine. A paragraph before the fields: a description ending with a list would
+            # merge with them.
             + tr("""
 **Question.**
 

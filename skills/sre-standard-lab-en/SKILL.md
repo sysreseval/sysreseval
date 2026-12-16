@@ -25,7 +25,9 @@ Read these three files, in `skills/sre-standard-lab-fr/reference/`, before writi
 
 1. `rules.md`: the plan to agree first, the sources, English identifiers, the course, the session question,
    independent parts, states and cheat answers, solutions, points, question hashes (random ones for a new lab
-   without asking; anything else asks), lib and images, the shared checkout, no commit.
+   without asking; anything else asks), the values each instance draws (rule 16), the kind of questions
+   (configuration first, typed answers next, dropdown menus last: rule 17), lib and images, the shared checkout,
+   no commit.
 2. `pitfalls.md`: traps already met (short-circuits in `grade()`, nested `tr()` in `.format()`, markdown,
    random values in tests, the cheat merge on the CLI).
 3. `deliverables.md`: the files a lab comes with, its tests, the offline and live checks, the report.
