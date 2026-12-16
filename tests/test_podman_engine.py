@@ -1506,6 +1506,38 @@ class TestRunningProject:
         assert engine.exec(HASH, 'pc1', ['x'])[2] == returncode
 
 
+class TestTheLinksOfTheMachines:
+    IP = ['ip', '-o', 'link', 'show']
+
+    def test_the_network_namespace_of_each_machine_is_entered(self, engine, processes):
+        engine.run.reply('podman', 'ps', stdout=listing(('pc1', 'running', 0), ('r', 'running', 0)))
+        engine.run.reply('nsenter', '--target', '1000', stdout=b'2: eth0: <UP,LOWER_UP>')
+        engine.run.reply('nsenter', '--target', '1001', returncode=1)
+        processes |= {1000: scope(container_id('pc1')), 1001: scope(container_id('r'))}
+        reader = engine.link_reader(HASH)
+        assert reader.read(['pc1', 'r', 'ghost']) == {'pc1': '2: eth0: <UP,LOWER_UP>', 'r': None, 'ghost': None}
+        assert sorted(call.argv for call in engine.run.starting_with('nsenter')) == [
+            ['nsenter', '--target', pid, '--user', '--net'] + self.IP for pid in ('1000', '1001')]
+        assert engine.run.starting_with('podman', 'exec') == [] and reader.seconds_per_machine == 0
+
+    def test_a_machine_that_does_not_run_is_not_asked_about_each_time(self, engine, processes, monkeypatch):
+        clock = [100.0]
+        monkeypatch.setattr(podman_engine.time, 'monotonic', lambda: clock[0])
+        engine.run.reply('podman', 'ps', stdout=listing(('pc1', 'exited', 0)))
+        engine.run.reply('podman', 'inspect', stdout=f"0 {container_id('pc1')}\n".encode())
+        reader = engine.link_reader(HASH)
+        for _ in range(3):
+            assert reader.read(['pc1']) == {'pc1': None}
+        assert len(engine.run.starting_with('podman', 'inspect')) == 1
+        assert engine.run.starting_with('nsenter') == []
+        # started again since
+        clock[0] += 11
+        processes[5000] = scope(container_id('pc1'))
+        engine.run.reply('podman', 'inspect', stdout=f"5000 {container_id('pc1')}\n".encode())
+        engine.run.reply('nsenter', stdout=b'2: eth0: <UP>')
+        assert reader.read(['pc1']) == {'pc1': '2: eth0: <UP>'}
+
+
 class TestTerminal:
     def test_the_shell_of_the_machine_once_it_has_started(self, engine):
         engine.run.reply('podman', 'inspect', stdout=b'/bin/zsh\n')

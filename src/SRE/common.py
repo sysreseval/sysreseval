@@ -476,6 +476,8 @@ class InfoLab:
     # the schema draws each as a line between its two visible machines.  They are in `switches`
     # too, with the mode `cable` but in a debug project.
     cable_networks: List[str] = field(default_factory=list)
+    # the Networks tab tells the students the state of the link of each machine (link_states.py)
+    show_link_states: bool = True
 
     def to_json(self) -> str:
         return json.dumps(asdict(self), indent=4)
@@ -520,6 +522,7 @@ class InfoLab:
             machines=[InfoMachine(**item) for item in d["machines"]],
             switches=[InfoSwitch(**item) for item in d.get("switches", []) or []],
             cable_networks=list(d.get(params.info_cable_networks_keyword, []) or []),
+            show_link_states=d.get(params.show_link_states_attribute, True),
             questions=[
                 QuestionDummy(**_wrap_q(item)) if item.get("question_type") == QuestionType.DUMMY.value
                 else QuestionForm(**_wrap_q(item)) if item.get("question_type") == QuestionType.FORM.value

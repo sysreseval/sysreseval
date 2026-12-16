@@ -47,6 +47,7 @@ def _setup_i18n():
 _ = _setup_i18n()
 from SRE.command.connect import action_connect
 from SRE.command.exec_ import action_exec
+from SRE.command.links import action_links
 from SRE.command.state import action_state
 from SRE.command.eval import action_eval
 from SRE.command.list import action_list
@@ -216,6 +217,16 @@ def parse_args():
                                 help=_('do not record the session (privileged only)'))
     parser_connect.add_argument('running_lab', metavar='running_lab', help=_('running lab name'))
     parser_connect.add_argument('device', help=_('target device'))
+
+    parser_links = subparsers.add_parser('links',
+                                         help=_('The state of the link of each machine: up, no carrier (the other '
+                                                'end is down), down'))
+    parser_links.add_argument('--follow', action='store_true',
+                              help=_('print the states again at each change, until the project is closed or the '
+                                     'standard input is'))
+    parser_links.add_argument('--json', dest='json', action='store_true',
+                              help=_('print JSON (what the graphical interface reads)'))
+    parser_links.add_argument('running_lab', metavar='running_lab', help=_('running lab name'))
 
     parser_eval = subparsers.add_parser('eval', help=_('Evaluate the project'))
     parser_eval.add_argument('-p', '--path', metavar='path', help=_('path to the lab directory'))
@@ -590,6 +601,7 @@ if uid == 0 and SRE.args.action in ('save', 'restore', 'saves'):
 # and gives root up itself before it reads anything else (command/status.py).
 if SRE.args.action in ('update', 'set-drain', 'status') or (
         params.allow_privileged_machines and SRE.args.action in ('start', 'start-exam', 'pre-start-exam', 'connect', 'exec',
+                                                                 'links',
                                                                  'eval', 'eval-all',
                                                                  'eval-exam', 'state', 'stop', 'stop-all', 'wipe',
                                                                  'wipe-local', 'del-exam',
@@ -628,6 +640,8 @@ try:
             action_connect()
         case 'exec':
             action_exec()
+        case 'links':
+            action_links()
         case 'state':
             action_state()
         case 'eval':

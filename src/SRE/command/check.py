@@ -6,7 +6,7 @@ from .. import params
 from ..params import SRE
 from ..utils import (user_not_allowed, error_quit, generate_default_data, offline_net_scheme,
                      normalized_weight, declared_lab_weight, local_save_restore_allowed, local_run_disabled,
-                     cables_required)
+                     cables_required, link_states_shown)
 from ..common import TranslatedText
 from ..engine.choice import lab_engines
 from ..informations import resolve_informations, resolve_text, outline
@@ -197,6 +197,14 @@ def action_check():
         if cables_required(module):
             _ok(f"{params.cables_required_attribute}: not started on a host that makes no cable (its "
                 f"'{params.network_mode_cable}' networks would be hubs there)")
+
+    if hasattr(module, params.show_link_states_attribute):
+        if not isinstance(getattr(module, params.show_link_states_attribute), bool):
+            _fail(f"{params.show_link_states_attribute} = "
+                  f"{getattr(module, params.show_link_states_attribute)!r}: True or False is expected")
+            error_quit(f"the {params.show_link_states_attribute} attribute of the lab is not a boolean")
+        if not link_states_shown(module):
+            _ok(f"{params.show_link_states_attribute}: the students are not told the state of the links")
 
     # ── Step 2: generate Data ─────────────────────────────────────────
     print(f"\n[ 2/{total_steps} ] Calling Data.generate() …")

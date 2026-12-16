@@ -14,7 +14,8 @@ from SRE.instructor_text import markdown_to_html
 from SRE.schema_graph import render_schema_svg, render_schema_pdf, parse_order
 
 from .agent.access import (visible_machines, visible_switches, hidden_networks, instructor_view_allowed,
-                           full_schema_allowed, log_allowed, data_allowed, display_available, engine_of_info)
+                           full_schema_allowed, log_allowed, data_allowed, display_available, engine_of_info,
+                           links_shown)
 from .identity import Identity
 
 SCHEMA_SEP_MAX = 9
@@ -118,6 +119,8 @@ def sanitise(info: dict, identity: Identity, *, exam_mode: bool = False, display
                       'allow_connection': bool(s.get('allow_connection', False)),
                       'hidden': s.get('name') in only_hidden}
                      for s in switches],
+        # the Networks tab has the column of the states of the links (`links` events, links.py)
+        'link_states': links_shown(info, identity),
         'terminal_devices': devices,
         'questions': questions,
         'states': states,

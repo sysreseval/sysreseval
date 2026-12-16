@@ -939,3 +939,9 @@ msgstr "JSON ausgeben (was die grafische Oberfläche liest)"
 
 msgid "whose saved projects (privileged only; everybody by default)"
 msgstr "wessen gesicherte Projekte (nur privilegierte Benutzer; standardmäßig alle)"
+
+msgid "The state of the link of each machine: up, no carrier (the other end is down), down"
+msgstr "Der Link-Status jeder Maschine: up, no carrier (das andere Ende ist deaktiviert), down"
+
+msgid "print the states again at each change, until the project is closed or the standard input is"
+msgstr "gibt den Status bei jeder Änderung erneut aus, bis das Projekt oder die Standardeingabe geschlossen wird"

@@ -170,6 +170,11 @@ const ctx = {
     tabs.terminals.openWindow(device);
   },
   selectTab,
+  // the Networks tab comes on the screen or leaves it: the agent follows the links meanwhile
+  watchLinks(on) {
+    linksShown = on;
+    tellLinks();
+  },
   onSchemaOptions(query) {
     state.exportQuery = query;
     updateSchemaPdfLink();
@@ -736,6 +741,18 @@ function applyRunningEvaluation(evaluation) {
 
 // -- the events socket -------------------------------------------------------------------------
 
+let linksShown = false;     // the Networks tab is the one shown
+let linksTold = false;      // what the agent was last told on this socket
+
+// Says when the Networks tab comes on the screen or leaves it, the page in the background
+// included.  A spectator's page says nothing: it gets what the presenter's page asked for.
+function tellLinks() {
+  const on = linksShown && !document.hidden && Boolean(state.project && state.project.link_states);
+  if (!spectator && on !== linksTold && events.send({t: 'links', on})) {
+    linksTold = on;
+  }
+}
+
 function onEvent(ev) {
   if (state.closed) {
     return;
@@ -778,6 +795,11 @@ function onEvent(ev) {
       // follows for everybody
       if (!spectator && !helper && tab('evaluation')) {
         tabs.evaluation.pushed(ev);
+      }
+      break;
+    case 'links':
+      if (tab('networks')) {
+        tabs.networks.setLinks(ev.states || null);
       }
       break;
     case 'removed':
@@ -844,6 +866,8 @@ const events = new ProjectEvents(ctx.url('/events'), {
     });
   },
   onOpen: () => {
+    linksTold = false;          // a new socket: the agent knows nothing of this page
+    tellLinks();
     if (activity) {
       activity.resend();        // the gesture made while the socket was down
     }
@@ -852,6 +876,9 @@ const events = new ProjectEvents(ctx.url('/events'), {
   // them; a socket dropped for another reason asks whether they are still in (a 403 says no:
   // the reconnection would be refused for ever)
   onClose: (ev) => {
+    if (tabs.networks) {
+      tabs.networks.setLinks(null);     // nothing says the states are still those
+    }
     if (!participant || state.closed) {
       return true;
     }
@@ -873,6 +900,8 @@ const events = new ProjectEvents(ctx.url('/events'), {
 // one; an instructor helping is not the student)
 const student = isOwner || participant;
 const activity = student && !spectator ? createActivityTracker({send: (frame) => events.send(frame)}) : null;
+
+document.addEventListener('visibilitychange', tellLinks);
 
 let touchTimer = null;
 

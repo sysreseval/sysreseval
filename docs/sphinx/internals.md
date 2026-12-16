@@ -145,6 +145,7 @@ A method of the Kathara engine runs with the privileges its caller set up: the c
 | `docker_gid` | `988` | GID of the `docker` group: the group the `sre` commands work with on a host one of whose engines needs root (Kathara). On the other hosts they work with `sre_gid` (`host_account_gid()`) |
 | `check_project_owner` | `True` | User mode: a caller only sees and drives their own projects and those started by root or the `sre` user (`False`: every project of the host) |
 | `max_docker_concurrency` | `16` | Max parallel Docker API calls during eval |
+| `link_states_interval` | `2.0` | Seconds between two readings of the state of the links shown in the Networks tab (while the tab is on the screen only); `0` removes the column |
 | `container_engine` | `"kathara"` | Container engine of the site: `"kathara"` (Docker through Kathara) or `"podman"` |
 | `container_engine_by_host` | `{}` | Host name → default engine, for the hosts that differ from `container_engine` |
 | `container_engines_allowed` | `None` | The engines a host may run projects with, e.g. `("podman", "kathara")`; `None`: its default engine alone |

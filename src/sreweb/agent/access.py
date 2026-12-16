@@ -11,7 +11,7 @@ saved projects: ``sre save`` checks it too, the agent says so before spawning an
 import os
 import re
 
-from SRE import params
+from SRE import link_states, params
 from ..config import client_allowed   # noqa: F401  (re-exported: the peer check of ``allowed_clients``)
 from ..identity import Identity, ROLE_INSTRUCTOR, CONTAINER_ENGINES
 
@@ -187,6 +187,24 @@ def visible_switches(info: dict, identity: Identity) -> list:
         return switches
     unseen = hidden_networks(info)
     return [as_students_see(s) for s in switches if s.get('name') not in unseen]
+
+
+def links_shown(info: dict, identity: Identity) -> bool:
+    """Whether a user is shown the state of the links in the Networks tab: an instructor always,
+    a student (a participant and a spectator of a presentation as well) unless the lab says
+    otherwise (``show_link_states = False``); nobody on a host that turned it off."""
+    return params.link_states_interval > 0 and (sees_hidden(identity) or link_states.told_to_students(info))
+
+
+def visible_links(info: dict, states: dict, identity: Identity) -> dict:
+    """*states* (``sre links``, every machine) cut to what a user may be told: an instructor every
+    machine they see, a student the machines they may open themself, never a hidden one.  A
+    machine left out is not in the answer at all."""
+    if not links_shown(info, identity):
+        return {}
+    told = {m.get('name') for m in link_states.machines_told(info, student=not sees_hidden(identity))}
+    return {name: states[name] for name in (m.get('name') for m in visible_machines(info, identity))
+            if name in told and name in states}
 
 
 def device_shown(info: dict, device: str, identity: Identity) -> bool:

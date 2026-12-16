@@ -471,6 +471,13 @@ table.grid td.no { background: var(--fail-bg); text-align: center; }
 table.grid td.closed { background: var(--fail-bg); }
 table.grid tr.bold td { font-weight: bold; }
 table.grid tr.separator td { padding: 0; height: 2px; border: none; }
+/* the Networks tab: a line per machine of the network, the three parts of the lines aligned */
+table.grid.networks .links { display: grid; grid-template-columns: repeat(3, max-content); gap: 2px 8px; }
+table.grid.networks .link { display: contents; }
+table.grid.networks .link-state { padding: 0 6px; border-radius: 3px; }
+table.grid.networks .link-state.up { background: var(--ok-bg); }
+table.grid.networks .link-state.no-carrier { background: var(--grade-meh-bg); }
+table.grid.networks .link-state.down, table.grid.networks .link-state.missing { background: var(--fail-bg); }
 table.grid.evaluation { min-width: 60%; }
 table.grid.evaluation td.num { width: 90px; text-align: center; }
 table.grid.states td:first-child { width: 100%; }

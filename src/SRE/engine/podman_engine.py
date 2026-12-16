@@ -84,7 +84,7 @@ from concurrent.futures import ThreadPoolExecutor
 
 from .. import params
 from . import save_format, vde_console
-from .base import Engine, EngineError, MachineIds, SwitchModesUnsupported
+from .base import Engine, EngineError, LinkReader, MachineIds, SwitchModesUnsupported, cgroup_of
 
 # What Kathara gives a non-privileged machine, and the two capabilities of Docker's default set
 # that are not in Podman's.
@@ -284,14 +284,7 @@ def _is_a_program(path: str) -> bool:
     return os.path.isfile(path) and os.access(path, os.X_OK)
 
 
-def _cgroup_of(pid: int) -> str:
-    """The cgroup of the process *pid* of this host, as `/proc` tells it to anybody; nothing
-    when there is no such process (any more)."""
-    try:
-        with open(f"/proc/{int(pid)}/cgroup", encoding="utf-8", errors="replace") as f:
-            return f.read()
-    except (OSError, ValueError):
-        return ""
+_cgroup_of = cgroup_of
 
 
 def ids_of_range(id_map: list, first: int, size: int = _RANGE_SIZE) -> list[tuple[int, int, int]]:
@@ -435,6 +428,31 @@ class PodmanContainer:
             raise EngineError(f"cannot read {path} of {self.name}: "
                               f"{_message(result.stderr, first=True) or f'exit status {result.returncode}'}")
         return [result.stdout], {}
+
+
+class PodmanLinkReader(LinkReader):
+    """The program is the host's, run in the network namespace of the machine: 3 ms where an
+    exec session of Podman costs 200, and no process appears in the machine."""
+
+    # a machine that does not run costs one command of Podman each time it is asked about
+    _ASKED_AGAIN_AFTER = 10.0
+
+    def __init__(self, engine, machines):
+        super().__init__(machines)
+        self._engine = engine
+        self._stopped = {}      # machine name -> when it was found stopped
+
+    def _read(self, machine):
+        stopped = self._stopped.get(machine.name)
+        if stopped is not None and time.monotonic() - stopped < self._ASKED_AGAIN_AFTER:
+            return None
+        pid = machine.api_object._process()
+        if pid is None:
+            self._stopped[machine.name] = time.monotonic()
+            return None
+        self._stopped.pop(machine.name, None)
+        result = self._engine.run(["nsenter", "--target", str(pid), "--user", "--net"] + list(self.COMMAND))
+        return result.stdout.decode(errors="replace") if result.returncode == 0 else None
 
 
 class PodmanEngine(Engine):
@@ -1195,6 +1213,9 @@ class PodmanEngine(Engine):
                                                  container.get("Id"))
             lab.machines[machine.name] = machine
         return lab
+
+    def link_reader(self, lab_hash):
+        return PodmanLinkReader(self, self.get_lab(lab_hash).machines)
 
     def machine_status(self, lab_hash, machine):
         result = self.podman(["inspect", "--format", "{{.State.Status}}", self._container_name(lab_hash, machine)])

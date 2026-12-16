@@ -2639,7 +2639,11 @@ whose owner has not acted for a time (*Closing the projects nobody uses* above).
   project shows the evaluation that runs**, not only the one that clicked: another page of the
   same user, a page opened or reloaded meanwhile, and the pages of the other people on the
   project, which name who started it (*Evaluation started at HH:MM:SS by Alice A, running for
-  N s*); the terminals are
+  N s*); the *Link state* column of the Networks tab follows the links of the machines while a
+  page shows the tab ([The state of the links](switches.md#the-state-of-the-links)): the agent
+  runs one `sre links --follow` per project (about 80 MB), whatever the number of pages, ends it
+  ten seconds after the last one left the tab, and sends each page the machines its user may
+  know; the terminals are
   `xterm.js` terminals on `sre connect`: every Connect button of the Machines and Networks tabs
   opens a new one on its device in a **floating window** over the page (like the external xterm
   of the Qt GUI: `gw`, `gw (2)`, …; the window stays while the tabs change, is dragged by its

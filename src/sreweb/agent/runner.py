@@ -369,6 +369,16 @@ class SreRunner:
             stdin=stdin, stdout=stdout, stderr=asyncio.subprocess.PIPE,
             start_new_session=True, close_fds=True, limit=STREAM_LINE_LIMIT)
 
+    async def start_follower(self, user: str, args) -> asyncio.subprocess.Process:
+        """A privileged ``sre`` command that goes on until its standard input is closed
+        (``sre links --follow``), its output read by the caller.  It changes nothing: it holds
+        no limit, and is not among the commands a stop of the agent waits for (``in_flight``)."""
+        return await asyncio.create_subprocess_exec(
+            *build_argv(self.sre_exe, args, privileged=True),
+            env={**build_env(user, privileged=True), **self.extra_env},
+            stdin=asyncio.subprocess.PIPE, stdout=asyncio.subprocess.PIPE, stderr=asyncio.subprocess.DEVNULL,
+            start_new_session=True, close_fds=True, limit=STREAM_LINE_LIMIT)
+
     async def run(self, user: str, args, *, privileged: bool = False, stdin: bytes | None = None,
                   timeout: float | None = None, lang: str | None = None, env: dict | None = None) -> RunResult:
         """Run ``sre`` to completion: ``list``, ``eval``, ``state``, ``stop``.  Raises

@@ -378,6 +378,31 @@ class TestALabStartedFromTheWebSiteOnly:
         assert "All checks passed." not in captured.out
 
 
+class TestShowLinkStates:
+    """`sre check` on the attribute of a lab that does not tell the students the states."""
+
+    def test_a_lab_that_sets_it(self, check_env, capsys):
+        check_env('quiet.py', lambda t: t + '\nshow_link_states = False\n')
+        action_check()
+        out = capsys.readouterr().out
+        assert "ok  show_link_states: the students are not told the state of the links" in out and "All checks passed." in out
+
+    @pytest.mark.parametrize('line', ['', 'show_link_states = True'])
+    def test_nothing_is_said_of_a_lab_that_does_not(self, check_env, capsys, line):
+        check_env('any_lab.py', lambda t: t + f'\n{line}\n')
+        action_check()
+        assert "show_link_states" not in capsys.readouterr().out
+
+    @pytest.mark.parametrize('value', ['"False"', '0', 'None'])
+    def test_a_value_that_is_no_boolean(self, check_env, capsys, value):
+        check_env('odd_links.py', lambda t: t + f'\nshow_link_states = {value}\n')
+        with pytest.raises(SystemExit):
+            action_check()
+        captured = capsys.readouterr()
+        assert f"FAIL  show_link_states = {eval(value)!r}: True or False is expected" in captured.out
+        assert "the show_link_states attribute of the lab is not a boolean" in captured.err
+
+
 class TestCablesRequired:
     """`sre check` on the attribute of a lab that needs its cables."""
 

@@ -15,13 +15,14 @@ import contextlib
 import logging
 import subprocess
 import tempfile
+import time
 
 import docker.errors
 from Kathara.manager.Kathara import Kathara
 from Kathara.model.Lab import Lab
 
 from .. import params
-from .base import Engine, MachineIds, SwitchModesUnsupported
+from .base import Engine, LinkReader, MachineIds, SwitchModesUnsupported, cgroup_of
 
 # Kathara's exception when its network plugin cannot do what a lab asks, recognised by its name
 _NETWORK_PLUGIN_ERROR = 'DockerPluginError'
@@ -64,6 +65,44 @@ def _temp_dir(directory: str):
         yield
     finally:
         tempfile.tempdir = previous
+
+
+class DockerLinkReader(LinkReader):
+    """*machines*: the containers of a project by machine name.  The program is the host's, run
+    by root in the network namespace of the machine: 1 ms where an exec session of Docker costs
+    40 of a processor, and no process appears in the machine."""
+
+    _ENVIRONMENT = {"PATH": "/usr/sbin:/usr/bin:/sbin:/bin", "LANG": "C.UTF-8"}
+    # a machine that does not run is asked about again after so many seconds
+    _ASKED_AGAIN_AFTER = 10.0
+
+    def __init__(self, machines):
+        super().__init__(machines)
+        self._stopped = {}      # container id -> when it was found stopped
+
+    @staticmethod
+    def _process(container) -> int | None:
+        """The first process of the container as the description read last gives it, when it is,
+        now, a process of this very container: its cgroup names it.  A pid the host gave to
+        another process since is never entered."""
+        pid = container.attrs.get("State", {}).get("Pid")
+        return pid if pid and container.id in cgroup_of(pid) else None
+
+    def _read(self, container):
+        pid = self._process(container)
+        if pid is None:
+            stopped = self._stopped.get(container.id)
+            if stopped is not None and time.monotonic() - stopped < self._ASKED_AGAIN_AFTER:
+                return None
+            container.reload()      # started again since?
+            pid = self._process(container)
+            if pid is None:
+                self._stopped[container.id] = time.monotonic()
+                return None
+        result = subprocess.run(["nsenter", f"--net=/proc/{pid}/ns/net"] + list(self.COMMAND),
+                                env=self._ENVIRONMENT, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE,
+                                stderr=subprocess.DEVNULL, timeout=10)
+        return result.stdout.decode(errors="replace") if result.returncode == 0 else None
 
 
 class KatharaEngine(Engine):
@@ -201,6 +240,12 @@ class KatharaEngine(Engine):
 
     def get_lab(self, lab_hash):
         return self._kathara().get_lab_from_api(lab_hash=lab_hash)
+
+    def link_reader(self, lab_hash):
+        # whoever the machines are labelled with (the account or, for a lab with privileged
+        # machines, the owner of the project): the hash names one project
+        containers = self._kathara().get_machines_api_objects(lab_hash=lab_hash, all_users=True)
+        return DockerLinkReader({container.labels['name']: container for container in containers})
 
     def machine_status(self, lab_hash, machine):
         # The container Kathara finds for the machine, as Docker describes it now (running or

@@ -68,7 +68,7 @@ import docker.errors
 
 from .. import params
 from . import save_format, vde_console
-from .base import EngineError, EngineFull, MachineIds
+from .base import EngineError, EngineFull, LinkReader, MachineIds
 from .kathara_engine import KatharaEngine
 
 _PING = b"GET /_ping HTTP/1.0\r\nHost: docker\r\n\r\n"
@@ -295,6 +295,22 @@ class _ImageArchive:
     def wait(self):
         self._thread.join()
         return self._status
+
+
+class _KvmLinkReader(LinkReader):
+    """The machines are processes of the virtual machine: the command is run in each by an exec
+    session, some 70 ms of a processor, so less often when there are more machines."""
+
+    seconds_per_machine = 0.8
+
+    def __init__(self, engine, machines):
+        super().__init__(machines)
+        self._engine = engine
+
+    def read(self, names):
+        if self._engine._down():    # not started to be asked about machines that are gone
+            return {name: None for name in names}
+        return super().read(names)
 
 
 class KatharaKvmEngine(KatharaEngine):
@@ -635,6 +651,9 @@ class KatharaKvmEngine(KatharaEngine):
     def get_lab(self, lab_hash):
         self._require_its_machines()
         return super().get_lab(lab_hash)
+
+    def link_reader(self, lab_hash):
+        return _KvmLinkReader(self, self.get_lab(lab_hash).machines)
 
     def machine_status(self, lab_hash, machine):
         if self._down():

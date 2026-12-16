@@ -142,7 +142,7 @@ if __name__ == '__main__':
 import msgpack  # noqa: E402
 import zstandard as zstd  # noqa: E402
 
-from SRE import access, params  # noqa: E402
+from SRE import access, link_states, params  # noqa: E402
 from SRE.answers import load_answers  # noqa: E402
 from SRE.origin import project_origin, write_origin  # noqa: E402
 from SRE.engine.choice import EngineChoiceError, choose_engine  # noqa: E402
@@ -886,6 +886,41 @@ class Mock:
             termios.tcflush(0, termios.TCIFLUSH)   # the raw switch of Kathara discards the queue
         os.execve('/bin/sh', ['sh', '-i'], dict(os.environ, PS1=SHELL_PROMPT))
 
+    def action_links(self):
+        """The states of the links: what the test wrote in ``.private/links.json`` of the project
+        (``{machine: {interface: state} | None}``, ``"quit"``: the command fails), every
+        interface up without it.  With
+        ``--follow``, again at each change, until the project or the standard input is closed (a
+        line in ``links_ended`` of the public dir then)."""
+        import select
+        args = self.args
+        running_lab_name = self.require_project(args.running_lab)
+        with open(params.info_filename(running_lab_name)) as f:
+            info = json.load(f)
+        if self.user_mode and not link_states.told_to_students(info):
+            error_quit("this lab does not show the state of the links")
+        machines = link_states.machines_told(info, student=self.user_mode)
+        chosen = Path(params.private_lab_dir(running_lab_name)) / 'links.json'
+        told = None
+        while True:
+            try:
+                all_states = json.loads(chosen.read_text())
+            except (FileNotFoundError, ValueError):     # not there, or being written
+                all_states = told or {m['name']: {i['interface_name']: params.link_up for i in m['interfaces']}
+                                      for m in machines}
+            if all_states == 'quit':
+                error_quit("the engine does not answer")
+            states = {m['name']: all_states.get(m['name']) for m in machines}
+            if states != told:
+                print(json.dumps({params.link_states_keyword: states}), flush=True)
+                told = states
+            if not args.follow or not os.path.isdir(params.public_lab_dir(running_lab_name)):
+                return
+            if select.select([0], [], [], 0.03)[0] and not os.read(0, 4096):
+                with open(f"{params.sre_pub_dir}/links_ended", 'a') as f:
+                    f.write(running_lab_name + "\n")
+                return
+
     def switch_console(self, network: str, running_lab_name: str):
         """The management console of the managed switch: ``ok`` to every command (in user mode
         only those of ``params.switch_user_commands`` reach it), ends on exit / quit / logout, on
@@ -1244,6 +1279,11 @@ def build_parser() -> argparse.ArgumentParser:
     parser_connect.add_argument('--no-records', action='store_true', dest='no_records')
     parser_connect.add_argument('running_lab', metavar='running_lab')
     parser_connect.add_argument('device')
+
+    parser_links = subparsers.add_parser('links')
+    parser_links.add_argument('--follow', action='store_true')
+    parser_links.add_argument('--json', action='store_true')
+    parser_links.add_argument('running_lab', metavar='running_lab')
 
     parser_eval = subparsers.add_parser('eval')
     parser_eval.add_argument('-p', '--path', metavar='path')

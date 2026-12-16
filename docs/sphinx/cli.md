@@ -130,6 +130,25 @@ Opens a terminal session on a device: the shell of a machine, or the management 
 | `--exec <argument…>` | Run one command via the shell and return (consumes rest of argv). On a switch: one console command, privileged only. |
 | `--no-records` | Do not record the terminal session (privileged only). |
 
+### `sre links [--follow] [--json] <running_lab>`
+
+Prints the state of the link of each machine on each of its networks, as the machine itself gives it: `up`, `no-carrier`, `down` or `missing` (no interface of that name), `-` for a machine that does not run.
+
+```
+$ sre links cable
+r1  eth0  lan1  up
+r1  eth1  wan   down
+r2  eth0  wan   no-carrier
+r2  eth1  lan2  up
+```
+
+| Option | Description |
+|--------|-------------|
+| `--follow` | Print the states again at each change, read every `params.link_states_interval` seconds, until the project is closed or the standard input of the command is. |
+| `--json` | One JSON object per line: `{"states": {"r1": {"eth0": "up", "eth1": "down"}, "pc3": null}}`. |
+
+In user mode the hidden machines and those the lab closes to the students are left out, except in a debug project, and the command is refused for a lab that sets `show_link_states = False`. It is what the *Link state* column of the Networks tab shows: see [The state of the links](switches.md#the-state-of-the-links).
+
 ### `sre eval [-p path] [--auto-eval] <running_lab>`
 
 Evaluates a running lab. The atomic lock file `.private/eval_in_progress` prevents concurrent evals.

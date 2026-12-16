@@ -14,6 +14,8 @@ import pytest
 jinja2 = pytest.importorskip('jinja2', reason="jinja2 is not installed: the web front-end needs it: "
                               "run `make venv` (or pip install aiohttp jinja2 aiohttp-jinja2 ldap3 in the venv)")
 
+from SRE import params  # noqa: E402
+
 ROOT = Path(__file__).resolve().parent.parent
 WEB = ROOT / 'web'
 TEMPLATES = WEB / 'templates'
@@ -2593,7 +2595,7 @@ class TestJavaScript:
         modes = dict(re.findall(r"^const (MODE_\w+) = '([^']+)';$", source, re.M))
         assert modes == {'MODE_MANAGED': 'managed', 'MODE_SWITCH': 'switch', 'MODE_CABLE': 'cable',
                          'MODE_CABLE_HUB': 'cable-hub'}
-        label = source[source.index('function modeLabel(mode) {'):source.index('export function createNetworksTab')]
+        label = source[source.index('function modeLabel(mode) {'):source.index('// \'up\' alone')]
         assert re.findall(r"if \(mode === (\w+)\) \{\s*return _\('([^']+)'\);\s*\}", label) == [
             ('MODE_MANAGED', 'Manageable switch'), ('MODE_SWITCH', 'Switch'), ('MODE_CABLE', 'Cable'),
             ('MODE_CABLE_HUB', 'Cable-hub')]
@@ -2605,6 +2607,26 @@ class TestJavaScript:
         # the rows the students have not (a network only hidden machines use) are those the agent
         # marks hidden: left out of a place the presenter publishes
         assert "hiddenRows = (project.switches || []).flatMap((network, row) => (network.hidden ? [row] : []));" in source
+
+    def test_the_words_of_the_link_states(self):
+        """The column of the links has a word for each state `sre links` gives, the same in the Qt
+        view, and a colour; *up* has an entry of its own (a host of the pool that is *up* is
+        another word in French and in German)."""
+        source = (JS / 'tabs' / 'networks.js').read_text(encoding='utf-8')
+        words = dict(re.findall(r"case '([\w-]+)': return _\('([^']+)'\);", source)) | {'up': 'up (link)'}
+        assert "case 'up': return upLabel();" in source
+        assert set(words) == set(params.link_states)
+        css = (STATIC / 'css' / 'sre.css').read_text(encoding='utf-8')
+        for state in params.link_states:
+            assert f'.link-state.{state}' in css, state
+        assert "el('th', {}, _('Link state'))" in source
+        for lang in ('fr', 'de'):
+            catalog = (ROOT / 'locale' / lang / 'LC_MESSAGES' / 'sreweb.po').read_text(encoding='utf-8')
+            qt = (ROOT / 'translations' / f'sysreseval_{lang}.ts').read_text(encoding='utf-8')
+            qt = qt[qt.index('<name>SwitchesView</name>'):]
+            for word in [*words.values(), 'Link state']:
+                translated = re.search(rf'^msgid "{re.escape(word)}"\nmsgstr "(.+)"$', catalog, re.M).group(1)
+                assert f'<source>{word.removesuffix(" (link)")}</source>\n        <translation>{translated}</translation>' in qt, (lang, word)
 
     def test_table_sort_shared_by_the_history_views(self):
         """The two list tables of the History page and the users / labs tables of its statistics

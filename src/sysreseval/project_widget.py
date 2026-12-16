@@ -28,6 +28,7 @@ from SRE import params
 from SRE.common import (terminal_devices, visible_tabs, TAB_EVALUATION, TAB_APPLY_CONFIG,
                         TAB_LOG)
 from SRE.answers import consume_cheat_file
+from SRE.link_states import told_to_students
 from SRE.common import TranslatedText
 
 
@@ -67,7 +68,9 @@ class ProjectWidget(QWidget):
 
         # Networks tab: every network with its type of switch (hubs included)
         self._switches_view = SwitchesView(project_dir.name, self.info.get("switches", []),
-                                           debug_project=debug_project)
+                                           debug_project=debug_project, machines=machines,
+                                           show_links=(params.link_states_interval > 0
+                                                       and told_to_students(self.info)))
         tabs.addTab(self._switches_view, self.tr("Networks"))
 
         self._questions_view = QuestionsView(self.info.get("questions", []), project_dir.name)
@@ -312,6 +315,7 @@ class ProjectWidget(QWidget):
     def kill_terminals(self):
         self._machines_view.kill_terminals()
         self._switches_view.kill_terminals()
+        self._switches_view.stop_links()
         self._terminals_view.kill_terminals()
 
     def active_terminal(self):
@@ -363,7 +367,7 @@ class ProjectWidget(QWidget):
             self._full_schema_view.update_data(machines, **self._schema_kwargs())
         self._info_view.update_data(self._resolve_tt(self.info.get("informations", "")))
         self._machines_view.update_data(machines)
-        self._switches_view.update_data(self.info.get("switches", []))
+        self._switches_view.update_data(self.info.get("switches", []), machines)
         questions = self.info.get("questions", [])
         self._questions_view.update_data(questions)
         self._tabs.setTabVisible(self._tabs.indexOf(self._questions_view), bool(questions))

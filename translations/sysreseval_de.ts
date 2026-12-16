@@ -1052,49 +1052,74 @@
 <context>
     <name>SwitchesView</name>
     <message>
-        <location filename="../src/sysreseval/view/switches_view.py" line="47"/>
+        <location filename="../src/sysreseval/view/switches_view.py" line="65"/>
         <source>Name</source>
         <translation>Name</translation>
     </message>
     <message>
-        <location filename="../src/sysreseval/view/switches_view.py" line="48"/>
+        <location filename="../src/sysreseval/view/switches_view.py" line="66"/>
         <source>Type</source>
         <translation>Typ</translation>
     </message>
     <message>
-        <location filename="../src/sysreseval/view/switches_view.py" line="49"/>
+        <location filename="../src/sysreseval/view/switches_view.py" line="67"/>
         <source>Connection</source>
         <translation>Verbindung</translation>
     </message>
     <message>
-        <location filename="../src/sysreseval/view/switches_view.py" line="60"/>
+        <location filename="../src/sysreseval/view/switches_view.py" line="79"/>
         <source>Manageable switch</source>
         <translation>Verwaltbarer Switch</translation>
     </message>
     <message>
-        <location filename="../src/sysreseval/view/switches_view.py" line="62"/>
+        <location filename="../src/sysreseval/view/switches_view.py" line="81"/>
         <source>Switch</source>
         <translation>Switch</translation>
     </message>
     <message>
-        <location filename="../src/sysreseval/view/switches_view.py" line="64"/>
+        <location filename="../src/sysreseval/view/switches_view.py" line="83"/>
         <source>Cable</source>
         <translation>Kabel</translation>
     </message>
     <message>
-        <location filename="../src/sysreseval/view/switches_view.py" line="67"/>
+        <location filename="../src/sysreseval/view/switches_view.py" line="86"/>
         <source>Cable-hub</source>
         <translation>Kabel-Hub</translation>
     </message>
     <message>
-        <location filename="../src/sysreseval/view/switches_view.py" line="68"/>
+        <location filename="../src/sysreseval/view/switches_view.py" line="87"/>
         <source>Hub</source>
         <translation>Hub</translation>
     </message>
     <message>
-        <location filename="../src/sysreseval/view/switches_view.py" line="89"/>
+        <location filename="../src/sysreseval/view/switches_view.py" line="164"/>
         <source>Connect</source>
         <translation>Verbinden</translation>
+    </message>
+    <message>
+        <location filename="../src/sysreseval/view/switches_view.py" line="68"/>
+        <source>Link state</source>
+        <translation>Link-Status</translation>
+    </message>
+    <message>
+        <location filename="../src/sysreseval/view/switches_view.py" line="91"/>
+        <source>up</source>
+        <translation>aktiv</translation>
+    </message>
+    <message>
+        <location filename="../src/sysreseval/view/switches_view.py" line="93"/>
+        <source>no carrier</source>
+        <translation>kein Träger</translation>
+    </message>
+    <message>
+        <location filename="../src/sysreseval/view/switches_view.py" line="95"/>
+        <source>down</source>
+        <translation>deaktiviert</translation>
+    </message>
+    <message>
+        <location filename="../src/sysreseval/view/switches_view.py" line="97"/>
+        <source>missing</source>
+        <translation>fehlt</translation>
     </message>
 </context>
 <context>

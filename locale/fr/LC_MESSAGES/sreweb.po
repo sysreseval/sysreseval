@@ -323,6 +323,21 @@ msgstr "Câble"
 msgid "Cable-hub"
 msgstr "Câble-hub"
 
+msgid "Link state"
+msgstr "État des liens"
+
+msgid "up (link)"
+msgstr "active"
+
+msgid "no carrier"
+msgstr "pas de porteuse"
+
+msgid "down"
+msgstr "désactivée"
+
+msgid "missing"
+msgstr "absente"
+
 # --- tabs/questions.js ----------------------------------------------------------------------
 
 msgid "Write your answer here..."

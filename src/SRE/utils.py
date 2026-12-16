@@ -86,6 +86,12 @@ def cables_required(module_rvlab) -> bool:
     return bool(getattr(module_rvlab, params.cables_required_attribute, False))
 
 
+def link_states_shown(module_rvlab) -> bool:
+    """The Networks tab tells the students the state of the links (``show_link_states``, true
+    unless the lab says otherwise)."""
+    return bool(getattr(module_rvlab, params.show_link_states_attribute, True))
+
+
 def student_at_the_host() -> bool:
     """This command runs for a student at the host itself (the Qt GUI through ``sre-wrapper``):
     in user mode, not for the web agent (a browser user: `called_by_web_agent`), and not for one

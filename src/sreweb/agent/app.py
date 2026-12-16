@@ -42,6 +42,7 @@ from .answers import AnswersStore
 from .display import DisplayManager, DisplayError, WS_DISPLAY_FAILED, WS_DISPLAY_GONE
 from .exam import (parse_exam, check_flavor_preset, view as exam_view, end_epoch, is_over as exam_is_over,
                    KEY_ENDED_AT, KEY_FINAL_EVAL_AT, SKEW_WARNING)
+from .links import LinkWatcher, links_frame
 from .localdrain import LocalDrain
 from .network import NetworkCheck
 from .locallogout import LocalLogout, Presence
@@ -301,6 +302,7 @@ class Agent:
         # the operations log goes to the subscribers allowed to read it only
         self.registry.log_allowed = lambda project, identity: access.log_allowed(
             project.info, identity, debug=project.debug)
+        self.links = LinkWatcher(self.registry, self.runner)
         self.results = ArchiveIndex(archive_dirs)
         # the re-evaluations `sre re-eval --update-web` queued on this host for the portal
         self.updates_dir = os.path.join(self.pub_dir, params.web_updates_dir_name)
@@ -567,6 +569,7 @@ class Agent:
         self.stopping = True        # no close of a logged-out user's local project is started
         await self.usage.stop()
         await self.network.stop()
+        await self.links.stop_all()
         await self.preloader.stop()
         # a save lasts minutes and its project stays as it is: stopped, not waited for
         for task in list(self._save_tasks):
@@ -1952,9 +1955,11 @@ class Agent:
     # -- WebSockets -----------------------------------------------------------------------------
 
     async def events_ws(self, request):
-        """The events of a project pushed to an open page.  The page sends one kind of frame:
+        """The events of a project pushed to an open page.  The page sends two kinds of frames:
         ``{"t": "activity", "ago": <seconds>}`` when its user pressed a key, clicked or scrolled
-        (``activity_ago``), which is an action of the owner when the page is the owner's."""
+        (``activity_ago``), which is an action of the owner when the page is the owner's, and
+        ``{"t": "links", "on": true|false}`` when its Networks tab comes on the screen or leaves
+        it (``links.py``)."""
         project = self._project(request, participants=True)
         identity = request[IDENTITY_KEY]
         ws = web.WebSocketResponse(heartbeat=WS_HEARTBEAT)
@@ -1962,17 +1967,23 @@ class Agent:
         self._event_sockets.add(ws)
         sub = self.registry.subscribe(project, ws.send_json, identity)
         try:
+            await self.links.tell(project, sub)
             async for msg in ws:
                 if msg.type in (WSMsgType.ERROR, WSMsgType.CLOSE):
                     break
                 project.touch()
                 if msg.type == WSMsgType.TEXT:
+                    links_on = links_frame(msg.data)
+                    if links_on is not None:
+                        await self.links.set(project, sub, links_on)
+                        continue
                     ago = activity_ago(msg.data)
                     if ago is not None:
                         self._acted(project, identity, ago)
         finally:
             self._event_sockets.discard(ws)
             self.registry.unsubscribe(project, sub)
+            self.links.left(project, sub)
         return ws
 
     async def terminal_ws(self, request):

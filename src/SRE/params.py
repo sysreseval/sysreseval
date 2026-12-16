@@ -155,6 +155,11 @@ email_in_gecos_last_field: bool = True
 
 max_docker_concurrency = 16
 
+# The Networks tab shows the state of the link of each machine (up, no carrier, down), read again
+# every so many seconds while the tab is on the screen; 0: the column is not there, nothing is read.
+# The kathara-kvm engine reads a project of more than two machines less often.
+link_states_interval = 2.0
+
 display_marks_in_auto_evaluations_by_default = False
 use_numerical_marks_by_default = True
 default_maximum_mark = 20
@@ -772,6 +777,14 @@ network_check_error = "error"                       # the daemon did not answer
 network_check_verdicts = (network_check_current, network_check_newer, network_check_older, network_check_unversioned,
                           network_check_no_cable, network_check_no_plugin, network_check_cable, network_check_unknown,
                           network_check_error)
+# The state of the link of a machine, as the machine itself sees its interface (`sre links --json`,
+# the `links` event of the web agent, the Networks tab)
+link_up = "up"
+link_no_carrier = "no-carrier"     # the interface is up and the other end is not
+link_down = "down"
+link_missing = "missing"           # the interface is no longer in the machine (deleted, renamed, moved away)
+link_states = (link_up, link_no_carrier, link_down, link_missing)
+link_states_keyword = "states"     # {machine: {interface: state} | None (the machine does not run)}
 min_vlan_id = 1
 max_vlan_id = 4094
 # `@machine` in a command of NetScheme.switch_cmd() / Grade.test_switch() stands for the number of
@@ -1125,6 +1138,9 @@ allow_local_save_restore_attribute = "allow_local_save_restore"
 disable_local_run_attribute = "disable_local_run"
 # Lab attribute: True = the lab is not started on a host that would make its 'cable' networks hubs
 cables_required_attribute = "cables_required"
+# Lab attribute (True when the lab does not set it; the field of InfoLab too): False = the state of the links of
+# the machines is not told to the students in the Networks tab, nor by `sre links`
+show_link_states_attribute = "show_link_states"
 
 self_grade_timestamp_dir = sre_pub_dir + "/last_self_grades"
 

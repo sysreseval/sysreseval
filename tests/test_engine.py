@@ -20,7 +20,7 @@ import pytest
 
 from SRE import params
 from SRE.engine import Engine, SwitchModesUnsupported, get_engine, kathara_engine
-from SRE.engine.base import MachineIds
+from SRE.engine.base import LinkReader, MachineIds
 from SRE.engine.kathara_engine import KatharaEngine
 
 
@@ -93,6 +93,7 @@ class TestTheKatharaOfTheEngine:
         engine.remove_leftovers('h', [])
         engine.wipe_all()
         engine.get_lab('h')
+        engine.link_reader('h')
         engine.machine_status('h', 'pc1')
         engine.exec('h', 'pc1', ['ls'])
         engine.require_switch_console()
@@ -236,6 +237,88 @@ class TestLifeOfAProject:
         engine.force_wipe()
         assert commands == [["docker", "ps", "-aq", "--filter", "name=kathara_"],
                             ["docker", "network", "prune", "-f"]]
+
+
+class TestTheLinksOfTheMachines:
+    """`link_reader()`: `ip` of the host run by root in the network namespace of each machine,
+    whose process is checked each time."""
+
+    ID = 'c0ffee' * 10
+
+    @pytest.fixture
+    def machine(self, monkeypatch):
+        """A container whose first process is 4321; `.cgroups` what the host says of each pid,
+        `.entered` the commands run, `.reloaded` how often Docker was asked again."""
+        machine = SimpleNamespace(id=self.ID, labels={'name': 'pc1'}, attrs={'State': {'Pid': 4321}},
+                                  cgroups={4321: f'0::/system.slice/docker-{self.ID}.scope\n'}, entered=[], reloaded=0,
+                                  answer=SimpleNamespace(returncode=0, stdout=b'2: eth0: <UP,LOWER_UP>'), now=None)
+
+        def reload():
+            machine.reloaded += 1
+            if machine.now is not None:
+                machine.attrs = {'State': {'Pid': machine.now}}
+        machine.reload = reload
+        monkeypatch.setattr(kathara_engine, 'cgroup_of', lambda pid: machine.cgroups.get(pid, ''))
+        monkeypatch.setattr(kathara_engine.subprocess, 'run',
+                            lambda argv, **kwargs: machine.entered.append(argv) or machine.answer)
+        return machine
+
+    @pytest.fixture
+    def reader(self, engine, kathara, machine):
+        kathara.get_machines_api_objects.return_value = [machine]
+        reader = engine.link_reader('h')
+        kathara.get_machines_api_objects.assert_called_once_with(lab_hash='h', all_users=True)
+        return reader
+
+    def test_a_machine_that_runs(self, reader, machine):
+        assert reader.read(['pc1', 'ghost']) == {'pc1': '2: eth0: <UP,LOWER_UP>', 'ghost': None}
+        assert machine.entered == [['nsenter', '--net=/proc/4321/ns/net', 'ip', '-o', 'link', 'show']]
+        assert machine.reloaded == 0, "Docker is asked nothing while the machine runs"
+        assert reader.seconds_per_machine == 0 and reader.read([]) == {}
+
+    def test_the_process_of_another_container_is_never_entered(self, reader, machine):
+        machine.cgroups[4321] = '0::/system.slice/docker-beef.scope'
+        assert reader.read(['pc1']) == {'pc1': None} and machine.entered == []
+
+    def test_a_machine_started_again(self, reader, machine):
+        machine.cgroups = {5000: f'0::/docker/{self.ID}'}
+        machine.now = 5000
+        assert reader.read(['pc1']) == {'pc1': '2: eth0: <UP,LOWER_UP>'}
+        assert machine.entered[0][1] == '--net=/proc/5000/ns/net'
+
+    def test_a_machine_that_does_not_run_is_not_asked_about_each_time(self, reader, machine, monkeypatch):
+        machine.attrs, clock = {'State': {'Pid': 0}}, [100.0]
+        monkeypatch.setattr(kathara_engine.time, 'monotonic', lambda: clock[0])
+        for _ in range(3):
+            assert reader.read(['pc1']) == {'pc1': None}
+        assert machine.reloaded == 1
+        clock[0] += 11
+        machine.now = 4321
+        assert reader.read(['pc1']) == {'pc1': '2: eth0: <UP,LOWER_UP>'} and machine.reloaded == 2
+
+    def test_a_machine_gone(self, reader, machine):
+        def reload():
+            raise RuntimeError("404: no such container")
+        machine.cgroups, machine.reload = {}, reload
+        assert reader.read(['pc1']) == {'pc1': None}
+        machine.cgroups = {4321: self.ID}
+        machine.answer = SimpleNamespace(returncode=1, stdout=b'')
+        assert reader.read(['pc1']) == {'pc1': None}
+
+
+class TestTheReaderOfAnyEngine:
+    """`LinkReader`: the command run in each machine."""
+
+    def test_what_each_machine_answers(self):
+        def api(answer):
+            run = MagicMock(side_effect=answer if isinstance(answer, Exception) else None, return_value=answer)
+            return SimpleNamespace(api_object=SimpleNamespace(exec_run=run))
+        machines = {'pc1': api((0, b'2: eth0: <UP>')), 'odd': api((127, b'no ip')), 'mute': api((0, b'')),
+                    'gone': api(RuntimeError('stopped'))}
+        reader = LinkReader(machines)
+        assert reader.read(['pc1', 'odd', 'mute', 'gone', 'ghost']) == {
+            'pc1': '2: eth0: <UP>', 'odd': None, 'mute': None, 'gone': None, 'ghost': None}
+        machines['pc1'].api_object.exec_run.assert_called_once_with(['ip', '-o', 'link', 'show'], stderr=False)
 
 
 class TestRunningProject:

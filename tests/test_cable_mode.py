@@ -14,6 +14,7 @@ import pytest
 from SRE import engine as engine_package
 from SRE import params
 from SRE.command import start as start_cmd
+from SRE.common import InfoLab
 from SRE.command.restore import do_action_restore
 from SRE.command.save import do_action_save
 from SRE.command.start import do_action_start
@@ -251,6 +252,12 @@ class TestInfoJson:
         modes = {network['name']: network['mode'] for network in info['switches']}
         assert modes == ({'lan1': 'hub', 'wan': 'cable', 'back': 'cable-hub'} if debug
                          else {'lan1': 'hub', 'wan': 'cable', 'back': 'cable'})
+
+    @pytest.mark.parametrize('line, shown', [('', True), ('show_link_states = True', True), ('show_link_states = False', False)])
+    def test_whether_the_students_see_the_state_of_the_links(self, host, tmp_path, monkeypatch, line, shown):
+        (project,) = _start(_lab(tmp_path, monkeypatch, line))
+        info = json.loads(Path(params.info_filename(project)).read_text())
+        assert info[params.show_link_states_attribute] is shown and InfoLab.from_json(json.dumps(info)).show_link_states is shown
 
 
 def test_the_fixture_lab_is_where_the_live_tests_find_it():

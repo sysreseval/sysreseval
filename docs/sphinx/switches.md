@@ -16,13 +16,14 @@ This page describes the feature as a whole. The reference tables of the lab API 
 
 ### The Networks tab
 
-A project always shows a **Networks** tab, after **Machines**, whatever the types of its networks. The tab lists every network the student can see — hubs included — with three columns:
+A project always shows a **Networks** tab, after **Machines**, whatever the types of its networks. The tab lists every network the student can see — hubs included — with four columns:
 
 | Column | Content |
 |--------|---------|
 | **Name** | Name of the network, as on the schema. |
 | **Type** | *Hub*, *Switch*, *Manageable switch* or *Cable*. On a red background for a manageable switch whose console the lab closed to the students. |
 | **Connection** | A green *Connect* button for a manageable switch the students may use. Empty otherwise: a hub, a plain switch or a cable has no console, and a closed manageable switch is not offered. |
+| **Link state** | One line per machine plugged into the network: the machine, its interface and the state of its link. See [The state of the links](#the-state-of-the-links). |
 
 *Connect* opens the management console of the switch in an external terminal, like the *Connect* button of the **Machines** tab does for a machine. Each click opens a new terminal.
 
@@ -31,6 +32,25 @@ The **Terminals** tab also holds one embedded terminal per manageable switch the
 A network that only connects hidden machines is not listed. A cable is listed with the type *Cable*, whether it is a real cable (`'cable'`) or a hub drawn as a cable (`'cable-hub'`): the students are never told that a link is a hub.
 
 In a debug project (`sre start --debug-project`) every network is listed — a `'cable-hub'` with the type *Cable-hub* — and the manageable switches the lab closed to the students can be used all the same: their type stays red, but they get an orange *Connect* button in the Networks tab and a terminal in the Terminals tab, whose title is orange like the title of a machine the students cannot connect to.
+
+### The state of the links
+
+The last column of the Networks tab tells the state of the interface of each machine on the network, **as the machine itself sees it** (`ip link`). It works the same for every kind of network:
+
+| State | Meaning |
+|-------|---------|
+| *up* (green) | The interface is up and has its carrier. |
+| *no carrier* (yellow) | The interface is up, but nothing answers at the other end (`NO-CARRIER`): on a `'cable'`, the interface of the other machine is down or that machine has stopped. |
+| *down* (red) | The interface was set down in the machine (`ip link set eth1 down`), or was never set up. |
+| *missing* (red) | The machine has no interface of that name any more: it was renamed, deleted or moved into another network namespace. |
+| nothing | The machine does not run, or its state is not told to the student (below). |
+
+*no carrier* is only ever seen on a `'cable'`: the hubs and the switches, the `'cable-hub'` included, keep the carrier of a machine whatever the others do. There, only the line of the machine whose interface went down changes.
+
+- **What a student sees**: the state of the machines they may open. A machine the lab closed (`'allow_connection': False`) is listed without a state, and a hidden machine is not listed at all. Instructors on the web site and debug projects (`sre start --debug-project`) have every machine.
+- **A lab may keep the states for itself**: with the module attribute `show_link_states = False` the column is not there for the students, and `sre links` refuses to tell them — for a troubleshooting exercise whose answer is an interface that is down. A student who may open the machine can still look there, with `ip link`.
+- **The column is live** while the tab is on the screen: a change shows after about two seconds. Nothing runs when nobody looks at the tab. With the kathara-kvm engine the machines are read less often, every 0.8 s per machine (about ten seconds for twelve machines).
+- `link_states_interval` of `params.py` is the time between two readings (2 seconds); `0` removes the column on the whole host.
 
 ### The console of a manageable switch
 

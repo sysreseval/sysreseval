@@ -701,6 +701,28 @@ class TestWipe:
         engine.force_wipe()
 
 
+class TestTheLinksOfTheMachines:
+    """Processes of the virtual machine: the command is run in each, less often when there are
+    more of them, and nothing is started to be asked."""
+
+    def test_a_command_run_in_the_machine(self, engine, no_other_kathara):
+        run = MagicMock(return_value=(0, b'2: eth0: <UP,LOWER_UP>'))
+        engine.manager.lab.machines = {'pc1': SimpleNamespace(api_object=SimpleNamespace(exec_run=run))}
+        reader = engine.link_reader('h')
+        assert engine.manager.names() == ['get_lab_from_api']
+        assert reader.read(['pc1', 'ghost']) == {'pc1': '2: eth0: <UP,LOWER_UP>', 'ghost': None}
+        run.assert_called_once_with(['ip', '-o', 'link', 'show'], stderr=False)
+        assert reader.seconds_per_machine == 0.8
+
+    def test_the_virtual_machine_gone(self, engine, host, monkeypatch):
+        run = MagicMock(return_value=(0, b'2: eth0: <UP,LOWER_UP>'))
+        engine.manager.lab.machines = {'pc1': SimpleNamespace(api_object=SimpleNamespace(exec_run=run))}
+        reader = engine.link_reader('h')
+        monkeypatch.setattr(engine, '_down', lambda: True)
+        assert reader.read(['pc1']) == {'pc1': None}
+        run.assert_not_called()
+
+
 class TestWhatAMachineMayMount:
     """The virtual machine sees the public directory of the projects and nothing else of the host."""
 

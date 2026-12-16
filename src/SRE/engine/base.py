@@ -23,6 +23,9 @@ the engine only three of its attributes are used:
 gain and drop root around each call (``utils_privileges``).
 """
 from abc import ABC, abstractmethod
+from concurrent.futures import ThreadPoolExecutor
+
+from .. import params
 
 
 class EngineError(Exception):
@@ -94,6 +97,52 @@ class MachineIds:
             return None
         machine_gid = self._translate(gid, self.gids, 1, 0)
         return machine_uid, 0 if machine_gid is None else machine_gid
+
+
+def cgroup_of(pid: int) -> str:
+    """The cgroup of the process *pid* of this host, as `/proc` tells it to anybody; nothing
+    when there is no such process (any more)."""
+    try:
+        with open(f"/proc/{int(pid)}/cgroup", encoding="utf-8", errors="replace") as f:
+            return f.read()
+    except (OSError, ValueError):
+        return ""
+
+
+class LinkReader:
+    """Reads the network interfaces of the machines of one running project (*machines*:
+    ``{name: machine}`` of a lab object), as often as it is asked.  Here the command is run in
+    the machine itself; an engine whose machines are processes of this host enters their network
+    namespace instead, which costs twenty times less."""
+
+    COMMAND = ("ip", "-o", "link", "show")
+    # The least time between two readings, per machine read: what one costs is no more than a
+    # few hundredths of a processor.
+    seconds_per_machine = 0.0
+
+    def __init__(self, machines: dict):
+        self.machines = machines
+
+    def read(self, names) -> dict[str, str | None]:
+        """``{name: what COMMAND prints in this machine}``, ``None`` for a machine that does not
+        run, does not exist or does not answer."""
+        names = list(names)
+        if not names:
+            return {}
+        with ThreadPoolExecutor(min(params.max_docker_concurrency, len(names))) as pool:
+            return dict(zip(names, pool.map(self._read_or_none, names)))
+
+    def _read_or_none(self, name: str) -> str | None:
+        if name not in self.machines:
+            return None
+        try:
+            return self._read(self.machines[name])
+        except Exception:   # whatever the engine raises for a machine that stopped meanwhile
+            return None
+
+    def _read(self, machine) -> str | None:
+        status, output = machine.api_object.exec_run(list(self.COMMAND), stderr=False)
+        return output.decode(errors="replace") if status == 0 and output else None
 
 
 class Engine(ABC):
@@ -213,6 +262,11 @@ class Engine(ABC):
         """The same by the shortest way, when :meth:`wipe_all` failed or does not return."""
 
     # ---- a running project --------------------------------------------------------------
+
+    def link_reader(self, lab_hash: str) -> LinkReader:
+        """What reads the network interfaces of the machines of a running project, again and
+        again (the Networks tab).  Called, and read, with the privileges the engine needs."""
+        return LinkReader(self.get_lab(lab_hash).machines)
 
     @abstractmethod
     def get_lab(self, lab_hash: str):
