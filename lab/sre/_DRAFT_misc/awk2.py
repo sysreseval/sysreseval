@@ -993,7 +993,7 @@ awk uses extended regular expressions (ERE), as `grep -E`:
             + info_subtitle(tr("Cutting structured lines"), tag="parsing")
             + tr("""
 
-Real lines hold structure inside their fields; three techniques cover most of it.
+Real lines hold structure inside their fields; four techniques cover most of it.
 
 - **Several separators at once**: `split()` with a bracket expression. A syslog date
   `2025-03-14T06:15:02` cuts at `-`, `T` and `:`: `split($1, t, /[-T:]/)` gives `t[1]` = 2025 ... `t[6]` = 02.
@@ -1743,7 +1743,7 @@ awk utilise les expressions régulières étendues (ERE), comme `grep -E` :
     "Cutting structured lines": "Découper des lignes structurées",
     """
 
-Real lines hold structure inside their fields; three techniques cover most of it.
+Real lines hold structure inside their fields; four techniques cover most of it.
 
 - **Several separators at once**: `split()` with a bracket expression. A syslog date
   `2025-03-14T06:15:02` cuts at `-`, `T` and `:`: `split($1, t, /[-T:]/)` gives `t[1]` = 2025 ... `t[6]` = 02.
@@ -1768,7 +1768,7 @@ $1 == "address" { print iface, $2 }
 ```
 """: """
 
-Les vraies lignes ont une structure à l'intérieur de leurs champs ; trois techniques en couvrent l'essentiel.
+Les vraies lignes ont une structure à l'intérieur de leurs champs ; quatre techniques en couvrent l'essentiel.
 
 - **Plusieurs séparateurs à la fois** : `split()` avec une expression entre crochets. Une date syslog
   `2025-03-14T06:15:02` se découpe sur `-`, `T` et `:` : `split($1, t, /[-T:]/)` donne `t[1]` = 2025 ...
