@@ -32,7 +32,7 @@
 #                   there until `sre-web-tool enable <name>`); empty: none
 # The optional ones, with the values of the documentation when unset:
 #   AGENT_PORT          8451             the port of the agents (url of the portal, listen of the agent)
-#   MAX_PROJECTS        25               max_projects of every host
+#   MAX_PROJECTS        25               max_projects of every host ROOM_MAX_PROJECTS does not name
 #   POWER               false            true: power = true (the portal may power a host off) in [[hosts]]
 #                                        and allow_power_off = true in agent-<name>.toml
 #   LOCAL_DRAIN         false            true: allow_local_drain = true in agent-<name>.toml (the host may
@@ -71,6 +71,14 @@
 #                                        neither has 100, the default (the whole host).  A share changed
 #                                        since with `sre-web-tool usable-capacity` holds until this value
 #                                        changes
+#   ROOM_MAX_PROJECTS   none             the max_projects of the hosts of a room or of one machine,
+#                                        "<room|machine>=<count>" pairs ("sre1=256 a=10", each an integer
+#                                        from 1 to 9999): max_projects = <count> in [[hosts]].  With [pool]
+#                                        capacity = "resources" max_projects is still a ceiling above the
+#                                        memory and the processors of the host: a large server needs a
+#                                        large one.  The keys are read as those of ROOM_PRIORITIES (the
+#                                        machine before its room); a host named by neither has
+#                                        MAX_PROJECTS
 #   ROOM_OCCUPIED_CHECKS none            when the hosts of a room or one machine report themselves
 #                                        occupied (no new web project there, the users logged in there
 #                                        apart), "<room|machine>=<check>" pairs, the check being sessions
@@ -112,7 +120,8 @@
 #                                         the shared agent.toml must then have no listen line)
 # Every run computes hosts.toml and every agent-<name>.toml from the variables of the moment (REGEXP /
 # ROOMS / DISABLED_ROOMS / INSTRUCTOR_ROOMS / INSTRUCTOR_MACHINES / ROOM_PRIORITIES / ROOM_USABLE_CAPACITIES /
-# ROOM_OCCUPIED_CHECKS / POWER / LOCAL_DRAIN / POWER_OFF_WHEN_DISABLED... may change at any time)
+# ROOM_MAX_PROJECTS / ROOM_OCCUPIED_CHECKS / POWER / LOCAL_DRAIN / POWER_OFF_WHEN_DISABLED... may change at
+# any time)
 # and compares them with the files of the previous run: a file whose content did not change is left
 # as it is (its date too), the others are replaced, and what changed is printed per host (hosts.toml:
 # enabled, instructors_only, priority, total_usable_capacity, url, max_projects, mac, power;
@@ -152,6 +161,10 @@ priority_of() {   # priority_of NAME ROOM: the priority ("group:order") ROOM_PRI
 usable_capacity_of() {   # usable_capacity_of NAME ROOM: the percentage ROOM_USABLE_CAPACITIES gives the host NAME
                          # (lower-cased) of ROOM: that of its name, else of its room, else 100
     pair_value "$ROOM_USABLE_CAPACITIES" "$1" || pair_value "$ROOM_USABLE_CAPACITIES" "$2" || printf '100'
+}
+max_projects_of() {   # max_projects_of NAME ROOM: the max_projects ROOM_MAX_PROJECTS gives the host NAME
+                      # (lower-cased) of ROOM: that of its name, else of its room, else MAX_PROJECTS
+    pair_value "$ROOM_MAX_PROJECTS" "$1" || pair_value "$ROOM_MAX_PROJECTS" "$2" || printf '%s' "$MAX_PROJECTS"
 }
 occupied_check_of() {   # occupied_check_of NAME ROOM: the occupied_check ROOM_OCCUPIED_CHECKS gives the host NAME
                         # (lower-cased) of ROOM: that of its name, else of its room, else "" (no line)
@@ -241,6 +254,7 @@ INSTRUCTOR_ROOMS="${INSTRUCTOR_ROOMS:-}"
 INSTRUCTOR_MACHINES="${INSTRUCTOR_MACHINES:-}"
 ROOM_PRIORITIES="${ROOM_PRIORITIES:-}"
 ROOM_USABLE_CAPACITIES="${ROOM_USABLE_CAPACITIES:-}"
+ROOM_MAX_PROJECTS="${ROOM_MAX_PROJECTS:-}"
 ROOM_OCCUPIED_CHECKS="${ROOM_OCCUPIED_CHECKS:-}"
 DOMAIN="${DOMAIN:-}"
 PORTAL_ADDRESS="${PORTAL_ADDRESS:-}"
@@ -267,6 +281,7 @@ ROOMS=$(lower "$ROOMS"); DISABLED_ROOMS=$(lower "$DISABLED_ROOMS")
 INSTRUCTOR_ROOMS=$(lower "$INSTRUCTOR_ROOMS"); INSTRUCTOR_MACHINES=$(lower "$INSTRUCTOR_MACHINES")
 ROOM_PRIORITIES=$(lower "$ROOM_PRIORITIES")
 ROOM_USABLE_CAPACITIES=$(lower "$ROOM_USABLE_CAPACITIES")
+ROOM_MAX_PROJECTS=$(lower "$ROOM_MAX_PROJECTS")
 ROOM_OCCUPIED_CHECKS=$(lower "$ROOM_OCCUPIED_CHECKS")
 # <room|machine>=<group>:<order> (or <room|machine>=<order>, in group 0), integers written without a
 # leading zero from -9999 to 9999, a key once
@@ -285,6 +300,14 @@ for pair in $ROOM_USABLE_CAPACITIES; do
     [[ $pair =~ $capacity_re ]] || die "ROOM_USABLE_CAPACITIES: '$pair' is not <room|machine>=<percent> (an integer from 1 to 100)"
     ! in_list "${pair%%=*}" "$capacity_keys" || die "ROOM_USABLE_CAPACITIES: '${pair%%=*}' is given twice"
     capacity_keys="$capacity_keys ${pair%%=*}"
+done
+# <room|machine>=<count>, an integer written without a leading zero from 1 to 9999, a key once
+max_re='^[^=]+=[1-9][0-9]{0,3}$'
+max_keys=""
+for pair in $ROOM_MAX_PROJECTS; do
+    [[ $pair =~ $max_re ]] || die "ROOM_MAX_PROJECTS: '$pair' is not <room|machine>=<count> (an integer from 1 to 9999)"
+    ! in_list "${pair%%=*}" "$max_keys" || die "ROOM_MAX_PROJECTS: '${pair%%=*}' is given twice"
+    max_keys="$max_keys ${pair%%=*}"
 done
 # <room|machine>=<check>, one of the values of occupied_check in agent.toml, a key once
 occupied_re='^[^=]+=(sessions|projects|both|never)$'
@@ -346,13 +369,15 @@ selected_names=$(printf '%s\n' "$hosts" | cut -d';' -f1 | tr '[:upper:]' '[:lowe
 for machine in $INSTRUCTOR_MACHINES; do
     in_list "$machine" "$selected_names" || warn "instructor machine '$machine' is not one of the selected hosts: ignored"
 done
-# a key of ROOM_PRIORITIES / ROOM_USABLE_CAPACITIES / ROOM_OCCUPIED_CHECKS names a selected host or the room of one
+# a key of ROOM_PRIORITIES / ROOM_USABLE_CAPACITIES / ROOM_MAX_PROJECTS / ROOM_OCCUPIED_CHECKS names a selected
+# host or the room of one
 selected_rooms=$(printf '%s\n' "$hosts" | cut -d';' -f4 | awk 'NF && !seen[$0]++' | tr '\n' ' ')
 selected_rooms=${selected_rooms% }
-for var in ROOM_PRIORITIES ROOM_USABLE_CAPACITIES ROOM_OCCUPIED_CHECKS; do
+for var in ROOM_PRIORITIES ROOM_USABLE_CAPACITIES ROOM_MAX_PROJECTS ROOM_OCCUPIED_CHECKS; do
     case "$var" in
         ROOM_PRIORITIES) keys=$priority_keys;;
         ROOM_USABLE_CAPACITIES) keys=$capacity_keys;;
+        ROOM_MAX_PROJECTS) keys=$max_keys;;
         *) keys=$occupied_keys;;
     esac
     for key in $keys; do
@@ -382,7 +407,7 @@ old_entries=$(entries_of "$hosts_toml")                          # the previous 
 ignore_token=""; [ "$KEEP" = true ] || ignore_token=ignore_token  # tokens made anew: not a change of one host
 (umask 077; cat > "$tmp" <<EOH
 # [[hosts]] of the SRE web portal (scripts/etc/web.toml), made by scripts/make-web-hosts.sh on $(date '+%Y-%m-%d %H:%M')
-# from $input: names matching '$REGEXP'${ROOMS:+, rooms $ROOMS}${DISABLED_ROOMS:+, disabled at start: $DISABLED_ROOMS}${INSTRUCTOR_ROOMS:+, instructor rooms: $INSTRUCTOR_ROOMS}${INSTRUCTOR_MACHINES:+, instructor machines: $INSTRUCTOR_MACHINES}${ROOM_PRIORITIES:+, room priorities: $ROOM_PRIORITIES}${ROOM_USABLE_CAPACITIES:+, room usable capacities: $ROOM_USABLE_CAPACITIES}.
+# from $input: names matching '$REGEXP'${ROOMS:+, rooms $ROOMS}${DISABLED_ROOMS:+, disabled at start: $DISABLED_ROOMS}${INSTRUCTOR_ROOMS:+, instructor rooms: $INSTRUCTOR_ROOMS}${INSTRUCTOR_MACHINES:+, instructor machines: $INSTRUCTOR_MACHINES}${ROOM_PRIORITIES:+, room priorities: $ROOM_PRIORITIES}${ROOM_USABLE_CAPACITIES:+, room usable capacities: $ROOM_USABLE_CAPACITIES}${ROOM_MAX_PROJECTS:+, room max projects: $ROOM_MAX_PROJECTS}.
 # A file of web.d/ (web.toml: import = ["web.d"]) or pasted at the end of web.toml; owner
 # root:sre-web, mode 0640.  The [pool] table of web.toml needs the CA and the portal's client
 # certificate (ca.crt, portal.crt, portal.key of the same directory as the hosts' certificates):
@@ -419,8 +444,9 @@ while IFS=';' read -r name ip mac room; do
     power=false; [ "$POWER" != true ] || power=true
     priority=$(priority_of "$(lower "$name")" "$room")
     share=$(usable_capacity_of "$(lower "$name")" "$room")
+    max_projects=$(max_projects_of "$(lower "$name")" "$room")
     occupied_check=$(occupied_check_of "$(lower "$name")" "$room")
-    entry="$name;https://$ip:$AGENT_PORT;$token;$MAX_PROJECTS;$mac;$power;$enabled;$instructors_only;$priority;$share"
+    entry="$name;https://$ip:$AGENT_PORT;$token;$max_projects;$mac;$power;$enabled;$instructors_only;$priority;$share"
     new_entries="$new_entries$entry
 "
     {
@@ -429,7 +455,7 @@ while IFS=';' read -r name ip mac room; do
         echo "name = \"$name\""
         echo "url = \"https://$ip:$AGENT_PORT\""
         echo "token = \"$token\""
-        echo "max_projects = $MAX_PROJECTS"
+        echo "max_projects = $max_projects"
         echo "mac = \"$mac\""
         if [ "$POWER" = true ]; then echo "power = true"; fi
         if [ "$enabled" = false ]; then echo "enabled = false"; fi

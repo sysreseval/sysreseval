@@ -2,7 +2,8 @@
 directory: the selection by REGEXP / ROOMS and the order of the entries, the disabled and the
 reserved hosts (DISABLED_ROOMS, INSTRUCTOR_ROOMS, INSTRUCTOR_MACHINES), the priorities of the rooms
 and of single machines (ROOM_PRIORITIES), the share of their hosts the projects may fill
-(ROOM_USABLE_CAPACITIES, rooms and machines too), the occupied_check of their agents
+(ROOM_USABLE_CAPACITIES, rooms and machines too), their ceiling of projects (ROOM_MAX_PROJECTS,
+rooms and machines too), the occupied_check of their agents
 (ROOM_OCCUPIED_CHECKS, rooms and machines too), the TLS material and its SANs, the tokens,
 hosts.toml and agent-<name>.toml loaded by sreweb.config, the plain rerun against --keep, the
 change report of a second run, an existing CA, the errors."""
@@ -291,6 +292,40 @@ class TestSelection:
         assert ("make-web-hosts: ROOM_PRIORITIES: 'h' is neither a room of the selected hosts "
                 'nor one of these hosts: ignored') in result.stderr
 
+    def test_room_max_projects(self, site):
+        """ROOM_MAX_PROJECTS: ``max_projects = <count>`` for the hosts of the rooms and machines it
+        names (any case, the machine before its room whatever the order of the pairs), MAX_PROJECTS
+        for the others; the file loads in the portal's configuration; a key that is neither a room
+        nor a host is reported; a second run reports the hosts whose ceiling changed, and only
+        them; without the variable every host is back to MAX_PROJECTS."""
+        result = site.run(env={'ROOM_MAX_PROJECTS': 'h=40 H0=256 a02=9999 z=3', 'MAX_PROJECTS': '12',
+                               'TLS_DIR_ON_HOSTS': str(site.out)})
+        assert [h['max_projects'] for h in site.hosts().values()] == [12, 9999, 40, 256, 12]
+        assert ("make-web-hosts: ROOM_MAX_PROJECTS: 'z' is neither a room of the selected hosts (a h s) "
+                'nor one of these hosts: ignored') in result.stderr
+        assert 'room max projects: h=40 h0=256 a02=9999 z=3.' in (site.out / 'hosts.toml').read_text().split('\n[[hosts]]')[0]
+        pool = f'[pool]\nca = "{site.out}/ca.crt"\nclient_cert = "{site.out}/portal.crt"\nclient_key = "{site.out}/portal.key"'
+        (site.out / 'web.toml').write_text(f'secret = "{"s" * 32}"\nimport = ["hosts.toml"]\n{pool}\n')
+        web = load_web_config(site.out / 'web.toml')
+        assert [(h.name, h.max_projects) for h in web.hosts] == [('a01', 12), ('a02', 9999), ('h01', 40), ('h0', 256),
+                                                                ('S0', 12)]
+        # the room h to 50 and MAX_PROJECTS back to its default: what changed is reported per host, hosts.toml
+        # alone is to deploy
+        result = site.run('--keep', env={'ROOM_MAX_PROJECTS': 'h0=256 h=50 a02=9999', 'TLS_DIR_ON_HOSTS': str(site.out)})
+        lines = result.stdout.splitlines()
+        assert [line for line in lines if ': hosts.toml: ' in line] == [
+            'make-web-hosts: a01: hosts.toml: max_projects 12 -> 25',
+            'make-web-hosts: h01: hosts.toml: max_projects 40 -> 50',
+            'make-web-hosts: S0: hosts.toml: max_projects 12 -> 25']
+        assert lines[-1] == ('make-web-hosts: hosts.toml rewritten (3 entries changed), to deploy on the portal; '
+                             'no agent-<name>.toml changed')
+        # the same variables again: nothing changes
+        result = site.run('--keep', env={'ROOM_MAX_PROJECTS': 'h0=256 h=50 a02=9999', 'TLS_DIR_ON_HOSTS': str(site.out)})
+        assert result.stdout.splitlines()[-1] == 'make-web-hosts: hosts.toml unchanged; no agent-<name>.toml changed'
+        # the variable gone: every host back to MAX_PROJECTS
+        site.run('--keep', env={'TLS_DIR_ON_HOSTS': str(site.out)})
+        assert [h['max_projects'] for h in site.hosts().values()] == [25] * len(SELECTED)
+
     def test_room_occupied_checks(self, site):
         """ROOM_OCCUPIED_CHECKS: ``occupied_check = "<check>"`` in the agent file of the hosts of
         the rooms and machines it names (any case, the machine before its room), no line for the
@@ -520,6 +555,15 @@ class TestErrors:
         ({'ROOM_USABLE_CAPACITIES': 'a=12.5'}, [], "ROOM_USABLE_CAPACITIES: 'a=12.5' is not <room|machine>=<percent>"),
         ({'ROOM_USABLE_CAPACITIES': 'a=50%'}, [], "ROOM_USABLE_CAPACITIES: 'a=50%' is not <room|machine>=<percent>"),
         ({'ROOM_USABLE_CAPACITIES': 'a=50 h=60 A=70'}, [], "ROOM_USABLE_CAPACITIES: 'a' is given twice"),
+        ({'ROOM_MAX_PROJECTS': 'a'}, [],
+         "ROOM_MAX_PROJECTS: 'a' is not <room|machine>=<count> (an integer from 1 to 9999)"),
+        ({'ROOM_MAX_PROJECTS': 'a=10 h=abc'}, [], "ROOM_MAX_PROJECTS: 'h=abc' is not <room|machine>=<count>"),
+        ({'ROOM_MAX_PROJECTS': 'a=0'}, [], "ROOM_MAX_PROJECTS: 'a=0' is not <room|machine>=<count>"),
+        ({'ROOM_MAX_PROJECTS': 'a=007'}, [], "ROOM_MAX_PROJECTS: 'a=007' is not <room|machine>=<count>"),
+        ({'ROOM_MAX_PROJECTS': 'a=10000'}, [], "ROOM_MAX_PROJECTS: 'a=10000' is not <room|machine>=<count>"),
+        ({'ROOM_MAX_PROJECTS': 'a=-5'}, [], "ROOM_MAX_PROJECTS: 'a=-5' is not <room|machine>=<count>"),
+        ({'ROOM_MAX_PROJECTS': 'a=2.5'}, [], "ROOM_MAX_PROJECTS: 'a=2.5' is not <room|machine>=<count>"),
+        ({'ROOM_MAX_PROJECTS': 'a=10 h=20 A=30'}, [], "ROOM_MAX_PROJECTS: 'a' is given twice"),
         ({'ROOM_OCCUPIED_CHECKS': 's'}, [],
          "ROOM_OCCUPIED_CHECKS: 's' is not <room|machine>=<sessions|projects|both|never>"),
         ({'ROOM_OCCUPIED_CHECKS': 'a=never s=off'}, [],

@@ -710,14 +710,17 @@ get `instructors_only = true`) and `INSTRUCTOR_MACHINES` (the names of the hosts
 their own, whatever their room), `ROOM_PRIORITIES` (`"z=0:1 h=1:0"`: the `priority`, `group:order`, of
 the hosts of a room, `0:0` for a host it does not name; *Priorities* in [A pool of workstations](web.md#a-pool-of-workstations)), `ROOM_USABLE_CAPACITIES`
 (`"z=80 h=50"`: the `total_usable_capacity`, a percentage, of the hosts of a room, `100` for a host it
-does not name; *The load of a host* in [A pool of virtual machines](web.md#a-pool-of-virtual-machines)), `ROOM_OCCUPIED_CHECKS` (`"srv=never s3=sessions"`: the
+does not name; *The load of a host* in [A pool of virtual machines](web.md#a-pool-of-virtual-machines)), `ROOM_MAX_PROJECTS`
+(`"srv1=256 a=10"`: the `max_projects`, from 1 to 9999, of the hosts of a room, `MAX_PROJECTS` for a host
+it does not name; with `capacity = "resources"` it is still a ceiling above the memory and the processors,
+so a large server needs a large one), `ROOM_OCCUPIED_CHECKS` (`"srv=never s3=sessions"`: the
 `occupied_check` of the agents of a room, `sessions`, `projects`, `both` or `never`, no line for a host
 it does not name; *Occupied hosts* in [A pool of workstations](web.md#a-pool-of-workstations)), `TLS_DIR_ON_HOSTS` (`/etc/sreweb/tls`,
 the paths written in the files) and `CA_KEY` / `CA_CRT` (both set: an existing CA copied into
 `OUT_DIR` instead of a new one, so that the hosts of a new `OUT_DIR` are signed by the CA the
 portal already knows; refused when `OUT_DIR` holds another CA) are optional.
 
-A key of `ROOM_PRIORITIES`, `ROOM_USABLE_CAPACITIES` and `ROOM_OCCUPIED_CHECKS` is a room or a single machine: the name of
+A key of `ROOM_PRIORITIES`, `ROOM_USABLE_CAPACITIES`, `ROOM_MAX_PROJECTS` and `ROOM_OCCUPIED_CHECKS` is a room or a single machine: the name of
 a selected host (as in the list, any case) is that machine, any other key a room. A host takes the
 value of its own name, else that of its room, whatever the order of the pairs: with
 `ROOM_PRIORITIES="a=50 a3=35 b=10"` the host `a3` gets `0:35` and the other hosts of room `a` `0:50`.

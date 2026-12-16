@@ -2363,6 +2363,13 @@ is refused with 503 "not enough free memory" or "not enough free processor time"
 agent does not tell its size (older than these figures) is judged by its number of projects, as
 before, in the same pool.
 
+`max_projects` stays a ceiling in this mode: a host never takes more projects, however much
+memory and processor time it has left. Its default, `25`, suits a classroom workstation; give a
+large server its own (`max_projects = 256` in its entry, `ROOM_MAX_PROJECTS="srv1=256"` of
+[`make-web-hosts.sh`](installation.md#a-whole-site-at-once-scriptsmake-web-hostssh)), and no more
+than its engine can run at once: every project of the Podman engine takes one of the
+`podman_uid_ranges` uid ranges of its host.
+
 **The share of a host.** `total_usable_capacity` of a `[[hosts]]` entry says how much of the
 host its projects may fill: a percentage, an integer from 1 to 100, `100` (the whole host) by
 default. The host then counts as a machine that share of its size:
