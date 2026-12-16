@@ -7,6 +7,7 @@ otherwise) to check what each grade element depends on.
 import datetime
 import importlib.util
 import json
+import re
 import sys
 from pathlib import Path
 
@@ -196,7 +197,14 @@ class TestModule:
         assert lab.default_language == 'en'
         assert not hasattr(lab, "container_engines")   # Podman too: its setup loads tcp_bbr at boot
         assert lab.export_kathara_project is False
-        assert lab._TRANSLATIONS == {} or set(lab._TRANSLATIONS) == {'fr'}
+        assert set(lab._TRANSLATIONS) == {'fr'}
+
+    def test_title_and_state_in_french(self, lab):
+        assert lab.title.resolve('en').startswith('Network performance: ')
+        assert lab.title.resolve('fr').startswith('Performances réseau : ')
+        final = lab.NetScheme.final._sre_state_description
+        assert final.resolve('en').startswith('Reference solution: ')
+        assert final.resolve('fr').startswith('Solution de référence : ')
 
     def test_topology(self, lab, data):
         ns = lab.NetScheme(data=data, running_lab_name=_running_name())
@@ -290,6 +298,8 @@ class TestHelpers:
 
     def test_numbers(self, lab):
         assert lab._num(7.0) == '7' and lab._num(7.65) == '7.7' and lab._num(0.5) == '0.5'
+        assert lab._dec(7.65) == {'en': '7.7', 'fr': '7,7'} and lab._dec(7.0) == {'en': '7', 'fr': '7'}
+        assert lab._dec(0.0123, 3) == {'en': '0.012', 'fr': '0,012'}
         assert lab._max_of('4096\t131072\t6291456') == 6291456 and lab._max_of('x') == 0 and lab._max_of(None) == 0
 
 
@@ -317,6 +327,45 @@ class TestReplay:
         assert _totals(grade) == (sum(PARTS.values()), sum(BONUS.values())) == tuple(captured['total'])
         assert outputs.missing == []
         assert grade.get_errors() == []
+
+    def test_texts_in_french(self, lab, tmp_pub_dir):
+        """The final evaluation read in French: the session, the elements with their numbers written with a
+        decimal comma, no element left in English; the English keeps the point."""
+        captured = _captured('final')
+        d = _data_of(lab, captured)
+        grade = _simulate(lab, d, Replay(captured), answers=captured['answers'])
+        session = grade.get_questions_ordered()[0]
+        assert session.title.resolve('en') == 'Network performance: this session'
+        assert session.title.resolve('fr') == 'Performances réseau : cette séance'
+        assert '**Comment travailler.**' in session.description.resolve('fr')
+        goodput = lab._num(round(lab.goodput(d.rate_mbit) / 1e6, 1))
+        assert '.' in goodput
+        upload = {str(e.title): e for e in grade.get_grade_list()}['goodput_upload'].description
+        assert f" % of {goodput} Mbit/s (measured: " in upload.resolve('en')
+        assert f" % de {goodput.replace('.', ',')} Mbit/s (mesuré : " in upload.resolve('fr')
+        for e in grade.get_grade_list():
+            en, fr = e.description.resolve('en'), e.description.resolve('fr')
+            assert fr != en and not re.search(r'\d\.\d', fr), fr
+            assert not re.search(r'\b(measured|of|bonus:)\s', fr), fr
+
+    def test_solutions_in_french(self, lab, tmp_pub_dir):
+        """In instructor mode the solutions give the numbers of the instance with a decimal comma in French."""
+        captured = _captured('final')
+        d = _data_of(lab, captured)
+        marker = Path(params.instructor_mode_marker_filename(_running_name()))
+        marker.parent.mkdir(parents=True, exist_ok=True)
+        marker.touch()
+        try:
+            grade = _simulate(lab, d, Replay(captured), answers=captured['answers'])
+        finally:
+            marker.unlink()
+        en = "\n".join(q.description.resolve('en') for q in grade.get_questions_ordered())
+        fr = "\n".join(q.description.resolve('fr') for q in grade.get_questions_ordered())
+        mathis = lab._num(d.mathis_mbit(), 2)
+        assert f"**{mathis} Mbit/s**" in en and f"**{mathis.replace('.', ',')} Mbit/s**" in fr
+        assert "**Pour l'enseignant.** Les valeurs de cette instance :" in fr
+        assert "Évaluation : `mathis_answer` (3 points, à 25 % près)" in fr
+        assert f"√{lab._num(d.loss3_pct / 100, 3).replace('.', ',')} ≈" in fr
 
     def test_cheat_answers_are_the_captured_ones(self, lab, tmp_pub_dir):
         captured = _captured('final')

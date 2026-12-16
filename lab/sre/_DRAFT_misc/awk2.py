@@ -50,7 +50,7 @@ from program_check import CheckEntry, ProgramCase, case_ok, cases_passed, check_
 default_language = "en"
 tr = make_tr(default_language)
 
-title = tr("awk 2: strings, several files and scripts")
+title = tr("awk 2: strings, several files and scripts", fr="awk 2 : chaînes, plusieurs fichiers et scripts")
 allow_self_grade = True
 no_mark_on_self_grade = True
 delay_between_self_grade = 30
@@ -1172,23 +1172,28 @@ gawk 5.3 reads CSV itself with `--csv`; Debian 13 has gawk 5.2.1, which refuses 
                 self.file(p.machine, p.path, solution(p.name, self.data),
                           permissions=0o755 if p.name == "ssh-report" else 0o644)
 
-    @sre_state(user_allowed=False, description=tr("Part 1: solution (the three programs of app)."))
+    @sre_state(user_allowed=False, description=tr("Part 1: solution (the three programs of app).",
+                                                  fr="Partie 1 : solution (les trois programmes de la machine app)."))
     def solve_part1(self):
         self._solve_programs("part1")
 
-    @sre_state(user_allowed=False, description=tr("Part 2: solution (the three programs of admin)."))
+    @sre_state(user_allowed=False, description=tr("Part 2: solution (the three programs of admin).",
+                                                  fr="Partie 2 : solution (les trois programmes de la machine admin)."))
     def solve_part2(self):
         self._solve_programs("part2")
 
-    @sre_state(user_allowed=False, description=tr("Part 3: solution (the script ssh-report of bastion)."))
+    @sre_state(user_allowed=False, description=tr("Part 3: solution (the script ssh-report of bastion).",
+                                                  fr="Partie 3 : solution (le script ssh-report de la machine bastion)."))
     def solve_part3(self):
         self._solve_programs("part3")
 
-    @sre_state(user_allowed=False, description=tr("Bonus: solution (assets.awk on admin, sessions.awk on bastion)."))
+    @sre_state(user_allowed=False, description=tr("Bonus: solution (assets.awk on admin, sessions.awk on bastion).",
+                                                  fr="Bonus : solution (assets.awk sur admin, sessions.awk sur bastion)."))
     def solve_bonus(self):
         self._solve_programs("bonus")
 
-    @sre_state(user_allowed=False, description=tr("Reference solution: every program of every part and of the bonus."))
+    @sre_state(user_allowed=False, description=tr("Reference solution: every program of every part and of the bonus.",
+                                                  fr="Solution de référence : tous les programmes de toutes les parties et du bonus."))
     def final(self):
         for part in ("part1", "part2", "part3", "bonus"):
             self._solve_programs(part)
@@ -1593,4 +1598,1008 @@ of the names:
         element("sessions", bonus, tr("sessions.awk: connected time per user"))
 
 
-_TRANSLATIONS = {}
+_TRANSLATIONS = {'fr': {
+    "awk 2: strings, several files and scripts": "awk 2 : chaînes, plusieurs fichiers et scripts",
+    "**Contents**\n": """**Sommaire**
+""",
+    "What awk 1 gave": "Ce qu'a apporté awk 1",
+    """
+
+This lab follows *awk 1* (fields, patterns, computing, arrays). In short:
+
+| idea | awk |
+|------|-----|
+| a rule | `pattern { action }`, run on each record (line) whose pattern is true |
+| records and fields | `$0`, `$1`... `$NF`, `NF`, `NR`; separators `FS` (`-F`) and `OFS` |
+| before, after | `BEGIN { ... }`, `END { ... }` |
+| skip, stop | `next`, `exit` |
+| numbers and strings | a field that looks like a number compares as one; `"85%" + 0` is 85 |
+| output | `print a, b`, `printf "%-10s %5.1f\\n", a, b` |
+| arrays | `count[$1]++`, `for (k in count)` (no order), `(k in a)`, `!seen[k]++` |
+| sorted output | `print ... \\| "sort -k2,2nr"` then `close("sort -k2,2nr")` |
+
+This lab adds what real files need: cutting and changing text inside a field, reading several files
+together, parameters, records of several lines, and programs that run as commands.
+""": """
+
+Ce TP fait suite à *awk 1* (champs, motifs, calculs, tableaux). En bref :
+
+| idée | awk |
+|------|-----|
+| une règle | `motif { action }`, exécutée sur chaque enregistrement (ligne) dont le motif est vrai |
+| enregistrements et champs | `$0`, `$1`... `$NF`, `NF`, `NR` ; séparateurs `FS` (`-F`) et `OFS` |
+| avant, après | `BEGIN { ... }`, `END { ... }` |
+| passer, arrêter | `next`, `exit` |
+| nombres et chaînes | un champ qui ressemble à un nombre se compare comme un nombre ; `"85%" + 0` vaut 85 |
+| affichage | `print a, b`, `printf "%-10s %5.1f\\n", a, b` |
+| tableaux | `count[$1]++`, `for (k in count)` (sans ordre), `(k in a)`, `!seen[k]++` |
+| sortie triée | `print ... \\| "sort -k2,2nr"` puis `close("sort -k2,2nr")` |
+
+Ce TP ajoute ce dont les vrais fichiers ont besoin : découper et modifier du texte à l'intérieur d'un champ,
+lire plusieurs fichiers ensemble, des paramètres, des enregistrements de plusieurs lignes, et des programmes
+qui se lancent comme des commandes.
+""",
+    "String functions": "Fonctions de chaîne",
+    """
+
+| function | gives |
+|----------|-------|
+| `length(s)` | the number of characters of `s` (`length` alone: of `$0`) |
+| `substr(s, i, n)` | the `n` characters of `s` from position `i` (positions start at 1); `substr(s, i)`: up to the end |
+| `index(s, t)` | the position of the first `t` in `s`, 0 if there is none |
+| `split(s, a, sep)` | cuts `s` at each `sep` (a string or a regex) into `a[1]`, `a[2]`...; returns the number of pieces |
+| `sub(re, repl, target)` | replaces the first match of `re` in `target` (a variable or a field; `$0` when it is left out); returns 1 or 0 |
+| `gsub(re, repl, target)` | the same for every match; returns their number |
+| `match(s, re)` | the position of the first match (0 if none), and sets `RSTART` and `RLENGTH` |
+| `tolower(s)`, `toupper(s)` | `s` in small, in capital letters |
+| `sprintf(fmt, ...)` | the text `printf` would print |
+
+```
+echo 'Content-Length: 4096' | awk '{ i = index($0, ":"); print substr($0, i + 2) }'   # 4096
+echo '2025-03-14' | awk '{ split($1, d, "-"); print d[3] "/" d[2] "/" d[1] }'           # 14/03/2025
+echo 'a.b.c' | awk '{ n = gsub(/\\./, "/"); print n, $0 }'                               # 2 a/b/c
+echo 'size=120k' | awk '{ match($0, /[0-9]+/); print substr($0, RSTART, RLENGTH) }'      # 120
+```
+
+`sub()` and `gsub()` change their target in place: on `$0` they cut the fields again, on a field they
+rebuild `$0`. In the replacement, `&` stands for the text matched (`gsub(/[0-9]+/, "<&>")` puts each
+number between `<>`); write `\\\\&` for a real `&`. To change a copy and keep the original, work on a
+variable: `v = $3; gsub(/x/, "y", v)`.
+""": """
+
+| fonction | donne |
+|----------|-------|
+| `length(s)` | le nombre de caractères de `s` (`length` seul : de `$0`) |
+| `substr(s, i, n)` | les `n` caractères de `s` à partir de la position `i` (les positions commencent à 1) ; `substr(s, i)` : jusqu'à la fin |
+| `index(s, t)` | la position du premier `t` dans `s`, 0 s'il n'y en a pas |
+| `split(s, a, sep)` | découpe `s` à chaque `sep` (une chaîne ou une expression régulière) dans `a[1]`, `a[2]`... ; renvoie le nombre de morceaux |
+| `sub(re, repl, target)` | remplace la première correspondance de `re` dans `target` (une variable ou un champ ; `$0` s'il est omis) ; renvoie 1 ou 0 |
+| `gsub(re, repl, target)` | la même chose pour chaque correspondance ; renvoie leur nombre |
+| `match(s, re)` | la position de la première correspondance (0 s'il n'y en a pas), et fixe `RSTART` et `RLENGTH` |
+| `tolower(s)`, `toupper(s)` | `s` en minuscules, en majuscules |
+| `sprintf(fmt, ...)` | le texte que `printf` afficherait |
+
+```
+echo 'Content-Length: 4096' | awk '{ i = index($0, ":"); print substr($0, i + 2) }'   # 4096
+echo '2025-03-14' | awk '{ split($1, d, "-"); print d[3] "/" d[2] "/" d[1] }'           # 14/03/2025
+echo 'a.b.c' | awk '{ n = gsub(/\\./, "/"); print n, $0 }'                               # 2 a/b/c
+echo 'size=120k' | awk '{ match($0, /[0-9]+/); print substr($0, RSTART, RLENGTH) }'      # 120
+```
+
+`sub()` et `gsub()` modifient leur cible sur place : sur `$0` elles redécoupent les champs, sur un champ
+elles reconstruisent `$0`. Dans le remplacement, `&` représente le texte trouvé (`gsub(/[0-9]+/, "<&>")`
+met chaque nombre entre `<>`) ; écrivez `\\\\&` pour un vrai `&`. Pour modifier une copie et garder
+l'original, travaillez sur une variable : `v = $3; gsub(/x/, "y", v)`.
+""",
+    "Regular expressions in awk": "Expressions régulières en awk",
+    """
+
+awk uses extended regular expressions (ERE), as `grep -E`:
+
+| syntax | matches |
+|--------|---------|
+| `.` | any character |
+| `[abc]`, `[a-z0-9_]`, `[^,]` | one character of a set, of ranges, out of a set |
+| `[[:digit:]]`, `[[:alpha:]]`, `[[:space:]]` | the classes of POSIX (inside a bracket expression) |
+| `x*`, `x+`, `x?`, `x{2,4}` | `x` repeated: 0 or more, 1 or more, 0 or 1, 2 to 4 times |
+| `^`, `$` | the start, the end of the text tested |
+| `(ab|cd)` | one alternative or the other |
+| `\\.`, `\\[`, `\\/`, `\\\\` | a dot, a bracket, a slash, a backslash themselves |
+
+- Inside a bracket expression most characters lose their meaning: `[.]` is a dot, and `[\\[\\/:]` is an
+  opening bracket, a slash or a colon (the backslashes are there for the `/` and `[`).
+- A match is the **leftmost and longest**: `/a.*b/` takes the text from the first `a` to the last `b`.
+- A regex may be a **string** (`$0 ~ "^" prefix`, `split(s, a, ":+")`): it is read twice, as a string then
+  as a regex, so a backslash is written twice: `"a\\\\.b"` is the regex `a\\.b`. With one backslash gawk warns
+  (`escape sequence '\\.' treated as plain '.'`) and the dot matches any character.
+- `sub()` and `gsub()` have no back-references (`\\1`): keep a part with `match()` and `substr()`, or use
+  `gensub()` of gawk (section @@ref:gawk@@).
+""": """
+
+awk utilise les expressions régulières étendues (ERE), comme `grep -E` :
+
+| syntaxe | correspond à |
+|--------|---------|
+| `.` | n'importe quel caractère |
+| `[abc]`, `[a-z0-9_]`, `[^,]` | un caractère d'un ensemble, d'intervalles, hors d'un ensemble |
+| `[[:digit:]]`, `[[:alpha:]]`, `[[:space:]]` | les classes POSIX (à l'intérieur d'une expression entre crochets) |
+| `x*`, `x+`, `x?`, `x{2,4}` | `x` répété : 0 fois ou plus, 1 fois ou plus, 0 ou 1 fois, de 2 à 4 fois |
+| `^`, `$` | le début, la fin du texte testé |
+| `(ab|cd)` | l'une ou l'autre des alternatives |
+| `\\.`, `\\[`, `\\/`, `\\\\` | un vrai point, un vrai crochet, une vraie barre oblique, une vraie barre oblique inverse |
+
+- À l'intérieur d'une expression entre crochets, la plupart des caractères perdent leur sens : `[.]` est un
+  point, et `[\\[\\/:]` est un crochet ouvrant, une barre oblique ou un deux-points (les barres obliques
+  inverses sont là pour le `/` et le `[`).
+- Une correspondance est la **plus à gauche et la plus longue** : `/a.*b/` prend le texte du premier `a`
+  jusqu'au dernier `b`.
+- Une expression régulière peut être une **chaîne** (`$0 ~ "^" prefix`, `split(s, a, ":+")`) : elle est lue
+  deux fois, comme chaîne puis comme expression régulière, donc une barre oblique inverse s'écrit deux fois :
+  `"a\\\\.b"` est l'expression régulière `a\\.b`. Avec une seule barre oblique inverse, gawk avertit
+  (`escape sequence '\\.' treated as plain '.'`) et le point correspond à n'importe quel caractère.
+- `sub()` et `gsub()` n'ont pas de références arrière (`\\1`) : gardez une partie avec `match()` et
+  `substr()`, ou utilisez `gensub()` de gawk (section @@ref:gawk@@).
+""",
+    "Cutting structured lines": "Découper des lignes structurées",
+    """
+
+Real lines hold structure inside their fields; three techniques cover most of it.
+
+- **Several separators at once**: `split()` with a bracket expression. A syslog date
+  `2025-03-14T06:15:02` cuts at `-`, `T` and `:`: `split($1, t, /[-T:]/)` gives `t[1]` = 2025 ... `t[6]` = 02.
+- **A table built in `BEGIN`**: names to numbers, codes to labels. `split()` fills it from one string:
+
+```
+BEGIN {
+    n = split("Mon Tue Wed Thu Fri Sat Sun", day, " ")      # day[1] = "Mon" ... day[7] = "Sun"
+    for (i = 1; i <= n; i++) number[day[i]] = i            # number["Wed"] = 3
+}
+```
+
+- **`key=value` text**: `index()` finds the first `=`, `substr()` takes what is before and after (a value
+  may hold other `=`), `gsub(/^[ \\t]+|[ \\t]+$/, "", v)` removes the blanks at both ends. A word of the form
+  `KEY=value` somewhere in a line: loop over the fields, `if ($i ~ /^KEY=/) v = substr($i, 5)`.
+- **A state kept from line to line**: a line that opens a block sets a variable, the lines after it read
+  it. In `/etc/network/interfaces`, each `iface` line names the interface its `address` lines belong to:
+
+```
+$1 == "iface" { iface = $2 }
+$1 == "address" { print iface, $2 }
+```
+""": """
+
+Les vraies lignes ont une structure à l'intérieur de leurs champs ; trois techniques en couvrent l'essentiel.
+
+- **Plusieurs séparateurs à la fois** : `split()` avec une expression entre crochets. Une date syslog
+  `2025-03-14T06:15:02` se découpe sur `-`, `T` et `:` : `split($1, t, /[-T:]/)` donne `t[1]` = 2025 ...
+  `t[6]` = 02.
+- **Une table construite dans `BEGIN`** : des noms vers des nombres, des codes vers des libellés. `split()`
+  la remplit à partir d'une seule chaîne :
+
+```
+BEGIN {
+    n = split("Mon Tue Wed Thu Fri Sat Sun", day, " ")      # day[1] = "Mon" ... day[7] = "Sun"
+    for (i = 1; i <= n; i++) number[day[i]] = i            # number["Wed"] = 3
+}
+```
+
+- **Du texte `clé=valeur`** : `index()` trouve le premier `=`, `substr()` prend ce qui est avant et après
+  (une valeur peut contenir d'autres `=`), `gsub(/^[ \\t]+|[ \\t]+$/, "", v)` retire les blancs aux deux
+  bouts. Un mot de la forme `KEY=value` quelque part dans une ligne : bouclez sur les champs,
+  `if ($i ~ /^KEY=/) v = substr($i, 5)`.
+- **Un état conservé d'une ligne à l'autre** : une ligne qui ouvre un bloc fixe une variable, les lignes
+  suivantes la lisent. Dans `/etc/network/interfaces`, chaque ligne `iface` nomme l'interface à laquelle
+  appartiennent ses lignes `address` :
+
+```
+$1 == "iface" { iface = $2 }
+$1 == "address" { print iface, $2 }
+```
+""",
+    "Several files": "Plusieurs fichiers",
+    """
+
+awk reads its files one after the other, as one stream: `NR` counts the records of all of them, `FNR`
+restarts at 1 with each file, and `FILENAME` is the name of the current one, as given on the command
+line (with its directory: `sub(/.*\\//, "", name)` keeps the last part).
+
+- `FNR == 1` is true on the first line of each file: the place to skip a header or to note the file.
+- `NR == FNR` is true only while the **first** file is read: the classic way to load a table from it, then
+  use it on the next files. The name of the primary group of each account:
+
+```
+awk -F: 'NR == FNR { group[$3] = $1; next } { print $1, group[$4] }' /etc/group /etc/passwd
+```
+
+  (`next` keeps the lines of the first file away from the other rules.) A key the table does not have:
+  `($4 in group) ? group[$4] : $4` prints the number itself.
+- `ARGV[1]`... `ARGV[ARGC - 1]` are the arguments (`ARGV[0]` is `awk`); a `-` reads the standard input
+  there.
+""": """
+
+awk lit ses fichiers l'un après l'autre, comme un seul flux : `NR` compte les enregistrements de tous les
+fichiers, `FNR` repart à 1 à chaque fichier, et `FILENAME` est le nom du fichier courant, tel qu'il est
+donné sur la ligne de commande (avec son répertoire : `sub(/.*\\//, "", name)` en garde la dernière partie).
+
+- `FNR == 1` est vrai sur la première ligne de chaque fichier : c'est là qu'on saute un en-tête ou qu'on
+  note le fichier.
+- `NR == FNR` n'est vrai que pendant la lecture du **premier** fichier : c'est la façon classique d'y
+  charger une table, puis de s'en servir sur les fichiers suivants. Le nom du groupe principal de chaque
+  compte :
+
+```
+awk -F: 'NR == FNR { group[$3] = $1; next } { print $1, group[$4] }' /etc/group /etc/passwd
+```
+
+  (`next` tient les lignes du premier fichier à l'écart des autres règles.) Pour une clé que la table n'a
+  pas, `($4 in group) ? group[$4] : $4` affiche le nombre lui-même.
+- `ARGV[1]`... `ARGV[ARGC - 1]` sont les arguments (`ARGV[0]` est `awk`) ; un `-` à cette place lit
+  l'entrée standard.
+""",
+    "Parameters": "Paramètres",
+    """
+
+- `awk -v name=value 'program' file`: the variable is set before `BEGIN`. The escapes of the value are
+  read (`-v sep='\\t'` gives a tab), and a value that looks like a number compares as one, like a field.
+- `awk 'program' name=value file`: an assignment among the files is made when awk reaches it, after
+  `BEGIN`; useful to change `FS` between two files (`FS=: /etc/passwd FS=, data.csv`).
+- `ENVIRON["HOME"]` is a variable of the environment.
+- **Never put a shell variable inside the program text**: `awk "\\$3 > $limit"` breaks on the quoting, and
+  a value such as `0 || system("rm ...")` becomes code. Give it as data:
+
+```
+limit=90
+df -P | awk -v limit="$limit" 'NR > 1 && $5 + 0 >= limit { print $6, $5 }'
+```
+
+  (`$5` holds `93%`, a string; `$5 + 0` is the number.)
+""": """
+
+- `awk -v nom=valeur 'programme' fichier` : la variable est fixée avant `BEGIN`. Les séquences
+  d'échappement de la valeur sont interprétées (`-v sep='\\t'` donne une tabulation), et une valeur qui
+  ressemble à un nombre se compare comme un nombre, comme un champ.
+- `awk 'programme' nom=valeur fichier` : une affectation placée parmi les fichiers est faite quand awk
+  l'atteint, après `BEGIN` ; c'est utile pour changer `FS` entre deux fichiers
+  (`FS=: /etc/passwd FS=, data.csv`).
+- `ENVIRON["HOME"]` est une variable d'environnement.
+- **Ne mettez jamais une variable du shell dans le texte du programme** : `awk "\\$3 > $limit"` est fragile
+  à cause des guillemets, et une valeur comme `0 || system("rm ...")` devient du code. Passez-la comme une
+  donnée :
+
+```
+limit=90
+df -P | awk -v limit="$limit" 'NR > 1 && $5 + 0 >= limit { print $6, $5 }'
+```
+
+  (`$5` contient `93%`, une chaîne ; `$5 + 0` est le nombre.)
+""",
+    "Records of several lines": "Enregistrements de plusieurs lignes",
+    """
+
+`RS` decides what a record is. `RS = ""` is the **paragraph mode**: records are separated by one or more
+**empty** lines (a line of blanks is not empty), the empty lines at the start of the file are skipped, and
+a newline separates the fields whatever `FS` is; with `FS = "\\n"` each line is a field and nothing else
+is:
+
+```
+# /proc/cpuinfo has one block per processor, its lines "name<TAB>: value"
+awk 'BEGIN { RS = ""; FS = "\\n" } { for (i = 1; i <= NF; i++) if ($i ~ /^model name/) print NR, $i }' /proc/cpuinfo
+```
+
+Other values: one character (`RS = ";"`), and with gawk a regex (`RS = "\\n---\\n"`, the text that ended
+the record is then in `RT`). `ORS` is what `print` writes after a record.
+""": """
+
+`RS` décide de ce qu'est un enregistrement. `RS = ""` est le **mode paragraphe** : les enregistrements sont
+séparés par une ou plusieurs lignes **vides** (une ligne de blancs n'est pas vide), les lignes vides du
+début du fichier sont sautées, et un saut de ligne sépare les champs quel que soit `FS` ; avec
+`FS = "\\n"`, chaque ligne est un champ, et rien d'autre n'en est un :
+
+```
+# /proc/cpuinfo a un bloc par processeur, aux lignes "nom<TAB>: valeur"
+awk 'BEGIN { RS = ""; FS = "\\n" } { for (i = 1; i <= NF; i++) if ($i ~ /^model name/) print NR, $i }' /proc/cpuinfo
+```
+
+Autres valeurs : un caractère (`RS = ";"`), et avec gawk une expression régulière (`RS = "\\n---\\n"`, le
+texte qui a terminé l'enregistrement est alors dans `RT`). `ORS` est ce que `print` écrit après un
+enregistrement.
+""",
+    "awk scripts": "Scripts awk",
+    """
+
+A program file becomes a command with a **shebang** and the execute bit:
+
+```
+#!/usr/bin/awk -f
+# count-users: the users of an /etc/passwd-like file
+BEGIN { FS = ":" }
+{ n++ }
+END { print n, "users" }
+```
+
+`chmod +x count-users` then `./count-users /etc/passwd`: the kernel runs `/usr/bin/awk -f ./count-users
+/etc/passwd`. The arguments are files (or assignments); `-v` cannot be given on the command line of such a
+script, so parameters come as `name=value` arguments or from `ENVIRON`.
+
+- **Functions**: `function name(a, b,    i, tmp) { ... return x }`. Only arrays are passed by reference.
+  Variables are global, except the parameters: the custom is to declare the local variables as extra
+  parameters, after a few spaces, and to call the function without them.
+- **Exit status**: `exit n` (in `END` too, which then ends the program); a test of a monitoring script
+  ends with `exit (worst >= limit)`.
+- **Errors** go to the error output: `print "no such file" > "/dev/stderr"`.
+- **Output to files and commands**: `print > "out.txt"` empties the file at its first use in the run, then
+  adds (`>>` always adds); `print | "sort"` writes into one command per command string. gawk empties its own
+  output before it starts a command, so a header printed before comes first; the command's output comes
+  when its input closes: at `close("sort")` or at the end of awk. `close()` is what puts it at a known place.
+- **Reading more**: `getline line < "file"` reads the next line of a file into `line` and returns 1, 0 at
+  the end, -1 on an error (test `> 0`, else a missing file makes an endless loop); `"date +%s" | getline now`
+  reads the output of a command. `system("cmd")` runs a command and returns its exit status.
+""": """
+
+Un fichier de programme devient une commande avec un **shebang** et le droit d'exécution :
+
+```
+#!/usr/bin/awk -f
+# count-users : les utilisateurs d'un fichier du type /etc/passwd
+BEGIN { FS = ":" }
+{ n++ }
+END { print n, "users" }
+```
+
+`chmod +x count-users` puis `./count-users /etc/passwd` : le noyau lance `/usr/bin/awk -f ./count-users
+/etc/passwd`. Les arguments sont des fichiers (ou des affectations) ; `-v` ne peut pas être donné sur la
+ligne de commande d'un tel script, donc les paramètres arrivent comme arguments `nom=valeur` ou par
+`ENVIRON`.
+
+- **Fonctions** : `function name(a, b,    i, tmp) { ... return x }`. Seuls les tableaux sont passés par
+  référence. Les variables sont globales, sauf les paramètres : l'usage est de déclarer les variables
+  locales comme paramètres supplémentaires, après quelques espaces, et d'appeler la fonction sans eux.
+- **Code de retour** : `exit n` (dans `END` aussi, qui termine alors le programme) ; un test de supervision
+  se termine par `exit (worst >= limit)`.
+- **Les erreurs** vont sur la sortie d'erreur : `print "no such file" > "/dev/stderr"`.
+- **Écrire dans des fichiers et des commandes** : `print > "out.txt"` vide le fichier à sa première
+  utilisation dans l'exécution, puis ajoute (`>>` ajoute toujours) ; `print | "sort"` écrit dans une seule
+  commande par chaîne de commande. gawk vide le tampon de sa propre sortie avant de lancer une commande,
+  donc un en-tête affiché avant apparaît en premier ; la sortie de la commande arrive quand son entrée se
+  ferme : à `close("sort")` ou à la fin d'awk. C'est `close()` qui la place à un endroit connu.
+- **Lire davantage** : `getline line < "file"` lit la ligne suivante d'un fichier dans `line` et renvoie 1,
+  0 à la fin, -1 en cas d'erreur (testez `> 0`, sinon un fichier absent donne une boucle sans fin) ;
+  `"date +%s" | getline now` lit la sortie d'une commande. `system("cmd")` lance une commande et renvoie son
+  code de retour.
+""",
+    "gawk extensions": "Extensions de gawk",
+    """
+
+gawk adds functions that mawk and the BSD awk do not all have (check with `awk --version` before
+relying on them):
+
+| gawk | does |
+|------|------|
+| `systime()` | the time now, in seconds since 1970 |
+| `mktime("2025 03 14 06 15 02")` | the seconds of a date of the **local time** (an interval across a change of time, in March or October, gains or loses an hour) |
+| `strftime("%Y-%m-%d %H:%M", t)` | a date written in a format |
+| `gensub(re, repl, "g", s)` | returns `s` changed, with back-references `\\\\1`... in `repl` |
+| `PROCINFO["sorted_in"] = "@ind_str_asc"` | `for (k in a)` by index as text (`@ind_num_asc`, `@val_num_desc`...) |
+| `asort(a)`, `asorti(a, b)` | sort the values of `a`, its indexes into `b` |
+| `FPAT = "..."` | a regex of what a **field** is, instead of what separates fields |
+| `IGNORECASE = 1` | regexes and comparisons without case |
+| `--lint`, `--debug` | warnings, a step-by-step debugger |
+
+`FPAT` reads a CSV whose fields may be quoted and hold commas (`"Paris, France"`): a field is either text
+without a comma, or text between quotes:
+
+```
+awk 'BEGIN { FPAT = "([^,]*)|(\\"[^\\"]*\\")" } { print $2 }' contacts.csv     # "Paris, France", quotes kept
+```
+
+gawk 5.3 reads CSV itself with `--csv`; Debian 13 has gawk 5.2.1, which refuses that option.
+""": """
+
+gawk ajoute des fonctions que mawk et l'awk BSD n'ont pas toutes (vérifiez avec `awk --version` avant de
+compter dessus) :
+
+| gawk | fait |
+|------|------|
+| `systime()` | l'heure actuelle, en secondes depuis 1970 |
+| `mktime("2025 03 14 06 15 02")` | les secondes d'une date en **heure locale** (un intervalle qui traverse un changement d'heure, en mars ou en octobre, gagne ou perd une heure) |
+| `strftime("%Y-%m-%d %H:%M", t)` | une date écrite dans un format |
+| `gensub(re, repl, "g", s)` | renvoie `s` modifiée, avec des références arrière `\\\\1`... dans `repl` |
+| `PROCINFO["sorted_in"] = "@ind_str_asc"` | `for (k in a)` par indice pris comme texte (`@ind_num_asc`, `@val_num_desc`...) |
+| `asort(a)`, `asorti(a, b)` | trient les valeurs de `a`, ses indices dans `b` |
+| `FPAT = "..."` | une expression régulière de ce qu'est un **champ**, au lieu de ce qui sépare les champs |
+| `IGNORECASE = 1` | expressions régulières et comparaisons sans tenir compte de la casse |
+| `--lint`, `--debug` | des avertissements, un débogueur pas à pas |
+
+`FPAT` lit un CSV dont les champs peuvent être entre guillemets et contenir des virgules (`"Paris, France"`) :
+un champ est soit du texte sans virgule, soit du texte entre guillemets :
+
+```
+awk 'BEGIN { FPAT = "([^,]*)|(\\"[^\\"]*\\")" } { print $2 }' contacts.csv     # "Paris, France", guillemets gardés
+```
+
+gawk 5.3 lit le CSV lui-même avec `--csv` ; Debian 13 a gawk 5.2.1, qui refuse cette option.
+""",
+    "Quick reference": "Aide-mémoire",
+    """
+
+| goal | awk |
+|------|-----|
+| a part of a field | `substr($4, 2, 11)`, `split($4, t, /[\\/:]/)` |
+| the value after `=` | `substr($0, index($0, "=") + 1)` |
+| replace, remove | `gsub(/re/, "new")`, `gsub(/^[ \\t]+\\|[ \\t]+$/, "", v)` |
+| a table of names | `split("a b c", t, " ")` in `BEGIN`, then a loop |
+| a table from a first file | `NR == FNR { t[$1] = $2; next }` |
+| the file being read | `FILENAME`, `FNR == 1` |
+| a parameter | `awk -v limit=90 ...`, then `limit` |
+| one record per block | `BEGIN { RS = ""; FS = "\\n" }` |
+| a command | `#!/usr/bin/awk -f` and `chmod +x` |
+| a status, an error | `exit (n > 0)`, `print "..." > "/dev/stderr"` |
+| dates, sorted loops, CSV (gawk) | `mktime()`, `strftime()`, `PROCINFO["sorted_in"]`, `FPAT` |
+""": """
+
+| objectif | awk |
+|------|-----|
+| une partie d'un champ | `substr($4, 2, 11)`, `split($4, t, /[\\/:]/)` |
+| la valeur après `=` | `substr($0, index($0, "=") + 1)` |
+| remplacer, supprimer | `gsub(/re/, "new")`, `gsub(/^[ \\t]+\\|[ \\t]+$/, "", v)` |
+| une table de noms | `split("a b c", t, " ")` dans `BEGIN`, puis une boucle |
+| une table depuis un premier fichier | `NR == FNR { t[$1] = $2; next }` |
+| le fichier en cours de lecture | `FILENAME`, `FNR == 1` |
+| un paramètre | `awk -v limit=90 ...`, puis `limit` |
+| un enregistrement par bloc | `BEGIN { RS = ""; FS = "\\n" }` |
+| une commande | `#!/usr/bin/awk -f` et `chmod +x` |
+| un code de retour, une erreur | `exit (n > 0)`, `print "..." > "/dev/stderr"` |
+| dates, boucles triées, CSV (gawk) | `mktime()`, `strftime()`, `PROCINFO["sorted_in"]`, `FPAT` |
+""",
+    "Part 1: solution (the three programs of app).": "Partie 1 : solution (les trois programmes de la machine app).",
+    "Part 2: solution (the three programs of admin).": "Partie 2 : solution (les trois programmes de la machine admin).",
+    "Part 3: solution (the script ssh-report of bastion).": "Partie 3 : solution (le script ssh-report de la machine bastion).",
+    "Bonus: solution (assets.awk on admin, sessions.awk on bastion).": "Bonus : solution (assets.awk sur admin, sessions.awk sur bastion).",
+    "Reference solution: every program of every part and of the bonus.": "Solution de référence : tous les programmes de toutes les parties et du bonus.",
+    "Organisation of the lab": "Organisation du TP",
+    """
+Read the **Informations** tab first: it is the course of this lab, which follows *awk 1*. Open a
+terminal on each machine; you work as **root**. In each part you write **awk programs**, in files of
+`/root/awk` on the machine of the part (the script of part 3 in `/usr/local/bin`):
+
+| machine | address | data | programs |
+|---------|---------|------|----------|
+| `app` | {app} | `/var/log/shop/access.log`, `/etc/shop/shop.ini`, `/var/log/shop/app.log` | part 1: `iso-dates.awk`, `ini.awk`, `mask.awk` |
+| `admin` | {admin} | `/srv/inventory/hosts.txt`, `/var/log/firewall/drops.log`, `/srv/inventory/df/*.txt`, `/var/backups/ldap/people.ldif`, `/srv/inventory/assets.csv` | part 2: `drops-by-name.awk`, `over.awk`, `ldif.awk`; bonus: `assets.awk` |
+| `bastion` | {bastion} | `/var/log/auth.log`, `/var/log/vpn/sessions.log` | part 3: `/usr/local/bin/ssh-report`; bonus: `sessions.awk` |
+
+Each question gives the command line of the program, the exact output it must print and the cases it
+must handle. On each machine, `awk-check` runs your programs on the data of the machine and compares
+what they print with the expected output (in `/root/awk/expected`); `awk-check ini` checks one
+program.
+
+The evaluation does not use these data: it runs each program on **other files of the same format**,
+written for the evaluation and removed afterwards, which contain the cases the question names. A
+program gets its points when both of its runs are right, half of them when one is.
+
+The values of your session: `mask.awk` hides the values of `{key1}` and `{key2}`; `ssh-report` ends
+with the status 1 from **{limit}** failed logins of one address.
+""": """
+Lisez d'abord l'onglet **Informations** : c'est le cours de ce TP, qui fait suite à *awk 1*. Ouvrez un
+terminal sur chaque machine ; vous travaillez en **root**. Dans chaque partie, vous écrivez des
+**programmes awk**, dans des fichiers de `/root/awk` sur la machine de la partie (le script de la partie 3
+dans `/usr/local/bin`) :
+
+| machine | adresse | données | programmes |
+|---------|---------|------|----------|
+| `app` | {app} | `/var/log/shop/access.log`, `/etc/shop/shop.ini`, `/var/log/shop/app.log` | partie 1 : `iso-dates.awk`, `ini.awk`, `mask.awk` |
+| `admin` | {admin} | `/srv/inventory/hosts.txt`, `/var/log/firewall/drops.log`, `/srv/inventory/df/*.txt`, `/var/backups/ldap/people.ldif`, `/srv/inventory/assets.csv` | partie 2 : `drops-by-name.awk`, `over.awk`, `ldif.awk` ; bonus : `assets.awk` |
+| `bastion` | {bastion} | `/var/log/auth.log`, `/var/log/vpn/sessions.log` | partie 3 : `/usr/local/bin/ssh-report` ; bonus : `sessions.awk` |
+
+Chaque question donne la ligne de commande du programme, la sortie exacte qu'il doit afficher et les cas
+qu'il doit traiter. Sur chaque machine, `awk-check` lance vos programmes sur les données de la machine et
+compare ce qu'ils affichent avec la sortie attendue (dans `/root/awk/expected`) ; `awk-check ini` vérifie
+un seul programme.
+
+L'évaluation n'utilise pas ces données : elle lance chaque programme sur **d'autres fichiers du même
+format**, écrits pour l'évaluation et supprimés ensuite, qui contiennent les cas que cite la question. Un
+programme obtient ses points quand ses deux exécutions sont justes, la moitié quand une seule l'est.
+
+Les valeurs de votre instance : `mask.awk` masque les valeurs de `{key1}` et de `{key2}` ; `ssh-report` se
+termine avec le code de retour 1 à partir de **{limit}** connexions échouées d'une même adresse.
+""",
+    """
+**For the instructor.** Each question ends with its reference program, written for the values of this
+project. The states `solve_part1` to `solve_part3` and `solve_bonus` write the programs of one part, `final`
+all of them. Each evaluation runs one test per machine: it writes the hidden inputs into
+`/tmp/sre-check.XXXXXX` (drawn from the data of the project, with the cases each question names), runs
+every program twice with `timeout 5`, compares the output with the Python reference of the lab (in any
+order for `drops-by-name`) and removes the directory. `over.awk` is run on three `df` files of a
+sub-directory `df/`, once with each of two limits; `ssh-report` twice with `awk -f` (the report, then the
+status) and once by its name.
+""": """
+**Pour l'enseignant.** Chaque question se termine par son programme de référence, écrit pour les valeurs de
+ce projet. Les états `solve_part1` à `solve_part3` et `solve_bonus` écrivent les programmes d'une partie,
+`final` tous les programmes. Chaque évaluation lance un test par machine : il écrit les entrées cachées dans
+`/tmp/sre-check.XXXXXX` (tirées des données du projet, avec les cas que cite chaque question), lance chaque
+programme deux fois avec `timeout 5`, compare la sortie avec la référence Python du TP (dans n'importe quel
+ordre pour `drops-by-name`) et supprime le répertoire. `over.awk` est lancé sur trois fichiers `df` d'un
+sous-répertoire `df/`, une fois avec chacun de deux seuils ; `ssh-report` deux fois avec `awk -f` (le
+rapport, puis le code de retour) et une fois par son nom.
+""",
+    "Part 1 - Strings and regular expressions": "Partie 1 - Chaînes et expressions régulières",
+    "Strings and regular expressions (on app)": "Chaînes et expressions régulières (sur app)",
+    """
+Sections @@ref:strings@@ to @@ref:parsing@@ of the Informations tab. On `app`, a shop writes its access
+log, reads an INI configuration and logs what its users do. Write the three programs below in
+`/root/awk`; each is run as `awk -f /root/awk/NAME.awk FILE`.
+""": """
+Sections @@ref:strings@@ à @@ref:parsing@@ de l'onglet Informations. Sur `app`, une boutique écrit son
+journal d'accès, lit une configuration INI et journalise ce que font ses utilisateurs. Écrivez les trois
+programmes ci-dessous dans `/root/awk` ; chacun est lancé par `awk -f /root/awk/NOM.awk FICHIER`.
+""",
+    """
+**For the instructor.** The hidden inputs of `app`: two access logs of a whole year (every month), two INI
+files with every case of the question, two application logs (12 and 18 lines).
+""": """
+**Pour l'enseignant.** Les entrées cachées de `app` : deux journaux d'accès d'une année entière (tous les
+mois), deux fichiers INI avec tous les cas de la question, deux journaux de l'application (12 et 18 lignes).
+""",
+    "iso-dates.awk: dates in ISO 8601": "iso-dates.awk : des dates en ISO 8601",
+    """
+`FILE` is an access log in the *combined* format, such as `/var/log/shop/access.log`:
+
+```
+198.51.100.23 - - [14/Mar/2025:06:15:02 +0000] "GET /cart HTTP/1.1" 200 5120 "-" "curl/8.14.1"
+```
+
+For each line, print its date in the ISO 8601 form `YYYY-MM-DD HH:MM:SS`, a space, then the path
+requested, in the order of the file:
+
+```
+2025-03-14 06:15:02 /cart
+```
+
+The files of the evaluation cover the twelve months of a year.
+""": """
+`FICHIER` est un journal d'accès au format *combined*, comme `/var/log/shop/access.log` :
+
+```
+198.51.100.23 - - [14/Mar/2025:06:15:02 +0000] "GET /cart HTTP/1.1" 200 5120 "-" "curl/8.14.1"
+```
+
+Pour chaque ligne, affichez sa date sous la forme ISO 8601 `YYYY-MM-DD HH:MM:SS`, un espace, puis le chemin
+demandé, dans l'ordre du fichier :
+
+```
+2025-03-14 06:15:02 /cart
+```
+
+Les fichiers de l'évaluation couvrent les douze mois d'une année.
+""",
+    """
+**Solution.** A table of the months built in `BEGIN`, and one `split()` of `$4` at `[`, `/` and `:`:
+
+```
+{program}```
+""": """
+**Solution.** Une table des mois construite dans `BEGIN`, et un seul `split()` de `$4` sur `[`, `/` et `:` :
+
+```
+{program}```
+""",
+    "ini.awk: an INI file, flat": "ini.awk : un fichier INI mis à plat",
+    """
+`FILE` is an INI file such as `/etc/shop/shop.ini`: lines `key = value`, grouped under section lines
+`[name]`; comment lines start with `;` or `#`. Print each setting as `section.key=value`, in the order of
+the file; a setting before the first section has no section: `key=value`.
+
+```
+[database]
+  port = 3306
+```
+
+gives `database.port=3306`. Rules:
+
+- the blanks (spaces, tabs) around the key, around `=` and at both ends of the value do not count, and a
+  section name is what is between the brackets, without blanks around it (`[ cache ]` is `cache`);
+- the value is everything after the **first** `=` (it may hold other `=`), and it may be empty;
+- comments may be indented; empty lines and lines of blanks are skipped.
+""": """
+`FICHIER` est un fichier INI comme `/etc/shop/shop.ini` : des lignes `clé = valeur`, groupées sous des
+lignes de section `[nom]` ; les lignes de commentaire commencent par `;` ou `#`. Affichez chaque réglage
+sous la forme `section.clé=valeur`, dans l'ordre du fichier ; un réglage placé avant la première section n'a
+pas de section : `clé=valeur`.
+
+```
+[database]
+  port = 3306
+```
+
+donne `database.port=3306`. Règles :
+
+- les blancs (espaces, tabulations) autour de la clé, autour de `=` et aux deux bouts de la valeur ne
+  comptent pas, et un nom de section est ce qui se trouve entre les crochets, sans les blancs qui l'entourent
+  (`[ cache ]` donne `cache`) ;
+- la valeur est tout ce qui suit le **premier** `=` (elle peut contenir d'autres `=`), et elle peut être
+  vide ;
+- les commentaires peuvent être indentés ; les lignes vides et les lignes de blancs sont ignorées.
+""",
+    """
+**Solution.** Comments and empty lines first, then the sections (a variable read by the lines after), then
+`index()` and `substr()` around the first `=`, `gsub()` for the blanks:
+
+```
+{program}```
+""": """
+**Solution.** D'abord les commentaires et les lignes vides, puis les sections (une variable lue par les
+lignes suivantes), puis `index()` et `substr()` autour du premier `=`, `gsub()` pour les blancs :
+
+```
+{program}```
+""",
+    "ini.awk: the settings of an INI file": "ini.awk : les réglages d'un fichier INI",
+    "mask.awk: secrets out of a log": "mask.awk : masquer les secrets d'un journal",
+    """
+`FILE` is a log of the application such as `/var/log/shop/app.log`, whose lines hold words
+`name=value`:
+
+```
+2025-03-14T06:15:02 INFO user=zoe action=login {key1}=Xq7rT2 mail=zoe.roux@example.org
+```
+
+Print every line, with the value of every word `{key1}=...` and `{key2}=...` replaced by `***` (the value
+ends at the next space, or at the end of the line), and the part before `@` of every e-mail address
+(letters, digits and `. _ % + -`) replaced by `***`:
+
+```
+2025-03-14T06:15:02 INFO user=zoe action=login {key1}=*** mail=***@example.org
+```
+
+The other words stay. A line may hold both keys, a key twice, or a key at its end.
+""": """
+`FICHIER` est un journal de l'application comme `/var/log/shop/app.log`, dont les lignes contiennent des
+mots `nom=valeur` :
+
+```
+2025-03-14T06:15:02 INFO user=zoe action=login {key1}=Xq7rT2 mail=zoe.roux@example.org
+```
+
+Affichez chaque ligne, avec la valeur de chaque mot `{key1}=...` et `{key2}=...` remplacée par `***` (la
+valeur se termine à l'espace suivant ou à la fin de la ligne), et la partie avant `@` de chaque adresse
+e-mail (lettres, chiffres et `. _ % + -`) remplacée par `***` :
+
+```
+2025-03-14T06:15:02 INFO user=zoe action=login {key1}=*** mail=***@example.org
+```
+
+Les autres mots restent tels quels. Une ligne peut contenir les deux clés, deux fois la même clé, ou une
+clé à sa fin.
+""",
+    """
+**Solution.** One `gsub()` per key, then one for the addresses:
+
+```
+{program}```
+""": """
+**Solution.** Un `gsub()` par clé, puis un pour les adresses :
+
+```
+{program}```
+""",
+    "mask.awk: secrets and addresses hidden": "mask.awk : secrets et adresses masqués",
+    "Part 2 - Several files, parameters and records": "Partie 2 - Plusieurs fichiers, paramètres et enregistrements",
+    "Several files, parameters and records (on admin)": "Plusieurs fichiers, paramètres et enregistrements (sur admin)",
+    """
+Sections @@ref:files@@ to @@ref:records@@. On `admin`, the administrators keep an inventory of the
+addresses, the log of the firewall, the outputs of `df -P` collected on the servers and an export of
+the directory. Write the three programs below in `/root/awk`.
+""": """
+Sections @@ref:files@@ à @@ref:records@@. Sur `admin`, les administrateurs tiennent un inventaire des
+adresses, le journal du pare-feu, les sorties de `df -P` collectées sur les serveurs et un export de
+l'annuaire. Écrivez les trois programmes ci-dessous dans `/root/awk`.
+""",
+    """
+**For the instructor.** The hidden inputs of `admin`: two pairs inventory + firewall log, three `df` files
+in `df/` run with two limits drawn for the project, two LDIF exports.
+""": """
+**Pour l'enseignant.** Les entrées cachées de `admin` : deux paires inventaire + journal du pare-feu, trois
+fichiers `df` dans `df/` traités avec deux seuils tirés pour le projet, deux exports LDIF.
+""",
+    "drops-by-name.awk: an inventory and a log": "drops-by-name.awk : un inventaire et un journal",
+    """
+Command: `awk -f /root/awk/drops-by-name.awk INVENTORY LOG`. `INVENTORY` is in the format of
+`/srv/inventory/hosts.txt`: lines `address name owner`, comment lines starting with `#`, empty lines.
+`LOG` is in the format of `/var/log/firewall/drops.log`, one dropped packet per line:
+
+```
+2025-03-14T06:15:02 DROP IN=eth0 OUT= SRC=192.0.2.7 DST=10.1.2.3 LEN=60 PROTO=TCP SPT=51234 DPT=22
+```
+
+Print, for each source (`SRC=`), its number of dropped packets, under the **name** the inventory gives
+its address, or under the address itself when the inventory does not know it; one line `name count` per
+name or address, in any order:
+
+```
+web1 12
+203.0.113.9 4
+```
+
+`SRC=` is not always the fifth word (a `MAC=` word may come before it). A machine may have two addresses
+in the inventory: its drops are counted together. An address of the inventory that dropped nothing is not
+printed.
+""": """
+Commande : `awk -f /root/awk/drops-by-name.awk INVENTAIRE JOURNAL`. `INVENTAIRE` est au format de
+`/srv/inventory/hosts.txt` : des lignes `adresse nom propriétaire`, des lignes de commentaire commençant par
+`#`, des lignes vides. `JOURNAL` est au format de `/var/log/firewall/drops.log`, un paquet jeté par ligne :
+
+```
+2025-03-14T06:15:02 DROP IN=eth0 OUT= SRC=192.0.2.7 DST=10.1.2.3 LEN=60 PROTO=TCP SPT=51234 DPT=22
+```
+
+Affichez, pour chaque source (`SRC=`), son nombre de paquets jetés, sous le **nom** que l'inventaire donne à
+son adresse, ou sous l'adresse elle-même quand l'inventaire ne la connaît pas ; une ligne `nom nombre` par
+nom ou adresse, dans n'importe quel ordre :
+
+```
+web1 12
+203.0.113.9 4
+```
+
+`SRC=` n'est pas toujours le cinquième mot (un mot `MAC=` peut le précéder). Une machine peut avoir deux
+adresses dans l'inventaire : ses paquets jetés sont comptés ensemble. Une adresse de l'inventaire dont aucun
+paquet n'a été jeté n'est pas affichée.
+""",
+    """
+**Solution.** The inventory loaded while `NR == FNR`, then the word `SRC=...` found by a loop over the
+fields:
+
+```
+{program}```
+""": """
+**Solution.** L'inventaire chargé tant que `NR == FNR`, puis le mot `SRC=...` trouvé par une boucle sur les
+champs :
+
+```
+{program}```
+""",
+    "drops-by-name.awk: drops per machine, two files": "drops-by-name.awk : paquets jetés par machine, deux fichiers",
+    "over.awk: the full file systems of several servers": "over.awk : les systèmes de fichiers pleins de plusieurs serveurs",
+    """
+Command: `awk -v limit=N -f /root/awk/over.awk FILE...`. Each `FILE` is the output of `df -P` on one
+server, named after it, such as `/srv/inventory/df/web1.txt` for `web1`: a header line, then one file
+system per line (the fifth field is the use, such as `93%`, the sixth the mount point).
+
+Print, file after file, the file systems used at `N` % **or more**: the name of the server (the name of
+the file without its directory and without `.txt`), the mount point and the use, separated by a space:
+
+```
+web1 /var 93%
+```
+
+The evaluation gives the files with a directory (`df/web1.txt`), and runs the program with two limits.
+The files have uses of exactly the limit, of 100 %, and of one digit (compare numbers, not strings).
+`awk-check` runs it with `-v limit=80` on `/srv/inventory/df/*.txt`.
+""": """
+Commande : `awk -v limit=N -f /root/awk/over.awk FICHIER...`. Chaque `FICHIER` est la sortie de `df -P`
+sur un serveur, et porte son nom, comme `/srv/inventory/df/web1.txt` pour `web1` : une ligne d'en-tête,
+puis un système de fichiers par ligne (le cinquième champ est le taux d'occupation, comme `93%`, le sixième
+le point de montage).
+
+Affichez, fichier après fichier, les systèmes de fichiers occupés à `N` % **ou plus** : le nom du serveur
+(le nom du fichier sans son répertoire et sans `.txt`), le point de montage et le taux d'occupation, séparés
+par un espace :
+
+```
+web1 /var 93%
+```
+
+L'évaluation donne les fichiers avec un répertoire (`df/web1.txt`), et lance le programme avec deux seuils.
+Les fichiers ont des taux d'occupation égaux exactement au seuil, de 100 % et d'un seul chiffre (comparez
+des nombres, pas des chaînes). `awk-check` le lance avec `-v limit=80` sur `/srv/inventory/df/*.txt`.
+""",
+    """
+**Solution.** `FNR == 1` skips each header and notes its server; `$5 + 0` is the use as a number (`93%`
+alone is a string, and `"9%" >= 80` compares text):
+
+```
+{program}```
+""": """
+**Solution.** `FNR == 1` saute chaque en-tête et note son serveur ; `$5 + 0` est le taux d'occupation comme
+nombre (`93%` seul est une chaîne, et `"9%" >= 80` compare du texte) :
+
+```
+{program}```
+""",
+    "over.awk: a parameter and several files": "over.awk : un paramètre et plusieurs fichiers",
+    "ldif.awk: entries of a directory": "ldif.awk : les entrées d'un annuaire",
+    """
+Command: `awk -f /root/awk/ldif.awk FILE`, `FILE` an LDIF export such as
+`/var/backups/ldap/people.ldif`: one entry per block of lines `attribute: value`, the blocks separated by
+one or more empty lines:
+
+```
+dn: uid=zoe,ou=people,dc=example,dc=org
+objectClass: inetOrgPerson
+objectClass: posixAccount
+uid: zoe
+uidNumber: 2042
+mail: zoe.roux@example.org
+```
+
+For each entry with the line `objectClass: posixAccount`, print its `uid` and its `mail`, separated by a
+space, or `-` for an entry without `mail`: `zoe zoe.roux@example.org`. In the order of the file.
+
+The attributes come in any order, `uidNumber` may come before `uid`, some entries have no `mail`, some
+are not accounts (groups with `memberUid` lines, contacts without `posixAccount`), and some blocks start
+with a comment line.
+""": """
+Commande : `awk -f /root/awk/ldif.awk FICHIER`, où `FICHIER` est un export LDIF comme
+`/var/backups/ldap/people.ldif` : une entrée par bloc de lignes `attribut: valeur`, les blocs étant séparés
+par une ou plusieurs lignes vides :
+
+```
+dn: uid=zoe,ou=people,dc=example,dc=org
+objectClass: inetOrgPerson
+objectClass: posixAccount
+uid: zoe
+uidNumber: 2042
+mail: zoe.roux@example.org
+```
+
+Pour chaque entrée qui a la ligne `objectClass: posixAccount`, affichez son `uid` et son `mail`, séparés par
+un espace, ou `-` pour une entrée sans `mail` : `zoe zoe.roux@example.org`. Dans l'ordre du fichier.
+
+Les attributs viennent dans n'importe quel ordre, `uidNumber` peut précéder `uid`, certaines entrées n'ont
+pas de `mail`, certaines ne sont pas des comptes (des groupes avec des lignes `memberUid`, des contacts sans
+`posixAccount`), et certains blocs commencent par une ligne de commentaire.
+""",
+    """
+**Solution.** The paragraph mode makes each entry one record, and `FS = "\\n"` one field per line; the
+regexes are anchored with the space after the colon (`/^uid/` would take `uidNumber`):
+
+```
+{program}```
+""": """
+**Solution.** Le mode paragraphe fait de chaque entrée un enregistrement, et `FS = "\\n"` un champ par ligne ;
+les expressions régulières sont ancrées avec l'espace après le deux-points (`/^uid/` prendrait aussi
+`uidNumber`) :
+
+```
+{program}```
+""",
+    "ldif.awk: records of several lines": "ldif.awk : des enregistrements de plusieurs lignes",
+    "Part 3 - A complete awk script": "Partie 3 - Un script awk complet",
+    "ssh-report: a script for the bastion": "ssh-report : un script pour le bastion",
+    """
+Section @@ref:scripts@@. On `bastion`, the SSH server writes `/var/log/auth.log`. Write the awk script
+`/usr/local/bin/ssh-report`, a **command**: `ssh-report FILE` (shebang, execute bit).
+
+A **failed login** is a line holding `Failed password for USER from ADDRESS port N ssh2`, or `Failed password
+for invalid user USER from ADDRESS port N ssh2` for an account that does not exist:
+
+```
+2025-03-14T06:15:02.418230+00:00 bastion sshd-session[4242]: Failed password for invalid user test from 203.0.113.9 port 51234 ssh2
+```
+
+An **accepted login** is a line holding `Accepted password for` or `Accepted publickey for` (the key may
+follow `ssh2`). The other lines (`Invalid user`, `pam_unix`, `Connection closed`, cron, sudo...) do not
+count. Print exactly:
+
+```
+failed logins by address
+203.0.113.9 42
+198.51.100.7 5
+accepted logins 3
+invalid users 2
+```
+
+- the failed logins of each address, the most first (no two addresses have the same number);
+- the number of accepted logins (`0` when there is none);
+- the number of **different** user names of the failed logins of invalid users.
+
+The script ends with the exit status **1** when an address has {limit} failed logins **or more**, else
+**0**. The evaluation runs it on two logs with `awk -f /usr/local/bin/ssh-report LOG` (the report: 6 points;
+its exit status: 2 points), then once as `ssh-report LOG` (2 points).
+""": """
+Section @@ref:scripts@@. Sur `bastion`, le serveur SSH écrit `/var/log/auth.log`. Écrivez le script awk
+`/usr/local/bin/ssh-report`, une **commande** : `ssh-report FICHIER` (shebang, droit d'exécution).
+
+Une **connexion échouée** est une ligne qui contient `Failed password for UTILISATEUR from ADRESSE port N ssh2`,
+ou `Failed password for invalid user UTILISATEUR from ADRESSE port N ssh2` pour un compte qui n'existe pas :
+
+```
+2025-03-14T06:15:02.418230+00:00 bastion sshd-session[4242]: Failed password for invalid user test from 203.0.113.9 port 51234 ssh2
+```
+
+Une **connexion acceptée** est une ligne qui contient `Accepted password for` ou `Accepted publickey for`
+(la clé peut suivre `ssh2`). Les autres lignes (`Invalid user`, `pam_unix`, `Connection closed`, cron,
+sudo...) ne comptent pas. Affichez exactement :
+
+```
+failed logins by address
+203.0.113.9 42
+198.51.100.7 5
+accepted logins 3
+invalid users 2
+```
+
+- le nombre de connexions échouées de chaque adresse, par ordre décroissant (deux adresses n'ont jamais le
+  même nombre) ;
+- le nombre de connexions acceptées (`0` s'il n'y en a aucune) ;
+- le nombre de noms d'utilisateur **différents** des connexions échouées d'utilisateurs invalides.
+
+Le script se termine avec le code de retour **1** quand une adresse a {limit} connexions échouées **ou
+plus**, sinon **0**. L'évaluation le lance sur deux journaux par `awk -f /usr/local/bin/ssh-report JOURNAL`
+(le rapport : 6 points ; son code de retour : 2 points), puis une fois par `ssh-report JOURNAL` (2 points).
+""",
+    """
+**Solution.** The address is the fourth field from the end in both forms of failure, the invalid name the
+sixth; the sorted lines go through `sort` and `close()` puts them before the last two lines. Then
+`chmod +x /usr/local/bin/ssh-report`:
+
+```
+{program}```
+""": """
+**Solution.** L'adresse est le quatrième champ en partant de la fin dans les deux formes d'échec, le nom
+invalide le sixième ; les lignes triées passent par `sort`, et `close()` les place avant les deux dernières
+lignes. Puis `chmod +x /usr/local/bin/ssh-report` :
+
+```
+{program}```
+""",
+    "ssh-report: the report of two logs": "ssh-report : le rapport de deux journaux",
+    "ssh-report: the exit status of two logs": "ssh-report : le code de retour sur deux journaux",
+    "ssh-report: run as a command (shebang, execute bit)": "ssh-report : lancé comme une commande (shebang, droit d'exécution)",
+    "Bonus - gawk extensions": "Bonus - Extensions de gawk",
+    "Bonus: two programs for gawk": "Bonus : deux programmes pour gawk",
+    """
+Section @@ref:gawk@@. Two programs that need gawk, run as `awk -f /root/awk/NAME.awk FILE`.
+
+1. On `admin`, `assets.awk`: `FILE` is a CSV such as `/srv/inventory/assets.csv`, a header line
+   `tag,vendor,model,location,purchased`, then one asset per line; a field that holds a comma is between
+   double quotes (`"Room 3, rack 2"`), and a field may be empty. Print the tag and the location of each
+   asset, separated by a space, the location without its quotes: `A-1042 Room 3, rack 2`.
+2. On `bastion`, `sessions.awk`: `FILE` is a log of VPN sessions such as `/var/log/vpn/sessions.log`, lines
+   `DATE TIME connect USER ADDRESS` and `DATE TIME disconnect USER`. Print, for each user, the total time of
+   their sessions as `user H:MM:SS` (hours without zero in front), sorted by user name: `zoe 3:07:45`. A
+   session goes from a `connect` to the next `disconnect` of the same user, maybe the next day; a session
+   still open at the end of the file does not count, nor a `disconnect` without its `connect` in the file;
+   a user without a closed session is not printed.
+""": """
+Section @@ref:gawk@@. Deux programmes qui ont besoin de gawk, lancés par `awk -f /root/awk/NOM.awk FICHIER`.
+
+1. Sur `admin`, `assets.awk` : `FICHIER` est un CSV comme `/srv/inventory/assets.csv`, avec une ligne
+   d'en-tête `tag,vendor,model,location,purchased`, puis un équipement par ligne ; un champ qui contient une
+   virgule est entre guillemets doubles (`"Room 3, rack 2"`), et un champ peut être vide. Affichez
+   l'étiquette (`tag`) et l'emplacement (`location`) de chaque équipement, séparés par un espace,
+   l'emplacement sans ses guillemets : `A-1042 Room 3, rack 2`.
+2. Sur `bastion`, `sessions.awk` : `FICHIER` est un journal de sessions VPN comme
+   `/var/log/vpn/sessions.log`, avec des lignes `DATE HEURE connect UTILISATEUR ADRESSE` et
+   `DATE HEURE disconnect UTILISATEUR`. Affichez, pour chaque utilisateur, la durée totale de ses sessions
+   sous la forme `utilisateur H:MM:SS` (les heures sans zéro devant), les utilisateurs triés par nom :
+   `zoe 3:07:45`. Une session va d'un `connect` au `disconnect` suivant du même utilisateur, éventuellement
+   le lendemain ; une session encore ouverte à la fin du fichier ne compte pas, pas plus qu'un `disconnect`
+   sans son `connect` dans le fichier ; un utilisateur sans session fermée n'est pas affiché.
+""",
+    """
+**Solution.** `FPAT` describes a field: text without comma, or text between quotes:
+
+```
+{assets}```
+
+`mktime()` gives seconds of the dates (the log has no change of time), `PROCINFO["sorted_in"]` the order
+of the names:
+
+```
+{sessions}```
+""": """
+**Solution.** `FPAT` décrit un champ : du texte sans virgule, ou du texte entre guillemets :
+
+```
+{assets}```
+
+`mktime()` donne les secondes des dates (le journal ne traverse aucun changement d'heure),
+`PROCINFO["sorted_in"]` l'ordre des noms :
+
+```
+{sessions}```
+""",
+    "assets.awk: a CSV with quoted fields": "assets.awk : un CSV aux champs entre guillemets",
+    "sessions.awk: connected time per user": "sessions.awk : temps de connexion par utilisateur",
+}}

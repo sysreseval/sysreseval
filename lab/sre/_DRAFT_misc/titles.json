@@ -97,10 +97,12 @@
       "en"
     ],
     "awk1.py": [
-      "en"
+      "en",
+      "fr"
     ],
     "awk2.py": [
-      "en"
+      "en",
+      "fr"
     ],
     "bgp-scaling.py": [
       "fr",
@@ -129,7 +131,8 @@
       "en"
     ],
     "dos.py": [
-      "en"
+      "en",
+      "fr"
     ],
     "evpn-mpls.py": [
       "fr",
@@ -230,7 +233,8 @@
       "en"
     ],
     "network-performance.py": [
-      "en"
+      "en",
+      "fr"
     ],
     "nfs.py": [
       "fr",
@@ -245,7 +249,8 @@
       "en"
     ],
     "observability.py": [
-      "en"
+      "en",
+      "fr"
     ],
     "openvpn.py": [
       "fr",
@@ -374,10 +379,12 @@
     "fr": "Le shell Linux : se repérer et trouver"
   },
   "awk1.py": {
-    "en": "awk 1: fields, patterns, computing and arrays"
+    "en": "awk 1: fields, patterns, computing and arrays",
+    "fr": "awk 1 : champs, motifs, calculs et tableaux"
   },
   "awk2.py": {
-    "en": "awk 2: strings, several files and scripts"
+    "en": "awk 2: strings, several files and scripts",
+    "fr": "awk 2 : chaînes, plusieurs fichiers et scripts"
   },
   "sed1.py": {
     "en": "sed 1: addresses and commands"
@@ -445,7 +452,8 @@
     "fr": "tc : contrôle de trafic (netem, tbf, htb, cake)"
   },
   "network-performance.py": {
-    "en": "Network performance: bottleneck, BDP, congestion control, bufferbloat"
+    "en": "Network performance: bottleneck, BDP, congestion control, bufferbloat",
+    "fr": "Performances réseau : goulot d'étranglement, BDP, contrôle de congestion, bufferbloat"
   },
   "@subtitle routing": {
     "de": "Routing",
@@ -570,7 +578,10 @@
     "en": "Web application security: attacks and a WAF",
     "fr": "Sécurité des applications web : attaques et WAF"
   },
-  "dos.py": "Denial of service: capped attacks and their mitigations",
+  "dos.py": {
+    "en": "Denial of service: capped attacks and their mitigations",
+    "fr": "Déni de service : attaques bridées et leurs parades"
+  },
   "aaa.py": {
     "en": "AAA: RADIUS, 802.1X, two-factor authentication and Kerberos",
     "fr": "AAA : RADIUS, 802.1X, double authentification et Kerberos"
@@ -656,7 +667,8 @@
     "fr": "NetFlow : métrologie des flux avec softflowd et nfdump"
   },
   "observability.py": {
-    "en": "Observability: logs, dashboards and SLOs"
+    "en": "Observability: logs, dashboards and SLOs",
+    "fr": "Observabilité : journaux, tableaux de bord et SLO"
   },
   "@subtitle automation": {
     "en": "Automation and containers",

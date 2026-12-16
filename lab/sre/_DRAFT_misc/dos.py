@@ -1,4 +1,4 @@
-"""Denial of service: capped attacks and their mitigations (English first, _TRANSLATIONS = {}).
+"""Denial of service: capped attacks and their mitigations (English first, its French in _TRANSLATIONS['fr']).
 
 The student mounts a **capped, lab-contained** denial-of-service attack against a server, sees the
 service fail, configures the mitigation, and sees it survive.  Every flood is rate-limited and
@@ -44,6 +44,7 @@ import random
 from dataclasses import dataclass
 from ipaddress import IPv4Interface, IPv4Network
 
+from SRE.common import TranslatedText
 from SRE.lib_sre import (Data0, Grade0, NetScheme0, info_subtitle, info_toc, instructor,
                          make_tr, no_tr, sre_state)
 from ips import random_ipv4networks
@@ -54,7 +55,8 @@ import dos
 default_language = "en"
 tr = make_tr(default_language)
 
-title = tr("Denial of service: capped attacks and their mitigations")
+title = tr("Denial of service: capped attacks and their mitigations",
+           fr="Déni de service : attaques bridées et leurs parades")
 
 allow_self_grade = True
 no_mark_on_self_grade = True
@@ -231,41 +233,52 @@ class NetScheme(NetScheme0):
     def _solve_bonus(self):
         self.cmd("target1", dos.nft_load_cmd(dos.icmp_limit_ruleset(ICMP_RATE)))
 
-    @sre_state(user_allowed=False, description=tr("Part 1: enable SYN cookies on target1."))
+    @sre_state(user_allowed=False, description=tr("Part 1: enable SYN cookies on target1.",
+                                                  fr="Partie 1 : activer les SYN cookies sur target1."))
     def solve_part1(self):
         self._solve_part1()
 
-    @sre_state(user_allowed=False, description=tr("Part 2: synproxy in front of target2."))
+    @sre_state(user_allowed=False, description=tr("Part 2: synproxy in front of target2.",
+                                                  fr="Partie 2 : synproxy devant target2."))
     def solve_part2(self):
         self._solve_part2()
 
-    @sre_state(user_allowed=False, description=tr("Part 3: per-source connection limit on target3."))
+    @sre_state(user_allowed=False, description=tr("Part 3: per-source connection limit on target3.",
+                                                  fr="Partie 3 : limite de connexions par source sur target3."))
     def solve_part3(self):
         self._solve_part3()
 
-    @sre_state(user_allowed=False, description=tr("Part 4: nginx timeouts and limit_conn on target4."))
+    @sre_state(user_allowed=False,
+               description=tr("Part 4: nginx timeouts and limit_conn on target4.",
+                              fr="Partie 4 : délais d'attente de nginx et limit_conn sur target4."))
     def solve_part4(self):
         self._solve_part4()
 
     @sre_state(user_allowed=False,
-               description=tr("Part 5: close recursion and add RRL on the resolver target5."))
+               description=tr("Part 5: close recursion and add RRL on the resolver target5.",
+                              fr="Partie 5 : fermer la récursion et ajouter le RRL sur le résolveur target5."))
     def solve_part5(self):
         self._solve_part5()
 
-    @sre_state(user_allowed=False, description=tr("Part 6: blackhole the victim on the provider."))
+    @sre_state(user_allowed=False, description=tr("Part 6: blackhole the victim on the provider.",
+                                                  fr="Partie 6 : mettre la victime en trou noir chez le fournisseur."))
     def solve_part6(self):
         self._solve_part6()
 
-    @sre_state(user_allowed=False, description=tr("Part 7: the quiz form (answers filled)."))
+    @sre_state(user_allowed=False, description=tr("Part 7: the quiz form (answers filled).",
+                                                  fr="Partie 7 : le formulaire du quiz (réponses remplies)."))
     def solve_part7(self):
         pass
 
-    @sre_state(user_allowed=False, description=tr("Bonus: nftables ICMP rate limit on target1."))
+    @sre_state(user_allowed=False, description=tr("Bonus: nftables ICMP rate limit on target1.",
+                                                  fr="Bonus : limitation de débit ICMP par nftables sur target1."))
     def solve_bonus(self):
         self._solve_bonus()
 
     @sre_state(user_allowed=False,
-               description=tr("Reference solution: every part and the bonus, both forms filled."))
+               description=tr("Reference solution: every part and the bonus, both forms filled.",
+                              fr="Solution de référence : toutes les parties et le bonus, "
+                                 "les deux formulaires remplis."))
     def final(self):
         """Every grade element at its maximum, bonus included (the forms through cheat_answers)."""
         self._solve_part1()
@@ -506,19 +519,23 @@ class Grade(Grade0):
         icmp_out, _ = self.test("probe", dos.icmp_flood_cmd(d.ips.target1.ip, count=ICMP_COUNT),
                                 step=2, timeout=20, allow_error=True)
 
-        # --- session sheet ---
-        machines = (f"| `target1` | {d.ips.target1.ip} | TCP {SERVICE_PORT} | part 1 + bonus |\n"
-                    f"| `target2` | {d.ips.target2.ip} | TCP {SERVICE_PORT} | part 2 |\n"
-                    f"| `target3` | {d.ips.target3.ip} | TCP {SERVICE_PORT} | part 3 |\n"
-                    f"| `target4` | {d.ips.target4.ip} | HTTP {SERVICE_PORT} | part 4 |\n"
-                    f"| `target5` | {d.ips.target5.ip} | DNS 53 | part 5 |\n"
-                    f"| `provider` | {d.ips.provider_lan.ip} / {d.ips.provider_vnet.ip} | router | part 6 |\n"
-                    f"| `victim` | {d.ips.victim.ip} | TCP {SERVICE_PORT} | part 6 |\n"
-                    f"| `attacker` | {d.ips.attacker.ip} | your console | — |\n")
+        # --- session sheet (the words of its rows in every language of the lab) ---
+        part = tr("part {n}")
+        machines = no_tr("")
+        for name, address, service, used_in in (
+                ("target1", d.ips.target1.ip, f"TCP {SERVICE_PORT}", tr("part 1 + bonus")),
+                ("target2", d.ips.target2.ip, f"TCP {SERVICE_PORT}", part.format(n=2)),
+                ("target3", d.ips.target3.ip, f"TCP {SERVICE_PORT}", part.format(n=3)),
+                ("target4", d.ips.target4.ip, f"HTTP {SERVICE_PORT}", part.format(n=4)),
+                ("target5", d.ips.target5.ip, "DNS 53", part.format(n=5)),
+                ("provider", f"{d.ips.provider_lan.ip} / {d.ips.provider_vnet.ip}", tr("router"), part.format(n=6)),
+                ("victim", d.ips.victim.ip, f"TCP {SERVICE_PORT}", part.format(n=6)),
+                ("attacker", d.ips.attacker.ip, tr("your console"), "—")):
+            machines = machines + no_tr(f"| `{name}` | {address} | ") + service + no_tr(" | ") + used_in + no_tr(" |\n")
         self.question_dummy(
             title=tr("How the lab works"),
             hash="947dbe7a81b995a4",
-            description=tr("""
+            description=TranslatedText({lang: text.format(machines=machines.resolve(lang)) for lang, text in tr("""
 Read the **Informations** tab for the theory. You work from the **`attacker`** console; each part
 targets one machine. The machines of your instance:
 
@@ -528,7 +545,7 @@ targets one machine. The machines of your instance:
 `attacker` can reach every target and the `victim` (through `provider`). The grader runs each capped
 attack itself from a hidden machine and checks whether a legitimate client is still served, so a
 part scores only once its mitigation is really in place.
-""").format(machines=machines)
+""").items()})
             + instructor(tr("""
 **For the instructor.** The states `solve_part1`..`solve_part7`, `solve_bonus` and `final` apply the
 solutions and fill the two forms. The hidden `probe` launches the floods (SYN with `hping3
@@ -806,4 +823,634 @@ them).
                                description=tr("the ping flood is rate-limited on target1"))
 
 
-_TRANSLATIONS = {}
+_TRANSLATIONS = {'fr': {
+    "Denial of service: capped attacks and their mitigations": "Déni de service : attaques bridées et leurs parades",
+    "Part 1: enable SYN cookies on target1.": "Partie 1 : activer les SYN cookies sur target1.",
+    "Part 2: synproxy in front of target2.": "Partie 2 : synproxy devant target2.",
+    "Part 3: per-source connection limit on target3.": "Partie 3 : limite de connexions par source sur target3.",
+    "Part 4: nginx timeouts and limit_conn on target4.": "Partie 4 : délais d'attente de nginx et limit_conn sur target4.",
+    "Part 5: close recursion and add RRL on the resolver target5.": "Partie 5 : fermer la récursion et ajouter le RRL sur le résolveur target5.",
+    "Part 6: blackhole the victim on the provider.": "Partie 6 : mettre la victime en trou noir chez le fournisseur.",
+    "Part 7: the quiz form (answers filled).": "Partie 7 : le formulaire du quiz (réponses remplies).",
+    "Bonus: nftables ICMP rate limit on target1.": "Bonus : limitation de débit ICMP par nftables sur target1.",
+    "Reference solution: every part and the bonus, both forms filled.": "Solution de référence : toutes les parties et le bonus, les deux formulaires remplis.",
+    "**Contents**\n": """**Sommaire**
+""",
+    "What a denial of service is": "Ce qu'est un déni de service",
+    """
+A **denial of service** (DoS) makes a service unavailable to its legitimate users. The families
+seen in this lab:
+
+- **volumetric / flooding**: send so many packets that a resource runs out — the SYN backlog of a
+  server (section @@ref:syn@@), the connection slots of a web server (section @@ref:slow@@), the
+  bandwidth of a link;
+- **reflection / amplification**: send a small spoofed request to a third party that answers a
+  much larger reply to the victim (section @@ref:ampl@@);
+- **resource exhaustion at the application**: a slow attack that holds connections open with almost
+  no traffic (section @@ref:slow@@).
+
+Every attack in this lab is **capped**: the floods send a bounded number of packets at a fixed
+rate, well below what the lab's links carry, so nothing leaves the lab. The lesson is **defence in
+depth**: each layer — the host, a stateful firewall, the application, the upstream provider — has
+its own mitigation, and no single one covers every attack (section @@ref:quiz@@).
+""": """
+Un **déni de service** (DoS, *denial of service*) rend un service indisponible pour ses utilisateurs
+légitimes. Les familles vues dans ce TP :
+
+- **volumétrique / inondation** (*flooding*) : envoyer tant de paquets qu'une ressource s'épuise — le
+  backlog SYN d'un serveur (section @@ref:syn@@), les emplacements de connexion d'un serveur web
+  (section @@ref:slow@@), la bande passante d'un lien ;
+- **réflexion / amplification** : envoyer à un tiers une petite requête dont l'adresse source est
+  usurpée, et ce tiers répond à la victime par une réponse bien plus grosse (section @@ref:ampl@@) ;
+- **épuisement des ressources de l'application** : une attaque lente qui garde des connexions ouvertes
+  avec presque aucun trafic (section @@ref:slow@@).
+
+Toutes les attaques de ce TP sont **bridées** : les inondations envoient un nombre borné de paquets à
+un rythme fixe, bien en dessous de ce que transportent les liens du TP, si bien que rien ne sort du
+TP. La leçon est la **défense en profondeur** : chaque couche — l'hôte, un pare-feu à états,
+l'application, le fournisseur en amont — a sa propre parade, et aucune ne couvre à elle seule toutes
+les attaques (section @@ref:quiz@@).
+""",
+    "SYN flood and SYN cookies": "Inondation SYN et SYN cookies",
+    """
+A TCP handshake is SYN → SYN-ACK → ACK. Between the SYN-ACK and the ACK the connection is
+**half-open** and sits in the kernel's **SYN backlog** (`net.ipv4.tcp_max_syn_backlog`). A **SYN
+flood** sends many SYNs from **spoofed** source addresses: the SYN-ACKs go nowhere, no ACK comes
+back, the half-open entries pile up, the backlog fills and legitimate SYNs are dropped.
+
+**SYN cookies** (`net.ipv4.tcp_syncookies`) remove the need for a backlog entry: the server encodes
+the connection state in the sequence number of the SYN-ACK and allocates nothing until a valid ACK
+comes back. With cookies on, a SYN flood no longer blocks new connections. Read and set them with
+`sysctl net.ipv4.tcp_syncookies` (the value survives in `/etc/sysctl.conf`).
+""": """
+La poignée de main TCP enchaîne SYN → SYN-ACK → ACK. Entre le SYN-ACK et l'ACK, la connexion est
+**semi-ouverte** et attend dans le **backlog SYN** du noyau (`net.ipv4.tcp_max_syn_backlog`). Une
+**inondation SYN** (*SYN flood*) envoie de nombreux SYN depuis des adresses source **usurpées** : les
+SYN-ACK partent dans le vide, aucun ACK ne revient, les entrées semi-ouvertes s'accumulent, le
+backlog se remplit et les SYN légitimes sont détruits.
+
+Les **SYN cookies** (`net.ipv4.tcp_syncookies`) rendent inutile l'entrée dans le backlog : le serveur
+code l'état de la connexion dans le numéro de séquence du SYN-ACK et n'alloue rien tant qu'un ACK
+valide n'est pas revenu. Avec les cookies activés, une inondation SYN ne bloque plus les nouvelles
+connexions. Lisez-les et réglez-les avec `sysctl net.ipv4.tcp_syncookies` (la valeur est conservée si elle
+est écrite dans `/etc/sysctl.conf`).
+""",
+    "Validating SYNs at the firewall: synproxy": "Valider les SYN au pare-feu : synproxy",
+    """
+`synproxy` is an nftables / conntrack feature that answers the handshake **at the firewall** and
+only hands a fully established connection to the stack. New SYNs to the protected port are left
+untracked in a `prerouting` chain of priority `raw`, and an `input` rule runs `synproxy` on the
+untracked / invalid packets (the table is named `synp`, not `synproxy`, which is a reserved
+keyword):
+
+```
+table ip synp {
+    chain prerouting {
+        type filter hook prerouting priority raw; policy accept;
+        tcp dport 80 tcp flags syn notrack;
+    }
+    chain input {
+        type filter hook input priority filter; policy accept;
+        tcp dport 80 ct state invalid,untracked synproxy mss 1460 wscale 7 timestamp sack-perm;
+        ct state invalid drop;
+    }
+}
+```
+
+`synproxy` needs `net.ipv4.tcp_syncookies=1` and `net.ipv4.tcp_timestamps=1`. It protects a server
+that cannot be changed, and a router can run it for the hosts behind it.
+""": """
+`synproxy` est une fonction de nftables / conntrack qui répond à la poignée de main **au pare-feu** et
+ne remet à la pile réseau qu'une connexion entièrement établie. Les nouveaux SYN vers le port protégé
+sont exclus du suivi de connexions dans une chaîne `prerouting` de priorité `raw`, et une règle de la
+chaîne `input` applique `synproxy` aux paquets non suivis / invalides (la table s'appelle `synp`, et non
+`synproxy`, qui est un mot-clé réservé) :
+
+```
+table ip synp {
+    chain prerouting {
+        type filter hook prerouting priority raw; policy accept;
+        tcp dport 80 tcp flags syn notrack;
+    }
+    chain input {
+        type filter hook input priority filter; policy accept;
+        tcp dport 80 ct state invalid,untracked synproxy mss 1460 wscale 7 timestamp sack-perm;
+        ct state invalid drop;
+    }
+}
+```
+
+`synproxy` exige `net.ipv4.tcp_syncookies=1` et `net.ipv4.tcp_timestamps=1`. Il protège un serveur
+que l'on ne peut pas modifier, et un routeur peut le faire tourner pour les hôtes situés derrière lui.
+""",
+    "Connection limits per source": "Limites de connexions par source",
+    """
+A single source that opens thousands of connections starves a server even without spoofing.
+nftables counts the connections of each source with `ct count` inside a **meter** keyed by the
+address, and drops the ones above a limit:
+
+```
+table inet connlimit {
+    chain input {
+        type filter hook input priority filter; policy accept;
+        ct state new tcp dport 80 meter conns { ip saddr ct count over 10 } drop;
+    }
+}
+```
+
+The limit is **per source** (the `ip saddr` key): one abusive address is capped while the others
+keep their own budget. A limit without the `ip saddr` key would count every connection together and
+punish the legitimate clients with the attacker.
+""": """
+Une seule source qui ouvre des milliers de connexions affame un serveur, même sans usurpation.
+nftables compte les connexions de chaque source avec `ct count` dans un **meter** indexé par
+l'adresse, et détruit celles qui dépassent une limite :
+
+```
+table inet connlimit {
+    chain input {
+        type filter hook input priority filter; policy accept;
+        ct state new tcp dport 80 meter conns { ip saddr ct count over 10 } drop;
+    }
+}
+```
+
+La limite est **par source** (la clé `ip saddr`) : une adresse abusive est plafonnée tandis que les
+autres gardent leur propre quota. Une limite sans la clé `ip saddr` compterait toutes les connexions
+ensemble et punirait les clients légitimes en même temps que l'attaquant.
+""",
+    "Slow attacks and application timeouts": "Attaques lentes et délais d'attente de l'application",
+    """
+**Slowloris** opens many connections to a web server and sends the request headers one byte at a
+time, never finishing them, holding a worker or a connection slot for each. An event-driven server
+such as nginx survives many idle connections, but with a small `worker_connections` a slowloris
+still fills them.
+
+Two application-level defences:
+
+- short **timeouts** (`client_header_timeout`, `client_body_timeout`): a connection that does not
+  finish its request in a few seconds is closed, so a slow client cannot hold a slot;
+- a **per-IP connection limit** (`limit_conn`), which caps how many connections one address may
+  hold at once:
+
+```
+http {
+    client_header_timeout 5s;
+    client_body_timeout 5s;
+    limit_conn_zone $binary_remote_addr zone=perip:10m;
+    limit_conn perip 10;
+}
+```
+""": """
+**Slowloris** ouvre de nombreuses connexions vers un serveur web et envoie les en-têtes de la requête
+un octet à la fois, sans jamais les terminer, en occupant un worker ou un emplacement de connexion
+pour chacune. Un serveur événementiel comme nginx supporte de nombreuses connexions inactives, mais
+avec une petite valeur de `worker_connections`, un slowloris finit quand même par les remplir.
+
+Deux défenses au niveau de l'application :
+
+- des **délais d'attente** courts (`client_header_timeout`, `client_body_timeout`) : une connexion qui
+  ne termine pas sa requête en quelques secondes est fermée, si bien qu'un client lent ne peut pas
+  garder un emplacement ;
+- une **limite de connexions par IP** (`limit_conn`), qui plafonne le nombre de connexions qu'une
+  adresse peut tenir à la fois :
+
+```
+http {
+    client_header_timeout 5s;
+    client_body_timeout 5s;
+    limit_conn_zone $binary_remote_addr zone=perip:10m;
+    limit_conn perip 10;
+}
+```
+""",
+    "DNS amplification and resolver hardening": "Amplification DNS et durcissement du résolveur",
+    """
+A small DNS query can draw a large answer — a `TXT` record of a few thousand bytes, a `DNSKEY`, an
+`ANY`. An attacker spoofs the victim's address as the source of the query, and the resolver sends
+the large answer **to the victim**: a small packet becomes a flood. The **amplification factor** is
+the response size divided by the query size.
+
+Two things make a resolver dangerous: it is an **open recursive resolver** (it answers recursive
+queries for anyone, section @@ref:intro@@), and it serves large records. Mitigations:
+
+- **close recursion** to outsiders (`recursion no;`, or `allow-recursion` to the local network): an
+  authoritative server should not recurse for strangers;
+- **Response Rate Limiting** (RRL): bind9 limits how many identical answers it sends to a given
+  client per second, so a reflected flood is throttled:
+
+```
+options {
+    recursion no;
+    rate-limit { responses-per-second 5; };
+};
+```
+""": """
+Une petite requête DNS peut provoquer une grosse réponse — un enregistrement `TXT` de quelques milliers
+d'octets, un `DNSKEY`, un `ANY`. Un attaquant usurpe l'adresse de la victime, qu'il met comme source de
+la requête, et le résolveur envoie la grosse réponse **à la victime** : un petit paquet devient une
+inondation. Le **facteur d'amplification** est la taille de la réponse divisée par celle de la
+requête.
+
+Deux choses rendent un résolveur dangereux : c'est un **résolveur récursif ouvert** (il répond aux
+requêtes récursives de n'importe qui, section @@ref:intro@@), et il sert de gros enregistrements.
+Parades :
+
+- **fermer la récursion** aux clients extérieurs (`recursion no;`, ou `allow-recursion` limité au
+  réseau local) : un serveur autoritatif n'a pas à faire de récursion pour des inconnus ;
+- **Response Rate Limiting** (RRL, limitation du débit des réponses) : bind9 limite le nombre de
+  réponses identiques qu'il envoie par seconde à un client donné, si bien qu'une inondation réfléchie
+  est freinée :
+
+```
+options {
+    recursion no;
+    rate-limit { responses-per-second 5; };
+};
+```
+""",
+    "Upstream mitigation: blackholing and RTBH": "Parade en amont : mise en trou noir et RTBH",
+    """
+When a flood saturates the link to one host, no defence **on** the host helps — the packets already
+fill the pipe upstream. The operator then **blackholes** the victim: a route that drops every packet
+to the victim's address, installed on the provider's router, so the flood is dropped before it
+reaches the saturated link. On Linux:
+
+```
+ip route add blackhole 203.0.113.7/32
+```
+
+This **sacrifices the victim** (it is now unreachable) to protect the rest of the network. In a real
+network the customer triggers it automatically by announcing the victim's `/32` to the provider over
+BGP with an agreed **blackhole community** (RTBH — remote-triggered black hole), and the provider's
+routers set the route themselves.
+""": """
+Quand une inondation sature le lien vers un hôte, aucune défense **sur** l'hôte n'aide — les paquets
+remplissent déjà le tuyau en amont. L'opérateur procède alors à la **mise en trou noir**
+(*blackholing*) de la victime : une route qui détruit tous les paquets à destination de l'adresse de la victime,
+installée sur le routeur du fournisseur, si bien que l'inondation est détruite avant d'atteindre le
+lien saturé. Sous Linux :
+
+```
+ip route add blackhole 203.0.113.7/32
+```
+
+Cela **sacrifie la victime** (elle devient injoignable) pour protéger le reste du réseau. Dans un vrai
+réseau, le client le déclenche automatiquement en annonçant le `/32` de la victime au fournisseur en
+BGP avec une **communauté blackhole** convenue (RTBH — *remote-triggered black hole*, trou noir
+déclenché à distance), et les routeurs du fournisseur posent la route eux-mêmes.
+""",
+    "Rate limiting at the firewall": "Limitation de débit au pare-feu",
+    """
+nftables can cap the rate of any traffic with `limit rate`: the packets under the rate are accepted,
+the excess is dropped. It tames a flood of ICMP echo-requests (a "ping flood") or of any single
+packet type:
+
+```
+icmp type echo-request limit rate 10/second accept;
+icmp type echo-request drop;
+```
+""": """
+nftables peut plafonner le débit de n'importe quel trafic avec `limit rate` : les paquets sous le
+débit fixé sont acceptés, l'excédent est détruit. Cela dompte une inondation d'echo-request ICMP (un
+« ping flood ») ou de n'importe quel type de paquet :
+
+```
+icmp type echo-request limit rate 10/second accept;
+icmp type echo-request drop;
+```
+""",
+    "Which mitigation, and where": "Quelle parade, et où",
+    """
+No single mitigation covers every attack: SYN cookies and synproxy protect the handshake at the
+host and at a stateful firewall, `limit_conn` and timeouts protect the application, closing
+recursion and RRL protect a DNS resolver, and blackholing / RTBH is the only answer to a flood that
+already saturates the upstream link. The last part of the lab asks you to match each attack to its
+layer.
+""": """
+Aucune parade ne couvre à elle seule toutes les attaques : les SYN cookies et synproxy protègent la
+poignée de main sur l'hôte et sur un pare-feu à états, `limit_conn` et les délais d'attente
+protègent l'application, la fermeture de la récursion et le RRL protègent un résolveur DNS, et la
+mise en trou noir / le RTBH est la seule réponse à une inondation qui sature déjà le lien amont. La
+dernière partie du TP vous demande d'associer chaque attaque à sa couche.
+""",
+    "part {n}": "partie {n}",
+    "part 1 + bonus": "partie 1 + bonus",
+    "router": "routeur",
+    "your console": "votre console",
+    "How the lab works": "Fonctionnement du TP",
+    """
+Read the **Informations** tab for the theory. You work from the **`attacker`** console; each part
+targets one machine. The machines of your instance:
+
+| machine | address | service | part |
+|---------|---------|---------|------|
+{machines}
+`attacker` can reach every target and the `victim` (through `provider`). The grader runs each capped
+attack itself from a hidden machine and checks whether a legitimate client is still served, so a
+part scores only once its mitigation is really in place.
+""": """
+Lisez l'onglet **Informations** pour la théorie. Vous travaillez depuis la console **`attacker`** ;
+chaque partie vise une machine. Les machines de votre instance :
+
+| machine | adresse | service | partie |
+|---------|---------|---------|------|
+{machines}
+`attacker` peut joindre toutes les cibles et la machine `victim` (en passant par `provider`).
+L'évaluation lance elle-même chaque attaque bridée depuis une machine cachée et vérifie si un client
+légitime est encore servi : une partie ne rapporte ses points qu'une fois sa parade réellement en
+place.
+""",
+    """
+**For the instructor.** The states `solve_part1`..`solve_part7`, `solve_bonus` and `final` apply the
+solutions and fill the two forms. The hidden `probe` launches the floods (SYN with `hping3
+--rand-source`, a held-connection flood with `nc`, slowloris, a DNS query flood, a capped ping
+flood) and a legitimate connect from a second source (`probe2`). An element scores on the
+configuration read on the real target AND the legitimate client surviving; an untouched project
+scores 0.
+""": """
+**Pour l'enseignant.** Les états `solve_part1`..`solve_part7`, `solve_bonus` et `final` appliquent les
+solutions et remplissent les deux formulaires. La machine cachée `probe` lance les inondations (SYN
+avec `hping3
+--rand-source`, une inondation de connexions maintenues avec `nc`, slowloris, une inondation de
+requêtes DNS, une inondation de ping bridée) et une connexion légitime depuis une seconde source
+(`probe2`). Un élément rapporte ses points sur la configuration lue sur la vraie cible ET la survie du
+client légitime ; un projet intact obtient 0.
+""",
+    "Part 1 — SYN flood and SYN cookies": "Partie 1 — Inondation SYN et SYN cookies",
+    "Absorb a SYN flood": "Absorber une inondation SYN",
+    """
+`target1` ({ip}) runs a TCP service on port {port}; SYN cookies are **off** and its SYN backlog is
+small. From `attacker`, flood it and watch the service fail, then enable SYN cookies on `target1`
+and watch it recover.
+
+- flood: `hping3 -S -p {port} --rand-source -i u200 {ip}` (stop it with Ctrl-C);
+- watch the backlog on `target1`: `ss -tn state syn-recv | wc -l`;
+- the fix on `target1`: `sysctl -w net.ipv4.tcp_syncookies=1`.
+
+Section @@ref:syn@@.
+""": """
+`target1` ({ip}) fait tourner un service TCP sur le port {port} ; les SYN cookies sont **désactivés**
+et son backlog SYN est petit. Depuis `attacker`, inondez-le et regardez le service tomber, puis
+activez les SYN cookies sur `target1` et regardez-le se rétablir.
+
+- inondation : `hping3 -S -p {port} --rand-source -i u200 {ip}` (arrêtez-la avec Ctrl-C) ;
+- surveiller le backlog sur `target1` : `ss -tn state syn-recv | wc -l` ;
+- la correction sur `target1` : `sysctl -w net.ipv4.tcp_syncookies=1`.
+
+Section @@ref:syn@@.
+""",
+    """
+**Solution.** On `target1`: `sysctl -w net.ipv4.tcp_syncookies=1` (persist it in
+`/etc/sysctl.conf`). The grader floods `target1` with spoofed SYNs and checks that a legitimate
+connect still completes: it does once cookies are on.
+""": """
+**Solution.** Sur `target1` : `sysctl -w net.ipv4.tcp_syncookies=1` (à rendre permanent dans
+`/etc/sysctl.conf`). L'évaluation inonde `target1` de SYN usurpés et vérifie qu'une connexion
+légitime aboutit encore : c'est le cas une fois les cookies activés.
+""",
+    "SYN cookies enabled on target1": "SYN cookies activés sur target1",
+    "target1 still serves clients under the SYN flood": "target1 sert encore les clients sous l'inondation SYN",
+    "Part 2 — nftables synproxy": "Partie 2 — synproxy de nftables",
+    "Put synproxy in front of target2": "Placer synproxy devant target2",
+    """
+`target2` ({ip}) runs the same TCP service on port {port}, again with SYN cookies off. This time,
+defend it with **synproxy** at its own nftables firewall, so the handshake is validated before the
+stack sees a connection.
+
+Write the ruleset of section @@ref:synproxy@@ (and set `net.ipv4.tcp_syncookies=1` and
+`net.ipv4.tcp_timestamps=1`, which synproxy needs). Load it with `nft -f`.
+
+Section @@ref:synproxy@@.
+""": """
+`target2` ({ip}) fait tourner le même service TCP sur le port {port}, là encore avec les SYN cookies
+désactivés. Cette fois, défendez-le avec **synproxy** dans son propre pare-feu nftables, pour que la
+poignée de main soit validée avant que la pile réseau ne voie une connexion.
+
+Écrivez le jeu de règles de la section @@ref:synproxy@@ (et réglez `net.ipv4.tcp_syncookies=1` et
+`net.ipv4.tcp_timestamps=1`, dont synproxy a besoin). Chargez-le avec `nft -f`.
+
+Section @@ref:synproxy@@.
+""",
+    """
+**Solution.** On `target2`, `sysctl -w net.ipv4.tcp_syncookies=1` and
+`net.ipv4.tcp_timestamps=1`, then load the synproxy ruleset of section @@ref:synproxy@@ for port
+{port}. The grader floods `target2` and checks a legitimate connect still completes, and that the
+ruleset uses `synproxy`.
+""": """
+**Solution.** Sur `target2`, `sysctl -w net.ipv4.tcp_syncookies=1` et
+`net.ipv4.tcp_timestamps=1`, puis chargez le jeu de règles synproxy de la section @@ref:synproxy@@
+pour le port {port}. L'évaluation inonde `target2` et vérifie qu'une connexion légitime aboutit
+encore, et que le jeu de règles utilise `synproxy`.
+""",
+    "a synproxy rule is in place on target2": "une règle synproxy est en place sur target2",
+    "target2 still serves clients under the SYN flood": "target2 sert encore les clients sous l'inondation SYN",
+    "Part 3 — Connection limits per source": "Partie 3 — Limites de connexions par source",
+    "Limit the connections of one source": "Limiter les connexions d'une source",
+    """
+`target3` ({ip}) accepts and holds TCP connections on port {port}. One source that opens hundreds
+of connections starves it. Add an nftables rule that lets each source hold **at most {limit}**
+connections at once, dropping the rest (section @@ref:conn@@).
+
+The limit must be **per source** (keyed by `ip saddr`): one abusive address is capped while another
+keeps serving.
+""": """
+`target3` ({ip}) accepte et maintient des connexions TCP sur le port {port}. Une source qui ouvre des
+centaines de connexions l'affame. Ajoutez une règle nftables qui laisse chaque source tenir **au plus
+{limit}** connexions à la fois et détruit les autres (section @@ref:conn@@).
+
+La limite doit être **par source** (indexée par `ip saddr`) : une adresse abusive est plafonnée
+tandis qu'une autre reste servie.
+""",
+    """
+**Solution.** On `target3`, load the per-source `ct count` ruleset of section @@ref:conn@@
+(`ct count over {limit}` in a meter keyed by `ip saddr`, port {port}). The grader holds {hold}
+connections from one source, then checks that one more from **that** source is refused while one
+from **another** source still works.
+""": """
+**Solution.** Sur `target3`, chargez le jeu de règles `ct count` par source de la section
+@@ref:conn@@ (`ct count over {limit}` dans un meter indexé par `ip saddr`, port {port}). L'évaluation
+maintient {hold} connexions depuis une source, puis vérifie qu'une connexion de plus depuis
+**cette** source est refusée alors qu'une connexion depuis une **autre** source fonctionne encore.
+""",
+    "a ct count rule is in place on target3": "une règle ct count est en place sur target3",
+    "the flooding source is capped, another source is served": "la source qui inonde est plafonnée, une autre source est servie",
+    "Part 4 — Slowloris and nginx": "Partie 4 — Slowloris et nginx",
+    "Defend nginx against slowloris": "Défendre nginx contre slowloris",
+    """
+`target4` ({ip}) runs nginx on port {port} with few worker connections. A **slowloris** holds them
+all open with half-finished requests and a legitimate `GET` can no longer get through. Harden nginx
+with short request timeouts and a per-IP connection limit (section @@ref:slow@@), then reload it
+(`nginx -t && nginx -s reload`).
+""": """
+`target4` ({ip}) fait tourner nginx sur le port {port} avec peu de connexions par worker. Un
+**slowloris** les garde toutes ouvertes avec des requêtes à moitié envoyées, et un `GET` légitime ne
+passe plus. Durcissez nginx avec des délais d'attente de requête courts et une limite de connexions
+par IP (section @@ref:slow@@), puis rechargez-le (`nginx -t && nginx -s reload`).
+""",
+    """
+**Solution.** In the `http` block of `/etc/nginx/nginx.conf` on `target4`: `client_header_timeout
+{t}s;`, `client_body_timeout {t}s;`, `limit_conn_zone $binary_remote_addr zone=perip:10m;`,
+`limit_conn perip {limit};` (section @@ref:slow@@), then `nginx -s reload`. The grader runs a
+slowloris from one source and checks a legitimate `GET` from another source still returns 200.
+""": """
+**Solution.** Dans le bloc `http` de `/etc/nginx/nginx.conf` sur `target4` : `client_header_timeout
+{t}s;`, `client_body_timeout {t}s;`, `limit_conn_zone $binary_remote_addr zone=perip:10m;`,
+`limit_conn perip {limit};` (section @@ref:slow@@), puis `nginx -s reload`. L'évaluation lance un
+slowloris depuis une source et vérifie qu'un `GET` légitime depuis une autre source renvoie encore
+200.
+""",
+    "short client header/body timeouts on nginx": "délais d'attente courts pour l'en-tête et le corps des requêtes, sur nginx",
+    "a per-IP limit_conn on nginx": "un limit_conn par IP sur nginx",
+    "nginx drops the stalled slowloris connections": "nginx coupe les connexions slowloris en suspens",
+    "Part 5 — DNS amplification and RRL": "Partie 5 — Amplification DNS et RRL",
+    "Measure and mitigate DNS amplification": "Mesurer et contrer l'amplification DNS",
+    """
+`target5` ({ip}) is an **open recursive resolver** that also serves a large `TXT` record. A small
+query draws a large answer — the seed of a reflection attack. From `attacker`, measure it:
+
+```
+dig +bufsize=4096 @{ip} {name} TXT
+```
+
+and read the `;; MSG SIZE  rcvd:` line. Then harden `target5`: **close recursion** to outsiders
+and add **Response Rate Limiting** (section @@ref:ampl@@), and reload bind9
+(`rndc reload`).
+""": """
+`target5` ({ip}) est un **résolveur récursif ouvert** qui sert aussi un gros enregistrement `TXT`.
+Une petite requête provoque une grosse réponse — le point de départ d'une attaque par réflexion. Depuis
+`attacker`, mesurez-la :
+
+```
+dig +bufsize=4096 @{ip} {name} TXT
+```
+
+et lisez la ligne `;; MSG SIZE  rcvd:`. Durcissez ensuite `target5` : **fermez la récursion** aux
+clients extérieurs et ajoutez le **Response Rate Limiting** (section @@ref:ampl@@), puis rechargez
+bind9 (`rndc reload`).
+""",
+    """
+**Solution.** The big `TXT` answer is about {size} bytes for a ~50-byte query (factor ~{factor}).
+On `target5`, set `recursion no;` and a `rate-limit {{ responses-per-second 5; }}` block in
+`named.conf.options` (section @@ref:ampl@@), then `rndc reload`. The grader checks: a recursive
+query for an outside name is now `REFUSED`; `responses-per-second` rate limiting is configured; and
+the reported size is in the right range.
+""": """
+**Solution.** La grosse réponse `TXT` fait environ {size} octets pour une requête d'environ 50 octets
+(facteur d'environ {factor}). Sur `target5`, mettez `recursion no;` et un bloc
+`rate-limit {{ responses-per-second 5; }}` dans `named.conf.options` (section @@ref:ampl@@), puis
+`rndc reload`. L'évaluation vérifie qu'une requête récursive pour un nom extérieur reçoit désormais
+`REFUSED`, qu'une limitation de débit `responses-per-second` est configurée, et que la taille donnée
+est dans le bon intervalle.
+""",
+    """
+**Question.**
+
+- response size reported by `dig`, in bytes: @@{rcvd:[0-9]+}@@
+""": """
+**Question.**
+
+- taille de la réponse indiquée par `dig`, en octets : @@{rcvd:[0-9]+}@@
+""",
+    "the amplification response size was measured": "la taille de la réponse d'amplification a été mesurée",
+    "the resolver refuses recursion for outsiders": "le résolveur refuse la récursion aux clients extérieurs",
+    "response rate limiting is configured on the resolver": "la limitation du débit des réponses est configurée sur le résolveur",
+    "Part 6 — Upstream blackhole": "Partie 6 — Trou noir en amont",
+    "Blackhole the victim at the provider": "Mettre la victime en trou noir chez le fournisseur",
+    """
+`victim` ({victim}) sits behind the router `provider`. A flood from `attacker` reaches it through
+`provider`. When a flood saturates the victim's link, the operator **blackholes** it on the
+provider's router — a route that drops every packet to the victim, sacrificing it to protect the
+rest of the network (section @@ref:rtbh@@).
+
+On `provider`: `ip route add blackhole {victim}/32`. Check from `attacker` that `victim` is no
+longer reachable (`nc -z {victim} {port}`).
+""": """
+`victim` ({victim}) se trouve derrière le routeur `provider`. Une inondation partie d'`attacker`
+l'atteint en passant par `provider`. Quand une inondation sature le lien de la victime, l'opérateur
+la **met en trou noir** sur le routeur du fournisseur — une route qui détruit tous les paquets à
+destination de la victime, en la sacrifiant pour protéger le reste du réseau (section @@ref:rtbh@@).
+
+Sur `provider` : `ip route add blackhole {victim}/32`. Vérifiez depuis `attacker` que `victim` n'est
+plus joignable (`nc -z {victim} {port}`).
+""",
+    """
+**Solution.** On `provider`: `ip route add blackhole {victim}/32`. The grader checks the blackhole
+route is present on `provider` and that `victim` can no longer be reached from the lan. In a real
+network this is triggered by a BGP announcement with a blackhole community (RTBH).
+""": """
+**Solution.** Sur `provider` : `ip route add blackhole {victim}/32`. L'évaluation vérifie que la
+route blackhole est présente sur `provider` et que `victim` n'est plus joignable depuis le LAN. Dans
+un vrai réseau, la mise en trou noir est déclenchée par une annonce BGP portant une communauté blackhole (RTBH).
+""",
+    "a blackhole route for the victim on the provider": "une route blackhole vers la victime sur le fournisseur",
+    "traffic to the victim is dropped at the provider": "le trafic vers la victime est détruit chez le fournisseur",
+    "Part 7 — Which mitigation, and where": "Partie 7 — Quelle parade, et où",
+    "Match each attack to its mitigation": "Associer chaque attaque à sa parade",
+    """
+Each line pairs an attack or a tool with the layer it belongs to (section @@ref:quiz@@).
+
+**Questions.**
+
+- a SYN flood from spoofed sources is best absorbed at the host by @@{q_syn:>SYN cookies>>>syncookies|a smaller MTU>>>mtu|disabling ICMP>>>icmp}@@
+- `synproxy` and per-source `ct count` act at the @@{q_synproxy:>stateful firewall>>>firewall|physical layer>>>physical|DNS server>>>dns}@@
+- slowloris is defeated mainly by @@{q_slow:>short timeouts and a per-IP connection limit>>>timeouts|a faster CPU>>>cpu|SYN cookies>>>syncookies}@@
+- DNS amplification is made possible by @@{q_ampl:>an open recursive resolver>>>open_resolver|a closed firewall>>>firewall|a small TTL>>>ttl}@@
+- Response Rate Limiting (RRL) is configured on the @@{q_rrl:>authoritative/recursive DNS server>>>dns_server|client>>>client|switch>>>switch}@@
+- a remote-triggered black hole (RTBH) drops the flood at the @@{q_rtbh:>upstream provider's routers>>>upstream|victim's application>>>application|local switch>>>switch}@@
+""": """
+Chaque ligne associe une attaque ou un outil à la couche dont il relève (section @@ref:quiz@@).
+
+**Questions.**
+
+- une inondation SYN depuis des sources usurpées s'absorbe au mieux sur l'hôte par @@{q_syn:>les SYN cookies>>>syncookies|un MTU plus petit>>>mtu|la désactivation d'ICMP>>>icmp}@@
+- `synproxy` et le `ct count` par source agissent au niveau @@{q_synproxy:>du pare-feu à états>>>firewall|de la couche physique>>>physical|du serveur DNS>>>dns}@@
+- slowloris est surtout mis en échec par @@{q_slow:>des délais d'attente courts et une limite de connexions par IP>>>timeouts|un processeur plus rapide>>>cpu|les SYN cookies>>>syncookies}@@
+- l'amplification DNS est rendue possible par @@{q_ampl:>un résolveur récursif ouvert>>>open_resolver|un pare-feu fermé>>>firewall|un TTL court>>>ttl}@@
+- le Response Rate Limiting (RRL) se configure sur @@{q_rrl:>le serveur DNS (autoritatif ou récursif)>>>dns_server|le client>>>client|le switch>>>switch}@@
+- un trou noir déclenché à distance (RTBH) détruit l'inondation au niveau @@{q_rtbh:>des routeurs du fournisseur en amont>>>upstream|de l'application de la victime>>>application|du switch local>>>switch}@@
+""",
+    """
+**Solution.** SYN cookies (host); a stateful firewall; short timeouts and a per-IP connection
+limit; an open recursive resolver; the DNS server; the upstream provider's routers.
+""": """
+**Solution.** Les SYN cookies (hôte) ; un pare-feu à états ; des délais d'attente courts et une
+limite de connexions par IP ; un résolveur récursif ouvert ; le serveur DNS ; les routeurs du
+fournisseur en amont.
+""",
+    "quiz: {field}": "quiz : {field}",
+    "Bonus — Rate-limit a ping flood": "Bonus — Limiter le débit d'une inondation de ping",
+    "Bonus: tame an ICMP flood with nftables": "Bonus : dompter une inondation ICMP avec nftables",
+    """
+A **ping flood** sends ICMP echo-requests as fast as possible. On `target1` ({ip}), add an nftables
+rule that accepts at most **{rate} echo-requests per second** and drops the excess (section
+@@ref:ratelimit@@):
+
+```
+icmp type echo-request limit rate {rate}/second accept;
+icmp type echo-request drop;
+```
+""": """
+Une **inondation de ping** (*ping flood*) envoie des echo-request ICMP aussi vite que possible. Sur
+`target1` ({ip}), ajoutez une règle nftables qui accepte au plus **{rate} echo-request par seconde**
+et détruit l'excédent (section @@ref:ratelimit@@) :
+
+```
+icmp type echo-request limit rate {rate}/second accept;
+icmp type echo-request drop;
+```
+""",
+    """
+**Solution.** On `target1`, load an `inet` input chain with `icmp type echo-request limit rate
+{rate}/second accept` followed by `icmp type echo-request drop`. The grader sends {count}
+echo-requests as fast as it can and checks that far fewer than {count} are answered (the rule caps
+them).
+""": """
+**Solution.** Sur `target1`, chargez une chaîne input dans une table `inet` avec `icmp type echo-request limit rate
+{rate}/second accept` suivie de `icmp type echo-request drop`. L'évaluation envoie {count}
+echo-request aussi vite qu'elle le peut et vérifie que bien moins de {count} reçoivent une réponse
+(la règle les plafonne).
+""",
+    "an nftables ICMP rate limit on target1": "une limitation de débit ICMP par nftables sur target1",
+    "the ping flood is rate-limited on target1": "l'inondation de ping est bridée sur target1",
+}}
