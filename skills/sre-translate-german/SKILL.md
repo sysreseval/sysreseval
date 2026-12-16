@@ -28,6 +28,9 @@ Everything runs from the repository root with `venv/bin/python`. `S` below = thi
 | `S/scripts/transplant_hashes.py` | the `hash=` pinned on a committed copy carried into the translated lab |
 | `S/scripts/stage.py` + `live_de.py` | the live run on a test host (`reference/live-check.md`) |
 
+The scripts take `--lang` (default `de`) and serve the French of an English-first lab too (`sre-translate-french`
+runs them with `--lang fr`; `sre-review-lab` uses `snapshot.py` and `stage.py`): keep them language-generic.
+
 ## 1. Scope
 
 - The lab files to translate (a lab name, a directory, a group of `titles.json`: a group is the entries after its

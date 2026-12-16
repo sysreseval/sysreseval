@@ -11,9 +11,9 @@ description: "Write a new sre (sysreseval) lab / project .py file English first:
   solutions included, are English `tr("…")` literals.
 - **`_TRANSLATIONS = {}`** at the end of the file, and no inline `fr=`, until the user asks for the French.
 - Later, "translate it in French" means **adding** `_TRANSLATIONS = {'fr': {english: french}}` and `fr="…"` inline
-  on the `tr()` calls run at import time, English kept as the source; never a conversion to French first.
-  Write the texts so that this stays easy: no text built by concatenating words, every
-  per-language value from a small helper of the lab.
+  on the `tr()` calls run at import time, English kept as the source; never a conversion to French first: the
+  skill `sre-translate-french` does it. Write the texts so that this stays easy: no text built by concatenating
+  words, every per-language value from a small helper of the lab.
 - The lab must pass `tests/lab/test_draft_misc_english_first.py` (it finds the English-first labs of
   `lab/sre/_DRAFT_misc` by `default_language = "en"`; `test_draft_misc_translations.py` leaves them out).
 - Examples of recent English-first labs: `lab/sre/_DRAFT_misc/linux-backup.py` (1.5k lines) and `mariadb.py`

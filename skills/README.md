@@ -1,6 +1,6 @@
 # Skills for lab authors
 
-Four skills for AI coding assistants that write, review and translate SRE labs:
+Five skills for AI coding assistants that write, review and translate SRE labs:
 
 | Skill | Use |
 |---|---|
@@ -8,13 +8,14 @@ Four skills for AI coding assistants that write, review and translate SRE labs:
 | `sre-standard-lab-en` | write a new lab, English first |
 | `sre-review-lab` | review an existing lab: course, questions, solutions, grading, states, translations |
 | `sre-translate-german` | translate a lab into German |
+| `sre-translate-french` | translate an English-first lab into French (English stays its source) |
 
 A skill is a directory with a `SKILL.md` (instructions in Markdown, headed by a name and a description that says when
 to use it), reference files and Python scripts. Nothing in them depends on one assistant: it only has to read and
 edit files and run commands.
 
 They work in a checkout of this repository, from its root, with its environment made by `make venv`. They use each
-other's files by their path below `skills/`: keep the four directories here, together.
+other's files by their path below `skills/`: keep the five directories here, together.
 
 ## Using them
 

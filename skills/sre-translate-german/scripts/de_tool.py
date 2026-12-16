@@ -11,6 +11,8 @@ Run from the root of the repository with its venv (`venv/bin/python`):
     de_tool.py extract <lab.py> <work_dir> [--lang de]   write <work_dir>/<stem>.src.txt: every entry, numbered,
                                                          its source text then every existing translation
     de_tool.py check   <lab.py> <work_dir> [--lang de]   what is missing / extra / broken in the chunk files
+                                                         (warnings: French left in German; English left in
+                                                         French and no space before : ; ? ! in French)
     de_tool.py merge   <lab.py> <work_dir> [--lang de] [--skip-grade-titles]
                                                          write _TRANSLATIONS['<lang>'] into the lab (replaced
                                                          when present); --skip-grade-titles leaves out the
@@ -19,7 +21,7 @@ Run from the root of the repository with its venv (`venv/bin/python`):
                                                          evaluated at import time; list the computed ones
     de_tool.py titles  <lab.py> [--lang de] [--dry-run]  add the <lang> title and the <lang> code of "@languages"
                                                          to the titles.json of the lab's directory
-    de_tool.py hints   <lab.py>                          the lines of code that build per-language values
+    de_tool.py hints   <lab.py> [--lang de]              the lines of code that build per-language values
 
 Chunk files: <work_dir>/<stem>.<lang>.01.txt, .02.txt, ... Each entry is a header line `⟦i⟧` alone on its
 line, then the text, verbatim (no escaping). Leading / trailing blank lines do not matter (the whitespace of the
@@ -53,6 +55,31 @@ _LOOKS = {
     'de': re.compile(r"[äöüßÄÖÜ]|\b(?:der|die|das|und|nicht|ist|mit|eine|einen|Sie|wird|auf)\b"),
 }
 _MIN_HITS = {'fr': 1, 'en': 2, 'de': 2}
+_LANGUAGE_NAMES = {'fr': 'French', 'en': 'English', 'de': 'German'}
+# French typography: a space before : ; ? ! (the labs write a plain space). A mark glued to the word before it and
+# followed by a space or the end of the line; a URL (http://), a time (10:30), `::` and a Markdown table
+# (|:---|) are not followed by a space
+_TIGHT_PUNCT_RE = re.compile(r'(?<=[^\s:;?!(\[«/|])([:;?!])(?=[ \t]|$)', re.M)
+# what is not prose in a text: fences, then code spans (one may run over a line break, never over a blank line),
+# form markers and course markers
+_FENCE_RE = re.compile(r'```.*?```', re.S)
+_NOT_PROSE_RE = re.compile(r'`(?:[^`\n]|\n(?!\n))*`|@@\{.*?\}@@|@@[a-z]+(?::[^@\s]*)?@@', re.S)
+
+
+def masked(text, mark=''):
+    """*text* with its fences replaced by a line break and its code spans and markers by *mark*."""
+    return _NOT_PROSE_RE.sub(mark, _FENCE_RE.sub('\n', text))
+
+
+def language_name(lang):
+    return _LANGUAGE_NAMES.get(lang, lang)
+
+
+def french_typography_problems(text):
+    """The marks of *text* written without the space French puts before them (code spans, fences and form markers
+    replaced by a letter, so that `m1`: is seen as glued too)."""
+    marked = masked(text, 'C')
+    return [marked[max(0, m.start() - 25):m.end()].replace('\n', ' ') for m in _TIGHT_PUNCT_RE.finditer(marked)]
 
 
 def die(message):
@@ -301,7 +328,7 @@ def extract(path, work, target):
         if left:
             print(f"warning: {len(left)} entr{'y' if len(left) == 1 else 'ies'} of _TRANSLATIONS['{lang}'] no tr() "
                   f"uses (left over, not extracted): {[s.strip()[:50] for s in left[:5]]}")
-    hints(path, quiet_header=True)
+    hints(path, quiet_header=True, target=target)
 
 
 def read_chunks(path, work, target, count):
@@ -372,6 +399,15 @@ def check(path, work, target):
         if target == 'de' and _LOOKS['fr'].search(prose) and re.search(r"[éèêàùçôîâûœ]", prose):
             warnings.append(f"⟦{i}⟧ French accent outside code (fine for French machine data kept on purpose): "
                             f"{text.strip()[:70]!r}")
+        if target == 'fr':
+            english = _LOOKS['en'].findall(masked(text))
+            if len(english) >= 3:
+                warnings.append(f"⟦{i}⟧ English words outside code ({', '.join(sorted(set(english)))}; fine for "
+                                f"English machine data kept on purpose): {text.strip()[:70]!r}")
+            tight = french_typography_problems(text)
+            if tight:
+                warnings.append(f"⟦{i}⟧ no space before : ; ? ! ({len(tight)}): "
+                                + " | ".join(repr(t) for t in tight[:3]))
     for w in warnings:
         print(f"warning: {w}")
     for e in errors:
@@ -527,6 +563,17 @@ def inline(path, target, dry_run):
 # ---------------------------------------------------------------------------
 
 
+def _source_title(lab):
+    """The source text of the module title (its tr() literal), or None."""
+    for node in lab.tree.body:
+        if isinstance(node, ast.Assign) and any(isinstance(t, ast.Name) and t.id == 'title' for t in node.targets):
+            call = node.value
+            if isinstance(call, ast.Call) and _call_name(call) == 'tr' and call.args \
+                    and isinstance(call.args[0], ast.Constant) and isinstance(call.args[0].value, str):
+                return call.args[0].value
+    return None
+
+
 def _module_title(lab, target):
     """(the target text of the module title or None, reason)."""
     for node in lab.tree.body:
@@ -568,9 +615,13 @@ def titles(path, target, dry_run):
         if entry.get(target) != title_text:
             data[name] = dict(sorted({**entry, target: title_text}.items()))
             changes.append(f'"{name}" {target}: {title_text}')
+    elif isinstance(entry, str) and entry == _source_title(lab):
+        # a title in one language is a plain string (sre make-titles writes it so): it becomes a dict
+        data[name] = dict(sorted({lab.default_language: entry, target: title_text}.items()))
+        changes.append(f'"{name}" {target}: {title_text} (the plain {lab.default_language} title made a dict)')
     else:
-        print(f"warning: the entry of {name} in titles.json is {type(entry).__name__}, not a {{lang: text}} dict: "
-              f"add the {target} title by hand if wanted")
+        print(f"warning: the entry of {name} in titles.json is {type(entry).__name__}, not a {{lang: text}} dict "
+              f"nor the module title: add the {target} title by hand if wanted")
     languages = data.get(TITLES_LANGUAGES_KEY)
     if isinstance(languages, dict):
         current = languages.get(name)
@@ -605,7 +656,7 @@ _HINT_RE = re.compile(r"""['"](?:en|fr|de)['"]|\blang(?:uage)?\s*(?:==|!=|in)\b|
                       r"""TranslatedText\(|_by_language\(|\.resolve\(""")
 
 
-def hints(path, quiet_header=False):
+def hints(path, quiet_header=False, target='de'):
     lab = Lab(path)
     inside = range(lab.outer.lineno, lab.outer.end_lineno + 1)
     found = []
@@ -621,10 +672,11 @@ def hints(path, quiet_header=False):
     import_time = [node for node, it in lab.calls if it]
     computed = [node for node, _it in lab.calls if not (node.args and isinstance(node.args[0], ast.Constant))]
     if not quiet_header or found or computed or lab.grade_title_keys():
-        print(f"{path.name}: {len(import_time)} tr() at import time (`inline` adds their de=), "
-              f"{len(computed)} tr() of a computed text (de= by hand)")
+        print(f"{path.name}: {len(import_time)} tr() at import time (`inline` adds their {target}=), "
+              f"{len(computed)} tr() of a computed text ({target}= by hand)")
     if found:
-        print("lines that build per-language values (each language dict / branch needs its German):")
+        print(f"lines that build per-language values (each language dict / branch needs its "
+              f"{language_name(target)}):")
         print("\n".join(found))
     titles = lab.grade_title_keys()
     if titles:
@@ -657,7 +709,7 @@ def main():
     elif args.action == 'titles':
         titles(path, args.lang, args.dry_run)
     else:
-        hints(path)
+        hints(path, target=args.lang)
 
 
 main()
