@@ -77,6 +77,33 @@ STATUS_DISPLAY = 'display'
 STATUS_DISPLAY_CONFIGURED = 'display_configured'
 STATUS_DISPLAY_ERROR = 'display_error'
 STATUS_DISPLAYS = 'displays'
+#: The key of the agent's ``/v1/status`` telling, for each container engine its host allows,
+#: what the cables of a lab need there: the network plugin of Kathara of the Docker daemon of
+#: kathara and of kathara-kvm (the virtual machine: its last answer while it does not run), the
+#: cable program of Podman.  One object per engine with the keys below; the verdict is the
+#: agent's (``SRE/engine/network_plugin.py``; the names are ``SRE.params.network_check_*``,
+#: which the portal does not import: kept equal by tests/test_web_identity.py).  The Network
+#: column of the Pool page and `sre-web-tool list`; an agent older than the key says nothing,
+#: and nothing is shown for it.
+STATUS_NETWORK = 'network'
+NETWORK_VERDICT = 'verdict'
+NETWORK_VERSION = 'version'         # the version of the plugin; None: a build before the number
+NETWORK_EXPECTED = 'expected'       # the version the sre of the host installs
+NETWORK_MODES = 'modes'
+NETWORK_REFERENCE = 'reference'     # what the plugin was installed by (a digest, a tag)
+NETWORK_ENABLED = 'enabled'
+NETWORK_ERROR = 'error'             # why the daemon was not read
+NETWORK_SEEN_AT = 'seen_at'         # the virtual machine does not run: when its answer was read (epoch)
+NETWORK_PATH = 'path'               # the cable program of Podman
+NETWORK_CURRENT, NETWORK_NEWER, NETWORK_OLDER, NETWORK_UNVERSIONED = 'current', 'newer', 'older', 'unversioned'
+NETWORK_NO_CABLE, NETWORK_NO_PLUGIN, NETWORK_CABLE = 'no_cable', 'no_plugin', 'cable'
+NETWORK_UNKNOWN, NETWORK_ERROR_VERDICT = 'unknown', 'error'
+NETWORK_VERDICTS = (NETWORK_CURRENT, NETWORK_NEWER, NETWORK_OLDER, NETWORK_UNVERSIONED, NETWORK_NO_CABLE,
+                    NETWORK_NO_PLUGIN, NETWORK_CABLE, NETWORK_UNKNOWN, NETWORK_ERROR_VERDICT)
+#: The verdicts of an engine whose cables would be hubs, and of a plugin that is not the build the
+#: sre of the host installs although it has the cable.
+NETWORK_HUBS = (NETWORK_NO_CABLE, NETWORK_NO_PLUGIN)
+NETWORK_OUTDATED = (NETWORK_OLDER, NETWORK_UNVERSIONED)
 #: The key of a lab entry of ``GET /v1/labs`` listing the engines the lab accepts (a lab that
 #: says nothing accepts them all), and the field of a start naming the engine of the project.
 LAB_ENGINES_KEY = 'engines'

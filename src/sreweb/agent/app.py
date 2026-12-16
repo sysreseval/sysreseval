@@ -43,6 +43,7 @@ from .display import DisplayManager, DisplayError, WS_DISPLAY_FAILED, WS_DISPLAY
 from .exam import (parse_exam, check_flavor_preset, view as exam_view, end_epoch, is_over as exam_is_over,
                    KEY_ENDED_AT, KEY_FINAL_EVAL_AT, SKEW_WARNING)
 from .localdrain import LocalDrain
+from .network import NetworkCheck
 from .locallogout import LocalLogout, Presence
 from .preload import Preloader
 from .projectfiles import EVAL_LOCK_LIMIT, LOG_ANSWER_LIMIT, DATA_LIMIT, parse_json
@@ -63,7 +64,7 @@ from .. import savestore
 from ..config import AgentConfig
 from ..identity import (Identity, IdentityError, IDENTITY_KEY, STATUS_PROJECT_NAMES, STATUS_ENGINES,
                         STATUS_DEFAULT_ENGINE, CONTAINER_ENGINES, START_ENGINE_KEY, STATUS_VM_MEM, STATUS_VM_USED,
-                        STATUS_VM_CACHE, STATUS_DISPLAYS)
+                        STATUS_VM_CACHE, STATUS_DISPLAYS, STATUS_NETWORK)
 from ..i18n import translator
 from ..projectview import sanitise, schema_svg, schema_pdf, lang_priority
 
@@ -318,9 +319,17 @@ class Agent:
         # the virtual machine of the kathara-kvm engine, on a host that has one: its projects are
         # measured in it, and the status tells what it may take and what it holds of the host
         self.vm = vm_sources(cfg.usage, pub_dir, self.engines)
+        sources = usage_sources(cfg.usage, pub_dir, self.engines)
         self.usage = UsageSampler(self.registry, cfg.usage, default_engine=self.engines[0] if self.engines else '',
-                                  kvm_socket=self.vm['kvm_socket'],
-                                  **usage_sources(cfg.usage, pub_dir, self.engines))
+                                  kvm_socket=self.vm['kvm_socket'], **sources)
+        # what the cables of a lab need here (the network plugin of the Docker daemons of Kathara,
+        # the cable program of Podman), asked on the sockets the usage is measured on; an agent
+        # given its own directory is not the one of the machine: no program nor image of it
+        self.network = NetworkCheck(
+            self.engines, docker_socket=sources['docker_socket'], kvm_socket=self.vm['kvm_socket'],
+            cable_program=params.cable_program if pub_dir is None else '',
+            image_stamp=os.path.join(params.kvm_dir, 'image', 'stamp') if pub_dir is None else '',
+            state_dir=cfg.state_dir)
         # the drain asked on the host itself (`sre set-drain`), told to the portal in the status
         self.local_drain = LocalDrain(self.pub_dir, cfg.allow_local_drain)
         #: Whether the agent is stopping (SIGTERM received): nothing new is started.
@@ -539,6 +548,7 @@ class Agent:
         if self.local_logout is not None:
             self.local_logout.start()       # after the first scan: what it found is left alone
         self.usage.start()
+        self.network.start()
         if self.saves.enabled:
             # what a save or a restore killed with the agent left where sre writes its archives
             sweep_tmp_dir(self.save_tmp_dir, older_than=2 * max(self.runner.timeouts.values()),
@@ -556,6 +566,7 @@ class Agent:
         started = time.monotonic()
         self.stopping = True        # no close of a logged-out user's local project is started
         await self.usage.stop()
+        await self.network.stop()
         await self.preloader.stop()
         # a save lasts minutes and its project stays as it is: stopped, not waited for
         for task in list(self._save_tasks):
@@ -770,6 +781,8 @@ class Agent:
             STATUS_CPU_BUSY: round(self.usage.cpu_busy, 3) if self.usage.cpu_busy is not None else None,
             STATUS_USAGE: self.usage.rows(),
             **self._vm_status(),
+            # what the cables of a lab need here, per engine: the plugin of Kathara, the cable program
+            STATUS_NETWORK: self.network.status(),
             'occupied': occupied, 'occupied_by': reasons,
             # the users in the Qt GUI of the machine: the Clients view of the Watch page
             'gui_users': gui_users,

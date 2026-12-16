@@ -20,6 +20,22 @@ def test_the_container_engines_are_those_of_sre():
     assert ident.ENGINE_KATHARA_KVM == params.container_engine_kathara_kvm in ident.CONTAINER_ENGINES
 
 
+def test_the_words_of_the_cables_are_those_of_sre():
+    """What the agent tells of the cables of a lab on its host (SRE/engine/network_plugin.py), read
+    by the portal under its own names."""
+    from SRE import params
+    assert ident.STATUS_NETWORK == params.status_network_keyword
+    assert ident.NETWORK_VERDICTS == params.network_check_verdicts
+    for name in ('verdict', 'version', 'expected', 'modes', 'reference', 'enabled', 'error', 'seen_at', 'path'):
+        assert getattr(ident, f'NETWORK_{name.upper()}') == getattr(params, f'network_check_{name}_keyword')
+    for name in ('current', 'newer', 'older', 'unversioned', 'no_cable', 'no_plugin', 'cable', 'unknown'):
+        assert getattr(ident, f'NETWORK_{name.upper()}') == getattr(params, f'network_check_{name}')
+    assert ident.NETWORK_ERROR_VERDICT == params.network_check_error
+    # the verdicts `sre-web-tool list` and the Pool page call a problem
+    assert set(ident.NETWORK_HUBS) == {params.network_check_no_cable, params.network_check_no_plugin}
+    assert set(ident.NETWORK_OUTDATED) == {params.network_check_older, params.network_check_unversioned}
+
+
 class TestIdentity:
     def test_round_trip_through_headers(self):
         me = Identity(login='dupont', fullname='Émile Dupont', email='e.dupont@example.org', role='instructor',

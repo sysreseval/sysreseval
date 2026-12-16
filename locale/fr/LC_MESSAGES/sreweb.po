@@ -3521,3 +3521,69 @@ msgstr "{grades} note(s) écrite(s) dans le formulaire, {files} rapport(s) dans 
 
 msgid "{files} report(s) in the zip; no grade to write: the worksheet is not needed."
 msgstr "{files} rapport(s) dans le zip ; aucune note à écrire : le formulaire n'est pas nécessaire."
+
+# --- the Network column of the Pool page: pool.html, pool.js (the network plugin of Kathara, the cable
+# --- program of Podman) ---------------------------------------------------------------------------------
+
+msgid "Network"
+msgstr "Réseau"
+
+msgid "What the cables of a lab need with each engine of the host, else they are hubs: the network plugin of Kathara (kathara, kathara-kvm) and its version, the cable program of Podman"
+msgstr "Ce dont les câbles d'un TP ont besoin avec chaque moteur de l'hôte, sinon ce sont des hubs : le plugin réseau de Kathara (kathara, kathara-kvm) et sa version, le programme de câble de Podman"
+
+msgid "{engine}: {state}"
+msgstr "{engine} : {state}"
+
+msgid "no version"
+msgstr "sans version"
+
+msgid "no cable"
+msgstr "pas de câble"
+
+msgid "no sre-cable"
+msgstr "pas de sre-cable"
+
+msgid "no plugin"
+msgstr "pas de plugin"
+
+msgid "{engine}: network plugin {version}, the build the sre of the host installs"
+msgstr "{engine} : plugin réseau {version}, la version qu'installe le sre de l'hôte"
+
+msgid "{engine}: network plugin {version}, newer than the build {expected} the sre of the host installs"
+msgstr "{engine} : plugin réseau {version}, plus récent que la version {expected} qu'installe le sre de l'hôte"
+
+msgid "{engine}: network plugin {version}, older than the build {expected} the sre of the host installs"
+msgstr "{engine} : plugin réseau {version}, plus ancien que la version {expected} qu'installe le sre de l'hôte"
+
+msgid "{engine}: network plugin without version (a build of before the numbers), older than the build {expected} the sre of the host installs"
+msgstr "{engine} : plugin réseau sans version (une version d'avant les numéros), plus ancien que la version {expected} qu'installe le sre de l'hôte"
+
+msgid "{engine}: no cable program ({path}): the cables of a lab are hubs"
+msgstr "{engine} : pas de programme de câble ({path}) : les câbles d'un TP sont des hubs"
+
+msgid "{engine}: network plugin without the cable: the cables of a lab are hubs"
+msgstr "{engine} : plugin réseau sans le câble : les câbles d'un TP sont des hubs"
+
+msgid "{engine}: no network plugin of Kathara: the cables of a lab are hubs"
+msgstr "{engine} : pas de plugin réseau de Kathara : les câbles d'un TP sont des hubs"
+
+msgid "{engine}: cable program {path}"
+msgstr "{engine} : programme de câble {path}"
+
+msgid "{engine}: not known until the virtual machine of the host runs"
+msgstr "{engine} : inconnu tant que la machine virtuelle de l'hôte n'a pas tourné"
+
+msgid "{engine}: the Docker daemon could not be read"
+msgstr "{engine} : le démon Docker n'a pas pu être lu"
+
+msgid "modes: {modes}"
+msgstr "modes : {modes}"
+
+msgid "installed from {reference}"
+msgstr "installé depuis {reference}"
+
+msgid "disabled: Kathara enables it at the first project"
+msgstr "désactivé : Kathara l'active au premier projet"
+
+msgid "seen in the virtual machine on {date}: it does not run now"
+msgstr "vu dans la machine virtuelle le {date} : elle ne tourne pas en ce moment"

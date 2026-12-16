@@ -2971,7 +2971,17 @@ What an instructor gets:
   host may run a project with (the *Engines* column: the default one first and in bold; empty
   for an agent older than the column), whether the graphical machines of its projects get a
   virtual desktop (the *X11* column: *yes*, *unusable* with what its agent found as tooltip, or
-  *no* when its `agent.toml` does not ask for them; *The Display tab* below), and its last error
+  *no* when its `agent.toml` does not ask for them; *The Display tab* below), what the cables of a
+  lab need with each of its engines (the *Network* column, one piece per engine in the order of the
+  *Engines* column: `kathara: 3` for the network plugin of Kathara of the Docker daemon of the host
+  and its version, `kathara-kvm: 3` for that of the virtual machine — its last answer, with when it
+  was read, while the machine does not run, as long as its image is the same; `?` before it ever
+  ran —, `podman: sre-cable` for the cable program of Podman; green for the build of the plugin the
+  `sre` of the host installs and for the cable program there, orange for another build that has
+  the cable (`no version`: a build of before the version numbers), red where the cables of a lab
+  would be hubs (`no cable`, `no plugin`, `no sre-cable`); the tooltip gives the modes of the plugin,
+  what it was installed by and the error of a daemon that did not answer; the agent asks every
+  minute; `sre-web-tool list` says `no cable` and `plugin outdated` in its STATE cell), and its last error
   (for a host with *saves unusable* or unusable desktops, what its agent found), the line
   of `sre-web-tool status` above the table (in red, with the reason, when the state file of the
   pool cannot be written: a restart of the portal would undo what is changed on the page);

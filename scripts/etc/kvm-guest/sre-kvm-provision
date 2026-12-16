@@ -18,10 +18,12 @@ systemctl restart docker
 
 plugin="kathara/katharanp_vde:$(dpkg --print-architecture)"
 # by its digest, the amd64 one of scripts/network-plugin.sh (the image is built on x86_64 only): for the
-# tag, the registry mirror of a site may go on giving the build it already has
+# tag, the registry mirror of a site may go on giving the build it already has; its version is the
+# PLUGIN_VERSION of that script
 docker plugin install --grant-all-permissions --alias "$plugin" \
-    sysreseval/katharanp_vde@sha256:9fb71b2f7bc5670a51dca72a0c630460eccacdb0861bae299b641b0a510d97c9
+    sysreseval/katharanp_vde@sha256:c81d6d2308b13847237e955e7950b5ae0441cf09b5789388a6a7ca6c9c5051bf
 docker plugin inspect "$plugin" --format '{{.Settings.Env}}' | grep -q 'KATHARA_SWITCH_MODES=[a-z,]*cable'
+docker plugin inspect "$plugin" --format '{{.Settings.Env}}' | grep -Eq 'KATHARA_PLUGIN_VERSION=3([] ]|$)'
 docker plugin inspect "$plugin" --format '{{.Enabled}}' | grep -q true
 
 systemctl disable --now ssh.service ssh.socket 2>/dev/null || true

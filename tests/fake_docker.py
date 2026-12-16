@@ -106,6 +106,8 @@ class FakeDocker:
         self.status = 200               # what the daemon answers
         self.body = None                # when set: answered in place of the list of containers
         self.requests: list = []        # the query of every request received
+        self.plugins: list = []         # what GET /plugins answers (plugin_entry())
+        self.plugin_requests = 0
         self._runner = None
         self._serial = 0
 
@@ -157,9 +159,14 @@ class FakeDocker:
             [{'Id': cid, 'State': 'running', 'Labels': {'app': 'kathara', 'lab_hash': c['lab_hash'], 'name': 'm'}}
              for cid, c in self.containers.items()], status=self.status)
 
+    async def _plugins(self, request):
+        self.plugin_requests += 1
+        return web.json_response(self.plugins)
+
     async def start(self):
         app = web.Application()
         app.router.add_get('/containers/json', self._containers)
+        app.router.add_get('/plugins', self._plugins)
         self._runner = web.AppRunner(app)
         await self._runner.setup()
         await web.UnixSite(self._runner, self.socket).start()
@@ -206,6 +213,8 @@ class FakeVirtualMachine:
         self.status = 200               # what the daemon answers when asked its containers
         self.stats_status = 200         # ... and the figures of one
         self.requests: list = []        # the path of every request received
+        self.plugins: list = []         # what GET /plugins answers (plugin_entry())
+        self.plugin_requests = 0
         self._runner = None
         self._serial = self.FIRST
 
@@ -272,11 +281,16 @@ class FakeVirtualMachine:
                                         'usage_in_usermode': container['cpu_usec'] * 1000},
                           'system_cpu_usage': 10 ** 12, 'online_cpus': 6}})
 
+    async def _plugins(self, request):
+        self.plugin_requests += 1       # apart from `requests`: the measures of the usage
+        return web.json_response(self.plugins)
+
     async def start(self):
         """The machine runs: its relay opens the socket."""
         app = web.Application()
         app.router.add_get('/containers/json', self._containers)
         app.router.add_get('/containers/{cid}/stats', self._stats)
+        app.router.add_get('/plugins', self._plugins)
         self._runner = web.AppRunner(app)
         await self._runner.setup()
         await web.UnixSite(self._runner, self.socket).start()

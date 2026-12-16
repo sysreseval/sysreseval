@@ -3706,3 +3706,69 @@ msgstr "{grades} Note(n) in die Bewertungstabelle geschrieben, {files} Bericht(e
 
 msgid "{files} report(s) in the zip; no grade to write: the worksheet is not needed."
 msgstr "{files} Bericht(e) im ZIP; keine Note zu schreiben: Die Bewertungstabelle wird nicht gebraucht."
+
+# --- the Network column of the Pool page: pool.html, pool.js (the network plugin of Kathara, the cable
+# --- program of Podman) ---------------------------------------------------------------------------------
+
+msgid "Network"
+msgstr "Netzwerk"
+
+msgid "What the cables of a lab need with each engine of the host, else they are hubs: the network plugin of Kathara (kathara, kathara-kvm) and its version, the cable program of Podman"
+msgstr "Was die Kabel eines Labors mit jeder Engine des Rechners brauchen, sonst sind sie Hubs: das Netzwerk-Plugin von Kathara (kathara, kathara-kvm) und seine Version, das Kabelprogramm von Podman"
+
+msgid "{engine}: {state}"
+msgstr "{engine}: {state}"
+
+msgid "no version"
+msgstr "ohne Version"
+
+msgid "no cable"
+msgstr "kein Kabel"
+
+msgid "no sre-cable"
+msgstr "kein sre-cable"
+
+msgid "no plugin"
+msgstr "kein Plugin"
+
+msgid "{engine}: network plugin {version}, the build the sre of the host installs"
+msgstr "{engine}: Netzwerk-Plugin {version}, der Build, den das sre des Rechners installiert"
+
+msgid "{engine}: network plugin {version}, newer than the build {expected} the sre of the host installs"
+msgstr "{engine}: Netzwerk-Plugin {version}, neuer als der Build {expected}, den das sre des Rechners installiert"
+
+msgid "{engine}: network plugin {version}, older than the build {expected} the sre of the host installs"
+msgstr "{engine}: Netzwerk-Plugin {version}, älter als der Build {expected}, den das sre des Rechners installiert"
+
+msgid "{engine}: network plugin without version (a build of before the numbers), older than the build {expected} the sre of the host installs"
+msgstr "{engine}: Netzwerk-Plugin ohne Version (ein Build von vor den Nummern), älter als der Build {expected}, den das sre des Rechners installiert"
+
+msgid "{engine}: no cable program ({path}): the cables of a lab are hubs"
+msgstr "{engine}: kein Kabelprogramm ({path}): die Kabel eines Labors sind Hubs"
+
+msgid "{engine}: network plugin without the cable: the cables of a lab are hubs"
+msgstr "{engine}: Netzwerk-Plugin ohne Kabel: die Kabel eines Labors sind Hubs"
+
+msgid "{engine}: no network plugin of Kathara: the cables of a lab are hubs"
+msgstr "{engine}: kein Netzwerk-Plugin von Kathara: die Kabel eines Labors sind Hubs"
+
+msgid "{engine}: cable program {path}"
+msgstr "{engine}: Kabelprogramm {path}"
+
+msgid "{engine}: not known until the virtual machine of the host runs"
+msgstr "{engine}: unbekannt, bis die virtuelle Maschine des Rechners läuft"
+
+msgid "{engine}: the Docker daemon could not be read"
+msgstr "{engine}: der Docker-Daemon konnte nicht gelesen werden"
+
+msgid "modes: {modes}"
+msgstr "Modi: {modes}"
+
+msgid "installed from {reference}"
+msgstr "installiert aus {reference}"
+
+msgid "disabled: Kathara enables it at the first project"
+msgstr "deaktiviert: Kathara aktiviert es beim ersten Projekt"
+
+msgid "seen in the virtual machine on {date}: it does not run now"
+msgstr "in der virtuellen Maschine gesehen am {date}: sie läuft gerade nicht"

@@ -241,29 +241,40 @@ class TestFiles:
 
 class TestNetworkPlugin:
     """The published network plugin is asked for by its digest: for the tag, the registry mirror of a
-    site gave the former build after a new one was published, and the script said it was installed."""
+    site gave the former build after a new one was published, and the script said it was installed.
+    A plugin is the build of this version of SRE when its KATHARA_PLUGIN_VERSION is the
+    PLUGIN_VERSION of the script, which is params.network_plugin_version (what `sre status` and the
+    Pool page compare with)."""
     SCRIPT = ROOT / 'scripts' / 'network-plugin.sh'
     DIGESTS = dict(re.findall(r'^DIGEST_(AMD64|ARM64)=(sha256:[0-9a-f]{64})$', SCRIPT.read_text(), re.M))
+    VERSION = re.search(r'^PLUGIN_VERSION=([0-9]+)$', SCRIPT.read_text(), re.M).group(1)
 
-    def _installed(self, tmp_path, machine, **environment):
-        """What the script asks Docker to install on a *machine*, with a Docker that accepts everything."""
+    def _run(self, tmp_path, machine, **environment):
+        """The script on a *machine*, with a Docker that accepts everything: its result and what it
+        asked Docker."""
         programs = tmp_path / 'bin'
         programs.mkdir()
         log = tmp_path / 'docker.log'
         for name, text in (('uname', f'echo {machine}'),
                            ('docker', f'echo "$*" >> {shlex.quote(str(log))}\n'
-                                      '[ "$1 $2" != "plugin inspect" ] || echo "[KATHARA_SWITCH_MODES=$MODES]"')):
+                                      '[ "$1 $2" != "plugin inspect" ] || '
+                                      'echo "[KATHARA_SWITCH_MODES=$MODES${VERSION:+ KATHARA_PLUGIN_VERSION=$VERSION}]"')):
             (programs / name).write_text(f'#!/bin/sh\n{text}\n')
             (programs / name).chmod(0o755)
         kept = {name: value for name, value in os.environ.items() if not name.startswith('NETWORK_PLUGIN_')}
         result = subprocess.run(['bash', str(self.SCRIPT)], capture_output=True, text=True,
                                 env={**kept, 'PATH': f"{programs}:{os.environ['PATH']}", 'FORCE': '1', 'BUILD': '',
-                                     'MODES': 'hub,switch,managed,cable', **environment})
+                                     'MODES': 'hub,switch,managed,cable', 'VERSION': self.VERSION, **environment})
+        return result, log.read_text()
+
+    def _installed(self, tmp_path, machine, **environment):
+        """What the script asks Docker to install on a *machine*, with a Docker that accepts everything."""
+        result, asked = self._run(tmp_path, machine, **environment)
         assert result.returncode == 0, result.stderr
         if not environment.get('FORCE', '1'):
-            return result.stdout, log.read_text()
-        installs = [line for line in log.read_text().splitlines() if line.startswith('plugin install ')]
-        assert len(installs) == 1 and f'installed from {installs[0].split()[-1]}:' in result.stdout
+            return result.stdout, asked
+        installs = [line for line in asked.splitlines() if line.startswith('plugin install ')]
+        assert len(installs) == 1 and f'installed from {installs[0].split()[-1]} (build {self.VERSION}):' in result.stdout
         return installs[0]
 
     @pytest.mark.parametrize('machine, arch', [('x86_64', 'amd64'), ('aarch64', 'arm64'), ('arm64', 'arm64')])
@@ -280,10 +291,45 @@ class TestNetworkPlugin:
     def test_another_image_is_taken_by_its_tag(self, tmp_path):
         assert self._installed(tmp_path, 'x86_64', NETWORK_PLUGIN_IMAGE='example/plugin').endswith(' example/plugin:amd64')
 
-    def test_a_plugin_that_has_the_cable_is_left_alone(self, tmp_path):
+    def test_the_build_of_this_version_is_left_alone(self, tmp_path):
         said, asked = self._installed(tmp_path, 'x86_64', FORCE='')
-        assert said == "Network plugin kathara/katharanp_vde:amd64 already has the switch types and the cable\n"
+        assert said == (f"Network plugin kathara/katharanp_vde:amd64 is already the build {self.VERSION}, "
+                        "with the switch types and the cable\n")
         assert 'plugin install' not in asked and 'plugin rm' not in asked
+
+    @pytest.mark.parametrize('version', ['', '2', '30', f'{int(VERSION) + 1}'])
+    def test_another_build_that_has_the_cable_is_replaced(self, tmp_path, version):
+        """The build of 2026-12-15 has the cable and no version: before the number the script left
+        it there.  Another version is another build (a later one too: this SRE pins its own)."""
+        programs = tmp_path / 'bin'
+        programs.mkdir()
+        log, installed = tmp_path / 'docker.log', tmp_path / 'installed'
+        for name, text in (('uname', 'echo x86_64'),
+                           ('docker', f'echo "$*" >> {shlex.quote(str(log))}\n'
+                                      f'[ "$1 $2" != "plugin install" ] || touch {shlex.quote(str(installed))}\n'
+                                      '[ "$1 $2" != "plugin inspect" ] || { '
+                                      f'version={shlex.quote(version)}; [ ! -e {shlex.quote(str(installed))} ] '
+                                      f'|| version={self.VERSION}; '
+                                      'echo "[KATHARA_SWITCH_MODES=hub,switch,managed,cable'
+                                      '${version:+ KATHARA_PLUGIN_VERSION=$version}]"; }')):
+            (programs / name).write_text(f'#!/bin/sh\n{text}\n')
+            (programs / name).chmod(0o755)
+        kept = {name: value for name, value in os.environ.items() if not name.startswith('NETWORK_PLUGIN_')}
+        result = subprocess.run(['bash', str(self.SCRIPT)], capture_output=True, text=True,
+                                env={**kept, 'PATH': f"{programs}:{os.environ['PATH']}", 'FORCE': '', 'BUILD': ''})
+        assert result.returncode == 0, result.stderr
+        assert 'plugin rm -f' in log.read_text() and installed.exists()
+        assert f"installed from sysreseval/katharanp_vde@{self.DIGESTS['AMD64']} (build {self.VERSION})" \
+            in result.stdout
+
+    def test_a_published_build_without_the_version_is_not_taken(self, tmp_path):
+        """A digest of a build before the number written by mistake: the script builds from the
+        sources instead of saying the plugin is installed."""
+        result, asked = self._run(tmp_path, 'x86_64', FORCE='', VERSION='',
+                                  NETWORK_PLUGIN_REPO=str(tmp_path / 'no-repository'))
+        assert 'plugin install ' in asked
+        assert 'installed' not in result.stdout and 'No usable plugin published' in result.stdout
+        assert result.returncode != 0      # the build from the sources of a repository that is not there
 
     def test_the_plugin_of_before_the_cable_is_replaced(self, tmp_path):
         """It has the switch types: without FORCE the script used to leave it there."""
@@ -294,7 +340,7 @@ class TestNetworkPlugin:
                            ('docker', f'echo "$*" >> {shlex.quote(str(log))}\n'
                                       f'[ "$1 $2" != "plugin install" ] || touch {shlex.quote(str(installed))}\n'
                                       '[ "$1 $2" != "plugin inspect" ] || { modes=hub,switch,managed; '
-                                      f'[ ! -e {shlex.quote(str(installed))} ] || modes=$modes,cable; '
+                                      f'[ ! -e {shlex.quote(str(installed))} ] || modes="$modes,cable KATHARA_PLUGIN_VERSION={self.VERSION}"; '
                                       'echo "[KATHARA_SWITCH_MODES=$modes LOG=x]"; }')):
             (programs / name).write_text(f'#!/bin/sh\n{text}\n')
             (programs / name).chmod(0o755)
@@ -303,7 +349,7 @@ class TestNetworkPlugin:
                                 env={**kept, 'PATH': f"{programs}:{os.environ['PATH']}", 'FORCE': '', 'BUILD': ''})
         assert result.returncode == 0, result.stderr
         assert 'plugin rm -f' in log.read_text() and installed.exists()
-        assert result.stdout.endswith(': hub, switch, managed switch and cable\n')
+        assert result.stdout.endswith(f'(build {self.VERSION}): hub, switch, managed switch and cable\n')
 
     def test_each_architecture_has_its_own_digest(self):
         assert len(set(self.DIGESTS.values())) == 2
@@ -311,6 +357,10 @@ class TestNetworkPlugin:
     def test_the_virtual_machine_gets_the_same_plugin(self):
         provision = (ROOT / 'scripts/etc/kvm-guest/sre-kvm-provision').read_text()
         assert re.findall(r'sysreseval/katharanp_vde\S*', provision) == [f"sysreseval/katharanp_vde@{self.DIGESTS['AMD64']}"]
+        assert re.findall(r'KATHARA_PLUGIN_VERSION=([0-9]+)', provision) == [self.VERSION]
+
+    def test_the_version_is_the_one_sre_compares_with(self):
+        assert int(self.VERSION) == params.network_plugin_version
 
 
 class TestVirtualMachineOfTheKvmEngine:

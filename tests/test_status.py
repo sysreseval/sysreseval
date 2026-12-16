@@ -242,6 +242,7 @@ class TestTheEnginesOfTheHost:
         monkeypatch.setattr(params, 'container_engines_allowed', ('podman', 'kathara-kvm'))
         monkeypatch.setattr(status, 'agent_pids', lambda: [])
         monkeypatch.setattr(status, 'docker_reach', lambda: None)
+        monkeypatch.setattr(status, 'network_checks', lambda: {})      # TestTheCablesOfTheHost
         stores['kathara-kvm'].unlink()
         status.action_status()
         assert capsys.readouterr().out.splitlines()[:3] == [
@@ -257,6 +258,113 @@ class TestTheEnginesOfTheHost:
             key: document[key] for key in ('engines', 'default_engine', 'engines_not_set_up')}
 
 
+class TestTheCablesOfTheHost:
+    """One line per engine of the host that is set up: the network plugin of Kathara of the Docker
+    daemon of kathara and of kathara-kvm (that of the virtual machine on the socket it is observed
+    on, only while it runs), its version against the build of this tree, and the cable program of
+    Podman; the key ``network`` of the document."""
+
+    @pytest.fixture
+    def host(self, tmp_path, monkeypatch):
+        """The three engines set up; the plugin of the daemon of the host is the build of this
+        tree, the virtual machine does not run, the cable program is there."""
+        from fake_plugins import PluginDaemon, plugin_entry
+        from SRE.engine.network_plugin import plugin_name
+        daemon = PluginDaemon([plugin_entry(plugin_name(), version=str(params.network_plugin_version))])
+        program = tmp_path / 'sre-cable'
+        program.write_text('#!/bin/sh\n')
+        program.chmod(0o755)
+        (tmp_path / 'podman').mkdir()
+        (tmp_path / 'kvm.sock').write_text('')
+        for name, value in (('container_engine', 'kathara'),
+                            ('container_engines_allowed', ('kathara', 'podman', 'kathara-kvm')),
+                            ('docker_socket_path', daemon.path), ('podman_dir', str(tmp_path / 'podman')),
+                            ('kvm_docker_socket', str(tmp_path / 'kvm.sock')),
+                            ('kvm_observe_socket', str(tmp_path / 'observe.sock')),
+                            ('cable_program', str(program))):
+            monkeypatch.setattr(params, name, value)
+        yield daemon
+        daemon.close()
+
+    def test_every_engine_of_the_host(self, host):
+        v = params.network_plugin_version
+        found = status.network_checks()
+        assert list(found) == ['kathara', 'podman', 'kathara-kvm']
+        assert found['kathara']['verdict'] == 'current' and found['kathara']['version'] == v
+        assert found['podman'] == {'verdict': 'cable', 'path': params.cable_program}
+        assert found['kathara-kvm'] == {'verdict': 'unknown', 'expected': v}
+        assert [status.network_line(engine, entry) for engine, entry in found.items()] == [
+            f"network plugin (kathara): {v}, the build of this sre (hub, switch, managed, cable)",
+            f"cable program (podman): {params.cable_program}",
+            "network plugin (kathara-kvm): not known while the virtual machine does not run"]
+
+    def test_the_virtual_machine_that_runs(self, host, monkeypatch):
+        """Asked on the socket it is observed on, never on the one of the engine."""
+        from fake_plugins import PluginDaemon, plugin_entry
+        from SRE.engine.network_plugin import plugin_name
+        machine = PluginDaemon([plugin_entry(plugin_name(), version='2')])
+        try:
+            monkeypatch.setattr(params, 'kvm_observe_socket', machine.path)
+            assert status.network_checks()['kathara-kvm']['verdict'] == 'older'
+            assert len(machine.requests) == 1
+        finally:
+            machine.close()
+
+    def test_an_engine_not_set_up_is_left_to_the_line_of_the_engines(self, host, tmp_path):
+        (tmp_path / 'podman').rmdir()
+        (tmp_path / 'kvm.sock').unlink()
+        assert list(status.network_checks()) == ['kathara']
+
+    def test_parameters_that_name_no_engine(self, monkeypatch):
+        monkeypatch.setattr(params, 'container_engine', 'lxc')
+        assert status.network_checks() is None
+
+    def test_the_lines(self, monkeypatch):
+        monkeypatch.setattr(params, 'network_plugin_hint', 'Install it with `make network-plugin`.')
+        monkeypatch.setattr(params, 'kvm_setup_hint', 'run make kvm-image')
+        monkeypatch.setattr(params, 'cable_hint', 'build it with `make sre-cable`')
+        modes = ['hub', 'switch', 'managed', 'cable']
+
+        def line(engine='kathara', **entry):
+            return status.network_line(engine, {'expected': 3, **entry})
+        assert line(verdict='newer', version=4, modes=modes) == (
+            "network plugin (kathara): 4, newer than the build of this sre (3) (hub, switch, managed, cable)")
+        assert line(verdict='older', version=2, modes=modes) == (
+            "network plugin (kathara): 2, older than the build of this sre (3): Install it with `make network-plugin`.")
+        assert line(verdict='unversioned', version=None, modes=modes) == (
+            "network plugin (kathara): no version, older than the build of this sre (3): "
+            "Install it with `make network-plugin`.")
+        assert line('kathara-kvm', verdict='unversioned', version=None, modes=modes) == (
+            "network plugin (kathara-kvm): no version, older than the build of this sre (3): Run make kvm-image.")
+        assert line(verdict='no_cable', version=None, modes=['hub']) == (
+            "network plugin (kathara): no cable (hub): the cables of a lab are hubs. Install it with `make network-plugin`.")
+        assert line(verdict='no_plugin') == (
+            "network plugin (kathara): none: the cables of a lab are hubs, and a lab with switches is refused. "
+            "Install it with `make network-plugin`.")
+        assert line(verdict='error', error='[Errno 111] Connection refused') == (
+            "network plugin (kathara): not read ([Errno 111] Connection refused)")
+        assert status.network_line('podman', {'verdict': 'no_cable', 'path': '/opt/sre/bin/sre-cable'}) == (
+            "cable program (podman): missing (/opt/sre/bin/sre-cable): the cables of a lab are hubs; "
+            "build it with `make sre-cable`")
+
+    def test_the_command(self, host, tmp_pub_dir, tmp_path, monkeypatch, capsys):
+        """The lines right after the one of the engines; the key after its three keys."""
+        monkeypatch.setattr(params, 'agent_config_file', str(tmp_path / 'agent.toml'))
+        monkeypatch.setattr(status, 'agent_pids', lambda: [])
+        monkeypatch.setattr(status, 'docker_reach', lambda: None)
+        status.action_status()
+        lines = capsys.readouterr().out.splitlines()
+        assert lines[1].startswith('container engines: kathara (default), podman, kathara-kvm')
+        assert [line.split(':')[0] for line in lines[2:5]] == [
+            'network plugin (kathara)', 'cable program (podman)', 'network plugin (kathara-kvm)']
+        assert lines[5].startswith('sre-agent: ')
+        status.action_status(as_json=True)
+        document = json.loads(capsys.readouterr().out)
+        assert list(document)[:5] == ['sre_version', 'engines', 'default_engine', 'engines_not_set_up', 'network']
+        assert {engine: entry['verdict'] for engine, entry in document['network'].items()} == {
+            'kathara': 'current', 'podman': 'cable', 'kathara-kvm': 'unknown'}
+
+
 class TestStatusDict:
     ROWS = [('web', 'alice', 'podman', ALICE), ('local', 'bob', 'kathara', BOB), ('?', 'carol', 'kathara', CAROL)]
 
@@ -268,7 +376,7 @@ class TestStatusDict:
     def test_running_agent_and_projects(self):
         assert status.status_dict([812], True, self.ROWS) == {
             'sre_version': '0.17.0',
-            'engines': None, 'default_engine': None, 'engines_not_set_up': None,
+            'engines': None, 'default_engine': None, 'engines_not_set_up': None, 'network': None,
             'agent': {'running': True, 'pids': [812], 'configured': True, 'config_file': '/etc/sreweb/agent.toml',
                       'local_drain': None},
             'docker_daemon': None,
@@ -650,6 +758,7 @@ class TestTheQuestionIsAskedAsRoot:
         monkeypatch.setattr(status, 'gain_privileges', lambda: euid.update(now=0))
         monkeypatch.setattr(status, 'drop_privileges_permanently', lambda: euid.update(now=1100, given_up=True))
         monkeypatch.setattr(status, 'docker_reach', noted('docker', None))
+        monkeypatch.setattr(status, 'network_checks', noted('network', {}))
         monkeypatch.setattr(status, 'agent_pids', noted('agent', []))
         monkeypatch.setattr(status, 'project_rows', noted('projects', []))
         monkeypatch.setattr(local_drain, 'summary', noted('drain', None))
@@ -660,8 +769,9 @@ class TestTheQuestionIsAskedAsRoot:
     def test_asked_as_root_and_the_rest_read_as_the_account(self, who, capsys):
         status.action_status()
         euid, steps = who[0], who[1:]
-        assert steps[0] == ('docker', 0) and euid.get('given_up') is True
-        assert sorted(steps[1:]) == [('agent', 1100), ('drain', 1100), ('engines', 1100), ('projects', 1100)]
+        # the sockets of the Docker daemons are asked as root too
+        assert steps[:2] == [('docker', 0), ('network', 0)] and euid.get('given_up') is True
+        assert sorted(steps[2:]) == [('agent', 1100), ('drain', 1100), ('engines', 1100), ('projects', 1100)]
         assert capsys.readouterr().out.splitlines()[-1] == 'running projects: none'
 
     def test_root_is_given_up_when_the_question_fails(self, who, monkeypatch):
@@ -721,6 +831,7 @@ class TestAction:
         docker = tmp_path / 'docker.sock'       # (the engine of the tests is set up, whatever the host)
         docker.write_text('')
         monkeypatch.setattr(params, 'docker_socket_path', str(docker))
+        monkeypatch.setattr(status, 'network_checks', lambda: {})      # TestTheCablesOfTheHost
         return config
 
     def test_output(self, host, capsys):
@@ -762,7 +873,7 @@ class TestAction:
         assert out.count('\n') == 1
         assert json.loads(out) == {
             'sre_version': '0.17.0',
-            'engines': ['kathara'], 'default_engine': 'kathara', 'engines_not_set_up': {},
+            'engines': ['kathara'], 'default_engine': 'kathara', 'engines_not_set_up': {}, 'network': {},
             'agent': {'running': True, 'pids': [812], 'configured': True, 'config_file': str(host),
                       'local_drain': None},
             'docker_daemon': None,

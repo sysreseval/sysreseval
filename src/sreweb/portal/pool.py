@@ -27,7 +27,9 @@ from ..config import (HostConfig, Priority, host_config_from_dict, host_entry, c
 from ..identity import (Identity, is_valid_login, running_lab_name_owner, ROLE_INSTRUCTOR, STATUS_PROJECT_NAMES,
                         STATUS_ENGINES, STATUS_DEFAULT_ENGINE, CONTAINER_ENGINES, LAB_ENGINES_KEY,
                         ENGINE_KATHARA_KVM, STATUS_VM_MEM, STATUS_VM_USED, STATUS_VM_CACHE, STATUS_DISPLAY,
-                        STATUS_DISPLAY_CONFIGURED, STATUS_DISPLAY_ERROR, STATUS_DISPLAYS)
+                        STATUS_DISPLAY_CONFIGURED, STATUS_DISPLAY_ERROR, STATUS_DISPLAYS, STATUS_NETWORK,
+                        NETWORK_VERDICT, NETWORK_VERSION, NETWORK_EXPECTED, NETWORK_MODES, NETWORK_REFERENCE,
+                        NETWORK_ENABLED, NETWORK_ERROR, NETWORK_SEEN_AT, NETWORK_PATH, NETWORK_VERDICTS)
 from ..savestore import STATUS_SAVES, STATUS_SAVES_CONFIGURED, STATUS_SAVES_ERROR
 from .costs import (Cost, CostBook, HostLoad, Usage, host_capacity, host_load, vm_hold, vm_free, lab_key, figure,
                     DEFAULT_MEMORY_MB, DEFAULT_CPU, MAX_NAME)
@@ -282,6 +284,11 @@ class HostStatus:
     display_configured: bool | None = None
     display_error: str = ''
     displays: int = 0
+    # what the cables of a lab need on the host, per engine it allows (``network_fields``): the
+    # network plugin of Kathara of the daemons of kathara and kathara-kvm, the cable program of
+    # Podman, each with the verdict of its agent; ``None``: an agent older than the key (nothing
+    # is told of it).  The Network column of the Pool page, `sre-web-tool list`
+    network: dict | None = None
     # the running lab names of the host (``project_name_fields``): what tells the shared projects
     # (``sharing.py``) that one is gone; ``None`` = an agent older than the key, which does not
     # know the participants of a shared project either: nothing of it is offered for sharing
@@ -389,6 +396,52 @@ def engine_fields(data: dict) -> dict:
     default = data.get(STATUS_DEFAULT_ENGINE)
     default = default if isinstance(default, str) and default in engines else engines[0]
     return {'engines': [default] + [name for name in engines if name != default], 'default_engine': default}
+
+
+#: What is kept of the modes a plugin declares.
+MAX_NETWORK_MODES = 8
+_NETWORK_MODE = re.compile(r'^[a-z][a-z0-9-]{0,31}$')
+#: The highest version number of a plugin kept (the agent reads at most 9 digits).
+MAX_NETWORK_VERSION = 999_999_999
+
+
+def _network_version(value) -> int | None:
+    return value if isinstance(value, int) and not isinstance(value, bool) and 0 <= value <= MAX_NETWORK_VERSION \
+        else None
+
+
+def network_fields(value) -> dict | None:
+    """The ``network`` of a status as the portal keeps it: one entry per container engine (of
+    ``CONTAINER_ENGINES``) whose verdict is one of ``NETWORK_VERDICTS``, with its version and the
+    expected one (whole numbers, else ``None``), its modes (short words, at most
+    ``MAX_NETWORK_MODES``), its texts capped, whether the plugin is enabled, when the answer of a
+    virtual machine was read; anything else is dropped.  ``None`` when the agent sends no object
+    (an older one)."""
+    if not isinstance(value, dict):
+        return None
+    entries = {}
+    for engine in CONTAINER_ENGINES:
+        entry = value.get(engine)
+        if not isinstance(entry, dict) or entry.get(NETWORK_VERDICT) not in NETWORK_VERDICTS:
+            continue
+        kept = {NETWORK_VERDICT: entry[NETWORK_VERDICT]}
+        for key in (NETWORK_VERSION, NETWORK_EXPECTED):
+            if key in entry:
+                kept[key] = _network_version(entry[key])
+        modes = entry.get(NETWORK_MODES)
+        if isinstance(modes, list):
+            kept[NETWORK_MODES] = list(dict.fromkeys(
+                mode for mode in modes if isinstance(mode, str) and _NETWORK_MODE.match(mode)))[:MAX_NETWORK_MODES]
+        for key in (NETWORK_REFERENCE, NETWORK_ERROR, NETWORK_PATH):
+            if isinstance(entry.get(key), str):
+                kept[key] = _text(entry[key])
+        if isinstance(entry.get(NETWORK_ENABLED), bool):
+            kept[NETWORK_ENABLED] = entry[NETWORK_ENABLED]
+        seen_at = _number(entry.get(NETWORK_SEEN_AT))
+        if seen_at is not None:
+            kept[NETWORK_SEEN_AT] = seen_at
+        entries[engine] = kept
+    return entries
 
 
 def project_name_fields(value) -> list | None:
@@ -551,6 +604,7 @@ def status_from_json(data, extra_projects: int = 0) -> HostStatus:
                                           if isinstance(data.get(STATUS_DISPLAY_CONFIGURED), bool) else None),
                       display_error=_text(data.get(STATUS_DISPLAY_ERROR)),
                       displays=_count(data.get(STATUS_DISPLAYS)),
+                      network=network_fields(data.get(STATUS_NETWORK)),
                       project_names=project_name_fields(data.get(STATUS_PROJECT_NAMES)),
                       **engine_fields(data),
                       **preload_fields(data.get('preload')),

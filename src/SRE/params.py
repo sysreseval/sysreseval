@@ -744,6 +744,34 @@ hub_network_modes = (network_mode_hub, network_mode_cable_hub)
 # (`cable_network_modes`; the field of InfoLab)
 info_cable_networks_keyword = "cable_networks"
 default_network_mode = network_mode_hub
+# The network plugin of Kathara (kathara and kathara-kvm) and the cable program of Podman, as `sre
+# status` and the web agent tell them (`engine/network_plugin.py`; the Network column of the Pool
+# page).  The version is the `KATHARA_PLUGIN_VERSION` of the environment of the plugin: an integer
+# raised at each published build (the builds before 3 carry none); this one is the build the
+# scripts of this tree install (`scripts/network-plugin.sh`, the image of the kathara-kvm engine)
+network_plugin_version = 3
+status_network_keyword = "network"                  # {engine: the entry below}, for the engines of the host
+network_check_verdict_keyword = "verdict"           # one of network_check_verdicts
+network_check_version_keyword = "version"           # the version of the plugin (null: a build before the number)
+network_check_expected_keyword = "expected"         # network_plugin_version
+network_check_modes_keyword = "modes"               # the modes the plugin declares (hub alone: the stock plugin)
+network_check_reference_keyword = "reference"       # what the plugin was installed by (a digest, a tag)
+network_check_enabled_keyword = "enabled"           # the plugin is enabled (Kathara enables it at its first deploy)
+network_check_error_keyword = "error"               # why the daemon was not read
+network_check_seen_at_keyword = "seen_at"           # the virtual machine: when its answer was read (epoch), when it does not run now
+network_check_path_keyword = "path"                 # the cable program of Podman
+network_check_current = "current"                   # the build this tree installs
+network_check_newer = "newer"                       # a later build than the one this tree installs
+network_check_older = "older"                       # an earlier build that has the cable
+network_check_unversioned = "unversioned"           # a build before the version number that has the cable
+network_check_no_cable = "no_cable"                 # the cables of a lab would be hubs (a plugin without the mode, no cable program)
+network_check_no_plugin = "no_plugin"               # no network plugin of Kathara on that daemon
+network_check_cable = "cable"                       # Podman: the cable program is there
+network_check_unknown = "unknown"                   # the virtual machine does not run and nothing was seen of its image
+network_check_error = "error"                       # the daemon did not answer
+network_check_verdicts = (network_check_current, network_check_newer, network_check_older, network_check_unversioned,
+                          network_check_no_cable, network_check_no_plugin, network_check_cable, network_check_unknown,
+                          network_check_error)
 min_vlan_id = 1
 max_vlan_id = 4094
 # `@machine` in a command of NetScheme.switch_cmd() / Grade.test_switch() stands for the number of

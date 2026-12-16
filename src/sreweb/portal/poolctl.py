@@ -40,6 +40,7 @@ from . import closeinactive as CI
 from .grouppriority import (ID_RE, KEY_ID, KEY_LOGINS, KEY_GROUPS, KEY_HOSTS, KEY_RESTRICTED, KEY_CREATED_BY,
                             KEY_CREATED_AT)
 from .groups import group_key, parse_group_key
+from ..identity import NETWORK_VERDICT, NETWORK_HUBS, NETWORK_OUTDATED
 
 PROG = 'sre-web-tool'
 ERROR_WIDTH = 60
@@ -136,6 +137,20 @@ def x11_unusable(row: dict) -> bool:
     return bool(row.get('reachable') and row.get('display_configured') is True and not row.get('display'))
 
 
+def network_problems(row: dict) -> list:
+    """What `list` says of the cables of a reachable host (the Network column of the Pool page):
+    ``no cable`` when the cables of a lab would be hubs with one of its engines (no network plugin
+    of Kathara with the cable on its daemon, no cable program of Podman), ``plugin outdated`` when
+    a plugin that has the cable is not the build the sre of the host installs.  Nothing for an
+    unreachable host, an agent or a portal older than the key, a daemon that was not read."""
+    network = row.get('network')
+    if not row.get('reachable') or not isinstance(network, dict):
+        return []
+    verdicts = {entry.get(NETWORK_VERDICT) for entry in network.values() if isinstance(entry, dict)}
+    return [text for text, kinds in (('no cable', NETWORK_HUBS), ('plugin outdated', NETWORK_OUTDATED))
+            if verdicts.intersection(kinds)]
+
+
 def error_reasons(row: dict) -> str:
     """What the agent of a reachable host found that keeps it from doing what its agent.toml
     asks: the saves, then the desktops, joined; '' when there is nothing to say."""
@@ -208,6 +223,7 @@ def _cell(row: dict, key: str) -> str:
             extra.append('saves unusable')
         if x11_unusable(row):           # [display] of its agent.toml: the reason is in LAST ERROR
             extra.append('x11 unusable')
+        extra += network_problems(row)  # the network plugin of Kathara, the cable program of Podman
         if row.get('instructors_only'):
             extra.append('instructors')
         if row.get(ROW_GROUP_RESTRICTED):       # the Group priority button of the Pool page: for its users alone

@@ -358,6 +358,71 @@ class TestOccupancyAndPower:
                 assert 'vm_mem_mb' not in st and 'vm_used_mb' not in st
         run(go())
 
+    def test_what_the_cables_need_with_each_engine_of_the_host(self, tmp_path):
+        """The status tells, per engine the host allows, the network plugin of Kathara of the daemon
+        of the host and of the virtual machine (its last answer while it is down) and the cable
+        program of Podman; asked on the sockets the usage is measured on, never by the status
+        handler itself."""
+        from fake_docker import FakeDocker, FakeVirtualMachine
+        from fake_plugins import plugin_entry
+        from SRE.engine.network_plugin import plugin_name
+        name, version = plugin_name(), params.network_plugin_version
+        engines = {'MOCK_ENGINES': json.dumps(['podman', 'kathara', 'kathara-kvm'])}
+        short = tempfile.mkdtemp(prefix='sre-np-', dir='/tmp')      # a unix socket path is limited
+        program = tmp_path / 'sre-cable'
+        program.write_text('#!/bin/sh\n')
+        program.chmod(0o755)
+
+        async def network(h):
+            await asyncio.to_thread(h.agent.network.check)      # the daemons answer on this loop
+            asked = h.agent.network.check
+            h.agent.network.check = None        # the handler asks nothing
+            try:
+                st = await (await h.client.get('/v1/status', headers=headers())).json()
+            finally:
+                h.agent.network.check = asked
+            return st['network']
+
+        async def go():
+            docker, vm = FakeDocker(short), FakeVirtualMachine(short)
+            docker.plugins = [plugin_entry(name, version=str(version))]
+            vm.plugins = [plugin_entry(name, version=None)]
+            async with docker, Harness(tmp_path, mock_env=engines, usage={'docker_socket': docker.socket,
+                                                                          **vm.config(interval=0)}) as h:
+                h.agent.network.cable_program = str(program)
+                found = await network(h)
+                assert list(found) == ['podman', 'kathara', 'kathara-kvm']
+                assert found['podman'] == {'verdict': 'cable', 'path': str(program)}
+                assert (found['kathara']['verdict'], found['kathara']['version']) == ('current', version)
+                assert found['kathara-kvm'] == {'verdict': 'unknown', 'expected': version}
+                await vm.start()
+                try:
+                    found = await network(h)
+                finally:
+                    await vm.stop()
+                assert found['kathara-kvm']['verdict'] == 'unversioned' and 'seen_at' not in found['kathara-kvm']
+                assert vm.plugin_requests == 1 and vm.requests == []
+                program.unlink()
+                found = await network(h)
+                assert found['kathara-kvm']['verdict'] == 'unversioned' and found['kathara-kvm']['seen_at'] > 0
+                assert found['podman'] == {'verdict': 'no_cable', 'path': str(program)}
+        try:
+            run(go())
+        finally:
+            shutil.rmtree(short, ignore_errors=True)
+
+    def test_an_agent_given_its_own_directory_asks_nothing_of_the_machine(self, tmp_path):
+        """No Docker socket named in [usage], no program nor image of the workstation: nothing is
+        told (the agents of the tests and of the fake pool)."""
+        engines = {'MOCK_ENGINES': json.dumps(['podman', 'kathara', 'kathara-kvm'])}
+
+        async def go():
+            async with Harness(tmp_path, mock_env=engines) as h:
+                assert not h.agent.network.enabled and h.agent.network.image_stamp == ''
+                st = await (await h.client.get('/v1/status', headers=headers())).json()
+                assert st['network'] == {}
+        run(go())
+
     def test_memory_of_the_host_from_the_meminfo_file(self, tmp_path):
         """``[usage] meminfo``: the file the memory of the host is read from (``/proc/meminfo``
         by default; the fake pool gives each fake host its own): MemTotal and MemAvailable in

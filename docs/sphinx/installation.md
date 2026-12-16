@@ -842,7 +842,7 @@ A lab may give each network a type (`'mode': 'hub'`, `'switch'`, `'managed'` or 
 make network-plugin      # as root or a member of the docker group
 ```
 
-The target installs the plugin **in place of the stock one** and enables it. It first tries the published build, `sysreseval/katharanp_vde:<arch>` on Docker Hub (`NETWORK_PLUGIN_IMAGE`), downloaded by its digest (written in `scripts/network-plugin.sh`) under the name Kathara uses, so that a registry mirror that still has an older build for the tag cannot give it; another `NETWORK_PLUGIN_IMAGE` is taken by its tag. When that one is not available, or with `BUILD=1`, it clones the fork into `build/` and builds the plugin for the architecture of the host (a few minutes; needs `git`, `python3` and Docker with `buildx`). It does nothing when the installed plugin already knows the switch types and the cable (`FORCE=1` installs it again) and refuses to run while a Kathara network exists: stop the running projects first (`sre wipe`). The plugin belongs to Docker, not to the SRE tree: it is installed once per host and stays when SRE is reinstalled. `scripts/install.sh` offers to run the target.
+The target installs the plugin **in place of the stock one** and enables it. It first tries the published build, `sysreseval/katharanp_vde:<arch>` on Docker Hub (`NETWORK_PLUGIN_IMAGE`), downloaded by its digest (written in `scripts/network-plugin.sh`) under the name Kathara uses, so that a registry mirror that still has an older build for the tag cannot give it; another `NETWORK_PLUGIN_IMAGE` is taken by its tag. When that one is not available, or with `BUILD=1`, it clones the fork into `build/` and builds the plugin for the architecture of the host (a few minutes; needs `git`, `python3` and Docker with `buildx`). It does nothing when the installed plugin is already the build of this version of SRE — it has the cable and its version is the one the script pins, see below — (`FORCE=1` installs it again), replaces an earlier build, and refuses to run while a Kathara network exists: stop the running projects first (`sre wipe`). The plugin belongs to Docker, not to the SRE tree: it is installed once per host and stays when SRE is reinstalled. `scripts/install.sh` offers to run the target.
 
 To publish a build (maintainers), from a clone of the fork on a host of the wanted architecture, in a terminal, after `docker login` with an account allowed to push to the organisation:
 
@@ -851,13 +851,16 @@ cd NetworkPlugin/vde
 make push_amd64 PLUGIN_NAME=sysreseval/katharanp_vde     # builds sysreseval/katharanp_vde:amd64 and pushes it
 ```
 
-Then write the digest of the new build in `scripts/network-plugin.sh` (`DIGEST_AMD64`, `DIGEST_ARM64`) and, for amd64, in `scripts/etc/kvm-guest/sre-kvm-provision`: until then the hosts go on installing the former one. Docker Hub shows it on the page of the tag. On a host that has the former plugin, `make network-plugin FORCE=1` installs the new one; `make kvm-image` builds the image of the virtual machine again by itself, since one of its files changed.
+Every published build has a version of its own, an integer: `KATHARA_PLUGIN_VERSION` in `vde/plugin-src/config.json` of the fork, raised before each build (3 is the first build that carries one, on 2026-12-16; the builds before have none). Then write the digest of the new build in `scripts/network-plugin.sh` (`DIGEST_AMD64`, `DIGEST_ARM64`) with its version (`PLUGIN_VERSION`), its amd64 digest and its version in `scripts/etc/kvm-guest/sre-kvm-provision`, and its version in `network_plugin_version` of `src/SRE/params.py` (a test keeps the three in step): until then the hosts go on installing the former one. Docker Hub shows the digest on the page of the tag. On a host that has the former plugin, `make network-plugin` installs the new one; `make kvm-image` builds the image of the virtual machine again by itself, since one of its files changed.
 
-A plugin that knows the switch types says so in its settings:
+A plugin says in its settings the switch types it knows and the version of its build:
 
 ```bash
-docker plugin inspect kathara/katharanp_vde:amd64 --format '{{.Settings.Env}}'   # ... KATHARA_SWITCH_MODES=hub,switch,managed,cable
+docker plugin inspect kathara/katharanp_vde:amd64 --format '{{.Settings.Env}}'
+# [KATHARA_SWITCH_MODES=hub,switch,managed,cable KATHARA_PLUGIN_VERSION=3]
 ```
+
+`sre status` says it for every engine of the host (the plugin of the Docker daemon of the host, that of the virtual machine of kathara-kvm while it runs, the cable program of Podman), and so does the *Network* column of the Pool page of the web site for every host of the pool, green when the plugin is the build the `sre` of the host installs.
 
 Without it `sre start` of a lab that uses a switch fails — Kathara's message (*the Kathara Network Plugin ... does not support it*) followed by the networks concerned and a reminder of `make network-plugin` — and nothing is left running. With a plugin that knows the switches but not the cable (one installed before the cable existed), a lab with cables starts with hubs in their place, and `sre start` says so to a privileged caller: run `make network-plugin` again. The management console of a managed switch is a unix socket the plugin gives to the group of `/var/run/docker.sock`: the `sre` user reaches it as it reaches Docker.
 

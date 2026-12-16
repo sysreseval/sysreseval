@@ -589,12 +589,13 @@ class TestTemplates:
         # the Priority column (group:order, the lowest is used first), before the flags
         assert html.index('data-sort="uptime"') < html.index('data-sort="priority"') < html.index('data-sort="sre_version"')
         assert 'title="group:order: the lowest group is used first, then the lowest order"' in html
-        assert 'colspan="19"' in html and len(re.findall(r'<th[ >]', html)) == 19
+        assert 'colspan="20"' in html and len(re.findall(r'<th[ >]', html)) == 20
         # the container engines of each host, after the version of its agent, then whether its
-        # projects get a virtual desktop
+        # projects get a virtual desktop, then what the cables of a lab need with its engines
         assert (html.index('data-sort="sre_version"') < html.index('data-sort="engines"')
-                < html.index('data-sort="x11"') < html.index('>Last error</th>'))
-        assert '>Engines</th>' in html and '>X11</th>' in html
+                < html.index('data-sort="x11"') < html.index('data-sort="network"') < html.index('>Last error</th>'))
+        assert '>Engines</th>' in html and '>X11</th>' in html and '>Network</th>' in html
+        assert 'title="What the cables of a lab need with each engine of the host, else they are hubs: ' in html
         assert 'Host name: one or several words' in html
         # the costs of the labs are no longer listed here: the Costs table… button of the Open page
         assert 'pool-costs' not in html and 'Lab costs' not in html and html.count('<table') == 1

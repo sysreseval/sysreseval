@@ -637,6 +637,15 @@ table.grid.pool td.x11 { white-space: nowrap; }
 table.grid.pool td.x11.yes { background-color: var(--ok-bg); }
 table.grid.pool td.x11.unusable { background-color: var(--fail-bg); }
 table.grid.pool td.x11.no { color: var(--muted); }
+/* the Network cell: one piece per engine of the host, the build of the network plugin of Kathara
+   the sre of the host installs or the cable program of Podman there (green), another build that
+   has the cable (orange), the cables of a lab would be hubs (red), not known now (muted) */
+table.grid.pool td.network { white-space: nowrap; }
+table.grid.pool td.network .net { padding: 0 3px; border-radius: 3px; }
+table.grid.pool td.network .net.ok { background-color: var(--ok-bg); }
+table.grid.pool td.network .net.old { background-color: var(--debug-bg); }
+table.grid.pool td.network .net.hubs { background-color: var(--fail-bg); }
+table.grid.pool td.network .net.unknown { color: var(--muted); }
 .pool-status { margin: 0 8px 8px; }
 .pool-group-count { margin: 0 8px 8px; font-weight: bold; }   /* how many group priorities, under the status line */
 

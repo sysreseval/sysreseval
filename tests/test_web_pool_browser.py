@@ -866,9 +866,10 @@ class TestEngines:
                 assert await page.evaluate(f"{ENGINES}.title") == 'Default engine: podman'
                 # one cell per title, the new one after the version of the agent
                 titles = await page.evaluate("[...document.querySelectorAll('#pool thead th')].map((th) => th.textContent.trim())")
-                assert len(titles) == 19 and titles[titles.index('Version') + 1] == 'Engines'
+                assert len(titles) == 20 and titles[titles.index('Version') + 1] == 'Engines'
                 assert titles[titles.index('Engines') + 1] == 'X11'      # then whether its projects get a desktop
-                assert await page.evaluate("document.querySelectorAll('#pool tbody tr[data-host=\"a01\"] td').length") == 19
+                assert titles[titles.index('X11') + 1] == 'Network'      # then what the cables of a lab need
+                assert await page.evaluate("document.querySelectorAll('#pool tbody tr[data-host=\"a01\"] td').length") == 20
                 assert await page.evaluate(f"[...{ENGINES}.parentNode.children].indexOf({ENGINES})") == titles.index('Engines')
                 # an agent that does not tell its engines (an older one): an empty cell
                 h.agent.engines = ()
@@ -885,6 +886,99 @@ class TestEngines:
                 # the column sorts like the others
                 await page.click('#pool th[data-sort="engines"]')
                 await page.wait_for(f"{ENGINES} && {ENGINES}.textContent === 'kathara'", what="the row after the sort")
+        P.run(go())
+
+
+# -- the Network column: what the cables of a lab need with each engine of a host ------------------
+
+NETWORK = "document.querySelector('#pool tbody tr[data-host=\"a01\"] td.network')"
+# the pieces of the cell: [text, class]
+NETWORK_PIECES = f"({NETWORK} ? [...{NETWORK}.querySelectorAll('span.net')].map((s) => [s.textContent, s.className]) : null)"
+# the background of each piece against the colours of the sheet
+NETWORK_COLOURS = (f"(() => {{ const probe = document.createElement('span'); document.body.append(probe); "
+                   "const colour = (name) => { probe.style.backgroundColor = `var(${name})`; "
+                   "return getComputedStyle(probe).backgroundColor; }; "
+                   "const known = {[colour('--ok-bg')]: 'ok', [colour('--debug-bg')]: 'old', [colour('--fail-bg')]: 'hubs'}; "
+                   f"const found = [...{NETWORK}.querySelectorAll('span.net')].map((s) => "
+                   "known[getComputedStyle(s).backgroundColor] || 'none'); probe.remove(); return found; })()")
+
+
+class TestNetwork:
+    """The Network column: per engine of a host, the network plugin of Kathara of its Docker daemon
+    (kathara) and of its virtual machine (kathara-kvm), its version against the build the sre of
+    the host installs, and the cable program of Podman."""
+
+    def test_what_the_cables_need_on_a_host(self, tmp_path, short_dir):
+        from fake_docker import FakeDocker, FakeVirtualMachine
+        from fake_plugins import plugin_entry
+        from SRE import params
+        from SRE.engine.network_plugin import plugin_name
+        name, v = plugin_name(), params.network_plugin_version
+        program = tmp_path / 'sre-cable'
+        program.write_text('#!/bin/sh\n')
+        program.chmod(0o755)
+
+        async def poll(h):
+            await asyncio.to_thread(h.agent.network.check)
+            await h.portal.pool.refresh()
+
+        async def go():
+            docker, vm = FakeDocker(short_dir), FakeVirtualMachine(short_dir)
+            docker.plugins = [plugin_entry(name, version=str(v))]
+            # (another order than the portal's own, kathara, podman, kathara-kvm: the cell follows the host's)
+            env = {'MOCK_ENGINES': '["podman", "kathara-kvm", "kathara"]'}
+            usage = {'docker_socket': docker.socket, 'kvm_socket': vm.socket, 'interval': '0s'}
+            async with docker, browser_of(tmp_path, tmp_path / 'state' / 'pool.json', host_over={}, mock_env=env,
+                                          agent_over={'usage': usage}) as (h, browser, url):
+                h.agent.network.cable_program = str(program)
+                await poll(h)
+                page = await browser.page(f'{url}/pool')
+                await page.wait_for(f"{NETWORK_PIECES} && {NETWORK_PIECES}.length === 3", what="the Network cell")
+                header = await page.evaluate("document.querySelector('#pool thead th[data-sort=\"network\"]').title")
+                assert header.startswith('What the cables of a lab need with each engine of the host, else they are hubs: ')
+                # in the order of the Engines column
+                assert await page.evaluate(NETWORK_PIECES) == [
+                    ['podman: sre-cable', 'net ok'], ['kathara-kvm: ?', 'net unknown'], [f'kathara: {v}', 'net ok']]
+                assert await page.evaluate(f"{NETWORK}.textContent") == f'podman: sre-cable, kathara-kvm: ?, kathara: {v}'
+                assert await page.evaluate(NETWORK_COLOURS) == ['ok', 'none', 'ok']
+                assert (await page.evaluate(f"{NETWORK}.title")).split('\n') == [
+                    f'podman: cable program {program}',
+                    'kathara-kvm: not known until the virtual machine of the host runs',
+                    f'kathara: network plugin {v}, the build the sre of the host installs',
+                    '  modes: hub, switch, managed, cable',
+                    '  installed from docker.io/sysreseval/katharanp_vde@sha256:' + 'c8' * 32]
+                # a build of before the number on the host, no plugin in the machine, no cable program
+                docker.plugins = [plugin_entry(name, reference='docker.io/sysreseval/katharanp_vde:amd64')]
+                vm.plugins = []
+                program.unlink()
+                await vm.start()
+                try:
+                    await poll(h)
+                finally:
+                    await vm.stop()
+                await page.wait_for(f"{NETWORK}.textContent.includes('no plugin')", what="the cell after the changes")
+                assert await page.evaluate(NETWORK_PIECES) == [
+                    ['podman: no sre-cable', 'net hubs'], ['kathara-kvm: no plugin', 'net hubs'],
+                    ['kathara: no version', 'net old']]
+                assert await page.evaluate(NETWORK_COLOURS) == ['hubs', 'hubs', 'old']
+                title = (await page.evaluate(f"{NETWORK}.title")).split('\n')
+                assert ('kathara: network plugin without version (a build of before the numbers), '
+                        f'older than the build {v} the sre of the host installs') in title
+                assert f'podman: no cable program ({program}): the cables of a lab are hubs' in title
+                assert 'kathara-kvm: no network plugin of Kathara: the cables of a lab are hubs' in title
+                # the machine down: its last answer, and when it was read
+                await poll(h)
+                await page.wait_for(f"{NETWORK}.title.includes('seen in the virtual machine on ')",
+                                    what="the last answer of the virtual machine")
+                assert (await page.evaluate(NETWORK_PIECES))[1] == ['kathara-kvm: no plugin', 'net hubs']
+                # the column sorts like the others
+                await page.click('#pool th[data-sort="network"]')
+                await page.wait_for(f"{NETWORK_PIECES} && {NETWORK_PIECES}.length === 3", what="the row after the sort")
+                # an agent older than the key: an empty cell
+                h.agent.network.status = lambda: None
+                await h.portal.pool.refresh()
+                await page.wait_for(f"{NETWORK} && {NETWORK}.textContent === ''", what="the empty Network cell")
+                assert await page.evaluate(f"{NETWORK}.title") == ''
         P.run(go())
 
 

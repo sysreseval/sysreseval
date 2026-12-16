@@ -241,7 +241,7 @@ Hubs (`'hub'` and `'cable-hub'`) work everywhere. The other kinds need, accordin
 | `podman` | `make vde-switch` | `make sre-cable` |
 | `kathara-kvm` | the Kathara fork (`make venv`) and the image of the virtual machine (`make kvm-image`) | the same, in a version that has the cable |
 
-`make network-plugin` installs the plugin in place of the stock one, once per host, see [Installation](installation.md#network-plugin-for-the-switch-types). A cable that a host cannot make becomes a hub (see [above](#a-cable-between-two-machines)); a switch does not. On a host that only has the stock plugin, starting a lab with a switch fails cleanly: nothing is left running and the message names the networks concerned and the command to run.
+`make network-plugin` installs the plugin in place of the stock one, once per host, and replaces a build older than the one of the SRE of the host, see [Installation](installation.md#network-plugin-for-the-switch-types). `sre status` says what each engine of the host has (the plugin and the version of its build, the cable program), and the *Network* column of the Pool page of the web site says it for every host of the pool. A cable that a host cannot make becomes a hub (see [above](#a-cable-between-two-machines)); a switch does not. On a host that only has the stock plugin, starting a lab with a switch fails cleanly: nothing is left running and the message names the networks concerned and the command to run.
 
 ```
 sre: Collision domain `sw` cannot be deployed in `switch` mode: the Kathara Network Plugin `kathara/katharanp_vde:amd64` does not support it. Use an up-to-date VDE version of the plugin.

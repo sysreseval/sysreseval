@@ -1494,6 +1494,33 @@ class TestCli:
         assert _cell({'state': 'off', 'reachable': False, 'vm_room': 0}, 'state') == 'off'
         assert _cell({'state': 'up', 'reachable': True, 'cpu_room': 0, 'vm_room': 0}, 'state') == 'up (cpu full, vm full)'
 
+    def test_the_cables_of_a_host_in_the_table(self):
+        """`list` says when the cables of a lab would be hubs with an engine of a host (no plugin of
+        Kathara with the cable, no cable program of Podman) and when a plugin with the cable is
+        not the build the sre of the host installs: in STATE, after the reasons of before."""
+        from sreweb.portal.poolctl import _cell, network_problems
+        row = {'name': 'x02', 'state': 'up', 'reachable': True, 'projects': 0, 'max_projects': 25}
+
+        def state(**network):
+            return _cell({**row, 'network': {engine: {'verdict': verdict} for engine, verdict in network.items()}},
+                         'state')
+        assert state(kathara='current', podman='cable', **{'kathara-kvm': 'newer'}) == 'up'
+        assert state(kathara='no_cable') == 'up (no cable)'
+        assert state(kathara='no_plugin') == 'up (no cable)'
+        assert state(podman='no_cable', kathara='current') == 'up (no cable)'
+        assert state(kathara='unversioned') == 'up (plugin outdated)'
+        assert state(**{'kathara-kvm': 'older'}, podman='no_cable') == 'up (no cable, plugin outdated)'
+        # a daemon not read, a machine never seen: nothing is said
+        assert state(kathara='error', **{'kathara-kvm': 'unknown'}) == 'up'
+        assert _cell({**row, 'x11': 1, 'display': False, 'display_configured': True,
+                      'network': {'kathara': {'verdict': 'no_cable'}}}, 'state') == 'up (x11 unusable, no cable)'
+        # nothing for an unreachable host, nor an agent or a portal older than the key
+        assert network_problems({**row, 'reachable': False, 'network': {'kathara': {'verdict': 'no_cable'}}}) == []
+        for odd in (None, [], 'no_cable', {'kathara': 'no_cable'}):
+            assert network_problems({**row, 'network': odd}) == [], odd
+        assert _cell({**row, 'state': 'off', 'reachable': False, 'network': {'kathara': {'verdict': 'no_cable'}}},
+                     'state') == 'off'
+
     def test_x11_unusable_in_the_table(self):
         """A host whose agent.toml asks for the virtual X desktops and whose agent cannot run them
         (the account of the desktops missing: sre1 on 2026-12-08): told in the STATE cell, the

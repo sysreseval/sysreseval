@@ -5,14 +5,16 @@
 #
 # The plugin is downloaded from Docker Hub ($NETWORK_PLUGIN_IMAGE) when it is published there,
 # built from the sources of $NETWORK_PLUGIN_REPO otherwise or with BUILD=1 (needs docker with
-# buildx, git and python3).  Nothing is done when the installed plugin already has them all
-# (FORCE=1 installs it again); the script refuses to run while a Kathara network exists, since the
-# installed plugin is removed first.
+# buildx, git and python3).  Nothing is done when the installed plugin is already the build of
+# this version of SRE: its KATHARA_PLUGIN_VERSION is PLUGIN_VERSION below and it has the cable
+# (FORCE=1 installs it again); an earlier build is replaced.  The script refuses to run while a
+# Kathara network exists, since the installed plugin is removed first.
 #
 # The published plugin is asked for by its digest, written below: for a tag, the registry mirror of a
 # site may go on giving the build it already has.  After a new build is published, write its digests
-# here and in scripts/etc/kvm-guest/sre-kvm-provision.  Another NETWORK_PLUGIN_IMAGE is taken by its
-# tag, the architecture.
+# and its version here, its amd64 digest and its version in scripts/etc/kvm-guest/sre-kvm-provision,
+# and its version in network_plugin_version of src/SRE/params.py.  Another NETWORK_PLUGIN_IMAGE is
+# taken by its tag, the architecture.
 #
 # `make network-plugin` runs it from a checkout; the Debian package installs it as
 # /usr/sbin/sysreseval-network-plugin.  Only labs with 'switch' / 'managed' networks need it; without it
@@ -23,10 +25,12 @@ set -e
 : "${NETWORK_PLUGIN_BRANCH:=main}"
 : "${NETWORK_PLUGIN_NAME:=kathara/katharanp_vde}"
 PUBLISHED_IMAGE=sysreseval/katharanp_vde
-DIGEST_AMD64=sha256:9fb71b2f7bc5670a51dca72a0c630460eccacdb0861bae299b641b0a510d97c9
-DIGEST_ARM64=sha256:4a307f546803f546bdd6906a8d4804191c25be9fb4748c2dcbee2520ac6e22ea
+DIGEST_AMD64=sha256:c81d6d2308b13847237e955e7950b5ae0441cf09b5789388a6a7ca6c9c5051bf
+DIGEST_ARM64=sha256:fd690753d1df654054fdaf98239e91a64f2c07975f2dd03d07c8ca0a9e2f10d5
+PLUGIN_VERSION=3
 : "${NETWORK_PLUGIN_IMAGE:=$PUBLISHED_IMAGE}"
 : "${NETWORK_PLUGIN_MODES_ENV:=KATHARA_SWITCH_MODES}"
+: "${NETWORK_PLUGIN_VERSION_ENV:=KATHARA_PLUGIN_VERSION}"
 : "${NETWORK_PLUGIN_DIR:=}"      # where the sources are cloned for a build (default: a temporary directory)
 : "${FORCE:=}"
 : "${BUILD:=}"
@@ -45,13 +49,16 @@ case "$(uname -m)" in
 esac
 plugin="$NETWORK_PLUGIN_NAME:$arch"
 docker info >/dev/null 2>&1 || { echo "ERROR: the Docker daemon is not reachable"; exit 1; }
-has_modes() {
-    # `cable` is the last mode added: a build that has it has the others
-    docker plugin inspect "$plugin" --format '{{.Settings.Env}}' 2>/dev/null | grep -q "$NETWORK_PLUGIN_MODES_ENV=[a-z,]*cable"
+is_current() {
+    # `cable` is the last mode added: a build that has it has the others; the environment is
+    # printed as [NAME=value NAME=value]
+    env=$(docker plugin inspect "$plugin" --format '{{.Settings.Env}}' 2>/dev/null) || return 1
+    echo "$env" | grep -q "$NETWORK_PLUGIN_MODES_ENV=[a-z,]*cable" \
+        && echo "$env" | grep -Eq "(^|[[ ])$NETWORK_PLUGIN_VERSION_ENV=$PLUGIN_VERSION([] ]|\$)"
 }
-if [ -z "$FORCE" ] && has_modes; then
+if [ -z "$FORCE" ] && is_current; then
     docker plugin enable "$plugin" >/dev/null 2>&1 || true
-    echo "Network plugin $plugin already has the switch types and the cable"
+    echo "Network plugin $plugin is already the build $PLUGIN_VERSION, with the switch types and the cable"
     exit 0
 fi
 networks=$(docker network ls -q --filter "driver=$plugin" | wc -l)
@@ -63,8 +70,8 @@ docker plugin rm -f "$plugin" >/dev/null 2>&1 || true
 if [ -z "$BUILD" ]; then
     image="$NETWORK_PLUGIN_IMAGE:$arch"
     [ "$NETWORK_PLUGIN_IMAGE" != "$PUBLISHED_IMAGE" ] || image="$PUBLISHED_IMAGE@$digest"
-    if docker plugin install --grant-all-permissions --alias "$plugin" "$image" && has_modes; then
-        echo "Network plugin $plugin installed from $image: hub, switch, managed switch and cable"
+    if docker plugin install --grant-all-permissions --alias "$plugin" "$image" && is_current; then
+        echo "Network plugin $plugin installed from $image (build $PLUGIN_VERSION): hub, switch, managed switch and cable"
         exit 0
     fi
     echo "No usable plugin published as $image: building it from the sources"
@@ -80,5 +87,5 @@ echo "Building $plugin (a few minutes)"
 if [ -t 0 ]; then $build; else script -qefc "$build" /dev/null; fi
 docker plugin enable "$plugin"
 rm -rf "$builddir"
-has_modes || { echo "ERROR: $plugin does not advertise the cable in $NETWORK_PLUGIN_MODES_ENV"; exit 1; }
-echo "Network plugin $plugin built and installed: hub, switch, managed switch and cable"
+is_current || { echo "ERROR: $plugin does not advertise the cable in $NETWORK_PLUGIN_MODES_ENV and the build $PLUGIN_VERSION in $NETWORK_PLUGIN_VERSION_ENV"; exit 1; }
+echo "Network plugin $plugin built and installed (build $PLUGIN_VERSION): hub, switch, managed switch and cable"

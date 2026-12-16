@@ -11,7 +11,10 @@
 // version, the container engines the host may run a project with (the default one first, in
 // bold; nothing for an agent that does not tell them), whether the graphical machines of its
 // projects get a virtual desktop (X11: yes, unusable with what its agent found as tooltip, or no
-// when its agent.toml does not ask for them) and its last error (for a host with unusable saves
+// when its agent.toml does not ask for them), what the cables of a lab need with each of its
+// engines (Network: the network plugin of Kathara of kathara and kathara-kvm, its version, green
+// when it is the build the sre of the host installs; sre-cable for podman; red where the cables
+// would be hubs) and its last error (for a host with unusable saves
 // or desktops, what its agent found: a volume that is not mounted, a marker never created, the
 // account of the desktops missing), and the summary of `sre-web-tool status` above
 // the table.  The rows can be
@@ -232,6 +235,106 @@ function x11Cell(row) {
 // the order of the X11 column: the hosts whose desktops cannot run first
 const X11_ORDER = ['unusable', 'no', 'yes'];
 
+// What the cables of a lab need with each engine of a host (`network` of its row, the verdicts of
+// its agent: SRE/engine/network_plugin.py): the network plugin of Kathara of the Docker daemon of
+// kathara and of kathara-kvm (the virtual machine: its last answer while it does not run), the
+// cable program of Podman.  The kind of each verdict gives its colour: the build the sre of the
+// host installs or the cable program there (ok), another build that has the cable (old), the
+// cables of a lab would be hubs (hubs), not known now (unknown).
+const NETWORK_KIND = {current: 'ok', cable: 'ok', newer: 'old', older: 'old', unversioned: 'old',
+                      no_cable: 'hubs', no_plugin: 'hubs', unknown: 'unknown', error: 'unknown'};
+// the order of the Network column: the hosts whose cables would be hubs first
+const NETWORK_ORDER = ['hubs', 'old', 'unknown', 'ok'];
+const PODMAN = 'podman';
+
+// the entries of a host, in the order of its Engines column; none for an unreachable host, an
+// agent or a portal older than the key
+function networkEntries(row) {
+  if (!row.reachable || !row.network || typeof row.network !== 'object' || Array.isArray(row.network)) {
+    return [];
+  }
+  const order = enginesOfRow(row);
+  const rank = (engine) => (order.includes(engine) ? order.indexOf(engine) : order.length);
+  return Object.keys(row.network)
+    .filter((engine) => row.network[engine] && NETWORK_KIND[row.network[engine].verdict])
+    .sort((a, b) => rank(a) - rank(b))
+    .map((engine) => ({...row.network[engine], engine}));
+}
+
+// what the cell says of an engine
+function networkState(entry) {
+  switch (entry.verdict) {
+    case 'current':
+    case 'newer':
+    case 'older':
+      return String(entry.version);
+    case 'unversioned':
+      return _('no version');
+    case 'no_cable':
+      return entry.engine === PODMAN ? _('no sre-cable') : _('no cable');
+    case 'no_plugin':
+      return _('no plugin');
+    case 'cable':
+      return 'sre-cable';
+    default:
+      return '?';
+  }
+}
+
+// the lines of the tooltip about an engine
+function networkLines(entry) {
+  const values = {engine: entry.engine, version: entry.version, expected: entry.expected, path: entry.path || ''};
+  const head = {
+    current: _('{engine}: network plugin {version}, the build the sre of the host installs'),
+    newer: _('{engine}: network plugin {version}, newer than the build {expected} the sre of the host installs'),
+    older: _('{engine}: network plugin {version}, older than the build {expected} the sre of the host installs'),
+    unversioned: _('{engine}: network plugin without version (a build of before the numbers), older than the build {expected} the sre of the host installs'),
+    no_cable: entry.engine === PODMAN ? _('{engine}: no cable program ({path}): the cables of a lab are hubs')
+      : _('{engine}: network plugin without the cable: the cables of a lab are hubs'),
+    no_plugin: _('{engine}: no network plugin of Kathara: the cables of a lab are hubs'),
+    cable: _('{engine}: cable program {path}'),
+    unknown: _('{engine}: not known until the virtual machine of the host runs'),
+    error: _('{engine}: the Docker daemon could not be read'),
+  }[entry.verdict];
+  const lines = [format(head, values)];
+  if (Array.isArray(entry.modes) && entry.modes.length) {
+    lines.push(format(_('modes: {modes}'), {modes: entry.modes.join(', ')}));
+  }
+  if (entry.reference) {
+    lines.push(format(_('installed from {reference}'), {reference: entry.reference}));
+  }
+  if (entry.enabled === false) {
+    lines.push(_('disabled: Kathara enables it at the first project'));
+  }
+  if (isNumber(entry.seen_at)) {
+    lines.push(format(_('seen in the virtual machine on {date}: it does not run now'),
+                      {date: new Date(entry.seen_at * 1000).toLocaleString()}));
+  }
+  if (entry.error) {
+    lines.push(entry.error);
+  }
+  return [lines[0], ...lines.slice(1).map((line) => `  ${line}`)];
+}
+
+function networkCell(row) {
+  const entries = networkEntries(row);
+  const pieces = [];
+  entries.forEach((entry, index) => {
+    if (index) {
+      pieces.push(', ');
+    }
+    pieces.push(el('span', {class: `net ${NETWORK_KIND[entry.verdict]}`, dataset: {engine: entry.engine}},
+                   format(_('{engine}: {state}'), {engine: entry.engine, state: networkState(entry)})));
+  });
+  return el('td', {class: 'network', title: entries.map(networkLines).flat().join('\n')}, ...pieces);
+}
+
+// the place of a host in the Network column: its worst engine (-1: nothing known)
+function networkRank(row) {
+  const ranks = networkEntries(row).map((entry) => NETWORK_ORDER.indexOf(NETWORK_KIND[entry.verdict]));
+  return ranks.length ? Math.min(...ranks) : -1;
+}
+
 // whether the host may ask for its own drain (sre set-drain there): told when it may, and when it
 // may not although its agent.toml allows it (forbidden from this page); nothing for a host that
 // is not reachable or whose agent does not know the local drains (null)
@@ -423,6 +526,7 @@ function sortValue(row, key) {
     case 'occupied_by': return (row.occupied_by || []).join(',');
     case 'engines': return enginesOfRow(row).join(',');
     case 'x11': return X11_ORDER.indexOf(x11Kind(row));     // -1: not known
+    case 'network': return networkRank(row);
     case 'priority': {      // the group, then the order: one number
       const priority = priorityOf(row);
       return priority.group * (2 * PRIORITY_LIMIT + 2) + priority.order;
@@ -1048,6 +1152,7 @@ function renderRow(row) {
     el('td', {}, row.sre_version || ''),
     enginesCell(row),
     x11Cell(row),
+    networkCell(row),
     el('td', {class: 'error', title: errorTitle(row)}, errorText(row)),
     el('td', {class: 'actions'}, ...actions(row)));
 }

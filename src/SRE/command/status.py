@@ -69,6 +69,22 @@ and the document of ``--json`` has ``docker_daemon``: ``{"socket": "/var/run/doc
 by design).  The set-up of the engine takes the account out of that group; this line tells a
 host on which it was not run since.
 
+One line per engine of the host that is set up tells what the cables of a lab need there
+(:func:`network_checks`, ``engine/network_plugin.py``): the network plugin of Kathara of the
+Docker daemon of kathara and of kathara-kvm (that of the virtual machine is asked on the socket
+of its relay for who observes: only while the machine runs, which it never starts), with its
+version against the one the scripts of this tree install, and the cable program of Podman::
+
+    network plugin (kathara): 3, the build of this sre (hub, switch, managed, cable)
+    network plugin (kathara-kvm): not known while the virtual machine does not run
+    network plugin (kathara): no version, older than the build of this sre (3): Install it with ...
+    network plugin (kathara): no cable (hub, switch, managed): the cables of a lab are hubs. Install it with ...
+    cable program (podman): /opt/sre/bin/sre-cable
+
+and the document of ``--json`` has ``network``: ``{engine: {"verdict": "current", "version": 3,
+"expected": 3, "modes": [...], "reference": "...", "enabled": true}}`` (``params.network_check_*``;
+``{"verdict": "cable", "path": ...}`` for Podman), ``null`` when the engine parameters are wrong.
+
 That question is the one thing the command does as root: ``sre.py`` lowers root for it instead
 of giving it up, :func:`action_status` raises it around :func:`docker_reach` alone and gives
 it up for good before anything is read in the directories of the account.
@@ -81,7 +97,7 @@ import time
 from typing import NamedTuple
 
 from .. import local_drain, params
-from ..engine import EngineError, engine_name_of_project, missing_on_this_host
+from ..engine import EngineError, engine_name_of_project, missing_on_this_host, network_plugin
 from ..origin import read_origin
 from ..procscan import command_lines, processes_by_groups, processes_with_group, runs_script
 from ..utils import user_not_allowed
@@ -289,6 +305,61 @@ def docker_reach(proc: str = '/proc', login_groups=None, opens=None) -> dict | N
 _SHOWN_PIDS = 8
 
 
+def network_checks() -> dict | None:
+    """What the cables of a lab need with each engine of the host that is set up
+    (``engine/network_plugin.py``): the network plugin of Kathara of the daemon of the host
+    (kathara) and of the virtual machine (kathara-kvm: on the socket of its relay for who
+    observes, while it runs; never started for it), the cable program of Podman.  Asked as root:
+    those sockets are root's and the account's of the machine.  ``None`` when the parameters
+    name no engine."""
+    try:
+        names = params.host_allowed_engines()
+    except ValueError:
+        return None
+    entries = {}
+    for name in names:
+        if missing_on_this_host(name):
+            continue
+        if name == params.container_engine_kathara:
+            entries[name] = network_plugin.docker_entry(params.docker_socket_path)
+        elif name == params.container_engine_kathara_kvm:
+            entries[name] = (network_plugin.docker_entry(params.kvm_observe_socket)
+                             if os.path.exists(params.kvm_observe_socket) else network_plugin.unknown_entry())
+        elif name == params.container_engine_podman:
+            entries[name] = network_plugin.cable_entry()
+    return entries
+
+
+def network_line(engine: str, entry: dict) -> str:
+    """The line of an *engine* for its entry of :func:`network_checks`."""
+    verdict = entry.get(params.network_check_verdict_keyword)
+    if engine == params.container_engine_podman:
+        path = entry.get(params.network_check_path_keyword) or params.cable_program
+        if verdict == params.network_check_cable:
+            return f"cable program ({engine}): {path}"
+        return f"cable program ({engine}): missing ({path}): the cables of a lab are hubs; {params.cable_hint}"
+    head = f"network plugin ({engine})"
+    hint = params.network_plugin_hint if engine == params.container_engine_kathara \
+        else f"{params.kvm_setup_hint[:1].upper()}{params.kvm_setup_hint[1:]}."
+    if verdict == params.network_check_unknown:
+        return f"{head}: not known while the virtual machine does not run"
+    if verdict == params.network_check_error:
+        return f"{head}: not read ({entry.get(params.network_check_error_keyword) or '?'})"
+    if verdict == params.network_check_no_plugin:
+        return f"{head}: none: the cables of a lab are hubs, and a lab with switches is refused. {hint}"
+    version = entry.get(params.network_check_version_keyword)
+    expected = entry.get(params.network_check_expected_keyword)
+    modes = ', '.join(entry.get(params.network_check_modes_keyword) or ())
+    shown = 'no version' if version is None else str(version)
+    if verdict == params.network_check_no_cable:
+        return f"{head}: no cable ({modes}): the cables of a lab are hubs. {hint}"
+    if verdict == params.network_check_current:
+        return f"{head}: {shown}, the build of this sre ({modes})"
+    if verdict == params.network_check_newer:
+        return f"{head}: {shown}, newer than the build of this sre ({expected}) ({modes})"
+    return f"{head}: {shown}, older than the build of this sre ({expected}): {hint}"
+
+
 def docker_line(reach: dict) -> str:
     """The ``Docker daemon:`` line for the *reach* of :func:`docker_reach`."""
     user = params.sre_user
@@ -324,11 +395,13 @@ def docker_line(reach: dict) -> str:
 
 def status_lines(pids: list[int] | None, configured: bool, rows: list[tuple[str, str, str, str]],
                  drain: dict | None = None, docker: dict | None = None,
-                 engines: HostEngines | None = None) -> list[str]:
+                 engines: HostEngines | None = None, network: dict | None = None) -> list[str]:
     """*drain*: ``local_drain.summary()``, ``None`` when the agent of the host says nothing about
     the local drains (no line then).  *docker*: :func:`docker_reach`, ``None`` on a host where
-    it tells nothing (no line then).  *engines*: :func:`host_engines` (no line without it)."""
+    it tells nothing (no line then).  *engines*: :func:`host_engines` (no line without it).
+    *network*: :func:`network_checks` (one line per engine it tells)."""
     lines = [f"sre {params.sre_version}", *([engines_line(engines)] if engines is not None else []),
+             *(network_line(engine, entry) for engine, entry in (network or {}).items()),
              agent_line(pids, configured),
              *([local_drain_line(drain)] if drain is not None else []),
              *([docker_line(docker)] if docker is not None else []),
@@ -342,7 +415,7 @@ def status_lines(pids: list[int] | None, configured: bool, rows: list[tuple[str,
 
 def status_dict(pids: list[int] | None, configured: bool, rows: list[tuple[str, str, str, str]],
                 drain: dict | None = None, docker: dict | None = None,
-                engines: HostEngines | None = None) -> dict:
+                engines: HostEngines | None = None, network: dict | None = None) -> dict:
     """The document of ``sre status --json``: the inputs of :func:`status_lines`, without the
     display placeholders (``None`` for an unknown origin, without ``/proc``, for the local
     drain of a host whose agent says nothing about it, for the Docker daemon of a host the
@@ -354,6 +427,7 @@ def status_dict(pids: list[int] | None, configured: bool, rows: list[tuple[str, 
         params.status_engines_keyword: list(engines.names) if known else None,
         params.status_default_engine_keyword: engines.names[0] if known else None,
         params.status_engines_not_set_up_keyword: dict(engines.missing) if known else None,
+        params.status_network_keyword: network,
         params.status_agent_keyword: {
             params.status_agent_running_keyword: None if pids is None else bool(pids),
             params.status_agent_pids_keyword: pids,
@@ -380,11 +454,13 @@ def action_status(as_json: bool = False):
     gain_privileges()
     try:
         docker = docker_reach()
+        # the sockets of the Docker daemons are root's (and the account's of the virtual machine)
+        network = network_checks()
     finally:
         drop_privileges_permanently()
     pids, configured, rows = agent_pids(), os.path.exists(params.agent_config_file), project_rows()
     drain, engines = local_drain.summary(), host_engines()
     if as_json:
-        print(json.dumps(status_dict(pids, configured, rows, drain, docker, engines), ensure_ascii=False))
+        print(json.dumps(status_dict(pids, configured, rows, drain, docker, engines, network), ensure_ascii=False))
     else:
-        print('\n'.join(status_lines(pids, configured, rows, drain, docker, engines)))
+        print('\n'.join(status_lines(pids, configured, rows, drain, docker, engines, network)))

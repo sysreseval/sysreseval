@@ -424,6 +424,50 @@ class TestLocalDrain:
         assert self.fields(HostStatus()) == (False, None, None, None)      # unreachable
 
 
+class TestTheCablesOfAHost:
+    """What the cables of a lab need on a host, per engine, told by the status of its agent: the
+    Network column of the Pool page, `sre-web-tool list`."""
+
+    def test_status_is_kept(self):
+        from sreweb.portal.pool import status_from_json
+        network = {'kathara': {'verdict': 'current', 'version': 3, 'expected': 3, 'enabled': True,
+                               'modes': ['hub', 'switch', 'managed', 'cable'],
+                               'reference': 'docker.io/sysreseval/katharanp_vde@sha256:' + 'c8' * 32},
+                   'kathara-kvm': {'verdict': 'unversioned', 'version': None, 'expected': 3, 'modes': ['hub', 'cable'],
+                                   'reference': 'x', 'enabled': False, 'seen_at': 1_800_000_000.5},
+                   'podman': {'verdict': 'no_cable', 'path': '/opt/sre/bin/sre-cable'}}
+        assert status_from_json(up(network=network)).network == network
+        assert status_from_json(up(network={})).network == {}
+
+    def test_an_agent_older_than_the_key_tells_nothing(self):
+        from sreweb.portal.pool import status_from_json
+        assert status_from_json(up()).network is None and HostStatus().network is None
+        for odd in ('x', [], 3, None, True):
+            assert status_from_json(up(network=odd)).network is None, odd
+
+    def test_what_is_not_an_entry_is_dropped(self):
+        from sreweb.portal.pool import network_fields, MAX_STATUS_TEXT, MAX_NETWORK_MODES
+        assert network_fields({'lxc': {'verdict': 'current'}, 'kathara': {'verdict': 'fine'}, 'podman': 'cable',
+                               'kathara-kvm': {}}) == {}
+        odd = network_fields({'kathara': {
+            'verdict': 'older', 'version': '2', 'expected': True, 'modes': ['hub', 'Cable', 3, 'a b', 'x' * 40, 'hub',
+                                                                          'cable', *[f'm{i}' for i in range(10)]],
+            'reference': 'r' * 1000, 'error': 7, 'path': ['x'], 'enabled': 1, 'seen_at': float('nan'),
+            'other': 'kept?'}})['kathara']
+        assert odd == {'verdict': 'older', 'version': None, 'expected': None,
+                       'modes': ['hub', 'cable', *[f'm{i}' for i in range(MAX_NETWORK_MODES - 2)]],
+                       'reference': 'r' * MAX_STATUS_TEXT}
+        for version in (-1, 10 ** 10, 2.5, False):
+            assert network_fields({'kathara': {'verdict': 'older', 'version': version}})['kathara']['version'] is None
+        assert network_fields({'kathara': {'verdict': 'older', 'version': 0}})['kathara']['version'] == 0
+
+    def test_the_order_of_the_engines(self):
+        from sreweb.portal.pool import network_fields
+        entry = {'verdict': 'cable'}
+        assert list(network_fields({'podman': entry, 'kathara-kvm': entry, 'kathara': entry})) == [
+            'kathara', 'podman', 'kathara-kvm']
+
+
 class TestVirtualDesktops:
     """Whether the virtual X desktops run on a host, told by the status of its agent: the X11
     column of the Pool page."""
