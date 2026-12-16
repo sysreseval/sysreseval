@@ -639,11 +639,13 @@ table.grid.pool td.state.draining { background-color: var(--debug-bg); }
 table.grid.pool td.state.off { background-color: var(--fail-bg); }   /* a host that does not answer: red, the grey is for a disabled one */
 table.grid.pool td.state.disabled { background-color: var(--bar-bg); color: var(--muted); }
 /* the X11 cell: the virtual desktops run (green), the agent.toml of the host asks for them and
-   they cannot run (red: the reason is the tooltip), or it does not ask for them (muted) */
-table.grid.pool td.x11 { white-space: nowrap; }
+   they cannot run (red: the reason is the tooltip), or it does not ask for them (muted).  Its
+   classes yes / no are also those of the cells of the Machines tab (green / red, centred, above):
+   these rules say the whole look of the cell, so that nothing of those shows through */
+table.grid.pool td.x11 { white-space: nowrap; text-align: left; }
 table.grid.pool td.x11.yes { background-color: var(--ok-bg); }
 table.grid.pool td.x11.unusable { background-color: var(--fail-bg); }
-table.grid.pool td.x11.no { color: var(--muted); }
+table.grid.pool td.x11.no { background-color: transparent; color: var(--muted); }
 /* the Network cell: one piece per engine of the host, the build of the network plugin of Kathara
    the sre of the host installs or the cable program of Podman there (green), another build that
    has the cable (orange), the cables of a lab would be hubs (red), not known now (muted) */

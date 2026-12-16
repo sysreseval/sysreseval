@@ -754,6 +754,17 @@ X11 = f"({ROW} ? {ROW}.querySelector('td.x11').textContent : null)"
 X11_TITLE = f"{ROW}.querySelector('td.x11').title"
 X11_CLASS = f"{ROW}.querySelector('td.x11').className"
 X11_HEADER = "document.querySelector('#pool thead th[data-sort=\"x11\"]').textContent"
+# how the X11 cell looks: [its background among the colours of the sheet, its alignment, whether its text
+# is muted]; the X11 classes are also the yes / no of the Machines tab (green / red, centred), which must
+# not show through
+X11_LOOK = (f"(() => {{ const td = {ROW}.querySelector('td.x11'), probe = document.createElement('span'); "
+            "document.body.append(probe); "
+            "const colour = (name) => { probe.style.backgroundColor = `var(${name})`; "
+            "return getComputedStyle(probe).backgroundColor; }; "
+            "const known = {[colour('--ok-bg')]: 'ok', [colour('--fail-bg')]: 'fail', 'rgba(0, 0, 0, 0)': 'none'}; "
+            "probe.style.color = 'var(--muted)'; const muted = getComputedStyle(probe).color; probe.remove(); "
+            "const style = getComputedStyle(td); "
+            "return [known[style.backgroundColor] || style.backgroundColor, style.textAlign, style.color === muted]; })()")
 NO_SUCH_USER = 'no-such-user-sre-test'
 
 
@@ -796,6 +807,7 @@ class TestX11:
                 await page.wait_for(f"{X11} === 'no'", what="the X11 cell of a host without desktops")
                 assert await page.evaluate(X11_HEADER) == 'X11'
                 assert await page.evaluate(X11_CLASS) == 'x11 no'
+                assert await page.evaluate(X11_LOOK) == ['none', 'left', True]      # muted, not red
                 assert await page.evaluate(X11_TITLE) == 'virtual desktops disabled in the agent.toml of the host'
                 assert await page.evaluate(f"[{FLAGS}, {ERROR}, {ERROR_TITLE}]") == ['', '', '']
                 row = h.portal.pool.summary()[0]
@@ -822,6 +834,7 @@ class TestX11:
                 reason = f'display.user {NO_SUCH_USER} does not exist'
                 assert h.portal.pool.status['a01'].display_error == reason
                 assert await page.evaluate(X11_CLASS) == 'x11 unusable'
+                assert await page.evaluate(X11_LOOK) == ['fail', 'left', False]
                 assert await page.evaluate(X11_TITLE) == \
                     f'{reason}\nchecked when the agent started: restart it once fixed'
                 saves = 'saves: ' + h.portal.pool.status['a01'].saves_error
@@ -842,6 +855,7 @@ class TestX11:
                 page = await browser.page(f'{url}/pool')
                 await page.wait_for(f"{X11} === 'yes'", what="the X11 cell of a host with desktops")
                 assert await page.evaluate(X11_CLASS) == 'x11 yes'
+                assert await page.evaluate(X11_LOOK) == ['ok', 'left', False]
                 assert await page.evaluate(X11_TITLE) == 'virtual desktops running: 0'
                 assert await page.evaluate(f"[{FLAGS}, {ERROR}]") == ['', '']
                 assert page.errors == []
