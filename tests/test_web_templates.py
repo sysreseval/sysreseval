@@ -3251,6 +3251,38 @@ class TestJavaScript:
         focus = (JS / 'focus.js').read_text(encoding='utf-8')
         assert "const VIEW_KEYS = ['tab', 'terminal', 'question'];" in focus     # no geometry in a focus
 
+    def test_the_active_terminal_is_marked(self):
+        """The sub-tab shown is tinted with an accent line (the white of before on an almost
+        white bar was hard to find), and the window of the terminal last gone to is marked
+        active: a sub-tab or a window chosen, a press or the keyboard focus in a terminal; a
+        spectator's mark follows the presenter's view, never its own clicks.  The browser side
+        is in tests/test_web_terminal_browser.py."""
+        css = (STATIC / 'css' / 'sre.css').read_text(encoding='utf-8')
+        selected = re.search(r'\.terminal-tabs \[role="tab"\]\[aria-selected="true"\]\s*\{([^{}]*)\}', css).group(1)
+        for declaration in ('background: var(--selected-bg);', 'border-color: var(--accent);',
+                            'box-shadow: inset 0 -3px 0 var(--accent);', 'font-weight: bold;'):
+            assert declaration in selected, declaration
+        window = re.search(r'\.terminal-window\.active\s*\{([^{}]*)\}', css).group(1)
+        assert 'border-color: var(--accent);' in window
+        title = re.search(r'\.terminal-window\.active > \.terminal-window-title\s*\{([^{}]*)\}', css).group(1)
+        assert 'background: var(--selected-bg);' in title and 'var(--accent)' in title
+        windows = (JS / 'terminal_windows.js').read_text(encoding='utf-8')
+        set_active = windows[windows.index('setActive(on) {'):]
+        assert "win.classList.toggle('active', Boolean(on));" in set_active[:set_active.index('},')]
+        terminals = (JS / 'tabs' / 'terminals.js').read_text(encoding='utf-8')
+        focused = terminals[terminals.index('function focused(entry) {'):terminals.index('function markActive() {')]
+        assert focused.index('lastFocused = entry.id;') < focused.index('markActive();') < focused.index('notify();')
+        mark = terminals[terminals.index('function markActive() {'):terminals.index('function remoteOf(')]
+        assert 'entry.win.setActive(entry.id === lastFocused);' in mark
+        open_new = terminals[terminals.index('function openNew('):terminals.index('function join(')]
+        activate = open_new[open_new.index('const activate = () => {'):open_new.index("box.addEventListener('focusin', activate);")]
+        assert 'if (!spectator && lastFocused !== entry.id) {' in activate
+        assert "box.addEventListener('pointerdown', activate);" in activate
+        undock = terminals[terminals.index('function undock('):terminals.index('function dock(')]
+        assert 'onFocus: spectator ? null : () => focused(entry),' in undock
+        set_view = terminals[terminals.index('function setView('):terminals.index('function focusTarget()')]
+        assert 'lastFocused = null;' in set_view and 'markActive();' in set_view
+
     def test_terminals_survive_the_page(self):
         """A terminal session is kept by the agent after its last browser left: the × of a sub-tab
         or a window sends the close frame (the session ends at once), the plain close of a page

@@ -9,6 +9,7 @@ dragged by its title bar, docked into the Terminals tab and popped out again wit
 page, read-only, at the same relative place, and follow a drag."""
 import asyncio
 import contextlib
+import json
 import time
 from pathlib import Path
 from urllib.parse import quote
@@ -83,6 +84,42 @@ def point_in(selector: str) -> str:
 OPEN_SUBTAB = ("(() => { const s = document.querySelector('select.new-terminal:not(.new-window)'); "
                "const o = [...s.options].find((o) => o.value && !o.disabled); s.value = o.value; "
                "s.dispatchEvent(new Event('change')); return true; })()")
+# every terminal of the page connected (a terminal takes the keyboard focus when its socket opens)
+ALL_CONNECTED = ("[...document.querySelectorAll('.terminal-box .status span')]"
+                 ".every((s) => s.textContent === 'Connected.')")
+# the first open device of the "New window…" select (a floating window)
+OPEN_WINDOW = ("(() => { const s = document.querySelector('select.new-terminal.new-window'); "
+               "const o = [...s.options].find((o) => o.value && !o.disabled); s.value = o.value; "
+               "s.dispatchEvent(new Event('change')); return true; })()")
+# the marks of the active terminal: each sub-tab (title, selected, background, line, border) and
+# each window (title, active, background of its title bar, border), with the colours of the
+# variables of the sheet as the page computes them, and whether the keyboard focus is in the
+# docked terminal shown
+MARKS = """(() => { const probe = (name, property) => { const e = document.createElement('div');
+    e.style.setProperty(property, `var(${name})`); document.body.append(e);
+    const value = getComputedStyle(e).getPropertyValue(property); e.remove(); return value; };
+  const shown = document.querySelector('.terminal-host .terminal-box:not([hidden])');
+  return {selectedBg: probe('--selected-bg', 'background-color'), accent: probe('--accent', 'color'),
+    hostFocused: !!(shown && shown.contains(document.activeElement)),
+    tabs: [...document.querySelectorAll('.terminal-tabs [role=tab]')].map((b) => { const s = getComputedStyle(b);
+      return {title: b.firstChild.textContent, selected: b.getAttribute('aria-selected') === 'true',
+              bg: s.backgroundColor, shadow: s.boxShadow, border: s.borderTopColor}; }),
+    windows: [...document.querySelectorAll('.terminal-window')].map((w) => ({
+      title: w.querySelector('.terminal-window-title .title').textContent, active: w.classList.contains('active'),
+      bar: getComputedStyle(w.querySelector('.terminal-window-title')).backgroundColor,
+      border: getComputedStyle(w).borderTopColor}))}; })()"""
+# a point of the title bar of the first window, left of its title (a window opened after it in
+# the cascade starts 28 px to the right)
+TITLE_POINT = """(() => { const r = document.querySelector('.terminal-window .terminal-window-title').getBoundingClientRect();
+  return {x: r.left + 14, y: r.top + r.height / 2}; })()"""
+
+
+def active_windows_are(*titles: str) -> str:
+    """Whether the windows marked active are those of *titles* (none: no window marked)."""
+    return (f"JSON.stringify([...document.querySelectorAll('.terminal-window.active .terminal-window-title .title')]"
+            f".map((e) => e.textContent)) === {json.dumps(json.dumps(list(titles), separators=(',', ':')))}")
+
+
 # the titles of the windows and of the sub-tabs
 TITLES = ("({windows: [...document.querySelectorAll('.terminal-window .terminal-window-title .title')].map((e) => e.textContent), "
           "tabs: [...document.querySelectorAll('.terminal-tabs [role=tab]')].map((b) => b.firstChild.textContent)})")
@@ -94,7 +131,15 @@ SPECTATOR_WINDOW = """(() => { const f = document.querySelector('#presentation-o
   return {x: (r.left - a.left) / a.width, y: (r.top - a.top) / a.height, w: r.width / a.width, h: r.height / a.height,
           status: (w.querySelector('.status span') || {textContent: ''}).textContent,
           buttons: w.querySelectorAll('.terminal-window-title button').length, windows: d.querySelectorAll('.terminal-window').length,
-          subtabs: d.querySelectorAll('.terminal-tabs [role=tab]').length}; })()"""
+          subtabs: d.querySelectorAll('.terminal-tabs [role=tab]').length, active: w.classList.contains('active')}; })()"""
+# a point of the spectator's docked terminal where a click reaches it (the iframe covers the
+# whole page: its coordinates are those of the page)
+SPECTATOR_HOST_POINT = """(() => { const f = document.querySelector('#presentation-overlay iframe');
+  const d = f && f.contentDocument; const e = d && d.querySelector('.terminal-host .terminal-box:not([hidden]) .xterm-screen');
+  if (!e) { return null; } const r = e.getBoundingClientRect(), k = 12;
+  for (const [x, y] of [[r.right - k, r.top + k], [r.right - k, r.bottom - k], [r.left + r.width / 2, r.top + r.height / 2],
+                        [r.left + k, r.bottom - k], [r.left + k, r.top + k]]) {
+    const at = d.elementFromPoint(x, y); if (at && e.contains(at)) { return {x, y}; } } return null; })()"""
 
 
 @contextlib.asynccontextmanager
@@ -172,6 +217,12 @@ async def type_command(page, screen_selector: str, text_expression: str, command
         await page.wait_for(f"({text_expression}).includes({output!r})", timeout=SHELL_WAIT, what=f"the output {output!r}")
     except AssertionError as e:
         raise AssertionError(f"{e}; the terminals: {await page.evaluate(TERMINALS)}") from None
+
+
+async def press(page, selector: str):
+    """A mouse press and release on a visible point of the element at *selector*."""
+    at = await page.wait_for(point_in(selector), what=f"a visible point of {selector}")
+    await page.click_at(at['x'], at['y'])
 
 
 async def until(check, timeout: float, what: str):
@@ -322,6 +373,78 @@ class TestFloatingTerminals:
                 no_errors(page)
         run(scenario())
 
+    def test_the_active_terminal_is_marked(self, tmp_path):
+        """The sub-tab shown is tinted with an accent line (the white of before on an almost white
+        bar was hard to find), and the window of the terminal last gone to is marked active: a
+        window opened, pressed or popped out.  A press in the docked terminal leaves no window
+        marked, also after a window was dragged by its title bar: the drag keeps the keyboard
+        focus in the docked terminal, so the press there gives no focusin.  A terminal takes the
+        keyboard focus when its socket opens (terminal.js), so the test presses nothing before
+        every terminal is connected."""
+        async def scenario():
+            async with browsing(tmp_path, ALICE) as (h, browser, urls):
+                rln = await T.start_project(h, ALICE)
+                page = await project_page(browser, urls['alice'], rln)
+                await page.click('#tabbar [data-tab="terminals"]')       # the first terminal opens by itself
+                await page.wait_for(f'{SUBTABS} === 1', what="one sub-tab")
+                await page.evaluate(OPEN_SUBTAB)
+                await page.wait_for(f'{SUBTABS} === 2', what="two sub-tabs")
+                marks = await page.evaluate(MARKS)
+                first, second = marks['tabs']
+                assert second['selected'] and not first['selected'], marks
+                assert second['bg'] == marks['selectedBg'] != first['bg'], marks
+                assert marks['accent'] in second['shadow'] and marks['accent'] not in first['shadow'], marks
+                assert second['border'] == marks['accent'] != first['border'], marks
+                # the other sub-tab chosen: the marks follow
+                await page.click('.terminal-tabs [role=tab]')
+                marks = await page.evaluate(MARKS)
+                first, second = marks['tabs']
+                assert first['selected'] and first['bg'] == marks['selectedBg'] and marks['accent'] in first['shadow'], marks
+                assert not second['selected'] and second['bg'] != marks['selectedBg'], marks
+                # two windows: the one opened last is the active one (each waited for until its
+                # socket is open: a terminal takes the keyboard focus then, and with it the mark)
+                for n in (1, 2):
+                    await page.evaluate(OPEN_WINDOW)
+                    await page.wait_for(f'{WINDOWS} === {n} && {ALL_CONNECTED}', timeout=SHELL_WAIT,
+                                        what=f"{n} window(s), every terminal connected")
+                marks = await page.evaluate(MARKS)
+                one, two = marks['windows']
+                assert not one['active'] and two['active'], marks
+                assert two['bar'] == marks['selectedBg'] != one['bar'], marks
+                assert two['border'] == marks['accent'] != one['border'], marks
+                # a press in the first window (the second covers its lower right part)
+                await press(page, '.terminal-window .xterm-screen')
+                await page.wait_for(active_windows_are(one['title']), what=f"the window {one['title']} active")
+                # a press in the docked terminal: no window marked
+                await press(page, '.terminal-host .terminal-box:not([hidden]) .xterm-screen')
+                await page.wait_for(active_windows_are(), what="no window active")
+                await page.wait_for(f'({MARKS}).hostFocused', what="the keyboard focus in the docked terminal")
+                # the first window dragged by its title bar (left of the second window): active,
+                # while the keyboard focus stays in the docked terminal
+                at = await page.evaluate(TITLE_POINT)
+                await page.drag(at['x'], at['y'], at['x'] + 300, at['y'] + 150)
+                marks = await page.evaluate(MARKS)
+                assert [w['title'] for w in marks['windows'] if w['active']] == [one['title']], marks
+                assert marks['hostFocused'], marks
+                # a press in the docked terminal again: no window marked, with no focusin
+                await press(page, '.terminal-host .terminal-box:not([hidden]) .xterm-screen')
+                await page.wait_for(active_windows_are(), what="no window active after the drag")
+                # the second window docked, then popped out again: the mark follows it
+                await press(page, '.terminal-window:last-of-type .xterm-screen')
+                await page.wait_for(active_windows_are(two['title']), what=f"the window {two['title']} active")
+                await page.evaluate(f"[...document.querySelectorAll('.terminal-window')].find((w) => "
+                                    f"w.querySelector('.terminal-window-title .title').textContent === {two['title']!r})"
+                                    f".querySelector('button.dock').click()")
+                await page.wait_for(f'{WINDOWS} === 1 && {SUBTABS} === 3', what="the window docked")
+                marks = await page.evaluate(MARKS)
+                assert [t['title'] for t in marks['tabs'] if t['selected']] == [two['title']], marks
+                assert not any(w['active'] for w in marks['windows']), marks
+                await page.click('.terminal-tabs [role=tab][aria-selected="true"] .popout')
+                await page.wait_for(f'{WINDOWS} === 2 && {SUBTABS} === 2', what="the sub-tab popped out")
+                await page.wait_for(active_windows_are(two['title']), what=f"the window {two['title']} active again")
+                no_errors(page)
+        run(scenario())
+
     def test_presenter_windows_float_on_the_spectator_page(self, tmp_path):
         async def scenario():
             async with browsing(tmp_path, PROF, ALICE) as (h, browser, urls):
@@ -361,6 +484,37 @@ class TestFloatingTerminals:
                     seen = await alice.evaluate(SPECTATOR_WINDOW)
                     return seen if seen and abs(seen['x'] - target['x']) <= 0.02 and abs(seen['y'] - target['y']) <= 0.02 else None
                 await until(followed, 10.0, "the spectator's window following the drag")
+                # the mark of the active terminal follows the presenter: the window, marked on
+                # both pages
+                async def spectator_marked(expected: bool, what: str):
+                    async def check():
+                        seen = await alice.evaluate(SPECTATOR_WINDOW)
+                        return bool(seen) and seen['active'] is expected
+                    await until(check, 10.0, what)
+                assert (await prof.evaluate(MARKS))['windows'][0]['active']
+                await spectator_marked(True, "the spectator's window marked")
+                # the presenter opens a docked terminal in the Terminals tab (nothing opens by
+                # itself while a window exists): the active one, so no window marked on either page
+                await prof.click('#tabbar [data-tab="terminals"]')
+                await prof.evaluate(OPEN_SUBTAB)
+                await prof.wait_for(f'{SUBTABS} === 1 && {ALL_CONNECTED}', timeout=SHELL_WAIT, what="the presenter's sub-tab")
+                await prof.wait_for(active_windows_are(), what="no window of the presenter marked")
+                await spectator_marked(False, "the spectator's window no longer marked")
+                # a press in the presenter's window marks it again on both pages
+                await press(prof, '.terminal-window .xterm-screen')
+                await prof.wait_for(f"{active_windows_are('m1')}", what="the presenter's window marked")
+                await spectator_marked(True, "the spectator's window marked again")
+                # the spectator's own press in its docked terminal moves nothing: its mark is the
+                # presenter's
+                at = await until(lambda: alice.evaluate(SPECTATOR_HOST_POINT), SHELL_WAIT,
+                                 "a visible point of the spectator's docked terminal")
+                await alice.click_at(at['x'], at['y'])
+                await asyncio.sleep(0.5)
+                assert (await alice.evaluate(SPECTATOR_WINDOW))['active'] is True
+                # a press in the presenter's docked terminal: no window marked on either page
+                await press(prof, '.terminal-host .terminal-box:not([hidden]) .xterm-screen')
+                await prof.wait_for(active_windows_are(), what="no window of the presenter marked after the press")
+                await spectator_marked(False, "the spectator's window no longer marked after the press")
                 no_errors(prof)
                 no_errors(alice)
         run(scenario())

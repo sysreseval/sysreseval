@@ -9,7 +9,10 @@
 // WebSocket of its device (terminal.js).  A device closed to the students is disabled (orange; a
 // debug project opens it all the same, as `sre connect` lets a debug project in), a hidden
 // machine of a debug project is red, like the Qt view.  The font size and colour scheme controls
-// are on the right and apply to every terminal, docked or floating.
+// are on the right and apply to every terminal, docked or floating.  The sub-tab shown is tinted
+// with an accent line (sre.css), and the window of the terminal last gone to (lastFocused: a
+// sub-tab or a window chosen, a press or the keyboard focus in a terminal) is marked `active`
+// (markActive()); a spectator's mark follows the presenter's view, never its own clicks.
 //
 // A terminal is a session shared by its viewers: the live sessions of the project the user does
 // not have on this page are listed under the bar with a Join button (the same shell, everybody
@@ -334,7 +337,18 @@ export function createTerminalsTab(ctx) {
   // the target of a focus
   function focused(entry) {
     lastFocused = entry.id;
+    markActive();
     notify();
+  }
+
+  // the window of the terminal last gone to marked active, the others not (a docked terminal
+  // has the mark of its sub-tab, aria-selected, while it is the one shown)
+  function markActive() {
+    for (const entry of sessions.values()) {
+      if (entry.win) {
+        entry.win.setActive(entry.id === lastFocused);
+      }
+    }
   }
 
   function remoteOf(entry) {
@@ -453,6 +467,17 @@ export function createTerminalsTab(ctx) {
     host.append(box);
     const entry = {id, device: name, title: title || titleFor(name), box, session: null, tab: null, badge: null,
                    remoteId: joinId, private: priv, mode: 'tab', win: null, known: null};
+    // a press or the keyboard focus in the terminal makes it the active one, docked or in a
+    // window: the press too, since a window dragged by its title bar leaves the keyboard focus
+    // where it was (the next press in that terminal gives no focusin); a spectator's mark
+    // follows the presenter's view only
+    const activate = () => {
+      if (!spectator && lastFocused !== entry.id) {
+        focused(entry);
+      }
+    };
+    box.addEventListener('pointerdown', activate);
+    box.addEventListener('focusin', activate);
     if (priv) {
       entry.title = format(_('{title} (private)'), {title: entry.title});
     }
@@ -558,7 +583,7 @@ export function createTerminalsTab(ctx) {
       fontSize: settings.get('terminal_font_size'),
       onDock: () => dock(id),
       onClose: () => closeSession(id),
-      onFocus: () => focused(entry),
+      onFocus: spectator ? null : () => focused(entry),   // a spectator's mark follows the presenter
     });
     updateBadge(entry);
     if (current === id) {
@@ -651,6 +676,11 @@ export function createTerminalsTab(ctx) {
     const active = view && view.active ? byRemote.get(view.active) : null;
     if (active) {
       select(active.id);
+    } else {
+      // the presenter's active terminal is none this page has (or none at all): no window
+      // marked, whatever window the view opened last
+      lastFocused = null;
+      markActive();
     }
   }
 

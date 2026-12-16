@@ -820,7 +820,14 @@ dialog.group-edit input[type="text"], dialog.group-edit textarea { display: bloc
   background: var(--terminal-tab-bg);
   cursor: pointer;
 }
-.terminal-tabs [role="tab"][aria-selected="true"] { background: var(--pane-bg); font-weight: bold; }
+/* the sub-tab shown in the host: tinted, with an accent border and a line under it (the white of
+   before on an almost white bar was hard to find) */
+.terminal-tabs [role="tab"][aria-selected="true"] {
+  background: var(--selected-bg);
+  border-color: var(--accent);
+  box-shadow: inset 0 -3px 0 var(--accent);
+  font-weight: bold;
+}
 .terminal-tabs [role="tab"]:disabled { cursor: default; }
 .terminal-tabs [role="tab"] .close { margin-left: 8px; color: var(--icon-muted); font-weight: normal; }
 .terminal-tabs [role="tab"] .close:hover { color: var(--danger); }
@@ -894,6 +901,10 @@ option.closed-device { color: var(--closed-color); }
 .terminal-window-title .viewers { font-size: 11px; color: var(--muted); font-weight: normal; }
 .terminal-window-title button { padding: 0 6px; line-height: 1.3; font-weight: normal; }
 .terminal-window > .terminal-box { position: relative; inset: auto; flex: 1; min-height: 0; }
+/* the window of the terminal last gone to (tabs/terminals.js markActive()), marked as the
+   selected sub-tab is */
+.terminal-window.active { border-color: var(--accent); box-shadow: 0 0 0 1px var(--accent), 0 4px 16px var(--shadow-strong); }
+.terminal-window.active > .terminal-window-title { background: var(--selected-bg); box-shadow: inset 0 -3px 0 var(--accent); }
 .terminal-tabs [role="tab"] .popout { margin-left: 8px; color: var(--icon-muted); font-weight: normal; }
 .terminal-tabs [role="tab"] .popout:hover { color: var(--accent); }
 

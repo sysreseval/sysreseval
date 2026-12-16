@@ -2648,7 +2648,10 @@ whose owner has not acted for a time (*Closing the projects nobody uses* above).
   device (the machines open to the students and the managed switches) as a sub-tab or in a
   window, the ⧉ of a sub-tab moves its terminal into a window and the dock button of a window
   brings it back as a sub-tab (the same shell goes on), the × of a sub-tab or of a window closes
-  it, `terminals_per_device` caps them; the Log tab appears for debug projects, and the Data
+  it, `terminals_per_device` caps them; the sub-tab shown is tinted with a line of the accent
+  colour under it, and the window of the terminal last used (chosen, clicked or typed in) has a
+  border and a title bar of the same colours (the spectators of a presentation see the
+  presenter's); the Log tab appears for debug projects, and the Data
   tab for an instructor on one. *Export
   Schema to PDF* downloads the drawing of the Schema tab with its current options (never the
   hidden machines), rendered by the agent as the GUI's File → Export Schema to PDF does, unless

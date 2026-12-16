@@ -252,6 +252,10 @@ export function createTerminalWindows({readonly = false, onChange = null} = {}) 
         viewers.textContent = text || '';
         viewers.title = tooltip || '';
       },
+      // the window of the active terminal (tabs/terminals.js): its border and title bar marked
+      setActive(on) {
+        win.classList.toggle('active', Boolean(on));
+      },
       // the geometry as the presenter publishes it
       fractions() {
         return toFractions(current(), area());
