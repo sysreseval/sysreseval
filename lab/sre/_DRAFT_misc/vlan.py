@@ -326,7 +326,7 @@ sert de **passerelle par défaut** aux machines du VLAN. C'est le routeur *on a 
 ```
 ip link add link eth1 name eth1.111 type vlan id 111 ; ip address add 192.168.11.254/24 dev eth1.111 ; ip link set eth1.111 up
 ip link add link eth1 name eth1.222 type vlan id 222 ; ip address add 192.168.22.254/24 dev eth1.222 ; ip link set eth1.222 up
-sysctl -w net.ipv4.ip_forward=1          # activer le routage (volatile ; /etc/sysctl.conf pour le rendre persistant)
+sysctl -w net.ipv4.ip_forward=1          # activer le routage (volatile ; persistant : un fichier de /etc/sysctl.d/)
 ```
 
 Sans `ip_forward=1`, un hôte Linux reçoit les paquets destinés à d'autres mais ne les retransmet
@@ -1530,7 +1530,7 @@ sert de **passerelle par défaut** aux machines du VLAN. C'est le routeur *on a 
 ```
 ip link add link eth1 name eth1.111 type vlan id 111 ; ip address add 192.168.11.254/24 dev eth1.111 ; ip link set eth1.111 up
 ip link add link eth1 name eth1.222 type vlan id 222 ; ip address add 192.168.22.254/24 dev eth1.222 ; ip link set eth1.222 up
-sysctl -w net.ipv4.ip_forward=1          # activer le routage (volatile ; /etc/sysctl.conf pour le rendre persistant)
+sysctl -w net.ipv4.ip_forward=1          # activer le routage (volatile ; persistant : un fichier de /etc/sysctl.d/)
 ```
 
 Sans `ip_forward=1`, un hôte Linux reçoit les paquets destinés à d'autres mais ne les retransmet
@@ -1546,7 +1546,7 @@ the inter-VLAN traffic enters and leaves through the same cable.
 ```
 ip link add link eth1 name eth1.111 type vlan id 111 ; ip address add 192.168.11.254/24 dev eth1.111 ; ip link set eth1.111 up
 ip link add link eth1 name eth1.222 type vlan id 222 ; ip address add 192.168.22.254/24 dev eth1.222 ; ip link set eth1.222 up
-sysctl -w net.ipv4.ip_forward=1          # enable routing (volatile; /etc/sysctl.conf to make it persistent)
+sysctl -w net.ipv4.ip_forward=1          # enable routing (volatile; persistent: a file of /etc/sysctl.d/)
 ```
 
 Without `ip_forward=1`, a Linux host receives the packets meant for others but does not

@@ -421,8 +421,8 @@ echo 1 > /proc/sys/net/ipv4/ip_forward
 ```
 
 ⚠️ Cette modification est **volatile** : elle est perdue au redémarrage. Pour
-la rendre persistante, on l'ajoute dans `/etc/sysctl.conf` ou un fichier de
-`/etc/sysctl.d/`.
+la rendre persistante, on l'écrit dans un fichier de `/etc/sysctl.d/` (Debian 13 ne lit
+plus `/etc/sysctl.conf` au démarrage).
 
 **Règle dans ce TP :** activer `ip_forward=1` *uniquement* sur les routeurs.
 Une machine simple qui forwarde des paquets est une erreur de configuration
@@ -671,7 +671,7 @@ sysctl -w net.ipv4.ip_forward=1
   (1 point de pénalité par machine où il est activé, {forwarding_maximum_penalty} au plus).
 - Vérification : `sysctl net.ipv4.ip_forward` affiche 1 sur les routeurs, 0 ailleurs.
 - Seule la valeur courante est évaluée : la rendre persistante (`net.ipv4.ip_forward=1` dans
-  `/etc/sysctl.conf`) n'est pas noté.
+  un fichier de `/etc/sysctl.d/`) n'est pas noté.
 """).format(routers=", ".join(self._solution_routers()), non_routers=", ".join(self.get_data().non_routers),
            forwarding_maximum_penalty=forwarding_maximum_penalty)),
         )
@@ -931,8 +931,8 @@ echo 1 > /proc/sys/net/ipv4/ip_forward
 ```
 
 ⚠️ Cette modification est **volatile** : elle est perdue au redémarrage. Pour
-la rendre persistante, on l'ajoute dans `/etc/sysctl.conf` ou un fichier de
-`/etc/sysctl.d/`.
+la rendre persistante, on l'écrit dans un fichier de `/etc/sysctl.d/` (Debian 13 ne lit
+plus `/etc/sysctl.conf` au démarrage).
 
 **Règle dans ce TP :** activer `ip_forward=1` *uniquement* sur les routeurs.
 Une machine simple qui forwarde des paquets est une erreur de configuration
@@ -1109,7 +1109,8 @@ echo 1 > /proc/sys/net/ipv4/ip_forward
 ```
 
 ⚠️ This change is **volatile**: it is lost on reboot. To make it
-persistent, add it to `/etc/sysctl.conf` or a file in `/etc/sysctl.d/`.
+persistent, write it in a file of `/etc/sysctl.d/` (Debian 13 no longer reads
+`/etc/sysctl.conf` at boot).
 
 **Rule for this lab:** enable `ip_forward=1` *only* on routers. A
 non-router machine forwarding packets is a configuration error (and will
@@ -1377,8 +1378,8 @@ echo 1 > /proc/sys/net/ipv4/ip_forward
 ```
 
 ⚠️ Cette modification est **volatile** : elle est perdue au redémarrage. Pour
-la rendre persistante, on l'ajoute dans `/etc/sysctl.conf` ou un fichier de
-`/etc/sysctl.d/`.
+la rendre persistante, on l'écrit dans un fichier de `/etc/sysctl.d/` (Debian 13 ne lit
+plus `/etc/sysctl.conf` au démarrage).
 
 **Règle dans ce TP :** activer `ip_forward=1` *uniquement* sur les routeurs.
 Une machine simple qui forwarde des paquets est une erreur de configuration
@@ -1553,7 +1554,8 @@ echo 1 > /proc/sys/net/ipv4/ip_forward
 ```
 
 ⚠️ Diese Änderung ist **flüchtig**: Sie geht beim Neustart verloren. Um sie dauerhaft zu machen,
-trägt man sie in `/etc/sysctl.conf` oder in eine Datei in `/etc/sysctl.d/` ein.
+trägt man sie in eine Datei in `/etc/sysctl.d/` ein (Debian 13 liest `/etc/sysctl.conf` beim Systemstart
+nicht mehr).
 
 **Regel in diesem Labor:** Aktivieren Sie `ip_forward=1` *ausschließlich* auf den Routern.
 Eine einfache Maschine, die Pakete weiterleitet, ist ein Konfigurationsfehler
@@ -1756,7 +1758,7 @@ sysctl -w net.ipv4.ip_forward=1
   (1 point de pénalité par machine où il est activé, {forwarding_maximum_penalty} au plus).
 - Vérification : `sysctl net.ipv4.ip_forward` affiche 1 sur les routeurs, 0 ailleurs.
 - Seule la valeur courante est évaluée : la rendre persistante (`net.ipv4.ip_forward=1` dans
-  `/etc/sysctl.conf`) n'est pas noté.
+  un fichier de `/etc/sysctl.d/`) n'est pas noté.
 """: """
 
 **Lösung.** Auf jedem Router ({routers}):
@@ -1770,7 +1772,7 @@ sysctl -w net.ipv4.ip_forward=1
   so bleiben (1 Punkt Abzug pro Maschine, auf der es aktiviert ist, höchstens {forwarding_maximum_penalty}).
 - Prüfung: `sysctl net.ipv4.ip_forward` zeigt 1 auf den Routern, 0 auf den anderen Maschinen.
 - Nur der aktuelle Wert wird bewertet: Ihn persistent zu machen (`net.ipv4.ip_forward=1` in
-  `/etc/sysctl.conf`), wird nicht bewertet.
+  einer Datei in `/etc/sysctl.d/`), wird nicht bewertet.
 """,
         """
 Configuration persistante (machines en vert) : fichier `/etc/network/interfaces`, avec les mêmes routes
