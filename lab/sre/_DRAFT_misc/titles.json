@@ -320,7 +320,8 @@
       "en"
     ],
     "static_routing2.py": [
-      "en"
+      "en",
+      "fr"
     ],
     "static_routing3.py": [
       "en",
@@ -472,7 +473,8 @@
     "fr": "Routage"
   },
   "static_routing2.py": {
-    "en": "Static routing 2: prefixes, summaries, null routes, backup routes and troubleshooting"
+    "en": "Static routing 2: prefixes, summaries, null routes, backup routes and troubleshooting",
+    "fr": "Routage statique 2 : préfixes, résumés de routes, routes nulles, routes de secours et dépannage"
   },
   "static_routing3.py": {
     "en": "Static routing 3: FRR and vtysh (static routes, distances, recursion, ECMP, BFD, saving, troubleshooting)",
