@@ -37,6 +37,8 @@ class ProjectWidget(QWidget):
         super().__init__(parent)
 
         self.project_dir = project_dir
+        # read before the file: one written meanwhile is another file at the next refresh()
+        self._info_signature = self._signature_of_info()
         self.info = load_info(project_dir)
         self._lang_priority = settings.get_language_priority()
         self._instructor_view = False  # state of the main window's "Instructor mode" button
@@ -118,7 +120,6 @@ class ProjectWidget(QWidget):
 
         self._exam_mode = False
         self._exam_started_at: str | None = None    # as exam.json says it; None until the exam starts
-        self._info_mtime = self._mtime(project_dir / params.info_json_name)
         self._update_eval_visibility()
         self._update_apply_config_visibility()
         self._update_log_visibility()
@@ -341,12 +342,14 @@ class ProjectWidget(QWidget):
             return self._terminals_view.active_terminal()
         return None
 
-    @staticmethod
-    def _mtime(path: Path) -> float:
+    def _signature_of_info(self) -> tuple | None:
+        """What tells an info.json from the next one, None without the file.  Not the date alone: two
+        files written within a tick of the clock (4 ms) have the same; `sre` writes a new file each time."""
         try:
-            return path.stat().st_mtime
+            st = (self.project_dir / params.info_json_name).stat()
         except OSError:
-            return 0.0
+            return None
+        return st.st_ino, st.st_mtime_ns, st.st_size
 
     def refresh(self) -> bool:
         """Reload from info.json if it changed. Returns True if an update occurred."""
@@ -370,11 +373,10 @@ class ProjectWidget(QWidget):
         if self.info.get("debug_project", False) or self.info.get("instructor_mode", False):
             self._log_view.refresh()
 
-        info_path = self.project_dir / params.info_json_name
-        info_mtime = self._mtime(info_path)
-        if info_mtime == self._info_mtime:
+        signature = self._signature_of_info()
+        if signature == self._info_signature:
             return False
-        self._info_mtime = info_mtime
+        self._info_signature = signature
         try:
             self.info = load_info(self.project_dir)
         except Exception:

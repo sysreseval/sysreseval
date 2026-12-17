@@ -53,7 +53,9 @@ def _on_every_machine(lab, push) -> list:
     if not machines:
         return []
     with ThreadPoolExecutor(max_workers=max(1, min(params.max_docker_concurrency, len(machines)))) as executor:
-        return list(executor.map(lambda item: push(*item), machines))
+        # not executor.map(): at the first exception it cancels the pushes that have not begun
+        pushes = [executor.submit(push, *item) for item in machines]
+    return [done.result() for done in pushes]
 
 
 def put_file_in_container(machine_api, op):

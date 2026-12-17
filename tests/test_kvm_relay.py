@@ -581,10 +581,11 @@ class TestWhoObservesTheMachine:
 
         async def serve(self, reader, writer):
             data = await reader.read(65536)
+            place = len(self.received)      # its own: another connection may come before its end
             self.received.append(data)
             if data != kvm_relay.CONTAINERS_REQUEST:
                 data += await reader.read()
-                self.received[-1] = data
+                self.received[place] = data
             writer.write(b'HTTP/1.0 200 OK\r\nContent-Type: application/json\r\n\r\n[]\n')
             await writer.drain()
             writer.close()

@@ -148,6 +148,43 @@ class TestProjectWidgetLogTab:
         widget.set_instructor_view(False)
         assert not self._log_tab_visible(widget)
 
+    @pytest.mark.parametrize('replaced', [False, True], ids=['in place', 'replaced'])
+    def test_a_file_of_the_same_date_is_another_one(self, project_dir, replaced):
+        """Two info.json written within a tick of the clock have the same date; `sre` replaces the file,
+        and the new one may have the size of the old one too."""
+        from sysreseval.project_widget import ProjectWidget
+        _write_info(project_dir, False)
+        info = project_dir / params.info_json_name
+        before = info.stat()
+        widget = ProjectWidget(project_dir)
+        assert widget.refresh() is False
+        if replaced:
+            new = project_dir / "new"
+            new.write_text(info.read_text().replace('"debug_project": false', '"debug_project":  true'))
+            os.replace(new, info)
+            assert info.stat().st_size == before.st_size
+        else:
+            _write_info(project_dir, True)
+        os.utime(info, ns=(before.st_atime_ns, before.st_mtime_ns))
+        assert widget.refresh() is True
+        assert self._log_tab_visible(widget)
+        assert widget.refresh() is False
+
+    def test_a_file_written_while_the_widget_is_made(self, project_dir, monkeypatch):
+        from sysreseval import project_widget
+        _write_info(project_dir, False)
+
+        def load_then_rewritten(directory, load=project_widget.load_info):
+            info = load(directory)
+            _write_info(project_dir, True)
+            return info
+        with monkeypatch.context() as m:
+            m.setattr(project_widget, 'load_info', load_then_rewritten)
+            widget = project_widget.ProjectWidget(project_dir)
+        assert not self._log_tab_visible(widget)
+        assert widget.refresh() is True
+        assert self._log_tab_visible(widget)
+
     def test_button_does_nothing_on_a_normal_project(self, project_dir):
         from sysreseval.project_widget import ProjectWidget
         _write_info(project_dir, False)

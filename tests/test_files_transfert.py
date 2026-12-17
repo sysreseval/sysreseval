@@ -178,17 +178,36 @@ class TestEveryMachineAtOnce:
         assert list(pushed.items()) == [('m1', []), ('m2', [str((tmp_path / 'initial' / 'm2').resolve())]),
                                         ('m3', [])]
 
+    @pytest.mark.parametrize('at_once', [1, 2, 16])
     @BOTH
-    def test_an_error_is_raised_once_every_machine_was_served(self, push, tmp_path, monkeypatch):
-        monkeypatch.setattr(params, 'max_docker_concurrency', 16)
+    def test_an_error_is_raised_once_every_machine_was_served(self, push, at_once, tmp_path, monkeypatch):
+        """The first machine fails at once, while others still wait for their turn."""
+        monkeypatch.setattr(params, 'max_docker_concurrency', at_once)
 
         def refuse():
             raise RuntimeError('no such container')
 
-        lab = _lab(m1=Machine(during=refuse), m2=Machine(), m3=Machine())
+        lab = _lab(m1=Machine(during=refuse), **{f'm{i}': Machine() for i in range(2, 10)})
         with pytest.raises(RuntimeError, match='no such container'):
             push(lab, tmp_path)
-        assert lab.machines['m2'].archives == lab.machines['m3'].archives == [[EXETESTS]]
+        assert [m.archives for m in lab.machines.values()] == [[[EXETESTS]]] * 9
+
+    @BOTH
+    def test_the_error_raised_is_the_one_of_the_first_machine_in_the_lab(self, push, tmp_path, monkeypatch):
+        """... not the first one in time."""
+        monkeypatch.setattr(params, 'max_docker_concurrency', 16)
+        later_failed = threading.Event()
+
+        def first():
+            assert later_failed.wait(WAIT)
+            raise RuntimeError('the first machine')
+
+        def later():
+            later_failed.set()
+            raise RuntimeError('the last machine')
+
+        with pytest.raises(RuntimeError, match='the first machine'):
+            push(_lab(m1=Machine(during=first), m2=Machine(), m3=Machine(during=later)), tmp_path)
 
     def test_a_lab_without_machines(self, tmp_path):
         assert _copy_initial(_lab(), tmp_path) == {}
