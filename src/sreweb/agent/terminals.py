@@ -31,6 +31,8 @@ who joined to help), every one typing into the same pty and getting the same out
   anyway (in an xterm the student would press Enter); it is discarded by the raw switch, or
   reaches the shell as an empty line.  All of this is per session, whatever the number of
   clients.
+- The terminals of an exam are recorded (``recorder.py``, :meth:`TerminalSession.record`): the
+  output of the pty, its size, who can type in it.
 """
 import asyncio
 import contextlib
@@ -41,6 +43,7 @@ from datetime import datetime
 from typing import Awaitable, Callable
 
 from .pty_session import PtySession
+from .recorder import SessionRecorder
 from ..identity import Identity
 
 log = logging.getLogger('sreweb.agent')
@@ -112,6 +115,7 @@ class TerminalSession:
         self._probed = False
         self._release_task: asyncio.Task | None = None
         self._size = (cols, rows)
+        self.recorder: SessionRecorder | None = None       # while the session is recorded
         self.pty = PtySession(argv, env, cols=cols, rows=rows, on_output=self._on_output, on_exit=self._on_exit)
 
     # -- life cycle -----------------------------------------------------------------------------
@@ -136,6 +140,7 @@ class TerminalSession:
 
     def _finished(self):
         self._cancel_linger()
+        self.stop_recording()
         if self._closed_reported:
             return
         self._closed_reported = True
@@ -166,6 +171,30 @@ class TerminalSession:
                 'lingering': self.lingering, 'linger_left': self.linger_left(),
                 'created_at': datetime.fromtimestamp(self.created_at).isoformat(timespec='seconds')}
 
+    # -- recording ------------------------------------------------------------------------------
+
+    @property
+    def recorded(self) -> bool:
+        return self.recorder is not None and self.recorder.active
+
+    def record(self, recorder: SessionRecorder):
+        """Record the session from now on, until it ends or :meth:`stop_recording`.  The
+        recording starts with what a joining client would get, and who is there."""
+        self.stop_recording()
+        self.recorder = recorder
+        recorder.output(bytes(self.replay))
+        for client in self._writers():
+            recorder.marker(f"{client.identity.login} joined")
+
+    def stop_recording(self):
+        if self.recorder is not None:
+            self.recorder.close()
+            self.recorder = None
+
+    def _mark(self, client: TerminalClient, what: str):
+        if self.recorder is not None and not client.readonly:
+            self.recorder.marker(f"{client.identity.login} {what}")
+
     # -- clients --------------------------------------------------------------------------------
 
     def attach(self, identity: Identity, *, send_bytes, send_json, close, cols: int, rows: int,
@@ -176,6 +205,7 @@ class TerminalSession:
         client = TerminalClient(self._next_client, identity, send_bytes, send_json, close, cols, rows, readonly=readonly)
         self._next_client += 1
         self.clients[client.id] = client
+        self._mark(client, "joined")
         if self.replay:
             client.buffer.extend(self.replay)
             client.wake.set()
@@ -190,7 +220,8 @@ class TerminalSession:
         :attr:`linger` seconds for a browser to come back to it, unless *end* (the user closed
         the terminal) or the linger is 0: it then closes at once (a shell nobody can type into is
         not kept for its viewers)."""
-        self.clients.pop(client.id, None)
+        if self.clients.pop(client.id, None) is not None:
+            self._mark(client, "left")
         if self._writers():
             self._apply_size()
             self._changed()
@@ -257,6 +288,8 @@ class TerminalSession:
         if size != self._size:
             self._size = size
             self.pty.resize(*size)
+            if self.recorder is not None:
+                self.recorder.resize(*size)
             for viewer in self._viewers():
                 viewer.size_pending = size
                 viewer.wake.set()
@@ -271,6 +304,8 @@ class TerminalSession:
         # the echo of the probe newline (bare line ends) is not the shell showing up
         if not self._started.is_set() and (not self._probed or data.strip(b'\r\n')):
             self._start()
+        if self.recorder is not None:
+            self.recorder.output(data)
         self.replay.extend(data)
         if len(self.replay) > REPLAY_SIZE:
             del self.replay[:len(self.replay) - REPLAY_SIZE]

@@ -491,6 +491,7 @@ function summaryText(exam) {
   parts.push(format(_('labs: {text}'), {text: labsText(exam.labs)}));
   parts.push(format(_('hidden {lead} min before, started {pre} min before, evaluated every {eval} s'),
                     {lead: exam.lead, pre: exam.pre_start, eval: exam.eval_interval}));
+  parts.push(exam.record_sessions === false ? _('terminals not recorded') : _('terminals recorded'));
   if ((exam.networks || []).length) {
     parts.push(format(_('networks: {text}'), {text: exam.networks.join(', ')}));
   }

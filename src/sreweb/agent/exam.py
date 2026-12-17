@@ -10,10 +10,13 @@ no self-evaluation nor state for the owner, the Evaluation / Apply Config tabs h
 cut off at the end.  The object::
 
     {"id": "12", "title": "Partiel", "started_at": "2026-11-04T09:00:00+00:00",
-     "end_at": "2026-11-04T10:30:00+00:00", "eval_interval": 60, "now": "2026-11-04T09:00:02+00:00"}
+     "end_at": "2026-11-04T10:30:00+00:00", "eval_interval": 60, "record_sessions": true,
+     "now": "2026-11-04T09:00:02+00:00"}
 
 ``started_at`` / ``end_at`` are ``null`` while the student's clock has not started (the project
 pre-started before the exam): no periodic nor final evaluation then, every other rule applies.
+``record_sessions``: the terminals of the project are recorded until its end (``recorder.py``);
+true for a portal older than the key, as in an ``exam.json``.
 The times are ISO 8601 with an offset (``Z`` accepted), stored in UTC; ``now`` (optional) is the
 portal's clock, only compared with the host's.  Once the end ran, the stored object also holds
 ``ended_at`` and, after the final evaluation, ``final_eval_at`` (``params.exam_ended_at`` and
@@ -35,10 +38,11 @@ KEY_TITLE = 'title'
 KEY_STARTED_AT = params.exam_started_at
 KEY_END_AT = 'end_at'
 KEY_EVAL_INTERVAL = params.exam_eval_interval
+KEY_RECORD_SESSIONS = params.exam_record_sessions
 KEY_NOW = 'now'
 KEY_ENDED_AT = params.exam_ended_at
 KEY_FINAL_EVAL_AT = 'final_eval_at'
-KEYS = (KEY_ID, KEY_TITLE, KEY_STARTED_AT, KEY_END_AT, KEY_EVAL_INTERVAL)
+KEYS = (KEY_ID, KEY_TITLE, KEY_STARTED_AT, KEY_END_AT, KEY_EVAL_INTERVAL, KEY_RECORD_SESSIONS)
 
 ID_RE = re.compile(r'^[A-Za-z0-9_.-]{1,64}$')
 FLAVOR_PRESET_RE = re.compile(r'^[A-Za-z_][A-Za-z0-9_]*$')
@@ -113,13 +117,18 @@ def parse_exam(body) -> tuple[dict, float | None]:
         interval = 0
     if isinstance(interval, bool) or not isinstance(interval, int) or not 0 <= interval <= MAX_EVAL_INTERVAL:
         raise AccessError(400, f"exam: {KEY_EVAL_INTERVAL} must be a number of seconds (0 to {MAX_EVAL_INTERVAL})")
+    record = body.get(KEY_RECORD_SESSIONS)
+    if record is None:
+        record = True
+    if not isinstance(record, bool):
+        raise AccessError(400, f"exam: {KEY_RECORD_SESSIONS} must be true or false")
     skew = None
     if body.get(KEY_NOW) is not None:
         skew = parse_utc(body[KEY_NOW], KEY_NOW).timestamp() - time.time()
     exam = {KEY_ID: exam_id, KEY_TITLE: title,
             KEY_STARTED_AT: iso_utc(start) if start is not None else None,
             KEY_END_AT: iso_utc(end) if end is not None else None,
-            KEY_EVAL_INTERVAL: interval}
+            KEY_EVAL_INTERVAL: interval, KEY_RECORD_SESSIONS: record}
     return exam, skew
 
 
@@ -156,6 +165,12 @@ def is_running(exam: dict | None) -> bool:
     return exam is not None and not is_over(exam)
 
 
+def is_recorded(exam: dict | None) -> bool:
+    """Whether the terminals of the project are recorded now: an exam that has not ended (its
+    clock started or not) and that asks for it."""
+    return is_running(exam) and exam.get(KEY_RECORD_SESSIONS, True) is True
+
+
 def remaining(exam: dict, now: float | None = None) -> int | None:
     """Seconds to the end on this host's clock (0 once ended), ``None`` while the clock of the
     student has not started."""
@@ -188,5 +203,6 @@ def view(exam: dict | None, now: float | None = None) -> dict | None:
     return {KEY_ID: exam[KEY_ID], KEY_TITLE: exam.get(KEY_TITLE, ''),
             KEY_STARTED_AT: exam.get(KEY_STARTED_AT), KEY_END_AT: exam.get(KEY_END_AT),
             KEY_EVAL_INTERVAL: exam.get(KEY_EVAL_INTERVAL, 0),
+            KEY_RECORD_SESSIONS: exam.get(KEY_RECORD_SESSIONS, True),
             'ended': is_over(exam), KEY_ENDED_AT: exam.get(KEY_ENDED_AT),
             KEY_FINAL_EVAL_AT: exam.get(KEY_FINAL_EVAL_AT), 'remaining': remaining(exam, now)}

@@ -134,6 +134,11 @@
       </div>
     </fieldset>
     <fieldset>
+      <legend>{{ _("Terminals") }}</legend>
+      <label class="exam-record"><input type="checkbox" id="exam-record-sessions" name="record_sessions" checked> {{ _("Record the terminals") }}</label>
+      <span class="muted">{{ _("What the terminals show, on the web site and on the machines, is saved beside the archives of the evaluations; the students are told so on the web site.") }}</span>
+    </fieldset>
+    <fieldset>
       <legend>{{ _("Browsers") }}</legend>
       <label>{{ _("Allowed networks (one address or network per line; empty: anywhere)") }} <textarea id="exam-networks" name="networks" rows="3" placeholder="10.0.0.0/8"></textarea></label>
     </fieldset>

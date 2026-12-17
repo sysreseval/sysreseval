@@ -149,11 +149,13 @@ r2  eth1  lan2  up
 
 In user mode the hidden machines and those the lab closes to the students are left out, except in a debug project, and the command is refused for a lab that sets `show_link_states = False`. It is what the *Link state* column of the Networks tab shows: see [The state of the links](switches.md#the-state-of-the-links).
 
-### `sre eval [-p path] [--auto-eval] <running_lab>`
+### `sre eval [-p path] [--auto-eval] [--save-records if-due|now] <running_lab>`
 
 Evaluates a running lab. The atomic lock file `.private/eval_in_progress` prevents concurrent evals.
 
 `--auto-eval` marks a *user-triggered self-evaluation* (sent by the GUI's *Start evaluation*). With `--user`, it enables the `delay_between_self_grade` cooldown (outside exam mode), appends a line to `.private/auto_eval.log`, and prints the result JSON. Without `--auto-eval`, a `--user` invocation runs silently — no cooldown, no log, no stdout. The `auto_eval_count` (lines in `.private/auto_eval.log` before this run) is assigned to `self.auto_eval_count` and embedded in the archive's `answers`. If the lab sets `no_mark_on_self_grade`, letter grades (OK/MEH/FAIL) replace numeric grades. Results are archived as `.zst` — see [Archive format](internals.md#archive-format).
+
+`--save-records` then saves the recordings of the terminals of the project (`.private/records/`) in the archive directories, as `sre eval-exam` (`if-due`: when the last save is older than the `save_record_interval_during_exams` of the lab) and `sre end-exam` (`now`) do, even when the evaluation failed. A lab whose interval is `0` saves nothing. It is what the web agent adds to the evaluations of an exam whose terminals are recorded; a student cannot ask for it (refused with `--user`, the web agent's calls excepted).
 
 ### `sre state <running_lab> <state_name>`
 

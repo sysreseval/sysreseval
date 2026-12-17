@@ -1953,6 +1953,9 @@ msgstr "votre adresse {address} n'est pas autorisée pour cet examen."
 msgid "your other projects are hidden until it ends"
 msgstr "vos autres projets sont masqués jusqu'à sa fin"
 
+msgid "your terminals are recorded"
+msgstr "vos terminaux sont enregistrés"
+
 msgid "The exam «{title}» is over."
 msgstr "L'examen « {title} » est terminé."
 
@@ -2138,6 +2141,12 @@ msgstr "Démarrer les projets (min avant)"
 msgid "Evaluation every (s)"
 msgstr "Évaluation toutes les (s)"
 
+msgid "Record the terminals"
+msgstr "Enregistrer les terminaux"
+
+msgid "What the terminals show, on the web site and on the machines, is saved beside the archives of the evaluations; the students are told so on the web site."
+msgstr "Ce qu'affichent les terminaux, sur le site web et sur les machines, est conservé à côté des archives des évaluations ; les étudiants en sont informés sur le site web."
+
 msgid "Browsers"
 msgstr "Navigateurs"
 
@@ -2218,6 +2227,12 @@ msgstr "TP : {text}"
 
 msgid "hidden {lead} min before, started {pre} min before, evaluated every {eval} s"
 msgstr "masqué {lead} min avant, démarré {pre} min avant, évalué toutes les {eval} s"
+
+msgid "terminals recorded"
+msgstr "terminaux enregistrés"
+
+msgid "terminals not recorded"
+msgstr "terminaux non enregistrés"
 
 msgid "networks: {text}"
 msgstr "réseaux : {text}"

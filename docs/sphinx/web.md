@@ -1282,10 +1282,11 @@ starts when created, for each student as soon as they log in), two delays before
 **lead** (the other projects of the students are hidden and a countdown appears) and the
 **pre-start** (their exam projects are started in the background) —, the **networks** the
 students' browsers must come from (none = anywhere; the address is the client's, through
-`trusted_proxies`) and the **evaluation interval** of the agents during the exam. The defaults
-of the delays and of the interval are those of `[exams]`. An exam may also list **machines** of
-the pool, where it is taken at the keyboard with the Qt GUI (*On the workstations* below): it
-is then for the web site (an audience), for machines, or for both.
+`trusted_proxies`), the **evaluation interval** of the agents during the exam, and whether the
+**terminals are recorded** (ticked by default, see *The recordings of the terminals* below). The
+defaults of the delays and of the interval are those of `[exams]`. An exam may also list
+**machines** of the pool, where it is taken at the keyboard with the Qt GUI (*On the
+workstations* below): it is then for the web site (an audience), for machines, or for both.
 
 Unlike the exam mode of the Qt GUI (`exam.json`, which locks a whole workstation and keeps it
 out of the pool), the web part of an exam binds **its students only**, wherever their projects
@@ -1317,6 +1318,8 @@ What a student sees, in order:
   (*Close projects* on the page, or the Watch page; the page stops them in the background,
   eight at a time, and shows the progress under the title of the exam; a second click while a
   close runs changes nothing).
+- While the exam is prepared and runs, the bar also says *your terminals are recorded* when the
+  exam records them.
 - A student connecting from an address outside the networks of their exam gets the bar in red
   naming their address, and no project at all (neither the exam's nor the others) while the exam
   binds them.
@@ -1341,6 +1344,39 @@ start time set to now), *Edit* (every field, the duration and the end time among
 lifts an *End now*; the students keep their clocks and adjustments) and *Delete* (the projects
 become plain projects, or are closed with the checkbox). The listing shows the scheduled, the
 running and the past exams.
+
+#### The recordings of the terminals
+
+An exam records the terminals unless the box *Record the terminals* of its form is unticked, on
+the web site as with the Qt GUI. The files are the same ones: while the exam runs, the agent
+writes each terminal of an exam project into `.private/records/<device>_<YYYYmmddHHMMSS>.cast` of
+the project, and the evaluations of the exam save that directory as
+`<YYYYmmddHHMMSS>__<running_lab_name>__records.tar.gz` beside the archives of the evaluations
+(`/var/lib/sre/archives` and the `archive_dirs` of the lab), **on the host that ran the project**;
+only the last file of a project is kept. A recording is read again with `asciinema play
+<file>.cast`; the pages of the site do not show them.
+
+- Recorded: what the terminals show, with their changes of size, for the machines and for the
+  consoles of the managed switches. A password typed without echo is not shown, so it is not
+  recorded. The windows of the Display tab are not recorded.
+- Every terminal of the project is recorded, an instructor's too, the private ones included: the
+  name of the file then ends with their login (`<device>_<YYYYmmddHHMMSS>_<login>.cast`). An
+  instructor who joins the terminal of a student, or leaves it, is marked in its recording (*prof
+  joined*): what follows may have been typed by either.
+- A terminal opened before the start is recorded from the start, with what it showed last.
+- The agent writes the files itself: `asciinema` is not needed on the hosts of the pool, only
+  where the recordings are played. A terminal that prints without end does not fill the disk:
+  after 4 MiB a recording takes 8 KiB per second, what exceeds it is replaced by `[… N bytes not
+  recorded]`, and the recording is complete again as soon as the terminal calms down.
+- They are saved at most every `save_record_interval_during_exams` seconds of the lab (60 by
+  default, `0` = never, at the end neither), and once more at the end of the exam, after the
+  terminals are cut. `sre stop` removes the directory of the project: a project closed during the
+  exam is evaluated and its recordings saved first.
+- The box may be changed while the exam runs. Unticked, the terminals are no longer recorded,
+  nothing more is saved, and the bar of the students no longer says it; ticked again, they are
+  recorded from then on.
+- An agent older than this option ignores it and records nothing, while the bar says that the
+  terminals are recorded: update the agents before the portal.
 
 #### On the workstations
 
@@ -1444,43 +1480,43 @@ GRANT SELECT, INSERT, DELETE ON sre.exams_members TO 'sre_web'@'%';
 ```
 
 `duration` is in seconds; `details` holds the audience, the labs, the delays, the networks, the
-interval and the machines with their adjustments (JSON: an exam stored before the machines
-existed has none), the members' `details` their labs, their exam projects and the machine they
-take the exam at. The times are
-UTC, truncated to the millisecond like the rows of the connection log. The past exams are kept
-`keep` days (`0` = forever), their members with them.
+interval, whether the terminals are recorded and the machines with their adjustments (JSON: an
+exam stored before the machines existed has none; one stored before the recordings is recorded),
+the members' `details` their labs, their exam projects and the machine they take the exam at.
+The times are UTC, truncated to the millisecond like the rows of the connection log. The past
+exams are kept `keep` days (`0` = forever), their members with them.
 
-The agents: an exam project is started by the portal with an `exam` object (`POST
-/v1/projects`: the id and title of the exam, the start and end of the student's clock once
-known, the evaluation interval) and a privileged `sre start` run under the student's login
-(`LOGNAME`), which accepts the exam-only labs and the flavor presets (`--set-flavor-name`); the
-agent keeps the object in the project's state file and in the rows of its listings (`exam`),
-evaluates the project at the interval of the exam once its clock runs, never reaps it before
-the end, refuses the owner's self-evaluation, states and close during the exam and every change
-after the end, and at the end cuts the terminals and the display, runs the final evaluation
-(`sre --user eval`: the exo-eval scope, like `sre end-exam`) and tells the open pages (`{"t":
-"exam", "ended": true}` on the events socket). The portal updates the object with `PUT
-/v1/projects/{rln}/exam` when the clock starts or the instructor adjusts the student (every
-5 s until the agent has it), and drops it with `DELETE …/exam` when the exam is deleted or the
-lab is no longer the student's. The answers metadata of an exam project carry the exam fields of
-the Qt GUI's exam mode (`exam_mode`, `exam_started_at`, `exam_duration`,
-`exam_time_remaining`), so the archives carry the exam flag and the Archives page filters on it.
-The exam-only labs of the pool are listed by `GET /v1/labs?all=1` (instructors), a privileged
-`sre list --with-titles --with-readmes --include-exam-only`, answered by a host in exam mode
-too.
+The agents: an exam project is started by the portal with an `exam` object (`POST /v1/projects`:
+the id and title of the exam, the start and end of the student's clock once known, the
+evaluation interval, `record_sessions`) and a privileged `sre start` run under the student's
+login (`LOGNAME`), which accepts the exam-only labs and the flavor presets
+(`--set-flavor-name`); the agent keeps the object in the project's state file and in the rows of
+its listings (`exam`), evaluates the project at the interval of the exam once its clock runs,
+never reaps it before the end, refuses the owner's self-evaluation, states and close during the
+exam and every change after the end, and at the end cuts the terminals and the display, runs the
+final evaluation (`sre --user eval`: the exo-eval scope, like `sre end-exam`; with
+`--save-records` when the terminals are recorded) and tells the open pages (`{"t": "exam",
+"ended": true}` on the events socket). The portal updates the object with `PUT
+/v1/projects/{rln}/exam` when the clock starts or the instructor adjusts the student (every 5 s
+until the agent has it), and drops it with `DELETE …/exam` when the exam is deleted or the lab
+is no longer the student's. The answers metadata of an exam project carry the exam fields of the
+Qt GUI's exam mode (`exam_mode`, `exam_started_at`, `exam_duration`, `exam_time_remaining`), so
+the archives carry the exam flag and the Archives page filters on it. The exam-only labs of the
+pool are listed by `GET /v1/labs?all=1` (instructors), a privileged `sre list --with-titles
+--with-readmes --include-exam-only`, answered by a host in exam mode too.
 
 The machines: every 5 s, and right after each change of an exam, the portal compares what each
 machine should hold with the `exam` object of the last status of its agent (`null`, or the file
 there: its `id`, `rev` and `origin`, the times, `pre_started`, `started_at`, `ended_at`). `PUT
 /v1/exam` (the definition for that machine: `id`, `title`, `rev`, `origin`, `labs`,
-`start_after`, `end_before`, `duration` in minutes, `eval_interval`) writes or updates the
-file; `DELETE /v1/exam?id=…` removes it, `&close=1` closes the exam first. Both want an
-instructor (the creator of the exam) and answer 409 when the file belongs to somebody else, 503
-while a command of the CLI is rewriting it; the `PUT` also refuses (409) a machine running exam
-projects of the web site. A refusal is tried again 15 s later and shown in the machines table.
-A file of an exam the portal no longer knows (deleted while the machine was off) is removed when
-it says the exam does not run there, left with a warning otherwise. Nothing is sent before the
-exams are read from the database.
+`start_after`, `end_before`, `duration` in minutes, `eval_interval`, `record_sessions`) writes
+or updates the file; `DELETE /v1/exam?id=…` removes it, `&close=1` closes the exam first. Both
+want an instructor (the creator of the exam) and answer 409 when the file belongs to somebody
+else, 503 while a command of the CLI is rewriting it; the `PUT` also refuses (409) a machine
+running exam projects of the web site. A refusal is tried again 15 s later and shown in the
+machines table. A file of an exam the portal no longer knows (deleted while the machine was off)
+is removed when it says the exam does not run there, left with a warning otherwise. Nothing is
+sent before the exams are read from the database.
 
 Connection log: every change of an exam is an `exam_edit` line (`action` = `create` / `update` /
 `delete` / `end` / `adjust` / `labs` / `close`, `exam`, `count` of students, `hosts`, the number
@@ -1488,13 +1524,13 @@ of machines, `minutes`), a student dismissing the end banner an `exam_dismiss` l
 `start` lines of the exam projects carry `exam`; the polls of the page and of the student's
 exam are keepalives.
 
-Limitations: the session records (`record_sessions`) are not archived by the agents (the lab's
-attribute decides whether `records/` exists, `sre stop` deletes it); the archives of a web exam
+Limitations: the recordings of the terminals stay on the hosts that ran the projects (the
+Archives page lists the evaluations alone), and a student logged in at the very host that runs
+their web project who opens it there with the Qt GUI is not recorded; the archives of a web exam
 hold no `exam_json` document (the `exam` flag comes from the answers); anonymous mode has no
 stable logins to schedule; a page loaded before the portal was updated has no exam script until
 it is reloaded (the server still refuses what it must). On the machines: the portal does not
-wake them (the Pool page or `sre-web-tool wake` do); the sessions are always recorded
-(`record_sessions`, as `sre set-exam` does by default); the pre-start of the GUI stays its own
+wake them (the Pool page or `sre-web-tool wake` do); the pre-start of the GUI stays its own
 (a minute before the start, whatever the pre-start of the web projects); an `sre set-exam` run
 by hand on a machine the portal manages is not seen by the portal, and an `sre del-exam` there
 is undone at the next pass.
@@ -3404,7 +3440,9 @@ sre1  up (x11 unusable)  15/30     ...  x11: display.user sreweb-x11 does not ex
 
 On a host whose engine is Podman the machines reach the desktops from the host itself: a
 firewall rule closing the X11 ports must let the loopback in (*Security* below).
-  Session recording (`asciinema`) applies as on a workstation, since it happens in `sre connect`.
+  The terminals of an exam project are recorded by the agent (*The recordings of the terminals*
+  above); outside an exam a lab with `record_sessions = True` is recorded by `sre connect`
+  (`asciinema`), as on a workstation.
 - The answers are saved as the user types (debounced), with the identity of the session.
 
 ## Security

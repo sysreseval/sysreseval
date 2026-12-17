@@ -125,6 +125,14 @@ class TestParsing:
         assert result.code == 2 and result.events == []
         assert "invalid choice: 'lxc'" in capsys.readouterr().err
 
+    def test_the_recordings_saved_with_an_evaluation(self, sre_cli):
+        assert sre_cli(['eval', 'mylab']).args.save_records is None
+        for when in ('if-due', 'now'):
+            result = sre_cli(['eval', '--save-records', when, '--', 'mylab'])
+            assert result.code == 0 and result.events[-1] == 'action_eval'
+            assert result.args.save_records == when and result.args.running_lab == 'mylab'
+        assert sre_cli(['eval', '--save-records', 'later', 'mylab']).code == 2
+
     def test_start_option_does_not_imply_a_path(self, sre_cli):
         """Unlike --debug-project, the lab argument stays a lab name."""
         result = sre_cli(['start', '--instructor-mode', 'mylab'])

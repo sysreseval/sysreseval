@@ -81,7 +81,7 @@ FLAVOR_RE = re.compile(r'^[A-Za-z_][A-Za-z0-9_]*$')
 #: The keys of a definition (what ``parse_exam`` returns): the attributes of ``Exam`` of the same
 #: names, but ``hosts``, the names of the machines.
 EXAM_FIELDS = ('title', 'logins', 'groups', 'labs', 'duration', 'start_after', 'end_before', 'lead', 'pre_start',
-               'networks', 'eval_interval', 'hosts', 'host_lead', 'host_release')
+               'networks', 'eval_interval', 'hosts', 'host_lead', 'host_release', 'record_sessions')
 
 #: The reasons a project call of a student is refused (the 403 texts).
 REASON_NOT_STARTED = "the exam has not started yet"
@@ -235,6 +235,7 @@ class Exam:
     hosts: dict = field(default_factory=dict)       # name -> ExamHost: the machines it is taken at
     host_lead: float = 0.0                      # seconds before start_after: exam.json written there
     host_release: float = 0.0                   # seconds after their end-before time: removed
+    record_sessions: bool = True                # the terminals recorded, on the web and at the machines
 
     # -- the audience ---------------------------------------------------------------------------
 
@@ -449,7 +450,8 @@ class Exam:
                 'ended_at': self.ended_at, 'members': members, 'start_at': self.start_at(),
                 'prestart_at': self.prestart_at(), 'hide_at': self.hide_at(),
                 'hosts': sorted(self.hosts), 'host_lead': _minutes(self.host_lead),
-                'host_release': _minutes(self.host_release), 'lock_at': self.lock_at()}
+                'host_release': _minutes(self.host_release), 'lock_at': self.lock_at(),
+                'record_sessions': self.record_sessions}
 
 
 class ExamRefused(Exception):
@@ -615,6 +617,13 @@ def parse_exam(body, *, cfg: ExamsConfig, now: float, known_labs: set | None = N
         fields['eval_interval'] = float(value)
     elif current is None:
         fields['eval_interval'] = cfg.eval_interval
+    if given('record_sessions') or current is None:
+        value = body.get('record_sessions')
+        if value is None:
+            value = True
+        if not isinstance(value, bool):
+            raise ValueError("record_sessions must be true or false")
+        fields['record_sessions'] = value
     merged = dict(fields)
     if current is not None:
         for key in EXAM_FIELDS:
@@ -841,7 +850,7 @@ class Exams:
                 'prestart_at': exam.prestart_at(), 'hide_at': exam.hide_at(),
                 'started_at': member.started_at if member else None, 'end_at': exam.end_at(member),
                 'lead': exam.lead, 'labs': labs, 'address_allowed': allowed, 'address': address,
-                'dismissable': phase == PHASE_ENDED,
+                'dismissable': phase == PHASE_ENDED, 'recorded': exam.record_sessions,
                 'local_host': member.local if member is not None and phase == PHASE_LOCAL else None}
 
     # -- life cycle -----------------------------------------------------------------------------
@@ -853,7 +862,8 @@ class Exams:
                     lead=spec['lead'], pre_start=spec['pre_start'], networks=list(spec['networks']),
                     eval_interval=spec['eval_interval'], memberships=self.memberships,
                     hosts={name: ExamHost(name) for name in spec['hosts']},
-                    host_lead=spec['host_lead'], host_release=spec['host_release'])
+                    host_lead=spec['host_lead'], host_release=spec['host_release'],
+                    record_sessions=spec['record_sessions'])
         return exam
 
     async def create(self, creator: Identity, spec: dict, now: float | None = None) -> Exam:
@@ -1218,12 +1228,13 @@ class Exams:
     @staticmethod
     def _told(exam: Exam, member: Member | None, phase: str) -> tuple:
         """What a student's pages know of their exam, compared by ``resync``: the phase, but
-        also the start and the end of their clock, their labs and the title, so that a time an
-        instructor adds or takes, a lab added or the Start now of a scheduled exam reach the
-        countdown and the automatic starts at once instead of at the next fallback poll."""
+        also the start and the end of their clock, their labs, the title and whether their
+        terminals are recorded, so that a time an instructor adds or takes, a lab added or the
+        Start now of a scheduled exam reach the countdown and the automatic starts at once
+        instead of at the next fallback poll."""
         login = None if member is None else member.login
         return (exam.id, phase, exam.start_after, exam.pre_start, exam.end_at(member),
-                tuple(lab.lab for lab in exam.labs_of(login)), exam.title,
+                tuple(lab.lab for lab in exam.labs_of(login)), exam.title, exam.record_sessions,
                 member.local if member is not None else '')
 
     async def resync(self, logins: Iterable[str], now: float | None = None):

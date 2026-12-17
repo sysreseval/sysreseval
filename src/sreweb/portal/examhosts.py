@@ -74,7 +74,8 @@ def host_payload(exam: Exam, host: ExamHost, origin: str) -> dict:
                'start_after': iso_utc(exam.start_after) if exam.start_after is not None else None,
                'end_before': iso_utc(end_before) if end_before is not None else None,
                'duration': min(MAX_MINUTES, max(1, math.ceil(duration / 60))),
-               'eval_interval': max(1, int(round(exam.eval_interval)))}
+               'eval_interval': max(1, int(round(exam.eval_interval))),
+               'record_sessions': exam.record_sessions}
     payload['rev'] = revision(payload)
     return payload
 

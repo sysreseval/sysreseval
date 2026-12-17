@@ -1,10 +1,10 @@
 // The exam a student is in, on every page of a logged-in user (set up by base.js): the state
 // of GET /api/exam ({"now", "exam": null | {id, title, phase, start_at, prestart_at, end_at,
-// lead, labs, address_allowed, address, dismissable}}), fetched at load, again on every
+// lead, labs, address_allowed, address, dismissable, recorded}}), fetched at load, again on every
 // {"t": "exam"} push of the presence socket (the `sre-exam-push` event base.js dispatches) and
 // every minute as a fallback, is shown as a bar under the site bar (the countdown to the start
 // while the exam is being prepared, the time left while it runs, the end, or the refusal of the
-// browser's address) and, once the exam is over, as an overlay covering the page until the
+// browser's address; a word when their terminals are recorded) and, once the exam is over, as an overlay covering the page until the
 // student presses Continue (POST /api/exam/{id}/dismiss).  The countdown is computed on the
 // portal's clock (its `now` gives the offset of the browser's).  The pages learn the state
 // through the `sre-exam` event on the document (projects.js starts the exam projects, project.js
@@ -29,7 +29,7 @@ export const BOUND_PHASES = [PHASE_WAITING, PHASE_STARTING, PHASE_ACTIVE, PHASE_
 
 const body = document.body;
 let state = null;           // {exam, now, offset}: offset = the browser's clock minus the portal's (seconds)
-let bar = null;             // {element, title, text, countdown}
+let bar = null;             // {element, title, text, countdown, recorded}
 let overlay = null;         // the end overlay, while shown
 let timer = null;           // the 1 s countdown
 let refreshing = null;      // the GET in progress
@@ -94,7 +94,8 @@ function ensureBar() {
   const title = el('span', {class: 'exam-title'});
   const text = el('span', {class: 'exam-text'});
   const countdown = el('span', {class: 'countdown'});
-  const element = el('div', {id: 'exam-bar', class: 'exam-bar'}, title, text, countdown);
+  const recorded = el('span', {class: 'recorded'});
+  const element = el('div', {id: 'exam-bar', class: 'exam-bar'}, title, text, countdown, recorded);
   element.hidden = true;
   const topbar = document.querySelector('header.topbar');
   if (topbar) {
@@ -102,7 +103,7 @@ function ensureBar() {
   } else {
     body.prepend(element);
   }
-  bar = {element, title, text, countdown};
+  bar = {element, title, text, countdown, recorded};
   return bar;
 }
 
@@ -169,6 +170,10 @@ function renderBar(exam) {
   if (exam.phase === PHASE_WAITING && exam.address_allowed !== false) {
     b.text.append(el('span', {class: 'muted hint'}, ' — ' + _('your other projects are hidden until it ends')));
   }
+  // told before the first terminal is opened; at a workstation the Qt GUI is what the student sees
+  const onTheWeb = [PHASE_WAITING, PHASE_STARTING, PHASE_ACTIVE].includes(exam.phase);
+  b.recorded.textContent = exam.recorded === true && onTheWeb && exam.address_allowed !== false
+    ? '— ' + _('your terminals are recorded') : '';
   b.element.hidden = false;
   tick();
 }

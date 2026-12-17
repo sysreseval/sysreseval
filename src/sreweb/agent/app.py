@@ -41,13 +41,14 @@ from .access import AccessError
 from .answers import AnswersStore
 from .display import DisplayManager, DisplayError, WS_DISPLAY_FAILED, WS_DISPLAY_GONE
 from .exam import (parse_exam, check_flavor_preset, view as exam_view, end_epoch, is_over as exam_is_over,
-                   KEY_ENDED_AT, KEY_FINAL_EVAL_AT, SKEW_WARNING)
+                   is_recorded as exam_is_recorded, KEY_ENDED_AT, KEY_FINAL_EVAL_AT, SKEW_WARNING)
 from .links import LinkWatcher, links_frame
 from .localdrain import LocalDrain
 from .network import NetworkCheck
 from .locallogout import LocalLogout, Presence
 from .preload import Preloader
 from .projectfiles import EVAL_LOCK_LIMIT, LOG_ANSWER_LIMIT, DATA_LIMIT, parse_json
+from .recorder import SessionRecorder
 from .registry import (Registry, Project, RunningEvaluation, EVENT_INFO, EVENT_TERMINALS, EVENT_EVALUATED,
                        EVENT_EXAM, EVENT_SELF_EVALUATION, EVENT_EVALUATION_RUNNING)
 from .results import ArchiveIndex
@@ -373,7 +374,8 @@ class Agent:
         self.restarting: float | None = None
         #: The exam of the host (``hostexam.py``): one write or removal of ``exam.json`` at a
         #: time; the owner of the file (the user the exam commands of the GUI run as: they
-        #: rewrite it); what the status said last, repeated while a command rewrites the file.
+        #: rewrite it), and of the recordings of the terminals; what the status said last, repeated
+        #: while a command rewrites the file.
         self._host_exam_lock = asyncio.Lock()
         self.exam_file_owner: tuple | None = (params.sre_uid, params.host_account_gid())
         self._host_exam_view: dict | None = None
@@ -1622,6 +1624,7 @@ class Agent:
         written, the open pages told (the ``exam`` event, then ``info``: the tabs changed).  An
         exam project is never shared: the terminals of the participants are closed (the portal
         ends the sharing itself; this is the agent's own guard)."""
+        self._sync_recorders(project)
         if project.exam is not None:
             await self._drop_participants(project)
         self.schedulers.arm(project)
@@ -1633,6 +1636,24 @@ class Agent:
         await self.registry.broadcast(project, {'t': EVENT_EXAM, 'ended': project.exam_over,
                                                 'exam': exam_view(project.exam)})
         await self.registry.broadcast(project, lambda identity, p=project: self._info_event(p, identity))
+
+    def _sync_recorders(self, project: Project):
+        """The live terminals of a project recorded while its exam asks for it and has not ended
+        (``recorder.py``), whoever opened them, those opened before it was an exam project
+        included; the recordings ended otherwise.  A recording that stopped on an error is begun
+        again here, in a new file."""
+        recorded = exam_is_recorded(project.exam)
+        for session in list(project.terminals.values()):
+            if not recorded:
+                session.stop_recording()
+            elif not session.recorded and session.alive:
+                cols, rows = session.size
+                try:
+                    session.record(SessionRecorder(project.files, session.device, login=session.created_by,
+                                                   project_owner=project.owner, cols=cols, rows=rows,
+                                                   owner=self.exam_file_owner))
+                except OSError as e:
+                    log.warning("terminal %s/%s is not recorded: %s", project.rln, session.device, e)
 
     async def _drop_participants(self, project: Project):
         """The terminal clients of the participants of a shared project closed."""
@@ -2058,6 +2079,9 @@ class Agent:
         if session is None:
             user = identity.login if privileged else project.owner
             env = build_env(user, privileged=privileged, term='xterm-256color', lang=identity.language)
+            if project.exam_running:
+                # the exam says whether its terminals are recorded, not the lab; the agent records them
+                env[params.recorder_env_variable] = '1'
             env.update(self.runner.extra_env)
             session = TerminalSession(
                 self._new_terminal_id(project), device,
@@ -2073,6 +2097,7 @@ class Agent:
                 await ws.send_json({'t': 'error', 'message': f"cannot start the terminal: {e}"})
                 await ws.close(code=WS_NOT_FOUND)
                 return ws
+            self._sync_recorders(project)
             log.info("terminal %s/%s opened for %s%s%s", project.rln, device, identity.login,
                      " (privileged)" if privileged else "", " (private)" if private else "")
             self._terminals_changed(project)

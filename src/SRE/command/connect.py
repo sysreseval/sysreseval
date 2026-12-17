@@ -104,11 +104,11 @@ def action_connect():
         error_quit("--no-records is not allowed in user mode")
 
     if (should_record_sessions(module_rvlab) and not no_records
-            and not os.environ.get('SRE_IN_RECORDER')):
+            and not os.environ.get(params.recorder_env_variable)):
         record_dir = params.records_dir(running_lab_name)
         os.makedirs(record_dir, mode=0o700, exist_ok=True)
         env = os.environ.copy()
-        env['SRE_IN_RECORDER'] = '1'
+        env[params.recorder_env_variable] = '1'
         cmd = ([sys.executable, '-W', 'ignore'] + sys.argv) if sys.argv[0].endswith('.py') else sys.argv
         _exec_recorder(record_dir, device, env, cmd)
 

@@ -176,6 +176,7 @@ class TestStudentFlow:
                 await page.wait_for(f"{PHASE} === 'waiting'", what="the waiting phase")
                 bar = await page.evaluate(BAR)
                 assert 'Partiel' in bar and 'starts in' in bar and 'your other projects are hidden' in bar
+                assert bar.endswith('— your terminals are recorded')
                 assert 8 <= seconds(await page.evaluate(COUNTDOWN)) <= 16
                 await page.wait_for(f"{CARDS}.length === 0", what="the other project hidden")
                 assert 'prepared shortly before' in await page.evaluate(NOTE)
@@ -197,6 +198,7 @@ class TestStudentFlow:
                 await page.wait_for(f"{PHASE} === 'active' && {TABBAR_SHOWN}", what="the active exam on the project page")
                 assert await page.evaluate(RLN) == rln
                 bar = await page.evaluate(BAR)
+                assert bar.endswith('— your terminals are recorded')
                 assert 'time left' in bar and 90 <= seconds(await page.evaluate(COUNTDOWN)) <= 121
                 assert await page.evaluate(CLOSE_HIDDEN)
                 tabs = await page.evaluate(TABS)
@@ -209,12 +211,22 @@ class TestStudentFlow:
                 view = await until(lambda: _agent_end(h, rln, state['end_at']), SYNC_WAIT,
                                    "the agent's exam object with the end time")
                 assert view['id'] == str(xid) and not view['ended']
+                # an instructor unticks the box during the exam: her page is told, the agent too
+                status, _ = await api(h, 'PUT', f'/api/exams/{xid}', PROF, {'record_sessions': False})
+                assert status == 200
+                await page.wait_for(f"!({BAR}).includes('recorded') && ({BAR}).includes('time left')",
+                                    what="the bar without the recording")
+                await until(lambda: _agent_records(h, rln, False), SYNC_WAIT, "the agent told")
+                status, _ = await api(h, 'PUT', f'/api/exams/{xid}', PROF, {'record_sessions': True})
+                assert status == 200
+                await page.wait_for(f"({BAR}).endsWith('your terminals are recorded')", what="the bar telling it again")
                 # End now: the banner, the page shut down, the agent ends the exam
                 await act(h, xid, 'end', {'all': True})
                 await page.wait_for(f"{OVERLAY} && document.getElementById('tabbar').hidden", what="the end banner")
                 assert 'is over' in await page.evaluate("document.querySelector('#exam-ended .exam-ended-title').textContent")
                 view = await until(lambda: _ended(h, rln), SYNC_WAIT, "the agent's exam ended")
                 assert view['ended_at'] is not None
+                assert 'recorded' not in await page.evaluate(BAR)
                 # Continue: the usual page, the exam project hidden, the exam gone from the page
                 await page.click('#exam-ended button')
                 await page.wait_for(f"{ON_PROJECTS_PAGE} && !{BOUND} && {CARDS_LOADED}", what="the usual Projects page")
@@ -235,6 +247,11 @@ class TestStudentFlow:
 async def _ended(h, rln):
     view = await agent_exam(h, rln)
     return view if view and view['ended'] else None
+
+
+async def _agent_records(h, rln, recorded):
+    view = await agent_exam(h, rln)
+    return view if view and view['record_sessions'] is recorded else None
 
 
 async def _resumed(h, rln):

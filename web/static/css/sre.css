@@ -1208,6 +1208,8 @@ dialog.exam input[type="text"], dialog.exam textarea, dialog.exam select { displ
 dialog.exam .exam-times { display: flex; flex-wrap: wrap; gap: 6px 14px; }
 dialog.exam .exam-times label { display: inline-block; }
 dialog.exam .exam-times input { width: 100%; margin-top: 3px; box-sizing: border-box; }
+dialog.exam label.exam-record { display: flex; align-items: center; gap: 6px; }
+dialog.exam label.exam-record input { width: auto; margin: 0; }
 dialog.exam .group-add .label { margin-right: 4px; }
 dialog.exam .group-add input[type="text"] { display: inline-block; width: 220px; margin: 0; }
 .exam-labs { display: flex; flex-direction: column; gap: 2px; max-height: 40vh; overflow: auto; }

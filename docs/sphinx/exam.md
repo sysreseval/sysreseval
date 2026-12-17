@@ -95,6 +95,7 @@ same exam or not, for students working through the web site). The agent of each 
 file a delay before the start, updates it when the instructor grants minutes, ends or edits the
 exam, and removes it a delay after the end — the students keep the end screen meanwhile, so that
 extra minutes can still be granted —, stopping the exam projects of the machine without wiping it.
+The terminals are recorded unless the box of the exam says otherwise (`record_sessions` of the file).
 The GUI behaves exactly as described here. Do not run `sre set-exam` / `sre del-exam` on a machine
 the web site manages (the file then carries a `web` key naming the exam); a file set by hand is
 never touched by the web site, which reports the machine as refused. See *On the workstations* in

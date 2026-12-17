@@ -958,11 +958,11 @@ class TestIpv6:
 STUDENT = 'student'
 
 
-def _sre_user(*args, stdin=None, input=None, timeout=600):
+def _sre_user(*args, stdin=None, input=None, timeout=600, extra_env=None):
     """The student path: what sre-wrapper runs through sudo (`sre --user ...`), without sudo.
     The process is the same one, with the user-mode checks of the actions.  *input* is typed
     on its standard input (the lines of a switch console session)."""
-    env = dict(os.environ, LOGNAME='root', SUDO_USER=STUDENT, USER_USERNAME=STUDENT)
+    env = dict(os.environ, LOGNAME='root', SUDO_USER=STUDENT, USER_USERNAME=STUDENT, **(extra_env or {}))
     env.pop('SUDO_COMMAND', None)
     feed = {'input': input} if input is not None else {'stdin': stdin}
     return subprocess.run([sys.executable, '-W', 'ignore', str(SRE_PY), '--user', *args],

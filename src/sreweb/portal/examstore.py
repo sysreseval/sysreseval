@@ -86,7 +86,8 @@ def exam_details(exam: Exam) -> str:
                        'labs': [l.to_dict() for l in exam.labs], 'lead': exam.lead, 'pre_start': exam.pre_start,
                        'networks': [str(n) for n in exam.networks], 'eval_interval': exam.eval_interval,
                        'hosts': [h.to_dict() for h in exam.hosts.values()],
-                       'host_lead': exam.host_lead, 'host_release': exam.host_release},
+                       'host_lead': exam.host_lead, 'host_release': exam.host_release,
+                       'record_sessions': exam.record_sessions},
                       separators=(',', ':'))
 
 
@@ -146,7 +147,9 @@ def exam_of_row(row, cfg: ExamsConfig) -> Exam:
                 networks=networks, eval_interval=float(details.get('eval_interval', cfg.eval_interval)),
                 ended_at=_ts(row[8]), hosts=_hosts(details.get('hosts')),
                 host_lead=_seconds(details.get('host_lead'), cfg.host_lead),
-                host_release=_seconds(details.get('host_release'), cfg.host_release))
+                host_release=_seconds(details.get('host_release'), cfg.host_release),
+                # (a row written before the key: recorded)
+                record_sessions=details.get('record_sessions') is not False)
 
 
 def member_of_row(row) -> tuple:

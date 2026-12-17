@@ -725,7 +725,27 @@ class Mock:
 
     def action_eval(self):
         self.not_allowed_in_exam_mode()
+        by_sudo = access.launched_by_sudo(self.env, params.sre_exe)
+        if self.args.save_records and self.user_mode and project_origin(self.env, by_sudo=by_sudo) != params.origin_web:
+            error_quit("--save-records is not allowed in user mode")
         running_lab_name = self.require_project(self.args.running_lab)
+        try:
+            self.evaluate(running_lab_name)
+        finally:
+            self.save_records(running_lab_name)
+
+    def save_records(self, running_lab_name: str):
+        """``--save-records``: the recordings saved by the functions of sre itself, with the
+        default interval (the stub lab sets none)."""
+        if self.args.save_records is None:
+            return
+        from SRE.command import save_records
+        age = save_records._latest_archive_age_seconds(running_lab_name, params.archive_dirs)
+        if (self.args.save_records == params.save_records_now or age is None
+                or age >= params.default_save_record_interval_during_exams):
+            save_records.save_records_for_project(running_lab_name, params.archive_dirs)
+
+    def evaluate(self, running_lab_name: str):
         owner = params.get_username_from_running_lab_name(running_lab_name)
         lab_name = params.get_lab_name_from_running_lab_name(running_lab_name)
         auto_eval = bool(self.args.auto_eval)
@@ -1288,6 +1308,8 @@ def build_parser() -> argparse.ArgumentParser:
     parser_eval = subparsers.add_parser('eval')
     parser_eval.add_argument('-p', '--path', metavar='path')
     parser_eval.add_argument('--auto-eval', dest='auto_eval', action='store_true')
+    parser_eval.add_argument('--save-records', dest='save_records',
+                             choices=[params.save_records_if_due, params.save_records_now])
     parser_eval.add_argument('running_lab', metavar='running_lab')
 
     parser_state = subparsers.add_parser('state')

@@ -49,13 +49,15 @@ class CloseJob:
 
 def exam_payload(exam: Exam, member: Member | None, now: float) -> dict:
     """The exam object of an exam project as the agent takes it: the times of the student's
-    clock (``null`` until it started), the evaluation period, the portal's time."""
+    clock (``null`` until it started), the evaluation period, whether the terminals are
+    recorded, the portal's time."""
     started = member.started_at if member is not None else None
     end = exam.end_at(member)
     return {'id': str(exam.id), 'title': exam.title,
             'started_at': iso_utc(started) if started is not None else None,
             'end_at': iso_utc(end) if end is not None else None,
-            'eval_interval': int(round(exam.eval_interval)), 'now': iso_utc(now)}
+            'eval_interval': int(round(exam.eval_interval)), 'record_sessions': exam.record_sessions,
+            'now': iso_utc(now)}
 
 
 def instructor_identity(exam: Exam) -> Identity:
@@ -114,7 +116,8 @@ class ExamProjects:
         (``synced`` records what each one got); the orphans told to drop theirs."""
         now = self.clock() if now is None else now
         payload = exam_payload(exam, m, now)
-        wanted = [payload['started_at'], payload['end_at'], payload['eval_interval'], exam.title]
+        wanted = [payload['started_at'], payload['end_at'], payload['eval_interval'], exam.title,
+                  payload['record_sessions']]
         changed = False
         for lab, p in list(m.projects.items()):
             if p.get('synced') == wanted or self._retry_at.get((p.get('host'), p.get('rln')), 0) > now:

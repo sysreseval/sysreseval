@@ -216,6 +216,7 @@ export function createExamForm({table, getLabs, getGroups, getHosts}) {
   const leadInput = document.getElementById('exam-lead');
   const preStartInput = document.getElementById('exam-pre-start');
   const evalInput = document.getElementById('exam-eval-interval');
+  const recordInput = document.getElementById('exam-record-sessions');
   const networksInput = document.getElementById('exam-networks');
   const hostsBox = document.getElementById('exam-hosts');
   const hostLeadInput = document.getElementById('exam-host-lead');
@@ -277,6 +278,7 @@ export function createExamForm({table, getLabs, getGroups, getHosts}) {
       lead: orDefault(intOrNull(leadInput.value), defaults.lead),
       pre_start: orDefault(intOrNull(preStartInput.value), defaults.pre_start),
       eval_interval: orDefault(intOrNull(evalInput.value), defaults.eval_interval),
+      record_sessions: recordInput.checked,
       networks: networksOf(networksInput.value),
     };
   }
@@ -296,6 +298,7 @@ export function createExamForm({table, getLabs, getGroups, getHosts}) {
     leadInput.value = String(editing && exam.lead !== undefined ? exam.lead : defaults.lead);
     preStartInput.value = String(editing && exam.pre_start !== undefined ? exam.pre_start : defaults.pre_start);
     evalInput.value = String(editing && exam.eval_interval !== undefined ? exam.eval_interval : defaults.eval_interval);
+    recordInput.checked = !editing || exam.record_sessions !== false;
     networksInput.value = editing ? (exam.networks || []).join('\n') : '';
     hostLeadInput.value = String(editing && exam.host_lead !== undefined ? exam.host_lead : defaults.host_lead);
     hostReleaseInput.value = String(editing && exam.host_release !== undefined ? exam.host_release : defaults.host_release);

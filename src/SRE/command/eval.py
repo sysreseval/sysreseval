@@ -11,7 +11,8 @@ from dataclasses import asdict
 from pathlib import Path
 
 from ..utils import error_quit, set_all_variables_for_action, user_not_allowed_in_exam_mode, exam_mode_is_on, \
-    resolve_running_lab_name, dedup_preserve_order, log_error, project_of_an_engine_given_up, PROJECT_OF_ANOTHER_TIME
+    resolve_running_lab_name, dedup_preserve_order, log_error, project_of_an_engine_given_up, \
+    PROJECT_OF_ANOTHER_TIME, called_by_web_agent
 from ..utils_privileges import before_lab_code, drop_privileges_permanently_if_not_needed, \
     drop_privileges_permanently, drop_privileges_temporarily, gain_privileges_if_needed, gain_privileges, root_needed, \
     root_only_at_entry, set_sudo_uid_for_username
@@ -19,6 +20,7 @@ from ..files_transfert import copy_state_files
 from .. import params, project_files
 from ..engine import EngineError, engine_of_project
 from ..params import SRE
+from .save_records import save_exam_records_for_project
 
 
 def _acquire_eval_lock(lock_path: Path) -> int:
@@ -54,7 +56,17 @@ def _append_auto_eval_timestamp(log_path: Path) -> None:
 
 def action_eval():
     user_not_allowed_in_exam_mode()
-    do_eval(running_lab_name=resolve_running_lab_name(SRE.args.running_lab), print_result=True)
+    save_records = getattr(SRE.args, 'save_records', None)
+    if save_records is not None and SRE.args.user and not called_by_web_agent():
+        error_quit("--save-records is not allowed in user mode")
+    running_lab_name = resolve_running_lab_name(SRE.args.running_lab)
+    try:
+        do_eval(running_lab_name=running_lab_name, print_result=True)
+    finally:
+        # even after a failed evaluation: at the end of an exam nothing else saves them
+        if save_records is not None:
+            drop_privileges_temporarily()
+            save_exam_records_for_project(running_lab_name, force=save_records == params.save_records_now)
 
 
 def repair_cooldown_files(running_lab_name: str):

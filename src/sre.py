@@ -232,6 +232,10 @@ def parse_args():
     parser_eval.add_argument('-p', '--path', metavar='path', help=_('path to the lab directory'))
     parser_eval.add_argument('--auto-eval', dest='auto_eval', action='store_true',
                              help=_('user-triggered self-evaluation: enable cooldown, log timestamp, return result'))
+    parser_eval.add_argument('--save-records', dest='save_records',
+                             choices=[params.save_records_if_due, params.save_records_now],
+                             help=_('then save the recordings of the terminals in the archive directories, as the '
+                                    'evaluations of an exam do: when the last save is old enough, or now'))
     parser_eval.add_argument('running_lab', metavar='running_lab',
                              help=_('running lab name or path to the lab directory'))
 

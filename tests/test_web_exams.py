@@ -151,10 +151,23 @@ class TestParseExam:
         ({'networks': [f'10.{i}.0.0/16' for i in range(51)]}, 'at most'),
         ({'eval_interval': 0}, 'eval_interval'),
         ({'eval_interval': 'fast'}, 'eval_interval'),
+        ({'record_sessions': 'yes'}, 'record_sessions'),
+        ({'record_sessions': 1}, 'record_sessions'),
     ])
     def test_refused(self, over, fragment):
         with pytest.raises(ValueError, match=fragment):
             spec(**over)
+
+    def test_the_terminals_are_recorded_unless_told_otherwise(self):
+        assert spec()['record_sessions'] is True and spec(record_sessions=None)['record_sessions'] is True
+        clock, presence, reg = registry()
+        exam = run(reg.create(PROF, spec(record_sessions=False)))
+        assert exam.record_sessions is False and exam.to_dict(NOW)['record_sessions'] is False
+        edited = X.parse_exam({'title': 'New'}, cfg=CFG, now=NOW, current=exam)
+        assert edited['record_sessions'] is False                   # an edit that does not say: kept
+        edited = X.parse_exam({'record_sessions': True}, cfg=CFG, now=NOW, current=exam)
+        run(reg.update(exam.id, edited))
+        assert exam.record_sessions is True
 
     def test_edit_keeps_the_rest(self):
         clock, presence, reg = registry()
@@ -513,6 +526,9 @@ class TestRegistry:
         assert exam.ended_at is not None                   # a rename does not lift the End now
         run(reg.update(exam.id, X.parse_exam({'duration': 120}, cfg=CFG, now=NOW, current=exam), resume=True))
         assert exam.ended_at is None and wa.sent[-1] == pushed(1, 'waiting')
+        told = len(wa.sent)
+        run(reg.update(exam.id, X.parse_exam({'record_sessions': False}, cfg=CFG, now=NOW, current=exam)))
+        assert wa.sent[told:] == [pushed(1, 'waiting')]    # the bar says whether the terminals are recorded
         gone = run(reg.delete(exam.id))
         assert gone is exam and reg.listing() == [] and reg.shown == {}
         assert wa.sent[-1] == pushed(1, None) and wc.sent[-1] == pushed(1, None)
@@ -546,7 +562,10 @@ class TestRegistry:
                         'prestart_at': NOW + 3300, 'hide_at': NOW + 3000, 'started_at': None, 'end_at': None,
                         'lead': 600, 'labs': [{'lab': EXAM1, 'lab_name': 'sre@_EXAM_@exam1.py',
                                                'title': {'fr': 'Examen 1'}, 'flavor': 'hard'}],
-                        'address_allowed': True, 'address': '10.0.0.5', 'dismissable': False, 'local_host': None}
+                        'address_allowed': True, 'address': '10.0.0.5', 'dismissable': False, 'recorded': True,
+                        'local_host': None}
+        exam.record_sessions = False
+        assert reg.student_view(exam, None, 'waiting', address='', allowed=True)['recorded'] is False
         assert reg.address_allowed(exam, '10.0.0.5')
         exam.networks = [ipaddress.ip_network('10.0.0.0/8')]
         assert reg.address_allowed(exam, '10.1.2.3') and not reg.address_allowed(exam, '192.0.2.1')
@@ -633,7 +652,7 @@ class TestStore:
         clock, presence, reg = registry(store=store)
         exam = run(reg.create(PROF, spec(audience={'logins': ['dave'], 'groups': ['INFO1']}, start_after=NOW + 3600,
                                          end_before=NOW + 9000, labs=[{'lab': EXAM1, 'flavor': 'hard'}, SSH],
-                                         networks=['10.0.0.0/8'], lead=12, eval_interval=30)))
+                                         networks=['10.0.0.0/8'], lead=12, eval_interval=30, record_sessions=False)))
         assert exam.id == 1 and server.created == 2 and store.connected
         run(reg.observe(exam, 'alice', [row(EXAM1, 'r1')], address='10.0.0.5'))
         run(reg.adjust(exam.id, {'alice'}, 5))
@@ -645,12 +664,19 @@ class TestStore:
         assert run(reg2.load()) == 1 and reg2.loaded
         loaded = reg2.get(1)
         assert loaded is not exam and loaded.memberships is reg2.memberships
-        assert loaded.to_dict(NOW, 0) == exam.to_dict(NOW, 0)
+        assert loaded.to_dict(NOW, 0) == exam.to_dict(NOW, 0) and loaded.record_sessions is False
         assert loaded.labs == exam.labs and loaded.networks == exam.networks and loaded.ended_at == NOW + 100
         a, b = loaded.members['alice'], loaded.members['bob']
         assert (a.first_seen, a.started_at, a.extra_minutes, a.address) == (NOW, None, 5, '10.0.0.5')
         assert a.projects == {EXAM1: {'host': 'a01', 'rln': 'r1', 'synced': None}} and a.labs is None
         assert b.labs == [X.ExamLab(SSH)] and b.extra_minutes == 0
+        # a row written before the recordings: recorded
+        details = json.loads(server.exams[1][8])
+        assert details.pop('record_sessions') is False
+        server.exams[1][8] = json.dumps(details)
+        _, _, older = registry(store=make_store(server))
+        run(older.load())
+        assert older.get(1).record_sessions is True
         run(reg2.load())                                   # loading again changes nothing
         assert len(reg2.listing()) == 1
         # deletion
@@ -758,7 +784,8 @@ class TestExamProjects:
         clock, presence, reg = registry()
         exam = run(reg.create(PROF, spec()))
         assert XP.exam_payload(exam, None, NOW) == {'id': '1', 'title': 'Partiel', 'started_at': None, 'end_at': None,
-                                                     'eval_interval': 60, 'now': '2023-11-14T22:13:20+00:00'}
+                                                     'eval_interval': 60, 'record_sessions': True,
+                                                     'now': '2023-11-14T22:13:20+00:00'}
         m = exam.member('alice', create=True)
         m.started_at = NOW
         assert XP.exam_payload(exam, m, NOW + 1)['started_at'] == '2023-11-14T22:13:20+00:00'
@@ -826,7 +853,7 @@ class TestExamProjects:
         assert [c[3:5] for c in relay.calls] == [('PUT', '/projects/r1/exam'), ('PUT', '/projects/r2/exam')]
         assert relay.calls[0][1:3] == ('prof', 'instructor')
         assert relay.calls[0][5]['started_at'] == X.iso_utc(NOW) and relay.calls[0][5]['end_at'] == X.iso_utc(NOW + 5400)
-        wanted = [X.iso_utc(NOW), X.iso_utc(NOW + 5400), 60, 'Partiel']
+        wanted = [X.iso_utc(NOW), X.iso_utc(NOW + 5400), 60, 'Partiel', True]
         assert m.projects[DHCP]['synced'] == wanted and m.projects[SSH]['synced'] == wanted
         run(xp.reconcile())
         assert len(relay.calls) == 2                       # nothing changed: not asked again
@@ -871,6 +898,19 @@ class TestExamProjects:
         before = len(relay.calls)
         run(xp.sync_member(exam, m))
         assert len(relay.calls) == before
+
+    def test_a_change_of_the_recordings_reaches_the_agents(self):
+        clock, presence, reg = registry()
+        relay = FakeRelay()
+        xp = XP.ExamProjects(reg, FakePool(), relay, clock=clock)
+        exam = run(reg.create(PROF, spec()))
+        run(reg.observe(exam, 'alice', [row(DHCP, 'r1')]))
+        run(xp.reconcile())
+        assert [c[5]['record_sessions'] for c in relay.calls] == [True]
+        run(reg.update(exam.id, X.parse_exam({'record_sessions': False}, cfg=CFG, now=NOW, current=exam)))
+        clock.now += XP.RECONCILE_INTERVAL
+        run(xp.reconcile())
+        assert [c[5]['record_sessions'] for c in relay.calls] == [True, False]
 
     def test_rows_of(self):
         clock, presence, reg = registry()
@@ -1029,6 +1069,7 @@ class TestThroughThePortal:
                 body = spy.starts[-1][1]
                 assert body['exam']['id'] == str(xid) and body['exam']['started_at'] is None
                 assert body['exam']['eval_interval'] == 30 and body['idle_timeout'] == 3600
+                assert body['exam']['record_sessions'] is True
                 await asyncio.sleep(0.2)                           # the creation recorded after the stream
                 assert await receive(ws) == {'t': 'exam', 'id': xid, 'phase': 'active'}
                 status, data = await api(h, 'GET', '/api/exam', alice)

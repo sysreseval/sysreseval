@@ -351,10 +351,13 @@ class TestPayload:
         assert payload == {'id': '1', 'title': 'Partiel', 'origin': ORIGIN,
                            'labs': [{'lab': EXAM1, 'flavor': 'hard'}, {'lab': DHCP, 'flavor': None}],
                            'start_after': X.iso_utc(START), 'end_before': X.iso_utc(END), 'duration': 60,
-                           'eval_interval': 30}
+                           'eval_interval': 30, 'record_sessions': True}
         assert rev == XH.revision(payload) == XH.revision({**payload, 'rev': 'x', 'now': 'y'}) and len(rev) == 16
         assert XH.host_payload(exam, exam.hosts['z02'], ORIGIN)['rev'] == rev        # the same file on every machine
         assert XH.host_payload(exam, exam.hosts['z01'], 'portal-b')['rev'] != rev
+        exam.record_sessions = False                        # the file written again on the machines
+        other = XH.host_payload(exam, exam.hosts['z01'], ORIGIN)
+        assert other['record_sessions'] is False and other['rev'] != rev
 
     def test_minutes_and_end_now_change_the_revision(self):
         reg, exam = self.exam()

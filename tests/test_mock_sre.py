@@ -13,6 +13,7 @@ import select
 import stat
 import subprocess
 import sys
+import tarfile
 import termios
 import time
 import zipfile
@@ -687,6 +688,38 @@ class TestEval:
         assert completed.returncode == 0
         assert json.loads(completed.stdout)['grades']
         assert not (project_dir(pub, project) / params.private_dir_name / params.auto_eval_log_name).exists()
+
+    def test_save_records(self, pub, project):
+        """``--save-records`` as the real one: the web agent alone in user mode, the last file
+        kept, nothing while the last save is recent (``if-due``)."""
+        def saved():
+            return sorted(p for p in (pub / 'archives').glob('*__records.tar.gz'))
+
+        records = project_dir(pub, project) / params.private_dir_name / 'records'
+        records.mkdir()
+        (records / 'm1_20261217090000.cast').write_text('{"version": 2}\n')
+        web = {params.sre_origin_env_variable: params.origin_web}
+        refused = run_mock(pub, 'eval', '--save-records', 'now', project)
+        assert refused.returncode == 1 and b'--save-records is not allowed in user mode' in refused.stderr
+        assert run_mock(pub, 'eval', project, extra_env=web).returncode == 0 and saved() == []
+        assert run_mock(pub, 'eval', '--save-records', 'if-due', project, extra_env=web).returncode == 0
+        first, = saved()
+        with tarfile.open(first) as tar:
+            assert any(name.endswith('m1_20261217090000.cast') for name in tar.getnames())
+        # the date of the last save is the one of its name
+        old = first.with_name('20200101000000' + first.name[14:])
+        first.rename(old)
+        assert run_mock(pub, 'eval', '--save-records', 'if-due', project, extra_env=web).returncode == 0
+        recent, = saved()
+        assert recent != old
+        earlier = recent.with_name(params.datetime_to_string(datetime.datetime.now() - datetime.timedelta(seconds=30))
+                                   + recent.name[14:])
+        recent.rename(earlier)
+        assert run_mock(pub, 'eval', '--save-records', 'if-due', project, extra_env=web).returncode == 0
+        assert saved() == [earlier]
+        assert run_mock(pub, 'eval', '--save-records', 'now', project, extra_env=web).returncode == 0
+        last, = saved()
+        assert last != earlier
 
     def test_no_mark_prints_letters_in_user_mode(self, pub, project):
         """MOCK_NO_MARK (the lab's no_mark_on_self_grade): letters and no mark for

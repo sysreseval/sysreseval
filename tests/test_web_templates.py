@@ -717,7 +717,7 @@ class TestTemplates:
                         'exam-form', 'exam-form-title', 'exam-form-fields', 'exam-title', 'exam-logins', 'exam-groups',
                         'exam-hosts', 'exam-host-lead', 'exam-host-release',
                         'exam-labs', 'exam-start-after', 'exam-end-before', 'exam-duration', 'exam-lead', 'exam-pre-start',
-                        'exam-eval-interval', 'exam-networks', 'exam-form-error', 'exam-form-cancel', 'exam-form-submit'):
+                        'exam-eval-interval', 'exam-record-sessions', 'exam-networks', 'exam-form-error', 'exam-form-cancel', 'exam-form-submit'):
             assert f'id="{element}"' in html, element
         # minutes for the selection alone: Select group… checks the members of a group
         assert 'exam-extend-all' not in html and 'exam-reduce-all' not in html and 'for all' not in html
@@ -753,6 +753,7 @@ class TestTemplates:
                                '  <table id="exam-members"')
         assert form.startswith(' class="modal exam">')
         assert 'type="datetime-local" id="exam-start-after"' in form and 'type="datetime-local" id="exam-end-before"' in form
+        assert '<input type="checkbox" id="exam-record-sessions" name="record_sessions" checked>' in form
         assert 'id="exam-groups" name="groups" multiple' in form and '<textarea id="exam-networks"' in form
         assert 'id="exams-new" class="primary">' in html and 'id="exams-hints" class="muted" hidden>' in html
         assert '/static/js/exams.js' in html and 'href="/exams"' in html and 'data-login="alice"' in html

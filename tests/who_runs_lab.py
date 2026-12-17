@@ -382,6 +382,42 @@ def _save_as_a_student(running_lab_name: str, save_file: Path):
 # The scenarios
 # ---------------------------------------------------------------------------
 
+def _the_recordings_saved(trace: Trace, running_lab_name: str):
+    """The evaluations of an exam of the web site (`sre eval --save-records`, for the web agent
+    alone): the file of the lab is read once more to save the recordings, by the account, also
+    when the lab fails its evaluation."""
+    records = Path(params.records_dir(running_lab_name))
+    records.mkdir(mode=0o700)
+    (records / 'client_20261217090000.cast').write_text('{"version": 2}\n')
+    for path in (records, *records.iterdir()):
+        os.chown(path, params.sre_uid, ACCOUNT_GID)
+    web = {params.sre_origin_env_variable: params.origin_web}
+
+    def saved() -> set:
+        return {path for directory in params.archive_dirs
+                for path in Path(directory).glob(f'*__{running_lab_name}__records.tar.gz')}
+
+    try:
+        r = _sre_user('eval', '--save-records', 'now', running_lab_name)
+        assert r.returncode == 1 and 'not allowed in user mode' in r.stderr and not saved(), r.stderr[-3000:]
+        assert trace.lines() == [], 'the refused evaluation ran code of the lab'
+        r = _sre_user('eval', '--save-records', 'now', running_lab_name, extra_env=web)
+        assert r.returncode == 0, r.stderr[-3000:]
+        _told(trace, OF_AN_EVALUATION, 'eval --save-records')
+        first = saved()
+        assert first and {path.stat().st_uid for path in first} == {params.sre_uid}
+        time.sleep(1.1)                                 # (the date in the names is in seconds)
+        trace.fail_at('grade')
+        r = _sre_user('eval', '--save-records', 'now', running_lab_name, extra_env=web)
+        assert r.returncode != 0 and FAILURE in r.stderr, r.stderr[-3000:]
+        _told(trace, OF_AN_EVALUATION, 'eval --save-records of a lab that fails')
+        assert len(saved()) == len(first) and not saved() & first
+    finally:
+        trace.nothing_asked()
+        for path in saved():
+            path.unlink()
+
+
 def the_commands_of_a_project(host: Host, trace: Trace, tmp_path: Path):
     """Every command that runs code of the lab on a project, as root and through the student
     path: the lab is run by the account at each of its points."""
@@ -411,6 +447,7 @@ def the_commands_of_a_project(host: Host, trace: Trace, tmp_path: Path):
     assert r.returncode == 0 and json.loads(r.stdout)['grades'] is not None, (r.stdout[-1000:], r.stderr[-3000:])
     _told(trace, OF_AN_EVALUATION, 'eval (a student)')
     assert cooldown.stat().st_uid == params.sre_uid and cooldown.parent.stat().st_uid == params.sre_uid
+    _the_recordings_saved(trace, running_lab_name)
     if _project_dirs() == {running_lab_name}:       # it evaluates every project of the host
         r = _sre('eval-all', '--no-display-grades')
         assert r.returncode == 0 and 'Traceback' not in r.stderr, r.stderr[-3000:]

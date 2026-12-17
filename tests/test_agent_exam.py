@@ -7,8 +7,10 @@ schedulers and the answers (no sre), the fake sre of tests/mock_sre.py behind th
 import asyncio
 import json
 import logging
+import os
 import subprocess
 import sys
+import tarfile
 import time
 from datetime import datetime, timedelta, timezone
 
@@ -31,6 +33,12 @@ from test_agent_api import Harness, headers, ALICE, BOB, PROF, receive_event, ru
 
 EXAM_LAB = 'sre/_EXAM_/exam1.py'
 EXAM_ID = 'exam-7'
+
+
+def saving(rln: str, when: str) -> list:
+    """The evaluation the agent runs on its own for an exam project that is recorded: the
+    recordings are saved with it (*when*: ``if-due`` while the exam runs, ``now`` at its end)."""
+    return ['eval', '--save-records', when, '--', rln]
 
 
 def iso(seconds: float, origin: datetime | None = None) -> str:
@@ -87,11 +95,12 @@ class TestExamModule:
         exam, skew = X.parse_exam({'id': 'e1', 'title': 'T', 'started_at': '2026-11-04T09:00:00Z',
                                    'end_at': '2026-11-04T11:30:00+01:00', 'eval_interval': 60})
         assert exam == {'id': 'e1', 'title': 'T', 'started_at': '2026-11-04T09:00:00+00:00',
-                        'end_at': '2026-11-04T10:30:00+00:00', 'eval_interval': 60}
+                        'end_at': '2026-11-04T10:30:00+00:00', 'eval_interval': 60, 'record_sessions': True}
         assert skew is None
         # the clock has not started: no times; a title missing or null is ''
         exam, _ = X.parse_exam({'id': 'e1', 'title': None, 'started_at': None, 'end_at': None})
-        assert exam == {'id': 'e1', 'title': '', 'started_at': None, 'end_at': None, 'eval_interval': 0}
+        assert exam == {'id': 'e1', 'title': '', 'started_at': None, 'end_at': None, 'eval_interval': 0,
+                        'record_sessions': True}
         # the skew of the portal's clock
         _, skew = X.parse_exam({'id': 'e1', 'now': iso(10)})
         assert 9 <= skew <= 11
@@ -101,6 +110,7 @@ class TestExamModule:
                     {'id': 'e1', 'end_at': '2026-11-04T09:00:00Z'},                     # an end alone
                     {'id': 'e1', 'eval_interval': -1}, {'id': 'e1', 'eval_interval': 'x'},
                     {'id': 'e1', 'eval_interval': X.MAX_EVAL_INTERVAL + 1}, {'id': 'e1', 'eval_interval': True},
+                    {'id': 'e1', 'record_sessions': 'no'}, {'id': 'e1', 'record_sessions': 0},
                     {'id': 'a b'}, {'id': ''}, {'id': 12}, {'id': 'e1', 'title': 'x' * 201},
                     {'id': 'e1', 'now': '2026-11-04T09:00:00'}, [], 'e1']:
             with pytest.raises(AccessError) as e:
@@ -126,11 +136,14 @@ class TestExamModule:
 
     def test_load_exam_is_lenient(self):
         stored = {'id': 'e1', 'title': 'T', 'started_at': '2026-11-04T09:00:00+00:00',
-                  'end_at': '2026-11-04T10:00:00+00:00', 'eval_interval': 30,
+                  'end_at': '2026-11-04T10:00:00+00:00', 'eval_interval': 30, 'record_sessions': False,
                   'ended_at': '2026-11-04T10:00:01+00:00', 'final_eval_at': '2026-11-04T10:00:40+00:00'}
         assert X.load_exam(stored) == stored
         assert X.load_exam({**stored, 'ended_at': 'junk', 'final_eval_at': None}) == {
             k: v for k, v in stored.items() if k not in ('ended_at', 'final_eval_at')}
+        # the state file of an agent older than the recordings: recorded, as without the key
+        older = {k: v for k, v in stored.items() if k != 'record_sessions'}
+        assert X.load_exam(older) == {**stored, 'record_sessions': True}
         assert X.load_exam({'id': 'bad id'}) is None and X.load_exam('x') is None and X.load_exam(None) is None
 
     def test_view_and_predicates(self):
@@ -143,6 +156,15 @@ class TestExamModule:
         exam['ended_at'] = X.now_iso()
         assert X.is_over(exam) and X.view(exam)['ended'] is True and X.view(exam)['remaining'] == 0
         assert not X.is_running(exam) and not X.is_running(None)
+
+    def test_recorded(self):
+        for over, expected in ({}, True), ({'record_sessions': False}, False), ({'start': None, 'end': None}, True):
+            exam, _ = X.parse_exam(exam_body(**over))
+            assert X.is_recorded(exam) is expected, over
+            assert X.view(exam)['record_sessions'] is exam['record_sessions']
+        assert not X.is_recorded(None)
+        exam['ended_at'] = X.now_iso()
+        assert not X.is_recorded(exam)
 
     def test_flavor_preset(self):
         assert X.check_flavor_preset('hard_2') == 'hard_2'
@@ -171,7 +193,7 @@ class TestExamSchedulers:
             p.next_eval_at = time.monotonic() - 1
             await reg.tick()
             await asyncio.sleep(0.05)
-            assert runner.calls == [('alice', ['eval', '--', R.RLN])]
+            assert runner.calls == [('alice', saving(R.RLN, 'if-due'))]
             # the clock of the student not started: no periodic evaluation yet
             p.exam['started_at'] = p.exam['end_at'] = None
             sched.arm(p)
@@ -224,7 +246,7 @@ class TestExamSchedulers:
                 await asyncio.sleep(0.05)
                 assert p.exam_over and runner.calls == [] and 'final_eval_at' not in p.exam
             await asyncio.sleep(0.05)
-            assert runner.calls == [('alice', ['eval', '--', R.RLN])] and p.exam['final_eval_at']
+            assert runner.calls == [('alice', saving(R.RLN, 'now'))] and p.exam['final_eval_at']
         run(go())
 
     def test_failed_final_eval_is_retried(self, tmp_pub_dir):
@@ -248,6 +270,24 @@ class TestExamSchedulers:
             await reg.tick()
             await asyncio.sleep(0.05)
             assert len(runner.calls) == 2 and p.exam['final_eval_at'] and p.exam_retry_at is None
+        run(go())
+
+    def test_an_exam_that_is_not_recorded_saves_no_recording(self, tmp_pub_dir):
+        exam_project(tmp_pub_dir, exam_body(eval_interval=1, record_sessions=False))
+        reg = R.registry()
+        runner = R.FakeRunner()
+        Schedulers(reg, runner, exam_mode=lambda: False)
+
+        async def go():
+            await reg.tick()
+            p = reg.get(R.RLN)
+            p.next_eval_at = time.monotonic() - 1
+            await reg.tick()                                # a periodic evaluation...
+            await asyncio.sleep(0.05)
+            p.exam['end_at'] = iso(-1)
+            await reg.tick()                                # ... and the final one
+            await asyncio.sleep(0.05)
+            assert p.exam['final_eval_at'] and runner.calls == [('alice', ['eval', '--', R.RLN])] * 2
         run(go())
 
     def test_never_reaped_before_the_end_and_reaped_after(self, tmp_pub_dir):
@@ -295,7 +335,7 @@ class TestExamSchedulers:
         sched = Schedulers(reg, runner, exam_mode=lambda: False)
         run(reg.tick())
         run(sched.close_project(reg.get(R.RLN)))
-        assert runner.calls == [('alice', ['eval', '--', R.RLN]), ('alice', ['stop', '--', R.RLN])]   # in progress: evaluated
+        assert runner.calls == [('alice', saving(R.RLN, 'now')), ('alice', ['stop', '--', R.RLN])]   # in progress: evaluated
         import shutil
         shutil.rmtree(tmp_pub_dir / 'projects' / R.RLN)
         exam_project(tmp_pub_dir, {**exam_body(end=-10), 'ended_at': iso(-9), 'final_eval_at': iso(-5)},
@@ -325,7 +365,7 @@ class TestExamSchedulers:
             await reg.tick()
             await asyncio.sleep(0.05)
             p = reg.get(R.RLN)
-            assert runner.calls == [('alice', ['eval', '--', R.RLN])] and p.exam['final_eval_at'] and ended == []
+            assert runner.calls == [('alice', saving(R.RLN, 'now'))] and p.exam['final_eval_at'] and ended == []
         run(go())
 
     def test_state_file_keeps_the_exam(self, tmp_pub_dir):
@@ -338,7 +378,7 @@ class TestExamSchedulers:
         reg.write_state(p, force=True)
         again = R.registry()
         run(again.tick())
-        assert again.get(R.RLN).exam == {**exam, 'title': 'Changed'}
+        assert again.get(R.RLN).exam == {**exam, 'title': 'Changed', 'record_sessions': True}
         # an unusable exam in the file: ignored, the project is a plain one
         (tmp_pub_dir / 'web-agent' / f'{R.RLN}.json').write_text(json.dumps({'idle_timeout': None, 'exam': {'id': 'x y'}}))
         third = R.registry()
@@ -537,7 +577,7 @@ class TestExamApi:
                 ws = await h.client.ws_connect(f'/v1/projects/{rln}/events', headers=headers(PROF))
                 await receive_event(ws, 'evaluated', timeout=5)
                 entry = h.entries()[-1]
-                assert (entry['argv'], entry['user_mode'], entry['username']) == (['--user', 'eval', '--', rln], True, 'alice')
+                assert (entry['argv'], entry['user_mode'], entry['username']) == (['--user', *saving(rln, 'if-due')], True, 'alice')
                 await receive_event(ws, 'evaluated', timeout=5)
                 await ws.close()
         run(go())
@@ -556,7 +596,7 @@ class TestExamApi:
                 assert info['project']['exam']['ended'] is True
                 assert await terminal_gone(term)
                 await receive_event(ws, 'evaluated', timeout=10)      # the final evaluation
-                assert ['--user', 'eval', '--', rln] in h.calls()
+                assert ['--user', *saving(rln, 'now')] in h.calls()
                 row = (await (await h.client.get('/v1/projects?all=1', headers=headers(PROF))).json())[0]
                 assert row['exam']['ended'] is True and row['exam']['final_eval_at'] and row['last_eval'] is not None
                 records = (await (await h.client.get('/v1/archives', headers=headers(None))).json())['archives']
@@ -582,7 +622,7 @@ class TestExamApi:
                 assert (await h.client.delete(f'/v1/projects/{rln}', headers=headers())).status == 409
                 assert (await h.client.delete(f'/v1/projects/{rln}', headers=headers(PROF))).status == 200
                 calls = h.calls(terminals=False)        # the `connect` of the instructor's terminal may come late
-                assert calls[-1] == ['--user', 'stop', '--', rln] and calls[-2] != ['--user', 'eval', '--', rln]
+                assert calls[-1] == ['--user', 'stop', '--', rln] and not (calls[-2][0] == '--user' and 'eval' in calls[-2])
                 assert not (h.pub / 'projects' / rln).exists()
                 await ws.close()
         run(go())
@@ -645,11 +685,11 @@ class TestExamApi:
         async def go():
             async with Harness(tmp_path) as h:
                 rln = await h.started(ALICE, exam=exam_body(start=-60, end=1.5, eval_interval=0))
-                assert ['--user', 'eval', '--', rln] not in h.calls()
+                assert ['--user', *saving(rln, 'now')] not in h.calls()
             await asyncio.sleep(1.6)
             async with Harness(tmp_path) as h:
                 async with asyncio.timeout(10):
-                    while ['--user', 'eval', '--', rln] not in h.calls():
+                    while ['--user', *saving(rln, 'now')] not in h.calls():
                         await asyncio.sleep(0.1)
                 row = (await (await h.client.get('/v1/projects', headers=headers())).json())[0]
                 assert row['managed'] is True and row['exam']['ended'] is True
@@ -670,7 +710,7 @@ class TestExamApi:
                 h.agent.system_stopping = lambda: True
                 await h.agent.close_managed_projects()
                 assert not (h.pub / 'projects' / exam_rln).exists()
-                assert h.calls()[-2:] == [['--user', 'eval', '--', exam_rln], ['--user', 'stop', '--', exam_rln]]
+                assert h.calls()[-2:] == [['--user', *saving(exam_rln, 'now')], ['--user', 'stop', '--', exam_rln]]
         run(go())
 
     def test_skew_warning(self, tmp_path):
@@ -707,4 +747,207 @@ class TestExamApi:
                 assert resp.status == 200, await resp.text()
                 assert (await h.client.post('/v1/preload/start', headers=portal)).status == 200
                 assert (await A.preload_until(h, lambda p: p['state'] != 'running'))['state'] == 'done'
+        run(go())
+
+
+# ---------------------------------------------------------------------------------------------
+# the recordings of the terminals
+# ---------------------------------------------------------------------------------------------
+
+class Terminal:
+    """A terminal of the agent as a page opens it: what is typed, what comes back."""
+
+    def __init__(self, ws, ready: dict):
+        self.ws, self.session = ws, ready['session']
+        self.out = ''
+
+    @classmethod
+    async def open(cls, h: Harness, rln: str, identity=ALICE, device='m1', query=''):
+        ws = await h.client.ws_connect(f'/v1/projects/{rln}/terminals/{device}{query}', headers=headers(identity),
+                                       protocols=(TERMINAL_SUBPROTOCOL,))
+        ready = await ws.receive_json()
+        assert ready['t'] == 'ready', ready
+        return cls(ws, ready)
+
+    async def run(self, word: str, timeout=10.0):
+        """Run an ``echo`` whose output is not in the line typed; returns once it is there."""
+        await self.ws.send_bytes(f"echo {word}''-done\n".encode())
+        async with asyncio.timeout(timeout):
+            while f"{word}-done" not in self.out:
+                msg = await self.ws.receive()
+                assert msg.type in (aiohttp.WSMsgType.BINARY, aiohttp.WSMsgType.TEXT), msg
+                if msg.type == aiohttp.WSMsgType.BINARY:
+                    self.out += msg.data.decode('utf-8', 'replace')
+
+
+def recordings(h: Harness, rln: str) -> dict:
+    """The recordings of a project: ``{name: (header, events)}``."""
+    directory = h.pub / 'projects' / rln / params.private_dir_name / params.records_dir_name
+    found = {}
+    for path in sorted(directory.iterdir()) if directory.is_dir() else []:
+        header, *events = [json.loads(line) for line in path.read_text(encoding='utf-8').splitlines()]
+        found[path.name] = (header, events)
+    return found
+
+
+def output_of(recording) -> str:
+    return ''.join(text for _, kind, text in recording[1] if kind == 'o')
+
+
+def saved(h: Harness, rln: str) -> list:
+    """The archives of the recordings of a project, the oldest first."""
+    directory = h.pub / 'archives'
+    return sorted(p for p in directory.iterdir() if p.name.endswith(f'__{rln}__records.tar.gz')) \
+        if directory.is_dir() else []
+
+
+async def until(condition, timeout=10.0):
+    async with asyncio.timeout(timeout):
+        while not condition():
+            await asyncio.sleep(0.05)
+
+
+class TestRecordings:
+    def test_the_terminals_of_an_exam_are_recorded_and_saved(self, tmp_path):
+        async def go():
+            async with Harness(tmp_path) as h:
+                # the pre-started project: its terminals too are recorded
+                rln = await h.started(ALICE, exam=exam_body(start=None, end=None))
+                student = await Terminal.open(h, rln)
+                await student.run('first')
+                helper = await Terminal.open(h, rln, PROF, query=f'?join={student.session}')
+                await helper.run('helped')
+                private = await Terminal.open(h, rln, PROF, query='?private=1')
+                await private.run('hidden')
+                names = list(recordings(h, rln))
+                assert len(names) == 2 and all(n.startswith('m1_') and n.endswith('.cast') for n in names)
+                own, = [n for n in names if 'prof' not in n]
+                header, events = recordings(h, rln)[own]
+                assert header['version'] == 2 and header['title'] == 'm1 (alice)'
+                assert [label for _, kind, label in events if kind == 'm'] == ['alice joined', 'prof joined']
+                assert 'first-done' in output_of((header, events)) and 'helped-done' in output_of((header, events))
+                other, = [n for n in names if n.endswith('_prof.cast')]
+                assert 'hidden-done' in output_of(recordings(h, rln)[other])
+                # sre connect records nothing on its own, whatever the lab says
+                assert [e['env'].get('SRE_IN_RECORDER') for e in h.entries() if 'connect' in e['argv']] == ['1', '1']
+                assert saved(h, rln) == []                      # no evaluation yet: the clock has not started
+                # the clock starts; the end comes while the terminal is open
+                resp = await h.client.put(f'/v1/projects/{rln}/exam', headers=headers(PROF),
+                                          json=exam_body(start=-5, end=3600, eval_interval=1))
+                assert resp.status == 200
+                await until(lambda: saved(h, rln))              # by a periodic evaluation
+                during, = saved(h, rln)
+                await student.run('later')
+                await asyncio.sleep(1.2)                        # (another second: another name)
+                assert saved(h, rln) == [during]                # not at every evaluation
+                resp = await h.client.put(f'/v1/projects/{rln}/exam', headers=headers(PROF),
+                                          json=exam_body(start=-5, end=-1, eval_interval=1))
+                assert resp.status == 200
+                await until(lambda: saved(h, rln) not in ([during], []) and len(saved(h, rln)) == 1)
+                with tarfile.open(saved(h, rln)[0]) as tar:
+                    assert sorted(tar.getnames()) == ['records', *(f'records/{n}' for n in names)]
+                    content = tar.extractfile(f'records/{own}').read().decode()
+                assert 'later-done' in content and content.endswith('\n')
+                # over: what an instructor does next is not the exam's
+                again = await Terminal.open(h, rln, PROF)
+                await again.run('after')
+                assert list(recordings(h, rln)) == names
+                for t in student, helper, private, again:
+                    await t.ws.close()
+        run(go())
+
+    def test_an_exam_that_does_not_record(self, tmp_path):
+        async def go():
+            async with Harness(tmp_path) as h:
+                rln = await h.started(ALICE, exam=exam_body(eval_interval=1, record_sessions=False))
+                view = (await (await h.client.get(f'/v1/projects/{rln}', headers=headers())).json())['project']
+                assert view['exam']['record_sessions'] is False
+                t = await Terminal.open(h, rln)
+                await t.run('quiet')
+                await until(lambda: ['--user', 'eval', '--', rln] in h.calls())
+                assert recordings(h, rln) == {} and saved(h, rln) == []
+                assert [e['env'].get('SRE_IN_RECORDER') for e in h.entries() if 'connect' in e['argv']] == ['1']
+                # asked for during the exam: from now on, the terminal already open included
+                resp = await h.client.put(f'/v1/projects/{rln}/exam', headers=headers(PROF), json=exam_body())
+                assert resp.status == 200 and (await resp.json())['exam']['record_sessions'] is True
+                await t.run('loud')
+                (name, recording), = recordings(h, rln).items()
+                assert 'loud-done' in output_of(recording)
+                # no longer: what was recorded stays, nothing is added
+                resp = await h.client.put(f'/v1/projects/{rln}/exam', headers=headers(PROF),
+                                          json=exam_body(record_sessions=False))
+                assert resp.status == 200
+                await t.run('hushed')
+                assert list(recordings(h, rln)) == [name] and 'hushed' not in output_of(recordings(h, rln)[name])
+                await t.ws.close()
+        run(go())
+
+    def test_a_project_that_becomes_an_exam_project_and_back(self, tmp_path):
+        async def go():
+            async with Harness(tmp_path) as h:
+                rln = await h.started(ALICE)
+                t = await Terminal.open(h, rln)
+                await t.run('before')
+                assert recordings(h, rln) == {}                 # a plain project: never
+                assert [e['env'].get('SRE_IN_RECORDER') for e in h.entries() if 'connect' in e['argv']] == [None]
+                resp = await h.client.put(f'/v1/projects/{rln}/exam', headers=headers(PROF), json=exam_body())
+                assert resp.status == 200
+                await t.run('during')
+                resp = await h.client.put(f'/v1/projects/{rln}/exam', headers=headers(PROF), json=exam_body(end=7200))
+                assert resp.status == 200                       # the same recording goes on
+                await t.run('longer')
+                resp = await h.client.delete(f'/v1/projects/{rln}/exam', headers=headers(PROF))
+                assert resp.status == 200
+                await t.run('plain')
+                recording, = recordings(h, rln).values()
+                text = output_of(recording)
+                assert 'during-done' in text and 'longer-done' in text and 'plain' not in text
+                await t.ws.close()
+        run(go())
+
+    def test_a_terminal_that_cannot_be_recorded_works(self, tmp_path):
+        """The names of the project are the account's: a link at ``records`` gets nothing, and the
+        student keeps the terminal.  The recording begins at the next occasion."""
+        records = []
+        handler = logging.Handler()
+        handler.emit = lambda record: records.append(record.getMessage())
+        logger = logging.getLogger('sreweb.agent')
+
+        async def go():
+            async with Harness(tmp_path) as h:
+                rln = await h.started(ALICE, exam=exam_body())
+                elsewhere = tmp_path / 'elsewhere'
+                elsewhere.mkdir()
+                link = h.pub / 'projects' / rln / params.private_dir_name / params.records_dir_name
+                link.symlink_to(elsewhere)
+                t = await Terminal.open(h, rln)
+                await t.run('alone')
+                assert list(elsewhere.iterdir()) == []
+                assert len([r for r in records if 'is not recorded' in r]) == 1
+                os.unlink(link)
+                second = await Terminal.open(h, rln, PROF, device='m2')    # (closed to students)
+                await second.run('two')
+                assert sorted(n.split('_')[0] for n in recordings(h, rln)) == ['m1', 'm2']
+                for terminal in t, second:
+                    await terminal.ws.close()
+        logger.addHandler(handler)
+        try:
+            run(go())
+        finally:
+            logger.removeHandler(handler)
+
+    def test_recordings_are_saved_when_the_project_is_closed_during_the_exam(self, tmp_path):
+        async def go():
+            async with Harness(tmp_path) as h:
+                rln = await h.started(ALICE, exam=exam_body(eval_interval=0))
+                t = await Terminal.open(h, rln)
+                await t.run('work')
+                resp = await h.client.delete(f'/v1/projects/{rln}', headers=headers(PROF))
+                assert resp.status == 200, await resp.text()
+                assert not (h.pub / 'projects' / rln).exists()
+                archive, = saved(h, rln)
+                with tarfile.open(archive) as tar:
+                    name, = [n for n in tar.getnames() if n.endswith('.cast')]
+                    assert b'work-done' in tar.extractfile(name).read()
+                await t.ws.close()
         run(go())

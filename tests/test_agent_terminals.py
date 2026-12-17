@@ -370,3 +370,83 @@ def test_viewers_do_not_hold_a_lingering_session():
         assert h.closed == [h.session]
         await h.finish()
     run(go())
+
+
+# ---------------------------------------------------------------------------------------------
+# the recording of a session (recorder.py)
+# ---------------------------------------------------------------------------------------------
+
+class NotedRecorder:
+    """What a session tells its recorder."""
+
+    def __init__(self):
+        self.out = bytearray()
+        self.told = []
+        self.active = True
+        self.closed = 0
+
+    def output(self, data):
+        self.out.extend(data)
+
+    def resize(self, cols, rows):
+        self.told.append((cols, rows))
+
+    def marker(self, label):
+        self.told.append(label)
+
+    def close(self):
+        self.active = False
+        self.closed += 1
+
+
+def test_a_session_is_recorded_until_it_ends():
+    async def go():
+        h = Harness()
+        await h.session.start()
+        r = NotedRecorder()
+        h.session.record(r)
+        a, ca = h.attach(ALICE, 100, 30)
+        await a.expect('tty=True')
+        b, cb = h.attach(PROF, 80, 24)
+        viewer, cv = attach_readonly(h, PROF)
+        h.session.type_in(b'hello\n')
+        await viewer.expect('echo:hello')
+        h.session.detach(cv)
+        h.session.detach(cb)
+        h.session.type_in(b'exit\n')
+        await wait_for(lambda: h.closed == [h.session], timeout=5)
+        # whole, once; who could type and the sizes; nothing of who only watches
+        assert bytes(r.out) == bytes(a.out) and b'echo:hello' in r.out
+        assert r.told == ['alice joined', 'prof joined', (80, 24), 'prof left', (100, 30)]
+        assert r.closed == 1 and not h.session.recorded
+        await h.finish()
+    run(go())
+
+
+def test_a_live_session_is_recorded_from_its_replay_on():
+    async def go():
+        h = Harness()
+        await h.session.start()
+        a, ca = h.attach(ALICE)
+        await a.expect('tty=True')
+        r = NotedRecorder()
+        assert not h.session.recorded
+        h.session.record(r)
+        assert h.session.recorded and r.told == ['alice joined'] and b'tty=True' in r.out
+        h.session.type_in(b'one\n')
+        await a.expect('echo:one')
+        h.session.stop_recording()
+        h.session.stop_recording()
+        h.session.type_in(b'two\n')
+        await a.expect('echo:two')
+        assert b'echo:one' in r.out and b'echo:two' not in r.out and r.closed == 1
+        assert h.session.alive and not h.session.recorded
+        # another recording replaces the one that goes on
+        first, second = NotedRecorder(), NotedRecorder()
+        h.session.record(first)
+        h.session.record(second)
+        assert first.closed == 1 and h.session.recorder is second
+        await h.session.close(grace=2.0)                # closed by the agent (the end of an exam)
+        assert second.closed == 1
+        await h.finish()
+    run(go())

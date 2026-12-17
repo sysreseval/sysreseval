@@ -77,6 +77,8 @@ class TestInstructor:
                 assert 'end-before time is required when machines' in \
                     await page.evaluate("document.getElementById('exam-form-error').textContent")
                 assert not H.exam_file(h).exists()
+                assert await page.evaluate("document.getElementById('exam-record-sessions').checked")
+                await page.click('#exam-record-sessions')               # not recorded, at the machine either
                 await page.evaluate("""(() => {
                     const pad = (n) => String(n).padStart(2, '0');
                     const d = new Date(Date.now() + 2 * 3600 * 1000);
@@ -91,12 +93,25 @@ class TestInstructor:
                 data = H.stored(h)
                 assert data[params.exam_web][params.exam_web_title] == 'Partiel en salle'
                 assert data[params.exam_duration] == 30 and data[params.exam_labs] == [['sre/dhcp.py', None]]
+                assert data[params.exam_record_sessions] is False
                 row = (await page.evaluate(MACHINE_ROWS))[0]
                 assert row['name'] == 'a01' and row['cells'][1] == 'a01' and row['cells'][4].startswith('starting')
                 assert row['checkbox'] == 'enabled'
                 assert not await page.evaluate("document.getElementById('exam-machines-section').hidden")
                 summary = await page.evaluate("document.getElementById('exam-detail-summary').textContent")
                 assert '1 machine(s), locked 10 min before, released 3 min after the end' in summary
+                assert 'terminals not recorded' in summary
+                # edited: the box as it was saved; ticked, the machine is told
+                await page.click('#exam-edit')
+                await page.wait_for("document.getElementById('exam-form').open && "
+                                    "document.querySelector('#exam-hosts input[value=\"a01\"]') !== null", what="the form")
+                assert not await page.evaluate("document.getElementById('exam-record-sessions').checked")
+                await page.click('#exam-record-sessions')
+                await page.click('#exam-form-submit')
+                await B.until(lambda: _recorded(h), 10, "the file of the machine asking for the recordings")
+                await page.wait_for("document.getElementById('exam-detail-summary').textContent"
+                                    ".includes('terminals recorded')", what="the summary")
+                assert H.stored(h)[params.exam_duration] == 30
                 listed = await page.evaluate(EXAM_ROWS)
                 assert listed[0][0] == 'Partiel en salle' and listed[0][8] == 'a01' and listed[0][7] == '0'
                 # nothing selected: the buttons of the selection are off; the machine checked: on
@@ -121,6 +136,10 @@ async def _duration(h, minutes) -> bool:
     return H.exam_file(h).exists() and H.stored(h)[params.exam_duration] == minutes
 
 
+async def _recorded(h) -> bool:
+    return H.exam_file(h).exists() and H.stored(h)[params.exam_record_sessions] is True
+
+
 async def _gone(h) -> bool:
     return not H.exam_file(h).exists()
 
@@ -140,7 +159,7 @@ class TestStudent:
                 page = await browser.page(url + '/projects')
                 await page.wait_for(LOCAL, what="the exam taken at the workstation")
                 bar = await page.evaluate(B.BAR)
-                assert 'Partiel' in bar and 'you take it on the workstation a01' in bar
+                assert 'Partiel' in bar and 'you take it on the workstation a01' in bar and 'recorded' not in bar
                 assert await page.evaluate(B.COUNTDOWN) == ''
                 assert 'You take the exam on the workstation a01' in await page.evaluate(B.NOTE)
                 assert await page.evaluate(B.CARDS) == [] and await page.evaluate(B.OPEN_LINK_HIDDEN)

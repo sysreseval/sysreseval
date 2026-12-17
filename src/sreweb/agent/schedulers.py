@@ -11,8 +11,11 @@ end (``end_at``, the wall clock of the host) the student is cut off first (termi
 clients, the ``exam`` event) and the final evaluation runs under the project lock, as
 ``sre end-exam`` does; a failed final evaluation is tried again ``FINAL_EVAL_RETRY`` seconds
 later, and after a restart of the agent too (the state file holds ``ended_at`` without
-``final_eval_at``).  Once ended, the project is a plain idle one whose timeout counts from the
-end: the owner's open pages no longer keep it alive.
+``final_eval_at``).  The evaluations of an exam whose terminals are recorded also save the
+recordings (``sre eval --save-records``): at the interval of the lab
+(``save_record_interval_during_exams``) while it runs, whatever the last save at its end.  Once
+ended, the project is a plain idle one whose timeout counts from the end: the owner's open pages
+no longer keep it alive.
 """
 import asyncio
 import logging
@@ -21,7 +24,8 @@ from typing import Awaitable, Callable
 
 from SRE import params
 
-from .exam import KEY_END_AT, KEY_EVAL_INTERVAL, KEY_ENDED_AT, KEY_FINAL_EVAL_AT, end_epoch, now_iso
+from .exam import (KEY_END_AT, KEY_EVAL_INTERVAL, KEY_ENDED_AT, KEY_FINAL_EVAL_AT, KEY_RECORD_SESSIONS, end_epoch,
+                   now_iso)
 from .registry import Project, Registry, interval_seconds
 from .runner import SreRunner, CommandError, sre_args
 
@@ -66,6 +70,15 @@ class Schedulers:
             value = project.info.get('eval_interval_without_exam_mode', 0)
         return interval_seconds(value)      # 0 for nan, ±Infinity, a negative or non-numeric value
 
+    @staticmethod
+    def eval_args(project: Project, *, last: bool) -> list:
+        """The arguments of an evaluation the agent runs on its own; *last*: the project is not
+        evaluated again (the end of its exam, its close)."""
+        options = []
+        if project.exam is not None and project.exam.get(KEY_RECORD_SESSIONS, True):
+            options = ['--save-records', params.save_records_now if last else params.save_records_if_due]
+        return sre_args('eval', project.rln, options=options)
+
     def arm(self, project: Project):
         """Plan the next periodic evaluation from info.json (0 = none), as the Qt GUI does when
         it opens a project or sees a new interval."""
@@ -96,7 +109,7 @@ class Schedulers:
             return
         async with project.lock:
             try:
-                await self.runner.run(project.owner, sre_args('eval', project.rln))
+                await self.runner.run(project.owner, self.eval_args(project, last=False))
             except CommandError as e:
                 log.warning("periodic evaluation of %s failed: %s", project.rln, e.message)
                 return
@@ -150,7 +163,7 @@ class Schedulers:
                 if project.closing or project.exam is None:
                     return
                 try:
-                    await self.runner.run(project.owner, sre_args('eval', project.rln))
+                    await self.runner.run(project.owner, self.eval_args(project, last=True))
                 except CommandError as e:
                     log.warning("final evaluation of %s failed: %s (again in %.0f s)", project.rln, e.message,
                                 FINAL_EVAL_RETRY)
@@ -221,7 +234,7 @@ class Schedulers:
                         evaluate = bool(project.info.get('eval_before_exit', False)) and not self.exam_mode()
                 if evaluate:
                     try:
-                        await self.runner.run(project.owner, sre_args('eval', project.rln))
+                        await self.runner.run(project.owner, self.eval_args(project, last=True))
                     except CommandError as e:
                         log.warning("final evaluation of %s failed: %s", project.rln, e.message)
                 if before_stop is not None and not await before_stop(project):
