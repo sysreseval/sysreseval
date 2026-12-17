@@ -2960,3 +2960,98 @@ class TestStaticRoutesWithBfd:
         import base64 as _b64
         data = command.split('printf %s ')[1].split(' |')[0]
         assert _b64.b64decode(data).decode() == body
+
+
+from frr import get_nht, nht_resolve_via_default, parse_nht  # noqa: E402
+
+
+class TestStaticRoutesInFrr:
+    """FRR 10.3 static routes of every kind on one router, captured on 2026-12-16 in the probe lab of
+    static_routing3 (netdev13 1.38, x02, Kathara / Docker): null routes (``blackhole``, ``Null0``, ``reject``), a
+    multipath route, a route bound to the wrong interface, one at distance 255, a floating backup, a recursive
+    route through a /32, a route hidden by a kernel route of the same prefix, and one whose next hop resolves
+    nowhere: ``show ip route json``, ``show ip nht json`` and ``show running-config``."""
+
+    def _rib(self):
+        return parse_frr_route_candidates(json.loads(load('static3_rib.json')), details=True)
+
+    def test_the_default_shape_is_unchanged(self):
+        plain = parse_frr_route_candidates(json.loads(load('static3_rib.json')))
+        assert set(plain['10.250.201.0/24'][0]['nexthops'][0]) == {'ip', 'interface', 'labels', 'active', 'fib'}
+        assert 'null' not in plain['10.250.201.0/24'][0]
+
+    def test_null_routes(self):
+        rib = self._rib()
+        assert [r['null'] for r in rib['10.250.40.0/22']] == ['blackhole']      # blackhole
+        assert [r['null'] for r in rib['10.250.44.0/24']] == ['blackhole']      # Null0
+        assert [r['null'] for r in rib['10.250.45.0/24']] == ['reject']
+        assert rib['10.250.45.0/24'][0]['selected'] and rib['10.250.45.0/24'][0]['installed']
+        assert rib['10.250.70.0/24'][0]['null'] is None
+
+    def test_recursive_route(self):
+        (route,) = self._rib()['10.250.201.0/24']
+        assert route['selected'] and route['installed']
+        configured, resolver = route['nexthops']
+        assert (configured['ip'], configured['recursive'], configured['interface'], configured['fib']) == \
+            ('10.250.200.1', True, None, False)
+        assert (resolver['ip'], resolver['resolver'], resolver['interface'], resolver['fib']) == \
+            ('10.250.11.2', True, 'eth1', True)
+
+    def test_a_kernel_route_hides_the_static_one(self):
+        routes = self._rib()['10.250.202.0/24']
+        kernel = [r for r in routes if r['protocol'] == 'kernel']
+        static = [r for r in routes if r['protocol'] == 'static']
+        assert kernel[0]['selected'] and kernel[0]['distance'] == 0
+        assert not static[0]['selected'] and not static[0]['installed'] and static[0]['distance'] == 1
+
+    def test_routes_that_wait(self):
+        rib = self._rib()
+        (wrong,) = rib['10.250.61.0/24']
+        assert not wrong['selected'] and wrong['nexthops'][0]['interface'] == 'eth2' and \
+            not wrong['nexthops'][0]['active']
+        (far,) = rib['10.250.62.0/24']
+        assert far['distance'] == 255 and not far['selected'] and not far['installed']
+        backup = [r for r in rib['10.250.70.0/24'] if r['distance'] == 180]
+        assert backup and not backup[0]['selected']
+        assert '10.250.60.0/24' not in rib            # its next hop resolves nowhere: not even listed
+
+    def test_multipath(self):
+        (route,) = self._rib()['10.250.50.0/24']
+        assert route['selected'] and sorted(n['ip'] for n in route['nexthops'] if n['fib']) == \
+            ['10.250.11.2', '10.250.12.2']
+
+    def test_next_hop_tracking(self):
+        data = json.loads(load('static3_nht.json'))
+        nht = parse_nht(data)
+        assert nht['10.250.11.2']['resolved'] and nht['10.250.11.2']['protocol'] == 'connected'
+        assert nht['10.250.11.2']['nexthops'] == [{'ip': None, 'interface': 'eth1'}]
+        assert nht['10.250.200.1']['protocol'] == 'static' and nht['10.250.200.1']['prefix'] == '10.250.200.1/32'
+        assert nht['10.250.200.1']['nexthops'] == [{'ip': '10.250.11.2', 'interface': 'eth1'}]
+        assert not nht['10.250.99.9']['resolved'] and nht['10.250.99.9']['nexthops'] == []
+        assert nht['10.250.99.9']['clients'] == ['static']
+        assert nht_resolve_via_default(data) is True and nht_resolve_via_default({}) is None
+        assert parse_nht(None) == {} and parse_nht({'default': {}}) == {}
+        grade = MagicMock()
+        grade.test.return_value = (load('static3_nht.json'), 0)
+        assert get_nht(grade, 'r1')['10.250.12.2']['resolved']
+        grade.test.assert_called_once_with('r1', 'vtysh -c "show ip nht json"', step=1, allow_error=True)
+
+    def test_running_config(self):
+        c = parse_frr_config(load('static3_running_config.txt'))
+        details = {(d['prefix'], d['nexthop']): d for d in c['static_route_details']}
+        assert details[('10.250.44.0/24', 'Null0')]['distance'] == 1
+        assert details[('10.250.45.0/24', 'reject')]['interface'] is None
+        assert details[('10.250.61.0/24', '10.250.11.2')]['interface'] == 'eth2'
+        assert details[('10.250.62.0/24', '10.250.11.2')]['distance'] == 255
+        assert details[('10.250.201.0/24', '10.250.200.1')]['distance'] == 1
+        assert c['ip_forwarding'] is True and c['hostname'] == 'a_r1'
+
+    def test_forwarding_description_and_shutdown(self):
+        c = parse_frr_config("frr version 10.3\nhostname r2\nno ip forwarding\nno ipv6 forwarding\n!\n"
+                             "interface eth0\n description CID-48213 uplink\n shutdown\nexit\n!\n"
+                             "interface eth1\n ip address 10.9.9.1/24\nexit\n!\nend\n")
+        assert c['ip_forwarding'] is False
+        assert c['interfaces']['eth0']['description'] == 'CID-48213 uplink' and c['interfaces']['eth0']['shutdown']
+        assert c['interfaces']['eth1']['description'] is None and not c['interfaces']['eth1']['shutdown']
+        assert c['interfaces']['eth1']['addresses'] == ['10.9.9.1/24']
+        assert parse_frr_config("hostname r\n")['ip_forwarding'] is True

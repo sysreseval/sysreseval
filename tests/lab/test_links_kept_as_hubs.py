@@ -20,7 +20,8 @@ KEPT = {
     'rip.py': {'met_l12', 'met_l14'},                                           # the RIP timeout
     'bgp.py': {'lb'},                                                           # the hold time of the peer
     '_DRAFT_misc/sdwan.py': {'mpls2'},                                          # a failure in the operator's network
-    '_DRAFT_misc/static_routing2.py': {'bak_c1', 'bak_c2', 'bfd_c1', 'bfd_c2'},  # a cut beyond the router's link
+    '_DRAFT_misc/static_routing2.py': {'bak_c1', 'bak_c2'},                    # a cut beyond the router's link
+    '_DRAFT_misc/static_routing3.py': {'bfd_c1', 'bfd_c2'},                    # the same, which BFD detects
 }
 
 

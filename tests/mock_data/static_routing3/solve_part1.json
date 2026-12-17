@@ -1,0 +1,334 @@
+{
+ "answers": {
+  "auto_eval_count": 0
+ },
+ "data": "{\"__type__\": \"srelab.Data\", \"data\": {\"base\": 208, \"cli_lan_host\": 104, \"cli_loopback\": 252, \"cli_circuit\": 98249, \"rib_n1\": 22, \"rib_n2\": 57, \"rib_n3\": 39, \"rib_block\": 124, \"rib_unused\": 1, \"flt_distance\": 182, \"rec_loopback\": 34, \"rec_n1\": 21, \"rec_n2\": 61, \"bfd_interval\": 200, \"bfd_multiplier\": 4, \"cfg_a\": 35, \"cfg_b\": 83, \"fix_h3\": 188, \"ips\": {}, \"nets\": {}, \"ips6\": {}, \"nets6\": {}, \"macs\": {}, \"__current_srelab_file\": \"/var/tmp/sre-stage-review-static_routing3/lab/sre/_DRAFT_misc/static_routing3.py\"}}",
+ "outputs": {
+  "bfd_r1 1": {
+   "cat /etc/frr/frr.conf": [
+    "frr defaults traditional\nhostname bfd_r1\n!\n",
+    0
+   ],
+   "vtysh -c \"show bfd peers json\"": [
+    "[]\n",
+    0
+   ],
+   "vtysh -c \"show ip route 10.214.2.0/24 json\"": [
+    "{}\n",
+    0
+   ],
+   "vtysh -c \"show running-config\"": [
+    "Building configuration...\n\nCurrent configuration:\n!\nfrr version 10.3\nfrr defaults traditional\nhostname bfd_r1\nno ipv6 forwarding\nservice integrated-vtysh-config\n!\nend\n",
+    0
+   ]
+  },
+  "bfd_r2 1": {
+   "cat /etc/frr/frr.conf": [
+    "frr defaults traditional\nhostname bfd_r2\n!\n",
+    0
+   ],
+   "vtysh -c \"show bfd peers json\"": [
+    "[]\n",
+    0
+   ],
+   "vtysh -c \"show ip route 10.214.1.0/24 json\"": [
+    "{}\n",
+    0
+   ],
+   "vtysh -c \"show running-config\"": [
+    "Building configuration...\n\nCurrent configuration:\n!\nfrr version 10.3\nfrr defaults traditional\nhostname bfd_r2\nno ipv6 forwarding\nservice integrated-vtysh-config\n!\nend\n",
+    0
+   ]
+  },
+  "cfg_r1 1": {
+   "cat /etc/frr/frr.conf": [
+    "frr defaults traditional\nhostname cfg_r1\n!\n",
+    0
+   ],
+   "cat /etc/frr/vtysh.conf": [
+    "no service integrated-vtysh-config\n",
+    0
+   ],
+   "ip -j route show table all 2>/dev/null": [
+    "[{\"dst\":\"10.215.11.0/24\",\"dev\":\"eth0\",\"protocol\":\"kernel\",\"scope\":\"link\",\"prefsrc\":\"10.215.11.1\",\"flags\":[]},{\"type\":\"local\",\"dst\":\"10.215.1.0/24\",\"dev\":\"lo\",\"table\":\"local\",\"protocol\":\"kernel\",\"scope\":\"host\",\"prefsrc\":\"10.215.1.1\",\"flags\":[]},{\"type\":\"local\",\"dst\":\"10.215.1.1\",\"dev\":\"lo\",\"table\":\"local\",\"protocol\":\"kernel\",\"scope\":\"host\",\"prefsrc\":\"10.215.1.1\",\"flags\":[]},{\"type\":\"broadcast\",\"dst\":\"10.215.1.255\",\"dev\":\"lo\",\"table\":\"local\",\"protocol\":\"kernel\",\"scope\":\"link\",\"prefsrc\":\"10.215.1.1\",\"flags\":[]},{\"type\":\"local\",\"dst\":\"10.215.11.1\",\"dev\":\"eth0\",\"table\":\"local\",\"protocol\":\"kernel\",\"scope\":\"host\",\"prefsrc\":\"10.215.11.1\",\"flags\":[]},{\"type\":\"broadcast\",\"dst\":\"10.215.11.255\",\"dev\":\"eth0\",\"table\":\"local\",\"protocol\":\"kernel\",\"scope\":\"link\",\"prefsrc\":\"10.215.11.1\",\"flags\":[]},{\"type\":\"local\",\"dst\":\"127.0.0.0/8\",\"dev\":\"lo\",\"table\":\"local\",\"protocol\":\"kernel\",\"scope\":\"host\",\"prefsrc\":\"127.0.0.1\",\"flags\":[]},{\"type\":\"local\",\"dst\":\"127.0.0.1\",\"dev\":\"lo\",\"table\":\"local\",\"protocol\":\"kernel\",\"scope\":\"host\",\"prefsrc\":\"127.0.0.1\",\"flags\":[]},{\"type\":\"broadcast\",\"dst\":\"127.255.255.255\",\"dev\":\"lo\",\"table\":\"local\",\"protocol\":\"kernel\",\"scope\":\"link\",\"prefsrc\":\"127.0.0.1\",\"flags\":[]}]\n",
+    0
+   ],
+   "ls /etc/frr": [
+    "daemons\nfrr.conf\nsupport_bundle_commands.conf\nvtysh.conf\n",
+    0
+   ],
+   "vtysh -c \"show running-config\"": [
+    "Building configuration...\n\nCurrent configuration:\n!\nfrr version 10.3\nfrr defaults traditional\nhostname cfg_r1\nno ipv6 forwarding\nno service integrated-vtysh-config\n!\nend\n",
+    0
+   ]
+  },
+  "cli_h1 1": {
+   "ping -n -c 2 -i 0.3 -W 2 10.209.99.1": [
+    "PING 10.209.99.1 (10.209.99.1) 56(84) bytes of data.\n64 bytes from 10.209.99.1: icmp_seq=1 ttl=63 time=2.33 ms\n64 bytes from 10.209.99.1: icmp_seq=2 ttl=63 time=1.27 ms\n\n--- 10.209.99.1 ping statistics ---\n2 packets transmitted, 2 received, 0% packet loss, time 301ms\nrtt min/avg/max/mdev = 1.270/1.801/2.332/0.531 ms\n",
+    0
+   ]
+  },
+  "cli_r1 1": {
+   "cat /etc/frr/frr.conf": [
+    "frr version 10.3\nfrr defaults traditional\nhostname cli_r1\nno ipv6 forwarding\nservice integrated-vtysh-config\n!\nip route 0.0.0.0/0 10.209.12.2\n!\ninterface eth0\n description CID-98249\nexit\n!\ninterface eth1\n ip address 10.209.1.104/24\nexit\n!\ninterface lo\n ip address 10.209.255.252/32\nexit\n!\n",
+    0
+   ],
+   "ip -j -4 addr show dev eth1": [
+    "[{\"ifindex\":248,\"ifname\":\"eth1\",\"flags\":[\"BROADCAST\",\"MULTICAST\",\"UP\",\"LOWER_UP\"],\"mtu\":1500,\"qdisc\":\"fq_codel\",\"operstate\":\"UP\",\"group\":\"default\",\"txqlen\":1000,\"addr_info\":[{\"family\":\"inet\",\"local\":\"10.209.1.104\",\"prefixlen\":24,\"broadcast\":\"10.209.1.255\",\"scope\":\"global\",\"label\":\"eth1\",\"valid_life_time\":4294967295,\"preferred_life_time\":4294967295}]}]\n",
+    0
+   ],
+   "ip -j -4 addr show dev lo": [
+    "[{\"ifindex\":1,\"ifname\":\"lo\",\"flags\":[\"LOOPBACK\",\"UP\",\"LOWER_UP\"],\"mtu\":65536,\"qdisc\":\"noqueue\",\"operstate\":\"UNKNOWN\",\"group\":\"default\",\"txqlen\":1000,\"addr_info\":[{\"family\":\"inet\",\"local\":\"127.0.0.1\",\"prefixlen\":8,\"scope\":\"host\",\"label\":\"lo\",\"valid_life_time\":4294967295,\"preferred_life_time\":4294967295},{\"family\":\"inet\",\"local\":\"10.209.255.252\",\"prefixlen\":32,\"broadcast\":\"10.209.255.252\",\"scope\":\"global\",\"label\":\"lo\",\"valid_life_time\":4294967295,\"preferred_life_time\":4294967295}]}]\n",
+    0
+   ],
+   "ip -j route show table all 2>/dev/null": [
+    "[{\"dst\":\"default\",\"nhid\":8,\"gateway\":\"10.209.12.2\",\"dev\":\"eth0\",\"protocol\":\"static\",\"metric\":20,\"flags\":[]},{\"dst\":\"10.209.1.0/24\",\"dev\":\"eth1\",\"protocol\":\"kernel\",\"scope\":\"link\",\"prefsrc\":\"10.209.1.104\",\"flags\":[]},{\"dst\":\"10.209.12.0/24\",\"dev\":\"eth0\",\"protocol\":\"kernel\",\"scope\":\"link\",\"prefsrc\":\"10.209.12.1\",\"flags\":[]},{\"type\":\"local\",\"dst\":\"10.209.1.104\",\"dev\":\"eth1\",\"table\":\"local\",\"protocol\":\"kernel\",\"scope\":\"host\",\"prefsrc\":\"10.209.1.104\",\"flags\":[]},{\"type\":\"broadcast\",\"dst\":\"10.209.1.255\",\"dev\":\"eth1\",\"table\":\"local\",\"protocol\":\"kernel\",\"scope\":\"link\",\"prefsrc\":\"10.209.1.104\",\"flags\":[]},{\"type\":\"local\",\"dst\":\"10.209.12.1\",\"dev\":\"eth0\",\"table\":\"local\",\"protocol\":\"kernel\",\"scope\":\"host\",\"prefsrc\":\"10.209.12.1\",\"flags\":[]},{\"type\":\"broadcast\",\"dst\":\"10.209.12.255\",\"dev\":\"eth0\",\"table\":\"local\",\"protocol\":\"kernel\",\"scope\":\"link\",\"prefsrc\":\"10.209.12.1\",\"flags\":[]},{\"type\":\"local\",\"dst\":\"10.209.255.252\",\"dev\":\"lo\",\"table\":\"local\",\"protocol\":\"kernel\",\"scope\":\"host\",\"prefsrc\":\"10.209.255.252\",\"flags\":[]},{\"type\":\"broadcast\",\"dst\":\"10.209.255.252\",\"dev\":\"lo\",\"table\":\"local\",\"protocol\":\"kernel\",\"scope\":\"link\",\"prefsrc\":\"10.209.255.252\",\"flags\":[]},{\"type\":\"local\",\"dst\":\"127.0.0.0/8\",\"dev\":\"lo\",\"table\":\"local\",\"protocol\":\"kernel\",\"scope\":\"host\",\"prefsrc\":\"127.0.0.1\",\"flags\":[]},{\"type\":\"local\",\"dst\":\"127.0.0.1\",\"dev\":\"lo\",\"table\":\"local\",\"protocol\":\"kernel\",\"scope\":\"host\",\"prefsrc\":\"127.0.0.1\",\"flags\":[]},{\"type\":\"broadcast\",\"dst\":\"127.255.255.255\",\"dev\":\"lo\",\"table\":\"local\",\"protocol\":\"kernel\",\"scope\":\"link\",\"prefsrc\":\"127.0.0.1\",\"flags\":[]}]\n",
+    0
+   ],
+   "vtysh -c \"show running-config\"": [
+    "Building configuration...\n\nCurrent configuration:\n!\nfrr version 10.3\nfrr defaults traditional\nhostname cli_r1\nno ipv6 forwarding\nservice integrated-vtysh-config\n!\nip route 0.0.0.0/0 10.209.12.2\n!\ninterface eth0\n description CID-98249\nexit\n!\ninterface eth1\n ip address 10.209.1.104/24\nexit\n!\ninterface lo\n ip address 10.209.255.252/32\nexit\n!\nend\n",
+    0
+   ]
+  },
+  "ecmp_r1 1": {
+   "cat /etc/frr/frr.conf": [
+    "frr defaults traditional\nhostname ecmp_r1\n!\n",
+    0
+   ],
+   "cat /etc/sysctl.conf /etc/sysctl.d/*.conf 2>/dev/null": [
+    "",
+    1
+   ],
+   "ip -j route get 10.213.50.10 ipproto udp sport 1001 dport 53 2>/dev/null": [
+    "",
+    2
+   ],
+   "ip -j route get 10.213.50.10 ipproto udp sport 1002 dport 53 2>/dev/null": [
+    "",
+    2
+   ],
+   "ip -j route get 10.213.50.10 ipproto udp sport 1003 dport 53 2>/dev/null": [
+    "",
+    2
+   ],
+   "ip -j route get 10.213.50.10 ipproto udp sport 1004 dport 53 2>/dev/null": [
+    "",
+    2
+   ],
+   "ip -j route get 10.213.50.10 ipproto udp sport 1005 dport 53 2>/dev/null": [
+    "",
+    2
+   ],
+   "ip -j route get 10.213.50.10 ipproto udp sport 1006 dport 53 2>/dev/null": [
+    "",
+    2
+   ],
+   "ip -j route get 10.213.50.10 ipproto udp sport 1007 dport 53 2>/dev/null": [
+    "",
+    2
+   ],
+   "ip -j route get 10.213.50.10 ipproto udp sport 1008 dport 53 2>/dev/null": [
+    "",
+    2
+   ],
+   "ip -j route get 10.213.50.10 ipproto udp sport 1009 dport 53 2>/dev/null": [
+    "",
+    2
+   ],
+   "ip -j route get 10.213.50.10 ipproto udp sport 1010 dport 53 2>/dev/null": [
+    "",
+    2
+   ],
+   "ip -j route get 10.213.50.10 ipproto udp sport 1011 dport 53 2>/dev/null": [
+    "",
+    2
+   ],
+   "ip -j route get 10.213.50.10 ipproto udp sport 1012 dport 53 2>/dev/null": [
+    "",
+    2
+   ],
+   "ip -j route get 10.213.50.10 ipproto udp sport 1013 dport 53 2>/dev/null": [
+    "",
+    2
+   ],
+   "ip -j route get 10.213.50.10 ipproto udp sport 1014 dport 53 2>/dev/null": [
+    "",
+    2
+   ],
+   "ip -j route get 10.213.50.10 ipproto udp sport 1015 dport 53 2>/dev/null": [
+    "",
+    2
+   ],
+   "ip -j route get 10.213.50.10 ipproto udp sport 1016 dport 53 2>/dev/null": [
+    "",
+    2
+   ],
+   "ip -j route show table all 2>/dev/null": [
+    "[{\"dst\":\"10.213.11.0/24\",\"dev\":\"eth0\",\"protocol\":\"kernel\",\"scope\":\"link\",\"prefsrc\":\"10.213.11.1\",\"flags\":[]},{\"dst\":\"10.213.12.0/24\",\"dev\":\"eth1\",\"protocol\":\"kernel\",\"scope\":\"link\",\"prefsrc\":\"10.213.12.1\",\"flags\":[]},{\"type\":\"local\",\"dst\":\"10.213.1.0/24\",\"dev\":\"lo\",\"table\":\"local\",\"protocol\":\"kernel\",\"scope\":\"host\",\"prefsrc\":\"10.213.1.1\",\"flags\":[]},{\"type\":\"local\",\"dst\":\"10.213.1.1\",\"dev\":\"lo\",\"table\":\"local\",\"protocol\":\"kernel\",\"scope\":\"host\",\"prefsrc\":\"10.213.1.1\",\"flags\":[]},{\"type\":\"broadcast\",\"dst\":\"10.213.1.255\",\"dev\":\"lo\",\"table\":\"local\",\"protocol\":\"kernel\",\"scope\":\"link\",\"prefsrc\":\"10.213.1.1\",\"flags\":[]},{\"type\":\"local\",\"dst\":\"10.213.11.1\",\"dev\":\"eth0\",\"table\":\"local\",\"protocol\":\"kernel\",\"scope\":\"host\",\"prefsrc\":\"10.213.11.1\",\"flags\":[]},{\"type\":\"broadcast\",\"dst\":\"10.213.11.255\",\"dev\":\"eth0\",\"table\":\"local\",\"protocol\":\"kernel\",\"scope\":\"link\",\"prefsrc\":\"10.213.11.1\",\"flags\":[]},{\"type\":\"local\",\"dst\":\"10.213.12.1\",\"dev\":\"eth1\",\"table\":\"local\",\"protocol\":\"kernel\",\"scope\":\"host\",\"prefsrc\":\"10.213.12.1\",\"flags\":[]},{\"type\":\"broadcast\",\"dst\":\"10.213.12.255\",\"dev\":\"eth1\",\"table\":\"local\",\"protocol\":\"kernel\",\"scope\":\"link\",\"prefsrc\":\"10.213.12.1\",\"flags\":[]},{\"type\":\"local\",\"dst\":\"127.0.0.0/8\",\"dev\":\"lo\",\"table\":\"local\",\"protocol\":\"kernel\",\"scope\":\"host\",\"prefsrc\":\"127.0.0.1\",\"flags\":[]},{\"type\":\"local\",\"dst\":\"127.0.0.1\",\"dev\":\"lo\",\"table\":\"local\",\"protocol\":\"kernel\",\"scope\":\"host\",\"prefsrc\":\"127.0.0.1\",\"flags\":[]},{\"type\":\"broadcast\",\"dst\":\"127.255.255.255\",\"dev\":\"lo\",\"table\":\"local\",\"protocol\":\"kernel\",\"scope\":\"link\",\"prefsrc\":\"127.0.0.1\",\"flags\":[]}]\n",
+    0
+   ],
+   "sysctl -e net.ipv4.fib_multipath_hash_policy": [
+    "net.ipv4.fib_multipath_hash_policy = 0\n",
+    0
+   ],
+   "vtysh -c \"show running-config\"": [
+    "Building configuration...\n\nCurrent configuration:\n!\nfrr version 10.3\nfrr defaults traditional\nhostname ecmp_r1\nno ipv6 forwarding\nservice integrated-vtysh-config\n!\nend\n",
+    0
+   ]
+  },
+  "fix_h1 1": {
+   "ping -n -c 2 -i 0.3 -W 2 10.216.2.10": [
+    "PING 10.216.2.10 (10.216.2.10) 56(84) bytes of data.\n\n--- 10.216.2.10 ping statistics ---\n2 packets transmitted, 0 received, 100% packet loss, time 317ms\n\n",
+    1
+   ],
+   "ping -n -c 2 -i 0.3 -W 2 10.216.3.188": [
+    "PING 10.216.3.188 (10.216.3.188) 56(84) bytes of data.\nFrom 10.216.1.1 icmp_seq=1 Destination Net Unreachable\n\n--- 10.216.3.188 ping statistics ---\n2 packets transmitted, 0 received, +1 errors, 100% packet loss, time 322ms\n\n",
+    1
+   ]
+  },
+  "fix_h2 1": {
+   "ping -n -c 2 -i 0.3 -W 2 10.216.1.10": [
+    "PING 10.216.1.10 (10.216.1.10) 56(84) bytes of data.\n\n--- 10.216.1.10 ping statistics ---\n2 packets transmitted, 0 received, 100% packet loss, time 310ms\n\n",
+    1
+   ],
+   "ping -n -c 2 -i 0.3 -W 2 10.216.3.188": [
+    "PING 10.216.3.188 (10.216.3.188) 56(84) bytes of data.\n\n--- 10.216.3.188 ping statistics ---\n2 packets transmitted, 0 received, 100% packet loss, time 318ms\n\n",
+    1
+   ]
+  },
+  "fix_h3 1": {
+   "ping -n -c 2 -i 0.3 -W 2 10.216.1.10": [
+    "PING 10.216.1.10 (10.216.1.10) 56(84) bytes of data.\n\n--- 10.216.1.10 ping statistics ---\n2 packets transmitted, 0 received, 100% packet loss, time 307ms\n\n",
+    1
+   ],
+   "ping -n -c 2 -i 0.3 -W 2 10.216.2.10": [
+    "PING 10.216.2.10 (10.216.2.10) 56(84) bytes of data.\nFrom 10.216.3.188 icmp_seq=1 Destination Host Unreachable\nFrom 10.216.3.188 icmp_seq=2 Destination Host Unreachable\n\n--- 10.216.2.10 ping statistics ---\n2 packets transmitted, 0 received, +2 errors, 100% packet loss, time 316ms\npipe 2\n",
+    1
+   ]
+  },
+  "fix_r1 1": {
+   "cat /etc/frr/frr.conf": [
+    "frr defaults traditional\nhostname fix_r1\n!\nip route 10.216.2.0/24 10.216.12.2\nip route 10.216.3.0/24 10.216.23.3\n!\n",
+    0
+   ],
+   "ip -j route show table all 2>/dev/null": [
+    "[{\"dst\":\"10.216.1.0/24\",\"dev\":\"eth0\",\"protocol\":\"kernel\",\"scope\":\"link\",\"prefsrc\":\"10.216.1.1\",\"flags\":[]},{\"dst\":\"10.216.2.0/24\",\"nhid\":6,\"gateway\":\"10.216.12.2\",\"dev\":\"eth1\",\"protocol\":\"static\",\"metric\":20,\"flags\":[]},{\"dst\":\"10.216.12.0/24\",\"dev\":\"eth1\",\"protocol\":\"kernel\",\"scope\":\"link\",\"prefsrc\":\"10.216.12.1\",\"flags\":[]},{\"type\":\"local\",\"dst\":\"10.216.1.1\",\"dev\":\"eth0\",\"table\":\"local\",\"protocol\":\"kernel\",\"scope\":\"host\",\"prefsrc\":\"10.216.1.1\",\"flags\":[]},{\"type\":\"broadcast\",\"dst\":\"10.216.1.255\",\"dev\":\"eth0\",\"table\":\"local\",\"protocol\":\"kernel\",\"scope\":\"link\",\"prefsrc\":\"10.216.1.1\",\"flags\":[]},{\"type\":\"local\",\"dst\":\"10.216.12.1\",\"dev\":\"eth1\",\"table\":\"local\",\"protocol\":\"kernel\",\"scope\":\"host\",\"prefsrc\":\"10.216.12.1\",\"flags\":[]},{\"type\":\"broadcast\",\"dst\":\"10.216.12.255\",\"dev\":\"eth1\",\"table\":\"local\",\"protocol\":\"kernel\",\"scope\":\"link\",\"prefsrc\":\"10.216.12.1\",\"flags\":[]},{\"type\":\"local\",\"dst\":\"127.0.0.0/8\",\"dev\":\"lo\",\"table\":\"local\",\"protocol\":\"kernel\",\"scope\":\"host\",\"prefsrc\":\"127.0.0.1\",\"flags\":[]},{\"type\":\"local\",\"dst\":\"127.0.0.1\",\"dev\":\"lo\",\"table\":\"local\",\"protocol\":\"kernel\",\"scope\":\"host\",\"prefsrc\":\"127.0.0.1\",\"flags\":[]},{\"type\":\"broadcast\",\"dst\":\"127.255.255.255\",\"dev\":\"lo\",\"table\":\"local\",\"protocol\":\"kernel\",\"scope\":\"link\",\"prefsrc\":\"127.0.0.1\",\"flags\":[]}]\n",
+    0
+   ],
+   "vtysh -c \"show running-config\"": [
+    "Building configuration...\n\nCurrent configuration:\n!\nfrr version 10.3\nfrr defaults traditional\nhostname fix_r1\nno ipv6 forwarding\nservice integrated-vtysh-config\n!\nip route 10.216.2.0/24 10.216.12.2\nip route 10.216.3.0/24 10.216.23.3\n!\nend\n",
+    0
+   ]
+  },
+  "fix_r2 1": {
+   "cat /etc/frr/frr.conf": [
+    "frr defaults traditional\nhostname fix_r2\n!\nno ip forwarding\nip route 10.216.1.0/24 10.216.12.1\nip route 10.216.3.0/24 10.216.23.3\nip route 10.216.3.188/32 Null0\n!\n",
+    0
+   ],
+   "ip -j route show table all 2>/dev/null": [
+    "[{\"dst\":\"10.216.1.0/24\",\"gateway\":\"10.216.12.9\",\"dev\":\"eth1\",\"flags\":[]},{\"dst\":\"10.216.2.0/24\",\"dev\":\"eth0\",\"protocol\":\"kernel\",\"scope\":\"link\",\"prefsrc\":\"10.216.2.1\",\"flags\":[]},{\"dst\":\"10.216.3.0/24\",\"nhid\":14,\"gateway\":\"10.216.23.3\",\"dev\":\"eth2\",\"protocol\":\"static\",\"metric\":20,\"flags\":[]},{\"type\":\"blackhole\",\"dst\":\"10.216.3.188\",\"protocol\":\"static\",\"metric\":20,\"flags\":[]},{\"dst\":\"10.216.12.0/24\",\"dev\":\"eth1\",\"protocol\":\"kernel\",\"scope\":\"link\",\"prefsrc\":\"10.216.12.2\",\"flags\":[]},{\"dst\":\"10.216.23.0/24\",\"dev\":\"eth2\",\"protocol\":\"kernel\",\"scope\":\"link\",\"prefsrc\":\"10.216.23.2\",\"flags\":[]},{\"type\":\"local\",\"dst\":\"10.216.2.1\",\"dev\":\"eth0\",\"table\":\"local\",\"protocol\":\"kernel\",\"scope\":\"host\",\"prefsrc\":\"10.216.2.1\",\"flags\":[]},{\"type\":\"broadcast\",\"dst\":\"10.216.2.255\",\"dev\":\"eth0\",\"table\":\"local\",\"protocol\":\"kernel\",\"scope\":\"link\",\"prefsrc\":\"10.216.2.1\",\"flags\":[]},{\"type\":\"local\",\"dst\":\"10.216.12.2\",\"dev\":\"eth1\",\"table\":\"local\",\"protocol\":\"kernel\",\"scope\":\"host\",\"prefsrc\":\"10.216.12.2\",\"flags\":[]},{\"type\":\"broadcast\",\"dst\":\"10.216.12.255\",\"dev\":\"eth1\",\"table\":\"local\",\"protocol\":\"kernel\",\"scope\":\"link\",\"prefsrc\":\"10.216.12.2\",\"flags\":[]},{\"type\":\"local\",\"dst\":\"10.216.23.2\",\"dev\":\"eth2\",\"table\":\"local\",\"protocol\":\"kernel\",\"scope\":\"host\",\"prefsrc\":\"10.216.23.2\",\"flags\":[]},{\"type\":\"broadcast\",\"dst\":\"10.216.23.255\",\"dev\":\"eth2\",\"table\":\"local\",\"protocol\":\"kernel\",\"scope\":\"link\",\"prefsrc\":\"10.216.23.2\",\"flags\":[]},{\"type\":\"local\",\"dst\":\"127.0.0.0/8\",\"dev\":\"lo\",\"table\":\"local\",\"protocol\":\"kernel\",\"scope\":\"host\",\"prefsrc\":\"127.0.0.1\",\"flags\":[]},{\"type\":\"local\",\"dst\":\"127.0.0.1\",\"dev\":\"lo\",\"table\":\"local\",\"protocol\":\"kernel\",\"scope\":\"host\",\"prefsrc\":\"127.0.0.1\",\"flags\":[]},{\"type\":\"broadcast\",\"dst\":\"127.255.255.255\",\"dev\":\"lo\",\"table\":\"local\",\"protocol\":\"kernel\",\"scope\":\"link\",\"prefsrc\":\"127.0.0.1\",\"flags\":[]}]\n",
+    0
+   ],
+   "sysctl -e net.ipv4.ip_forward": [
+    "net.ipv4.ip_forward = 0\n",
+    0
+   ]
+  },
+  "fix_r3 1": {
+   "cat /etc/frr/frr.conf": [
+    "frr defaults traditional\nhostname fix_r3\n!\ninterface eth0\n shutdown\nexit\n!\nip route 10.216.2.0/24 10.216.23.2\nip route 10.216.1.0/24 10.216.23.2 eth0\n!\n",
+    0
+   ],
+   "ip -j link show dev eth0": [
+    "[{\"ifindex\":281,\"ifname\":\"eth0\",\"flags\":[\"BROADCAST\",\"MULTICAST\"],\"mtu\":1500,\"qdisc\":\"fq_codel\",\"operstate\":\"DOWN\",\"linkmode\":\"DEFAULT\",\"group\":\"default\",\"txqlen\":1000,\"link_type\":\"ether\",\"address\":\"5a:ec:ec:1d:fc:f8\",\"broadcast\":\"ff:ff:ff:ff:ff:ff\"}]\n",
+    0
+   ],
+   "ip -j route show table all 2>/dev/null": [
+    "[{\"dst\":\"10.216.2.0/24\",\"nhid\":7,\"gateway\":\"10.216.23.2\",\"dev\":\"eth1\",\"protocol\":\"static\",\"metric\":20,\"flags\":[]},{\"dst\":\"10.216.23.0/24\",\"dev\":\"eth1\",\"protocol\":\"kernel\",\"scope\":\"link\",\"prefsrc\":\"10.216.23.3\",\"flags\":[]},{\"type\":\"local\",\"dst\":\"10.216.3.1\",\"dev\":\"eth0\",\"table\":\"local\",\"protocol\":\"kernel\",\"scope\":\"host\",\"prefsrc\":\"10.216.3.1\",\"flags\":[]},{\"type\":\"local\",\"dst\":\"10.216.23.3\",\"dev\":\"eth1\",\"table\":\"local\",\"protocol\":\"kernel\",\"scope\":\"host\",\"prefsrc\":\"10.216.23.3\",\"flags\":[]},{\"type\":\"broadcast\",\"dst\":\"10.216.23.255\",\"dev\":\"eth1\",\"table\":\"local\",\"protocol\":\"kernel\",\"scope\":\"link\",\"prefsrc\":\"10.216.23.3\",\"flags\":[]},{\"type\":\"local\",\"dst\":\"127.0.0.0/8\",\"dev\":\"lo\",\"table\":\"local\",\"protocol\":\"kernel\",\"scope\":\"host\",\"prefsrc\":\"127.0.0.1\",\"flags\":[]},{\"type\":\"local\",\"dst\":\"127.0.0.1\",\"dev\":\"lo\",\"table\":\"local\",\"protocol\":\"kernel\",\"scope\":\"host\",\"prefsrc\":\"127.0.0.1\",\"flags\":[]},{\"type\":\"broadcast\",\"dst\":\"127.255.255.255\",\"dev\":\"lo\",\"table\":\"local\",\"protocol\":\"kernel\",\"scope\":\"link\",\"prefsrc\":\"127.0.0.1\",\"flags\":[]}]\n",
+    0
+   ],
+   "vtysh -c \"show running-config\"": [
+    "Building configuration...\n\nCurrent configuration:\n!\nfrr version 10.3\nfrr defaults traditional\nhostname fix_r3\nno ipv6 forwarding\nservice integrated-vtysh-config\n!\nip route 10.216.1.0/24 10.216.23.2 eth0\nip route 10.216.2.0/24 10.216.23.2\n!\ninterface eth0\n shutdown\nexit\n!\nend\n",
+    0
+   ]
+  },
+  "flt_h1 1": {
+   "ping -n -c 2 -i 0.3 -W 2 10.211.50.10": [
+    "PING 10.211.50.10 (10.211.50.10) 56(84) bytes of data.\nFrom 10.211.1.1 icmp_seq=1 Destination Net Unreachable\n\n--- 10.211.50.10 ping statistics ---\n2 packets transmitted, 0 received, +1 errors, 100% packet loss, time 324ms\n\n",
+    1
+   ]
+  },
+  "flt_r1 1": {
+   "cat /etc/frr/frr.conf": [
+    "frr defaults traditional\nhostname flt_r1\n!\n",
+    0
+   ],
+   "ip -j route show table all 2>/dev/null": [
+    "[{\"dst\":\"10.211.1.0/24\",\"dev\":\"eth0\",\"protocol\":\"kernel\",\"scope\":\"link\",\"prefsrc\":\"10.211.1.1\",\"flags\":[]},{\"dst\":\"10.211.11.0/24\",\"dev\":\"eth1\",\"protocol\":\"kernel\",\"scope\":\"link\",\"prefsrc\":\"10.211.11.1\",\"flags\":[]},{\"dst\":\"10.211.12.0/24\",\"dev\":\"eth2\",\"protocol\":\"kernel\",\"scope\":\"link\",\"prefsrc\":\"10.211.12.1\",\"flags\":[]},{\"type\":\"local\",\"dst\":\"10.211.1.1\",\"dev\":\"eth0\",\"table\":\"local\",\"protocol\":\"kernel\",\"scope\":\"host\",\"prefsrc\":\"10.211.1.1\",\"flags\":[]},{\"type\":\"broadcast\",\"dst\":\"10.211.1.255\",\"dev\":\"eth0\",\"table\":\"local\",\"protocol\":\"kernel\",\"scope\":\"link\",\"prefsrc\":\"10.211.1.1\",\"flags\":[]},{\"type\":\"local\",\"dst\":\"10.211.11.1\",\"dev\":\"eth1\",\"table\":\"local\",\"protocol\":\"kernel\",\"scope\":\"host\",\"prefsrc\":\"10.211.11.1\",\"flags\":[]},{\"type\":\"broadcast\",\"dst\":\"10.211.11.255\",\"dev\":\"eth1\",\"table\":\"local\",\"protocol\":\"kernel\",\"scope\":\"link\",\"prefsrc\":\"10.211.11.1\",\"flags\":[]},{\"type\":\"local\",\"dst\":\"10.211.12.1\",\"dev\":\"eth2\",\"table\":\"local\",\"protocol\":\"kernel\",\"scope\":\"host\",\"prefsrc\":\"10.211.12.1\",\"flags\":[]},{\"type\":\"broadcast\",\"dst\":\"10.211.12.255\",\"dev\":\"eth2\",\"table\":\"local\",\"protocol\":\"kernel\",\"scope\":\"link\",\"prefsrc\":\"10.211.12.1\",\"flags\":[]},{\"type\":\"local\",\"dst\":\"127.0.0.0/8\",\"dev\":\"lo\",\"table\":\"local\",\"protocol\":\"kernel\",\"scope\":\"host\",\"prefsrc\":\"127.0.0.1\",\"flags\":[]},{\"type\":\"local\",\"dst\":\"127.0.0.1\",\"dev\":\"lo\",\"table\":\"local\",\"protocol\":\"kernel\",\"scope\":\"host\",\"prefsrc\":\"127.0.0.1\",\"flags\":[]},{\"type\":\"broadcast\",\"dst\":\"127.255.255.255\",\"dev\":\"lo\",\"table\":\"local\",\"protocol\":\"kernel\",\"scope\":\"link\",\"prefsrc\":\"127.0.0.1\",\"flags\":[]}]\n",
+    0
+   ],
+   "vtysh -c \"show ip route 0.0.0.0/0 json\"": [
+    "{\n  \"0.0.0.0/0\":[]\n}\n",
+    0
+   ]
+  },
+  "rec_r1 1": {
+   "cat /etc/frr/frr.conf": [
+    "frr defaults traditional\nhostname rec_r1\n!\n",
+    0
+   ],
+   "ip -j route show table all 2>/dev/null": [
+    "[{\"dst\":\"10.212.11.0/24\",\"dev\":\"eth0\",\"protocol\":\"kernel\",\"scope\":\"link\",\"prefsrc\":\"10.212.11.1\",\"flags\":[]},{\"dst\":\"10.212.12.0/24\",\"dev\":\"eth1\",\"protocol\":\"kernel\",\"scope\":\"link\",\"prefsrc\":\"10.212.12.1\",\"flags\":[]},{\"type\":\"local\",\"dst\":\"10.212.1.0/24\",\"dev\":\"lo\",\"table\":\"local\",\"protocol\":\"kernel\",\"scope\":\"host\",\"prefsrc\":\"10.212.1.1\",\"flags\":[]},{\"type\":\"local\",\"dst\":\"10.212.1.1\",\"dev\":\"lo\",\"table\":\"local\",\"protocol\":\"kernel\",\"scope\":\"host\",\"prefsrc\":\"10.212.1.1\",\"flags\":[]},{\"type\":\"broadcast\",\"dst\":\"10.212.1.255\",\"dev\":\"lo\",\"table\":\"local\",\"protocol\":\"kernel\",\"scope\":\"link\",\"prefsrc\":\"10.212.1.1\",\"flags\":[]},{\"type\":\"local\",\"dst\":\"10.212.11.1\",\"dev\":\"eth0\",\"table\":\"local\",\"protocol\":\"kernel\",\"scope\":\"host\",\"prefsrc\":\"10.212.11.1\",\"flags\":[]},{\"type\":\"broadcast\",\"dst\":\"10.212.11.255\",\"dev\":\"eth0\",\"table\":\"local\",\"protocol\":\"kernel\",\"scope\":\"link\",\"prefsrc\":\"10.212.11.1\",\"flags\":[]},{\"type\":\"local\",\"dst\":\"10.212.12.1\",\"dev\":\"eth1\",\"table\":\"local\",\"protocol\":\"kernel\",\"scope\":\"host\",\"prefsrc\":\"10.212.12.1\",\"flags\":[]},{\"type\":\"broadcast\",\"dst\":\"10.212.12.255\",\"dev\":\"eth1\",\"table\":\"local\",\"protocol\":\"kernel\",\"scope\":\"link\",\"prefsrc\":\"10.212.12.1\",\"flags\":[]},{\"type\":\"local\",\"dst\":\"127.0.0.0/8\",\"dev\":\"lo\",\"table\":\"local\",\"protocol\":\"kernel\",\"scope\":\"host\",\"prefsrc\":\"127.0.0.1\",\"flags\":[]},{\"type\":\"local\",\"dst\":\"127.0.0.1\",\"dev\":\"lo\",\"table\":\"local\",\"protocol\":\"kernel\",\"scope\":\"host\",\"prefsrc\":\"127.0.0.1\",\"flags\":[]},{\"type\":\"broadcast\",\"dst\":\"127.255.255.255\",\"dev\":\"lo\",\"table\":\"local\",\"protocol\":\"kernel\",\"scope\":\"link\",\"prefsrc\":\"127.0.0.1\",\"flags\":[]}]\n",
+    0
+   ],
+   "ping -n -c 2 -i 0.3 -W 2 -I 10.212.1.1 10.212.21.1": [
+    "PING 10.212.21.1 (10.212.21.1) from 10.212.1.1 : 56(84) bytes of data.\n\n--- 10.212.21.1 ping statistics ---\n2 packets transmitted, 0 received, 100% packet loss, time 301ms\n\n",
+    1
+   ],
+   "ping -n -c 2 -i 0.3 -W 2 -I 10.212.1.1 10.212.61.1": [
+    "PING 10.212.61.1 (10.212.61.1) from 10.212.1.1 : 56(84) bytes of data.\n\n--- 10.212.61.1 ping statistics ---\n2 packets transmitted, 0 received, 100% packet loss, time 309ms\n\n",
+    1
+   ],
+   "vtysh -c \"show running-config\"": [
+    "Building configuration...\n\nCurrent configuration:\n!\nfrr version 10.3\nfrr defaults traditional\nhostname rec_r1\nno ipv6 forwarding\nservice integrated-vtysh-config\n!\nend\n",
+    0
+   ]
+  },
+  "rib_h1 1": {
+   "ping -n -c 1 -i 0.3 -W 2 10.210.125.9": [
+    "PING 10.210.125.9 (10.210.125.9) 56(84) bytes of data.\nFrom 10.210.11.2 icmp_seq=1 Time to live exceeded\n\n--- 10.210.125.9 ping statistics ---\n1 packets transmitted, 0 received, +1 errors, 100% packet loss, time 0ms\n\n",
+    1
+   ],
+   "ping -n -c 1 -i 0.3 -W 2 10.210.39.1": [
+    "PING 10.210.39.1 (10.210.39.1) 56(84) bytes of data.\n\n--- 10.210.39.1 ping statistics ---\n1 packets transmitted, 0 received, 100% packet loss, time 0ms\n\n",
+    1
+   ],
+   "ping -n -c 2 -i 0.3 -W 2 10.210.22.1": [
+    "PING 10.210.22.1 (10.210.22.1) 56(84) bytes of data.\n64 bytes from 10.210.22.1: icmp_seq=1 ttl=63 time=0.255 ms\n64 bytes from 10.210.22.1: icmp_seq=2 ttl=63 time=0.347 ms\n\n--- 10.210.22.1 ping statistics ---\n2 packets transmitted, 2 received, 0% packet loss, time 308ms\nrtt min/avg/max/mdev = 0.255/0.301/0.347/0.046 ms\n",
+    0
+   ],
+   "ping -n -c 2 -i 0.3 -W 2 10.210.57.1": [
+    "PING 10.210.57.1 (10.210.57.1) 56(84) bytes of data.\n64 bytes from 10.210.57.1: icmp_seq=1 ttl=63 time=0.600 ms\n64 bytes from 10.210.57.1: icmp_seq=2 ttl=63 time=1.22 ms\n\n--- 10.210.57.1 ping statistics ---\n2 packets transmitted, 2 received, 0% packet loss, time 311ms\nrtt min/avg/max/mdev = 0.600/0.909/1.219/0.309 ms\n",
+    0
+   ],
+   "ping -n -c 2 -i 0.3 -W 2 10.210.99.1": [
+    "PING 10.210.99.1 (10.210.99.1) 56(84) bytes of data.\n64 bytes from 10.210.99.1: icmp_seq=1 ttl=63 time=1.29 ms\n64 bytes from 10.210.99.1: icmp_seq=2 ttl=63 time=1.38 ms\n\n--- 10.210.99.1 ping statistics ---\n2 packets transmitted, 2 received, 0% packet loss, time 301ms\nrtt min/avg/max/mdev = 1.288/1.332/1.377/0.044 ms\n",
+    0
+   ]
+  },
+  "rib_r1 1": {
+   "cat /etc/frr/frr.conf": [
+    "frr defaults traditional\nhostname rib_r1\n!\n",
+    0
+   ],
+   "ip -j route show table all 2>/dev/null": [
+    "[{\"dst\":\"default\",\"gateway\":\"10.210.11.2\",\"dev\":\"eth1\",\"flags\":[]},{\"dst\":\"10.210.1.0/24\",\"dev\":\"eth0\",\"protocol\":\"kernel\",\"scope\":\"link\",\"prefsrc\":\"10.210.1.1\",\"flags\":[]},{\"dst\":\"10.210.11.0/24\",\"dev\":\"eth1\",\"protocol\":\"kernel\",\"scope\":\"link\",\"prefsrc\":\"10.210.11.1\",\"flags\":[]},{\"dst\":\"10.210.12.0/24\",\"dev\":\"eth2\",\"protocol\":\"kernel\",\"scope\":\"link\",\"prefsrc\":\"10.210.12.1\",\"flags\":[]},{\"dst\":\"10.210.22.0/24\",\"gateway\":\"10.210.11.2\",\"dev\":\"eth1\",\"flags\":[]},{\"dst\":\"10.210.57.0/24\",\"gateway\":\"10.210.12.2\",\"dev\":\"eth2\",\"flags\":[]},{\"type\":\"local\",\"dst\":\"10.210.1.1\",\"dev\":\"eth0\",\"table\":\"local\",\"protocol\":\"kernel\",\"scope\":\"host\",\"prefsrc\":\"10.210.1.1\",\"flags\":[]},{\"type\":\"broadcast\",\"dst\":\"10.210.1.255\",\"dev\":\"eth0\",\"table\":\"local\",\"protocol\":\"kernel\",\"scope\":\"link\",\"prefsrc\":\"10.210.1.1\",\"flags\":[]},{\"type\":\"local\",\"dst\":\"10.210.11.1\",\"dev\":\"eth1\",\"table\":\"local\",\"protocol\":\"kernel\",\"scope\":\"host\",\"prefsrc\":\"10.210.11.1\",\"flags\":[]},{\"type\":\"broadcast\",\"dst\":\"10.210.11.255\",\"dev\":\"eth1\",\"table\":\"local\",\"protocol\":\"kernel\",\"scope\":\"link\",\"prefsrc\":\"10.210.11.1\",\"flags\":[]},{\"type\":\"local\",\"dst\":\"10.210.12.1\",\"dev\":\"eth2\",\"table\":\"local\",\"protocol\":\"kernel\",\"scope\":\"host\",\"prefsrc\":\"10.210.12.1\",\"flags\":[]},{\"type\":\"broadcast\",\"dst\":\"10.210.12.255\",\"dev\":\"eth2\",\"table\":\"local\",\"protocol\":\"kernel\",\"scope\":\"link\",\"prefsrc\":\"10.210.12.1\",\"flags\":[]},{\"type\":\"local\",\"dst\":\"10.210.124.0/24\",\"dev\":\"lo\",\"table\":\"local\",\"protocol\":\"kernel\",\"scope\":\"host\",\"prefsrc\":\"10.210.124.1\",\"flags\":[]},{\"type\":\"local\",\"dst\":\"10.210.124.1\",\"dev\":\"lo\",\"table\":\"local\",\"protocol\":\"kernel\",\"scope\":\"host\",\"prefsrc\":\"10.210.124.1\",\"flags\":[]},{\"type\":\"broadcast\",\"dst\":\"10.210.124.255\",\"dev\":\"lo\",\"table\":\"local\",\"protocol\":\"kernel\",\"scope\":\"link\",\"prefsrc\":\"10.210.124.1\",\"flags\":[]},{\"type\":\"local\",\"dst\":\"10.210.126.0/24\",\"dev\":\"lo\",\"table\":\"local\",\"protocol\":\"kernel\",\"scope\":\"host\",\"prefsrc\":\"10.210.126.1\",\"flags\":[]},{\"type\":\"local\",\"dst\":\"10.210.126.1\",\"dev\":\"lo\",\"table\":\"local\",\"protocol\":\"kernel\",\"scope\":\"host\",\"prefsrc\":\"10.210.126.1\",\"flags\":[]},{\"type\":\"broadcast\",\"dst\":\"10.210.126.255\",\"dev\":\"lo\",\"table\":\"local\",\"protocol\":\"kernel\",\"scope\":\"link\",\"prefsrc\":\"10.210.126.1\",\"flags\":[]},{\"type\":\"local\",\"dst\":\"10.210.127.0/24\",\"dev\":\"lo\",\"table\":\"local\",\"protocol\":\"kernel\",\"scope\":\"host\",\"prefsrc\":\"10.210.127.1\",\"flags\":[]},{\"type\":\"local\",\"dst\":\"10.210.127.1\",\"dev\":\"lo\",\"table\":\"local\",\"protocol\":\"kernel\",\"scope\":\"host\",\"prefsrc\":\"10.210.127.1\",\"flags\":[]},{\"type\":\"broadcast\",\"dst\":\"10.210.127.255\",\"dev\":\"lo\",\"table\":\"local\",\"protocol\":\"kernel\",\"scope\":\"link\",\"prefsrc\":\"10.210.127.1\",\"flags\":[]},{\"type\":\"local\",\"dst\":\"127.0.0.0/8\",\"dev\":\"lo\",\"table\":\"local\",\"protocol\":\"kernel\",\"scope\":\"host\",\"prefsrc\":\"127.0.0.1\",\"flags\":[]},{\"type\":\"local\",\"dst\":\"127.0.0.1\",\"dev\":\"lo\",\"table\":\"local\",\"protocol\":\"kernel\",\"scope\":\"host\",\"prefsrc\":\"127.0.0.1\",\"flags\":[]},{\"type\":\"broadcast\",\"dst\":\"127.255.255.255\",\"dev\":\"lo\",\"table\":\"local\",\"protocol\":\"kernel\",\"scope\":\"link\",\"prefsrc\":\"127.0.0.1\",\"flags\":[]}]\n",
+    0
+   ]
+  }
+ },
+ "total": [
+  10.0,
+  0.0
+ ]
+}

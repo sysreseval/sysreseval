@@ -1,6 +1,6 @@
 """Static routing 2: what comes after the first static routing lab (``lab/sre/static_routing.py``).
 
-Nine small sites, one per part, each a separate network: a student who completes a part gets all its points,
+Eight small sites, one per part, each a separate network: a student who completes a part gets all its points,
 whatever the state of the other sites (rule 6).  Every point is graded on the machines (no form: the user's
 choice of 2026-12-12, "favor the configuration of machines over choice-in-a-menu questions"); what is only
 observed (the loop, a redirect, an interface set down on one side) is a guided step of the question, without
@@ -23,12 +23,10 @@ points.  The sites, in the order of the parts:
   and a backup route with a higher metric on a slow link, at both ends, made permanent with ifupdown, and
   ``ignore_routes_with_linkdown``.  The three kinds of failure are observed.
 - ``fix`` (part 8, 20): seven faults to find and fix.
-- ``bfd`` (bonus, 8): the same as ``bak`` with FRR static routes tracked by BFD.  The failover is tested on a
-  hidden copy of the site (``bfd_*_h``): the running configurations are copied there, the hidden carrier is
-  cut for 4 s while a ping series runs (the user's choice: the real network is never cut).
 
-Points: 10 + 10 + 12 + 10 + 14 + 10 + 14 + 20 = 100, bonus 8.  States: ``initial``; ``solve_part1`` …
-``solve_part8`` and ``solve_bonus_bfd``, each the reference solution of its site alone; ``final``, all of them.
+Points: 10 + 10 + 12 + 10 + 14 + 10 + 14 + 20 = 100, no bonus.  States: ``initial``; ``solve_part1`` …
+``solve_part8``, each the reference solution of its site alone; ``final``, all of them.  FRR, vtysh and BFD
+(the bonus of this lab until 2026-12-16) are the subject of ``static_routing3.py``.
 Every question ends with its solution, shown to the instructor only.  The facts the texts rely on were
 measured on both engines (Podman, Kathara / Docker) on 2026-12-12.
 
@@ -39,19 +37,13 @@ from dataclasses import dataclass
 from ipaddress import IPv4Interface, IPv4Network
 from typing import Dict, List
 
-import hidden_mirror
 from SRE.lib_sre import Data0, NetScheme0, Grade0, sre_state, make_tr, no_tr, instructor, info_subtitle, info_toc
-from SRE.params import sre_docker_image
-from frr import (
-    get_bfd_peers, get_frr_route_candidates, parse_frr_config, transplant_frr_config_cmd,
-)
 from net_config import REMOUNT_PROC_SYS_CMD, set_ip_forward
 from policy_routing import MAIN_TABLE, get_route_tables
 from server_echo_helpers import get_http_echo, install_echo_server
 from static_routes import (
-    carrier_cut_cmd, exact_cover, get_addresses, get_interfaces_routes, get_route_get, get_sysctl_files,
-    get_sysctls, null_routes, ping_losses, ping_rtts, ping_series_rtt_cmd, route_gateways, route_metric,
-    route_prefix, routes_for, routes_via, stanza_has_route, static_routes,
+    exact_cover, get_addresses, get_interfaces_routes, get_route_get, get_sysctl_files, get_sysctls, null_routes,
+    route_gateways, route_metric, route_prefix, routes_for, routes_via, stanza_has_route, static_routes,
 )
 from tcp import netem_cmd
 from traceroute import parse_ping
@@ -66,17 +58,14 @@ no_mark_on_self_grade = True
 delay_between_self_grade = 30
 eval_interval_without_exam_mode = 120
 eval_before_exit = True
-# the export replays `initial`: it would give away the faults of part 8 and the hidden copy of the bonus
+# the export replays `initial`: it would give away the faults of part 8
 export_kathara_project = False
 
-NETDEV = sre_docker_image("netdev13")
-
-# The sites in the order of the parts: code -> part (the bonus is part 9).  Site k has the block
+# The sites in the order of the parts: code -> part.  Site k has the block
 # 10.<base + k>.0.0/16; the third octet of an address tells its network in the site.
-SITES = {'lpm': 1, 'sum': 2, 'null': 3, 'p2p': 4, 'lan': 5, 'src': 6, 'bak': 7, 'fix': 8, 'bfd': 9}
+SITES = {'lpm': 1, 'sum': 2, 'null': 3, 'p2p': 4, 'lan': 5, 'src': 6, 'bak': 7, 'fix': 8}
 SITE_COLORS = {'lpm': 'lightblue', 'sum': 'khaki', 'null': 'palegreen', 'p2p': 'lightpink', 'lan': 'plum',
-               'src': 'lightsalmon', 'bak': 'lightcyan', 'fix': 'wheat', 'bfd': 'thistle'}
-BONUS_SITE = 'bfd'
+               'src': 'lightsalmon', 'bak': 'lightcyan', 'fix': 'wheat'}
 
 # Interfaces of every visible machine in ethN order: their network.  A carrier (a Linux bridge) joins two
 # networks of one IP subnet (``bak_c1`` + ``bak_c2`` = the subnet ``bak_c``).
@@ -114,9 +103,6 @@ IFACES: Dict[str, List[str]] = {
     'fix_h2': ['fix_lan2'],
     'fix_r3': ['fix_lan3', 'fix_l23'],
     'fix_h3': ['fix_lan3'],
-    'bfd_r1': ['bfd_c1', 'bfd_b12'],
-    'bfd_carrier': ['bfd_c1', 'bfd_c2'],
-    'bfd_r2': ['bfd_c2', 'bfd_b12'],
 }
 # The IP subnet of a network: its third octet (a carrier's two networks share one).
 SUBNET_OCTET = {
@@ -128,7 +114,6 @@ SUBNET_OCTET = {
     'src_l12': 12, 'src_lan': 1, 'src_net': 2,
     'bak_lan1': 1, 'bak_lan2': 2, 'bak_c1': 12, 'bak_c2': 12, 'bak_b12': 21,
     'fix_lan1': 1, 'fix_l12': 12, 'fix_lan2': 2, 'fix_l23': 23, 'fix_lan3': 3,
-    'bfd_c1': 12, 'bfd_c2': 12, 'bfd_b12': 21,
 }
 # Host part of each address (machine, network) -> host; the p2p links get theirs from the instance.
 HOST_PART = {
@@ -145,68 +130,25 @@ HOST_PART = {
     ('fix_h1', 'fix_lan1'): 10, ('fix_r1', 'fix_lan1'): 1, ('fix_r1', 'fix_l12'): 1, ('fix_r2', 'fix_l12'): 2,
     ('fix_h2', 'fix_lan2'): 10, ('fix_r2', 'fix_lan2'): 1, ('fix_r2', 'fix_l23'): 2, ('fix_r3', 'fix_l23'): 3,
     ('fix_r3', 'fix_lan3'): 1,
-    ('bfd_r1', 'bfd_c1'): 1, ('bfd_r2', 'bfd_c2'): 2, ('bfd_r1', 'bfd_b12'): 1, ('bfd_r2', 'bfd_b12'): 2,
 }
-CARRIERS = ('bak_carrier', 'bfd_carrier')
-CARRIER_LINKS = ('bak_c1', 'bak_c2', 'bfd_c1', 'bfd_c2')
+CARRIERS = ('bak_carrier',)
+CARRIER_LINKS = ('bak_c1', 'bak_c2')
 ROUTERS = ('lpm_r1', 'lpm_a', 'lpm_b', 'sum_r1', 'sum_r2', 'sum_r3', 'null_r1', 'null_r2', 'p2p_r1', 'p2p_r2',
-           'p2p_r3', 'lan_r1', 'lan_r2', 'src_r1', 'src_r2', 'bak_r1', 'bak_r2', 'fix_r1', 'fix_r2', 'fix_r3',
-           'bfd_r1', 'bfd_r2')
-FRR_ROUTERS = ('bfd_r1', 'bfd_r2')
+           'p2p_r3', 'lan_r1', 'lan_r2', 'src_r1', 'src_r2', 'bak_r1', 'bak_r2', 'fix_r1', 'fix_r2', 'fix_r3')
 # Machines students never open: the appliance of part 5 (graded from its own shell).
 NO_TERMINAL = ('lan_dev',)
 # The routers each part asks to configure (the other machines are given).
 TO_CONFIGURE = {
     'lpm': ('lpm_r1',), 'sum': ('sum_r1',), 'null': ('null_r1', 'null_r2'), 'p2p': ('p2p_r1', 'p2p_r2', 'p2p_r3'),
     'lan': ('lan_h1', 'lan_r1'), 'src': ('src_r1', 'src_r2'), 'bak': ('bak_r1', 'bak_r2'),
-    'fix': ('fix_h1', 'fix_r1', 'fix_r2', 'fix_h2', 'fix_r3', 'fix_h3'), 'bfd': ('bfd_r1', 'bfd_r2'),
+    'fix': ('fix_h1', 'fix_r1', 'fix_r2', 'fix_h2', 'fix_r3', 'fix_h3'),
 }
 
-BACKUP_DELAY_MS = 20                 # netem delay at each end of the backup links (bak, bfd): about 40 ms RTT
-SLOW_RTT_MS = 15                     # a reply slower than this came through the backup link
+BACKUP_DELAY_MS = 20                 # netem delay at each end of the backup link of bak: about 40 ms RTT
 LPM_OTHER_OCTET = 200                # an address of the lpm /16 outside its networks: 10.x.200.1
 SUM_SIZE = 6                         # the /24 networks behind sum_r2 (a /22 and a /23)
 FIX_BAD_GATEWAY_HOST = 9             # fix_r1's route to lan3 goes to 10.x.12.9: nobody
 FIX_BAD_DEFAULT_HOST = 254           # fix_h1's default route goes to 10.x.1.254: nobody
-# The bonus: the hidden copy of the bfd site and how its carrier is cut.
-MIRROR_SUFFIX = "_h"
-CUT_DELAY_S = 2                      # the cut starts this long after its step, the ping series in the next step
-CUT_SECONDS = 4
-SERIES_COUNT, SERIES_INTERVAL = 90, 0.1
-MAX_LOST = 15                        # 39 of 90 are lost without BFD, 7 to 9 with its default timers, 3 at 100 ms x 3
-MIN_SLOW = 15                        # replies through the backup during the cut (about 30 with BFD)
-BFD_DISTANCE = 200                   # the backup's distance in the reference solution
-BFD_UP_WAIT_CMD = ("i=0; while [ $i -lt 80 ]; do vtysh -c 'show bfd peers json' 2>/dev/null | "
-                   "grep -q '\"status\":\"up\"' && break; sleep 0.25; i=$((i+1)); done")
-
-FRR_DAEMONS = """# /etc/frr/daemons -- written by the lab: bfdd is enabled
-# (zebra, mgmtd, staticd and watchfrr always start)
-bgpd=no
-ospfd=no
-ospf6d=no
-ripd=no
-ripngd=no
-isisd=no
-pimd=no
-pim6d=no
-ldpd=no
-nhrpd=no
-eigrpd=no
-babeld=no
-sharpd=no
-pbrd=no
-bfdd=yes
-fabricd=no
-vrrpd=no
-pathd=no
-
-vtysh_enable=yes
-zebra_options="  -A 127.0.0.1 -s 90000000"
-mgmtd_options="  -A 127.0.0.1"
-staticd_options="-A 127.0.0.1"
-bfdd_options="   -A 127.0.0.1"
-"""
-FRR_VTYSH_CONF = "service integrated-vtysh-config\n"
 
 
 def site_of(name: str) -> str:
@@ -225,17 +167,9 @@ for _m, _nets in IFACES.items():
         _TOPOLOGY.setdefault(_net, {})[_m] = _i
 
 _MACHINE_SPECS = {
-    m: {**({'image': NETDEV} if m in FRR_ROUTERS else {}), 'color': SITE_COLORS[site_of(m)],
-        **({'allow_connection': False} if m in NO_TERMINAL else {})}
+    m: {'color': SITE_COLORS[site_of(m)], **({'allow_connection': False} if m in NO_TERMINAL else {})}
     for m in IFACES
 }
-# The hidden copy of the bonus site: same networks, addresses and interface numbers, on links of its own.
-_BFD_TOPOLOGY = {net: dict(members) for net, members in _TOPOLOGY.items() if site_of(net) == BONUS_SITE}
-_FULL_BFD_TOPOLOGY, _FULL_BFD_SPECS = hidden_mirror.expand_topology(
-    _BFD_TOPOLOGY, {m: s for m, s in _MACHINE_SPECS.items() if site_of(m) == BONUS_SITE}, suffix=MIRROR_SUFFIX)
-_TOPOLOGY.update(_FULL_BFD_TOPOLOGY)
-_MACHINE_SPECS.update(_FULL_BFD_SPECS)
-MIRROR = {m: f"{m}{MIRROR_SUFFIX}" for m in ('bfd_r1', 'bfd_r2', 'bfd_carrier')}
 
 
 # ---------------------------------------------------------------------------
@@ -431,15 +365,6 @@ class Plan:
     def fix_h2_wrong(self) -> IPv4Interface:
         return IPv4Interface(f"{self.ip('fix_h2', 'fix_lan2').ip}/16")
 
-    # -- bonus ------------------------------------------------------------------
-    @property
-    def bfd_lan1(self) -> IPv4Network:
-        return self.net('bfd', 1)
-
-    @property
-    def bfd_lan2(self) -> IPv4Network:
-        return self.net('bfd', 2)
-
 
 def _a(value) -> str:
     """An address without its prefix length."""
@@ -484,16 +409,14 @@ def _interfaces_file(plan: Plan, machine: str, gateway=None, routes=None) -> str
 class NetScheme(NetScheme0):
     _machine_specs = _MACHINE_SPECS
     # a network that joins two machines is a cable (each end sees the other one go down): all of them but
-    # lpm_far, lan_lan (more machines), src_lan (one) and the networks of the hidden copy.  The links of the
-    # two carriers are hubs drawn as cables: a cut there stands for a failure beyond the router's own link,
-    # which the router must not see
+    # lpm_far, lan_lan (more machines) and src_lan (one).  The links of the carrier are hubs drawn as cables:
+    # a cut there stands for a failure beyond the router's own link, which the router must not see
     _network_specs = {
         **{net: {'mode': 'cable-hub' if net in CARRIER_LINKS else 'cable'} for net in _TOPOLOGY
-           if net not in ('lpm_far', 'lan_lan', 'src_lan') and not net.endswith('_h')},
+           if net not in ('lpm_far', 'lan_lan', 'src_lan')},
         'bak_b12': {'mode': 'cable', 'color': 'orange'},
-        'bfd_b12': {'mode': 'cable', 'color': 'orange'},
     }
-    # Interface numbers follow IFACES (ethN = position in the list), the hidden copy the same.
+    # Interface numbers follow IFACES (ethN = position in the list).
     _topology = _TOPOLOGY
 
     def __init__(self, data, running_lab_name):
@@ -677,7 +600,8 @@ A backup route takes over **only when the kernel removes the primary**, which de
    neighbour's entry in `ip neigh` turns from `REACHABLE` to `STALE`, then `INCOMPLETE` and `FAILED`
    once its ARP requests go unanswered, and the pings of the hosts get `Destination Host Unreachable`
    from the router; but **static routing never fails over**. Detecting such a failure needs a
-   protocol: a routing protocol, or BFD (section @@ref:bfd@@).
+   protocol: a routing protocol, or BFD (*Bidirectional Forwarding Detection*), which the lab *Static
+   routing 3* sets up with FRR.
 
 **Making the routes permanent.** Routes added with `ip` are lost at the next restart, and after the
 case 1 above. With ifupdown, each route goes in the stanza of the interface it leaves by, so that
@@ -693,42 +617,6 @@ iface eth1 inet static
 `ifdown eth1; ifup eth1` then brings the interface and its routes back. After a plain `ip link set
 eth1 down` / `up`, ifupdown still believes the interface configured: `ifup eth1` answers `already
 configured` and adds nothing.
-""")
-            + info_subtitle(tr("Detecting a failure: BFD and the static routes of FRR"), tag="bfd")
-            + tr("""
-**BFD** (*Bidirectional Forwarding Detection*, RFC 5880) is a tiny hello protocol between two
-neighbours: each sends a packet every *interval* (300 ms by default in FRR) and declares the session
-down after *multiplier* (3) intervals without hearing the other. FRR's `bfdd` runs it, and FRR's static
-routes can depend on it: a route with `bfd` is withdrawn as soon as its session goes down, and comes
-back when it is up again.
-
-FRR (the suite of routing daemons) is configured with `vtysh`. Its static routes take a
-**distance** (1 by default) instead of a metric: the lowest distance wins, a route with a higher one
-waits as a backup (a *floating* static route).
-
-```
-vtysh
-configure terminal
- ip route 198.51.100.0/24 203.0.113.2 bfd            # primary, tracked by BFD
- ip route 198.51.100.0/24 192.0.2.2 200              # backup, distance 200
- bfd
-  profile fast
-   receive-interval 100
-   transmit-interval 100
- exit
- exit
- ip route 198.51.100.0/24 203.0.113.2 bfd profile fast   # optional: faster timers
-end
-write memory                     # saves /etc/frr/frr.conf
-show bfd peers                   # the session: Status: up
-show ip route 198.51.100.0/24    # both routes, the chosen one marked best
-```
-
-The neighbour must run BFD too (its own static route with `bfd` towards us is enough to open its
-side). With the default timers a failure is noticed after about 0.9 s, with 100 ms × 3 after 0.3 s;
-when the link comes back, BFD comes up and the primary route is installed again. A route added with
-`ip route add` on the same router takes precedence over FRR's in the kernel (FRR installs its routes
-with metric 20): configure such a router in FRR only.
 """)
             + info_subtitle(tr("A troubleshooting method"), tag="fix")
             + tr("""
@@ -766,16 +654,14 @@ the wrong way. Check the **way back** before changing anything on the way there.
 
     # -- states ------------------------------------------------------------------
 
-    def _addresses(self, m: str, machine_plan_name: str = None) -> List[str]:
-        """The ``ip addr add`` commands of the interfaces of *m* (the machine of the plan
-        *machine_plan_name*: the hidden copy uses the addresses of its twin)."""
-        name = machine_plan_name or m
+    def _addresses(self, m: str) -> List[str]:
+        """The ``ip addr add`` commands of the interfaces of *m*."""
         commands = []
-        for i, net in enumerate(IFACES[name]):
-            ip = self.plan.ip(name, net)
-            if name == 'lan_dev':
+        for i, net in enumerate(IFACES[m]):
+            ip = self.plan.ip(m, net)
+            if m == 'lan_dev':
                 ip = self.plan.lan_dev
-            elif name == 'fix_h2':
+            elif m == 'fix_h2':
                 ip = self.plan.fix_h2_wrong
             if ip is not None:
                 commands.append(f"ip addr add {ip} dev eth{i}")
@@ -785,14 +671,6 @@ the wrong way. Check the **way back** before changing anything on the way there.
         self.cmd(m, "ip link add br0 type bridge && ip link set eth0 master br0 && ip link set eth1 master br0 "
                     "&& ip link set br0 up")
 
-    def _frr(self, m: str):
-        self.file(m, "/etc/frr/daemons", FRR_DAEMONS, permissions=0o640, owner="frr:frr")
-        self.file(m, "/etc/frr/vtysh.conf", FRR_VTYSH_CONF, permissions=0o640, owner="frr:frrvty")
-        name = m[:-len(MIRROR_SUFFIX)] if m.endswith(MIRROR_SUFFIX) else m
-        self.file(m, "/etc/frr/frr.conf", f"frr defaults traditional\nhostname {name}\n!\n", permissions=0o640,
-                  owner="frr:frr")
-        self.cmd(m, "systemctl start frr", step=2)
-
     @sre_state(user_allowed=False)
     def initial(self):
         p = self.plan
@@ -800,8 +678,6 @@ the wrong way. Check the **way back** before changing anything on the way there.
         for m in IFACES:
             set_ip_forward(net_scheme=self, machine_name=m, ip_forward=(m in ROUTERS))
             self.file(m, "/etc/hosts", _hosts_file(p, site_of(m)))
-        for m in MIRROR.values():
-            set_ip_forward(net_scheme=self, machine_name=m, ip_forward=(m != MIRROR['bfd_carrier']))
 
         # addresses (bak's routers and lan_h1 go through ifupdown below, the carriers have none)
         through_ifupdown = ('bak_r1', 'bak_r2', 'lan_h1')
@@ -865,19 +741,6 @@ the wrong way. Check the **way back** before changing anything on the way there.
         self.cmd('fix_h2', f"ip route add default via {ip('fix_r2', 'fix_lan2').ip}")                 # fault 2: /16
         self.cmd('fix_r3', f"ip route add {p.subnet('fix_lan2')} via {ip('fix_r2', 'fix_l23').ip}")   # fault 4
         self.cmd('fix_h3', f"ip route add default via {ip('fix_r3', 'fix_lan3').ip}")
-        # bonus: the LANs on lo, the slow backup link, the carrier, FRR; the hidden copy the same
-        for twin in ('bfd_r1', 'bfd_r2', 'bfd_carrier'):
-            for m in (twin, MIRROR[twin]):
-                if twin == 'bfd_carrier':
-                    self._bridge(m)
-                    continue
-                if m != twin:
-                    for command in self._addresses(m, twin):
-                        self.cmd(m, command)
-                lan = p.bfd_lan1 if twin == 'bfd_r1' else p.bfd_lan2
-                self.cmd(m, f"ip addr add {p.lan_host(lan)} dev lo")
-                self.cmd(m, netem_cmd(iface(twin, 'bfd_b12'), BACKUP_DELAY_MS))
-                self._frr(m)
 
     # -- reference solutions (one helper per part, used by its solve_ state and by final) -----------
 
@@ -937,14 +800,6 @@ the wrong way. Check the **way back** before changing anything on the way there.
             self.cmd('fix_h1', f"ip route replace default via {ip('fix_r1', 'fix_lan1').ip}")
             self.cmd('fix_h2', f"ip addr del {p.fix_h2_wrong} dev eth0; ip addr add {ip('fix_h2', 'fix_lan2')} "
                                f"dev eth0; ip route replace default via {ip('fix_r2', 'fix_lan2').ip}")
-        elif part == 9:
-            for r, other, lan in (('bfd_r1', 'bfd_r2', p.bfd_lan2), ('bfd_r2', 'bfd_r1', p.bfd_lan1)):
-                primary = ip(other, 'bfd_c2' if other == 'bfd_r2' else 'bfd_c1').ip
-                backup = ip(other, 'bfd_b12').ip
-                self.cmd(r, f"vtysh -c 'configure terminal' -c 'ip route {lan} {primary} bfd' "
-                            f"-c 'ip route {lan} {backup} {BFD_DISTANCE}' -c 'end' -c 'write memory'")
-                # an evaluation right after the state finds the session up (2 to 3 s after the routes, seen on x02)
-                self.cmd(r, BFD_UP_WAIT_CMD, step=2, timeout=30)
 
     @sre_state(user_allowed=False, description=tr("Part 1: solution (site lpm, longest prefix match)"))
     def solve_part1(self):
@@ -978,14 +833,10 @@ the wrong way. Check the **way back** before changing anything on the way there.
     def solve_part8(self):
         self._solve(8)
 
-    @sre_state(user_allowed=False, description=tr("Bonus: solution (site bfd, FRR static routes with BFD)"))
-    def solve_bonus_bfd(self):
-        self._solve(9)
-
-    @sre_state(user_allowed=False, description=tr("Complete solution: the eight parts and the bonus"))
+    @sre_state(user_allowed=False, description=tr("Complete solution: the eight parts"))
     def final(self):
         """Reference solution of every part: every grade element is at its maximum."""
-        for part in range(1, 10):
+        for part in range(1, 9):
             self._solve(part)
 
 
@@ -1040,7 +891,7 @@ class Grade(Grade0):
 
         # ---------------- the session -------------------------------------------------------------
         sites = "\n".join(
-            f"| `{site}` | {'+' if site == BONUS_SITE else part} | "
+            f"| `{site}` | {part} | "
             + ", ".join(f"`{m}`" for m in TO_CONFIGURE[site]) + " | "
             + ", ".join(f"`{m}`" for m in IFACES if site_of(m) == site and m not in TO_CONFIGURE[site]) + " |"
             for site, part in SITES.items())
@@ -1064,7 +915,6 @@ class Grade(Grade0):
             ('sum_r3', [p.lan_host(p.sum_r3_net)]), ('null_r2', [p.lan_host(n) for n in p.null_lans]),
             ('p2p_r1', [p.lan_host(p.p2p_lan1)]), ('p2p_r2', [p.p2p_id2]),
             ('p2p_r3', [p.p2p_id3, p.lan_host(p.p2p_lan3)]), ('src_r1', [p.src_mgmt]),
-            ('bfd_r1', [p.lan_host(p.bfd_lan1)]), ('bfd_r2', [p.lan_host(p.bfd_lan2)]),
         ]
         rows += [f"| `lo` of `{m}` | — | " + ", ".join(f"`{a}`" for a in addrs) + " |" for m, addrs in loopbacks]
         addressing = "\n".join(rows)
@@ -1075,10 +925,10 @@ class Grade(Grade0):
             description=tr("""
 Read the **Informations** tab first: each part refers to its sections.
 
-**The sites.** The lab has **nine small sites**, one per part (the last one is a bonus). Each site is a
-network of its own: what you do in one site changes nothing in the others, and a part is graded on its
-site only (`+`: the bonus). In each site, configure **only the machines of the column "to
-configure"**; the other machines are already configured (look at them, do not change them).
+**The sites.** The lab has **eight small sites**, one per part. Each site is a network of its own: what
+you do in one site changes nothing in the others, and a part is graded on its site only. In each site,
+configure **only the machines of the column "to configure"**; the other machines are already configured
+(look at them, do not change them).
 
 | site | part | to configure | other machines |
 |------|------|--------------|----------------|
@@ -1093,8 +943,8 @@ that of its first interface.
 |---------|--------|------------|
 {addressing}
 
-The carriers `bak_carrier` and `bfd_carrier` are Linux bridges: the two networks they join are one IP
-subnet. The links `bak_b12` and `bfd_b12` (in orange on the diagram) are slow: 20 ms each way.
+The carrier `bak_carrier` is a Linux bridge: the two networks it joins are one IP subnet. The link
+`bak_b12` (in orange on the diagram) is slow: 20 ms each way.
 
 **Rules.**
 
@@ -1106,17 +956,12 @@ subnet. The links `bak_b12` and `bfd_b12` (in orange on the diagram) are slow: 2
   configuration say so.
 """).format(sites=sites, addressing=addressing)
             + instructor(tr("""
-**For the instructor.** Each question ends with its solution for this instance. Three machines are
-hidden from the students (they show in the *full diagram* of a debug project): `bfd_r1_h`, `bfd_r2_h`
-and `bfd_carrier_h`, a copy of the `bfd` site with the same addresses. When both visible routers of
-`bfd` have a static route with `bfd`, the evaluation copies their running configuration onto the
-copies, restarts FRR there, cuts the hidden carrier for {cut} s and counts the replies of a ping
-series: the real network is never cut. An evaluation takes about 20 s with the bonus done, a few
-seconds otherwise.
+**For the instructor.** Each question ends with its solution for this instance. An evaluation takes a
+few seconds.
 
-States: `solve_part1` to `solve_part8` and `solve_bonus_bfd` apply the solution of one site;
-`final` applies them all (100 points and 8 of bonus).
-""").format(cut=CUT_SECONDS)),
+States: `solve_part1` to `solve_part8` apply the solution of one site; `final` applies them all (100
+points).
+""")),
         )
 
         # =========================================================================================
@@ -1552,8 +1397,8 @@ Step 2: `bak_r1` removed the primary route and uses the backup, but `bak_r2` sti
 through the carrier, its own `eth1` being up: a failure seen by one end breaks both directions. After
 `up` the primary route is gone (`ip route add` again, or `ifdown eth1; ifup eth1` once it is in the
 file). Step 3: nothing moves: `eth1` stays `UP`, `ip route get` still answers the carrier, and the
-entry of `{r2c}` in `ip neigh` turns `INCOMPLETE` then `FAILED`; the backup never takes over (the bonus
-does it with BFD).
+entry of `{r2c}` in `ip neigh` turns `INCOMPLETE` then `FAILED`; the backup never takes over (*Static
+routing 3* does it with BFD).
 
 Grading: `bak_r1_routes` and `bak_r2_routes` (2 each: both routes, the primary with the lower metric),
 `bak_hosts_reach` (2), `bak_primary_path` (2: both routers use the carrier), `bak_r1_saved` and
@@ -1649,100 +1494,6 @@ host pinging another).
                                    description=text)
         self.add_grade_element(title=no_tr("fix_pings"), max_grade=6, grade_part=part8, grade=sum(pairs8),
                                description=tr("the three hosts reach each other"))
-
-        # =========================================================================================
-        # Bonus — FRR static routes tracked by BFD (site bfd), the failover tested on the hidden copy
-        # =========================================================================================
-        bonus = self.add_grade_part(no_tr("bonus_bfd"), tr("Bonus — Static routes tracked by BFD (site bfd)"))
-        far9 = {'bfd_r1': (p.bfd_lan2, ip('bfd_r2', 'bfd_c2').ip, ip('bfd_r2', 'bfd_b12').ip),
-                'bfd_r2': (p.bfd_lan1, ip('bfd_r1', 'bfd_c1').ip, ip('bfd_r1', 'bfd_b12').ip)}
-        peers9 = {r: get_bfd_peers(self, r) for r in far9}
-        candidates9 = {r: get_frr_route_candidates(self, r, far9[r][0]).get(str(far9[r][0]), []) for r in far9}
-        saved9 = {r: parse_frr_config(self.test(r, "cat /etc/frr/frr.conf", allow_error=True)[0]) for r in far9}
-        running9 = {r: self.test(r, 'vtysh -c "show running-config"', allow_error=True)[0] for r in far9}
-
-        def floating(r: str) -> bool:
-            _far, primary, backup = far9[r]
-            first = [c for c in candidates9[r] if any(n['ip'] == str(primary) for n in c['nexthops'])]
-            second = [c for c in candidates9[r] if any(n['ip'] == str(backup) for n in c['nexthops'])]
-            return (bool(first and second) and first[0]['selected']
-                    and (second[0]['distance'] or 0) > (first[0]['distance'] or 0))
-
-        def tracked(r: str, config: dict) -> bool:
-            far, primary, backup = far9[r]
-            routes = config.get('static_route_details', [])
-            first = [x for x in routes if x['prefix'] == str(far) and x['nexthop'] == str(primary) and x['bfd']]
-            second = [x for x in routes if x['prefix'] == str(far) and x['nexthop'] == str(backup)]
-            return bool(first and second) and second[0]['distance'] > first[0]['distance']
-
-        sessions_up = all(peers9[r].get(str(far9[r][1]), {}).get('up') for r in far9)
-        copy_ready = all(tracked(r, parse_frr_config(running9[r])) for r in far9)
-        failover = False
-        if copy_ready:     # the later steps exist only when the first one found the routes (multi-pass)
-            for r in far9:
-                self.test(MIRROR[r], transplant_frr_config_cmd(running9[r], wait_bfd=15), step=2, timeout=40,
-                          allow_error=True)
-            self.test(MIRROR['bfd_carrier'], carrier_cut_cmd('eth1', CUT_DELAY_S, CUT_SECONDS), step=3,
-                      allow_error=True)
-            series, _ = self.test(MIRROR['bfd_r1'],
-                                  ping_series_rtt_cmd(p.lan_host(p.bfd_lan2), SERIES_COUNT, SERIES_INTERVAL,
-                                                      source=p.lan_host(p.bfd_lan1)),
-                                  step=4, timeout=40, allow_error=True)
-            lost = ping_losses(series)
-            slow = sum(1 for rtt in ping_rtts(series) if rtt >= SLOW_RTT_MS)
-            failover = lost is not None and lost <= MAX_LOST and slow >= MIN_SLOW
-        self.question_dummy(
-            section=self.section(0),
-            title=tr("Bonus: static routes tracked by BFD (site bfd)"),
-            hash="6340603aa8b017d7",
-            description=tr("""
-Section @@ref:bfd@@. The `bfd` site is the `bak` site again, with FRR on `bfd_r1` and `bfd_r2` (`bfdd` is
-running): `bfd_carrier` is the primary path (`{c}`), `bfd_b12` the slow backup (`{b}`). `bfd_r1` holds
-`{lan1}` and `bfd_r2` `{lan2}`, each on its `lo`.
-
-1. In `vtysh` on both routers: a static route to the other network through the carrier, tracked by
-   BFD, and a backup route of the same prefix through `bfd_b12` with a higher distance. Check `show bfd
-   peers` and `show ip route`. Do not add routes with `ip route`: they would hide FRR's.
-2. Ping every 0.1 s from `bfd_r1` (`ping -i 0.1 -I {lan1_host} {lan2_host}`) and cut the carrier
-   (`ip link set eth1 down` on `bfd_carrier`) for a few seconds: how many replies are lost, and what is
-   the delay of the others? Put the carrier back: the primary route returns.
-3. Save the configuration of both routers (`write memory`).
-
-The evaluation copies your configuration onto a hidden copy of the site and cuts its carrier for {cut} s
-during a ping series: at most {lost} lost replies out of {count}.
-""").format(c=p.subnet('bfd_c1'), b=p.subnet('bfd_b12'), lan1=p.bfd_lan1, lan2=p.bfd_lan2,
-            lan1_host=p.lan_host(p.bfd_lan1).ip, lan2_host=p.lan_host(p.bfd_lan2).ip, cut=CUT_SECONDS,
-            lost=MAX_LOST, count=SERIES_COUNT)
-            + instructor(tr("""
-**Solution.** On `bfd_r1` (on `bfd_r2` the same with `{lan1}`, `{r1c}` and `{r1b}`):
-
-```
-vtysh
-configure terminal
- ip route {lan2} {r2c} bfd
- ip route {lan2} {r2b} {distance}
-end
-write memory
-```
-
-With the default timers (300 ms × 3) a cut of 4 s loses 7 to 9 replies out of 90, then the backup
-answers in about 40 ms; without BFD the whole cut is lost (39 of 90). Grading: `bfd_sessions_up` (2),
-`bfd_floating_routes` (2: the primary selected, the backup at a higher distance, on both routers),
-`bfd_saved` (1: both routes in `/etc/frr/frr.conf` of both routers), `bfd_failover` (3: on the hidden
-copy, at most {lost} lost and at least {slow} replies through the backup).
-""").format(lan1=p.bfd_lan1, lan2=p.bfd_lan2, r1c=far9['bfd_r2'][1], r1b=far9['bfd_r2'][2],
-            r2c=far9['bfd_r1'][1], r2b=far9['bfd_r1'][2], distance=BFD_DISTANCE, lost=MAX_LOST, slow=MIN_SLOW)),
-        )
-        self.add_grade_element(title=no_tr("bfd_sessions_up"), max_grade=2, grade_part=bonus, bonus=True,
-                               grade=2 * int(sessions_up), description=tr("the BFD session is up on both routers"))
-        self.add_grade_element(title=no_tr("bfd_floating_routes"), max_grade=2, grade_part=bonus, bonus=True,
-                               grade=2 * int(all(floating(r) for r in far9)),
-                               description=tr("a primary route and a floating backup on both routers"))
-        self.add_grade_element(title=no_tr("bfd_saved"), max_grade=1, grade_part=bonus, bonus=True,
-                               grade=int(all(tracked(r, saved9[r]) for r in far9)),
-                               description=tr("the routes saved in /etc/frr/frr.conf"))
-        self.add_grade_element(title=no_tr("bfd_failover"), max_grade=3, grade_part=bonus, bonus=True,
-                               grade=3 * int(failover), description=tr("the backup takes over within a second"))
 
 
 _TRANSLATIONS = {}

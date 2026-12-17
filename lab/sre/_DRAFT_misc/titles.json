@@ -58,7 +58,8 @@
     "sed2.py": 3,
     "sed3.py": 3,
     "snmp.py": 84,
-    "static_routing2.py": 59,
+    "static_routing2.py": 33,
+    "static_routing3.py": 99,
     "suricata-fail2ban.py": 64,
     "tc.py": 14,
     "tcp.py": 5,
@@ -318,6 +319,9 @@
     "static_routing2.py": [
       "en"
     ],
+    "static_routing3.py": [
+      "en"
+    ],
     "suricata-fail2ban.py": [
       "fr",
       "en"
@@ -462,6 +466,9 @@
   },
   "static_routing2.py": {
     "en": "Static routing 2: prefixes, summaries, null routes, backup routes and troubleshooting"
+  },
+  "static_routing3.py": {
+    "en": "Static routing 3: FRR and vtysh (static routes, distances, recursion, ECMP, BFD, saving, troubleshooting)"
   },
   "isis-ipv6-sr-bfd.py": {
     "de": "IS-IS: IPv6-Multi-Topologie, Segment Routing und BFD",

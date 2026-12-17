@@ -15,7 +15,7 @@ sys.path.insert(0, str(Path(__file__).parent.parent / 'lib'))
 
 from static_routes import (  # noqa: E402
     DEFAULT_NETWORK, NULL_ROUTE_MESSAGES, addresses_of, carrier_cut_cmd, covered, exact_cover, file_write_cmd,
-    get_route_get, get_sysctls, interfaces_routes, longest_match, minimal_cover, null_routes, parse_route_command,
+    frr_static_routes, get_route_get, get_sysctls, interfaces_routes, longest_match, minimal_cover, null_routes, parse_route_command,
     parse_route_get, parse_sysctls, ping_losses, ping_rtts, ping_series_rtt_cmd, route_flags, route_gateways,
     route_get_cmd, route_metric, route_prefix, route_type, routes_for, routes_via, stanza_has_route,
     static_routes, sysctls_cmd,
@@ -69,6 +69,33 @@ class TestRoutes:
         assert route_gateways(route) == ["10.99.42.2"]
 
 
+class TestFrrRoutesInTheKernel:
+    """``ip -j route`` of a router whose static routes are FRR's (the probe of static_routing3, 2026-12-16, x02,
+    netdev13 1.38, FRR 10.3): null routes, a multipath route, recursive and floating routes resolved, and a
+    route added by hand that hides FRR's route of the same prefix."""
+
+    def test_the_routes_of_frr(self):
+        routes = parse_ip_routes_json(fixture("static3_iproute.json"))
+        frr = frr_static_routes(routes)
+        assert all(r["protocol"] == "static" and route_metric(r) == 20 for r in frr)
+        by_prefix = {route_prefix(r): r for r in frr}
+        assert route_type(by_prefix[IPv4Network("10.250.40.0/22")]) == "blackhole"
+        assert route_type(by_prefix[IPv4Network("10.250.45.0/24")]) == "unreachable"
+        assert sorted(route_gateways(by_prefix[IPv4Network("10.250.50.0/24")])) == ["10.250.11.2", "10.250.12.2"]
+        assert route_gateways(by_prefix[IPv4Network("10.250.201.0/24")]) == ["10.250.11.2"]   # recursive, resolved
+        assert null_routes(frr) == {IPv4Network("10.250.40.0/22"): "blackhole",
+                                    IPv4Network("10.250.44.0/24"): "blackhole",
+                                    IPv4Network("10.250.45.0/24"): "unreachable"}
+
+    def test_a_route_added_by_hand_is_not_frr(self):
+        routes = parse_ip_routes_json(fixture("static3_iproute.json"))
+        by_hand = static_routes(routes)
+        assert [(route_prefix(r), route_gateways(r)) for r in by_hand] == [(IPv4Network("10.250.202.0/24"),
+                                                                           ["10.250.12.2"])]
+        assert IPv4Network("10.250.202.0/24") not in {route_prefix(r) for r in frr_static_routes(routes)}
+        assert frr_static_routes([]) == [] and frr_static_routes(None) == []
+
+
 class TestPrefixes:
     def test_longest_match_picks_the_most_specific(self):
         table = ["0.0.0.0/0", "172.20.0.0/16", "172.20.16.0/20", "172.20.18.0/24", "172.20.18.9/32"]
@@ -112,6 +139,28 @@ class TestRouteGet:
     def test_no_route_and_placeholder(self):
         assert parse_route_get("") == {} and parse_route_get("RTNETLINK answers: No route to host") == {}
         assert parse_route_get("[]") == {}
+
+    def test_command_of_a_flow(self):
+        assert route_get_cmd("10.1.2.3", ipproto="udp", sport=1001, dport=53) == \
+            "ip -j route get 10.1.2.3 ipproto udp sport 1001 dport 53 2>/dev/null"
+        assert route_get_cmd("10.1.2.3", dport="80") == "ip -j route get 10.1.2.3 dport 80 2>/dev/null"
+        with pytest.raises(ValueError):
+            route_get_cmd("10.1.2.3", ipproto="udp; reboot")
+        with pytest.raises(ValueError):
+            route_get_cmd("10.1.2.3", sport="1; reboot")
+
+    def test_flows_of_a_multipath_route(self):
+        """Four UDP flows (sports 1001-1004, dport 53) towards a server behind an FRR multipath route with
+        ``fib_multipath_hash_policy`` 1 (the probe of static_routing3, 2026-12-16, x02): two next hops each."""
+        flows = [parse_route_get(chunk) for chunk in fixture("static3_route_get_flows.txt").split("\n\n") if chunk.strip()]
+        assert [f["gateway"] for f in flows] == ["10.250.12.2", "10.250.11.2", "10.250.12.2", "10.250.11.2"]
+
+    def test_get_route_get_of_a_flow(self):
+        grade = MagicMock()
+        grade.test.return_value = (fixture("route_get_plain.json"), 0)
+        get_route_get(grade, "r1", "10.99.53.10", ipproto="udp", sport=1001, dport=53)
+        grade.test.assert_called_once_with("r1", "ip -j route get 10.99.53.10 ipproto udp sport 1001 dport 53 "
+                                                 "2>/dev/null", step=1, allow_error=True)
 
     def test_get_route_get_uses_the_grade_test(self):
         grade = MagicMock()

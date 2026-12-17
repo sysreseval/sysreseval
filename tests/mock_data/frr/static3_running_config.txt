@@ -1,0 +1,25 @@
+Building configuration...
+
+Current configuration:
+!
+frr version 10.3
+frr defaults traditional
+hostname a_r1
+no ipv6 forwarding
+service integrated-vtysh-config
+!
+ip route 10.250.40.0/22 blackhole
+ip route 10.250.44.0/24 Null0
+ip route 10.250.45.0/24 reject
+ip route 10.250.50.0/24 10.250.11.2
+ip route 10.250.50.0/24 10.250.12.2
+ip route 10.250.60.0/24 10.250.99.9
+ip route 10.250.61.0/24 10.250.11.2 eth2
+ip route 10.250.62.0/24 10.250.11.2 255
+ip route 10.250.70.0/24 10.250.11.2
+ip route 10.250.70.0/24 10.250.12.2 180
+ip route 10.250.201.0/24 10.250.200.1
+ip route 10.250.202.0/24 10.250.11.2
+ip route 10.250.200.1/32 10.250.11.2
+!
+end

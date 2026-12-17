@@ -653,6 +653,7 @@ def _empty_interface_config() -> Dict[str, Any]:
         'addresses': [], 'pim': False, 'igmp': False, 'multicast_boundary': None,
         'addresses6': [], 'ospf6': _empty_ospf6_interface_config(),
         'isis': _empty_isis_interface_config(),
+        'description': None, 'shutdown': False,
     }
 
 
@@ -946,6 +947,7 @@ def parse_frr_config(text: str) -> Dict[str, Any]:
     Returns::
 
         {'hostname': str | None,
+         'ip_forwarding': bool,                      # False after ``no ip forwarding`` (zebra)
          'static_routes': [(prefix, nexthop)],       # nexthop may be 'blackhole' / 'Null0'
          'static_route_details': [{'prefix', 'nexthop', 'interface', 'distance' (1 without one), 'tag',
                                    'bfd': bool, 'bfd_profile', 'bfd_multihop': bool}],   # see parse_static_route
@@ -962,7 +964,8 @@ def parse_frr_config(text: str) -> Dict[str, Any]:
                                'authentication' ('message-digest' | 'simple' | 'null' | 'key-chain'),
                                'message_digest_keys': {id: key}, 'authentication_key',
                                'area', 'bandwidth', 'passive' (True/False/None), 'network_type',
-                               'addresses': ['10.0.0.1/32', ...]}},
+                               'addresses': ['10.0.0.1/32', ...],
+                               'description': str | None, 'shutdown': bool}},
          'router_bgp': {'present': bool, 'as': int | None, 'router_id': str | None,
                         'ebgp_requires_policy': bool, 'network_import_check': bool,
                         'default_ipv4_unicast': bool, 'bestpath': ['compare-routerid', ...],
@@ -1054,6 +1057,7 @@ def parse_frr_config(text: str) -> Dict[str, Any]:
     """
     cfg: Dict[str, Any] = {
         'hostname': None,
+        'ip_forwarding': True,
         'static_routes': [],
         'static_route_details': [],
         'router_ospf': {
@@ -1201,6 +1205,10 @@ def parse_frr_config(text: str) -> Dict[str, Any]:
             section, iface, rm_entry = None, None, None
             if words[0] == 'hostname' and len(words) >= 2:
                 cfg['hostname'] = words[1]
+            elif words[:3] == ['no', 'ip', 'forwarding']:
+                cfg['ip_forwarding'] = False
+            elif words[:2] == ['ip', 'forwarding']:
+                cfg['ip_forwarding'] = True
             elif words[0] == 'access-list' and len(words) >= 4:
                 # access-list NAME [seq N] permit|deny PREFIX [exact-match]
                 seq, rest = seq_of(words[2:])
@@ -1264,6 +1272,10 @@ def parse_frr_config(text: str) -> Dict[str, Any]:
                 iface['bandwidth'] = int(words[1])
             elif words[:2] == ['ip', 'address'] and len(words) >= 3:
                 iface['addresses'].append(words[2])
+            elif words[0] == 'description' and len(words) >= 2:
+                iface['description'] = " ".join(words[1:])
+            elif words == ['shutdown']:
+                iface['shutdown'] = True
             elif words == ['ip', 'pim']:
                 iface['pim'] = True
             elif words == ['ip', 'igmp']:
@@ -2991,11 +3003,29 @@ def get_frr_routes(grade: Grade0, machine_name: str, vrf: str = None, step: int 
     return parse_frr_routes(_vtysh_json(grade, machine_name, command, step, allow_error))
 
 
-def parse_frr_route_candidates(data: Any) -> Dict[str, List[Dict[str, Any]]]:
+def _route_nexthop_details(n: Dict[str, Any]) -> Dict[str, Any]:
+    """:func:`_route_nexthop` and what a static route needs besides: ``recursive`` (a next hop that is not
+    on a link, resolved through another route), ``resolver`` (the next hop of a link that resolves it),
+    ``blackhole`` / ``reject`` (a null route: FRR prints ``unreachable (blackhole)`` / ``unreachable (ICMP
+    unreachable)``)."""
+    return {**_route_nexthop(n), 'recursive': bool(n.get('recursive')), 'resolver': bool(n.get('resolver')),
+            'blackhole': bool(n.get('blackhole')), 'reject': bool(n.get('reject'))}
+
+
+def parse_frr_route_candidates(data: Any, details: bool = False) -> Dict[str, List[Dict[str, Any]]]:
     """``show ip route [PREFIX] json`` → ``{prefix: [{'protocol', 'distance', 'metric', 'selected',
     'installed', 'nexthops': [{'ip', 'interface', 'labels', 'active', 'fib'}]}]}``: every route zebra keeps
     for a prefix, in its order, not only the selected one (:func:`parse_frr_routes`): a floating static
-    route waits there at its distance (FRR 10.3: ``"distance":200`` without ``"selected"``)."""
+    route waits there at its distance (FRR 10.3: ``"distance":200`` without ``"selected"``).
+
+    With *details* each next hop also has ``recursive``, ``resolver``, ``blackhole`` and ``reject`` (see
+    :func:`_route_nexthop_details`), and each route ``null``: ``'blackhole'`` / ``'reject'`` for a null
+    route, else ``None``.  FRR 10.3 (2026-12-16): a recursive route lists its configured next hop
+    (``"recursive":true``, no interface, no ``fib``) then the next hop of the link that resolves it
+    (``"resolver":true``, ``"fib":true``); a route of a kernel route's prefix waits unselected behind it
+    (``"protocol":"kernel"``, distance 0); a route bound to the wrong interface or at distance 255 is listed
+    without ``selected``; a route whose next hop resolves nowhere is not listed at all."""
+    nexthop = _route_nexthop_details if details else _route_nexthop
     result: Dict[str, List[Dict[str, Any]]] = {}
     for prefix, routes in (data or {}).items() if isinstance(data, dict) else []:
         if not isinstance(routes, list):
@@ -3003,21 +3033,60 @@ def parse_frr_route_candidates(data: Any) -> Dict[str, List[Dict[str, Any]]]:
         for r in routes:
             if not isinstance(r, dict):
                 continue
-            result.setdefault(prefix, []).append({
+            entry = {
                 'protocol': r.get('protocol'), 'distance': _int_or_none(r.get('distance')),
                 'metric': _int_or_none(r.get('metric')), 'selected': bool(r.get('selected')),
                 'installed': bool(r.get('installed')),
-                'nexthops': [_route_nexthop(n) for n in r.get('nexthops', []) if isinstance(n, dict)],
-            })
+                'nexthops': [nexthop(n) for n in r.get('nexthops', []) if isinstance(n, dict)],
+            }
+            if details:
+                entry['null'] = next((kind for kind in ('blackhole', 'reject')
+                                      if any(n[kind] for n in entry['nexthops'])), None)
+            result.setdefault(prefix, []).append(entry)
     return result
 
 
 def get_frr_route_candidates(grade: Grade0, machine_name: str, prefix=None, step: int = 1,
-                             allow_error: bool = True) -> Dict[str, List[Dict[str, Any]]]:
+                             allow_error: bool = True, details: bool = False) -> Dict[str, List[Dict[str, Any]]]:
     """Every route of zebra's IPv4 RIB of *machine_name*, of *prefix* only when it is given (see
     :func:`parse_frr_route_candidates`)."""
     command = f"show ip route {IPv4Network(str(prefix), strict=False)}" if prefix is not None else "show ip route"
-    return parse_frr_route_candidates(_vtysh_json(grade, machine_name, command, step, allow_error))
+    return parse_frr_route_candidates(_vtysh_json(grade, machine_name, command, step, allow_error), details=details)
+
+
+def parse_nht(data: Any, vrf: str = 'default') -> Dict[str, Dict[str, Any]]:
+    """``show ip nht json`` (zebra's next-hop tracking) → ``{address: {'resolved': bool, 'protocol': str |
+    None, 'prefix': str | None, 'nexthops': [{'ip', 'interface'}], 'clients': [protocol]}}`` of the VRF *vrf*:
+    each address a daemon asked zebra to follow (a static route's next hop), the route that resolves it
+    (``protocol`` ``connected`` / ``static`` …, its ``prefix``) and the next hops of that route (``ip`` None
+    for a connected network).  FRR 10.3 (2026-12-16): an address that resolves nowhere has ``"nexthops":[]``
+    and no ``resolvedProtocol`` (its ``"unresolved"`` key is false all the same: not read)."""
+    family = ((data or {}).get(vrf) or {}).get('ipv4') if isinstance(data, dict) else None
+    result: Dict[str, Dict[str, Any]] = {}
+    for address, entry in (family or {}).items():
+        if not isinstance(entry, dict):
+            continue
+        nexthops = [{'ip': n.get('ip'), 'interface': n.get('interfaceName')}
+                    for n in entry.get('nexthops', []) or [] if isinstance(n, dict)]
+        result[address] = {
+            'resolved': bool(nexthops) and entry.get('resolvedProtocol') is not None,
+            'protocol': entry.get('resolvedProtocol'), 'prefix': entry.get('prefix'), 'nexthops': nexthops,
+            'clients': [str(c.get('protocol')) for c in entry.get('clientList', []) or [] if isinstance(c, dict)],
+        }
+    return result
+
+
+def nht_resolve_via_default(data: Any, vrf: str = 'default') -> Optional[bool]:
+    """``resolveViaDefault`` of ``show ip nht json``: whether a next hop may resolve through the default route
+    (on with ``frr defaults traditional``, FRR 10.3); ``None`` when the output does not say."""
+    family = ((data or {}).get(vrf) or {}).get('ipv4') if isinstance(data, dict) else None
+    value = (family or {}).get('resolveViaDefault')
+    return None if value is None else bool(value)
+
+
+def get_nht(grade: Grade0, machine_name: str, step: int = 1, allow_error: bool = True) -> Dict[str, Dict[str, Any]]:
+    """The next hops zebra tracks on *machine_name* (see :func:`parse_nht`)."""
+    return parse_nht(_vtysh_json(grade, machine_name, "show ip nht", step, allow_error))
 
 
 _RUNNING_CONFIG_HEADER = ('Building configuration...', 'Current configuration:')

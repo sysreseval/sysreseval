@@ -1,14 +1,12 @@
 """Offline tests of the second static routing lab (lab/sre/_DRAFT_misc/static_routing2.py): the draws and the
-address plan, the topology with the hidden copy of the bonus site, what `initial` gives (the seven faults of
-part 8, the summary of part 3, ifupdown on the routers of part 7, FRR on the bonus routers and their copies),
-the solve states (each touches its site only), the multi-pass grading contract with synthetic outputs
-(nothing done: 0 + 0, everything: 100 + 8, each part alone, each part missing, some wrong solutions), the
-gate of the hidden copy and the thresholds of its ping series, the questions and their fixed hashes, and a
-course that holds no value of the instance.
+address plan, the topology, what `initial` gives (the seven faults of part 8, the summary of part 3, ifupdown on
+the routers of part 7), the solve states (each touches its site only), the multi-pass grading contract with
+synthetic outputs (nothing done: 0, everything: 100, each part alone, each part missing, some wrong solutions),
+the questions and their fixed hashes, and a course that holds no value of the instance.  The lab had a ninth
+site until 2026-12-16, the BFD bonus with FRR, now part 6 of static_routing3.py.
 
-No Docker: a model of the nine sites answers every command the grading registers, from one flag per site
-(done or not).  The shapes of its outputs are those captured live on 2026-12-12 (tests/mock_data/static_routes,
-tests/mock_data/frr/*static*).
+No Docker: a model of the eight sites answers every command the grading registers, from one flag per site
+(done or not).  The shapes of its outputs are those captured live on 2026-12-12 (tests/mock_data/static_routes).
 """
 import datetime
 import importlib.util
@@ -26,14 +24,13 @@ from SRE.informations import resolve_informations
 _REPO = Path(__file__).resolve().parents[2]          # tests/lab/<this file>
 sys.path.insert(0, str(_REPO / 'lib'))
 
-from frr import parse_frr_config  # noqa: E402
 from policy_routing import ROUTE_TABLES_CMD  # noqa: E402
 from static_routes import INTERFACES_FILES_CMD, SYSCTL_FILES_CMD, minimal_cover  # noqa: E402
 
 _LAB_PATH = _REPO / 'lab' / 'sre' / '_DRAFT_misc' / 'static_routing2.py'
-SITES = ('lpm', 'sum', 'null', 'p2p', 'lan', 'src', 'bak', 'fix', 'bfd')
+SITES = ('lpm', 'sum', 'null', 'p2p', 'lan', 'src', 'bak', 'fix')
 POINTS = {'part1': 10, 'part2': 10, 'part3': 12, 'part4': 10, 'part5': 14, 'part6': 10, 'part7': 14, 'part8': 20}
-PART_OF = {site: (f"part{n}" if site != 'bfd' else 'bonus_bfd') for n, site in enumerate(SITES, start=1)}
+PART_OF = {site: f"part{n}" for n, site in enumerate(SITES, start=1)}
 
 
 @pytest.fixture(scope='module')
@@ -77,7 +74,7 @@ def _files(ops, machine, step=1):
 
 
 # ---------------------------------------------------------------------------
-# a model of the nine sites
+# a model of the eight sites
 # ---------------------------------------------------------------------------
 
 
@@ -123,19 +120,11 @@ def _ping(dest, ok=True, error=None, source=None):
     return "\n".join(lines + ["", f"--- {_a(dest)} ping statistics ---", summary, ""])
 
 
-def _series(lost, slow, count=90):
-    lines = [f"64 bytes from 10.0.0.1: icmp_seq={i} ttl=64 time={25.0 if i < slow else 0.5} ms"
-             for i in range(count - lost)]
-    return "\n".join(lines + [f"{count} packets transmitted, {count - lost} received, time 9000ms"])
-
-
 class Model:
     """Answers every command of the grading for a project where the sites of *done* are solved."""
 
-    def __init__(self, lab, data, done, series=(8, 30), running=None):
+    def __init__(self, lab, data, done):
         self.lab, self.p, self.done = lab, lab.Plan(data), set(done)
-        self.series = series
-        self.running = running
         self.answers = {}
         self._build()
 
@@ -238,23 +227,6 @@ class Model:
         for src in ('fix_h1', 'fix_h2', 'fix_h3'):
             for dest in (h1, h2, h3):
                 pings[(src, str(dest))] = done
-        # bonus
-        done = self.ok('bfd')
-        self.frr = {}
-        for r, other, lan, c_net in (('bfd_r1', 'bfd_r2', p.bfd_lan2, 'bfd_c2'), ('bfd_r2', 'bfd_r1', p.bfd_lan1,
-                                                                                  'bfd_c1')):
-            primary, backup = ip(other, c_net).ip, ip(other, 'bfd_b12').ip
-            config = (f"frr version 10.3\nhostname {r}\n!\nip route {lan} {primary} bfd\nip route {lan} {backup} 200\n"
-                      f"!\nend\n") if done else f"frr version 10.3\nhostname {r}\n!\nend\n"
-            peers = json.dumps([{"peer": str(primary), "status": "up", "receive-interval": 300}]) if done else "[]"
-            candidates = json.dumps({str(lan): [
-                {"prefix": str(lan), "protocol": "static", "distance": 1, "selected": True, "installed": True,
-                 "nexthops": [{"ip": str(primary), "interfaceName": "eth0", "active": True, "fib": True}]},
-                {"prefix": str(lan), "protocol": "static", "distance": 200,
-                 "nexthops": [{"ip": str(backup), "interfaceName": "eth1", "active": True, "fib": True}]}]}) \
-                if done else "{}"
-            self.frr[r] = {'running': "Building configuration...\n\nCurrent configuration:\n!\n" + config,
-                           'conf': config, 'peers': peers, 'candidates': candidates}
         self.tables, self.gets, self.pings, self.addrs, self.sysctls, self.files = (tables, gets, pings, addrs,
                                                                                    sysctls, files)
 
@@ -288,28 +260,12 @@ class Model:
         if command.startswith("curl "):
             assert machine == 'src_r1'
             return self.echo, 0
-        if machine in self.frr:
-            frr = self.frr[machine]
-            if command == 'vtysh -c "show running-config"':
-                return (self.running or {}).get(machine, frr['running']), 0
-            if command == "cat /etc/frr/frr.conf":
-                return frr['conf'], 0
-            if command == 'vtysh -c "show bfd peers json"':
-                return frr['peers'], 0
-            if command.startswith('vtysh -c "show ip route ') and command.endswith(' json"'):
-                return frr['candidates'], 0
-        if machine.endswith('_h'):
-            if command.startswith("printf %s ") or command.startswith("setsid -f "):
-                return "", 0
-            if command.startswith("ping -n -c 90 "):
-                lost, slow = self.series
-                return _series(lost, slow), 0
         raise AssertionError(f"command not modelled: {machine}: {command}")
 
 
-def _simulate(lab, data, done, **model_options):
+def _simulate(lab, data, done):
     """Multi-pass grade() like run_tests(), the commands answered by the model: returns the grade."""
-    model = Model(lab, data, done, **model_options)
+    model = Model(lab, data, done)
     ns = lab.NetScheme(data=data, running_lab_name=_running_name())
     grade = lab.Grade(net_scheme=ns)
     while grade.step <= grade.max_step:
@@ -350,7 +306,7 @@ def test_draws_and_plan(lab):
         d = lab.Data.generate()
         p = lab.Plan(d)
         blocks = [p.block(site) for site in lab.SITES]
-        assert len(set(blocks)) == 9 and all(b.subnet_of(IPv4Network("10.0.0.0/8")) for b in blocks)
+        assert len(set(blocks)) == 8 and all(b.subnet_of(IPv4Network("10.0.0.0/8")) for b in blocks)
         # part 1: lpm_new, lpm_far and the other address are distinct networks of the /16
         assert p.lpm_new.subnet_of(p.block('lpm')) and p.lpm_other.ip in p.block('lpm')
         assert len({p.lpm_new, p.subnet('lpm_far'), p.subnet('lpm_la'), p.subnet('lpm_lb'),
@@ -376,18 +332,14 @@ def test_data_round_trip(lab, data):
     assert lab.Plan(again).sum_summaries == lab.Plan(data).sum_summaries and again.bogon == data.bogon
 
 
-def test_topology_and_hidden_copy(lab, data, tmp_pub_dir):
+def test_topology(lab, data, tmp_pub_dir):
     ns = lab.NetScheme(data=data, running_lab_name=_running_name())
     machines = set(ns.get_machine_names())
-    hidden = {m for m, spec in lab._MACHINE_SPECS.items() if spec.get('hidden')}
-    assert hidden == {'bfd_r1_h', 'bfd_r2_h', 'bfd_carrier_h'} and len(machines) == 36 + 3
-    assert all(lab._MACHINE_SPECS[m]['allow_connection'] is False for m in hidden)
-    # the copy has the same interface numbers on networks of its own
-    for net in ('bfd_c1', 'bfd_c2', 'bfd_b12'):
-        assert lab._TOPOLOGY[f"{net}_h"] == {f"{m}_h": i for m, i in lab._TOPOLOGY[net].items()}
-    assert lab._MACHINE_SPECS['bfd_r1']['image'].split('/')[-1].startswith('netdev13')
+    assert not any(spec.get('hidden') for spec in lab._MACHINE_SPECS.values()) and len(machines) == 33
+    assert not any('image' in spec for spec in lab._MACHINE_SPECS.values())      # base13 everywhere: no FRR
+    assert not any(lab.site_of(net) == 'bfd' for net in lab._TOPOLOGY)
     assert lab._MACHINE_SPECS['lan_dev']['allow_connection'] is False
-    assert ns.get_weight() == 59
+    assert ns.get_weight() == 33
 
 
 # ---------------------------------------------------------------------------
@@ -419,20 +371,14 @@ def test_initial(lab, data, tmp_pub_dir):
     assert f"ip route add {p.fix_lan3_low} via {ip('fix_r3', 'fix_l23').ip}" in fix['fix_r2']
     assert f"ip addr add {p.fix_h2_wrong} dev eth0" in fix['fix_h2']
     assert not any(str(p.subnet('fix_lan1')) in c for c in fix['fix_r3'])
-    # FRR on the bonus routers and on their copies, integrated configuration
-    for m in ('bfd_r1', 'bfd_r2', 'bfd_r1_h', 'bfd_r2_h'):
-        files = _files(ops, m)
-        assert "bfdd=yes" in files['/etc/frr/daemons'] and files['/etc/frr/vtysh.conf'] == lab.FRR_VTYSH_CONF
-        assert "systemctl start frr" in _cmds(ops, m, step=2)
-    assert f"ip addr add {ip('bfd_r1', 'bfd_c1')} dev eth0" in _cmds(ops, 'bfd_r1_h')
-    assert "ip link set eth0 master br0" in " ".join(_cmds(ops, 'bfd_carrier_h'))
+    # nothing of FRR is left
+    assert not any("frr" in c for (_step, _m), op_list in ops.items() for c in op_list if isinstance(c, str))
 
 
 @pytest.mark.parametrize('n, site', list(enumerate(SITES, start=1)))
 def test_each_solve_state_touches_its_site_only(lab, data, tmp_pub_dir, n, site):
     ns = lab.NetScheme(data=data, running_lab_name=_running_name())
-    state = 'solve_bonus_bfd' if site == 'bfd' else f'solve_part{n}'
-    ops = _state_ops(ns, state)
+    ops = _state_ops(ns, f'solve_part{n}')
     assert ops and {lab.site_of(m) for _step, m in ops} == {site}
     assert set(_state_ops(ns, 'final')) >= set(ops)
 
@@ -449,38 +395,17 @@ def test_untouched_is_zero(lab, data, tmp_pub_dir):
 
 def test_everything_gives_the_maximum(lab, data, tmp_pub_dir):
     grade = _simulate(lab, data, set(SITES))
-    assert _totals(grade) == (100, 8) and _lost(grade) == {}
-    assert {k: v for k, v in _parts(grade).items() if k != 'bonus_bfd'} == POINTS
+    assert _totals(grade) == (100, 0) and _lost(grade) == {}
+    assert _parts(grade) == POINTS
 
 
 @pytest.mark.parametrize('site', SITES)
 def test_each_part_alone_and_missing(lab, data, tmp_pub_dir, site):
     alone = _parts(_simulate(lab, data, {site}))
-    expected = POINTS.get(PART_OF[site], 8)
+    expected = POINTS[PART_OF[site]]
     assert alone[PART_OF[site]] == expected and sum(alone.values()) == expected
     missing = _simulate(lab, data, set(SITES) - {site})
-    assert sum(_parts(missing).values()) == 108 - expected and _parts(missing)[PART_OF[site]] == 0
-
-
-def test_the_copy_of_the_bonus_runs_only_with_tracked_routes(lab, data, tmp_pub_dir):
-    grade = _simulate(lab, data, set())
-    assert max(step for _m, step in grade.get_tests()) == 1
-    grade = _simulate(lab, data, {'bfd'})
-    steps = {(m, step) for m, step in grade.get_tests()}
-    assert {('bfd_r1_h', 2), ('bfd_r2_h', 2), ('bfd_carrier_h', 3), ('bfd_r1_h', 4)} <= steps
-    cut = [c for (c, _t) in grade.get_tests()[('bfd_carrier_h', 3)]]
-    assert cut == ["setsid -f sh -c 'sleep 2; ip link set eth1 down; sleep 4; ip link set eth1 up' >/dev/null 2>&1"]
-    transplant = [c for (c, _t) in grade.get_tests()[('bfd_r1_h', 2)]][0]
-    assert transplant.startswith("printf %s ") and "systemctl restart frr" in transplant
-
-
-@pytest.mark.parametrize('series, points', [((8, 30), 3), ((3, 35), 3), ((39, 0), 0), ((0, 0), 0), ((16, 30), 0),
-                                            ((15, 15), 3), ((10, 14), 0)])
-def test_failover_thresholds(lab, data, tmp_pub_dir, series, points):
-    """Measured on x01 / x02: 39 of 90 lost without BFD, 7-9 with the default timers, 3 at 100 ms x 3; a run
-    without any slow reply means the cut did not happen (or no backup): no point."""
-    grade = _simulate(lab, data, {'bfd'}, series=series)
-    assert {str(e.title): e.grade for e in grade.get_grade_list()}['bfd_failover'] == points
+    assert sum(_parts(missing).values()) == 100 - expected and _parts(missing)[PART_OF[site]] == 0
 
 
 def test_wrong_solutions(lab, data, tmp_pub_dir):
@@ -502,11 +427,6 @@ def test_wrong_solutions(lab, data, tmp_pub_dir):
                 for key in list(cmds):
                     cmds[key] = model(machine, key[0], step)
     assert _lost(grade)['sum_exact_summaries'] == 4 and _parts(grade)['part2'] == 6
-    # the bonus: routes without bfd keep the copy idle
-    running = {r: f"frr version 10.3\nhostname {r}\n!\nip route {p.bfd_lan2} {ip('bfd_r2', 'bfd_c2').ip}\n!\nend\n"
-               for r in ('bfd_r1', 'bfd_r2')}
-    grade = _simulate(lab, data, {'bfd'}, running=running)
-    assert max(step for _m, step in grade.get_tests()) == 1 and _lost(grade).get('bfd_failover') == 3
 
 
 # ---------------------------------------------------------------------------
@@ -517,7 +437,7 @@ def test_wrong_solutions(lab, data, tmp_pub_dir):
 def test_questions_have_fixed_unique_hashes_and_no_form(lab, data, tmp_pub_dir):
     source = _LAB_PATH.read_text()
     hashes = re.findall(r'hash="([0-9a-f]{16})"', source)
-    assert len(hashes) == 10 == len(set(hashes))
+    assert len(hashes) == 9 == len(set(hashes))
     assert "question_form(" not in source and "question_text(" not in source
     grade = _simulate(lab, data, set())
     assert grade.get_cheat_answers('final') in (None, {})
@@ -544,13 +464,15 @@ def test_course_holds_no_value_of_the_instance(lab, tmp_pub_dir):
 # ---------------------------------------------------------------------------
 
 _MOCK = _REPO / 'tests' / 'mock_data' / 'static_routing2'
-RUNS = ['untouched', 'final'] + [f'solve_part{n}' for n in range(1, 9)] + ['solve_bonus_bfd']
+RUNS = ['untouched', 'final'] + [f'solve_part{n}' for n in range(1, 9)]
 
 
 class TestReplay:
     """What the grader read on x02 (2026-12-12, Kathara / Docker, base13 / netdev13 1.38, live_review.py):
     tests/mock_data/static_routing2/<run>.json = {"data": the project's data_json, "outputs": {"<machine> <step>":
-    {"<command>": [stdout, exit code]}}, "answers", "total": [points, bonus]}, one fresh project per run."""
+    {"<command>": [stdout, exit code]}}, "answers", "total": [points, bonus]}, one fresh project per run.  They
+    were recorded with the BFD bonus (8 points, removed on 2026-12-16): the outputs of its machines are no longer
+    read, and the replays compare the points of the eight parts with the recorded ones."""
 
     @staticmethod
     def _grade(lab, run):
@@ -577,12 +499,11 @@ class TestReplay:
 
     def test_final(self, lab, tmp_pub_dir):
         grade, captured = self._grade(lab, 'final')
-        assert not _lost(grade) and _totals(grade) == (100, 8) == tuple(captured['total'])
+        assert not _lost(grade) and _totals(grade) == (100, 0) and captured['total'][0] == 100
 
     @pytest.mark.parametrize('n, site', list(enumerate(SITES, start=1)))
     def test_solve_state(self, lab, tmp_pub_dir, n, site):
-        run = 'solve_bonus_bfd' if site == 'bfd' else f'solve_part{n}'
-        grade, captured = self._grade(lab, run)
-        expected = POINTS.get(PART_OF[site], 8)
+        grade, captured = self._grade(lab, f'solve_part{n}')
+        expected = POINTS[PART_OF[site]]
         assert {k: v for k, v in _parts(grade).items() if v} == {PART_OF[site]: expected}
-        assert sum(_totals(grade)) == sum(captured['total'])
+        assert _totals(grade) == (captured['total'][0], 0)

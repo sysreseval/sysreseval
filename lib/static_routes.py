@@ -1,5 +1,5 @@
-"""Static routing helpers of the second static routing lab (``lab/sre/_DRAFT_misc/static_routing2.py``):
-what ``policy_routing``, ``arp``, ``traceroute``, ``net_config`` and ``ping`` do not read yet.
+"""Static routing helpers of the second and third static routing labs (``lab/sre/_DRAFT_misc/static_routing2.py``,
+``static_routing3.py``): what ``policy_routing``, ``arp``, ``traceroute``, ``net_config`` and ``ping`` do not read yet.
 
 * **Routes**: the prefix of a route of ``ip -j route`` (``route_prefix``: ``default`` and a host route
   printed without ``/32``), its type and metric, the routes of a prefix or through a gateway, the null
@@ -8,7 +8,10 @@ what ``policy_routing``, ``arp``, ``traceroute``, ``net_config`` and ``ping`` do
 * **Prefix arithmetic**: ``longest_match``, ``minimal_cover`` (the fewest prefixes that hold exactly a set
   of networks), ``exact_cover``.
 * **One lookup**: ``route_get_cmd`` / ``parse_route_get`` / ``get_route_get`` (``ip -j route get``, with
-  the ``cache`` flags: ``redirected`` after an accepted ICMP redirect).
+  the ``cache`` flags: ``redirected`` after an accepted ICMP redirect; for one flow with ``ipproto`` /
+  ``sport`` / ``dport``: the next hop a multipath route gives it).
+* **FRR's routes in the kernel**: ``frr_static_routes`` (``proto static``, what staticd installed through
+  zebra, null routes included).
 * **The routes of ``/etc/network/interfaces``**: ``interfaces_routes`` reads the ``up`` / ``post-up``
   ``ip route add`` lines of each stanza with their metric (``net_config`` keeps prefix and gateway only).
 * **Sysctls**: ``get_sysctls`` reads several values in one command; ``sysctl_files_values`` the
@@ -101,6 +104,14 @@ def static_routes(routes: Iterable[dict]) -> List[dict]:
             and r.get("protocol", "boot") == "boot"]
 
 
+def frr_static_routes(routes: Iterable[dict]) -> List[dict]:
+    """The routes FRR's staticd installed through zebra (``proto static``, metric 20, a ``nhid``): its unicast
+    routes, multipath ones included, and its null routes (``blackhole`` for ``blackhole`` / ``Null0``,
+    ``unreachable`` for ``reject``).  A route added with ``ip route add`` has no ``protocol`` key (``proto
+    boot``): :func:`static_routes`."""
+    return [r for r in routes or [] if r.get("protocol") == "static" and route_prefix(r) is not None]
+
+
 def null_routes(routes: Iterable[dict]) -> Dict[IPv4Network, str]:
     """``{prefix: type}`` of the ``blackhole`` / ``unreachable`` / ``prohibit`` routes."""
     result = {}
@@ -154,13 +165,25 @@ def covered(prefixes: Iterable, address) -> bool:
 # ---------------------------------------------------------------------------
 
 
-def route_get_cmd(dest, source=None) -> str:
-    """``ip -j route get <dest> [from <source>]`` (the errors silenced: an unreachable destination
-    prints nothing on stdout)."""
+_IPPROTOS = ("tcp", "udp", "icmp")
+
+
+def route_get_cmd(dest, source=None, ipproto: str = None, sport: int = None, dport: int = None) -> str:
+    """``ip -j route get <dest> [from <source>] [ipproto P] [sport N] [dport N]`` (the errors silenced: an
+    unreachable destination prints nothing on stdout).  With a flow (*ipproto* and ports), the next hop a
+    multipath route gives that flow: the same for every flow while ``net.ipv4.fib_multipath_hash_policy`` is
+    0 (addresses only), spread over the next hops with 1 (ports too; measured 2026-12-16)."""
     dest = str(ip_address(str(dest).split("/")[0]))
     command = f"ip -j route get {dest}"
     if source is not None:
         command += f" from {ip_address(str(source).split('/')[0])}"
+    if ipproto is not None:
+        if ipproto not in _IPPROTOS:
+            raise ValueError(f"bad ipproto: {ipproto!r}")
+        command += f" ipproto {ipproto}"
+    for word, port in (("sport", sport), ("dport", dport)):
+        if port is not None:
+            command += f" {word} {int(port)}"
     return command + " 2>/dev/null"
 
 
@@ -183,9 +206,12 @@ def parse_route_get(text: str) -> Dict[str, Any]:
             "redirected": "redirected" in cache}
 
 
-def get_route_get(grade: Grade0, machine_name: str, dest, source=None, step: int = 1) -> Dict[str, Any]:
-    """The route *machine_name* chooses for *dest* (see :func:`parse_route_get`)."""
-    text, code = grade.test(machine_name, route_get_cmd(dest, source), step=step, allow_error=True)
+def get_route_get(grade: Grade0, machine_name: str, dest, source=None, step: int = 1, ipproto: str = None,
+                  sport: int = None, dport: int = None) -> Dict[str, Any]:
+    """The route *machine_name* chooses for *dest*, for one flow when *ipproto* / *sport* / *dport* are given
+    (see :func:`parse_route_get`, :func:`route_get_cmd`)."""
+    text, code = grade.test(machine_name, route_get_cmd(dest, source, ipproto, sport, dport), step=step,
+                            allow_error=True)
     return parse_route_get(text) if code == 0 else {}
 
 

@@ -1,0 +1,17 @@
+VRF default:
+ Resolve via default: on
+10.250.11.2
+ resolved via connected, prefix 10.250.11.0/24
+ is directly connected, eth1 (vrf default), weight 1
+ Client list: static(fd 18)
+10.250.12.2
+ resolved via connected, prefix 10.250.12.0/24
+ is directly connected, eth2 (vrf default), weight 1
+ Client list: static(fd 18)
+10.250.99.9
+ unresolved
+ Client list: static(fd 18)
+10.250.200.1
+ resolved via static, prefix 10.250.200.1/32
+ via 10.250.11.2, eth1 (vrf default), weight 1
+ Client list: static(fd 18)
