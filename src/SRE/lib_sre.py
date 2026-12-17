@@ -1852,6 +1852,8 @@ class Grade0:
         # the container engine of the evaluated project, for the archive: set by an evaluation,
         # copied from the archive by a re-evaluation (None: an archive that did not record it)
         self._container_engine = None
+        # the files saved in the archive being graded again ({name: bytes}); None in an evaluation
+        self._archived_files = None
         self._default_language = 'en'
         self.auto_eval_count = 0
         self._exam_json = None
@@ -1967,6 +1969,17 @@ class Grade0:
 
     def get_running_lab_name(self):
         return self.net_scheme.running_lab_name
+
+    def archived_file(self, filename):
+        """The bytes of *filename* as saved in the archive being graded again (``sre re-eval``,
+        ``sre check-eval``); ``None`` in an evaluation, or when the archive does not hold it.
+
+        An archive names its files by their base name (``files_to_save_in_archives``), so only
+        the last component of *filename* counts.
+        """
+        if self._archived_files is None:
+            return None
+        return self._archived_files.get(Path(filename).name)
 
     def increment_section_counter(self, level: int):
         if len(self._section_counter) < level + 1:
@@ -2762,7 +2775,10 @@ class Grade0:
 
     def save_tests_on_file(self, filename: str):
         files_content = {}
-        if self.files_to_save_in_archives:
+        if self._archived_files is not None:
+            # graded again: the files of the evaluation, not those its project may still have
+            files_content = dict(self._archived_files)
+        elif self.files_to_save_in_archives:
             fdir = Path(params.files_dir(self.get_running_lab_name()))
             if fdir.is_dir():
                 for pattern in self.files_to_save_in_archives:

@@ -311,6 +311,9 @@ Le plus simple, quand un serveur `ssh` est accessible sur la machine virtuelle, 
             step=2,
         )
         self.data.pcap = pcap_example
+        # The grading reads this capture: a copy among the files of the project goes into every
+        # archive (files_to_save_in_archives), so that sre re-eval finds it.  Complete after step 3.
+        self.cp_to_host("h2", self.data.pcap_file, self.data.pcap_file.split("/")[-1], step=4)
 
         self.data.wireshark_data.update(
             setup_tcp_client_server(
@@ -469,6 +472,7 @@ ci-dessous sont tirées du fichier (trame choisie au démarrage, relue à chaque
         q_capture = self.question_form(
             section=self.section(1),
             title=tr("Eléments d'une trame"),
+            hash="46c6f918d90a6a4c",
             description=tr("On considère la trame numéro {_arg0} du fichier`{_arg1}/{_arg2}`.\nEntrez les éléments suivants :\n\nadresse IP de la machine source : @@{{ip_src:[0-9]+\\.[0-9]+\\.[0-9]+\\.[0-9]+}}@@adresse IP de la machine destinataire : @@{{ip_dest:[0-9]+\\.[0-9]+\\.[0-9]+\\.[0-9]+}}@@port source : @@{{port_src:[0-9]+}}@@port destinataire : @@{{port_dest:[0-9]+}}@@taille en octets de la fenêtre de réception: @@{{rcpt:[0-9]+}}@@numéro de séquence (absolu) : @@{{seq:[0-9]+}}@@numéro d'acquittement (absolu) : @@{{ack:[0-9]+}}@@").format(_arg0=pcap.packet_src_to_dst, _arg1=self.net_scheme.get_shared_dir(), _arg2=self.get_data().pcap_file.split('/')[-1])
             + instructor(tr("""
 **Solution.** Sélectionner la trame {frame} (filtre `frame.number == {frame}`) et lire les sections
@@ -655,6 +659,7 @@ le même réseau : la valeur initiale de Linux, 64, n'a été décrémentée par
         q_handshake = self.question_form(
             section=self.section(1),
             title=tr("Établissement et fermeture de la connexion TCP"),
+            hash="d35f1e30d92e80fe",
             description=(
                 tr('Toujours sur le fichier `{_arg0}/{pcap_filename}`.\n\nIdentifiez les trames clés du *3-way handshake* et de la fermeture.\n\nAstuce : utilisez le filtre `tcp.flags.syn == 1` ou `tcp.flags.fin == 1`.\n\nnuméro de trame du `SYN` initial (SYN seul, sans ACK) : @@{{syn:[0-9]+}}@@numéro de trame du `SYN/ACK` : @@{{synack:[0-9]+}}@@numéro de la première trame portant le drapeau `FIN` : @@{{fin:[0-9]+}}@@').format(_arg0=self.net_scheme.get_shared_dir(), pcap_filename=pcap_filename)
                 + instructor(tr("""

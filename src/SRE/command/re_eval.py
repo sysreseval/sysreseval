@@ -126,9 +126,10 @@ def action_re_eval():
             print(f"error: cannot instantiate lab objects for {archive_path}: {e}", file=sys.stderr)
             continue
 
-        # Load answers and errors from archive
+        # Load answers, errors and saved files from archive
         grade._answers = dict(archive.get('answers', {}))
         grade._errors = list(archive.get('errors', []))
+        grade._archived_files = dict(archive.get('files') or {})
         grade.auto_eval_count = grade._answers.get(params.auto_eval_count_keyword, 0)
         grade._exam_json = archive.get(params.exam_json_keyword)
         grade._container_engine = archive.get(params.archive_engine_keyword)    # the engine of the evaluation itself

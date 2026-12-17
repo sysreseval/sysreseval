@@ -7,7 +7,8 @@ from SRE import params
 from SRE.command.check_eval import action_check_eval
 from SRE.command.re_eval import _load_srelab
 
-from test_re_eval import make_questions_archive, questions_srelab, _ARCHIVE_STEM as QUESTIONS_ARCHIVE_STEM
+from test_re_eval import (CAPTURE_SRELAB, make_capture_archive, make_questions_archive, questions_srelab,
+                          _ARCHIVE_STEM as QUESTIONS_ARCHIVE_STEM)
 
 _LAB_PATH = Path(__file__).parent / 'labs' / 'functional_test_lab.py'
 _RUNNING_LAB_NAME = '20260101000000@@@functional_test_lab@@@user'
@@ -531,3 +532,20 @@ class TestQuestionHashes:
         action_check_eval()
         out = capsys.readouterr().out
         assert 'DIFFERS' in out and "'gateway'" in out and "'plan'" not in out
+
+
+# ---------------------------------------------------------------------------
+# A lab graded on a file of the shared directory
+# ---------------------------------------------------------------------------
+
+def test_the_capture_of_a_closed_project(mock_sre_args, tmp_path, tmp_pub_dir, capsys):
+    """The grades of a capture are found again from the copy saved in the archive."""
+    lab = tmp_path / 'lab' / 'srelab.py'
+    lab.parent.mkdir()
+    lab.write_text(CAPTURE_SRELAB)
+    archive = tmp_path / f'{QUESTIONS_ARCHIVE_STEM}.zst'
+    make_capture_archive(archive, _load_srelab(str(lab))[0], tmp_path / 'public', current_srelab_file=str(lab))
+    mock_sre_args.srelab = str(lab)
+    mock_sre_args.files = [str(archive)]
+    action_check_eval()
+    assert capsys.readouterr().out == f"{archive}: identical\n"

@@ -612,14 +612,31 @@ def _read_pcap_file(host_path: str, max_length: int):
         return None
 
 
+def _read_capture(grade: Grade0, filename: str, max_length: int):
+    """Bytes of the capture *filename* of the project's shared directory, ``None`` when it is
+    missing, unreadable or larger than *max_length* KiB.
+
+    When an archive is graded again (``sre re-eval``, ``sre check-eval``), the copy saved in the
+    archive is the one read: the project is usually gone, and a file it still has may have
+    changed since the evaluation.  A capture the archive does not hold is looked for in the
+    shared directory."""
+    archived = grade.archived_file(filename)
+    if isinstance(archived, bytes):
+        return archived if len(archived) <= max_length * 1024 else None
+    return _read_pcap_file(os.path.join(grade.net_scheme.get_shared_dir(), filename), max_length)
+
+
+def _frames_of(pcap_bytes) -> list[dict] | None:
+    if pcap_bytes is None or pcap_format(pcap_bytes) is None:
+        return None
+    return _parse_all_tcp_frames(pcap_bytes)
+
+
 def load_frames(host_path: str, max_length: int) -> list[dict] | None:
     """The TCP frames (see _parse_all_tcp_frames()) of the capture at *host_path*, or
     ``None`` when the file is missing, unreadable, larger than *max_length* KiB or not a
     pcap / pcapng file."""
-    pcap_bytes = _read_pcap_file(host_path, max_length)
-    if pcap_bytes is None or pcap_format(pcap_bytes) is None:
-        return None
-    return _parse_all_tcp_frames(pcap_bytes)
+    return _frames_of(_read_pcap_file(host_path, max_length))
 
 
 def is_zero_window_probe(frames: list[dict], packet_number: int) -> bool:
@@ -675,7 +692,7 @@ def check_zero_window_probe(grade: Grade0, file: str, max_length: int, packet_nu
     """Return True if packet_number in the pcap file is a TCP Zero Window Probe.
 
     Args:
-        grade:         Grade0 instance (used to locate the project shared directory).
+        grade:         Grade0 instance (used to locate the capture, see _read_capture()).
         file:          filename relative to the project shared directory.
         max_length:    maximum allowed file size in kibibytes; returns False if exceeded.
         packet_number: 1-based packet number to inspect (as shown by Wireshark).
@@ -683,8 +700,7 @@ def check_zero_window_probe(grade: Grade0, file: str, max_length: int, packet_nu
     Returns True when the file exists, is a valid pcap / pcapng within max_length KiB and
     is_zero_window_probe() holds for the target packet.
     """
-    host_path = os.path.join(grade.net_scheme.get_shared_dir(), file)
-    frames = load_frames(host_path, max_length)
+    frames = _frames_of(_read_capture(grade, file, max_length))
     if not frames:
         return False
     return is_zero_window_probe(frames, packet_number)
@@ -869,7 +885,7 @@ def get_frame_info(grade: Grade0, filename: str, max_length: int, frame_number: 
     """Open a pcap / pcapng file and return all available information about one frame.
 
     Args:
-        grade:        Grade0 instance (used to locate the project shared directory).
+        grade:        Grade0 instance (used to locate the capture, see _read_capture()).
         filename:     filename relative to the project shared directory.
         max_length:   maximum allowed file size in kibibytes; returns None if exceeded.
         frame_number: 1-based frame number to inspect (as shown by Wireshark).
@@ -900,8 +916,7 @@ def get_frame_info(grade: Grade0, filename: str, max_length: int, frame_number: 
                         tcp_options_truncated
         UDP:            udp_src_port, udp_dst_port, udp_payload_length
     """
-    host_path = os.path.join(grade.net_scheme.get_shared_dir(), filename)
-    pcap_bytes = _read_pcap_file(host_path, max_length)
+    pcap_bytes = _read_capture(grade, filename, max_length)
     if pcap_bytes is None:
         return None
     return frame_info(pcap_bytes, frame_number)

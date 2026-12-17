@@ -2810,6 +2810,17 @@ Return `True` if the packet at 1-based `packet_number` in the pcap file (relativ
 
 Return all parsed fields for a single frame from a pcap file (relative to the project shared directory). Returns `None` if the file is missing, too large, not a valid pcap, or `frame_number` does not exist. The returned dict always contains `frame_number`, `frame_link_type`, `captured_length`, `original_length`, `timestamp_sec`, `timestamp_usec`; plus protocol-specific fields for Ethernet, Linux cooked capture, ARP, IPv4, IPv6, ICMP, TCP, and UDP headers.
 
+### Files a re-evaluation needs
+
+`sre re-eval` and `sre check-eval` grade an archive without the project, whose shared directory is usually gone. These two functions then read the capture saved in the archive (found by its base name, with the same `max_length`), and look in the shared directory only for a capture the archive does not hold. So a lab graded on a capture must put it in its archives:
+
+1. copy it among the files of the project, in a state: `self.cp_to_host("h2", "/shared/capture1.pcap", "capture1.pcap", step=4)`, at a step where the capture is complete;
+2. name it in `files_to_save_in_archives = ["*.pcap"]`.
+
+Without the copy, a re-evaluation gives 0 to everything graded on the capture. A question whose text shows the path of the shared directory (`self.net_scheme.get_shared_dir()`) also needs a fixed `hash=`: that path is not the same once the project is closed, and the answers stored under a hash computed from the text would not be found (`sbin/pin-question-hashes` writes one).
+
+In the `grade()` of a lab, `self.archived_file(name)` gives the bytes of any file saved in the archive (`None` in an evaluation, or when the archive does not hold it).
+
 ### Program checking helpers (from `/opt/sre/lib/program_check.py`)
 
 For a lab whose answers are **programs** (awk programs, shell scripts): the grader writes hidden inputs of the format a question describes into a temporary directory of the machine, runs the student's program on them and compares its output with what a Python reference of the lab computes from the same inputs. A copied output never passes, and a program written only for the sample data of the machine fails the edge cases the question announces. Used by `lab/sre/_DRAFT_misc/awk1.py` and `awk2.py`, and by the three sed labs `sed1.py`, `sed2.py`, `sed3.py` (every case exact).
@@ -2862,7 +2873,7 @@ Declare these at the top level of `srelab.py` to customize behavior. They are re
 | Attribute | Type | Default | Description |
 |-----------|------|---------|-------------|
 | `archive_dirs` | `list[str]` | `[]` | Extra directories to write evaluation archives (`.zst`) to, in addition to `params.archive_dirs` |
-| `files_to_save_in_archives` | `list[str]` | `[]` | Container paths whose contents are copied into each evaluation archive (under the `files` key). Useful for capturing config files, logs, or pcap traces produced by the student |
+| `files_to_save_in_archives` | `list[str]` | `[]` | Name patterns (`"*"`, `"*.pcap"`) of the files copied into each evaluation archive (under the `files` key), among the files the project keeps on the host (`.private/files/`). A file of a machine or of the shared directory is not there by itself: a state copies it with `cp_to_host()`. See [Files a re-evaluation needs](#files-a-re-evaluation-needs) |
 | `record_sessions` | `bool` \| `None` | `None` | Override whether terminal sessions opened from the GUI are recorded (asciinema). `None` defers to the global / exam setting |
 | `save_records_dir` | `list[str]` | `[]` | Extra directories to write session-record archives (`.tar.gz`) to during an exam, in addition to `params.save_records_dir` (`/var/lib/sre/archives`). Read by `sre save-records` and by the automatic save loop during `eval-exam` |
 | `save_record_interval_during_exams` | `int` | `params.default_save_record_interval_during_exams` (`60`) | Minimum delay in seconds between two automatic session-record saves for the same project during an exam. Set to `0` to disable automatic saving for this lab |

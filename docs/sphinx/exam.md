@@ -222,8 +222,10 @@ names) so that the Archives page of the portal shows the corrected results too: 
 
 This only works if the corrected project file does not require any **new** command to be run on the virtual machines:
 re-evaluation replays the grading logic against the test output already stored in the archive, so a command that was never
-executed during the exam (say, `ip route` on `m1`) cannot be recovered after the fact. Within that limit, fixing a grading
-bug post-exam is straightforward.
+executed during the exam (say, `ip route` on `m1`) cannot be recovered after the fact. The same goes for a file: a capture
+is graded again from the copy saved in the archive, if the project saved one
+([Files a re-evaluation needs](lab-authoring.md#files-a-re-evaluation-needs)). Within that limit, fixing a grading bug
+post-exam is straightforward.
 
 To preview the impact of the correction on a single archive without writing anything, use:
 

@@ -458,6 +458,9 @@ Diffs stored grades against a re-grade (same logic as `re-eval` but without writ
 
 Re-grades archives with an updated `srelab.py`. Useful for fixing a grading bug post-exam.
 
+The project is not needed: the test outputs, the answers and the saved files (a capture, for instance) are those of the
+archive, and the archive written keeps them all, so it can be re-graded in turn.
+
 | Option | Description |
 |--------|-------------|
 | `-s` / `--srelab` | Updated `srelab.py` or directory. |

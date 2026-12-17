@@ -101,6 +101,7 @@ def action_check_eval():
 
         grade._answers = dict(archive.get('answers', {}))
         grade._errors = list(archive.get('errors', []))
+        grade._archived_files = dict(archive.get('files') or {})
         grade.auto_eval_count = grade._answers.get(params.auto_eval_count_keyword, 0)
 
         cached_tests = archive.get('tests', {})

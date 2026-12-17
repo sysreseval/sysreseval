@@ -13,6 +13,7 @@ from pcap_gen import (
     get_frame_info,
     setup_tcp_client_server,
 )
+from SRE.lib_sre import Grade0
 
 # TCP flag constants
 FIN = 0x01
@@ -359,6 +360,74 @@ class TestCheckZeroWindowProbe:
                          flags=ACK, seq=1000, window=4096, payload=b'\x00')
         _write_pcap(tmp_path / 'c.pcap', [rst, probe])
         assert check_zero_window_probe(grade, 'c.pcap', 100, 2) is False
+
+
+# ─────────────────────────────────────────────────────────────────────────────
+# the captures of an archive that is graded again
+# ─────────────────────────────────────────────────────────────────────────────
+
+def zero_window_packets(client_port=5000):
+    """A capture whose frame 2 is a Zero Window Probe sent from *client_port*."""
+    return [_eth_tcp('2.2.2.2', '1.1.1.1', 80, client_port, flags=ACK, window=0, ack=1000),
+            _eth_tcp('1.1.1.1', '2.2.2.2', client_port, 80, flags=ACK, seq=1000, window=4096, payload=b'\x00')]
+
+
+class TestCaptureOfAnArchive:
+    """`sre re-eval` and `sre check-eval` grade without the project: the captures are those saved
+    in the archive (`Grade0._archived_files`)."""
+
+    CAPTURE = _build_pcap(zero_window_packets())
+
+    @staticmethod
+    def _grade(shared, archived_files):
+        net_scheme = MagicMock()
+        net_scheme.get_shared_dir.return_value = str(shared)
+        grade = Grade0(net_scheme)
+        grade._archived_files = archived_files
+        return grade
+
+    @staticmethod
+    def _read(grade, filename='zero.pcap', max_length=100):
+        info = get_frame_info(grade, filename, max_length, 2)
+        return check_zero_window_probe(grade, filename, max_length, 2), info and info['tcp_src_port']
+
+    def test_the_project_is_gone(self, tmp_path):
+        grade = self._grade(tmp_path / 'gone', {'zero.pcap': self.CAPTURE})
+        assert self._read(grade) == (True, 5000)
+
+    def test_an_absolute_path(self, tmp_path):
+        """A lab may name the capture by its whole path in the shared directory, which is not
+        the same once the project is closed."""
+        grade = self._grade(tmp_path / 'gone', {'zero.pcap': self.CAPTURE})
+        assert self._read(grade, '/home/sre/project/shared/zero.pcap') == (True, 5000)
+
+    def test_the_archive_wins_over_the_project(self, tmp_path):
+        """The project still runs and the student has changed the file since the evaluation."""
+        _write_pcap(tmp_path / 'zero.pcap', zero_window_packets(client_port=6000))
+        assert self._read(self._grade(tmp_path, {'zero.pcap': self.CAPTURE})) == (True, 5000)
+
+    def test_a_capture_the_archive_does_not_hold(self, tmp_path):
+        assert self._read(self._grade(tmp_path, {'other.pcap': self.CAPTURE})) == (False, None)
+        _write_pcap(tmp_path / 'zero.pcap', zero_window_packets(client_port=6000))
+        assert self._read(self._grade(tmp_path, {'other.pcap': self.CAPTURE})) == (True, 6000)
+
+    def test_the_size_limit(self, tmp_path):
+        """The limit of an evaluation: a file of exactly *max_length* KiB is read."""
+        capture = self.CAPTURE + b'\x00' * (1024 - len(self.CAPTURE))
+        assert self._read(self._grade(tmp_path, {'zero.pcap': capture}), max_length=1) == (True, 5000)
+        too_big = self._grade(tmp_path, {'zero.pcap': capture + b'\x00'})
+        _write_pcap(tmp_path / 'zero.pcap', zero_window_packets())      # not read in its place
+        assert self._read(too_big, max_length=1) == (False, None)
+
+    @pytest.mark.parametrize('content', [b'', b'\xd4', b'not a capture'])
+    def test_a_file_that_is_no_capture(self, tmp_path, content):
+        assert self._read(self._grade(tmp_path, {'zero.pcap': content})) == (False, None)
+
+    def test_an_evaluation_reads_the_project(self, tmp_path):
+        _write_pcap(tmp_path / 'zero.pcap', zero_window_packets(client_port=6000))
+        grade = self._grade(tmp_path, None)
+        assert grade.archived_file('zero.pcap') is None
+        assert self._read(grade) == (True, 6000)
 
 
 # ─────────────────────────────────────────────────────────────────────────────

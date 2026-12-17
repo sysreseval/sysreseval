@@ -8,6 +8,7 @@ Focused on the auto_eval_count round-trip:
 import hashlib
 import json
 import os
+import shutil
 import stat
 from pathlib import Path
 
@@ -18,6 +19,8 @@ import zstandard as zstd
 from SRE import params, web_updates
 from SRE.command.re_eval import _load_srelab, action_re_eval
 from SRE.common import TranslatedText, _tt_hash_str
+
+from test_pcap_gen import _build_pcap, zero_window_packets
 
 
 _RUNNING_LAB_NAME = '20260101000000@@@auto_eval_count_lab@@@user'
@@ -168,6 +171,69 @@ def make_questions_archive(path, module, *, former_hashes: bool, graded: bool, c
     grade._eval_date = '2026-01-01T00:00:00'
     grade._answers = dict(zip(former_question_hashes() if former_hashes else hashes, QUESTIONS_ANSWERS))
     grade.save_tests_on_file(str(path))
+
+
+# srelab graded on a capture the student saves in the shared directory, read by its name and by its
+# whole path.
+CAPTURE_SRELAB = """\
+from dataclasses import dataclass
+from pcap_gen import check_zero_window_probe, get_frame_info
+from SRE.lib_sre import Data0, NetScheme0, Grade0
+
+files_to_save_in_archives = ['*.pcap']
+
+@dataclass(slots=True)
+class Data(Data0):
+    value: int = 0
+
+    @classmethod
+    def generate(cls):
+        return cls(value=42)
+
+class NetScheme(NetScheme0):
+    _machine_specs = {'router': {}, 'client': {}}
+    _network_specs = {'lan': {}}
+    _topology = {'lan': ['router', 'client']}
+
+    def __init__(self, data, running_lab_name):
+        super().__init__(data=data, running_lab_name=running_lab_name)
+
+class Grade(Grade0):
+    def grade(self):
+        super().grade()
+        info = get_frame_info(self, f"{self.net_scheme.get_shared_dir()}/zero.pcap", 100, 2) or {}
+        self.add_grade_element(title='port', max_grade=1, grade=int(info.get('tcp_src_port') == 5000))
+        self.add_grade_element(title='probe', max_grade=6,
+                               grade=6 * int(check_zero_window_probe(self, 'zero.pcap', 100, 2)))
+"""
+CAPTURE = _build_pcap(zero_window_packets(client_port=5000))
+
+
+def make_capture_archive(path, module, user_public_dir, *, current_srelab_file=None):
+    """The archive of an evaluation of the capture lab *module*, as `sre eval` writes it: a project
+    with its capture in the shared directory and the copy the lab makes among its files.  Then the
+    project is closed.  Needs the fixture `tmp_pub_dir`."""
+    data = module.Data(value=42)
+    if current_srelab_file is not None:
+        object.__setattr__(data, '__current_srelab_file', current_srelab_file)
+    shared, files = user_public_dir / params.shared_dir_name, Path(params.files_dir(_RUNNING_LAB_NAME))
+    for directory in (shared, files):
+        directory.mkdir(parents=True)
+    Path(params.link_to_user_public_dir(_RUNNING_LAB_NAME)).symlink_to(user_public_dir)
+    (shared / 'zero.pcap').write_bytes(CAPTURE)
+    (files / 'zero.pcap').write_bytes(CAPTURE)
+    (files / 'notes.txt').write_text('not asked for')
+
+    grade = module.Grade(net_scheme=module.NetScheme(data=data, running_lab_name=_RUNNING_LAB_NAME))
+    grade.files_to_save_in_archives = module.files_to_save_in_archives
+    grade.reset_before_grade()
+    grade.grade()
+    grade.compute_total()
+    grade._eval_date = '2026-01-01T00:00:00'
+    grade.save_tests_on_file(str(path))
+
+    shutil.rmtree(params.public_lab_dir(_RUNNING_LAB_NAME))
+    shutil.rmtree(user_public_dir)
 
 
 @pytest.fixture
@@ -552,3 +618,63 @@ class TestReEvalUpdateWeb:
         err = capsys.readouterr().err
         assert f"sre: --update-web: {params.web_updates_dir}: not a directory" in err
         assert "as root on a pool host" in err
+
+
+class TestReEvalSavedFiles:
+    """The files saved in an archive are what re-eval grades a capture on, and stay in the archive
+    it writes."""
+
+    GRADES = {'port': 1, 'probe': 6}
+
+    @pytest.fixture
+    def lab(self, tmp_path):
+        path = tmp_path / 'lab' / 'srelab.py'
+        path.parent.mkdir()
+        path.write_text(CAPTURE_SRELAB)
+        return path
+
+    @pytest.fixture
+    def in_archive(self, tmp_path, tmp_pub_dir, lab):
+        path = tmp_path / f'{_ARCHIVE_STEM}.zst'
+        make_capture_archive(path, _load_srelab(str(lab))[0], tmp_path / 'public', current_srelab_file=str(lab))
+        assert self._content(path) == (self.GRADES, {'zero.pcap': CAPTURE})
+        return path
+
+    @staticmethod
+    def _content(path) -> tuple:
+        archive = _read_archive(path)
+        return {e['title']: e['grade'] for e in archive['grade_list']}, archive['files']
+
+    @staticmethod
+    def _re_eval(mock_sre_args, lab, in_archive, out_dir, prefix='reeval_') -> Path:
+        out_dir.mkdir(exist_ok=True)
+        mock_sre_args.srelab = str(lab)
+        mock_sre_args.files = [str(in_archive)]
+        mock_sre_args.output_dir = str(out_dir)
+        mock_sre_args.prefix = prefix
+        mock_sre_args.recursive = False
+        action_re_eval()
+        return out_dir / f'{prefix}{in_archive.name}'
+
+    def test_a_closed_project_keeps_its_grades_and_its_files(self, mock_sre_args, tmp_path, lab, in_archive):
+        out = self._re_eval(mock_sre_args, lab, in_archive, tmp_path / 'out')
+        assert self._content(out) == (self.GRADES, {'zero.pcap': CAPTURE})
+
+    def test_in_place_then_again(self, mock_sre_args, tmp_path, lab, in_archive):
+        """With an empty prefix the archive itself is replaced: nothing of it may be lost."""
+        for _ in range(2):
+            assert self._re_eval(mock_sre_args, lab, in_archive, tmp_path, prefix='') == in_archive
+            assert self._content(in_archive) == (self.GRADES, {'zero.pcap': CAPTURE})
+
+    def test_the_files_the_project_has_now_are_not_taken(self, mock_sre_args, tmp_path, lab, in_archive):
+        files = Path(params.files_dir(_RUNNING_LAB_NAME))
+        files.mkdir(parents=True)
+        (files / 'zero.pcap').write_bytes(b'changed since')
+        (files / 'later.pcap').write_bytes(b'made since')
+        out = self._re_eval(mock_sre_args, lab, in_archive, tmp_path / 'out')
+        assert self._content(out) == (self.GRADES, {'zero.pcap': CAPTURE})
+
+    def test_an_archive_without_files(self, mock_sre_args, tmp_path, tmp_pub_dir, module, srelab):
+        in_archive = tmp_path / f'{_ARCHIVE_STEM}.zst'
+        _make_archive(in_archive, module, archived_count=4, stored_grade=0, current_srelab_file=str(srelab))
+        assert self._content(self._re_eval(mock_sre_args, srelab, in_archive, tmp_path / 'out'))[1] == {}
