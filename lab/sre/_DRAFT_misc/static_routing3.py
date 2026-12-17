@@ -33,7 +33,7 @@ Points: 10 + 12 + 10 + 12 + 12 + 16 + 10 + 18 = 100, no bonus.  States: ``initia
 its solution, shown to the instructor only.  The FRR 10.3 facts the texts rely on were measured on 2026-12-16 on
 both engines (Podman, Kathara / Docker; ``.claude/rules/lib-static-routes.md``).
 
-Texts in English (``tr()``), their French to come in ``_TRANSLATIONS``; identifiers in English.
+Texts in English (``tr()``), their French in ``_TRANSLATIONS['fr']``; identifiers in English.
 """
 import json
 import random
@@ -42,6 +42,7 @@ from ipaddress import IPv4Interface, IPv4Network
 from typing import Dict, List
 
 import hidden_mirror
+from SRE.common import TranslatedText
 from SRE.lib_sre import Data0, NetScheme0, Grade0, sre_state, make_tr, no_tr, instructor, info_subtitle, info_toc
 from SRE.params import sre_docker_image
 from frr import get_bfd_peers, get_frr_route_candidates, parse_frr_config, transplant_frr_config_cmd
@@ -59,7 +60,9 @@ default_language = "en"
 tr = make_tr(default_language)
 
 title = tr("Static routing 3: FRR and vtysh (static routes, distances, recursion, ECMP, BFD, saving, "
-           "troubleshooting)")
+           "troubleshooting)",
+           fr="Routage statique 3 : FRR et vtysh (routes statiques, distances, récursion, ECMP, BFD, enregistrement, "
+              "dépannage)")
 
 allow_self_grade = True
 no_mark_on_self_grade = True
@@ -937,39 +940,49 @@ A change is finished when it is in the running configuration, works, and is save
             for r in ('bfd_r1', 'bfd_r2'):
                 self.cmd(r, BFD_UP_WAIT_CMD, step=2, timeout=30)
 
-    @sre_state(user_allowed=False, description=tr("Part 1: solution (site cli, first steps in vtysh)"))
+    @sre_state(user_allowed=False, description=tr("Part 1: solution (site cli, first steps in vtysh)",
+                                                  fr="Partie 1 : solution (site cli, premiers pas dans vtysh)"))
     def solve_part1(self):
         self._solve(1)
 
-    @sre_state(user_allowed=False, description=tr("Part 2: solution (site rib, FRR and the kernel's table)"))
+    @sre_state(user_allowed=False, description=tr("Part 2: solution (site rib, FRR and the kernel's table)",
+                                                  fr="Partie 2 : solution (site rib, FRR et la table du noyau)"))
     def solve_part2(self):
         self._solve(2)
 
-    @sre_state(user_allowed=False, description=tr("Part 3: solution (site flt, floating static routes)"))
+    @sre_state(user_allowed=False, description=tr("Part 3: solution (site flt, floating static routes)",
+                                                  fr="Partie 3 : solution (site flt, routes statiques flottantes)"))
     def solve_part3(self):
         self._solve(3)
 
-    @sre_state(user_allowed=False, description=tr("Part 4: solution (site rec, recursive next hops)"))
+    @sre_state(user_allowed=False, description=tr("Part 4: solution (site rec, recursive next hops)",
+                                                  fr="Partie 4 : solution (site rec, prochains sauts récursifs)"))
     def solve_part4(self):
         self._solve(4)
 
-    @sre_state(user_allowed=False, description=tr("Part 5: solution (site ecmp, equal-cost routes)"))
+    @sre_state(user_allowed=False, description=tr("Part 5: solution (site ecmp, equal-cost routes)",
+                                                  fr="Partie 5 : solution (site ecmp, routes de même coût)"))
     def solve_part5(self):
         self._solve(5)
 
-    @sre_state(user_allowed=False, description=tr("Part 6: solution (site bfd, static routes tracked by BFD)"))
+    @sre_state(user_allowed=False, description=tr("Part 6: solution (site bfd, static routes tracked by BFD)",
+                                                  fr="Partie 6 : solution (site bfd, routes statiques suivies par "
+                                                     "BFD)"))
     def solve_part6(self):
         self._solve(6)
 
-    @sre_state(user_allowed=False, description=tr("Part 7: solution (site cfg, saving and reloading)"))
+    @sre_state(user_allowed=False, description=tr("Part 7: solution (site cfg, saving and reloading)",
+                                                  fr="Partie 7 : solution (site cfg, enregistrement et rechargement)"))
     def solve_part7(self):
         self._solve(7)
 
-    @sre_state(user_allowed=False, description=tr("Part 8: solution (site fix, the six faults)"))
+    @sre_state(user_allowed=False, description=tr("Part 8: solution (site fix, the six faults)",
+                                                  fr="Partie 8 : solution (site fix, les six pannes)"))
     def solve_part8(self):
         self._solve(8)
 
-    @sre_state(user_allowed=False, description=tr("Complete solution: the eight parts"))
+    @sre_state(user_allowed=False, description=tr("Complete solution: the eight parts",
+                                                  fr="Solution complète : les huit parties"))
     def final(self):
         """Reference solution of every part: every grade element is at its maximum."""
         for part in range(1, 9):
@@ -1102,13 +1115,19 @@ class Grade(Grade0):
             ('bfd_r2', [p.lan_host(p.bfd_lan2)]), ('cfg_r1', [p.lan_host(p.lan('cfg'))]),
             ('cfg_x', [p.lan_host(p.cfg_a), p.lan_host(p.cfg_b)]),
         ]
-        rows += [f"| `lo` of `{m}` | — | " + ", ".join(f"`{a}`" for a in addrs) + " |" for m, addrs in loopbacks]
+        # the first cell of a loopback row holds a word: the table is built in every language of the lab
+        lo_of = tr("`lo` of `{m}`")
         addressing = "\n".join(rows)
+        for m, addrs in loopbacks:
+            addressing = (addressing + "\n| " + lo_of.format(m=m) + " | — | " + ", ".join(f"`{a}`" for a in addrs)
+                          + " |")
 
         self.question_dummy(
             title=tr("How the lab works"),
             hash="4036d996572de79c",
-            description=tr("""
+            description=TranslatedText({lang: text.format(
+                sites=sites, addressing=addressing.resolve(lang), circuit=p.cli_circuit, distance=d.flt_distance,
+                interval=d.bfd_interval, mult=d.bfd_multiplier) for lang, text in tr("""
 Read the **Informations** tab first: each part refers to its sections.
 
 **The sites.** The lab has **eight small sites**, one per part. Each site is a network of its own: what you do
@@ -1144,8 +1163,7 @@ multiplier **{mult}**.
   the running configuration, `/etc/frr/frr.conf`, the routing tables and what `ping` gets. A route added with
   `ip route add` earns nothing, and it hides FRR's route of the same prefix (section @@ref:static@@).
 - Leave the machines configured when you ask for an evaluation (put back a link you cut).
-""").format(sites=sites, addressing=addressing, circuit=p.cli_circuit, distance=d.flt_distance,
-            interval=d.bfd_interval, mult=d.bfd_multiplier)
+""").items()})
             + instructor(tr("""
 **For the instructor.** Each question ends with its solution for this instance. Three machines are hidden
 from the students (they show in the *full diagram* of a debug project): `bfd_r1_h`, `bfd_r2_h` and
@@ -1777,4 +1795,1267 @@ running state and in `frr.conf` (the routes of `fix_r1` / `fix_r3`: the running 
                                description=tr("the three hosts reach each other"))
 
 
-_TRANSLATIONS = {}
+_TRANSLATIONS = {'fr': {
+    "Static routing 3: FRR and vtysh (static routes, distances, recursion, ECMP, BFD, saving, "
+           "troubleshooting)": "Routage statique 3 : FRR et vtysh (routes statiques, distances, récursion, ECMP, BFD, enregistrement, dépannage)",
+    "**Contents**\n": """**Sommaire**
+""",
+    """
+This lab continues the two static routing labs, where the routes were added with `ip route`: here every
+router to configure runs **FRR**, and is configured with **vtysh**. The routing table, forwarding, null
+routes and backup routes are assumed known. Each part takes place in a small network of its own (a
+*site*); the course below gives what every part needs.
+""": """
+Ce TP fait suite aux deux TP de routage statique, où les routes étaient ajoutées avec `ip route` : ici, chaque
+routeur à configurer fait tourner **FRR**, et se configure avec **vtysh**. La table de routage, la retransmission
+des paquets, les routes nulles et les routes de secours sont supposées connues. Chaque partie se déroule dans un
+petit réseau qui lui est propre (un *site*) ; le cours ci-dessous donne ce dont chaque partie a besoin.
+""",
+    "FRR in a router": "FRR dans un routeur",
+    """
+FRR (*Free Range Routing*) is the suite of routing daemons of a Linux router: one daemon per protocol
+(`staticd` for the static routes, `bfdd` for BFD, `ospfd`, `bgpd`…) and **zebra**, which collects the routes
+they propose, selects the best one of each prefix (its table, the *RIB*) and installs it in the kernel (the
+*FIB*, which forwards the packets). `mgmtd` keeps the configuration of `staticd`, and `watchfrr` restarts a
+daemon that dies.
+
+| file | role |
+|---|---|
+| `/etc/frr/daemons` | the daemons that start (`bfdd=yes`…) |
+| `/etc/frr/frr.conf` | the configuration read at start |
+| `/etc/frr/vtysh.conf` | the settings of vtysh itself (section @@ref:save@@) |
+| `/var/log/frr/` | the logs |
+
+```
+systemctl status frr        # the daemons that run
+systemctl restart frr       # every daemon stopped, then started again from frr.conf
+systemctl reload frr        # frr.conf applied without stopping anything
+```
+
+The difference between a restart and a reload is in section @@ref:save@@.
+
+FRR and the kernel share **one** table: `ip route` shows FRR's routes, with `proto static metric 20` and a
+`nhid` (a next-hop object of zebra, listed by `ip nexthop show`), and vtysh shows the kernel's routes. When
+FRR stops, zebra takes its routes out of the kernel.
+""": """
+FRR (*Free Range Routing*) est la suite de démons de routage d'un routeur Linux : un démon par protocole
+(`staticd` pour les routes statiques, `bfdd` pour BFD, `ospfd`, `bgpd`…) et **zebra**, qui recueille les routes
+qu'ils proposent, sélectionne la meilleure de chaque préfixe (sa table, la *RIB*) et l'installe dans le noyau (la
+*FIB*, qui achemine les paquets). `mgmtd` garde la configuration de `staticd`, et `watchfrr` relance un démon
+qui meurt.
+
+| fichier | rôle |
+|---|---|
+| `/etc/frr/daemons` | les démons qui démarrent (`bfdd=yes`…) |
+| `/etc/frr/frr.conf` | la configuration lue au démarrage |
+| `/etc/frr/vtysh.conf` | les paramètres de vtysh lui-même (section @@ref:save@@) |
+| `/var/log/frr/` | les journaux |
+
+```
+systemctl status frr        # les démons qui tournent
+systemctl restart frr       # tous les démons arrêtés, puis relancés depuis frr.conf
+systemctl reload frr        # frr.conf appliqué sans rien arrêter
+```
+
+La différence entre un redémarrage (restart) et un rechargement (reload) est traitée en section @@ref:save@@.
+
+FRR et le noyau partagent **une seule** table : `ip route` montre les routes de FRR, avec `proto static metric 20`
+et un `nhid` (un objet « prochain saut » de zebra, listé par `ip nexthop show`), et vtysh montre les routes du
+noyau. Quand FRR s'arrête, zebra retire ses routes du noyau.
+""",
+    "vtysh, the command line": "vtysh, la ligne de commande",
+    """
+`vtysh` is one command line for every daemon: what you type goes to the daemons it concerns. The prompt
+tells the mode:
+
+| prompt | mode | to enter, to leave |
+|---|---|---|
+| `r1#` | exec: `show …`, `write memory`, `ping` | `vtysh`; `exit` |
+| `r1(config)#` | configuration | `configure terminal`; `end` (or Ctrl-Z) back to exec |
+| `r1(config-if)#` | one interface | `interface eth1`; `exit` back to configuration |
+
+- `?` lists what may come next, Tab completes, an abbreviation works when it is not ambiguous
+  (`sh ip ro`).
+- In configuration mode a command acts **at once**; `no` followed by the same words removes it. `do`
+  runs an exec command without leaving the mode (`do show ip route`).
+- The errors: `% Unknown command`, `% Ambiguous command` (the abbreviation fits two words: `show ip r`),
+  `% Command incomplete` (a word is missing).
+- From the shell, one `-c` per command, as in a session: `vtysh -c 'show ip route'`, or
+  `vtysh -c 'configure terminal' -c 'ip route 198.51.100.0/24 192.0.2.2' -c 'end' -c 'write memory'`.
+
+The commands to read the state: `show running-config` (the configuration in force), `show interface
+brief`, `show interface description`, `show ip route`, `show ip route summary` (the routes of each source,
+and how many are in the kernel), `show version`.
+""": """
+`vtysh` est une ligne de commande unique pour tous les démons : ce que vous tapez va aux démons qu'il concerne.
+L'invite indique le mode :
+
+| invite | mode | pour y entrer, pour en sortir |
+|---|---|---|
+| `r1#` | exec : `show …`, `write memory`, `ping` | `vtysh` ; `exit` |
+| `r1(config)#` | configuration | `configure terminal` ; `end` (ou Ctrl-Z) pour revenir en mode exec |
+| `r1(config-if)#` | une interface | `interface eth1` ; `exit` pour revenir en mode configuration |
+
+- `?` liste ce qui peut suivre, Tab complète, une abréviation fonctionne quand elle n'est pas ambiguë
+  (`sh ip ro`).
+- En mode configuration, une commande agit **immédiatement** ; `no` suivi des mêmes mots l'annule. `do`
+  lance une commande du mode exec sans quitter le mode (`do show ip route`).
+- Les erreurs : `% Unknown command`, `% Ambiguous command` (l'abréviation correspond à deux mots : `show ip r`),
+  `% Command incomplete` (il manque un mot).
+- Depuis le shell, un `-c` par commande, comme dans une session : `vtysh -c 'show ip route'`, ou
+  `vtysh -c 'configure terminal' -c 'ip route 198.51.100.0/24 192.0.2.2' -c 'end' -c 'write memory'`.
+
+Les commandes pour lire l'état : `show running-config` (la configuration en vigueur), `show interface
+brief`, `show interface description`, `show ip route`, `show ip route summary` (les routes de chaque source, et
+combien sont dans le noyau), `show version`.
+""",
+    "Configuring a router": "Configurer un routeur",
+    """
+```
+configure terminal
+ interface eth1
+  ip address 192.0.2.1/24                     # added to the kernel at once
+  description CID-1234 link to the provider
+  shutdown                                    # the link is set down; "no shutdown" sets it up
+ exit
+ no ip forwarding                             # the router stops forwarding; "ip forwarding" again
+end
+```
+
+- An address set in FRR is in the kernel **and** in FRR's configuration, so `write memory` keeps it with the
+  rest. An address set with `ip addr add` is in the kernel only: `show interface brief` shows it,
+  `show running-config` does not.
+- `ip forwarding` / `no ip forwarding` set `net.ipv4.ip_forward`; `show ip forwarding` tells the state. The
+  line `show running-config` prints follows the kernel: after a `sysctl -w net.ipv4.ip_forward=1`, the
+  `no ip forwarding` of `frr.conf` disappears from the running configuration, and comes back at the next
+  start of FRR. Fix it in FRR.
+- `hostname NAME` exists, but on FRR 10.3, typed in vtysh, it only changes the prompt of that vtysh: the
+  daemons keep the name of `frr.conf`, and so does `write memory`. To rename a router, edit `frr.conf`
+  (section @@ref:save@@).
+""": """
+```
+configure terminal
+ interface eth1
+  ip address 192.0.2.1/24                     # ajoutée au noyau aussitôt
+  description CID-1234 link to the provider
+  shutdown                                    # le lien est désactivé ; "no shutdown" le réactive
+ exit
+ no ip forwarding                             # le routeur ne retransmet plus ; "ip forwarding" pour revenir
+end
+```
+
+- Une adresse définie dans FRR est dans le noyau **et** dans la configuration de FRR, si bien que `write memory`
+  la conserve avec le reste. Une adresse définie avec `ip addr add` n'est que dans le noyau :
+  `show interface brief` la montre, `show running-config` non.
+- `ip forwarding` / `no ip forwarding` règlent `net.ipv4.ip_forward` ; `show ip forwarding` indique l'état. La
+  ligne qu'affiche `show running-config` suit le noyau : après un `sysctl -w net.ipv4.ip_forward=1`, le
+  `no ip forwarding` de `frr.conf` disparaît de la configuration courante, et revient au prochain démarrage de
+  FRR. Corrigez-le dans FRR.
+- `hostname NOM` existe, mais sous FRR 10.3, tapé dans vtysh, il ne change que l'invite de ce vtysh : les démons
+  gardent le nom de `frr.conf`, et `write memory` aussi. Pour renommer un routeur, modifiez `frr.conf` (section
+  @@ref:save@@).
+""",
+    "Static routes in FRR": "Les routes statiques dans FRR",
+    """
+```
+ip route 198.51.100.0/24 192.0.2.2            # through a next hop
+ip route 198.51.100.0/24 eth1                 # through an interface (a point-to-point link)
+ip route 198.51.100.0/24 192.0.2.2 eth1       # a next hop that must be on eth1
+ip route 0.0.0.0/0 192.0.2.2                  # the default route
+ip route 203.0.113.0/24 blackhole             # dropped silently (Null0 is the same)
+ip route 203.0.113.0/24 reject                # dropped, with an ICMP error to the sender
+no ip route 198.51.100.0/24 192.0.2.2         # removed: the same words after no
+```
+
+In the kernel, `blackhole` and `Null0` give a `blackhole` route and `reject` an `unreachable` route: a host
+behind the router gets no answer at all through the first, and `Destination Host Unreachable` from the router
+through the second.
+
+**Reading `show ip route`.**
+
+```
+K>* 198.51.100.0/24 [0/0] via 192.0.2.9, eth1, weight 1, 00:00:04
+S   198.51.100.0/24 [1/0] via 192.0.2.2, eth1, weight 1, 00:00:08
+S>* 203.0.113.0/24 [1/0] unreachable (blackhole), weight 1, 00:02:10
+S   203.0.113.128/25 [1/0] via 192.0.2.2, eth2 inactive, weight 1, 00:01:02
+C>* 192.0.2.0/24 is directly connected, eth1, weight 1, 00:39:01
+L>* 192.0.2.1/32 is directly connected, eth1, weight 1, 00:39:01
+```
+
+- the first letter is the source of the route: `K` kernel (added with `ip route add`), `C` connected (the
+  network of an address), `L` local (the address itself), `S` static (FRR's);
+- `>`: the route zebra selected for its prefix; `*`: installed in the kernel;
+- `[distance/metric]`: of the routes of one prefix, zebra selects the one of **lowest distance** (connected
+  and kernel 0, static 1 unless given);
+- `inactive`: a route that cannot be used (here its next hop is not on the interface it names).
+
+**A route added with `ip route add` hides FRR's route.** It is a kernel route of distance 0: zebra selects it
+before a static route of the same prefix (distance 1), whichever came first, and FRR's route stays out of the
+kernel (`S` without `>*`). Nor is it in FRR's configuration: invisible in `show running-config`, and lost at the
+next restart of the machine. Delete it (`ip route del …`) and zebra installs FRR's route at once. On a router
+that FRR manages, configure the routes in FRR only.
+""": """
+```
+ip route 198.51.100.0/24 192.0.2.2            # par un prochain saut
+ip route 198.51.100.0/24 eth1                 # par une interface (un lien point à point)
+ip route 198.51.100.0/24 192.0.2.2 eth1       # un prochain saut qui doit être sur eth1
+ip route 0.0.0.0/0 192.0.2.2                  # la route par défaut
+ip route 203.0.113.0/24 blackhole             # paquets jetés en silence (Null0 revient au même)
+ip route 203.0.113.0/24 reject                # paquets jetés, avec une erreur ICMP pour l'émetteur
+no ip route 198.51.100.0/24 192.0.2.2         # route supprimée : les mêmes mots après no
+```
+
+Dans le noyau, `blackhole` et `Null0` donnent une route `blackhole`, et `reject` une route `unreachable` : un
+hôte derrière le routeur n'obtient aucune réponse avec la première, et `Destination Host Unreachable` de la part
+du routeur avec la seconde.
+
+**Lire `show ip route`.**
+
+```
+K>* 198.51.100.0/24 [0/0] via 192.0.2.9, eth1, weight 1, 00:00:04
+S   198.51.100.0/24 [1/0] via 192.0.2.2, eth1, weight 1, 00:00:08
+S>* 203.0.113.0/24 [1/0] unreachable (blackhole), weight 1, 00:02:10
+S   203.0.113.128/25 [1/0] via 192.0.2.2, eth2 inactive, weight 1, 00:01:02
+C>* 192.0.2.0/24 is directly connected, eth1, weight 1, 00:39:01
+L>* 192.0.2.1/32 is directly connected, eth1, weight 1, 00:39:01
+```
+
+- la première lettre est la source de la route : `K` noyau (ajoutée avec `ip route add`), `C` connectée (le
+  réseau d'une adresse), `L` locale (l'adresse elle-même), `S` statique (celles de FRR) ;
+- `>` : la route que zebra a sélectionnée pour son préfixe ; `*` : installée dans le noyau ;
+- `[distance/métrique]` : parmi les routes d'un même préfixe, zebra sélectionne celle de **plus petite
+  distance** (0 pour les routes connectées et celles du noyau, 1 pour les routes statiques sauf indication
+  contraire) ;
+- `inactive` : une route inutilisable (ici, son prochain saut n'est pas sur l'interface qu'elle nomme).
+
+**Une route ajoutée avec `ip route add` masque la route de FRR.** C'est une route du noyau, de distance 0 : zebra
+la sélectionne avant une route statique du même préfixe (distance 1), quelle que soit celle arrivée en premier,
+et la route de FRR reste hors du noyau (`S` sans `>*`). Elle n'est pas non plus dans la configuration de FRR :
+invisible dans `show running-config`, et perdue au prochain redémarrage de la machine. Supprimez-la
+(`ip route del …`) et zebra installe aussitôt la route de FRR. Sur un routeur que gère FRR, configurez les routes
+dans FRR seulement.
+""",
+    "Distance and floating static routes": "Distance et routes statiques flottantes",
+    """
+A route of a higher distance than another of the same prefix waits: it is a **floating** static route, used
+only when the better one goes.
+
+```
+ip route 0.0.0.0/0 192.0.2.2                  # distance 1: the primary
+ip route 0.0.0.0/0 198.51.100.2 200           # distance 200: the backup
+```
+
+`show ip route 0.0.0.0/0` lists both, the primary marked `best`; `show ip route` shows the backup as
+`S   0.0.0.0/0 [200/0] …`, without `>*`. A route of distance 255 is never used.
+
+When the interface of the primary goes down (`ip link set eth1 down`, or `shutdown` in FRR), zebra stops using
+the routes through it (`show ip route` marks them `inactive`) and installs the backup at once; when the
+interface comes back, **FRR installs the primary again by itself**, where a route added with `ip route add` would be gone for good (static routing 2). But the
+failure is seen by this router alone: a neighbour whose own link stays up keeps sending its traffic through
+it, and a failure further away is not seen at all (section @@ref:bfd@@).
+""": """
+Une route de distance plus grande qu'une autre du même préfixe attend : c'est une route statique **flottante**,
+utilisée seulement quand la meilleure disparaît.
+
+```
+ip route 0.0.0.0/0 192.0.2.2                  # distance 1 : la principale
+ip route 0.0.0.0/0 198.51.100.2 200           # distance 200 : la route de secours
+```
+
+`show ip route 0.0.0.0/0` liste les deux, la principale marquée `best` ; `show ip route` montre la route de
+secours sous la forme `S   0.0.0.0/0 [200/0] …`, sans `>*`. Une route de distance 255 n'est jamais utilisée.
+
+Quand l'interface de la principale tombe (`ip link set eth1 down`, ou `shutdown` dans FRR), zebra cesse
+d'utiliser les routes qui passent par elle (`show ip route` les marque `inactive`) et installe aussitôt la route
+de secours ; quand l'interface revient, **FRR réinstalle la principale de lui-même**, là où une route ajoutée avec
+`ip route add` aurait disparu pour de bon (routage statique 2). Mais la panne n'est vue que par ce routeur : un
+voisin dont le lien reste actif de son côté continue d'y envoyer son trafic, et une panne plus lointaine
+n'est pas vue du tout (section @@ref:bfd@@).
+""",
+    "Recursive next hops and next-hop tracking": "Prochains sauts récursifs et suivi des prochains sauts",
+    """
+The next hop of a route must be on a link of the router: Linux refuses any other one.
+
+```
+ip route add 198.51.100.0/24 via 203.0.113.7         # Error: Nexthop has invalid gateway.
+```
+
+FRR accepts it: a next hop that is not on a link is **recursive**. Zebra looks for a route to it (here a
+route to `203.0.113.7/32`) and installs the route with the next hop of that route:
+
+```
+S>* 203.0.113.7/32 [1/0] via 192.0.2.2, eth1, weight 1
+S>  198.51.100.0/24 [1/0] via 203.0.113.7 (recursive), weight 1
+  *                         via 192.0.2.2, eth1, weight 1
+```
+
+The kernel only gets the result: `198.51.100.0/24 nhid 30 via 192.0.2.2 dev eth1 proto static metric 20`.
+Zebra **tracks** every next hop a daemon gives it (*next-hop tracking*): when the route to `203.0.113.7`
+changes, every route through it follows, without any change to their own lines. One line moves many routes
+(this is also how BGP routes follow the paths the internal routing protocol computes). `show ip nht` lists
+the tracked next hops with the route that resolves each one, or `unresolved`.
+
+A route whose next hop resolves nowhere stays in the configuration but is **not even listed** by `show ip
+route` (`% Network not in table`): look at `show ip nht`. And beware: the `traditional` defaults of FRR set
+`ip nht resolve-via-default` (`show ip nht`: `Resolve via default: on`): once the router has a default route,
+any next hop resolves through it, even a wrong one.
+""": """
+Le prochain saut d'une route doit être sur un lien du routeur : Linux refuse tous les autres.
+
+```
+ip route add 198.51.100.0/24 via 203.0.113.7         # Error: Nexthop has invalid gateway.
+```
+
+FRR l'accepte : un prochain saut qui n'est pas sur un lien est **récursif**. Zebra cherche une route vers lui (ici
+une route vers `203.0.113.7/32`) et installe la route avec le prochain saut de cette route :
+
+```
+S>* 203.0.113.7/32 [1/0] via 192.0.2.2, eth1, weight 1
+S>  198.51.100.0/24 [1/0] via 203.0.113.7 (recursive), weight 1
+  *                         via 192.0.2.2, eth1, weight 1
+```
+
+Le noyau ne reçoit que le résultat : `198.51.100.0/24 nhid 30 via 192.0.2.2 dev eth1 proto static metric 20`.
+Zebra **suit** chaque prochain saut qu'un démon lui donne (le suivi des prochains sauts, *next-hop tracking*) :
+quand la route vers `203.0.113.7` change, toutes les routes qui passent par lui suivent, sans aucune modification
+de leurs propres lignes. Une seule ligne déplace de nombreuses routes (c'est aussi ainsi que les routes BGP suivent
+les chemins que calcule le protocole de routage interne). `show ip nht` liste les prochains sauts suivis avec la
+route qui résout chacun d'eux, ou `unresolved`.
+
+Une route dont le prochain saut ne se résout par aucune route reste dans la configuration mais n'est **même pas
+listée** par `show ip route` (`% Network not in table`) : regardez `show ip nht`. Et attention : les valeurs par
+défaut `traditional` de FRR activent `ip nht resolve-via-default` (`show ip nht` : `Resolve via default: on`) :
+dès que le routeur a une route par défaut, n'importe quel prochain saut se résout par elle, même un faux.
+""",
+    "Equal-cost routes (ECMP)": "Routes de même coût (ECMP)",
+    """
+Two routes of the same prefix **and the same distance** are used together: zebra makes one route with two
+next hops, and the kernel a *multipath* route (a group of next hops, see `ip nexthop show`):
+
+```
+S>* 198.51.100.0/24 [1/0] via 192.0.2.2, eth1, weight 1
+  *                       via 203.0.113.2, eth2, weight 1
+
+198.51.100.0/24 nhid 45 proto static metric 20
+        nexthop via 203.0.113.2 dev eth2 weight 1
+        nexthop via 192.0.2.2 dev eth1 weight 1
+```
+
+The kernel does not deal out the packets one by one (they would arrive out of order): it hashes fields of each
+packet, so that a whole **flow** takes one path. `net.ipv4.fib_multipath_hash_policy` says which fields: 0 (the
+default) the source and destination addresses only, so all the traffic between two machines takes the same
+path; 1 also the protocol and the ports, so that the connections between two machines spread over the paths.
+`ip route get` tells the path of one flow:
+
+```
+sysctl -w net.ipv4.fib_multipath_hash_policy=1
+ip route get 198.51.100.10 ipproto udp sport 4000 dport 53
+```
+
+A setting survives a restart when it is written in a file of `/etc/sysctl.d/` ending in `.conf`, one
+`name = value` per line (`sysctl -p <file>` applies it at once).
+""": """
+Deux routes du même préfixe **et de même distance** sont utilisées ensemble : zebra en fait une route à deux
+prochains sauts, et le noyau une route *multipath* (un groupe de prochains sauts, voir `ip nexthop show`) :
+
+```
+S>* 198.51.100.0/24 [1/0] via 192.0.2.2, eth1, weight 1
+  *                       via 203.0.113.2, eth2, weight 1
+
+198.51.100.0/24 nhid 45 proto static metric 20
+        nexthop via 203.0.113.2 dev eth2 weight 1
+        nexthop via 192.0.2.2 dev eth1 weight 1
+```
+
+Le noyau ne distribue pas les paquets un par un (ils arriveraient dans le désordre) : il calcule un hachage de
+certains champs de chaque paquet, de sorte qu'un **flux** entier prenne un seul chemin.
+`net.ipv4.fib_multipath_hash_policy` dit quels champs : 0 (la valeur par défaut) les adresses source et
+destination seulement, si bien que tout le trafic entre deux machines prend le même chemin ; 1 aussi le protocole
+et les ports, de sorte que les connexions entre deux machines se répartissent sur les chemins. `ip route get`
+indique le chemin d'un flux :
+
+```
+sysctl -w net.ipv4.fib_multipath_hash_policy=1
+ip route get 198.51.100.10 ipproto udp sport 4000 dport 53
+```
+
+Un paramètre survit à un redémarrage quand il est écrit dans un fichier de `/etc/sysctl.d/` dont le nom se termine
+par `.conf`, un `nom = valeur` par ligne (`sysctl -p <fichier>` l'applique aussitôt).
+""",
+    "Detecting a failure: BFD": "Détecter une panne : BFD",
+    """
+**BFD** (*Bidirectional Forwarding Detection*, RFC 5880) is a tiny hello protocol between two neighbours: each
+sends a packet every *interval* and declares the session down after *multiplier* intervals without hearing the
+other. FRR's `bfdd` runs it (`bfdd=yes` in `/etc/frr/daemons`), and a static route can depend on it: a route with
+`bfd` is withdrawn as soon as its session goes down, and comes back when the session is up again. With a
+floating backup (section @@ref:floating@@), the router then fails over even when the failure is beyond its own
+link.
+
+```
+configure terminal
+ bfd
+  profile fast
+   receive-interval 50
+   transmit-interval 50
+   detect-multiplier 6
+  exit
+ exit
+ ip route 198.51.100.0/24 192.0.2.2 bfd profile fast    # the primary, tracked by BFD
+ ip route 198.51.100.0/24 203.0.113.2 200               # the backup
+end
+show bfd peers                    # each session: Status: up, the local and remote timers
+```
+
+The neighbour must run BFD too: its own static route with `bfd` towards us opens its side of the session.
+Without a profile the timers are 300 ms × 3 (`show running-config` leaves the default values out). Each end
+declares the session down after the **remote** multiplier times the interval at which the packets really
+arrive (the larger of its own receive interval and the other end's transmit interval): about 0.9 s with the
+defaults, 0.3 s with the profile above. When the link comes back, the session comes up within a few seconds
+and the primary route is installed again.
+""": """
+**BFD** (*Bidirectional Forwarding Detection*, RFC 5880) est un tout petit protocole de hello entre deux voisins :
+chacun envoie un paquet à chaque *intervalle* et déclare la session tombée après *multiplicateur* intervalles sans
+nouvelles de l'autre. Le démon `bfdd` de FRR le fait tourner (`bfdd=yes` dans `/etc/frr/daemons`), et une route
+statique peut en dépendre : une route avec `bfd` est retirée dès que sa session tombe, et revient quand la session
+est de nouveau active. Avec une route de secours flottante (section @@ref:floating@@), le routeur bascule alors même
+quand la panne est au-delà de son propre lien.
+
+```
+configure terminal
+ bfd
+  profile fast
+   receive-interval 50
+   transmit-interval 50
+   detect-multiplier 6
+  exit
+ exit
+ ip route 198.51.100.0/24 192.0.2.2 bfd profile fast    # la principale, suivie par BFD
+ ip route 198.51.100.0/24 203.0.113.2 200               # la route de secours
+end
+show bfd peers                    # chaque session : Status: up, les temporisateurs local et distant
+```
+
+Le voisin doit lui aussi faire tourner BFD : sa propre route statique avec `bfd` vers nous ouvre son côté de la
+session. Sans profil, les temporisateurs sont de 300 ms × 3 (`show running-config` omet les valeurs par défaut).
+Chaque extrémité déclare la session tombée au bout du multiplicateur **distant** fois l'intervalle auquel les
+paquets arrivent réellement (le plus grand de son propre intervalle de réception et de l'intervalle d'émission de
+l'autre extrémité) : environ 0,9 s avec les valeurs par défaut, 0,3 s avec le profil ci-dessus. Quand le lien
+revient, la session remonte en quelques secondes et la route principale est réinstallée.
+""",
+    "Running and saved configuration": "Configuration courante et configuration enregistrée",
+    """
+What you type is the **running configuration** (`show running-config`): lost when FRR restarts, unless it is
+saved.
+
+```
+write memory              # or: copy running-config startup-config
+```
+
+With `service integrated-vtysh-config` in `/etc/frr/vtysh.conf`, vtysh writes one file, `/etc/frr/frr.conf`
+(`Integrated configuration saved to /etc/frr/frr.conf`; the previous one is kept as `frr.conf.sav`), the file
+FRR reads at start. Without it (`no service integrated-vtysh-config`, the setting of some packages), `write
+memory` writes **one file per daemon** (`Configuration saved to /etc/frr/zebra.conf`, `staticd.conf`…) and
+leaves `frr.conf` alone; but FRR starts from `frr.conf` when it exists: the change is lost at the next restart,
+although it was "saved". `service integrated-vtysh-config` typed in vtysh lasts only until that vtysh exits
+(vtysh never writes its own file): write it in `/etc/frr/vtysh.conf`, and remove the files of the daemons, so
+that nobody takes them for the configuration.
+
+`frr.conf` can also be edited by hand. Then:
+
+```
+/usr/lib/frr/frr-reload.py --test /etc/frr/frr.conf    # what would change: Lines To Delete, Lines To Add
+systemctl reload frr                                   # applies the difference, nothing stops
+```
+
+`systemctl reload frr` runs `frr-reload.py`: it compares the file with the running configuration and types the
+difference, while the daemons keep running (its log: `/var/log/frr/frr-reload.log`). `systemctl restart frr`
+stops every daemon and starts them again from the file: the routes leave the kernel for a moment, and every
+BFD session goes down.
+""": """
+Ce que vous tapez est la **configuration courante** (`show running-config`) : perdue quand FRR redémarre, sauf si
+elle est enregistrée.
+
+```
+write memory              # ou : copy running-config startup-config
+```
+
+Avec `service integrated-vtysh-config` dans `/etc/frr/vtysh.conf`, vtysh écrit un seul fichier, `/etc/frr/frr.conf`
+(`Integrated configuration saved to /etc/frr/frr.conf` ; le précédent est conservé sous le nom `frr.conf.sav`), le
+fichier que FRR lit au démarrage. Sans cette ligne (`no service integrated-vtysh-config`, le réglage de certains
+paquets), `write memory` écrit **un fichier par démon** (`Configuration saved to /etc/frr/zebra.conf`,
+`staticd.conf`…) et ne touche pas à `frr.conf` ; or FRR démarre depuis `frr.conf` quand il existe : la
+modification est perdue au prochain redémarrage, bien qu'elle ait été « enregistrée ».
+`service integrated-vtysh-config` tapé dans vtysh ne dure que jusqu'à la sortie de ce vtysh (vtysh n'écrit jamais
+son propre fichier) : écrivez-le dans `/etc/frr/vtysh.conf`, et supprimez les fichiers des démons, pour que
+personne ne les prenne pour la configuration.
+
+`frr.conf` peut aussi être modifié à la main. Ensuite :
+
+```
+/usr/lib/frr/frr-reload.py --test /etc/frr/frr.conf    # ce qui changerait : Lines To Delete, Lines To Add
+systemctl reload frr                                   # applique la différence, rien ne s'arrête
+```
+
+`systemctl reload frr` lance `frr-reload.py` : il compare le fichier avec la configuration courante et tape la
+différence, pendant que les démons continuent de tourner (son journal : `/var/log/frr/frr-reload.log`).
+`systemctl restart frr` arrête tous les démons et les relance depuis le fichier : les routes quittent le noyau un
+instant, et toutes les sessions BFD tombent.
+""",
+    "A troubleshooting method": "Une méthode de dépannage",
+    """
+From the daemon to the kernel, on each router of the path, in both directions:
+
+1. **The configuration**: `show running-config`. Is the route there, with the right next hop and interface? Is
+   an interface `shutdown`? Is there a `no ip forwarding`? And in `frr.conf`: is it saved?
+2. **Zebra's table**: `show ip route <prefix>`. Is the route selected (`>`) and installed (`*`)? `inactive`:
+   its interface is down, or its next hop is not on the interface it names. Not listed at all: its next hop resolves nowhere (`show ip
+   nht`). A `K>*` route of the same prefix: a route added with `ip route add` hides it.
+3. **The kernel**: `ip route get <destination>` (the next hop really used), `ip -br link` (an interface
+   `DOWN`), `sysctl net.ipv4.ip_forward`, `ip neigh` (a next hop that does not answer ARP).
+4. **The packets**: what `ping` prints, `traceroute -n`, `tcpdump -ni eth0 icmp`.
+
+A change is finished when it is in the running configuration, works, and is saved.
+""": """
+Du démon au noyau, sur chaque routeur du chemin, dans les deux sens :
+
+1. **La configuration** : `show running-config`. La route y est-elle, avec le bon prochain saut et la bonne
+   interface ? Une interface est-elle en `shutdown` ? Y a-t-il un `no ip forwarding` ? Et dans `frr.conf` : est-elle
+   enregistrée ?
+2. **La table de zebra** : `show ip route <préfixe>`. La route est-elle sélectionnée (`>`) et installée (`*`) ?
+   `inactive` : son interface est tombée, ou son prochain saut n'est pas sur l'interface qu'elle nomme. Pas listée
+   du tout : son prochain saut ne se résout par aucune route (`show ip nht`). Une route `K>*` du même préfixe : une
+   route ajoutée avec `ip route add` la masque.
+3. **Le noyau** : `ip route get <destination>` (le prochain saut réellement utilisé), `ip -br link` (une interface
+   `DOWN`), `sysctl net.ipv4.ip_forward`, `ip neigh` (un prochain saut qui ne répond pas à ARP).
+4. **Les paquets** : ce qu'affiche `ping`, `traceroute -n`, `tcpdump -ni eth0 icmp`.
+
+Une modification est terminée quand elle est dans la configuration courante, qu'elle fonctionne et qu'elle est
+enregistrée.
+""",
+    "Part 1: solution (site cli, first steps in vtysh)": "Partie 1 : solution (site cli, premiers pas dans vtysh)",
+    "Part 2: solution (site rib, FRR and the kernel's table)": "Partie 2 : solution (site rib, FRR et la table du noyau)",
+    "Part 3: solution (site flt, floating static routes)": "Partie 3 : solution (site flt, routes statiques flottantes)",
+    "Part 4: solution (site rec, recursive next hops)": "Partie 4 : solution (site rec, prochains sauts récursifs)",
+    "Part 5: solution (site ecmp, equal-cost routes)": "Partie 5 : solution (site ecmp, routes de même coût)",
+    "Part 6: solution (site bfd, static routes tracked by BFD)": "Partie 6 : solution (site bfd, routes statiques suivies par BFD)",
+    "Part 7: solution (site cfg, saving and reloading)": "Partie 7 : solution (site cfg, enregistrement et rechargement)",
+    "Part 8: solution (site fix, the six faults)": "Partie 8 : solution (site fix, les six pannes)",
+    "Complete solution: the eight parts": "Solution complète : les huit parties",
+    "`lo` of `{m}`": "`lo` de `{m}`",
+    "How the lab works": "Fonctionnement du TP",
+    """
+Read the **Informations** tab first: each part refers to its sections.
+
+**The sites.** The lab has **eight small sites**, one per part. Each site is a network of its own: what you do
+in one site changes nothing in the others, and a part is graded on its site only. In each site, configure
+**only the routers of the column "to configure"**: they run FRR. The other machines are already configured
+(look at them, do not change them).
+
+| site | part | to configure | other machines |
+|------|------|--------------|----------------|
+{sites}
+
+**Addressing plan.** The second byte of an address tells its site, the third its network in the site. The
+`/etc/hosts` files hold the names of the machines of each site: `fix_r2-eth2` is the address of `eth2` of
+`fix_r2`, `fix_r2` alone that of its first interface. The address of `eth1` of `cli_r1` is the one part 1 asks
+you to set.
+
+| network | prefix | interfaces |
+|---------|--------|------------|
+{addressing}
+
+The carrier `bfd_carrier` is a Linux bridge: the two networks it joins are one IP subnet. The link `bfd_b12`
+(in orange on the diagram) is slow: 20 ms each way.
+
+**The values of your instance**: the circuit of `cli_r1` is `{circuit}`; the backup default route of `flt_r1`
+has the distance **{distance}**; the BFD timers of `bfd_r1` and `bfd_r2` are **{interval} ms** with the
+multiplier **{mult}**.
+
+**Rules.**
+
+- The parts are independent: do them in any order. A finished part gets all its points, whatever the state of
+  the other sites.
+- Configure the routers **in FRR** (`vtysh`), and save their configuration (`write memory`): the evaluation reads
+  the running configuration, `/etc/frr/frr.conf`, the routing tables and what `ping` gets. A route added with
+  `ip route add` earns nothing, and it hides FRR's route of the same prefix (section @@ref:static@@).
+- Leave the machines configured when you ask for an evaluation (put back a link you cut).
+""": """
+Lisez d'abord l'onglet **Informations** : chaque partie renvoie à ses sections.
+
+**Les sites.** Le TP comporte **huit petits sites**, un par partie. Chaque site est un réseau à part : ce que vous
+faites dans un site ne change rien dans les autres, et une partie n'est évaluée que sur son site. Dans chaque site,
+configurez **seulement les routeurs de la colonne « à configurer »** : ils font tourner FRR. Les autres machines
+sont déjà configurées (observez-les, ne les modifiez pas).
+
+| site | partie | à configurer | autres machines |
+|------|------|--------------|----------------|
+{sites}
+
+**Plan d'adressage.** Le deuxième octet d'une adresse indique son site, le troisième son réseau dans le site. Les
+fichiers `/etc/hosts` contiennent les noms des machines de chaque site : `fix_r2-eth2` est l'adresse de `eth2` de
+`fix_r2`, et `fix_r2` seul celle de sa première interface. L'adresse de `eth1` de `cli_r1` est celle que la
+partie 1 vous demande de définir.
+
+| réseau | préfixe | interfaces |
+|---------|--------|------------|
+{addressing}
+
+L'opérateur `bfd_carrier` est un pont Linux : les deux réseaux qu'il relie forment un seul sous-réseau IP. Le lien
+`bfd_b12` (en orange sur le schéma) est lent : 20 ms dans chaque sens.
+
+**Les valeurs de votre instance** : l'identifiant du circuit de `cli_r1` est `{circuit}` ; la route par défaut de
+secours de `flt_r1` a la distance **{distance}** ; les temporisateurs BFD de `bfd_r1` et `bfd_r2` sont de
+**{interval} ms**, avec le multiplicateur **{mult}**.
+
+**Règles.**
+
+- Les parties sont indépendantes : faites-les dans l'ordre que vous voulez. Une partie terminée obtient tous ses
+  points, quel que soit l'état des autres sites.
+- Configurez les routeurs **dans FRR** (`vtysh`), et enregistrez leur configuration (`write memory`) : l'évaluation
+  lit la configuration courante, `/etc/frr/frr.conf`, les tables de routage et ce qu'obtient `ping`. Une route
+  ajoutée avec `ip route add` ne rapporte rien, et elle masque la route de FRR du même préfixe (section
+  @@ref:static@@).
+- Laissez les machines configurées quand vous demandez une évaluation (rétablissez un lien que vous avez coupé).
+""",
+    """
+**For the instructor.** Each question ends with its solution for this instance. Three machines are hidden
+from the students (they show in the *full diagram* of a debug project): `bfd_r1_h`, `bfd_r2_h` and
+`bfd_carrier_h`, a copy of the `bfd` site with the same addresses. When both visible routers of `bfd` have a
+static route with `bfd`, the evaluation copies their running configuration onto the copies, restarts FRR
+there, cuts the hidden carrier for {cut} s and counts the replies of a ping series: the real network is never
+cut. An evaluation takes about 20 s with part 6 done, a few seconds otherwise.
+
+States: `solve_part1` to `solve_part8` apply the solution of one site; `final` applies them all (100 points).
+""": """
+**Pour l'enseignant.** Chaque question se termine par sa solution pour cette instance. Trois machines sont cachées
+aux étudiants (elles apparaissent dans le *schéma complet* d'un projet de débogage) : `bfd_r1_h`, `bfd_r2_h` et
+`bfd_carrier_h`, une copie du site `bfd` avec les mêmes adresses. Quand les deux routeurs visibles de `bfd` ont une
+route statique avec `bfd`, l'évaluation copie leur configuration courante sur les copies, y redémarre FRR, coupe
+la copie cachée de l'opérateur pendant {cut} s et compte les réponses d'une série de pings : le vrai réseau n'est
+jamais coupé. Une évaluation prend environ 20 s quand la partie 6 est faite, quelques secondes sinon.
+
+États : `solve_part1` à `solve_part8` appliquent la solution d'un site ; `final` les applique toutes (100 points).
+""",
+    "Part 1 — First steps in vtysh (site cli)": "Partie 1 — Premiers pas dans vtysh (site cli)",
+    "First steps in vtysh (site cli)": "Premiers pas dans vtysh (site cli)",
+    """
+Sections @@ref:frr@@, @@ref:vtysh@@ and @@ref:router@@. `cli_r1` runs FRR, with an empty configuration. Its
+`eth0` (`{up}`) leads to the provider `cli_isp`, whose address `{server}` stands for the Internet; its `eth1`,
+towards the LAN of `cli_h1` (`{lan}`), has no address yet.
+
+1. Open `vtysh` on `cli_r1`: `show version`, `show interface brief`, `show ip route` (what are the `C` and `L`
+   routes?), `show running-config`. Try `?` and Tab, and an abbreviation.
+2. **In FRR**, give `eth1` the address `{lan_addr}`, and `lo` the address `{loopback}`. Look at `ip -br addr`
+   in the shell.
+3. The provider's circuit is `{circuit}`: write it in the description of `eth0` (`show interface
+   description`).
+4. A default route through `cli_isp` (`{isp}`), in FRR: `cli_h1` must reach `{server}`.
+5. Save the configuration, and read `/etc/frr/frr.conf`.
+""": """
+Sections @@ref:frr@@, @@ref:vtysh@@ et @@ref:router@@. `cli_r1` fait tourner FRR, avec une configuration vide. Son
+`eth0` (`{up}`) mène au fournisseur d'accès `cli_isp`, dont l'adresse `{server}` représente Internet ; son `eth1`,
+vers le LAN de `cli_h1` (`{lan}`), n'a pas encore d'adresse.
+
+1. Ouvrez `vtysh` sur `cli_r1` : `show version`, `show interface brief`, `show ip route` (que sont les routes
+   `C` et `L` ?), `show running-config`. Essayez `?` et Tab, et une abréviation.
+2. **Dans FRR**, donnez à `eth1` l'adresse `{lan_addr}`, et à `lo` l'adresse `{loopback}`. Regardez `ip -br addr`
+   dans le shell.
+3. L'identifiant du circuit du fournisseur d'accès est `{circuit}` : écrivez-le dans la description de `eth0`
+   (`show interface description`).
+4. Une route par défaut par `cli_isp` (`{isp}`), dans FRR : `cli_h1` doit joindre `{server}`.
+5. Enregistrez la configuration, et lisez `/etc/frr/frr.conf`.
+""",
+    """
+**Solution.** On `cli_r1`:
+
+```
+vtysh
+configure terminal
+ interface eth0
+  description {circuit}
+ exit
+ interface eth1
+  ip address {lan_addr}
+ exit
+ interface lo
+  ip address {loopback}
+ exit
+ ip route 0.0.0.0/0 {isp}
+end
+write memory
+```
+
+Grading: `cli_lan_address` (2: in the kernel and in FRR's configuration), `cli_loopback` (1, the same),
+`cli_description` (1), `cli_default_route` (2: FRR's route in the kernel), `cli_server` (2: `cli_h1` pings
+`{server}`), `cli_saved` (2: the four in `frr.conf`).
+""": """
+**Solution.** Sur `cli_r1` :
+
+```
+vtysh
+configure terminal
+ interface eth0
+  description {circuit}
+ exit
+ interface eth1
+  ip address {lan_addr}
+ exit
+ interface lo
+  ip address {loopback}
+ exit
+ ip route 0.0.0.0/0 {isp}
+end
+write memory
+```
+
+Évaluation : `cli_lan_address` (2 : dans le noyau et dans la configuration de FRR), `cli_loopback` (1, de même),
+`cli_description` (1), `cli_default_route` (2 : la route de FRR dans le noyau), `cli_server` (2 : `cli_h1` joint
+`{server}` par ping), `cli_saved` (2 : les quatre dans `frr.conf`).
+""",
+    "the address of eth1, set in FRR": "l'adresse de eth1, définie dans FRR",
+    "the address of lo, set in FRR": "l'adresse de lo, définie dans FRR",
+    "the circuit in the description of eth0": "l'identifiant du circuit dans la description de eth0",
+    "FRR's default route through cli_isp": "la route par défaut de FRR par cli_isp",
+    "cli_h1 reaches the server": "cli_h1 joint le serveur",
+    "the configuration saved in frr.conf": "la configuration enregistrée dans frr.conf",
+    "Part 2 — FRR and the kernel's table (site rib)": "Partie 2 — FRR et la table du noyau (site rib)",
+    "FRR and the kernel's table (site rib)": "FRR et la table du noyau (site rib)",
+    """
+Section @@ref:static@@. `rib_r1` was configured by hand with three routes added by `ip route add`: to `{n1}`
+(behind `rib_a`), to `{n2}` (behind `rib_b`), and a default route through `rib_a`, behind which is `{server}`.
+It holds on its `lo` the networks of its customers, {customers}, of the block `{summary}` that `rib_a` routes
+to it; `{unused}` is not used yet. `{n3}`, behind `rib_b`, is in quarantine. `rib_r1` runs FRR, with an empty
+configuration.
+
+1. In `vtysh` on `rib_r1`: `show ip route`. What are the `K` routes? Are they in `show running-config`?
+2. Configure the same three routes in FRR. Are they used (`show ip route`, `ip route`)? Delete the routes
+   added by hand, and look again.
+3. From `rib_h1`, ping `{unused_host}` and run `traceroute -n {unused_host}`: what happens? On `rib_r1`, a
+   `blackhole` route for `{summary}`: what does the ping get now? And the customers?
+4. On `rib_r1`, a `reject` route for `{n3}`: `rib_h1` must get *Destination Host Unreachable* from `rib_r1`.
+   Compare `show ip route` and `ip route` for the two null routes.
+5. Save. `rib_h1` must reach `{n1_host}`, `{n2_host}` and `{server}`.
+""": """
+Section @@ref:static@@. `rib_r1` a été configuré à la main avec trois routes ajoutées par `ip route add` : vers
+`{n1}` (derrière `rib_a`), vers `{n2}` (derrière `rib_b`), et une route par défaut par `rib_a`, derrière lequel se
+trouve `{server}`. Il porte sur son `lo` les réseaux de ses clients, {customers}, du bloc `{summary}` que `rib_a`
+route vers lui ; `{unused}` n'est pas encore utilisé. `{n3}`, derrière `rib_b`, est en quarantaine. `rib_r1` fait
+tourner FRR, avec une configuration vide.
+
+1. Dans `vtysh` sur `rib_r1` : `show ip route`. Que sont les routes `K` ? Sont-elles dans `show running-config` ?
+2. Configurez les trois mêmes routes dans FRR. Sont-elles utilisées (`show ip route`, `ip route`) ? Supprimez les
+   routes ajoutées à la main, et regardez de nouveau.
+3. Depuis `rib_h1`, faites un ping vers `{unused_host}` et lancez `traceroute -n {unused_host}` : que se
+   passe-t-il ? Sur `rib_r1`, une route `blackhole` pour `{summary}` : qu'obtient le ping maintenant ? Et les
+   clients ?
+4. Sur `rib_r1`, une route `reject` pour `{n3}` : `rib_h1` doit obtenir *Destination Host Unreachable* de la part
+   de `rib_r1`. Comparez `show ip route` et `ip route` pour les deux routes nulles.
+5. Enregistrez. `rib_h1` doit joindre `{n1_host}`, `{n2_host}` et `{server}`.
+""",
+    """
+**Solution.** The `K>*` routes are the kernel's: absent from the configuration. FRR's routes of the same
+prefixes stay `S` without `>*` (distance 1 against 0) until the kernel routes are deleted. On `rib_r1`:
+
+```
+ip route del {n1} via {a}
+ip route del {n2} via {b}
+ip route del default via {a}
+vtysh
+configure terminal
+ ip route {n1} {a}
+ ip route {n2} {b}
+ ip route 0.0.0.0/0 {a}
+ ip route {summary} blackhole
+ ip route {n3} reject
+end
+write memory
+```
+
+Step 3: the request goes back and forth between `rib_r1` (default route) and `rib_a` (the /22) until its TTL
+runs out: `Time to live exceeded`, `traceroute` shows the two routers in turn. With the blackhole the ping gets
+nothing; the customers' /24 are more specific and still answer. The kernel shows `blackhole {summary} proto
+static metric 20` and `unreachable {n3} proto static metric 20`. Grading: `rib_frr_routes` (3: one per route,
+FRR's in the kernel), `rib_no_kernel_routes` (2: no route added by hand left, FRR's three there),
+`rib_h1_reaches` (2), `rib_blackhole` (2: the route, and the ping of the unused /24 dropped silently),
+`rib_reject` (2: the route, and *Destination Host Unreachable* from `{r1}`), `rib_saved` (1: the five routes).
+""": """
+**Solution.** Les routes `K>*` sont celles du noyau : absentes de la configuration. Les routes de FRR des mêmes
+préfixes restent `S` sans `>*` (distance 1 contre 0) jusqu'à ce que les routes du noyau soient supprimées. Sur
+`rib_r1` :
+
+```
+ip route del {n1} via {a}
+ip route del {n2} via {b}
+ip route del default via {a}
+vtysh
+configure terminal
+ ip route {n1} {a}
+ ip route {n2} {b}
+ ip route 0.0.0.0/0 {a}
+ ip route {summary} blackhole
+ ip route {n3} reject
+end
+write memory
+```
+
+Étape 3 : la requête fait des allers-retours entre `rib_r1` (route par défaut) et `rib_a` (le /22) jusqu'à
+l'épuisement de son TTL : `Time to live exceeded`, et `traceroute` montre les deux routeurs tour à tour. Avec le
+blackhole, le ping n'obtient rien ; les /24 des clients sont plus spécifiques et répondent toujours. Le noyau
+montre `blackhole {summary} proto static metric 20` et `unreachable {n3} proto static metric 20`. Évaluation :
+`rib_frr_routes` (3 : une par route, celle de FRR dans le noyau), `rib_no_kernel_routes` (2 : plus aucune route
+ajoutée à la main, les trois de FRR présentes), `rib_h1_reaches` (2), `rib_blackhole` (2 : la route, et le ping du
+/24 inutilisé jeté en silence), `rib_reject` (2 : la route, et *Destination Host Unreachable* de la part de
+`{r1}`), `rib_saved` (1 : les cinq routes).
+""",
+    "FRR's three routes in the kernel": "les trois routes de FRR dans le noyau",
+    "no route added by hand left": "plus aucune route ajoutée à la main",
+    "rib_h1 reaches the two networks and the server": "rib_h1 joint les deux réseaux et le serveur",
+    "the unused part of the block dropped silently": "la partie inutilisée du bloc jetée en silence",
+    "the quarantined network rejected": "le réseau en quarantaine rejeté",
+    "the five routes saved in frr.conf": "les cinq routes enregistrées dans frr.conf",
+    "Part 3 — Floating static routes (site flt)": "Partie 3 — Routes statiques flottantes (site flt)",
+    "Floating static routes (site flt)": "Routes statiques flottantes (site flt)",
+    """
+Section @@ref:floating@@. `flt_r1` has two providers: `flt_isp1` on its `eth1` (`{u1}`), its main link, and
+`flt_isp2` on its `eth2` (`{u2}`), a backup. Both reach the server `flt_srv` (`{srv}`). `flt_h1` is on the LAN
+of `flt_r1`.
+
+1. In FRR on `flt_r1`: a default route through `flt_isp1`, and a floating default route through `flt_isp2` at
+   the distance **{distance}**. Read `show ip route 0.0.0.0/0`.
+2. `flt_h1` pings `{srv}`. Then, on `flt_r1`: `ip link set eth1 down`. Which default route is used now (`show
+   ip route`, `ip route`)? `traceroute -n {srv}` from `flt_h1`: which provider is crossed? Why does the ping
+   fail all the same? (Through which provider does `flt_srv` answer?)
+3. `ip link set eth1 up` on `flt_r1`: which default route now? Compare with a route added by `ip route add`
+   (static routing 2).
+4. Save the configuration.
+""": """
+Section @@ref:floating@@. `flt_r1` a deux fournisseurs d'accès : `flt_isp1` sur son `eth1` (`{u1}`), son lien
+principal, et `flt_isp2` sur son `eth2` (`{u2}`), un lien de secours. Tous deux joignent le serveur `flt_srv`
+(`{srv}`). `flt_h1` est sur le LAN de `flt_r1`.
+
+1. Dans FRR sur `flt_r1` : une route par défaut par `flt_isp1`, et une route par défaut flottante par `flt_isp2`
+   à la distance **{distance}**. Lisez `show ip route 0.0.0.0/0`.
+2. Lancez un ping de `flt_h1` vers `{srv}`. Puis, sur `flt_r1` : `ip link set eth1 down`. Quelle route par défaut
+   est utilisée maintenant (`show ip route`, `ip route`) ? `traceroute -n {srv}` depuis `flt_h1` : quel
+   fournisseur d'accès est traversé ? Pourquoi le ping échoue-t-il malgré tout ? (Par quel fournisseur d'accès
+   `flt_srv` répond-il ?)
+3. `ip link set eth1 up` sur `flt_r1` : quelle route par défaut maintenant ? Comparez avec une route ajoutée par
+   `ip route add` (routage statique 2).
+4. Enregistrez la configuration.
+""",
+    """
+**Solution.** On `flt_r1`:
+
+```
+vtysh
+configure terminal
+ ip route 0.0.0.0/0 {isp1}
+ ip route 0.0.0.0/0 {isp2} {distance}
+end
+write memory
+```
+
+Step 2: the route through `eth1` turns `inactive` and zebra installs the backup (`S>* 0.0.0.0/0 [{distance}/0]
+via {isp2}`); the traceroute crosses `flt_isp2`, but `flt_srv` answers through `flt_isp1`, which still sends the
+replies to its link towards `flt_r1`: the failure is seen by `flt_r1` alone. Step 3: FRR installs the primary
+again by itself. Grading: `flt_primary` (3: selected and in the kernel), `flt_backup` (3: waiting at distance
+{distance}), `flt_h1_reaches` (2), `flt_saved` (2).
+""": """
+**Solution.** Sur `flt_r1` :
+
+```
+vtysh
+configure terminal
+ ip route 0.0.0.0/0 {isp1}
+ ip route 0.0.0.0/0 {isp2} {distance}
+end
+write memory
+```
+
+Étape 2 : la route par `eth1` devient `inactive` et zebra installe la route de secours (`S>* 0.0.0.0/0 [{distance}/0]
+via {isp2}`) ; le traceroute traverse `flt_isp2`, mais `flt_srv` répond par `flt_isp1`, qui envoie toujours les
+réponses sur son lien vers `flt_r1` : la panne n'est vue que par `flt_r1`. Étape 3 : FRR réinstalle la principale
+de lui-même. Évaluation : `flt_primary` (3 : sélectionnée et dans le noyau), `flt_backup` (3 : en attente à la
+distance {distance}), `flt_h1_reaches` (2), `flt_saved` (2).
+""",
+    "the default route through flt_isp1": "la route par défaut par flt_isp1",
+    "the floating default route through flt_isp2": "la route par défaut flottante par flt_isp2",
+    "flt_h1 reaches the server": "flt_h1 joint le serveur",
+    "both routes saved in frr.conf": "les deux routes enregistrées dans frr.conf",
+    "Part 4 — Recursive next hops (site rec)": "Partie 4 — Prochains sauts récursifs (site rec)",
+    "Recursive next hops (site rec)": "Prochains sauts récursifs (site rec)",
+    """
+Section @@ref:recursive@@. `rec_r1` reaches `rec_far` through two routers, `rec_p1` (on its `eth0`) and
+`rec_p2` (on its `eth1`). `rec_far` has the loopback address `{loopback}` and two networks, `{n1}` and `{n2}`.
+The LAN of `rec_r1` is on its `lo`: `{lan}`.
+
+1. On `rec_r1`, in the shell: `ip route add {n1} via {lo_ip}`. Why does Linux refuse it?
+2. In FRR: a route to `{loopback}` through `rec_p1`, and a route to each network of `rec_far` with the next hop
+   **`{lo_ip}`**. Read `show ip route`, `ip route` and `show ip nht`.
+3. `rec_p1` goes into maintenance: make the route to `{loopback}` go through `rec_p2`, **without touching the
+   routes of the two networks**. Check that they follow (`ip route`), and ping `{n1_host}` and `{n2_host}` from
+   `rec_r1` (`ping -I {lan_host} …`).
+4. Save the configuration.
+""": """
+Section @@ref:recursive@@. `rec_r1` joint `rec_far` par deux routeurs, `rec_p1` (sur son `eth0`) et `rec_p2` (sur
+son `eth1`). `rec_far` a l'adresse de bouclage `{loopback}` et deux réseaux, `{n1}` et `{n2}`. Le LAN de `rec_r1`
+est sur son `lo` : `{lan}`.
+
+1. Sur `rec_r1`, dans le shell : `ip route add {n1} via {lo_ip}`. Pourquoi Linux refuse-t-il cette route ?
+2. Dans FRR : une route vers `{loopback}` par `rec_p1`, et une route vers chaque réseau de `rec_far` avec le
+   prochain saut **`{lo_ip}`**. Lisez `show ip route`, `ip route` et `show ip nht`.
+3. `rec_p1` part en maintenance : faites passer la route vers `{loopback}` par `rec_p2`, **sans toucher aux routes
+   des deux réseaux**. Vérifiez qu'elles suivent (`ip route`), et faites un ping vers `{n1_host}` et `{n2_host}`
+   depuis `rec_r1` (`ping -I {lan_host} …`).
+4. Enregistrez la configuration.
+""",
+    """
+**Solution.** Linux answers `Error: Nexthop has invalid gateway.`: `{lo_ip}` is on no link of `rec_r1`. On
+`rec_r1`:
+
+```
+vtysh
+configure terminal
+ ip route {lo_ip}/32 {p1}
+ ip route {n1} {lo_ip}
+ ip route {n2} {lo_ip}
+end
+```
+
+`show ip route` shows `S>  {n1} [1/0] via {lo_ip} (recursive)` and under it `*  via {p1}, eth0`; the kernel
+has `{n1} … via {p1} dev eth0 proto static`. Then:
+
+```
+vtysh
+configure terminal
+ no ip route {lo_ip}/32 {p1}
+ ip route {lo_ip}/32 {p2}
+end
+write memory
+```
+
+The two networks now go through `{p2}` (`eth1`). Grading: `rec_loopback_route` (3: through `rec_p2`),
+`rec_far_routes` (3: both with the next hop `{lo_ip}`), `rec_resolved` (2: in the kernel through `rec_p2`, with
+those routes), `rec_reaches` (2), `rec_saved` (2).
+""": """
+**Solution.** Linux répond `Error: Nexthop has invalid gateway.` : `{lo_ip}` n'est sur aucun lien de `rec_r1`. Sur
+`rec_r1` :
+
+```
+vtysh
+configure terminal
+ ip route {lo_ip}/32 {p1}
+ ip route {n1} {lo_ip}
+ ip route {n2} {lo_ip}
+end
+```
+
+`show ip route` montre `S>  {n1} [1/0] via {lo_ip} (recursive)` et en dessous `*  via {p1}, eth0` ; le noyau a
+`{n1} … via {p1} dev eth0 proto static`. Ensuite :
+
+```
+vtysh
+configure terminal
+ no ip route {lo_ip}/32 {p1}
+ ip route {lo_ip}/32 {p2}
+end
+write memory
+```
+
+Les deux réseaux passent maintenant par `{p2}` (`eth1`). Évaluation : `rec_loopback_route` (3 : par `rec_p2`),
+`rec_far_routes` (3 : les deux avec le prochain saut `{lo_ip}`), `rec_resolved` (2 : dans le noyau par `rec_p2`,
+avec ces routes), `rec_reaches` (2), `rec_saved` (2).
+""",
+    "the route to the loopback through rec_p2": "la route vers l'adresse de bouclage par rec_p2",
+    "the far networks through the loopback": "les réseaux lointains par l'adresse de bouclage",
+    "the far networks resolved through rec_p2": "les réseaux lointains résolus par rec_p2",
+    "rec_r1 reaches the far networks": "rec_r1 joint les réseaux lointains",
+    "the three routes saved in frr.conf": "les trois routes enregistrées dans frr.conf",
+    "Part 5 — Equal-cost routes (site ecmp)": "Partie 5 — Routes de même coût (site ecmp)",
+    "Equal-cost routes (site ecmp)": "Routes de même coût (site ecmp)",
+    """
+Section @@ref:ecmp@@. `ecmp_r1` reaches the network `{far}` of the server `ecmp_srv` (`{srv}`) through `ecmp_a`
+(on its `eth0`) and through `ecmp_b` (on its `eth1`). Its LAN is on its `lo`: `{lan}`.
+
+1. In FRR on `ecmp_r1`: two routes to `{far}`, one through each router, **with the same distance**. Read `show
+   ip route {far}` and `ip route show {far}`.
+2. `ip route get {srv} ipproto udp sport N dport 53` for a few values of N: which path does each flow take?
+3. Make the kernel spread the flows by their ports, and make that setting permanent (a file of
+   `/etc/sysctl.d/`). Look at step 2 again.
+4. Save FRR's configuration.
+""": """
+Section @@ref:ecmp@@. `ecmp_r1` joint le réseau `{far}` du serveur `ecmp_srv` (`{srv}`) par `ecmp_a` (sur son
+`eth0`) et par `ecmp_b` (sur son `eth1`). Son LAN est sur son `lo` : `{lan}`.
+
+1. Dans FRR sur `ecmp_r1` : deux routes vers `{far}`, une par chaque routeur, **avec la même distance**. Lisez
+   `show ip route {far}` et `ip route show {far}`.
+2. `ip route get {srv} ipproto udp sport N dport 53` pour quelques valeurs de N : quel chemin prend chaque flux ?
+3. Faites répartir les flux par le noyau selon leurs ports, et rendez ce paramètre permanent (un fichier de
+   `/etc/sysctl.d/`). Reprenez l'étape 2.
+4. Enregistrez la configuration de FRR.
+""",
+    """
+**Solution.** On `ecmp_r1`:
+
+```
+vtysh
+configure terminal
+ ip route {far} {a}
+ ip route {far} {b}
+end
+write memory
+sysctl -w {sysctl}=1
+echo '{sysctl} = 1' > /etc/sysctl.d/90-ecmp.conf
+```
+
+`ip route show {far}` gives one route with two `nexthop` lines. With the policy 0 every flow of step 2 takes
+the same path (the addresses do not change); with 1 they spread over both. Grading: `ecmp_routes` (2: the same
+distance), `ecmp_multipath` (3: one kernel route through both), `ecmp_hash_policy` (2), `ecmp_hash_saved` (1),
+`ecmp_flows` (2: {flows} flows of `ip route get` use both next hops), `ecmp_saved` (2).
+""": """
+**Solution.** Sur `ecmp_r1` :
+
+```
+vtysh
+configure terminal
+ ip route {far} {a}
+ ip route {far} {b}
+end
+write memory
+sysctl -w {sysctl}=1
+echo '{sysctl} = 1' > /etc/sysctl.d/90-ecmp.conf
+```
+
+`ip route show {far}` donne une seule route avec deux lignes `nexthop`. Avec la politique 0, tous les flux de
+l'étape 2 prennent le même chemin (les adresses ne changent pas) ; avec 1, ils se répartissent sur les deux.
+Évaluation : `ecmp_routes` (2 : la même distance), `ecmp_multipath` (3 : une route du noyau par les deux),
+`ecmp_hash_policy` (2), `ecmp_hash_saved` (1), `ecmp_flows` (2 : {flows} flux de `ip route get` utilisent les deux
+prochains sauts), `ecmp_saved` (2).
+""",
+    "two routes of the same distance": "deux routes de même distance",
+    "a multipath route in the kernel": "une route multipath dans le noyau",
+    "the flows hashed with their ports": "les flux hachés avec leurs ports",
+    "the hash policy in /etc/sysctl.d": "la politique de hachage dans /etc/sysctl.d",
+    "the flows spread over both paths": "les flux répartis sur les deux chemins",
+    "Part 6 — Static routes tracked by BFD (site bfd)": "Partie 6 — Routes statiques suivies par BFD (site bfd)",
+    "Static routes tracked by BFD (site bfd)": "Routes statiques suivies par BFD (site bfd)",
+    """
+Sections @@ref:bfd@@ and @@ref:floating@@. `bfd_r1` and `bfd_r2` are linked twice: through the operator
+`bfd_carrier` (a Linux bridge: the primary path, `{c}`) and through the slow link `bfd_b12` (`{b}`, 20 ms each
+way). `bfd_r1` holds `{lan1}` and `bfd_r2` `{lan2}`, each on its `lo`. Both run FRR, with `bfdd`.
+
+1. On both routers, a BFD profile with the intervals **{interval} ms** (receive and transmit) and the
+   multiplier **{mult}**.
+2. On both routers: a static route to the other network through the carrier, tracked by BFD with that profile,
+   and a backup route of the same prefix through `bfd_b12` with a higher distance. `show bfd peers`: the session
+   and its timers; `show ip route`.
+3. Ping every 0.1 s from `bfd_r1` (`ping -i 0.1 -I {lan1_host} {lan2_host}`) and cut the carrier (`ip link set
+   eth1 down` on `bfd_carrier`) for a few seconds: how many replies are lost, and how slow are the others? Put
+   the carrier back: the primary route returns.
+4. Save the configuration of both routers.
+
+The evaluation copies your running configurations onto a hidden copy of the site and cuts its carrier for {cut} s
+during a series of {count} pings: at most {lost} may be lost.
+""": """
+Sections @@ref:bfd@@ et @@ref:floating@@. `bfd_r1` et `bfd_r2` sont reliés deux fois : par l'opérateur
+`bfd_carrier` (un pont Linux : le chemin principal, `{c}`) et par le lien lent `bfd_b12` (`{b}`, 20 ms dans chaque
+sens). `bfd_r1` porte `{lan1}` et `bfd_r2` `{lan2}`, chacun sur son `lo`. Les deux font tourner FRR, avec `bfdd`.
+
+1. Sur les deux routeurs, un profil BFD avec les intervalles **{interval} ms** (réception et émission) et le
+   multiplicateur **{mult}**.
+2. Sur les deux routeurs : une route statique vers le réseau d'en face par l'opérateur, suivie par BFD avec ce
+   profil, et une route de secours du même préfixe par `bfd_b12` avec une distance plus grande. `show bfd peers` :
+   la session et ses temporisateurs ; `show ip route`.
+3. Lancez un ping toutes les 0,1 s depuis `bfd_r1` (`ping -i 0.1 -I {lan1_host} {lan2_host}`) et coupez
+   l'opérateur (`ip link set eth1 down` sur `bfd_carrier`) pendant quelques secondes : combien de réponses sont
+   perdues, et quel est le temps de réponse des autres ? Remettez l'opérateur en service : la route principale revient.
+4. Enregistrez la configuration des deux routeurs.
+
+L'évaluation copie vos configurations courantes sur une copie cachée du site et coupe son opérateur {cut} s durant
+une série de {count} pings : au plus {lost} peuvent être perdus.
+""",
+    """
+**Solution.** On `bfd_r1` (on `bfd_r2` the same with `{lan1}`, `{r1c}` and `{r1b}`):
+
+```
+vtysh
+configure terminal
+ bfd
+  profile {profile}
+   receive-interval {interval}
+   transmit-interval {interval}
+   detect-multiplier {mult}
+  exit
+ exit
+ ip route {lan2} {r2c} bfd profile {profile}
+ ip route {lan2} {r2b} {distance}
+end
+write memory
+```
+
+A cut of {cut} s loses a few replies (3 of 90 at 100 ms × 3, 9 at 200 ms × 5), then the backup answers in about
+40 ms; without BFD the whole cut is lost (39 of 90). Grading: `bfd_sessions_up` (2), `bfd_floating_routes` (3:
+the primary selected, the backup at a higher distance, on both routers), `bfd_timers` (3: the intervals and the
+multiplier of both sessions), `bfd_saved` (2: both routes in `/etc/frr/frr.conf` of both routers),
+`bfd_failover` (6: on the hidden copy, at most {lost} lost and at least {slow} replies through the backup).
+""": """
+**Solution.** Sur `bfd_r1` (sur `bfd_r2`, la même chose avec `{lan1}`, `{r1c}` et `{r1b}`) :
+
+```
+vtysh
+configure terminal
+ bfd
+  profile {profile}
+   receive-interval {interval}
+   transmit-interval {interval}
+   detect-multiplier {mult}
+  exit
+ exit
+ ip route {lan2} {r2c} bfd profile {profile}
+ ip route {lan2} {r2b} {distance}
+end
+write memory
+```
+
+Une coupure de {cut} s fait perdre quelques réponses (3 sur 90 à 100 ms × 3, 9 à 200 ms × 5), puis les réponses
+reviennent par la route de secours en 40 ms environ ; sans BFD, toute la durée de la coupure est perdue (39 sur
+90). Évaluation : `bfd_sessions_up` (2), `bfd_floating_routes` (3 : la principale sélectionnée, la route de
+secours à une distance plus grande, sur les deux routeurs), `bfd_timers` (3 : les intervalles et le multiplicateur
+des deux sessions), `bfd_saved` (2 : les deux routes dans `/etc/frr/frr.conf` des deux routeurs), `bfd_failover`
+(6 : sur la copie cachée, au plus {lost} réponses perdues et au moins {slow} réponses par la route de secours).
+""",
+    "the BFD session is up on both routers": "la session BFD est active sur les deux routeurs",
+    "a primary route and a floating backup on both routers": "une route principale et une route de secours flottante sur les deux routeurs",
+    "the timers of the sessions": "les temporisateurs des sessions",
+    "the routes saved in /etc/frr/frr.conf": "les routes enregistrées dans /etc/frr/frr.conf",
+    "the backup takes over within a second": "la route de secours prend le relais en moins d'une seconde",
+    "Part 7 — Saving, restarting, reloading (site cfg)": "Partie 7 — Enregistrer, redémarrer, recharger (site cfg)",
+    "Saving, restarting, reloading (site cfg)": "Enregistrer, redémarrer, recharger (site cfg)",
+    """
+Section @@ref:save@@. `cfg_r1` runs FRR; `cfg_x` (`{x}`) holds the networks `{a}` and `{b}`. The LAN of
+`cfg_r1` is on its `lo`: `{lan}`.
+
+1. In `vtysh` on `cfg_r1`: a route to `{a}` through `cfg_x`, then `write memory`. Which files are written?
+   (`ls -l /etc/frr`.) Then `systemctl restart frr`: where is the route?
+2. Make vtysh save the integrated configuration, for good. Then the route to `{a}` again, `write memory`, and
+   remove the files the first `write memory` wrote.
+3. Without vtysh: add the route to `{b}` through `cfg_x` to `/etc/frr/frr.conf` with an editor, look at what
+   `/usr/lib/frr/frr-reload.py --test /etc/frr/frr.conf` would change, then apply it with `systemctl reload frr`.
+   Check `show running-config` and `ip route`.
+""": """
+Section @@ref:save@@. `cfg_r1` fait tourner FRR ; `cfg_x` (`{x}`) porte les réseaux `{a}` et `{b}`. Le LAN de
+`cfg_r1` est sur son `lo` : `{lan}`.
+
+1. Dans `vtysh` sur `cfg_r1` : une route vers `{a}` par `cfg_x`, puis `write memory`. Quels fichiers sont
+   écrits ? (`ls -l /etc/frr`.) Puis `systemctl restart frr` : où est passée la route ?
+2. Faites enregistrer par vtysh la configuration intégrée, pour de bon. Puis de nouveau la route vers `{a}`,
+   `write memory`, et supprimez les fichiers que le premier `write memory` a écrits.
+3. Sans vtysh : ajoutez la route vers `{b}` par `cfg_x` à `/etc/frr/frr.conf` avec un éditeur, regardez ce que
+   `/usr/lib/frr/frr-reload.py --test /etc/frr/frr.conf` changerait, puis appliquez-la avec
+   `systemctl reload frr`. Vérifiez `show running-config` et `ip route`.
+""",
+    """
+**Solution.** Step 1: `write memory` prints `Can't save to configuration file, using vtysh.` and writes
+`zebra.conf` and `staticd.conf`; `frr.conf` is unchanged, so the route is gone after the restart. On `cfg_r1`:
+
+```
+echo 'service integrated-vtysh-config' > /etc/frr/vtysh.conf
+vtysh -c 'configure terminal' -c 'ip route {a} {x}' -c 'end' -c 'write memory'
+rm -f /etc/frr/zebra.conf /etc/frr/staticd.conf /etc/frr/mgmtd.conf /etc/frr/bfdd.conf
+```
+
+Then the line `ip route {b} {x}` added to `/etc/frr/frr.conf` (under the route to `{a}`),
+`/usr/lib/frr/frr-reload.py --test /etc/frr/frr.conf` lists it under *Lines To Add*, and `systemctl reload frr`
+applies it without restarting the daemons. Grading: `cfg_integrated` (2: `/etc/frr/vtysh.conf`), `cfg_route_a` (2: running and saved),
+`cfg_route_b` (2: running and saved), `cfg_kernel` (2: both in the kernel), `cfg_no_split_files` (2).
+""": """
+**Solution.** Étape 1 : `write memory` affiche `Can't save to configuration file, using vtysh.` et écrit
+`zebra.conf` et `staticd.conf` ; `frr.conf` est inchangé, si bien que la route a disparu après le redémarrage. Sur
+`cfg_r1` :
+
+```
+echo 'service integrated-vtysh-config' > /etc/frr/vtysh.conf
+vtysh -c 'configure terminal' -c 'ip route {a} {x}' -c 'end' -c 'write memory'
+rm -f /etc/frr/zebra.conf /etc/frr/staticd.conf /etc/frr/mgmtd.conf /etc/frr/bfdd.conf
+```
+
+Ensuite, une fois la ligne `ip route {b} {x}` ajoutée à `/etc/frr/frr.conf` (sous la route vers `{a}`),
+`/usr/lib/frr/frr-reload.py --test /etc/frr/frr.conf` la liste sous *Lines To Add*, et `systemctl reload frr`
+l'applique sans redémarrer les démons. Évaluation : `cfg_integrated` (2 : `/etc/frr/vtysh.conf`), `cfg_route_a`
+(2 : en vigueur et enregistrée), `cfg_route_b` (2 : en vigueur et enregistrée), `cfg_kernel` (2 : les deux dans le
+noyau), `cfg_no_split_files` (2).
+""",
+    "the integrated configuration for good": "la configuration intégrée, pour de bon",
+    "the route typed in vtysh, running and saved": "la route tapée dans vtysh, en vigueur et enregistrée",
+    "the route added to frr.conf, running and saved": "la route ajoutée à frr.conf, en vigueur et enregistrée",
+    "both routes in the kernel": "les deux routes dans le noyau",
+    "no file of a daemon left in /etc/frr": "plus aucun fichier de démon dans /etc/frr",
+    "Part 8 — Troubleshooting with vtysh (site fix)": "Partie 8 — Dépannage avec vtysh (site fix)",
+    "Troubleshooting with vtysh (site fix)": "Dépannage avec vtysh (site fix)",
+    """
+Section @@ref:fix@@. `fix_h1` — `fix_r1` — `fix_r2` (with `fix_h2`) — `fix_r3` — `fix_h3`: every host must
+ping the two others. The three routers run FRR, and somebody configured them; **six faults** keep the site
+from working: a router that does not forward, an interface shut down, a route whose next hop resolves
+nowhere, a route added by hand that hides FRR's route, a route bound to the wrong interface, and a forgotten
+null route.
+
+Find and fix each fault on the router that holds it, **in FRR** (but the route added by hand, which is not
+FRR's), and save the configuration of the three routers. Use the method of section @@ref:fix@@: the
+configuration, zebra's table, the kernel, then the packets.
+""": """
+Section @@ref:fix@@. `fix_h1` — `fix_r1` — `fix_r2` (avec `fix_h2`) — `fix_r3` — `fix_h3` : chaque hôte doit
+joindre les deux autres par ping. Les trois routeurs font tourner FRR, et quelqu'un les a configurés ; **six
+pannes** empêchent le site de fonctionner : un routeur qui ne retransmet pas les paquets, une interface désactivée,
+une route dont le prochain saut ne se résout par aucune route, une route ajoutée à la main qui masque la route de
+FRR, une route liée à la mauvaise interface, et une route nulle oubliée.
+
+Trouvez et corrigez chaque panne sur le routeur qui la porte, **dans FRR** (sauf la route ajoutée à la main, qui
+n'est pas une route de FRR), et enregistrez la configuration des trois routeurs. Suivez la méthode de la section
+@@ref:fix@@ : la configuration, la table de zebra, le noyau, puis les paquets.
+""",
+    """
+**Solution.** The six faults and their fix:
+
+1. `fix_r2` does not forward: `no ip forwarding` in its configuration: `ip forwarding` in vtysh;
+2. `fix_r3` has `eth0` (towards `fix_h3`) shut down: `interface eth0`, `no shutdown`;
+3. `fix_r1` sends `{lan3}` to `{r3_l23}`, which is on no link of `fix_r1`: the route resolves nowhere, absent
+   from `show ip route` (`show ip nht`: `unresolved`): `no ip route {lan3} {r3_l23}`, `ip route {lan3} {r2_l12}`;
+4. `fix_r2` has a route added by hand, `{lan1} via {bad}` (nobody), which hides FRR's route (`K>*` against `S`):
+   `ip route del {lan1} via {bad}` in the shell;
+5. `fix_r3` has `ip route {lan1} {r2_l23} eth0`, but `{r2_l23}` is on `eth1`: `inactive` once `eth0` is up (while
+   `eth0` is shut down the route is not even listed). `no ip route {lan1} {r2_l23} eth0`, `ip route {lan1}
+   {r2_l23}`;
+6. `fix_r2` drops `fix_h3` silently: `no ip route {h3}/32 Null0`.
+
+Then `write memory` on the three routers. Grading: one element of 2 points per fault (`fix_forwarding`,
+`fix_shutdown`, `fix_r1_next_hop`, `fix_kernel_route`, `fix_r3_interface`, `fix_null_route`), each fixed in the
+running state and in `frr.conf` (the routes of `fix_r1` / `fix_r3`: the running ones saved), and `fix_pings`
+(6: one point per host pinging another).
+""": """
+**Solution.** Les six pannes et leur correction :
+
+1. `fix_r2` ne retransmet pas les paquets : `no ip forwarding` dans sa configuration : `ip forwarding` dans vtysh ;
+2. `fix_r3` a son interface `eth0` (vers `fix_h3`) désactivée : `interface eth0`, `no shutdown` ;
+3. `fix_r1` envoie `{lan3}` vers `{r3_l23}`, qui n'est sur aucun lien de `fix_r1` : la route ne se résout par
+   aucune route, elle est absente de `show ip route` (`show ip nht` : `unresolved`) : `no ip route {lan3} {r3_l23}`,
+   `ip route {lan3} {r2_l12}` ;
+4. `fix_r2` a une route ajoutée à la main, `{lan1} via {bad}` (une adresse que personne ne porte), qui masque la
+   route de FRR (`K>*` contre `S`) : `ip route del {lan1} via {bad}` dans le shell ;
+5. `fix_r3` a `ip route {lan1} {r2_l23} eth0`, mais `{r2_l23}` est sur `eth1` : la route est `inactive` une fois
+   `eth0` réactivée (tant que `eth0` est désactivée, elle n'est même pas listée). `no ip route {lan1} {r2_l23}
+   eth0`, `ip route {lan1} {r2_l23}` ;
+6. `fix_r2` jette en silence les paquets vers `fix_h3` : `no ip route {h3}/32 Null0`.
+
+Puis `write memory` sur les trois routeurs. Évaluation : un élément de 2 points par panne (`fix_forwarding`,
+`fix_shutdown`, `fix_r1_next_hop`, `fix_kernel_route`, `fix_r3_interface`, `fix_null_route`), chacune corrigée
+dans l'état en vigueur et dans `frr.conf` (pour les routes de `fix_r1` / `fix_r3` : celles en vigueur,
+enregistrées), et `fix_pings` (6 : un point par hôte qui joint un autre hôte par ping).
+""",
+    "fix_r2 forwards, saved": "fix_r2 retransmet les paquets, correction enregistrée",
+    "fix_r3's eth0 up, saved": "eth0 de fix_r3 active, correction enregistrée",
+    "fix_r1's route to lan3, saved": "la route de fix_r1 vers lan3, enregistrée",
+    "no route added by hand on fix_r2": "plus de route ajoutée à la main sur fix_r2",
+    "fix_r3's route back to lan1, saved": "la route retour de fix_r3 vers lan1, enregistrée",
+    "no null route for fix_h3 on fix_r2, saved": "plus de route nulle pour fix_h3 sur fix_r2, correction enregistrée",
+    "the three hosts reach each other": "les trois hôtes se joignent",
+}}

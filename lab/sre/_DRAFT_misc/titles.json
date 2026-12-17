@@ -323,7 +323,8 @@
       "en"
     ],
     "static_routing3.py": [
-      "en"
+      "en",
+      "fr"
     ],
     "suricata-fail2ban.py": [
       "fr",
@@ -474,7 +475,8 @@
     "en": "Static routing 2: prefixes, summaries, null routes, backup routes and troubleshooting"
   },
   "static_routing3.py": {
-    "en": "Static routing 3: FRR and vtysh (static routes, distances, recursion, ECMP, BFD, saving, troubleshooting)"
+    "en": "Static routing 3: FRR and vtysh (static routes, distances, recursion, ECMP, BFD, saving, troubleshooting)",
+    "fr": "Routage statique 3 : FRR et vtysh (routes statiques, distances, récursion, ECMP, BFD, enregistrement, dépannage)"
   },
   "isis-ipv6-sr-bfd.py": {
     "de": "IS-IS: IPv6-Multi-Topologie, Segment Routing und BFD",
