@@ -1,3 +1,30 @@
+sysreseval (0.26.1-1) unstable; urgency=medium
+
+  * 1. New network type cable: a link between two machines that carries the link
+    state. 48 labs now use it.
+  * 2. Networks tab: cables are listed, and a new column shows the link state of
+    each interface live. Network names are underlined on the schemas.
+  * 3. Exams: a lab can allow a few self-evaluations (max_self_grades_in_exam,
+    off by default), and web exams now record the terminals (on by default).
+  * 4. Labs: new drafts awk1-2, sed1-3, static_routing3 (FRR), dos,
+    observability and podman1-3; static_routing2 and network-performance also in
+    French. New images devops13 1.44 and observability13 1.43: run sre
+    preload-images before a class.
+  * 5. Image preload by the agents: no longer for kathara-kvm by default, and
+    nothing is loaded into a store with less than 10 GB free.
+  * 6. Pool page: a new Network column shows whether the network plugin or cable
+    program of each host is up to date.
+  * 7. Fixes: sre start stuck after a full disk (kathara-kvm); web projects left
+    unmanaged when their page was closed during the start; simultaneous
+    evaluations of one project.
+  * 8. Re-grading: sre re-eval and sre check-eval now read the captures saved in
+    the archive (wireshark lab and exams using lib/pcap_gen.py; not yet the TCP
+    lab), and re-eval keeps the saved files.
+  * 9. New skills/ directory: instructions for AI assistants that write, review
+    and translate labs.
+
+ -- emotchane <emmanuel.motchane@gmail.com>  Thu, 17 Dec 2026 15:20:16 +0100
+
 sysreseval (0.26.0-1) unstable; urgency=medium
 
   * 1. New network type cable: a link between two machines that carries the link
