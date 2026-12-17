@@ -45,6 +45,9 @@
     "openvpn.py": 42,
     "openvswitch.py": 26,
     "ospfv3-bgp-ipv6.py": 210,
+    "podman1.py": 61,
+    "podman2.py": 101,
+    "podman3.py": 76,
     "prometheus.py": 58,
     "quic.py": 52,
     "redistribution.py": 164,
@@ -75,6 +78,18 @@
   },
   "@engines": {
     "nfs.py": [
+      "kathara",
+      "kathara-kvm"
+    ],
+    "podman1.py": [
+      "kathara",
+      "kathara-kvm"
+    ],
+    "podman2.py": [
+      "kathara",
+      "kathara-kvm"
+    ],
+    "podman3.py": [
       "kathara",
       "kathara-kvm"
     ],
@@ -264,6 +279,15 @@
     "ospfv3-bgp-ipv6.py": [
       "fr",
       "de",
+      "en"
+    ],
+    "podman1.py": [
+      "en"
+    ],
+    "podman2.py": [
+      "en"
+    ],
+    "podman3.py": [
       "en"
     ],
     "prometheus.py": [
@@ -707,6 +731,9 @@
     "en": "Docker Compose: multi-container applications",
     "fr": "Docker Compose : applications multi-conteneurs"
   },
+  "podman1.py": "Podman: containers without a daemon, registries and images",
+  "podman2.py": "Rootless Podman: user namespaces, networks and pods",
+  "podman3.py": "Podman and systemd: Quadlet, automatic updates and the API",
   "kubernetes.py": {
     "en": "Kubernetes: deployments, services and the network of a cluster",
     "fr": "Kubernetes : déploiements, services et réseau d'un cluster"

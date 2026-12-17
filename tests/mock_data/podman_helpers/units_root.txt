@@ -1,0 +1,39 @@
+=== unit shopq.service
+Type=notify
+Restart=on-failure
+NotifyAccess=all
+Requires=system.slice sysinit.target
+WantedBy=multi-user.target
+After=-.mount basic.target systemd-journald.socket network-online.target system.slice sysinit.target
+LoadState=loaded
+ActiveState=active
+SubState=running
+FragmentPath=/run/systemd/generator/shopq.service
+SourcePath=/etc/containers/systemd/shopq.container
+UnitFileState=generated
+=== unit podman-restart.service
+Type=oneshot
+Restart=no
+NotifyAccess=none
+Requires=system.slice sysinit.target
+WantedBy=
+After=basic.target systemd-journald.socket sysinit.target network-online.target system.slice
+LoadState=loaded
+ActiveState=inactive
+SubState=dead
+FragmentPath=/usr/lib/systemd/system/podman-restart.service
+SourcePath=
+UnitFileState=disabled
+=== unit nothere.service
+Type=
+Restart=no
+NotifyAccess=none
+Requires=
+WantedBy=
+After=
+LoadState=not-found
+ActiveState=inactive
+SubState=dead
+FragmentPath=
+SourcePath=
+UnitFileState=

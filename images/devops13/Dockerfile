@@ -4,9 +4,10 @@ ARG PARENT_VERSION=${VERSION}
 ARG NAMESPACE=sysreseval
 
 #
-# DevOps image (the labs lab/sre/_DRAFT_misc/docker.py, docker-compose.py, vagrant.py and
-# ansible.py): a Docker host of its own inside a lab machine, Vagrant with its docker provider, and
-# an Ansible control node.
+# DevOps image (the labs lab/sre/_DRAFT_misc/docker.py, docker-compose.py, vagrant.py,
+# ansible.py, kubernetes.py, cicd.py and podman1/2/3.py): a Docker host of its own inside a lab
+# machine, Vagrant with its docker provider, an Ansible control node, k3s, Forgejo, and Podman (rootful
+# and rootless, with Quadlet; see the Podman layer at the end).
 #
 # The Docker hosts and the Vagrant workstation run as init machines (containerd and dockerd under a
 # genuine systemd), privileged (a Docker daemon needs it):
@@ -91,7 +92,7 @@ ARG NAMESPACE=sysreseval
 # code.forgejo.org or GitHub, the files in cache/forgejo/ (see cache/README).
 #
 # (sre/devops13 merges the former docker13, vagrant13 and ansible13 images, 2026-11-25; k3s added
-# for 1.37; Forgejo for 1.42)
+# for 1.37; Forgejo for 1.42; Podman for 1.44)
 #
 
 # --- the tools --------------------------------------------------------------------------------
@@ -358,4 +359,49 @@ RUN useradd --system --home-dir /var/lib/forgejo --create-home --shell /bin/bash
     && git bundle list-heads /usr/share/sre-cicd/actions-checkout.bundle | grep -q ' refs/tags/v4$' \
     && ! ls /etc/systemd/system/multi-user.target.wants/ | grep -q forgejo
 
-VOLUME /var/lib/docker /var/lib/containerd /var/lib/rancher/k3s/agent/containerd
+# Podman (the labs podman1.py, podman2.py, podman3.py, 1.44): Debian 13's podman 5.4, skopeo,
+# podman-compose, crun, conmon, netavark + aardvark-dns, passt (the rootless network), uidmap
+# (newuidmap / newgidmap of the rootless users), catatonit; systemd-container, dbus-user-session and
+# libpam-systemd for the user managers of the rootless users (`su -l`, linger, `systemctl --user`).
+# Not buildah's CLI (129 MB): `podman build` has it.  The packages enable netavark's DHCP proxy, its
+# firewalld reload (for a firewalld the image has not) and machines.target: removed, and no podman unit is
+# enabled (podman.socket, podman-restart.service and
+# podman-auto-update.timer are the students' work).  containers.conf.d/sre-lab.conf: no AppArmor
+# profile, so that the inner Podman never loads its containers-default profile into the host's
+# kernel (profiles are global; the docker-in-docker drop-ins above do the same for Docker; not verified
+# on a host enforcing AppArmor).  The directory of the Hub tarballs readable by every user (COPY
+# --chmod gave it 0644 too): the rootless users load them with sre-podman-load.  The rootful store is
+# a VOLUME (overlayfs on the host's filesystem); a rootless store on the overlay root of the machine
+# works as it is (overlay; measured with Podman 5.4.2, kernel 6.12, 2026-12-17).
+RUN apt-get update && apt-get install -y --no-install-recommends \
+    podman \
+    skopeo \
+    podman-compose \
+    crun \
+    conmon \
+    netavark \
+    aardvark-dns \
+    passt \
+    uidmap \
+    catatonit \
+    containers-storage \
+    golang-github-containers-common \
+    systemd-container \
+    dbus-user-session \
+    libpam-systemd \
+    && apt-get clean && rm -rf /tmp/* /var/lib/apt/lists/* /var/tmp/* \
+    && rm -f /etc/systemd/system/default.target.wants/netavark-dhcp-proxy.service \
+        /etc/systemd/system/sockets.target.wants/netavark-dhcp-proxy.socket \
+        /etc/systemd/system/firewalld.service.wants/netavark-firewalld-reload.service \
+        /etc/systemd/system/multi-user.target.wants/machines.target \
+    && mkdir -p /etc/containers/containers.conf.d \
+    && printf '# sysreseval: no AppArmor profile for the containers of this lab machine (see the image)\n[containers]\napparmor_profile = "unconfined"\n' \
+        > /etc/containers/containers.conf.d/sre-lab.conf \
+    && chmod 0755 /usr/local/share/sre-docker-images
+COPY --chmod=0755 sre-podman-load /usr/local/bin/sre-podman-load
+RUN podman --version && skopeo --version && podman-compose --version >/dev/null \
+    && test -u /usr/bin/newuidmap && test -u /usr/bin/newgidmap \
+    && ! find /etc/systemd/system -name 'podman*' | grep -q . \
+    && ! ls /etc/systemd/system/*.wants/ | grep -q -E 'netavark|machines\.target'
+
+VOLUME /var/lib/docker /var/lib/containerd /var/lib/rancher/k3s/agent/containerd /var/lib/containers

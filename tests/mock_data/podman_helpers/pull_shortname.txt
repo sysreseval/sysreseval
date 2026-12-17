@@ -1,0 +1,4 @@
+=== pull nosuchalias:1
+rc=125
+Error: short-name "nosuchalias:1" did not resolve to an alias and no unqualified-search registries are defined in "/etc/containers/registries.conf"
+id=

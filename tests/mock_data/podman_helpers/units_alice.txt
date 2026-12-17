@@ -1,0 +1,26 @@
+=== unit blog.service
+Type=notify
+Restart=no
+NotifyAccess=all
+Requires=basic.target app.slice
+WantedBy=default.target
+After=-.mount app.slice run-user-1003.mount basic.target podman-user-wait-network-online.service
+LoadState=loaded
+ActiveState=active
+SubState=running
+FragmentPath=/run/user/1003/systemd/generator/blog.service
+SourcePath=/home/alice/.config/containers/systemd/blog.container
+UnitFileState=generated
+=== unit podman-restart.service
+Type=oneshot
+Restart=no
+NotifyAccess=none
+Requires=basic.target app.slice
+WantedBy=
+After=network-online.target app.slice -.mount basic.target
+LoadState=loaded
+ActiveState=inactive
+SubState=dead
+FragmentPath=/usr/lib/systemd/user/podman-restart.service
+SourcePath=
+UnitFileState=disabled

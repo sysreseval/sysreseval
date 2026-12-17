@@ -1,0 +1,4 @@
+=== pull registry:5000/secure/rogue:1
+rc=125
+Error: Source image rejected: A signature was required, but no signature exists
+id=

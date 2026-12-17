@@ -1,0 +1,44 @@
+#!/bin/sh
+#
+# sre-podman-load [repository...]: load the Docker Hub images shipped with the sysreseval/devops13
+# image (/usr/local/share/sre-docker-images/<repository>_<tag>.tar, see images/devops13/Dockerfile)
+# into the Podman store of the user who runs it (root's or a rootless user's), then give each one the
+# same short alias as sre-docker-load does:
+#
+#   <repository>:<x>-alpine  ->  <repository>:alpine     (nginx, python, redis)
+#   <repository>:<x>         ->  <repository>:latest     (alpine, busybox, registry)
+#
+# The images are named docker.io/library/<repository>:<tag> in the store.  Without argument every
+# image is loaded; an image already present is not loaded again.  Prints one line per image
+# ("repository:tag alias"), exits 1 when a tarball could not be loaded.
+#
+set -u
+DIR=/usr/local/share/sre-docker-images
+rc=0
+for f in "$DIR"/*.tar; do
+    [ -e "$f" ] || continue
+    base=$(basename "$f" .tar)
+    repo=${base%%_*}
+    tag=${base#*_}
+    if [ $# -gt 0 ]; then
+        case " $* " in *" $repo "*) ;; *) continue ;; esac
+    fi
+    name=docker.io/library/$repo
+    if ! podman image exists "$name:$tag" 2>/dev/null; then
+        if ! podman load -q -i "$f" >/dev/null; then
+            echo "sre-podman-load: cannot load $f" >&2
+            rc=1
+            continue
+        fi
+    fi
+    case "$tag" in
+        latest) alias= ;;
+        *-alpine) alias=alpine ;;
+        *) alias=latest ;;
+    esac
+    if [ -n "$alias" ]; then
+        podman tag "$name:$tag" "$name:$alias" || rc=1
+    fi
+    echo "$repo:$tag${alias:+ $repo:$alias}"
+done
+exit $rc

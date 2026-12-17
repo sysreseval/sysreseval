@@ -1,0 +1,13 @@
+=== file /home/alice/.config/containers/systemd/blog.container
+[Container]
+Image=docker.io/library/nginx:alpine
+PublishPort=8400:80
+[Install]
+WantedBy=default.target
+
+=== file /etc/subuid
+etudiant:100000:65536
+student:165536:65536
+admin:231072:65536
+alice:524288:65536
+

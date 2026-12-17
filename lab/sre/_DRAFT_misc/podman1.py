@@ -1,0 +1,1174 @@
+"""Podman 1: containers without a daemon, registries and images.
+
+What it teaches: Podman's architecture (no daemon: conmon and the OCI runtime, restart policies and
+``podman-restart.service``), the names of images and ``registries.conf`` (insecure registries, short-name
+aliases, a mirror of Docker Hub), skopeo (inspecting and copying remote images), building and pushing an
+image (``podman build``, the OCI and Docker formats), signing images with sigstore keys and the trust policy
+``policy.json``, rootful containers in user namespaces of their own (``--userns=auto``) with hardening and
+limits; bonus, moving an image to another host (``podman image scp``).
+
+Machines, one network ``lan`` (a switch, a /24 drawn in 192.168.0.0/16):
+
+- ``host1``: the student's Podman host (``sysreseval/devops13`` 1.44, privileged, systemd; the Docker Hub images
+  of the lab loaded in root's store; the application of part 4 in ``/root/app/``);
+- ``registry``: the lab registry (``registry:3`` as a rootful Quadlet unit, on a drawn port, plain HTTP),
+  filled by ``initial``; its root accepts the SSH key of host1's root (bonus);
+- ``client``: base13, from which the published service is reached.
+
+Parts (90 + 6), each on objects of its own: 1 a container without a daemon (``web``, published, read-only
+bind mount, restarted at boot) 14 · 2 ``registries.conf``: the lab registry, a short-name alias, a mirror of
+docker.io, the container ``tool`` 16 · 3 skopeo: two typed answers and a copy to ``:stable`` 14 · 4 an image
+built and pushed (non-root user, label, health check in the Docker format) 16 · 5 signed images (a sigstore key,
+``registries.d``, ``policy.json``: the signed image accepted, the unsigned one refused) 16 · 6 a rootful
+container in a user namespace of its own, hardened and limited (``sandbox``) 14 · bonus ``podman image scp``
+to registry 6.
+
+States: ``initial`` addresses the machines, prepares the Podman hosts (shared ``/``, the kernel's
+``ip_unprivileged_port_start``), loads the images, starts the registry and pushes the seed images (the tool,
+the mirror copies of alpine and busybox, the catalog of part 3 with a revision label per tag, the unsigned
+``rogue``), gives host1's root an SSH key accepted by registry. ``restore_images`` (allowed to the students)
+loads the images again and starts the registry. Each ``solve_partN`` applies its part, ``solve_bonus`` the bonus,
+``final`` all of them and the typed answers.
+
+Grading: on host1 a snapshot of root's store (``podman_helpers.snapshot_cmd``), the configuration files, the
+unit ``podman-restart.service`` and pulls into empty temporary stores (``scratch_pull_cmd``: the short name and
+docker.io through the student's ``registries.conf``, with an open policy; the signed and unsigned images with the
+student's ``policy.json``); on registry what the registry holds (``registry_cmd``) and root's store (bonus);
+from client the page of ``web``.
+
+Written in English first (``default_language = "en"``, ``_TRANSLATIONS = {}``). Checked live with Podman 5.4.2
+(Debian 13, Kathara, 2026-12-17).
+"""
+import json
+import random
+import secrets
+from dataclasses import dataclass, field
+from ipaddress import IPv4Interface, IPv4Network
+
+from cryptography.hazmat.primitives import serialization
+from cryptography.hazmat.primitives.asymmetric import ed25519
+
+from SRE.lib_sre import Data0, NetScheme0, Grade0, sre_state, make_tr, no_tr, instructor, info_subtitle, info_toc
+from SRE.params import sre_docker_image
+from docker_helpers import app_source
+from http_proxy import parse_reply, request_cmd
+from ips import random_ipv4networks
+from net_config import set_net_config_entry
+from podman_helpers import (
+    LOAD_CMD, create_command, files_cmd, id_maps, mount_at, parse_files, parse_registry, parse_scratch_pull,
+    parse_snapshot, parse_units, prepare_host, published, registry_cmd, restart_policy, running, same_image,
+    scratch_pull_cmd, snapshot_cmd, subid_entries, units_cmd, wait_http_cmd,
+)
+
+default_language = "en"
+tr = make_tr(default_language)
+
+title = tr("Podman: containers without a daemon, registries and images")
+allow_self_grade = True
+no_mark_on_self_grade = True
+delay_between_self_grade = 30
+allow_user_states = True
+eval_interval_without_exam_mode = 180
+eval_before_exit = True
+# nested rootless Podman needs the standard subordinate ranges, which a machine of the Podman engine
+# (65536 ids) cannot give: the Docker engines only
+container_engines = ("kathara", "kathara-kvm")
+
+# ---------------------------------------------------------------------------
+# constants
+# ---------------------------------------------------------------------------
+
+IMAGE = sre_docker_image("devops13")
+INIT = {"image": IMAGE, "privileged": True, "entrypoint": "/sbin/init"}
+# memory (memory.current - inactive_file) measured: a Podman host with a dozen containers 168 MiB, the
+# registry 60 MiB (about MiB / 4, like the other DevOps labs)
+HOST_WEIGHT = 45
+REGISTRY_WEIGHT = 15
+MACHINES = ("host1", "registry", "client")
+
+SITE_DIR = "/srv/www"
+NGINX_ROOT = "/usr/share/nginx/html"
+APP_DIR = "/root/app"
+REGISTRIES_DROPIN = "/etc/containers/registries.conf.d/50-lab.conf"
+REGISTRIES_D = "/etc/containers/registries.d"
+POLICY = "/etc/containers/policy.json"
+KEYS_DIR = "/etc/containers/keys"
+SUBUID, SUBGID = "/etc/subuid", "/etc/subgid"
+CONNECTIONS = "/root/.config/containers/podman-connections.json"
+REGISTRY_UNIT = "registry.service"
+SSH_KEY = "/root/.ssh/id_ed25519"
+REVISION_LABEL = "org.opencontainers.image.revision"
+VERSION_LABEL = "org.opencontainers.image.version"
+APP_PORT = 8080
+ROGUE = "rogue"
+SIGNED_REPO = "base"
+# the Docker Hub images copied into the mirror namespace of the registry (their aliases of sre-podman-load)
+MIRROR_IMAGES = ("alpine", "busybox")
+
+# the words the instances draw from (none is a name of the course)
+TEAMS = ("atlas", "nova", "orbit", "lumen", "vertex", "zenith", "harbor", "summit", "pulse", "ember", "quartz",
+         "cobalt")
+TOOL_REPOS = ("toolbox", "netkit", "devtools", "utils", "workbench", "kitbag")
+ALIASES = ("kit", "tbx", "tools", "box", "wbx", "tk")
+MIRROR_NAMESPACES = ("mirror", "hub", "dockerhub", "upstream", "proxy")
+CATALOG_REPOS = ("catalog", "reports", "billing", "inventory", "ledger", "search")
+SECURE_NAMESPACES = ("trusted", "signed", "release", "certified", "verified")
+BONUS_NAMES = ("shipment", "parcel", "crate", "cargo", "freight")
+WORDS = ("amber", "basil", "cedar", "delta", "ember", "flint", "garnet", "hazel", "indigo", "jasper", "kestrel",
+         "linden", "maple", "nectar", "opal", "pepper", "quill", "raven", "saffron", "tundra")
+
+
+def _ssh_key_pair():
+    """A new ed25519 key pair in OpenSSH format: (private, public)."""
+    key = ed25519.Ed25519PrivateKey.generate()
+    private = key.private_bytes(serialization.Encoding.PEM, serialization.PrivateFormat.OpenSSH,
+                                serialization.NoEncryption()).decode()
+    public = key.public_key().public_bytes(serialization.Encoding.OpenSSH,
+                                           serialization.PublicFormat.OpenSSH).decode()
+    return private, public + " root@host1\n"
+
+
+# ---------------------------------------------------------------------------
+# Data
+# ---------------------------------------------------------------------------
+
+
+@dataclass(slots=True)
+class Data(Data0):
+    registry_port: int = 0
+    web_port: int = 0
+    token: str = ''
+    team: str = ''
+    tool_repo: str = ''
+    tool_tag: str = ''
+    alias: str = ''
+    mirror_ns: str = ''
+    mirror_image: str = ''
+    catalog_repo: str = ''
+    catalog_tags: list = field(default_factory=list)
+    revisions: dict = field(default_factory=dict)
+    catalog_tag: str = ''
+    app_tag: str = ''
+    secure_ns: str = ''
+    signed_tag: str = ''
+    userns_start: int = 0
+    userns_count: int = 0
+    userns_size: int = 0
+    pids_limit: int = 0
+    memory_mb: int = 0
+    bonus_name: str = ''
+    bonus_tag: str = ''
+    ssh_private: str = ''
+    ssh_public: str = ''
+
+    @classmethod
+    def generate(cls):
+        rng = random.SystemRandom()
+        ports = rng.sample(range(8100, 9000), 1)
+        majors = rng.sample(range(1, 10), 4)
+        tags = sorted({f"{majors[0]}.{n}" for n in rng.sample(range(0, 10), rng.randint(3, 6))},
+                      key=lambda t: tuple(int(x) for x in t.split('.')))
+        private, public = _ssh_key_pair()
+        data = cls(
+            registry_port=rng.randint(5100, 5999),
+            web_port=ports[0],
+            token=f"{rng.choice(WORDS)}-{secrets.token_hex(3)}",
+            team=rng.choice(TEAMS),
+            tool_repo=rng.choice(TOOL_REPOS),
+            tool_tag=f"{majors[1]}.{rng.randint(0, 9)}",
+            alias=rng.choice(ALIASES),
+            mirror_ns=rng.choice(MIRROR_NAMESPACES),
+            mirror_image=rng.choice(MIRROR_IMAGES),
+            catalog_repo=rng.choice(CATALOG_REPOS),
+            catalog_tags=tags,
+            revisions={t: secrets.token_hex(4) for t in tags},
+            catalog_tag=rng.choice(tags),
+            app_tag=f"{majors[2]}.{rng.randint(0, 9)}.{rng.randint(0, 9)}",
+            secure_ns=rng.choice(SECURE_NAMESPACES),
+            signed_tag=f"v{majors[3]}.{rng.randint(0, 9)}",
+            userns_start=65536 * rng.randint(40, 200),
+            userns_count=65536 * rng.randint(4, 16),
+            userns_size=512 * rng.randint(2, 16),
+            pids_limit=rng.randint(30, 90),
+            memory_mb=16 * rng.randint(4, 12),
+            bonus_name=rng.choice(BONUS_NAMES),
+            bonus_tag=f"{rng.randint(1, 9)}.{rng.randint(0, 9)}",
+            ssh_private=private,
+            ssh_public=public,
+        )
+        data.nets.lan = random_ipv4networks(24, from_network=IPv4Network("192.168.0.0/16"))[0]
+        hosts = list(data.nets.lan.hosts())
+        for name, index in (("host1", 10), ("registry", 20), ("client", 100)):
+            setattr(data.ips, name, IPv4Interface(f"{hosts[index - 1]}/{data.nets.lan.prefixlen}"))
+        return data
+
+    # the references of the instance
+    @property
+    def registry(self) -> str:
+        return f"registry:{self.registry_port}"
+
+    def ref(self, repo: str, tag: str) -> str:
+        return f"{self.registry}/{repo}:{tag}"
+
+    @property
+    def tool(self) -> str:
+        return f"{self.team}/{self.tool_repo}"
+
+    @property
+    def catalog(self) -> str:
+        return f"{self.team}/{self.catalog_repo}"
+
+    @property
+    def app(self) -> str:
+        return f"{self.team}/app"
+
+    @property
+    def signed(self) -> str:
+        return f"{self.secure_ns}/{SIGNED_REPO}"
+
+    @property
+    def rogue(self) -> str:
+        return f"{self.secure_ns}/{ROGUE}"
+
+    @property
+    def bonus_image(self) -> str:
+        return f"localhost/{self.bonus_name}:{self.bonus_tag}"
+
+    def ip(self, machine: str) -> str:
+        return str(getattr(self.ips, machine).ip)
+
+
+# ---------------------------------------------------------------------------
+# the solutions (shell commands, the same in the solve states and in the instructor texts)
+# ---------------------------------------------------------------------------
+
+
+def sol_part1(d: Data) -> list:
+    return [
+        f"mkdir -p {SITE_DIR}",
+        f"echo {d.token} > {SITE_DIR}/index.html",
+        f"podman run -d --name web -p {d.web_port}:80 -v {SITE_DIR}:{NGINX_ROOT}:ro --restart=always "
+        "docker.io/library/nginx:alpine",
+        "systemctl enable podman-restart.service",
+    ]
+
+
+def registries_dropin(d: Data) -> str:
+    return (f'# the lab registry: plain HTTP\n[[registry]]\nlocation = "{d.registry}"\ninsecure = true\n\n'
+            f'# Docker Hub through the mirror of the lab registry\n[[registry]]\nprefix = "docker.io"\n'
+            f'location = "docker.io"\n\n[[registry.mirror]]\nlocation = "{d.registry}/{d.mirror_ns}"\n'
+            f'insecure = true\n\n[aliases]\n"{d.alias}" = "{d.registry}/{d.tool}"\n')
+
+
+def sol_part2(d: Data) -> list:
+    return [f"podman run --name tool {d.alias}:{d.tool_tag} cat /etc/os-release"]
+
+
+def sol_part3(d: Data) -> list:
+    src, dst = d.ref(d.catalog, d.catalog_tag), d.ref(d.catalog, "stable")
+    return [
+        f"skopeo list-tags --tls-verify=false docker://{d.registry}/{d.catalog}",
+        f"skopeo inspect --tls-verify=false docker://{src}",
+        f"skopeo copy --src-tls-verify=false --dest-tls-verify=false docker://{src} docker://{dst}",
+    ]
+
+
+def containerfile(d: Data) -> str:
+    return ("FROM docker.io/library/python:alpine\n"
+            "RUN adduser -D -u 1500 app\n"
+            "COPY app.py /app/app.py\n"
+            "USER app\n"
+            f"ENV APP_VERSION={d.app_tag}\n"
+            f'LABEL {VERSION_LABEL}="{d.app_tag}"\n'
+            f"EXPOSE {APP_PORT}\n"
+            f"HEALTHCHECK --interval=10s CMD wget -q -O /dev/null http://127.0.0.1:{APP_PORT}/health || exit 1\n"
+            'CMD ["python3", "/app/app.py"]\n')
+
+
+def sol_part4(d: Data) -> list:
+    image = d.ref(d.app, d.app_tag)
+    return [f"podman build --format docker -t {image} {APP_DIR}",
+            f"podman push --tls-verify=false {image}"]
+
+
+def registries_d_file(d: Data) -> str:
+    return f"docker:\n  {d.registry}:\n    use-sigstore-attachments: true\n"
+
+
+def policy(d: Data) -> str:
+    doc = {
+        "default": [{"type": "insecureAcceptAnything"}],
+        "transports": {"docker": {f"{d.registry}/{d.secure_ns}": [{
+            "type": "sigstoreSigned", "keyPath": f"{KEYS_DIR}/{d.secure_ns}.pub",
+            "signedIdentity": {"type": "matchRepository"}}]}},
+    }
+    return json.dumps(doc, indent=2) + "\n"
+
+
+def sol_part5_keys(d: Data) -> list:
+    return [
+        f"mkdir -p {KEYS_DIR} {REGISTRIES_D}",
+        f"skopeo generate-sigstore-key --output-prefix {KEYS_DIR}/{d.secure_ns} --passphrase-file /dev/null",
+    ]
+
+
+def sol_part5_push(d: Data) -> list:
+    image = d.ref(d.signed, d.signed_tag)
+    return [
+        f"podman tag docker.io/library/alpine:latest {image}",
+        f"podman push --tls-verify=false --sign-by-sigstore-private-key {KEYS_DIR}/{d.secure_ns}.private "
+        f"--sign-passphrase-file /dev/null {image}",
+    ]
+
+
+def sol_part6(d: Data) -> list:
+    line = f"containers:{d.userns_start}:{d.userns_count}"
+    return [
+        f"echo {line} >> {SUBUID}",
+        f"echo {line} >> {SUBGID}",
+        f"podman run -d --name sandbox --userns=auto:size={d.userns_size} --cap-drop all --read-only "
+        f"--pids-limit {d.pids_limit} --memory {d.memory_mb}m docker.io/library/alpine:latest sleep infinity",
+    ]
+
+
+def sol_bonus(d: Data) -> list:
+    return [
+        f"podman tag docker.io/library/alpine:latest {d.bonus_image}",
+        "ssh -o StrictHostKeyChecking=accept-new root@registry true",
+        f"podman system connection add --identity {SSH_KEY} registry ssh://root@registry/run/podman/podman.sock",
+        f"podman image scp {d.bonus_image} registry::",
+    ]
+
+
+def _code(lines, lang: str = '') -> str:
+    text = "\n".join(lines) if isinstance(lines, (list, tuple)) else lines
+    return f"\n```{lang}\n{text.rstrip(chr(10))}\n```\n"
+
+
+# ---------------------------------------------------------------------------
+# NetScheme
+# ---------------------------------------------------------------------------
+
+
+class NetScheme(NetScheme0):
+    _machine_specs = {
+        "host1": {**INIT, "color": "lightblue", "weight": HOST_WEIGHT},
+        "registry": {**INIT, "color": "lightyellow", "weight": REGISTRY_WEIGHT},
+        "client": {"color": "lightgrey"},
+    }
+    _network_specs = {"lan": {"mode": "switch", "color": "lightblue"}}
+    _topology = {"lan": {m: 0 for m in MACHINES}}
+
+    def __init__(self, data, running_lab_name):
+        super().__init__(data=data, running_lab_name=running_lab_name)
+        d = self.data
+        self.net_config = {m: [([getattr(d.ips, m)], [])] for m in MACHINES}
+        self.informations = self._informations()
+
+    # -- the course ----------------------------------------------------------------------------
+
+    def _informations(self):
+        return (
+            no_tr("## ") + title + no_tr("\n")
+            + tr("**Contents**\n") + info_toc()
+            + info_subtitle(tr("Podman: containers without a daemon"), tag="podman")
+            + tr("""
+**Podman** runs OCI containers, as Docker does, and its command line is Docker's (`podman run`, `ps`,
+`logs`, `exec`, `build`, `push`...): `alias docker=podman` works for most uses. The difference is the
+architecture: **there is no daemon**. Each `podman` command is a program that does its work and exits:
+
+- the images and containers are files of a **store** (`containers/storage`): `/var/lib/containers/storage`
+  for root, `~/.local/share/containers/storage` for a user (Podman runs **rootless** too: lab *Podman 2*);
+- to start a container, `podman` prepares it and calls an **OCI runtime** (`crun` or `runc`), which makes
+  the namespaces and cgroups and starts the process; a small monitor, **`conmon`**, stays behind as the
+  parent of the container: it keeps its terminal and logs, waits for it and records its exit code;
+- nothing else runs: no socket to protect, nothing that all containers die with. `podman ps` reads the
+  store; `ps -ef` shows each `conmon` with the process of its container below it.
+
+The settings are in `/etc/containers/` (system) and `~/.config/containers/` (a user): `containers.conf`
+(engine), `storage.conf` (store), `registries.conf` (registries, @@ref:registries@@), `policy.json`
+(trust, @@ref:trust@@).
+""")
+            + info_subtitle(tr("Running containers"), tag="run")
+            + tr("""
+```
+podman run -d --name web -p 8080:80 -v /srv/site:/usr/share/nginx/html:ro docker.io/library/nginx:alpine
+podman ps -a                          # the containers (-a: the stopped ones too)
+podman logs web; podman exec -it web sh
+podman inspect web                    # everything, in JSON (--format '{{.State.Pid}}')
+podman stop web; podman rm web        # podman rm -f: both
+```
+
+- `-p host:container` publishes a port: Podman (its network tool, **netavark**) writes the NAT rules,
+  in nftables here (`nft list ruleset`);
+- `-v source:destination[:options]` bind-mounts a directory of the host; `ro` makes it read-only
+  (`:Z` / `:z`, SELinux labels, mean nothing on Debian);
+- the process of a container is an ordinary process of the host: `ps` shows it with its uid **as the
+  host names it** (the nginx workers of Alpine run as uid 101, which a Debian host calls `tcpdump`).
+""")
+            + info_subtitle(tr("No daemon: who restarts the containers?"), tag="restart")
+            + tr("""
+With Docker, the daemon restarts the containers of policy `always` when it starts again. Podman has no
+daemon: the policy (`--restart=always`, `on-failure[:N]`, `unless-stopped`, `no`) is applied by the
+cleanup that `conmon` runs when the container exits, as long as the host runs. **At boot**, nothing
+would start them: the unit **`podman-restart.service`** (shipped, not enabled) starts every container of
+policy `always`:
+
+```
+systemctl enable podman-restart.service
+```
+
+The better way to run a service is to let **systemd** manage it (Quadlet: lab *Podman 3*); the restart
+policy is the simple way, for a container started by hand.
+""")
+            + info_subtitle(tr("Image names"), tag="names")
+            + tr("""
+A **fully qualified** name says where the image lives: `registry/namespace/repository:tag`, or
+`@sha256:<digest>` instead of the tag for an exact content. `docker.io/library/nginx:alpine` is the
+official nginx image of Docker Hub; `localhost/name` is an image built or tagged locally without a
+registry. A **short name** (`nginx`, `nginx:alpine`, `acme/tool`) leaves the registry out: Docker always
+completes it with `docker.io`; Podman refuses to guess. An image of the store whose name matches is used
+as it is; otherwise a short name is pulled only if `registries.conf` says how (an **alias**, or a list of
+registries to search). Debian ships aliases for well-known images in
+`/etc/containers/registries.conf.d/shortnames.conf` (`alpine`, `busybox`, `python`, `registry`... name
+images of `docker.io`, `hello-world` one of `quay.io`; `nginx` and `redis` are not there). Otherwise:
+
+```
+Error: short-name "acme/tool" did not resolve to an alias and no unqualified-search registries are defined
+```
+
+The **digest** is the SHA-256 of the image's manifest (what a registry serves for a tag); the **id** of an
+image in a store is the digest of its configuration (the JSON of its user, environment, labels...): a
+manifest pushed again in another compression gets another digest, the configuration and the id stay.
+""")
+            + info_subtitle(tr("registries.conf: registries, aliases, mirrors"), tag="registries")
+            + tr("""
+`/etc/containers/registries.conf`, completed by the files of `/etc/containers/registries.conf.d/*.conf`
+read in alphabetical order (a drop-in of your own leaves the packaged file alone), in TOML:
+
+```toml
+# a registry without TLS (plain HTTP): what --tls-verify=false does for one command
+[[registry]]
+location = "registry.example.com:5000"
+insecure = true
+
+# a mirror: the images of docker.io are first asked to another registry, under a namespace
+[[registry]]
+prefix = "docker.io"
+location = "docker.io"
+
+[[registry.mirror]]
+location = "registry.example.com:5000/cache"
+insecure = true
+
+# short names
+unqualified-search-registries = ["registry.example.com:5000"]   # searched in order (risky: see below)
+
+[aliases]
+"tool" = "registry.example.com:5000/acme/tool"                   # tool:1.2 = that repository, tag 1.2
+```
+
+- The files of `registries.conf.d` are read in alphabetical order, each one over the previous ones: an
+  alias defined again in a later file replaces the first.
+- A `[[registry]]` entry matches the references that begin with its `prefix` (its `location` when there
+  is no prefix); `blocked = true` refuses them.
+- The **mirrors** are tried first, in order, then the `location`: a pull of
+  `docker.io/library/alpine:latest` above asks `registry.example.com:5000/cache/library/alpine:latest`
+  first. A site uses one to save bandwidth, or because its machines cannot reach Docker Hub.
+- **Searching** registries for a short name is a security risk (*name squatting*: the first registry
+  that has an image of that name wins). **Aliases** name one image exactly: prefer them.
+- `podman info` shows the result (section `registries`); `--tls-verify=false` on one command
+  (`podman pull`, `push`, `login`, `skopeo`...) talks HTTP without the file.
+""")
+            + info_subtitle(tr("skopeo: images without pulling them"), tag="skopeo")
+            + tr("""
+**skopeo** works on images where they are, with no store and no container:
+
+```
+skopeo list-tags docker://registry.example.com:5000/acme/tool          # the tags of a repository
+skopeo inspect docker://registry.example.com:5000/acme/tool:1.2        # digest, labels, layers, date...
+skopeo inspect --config docker://...        # the configuration (converted to the OCI form)
+skopeo inspect --raw docker://...           # the manifest as the registry serves it
+skopeo copy docker://src/repo:tag docker://dst/repo:tag    # registry to registry, digest kept
+skopeo copy docker://... oci-archive:/tmp/image.tar        # or dir:, docker-archive:, containers-storage:
+```
+
+The *transports* name where an image is: `docker://` (a registry), `containers-storage:` (a local store),
+`oci-archive:` / `docker-archive:` (a tar file), `dir:` (a directory). `--tls-verify=false` (or
+`--src-tls-verify` / `--dest-tls-verify` for a copy) allows plain HTTP. A `skopeo copy` from tag to tag
+in the same registry only writes the manifest under the new tag: that is how an image is **promoted**
+(`:stable`) without being rebuilt.
+""")
+            + info_subtitle(tr("Building and pushing images"), tag="build")
+            + tr("""
+`podman build` reads a `Containerfile` (or a `Dockerfile`: same syntax), with no daemon either (the build
+library of Buildah is inside Podman):
+
+```
+podman build -t registry.example.com:5000/acme/app:0.9.0 /path/to/context
+podman push registry.example.com:5000/acme/app:0.9.0
+```
+
+- `USER` sets the user of the process (a service should not run as root), `LABEL` adds metadata (keys
+  of the form `org.opencontainers.image.version`), `EXPOSE` documents a port, `ENV` sets a variable;
+- **two image formats**: Podman writes the **OCI** format by default, which has no `HEALTHCHECK` (a
+  warning says it is ignored: `HEALTHCHECK is not supported for OCI image format and will be ignored.
+  Must use docker format`); `--format docker` keeps it. The configuration of the pushed image shows it:
+  `skopeo inspect --raw --config docker://...` (the raw form; `--config` alone converts to OCI and drops
+  it).
+""")
+            + info_subtitle(tr("Trust: signed images and policy.json"), tag="trust")
+            + tr("""
+Who made the image you run? A registry only stores what was pushed to it. A **signature** binds an image
+(its manifest digest) to a key: the policy of the machine decides which images need which signatures.
+Podman and skopeo sign with **sigstore** keys:
+
+```
+skopeo generate-sigstore-key --output-prefix /etc/containers/keys/acme   # acme.private, acme.pub
+podman push --sign-by-sigstore-private-key /etc/containers/keys/acme.private registry.example.com:5000/acme/app:0.9.0
+```
+
+The signature is stored in the registry next to the image, as a tag `sha256-<digest>.sig`, when the
+configuration of the registry in `/etc/containers/registries.d/*.yaml` says so (needed to sign **and** to
+verify; Debian ships the directory empty: create it):
+
+```yaml
+docker:
+  registry.example.com:5000:
+    use-sigstore-attachments: true
+```
+
+**`/etc/containers/policy.json`** says what may be pulled: a `default` requirement and, per transport,
+per registry or namespace (the longest match wins), others:
+
+```json
+{
+  "default": [{"type": "insecureAcceptAnything"}],
+  "transports": {
+    "docker": {
+      "registry.example.com:5000/acme": [{
+        "type": "sigstoreSigned",
+        "keyPath": "/etc/containers/keys/acme.pub",
+        "signedIdentity": {"type": "matchRepository"}
+      }]
+    }
+  }
+}
+```
+
+Types: `insecureAcceptAnything`, `reject`, `sigstoreSigned` (sigstore key), `signedBy` (GPG key).
+`podman image trust show` sums it up. An image without a valid signature where one is required is
+refused: `Source image rejected: A signature was required, but no signature exists`. A real key has a
+passphrase (asked by both commands, or `--passphrase-file` / `--sign-passphrase-file`).
+""")
+            + info_subtitle(tr("Root's containers in user namespaces of their own"), tag="userns")
+            + tr("""
+By default, root in a rootful container **is** root of the host (uid 0), with the capabilities Podman
+keeps (11 of the 41): an escape from the container is an escape as root. A **user namespace** gives the
+container its own uids, mapped to unprivileged ids of the host: `0` inside is, say, `2000000` outside.
+
+- `--userns=auto` gives each container a range of its own, taken from the ids that `/etc/subuid` and
+  `/etc/subgid` give the user **`containers`** (a name, not an account), for example
+  `containers:2147483647:2147483648`; `--userns=auto:size=3000` asks for 3000 ids. Without that entry:
+  `not enough unused IDs in user namespace`.
+- `/proc/<pid>/uid_map` of the process shows the mapping: `0 2000000 3000` = ids 0 to 2999 of the
+  container are 2000000 to 2002999 of the host; `ps` shows the host's uid.
+
+Hardening and limits (cgroups v2: the files `memory.max`, `pids.max`, `cpu.max` of the container's cgroup,
+whose path is in `/proc/<pid>/cgroup`):
+
+```
+podman run -d --name job --userns=auto --cap-drop all --read-only \\
+    --pids-limit 100 --memory 256m --cpus 0.5 alpine sleep infinity
+```
+
+`--cap-drop all` leaves no capability (`CapEff: 0000000000000000` in `/proc/<pid>/status`), `--read-only`
+mounts the image read-only (`/tmp`, `/run` stay writable tmpfs).
+""")
+            + info_subtitle(tr("Moving images between hosts"), tag="scp")
+            + tr("""
+Without a registry: `podman save -o image.tar <image>` then `podman load -i image.tar` on the other host,
+or in one step **`podman image scp`**, over SSH:
+
+```
+podman system connection add --identity /root/.ssh/id_ed25519 web2 ssh://root@web2/run/podman/podman.sock
+podman image scp localhost/app:1.0 web2::          # to root's store on web2
+podman system connection list
+```
+
+A **connection** names a remote Podman (user, host, socket, key); stored in
+`~/.config/containers/podman-connections.json`. `podman image scp` needs the key of the connection
+(`--identity`): Podman's own SSH client does not read `~/.ssh/config`. The same connections drive a
+remote Podman (`podman --connection web2 ps`, lab *Podman 3*).
+""")
+        )
+
+    # -- the states ------------------------------------------------------------------------------
+
+    def hosts_content(self) -> str:
+        d = self.data
+        return "127.0.0.1 localhost\n" + "".join(f"{d.ip(m)} {m}\n" for m in MACHINES)
+
+    def seed_script(self) -> str:
+        """Run on registry by initial: the images of the lab pushed to the registry, then removed from the
+        local store (the students read them through the registry)."""
+        d = self.data
+        local = f"localhost:{d.registry_port}"
+        push = "podman push -q --tls-verify=false"
+        lines = ["set -e", "ctx=$(mktemp -d)"]
+
+        def build(ref, labels):
+            label_lines = "".join(f"LABEL {k}=\"{v}\"\\n" for k, v in labels.items())
+            lines.append(f"printf 'FROM docker.io/library/alpine:latest\\n{label_lines}' > \"$ctx/Containerfile\"")
+            lines.append(f"podman build -q -t {ref} \"$ctx\" >/dev/null && {push} {ref} && podman rmi -f {ref} "
+                         ">/dev/null")
+
+        build(f"{local}/{d.tool}:{d.tool_tag}", {"org.opencontainers.image.title": d.tool_repo,
+                                                  VERSION_LABEL: d.tool_tag})
+        for name in MIRROR_IMAGES:
+            ref = f"{local}/{d.mirror_ns}/library/{name}:latest"
+            lines.append(f"podman tag docker.io/library/{name}:latest {ref} && {push} {ref} && podman untag {ref} {ref}")
+        for tag in d.catalog_tags:
+            build(f"{local}/{d.catalog}:{tag}", {"org.opencontainers.image.title": d.catalog_repo,
+                                                  REVISION_LABEL: d.revisions[tag]})
+        ref = f"{local}/{d.rogue}:1"
+        lines.append(f"podman tag docker.io/library/busybox:latest {ref} && {push} {ref} && podman untag {ref} {ref}")
+        lines.append("rm -rf \"$ctx\"; echo SEED-OK")
+        return "\n".join(lines) + "\n"
+
+    def registry_unit(self) -> str:
+        return ("[Unit]\nDescription=The lab registry\n\n[Container]\nImage=docker.io/library/registry:latest\n"
+                f"ContainerName=registry\nPublishPort={self.data.registry_port}:5000\n"
+                "Volume=registry-data:/var/lib/registry\n\n[Service]\nRestart=always\n\n"
+                "[Install]\nWantedBy=multi-user.target\n")
+
+    def start_registry(self, step: int = 1):
+        d = self.data
+        self.cmd("registry", f"{LOAD_CMD} registry alpine busybox >/dev/null", step=step, timeout=120)
+        self.file("registry", "/etc/containers/systemd/registry.container", self.registry_unit(), step=step)
+        self.cmd("registry", f"systemctl daemon-reload && systemctl start {REGISTRY_UNIT} && "
+                             + wait_http_cmd(f"http://localhost:{d.registry_port}/v2/", 30), step=step, timeout=60)
+
+    @sre_state(user_allowed=False)
+    def initial(self):
+        d = self.data
+        for m, nc in self.net_config.items():
+            set_net_config_entry(net_scheme=self, machine_name=m, nc_entry=nc)
+            self.file(m, "/etc/hosts", self.hosts_content())
+            # no name server: a lookup fails at once (docker.io without the mirror of part 2)
+            self.file(m, "/etc/resolv.conf", "nameserver 127.0.0.1\n" if m != "client" else "")
+        for m in ("host1", "registry"):
+            prepare_host(self, m, step=1)
+        # registry: the registry, the seed images, root's SSH key of host1 accepted
+        self.start_registry(step=2)
+        self.file("registry", "/root/seed.sh", self.seed_script(), permissions=0o700, step=3)
+        self.cmd("registry", "sh /root/seed.sh; rm -f /root/seed.sh", step=3, timeout=180)
+        self.file("registry", "/root/.ssh/authorized_keys", d.ssh_public, permissions=0o600, step=2)
+        self.cmd("registry", "chmod 700 /root/.ssh && systemctl start ssh", step=2)
+        # host1: the images, the application of part 4, root's SSH key
+        self.cmd("host1", f"{LOAD_CMD} >/dev/null", step=2, timeout=180)
+        self.file("host1", f"{APP_DIR}/app.py", app_source(), step=2)
+        self.file("host1", SSH_KEY, d.ssh_private, permissions=0o600, step=2)
+        self.file("host1", SSH_KEY + ".pub", d.ssh_public, step=2)
+        self.cmd("host1", "chmod 700 /root/.ssh", step=2)
+
+    @sre_state(user_allowed=True, description=tr(
+        "Loads the lab's images again into root's store of host1 and starts the registry (after a "
+        "`podman system prune -a`, for example)."))
+    def restore_images(self):
+        self.cmd("host1", f"{LOAD_CMD} >/dev/null", timeout=180)
+        self.start_registry()
+
+    # one helper per part, used by its solve_ state and by final
+
+    def _solve_part1(self):
+        for command in sol_part1(self.data):
+            self.cmd("host1", command, allow_error=True, timeout=60)
+
+    def _solve_part2(self):
+        self.file("host1", REGISTRIES_DROPIN, registries_dropin(self.data))
+        for command in sol_part2(self.data):
+            self.cmd("host1", command, allow_error=True, timeout=60)
+
+    def _solve_part3(self):
+        self.cmd("host1", sol_part3(self.data)[-1], allow_error=True, timeout=60)
+
+    def _solve_part4(self):
+        self.file("host1", f"{APP_DIR}/Containerfile", containerfile(self.data))
+        for command in sol_part4(self.data):
+            self.cmd("host1", command, allow_error=True, timeout=180)
+
+    def _solve_part5(self):
+        d = self.data
+        for command in sol_part5_keys(d):
+            self.cmd("host1", command, allow_error=True)
+        self.file("host1", f"{REGISTRIES_D}/lab.yaml", registries_d_file(d))
+        for command in sol_part5_push(d):
+            self.cmd("host1", command, allow_error=True, timeout=60)
+        self.file("host1", POLICY, policy(d))
+
+    def _solve_part6(self):
+        for command in sol_part6(self.data):
+            self.cmd("host1", command, allow_error=True, timeout=60)
+
+    def _solve_bonus(self):
+        for command in sol_bonus(self.data):
+            self.cmd("host1", command, allow_error=True, timeout=60)
+
+    @sre_state(user_allowed=False, description=tr("Part 1: solution (the container web, restarted at boot)"))
+    def solve_part1(self):
+        self._solve_part1()
+
+    @sre_state(user_allowed=False, description=tr("Part 2: solution (registries.conf and the container tool)"))
+    def solve_part2(self):
+        self._solve_part2()
+
+    @sre_state(user_allowed=False, description=tr("Part 3: solution (the copy to stable; the answers)"))
+    def solve_part3(self):
+        self._solve_part3()
+
+    @sre_state(user_allowed=False, description=tr("Part 4: solution (the application built and pushed)"))
+    def solve_part4(self):
+        self._solve_part4()
+
+    @sre_state(user_allowed=False, description=tr("Part 5: solution (the key, the signed image, the policy)"))
+    def solve_part5(self):
+        self._solve_part5()
+
+    @sre_state(user_allowed=False, description=tr("Part 6: solution (the range of containers, sandbox)"))
+    def solve_part6(self):
+        self._solve_part6()
+
+    @sre_state(user_allowed=False, description=tr("Bonus: solution (the image copied to registry)"))
+    def solve_bonus(self):
+        self._solve_bonus()
+
+    @sre_state(user_allowed=False, description=tr("Every part and the bonus, the answers filled."))
+    def final(self):
+        """Every grade element at its maximum, bonus included (the answers through cheat_answers)."""
+        self._solve_part1()
+        self._solve_part2()
+        self._solve_part3()
+        self._solve_part4()
+        self._solve_part5()
+        self._solve_part6()
+        self._solve_bonus()
+
+
+# ---------------------------------------------------------------------------
+# Grade
+# ---------------------------------------------------------------------------
+
+
+def _norm(value) -> str:
+    return str(value or '').strip()
+
+
+class Grade(Grade0):
+    def grade(self):
+        d = self.get_data()
+        reg = d.registry
+
+        def run(machine, command, timeout=60):
+            return self.test(machine, command, timeout=timeout, allow_error=True)[0]
+
+        # -- every test first (no short circuit: the commands are the same on every pass) --
+        host = parse_snapshot(run("host1", snapshot_cmd(), timeout=90))
+        files = parse_files(run("host1", files_cmd(["/etc/containers/registries.conf.d/*.conf", POLICY,
+                                                    f"{REGISTRIES_D}/*.yaml", SUBUID, SUBGID, CONNECTIONS])))
+        units = parse_units(run("host1", units_cmd(["podman-restart.service"])))
+        pull_alias = parse_scratch_pull(run("host1", scratch_pull_cmd(f"{d.alias}:{d.tool_tag}", open_policy=True)))
+        pull_mirror = parse_scratch_pull(run("host1", scratch_pull_cmd(f"docker.io/library/{d.mirror_image}:latest",
+                                                                       open_policy=True)))
+        pull_signed = parse_scratch_pull(run("host1", scratch_pull_cmd(d.ref(d.signed, d.signed_tag), insecure=True)))
+        pull_rogue = parse_scratch_pull(run("host1", scratch_pull_cmd(d.ref(d.rogue, "1"), insecure=True)))
+        pull_other = parse_scratch_pull(run("host1", scratch_pull_cmd(d.ref(d.tool, d.tool_tag), insecure=True)))
+        registry = parse_registry(run("registry", registry_cmd(
+            d.registry_port, repositories=[d.catalog, d.signed],
+            refs=[f"{d.tool}:{d.tool_tag}", f"{d.mirror_ns}/library/{d.mirror_image}:latest",
+                  f"{d.catalog}:{d.catalog_tag}", f"{d.catalog}:stable", f"{d.app}:{d.app_tag}",
+                  f"{d.signed}:{d.signed_tag}"])))
+        registry_store = parse_snapshot(run("registry", snapshot_cmd(), timeout=90))
+        page = parse_reply(*self.test("client", request_cmd(f"http://host1:{d.web_port}/", max_time=5),
+                                      timeout=20, allow_error=True))
+
+        # -- the session -------------------------------------------------------------------------
+        self.question_dummy(
+            title=tr("Podman 1: this session"),
+            hash="47f4e9f98a571cf5",
+            description=tr("""
+Three machines on the network `{net}`:
+
+| machine | address | role |
+|---|---|---|
+| `host1` | {host1} | your Podman host: every part is done there, as root |
+| `registry` | {registry_ip} | the lab registry, `{registry}` (plain HTTP, no TLS); given |
+| `client` | {client} | a client of the network, to test what host1 publishes |
+
+The values of your session:
+
+| what | value | part |
+|---|---|---|
+| port of `web` / page | {web_port} / `{token}` | 1 |
+| short name / image it names | `{alias}` / `{registry}/{tool}` (tag `{tool_tag}`) | 2 |
+| namespace of the mirror of docker.io | `{registry}/{mirror_ns}` | 2 |
+| repository of part 3 | `{registry}/{catalog}` | 3 |
+| image to build | `{registry}/{app}:{app_tag}` | 4 |
+| namespace to sign / signed image | `{registry}/{secure_ns}` / `{signed}:{signed_tag}` | 5 |
+| ids of `containers` / size of the namespace | `{start}`, `{count}` ids / `{size}` | 6 |
+| limits of `sandbox` | {pids} processes, {memory} MiB | 6 |
+| image to copy to registry | `{bonus}` | bonus |
+
+**How to work.** The machines have no Internet access: the Docker Hub images of the lab are already in
+root's store on host1 (`podman images`; `docker.io/library/nginx:alpine`, `python:alpine`, `alpine:latest`,
+`busybox:latest`, `redis:alpine`); the others come from the lab registry. Until you have done part 2, give
+`--tls-verify=false` to every command that talks to the registry. The parts are independent: do them in
+any order; a part done gives all its points. If you remove the images, the state *restore_images* loads
+them again.
+
+**What the evaluation does.** It reads root's store of host1 (`podman inspect` of everything), its
+configuration files and units, and **pulls into empty, temporary stores** (your short name, an image of
+docker.io, the signed and unsigned images): what your configuration makes of them, without touching your
+store. It reads what the registry holds with skopeo, and asks the page of `web` from `client`.
+""").format(net=d.nets.lan, host1=d.ip("host1"), registry_ip=d.ip("registry"), client=d.ip("client"),
+            registry=reg, web_port=d.web_port, token=d.token, alias=d.alias, tool=d.tool, tool_tag=d.tool_tag,
+            mirror_ns=d.mirror_ns, catalog=d.catalog, app=d.app, app_tag=d.app_tag, secure_ns=d.secure_ns,
+            signed=d.signed, signed_tag=d.signed_tag, start=d.userns_start, count=d.userns_count,
+            size=d.userns_size, pids=d.pids_limit, memory=d.memory_mb, bonus=d.bonus_image)
+            + instructor(tr("""
+**For the instructor.** Every question ends with its solution. `final` applies every part and the bonus
+(90 + 6, the typed answers through the cheat answers); `solve_part1` to `solve_part6` and `solve_bonus`
+apply one part each. `initial` pushed to the registry: `{tool}:{tool_tag}`, the mirror copies
+`{mirror_ns}/library/alpine:latest` and `busybox:latest`, the catalog `{catalog}` ({ntags} tags), the
+unsigned `{rogue}:1`.
+""").format(tool=d.tool, tool_tag=d.tool_tag, mirror_ns=d.mirror_ns, catalog=d.catalog,
+            ntags=len(d.catalog_tags), rogue=d.rogue)),
+        )
+
+        # -- part 1 ---------------------------------------------------------------------------
+        part1 = self.add_grade_part(no_tr("part1"), tr("Part 1 — A container without a daemon"))
+        self.question_dummy(
+            section=self.section(0),
+            title=tr("A container without a daemon"),
+            hash="08f59896bd5e2397",
+            description=tr("""
+Sections @@ref:podman@@, @@ref:run@@ and @@ref:restart@@. On `host1`:
+
+1. Write a page `{site}/index.html` whose content is the word `{token}`.
+2. Start a container `web` from `docker.io/library/nginx:alpine` that publishes port **{port}** of
+   host1 (nginx listens on port 80) and serves `{site}` as `{root}`, **read-only**.
+3. It must come back by itself: restart policy `always`, and started again at boot. Check from
+   `client`: `curl http://host1:{port}/`.
+
+Then look at the processes: who is the parent of nginx's main process, and the parent of that one?
+""").format(site=SITE_DIR, token=d.token, port=d.web_port, root=NGINX_ROOT)
+            + instructor(tr("""
+**Solution.**
+{code}
+`ps -ef --forest` shows `conmon` (parent: pid 1) above nginx: no daemon.
+""").format(code=_code(sol_part1(d)))),
+        )
+        web = host.container("web")
+        web_ok = web is not None
+        mount = mount_at(web, NGINX_ROOT)
+        self.add_grade_element(title=no_tr("web_running"), max_grade=2, grade_part=part1,
+                               grade=2 * int(running(web)), description=tr("the container web runs"))
+        self.add_grade_element(title=no_tr("web_port"), max_grade=2, grade_part=part1,
+                               grade=2 * int(d.web_port in published(web, 80)),
+                               description=tr("web publishes its port 80 on the port asked"))
+        self.add_grade_element(title=no_tr("web_mount"), max_grade=2, grade_part=part1,
+                               grade=2 * int(bool(mount) and _norm(mount.get('Source')).rstrip('/') == SITE_DIR
+                                             and mount.get('RW') is False),
+                               description=tr("the site directory mounted read-only"))
+        self.add_grade_element(title=no_tr("web_page"), max_grade=4, grade_part=part1,
+                               grade=4 * int(web_ok and page.code == 200 and page.body.strip() == d.token),
+                               description=tr("client gets the page of web"))
+        self.add_grade_element(title=no_tr("web_restart_policy"), max_grade=2, grade_part=part1,
+                               grade=2 * int(restart_policy(web) == "always"),
+                               description=tr("restart policy always"))
+        restart_unit = units.get("podman-restart.service") or {}
+        self.add_grade_element(title=no_tr("podman_restart_enabled"), max_grade=2, grade_part=part1,
+                               grade=2 * int(web_ok and restart_policy(web) == "always"
+                                             and restart_unit.get("UnitFileState") == "enabled"),
+                               description=tr("podman-restart.service enabled"))
+
+        # -- part 2 ---------------------------------------------------------------------------
+        part2 = self.add_grade_part(no_tr("part2"), tr("Part 2 — registries.conf: a registry, an alias, a mirror"))
+        self.question_dummy(
+            section=self.section(0),
+            title=tr("registries.conf: a registry, an alias, a mirror"),
+            hash="fcd8e9088af1e0c8",
+            description=tr("""
+Sections @@ref:names@@ and @@ref:registries@@. In a file of your own in
+`/etc/containers/registries.conf.d/` on `host1`:
+
+1. The registry `{registry}` talks plain HTTP: no `--tls-verify=false` should be needed any more.
+2. The short name `{alias}` must name the repository `{registry}/{tool}`: `podman pull {alias}:{tag}`
+   works.
+3. The images of `docker.io` come from the mirror `{registry}/{mirror_ns}` (the lab has no Internet
+   access): `podman pull docker.io/library/alpine:latest` works through it.
+
+Then start a container named `tool` from the short name `{alias}:{tag}` (it may stop at once: run
+`cat /etc/os-release` in it, for example). `podman info` shows your registries.
+""").format(registry=reg, alias=d.alias, tool=d.tool, tag=d.tool_tag, mirror_ns=d.mirror_ns)
+            + instructor(tr("""
+**Solution.** `{dropin}`:
+
+```toml
+{conf}
+```
+then
+{code}
+""").format(dropin=REGISTRIES_DROPIN, conf=registries_dropin(d).rstrip(), code=_code(sol_part2(d)))),
+        )
+        tool_image = registry.image(f"{d.tool}:{d.tool_tag}")
+        mirror_image = registry.image(f"{d.mirror_ns}/library/{d.mirror_image}:latest")
+        entry = host.registry(reg) or {}
+        self.add_grade_element(title=no_tr("registry_insecure"), max_grade=2, grade_part=part2,
+                               grade=2 * int(entry.get("Insecure") is True),
+                               description=tr("the lab registry marked insecure (plain HTTP)"))
+        self.add_grade_element(title=no_tr("alias_pull"), max_grade=5, grade_part=part2,
+                               grade=5 * int(pull_alias.ok and same_image(pull_alias.image_id,
+                                                                          (tool_image or {}).get("config_digest"))),
+                               description=tr("the short name pulls the image of the lab registry"))
+        self.add_grade_element(title=no_tr("mirror_pull"), max_grade=5, grade_part=part2,
+                               grade=5 * int(pull_mirror.ok and same_image(pull_mirror.image_id,
+                                                                           (mirror_image or {}).get("config_digest"))),
+                               description=tr("an image of docker.io comes from the mirror"))
+        tool = host.container("tool")
+        short = f"{d.alias}:{d.tool_tag}"
+        self.add_grade_element(title=no_tr("tool_container"), max_grade=4, grade_part=part2,
+                               grade=4 * int(tool is not None and short in create_command(tool)
+                                             and same_image(_norm(tool.get("Image")),
+                                                            (tool_image or {}).get("config_digest"))),
+                               description=tr("the container tool, from the short name"))
+
+        # -- part 3 ---------------------------------------------------------------------------
+        part3 = self.add_grade_part(no_tr("part3"), tr("Part 3 — skopeo: images where they are"))
+        q3_answers = {"tag_count": str(len(d.catalog_tags)), "revision": d.revisions[d.catalog_tag]}
+        q3 = self.question_form(
+            section=self.section(0),
+            title=tr("skopeo: images where they are"),
+            hash="cddf8d8b10611e08",
+            description=tr("""
+Section @@ref:skopeo@@. The repository `{registry}/{catalog}` holds several versions of an image. With
+skopeo, from `host1` (no `podman pull`):
+
+1. Count its tags.
+2. Read the label `{label}` of the tag `{tag}`.
+3. Promote that tag: the tag `stable` of the same repository must name exactly the same image (the same
+   manifest digest), copied registry to registry.
+""").format(registry=reg, catalog=d.catalog, label=REVISION_LABEL, tag=d.catalog_tag)
+            + instructor(tr("""
+**Solution.**
+{code}
+The repository holds {count} tags before the copy ({tags}); the revision of `{tag}` is `{revision}`.
+""").format(code=_code(sol_part3(d)), count=len(d.catalog_tags), tags=", ".join(d.catalog_tags),
+            tag=d.catalog_tag, revision=d.revisions[d.catalog_tag]))
+            + tr("""
+**Questions.**
+
+- the number of tags of the repository, not counting `stable`: @@{tag_count:[0-9]*}@@
+- the value of the label: @@{revision:[0-9A-Za-z._-]*}@@
+"""),
+            cheat_answers={"final": q3_answers, "solve_part3": q3_answers},
+        )
+        source = registry.image(f"{d.catalog}:{d.catalog_tag}")
+        stable = registry.image(f"{d.catalog}:stable")
+        self.add_grade_element(title=no_tr("answer_tag_count"), max_grade=3, grade_part=part3,
+                               grade=3 * int(_norm(q3.get("tag_count")) == str(len(d.catalog_tags))),
+                               description=tr("the number of tags"))
+        self.add_grade_element(title=no_tr("answer_revision"), max_grade=3, grade_part=part3,
+                               grade=3 * int(_norm(q3.get("revision")) == d.revisions[d.catalog_tag]),
+                               description=tr("the revision label"))
+        self.add_grade_element(title=no_tr("stable_tag"), max_grade=2, grade_part=part3,
+                               grade=2 * int(stable is not None), description=tr("the tag stable exists"))
+        self.add_grade_element(title=no_tr("stable_same_digest"), max_grade=6, grade_part=part3,
+                               grade=6 * int(bool(stable and source) and stable.get("digest") == source.get("digest")),
+                               description=tr("stable names the same manifest as the tag promoted"))
+
+        # -- part 4 ---------------------------------------------------------------------------
+        part4 = self.add_grade_part(no_tr("part4"), tr("Part 4 — Building and pushing an image"))
+        self.question_dummy(
+            section=self.section(0),
+            title=tr("Building and pushing an image"),
+            hash="055c751e89841e23",
+            description=tr("""
+Section @@ref:build@@. `{app_dir}/app.py` on `host1` is a small web application (Python 3, standard library
+only, listens on port {port}, answers `GET /health` with 200 when it works). Write
+`{app_dir}/Containerfile` and build the image `{image}`:
+
+- from `docker.io/library/python:alpine`, the application in `/app/app.py`, started by
+  `python3 /app/app.py`;
+- run by a user that is **not root**;
+- the environment variable `APP_VERSION={tag}` (the application shows it) and the label
+  `{label}` = `{tag}`;
+- port {port} declared; a **health check** that asks `http://127.0.0.1:{port}/health`, kept in the
+  image.
+
+Push it to the lab registry, then check its configuration there with skopeo.
+""").format(app_dir=APP_DIR, port=APP_PORT, image=d.ref(d.app, d.app_tag), tag=d.app_tag, label=VERSION_LABEL)
+            + instructor(tr("""
+**Solution.** `{app_dir}/Containerfile`:
+
+```dockerfile
+{containerfile}
+```
+{code}
+Without `--format docker` the health check is dropped (OCI format: a warning at the build).
+""").format(app_dir=APP_DIR, containerfile=containerfile(d).rstrip(), code=_code(sol_part4(d)))),
+        )
+        app_ref = f"{d.app}:{d.app_tag}"
+        app_image = registry.image(app_ref)
+        config = registry.config(app_ref)
+        user = _norm(config.get("User"))
+        env_list = [str(x) for x in config.get("Env") or []]
+        check = (config.get("Healthcheck") or {}).get("Test") or []
+        self.add_grade_element(title=no_tr("app_pushed"), max_grade=3, grade_part=part4,
+                               grade=3 * int(app_image is not None), description=tr("the image is in the registry"))
+        self.add_grade_element(title=no_tr("app_label"), max_grade=2, grade_part=part4,
+                               grade=2 * int(registry.labels(app_ref).get(VERSION_LABEL) == d.app_tag),
+                               description=tr("the version label"))
+        self.add_grade_element(title=no_tr("app_user"), max_grade=3, grade_part=part4,
+                               grade=3 * int(app_image is not None and user not in ("", "root", "0")
+                                             and not user.startswith(("0:", "root:"))),
+                               description=tr("a user that is not root"))
+        self.add_grade_element(title=no_tr("app_env"), max_grade=2, grade_part=part4,
+                               grade=2 * int(f"APP_VERSION={d.app_tag}" in env_list),
+                               description=tr("the variable APP_VERSION"))
+        self.add_grade_element(title=no_tr("app_port"), max_grade=2, grade_part=part4,
+                               grade=2 * int(f"{APP_PORT}/tcp" in (config.get("ExposedPorts") or {})),
+                               description=tr("the port declared"))
+        self.add_grade_element(title=no_tr("app_healthcheck"), max_grade=4, grade_part=part4,
+                               grade=4 * int(any("/health" in str(x) for x in check)),
+                               description=tr("the health check kept in the image"))
+
+        # -- part 5 ---------------------------------------------------------------------------
+        part5 = self.add_grade_part(no_tr("part5"), tr("Part 5 — Signed images"))
+        self.question_dummy(
+            section=self.section(0),
+            title=tr("Signed images"),
+            hash="739da08ee059de44",
+            description=tr("""
+Section @@ref:trust@@. Your team wants `host1` to run only signed images from the namespace
+`{registry}/{ns}` of the lab registry; the other images stay accepted. On `host1`:
+
+1. Make a sigstore key pair in `{keys}/` (an empty passphrase will do for the lab).
+2. Make the signatures of `{registry}` stored in the registry, as tags.
+3. Push `docker.io/library/alpine:latest` as `{signed}`, **signed** with your key.
+4. Require a valid signature by your key for `{registry}/{ns}` in `{policy}`.
+
+The image `{rogue}` of the registry is not signed: it must now be refused.
+""").format(registry=reg, ns=d.secure_ns, keys=KEYS_DIR, signed=d.ref(d.signed, d.signed_tag),
+            policy=POLICY, rogue=d.ref(d.rogue, "1"))
+            + instructor(tr("""
+**Solution.**
+{keys}
+`{registries_d}/lab.yaml`:
+
+```yaml
+{registries_d_file}
+```
+{push}
+`{policy}`:
+
+```json
+{policy_text}
+```
+`podman pull --tls-verify=false {rogue}` now fails: `Source image rejected: A signature was required,
+but no signature exists`.
+""").format(keys=_code(sol_part5_keys(d)), registries_d=REGISTRIES_D,
+            registries_d_file=registries_d_file(d).rstrip(), push=_code(sol_part5_push(d)), policy=POLICY,
+            policy_text=policy(d).rstrip(), rogue=d.ref(d.rogue, "1"))),
+        )
+        signed_ref = f"{d.signed}:{d.signed_tag}"
+        refused = pull_rogue.refused_unsigned
+        self.add_grade_element(title=no_tr("signature_stored"), max_grade=4, grade_part=part5,
+                               grade=4 * int(registry.signed(signed_ref)),
+                               description=tr("the image is signed, the signature in the registry"))
+        self.add_grade_element(title=no_tr("unsigned_refused"), max_grade=6, grade_part=part5,
+                               grade=6 * int(refused), description=tr("the unsigned image is refused"))
+        self.add_grade_element(title=no_tr("signed_accepted"), max_grade=4, grade_part=part5,
+                               grade=4 * int(refused and pull_signed.ok),
+                               description=tr("the signed image is accepted"))
+        self.add_grade_element(title=no_tr("others_accepted"), max_grade=2, grade_part=part5,
+                               grade=2 * int(refused and pull_other.ok),
+                               description=tr("the images of other namespaces are still accepted"))
+
+        # -- part 6 ---------------------------------------------------------------------------
+        part6 = self.add_grade_part(no_tr("part6"), tr("Part 6 — Root's containers in user namespaces"))
+        self.question_dummy(
+            section=self.section(0),
+            title=tr("Root's containers in user namespaces"),
+            hash="1e26460e0aef1595",
+            description=tr("""
+Section @@ref:userns@@. On `host1`:
+
+1. Give the user `containers` the {count} subordinate uids and gids starting at {start}.
+2. Start a container `sandbox` (`docker.io/library/alpine:latest`, command `sleep infinity`) in a user
+   namespace of its own of **{size}** ids taken from them, with no capability, its image read-only, at
+   most **{pids}** processes and **{memory} MiB** of memory.
+
+Look at `/proc/<pid>/uid_map` of its process (`podman inspect -f '{{{{.State.Pid}}}}' sandbox`) and at
+`ps`: which uid of host1 runs `sleep`?
+""").format(count=d.userns_count, start=d.userns_start, size=d.userns_size, pids=d.pids_limit,
+            memory=d.memory_mb)
+            + instructor(tr("""
+**Solution.**
+{code}
+`uid_map` reads `0 <first id> {size}`, the first id taken in the range of `containers`; `ps` shows it.
+""").format(code=_code(sol_part6(d)), size=d.userns_size)),
+        )
+        expected = (d.userns_start, d.userns_count)
+        ranges_ok = (expected in subid_entries(files.get(SUBUID, ''), "containers")
+                     and expected in subid_entries(files.get(SUBGID, ''), "containers"))
+        sandbox = host.container("sandbox")
+        proc = host.proc(sandbox)
+        inside, outside, count = proc.first_map if proc else (0, 0, 0)
+        auto_ok = (running(sandbox) and inside == 0 and count == d.userns_size
+                   and d.userns_start <= outside and outside + count <= d.userns_start + d.userns_count)
+        self.add_grade_element(title=no_tr("containers_range"), max_grade=3, grade_part=part6,
+                               grade=3 * int(ranges_ok), description=tr("the ids of containers in subuid and subgid"))
+        self.add_grade_element(title=no_tr("sandbox_userns"), max_grade=4, grade_part=part6,
+                               grade=4 * int(auto_ok and bool(id_maps(sandbox))),
+                               description=tr("sandbox in a user namespace of its own, of the size asked"))
+        self.add_grade_element(title=no_tr("sandbox_caps"), max_grade=2, grade_part=part6,
+                               grade=2 * int(auto_ok and proc.cap_eff == 0),
+                               description=tr("no capability"))
+        self.add_grade_element(title=no_tr("sandbox_read_only"), max_grade=2, grade_part=part6,
+                               grade=2 * int(auto_ok and (sandbox.get("HostConfig") or {}).get("ReadonlyRootfs") is True),
+                               description=tr("the image read-only"))
+        self.add_grade_element(title=no_tr("sandbox_pids"), max_grade=2, grade_part=part6,
+                               grade=2 * int(auto_ok and proc.pids_max == str(d.pids_limit)),
+                               description=tr("the limit of processes"))
+        self.add_grade_element(title=no_tr("sandbox_memory"), max_grade=1, grade_part=part6,
+                               grade=int(auto_ok and proc.memory_max == str(d.memory_mb * 1024 * 1024)),
+                               description=tr("the limit of memory"))
+
+        # -- bonus ----------------------------------------------------------------------------
+        bonus = self.add_grade_part(no_tr("bonus"), tr("Bonus — An image moved to another host"))
+        self.question_dummy(
+            section=self.section(0),
+            title=tr("Bonus: an image moved to another host"),
+            hash="b4984644a9b54866",
+            description=tr("""
+Section @@ref:scp@@. Tag `docker.io/library/alpine:latest` as `{image}` on `host1`, then copy it into
+root's store on `registry` **over SSH, without the registry**. root of host1 has a key (`{key}`) that root
+of registry accepts.
+""").format(image=d.bonus_image, key=SSH_KEY)
+            + instructor(tr("""
+**Solution.**
+{code}
+Without `--identity`, `podman image scp root@registry::` fails (`ssh: handshake failed`).
+""").format(code=_code(sol_bonus(d)))),
+        )
+        shipped = registry_store.image(d.bonus_image) is not None
+        connections = files.get(CONNECTIONS, '')
+        self.add_grade_element(title=no_tr("image_copied"), max_grade=4, grade_part=bonus, bonus=True,
+                               grade=4 * int(shipped), description=tr("the image is in root's store on registry"))
+        self.add_grade_element(title=no_tr("connection"), max_grade=2, grade_part=bonus, bonus=True,
+                               grade=2 * int(shipped and "@registry" in connections),
+                               description=tr("a connection of host1 to registry"))
+
+
+_TRANSLATIONS = {}

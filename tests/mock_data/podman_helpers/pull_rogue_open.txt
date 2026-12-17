@@ -1,0 +1,4 @@
+=== pull registry:5000/secure/rogue:1
+rc=0
+aaef90e065235eb0b2d9938be85d1b81add2902cf89affe2cdfa19be33476ac0
+id=aaef90e065235eb0b2d9938be85d1b81add2902cf89affe2cdfa19be33476ac0

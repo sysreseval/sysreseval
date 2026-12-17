@@ -18,8 +18,9 @@ NAMESPACE ?= sysreseval
 # (nothing is built FROM web13)
 VERSION_web13 := 1.41
 # devops13 1.42: Forgejo, forgejo-runner, the CI job image and actions/checkout for the CI/CD lab
-# (lab/sre/_DRAFT_misc/cicd.py); nothing is built FROM devops13
-VERSION_devops13 := 1.42
+# (lab/sre/_DRAFT_misc/cicd.py); 1.44: Podman, skopeo and podman-compose for the Podman labs
+# (podman1.py, podman2.py, podman3.py); nothing is built FROM devops13
+VERSION_devops13 := 1.44
 # observability13 1.43: Grafana, Loki, Alloy, otelcol and Jaeger for the observability lab
 # (lab/sre/_DRAFT_misc/observability.py), FROM monitoring13; nothing is built FROM observability13
 VERSION_observability13 := 1.43

@@ -1,0 +1,4 @@
+=== pull docker.io/library/alpine:latest
+rc=125
+Error: initializing source docker://alpine:latest: pinging container registry registry-1.docker.io: Get "https://registry-1.docker.io/v2/": dial tcp: lookup registry-1.docker.io: Temporary failure in name resolution
+id=
