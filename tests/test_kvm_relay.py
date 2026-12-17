@@ -47,6 +47,16 @@ def impatient(monkeypatch):
     monkeypatch.setattr(kvm_relay, 'TOKEN_TIMEOUT', 0.3)
 
 
+@pytest.fixture
+def own_garbage():
+    """For a test that collects the garbage: only what is made from here on is looked at.  In a
+    whole run the process holds what thousands of tests left, and one collection of it all takes
+    up to a second."""
+    gc.freeze()
+    yield
+    gc.unfreeze()
+
+
 def run(coro):
     return asyncio.run(asyncio.wait_for(coro, 20))
 
@@ -127,7 +137,7 @@ class TestTheDockerApi:
             close(servers)
         run(go())
 
-    def test_a_half_closed_connection_outlives_a_garbage_collection(self, short_dir):
+    def test_a_half_closed_connection_outlives_a_garbage_collection(self, short_dir, own_garbage):
         """Once a peer has closed its side asyncio reads the connection no more, and nothing of
         the event loop holds the task that carries it: only the relay does.  (Without that, a
         garbage collection at the wrong moment dropped the connection: an answer never came.)"""
