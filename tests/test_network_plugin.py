@@ -11,6 +11,7 @@ import socket
 import tempfile
 import time
 from pathlib import Path
+from types import SimpleNamespace
 
 import pytest
 
@@ -151,12 +152,26 @@ class TestTheDaemon:
         (b'{"not": "a list"}', 200, 'not a list'),
         (b'<html>', 200, 'Expecting value'),
         (b'\xff\xfe', 200, 'not JSON'),
-        (b'[' * 100000 + b']' * 100000, 200, 'not JSON (RecursionError)'),
     ])
     def test_an_answer_that_does_not_read(self, daemon, body, status, error):
         entry = N.docker_entry(daemon(body, status=status).path)
         assert entry['verdict'] == 'error' and error in entry['error'] and set(entry) == {'verdict', 'error',
                                                                                            'expected'}
+
+    def test_an_answer_nested_too_deep(self, daemon, monkeypatch):
+        """How deep the JSON parser goes depends on the Python (a fixed count up to 3.13, the size of
+        the stack since 3.14): here it refuses, whatever the Python."""
+        def refuse(text):
+            raise RecursionError("maximum recursion depth exceeded")
+        monkeypatch.setattr(N, 'json', SimpleNamespace(loads=refuse))      # the fake daemon keeps the real one
+        entry = N.docker_entry(daemon([]).path)
+        assert entry['verdict'] == 'error' and 'not JSON (RecursionError)' in entry['error']
+        assert set(entry) == {'verdict', 'error', 'expected'}
+
+    def test_lists_in_lists(self, daemon):
+        """Refused by the parser of Python 3.13, read by the one of 3.14: an entry in both cases."""
+        entry = N.docker_entry(daemon(b'[' * 100000 + b']' * 100000).path)
+        assert entry['verdict'] in ('error', 'no_plugin')
 
     def test_an_answer_too_large(self, daemon, monkeypatch):
         monkeypatch.setattr(N, 'ANSWER_LIMIT', 100)
